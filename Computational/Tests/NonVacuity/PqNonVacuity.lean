@@ -2613,7 +2613,7 @@ theorem not_cliSpecPq_alwaysReject :
     have hlt : fileCapBytes < 2 ^ 31 := by decide
     exact ⟨Nat.lt_of_le_of_lt hle hlt, fun _ => hle⟩
   have hnil_sc : ¬ ([] : List (BitVec 8)).length > stdinCapBytes := by decide
-  have hrej := (hSpec st0 hwf0).2.2.2.2 [] 0#256 (by decide) (by decide) (by decide)
+  have hrej := (hSpec st0 hwf0).2.2.2.2.1 [] 0#256 (by decide) (by decide) (by decide)
   simp only [hnil_sc, ↓reduceIte] at hrej
   injection hrej with hrej
   injection hrej with _ _ hfs

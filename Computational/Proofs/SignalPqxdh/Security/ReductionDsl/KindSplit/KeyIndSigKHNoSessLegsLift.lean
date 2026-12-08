@@ -188,78 +188,45 @@ theorem sigKindGenSpkLeg_lift (sA : sig1KeyActiveStTy.denote)
 
 private theorem takeKB_eval_loc {w k : ℕ+} {Γ₀ : List PT} (e : Expr pqxdhOps Γ₀ (B w)) (ρ : Env Γ₀) :
     (takeKB w k e).eval ρ = (e.eval ρ).take k := rfl
-
-private theorem letV_loc {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
-    {Γ₀ : List PT} {a b : PT}
+private theorem letV_loc {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {Γ₀ : List PT} {a b : PT}
     (e : Expr pqxdhOps Γ₀ a) (k : Var (a :: Γ₀) a → Comp pqxdhOps I (a :: Γ₀) b) (ρ : Env Γ₀) :
-    (letV e k).eval ρ = (k .zero).eval (.cons (e.eval ρ) ρ) :=
-  pure_bind _ _
-
-private theorem bindV_loc {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
-    {Γ₀ : List PT} {a b : PT}
+    (letV e k).eval ρ = (k .zero).eval (.cons (e.eval ρ) ρ) := pure_bind _ _
+private theorem bindV_loc {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T} {Γ₀ : List PT} {a b : PT}
     (c : Comp pqxdhOps I Γ₀ a) (k : Var (a :: Γ₀) a → Comp pqxdhOps I (a :: Γ₀) b) (ρ : Env Γ₀) :
     (bindV c k).eval ρ = (c.eval ρ >>= fun x => (k .zero).eval (.cons x ρ)) := rfl
-
-private theorem ite_len_le_32 (b : Bool) (a c : _root_.SignalPqxdh.Bytes)
-    (ha : a.length ≤ 32) (hc : c.length ≤ 32) :
-    (if b then a else c).length ≤ 32 := by
-  cases b <;> assumption
-
-private theorem congr_sim_iteV {ι ι' : Type} {T : OracleSpec ι} {S' : OracleSpec ι'}
-    {I : Iface pqSig T} {Γ₀ : List PT} {a : PT}
-    (impl : QueryImpl T (OracleComp S')) (c : Expr pqxdhOps Γ₀ .bool)
+private theorem congr_sim_iteV {ι ι' : Type} {T : OracleSpec ι} {S' : OracleSpec ι'} {I : Iface pqSig T}
+    {Γ₀ : List PT} {a : PT} (impl : QueryImpl T (OracleComp S')) (c : Expr pqxdhOps Γ₀ .bool)
     (t₁ e₁ t₂ e₂ : Comp pqxdhOps I Γ₀ a) (ρ : Env Γ₀)
     (ht : simulateQ impl (t₁.eval ρ) = simulateQ impl (t₂.eval ρ))
     (hf : simulateQ impl (e₁.eval ρ) = simulateQ impl (e₂.eval ρ)) :
     simulateQ impl ((Comp.ite c t₁ e₁).eval ρ) = simulateQ impl ((Comp.ite c t₂ e₂).eval ρ) := by
-  simp only [Comp.eval]
-  cases c.eval ρ
-  · exact hf
-  · exact ht
-
-private theorem congr_sim_caseOptV {ι ι' : Type} {T : OracleSpec ι} {S' : OracleSpec ι'}
-    {I : Iface pqSig T} {Γ₀ : List PT} {a b : PT}
-    (impl : QueryImpl T (OracleComp S')) (e : Expr pqxdhOps Γ₀ (.opt a))
-    (n₁ n₂ : Comp pqxdhOps I Γ₀ b)
-    (s₁ s₂ : Var (a :: Γ₀) a → Comp pqxdhOps I (a :: Γ₀) b) (ρ : Env Γ₀)
+  simp only [Comp.eval]; cases c.eval ρ <;> assumption
+private theorem congr_sim_caseOptV {ι ι' : Type} {T : OracleSpec ι} {S' : OracleSpec ι'} {I : Iface pqSig T}
+    {Γ₀ : List PT} {a b : PT} (impl : QueryImpl T (OracleComp S')) (e : Expr pqxdhOps Γ₀ (.opt a))
+    (n₁ n₂ : Comp pqxdhOps I Γ₀ b) (s₁ s₂ : Var (a :: Γ₀) a → Comp pqxdhOps I (a :: Γ₀) b) (ρ : Env Γ₀)
     (hn : simulateQ impl (n₁.eval ρ) = simulateQ impl (n₂.eval ρ))
-    (hs : ∀ x, simulateQ impl ((s₁ .zero).eval (.cons x ρ)) =
-      simulateQ impl ((s₂ .zero).eval (.cons x ρ))) :
+    (hs : ∀ x, simulateQ impl ((s₁ .zero).eval (.cons x ρ)) = simulateQ impl ((s₂ .zero).eval (.cons x ρ))) :
     simulateQ impl ((caseOptV e n₁ s₁).eval ρ) = simulateQ impl ((caseOptV e n₂ s₂).eval ρ) := by
-  simp only [caseOptV, Comp.eval]
-  cases e.eval ρ
-  · exact hn
-  · exact hs _
+  simp only [caseOptV, Comp.eval]; cases e.eval ρ <;> [exact hn; exact hs _]
 
-private theorem qSigDdhSign_takeKB_32_eq {Γ₀ : List PT}
-    (pk : Expr pqxdhOps Γ₀ (B 32)) (ρ : Env Γ₀) (h : (pk.eval ρ).length ≤ 32) :
-    (qSigDdhSign 33 (encEC (takeKB 32 32 pk))).eval ρ =
-      (qSigDdhSign 33 (encEC pk)).eval ρ := by
-  simp only [qSigDdhSign_eval, encEC_eval, takeKB_eval_loc, PNat.val_ofNat,
-    List.take_of_length_le h]
-
-private theorem qSigDdhSign_takeKB_1568_eq {Γ₀ : List PT}
-    (pk : Expr pqxdhOps Γ₀ (B 1568)) (ρ : Env Γ₀) (h : (pk.eval ρ).length ≤ 1568) :
-    (qSigDdhSign 1569 (encKEM (takeKB 1568 1568 pk))).eval ρ =
-      (qSigDdhSign 1569 (encKEM pk)).eval ρ := by
-  simp only [qSigDdhSign_eval, encKEM_eval, takeKB_eval_loc, PNat.val_ofNat,
-    List.take_of_length_le h]
-
-private theorem qSigSign_takeKB_32_eq {Γ₀ : List PT}
-    (sk : Expr pqxdhOps Γ₀ (B 32)) (pk : Expr pqxdhOps Γ₀ (B 32)) (r : Expr pqxdhOps Γ₀ (B 64))
+private theorem qSigDdhSign_takeKB_32_eq {Γ₀ : List PT} (pk : Expr pqxdhOps Γ₀ (B 32)) (ρ : Env Γ₀)
+    (h : (pk.eval ρ).length ≤ 32) : (qSigDdhSign 33 (encEC (takeKB 32 32 pk))).eval ρ = (qSigDdhSign 33
+        (encEC pk)).eval ρ := by
+  simp only [qSigDdhSign_eval, encEC_eval, takeKB_eval_loc, PNat.val_ofNat, List.take_of_length_le h]
+private theorem qSigDdhSign_takeKB_1568_eq {Γ₀ : List PT} (pk : Expr pqxdhOps Γ₀ (B 1568)) (ρ : Env Γ₀)
+    (h : (pk.eval ρ).length ≤ 1568) : (qSigDdhSign 1569 (encKEM (takeKB 1568 1568 pk))).eval ρ = (qSigDdhSign 1569
+        (encKEM pk)).eval ρ := by
+  simp only [qSigDdhSign_eval, encKEM_eval, takeKB_eval_loc, PNat.val_ofNat, List.take_of_length_le h]
+private theorem qSigSign_takeKB_32_eq {Γ₀ : List PT} (sk pk : Expr pqxdhOps Γ₀ (B 32)) (r : Expr pqxdhOps Γ₀ (B 64))
     (ρ : Env Γ₀) (h : (pk.eval ρ).length ≤ 32) :
-    (qSigSign 33 (.pair sk (.pair (encEC (takeKB 32 32 pk)) r))).eval ρ =
-      (qSigSign 33 (.pair sk (.pair (encEC pk) r))).eval ρ := by
-  simp only [qSigSign_eval, encEC_eval, takeKB_eval_loc, Expr.eval, PNat.val_ofNat,
-    List.take_of_length_le h]
-
-private theorem qSigSign_takeKB_1568_eq {Γ₀ : List PT}
-    (sk : Expr pqxdhOps Γ₀ (B 32)) (pk : Expr pqxdhOps Γ₀ (B 1568)) (r : Expr pqxdhOps Γ₀ (B 64))
-    (ρ : Env Γ₀) (h : (pk.eval ρ).length ≤ 1568) :
-    (qSigSign 1569 (.pair sk (.pair (encKEM (takeKB 1568 1568 pk)) r))).eval ρ =
-      (qSigSign 1569 (.pair sk (.pair (encKEM pk) r))).eval ρ := by
-  simp only [qSigSign_eval, encKEM_eval, takeKB_eval_loc, Expr.eval, PNat.val_ofNat,
-    List.take_of_length_le h]
+    (qSigSign 33 (.pair sk (.pair (encEC (takeKB 32 32 pk)) r))).eval ρ = (qSigSign 33 (.pair sk (.pair
+        (encEC pk) r))).eval ρ := by
+  simp only [qSigSign_eval, encEC_eval, takeKB_eval_loc, Expr.eval, PNat.val_ofNat, List.take_of_length_le h]
+private theorem qSigSign_takeKB_1568_eq {Γ₀ : List PT} (sk : Expr pqxdhOps Γ₀ (B 32)) (pk : Expr pqxdhOps Γ₀ (B 1568))
+    (r : Expr pqxdhOps Γ₀ (B 64)) (ρ : Env Γ₀) (h : (pk.eval ρ).length ≤ 1568) :
+    (qSigSign 1569 (.pair sk (.pair (encKEM (takeKB 1568 1568 pk)) r))).eval ρ = (qSigSign 1569 (.pair sk (.pair
+        (encKEM pk) r))).eval ρ := by
+  simp only [qSigSign_eval, encKEM_eval, takeKB_eval_loc, Expr.eval, PNat.val_ofNat, List.take_of_length_le h]
 
 theorem sig1KeyTargetGenSpkBH_eq (hP : CryptoWellFormedPrimitivesδ P)
     {Γ₁ Γ₂ Δ : List PT} [Ext Γ₁ Δ] [Ext Γ₂ Δ]
@@ -313,9 +280,10 @@ theorem genSpkGdh2BH_eq (hP : CryptoWellFormedPrimitivesδ P)
     _root_.SignalPqxdh.Security.ReductionDsl.KeyIndGapDh.gPrim_eval,
     _root_.SignalPqxdh.Security.ReductionDsl.KeyIndGapDh.gPrim_eval,
     qSigSign_takeKB_32_eq _ _ _ _ (by
-      simp only [Expr.eval, v_eval_cons', v_zero_eval']
-      exact ite_len_le_32 _ _ _ (by simpa only [pa2V, Expr.eval, v_eval_cons'] using hV)
-        (hP.x25519Base_len spkSkRaw).le)]
+      have hIte : ∀ (c : Bool) (a b : List UInt8), a.length ≤ 32 → b.length ≤ 32 →
+          (if c = true then a else b).length ≤ 32 := fun c _ _ ha hb => by cases c <;> assumption
+      simp only [pa2V, Expr.eval, v_eval_cons', v_zero_eval']
+      exact hIte _ _ _ hV (hP.x25519Base_len spkSkRaw).le)]
   refine congrArg _ (funext fun (spkSig : (B 64).denote) => ?_)
   rw [bindV_loc, bindV_loc, simulateQ_bind, simulateQ_bind]
   refine congrArg _ (funext fun (seed : (B 64).denote) => ?_)
@@ -358,71 +326,53 @@ theorem sigKindGenSpkLegH_ref (hP : CryptoWellFormedPrimitivesδ P)
 /-! ### Wrapped legs -/
 
 theorem sigCorruptLeg_lift (sA : sig1KeyActiveStTy.denote) (u : ℕ) :
-    (sigWrapGdh2NoFgLeg (qPayTy := .nat)
-        fun pa sm bSt u => wrapBase2 pa sm (corruptB K bSt u)).eval
+    (sigWrapGdh2NoFgLeg (qPayTy := .nat) fun pa sm bSt u => wrapBase2 pa sm (corruptB K bSt u)).eval
         (.cons (liftSA P sA) (.cons u .nil)) =
       liftSNR P <$> (sigWrapGdh2NoFgLeg (qPayTy := .nat)
-        fun pa sm bSt u => wrapBase2 pa sm (corruptB K bSt u)).eval (.cons sA (.cons u .nil)) := by
-  refine sigWrapGdh2NoFgLeg_lift P _ (fun _ _ _ _ _ _ => ?_) _ _
-  exact wrapBase2_lift P _ _ _ _ _ (by glift_close []) (by glift_close [])
-    (corruptB_lift P K _ _ _ _ (by glift_close []) (by glift_close []))
+        fun pa sm bSt u => wrapBase2 pa sm (corruptB K bSt u)).eval (.cons sA (.cons u .nil)) :=
+  sigWrapGdh2NoFgLeg_lift P _ (fun _ _ _ _ _ _ => wrapBase2_lift P _ _ _ _ _ (by glift_close []) (by glift_close [])
+    (corruptB_lift P K _ _ _ _ (by glift_close []) (by glift_close []))) _ _
 
-theorem sigGenOpkLeg_lift (sA : sig1KeyActiveStTy.denote)
-    (x : (Ty.prod .nat (.prod .nat .nat) : PT).denote) :
+theorem sigGenOpkLeg_lift (sA : sig1KeyActiveStTy.denote) (x : (Ty.prod .nat (.prod .nat .nat) : PT).denote) :
     (sigWrapGdh2NoFgLeg (qPayTy := .prod .nat (.prod .nat .nat))
-        fun pa sm bSt x => wrapSim2 pa (genOpkGdh2B K pa sm bSt x)).eval
-        (.cons (liftSA P sA) (.cons x .nil)) =
+        fun pa sm bSt x => wrapSim2 pa (genOpkGdh2B K pa sm bSt x)).eval (.cons (liftSA P sA) (.cons x .nil)) =
       liftSNR P <$> (sigWrapGdh2NoFgLeg (qPayTy := .prod .nat (.prod .nat .nat))
-        fun pa sm bSt x => wrapSim2 pa (genOpkGdh2B K pa sm bSt x)).eval
-          (.cons sA (.cons x .nil)) := by
-  refine sigWrapGdh2NoFgLeg_lift P _ (fun _ _ _ _ _ _ => ?_) _ _
-  exact wrapSim2_lift P _ _ _ _ (by glift_close [])
-    (genOpkGdh2B_lift P K _ _ _ _ _ _ (by glift_close []) (by glift_close [])
-      (by glift_close []) (by glift_close []))
+        fun pa sm bSt x => wrapSim2 pa (genOpkGdh2B K pa sm bSt x)).eval (.cons sA (.cons x .nil)) :=
+  sigWrapGdh2NoFgLeg_lift P _ (fun _ _ _ _ _ _ => wrapSim2_lift P _ _ _ _ (by glift_close [])
+    (genOpkGdh2B_lift P K _ _ _ _ _ _ (by glift_close []) (by glift_close []) (by glift_close [])
+        (by glift_close []))) _ _
 
 theorem sigTestLeg_lift (sA : sig1KeyActiveStTy.denote) (sid : sidT.denote) :
-    (sigWrapGdh2NoFgLeg (qPayTy := sidT)
-        fun pa sm bSt sid => wrapBase2 pa sm (testB K bSt sid)).eval
+    (sigWrapGdh2NoFgLeg (qPayTy := sidT) fun pa sm bSt sid => wrapBase2 pa sm (testB K bSt sid)).eval
         (.cons (liftSA P sA) (.cons sid .nil)) =
       liftSNR P <$> (sigWrapGdh2NoFgLeg (qPayTy := sidT)
-        fun pa sm bSt sid => wrapBase2 pa sm (testB K bSt sid)).eval
-          (.cons sA (.cons sid .nil)) := by
-  refine sigWrapGdh2NoFgLeg_lift P _ (fun _ _ _ _ _ _ => ?_) _ _
-  exact wrapBase2_lift P _ _ _ _ _ (by glift_close []) (by glift_close [])
-    (testB_lift P K _ _ _ _ (by glift_close []) (by glift_close []))
+        fun pa sm bSt sid => wrapBase2 pa sm (testB K bSt sid)).eval (.cons sA (.cons sid .nil)) :=
+  sigWrapGdh2NoFgLeg_lift P _ (fun _ _ _ _ _ _ => wrapBase2_lift P _ _ _ _ _ (by glift_close []) (by glift_close [])
+    (testB_lift P K _ _ _ _ (by glift_close []) (by glift_close []))) _ _
 
 theorem sigRevealLeg_lift (sA : sig1KeyActiveStTy.denote) (sid : sidT.denote) :
-    (sigWrapGdh2NoFgLeg (qPayTy := sidT)
-        fun pa sm bSt sid => wrapBase2 pa sm (revealB K bSt sid)).eval
+    (sigWrapGdh2NoFgLeg (qPayTy := sidT) fun pa sm bSt sid => wrapBase2 pa sm (revealB K bSt sid)).eval
         (.cons (liftSA P sA) (.cons sid .nil)) =
       liftSNR P <$> (sigWrapGdh2NoFgLeg (qPayTy := sidT)
-        fun pa sm bSt sid => wrapBase2 pa sm (revealB K bSt sid)).eval
-          (.cons sA (.cons sid .nil)) := by
-  refine sigWrapGdh2NoFgLeg_lift P _ (fun _ _ _ _ _ _ => ?_) _ _
-  exact wrapBase2_lift P _ _ _ _ _ (by glift_close []) (by glift_close [])
-    (revealB_lift P K _ _ _ _ (by glift_close []) (by glift_close []))
+        fun pa sm bSt sid => wrapBase2 pa sm (revealB K bSt sid)).eval (.cons sA (.cons sid .nil)) :=
+  sigWrapGdh2NoFgLeg_lift P _ (fun _ _ _ _ _ _ => wrapBase2_lift P _ _ _ _ _ (by glift_close []) (by glift_close [])
+    (revealB_lift P K _ _ _ _ (by glift_close []) (by glift_close []))) _ _
 
 theorem sigRegisterLeg_lift (sA : sig1KeyActiveStTy.denote) (sk : (B 32).denote) :
-    (sigWrapGdh2NoFgLeg (qPayTy := B 32)
-        fun pa sm bSt sk => wrapSim2 pa (registerGdhB sm bSt sk)).eval
+    (sigWrapGdh2NoFgLeg (qPayTy := B 32) fun pa sm bSt sk => wrapSim2 pa (registerGdhB sm bSt sk)).eval
         (.cons (liftSA P sA) (.cons sk .nil)) =
       liftSNR P <$> (sigWrapGdh2NoFgLeg (qPayTy := B 32)
-        fun pa sm bSt sk => wrapSim2 pa (registerGdhB sm bSt sk)).eval
-          (.cons sA (.cons sk .nil)) := by
-  refine sigWrapGdh2NoFgLeg_lift P _ (fun _ _ _ _ _ _ => ?_) _ _
-  exact wrapSim2_lift P _ _ _ _ (by glift_close [])
-    (registerGdhB_lift P _ _ _ _ _ (by glift_close []) (by glift_close []) (by glift_close []))
+        fun pa sm bSt sk => wrapSim2 pa (registerGdhB sm bSt sk)).eval (.cons sA (.cons sk .nil)) :=
+  sigWrapGdh2NoFgLeg_lift P _ (fun _ _ _ _ _ _ => wrapSim2_lift P _ _ _ _ (by glift_close [])
+    (registerGdhB_lift P _ _ _ _ _ (by glift_close []) (by glift_close []) (by glift_close []))) _ _
 
 theorem sigRevealSpkLeg_lift (sA : sig1KeyActiveStTy.denote) (x : (Ty.prod .nat .nat : PT).denote) :
-    (sigWrapGdh2NoFgLeg (qPayTy := .prod .nat .nat)
-        fun pa sm bSt x => wrapBase2 pa sm (revealSpkB K bSt x)).eval
+    (sigWrapGdh2NoFgLeg (qPayTy := .prod .nat .nat) fun pa sm bSt x => wrapBase2 pa sm (revealSpkB K bSt x)).eval
         (.cons (liftSA P sA) (.cons x .nil)) =
       liftSNR P <$> (sigWrapGdh2NoFgLeg (qPayTy := .prod .nat .nat)
-        fun pa sm bSt x => wrapBase2 pa sm (revealSpkB K bSt x)).eval
-          (.cons sA (.cons x .nil)) := by
-  refine sigWrapGdh2NoFgLeg_lift P _ (fun _ _ _ _ _ _ => ?_) _ _
-  exact wrapBase2_lift P _ _ _ _ _ (by glift_close []) (by glift_close [])
-    (revealSpkB_lift P K _ _ _ _ (by glift_close []) (by glift_close []))
+        fun pa sm bSt x => wrapBase2 pa sm (revealSpkB K bSt x)).eval (.cons sA (.cons x .nil)) :=
+  sigWrapGdh2NoFgLeg_lift P _ (fun _ _ _ _ _ _ => wrapBase2_lift P _ _ _ _ _ (by glift_close []) (by glift_close [])
+    (revealSpkB_lift P K _ _ _ _ (by glift_close []) (by glift_close []))) _ _
 
 end Legs
 

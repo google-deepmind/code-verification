@@ -23,8 +23,6 @@ public import LibsignalBinary.Proofs.Cli.SmallClonePool1 -- proof-setup: allow-p
 public import LibsignalBinary.Proofs.Cli.SmallClonePool2 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SmallClonePool3 -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Common.PoolPotentialCoreClone
-import LibsignalBinary.Proofs.Cli.RatchetChainClone
-import LibsignalBinary.Proofs.Cli.HandshakeClone
 
 /-! # Amortized `Chain::clone` Small-Allocation Pool Contracts (`Cli.SmallClonePool`) -/
 
@@ -36,9 +34,9 @@ namespace LibsignalBinary.Proofs.Cli.SmallClonePool
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (GName Dfrac SepProp SepPersistent Entails AbiSpec AbiCallOk
+open AtomSep (GName Dfrac SepProp SepPersistent Entails AbiSpec AbiCallOk
   ptsToUninit sepConj_mono_right pure_sepConj_elim_left pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (ErrnoOwn MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (HeapStatePred MallocngPlacement Gib2IfacePred MallocngBlock
   MallocngHeapPAt MallocngHeapCorePAt MallocngHeapPAt_mono MallocngHeapCorePAt_mono
@@ -54,7 +52,7 @@ open LibsignalBinary.Proofs.Protocol.DefsLayout (ProtoChainData ProtoChainOwn)
 open LibsignalBinary.Proofs.Common.PoolPotentialCore (gib2IfacePred_shiftMono)
 open LibsignalBinary.Proofs.Common.PoolPotentialCoreClone (CloneZeroPred64 CLONE_WARMUP_SLOTS
   amortizedAllocSlots64_le_64_mul malloc_cloneZero64_req_sym_ok rdl_alloc_of_malloc_open64_ok)
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmPlacement CliHrmLoadedCtx)
+open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmPlacement CliHrmLoadedCtx CliRatchetDecryptLoadedCtx)
 open LibsignalBinary.Proofs.Cli.RatchetDefs (chainCloneAtom
   amortizedVecMkClonePhys amortizedVecMkCloneSlots
   amortizedProtoChainClonePhys amortizedProtoChainCloneSlots)
@@ -64,7 +62,7 @@ open LibsignalBinary.Proofs.Cli.SmallClonePool1 (
   POOL_SLOTS_WARMUP POOL_SLOTS_RESERVE SMALL_POOL_WARMUP_SLOTS SMALL_POOL_ENTRY_SLOTS
   amortizedReqPhys amortizedReqSlots rdlAllocAmortizedSpec rdl_alloc_std_of_amortized
   poolPhysPot poolSlots64Pot poolPhysPot_le_max poolSlots64Pot_le_max)
-open LibsignalBinary.Proofs.Cli.SmallClonePool2 (amortizedChainCloneSpec amortized_chain_clone_gen_ok)
+open LibsignalBinary.Proofs.Cli.SmallClonePool2 (amortizedChainCloneSpec amortized_chain_clone_gen_ok amortized_chain_clone_rd_ok)
 open LibsignalBinary.Proofs.Cli.SmallClonePool3 (amortizedProtoChainCloneSpec
   amortized_handshake_chain_clone_gen_ok)
 
@@ -155,11 +153,7 @@ theorem exit_smallClonePoolCore (γ : GName) (pl : LinkPlacement) (pa sa : Nat) 
     (SmallClonePoolHeap γ pl (pa - amortizedReqPhys req) (sa - amortizedReqSlots req))
     (MallocngBlock γ) 4880
 
-@[simp] theorem mallocSmallPoolReqSpec_frameX16 (γ : GName) (pl : LinkPlacement) (req pa sa : Nat) :
-    (mallocSmallPoolReqSpec γ pl req pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem mallocSmallPoolReqSpec_frameX30 (γ : GName) (pl : LinkPlacement) (req pa sa : Nat) :
-    (mallocSmallPoolReqSpec γ pl req pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mallocSmallPoolReqSpec
 
 theorem malloc_small_pool_req_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -255,6 +249,24 @@ theorem rust_alloc_std_small_pool_in_runtime_ctx {onExit : ProcessOutcome → Pr
       hplR hrt hm pa sa)
 
 /-! ## 3. Pool-Level `<session_structure::Chain as Clone>::clone` Contracts (`0` Per-Chain Warmup) -/
+
+theorem chain_clone_small_pool_rd_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64))
+    (randPtr : BitVec 64) (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
+    (srcBlock : BitVec 64 → Nat → SepProp) (sretPtr srcPtr : BitVec 64)
+    (dq : Dfrac) (ch : ProtoChainData) (physAvail slotsAvail : Nat)
+    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx) :
+    let m := mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ
+    AbiCallOk onExit (pl.atomAddr chainCloneAtom.id) ctx
+      (amortizedChainCloneSpec (SmallClonePoolHeap γ pl) m.Block srcBlock sretPtr srcPtr dq ch
+        physAvail slotsAvail m.mallocStackNeed) :=
+  amortized_chain_clone_rd_ok (SmallClonePoolHeap γ pl) (MallocngBlock γ) 4880
+    srcBlock sretPtr srcPtr dq ch physAvail slotsAvail hpl hctx hrt smallClonePoolHeap_mono
+    (fun pa sa => rust_alloc_amortized_in_runtime_ctx hplM muslDeps auxvPtr pairs randPtr rand16
+      secureByte γ hpl.runtime hrt hm pa sa)
 
 theorem chain_clone_small_pool_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]

@@ -11,7 +11,6 @@ module
 
 public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.DefsI0
 public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.I0Laws
-public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.ShaMacLaws
 public import BugInjection.Proofs.Spec.Common443.CompRI0ShaInj
 
 /-!
@@ -70,38 +69,6 @@ def DagOp.childrenLt (id : Nat) : DagOp → Bool
   | .trWire _ rk _ _ ct pq _ => decide (rk < id) && decide (ct < id) && decide (pq < id)
   | .kemEncap p e => decide (p < id) && decide (e < id)
   | .kemSS p e => decide (p < id) && decide (e < id)
-
-/-- Concrete byte evaluation check for a single `DagOp` node `id`. -/
-def dagOpBytesOk (bytesOf : Nat → HwBytes) (id : Nat) (op : DagOp) : Bool :=
-  let v := bytesOf id
-  match op with
-  | .rand _ sz => decide (sz ≠ 0)
-  | .lit bs => v == bs
-  | .concat l r => v == bytesOf l ++ bytesOf r
-  | .dhPk s => v == evictedLookupPub (clamp (bytesOf s))
-  | .dh pk sk => v == evictedLookupDh (clamp (bytesOf sk)) (bytesOf pk)
-  | .kdf a b => v == hmacWith (sha256CompressFunction evictedI0) (bytesOf a) (bytesOf b)
-  | .symEncPt k iv _ ptBs => v == evictedAesPermFast (bytesOf k) ((bytesOf iv).take 16) ptBs
-  | .trunc8 a => v == (bytesOf a).take 8
-  | .trWire ver rk cnt prev ct pq addr =>
-      v == trWireBytes addr canonicalVariation
-        { version := ver.toNat, ratchetKey := bytesOf rk, counter := cnt.toNat,
-          previousCounter := prev.toNat, ciphertext := bytesOf ct } (bytesOf pq)
-  | .kemEncap _ e =>
-      decide ((bytesOf e).length = 32) && v == (compKyberEncaps (bytesOf e)).take 1568
-  | .kemSS _ e =>
-      decide ((bytesOf e).length = 32) && v == (compKyberEncaps (bytesOf e)).drop 1568
-
-/-- Full per-node certificate: topological order, byte evaluation, length bound `< 2048`,
-and for `isAI = true`, length `≥ 8` and non-matching `TRState` `[0x01, 0x00]` spine suffix. -/
-def dagNodeOk (opOf : Nat → DagOp) (bytesOf : Nat → HwBytes) (id : Nat) : Bool :=
-  let op := opOf id
-  let v := bytesOf id
-  op.childrenLt id &&
-  decide (v.length < 2048) &&
-  dagOpBytesOk bytesOf id op &&
-  (!op.isAI || (decide (8 ≤ v.length) &&
-    !(decide (38 ≤ v.length) && (v.drop (v.length - 2) == [0x01#8, 0x00#8]))))
 
 /-- Fuel-bounded evaluator reconstructing the symbolic `ConcretizedTerm.shape` of `id`. -/
 def evalDagShapeAux (opOf : Nat → DagOp) : Nat → Nat → Bytes

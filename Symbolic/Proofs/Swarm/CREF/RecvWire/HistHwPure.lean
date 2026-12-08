@@ -62,21 +62,18 @@ open Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep (sessionToRecordRecPending)
 
 theorem storedSession_decryptW_receiverChains_cases {Addr : Type} (C : Crypto) (W : AesW)
     (S : SpqrModel) (ser : Addr → Addr → Option (List (BitVec 8)))
-    (msg : SignalMessage) (rem loc : Addr) (coins : BitVec 256)
-    (sess : Session (List (BitVec 8))) :
+    (msg : SignalMessage) (rem loc : Addr) (coins : BitVec 256) (sess : Session (List (BitVec 8))) :
     let sess' := storedSession sess
       (messageDecryptSignalW C W (pureSpqr S) ser (inMemAnswers sess) msg rem loc coins).2
     (∀ rc' ∈ sess'.state.receiverChains,
       ∃ rc₀ ∈ sess.state.receiverChains, rc'.senderRatchetKey = rc₀.senderRatchetKey) ∨
-    (∃ (ck : ChainKey) (r1 : RatchetState),
-      Mut.exec (RatchetState.dhRatchetStep C msg.senderRatchetKey coins)
+    (∃ (ck : ChainKey) (r1 : RatchetState), Mut.exec (RatchetState.dhRatchetStep C msg.senderRatchetKey coins)
         (ratchetStateOf sess.state) = (.ok ck, r1) ∧
       ∀ rc' ∈ sess'.state.receiverChains,
         (∃ rc₀ ∈ sess.state.receiverChains, rc'.senderRatchetKey = rc₀.senderRatchetKey) ∨
           rc'.senderRatchetKey = msg.senderRatchetKey) := by
   dsimp only
-  rcases storedSession_decryptW_cases_hw C W (pureSpqr S) ser
-      msg rem loc coins sess with h | ⟨pt, st', htr, h⟩
+  rcases storedSession_decryptW_cases_hw C W (pureSpqr S) ser msg rem loc coins sess with h | ⟨pt, st', htr, h⟩
   · left
     rw [h]
     exact fun rc' hrc' => ⟨rc', hrc', rfl⟩
@@ -85,8 +82,7 @@ theorem storedSession_decryptW_receiverChains_cases {Addr : Type} (C : Crypto) (
 
 theorem flatten_map_lenField_length_ge_hw {α : Type} (tag : Nat) (f : α → List (BitVec 8))
     (l : List α) (x : α) (hx : x ∈ l) :
-    (f x).length ≤
-      ((l.map fun c => CryptoVerification.E2E.Record.lenField tag (f c)).flatten).length := by
+    (f x).length ≤ ((l.map fun c => CryptoVerification.E2E.Record.lenField tag (f c)).flatten).length := by
   induction l with
   | nil => cases hx
   | cons y ys ih =>
@@ -113,8 +109,7 @@ theorem encSession_length_le_encodeRecord_hw (s : Session (List (BitVec 8))) :
   omega
 
 theorem storedSession_decryptW_post_hw {Addr : Type} (C : Crypto) (W : AesW) (S : SpqrModel)
-    (ser : Addr → Addr → Option (List (BitVec 8)))
-    (msg : SignalMessage) (rem loc : Addr) (coins : BitVec 256)
+    (ser : Addr → Addr → Option (List (BitVec 8))) (msg : SignalMessage) (rem loc : Addr) (coins : BitVec 256)
     (sess : Session (List (BitVec 8))) :
     storedSession sess (Proofs.libsignal.SR.messageDecryptSignalW C W (pureSpqr S) ser
         (inMemAnswers sess) msg rem loc coins).2 = sess ∨
@@ -124,16 +119,12 @@ theorem storedSession_decryptW_post_hw {Addr : Type} (C : Crypto) (W : AesW) (S 
           { sess with state := st', pendingPreKey := none, pendingKyberPreKey := none } ∧
         S.recv sess.state.pqRatchetState msg.pqRatchet = .ok (st'.pqRatchetState, salt) ∧
         (SeedsLen32 sess.state → SeedsLen32 st') ∧
-        (sess.state.receiverChains.length ≤ maxReceiverChains →
-          st'.receiverChains.length ≤ maxReceiverChains) := by
-  rcases storedSession_decryptW_cases_hw C W (pureSpqr S) ser
-      msg rem loc coins sess with h | ⟨pt, st', htr, h⟩
+        (sess.state.receiverChains.length ≤ maxReceiverChains → st'.receiverChains.length ≤ maxReceiverChains) := by
+  rcases storedSession_decryptW_cases_hw C W (pureSpqr S) ser msg rem loc coins sess with h | ⟨pt, st', htr, h⟩
   · exact Or.inl h
   · right
-    obtain ⟨_, _, _, newPq, salt, -, -, hspqr, -, hst', -⟩ :=
-      Proofs.libsignal.RngG.R3.decryptW_ok_branch htr
-    obtain ⟨-, -, -, hSeeds, -, hLe, -, -⟩ :=
-      Proofs.libsignal.RngG.R3.tryDecryptFromRecordW_ok_state_props htr
+    obtain ⟨_, _, _, newPq, salt, -, -, hspqr, -, hst', -⟩ := Proofs.libsignal.RngG.R3.decryptW_ok_branch htr
+    obtain ⟨-, -, -, hSeeds, -, hLe, -, -⟩ := Proofs.libsignal.RngG.R3.tryDecryptFromRecordW_ok_state_props htr
     refine ⟨st', salt, h, ?_, hSeeds, hLe⟩
     rw [hst']
     exact hspqr
@@ -146,15 +137,13 @@ theorem recordBytes_storedSession_decryptW_eq_encodeRecord
     {ser : Addr → Addr → Option (List (BitVec 8))}
     {recBytes outState : HwBytes} {sess : Session (List (BitVec 8))}
     {msg : SignalMessage} {rem loc : Addr} {coins : BitVec 256}
-    (hcanon_q : TR.Pure.slots_RecordCanonical_Q Q recBytes sess)
-    (hwc : TR.Pure.WireRecCanon outState)
+    (hcanon_q : TR.Pure.slots_RecordCanonical_Q Q recBytes sess) (hwc : TR.Pure.WireRecCanon outState)
     (henc : outState = CryptoVerification.E2E.Record.encodeRecord ⟨some (storedSession sess
       (messageDecryptSignalW C W (pureSpqr S) ser (inMemAnswers sess) msg rem loc coins).2)⟩) :
     recordBytes (sessionToRecordRecPending (storedSession sess
       (messageDecryptSignalW C W (pureSpqr S) ser (inMemAnswers sess) msg rem loc coins).2)) =
       outState := by
-  set sess' := storedSession sess
-    (messageDecryptSignalW C W (pureSpqr S) ser (inMemAnswers sess) msg rem loc coins).2
+  set sess' := storedSession sess (messageDecryptSignalW C W (pureSpqr S) ser (inMemAnswers sess) msg rem loc coins).2
   obtain ⟨_, _, ⟨_, _, hchains_sc, halice_lt, _, _, _⟩⟩ := hcanon_q
   have hSeeds0 : SeedsLen32 sess.state := fun rc hrc mk hmk => (hchains_sc rc hrc).2 mk hmk
   have halice_and_seeds : sess'.aliceBaseKey = sess.aliceBaseKey ∧ SeedsLen32 sess'.state := by
@@ -188,22 +177,18 @@ theorem recordBytes_storedSession_decryptW_eq_encodeRecord
 theorem evalRecvWireWithCoinsW_receiverChains_cases
     {C : Crypto} {W : AesW} {S : SpqrModel}
     {recBytes : HwBytes} {g : RecvWireGhost} {coins : BitVec 256}
-    {out : HwBytes × HwBytes} {rec rec' : RecordRec}
-    (hrec : recBytes = recordBytes rec)
+    {out : HwBytes × HwBytes} {rec rec' : RecordRec} (hrec : recBytes = recordBytes rec)
     (hrec' : out.1 = recordBytes rec')
     (hcanon_q : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q recBytes g.sess)
-    (hwc : TR.Pure.WireRecCanon out.1)
-    (hev : TR.PureRecvEval.pureEvalRecvWireWithCoinsW C W S g coins = some out) :
+    (hwc : TR.Pure.WireRecCanon out.1) (hev : TR.PureRecvEval.pureEvalRecvWireWithCoinsW C W S g coins = some out) :
     (∀ k ∈ rec'.current.receiverChains.map ChainRec.senderRatchetKey,
       k ∈ rec.current.receiverChains.map ChainRec.senderRatchetKey) ∨
     (∃ (msg : SignalMessage) (ck : ChainKey) (r1 : RatchetState),
       Mut.exec (RatchetState.dhRatchetStep C msg.senderRatchetKey coins)
         (ratchetStateOf g.sess.state) = (.ok ck, r1) ∧
       ∀ k ∈ rec'.current.receiverChains.map ChainRec.senderRatchetKey,
-        k ∈ rec.current.receiverChains.map ChainRec.senderRatchetKey ∨
-          k = msg.senderRatchetKey.serialize) := by
-  obtain ⟨_body, msg, role, _hw, _hm, _hopen, henc⟩ :=
-    TR.PureRecvEval.pureEvalRecvWireWithCoinsW_some_inv hev
+        k ∈ rec.current.receiverChains.map ChainRec.senderRatchetKey ∨ k = msg.senderRatchetKey.serialize) := by
+  obtain ⟨_body, msg, role, _hw, _hm, _hopen, henc⟩ := TR.PureRecvEval.pureEvalRecvWireWithCoinsW_some_inv hev
   set sess' := storedSession g.sess
     (messageDecryptSignalW C W (pureSpqr S) TR.PureRecvEval.pureSerializeRole (inMemAnswers g.sess)
       msg role.peer role coins).2
@@ -244,15 +229,12 @@ theorem evalRecvWireWithCoinsW_receiverChains_cases
       simp [receiverChainToChainRec, hnew]
 
 /-- Preserves `RecRecvRkOk` across `pureEvalRecvWireWithCoinsW`. -/
-theorem recRecvRkOk_of_evalRecvWireWithCoinsW
-    (interpretation : ExternInterpretation)
+theorem recRecvRkOk_of_evalRecvWireWithCoinsW (interpretation : ExternInterpretation)
     (hEq : ExternCryptoLawsHold interpretation)
     (E D : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block := fun _ b => b)
     (W : AesW) (S : SpqrModel)
     {recBytes : HwBytes} {g : RecvWireGhost} {coins : BitVec 256}
-    {out : HwBytes × HwBytes} {rec : RecordRec}
-    (hrec : recBytes = recordBytes rec)
-    (hok : RecRecvRkOk rec)
+    {out : HwBytes × HwBytes} {rec : RecordRec} (hrec : recBytes = recordBytes rec) (hok : RecRecvRkOk rec)
     (hcanon_q : TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q recBytes g.sess)
     (hwc : TR.Pure.WireRecCanon out.1)
     (hev : TR.PureRecvEval.pureEvalRecvWireWithCoinsW (cryptoOf' interpretation E D) W S g coins = some out) :
@@ -272,23 +254,20 @@ theorem recRecvRkOk_of_evalRecvWireWithCoinsW
 `RecordRec` satisfying `RecRecvRkOk`. -/
 theorem rcv_recRecvRkOk_entry_of_cRecRel
     {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ms : List Move} {p : Participant} {rec : HwBytes}
-    (hch : CHist interpretation r S g ms)
+    {g : Ghost} {ms : List Move} {p : Participant} {rec : HwBytes} (hch : CHist interpretation r S g ms)
     (hcr : PureCRecRel interpretation r S g ms p rec) :
     ∃ rr : RecordRec, rec = recordBytes rr ∧ rr.current.sessionVersion = 4#32 ∧ RecRecvRkOk rr := by
   rcases hcr with htr | ⟨rfl, hp⟩
   · obtain ⟨_, rr, st, stateIdx, hb, hget, _, hst_rel, _, _, _, _⟩ := htr p rec (by simp)
     have hst : st ∈ DY.Libsignal.Composed.Refinement.availableStates r (runTraceMoves r ms) :=
-      TR.mem_availableStates_of_trStateStoredAt r ms
-        (TR.FreshSigma.at?_eq_some_of_getLocalState_some hget)
+      TR.mem_availableStates_of_trStateStoredAt r ms (TR.FreshSigma.at?_eq_some_of_getLocalState_some hget)
     exact ⟨rr, hb, congrArg SessionRec.sessionVersion hst_rel.2,
       TR.CHistStep.recRecvRkOk_of_cHist_frame hch hst hst_rel (fun _ hk => hk)⟩
   · obtain ⟨_sess, _sc, _remote, _items, _kpk, st, stateIdx, _ekIdx, _ctIdx, _ek, _ct,
       _hcanon, _hscope, _hscopeP, hget, _h5, _h6, _h7, _h8, _h9, _h10, _h11, _h12, _h13, _hrem,
       _h15, _h16, _h17, _h18, _h19, _h20, _h21, _h22, _h23, _h24, _h25, rr, hb, hst_rel, _⟩ := hp
     have hst : st ∈ DY.Libsignal.Composed.Refinement.availableStates r (runTraceMoves r ms) :=
-      TR.mem_availableStates_of_trStateStoredAt r ms
-        (TR.FreshSigma.at?_eq_some_of_getLocalState_some hget)
+      TR.mem_availableStates_of_trStateStoredAt r ms (TR.FreshSigma.at?_eq_some_of_getLocalState_some hget)
     exact ⟨rr, hb, congrArg SessionRec.sessionVersion hst_rel.2,
       TR.CHistStep.recRecvRkOk_of_cHist_frame hch hst hst_rel (fun _ hk => hk)⟩
 

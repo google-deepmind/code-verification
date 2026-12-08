@@ -360,7 +360,7 @@ theorem fastExecFcntl_sound {fs fs' : FastState} {s : State}
     (hag : fs.Agrees s) (h : fastExecFcntl fs = some fs') :
     fs'.Agrees (execFcntl s) ∧ s.mem.KeepsFrozen (execFcntl s).mem := by
   unfold fastExecFcntl at h
-  unfold execFcntl
+  unfold execFcntl withOpenFd
   rw [FastState.readReg32_eq hag Reg.x0, FastState.readReg32_eq hag Reg.x1,
       FastState.readReg64_eq hag Reg.x2] at h
   dsimp only at h ⊢
@@ -436,7 +436,7 @@ theorem fastExecClose_sound {fs fs' : FastState} {s : State}
     (hag : fs.Agrees s) (h : fastExecClose fs = some fs') :
     fs'.Agrees (execClose s) ∧ s.mem.KeepsFrozen (execClose s).mem := by
   unfold fastExecClose at h
-  unfold execClose
+  unfold execClose withOpenFd
   rw [FastState.readReg32_eq hag Reg.x0] at h
   dsimp only at h ⊢
   split at h
@@ -692,7 +692,7 @@ theorem fastExecFstat_sound {fs fs' : FastState} {s : State}
     (hag : fs.Agrees s) (h : fastExecFstat fs = some fs') :
     fs'.Agrees (execFstat s) ∧ s.mem.KeepsFrozen (execFstat s).mem := by
   unfold fastExecFstat at h
-  unfold execFstat
+  unfold execFstat withOpenFd
   rw [FastState.readReg32_eq hag Reg.x0, FastState.readReg64_eq hag Reg.x1] at h
   dsimp only at h ⊢
   split at h

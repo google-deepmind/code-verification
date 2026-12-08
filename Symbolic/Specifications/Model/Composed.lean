@@ -16,6 +16,8 @@ import DY.Meta.CombineMacro
 /-!
 # Composed Symbolic Protocol (PQXDH + Triple Ratchet)
 
+**Trusted: definitions used by the statement.**
+
 Composes the `PQXDH` handshake and threat transitions with the `TripleRatchet` messaging and state
 exposure transitions into a single DyLean state machine (`Composed.reachability`). `aliceStart`
 initializes Alice's `TRState` from `PQXDH.aliceHandshake`; `bobStart` atomically runs
@@ -71,7 +73,7 @@ variable [HasExecBytes]
 /-- Ghost event linking a Triple Ratchet session `s` to the trace index `doneIdx` of its
 `PQXDHEvent.AliceDone` or `PQXDHEvent.BobDone` event. -/
 inductive ComposedEvent where
-  | HandshakeSession (s: SessionInfo) (doneIdx: Nat)
+  | HandshakeSession (s : SessionInfo) (doneIdx : Nat)
 
 end Structures
 
@@ -80,15 +82,15 @@ public section ExecTraceConfig
 /-- Unified protocol trace carrying network messages, randomness, `TREvent`, `PQXDHEvent`,
 `ComposedEvent`, and compromisable `TRState` and `PQXDHState` stores. -/
 class HasExecTrace extends toCExecBytes : HasExecBytes where
-  [traceExec: ExecTraceTypes]
-  [traceExec0: ExecTraceTypes.Has Network.ExecEntryT]
-  [traceExec1: ExecTraceTypes.Has Random.ExecEntryT]
-  [traceExec2: ExecTraceTypes.Has (ProtocolEvent.ExecEntryT TREvent)]
-  [traceExec3: ExecTraceTypes.Has (ProtocolEvent.ExecEntryT PQXDHEvent)]
-  [traceExec4: ExecTraceTypes.Has (ProtocolEvent.ExecEntryT ComposedEvent)]
-  [traceExec5: ExecTraceTypes.Has (PersistentLocalState.CompromisableState.ExecEntryT TRState)]
-  [traceExec6: ExecTraceTypes.Has (PersistentLocalState.CompromisableState.ExecEntryT PQXDHState)]
-  [attBase: BaseAttackerKnowledge]
+  [traceExec : ExecTraceTypes]
+  [traceExec0 : ExecTraceTypes.Has Network.ExecEntryT]
+  [traceExec1 : ExecTraceTypes.Has Random.ExecEntryT]
+  [traceExec2 : ExecTraceTypes.Has (ProtocolEvent.ExecEntryT TREvent)]
+  [traceExec3 : ExecTraceTypes.Has (ProtocolEvent.ExecEntryT PQXDHEvent)]
+  [traceExec4 : ExecTraceTypes.Has (ProtocolEvent.ExecEntryT ComposedEvent)]
+  [traceExec5 : ExecTraceTypes.Has (PersistentLocalState.CompromisableState.ExecEntryT TRState)]
+  [traceExec6 : ExecTraceTypes.Has (PersistentLocalState.CompromisableState.ExecEntryT PQXDHState)]
+  [attBase : BaseAttackerKnowledge]
 
 attribute [reducible, scoped instance] HasExecTrace.traceExec HasExecTrace.traceExec0
   HasExecTrace.traceExec1 HasExecTrace.traceExec2 HasExecTrace.traceExec3 HasExecTrace.traceExec4
@@ -100,7 +102,7 @@ end ExecTraceConfig
 
 variable [HasExecTrace]
 
-@[reducible] scoped instance toTripleRatchet: TripleRatchet.HasExecTrace where
+@[reducible] scoped instance toTripleRatchet : TripleRatchet.HasExecTrace where
   toHasExecBytes := HasExecTrace.toCExecBytes.toTRExecBytes
   traceExec := HasExecTrace.traceExec
   traceExec0 := HasExecTrace.traceExec0
@@ -109,7 +111,7 @@ variable [HasExecTrace]
   traceExec3 := HasExecTrace.traceExec5
   attBase := HasExecTrace.attBase
 
-@[reducible] scoped instance toPQXDHSpqr: PQXDH.HasExecTrace where
+@[reducible] scoped instance toPQXDHSpqr : PQXDH.HasExecTrace where
   toPQXDHExecBytes := HasExecTrace.toCExecBytes.toPQXDHExecBytes
   traceExec := HasExecTrace.traceExec
   traceExec0 := HasExecTrace.traceExec0
@@ -135,7 +137,7 @@ open ProtocolEvent (logEvent)
 `PreKeySignalMessage` outer fields (`ek`, `ct`), logs `AliceDone`, `InitSession`, and
 `HandshakeSession`, and stores Alice's initial `TRState`. All application ciphertexts (including
 message 0) are sent separately via `TripleRatchet.messageEncrypt`. -/
-def aliceStart (a b: Participant) (idStateIdx regIdxB: Nat) (h: BundleHandles) :
+def aliceStart (a b : Participant) (idStateIdx regIdxB : Nat) (h : BundleHandles) :
     Traceful Nat := do
   let o ← PQXDH.aliceHandshake a b idStateIdx regIdxB h
   let dhsA ← genRand 32
@@ -154,8 +156,8 @@ constructs Bob's initial in-memory `TRState` (`sid` bound to both `normalizeX255
 and `keys.rk`), and decrypts the inner `SignalMessage` via `TripleRatchet.decryptInMemory`. State
 and events (`OPKUsed`, `BobDone`, `DHRatchet`, `HonestDH`, `HandshakeSession`, skipped keys,
 `Received`, `MessageKey`) are committed only if decryption succeeds. -/
-def bobStart (b a: Participant) (kh: BobKeyHandles) (regIdxA: Nat) (mh: PreKeyMsgHandles)
-    (pqIdx: Nat) (spqrMsgIdx: UInt32) : Traceful Nat := do
+def bobStart (b a : Participant) (kh : BobKeyHandles) (regIdxA : Nat) (mh : PreKeyMsgHandles)
+    (pqIdx : Nat) (spqrMsgIdx : UInt32) : Traceful Nat := do
   let o ← PQXDH.bobHandshake b a kh regIdxA mh.ek mh.ct
   let msg ← TripleRatchet.receiveSignalMsg mh.msg
   let st0 := TripleRatchet.initBobState a (serializedIk o.ikB) (serializedIk o.ikA)
@@ -179,11 +181,11 @@ public section Reachability
 variable [HasExecTrace]
 
 @[expose] public section
-def aliceStart.reachability: ReachabilityConfig :=
+def aliceStart.reachability : ReachabilityConfig :=
   .make (fun ((a, b, idStateIdx, regIdxB, h):
       Participant × Participant × Nat × Nat × BundleHandles) =>
     aliceStart a b idStateIdx regIdxB h)
-def bobStart.reachability: ReachabilityConfig :=
+def bobStart.reachability : ReachabilityConfig :=
   .make (fun ((b, a, kh, regIdxA, mh, pqIdx, spqrMsgIdx):
       Participant × Participant × BobKeyHandles × Nat × PreKeyMsgHandles × Nat × UInt32) =>
     bobStart b a kh regIdxA mh pqIdx spqrMsgIdx)

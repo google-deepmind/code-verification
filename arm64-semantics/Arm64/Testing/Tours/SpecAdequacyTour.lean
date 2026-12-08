@@ -43,10 +43,10 @@ whole-process campaigns never pull it into their trusted closure) has the same l
 
 | Surface layer (`Specs/Dsl/`) | What it means |
 | :--- | :--- |
-| `c_spec` / `rust_spec` / `c_type_spec` (`Abi.lean`, `CType.lean`) | syntax that elaborates to a `Specs.Dsl.Spec α` record |
+| `c_spec` / `rust_spec` (`Abi.lean`) | syntax that elaborates to a `Specs.Dsl.Spec α` record |
 | `Spec α` with `pre` / `post` / `onPanic` / `onExit` / `onOom` (`Hoare.lean`) | separation-logic assertions over ghost value `x : α` |
 | `SepProp`, `∗`, `↦₈`, `↦₆₄`, `↦ₛ`, `memRegion`, `stackFrame`, `⌜φ⌝` (`SepLogic.lean`) | predicates on partial byte heaps (`Heap → Prop`) |
-| `T.interp`, `UninitSlot n ⇝ MutSlice8 bs`, `Val T`, `RustAbi.optionU64` (`CType.lean`, `RustAbi.lean`) | per-C/Rust-ABI ownership and return encodings |
+| `SemType`, `Uninit n ⇝ Bytes bs`, `RustAbi.optionU64` (`Types.lean`, `RustAbi.lean`) | per-C/Rust-ABI ownership and return encodings |
 | `subroutine_ok` & `ElfLib.subroutineOk` (`Hoare.lean`) | for every ghost value `x` and every frame `R`, execution under `Program.pureMem` reaches a valid outcome |
 
 A reviewer reading the theorems below sees exactly what `Specs.Dsl` guarantees on the trusted
@@ -101,7 +101,7 @@ void mem_swap(uint64_t *a, uint64_t *b) {
 ```
 -/
 
-c_spec memSwapSpec (ptrA : ptr) (ptrB : ptr) (ghost vA vB : u64) where
+c_spec memSwapSpec fn% (ptrA : ptr, ptrB : ptr) ∀ (vA vB : u64) where
   requires (ptrA ↦₆₄ vA) ∗ (ptrB ↦₆₄ vB)
   ensures (ptrA ↦₆₄ vB) ∗ (ptrB ↦₆₄ vA)
 
@@ -136,20 +136,17 @@ theorem memSwapSpec_adequacy (codeLoaded : Memory → Prop) (entry : BitVec 64) 
       (∀ a : BitVec 64, (a - ptrB).toNat < 8 → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
       (∀ a : BitVec 64, (a - ptrA).toNat < 8 → 8 ≤ (a - ptrB).toNat) →
       -- CONCLUSION (zero separation logic):
-      ∃ s' : State,
-        Steps Program.pureMem s₀ s' ∧
+      StepReaches Program.pureMem (fun s' =>
         s'.status = .Running ∧
         s'.pc = s₀.readReg64 .x30 ∧
         s'.sp = s₀.sp ∧
         CalleeSavedPreserved s₀ s' ∧
-        -- No fault, halt, panic, exit, or OOM occurs before return (see §3):
-        (∀ t : State, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem s' t) ∧
         -- *ptrA and *ptrB are swapped:
         s'.mem.read64 ptrA = s₀.mem.read64 ptrB ∧
         s'.mem.read64 ptrB = s₀.mem.read64 ptrA ∧
         -- Every other readable byte is unchanged (the frame property):
         (∀ a : BitVec 64, 8 ≤ (a - ptrA).toNat → 8 ≤ (a - ptrB).toNat →
-          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a) :=
+          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a)) s₀ :=
   fun h_ok => memSwap_spec_adequacy h_ok
 
 /-! ### (b) In-place byte-slice transform (`upper_buf`)
@@ -168,7 +165,7 @@ void upper_buf(unsigned char *buf, size_t len) {
 def tourAsciiUpper (b : BitVec 8) : BitVec 8 :=
   if 0x61#8 ≤ b ∧ b ≤ 0x7a#8 then b - 0x20#8 else b
 
-c_spec upperBufTourSpec (buf : ptr) (len : usize) (ghost bs : List (BitVec 8)) where
+c_spec upperBufTourSpec fn% (buf : ptr, len : usize) ∀ (bs : List (BitVec 8)) where
   requires_cond len.toNat = bs.length ∧ buf.toNat + bs.length ≤ 2 ^ 64
   requires buf ↦ₛ bs
   ensures buf ↦ₛ bs.map tourAsciiUpper
@@ -195,16 +192,14 @@ theorem upperBufSpec_adequacy (codeLoaded : Memory → Prop) (entry : BitVec 64)
       s₀.readReg64 .x1 = len →
       buf.toNat + len.toNat ≤ 2 ^ 64 →
       (∀ a : BitVec 64, (a - buf).toNat < len.toNat → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
-      ∃ s' : State,
-        Steps Program.pureMem s₀ s' ∧
+      StepReaches Program.pureMem (fun s' =>
         s'.status = .Running ∧
         s'.pc = s₀.readReg64 .x30 ∧
         s'.sp = s₀.sp ∧
         CalleeSavedPreserved s₀ s' ∧
-        (∀ t : State, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem s' t) ∧
         s'.mem.readBytes buf len.toNat = (s₀.mem.readBytes buf len.toNat).map tourAsciiUpper ∧
         (∀ a : BitVec 64, len.toNat ≤ (a - buf).toNat →
-          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a) :=
+          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a)) s₀ :=
   fun h_ok => mapSlice_spec_adequacy (List.map tourAsciiUpper) (fun bs => List.length_map ..) h_ok
 
 /-- **ELF-symbol operational adequacy of `upperBufTourSpec`.** Composes
@@ -224,57 +219,49 @@ theorem elfLib_upperBuf_adequacy (lib : ElfLib)
         s₀.readReg64 .x1 = len →
         buf.toNat + len.toNat ≤ 2 ^ 64 →
         (∀ a : BitVec 64, (a - buf).toNat < len.toNat → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
-        ∃ s' : State,
-          Steps Program.pureMem s₀ s' ∧
+        StepReaches Program.pureMem (fun s' =>
           s'.status = .Running ∧
           s'.pc = s₀.readReg64 .x30 ∧
           s'.sp = s₀.sp ∧
           CalleeSavedPreserved s₀ s' ∧
-          (∀ t : State, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem s' t) ∧
           s'.mem.readBytes buf len.toNat = (s₀.mem.readBytes buf len.toNat).map tourAsciiUpper ∧
           (∀ a : BitVec 64, len.toNat ≤ (a - buf).toNat →
-            (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a) := by
+            (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a)) s₀ := by
   obtain ⟨img, entry, hparse, hsym, hsub⟩ := h_ok
   exact ⟨img, entry, hparse, hsym, upperBufSpec_adequacy _ _ hsub⟩
 
-/-! ## §2 Example 2: `c_type_spec` (`memset`) & `rust_spec` (`RustAbi.optionU64`)
+/-! ## §2 Example 2: `c_spec` with `SemType` refinements (`memset`) & `rust_spec` (`RustAbi.optionU64`)
 
-### (a) Typed C specification (`c_type_spec`): `memset`
+### (a) Functional refinement C specification (`c_spec` + `arg`): `memset`
 
 ```c
 void *memset(void *dst, int c, size_t n);
 ```
 
-In `memsetSpec`, `UninitSlot n.toNat ⇝ MutSlice8 (List.replicate n.toNat (c.setWidth 8))` owns an
+In `memsetSpec`, `arg dst : Uninit n.toNat ⇝ Bytes (List.replicate n.toNat (c.setWidth 8))` owns an
 uninitialized writable buffer `memRegion dst n.toNat` on entry and updates it to the byte slice
 `dst ↦ₛ List.replicate n.toNat (c.setWidth 8)` on exit, while `returns dst` constrains `X0 = dst`.
 -/
 
-open CType in
-c_type_spec memsetSpec (dst : ptr) (c : u32) (n : u64) : ptr where
-  c_arg dst : UninitSlot n.toNat ⇝ MutSlice8 (List.replicate n.toNat (c.setWidth 8))
-  c_arg c : Val U32
-  c_arg n : Val SizeT
+c_spec memsetSpec fn% (dst : ptr, c : u32, n : u64) : ptr where
+  arg dst : Uninit n.toNat ⇝ Bytes (List.replicate n.toNat (c.setWidth 8))
   returns dst
 
 /-! The elaborated `Spec` record, checked by `rfl`: -/
 
 example (dst : BitVec 64) (c : BitVec 32) (n : BitVec 64) (s0 : State) :
     memsetSpec.pre (dst, c, n) s0 =
-      (⌜s0.readReg64 .x0 = dst ∧ (s0.readReg64 .x1).truncate 32 = c ∧ s0.readReg64 .x2 = n ∧
-          CType.U32.valWf c ∧ CType.SizeT.valWf n⌝ ∗
+      (⌜s0.readReg64 .x0 = dst ∧ (s0.readReg64 .x1).truncate 32 = c ∧ s0.readReg64 .x2 = n⌝ ∗
         memRegion dst n.toNat) := rfl
 
 example (dst : BitVec 64) (c : BitVec 32) (n : BitVec 64) (s0 sf : State) :
     memsetSpec.post (dst, c, n) s0 sf =
-      (⌜CType.MutSlice8.pureWf dst (List.replicate n.toNat (c.setWidth 8)) ∧
+      (⌜Bytes.pureWf dst (List.replicate n.toNat (c.setWidth 8)) ∧
           sf.readReg64 .x0 = dst⌝ ∗
-        CType.MutSlice8.interp dst (List.replicate n.toNat (c.setWidth 8))) := rfl
+        Bytes.interp dst (List.replicate n.toNat (c.setWidth 8))) := rfl
 
-example (dst : BitVec 64) (c : BitVec 32) (n : BitVec 64) (bs : List (BitVec 8)) :
-    CType.MutSlice8.interp dst bs = (dst ↦ₛ bs) ∧
-    CType.U32.valWf c = True ∧
-    CType.SizeT.valWf n = True := ⟨rfl, rfl, rfl⟩
+example (dst : BitVec 64) (bs : List (BitVec 8)) :
+    Bytes.interp dst bs = (dst ↦ₛ bs) ∧ Bytes.pureWf dst bs = True := ⟨rfl, rfl⟩
 
 /-- **Operational adequacy of `memsetSpec`.** Any code meeting `memsetSpec` terminates safely,
     returns `dst` in `X0`, fills `[dst, dst + n)` with `(uint8_t)c`, and preserves every readable
@@ -291,17 +278,15 @@ theorem memsetSpec_adequacy (codeLoaded : Memory → Prop) (entry : BitVec 64) :
       (s₀.readReg64 .x1).truncate 32 = c →
       s₀.readReg64 .x2 = n →
       (∀ a : BitVec 64, (a - dst).toNat < n.toNat → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
-      ∃ s' : State,
-        Steps Program.pureMem s₀ s' ∧
+      StepReaches Program.pureMem (fun s' =>
         s'.status = .Running ∧
         s'.pc = s₀.readReg64 .x30 ∧
         s'.sp = s₀.sp ∧
         CalleeSavedPreserved s₀ s' ∧
-        (∀ t : State, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem s' t) ∧
         s'.readReg64 .x0 = dst ∧
         s'.mem.readBytes dst n.toNat = List.replicate n.toNat (c.setWidth 8) ∧
         (∀ a : BitVec 64, n.toNat ≤ (a - dst).toNat →
-          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a) :=
+          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a)) s₀ :=
   fun h_ok => memset_spec_adequacy h_ok
 
 /-- **ELF-symbol operational adequacy of `memsetSpec`.** -/
@@ -320,17 +305,15 @@ theorem elfLib_memset_adequacy (lib : ElfLib)
         (s₀.readReg64 .x1).truncate 32 = c →
         s₀.readReg64 .x2 = n →
         (∀ a : BitVec 64, (a - dst).toNat < n.toNat → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
-        ∃ s' : State,
-          Steps Program.pureMem s₀ s' ∧
+        StepReaches Program.pureMem (fun s' =>
           s'.status = .Running ∧
           s'.pc = s₀.readReg64 .x30 ∧
           s'.sp = s₀.sp ∧
           CalleeSavedPreserved s₀ s' ∧
-          (∀ t : State, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem s' t) ∧
           s'.readReg64 .x0 = dst ∧
           s'.mem.readBytes dst n.toNat = List.replicate n.toNat (c.setWidth 8) ∧
           (∀ a : BitVec 64, n.toNat ≤ (a - dst).toNat →
-            (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a) := by
+            (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a)) s₀ := by
   obtain ⟨img, entry, hparse, hsym, hsub⟩ := h_ok
   exact ⟨img, entry, hparse, hsym, memsetSpec_adequacy _ _ hsub⟩
 
@@ -347,7 +330,7 @@ Under `aarch64-unknown-linux-musl`, `Option<u64>` returns as an LLVM `ScalarPair
 in `(X0, X1)`: `None` encodes as `X0 = 0`, while `Some(v)` encodes as `X0 = 1 ∧ X1 = v`.
 -/
 
-rust_spec optionLookupSpec (ptr : ptr) (ghost v : u64) : RustAbi.optionU64 where
+rust_spec optionLookupSpec fn% (ptr : ptr) : RustAbi.optionU64 ∀ (v : u64) where
   requires ptr ↦₆₄ v
   ensures ptr ↦₆₄ v
   returns (if v = 0#64 then none else some v)
@@ -371,43 +354,59 @@ theorem optionLookupSpec_adequacy (codeLoaded : Memory → Prop) (entry : BitVec
       codeLoaded s₀.mem →
       s₀.readReg64 .x0 = ptr →
       (∀ a : BitVec 64, (a - ptr).toNat < 8 → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
-      ∃ s' : State,
-        Steps Program.pureMem s₀ s' ∧
+      StepReaches Program.pureMem (fun s' =>
         s'.status = .Running ∧
         s'.pc = s₀.readReg64 .x30 ∧
         s'.sp = s₀.sp ∧
         CalleeSavedPreserved s₀ s' ∧
-        (∀ t : State, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem s' t) ∧
         (if s₀.mem.read64 ptr = 0#64
           then s'.readReg64 .x0 = 0#64
           else s'.readReg64 .x0 = 1#64 ∧ s'.readReg64 .x1 = s₀.mem.read64 ptr) ∧
         s'.mem.read64 ptr = s₀.mem.read64 ptr ∧
         (∀ a : BitVec 64, 8 ≤ (a - ptr).toNat →
-          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a) :=
+          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a)) s₀ :=
   fun h_ok => optionLookup_spec_adequacy h_ok
 
-/-! ## §3 Why "no fault, panic, exit, or OOM before return" depends on determinism
+/-! ## §3 Why "no fault, panic, exit, or OOM before return" holds under demonic `StepReaches`
 
-An existential `∃ s', Steps Program.pureMem s₀ s' ∧ s'.status = .Running ∧ ...` only guarantees
-that *some* run from `s₀` reaches `s'`. It rules out *every* early fault because the trusted
-small-step semantics `Arm64.Step` ([`Arm64/Trusted/ISA/Semantics.lean`](../../Trusted/ISA/Semantics.lean))
-is **deterministic** and only `.Running` states can step:
+Because Linux syscalls (`mmap`, `mremap`, `getrandom`, `clock_gettime`, `sched_getaffinity`) are
+modeled relationally in [`Arm64/Trusted/Syscalls/`](../../Trusted/Syscalls/README.md), an
+existential `∃ s', Steps Program.pureMem s₀ s' ∧ ...` would only check a single branch. Instead,
+`subroutine_ok` uses **inductive demonic reachability** `StepReaches prog done s₀`
+([`Arm64/Trusted/ISA/Semantics.lean`](../../Trusted/ISA/Semantics.lean)):
 
-1. **Non-`Running` states are terminal (`step_status_running`).** Every constructor of `Step`
+1. **Every branch terminates safely (`stepReaches_no_fault_before_done`).** Along every reachable
+   state `t` from `s₀`, either `t.status = .Running` with an enabled next `Step`, or `t` has
+   already passed through a `done` state `sf` on its branch. No branch can fault, halt, panic,
+   exit, OOM, or diverge before reaching `done`.
+2. **Non-`Running` states are terminal (`step_status_running`).** Every constructor of `Step`
    requires `s.status = .Running`, so `.Exception`, `.Halted`, `.Panicked`, `.Exited`, and
    `.OutOfMemory` take no further steps.
-2. **`Step` is a partial function (`step_deterministic`).** Environment nondeterminism (syscall
-   return streams, `getrandom`, `mmap` addresses) enters only through `s₀.oracle`, which is fixed
-   as part of `s₀` and universally quantified in `subroutine_ok`.
-3. **Runs from `s₀` are prefix-comparable.** Any state `t` reachable from `s₀` is either before
-   `s'` (hence `.Running`) or at/after `s'` (in the caller's code after return).
+3. **Non-`SVC #0` steps remain deterministic (`step_deterministic_non_svc`).** Every ordinary
+   AArch64 instruction, extern hook, and unmapped fetch still has at most one successor.
 -/
 
-/-- **Read this statement (`step_deterministic`).** From any state `s`, at most one next state is
-    reachable in one step under the trusted semantics `Arm64.Step`. -/
-theorem step_deterministic (prog : Program) (s s₁ s₂ : State) :
+/-- **Read this statement (`stepReaches_no_fault_before_done`).** Under demonic `StepReaches`,
+    every reachable state `t` either is still `.Running` (with a next step) or has already reached
+    `done` on its branch. -/
+theorem stepReaches_no_fault_before_done (prog : Program) (done : State → Prop) (s₀ : State) :
+    StepReaches prog done s₀ →
+    ∀ t : State, Steps prog s₀ t →
+      (t.status = .Running ∧ ∃ t', Step prog t t') ∨
+      ∃ sf : State, Steps prog s₀ sf ∧ done sf ∧ Steps prog sf t :=
+  stepReaches_no_fault_before_done_proof
+
+/-- Any demonic `StepReaches` derivation witnesses at least one finite `Steps` trace to `done`. -/
+theorem stepReaches_exists (prog : Program) (done : State → Prop) (s₀ : State) :
+    StepReaches prog done s₀ → ∃ sf : State, Steps prog s₀ sf ∧ done sf :=
+  stepReaches_exists_proof
+
+/-- Non-`SVC #0` small-step determinism: from any state `s` not executing `SVC #0`, at most one
+    next state is reachable in one step under `Arm64.Step`. -/
+theorem step_deterministic_non_svc (prog : Program) (s s₁ s₂ : State) :
+    prog.fetchMem s.mem s.pc ≠ some (.system false 0#16) →
     Step prog s s₁ → Step prog s s₂ → s₁ = s₂ :=
-  step_deterministic_proof
+  step_deterministic_non_svc_proof
 
 /-- Only `.Running` states can take a `Step`. -/
 theorem step_status_running (prog : Program) (s s' : State) :
@@ -465,7 +464,7 @@ Because `subroutine_ok` quantifies over *every* caller frame `R : SepProp`, inst
   trusted definitions in `Arm64.Trusted` and `Specs.Dsl`.
 -/
 
-c_spec stackStoreSpec (dst : ptr) (val : u64) where
+c_spec stackStoreSpec fn% (dst : ptr, val : u64) where
   requires memRegion dst 8
   ensures dst ↦₆₄ val
   stack 64
@@ -494,16 +493,14 @@ theorem stackStoreSpec_adequacy (codeLoaded : Memory → Prop) (entry : BitVec 6
       (∀ a : BitVec 64, (a - dst).toNat < 8 → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
       (∀ a : BitVec 64, (a - (s₀.sp - 64#64)).toNat < 64 → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
       (∀ a : BitVec 64, (a - dst).toNat < 8 → 64 ≤ (a - (s₀.sp - 64#64)).toNat) →
-      ∃ s' : State,
-        Steps Program.pureMem s₀ s' ∧
+      StepReaches Program.pureMem (fun s' =>
         s'.status = .Running ∧
         s'.pc = s₀.readReg64 .x30 ∧
         s'.sp = s₀.sp ∧
         CalleeSavedPreserved s₀ s' ∧
-        (∀ t : State, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem s' t) ∧
         s'.mem.read64 dst = val ∧
         (∀ a : BitVec 64, 8 ≤ (a - dst).toNat → 64 ≤ (a - (s₀.sp - 64#64)).toNat →
-          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a) :=
+          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a)) s₀ :=
   fun h_ok => stackStore_spec_adequacy h_ok
 
 /-- **`WellFormedEntry` is non-vacuous.** There exists a running, 16-byte-SP-aligned machine state
@@ -520,7 +517,7 @@ against a `c_spec` claiming `returns 0#64`. Calling it with `X0 = 1` returns `X0
 `subroutine_ok RetAt1000 0x1000#64 returnsZeroSpec` is **provably false**.
 -/
 
-c_spec returnsZeroSpec : u64 where
+c_spec returnsZeroSpec fn% () : u64 where
   returns 0#64
 
 /-- **Negative soundness witness:** a bare `RET` instruction cannot satisfy a `c_spec` claiming
@@ -553,18 +550,15 @@ theorem elfLib_subroutineOk_unfold {α : Type} (lib : ElfLib) (fnName : String) 
         WellFormedEntry s₀ →
         ElfCodeLoaded img s₀.mem →
         (s₀.mem ⊨ spec.pre x s₀ ∗ R) →
-        ∃ sf : State,
-          Steps Program.pureMem s₀ sf ∧
-          (∀ t : State, Steps Program.pureMem s₀ t →
-            t.status = .Running ∨ Steps Program.pureMem sf t) ∧
-          ((sf.status = .Running ∧
+        StepReaches Program.pureMem (fun sf =>
+          (sf.status = .Running ∧
             sf.pc = s₀.readReg64 .x30 ∧
             sf.sp = s₀.sp ∧
             CalleeSavedPreserved s₀ sf ∧
             (sf.mem ⊨ spec.post x s₀ sf ∗ R)) ∨
-           (sf.status = .Panicked ∧ (sf.mem ⊨ spec.onPanic x s₀ sf ∗ R)) ∨
-           (∃ code, sf.status = .Exited code ∧ (sf.mem ⊨ spec.onExit x code s₀ sf ∗ R)) ∨
-           (sf.status = .OutOfMemory ∧ (sf.mem ⊨ spec.onOom x s₀ sf ∗ R))) :=
+          (sf.status = .Panicked ∧ (sf.mem ⊨ spec.onPanic x s₀ sf ∗ R)) ∨
+          (∃ code, sf.status = .Exited code ∧ (sf.mem ⊨ spec.onExit x code s₀ sf ∗ R)) ∨
+          (sf.status = .OutOfMemory ∧ (sf.mem ⊨ spec.onOom x s₀ sf ∗ R))) s₀ :=
   elfLib_subroutineOk_unfold_proof lib fnName spec
 
 /-! ## §7 Kernel Axiom Audit

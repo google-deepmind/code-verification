@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.DecryptCloneNotPersisted.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `DecryptCloneNotPersisted`. -/
@@ -19,10 +21,23 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.DecryptCloneNotPersisted.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.DecryptCloneNotPersisted.FastInputs (
-  dcpFastKgInpA dcpKgFilesA dcpFastKgInpB dcpKgFilesB dcpFastInp0 dcpFiles0
-  dcpFastInp1 dcpFiles1 dcpFastOut1 dcpFastInp2 dcpFiles2 dcpFastOut2
-  dcpFastInp3 dcpFiles3 dcpFastOut3
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.DecryptCloneNotPersisted.FastInputs (
+  dcpFastKgInpARaw dcpFastKgInpBRaw dcpFastInp0Raw dcpFastInp1Raw dcpFastInp2Raw
+  dcpFastInp3Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.DecryptCloneNotPersisted.FastInputs (
+  dcpKgFilesA dcpKgFilesB dcpFiles0 dcpFiles1 dcpFastOut1 dcpFiles2 dcpFastOut2 dcpFiles3
+  dcpFastOut3
+)
+
+def dcpFastKgInpA : Inputs := toCliInputs dcpFastKgInpARaw
+def dcpFastKgInpB : Inputs := toCliInputs dcpFastKgInpBRaw
+def dcpFastInp0 : Inputs := toCliInputs dcpFastInp0Raw
+def dcpFastInp1 : Inputs := toCliInputs dcpFastInp1Raw
+def dcpFastInp2 : Inputs := toCliInputs dcpFastInp2Raw
+def dcpFastInp3 : Inputs := toCliInputs dcpFastInp3Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.DecryptCloneNotPersisted.Files

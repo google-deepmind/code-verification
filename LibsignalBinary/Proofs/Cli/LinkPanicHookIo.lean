@@ -11,6 +11,7 @@ module
 
 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.LinkPanicHookBase
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Musl `syscall(SYS_gettid)` & `unix::Stderr` I/O Leaves (`Cli.LinkPanicHookIo`)
@@ -31,14 +32,14 @@ namespace LibsignalBinary.Proofs.Cli.LinkPanicHookIo
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk CalleeSavedPreserved Dfrac Entails GotSlotFrozen MachineRegs
   Reaches SepPersistent SepProp StackBelow
   codeAt codeAtomLoaded_word_noReloc
   ptsTo ptsToUninit ptsTo_append regsOwn sbfm64_sxtw sepConj_elim_left sepConj_elim_right
   sepExists stderrStream svc0InstrWord
 )
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement relocSiteAt)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement relocSiteAt)
 open VerifiedLibraries.MuslRust (
   syscallAtom syscallErrThreshold syscallRetOkSpec_frameX16
   syscallRetOkSpec_frameX30 syscall_cpAtom syscall_cp_cAtom
@@ -59,10 +60,7 @@ attribute [local simp] syscallRetOkSpec_frameX16 syscallRetOkSpec_frameX30
   pre := fun rb => ⌜rb.x0 = SYS_GETTID⌝
   post := fun _ rb' => ⌜rb'.x0 = SIM_TID⌝
 
-@[local simp] theorem syscallGettidSpec_frameX16 : syscallGettidSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem syscallGettidSpec_frameX30 : syscallGettidSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames syscallGettidSpec
 
 private theorem reaches_trans_at {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
     {P Q : SepProp} {post : BitVec 64 → SepProp}
@@ -160,10 +158,7 @@ theorem syscall_gettid_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     ⌜rb'.x0 = BitVec.ofNat 64 n⌝ ∗
     ptsTo rb.x2 dq bs ∗ stderrStream (errBytes ++ bs.take n)
 
-@[local simp] theorem sccpWriteStderrSpec_frameX16 (dq : Dfrac) (bs errBytes : List (BitVec 8)) :
-    (sccpWriteStderrSpec dq bs errBytes).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem sccpWriteStderrSpec_frameX30 (dq : Dfrac) (bs errBytes : List (BitVec 8)) :
-    (sccpWriteStderrSpec dq bs errBytes).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sccpWriteStderrSpec
 
 /-- Contract for Musl `write(2, buf, count)` appending up to `MAX_RW_COUNT` bytes to `stderrStream`. -/
 @[expose] def muslStderrWriteSpec (dq : Dfrac) (bs errBytes : List (BitVec 8)) : AbiSpec where
@@ -177,10 +172,7 @@ theorem syscall_gettid_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     ⌜rb'.x0 = BitVec.ofNat 64 n⌝ ∗
     ptsTo rb.x1 dq bs ∗ stderrStream (errBytes ++ bs.take n)
 
-@[local simp] theorem muslStderrWriteSpec_frameX16 (dq : Dfrac) (bs errBytes : List (BitVec 8)) :
-    (muslStderrWriteSpec dq bs errBytes).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem muslStderrWriteSpec_frameX30 (dq : Dfrac) (bs errBytes : List (BitVec 8)) :
-    (muslStderrWriteSpec dq bs errBytes).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames muslStderrWriteSpec
 
 private theorem sccp_write_stderr_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (dq : Dfrac) (bs errBytes : List (BitVec 8))
@@ -282,10 +274,7 @@ theorem write_stderr_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   post := fun _ rb' =>
     ⌜rb'.x0 = 0#64⌝ ∗ ptsTo bufPtr dq bs ∗ stderrStream (errBytes ++ bs)
 
-@[local simp] theorem unixStderrWriteAllSpec_frameX16 (p : BitVec 64) (d : Dfrac) (b e : List (BitVec 8)) :
-    (unixStderrWriteAllSpec p d b e).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem unixStderrWriteAllSpec_frameX30 (p : BitVec 64) (d : Dfrac) (b e : List (BitVec 8)) :
-    (unixStderrWriteAllSpec p d b e).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames unixStderrWriteAllSpec
 
 abbrev stderrWriteAllAtom :=
   rNvYNtNtNtNtCsiKaSbYLw9fL_3std3sys5stdio4unix6StderrNtNtBa_2io5Write9write_allBaAtom
@@ -564,10 +553,7 @@ theorem unix_stderr_write_all_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
   pre := fun rb => ⌜rb.x0 = 0#64⌝
   post := fun _ _ => ⌜True⌝
 
-@[local simp] theorem dropIoResultOkSpec_frameX16 : dropIoResultOkSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem dropIoResultOkSpec_frameX30 : dropIoResultOkSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropIoResultOkSpec
 
 theorem drop_io_result_ok_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]

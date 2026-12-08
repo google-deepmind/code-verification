@@ -29,8 +29,8 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDecompMath
 
-open Carbon (Entails ptsTo ptsToU128)
-open Carbon.ObjLink (LinkPlacement RODataAtomLoaded)
+open AtomSep (Entails ptsTo ptsToU128)
+open AtomSep.ObjLink (LinkPlacement RODataAtomLoaded)
 open VerifiedLibraries.Common (
   p25519 fpAdd fpSub fpNeg fpMul fpSq fpInv sqrtM1 edD recoverXEven
   EdPoint edOnCurve edNeg encodeEd decodeEdDalek leBytesToNat natToLeBytes
@@ -95,9 +95,9 @@ theorem roData_fe51EdD (pl : LinkPlacement) :
   have hb : lanon_77ec82538d828664b8f09b792e1c0ea0_6Atom.bytes = fe51Bytes fe51EdD := by decide
   have ha : Nat.max lanon_77ec82538d828664b8f09b792e1c0ea0_6Atom.align 1 = 8 := by decide
   have hs : lanon_77ec82538d828664b8f09b792e1c0ea0_6Atom.size = 40 := by decide
-  refine Carbon.Entails.trans (roDataAtomLoaded_ptsTo_bounds
+  refine AtomSep.Entails.trans (roDataAtomLoaded_ptsTo_bounds
     (atom := lanon_77ec82538d828664b8f09b792e1c0ea0_6Atom) (pl := pl)) ?_
-  rw [hb, ha, hs]; exact Carbon.Entails.rfl
+  rw [hb, ha, hs]; exact AtomSep.Entails.rfl
 
 theorem roData_cst16_off180 (pl : LinkPlacement) :
     RODataAtomLoaded cst16_off180Atom pl ⊢
@@ -108,8 +108,8 @@ theorem roData_cst16_off180 (pl : LinkPlacement) :
   have ha : Nat.max cst16_off180Atom.align 1 = 16 := by decide
   have hs : cst16_off180Atom.size = 16 := by decide
   unfold ptsToU128
-  refine Carbon.Entails.trans (roDataAtomLoaded_ptsTo_bounds (atom := cst16_off180Atom) (pl := pl)) ?_
-  rw [hb, ha, hs]; exact Carbon.Entails.rfl
+  refine AtomSep.Entails.trans (roDataAtomLoaded_ptsTo_bounds (atom := cst16_off180Atom) (pl := pl)) ?_
+  rw [hb, ha, hs]; exact AtomSep.Entails.rfl
 
 theorem roData_cst16_off190 (pl : LinkPlacement) :
     RODataAtomLoaded cst16_off190Atom pl ⊢
@@ -120,8 +120,8 @@ theorem roData_cst16_off190 (pl : LinkPlacement) :
   have ha : Nat.max cst16_off190Atom.align 1 = 16 := by decide
   have hs : cst16_off190Atom.size = 16 := by decide
   unfold ptsToU128
-  refine Carbon.Entails.trans (roDataAtomLoaded_ptsTo_bounds (atom := cst16_off190Atom) (pl := pl)) ?_
-  rw [hb, ha, hs]; exact Carbon.Entails.rfl
+  refine AtomSep.Entails.trans (roDataAtomLoaded_ptsTo_bounds (atom := cst16_off190Atom) (pl := pl)) ?_
+  rw [hb, ha, hs]; exact AtomSep.Entails.rfl
 
 theorem roData_cst16_off1a0 (pl : LinkPlacement) :
     RODataAtomLoaded cst16_off1a0Atom pl ⊢
@@ -132,8 +132,8 @@ theorem roData_cst16_off1a0 (pl : LinkPlacement) :
   have ha : Nat.max cst16_off1a0Atom.align 1 = 16 := by decide
   have hs : cst16_off1a0Atom.size = 16 := by decide
   unfold ptsToU128
-  refine Carbon.Entails.trans (roDataAtomLoaded_ptsTo_bounds (atom := cst16_off1a0Atom) (pl := pl)) ?_
-  rw [hb, ha, hs]; exact Carbon.Entails.rfl
+  refine AtomSep.Entails.trans (roDataAtomLoaded_ptsTo_bounds (atom := cst16_off1a0Atom) (pl := pl)) ?_
+  rw [hb, ha, hs]; exact AtomSep.Entails.rfl
 
 theorem roData_cst16_off9b0 (pl : LinkPlacement) :
     RODataAtomLoaded cst16_off9b0Atom pl ⊢
@@ -144,8 +144,8 @@ theorem roData_cst16_off9b0 (pl : LinkPlacement) :
   have ha : Nat.max cst16_off9b0Atom.align 1 = 16 := by decide
   have hs : cst16_off9b0Atom.size = 16 := by decide
   unfold ptsToU128
-  refine Carbon.Entails.trans (roDataAtomLoaded_ptsTo_bounds (atom := cst16_off9b0Atom) (pl := pl)) ?_
-  rw [hb, ha, hs]; exact Carbon.Entails.rfl
+  refine AtomSep.Entails.trans (roDataAtomLoaded_ptsTo_bounds (atom := cst16_off9b0Atom) (pl := pl)) ?_
+  rw [hb, ha, hs]; exact AtomSep.Entails.rfl
 
 /-! ## 2. Pure Curve Bridges (`decompress`, `compress`, `to_montgomery`, `neg`, `ct_eq`) -/
 

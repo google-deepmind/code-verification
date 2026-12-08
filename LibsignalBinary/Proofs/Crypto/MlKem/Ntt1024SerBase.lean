@@ -37,7 +37,7 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024SerBase
 
 open Arm64
-open Carbon (Dfrac SepProp MachineRegs ptsTo ptsTo_append ptsToUninit)
+open AtomSep (Dfrac SepProp MachineRegs ptsTo ptsTo_append ptsToUninit)
 open CryptoGames.MLKEM (Poly Poly16 bytesToPoly16 compressCoeff compressAndEncode)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (
   lane16 lane32 PolyVec128 ext_lane16 ext_lane32 lane16_polyVec128
@@ -67,7 +67,7 @@ open Lean Meta Elab Tactic in
 elab "let_goal_rb" id:ident : tactic => withMainContext do
   let g ← getMainGoal
   let ty := (← instantiateMVars (← g.getType)).cleanupAnnotations
-  let some (_, rbExpr) := Carbon.InvFrameImpl.replaceFirstRegsOwnInSep? (ty.getArg! 2) (ty.getArg! 2)
+  let some (_, rbExpr) := AtomSep.InvFrameImpl.replaceFirstRegsOwnInSep? (ty.getArg! 2) (ty.getArg! 2)
     | throwError "let_goal_rb: no regsOwn in goal"
   let (_, gIntro) ← (← g.define id.getId (mkConst ``MachineRegs) rbExpr).intro1P
   replaceMainGoal [gIntro]
@@ -142,7 +142,7 @@ theorem ptsToUninit_init_chunks (base : BitVec 64) (stride : Nat)
       (ptsTo base .full (chunkPrefixBytes chunks 0) ∗ uninitSlots base 0 stride 16) := by
   have h1 : ptsToUninit base (stride * 16) = uninitSlots base 0 stride 16 := by
     simpa [BitVec.add_zero] using ptsToUninit_eq_uninitSlots base 0 stride 16 (by omega)
-  rw [h1, chunkPrefixBytes_zero, Carbon.ptsTo_nil, Carbon.emp_sepConj]
+  rw [h1, chunkPrefixBytes_zero, AtomSep.ptsTo_nil, AtomSep.emp_sepConj]
 
 theorem uninitSlots_step_stride (base : BitVec 64) (stride c : Nat) (hc : c < 16) :
     uninitSlots base (stride * c) stride (16 - c) =
@@ -156,11 +156,11 @@ theorem ptsTo_focus_slice32 (inPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 
     (hbs : bs.length = 512) (c : Nat) (hc : c < 16) :
     ptsTo inPtr dq bs =
       (ptsTo inPtr dq (bs.take (32 * c)) ∗
-       ptsTo (inPtr + BitVec.ofNat 64 (32 * c)) dq (Carbon.Pure.readSlice bs (32 * c) 32) ∗
+       ptsTo (inPtr + BitVec.ofNat 64 (32 * c)) dq (AtomSep.Pure.readSlice bs (32 * c) 32) ∗
        ptsTo (inPtr + BitVec.ofNat 64 (32 * (c + 1))) dq (bs.drop (32 * (c + 1)))) := by
   have hbs_eq : bs =
-      (bs.take (32 * c) ++ Carbon.Pure.readSlice bs (32 * c) 32) ++ bs.drop (32 * (c + 1)) := by
-    dsimp only [Carbon.Pure.readSlice]
+      (bs.take (32 * c) ++ AtomSep.Pure.readSlice bs (32 * c) 32) ++ bs.drop (32 * (c + 1)) := by
+    dsimp only [AtomSep.Pure.readSlice]
     have h1 : (bs.take (32 * (c + 1))).take (32 * c) = bs.take (32 * c) := by
       rw [List.take_take, Nat.min_eq_left (by omega)]
     have h2 : (bs.take (32 * (c + 1))).drop (32 * c) = (bs.drop (32 * c)).take 32 := by
@@ -172,8 +172,8 @@ theorem ptsTo_focus_slice32 (inPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 
       _ = (bs.take (32 * c) ++ (bs.drop (32 * c)).take 32) ++ bs.drop (32 * (c + 1)) := by
             rw [h1, h2]
   have hl1 : (bs.take (32 * c)).length = 32 * c := by rw [List.length_take]; omega
-  have hl2 : (Carbon.Pure.readSlice bs (32 * c) 32).length = 32 :=
-    Carbon.Pure.readSlice_length (by omega)
+  have hl2 : (AtomSep.Pure.readSlice bs (32 * c) 32).length = 32 :=
+    AtomSep.Pure.readSlice_length (by omega)
   have hl3 : (bs.drop (32 * (c + 1))).length = 512 - 32 * (c + 1) := by
     rw [List.length_drop]; omega
   nth_rw 1 [hbs_eq]
@@ -184,36 +184,36 @@ theorem ptsTo_focus_slice32 (inPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 
 
 theorem word128_readSlice32_lo {bs : List (BitVec 8)} (hbs : bs.length = 512)
     (c : Nat) (hc : c < 16) :
-    Arm64.word128OfBytesLE (Carbon.Pure.readSlice bs (32 * c) 32) 0 =
+    Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs (32 * c) 32) 0 =
       PolyVec128 (bytesToPoly16 bs) ⟨2 * c, by omega⟩ := by
   rw [← word128_readSlice16_eq_polyVec128 hbs ⟨2 * c, by omega⟩]
   dsimp only
-  apply Carbon.Pure.eq_of_lane8_eq; intro k hk
-  have hl32 : (Carbon.Pure.readSlice bs (32 * c) 32).length = 32 :=
-    Carbon.Pure.readSlice_length (by omega)
-  have hl16 : (Carbon.Pure.readSlice bs (16 * (2 * c)) 16).length = 16 :=
-    Carbon.Pure.readSlice_length (by omega)
-  rw [← Carbon.Pure.getD_leBytes128 _ k, ← Carbon.Pure.getD_leBytes128 _ k,
-      Carbon.Pure.leBytes128_word128OfBytesLE (off := 0) (by omega),
-      Carbon.Pure.leBytes128_word128OfBytesLE (off := 0) (by omega)]
-  simp [Carbon.Pure.readSlice, List.getD_eq_getElem?_getD, List.getElem?_take_of_lt hk,
+  apply AtomSep.Pure.eq_of_lane8_eq; intro k hk
+  have hl32 : (AtomSep.Pure.readSlice bs (32 * c) 32).length = 32 :=
+    AtomSep.Pure.readSlice_length (by omega)
+  have hl16 : (AtomSep.Pure.readSlice bs (16 * (2 * c)) 16).length = 16 :=
+    AtomSep.Pure.readSlice_length (by omega)
+  rw [← AtomSep.Pure.getD_leBytes128 _ k, ← AtomSep.Pure.getD_leBytes128 _ k,
+      AtomSep.Pure.leBytes128_word128OfBytesLE (off := 0) (by omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (off := 0) (by omega)]
+  simp [AtomSep.Pure.readSlice, List.getD_eq_getElem?_getD, List.getElem?_take_of_lt hk,
         List.getElem?_drop, show 16 * (2 * c) = 32 * c by omega, show k < 32 by omega]
 
 theorem word128_readSlice32_hi {bs : List (BitVec 8)} (hbs : bs.length = 512)
     (c : Nat) (hc : c < 16) :
-    Arm64.word128OfBytesLE (Carbon.Pure.readSlice bs (32 * c) 32) 16 =
+    Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs (32 * c) 32) 16 =
       PolyVec128 (bytesToPoly16 bs) ⟨2 * c + 1, by omega⟩ := by
   rw [← word128_readSlice16_eq_polyVec128 hbs ⟨2 * c + 1, by omega⟩]
   dsimp only
-  apply Carbon.Pure.eq_of_lane8_eq; intro k hk
-  have hl32 : (Carbon.Pure.readSlice bs (32 * c) 32).length = 32 :=
-    Carbon.Pure.readSlice_length (by omega)
-  have hl16 : (Carbon.Pure.readSlice bs (16 * (2 * c + 1)) 16).length = 16 :=
-    Carbon.Pure.readSlice_length (by omega)
-  rw [← Carbon.Pure.getD_leBytes128 _ k, ← Carbon.Pure.getD_leBytes128 _ k,
-      Carbon.Pure.leBytes128_word128OfBytesLE (off := 16) (by omega),
-      Carbon.Pure.leBytes128_word128OfBytesLE (off := 0) (by omega)]
-  simp [Carbon.Pure.readSlice, List.getD_eq_getElem?_getD, List.getElem?_take_of_lt hk,
+  apply AtomSep.Pure.eq_of_lane8_eq; intro k hk
+  have hl32 : (AtomSep.Pure.readSlice bs (32 * c) 32).length = 32 :=
+    AtomSep.Pure.readSlice_length (by omega)
+  have hl16 : (AtomSep.Pure.readSlice bs (16 * (2 * c + 1)) 16).length = 16 :=
+    AtomSep.Pure.readSlice_length (by omega)
+  rw [← AtomSep.Pure.getD_leBytes128 _ k, ← AtomSep.Pure.getD_leBytes128 _ k,
+      AtomSep.Pure.leBytes128_word128OfBytesLE (off := 16) (by omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (off := 0) (by omega)]
+  simp [AtomSep.Pure.readSlice, List.getD_eq_getElem?_getD, List.getElem?_take_of_lt hk,
         List.getElem?_drop, show 16 + k < 32 by omega,
         show 32 * c + (16 + k) = 16 * (2 * c + 1) + k by omega]
 
@@ -330,7 +330,7 @@ theorem ext16b_self_8_eq (v : BitVec 128) :
   · rw [BitVec.getLsbD_of_ge v (64 + i) (by omega), show 64 + i - 128 = i - 64 by omega]
     simp [hi, h64, show ¬ (64 + i < 128) by omega]
 
-theorem carbon_cmltZero8h_eq (vn : BitVec 128) :
+theorem atomsep_cmltZero8h_eq (vn : BitVec 128) :
     mapSimdLanes true 16 vn
       (fun a => if a.getLsbD 15 = true then 65535#128 else 0#128) =
       simdCmltZero8h vn := by
@@ -347,7 +347,7 @@ theorem carbon_cmltZero8h_eq (vn : BitVec 128) :
   · have hm : (x.zeroExtend 128).getLsbD 15 = false := by simpa [hlt] using hmsb
     rw [hm]; simp [hlt]
 
-theorem carbon_add8h_eq (vn vm : BitVec 128) :
+theorem atomsep_add8h_eq (vn vm : BitVec 128) :
     zipSimdLanes true 16 vn vm (fun a b => a + b) = simdAdd8h vn vm := by
   apply ext_lane16; intro i
   rw [Ntt1024Base.lane16_zipSimdLanes, lane16_simdAdd8h]
@@ -355,7 +355,7 @@ theorem carbon_add8h_eq (vn vm : BitVec 128) :
   have := (lane16 vn i).isLt; have := (lane16 vm i).isLt
   simp only [BitVec.toNat_setWidth, BitVec.toNat_add, BitVec.zeroExtend]; omega
 
-theorem carbon_add4s_eq (vn vm : BitVec 128) :
+theorem atomsep_add4s_eq (vn vm : BitVec 128) :
     zipSimdLanes true 32 vn vm (fun a b => a + b) = Ntt1024Base.simdAdd4s vn vm := by
   apply ext_lane32; intro i
   rw [Ntt1024Base.lane32_zipSimdLanes, Ntt1024Base.lane32_simdAdd4s]
@@ -363,7 +363,7 @@ theorem carbon_add4s_eq (vn vm : BitVec 128) :
   have := (lane32 vn i).isLt; have := (lane32 vm i).isLt
   simp only [BitVec.toNat_setWidth, BitVec.toNat_add, BitVec.zeroExtend]; omega
 
-theorem carbon_shl4s_eq (vn : BitVec 128) (sh : Nat) (hsh : sh < 32) :
+theorem atomsep_shl4s_eq (vn : BitVec 128) (sh : Nat) (hsh : sh < 32) :
     mapSimdLanes true 32 vn (fun lane => lane <<< sh) = Ntt1024Base.simdShl4s vn sh := by
   apply ext_lane32; intro i
   rw [Ntt1024Base.lane32_mapSimdLanes, Ntt1024Base.lane32_simdShl4s]
@@ -373,16 +373,16 @@ theorem carbon_shl4s_eq (vn : BitVec 128) (sh : Nat) (hsh : sh < 32) :
   · simp [hk, hks]
   · simp [BitVec.zeroExtend, hk, hks, show k < 128 by omega, show k - sh < 128 by omega]
 
-theorem carbon_ushr4s_eq (vn : BitVec 128) (sh : Nat) (hsh : sh < 32) :
+theorem atomsep_ushr4s_eq (vn : BitVec 128) (sh : Nat) (hsh : sh < 32) :
     mapSimdLanes true 32 vn (fun lane => lane >>> sh) = Ntt1024Base.simdUshr4s vn sh := by
   apply ext_lane32; intro i
   rw [Ntt1024Base.lane32_mapSimdLanes, Ntt1024Base.lane32_simdUshr4s]
   apply BitVec.eq_of_getElem_eq; intro k hk
   simp [BitVec.zeroExtend, show sh + k < 128 by omega]
 
-theorem carbon_sqdmulh4s_eq (vn vm : BitVec 128) :
-    Carbon.Pure.simdSqdmulh32 vn vm = simdSqdmulh4s vn vm := by
-  let s0 : Carbon.SimdRegs := ⟨vn, vm, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128,
+theorem atomsep_sqdmulh4s_eq (vn vm : BitVec 128) :
+    AtomSep.Pure.simdSqdmulh32 vn vm = simdSqdmulh4s vn vm := by
+  let s0 : AtomSep.SimdRegs := ⟨vn, vm, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128,
     0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128,
     0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128,
     0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128, 0#128⟩
@@ -392,16 +392,16 @@ theorem carbon_sqdmulh4s_eq (vn vm : BitVec 128) :
     0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64,
     ⟨false, false, false, false⟩, 0#32, s0⟩
   have h := Ntt1024Base.evalPure_simdSqdmulh4s 0#64 1#5 0#5 2#5 rb
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdThreeSamePure?] at h
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdThreeSamePure?] at h
   simp (config := { decide := true }) only [↓reduceIte] at h
-  rw [Carbon.evalSimdThreeSameExt_sqdmulh_4s] at h
+  rw [AtomSep.evalSimdThreeSameExt_sqdmulh_4s] at h
   exact congrArg (fun x => x.2.simd.v2) (Option.some.inj h)
 
-theorem carbon_trn1_8h_eq (vn vm : BitVec 128) :
-    Carbon.evalSimdPermuteVal true 1#2 2#3 vn vm = simdTrn1_8h vn vm := by
-  rw [Carbon.evalSimdPermuteVal_trn1_8h]
-  apply Carbon.Pure.eq_of_lane16_eq; intro i hi
-  rw [Carbon.Pure.lane16_trn1 _ _ hi, Ntt1024Base.pure_lane16_eq (simdTrn1_8h _ _) ⟨i, hi⟩,
+theorem atomsep_trn1_8h_eq (vn vm : BitVec 128) :
+    AtomSep.evalSimdPermuteVal true 1#2 2#3 vn vm = simdTrn1_8h vn vm := by
+  rw [AtomSep.evalSimdPermuteVal_trn1_8h]
+  apply AtomSep.Pure.eq_of_lane16_eq; intro i hi
+  rw [AtomSep.Pure.lane16_trn1 _ _ hi, Ntt1024Base.pure_lane16_eq (simdTrn1_8h _ _) ⟨i, hi⟩,
       lane16_simdTrn1_8h]
   by_cases hev : i % 2 = 0
   · simp only [hev, beq_self_eq_true, ↓reduceIte]

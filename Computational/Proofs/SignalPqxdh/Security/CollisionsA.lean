@@ -415,12 +415,20 @@ theorem keyIndAdvG1_eq_G2 (S : Setup) (P : Primitives) (A : KeyIndAdversary S) :
   pqspkBPk == s.peerPqspkPk &&
   hdr.kemCt == s.kemCt
 
-/-- Stage-parameterized receiver key-schedule and AEAD helper for `Auth` hybrids `G3`–`G5`. -/
+/-- Result of `evalAuthHybridRecvSchedule`: optional accepted payload together with the
+    persisted `(roCache', rootRoCache')` caches (updated even on reject, Audit M5). -/
+abbrev AuthRecvScheduleRes :=
+  Option (DRKey × Bytes × Bytes × Bytes) × List (Bytes × DRKey) ×
+    List ((Bytes × Bytes) × (Bytes × Bytes))
+
+/-- Stage-parameterized receiver key-schedule and AEAD helper for `Auth` hybrids `G3`–`G5`.
+    Ideal key-schedule stages (`idealDrKey`, `idealRk`, `idealCk`, `idealMsgKeys`) apply only to
+    matched ideal initiator sessions (`matchedSess?.isSome`), while unmatched recvs remain real
+    and persist `(roCache', rootRoCache')` even on reject (Audit M5). -/
 @[expose] def evalAuthHybridRecvSchedule {S : Setup} (stage : AuthHybridStage) (useRo : Bool) (P : Primitives)
     (hst : AuthHybridState S) (kEntry : PrincipalEntry) (bEntry : SpkBundleEntry)
     (opkPk? : Option Bytes) (secrets : Bytes) (msg : PreKeyMsg) :
-    ProbComp (Option (DRKey × Bytes × Bytes × Bytes × List (Bytes × DRKey) × List ((Bytes × Bytes)
-        × (Bytes × Bytes)))) := do
+    ProbComp AuthRecvScheduleRes := do
   let st := hst.base
   let senderPrincipal? := findHonestPrincipal P st.principals msg.hdr.ikAPk
   let isUncorruptedHonestSender : Bool :=
@@ -430,7 +438,7 @@ theorem keyIndAdvG1_eq_G2 (S : Setup) (P : Primitives) (A : KeyIndAdversary S) :
   let matchedSess? : Option (IdealAuthSession S) :=
     hst.idealSessions.find?
       (matchIdealAuthHandshake P kEntry.ikAPk bEntry.spkPk opkPk? bEntry.pqspkPk msg.hdr)
-  let useIdealBranch : Bool := matchedSess?.isSome || isUncorruptedHonestSender
+  let useIdealBranch : Bool := matchedSess?.isSome
   let (drKey, roCache') ←
     if useIdealBranch && stage.idealDrKey then
       match matchedSess? with
@@ -476,7 +484,7 @@ theorem keyIndAdvG1_eq_G2 (S : Setup) (P : Primitives) (A : KeyIndAdversary S) :
     else
       pure (P.chainKdfSeed ck1_0, P.chainKdfNext ck1_0)
   match P.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg with
-  | none => return none
+  | none => return (none, roCache', rootRoCache')
   | some (_pqrStB, spqrSalt?) =>
     let sameMsgKeys : Bool :=
       match matchedSess? with
@@ -493,7 +501,7 @@ theorem keyIndAdvG1_eq_G2 (S : Setup) (P : Primitives) (A : KeyIndAdversary S) :
         pure (P.deriveMsgKeys mkSeed spqrSalt?)
     let ad := firstMsgAD msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg
     let pt? : Option Bytes :=
-      if useIdealBranch then
+      if useIdealBranch || isUncorruptedHonestSender then
         if sameMsgKeys && stage.idealFreshAead then
           match matchedSess? with
           | some s => if ad == s.ad && msg.aeadCt == s.aeadCt then some s.msgPlain else none
@@ -505,8 +513,8 @@ theorem keyIndAdvG1_eq_G2 (S : Setup) (P : Primitives) (A : KeyIndAdversary S) :
       else
         P.aeadDec deriveMessageKeys ad msg.aeadCt
     match pt? with
-    | none    => return none
-    | some pt => return some (drKey, rk1, ck1_1, pt, roCache', rootRoCache')
+    | none    => return (none, roCache', rootRoCache')
+    | some pt => return (some (drKey, rk1, ck1_1, pt), roCache', rootRoCache')
 
 @[expose] noncomputable def authExpG0 (S : Setup) (P : Primitives) (A : AuthAdversary S) :
     ProbComp Bool :=

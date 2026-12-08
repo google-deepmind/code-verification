@@ -109,7 +109,9 @@ open Computational.Proofs.WordRAM.Session.SpkExtCode (nativeRC preReSampAtomicSa
   reSampEC_sessBase_eq)
 open Computational.Proofs.WordRAM.Session.SpkHop2PrfDynInst (dynPatchInitOnlyRed_size_le)
 open Computational.Proofs.WordRAM.Session.SpkHop2PrfSessStaticOK (hop2Prf_desLen_rIn_le
-  preReSampAtomicSampCodePt_R16 sessBasePtPrfQueryCodeTight_R16')
+  liftSessBasePt_nodes_lit_bounds preReSampAtomicSampCodePt_R16 sessBasePtPrfQueryCodeTight_R16'
+  sessBasePtPrf_clamp_extWLC)
+open Computational.Proofs.WordRAM.Session.SpkHop2PrgSessStaticOK (spkSess_reSampClamp_sessStaticOK_of)
 open Computational.Proofs.WordRAM.Session.SpkOuterCoinCapRedOps (spkLeak_widthCapOps)
 open Computational.Proofs.WordRAM.Session.SpkOuterCoinRedOps (session_q_and_bits_bounds)
 open Computational.Proofs.WordRAM.Session.SpkPtPrfLiftCaps (compLitW_liftSessBasePt_le
@@ -231,13 +233,6 @@ theorem spkLeakPt_sessStaticOK_of {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [D
       (sessBasePtPrfQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0))) :
     SessStaticOK (compileSessBaseAdv (extractPtPrfBaseWireBij ℓ Pt) w
       (mkSpkSessBaseParamsTight ℓ Pt C K Dh encPt encT decT lam w hw0 n q R) R) := by
-  have hw64 : 64 ≤ w := hWin.1
-  have hw192 : w ≤ 192 := hWin.2
-  have hP192 : 2 ^ w ≤ 2 ^ 192 := Nat.pow_le_pow_right (by decide) hw192
-  have hwN : w ≤ 2 ^ 192 + 2 ^ 37 := by
-    have : w < 2 ^ w := Nat.lt_two_pow_self; omega
-  have hcap : wordCap w ≤ 2 ^ 192 + 2 ^ 37 := by unfold wordCap; omega
-  -- abbreviations
   let f := sessBaseReSampFn ℓ Pt (PtPrfG Pt) C K Dh encPt encT decT lam
     (extractPtPrfBaseIface ℓ Pt) w hw0
   let qc := sessBasePtPrfQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0
@@ -251,71 +246,9 @@ theorem spkLeakPt_sessStaticOK_of {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [D
   let Rb := liftSessBaseRed ℓ Pt (PtPrfG Pt) C K Dh encPt encT decT lam
     (extractPtPrfBaseIface ℓ Pt) R
   let Rl := reSampR f Rb
-  have hU := reSamp_liftSessBaseRedPt_queriesIn_small f hRO
-  -- ops
   have hOpsL := reSamp_liftSessBaseRedPt_opWK hℓ f hRO
-  have hOps : CompOps (fun o => sessSpqrOpWK ℓ Pt o ≤ 155922) Rl.init ∧
-      CompOps (fun o => sessSpqrOpWK ℓ Pt o ≤ 155922) Rl.handle ∧
-      CompOps (fun o => sessSpqrOpWK ℓ Pt o ≤ 155922) Rl.finish :=
-    ⟨hOpsL.1, hOpsL.2.1, hOpsL.2.2⟩
-  -- nodes
-  have hSzE : R.size = R.init.size + R.handle.size + R.finish.size := rfl
-  have lI : compNodes Rl.init ≤ 32 * compNodes R.init := (compNodes_liftSessBasePt_le f R).1
-  have lS : compNodes Rl.handle ≤ 32 * compNodes R.handle := (compNodes_liftSessBasePt_le f R).2.1
-  have lF : compNodes Rl.finish ≤ 32 * compNodes R.finish := (compNodes_liftSessBasePt_le f R).2.2
-  have sI := compNodes_le_size R.init
-  have sS := compNodes_le_size R.handle
-  have sF := compNodes_le_size R.finish
-  have hNodes : compNodes Rl.init + compNodes Rl.handle + compNodes Rl.finish ≤ 496628224 := by
-    omega
-  -- literal widths
-  have wI : compLitW Rl.init ≤ 3 * compLitW R.init := (compLitW_liftSessBasePt_le f R).1
-  have wS : compLitW Rl.handle ≤ 3 * compLitW R.handle := (compLitW_liftSessBasePt_le f R).2.1
-  have wF : compLitW Rl.finish ≤ 3 * compLitW R.finish := (compLitW_liftSessBasePt_le f R).2.2
-  have zI := compLitW_le_four_size R.init
-  have zS := compLitW_le_four_size R.handle
-  have zF := compLitW_le_four_size R.finish
-  have hLit : compLitW Rl.init + compLitW Rl.handle + compLitW Rl.finish ≤ 93117792 := by
-    omega
-  -- `ExtWC` / `ExtLC` of the clamped `ExtCodeC`
-  have hECW : Computational.Proofs.WordRAM.Compile.CodeSizeComp.ExtWC (2 ^ 192 + 2 ^ 37)
-      (reSampEC (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) f
-        (asmExtCodeC sc (clampQueryCode ptSmallTag qc) concreteCompMapCfmCode)) := by
-    rw [reSampEC_sessBase_eq w hw0 (clampQueryCode ptSmallTag qc)]
-    exact asmExtWC _ _ _ (by omega) (atomicSampCodeR_W hw0 (by omega) hcap (by omega))
-      ⟨hQW.primW⟩ (concreteCompMapCfmCode_W (by omega))
-  have hECL : Computational.Proofs.WordRAM.Compile.CodeSizeComp.ExtLC 4225
-      (reSampEC (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) f
-        (asmExtCodeC sc (clampQueryCode ptSmallTag qc) concreteCompMapCfmCode)) := by
-    rw [reSampEC_sessBase_eq w hw0 (clampQueryCode ptSmallTag qc)]
-    exact asmExtLC _ _ _ (by decide) (atomicSampCodeR_L (by omega) (by decide))
-      ⟨hQL.len_le⟩ (concreteCompMapCfmCode_L (by decide))
-  have hEL : Computational.Proofs.WordRAM.Compile.CodeSizeCompile.ExtL 4225 E :=
-    sessSpqrSplit_extL (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) hw64 le_rfl
-  -- `compLen` of the unclamped phases (for the `nativeRC` pc caps)
-  have cI := (compileComp_reSampAsm_clamp_eq w f ptSmallTag sc qc concreteCompMapCfmCode E
-    Rl.init hU.init).1
-  have cS := (compileComp_reSampAsm_clamp_eq w f ptSmallTag sc qc concreteCompMapCfmCode E
-    Rl.handle hU.handle).1
-  have cF := (compileComp_reSampAsm_clamp_eq w f ptSmallTag sc qc concreteCompMapCfmCode E
-    Rl.finish hU.finish).1
-  have kI := compLen_le_nodes E _ (by decide) hEL hECL Rl.init
-  have kS := compLen_le_nodes E _ (by decide) hEL hECL Rl.handle
-  have kF := compLen_le_nodes E _ (by decide) hEL hECL Rl.finish
-  have hpc := spkSess_nativeRC_pcCaps (N := 2 ^ 192 + 2 ^ 37) (HB := spkSessHB n)
-    (dst := spkSessDst) (xI := spkSessXI ℓ q n) (xS := spkSessXS ℓ q n) (xF := spkSessXF ℓ q n)
-    hw0 (by omega) hwN (by omega) (by omega) (by omega)
-    (by unfold spkSessFB; omega)
-    (by unfold spkSessHB; omega)
-    (by unfold spkSessDst; omega)
-    E (reSampEC f EC₀) Rl hrIn
-    (by rw [cI]; omega) (by rw [cS]; omega) (by rw [cF]; omega)
-  -- `compReq` (clamp-invariant)
-  have qI := spkLeakPt_compReq_le_nodes hw64 hw0 Rb.init
-  have qS := spkLeakPt_compReq_le_nodes hw64 hw0 Rb.handle
-  have qF := spkLeakPt_compReq_le_nodes hw64 hw0 Rb.finish
-  -- compiled transducer onto the reSamp'd reduction
+  obtain ⟨hLN, hLL⟩ := liftSessBasePt_nodes_lit_bounds hw0 R
+  obtain ⟨hECW, hECL⟩ := sessBasePtPrf_clamp_extWLC hWin hw0 hQW hQL
   have hEq : compileSessBaseAdv (extractPtPrfBaseWireBij ℓ Pt) w
       (mkSpkSessBaseParamsTight ℓ Pt C K Dh encPt encT decT lam w hw0 n q R) R =
       compileRedB 35 w E (reSampEC f EC₀) (reSampR f Rb)
@@ -324,17 +257,17 @@ theorem spkLeakPt_sessStaticOK_of {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [D
     rw [compileRedB_reSampR f 35 w E EC₀ Rb, nativeRC_reSampR_eq f E EC₀ Rb]
     rfl
   rw [hEq]
-  rw [compileRedB_reSampAsm_clamp_eq 35 w f ptSmallTag sc qc concreteCompMapCfmCode E Rl _ hU]
-  refine compileRedB_sessStaticOK_of (C := 4225) (cP := 1600) (D := 2) (Qr := 16)
-    (Nn := 496628224) (Lw := 93117792) (Wop := 155922) (opW := sessSpqrOpWK ℓ Pt)
-    E _ Rl _ (by omega) (by omega) hwN (by decide)
-    (sessSpqrSplit_extWOp_K C K Dh encPt encT decT lam hw64 (by omega) hwN) hECW hEL hECL
-    hpc ⟨le_refl _, le_refl _, le_refl _⟩ ?_ hOps hNodes hLit (by omega) (by omega)
-    (by norm_num) (by norm_num)
-  refine ⟨?_, ?_, ?_⟩
-  · rw [← compReq_reSampAsm_clamp_eq]; exact qI
-  · rw [← compReq_reSampAsm_clamp_eq]; exact qS
-  · rw [← compReq_reSampAsm_clamp_eq]; exact qF
+  exact spkSess_reSampClamp_sessStaticOK_of hWin hn hℓ hPt hw0 f ptSmallTag sc qc E Rl
+    (reSamp_liftSessBaseRedPt_queriesIn_small f hRO)
+    (fun hwN => sessSpqrSplit_extWOp_K C K Dh encPt encT decT lam hWin.1 (by omega) hwN)
+    (sessSpqrSplit_extL (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) hWin.1 le_rfl)
+    hECW hECL hrIn ⟨hOpsL.1, hOpsL.2.1, hOpsL.2.2⟩
+    (by dsimp only [Rl, Rb, f] at hLN ⊢; omega)
+    (by dsimp only [Rl, Rb, f] at hLL ⊢; omega)
+    (spkLeakPt_compReq_le_nodes hWin.1 hw0 Rb.init)
+    (spkLeakPt_compReq_le_nodes hWin.1 hw0 Rb.handle)
+    (spkLeakPt_compReq_le_nodes hWin.1 hw0 Rb.finish)
 
 /-! ## §4. The `dynSpkLeakRedTier1` instance -/
 

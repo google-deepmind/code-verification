@@ -100,7 +100,7 @@ theorem mmapAllocPageBytes_mod_page (n offBytes : Nat) :
 theorem mmapAllocPageBytes_ge (n offBytes : Nat) :
     n + offBytes + 20 ≤ mmapAllocPageBytes n offBytes := by
   unfold mmapAllocPageBytes
-  exact Carbon.Pure.le_pageAlignUp (n + offBytes + 20)
+  exact AtomSep.Pure.le_pageAlignUp (n + offBytes + 20)
 
 theorem mmapAllocPageBytes_slack_lt_page (n offBytes : Nat) :
     mmapAllocPageBytes n offBytes - (n + offBytes + 20) < 4096 := by

@@ -31,7 +31,7 @@ namespace LibsignalBinary.Proofs.Cli.IoBase1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs
   CodeAtomLoaded StackBelow Reaches
   regsOwn ptsTo ptsToU32 ptsToUninit tpidrOwn emp false_elim
@@ -40,7 +40,7 @@ open Carbon (
   sepConj_elim_left sepConj_elim_right sepExists_intro
   codeAtomLoaded_word_noReloc atomAddr_add_off_add4 zeroExtend_truncate32_of_lt sbfm64_sxtw
 )
-open Carbon.ObjLink (LinkPlacement CodeAtom relocSiteAt)
+open AtomSep.ObjLink (LinkPlacement CodeAtom relocSiteAt)
 open VerifiedLibraries.MuslRust (
   readAtom writeAtom syscall_cpAtom syscall_cp_cAtom syscall_retAtom errno_locationAtom
   ErrnoOwn syscallErrThreshold syscallRetOkSpec syscall_ret_sym_fast_ok
@@ -69,12 +69,6 @@ abbrev ioFinishGrowAtom :=
   stackNeed := 0
   pre := fun _ => emp
   post := fun _ rb' => ⌜rb'.x0 = tp - 0xa4#64⌝
-
-private theorem errnoLocationPtrSpec1_frameX16 (tp : BitVec 64) :
-    (errnoLocationPtrSpec1 tp).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-private theorem errnoLocationPtrSpec1_frameX30 (tp : BitVec 64) :
-    (errnoLocationPtrSpec1 tp).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 @[expose] def muslOpenEnoentValSpec1 (pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
     (entries : FsPath → Option FsEntry) (pathBytes : List (BitVec 8)) : AbiSpec where
@@ -132,13 +126,13 @@ private theorem errnoLocationPtrSpec1_frameX30 (tp : BitVec 64) :
 
 @[local simp]
 theorem readSlice_zero_leBytes64_pair (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice leBytes64; rfl
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice leBytes64; rfl
 
 @[local simp]
 theorem readSlice_zero_leBytes64_pair_append (a b : BitVec 64) (rest : List (BitVec 8)) :
-    Carbon.Pure.readSlice (leBytes64 a ++ (leBytes64 b ++ rest)) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice leBytes64; rfl
+    AtomSep.Pure.readSlice (leBytes64 a ++ (leBytes64 b ++ rest)) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice leBytes64; rfl
 
 theorem reaches_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {A B C rest : SepProp} {P : Prop} {post : BitVec 64 → SepProp}
@@ -266,12 +260,6 @@ private def syscallRetEnoentSpec : AbiSpec where
   pre := fun rb => ⌜rb.x0 = -ENOENT⌝ ∗ ErrnoOwn
   post := fun _ rb' => ⌜rb'.x0 = -1#64⌝ ∗ ErrnoValOwn1 2#32
 
-private theorem syscallRetEnoentSpec_frameX16 : syscallRetEnoentSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-private theorem syscallRetEnoentSpec_frameX30 : syscallRetEnoentSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 private theorem syscall_ret_enoent_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (hpl : RuntimePlacement pl) (hctx : ctx ⊢ RuntimeLoadedCtx pl) :
@@ -295,7 +283,7 @@ private theorem syscall_ret_enoent_sym_ok {onExit : ProcessOutcome → Prop} {pl
   have herr_call : AbiCallOk onExit (pl.symAddr "___errno_location")
       (ctx ∗ tpidrOwn .discarded tp) (errnoLocationPtrSpec1 tp) :=
     AbiCallOk.mono_ctx
-      (by refine Carbon.sepConj_mono herr_code Entails.rfl)
+      (by refine AtomSep.sepConj_mono herr_code Entails.rfl)
       (errno_location_three_sym_ok tp hpl.sym_errno_location)
   have hrb_eq : rb = { rb with x0 := -ENOENT } := by
     cases rb; dsimp only at hx0_neg; subst hx0_neg; rfl
@@ -425,14 +413,6 @@ private def sccpReadFileSpec (fd : BitVec 64) (dqFs : Dfrac) (desc : FdEntry)
     fsEntries dqFs entries ∗ ptsTo rb.x2 .full chunk ∗
     ptsToUninit (rb.x2 + BitVec.ofNat 64 chunk.length) (rb.x3.toNat - chunk.length)
 
-private theorem sccpReadFileSpec_frameX16 (fd : BitVec 64) (dqFs : Dfrac) (desc : FdEntry)
-    (entries : FsPath → Option FsEntry) (content : List (BitVec 8)) :
-    (sccpReadFileSpec fd dqFs desc entries content).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-private theorem sccpReadFileSpec_frameX30 (fd : BitVec 64) (dqFs : Dfrac) (desc : FdEntry)
-    (entries : FsPath → Option FsEntry) (content : List (BitVec 8)) :
-    (sccpReadFileSpec fd dqFs desc entries content).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 private theorem sccp_read_file_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (fd : BitVec 64) (dqFs : Dfrac) (desc : FdEntry)
@@ -523,16 +503,6 @@ private def sccpWriteFileSpec (fd : BitVec 64) (dqBuf : Dfrac) (desc : FdEntry)
     fdOwn fd .full { desc with offset := desc.offset + writeBytes.length } ∗
     fsEntries .full (updateFsEntries entries normPath (some (.file newContent))) ∗
     ptsTo rb.x2 dqBuf writeBytes
-
-private theorem sccpWriteFileSpec_frameX16 (fd : BitVec 64) (dqBuf : Dfrac) (desc : FdEntry)
-    (entries : FsPath → Option FsEntry) (content writeBytes : List (BitVec 8)) :
-    (sccpWriteFileSpec fd dqBuf desc entries content writeBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-private theorem sccpWriteFileSpec_frameX30 (fd : BitVec 64) (dqBuf : Dfrac) (desc : FdEntry)
-    (entries : FsPath → Option FsEntry) (content writeBytes : List (BitVec 8)) :
-    (sccpWriteFileSpec fd dqBuf desc entries content writeBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 private theorem sccp_write_file_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]

@@ -88,7 +88,7 @@ fn diff_eval_input_hash(repo_root: &Path) -> Option<String> {
         .filter(|rel| repo_root.join(rel).is_file())
         .collect();
 
-    for subdir in ["Arm64", "ProofLib"] {
+    for subdir in ["Arm64", "Specs", "ProofLib"] {
         let dir = repo_root.join(subdir);
         if !dir.is_dir() {
             continue;

@@ -36,9 +36,9 @@ namespace VerifiedLibraries.Musl
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
-open Carbon.Process
+open AtomSep
+open AtomSep.ObjLink
+open AtomSep.Process
 
 /-- Persistent code and GOT context required by `start_cAtom` and the downstream
     `__libc_start_main` / `libc_start_main_stage2` / `__libc_start_init` / `exit` chain. -/

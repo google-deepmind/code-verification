@@ -48,8 +48,7 @@ local notation "SpqrSem_bfitrp26f" => OpaqueSymbolSemantics
 
 private theorem receiverChains_of_stateRel_bfi
     {interpretation : ExternInterpretation} {S : SpqrSem_bfitrp26f} {g : Ghost}
-    {st : TRState} {s : Session (List (BitVec 8))}
-    (hrel : StateRel interpretation S g st (sessionToRecordRec s)) :
+    {st : TRState} {s : Session (List (BitVec 8))} (hrel : StateRel interpretation S g st (sessionToRecordRec s)) :
     (s.state.receiverChains.map eraseRecvChain).map recChainOfErased =
       (sessionOf interpretation (gamma interpretation S g) st).receiverChains := by
   have heq : eraseSkipped (eraseUnmodelled (sessionToSessionRec s)) =
@@ -60,8 +59,7 @@ private theorem receiverChains_of_stateRel_bfi
 
 theorem senderRatchetKey_of_mem_recv_of_stateRel_tr
     (interpretation : ExternInterpretation) (S : SpqrSem_bfitrp26f) (g : Ghost)
-    {st : TRState} {s : Session (List (BitVec 8))}
-    (hrel : StateRel interpretation S g st (sessionToRecordRec s))
+    {st : TRState} {s : Session (List (BitVec 8))} (hrel : StateRel interpretation S g st (sessionToRecordRec s))
     {c : RecvChain} (hc : c ∈ st.recv) :
     ∃ rc ∈ (ratchetStateOf s.state).receiverChains,
       rc.senderRatchetKey = ⟨vec32 (gamma interpretation S g c.ratchetKey)⟩ := by
@@ -73,8 +71,7 @@ theorem senderRatchetKey_of_mem_recv_of_stateRel_tr
     List.mem_map_of_mem hc
   rw [← hmap] at hmem
   obtain ⟨rc, hrcMem, hrcEq⟩ := List.mem_map.mp hmem
-  have htoList : rc.senderRatchetKey.bytes.toList = gamma interpretation S g c.ratchetKey :=
-    (List.cons.inj hrcEq).2
+  have htoList : rc.senderRatchetKey.bytes.toList = gamma interpretation S g c.ratchetKey := (List.cons.inj hrcEq).2
   exact ⟨rc, hrcMem, (publicKey_eq_vec32_of_toList_eq htoList).1⟩
 
 end Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep

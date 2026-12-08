@@ -31,7 +31,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Consolidation Invariants, `AllocSlotMetaMono`, & `CarvedMetaOk` Preservation -/
 
@@ -141,15 +141,7 @@ abbrev allocSlotSpecMono (pl : LinkPlacement) (sc req : Nat) (st : Pure.Mallocng
     (physBudget slotsBudget : Nat) (fastSmall : Bool := false) : AbiSpec :=
   allocSlotSpecMonoAt .gib64 pl sc req st physBudget slotsBudget fastSmall
 
-theorem allocSlotSpecMono_frameX16 {vg : VaGranularity} (pl : LinkPlacement) (sc req : Nat) (st : Pure.MallocngState)
-    (physBudget slotsBudget : Nat) (fastSmall : Bool := false) :
-    (allocSlotSpecMonoAt vg pl sc req st physBudget slotsBudget fastSmall).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem allocSlotSpecMono_frameX30 {vg : VaGranularity} (pl : LinkPlacement) (sc req : Nat) (st : Pure.MallocngState)
-    (physBudget slotsBudget : Nat) (fastSmall : Bool := false) :
-    (allocSlotSpecMonoAt vg pl sc req st physBudget slotsBudget fastSmall).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames allocSlotSpecMonoAt as allocSlotSpecMono
 
 theorem abiCallOk_allocSlotSpec_of_mono {vg : VaGranularity} {fastSmall : Bool} {onExit : ProcessOutcome → Prop}
     {entry : BitVec 64} {ctx : SepProp} {pl : LinkPlacement} {sc req : Nat}
@@ -191,26 +183,59 @@ private theorem sepList_groupSep_not_mem_metaAddr {vg : VaGranularity} (gs : Lis
       (by sep_frame) (Entails.trans (ptsTo_disjoint_full (by simp) (by simp)) (false_elim _))
   · exact pure_intro hmem
 
-private theorem map_metaAddr_set_availMask (gs : List Pure.GroupDesc) (i : Nat) (g : Pure.GroupDesc)
-    (hget : gs[i]? = some g) :
-    (gs.set i { g with availMask := Pure.popLowestBit32 g.availMask }).map Pure.GroupDesc.metaAddr =
-      gs.map Pure.GroupDesc.metaAddr := by
-  induction gs generalizing i with
-  | nil => simp at hget
-  | cons a rest ih =>
-    cases i with
-    | zero => simp only [List.getElem?_cons_zero, Option.some.injEq] at hget; subst hget; rfl
-    | succ k => simp only [List.getElem?_cons_succ] at hget; simp [ih k hget]
-
 theorem carved_not_in_groupsPost_sep {vg : VaGranularity} (st : Pure.MallocngState) (pPos : Nat) (m v : BitVec 64) :
     (ptsToU64 m .full v ∗ allocSlotGroupsPostSepAt vg st pPos) ⊢ ⌜m ∉ st.groups.map Pure.GroupDesc.metaAddr⌝ := by
   unfold allocSlotGroupsPostSepAt
   cases hget : st.groups[pPos]? with
   | none => simpa [hget] using sepList_groupSep_not_mem_metaAddr (vg := vg) st.groups m v
   | some g =>
-    simpa [hget, map_metaAddr_set_availMask st.groups pPos g hget] using
-      sepList_groupSep_not_mem_metaAddr (vg := vg)
-        (st.groups.set pPos { g with availMask := Pure.popLowestBit32 g.availMask }) m v
+    dsimp only
+    by_cases hmem : m ∈ st.groups.map Pure.GroupDesc.metaAddr
+    · obtain ⟨g0, hg0_mem, hg0_ma⟩ := List.mem_map.mp hmem
+      obtain ⟨i, hi, hi_get⟩ := List.getElem_of_mem hg0_mem
+      have hpPos : pPos < st.groups.length := Classical.byContradiction fun hge => by
+        rw [List.getElem?_eq_none (Nat.le_of_not_lt hge)] at hget
+        cases hget
+      have hgp : st.groups[pPos]'hpPos = g := by
+        rw [List.getElem?_eq_getElem hpPos] at hget
+        exact Option.some.inj hget
+      by_cases hip : i = pPos
+      · subst hip
+        have hg_ma : g.metaAddr = m := by rw [← hgp, hi_get, hg0_ma]
+        have hdisj : (ptsToU64 m .full v ∗ groupSepPoppedForSlotAt vg g) ⊢ ⌜False⌝ := by
+          unfold groupSepPoppedForSlotAt groupSepPoppedAt groupSepAt ptsToU64
+          split
+          · dsimp only; rw [hg_ma]
+            refine Entails.trans (Q := ptsTo m .full (leBytes64 v) ∗ ptsTo m .full (leBytes64 g.prevMeta))
+              (by sep_frame) (ptsTo_disjoint_full (by simp) (by simp))
+          · dsimp only; rw [hg_ma]
+            refine Entails.trans (Q := ptsTo m .full (leBytes64 v) ∗ ptsTo m .full (leBytes64 g.prevMeta))
+              (by sep_frame) (ptsTo_disjoint_full (by simp) (by simp))
+        exact Entails.trans (Q := ptsToU64 m .full v ∗ groupSepPoppedForSlotAt vg g)
+          (by sep_frame) (Entails.trans hdisj (false_elim _))
+      · have hg0_rest : g0 ∈ st.groups.take pPos ++ st.groups.drop (pPos + 1) := by
+          rw [List.mem_append]
+          by_cases hlt : i < pPos
+          · left
+            have : i < (st.groups.take pPos).length := by simp [List.length_take]; omega
+            rw [← hi_get, ← List.getElem_take (h := this)]
+            exact List.getElem_mem this
+          · right
+            have : i - (pPos + 1) < (st.groups.drop (pPos + 1)).length := by simp [List.length_drop]; omega
+            have hidx : pPos + 1 + (i - (pPos + 1)) = i := by omega
+            have hget_d : (st.groups.drop (pPos + 1))[i - (pPos + 1)]'this = g0 := by
+              rw [List.getElem_drop]; simpa [hidx] using hi_get
+            rw [← hget_d]
+            exact List.getElem_mem this
+        have hmem_rest : m ∈ (st.groups.take pPos ++ st.groups.drop (pPos + 1)).map Pure.GroupDesc.metaAddr :=
+          List.mem_map.mpr ⟨g0, hg0_rest, hg0_ma⟩
+        have hnot := sepList_groupSep_not_mem_metaAddr (vg := vg)
+          (st.groups.take pPos ++ st.groups.drop (pPos + 1)) m v
+        rw [sepList_append] at hnot
+        refine Entails.trans (Q := ptsToU64 m .full v ∗
+            (sepList (groupSepAt vg) (st.groups.take pPos) ∗ sepList (groupSepAt vg) (st.groups.drop (pPos + 1))))
+          (by sep_frame) (Entails.trans hnot (pure_elim fun h => False.elim (h hmem_rest)))
+    · exact pure_intro hmem
 
 theorem CarvedMetaOk.of_metaMono {st2 st3 : Pure.MallocngState} {m : BitVec 64}
     (hcm : CarvedMetaOk st2 m) (hmono : AllocSlotMetaMono st2 st3)
@@ -377,7 +402,7 @@ private theorem step_nested_sizeToClass_674 {onExit : ProcessOutcome → Prop}
   let s0 : BitVec 32 := (w1 >>> 2) ||| (w1 >>> 1)
   let s2 : BitVec 32 := s0 ||| (s0 >>> 2)
   have _hubfm : (BitfieldOp.UBFM == BitfieldOp.UBFM) = true := rfl
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb, hx1, hx25, hx26]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hx1, hx25, hx26]
   sym_steps 9
   refine reaches_bind_regs_nb fun rba hrba => ?_
   have hfa : NestedSizeToClassFrame rb0 rb_in rba := by
@@ -395,7 +420,7 @@ private theorem step_nested_sizeToClass_674 {onExit : ProcessOutcome → Prop}
       apply BitVec.eq_of_toNat_eq; simp [w1, BitVec.toNat_add, Nat.mod_eq_of_lt (by omega : q < 2 ^ 64), Nat.mod_eq_of_lt (by omega : q + 1 < 2 ^ 64)]
     rw [hrba]; dsimp only [s2, s0, BitVec.truncate, BitVec.zeroExtend]
     simp only [hw1, sw32_64_nb, sw32_or_nb, sw32_shr64_nb]
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rba, hx4_a, hx3_a, hx2_a, hx1_a, hx0_a]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rba, hx4_a, hx3_a, hx2_a, hx1_a, hx0_a]
   sym_steps 7
   refine reaches_bind_regs_nb fun rb1 hrb1 => ?_
   have hf1 : NestedSizeToClassFrame rb0 rb_in rb1 := by
@@ -438,7 +463,7 @@ private theorem step_nested_sizeToClass_6b4 {onExit : ProcessOutcome → Prop}
   let uNeed := q + 1
   have hcur_lt : cur < 48 := by rw [hcur]; split <;> omega
   have _hubfm : (BitfieldOp.UBFM == BitfieldOp.UBFM) = true := rfl
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb1, hx26_1, hx4_1, hx3_1, hx1_1, hx0_1]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb1, hx26_1, hx4_1, hx3_1, hx1_1, hx0_1]
   sym_steps 6
   refine reaches_bind_regs_nb fun rb2 hrb2 => ?_
   have hf2 : NestedSizeToClassFrame rb0 rb_in rb2 := by
@@ -456,7 +481,7 @@ private theorem step_nested_sizeToClass_6b4 {onExit : ProcessOutcome → Prop}
     rw [hrb2, hbase]; apply BitVec.eq_of_toNat_eq
     simp [BitVec.truncate, BitVec.zeroExtend, BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_sub, hb8_32]; omega
   rw [← sxtw32_lsl1_ofNat_nb (show base + 1 < 48 by omega)]
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb2, hx5_b1, hx4_b2, hx25_base,
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb2, hx5_b1, hx4_b2, hx25_base,
     show rb2.x3 = pl.atomAddr malloc_size_classesAtomId by rw [hrb2],
     show rb2.x2 = pl.atomAddr malloc_size_classesAtomId by rw [hrb2],
     show rb2.x1 = BitVec.ofNat 64 preq by rw [hrb2], show rb2.x0 = BitVec.ofNat 64 uNeed by rw [hrb2]]
@@ -476,7 +501,7 @@ private theorem step_nested_sizeToClass_6b4 {onExit : ProcessOutcome → Prop}
     · simp only [hc, decide_eq_false (fun h => hc (hhi_eq.mp h)), Bool.false_eq_true, ↓reduceIte]; apply BitVec.eq_of_toNat_eq
       simp [Nat.mod_eq_of_lt (by omega : base < 2 ^ 32), Nat.mod_eq_of_lt (by omega : base < 2 ^ 64)]
   rw [← sxtw32_lsl1_ofNat_nb hcur_lt]
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb3, hx25_cur,
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb3, hx25_cur,
     show rb3.x2 = pl.atomAddr malloc_size_classesAtomId by rw [hrb3],
     show rb3.x1 = BitVec.ofNat 64 preq by rw [hrb3], show rb3.x0 = BitVec.ofNat 64 uNeed by rw [hrb3]]
   sym_steps 3
@@ -529,7 +554,7 @@ theorem step_nested_sizeToClass_664_to_6e4 {onExit : ProcessOutcome → Prop}
     apply BitVec.eq_of_toNat_eq
     simp [preq, BitVec.toNat_add, Nat.mod_eq_of_lt (by omega : prod < 2 ^ 64), Nat.mod_eq_of_lt (by omega : prod + 12 < 2 ^ 64)]
   have _hubfm : (BitfieldOp.UBFM == BitfieldOp.UBFM) = true := rfl
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb, hx0]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hx0]
   sym_steps 3
   have hls_iff : (BitVec.ofNat 64 prod ≤ 0x90#64) ↔ q ≤ 9 := by
     rw [BitVec.le_def]; simp [Nat.mod_eq_of_lt (by omega : prod < 2 ^ 64)]; omega

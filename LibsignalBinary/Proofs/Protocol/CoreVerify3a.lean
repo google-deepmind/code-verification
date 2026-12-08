@@ -42,7 +42,7 @@ namespace LibsignalBinary.Proofs.Protocol.CoreVerify3a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   StackBelow regsOwn emp ptsTo ptsToU8 ptsToU64 ptsToUninit Reaches
   ptsTo_append ptsToUninit_add ptsTo_uninit_of_full
@@ -50,7 +50,7 @@ open Carbon (
   sepExists_intro pure_sepConj_intro_left
   bupd_intro bupd_mono bupd_frame_l bupd_frame_r
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (rustDeallocSym)
 open CryptoGames.LibsignalSession (SignalProtocolError IdentityKey PrivateKey)
@@ -145,17 +145,7 @@ abbrev identityKeyPairTryFromFixedSpec {onExit : ProcessOutcome → Prop} {pl : 
   identityKeyPairTryFromSpec m sretPtr slicePtr dqSlice bs physAvail slotsAvail
     IDKP_TRY_FROM_PHYS IDKP_TRY_FROM_SLOTS (IDKP_TRY_FROM_STACK m)
 
-@[simp] theorem identityKeyPairTryFromSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64)
-    (dq : Dfrac) (bs : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (identityKeyPairTryFromSpec m sretPtr slicePtr dq bs pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem identityKeyPairTryFromSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64)
-    (dq : Dfrac) (bs : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (identityKeyPairTryFromSpec m sretPtr slicePtr dq bs pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames identityKeyPairTryFromSpec
 
 /-! ## 2. Stack-Frame Predicates, Saved-Register Tracking, & Spatial Helpers -/
 
@@ -439,8 +429,8 @@ theorem idkp_spe_copy_pack {block : BitVec 64 → Nat → SepProp}
       ptsTo ((sretPtr + 8#64) + 8#64) .full (leBytes64 w2 ++ mid32) := by
     dsimp only [ptsToU64]
     have h := ptsTo_append (addr := (sretPtr + 8#64) + 8#64) (dq := .full)
-      (bs1 := leBytes64 w2) (bs2 := mid32) (by rw [Carbon.Pure.leBytes64_length, hmid32]; bv_omega)
-    rw [Carbon.Pure.leBytes64_length,
+      (bs1 := leBytes64 w2) (bs2 := mid32) (by rw [AtomSep.Pure.leBytes64_length, hmid32]; bv_omega)
+    rw [AtomSep.Pure.leBytes64_length,
         show ((sretPtr + 8#64) + 8#64) + 8#64 = sretPtr + 24#64 by bv_omega] at h
     exact h.symm
   unfold IdentityKeyPairResultOwn SignalProtocolErrorOwn
@@ -452,7 +442,7 @@ theorem idkp_spe_copy_pack {block : BitVec 64 → Nat → SepProp}
   refine pure_sepConj_intro_left (hm _ (fun _ h => by injection h with h'; exact hne23 h')) ?_
   dsimp only [SignalProtocolErrorValOwn]
   exact pure_sepConj_intro_left
-    ⟨by bv_omega, htag, by rw [List.length_append, Carbon.Pure.leBytes64_length, hmid32]⟩
+    ⟨by bv_omega, htag, by rw [List.length_append, AtomSep.Pure.leBytes64_length, hmid32]⟩
     (by sep_cancel)
 
 theorem sret72_split_err (p : BitVec 64) (hbd : p.toNat + 72 ≤ 2 ^ 64) :
@@ -495,7 +485,7 @@ theorem idkp_ret_at_320 {r : MachineRegs}
   sym_steps
   sym_stack_free
   sym_bind_regs rbEnd
-  refine Carbon.Reaches.ret (rb := rbEnd) (Q := fun _ =>
+  refine AtomSep.Reaches.ret (rb := rbEnd) (Q := fun _ =>
     StackBelow rb.sp stackCap ∗
     (∃ₛ pa sa : Nat, ⌜physMin ≤ pa ∧ slotsMin ≤ sa⌝ ∗
       IdentityKeyPairResultOwn m.Block rb.x8 res ∗

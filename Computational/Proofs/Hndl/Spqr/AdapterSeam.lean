@@ -20,6 +20,7 @@ public import Computational.Proofs.LibsignalCli.HeadlineSession -- proof-setup: 
 public import Computational.Specifications.Session.HeadlineClean
 import Computational.Proofs.GameHop.Rnd
 import Computational.Proofs.Hndl.CompCli.ZeroDdhSession
+import Computational.Proofs.SpecLemmas.Session.HonestCoinsKemFailBound
 import Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge
 
 /-!
@@ -38,9 +39,10 @@ Formalizes both:
     leaked forward SPQR chain state `next'`.
   - **Section 7 (`boolBias_session_hndl_le`, `SessionHndlSecure`, `sessionHndlSecure_proof`):**
     Genuine **zero-DDH** single-session HNDL security theorem directly on
-    `HeadlineClean.SessionScenario` (`sc.advantage A`, `sc.kemFailProb A`,
+    `HeadlineClean.SessionScenario` (`sc.advantage A`, `sc.spqrKemFailTerm qp`,
     `spqrV1SessionUniformCoins sc.C.F sc.K`) with real `corr-P` Forward Secrecy
-    (`SmFsGuarded false A`) and 7-primitive `sessionHndlScalarBound` (zero DDH / `E.cka`).
+    (`SmFsGuarded false A`), honest uniform SPQR V1 send coins (`SMHonestSendCoins A`),
+    and 7-primitive `sessionHndlScalarBound` (zero DDH / `E.cka`).
 * **Comparative idealized hybrid-CKA monotonicity & healing seam (Sections 1–4):**
   Retains the comparative idealized `DH + ML-KEM-768` hybrid CKA `min` / monotonicity plug-in
   theorems (`sessionAbstractBound_withHybridCka_le_min`, `sessionSpqrHealing_le_brokenDh`).
@@ -991,24 +993,27 @@ attribute [local irreducible] spqrV1SessionUniformCoins
 /-- **Genuine Zero-DDH Single-Session HNDL Security (Adversary-Explicit, on Deployed
 `spqrV1SessionUniformCoins`):**
 For any `sc : HeadlineClean.SessionScenario Pt ℓ`, query profile `qp : SessionQueryProfile`, and
-FS-guarded single-session adversary `A : SessAdvA ℓ` (`SM.MakesAtMostQueries A qp.q` and
-`SmFsGuarded false A` — permitting real `corr-P` corruptions with Forward Secrecy!), bounds the
-actual `HeadlineClean.SessionScenario.advantage` directly by the **zero-DDH**
-`sessionHndlAdvantageBound` plus `2 * sc.kemFailProb A`.
+honest-send-coin FS-guarded single-session adversary `A : SessAdvA ℓ`
+(`SM.MakesAtMostQueries A qp.q`, `SMHonestSendCoins A`, and `SmFsGuarded false A` — permitting real
+`corr-P` corruptions with Forward Secrecy!), bounds the actual `HeadlineClean.SessionScenario.advantage`
+directly by the **zero-DDH** `sessionHndlAdvantageBound` plus `sc.spqrKemFailTerm qp`.
 No DDH / `CKA.advantage` assumption is used anywhere. -/
 theorem boolBias_session_hndl_le {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     [BitCodec Pt] [Inhabited Pt] {ℓ : ℕ}
     (sc : SessionScenario Pt ℓ) (qp : SessionQueryProfile) (A : SessAdvA ℓ)
     (hQ : CryptoGames.SM.MakesAtMostQueries A qp.q)
+    (hCoins : CryptoVerification.E2E.SMHonestSendCoins A)
     (hFs : SmFsGuarded false A) :
     sc.advantage A ≤
       sessionHndlAdvantageBound ℓ (v1SessionRedsHaltedRaw (Pt := Pt) ℓ)
         sc.C sc.K sc.Dh sc.encPt sc.encT sc.decT (min sc.qep (qp.q + 4)) qp.q sc.δ_dh
         (pure ()) (fun _ => sc.idA) (fun _ => sc.idB) (fun _ => sc.s) (fun _ => A) +
-      2 * sc.kemFailProb A := by
-  have hBridge := boolBias_session_le_trackHalted_add_two_mul_sessionKemFailProb
-    sc.C sc.K ℓ sc.decT sc.encT sc.qep (pure ()) (fun _ => sc.idA) (fun _ => sc.idB)
-    (fun _ => sc.s) (fun _ => A)
+      sc.spqrKemFailTerm qp := by
+  have hBridge :=
+    Computational.Proofs.SpecLemmas.Session.HonestCoinsKemFailBound.boolBias_session_le_trackHalted_add_two_mul_q_mul_delta
+      sc.C sc.K sc.hGroupKem.encaps1_total sc.hSpqrKem ℓ sc.decT sc.encT sc.qep qp.q
+      (pure ()) (fun _ => sc.idA) (fun _ => sc.idB) (fun _ => sc.s) (fun _ => A)
+      (fun _ _ => hQ) (fun _ _ => hCoins)
   have hTrack := boolBias_gameRTrackHalted_hndl_le ℓ sc.C sc.K sc.Dh sc.encPt sc.encT sc.decT
     sc.hGroupKem.encaps1_total sc.hGroupKem.sym_roundtrip sc.hGroupKem.plain_bound
     sc.hGroupKem.dh_commutes sc.hGroupKem.x25519_realizes sc.hGroupKem.dec_enc
@@ -1027,13 +1032,16 @@ theorem boolBias_session_hndl_le {Pt : Type} [DecidableEq Pt] [Zero Pt] [Samplea
           3 sc.qep (CryptoVerification.E2E.configRefuseEarlyBobCorr sc.decT sc.encT) A].boolBias := by
     simp [SessionScenario.advantage]
   rw [hAdv]
+  unfold SessionScenario.spqrKemFailTerm
+  rw [mul_assoc]
   exact hBridge.trans (add_le_add hTrack le_rfl)
 
 /-- **Zero-DDH HNDL Single-Session Security Statement (`SessionHndlSecure`, matching
 `HeadlineClean.SessionSecure` without DDH):**
 For every valid deployed SPQR V1 `SessionScenario`, 32-bit-bounded `SessionQueryProfile`,
-7-primitive zero-DDH `SessHndlPrimitiveBounds` over adversary classes `cls`, and FS-guarded
-adversary `A` whose reductions lie in `cls`, `sc.advantage A ≤ sessionHndlScalarBound ... + 2 * sc.kemFailProb A`. -/
+7-primitive zero-DDH `SessHndlPrimitiveBounds` over adversary classes `cls`, and honest-send-coin
+FS-guarded adversary `A` whose reductions lie in `cls`,
+`sc.advantage A ≤ sessionHndlScalarBound ... + sc.spqrKemFailTerm qp`. -/
 @[expose] def SessionHndlSecure {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     [BitCodec Pt] [Inhabited Pt] (ℓ : ℕ) : Prop :=
   ∀ (sc : SessionScenario Pt ℓ) (qp : SessionQueryProfile)
@@ -1041,23 +1049,25 @@ adversary `A` whose reductions lie in `cls`, `sc.advantage A ≤ sessionHndlScal
     SessHndlPrimitiveBounds sc.C sc.encPt ℓ cls E →
     ∀ (A : SessAdvA ℓ),
       CryptoGames.SM.MakesAtMostQueries A qp.q →
+      CryptoVerification.E2E.SMHonestSendCoins A →
       SmFsGuarded false A →
       SessHndlRedsInClasses ℓ (v1SessionRedsHaltedRaw (Pt := Pt) ℓ)
         sc.C sc.K sc.Dh sc.encPt sc.encT sc.decT (min sc.qep (qp.q + 4)) qp.q
         (pure ()) (fun _ => sc.idA) (fun _ => sc.idB) (fun _ => sc.s) (fun _ => A) cls →
       sc.advantage A ≤
         sessionHndlScalarBound sc.C sc.Dh sc.encPt sc.qep qp.q sc.δ_dh E +
-        2 * sc.kemFailProb A
+        sc.spqrKemFailTerm qp
 
 /-- **Genuine Zero-DDH Single-Session HNDL Security Theorem on Deployed SPQR V1:**
 Discharges `SessionHndlSecure ℓ` directly on `HeadlineClean.SessionScenario` (`spqrV1SessionUniformCoins`),
-with real `corr-P` Forward Secrecy (`SmFsGuarded false A`), zero DDH / `CKA.advantage`, and
-explicit `2 * sc.kemFailProb A` (`DEV-KFF1`) accounting. -/
+with real `corr-P` Forward Secrecy (`SmFsGuarded false A`), honest uniform SPQR V1 send coins
+(`SMHonestSendCoins A`), zero DDH / `CKA.advantage`, and linear `sc.spqrKemFailTerm qp`
+(`2 * q * δ_spqr`, `DEV-SPQR6`, `DEV-KFF1`) accounting. -/
 theorem sessionHndlSecure_proof {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     [BitCodec Pt] [Inhabited Pt] (ℓ : ℕ) :
     SessionHndlSecure (Pt := Pt) ℓ := by
-  intro sc qp cls E hE A hQ hFs hCls
-  have h1 := boolBias_session_hndl_le sc qp A hQ hFs
+  intro sc qp cls E hE A hQ hCoins hFs hCls
+  have h1 := boolBias_session_hndl_le sc qp A hQ hCoins hFs
   have h2 := sessionHndlAdvantageBound_le_scalar ℓ (v1SessionRedsHaltedRaw (Pt := Pt) ℓ)
     sc.C sc.K sc.Dh sc.encPt sc.encT sc.decT (min sc.qep (qp.q + 4)) qp.q sc.δ_dh
     (pure ()) (fun _ => sc.idA) (fun _ => sc.idB) (fun _ => sc.s) (fun _ => A) cls E hE hCls

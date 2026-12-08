@@ -12,7 +12,6 @@ module
 public import Symbolic.Proofs.Swarm.TRREF.GrowthRecvB.Defs
 public import Symbolic.Proofs.Swarm.TRREF.GrowthRecvPure.Helpers2BPure -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.SHARED.StateSizePure -- proof-setup: allow-public-import
-import Symbolic.Proofs.Swarm.TRREF.GrowthRecvPure.Helpers1APure
 
 public section
 
@@ -25,7 +24,9 @@ open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification
 open CryptoVerification.LibsignalSpqrV1
 open CryptoVerification.LibsignalTripleRatchet
+open Symbolic.Swarm.TRREF
 open Symbolic.Swarm.TRREF.SpqrSemOf
+open Symbolic.Swarm.TRREF.GrowthRecv
 open CryptoVerification.SpqrV1.Top.StateSize.SymP3
 open CryptoVerification.SpqrV1.ProtoRepr
 
@@ -40,11 +41,9 @@ open CryptoVerification.SpqrV1.ProtoRepr
 @[scoped simp] theorem spqrAuthApiWithMac_into_pb {F : ShaCompress} {mac : HmacFn}
     (a : (spqrAuthApiWithMac F mac).Authenticator) :
     (spqrAuthApiWithMac F mac).into_pb a = Authenticator.intoPb a := rfl
-@[scoped simp] theorem spqrAuthApiWithMac_into_pb' {F : ShaCompress} {mac : HmacFn}
-    (a : Authenticator) :
+@[scoped simp] theorem spqrAuthApiWithMac_into_pb' {F : ShaCompress} {mac : HmacFn} (a : Authenticator) :
     (spqrAuthApiWithMac F mac).into_pb a = Authenticator.intoPb a := rfl
-@[scoped simp] theorem spqrAuthApiWithMac_from_pb {F : ShaCompress} {mac : HmacFn}
-    (pb : ProtoAuthenticator) :
+@[scoped simp] theorem spqrAuthApiWithMac_from_pb {F : ShaCompress} {mac : HmacFn} (pb : ProtoAuthenticator) :
     (spqrAuthApiWithMac F mac).from_pb pb = Authenticator.fromPb pb := rfl
 
 attribute [scoped simp]
@@ -287,8 +286,7 @@ theorem poly_decodedMessage_liftM_eq_ok {dec : PolyDecoder} {msg? : Option Bytes
   unfold spqrPolyApi at h; dsimp only [liftM, monadLift, MonadLift.monadLift] at h
   exact except_mapError_eq_ok_iff.mp (liftSpqrPanic_eq_ok.mp h)
 theorem poly_decoderNew_liftM_eq_ok {lenBytes : Nat}
-    {res : Except spqrPolyApi.EncodingError spqrPolyApi.PolyDecoder}
-    (h : (liftM (spqrPolyApi.decoder_new lenBytes) :
+    {res : Except spqrPolyApi.EncodingError spqrPolyApi.PolyDecoder} (h : (liftM (spqrPolyApi.decoder_new lenBytes) :
       Except StatesPanic (Except spqrPolyApi.EncodingError spqrPolyApi.PolyDecoder)) = .ok res) :
     PolyDecoder.new lenBytes = .ok res := by
   unfold spqrPolyApi at h; dsimp only [liftM, monadLift, MonadLift.monadLift] at h
@@ -312,8 +310,7 @@ theorem linkToPb_modify_recv_le (link : ChainEpoch) (recv' : ChainEpochDirection
   omega
 
 theorem chain_recvKey_weight_le {hkdf : HkdfFn} {c1 c2 : Chain} {ep : Epoch} {idx : BitVec 32} {out : Bytes}
-    (hooo : c1.params.maxOooKeysOrDefault.toNat ≤ 2000)
-    (h : c1.recvKey hkdf ep idx = .ok (c2, out)) :
+    (hooo : c1.params.maxOooKeysOrDefault.toNat ≤ 2000) (h : c1.recvKey hkdf ep idx = .ok (c2, out)) :
     chainWeight c2.intoPb ≤ chainWeight c1.intoPb + 72156 := by
   unfold Chain.recvKey at h
   split at h
@@ -347,8 +344,7 @@ theorem chain_recvKey_weight_le {hkdf : HkdfFn} {c1 c2 : Chain} {ep : Epoch} {id
       omega
 
 theorem chainFrom_weight_and_ooo {hkdf : HkdfFn} {chPb : Option ChainPB} {vnPb : Option VersionNegotiationPB}
-    {c : Chain}
-    (hc_ooo : ∀ cpb ∈ chPb, ∀ p ∈ cpb.params, p.maxOooKeysOrDefault.toNat ≤ 2000)
+    {c : Chain} (hc_ooo : ∀ cpb ∈ chPb, ∀ p ∈ cpb.params, p.maxOooKeysOrDefault.toNat ≤ 2000)
     (hv_ooo : ∀ vpb ∈ vnPb, ∀ p ∈ vpb.chainParams, p.maxOooKeysOrDefault.toNat ≤ 2000)
     (h : chainFrom hkdf chPb vnPb = .ok c) :
     chainWeight c.intoPb ≤ optChainWeight chPb + optVnWeight vnPb + 206 ∧
@@ -382,13 +378,11 @@ theorem chainFrom_weight_and_ooo {hkdf : HkdfFn} {chPb : Option ChainPB} {vnPb :
           simp only [optChainWeight, optVnWeight, optWeight]
           exact ⟨by omega, hooo⟩
 
-theorem decWeight_le_rawPolyDec (d : PolynomialDecoder) :
-    decWeight d ≤ rawPolyDec d := by
+theorem decWeight_le_rawPolyDec (d : PolynomialDecoder) : decWeight d ≤ rawPolyDec d := by
   simp only [rawPolyDec, decWeight, sum_map_add_const]
   omega
 
-theorem authWeight_le_rawAuth (a : ProtoAuthenticator) :
-    authWeight a ≤ rawAuth a := by
+theorem authWeight_le_rawAuth (a : ProtoAuthenticator) : authWeight a ≤ rawAuth a := by
   simp only [authWeight, rawAuth]
   omega
 
@@ -446,16 +440,12 @@ theorem initInner_v1Weight_le {F : ShaCompress} {K : MlKem} {mac : HmacFn}
             optAuthWeight, optDecWeight, optWeight]
           omega
 
-theorem recv_chain_and_pre_weight_le
-    (F : ShaCompress) (K : MlKem) (mac : HmacFn) (st : Bytes)
+theorem recv_chain_and_pre_weight_le (F : ShaCompress) (K : MlKem) (mac : HmacFn) (st : Bytes)
     (prenegotiatedStatePb statePb : PqRatchetStatePB (spqrDepsWithMac F K mac).V1StatePB)
-    (pb : (spqrDepsWithMac F K mac).V1StatePB)
-    (key : Option EpochSecret) (chain0 chain1 chain2 : Chain)
-    (msgKeyEpoch : Epoch) (idx : BitVec 32) (msgKey : Bytes)
-    (hb : SpqrOooBounded st)
+    (pb : (spqrDepsWithMac F K mac).V1StatePB) (key : Option EpochSecret) (chain0 chain1 chain2 : Chain)
+    (msgKeyEpoch : Epoch) (idx : BitVec 32) (msgKey : Bytes) (hb : SpqrOooBounded st)
     (hdec : decodeState (spqrDepsWithMac F K mac) st = .ok prenegotiatedStatePb)
-    (hpre : PrenegotiatedStep F K mac prenegotiatedStatePb statePb)
-    (hinner : statePb.inner = some pb)
+    (hpre : PrenegotiatedStep F K mac prenegotiatedStatePb statePb) (hinner : statePb.inner = some pb)
     (hcf : chainFrom (spqrHkdfWith F) statePb.chain statePb.versionNegotiation = .ok chain0)
     (hadd : recvAddEpochOpt (spqrHkdfWith F) chain0 key = .ok chain1)
     (hrk : chain1.recvKey (spqrHkdfWith F) msgKeyEpoch idx = .ok (chain2, msgKey)) :
@@ -496,8 +486,7 @@ theorem recv_chain_and_pre_weight_le
       injection hadd with h1; subst h1
       exact ⟨by omega, hc0_ooo⟩
     | some es =>
-      have hadd' : chain0.addEpoch (spqrHkdfWith F) es = .ok chain1 :=
-        SpqrApiResult.ofChainPanic_eq_ok.mp hadd
+      have hadd' : chain0.addEpoch (spqrHkdfWith F) es = .ok chain1 := SpqrApiResult.ofChainPanic_eq_ok.mp hadd
       have hw := chain_addEpoch_weight_le hadd'
       have hp := chain_addEpoch_params (spqrHkdfWith F) chain0 es chain1 hadd'
       exact ⟨hw, by rw [hp]; exact hc0_ooo⟩

@@ -10,35 +10,8 @@ limitations under the License.
 module
 
 public import Computational.Proofs.WordRAM.Session.OuterDFSimBridge  -- proof-setup: allow-public-import OuterSimPkg, RAMWordWindow, SessAdvUnliftSimHoles, outerDFParams, and v1SessionRedsHaltedClamped appear in exported signatures
-import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHalted
-import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedBase
-import Computational.Proofs.WordRAM.Compile.ExtAssembleC
-import Computational.Proofs.WordRAM.Compile.InlineSpqrStateSplit
-import Computational.Proofs.WordRAM.Compile.Interface
-import Computational.Proofs.WordRAM.Compile.NatRange
-import Computational.Proofs.WordRAM.Compile.Phase
-import Computational.Proofs.WordRAM.Compile.ReSamp
-import Computational.Proofs.WordRAM.Native.PqLay
-import Computational.Proofs.WordRAM.Session.Fig8ChallCodecs
-import Computational.Proofs.WordRAM.Session.Fig8Compile
-import Computational.Proofs.WordRAM.Session.Fig8LiftCostsClamped
-import Computational.Proofs.WordRAM.Session.Fig8LiftSOK
-import Computational.Proofs.WordRAM.Session.Fig8TightCodecs
-import Computational.Proofs.WordRAM.Session.Fig8WireBij
-import Computational.Proofs.WordRAM.Session.LinkInst
-import Computational.Proofs.WordRAM.Session.LinkSlices
-import Computational.Proofs.WordRAM.Session.OuterDFDeliverForgeLift
-import Computational.Proofs.WordRAM.Session.OuterDFPhaseCap
-import Computational.Proofs.WordRAM.Session.OuterDFReachWFOps
 import Computational.Proofs.WordRAM.Session.OuterDFSimCryptoSOK
-import Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKBase
-import Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKInit
-import Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKLift
 import Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKRecv
-import Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKRecvBase
-import Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKSend
-import Computational.Proofs.WordRAM.Session.OuterDFSliceInst
-import Computational.Proofs.WordRAM.Session.SessOpAnsCap
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 
@@ -62,14 +35,13 @@ set_option autoImplicit false
 
 open OracleSpec
 open CryptoGames.CKA (DHFun)
-open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey maxForwardJumps)
+open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey)
 open CryptoVerification.E2E (Bytes ratchetCostBudgetN v1SessionRedsHaltedClamped)
 open CryptoVerification.E2E.RAM (Fig8DFG SessG gameOf sessionRAMTimeMax)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open MainSecurity (BitCodec Fits LawfulBitCodec RAMWidthOK RAMWordWindow ramQueryIOK ramTime
-  ramTime0 ramTimeK)
-open ReductionDsl (B CostedReduction Env SMTagDF Ty atomicSessionOps atomicSig e2eSessionCodec
-  fig8SmIfaceDF smQT smRT)
+open MainSecurity (BitCodec Fits LawfulBitCodec RAMWidthOK RAMWordWindow ramTime)
+open ReductionDsl (CostedReduction Env SMTagDF atomicSessionOps atomicSig e2eSessionCodec
+  fig8SmIfaceDF smQT)
 open SessionPrim (SessOp)
 open Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedBase (dfHaltedT
   dfStepHaltedC simDeliverForgeFinishHaltedC simDeliverForgeInitHaltedC
@@ -77,7 +49,6 @@ open Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedBase (dfH
 open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode)
 open Computational.Proofs.WordRAM.Compile.InlineSpqrStateSplit (atomicSpqrStateSplitTbl)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred)
-open Computational.Proofs.WordRAM.Compile.NatRange (Sat)
 open Computational.Proofs.WordRAM.Compile.Phase (fits_mono)
 open Computational.Proofs.WordRAM.Compile.ReSamp (reSampI)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
@@ -96,8 +67,7 @@ open Computational.Proofs.WordRAM.Session.OuterDFSimBridge (OuterSimPkg Q_sess
   simDeliverForge_sessAdvSimHoles_of_pkg valFitsW_smQenc)
 open Computational.Proofs.WordRAM.Session.OuterDFSimCryptoSOK (CryptoQuerySuite
   dfCryptoQuerySuite_opCap fits_wire_of_ramWidthOK knownSeedDecryptAtomicFastC_sessOK
-  parseRecvAtomicC_pw_sessOK pq_len_le_3600000_of_sat_pqShp regimeB_ramWidthOK_w192_n2pow130
-  wireSnapMkPubAtomicC_sessOK)
+  parseRecvAtomicC_pw_sessOK pq_len_le_3600000_of_sat_pqShp wireSnapMkPubAtomicC_sessOK)
 open Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKBase (L_honest L_inj
   dfSessQueryCodeAll_tight_XQ_le_of_sat natCap outerPrimCap spqrSiteD1600)
 open Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKInit (DFQuerySuite DFReach dfReach_valFitsW
@@ -165,27 +135,17 @@ private theorem sessOpAnsCapLocal_eq (ℓ : ℕ) (o : SessOp) : sessOpAnsCapLoca
   all_goals rfl
 
 private theorem sessOpOfBaseTagLocal_eq {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW} {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+    [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW} {C : Crypto} {K : MlKem}
+    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {encT : Pt → PublicKey}
+    {decT : PublicKey → Option Pt} {lam : Pt}
     {I : ReductionDsl.Iface (atomicSig ℓ Pt) (unifSpec + W)}
     (g : (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).Tag) :
     sessOpOfBaseTagLocal g = sessOpOfBaseTag g := by
   rcases g with ⟨(((p | (⟨⟩ | o)) | o) | (⟨⟩ | o)) | o, h⟩ | (⟨s, h⟩ | g₀)
   · exact nomatch h
-  · rfl
-  · rfl
-  · rfl
-  · rfl
-  · rfl
-  · rfl
-  · rcases s with _ | _ | (_ | _ | _ | _)
-    · exact nomatch h
-    · exact nomatch h
-    · exact nomatch h
-    · exact nomatch h
-    · exact nomatch h
-    · rfl
-  · rfl
+  case inr.inl =>
+    rcases s with _ | _ | (_ | _ | _ | _) <;> rfl
+  all_goals rfl
 
 /-- Concrete `DFQuerySuite` instance across all 38 tags of `sessBaseIface … (fig8SmIfaceDF ℓ Pt)`. -/
 private theorem dfQuerySuite_opCap {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
@@ -236,7 +196,6 @@ private theorem dfQuerySuite_opCap {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Inha
 
 /-! ## §3. Crypto Hook Discharges (`wireSnapMkPubDF_sessOK`, `parseRecvDF_sessOK`, `knownSeedDF_sessOK`) -/
 
-
 section AutoVars
 
 variable {ℓ : ℕ} {w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -244,15 +203,14 @@ variable {ℓ : ℕ} {w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero 
   {decT : PublicKey → Option Pt} {lam : Pt}
 
 local notation "dfBaseI" => sessBaseIface ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt)
-local notation "dfReFn" => sessReSampFn ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt) w
 
 private theorem wireSnapMkPubDF_sessOK
- (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
- (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (hℓ : ℓ < 10 ^ 6)
- (A : AnsPred (reSampI (dfBaseI) (sessReSampFn ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt)
- w (by omega))))
- (qc : QueryCode (dfBaseI))
- (hCrypto : CryptoQuerySuite C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt) w (by omega) A qc) :
+    (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
+    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (hℓ : ℓ < 10 ^ 6)
+    (A : AnsPred (reSampI dfBaseI (sessReSampFn ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt)
+      w (by omega))))
+    (qc : QueryCode dfBaseI)
+    (hCrypto : CryptoQuerySuite C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt) w (by omega) A qc) :
     WireSnapMkPubDFSessOK C K Dh encPt encT decT lam w (by omega) A qc := by
   intro Γ P inpE Be hinp
   exact (wireSnapMkPubAtomicC_sessOK hw64 hw192 hPt hℓ A qc hCrypto inpE
@@ -264,14 +222,14 @@ private theorem wireSnapMkPubDF_sessOK
       linarith)
 
 private theorem parseRecvDF_sessOK {bW : ℕ}
- (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
- (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (hℓ : ℓ < 10 ^ 6)
- (hbW : Fits w (400 * bW + 2 ^ 31))
- (idA idB : IdentityKey)
- (A : AnsPred (reSampI (dfBaseI) (sessReSampFn ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt)
- w (by omega))))
- (qc : QueryCode (dfBaseI))
- (hCrypto : CryptoQuerySuite C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt) w (by omega) A qc) :
+    (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
+    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (hℓ : ℓ < 10 ^ 6)
+    (hbW : Fits w (400 * bW + 2 ^ 31))
+    (idA idB : IdentityKey)
+    (A : AnsPred (reSampI dfBaseI (sessReSampFn ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt)
+      w (by omega))))
+    (qc : QueryCode dfBaseI)
+    (hCrypto : CryptoQuerySuite C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt) w (by omega) A qc) :
     ParseRecvDFSpec (hw0 := by omega) A qc idA idB bW (1650 * bW + 2 ^ 40) := by
   intro Γ P qBE pqE wE hqQ hqPq hqW hPost
   have hBc : (2 ^ 32 : ℕ) < 2 ^ 64 := by norm_num
@@ -289,15 +247,15 @@ private theorem parseRecvDF_sessOK {bW : ℕ}
       linarith)
 
 private theorem knownSeedDF_sessOK {q j : ℕ}
- (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
- (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (hℓ : ℓ < 10 ^ 6)
- (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32) (hj : j ≤ q)
- (hbHon : Fits w (400 * (L_honest ℓ + 8) + 2 ^ 31))
- (idA idB : IdentityKey)
- (A : AnsPred (reSampI (dfBaseI) (sessReSampFn ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt)
- w (by omega))))
- (qc : QueryCode (dfBaseI))
- (hCrypto : CryptoQuerySuite C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt) w (by omega) A qc) :
+    (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
+    (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (hℓ : ℓ < 10 ^ 6)
+    (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32) (hj : j ≤ q)
+    (hbHon : Fits w (400 * (L_honest ℓ + 8) + 2 ^ 31))
+    (idA idB : IdentityKey)
+    (A : AnsPred (reSampI dfBaseI (sessReSampFn ℓ Pt (Fig8DFG Pt ℓ) C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt)
+      w (by omega))))
+    (qc : QueryCode dfBaseI)
+    (hCrypto : CryptoQuerySuite C K Dh encPt encT decT lam (fig8SmIfaceDF ℓ Pt) w (by omega) A qc) :
     KnownSeedDFSpec (hw0 := by omega) A qc idA idB q
       (25001 * q + 25000) (2 ^ 32) q j (2 ^ 40 * (q + 1)) := by
   intro Γ P snapsE qBE tE wE c'E hqSn hqQ hqT hqW hqC' hPost
@@ -351,9 +309,9 @@ private theorem knownSeedDF_sessOK {q j : ℕ}
   rw [hc40, hc37]
   linarith
 
-/-! ## §4. Full `dfStepHaltedC_opCap_sessOK`, `simDeliverForge_outerSimPkg`, & `simDeliverForge_sessAdvSimHoles` (`#52`) -/
-
 end AutoVars
+
+/-! ## §4. Full `dfStepHaltedC_opCap_sessOK`, `simDeliverForge_outerSimPkg`, & `simDeliverForge_sessAdvSimHoles` (`#52`) -/
 
 private theorem dfStepHaltedC_opCap_sessOK {ℓ w n qep q k : ℕ} {Pt : Type} [BitCodec Pt]
     [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] (hWin : RAMWordWindow w)

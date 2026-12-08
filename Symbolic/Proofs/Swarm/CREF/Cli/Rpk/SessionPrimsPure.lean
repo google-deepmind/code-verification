@@ -53,8 +53,7 @@ open CryptoProofLib.Refinement (ExternInterpretation)
 
 /-- Ghost-coin tie for decrypt operations (`pureDrawsCoins = false` with zero coins, or
 `pureDrawsCoins = true` with 32 random bytes). -/
-def PureDecryptCoinsOk (C : Crypto) (st : SessionState HwBytes) (their : PublicKey)
-    (coins : BitVec 256) : Prop :=
+def PureDecryptCoinsOk (C : Crypto) (st : SessionState HwBytes) (their : PublicKey) (coins : BitVec 256) : Prop :=
   (pureDrawsCoins C st their = false ∧ coins = 0#256) ∨
   (pureDrawsCoins C st their = true ∧ ∃ bs : HwBytes, bs.length = 32 ∧ coins = RpkCli.pureCoinsOf bs)
 
@@ -67,13 +66,11 @@ theorem pureCoinsOf_take_32 (rest : HwBytes) (h : 32 ≤ rest.length) :
   have h1 : (rest.take 32 ++ List.replicate 32 0#8).take 32 = rest.take 32 := by
     rw [List.take_append_of_le_length (le_of_eq hlen.symm)]
     exact List.take_take.trans (by rw [min_self])
-  have h2 : (rest ++ List.replicate 32 0#8).take 32 = rest.take 32 :=
-    List.take_append_of_le_length h
+  have h2 : (rest ++ List.replicate 32 0#8).take 32 = rest.take 32 := List.take_append_of_le_length h
   rw [h1, h2]
 
 theorem pureDecryptCoinsOk_of_draws_true (C : Crypto) (st : SessionState HwBytes)
-    (their : PublicKey) (rest : HwBytes) (hdraws : pureDrawsCoins C st their = true)
-    (hrest : 32 ≤ rest.length) :
+    (their : PublicKey) (rest : HwBytes) (hdraws : pureDrawsCoins C st their = true) (hrest : 32 ≤ rest.length) :
     PureDecryptCoinsOk C st their (RpkCli.pureCoinsOf rest) :=
   Or.inr ⟨hdraws, rest.take 32, by rw [List.length_take, min_eq_left hrest],
     (pureCoinsOf_take_32 rest hrest).symm⟩
@@ -112,9 +109,7 @@ theorem pureDecryptCoinsOk_of_draws_false (C : Crypto) (st : SessionState HwByte
 
 /-- Pure `Spqr HwBytes HwBytes` induced by `i : ExternInterpretation`. -/
 @[expose] def pureSpqrOf (i : ExternInterpretation) : Spqr HwBytes HwBytes :=
-  pureSpqrFromDeps
-    (Symbolic.Swarm.TRREF.SpqrSemOf.spqrDepsWithMac
-      (sha256CompressFunction i)
+  pureSpqrFromDeps (Symbolic.Swarm.TRREF.SpqrSemOf.spqrDepsWithMac (sha256CompressFunction i)
       (Symbolic.Swarm.TRREF.SpqrSemOf.mlkemOf i)
       (Symbolic.Swarm.TRREF.SpqrSemOf.hmacFnOf i))
     (spqrHkdfWith (sha256CompressFunction i))
@@ -136,10 +131,8 @@ theorem pureDecryptCoinsOk_of_draws_false (C : Crypto) (st : SessionState HwByte
     | .ok (st', key?) => .ok (st', pureSaltOfKeyBytes? key?)
     | .error b => .error b
   sendPanics := fun stateBytes tape =>
-    sendPanicsPureB (Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac F K H) (spqrHkdfWith F)
-      stateBytes tape
+    sendPanicsPureB (Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac F K H) (spqrHkdfWith F) stateBytes tape
   recvPanics := fun stateBytes msgBytes =>
-    recvPanicsB (Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac F K H) (spqrHkdfWith F)
-      stateBytes msgBytes
+    recvPanicsB (Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac F K H) (spqrHkdfWith F) stateBytes msgBytes
 
 end Symbolic.Swarm.CREF.CliPure

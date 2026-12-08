@@ -47,11 +47,11 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (GName Dfrac SepProp SepPersistent Entails MachineRegs AbiCallOk Reaches emp ptsTo ptsToU8
+open AtomSep (GName Dfrac SepProp SepPersistent Entails MachineRegs AbiCallOk Reaches emp ptsTo ptsToU8
   ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_append ptsToUninit_add emp_sepConj sepConj_emp sepConj_assoc
   sepConj_mono sepConj_mono_left sepConj_mono_right pure_sepConj_elim_left pure_sepConj_intro_left
   sepExists_intro sepExists_elim sepImp_intro)
-open Carbon.ObjLink (LinkPlacement CodeAtom)
+open AtomSep.ObjLink (LinkPlacement CodeAtom)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (MallocngPlacement MallocngIface mkMallocngIfaceGib2)
 open VerifiedLibraries.RustStd (rustAllocSym rdlAllocSpec)
@@ -171,7 +171,7 @@ theorem handshakeSmallPool_withFrame {onExit : ProcessOutcome → Prop} {pl : Li
         fun pa sa => by
           dsimp only [mallocngWithFrame]
           refine Entails.trans (sepConj_mono_left R (henter_d pa sa)) ?_
-          rw [Carbon.sepExists_sepConj_left]; exact Entails.rfl,
+          rw [AtomSep.sepExists_sepConj_left]; exact Entails.rfl,
         fun gid0 pa sa => sepConj_mono_left R (hexit_d gid0 pa sa),
         fun gid0 hw => protocolExtWire_reheap hw hwireMod hwireCtx hpl.runtime hrt (hctx_d gid0) (h64 gid0),
         fun gid0 pa sa =>
@@ -266,23 +266,23 @@ theorem reaches_finish_ex {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
   Reaches.mono_pre (Entails.trans (pure_sepConj_intro_left hq h) (sepExists_intro (fun r' => ⌜Q r'⌝ ∗ R r') r)) (Reaches.refl onExit pc _)
 
 @[local simp] theorem readSlice8_leBytes32_pair (x y : BitVec 32) :
-    Carbon.Pure.readSlice (leBytes32 x ++ leBytes32 y) 0 8 = leBytes32 x ++ leBytes32 y := by
-  unfold Carbon.Pure.readSlice leBytes32; rfl
+    AtomSep.Pure.readSlice (leBytes32 x ++ leBytes32 y) 0 8 = leBytes32 x ++ leBytes32 y := by
+  unfold AtomSep.Pure.readSlice leBytes32; rfl
 
 @[local simp] theorem word32_leBytes32_pair_0 (x y : BitVec 32) :
     word32OfBytesLE (leBytes32 x ++ leBytes32 y) 0 = x := by
   have h : leBytes32 (word32OfBytesLE (leBytes32 x ++ leBytes32 y) 0) = leBytes32 x := by
-    rw [Carbon.Pure.leBytes32_word32OfBytesLE (by simp), List.drop_zero,
+    rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by simp), List.drop_zero,
       List.take_append_of_le_length (by simp), List.take_of_length_le (by simp)]
-  simpa only [Carbon.Pure.word32OfBytesLE_leBytes32] using congrArg (fun bs => word32OfBytesLE bs 0) h
+  simpa only [AtomSep.Pure.word32OfBytesLE_leBytes32] using congrArg (fun bs => word32OfBytesLE bs 0) h
 
 @[local simp] theorem word32_leBytes32_pair_4 (x y : BitVec 32) :
     word32OfBytesLE (leBytes32 x ++ leBytes32 y) 4 = y := by
   have h : leBytes32 (word32OfBytesLE (leBytes32 x ++ leBytes32 y) 4) = leBytes32 y := by
-    rw [Carbon.Pure.leBytes32_word32OfBytesLE (by simp), List.drop_append_of_le_length (by simp)]
+    rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by simp), List.drop_append_of_le_length (by simp)]
     change (List.drop 0 (leBytes32 y)).take 4 = leBytes32 y
     rw [List.drop_zero, List.take_of_length_le (by simp)]
-  simpa only [Carbon.Pure.word32OfBytesLE_leBytes32] using congrArg (fun bs => word32OfBytesLE bs 0) h
+  simpa only [AtomSep.Pure.word32OfBytesLE_leBytes32] using congrArg (fun bs => word32OfBytesLE bs 0) h
 
 theorem ptsToU32_pair_eq (addr : BitVec 64) (v0 v1 : BitVec 32) :
     (ptsToU32 addr .full v0 ∗ ptsToU32 (addr + 4#64) .full v1) = ptsTo addr .full (leBytes32 v0 ++ leBytes32 v1) :=
@@ -359,7 +359,7 @@ theorem ptsTo_eq_words96 (p : BitVec 64) {bs : List (BitVec 8)} (hl : bs.length 
       split_ptsTo_word128 (((p + 16#64) + 16#64) + 16#64) (n := 32) (by simp [hl]),
       split_ptsTo_word128 ((((p + 16#64) + 16#64) + 16#64) + 16#64) (n := 16) (by simp [hl]),
       split_ptsTo_word128 (((((p + 16#64) + 16#64) + 16#64) + 16#64) + 16#64) (n := 0) (by simp [hl]),
-      show ((((((bs.drop 16).drop 16).drop 16).drop 16).drop 16).drop 16) = [] by simp [hl], Carbon.ptsTo_nil, sepConj_emp]
+      show ((((((bs.drop 16).drop 16).drop 16).drop 16).drop 16).drop 16) = [] by simp [hl], AtomSep.ptsTo_nil, sepConj_emp]
   simp only [List.drop_drop, Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
 
 theorem ptsTo_eq_pairs96 (p : BitVec 64) {bs : List (BitVec 8)} (hl : bs.length = 96) :
@@ -380,7 +380,7 @@ theorem ptsTo_eq_words104 (p : BitVec 64) {bs : List (BitVec 8)} (hl : bs.length
   have happ := ptsTo_append (addr := p) (dq := .full) (bs1 := bs.take 96) (bs2 := bs.drop 96) (by simp [hl])
   rw [← hbs, show BitVec.ofNat 64 (bs.take 96).length = 0x60#64 by simp [hl]] at happ
   rw [happ, ptsTo_eq_words96 p (by simp [hl]), split_ptsTo_word64 (p + 0x60#64) (n := 0) (by simp [hl]),
-      show (bs.drop 96).drop 8 = [] by simp [hl], Carbon.ptsTo_nil, sepConj_emp]; rfl
+      show (bs.drop 96).drop 8 = [] by simp [hl], AtomSep.ptsTo_nil, sepConj_emp]; rfl
 
 theorem peek_rustVecU8_len (block : BitVec 64 → Nat → SepProp) (p : BitVec 64) (bs : List (BitVec 8)) :
     RustVecU8Own block p .full bs ⊢
@@ -459,8 +459,8 @@ theorem protoChain_peek_cap (block : BitVec 64 → Nat → SepProp) (p : BitVec 
         (ptsToU64 p .full (BitVec.ofNat 64 cap) -∗ ProtoChainOwn block p .full ch) := by
   conv => lhs; unfold ProtoChainOwn; rw [RustVecU8Own]
   refine pure_sepConj_elim_left fun hp104 => ?_
-  rw [Carbon.sepExists_sepConj_left]; refine sepExists_elim fun cap => ?_
-  rw [Carbon.sepExists_sepConj_left]; refine sepExists_elim fun buf => ?_
+  rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun cap => ?_
+  rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun buf => ?_
   simp only [sepConj_assoc, ↓reduceIte]; refine pure_sepConj_elim_left fun ⟨hp24, hle, hc63, hne, hbnd⟩ => ?_
   refine Entails.trans ?_ (sepExists_intro _ cap); rw [pure_eq_emp hc63, emp_sepConj]
   refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsToU64 p .full (BitVec.ofNat 64 cap) ∗ _) (sepConj_mono_right _ (sepImp_intro ?_))
@@ -476,7 +476,7 @@ theorem pksm_peek_msgVer (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 6
         (ptsToU8 (ptr + 0x70#64) dq pm.message.messageVersion -∗ PreKeySignalMessageOwn block ptr dq pm addrs) := by
   conv => lhs; unfold PreKeySignalMessageOwn SignalMessageOwn
   refine sepExists_elim fun pad7 => ?_; refine pure_sepConj_elim_left fun hp1 => ?_
-  rw [Carbon.sepExists_sepConj_left]; refine sepExists_elim fun padSm => ?_
+  rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun padSm => ?_
   simp only [sepConj_assoc]; refine pure_sepConj_elim_left fun hp2 => ?_
   refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsToU8 (ptr + 0x70#64) dq pm.message.messageVersion ∗ _) (sepConj_mono_right _ (sepImp_intro ?_))
   unfold PreKeySignalMessageOwn; refine Entails.trans ?_ (sepExists_intro _ pad7); rw [pure_eq_emp hp1, emp_sepConj]
@@ -503,7 +503,7 @@ theorem ppkIdField_eq_u32_pair (r : BitVec 64) (optId : Option (BitVec 32)) (pad
       (ptsToU32 r .full (word32OfBytesLE (ppkIdBytes optId padOpt) 0) ∗
         ptsToU32 (r + 4#64) .full (word32OfBytesLE ((ppkIdBytes optId padOpt).drop 4) 0)) := by
     rw [split_ptsTo_word32 r (n := 4) hl8, split_ptsTo_word32 (r + 4#64) (n := 0) (by simp [hl8]),
-        show ((ppkIdBytes optId padOpt).drop 4).drop 4 = [] by simp [hl8], Carbon.ptsTo_nil, sepConj_emp]
+        show ((ppkIdBytes optId padOpt).drop 4).drop 4 = [] by simp [hl8], AtomSep.ptsTo_nil, sepConj_emp]
   rw [← hrhs]
   have _ := hr
   cases optId with
@@ -555,7 +555,7 @@ theorem pack_clonedOptPpkParts {block : BitVec 64 → Nat → SepProp}
           wCap = BitVec.ofNat 64 ppk.baseKey.length ∧ wOpt0 = word32OfBytesLE (ppkIdBytes ppk.preKeyId padOpt) 0 ∧
           wOpt1 = word32OfBytesLE ((ppkIdBytes ppk.preKeyId padOpt).drop 4) 0 ∧ wTs = ppk.timestamp ∧ wSpk = ppk.signedPreKeyId⌝ ∗
         ClonedVecParts block wBuf ppk.baseKey) ∗ _) ?_
-    rw [Carbon.sepExists_sepConj_left]; refine sepExists_elim fun padOpt => ?_
+    rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun padOpt => ?_
     refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢
       ⌜(match ppk.preKeyId with | none => padOpt.length = 4 | some _ => True) ∧
         wCap = BitVec.ofNat 64 ppk.baseKey.length ∧ wOpt0 = word32OfBytesLE (ppkIdBytes ppk.preKeyId padOpt) 0 ∧

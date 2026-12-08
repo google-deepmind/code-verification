@@ -23,7 +23,7 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Inject
 /-!
 # Evicted salt mismatch, deliver: counter out of range
 
-Proves `closeByStateC_deliver_evictedMismatch_reject`, closing an evicted-epoch `deliver` step with a
+Proves `closeByStateCK_deliver_evictedMismatch_reject`, closing an evicted-epoch `deliver` step with a
 salt mismatch outside `inReceiveOnlyEpoch` when the message counter exceeds the jump or `2 ^ 32`
 bound.
 -/
@@ -49,7 +49,7 @@ variable {Pt PQ PQC : Type} [Zero Pt] [DecidableEq Pt] [SampleableType Pt] [Inha
 
 /-- Closes the `deliver` step for an evicted salt mismatch outside `inReceiveOnlyEpoch` when the
 counter exceeds the jump or `2 ^ 32` bound, coupling rejection on both sides. -/
-theorem closeByStateC_deliver_evictedMismatch_reject {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+theorem closeByStateCK_deliver_evictedMismatch_reject (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -60,9 +60,8 @@ theorem closeByStateC_deliver_evictedMismatch_reject {α : Type} (P : Params PQ 
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -89,11 +88,9 @@ theorem closeByStateC_deliver_evictedMismatch_reject {α : Type} (P : Params PQ 
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inl (.inr (Q, w)))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inl (.inr (Q, w)))) E
       s_R sC s_fig8 false ec winBefore := by
   set spkKey := encT (Dh.dh x₀ Dh.base)
   set i := h.counter.toNat + 1
@@ -193,8 +190,8 @@ theorem closeByStateC_deliver_evictedMismatch_reject {α : Type} (P : Params PQ 
       hepoch]
   cases hspk : (Q == Party.A && (sC.base.chains Q).any (·.key.isNone)) with
   | false =>
-    refine closeByStateC_deliver_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀
-      Q w cont s_R sC s_fig8 ec winBefore epExp hinv htr_mir hrcv huse_all hres_sim ?_ ih
+    refine closeByStateCK_deliver_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀
+      Q w E s_R sC s_fig8 ec winBefore epExp hinv htr_mir hrcv huse_all hres_sim ?_ ih
     unfold simRecvStepC simRecvStepCGen
     simp [hmeta.hstop, hmeta.hwin_mir, htr_mir, hhonC, hlen, hparse, haddrs, hspqr, hpan, hfind,
       hepoch, hsalt, hzero_f, hinw, hspk, hjump0]
@@ -225,8 +222,8 @@ theorem closeByStateC_deliver_evictedMismatch_reject {α : Type} (P : Params PQ 
           (sC.base, s_fig8) (by rw [hres_sim k]; exact hmeta.hstop))
         (some .rejected, ({ sC with base := { sC.base with amb := sC.base.amb + 1 } }, s_fig8, false))
         hresC_amb rfl
-    exact closeByStateC_inr_amb_noStop P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (.inl (.inl (.inr (Q, w)))) cont s_R sC
+    exact closeByStateCK_inr_amb_noStop P ℓ Dh encPt encT decT idOf lam qep q δ
+      (.inl (.inl (.inr (Q, w)))) E s_R sC
       { sC with base := { sC.base with amb := sC.base.amb + 1 } } s_fig8 s_fig8 false false ec ec
       winBefore (some .rejected) ($ᵗ BitVec 256) (fun _ => s_R)
       (stepR_deliver_D0_eq_R1Inj P ℓ encPt decT encT lam qep Q w s_R)

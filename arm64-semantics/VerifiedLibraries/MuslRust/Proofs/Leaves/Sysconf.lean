@@ -27,8 +27,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 private theorem values_4486_bytes_len : values_4486Atom.bytes.length = values_4486Atom.size := by
   decide +kernel

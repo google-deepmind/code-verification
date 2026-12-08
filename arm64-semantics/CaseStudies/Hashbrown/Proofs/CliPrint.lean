@@ -28,7 +28,7 @@ set_option autoImplicit false
 
 namespace CaseStudies.Hashbrown
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries VerifiedLibraries.Mallocng VerifiedLibraries.RustStd
 open CaseStudies.Hashbrown.Pure
 
@@ -63,23 +63,7 @@ def stdioPrintLitCliSpec {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
     StdoutCliOwn pl m false (outBytes ++ bs) ∗
     ta.Pool netBudget liveUsed liveTables false
 
-theorem stdioPrintLitCliSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (ta : HashbrownTableAlloc onExit pl m)
-    (rs : RustStdIface onExit pl m) (atom : ObjDataAtom) (bs : List (BitVec 8))
-    (tp tid : BitVec 64) (dqCap dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (nb lu lt : Nat) (sc : Bool) (outBytes : List (BitVec 8)) :
-    (stdioPrintLitCliSpec pl m ta rs atom bs tp tid
-      dqCap dqTp dqTid dqLse lseFlag nb lu lt sc outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdioPrintLitCliSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (ta : HashbrownTableAlloc onExit pl m)
-    (rs : RustStdIface onExit pl m) (atom : ObjDataAtom) (bs : List (BitVec 8))
-    (tp tid : BitVec 64) (dqCap dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (nb lu lt : Nat) (sc : Bool) (outBytes : List (BitVec 8)) :
-    (stdioPrintLitCliSpec pl m ta rs atom bs tp tid
-      dqCap dqTp dqTid dqLse lseFlag nb lu lt sc outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdioPrintLitCliSpec
 
 attribute [local simp] stdioPrintLitCliSpec_frameX16 stdioPrintLitCliSpec_frameX30
 
@@ -309,23 +293,7 @@ def printBoolCliSpec {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
     StdoutCliOwn pl m false (outBytes ++ formatBoolOut b) ∗
     ta.Pool netBudget liveUsed liveTables false
 
-theorem printBoolCliSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (ta : HashbrownTableAlloc onExit pl m)
-    (rs : RustStdIface onExit pl m) (b : Bool)
-    (tp tid : BitVec 64) (dqCap dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (nb lu lt : Nat) (sc : Bool) (outBytes : List (BitVec 8)) :
-    (printBoolCliSpec pl m ta rs b tp tid
-      dqCap dqTp dqTid dqLse lseFlag nb lu lt sc outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem printBoolCliSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (ta : HashbrownTableAlloc onExit pl m)
-    (rs : RustStdIface onExit pl m) (b : Bool)
-    (tp tid : BitVec 64) (dqCap dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (nb lu lt : Nat) (sc : Bool) (outBytes : List (BitVec 8)) :
-    (printBoolCliSpec pl m ta rs b tp tid
-      dqCap dqTp dqTid dqLse lseFlag nb lu lt sc outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames printBoolCliSpec
 
 attribute [local simp] printBoolCliSpec_frameX16 printBoolCliSpec_frameX30
 
@@ -485,23 +453,7 @@ def stdioPrintU64CliSpec {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
     StdoutCliOwn pl m false (outBytes ++ (formatDecimalNat v.toNat ++ bytesOfString "\n")) ∗
     ta.Pool netBudget liveUsed liveTables false
 
-private theorem stdioPrintU64CliSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (ta : HashbrownTableAlloc onExit pl m)
-    (rs : RustStdIface onExit pl m) (argsPtr valPtr v tp tid : BitVec 64)
-    (dqCap dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (nb lu lt : Nat) (sc : Bool) (outBytes : List (BitVec 8)) :
-    (stdioPrintU64CliSpec pl m ta rs argsPtr valPtr v tp tid
-      dqCap dqTp dqTid dqLse lseFlag nb lu lt sc outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-private theorem stdioPrintU64CliSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (ta : HashbrownTableAlloc onExit pl m)
-    (rs : RustStdIface onExit pl m) (argsPtr valPtr v tp tid : BitVec 64)
-    (dqCap dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (nb lu lt : Nat) (sc : Bool) (outBytes : List (BitVec 8)) :
-    (stdioPrintU64CliSpec pl m ta rs argsPtr valPtr v tp tid
-      dqCap dqTp dqTid dqLse lseFlag nb lu lt sc outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames stdioPrintU64CliSpec
 
 attribute [local simp] stdioPrintU64CliSpec_frameX16 stdioPrintU64CliSpec_frameX30
 
@@ -660,23 +612,7 @@ def printU64CliSpec {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
     StdoutCliOwn pl m false (outBytes ++ (formatDecimalNat v.toNat ++ bytesOfString "\n")) ∗
     ta.Pool netBudget liveUsed liveTables false
 
-theorem printU64CliSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (ta : HashbrownTableAlloc onExit pl m)
-    (rs : RustStdIface onExit pl m) (v tp tid : BitVec 64)
-    (dqCap dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (nb lu lt : Nat) (sc : Bool) (outBytes : List (BitVec 8)) :
-    (printU64CliSpec pl m ta rs v tp tid
-      dqCap dqTp dqTid dqLse lseFlag nb lu lt sc outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem printU64CliSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (ta : HashbrownTableAlloc onExit pl m)
-    (rs : RustStdIface onExit pl m) (v tp tid : BitVec 64)
-    (dqCap dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (nb lu lt : Nat) (sc : Bool) (outBytes : List (BitVec 8)) :
-    (printU64CliSpec pl m ta rs v tp tid
-      dqCap dqTp dqTid dqLse lseFlag nb lu lt sc outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames printU64CliSpec
 
 attribute [local simp] printU64CliSpec_frameX16 printU64CliSpec_frameX30
 

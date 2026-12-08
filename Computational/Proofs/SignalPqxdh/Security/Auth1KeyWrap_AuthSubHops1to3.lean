@@ -39,20 +39,6 @@ open SignalPqxdh Proofs.SignalPqxdh.Security
 
 namespace SignalPqxdh.Security
 
-namespace AuthSubHops1to3
-
-namespace SlotM
-
-namespace SlotComp
-
-end SlotComp
-
-variable {κ : Type}
-
-end SlotM
-
-end AuthSubHops1to3
-
 open AuthSubHops1to3
 
 @[expose] def authCkOtherStep1Key (S : Setup) (P : Primitives) (q : AuthQuery S)
@@ -105,21 +91,15 @@ theorem authCkStepSlot_slotComp1Key (S : Setup) (P : Primitives) (idx : Nat)
     (samp : ProbComp (Bytes × Bytes))
     (q : AuthQuery S) (hst : AuthHybridStateFixed S) :
     SlotM.SlotComp samp (authCkStepSlot1Key S P idx samp q hst) := by
-  cases q <;> unfold authCkStepSlot1Key <;> dsimp only
-  case sendOPK u i bundle m0 m1 =>
+  cases q with
+  | sendOPK u i bundle m0 m1 | sendNoOPK u i bundle m0 m1 =>
+    unfold authCkStepSlot1Key; dsimp only
     split
     · exact SlotM.SlotComp.pure samp _
-    · exact authCkSendSlot_slotComp S P idx samp (.sendOPK u i) u bundle m0 m1 hst
-  case sendNoOPK u i bundle m0 m1 =>
-    split
-    · exact SlotM.SlotComp.pure samp _
-    · exact authCkSendSlot_slotComp S P idx samp (.sendNoOPK u i) u bundle m0 m1 hst
-  case recvOPK k j o msg =>
+    · exact authCkSendSlot_slotComp S P idx samp _ u bundle m0 m1 hst
+  | recvOPK _ _ _ msg | recvNoOPK _ _ _ msg =>
     exact authCkRecvSlot_slotComp S P idx samp msg _ hst
-  case recvNoOPK k j l msg =>
-    exact authCkRecvSlot_slotComp S P idx samp msg _ hst
-  all_goals
-    exact SlotM.SlotComp.liftComp samp _
+  | _ => exact SlotM.SlotComp.liftComp samp _
 
 theorem authCkStepSlot_run'_some1Key (S : Setup) (P : Primitives) (idx : Nat)
     (samp : ProbComp (Bytes × Bytes)) (k : Bytes × Bytes)
@@ -128,62 +108,44 @@ theorem authCkStepSlot_run'_some1Key (S : Setup) (P : Primitives) (idx : Nat)
       authCkStepWith1Key S P
         (fun slotIdx => if slotIdx == idx then pure k else sampCkPair P (slotIdx < idx))
         q hst := by
-  cases q <;> unfold authCkStepSlot1Key authCkStepWith1Key <;> dsimp only
-  case sendOPK u i bundle m0 m1 =>
+  cases q with
+  | sendOPK u i bundle m0 m1 | sendNoOPK u i bundle m0 m1 =>
+    unfold authCkStepSlot1Key authCkStepWith1Key; dsimp only
     split
     · rw [SlotM.run'_pure]
-    · exact authCkSendSlot_run'_some S P idx samp k (.sendOPK u i) u bundle m0 m1 hst
-  case sendNoOPK u i bundle m0 m1 =>
-    split
-    · rw [SlotM.run'_pure]
-    · exact authCkSendSlot_run'_some S P idx samp k (.sendNoOPK u i) u bundle m0 m1 hst
-  case recvOPK k' j o msg =>
+    · exact authCkSendSlot_run'_some S P idx samp k _ u bundle m0 m1 hst
+  | recvOPK _ _ _ msg | recvNoOPK _ _ _ msg =>
     exact authCkRecvSlot_run'_some S P idx samp k msg _ hst
-  case recvNoOPK k' j l msg =>
-    exact authCkRecvSlot_run'_some S P idx samp k msg _ hst
-  all_goals
-    rw [SlotM.run'_liftComp]
+  | _ => unfold authCkStepSlot1Key authCkStepWith1Key; dsimp only; rw [SlotM.run'_liftComp]
 
 theorem authCkStepSlot_run'_none_eq1Key (S : Setup) (P : Primitives) (idx : Nat) (b : Bool)
     (q : AuthQuery S) (hst : AuthHybridStateFixed S) :
     (authCkStepSlot1Key S P idx (sampCkPair P (!b)) q hst).run' none =
       authCkStepWith1Key S P (fun slotIdx => sampCkPair P (slotIdx < (if b then idx else idx + 1)))
         q hst := by
-  cases q <;> unfold authCkStepSlot1Key authCkStepWith1Key <;> dsimp only
-  case sendOPK u i bundle m0 m1 =>
+  cases q with
+  | sendOPK u i bundle m0 m1 | sendNoOPK u i bundle m0 m1 =>
+    unfold authCkStepSlot1Key authCkStepWith1Key; dsimp only
     split
     · rw [SlotM.run'_pure]
-    · exact authCkSendSlot_run'_none S P idx b (.sendOPK u i) u bundle m0 m1 hst
-  case sendNoOPK u i bundle m0 m1 =>
-    split
-    · rw [SlotM.run'_pure]
-    · exact authCkSendSlot_run'_none S P idx b (.sendNoOPK u i) u bundle m0 m1 hst
-  case recvOPK k' j o msg =>
+    · exact authCkSendSlot_run'_none S P idx b _ u bundle m0 m1 hst
+  | recvOPK _ _ _ msg | recvNoOPK _ _ _ msg =>
     exact authCkRecvSlot_run'_none S P idx b msg _ hst
-  case recvNoOPK k' j l msg =>
-    exact authCkRecvSlot_run'_none S P idx b msg _ hst
-  all_goals
-    rw [SlotM.run'_liftComp]
+  | _ => unfold authCkStepSlot1Key authCkStepWith1Key; dsimp only; rw [SlotM.run'_liftComp]
 
 theorem authCkStepSlot_fire1Key (S : Setup) (P : Primitives) (idx : Nat)
     (samp : ProbComp (Bytes × Bytes))
     (q : AuthQuery S) (hst : AuthHybridStateFixed S) :
     SlotFireAtAuth S idx (authCkStepSlot1Key S P idx samp q hst) := by
-  cases q <;> unfold authCkStepSlot1Key <;> dsimp only
-  case sendOPK u i bundle m0 m1 =>
+  cases q with
+  | sendOPK u i bundle m0 m1 | sendNoOPK u i bundle m0 m1 =>
+    unfold authCkStepSlot1Key; dsimp only
     split
     · exact SlotFireAtAuth.pure idx _
-    · exact authCkSendSlot_fire S P idx samp (.sendOPK u i) u bundle m0 m1 hst rfl
-  case sendNoOPK u i bundle m0 m1 =>
-    split
-    · exact SlotFireAtAuth.pure idx _
-    · exact authCkSendSlot_fire S P idx samp (.sendNoOPK u i) u bundle m0 m1 hst rfl
-  case recvOPK k j o msg =>
+    · exact authCkSendSlot_fire S P idx samp _ u bundle m0 m1 hst rfl
+  | recvOPK _ _ _ msg | recvNoOPK _ _ _ msg =>
     exact authCkRecvSlot_fire S P idx samp msg _ hst
-  case recvNoOPK k j l msg =>
-    exact authCkRecvSlot_fire S P idx samp msg _ hst
-  all_goals
-    exact SlotFireAtAuth.liftComp idx _
+  | _ => exact SlotFireAtAuth.liftComp idx _
 
 theorem authCkOtherStep_slotFired_mono1Key (S : Setup) (P : Primitives) (idx : Nat)
     (q : AuthQuery S) (hst : AuthHybridStateFixed S)
@@ -222,27 +184,23 @@ theorem authCkStepWith_slotFired_mono1Key (S : Setup) (P : Primitives) (idx : Na
     (q : AuthQuery S) (hst : AuthHybridStateFixed S)
     (hFired : authSlotFired S idx hst = true) :
     AuthSlotFiredAt S idx (authCkStepWith1Key S P sampAt q hst) := by
-  cases q <;> unfold authCkStepWith1Key <;> dsimp only
-  case sendOPK u i bundle m0 m1 =>
+  cases q with
+  | sendOPK u i bundle m0 m1 | sendNoOPK u i bundle m0 m1 =>
+    unfold authCkStepWith1Key; dsimp only
     split
     · exact AuthSlotFiredAt.pure hFired
-    · exact authCkSendWith_slotFired_mono S P idx sampAt (.sendOPK u i) u bundle m0 m1 hst hFired
-  case sendNoOPK u i bundle m0 m1 =>
-    split
-    · exact AuthSlotFiredAt.pure hFired
-    · exact authCkSendWith_slotFired_mono S P idx sampAt (.sendNoOPK u i) u bundle m0 m1 hst hFired
-  case recvOPK k j o msg =>
+    · exact authCkSendWith_slotFired_mono S P idx sampAt _ u bundle m0 m1 hst hFired
+  | recvOPK k j o msg =>
     exact authCkRecvWith_slotFired_mono S P idx sampAt msg _ hst
       (fun prep hPrep res? =>
         prepareAuthHybridRecvOPK_usedSendSessions true P k j o msg hst.toAuthHybridState hPrep res?)
       hFired
-  case recvNoOPK k j l msg =>
+  | recvNoOPK k j l msg =>
     exact authCkRecvWith_slotFired_mono S P idx sampAt msg _ hst
       (fun prep hPrep res? =>
-        prepareAuthHybridRecvNoOPK_usedSendSessions true P k j l msg
-          hst.toAuthHybridState hPrep res?)
+        prepareAuthHybridRecvNoOPK_usedSendSessions true P k j l msg hst.toAuthHybridState hPrep res?)
       hFired
-  all_goals
+  | _ =>
     exact authCkOtherStep_slotFired_mono1Key S P idx _ hst
       (fun _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ h => by cases h)
       (fun _ _ _ _ h => by cases h) (fun _ _ _ _ h => by cases h) hFired
@@ -275,32 +233,17 @@ theorem authCkStepWith_after1Key (S : Setup) (P : Primitives) (idx : Nat) (b : B
       have hlt := lt_cutoff_bool_eq b hne
       apply authCkSendWith_congr_slot
       simp only [hEq, Bool.false_eq_true, ↓reduceIte, hlt]
-  cases q
-  case sendOPK u i bundle m0 m1 =>
+  cases q with
+  | sendOPK u i bundle m0 m1 | sendNoOPK u i bundle m0 m1 =>
     unfold authCkStepWith1Key; dsimp only
-    split
-    · rfl
-    · exact hSendEq (.sendOPK u i) u bundle m0 m1 rfl
-  case sendNoOPK u i bundle m0 m1 =>
-    unfold authCkStepWith1Key; dsimp only
-    split
-    · rfl
-    · exact hSendEq (.sendNoOPK u i) u bundle m0 m1 rfl
-  case recvOPK k' j o msg =>
+    split; · rfl
+    · exact hSendEq _ u bundle m0 m1 rfl
+  | recvOPK _ _ _ msg | recvNoOPK _ _ _ msg =>
     unfold authCkStepWith1Key; dsimp only
     have hne : S.N_send_tot + hst.recvCount ≠ idx := recvSlot_ne_of_authSlotFired hFired
-    have hEqF : (S.N_send_tot + hst.recvCount == idx) = false := beq_eq_false_iff_ne.mpr hne
-    have hlt := lt_cutoff_bool_eq b hne
     apply authCkRecvWith_congr_slot
-    simp only [hEqF, Bool.false_eq_true, ↓reduceIte, hlt]
-  case recvNoOPK k' j l msg =>
-    unfold authCkStepWith1Key; dsimp only
-    have hne : S.N_send_tot + hst.recvCount ≠ idx := recvSlot_ne_of_authSlotFired hFired
-    have hEqF : (S.N_send_tot + hst.recvCount == idx) = false := beq_eq_false_iff_ne.mpr hne
-    have hlt := lt_cutoff_bool_eq b hne
-    apply authCkRecvWith_congr_slot
-    simp only [hEqF, Bool.false_eq_true, ↓reduceIte, hlt]
-  all_goals rfl
+    simp only [beq_eq_false_iff_ne.mpr hne, Bool.false_eq_true, ↓reduceIte, lt_cutoff_bool_eq b hne]
+  | _ => rfl
 
 @[expose] def authCkPreSampleRun1Key (S : Setup) (P : Primitives) (idx : Nat)
     (p : Bytes × Bytes) (A : AuthAdversary S) : ProbComp Bool := do

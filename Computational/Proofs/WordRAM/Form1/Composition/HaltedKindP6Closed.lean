@@ -9,33 +9,19 @@ limitations under the License.
 
 module
 
--- proof-setup: allow-public-import (`KindP6Obligations`, `CompiledHaltedKindForNative`, `compTwoOpsInst`, `compKindQueryCodecSpec17` in exported statements)
+-- proof-setup: allow-public-import (`KindP6Obligations`, `compTwoOpsInst`, `compKindQueryCodecSpec17` in exported statements)
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindP6Close
--- proof-setup: allow-public-import (`AdvKMPrimLinkBSlack`, `AdvKMPrimLinkB`, `advKMPrimLinkBSlack_of_compiled` in exported statements)
-public import Computational.Proofs.WordRAM.Form1.Composition.ModelAdvKLink
--- proof-setup: allow-public-import (`holesS`, `holesP`, `holesB`, `X25519Pt` in exported witness statements)
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindHolesWitness
-import Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedKindStepFuel
+import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindV2StepFuel
 import Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedKindP6Base
 
 /-!
-# `#66 COMP-ADVK-1` Closed Assembly (`HaltedKindP6Closed`)
+# `#66 COMP-ADVK-1` Closed Obligations (`HaltedKindP6Closed`)
 
 Untrusted, proofs only (`std3` axioms only, `0` option raises, `0` `ramWireMax`).
 
 Assembles all 6 fields of `HaltedKindP6Obligations.KindP6Obligations` at `compTwoOpsInst` and
 `compKindQueryCodecSpec17` (`KindFitsInit`, `KindFitsStep`, `KindFitsFin`, `KindStepFuel`,
-`KindInitDesSerOK`, `KindFinDesSerOKG`) and closes:
-
-* `kindP6Obligations_spec17`: all 6 fields of `KindP6Obligations` at `Spec17`;
-* `compiledHaltedKindForNative_closed`: `ModelAdvKLink.CompiledHaltedKindForNative (Pt := Pt) S ℓ`
-  unconditionally;
-* `advKMPrimLinkBSlack_closed`: `AdvKMPrimLinkBSlack (Pt := Pt) modelAdviceBudget S ℓ`
-  unconditionally;
-* `advKMPrimLinkB_closed`: `AdvKMPrimLinkB (Pt := Pt) modelAdviceBudget S ℓ` unconditionally;
-* 4 closed `0`-hypothesis `X25519Pt` Regime A / Regime B existential transducer witnesses
-  (`compiledHaltedKind_witness_regimeA_w64`, `compiledHaltedKind_witness_regimeA_lmax`,
-  `compiledHaltedKind_witness_regimeB_w192_n130`, `compiledHaltedKind_witness_regimeB_lmax`).
+`KindInitDesSerOK`, `KindFinDesSerOKG`), exporting `kindP6Obligations_spec17`.
 -/
 
 public section
@@ -45,21 +31,11 @@ set_option autoImplicit false
 namespace Computational.Proofs.WordRAM.Form1.Composition.HaltedKindP6Closed
 
 open scoped BigOperators ENNReal
-open _root_.MainSecurity (AllGameQueriesFit BitCodec LawfulBitCodec OracleRAMTransducer
-  RAMMacros RAMWidthOK RAMWordWindow eqOnAnsAt ramTime)
-open _root_.SignalPqxdh (KeyIndAdversary QueryBounded QueryBudget Setup keyIndSpec)
-open _root_.SignalPqxdh.Security.Abstract (SetupFits32 keyIndAnsBudget)
-open _root_.CryptoGames.RFC7748 (X25519Pt x25519DecT x25519Delta x25519Dh x25519EncPt x25519EncT)
-open CryptoVerification.SignalSession (realPEParams)
-open CryptoVerification.E2E (bhKindCounts keyIndReductionBudget)
-open CryptoVerification.E2E.Abstract (ModelPrimBundle modelAdviceBudget
-  modelStepCostMin sessionIOBound simMPrimAdv)
-open CryptoVerification.E2E.RAM (BhG kindWire modelRAMTime modelRAMTimeByKind modelWireMin)
-open OracleComp OracleSpec
-open Computational.Proofs.E2E.Dsl.CompositionHaltedReds (redsHalted)
-open Computational.Proofs.E2E.Dsl.M4ReductionsIface (BhTargetAdvPerInstanceBounded)
-open Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge (AdvKMPrimLinkB
-  AdvKMPrimLinkBSlack AllBhKiQueriesFit deqOnAnsAt)
+open _root_.MainSecurity (BitCodec LawfulBitCodec RAMWidthOK RAMWordWindow)
+open _root_.SignalPqxdh (QueryBudget Setup)
+open _root_.SignalPqxdh.Security.Abstract (SetupFits32)
+open CryptoVerification.E2E.Abstract (ModelPrimBundle sessionIOBound)
+open CryptoVerification.E2E.RAM (modelRAMTime modelRAMTimeByKind)
 open Computational.Proofs.WordRAM.Form1.Composition.Inst1 (hwPos)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedCompNativeChain (mpArgsOfBundle)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedNativeHolesInst (CompKindQueryCodecSpec
@@ -68,16 +44,10 @@ open Computational.Proofs.WordRAM.Form1.Composition.HaltedCompPureKit (compTwoOp
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindP6Obligations (KindFinDesSerOKG
   KindFitsFin KindFitsInit KindFitsStep KindInitDesSerOK KindP6Obligations KindStepFuel)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimExpr (compKindQueryCodecSpec17)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindP6Close
-  (compiledHaltedKindForNative_of_p6Obligations)
-open Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedKindStepFuel (kindFitsFin
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindV2StepFuel (kindFitsFin
   kindFitsInit_spec17 kindFitsStep_spec17_true kindStepFuel_spec17_true)
 open Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedKindP6Base (kindFin_desSerOKG
   kindInit_desSerOK)
-open Computational.Proofs.WordRAM.Form1.Composition.ModelAdvKLink (CompiledHaltedKindForNative
-  KindChainWithin KindObsChain advKMPrimLinkBSlack_of_compiled advKMPrimLinkB_of_compiled)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindHolesWitness (holesB holesP holesS
-  holes_cwf holes_lawful holes_ptW holes_sess holes_spqr)
 
 /-- Abstract-`Prop` constructor wrapper for `KindP6Obligations`: placing `(h1 : P1) .. (h6 : P6)`
 before the `Eq` witnesses `(e1 : P1 = _) .. (e6 : P6 = _)` infers `P_i` directly from each field's
@@ -190,107 +160,5 @@ theorem kindP6Obligations_spec17 {Pt : Type} [DecidableEq Pt] [Zero Pt] [Samplea
     (@initDS_spec17 Pt _ _ _ _ S ℓ MP qep w n hWin b qStart qs hLaw hPtW hW)
     (@finDS_spec17 Pt _ _ _ _ S ℓ MP qep w n hWin b qStart qs hLaw hPtW hW)
     rfl rfl rfl rfl rfl rfl
-
-/-- **Unconditional `#66 COMP-ADVK-1` ledger leaf (`ModelAdvKLink.CompiledHaltedKindForNative`)**,
-discharging `ℓ < 10 ^ 6` directly from `hSess.plain_bound`. -/
-theorem compiledHaltedKindForNative_closed {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] (S : Setup) (ℓ : ℕ) :
-    CompiledHaltedKindForNative (Pt := Pt) S ℓ :=
-  compiledHaltedKindForNative_of_p6Obligations S ℓ
-    fun hLaw hPtW hS P C K qep decT encT Dh encPt _δ_dh _hP _hSp hSess b qStart qs _hqs
-        w n hWin _hn hW =>
-      let MP : ModelPrimBundle ℓ Pt := ⟨P, ⟨C, K, Dh, encPt, encT, decT, 0⟩⟩
-      @kindP6Obligations_spec17 Pt _ _ _ _ _ S ℓ MP qep w n hWin b qStart qs hLaw hPtW hS hW
-        hSess.plain_bound
-
-/-- **Unconditional `AdvKMPrimLinkBSlack` at `2 ^ 58`** (`#66 COMP-ADVK-1`, legacy coarse bound). -/
-theorem advKMPrimLinkBSlack_closed {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] (S : Setup) (ℓ : ℕ) :
-    AdvKMPrimLinkBSlack (Pt := Pt) (2 ^ 58) S ℓ :=
-  advKMPrimLinkBSlack_of_compiled (compiledHaltedKindForNative_closed S ℓ)
-
-/-- **Unconditional `AdvKMPrimLinkB` at `2 ^ 58`** (`#66 COMP-ADVK-1`, legacy coarse bound). -/
-theorem advKMPrimLinkB_closed {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] (S : Setup) (ℓ : ℕ) :
-    AdvKMPrimLinkB (Pt := Pt) (2 ^ 58) S ℓ :=
-  advKMPrimLinkB_of_compiled (compiledHaltedKindForNative_closed S ℓ)
-
-/-- Closed existential transducer bundle unpacked at `(holesS, ℓ, holesP, realPEParams, holesB,
-qep = 2, qStart = 2, qs = fun _ => 4, w, n)` for Check-9 `0`-hypothesis Regime A/B witnesses. -/
-def CompiledHaltedKindWitnessBundle (ℓ w n : ℕ) : Prop :=
-  let nIO := sessionIOBound ℓ 2 n
-  let qDR := ∑ k ∈ Finset.range 2, (fun _ => 4) k
-  let qInst := Finset.sup (Finset.range 2) (fun _ => 4)
-  let qTot := holesB.q_total + 2 + qDR
-  let cnt := bhKindCounts holesB 2 qDR
-  let c_min := modelStepCostMin holesS ℓ 2 holesB 2 (fun _ => 4)
-  let MP : ModelPrimBundle ℓ X25519Pt :=
-    ⟨holesP, ⟨realPEParams.C, realPEParams.Q.K, x25519Dh, x25519EncPt, x25519EncT, x25519DecT, 0⟩⟩
-  let b_ki := keyIndReductionBudget holesS 2 holesB
-  let Re := redsHalted (Pt := X25519Pt) holesS ℓ holesP realPEParams.C realPEParams.Q.K 2
-    x25519DecT x25519EncT holesB 2 qDR qInst
-  ∃ (R_kind : OracleRAMTransducer) (S_R T_R_exec c_R_exec W_R_exec : ℕ),
-    R_kind.r ≤ 256 ∧
-    R_kind.descBits ≤ 2 ^ 50 ∧
-    S_R ≤ 2 * (modelRAMTime holesS ℓ 2 holesB 2 (fun _ => 4) nIO +
-      modelRAMTimeByKind holesS ℓ 2 holesB 2 (fun _ => 4) nIO) + nIO + 2 ∧
-    c_R_exec ≤ c_min ∧
-    2 * T_R_exec + 12 * W_R_exec + 128 * c_R_exec ≤
-      4 * ramTime c_min qTot nIO + 2 ^ 17 * c_min ∧
-    KindChainWithin (Pt := X25519Pt) holesS ℓ w nIO qTot (cnt 0) (cnt 1) S_R T_R_exec c_R_exec
-      W_R_exec R_kind ∧
-    KindObsChain holesS ℓ MP w nIO qTot (cnt 0) (cnt 1) R_kind ∧
-    ∀ (B_A : OracleComp (unifSpec + BhG holesS ℓ) Bool),
-      BhTargetAdvPerInstanceBounded holesS B_A holesB 2 (fun _ => 4) →
-      AllGameQueriesFit nIO B_A →
-      AllBhKiQueriesFit holesS ℓ n B_A →
-      ∃ oa_resamp : OracleComp (unifSpec + keyIndSpec holesS) Bool,
-        QueryBounded (⟨oa_resamp⟩ : KeyIndAdversary holesS) b_ki ∧
-        AllGameQueriesFit n oa_resamp ∧
-        eqOnAnsAt (spec := keyIndSpec holesS) (keyIndAnsBudget holesS) oa_resamp
-          (simulateQ (simMPrimAdv ℓ X25519Pt MP (keyIndSpec holesS))
-            (R_kind.evalKernel w RAMMacros.none (kindWire holesS ℓ X25519Pt) (fun _ => B_A) ()
-              qTot)) ∧
-        deqOnAnsAt (spec := keyIndSpec holesS) (keyIndAnsBudget holesS)
-          (Re.kindRed.eval (fun _ => B_A) ()) oa_resamp
-
-/-- Instantiate `CompiledHaltedKindWitnessBundle` directly from `compiledHaltedKindForNative_closed`
-and `RAMWidthOK`. -/
-theorem compiledHaltedKindWitnessBundle_of_w {ℓ w n : ℕ} (hℓ : ℓ < 10 ^ 6)
-    (hWin : RAMWordWindow w) (hn : modelWireMin ≤ n)
-    (hW : RAMWidthOK w
-      (2 * (modelRAMTime holesS ℓ 2 holesB 2 (fun _ => 4) (sessionIOBound ℓ 2 n) +
-        modelRAMTimeByKind holesS ℓ 2 holesB 2 (fun _ => 4) (sessionIOBound ℓ 2 n)))
-      (sessionIOBound ℓ 2 n)) :
-    CompiledHaltedKindWitnessBundle ℓ w n :=
-  compiledHaltedKindForNative_closed (Pt := X25519Pt) holesS ℓ
-    holes_lawful holes_ptW (by unfold SetupFits32; decide) holesP realPEParams.C
-    realPEParams.Q.K 2 x25519DecT x25519EncT x25519Dh x25519EncPt x25519Delta holes_cwf holes_spqr
-    (holes_sess hℓ) holesB 2 (fun _ => 4)
-    (fun _ _ => show 2 * (4 + 1) + 25002 < 2 ^ 32 by decide) w n hWin hn hW
-
-/-- **Check-9 `0`-hypothesis closed witness — Regime A (`ℓ = 1, w = 64, n = 2 ^ 20`)**. -/
-theorem compiledHaltedKind_witness_regimeA_w64 :
-    CompiledHaltedKindWitnessBundle 1 64 (2 ^ 20) :=
-  compiledHaltedKindWitnessBundle_of_w (by decide) ⟨by decide, by decide⟩
-    (by unfold modelWireMin; decide) (by unfold RAMWidthOK; decide)
-
-/-- **Check-9 `0`-hypothesis closed witness — Regime A maximal-`ℓ` (`ℓ = 999999, w = 64, n = 2 ^ 20`)**. -/
-theorem compiledHaltedKind_witness_regimeA_lmax :
-    CompiledHaltedKindWitnessBundle 999999 64 (2 ^ 20) :=
-  compiledHaltedKindWitnessBundle_of_w (by decide) ⟨by decide, by decide⟩
-    (by unfold modelWireMin; decide) (by unfold RAMWidthOK; decide)
-
-/-- **Check-9 `0`-hypothesis closed witness — Regime B (`ℓ = 1, w = 192, n = 2 ^ 130`)**. -/
-theorem compiledHaltedKind_witness_regimeB_w192_n130 :
-    CompiledHaltedKindWitnessBundle 1 192 (2 ^ 130) :=
-  compiledHaltedKindWitnessBundle_of_w (by decide) ⟨by decide, by decide⟩
-    (by unfold modelWireMin; decide) (by unfold RAMWidthOK; decide)
-
-/-- **Check-9 `0`-hypothesis closed witness — Regime B maximal-`ℓ` (`ℓ = 999999, w = 192, n = 2 ^ 130`)**. -/
-theorem compiledHaltedKind_witness_regimeB_lmax :
-    CompiledHaltedKindWitnessBundle 999999 192 (2 ^ 130) :=
-  compiledHaltedKindWitnessBundle_of_w (by decide) ⟨by decide, by decide⟩
-    (by unfold modelWireMin; decide) (by unfold RAMWidthOK; decide)
 
 end Computational.Proofs.WordRAM.Form1.Composition.HaltedKindP6Closed

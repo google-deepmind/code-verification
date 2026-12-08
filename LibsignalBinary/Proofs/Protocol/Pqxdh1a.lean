@@ -36,7 +36,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Protocol.Pqxdh1a
 
-open Carbon (SepProp Dfrac ptsTo ptsToU8 ptsToU64)
+open AtomSep (SepProp Dfrac ptsTo ptsToU8 ptsToU64)
 open CryptoGames.HMAC (ShaState toBEBytes sha256Pad chunks64 sha256With hmacWith)
 open CryptoGames.HKDF (hkdf hkdfExtract hkdfBlocks hkdfExpand bytesToKey32)
 open CryptoGames.RFC7748 (x25519Ref)

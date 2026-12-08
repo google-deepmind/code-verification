@@ -360,7 +360,7 @@ private theorem word64_prefix8 (v : BitVec 64) (rest : List (BitVec 8)) :
     Arm64.word64OfBytesLE (Arm64.leBytes64 v ++ rest) 0 = v := by
   have heq : Arm64.word64OfBytesLE (Arm64.leBytes64 v ++ rest) 0 =
       Arm64.word64OfBytesLE (Arm64.leBytes64 v) 0 := rfl
-  rw [heq, Carbon.Pure.word64OfBytesLE_leBytes64]
+  rw [heq, AtomSep.Pure.word64OfBytesLE_leBytes64]
 
 theorem decodeBlockInfo_encodeBlockInfo (b : BlockInfo)
     (hreq : b.reqSize < 2 ^ 64)
@@ -404,7 +404,7 @@ theorem decodeBlockInfo_encodeBlockInfo (b : BlockInfo)
     (word64_drop8 b.ptr l1 40).trans ((word64_drop8 w1 l2 32).trans
       ((word64_drop8 w2 l3 24).trans ((word64_drop8 w3 l4 16).trans
         ((word64_drop8 w4 l5 8).trans ((word64_drop8 w5 l6 0).trans
-          (Carbon.Pure.word64OfBytesLE_leBytes64 w6))))))
+          (AtomSep.Pure.word64OfBytesLE_leBytes64 w6))))))
   change BlockInfo.mk (Arm64.word64OfBytesLE l0 0)
     (Arm64.word64OfBytesLE l0 8).toNat
     (Arm64.word64OfBytesLE l0 16).toNat

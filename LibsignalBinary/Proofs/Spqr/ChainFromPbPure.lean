@@ -30,7 +30,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.ChainFromPbPure
 
 open Arm64
-open Carbon (
+open AtomSep (
   Dfrac SepProp Entails emp ptsTo ptsToU32 ptsToU64 ptsToUninit
   sepExists_intro sepExists_elim sepExists_sepConj_left
   sepConj_mono sepConj_mono_left sepConj_comm

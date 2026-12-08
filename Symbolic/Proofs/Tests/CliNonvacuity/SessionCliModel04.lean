@@ -82,11 +82,9 @@ open Symbolic.Swarm.TRREF.SpqrSemOf (bytesToVec)
 
 /-! ## Key Vectors and Initial States (`stA0_cli`, `stB0_cli`, `bE_cli`) -/
 
-@[expose] def idPubA_vec : List.Vector (BitVec 8) 32 :=
-  ⟨[11#8] ++ List.replicate 24 1#8 ++ List.replicate 7 0#8, rfl⟩
+@[expose] def idPubA_vec : List.Vector (BitVec 8) 32 := ⟨[11#8] ++ List.replicate 24 1#8 ++ List.replicate 7 0#8, rfl⟩
 
-@[expose] def idPubB_vec : List.Vector (BitVec 8) 32 :=
-  ⟨[19#8] ++ List.replicate 24 9#8 ++ List.replicate 7 0#8, rfl⟩
+@[expose] def idPubB_vec : List.Vector (BitVec 8) 32 := ⟨[19#8] ++ List.replicate 24 9#8 ++ List.replicate 7 0#8, rfl⟩
 
 @[expose] def spkPubB_vec : List.Vector (BitVec 8) 32 :=
   ⟨[19#8] ++ List.replicate 24 11#8 ++ List.replicate 7 0#8, rfl⟩
@@ -97,17 +95,14 @@ open Symbolic.Swarm.TRREF.SpqrSemOf (bytesToVec)
 @[expose] def ephPubA1_vec : List.Vector (BitVec 8) 32 :=
   ⟨[35#8] ++ List.replicate 24 25#8 ++ List.replicate 7 0#8, rfl⟩
 
-@[expose] def ephPrivA1_vec : List.Vector (BitVec 8) 32 :=
-  ⟨[24#8] ++ List.replicate 30 25#8 ++ [89#8], rfl⟩
+@[expose] def ephPrivA1_vec : List.Vector (BitVec 8) 32 := ⟨[24#8] ++ List.replicate 30 25#8 ++ [89#8], rfl⟩
 
 @[expose] def ephPubB1_vec : List.Vector (BitVec 8) 32 :=
   ⟨[51#8] ++ List.replicate 24 46#8 ++ List.replicate 7 0#8, rfl⟩
 
-@[expose] def ephPrivB1_vec : List.Vector (BitVec 8) 32 :=
-  ⟨[40#8] ++ List.replicate 30 46#8 ++ [110#8], rfl⟩
+@[expose] def ephPrivB1_vec : List.Vector (BitVec 8) 32 := ⟨[40#8] ++ List.replicate 30 46#8 ++ [110#8], rfl⟩
 
-@[expose] def kpkPub_vec : List.Vector (BitVec 8) 1568 :=
-  List.Vector.replicate 1568 0x77#8
+@[expose] def kpkPub_vec : List.Vector (BitVec 8) 1568 := List.Vector.replicate 1568 0x77#8
 
 @[expose] def kpkSec_vec : List.Vector (BitVec 8) 3168 :=
   ⟨List.replicate 1536 0#8 ++ List.replicate 1568 0x77#8 ++ List.replicate 64 0#8, rfl⟩
@@ -133,8 +128,7 @@ open Symbolic.Swarm.TRREF.SpqrSemOf (bytesToVec)
   signed := [(1#32, ⟨List.Vector.replicate 32 11#8, mySigVec, 0⟩)]
   oneTime := []
   kyberOneTime := []
-  kyberLastResort :=
-    [(2#32, ⟨kpkPub_vec, kpkSec_vec, mySigVec, 0⟩, [])]
+  kyberLastResort := [(2#32, ⟨kpkPub_vec, kpkSec_vec, mySigVec, 0⟩, [])]
 
 @[expose] def bE_cli : PreKeyBundleFields where
   regId := 20#32
@@ -157,8 +151,7 @@ theorem r0_opaque5 : r0.opaqueBytes (setupPublic r0 5) = mySigBytes := by
   · rw [myKyberPubBytes, List.length_replicate] at h5; cases h5
   · rfl
 
-theorem r0_opaque6 : r0.opaqueBytes (setupPublic r0 6) = List.replicate 1568 0x77#8 :=
-  mkRecords_opaqueBytes_6 false
+theorem r0_opaque6 : r0.opaqueBytes (setupPublic r0 6) = List.replicate 1568 0x77#8 := mkRecords_opaqueBytes_6 false
 
 theorem r0_opaque7 : r0.opaqueBytes (setupPublic r0 7) = mySigBytes := by
   have h7 := (mkRecords_wf false).2.2.2.2.2.1
@@ -167,8 +160,7 @@ theorem r0_opaque7 : r0.opaqueBytes (setupPublic r0 7) = mySigBytes := by
   · rw [myKyberPubBytes, List.length_replicate] at h7; cases h7
   · rfl
 
-private theorem pubBytes_myInterp_eq {bs : HwBytes} (hlen : bs.length = 32) :
-    pubBytes myInterp bs =
+private theorem pubBytes_myInterp_eq {bs : HwBytes} (hlen : bs.length = 32) : pubBytes myInterp bs =
       (keyPairOf myParams.C (bytesToVec 32 bs)).publicKey.bytes.toList := by
   have hv : (bytesToVec 32 bs).toList = bs := bytesToVec_toList_of_len hlen
   have hAg : DY.Libsignal.Composed.Refinement.Cli.ModelAgree myInterp myParams := myHooks_agree
@@ -176,8 +168,7 @@ private theorem pubBytes_myInterp_eq {bs : HwBytes} (hlen : bs.length = 32) :
   exact pubBytes_eq_keyPairOf_of_modelAgree hAg (bytesToVec 32 bs)
 
 private theorem bytesToVec_pubBytes_myInterp {bs : HwBytes} (hlen : bs.length = 32) :
-    bytesToVec 32 (pubBytes myInterp bs) =
-      (keyPairOf myParams.C (bytesToVec 32 bs)).publicKey.bytes := by
+    bytesToVec 32 (pubBytes myInterp bs) = (keyPairOf myParams.C (bytesToVec 32 bs)).publicKey.bytes := by
   rw [pubBytes_myInterp_eq hlen]
   apply Subtype.ext
   change (bytesToVec 32 (keyPairOf myParams.C (bytesToVec 32 bs)).publicKey.bytes.toList).toList =
@@ -189,8 +180,7 @@ private theorem bytesToVec_replicate (n : Nat) (x : BitVec 8) :
   apply Subtype.ext
   exact bytesToVec_toList_of_len (List.length_replicate ..)
 
-private theorem bytesToVec_kpkSec :
-    bytesToVec 3168 (r0.kyberSecB.drop 1) = kpkSec_vec := by
+private theorem bytesToVec_kpkSec : bytesToVec 3168 (r0.kyberSecB.drop 1) = kpkSec_vec := by
   apply Subtype.ext
   have hd : r0.kyberSecB.drop 1 = kpkSec_vec.toList := rfl
   rw [hd]
@@ -199,35 +189,28 @@ private theorem bytesToVec_kpkSec :
 private theorem bytesToVec_mySigBytes : bytesToVec 64 mySigBytes = mySigVec :=
   Subtype.ext (bytesToVec_toList_of_len rfl)
 
-theorem kp_idA :
-    (keyPairOf myParams.C (List.Vector.replicate 32 1#8)).publicKey.bytes = idPubA_vec := by
+theorem kp_idA : (keyPairOf myParams.C (List.Vector.replicate 32 1#8)).publicKey.bytes = idPubA_vec := by
   decide +kernel
 
-theorem kp_idB :
-    (keyPairOf myParams.C (List.Vector.replicate 32 9#8)).publicKey.bytes = idPubB_vec := by
+theorem kp_idB : (keyPairOf myParams.C (List.Vector.replicate 32 9#8)).publicKey.bytes = idPubB_vec := by
   decide +kernel
 
-theorem kp_spkB :
-    (keyPairOf myParams.C (List.Vector.replicate 32 11#8)).publicKey.bytes = spkPubB_vec := by
+theorem kp_spkB : (keyPairOf myParams.C (List.Vector.replicate 32 11#8)).publicKey.bytes = spkPubB_vec := by
   decide +kernel
 
-private theorem idPubA_eq :
-    bytesToVec 32 (pubBytes myInterp (List.replicate 32 1#8)) = idPubA_vec := by
+private theorem idPubA_eq : bytesToVec 32 (pubBytes myInterp (List.replicate 32 1#8)) = idPubA_vec := by
   rw [bytesToVec_pubBytes_myInterp (List.length_replicate ..), bytesToVec_replicate]
   exact kp_idA
 
-private theorem idPubB_eq :
-    bytesToVec 32 (pubBytes myInterp (List.replicate 32 9#8)) = idPubB_vec := by
+private theorem idPubB_eq : bytesToVec 32 (pubBytes myInterp (List.replicate 32 9#8)) = idPubB_vec := by
   rw [bytesToVec_pubBytes_myInterp (List.length_replicate ..), bytesToVec_replicate]
   exact kp_idB
 
-private theorem spkPubB_eq :
-    bytesToVec 32 (pubBytes myInterp (List.replicate 32 11#8)) = spkPubB_vec := by
+private theorem spkPubB_eq : bytesToVec 32 (pubBytes myInterp (List.replicate 32 11#8)) = spkPubB_vec := by
   rw [bytesToVec_pubBytes_myInterp (List.length_replicate ..), bytesToVec_replicate]
   exact kp_spkB
 
-theorem r0_secretBytes_eq (k : Nat) :
-    secretBytes r0 k =
+theorem r0_secretBytes_eq (k : Nat) : secretBytes r0 k =
       (([(0, 32), (5, 32), (10, 32), (11, 64), (16, 64), (17, 64)][k]?).map fun p =>
         r0.fresh p.1 p.2).getD [] := by
   unfold secretBytes
@@ -263,9 +246,7 @@ theorem stB_init_eq : stB_init = stB0_cli := by
   have hsec2 : secretBytes r0 2 = List.replicate 32 11#8 := by
     rw [r0_secretBytes_eq]; rfl
   rw [hp, hid, hreg, hpid]
-  simp only [hne, ↓reduceIte, Bool.false_eq_true,
-    (show r0.withOpk = false from rfl),
-    (show r0.spkId = 1#32 from rfl),
+  simp only [hne, ↓reduceIte, Bool.false_eq_true, (show r0.withOpk = false from rfl), (show r0.spkId = 1#32 from rfl),
     (show r0.kpkId = 2#32 from rfl),
     hsec2, r0_opaque5, r0_opaque6, r0_opaque7, bytesToVec_kpkSec, idPubA_eq,
     bytesToVec_replicate, bytesToVec_mySigBytes]
@@ -276,9 +257,7 @@ theorem bE_eq : bE = bE_cli := by
     rw [r0_secretBytes_eq]; rfl
   have hsec2 : secretBytes r0 2 = List.replicate 32 11#8 := by
     rw [r0_secretBytes_eq]; rfl
-  simp only [(show r0.regIdB = 20#32 from rfl),
-    (show r0.spkId = 1#32 from rfl),
-    (show r0.kpkId = 2#32 from rfl),
+  simp only [(show r0.regIdB = 20#32 from rfl), (show r0.spkId = 1#32 from rfl), (show r0.kpkId = 2#32 from rfl),
     hsec1, hsec2, r0_opaque5, r0_opaque6, r0_opaque7,
     idPubB_eq, spkPubB_eq, bytesToVec_replicate, bytesToVec_mySigBytes]
 
@@ -298,21 +277,14 @@ theorem bE_eq : bE = bE_cli := by
     localRegistrationId := 20#32
     aliceBaseKey := [5#8] ++ basePubA_vec.1 }
 
-@[expose] def rk_A1 : BitVec 256 :=
-  0xfdb888904f1a367fc174f4659658580c763ba158762cbc5b0252da3cc448edac#256
-@[expose] def sck_A1 : BitVec 256 :=
-  0xc2c1f5c5a8d431d07ea977dfc0fcbe08112d70bb0417841beb1d00ba63f50a96#256
-@[expose] def sck_A2 : BitVec 256 :=
-  0xaa5e60529f6a3b3c7cda3a8cc5bcd6a5c929511ef7652cd9eaaa2fac3f398b68#256
-@[expose] def sck_A3 : BitVec 256 :=
-  0x5dd0eddedcf675024cd6fde3750167619d982d98e7e4755f50140ab3c2b417a7#256
-@[expose] def rck_A0 : BitVec 256 :=
-  0xa886fc2f2cec35c909c03f0d7fcfbcd12ae8993676557c8f408b9ba3a7459cb8#256
+@[expose] def rk_A1 : BitVec 256 := 0xfdb888904f1a367fc174f4659658580c763ba158762cbc5b0252da3cc448edac#256
+@[expose] def sck_A1 : BitVec 256 := 0xc2c1f5c5a8d431d07ea977dfc0fcbe08112d70bb0417841beb1d00ba63f50a96#256
+@[expose] def sck_A2 : BitVec 256 := 0xaa5e60529f6a3b3c7cda3a8cc5bcd6a5c929511ef7652cd9eaaa2fac3f398b68#256
+@[expose] def sck_A3 : BitVec 256 := 0x5dd0eddedcf675024cd6fde3750167619d982d98e7e4755f50140ab3c2b417a7#256
+@[expose] def rck_A0 : BitVec 256 := 0xa886fc2f2cec35c909c03f0d7fcfbcd12ae8993676557c8f408b9ba3a7459cb8#256
 
-@[expose] def rk_B1 : BitVec 256 :=
-  0x7fb71aa800bdaa0dbb37de6d53b37a3edc209417b90a792ae252c62e8e4e440f#256
-@[expose] def sck_B1 : BitVec 256 :=
-  0x7593dd6d4622b1c06b6670dd81c8a7202144992c94cc3a89c2d63acce143c6ed#256
+@[expose] def rk_B1 : BitVec 256 := 0x7fb71aa800bdaa0dbb37de6d53b37a3edc209417b90a792ae252c62e8e4e440f#256
+@[expose] def sck_B1 : BitVec 256 := 0x7593dd6d4622b1c06b6670dd81c8a7202144992c94cc3a89c2d63acce143c6ed#256
 
 @[expose] def pqA_epoch (idx : BitVec 8) : HwBytes :=
   [26#8, 185#8, 29#8, 18#8, 182#8, 29#8, 10#8, 174#8, 28#8, 8#8, 1#8, 18#8, 68#8, 10#8, 32#8,
@@ -320,11 +292,9 @@ theorem bE_eq : bE = bE_cli := by
    194#8, 37#8, 222#8, 108#8, 179#8, 189#8, 119#8, 76#8, 24#8, 183#8, 215#8, 192#8, 6#8, 211#8, 159#8,
    29#8, 61#8, 18#8, 32#8, 234#8, 76#8, 138#8, 156#8, 98#8, 206#8, 244#8, 42#8, 26#8, 191#8, 238#8,
    89#8, 16#8, 181#8, 73#8, 80#8, 180#8, 140#8, 25#8, 113#8, 251#8, 214#8, 237#8, 69#8, 24#8, 76#8,
-   178#8, 134#8, 236#8, 222#8, 122#8, 209#8, 26#8, 128#8, 9#8] ++
-    List.replicate 1152 0#8 ++
+   178#8, 134#8, 236#8, 222#8, 122#8, 209#8, 26#8, 128#8, 9#8] ++ List.replicate 1152 0#8 ++
     [34#8, 224#8, 18#8] ++ List.replicate 2400 0#8 ++
-    [18#8, 130#8, 1#8, 8#8, idx,
-     18#8, 6#8, 0#8, 0#8, 0#8, 0#8, 251#8, 40#8,
+    [18#8, 130#8, 1#8, 8#8, idx, 18#8, 6#8, 0#8, 0#8, 0#8, 0#8, 251#8, 40#8,
      18#8, 6#8, 0#8, 0#8, 0#8, 0#8, 57#8, 144#8,
      18#8, 6#8, 0#8, 0#8, 0#8, 0#8, 36#8, 129#8,
      18#8, 6#8, 0#8, 0#8, 0#8, 0#8, 135#8, 165#8,
@@ -497,8 +467,7 @@ theorem bE_eq : bE = bE_cli := by
 @[expose] def stB0Marked : PqParty :=
   { stB0_cli with
     kyberLastResort :=
-      [(2#32, ⟨kpkPub_vec, kpkSec_vec, mySigVec, 0⟩,
-        [(1#32, basePubA_vec)])] }
+      [(2#32, ⟨kpkPub_vec, kpkSec_vec, mySigVec, 0⟩, [(1#32, basePubA_vec)])] }
 
 @[expose] def stB1_cli : PqParty :=
   { stB0Marked with peerId := some ⟨⟨idPubA_vec⟩⟩, session := some (x_B, g_B1) }
@@ -510,24 +479,20 @@ theorem bE_eq : bE = bE_cli := by
 
 attribute [local semireducible] CryptoVerification.LibsignalSpqrV1.MlKem.fromSeed
 
-theorem initiateState_indep (X₁ X₂ : UnreachedPqxdhPrimitives) :
-    initiateState X₁ = initiateState X₂ := by
+theorem initiateState_indep (X₁ X₂ : UnreachedPqxdhPrimitives) : initiateState X₁ = initiateState X₂ := by
   funext W P me b t
   rfl
 
-theorem recvPrekeyState_indep (X₁ X₂ : UnreachedPqxdhPrimitives) :
-    recvPrekeyState X₁ = recvPrekeyState X₂ := by
+theorem recvPrekeyState_indep (X₁ X₂ : UnreachedPqxdhPrimitives) : recvPrekeyState X₁ = recvPrekeyState X₂ := by
   funext W P me k m rc
   rfl
 
-theorem pqInitModel_indep (X₁ X₂ : UnreachedPqxdhPrimitives) :
-    pqInitModel X₁ = pqInitModel X₂ := by
+theorem pqInitModel_indep (X₁ X₂ : UnreachedPqxdhPrimitives) : pqInitModel X₁ = pqInitModel X₂ := by
   funext W st b t
   unfold pqInitModel
   rw [initiateState_indep X₁ X₂]
 
-theorem pqRecvPrekeyModel_indep (X₁ X₂ : UnreachedPqxdhPrimitives) :
-    pqRecvPrekeyModel X₁ = pqRecvPrekeyModel X₂ := by
+theorem pqRecvPrekeyModel_indep (X₁ X₂ : UnreachedPqxdhPrimitives) : pqRecvPrekeyModel X₁ = pqRecvPrekeyModel X₂ := by
   funext W st m rc
   unfold pqRecvPrekeyModel
   rw [recvPrekeyState_indep X₁ X₂]
@@ -544,8 +509,7 @@ theorem reprParty_inj {a b : CryptoGames.Party} (h : reprParty a = reprParty b) 
    x.kyber.map (fun k => (k.1, @id (List (BitVec 8)) k.2)),
    x.remoteRegistrationId, x.localRegistrationId, @id (List (BitVec 8)) x.aliceBaseKey)
 
-theorem reprRecordExtras_inj {a b : RecordExtras}
-    (h : reprRecordExtras a = reprRecordExtras b) : a = b := by
+theorem reprRecordExtras_inj {a b : RecordExtras} (h : reprRecordExtras a = reprRecordExtras b) : a = b := by
   rcases a with ⟨⟨p1, p2, ⟨pb⟩, p4⟩, kyA, rA, lA, bkA⟩
   rcases b with ⟨⟨q1, q2, ⟨qb⟩, q4⟩, kyB, rB, lB, bkB⟩
   simp only [reprRecordExtras, id_eq, Prod.mk.injEq] at h
@@ -573,15 +537,12 @@ theorem reprKyberKey_inj {a b : CryptoVerification.SignalSession.PqKyberKey}
   rw [Subtype.ext hp, Subtype.ext hs, Subtype.ext hg]
 
 @[expose] def reprSession (s : CryptoGames.LibsignalSession.SessionState CryptoVerification.E2E.Bytes) :=
-  (s.sessionVersion, s.localIdentity.publicKey.bytes.1,
-   s.remoteIdentity.map (fun k => k.publicKey.bytes.1),
+  (s.sessionVersion, s.localIdentity.publicKey.bytes.1, s.remoteIdentity.map (fun k => k.publicKey.bytes.1),
    s.rootKey, s.previousCounter,
    s.senderChain.map (fun sc =>
-     ((sc.ratchetKey.publicKey.bytes.1, sc.ratchetKey.privateKey.bytes.1),
-      (sc.chainKey.key, sc.chainKey.index))),
+     ((sc.ratchetKey.publicKey.bytes.1, sc.ratchetKey.privateKey.bytes.1), (sc.chainKey.key, sc.chainKey.index))),
    s.receiverChains.map (fun rc =>
-     (rc.senderRatchetKey.bytes.1,
-      rc.chainKey.map (fun ck => (ck.key, ck.index)),
+     (rc.senderRatchetKey.bytes.1, rc.chainKey.map (fun ck => (ck.key, ck.index)),
       rc.messageKeys.map (fun mk => (mk.seed, mk.counter)))),
    s.pendingPreKey, @id (List (BitVec 8)) s.pqRatchetState)
 
@@ -680,8 +641,7 @@ theorem reprPqParty_inj {a b : PqParty} (h : reprPqParty a = reprPqParty b) : a 
 @[expose] def reprOut (r : Option (Option (PqParty × HwBytes))) :=
   r.map (Option.map fun (st, out) => (reprPqParty st, @id (List (BitVec 8)) out))
 
-theorem eq_of_reprOut {a b : Option (Option (PqParty × HwBytes))}
-    (h : reprOut a = reprOut b) : a = b := by
+theorem eq_of_reprOut {a b : Option (Option (PqParty × HwBytes))} (h : reprOut a = reprOut b) : a = b := by
   unfold reprOut at h
   refine Option.map_injective ?_ h
   intro x y hxy
@@ -692,13 +652,11 @@ theorem eq_of_reprOut {a b : Option (Option (PqParty × HwBytes))}
 
 set_option synthInstance.maxSize 4096 in
 set_option synthInstance.maxHeartbeats 200000 in
-@[expose] def decReprOut (a b : Option (Option (PqParty × HwBytes))) : Bool :=
-  reprOut a == reprOut b
+@[expose] def decReprOut (a b : Option (Option (PqParty × HwBytes))) : Bool := reprOut a == reprOut b
 
 set_option synthInstance.maxSize 4096 in
 set_option synthInstance.maxHeartbeats 200000 in
-theorem eq_of_decReprOut {a b : Option (Option (PqParty × HwBytes))}
-    (h : decReprOut a b = true) : a = b := by
+theorem eq_of_decReprOut {a b : Option (Option (PqParty × HwBytes))} (h : decReprOut a b = true) : a = b := by
   unfold decReprOut at h
   exact eq_of_reprOut (eq_of_beq h)
 
@@ -710,8 +668,7 @@ theorem wire0_eq : wire0 = wirePrekey :: pkMsg0.bytes := rfl
 
 theorem wire1_eq : wire1 = wirePrekey :: pkMsg1.bytes := rfl
 
-theorem call0_model :
-    pqInitModel nvX myParams stA0_cli bE_cli tapeInit = some (some (stA1_cli, [])) := by
+theorem call0_model : pqInitModel nvX myParams stA0_cli bE_cli tapeInit = some (some (stA1_cli, [])) := by
   rw [HandshakeModel.pqInitModel_eq_fast _ _ _ rfl rfl rfl, tapeInit_eq]
   exact eq_of_decReprOut (by decide +kernel)
 
@@ -720,26 +677,21 @@ theorem call0_model_X (X : UnreachedPqxdhPrimitives) :
   rw [pqInitModel_indep X nvX]
   exact call0_model
 
-theorem call1_model :
-    pqSendModel myParams stA1_cli pt0 cSend0 = some (some (stA2_cli, wire0)) :=
+theorem call1_model : pqSendModel myParams stA1_cli pt0 cSend0 = some (some (stA2_cli, wire0)) :=
   eq_of_decReprOut (by decide +kernel)
 
-theorem call2_model :
-    pqSendModel myParams stA2_cli pt1 cSend1 = some (some (stA3_cli, wire1)) :=
+theorem call2_model : pqSendModel myParams stA2_cli pt1 cSend1 = some (some (stA3_cli, wire1)) :=
   eq_of_decReprOut (by decide +kernel)
 
-theorem markKyberUsed_stB0 :
-    markKyberUsed stB0_cli pkMsg0 = some stB0Marked := by
+theorem markKyberUsed_stB0 : markKyberUsed stB0_cli pkMsg0 = some stB0Marked := by
   have hko : stB0_cli.kyberOneTime.lookup pkMsg0.kpkId = none := rfl
-  have hlr : stB0_cli.kyberLastResort.lookup pkMsg0.kpkId =
-      some (⟨kpkPub_vec, kpkSec_vec, mySigVec, 0⟩, []) := rfl
+  have hlr : stB0_cli.kyberLastResort.lookup pkMsg0.kpkId = some (⟨kpkPub_vec, kpkSec_vec, mySigVec, 0⟩, []) := rfl
   unfold markKyberUsed
   rw [hko, hlr]
   simp only [List.not_mem_nil]
   rfl
 
-theorem call3_model :
-    pqRecvPrekeyModel nvX myParams stB0_cli pkMsg0 rc3 = some (some (stB1_cli, pt0)) := by
+theorem call3_model : pqRecvPrekeyModel nvX myParams stB0_cli pkMsg0 rc3 = some (some (stB1_cli, pt0)) := by
   rw [HandshakeModel.pqRecvPrekeyModel_eq_fast _ _ _ false rfl]
   unfold HandshakeModel.pqRecvPrekeyModelFast
   rw [markKyberUsed_stB0]
@@ -750,15 +702,13 @@ theorem call3_model_X (X : UnreachedPqxdhPrimitives) :
   rw [pqRecvPrekeyModel_indep X nvX]
   exact call3_model
 
-theorem call4_sessionMatches :
-    ∀ x g, stB1_cli.session = some (x, g) → PqSessionMatches x g pkMsg1 := by
+theorem call4_sessionMatches : ∀ x g, stB1_cli.session = some (x, g) → PqSessionMatches x g pkMsg1 := by
   intro x g hs
   injection hs with hpair
   cases hpair
   exact ⟨rfl, rfl⟩
 
-theorem call4_model :
-    pqRecvPrekeyModel nvX myParams stB1_cli pkMsg1 rc4 = some (some (stB2_cli, pt1)) :=
+theorem call4_model : pqRecvPrekeyModel nvX myParams stB1_cli pkMsg1 rc4 = some (some (stB2_cli, pt1)) :=
   eq_of_decReprOut (by decide +kernel)
 
 theorem call4_model_X (X : UnreachedPqxdhPrimitives) :

@@ -78,8 +78,7 @@ open LibsignalBinary.Proofs.Cli.AddressParamDefs
   (pqxdhSessionParamsFor pqSendModelFor validAddressPair_partyAddress)
 
 theorem pqSendModelFor_some_session_oneTime {P : PEParams} {aA aB : Address} {st st' : PqParty}
-    {m coins out : HwBytes} {x : RecordExtras} {g : GhostState HwBytes}
-    (hsess : st.session = some (x, g))
+    {m coins out : HwBytes} {x : RecordExtras} {g : GhostState HwBytes} (hsess : st.session = some (x, g))
     (hmod : pqSendModelFor P aA aB st m coins = some (some (st', out))) :
     st'.oneTime = st.oneTime ∧
     st'.session.map (fun (x', g') => encodeRecordUnderExtras (fun _ => x') g') =
@@ -105,8 +104,7 @@ theorem pqSendModelFor_some_session_oneTime {P : PEParams} {aA aB : Address} {st
           show (pqxdhSessionParamsFor P aA aB).spqr = pqxdhSpqrSession P from rfl, henc]
 
 theorem pqSendModel_some_session_oneTime {P : PEParams} {st st' : PqParty}
-    {m coins out : HwBytes} {x : RecordExtras} {g : GhostState HwBytes}
-    (hsess : st.session = some (x, g))
+    {m coins out : HwBytes} {x : RecordExtras} {g : GhostState HwBytes} (hsess : st.session = some (x, g))
     (hmod : pqSendModel P st m coins = some (some (st', out))) :
     st'.oneTime = st.oneTime ∧
     st'.session.map (fun (x', g') => encodeRecordUnderExtras (fun _ => x') g') =
@@ -115,12 +113,9 @@ theorem pqSendModel_some_session_oneTime {P : PEParams} {st st' : PqParty}
 
 theorem opkUsed_eq_of_pqBobInvFor_oneTime_eq {interp₁ interp₂ : ExternInterpretation} {P : PEParams}
     {aA aB : Address} {r : ProtocolSetup} {acc₁ acc₂ : List HwBytes} {t₁ t₂ : CliTurn}
-    {stB₁ stB₂ : PqParty}
-    (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
-    (hne : r.alice ≠ r.bob)
-    (hB₁ : PqBobInvFor interp₁ P aA aB r acc₁ t₁.bobOff stB₁ (t₁.dirs r.bob))
-    (hB₂ : PqBobInvFor interp₂ P aA aB r acc₂ t₂.bobOff stB₂ (t₂.dirs r.bob))
-    (hone : stB₁.oneTime = stB₂.oneTime) :
+    {stB₁ stB₂ : PqParty} (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
+    (hne : r.alice ≠ r.bob) (hB₁ : PqBobInvFor interp₁ P aA aB r acc₁ t₁.bobOff stB₁ (t₁.dirs r.bob))
+    (hB₂ : PqBobInvFor interp₂ P aA aB r acc₂ t₂.bobOff stB₂ (t₂.dirs r.bob)) (hone : stB₁.oneTime = stB₂.oneTime) :
     t₁.opkUsed r = t₂.opkUsed r := by
   have hu₁ := opkUsed_of_pqBobInvFor hv hne hB₁
   have hu₂ := opkUsed_of_pqBobInvFor hv hne hB₂
@@ -131,11 +126,9 @@ theorem opkUsed_eq_of_pqBobInvFor_oneTime_eq {interp₁ interp₂ : ExternInterp
     · exact ((hu₂.2 hwo).2.mpr (hone ▸ (hu₁.2 hwo).2.mp h1)).symm
 
 theorem opkUsed_eq_of_pqBobInv_oneTime_eq {interp₁ interp₂ : ExternInterpretation} {P : PEParams}
-    {r : ProtocolSetup} {acc₁ acc₂ : List HwBytes} {t₁ t₂ : CliTurn} {stB₁ stB₂ : PqParty}
-    (hne : r.alice ≠ r.bob)
+    {r : ProtocolSetup} {acc₁ acc₂ : List HwBytes} {t₁ t₂ : CliTurn} {stB₁ stB₂ : PqParty} (hne : r.alice ≠ r.bob)
     (hB₁ : PqBobInv interp₁ P r acc₁ t₁.bobOff stB₁ (t₁.dirs r.bob))
-    (hB₂ : PqBobInv interp₂ P r acc₂ t₂.bobOff stB₂ (t₂.dirs r.bob))
-    (hone : stB₁.oneTime = stB₂.oneTime) :
+    (hB₂ : PqBobInv interp₂ P r acc₂ t₂.bobOff stB₂ (t₂.dirs r.bob)) (hone : stB₁.oneTime = stB₂.oneTime) :
     t₁.opkUsed r = t₂.opkUsed r :=
   opkUsed_eq_of_pqBobInvFor_oneTime_eq validAddressPair_partyAddress hne
     (pqBobInvFor_partyAddress_iff.mpr hB₁) (pqBobInvFor_partyAddress_iff.mpr hB₂) hone

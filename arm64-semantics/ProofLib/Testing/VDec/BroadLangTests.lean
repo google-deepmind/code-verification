@@ -42,7 +42,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.BroadLang
 
-open Arm64 Carbon VDec.IR VDec.Lift VDec.Extract VDec.High VDec.Transfer
+open Arm64 AtomSep VDec.IR VDec.Lift VDec.Extract VDec.High VDec.Transfer
 
 /-! ## 1. `MonadicRefines`: Typed Call Refinement & Frame-Only Continuation -/
 
@@ -78,6 +78,44 @@ private theorem monadicRefines_smoke {callees : CalleeEnv} {ro : List SepRegion}
       injection h1 with h2
       exact (pure_intro h2).trans (bupd_intro _))
     (fun _ => .ret (Entails.trans (by sep_perm) (bupd_intro _)))
+
+/-- Regression test mirroring the `EvalMonadicFuel_mono` proof emitted by `arm64-decompile` for
+    cyclic `emit_monadic` + `emit_high` modules, including the `tailCallIndirect` varg/vret
+    case split. -/
+private theorem evalMonadicFuel_mono_regression {fn : IRFn} {symAddr : SymId → BitVec 64}
+    {allocaBase : AllocaId → BitVec 64} {f1 f2 : Nat} {bid : BlockId} {args : List Val}
+    (hle : f1 ≤ f2) :
+    MProgTypedRefines
+      (evalMonadicFuel fn symAddr allocaBase f1 bid args)
+      (evalMonadicFuel fn symAddr allocaBase f2 bid args) := by
+  induction f1 generalizing f2 bid args with
+  | zero => exact .fail_left _
+  | succ f1 ih =>
+      cases f2 with
+      | zero => omega
+      | succ f2 =>
+          have hle' : f1 ≤ f2 := Nat.le_of_succ_le_succ hle
+          rw [evalMonadicFuel_succ, evalMonadicFuel_succ]
+          cases fn.blocks[bid]? with
+          | none => exact .refl _
+          | some blk =>
+              dsimp only
+              refine VDec.Extract.MProgTypedRefines.bind_congr (.refl _) fun env => ?_
+              cases blk.term with
+              | ret _ => exact .refl _
+              | jump _ _ => exact ih hle'
+              | condBr c _ _ _ _ =>
+                  dsimp only
+                  by_cases hc : evalCond env c = true <;> simp only [hc, ↓reduceIte] <;> exact ih hle'
+              | switch scrut cases =>
+                  dsimp only
+                  cases lookupSwitch (envGet env scrut).as64 cases with
+                  | none => exact .refl _
+                  | some _ => exact ih hle'
+              | tailCall _ _ => exact .refl _
+              | tailCallIndirect _ _ vc vr => cases vc <;> cases vr <;> exact .refl _
+              | callNoRet _ _ => exact .refl _
+              | unreachable => exact .refl _
 
 /-! ## 2. `MemIntrinsics`: `memset`, `memcpy`, & `memcmp` (Positive & Negative) -/
 
@@ -294,7 +332,8 @@ private theorem cxxVtable_vtail_smoke {callees : CalleeEnv} {dq : Dfrac} {obj : 
     (haddr : callees.hasCallAddr 0x5000#64 spec)
     (hpre : rwRegionsOwn [RWRegion.init obj (Arm64.leBytes64 sampleVtable.base)] ∗
       regionsOwn [sampleVtable.toSepRegion dq] ∗ emp ⊢ |==> (spec.pre [.i64 obj] ∗ emp))
-    (htail : ∀ rv : List Val, spec.post [.i64 obj] rv ∗ emp ⊢ tailPost rv) :
+    (htail : ∀ rv : List Val, spec.post [.i64 obj] rv ∗ emp ⊢ tailPost rv)
+    (hsret : spec.isSret = false := by rfl) :
     MProgOk callees [sampleVtable.toSepRegion dq] tailPost
       (do
         let bs1 ← MProg.load obj .X64
@@ -302,12 +341,12 @@ private theorem cxxVtable_vtail_smoke {callees : CalleeEnv} {dq : Dfrac} {obj : 
         MProg.tailCallIndirect (Arm64.word64OfBytesLE bs2 0) [.i64 obj])
       [RWRegion.init obj (Arm64.leBytes64 sampleVtable.base)] emp Q := by
   refine VDec.High.MProgOk.vtail_slot (vt := sampleVtable) (dq := dq) (roRest := [])
-    (slot := slotOnZeroShared) (by decide) (by decide) ?_ hmiss haddr hpre htail
+    (slot := slotOnZeroShared) (by decide) (by decide) ?_ hmiss haddr hpre htail hsret
   unfold readStateMem readRWRegions RWRegion.init readOptSlice
   simp only [BitVec.sub_self, BitVec.toNat_ofNat, Nat.zero_mod, Arm64.MemWidth.bytes,
-    List.length_map, Carbon.Pure.leBytes64_length, show decide (0 + 8 ≤ 8) = true from rfl,
+    List.length_map, AtomSep.Pure.leBytes64_length, show decide (0 + 8 ≤ 8) = true from rfl,
     ↓reduceIte, List.drop_zero, ← List.map_take, readOptBytes_map_some]
-  rw [List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])]
+  rw [List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])]
 
 private theorem libcxxString_sso_long_smoke (dataPtr : BitVec 64) :
     let sShort : LibcxxStringObj := .short [0x61#8, 0x62#8] (by decide)

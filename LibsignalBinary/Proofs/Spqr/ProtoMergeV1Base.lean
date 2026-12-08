@@ -43,12 +43,12 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoMergeV1Base
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
+open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   StackBelow Reaches ptsTo ptsToU64 ptsToUninit ptsTo_uninit_of_full ptsToUninit_merge_step regsOwn
   sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right sepExists_intro sepExists_elim
   sepExists_sepConj_left sepExists_sepConj_right pure_sepConj_intro_left pure_sepConj_elim_left
   bupd_mono bupd_frame_l length_leBytes64)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoVerification.LibsignalSpqrV1 (PolynomialEncoder V1State)
 open CryptoVerification.LibsignalSpqrV1.Proto (WireType DecodeErr decodeVarint decodeKey mergeMessage)
@@ -85,7 +85,7 @@ open LibsignalBinary.Proofs.Spqr.AutoArm64W1S3StepDefs (chunkedKUStepCanon chunk
   chunkedC2SStepCanon v1StateStepCanon)
 open LibsignalBinary.Proofs.Spqr.AutoArm64W1S3FlexInit (sub_msg_need_le_u sub_msg_ok_loopU)
 
-/-! ## 1. Call Offsets, `dropNoRefundSpec`, & `V1MergeDeps` -/
+/-! ## 1. Call Offsets & `V1MergeDeps` -/
 
 /-- All 56 `bl` call-site offsets inside `mergeV1StateAtom`. -/
 @[expose] def v1StateCallOffs : List Nat :=
@@ -94,41 +94,6 @@ open LibsignalBinary.Proofs.Spqr.AutoArm64W1S3FlexInit (sub_msg_need_le_u sub_ms
    0x5b8, 0x5d4, 0x604, 0x618, 0x630, 0x66c, 0x684, 0x6b0, 0x6c8, 0x700, 0x718, 0x768, 0x77c,
    0x790, 0x7a8, 0x7fc, 0x810, 0x838, 0x86c, 0x8ec, 0x980, 0xa08, 0xa54, 0xac4, 0xb2c, 0xb94,
    0xc04, 0xc84, 0xd50]
-
-@[expose] def dropNoRefundSpec (heap : Nat → Nat → SepProp)
-    (ptr : BitVec 64) (size : Nat) (ownPred : SepProp)
-    (pa sa stackNeed : Nat) : AbiSpec where
-  stackNeed := stackNeed
-  pre := fun rb =>
-    ⌜rb.x0 = ptr ∧ ptr.toNat + size ≤ 2 ^ 64⌝ ∗ ownPred ∗ heap pa sa
-  post := fun _ _ => ptsToUninit ptr size ∗ heap pa sa
-
-@[simp]
-theorem dropNoRefundSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (ptr : BitVec 64) (size : Nat) (ownPred : SepProp) (pa sa stackNeed : Nat) :
-    (dropNoRefundSpec heap ptr size ownPred pa sa stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem dropNoRefundSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (ptr : BitVec 64) (size : Nat) (ownPred : SepProp) (pa sa stackNeed : Nat) :
-    (dropNoRefundSpec heap ptr size ownPred pa sa stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem drop_no_refund_u_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {entry : BitVec 64} {ctx : SepProp} {mode : BudgetMode}
-    {heap : Nat → Nat → SepProp} {block : BitVec 64 → Nat → SepProp}
-    (codec : SpqrProtoCodecDepsU onExit pl ctx mode heap block)
-    {ptr : BitVec 64} {size : Nat} {ownPred : SepProp} {pa sa stackNeed : Nat}
-    (hok : AbiCallOk onExit entry ctx (dropGlueSpec heap ptr size ownPred pa sa stackNeed)) :
-    AbiCallOk onExit entry ctx (dropNoRefundSpec heap ptr size ownPred pa sa stackNeed) := by
-  refine AbiCallOk.conseq
-    (spec := dropGlueSpec heap ptr size ownPred pa sa stackNeed)
-    (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => ?_) hok
-  dsimp only [dropGlueSpec, dropNoRefundSpec]
-  apply sepExists_elim; intro pa'
-  apply pure_sepConj_elim_left; intro hle
-  exact sepConj_mono_right _ (codec.heap_mono hle (Nat.le_refl _))
 
 structure V1MergeDepsU (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) (mode : BudgetMode)
@@ -452,16 +417,6 @@ theorem split_v1_scratch (sp : BitVec 64) :
       ptsToUninit (sp + 0xf0#64) 0xf0 ∗ ptsToUninit (sp + 0x1e0#64) 0xf0 := m2
   rw [m0, m1, m2']
 
-theorem split_f0_err48 (sp : BitVec 64) :
-    ptsToUninit sp 0x2d0 =
-      (ptsToUninit sp 0xf0 ∗ ptsToUninit (sp + 0xf0#64) 48 ∗ ptsToUninit (sp + 0x120#64) 0x1b0) := by
-  have m0 := (ptsToUninit_merge_step (base := sp) (m := 0xf0) (n := 0x1e0) (by decide)).symm
-  have m1 := (ptsToUninit_merge_step (base := sp + 0xf0#64) (m := 48) (n := 0x1b0) (by decide)).symm
-  rw [show (0xf0 + 0x1e0 : Nat) = 0x2d0 from rfl] at m0
-  rw [BitVec.add_assoc, show (0xf0#64 + BitVec.ofNat 64 48) = 0x120#64 from rfl,
-      show (48 + 0x1b0 : Nat) = 0x1e0 from rfl] at m1
-  rw [m0, m1]
-
 theorem split_f0_push8 (sp : BitVec 64) :
     ptsToUninit sp 0x2d0 =
       (ptsToUninit sp 0xf0 ∗ ptsToUninit (sp + 0xf0#64) 8 ∗ ptsToUninit (sp + 0xf8#64) 0x1d8) := by
@@ -508,36 +463,6 @@ abbrev V1IH (rest0 : List (BitVec 8)) (len : BitVec 64) (rb0 : MachineRegs) (fue
         V1StatePBOwn block msgPtr .full curM ∗
         ProstSubCursorOwn bufPtrPtr slicePtr dataPtr bs cur ∗ ptsTo dataPtr dq bs ∗ heap curPhys curSlots)
       (v1Post deps msgPtr bufPtrPtr slicePtr dataPtr dq msg bs physAvail slotsAvail .lengthDelimited rb0)
-
-theorem v1_ret80_ok (m' : V1State) (bs' : List (BitVec 8)) (pa' sa' : Nat)
-    (rb0 rb : MachineRegs)
-    (hmm : mergeMessage V1State.mergeField .lengthDelimited msg bs 100 = .ok (m', bs'))
-    (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_b : 0x330 ≤ rb0.sp.toNat)
-    (hrb_sp : rb.sp = rb0.sp - 0x330#64) (hx1 : rb.x1 = 0#64) (hsimd : SimdPreserved rb0 rb)
-    (hpa' : physAvail - msgPhysNeedU mode V1State.mergeField v1StateStepCanon deps.codec.stepPhys deps.codec.errPhys 4 .lengthDelimited () msg bs 100 ≤ pa')
-    (hsa' : slotsAvail - msgSlotsNeedU mode V1State.mergeField v1StateStepCanon deps.codec.stepSlots deps.codec.errSlots 4 .lengthDelimited () msg bs 100 ≤ sa') :
-    Reaches onExit (pl.atomAddr mergeV1StateAtom.id + 0x80#64)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 0x330#64) deps.calleeStackU ∗
-        ptsToUninit (rb0.sp - 0x330#64) 0x2d0 ∗ SavedFrameV1 (rb0.sp - 0x330#64) rb0 ∗
-        V1StatePBOwn block msgPtr .full m' ∗
-        ProstBufCursorOwn bufPtrPtr slicePtr (dataPtr + BitVec.ofNat 64 (bs.length - bs'.length)) bs' ∗
-        ptsTo dataPtr dq bs ∗ heap pa' sa')
-      (v1Post deps msgPtr bufPtrPtr slicePtr dataPtr dq msg bs physAvail slotsAvail .lengthDelimited rb0) := by
-  have _hcode := deps.h_code_v1
-  have ⟨hsp_al, _, _, _, _, _, _, _, _, _⟩ := v1_sp_bounds hsp0 hsp_b
-  unfold v1Post prostMessageMergeUnifiedSpec V1MergeDepsU.stackNeedU; rw [hmm]
-  rcases hsimd with ⟨_, _, _, _, _, _, _, _⟩
-  have hrb_eq : rb = { rb with sp := rb0.sp - 0x330#64, x1 := 0#64 } := by
-    cases rb; subst hrb_sp hx1; rfl
-  conv in regsOwn _ => rw [hrb_eq]
-  dsimp only [SavedFrameV1]; sym_steps; sym_stack_free; sym_ret
-  refine Entails.trans ?_ (bupd_mono (sepExists_intro _ pa'))
-  refine Entails.trans ?_ (bupd_mono (sepExists_intro _ sa'))
-  have hp : (0#64 : BitVec 64) = 0#64 ∧
-      physAvail - msgPhysNeedU mode V1State.mergeField v1StateStepCanon deps.codec.stepPhys deps.codec.errPhys 4 .lengthDelimited () msg bs 100 ≤ pa' ∧
-      slotsAvail - msgSlotsNeedU mode V1State.mergeField v1StateStepCanon deps.codec.stepSlots deps.codec.errSlots 4 .lengthDelimited () msg bs 100 ≤ sa' :=
-    ⟨rfl, hpa', hsa'⟩
-  sep_frame
 
 theorem v1_join_a8c_ok {rest0 : List (BitVec 8)} {len : BitVec 64} {rb0 : MachineRegs} {fuel : Nat}
     (ih : V1IH deps msgPtr bufPtrPtr slicePtr dataPtr dq msg bs physAvail slotsAvail rest0 len rb0 fuel)
@@ -611,73 +536,6 @@ theorem v1_ret80_err (wt : WireType) (mErr : V1State) (pa' sa' : Nat) (e : Decod
   refine Entails.trans ?_ (bupd_mono (sepExists_intro _ sa'))
   have hp := And.intro hpa' hsa'; sep_frame
 
-theorem v1_err70 (wt : WireType) (mErr : V1State) (initAfter8 : List (BitVec 8))
-    (pa sa : Nat) (e : DecodeErr) (rb0 rb : MachineRegs)
-    (hmm : mergeMessage V1State.mergeField wt msg bs 100 = .error e)
-    (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_b : 0x330 ≤ rb0.sp.toNat)
-    (hrb_sp : rb.sp = rb0.sp - 0x330#64) (hsimd : SimdPreserved rb0 rb)
-    (hinit_len : initAfter8.length ≤ 40)
-    (hkind : ∃ k : Nat, k < 11 ∧ rb.x8 = 0x8000000000000000#64 + BitVec.ofNat 64 k)
-    (hp_step : prostErrStepPhys ≤ pa) (hs_step : prostErrStepSlots ≤ sa)
-    (hpa' : physAvail - mergePhysNeed V1State.mergeField deps.codec.stepPhys deps.codec.errPhys 4 wt msg bs 100 ≤ pa - prostErrStepPhys)
-    (hsa' : slotsAvail - mergeSlotsNeed V1State.mergeField deps.codec.stepSlots deps.codec.errSlots 4 wt msg bs 100 ≤ sa - prostErrStepSlots) :
-    Reaches onExit (pl.atomAddr mergeV1StateAtom.id + 0x70#64)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 0x330#64) deps.calleeStackU ∗
-        ptsToUninit (rb0.sp - 0x330#64) 0xf0 ∗
-        ptsToUninit ((rb0.sp - 0x330#64) + 0xf0#64) 8 ∗
-        ptsTo ((rb0.sp - 0x330#64) + 0xf8#64) .full initAfter8 ∗
-        ptsToUninit ((rb0.sp - 0x330#64) + 0xf8#64 + BitVec.ofNat 64 initAfter8.length) (40 - initAfter8.length) ∗
-        ptsToUninit ((rb0.sp - 0x330#64) + 0x120#64) 0x1b0 ∗
-        SavedFrameV1 (rb0.sp - 0x330#64) rb0 ∗
-        V1StatePBOwn block msgPtr .full mErr ∗
-        ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗ ptsTo dataPtr dq bs ∗ heap pa sa)
-      (v1Post deps msgPtr bufPtrPtr slicePtr dataPtr dq msg bs physAvail slotsAvail wt rb0) := by
-  have _hcode := deps.h_code_v1; have hv78 := veneerAt_of_all deps.h_ven_v1 (off := 0x78)
-  have hstk := deps.calleeStackU_bounds; have hbstk := deps.codec.baseCalleeStack_bounds
-  have ⟨hsp_al, _, _, _, hb_f0, hal_f0, _, _, _, _⟩ := v1_sp_bounds hsp0 hsp_b
-  let sp := rb0.sp - 0x330#64
-  change Reaches onExit _ (ctx ∗ regsOwn rb ∗ StackBelow sp deps.calleeStackU ∗
-    ptsToUninit sp 0xf0 ∗ ptsToUninit (sp + 0xf0#64) 8 ∗ ptsTo (sp + 0xf8#64) .full initAfter8 ∗
-    ptsToUninit (sp + 0xf8#64 + BitVec.ofNat 64 initAfter8.length) (40 - initAfter8.length) ∗
-    ptsToUninit (sp + 0x120#64) 0x1b0 ∗ SavedFrameV1 sp rb0 ∗
-    V1StatePBOwn block msgPtr .full mErr ∗
-    ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗ ptsTo dataPtr dq bs ∗ heap pa sa) _
-  have hneed_le : 32 + deps.codec.allocStack ≤ deps.calleeStackU := Nat.le_trans hbstk.2.2.2.2.1 (hstk.2.2.2.1 rfl)
-  have hrb_eq : rb = { rb with sp := sp } := by cases rb; subst hrb_sp; rfl
-  conv in regsOwn _ => rw [hrb_eq]
-  sym_steps to 0x78
-  have hjoin : (ptsTo (sp + 0xf0#64) .full (leBytes64 rb.x8) ∗ ptsTo (sp + 0xf8#64) .full initAfter8) =
-      ptsTo (sp + 0xf0#64) .full (leBytes64 rb.x8 ++ initAfter8) := by
-    have h := Carbon.ptsTo_append (addr := sp + 0xf0#64) (dq := .full)
-      (bs1 := leBytes64 rb.x8) (bs2 := initAfter8) (by rw [length_leBytes64]; omega)
-    rw [length_leBytes64, BitVec.add_assoc, show (0xf0#64 + 8#64 : BitVec 64) = 0xf8#64 from rfl] at h
-    exact h.symm
-  have ha_eq : sp + 0xf8#64 + BitVec.ofNat 64 initAfter8.length =
-      sp + BitVec.ofNat 64 (240 + (8 + initAfter8.length)) := by
-    apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-  have hn_eq : 40 - initAfter8.length = 48 - (8 + initAfter8.length) := by omega
-  sep_rw [Entails.of_eq hjoin]
-  rw [ha_eq, hn_eq]
-  obtain ⟨k, hk11, hkx8⟩ := hkind
-  have hkind_take : ∃ k' : Nat, k' < 11 ∧
-      (leBytes64 rb.x8 ++ initAfter8).take 8 = leBytes64 (0x8000000000000000#64 + BitVec.ofNat 64 k') :=
-    ⟨k, hk11, by rw [List.take_append_of_le_length (by rw [length_leBytes64]),
-      List.take_of_length_le (by rw [length_leBytes64]), hkx8]⟩
-  have h48_b : (sp + 0xf0#64).toNat + 48 ≤ 2 ^ 64 := by dsimp only [sp]; omega
-  have hlen48 : (leBytes64 rb.x8 ++ initAfter8).length ≤ 48 := by rw [List.length_append, length_leBytes64]; omega
-  have hlen8 : 8 ≤ (leBytes64 rb.x8 ++ initAfter8).length := by rw [List.length_append, length_leBytes64]; omega
-  sym_call (err_from_uninit_u_ok deps.codec rfl (sp + 0xf0#64) (leBytes64 rb.x8 ++ initAfter8) 4 pa sa)
-  sym_steps to 0x80; sym_bind_regs rb80
-  have hrejoin := (split_f0_err48 sp).symm
-  exact Reaches.mono_pre
-    (by
-      refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢
-        (ptsToUninit sp 0xf0 ∗ ptsToUninit (sp + 0xf0#64) 48 ∗ ptsToUninit (sp + 0x120#64) 0x1b0) ∗ _) ?_
-      rw [hrejoin]; sep_perm)
-    (v1_ret80_err deps msgPtr bufPtrPtr slicePtr dataPtr dq msg bs physAvail slotsAvail wt mErr
-      (pa - prostErrStepPhys) (sa - prostErrStepSlots) e rb0 rb80 hmm hsp0 hsp_b rfl
-      (hsimd.of_sym_call rb80 hcs) hpa' hsa')
-
 theorem v1_err_d30 (mErr : V1State) (pa sa : Nat) (e : DecodeErr)
     (rb0 rb : MachineRegs)
     (hmm : mergeMessage V1State.mergeField .lengthDelimited msg bs 100 = .error e)
@@ -718,7 +576,7 @@ theorem v1_err_d30 (mErr : V1State) (pa sa : Nat) (e : DecodeErr)
     unfold ptsToU64; simpa [length_leBytes64] using ptsTo_uninit_of_full (sp + 0xf0#64) (leBytes64 rb.x21)
   refine Reaches.bupd_left
     (Entails.trans (by sep_frame; exact Entails.rfl)
-      (Entails.trans (sepConj_mono_left _ hu) (Carbon.bupd_frame_r _ _))) ?_
+      (Entails.trans (sepConj_mono_left _ hu) (AtomSep.bupd_frame_r _ _))) ?_
   sep_rw [Entails.of_eq (split_f0_push8 sp).symm]
   exact Reaches.mono_pre (by sep_perm)
     (v1_ret80_err deps msgPtr bufPtrPtr slicePtr dataPtr dq msg bs physAvail slotsAvail

@@ -32,7 +32,7 @@ namespace LibsignalBinary.Proofs.Protocol.SessionMerge3a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   MachineRegs SepProp Dfrac Entails
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit Reaches
   sepConj_assoc sepConj_comm emp_sepConj sepConj_emp sepConj_mono_left sepConj_mono_right
@@ -392,12 +392,12 @@ theorem relocAny_chainSlice (block : BitVec 64 → Nat → SepProp) (dq : Dfrac)
 
 theorem leBytes128_of_len16 {c : List (BitVec 8)} (h : c.length = 16) :
     leBytes128 (word128OfBytesLE c 0) = c := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (xs := c) (off := 0) (by omega), List.drop_zero]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (xs := c) (off := 0) (by omega), List.drop_zero]
   exact List.take_of_length_le (by omega)
 
 theorem leBytes64_of_len8 {c : List (BitVec 8)} (h : c.length = 8) :
     leBytes64 (word64OfBytesLE c 0) = c := by
-  rw [Carbon.Pure.leBytes64_word64OfBytesLE (xs := c) (off := 0) (by omega), List.drop_zero]
+  rw [AtomSep.Pure.leBytes64_word64OfBytesLE (xs := c) (off := 0) (by omega), List.drop_zero]
   exact List.take_of_length_le (by omega)
 
 theorem split_bytes_104 {raw : List (BitVec 8)} (h104 : raw.length = 104) :

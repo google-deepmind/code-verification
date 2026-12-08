@@ -1,10 +1,10 @@
 # `ProofLib/Specs`: Reusable Existential Subsystem Interfaces
 
-[`Allocator.lean`](Allocator.lean) (`namespace Carbon.Specs`, re-exported by `public import ProofLib`) defines the standard AAPCS64 heap-allocator `AbiSpec` contracts and the existential `AllocIface` bundle so heap-using C and Rust libraries verify once against an abstract allocator without depending on any concrete allocator implementation.
+[`Allocator.lean`](Allocator.lean) (`namespace AtomSep.Specs`, re-exported by `public import ProofLib`) defines the standard AAPCS64 heap-allocator `AbiSpec` contracts and the existential `AllocIface` bundle so heap-using C and Rust libraries verify once against an abstract allocator without depending on any concrete allocator implementation.
 
 ---
 
-## 1. Standalone Allocator `AbiSpec` Contracts (`open Carbon.Specs`)
+## 1. Standalone Allocator `AbiSpec` Contracts (`open AtomSep.Specs`)
 
 Every contract below is `@[expose]` and paired with `*_frameX16` and `*_frameX30` theorems:
 
@@ -34,7 +34,7 @@ structure AllocIface where
   free_ok         : ∀ onExit, AbiCallOk onExit freeAddr   Ctx (freeAbiSpec   HeapInv AllocBlock freeStackNeed)
 ```
 
-| Helper (`Carbon.Specs.AllocIface.*`) | Purpose |
+| Helper (`AtomSep.Specs.AllocIface.*`) | Purpose |
 |---|---|
 | `a.mallocSpec` / `a.freeSpec` (`_frameX16`, `_frameX30`) | Shorthands for `mallocAbiSpec` / `freeAbiSpec` instantiated with `a`'s fields |
 | `a.malloc_ok_in_ctx hctx` / `a.free_ok_in_ctx hctx` | Lift `a.malloc_ok` / `a.free_ok` into any larger persistent caller context `hctx : ctx ⊢ a.Ctx` |
@@ -45,10 +45,10 @@ structure AllocIface where
 
 ---
 
-## 3. Canonical Usage Pattern (`open Carbon.Specs`)
+## 3. Canonical Usage Pattern (`open AtomSep.Specs`)
 
 ```lean
-open Arm64 Arm64.Process Carbon Carbon.ObjLink Carbon.Specs
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.Specs
 
 theorem my_widget_ok (alloc : AllocIface) (hctx : ctx ⊢ alloc.Ctx) ... : ... := by
   -- 1. Call `malloc` and split OOM (`ptr = 0#64`) vs. success (`ptr ≠ 0#64`):

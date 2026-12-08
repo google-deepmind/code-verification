@@ -29,7 +29,7 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.DoubleRatchet2f
 
 open Arm64
-open Carbon (
+open AtomSep (
   Qp Dfrac SepProp Entails emp ptsTo ptsToU32 ptsToU64 ptsToUninit
   ptsTo_split_own ptsTo_agree extract_pers
   sepImp_intro sepImp_mp sepImp_mp_symm
@@ -116,7 +116,7 @@ private theorem reunite_u64_agree (addr : BitVec 64) (w1 w2 : BitVec 64) :
   refine pure_sepConj_elim_left fun heq => ?_
   have hw : w1 = w2 := by
     have h := congrArg (fun bs => word64OfBytesLE bs 0) heq
-    simpa [Carbon.word64OfBytesLE_leBytes64] using h
+    simpa [AtomSep.word64OfBytesLE_leBytes64] using h
   rw [pure_eq_emp hw, emp_sepConj]; exact Entails.rfl
 
 private theorem ptsToU64_split_half (addr : BitVec 64) (w : BitVec 64) :

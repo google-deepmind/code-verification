@@ -40,7 +40,7 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoVarintBytesMergeBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU8 ptsToU64 ptsToUninit StackBelow regsOwn Reaches
   pers_dup sepConj_mono_left sepConj_mono_right sepConj_elim_left
@@ -48,7 +48,7 @@ open Carbon (
   pure_sepConj_intro_left pure_sepConj_elim_left
   ptsTo_append ptsTo_uninit_of_full ptsToUninit_add bupd_frame_l bupd_frame_r
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   mallocPhysCost mallocSlotsCost freePhysRefund
@@ -373,8 +373,8 @@ theorem BytesFromVecCodeDepsU.ofSpqrU {onExit : ProcessOutcome → Prop} {pl : L
       vtEmpty fnDropEmpty vtEven fnDropEven fromStackNeed dropStackNeed) :
     BytesFromVecCodeDepsU onExit pl ctx heap block freeRefund
       vtEmpty fnDropEmpty vtEven fnDropEven fromStackNeed dropStackNeed where
-  vt_empty_slot := Entails.trans d.vt_empty_slot (Carbon.sepConj_elim_right _ _)
-  vt_even_slot := Entails.trans d.vt_even_slot (Carbon.sepConj_elim_right _ _)
+  vt_empty_slot := Entails.trans d.vt_empty_slot (AtomSep.sepConj_elim_right _ _)
+  vt_even_slot := Entails.trans d.vt_even_slot (AtomSep.sepConj_elim_right _ _)
   from_empty_ok := d.from_empty_ok
   from_even_ok := d.from_even_ok
   drop_empty_ok := d.drop_empty_ok
@@ -410,8 +410,8 @@ theorem BytesFromVecCodeDeps.ofSpqr {onExit : ProcessOutcome → Prop} {pl : Lin
       fromStackNeed dropStackNeed) :
     BytesFromVecCodeDeps onExit pl ctx heap block vtEmpty fnDropEmpty vtEven fnDropEven
       fromStackNeed dropStackNeed where
-  vt_empty_slot := Entails.trans d.vt_empty_slot (Carbon.sepConj_elim_right _ _)
-  vt_even_slot := Entails.trans d.vt_even_slot (Carbon.sepConj_elim_right _ _)
+  vt_empty_slot := Entails.trans d.vt_empty_slot (AtomSep.sepConj_elim_right _ _)
+  vt_even_slot := Entails.trans d.vt_even_slot (AtomSep.sepConj_elim_right _ _)
   from_empty_ok := d.from_empty_ok
   from_even_ok := d.from_even_ok
   drop_empty_ok := d.drop_empty_ok
@@ -436,7 +436,7 @@ theorem reaches_drop_vtable_slot {onExit : ProcessOutcome → Prop} {pc : BitVec
     (hk : Reaches onExit pc (ctx ∗ regsOwn r ∗ rest) post) :
     Reaches onExit pc (ctx ∗ regsOwn r ∗ (V ∗ rest)) post :=
   Reaches.mono_pre
-    (sepConj_mono_right _ (sepConj_mono_right _ (Carbon.sepConj_elim_right _ _))) hk
+    (sepConj_mono_right _ (sepConj_mono_right _ (AtomSep.sepConj_elim_right _ _))) hk
 
 /-- Convert `oldCap` buffer (`ptsTo oldPtr .full oldBs ∗ ptsToUninit ...`) into `ptsToUninit oldPtr oldCap`
 after `[vecPtr + 16]` has been zeroed (`vec.clear()`). -/
@@ -452,7 +452,7 @@ theorem vec_tail_clear_bupd (block : BitVec 64 → Nat → SepProp)
     |==> (if oldCap = 0 then emp
           else ptsToUninit oldPtr oldCap ∗ block oldPtr oldCap) := by
   by_cases hc0 : oldCap = 0
-  · simp only [hc0, ↓reduceIte]; exact Carbon.bupd_intro _
+  · simp only [hc0, ↓reduceIte]; exact AtomSep.bupd_intro _
   · simp only [hc0, ↓reduceIte]
     have hmerge : (ptsToUninit oldPtr oldBs.length ∗
         ptsToUninit (oldPtr + BitVec.ofNat 64 oldBs.length) (oldCap - oldBs.length)) ⊢
@@ -463,7 +463,7 @@ theorem vec_tail_clear_bupd (block : BitVec 64 → Nat → SepProp)
       exact Entails.of_eq hu.symm
     refine Entails.trans
       (sepConj_mono_left _ (ptsTo_uninit_of_full oldPtr oldBs))
-      (Entails.trans (bupd_frame_r _ _) (Carbon.bupd_mono ?_))
+      (Entails.trans (bupd_frame_r _ _) (AtomSep.bupd_mono ?_))
     refine Entails.trans (by sep_perm :
       ptsToUninit oldPtr oldBs.length ∗
         (ptsToUninit (oldPtr + BitVec.ofNat 64 oldBs.length) (oldCap - oldBs.length) ∗
@@ -492,7 +492,7 @@ theorem empty_vec_pack_from_cleared (block : BitVec 64 → Nat → SepProp)
     sep_perm
   · simp only [hc0, ↓reduceIte, List.length_nil, Nat.sub_zero]
     have h0 : BitVec.ofNat 64 0 = 0#64 := rfl
-    rw [h0, BitVec.add_zero, Carbon.ptsTo_nil oldPtr .full]
+    rw [h0, BitVec.add_zero, AtomSep.ptsTo_nil oldPtr .full]
     sep_perm
 
 /-! ## 3. Error Epilogues (`+0x5c` UnexpectedWireType & `+0x50` BufferUnderflow) -/
@@ -568,12 +568,12 @@ theorem bytes_merge_err_from_at_74 {onExit : ProcessOutcome → Prop}
   have hcs_fields := hs_call.2.2; cases hcs_fields
   sym_stack_free
   sym_ret
-  refine Entails.trans ?_ (Carbon.bupd_intro _)
+  refine Entails.trans ?_ (AtomSep.bupd_intro _)
   refine Entails.trans ?_ (sepExists_intro _ (pa - mallocPhysCost 72))
   refine Entails.trans ?_ (sepExists_intro _ (sa - mallocSlotsCost 72))
   refine pure_sepConj_intro_left ⟨hpa_rem, hsa_rem⟩ ?_
   sep_cancel
-  exact Entails.trans (Carbon.sepConj_elim_right _ _)
+  exact Entails.trans (AtomSep.sepConj_elim_right _ _)
     (prostDecodeErrOwn_of_inner_zero block _ kindBytes hkind_ok)
 
 /-! ## 4. Zero-Length Merge Path (`+0xe0..+0x280`, `len = 0`) -/
@@ -807,7 +807,7 @@ private theorem bytes_merge_epilogue_zero_at_1f4 {onExit : ProcessOutcome → Pr
     have hcs_fields := hs_drop.2.2; cases hcs_fields
     sym_stack_free
     sym_ret
-    refine Entails.trans ?_ (Carbon.bupd_intro _)
+    refine Entails.trans ?_ (AtomSep.bupd_intro _)
     refine Entails.trans ?_ (sepExists_intro _ physAvail)
     refine Entails.trans ?_ (sepExists_intro _ slotsAvail)
     refine pure_sepConj_intro_left ⟨trivial, by omega, by omega⟩ ?_

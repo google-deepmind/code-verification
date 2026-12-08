@@ -50,8 +50,7 @@ open CryptoVerification.RecordCodecs (IdentityKeyPairStructure SignedPreKeyRecor
 and pinned `identities/<peer>`. -/
 @[expose] def commonFiles (interp : ExternInterpretation) (r : ProtocolSetup) (p : Participant) :
     List (String × HwBytes) :=
-  [(addressFile, textBytes (addrOf r p).text),
-   (identityKeyPairFile,
+  [(addressFile, textBytes (addrOf r p).text), (identityKeyPairFile,
      IdentityKeyPairStructure.encode ⟨ecKey (pubBytes interp (idSecret r p)), idSecret r p⟩),
    (registrationIdFile, le32 (regIdOf r p)),
    (identityFile (peerNameOf r p), ecKey (pubBytes interp (peerIdSecret r p)))]
@@ -60,8 +59,7 @@ and pinned `identities/<peer>`. -/
 optional one-time pre-key when `r.withOpk` holds. -/
 @[expose] def bobPreKeyFiles (interp : ExternInterpretation) (r : ProtocolSetup) : List (String × HwBytes) :=
   [(signedPreKeyFile r.spkId, SignedPreKeyRecordStructure.encode
-      ⟨r.spkId, ecKey (pubBytes interp r.spkSecBytes), r.spkSecBytes,
-        r.opaqueBytes r.spkSigTerm, 0⟩),
+      ⟨r.spkId, ecKey (pubBytes interp r.spkSecBytes), r.spkSecBytes, r.opaqueBytes r.spkSigTerm, 0⟩),
    (lastResortKyberPreKeyFile r.kpkId, SignedPreKeyRecordStructure.encode
       ⟨r.kpkId, kyberKey (r.opaqueBytes r.pqpkPubTerm), kyberKey (r.kyberSecB.drop 1),
         r.opaqueBytes r.pqpkSigTerm, 0⟩),

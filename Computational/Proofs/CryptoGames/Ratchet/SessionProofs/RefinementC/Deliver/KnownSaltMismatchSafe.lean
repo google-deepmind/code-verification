@@ -46,33 +46,6 @@ set_option linter.style.haveILetI false
 variable {Pt PQ PQC : Type} [Zero Pt] [DecidableEq Pt] [SampleableType Pt] [Inhabited PQ]
   [SampleableType PQC] {ℓ : ℕ}
 
-private theorem dksms_closeByStateC_inr_fig8_win {α : Type} (P : Params PQ PQC) (ℓ : ℕ)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
-    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep q : ℕ) (δ : ℝ≥0∞)
-    (post : α → Bool)
-    (q_sm : (SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Domain)
-    (cont : (SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Range q_sm →
-      SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
-    (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
-    (sC sC' : LibsignalToModularSchemeSimState PQ Pt ℓ)
-    (s_fig8 s_fig8' : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt)) (fl fl' : Bool)
-    (ec ec' : Party → BitVec 256) (winBefore : ℕ → Bool)
-    (ans : (SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Range q_sm)
-    (hSim : stepSimCEager P ℓ Dh encPt encT decT idOf lam qep none q_sm (sC, s_fig8, fl) ec =
-      pure (ans, ((sC', s_fig8', fl'), ec')))
-    (hwin_fig8 : s_fig8'.win = true) :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))) (.inr q_sm)) >>= cont)
-      s_R sC s_fig8 fl ec winBefore := by
-  unfold CloseByStateC
-  refine closeByRefinesH_of_win_eq_one (k₀ := 0) (Finset.mem_range.mpr (Nat.zero_lt_succ q)) ?_
-  unfold runWinAtC
-  simp only [runSimCEager_inr_bind, hSim, pure_bind]
-  exact evalDist_runSimCEager_win_true P ℓ Dh encPt encT decT idOf lam qep
-    (cont ans) (sC', s_fig8', fl') ec' hwin_fig8 _
-    (fun z hz => by simp [hz])
-
 private theorem dksms_fwdCPure_false_honest_irrel (P : Params PQ PQC) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
     (qep : ℕ) (Q : Party) (w : List (BitVec 8)) (isDel : Bool) (ci? : Option ℕ)
@@ -84,7 +57,7 @@ private theorem dksms_fwdCPure_false_honest_irrel (P : Params PQ PQC) (ℓ : ℕ
   cases honestC <;> simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
 /-- Closes the known-chain salt-mismatch `deliver` step under `safeInj 3` by forwarding `c'` as an injection to Fig. 8. -/
-theorem closeByStateC_deliver_known_saltMismatch_safe {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+theorem closeByStateCK_deliver_known_saltMismatch_safe (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -95,9 +68,8 @@ theorem closeByStateC_deliver_known_saltMismatch_safe {α : Type} (P : Params PQ
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -124,11 +96,9 @@ theorem closeByStateC_deliver_known_saltMismatch_safe {α : Type} (P : Params PQ
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inl (.inr (Q, w)))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inl (.inr (Q, w)))) E
       s_R sC s_fig8 false ec winBefore := by
   have hmeta := hinv.hsim.hmeta
   have hpq' : InvB Inv q r pq' := InvB.recv hS (hinv.hsim.hpqInv Q) hspqr
@@ -265,8 +235,8 @@ theorem closeByStateC_deliver_known_saltMismatch_safe {α : Type} (P : Params PQ
         SM.Config.h1 Q c' s_fig8 = (some .rejected, s_fig8) := by
       unfold injectPure
       simp only [hguard_fig8, Bool.false_eq_true, ↓reduceIte, hfig]
-    refine closeByStateC_deliver_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀ Q w
-      cont s_R sC s_fig8 ec winBefore epExp hinv htr_mir
+    refine closeByStateCK_deliver_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀ Q w
+      E s_R sC s_fig8 ec winBefore epExp hinv htr_mir
       (fun rc => by
         have h2 := (hstep_all rc).2 hrej
         dsimp only at h2
@@ -377,8 +347,8 @@ theorem closeByStateC_deliver_known_saltMismatch_safe {α : Type} (P : Params PQ
         exact simInvCX_inject_known_accept P Inv ℓ Dh encPt encT idOf lam qep q r x₀ s_R sC s_fig8
           ec winBefore epExp hinv Q ci g i pq' hg_elem v' hsync' pos rfl hpq' s' rfl s_fig8' rfl
           s_R' rfl kept' hkept' hsync8'
-      exact closeByStateC_inr_const_rc_same_amb P ℓ Dh encPt encT decT idOf lam qep q δ post
-        (.inl (.inl (.inr (Q, w)))) cont s_R s_R' sC sC' s_fig8 s_fig8' false false ec ec winBefore
+      exact closeByStateCK_inr_const_rc_same_amb P ℓ Dh encPt encT decT idOf lam qep q δ
+        (.inl (.inl (.inr (Q, w)))) E s_R s_R' sC sC' s_fig8 s_fig8' false false ec ec winBefore
         ans (stepR_deliver_D0_eq_R1Inj P ℓ encPt decT encT lam qep Q w s_R)
         hstepR (hstepC none) (fun idx _ => hstepC (some idx)) rfl hrem
         (ih _ s_R' sC' s_fig8' false ec winBefore epExp hinv')
@@ -413,8 +383,8 @@ theorem closeByStateC_deliver_known_saltMismatch_safe {α : Type} (P : Params PQ
           (simRecvStops_eq_false_of P ℓ Dh encPt encT decT idOf lam qep none Q w true
             (sC.base, s_fig8) (by rw [hstep_sim_none]; exact hmeta.hstop))
           _ hresC rfl
-      exact dksms_closeByStateC_inr_fig8_win P ℓ Dh encPt encT decT idOf lam qep q δ post
-        (.inl (.inl (.inr (Q, w)))) cont s_R sC sC s_fig8 s_fig8' false false ec ec winBefore
+      exact closeByStateCK_inr_fig8_win P ℓ Dh encPt encT decT idOf lam qep q δ
+        (.inl (.inl (.inr (Q, w)))) E s_R sC sC s_fig8 s_fig8' false false ec ec winBefore
         (some .rejected) hSim rfl
 
 end CryptoGames.LibsignalSM.Proofs.Refinement

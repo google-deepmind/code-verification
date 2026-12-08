@@ -52,7 +52,7 @@ public section
 
 namespace VerifiedLibraries.Libcxx
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.CxxAbi
 open VerifiedLibraries.Mallocng
 
@@ -272,9 +272,9 @@ private theorem sso_bytes24_borrow_hdr {strPtr : BitVec 64} {bs slack : List (Bi
       all = [BitVec.ofNat 8 (bs.length * 2)] ++ (all.drop 1).take 7 ++
         Arm64.leBytes64 w1 ++ Arm64.leBytes64 w2 := by
     have hw1 : Arm64.leBytes64 w1 = (all.drop 8).take 8 :=
-      Carbon.Pure.leBytes64_word64OfBytesLE (by omega)
+      AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)
     have hw2 : Arm64.leBytes64 w2 = (all.drop 16).take 8 :=
-      Carbon.Pure.leBytes64_word64OfBytesLE (by omega)
+      AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)
     rw [hw1, hw2]
     have h0 : all.take 1 = [BitVec.ofNat 8 (bs.length * 2)] := by simp [all, ssoAllBytes]
     have h1 : all.take 1 ++ (all.drop 1).take 7 = all.take 8 := by rw [← List.take_add]
@@ -593,15 +593,7 @@ theorem basic_string_throw_out_of_range_via_va_ok
     ⌜rb.x0 = ptr ∧ ptr ≠ 0#64⌝ ∗ ptsToUninit ptr cap ∗ block ptr cap ∗ heapPre
   post := fun _ _ => heapPost
 
-@[simp] theorem cxxDeleteBlockSpec_frameX16 (heapPre heapPost : SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (cap stackNeed : Nat) :
-    (cxxDeleteBlockSpec heapPre heapPost block ptr cap stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cxxDeleteBlockSpec_frameX30 (heapPre heapPost : SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (cap stackNeed : Nat) :
-    (cxxDeleteBlockSpec heapPre heapPost block ptr cap stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cxxDeleteBlockSpec
 
 /-- AAPCS64 contract for `std::__1::basic_string<char>::~basic_string()` D2
     (`_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEED2Ev`):
@@ -613,15 +605,7 @@ theorem basic_string_throw_out_of_range_via_va_ok
   pre := fun rb => LibcxxStringAt block rb.x0 bs ∗ heapPre
   post := fun rb _ => ptsToUninit rb.x0 24 ∗ heapPost
 
-@[simp] theorem libcxxStringDtorSpec_frameX16 (heapPre heapPost : SepProp)
-    (block : BitVec 64 → Nat → SepProp) (bs : List (BitVec 8)) (freeStack : Nat) :
-    (libcxxStringDtorSpec heapPre heapPost block bs freeStack).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringDtorSpec_frameX30 (heapPre heapPost : SepProp)
-    (block : BitVec 64 → Nat → SepProp) (bs : List (BitVec 8)) (freeStack : Nat) :
-    (libcxxStringDtorSpec heapPre heapPost block bs freeStack).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringDtorSpec
 
 /-- Budget-aware AAPCS64 contract for `~basic_string()` D2 composing directly with `mallocng`'s
     `freeBlockBudgetSpec`. -/
@@ -631,17 +615,7 @@ theorem basic_string_throw_out_of_range_via_va_ok
   libcxxStringDtorSpec (heap physAvail slotsAvail)
     (∃ₛ phys', ⌜physAvail ≤ phys'⌝ ∗ heap phys' slotsAvail) block bs freeStack
 
-@[simp] theorem libcxxStringDtorBudgetSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (bs : List (BitVec 8))
-    (physAvail slotsAvail freeStack : Nat) :
-    (libcxxStringDtorBudgetSpec heap block bs physAvail slotsAvail freeStack).FrameX16 :=
-  libcxxStringDtorSpec_frameX16 _ _ block bs freeStack
-
-@[simp] theorem libcxxStringDtorBudgetSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (bs : List (BitVec 8))
-    (physAvail slotsAvail freeStack : Nat) :
-    (libcxxStringDtorBudgetSpec heap block bs physAvail slotsAvail freeStack).FrameX30 :=
-  libcxxStringDtorSpec_frameX30 _ _ block bs freeStack
+#derive_abi_frames libcxxStringDtorBudgetSpec
 
 /-- `string_std_1_basic_string_basic_stringAtom` (`~basic_string()` D2, 8 insns). -/
 theorem libcxx_string_dtor_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -737,15 +711,7 @@ theorem libcxx_string_dtor_budget_atom_ok {onExit : ProcessOutcome → Prop} {pl
   post := fun rb rb' =>
     ⌜rb'.x0 = rb.x0⌝ ∗ LibcxxStringAt block rb.x0 [rb.x1.truncate 8]
 
-@[simp] theorem libcxxStringAssignCharSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (bs : List (BitVec 8)) :
-    (libcxxStringAssignCharSpec block bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringAssignCharSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (bs : List (BitVec 8)) :
-    (libcxxStringAssignCharSpec block bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringAssignCharSpec
 
 /-- `std_1_basic_string_operatorAtom` (`operator=(char)`, 12 insns). -/
 theorem libcxx_string_assign_char_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -835,15 +801,7 @@ theorem libcxx_string_assign_char_sym_ok {onExit : ProcessOutcome → Prop} {pl 
     (∃ₛ cap : Nat, ∃ₛ dataPtr : BitVec 64,
       ⌜rb'.x0 = dataPtr + rb.x1⌝ ∗ LibcxxStringLongAt block rb.x0 bs cap dataPtr)
 
-@[simp] theorem libcxxStringAtSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (bs : List (BitVec 8)) :
-    (libcxxStringAtSpec block bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringAtSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (bs : List (BitVec 8)) :
-    (libcxxStringAtSpec block bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringAtSpec
 
 /-- `std_1_basic_string_atAtom` (mutable `char& at(size_t)`, 15 insns). -/
 theorem libcxx_string_at_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -1031,17 +989,7 @@ theorem libcxx_string_assign_ptr_len_sym_ok {onExit : ProcessOutcome → Prop} {
   post := fun rb _ =>
     LibcxxStringAt block rb.x0 (bs ++ List.replicate rb.x1.toNat (rb.x2.truncate 8)) ∗ heapPost
 
-@[simp] theorem libcxxStringAppendFillSpec_frameX16 (heapPre heapPost : SepProp)
-    (block : BitVec 64 → Nat → SepProp) (bs : List (BitVec 8))
-    (countGuard : Nat → Prop) (stackNeed : Nat) :
-    (libcxxStringAppendFillSpec heapPre heapPost block bs countGuard stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringAppendFillSpec_frameX30 (heapPre heapPost : SepProp)
-    (block : BitVec 64 → Nat → SepProp) (bs : List (BitVec 8))
-    (countGuard : Nat → Prop) (stackNeed : Nat) :
-    (libcxxStringAppendFillSpec heapPre heapPost block bs countGuard stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringAppendFillSpec
 
 /-- Zero-stack, zero-callee AAPCS64 contract for shrinking `basic_string<char>::resize(n, c)`
     when `n ≤ bs.length` (`stackNeed := 0`). -/
@@ -1053,15 +1001,7 @@ theorem libcxx_string_assign_ptr_len_sym_ok {onExit : ProcessOutcome → Prop} {
   post := fun rb _ =>
     LibcxxStringAt block rb.x0 (bs.take rb.x1.toNat)
 
-@[simp] theorem libcxxStringResizeShrinkSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (bs : List (BitVec 8)) :
-    (libcxxStringResizeShrinkSpec block bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringResizeShrinkSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (bs : List (BitVec 8)) :
-    (libcxxStringResizeShrinkSpec block bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringResizeShrinkSpec
 
 /-- Unified AAPCS64 contract for `std::__1::basic_string<char>::resize(size_t n, char c)`:
     shrinks in place when `n ≤ bs.length` and delegates to `append(n - bs.length, c)` when
@@ -1079,17 +1019,7 @@ theorem libcxx_string_assign_ptr_len_sym_ok {onExit : ProcessOutcome → Prop} {
        else bs ++ List.replicate (rb.x1.toNat - bs.length) (rb.x2.truncate 8)) ∗
     heapPost
 
-@[simp] theorem libcxxStringResizeSpec_frameX16 (heapPre heapPost : SepProp)
-    (block : BitVec 64 → Nat → SepProp) (bs : List (BitVec 8))
-    (countGuard : Nat → Prop) (appendStack : Nat) :
-    (libcxxStringResizeSpec heapPre heapPost block bs countGuard appendStack).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcxxStringResizeSpec_frameX30 (heapPre heapPost : SepProp)
-    (block : BitVec 64 → Nat → SepProp) (bs : List (BitVec 8))
-    (countGuard : Nat → Prop) (appendStack : Nat) :
-    (libcxxStringResizeSpec heapPre heapPost block bs countGuard appendStack).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcxxStringResizeSpec
 
 private theorem sso_pack_shrunk {block : BitVec 64 → Nat → SepProp}
     {strPtr nBv : BitVec 64} {tagByte : BitVec 8} {bs : List (BitVec 8)}

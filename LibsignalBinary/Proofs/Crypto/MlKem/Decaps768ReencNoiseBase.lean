@@ -44,11 +44,11 @@ open Arm64 (
   leBytes128 word32OfBytesLE word64OfBytesLE word128OfBytesLE getSimdLane simdDeinterleaveReg
 )
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Entails Dfrac MachineRegs CalleeSavedPreserved
   Reaches AbiCallOk StackBelow regsOwn ptsTo ptsToUninit
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   AtomId LinkPlacement RelocSite CodeAtomLoaded RODataAtomLoaded
   relocSiteAt step_atom_call26_frameX30
 )

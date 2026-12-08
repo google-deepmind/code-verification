@@ -34,6 +34,8 @@ set_option autoImplicit false
 
 namespace Symbolic.Swarm.CREF.SendWire
 
+open DY.Bytes.PartialProof2 (combine)
+
 cref_open
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.HwEvents (MachineEvent)
@@ -63,15 +65,13 @@ private theorem isFreshSendWire_eq_false_of_stampsLt
         obtain ⟨hts_eq, hsz_eq⟩ := htrue'
         rcases x with ⟨v, rk, c, pc, ct, pq, ev⟩
         dsimp only [concretizeTrWire] at he h
-        have hct : MemoStampsLt ts (DY.Bytes.rec (concretizeAll i S g) ct) :=
-          memoStampsLt_of_mem h (by simp)
+        have hct : MemoStampsLt ts (DY.Bytes.rec (concretizeAll i S g) ct) := memoStampsLt_of_mem h (by simp)
         have hpv_e := DY.Bytes.pack_view? DY.SymEnc.Enc.SubF ct
         rw [he] at hpv_e
         rw [← hpv_e, DY.Bytes.rec_eq (concretizeSym i) (concretizeAll i S g)] at hct
         rcases e with ⟨k, iv, msg⟩
         dsimp only [concretizeSym] at hr hct
-        have hmsg : MemoStampsLt ts (DY.Bytes.rec (concretizeAll i S g) msg) :=
-          memoStampsLt_of_mem hct (by simp)
+        have hmsg : MemoStampsLt ts (DY.Bytes.rec (concretizeAll i S g) msg) := memoStampsLt_of_mem hct (by simp)
         have hpv_r := DY.Bytes.pack_view? DY.Random.Random msg
         rw [hr] at hpv_r
         rw [← hpv_r, DY.Bytes.rec_eq (concretizeRandom g) (concretizeAll i S g)] at hmsg
@@ -90,8 +90,7 @@ private theorem gTrWire0_setSendAddr_pp2
     DY.Bytes.PartialProof2 (concretizeTrWire g) (concretizeTrWire (setSendAddr g ts addr))
       (DY.Bytes.rec (concretizeAll i S g)) rec2 (MemoRel ts) := by
   intro x ih h
-  have hfalse : isFreshSendWire ts x.pack = false :=
-    isFreshSendWire_eq_false_of_stampsLt i S g ts x h
+  have hfalse : isFreshSendWire ts x.pack = false := isFreshSendWire_eq_false_of_stampsLt i S g ts x h
   rcases x with ⟨v, rk, c, pc, ct, pq, ev⟩
   dsimp only [concretizeTrWire, MemoRel, setSendAddr] at h hfalse ⊢
   have hrk : rec2 rk = DY.Bytes.rec (concretizeAll i S g) rk :=
@@ -113,27 +112,27 @@ private theorem allFuns_setSendAddr_pp2
   | ⟨0, _⟩ =>
     dsimp only [allFuns, DY.Libsignal.Composed.SubF.internal]
     intro _ _ _; rfl
-  | ⟨1, _⟩ => dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro ⟨0, _⟩ _ _ _; rfl
-  | ⟨2, _⟩ => dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro ⟨0, _⟩; exact gConcat0_pp2 ts rec1 rec2
+  | ⟨1, _⟩ => dsimp only [allFuns]; apply combine; intro ⟨0, _⟩ _ _ _; rfl
+  | ⟨2, _⟩ => dsimp only [allFuns]; apply combine; intro ⟨0, _⟩; exact gConcat0_pp2 ts rec1 rec2
   | ⟨3, _⟩ =>
-    dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro id2
+    dsimp only [allFuns]; apply combine; intro id2
     match id2 with | ⟨0, _⟩ => exact gDhPk_pp2 i ts rec1 rec2 | ⟨1, _⟩ => exact gDh_pp2 i ts rec1 rec2
-  | ⟨4, _⟩ => dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro ⟨0, _⟩; exact gKdf0_pp2 i ts rec1 rec2
-  | ⟨5, _⟩ => dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro ⟨0, _⟩; exact gSym0_pp2 i ts rec1 rec2
-  | ⟨6, _⟩ => dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro ⟨0, _⟩; exact gTrunc0_pp2 ts rec1 rec2
-  | ⟨7, _⟩ => dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro ⟨0, _⟩; exact gVariant0_pp2 ts rec1 rec2
+  | ⟨4, _⟩ => dsimp only [allFuns]; apply combine; intro ⟨0, _⟩; exact gKdf0_pp2 i ts rec1 rec2
+  | ⟨5, _⟩ => dsimp only [allFuns]; apply combine; intro ⟨0, _⟩; exact gSym0_pp2 i ts rec1 rec2
+  | ⟨6, _⟩ => dsimp only [allFuns]; apply combine; intro ⟨0, _⟩; exact gTrunc0_pp2 ts rec1 rec2
+  | ⟨7, _⟩ => dsimp only [allFuns]; apply combine; intro ⟨0, _⟩; exact gVariant0_pp2 ts rec1 rec2
   | ⟨8, _⟩ =>
-    dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro id2
+    dsimp only [allFuns]; apply combine; intro id2
     match id2 with
     | ⟨0, _⟩ => exact gKemPk_pp2 S ts rec1 rec2
     | ⟨1, _⟩ => exact gKemEncap_pp2 i ts rec1 rec2
     | ⟨2, _⟩ => exact gKemSS_pp2 i S ts rec1 rec2
     | ⟨3, _⟩ => exact gKemRej_pp2 S ts rec1 rec2
   | ⟨9, _⟩ =>
-    dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro id2
+    dsimp only [allFuns]; apply combine; intro id2
     match id2 with | ⟨0, _⟩ => exact gVk_pp2 S ts rec1 rec2 | ⟨1, _⟩ => exact gSign_pp2 S ts rec1 rec2
   | ⟨10, _⟩ =>
-    dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro id2
+    dsimp only [allFuns]; apply combine; intro id2
     match id2 with
     | ⟨0, _⟩ => exact gSpqrInit_pp2 S ts rec1 rec2
     | ⟨1, _⟩ => exact gSpqrSendState_pp2 S ts rec1 rec2
@@ -143,16 +142,14 @@ private theorem allFuns_setSendAddr_pp2
     | ⟨5, _⟩ => exact gSpqrRecvKey_pp2 S ts rec1 rec2
     | ⟨6, _⟩ => exact gSpqrChainKey_pp2 S ts rec1 rec2
   | ⟨11, _⟩ =>
-    dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro ⟨0, _⟩
+    dsimp only [allFuns]; apply combine; intro ⟨0, _⟩
     exact gTrWire0_setSendAddr_pp2 i S g ts addr rec2
 
 theorem gamma'_setSendAddr_of_stampsLt
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (ts : Nat) (addr : HwBytes)
-    (b : DY.Bytes) :
-    StampsLt i S g ts b →
-      gamma' i S (setSendAddr g ts addr) b = gamma' i S g b := by
+    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (ts : Nat) (addr : HwBytes) (b : DY.Bytes) :
+    StampsLt i S g ts b → gamma' i S (setSendAddr g ts addr) b = gamma' i S g b := by
   have hpf : DY.Bytes.Proof2 (concretizeAll i S g) (concretizeAll i S (setSendAddr g ts addr)) (MemoRel ts) :=
-    DY.Bytes.PartialProof2.combine (allFuns_setSendAddr_pp2 i S g ts addr _)
+    combine (allFuns_setSendAddr_pp2 i S g ts addr _)
   exact hpf.prove b
 
 end SetSendAddrPP2
@@ -190,8 +187,7 @@ private theorem sendMatches_setSendAddr_of_visStampsLt
     SendMatches i r S (setSendAddr g ts addr) initIds b terms ↔ SendMatches i r S g initIds b terms := by
   match terms with
   | [ek, ct, msg] =>
-    simp only [SendMatches,
-      gamma_setSendAddr_of_stampsLt i S g ts addr ek (hv ek (by simp)),
+    simp only [SendMatches, gamma_setSendAddr_of_stampsLt i S g ts addr ek (hv ek (by simp)),
       gamma_setSendAddr_of_stampsLt i S g ts addr ct (hv ct (by simp)),
       gamma_setSendAddr_of_stampsLt i S g ts addr msg (hv msg (by simp))]
   | [] | [_] | [_, _] | _ :: _ :: _ :: _ :: _ => rfl
@@ -202,8 +198,7 @@ private theorem preKeyRecvMatches_setSendAddr_of_visStampsLt
     PreKeyRecvMatches i r S (setSendAddr g ts addr) b terms ↔ PreKeyRecvMatches i r S g b terms := by
   match terms with
   | [ek, ct, msg] =>
-    simp only [PreKeyRecvMatches,
-      gamma_setSendAddr_of_stampsLt i S g ts addr ek (hv ek (by simp)),
+    simp only [PreKeyRecvMatches, gamma_setSendAddr_of_stampsLt i S g ts addr ek (hv ek (by simp)),
       gamma_setSendAddr_of_stampsLt i S g ts addr ct (hv ct (by simp)),
       gamma_setSendAddr_of_stampsLt i S g ts addr msg (hv msg (by simp))]
   | [] | [_] | [_, _] | _ :: _ :: _ :: _ :: _ => rfl
@@ -258,8 +253,7 @@ theorem eventMatchesEntry_setSendAddr_of_visStampsLt
     refine exists_congr fun t => and_congr_right fun ht => ?_
     rw [gamma_setSendAddr_of_stampsLt i S g ts addr t (hv t (by simp [ht]))]
 
-private theorem runMoves_append_fst_loc :
-    ∀ (L₁ L₂ : List Move) (tr : ExecTrace),
+private theorem runMoves_append_fst_loc : ∀ (L₁ L₂ : List Move) (tr : ExecTrace),
       (runMoves (L₁ ++ L₂) tr).1 = (runMoves L₂ (runMoves L₁ tr).1).1
   | [], _, _ => rfl
   | m :: L₁, L₂, tr => by
@@ -315,8 +309,7 @@ theorem preKeyRepresentations_setSendAddr_of_traceEntriesLt {interpretation : Ex
   have hmsg_lt : StampsLt interpretation S g ts x.msg := traceEntriesLt_knows htr hx.2.2.1
   have hv_list : ∀ u ∈ [x.ek, x.ct, x.msg], StampsLt interpretation S g ts u := by
     intro u hu; simp at hu; rcases hu with rfl | rfl | rfl <;> assumption
-  refine ⟨hx.1, hx.2.1, hx.2.2.1,
-    (preKeyRecvMatches_setSendAddr_of_visStampsLt interpretation r₀ S g ts addr b
+  refine ⟨hx.1, hx.2.1, hx.2.2.1, (preKeyRecvMatches_setSendAddr_of_visStampsLt interpretation r₀ S g ts addr b
       [x.ek, x.ct, x.msg] hv_list).mpr hx.2.2.2.1, ?_⟩
   obtain ⟨p, hpw, msg, hparse, hw, hmac, hspqr, hct, hrk, hpq, hcnt, hver⟩ := hx.2.2.2.2
   obtain ⟨hw_lt, hm_lt, hrk_lt, hct_lt', hpq_lt⟩ := stampsLt_parseTrSignalMsg hmsg_lt hparse
@@ -343,55 +336,45 @@ theorem readFaithful_setSendAddr_of_traceEntriesLt {interpretation : ExternInter
 
 theorem compat_setSendAddr {interpretation : ExternInterpretation}
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move) {ts : Nat}
-    (hts : (runTraceMoves r₀ ms).length ≤ ts)
-    (htr : TraceEntriesLt interpretation S g ts (runTraceMoves r₀ ms))
+    (hts : (runTraceMoves r₀ ms).length ≤ ts) (htr : TraceEntriesLt interpretation S g ts (runTraceMoves r₀ ms))
     (addr : HwBytes) (hc : GhostAndSemMatchSetup interpretation r₀ S g) :
     GhostAndSemMatchSetup interpretation r₀ S (setSendAddr g ts addr) := by
   refine ⟨hc.1, fun t ht => ?_, hc.2.2⟩
   simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
   rcases ht with rfl | rfl | rfl
   · unfold ProtocolSetup.spkSigTerm
-    rw [gamma_setSendAddr_of_stampsLt interpretation S g ts addr (setupPublic r₀ 5)
-        (stampsLt_setupPublic hts htr 5)]
+    rw [gamma_setSendAddr_of_stampsLt interpretation S g ts addr (setupPublic r₀ 5) (stampsLt_setupPublic hts htr 5)]
     exact hc.2.1 r₀.spkSigTerm (by simp)
   · unfold ProtocolSetup.pqpkPubTerm
-    rw [gamma_setSendAddr_of_stampsLt interpretation S g ts addr (setupPublic r₀ 6)
-        (stampsLt_setupPublic hts htr 6)]
+    rw [gamma_setSendAddr_of_stampsLt interpretation S g ts addr (setupPublic r₀ 6) (stampsLt_setupPublic hts htr 6)]
     exact hc.2.1 r₀.pqpkPubTerm (by simp)
   · unfold ProtocolSetup.pqpkSigTerm
-    rw [gamma_setSendAddr_of_stampsLt interpretation S g ts addr (setupPublic r₀ 7)
-        (stampsLt_setupPublic hts htr 7)]
+    rw [gamma_setSendAddr_of_stampsLt interpretation S g ts addr (setupPublic r₀ 7) (stampsLt_setupPublic hts htr 7)]
     exact hc.2.1 r₀.pqpkSigTerm (by simp)
 
 theorem matchedPrefix_setSendAddr {interpretation : ExternInterpretation}
     {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms : List Move}
-    {τ : List MachineEvent}
-    (hmp : MatchedPrefix interpretation r₀ S who g ms τ) (addr : HwBytes) :
+    {τ : List MachineEvent} (hmp : MatchedPrefix interpretation r₀ S who g ms τ) (addr : HwBytes) :
     MatchedPrefix interpretation r₀ S who (setSendAddr g (runTraceMoves r₀ ms).length addr) ms τ := by
   let ts := (runTraceMoves r₀ ms).length
   have hts : (runTraceMoves r₀ ms).length ≤ ts := Nat.le_refl _
   have htr : TraceEntriesLt interpretation S g ts (runTraceMoves r₀ ms) :=
     traceEntriesLt_of_reachable interpretation S g ts hmp.2.1.2.2.1.1 hts
-  refine ⟨compat_setSendAddr r₀ S g ms hts htr addr hmp.1,
-    hmp.2.1, hmp.2.2.1,
+  refine ⟨compat_setSendAddr r₀ S g ms hts htr addr hmp.1, hmp.2.1, hmp.2.2.1,
     pathFaithful_setSendAddr_of_traceEntriesLt hmp.2.2.2.1 htr addr,
     readFaithful_setSendAddr_of_traceEntriesLt hmp.2.2.2.2.1 htr addr, ?_⟩
   have hfor := hmp.2.2.2.2.2
   rw [List.forall₂_iff_zip] at hfor ⊢
   refine ⟨hfor.1, fun {e v} hx => ?_⟩
   have hvs : VisStampsLt interpretation S g ts v :=
-    runMoves_visStampsLt (r₀.setupMove :: ms) DY.Trace.nil opkNetOK_nil hts htr v
-      (List.of_mem_zip hx |>.2)
-  exact (eventMatchesEntry_setSendAddr_of_visStampsLt interpretation r₀ S g ts addr e v hvs).mpr
-    (hfor.2 hx)
+    runMoves_visStampsLt (r₀.setupMove :: ms) DY.Trace.nil opkNetOK_nil hts htr v (List.of_mem_zip hx |>.2)
+  exact (eventMatchesEntry_setSendAddr_of_visStampsLt interpretation r₀ S g ts addr e v hvs).mpr (hfor.2 hx)
 
 theorem matchedPrefix_sendGhost {interpretation : ExternInterpretation} {r₀ : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms : List Move} {τ : List MachineEvent}
     (hmp : MatchedPrefix interpretation r₀ S who g ms τ) (pt coins : HwBytes) :
     MatchedPrefix interpretation r₀ S who (sendGhost g (runTraceMoves r₀ ms).length pt coins) ms τ :=
-  matchedPrefix_setSendAddr
-    (matchedPrefix_updateFreshAt
-      (matchedPrefix_updateFreshAt hmp (Nat.le_refl _) 32 pt)
+  matchedPrefix_setSendAddr (matchedPrefix_updateFreshAt (matchedPrefix_updateFreshAt hmp (Nat.le_refl _) 32 pt)
       (Nat.le_succ _) coins.length coins)
     []
 
@@ -399,9 +382,7 @@ theorem matchedPrefix_sendPendingGhost {interpretation : ExternInterpretation} {
     {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms : List Move} {τ : List MachineEvent}
     (hmp : MatchedPrefix interpretation r₀ S who g ms τ) (pt coins : HwBytes) :
     MatchedPrefix interpretation r₀ S who (sendPendingGhost g (runTraceMoves r₀ ms).length pt coins) ms τ :=
-  matchedPrefix_setSendAddr
-    (matchedPrefix_updateFreshAt
-      (matchedPrefix_updateFreshAt hmp (Nat.le_refl _) 32 pt)
+  matchedPrefix_setSendAddr (matchedPrefix_updateFreshAt (matchedPrefix_updateFreshAt hmp (Nat.le_refl _) 32 pt)
       (Nat.le_succ _) coins.length coins)
     pqHarnessAddrBytes
 

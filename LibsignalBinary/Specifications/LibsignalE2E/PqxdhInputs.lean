@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import LibsignalBinary.Specifications.LibsignalE2E.SchemeModel
+public import LibsignalBinary.Specifications.CryptoGames.CryptoTypes
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.MlKem
 public import LibsignalBinary.Specifications.LibsignalAesCbc
 

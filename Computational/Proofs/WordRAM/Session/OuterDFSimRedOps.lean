@@ -11,50 +11,8 @@ module
 
 public import Computational.Proofs.LibsignalCli.HeadlineSession  -- proof-setup: allow-public-import v1SessionRedsHaltedClamped appears in exported RedOps and RedGenOK1 theorems
 public import Computational.Proofs.WordRAM.Session.OuterDFNativeKit  -- proof-setup: allow-public-import RedGenOK1, f8SessQueryCodeAll, dfSessQueryCodeAll, dfSessQueryCode, fsSessQueryCode, and AnsPreds appear in exported theorems
-import Computational.Proofs.ReductionDsl.OpQuery
-import Computational.Proofs.ReductionDsl.OpQuerySess
-import Computational.Proofs.WordRAM.Compile.CompCompileOpsOn
-import Computational.Proofs.WordRAM.Compile.CompMFTable
-import Computational.Proofs.WordRAM.Compile.ExprCompileOn
-import Computational.Proofs.WordRAM.Compile.InlineBlobEq
-import Computational.Proofs.WordRAM.Compile.InlineOps
 import Computational.Proofs.WordRAM.Compile.LiftOpsOn
-import Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic
 import Computational.Proofs.WordRAM.Session.OuterDFReachWFOps
-import Computational.Proofs.ReductionDsl.Fig8Atomic
-import Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables
-import Computational.Proofs.SpecLemmas.Session.ACD19.SM.CostedTables
-import Computational.Proofs.E2E.Dsl.DrSessionSim
-import Computational.Proofs.E2E.Dsl.DrSessionSimHooks
-import Computational.Proofs.E2E.Dsl.DrSessionSimRecv
-import Computational.Proofs.E2E.Dsl.DrSessionSimSend
-import Computational.Proofs.E2E.Dsl.SmReachInvParty
-import Computational.Proofs.E2E.Dsl.SpqrSim
-import Computational.Proofs.E2E.Dsl.TablesHonest
-import Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge
-import Computational.Proofs.Game.PromotedCostedReds.KemFailBadHalted
-import Computational.Proofs.Game.PromotedCostedReds.KemFailRedDeliverWitnessSub
-import Computational.Proofs.Game.PromotedCostedReds.KemFailRedInit
-import Computational.Proofs.Game.PromotedCostedReds.KemFailRedSendCorrSub
-import Computational.Proofs.Game.PromotedCostedReds.SessionCostExactDefs
-import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHalted
-import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedBase
-import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwd
-import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepRecvFwdCost
-import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepSendCorr
-import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepSendCorrCost
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8Crypto
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8Kept
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8LoopAndCost
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8State
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8StepCorr
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvNew
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvNewCost
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSame
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSameCost
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8StepSend
-import Computational.Proofs.Game.PromotedCostedReds.SimFig8WireSnap
 import Computational.Proofs.WordRAM.Compile.Auto.AstMetric
 import Computational.Proofs.WordRAM.Compile.Auto.AstTactic
 
@@ -91,14 +49,11 @@ open ReductionDsl (Sig Ty Var Ops Expr Comp Iface GameCodec CostedReduction
   atomicSig atomicPureOps atomicFig8Ops atomicSessionOps
   fsaeadHeaderIface fig8SmIface fig8SmIfaceDF)
 open SessionPrim (sessPrimSpec)
-open CryptoGames (Party)
 open CryptoGames.CKA (DHFun)
-open CryptoGames.SM (orE boolEq leN maxN minN isSomeE otherE pGet pSet sendsInE senderOfE
-  posSender posEpoch posIdx posEq maxAccGet maxAccSet healedByE maxOptE)
-open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey maxForwardJumps)
+open CryptoGames.SM (orE isSomeE otherE pGet sendsInE)
+open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey)
 open CryptoVerification.LibsignalTripleRatchetRepr (uuidTryParse)
-open CryptoVerification.E2E (Bytes paramsV1 serializedPartyAddresses toU8 vecU8
-  v1SessionRedsHaltedClamped)
+open CryptoVerification.E2E (Bytes paramsV1 toU8 v1SessionRedsHaltedClamped)
 open CryptoVerification.E2E.RAM (Fig8DFG Fig8G FsG)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 
@@ -108,7 +63,6 @@ open Computational.Proofs.ReductionDsl.OpQuery (TEmbed WireBij)
 open Computational.Proofs.ReductionDsl.OpQuerySess (sessTblL)
 open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (ExprOps CompOps RedOps)
 open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueriesIn QueryCodeOKOn)
-open Computational.Proofs.WordRAM.Compile.CompCompileOpsOn (ExprOps.mono)
 open Computational.Proofs.WordRAM.Compile.CompileSim (RedGenOK1)
 open Computational.Proofs.WordRAM.Compile.CompMFTable (compMFTbl compMFTbl_OK compMFOpB
   compMFOpB_covers compLitK)
@@ -132,23 +86,22 @@ open Computational.Proofs.WordRAM.Session.Fig8WireBij (fsaeadHeaderWireBij fig8S
 open Computational.Proofs.WordRAM.Session.Fig8Compile (fig8ToSessOps withAtomicSmp ptStbl
   sessBaseIface noSamp isSamplePt dropSamplePtC liftSessBaseRed reSampEC sessReSampFn
   sessReSampWireBij)
-open Computational.Proofs.WordRAM.Session.Fig8ExtCode (fig8UnliftedOpB sessUnliftedOpB
-  sessPureExtCode sessBaseExtCodeC reSampEC_sessBaseExtCodeC_eq gen_of_asmOn_exprOn)
-open Computational.Proofs.WordRAM.Session.Fig8ChallCodecs (fig8CapNat fsChalAnsA fig8ChalAnsA
+open Computational.Proofs.WordRAM.Session.Fig8ExtCode (sessUnliftedOpB sessPureExtCode
+  sessBaseExtCodeC reSampEC_sessBaseExtCodeC_eq gen_of_asmOn_exprOn)
+open Computational.Proofs.WordRAM.Session.Fig8ChallCodecs (fsChalAnsA fig8ChalAnsA
   fig8DFChalAnsA fsSessQueryCode dfSessQueryCode fig8RedGenOK1_fs)
 open Computational.Proofs.WordRAM.Session.OuterDFNativeKit (f8SessQueryCodeAll f8SessQueryCodeAll_ok
   dfSessQueryCodeAll dfSessQueryCodeAll_ok fig8RedGenOK1_fig8DF)
 open Computational.Proofs.WordRAM.Session.SpkExtCode (sessLiftExtCode sessLiftOpPred
   sessInlineExtCode_extOKOn_false compileExpr_sessLiftExtCode_genOK)
 open Computational.Proofs.WordRAM.Session.OuterDFReachWFOps (
-  exprOps_smOpMacro exprOps_ckaOpMacro
   v1SessionRedsHaltedClamped_challSimDF_redOps
   v1SessionRedsHaltedClamped_B_fs_redOps
   v1SessionRedsHaltedClamped_B_fs_u_redOps
   v1SessionRedsHaltedClamped_simFig8_eq
   v1SessionRedsHaltedClamped_simDeliverForge_eq)
 open Computational.Proofs.Game.PromotedCostedReds.SessionCostExactDefs (exprAllOps compAllOps
-  exprAllOps_renExpr exprAllOps_wk1Expr compAllOps_renComp compAllOps_wk1Comp)
+  exprAllOps_renExpr compAllOps_renComp compAllOps_wk1Comp)
 
 /-! ## 1. Closed `RedGenOK1 35` for `challSimDF`, `B_fs`, and `B_fs_u` -/
 
@@ -245,8 +198,7 @@ theorem exprAllOps_eq_true_iff {S0 : Sig} {O0 : Ops S0} (p : O0.Op → Bool) :
   | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil =>
     ⟨fun _ => trivial, fun _ => rfl⟩
   | _, _, .op o a => by
-    dsimp only [exprAllOps, ExprOps]
-    rw [Bool.and_eq_true, exprAllOps_eq_true_iff p a]
+    dsimp only [exprAllOps, ExprOps]; rw [Bool.and_eq_true, exprAllOps_eq_true_iff p a]
   | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
   | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a | _, _, .tconst a =>
     exprAllOps_eq_true_iff p a
@@ -286,296 +238,6 @@ theorem compAllOps_eq_true_iff {S0 : Sig} {O0 : Ops S0} {ι : Type} {T : OracleS
     dsimp only [compAllOps, CompOps]
     rw [Bool.and_eq_true, Bool.and_eq_true, exprAllOps_eq_true_iff p l,
       exprAllOps_eq_true_iff p z, compAllOps_eq_true_iff p body, and_assoc]
-
-@[simp] private theorem exprAllOps_renameM {S0 : Sig} {O0 : Ops S0} (p : O0.Op → Bool) :
-    ∀ {Γ₁ Γ₂ : List (Ty S0)} {t : Ty S0} (f : ∀ ⦃u⦄, Var Γ₁ u → Var Γ₂ u) (e : Expr O0 Γ₁ t),
-      exprAllOps p (Expr.renameM f e) = exprAllOps p e
-  | _, _, _, _, .var _ | _, _, _, _, .unit | _, _, _, _, .bool _ | _, _, _, _, .nat _
-  | _, _, _, _, .none | _, _, _, _, .nil => rfl
-  | _, _, _, f, .op _ a | _, _, _, f, .mulK _ a | _, _, _, f, .divK _ a | _, _, _, f, .modK _ a
-  | _, _, _, f, .not a | _, _, _, f, .fst a | _, _, _, f, .snd a | _, _, _, f, .inl a
-  | _, _, _, f, .inr a | _, _, _, f, .some a | _, _, _, f, .len a | _, _, _, f, .tconst a => by
-    dsimp only [Expr.renameM, exprAllOps]; rw [exprAllOps_renameM p f a]
-  | _, _, _, f, .add a b | _, _, _, f, .sub a b | _, _, _, f, .lt a b | _, _, _, f, .eqN a b
-  | _, _, _, f, .and a b | _, _, _, f, .pair a b | _, _, _, f, .cons a b | _, _, _, f, .take a b
-  | _, _, _, f, .appendL _ a b | _, _, _, f, .tget a b => by
-    dsimp only [Expr.renameM, exprAllOps]; rw [exprAllOps_renameM p f a, exprAllOps_renameM p f b]
-  | _, _, _, f, .letE a b | _, _, _, f, .findB _ a b | _, _, _, f, .anyB _ a b
-  | _, _, _, f, .mapB _ a b => by
-    dsimp only [Expr.renameM, exprAllOps]; rw [exprAllOps_renameM p f a, exprAllOps_renameM p _ b]
-  | _, _, _, f, .ite c a b | _, _, _, f, .tset c a b => by
-    dsimp only [Expr.renameM, exprAllOps]
-    rw [exprAllOps_renameM p f c, exprAllOps_renameM p f a, exprAllOps_renameM p f b]
-  | _, _, _, f, .caseOpt c a b => by
-    dsimp only [Expr.renameM, exprAllOps]
-    rw [exprAllOps_renameM p f c, exprAllOps_renameM p f a, exprAllOps_renameM p _ b]
-  | _, _, _, f, .caseSum c a b => by
-    dsimp only [Expr.renameM, exprAllOps]
-    rw [exprAllOps_renameM p f c, exprAllOps_renameM p _ a, exprAllOps_renameM p _ b]
-  | _, _, _, f, .foldrB _ c a b => by
-    dsimp only [Expr.renameM, exprAllOps]
-    rw [exprAllOps_renameM p f c, exprAllOps_renameM p f a, exprAllOps_renameM p _ b]
-
-@[simp] private theorem compAllOps_renameM {S0 : Sig} {O0 : Ops S0}
-    {ι : Type} {T : OracleSpec ι} {I0 : Iface S0 T} (p : O0.Op → Bool) :
-    ∀ {Γ₁ Γ₂ : List (Ty S0)} {t : Ty S0} (f : ∀ ⦃u⦄, Var Γ₁ u → Var Γ₂ u) (c : Comp O0 I0 Γ₁ t),
-      compAllOps p (Comp.renameM f c) = compAllOps p c
-  | _, _, _, f, .ret e | _, _, _, f, .sample _ e | _, _, _, f, .query _ e =>
-    exprAllOps_renameM p f e
-  | _, _, _, f, .bind c k => by
-    dsimp only [Comp.renameM, compAllOps]; rw [compAllOps_renameM p f c, compAllOps_renameM p _ k]
-  | _, _, _, f, .ite b c d => by
-    dsimp only [Comp.renameM, compAllOps]
-    rw [exprAllOps_renameM p f b, compAllOps_renameM p f c, compAllOps_renameM p f d]
-  | _, _, _, f, .caseOpt b c d => by
-    dsimp only [Comp.renameM, compAllOps]
-    rw [exprAllOps_renameM p f b, compAllOps_renameM p f c, compAllOps_renameM p _ d]
-  | _, _, _, f, .caseSum b c d => by
-    dsimp only [Comp.renameM, compAllOps]
-    rw [exprAllOps_renameM p f b, compAllOps_renameM p _ c, compAllOps_renameM p _ d]
-  | _, _, _, f, .iter _ e body | _, _, _, f, .findM _ e body | _, _, _, f, .anyM _ e body
-  | _, _, _, f, .mapM _ e body => by
-    dsimp only [Comp.renameM, compAllOps]; rw [exprAllOps_renameM p f e, compAllOps_renameM p _ body]
-  | _, _, _, f, .consumeFirstM _ l body mk => by
-    dsimp only [Comp.renameM, compAllOps]
-    rw [exprAllOps_renameM p f l, compAllOps_renameM p _ body, exprAllOps_renameM p _ mk]
-  | _, _, _, f, .foldM _ l z body => by
-    dsimp only [Comp.renameM, compAllOps]
-    rw [exprAllOps_renameM p f l, exprAllOps_renameM p f z, compAllOps_renameM p _ body]
-
-/-! ### Constructor `@[local simp]` rules for `exprAllOps` and `compAllOps` -/
-
-section GenericSimp
-variable {S0 : Sig} {O0 : Ops S0} (p : O0.Op → Bool)
-
-@[simp] private theorem ea_var {Γ : List (Ty S0)} {t : Ty S0} (v : Var Γ t) :
-    exprAllOps p (.var v : Expr O0 Γ t) = true := rfl
-@[simp] private theorem ea_v0 {Γ : List (Ty S0)} {t : Ty S0} :
-    exprAllOps p (Expr.v0 : Expr O0 (t :: Γ) t) = true := rfl
-@[simp] private theorem ea_v1 {Γ : List (Ty S0)} {t a : Ty S0} :
-    exprAllOps p (Expr.v1 : Expr O0 (a :: t :: Γ) t) = true := rfl
-@[simp] private theorem ea_v2 {Γ : List (Ty S0)} {t a b : Ty S0} :
-    exprAllOps p (Expr.v2 : Expr O0 (a :: b :: t :: Γ) t) = true := rfl
-@[simp] private theorem ea_v3 {Γ : List (Ty S0)} {t a b c : Ty S0} :
-    exprAllOps p (Expr.v3 : Expr O0 (a :: b :: c :: t :: Γ) t) = true := rfl
-@[simp] private theorem ea_v4 {Γ : List (Ty S0)} {t a b c d : Ty S0} :
-    exprAllOps p (Expr.v4 : Expr O0 (a :: b :: c :: d :: t :: Γ) t) = true := rfl
-@[simp] private theorem ea_v5 {Γ : List (Ty S0)} {t a b c d e : Ty S0} :
-    exprAllOps p (Expr.v5 : Expr O0 (a :: b :: c :: d :: e :: t :: Γ) t) = true := rfl
-@[simp] private theorem ea_v6 {Γ : List (Ty S0)} {t a b c d e f : Ty S0} :
-    exprAllOps p (Expr.v6 : Expr O0 (a :: b :: c :: d :: e :: f :: t :: Γ) t) = true := rfl
-@[simp] private theorem ea_unit {Γ : List (Ty S0)} :
-    exprAllOps p (.unit : Expr O0 Γ .unit) = true := rfl
-@[simp] private theorem ea_bool {Γ : List (Ty S0)} (b : Bool) :
-    exprAllOps p (.bool b : Expr O0 Γ .bool) = true := rfl
-@[simp] private theorem ea_nat {Γ : List (Ty S0)} (n : ℕ) :
-    exprAllOps p (.nat n : Expr O0 Γ .nat) = true := rfl
-@[simp] private theorem ea_none {Γ : List (Ty S0)} {t : Ty S0} :
-    exprAllOps p (.none : Expr O0 Γ (.opt t)) = true := rfl
-@[simp] private theorem ea_nil {Γ : List (Ty S0)} {t : Ty S0} :
-    exprAllOps p (.nil : Expr O0 Γ (.list t)) = true := rfl
-@[simp] private theorem ea_add {Γ : List (Ty S0)} (a b : Expr O0 Γ .nat) :
-    exprAllOps p (.add a b) = (exprAllOps p a && exprAllOps p b) := rfl
-@[simp] private theorem ea_sub {Γ : List (Ty S0)} (a b : Expr O0 Γ .nat) :
-    exprAllOps p (.sub a b) = (exprAllOps p a && exprAllOps p b) := rfl
-@[simp] private theorem ea_mulK {Γ : List (Ty S0)} (k : ℕ) (a : Expr O0 Γ .nat) :
-    exprAllOps p (.mulK k a) = exprAllOps p a := rfl
-@[simp] private theorem ea_divK {Γ : List (Ty S0)} (k : ℕ) (a : Expr O0 Γ .nat) :
-    exprAllOps p (.divK k a) = exprAllOps p a := rfl
-@[simp] private theorem ea_modK {Γ : List (Ty S0)} (k : ℕ) (a : Expr O0 Γ .nat) :
-    exprAllOps p (.modK k a) = exprAllOps p a := rfl
-@[simp] private theorem ea_lt {Γ : List (Ty S0)} (a b : Expr O0 Γ .nat) :
-    exprAllOps p (.lt a b) = (exprAllOps p a && exprAllOps p b) := rfl
-@[simp] private theorem ea_eqN {Γ : List (Ty S0)} (a b : Expr O0 Γ .nat) :
-    exprAllOps p (.eqN a b) = (exprAllOps p a && exprAllOps p b) := rfl
-@[simp] private theorem ea_not {Γ : List (Ty S0)} (a : Expr O0 Γ .bool) :
-    exprAllOps p (.not a) = exprAllOps p a := rfl
-@[simp] private theorem ea_and {Γ : List (Ty S0)} (a b : Expr O0 Γ .bool) :
-    exprAllOps p (.and a b) = (exprAllOps p a && exprAllOps p b) := rfl
-@[simp] private theorem ea_ite {Γ : List (Ty S0)} {t : Ty S0}
-    (c : Expr O0 Γ .bool) (a b : Expr O0 Γ t) :
-    exprAllOps p (.ite c a b) = (exprAllOps p c && exprAllOps p a && exprAllOps p b) := rfl
-@[simp] private theorem ea_pair {Γ : List (Ty S0)} {t u : Ty S0}
-    (a : Expr O0 Γ t) (b : Expr O0 Γ u) :
-    exprAllOps p (.pair a b) = (exprAllOps p a && exprAllOps p b) := rfl
-@[simp] private theorem ea_fst {Γ : List (Ty S0)} {t u : Ty S0}
-    (a : Expr O0 Γ (.prod t u)) :
-    exprAllOps p (.fst a) = exprAllOps p a := rfl
-@[simp] private theorem ea_snd {Γ : List (Ty S0)} {t u : Ty S0}
-    (a : Expr O0 Γ (.prod t u)) :
-    exprAllOps p (.snd a) = exprAllOps p a := rfl
-@[simp] private theorem ea_inl {Γ : List (Ty S0)} {t u : Ty S0} (a : Expr O0 Γ t) :
-    exprAllOps p (.inl a : Expr O0 Γ (.sum t u)) = exprAllOps p a := rfl
-@[simp] private theorem ea_inr {Γ : List (Ty S0)} {t u : Ty S0} (a : Expr O0 Γ u) :
-    exprAllOps p (.inr a : Expr O0 Γ (.sum t u)) = exprAllOps p a := rfl
-@[simp] private theorem ea_some {Γ : List (Ty S0)} {t : Ty S0} (a : Expr O0 Γ t) :
-    exprAllOps p (.some a) = exprAllOps p a := rfl
-@[simp] private theorem ea_caseOpt {Γ : List (Ty S0)} {t u : Ty S0}
-    (c : Expr O0 Γ (.opt t)) (a : Expr O0 Γ u) (b : Expr O0 (t :: Γ) u) :
-    exprAllOps p (.caseOpt c a b) = (exprAllOps p c && exprAllOps p a && exprAllOps p b) := rfl
-@[simp] private theorem ea_caseSum {Γ : List (Ty S0)} {t u w : Ty S0}
-    (c : Expr O0 Γ (.sum t u)) (a : Expr O0 (t :: Γ) w) (b : Expr O0 (u :: Γ) w) :
-    exprAllOps p (.caseSum c a b) = (exprAllOps p c && exprAllOps p a && exprAllOps p b) := rfl
-@[simp] private theorem ea_letE {Γ : List (Ty S0)} {t u : Ty S0}
-    (a : Expr O0 Γ t) (b : Expr O0 (t :: Γ) u) :
-    exprAllOps p (.letE a b) = (exprAllOps p a && exprAllOps p b) := rfl
-@[simp] private theorem ea_cons {Γ : List (Ty S0)} {t : Ty S0}
-    (a : Expr O0 Γ t) (b : Expr O0 Γ (.list t)) :
-    exprAllOps p (.cons a b) = (exprAllOps p a && exprAllOps p b) := rfl
-@[simp] private theorem ea_len {Γ : List (Ty S0)} {t : Ty S0} (a : Expr O0 Γ (.list t)) :
-    exprAllOps p (.len a) = exprAllOps p a := rfl
-@[simp] private theorem ea_take {Γ : List (Ty S0)} {t : Ty S0}
-    (a : Expr O0 Γ .nat) (b : Expr O0 Γ (.list t)) :
-    exprAllOps p (.take a b) = (exprAllOps p a && exprAllOps p b) := rfl
-@[simp] private theorem ea_appendL {Γ : List (Ty S0)} {t : Ty S0} (Kb : ℕ)
-    (a b : Expr O0 Γ (.list t)) :
-    exprAllOps p (.appendL Kb a b) = (exprAllOps p a && exprAllOps p b) := rfl
-@[simp] private theorem ea_findB {Γ : List (Ty S0)} {t : Ty S0} (Kb : ℕ)
-    (a : Expr O0 Γ (.list t)) (b : Expr O0 (t :: Γ) .bool) :
-    exprAllOps p (.findB Kb a b) = (exprAllOps p a && exprAllOps p b) := rfl
-@[simp] private theorem ea_anyB {Γ : List (Ty S0)} {t : Ty S0} (Kb : ℕ)
-    (a : Expr O0 Γ (.list t)) (b : Expr O0 (t :: Γ) .bool) :
-    exprAllOps p (.anyB Kb a b) = (exprAllOps p a && exprAllOps p b) := rfl
-@[simp] private theorem ea_mapB {Γ : List (Ty S0)} {t u : Ty S0} (Kb : ℕ)
-    (a : Expr O0 Γ (.list t)) (b : Expr O0 (t :: Γ) u) :
-    exprAllOps p (.mapB Kb a b) = (exprAllOps p a && exprAllOps p b) := rfl
-@[simp] private theorem ea_foldrB {Γ : List (Ty S0)} {t u : Ty S0} (Kb : ℕ)
-    (c : Expr O0 Γ (.list t)) (a : Expr O0 Γ u) (b : Expr O0 (t :: u :: Γ) u) :
-    exprAllOps p (.foldrB Kb c a b) = (exprAllOps p c && exprAllOps p a && exprAllOps p b) := rfl
-@[simp] private theorem ea_tconst {Γ : List (Ty S0)} {t : Ty S0} (a : Expr O0 Γ t) :
-    exprAllOps p (.tconst a) = exprAllOps p a := rfl
-@[simp] private theorem ea_tget {Γ : List (Ty S0)} {t : Ty S0}
-    (a : Expr O0 Γ (.tbl t)) (b : Expr O0 Γ .nat) :
-    exprAllOps p (.tget a b) = (exprAllOps p a && exprAllOps p b) := rfl
-@[simp] private theorem ea_tset {Γ : List (Ty S0)} {t : Ty S0}
-    (c : Expr O0 Γ (.tbl t)) (a : Expr O0 Γ .nat) (b : Expr O0 Γ t) :
-    exprAllOps p (.tset c a b) = (exprAllOps p c && exprAllOps p a && exprAllOps p b) := rfl
-@[simp] private theorem ea_op {Γ : List (Ty S0)} (o : O0.Op) (a : Expr O0 Γ (O0.dom o)) :
-    exprAllOps p (.op o a) = (p o && exprAllOps p a) := rfl
-
-@[simp] private theorem ca_ret {ι : Type} {T : OracleSpec ι} {I0 : Iface S0 T}
-    {Γ : List (Ty S0)} {t : Ty S0} (e : Expr O0 Γ t) :
-    compAllOps p (.ret e : Comp O0 I0 Γ t) = exprAllOps p e := rfl
-@[simp] private theorem ca_bind {ι : Type} {T : OracleSpec ι} {I0 : Iface S0 T}
-    {Γ : List (Ty S0)} {t u : Ty S0} (c1 : Comp O0 I0 Γ t) (c2 : Comp O0 I0 (t :: Γ) u) :
-    compAllOps p (.bind c1 c2) = (compAllOps p c1 && compAllOps p c2) := rfl
-@[simp] private theorem ca_ite {ι : Type} {T : OracleSpec ι} {I0 : Iface S0 T}
-    {Γ : List (Ty S0)} {t : Ty S0} (b : Expr O0 Γ .bool) (c1 c2 : Comp O0 I0 Γ t) :
-    compAllOps p (.ite b c1 c2) = (exprAllOps p b && compAllOps p c1 && compAllOps p c2) := rfl
-@[simp] private theorem ca_caseOpt {ι : Type} {T : OracleSpec ι} {I0 : Iface S0 T}
-    {Γ : List (Ty S0)} {t u : Ty S0} (b : Expr O0 Γ (.opt t))
-    (c1 : Comp O0 I0 Γ u) (c2 : Comp O0 I0 (t :: Γ) u) :
-    compAllOps p (.caseOpt b c1 c2) = (exprAllOps p b && compAllOps p c1 && compAllOps p c2) := rfl
-@[simp] private theorem ca_caseSum {ι : Type} {T : OracleSpec ι} {I0 : Iface S0 T}
-    {Γ : List (Ty S0)} {t u w : Ty S0} (b : Expr O0 Γ (.sum t u))
-    (c1 : Comp O0 I0 (t :: Γ) w) (c2 : Comp O0 I0 (u :: Γ) w) :
-    compAllOps p (.caseSum b c1 c2) = (exprAllOps p b && compAllOps p c1 && compAllOps p c2) := rfl
-@[simp] private theorem ca_sample {ι : Type} {T : OracleSpec ι} {I0 : Iface S0 T}
-    {Γ : List (Ty S0)} (s : I0.smp.Samp) (a : Expr O0 Γ (I0.smp.sDom s)) :
-    compAllOps p (.sample s a : Comp O0 I0 Γ (I0.smp.sTy s)) = exprAllOps p a := rfl
-@[simp] private theorem ca_query {ι : Type} {T : OracleSpec ι} {I0 : Iface S0 T}
-    {Γ : List (Ty S0)} (g : I0.Tag) (a : Expr O0 Γ (I0.dom g)) :
-    compAllOps p (.query g a : Comp O0 I0 Γ (I0.cod g)) = exprAllOps p a := rfl
-@[simp] private theorem ca_iter {ι : Type} {T : OracleSpec ι} {I0 : Iface S0 T}
-    {Γ : List (Ty S0)} {t : Ty S0} (n : ℕ) (e : Expr O0 Γ t) (body : Comp O0 I0 (t :: Γ) t) :
-    compAllOps p (.iter n e body) = (exprAllOps p e && compAllOps p body) := rfl
-@[simp] private theorem ca_findM {ι : Type} {T : OracleSpec ι} {I0 : Iface S0 T}
-    {Γ : List (Ty S0)} {t : Ty S0} (n : ℕ) (e : Expr O0 Γ (.list t))
-    (body : Comp O0 I0 (t :: Γ) .bool) :
-    compAllOps p (.findM n e body) = (exprAllOps p e && compAllOps p body) := rfl
-@[simp] private theorem ca_anyM {ι : Type} {T : OracleSpec ι} {I0 : Iface S0 T}
-    {Γ : List (Ty S0)} {t : Ty S0} (n : ℕ) (e : Expr O0 Γ (.list t))
-    (body : Comp O0 I0 (t :: Γ) .bool) :
-    compAllOps p (.anyM n e body) = (exprAllOps p e && compAllOps p body) := rfl
-@[simp] private theorem ca_mapM {ι : Type} {T : OracleSpec ι} {I0 : Iface S0 T}
-    {Γ : List (Ty S0)} {t u : Ty S0} (n : ℕ) (e : Expr O0 Γ (.list t))
-    (body : Comp O0 I0 (t :: Γ) u) :
-    compAllOps p (.mapM n e body) = (exprAllOps p e && compAllOps p body) := rfl
-@[simp] private theorem ca_consumeFirstM {ι : Type} {T : OracleSpec ι} {I0 : Iface S0 T}
-    {Γ : List (Ty S0)} {t : Ty S0} (Kb : ℕ) (l : Expr O0 Γ (.list t))
-    (body : Comp O0 I0 (t :: Γ) .bool) (mk : Expr O0 (t :: Γ) t) :
-    compAllOps p (.consumeFirstM Kb l body mk) =
-      (exprAllOps p l && compAllOps p body && exprAllOps p mk) := rfl
-@[simp] private theorem ca_foldM {ι : Type} {T : OracleSpec ι} {I0 : Iface S0 T}
-    {Γ : List (Ty S0)} {t u : Ty S0} (Kb : ℕ) (l : Expr O0 Γ (.list t))
-    (z : Expr O0 Γ u) (body : Comp O0 I0 (t :: u :: Γ) u) :
-    compAllOps p (.foldM Kb l z body) =
-      (exprAllOps p l && exprAllOps p z && compAllOps p body) := rfl
-
-@[simp] private theorem ea_orE {Γ : List (Ty S0)} (a b : Expr O0 Γ .bool) :
-    exprAllOps p (orE a b) = (exprAllOps p a && exprAllOps p b) := by
-  dsimp only [orE, exprAllOps]; cases exprAllOps p a <;> rfl
-@[simp] private theorem ea_boolEq {Γ : List (Ty S0)} (a b : Expr O0 Γ .bool) :
-    exprAllOps p (boolEq a b) = (exprAllOps p a && exprAllOps p b) := by
-  dsimp only [boolEq, exprAllOps]; cases exprAllOps p a <;> cases exprAllOps p b <;> rfl
-@[simp] private theorem ea_isSomeE {Γ : List (Ty S0)} {t : Ty S0} (e : Expr O0 Γ (.opt t)) :
-    exprAllOps p (isSomeE e) = exprAllOps p e := by
-  dsimp only [isSomeE, exprAllOps]; cases exprAllOps p e <;> rfl
-@[simp] private theorem ea_otherE {Γ : List (Ty S0)} (e : Expr O0 Γ .bool) :
-    exprAllOps p (otherE e) = exprAllOps p e := rfl
-@[simp] private theorem ea_pGet {Γ : List (Ty S0)} {t : Ty S0}
-    (m : Expr O0 Γ (.prod t t)) (q : Expr O0 Γ .bool) :
-    exprAllOps p (pGet m q) = (exprAllOps p m && exprAllOps p q) := by
-  dsimp only [pGet, exprAllOps, Expr.v0]; cases exprAllOps p m <;> cases exprAllOps p q <;> rfl
-@[simp] private theorem ea_pSet {Γ : List (Ty S0)} {t : Ty S0}
-    (m : Expr O0 Γ (.prod t t)) (q : Expr O0 Γ .bool) (v : Expr O0 Γ t) :
-    exprAllOps p (pSet m q v) = (exprAllOps p m && exprAllOps p q && exprAllOps p v) := by
-  dsimp only [pSet, exprAllOps, Expr.v0]
-  cases exprAllOps p m <;> cases exprAllOps p q <;> cases exprAllOps p v <;> rfl
-@[simp] private theorem ea_sendsInE {Γ : List (Ty S0)}
-    (q : Expr O0 Γ .bool) (ep : Expr O0 Γ .nat) :
-    exprAllOps p (sendsInE q ep) = (exprAllOps p q && exprAllOps p ep) := by
-  dsimp only [sendsInE, exprAllOps, Expr.v0]
-  cases exprAllOps p q <;> cases exprAllOps p ep <;> rfl
-@[simp] private theorem ea_leN {Γ : List (Ty S0)} (a b : Expr O0 Γ .nat) :
-    exprAllOps p (leN a b) = (exprAllOps p b && exprAllOps p a) := rfl
-@[simp] private theorem ea_maxN {Γ : List (Ty S0)} (a b : Expr O0 Γ .nat) :
-    exprAllOps p (maxN a b) = (exprAllOps p a && exprAllOps p b) := by
-  dsimp only [maxN, leN, exprAllOps, Expr.v0]; simp
-@[simp] private theorem ea_minN {Γ : List (Ty S0)} (a b : Expr O0 Γ .nat) :
-    exprAllOps p (minN a b) = (exprAllOps p a && exprAllOps p b) := by
-  dsimp only [minN, leN, exprAllOps, Expr.v0]; simp
-@[simp] private theorem ea_senderOfE {Γ : List (Ty S0)} (t : Expr O0 Γ .nat) :
-    exprAllOps p (senderOfE t) = exprAllOps p t := by
-  dsimp only [senderOfE, exprAllOps]; simp
-@[simp] private theorem ea_posSender {Γ : List (Ty S0)} (x : Expr O0 Γ CryptoGames.SM.posTy) :
-    exprAllOps p (posSender x) = exprAllOps p x := rfl
-@[simp] private theorem ea_posEpoch {Γ : List (Ty S0)} (x : Expr O0 Γ CryptoGames.SM.posTy) :
-    exprAllOps p (posEpoch x) = exprAllOps p x := rfl
-@[simp] private theorem ea_posIdx {Γ : List (Ty S0)} (x : Expr O0 Γ CryptoGames.SM.posTy) :
-    exprAllOps p (posIdx x) = exprAllOps p x := rfl
-@[simp] private theorem ea_posEq {Γ : List (Ty S0)} (a b : Expr O0 Γ CryptoGames.SM.posTy) :
-    exprAllOps p (posEq a b) = (exprAllOps p a && exprAllOps p b) := by
-  dsimp only [posEq, posSender, posEpoch, posIdx, boolEq, exprAllOps, Expr.v0]; simp
-@[simp] private theorem ea_maxAccGet {Γ : List (Ty S0)}
-    (ma : Expr O0 Γ (.prod (.tbl .nat) (.tbl .nat)))
-    (q : Expr O0 Γ .bool) (ep : Expr O0 Γ .nat) :
-    exprAllOps p (maxAccGet ma q ep) = (exprAllOps p ma && exprAllOps p q && exprAllOps p ep) := by
-  dsimp only [maxAccGet]; simp
-@[simp] private theorem ea_maxAccSet {Γ : List (Ty S0)}
-    (ma : Expr O0 Γ (.prod (.tbl .nat) (.tbl .nat)))
-    (q : Expr O0 Γ .bool) (ep val : Expr O0 Γ .nat) :
-    exprAllOps p (maxAccSet ma q ep val) =
-      (exprAllOps p ma && exprAllOps p q && exprAllOps p ep && exprAllOps p val) := by
-  dsimp only [maxAccSet]; simp
-  cases exprAllOps p ma <;> cases exprAllOps p q <;> cases exprAllOps p ep <;>
-    cases exprAllOps p val <;> rfl
-@[simp] private theorem ea_healedByE {Γ : List (Ty S0)}
-    (tL : Expr O0 Γ (.opt .nat)) (Δ : ℕ) (t : Expr O0 Γ .nat) :
-    exprAllOps p (healedByE tL Δ t) = (exprAllOps p tL && exprAllOps p t) := by
-  dsimp only [healedByE, leN]; simp
-@[simp] private theorem ea_maxOptE {Γ : List (Ty S0)}
-    (tL : Expr O0 Γ (.opt .nat)) (t : Expr O0 Γ .nat) :
-    exprAllOps p (maxOptE tL t) = (exprAllOps p tL && exprAllOps p t) := by
-  dsimp only [maxOptE]; simp
-@[simp] private theorem ca_renComp_gen {ι : Type} {T : OracleSpec ι} {I0 : Iface S0 T}
-    {Γ Δ : List (Ty S0)} {t : Ty S0} (f : ∀ {u}, Var Γ u → Var Δ u)
-    (c : Comp O0 I0 Γ t) :
-    compAllOps p (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.renComp f c) =
-      compAllOps p c :=
-  compAllOps_renComp p f c
-
-end GenericSimp
 
 /-! ### `pureOkOpB`, `sessOkOpB`, `e2eOkOp`, and `AtomicSessionBridge` lifting -/
 
@@ -621,312 +283,132 @@ open Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge (zeroPqxdh
   liftExpr emptyE2EIface liftCompEmpty renExpr renComp wk1Comp
   spqrSendAtomicC spqrRecvAtomicC drSendAtomicC drReceiveAtomicC)
 
+section BridgeHelpers
+
+variable {S0 : Sig} {O0 : Ops S0} (p : O0.Op → Bool)
+
+@[simp] private theorem ea_v0 {Γ : List (Ty S0)} {t : Ty S0} :
+    exprAllOps p (Expr.v0 : Expr O0 (t :: Γ) t) = true := rfl
+@[simp] private theorem ea_v1 {Γ : List (Ty S0)} {t a : Ty S0} :
+    exprAllOps p (Expr.v1 : Expr O0 (a :: t :: Γ) t) = true := rfl
+@[simp] private theorem ea_v2 {Γ : List (Ty S0)} {t a b : Ty S0} :
+    exprAllOps p (Expr.v2 : Expr O0 (a :: b :: t :: Γ) t) = true := rfl
+@[simp] private theorem ea_v3 {Γ : List (Ty S0)} {t a b c : Ty S0} :
+    exprAllOps p (Expr.v3 : Expr O0 (a :: b :: c :: t :: Γ) t) = true := rfl
+@[simp] private theorem ea_v4 {Γ : List (Ty S0)} {t a b c d : Ty S0} :
+    exprAllOps p (Expr.v4 : Expr O0 (a :: b :: c :: d :: t :: Γ) t) = true := rfl
+@[simp] private theorem ea_orE {Γ : List (Ty S0)} (a b : Expr O0 Γ .bool) :
+    exprAllOps p (orE a b) = (exprAllOps p a && exprAllOps p b) := by
+  dsimp only [orE, exprAllOps]; cases exprAllOps p a <;> rfl
+@[simp] private theorem ea_isSomeE {Γ : List (Ty S0)} {t : Ty S0} (e : Expr O0 Γ (.opt t)) :
+    exprAllOps p (isSomeE e) = exprAllOps p e := by
+  dsimp only [isSomeE, exprAllOps]; cases exprAllOps p e <;> rfl
+@[simp] private theorem ea_otherE {Γ : List (Ty S0)} (e : Expr O0 Γ .bool) :
+    exprAllOps p (otherE e) = exprAllOps p e := rfl
+@[simp] private theorem ea_pGet {Γ : List (Ty S0)} {t : Ty S0}
+    (m : Expr O0 Γ (.prod t t)) (q : Expr O0 Γ .bool) :
+    exprAllOps p (pGet m q) = (exprAllOps p m && exprAllOps p q) := by
+  dsimp only [pGet, exprAllOps, Expr.v0]; cases exprAllOps p m <;> cases exprAllOps p q <;> rfl
+@[simp] private theorem ea_sendsInE {Γ : List (Ty S0)} (q : Expr O0 Γ .bool) (ep : Expr O0 Γ .nat) :
+    exprAllOps p (sendsInE q ep) = (exprAllOps p q && exprAllOps p ep) := by
+  dsimp only [sendsInE, exprAllOps, Expr.v0]; cases exprAllOps p q <;> cases exprAllOps p ep <;> rfl
+
+end BridgeHelpers
+
 private def e2ePureOkB : E2EPureOp → Bool
   | .pbytesLit _ v => decide (v.length ≤ compLitK)
   | .bytesLit _ v => decide (v.length ≤ compLitK)
   | .encodeSessionRecord => false
   | _ => true
 
-private def e2eOkOp {ℓ : ℕ} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
-    {Pt : Type} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey} :
-    (e2eOps ℓ P C K decT encT).Op → Bool
+section E2EPriv
+
+variable {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives} {C : Crypto} {K : MlKem}
+  {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
+
+private def e2eOkOp : (e2eOps ℓ P C K decT encT).Op → Bool
   | .inl o => e2ePureOkB o
   | .inr _ => true
 
-@[simp] private theorem ea_e2ePureOp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ : List (Ty (e2eSig ℓ))} (o : E2EPureOp)
+@[simp] private theorem ea_e2ePureOp {Γ : List (Ty (e2eSig ℓ))} (o : E2EPureOp)
     (a : Expr (e2eOps ℓ P C K decT encT) Γ (o.dom ℓ)) :
     exprAllOps e2eOkOp (e2ePureOp o a) = (e2ePureOkB o && exprAllOps e2eOkOp a) := rfl
 
-@[simp] private theorem ea_e2eCurveOp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ : List (Ty (e2eSig ℓ))} (cc : E2ECurveCheckOp)
+@[simp] private theorem ea_e2eCurveOp {Γ : List (Ty (e2eSig ℓ))} (cc : E2ECurveCheckOp)
     (a : Expr (e2eOps ℓ P C K decT encT) Γ ((e2eCurveCheckOps ℓ decT encT).dom cc)) :
     exprAllOps e2eOkOp (e2eCurveOp cc a) = exprAllOps e2eOkOp a := rfl
 
-@[simp] private theorem ea_e2eCryptoOp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ : List (Ty (e2eSig ℓ))} (c : E2ECryptoOp)
+@[simp] private theorem ea_e2eCryptoOp {Γ : List (Ty (e2eSig ℓ))} (c : E2ECryptoOp)
     (a : Expr (e2eOps ℓ P C K decT encT) Γ (c.dom ℓ)) :
     exprAllOps e2eOkOp (e2eCryptoOp c a) = exprAllOps e2eOkOp a := rfl
 
-@[simp] private theorem ea_renExpr_e2e {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ Δ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)} (f : ∀ {u}, Var Γ u → Var Δ u)
-    (e : Expr (e2eOps ℓ P C K decT encT) Γ t) :
+@[simp] private theorem ea_renExpr_e2e {Γ Δ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
+    (f : ∀ {u}, Var Γ u → Var Δ u) (e : Expr (e2eOps ℓ P C K decT encT) Γ t) :
     exprAllOps e2eOkOp (renExpr f e) = exprAllOps e2eOkOp e :=
   exprAllOps_renExpr e2eOkOp f e
 
-@[simp] private theorem ca_renComp_e2e {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} {I0 : Iface (e2eSig ℓ) T}
+@[simp] private theorem ca_renComp_e2e {ι : Type} {T : OracleSpec ι} {I0 : Iface (e2eSig ℓ) T}
     {Γ Δ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)} (f : ∀ {u}, Var Γ u → Var Δ u)
     (c : Comp (e2eOps ℓ P C K decT encT) I0 Γ t) :
     compAllOps e2eOkOp (renComp f c) = compAllOps e2eOkOp c :=
   compAllOps_renComp e2eOkOp f c
 
-@[simp] private theorem ca_wk1Comp_e2e {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} {I0 : Iface (e2eSig ℓ) T}
-    {a b : Ty (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))}
-    (c : Comp (e2eOps ℓ P C K decT encT) I0 [a] b) :
+@[simp] private theorem ca_wk1Comp_e2e {ι : Type} {T : OracleSpec ι} {I0 : Iface (e2eSig ℓ) T}
+    {a b : Ty (e2eSig ℓ)} {Γ : List (Ty (e2eSig ℓ))} (c : Comp (e2eOps ℓ P C K decT encT) I0 [a] b) :
     compAllOps e2eOkOp (wk1Comp (Γ := Γ) c) = compAllOps e2eOkOp c :=
   compAllOps_wk1Comp e2eOkOp c
 
-@[simp high] private theorem ea_sessPureOp {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {Γ : List (Ty (atomicSig ℓ Pt))} (o : AtomicPureOp)
-    (a : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (o.dom ℓ Pt)) :
-    exprAllOps sessOkOpB (sessPureOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) o a) = (pureOkOpB o && exprAllOps sessOkOpB a) := rfl
-
-@[simp high] private theorem ea_sessPtEncOp {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {Γ : List (Ty (atomicSig ℓ Pt))} (o)
-    (a : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ _) :
-    exprAllOps sessOkOpB
-      (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.sessPtEncOp
-        (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) o a) = exprAllOps sessOkOpB a := rfl
-
-@[simp high] private theorem ea_sessSymOp {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {Γ : List (Ty (atomicSig ℓ Pt))} (o : AtomicSymOp)
-    (a : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (o.dom ℓ Pt)) :
-    exprAllOps sessOkOpB (sessSymOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) o a) = exprAllOps sessOkOpB a := rfl
-
-@[simp high] private theorem ea_sessGroupOp {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {Γ : List (Ty (atomicSig ℓ Pt))} (o : AtomicGroupOp)
-    (a : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (o.dom ℓ Pt)) :
-    exprAllOps sessOkOpB
-      (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.sessGroupOp
-        (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) o a) = exprAllOps sessOkOpB a := rfl
-
-@[simp high] private theorem ea_sessPtDecOp {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {Γ : List (Ty (atomicSig ℓ Pt))} (o)
-    (a : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ _) :
-    exprAllOps sessOkOpB
-      (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.sessPtDecOp
-        (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) o a) = exprAllOps sessOkOpB a := rfl
-
-@[simp high] private theorem ea_sessCurveOp {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {Γ : List (Ty (atomicSig ℓ Pt))} (o : AtomicCurveCheckOp)
-    (a : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ _) :
-    exprAllOps sessOkOpB (sessCurveOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) o a) = exprAllOps sessOkOpB a := rfl
-
-@[simp high] private theorem ea_sessSpqrKemOp {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {Γ : List (Ty (atomicSig ℓ Pt))} (o : AtomicSpqrKemOp)
-    (a : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ (o.dom ℓ Pt)) :
-    exprAllOps sessOkOpB (sessSpqrKemOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-      (decT := decT) (lam := lam) o a) = exprAllOps sessOkOpB a := rfl
-
-private theorem liftPureOpExpr_sessOkOpB {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {Γ : List (Ty (atomicSig ℓ Pt))}
-    (p : E2EPureOp)
-    (a : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ
-      (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftTy (Pt := Pt)
-        (p.dom ℓ)))
-    (ho : e2ePureOkB p = true) (ha : exprAllOps sessOkOpB a = true) :
-    exprAllOps sessOkOpB
-      (liftPureOpExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) p a) = true := by
-  cases p <;>
-    dsimp only [e2ePureOkB, liftPureOpExpr] at ho ⊢ <;>
-    simp [pureOkOpB, compMFOpB, ho, ha]
-
-private theorem liftCurveOpExpr_sessOkOpB {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {Γ : List (Ty (atomicSig ℓ Pt))}
-    (cc : E2ECurveCheckOp)
-    (a : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ
-      (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftTy (Pt := Pt)
-        ((e2eCurveCheckOps ℓ decT encT).dom cc)))
-    (ha : exprAllOps sessOkOpB a = true) :
-    exprAllOps sessOkOpB
-      (liftCurveOpExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) cc a) = true := by
-  cases cc <;> dsimp only [liftCurveOpExpr] <;> simp [ha]
-
-private theorem liftCryptoOpExpr_sessOkOpB {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {Γ : List (Ty (atomicSig ℓ Pt))}
-    (c : E2ECryptoOp)
-    (a : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ
-      (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftTy (Pt := Pt)
-        (c.dom ℓ)))
-    (ha : exprAllOps sessOkOpB a = true) :
-    exprAllOps sessOkOpB
-      (liftCryptoOpExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) c a) = true := by
-  cases c <;>
-    dsimp only [liftCryptoOpExpr] <;>
-    simp [pureOkOpB, compMFOpB, compLitK, ha]
-
-private theorem liftOpExpr_sessOkOpB {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {Γ : List (Ty (atomicSig ℓ Pt))} :
-    (o : (e2eOps ℓ zeroPqxdhPrims C K decT encT).Op) →
-    (a : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) Γ
-      (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftTy (Pt := Pt)
-        ((e2eOps ℓ zeroPqxdhPrims C K decT encT).dom o))) →
-    e2eOkOp o = true → exprAllOps sessOkOpB a = true →
-    exprAllOps sessOkOpB
-      (liftOpExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) o a) = true
-  | .inl p, a, ho, ha => liftPureOpExpr_sessOkOpB p a ho ha
-  | .inr (.inl cc), a, _, ha => liftCurveOpExpr_sessOkOpB cc a ha
-  | .inr (.inr c), a, _, ha => liftCryptoOpExpr_sessOkOpB c a ha
-
-private theorem liftExpr_sessOkOpB {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt} :
-    ∀ {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
-      (e : Expr (e2eOps ℓ zeroPqxdhPrims C K decT encT) Γ t),
-      exprAllOps e2eOkOp e = true →
-        exprAllOps sessOkOpB
-          (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-            (decT := decT) (lam := lam) e) = true
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil =>
-    fun _ => rfl
-  | _, _, .op o a => fun h => by
-    dsimp only [exprAllOps] at h; rw [Bool.and_eq_true] at h
-    exact liftOpExpr_sessOkOpB o _ h.1 (liftExpr_sessOkOpB a h.2)
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a | _, _, .tconst a =>
-    fun h => liftExpr_sessOkOpB a h
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => fun h => by
-    dsimp only [exprAllOps] at h; rw [Bool.and_eq_true] at h
-    dsimp only [liftExpr, exprAllOps]
-    rw [liftExpr_sessOkOpB a h.1, liftExpr_sessOkOpB b h.2]; rfl
-  | _, _, .ite c a b | _, _, .caseOpt c a b | _, _, .caseSum c a b
-  | _, _, .foldrB _ c a b | _, _, .tset c a b => fun h => by
-    dsimp only [exprAllOps] at h; rw [Bool.and_eq_true, Bool.and_eq_true] at h
-    dsimp only [liftExpr, exprAllOps]
-    rw [liftExpr_sessOkOpB c h.1.1, liftExpr_sessOkOpB a h.1.2, liftExpr_sessOkOpB b h.2]; rfl
-
-private theorem liftCompEmpty_sessOkOpB {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {ι : Type} {T : OracleSpec ι} {I' : Iface (atomicSig ℓ Pt) T} :
-    ∀ {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
-      (c : Comp (e2eOps ℓ zeroPqxdhPrims C K decT encT) (emptyE2EIface I') Γ t),
-      compAllOps e2eOkOp c = true →
-        compAllOps sessOkOpB
-          (liftCompEmpty (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-            (decT := decT) (lam := lam) (I' := I') c) = true
-  | _, _, .ret e => fun h => liftExpr_sessOkOpB e h
-  | _, _, .sample s _ | _, _, .query s _ => s.elim
-  | _, _, .bind c k => fun h => by
-    dsimp only [compAllOps] at h; rw [Bool.and_eq_true] at h
-    dsimp only [liftCompEmpty, compAllOps]
-    rw [liftCompEmpty_sessOkOpB c h.1, liftCompEmpty_sessOkOpB k h.2]; rfl
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => fun h => by
-    dsimp only [compAllOps] at h; rw [Bool.and_eq_true, Bool.and_eq_true] at h
-    dsimp only [liftCompEmpty, compAllOps]
-    rw [liftExpr_sessOkOpB b h.1.1, liftCompEmpty_sessOkOpB c h.1.2,
-      liftCompEmpty_sessOkOpB d h.2]; rfl
-  | _, _, .iter _ e body | _, _, .findM _ e body | _, _, .anyM _ e body | _, _, .mapM _ e body =>
-    fun h => by
-      dsimp only [compAllOps] at h; rw [Bool.and_eq_true] at h
-      dsimp only [liftCompEmpty, compAllOps]
-      rw [liftExpr_sessOkOpB e h.1, liftCompEmpty_sessOkOpB body h.2]; rfl
-  | _, _, .consumeFirstM _ l body mk => fun h => by
-    dsimp only [compAllOps] at h; rw [Bool.and_eq_true, Bool.and_eq_true] at h
-    dsimp only [liftCompEmpty, compAllOps]
-    rw [liftExpr_sessOkOpB l h.1.1, liftCompEmpty_sessOkOpB body h.1.2,
-      liftExpr_sessOkOpB mk h.2]; rfl
-  | _, _, .foldM _ l z body => fun h => by
-    dsimp only [compAllOps] at h; rw [Bool.and_eq_true, Bool.and_eq_true] at h
-    dsimp only [liftCompEmpty, compAllOps]
-    rw [liftExpr_sessOkOpB l h.1.1, liftExpr_sessOkOpB z h.1.2,
-      liftCompEmpty_sessOkOpB body h.2]; rfl
-
-@[simp] private theorem e2eOk_spqrSendComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} (I0 : Iface (e2eSig ℓ) T) {Γ : List (Ty (e2eSig ℓ))}
+@[simp] private theorem e2eOk_spqrSendComp {ι : Type} {T : OracleSpec ι} (I0 : Iface (e2eSig ℓ) T)
+    {Γ : List (Ty (e2eSig ℓ))}
     (e : Expr (e2eOps ℓ P C K decT encT) Γ
       (.prod (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.B 32)
         Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.BV512)) :
     compAllOps e2eOkOp (spqrSendComp (ℓ := ℓ) (P := P) (C := C) (K := K)
       (decT := decT) (encT := encT) I0 e) = exprAllOps e2eOkOp e := by
   dsimp only [spqrSendComp, compAllOps]
-  change (exprAllOps e2eOkOp e && true) = exprAllOps e2eOkOp e
-  exact Bool.and_true _
+  change (exprAllOps e2eOkOp e && true) = exprAllOps e2eOkOp e; exact Bool.and_true _
 
-@[simp] private theorem e2eOk_spqrRecvComp {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} (I0 : Iface (e2eSig ℓ) T) {Γ : List (Ty (e2eSig ℓ))}
+@[simp] private theorem e2eOk_spqrRecvComp {ι : Type} {T : OracleSpec ι} (I0 : Iface (e2eSig ℓ) T)
+    {Γ : List (Ty (e2eSig ℓ))}
     (e : Expr (e2eOps ℓ P C K decT encT) Γ
       (.prod (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.B 32)
         (Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.B 32))) :
     compAllOps e2eOkOp (spqrRecvComp (ℓ := ℓ) (P := P) (C := C) (K := K)
       (decT := decT) (encT := encT) I0 e) = exprAllOps e2eOkOp e := by
   dsimp only [spqrRecvComp, compAllOps]
-  change (exprAllOps e2eOkOp e && true) = exprAllOps e2eOkOp e
-  exact Bool.and_true _
+  change (exprAllOps e2eOkOp e && true) = exprAllOps e2eOkOp e; exact Bool.and_true _
 
-private theorem e2eOk_optBytes32LitE_le {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ : List (Ty (e2eSig ℓ))} (opt : Option Bytes) (h : ∀ bs ∈ opt, bs.length ≤ 128) :
+private theorem e2eOk_optBytes32LitE_le {Γ : List (Ty (e2eSig ℓ))} (opt : Option Bytes)
+    (h : ∀ bs ∈ opt, bs.length ≤ 128) :
     exprAllOps e2eOkOp (Computational.Proofs.E2E.Dsl.DrSessionSimHooks.optBytes32LitE
       (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) (Γ := Γ) opt) = true := by
   cases opt with
   | none => rfl
   | some bs =>
     have hbs := h bs rfl
-    simp [Computational.Proofs.E2E.Dsl.DrSessionSimHooks.optBytes32LitE, e2ePureOkB, compLitK, hbs]
+    simp [Computational.Proofs.E2E.Dsl.DrSessionSimHooks.optBytes32LitE, exprAllOps, e2ePureOkB, compLitK, hbs]
 
-@[simp] private theorem e2eOk_sendAddrsE {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ : List (Ty (e2eSig ℓ))} (isB : Expr (e2eOps ℓ P C K decT encT) Γ .bool) :
+@[simp] private theorem e2eOk_sendAddrsE {Γ : List (Ty (e2eSig ℓ))}
+    (isB : Expr (e2eOps ℓ P C K decT encT) Γ .bool) :
     exprAllOps e2eOkOp (Computational.Proofs.E2E.Dsl.DrSessionSimHooks.sendAddrsE
       (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) isB) =
       exprAllOps e2eOkOp isB := by
-  dsimp only [Computational.Proofs.E2E.Dsl.DrSessionSimHooks.sendAddrsE]
-  rw [ea_ite,
-    e2eOk_optBytes32LitE_le _ (Computational.Proofs.E2E.Dsl.SmReachInvParty.serializedPartyAddresses_length_le_128 uuidTryParse .B .A),
+  dsimp only [Computational.Proofs.E2E.Dsl.DrSessionSimHooks.sendAddrsE, exprAllOps]
+  rw [e2eOk_optBytes32LitE_le _ (Computational.Proofs.E2E.Dsl.SmReachInvParty.serializedPartyAddresses_length_le_128 uuidTryParse .B .A),
     e2eOk_optBytes32LitE_le _ (Computational.Proofs.E2E.Dsl.SmReachInvParty.serializedPartyAddresses_length_le_128 uuidTryParse .A .B)]
   simp
 
-@[simp] private theorem e2eOk_expectedAddrsE {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ : List (Ty (e2eSig ℓ))} (isB : Expr (e2eOps ℓ P C K decT encT) Γ .bool) :
+@[simp] private theorem e2eOk_expectedAddrsE {Γ : List (Ty (e2eSig ℓ))}
+    (isB : Expr (e2eOps ℓ P C K decT encT) Γ .bool) :
     exprAllOps e2eOkOp (Computational.Proofs.E2E.Dsl.DrSessionSimHooks.expectedAddrsE
       (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) isB) =
       exprAllOps e2eOkOp isB := by
-  dsimp only [Computational.Proofs.E2E.Dsl.DrSessionSimHooks.expectedAddrsE]
-  rw [ea_ite,
-    e2eOk_optBytes32LitE_le _ (Computational.Proofs.E2E.Dsl.SmReachInvParty.serializedPartyAddresses_length_le_128 uuidTryParse .A .B),
+  dsimp only [Computational.Proofs.E2E.Dsl.DrSessionSimHooks.expectedAddrsE, exprAllOps]
+  rw [e2eOk_optBytes32LitE_le _ (Computational.Proofs.E2E.Dsl.SmReachInvParty.serializedPartyAddresses_length_le_128 uuidTryParse .A .B),
     e2eOk_optBytes32LitE_le _ (Computational.Proofs.E2E.Dsl.SmReachInvParty.serializedPartyAddresses_length_le_128 uuidTryParse .B .A)]
   simp
 
-@[simp] private theorem e2eOk_drSendPostE {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ : List (Ty (e2eSig ℓ))}
+@[simp] private theorem e2eOk_drSendPostE {Γ : List (Ty (e2eSig ℓ))}
     (gE mE partsE scE remIdE pqOutE) :
     exprAllOps e2eOkOp (Computational.Proofs.E2E.Dsl.DrSessionSimSend.drSendPostE
       (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) (Γ := Γ)
@@ -947,11 +429,10 @@ private theorem e2eOk_optBytes32LitE_le {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh
     Computational.Proofs.E2E.Dsl.DrSessionSimHooks.gpRcs,
     Computational.Proofs.E2E.Dsl.DrSessionSimHooks.gpMk,
     Computational.Proofs.E2E.Dsl.DrSessionSimHooks.sessionVersionEffE]
-  simp [e2ePureOkB]
+  simp [exprAllOps, e2ePureOkB]
 
-@[simp] private theorem e2eOk_drSendC {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} (I0 : Iface (e2eSig ℓ) T) {Γ : List (Ty (e2eSig ℓ))} (e) :
+@[simp] private theorem e2eOk_drSendC {ι : Type} {T : OracleSpec ι} (I0 : Iface (e2eSig ℓ) T)
+    {Γ : List (Ty (e2eSig ℓ))} (e) :
     compAllOps e2eOkOp (drSendC (spqrDslHooks ℓ P C K decT encT) I0 (Γ := Γ) e) =
       exprAllOps e2eOkOp e := by
   dsimp only [drSendC, spqrDslHooks,
@@ -961,11 +442,9 @@ private theorem e2eOk_optBytes32LitE_le {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh
     Computational.Proofs.E2E.Dsl.DrSessionSimHooks.gpRemId,
     Computational.Proofs.E2E.Dsl.DrSessionSimHooks.gpSc,
     Computational.Proofs.E2E.Dsl.DrSessionSimHooks.gpPqSt]
-  simp [e2ePureOkB]
+  simp [exprAllOps, compAllOps, e2ePureOkB]
 
-@[simp] private theorem e2eOk_drRecvFinishE {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {Γ : List (Ty (e2eSig ℓ))}
+@[simp] private theorem e2eOk_drRecvFinishE {Γ : List (Ty (e2eSig ℓ))}
     (cE partsE remIdE msgCtrE msgCtE midE consOutE pqOutE) :
     exprAllOps e2eOkOp (Computational.Proofs.E2E.Dsl.DrSessionSimRecv.drRecvFinishE
       (ℓ := ℓ) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) (Γ := Γ)
@@ -979,11 +458,10 @@ private theorem e2eOk_optBytes32LitE_le {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh
     Computational.Proofs.E2E.Dsl.DrSessionSimHooks.gpLocId,
     Computational.Proofs.E2E.Dsl.DrSessionSimHooks.gpRemId,
     Computational.Proofs.E2E.Dsl.DrSessionSimHooks.gpMk]
-  simp [e2ePureOkB]
+  simp [exprAllOps, e2ePureOkB]
 
-@[simp] private theorem e2eOk_drReceiveC {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh.Primitives}
-    {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
-    {ι : Type} {T : OracleSpec ι} (I0 : Iface (e2eSig ℓ) T) {Γ : List (Ty (e2eSig ℓ))} (e) :
+@[simp] private theorem e2eOk_drReceiveC {ι : Type} {T : OracleSpec ι} (I0 : Iface (e2eSig ℓ) T)
+    {Γ : List (Ty (e2eSig ℓ))} (e) :
     compAllOps e2eOkOp (drReceiveC (spqrDslHooks ℓ P C K decT encT) I0 (Γ := Γ) e) =
       exprAllOps e2eOkOp e := by
   dsimp only [drReceiveC, spqrDslHooks,
@@ -1010,7 +488,161 @@ private theorem e2eOk_optBytes32LitE_le {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh
     Computational.Proofs.E2E.Dsl.DrSessionSimHooks.gpSc,
     Computational.Proofs.E2E.Dsl.DrSessionSimHooks.gpRcs,
     Computational.Proofs.E2E.Dsl.DrSessionSimHooks.gpPqSt]
-  simp [e2ePureOkB]
+  simp [exprAllOps, compAllOps, e2ePureOkB]
+
+end E2EPriv
+
+section SessLiftPriv
+
+variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
+  {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
+  {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+
+local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
+
+@[simp high] private theorem ea_sessPureOp {Γ : List (Ty (atomicSig ℓ Pt))} (o : AtomicPureOp)
+    (a : Expr AOps Γ (o.dom ℓ Pt)) :
+    exprAllOps sessOkOpB (sessPureOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) o a) = (pureOkOpB o && exprAllOps sessOkOpB a) := rfl
+
+@[simp high] private theorem ea_sessPtEncOp {Γ : List (Ty (atomicSig ℓ Pt))} (o) (a : Expr AOps Γ _) :
+    exprAllOps sessOkOpB (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.sessPtEncOp
+      (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) o a) =
+      exprAllOps sessOkOpB a := rfl
+
+@[simp high] private theorem ea_sessSymOp {Γ : List (Ty (atomicSig ℓ Pt))} (o : AtomicSymOp)
+    (a : Expr AOps Γ (o.dom ℓ Pt)) :
+    exprAllOps sessOkOpB (sessSymOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) o a) = exprAllOps sessOkOpB a := rfl
+
+@[simp high] private theorem ea_sessGroupOp {Γ : List (Ty (atomicSig ℓ Pt))} (o : AtomicGroupOp)
+    (a : Expr AOps Γ (o.dom ℓ Pt)) :
+    exprAllOps sessOkOpB (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.sessGroupOp
+      (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) o a) =
+      exprAllOps sessOkOpB a := rfl
+
+@[simp high] private theorem ea_sessPtDecOp {Γ : List (Ty (atomicSig ℓ Pt))} (o) (a : Expr AOps Γ _) :
+    exprAllOps sessOkOpB (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.sessPtDecOp
+      (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) o a) =
+      exprAllOps sessOkOpB a := rfl
+
+@[simp high] private theorem ea_sessCurveOp {Γ : List (Ty (atomicSig ℓ Pt))} (o : AtomicCurveCheckOp)
+    (a : Expr AOps Γ _) :
+    exprAllOps sessOkOpB (sessCurveOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) o a) = exprAllOps sessOkOpB a := rfl
+
+@[simp high] private theorem ea_sessSpqrKemOp {Γ : List (Ty (atomicSig ℓ Pt))} (o : AtomicSpqrKemOp)
+    (a : Expr AOps Γ (o.dom ℓ Pt)) :
+    exprAllOps sessOkOpB (sessSpqrKemOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+      (decT := decT) (lam := lam) o a) = exprAllOps sessOkOpB a := rfl
+
+private theorem liftPureOpExpr_sessOkOpB {Γ : List (Ty (atomicSig ℓ Pt))}
+    (p : E2EPureOp)
+    (a : Expr AOps Γ
+      (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftTy (Pt := Pt)
+        (p.dom ℓ)))
+    (ho : e2ePureOkB p = true) (ha : exprAllOps sessOkOpB a = true) :
+    exprAllOps sessOkOpB
+      (liftPureOpExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) p a) = true := by
+  cases p <;> dsimp only [e2ePureOkB, liftPureOpExpr] at ho ⊢ <;>
+    simp [pureOkOpB, compMFOpB, ho, ha]
+
+private theorem liftCurveOpExpr_sessOkOpB {Γ : List (Ty (atomicSig ℓ Pt))}
+    (cc : E2ECurveCheckOp)
+    (a : Expr AOps Γ
+      (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftTy (Pt := Pt)
+        ((e2eCurveCheckOps ℓ decT encT).dom cc)))
+    (ha : exprAllOps sessOkOpB a = true) :
+    exprAllOps sessOkOpB
+      (liftCurveOpExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) cc a) = true := by
+  cases cc <;> dsimp only [liftCurveOpExpr] <;> simp [ha]
+
+private theorem liftCryptoOpExpr_sessOkOpB {Γ : List (Ty (atomicSig ℓ Pt))}
+    (c : E2ECryptoOp)
+    (a : Expr AOps Γ
+      (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftTy (Pt := Pt)
+        (c.dom ℓ)))
+    (ha : exprAllOps sessOkOpB a = true) :
+    exprAllOps sessOkOpB
+      (liftCryptoOpExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) c a) = true := by
+  cases c <;> dsimp only [liftCryptoOpExpr] <;>
+    simp [exprAllOps, sessOkOpB, pureOkOpB, compMFOpB, compLitK, ha] <;> exact ha
+
+private theorem liftOpExpr_sessOkOpB {Γ : List (Ty (atomicSig ℓ Pt))} :
+    (o : (e2eOps ℓ zeroPqxdhPrims C K decT encT).Op) →
+    (a : Expr AOps Γ
+      (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.liftTy (Pt := Pt)
+        ((e2eOps ℓ zeroPqxdhPrims C K decT encT).dom o))) →
+    e2eOkOp o = true → exprAllOps sessOkOpB a = true →
+    exprAllOps sessOkOpB
+      (liftOpExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) o a) = true
+  | .inl p, a, ho, ha => liftPureOpExpr_sessOkOpB p a ho ha
+  | .inr (.inl cc), a, _, ha => liftCurveOpExpr_sessOkOpB cc a ha
+  | .inr (.inr c), a, _, ha => liftCryptoOpExpr_sessOkOpB c a ha
+
+private theorem liftExpr_sessOkOpB :
+    ∀ {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
+      (e : Expr (e2eOps ℓ zeroPqxdhPrims C K decT encT) Γ t),
+      exprAllOps e2eOkOp e = true →
+        exprAllOps sessOkOpB
+          (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+            (decT := decT) (lam := lam) e) = true
+  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil =>
+    fun _ => rfl
+  | _, _, .op o a => fun h => by
+    dsimp only [exprAllOps] at h; rw [Bool.and_eq_true] at h
+    exact liftOpExpr_sessOkOpB o _ h.1 (liftExpr_sessOkOpB a h.2)
+  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
+  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a | _, _, .tconst a =>
+    fun h => liftExpr_sessOkOpB a h
+  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
+  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
+  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
+  | _, _, .letE a b => fun h => by
+    dsimp only [exprAllOps] at h; rw [Bool.and_eq_true] at h
+    dsimp only [liftExpr, exprAllOps]; rw [liftExpr_sessOkOpB a h.1, liftExpr_sessOkOpB b h.2]; rfl
+  | _, _, .ite c a b | _, _, .caseOpt c a b | _, _, .caseSum c a b
+  | _, _, .foldrB _ c a b | _, _, .tset c a b => fun h => by
+    dsimp only [exprAllOps] at h; rw [Bool.and_eq_true, Bool.and_eq_true] at h
+    dsimp only [liftExpr, exprAllOps]
+    rw [liftExpr_sessOkOpB c h.1.1, liftExpr_sessOkOpB a h.1.2, liftExpr_sessOkOpB b h.2]; rfl
+
+private theorem liftCompEmpty_sessOkOpB {ι : Type} {T : OracleSpec ι} {I' : Iface (atomicSig ℓ Pt) T} :
+    ∀ {Γ : List (Ty (e2eSig ℓ))} {t : Ty (e2eSig ℓ)}
+      (c : Comp (e2eOps ℓ zeroPqxdhPrims C K decT encT) (emptyE2EIface I') Γ t),
+      compAllOps e2eOkOp c = true →
+        compAllOps sessOkOpB
+          (liftCompEmpty (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+            (decT := decT) (lam := lam) (I' := I') c) = true
+  | _, _, .ret e => fun h => liftExpr_sessOkOpB e h
+  | _, _, .sample s _ | _, _, .query s _ => s.elim
+  | _, _, .bind c k => fun h => by
+    dsimp only [compAllOps] at h; rw [Bool.and_eq_true] at h
+    dsimp only [liftCompEmpty, compAllOps]
+    rw [liftCompEmpty_sessOkOpB c h.1, liftCompEmpty_sessOkOpB k h.2]; rfl
+  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => fun h => by
+    dsimp only [compAllOps] at h; rw [Bool.and_eq_true, Bool.and_eq_true] at h
+    dsimp only [liftCompEmpty, compAllOps]
+    rw [liftExpr_sessOkOpB b h.1.1, liftCompEmpty_sessOkOpB c h.1.2, liftCompEmpty_sessOkOpB d h.2]; rfl
+  | _, _, .iter _ e body | _, _, .findM _ e body | _, _, .anyM _ e body | _, _, .mapM _ e body =>
+    fun h => by
+      dsimp only [compAllOps] at h; rw [Bool.and_eq_true] at h
+      dsimp only [liftCompEmpty, compAllOps]
+      rw [liftExpr_sessOkOpB e h.1, liftCompEmpty_sessOkOpB body h.2]; rfl
+  | _, _, .consumeFirstM _ l body mk => fun h => by
+    dsimp only [compAllOps] at h; rw [Bool.and_eq_true, Bool.and_eq_true] at h
+    dsimp only [liftCompEmpty, compAllOps]
+    rw [liftExpr_sessOkOpB l h.1.1, liftCompEmpty_sessOkOpB body h.1.2, liftExpr_sessOkOpB mk h.2]; rfl
+  | _, _, .foldM _ l z body => fun h => by
+    dsimp only [compAllOps] at h; rw [Bool.and_eq_true, Bool.and_eq_true] at h
+    dsimp only [liftCompEmpty, compAllOps]
+    rw [liftExpr_sessOkOpB l h.1.1, liftExpr_sessOkOpB z h.1.2, liftCompEmpty_sessOkOpB body h.2]; rfl
+
+end SessLiftPriv
 
 /-- Closed `compAllOps sessOkOpB` for `spqrSendAtomicC` (reusable by SC4 / Session). -/
 @[simp] theorem compAllOps_spqrSendAtomicC {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
@@ -1021,9 +653,8 @@ private theorem e2eOk_optBytes32LitE_le {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh
     compAllOps sessOkOpB (spqrSendAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) I' (Γ := Γ) inpE) =
       exprAllOps sessOkOpB inpE := by
-  dsimp only [spqrSendAtomicC]
-  rw [ca_bind, ca_ret, compAllOps_wk1Comp,
-    liftCompEmpty_sessOkOpB _ (by simp), Bool.and_true]
+  dsimp only [spqrSendAtomicC, compAllOps]
+  rw [compAllOps_wk1Comp, liftCompEmpty_sessOkOpB _ (by simp), Bool.and_true]
 
 /-- Closed `compAllOps sessOkOpB` for `spqrRecvAtomicC` (reusable by SC4 / Session). -/
 @[simp] theorem compAllOps_spqrRecvAtomicC {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
@@ -1034,9 +665,8 @@ private theorem e2eOk_optBytes32LitE_le {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh
     compAllOps sessOkOpB (spqrRecvAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) I' (Γ := Γ) inpE) =
       exprAllOps sessOkOpB inpE := by
-  dsimp only [spqrRecvAtomicC]
-  rw [ca_bind, ca_ret, compAllOps_wk1Comp,
-    liftCompEmpty_sessOkOpB _ (by simp), Bool.and_true]
+  dsimp only [spqrRecvAtomicC, compAllOps]
+  rw [compAllOps_wk1Comp, liftCompEmpty_sessOkOpB _ (by simp), Bool.and_true]
 
 /-- Closed `compAllOps sessOkOpB` for `drSendAtomicC` (reusable by SC4 / Session). -/
 @[simp] theorem compAllOps_drSendAtomicC {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
@@ -1047,9 +677,8 @@ private theorem e2eOk_optBytes32LitE_le {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh
     compAllOps sessOkOpB (drSendAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) I' (Γ := Γ) inpE) =
       exprAllOps sessOkOpB inpE := by
-  dsimp only [drSendAtomicC]
-  rw [ca_bind, ca_ret, compAllOps_wk1Comp,
-    liftCompEmpty_sessOkOpB _ (by simp), Bool.and_true]
+  dsimp only [drSendAtomicC, compAllOps]
+  rw [compAllOps_wk1Comp, liftCompEmpty_sessOkOpB _ (by simp), Bool.and_true]
 
 /-- Closed `compAllOps sessOkOpB` for `drReceiveAtomicC` (reusable by SC4 / Session). -/
 @[simp] theorem compAllOps_drReceiveAtomicC {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
@@ -1060,20 +689,18 @@ private theorem e2eOk_optBytes32LitE_le {ℓ : ℕ} {Pt : Type} {P : SignalPqxdh
     compAllOps sessOkOpB (drReceiveAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) I' (Γ := Γ) inpE) =
       exprAllOps sessOkOpB inpE := by
-  dsimp only [drReceiveAtomicC]
-  rw [ca_bind, ca_ret, compAllOps_wk1Comp,
-    liftCompEmpty_sessOkOpB _ (by simp), Bool.and_true]
+  dsimp only [drReceiveAtomicC, compAllOps]
+  rw [compAllOps_wk1Comp, liftCompEmpty_sessOkOpB _ (by simp), Bool.and_true]
 
 end E2EBridge
 end BoolOpReflection
-
 
 /-! ## 3. `simFig8` and `simDeliverForge` Step `CompOps` and `RedGenOK1` Closers -/
 
 section SimStepOps
 
 open Computational.Proofs.WordRAM.Compile.Auto.AstMetric
-  (AstCostSpec astExprM astCompM badOpSpec exprOps_of_badOp_zero compOps_of_badOp_zero)
+  (AstCostSpec astExprM astCompM badOpSpec compOps_of_badOp_zero)
 
 variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
   {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
@@ -1082,7 +709,6 @@ variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
 local notation "ASig" => atomicSig ℓ Pt
 local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
 
-open Computational.Proofs.Game.PromotedCostedReds.SimFig8State (eLet)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted (simFig8HaltedRawStepC)
 open Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedBase (dfStepHaltedC)
 open Computational.Proofs.Game.PromotedCostedReds.SimFig8Crypto (serializedPartyAddresses_len_le_36)
@@ -1097,11 +723,10 @@ private theorem ast_cryptoOptBytesLitE_le {ι : Type} {T : OracleSpec ι} {I : I
   rcases a? with _ | v
   · exact Nat.le_refl 0
   · have hv := ha v rfl
-    have h128 : decide (v.length ≤ 128) = true := decide_eq_true (by omega)
     dsimp only [Computational.Proofs.Game.PromotedCostedReds.SimFig8Crypto.optBytesLitE,
       Computational.Proofs.Game.PromotedCostedReds.SimFig8State.sOpPure, astExprM, badOpSpec,
       sessOkOpB, pureOkOpB, compMFOpB, compLitK]
-    simp [h128]
+    simp [decide_eq_true (by omega : v.length ≤ 128)]
 
 omit [SampleableType Pt] in
 private theorem ast_snapOptBytesLitE_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
@@ -1113,11 +738,10 @@ private theorem ast_snapOptBytesLitE_le {ι : Type} {T : OracleSpec ι} {I : Ifa
   rcases a? with _ | v
   · exact Nat.le_refl 0
   · have hv := ha v rfl
-    have h128 : decide (v.length ≤ 128) = true := decide_eq_true (by omega)
     dsimp only [Computational.Proofs.Game.PromotedCostedReds.SimFig8WireSnap.optBytesLitE,
       Computational.Proofs.Game.PromotedCostedReds.SimFig8State.sOpPure, astExprM, badOpSpec,
       sessOkOpB, pureOkOpB, compMFOpB, compLitK]
-    simp [h128]
+    simp [decide_eq_true (by omega : v.length ≤ 128)]
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem astExprM_renExpr_local {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
@@ -1221,8 +845,7 @@ private theorem astExprM_badOp_congrI {S : Sig} {O : Ops S} {ι₁ ι₂ : Type}
     ∀ {Γ t} (e : Expr O Γ t), astExprM (badOpSpec I₁ p) e = astExprM (badOpSpec I₂ p) e
   | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
   | _, _, .op _ a => by
-      dsimp only [astExprM]
-      exact congrArg _ (astExprM_badOp_congrI (I₁ := I₁) (I₂ := I₂) p a)
+      dsimp only [astExprM]; exact congrArg _ (astExprM_badOp_congrI (I₁ := I₁) (I₂ := I₂) p a)
   | _, _, .not a | _, _, .fst a | _, _, .snd a | _, _, .inl a | _, _, .inr a
   | _, _, .some a | _, _, .len a | _, _, .tconst a | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a => by
       dsimp only [astExprM]; rw [astExprM_badOp_congrI (I₁ := I₁) (I₂ := I₂) p a]; rfl
@@ -1230,13 +853,11 @@ private theorem astExprM_badOp_congrI {S : Sig} {O : Ops S} {ι₁ ι₂ : Type}
   | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .tget a b | _, _, .letE a b
   | _, _, .appendL _ a b | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b => by
       dsimp only [astExprM]
-      rw [astExprM_badOp_congrI (I₁ := I₁) (I₂ := I₂) p a,
-        astExprM_badOp_congrI (I₁ := I₁) (I₂ := I₂) p b]; rfl
+      rw [astExprM_badOp_congrI (I₁ := I₁) (I₂ := I₂) p a, astExprM_badOp_congrI (I₁ := I₁) (I₂ := I₂) p b]; rfl
   | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .tset a b c
   | _, _, .foldrB _ a b c => by
       dsimp only [astExprM]
-      rw [astExprM_badOp_congrI (I₁ := I₁) (I₂ := I₂) p a,
-        astExprM_badOp_congrI (I₁ := I₁) (I₂ := I₂) p b,
+      rw [astExprM_badOp_congrI (I₁ := I₁) (I₂ := I₂) p a, astExprM_badOp_congrI (I₁ := I₁) (I₂ := I₂) p b,
         astExprM_badOp_congrI (I₁ := I₁) (I₂ := I₂) p c]; rfl
 
 private theorem astCompM_liftCoinToFig8C_badOp :
@@ -1275,11 +896,9 @@ private theorem badOp_pbytesLit_idKey {ι : Type} {T : OracleSpec ι} (I : Iface
     (ik : IdentityKey) :
     (badOpSpec (O := AOps) I sessOkOpB).cOp
       (Sum.inl (Sum.inl (Sum.inl (Sum.inl
-        (AtomicPureOp.pbytesLit 32 (CryptoVerification.E2E.toU8 ik.publicKey.bytes.toList)))))) ≤ 0 := by
-  have hlen : (CryptoVerification.E2E.toU8 ik.publicKey.bytes.toList).length = 32 := by
-    simp [CryptoVerification.E2E.toU8]
-  dsimp only [badOpSpec, sessOkOpB, pureOkOpB, compMFOpB, compLitK]
-  simp [hlen]
+        (AtomicPureOp.pbytesLit 32 (toU8 ik.publicKey.bytes.toList)))))) ≤ 0 := by
+  have hlen : (toU8 ik.publicKey.bytes.toList).length = 32 := by simp [toU8]
+  dsimp only [badOpSpec, sessOkOpB, pureOkOpB, compMFOpB, compLitK]; simp [hlen]
 
 omit [SampleableType Pt] in
 private theorem ast_idKeyAtomLitE_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
@@ -1288,12 +907,44 @@ private theorem ast_idKeyAtomLitE_le {ι : Type} {T : OracleSpec ι} {I : Iface 
       (Computational.Proofs.Game.PromotedCostedReds.SimFig8State.idKeyAtomLitE
         (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
         (Γ := Γ) ik) ≤ 0 := by
-  have hlen : (CryptoVerification.E2E.toU8 ik.publicKey.bytes.toList).length = 32 := by
-    simp [CryptoVerification.E2E.toU8]
+  have hlen : (toU8 ik.publicKey.bytes.toList).length = 32 := by simp [toU8]
   dsimp only [Computational.Proofs.Game.PromotedCostedReds.SimFig8State.idKeyAtomLitE,
     Computational.Proofs.Game.PromotedCostedReds.SimFig8State.sOpPure, astExprM, badOpSpec,
     sessOkOpB, pureOkOpB, compMFOpB, compLitK]
   simp [hlen]
+
+local macro "setup_sess_ast_hyps " I:term ", " idA:ident ", " idB:ident : tactic =>
+  `(tactic| (
+    have hRE1 := fun {Γ Δ : List (Ty ASig)} {t : Ty ASig} (f : ∀ {u}, Var Γ u → Var Δ u) (e : Expr AOps Γ t) =>
+      astExprM_renExpr_local (badOpSpec (O := AOps) $I sessOkOpB) f e
+    have hRC1 := fun {Γ Δ : List (Ty ASig)} {t : Ty ASig} (f : ∀ {u}, Var Γ u → Var Δ u) (c : Comp AOps $I Γ t) =>
+      astCompM_renComp_local (badOpSpec (O := AOps) $I sessOkOpB) f c
+    have hLF := fun {Γ : List (Ty ASig)} {t : Ty ASig} (e : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ t) =>
+      astExprM_liftFig8Expr_badOp (I := $I) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) e
+    have hIdA := badOp_pbytesLit_idKey (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) $I $idA
+    have hIdB := badOp_pbytesLit_idKey (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) $I $idB
+    have hIdAE := fun {Γ : List (Ty ASig)} (ik : IdentityKey) =>
+      ast_idKeyAtomLitE_le (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := $I) (Γ := Γ) ik
+    have hcAB := fun {Γ : List (Ty ASig)} =>
+      ast_cryptoOptBytesLitE_le (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := $I) (Γ := Γ)
+        (paramsV1 C K $idA $idB).addrAB (serializedPartyAddresses_len_le_36 .A .B)
+    have hcBA := fun {Γ : List (Ty ASig)} =>
+      ast_cryptoOptBytesLitE_le (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := $I) (Γ := Γ)
+        (paramsV1 C K $idA $idB).addrBA (serializedPartyAddresses_len_le_36 .B .A)
+    have hsAB := fun {Γ : List (Ty ASig)} =>
+      ast_snapOptBytesLitE_le (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := $I) (Γ := Γ)
+        (paramsV1 C K $idA $idB).addrAB (serializedPartyAddresses_len_le_36 .A .B)
+    have hsBA := fun {Γ : List (Ty ASig)} =>
+      ast_snapOptBytesLitE_le (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
+        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := $I) (Γ := Γ)
+        (paramsV1 C K $idA $idB).addrBA (serializedPartyAddresses_len_le_36 .B .A)))
 
 set_option maxRecDepth 4096 in
 set_option maxHeartbeats 1600000 in
@@ -1306,47 +957,15 @@ theorem compAllOps_simFig8HaltedRawStepC (idA idB : IdentityKey) (qep q : ℕ) :
         Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSame.simFig8FwdHookSpec,
         Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvSame.simFig8RecvSameSpec,
         Computational.Proofs.Game.PromotedCostedReds.SimFig8StepRecvNew.simFig8RecvNewSpec_of_fwd]
-      have hRE1 := fun {Γ Δ : List (Ty ASig)} {t : Ty ASig} (f : ∀ {u}, Var Γ u → Var Δ u) (e : Expr AOps Γ t) =>
-        astExprM_renExpr_local (badOpSpec (O := AOps) (fig8SmIface ℓ Pt) sessOkOpB) f e
-      have hRC1 := fun {Γ Δ : List (Ty ASig)} {t : Ty ASig} (f : ∀ {u}, Var Γ u → Var Δ u) (c : Comp AOps (fig8SmIface ℓ Pt) Γ t) =>
-        astCompM_renComp_local (badOpSpec (O := AOps) (fig8SmIface ℓ Pt) sessOkOpB) f c
+      setup_sess_ast_hyps (fig8SmIface ℓ Pt), idA, idB
       have hRE2 := fun {Γ Δ : List (Ty ASig)} {t : Ty ASig} (f : ∀ {u}, Var Γ u → Var Δ u) (e : Expr AOps Γ t) =>
         astExprM_renExpr_local (badOpSpec (O := AOps) (ReductionDsl.coinOnlyIface ℓ Pt) sessOkOpB) f e
-      have hRC2 := fun {Γ Δ : List (Ty ASig)} {t : Ty ASig} (f : ∀ {u}, Var Γ u → Var Δ u) (c : Comp AOps (ReductionDsl.coinOnlyIface ℓ Pt) Γ t) =>
+      have hRC2 := fun {Γ Δ : List (Ty ASig)} {t : Ty ASig} (f : ∀ {u}, Var Γ u → Var Δ u)
+          (c : Comp AOps (ReductionDsl.coinOnlyIface ℓ Pt) Γ t) =>
         astCompM_renComp_local (badOpSpec (O := AOps) (ReductionDsl.coinOnlyIface ℓ Pt) sessOkOpB) f c
-      have hLF := fun {Γ : List (Ty ASig)} {t : Ty ASig} (e : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ t) =>
-        astExprM_liftFig8Expr_badOp (I := fig8SmIface ℓ Pt) (C := C) (K := K) (Dh := Dh)
-          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) e
       have hLC := fun {Γ : List (Ty ASig)} {t : Ty ASig} (c : Comp AOps (ReductionDsl.coinOnlyIface ℓ Pt) Γ t) =>
         astCompM_liftCoinToFig8C_badOp (C := C) (K := K) (Dh := Dh)
           (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) c
-      have hIdA := badOp_pbytesLit_idKey (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (fig8SmIface ℓ Pt) idA
-      have hIdB := badOp_pbytesLit_idKey (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (fig8SmIface ℓ Pt) idB
-      have hIdAE := fun {Γ : List (Ty ASig)} (ik : IdentityKey) =>
-        ast_idKeyAtomLitE_le (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
-          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := fig8SmIface ℓ Pt) (Γ := Γ) ik
-      have hcAB := fun {Γ : List (Ty ASig)} =>
-        ast_cryptoOptBytesLitE_le (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
-          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-          (I := fig8SmIface ℓ Pt)
-          (Γ := Γ) (paramsV1 C K idA idB).addrAB (serializedPartyAddresses_len_le_36 .A .B)
-      have hcBA := fun {Γ : List (Ty ASig)} =>
-        ast_cryptoOptBytesLitE_le (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
-          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-          (I := fig8SmIface ℓ Pt)
-          (Γ := Γ) (paramsV1 C K idA idB).addrBA (serializedPartyAddresses_len_le_36 .B .A)
-      have hsAB := fun {Γ : List (Ty ASig)} =>
-        ast_snapOptBytesLitE_le (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
-          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-          (I := fig8SmIface ℓ Pt)
-          (Γ := Γ) (paramsV1 C K idA idB).addrAB (serializedPartyAddresses_len_le_36 .A .B)
-      have hsBA := fun {Γ : List (Ty ASig)} =>
-        ast_snapOptBytesLitE_le (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
-          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-          (I := fig8SmIface ℓ Pt)
-          (Γ := Γ) (paramsV1 C K idA idB).addrBA (serializedPartyAddresses_len_le_36 .B .A)
       auto_ast
 
 set_option maxRecDepth 4096 in
@@ -1358,40 +977,7 @@ theorem compAllOps_dfStepHaltedC (idA idB : IdentityKey) (qep q : ℕ) :
     compOps_of_badOp_zero sessOkOpB _ <| by
       dsimp only [dfStepHaltedC,
         Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeStepSendCorr.simDeliverForgeSendCorrSpec]
-      have hRE1 := fun {Γ Δ : List (Ty ASig)} {t : Ty ASig} (f : ∀ {u}, Var Γ u → Var Δ u) (e : Expr AOps Γ t) =>
-        astExprM_renExpr_local (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) f e
-      have hRC1 := fun {Γ Δ : List (Ty ASig)} {t : Ty ASig} (f : ∀ {u}, Var Γ u → Var Δ u) (c : Comp AOps (fig8SmIfaceDF ℓ Pt) Γ t) =>
-        astCompM_renComp_local (badOpSpec (O := AOps) (fig8SmIfaceDF ℓ Pt) sessOkOpB) f c
-      have hLF := fun {Γ : List (Ty ASig)} {t : Ty ASig} (e : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ t) =>
-        astExprM_liftFig8Expr_badOp (I := fig8SmIfaceDF ℓ Pt) (C := C) (K := K) (Dh := Dh)
-          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) e
-      have hIdA := badOp_pbytesLit_idKey (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (fig8SmIfaceDF ℓ Pt) idA
-      have hIdB := badOp_pbytesLit_idKey (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (fig8SmIfaceDF ℓ Pt) idB
-      have hIdAE := fun {Γ : List (Ty ASig)} (ik : IdentityKey) =>
-        ast_idKeyAtomLitE_le (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
-          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I := fig8SmIfaceDF ℓ Pt) (Γ := Γ) ik
-      have hcAB := fun {Γ : List (Ty ASig)} =>
-        ast_cryptoOptBytesLitE_le (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
-          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-          (I := fig8SmIfaceDF ℓ Pt)
-          (Γ := Γ) (paramsV1 C K idA idB).addrAB (serializedPartyAddresses_len_le_36 .A .B)
-      have hcBA := fun {Γ : List (Ty ASig)} =>
-        ast_cryptoOptBytesLitE_le (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
-          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-          (I := fig8SmIfaceDF ℓ Pt)
-          (Γ := Γ) (paramsV1 C K idA idB).addrBA (serializedPartyAddresses_len_le_36 .B .A)
-      have hsAB := fun {Γ : List (Ty ASig)} =>
-        ast_snapOptBytesLitE_le (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
-          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-          (I := fig8SmIfaceDF ℓ Pt)
-          (Γ := Γ) (paramsV1 C K idA idB).addrAB (serializedPartyAddresses_len_le_36 .A .B)
-      have hsBA := fun {Γ : List (Ty ASig)} =>
-        ast_snapOptBytesLitE_le (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (Dh := Dh)
-          (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-          (I := fig8SmIfaceDF ℓ Pt)
-          (Γ := Γ) (paramsV1 C K idA idB).addrBA (serializedPartyAddresses_len_le_36 .B .A)
+      setup_sess_ast_hyps (fig8SmIfaceDF ℓ Pt), idA, idB
       auto_ast
 
 /-! ### Top-level `RedOps` & `RedGenOK1` closers on `v1SessionRedsHaltedClamped` -/
@@ -1410,20 +996,8 @@ theorem v1SessionRedsHaltedClamped_simFig8_redOps_spqrSplit
   split_ifs with hℓ
   · exact ⟨compOps_of_badOp_zero sessOkOpB _ (by auto_ast),
       (compAllOps_eq_true_iff sessOkOpB _).1
-        (compAllOps_simFig8HaltedRawStepC idA idB (min qep (q + 4)) q),
-      trivial⟩
+        (compAllOps_simFig8HaltedRawStepC idA idB (min qep (q + 4)) q), trivial⟩
   · exact ⟨⟨trivial, trivial⟩, ⟨⟨trivial, trivial, trivial⟩, trivial⟩, trivial⟩
-
-omit [DecidableEq Pt] [Zero Pt] in
-@[simp high] private theorem ca_atomicDraw256 {O' : Ops ASig} (p : O'.Op → Bool)
-    {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
-    (h : I.smp = ReductionDsl.atomicSamplers ℓ Pt) {Γ : List (Ty ASig)} :
-    compAllOps p (Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge.atomicDraw256
-      (O := O') (I := I) h (Γ := Γ)) = true := by
-  rcases I with ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, smp⟩
-  dsimp only at h
-  subst h
-  rfl
 
 /-- **Unconditional `RedOps sessOkOpB` on `R.simDeliverForge`**
 (`sessUnliftedOpB` + `.spqrStateSplit`). -/
@@ -1440,8 +1014,7 @@ theorem v1SessionRedsHaltedClamped_simDeliverForge_redOps_spqrSplit
   split_ifs with hℓ
   · exact ⟨compOps_of_badOp_zero sessOkOpB _ (by auto_ast),
       (compAllOps_eq_true_iff sessOkOpB _).1
-        (compAllOps_dfStepHaltedC idA idB (min qep (q + 4)) q),
-      trivial⟩
+        (compAllOps_dfStepHaltedC idA idB (min qep (q + 4)) q), trivial⟩
   · exact ⟨⟨trivial, trivial⟩, ⟨⟨trivial, trivial, trivial⟩, trivial⟩, trivial⟩
 
 /-- Macro-free `ExtCode` on `atomicSessionOps` extending `compMFTbl ℓ Pt w` by `extraTbl`
@@ -1473,13 +1046,7 @@ private theorem compOps_dropSamplePtC_local {O' : Ops (atomicSig ℓ Pt)}
       CompOps P c → CompOps P (dropSamplePtC c h)
   | _, _, .ret _, _, hc | _, _, .query _ _, _, hc => hc
   | _, _, .sample s _, h, hc => by
-      rcases s with _ | _ | (_ | _ | _ | _)
-      · exact hc
-      · exact hc
-      · exact hc
-      · exact hc
-      · exact hc
-      · exact nomatch h
+      rcases s with _ | _ | (_ | _ | _ | _) <;> first | exact hc | exact nomatch h
   | _, _, .bind c k, h, hc => by
       simp only [noSamp, Bool.and_eq_true] at h
       exact ⟨compOps_dropSamplePtC_local P c h.1 hc.1, compOps_dropSamplePtC_local P k h.2 hc.2⟩
@@ -1507,14 +1074,12 @@ theorem reSamp_liftSessBaseRed_redOps_spqrSplit {ιW : Type} {W : OracleSpec ιW
       (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I R)) := by
   let P_pure : (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).Op → Prop :=
     sessLiftOpPred (fun o => pureOkOpB o = true)
-  have hPost : TblPostOps P_pure (sessTblL ℓ Pt W C K Dh encPt encT decT lam) := by
-    intro o ho
+  have hPost : TblPostOps P_pure (sessTblL ℓ Pt W C K Dh encPt encT decT lam) := fun o ho => by
     rcases o with (((p | (⟨⟩ | o)) | o) | (⟨⟩ | (_ | _))) | o
     · exact nomatch ho
     all_goals trivial
   have hOr : ∀ o, sessOkOpB o = true →
-      (sessTblL ℓ Pt W C K Dh encPt encT decT lam o).isSome = true ∨ P_pure o := by
-    intro o hQ
+      (sessTblL ℓ Pt W C K Dh encPt encT decT lam o).isSome = true ∨ P_pure o := fun o hQ => by
     rcases o with (((p | (⟨⟩ | _)) | _) | (⟨⟩ | (_ | _))) | _
     · exact Or.inr hQ
     all_goals exact Or.inl rfl
@@ -1549,24 +1114,18 @@ theorem compileExpr_sessSpqrExtCode_ok [BitCodec Pt]
       (exprReq (sessSpqrExtCode C K Dh encPt encT decT lam w extraTbl) e)
       (exprExtra (sessSpqrExtCode C K Dh encPt encT decT lam w extraTbl) e) e := by
   have hCovers : ∀ o : AtomicPureOp, pureOkOpB o = true →
-      ((compMFTbl ℓ Pt w).orElse extraTbl).Covers o := by
-    intro o hp
+      ((compMFTbl ℓ Pt w).orElse extraTbl).Covers o := fun o hp => by
     by_cases hs : o = .spqrStateSplit
-    · subst hs
-      exact InlineTbl.orElse_covers (Or.inr hCov)
-    · have hMF : compMFOpB o = true := by
-        cases o <;> first | exact absurd rfl hs | exact hp
+    · subst hs; exact InlineTbl.orElse_covers (Or.inr hCov)
+    · have hMF : compMFOpB o = true := by cases o <;> first | exact absurd rfl hs | exact hp
       exact InlineTbl.orElse_covers (Or.inl (compMFOpB_covers ℓ Pt w hw64 o hMF))
   have hInline := inlineE_extOKOn ((compMFTbl ℓ Pt w).orElse extraTbl) hB
     (InlineTbl.orElse_OK (compMFTbl_OK ℓ Pt w B hw64) hOK) (M := M)
   have hExt : ExtOKOn (fun o => pureOkOpB o = true) w M (@sEnc (atomicSig ℓ Pt) _) B
       (inlineE ((compMFTbl ℓ Pt w).orElse extraTbl)) :=
-    { findB_ok := hInline.findB_ok
-      anyB_ok := hInline.anyB_ok
-      mapB_ok := hInline.mapB_ok
-      foldrB_ok := hInline.foldrB_ok
-      op_ok := fun o a ga la ra Xa hp ha =>
-        hInline.op_ok o a ga la ra Xa (hCovers o hp) ha }
+    { findB_ok := hInline.findB_ok, anyB_ok := hInline.anyB_ok,
+      mapB_ok := hInline.mapB_ok, foldrB_ok := hInline.foldrB_ok,
+      op_ok := fun o a ga la ra Xa hp ha => hInline.op_ok o a ga la ra Xa (hCovers o hp) ha }
   rw [← sEnc_eq_aEnc ℓ Pt]
   exact compileExpr_sessLiftExtCode_genOK _
     (fun e₀ he₀ => compileExpr_okOn _ hExt hB hw e₀ he₀) e he
@@ -1606,19 +1165,15 @@ theorem sessRedGenOK1_spqrExtCode [BitCodec Pt] {w : ℕ}
       (reSampEC f (sessBaseExtCodeC w hw0 qc))
       (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I R)) := by
   intro hw0 f J_re BR
-  let _ := BR.domCodec
-  let _ := BR.pairCodec
+  let _ := BR.domCodec; let _ := BR.pairCodec
   have hAllU : ∀ {S' : Sig} {O' : Ops S'} {ι' : Type} {T' : OracleSpec ι'} {I' : Iface S' T'}
       {Γ' : List (Ty S')} {t' : Ty S'} (cm : Comp O' I' Γ' t'),
-      QueriesIn (fun _ : I'.Tag => True) cm := by
-    intro _ _ _ _ _ _ _ cm
+      QueriesIn (fun _ : I'.Tag => True) cm := fun cm => by
     induction cm with
     | ret _ | sample _ _ | query _ _ => trivial
-    | bind _ _ ih1 ih2 => exact ⟨ih1, ih2⟩
-    | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 => exact ⟨ih1, ih2⟩
+    | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 => exact ⟨ih1, ih2⟩
     | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
-    | foldM _ _ _ _ ih => exact ih
-    | consumeFirstM _ _ _ _ ih => exact ih
+    | foldM _ _ _ _ ih | consumeFirstM _ _ _ _ ih => exact ih
   rw [reSampEC_sessBaseExtCodeC_eq w hw0 qc]
   exact gen_of_asmOn_exprOn
     (sessSpqrExtCode C K Dh encPt encT decT lam w extraTbl)

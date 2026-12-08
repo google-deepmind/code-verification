@@ -406,7 +406,11 @@ open _root_.SignalPqxdh.LegacyCosted (B)
   bindV (.queryPrimC .chainKdfNext (.snd (.fst (v rkOut)))) fun ck11 =>
   bindV (.queryPrimC (.spqrInitSend 32 authMaxWireLen)
       (.pair (.snd (.snd (.fst (v dr)))) (v spqrCoins))) fun sp? =>
-  caseOptV (v sp?) (.ret (.pair aNone (.pair (v sim) (v saux)))) fun sp =>
+  caseOptV (v sp?)
+    (.ret (.pair aNone (.pair
+      (fsUpd (v sim) (fgL := .fst (.snd (v dr))) (rootL := .fst (.snd (v rkOut))))
+      (.pair (.fst (.snd (.snd (v dr))))
+        (.pair (.snd (.snd (.snd (v dr)))) (.snd (.snd (v rkOut)))))))) fun sp =>
   bindV (.queryPrimC (.deriveMsgKeys 32) (.pair (v mkSeed) (.fst (.snd (v sp))))) fun mk =>
   letV (firstMsgADE (peIkAPk (.snd (v uE))) (buIkB (v bu)) (v ephPk) (.snd (.snd (v sp))))
     fun ad =>
@@ -496,12 +500,20 @@ open _root_.SignalPqxdh.LegacyCosted (B)
   bindV (.queryPrimC .chainKdfNext (.snd (.fst (v rkOut)))) fun ck11 =>
   bindV (.queryPrimC (.spqrInitRecv 32 authMaxWireLen) (.pair (.snd (.snd (.fst (v dkL)))) (pmPqMsg (v msg))))
     fun sp? =>
-  caseOptV (v sp?) (.ret (.pair aNone (.pair (v sim) (v saux)))) fun sp =>
+  caseOptV (v sp?)
+    (.ret (.pair aNone (.pair
+      (fsUpd (v sim) (fgL := .fst (.snd (v dkL))) (rootL := .fst (.snd (v rkOut))))
+      (.pair (.fst (.snd (.snd (v dkL))))
+        (.pair (.snd (.snd (.snd (v dkL)))) (.snd (.snd (v rkOut)))))))) fun sp =>
   bindV (.queryPrimC (.deriveMsgKeys 32) (.pair (v mkSeed) (.snd (v sp)))) fun mk =>
   bindV (.queryPrimC (.aeadDec 8318 authMaxWireLen authMaxWireLen) (.pair (v mk)
       (.pair (firstMsgADE (hdIkAPk (v hdr)) (peIkAPk (v kE'))
       (pmEphAPk (v msg)) (pmPqMsg (v msg))) (pmAeadCt (v msg))))) fun pt? =>
-  caseOptV (v pt?) (.ret (.pair aNone (.pair (v sim) (v saux)))) fun pt =>
+  caseOptV (v pt?)
+    (.ret (.pair aNone (.pair
+      (fsUpd (v sim) (fgL := .fst (.snd (v dkL))) (rootL := .fst (.snd (v rkOut))))
+      (.pair (.fst (.snd (.snd (v dkL))))
+        (.pair (.snd (.snd (.snd (v dkL)))) (.snd (.snd (v rkOut)))))))) fun pt =>
   bindV (Comp.liftChal (C := gapDhDdhOracle) (findHonestC S F.K_on st (hdIkAPk (v hdr)))) fun snd? =>
   letV (if opk then
       stUpd (v st)

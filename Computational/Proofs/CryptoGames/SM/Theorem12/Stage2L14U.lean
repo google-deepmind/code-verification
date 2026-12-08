@@ -636,65 +636,16 @@ private theorem runEM_deliverE_syncU (maxSkip : ℕ) (cfg : Config M)
       runEM (PRFPRNG.oracleImpl prng)
         (deliverE (hooksPRNG cka prng fs ⟨false, tL, tStar⟩) maxSkip cfg q) (esR, ps) =
         pure (out, sR') ∧
-      SyncU prng Δcka tL tStar sL' sR' := by
-  rcases q with ⟨P, c⟩
-  have habL : esL.abort = false := hs.1.1
-  have habR : esR.abort = false := hs.1.2.1
-  have he : eraseSt esL.g = eraseSt esR.g := hs.1.2.2.1
-  have hinv : GameInv esL.g := hs.1.2.2.2.1
-  have hwin : esR.g.win = esL.g.win := (eraseSt_win he).symm
-  have htr_eq : esR.g.inTransit P.other c = esL.g.inTransit P.other c :=
-    (eraseSt_inTransit he P.other c).symm
-  unfold deliverE
-  dsimp only
-  rw [runEM_bind, runEM_get, runEM_bind, runEM_get]
-  simp only [pure_bind]
-  rw [habL, habR, hwin]
-  by_cases hw : (false || esL.g.win) = true
-  · refine ⟨none, (esL, cs), (esR, ps), ?_, ?_, hs⟩ <;> simp [hw, runEM_pure]
-  · simp only [hw, Bool.false_eq_true, ↓reduceIte]
-    rw [htr_eq]
-    cases htr : esL.g.inTransit P.other c with
-    | none =>
-      refine ⟨none, (esL, cs), (esR, ps), ?_, ?_, hs⟩ <;> simp [runEM_pure]
-    | some r =>
-      dsimp only
-      have hmust_eq : esR.g.mustBeCorrect maxSkip P r = esL.g.mustBeCorrect maxSkip P r :=
-        (eraseSt_mustBeCorrect he maxSkip P r).symm
-      rw [runEM_bind, runEM_liftH, runEM_bind, runEM_liftH]
-      rcases runHM_vRecv_syncU cka prng fs Δcka tL tStar P c (some r) esL cs esR ps hs with
-        ⟨hL, hR⟩ | ⟨st'L, st'R, i, m, hL, hR, hstep⟩
-      · rw [hL, hR]
-        simp only [map_pure, pure_bind]
-        rw [hmust_eq]
-        by_cases hmust : (cfg.deliverWin && esL.g.mustBeCorrect maxSkip P r) = true
-        · refine ⟨some .rejected, ({ esL with g := { esL.g with win := true } }, cs),
-            ({ esR with g := { esR.g with win := true } }, ps), ?_, ?_, hs.set_win⟩ <;>
-            simp [hmust, runEM_map_modify]
-        · refine ⟨some .rejected, (esL, cs), (esR, ps), ?_, ?_, hs⟩ <;>
-            simp [hmust, runEM_pure]
-      · rw [hL, hR]
-        simp only [map_pure, pure_bind]
-        have hr_ep : r.pos.epoch = c.1.1 := hinv.inTransit_epoch htr
-        have hstep' : RecvStep cka Δcka tL tStar (projL esL) (patchES prng tStar esL esR)
-            cs P r.pos.epoch st'L st'R := hr_ep ▸ hstep
-        rcases runEM_commitE_syncU cka prng fs Δcka tL tStar P r.pos st'L st'R esL cs esR ps hs hstep' with
-          ⟨g'L, g'R, cs', hcommL, hcommR, hs'⟩
-        rw [runEM_bind, hcommL, runEM_bind, hcommR]
-        simp only [pure_bind]
-        rw [hmust_eq]
-        have hchall_eq : esR.g.chall = esL.g.chall := (eraseSt_chall he).symm
-        rw [hchall_eq]
-        set bad := (cfg.deliverWin && esL.g.mustBeCorrect maxSkip P r) &&
-          !(decide ((c.1.1, i, m) = (r.pos.epoch, r.pos.idx, r.msg)))
-        by_cases hbad : bad = true
-        · refine ⟨some (.accepted c.1.1 i (if esL.g.chall.contains r.pos then none else some m)),
-            ({ esL with g := { g'L with win := true } }, cs'),
-            ({ esR with g := { g'R with win := true } }, ps), ?_, ?_, hs'.set_win⟩ <;>
-            simp [bad, hbad, runEM_map_modify]
-        · refine ⟨some (.accepted c.1.1 i (if esL.g.chall.contains r.pos then none else some m)),
-            ({ esL with g := g'L }, cs'), ({ esR with g := g'R }, ps), ?_, ?_, hs'⟩ <;>
-            simp [bad, hbad, runEM_map_modify]
+      SyncU prng Δcka tL tStar sL' sR' :=
+  runEM_deliverE_gen
+    (RStep := fun eL eR c P t sL sR => RecvStep cka Δcka tL tStar (projL eL) (patchES prng tStar eL eR) c P t sL sR)
+    (SyncRel := SyncU prng Δcka tL tStar)
+    cka prng fs Δcka maxSkip cfg tL tStar (hooksCKAU cka prng fs Δcka ⟨false, tL, tStar⟩)
+    (fun _ _ _ _ h => ⟨h.1.1, h.1.2.1, h.1.2.2.1, h.1.2.2.2.1⟩) (fun _ _ _ _ h => h.set_win)
+    (fun P c rec eL cs eR ps h => runHM_vRecv_syncU cka prng fs Δcka tL tStar P c rec eL cs eR ps h)
+    (fun P pos st'L st'R eL cs eR ps h hr =>
+      runEM_commitE_syncU cka prng fs Δcka tL tStar P pos st'L st'R eL cs eR ps h hr)
+    q esL cs esR ps hs
 
 private theorem runEM_injectE_syncU (cfg : Config M)
     (tL : Option ℕ) (tStar : ℕ) (q : Party × (Header T × E))
@@ -710,57 +661,16 @@ private theorem runEM_injectE_syncU (cfg : Config M)
       runEM (PRFPRNG.oracleImpl prng)
         (injectE (hooksPRNG cka prng fs ⟨false, tL, tStar⟩) (2 + Δcka) qep cfg q) (esR, ps) =
         pure (out, sR') ∧
-      SyncU prng Δcka tL tStar sL' sR' := by
-  rcases q with ⟨P, c⟩
-  have habL : esL.abort = false := hs.1.1
-  have habR : esR.abort = false := hs.1.2.1
-  have he : eraseSt esL.g = eraseSt esR.g := hs.1.2.2.1
-  have hwin : esR.g.win = esL.g.win := (eraseSt_win he).symm
-  have htr_eq : esR.g.inTransit P.other c = esL.g.inTransit P.other c :=
-    (eraseSt_inTransit he P.other c).symm
-  have hsafe_eq : esR.g.safeInj (2 + Δcka) = esL.g.safeInj (2 + Δcka) :=
-    (eraseSt_safeInj he (2 + Δcka)).symm
-  unfold injectE
-  dsimp only
-  rw [runEM_bind, runEM_get, runEM_bind, runEM_get]
-  simp only [pure_bind]
-  rw [habL, habR, hwin, htr_eq, hsafe_eq]
-  by_cases hg : ((false || esL.g.win || (esL.g.inTransit P.other c).isSome) ||
-      !esL.g.safeInj (2 + Δcka)) = true
-  · refine ⟨none, (esL, cs), (esR, ps), ?_, ?_, hs⟩ <;>
-      (rw [ite_bool_true hg]; exact runEM_pure _ _ _)
-  · simp only [hg, Bool.false_eq_true, ↓reduceIte]
-    rw [runEM_bind, runEM_liftH, runEM_bind, runEM_liftH]
-    rcases runHM_vRecv_syncU cka prng fs Δcka tL tStar P c none esL cs esR ps hs with
-      ⟨hL, hR⟩ | ⟨st'L, st'R, i, m, hL, hR, hstep⟩
-    · rw [hL, hR]
-      refine ⟨some .rejected, (esL, cs), (esR, ps), ?_, ?_, hs⟩ <;>
-        simp [map_pure, pure_bind, runEM_pure]
-    · rw [hL, hR]
-      simp only [map_pure, pure_bind]
-      by_cases hqep : qep + 1 < c.1.1
-      · refine ⟨some .rejected, (esL, cs), (esR, ps), ?_, ?_, hs⟩ <;>
-          simp [hqep, runEM_pure]
-      · simp only [hqep, ↓reduceIte]
-        set pos : Pos := ⟨P.other, c.1.1, i⟩
-        have htriv_eq : esR.g.trivial (2 + Δcka) pos = esL.g.trivial (2 + Δcka) pos :=
-          (eraseSt_trivial he (2 + Δcka) pos).symm
-        rw [htriv_eq]
-        by_cases htriv : esL.g.trivial (2 + Δcka) pos = true
-        · simp only [htriv, ↓reduceIte]
-          rcases runEM_commitE_syncU cka prng fs Δcka tL tStar P pos st'L st'R esL cs esR ps hs hstep with
-            ⟨g'L, g'R, cs', hcommL, hcommR, hs'⟩
-          rw [runEM_bind, hcommL, runEM_bind, hcommR]
-          refine ⟨some (.accepted c.1.1 i (some m)),
-            ({ esL with g := g'L }, cs'), ({ esR with g := g'R }, ps), ?_, ?_, hs'⟩ <;>
-            simp [pure_bind, runEM_map_modify]
-        · simp only [htriv, Bool.false_eq_true, ↓reduceIte]
-          by_cases hfull : cfg.injectFull c.1.1 = true
-          · refine ⟨some .rejected, ({ esL with g := { esL.g with win := true } }, cs),
-              ({ esR with g := { esR.g with win := true } }, ps), ?_, ?_, hs.set_win⟩ <;>
-              simp [hfull, runEM_map_modify]
-          · refine ⟨some .rejected, (esL, cs), (esR, ps), ?_, ?_, hs⟩ <;>
-              simp [hfull, runEM_pure]
+      SyncU prng Δcka tL tStar sL' sR' :=
+  runEM_injectE_gen
+    (RStep := fun eL eR c P t sL sR => RecvStep cka Δcka tL tStar (projL eL) (patchES prng tStar eL eR) c P t sL sR)
+    (SyncRel := SyncU prng Δcka tL tStar)
+    cka prng fs Δcka qep cfg tL tStar (hooksCKAU cka prng fs Δcka ⟨false, tL, tStar⟩)
+    (fun _ _ _ _ h => ⟨h.1.1, h.1.2.1, h.1.2.2.1⟩) (fun _ _ _ _ h => h.set_win)
+    (fun P c eL cs eR ps h => runHM_vRecv_syncU cka prng fs Δcka tL tStar P c none eL cs eR ps h)
+    (fun P pos st'L st'R eL cs eR ps h hr =>
+      runEM_commitE_syncU cka prng fs Δcka tL tStar P pos st'L st'R eL cs eR ps h hr)
+    q esL cs esR ps hs
 
 private theorem runHM_cacheCU
     {oimpl : QueryImpl (CKA.spec Γ CCoins T I) (StateT (CKA.GameState Γ T) ProbComp)}
@@ -1187,6 +1097,35 @@ private theorem syncU_after_new_send
       rw [hkOpt_ne (Ne.symm het)]
       exact hcache Tc0 σopt0 k0 hc
 
+private theorem runHM_hooksCKAU_some_tail
+    (tL : Option ℕ) (tStar ep : ℕ) (γ' : Γ) (T' : T) (Ik : I) (σ : Sig)
+    (h : CKAUState T I K) (cs : CKA.GameState Γ T) :
+    let p := prng.up σ Ik
+    runHM (CKA.oracleImpl cka Δcka (healEpoch tL))
+      (do
+        cacheCU (ep + 1) (T', Ik)
+        if ep + 1 = tStar then do
+          let kU ← StateT.lift (sampleT K)
+          modify fun s : CKAUState T I K => (s.1, some kU)
+          pure (some (some γ', T', p.1, fs.initSender kU))
+        else do
+          modify fun s : CKAUState T I K => (s.1, h.2)
+          pure (some (some γ', T', p.1, fs.initSender p.2)) :
+        Engine.HM (CKA.spec Γ CCoins T I) (CKAUState T I K) (Option (Option Γ × T × Sig × SS))) h cs =
+    if ep + 1 = tStar then
+      ($ᵗ K : ProbComp K) >>= fun kU =>
+        pure ((some (some γ', T', p.1, fs.initSender kU),
+          ({ cache := Function.update h.1.cache (ep + 1) (some (T', Ik)) }, some kU)), cs)
+    else
+      pure ((some (some γ', T', p.1, fs.initSender p.2),
+        ({ cache := Function.update h.1.cache (ep + 1) (some (T', Ik)) }, h.2)), cs) := by
+  dsimp only; rw [runHM_bind, runHM_cacheCU, pure_bind]; dsimp only
+  by_cases het : ep + 1 = tStar
+  · simp only [het, ↓reduceIte]; rw [runHM_bind, runHM_sampleT, bind_map_left]
+    refine bind_congr fun kU => ?_; dsimp only
+    rw [runHM_bind, runHM_modify, pure_bind, runHM_pure]
+  · simp only [het, ↓reduceIte]; rw [runHM_bind, runHM_modify, pure_bind, runHM_pure]
+
 private theorem runHM_hooksCKAU_some_some
     (tL : Option ℕ) (tStar : ℕ) (ctx : Ctx (Option Γ) T Sig SS RS M E)
     (P : Party) (ep : ℕ) (γ : Γ) (σ : Sig) (coins : CCoins)
@@ -1203,25 +1142,9 @@ private theorem runHM_hooksCKAU_some_some
     else
       pure ((some (some c.1, c.2.1, p.1, fs.initSender p.2),
         ({ cache := Function.update h.1.cache (ep + 1) (some (c.2.1, c.2.2)) }, h.2)), cs) := by
-  dsimp only [hooksCKAU]
-  rw [runHM_bind, runHM_get, pure_bind]
-  dsimp only
+  dsimp only [hooksCKAU]; rw [runHM_bind, runHM_get, pure_bind]; dsimp only
   rw [runHM_bind, runHM_pure, pure_bind]
-  dsimp only
-  rw [runHM_bind, runHM_cacheCU, pure_bind]
-  dsimp only
-  by_cases het : ep + 1 = tStar
-  · simp only [het, ↓reduceIte]
-    rw [runHM_bind, runHM_sampleT, bind_map_left]
-    refine bind_congr fun kU => ?_
-    dsimp only
-    rw [runHM_bind, runHM_pure, pure_bind]
-    dsimp only
-    rw [runHM_bind, runHM_modify, pure_bind, runHM_pure]
-  · simp only [het, ↓reduceIte]
-    rw [runHM_bind, runHM_pure, pure_bind]
-    dsimp only
-    rw [runHM_bind, runHM_modify, pure_bind, runHM_pure]
+  exact runHM_hooksCKAU_some_tail cka prng fs Δcka tL tStar ep _ _ _ σ h cs
 
 private theorem runHM_hooksCKAU_some_none
     (tL : Option ℕ) (tStar : ℕ) (ctx : Ctx (Option Γ) T Sig SS RS M E)
@@ -1240,26 +1163,9 @@ private theorem runHM_hooksCKAU_some_none
       else
         pure ((some (some c.1, c.2.1, p.1, fs.initSender p.2),
           ({ cache := Function.update h.1.cache (ep + 1) (some (c.2.1, c.2.2)) }, h.2)), cs)) := by
-  dsimp only [hooksCKAU]
-  rw [runHM_bind, runHM_get, pure_bind]
-  dsimp only
+  dsimp only [hooksCKAU]; rw [runHM_bind, runHM_get, pure_bind]; dsimp only
   rw [runHM_bind, runHM_sampleT, bind_map_left]
-  refine bind_congr fun coins => ?_
-  dsimp only
-  rw [runHM_bind, runHM_cacheCU, pure_bind]
-  dsimp only
-  by_cases het : ep + 1 = tStar
-  · simp only [het, ↓reduceIte]
-    rw [runHM_bind, runHM_sampleT, bind_map_left]
-    refine bind_congr fun kU => ?_
-    dsimp only
-    rw [runHM_bind, runHM_pure, pure_bind]
-    dsimp only
-    rw [runHM_bind, runHM_modify, pure_bind, runHM_pure]
-  · simp only [het, ↓reduceIte]
-    rw [runHM_bind, runHM_pure, pure_bind]
-    dsimp only
-    rw [runHM_bind, runHM_modify, pure_bind, runHM_pure]
+  exact bind_congr fun coins => runHM_hooksCKAU_some_tail cka prng fs Δcka tL tStar ep _ _ _ σ h cs
 
 private theorem runHM_hooksCKAU_corrStep
     (tL : Option ℕ) (tStar : ℕ) (P : Party) (ep : ℕ) (γ' : Γ) (T' : T) (σ' : Sig)
@@ -1285,6 +1191,52 @@ private theorem runHM_hooksCKAU_corrStep
   · have hfin' : ¬((⟨false, tL, tStar⟩ : Mode).tH + Δcka ≤ ep + 1) := hfin
     simp [hfin', htL, hfin, runHM_pure]
 
+private theorem runHM_hooksCKAU_none_tail
+    (tL : Option ℕ) (tStar : ℕ) (P : Party) (ep : ℕ) (γ' : Γ) (T' : T) (Ik : I) (σ : Sig)
+    (h : CKAUState T I K) (cs : CKA.GameState Γ T)
+    (htL : tL.isNone = false) (hcsep : cs.epoch P = ep) :
+    let p := prng.up σ Ik
+    let γ'L := if tL.isNone || decide (healEpoch tL + Δcka ≤ ep + 1) then some γ' else none
+    runHM (CKA.oracleImpl cka Δcka (healEpoch tL))
+      (do
+        cacheCU (ep + 1) (T', Ik)
+        if ep + 1 = tStar then do
+          let kU ← StateT.lift (sampleT K)
+          modify fun s : CKAUState T I K => (s.1, some kU)
+          if (⟨false, tL, tStar⟩ : Mode).tH + Δcka ≤ ep + 1 then
+            match ← StateT.lift (CKA.corrQuery P) with
+            | none => pure none
+            | some γ0 => pure (some (some γ0, T', p.1, fs.initSender kU))
+          else pure (some (none, T', p.1, fs.initSender kU))
+        else do
+          modify fun s : CKAUState T I K => (s.1, h.2)
+          if (⟨false, tL, tStar⟩ : Mode).tH + Δcka ≤ ep + 1 then
+            match ← StateT.lift (CKA.corrQuery P) with
+            | none => pure none
+            | some γ0 => pure (some (some γ0, T', p.1, fs.initSender p.2))
+          else pure (some (none, T', p.1, fs.initSender p.2)) :
+        Engine.HM (CKA.spec Γ CCoins T I) (CKAUState T I K) (Option (Option Γ × T × Sig × SS)))
+      h (cs.afterSend P γ' T') =
+    if ep + 1 = tStar then
+      ($ᵗ K : ProbComp K) >>= fun kU =>
+        pure ((some (γ'L, T', p.1, fs.initSender kU),
+          ({ cache := Function.update h.1.cache (ep + 1) (some (T', Ik)) }, some kU)),
+          cs.afterSend P γ' T')
+    else
+      pure ((some (γ'L, T', p.1, fs.initSender p.2),
+        ({ cache := Function.update h.1.cache (ep + 1) (some (T', Ik)) }, h.2)),
+        cs.afterSend P γ' T') := by
+  dsimp only; rw [runHM_bind, runHM_cacheCU, pure_bind]; dsimp only
+  by_cases het : ep + 1 = tStar
+  · simp only [het, ↓reduceIte]; rw [runHM_bind, runHM_sampleT, bind_map_left]
+    refine bind_congr fun kU => ?_; dsimp only; rw [runHM_bind, runHM_modify, pure_bind]
+    have hstep := runHM_hooksCKAU_corrStep cka fs Δcka tL tStar P ep γ' T' (prng.up σ Ik).1 kU
+      { cache := Function.update h.1.cache (ep + 1) (some (T', Ik)) } (some kU) cs htL hcsep
+    rw [het] at hstep; exact hstep
+  · simp only [het, ↓reduceIte]; rw [runHM_bind, runHM_modify, pure_bind]
+    exact runHM_hooksCKAU_corrStep cka fs Δcka tL tStar P ep γ' T' (prng.up σ Ik).1 (prng.up σ Ik).2
+      { cache := Function.update h.1.cache (ep + 1) (some (T', Ik)) } h.2 cs htL hcsep
+
 private theorem runHM_hooksCKAU_none_some
     (tL : Option ℕ) (tStar : ℕ) (ctx : Ctx (Option Γ) T Sig SS RS M E)
     (P : Party) (ep : ℕ) (γ : Γ) (σ : Sig) (coins : CCoins)
@@ -1307,35 +1259,13 @@ private theorem runHM_hooksCKAU_none_some
       pure ((some (γ'L, c.2.1, p.1, fs.initSender p.2),
         ({ cache := Function.update h.1.cache (ep + 1) (some (c.2.1, c.2.2)) }, h.2)),
         cs.afterSend P c.1 c.2.1) := by
-  dsimp only [hooksCKAU]
-  rw [runHM_bind, runHM_get, pure_bind]
-  dsimp only
+  dsimp only [hooksCKAU]; rw [runHM_bind, runHM_get, pure_bind]; dsimp only
   rw [runHM_bind, runHM_lift_state2, show (StateT.lift (CKA.sendWithAdversaryCoinsQuery P coins) :
     Engine.HM (CKA.spec Γ CCoins T I) (CKAState T I) _) =
     liftC (CKA.sendWithAdversaryCoinsQuery P coins) from rfl, runHM_liftC_sendBad]
   simp only [hcanSend, Bool.not_true, hallow, Bool.false_or, Bool.false_eq_true, ↓reduceIte,
     hcsst, map_pure, pure_bind]
-  rw [runHM_bind, runHM_cacheCU, pure_bind]
-  dsimp only
-  by_cases het : ep + 1 = tStar
-  · simp only [het, ↓reduceIte]
-    rw [runHM_bind, runHM_sampleT, bind_map_left]
-    refine bind_congr fun kU => ?_
-    dsimp only
-    rw [runHM_bind, runHM_modify, pure_bind]
-    have hstep := runHM_hooksCKAU_corrStep cka fs Δcka tL tStar P ep
-      (cka.send γ coins).1 (cka.send γ coins).2.1 (prng.up σ (cka.send γ coins).2.2).1 kU
-      { cache := Function.update h.1.cache (ep + 1) (some ((cka.send γ coins).2.1, (cka.send γ coins).2.2)) }
-      (some kU) cs htL hcsep
-    rw [het] at hstep
-    exact hstep
-  · simp only [het, ↓reduceIte]
-    rw [runHM_bind, runHM_modify, pure_bind]
-    exact runHM_hooksCKAU_corrStep cka fs Δcka tL tStar P ep
-      (cka.send γ coins).1 (cka.send γ coins).2.1 (prng.up σ (cka.send γ coins).2.2).1
-      (prng.up σ (cka.send γ coins).2.2).2
-      { cache := Function.update h.1.cache (ep + 1) (some ((cka.send γ coins).2.1, (cka.send γ coins).2.2)) }
-      h.2 cs htL hcsep
+  exact runHM_hooksCKAU_none_tail cka prng fs Δcka tL tStar P ep _ _ _ σ h cs htL hcsep
 
 private theorem runHM_hooksCKAU_none_heal
     (tL : Option ℕ) (tStar : ℕ) (ctx : Ctx (Option Γ) T Sig SS RS M E)
@@ -1362,38 +1292,16 @@ private theorem runHM_hooksCKAU_none_heal
           ({ cache := Function.update h.1.cache (ep + 1) (some (c.2.1, Ir)) }, h.2)),
           cs.afterSend P c.1 c.2.1)) := by
   have hcs_eqH : (cs.epoch P + 1 != healEpoch tL) = false := by rw [hcsep]; simp [heqH]
-  have hiteH : ∀ {α : Type} (x y : α),
-      (if ep + 1 = (⟨false, tL, tStar⟩ : Mode).tH then x else y) = x := by
+  have hiteH : ∀ {α : Type} (x y : α), (if ep + 1 = (⟨false, tL, tStar⟩ : Mode).tH then x else y) = x := by
     intro α x y; change (if ep + 1 = healEpoch tL then x else y) = x; split <;> [rfl; contradiction]
-  dsimp only [hooksCKAU]
-  rw [runHM_bind, runHM_get, pure_bind]
-  dsimp only
+  dsimp only [hooksCKAU]; rw [runHM_bind, runHM_get, pure_bind]; dsimp only
   rw [hiteH, runHM_bind, runHM_lift_state2, show (StateT.lift (CKA.challQuery P) :
     Engine.HM (CKA.spec Γ CCoins T I) (CKAState T I) _) = liftC (CKA.challQuery P) from rfl,
     runHM_liftC_chall cka Δcka (healEpoch tL) P h.1 cs hcsb]
   simp only [hcanSend, Bool.not_true, hcs_eqH, Bool.false_or, Bool.false_eq_true, ↓reduceIte,
     hcsst, map_bind, map_pure, bind_assoc, pure_bind]
-  refine bind_congr fun coins => bind_congr fun Ir => ?_
-  rw [runHM_bind, runHM_cacheCU, pure_bind]
-  dsimp only
-  by_cases het : ep + 1 = tStar
-  · simp only [het, ↓reduceIte]
-    rw [runHM_bind, runHM_sampleT, bind_map_left]
-    refine bind_congr fun kU => ?_
-    dsimp only
-    rw [runHM_bind, runHM_modify, pure_bind]
-    have hstep := runHM_hooksCKAU_corrStep cka fs Δcka tL tStar P ep
-      (cka.send γ coins).1 (cka.send γ coins).2.1 (prng.up σ Ir).1 kU
-      { cache := Function.update h.1.cache (ep + 1) (some ((cka.send γ coins).2.1, Ir)) }
-      (some kU) cs htL hcsep
-    rw [het] at hstep
-    exact hstep
-  · simp only [het, ↓reduceIte]
-    rw [runHM_bind, runHM_modify, pure_bind]
-    exact runHM_hooksCKAU_corrStep cka fs Δcka tL tStar P ep
-      (cka.send γ coins).1 (cka.send γ coins).2.1 (prng.up σ Ir).1 (prng.up σ Ir).2
-      { cache := Function.update h.1.cache (ep + 1) (some ((cka.send γ coins).2.1, Ir)) }
-      h.2 cs htL hcsep
+  exact bind_congr fun coins => bind_congr fun Ir =>
+    runHM_hooksCKAU_none_tail cka prng fs Δcka tL tStar P ep _ _ Ir σ h cs htL hcsep
 
 private theorem runHM_hooksCKAU_none_send
     (tL : Option ℕ) (tStar : ℕ) (ctx : Ctx (Option Γ) T Sig SS RS M E)
@@ -1418,41 +1326,16 @@ private theorem runHM_hooksCKAU_none_send
         pure ((some (γ'L, c.2.1, p.1, fs.initSender p.2),
           ({ cache := Function.update h.1.cache (ep + 1) (some (c.2.1, c.2.2)) }, h.2)),
           cs.afterSend P c.1 c.2.1)) := by
-  have hcs_neH : (cs.epoch P + 1 == healEpoch tL) = false := by
-    rw [hcsep]; exact beq_eq_false_iff_ne.mpr hneH
-  have hiteH : ∀ {α : Type} (x y : α),
-      (if ep + 1 = (⟨false, tL, tStar⟩ : Mode).tH then x else y) = y := by
+  have hcs_neH : (cs.epoch P + 1 == healEpoch tL) = false := by rw [hcsep]; exact beq_eq_false_iff_ne.mpr hneH
+  have hiteH : ∀ {α : Type} (x y : α), (if ep + 1 = (⟨false, tL, tStar⟩ : Mode).tH then x else y) = y := by
     intro α x y; change (if ep + 1 = healEpoch tL then x else y) = y; split <;> [contradiction; rfl]
-  dsimp only [hooksCKAU]
-  rw [runHM_bind, runHM_get, pure_bind]
-  dsimp only
+  dsimp only [hooksCKAU]; rw [runHM_bind, runHM_get, pure_bind]; dsimp only
   rw [hiteH, runHM_bind, runHM_lift_state2, show (StateT.lift (CKA.sendQuery P) :
     Engine.HM (CKA.spec Γ CCoins T I) (CKAState T I) _) = liftC (CKA.sendQuery P) from rfl,
     runHM_liftC_send cka Δcka (healEpoch tL) P h.1 cs]
   simp only [hcanSend, Bool.not_true, hcs_neH, Bool.false_or, Bool.false_eq_true, ↓reduceIte,
     hcsst, map_eq_bind_pure_comp, Function.comp_apply, bind_assoc, pure_bind]
-  refine bind_congr fun coins => ?_
-  rw [runHM_bind, runHM_cacheCU, pure_bind]
-  dsimp only
-  by_cases het : ep + 1 = tStar
-  · simp only [het, ↓reduceIte]
-    rw [runHM_bind, runHM_sampleT, bind_map_left]
-    refine bind_congr fun kU => ?_
-    dsimp only
-    rw [runHM_bind, runHM_modify, pure_bind]
-    have hstep := runHM_hooksCKAU_corrStep cka fs Δcka tL tStar P ep
-      (cka.send γ coins).1 (cka.send γ coins).2.1 (prng.up σ (cka.send γ coins).2.2).1 kU
-      { cache := Function.update h.1.cache (ep + 1) (some ((cka.send γ coins).2.1, (cka.send γ coins).2.2)) }
-      (some kU) cs htL hcsep
-    rw [het] at hstep
-    exact hstep
-  · simp only [het, ↓reduceIte]
-    rw [runHM_bind, runHM_modify, pure_bind]
-    exact runHM_hooksCKAU_corrStep cka fs Δcka tL tStar P ep
-      (cka.send γ coins).1 (cka.send γ coins).2.1 (prng.up σ (cka.send γ coins).2.2).1
-      (prng.up σ (cka.send γ coins).2.2).2
-      { cache := Function.update h.1.cache (ep + 1) (some ((cka.send γ coins).2.1, (cka.send γ coins).2.2)) }
-      h.2 cs htL hcsep
+  exact bind_congr fun coins => runHM_hooksCKAU_none_tail cka prng fs Δcka tL tStar P ep _ _ _ σ h cs htL hcsep
 
 private theorem runHM_hooksPRNG_none (mo : Mode) (ctx : Ctx Γ T (Option Sig) SS RS M E)
     (P : Party) (t : ℕ) (γ : Γ) (σv : Option Sig) (h : PRNGState T Sig K)
@@ -1840,139 +1723,6 @@ private theorem evalEng_sendCore_syncU (tL : Option ℕ) (tStar : ℕ) (b : Bool
       cases hvs : (esL.g.st P).vS <;>
         (simp only [hvs, htcurL, htcurR, ← hTcur] at hsync' ⊢; exact ih _ _ _ hsync')
 
-private theorem evalEng_transmitE_syncU (tL : Option ℕ) (tStar : ℕ) (b : Bool)
-    (P : Party) (m : M) (rcoins : Option CCoins)
-    (esL : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAUState T I K))
-    (cs : CKA.GameState Γ T)
-    (esR : EState (PartyState Γ T (Option Sig) SS RS) M (Header T × E) (PRNGState T Sig K))
-    (ps : PRFPRNG.GameState Sig I K)
-    (k : Option (Header T × E) →
-      OracleComp (unifSpec + spec (PartyState Γ T Sig SS RS) M CCoins (Header T × E)) Bool)
-    (hvg : lastLeakGuessAdmissible (2 + Δcka) tL tStar = true)
-    (hs : SyncU prng Δcka tL tStar (esL, cs) (esR, ps))
-    (ih : ∀ r sL' sR', SyncU prng Δcka tL tStar sL' sR' →
-      DEq (evalEng (CKA.oracleImpl cka Δcka (healEpoch tL))
-            (hooksCKAU cka prng fs Δcka ⟨false, tL, tStar⟩)
-            (2 + Δcka) qep fs.maxSkip (Config.priv tStar) ⟨false, tL, tStar⟩ b (k r) sL')
-          (evalEng (PRFPRNG.oracleImpl prng)
-            (hooksPRNG cka prng fs ⟨false, tL, tStar⟩)
-            (2 + Δcka) qep fs.maxSkip (Config.priv tStar) ⟨false, tL, tStar⟩ b (k r) sR')) :
-    DEq (runEM (CKA.oracleImpl cka Δcka (healEpoch tL))
-          (transmitE (hooksCKAU cka prng fs Δcka ⟨false, tL, tStar⟩)
-            (2 + Δcka) qep ⟨false, tL, tStar⟩ ⟨P, m, rcoins⟩) (esL, cs) >>=
-          fun r => evalEng (CKA.oracleImpl cka Δcka (healEpoch tL))
-            (hooksCKAU cka prng fs Δcka ⟨false, tL, tStar⟩)
-            (2 + Δcka) qep fs.maxSkip (Config.priv tStar) ⟨false, tL, tStar⟩ b (k r.1) r.2)
-        (runEM (PRFPRNG.oracleImpl prng)
-          (transmitE (hooksPRNG cka prng fs ⟨false, tL, tStar⟩)
-            (2 + Δcka) qep ⟨false, tL, tStar⟩ ⟨P, m, rcoins⟩) (esR, ps) >>=
-          fun r => evalEng (PRFPRNG.oracleImpl prng)
-            (hooksPRNG cka prng fs ⟨false, tL, tStar⟩)
-            (2 + Δcka) qep fs.maxSkip (Config.priv tStar) ⟨false, tL, tStar⟩ b (k r.1) r.2) := by
-  rcases hs with ⟨hs14, hb, hpre, hcache⟩
-  have hs : SyncU prng Δcka tL tStar (esL, cs) (esR, ps) := ⟨hs14, hb, hpre, hcache⟩
-  rcases hs14 with ⟨habL, habR, he, _⟩
-  dsimp [projL, patchES] at habL habR he
-  have hwin : esR.g.win = esL.g.win := (eraseSt_win he).symm
-  unfold transmitE; dsimp only
-  rw [runEM_bind, runEM_get, pure_bind, runEM_bind, runEM_get, pure_bind]; dsimp only
-  rw [habL, habR, hwin]
-  by_cases hg : (false || esL.g.win) = true
-  · simp only [hg, ↓reduceIte, runEM_pure, pure_bind]
-    exact ih none (esL, cs) (esR, ps) hs
-  · simp only [hg, Bool.false_eq_true, ↓reduceIte]
-    cases hepL : esL.g.epMgmt (2 + Δcka) qep P rcoins.isSome with
-    | none =>
-      rw [eraseSt_epMgmt_none he hepL, runEM_pure, runEM_pure, pure_bind, pure_bind]
-      exact ih none (esL, cs) (esR, ps) hs
-    | some s₁L =>
-      rcases eraseSt_epMgmt_some he hepL with ⟨s₁R, hepR, he₁, _, _⟩
-      rw [hepR]; dsimp only
-      rw [(eraseSt_leakDoom he he₁ ⟨false, tL, tStar⟩).symm]
-      cases hld : Policy.leakDoom ⟨false, tL, tStar⟩ esL.g s₁L
-      · simp only [Bool.false_eq_true, ↓reduceIte]
-        exact evalEng_sendCore_syncU cka prng fs Δcka qep tL tStar b P m none rcoins false
-          s₁L s₁R esL cs esR ps k hvg hs hepL hepR hld ih
-      · simp only [↓reduceIte, runEM_abort_pure, pure_bind]
-        exact (evalEng_doom _ _ _ _ _ _ _ _ _ _ (Or.inl rfl)).trans
-          (evalEng_doom _ _ _ _ _ _ _ _ _ _ (Or.inl rfl)).symm
-
-private theorem evalEng_challE_syncU (tL : Option ℕ) (tStar : ℕ) (b : Bool)
-    (P : Party) (m₀ m₁ : M) (rcoins : Option CCoins)
-    (esL : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAUState T I K))
-    (cs : CKA.GameState Γ T)
-    (esR : EState (PartyState Γ T (Option Sig) SS RS) M (Header T × E) (PRNGState T Sig K))
-    (ps : PRFPRNG.GameState Sig I K)
-    (k : Option (Header T × E) →
-      OracleComp (unifSpec + spec (PartyState Γ T Sig SS RS) M CCoins (Header T × E)) Bool)
-    (hvg : lastLeakGuessAdmissible (2 + Δcka) tL tStar = true)
-    (hs : SyncU prng Δcka tL tStar (esL, cs) (esR, ps))
-    (ih : ∀ r sL' sR', SyncU prng Δcka tL tStar sL' sR' →
-      DEq (evalEng (CKA.oracleImpl cka Δcka (healEpoch tL))
-            (hooksCKAU cka prng fs Δcka ⟨false, tL, tStar⟩)
-            (2 + Δcka) qep fs.maxSkip (Config.priv tStar) ⟨false, tL, tStar⟩ b (k r) sL')
-          (evalEng (PRFPRNG.oracleImpl prng)
-            (hooksPRNG cka prng fs ⟨false, tL, tStar⟩)
-            (2 + Δcka) qep fs.maxSkip (Config.priv tStar) ⟨false, tL, tStar⟩ b (k r) sR')) :
-    DEq (runEM (CKA.oracleImpl cka Δcka (healEpoch tL))
-          (challE (hooksCKAU cka prng fs Δcka ⟨false, tL, tStar⟩)
-            (2 + Δcka) qep (Config.priv tStar) ⟨false, tL, tStar⟩ ⟨P, m₀, m₁, rcoins⟩) (esL, cs) >>=
-          fun r => evalEng (CKA.oracleImpl cka Δcka (healEpoch tL))
-            (hooksCKAU cka prng fs Δcka ⟨false, tL, tStar⟩)
-            (2 + Δcka) qep fs.maxSkip (Config.priv tStar) ⟨false, tL, tStar⟩ b (k r.1) r.2)
-        (runEM (PRFPRNG.oracleImpl prng)
-          (challE (hooksPRNG cka prng fs ⟨false, tL, tStar⟩)
-            (2 + Δcka) qep (Config.priv tStar) ⟨false, tL, tStar⟩ ⟨P, m₀, m₁, rcoins⟩) (esR, ps) >>=
-          fun r => evalEng (PRFPRNG.oracleImpl prng)
-            (hooksPRNG cka prng fs ⟨false, tL, tStar⟩)
-            (2 + Δcka) qep fs.maxSkip (Config.priv tStar) ⟨false, tL, tStar⟩ b (k r.1) r.2) := by
-  rcases hs with ⟨hs14, hb, hpre, hcache⟩
-  have hs : SyncU prng Δcka tL tStar (esL, cs) (esR, ps) := ⟨hs14, hb, hpre, hcache⟩
-  rcases hs14 with ⟨habL, habR, he, _⟩
-  dsimp [projL, patchES] at habL habR he
-  have hwin : esR.g.win = esL.g.win := (eraseSt_win he).symm
-  unfold challE; dsimp only
-  rw [runEM_bind, runEM_get, pure_bind, runEM_bind, runEM_get, pure_bind]; dsimp only
-  rw [habL, habR, hwin]
-  by_cases hg : (false || esL.g.win) = true
-  · simp only [hg, ↓reduceIte, runEM_pure, pure_bind]
-    exact ih none (esL, cs) (esR, ps) hs
-  · simp only [hg, Bool.false_eq_true, ↓reduceIte]
-    cases hepL : esL.g.epMgmt (2 + Δcka) qep P rcoins.isSome with
-    | none =>
-      rw [eraseSt_epMgmt_none he hepL, runEM_pure, runEM_pure, pure_bind, pure_bind]
-      exact ih none (esL, cs) (esR, ps) hs
-    | some s₁L =>
-      rcases eraseSt_epMgmt_some he hepL with ⟨s₁R, hepR, he₁, _, _⟩
-      rw [hepR]; dsimp only
-      have hsc_eq : s₁R.safeCh (2 + Δcka) P = s₁L.safeCh (2 + Δcka) P :=
-        (eraseSt_safeCh he₁ (2 + Δcka) P).symm
-      have hep₁_eq : s₁R.epoch P = s₁L.epoch P := (congrFun (eraseSt_epoch he₁) P).symm
-      have hb_eq : esR.g.b = esL.g.b := (eraseSt_b he).symm
-      have hchallOK_eq :
-          (Config.priv (Msg := M) tStar).challAllowedIn (s₁R.epoch P) =
-            (Config.priv (Msg := M) tStar).challAllowedIn (s₁L.epoch P) := by rw [hep₁_eq]
-      rw [hsc_eq, hchallOK_eq]
-      by_cases hsc :
-          (!s₁L.safeCh (2 + Δcka) P || !(Config.priv (Msg := M) tStar).challAllowedIn (s₁L.epoch P)) = true
-      · simp only [hsc, ↓reduceIte, runEM_pure, pure_bind]
-        exact ih none (esL, cs) (esR, ps) hs
-      · simp only [hsc, Bool.false_eq_true, ↓reduceIte]
-        rw [(eraseSt_leakDoom he he₁ ⟨false, tL, tStar⟩).symm]
-        cases hld : Policy.leakDoom ⟨false, tL, tStar⟩ esL.g s₁L
-        · simp only [Bool.false_eq_true, ↓reduceIte]
-          have hm_eq :
-              ((Config.priv (Msg := M) tStar).challMsg (s₁R.epoch P)).getD
-                (if esR.g.b then m₁ else m₀) =
-              ((Config.priv (Msg := M) tStar).challMsg (s₁L.epoch P)).getD
-                (if esL.g.b then m₁ else m₀) := by rw [hep₁_eq, hb_eq]
-          rw [hm_eq]
-          exact evalEng_sendCore_syncU cka prng fs Δcka qep tL tStar b P _ (some (m₀, m₁)) rcoins true
-            s₁L s₁R esL cs esR ps k hvg hs hepL hepR hld ih
-        · simp only [↓reduceIte, runEM_abort_pure, pure_bind]
-          exact (evalEng_doom _ _ _ _ _ _ _ _ _ _ (Or.inl rfl)).trans
-            (evalEng_doom _ _ _ _ _ _ _ _ _ _ (Or.inl rfl)).symm
-
 private theorem evalEng_syncU (tL : Option ℕ) (tStar : ℕ) (b : Bool)
     (oa : OracleComp (unifSpec + spec (PartyState Γ T Sig SS RS) M CCoins (Header T × E)) Bool)
     (sL : EState (PartyState (Option Γ) T Sig SS RS) M (Header T × E) (CKAUState T I K) ×
@@ -1986,44 +1736,20 @@ private theorem evalEng_syncU (tL : Option ℕ) (tStar : ℕ) (b : Bool)
           (2 + Δcka) qep fs.maxSkip (Config.priv tStar) ⟨false, tL, tStar⟩ b oa sL)
         (evalEng (PRFPRNG.oracleImpl prng)
           (hooksPRNG cka prng fs ⟨false, tL, tStar⟩)
-          (2 + Δcka) qep fs.maxSkip (Config.priv tStar) ⟨false, tL, tStar⟩ b oa sR) := by
-  induction oa using OracleComp.inductionOn generalizing sL sR with
-  | pure b' =>
-    rw [evalEng_pure, evalEng_pure, hs.privOutP_eq]
-  | query_bind q k ih =>
-    rw [evalEng_query_bind, evalEng_query_bind]
-    simp only [OracleQuery.input_query, OracleQuery.cont_query, id_eq]
-    rcases sL with ⟨esL, cs⟩
-    rcases sR with ⟨esR, ps⟩
-    rcases q with n | ⟨⟨⟨⟨⟨P, m, rcoins⟩ | ⟨P, m₀, m₁, rcoins⟩⟩ | ⟨P, c⟩⟩ | ⟨P, c⟩⟩ | P⟩
-    · change DEq (runEM _ (coinsE n) (esL, cs) >>= _) (runEM _ (coinsE n) (esR, ps) >>= _)
-      rw [runEM_coinsE_bind, runEM_coinsE_bind]
-      exact DEq.bind_right _ fun x => ih x (esL, cs) (esR, ps) hs
-    · exact evalEng_transmitE_syncU cka prng fs Δcka qep tL tStar b P m rcoins
-        esL cs esR ps k hvg hs ih
-    · exact evalEng_challE_syncU cka prng fs Δcka qep tL tStar b P m₀ m₁ rcoins
-        esL cs esR ps k hvg hs ih
-    · rcases runEM_deliverE_syncU cka prng fs Δcka fs.maxSkip (Config.priv tStar) tL tStar
-        ⟨P, c⟩ esL cs esR ps hs with ⟨out, sL', sR', hL, hR, hs'⟩
-      change DEq (runEM _ (deliverE _ _ _ ⟨P, c⟩) (esL, cs) >>= _)
-                 (runEM _ (deliverE _ _ _ ⟨P, c⟩) (esR, ps) >>= _)
-      rw [hL, hR, pure_bind, pure_bind]
-      exact ih out sL' sR' hs'
-    · rcases runEM_injectE_syncU cka prng fs Δcka qep (Config.priv tStar) tL tStar ⟨P, c⟩
-        esL cs esR ps hs with ⟨out, sL', sR', hL, hR, hs'⟩
-      change DEq (runEM _ (injectE _ _ _ _ ⟨P, c⟩) (esL, cs) >>= _)
-                 (runEM _ (injectE _ _ _ _ ⟨P, c⟩) (esR, ps) >>= _)
-      rw [hL, hR, pure_bind, pure_bind]
-      exact ih out sL' sR' hs'
-    · rcases runEM_corrE_syncU cka prng fs Δcka tL tStar P (esL, cs) (esR, ps) hs hvg with
-        ⟨out, sL', sR', hL, hR, hsd⟩
-      change DEq (runEM _ (corrE _ _ P) (esL, cs) >>= _)
-                 (runEM _ (corrE _ _ P) (esR, ps) >>= _)
-      rw [hL, hR, pure_bind, pure_bind]
-      rcases hsd with hs' | ⟨hdL, hdR⟩
-      · exact ih out sL' sR' hs'
-      · exact (evalEng_doom _ _ _ _ _ _ _ _ _ sL' hdL).trans
-          (evalEng_doom _ _ _ _ _ _ _ _ _ sR' hdR).symm
+          (2 + Δcka) qep fs.maxSkip (Config.priv tStar) ⟨false, tL, tStar⟩ b oa sR) :=
+  evalEng_sync_gen (SyncRel := SyncU prng Δcka tL tStar) cka prng fs Δcka qep tL tStar b
+    (hooksCKAU cka prng fs Δcka ⟨false, tL, tStar⟩)
+    (fun b' _ _ h => h.privOutP_eq prng Δcka tL tStar b b')
+    (fun _ _ _ _ h => ⟨h.1.1, h.1.2.1, h.1.2.2.1⟩)
+    (fun P m pair rcoins isChall s₁L s₁R esL cs esR ps k h hepL hepR hld ih =>
+      evalEng_sendCore_syncU cka prng fs Δcka qep tL tStar b P m pair rcoins isChall
+        s₁L s₁R esL cs esR ps k hvg h hepL hepR hld ih)
+    (fun q esL cs esR ps h =>
+      runEM_deliverE_syncU cka prng fs Δcka fs.maxSkip (Config.priv tStar) tL tStar q esL cs esR ps h)
+    (fun q esL cs esR ps h =>
+      runEM_injectE_syncU cka prng fs Δcka qep (Config.priv tStar) tL tStar q esL cs esR ps h)
+    (fun P sL sR h => runEM_corrE_syncU cka prng fs Δcka tL tStar P sL sR h hvg)
+    oa sL sR hs
 
 private theorem init_syncU
     (tL : Option ℕ) (tStar : ℕ) (b : Bool) (kr : KR) (kc_game kc : KC)
@@ -2121,200 +1847,33 @@ theorem branch_redCKAPrivU_true_dEq_redPRNGPriv_true
         (PRFPRNG.branch prng true
           (redPRNGPriv cka prng fs lam Δcka qep tL t A)) := by
   open Engine PrivL14 PrivL14U in
-  have hLHS :
-      CKA.branch cka Δcka (healEpoch tL) true
-          (redCKAPrivU cka prng fs lam Δcka qep tL t A) =
-        (($ᵗ KC : ProbComp KC) >>= fun kc =>
-          ($ᵗ Bool : ProbComp Bool) >>= fun b =>
-          runHM (CKA.oracleImpl cka Δcka (healEpoch tL))
-            (initCKAU cka prng fs lam ⟨false, tL, t⟩) ({}, none)
-            (CKA.initState cka kc true) >>= fun x =>
-          match x.1.1 with
-          | none => ($ᵗ Bool : ProbComp Bool)
-          | some (vA, vB) =>
-            let g : Ctx (Option Γ) T Sig SS RS M E :=
-              { st := fun P => match P with | .A => vA | .B => vB, b }
-            evalEng (CKA.oracleImpl cka Δcka (healEpoch tL))
-              (hooksCKAU cka prng fs Δcka ⟨false, tL, t⟩)
-              (2 + Δcka) qep fs.maxSkip (Config.priv t) ⟨false, tL, t⟩ b A
-              ({ g, h := x.1.2 }, x.2)) := by
-    refine bind_congr fun kc => ?_
-    unfold redCKAPrivU runCKAU
-    change Prod.fst <$> (simulateQ (outerFull (CKA.oracleImpl cka Δcka (healEpoch tL))) _).run
-      (CKA.initState cka kc true) = _
-    simp only [engRun, simulateQ_bind, StateT.run_bind, bind_assoc,
-      simulateQ_outerFull_sampleT, bind_map_left, map_bind, runHM]
-    refine bind_congr fun b => bind_congr fun ⟨⟨vs, h⟩, os₁⟩ => ?_
-    cases vs with
-    | none => simp [simulateQ_outerFull_sampleT]
-    | some vAvB =>
-      rcases vAvB with ⟨vA, vB⟩
-      simp only [evalEng, runEM, simulateQ_bind, StateT.run_bind, bind_assoc, simulateQ_pure,
-        StateT.run_pure, pure_bind, bind_map_left, simulateQ_outerFull_privOut]
-      rfl
-  have hRHS :
-      PRFPRNG.branch prng true
-          (redPRNGPriv cka prng fs lam Δcka qep tL t A) =
-        (($ᵗ KR : ProbComp KR) >>= fun kr =>
-          ($ᵗ Bool : ProbComp Bool) >>= fun b =>
-          runHM (PRFPRNG.oracleImpl prng)
-            (initPRNG cka prng fs lam ⟨false, tL, t⟩) {}
-            { σ := prng.init kr, b := true } >>= fun x =>
-          match x.1.1 with
-          | none => ($ᵗ Bool : ProbComp Bool)
-          | some (vA, vB) =>
-            let g : Ctx Γ T (Option Sig) SS RS M E :=
-              { st := fun P => match P with | .A => vA | .B => vB, b }
-            evalEng (PRFPRNG.oracleImpl prng)
-              (hooksPRNG cka prng fs ⟨false, tL, t⟩)
-              (2 + Δcka) qep fs.maxSkip (Config.priv t) ⟨false, tL, t⟩ b A
-              ({ g, h := x.1.2 }, x.2)) := by
-    refine bind_congr fun kr => ?_
-    unfold redPRNGPriv runPRNG
-    change Prod.fst <$> (simulateQ (outerFull (PRFPRNG.oracleImpl prng)) _).run
-      { σ := prng.init kr, b := true } = _
-    simp only [engRun, simulateQ_bind, StateT.run_bind, bind_assoc,
-      simulateQ_outerFull_sampleT, bind_map_left, map_bind, runHM]
-    refine bind_congr fun b => bind_congr fun ⟨⟨vs, h⟩, os₁⟩ => ?_
-    cases vs with
-    | none => simp [simulateQ_outerFull_sampleT]
-    | some vAvB =>
-      rcases vAvB with ⟨vA, vB⟩
-      simp only [evalEng, runEM, simulateQ_bind, StateT.run_bind, bind_assoc, simulateQ_pure,
-        StateT.run_pure, pure_bind, bind_map_left, simulateQ_outerFull_privOut]
-      rfl
-  rw [hLHS, hRHS]
-  have hnotH0 : ¬(tL.isSome = true ∧ 0 = healEpoch tL) := by
-    rintro ⟨htL, h0⟩
-    cases tL with
-    | none => simp at htL
-    | some l => simp [healEpoch] at h0
-  have hne0 : (0 : ℕ) ≠ t := by omega
-  have hPRNG :
-      DEq (($ᵗ KR : ProbComp KR) >>= fun kr =>
-            ($ᵗ Bool : ProbComp Bool) >>= fun b =>
-            runHM (PRFPRNG.oracleImpl prng)
-              (initPRNG cka prng fs lam ⟨false, tL, t⟩) {}
-              { σ := prng.init kr, b := true } >>= fun x =>
-            match x.1.1 with
-            | none => ($ᵗ Bool : ProbComp Bool)
-            | some (vA, vB) =>
-              let g : Ctx Γ T (Option Sig) SS RS M E :=
-                { st := fun P => match P with | .A => vA | .B => vB, b }
-              evalEng (PRFPRNG.oracleImpl prng)
-                (hooksPRNG cka prng fs ⟨false, tL, t⟩)
-                (2 + Δcka) qep fs.maxSkip (Config.priv t) ⟨false, tL, t⟩ b A
-                ({ g, h := x.1.2 }, x.2))
-          (($ᵗ Bool : ProbComp Bool) >>= fun b =>
-            ($ᵗ KR : ProbComp KR) >>= fun kr =>
-            ($ᵗ KC : ProbComp KC) >>= fun kc =>
-            evalEng (CKA.oracleImpl cka Δcka (healEpoch tL))
-              (hooksCKAU cka prng fs Δcka ⟨false, tL, t⟩)
-              (2 + Δcka) qep fs.maxSkip (Config.priv t) ⟨false, tL, t⟩ b A
-              (let out := prng.up (prng.init kr) lam
-               let γAL : Option Γ := if tL.isNone then some (cka.initA kc) else none
-               let γBL : Option Γ := if tL.isNone then some (cka.initB kc) else none
-               let pL := mkParties (T := T) γAL γBL out.1
-                 (fs.initSender out.2) (fs.initReceiver out.2)
-               let gL : Ctx (Option Γ) T Sig SS RS M E :=
-                 { st := fun P => match P with | .A => pL.1 | .B => pL.2, b }
-               ({ g := gL, h := ({}, none) }, CKA.initState cka kc true))) := by
-    refine (DEq.swap ($ᵗ KR) ($ᵗ Bool) _).trans (DEq.bind_right ($ᵗ Bool) fun b => ?_)
-    refine DEq.bind_right ($ᵗ KR) fun kr => ?_
-    unfold initPRNG
-    rw [runHM_bind, runHM_sampleT, bind_map_left, bind_assoc]
-    refine DEq.bind_right ($ᵗ KC) fun kc => ?_
-    dsimp only
-    rcases runHM_rootPRNG_ne_tStar prng ({} : PRNGState T Sig K)
-      { σ := prng.init kr, b := true } hne0 rfl (fun h => absurd h (by omega))
-      (fun h => absurd h (by omega)) (fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩) hnotH0
-      (Ik := lam) (σv := none) with ⟨ps₁, hroot0, hb₁, hps₁⟩
-    rw [runHM_bind, hroot0, pure_bind]; dsimp only
-    rw [runHM_pure, pure_bind]; dsimp only
-    exact (evalEng_syncU cka prng fs Δcka qep tL t b A _ _ hvg
-      (init_syncU cka prng fs lam Δcka tL t b kr kc kc ps₁ (fun _ => rfl) hb₁ hps₁)).symm
-  refine DEq.trans ?_ hPRNG.symm
-  cases tL with
-  | none =>
-    have hCKA_none : ∀ kc_game : KC,
-        DEq (($ᵗ Bool : ProbComp Bool) >>= fun b =>
-              runHM (CKA.oracleImpl cka Δcka (healEpoch none))
-                (initCKAU cka prng fs lam ⟨false, none, t⟩) ({}, none)
-                (CKA.initState cka kc_game true) >>= fun x =>
-              match x.1.1 with
-              | none => ($ᵗ Bool : ProbComp Bool)
-              | some (vA, vB) =>
-                let g : Ctx (Option Γ) T Sig SS RS M E :=
-                  { st := fun P => match P with | .A => vA | .B => vB, b }
-                evalEng (CKA.oracleImpl cka Δcka (healEpoch none))
-                  (hooksCKAU cka prng fs Δcka ⟨false, none, t⟩)
-                  (2 + Δcka) qep fs.maxSkip (Config.priv t) ⟨false, none, t⟩ b A
-                  ({ g, h := x.1.2 }, x.2))
-            (($ᵗ Bool : ProbComp Bool) >>= fun b =>
-              ($ᵗ KR : ProbComp KR) >>= fun kr =>
-              ($ᵗ KC : ProbComp KC) >>= fun kc =>
-              evalEng (CKA.oracleImpl cka Δcka (healEpoch none))
-                (hooksCKAU cka prng fs Δcka ⟨false, none, t⟩)
-                (2 + Δcka) qep fs.maxSkip (Config.priv t) ⟨false, none, t⟩ b A
-                (let out := prng.up (prng.init kr) lam
-                 let pL := mkParties (T := T) (some (cka.initA kc)) (some (cka.initB kc)) out.1
-                   (fs.initSender out.2) (fs.initReceiver out.2)
-                 let gL : Ctx (Option Γ) T Sig SS RS M E :=
-                   { st := fun P => match P with | .A => pL.1 | .B => pL.2, b }
-                 ({ g := gL, h := ({}, none) }, CKA.initState cka kc true))) := by
-      intro kc_game
-      refine DEq.bind_right ($ᵗ Bool) fun b => ?_
-      rw [runHM_initCKAU_none, bind_assoc]
-      refine DEq.bind_right ($ᵗ KR) fun kr => ?_
-      rw [bind_assoc]
-      refine DEq.bind_right ($ᵗ KC) fun kc => ?_
-      rw [pure_bind]; dsimp only
-      rcases runHM_rootPRNG_ne_tStar prng ({} : PRNGState T Sig K)
-        { σ := prng.init kr, b := true } hne0 rfl (fun h => absurd h (by omega))
-        (fun h => absurd h (by omega)) (fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩) hnotH0
-        (Ik := lam) (σv := none) with ⟨ps₁, _, hb₁, hps₁⟩
-      exact (evalEng_syncU cka prng fs Δcka qep none t b A _ _ hvg
-        (init_syncU cka prng fs lam Δcka none t b kr kc_game kc ps₁
-          (fun h => by contradiction) hb₁ hps₁)).trans
-        (evalEng_syncU cka prng fs Δcka qep none t b A _ _ hvg
-          (init_syncU cka prng fs lam Δcka none t b kr kc kc ps₁
-            (fun _ => rfl) hb₁ hps₁)).symm
-    exact (DEq.bind_right ($ᵗ KC) hCKA_none).trans (DEq.bind_const ($ᵗ KC) _)
-  | some l =>
-    have hCKA_some :
-        DEq (($ᵗ KC : ProbComp KC) >>= fun kc =>
-              ($ᵗ Bool : ProbComp Bool) >>= fun b =>
-              runHM (CKA.oracleImpl cka Δcka (healEpoch (some l)))
-                (initCKAU cka prng fs lam ⟨false, some l, t⟩) ({}, none)
-                (CKA.initState cka kc true) >>= fun x =>
-              match x.1.1 with
-              | none => ($ᵗ Bool : ProbComp Bool)
-              | some (vA, vB) =>
-                let g : Ctx (Option Γ) T Sig SS RS M E :=
-                  { st := fun P => match P with | .A => vA | .B => vB, b }
-                evalEng (CKA.oracleImpl cka Δcka (healEpoch (some l)))
-                  (hooksCKAU cka prng fs Δcka ⟨false, some l, t⟩)
-                  (2 + Δcka) qep fs.maxSkip (Config.priv t) ⟨false, some l, t⟩ b A
-                  ({ g, h := x.1.2 }, x.2))
-            (($ᵗ KC : ProbComp KC) >>= fun kc =>
-              ($ᵗ Bool : ProbComp Bool) >>= fun b =>
-              ($ᵗ KR : ProbComp KR) >>= fun kr =>
-              evalEng (CKA.oracleImpl cka Δcka (healEpoch (some l)))
-                (hooksCKAU cka prng fs Δcka ⟨false, some l, t⟩)
-                (2 + Δcka) qep fs.maxSkip (Config.priv t) ⟨false, some l, t⟩ b A
-                (let out := prng.up (prng.init kr) lam
-                 let pL := mkParties (T := T) none none out.1
-                   (fs.initSender out.2) (fs.initReceiver out.2)
-                 let gL : Ctx (Option Γ) T Sig SS RS M E :=
-                   { st := fun P => match P with | .A => pL.1 | .B => pL.2, b }
-                 ({ g := gL, h := ({}, none) }, CKA.initState cka kc true))) := by
-      refine DEq.bind_right ($ᵗ KC) fun kc => DEq.bind_right ($ᵗ Bool) fun b => ?_
-      rw [runHM_initCKAU_some, bind_assoc]
-      refine DEq.bind_right ($ᵗ KR) fun kr => ?_
-      rw [pure_bind]
-    refine hCKA_some.trans ?_
-    refine (DEq.swap ($ᵗ KC) ($ᵗ Bool) _).trans (DEq.bind_right ($ᵗ Bool) fun b => ?_)
-    exact DEq.swap ($ᵗ KC) ($ᵗ KR) _
+  have hLHS := congrArg (Bind.bind ($ᵗ KC : ProbComp KC)) (funext fun kc =>
+    engRun_priv_branch_eq (CKA.oracleImpl cka Δcka (healEpoch tL))
+      (hooksCKAU cka prng fs Δcka ⟨false, tL, t⟩) (initCKAU cka prng fs lam ⟨false, tL, t⟩) ({}, none)
+      (2 + Δcka) qep fs.maxSkip tL t A (redCKAPrivU cka prng fs lam Δcka qep tL t A)
+      (by unfold redCKAPrivU runCKAU; simp only [Mode.cfg, Mode.policy, Bool.false_eq_true, ↓reduceIte]; congr 1; funext b; congr 1; funext res; cases res <;> rfl) (CKA.initState cka kc true))
+  have hRHS := congrArg (Bind.bind ($ᵗ KR : ProbComp KR)) (funext fun kr =>
+    engRun_priv_branch_eq (PRFPRNG.oracleImpl prng)
+      (hooksPRNG cka prng fs ⟨false, tL, t⟩) (initPRNG cka prng fs lam ⟨false, tL, t⟩) {}
+      (2 + Δcka) qep fs.maxSkip tL t A (redPRNGPriv cka prng fs lam Δcka qep tL t A)
+      (by unfold redPRNGPriv runPRNG; simp only [Mode.cfg, Mode.policy, Bool.false_eq_true, ↓reduceIte]; congr 1; funext b; congr 1; funext res; cases res <;> rfl) { σ := prng.init kr, b := true })
+  unfold CKA.branch PRFPRNG.branch; rw [hLHS, hRHS]
+  have hnotH0 : ¬(tL.isSome = true ∧ 0 = healEpoch tL) := fun ⟨htL, h0⟩ => by
+    cases tL with | none => simp at htL | some l => simp [healEpoch] at h0
+  exact branch_redCKAPriv_valid_gen cka prng fs lam Δcka qep tL t true
+    (hooksCKAU cka prng fs Δcka ⟨false, tL, t⟩) (initCKAU cka prng fs lam ⟨false, tL, t⟩) ({}, none) A
+    (fun cs h => h ▸ runHM_initCKAU_none cka prng fs lam Δcka t cs)
+    (fun l cs h => h ▸ runHM_initCKAU_some cka prng fs lam Δcka l t cs)
+    (fun kr => by
+      obtain ⟨ps₁, hroot0, hb₁, hps₁⟩ := runHM_rootPRNG_ne_tStar (tStar := t) (t := 0) prng ({} : PRNGState T Sig K)
+        { σ := prng.init kr, b := true } (by omega) rfl (fun h => absurd h (by omega))
+        (fun h => absurd h (by omega)) (fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩) hnotH0 (Ik := lam) (σv := none)
+      exact ⟨ps₁, hroot0, fun b kc_game kc hkc => by
+        dsimp only
+        convert evalEng_syncU cka prng fs Δcka qep tL t b A _ _ hvg
+          (init_syncU cka prng fs lam Δcka tL t b kr kc_game kc ps₁ hkc hb₁ hps₁) using 2
+        · congr 3; funext P; cases P <;> rfl
+        · congr 3; funext P; cases P <;> rfl⟩)
 
 end Stage2L14U
 

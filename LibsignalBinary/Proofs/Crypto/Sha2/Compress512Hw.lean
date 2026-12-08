@@ -40,13 +40,13 @@ namespace LibsignalBinary.Proofs.Crypto.Sha2.Compress512Hw
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac MachineRegs CalleeSavedPreserved AbiSpec AbiCallOk
   Reaches regsOwn StackBelow ptsTo Entails
   ptsTo_append ptsTo_length_le sepConj_assoc sepConj_mono_left sepConj_mono_right
   sepConj_elim_right
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open CryptoGames.SHA512 (sha512CompressState)
 open CryptoVerification.E2E (Sha512State chunks128 sha512StateBytesLE)
 open LibsignalBinary.Generated.Crypto (
@@ -101,16 +101,6 @@ instance instSepPersistentAarch64Sha3Ctx (pl : LinkPlacement) :
       (sha512StateBytesLE ((chunks128 blocksBytes).foldl sha512CompressState initState)) ∗
     ptsTo blocksPtr dqBlk blocksBytes
 
-theorem aarch64Sha3CompressSpec_frameX16 (statePtr blocksPtr : BitVec 64) (dqBlk : Dfrac)
-    (initState : Sha512State) (blocksBytes : List (BitVec 8)) (nBlocks : Nat) :
-    (aarch64Sha3CompressSpec statePtr blocksPtr dqBlk initState blocksBytes nBlocks).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem aarch64Sha3CompressSpec_frameX30 (statePtr blocksPtr : BitVec 64) (dqBlk : Dfrac)
-    (initState : Sha512State) (blocksBytes : List (BitVec 8)) (nBlocks : Nat) :
-    (aarch64Sha3CompressSpec statePtr blocksPtr dqBlk initState blocksBytes nBlocks).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 private theorem state_ptsTo_split (ptr : BitVec 64) (dq : Dfrac) (st : Sha512State) :
     let q := packSha512State128 st
     ptsTo ptr dq (sha512StateBytesLE st) =
@@ -159,11 +149,11 @@ private theorem blk128_ptsTo_split (ptr : BitVec 64) (dq : Dfrac) {blk : List (B
   have hs2 : ptsTo (ptr + 32#64) dq (p23 ++ (p45 ++ p67)) =
       (ptsTo (ptr + 32#64) dq p23 ∗ ptsTo (ptr + 64#64) dq (p45 ++ p67)) := by
     rw [ptsTo_append (by simp [p23, p45, p67]), show p23.length = 32 by simp [p23],
-        Carbon.atomAddr_add_off_add]
+        AtomSep.atomAddr_add_off_add]
   have hs3 : ptsTo (ptr + 64#64) dq (p45 ++ p67) =
       (ptsTo (ptr + 64#64) dq p45 ∗ ptsTo (ptr + 96#64) dq p67) := by
     rw [ptsTo_append (by simp [p45, p67]), show p45.length = 32 by simp [p45],
-        Carbon.atomAddr_add_off_add]
+        AtomSep.atomAddr_add_off_add]
   conv => lhs; rw [hfull]
   rw [hs1, hs2, hs3]
 
@@ -204,7 +194,7 @@ private theorem aarch64_sha3_epilogue_add {onExit : ProcessOutcome → Prop} {pl
       rbOut.x8 = endPtr →
       rbOut.x9 = rb.x9 →
       rbOut.x1 = rb.x1 →
-      rbOut.pstate = Carbon.subPState rb.x1 endPtr →
+      rbOut.pstate = AtomSep.subPState rb.x1 endPtr →
       rbOut.simd.v14 = rb.simd.v14 →
       rbOut.simd.v15 = rb.simd.v15 →
       setKPairConsts { rbOut.simd with v0 := qOut0, v1 := qOut1, v2 := qOut2, v3 := qOut3 } =
@@ -220,7 +210,7 @@ private theorem aarch64_sha3_epilogue_add {onExit : ProcessOutcome → Prop} {pl
        regsOwn { rb with
          x10 := 0#64,
          x11 := kEndPtr,
-         pstate := Carbon.addPState 0xffffffffffffffff#64 1#64,
+         pstate := AtomSep.addPState 0xffffffffffffffff#64 1#64,
          simd := setSha512WorkSimd
            (setKPairConsts { rb.simd with v0 := ab0, v1 := cd0, v2 := ef0, v3 := gh0 })
            abF cdF efF ghF sFinal } ∗ R)
@@ -253,7 +243,7 @@ private theorem aarch64_sha3_one_block {onExit : ProcessOutcome → Prop} {pl : 
       rb'.x8 = endPtr →
       rb'.x9 = pl.atomAddr lanon_8c1b4bbc9369cabc944e4a236d43daeb_0Atom.id + 240#64 →
       rb'.x1 = bPtr + 128#64 →
-      rb'.pstate = Carbon.subPState (bPtr + 128#64) endPtr →
+      rb'.pstate = AtomSep.subPState (bPtr + 128#64) endPtr →
       rb'.simd.v14 = rb.simd.v14 →
       rb'.simd.v15 = rb.simd.v15 →
       setKPairConsts { rb'.simd with
@@ -469,10 +459,10 @@ private theorem aarch64_sha3_loop {onExit : ProcessOutcome → Prop} {pl : LinkP
     rw [congrArg regsOwn hrb.symm]
     refine aarch64_sha3_one_block bPtr (bPtr + 128#64) dqBlk curSt h128 rb R post hx9 hx8 ?_
     intro rb' hsp hcsp hx30 hx0 _hx8' _hx9' _hx1' hpstate hv14 hv15 hsimd'
-    have hrb' : rb' = { rb' with pstate := Carbon.subPState (bPtr + 128#64) (bPtr + 128#64) } := by
+    have hrb' : rb' = { rb' with pstate := AtomSep.subPState (bPtr + 128#64) (bPtr + 128#64) } := by
       cases rb'; dsimp only at hpstate; subst hpstate; rfl
     rw [congrArg regsOwn hrb']; sym_branch
-    have hk := hpost { rb' with pstate := Carbon.subPState (bPtr + 128#64) (bPtr + 128#64) }
+    have hk := hpost { rb' with pstate := AtomSep.subPState (bPtr + 128#64) (bPtr + 128#64) }
     rw [hchunks, List.foldl_cons, List.foldl_nil] at hk
     have hv : ∀ sm q0 q1 q2 q3,
         setKPairConsts { sm with v0 := q0, v1 := q1, v2 := q2, v3 := q3 } = sm →
@@ -499,16 +489,16 @@ private theorem aarch64_sha3_loop {onExit : ProcessOutcome → Prop} {pl : LinkP
         (ptsTo (bPtr + 128#64) dqBlk (curBytes.drop 128) ∗ R) post hx9 hx8 ?_)
     intro rb1 hsp1 hcsp1 hx30_1 hx0_1 hx8_1 hx9_1 hx1_1 hpstate1 hv14_1 hv15_1 hsimd1
     have hrb1 : rb1 = { rb1 with
-        pstate := Carbon.subPState (bPtr + 128#64) (bPtr + BitVec.ofNat 64 (128 * (rem + 2))) } := by
+        pstate := AtomSep.subPState (bPtr + 128#64) (bPtr + BitVec.ofNat 64 (128 * (rem + 2))) } := by
       cases rb1; dsimp only at hpstate1; subst hpstate1; rfl
     rw [congrArg regsOwn hrb1]; sym_branch hbr
     · have hend : bPtr + BitVec.ofNat 64 (128 * (rem + 2)) =
           (bPtr + 128#64) + BitVec.ofNat 64 (128 * (rem + 1)) := by
-        rw [Carbon.atomAddr_add_off_add, show 128 + 128 * (rem + 1) = 128 * (rem + 2) by omega]
+        rw [AtomSep.atomAddr_add_off_add, show 128 + 128 * (rem + 1) = 128 * (rem + 2) by omega]
       refine Reaches.mono_pre (by sep_perm)
         (aarch64_sha3_loop dqBlk rem (bPtr + 128#64) (curBytes.drop 128)
           (sha512CompressState curSt (curBytes.take 128))
-          { rb1 with pstate := Carbon.subPState (bPtr + 128#64) (bPtr + BitVec.ofNat 64 (128 * (rem + 2))) }
+          { rb1 with pstate := AtomSep.subPState (bPtr + 128#64) (bPtr + BitVec.ofNat 64 (128 * (rem + 2))) }
           (ptsTo bPtr dqBlk (curBytes.take 128) ∗ R) post
           (by rw [List.length_drop]; omega) (by omega)
           hx1_1 (hx8_1.trans hend) hx9_1 hsimd1 ?_)

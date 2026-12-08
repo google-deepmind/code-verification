@@ -27,19 +27,13 @@ section Constructors
 
 variable [BytesFunctor] [BytesFunctor.Has SubF]
 
-theorem trunc8_inj
-  (inp1 inp2: Bytes)
-  :
-    trunc8 inp1 = trunc8 inp2 →
-    inp1 = inp2
+theorem trunc8_inj (inp1 inp2: Bytes) : trunc8 inp1 = trunc8 inp2 → inp1 = inp2
 := by
   simp only [trunc8]
   grind
 
 @[simp]
-theorem length_trunc8
-  [BytesLength] [BytesLength.Has SubF.length]
-  (inp: Bytes)
+theorem length_trunc8 [BytesLength] [BytesLength.Has SubF.length] (inp: Bytes)
   : Bytes.length (trunc8 inp) = Nat.min inp.length trunc8Length
 := by
   simp only [trunc8]
@@ -53,10 +47,7 @@ variable [BytesFunctor] [BytesFunctor.Has SubF]
 variable [ExecTraceTypes] [BaseAttackerKnowledge]
 variable [AttackerKnowledge] [AttackerKnowledge.Has attackerKnowledge]
 
-theorem attacker_knows_trunc8
-  (inp: Bytes) (tr: ExecTrace)
-  : inp.AttackerKnows tr →
-    (trunc8 inp).AttackerKnows tr
+theorem attacker_knows_trunc8 (inp: Bytes) (tr: ExecTrace) : inp.AttackerKnows tr → (trunc8 inp).AttackerKnows tr
 := by
   intro h_inp
   apply Bytes.AttackerKnows.prove trunc8.attackerKnowledge
@@ -90,29 +81,20 @@ theorem Trunc8.invariantsProofs [BytesInvariants]: Bytes.PartialInvariantsProofs
 
 end Definition
 
-#combine into
-  BytesInvariants,
-  BytesInvariantsProofs
-from
-  Trunc8,
+#combine into BytesInvariants, BytesInvariantsProofs
+from Trunc8,
 
 variable [ExecTraceTypes] [ProofTraceTypes]
 variable [BytesFunctor] [BytesFunctor.Has SubF]
 variable [BytesInvariants] [BytesInvariants.Has invariants]
 
 @[simp]
-theorem trunc8.label
-  (inp: Bytes) (tr: ProofTrace)
-  : (trunc8 inp).label tr = inp.label tr
+theorem trunc8.label (inp: Bytes) (tr: ProofTrace) : (trunc8 inp).label tr = inp.label tr
 := by
   simp [trunc8, Bytes.label.eq, Trunc8.invariants]
 
 @[simp]
-theorem trunc8.Invariant
-  (inp: Bytes) (tr: ProofTrace)
-  :
-    (trunc8 inp).Invariant tr =
-    inp.Invariant tr
+theorem trunc8.Invariant (inp: Bytes) (tr: ProofTrace) : (trunc8 inp).Invariant tr = inp.Invariant tr
 := by
   simp [trunc8, Bytes.Invariant.eq, Trunc8.invariants]
 
@@ -120,15 +102,10 @@ end Invariants
 
 section HoareTriples
 
-instance
-  [BytesFunctor] [BytesFunctor.Has SubF]
-  [ExecTraceTypes] [ProofTraceTypes]
+instance [BytesFunctor] [BytesFunctor.Has SubF] [ExecTraceTypes] [ProofTraceTypes]
   [BytesInvariants] [BytesInvariants.Has invariants]
   (b: Bytes)
-  : HoareTriplePure
-    (trunc8 b)
-    (fun tr => b.Invariant tr)
-    (fun res tr =>
+  : HoareTriplePure (trunc8 b) (fun tr => b.Invariant tr) (fun res tr =>
       res.Invariant tr ∧
       res.label tr = b.label tr
     )
@@ -155,8 +132,7 @@ instance: SubAttackerKnowledgeTheorem trunc8.attackerKnowledge where
 end AttackerKnowledgeTheorem
 section AttackerKnowledgeTheorem
 
-#combine [BytesFunctor.Has SubF] [BytesInvariants.Has invariants] into SubAttackerKnowledgeTheorem' from
-  trunc8,
+#combine [BytesFunctor.Has SubF] [BytesInvariants.Has invariants] into SubAttackerKnowledgeTheorem' from trunc8,
 
 end AttackerKnowledgeTheorem
 

@@ -116,8 +116,9 @@ open Computational.Proofs.WordRAM.Session.SpkCompile (compileSessCoinBase)
 open Computational.Proofs.WordRAM.Session.SpkExtCode (nativeRC preReSampAtomicSampCode
   reSampEC_sessCoinBase_eq sLayPtPhaseDesLen v1SessionRedsHaltedClamped_epoch0Red)
 open Computational.Proofs.WordRAM.Session.SpkHop2PrfDynInst (dynPatchInitOnlyRed_size_le)
-open Computational.Proofs.WordRAM.Session.SpkHop2PrgSessStaticOK (preReSampAtomicSampCode_R16'
-  sessCoinBaseQueryCodeTight_R16')
+open Computational.Proofs.WordRAM.Session.SpkHop2PrgSessStaticOK (liftSessCoinBase_nodes_lit_bounds
+  preReSampAtomicSampCode_R16' sessCoinBaseQueryCodeTight_R16' sessCoinBase_clamp_extWLC
+  spkSess_reSampClamp_sessStaticOK_of)
 open Computational.Proofs.WordRAM.Session.SpkLeakUSim (flatPtCodecCode)
 open Computational.Proofs.WordRAM.Session.SpkOuterCoinCapRedOps (dynEpoch0Red_capOps)
 open Computational.Proofs.WordRAM.Session.SpkOuterCoinRedOps (session_q_and_bits_bounds)
@@ -228,19 +229,9 @@ theorem spkCoin_sessStaticOK_of {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [Dec
       (sessCoinBaseQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0))) :
     SessStaticOK (compileSessCoinBase w
       (mkSpkSessCoinParamsTight ℓ Pt C K Dh encPt encT decT lam w hw0 n q R) R) := by
-  have hw64 : 64 ≤ w := hWin.1
-  have hw192 : w ≤ 192 := hWin.2
-  have hP192 : 2 ^ w ≤ 2 ^ 192 := Nat.pow_le_pow_right (by decide) hw192
-  have hwN : w ≤ 2 ^ 192 + 2 ^ 37 := by
-    have : w < 2 ^ w := Nat.lt_two_pow_self; omega
-  have hcap : wordCap w ≤ 2 ^ 192 + 2 ^ 37 := by unfold wordCap; omega
-  -- abbreviations
   let f := sessCoinBaseReSampFn ℓ Pt C K Dh encPt encT decT lam w hw0
-  let qc := sessCoinBaseQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0
-  let sc := preReSampAtomicSampCode (J := sessCoinBaseIface ℓ Pt C K Dh encPt encT decT lam)
-    rfl w hw0
-  let E := sessSpqrExtCode C K Dh encPt encT decT lam w (atomicSpqrStateSplitTbl ℓ Pt w)
-  let Rl := reSampR f (liftSessCoinBaseRed ℓ Pt C K Dh encPt encT decT lam R)
+  let Rb := liftSessCoinBaseRed ℓ Pt C K Dh encPt encT decT lam R
+  let Rl := reSampR f Rb
   have hb := liftSessCoinBaseRed_queriesIn_small (redOps_sessSmallHmacOpB_of_spkCapOpB hRO)
   have hU : Computational.Proofs.WordRAM.Compile.CompileSimOn.RedQueriesIn
       (I := Computational.Proofs.WordRAM.Compile.ReSamp.reSampI
@@ -248,79 +239,21 @@ theorem spkCoin_sessStaticOK_of {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [Dec
       (fun g => coinSmallTag g = true) Rl :=
     ⟨(queriesIn_reSampC f _ _).mpr hb.init, (queriesIn_reSampC f _ _).mpr hb.handle,
       (queriesIn_reSampC f _ _).mpr hb.finish⟩
-  -- ops
-  have hOps := reSamp_liftSessCoinBaseRed_opWK hℓ f hRO
-  -- nodes
-  have hSzE : R.size = R.init.size + R.handle.size + R.finish.size := rfl
-  have lI : compNodes Rl.init ≤ 32 * compNodes R.init := compNodes_liftSessCoinBase_init_le f R
-  have lS : compNodes Rl.handle ≤ 32 * compNodes R.handle :=
-    compNodes_liftSessCoinBase_handle_le f R
-  have lF : compNodes Rl.finish ≤ 32 * compNodes R.finish :=
-    compNodes_liftSessCoinBase_finish_le f R
-  have sI := compNodes_le_size R.init
-  have sS := compNodes_le_size R.handle
-  have sF := compNodes_le_size R.finish
-  have hNodes : compNodes Rl.init + compNodes Rl.handle + compNodes Rl.finish ≤ 248256512 := by
-    omega
-  -- literal widths
-  have wI : compLitW Rl.init ≤ 3 * compLitW R.init := compLitW_liftSessCoinBase_init_le f R
-  have wS : compLitW Rl.handle ≤ 3 * compLitW R.handle := compLitW_liftSessCoinBase_handle_le f R
-  have wF : compLitW Rl.finish ≤ 3 * compLitW R.finish := compLitW_liftSessCoinBase_finish_le f R
-  have zI := compLitW_le_four_size R.init
-  have zS := compLitW_le_four_size R.handle
-  have zF := compLitW_le_four_size R.finish
-  have hLit : compLitW Rl.init + compLitW Rl.handle + compLitW Rl.finish ≤ 93096192 := by
-    omega
-  -- `ExtWC` / `ExtLC` of the clamped `ExtCodeC`
-  have hECW : Computational.Proofs.WordRAM.Compile.CodeSizeComp.ExtWC (2 ^ 192 + 2 ^ 37)
-      (reSampEC (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) f
-        (asmExtCodeC sc (clampQueryCode coinSmallTag qc) concreteCompMapCfmCode)) := by
-    rw [reSampEC_sessCoinBase_eq w hw0 (clampQueryCode coinSmallTag qc)]
-    exact asmExtWC _ _ _ (by omega) (atomicSampCodeR_W hw0 (by omega) hcap (by omega))
-      ⟨hQW.primW⟩ (concreteCompMapCfmCode_W (by omega))
-  have hECL : Computational.Proofs.WordRAM.Compile.CodeSizeComp.ExtLC 4225
-      (reSampEC (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) f
-        (asmExtCodeC sc (clampQueryCode coinSmallTag qc) concreteCompMapCfmCode)) := by
-    rw [reSampEC_sessCoinBase_eq w hw0 (clampQueryCode coinSmallTag qc)]
-    exact asmExtLC _ _ _ (by decide) (atomicSampCodeR_L (by omega) (by decide))
-      ⟨hQL.len_le⟩ (concreteCompMapCfmCode_L (by decide))
-  have hEL : Computational.Proofs.WordRAM.Compile.CodeSizeCompile.ExtL 4225 E :=
-    sessSpqrSplit_extL C K Dh encPt encT decT lam hw64 le_rfl
-  -- `compLen` of the unclamped phases (for the `nativeRC` pc caps)
-  have cI := (compileComp_reSampAsm_clamp_eq w f coinSmallTag sc qc concreteCompMapCfmCode E
-    Rl.init hU.init).1
-  have cS := (compileComp_reSampAsm_clamp_eq w f coinSmallTag sc qc concreteCompMapCfmCode E
-    Rl.handle hU.handle).1
-  have cF := (compileComp_reSampAsm_clamp_eq w f coinSmallTag sc qc concreteCompMapCfmCode E
-    Rl.finish hU.finish).1
-  have kI := compLen_le_nodes E _ (by decide) hEL hECL Rl.init
-  have kS := compLen_le_nodes E _ (by decide) hEL hECL Rl.handle
-  have kF := compLen_le_nodes E _ (by decide) hEL hECL Rl.finish
-  have hpc := spkSess_nativeRC_pcCaps (N := 2 ^ 192 + 2 ^ 37) (HB := spkSessHB n)
-    (dst := spkSessDst) (xI := spkSessXI ℓ q n) (xS := spkSessXS ℓ q n) (xF := spkSessXF ℓ q n)
-    hw0 (by omega) hwN (by omega) (by omega) (by omega)
-    (by unfold spkSessFB; omega) (by unfold spkSessHB; omega) (by unfold spkSessDst; omega)
-    E (reSampEC f (asmExtCodeC sc qc concreteCompMapCfmCode)) Rl hrIn
-    (by rw [cI]; omega) (by rw [cS]; omega) (by rw [cF]; omega)
-  -- `compReq` (clamp-invariant)
-  have qI := spkCoin_compReq_le_nodes hw64 hw0
-    (liftSessCoinBaseRed ℓ Pt C K Dh encPt encT decT lam R).init
-  have qS := spkCoin_compReq_le_nodes hw64 hw0
-    (liftSessCoinBaseRed ℓ Pt C K Dh encPt encT decT lam R).handle
-  have qF := spkCoin_compReq_le_nodes hw64 hw0
-    (liftSessCoinBaseRed ℓ Pt C K Dh encPt encT decT lam R).finish
+  obtain ⟨hLN, hLL⟩ := liftSessCoinBase_nodes_lit_bounds hw0 R
+  obtain ⟨hECW, hECL⟩ := sessCoinBase_clamp_extWLC hWin hw0 hQW hQL
   rw [compileSessCoinBase_spk_eq hw0 R]
-  rw [compileRedB_reSampAsm_clamp_eq 35 w f coinSmallTag sc qc concreteCompMapCfmCode E Rl _ hU]
-  refine compileRedB_sessStaticOK_of (C := 4225) (cP := 1600) (D := 2) (Qr := 16)
-    (Nn := 248256512) (Lw := 93096192) (Wop := 155922) (opW := sessSpqrOpWK ℓ Pt)
-    E _ Rl _ (by omega) (by omega) hwN (by decide)
-    (sessSpqrSplit_extWOp_K C K Dh encPt encT decT lam hw64 (by omega) hwN) hECW hEL hECL
-    hpc ⟨le_refl _, le_refl _, le_refl _⟩ ?_ hOps hNodes hLit (by omega) (by omega)
-    (by norm_num) (by norm_num)
-  refine ⟨?_, ?_, ?_⟩
-  · rw [← compReq_reSampAsm_clamp_eq]; exact qI
-  · rw [← compReq_reSampAsm_clamp_eq]; exact qS
-  · rw [← compReq_reSampAsm_clamp_eq]; exact qF
+  exact spkSess_reSampClamp_sessStaticOK_of hWin hn hℓ hPt hw0 f coinSmallTag
+    (preReSampAtomicSampCode (J := sessCoinBaseIface ℓ Pt C K Dh encPt encT decT lam) rfl w hw0)
+    (sessCoinBaseQueryCodeTight ℓ Pt C K Dh encPt encT decT lam w hw0)
+    (sessSpqrExtCode C K Dh encPt encT decT lam w (atomicSpqrStateSplitTbl ℓ Pt w)) Rl hU
+    (fun hwN => sessSpqrSplit_extWOp_K C K Dh encPt encT decT lam hWin.1 (by omega) hwN)
+    (sessSpqrSplit_extL C K Dh encPt encT decT lam hWin.1 le_rfl)
+    hECW hECL hrIn (reSamp_liftSessCoinBaseRed_opWK hℓ f hRO)
+    (by dsimp only [Rl, Rb, f] at hLN ⊢; omega)
+    (by dsimp only [Rl, Rb, f] at hLL ⊢; omega)
+    (spkCoin_compReq_le_nodes hWin.1 hw0 Rb.init)
+    (spkCoin_compReq_le_nodes hWin.1 hw0 Rb.handle)
+    (spkCoin_compReq_le_nodes hWin.1 hw0 Rb.finish)
 
 /-! ## §5. The `dynEpoch0Red` instance -/
 

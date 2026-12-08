@@ -14,6 +14,7 @@ import Computational.Proofs.E2E.Dsl.DrSessionSimRecv
 import Computational.Proofs.Game.PromotedCostedReds.KemFailRedInit
 import Computational.Proofs.Game.PromotedCostedReds.KemFailRedInitCost
 import Computational.Proofs.E2E.Dsl.SpqrSimSend
+import Computational.Proofs.Tactics.RdslBoundTactic
 
 /-!
 # Tight Tier-1 Cost Bounds for Tracker-Halted Hop 2
@@ -153,36 +154,17 @@ omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem cost_ijPreE2EE_tight (q Δ : ℕ) :
     (ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q Δ).cost ≤
       400 + (ℓ / 32 + 1) + 85 * q + bits Δ := by
-  let t0 : Ty ESig := .prod (e2eGsTy ℓ) (.prod .bool (CryptoVerification.E2E.Costed.B 32))
-  have hm34 : max (1 + 1 + 1) (1 + 1 + 1 + 1) = 4 := rfl
-  have hsinj := cost_e2eSafeInjE_le (ℓ := ℓ) (O' := EOps) Δ
-    (.fst .v0 : Expr EOps [t0] (e2eGsTy ℓ))
-  simp only [ijPreE2EE, e2eInTransitE, e2eGsTrans, e2eRecPos, e2eRecCt, posSender, boolEq,
-    cost_bytesEqE, orE, isSomeE, otherE, pGet, e2eGsSt, e2eGsWin,
-    cost_ratchetKeyAdmissibleE, cost_smRRecvE, Expr.cost, Expr.v0, Expr.v1, hm34] at hsinj ⊢
-  omega
+  rdsl_ub [ijPreE2EE, e2eInTransitE, e2eGsTrans, e2eRecPos, e2eRecCt, posSender, boolEq,
+      orE, isSomeE, otherE, pGet, e2eGsSt, e2eGsWin]
+    using [cost_e2eSafeInjE_le, cost_bytesEqE, cost_ratchetKeyAdmissibleE, cost_smRRecvE]
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem cost_ijPostHop2E2EE_tight (q Δ qep : ℕ) :
     (ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q Δ qep).cost ≤
       1020 + 290 * q + bits Δ + bits (qep + 1) := by
-  let tIn : Ty ESig :=
-    .prod (.prod (e2eGsTy ℓ) (.prod .bool (CryptoVerification.E2E.Costed.B 32))) (drRecvOutT ℓ)
-  let tQuad : Ty ESig :=
-    .prod CryptoVerification.E2E.Costed.GhostStT
-      (.prod .nat (.prod .nat CryptoVerification.E2E.Costed.PlainT))
-  have htriv := cost_e2eTrivialE_le (ℓ := ℓ) (O' := EOps) q Δ
-    (.fst (.fst .v1) : Expr EOps [tQuad, tIn] (e2eGsTy ℓ))
-    (.pair (otherE (.fst (.snd (.fst .v1)))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-  have hacc := cost_e2eAcceptE_le (ℓ := ℓ) (O' := EOps) q
-    (.fst (.fst .v1) : Expr EOps [tQuad, tIn] (e2eGsTy ℓ))
-    (.fst (.snd (.fst .v1))) (.fst .v0)
-    (.pair (otherE (.fst (.snd (.fst .v1)))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-  have hwin := cost_e2eGsSetWin_le (ℓ := ℓ) (O' := EOps)
-    (.fst (.fst .v1) : Expr EOps [tQuad, tIn] (e2eGsTy ℓ)) (.bool true)
-  simp only [ijPostHop2E2EE, otherE, cost_smRRecvE, cost_recvResultRejE, cost_recvResultAccE,
-    Expr.cost, Expr.v0, Expr.v1] at htriv hacc hwin ⊢
-  omega
+  rdsl_ub [ijPostHop2E2EE, otherE]
+    using [cost_e2eTrivialE_le, cost_e2eAcceptE_le, cost_e2eGsSetWin_le,
+      cost_smRRecvE, cost_recvResultRejE, cost_recvResultAccE]
 
 private theorem cost_hop2LookupE_tight {Γ : List (Ty ASig)} (L : ℕ)
     (lE : Expr AOps Γ (.list (hop2EntryTy ℓ Pt)))
@@ -190,9 +172,7 @@ private theorem cost_hop2LookupE_tight {Γ : List (Ty ASig)} (L : ℕ)
     (hop2LookupE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) L lE tE qE).cost ≤
       lE.cost + tE.cost + qE.cost + 26 * L + 20 := by
-  have hmax3 : max 3 1 = 3 := rfl
-  simp only [hop2LookupE, Expr.cost, Expr.v0, Expr.v1, Expr.v2,
-    cost_sGroupOp, _root_.ReductionDsl.AtomicGroupOp.cost, Nat.reduceAdd, hmax3]; omega
+  rdsl_ub [hop2LookupE, _root_.ReductionDsl.AtomicGroupOp.cost] using [cost_sGroupOp]
 
 private theorem cost_hop2FinishNoneC_tight {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -204,22 +184,12 @@ private theorem cost_hop2FinishNoneC_tight {ι : Type} {T : OracleSpec ι} {I : 
     (hop2FinishNoneC M gE srkE cE rcE rkME ckRE auxE).cost ≤
       gE.cost + 2 * srkE.cost + cE.cost + 2 * rcE.cost + rkME.cost + ckRE.cost + auxE.cost +
         5104015 + 8 * (ℓ / 32 + 1) + 950 := by
-  have hs1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+  have hs := (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
     (sendHalfRealE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-    (noKemKeyGenExpr_sendHalfRealE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hs2 := cost_sendHalfRealE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-  let tOuter : Ty ASig :=
-    .prod (.opt (.prod BV256 BV256))
-      (.prod GhostStT (.prod PK (.prod (B 32) (.prod BV256 (.prod BV256 (hop2AuxTy ℓ Pt))))))
-  have hf := cost_finishHop2DHAtomicC_tight M
-    (Γ := [.prod BV256 BV256, tOuter] ++ Γ)
-    (.fst (.snd .v1)) (.fst (.snd (.snd .v1))) (.fst (.snd (.snd (.snd .v1))))
-    (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst .v0)
-    (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))) (.snd .v0)
-    (.pair .none (.pair (.fst (.snd (.snd (.snd (.snd .v1))))) .none))
-  simp only [hop2FinishNoneC, Comp.cost, wk1Expr_cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2] at hf ⊢
-  omega
+    (noKemKeyGenExpr_sendHalfRealE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))).trans
+    (cost_sendHalfRealE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
+  rdsl_ub [hop2FinishNoneC] using [hs, cost_finishHop2DHAtomicC_tight, wk1Expr_cost]
 
 private theorem cost_hop2LazyC_tight {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -227,16 +197,10 @@ private theorem cost_hop2LazyC_tight {ι : Type} {T : OracleSpec ι} {I : Iface 
     (L : ℕ) {Γ : List (Ty ASig)}
     (auxE : Expr AOps Γ (hop2AuxTy ℓ Pt)) (tE : Expr AOps Γ .nat) (qE : Expr AOps Γ PtT) :
     (hop2LazyC M L auxE tE qE).cost ≤ auxE.cost + tE.cost + qE.cost + 26 * L + 100 := by
-  let tOuter : Ty ASig := .prod (hop2AuxTy ℓ Pt) (.prod .nat PtT)
-  have hlk := cost_hop2LookupE_tight C K Dh encPt encT decT lam L
-    (Γ := [tOuter] ++ Γ) (auxLazy (.fst .v0)) (.fst (.snd .v0)) (.snd (.snd .v0))
-  have hcl := cost_auxConsLazy (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-    (Γ := [BV256, tOuter] ++ Γ)
-    (.fst .v1) (.pair (.pair (.fst (.snd .v1)) (.snd (.snd .v1))) .v0)
-  simp only [hop2LazyC, auxLazy, Comp.cost, M.embedCoin_cost, draw256Coin_cost,
-    Expr.cost, Expr.v0, Expr.v1] at hlk hcl ⊢
-  omega
+  have hem : ∀ {Δ t} (c : Comp AOps (coinOnlyIface ℓ Pt) Δ t),
+      (M.embedCoin c).cost = c.cost := fun c => M.embedCoin_cost c
+  rdsl_ub [hop2LazyC, auxLazy]
+    using [cost_hop2LookupE_tight, cost_auxConsLazy, hem, draw256Coin_cost]
 
 private theorem cost_hop2DHC_tight {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -358,49 +322,26 @@ private theorem cost_hop2DlArmC_tight {ι : Type} {T : OracleSpec ι} {I : Iface
     (q k : ℕ) :
     (hop2DlArmC C K Dh encPt encT decT lam M q k).cost ≤
       5112000 + 12 * (ℓ / 32 + 1) + 790 * q + 3 * bits k := by
-  let t0 : Ty ASig := .prod (hop2FullStTy ℓ Pt) (.prod .bool (B 32))
-  let tInr : Ty ASig := .prod GhostStT (liftTy (Pt := Pt) posTy)
-  let tQuad : Ty ASig :=
-    .prod (.prod GhostStT (.prod .nat (.prod .nat PlainT))) (.opt (hop2UpdTy ℓ Pt))
-  have hpre1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+  have hpre := (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
     (dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
-    (noKemKeyGenExpr_dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
-  have hpre2 := cost_dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q
-  have hpost1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+    (noKemKeyGenExpr_dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)).trans
+    (cost_dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
+  have hpost := (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
     (dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
-    (noKemKeyGenExpr_dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
-  have hpost2 := cost_dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q
-  have hbad1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+    (noKemKeyGenExpr_dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)).trans
+    (cost_dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
+  have hbad := (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
     (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-    (noKemKeyGenExpr_hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hbad2 := cost_hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-  have hrecv := cost_hop2RecvC_tight C K Dh encPt encT decT lam M q k
-    (Γ := [BV256, tInr, t0])
-    (stChall C K Dh encPt encT decT lam (.fst .v2))
-    (stAux C K Dh encPt encT decT lam (.fst .v2))
-    (.fst .v1) (.snd (.snd .v2)) .v0
-  have hcomm := cost_hop2CommitE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := [tQuad, hop2RecvResTy ℓ Pt, BV256, tInr, t0])
-    (.snd .v1) (.fst (.snd .v4)) (.snd .v0)
-  have hsbad := cost_auxSetBad (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := [tQuad, hop2RecvResTy ℓ Pt, BV256, tInr, t0])
-    (hop2CommitE (.snd .v1) (.fst (.snd .v4)) (.snd .v0))
-    (orE (auxBad (.snd .v1))
-      (.letE (.pair (stS C K Dh encPt encT decT lam (.fst .v4))
-          (.pair (.fst .v3) (.snd (.snd .v4))))
-        (wk1Expr
-          (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-            (encT := encT) (decT := decT) (lam := lam)
-            (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))))))
-  simp only [hop2DlArmC, stS, stGs, stAux, stChall, stMk, auxBad, orE,
-    Comp.cost, M.embedCoin_cost, draw256Coin_cost, wk1Expr_cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4] at hrecv hcomm hsbad ⊢
-  omega
+    (noKemKeyGenExpr_hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))).trans
+    (cost_hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
+  have hem : ∀ {Δ t} (c : Comp AOps (coinOnlyIface ℓ Pt) Δ t),
+      (M.embedCoin c).cost = c.cost := fun c => M.embedCoin_cost c
+  rdsl_ub [hop2DlArmC, stS, stGs, stAux, stChall, stMk, auxBad, orE]
+    using [hpre, hpost, hbad, cost_hop2RecvC_tight, cost_hop2CommitE, cost_auxSetBad,
+      hem, draw256Coin_cost, wk1Expr_cost]
 
 private theorem cost_hop2IjArmC_tight {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -408,51 +349,28 @@ private theorem cost_hop2IjArmC_tight {ι : Type} {T : OracleSpec ι} {I : Iface
     (q qep k : ℕ) :
     (hop2IjArmC C K Dh encPt encT decT lam M q qep k).cost ≤
       5113000 + 14 * (ℓ / 32 + 1) + 1010 * q + 3 * bits (qep + 1) + 3 * bits k := by
-  let t0 : Ty ASig := .prod (hop2FullStTy ℓ Pt) (.prod .bool (B 32))
-  let tQuad : Ty ASig :=
-    .prod (.prod GhostStT (.prod .nat (.prod .nat PlainT))) (.opt (hop2UpdTy ℓ Pt))
-  have hpre1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+  have hpre := (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
     (ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1))
-    (noKemKeyGenExpr_ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1))
-  have hpre2 := cost_ijPreE2EE_tight (Pt := Pt) (ℓ := ℓ) C K encT decT q (2 + 1)
-  have hpost1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+    (noKemKeyGenExpr_ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1))).trans
+    (cost_ijPreE2EE_tight (Pt := Pt) (ℓ := ℓ) C K encT decT q (2 + 1))
+  have hpost := (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
     (ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1) qep)
     (noKemKeyGenExpr_ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-      q (2 + 1) qep)
-  have hpost2 := cost_ijPostHop2E2EE_tight (Pt := Pt) (ℓ := ℓ) C K encT decT q (2 + 1) qep
-  have hbad1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      q (2 + 1) qep)).trans
+    (cost_ijPostHop2E2EE_tight (Pt := Pt) (ℓ := ℓ) C K encT decT q (2 + 1) qep)
+  have hbad := (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
     (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-    (noKemKeyGenExpr_hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hbad2 := cost_hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-  have hrecv := cost_hop2RecvC_tight C K Dh encPt encT decT lam M q k
-    (Γ := [BV256, GhostStT, t0])
-    (stChall C K Dh encPt encT decT lam (.fst .v2))
-    (stAux C K Dh encPt encT decT lam (.fst .v2))
-    .v1 (.snd (.snd .v2)) .v0
-  let badAtB : Expr AOps [tQuad, hop2RecvResTy ℓ Pt, BV256, GhostStT, t0] .bool :=
-    .letE (.pair (stS C K Dh encPt encT decT lam (.fst .v4)) (.pair .v3 (.snd (.snd .v4))))
-      (wk1Expr
-        (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam)
-          (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))))
-  let aux1E := auxSetBad (.snd .v1) (orE (auxBad (.snd .v1)) badAtB)
-  have hsbad := cost_auxSetBad (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := [tQuad, hop2RecvResTy ℓ Pt, BV256, GhostStT, t0])
-    (.snd .v1) (orE (auxBad (.snd .v1)) badAtB)
-  have hcomm := cost_hop2CommitE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := [tQuad, hop2RecvResTy ℓ Pt, BV256, GhostStT, t0])
-    aux1E (.fst (.snd .v4)) (.snd .v0)
+    (noKemKeyGenExpr_hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))).trans
+    (cost_hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
   have hb3 : bits (2 + 1) = 2 := by decide
-  dsimp only [aux1E, badAtB] at hsbad hcomm
-  simp only [hop2IjArmC, stS, stGs, stAux, stChall, stMk, auxBad, orE, hb3,
-    Comp.cost, M.embedCoin_cost, draw256Coin_cost, wk1Expr_cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4] at hpre2 hpost2 hrecv hsbad hcomm ⊢
-  omega
+  have hem : ∀ {Δ t} (c : Comp AOps (coinOnlyIface ℓ Pt) Δ t),
+      (M.embedCoin c).cost = c.cost := fun c => M.embedCoin_cost c
+  rdsl_ub [hop2IjArmC, stS, stGs, stAux, stChall, stMk, auxBad, orE]
+    using [hpre, hpost, hbad, cost_hop2RecvC_tight, cost_hop2CommitE, cost_auxSetBad,
+      hem, draw256Coin_cost, wk1Expr_cost]
 
 theorem cost_hop2SendAfterPreTrackC_tight {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -460,19 +378,8 @@ theorem cost_hop2SendAfterPreTrackC_tight {ι : Type} {T : OracleSpec ι} {I : I
     (q : ℕ) (isChall : Bool) :
     (hop2SendAfterPreTrackC C K Dh encPt encT decT lam M q isChall).cost ≤
       1225000 + 10 * (ℓ / 32 + 1) + 251 * q := by
-  let CoinI := coinOnlyIface ℓ Pt
-  let tIn : Ty ASig := .prod (hop2HaltedStTy ℓ Pt)
-    (.prod .bool (.opt (.prod (liftTy (Pt := Pt) (e2eGsTy ℓ)) (.prod PlainT BV512))))
-  let tSome : Ty ASig := .prod (liftTy (Pt := Pt) (e2eGsTy ℓ)) (.prod PlainT BV512)
-  let sEmb := Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase.sessionEmbed
-    ℓ Pt C K Dh encPt encT decT lam
-  have hstep :=
-    Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase.stepKemFailSendPairC_cost_le
-      sEmb q (I := CoinI)
-      (hstTr C K Dh encPt encT decT lam (.fst (.v1 : Expr AOps [tSome, tIn] tIn)))
-      (.fst (.snd .v1)) (.snd (.snd .v0))
-  have hpost1 := liftCompCoins_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I' := CoinI) rfl
+  have hpost := (liftCompCoins_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+    (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl
     (sendPostE2EC (ℓ := ℓ) (Pt := Pt) C K encT decT q isChall)
     (by
       dsimp only [sendPostE2EC,
@@ -485,20 +392,14 @@ theorem cost_hop2SendAfterPreTrackC_tight {ι : Type} {T : OracleSpec ι} {I : I
         CryptoVerification.LibsignalTripleRatchetRepr.uuidTryParse .B .A <;>
       cases CryptoVerification.E2E.serializedPartyAddresses
         CryptoVerification.LibsignalTripleRatchetRepr.uuidTryParse .A .B <;>
-      rfl)
-  have hpost2 := cost_sendPostE2EC (ℓ := ℓ) (Pt := Pt) C K encT decT q isChall
-  have hpost := hpost1.trans hpost2
-  clear hpost1 hpost2
-  dsimp only [hop2SendAfterPreTrackC, sEmb, tSome, tIn, CoinI] at hstep hpost ⊢
-  generalize liftCompCoins (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl
-    (sendPostE2EC (ℓ := ℓ) (Pt := Pt) C K encT decT q isChall) = postC at hpost ⊢
-  simp only [hstBase, hstTr, hstWires, hstMk, stS, stAux, stChall, stMk, trE_cand,
-    M.embedCoin_cost, wk1Comp_cost, Comp.cost, Expr.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4] at hstep hpost ⊢
-  generalize (Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase.stepKemFailSendPairC
-    _ q _ _ _).cost = ckf at hstep ⊢
-  omega
+      rfl)).trans (cost_sendPostE2EC (ℓ := ℓ) (Pt := Pt) C K encT decT q isChall)
+  have hem : ∀ {Δ t} (c : Comp AOps (coinOnlyIface ℓ Pt) Δ t),
+      (M.embedCoin c).cost = c.cost := fun c => M.embedCoin_cost c
+  rdsl_ub [hop2SendAfterPreTrackC, hstBase, hstTr, hstWires, hstMk, stS, stAux, stChall, stMk,
+      trE_cand]
+    using [hpost,
+      Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase.stepKemFailSendPairC_cost_le,
+      hem, wk1Comp_cost]
 
 /-- Tight Tier-1 static cost bound for `hop2StepTrackC`. -/
 theorem cost_hop2StepTrackC_tight {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
@@ -510,28 +411,22 @@ theorem cost_hop2StepTrackC_tight {ι : Type} {T : OracleSpec ι} {I : Iface ASi
         32 * bits qep + 32 * bits (qep + 1) + 3 * bits k := by
   let CoinI := coinOnlyIface ℓ Pt
   let tCr : Ty ESig := .prod (e2eGsTy ℓ) .bool
-  have htr1 := liftCompCoins_cost (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+  have htr := (liftCompCoins_cost (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam) (I' := CoinI) rfl
-    (trPreE2EC (ℓ := ℓ) (Pt := Pt) C K encT decT qep)
-  have htr2 := cost_trPreE2EC (ℓ := ℓ) (Pt := Pt) C K encT decT qep
-  have htr := htr1.trans (Nat.mul_le_mul_left 32 htr2)
-  clear htr1 htr2
-  have hch1 := liftCompCoins_cost (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+    (trPreE2EC (ℓ := ℓ) (Pt := Pt) C K encT decT qep)).trans
+    (Nat.mul_le_mul_left 32 (cost_trPreE2EC (ℓ := ℓ) (Pt := Pt) C K encT decT qep))
+  have hch := (liftCompCoins_cost (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam) (I' := CoinI) rfl
-    (chPreE2EC (ℓ := ℓ) (Pt := Pt) C K encT decT qep)
-  have hch2 := cost_chPreE2EC (ℓ := ℓ) (Pt := Pt) C K encT decT qep
-  have hch := hch1.trans (Nat.mul_le_mul_left 32 hch2)
-  clear hch1 hch2
-  have hcr1 := liftCompCoins_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+    (chPreE2EC (ℓ := ℓ) (Pt := Pt) C K encT decT qep)).trans
+    (Nat.mul_le_mul_left 32 (cost_chPreE2EC (ℓ := ℓ) (Pt := Pt) C K encT decT qep))
+  have hcr := (liftCompCoins_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam) (I' := CoinI) rfl
     (drCrArmC (I := coinE2EIface CoinI) (P := zeroPqxdhPrims) (C := C) (K := K)
       (decT := decT) (encT := encT) q (.fst .v0 : Expr EOps [tCr] (e2eGsTy ℓ)) (.snd .v0))
-    rfl
-  have hcr2 := drCrArmC_cost (I := coinE2EIface CoinI) (P := zeroPqxdhPrims) (C := C) (K := K)
-    (decT := decT) (encT := encT) q (.fst .v0 : Expr EOps [tCr] (e2eGsTy ℓ)) (.snd .v0)
-  simp only [Expr.cost, Expr.v0] at hcr2
-  have hcr := hcr1.trans hcr2
-  clear hcr1 hcr2
+    rfl).trans (by
+      simpa only [Expr.cost, Expr.v0] using
+        drCrArmC_cost (I := coinE2EIface CoinI) (P := zeroPqxdhPrims) (C := C) (K := K)
+          (decT := decT) (encT := encT) q (.fst .v0 : Expr EOps [tCr] (e2eGsTy ℓ)) (.snd .v0))
   have hsndF := cost_hop2SendAfterPreTrackC_tight C K Dh encPt encT decT lam M q false
   have hsndT := cost_hop2SendAfterPreTrackC_tight C K Dh encPt encT decT lam M q true
   let tG : List (Ty ASig) := [hop2HaltedStTy ℓ Pt, smQT]
@@ -551,8 +446,7 @@ theorem cost_hop2StepTrackC_tight {ι : Type} {T : OracleSpec ι} {I : Iface ASi
       .sum tDlArg (.sum (.prod .bool (B 32)) .bool) ::
       .sum (.prod .bool (.prod PlainT (.prod PlainT (.opt BV512))))
         (.sum tDlArg (.sum (.prod .bool (B 32)) .bool)) :: tG) tDlArg))
-    .v2 (.fst (.snd (.fst .v0)))
-    (hstTr C K Dh encPt encT decT lam .v6)
+    .v2 (.fst (.snd (.fst .v0))) (hstTr C K Dh encPt encT decT lam .v6)
   have hij := cost_hop2IjArmC_tight C K Dh encPt encT decT lam M q qep k
   dsimp only [hop2StepTrackC, CoinI, tCr] at htr hch hcr ⊢
   generalize liftCompCoins (C := C) (K := K) (Dh := Dh) (encPt := encPt)
@@ -573,8 +467,7 @@ theorem cost_hop2StepTrackC_tight {ι : Type} {T : OracleSpec ι} {I : Iface ASi
   generalize hop2IjArmC C K Dh encPt encT decT lam M q qep k = ijC at hij ⊢
   simp only [hstBase, hstSessionTr, hstTr, hstWires, hstMk, stS, stGs, stAux, stChall, stMk,
     M.embedCoin_cost, wk1Comp_cost, Comp.cost, Expr.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v6]
-    at hfind hkemDl ⊢
+    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v6] at hfind hkemDl ⊢
   omega
 
 theorem max_hop2StepTrackC_cost_le_tier1 {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
@@ -596,39 +489,36 @@ theorem max_hop2StepTrackC_cost_le_tier1 {ι : Type} {T : OracleSpec ι} {I : If
 theorem cost_hop2InitBodyTrackC_tight (k : ℕ) :
     (hop2InitBodyTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).cost ≤
       70000 := by
-  have hgs1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+  have hgs := (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam)
     (hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB)
-    (noKemKeyGenExpr_hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB)
-  have hgs2 := cost_hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT)
-    (encT := encT) idA idB
+    (noKemKeyGenExpr_hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB)).trans
+    (cost_hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB)
   let Γ6 : List (Ty ASig) :=
     [BV256, BV256, BV256, BV256, BV256, .bool, .prod BV256 (hop2ChallTy ℓ Pt)]
   have htr0 := initKemTrackAtomicE_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (Γ := Γ6) .v1
-  have hck1 :
-      ((if k = 0 then .snd (.snd .v6) else .v0) : Expr AOps Γ6 BV256).cost ≤ 3 := by
+    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (.v1 : Expr AOps Γ6 BV256)
+  have hck1 : (if k = 0 then (Expr.snd (.snd .v6) : Expr AOps Γ6 BV256) else .v0).cost ≤ 3 := by
     split_ifs <;> simp [Expr.cost, Expr.v0, Expr.v6]
   have hb0 : bits 0 = 1 := by decide
   have hb1 : bits 1 = 1 := by decide
   dsimp only [hop2InitBodyTrackC]
+  generalize liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+    (decT := decT) (lam := lam)
+    (hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB) = gsE at hgs ⊢
   generalize initKemTrackAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam) (.v1 : Expr AOps Γ6 BV256) = tr0 at htr0 ⊢
   simp only [hstMk, stMk, auxMk, Comp.cost, drawBoolCoin_cost, draw256Coin_cost, wk1Expr_cost,
-    cost_sGroupOp, _root_.ReductionDsl.AtomicGroupOp.cost,
-    cost_sPureOp, _root_.ReductionDsl.AtomicPureOp.cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6,
-    hb0, hb1] at hck1 htr0 ⊢
+    cost_sGroupOp, _root_.ReductionDsl.AtomicGroupOp.cost, cost_sPureOp,
+    _root_.ReductionDsl.AtomicPureOp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
+    Expr.v4, Expr.v5, Expr.v6, hb0, hb1] at hck1 htr0 ⊢
   omega
 
 theorem cost_hop2InitPrfTrackC_tight (k : ℕ) :
     (hop2InitPrfTrackC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).cost ≤
       70100 := by
-  have hb := cost_hop2InitBodyTrackC_tight (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k
-  dsimp only [hop2InitPrfTrackC]
-  rw [cost_compCoinToPrf]
-  simp only [Comp.cost, draw256Coin_cost, wk1Comp_cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2]
-  omega
+  rdsl_ub [hop2InitPrfTrackC]
+    using [cost_compCoinToPrf, cost_hop2InitBodyTrackC_tight, draw256Coin_cost, wk1Comp_cost]
 
 end Tier1Tight
 

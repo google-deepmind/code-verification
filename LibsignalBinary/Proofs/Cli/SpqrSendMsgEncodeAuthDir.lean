@@ -29,9 +29,9 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendMsgEncodeAuthDir
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs emp ptsTo ptsToU32 Reaches
+open AtomSep (AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs emp ptsTo ptsToU32 Reaches
   StackBelow regsOwn sepExists_intro pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoVerification.LibsignalSpqrV1 (ProtoAuthenticator EpochDirectionPB)
 open CryptoVerification.LibsignalSpqrV1.Proto (WireType encodeVarint encodeKey encodeUint32Field
   encodeBytesField encodeMessage)
@@ -62,7 +62,7 @@ open LibsignalBinary.Proofs.Spqr.ProtoEncodeMsgABase (
 
 private abbrev MsgPost112 (msgOwn : SepProp) (vecPtr bufPtr : BitVec 64) (cap : Nat)
     (outFull : List (BitVec 8)) (rb : MachineRegs) : BitVec 64 → SepProp :=
-  fun pc' => ⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜Carbon.CalleeSavedPreserved rb rb'⌝ ∗
+  fun pc' => ⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜AtomSep.CalleeSavedPreserved rb rb'⌝ ∗
     regsOwn rb' ∗ StackBelow rb.sp 112 ∗ (msgOwn ∗ SpqrByteVecCapOwn vecPtr bufPtr cap outFull)
 
 /-! ## 1. Shared Non-Empty `bytes` Field Emit Macro -/

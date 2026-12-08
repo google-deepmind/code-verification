@@ -34,6 +34,9 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.CliPure
 
+open CryptoVerification.E2E.Record (encSession encodeRecord lenField)
+open DY.Libsignal.TripleRatchet.Refinement (clamp)
+
 cref_open
 
 open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
@@ -48,12 +51,10 @@ abbrev bobNewSession (st' : SessionState HwBytes) (aliceBaseBytes : HwBytes)
 
 section PureSenderClamp
 
-@[local simp] private theorem rpk_exec_get {σ : Type} (s : σ) :
-    Mut.exec (get : Mut σ σ) s = (.ok s, s) := rfl
+@[local simp] private theorem rpk_exec_get {σ : Type} (s : σ) : Mut.exec (get : Mut σ σ) s = (.ok s, s) := rfl
 @[local simp] private theorem rpk_exec_throw {σ α : Type} (e : SignalProtocolError) (s : σ) :
     Mut.exec (throw e : Mut σ α) s = (.error e, s) := rfl
-@[local simp] private theorem rpk_exec_pure {σ α : Type} (a : α) (s : σ) :
-    Mut.exec (pure a) s = (.ok a, s) := rfl
+@[local simp] private theorem rpk_exec_pure {σ α : Type} (a : α) (s : σ) : Mut.exec (pure a) s = (.ok a, s) := rfl
 @[local simp] private theorem rpk_exec_set {σ : Type} (s' s : σ) :
     Mut.exec (set s' : Mut σ PUnit) s = (.ok (), s') := rfl
 @[local simp] private theorem rpk_exec_modify {σ : Type} (f : σ → σ) (s : σ) :
@@ -88,8 +89,7 @@ private theorem rpk_takeSkippedKey_senderChain (their : PublicKey) (counter : Bi
         · simp [h1, h2, h3, h4]
         · simp [h1, h2, h3, h4]
 
-private theorem rpk_storeSkippedKey_senderChain (their : PublicKey) (key : MessageKeyGenerator)
-    (r : RatchetState) :
+private theorem rpk_storeSkippedKey_senderChain (their : PublicKey) (key : MessageKeyGenerator) (r : RatchetState) :
     (Mut.exec (RatchetState.storeSkippedKey their key) r).2.senderChain = r.senderChain := by
   unfold RatchetState.storeSkippedKey
   rcases h1 : r.findReceiverChainIndex their with _ | chainIdx
@@ -123,8 +123,7 @@ private theorem rpk_advanceChain_senderChain (F : ShaCompress) (their : PublicKe
 
 private theorem rpk_consumeMessageKey_senderChain (F : ShaCompress) (their : PublicKey) (ck : ChainKey)
     (counter : BitVec 32) (msgType : MessageType) (r : RatchetState) :
-    (Mut.exec (RatchetState.consumeMessageKey F their ck counter msgType) r).2.senderChain =
-      r.senderChain := by
+    (Mut.exec (RatchetState.consumeMessageKey F their ck counter msgType) r).2.senderChain = r.senderChain := by
   unfold RatchetState.consumeMessageKey
   by_cases hlt : counter < ck.index
   · simp only [hlt, ↓reduceIte, rpk_exec_bind]
@@ -148,8 +147,7 @@ private theorem rpk_consumeMessageKey_senderChain (F : ShaCompress) (their : Pub
           rcases hs : Mut.exec (RatchetState.setReceiverChainKey their ck2) r1 with ⟨_ | _, r2⟩ <;>
             · rw [hs] at h2; exact h2.trans h1
 
-private theorem rpk_dhRatchetStep_senderClamp (C : Crypto) (their : PublicKey) (coins : BitVec 256)
-    (r : RatchetState)
+private theorem rpk_dhRatchetStep_senderClamp (C : Crypto) (their : PublicKey) (coins : BitVec 256) (r : RatchetState)
     (h : ∀ sc, r.senderChain = some sc →
       Ratchet.clampScalar sc.ratchetKey.privateKey.bytes = sc.ratchetKey.privateKey.bytes) :
     ∀ sc, (Mut.exec (RatchetState.dhRatchetStep C their coins) r).2.senderChain = some sc →
@@ -169,8 +167,7 @@ private theorem rpk_dhRatchetStep_senderClamp (C : Crypto) (their : PublicKey) (
         exact rpk_clampScalar_idem (Ratchet.keyToBytesVec32 coins)
 
 private theorem rpk_ensureReceiverChain_senderClamp (C : Crypto) (their : PublicKey) (coins : BitVec 256)
-    (r : RatchetState)
-    (h : ∀ sc, r.senderChain = some sc →
+    (r : RatchetState) (h : ∀ sc, r.senderChain = some sc →
       Ratchet.clampScalar sc.ratchetKey.privateKey.bytes = sc.ratchetKey.privateKey.bytes) :
     ∀ sc, (Mut.exec (RatchetState.ensureReceiverChain C their coins) r).2.senderChain = some sc →
       Ratchet.clampScalar sc.ratchetKey.privateKey.bytes = sc.ratchetKey.privateKey.bytes := by
@@ -186,16 +183,14 @@ end PureSenderClamp
 theorem e5_senderClamp_of_decrypt {PQ PQC : Type} [Inhabited PQ]
     {C : Crypto} {W : Proofs.libsignal.SR.AesW} {spqr : Spqr PQ PQC}
     {expected : Option (List (BitVec 8))} {msg : SignalMessage} {msgType : MessageType}
-    {coins : BitVec 256} {st0 st' : SessionState PQ} {pt : List (BitVec 8)}
-    (hcl0 : ∀ sc, st0.senderChain = some sc →
+    {coins : BitVec 256} {st0 st' : SessionState PQ} {pt : List (BitVec 8)} (hcl0 : ∀ sc, st0.senderChain = some sc →
       Ratchet.clampScalar sc.ratchetKey.privateKey.bytes = sc.ratchetKey.privateKey.bytes)
     (hdec : Mut.exec (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW C W spqr expected msg
       msgType coins) st0 = (.ok pt, st')) :
     (∀ sc, st'.senderChain = some sc →
       Ratchet.clampScalar sc.ratchetKey.privateKey.bytes = sc.ratchetKey.privateKey.bytes) ∧
     st'.remoteIdentity = st0.remoteIdentity := by
-  obtain ⟨_remIk, _tr_out, _hrem, htr, hst'⟩ :=
-    Proofs.libsignal.RngG.R3.tryDecryptWithStateW_ok_inv hdec
+  obtain ⟨_remIk, _tr_out, _hrem, htr, hst'⟩ := Proofs.libsignal.RngG.R3.tryDecryptWithStateW_ok_inv hdec
   obtain ⟨ck, r1, r2, _mkGen, _newPqr, _pqrKey, hens, hcons, _, _, _, htr_out⟩ :=
     Proofs.libsignal.RngG.R3.tripleRatchet_decryptW_ok_inv htr
   subst hst'
@@ -203,81 +198,61 @@ theorem e5_senderClamp_of_decrypt {PQ PQC : Type} [Inhabited PQ]
   refine ⟨?_, rfl⟩
   intro sc hsc
   have hsc' : r2.senderChain = some sc := hsc
-  have h2 := rpk_consumeMessageKey_senderChain C.F
-    msg.senderRatchetKey ck msg.counter msgType r1
+  have h2 := rpk_consumeMessageKey_senderChain C.F msg.senderRatchetKey ck msg.counter msgType r1
   rw [hcons] at h2
-  have h1 := rpk_ensureReceiverChain_senderClamp C
-    msg.senderRatchetKey coins
+  have h1 := rpk_ensureReceiverChain_senderClamp C msg.senderRatchetKey coins
     ⟨st0.rootKey, st0.senderChain, st0.receiverChains, st0.previousCounter,
       CryptoGames.LibsignalSession.maxForwardJumps⟩ hcl0
   rw [hens] at h1
   exact h1 sc (h2 ▸ hsc')
 
 structure RpkAcceptBin (pf : PreKeyFields) (sm : StateAndMessage) : Prop where
-  record : ∃ (st' : SessionState HwBytes) (f248 regIdB : BitVec 32),
-    TR.Pure.slots_RecordInScopeP
+  record : ∃ (st' : SessionState HwBytes) (f248 regIdB : BitVec 32), TR.Pure.slots_RecordInScopeP
       ⟨some (bobNewSession st' (pf.baseKey.take 33) f248 regIdB)⟩ ∧
-    TR.Pure.BinSessionInv
-      (bobNewSession st' (pf.baseKey.take 33) f248 regIdB) ∧
-    (∀ sc, st'.senderChain = some sc →
-      Ratchet.clampScalar sc.ratchetKey.privateKey.bytes =
+    TR.Pure.BinSessionInv (bobNewSession st' (pf.baseKey.take 33) f248 regIdB) ∧
+    (∀ sc, st'.senderChain = some sc → Ratchet.clampScalar sc.ratchetKey.privateKey.bytes =
         sc.ratchetKey.privateKey.bytes) ∧
-    sm.state = CryptoVerification.E2E.Record.encodeRecord
-      ⟨some (bobNewSession st' (pf.baseKey.take 33) f248 regIdB)⟩
+    sm.state = encodeRecord ⟨some (bobNewSession st' (pf.baseKey.take 33) f248 regIdB)⟩
   kyberUsed : (sm.message[kyberUsedIdx]?).any (· != 0#8) = true
   baseKey : slice sm.message 9 33 = pf.baseKey.take 33
 
 private theorem rpk_flatten_map_lenField_length_ge {α : Type} (tag : Nat)
     (f : α → List (BitVec 8)) (l : List α) (x : α) (hx : x ∈ l) :
-    (f x).length ≤
-      ((l.map fun c => CryptoVerification.E2E.Record.lenField tag (f c)).flatten).length := by
+    (f x).length ≤ ((l.map fun c => lenField tag (f c)).flatten).length := by
   induction l with
   | nil => cases hx
   | cons y ys ih =>
     simp only [List.map_cons, List.flatten_cons, List.length_append]
     rcases List.mem_cons.mp hx with rfl | hmem
-    · unfold CryptoVerification.E2E.Record.lenField; simp only [List.length_append]; omega
+    · unfold lenField; simp only [List.length_append]; omega
     · have := ih hmem; omega
 
 private theorem rpk_encReceiverChain_length_le_encSession (s : Session (List (BitVec 8)))
     (rc : ReceiverChain) (hrc : rc ∈ s.state.receiverChains) :
-    (CryptoVerification.E2E.Record.encReceiverChain rc).length ≤
-      (CryptoVerification.E2E.Record.encSession s).length := by
+    (CryptoVerification.E2E.Record.encReceiverChain rc).length ≤ (encSession s).length := by
   have h1 := rpk_flatten_map_lenField_length_ge 7 CryptoVerification.E2E.Record.encReceiverChain
     s.state.receiverChains rc hrc
-  unfold CryptoVerification.E2E.Record.encSession; simp only [List.length_append]; omega
+  unfold encSession; simp only [List.length_append]; omega
 
-theorem b2_encodeRecord_ne_nil (s : Session (List (BitVec 8))) :
-    CryptoVerification.E2E.Record.encodeRecord ⟨some s⟩ ≠ [] := by
-  unfold CryptoVerification.E2E.Record.encodeRecord
-    CryptoVerification.E2E.Record.msgField
-    CryptoVerification.E2E.Record.lenField
+theorem b2_encodeRecord_ne_nil (s : Session (List (BitVec 8))) : encodeRecord ⟨some s⟩ ≠ [] := by
+  unfold encodeRecord CryptoVerification.E2E.Record.msgField lenField
   have hk : CryptoVerification.LibsignalProtoCodec.encodeKey 1 .lengthDelimited = [0x0a#8] := rfl
   rw [hk]; simp
 
 theorem recvPrekey_accept_record
     {st' : SessionState HwBytes} {aliceBaseBytes : HwBytes} {f248 regIdB : BitVec 32}
-    (_hscope : TR.Pure.slots_RecordInScopeP
-      ⟨some (bobNewSession st' aliceBaseBytes f248 regIdB)⟩)
-    (hinv : TR.Pure.BinSessionInv
-      (bobNewSession st' aliceBaseBytes f248 regIdB))
-    (_halice : aliceBaseBytes.length = 33)
-    (_hclamp : ∀ sc, st'.senderChain = some sc →
+    (_hscope : TR.Pure.slots_RecordInScopeP ⟨some (bobNewSession st' aliceBaseBytes f248 regIdB)⟩)
+    (hinv : TR.Pure.BinSessionInv (bobNewSession st' aliceBaseBytes f248 regIdB))
+    (_halice : aliceBaseBytes.length = 33) (_hclamp : ∀ sc, st'.senderChain = some sc →
       Ratchet.clampScalar sc.ratchetKey.privateKey.bytes = sc.ratchetKey.privateKey.bytes)
-    {smState : HwBytes}
-    (hsm : smState = CryptoVerification.E2E.Record.encodeRecord
-      ⟨some (bobNewSession st' aliceBaseBytes f248 regIdB)⟩) :
-    ∃ rr : DY.Libsignal.Rust.RecordRec,
-      smState = DY.Libsignal.Composed.Refinement.recordBytes rr ∧
-      rr.previous = [] ∧
+    {smState : HwBytes} (hsm : smState = encodeRecord ⟨some (bobNewSession st' aliceBaseBytes f248 regIdB)⟩) :
+    ∃ rr : DY.Libsignal.Rust.RecordRec, smState = DY.Libsignal.Composed.Refinement.recordBytes rr ∧ rr.previous = [] ∧
       rr.current = Swarm.Phase0WholeFunctionBridge.sessionToSessionRec
         (bobNewSession st' aliceBaseBytes f248 regIdB) ∧
       rr.current.pendingPreKey = none ∧ rr.current.pendingKyberPreKey = none := by
   obtain ⟨_hwf, _hrc_len, hrc_mk, halice_lt, _hkyb, hpq_lt, henc_lt⟩ := hinv
-  have hsess_lt : (CryptoVerification.E2E.Record.encSession
-      (bobNewSession st' aliceBaseBytes f248 regIdB)).length < 2 ^ 64 := by
-    have h62 : (CryptoVerification.E2E.Record.encSession
-        (bobNewSession st' aliceBaseBytes f248 regIdB)).length < 2 ^ 62 := henc_lt
+  have hsess_lt : (encSession (bobNewSession st' aliceBaseBytes f248 regIdB)).length < 2 ^ 64 := by
+    have h62 : (encSession (bobNewSession st' aliceBaseBytes f248 regIdB)).length < 2 ^ 62 := henc_lt
     omega
   have hseeds : ∀ rc ∈ (bobNewSession st' aliceBaseBytes f248 regIdB).state.receiverChains,
       ∀ mk ∈ rc.messageKeys, mk.seed.length < 2 ^ 63 := by
@@ -302,11 +277,11 @@ theorem e5l_ofFn_getD_toList (l : List (BitVec 8)) (hl : l.length = 32) :
 
 theorem e5l_clamp_fix (k : List (BitVec 8)) (hk : k.length = 32) :
     Ratchet.clampScalar (List.Vector.ofFn (n := 32) (fun i =>
-        (DY.Libsignal.TripleRatchet.Refinement.clamp k).getD i.val 0#8)) =
+        (clamp k).getD i.val 0#8)) =
       List.Vector.ofFn (n := 32) (fun i =>
-        (DY.Libsignal.TripleRatchet.Refinement.clamp k).getD i.val 0#8) := by
-  have hcl : (DY.Libsignal.TripleRatchet.Refinement.clamp k).length = 32 := by
-    unfold DY.Libsignal.TripleRatchet.Refinement.clamp; simp [hk]
+        (clamp k).getD i.val 0#8) := by
+  have hcl : (clamp k).length = 32 := by
+    unfold clamp; simp [hk]
   apply Subtype.ext
   change (Ratchet.clampScalar _).toList = (List.Vector.ofFn _).toList
   rw [Proofs.libsignal.RngG.CliPure.DecCrypto.clampScalar_toList_eq_clamp_toList,
@@ -314,15 +289,11 @@ theorem e5l_clamp_fix (k : List (BitVec 8)) (hk : k.length = 32) :
 
 theorem recvPrekey_accept_canonQ
     {st' : SessionState HwBytes} {aliceBaseBytes : HwBytes} {f248 regIdB : BitVec 32}
-    (hscope : TR.Pure.slots_RecordInScopeP
-      ⟨some (bobNewSession st' aliceBaseBytes f248 regIdB)⟩)
-    (hinv : TR.Pure.BinSessionInv
-      (bobNewSession st' aliceBaseBytes f248 regIdB))
-    (halice : aliceBaseBytes.length = 33)
-    (hclamp : ∀ sc, st'.senderChain = some sc →
+    (hscope : TR.Pure.slots_RecordInScopeP ⟨some (bobNewSession st' aliceBaseBytes f248 regIdB)⟩)
+    (hinv : TR.Pure.BinSessionInv (bobNewSession st' aliceBaseBytes f248 regIdB))
+    (halice : aliceBaseBytes.length = 33) (hclamp : ∀ sc, st'.senderChain = some sc →
       Ratchet.clampScalar sc.ratchetKey.privateKey.bytes = sc.ratchetKey.privateKey.bytes) :
-    TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q
-      (CryptoVerification.E2E.Record.encodeRecord
+    TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q (encodeRecord
         ⟨some (bobNewSession st' aliceBaseBytes f248 regIdB)⟩)
       (bobNewSession st' aliceBaseBytes f248 regIdB) := by
   have ⟨hwf, hrc_len, hrc_mk, halice_lt, _hkyb, hpq, _henc⟩ := hinv
@@ -338,28 +309,21 @@ theorem recvPrekey_accept_canonQ
 
 theorem recvPrekey_accept_canon (r₀ : ProtocolSetup) (p : DY.Participant)
     {st' : SessionState HwBytes} {aliceBaseBytes : HwBytes} {f248 regIdB : BitVec 32}
-    {remIk : IdentityKey}
-    (hscope : TR.Pure.slots_RecordInScopeP
+    {remIk : IdentityKey} (hscope : TR.Pure.slots_RecordInScopeP
       ⟨some (bobNewSession st' aliceBaseBytes f248 regIdB)⟩)
-    (hinv : TR.Pure.BinSessionInv
-      (bobNewSession st' aliceBaseBytes f248 regIdB))
-    (hrem : st'.remoteIdentity = some remIk)
-    (halice : aliceBaseBytes.length = 33)
+    (hinv : TR.Pure.BinSessionInv (bobNewSession st' aliceBaseBytes f248 regIdB))
+    (hrem : st'.remoteIdentity = some remIk) (halice : aliceBaseBytes.length = 33)
     (hclamp : ∀ sc, st'.senderChain = some sc →
       Ratchet.clampScalar sc.ratchetKey.privateKey.bytes = sc.ratchetKey.privateKey.bytes)
-    (hooo : SpqrOooBounded st'.pqRatchetState)
-    (hlen : (CryptoVerification.E2E.Record.encodeRecord
+    (hooo : SpqrOooBounded st'.pqRatchetState) (hlen : (encodeRecord
       ⟨some (bobNewSession st' aliceBaseBytes f248 regIdB)⟩).length < 2 ^ 32 - 2 ^ 20) :
-    TR.PureTRRecordCanon r₀ p
-      (CryptoVerification.E2E.Record.encodeRecord
-        ⟨some (bobNewSession st' aliceBaseBytes f248 regIdB)⟩) := by
+    TR.PureTRRecordCanon r₀ p (encodeRecord ⟨some (bobNewSession st' aliceBaseBytes f248 regIdB)⟩) := by
   have ⟨_hwf, _hrc_len, _hrc_mk, _halice_lt, _hkyb, hpq, _henc⟩ := hinv
   have hq : TR.Pure.slots_RecordScopeP TR.Pure.slots_NonEmptyV1Q
       ⟨some (bobNewSession st' aliceBaseBytes f248 regIdB)⟩ := by
     intro s hs; cases hs; exact hpq
   have hc := recvPrekey_accept_canonQ hscope hinv halice hclamp
-  have hlt : (CryptoVerification.E2E.Record.encodeRecord
-      ⟨some (bobNewSession st' aliceBaseBytes f248 regIdB)⟩).length < 2 ^ 62 := by omega
+  have hlt : (encodeRecord ⟨some (bobNewSession st' aliceBaseBytes f248 regIdB)⟩).length < 2 ^ 62 := by omega
   refine ⟨bobNewSession st' aliceBaseBytes f248 regIdB, hc, hscope, hq, ?_, hlt, rfl, hlen, hooo⟩
   show st'.remoteIdentity.isSome
   rw [hrem]; rfl

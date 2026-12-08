@@ -53,14 +53,14 @@ pub fn render_markdown_report(suite: &ProcessE2ESuite) -> String {
     );
     let _ = writeln!(
         &mut out,
-        "- **Total Differential Cases:** **{}** (**{}** exact byte-for-byte matches + **{}** `getrandom` entropy/oracle check, **{}** fail-closed unmodeled syscall/instruction traps, **{}** Linux-vs-Lean semantic divergences)\n",
+        "- **Total Differential Cases:** **{}** (**{}** exact byte-for-byte matches + **{}** `getrandom` relational entropy check, **{}** fail-closed unmodeled syscall/instruction traps, **{}** Linux-vs-Lean semantic divergences)\n",
         total_cases, match_cases, entropy_cases, trap_cases, div_cases
     );
 
     let _ = writeln!(&mut out, "## 1. Guest Programs & Differential Results\n");
     let _ = writeln!(
         &mut out,
-        "| Program | Runtime | ELF Size | SHA-256 (prefix) | Cases | Match / Oracle | Traps | Divergences | Observed Syscalls (`qemu -strace`) |"
+        "| Program | Runtime | ELF Size | SHA-256 (prefix) | Cases | Match / Nondet | Traps | Divergences | Observed Syscalls (`qemu -strace`) |"
     );
     let _ = writeln!(
         &mut out,

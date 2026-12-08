@@ -50,6 +50,10 @@ set_option autoImplicit false
 
 namespace Symbolic.Swarm.CREF.TR
 
+open DY.Libsignal.PQXDH (BobKeyHandles bobHandshake)
+open DY.ProtocolEvent (logEvent_eq_1)
+open Symbolic.Swarm.COMPOSED.CompTrace (run_bind_snd)
+
 cref_open
 
 open DY DY.Libsignal
@@ -67,8 +71,7 @@ open Symbolic.Swarm.COMPOSED.CompTrace (Preserves Preserves.bind Preserves.pure 
 
 /-- `ev` is a receiver `MessageKey` or `SkippedKeyStored` event of descriptor `s`. -/
 def rfs_EvOf (s : SessionInfo) (ev : TREvent) : Prop :=
-  (∃ seed pqSalt n r pIdx,
-    ev = TREvent.MessageKey s .receiver seed pqSalt n r pIdx) ∨
+  (∃ seed pqSalt n r pIdx, ev = TREvent.MessageKey s .receiver seed pqSalt n r pIdx) ∨
   (∃ pk n seed r srcIdx, ev = TREvent.SkippedKeyStored s pk n seed r srcIdx)
 
 theorem rfs_RF_append_tr_of {r₀ : ProtocolSetup} {tr : ExecTrace} (ev₀ : TREvent)
@@ -80,8 +83,7 @@ theorem rfs_RF_append_tr_of {r₀ : ProtocolSetup} {tr : ExecTrace} (ev₀ : TRE
   rw [isCurrentSnapshot_append_non_st _ _ rfl] at hcur
   obtain ⟨hcf, hskr⟩ := h q stateIdx st hq hget hcur
   have hne := hof q stateIdx st hget
-  have hmk : ∀ seed pqSalt n r pIdx i,
-      (tr.append (⟨ev₀⟩ : TREntry)).EventLoggedAt
+  have hmk : ∀ seed pqSalt n r pIdx i, (tr.append (⟨ev₀⟩ : TREntry)).EventLoggedAt
         (TREvent.MessageKey (st.sessionInfo q) .receiver seed pqSalt n r pIdx) i →
       tr.EventLoggedAt (TREvent.MessageKey (st.sessionInfo q) .receiver seed pqSalt n r pIdx) i := by
     intro seed pqSalt n r pIdx i hl
@@ -104,8 +106,7 @@ theorem rfs_RF_append_tr_of {r₀ : ProtocolSetup} {tr : ExecTrace} (ev₀ : TRE
 /-- Every receiver `MessageKey` or `SkippedKeyStored` event of `s` on `tr` belongs to the
 initial responder chain at `rIdx = 2` for ratchet key `pk`, consumed up to counter `N`. -/
 def rfs_BEv (s : SessionInfo) (pk : DY.Bytes) (N : UInt32) (tr : ExecTrace) : Prop :=
-  (∀ seed pqSalt n r pIdx i,
-    tr.EventLoggedAt (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i →
+  (∀ seed pqSalt n r pIdx i, tr.EventLoggedAt (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i →
     r = 2 ∧ n ≤ N) ∧
   (∀ pk' n seed r srcIdx i, tr.EventLoggedAt (TREvent.SkippedKeyStored s pk' n seed r srcIdx) i →
     r = 2 ∧ n < N ∧ pk' = pk)
@@ -115,8 +116,7 @@ descriptor `s`, and `rfs_BEv s pk N`. -/
 def rfs_BInv (r₀ : ProtocolSetup) (s : SessionInfo) (pk : DY.Bytes) (N : UInt32) (tr : ExecTrace) : Prop :=
   rfs_RF r₀ tr ∧ rfs_NoStored tr s ∧ rfs_BEv s pk N tr
 
-theorem rfs_uint32_succ_toNat {N : UInt32} (hN : N.toNat + 1 < 2 ^ 32) :
-    (N + 1).toNat = N.toNat + 1 := by
+theorem rfs_uint32_succ_toNat {N : UInt32} (hN : N.toNat + 1 < 2 ^ 32) : (N + 1).toNat = N.toNat + 1 := by
   rw [UInt32.toNat_add]
   exact Nat.mod_eq_of_lt hN
 
@@ -179,16 +179,12 @@ theorem rfs_BInv_append_non {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} (
   rw [getLocalState_fst, at?_append_non_entry tr e hnone_st, ← getLocalState_fst] at hget
   exact hns q j st hget
 
-theorem rfs_BInv_append_tr {tr : ExecTrace} (ev₀ : TREvent)
-    (hof : ∀ s', rfs_EvOf s' ev₀ → s' = s)
-    (hmk : ∀ seed pqSalt n r pIdx,
-      ev₀ = TREvent.MessageKey s .receiver seed pqSalt n r pIdx → r = 2 ∧ n ≤ N)
-    (hsk : ∀ pk' n seed r srcIdx, ev₀ = TREvent.SkippedKeyStored s pk' n seed r srcIdx →
-      r = 2 ∧ n < N ∧ pk' = pk)
+theorem rfs_BInv_append_tr {tr : ExecTrace} (ev₀ : TREvent) (hof : ∀ s', rfs_EvOf s' ev₀ → s' = s)
+    (hmk : ∀ seed pqSalt n r pIdx, ev₀ = TREvent.MessageKey s .receiver seed pqSalt n r pIdx → r = 2 ∧ n ≤ N)
+    (hsk : ∀ pk' n seed r srcIdx, ev₀ = TREvent.SkippedKeyStored s pk' n seed r srcIdx → r = 2 ∧ n < N ∧ pk' = pk)
     (h : rfs_BInv r₀ s pk N tr) : rfs_BInv r₀ s pk N (tr.append (⟨ev₀⟩ : TREntry)) := by
   obtain ⟨hrf, hns, hbm, hbs⟩ := h
-  refine ⟨rfs_RF_append_tr_of ev₀ (fun q j st hget hev => hns q j st hget (hof _ hev)) hrf,
-    ?_, ?_, ?_⟩
+  refine ⟨rfs_RF_append_tr_of ev₀ (fun q j st hget hev => hns q j st hget (hof _ hev)) hrf, ?_, ?_, ?_⟩
   · intro q j st hget
     rw [getLocalState_fst, at?_append_non_entry _ _ rfl, ← getLocalState_fst] at hget
     exact hns q j st hget
@@ -201,56 +197,45 @@ theorem rfs_BInv_append_tr {tr : ExecTrace} (ev₀ : TREvent)
     · exact hbs _ _ _ _ _ i hl
     · exact hsk _ _ _ _ _ he
 
-theorem rfs_BInv_append_tr_irrel {tr : ExecTrace} (ev₀ : TREvent)
-    (hmk : ∀ s' seed pqSalt n r pIdx,
+theorem rfs_BInv_append_tr_irrel {tr : ExecTrace} (ev₀ : TREvent) (hmk : ∀ s' seed pqSalt n r pIdx,
       ev₀ ≠ TREvent.MessageKey s' .receiver seed pqSalt n r pIdx)
     (hsk : ∀ s' pk' n seed r srcIdx, ev₀ ≠ TREvent.SkippedKeyStored s' pk' n seed r srcIdx)
     (h : rfs_BInv r₀ s pk N tr) : rfs_BInv r₀ s pk N (tr.append (⟨ev₀⟩ : TREntry)) :=
-  rfs_BInv_append_tr ev₀
-    (fun s' hev => by
+  rfs_BInv_append_tr ev₀ (fun s' hev => by
       rcases hev with ⟨_, _, _, _, _, he⟩ | ⟨_, _, _, _, _, he⟩
       · exact (hmk _ _ _ _ _ _ he).elim
       · exact (hsk _ _ _ _ _ _ he).elim)
-    (fun _ _ _ _ _ he => (hmk _ _ _ _ _ _ he).elim)
-    (fun _ _ _ _ _ he => (hsk _ _ _ _ _ _ he).elim) h
+    (fun _ _ _ _ _ he => (hmk _ _ _ _ _ _ he).elim) (fun _ _ _ _ _ he => (hsk _ _ _ _ _ _ he).elim) h
 
-theorem rfs_binv_sendMessage (m : DY.Bytes) :
-    Preserves (rfs_BInv r₀ s pk N) (Network.sendMessage m) := by
+theorem rfs_binv_sendMessage (m : DY.Bytes) : Preserves (rfs_BInv r₀ s pk N) (Network.sendMessage m) := by
   intro tr h
   rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
   exact rfs_BInv_append_non (⟨m⟩ : DY.Network.ExecEntryT) rfl rfl h
 
 theorem rfs_binv_genRand (n : Nat) : Preserves (rfs_BInv r₀ s pk N) (Random.genRand n) := by
   intro tr h
-  simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
-    Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+  simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   exact rfs_BInv_append_non (⟨n⟩ : DY.Random.ExecEntryT) rfl rfl h
 
-theorem rfs_binv_logPQ (ev : PQXDHEvent) :
-    Preserves (rfs_BInv r₀ s pk N) (ProtocolEvent.logEvent ev) := by
+theorem rfs_binv_logPQ (ev : PQXDHEvent) : Preserves (rfs_BInv r₀ s pk N) (ProtocolEvent.logEvent ev) := by
   intro tr h
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   exact rfs_BInv_append_non (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent) rfl rfl h
 
 theorem rfs_binv_logC (ev : ComposedEvent) : Preserves (rfs_BInv r₀ s pk N) (ProtocolEvent.logEvent ev) := by
   intro tr h
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   exact rfs_BInv_append_non (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT ComposedEvent) rfl rfl h
 
-theorem rfs_binv_logTR_irrel (ev₀ : TREvent)
-    (hmk : ∀ s' seed pqSalt n r pIdx,
+theorem rfs_binv_logTR_irrel (ev₀ : TREvent) (hmk : ∀ s' seed pqSalt n r pIdx,
       ev₀ ≠ TREvent.MessageKey s' .receiver seed pqSalt n r pIdx)
     (hsk : ∀ s' pk' n seed r srcIdx, ev₀ ≠ TREvent.SkippedKeyStored s' pk' n seed r srcIdx) :
     Preserves (rfs_BInv r₀ s pk N) (ProtocolEvent.logEvent ev₀) := by
   intro tr h
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
   exact rfs_BInv_append_tr_irrel ev₀ hmk hsk h
 
-theorem rfs_binv_logSkippedKeys (srcIdx : Nat) :
-    ∀ (k : Nat) (ck : DY.Bytes) (n : UInt32), n.toNat + k ≤ N.toNat →
+theorem rfs_binv_logSkippedKeys (srcIdx : Nat) : ∀ (k : Nat) (ck : DY.Bytes) (n : UInt32), n.toNat + k ≤ N.toNat →
       Preserves (rfs_BInv r₀ s pk N) (TripleRatchet.logSkippedKeys s pk 2 srcIdx ck n k)
   | 0, _, _, _ => Preserves.pure _
   | k + 1, ck, n, hk => by
@@ -261,8 +246,7 @@ theorem rfs_binv_logSkippedKeys (srcIdx : Nat) :
     refine Preserves.bind ?_ fun _ =>
       rfs_binv_logSkippedKeys srcIdx k _ (n + 1) (by rw [hsucc]; omega)
     intro tr h
-    simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-      Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
+    simp only [logEvent_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure]
     refine rfs_BInv_append_tr _ ?_ ?_ ?_ h
     · intro s' hev
       rcases hev with ⟨_, _, _, _, _, he⟩ | ⟨_, _, _, _, _, he⟩
@@ -276,14 +260,13 @@ end BInv
 /-! ## Pre/Post Trace Triples and `bobStart` Step -/
 
 /-- Running `m` from a trace satisfying `P` produces a trace satisfying `Q`. -/
-def rfs_Trip (P Q : ExecTrace → Prop) {α : Type} (m : Traceful α) : Prop :=
-  ∀ tr, P tr → Q (m.run tr).2.val
+def rfs_Trip (P Q : ExecTrace → Prop) {α : Type} (m : Traceful α) : Prop := ∀ tr, P tr → Q (m.run tr).2.val
 
 theorem rfs_Trip.bind {P Q : ExecTrace → Prop} {α β : Type} {x : Traceful α}
     {f : α → Traceful β} (hPQ : ∀ tr, P tr → Q tr) (hx : Preserves P x)
     (hf : ∀ a, rfs_Trip P Q (f a)) : rfs_Trip P Q (x >>= f) := by
   intro tr h
-  rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd]
+  rw [run_bind_snd]
   rcases hr : (x.run tr).1 with _ | a
   · exact hPQ _ (hx tr h)
   · exact hf a _ (hx tr h)
@@ -295,14 +278,12 @@ theorem rfs_Trip.failure {P Q : ExecTrace → Prop} {α : Type} (hPQ : ∀ tr, P
   exact hPQ tr h
 
 theorem rfs_Trip.ensureReceiverChain {P Q : ExecTrace → Prop} {β : Type} {st : TRState}
-    {pk : DY.Bytes} {f : TRState × RecvChain × Bool → Traceful β}
-    (hfind : findRecvChain st.recv pk = none)
-    (hPQ : ∀ tr, P tr → Q tr) (hgen : Preserves P (Random.genRand 32))
-    (hf : ∀ L, rfs_Trip P Q
+    {pk : DY.Bytes} {f : TRState × RecvChain × Bool → Traceful β} (hfind : findRecvChain st.recv pk = none)
+    (hPQ : ∀ tr, P tr → Q tr) (hgen : Preserves P (Random.genRand 32)) (hf : ∀ L, rfs_Trip P Q
       (f ((trDhRatchetState st pk L).1, (trDhRatchetState st pk L).2, true))) :
     rfs_Trip P Q (TripleRatchet.ensureReceiverChain st pk >>= f) := by
   intro tr h
-  rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd]
+  rw [run_bind_snd]
   by_cases hlow : x25519LowOrder pk = true
   · have h0 : ((TripleRatchet.ensureReceiverChain st pk).run tr).1 = none ∧
         ((TripleRatchet.ensureReceiverChain st pk).run tr).2.val = tr := by
@@ -319,8 +300,7 @@ theorem rfs_Trip.ensureReceiverChain {P Q : ExecTrace → Prop} {β : Type} {st 
     exact hf tr.length _ hgen'
 
 theorem rfs_Trip.ensureReceiverChain_fresh {P Q : ExecTrace → Prop} {β : Type} {st : TRState}
-    {pk : DY.Bytes} {f : TRState × RecvChain × Bool → Traceful β}
-    (hrecv : st.recv = []) (hrIdx : st.rIdx = 0)
+    {pk : DY.Bytes} {f : TRState × RecvChain × Bool → Traceful β} (hrecv : st.recv = []) (hrIdx : st.rIdx = 0)
     (hPQ : ∀ tr, P tr → Q tr) (hgen : Preserves P (Random.genRand 32))
     (hf : ∀ (st1 : TRState) (c : RecvChain), st1.sid = st.sid → st1.initiator = st.initiator →
       st1.peer = st.peer → st1.recv = [c] → st1.rIdx = 2 → c.rIdx = 2 → c.ratchetKey = pk →
@@ -349,11 +329,10 @@ theorem rfs_ro_lookupIdentity (p : Participant) (h : Nat) (T : ExecTrace) :
   · exact Preserves.bind (Preserves.guardP _) fun _ => Preserves.pure _
   · exact Preserves.failure
 
-theorem rfs_ro_bobHandshake (b a : Participant) (kh : DY.Libsignal.PQXDH.BobKeyHandles)
-    (regIdxA ekIdx ctIdx : Nat) (T : ExecTrace) :
-    ((DY.Libsignal.PQXDH.bobHandshake b a kh regIdxA ekIdx ctIdx).run T).2.val = T := by
-  have hp : Preserves (· = T) (DY.Libsignal.PQXDH.bobHandshake b a kh regIdxA ekIdx ctIdx) := by
-    unfold DY.Libsignal.PQXDH.bobHandshake
+theorem rfs_ro_bobHandshake (b a : Participant) (kh : BobKeyHandles) (regIdxA ekIdx ctIdx : Nat) (T : ExecTrace) :
+    ((bobHandshake b a kh regIdxA ekIdx ctIdx).run T).2.val = T := by
+  have hp : Preserves (· = T) (bobHandshake b a kh regIdxA ekIdx ctIdx) := by
+    unfold bobHandshake
     repeat (first
       | with_reducible apply Preserves.bind | with_reducible apply Preserves.pure
       | with_reducible apply Preserves.failure | with_reducible apply rfs_ro_getKey
@@ -370,8 +349,7 @@ theorem rfs_Trip_bobStore {r₀ : ProtocolSetup} {s : SessionInfo} {pk : DY.Byte
       (TripleRatchet.logMessageKeyAndStore b s .receiver seed pqSalt N 2 pIdx st') := by
   subst hs
   intro tr h
-  have h1 := rfs_BInv_append_tr (tr := tr)
-    (TREvent.MessageKey (st'.sessionInfo b) .receiver seed pqSalt N 2 pIdx)
+  have h1 := rfs_BInv_append_tr (tr := tr) (TREvent.MessageKey (st'.sessionInfo b) .receiver seed pqSalt N 2 pIdx)
     (fun s' hev => by
       rcases hev with ⟨_, _, _, _, _, he⟩ | ⟨_, _, _, _, _, he⟩
       · cases he; rfl
@@ -381,29 +359,25 @@ theorem rfs_Trip_bobStore {r₀ : ProtocolSetup} {s : SessionInfo} {pk : DY.Byte
   obtain ⟨hrf, -, hev⟩ := h1
   obtain ⟨hcf, hsk⟩ := rfs_fresh_of_BEv hev hrecv hrIdx hc'r hc'k hc'i hN
   unfold TripleRatchet.logMessageKeyAndStore
-  simp only [DY.ProtocolEvent.logEvent_eq_1,
-    DY.PersistentLocalState.storeLocalState_eq_1,
+  simp only [logEvent_eq_1, DY.PersistentLocalState.storeLocalState_eq_1,
     DY.PersistentGlobalState.storeGlobalState_eq_1,
     DY.appendEntry_eq_1,
     Traceful.run_bind, Traceful.run_pure, Traceful.run_mk]
   exact rfs_RF_append_store b st' hcf hsk hrf
 
-theorem rfs_RF_bobStart (r₀ : ProtocolSetup) (T : ExecTrace) (b a : Participant)
-    (kh : DY.Libsignal.PQXDH.BobKeyHandles) (regIdxA : Nat)
-    (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32)
-    (hrf : rfs_RF r₀ T)
-    (hB : ∀ o,
-      ((DY.Libsignal.PQXDH.bobHandshake b a kh regIdxA mh.ek mh.ct).run T).1 = some o →
+theorem rfs_RF_bobStart (r₀ : ProtocolSetup) (T : ExecTrace) (b a : Participant) (kh : BobKeyHandles) (regIdxA : Nat)
+    (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) (hrf : rfs_RF r₀ T) (hB : ∀ o,
+      ((bobHandshake b a kh regIdxA mh.ek mh.ct).run T).1 = some o →
       ∀ (rkey : DY.Bytes),
         let s : SessionInfo := ⟨DY.Concat.concat (DY.X25519.normalizeX25519Key rkey) o.keys.rk, false, b, a⟩
         rfs_NoRecvEv T s ∧ rfs_NoStored T s) :
     rfs_RF r₀ ((bobStart b a kh regIdxA mh pqIdx spqrMsgIdx).run T).2.val := by
   sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
-  rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd]
-  rcases ho : ((DY.Libsignal.PQXDH.bobHandshake b a kh regIdxA mh.ek mh.ct).run T).1 with _ | o
+  rw [run_bind_snd]
+  rcases ho : ((bobHandshake b a kh regIdxA mh.ek mh.ct).run T).1 with _ | o
   · dsimp only; rw [rfs_ro_bobHandshake]; exact hrf
   · dsimp only
-    rw [rfs_ro_bobHandshake, Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd]
+    rw [rfs_ro_bobHandshake, run_bind_snd]
     have hro : ((TripleRatchet.receiveSignalMsg mh.msg).run T).2.val = T :=
       (Preserves.receiveSignalMsg (Inv := (· = T)) mh.msg) T rfl
     rcases hm : ((TripleRatchet.receiveSignalMsg mh.msg).run T).1 with _ | msg
@@ -458,11 +432,10 @@ theorem rfs_RF_bobStart (r₀ : ProtocolSetup) (T : ExecTrace) (b a : Participan
       · exact rfs_Trip.failure (fun _ h => h.1)
 
 theorem trRecvFreshAll_snoc_bobStart (r₀ : ProtocolSetup) (ms : List Move) (b a : Participant)
-    (kh : DY.Libsignal.PQXDH.BobKeyHandles) (regIdxA : Nat)
+    (kh : BobKeyHandles) (regIdxA : Nat)
     (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32)
-    (shown : Nat) (h : TRRecvFreshAll r₀ ms)
-    (hB : ∀ o,
-      ((DY.Libsignal.PQXDH.bobHandshake b a kh regIdxA mh.ek mh.ct).run (runTraceMoves r₀ ms)).1 = some o →
+    (shown : Nat) (h : TRRecvFreshAll r₀ ms) (hB : ∀ o,
+      ((bobHandshake b a kh regIdxA mh.ek mh.ct).run (runTraceMoves r₀ ms)).1 = some o →
       ∀ (rkey : DY.Bytes),
         let s : SessionInfo := ⟨DY.Concat.concat (DY.X25519.normalizeX25519Key rkey) o.keys.rk, false, b, a⟩
         rfs_NoRecvEv (runTraceMoves r₀ ms) s ∧ rfs_NoStored (runTraceMoves r₀ ms) s) :
@@ -471,7 +444,7 @@ theorem trRecvFreshAll_snoc_bobStart (r₀ : ProtocolSetup) (ms : List Move) (b 
   rw [rfs_RF_iff] at h
   have key := rfs_RF_bobStart r₀ (runTraceMoves r₀ ms) b a kh regIdxA mh pqIdx spqrMsgIdx h hB
   unfold Move.next Move.act
-  rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd]
+  rw [run_bind_snd]
   split
   · rw [Traceful.run_pure]; exact key
   · exact key

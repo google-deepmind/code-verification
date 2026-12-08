@@ -33,13 +33,13 @@ namespace LibsignalBinary.Proofs.Cli.KeygenStoresSave
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac GName AbiCallOk Entails Reaches
   emp ptsTo ptsToU8 ptsToU64 ptsToU128 ptsToUninit
   ptsTo_append ptsToUninit_add ptsToU128_split64
   sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoVerification.RecordCodecs (PreKeyRecordStructure SignedPreKeyRecordStructure)
 open VerifiedLibraries.Mallocng (MallocngBlock)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimePlacement RuntimeLoadedCtx)

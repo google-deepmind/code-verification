@@ -29,9 +29,9 @@ namespace LibsignalBinary.Proofs.Cli.IoReadStdin
 
 open Arm64 ProofLib
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Entails AbiCallOk CodeAtomLoaded MachineRegs StackBelow
+open AtomSep (SepProp SepPersistent Entails AbiCallOk CodeAtomLoaded MachineRegs StackBelow
   CalleeSavedPreserved regsOwn ptsTo ptsToU64 ptsToUninit stdinStream Reaches)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (memcpyAtom readAtom syscall_cpAtom syscall_cp_cAtom
   syscall_retAtom syscallErrThreshold read_sym_ok memcpy_uninit_sym_ok)
 open VerifiedLibraries.Mallocng (MallocngIface)
@@ -147,7 +147,7 @@ private theorem read_stdin_overcap {onExit : ProcessOutcome → Prop} {pl : Link
         ptsToUninit (rb.sp - 128#64) 32 ∗ readSavedFrame rb ∗
         ptsToUninit sretPtr 8 ∗ ptsToUninit (sretPtr + 8#64) 16 ∗
         RustVecU8Buf m.Block cap ptr acc ∗ stdinStream remAfter ∗ m.Heap physCur slotsCur)
-      (fun pc' => ⌜pc' = rb.x30⌝ ∗ Carbon.sepExists fun rb' =>
+      (fun pc' => ⌜pc' = rb.x30⌝ ∗ AtomSep.sepExists fun rb' =>
         ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗
           StackBelow rb.sp (4320 + max m.mallocStackNeed (max m.reallocStackNeed m.freeStackNeed)) ∗
           (readStdinSpec m sretPtr origStdin physAvail slotsAvail).post rb rb') := by
@@ -178,7 +178,7 @@ private theorem read_stdin_overcap {onExit : ProcessOutcome → Prop} {pl : Link
     sym_ret; sym_pack_post [remAfter, physCur, slotsCur]
   · have hcap_nz : cap ≠ 0 := by rintro rfl; simp at hbr_cap0
     refine reaches_dealloc_vec_buf hcap_nz (by sep_cancel; try exact Entails.rfl) fun hptr_nz => ?_
-    rw [← Carbon.sepConj_assoc (P := ptsToUninit ptr cap ∗ m.Block ptr cap)]
+    rw [← AtomSep.sepConj_assoc (P := ptsToUninit ptr cap ∗ m.Block ptr cap)]
     refine reaches_inspect_regs
       (ctx := (ptsToUninit ptr cap ∗ m.Block ptr cap) ∗ ctx) fun rbD hrbD => ?_
     refine Reaches.mono_pre (P' := ctx ∗ regsOwn rbD ∗
@@ -208,7 +208,7 @@ theorem read_stdin_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hsret_bnd : sretPtr.toNat + 24 ≤ 2 ^ 64) :
     let spF := rb.sp - 4224#64
     let stackRem := 96 + max m.mallocStackNeed (max m.reallocStackNeed m.freeStackNeed)
-    let postGoal : BitVec 64 → SepProp := fun pc' => ⌜pc' = rb.x30⌝ ∗ Carbon.sepExists fun rb' =>
+    let postGoal : BitVec 64 → SepProp := fun pc' => ⌜pc' = rb.x30⌝ ∗ AtomSep.sepExists fun rb' =>
       ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗
         StackBelow rb.sp (4320 + max m.mallocStackNeed (max m.reallocStackNeed m.freeStackNeed)) ∗
         (readStdinSpec m sretPtr origStdin physAvail slotsAvail).post rb rb'
@@ -252,7 +252,7 @@ theorem read_stdin_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       (ptsToUninit (rb.sp - 128#64) 24 ∗ ptsToUninit (rb.sp - 104#64) 8) := by
     simpa [show (rb.sp - 128#64) + BitVec.ofNat 64 24 = rb.sp - 104#64 from by
       simp only [BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl] using
-      Carbon.ptsToUninit_add (addr := rb.sp - 128#64) (m := 24) (n := 8) (by decide)
+      AtomSep.ptsToUninit_add (addr := rb.sp - 128#64) (m := 24) (n := 8) (by decide)
   intro remFuel; induction remFuel with
   | zero => intro acc _ cap _ _ _ _ hfuel _ hacc_cap hcap_max; exfalso; omega
   | succ fuel ih =>
@@ -274,7 +274,7 @@ theorem read_stdin_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     rw [show ptsToUninit spF 4096 = (ptsToUninit spF (BitVec.ofNat 64 want).toNat ∗
          ptsToUninit (spF + BitVec.ofNat 64 want) (4096 - want)) from by
       rw [hwant_toNat]; conv => lhs; rw [show (4096 : Nat) = want + (4096 - want) from by omega]
-      exact Carbon.ptsToUninit_add (by omega)]
+      exact AtomSep.ptsToUninit_add (by omega)]
     sym_steps 3
     have _hp_read1 : (0#64 : BitVec 64).truncate 32 = 0#32 := rfl
     have _hp_read2 : BitVec.ofNat 64 want < syscallErrThreshold := by
@@ -313,7 +313,7 @@ theorem read_stdin_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       have horig_le : origStdin.length ≤ STDIN_CAP := by rw [horig_eq]; omega
       have hsret_split : ptsToUninit sretPtr 24 =
           (ptsToUninit sretPtr 16 ∗ ptsToUninit (sretPtr + 16#64) 8) :=
-        Carbon.ptsToUninit_add (m := 16) (n := 8) (by decide)
+        AtomSep.ptsToUninit_add (m := 16) (n := 8) (by decide)
       refine reaches_inspect_regs fun rbEof hrbEof => ?_
       refine reaches_bupd_focus (postTarget := ctx ∗ regsOwn rbEof ∗ StackBelow spF stackRem ∗
         ptsToUninit spF 4096 ∗ ptsToUninit (rb.sp - 128#64) 32 ∗ readSavedFrame rb ∗
@@ -372,7 +372,7 @@ theorem read_stdin_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
               rw [horig, List.length_append]; omega
             have hsret_split8 : ptsToUninit sretPtr 24 =
                 (ptsToUninit sretPtr 8 ∗ ptsToUninit (sretPtr + 8#64) 16) :=
-              Carbon.ptsToUninit_add (m := 8) (n := 16) (by decide)
+              AtomSep.ptsToUninit_add (m := 8) (n := 16) (by decide)
             refine reaches_inspect_regs fun rbErr hrbErr => ?_
             refine reaches_bupd_focus (postTarget := ctx ∗ regsOwn rbErr ∗ StackBelow spF stackRem ∗
               ptsToUninit spF 4096 ∗ ptsToUninit (rb.sp - 128#64) 32 ∗ readSavedFrame rb ∗
@@ -426,7 +426,7 @@ theorem read_stdin_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
                 rw [hchunk_toNat]
                 conv => lhs; rw [show newCap - acc.length = chunk.length + (newCap - needed) from by
                   dsimp only [needed]; omega]
-                rw [Carbon.ptsToUninit_add (by omega), BitVec.add_assoc, bv_add_nat64 hneed64]
+                rw [AtomSep.ptsToUninit_add (by omega), BitVec.add_assoc, bv_add_nat64 hneed64]
               refine Reaches.mono_pre (P' := ctx ∗ regsOwn rbM ∗ StackBelow spF stackRem ∗
                 ptsTo spF .full chunk ∗
                 ptsToUninit (spF + BitVec.ofNat 64 chunk.length) (want - chunk.length) ∗
@@ -481,7 +481,7 @@ theorem read_stdin_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
                       ptsToUninit (rb.sp - 128#64) 24 ∗ ptsToUninit (rb.sp - 104#64) 8 ∗
                       readSavedFrame rb ∗ ptsToUninit sretPtr 24 ∗ stdinStream (rem.drop want) ∗
                       m.Heap physNext slotsNext)) (by dsimp only [needed]; sep_cancel)
-                    (Entails.trans (Carbon.sepConj_mono happ_vec Entails.rfl) (by sep_perm))) ?_
+                    (Entails.trans (AtomSep.sepConj_mono happ_vec Entails.rfl) (by sep_perm))) ?_
               have hpm_eq : rbPostMc = { rbPostMc with
                   sp := spF, x19 := sretPtr, x20 := newPtr, x22 := BitVec.ofNat 64 newCap,
                   x24 := 4096#64, x26 := BitVec.ofNat 64 STDIN_CAP,

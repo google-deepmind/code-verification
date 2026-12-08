@@ -48,8 +48,8 @@ namespace VerifiedLibraries.FrcCli
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-! ## 1. Definitional Atom Equalities (`rfl`) -/
 

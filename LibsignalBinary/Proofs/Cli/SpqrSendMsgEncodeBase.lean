@@ -35,11 +35,11 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendMsgEncodeBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU64 ptsToUninit Reaches StackBelow regsOwn
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoVerification.LibsignalSpqrV1 (ChainParamsPB)
 open CryptoVerification.LibsignalSpqrV1.Proto (
   WireType encodeVarint encodeKey encodeUint32Field encodeBytesField encodeMessage
@@ -71,15 +71,7 @@ open LibsignalBinary.Proofs.Spqr.ProtoEncodeMsgABase (
   pre := fun rb => ⌜rb.x0 = selfPtr ∧ encLen < 2 ^ 63⌝ ∗ ownPred
   post := fun _ rb' => ⌜rb'.x0 = BitVec.ofNat 64 encLen⌝ ∗ ownPred
 
-@[simp] theorem prostEncodedLenSpec_frameX16 (selfPtr : BitVec 64) (ownPred : SepProp)
-    (encLen stackNeed : Nat) :
-    (prostEncodedLenSpec selfPtr ownPred encLen stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem prostEncodedLenSpec_frameX30 (selfPtr : BitVec 64) (ownPred : SepProp)
-    (encLen stackNeed : Nat) :
-    (prostEncodedLenSpec selfPtr ownPred encLen stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostEncodedLenSpec
 
 /-- Pre-reserved `ChainParams::encode(tag @ w0, maxJump @ w1, maxOooKeys @ w2, vecPtr @ x3)`. -/
 @[expose] def prostMsgEncodeChainParamsCapSpec (tag : BitVec 32) (p : ChainParamsPB)
@@ -94,15 +86,7 @@ open LibsignalBinary.Proofs.Spqr.ProtoEncodeMsgABase (
   post := fun _ _ =>
     SpqrByteVecCapOwn vecPtr bufPtr cap (bs ++ encodeMessage ChainParamsPB.encodeRaw tag p)
 
-@[simp] theorem prostMsgEncodeChainParamsCapSpec_frameX16 (tag : BitVec 32) (p : ChainParamsPB)
-    (vecPtr bufPtr : BitVec 64) (cap : Nat) (bs : List (BitVec 8)) :
-    (prostMsgEncodeChainParamsCapSpec tag p vecPtr bufPtr cap bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem prostMsgEncodeChainParamsCapSpec_frameX30 (tag : BitVec 32) (p : ChainParamsPB)
-    (vecPtr bufPtr : BitVec 64) (cap : Nat) (bs : List (BitVec 8)) :
-    (prostMsgEncodeChainParamsCapSpec tag p vecPtr bufPtr cap bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostMsgEncodeChainParamsCapSpec
 
 /-- Generic pre-reserved `message::encode` with hardcoded field tag (`x0 = msgPtr, x1 = vecPtr`). -/
 @[expose] def prostMsgEncodeFixedTagCapSpec (msgPtr vecPtr bufPtr : BitVec 64)
@@ -114,15 +98,7 @@ open LibsignalBinary.Proofs.Spqr.ProtoEncodeMsgABase (
     ownPred ∗ SpqrByteVecCapOwn vecPtr bufPtr cap bs
   post := fun _ _ => ownPred ∗ SpqrByteVecCapOwn vecPtr bufPtr cap (bs ++ outBytes)
 
-@[simp] theorem prostMsgEncodeFixedTagCapSpec_frameX16 (msgPtr vecPtr bufPtr : BitVec 64)
-    (ownPred : SepProp) (outBytes : List (BitVec 8)) (cap : Nat) (bs : List (BitVec 8)) (sn : Nat) :
-    (prostMsgEncodeFixedTagCapSpec msgPtr vecPtr bufPtr ownPred outBytes cap bs sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem prostMsgEncodeFixedTagCapSpec_frameX30 (msgPtr vecPtr bufPtr : BitVec 64)
-    (ownPred : SepProp) (outBytes : List (BitVec 8)) (cap : Nat) (bs : List (BitVec 8)) (sn : Nat) :
-    (prostMsgEncodeFixedTagCapSpec msgPtr vecPtr bufPtr ownPred outBytes cap bs sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostMsgEncodeFixedTagCapSpec
 
 /-- Generic pre-reserved `message::encode` with dynamic field tag (`w0 = tag, x1 = msgPtr, x2 = vecPtr`). -/
 @[expose] def prostMsgEncodeDynTagCapSpec (tag : BitVec 32) (msgPtr vecPtr bufPtr : BitVec 64)
@@ -135,15 +111,7 @@ open LibsignalBinary.Proofs.Spqr.ProtoEncodeMsgABase (
     ownPred ∗ SpqrByteVecCapOwn vecPtr bufPtr cap bs
   post := fun _ _ => ownPred ∗ SpqrByteVecCapOwn vecPtr bufPtr cap (bs ++ outBytes)
 
-@[simp] theorem prostMsgEncodeDynTagCapSpec_frameX16 (tag : BitVec 32) (msgPtr vecPtr bufPtr : BitVec 64)
-    (ownPred : SepProp) (outBytes : List (BitVec 8)) (cap : Nat) (bs : List (BitVec 8)) (sn : Nat) :
-    (prostMsgEncodeDynTagCapSpec tag msgPtr vecPtr bufPtr ownPred outBytes cap bs sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem prostMsgEncodeDynTagCapSpec_frameX30 (tag : BitVec 32) (msgPtr vecPtr bufPtr : BitVec 64)
-    (ownPred : SepProp) (outBytes : List (BitVec 8)) (cap : Nat) (bs : List (BitVec 8)) (sn : Nat) :
-    (prostMsgEncodeDynTagCapSpec tag msgPtr vecPtr bufPtr ownPred outBytes cap bs sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostMsgEncodeDynTagCapSpec
 
 /-! ## 2. Externally-Used Pure/Spatial Helpers (Delegated to `Spqr.ProtoEncodeMsgABase`) & Context Extractors -/
 

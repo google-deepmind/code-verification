@@ -36,8 +36,8 @@ namespace VerifiedLibraries.MuslRust.MemsetTac
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 open VerifiedLibraries.MuslRust.Pure
 
@@ -52,7 +52,7 @@ open VerifiedLibraries.MuslRust.Pure
 theorem fillPrefix_zero (dst : BitVec 64) (b : BitVec 8) (m : Nat) :
     ptsToUninit dst m = FillPrefix dst b m 0 := by
   unfold FillPrefix
-  simp only [List.replicate_zero, ptsTo_nil, Carbon.atomAddr_add_zero, Nat.sub_zero, emp_sepConj]
+  simp only [List.replicate_zero, ptsTo_nil, AtomSep.atomAddr_add_zero, Nat.sub_zero, emp_sepConj]
 
 theorem fillPrefix_full (dst : BitVec 64) (b : BitVec 8) (m : Nat) :
     FillPrefix dst b m m = ptsTo dst .full (List.replicate m b) := by
@@ -114,7 +114,7 @@ private theorem step_atom_fill_chunk {onExit : ProcessOutcome → Prop}
         rw [List.take_replicate, Nat.min_eq_left hoff_le_k]
       have hk_add : (dst + BitVec.ofNat 64 k) + BitVec.ofNat 64 ((offSlice + W) - k) =
           dst + BitVec.ofNat 64 (offSlice + W) := by
-        rw [Carbon.atomAddr_add_off_add, show k + (offSlice + W - k) = offSlice + W by omega]
+        rw [AtomSep.atomAddr_add_off_add, show k + (offSlice + W - k) = offSlice + W by omega]
       have hrem_sub : (m - k) - ((offSlice + W) - k) = m - (offSlice + W) := by omega
       have hsplit_rep :
           ptsTo dst .full (List.replicate k b) ⊢
@@ -129,7 +129,7 @@ private theorem step_atom_fill_chunk {onExit : ProcessOutcome → Prop}
         ptsToUninit (dst + BitVec.ofNat 64 offSlice) W := by
       symm
       conv => lhs; rw [show W = (k - offSlice) + ((offSlice + W) - k) by omega]
-      rw [ptsToUninit_add (by omega), Carbon.atomAddr_add_off_add,
+      rw [ptsToUninit_add (by omega), AtomSep.atomAddr_add_off_add,
           show offSlice + (k - offSlice) = k by omega]
     refine Reaches.bupd_left
       (Q := ctx ∗ regsOwn rb ∗ ptsToUninit (dst + BitVec.ofNat 64 offSlice) W ∗
@@ -275,7 +275,7 @@ public meta section
 namespace VerifiedLibraries.MuslRust.MemsetTac
 
 open Lean Meta Elab Tactic
-open Arm64 Carbon Carbon.ObjLink Carbon.SymExecImpl VerifiedLibraries.MuslRust VerifiedLibraries.MuslRust.Pure
+open Arm64 AtomSep AtomSep.ObjLink AtomSep.SymExecImpl VerifiedLibraries.MuslRust VerifiedLibraries.MuslRust.Pure
 
 def decodeMemsetAt (off : Nat) : MetaM (Expr × Expr × Expr × Expr × Expr) :=
   withStepperRecDepth do
@@ -380,7 +380,7 @@ def closeMemsetSideGoals (w : Nat) (sideGoals : List (Name × MVarId)) (contGoal
       if bn == `haddr then
         evalTactic (← `(tactic| first
           | with_reducible rfl
-          | simp only [Carbon.atomAddr_add_zero, BitVec.add_zero]
+          | simp only [AtomSep.atomAddr_add_zero, BitVec.add_zero]
           | ((with_reducible apply and_not63_eq_self); assumption)
           | ((with_reducible apply add_folded_neg_lit) <;> first | rfl | omega)
           | ((with_reducible apply add_len_neg_lit) <;> first | rfl | omega)
@@ -498,8 +498,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust.MemsetTac
 open VerifiedLibraries.MuslRust.Pure
 
@@ -580,7 +580,7 @@ private theorem memset_case_16_96 {onExit : ProcessOutcome → Prop} {pl : LinkP
         unfold FillPrefix
         have hrem : n - 16 = (n - 32) + 16 := by omega
         conv => lhs; arg 2; rw [hrem, ptsToUninit_add (by omega)]
-        rw [Carbon.atomAddr_add_off_add, show 16 + (n - 32) = n - 16 by omega,
+        rw [AtomSep.atomAddr_add_off_add, show 16 + (n - 32) = n - 16 by omega,
             show (n - 16) - 16 = n - 32 by omega]; sep_perm
       rw [hsplit_tail]
       refine Reaches.mono_pre (P' := CodeAtomLoaded memsetAtom pl ∗ regsOwn _ ∗
@@ -616,7 +616,7 @@ private theorem memset_case_16_96 {onExit : ProcessOutcome → Prop} {pl : LinkP
                 ptsTo (rb.x0 + BitVec.ofNat 64 32) .full (List.replicate (n - 32) b)) := by
             conv => lhs; rw [hrep16]
             rw [ptsTo_append (by simp only [List.length_replicate]; omega),
-                List.length_replicate, Carbon.atomAddr_add_off_add,
+                List.length_replicate, AtomSep.atomAddr_add_off_add,
                 show (n - 16) + (48 - n) = 32 by omega]
           have hforget :
               (CodeAtomLoaded memsetAtom pl ∗
@@ -635,7 +635,7 @@ private theorem memset_case_16_96 {onExit : ProcessOutcome → Prop} {pl : LinkP
                 (ptsToUninit (rb.x0 + BitVec.ofNat 64 16) ((n - 16) - 16) ∗
                   ptsToUninit (rb.x0 + BitVec.ofNat 64 (n - 16)) (48 - n)) := by
               conv => lhs; rw [show 32 - 16 = ((n - 16) - 16) + (48 - n) by omega]
-              rw [ptsToUninit_add (by omega), Carbon.atomAddr_add_off_add,
+              rw [ptsToUninit_add (by omega), AtomSep.atomAddr_add_off_add,
                   show 16 + ((n - 16) - 16) = n - 16 by omega]
             rw [hu16]
             have hf : ptsTo (rb.x0 + BitVec.ofNat 64 (n - 16)) .full (List.replicate (48 - n) b) ⊢

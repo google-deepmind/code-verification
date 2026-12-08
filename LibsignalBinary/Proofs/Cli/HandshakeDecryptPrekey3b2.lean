@@ -50,11 +50,11 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac Entails MachineRegs AbiCallOk
+open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs AbiCallOk
   Reaches StackBelow regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128
   ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_mono_left sepConj_elim_right
   pure_sepConj_intro_left sepExists_intro)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open CryptoGames.LibsignalSession (ShaCompress)
@@ -130,8 +130,8 @@ private theorem u128_pko_eq_4_u32 (p : BitVec 64) {pko20 : List (BitVec 8)} (h :
     have hw128 : word128OfBytesLE (pko20.take 16) 0 = word128OfBytesLE pko20 0 := by
       have e1 := leBytes128_word128_exact ht16
       have e2 : leBytes128 (word128OfBytesLE pko20 0) = pko20.take 16 := by
-        rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero]
-      simpa [Carbon.Pure.word128OfBytesLE_leBytes128] using
+        rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero]
+      simpa [AtomSep.Pure.word128OfBytesLE_leBytes128] using
         congrArg (fun l => word128OfBytesLE l 0) (e1.trans e2.symm)
     rw [← hw128, leBytes128_word128_exact ht16]
   have h2 : ptsTo p .full (pko20.take 16) =
@@ -145,17 +145,17 @@ private theorem u128_pko_eq_4_u32 (p : BitVec 64) {pko20 : List (BitVec 8)} (h :
         rw [List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
       have e1 : leBytes32 (word32OfBytesLE ((pko20.take 16).drop k) 0) =
           ((pko20.take 16).drop k).take 4 := by
-        rw [Carbon.Pure.leBytes32_word32OfBytesLE (by simp [h]; omega), List.drop_zero]
+        rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by simp [h]; omega), List.drop_zero]
       have e2 : leBytes32 (word32OfBytesLE (pko20.drop k) 0) = (pko20.drop k).take 4 := by
-        rw [Carbon.Pure.leBytes32_word32OfBytesLE (by simp [h]; omega), List.drop_zero]
-      simpa [Carbon.Pure.word32OfBytesLE_leBytes32] using
+        rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by simp [h]; omega), List.drop_zero]
+      simpa [AtomSep.Pure.word32OfBytesLE_leBytes32] using
         congrArg (fun l => word32OfBytesLE l 0) (e1.trans (heq_take.trans e2.symm))
     rw [split_ptsTo_word32 p (n := 12) (by simp [h]),
         split_ptsTo_word32 (p + 4#64) (n := 8) (by simp [h]),
         split_ptsTo_word32 ((p + 4#64) + 4#64) (n := 4) (by simp [h]),
         split_ptsTo_word32 (((p + 4#64) + 4#64) + 4#64) (n := 0) (by simp [h])]
     have hnil : List.drop 4 (List.drop 4 (List.drop 4 (List.drop 4 (pko20.take 16)))) = [] := by simp
-    rw [hnil, Carbon.ptsTo_nil, sepConj_emp]
+    rw [hnil, AtomSep.ptsTo_nil, sepConj_emp]
     simp only [List.drop_drop, Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
     rw [show word32OfBytesLE (pko20.take 16) 0 = word32OfBytesLE ((pko20.take 16).drop 0) 0 from rfl,
         hw 0 (by decide), hw 4 (by decide), hw 8 (by decide), hw 12 (by decide), List.drop_zero]
@@ -249,7 +249,7 @@ theorem mdp_kpk_opk_from_02fc {onExit : ProcessOutcome → Prop} {pl : LinkPlace
           fdCredit 1 ∗ fsEntries dqFs entries ∗
           MdpSavedRegs (rb0.sp - 0x70#64) rb0 ∗ m.Heap pa' sa' ∗ Frame)
         (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb',
-          ⌜Carbon.CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (rem + 3312) ∗ Out)) :
+          ⌜AtomSep.CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (rem + 3312) ∗ Out)) :
     let spF := rb0.sp - 0xcf0#64
     Reaches onExit (pl.atomAddr messageDecryptPrekeyClosureAtom.id + 0x02fc#64)
       (ctx ∗ regsOwn rb ∗ StackBelow spF rem ∗ ptsToUninit a.pollSretPtr 48 ∗
@@ -270,7 +270,7 @@ theorem mdp_kpk_opk_from_02fc {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         fdCredit 1 ∗ fsEntries dqFs entries ∗
         MdpSavedRegs (rb0.sp - 0x70#64) rb0 ∗ m.Heap pa sa ∗ Frame)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb',
-        ⌜Carbon.CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (rem + 3312) ∗ Out) := by
+        ⌜AtomSep.CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb0.sp (rem + 3312) ∗ Out) := by
   intro spF
   have hsret48 : a.pollSretPtr.toNat + 48 ≤ 2 ^ 64 := ha.2.2.1
   have hfut_bnd : a.futPtr.toNat + 0x7d8 ≤ 2 ^ 64 := ha.2.2.2.2.2.1
@@ -329,7 +329,7 @@ theorem mdp_kpk_opk_from_02fc {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         rw [hre, split_ptsTo_word128 (a.futPtr + 0x298#64) (n := 4) hpko_len,
             split_ptsTo_word32 ((a.futPtr + 0x298#64) + 16#64) (n := 0) (by simp [hpko_len])]
         have hnil : List.drop 4 (List.drop 16 pko20) = [] := by simp [hpko_len]
-        rw [hnil, Carbon.ptsTo_nil, sepConj_emp, hw16_spk]
+        rw [hnil, AtomSep.ptsTo_nil, sepConj_emp, hw16_spk]
         simp only [BitVec.add_assoc, BitVec.reduceAdd]
       sep_rw [hpko_q_u32]
       sym_steps 3

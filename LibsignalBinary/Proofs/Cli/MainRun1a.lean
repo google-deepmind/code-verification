@@ -44,8 +44,8 @@ namespace LibsignalBinary.Proofs.Cli.MainRun1a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent CalleeSavedPreserved Dfrac Qp Entails Reaches MachineRegs regsOwn StackBelow emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_append ptsToUninit_add fdCredit fsEntries sepExists_intro emp_sepConj sepConj_mono sepConj_mono_left pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (SepProp SepPersistent CalleeSavedPreserved Dfrac Qp Entails Reaches MachineRegs regsOwn StackBelow emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_append ptsToUninit_add fdCredit fsEntries sepExists_intro emp_sepConj sepConj_mono sepConj_mono_left pure_sepConj_intro_left)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (PublicKeyAt IdentityKeyAt)
@@ -261,17 +261,17 @@ private theorem ptsToU32_pair_eq (p : BitVec 64) (a b : BitVec 32) :
   dsimp only [ptsToU32]; rw [ptsTo_append (addr := p) (by simp)]; rfl
 
 @[local simp] private theorem readSlice_leBytes32_pair (a b : BitVec 32) :
-    Carbon.Pure.readSlice (leBytes32 a ++ leBytes32 b) 0 8 = leBytes32 a ++ leBytes32 b := by
-  simp [Carbon.Pure.readSlice, leBytes32]
+    AtomSep.Pure.readSlice (leBytes32 a ++ leBytes32 b) 0 8 = leBytes32 a ++ leBytes32 b := by
+  simp [AtomSep.Pure.readSlice, leBytes32]
 
 @[local simp] private theorem w32_pair_0 (a b : BitVec 32) : word32OfBytesLE (leBytes32 a ++ leBytes32 b) 0 = a := by
-  have h := Carbon.Pure.leBytes32_word32OfBytesLE (xs := leBytes32 a ++ leBytes32 b) (off := 0) (by simp)
+  have h := AtomSep.Pure.leBytes32_word32OfBytesLE (xs := leBytes32 a ++ leBytes32 b) (off := 0) (by simp)
   simp only [List.drop_zero, List.take_append_of_le_length (by simp : 4 ≤ (leBytes32 a).length), List.take_of_length_le (by simp : (leBytes32 a).length ≤ 4)] at h
   have h2 := congrArg (fun xs => word32OfBytesLE xs 0) h
-  rwa [Carbon.Pure.word32OfBytesLE_leBytes32, Carbon.Pure.word32OfBytesLE_leBytes32] at h2
+  rwa [AtomSep.Pure.word32OfBytesLE_leBytes32, AtomSep.Pure.word32OfBytesLE_leBytes32] at h2
 
 @[local simp] private theorem w32_pair_4 (a b : BitVec 32) : word32OfBytesLE (leBytes32 a ++ leBytes32 b) 4 = b :=
-  Carbon.Pure.word32OfBytesLE_leBytes32 b
+  AtomSep.Pure.word32OfBytesLE_leBytes32 b
 
 private abbrev Bundle192Carved (p : BitVec 64) : SepProp :=
   ptsToUninit p 8 ∗ ptsToUninit (p + 0x08#64) 8 ∗ ptsToUninit (p + 0x10#64) 8 ∗

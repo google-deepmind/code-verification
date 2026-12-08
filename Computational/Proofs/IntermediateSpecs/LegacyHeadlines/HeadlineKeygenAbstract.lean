@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Specifications.LibsignalCli.KeygenBudgets
+public import LibsignalBinary.Specifications.LibsignalSpqrV1.MlKemCorrect
 
 /-!
 # Quarantined Legacy Monolithic `keygen`-Backed CLI Statements & `ForRuns` CPS (Untrusted Bridge)
@@ -34,11 +35,11 @@ open MainSecurity (
   Fits GameAdvRAMWithinBudget RAMWidthOK RAMWordWindow ramLinkFactor ramWireMax
 )
 open SignalPqxdh (KyberNoiseGap Primitives QueryBudget Setup sampleKemKeyGen)
-open SignalPqxdh.Security (kemDecapsFailureTerm)
+open SignalPqxdh.Security (kemDecapsFailureTermActive)
 open SignalPqxdh.Security.Abstract (pqxdhTimeH)
 open CryptoGames.RFC7748 (X25519Pt x25519DecT x25519Delta x25519Dh x25519EncPt x25519EncT)
 open CryptoVerification.E2E (
-  CliGameAdversary CliGameAdversaryPerInstanceBounded CliKemFailProbWithKeygen
+  CliGameAdversary CliGameAdversaryPerInstanceBounded CliHonestSendCoins
   CliPqxdhWithKeygenAdvantage MathPqxdhOracles PEParamsWithKeygen SetupMatchesKeygen
   cliGameAdversaryReassoc keyIndReductionBudget modelPrimsWithKeygen withExcusedAbortTermWithKeygen
 )
@@ -62,10 +63,11 @@ directory-opaque `keygen`-backed CLI game `cliPqExpWithKeygen`, with flat expone
 `ramLinkFactor` across all three advice bounds. -/
 @[expose] def CliAbstractKeygenConclusion (D_cli D_ki D_sess : ℕ) (S : Setup) (ℓ : ℕ)
     (w n T_A D_A : ℕ) (run : CliRun) (M : MathPqxdhOracles) (W : PEParamsWithKeygen)
-    (P : Primitives) (exc? : Option (Inputs → Prop)) (δ_kem : ℝ≥0∞) (qep : ℕ) (b : QueryBudget)
-    (qStart : ℕ) (qs : ℕ → ℕ) (A : CliGameAdversary S ℓ (BitVec 512)) : Prop :=
+    (P : Primitives) (exc? : Option (Inputs → Prop)) (δ_kem δ_spqr : ℝ≥0∞) (qep : ℕ)
+    (b : QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ) (A : CliGameAdversary S ℓ (BitVec 512)) : Prop :=
   let MP := cliKeygenModelPrimsA ℓ P
   let b_ki := keyIndReductionBudget S qStart b
+  let qDR := ∑ k ∈ Finset.range qStart, qs k
   let T_ki := cliKeygenTimeKi S ℓ qep b qStart qs T_A n
   let D_B := ramLinkFactor * D_A + D_cli
   let T_prim := 3 * pqxdhTimeH S b_ki b_ki.q_ro T_ki (n + 2 ^ 18)
@@ -80,8 +82,8 @@ directory-opaque `keygen`-backed CLI game `cliPqExpWithKeygen`, with flat expone
   (CliPqxdhWithKeygenAdvantage S run M W ℓ qep x25519DecT x25519EncT A ≤
     withExcusedAbortTermWithKeygen S run M W ℓ qep x25519DecT x25519EncT A exc?
       (2 * InSecKeyInd1KeyRealMPrim ℓ X25519Pt S MP w n T_ki D_B b_ki cAdvK +
-        sessSum + kemDecapsFailureTerm S δ_kem +
-        2 * CliKemFailProbWithKeygen S run M W ℓ qep x25519DecT x25519EncT A)) ∧
+        sessSum + 2 * kemDecapsFailureTermActive S b.q_on δ_kem +
+        2 * (qDR : ℝ≥0∞) * δ_spqr)) ∧
   (n ≤ ramWireMax →
     ∀ (ε_ro : ℝ≥0∞),
       KeyIndRoSoundMPrimAt ℓ X25519Pt S MP w n T_ki D_B b_ki cAdvK ε_ro →
@@ -89,13 +91,13 @@ directory-opaque `keygen`-backed CLI game `cliPqExpWithKeygen`, with flat expone
         withExcusedAbortTermWithKeygen S run M W ℓ qep x25519DecT x25519EncT A exc?
           (2 * (pqxdhKeyIndMPrimInSecBoundδ ℓ X25519Pt S MP b_ki δ_kem w T_prim D_prim cAdvK +
                 ε_ro) +
-            sessSum + kemDecapsFailureTerm S δ_kem +
-            2 * CliKemFailProbWithKeygen S run M W ℓ qep x25519DecT x25519EncT A))
+            sessSum + 2 * kemDecapsFailureTermActive S b.q_on δ_kem +
+            2 * (qDR : ℝ≥0∞) * δ_spqr))
 
 /-- **Legacy CPS Abstract Word-RAM `keygen`-backed CLI PQXDH Security** at concrete
-`realPEParamsWithKeygen` and `realMathOracles` (`δ_kem = ε + 1 / 2 ^ 112` under `KyberNoiseGap ε`),
-over setups realizable by stock `libsignal-cli keygen` (`SetupMatchesKeygen S`), parameterized by
-`(D_cli, D_ki, D_sess)`. -/
+`realPEParamsWithKeygen` and `realMathOracles` (`δ_kem = ε + 1 / 2 ^ 112` under `KyberNoiseGap ε`,
+honest uniform SPQR V1 send coins under `MlKem.CorrectWith δ_spqr`), over setups realizable by
+stock `libsignal-cli keygen` (`SetupMatchesKeygen S`), parameterized by `(D_cli, D_ki, D_sess)`. -/
 @[expose] def CliPqxdhSecurityWithKeygenForAbstractAt (D_cli D_ki D_sess : ℕ) (S : Setup) (ℓ : ℕ)
     (ForRuns : (CliRun → Option (Inputs → Prop) → Prop) → Prop) : Prop :=
   SetupMatchesKeygen S →
@@ -107,6 +109,7 @@ over setups realizable by stock `libsignal-cli keygen` (`SetupMatchesKeygen S`),
           𝒟[do let (pk, _) ← sampleKemKeyGen P; pure (pk == targetPk)] {true}
             ≤ 1 / (2 : ℝ≥0∞) ^ 255)
       (ε : ℝ≥0∞) (_hGap : KyberNoiseGap ε)
+      (δ_spqr : ℝ≥0∞) (_hSpqrKem : W.base.Q.K.CorrectWith δ_spqr)
       (qep : ℕ) (_hℓ : ℓ < 10 ^ 6)
       (b : QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ)
       (_hq32 : ∀ k < qStart, 2 * (qs k + 1) + 25002 < 2 ^ 32)
@@ -117,10 +120,11 @@ over setups realizable by stock `libsignal-cli keygen` (`SetupMatchesKeygen S`),
       (_hFitsD : Fits w (ramLinkFactor * D_A + D_cli))
       (A : CliGameAdversary S ℓ (BitVec 512))
       (_hA : CliGameAdversaryPerInstanceBounded A b qStart qs)
+      (_hCoins : CliHonestSendCoins A)
       (_hRAM : GameAdvRAMWithinBudget (BhKeygenCliGA S ℓ) w n (cliKeygenGameAnsBudget S ℓ qep) T_A
         (b.q_total + qStart + ∑ k ∈ Finset.range qStart, qs k) D_A (cliGameAdversaryReassoc A)),
       CliAbstractKeygenConclusion D_cli D_ki D_sess S ℓ w n T_A D_A run M W P exc?
-        (ε + 1 / 2 ^ 112) qep b qStart qs A
+        (ε + 1 / 2 ^ 112) δ_spqr qep b qStart qs A
 
 end CryptoVerification.E2E.Abstract
 

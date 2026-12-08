@@ -29,7 +29,7 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Sha2.HaclPure
 
 open Arm64 (Reg leBytes32 word32OfBytesLE rev32_64)
-open Carbon (SepProp Dfrac MachineRegs ptsTo ptsToU32)
+open AtomSep (SepProp Dfrac MachineRegs ptsTo ptsToU32)
 open CryptoGames.HMAC (ShaState sha256IV toBEBytes chunks64 sha256Pad sha256With hmacWith)
 open LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Sha256Ref (beU32OfBytes)
 open LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Sha256Math
@@ -72,20 +72,20 @@ theorem ptsTo_shaStateBytes_eq_cells32 (stA : BitVec 64) (dq : Dfrac) (st : ShaS
        ptsToU32 (stA + 28#64) dq (st.toList.getD 7 0#32)) := by
   rw [shaStateBytes_eq_append8 st]
   simp only [List.append_assoc]
-  rw [Carbon.ptsTo_append (by simp)]
-  simp only [Carbon.length_leBytes32]
-  rw [Carbon.ptsTo_append (by simp)]
-  simp only [Carbon.length_leBytes32, BitVec.add_assoc]
-  rw [Carbon.ptsTo_append (by simp)]
-  simp only [Carbon.length_leBytes32, BitVec.add_assoc]
-  rw [Carbon.ptsTo_append (by simp)]
-  simp only [Carbon.length_leBytes32, BitVec.add_assoc]
-  rw [Carbon.ptsTo_append (by simp)]
-  simp only [Carbon.length_leBytes32, BitVec.add_assoc]
-  rw [Carbon.ptsTo_append (by simp)]
-  simp only [Carbon.length_leBytes32, BitVec.add_assoc]
-  rw [Carbon.ptsTo_append (by simp)]
-  simp only [Carbon.length_leBytes32, BitVec.add_assoc]
+  rw [AtomSep.ptsTo_append (by simp)]
+  simp only [AtomSep.length_leBytes32]
+  rw [AtomSep.ptsTo_append (by simp)]
+  simp only [AtomSep.length_leBytes32, BitVec.add_assoc]
+  rw [AtomSep.ptsTo_append (by simp)]
+  simp only [AtomSep.length_leBytes32, BitVec.add_assoc]
+  rw [AtomSep.ptsTo_append (by simp)]
+  simp only [AtomSep.length_leBytes32, BitVec.add_assoc]
+  rw [AtomSep.ptsTo_append (by simp)]
+  simp only [AtomSep.length_leBytes32, BitVec.add_assoc]
+  rw [AtomSep.ptsTo_append (by simp)]
+  simp only [AtomSep.length_leBytes32, BitVec.add_assoc]
+  rw [AtomSep.ptsTo_append (by simp)]
+  simp only [AtomSep.length_leBytes32, BitVec.add_assoc]
   rfl
 
 private theorem extractLsb'_setWidth_le {w m : Nat} (v : BitVec w) (k l : Nat)
@@ -536,115 +536,115 @@ private theorem trunc32_zext64_xor_p (a b : BitVec 32) :
 theorem evalPure_add32 (pc : BitVec 64) (rd rn rm : Reg) (amt : Nat) (rb : MachineRegs)
     (vn vm res : BitVec 32) (hamt : amt = 0) (hvn : rb.readReg32 rn = vn)
     (hvm : rb.readReg32 rm = vm) (hres : vn + vm = res) :
-    Carbon.evalPureInstr? pc (.addSubShift .W32 .ADD rd rn rm .LSL amt) rb =
+    AtomSep.evalPureInstr? pc (.addSubShift .W32 .ADD rd rn rm .LSL amt) rb =
       some (pc + 4#64, rb.writeReg32 rd res) := by
-  subst hamt hvn hvm hres; dsimp only [Carbon.evalPureInstr?, Carbon.evalAddSubShiftPure,
-    Carbon.evalAddSubNoCarry, Carbon.applyOptPState, Carbon.MachineRegs.readReg,
-    Carbon.MachineRegs.writeReg, Carbon.MachineRegs.writeReg32, Arm64.shiftVal, Arm64.shift32]
+  subst hamt hvn hvm hres; dsimp only [AtomSep.evalPureInstr?, AtomSep.evalAddSubShiftPure,
+    AtomSep.evalAddSubNoCarry, AtomSep.applyOptPState, AtomSep.MachineRegs.readReg,
+    AtomSep.MachineRegs.writeReg, AtomSep.MachineRegs.writeReg32, Arm64.shiftVal, Arm64.shift32]
   simp only [Nat.zero_mod, BitVec.shiftLeft_zero, trunc32_zext64_p]
 
 theorem evalPure_and32 (pc : BitVec 64) (rd rn rm : Reg) (amt : Nat) (rb : MachineRegs)
     (vn vm : BitVec 32) (hamt : amt = 0) (hvn : rb.readReg32 rn = vn) (hvm : rb.readReg32 rm = vm) :
-    Carbon.evalPureInstr? pc (.logicalShift .W32 .AND rd rn rm .LSL amt) rb =
+    AtomSep.evalPureInstr? pc (.logicalShift .W32 .AND rd rn rm .LSL amt) rb =
       some (pc + 4#64, rb.writeReg32 rd (vn &&& vm)) := by
-  subst hamt hvn hvm; dsimp only [Carbon.evalPureInstr?, Carbon.evalLogicalShiftPure,
-    Carbon.evalLogicalPure, Carbon.applyOptPState, Carbon.MachineRegs.readReg,
-    Carbon.MachineRegs.writeReg, Carbon.MachineRegs.writeReg32, Arm64.shiftVal, Arm64.shift32]
+  subst hamt hvn hvm; dsimp only [AtomSep.evalPureInstr?, AtomSep.evalLogicalShiftPure,
+    AtomSep.evalLogicalPure, AtomSep.applyOptPState, AtomSep.MachineRegs.readReg,
+    AtomSep.MachineRegs.writeReg, AtomSep.MachineRegs.writeReg32, Arm64.shiftVal, Arm64.shift32]
   simp only [Nat.zero_mod, BitVec.shiftLeft_zero, trunc32_zext64_p, trunc32_zext64_and_p, Bool.false_eq_true, ↓reduceIte]
 
 theorem evalPure_bic32 (pc : BitVec 64) (rd rn rm : Reg) (amt : Nat) (rb : MachineRegs)
     (vn vm : BitVec 32) (hamt : amt = 0) (hvn : rb.readReg32 rn = vn) (hvm : rb.readReg32 rm = vm) :
-    Carbon.evalPureInstr? pc (.logicalShift .W32 .BIC rd rn rm .LSL amt) rb =
+    AtomSep.evalPureInstr? pc (.logicalShift .W32 .BIC rd rn rm .LSL amt) rb =
       some (pc + 4#64, rb.writeReg32 rd (vn &&& ~~~vm)) := by
-  subst hamt hvn hvm; dsimp only [Carbon.evalPureInstr?, Carbon.evalLogicalShiftPure,
-    Carbon.evalLogicalPure, Carbon.applyOptPState, Carbon.MachineRegs.readReg,
-    Carbon.MachineRegs.writeReg, Carbon.MachineRegs.writeReg32, Arm64.shiftVal, Arm64.shift32]
+  subst hamt hvn hvm; dsimp only [AtomSep.evalPureInstr?, AtomSep.evalLogicalShiftPure,
+    AtomSep.evalLogicalPure, AtomSep.applyOptPState, AtomSep.MachineRegs.readReg,
+    AtomSep.MachineRegs.writeReg, AtomSep.MachineRegs.writeReg32, Arm64.shiftVal, Arm64.shift32]
   simp only [Nat.zero_mod, BitVec.shiftLeft_zero, trunc32_zext64_p, trunc32_zext64_bic_p, Bool.false_eq_true, ↓reduceIte]
 
 theorem evalPure_eor32 (pc : BitVec 64) (rd rn rm : Reg) (amt : Nat) (rb : MachineRegs)
     (vn vm : BitVec 32) (hamt : amt = 0) (hvn : rb.readReg32 rn = vn) (hvm : rb.readReg32 rm = vm) :
-    Carbon.evalPureInstr? pc (.logicalShift .W32 .EOR rd rn rm .LSL amt) rb =
+    AtomSep.evalPureInstr? pc (.logicalShift .W32 .EOR rd rn rm .LSL amt) rb =
       some (pc + 4#64, rb.writeReg32 rd (vn ^^^ vm)) := by
-  subst hamt hvn hvm; dsimp only [Carbon.evalPureInstr?, Carbon.evalLogicalShiftPure,
-    Carbon.evalLogicalPure, Carbon.applyOptPState, Carbon.MachineRegs.readReg,
-    Carbon.MachineRegs.writeReg, Carbon.MachineRegs.writeReg32, Arm64.shiftVal, Arm64.shift32]
+  subst hamt hvn hvm; dsimp only [AtomSep.evalPureInstr?, AtomSep.evalLogicalShiftPure,
+    AtomSep.evalLogicalPure, AtomSep.applyOptPState, AtomSep.MachineRegs.readReg,
+    AtomSep.MachineRegs.writeReg, AtomSep.MachineRegs.writeReg32, Arm64.shiftVal, Arm64.shift32]
   simp only [Nat.zero_mod, BitVec.shiftLeft_zero, trunc32_zext64_p, trunc32_zext64_xor_p, Bool.false_eq_true, ↓reduceIte]
 
 theorem evalPure_eor32_lsr (pc : BitVec 64) (rd rn rm : Reg) (amt amtC : Nat)
     (rb : MachineRegs) (vn vm : BitVec 32) (hamt_eq : amt = amtC)
     (hamt : Nat.ble (amtC + 1) 32 = true) (hvn : rb.readReg32 rn = vn) (hvm : rb.readReg32 rm = vm) :
-    Carbon.evalPureInstr? pc (.logicalShift .W32 .EOR rd rn rm .LSR amt) rb =
+    AtomSep.evalPureInstr? pc (.logicalShift .W32 .EOR rd rn rm .LSR amt) rb =
       some (pc + 4#64, rb.writeReg32 rd (vn ^^^ (vm >>> amtC))) := by
   subst hamt_eq hvn hvm; have hlt : amt < 32 := Nat.le_of_ble_eq_true hamt
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalLogicalShiftPure, Carbon.evalLogicalPure,
-    Carbon.applyOptPState, Carbon.MachineRegs.readReg, Carbon.MachineRegs.writeReg,
-    Carbon.MachineRegs.writeReg32, Arm64.shiftVal, Arm64.shift32]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalLogicalShiftPure, AtomSep.evalLogicalPure,
+    AtomSep.applyOptPState, AtomSep.MachineRegs.readReg, AtomSep.MachineRegs.writeReg,
+    AtomSep.MachineRegs.writeReg32, Arm64.shiftVal, Arm64.shift32]
   simp only [Nat.mod_eq_of_lt hlt, trunc32_zext64_p, trunc32_zext64_xor_p, Bool.false_eq_true, ↓reduceIte]
 
 theorem evalPure_eor32_ror (pc : BitVec 64) (rd rn rm : Reg) (amt amtC : Nat)
     (rb : MachineRegs) (vn vm : BitVec 32) (hamt_eq : amt = amtC)
     (hamt : Nat.ble (amtC + 1) 32 = true) (hvn : rb.readReg32 rn = vn) (hvm : rb.readReg32 rm = vm) :
-    Carbon.evalPureInstr? pc (.logicalShift .W32 .EOR rd rn rm .ROR amt) rb =
+    AtomSep.evalPureInstr? pc (.logicalShift .W32 .EOR rd rn rm .ROR amt) rb =
       some (pc + 4#64, rb.writeReg32 rd (vn ^^^ vm.rotateRight amtC)) := by
   subst hamt_eq hvn hvm; have hlt : amt < 32 := Nat.le_of_ble_eq_true hamt
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalLogicalShiftPure, Carbon.evalLogicalPure,
-    Carbon.applyOptPState, Carbon.MachineRegs.readReg, Carbon.MachineRegs.writeReg,
-    Carbon.MachineRegs.writeReg32, Arm64.shiftVal, Arm64.shift32]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalLogicalShiftPure, AtomSep.evalLogicalPure,
+    AtomSep.applyOptPState, AtomSep.MachineRegs.readReg, AtomSep.MachineRegs.writeReg,
+    AtomSep.MachineRegs.writeReg32, Arm64.shiftVal, Arm64.shift32]
   simp only [Nat.mod_eq_of_lt hlt, trunc32_zext64_p, trunc32_zext64_xor_p, Bool.false_eq_true, ↓reduceIte]
 
 theorem evalPure_mov32 (pc : BitVec 64) (rd rm : Reg) (amt : Nat) (rb : MachineRegs)
     (vm : BitVec 32) (hamt : amt = 0) (hvm : rb.readReg32 rm = vm) :
-    Carbon.evalPureInstr? pc (.logicalShift .W32 .ORR rd .xzr rm .LSL amt) rb =
+    AtomSep.evalPureInstr? pc (.logicalShift .W32 .ORR rd .xzr rm .LSL amt) rb =
       some (pc + 4#64, rb.writeReg32 rd vm) := by
   subst hamt hvm; have hzr : rb.readReg32 .xzr = 0#32 := rfl
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalLogicalShiftPure, Carbon.evalLogicalPure,
-    Carbon.applyOptPState, Carbon.MachineRegs.readReg, Carbon.MachineRegs.writeReg,
-    Carbon.MachineRegs.writeReg32, Arm64.shiftVal, Arm64.shift32]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalLogicalShiftPure, AtomSep.evalLogicalPure,
+    AtomSep.applyOptPState, AtomSep.MachineRegs.readReg, AtomSep.MachineRegs.writeReg,
+    AtomSep.MachineRegs.writeReg32, Arm64.shiftVal, Arm64.shift32]
   rw [hzr, show BitVec.zeroExtend 64 (0#32 : BitVec 32) = 0#64 from rfl]
   simp only [Nat.zero_mod, BitVec.shiftLeft_zero, BitVec.zero_or, trunc32_zext64_p, Bool.false_eq_true, ↓reduceIte]
 
 theorem evalPure_ror32 (pc : BitVec 64) (rd rn : Reg) (lsb lsbC : Nat)
     (rb : MachineRegs) (vn : BitVec 32) (hlsb_eq : lsb = lsbC)
     (hlsb : Nat.ble (lsbC + 1) 32 = true) (hvn : rb.readReg32 rn = vn) :
-    Carbon.evalPureInstr? pc (.extr .W32 rd rn rn lsb) rb =
+    AtomSep.evalPureInstr? pc (.extr .W32 rd rn rn lsb) rb =
       some (pc + 4#64, rb.writeReg32 rd (BitVec.setWidth 32 ((vn ++ vn) >>> lsbC))) := by
   subst hlsb_eq hvn; have hlt : lsb < 32 := Nat.le_of_ble_eq_true hlsb
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalExtrPure, Carbon.MachineRegs.writeReg, Carbon.MachineRegs.writeReg32]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalExtrPure, AtomSep.MachineRegs.writeReg, AtomSep.MachineRegs.writeReg32]
   simp only [Nat.mod_eq_of_lt hlt, trunc32_zext64_p]
 
 theorem evalPure_movz32 (pc : BitVec 64) (rd : Reg) (imm16 : BitVec 16) (hw : Nat)
     (rb : MachineRegs) (res : BitVec 32) (hhw : hw = 0)
     (hres : BitVec.truncate 32 (imm16.zeroExtend 64) = res) :
-    Carbon.evalPureInstr? pc (.moveWide .W32 .MOVZ rd imm16 hw) rb =
+    AtomSep.evalPureInstr? pc (.moveWide .W32 .MOVZ rd imm16 hw) rb =
       some (pc + 4#64, rb.writeReg32 rd res) := by
-  subst hhw hres; dsimp only [Carbon.evalPureInstr?, Carbon.evalMoveWidePure,
-    Carbon.MachineRegs.writeReg, Carbon.MachineRegs.writeReg32]; simp only [BitVec.shiftLeft_zero]
+  subst hhw hres; dsimp only [AtomSep.evalPureInstr?, AtomSep.evalMoveWidePure,
+    AtomSep.MachineRegs.writeReg, AtomSep.MachineRegs.writeReg32]; simp only [BitVec.shiftLeft_zero]
 
 theorem evalPure_movk32_16 (pc : BitVec 64) (rd : Reg) (imm16 : BitVec 16) (hw : Nat)
     (rb : MachineRegs) (vd res : BitVec 32) (hhw : hw = 16) (hvd : rb.readReg32 rd = vd)
     (hres : BitVec.truncate 32
       ((vd.zeroExtend 64 &&& ~~~(0xffff#64 <<< 16)) ||| (imm16.zeroExtend 64 <<< 16)) = res) :
-    Carbon.evalPureInstr? pc (.moveWide .W32 .MOVK rd imm16 hw) rb =
+    AtomSep.evalPureInstr? pc (.moveWide .W32 .MOVK rd imm16 hw) rb =
       some (pc + 4#64, rb.writeReg32 rd res) := by
-  subst hhw hvd hres; dsimp only [Carbon.evalPureInstr?, Carbon.evalMoveWidePure,
-    Carbon.MachineRegs.readReg, Carbon.MachineRegs.writeReg, Carbon.MachineRegs.writeReg32]
+  subst hhw hvd hres; dsimp only [AtomSep.evalPureInstr?, AtomSep.evalMoveWidePure,
+    AtomSep.MachineRegs.readReg, AtomSep.MachineRegs.writeReg, AtomSep.MachineRegs.writeReg32]
 
 theorem evalPure_rev32 (pc : BitVec 64) (rd rn : Reg) (rb : MachineRegs)
     (vn res : BitVec 32) (hvn : rb.readReg32 rn = vn)
     (hres : BitVec.truncate 32 (rev32_64 (vn.zeroExtend 64)) = res) :
-    Carbon.evalPureInstr? pc (.dataProc1 .W32 .REV rd rn) rb =
+    AtomSep.evalPureInstr? pc (.dataProc1 .W32 .REV rd rn) rb =
       some (pc + 4#64, rb.writeReg32 rd res) := by
-  subst hvn hres; dsimp only [Carbon.evalPureInstr?, Carbon.evalDataProc1Pure,
-    Carbon.MachineRegs.readReg, Carbon.MachineRegs.writeReg, Carbon.MachineRegs.writeReg32]
+  subst hvn hres; dsimp only [AtomSep.evalPureInstr?, AtomSep.evalDataProc1Pure,
+    AtomSep.MachineRegs.readReg, AtomSep.MachineRegs.writeReg, AtomSep.MachineRegs.writeReg32]
   simp only [trunc32_zext64_p]
 
 theorem evalPure_rev32_alt (pc : BitVec 64) (rd rn : Reg) (rb : MachineRegs)
     (vn res : BitVec 32) (hvn : rb.readReg32 rn = vn)
     (hres : BitVec.truncate 32 (rev32_64 (vn.zeroExtend 64)) = res) :
-    Carbon.evalPureInstr? pc (.dataProc1 .W32 .REV32 rd rn) rb =
+    AtomSep.evalPureInstr? pc (.dataProc1 .W32 .REV32 rd rn) rb =
       some (pc + 4#64, rb.writeReg32 rd res) := by
-  subst hvn hres; dsimp only [Carbon.evalPureInstr?, Carbon.evalDataProc1Pure,
-    Carbon.MachineRegs.readReg, Carbon.MachineRegs.writeReg, Carbon.MachineRegs.writeReg32]
+  subst hvn hres; dsimp only [AtomSep.evalPureInstr?, AtomSep.evalDataProc1Pure,
+    AtomSep.MachineRegs.readReg, AtomSep.MachineRegs.writeReg, AtomSep.MachineRegs.writeReg32]
   simp only [trunc32_zext64_p]
 
 end LibsignalBinary.Proofs.Crypto.Sha2.HaclPure

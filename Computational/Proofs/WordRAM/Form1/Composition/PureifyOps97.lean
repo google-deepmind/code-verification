@@ -13,15 +13,7 @@ public import Computational.Proofs.WordRAM.Form1.Composition.PureifyOps -- proof
 public import Computational.Proofs.WordRAM.Compile.InlineEncodeSessionRecord -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.InlineSpqrStateSplit -- proof-setup: allow-public-import
 
-/-!
-# Unconditional `97 / 97` Macro-Free Pure-Op Assembly (`PureifyOps97`, lane L1)
-
-Untrusted, proofs only. Instantiates `PureifyOps.compFullTbl` / `PureifyOps.compFullEMF` with the
-proven unconditional macro-free tables `atomicSpqrStateSplitTbl` and `atomicEncodeSessionRecordTbl`,
-closing **all `97 / 97`** constructors of `AtomicPureOp` (`opSize ≤ compOpSizeCap = 2 ^ 25`, in
-particular `opSize ≤ reductionSizeBudget = 2 ^ 24`) under `RAMMacros.none` at `64 ≤ w` without
-mutating `CompMFTable.compMFTbl` or `PureifyOps.compUncoveredOp`.
--/
+/-! # Unconditional `97 / 97` Macro-Free Pure-Op Assembly (`PureifyOps97`) -/
 
 public section
 
@@ -44,11 +36,8 @@ open Computational.Proofs.WordRAM.Form1.Composition.PureifyOps (compOpSizeCap co
   compFullTbl_covers_of_opSize_le compFullEMF_extOKOn_cap compFullEMF_extOKOn)
 
 section All97
-
 variable (ℓ : Nat) (Pt : Type) [BitCodec Pt]
 
-/-- Combined inline table covering the two `compUncoveredOp` entries (`.spqrStateSplit` and
-`.encodeSessionRecord`). -/
 @[expose] def compExtraPureTbl97 (w : Nat) : InlineTbl (atomicPureOps ℓ Pt) :=
   (atomicSpqrStateSplitTbl ℓ Pt w).orElse (atomicEncodeSessionRecordTbl ℓ Pt w)
 
@@ -59,50 +48,37 @@ theorem compExtraPureTbl97_OK (w B : Nat) (hw : 64 ≤ w) :
 
 omit [BitCodec Pt] in
 theorem compExtraPureTbl97_covers_uncovered (w : Nat) (o : AtomicPureOp)
-    (ho : compUncoveredOp o = true) :
-    (compExtraPureTbl97 ℓ Pt w).Covers o := by
+    (ho : compUncoveredOp o = true) : (compExtraPureTbl97 ℓ Pt w).Covers o := by
   rcases (compUncoveredOp_eq_true_iff o).mp ho with rfl | rfl
-  · exact InlineTbl.orElse_covers (Or.inl (atomicSpqrStateSplitTbl_covers_spqrStateSplit ℓ Pt w))
+  · exact InlineTbl.orElse_covers (.inl (atomicSpqrStateSplitTbl_covers_spqrStateSplit ℓ Pt w))
   · exact InlineTbl.orElse_covers
-      (Or.inr (atomicEncodeSessionRecordTbl_covers_encodeSessionRecord ℓ Pt w))
+      (.inr (atomicEncodeSessionRecordTbl_covers_encodeSessionRecord ℓ Pt w))
 
-/-- Complete `97 / 97` macro-free `InlineTbl (atomicPureOps ℓ Pt)` (`opSize ≤ compOpSizeCap`). -/
 @[expose] def compFullTbl97 (w : Nat) : InlineTbl (atomicPureOps ℓ Pt) :=
   compFullTbl ℓ Pt w (compExtraPureTbl97 ℓ Pt w)
 
-/-- Complete `97 / 97` macro-free `ExtCode (atomicPureOps ℓ Pt)`. -/
 @[expose] def compFullEMF97 (w : Nat) : ExtCode (atomicPureOps ℓ Pt) :=
   compFullEMF ℓ Pt w (compExtraPureTbl97 ℓ Pt w)
 
 theorem compFullTbl97_covers_of_opSize_le_cap (w : Nat) (hw : 64 ≤ w) (o : AtomicPureOp)
-    (hsz : (atomicPureOps ℓ Pt).opSize o ≤ compOpSizeCap) :
-    (compFullTbl97 ℓ Pt w).Covers o :=
-  compFullTbl_covers_of_opSize_le_cap ℓ Pt w hw (compExtraPureTbl97 ℓ Pt w)
-    (compExtraPureTbl97_covers_uncovered ℓ Pt w) o hsz
+    (hsz : (atomicPureOps ℓ Pt).opSize o ≤ compOpSizeCap) : (compFullTbl97 ℓ Pt w).Covers o :=
+  compFullTbl_covers_of_opSize_le_cap ℓ Pt w hw _ (compExtraPureTbl97_covers_uncovered ℓ Pt w) o hsz
 
 theorem compFullTbl97_covers_of_opSize_le (w : Nat) (hw : 64 ≤ w) (o : AtomicPureOp)
-    (hsz : (atomicPureOps ℓ Pt).opSize o ≤ reductionSizeBudget) :
-    (compFullTbl97 ℓ Pt w).Covers o :=
-  compFullTbl_covers_of_opSize_le ℓ Pt w hw (compExtraPureTbl97 ℓ Pt w)
-    (compExtraPureTbl97_covers_uncovered ℓ Pt w) o hsz
+    (hsz : (atomicPureOps ℓ Pt).opSize o ≤ reductionSizeBudget) : (compFullTbl97 ℓ Pt w).Covers o :=
+  compFullTbl_covers_of_opSize_le ℓ Pt w hw _ (compExtraPureTbl97_covers_uncovered ℓ Pt w) o hsz
 
-/-- **Unconditional `97 / 97` macro-free `ExtOKOn`** across all `AtomicPureOp`s with
-`opSize ≤ compOpSizeCap` (`2 ^ 25`), at any `M : RAMMacros` (in particular `RAMMacros.none`). -/
 theorem compFullEMF97_extOKOn_cap (w B : Nat) (hw : 64 ≤ w) (hB : 28 ≤ B) (M : RAMMacros) :
     ExtOKOn (fun o => (atomicPureOps ℓ Pt).opSize o ≤ compOpSizeCap)
       w M (@sEnc (atomicSig ℓ Pt) _) B (compFullEMF97 ℓ Pt w) :=
-  compFullEMF_extOKOn_cap ℓ Pt w B hw hB M (compExtraPureTbl97 ℓ Pt w)
-    (compExtraPureTbl97_OK ℓ Pt w B hw) (compExtraPureTbl97_covers_uncovered ℓ Pt w)
+  compFullEMF_extOKOn_cap ℓ Pt w B hw hB M _ (compExtraPureTbl97_OK ℓ Pt w B hw)
+    (compExtraPureTbl97_covers_uncovered ℓ Pt w)
 
-/-- **Unconditional `97 / 97` macro-free `ExtOKOn`** across all `AtomicPureOp`s with
-`opSize ≤ reductionSizeBudget` (`2 ^ 24`), at any `M : RAMMacros` (in particular
-`RAMMacros.none`). -/
 theorem compFullEMF97_extOKOn (w B : Nat) (hw : 64 ≤ w) (hB : 28 ≤ B) (M : RAMMacros) :
     ExtOKOn (fun o => (atomicPureOps ℓ Pt).opSize o ≤ reductionSizeBudget)
       w M (@sEnc (atomicSig ℓ Pt) _) B (compFullEMF97 ℓ Pt w) :=
-  compFullEMF_extOKOn ℓ Pt w B hw hB M (compExtraPureTbl97 ℓ Pt w)
-    (compExtraPureTbl97_OK ℓ Pt w B hw) (compExtraPureTbl97_covers_uncovered ℓ Pt w)
+  compFullEMF_extOKOn ℓ Pt w B hw hB M _ (compExtraPureTbl97_OK ℓ Pt w B hw)
+    (compExtraPureTbl97_covers_uncovered ℓ Pt w)
 
 end All97
-
 end Computational.Proofs.WordRAM.Form1.Composition.PureifyOps97

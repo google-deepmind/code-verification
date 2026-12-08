@@ -63,7 +63,7 @@ Choose between the **standalone CRT** entry points (when `--gc-sections` drops `
 ## 4. Copy-Pasteable Linking Snippet
 
 ```lean
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.Musl
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.Musl
 
 -- After `elab_static_carve widget from widgetElfBytes using widgetStaticConfig`:
 theorem widget_elfRunsTo : WidgetStmt := by

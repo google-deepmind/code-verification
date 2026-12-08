@@ -19,11 +19,17 @@ roundtrip (`PqCliFirstMessageRoundtrip`, `keysAt`) over the CLI's PQXDH models i
 together with the PQXDH-mode deviation entries (see `Computational/docs/TRUSTED_BASE.md`;
 out-of-memory handling on the binary is DEV-CLI15 in `CliBinaryPq.lean`).
 
-**DEV-CLI3 (libsignal): pre-key messages in prost's canonical encoding only.** `CliSpecPqxdh`
-covers `recv` of `3 ‖ m.bytes` for typed pre-key messages `m` (`PreKeyMessageFields.bytes`: fields in
-`PreKeySignalMessage::new` order, each once), excluding prost's non-canonical decodings (reordered,
-unknown, or repeated fields, or trailing key bytes). Effect: out of scope for non-canonical pre-key
-messages.
+**DEV-CLI3 (libsignal): accepted non-canonical prost encodings of pre-key messages excluded.**
+`CliSpecPqxdh` covers `recv` of canonical typed pre-key messages `3 ‖ m.bytes`
+(`PreKeyMessageFields.bytes`: fields in `PreKeySignalMessage::new` order, each once) AND (via
+Clause 6, `PksmRejectedAt` in `PqDir.lean` / `PksmParse.lean`) every malformed or untyped tag-3
+pre-key input that clean `libsignal` deterministically rejects (`pksmParse body = none`, or
+`pksmParse body = some pm` with `pkToE? pm = none` and no matching session, e.g., version `< 4`
+such as `0x33`/`0x22`, invalid protobuf wire syntax, or wrong-length `kyber_ciphertext` such as
+trailing bytes). Only valid non-canonical prost decodings that clean `libsignal` accepts
+(`pkToE? pm = some m` with reordered, unknown, or repeated fields, non-`0x44` v4 low nibble, or
+trailing DJB key bytes, or `pkToE? pm = none` over a matching existing session) remain outside
+`CliSpecPqxdh`. Effect: out of scope for accepted non-canonical pre-key encodings.
 
 **DEV-PQ5 (libsignal): trust on first use.** The first call that meets the peer's identity key pins
 it in `identities/<peer>`, and every later call checks the pinned key (`PqParty.trusts`,

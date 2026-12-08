@@ -14,8 +14,12 @@ public import ProofLib.Pure
 public import ProofLib.Solvers
 public import ProofLib.Logic
 public import ProofLib.Core.ObjUnit
+public import ProofLib.Object.ReifyAtom
+public meta import ProofLib.Object.ReifyAtom
+public import ProofLib.Object.PlacementTransport
 public import ProofLib.Specs.Allocator
 public import ProofLib.BV.SimdEval
+public import ProofLib.BV.BitOpsEval
 public import ProofLib.BV.MemEval
 public import ProofLib.BV.Atomics
 public import ProofLib.BV.Solve
@@ -37,6 +41,8 @@ public import ProofLib.SymExec.Stepper
 public import ProofLib.SymExec.BlockChunk
 public import ProofLib.SymExec.InvFrame
 public import ProofLib.ABI.DeriveFnSpecs
+public import ProofLib.ABI.FrameAuto
+public meta import ProofLib.ABI.FrameAuto
 public import ProofLib.Process.ElfInit
 public import ProofLib.Process.StaticCarve
 

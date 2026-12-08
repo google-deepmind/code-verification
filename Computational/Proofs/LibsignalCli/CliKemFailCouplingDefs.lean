@@ -53,7 +53,7 @@ open CryptoVerification.E2E (BHDrvM BHDrvMode BHE2EDrvState BHE2ESmResp BinState
   UnreachedPqxdhPrimitives allTestedSessionsFresh bhAlignTransForBob bhConfigSpkS
   bhDecodePreKeyMsgE bhDrvInstClean bhDrvKeyInd bhDrvKiQueryOk bhE2EDrvInstClean bhE2EDrvWon
   bhE2EInstIkACorr bhE2EMirror bhE2EStepLocalSm bhExpectedPreKeyMsg bhHdrOfPreKeyMsg bhInitRegId
-  bhInstIkACorrupted bhIsBobAcceptSMResp bhIsBobRecvSMQuery bhMetaAfterSM bhNoExtWithSpqr
+  bhInstIkACorrupted bhIsBobAcceptSMResp bhIsBobRecvSMQuery bhMalformedPreKeyForBob bhMetaAfterSM bhNoExtWithSpqr
   bhNoOpkRespPromoted bhPackSmResp bhPartneredInTransitA bhPartneredInnerBytes bhSmDefaultWithSpqr
   bhTargetGameSpec bhUnpackSmResp cliCoinsTape? cliDrvCtl cliE2EDrvImplWith cliE2EExpWithKi
   cliGameDrSpec cliGameSmSpec cliGameSpec cliPqDirInputs cliPqRecvInp cliPqScheme cliPqSendInp
@@ -782,13 +782,16 @@ abbrev BHDrvMCoinLogged (S : SignalPqxdh.Setup) (ℓ : ℕ) : Type → Type :=
     if (bhDecodePreKeyMsgE c).isSome then return none
     else cliRunStdSMCoinLogged S ℓ run W qep decT encT ds i bi im gs (.inl (.inl (.inr (.A, c))))
   | .inl (.inr (.A, c)) => do
-    if (bhDecodePreKeyMsgE c).isSome then return none
+    if c.head? == some wirePrekey then return none
     else cliRunStdSMCoinLogged S ℓ run W qep decT encT ds i bi im gs (.inl (.inr (.A, c)))
   | .inl (.inl (.inr (.B, c))) => do
     if (bhPartneredInnerBytes im.bobAccepted bi.meA.regId bi.hdr c).isNone then return none
     else cliRunStdSMCoinLogged S ℓ run W qep decT encT ds i bi im gs (.inl (.inl (.inr (.B, c))))
   | .inl (.inr (.B, c)) => do
-    if !im.bobAccepted then return none
+    if bhMalformedPreKeyForBob im.bobAccepted bi.hdr c then
+      let r ← cliRunStdSMCoinLogged S ℓ run W qep decT encT ds i bi im gs (.inl (.inr (.B, c)))
+      return match r with | some .rejected => none | _ => r
+    else if !im.bobAccepted then return none
     else if (bhPartneredInnerBytes true bi.meA.regId bi.hdr c).isNone ||
         bhPartneredInTransitA true bi.meA.regId bi.hdr c gs then return none
     else cliRunStdSMCoinLogged S ℓ run W qep decT encT ds i bi im gs (.inl (.inr (.B, c)))

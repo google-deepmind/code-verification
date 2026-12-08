@@ -26,7 +26,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
 
 /-! ## 1. `SwissTable` Backing-Allocation Predicate & `malloc` / `free` Pool Specs -/
@@ -64,15 +64,7 @@ def mallocTablePoolSpec (pool : Nat → Nat → Nat → Bool → SepProp)
     block ptr req ∗
     pool netBudget (liveUsed + Pure.tableAllocCost req) (liveTables + 1) sc
 
-theorem mallocTablePoolSpec_frameX16 (pool : Nat → Nat → Nat → Bool → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (nb lu lt : Nat) (sc : Bool) (sn : Nat) :
-    (mallocTablePoolSpec pool block nb lu lt sc sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mallocTablePoolSpec_frameX30 (pool : Nat → Nat → Nat → Bool → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (nb lu lt : Nat) (sc : Bool) (sn : Nat) :
-    (mallocTablePoolSpec pool block nb lu lt sc sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mallocTablePoolSpec
 
 /-- Non-OOM `free(ptr)` contract over `HashbrownTableAlloc.Pool` for a live `SwissTable` block
     `(ptr, req)`, refunding `Pure.tableAllocCost req` back from `liveUsed` and decrementing
@@ -95,17 +87,7 @@ def freeTablePoolSpec (pool : Nat → Nat → Nat → Bool → SepProp)
   post := fun _rb _rb' =>
     pool netBudget (liveUsed - Pure.tableAllocCost req) (liveTables - 1) sc
 
-theorem freeTablePoolSpec_frameX16 (pool : Nat → Nat → Nat → Bool → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64)
-    (req nb lu lt : Nat) (sc : Bool) (sn : Nat) :
-    (freeTablePoolSpec pool block ptr req nb lu lt sc sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem freeTablePoolSpec_frameX30 (pool : Nat → Nat → Nat → Bool → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64)
-    (req nb lu lt : Nat) (sc : Bool) (sn : Nat) :
-    (freeTablePoolSpec pool block ptr req nb lu lt sc sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeTablePoolSpec
 
 /-- Non-OOM `__rdl_alloc(size, align)` / `__rust_alloc(size, align)` contract over
     `HashbrownTableAlloc.Pool` for a `SwissTable` backing allocation (`IsSwissTableReq req`,
@@ -133,15 +115,7 @@ def rustAllocTablePoolSpec (pool : Nat → Nat → Nat → Bool → SepProp)
     block ptr req ∗
     pool netBudget (liveUsed + Pure.tableAllocCost req) (liveTables + 1) sc
 
-theorem rustAllocTablePoolSpec_frameX16 (pool : Nat → Nat → Nat → Bool → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (nb lu lt : Nat) (sc : Bool) (sn : Nat) :
-    (rustAllocTablePoolSpec pool block nb lu lt sc sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rustAllocTablePoolSpec_frameX30 (pool : Nat → Nat → Nat → Bool → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (nb lu lt : Nat) (sc : Bool) (sn : Nat) :
-    (rustAllocTablePoolSpec pool block nb lu lt sc sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rustAllocTablePoolSpec
 
 /-! ## 2. Existential `HashbrownTableAlloc` Bundle & Derived Helpers -/
 

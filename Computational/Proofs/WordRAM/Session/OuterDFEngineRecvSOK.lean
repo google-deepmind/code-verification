@@ -307,9 +307,57 @@ theorem pureAux_ret_noOps {S₁ : Sig} {O₁ : Ops S₁} {I₁ : Iface S₁ (uni
       (liftReC C K Dh encPt encT decT lam I hw0 (compilePureAuxComp M (.ret e))) Q B :=
   (pureAux_ret M (pureAux_of_noOps M e hno hfit hpost)) <~ (Nat.zero_le B)
 
+private theorem pureAux_noOp0 {S₁ : Sig} {O₁ : Ops S₁} {I₁ : Iface S₁ (unifSpec + W)} {auxT : Ty (atomicSig ℓ Pt)}
+    (M : PureAuxBundle S₁ (atomicSig ℓ Pt) O₁ (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ (withAtomicSmp I) auxT)
+    {Γ : List (Ty S₁)} {t : Ty S₁} {P : Env (mapCtx M.fSort auxT Γ) → Prop} {e : Expr O₁ Γ t}
+    {Q : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort t).denote → Prop}
+    (hpost : ∀ ρ, P ρ → EnvFitsW w enc ρ → Q ρ ((compilePureAuxExpr M e).eval ρ))
+    (hno : ExprOps (fun _ => False) e := by trivial)
+    (hfit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M e) ρ := by exact fun _ _ _ => trivial) :
+    SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M e)) Q 0 :=
+  pureAux_of_noOps M e hno hfit hpost
+
+private theorem pureAux_caseOpt_fst0 {S₁ : Sig} {O₁ : Ops S₁} {I₁ : Iface S₁ (unifSpec + W)}
+    {auxT : Ty (atomicSig ℓ Pt)}
+    (M : PureAuxBundle S₁ (atomicSig ℓ Pt) O₁ (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ (withAtomicSmp I) auxT)
+    {a b t : Ty S₁} {Γ : List (Ty S₁)} {P : Env (mapCtx M.fSort auxT (.prod (.opt a) b :: Γ)) → Prop}
+    {n : Comp O₁ I₁ (.prod (.opt a) b :: Γ) t} {s : Comp O₁ I₁ (a :: .prod (.opt a) b :: Γ) t}
+    {Q : Env (mapCtx M.fSort auxT (.prod (.opt a) b :: Γ)) → (mapTy M.fSort t).denote → Prop} {B : ℕ}
+    (hn : SessOK w enc A Wd (fun ρ => P ρ ∧ none = (envHd ρ).1)
+      (liftReC C K Dh encPt encT decT lam I hw0 (compilePureAuxComp M n)) Q B)
+    (hs : SessOK w enc A Wd (fun ρ' => P (envTl ρ') ∧ (envHd (envTl ρ')).1 = some (envHd ρ'))
+      (liftReC C K Dh encPt encT decT lam I hw0 (compilePureAuxComp M s)) (fun ρ' y => Q (envTl ρ') y) B) :
+    SessOK w enc A Wd P (liftReC C K Dh encPt encT decT lam I hw0
+      (compilePureAuxComp M (.caseOpt (.fst .v0) n s))) Q B :=
+  (pureAux_caseOptC M (Γ := .prod (.opt a) b :: Γ) (a := a) (Be := 0) (Bbody := B)
+    (pureAux_noOp0 M (e := (.fst (.var .zero) : Expr O₁ (.prod (.opt a) b :: Γ) (.opt a)))
+      (Q := fun ρ y => y = (envHd ρ).1) fun ρ _ _ => by cases ρ; rfl)
+    (Qa := fun ρ x => (envHd ρ).1 = some x) (fun _ _ _ h => h.symm) hn hs) <~ (Nat.zero_add B).le
+
+private theorem pureAux_caseOpt_v0 {S₁ : Sig} {O₁ : Ops S₁} {I₁ : Iface S₁ (unifSpec + W)}
+    {auxT : Ty (atomicSig ℓ Pt)}
+    (M : PureAuxBundle S₁ (atomicSig ℓ Pt) O₁ (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ (withAtomicSmp I) auxT)
+    {a t : Ty S₁} {Γ : List (Ty S₁)} {P : Env (mapCtx M.fSort auxT (.opt a :: Γ)) → Prop}
+    {n : Comp O₁ I₁ (.opt a :: Γ) t} {s : Comp O₁ I₁ (a :: .opt a :: Γ) t}
+    {Q : Env (mapCtx M.fSort auxT (.opt a :: Γ)) → (mapTy M.fSort t).denote → Prop} {B : ℕ}
+    (hn : SessOK w enc A Wd (fun ρ => P ρ ∧ none = envHd ρ)
+      (liftReC C K Dh encPt encT decT lam I hw0 (compilePureAuxComp M n)) Q B)
+    (hs : SessOK w enc A Wd (fun ρ' => P (envTl ρ') ∧ envHd (envTl ρ') = some (envHd ρ'))
+      (liftReC C K Dh encPt encT decT lam I hw0 (compilePureAuxComp M s)) (fun ρ' y => Q (envTl ρ') y) B) :
+    SessOK w enc A Wd P (liftReC C K Dh encPt encT decT lam I hw0
+      (compilePureAuxComp M (.caseOpt .v0 n s))) Q B :=
+  (pureAux_caseOptC M (Γ := .opt a :: Γ) (a := a) (Be := 0) (Bbody := B)
+    (pureAux_noOp0 M (e := (.var .zero : Expr O₁ (.opt a :: Γ) (.opt a)))
+      (Q := fun ρ y => y = envHd ρ) fun ρ _ _ => by cases ρ; rfl)
+    (Qa := fun ρ x => envHd ρ = some x) (fun _ _ _ h => h.symm) hn hs) <~ (Nat.zero_add B).le
+
 end LiftedComb
 
 end Helpers
+
+local macro "paux_ret0 " hpost:term : tactic =>
+  `(tactic| exact pureAux_ret_noOps _ (by dsimp [ExprOps]; repeat constructor)
+      (fun _ _ _ => by dsimp [compilePureAuxExpr, exprFitsW]; trivial) $hpost)
 
 /-! ## §2. `RecvHooksSOK` bundle & core subroutines (`vRecvStep1C`, `vRecvC`, `commitEC`) -/
 
@@ -342,6 +390,14 @@ variable {KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety : Type}
 local notation "SrcS" => ckaSig KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
 local notation "SrcOO" => ckaOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
   fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lamB defaultE
+local notation "lRE0" => liftReE C K Dh encPt encT decT lam I hw0
+local notation "lRC0" => liftReC C K Dh encPt encT decT lam I hw0
+local notation "vpT'" γ:arg s:arg ss:arg rs:arg =>
+  @vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γ s ss rs
+local notation "cRecTy'" => cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
+  (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS) (M := Mty) (E := Ety)
+local notation "ckaHdrT'" => ckaHdrTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
+local notation "ckaHdrCtT'" => ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
 
 /-- **Receive-side `HooksC` `SessOK` contract** supporting a 3-stage party invariant
 `VpPre → VpMid → VpPost` and hook-state invariant `HsOK`:
@@ -358,83 +414,61 @@ structure RecvHooksSOK
     (M : PureAuxBundle SrcS (atomicSig ℓ Pt) SrcOO (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
       I₁ (withAtomicSmp I) auxT)
     {γvT svT ssvT rsvT hsT : Ty SrcS} (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT)
-    (epCap idxCap maxAccCap used : ℕ) (AuxOK : auxT.denote → Prop) (VpPre VpMid VpPost :
-      (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote → Prop)
+    (epCap idxCap maxAccCap used : ℕ) (AuxOK : auxT.denote → Prop)
+    (VpPre VpMid VpPost : (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote → Prop)
     (HsOK : (mapTy M.fSort hsT).denote → Prop)
-    (RecOK : (mapTy M.fSort (cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
-      (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS)
-      (M := Mty) (E := Ety))).denote → Prop)
-    (HdrCtOK : (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote → Prop)
+    (RecOK : (mapTy M.fSort cRecTy').denote → Prop)
+    (HdrCtOK : (mapTy M.fSort ckaHdrCtT').denote → Prop)
     (OutMsgOK : ℕ → ℕ → (mapTy M.fSort (.base .msg)).denote → Prop) (B_sr B_fr B_cm : ℕ) : Prop where
   vp_pre_mid : ∀ v, VpPre v → VpMid v
   vp_mid_post : ∀ v, VpMid v → VpPost v
   tcur_succ_le : ∀ v, VpPre v → v.2.2.2.2.2.2 + 1 ≤ epCap
   startRecv_ok :
     ∀ {Γ' : List (Ty SrcS)} (hE : Expr SrcOO Γ' hsT)
-      (ctxE : Expr SrcOO Γ' (cGsTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)))
+      (ctxE : Expr SrcOO Γ' (cGsTy (vpT' γvT svT ssvT rsvT)))
       (pE : Expr SrcOO Γ' .bool) (tE : Expr SrcOO Γ' .nat)
       (γE : Expr SrcOO Γ' γvT) (σE : Expr SrcOO Γ' svT) (tnE : Expr SrcOO Γ' (.base .t))
       {P : Env (mapCtx M.fSort auxT Γ') → Prop}
-      {sVal : Env (mapCtx M.fSort auxT Γ') →
-        (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote}
-      {cVal : Env (mapCtx M.fSort auxT Γ') →
-        (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote},
+      {sVal : Env (mapCtx M.fSort auxT Γ') → (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote}
+      {cVal : Env (mapCtx M.fSort auxT Γ') → (mapTy M.fSort ckaHdrCtT').denote},
       (∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M hE))
-        (fun _ hv => HsOK hv) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M ctxE))
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M hE)) (fun _ hv => HsOK hv) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M ctxE))
         (fun _ gv => GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK gv) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M pE))
-        (fun _ _ => True) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M tE))
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M pE)) (fun _ _ => True) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M tE))
         (fun ρ tv => tv = (cVal ρ).1.1 ∧ tv = (sVal ρ).2.2.2.2.2.2 + 1) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M γE))
-        (fun ρ γv => γv = (sVal ρ).2.2.2.2.1) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M σE))
-        (fun ρ σv => σv = (sVal ρ).2.1) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M tnE))
-        (fun ρ tnv => (cVal ρ).1.2 = some tnv) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M γE)) (fun ρ γv => γv = (sVal ρ).2.2.2.2.1) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M σE)) (fun ρ σv => σv = (sVal ρ).2.1) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M tnE)) (fun ρ tnv => (cVal ρ).1.2 = some tnv) 0 →
       (∀ ρ, P ρ → VpPre (sVal ρ) ∧ HdrCtOK (cVal ρ) ∧ (cVal ρ).1.1 = (sVal ρ).2.2.2.2.2.2 + 1) →
-      SessOK w enc A Wd P
-        (liftReC C K Dh encPt encT decT lam I hw0 (compilePureAuxComp M (hk.startRecv hE ctxE pE tE γE σE tnE)))
+      SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (hk.startRecv hE ctxE pE tE γE σE tnE)))
         (fun ρ y => HsOK y.2 ∧ ∀ γ' σ' rs, y.1 = some (some (γ', σ', rs)) → VpMid ((sVal ρ).1, σ', (sVal ρ).2.2.1,
             (fun k => if k = (cVal ρ).1.1 then some rs else (sVal ρ).2.2.2.1 k),
             γ', (sVal ρ).2.2.2.2.2.1, (cVal ρ).1.1))
         B_sr
   fsRecv_ok :
     ∀ {Γ' : List (Ty SrcS)} (hE : Expr SrcOO Γ' hsT)
-      (ctxE : Expr SrcOO Γ' (cGsTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)))
-      (pE : Expr SrcOO Γ' .bool) (tE : Expr SrcOO Γ' .nat)
-      (vE : Expr SrcOO Γ' rsvT)
-      (hdrE : Expr SrcOO Γ' (ckaHdrTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety))
-      (ctE : Expr SrcOO Γ' (.base .ct))
-      (recE : Expr SrcOO Γ' (.opt cRecTy))
+      (ctxE : Expr SrcOO Γ' (cGsTy (vpT' γvT svT ssvT rsvT)))
+      (pE : Expr SrcOO Γ' .bool) (tE : Expr SrcOO Γ' .nat) (vE : Expr SrcOO Γ' rsvT)
+      (hdrE : Expr SrcOO Γ' ckaHdrT') (ctE : Expr SrcOO Γ' (.base .ct)) (recE : Expr SrcOO Γ' (.opt cRecTy))
       {P : Env (mapCtx M.fSort auxT Γ') → Prop}
-      {s1Val : Env (mapCtx M.fSort auxT Γ') →
-        (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote}
-      {cVal : Env (mapCtx M.fSort auxT Γ') →
-        (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote},
+      {s1Val : Env (mapCtx M.fSort auxT Γ') → (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote}
+      {cVal : Env (mapCtx M.fSort auxT Γ') → (mapTy M.fSort ckaHdrCtT').denote},
       (∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M hE))
-        (fun _ hv => HsOK hv) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M ctxE))
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M hE)) (fun _ hv => HsOK hv) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M ctxE))
         (fun _ gv => GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK gv) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M pE))
-        (fun _ _ => True) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M tE))
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M pE)) (fun _ _ => True) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M tE))
         (fun ρ tv => tv = (cVal ρ).1.1 ∧ tv ≤ (s1Val ρ).2.2.2.2.2.2) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M vE))
-        (fun ρ vv => (s1Val ρ).2.2.2.1 (cVal ρ).1.1 = some vv) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M hdrE))
-        (fun ρ hv => hv = (cVal ρ).1) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M ctE))
-        (fun ρ cv => cv = (cVal ρ).2) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M recE))
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M vE)) (fun ρ vv => (s1Val ρ).2.2.2.1 (cVal ρ).1.1 = some vv) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M hdrE)) (fun ρ hv => hv = (cVal ρ).1) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M ctE)) (fun ρ cv => cv = (cVal ρ).2) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M recE))
         (fun _ rv => ∀ r, rv = some r → r.1.2.1 ≤ epCap ∧ r.1.2.2 ≤ maxAccCap ∧ RecOK r) 0 →
       (∀ ρ, P ρ → VpMid (s1Val ρ) ∧ HdrCtOK (cVal ρ) ∧ (cVal ρ).1.1 ≤ (s1Val ρ).2.2.2.2.2.2) →
-      SessOK w enc A Wd P
-        (liftReC C K Dh encPt encT decT lam I hw0
-          (compilePureAuxComp M (hk.fsRecv hE ctxE pE tE vE hdrE ctE recE)))
+      SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (hk.fsRecv hE ctxE pE tE vE hdrE ctE recE)))
         (fun ρ y => HsOK y.2 ∧ ∀ v' idx mOut, y.1 = some (some (v', idx, mOut)) →
           idx ≤ maxAccCap ∧ OutMsgOK (cVal ρ).1.1 idx mOut ∧
           VpPost ((s1Val ρ).1, (s1Val ρ).2.1, (s1Val ρ).2.2.1,
@@ -443,23 +477,17 @@ structure RecvHooksSOK
         B_fr
   commit_ok :
     ∀ {Γ' : List (Ty SrcS)} (hE : Expr SrcOO Γ' hsT)
-      (s1E : Expr SrcOO Γ' (cGsTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)))
-      (pE : Expr SrcOO Γ' .bool)
-      (oldE newE : Expr SrcOO Γ' (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT))
+      (s1E : Expr SrcOO Γ' (cGsTy (vpT' γvT svT ssvT rsvT))) (pE : Expr SrcOO Γ' .bool)
+      (oldE newE : Expr SrcOO Γ' (vpT' γvT svT ssvT rsvT))
       {P : Env (mapCtx M.fSort auxT Γ') → Prop},
       (∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M hE))
-        (fun _ hv => HsOK hv) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M s1E))
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M hE)) (fun _ hv => HsOK hv) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M s1E))
         (fun _ gv => GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK gv) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M pE))
-        (fun _ _ => True) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M oldE))
-        (fun _ ov => VpPre ov) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M newE))
-        (fun _ nv => VpPost nv) 0 →
-      SessOK w enc A Wd P
-        (liftReC C K Dh encPt encT decT lam I hw0 (compilePureAuxComp M (hk.commit hE s1E pE oldE newE)))
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M pE)) (fun _ _ => True) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M oldE)) (fun _ ov => VpPre ov) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M newE)) (fun _ nv => VpPost nv) 0 →
+      SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (hk.commit hE s1E pE oldE newE)))
         (fun _ y => HsOK y.2 ∧ ∀ new', y.1 = some new' → VpPost new')
         B_cm
 
@@ -476,9 +504,6 @@ structure RecvHooksSOK
     {a b : Ty S₁} {Γ : List (Ty S₁)} (v : Var Γ b) :
     mapVarAux f auxT (Var.succ v : Var (a :: Γ) b) = .succ (mapVarAux f auxT v) := rfl
 
-private theorem env_get_zero {S : Sig} {a : Ty S} {Γ : List (Ty S)} (ρ : Env (a :: Γ)) :
-    ρ.get .zero = envHd ρ := by cases ρ; rfl
-
 /-- Two-point (`HsPre → HsPost`) receive-hook contract for `vRecvStep1C` / `vRecvC` / `commitEC` /
 `deliverEC` / `injectEC` / `deliverForgeEC`. -/
 structure RecvHooksStepSOK
@@ -486,13 +511,11 @@ structure RecvHooksStepSOK
     (M : PureAuxBundle SrcS (atomicSig ℓ Pt) SrcOO (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
       I₁ (withAtomicSmp I) auxT)
     {γvT svT ssvT rsvT hsT : Ty SrcS} (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT)
-    (epCap idxCap maxAccCap used : ℕ) (AuxOK : auxT.denote → Prop) (VpPre VpMid VpPost :
-      (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote → Prop)
+    (epCap idxCap maxAccCap used : ℕ) (AuxOK : auxT.denote → Prop)
+    (VpPre VpMid VpPost : (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote → Prop)
     (HsPre HsPost : (mapTy M.fSort hsT).denote → Prop)
-    (RecOK : (mapTy M.fSort (cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
-      (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS)
-      (M := Mty) (E := Ety))).denote → Prop)
-    (HdrCtOK : (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote → Prop)
+    (RecOK : (mapTy M.fSort cRecTy').denote → Prop)
+    (HdrCtOK : (mapTy M.fSort ckaHdrCtT').denote → Prop)
     (OutMsgOK : ℕ → ℕ → (mapTy M.fSort (.base .msg)).denote → Prop) (B_sr B_fr B_cm : ℕ) : Prop where
   hs_mono : ∀ hv, HsPre hv → HsPost hv
   vp_pre_mid : ∀ v, VpPre v → VpMid v
@@ -500,32 +523,24 @@ structure RecvHooksStepSOK
   tcur_succ_le : ∀ v, VpPre v → v.2.2.2.2.2.2 + 1 ≤ epCap
   startRecv_ok :
     ∀ {Γ' : List (Ty SrcS)} (hE : Expr SrcOO Γ' hsT)
-      (ctxE : Expr SrcOO Γ' (cGsTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)))
+      (ctxE : Expr SrcOO Γ' (cGsTy (vpT' γvT svT ssvT rsvT)))
       (pE : Expr SrcOO Γ' .bool) (tE : Expr SrcOO Γ' .nat)
       (γE : Expr SrcOO Γ' γvT) (σE : Expr SrcOO Γ' svT) (tnE : Expr SrcOO Γ' (.base .t))
       {P : Env (mapCtx M.fSort auxT Γ') → Prop}
-      {sVal : Env (mapCtx M.fSort auxT Γ') →
-        (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote}
-      {cVal : Env (mapCtx M.fSort auxT Γ') →
-        (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote},
+      {sVal : Env (mapCtx M.fSort auxT Γ') → (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote}
+      {cVal : Env (mapCtx M.fSort auxT Γ') → (mapTy M.fSort ckaHdrCtT').denote},
       (∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M hE))
-        (fun _ hv => HsPre hv) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M ctxE))
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M hE)) (fun _ hv => HsPre hv) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M ctxE))
         (fun _ gv => GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK gv) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M pE))
-        (fun _ _ => True) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M tE))
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M pE)) (fun _ _ => True) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M tE))
         (fun ρ tv => tv = (cVal ρ).1.1 ∧ tv = (sVal ρ).2.2.2.2.2.2 + 1) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M γE))
-        (fun ρ γv => γv = (sVal ρ).2.2.2.2.1) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M σE))
-        (fun ρ σv => σv = (sVal ρ).2.1) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M tnE))
-        (fun ρ tnv => (cVal ρ).1.2 = some tnv) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M γE)) (fun ρ γv => γv = (sVal ρ).2.2.2.2.1) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M σE)) (fun ρ σv => σv = (sVal ρ).2.1) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M tnE)) (fun ρ tnv => (cVal ρ).1.2 = some tnv) 0 →
       (∀ ρ, P ρ → VpPre (sVal ρ) ∧ HdrCtOK (cVal ρ) ∧ (cVal ρ).1.1 = (sVal ρ).2.2.2.2.2.2 + 1) →
-      SessOK w enc A Wd P
-        (liftReC C K Dh encPt encT decT lam I hw0 (compilePureAuxComp M (hk.startRecv hE ctxE pE tE γE σE tnE)))
+      SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (hk.startRecv hE ctxE pE tE γE σE tnE)))
         (fun ρ y => HsPost y.2 ∧ ∀ γ' σ' rs, y.1 = some (some (γ', σ', rs)) →
           VpMid ((sVal ρ).1, σ', (sVal ρ).2.2.1,
             (fun k => if k = (cVal ρ).1.1 then some rs else (sVal ρ).2.2.2.1 k),
@@ -533,38 +548,26 @@ structure RecvHooksStepSOK
         B_sr
   fsRecv_ok :
     ∀ {Γ' : List (Ty SrcS)} (hE : Expr SrcOO Γ' hsT)
-      (ctxE : Expr SrcOO Γ' (cGsTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)))
-      (pE : Expr SrcOO Γ' .bool) (tE : Expr SrcOO Γ' .nat)
-      (vE : Expr SrcOO Γ' rsvT)
-      (hdrE : Expr SrcOO Γ' (ckaHdrTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety))
-      (ctE : Expr SrcOO Γ' (.base .ct))
-      (recE : Expr SrcOO Γ' (.opt cRecTy))
+      (ctxE : Expr SrcOO Γ' (cGsTy (vpT' γvT svT ssvT rsvT)))
+      (pE : Expr SrcOO Γ' .bool) (tE : Expr SrcOO Γ' .nat) (vE : Expr SrcOO Γ' rsvT)
+      (hdrE : Expr SrcOO Γ' ckaHdrT') (ctE : Expr SrcOO Γ' (.base .ct)) (recE : Expr SrcOO Γ' (.opt cRecTy))
       {P : Env (mapCtx M.fSort auxT Γ') → Prop}
-      {s1Val : Env (mapCtx M.fSort auxT Γ') →
-        (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote}
-      {cVal : Env (mapCtx M.fSort auxT Γ') →
-        (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote},
+      {s1Val : Env (mapCtx M.fSort auxT Γ') → (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote}
+      {cVal : Env (mapCtx M.fSort auxT Γ') → (mapTy M.fSort ckaHdrCtT').denote},
       (∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M hE))
-        (fun _ hv => HsPost hv) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M ctxE))
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M hE)) (fun _ hv => HsPost hv) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M ctxE))
         (fun _ gv => GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK gv) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M pE))
-        (fun _ _ => True) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M tE))
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M pE)) (fun _ _ => True) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M tE))
         (fun ρ tv => tv = (cVal ρ).1.1 ∧ tv ≤ (s1Val ρ).2.2.2.2.2.2) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M vE))
-        (fun ρ vv => (s1Val ρ).2.2.2.1 (cVal ρ).1.1 = some vv) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M hdrE))
-        (fun ρ hv => hv = (cVal ρ).1) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M ctE))
-        (fun ρ cv => cv = (cVal ρ).2) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M recE))
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M vE)) (fun ρ vv => (s1Val ρ).2.2.2.1 (cVal ρ).1.1 = some vv) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M hdrE)) (fun ρ hv => hv = (cVal ρ).1) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M ctE)) (fun ρ cv => cv = (cVal ρ).2) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M recE))
         (fun _ rv => ∀ r, rv = some r → r.1.2.1 ≤ epCap ∧ r.1.2.2 ≤ maxAccCap ∧ RecOK r) 0 →
       (∀ ρ, P ρ → VpMid (s1Val ρ) ∧ HdrCtOK (cVal ρ) ∧ (cVal ρ).1.1 ≤ (s1Val ρ).2.2.2.2.2.2) →
-      SessOK w enc A Wd P
-        (liftReC C K Dh encPt encT decT lam I hw0
-          (compilePureAuxComp M (hk.fsRecv hE ctxE pE tE vE hdrE ctE recE)))
+      SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (hk.fsRecv hE ctxE pE tE vE hdrE ctE recE)))
         (fun ρ y => HsPost y.2 ∧ ∀ v' idx mOut, y.1 = some (some (v', idx, mOut)) →
           idx ≤ maxAccCap ∧ OutMsgOK (cVal ρ).1.1 idx mOut ∧
           VpPost ((s1Val ρ).1, (s1Val ρ).2.1, (s1Val ρ).2.2.1,
@@ -573,23 +576,17 @@ structure RecvHooksStepSOK
         B_fr
   commit_ok :
     ∀ {Γ' : List (Ty SrcS)} (hE : Expr SrcOO Γ' hsT)
-      (s1E : Expr SrcOO Γ' (cGsTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)))
-      (pE : Expr SrcOO Γ' .bool)
-      (oldE newE : Expr SrcOO Γ' (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT))
+      (s1E : Expr SrcOO Γ' (cGsTy (vpT' γvT svT ssvT rsvT))) (pE : Expr SrcOO Γ' .bool)
+      (oldE newE : Expr SrcOO Γ' (vpT' γvT svT ssvT rsvT))
       {P : Env (mapCtx M.fSort auxT Γ') → Prop},
       (∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M hE))
-        (fun _ hv => HsPost hv) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M s1E))
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M hE)) (fun _ hv => HsPost hv) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M s1E))
         (fun _ gv => GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK gv) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M pE))
-        (fun _ _ => True) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M oldE))
-        (fun _ ov => VpPre ov) 0 →
-      SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M newE))
-        (fun _ nv => VpPost nv) 0 →
-      SessOK w enc A Wd P
-        (liftReC C K Dh encPt encT decT lam I hw0 (compilePureAuxComp M (hk.commit hE s1E pE oldE newE)))
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M pE)) (fun _ _ => True) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M oldE)) (fun _ ov => VpPre ov) 0 →
+      SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M newE)) (fun _ nv => VpPost nv) 0 →
+      SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (hk.commit hE s1E pE oldE newE)))
         (fun _ y => HsPost y.2 ∧ ∀ new', y.1 = some new' → VpPost new')
         B_cm
 
@@ -599,90 +596,59 @@ theorem vRecvStep1C_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (a
     {γvT svT ssvT rsvT hsT : Ty SrcS} (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT)
     {epCap idxCap maxAccCap used : ℕ} {AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK}
     {B_sr B_fr B_cm : ℕ} (hHk : RecvHooksStepSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M hk
-      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK
-      B_sr B_fr B_cm)
+      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK B_sr B_fr B_cm)
     (h1Fit : Fits w 1) (hEpFit : Fits w epCap) {Γ : List (Ty SrcS)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
     (haux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ))) (h : Expr SrcOO Γ hsT)
-    (ctx : Expr SrcOO Γ (cGsTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)))
-    (p : Expr SrcOO Γ .bool) (s : Expr SrcOO Γ (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-      γvT svT ssvT rsvT))
-    (c : Expr SrcOO Γ (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety))
-    {sVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-        γvT svT ssvT rsvT)).denote}
-    {cVal : Env (mapCtx M.fSort auxT Γ) →
-      (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote}
-    {Bh Bctx Bp Bs Bc : ℕ} (hh : SessOK w enc A Wd P
-      (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M h))
-      (fun _ hv => HsPre hv) Bh)
-    (hctx : SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M ctx))
+    (ctx : Expr SrcOO Γ (cGsTy (vpT' γvT svT ssvT rsvT))) (p : Expr SrcOO Γ .bool)
+    (s : Expr SrcOO Γ (vpT' γvT svT ssvT rsvT)) (c : Expr SrcOO Γ ckaHdrCtT')
+    {sVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote}
+    {cVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort ckaHdrCtT').denote}
+    {Bh Bctx Bp Bs Bc : ℕ}
+    (hh : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M h)) (fun _ hv => HsPre hv) Bh)
+    (hctx : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M ctx))
       (fun _ gv => GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK gv) Bctx)
-    (hp : SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M p))
-      (fun _ _ => True) Bp)
-    (hs : SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M s))
-      (fun ρ sv => sv = sVal ρ ∧ VpPre sv) Bs)
-    (hc : SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M c))
-      (fun ρ cv => cv = cVal ρ ∧ HdrCtOK cv) Bc) :
-    SessOK w enc A Wd P
-      (liftReC C K Dh encPt encT decT lam I hw0 (compilePureAuxComp M (vRecvStep1C hk h ctx p s c)))
+    (hp : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M p)) (fun _ _ => True) Bp)
+    (hs : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M s)) (fun ρ sv => sv = sVal ρ ∧ VpPre sv) Bs)
+    (hc : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M c)) (fun ρ cv => cv = cVal ρ ∧ HdrCtOK cv) Bc) :
+    SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (vRecvStep1C hk h ctx p s c)))
       (fun ρ res => HsPost res.2 ∧ ∀ s1, res.1 = some (some s1) →
         VpMid s1 ∧ ((cVal ρ).1.1 ≤ (sVal ρ).2.2.2.2.2.2 + 1 → (cVal ρ).1.1 ≤ s1.2.2.2.2.2.2))
       ((Bh + (Bctx + (Bp + (Bs + Bc)))) + B_sr) := by
   dsimp only [vRecvStep1C]
-  refine (pureAux_bind M
-    (pureAux_ret M (liftReE_pair hh (liftReE_pair hctx (liftReE_pair hp (liftReE_pair hs hc))))) ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) le_rfl
-  let vpT := @vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT
-  let hct := ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-  let tupT : Ty SrcS := .prod hsT (.prod (cGsTy vpT) (.prod .bool (.prod vpT hct)))
+  refine (pureAux_bind M (pureAux_ret M (liftReE_pair hh (liftReE_pair hctx (liftReE_pair hp (liftReE_pair hs hc)))))
+    ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) le_rfl
+  let vpT := vpT' γvT svT ssvT rsvT
+  let tupT : Ty SrcS := .prod hsT (.prod (cGsTy vpT) (.prod .bool (.prod vpT ckaHdrCtT')))
   have hCond : SessOK w enc A Wd
       (fun ρ' : Env (mapCtx M.fSort auxT (tupT :: Γ)) =>
         P (envTl ρ') ∧ HsPre (envHd ρ').1 ∧ GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (envHd ρ').2.1 ∧
           True ∧ ((envHd ρ').2.2.2.1 = sVal (envTl ρ') ∧ VpPre (envHd ρ').2.2.2.1) ∧
           ((envHd ρ').2.2.2.2 = cVal (envTl ρ') ∧ HdrCtOK (envHd ρ').2.2.2.2))
-      (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M
-          (.eqN (.fst (.fst (.snd (.snd (.snd (.snd .v0))))))
-            (.add (vpTcurNat (.fst (.snd (.snd (.snd .v0))))) (.nat 1)) :
-            Expr SrcOO (tupT :: Γ) .bool)))
+      (lRE0 (compilePureAuxExpr M (.eqN (.fst (.fst (.snd (.snd (.snd (.snd .v0))))))
+        (.add (vpTcurNat (.fst (.snd (.snd (.snd .v0))))) (.nat 1)) : Expr SrcOO (tupT :: Γ) .bool)))
       (fun ρ' b => b = decide ((cVal (envTl ρ')).1.1 = (sVal (envTl ρ')).2.2.2.2.2.2 + 1)) 0 :=
     pureAux_of_noOps M _ (by dsimp [vpTcurNat, ExprOps]; repeat constructor)
       (fun ρ' hp' _ => by
-        rcases ρ' with _ | ⟨tup, ρ⟩
-        simp only [envHd_cons, envTl_cons] at hp'
-        dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, vpTcurNat, exprFitsW, Expr.eval, Env.get]
+        rcases ρ' with _ | ⟨tup, ρ⟩; simp only [envHd_cons, envTl_cons] at hp'
         exact ⟨trivial, trivial, h1Fit, fits_mono (hHk.tcur_succ_le _ hp'.2.2.2.2.1.2) hEpFit⟩)
       (fun ρ' hp' _ => by
-        rcases ρ' with _ | ⟨tup, ρ⟩
-        simp only [envHd_cons, envTl_cons] at hp' ⊢
+        rcases ρ' with _ | ⟨tup, ρ⟩; simp only [envHd_cons, envTl_cons] at hp' ⊢
         dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, vpTcurNat, Expr.eval, Env.get]
-        congr 1
-        rw [hp'.2.2.2.2.2.1, hp'.2.2.2.2.1.1])
+        congr 1; rw [hp'.2.2.2.2.2.1, hp'.2.2.2.2.1.1])
   refine (pureAux_iteC M (Bb := 0) (Bbody := B_sr) hCond ?_ ?_).conseq
-    (fun ρ' ⟨hP, h1, h2, h3, h4, h5⟩ => ⟨hP, h1, h2, h3, h4, h5⟩) (fun _ _ _ h => h) (by omega)
-  · refine (pureAux_caseOptC M (Γ := tupT :: Γ) (Be := 0) (Bbody := B_sr) (pureAux_of_noOps M
-        (.snd (.fst (.snd (.snd (.snd (.snd .v0))))) : Expr SrcOO (tupT :: Γ) (.opt (.base .t)))
-        (Q := fun ρ' y => y = (cVal (envTl ρ')).1.2)
-        trivial (fun _ _ _ => trivial)
-        (fun ρ' hp' _ => by
-          rcases ρ' with _ | ⟨tup, ρ⟩
-          simp only [envHd_cons, envTl_cons] at hp' ⊢
-          dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get]
-          rw [hp'.1.2.2.2.2.2.1]))
-      (Qa := fun ρ' tn => (cVal (envTl ρ')).1.2 = some tn)
-      (fun _ _ _ h => h.symm)
-      ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.zero_add B_sr).le
-    · exact pureAux_ret_noOps M (by dsimp [ExprOps]; repeat constructor)
-        (fun _ _ _ => by dsimp [compilePureAuxExpr, exprFitsW]; trivial)
-        (fun ρ' hp' _ => by
-          rcases ρ' with _ | ⟨tup, ρ⟩
-          exact ⟨hHk.hs_mono _ hp'.1.1.2.1, fun _ hs => nomatch hs⟩)
+    (fun _ h => h) (fun _ _ _ h => h) (by omega)
+  · refine (pureAux_caseOptC M (Γ := tupT :: Γ) (Be := 0) (Bbody := B_sr) (pureAux_noOp0 M
+        (e := (.snd (.fst (.snd (.snd (.snd (.snd .v0))))) : Expr SrcOO (tupT :: Γ) (.opt (.base .t))))
+        (Q := fun ρ' y => y = (cVal (envTl ρ')).1.2) fun ρ' hp' _ => by
+          rcases ρ' with _ | ⟨tup, ρ⟩; simp only [envHd_cons, envTl_cons] at hp' ⊢
+          dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get]; rw [hp'.1.2.2.2.2.2.1])
+      (Qa := fun ρ' tn => (cVal (envTl ρ')).1.2 = some tn) (fun _ _ _ h => h.symm) ?_ ?_) <~ (Nat.zero_add B_sr).le
+    · paux_ret0 fun ρ' hp' _ => by rcases ρ' with _ | ⟨_, _⟩; exact ⟨hHk.hs_mono _ hp'.1.1.2.1, fun _ hs => nomatch hs⟩
     · let Γ2 : List (Ty SrcS) := (.base .t) :: tupT :: Γ
-      let srInnerT : Ty SrcS := .prod γvT (.prod svT rsvT)
-      let srResT : Ty SrcS := .prod (.opt (.opt srInnerT)) hsT
       have hCall := hHk.startRecv_ok (Γ' := Γ2) (.fst (.var (.succ .zero))) (.fst (.snd (.var (.succ .zero))))
-        (.fst (.snd (.snd (.var (.succ .zero)))))
-        (.fst (.fst (.snd (.snd (.snd (.snd (.var (.succ .zero))))))))
+        (.fst (.snd (.snd (.var (.succ .zero))))) (.fst (.fst (.snd (.snd (.snd (.snd (.var (.succ .zero))))))))
         (vpΓ (.fst (.snd (.snd (.snd (.var (.succ .zero)))))))
-        (vpRoot (.fst (.snd (.snd (.snd (.var (.succ .zero)))))))
-        (.var .zero)
+        (vpRoot (.fst (.snd (.snd (.snd (.var (.succ .zero))))))) (.var .zero)
         (P := fun ρ'' =>
           let ρ' := envTl ρ''
           (P (envTl ρ') ∧ HsPre (envHd ρ').1 ∧
@@ -691,101 +657,53 @@ theorem vRecvStep1C_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (a
             ((envHd ρ').2.2.2.2 = cVal (envTl ρ') ∧ HdrCtOK (envHd ρ').2.2.2.2)) ∧
           (true = decide ((cVal (envTl ρ')).1.1 = (sVal (envTl ρ')).2.2.2.2.2.2 + 1)) ∧
           (cVal (envTl ρ')).1.2 = some (envHd ρ''))
-        (sVal := fun ρ'' => sVal (envTl (envTl ρ'')))
-        (cVal := fun ρ'' => cVal (envTl (envTl ρ'')))
+        (sVal := fun ρ'' => sVal (envTl (envTl ρ''))) (cVal := fun ρ'' => cVal (envTl (envTl ρ'')))
         (fun ρ'' hp'' => by rcases ρ'' with _ | ⟨_, _ | ⟨_, ρ⟩⟩; exact haux ρ hp''.1.1)
-        (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-          (fun ρ'' hp'' _ => by rcases ρ'' with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hp''.1.2.1))
-        (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-          (fun ρ'' hp'' _ => by rcases ρ'' with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hp''.1.2.2.1))
-        (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial) (fun _ _ _ => trivial))
-        (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-          (fun ρ'' hp'' _ => by
-            rcases ρ'' with _ | ⟨_, _ | ⟨tup, ρ⟩⟩
-            simp only [envHd_cons, envTl_cons] at hp'' ⊢
-            dsimp [compilePureAuxExpr, Expr.eval, Env.get]
-            have ht : (cVal ρ).1.1 = (sVal ρ).2.2.2.2.2.2 + 1 := of_decide_eq_true hp''.2.1.symm
-            exact ⟨congrArg (fun x => x.1.1) hp''.1.2.2.2.2.2.1,
-              (congrArg (fun x => x.1.1) hp''.1.2.2.2.2.2.1).trans ht⟩))
-        (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-          (fun ρ'' hp'' _ => by
-            rcases ρ'' with _ | ⟨_, _ | ⟨tup, ρ⟩⟩
-            simp only [envHd_cons, envTl_cons] at hp'' ⊢
-            dsimp [compilePureAuxExpr, vpΓ, Expr.eval, Env.get]
-            exact congrArg (fun x => x.2.2.2.2.1) hp''.1.2.2.2.2.1.1))
-        (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-          (fun ρ'' hp'' _ => by
-            rcases ρ'' with _ | ⟨_, _ | ⟨tup, ρ⟩⟩
-            simp only [envHd_cons, envTl_cons] at hp'' ⊢
-            dsimp [compilePureAuxExpr, vpRoot, Expr.eval, Env.get]
-            exact congrArg (fun x => x.2.1) hp''.1.2.2.2.2.1.1))
-        (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-          (fun ρ'' hp'' _ => by rcases ρ'' with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hp''.2.2))
+        (pureAux_noOp0 M fun ρ'' hp'' _ => by rcases ρ'' with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hp''.1.2.1)
+        (pureAux_noOp0 M fun ρ'' hp'' _ => by rcases ρ'' with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hp''.1.2.2.1)
+        (pureAux_noOp0 M fun _ _ _ => trivial)
+        (pureAux_noOp0 M fun ρ'' hp'' _ => by
+          rcases ρ'' with _ | ⟨_, _ | ⟨tup, ρ⟩⟩; simp only [envHd_cons, envTl_cons] at hp'' ⊢
+          have ht : (cVal ρ).1.1 = (sVal ρ).2.2.2.2.2.2 + 1 := of_decide_eq_true hp''.2.1.symm
+          exact ⟨congrArg (fun x => x.1.1) hp''.1.2.2.2.2.2.1, (congrArg (fun x => x.1.1) hp''.1.2.2.2.2.2.1).trans ht⟩)
+        (pureAux_noOp0 M fun ρ'' hp'' _ => by
+          rcases ρ'' with _ | ⟨_, _ | ⟨_, _⟩⟩; exact congrArg (fun x => x.2.2.2.2.1) hp''.1.2.2.2.2.1.1)
+        (pureAux_noOp0 M fun ρ'' hp'' _ => by
+          rcases ρ'' with _ | ⟨_, _ | ⟨_, _⟩⟩; exact congrArg (fun x => x.2.1) hp''.1.2.2.2.2.1.1)
+        (pureAux_noOp0 M fun ρ'' hp'' _ => by rcases ρ'' with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hp''.2.2)
         (fun ρ'' hp'' => by
           rcases ρ'' with _ | ⟨_, _ | ⟨_, ρ⟩⟩
           exact ⟨hp''.1.2.2.2.2.1.1 ▸ hp''.1.2.2.2.2.1.2, hp''.1.2.2.2.2.2.1 ▸ hp''.1.2.2.2.2.2.2,
             of_decide_eq_true hp''.2.1.symm⟩)
       refine (pureAux_bind M (Bc := B_sr) (Bk := 0)
-        (hCall.conseq (fun ρ'' ⟨⟨h1, h2⟩, h3⟩ => ⟨h1, h2, h3⟩) (fun _ _ _ h => h) le_rfl)
-        ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.add_zero B_sr).le
-      refine (pureAux_caseOptC M (Γ := srResT :: Γ2) (a := .opt srInnerT) (Be := 0) (Bbody := 0)
-        (pureAux_of_noOps M (.fst (.var .zero) : Expr SrcOO (srResT :: Γ2) (.opt (.opt srInnerT)))
-          (Q := fun ρ3 y => y = (envHd ρ3).1)
-          trivial (fun _ _ _ => trivial) (fun ρ3 _ _ => by cases ρ3; rfl))
-        (Qa := fun ρ3 inner => (envHd ρ3).1 = some inner)
-        (fun _ _ _ h => h.symm) ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) le_rfl
-      · exact pureAux_ret_noOps M (by dsimp [ExprOps]; repeat constructor)
-          (fun _ _ _ => by dsimp [compilePureAuxExpr, exprFitsW]; trivial)
-          (fun ρ3 hp3 _ => by
-            rcases ρ3 with _ | ⟨resSR, _ | ⟨_, _ | ⟨_, _⟩⟩⟩
-            exact ⟨hp3.1.2.1, fun _ hs => nomatch hs⟩)
-      · refine (pureAux_caseOptC M (Γ := .opt srInnerT :: srResT :: Γ2) (a := srInnerT) (Be := 0) (Bbody := 0)
-          (pureAux_of_noOps M (.var .zero : Expr SrcOO (.opt srInnerT :: srResT :: Γ2) (.opt srInnerT))
-            (Q := fun ρ4 y => y = envHd ρ4)
-            trivial (fun _ _ _ => trivial) (fun ρ4 _ _ => by cases ρ4; rfl))
-          (Qa := fun ρ4 triple => envHd ρ4 = some triple)
-          (fun _ _ _ h => h.symm) ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) le_rfl
-        · exact pureAux_ret_noOps M (by dsimp [ExprOps]; repeat constructor)
-            (fun _ _ _ => by dsimp [compilePureAuxExpr, exprFitsW]; trivial)
-            (fun ρ4 hp4 _ => by
-              rcases ρ4 with _ | ⟨_, _ | ⟨resSR, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩
-              exact ⟨hp4.1.1.2.1, fun _ hs => nomatch hs⟩)
-        · exact pureAux_ret_noOps M (Γ := srInnerT :: .opt srInnerT :: srResT :: Γ2)
-            (by dsimp [vpMk, vpId, vpVS, vpVR, vpTcur, ExprOps]; repeat constructor)
-            (fun _ _ _ => by
-              dsimp [compilePureAuxExpr, vpMk, vpId, vpVS, vpVR, vpTcur, exprFitsW]
-              repeat constructor)
-            (fun ρ5 hp5 _ => by
-              rcases ρ5 with _ | ⟨⟨γ', σ', rs⟩, _ | ⟨inner, _ | ⟨resSR, _ | ⟨tn, _ | ⟨tup, ρ⟩⟩⟩⟩⟩
-              simp only [envHd_cons, envTl_cons] at hp5
-              refine ⟨hp5.1.1.2.1, fun s1 hs1 => ?_⟩
-              have hs1Eq := Option.some.inj (Option.some.inj hs1)
-              subst hs1Eq
-              have hsEq : tup.2.2.2.1 = sVal ρ := hp5.1.1.1.1.1.2.2.2.2.1.1
-              have hcEq : tup.2.2.2.2 = cVal ρ := hp5.1.1.1.1.1.2.2.2.2.2.1
-              have hresEq : resSR.1 = some (some (γ', σ', rs)) := hp5.1.2.trans (congrArg some hp5.2)
-              have hmid := hp5.1.1.2.2 γ' σ' rs hresEq
-              simp only [compilePureAuxExpr, Expr.v0, Expr.v4,
-                mapVarAux_zero, mapVarAux_succ, vpMk, vpId, vpVS, vpVR, vpTcur,
-                Expr.eval, Env.get_cons_zero, Env.get_cons_succ, hsEq, hcEq]
-              exact ⟨hmid, fun _ => le_rfl⟩)
-  · exact pureAux_ret_noOps M (by dsimp [ExprOps]; repeat constructor)
-      (fun _ _ _ => by dsimp [compilePureAuxExpr, exprFitsW]; trivial)
-      (fun ρ' hp' _ => by
-        rcases ρ' with _ | ⟨tup, ρ⟩
-        simp only [envHd_cons, envTl_cons] at hp' ⊢
-        refine ⟨hHk.hs_mono _ hp'.1.2.1, fun s1 hs1 => ?_⟩
-        dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get] at hs1
-        have hs1Eq : tup.2.2.2.1 = s1 := Option.some.inj (Option.some.inj hs1)
-        subst hs1Eq
-        have hsEq : tup.2.2.2.1 = sVal ρ := hp'.1.2.2.2.2.1.1
-        have hne : (cVal ρ).1.1 ≠ (sVal ρ).2.2.2.2.2.2 + 1 := by
-          intro he
-          have : false = true := hp'.2.trans (decide_eq_true he)
-          exact Bool.noConfusion this
-        refine ⟨hHk.vp_pre_mid _ hp'.1.2.2.2.2.1.2, fun hle => ?_⟩
-        rw [hsEq]
-        exact Nat.le_of_lt_succ (Nat.lt_of_le_of_ne hle hne))
+        (hCall.conseq (fun _ ⟨⟨h1, h2⟩, h3⟩ => ⟨h1, h2, h3⟩) (fun _ _ _ h => h) le_rfl) ?_) <~ (Nat.add_zero B_sr).le
+      refine pureAux_caseOpt_fst0 M ?_ ?_
+      · paux_ret0 fun ρ3 hp3 _ => by rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩; exact ⟨hp3.1.2.1, fun _ hs => nomatch hs⟩
+      · refine pureAux_caseOpt_v0 M ?_ ?_
+        · paux_ret0 fun ρ4 hp4 _ => by
+            rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩; exact ⟨hp4.1.1.2.1, fun _ hs => nomatch hs⟩
+        · refine pureAux_ret_noOps M (e := .pair (.some (.some (vpMk (vpId (.fst (.snd (.snd (.snd .v4))))) (.fst (.snd .v0))
+              (vpVS (.fst (.snd (.snd (.snd .v4))))) (.tset (vpVR (.fst (.snd (.snd (.snd .v4))))) (.fst (.fst (.snd (.snd (.snd (.snd .v4)))))) (.some (.snd (.snd .v0))))
+              (.fst .v0) (vpTcur (.fst (.snd (.snd (.snd .v4))))) (.fst (.fst (.snd (.snd (.snd (.snd .v4))))))))) (.snd .v2)) ?_ ?_ ?_
+          · dsimp [vpMk, vpId, vpVS, vpVR, vpTcur, ExprOps]; repeat constructor
+          · exact fun _ _ _ => by dsimp [compilePureAuxExpr, vpMk, vpId, vpVS, vpVR, vpTcur, exprFitsW]; repeat constructor
+          · intro ρ5 hp5 _
+            rcases ρ5 with _ | ⟨⟨γ', σ', rs⟩, _ | ⟨inner, _ | ⟨resSR, _ | ⟨tn, _ | ⟨tup, ρ⟩⟩⟩⟩⟩
+            simp only [envHd_cons, envTl_cons] at hp5
+            refine ⟨hp5.1.1.2.1, fun s1 hs1 => ?_⟩
+            have hs1Eq := Option.some.inj (Option.some.inj hs1); subst hs1Eq
+            have hmid := hp5.1.1.2.2 γ' σ' rs (hp5.1.2.trans (congrArg some hp5.2))
+            simp only [compilePureAuxExpr, Expr.v0, Expr.v4, mapVarAux, vpMk, vpId, vpVS,
+              vpVR, vpTcur, Expr.eval, Env.get_cons_zero, Env.get_cons_succ,
+              hp5.1.1.1.1.1.2.2.2.2.1.1, hp5.1.1.1.1.1.2.2.2.2.2.1]
+            exact ⟨hmid, fun _ => le_rfl⟩
+  · paux_ret0 fun ρ' hp' _ => by
+      rcases ρ' with _ | ⟨tup, ρ⟩; simp only [envHd_cons, envTl_cons] at hp' ⊢
+      refine ⟨hHk.hs_mono _ hp'.1.2.1, fun s1 hs1 => ?_⟩
+      have hs1Eq : tup.2.2.2.1 = s1 := Option.some.inj (Option.some.inj hs1); subst hs1Eq
+      have hne : (cVal ρ).1.1 ≠ (sVal ρ).2.2.2.2.2.2 + 1 := fun he => Bool.noConfusion (hp'.2.trans (decide_eq_true he))
+      refine ⟨hHk.vp_pre_mid _ hp'.1.2.2.2.2.1.2, fun hle => ?_⟩
+      rw [hp'.1.2.2.2.2.1.1]; exact Nat.le_of_lt_succ (Nat.lt_of_le_of_ne hle hne)
 
 theorem vRecvC_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (atomicSig ℓ Pt)}
     (M : PureAuxBundle SrcS (atomicSig ℓ Pt) SrcOO (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
@@ -793,33 +711,24 @@ theorem vRecvC_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (atomic
     {γvT svT ssvT rsvT hsT : Ty SrcS} (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT)
     {epCap idxCap maxAccCap used : ℕ} {AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK}
     {B_sr B_fr B_cm : ℕ} (hHk : RecvHooksStepSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M hk
-      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK
-      B_sr B_fr B_cm)
+      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK B_sr B_fr B_cm)
     (h2Fit : Fits w 2) (hEpFit : Fits w epCap) {Γ : List (Ty SrcS)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
     (haux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ))) (h : Expr SrcOO Γ hsT)
-    (ctx : Expr SrcOO Γ (cGsTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)))
-    (p : Expr SrcOO Γ .bool) (s : Expr SrcOO Γ (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-      γvT svT ssvT rsvT))
-    (c : Expr SrcOO Γ (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety))
-    (rec_ : Expr SrcOO Γ (.opt cRecTy)) {sVal : Env (mapCtx M.fSort auxT Γ) →
-      (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote}
-    {cVal : Env (mapCtx M.fSort auxT Γ) →
-      (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote}
-    {Bh Bctx Bp Bs Bc Brec : ℕ} (hh : SessOK w enc A Wd P
-      (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M h))
-      (fun _ hv => HsPre hv) Bh)
-    (hctx : SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M ctx))
+    (ctx : Expr SrcOO Γ (cGsTy (vpT' γvT svT ssvT rsvT))) (p : Expr SrcOO Γ .bool)
+    (s : Expr SrcOO Γ (vpT' γvT svT ssvT rsvT)) (c : Expr SrcOO Γ ckaHdrCtT')
+    (rec_ : Expr SrcOO Γ (.opt cRecTy))
+    {sVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote}
+    {cVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort ckaHdrCtT').denote}
+    {Bh Bctx Bp Bs Bc Brec : ℕ}
+    (hh : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M h)) (fun _ hv => HsPre hv) Bh)
+    (hctx : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M ctx))
       (fun _ gv => GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK gv) Bctx)
-    (hp : SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M p))
-      (fun _ _ => True) Bp)
-    (hs : SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M s))
-      (fun ρ sv => sv = sVal ρ ∧ VpPre sv) Bs)
-    (hc : SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M c))
-      (fun ρ cv => cv = cVal ρ ∧ HdrCtOK cv) Bc)
-    (hrec : SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M rec_))
+    (hp : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M p)) (fun _ _ => True) Bp)
+    (hs : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M s)) (fun ρ sv => sv = sVal ρ ∧ VpPre sv) Bs)
+    (hc : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M c)) (fun ρ cv => cv = cVal ρ ∧ HdrCtOK cv) Bc)
+    (hrec : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M rec_))
       (fun _ rv => ∀ r, rv = some r → r.1.2.1 ≤ epCap ∧ r.1.2.2 ≤ maxAccCap ∧ RecOK r) Brec) :
-    SessOK w enc A Wd P
-      (liftReC C K Dh encPt encT decT lam I hw0 (compilePureAuxComp M (vRecvC hk h ctx p s c rec_)))
+    SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (vRecvC hk h ctx p s c rec_)))
       (fun ρ res => HsPost res.2 ∧ ∀ s2 t' i' m', res.1 = some (some (s2, t', i', m')) →
         t' = (cVal ρ).1.1 ∧ t' ≤ epCap ∧ i' ≤ maxAccCap ∧ VpPost s2 ∧ OutMsgOK t' i' m')
       ((Bh + (Bctx + (Bp + (Bs + (Bc + Brec))))) + (B_sr + B_fr)) := by
@@ -828,50 +737,36 @@ theorem vRecvC_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (atomic
   refine (pureAux_bind M (pureAux_ret M (liftReE_pair hh
       (liftReE_pair hctx (liftReE_pair hp (liftReE_pair hs (liftReE_pair hc hrec))))))
     ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) le_rfl
-  let vpT := @vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT
-  let hct := ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-  let tupT : Ty SrcS := .prod hsT (.prod (cGsTy vpT) (.prod .bool (.prod vpT (.prod hct (.opt cRecTy)))))
+  let vpT := vpT' γvT svT ssvT rsvT
+  let tupT : Ty SrcS := .prod hsT (.prod (cGsTy vpT) (.prod .bool (.prod vpT (.prod ckaHdrCtT' (.opt cRecTy)))))
   have hGuard : SessOK w enc A Wd
       (fun ρ' : Env (mapCtx M.fSort auxT (tupT :: Γ)) =>
         P (envTl ρ') ∧ HsPre (envHd ρ').1 ∧ GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (envHd ρ').2.1 ∧
           True ∧ ((envHd ρ').2.2.2.1 = sVal (envTl ρ') ∧ VpPre (envHd ρ').2.2.2.1) ∧
           ((envHd ρ').2.2.2.2.1 = cVal (envTl ρ') ∧ HdrCtOK (envHd ρ').2.2.2.2.1) ∧
           (∀ r, (envHd ρ').2.2.2.2.2 = some r → r.1.2.1 ≤ epCap ∧ r.1.2.2 ≤ maxAccCap ∧ RecOK r))
-      (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M
-          (orE (sendsInE (vpId (.fst (.snd (.snd (.snd .v0)))))
-              (.fst (.fst (.fst (.snd (.snd (.snd (.snd .v0))))))))
-            (.lt (.add (vpTcurNat (.fst (.snd (.snd (.snd .v0))))) (.nat 1))
-              (.fst (.fst (.fst (.snd (.snd (.snd (.snd .v0)))))))) :
-            Expr SrcOO (tupT :: Γ) .bool)))
+      (lRE0 (compilePureAuxExpr M (orE (sendsInE (vpId (.fst (.snd (.snd (.snd .v0)))))
+            (.fst (.fst (.fst (.snd (.snd (.snd (.snd .v0))))))))
+          (.lt (.add (vpTcurNat (.fst (.snd (.snd (.snd .v0))))) (.nat 1))
+            (.fst (.fst (.fst (.snd (.snd (.snd (.snd .v0)))))))) : Expr SrcOO (tupT :: Γ) .bool)))
       (fun ρ' b => b = false → (cVal (envTl ρ')).1.1 ≤ (sVal (envTl ρ')).2.2.2.2.2.2 + 1) 0 :=
     pureAux_of_noOps M _ (by dsimp [orE, sendsInE, vpId, vpTcurNat, ExprOps]; repeat constructor)
       (fun ρ' hp' _ => by
-        rcases ρ' with _ | ⟨tup, ρ⟩
-        simp only [envHd_cons, envTl_cons] at hp'
+        rcases ρ' with _ | ⟨tup, ρ⟩; simp only [envHd_cons, envTl_cons] at hp'
         refine exprFitsW_orE (exprFitsW_sendsInE h2Fit trivial trivial) ⟨⟨trivial, h1Fit, ?_⟩, trivial⟩
-        dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, vpTcurNat, Expr.eval, Env.get]
         exact fits_mono (hHk.tcur_succ_le _ hp'.2.2.2.2.1.2) hEpFit)
       (fun ρ' hp' _ hb => by
-        rcases ρ' with _ | ⟨tup, ρ⟩
-        simp only [envHd_cons, envTl_cons] at hp' ⊢
+        rcases ρ' with _ | ⟨tup, ρ⟩; simp only [envHd_cons, envTl_cons] at hp' ⊢
         change (orE (compilePureAuxExpr M (sendsInE (vpId (.fst (.snd (.snd (.snd .v0)))))
-              (.fst (.fst (.fst (.snd (.snd (.snd (.snd .v0)))))))))
-            (compilePureAuxExpr M (.lt (.add (vpTcurNat (.fst (.snd (.snd (.snd .v0))))) (.nat 1))
-                (.fst (.fst (.fst (.snd (.snd (.snd (.snd .v0)))))))))).eval (.cons tup ρ) =
-          false at hb
+            (.fst (.fst (.fst (.snd (.snd (.snd (.snd .v0)))))))))
+          (compilePureAuxExpr M (.lt (.add (vpTcurNat (.fst (.snd (.snd (.snd .v0))))) (.nat 1))
+            (.fst (.fst (.fst (.snd (.snd (.snd (.snd .v0)))))))))).eval (.cons tup ρ) = false at hb
         rw [eval_orE, Bool.or_eq_false_iff] at hb
-        have hb2 := hb.2
-        dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, vpTcurNat, Expr.eval, Env.get] at hb2
-        have hnotlt : ¬ (tup.2.2.2.1.2.2.2.2.2.2 + 1 < tup.2.2.2.2.1.1.1) := of_decide_eq_false hb2
-        rw [hp'.2.2.2.2.1.1, hp'.2.2.2.2.2.1.1] at hnotlt
-        exact Nat.not_lt.mp hnotlt)
+        have hnotlt : ¬ (tup.2.2.2.1.2.2.2.2.2.2 + 1 < tup.2.2.2.2.1.1.1) := of_decide_eq_false hb.2
+        rw [hp'.2.2.2.2.1.1, hp'.2.2.2.2.2.1.1] at hnotlt; exact Nat.not_lt.mp hnotlt)
   refine (pureAux_iteC M (Bb := 0) (Bbody := B_sr + B_fr) hGuard ?_ ?_).conseq
-    (fun ρ' ⟨hP, h1, h2, h3, h4, h5, h6⟩ => ⟨hP, h1, h2, h3, h4, h5, h6⟩) (fun _ _ _ h => h) (by omega)
-  · exact pureAux_ret_noOps M (by dsimp [ExprOps]; repeat constructor)
-      (fun _ _ _ => by dsimp [compilePureAuxExpr, exprFitsW]; trivial)
-      (fun ρ' hp' _ => by
-        rcases ρ' with _ | ⟨tup, ρ⟩
-        exact ⟨hHk.hs_mono _ hp'.1.2.1, fun _ _ _ _ hs => nomatch hs⟩)
+    (fun _ h => h) (fun _ _ _ h => h) (by omega)
+  · paux_ret0 fun ρ' hp' _ => by rcases ρ' with _ | ⟨_, _⟩; exact ⟨hHk.hs_mono _ hp'.1.2.1, fun _ _ _ _ hs => nomatch hs⟩
   · let step1ResT : Ty SrcS := .prod (.opt (.opt vpT)) hsT
     have hStep1 := vRecvStep1C_step_sessOK M hk hHk h1Fit hEpFit (Γ := tupT :: Γ)
       (P := fun ρ' =>
@@ -883,71 +778,35 @@ theorem vRecvC_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (atomic
       (fun ρ' hp' => by rcases ρ' with _ | ⟨_, ρ⟩; exact haux ρ hp'.1.1)
       (.fst .v0) (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))
       (.fst (.snd (.snd (.snd .v0)))) (.fst (.snd (.snd (.snd (.snd .v0)))))
-      (sVal := fun ρ' => sVal (envTl ρ'))
-      (cVal := fun ρ' => cVal (envTl ρ'))
-      (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-        (fun ρ' hp' _ => by rcases ρ' with _ | ⟨_, _⟩; exact hp'.1.2.1))
-      (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-        (fun ρ' hp' _ => by rcases ρ' with _ | ⟨_, _⟩; exact hp'.1.2.2.1))
-      (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial) (fun _ _ _ => trivial))
-      (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-        (fun ρ' hp' _ => by rcases ρ' with _ | ⟨_, _⟩; exact hp'.1.2.2.2.2.1))
-      (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-        (fun ρ' hp' _ => by rcases ρ' with _ | ⟨_, _⟩; exact hp'.1.2.2.2.2.2.1))
-    refine (pureAux_bind M (Bc := (0 + (0 + (0 + (0 + 0)))) + B_sr) (Bk := B_fr) hStep1 ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (by omega)
-    refine (pureAux_caseOptC M (Γ := step1ResT :: tupT :: Γ) (a := .opt vpT) (Be := 0) (Bbody := B_fr)
-      (pureAux_of_noOps M (.fst (.var .zero) : Expr SrcOO (step1ResT :: tupT :: Γ) (.opt (.opt vpT)))
-        (Q := fun ρ2 y => y = (envHd ρ2).1)
-        trivial (fun _ _ _ => trivial) (fun ρ2 _ _ => by cases ρ2; rfl))
-      (Qa := fun ρ2 step1Inner => (envHd ρ2).1 = some step1Inner)
-      (fun _ _ _ h => h.symm) ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.zero_add B_fr).le
-    · exact pureAux_ret_noOps M (by dsimp [ExprOps]; repeat constructor)
-        (fun _ _ _ => by dsimp [compilePureAuxExpr, exprFitsW]; trivial)
-        (fun ρ2 hp2 _ => by
-          rcases ρ2 with _ | ⟨_, _ | ⟨_, _⟩⟩
-          exact ⟨hp2.1.2.1, fun _ _ _ _ hs => nomatch hs⟩)
-    · refine (pureAux_caseOptC M (Γ := .opt vpT :: step1ResT :: tupT :: Γ) (a := vpT) (Be := 0) (Bbody := B_fr)
-        (pureAux_of_noOps M (.var .zero : Expr SrcOO (.opt vpT :: step1ResT :: tupT :: Γ) (.opt vpT))
-          (Q := fun ρ3 y => y = envHd ρ3)
-          trivial (fun _ _ _ => trivial) (fun ρ3 _ _ => by cases ρ3; rfl))
-        (Qa := fun ρ3 s1 => envHd ρ3 = some s1)
-        (fun _ _ _ h => h.symm) ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.zero_add B_fr).le
-      · exact pureAux_ret_noOps M (by dsimp [ExprOps]; repeat constructor)
-          (fun _ _ _ => by dsimp [compilePureAuxExpr, exprFitsW]; trivial)
-          (fun ρ3 hp3 _ => by
-            rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩
-            exact ⟨hp3.1.1.2.1, fun _ _ _ _ hs => nomatch hs⟩)
-      · refine (pureAux_caseOptC M (Γ := vpT :: .opt vpT :: step1ResT :: tupT :: Γ) (a := rsvT)
-          (Be := 0) (Bbody := B_fr)
-          (pureAux_of_noOps M (.tget (vpVR .v0) (.fst (.fst (.fst (.snd (.snd (.snd (.snd
-                (.var (.succ (.succ (.succ .zero))))))))))) :
-              Expr SrcOO (vpT :: .opt vpT :: step1ResT :: tupT :: Γ) (.opt rsvT))
-            (Q := fun ρ4 y =>
-              y = (envHd ρ4).2.2.2.1 (cVal (envTl (envTl (envTl (envTl ρ4))))).1.1)
+      (sVal := fun ρ' => sVal (envTl ρ')) (cVal := fun ρ' => cVal (envTl ρ'))
+      (pureAux_noOp0 M fun ρ' hp' _ => by rcases ρ' with _ | ⟨_, _⟩; exact hp'.1.2.1)
+      (pureAux_noOp0 M fun ρ' hp' _ => by rcases ρ' with _ | ⟨_, _⟩; exact hp'.1.2.2.1)
+      (pureAux_noOp0 M fun _ _ _ => trivial)
+      (pureAux_noOp0 M fun ρ' hp' _ => by rcases ρ' with _ | ⟨_, _⟩; exact hp'.1.2.2.2.2.1)
+      (pureAux_noOp0 M fun ρ' hp' _ => by rcases ρ' with _ | ⟨_, _⟩; exact hp'.1.2.2.2.2.2.1)
+    refine (pureAux_bind M (Bc := (0 + (0 + (0 + (0 + 0)))) + B_sr) (Bk := B_fr) hStep1 ?_) <~ (by omega)
+    refine pureAux_caseOpt_fst0 M ?_ ?_
+    · paux_ret0 fun ρ2 hp2 _ => by rcases ρ2 with _ | ⟨_, _ | ⟨_, _⟩⟩; exact ⟨hp2.1.2.1, fun _ _ _ _ hs => nomatch hs⟩
+    · refine pureAux_caseOpt_v0 M ?_ ?_
+      · paux_ret0 fun ρ3 hp3 _ => by
+          rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩; exact ⟨hp3.1.1.2.1, fun _ _ _ _ hs => nomatch hs⟩
+      · refine (pureAux_caseOptC M (Γ := vpT :: .opt vpT :: step1ResT :: tupT :: Γ) (a := rsvT) (Be := 0) (Bbody := B_fr)
+          (pureAux_noOp0 M (e := (.tget (vpVR .v0) (.fst (.fst (.fst (.snd (.snd (.snd (.snd (.var (.succ (.succ (.succ .zero))))))))))) :
+              Expr SrcOO (vpT :: .opt vpT :: step1ResT :: tupT :: Γ) (.opt rsvT)))
+            (Q := fun ρ4 y => y = (envHd ρ4).2.2.2.1 (cVal (envTl (envTl (envTl (envTl ρ4))))).1.1)
+            (fun ρ4 hp4 _ => by
+              rcases ρ4 with _ | ⟨s1, _ | ⟨_, _ | ⟨_, _ | ⟨tup, ρ⟩⟩⟩⟩; simp only [envHd_cons, envTl_cons] at hp4 ⊢
+              dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, vpVR, Expr.eval, Env.get]; rw [hp4.1.1.1.1.2.2.2.2.2.1.1])
             (by dsimp [vpVR, ExprOps]; repeat constructor)
-            (fun _ _ _ => by dsimp [compilePureAuxExpr, vpVR, exprFitsW]; trivial)
-            (fun ρ4 hp4 _ => by
-              rcases ρ4 with _ | ⟨s1, _ | ⟨_, _ | ⟨_, _ | ⟨tup, ρ⟩⟩⟩⟩
-              simp only [envHd_cons, envTl_cons] at hp4 ⊢
-              dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, vpVR, Expr.eval, Env.get]
-              rw [hp4.1.1.1.1.2.2.2.2.2.1.1]))
-          (Qa := fun ρ4 v =>
-            (envHd ρ4).2.2.2.1 (cVal (envTl (envTl (envTl (envTl ρ4))))).1.1 = some v)
-          (fun _ _ _ h => h.symm) ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.zero_add B_fr).le
-        · exact pureAux_ret_noOps M (by dsimp [ExprOps]; repeat constructor)
-            (fun _ _ _ => by dsimp [compilePureAuxExpr, exprFitsW]; trivial)
-            (fun ρ4 hp4 _ => by
-              rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩
-              exact ⟨hp4.1.1.1.2.1, fun _ _ _ _ hs => nomatch hs⟩)
+            (fun _ _ _ => by dsimp [compilePureAuxExpr, vpVR, exprFitsW]; trivial))
+          (Qa := fun ρ4 v => (envHd ρ4).2.2.2.1 (cVal (envTl (envTl (envTl (envTl ρ4))))).1.1 = some v)
+          (fun _ _ _ h => h.symm) ?_ ?_) <~ (Nat.zero_add B_fr).le
+        · paux_ret0 fun ρ4 hp4 _ => by
+            rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩; exact ⟨hp4.1.1.1.2.1, fun _ _ _ _ hs => nomatch hs⟩
         · let Γ5 : List (Ty SrcS) := rsvT :: vpT :: .opt vpT :: step1ResT :: tupT :: Γ
-          let fsInnerT : Ty SrcS := .prod rsvT (.prod .nat (.base .msg))
-          let fsResT : Ty SrcS := .prod (.opt (.opt fsInnerT)) hsT
           let v4 : Var Γ5 tupT := .succ (.succ (.succ (.succ .zero)))
           let P5 : Env (mapCtx M.fSort auxT Γ5) → Prop := fun ρ5 =>
-            let ρ4 := envTl ρ5
-            let ρ3 := envTl ρ4
-            let ρ2 := envTl ρ3
-            let ρ1 := envTl ρ2
+            let ρ4 := envTl ρ5; let ρ3 := envTl ρ4; let ρ2 := envTl ρ3; let ρ1 := envTl ρ2
             ((((((P (envTl ρ1) ∧ HsPre (envHd ρ1).1 ∧
               GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (envHd ρ1).2.1 ∧
               True ∧ ((envHd ρ1).2.2.2.1 = sVal (envTl ρ1) ∧ VpPre (envHd ρ1).2.2.2.1) ∧
@@ -961,123 +820,63 @@ theorem vRecvC_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (atomic
               envHd ρ3 = some (envHd ρ4)) ∧
               (envHd ρ4).2.2.2.1 (cVal (envTl ρ1)).1.1 = some (envHd ρ5))
           have hFs := hHk.fsRecv_ok (Γ' := Γ5) (.snd (.var (.succ (.succ (.succ .zero))))) (.fst (.snd (.var v4)))
-            (.fst (.snd (.snd (.var v4))))
-            (.fst (.fst (.fst (.snd (.snd (.snd (.snd (.var v4))))))))
-            (.var .zero)
-            (.fst (.fst (.snd (.snd (.snd (.snd (.var v4)))))))
-            (.snd (.fst (.snd (.snd (.snd (.snd (.var v4)))))))
-            (.snd (.snd (.snd (.snd (.snd (.var v4))))))
-            (P := P5)
-            (s1Val := fun ρ5 => envHd (envTl ρ5))
+            (.fst (.snd (.snd (.var v4)))) (.fst (.fst (.fst (.snd (.snd (.snd (.snd (.var v4))))))))
+            (.var .zero) (.fst (.fst (.snd (.snd (.snd (.snd (.var v4)))))))
+            (.snd (.fst (.snd (.snd (.snd (.snd (.var v4))))))) (.snd (.snd (.snd (.snd (.snd (.var v4))))))
+            (P := P5) (s1Val := fun ρ5 => envHd (envTl ρ5))
             (cVal := fun ρ5 => cVal (envTl (envTl (envTl (envTl (envTl ρ5))))))
-            (fun ρ5 hp5 => by
-              rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, ρ⟩⟩⟩⟩⟩
-              exact haux ρ hp5.1.1.1.1.1.1)
-            (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-              (fun ρ5 hp5 _ => by
-                rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩
-                exact hp5.1.1.1.2.1))
-            (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-              (fun ρ5 hp5 _ => by
-                rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩
-                exact hp5.1.1.1.1.1.2.2.1))
-            (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial) (fun _ _ _ => trivial))
-            (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-              (fun ρ5 hp5 _ => by
-                rcases ρ5 with _ | ⟨v, _ | ⟨s1, _ | ⟨si, _ | ⟨st1, _ | ⟨tup, ρ⟩⟩⟩⟩⟩
-                dsimp only [P5] at hp5
-                simp only [envHd_cons, envTl_cons] at hp5 ⊢
-                dsimp [compilePureAuxExpr, v4, mapVarAux, Expr.eval, Env.get]
-                have hstEq : st1.1 = some (some s1) := hp5.1.1.2.trans (congrArg some hp5.1.2)
-                have hs1Ok := hp5.1.1.1.2.2 s1 hstEq
-                exact ⟨congrArg (fun x => x.1.1) hp5.1.1.1.1.1.2.2.2.2.2.1.1,
-                  (congrArg (fun x => x.1.1) hp5.1.1.1.1.1.2.2.2.2.2.1.1).trans_le
-                    (hs1Ok.2 (hp5.1.1.1.1.2 trivial))⟩))
-            (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-              (fun ρ5 hp5 _ => by rcases ρ5 with _ | ⟨_, _⟩; exact hp5.2))
-            (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-              (fun ρ5 hp5 _ => by
-                rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨tup, ρ⟩⟩⟩⟩⟩
-                dsimp only [P5] at hp5
-                simp only [envHd_cons, envTl_cons] at hp5 ⊢
-                dsimp [compilePureAuxExpr, v4, mapVarAux, Expr.eval, Env.get]
-                exact congrArg Prod.fst hp5.1.1.1.1.1.2.2.2.2.2.1.1))
-            (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-              (fun ρ5 hp5 _ => by
-                rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨tup, ρ⟩⟩⟩⟩⟩
-                dsimp only [P5] at hp5
-                simp only [envHd_cons, envTl_cons] at hp5 ⊢
-                dsimp [compilePureAuxExpr, v4, mapVarAux, Expr.eval, Env.get]
-                exact congrArg Prod.snd hp5.1.1.1.1.1.2.2.2.2.2.1.1))
-            (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-              (fun ρ5 hp5 _ => by
-                rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨tup, ρ⟩⟩⟩⟩⟩
-                dsimp only [P5] at hp5
-                simp only [envHd_cons, envTl_cons] at hp5 ⊢
-                dsimp [compilePureAuxExpr, v4, mapVarAux, Expr.eval, Env.get]
-                exact hp5.1.1.1.1.1.2.2.2.2.2.2))
+            (fun ρ5 hp5 => by rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, ρ⟩⟩⟩⟩⟩; exact haux ρ hp5.1.1.1.1.1.1)
+            (pureAux_noOp0 M fun ρ5 hp5 _ => by rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩; exact hp5.1.1.1.2.1)
+            (pureAux_noOp0 M fun ρ5 hp5 _ => by rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩; exact hp5.1.1.1.1.1.2.2.1)
+            (pureAux_noOp0 M fun _ _ _ => trivial)
+            (pureAux_noOp0 M fun ρ5 hp5 _ => by
+              rcases ρ5 with _ | ⟨v, _ | ⟨s1, _ | ⟨si, _ | ⟨st1, _ | ⟨tup, ρ⟩⟩⟩⟩⟩
+              dsimp only [P5] at hp5; simp only [envHd_cons, envTl_cons] at hp5 ⊢
+              have hs1Ok := hp5.1.1.1.2.2 s1 (hp5.1.1.2.trans (congrArg some hp5.1.2))
+              exact ⟨congrArg (fun x => x.1.1) hp5.1.1.1.1.1.2.2.2.2.2.1.1,
+                (congrArg (fun x => x.1.1) hp5.1.1.1.1.1.2.2.2.2.2.1.1).trans_le (hs1Ok.2 (hp5.1.1.1.1.2 trivial))⟩)
+            (pureAux_noOp0 M fun ρ5 hp5 _ => by rcases ρ5 with _ | ⟨_, _⟩; exact hp5.2)
+            (pureAux_noOp0 M fun ρ5 hp5 _ => by
+              rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨tup, ρ⟩⟩⟩⟩⟩
+              exact congrArg Prod.fst hp5.1.1.1.1.1.2.2.2.2.2.1.1)
+            (pureAux_noOp0 M fun ρ5 hp5 _ => by
+              rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨tup, ρ⟩⟩⟩⟩⟩
+              exact congrArg Prod.snd hp5.1.1.1.1.1.2.2.2.2.2.1.1)
+            (pureAux_noOp0 M fun ρ5 hp5 _ => by
+              rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨tup, ρ⟩⟩⟩⟩⟩; exact hp5.1.1.1.1.1.2.2.2.2.2.2)
             (fun ρ5 hp5 => by
               rcases ρ5 with _ | ⟨v, _ | ⟨s1, _ | ⟨si, _ | ⟨st1, _ | ⟨tup, ρ⟩⟩⟩⟩⟩
-              dsimp only [P5] at hp5
-              simp only [envHd_cons, envTl_cons] at hp5
-              have hstEq : st1.1 = some (some s1) := hp5.1.1.2.trans (congrArg some hp5.1.2)
-              have hs1Ok := hp5.1.1.1.2.2 s1 hstEq
+              dsimp only [P5] at hp5; simp only [envHd_cons, envTl_cons] at hp5
+              have hs1Ok := hp5.1.1.1.2.2 s1 (hp5.1.1.2.trans (congrArg some hp5.1.2))
               exact ⟨hs1Ok.1, hp5.1.1.1.1.1.2.2.2.2.2.1.1 ▸ hp5.1.1.1.1.1.2.2.2.2.2.1.2,
                 hs1Ok.2 (hp5.1.1.1.1.2 trivial)⟩)
-          refine (pureAux_bind M (Bc := B_fr) (Bk := 0) hFs ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.add_zero B_fr).le
-          refine (pureAux_caseOptC M (Γ := fsResT :: Γ5) (a := .opt fsInnerT) (Be := 0) (Bbody := 0)
-            (pureAux_of_noOps M (.fst (.var .zero) : Expr SrcOO (fsResT :: Γ5) (.opt (.opt fsInnerT)))
-              (Q := fun ρ6 y => y = (envHd ρ6).1)
-              trivial (fun _ _ _ => trivial) (fun ρ6 _ _ => by cases ρ6; rfl))
-            (Qa := fun ρ6 resI => (envHd ρ6).1 = some resI)
-            (fun _ _ _ h => h.symm) ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) le_rfl
-          · exact pureAux_ret_noOps M (by dsimp [ExprOps]; repeat constructor)
-              (fun _ _ _ => by dsimp [compilePureAuxExpr, exprFitsW]; trivial)
-              (fun ρ6 hp6 _ => by
-                rcases ρ6 with _ | ⟨_, _⟩
-                exact ⟨hp6.1.2.1, fun _ _ _ _ hs => nomatch hs⟩)
-          · refine (pureAux_caseOptC M (Γ := .opt fsInnerT :: fsResT :: Γ5) (a := fsInnerT) (Be := 0) (Bbody := 0)
-              (pureAux_of_noOps M (.var .zero : Expr SrcOO (.opt fsInnerT :: fsResT :: Γ5) (.opt fsInnerT))
-                (Q := fun ρ7 y => y = envHd ρ7)
-                trivial (fun _ _ _ => trivial) (fun ρ7 _ _ => by cases ρ7; rfl))
-              (Qa := fun ρ7 outTup => envHd ρ7 = some outTup)
-              (fun _ _ _ h => h.symm) ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) le_rfl
-            · exact pureAux_ret_noOps M (by dsimp [ExprOps]; repeat constructor)
-                (fun _ _ _ => by dsimp [compilePureAuxExpr, exprFitsW]; trivial)
-                (fun ρ7 hp7 _ => by
-                  rcases ρ7 with _ | ⟨_, _ | ⟨_, _⟩⟩
-                  exact ⟨hp7.1.1.2.1, fun _ _ _ _ hs => nomatch hs⟩)
-            · exact pureAux_ret_noOps M (Γ := fsInnerT :: .opt fsInnerT :: fsResT :: Γ5)
-                (by dsimp [vpSetVR, vpMk, vpId, vpRoot, vpVS, vpVR, vpΓ, vpTcur, vpTcurNat, ExprOps]
-                    repeat constructor)
-                (fun _ _ _ => by
-                  dsimp [compilePureAuxExpr, vpSetVR, vpMk, vpId, vpRoot, vpVS, vpVR, vpΓ,
-                    vpTcur, vpTcurNat, exprFitsW]
-                  repeat constructor)
-                (fun ρ8 hp8 _ => by
-                  rcases ρ8 with _ | ⟨⟨v', idx, mOut⟩, _ | ⟨resI, _ | ⟨resF, _ | ⟨v, _ |
-                    ⟨s1, _ | ⟨si, _ | ⟨st1, _ | ⟨tup, ρ⟩⟩⟩⟩⟩⟩⟩⟩
-                  dsimp only [P5] at hp8
-                  simp only [envHd_cons, envTl_cons] at hp8
-                  simp only [compilePureAuxExpr, Expr.v0, Expr.v2, Expr.v4, Expr.v7,
-                    mapVarAux_zero, mapVarAux_succ, vpSetVR, vpMk,
-                    vpId, vpRoot, vpVS, vpVR, vpΓ, vpTcur, vpTcurNat, Expr.eval,
-                    Env.get_cons_zero, Env.get_cons_succ]
-                  refine ⟨hp8.1.1.2.1, fun s2 t' i' m' hs2 => ?_⟩
-                  have heq := Option.some.inj (Option.some.inj hs2)
-                  rcases Prod.mk.inj heq with ⟨hs2Eq, hrest⟩
-                  rcases Prod.mk.inj hrest with ⟨htEq, hrest2⟩
-                  rcases Prod.mk.inj hrest2 with ⟨hiEq, hmEq⟩
-                  subst hs2Eq; subst htEq; subst hiEq; subst hmEq
-                  have hresEq : resF.1 = some (some (v', idx, mOut)) := hp8.1.2.trans (congrArg some hp8.2)
-                  have hsEq : tup.2.2.2.1 = sVal ρ := hp8.1.1.1.1.1.1.1.1.2.2.2.2.1.1
-                  have hsPre : VpPre tup.2.2.2.1 := hp8.1.1.1.1.1.1.1.1.2.2.2.2.1.2
-                  have hcEq : tup.2.2.2.2.1 = cVal ρ := hp8.1.1.1.1.1.1.1.1.2.2.2.2.2.1.1
-                  have htLe : (cVal ρ).1.1 ≤ epCap :=
-                    (hp8.1.1.1.1.1.1.1.2 trivial).trans (hsEq ▸ hHk.tcur_succ_le _ hsPre)
-                  have hfOut := hp8.1.1.2.2 v' idx mOut hresEq
-                  simp only [hcEq]
-                  exact ⟨rfl, htLe, hfOut.1, hfOut.2.2, hfOut.2.1⟩)
+          refine (pureAux_bind M (Bc := B_fr) (Bk := 0) hFs ?_) <~ (Nat.add_zero B_fr).le
+          refine pureAux_caseOpt_fst0 M ?_ ?_
+          · paux_ret0 fun ρ6 hp6 _ => by rcases ρ6 with _ | ⟨_, _⟩; exact ⟨hp6.1.2.1, fun _ _ _ _ hs => nomatch hs⟩
+          · refine pureAux_caseOpt_v0 M ?_ ?_
+            · paux_ret0 fun ρ7 hp7 _ => by rcases ρ7 with _ | ⟨_, _ | ⟨_, _⟩⟩; exact ⟨hp7.1.1.2.1, fun _ _ _ _ hs => nomatch hs⟩
+            · refine pureAux_ret_noOps M (e := (.pair (.some (.some (.pair (vpSetVR .v4 (.tset (vpVR .v4)
+                  (.fst (.fst (.fst (.snd (.snd (.snd (.snd .v7))))))) (.some (.fst .v0))))
+                (.pair (.fst (.fst (.fst (.snd (.snd (.snd (.snd .v7))))))) (.pair (.fst (.snd .v0)) (.snd (.snd .v0))))))) (.snd .v2))) ?_ ?_ ?_
+              · dsimp [vpSetVR, vpMk, vpId, vpRoot, vpVS, vpVR, vpΓ, vpTcur, vpTcurNat, ExprOps]; repeat constructor
+              · exact fun _ _ _ => by
+                  dsimp [compilePureAuxExpr, vpSetVR, vpMk, vpId, vpRoot, vpVS, vpVR, vpΓ, vpTcur, vpTcurNat, exprFitsW]
+                  repeat constructor
+              · intro ρ8 hp8 _
+                rcases ρ8 with _ | ⟨⟨v', idx, mOut⟩, _ | ⟨resI, _ | ⟨resF, _ | ⟨v, _ | ⟨s1, _ | ⟨si, _ | ⟨st1, _ | ⟨tup, ρ⟩⟩⟩⟩⟩⟩⟩⟩
+                dsimp only [P5] at hp8; simp only [envHd_cons, envTl_cons] at hp8
+                simp only [compilePureAuxExpr, Expr.v0, Expr.v2, Expr.v4, Expr.v7, mapVarAux,
+                  vpSetVR, vpMk, vpId, vpRoot, vpVS, vpVR, vpΓ, vpTcur, vpTcurNat, Expr.eval,
+                  Env.get_cons_zero, Env.get_cons_succ]
+                refine ⟨hp8.1.1.2.1, fun s2 t' i' m' hs2 => ?_⟩
+                rcases Prod.mk.inj (Option.some.inj (Option.some.inj hs2)) with ⟨rfl, hrest⟩
+                rcases Prod.mk.inj hrest with ⟨rfl, hrest2⟩; rcases Prod.mk.inj hrest2 with ⟨rfl, rfl⟩
+                have htLe : (cVal ρ).1.1 ≤ epCap :=
+                  (hp8.1.1.1.1.1.1.1.2 trivial).trans (hp8.1.1.1.1.1.1.1.1.2.2.2.2.1.1 ▸
+                    hHk.tcur_succ_le _ hp8.1.1.1.1.1.1.1.1.2.2.2.2.1.2)
+                have hfOut := hp8.1.1.2.2 v' idx mOut (hp8.1.2.trans (congrArg some hp8.2))
+                simp only [hp8.1.1.1.1.1.1.1.1.2.2.2.2.2.1.1]
+                exact ⟨rfl, htLe, hfOut.1, hfOut.2.2, hfOut.2.1⟩
 
 theorem commitEC_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (atomicSig ℓ Pt)}
     (M : PureAuxBundle SrcS (atomicSig ℓ Pt) SrcOO (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
@@ -1086,19 +885,14 @@ theorem commitEC_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (atom
     (L : ℕ) (hL : Fits w L) (hL1 : Fits w (L + 1)) {epCap idxCap maxAccCap used : ℕ}
     {AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK} {B_sr B_fr B_cm : ℕ}
     (hHk : RecvHooksStepSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M hk
-      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK
-      B_sr B_fr B_cm)
+      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK B_sr B_fr B_cm)
     {Γ : List (Ty SrcS)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
     (haux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ)))
-    (es : Expr SrcOO Γ (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT) hsT))
-    (s : Expr SrcOO Γ (cGsTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)))
-    (p : Expr SrcOO Γ .bool) (old new : Expr SrcOO Γ (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-      γvT svT ssvT rsvT))
-    (pos : Expr SrcOO Γ posTy) {esVal : Env (mapCtx M.fSort auxT Γ) →
-      (mapTy M.fSort (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-        γvT svT ssvT rsvT) hsT)).denote}
-    {sVal : Env (mapCtx M.fSort auxT Γ) →
-      (mapTy M.fSort (cGsTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT))).denote}
+    (es : Expr SrcOO Γ (esTy (vpT' γvT svT ssvT rsvT) hsT))
+    (s : Expr SrcOO Γ (cGsTy (vpT' γvT svT ssvT rsvT))) (p : Expr SrcOO Γ .bool)
+    (old new : Expr SrcOO Γ (vpT' γvT svT ssvT rsvT)) (pos : Expr SrcOO Γ posTy)
+    {esVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (esTy (vpT' γvT svT ssvT rsvT) hsT)).denote}
+    {sVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (cGsTy (vpT' γvT svT ssvT rsvT))).denote}
     (hesNo : ExprOps (fun _ => False) es) (hsNo : ExprOps (fun _ => False) s) (hpNo : ExprOps (fun _ => False) p)
     (holdNo : ExprOps (fun _ => False) old) (hnewNo : ExprOps (fun _ => False) new)
     (hposNo : ExprOps (fun _ => False) pos)
@@ -1117,8 +911,7 @@ theorem commitEC_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (atom
       VpPost ((compilePureAuxExpr M new).eval ρ) ∧
       ((compilePureAuxExpr M pos).eval ρ).2.1 ≤ epCap ∧
       ((compilePureAuxExpr M pos).eval ρ).2.2 ≤ maxAccCap) :
-    SessOK w enc A Wd P
-      (liftReC C K Dh encPt encT decT lam I hw0 (compilePureAuxComp M (commitEC hk L es s p old new pos)))
+    SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (commitEC hk L es s p old new pos)))
       (fun ρ res =>
         res.2.1 = (esVal ρ).1 ∧ HsPost res.2.2.1 ∧
         (res.1 = none ∧ res.2.2.2 = true ∨ ∃ s_acc, res.1 = some s_acc ∧ res.2.2.2 = (esVal ρ).2.2 ∧
@@ -1126,35 +919,26 @@ theorem commitEC_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (atom
            GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK s_acc))
       B_cm := by
   have hVpPrePost : ∀ v, VpPre v → VpPost v := fun v hv => hHk.vp_mid_post v (hHk.vp_pre_mid v hv)
-  let vpT := @vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT
+  let vpT := vpT' γvT svT ssvT rsvT
   let tupT : Ty SrcS := .prod (esTy vpT hsT) (.prod (cGsTy vpT) (.prod .bool (.prod vpT vpT)))
   dsimp only [commitEC]
-  let cmResT : Ty SrcS := .prod (.opt vpT) hsT
   refine (pureAux_bind M (Bc := 0) (Bk := B_cm)
     (Qa := fun ρ (tup : (mapTy M.fSort tupT).denote) =>
       tup.1 = esVal ρ ∧ HsPost (esVal ρ).2.1 ∧
       GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal ρ).1 ∧
       GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK tup.2.1 ∧
-      tup.2.1.2.2.1 = (sVal ρ).2.2.1 ∧
-      VpPre tup.2.2.2.1 ∧ VpPost tup.2.2.2.2)
+      tup.2.1.2.2.1 = (sVal ρ).2.2.1 ∧ VpPre tup.2.2.2.1 ∧ VpPost tup.2.2.2.2)
     (pureAux_ret M (pureAux_of_noOps M (.pair es (.pair (cAcceptE L s p new pos) (.pair p (.pair old new))))
       ⟨hesNo, exprOps_false_cAcceptE L hsNo hpNo hnewNo hposNo, hpNo, holdNo, hnewNo⟩
-      (fun ρ hp hρ =>
-        ⟨hesFit ρ hp hρ, exprFitsW_cAcceptE M L hL hL1 s p new pos ρ
-            (hsFit ρ hp hρ) (hpFit ρ hp hρ) (hnewFit ρ hp hρ) (hposFit ρ hp hρ),
-          hpFit ρ hp hρ, holdFit ρ hp hρ, hnewFit ρ hp hρ⟩)
+      (fun ρ hp hρ => ⟨hesFit ρ hp hρ, exprFitsW_cAcceptE M L hL hL1 s p new pos ρ
+        (hsFit ρ hp hρ) (hpFit ρ hp hρ) (hnewFit ρ hp hρ) (hposFit ρ hp hρ),
+        hpFit ρ hp hρ, holdFit ρ hp hρ, hnewFit ρ hp hρ⟩)
       (fun ρ hp hρ => by
         obtain ⟨hesE, hsE, hHs, hGsEs, hGsS, hOld, hNew, hpEp, hpIdx⟩ := hPre ρ hp hρ
-        have hGsPost : GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK ((compilePureAuxExpr M s).eval ρ) :=
-          hsE ▸ hGsS.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost
-        have hGsAcc : GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK
-            ((compilePureAuxExpr M (cAcceptE L s p new pos)).eval ρ) :=
-          gsOK_cAcceptE M L s p new pos ρ hGsPost hNew hpEp hpIdx
-        have hWinAcc : ((compilePureAuxExpr M (cAcceptE L s p new pos)).eval ρ).2.2.1 = (sVal ρ).2.2.1 := by
-          dsimp [cAcceptE, cDeleteE, cGsMk, cGsWin, compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get]
-          exact congrArg (fun g => g.2.2.1) hsE
-        exact ⟨hesE, hHs, hGsEs, hGsAcc, hWinAcc, hOld, hNew⟩)))
-    ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.zero_add B_cm).le
+        exact ⟨hesE, hHs, hGsEs, gsOK_cAcceptE M L s p new pos ρ
+          (hsE ▸ hGsS.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost) hNew hpEp hpIdx,
+          congrArg (fun g => g.2.2.1) hsE, hOld, hNew⟩)))
+    ?_) <~ (Nat.zero_add B_cm).le
   have hCm := hHk.commit_ok (Γ' := tupT :: Γ) (esH (.fst .v0)) (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))
     (.fst (.snd (.snd (.snd .v0)))) (.snd (.snd (.snd (.snd .v0))))
     (P := fun ρ' : Env (mapCtx M.fSort auxT (tupT :: Γ)) =>
@@ -1162,65 +946,38 @@ theorem commitEC_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (atom
       ((envHd ρ').1 = esVal (envTl ρ') ∧ HsPost (esVal (envTl ρ')).2.1 ∧
        GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal (envTl ρ')).1 ∧
        GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK (envHd ρ').2.1 ∧
-       (envHd ρ').2.1.2.2.1 = (sVal (envTl ρ')).2.2.1 ∧
-       VpPre (envHd ρ').2.2.2.1 ∧ VpPost (envHd ρ').2.2.2.2))
+       (envHd ρ').2.1.2.2.1 = (sVal (envTl ρ')).2.2.1 ∧ VpPre (envHd ρ').2.2.2.1 ∧ VpPost (envHd ρ').2.2.2.2))
     (fun ρ' hp' => by rcases ρ' with _ | ⟨_, ρ⟩; exact haux ρ hp'.1)
-    (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial) (fun ρ' hp' _ => by
-        rcases ρ' with _ | ⟨tup, ρ⟩
-        simp only [envHd_cons, envTl_cons] at hp'
-        dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, esH, Expr.eval, Env.get]
-        rw [hp'.2.1]; exact hp'.2.2.1))
-    (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial) (fun ρ' hp' _ => by
-        rcases ρ' with _ | ⟨_, _⟩
-        dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get]
-        exact hp'.2.2.2.2.1))
-    (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial) (fun _ _ _ => trivial))
-    (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial) (fun ρ' hp' _ => by
-        rcases ρ' with _ | ⟨_, _⟩
-        dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get]
-        exact hp'.2.2.2.2.2.2.1))
-    (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial) (fun ρ' hp' _ => by
-        rcases ρ' with _ | ⟨_, _⟩
-        dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get]
-        exact hp'.2.2.2.2.2.2.2))
-  refine (pureAux_bind M (Bc := B_cm) (Bk := 0) hCm ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.add_zero B_cm).le
-  refine (pureAux_caseOptC M (Γ := cmResT :: tupT :: Γ) (a := vpT) (Be := 0) (Bbody := 0)
-    (pureAux_of_noOps M (.fst (.var .zero) : Expr SrcOO (cmResT :: tupT :: Γ) (.opt vpT))
-      (Q := fun ρ2 y => y = (envHd ρ2).1)
-      trivial (fun _ _ _ => trivial) (fun ρ2 _ _ => by cases ρ2; rfl))
-    (Qa := fun ρ2 new' => (envHd ρ2).1 = some new')
-    (fun _ _ _ h => h.symm) ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) le_rfl
-  · exact pureAux_ret_noOps M
-      (by dsimp [esMk, esG, ExprOps]; repeat constructor)
+    (pureAux_noOp0 M fun ρ' hp' _ => by
+      rcases ρ' with _ | ⟨tup, ρ⟩; simp only [envHd_cons, envTl_cons] at hp'
+      dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, esH, Expr.eval, Env.get]; rw [hp'.2.1]; exact hp'.2.2.1)
+    (pureAux_noOp0 M fun ρ' hp' _ => by rcases ρ' with _ | ⟨_, _⟩; exact hp'.2.2.2.2.1)
+    (pureAux_noOp0 M fun _ _ _ => trivial)
+    (pureAux_noOp0 M fun ρ' hp' _ => by rcases ρ' with _ | ⟨_, _⟩; exact hp'.2.2.2.2.2.2.1)
+    (pureAux_noOp0 M fun ρ' hp' _ => by rcases ρ' with _ | ⟨_, _⟩; exact hp'.2.2.2.2.2.2.2)
+  refine (pureAux_bind M (Bc := B_cm) (Bk := 0) hCm ?_) <~ (Nat.add_zero B_cm).le
+  refine pureAux_caseOpt_fst0 M ?_ ?_
+  · exact pureAux_ret_noOps M (by dsimp [esMk, esG, ExprOps]; repeat constructor)
       (fun _ _ _ => by dsimp [compilePureAuxExpr, esMk, esG, exprFitsW]; trivial)
       (fun ρ2 hp2 _ => by
-        rcases ρ2 with _ | ⟨resC, _ | ⟨tup, ρ⟩⟩
-        simp only [envHd_cons, envTl_cons] at hp2
+        rcases ρ2 with _ | ⟨resC, _ | ⟨tup, ρ⟩⟩; simp only [envHd_cons, envTl_cons] at hp2
         dsimp [compilePureAuxExpr, Expr.v0, Expr.v1, mapVarAux, esMk, esG, Expr.eval, Env.get]
         exact ⟨congrArg Prod.fst hp2.1.1.2.1, hp2.1.2.1, Or.inl ⟨rfl, rfl⟩⟩)
-  · exact pureAux_ret_noOps M (Γ := vpT :: cmResT :: tupT :: Γ)
-      (by dsimp [cGsSetStP, cGsMk, pSet, cGsSt, cGsB, cGsWin, cGsEpoch, cGsIdx, cGsTL,
-            cGsTrans, cGsChall, cGsComp, cGsMaxAcc, cGsLeaks, cGsCorrs, esMk, esG, esAbort,
-            ExprOps]
-          repeat constructor)
-      (fun _ _ _ => by
-        dsimp [compilePureAuxExpr, Expr.v0, Expr.v1, Expr.v2, mapVarAux,
-          cGsSetStP, cGsMk, cGsSt, cGsB, cGsWin, cGsEpoch, cGsIdx,
-          cGsTL, cGsTrans, cGsChall, cGsComp, cGsMaxAcc, cGsLeaks, cGsCorrs,
-          esMk, esG, esAbort, exprFitsW]
-        exact ⟨⟨⟨trivial, trivial, trivial⟩, exprFitsW_pSet trivial trivial trivial,
-          by repeat constructor⟩, by repeat constructor⟩)
-      (fun ρ3 hp3 _ => by
-        rcases ρ3 with _ | ⟨new', _ | ⟨resC, _ | ⟨tup, ρ⟩⟩⟩
-        simp only [envHd_cons, envTl_cons] at hp3 ⊢
-        have hNewOk := hp3.1.2.2 new' hp3.2
-        have hGsSt := hp3.1.1.2.2.2.2.1.setStP tup.2.2.1 new' hNewOk
-        dsimp [compilePureAuxExpr, Expr.v0, Expr.v1, Expr.v2, mapVarAux, cGsSetStP, cGsMk, pSet,
-          cGsSt, cGsB, cGsWin, cGsEpoch, cGsIdx, cGsTL, cGsTrans, cGsChall, cGsComp, cGsMaxAcc,
-          cGsLeaks, cGsCorrs, esMk, esG, esAbort, Expr.eval, Env.get]
-        refine ⟨congrArg Prod.fst hp3.1.1.2.1, hp3.1.2.1, Or.inr ⟨_, rfl,
-          congrArg (fun x => x.2.2) hp3.1.1.2.1, hp3.1.1.2.2.2.2.2.1, hGsSt⟩⟩)
-
+  · refine pureAux_ret_noOps M (e := (.pair (.some (cGsSetStP (.fst (.snd .v2)) (.fst (.snd (.snd .v2))) .v0))
+        (esMk (esG (.fst .v2)) (.snd .v1) (esAbort (.fst .v2))))) ?_ ?_ ?_
+    · dsimp [cGsSetStP, cGsMk, pSet, cGsSt, cGsB, cGsWin, cGsEpoch, cGsIdx, cGsTL,
+        cGsTrans, cGsChall, cGsComp, cGsMaxAcc, cGsLeaks, cGsCorrs, esMk, esG, esAbort, ExprOps]; repeat constructor
+    · exact fun _ _ _ => by
+        dsimp [compilePureAuxExpr, Expr.v0, Expr.v1, Expr.v2, mapVarAux, cGsSetStP, cGsMk, cGsSt, cGsB, cGsWin,
+          cGsEpoch, cGsIdx, cGsTL, cGsTrans, cGsChall, cGsComp, cGsMaxAcc, cGsLeaks, cGsCorrs, esMk, esG, esAbort, exprFitsW]
+        exact ⟨⟨⟨trivial, trivial, trivial⟩, exprFitsW_pSet trivial trivial trivial, by repeat constructor⟩, by repeat constructor⟩
+    · intro ρ3 hp3 _
+      rcases ρ3 with _ | ⟨new', _ | ⟨resC, _ | ⟨tup, ρ⟩⟩⟩; simp only [envHd_cons, envTl_cons] at hp3 ⊢
+      have hGsSt := hp3.1.1.2.2.2.2.1.setStP tup.2.2.1 new' (hp3.1.2.2 new' hp3.2)
+      dsimp [compilePureAuxExpr, Expr.v0, Expr.v1, Expr.v2, mapVarAux, cGsSetStP, cGsMk, pSet, cGsSt, cGsB, cGsWin,
+        cGsEpoch, cGsIdx, cGsTL, cGsTrans, cGsChall, cGsComp, cGsMaxAcc, cGsLeaks, cGsCorrs, esMk, esG, esAbort, Expr.eval, Env.get]
+      exact ⟨congrArg Prod.fst hp3.1.1.2.1, hp3.1.2.1, Or.inr ⟨_, rfl,
+        congrArg (fun x => x.2.2) hp3.1.1.2.1, hp3.1.1.2.2.2.2.2.1, hGsSt⟩⟩
 
 /-- Lift a 1-point `RecvHooksSOK` (`HsOK → HsOK`) to a 2-point `RecvHooksStepSOK`. -/
 theorem RecvHooksSOK.toStep {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (atomicSig ℓ Pt)}
@@ -1229,11 +986,9 @@ theorem RecvHooksSOK.toStep {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (atomi
     {γvT svT ssvT rsvT hsT : Ty SrcS} {hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT}
     {epCap idxCap maxAccCap used : ℕ} {AuxOK VpPre VpMid VpPost HsOK RecOK HdrCtOK OutMsgOK} {B_sr B_fr B_cm : ℕ}
     (h : RecvHooksSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M hk
-      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsOK RecOK HdrCtOK OutMsgOK
-      B_sr B_fr B_cm) :
+      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsOK RecOK HdrCtOK OutMsgOK B_sr B_fr B_cm) :
     RecvHooksStepSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M hk
-      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsOK HsOK RecOK HdrCtOK OutMsgOK
-      B_sr B_fr B_cm where
+      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsOK HsOK RecOK HdrCtOK OutMsgOK B_sr B_fr B_cm where
   hs_mono _ hh := hh
   vp_pre_mid := h.vp_pre_mid
   vp_mid_post := h.vp_mid_post
@@ -1249,40 +1004,28 @@ theorem vRecvStep1C_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (atomic
     (M : PureAuxBundle SrcS (atomicSig ℓ Pt) SrcOO (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
       I₁ (withAtomicSmp I) auxT)
     {γvT svT ssvT rsvT hsT : Ty SrcS} (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT)
-    {epCap idxCap maxAccCap used : ℕ} {AuxOK : auxT.denote → Prop} {VpPre VpMid VpPost :
-      (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote → Prop}
+    {epCap idxCap maxAccCap used : ℕ} {AuxOK : auxT.denote → Prop}
+    {VpPre VpMid VpPost : (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote → Prop}
     {HsOK : (mapTy M.fSort hsT).denote → Prop}
-    {RecOK : (mapTy M.fSort (cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
-      (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS)
-      (M := Mty) (E := Ety))).denote → Prop}
-    {HdrCtOK : (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote → Prop}
+    {RecOK : (mapTy M.fSort cRecTy').denote → Prop}
+    {HdrCtOK : (mapTy M.fSort ckaHdrCtT').denote → Prop}
     {OutMsgOK : ℕ → ℕ → (mapTy M.fSort (.base .msg)).denote → Prop} {B_sr B_fr B_cm : ℕ}
     (hHk : RecvHooksSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M hk
-      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsOK RecOK HdrCtOK OutMsgOK
-      B_sr B_fr B_cm)
+      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsOK RecOK HdrCtOK OutMsgOK B_sr B_fr B_cm)
     (h1Fit : Fits w 1) (hEpFit : Fits w epCap) {Γ : List (Ty SrcS)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
     (haux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ))) (h : Expr SrcOO Γ hsT)
-    (ctx : Expr SrcOO Γ (cGsTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)))
-    (p : Expr SrcOO Γ .bool) (s : Expr SrcOO Γ (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-      γvT svT ssvT rsvT))
-    (c : Expr SrcOO Γ (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety))
-    {sVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-        γvT svT ssvT rsvT)).denote}
-    {cVal : Env (mapCtx M.fSort auxT Γ) →
-      (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote}
-    {Bh Bctx Bp Bs Bc : ℕ} (hh : SessOK w enc A Wd P
-      (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M h))
-      (fun _ hv => HsOK hv) Bh)
-    (hctx : SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M ctx))
+    (ctx : Expr SrcOO Γ (cGsTy (vpT' γvT svT ssvT rsvT))) (p : Expr SrcOO Γ .bool)
+    (s : Expr SrcOO Γ (vpT' γvT svT ssvT rsvT)) (c : Expr SrcOO Γ ckaHdrCtT')
+    {sVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote}
+    {cVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort ckaHdrCtT').denote}
+    {Bh Bctx Bp Bs Bc : ℕ}
+    (hh : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M h)) (fun _ hv => HsOK hv) Bh)
+    (hctx : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M ctx))
       (fun _ gv => GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK gv) Bctx)
-    (hp : SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M p))
-      (fun _ _ => True) Bp)
-    (hs : SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M s))
-      (fun ρ sv => sv = sVal ρ ∧ VpPre sv) Bs)
-    (hc : SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M c))
-      (fun ρ cv => cv = cVal ρ ∧ HdrCtOK cv) Bc) :
-    SessOK w enc A Wd P
-      (liftReC C K Dh encPt encT decT lam I hw0 (compilePureAuxComp M (vRecvStep1C hk h ctx p s c)))
+    (hp : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M p)) (fun _ _ => True) Bp)
+    (hs : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M s)) (fun ρ sv => sv = sVal ρ ∧ VpPre sv) Bs)
+    (hc : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M c)) (fun ρ cv => cv = cVal ρ ∧ HdrCtOK cv) Bc) :
+    SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (vRecvStep1C hk h ctx p s c)))
       (fun ρ res => HsOK res.2 ∧ ∀ s1, res.1 = some (some s1) →
         VpMid s1 ∧ ((cVal ρ).1.1 ≤ (sVal ρ).2.2.2.2.2.2 + 1 → (cVal ρ).1.1 ≤ s1.2.2.2.2.2.2))
       ((Bh + (Bctx + (Bp + (Bs + Bc)))) + B_sr) :=
@@ -1295,42 +1038,31 @@ theorem vRecvC_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (atomicSig �
     (M : PureAuxBundle SrcS (atomicSig ℓ Pt) SrcOO (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
       I₁ (withAtomicSmp I) auxT)
     {γvT svT ssvT rsvT hsT : Ty SrcS} (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT)
-    {epCap idxCap maxAccCap used : ℕ} {AuxOK : auxT.denote → Prop} {VpPre VpMid VpPost :
-      (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote → Prop}
+    {epCap idxCap maxAccCap used : ℕ} {AuxOK : auxT.denote → Prop}
+    {VpPre VpMid VpPost : (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote → Prop}
     {HsOK : (mapTy M.fSort hsT).denote → Prop}
-    {RecOK : (mapTy M.fSort (cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
-      (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS)
-      (M := Mty) (E := Ety))).denote → Prop}
-    {HdrCtOK : (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote → Prop}
+    {RecOK : (mapTy M.fSort cRecTy').denote → Prop}
+    {HdrCtOK : (mapTy M.fSort ckaHdrCtT').denote → Prop}
     {OutMsgOK : ℕ → ℕ → (mapTy M.fSort (.base .msg)).denote → Prop} {B_sr B_fr B_cm : ℕ}
     (hHk : RecvHooksSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M hk
-      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsOK RecOK HdrCtOK OutMsgOK
-      B_sr B_fr B_cm)
+      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsOK RecOK HdrCtOK OutMsgOK B_sr B_fr B_cm)
     (h2Fit : Fits w 2) (hEpFit : Fits w epCap) {Γ : List (Ty SrcS)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
     (haux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ))) (h : Expr SrcOO Γ hsT)
-    (ctx : Expr SrcOO Γ (cGsTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)))
-    (p : Expr SrcOO Γ .bool) (s : Expr SrcOO Γ (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-      γvT svT ssvT rsvT))
-    (c : Expr SrcOO Γ (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety))
-    (rec_ : Expr SrcOO Γ (.opt cRecTy)) {sVal : Env (mapCtx M.fSort auxT Γ) →
-      (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote}
-    {cVal : Env (mapCtx M.fSort auxT Γ) →
-      (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote}
-    {Bh Bctx Bp Bs Bc Brec : ℕ} (hh : SessOK w enc A Wd P
-      (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M h))
-      (fun _ hv => HsOK hv) Bh)
-    (hctx : SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M ctx))
+    (ctx : Expr SrcOO Γ (cGsTy (vpT' γvT svT ssvT rsvT))) (p : Expr SrcOO Γ .bool)
+    (s : Expr SrcOO Γ (vpT' γvT svT ssvT rsvT)) (c : Expr SrcOO Γ ckaHdrCtT')
+    (rec_ : Expr SrcOO Γ (.opt cRecTy))
+    {sVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote}
+    {cVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort ckaHdrCtT').denote}
+    {Bh Bctx Bp Bs Bc Brec : ℕ}
+    (hh : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M h)) (fun _ hv => HsOK hv) Bh)
+    (hctx : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M ctx))
       (fun _ gv => GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK gv) Bctx)
-    (hp : SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M p))
-      (fun _ _ => True) Bp)
-    (hs : SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M s))
-      (fun ρ sv => sv = sVal ρ ∧ VpPre sv) Bs)
-    (hc : SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M c))
-      (fun ρ cv => cv = cVal ρ ∧ HdrCtOK cv) Bc)
-    (hrec : SessOK w enc A Wd P (liftReE C K Dh encPt encT decT lam I hw0 (compilePureAuxExpr M rec_))
+    (hp : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M p)) (fun _ _ => True) Bp)
+    (hs : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M s)) (fun ρ sv => sv = sVal ρ ∧ VpPre sv) Bs)
+    (hc : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M c)) (fun ρ cv => cv = cVal ρ ∧ HdrCtOK cv) Bc)
+    (hrec : SessOK w enc A Wd P (lRE0 (compilePureAuxExpr M rec_))
       (fun _ rv => ∀ r, rv = some r → r.1.2.1 ≤ epCap ∧ r.1.2.2 ≤ maxAccCap ∧ RecOK r) Brec) :
-    SessOK w enc A Wd P
-      (liftReC C K Dh encPt encT decT lam I hw0 (compilePureAuxComp M (vRecvC hk h ctx p s c rec_)))
+    SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (vRecvC hk h ctx p s c rec_)))
       (fun ρ res => HsOK res.2 ∧ ∀ s2 t' i' m', res.1 = some (some (s2, t', i', m')) →
         t' = (cVal ρ).1.1 ∧ t' ≤ epCap ∧ i' ≤ maxAccCap ∧ VpPost s2 ∧ OutMsgOK t' i' m')
       ((Bh + (Bctx + (Bp + (Bs + (Bc + Brec))))) + (B_sr + B_fr)) :=
@@ -1343,28 +1075,20 @@ theorem commitEC_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (atomicSig
       I₁ (withAtomicSmp I) auxT)
     {γvT svT ssvT rsvT hsT : Ty SrcS} (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT)
     (L : ℕ) (hL : Fits w L) (hL1 : Fits w (L + 1)) {epCap idxCap maxAccCap used : ℕ} {AuxOK : auxT.denote → Prop}
-    {VpPre VpMid VpPost : (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-        γvT svT ssvT rsvT)).denote → Prop}
+    {VpPre VpMid VpPost : (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote → Prop}
     {HsOK : (mapTy M.fSort hsT).denote → Prop}
-    {RecOK : (mapTy M.fSort (cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
-      (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS)
-      (M := Mty) (E := Ety))).denote → Prop}
-    {HdrCtOK : (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote → Prop}
+    {RecOK : (mapTy M.fSort cRecTy').denote → Prop}
+    {HdrCtOK : (mapTy M.fSort ckaHdrCtT').denote → Prop}
     {OutMsgOK : ℕ → ℕ → (mapTy M.fSort (.base .msg)).denote → Prop} {B_sr B_fr B_cm : ℕ}
     (hHk : RecvHooksSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M hk
-      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsOK RecOK HdrCtOK OutMsgOK
-      B_sr B_fr B_cm)
+      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsOK RecOK HdrCtOK OutMsgOK B_sr B_fr B_cm)
     {Γ : List (Ty SrcS)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
     (haux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ)))
-    (es : Expr SrcOO Γ (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT) hsT))
-    (s : Expr SrcOO Γ (cGsTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)))
-    (p : Expr SrcOO Γ .bool) (old new : Expr SrcOO Γ (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-      γvT svT ssvT rsvT))
-    (pos : Expr SrcOO Γ posTy) {esVal : Env (mapCtx M.fSort auxT Γ) →
-      (mapTy M.fSort (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-        γvT svT ssvT rsvT) hsT)).denote}
-    {sVal : Env (mapCtx M.fSort auxT Γ) →
-      (mapTy M.fSort (cGsTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT))).denote}
+    (es : Expr SrcOO Γ (esTy (vpT' γvT svT ssvT rsvT) hsT))
+    (s : Expr SrcOO Γ (cGsTy (vpT' γvT svT ssvT rsvT))) (p : Expr SrcOO Γ .bool)
+    (old new : Expr SrcOO Γ (vpT' γvT svT ssvT rsvT)) (pos : Expr SrcOO Γ posTy)
+    {esVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (esTy (vpT' γvT svT ssvT rsvT) hsT)).denote}
+    {sVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (cGsTy (vpT' γvT svT ssvT rsvT))).denote}
     (hesNo : ExprOps (fun _ => False) es) (hsNo : ExprOps (fun _ => False) s) (hpNo : ExprOps (fun _ => False) p)
     (holdNo : ExprOps (fun _ => False) old) (hnewNo : ExprOps (fun _ => False) new)
     (hposNo : ExprOps (fun _ => False) pos)
@@ -1383,8 +1107,7 @@ theorem commitEC_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (atomicSig
       VpPost ((compilePureAuxExpr M new).eval ρ) ∧
       ((compilePureAuxExpr M pos).eval ρ).2.1 ≤ epCap ∧
       ((compilePureAuxExpr M pos).eval ρ).2.2 ≤ maxAccCap) :
-    SessOK w enc A Wd P
-      (liftReC C K Dh encPt encT decT lam I hw0 (compilePureAuxComp M (commitEC hk L es s p old new pos)))
+    SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (commitEC hk L es s p old new pos)))
       (fun ρ res =>
         res.2.1 = (esVal ρ).1 ∧ HsOK res.2.2.1 ∧
         (res.1 = none ∧ res.2.2.2 = true ∨ ∃ s_acc, res.1 = some s_acc ∧ res.2.2.2 = (esVal ρ).2.2 ∧
@@ -1426,12 +1149,18 @@ variable {KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety : Type}
 
 local notation "lRE" => liftReE C K Dh encPt encT decT lam
 local notation "lRC" => liftReC C K Dh encPt encT decT lam
+local notation "lRE0" => liftReE C K Dh encPt encT decT lam I hw0
+local notation "lRC0" => liftReC C K Dh encPt encT decT lam I hw0
 local notation "aFig8Ops" => atomicFig8Ops ℓ Pt C Dh encPt encT lam
 local notation "sSig" => atomicSig ℓ Pt
-
 local notation "SrcS" => ckaSig KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
 local notation "SrcOO" => ckaOps ckaInitA ckaInitB ckaSend ckaReceive prngInit prngUp
   fsInitSender fsInitReceiver fsSend fsReceive eqT eqI eqM eqE lamB defaultE
+local notation "vpT'" a:arg b:arg c:arg d:arg => @vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety a b c d
+local notation "cRecTy'" => cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
+  (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS) (M := Mty) (E := Ety)
+local notation "ckaHdrCtT'" => ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
+local notation "ckaRrT'" => ckaRrTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
 
 /-- **Receive-side pure-op (`eqT`, `eqE`, `eqM`) `SessOK` bundle** shared across all 5 outer
 receive handlers (`deliverEC`, `injectEC`, `deliverForgeEC`, `injectECB1`, `deliverForgeECB1`). -/
@@ -1439,10 +1168,8 @@ structure RecvOpSOK
     {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (sSig)} (M : PureAuxBundle SrcS (sSig) SrcOO (aFig8Ops)
       I₁ (withAtomicSmp I) auxT)
     (epCap maxAccCap : ℕ) (AuxOK : auxT.denote → Prop)
-    (RecOK : (mapTy M.fSort (cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
-      (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS)
-      (M := Mty) (E := Ety))).denote → Prop)
-    (HdrCtOK : (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote → Prop)
+    (RecOK : (mapTy M.fSort cRecTy').denote → Prop)
+    (HdrCtOK : (mapTy M.fSort ckaHdrCtT').denote → Prop)
     (OutMsgOK : ℕ → ℕ → (mapTy M.fSort (.base .msg)).denote → Prop)
     (EqTPre : (mapTy M.fSort (.base .t)).denote → (mapTy M.fSort (.base .t)).denote → auxT.denote → Prop)
     (EqEPre : (mapTy M.fSort (.base .ct)).denote → (mapTy M.fSort (.base .ct)).denote → auxT.denote → Prop)
@@ -1458,40 +1185,27 @@ structure RecvOpSOK
   heqT : SessOK w enc A Wd
     (fun ρ : Env [.prod (mapTy M.fSort (.base .t)) (mapTy M.fSort (.base .t)), auxT] =>
       EqTPre (envHd ρ).1 (envHd ρ).2 (envHd (envTl ρ)))
-    (lRE I hw0 (M.opMacro .eqT)) (fun _ _ => True) B_eqT
+    (lRE0 (M.opMacro .eqT)) (fun _ _ => True) B_eqT
   heqE : SessOK w enc A Wd
     (fun ρ : Env [.prod (mapTy M.fSort (.base .ct)) (mapTy M.fSort (.base .ct)), auxT] =>
       EqEPre (envHd ρ).1 (envHd ρ).2 (envHd (envTl ρ)))
-    (lRE I hw0 (M.opMacro .eqE)) (fun _ _ => True) B_eqE
+    (lRE0 (M.opMacro .eqE)) (fun _ _ => True) B_eqE
   heqM : SessOK w enc A Wd
     (fun ρ : Env [.prod (mapTy M.fSort (.base .msg)) (mapTy M.fSort (.base .msg)), auxT] =>
       EqMPre (envHd ρ).1 (envHd ρ).2 (envHd (envTl ρ)))
-    (lRE I hw0 (M.opMacro .eqM)) (fun _ _ => True) B_eqM
+    (lRE0 (M.opMacro .eqM)) (fun _ _ => True) B_eqM
 
-/-- **Standard postcondition on `(out, es')` for all 5 outer receive handlers**:
-* `GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK es'.1` (unchanged `epCap`, `idxCap`,
-  `maxAccCap`, and `used`!);
-* `HsOK es'.2.1`;
-* monotonicity of `cGsWin` (`es0.1.2.2.1 = true → es'.1.2.2.1 = true`) and `esAbort`
-  (`es0.2.2 = true → es'.2.2 = true`);
-* early-exit identity when already aborted or won:
-  `(es0.2.2 = true ∨ es0.1.2.2.1 = true) → out = none ∧ es' = es0`;
-* accepted-output bounds on `some (.inr (t', i', mOut))`:
-  `t' ≤ epCap ∧ i' ≤ maxAccCap ∧ (∀ m', mOut = some m' → OutMsgOK t' i' m')`. -/
+/-- **Standard postcondition on `(out, es')` for all 5 outer receive handlers**. -/
 @[expose] def RecvOutPost
     {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (sSig)} (M : PureAuxBundle SrcS (sSig) SrcOO (aFig8Ops)
       I₁ (withAtomicSmp I) auxT)
-    {γvT svT ssvT rsvT hsT : Ty SrcS} (epCap idxCap maxAccCap used : ℕ) (VpPost :
-      (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote → Prop)
+    {γvT svT ssvT rsvT hsT : Ty SrcS} (epCap idxCap maxAccCap used : ℕ)
+    (VpPost : (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote → Prop)
     (HsOK : (mapTy M.fSort hsT).denote → Prop)
-    (RecOK : (mapTy M.fSort (cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
-      (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS)
-      (M := Mty) (E := Ety))).denote → Prop)
+    (RecOK : (mapTy M.fSort cRecTy').denote → Prop)
     (OutMsgOK : ℕ → ℕ → (mapTy M.fSort (.base .msg)).denote → Prop)
-    (es0 : (mapTy M.fSort (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-      γvT svT ssvT rsvT) hsT)).denote)
-    (res : (mapTy M.fSort (.prod (.opt (ckaRrTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety))
-        (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT) hsT))).denote) : Prop :=
+    (es0 : (mapTy M.fSort (esTy (vpT' γvT svT ssvT rsvT) hsT)).denote)
+    (res : (mapTy M.fSort (.prod (.opt ckaRrT') (esTy (vpT' γvT svT ssvT rsvT) hsT))).denote) : Prop :=
   GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK res.2.1 ∧
   HsOK res.2.2.1 ∧
   (es0.1.2.2.1 = true → res.2.1.2.2.1 = true) ∧
@@ -1503,57 +1217,9 @@ structure RecvOpSOK
 omit [BitCodec Pt] in
 private theorem recvOutPost_of_active {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (sSig)}
     (M : PureAuxBundle SrcS (sSig) SrcOO (aFig8Ops) I₁ (withAtomicSmp I) auxT) {γvT svT ssvT rsvT hsT : Ty SrcS}
-    {epCap idxCap maxAccCap used : ℕ} {VpPost :
-      (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote → Prop}
-    {HsOK : (mapTy M.fSort hsT).denote → Prop}
-    {RecOK : (mapTy M.fSort (cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
-      (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS)
-      (M := Mty) (E := Ety))).denote → Prop}
-    {OutMsgOK : ℕ → ℕ → (mapTy M.fSort (.base .msg)).denote → Prop}
-    {es0 : (mapTy M.fSort (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-      γvT svT ssvT rsvT) hsT)).denote}
-    {res : (mapTy M.fSort (.prod (.opt (ckaRrTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety))
-        (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT) hsT))).denote}
-    (hab : es0.2.2 = false) (hwin : es0.1.2.2.1 = false)
-    (hGs : GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK res.2.1) (hHs : HsOK res.2.2.1)
-    (hOut : ∀ t' i' mOut, res.1 = some (.inr (t', i', mOut)) →
-      t' ≤ epCap ∧ i' ≤ maxAccCap ∧ ∀ m', mOut = some m' → OutMsgOK t' i' m') :
-    RecvOutPost M epCap idxCap maxAccCap used VpPost HsOK RecOK OutMsgOK es0 res :=
-  ⟨hGs, hHs, fun h => Bool.noConfusion (hwin.symm.trans h), fun h => Bool.noConfusion (hab.symm.trans h),
-    fun h => h.elim (fun h1 => Bool.noConfusion (hab.symm.trans h1))
-      (fun h2 => Bool.noConfusion (hwin.symm.trans h2)),
-    hOut⟩
-
-omit [BitCodec Pt] in
-private theorem recvOutPost_idle_step {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (sSig)}
-    (M : PureAuxBundle SrcS (sSig) SrcOO (aFig8Ops) I₁ (withAtomicSmp I) auxT) {γvT svT ssvT rsvT hsT : Ty SrcS}
-    {epCap idxCap maxAccCap used : ℕ} {VpPre VpPost :
-      (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote → Prop}
-    {HsPost : (mapTy M.fSort hsT).denote → Prop}
-    {RecOK : (mapTy M.fSort (cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
-      (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS)
-      (M := Mty) (E := Ety))).denote → Prop}
-    {OutMsgOK : ℕ → ℕ → (mapTy M.fSort (.base .msg)).denote → Prop} (hVp : ∀ v, VpPre v → VpPost v)
-    {es0 : (mapTy M.fSort (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-      γvT svT ssvT rsvT) hsT)).denote}
-    (hGs : GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK es0.1) (hHs : HsPost es0.2.1) :
-    RecvOutPost (I := I) M epCap idxCap maxAccCap used VpPost HsPost RecOK OutMsgOK es0 (none, es0) :=
-  ⟨hGs.mono le_rfl le_rfl le_rfl le_rfl hVp, hHs, id, id, fun _ => ⟨rfl, rfl⟩, fun _ _ _ h => nomatch h⟩
-
-omit [BitCodec Pt] in
-private theorem recvOutPost_of_active_step {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (sSig)}
-    (M : PureAuxBundle SrcS (sSig) SrcOO (aFig8Ops) I₁ (withAtomicSmp I) auxT) {γvT svT ssvT rsvT hsT : Ty SrcS}
-    {epCap idxCap maxAccCap used : ℕ} {VpPost :
-      (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote → Prop}
-    {HsPost : (mapTy M.fSort hsT).denote → Prop}
-    {RecOK : (mapTy M.fSort (cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
-      (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS)
-      (M := Mty) (E := Ety))).denote → Prop}
-    {OutMsgOK : ℕ → ℕ → (mapTy M.fSort (.base .msg)).denote → Prop}
-    {es0 : (mapTy M.fSort (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-      γvT svT ssvT rsvT) hsT)).denote}
-    {res : (mapTy M.fSort (.prod (.opt (ckaRrTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety))
-        (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT) hsT))).denote}
+    {epCap idxCap maxAccCap used : ℕ} {VpPost HsPost RecOK OutMsgOK}
+    {es0 : (mapTy M.fSort (esTy (vpT' γvT svT ssvT rsvT) hsT)).denote}
+    {res : (mapTy M.fSort (.prod (.opt ckaRrT') (esTy (vpT' γvT svT ssvT rsvT) hsT))).denote}
     (hab : es0.2.2 = false) (hwin : es0.1.2.2.1 = false)
     (hGs : GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK res.2.1) (hHs : HsPost res.2.2.1)
     (hOut : ∀ t' i' mOut, res.1 = some (.inr (t', i', mOut)) →
@@ -1561,8 +1227,59 @@ private theorem recvOutPost_of_active_step {I₁ : Iface SrcS (unifSpec + W)} {a
     RecvOutPost (I := I) M epCap idxCap maxAccCap used VpPost HsPost RecOK OutMsgOK es0 res :=
   ⟨hGs, hHs, fun h => Bool.noConfusion (hwin.symm.trans h), fun h => Bool.noConfusion (hab.symm.trans h),
     fun h => h.elim (fun h1 => Bool.noConfusion (hab.symm.trans h1))
-      (fun h2 => Bool.noConfusion (hwin.symm.trans h2)),
-    hOut⟩
+      (fun h2 => Bool.noConfusion (hwin.symm.trans h2)), hOut⟩
+
+omit [BitCodec Pt] in
+private theorem recvOutPost_idle_step {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (sSig)}
+    (M : PureAuxBundle SrcS (sSig) SrcOO (aFig8Ops) I₁ (withAtomicSmp I) auxT) {γvT svT ssvT rsvT hsT : Ty SrcS}
+    {epCap idxCap maxAccCap used : ℕ} {VpPre VpPost HsPost RecOK OutMsgOK} (hVp : ∀ v, VpPre v → VpPost v)
+    {es0 : (mapTy M.fSort (esTy (vpT' γvT svT ssvT rsvT) hsT)).denote}
+    (hGs : GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK es0.1) (hHs : HsPost es0.2.1) :
+    RecvOutPost (I := I) M epCap idxCap maxAccCap used VpPost HsPost RecOK OutMsgOK es0 (none, es0) :=
+  ⟨hGs.mono le_rfl le_rfl le_rfl le_rfl hVp, hHs, id, id, fun _ => ⟨rfl, rfl⟩, fun _ _ _ h => nomatch h⟩
+
+private theorem abWin_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (sSig)}
+    (M : PureAuxBundle SrcS (sSig) SrcOO (aFig8Ops) I₁ (withAtomicSmp I) auxT) {γvT svT ssvT rsvT hsT X : Ty SrcS}
+    {Γ : List (Ty SrcS)} {P : Env (mapCtx M.fSort auxT (.prod (esTy (vpT' γvT svT ssvT rsvT) hsT) X :: Γ)) → Prop}
+    {esVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (esTy (vpT' γvT svT ssvT rsvT) hsT)).denote}
+    (hes : ∀ ρ1, P ρ1 → (envHd ρ1).1 = esVal (envTl ρ1)) :
+    SessOK w enc A Wd P
+      (lRE0 (compilePureAuxExpr M (orE (esAbort (.fst .v0)) (cGsWin (esG (.fst .v0))) :
+        Expr SrcOO (.prod (esTy (vpT' γvT svT ssvT rsvT) hsT) X :: Γ) .bool)))
+      (fun ρ1 b => b = ((esVal (envTl ρ1)).2.2 || (esVal (envTl ρ1)).1.2.2.1)) 0 :=
+  pureAux_noOp0 M (hno := by dsimp [orE, esAbort, cGsWin, esG, ExprOps]; repeat constructor)
+    (hfit := fun _ _ _ => exprFitsW_orE trivial trivial) fun ρ1 hp1 _ => by
+      have h := hes ρ1 hp1; rcases ρ1 with _ | ⟨tup, ρ⟩; simp only [envHd_cons, envTl_cons] at h ⊢
+      change (orE (compilePureAuxExpr M (esAbort (.fst .v0)))
+        (compilePureAuxExpr M (cGsWin (esG (.fst .v0))))).eval (.cons tup ρ) = _
+      rw [eval_orE]; dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, esAbort, cGsWin, esG, Expr.eval, Env.get]
+      rw [h]
+
+private theorem cInTransit_var_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (sSig)}
+    (M : PureAuxBundle SrcS (sSig) SrcOO (aFig8Ops) I₁ (withAtomicSmp I) auxT) {γvT svT ssvT rsvT hsT X : Ty SrcS}
+    (L : ℕ) (hLFit : Fits w L) {epCap idxCap maxAccCap used : ℕ}
+    {AuxOK VpPre RecOK HdrCtOK OutMsgOK EqTPre EqEPre EqMPre} {B_eqT B_eqE B_eqM : ℕ}
+    (hOps : RecvOpSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M
+      epCap maxAccCap AuxOK RecOK HdrCtOK OutMsgOK EqTPre EqEPre EqMPre B_eqT B_eqE B_eqM)
+    {Γ : List (Ty SrcS)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
+    (vTup : Var Γ (.prod (esTy (vpT' γvT svT ssvT rsvT) hsT) (.prod .bool X)))
+    (cE : Expr SrcOO Γ ckaHdrCtT')
+    (haux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ)))
+    (hGs : ∀ ρ, P ρ → GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK ((compilePureAuxExpr M (.fst (.var vTup))).eval ρ).1)
+    (hcOK : ∀ ρ, P ρ → HdrCtOK ((compilePureAuxExpr M cE).eval ρ))
+    (hcNo : ExprOps (fun _ => False) cE := by trivial)
+    (hcFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M cE) ρ := by exact fun _ _ _ => trivial) :
+    SessOK w enc A Wd P
+      (lRE0 (compilePureAuxExpr M (cInTransitE L (esG (.fst (.var vTup))) (otherE (.fst (.snd (.var vTup)))) cE)))
+      (fun _ o => ∀ r, o = some r → r.1.2.1 ≤ epCap ∧ r.1.2.2 ≤ maxAccCap ∧ RecOK r)
+      ((0 + (0 + 0)) + used * (B_eqT + B_eqE)) :=
+  cInTransitE_sessOK M L hLFit (Qc := fun _ cv => HdrCtOK cv)
+    (pureAux_noOp0 M fun ρ hp _ => hGs ρ hp)
+    (pureAux_noOp0 M fun _ _ _ => trivial)
+    (pureAux_noOp0 M (hno := hcNo) (hfit := hcFit) fun ρ hp _ => hcOK ρ hp)
+    (fun ρ r cval x y hp hr hc hrx hcy => hOps.eqT_rec r cval x y _ (haux ρ hp) hr hc hrx hcy)
+    (fun ρ r cval hp hr hc => hOps.eqE_rec r cval _ (haux ρ hp) hr hc)
+    hOps.heqT hOps.heqE
 
 /-- `deliverEC` `SessOK` rule advancing `HsPre → HsPost`. -/
 theorem deliverEC_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (sSig)}
@@ -1579,108 +1296,52 @@ theorem deliverEC_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (sSi
       epCap maxAccCap AuxOK RecOK HdrCtOK OutMsgOK EqTPre EqEPre EqMPre B_eqT B_eqE B_eqM)
     {Γ : List (Ty SrcS)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
     (haux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ)))
-    (es : Expr SrcOO Γ (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT) hsT))
-    (arg : Expr SrcOO Γ (.prod .bool (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)))
-    {esVal : Env (mapCtx M.fSort auxT Γ) →
-      (mapTy M.fSort (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-        γvT svT ssvT rsvT) hsT)).denote}
+    (es : Expr SrcOO Γ (esTy (vpT' γvT svT ssvT rsvT) hsT))
+    (arg : Expr SrcOO Γ (.prod .bool ckaHdrCtT'))
+    {esVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (esTy (vpT' γvT svT ssvT rsvT) hsT)).denote}
     (hesNo : ExprOps (fun _ => False) es) (hargNo : ExprOps (fun _ => False) arg)
     (hesFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M es) ρ)
     (hargFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M arg) ρ)
     (hPre : ∀ ρ, P ρ → EnvFitsW w enc ρ → (compilePureAuxExpr M es).eval ρ = esVal ρ ∧
       GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal ρ).1 ∧
-      HsPre (esVal ρ).2.1 ∧
-      HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2) :
-    SessOK w enc A Wd P (lRC I hw0 (compilePureAuxComp M (deliverEC hk L maxSkip cfg es arg)))
+      HsPre (esVal ρ).2.1 ∧ HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2) :
+    SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (deliverEC hk L maxSkip cfg es arg)))
       (fun ρ res => RecvOutPost M epCap idxCap maxAccCap used VpPost HsPost RecOK OutMsgOK (esVal ρ) res)
       (used * (B_eqT + B_eqE) + (B_sr + B_fr) + B_cm + B_eqM) := by
   have hLFit : Fits w L := fits_mono (Nat.le_succ L) hL1Fit
-  have hVpPrePost : ∀ v, VpPre v → VpPost v :=
-    fun v hv => hHk.vp_mid_post v (hHk.vp_pre_mid v hv)
-  let vpT := @vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT
-  let esT := esTy vpT hsT
-  let hct := ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-  let tupT : Ty SrcS := .prod esT (.prod .bool hct)
-  let Γ1 : List (Ty SrcS) := tupT :: Γ
-  let Bbody := used * (B_eqT + B_eqE) + (B_sr + B_fr) + B_cm + B_eqM
+  have hVpPrePost : ∀ v, VpPre v → VpPost v := fun v hv => hHk.vp_mid_post v (hHk.vp_pre_mid v hv)
+  let vpT := vpT' γvT svT ssvT rsvT; let esT := esTy vpT hsT; let tupT : Ty SrcS := .prod esT (.prod .bool ckaHdrCtT')
+  let Γ1 := tupT :: Γ; let Bbody := used * (B_eqT + B_eqE) + (B_sr + B_fr) + B_cm + B_eqM
   dsimp only [deliverEC]
   refine (pureAux_bind M (Bc := 0) (Bk := Bbody)
     (Qa := fun ρ (tup : (mapTy M.fSort tupT).denote) =>
-      tup.1 = esVal ρ ∧
-      GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal ρ).1 ∧
-      HsPre (esVal ρ).2.1 ∧
-      HdrCtOK tup.2.2)
+      tup.1 = esVal ρ ∧ GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal ρ).1 ∧
+      HsPre (esVal ρ).2.1 ∧ HdrCtOK tup.2.2)
     (pureAux_ret M (pureAux_of_noOps M (.pair es arg) ⟨hesNo, hargNo⟩
-      (fun ρ hp hρ => ⟨hesFit ρ hp hρ, hargFit ρ hp hρ⟩)
-      (fun ρ hp hρ => hPre ρ hp hρ)))
-    ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.zero_add Bbody).le
-  have hAbWin : SessOK w enc A Wd
-      (fun ρ1 : Env (mapCtx M.fSort auxT Γ1) =>
-        P (envTl ρ1) ∧ (envHd ρ1).1 = esVal (envTl ρ1) ∧
-          GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal (envTl ρ1)).1 ∧
-          HsPre (esVal (envTl ρ1)).2.1 ∧ HdrCtOK (envHd ρ1).2.2)
-      (lRE I hw0 (compilePureAuxExpr M (orE (esAbort (.fst .v0)) (cGsWin (esG (.fst .v0))) : Expr SrcOO Γ1 .bool)))
-      (fun ρ1 b => b = ((esVal (envTl ρ1)).2.2 || (esVal (envTl ρ1)).1.2.2.1)) 0 :=
-    pureAux_of_noOps M _ (by dsimp [orE, esAbort, cGsWin, esG, ExprOps]; repeat constructor)
-      (fun _ _ _ => exprFitsW_orE trivial trivial)
-      (fun ρ1 hp1 _ => by
-        rcases ρ1 with _ | ⟨tup, ρ⟩
-        simp only [envHd_cons, envTl_cons] at hp1 ⊢
-        change (orE (compilePureAuxExpr M (esAbort (.fst .v0)))
-          (compilePureAuxExpr M (cGsWin (esG (.fst .v0))))).eval (.cons tup ρ) = _
-        rw [eval_orE]
-        dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, esAbort, cGsWin, esG, Expr.eval, Env.get]
-        rw [hp1.2.1])
-  refine (pureAux_iteC M (Bb := 0) (Bbody := Bbody) hAbWin ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.zero_add Bbody).le
-  · exact pureAux_ret_noOps M (Γ := Γ1)
-      (by dsimp [ExprOps]; repeat constructor)
-      (fun _ _ _ => by dsimp [compilePureAuxExpr, exprFitsW]; trivial)
-      (fun ρ1 hp1 _ => by
-        rcases ρ1 with _ | ⟨tup, ρ⟩
-        simp only [envHd_cons, envTl_cons] at hp1
-        dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get]
-        rw [hp1.1.2.1]
-        exact recvOutPost_idle_step M hVpPrePost hp1.1.2.2.1 (hHk.hs_mono _ hp1.1.2.2.2.1))
+      (fun ρ hp hρ => ⟨hesFit ρ hp hρ, hargFit ρ hp hρ⟩) hPre)) ?_) <~ (Nat.zero_add Bbody).le
+  refine (pureAux_iteC M (Bb := 0) (Bbody := Bbody) (abWin_sessOK M fun _ h => h.2.1) ?_ ?_) <~ (Nat.zero_add Bbody).le
+  · paux_ret0 fun ρ1 hp1 _ => by
+      rcases ρ1 with _ | ⟨tup, ρ⟩; simp only [envHd_cons, envTl_cons] at hp1
+      dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get]; rw [hp1.1.2.1]
+      exact recvOutPost_idle_step M hVpPrePost hp1.1.2.2.1 (hHk.hs_mono _ hp1.1.2.2.2.1)
   · let P1 : Env (mapCtx M.fSort auxT Γ1) → Prop := fun ρ1 =>
       (P (envTl ρ1) ∧ (envHd ρ1).1 = esVal (envTl ρ1) ∧
         GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal (envTl ρ1)).1 ∧
         HsPre (esVal (envTl ρ1)).2.1 ∧ HdrCtOK (envHd ρ1).2.2) ∧
       false = ((esVal (envTl ρ1)).2.2 || (esVal (envTl ρ1)).1.2.2.1)
-    have hInTr := cInTransitE_sessOK M (Γ := Γ1) (P := P1) L hLFit
-      (s := esG (.fst .v0)) (qp := otherE (.fst (.snd .v0))) (c := .snd (.snd .v0))
-      (Qc := fun _ cv => HdrCtOK cv)
-      (pureAux_of_noOps M _ (by dsimp [esG, ExprOps]; trivial) (fun _ _ _ => trivial)
-        (fun ρ1 hp1 _ => by
-          rcases ρ1 with _ | ⟨tup, ρ⟩
-          dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, esG, Expr.eval, Env.get]
-          exact hp1.1.2.1 ▸ hp1.1.2.2.1))
-      (pureAux_of_noOps M _ (by dsimp [otherE, ExprOps]; trivial) (fun _ _ _ => trivial) (fun _ _ _ => trivial))
-      (pureAux_of_noOps M _ (by dsimp [ExprOps]; trivial) (fun _ _ _ => trivial)
-        (fun ρ1 hp1 _ => by rcases ρ1 with _ | ⟨_, _⟩; exact hp1.1.2.2.2.2))
-      (fun ρ1 r cval x y hp1 hr hc hrx hcy => by
-        rcases ρ1 with _ | ⟨_, ρ⟩
-        exact hOps.eqT_rec r cval x y _ (haux ρ hp1.1.1) hr hc hrx hcy)
-      (fun ρ1 r cval hp1 hr hc => by
-        rcases ρ1 with _ | ⟨_, ρ⟩
-        exact hOps.eqE_rec r cval _ (haux ρ hp1.1.1) hr hc)
-      hOps.heqT hOps.heqE
     let Brest := (B_sr + B_fr) + B_cm + B_eqM
-    refine (pureAux_caseOptC M (Γ := Γ1) (a := cRecTy)
-      (Be := (0 + (0 + 0)) + used * (B_eqT + B_eqE)) (Bbody := Brest)
-      hInTr
+    refine (pureAux_caseOptC M (Γ := Γ1) (a := cRecTy') (Be := (0 + (0 + 0)) + used * (B_eqT + B_eqE)) (Bbody := Brest)
+      (cInTransit_var_sessOK M L hLFit hOps .zero (.snd (.snd .v0))
+        (fun ρ1 hp1 => by rcases ρ1 with _ | ⟨_, ρ⟩; exact haux ρ hp1.1.1)
+        (fun ρ1 hp1 => by rcases ρ1 with _ | ⟨tup, ρ⟩; exact hp1.1.2.1 ▸ hp1.1.2.2.1)
+        (fun ρ1 hp1 => by rcases ρ1 with _ | ⟨_, _⟩; exact hp1.1.2.2.2.2))
       (Qa := fun _ r1 => r1.1.2.1 ≤ epCap ∧ r1.1.2.2 ≤ maxAccCap ∧ RecOK r1)
-      (fun _ r1 _ hr => hr r1 rfl) ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (by dsimp only [Bbody, Brest]; omega)
-    · exact pureAux_ret_noOps M (Γ := Γ1)
-        (by dsimp [ExprOps]; repeat constructor)
-        (fun _ _ _ => by dsimp [compilePureAuxExpr, exprFitsW]; trivial)
-        (fun ρ1 hp1 _ => by
-          rcases ρ1 with _ | ⟨tup, ρ⟩
-          dsimp only [P1] at hp1
-          simp only [envHd_cons, envTl_cons] at hp1
-          dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get]
-          rw [hp1.1.1.2.1]
-          exact recvOutPost_idle_step M hVpPrePost hp1.1.1.2.2.1 (hHk.hs_mono _ hp1.1.1.2.2.2.1))
-    · let Γ2 : List (Ty SrcS) := cRecTy :: Γ1
+      (fun _ r1 _ hr => hr r1 rfl) ?_ ?_) <~ (by dsimp only [Bbody, Brest]; omega)
+    · paux_ret0 fun ρ1 hp1 _ => by
+        rcases ρ1 with _ | ⟨tup, ρ⟩; simp only [envHd_cons, envTl_cons] at hp1
+        dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get]; rw [hp1.1.1.2.1]
+        exact recvOutPost_idle_step M hVpPrePost hp1.1.1.2.2.1 (hHk.hs_mono _ hp1.1.1.2.2.2.1)
+    · let Γ2 := cRecTy' :: Γ1
       let P2 : Env (mapCtx M.fSort auxT Γ2) → Prop := fun ρ2 =>
         P1 (envTl ρ2) ∧ ((envHd ρ2).1.2.1 ≤ epCap ∧ (envHd ρ2).1.2.2 ≤ maxAccCap ∧ RecOK (envHd ρ2))
       let vrInnerT : Ty SrcS := .prod vpT (.prod .nat (.prod .nat (.base .msg)))
@@ -1688,405 +1349,203 @@ theorem deliverEC_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (sSi
       have hVR := vRecvC_step_sessOK M hk hHk h2Fit hEpFit (Γ := Γ2) (P := P2)
         (fun ρ2 hp2 => by rcases ρ2 with _ | ⟨_, _ | ⟨_, ρ⟩⟩; exact haux ρ hp2.1.1.1)
         (esH (.fst .v1)) (esG (.fst .v1)) (.fst (.snd .v1))
-        (pGet (cGsSt (esG (.fst .v1))) (.fst (.snd .v1)))
-        (.snd (.snd .v1)) (.some .v0)
-        (sVal := fun ρ2 =>
-          if (envHd (envTl ρ2)).2.1 then (esVal (envTl (envTl ρ2))).1.1.2
+        (pGet (cGsSt (esG (.fst .v1))) (.fst (.snd .v1))) (.snd (.snd .v1)) (.some .v0)
+        (sVal := fun ρ2 => if (envHd (envTl ρ2)).2.1 then (esVal (envTl (envTl ρ2))).1.1.2
           else (esVal (envTl (envTl ρ2))).1.1.1)
         (cVal := fun ρ2 => (envHd (envTl ρ2)).2.2)
-        (pureAux_of_noOps M _ (by dsimp [esH, ExprOps]; trivial) (fun _ _ _ => trivial)
-          (fun ρ2 hp2 _ => by
-            rcases ρ2 with _ | ⟨_, _ | ⟨tup, ρ⟩⟩
-            dsimp only [P2, P1] at hp2
-            simp only [envHd_cons, envTl_cons] at hp2
-            dsimp [compilePureAuxExpr, Expr.v1, mapVarAux, esH, Expr.eval, Env.get]
-            exact hp2.1.1.2.1 ▸ hp2.1.1.2.2.2.1))
-        (pureAux_of_noOps M _ (by dsimp [esG, ExprOps]; trivial) (fun _ _ _ => trivial)
-          (fun ρ2 hp2 _ => by
-            rcases ρ2 with _ | ⟨_, _ | ⟨tup, ρ⟩⟩
-            dsimp only [P2, P1] at hp2
-            simp only [envHd_cons, envTl_cons] at hp2
-            dsimp [compilePureAuxExpr, Expr.v1, mapVarAux, esG, Expr.eval, Env.get]
-            exact hp2.1.1.2.1 ▸ hp2.1.1.2.2.1))
-        (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial) (fun _ _ _ => trivial))
-        (pureAux_of_noOps M _ (by dsimp [pGet, cGsSt, esG, ExprOps]; repeat constructor)
-          (fun _ _ _ => exprFitsW_pGet trivial trivial)
-          (fun ρ2 hp2 _ => by
-            rcases ρ2 with _ | ⟨_, _ | ⟨tup, ρ⟩⟩
-            dsimp only [P2, P1] at hp2
-            simp only [envHd_cons, envTl_cons] at hp2 ⊢
+        (pureAux_noOp0 M fun ρ2 hp2 _ => by
+          rcases ρ2 with _ | ⟨_, _ | ⟨tup, ρ⟩⟩; dsimp only [P2, P1] at hp2; simp only [envHd_cons, envTl_cons] at hp2
+          dsimp [compilePureAuxExpr, Expr.v1, mapVarAux, esH, Expr.eval, Env.get]; rw [hp2.1.1.2.1]; exact hp2.1.1.2.2.2.1)
+        (pureAux_noOp0 M fun ρ2 hp2 _ => by
+          rcases ρ2 with _ | ⟨_, _ | ⟨tup, ρ⟩⟩; dsimp only [P2, P1] at hp2; simp only [envHd_cons, envTl_cons] at hp2
+          dsimp [compilePureAuxExpr, Expr.v1, mapVarAux, esG, Expr.eval, Env.get]; rw [hp2.1.1.2.1]; exact hp2.1.1.2.2.1)
+        (pureAux_noOp0 M fun _ _ _ => trivial)
+        (pureAux_noOp0 M (hno := by dsimp [pGet, cGsSt, esG, ExprOps]; repeat constructor)
+          (hfit := fun _ _ _ => exprFitsW_pGet trivial trivial) fun ρ2 hp2 _ => by
+            rcases ρ2 with _ | ⟨_, _ | ⟨tup, ρ⟩⟩; dsimp only [P2, P1] at hp2; simp only [envHd_cons, envTl_cons] at hp2 ⊢
             simp only [compilePureAuxExpr, Expr.v0, Expr.v1, mapVarAux_zero, mapVarAux_succ,
               pGet, cGsSt, esG, Expr.eval, Env.get_cons_zero, Env.get_cons_succ, hp2.1.1.2.1]
-            exact ⟨rfl, hp2.1.1.2.2.1.vpP tup.2.1⟩))
-        (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-          (fun ρ2 hp2 _ => by
-            rcases ρ2 with _ | ⟨_, _ | ⟨_, _⟩⟩
-            exact ⟨rfl, hp2.1.1.2.2.2.2⟩))
-        (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-          (fun ρ2 hp2 _ => by
-            rcases ρ2 with _ | ⟨r1, _⟩
-            intro r hr; cases Option.some.inj hr; exact hp2.2))
+            exact ⟨rfl, hp2.1.1.2.2.1.vpP tup.2.1⟩)
+        (pureAux_noOp0 M fun ρ2 hp2 _ => by rcases ρ2 with _ | ⟨_, _ | ⟨_, _⟩⟩; exact ⟨rfl, hp2.1.1.2.2.2.2⟩)
+        (pureAux_noOp0 M fun ρ2 hp2 _ r hr => by rcases ρ2 with _ | ⟨r1, _⟩; cases Option.some.inj hr; exact hp2.2)
       refine (pureAux_bind M (Bc := (0 + (0 + (0 + (0 + (0 + 0))))) + (B_sr + B_fr))
-        (Bk := B_cm + B_eqM) hVR ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (by dsimp only [Brest]; omega)
-      let Γ3 : List (Ty SrcS) := vrResT :: Γ2
-      refine (pureAux_caseOptC M (Γ := Γ3) (a := .opt vrInnerT) (Be := 0) (Bbody := B_cm + B_eqM)
-        (pureAux_of_noOps M (.fst (.var .zero) : Expr SrcOO Γ3 (.opt (.opt vrInnerT)))
-          (Q := fun ρ3 y => y = (envHd ρ3).1)
-          trivial (fun _ _ _ => trivial) (fun ρ3 _ _ => by cases ρ3; rfl))
-        (Qa := fun ρ3 ri => (envHd ρ3).1 = some ri)
-        (fun _ _ _ h => h.symm) ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.zero_add _).le
-      · exact pureAux_ret_noOps M (Γ := Γ3)
-          (by dsimp [esMk, esG, ExprOps]; repeat constructor)
+        (Bk := B_cm + B_eqM) hVR ?_) <~ (by dsimp only [Brest]; omega)
+      refine pureAux_caseOpt_fst0 M ?_ ?_
+      · exact pureAux_ret_noOps M (by dsimp [esMk, esG, ExprOps]; repeat constructor)
           (fun _ _ _ => by dsimp [compilePureAuxExpr, esMk, esG, exprFitsW]; repeat constructor)
-          (fun ρ3 hp3 _ => by
-            rcases ρ3 with _ | ⟨vrRes, _ | ⟨r1, _ | ⟨tup, ρ⟩⟩⟩
-            dsimp only [P2, P1] at hp3
+          fun ρ3 hp3 _ => by
+            rcases ρ3 with _ | ⟨vrRes, _ | ⟨r1, _ | ⟨tup, ρ⟩⟩⟩; dsimp only [P2, P1] at hp3
             simp only [envHd_cons, envTl_cons] at hp3 ⊢
             have habw := Bool.or_eq_false_iff.mp hp3.1.1.1.2.symm
             simp only [compilePureAuxExpr, Expr.v0, Expr.v2, mapVarAux_zero, mapVarAux_succ,
               esMk, esG, Expr.eval, Env.get_cons_zero, Env.get_cons_succ, hp3.1.1.1.1.2.1]
-            exact recvOutPost_of_active_step M habw.1 habw.2
-              (hp3.1.1.1.1.2.2.1.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost)
-              hp3.1.2.1 (fun _ _ _ h => nomatch h))
-      · let Γ4 : List (Ty SrcS) := .opt vrInnerT :: Γ3
-        refine (pureAux_caseOptC M (Γ := Γ4) (a := vrInnerT) (Be := 0) (Bbody := B_cm + B_eqM)
-          (pureAux_of_noOps M (.var .zero : Expr SrcOO Γ4 (.opt vrInnerT)) (Q := fun ρ4 y => y = envHd ρ4)
-            trivial (fun _ _ _ => trivial) (fun ρ4 _ _ => by cases ρ4; rfl))
-          (Qa := fun ρ4 vtup => envHd ρ4 = some vtup)
-          (fun _ _ _ h => h.symm) ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.zero_add _).le
-        · exact pureAux_ret_noOps M (Γ := Γ4)
-            (⟨trivial, ⟨⟨⟨trivial, exprOps_false_cMustBeCorrectE L maxSkip trivial
-                trivial trivial⟩, exprOps_false_cGsSetWin trivial trivial, trivial⟩,
-              trivial, trivial⟩⟩)
+            exact recvOutPost_of_active M habw.1 habw.2
+              (hp3.1.1.1.1.2.2.1.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost) hp3.1.2.1 (fun _ _ _ h => nomatch h)
+      · refine pureAux_caseOpt_v0 M ?_ ?_
+        · let Γ4 := .opt vrInnerT :: vrResT :: Γ2
+          exact pureAux_ret_noOps M (Γ := Γ4)
+            ⟨trivial, ⟨⟨⟨trivial, exprOps_false_cMustBeCorrectE L maxSkip trivial trivial trivial⟩,
+              exprOps_false_cGsSetWin trivial trivial, trivial⟩, trivial, trivial⟩⟩
             (fun ρ4 hp4 _ => by
               rcases ρ4 with _ | ⟨a4, _ | ⟨vrRes, _ | ⟨r1, _ | ⟨tup, ρ⟩⟩⟩⟩
-              dsimp only [P2, P1] at hp4
-              simp only [envHd_cons, envTl_cons] at hp4
+              dsimp only [P2, P1] at hp4; simp only [envHd_cons, envTl_cons] at hp4
               have hsGs : GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK
                   ((compilePureAuxExpr M (esG (.fst .v3) : Expr SrcOO Γ4 (cGsTy vpT))).eval
                     (.cons a4 (.cons vrRes (.cons r1 (.cons tup ρ))))) := by
-                simp only [compilePureAuxExpr, Expr.v3, mapVarAux_zero, mapVarAux_succ, esG,
-                  Expr.eval, Env.get_cons_zero, Env.get_cons_succ, hp4.1.1.1.1.1.2.1]
-                exact hp4.1.1.1.1.1.2.2.1
-              have hmustF := exprFitsW_cMustBeCorrectE (w := w) (enc := enc) M L maxSkip
-                (esG (.fst .v3) : Expr SrcOO Γ4 (cGsTy vpT)) (.fst (.snd .v3)) .v2
-                (.cons a4 (.cons vrRes (.cons r1 (.cons tup ρ))))
-                hSkipFit hsGs trivial trivial trivial
-              refine ⟨trivial, ⟨⟨trivial, hmustF⟩, ?_⟩, trivial, trivial⟩
-              dsimp only [esMk, compilePureAuxExpr, exprFitsW]
-              exact ite_of_both
-                (exprFitsW_cGsSetWin (w := w) (enc := enc) M (s := esG (.fst .v3)) (win := .bool true)
-                  (by dsimp [esG, compilePureAuxExpr, exprFitsW]; trivial)
-                  (by dsimp [compilePureAuxExpr, exprFitsW]))
-                (by dsimp [esG, compilePureAuxExpr, exprFitsW]; trivial))
-            (fun ρ4 hp4 _ => by
+                dsimp [compilePureAuxExpr, Expr.v3, mapVarAux, esG, Expr.eval, Env.get]; rw [hp4.1.1.1.1.1.2.1]; exact hp4.1.1.1.1.1.2.2.1
+              refine ⟨trivial, ⟨⟨trivial, exprFitsW_cMustBeCorrectE M L maxSkip
+                (esG (.fst .v3) : Expr SrcOO Γ4 (cGsTy vpT)) (.fst (.snd .v3)) .v2 _ hSkipFit hsGs trivial trivial trivial⟩, ?_⟩, trivial, trivial⟩
+              exact ite_of_both (exprFitsW_cGsSetWin M (s := esG (.fst .v3)) (win := .bool true) trivial trivial) trivial)
+            fun ρ4 hp4 _ => by
               rcases ρ4 with _ | ⟨a4, _ | ⟨vrRes, _ | ⟨r1, _ | ⟨tup, ρ⟩⟩⟩⟩
-              dsimp only [P2, P1] at hp4
-              simp only [envHd_cons, envTl_cons] at hp4 ⊢
+              dsimp only [P2, P1] at hp4; simp only [envHd_cons, envTl_cons] at hp4 ⊢
               have habw := Bool.or_eq_false_iff.mp hp4.1.1.1.1.2.symm
               have hsGsPost : GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK
                   ((compilePureAuxExpr M (esG (.fst .v3) : Expr SrcOO Γ4 (cGsTy vpT))).eval
                     (.cons a4 (.cons vrRes (.cons r1 (.cons tup ρ))))) := by
-                simp only [compilePureAuxExpr, Expr.v3, mapVarAux_zero, mapVarAux_succ, esG,
-                  Expr.eval, Env.get_cons_zero, Env.get_cons_succ, hp4.1.1.1.1.1.2.1]
+                dsimp [compilePureAuxExpr, Expr.v3, mapVarAux, esG, Expr.eval, Env.get]; rw [hp4.1.1.1.1.1.2.1]
                 exact hp4.1.1.1.1.1.2.2.1.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost
-              refine recvOutPost_of_active_step M habw.1 habw.2 ?_ ?_ ?_
-              · change GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK
-                  (if ((compilePureAuxExpr M (.and (.bool cfg.deliverWin)
-                      (cMustBeCorrectE L maxSkip (esG (.fst .v3)) (.fst (.snd .v3)) .v2) :
-                      Expr SrcOO Γ4 .bool)).eval
-                      (.cons a4 (.cons vrRes (.cons r1 (.cons tup ρ))))) then
-                    (compilePureAuxExpr M (cGsSetWin (esG (.fst .v3)) (.bool true) :
-                      Expr SrcOO Γ4 (cGsTy vpT))).eval
-                      (.cons a4 (.cons vrRes (.cons r1 (.cons tup ρ))))
-                  else
-                    (compilePureAuxExpr M (esG (.fst .v3) : Expr SrcOO Γ4 (cGsTy vpT))).eval
-                      (.cons a4 (.cons vrRes (.cons r1 (.cons tup ρ)))))
-                split_ifs
-                · exact gsOK_cGsSetWin M (esG (.fst .v3)) (.bool true) _ hsGsPost
-                · exact hsGsPost
-              · simp only [compilePureAuxExpr, Expr.v1, Expr.v3, mapVarAux_zero, mapVarAux_succ,
-                  esMk, Expr.eval, Env.get_cons_zero, Env.get_cons_succ]
-                exact hp4.1.1.2.1
-              · intro _ _ _ h
-                dsimp only [compilePureAuxExpr, Expr.eval] at h
-                exact nomatch h)
-        · let Γ5 : List (Ty SrcS) := vrInnerT :: Γ4
+              refine recvOutPost_of_active M habw.1 habw.2 ?_ hp4.1.1.2.1 (fun _ _ _ h => nomatch h)
+              change GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK
+                (if _ then (compilePureAuxExpr M (cGsSetWin (esG (.fst .v3)) (.bool true) : Expr SrcOO Γ4 (cGsTy vpT))).eval _
+                 else (compilePureAuxExpr M (esG (.fst .v3) : Expr SrcOO Γ4 (cGsTy vpT))).eval _)
+              split_ifs; exact gsOK_cGsSetWin M _ _ _ hsGsPost; exact hsGsPost
+        · let Γ5 := vrInnerT :: .opt vrInnerT :: vrResT :: Γ2
           let P5 : Env (mapCtx M.fSort auxT Γ5) → Prop := fun ρ5 =>
-            let ρ4 := envTl ρ5
-            let ρ3 := envTl ρ4
-            let ρ2 := envTl ρ3
+            let ρ4 := envTl ρ5; let ρ3 := envTl ρ4; let ρ2 := envTl ρ3
             (((P2 ρ2 ∧ (HsPost (envHd ρ3).2 ∧ ∀ s2 t' i' m', (envHd ρ3).1 = some (some (s2, t', i', m')) →
-                  t' = (envHd (envTl ρ2)).2.2.1.1 ∧ t' ≤ epCap ∧ i' ≤ maxAccCap ∧
-                  VpPost s2 ∧ OutMsgOK t' i' m')) ∧
-              (envHd ρ3).1 = some (envHd ρ4)) ∧
-              envHd ρ4 = some (envHd ρ5))
+                t' = (envHd (envTl ρ2)).2.2.1.1 ∧ t' ≤ epCap ∧ i' ≤ maxAccCap ∧ VpPost s2 ∧ OutMsgOK t' i' m')) ∧
+              (envHd ρ3).1 = some (envHd ρ4)) ∧ envHd ρ4 = some (envHd ρ5))
           have hCm := commitEC_step_sessOK M hk L hLFit hL1Fit hHk (Γ := Γ5) (P := P5)
-            (fun ρ5 hp5 => by
-              rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, ρ⟩⟩⟩⟩⟩
-              exact haux ρ hp5.1.1.1.1.1.1)
-            (esSetH (.fst .v4) (.snd .v2))
-            (esG (.fst .v4))
-            (.fst (.snd .v4))
-            (pGet (cGsSt (esG (.fst .v4))) (.fst (.snd .v4)))
-            (.fst .v0)
-            (cRecPos .v3)
-            (esVal := fun ρ5 =>
-              let ρ := envTl (envTl (envTl (envTl (envTl ρ5))))
-              let vrRes := envHd (envTl (envTl ρ5))
-              ((esVal ρ).1, vrRes.2, (esVal ρ).2.2))
+            (fun ρ5 hp5 => by rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, ρ⟩⟩⟩⟩⟩; exact haux ρ hp5.1.1.1.1.1.1)
+            (esSetH (.fst .v4) (.snd .v2)) (esG (.fst .v4)) (.fst (.snd .v4))
+            (pGet (cGsSt (esG (.fst .v4))) (.fst (.snd .v4))) (.fst .v0) (cRecPos .v3)
+            (esVal := fun ρ5 => ((esVal (envTl (envTl (envTl (envTl (envTl ρ5)))))).1,
+              (envHd (envTl (envTl ρ5))).2, (esVal (envTl (envTl (envTl (envTl (envTl ρ5)))))).2.2))
             (sVal := fun ρ5 => (esVal (envTl (envTl (envTl (envTl (envTl ρ5)))))).1)
-            (by dsimp [esSetH, esMk, esG, esAbort, ExprOps]; repeat constructor)
-            (by dsimp [esG, ExprOps]; trivial)
-            trivial
-            (by dsimp [pGet, cGsSt, esG, ExprOps]; repeat constructor)
-            trivial
-            (by dsimp [cRecPos, ExprOps]; trivial)
-            (fun _ _ _ => by
-              dsimp [compilePureAuxExpr, esSetH, esMk, esG, esAbort, exprFitsW]
-              repeat constructor)
-            (fun _ _ _ => trivial)
-            (fun _ _ _ => trivial)
-            (fun _ _ _ => exprFitsW_pGet trivial trivial)
-            (fun _ _ _ => trivial)
-            (fun _ _ _ => trivial)
-            (fun ρ5 hp5 _ => by
+            (by dsimp [esSetH, esMk, esG, esAbort, ExprOps]; repeat constructor) trivial trivial
+            (by dsimp [pGet, cGsSt, esG, ExprOps]; repeat constructor) trivial trivial
+            (fun _ _ _ => by dsimp [compilePureAuxExpr, esSetH, esMk, esG, esAbort, exprFitsW]; repeat constructor)
+            (fun _ _ _ => trivial) (fun _ _ _ => trivial) (fun _ _ _ => exprFitsW_pGet trivial trivial)
+            (fun _ _ _ => trivial) (fun _ _ _ => trivial)
+            fun ρ5 hp5 _ => by
               rcases ρ5 with _ | ⟨⟨st', t', i', m'⟩, _ | ⟨ri, _ | ⟨vrRes, _ | ⟨r1, _ | ⟨tup, ρ⟩⟩⟩⟩⟩
-              dsimp only [P5, P2, P1] at hp5
-              simp only [envHd_cons, envTl_cons] at hp5 ⊢
-              have hvrEq : vrRes.1 = some (some (st', t', i', m')) := hp5.1.2.trans (congrArg some hp5.2)
-              have hvrOk := hp5.1.1.2.2 st' t' i' m' hvrEq
-              have hesSetEq : (compilePureAuxExpr M (esSetH (.fst .v4) (.snd .v2) : Expr SrcOO Γ5 esT)).eval
-                  (.cons (st', t', i', m') (.cons ri (.cons vrRes (.cons r1 (.cons tup ρ))))) =
-                  ((esVal ρ).1, vrRes.2, (esVal ρ).2.2) := by
-                simp only [compilePureAuxExpr, Expr.v0, Expr.v2, Expr.v4,
-                  mapVarAux_zero, mapVarAux_succ, esSetH, esMk, esG, esAbort,
-                  Expr.eval, Env.get_cons_zero, Env.get_cons_succ, hp5.1.1.1.1.1.2.1]
-              have hsEq : (compilePureAuxExpr M (esG (.fst .v4) : Expr SrcOO Γ5 (cGsTy vpT))).eval
-                  (.cons (st', t', i', m') (.cons ri (.cons vrRes (.cons r1 (.cons tup ρ))))) =
-                  (esVal ρ).1 := by
-                simp only [compilePureAuxExpr, Expr.v4, mapVarAux_zero, mapVarAux_succ, esG,
-                  Expr.eval, Env.get_cons_zero, Env.get_cons_succ, hp5.1.1.1.1.1.2.1]
-              have holdOk : VpPre ((compilePureAuxExpr M
-                  (pGet (cGsSt (esG (.fst .v4))) (.fst (.snd .v4)) : Expr SrcOO Γ5 vpT)).eval
-                  (.cons (st', t', i', m') (.cons ri (.cons vrRes (.cons r1 (.cons tup ρ)))))) := by
-                simp only [compilePureAuxExpr, Expr.v4, mapVarAux_zero, mapVarAux_succ,
-                  pGet, cGsSt, esG, Expr.eval, Env.get_cons_zero, Env.get_cons_succ,
-                  hp5.1.1.1.1.1.2.1]
-                exact hp5.1.1.1.1.1.2.2.1.vpP tup.2.1
-              have hnewOk : VpPost ((compilePureAuxExpr M (.fst .v0 : Expr SrcOO Γ5 vpT)).eval
-                  (.cons (st', t', i', m') (.cons ri (.cons vrRes (.cons r1 (.cons tup ρ)))))) := by
-                simp only [compilePureAuxExpr, Expr.v0, mapVarAux_zero, Expr.eval, Env.get_cons_zero]
-                exact hvrOk.2.2.2.1
-              have hposEp : ((compilePureAuxExpr M (cRecPos .v3 : Expr SrcOO Γ5 posTy)).eval
-                  (.cons (st', t', i', m') (.cons ri (.cons vrRes (.cons r1 (.cons tup ρ)))))).2.1 ≤
-                  epCap := by
-                simp only [compilePureAuxExpr, Expr.v3, mapVarAux_zero, mapVarAux_succ, cRecPos,
-                  Expr.eval, Env.get_cons_zero, Env.get_cons_succ]
-                exact hp5.1.1.1.2.1
-              have hposIdx : ((compilePureAuxExpr M (cRecPos .v3 : Expr SrcOO Γ5 posTy)).eval
-                  (.cons (st', t', i', m') (.cons ri (.cons vrRes (.cons r1 (.cons tup ρ)))))).2.2 ≤
-                  maxAccCap := by
-                simp only [compilePureAuxExpr, Expr.v3, mapVarAux_zero, mapVarAux_succ, cRecPos,
-                  Expr.eval, Env.get_cons_zero, Env.get_cons_succ]
-                exact hp5.1.1.1.2.2.1
-              exact ⟨hesSetEq, hsEq, hp5.1.1.2.1, hp5.1.1.1.1.1.2.2.1, hp5.1.1.1.1.1.2.2.1,
-                holdOk, hnewOk, hposEp, hposIdx⟩)
-          refine (pureAux_bind M (Bc := B_cm) (Bk := B_eqM) hCm ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) le_rfl
-          let cmOutT : Ty SrcS := .prod (.opt (cGsTy vpT)) esT
-          let Γ6 : List (Ty SrcS) := cmOutT :: Γ5
-          refine (pureAux_caseOptC M (Γ := Γ6) (a := cGsTy vpT) (Be := 0) (Bbody := B_eqM)
-            (pureAux_of_noOps M (.fst (.var .zero) : Expr SrcOO Γ6 (.opt (cGsTy vpT)))
-              (Q := fun ρ6 y => y = (envHd ρ6).1)
-              trivial (fun _ _ _ => trivial) (fun ρ6 _ _ => by cases ρ6; rfl))
-            (Qa := fun ρ6 s_acc => (envHd ρ6).1 = some s_acc)
-            (fun _ _ _ h => h.symm) ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.zero_add _).le
-          · exact pureAux_ret_noOps M (Γ := Γ6)
-              (by dsimp [ExprOps]; repeat constructor)
-              (fun _ _ _ => by dsimp [compilePureAuxExpr, exprFitsW]; trivial)
-              (fun ρ6 hp6 _ => by
-                rcases ρ6 with _ | ⟨cmOut, _ | ⟨vtup, _ | ⟨ri, _ |
-                  ⟨vrRes, _ | ⟨r1, _ | ⟨tup, ρ⟩⟩⟩⟩⟩⟩
-                dsimp only [P5, P2, P1] at hp6
-                simp only [envHd_cons, envTl_cons] at hp6 ⊢
-                obtain ⟨⟨⟨⟨⟨⟨⟨_, _, hGs0, _⟩, habwEq⟩, _⟩, _⟩, _⟩, _⟩, hcm1, hcmHs, hcmOr⟩ := hp6.1
-                have habw := Bool.or_eq_false_iff.mp habwEq.symm
-                rcases hcmOr with ⟨_, _⟩ | ⟨_, hsnd, _⟩
-                · simp only [compilePureAuxExpr, Expr.v0, mapVarAux_zero, Expr.eval, Env.get_cons_zero]
-                  refine recvOutPost_of_active_step M habw.1 habw.2 ?_ hcmHs (fun _ _ _ h => nomatch h)
-                  rw [hcm1]
-                  exact hGs0.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost
-                · exact nomatch hp6.2.trans hsnd)
-          · let Γ7 : List (Ty SrcS) := cGsTy vpT :: Γ6
+              dsimp only [P5, P2, P1] at hp5; simp only [envHd_cons, envTl_cons] at hp5 ⊢
+              have hvrOk := hp5.1.1.2.2 st' t' i' m' (hp5.1.2.trans (congrArg some hp5.2))
+              have hesEq := hp5.1.1.1.1.1.2.1; have hGs0 := hp5.1.1.1.1.1.2.2.1
+              refine ⟨by simp [compilePureAuxExpr, Expr.v0, Expr.v2, Expr.v4, mapVarAux_zero, mapVarAux_succ, esSetH, esMk, esG, esAbort, Expr.eval, Env.get_cons_zero, Env.get_cons_succ, hesEq],
+                by dsimp [compilePureAuxExpr, Expr.v4, mapVarAux, esG, Expr.eval, Env.get]; rw [hesEq],
+                hp5.1.1.2.1, hGs0, hGs0, ?_, hvrOk.2.2.2.1, hp5.1.1.1.2.1, hp5.1.1.1.2.2.1⟩
+              simp only [compilePureAuxExpr, Expr.v4, mapVarAux_zero, mapVarAux_succ, pGet, cGsSt, esG, Expr.eval, Env.get_cons_zero, Env.get_cons_succ, hesEq]
+              exact hGs0.vpP tup.2.1
+          refine (pureAux_bind M (Bc := B_cm) (Bk := B_eqM) hCm ?_) <~ le_rfl
+          refine pureAux_caseOpt_fst0 M ?_ ?_
+          · paux_ret0 fun ρ6 hp6 _ => by
+              rcases ρ6 with _ | ⟨cmOut, _ | ⟨vtup, _ | ⟨ri, _ | ⟨vrRes, _ | ⟨r1, _ | ⟨tup, ρ⟩⟩⟩⟩⟩⟩
+              dsimp only [P5, P2, P1] at hp6; simp only [envHd_cons, envTl_cons] at hp6 ⊢
+              obtain ⟨⟨⟨⟨⟨⟨⟨_, _, hGs0, _⟩, habwEq⟩, _⟩, _⟩, _⟩, _⟩, hcm1, hcmHs, hcmOr⟩ := hp6.1
+              have habw := Bool.or_eq_false_iff.mp habwEq.symm
+              rcases hcmOr with ⟨_, _⟩ | ⟨_, hsnd, _⟩
+              · exact recvOutPost_of_active M habw.1 habw.2 (hcm1 ▸ hGs0.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost) hcmHs (fun _ _ _ h => nomatch h)
+              · exact nomatch hp6.2.trans hsnd
+          · let Γ7 := cGsTy vpT :: .prod (.opt (cGsTy vpT)) esT :: Γ5
             let P7 : Env (mapCtx M.fSort auxT Γ7) → Prop := fun ρ7 =>
-              let ρ6 := envTl ρ7
-              let ρ5 := envTl ρ6
+              let ρ6 := envTl ρ7; let ρ5 := envTl ρ6
               ((P5 ρ5 ∧ ((envHd ρ6).2.1 = (esVal (envTl (envTl (envTl (envTl (envTl ρ5)))))).1 ∧
-                  HsPost (envHd ρ6).2.2.1 ∧
-                  ((envHd ρ6).1 = none ∧ (envHd ρ6).2.2.2 = true ∨ ∃ s_acc, (envHd ρ6).1 = some s_acc ∧
-                      (envHd ρ6).2.2.2 = (esVal (envTl (envTl (envTl (envTl (envTl ρ5)))))).2.2 ∧
-                      s_acc.2.2.1 = (esVal (envTl (envTl (envTl (envTl (envTl ρ5)))))).1.2.2.1 ∧
-                      GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK s_acc))) ∧
-                (envHd ρ6).1 = some (envHd ρ7))
-            let lhsE : Expr SrcOO Γ7 (.opt (ckaRrTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)) :=
-              .some (.inr (.pair (.fst (.snd .v2)) (.pair (.fst (.snd (.snd .v2)))
-                  (.ite (cChallContainsE L (esG (.fst .v6)) (cRecPos .v5))
-                    .none (.some (.snd (.snd (.snd .v2))))))))
-            have hlhs : SessOK w enc A Wd P7 (lRE I hw0 (compilePureAuxExpr M lhsE))
-                (fun _ y => ∀ t' i' mOut, y = some (.inr (t', i', mOut)) →
-                  t' ≤ epCap ∧ i' ≤ maxAccCap ∧ ∀ m', mOut = some m' → OutMsgOK t' i' m') 0 :=
-              pureAux_of_noOps M lhsE
-                (by
-                  dsimp only [lhsE]; exact ⟨trivial, trivial,
-                  exprOps_false_cChallContainsE L trivial trivial, trivial, trivial⟩)
-                (fun ρ7 _ _ => by
-                  dsimp only [lhsE, compilePureAuxExpr, exprFitsW]
-                  exact ⟨trivial, trivial, exprFitsW_cChallContainsE M L hLFit (esG (.fst .v6)) (cRecPos .v5) ρ7
-                      trivial trivial, ite_of_both trivial trivial⟩)
-                (fun ρ7 hp7 _ t' i' mOut hy => by
-                  rcases ρ7 with _ | ⟨s_acc, _ | ⟨cmOut, _ | ⟨⟨st0, t0, i0, m0⟩, _ |
-                    ⟨ri, _ | ⟨vrRes, _ | ⟨r1, _ | ⟨tup, ρ⟩⟩⟩⟩⟩⟩⟩
-                  dsimp only [P7, P5, P2, P1] at hp7
-                  simp only [envHd_cons, envTl_cons] at hp7
-                  have hvrEq : vrRes.1 = some (some (st0, t0, i0, m0)) :=
-                    hp7.1.1.1.2.trans (congrArg some hp7.1.1.2)
-                  have hvrOk := hp7.1.1.1.1.2.2 st0 t0 i0 m0 hvrEq
-                  dsimp only [lhsE, compilePureAuxExpr, Expr.v2, mapVarAux_zero, mapVarAux_succ,
-                    Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hy
-                  have hinr := Sum.inr.inj (Option.some.inj hy)
-                  rcases Prod.mk.inj hinr with ⟨htEq, hrest⟩
-                  rcases Prod.mk.inj hrest with ⟨hiEq, hmEq⟩
-                  subst htEq; subst hiEq
+                HsPost (envHd ρ6).2.2.1 ∧
+                ((envHd ρ6).1 = none ∧ (envHd ρ6).2.2.2 = true ∨ ∃ s_acc, (envHd ρ6).1 = some s_acc ∧
+                  (envHd ρ6).2.2.2 = (esVal (envTl (envTl (envTl (envTl (envTl ρ5)))))).2.2 ∧
+                  s_acc.2.2.1 = (esVal (envTl (envTl (envTl (envTl (envTl ρ5)))))).1.2.2.1 ∧
+                  GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK s_acc))) ∧ (envHd ρ6).1 = some (envHd ρ7))
+            let lhsE : Expr SrcOO Γ7 (.opt ckaRrT') := .some (.inr (.pair (.fst (.snd .v2))
+              (.pair (.fst (.snd (.snd .v2))) (.ite (cChallContainsE L (esG (.fst .v6)) (cRecPos .v5)) .none (.some (.snd (.snd (.snd .v2))))))))
+            have hlhs : SessOK w enc A Wd P7 (lRE0 (compilePureAuxExpr M lhsE))
+                (fun _ y => ∀ t' i' mOut, y = some (.inr (t', i', mOut)) → t' ≤ epCap ∧ i' ≤ maxAccCap ∧ ∀ m', mOut = some m' → OutMsgOK t' i' m') 0 :=
+              pureAux_noOp0 M (hno := ⟨trivial, trivial, exprOps_false_cChallContainsE L trivial trivial, trivial, trivial⟩)
+                (hfit := fun ρ7 _ _ => ⟨trivial, trivial, exprFitsW_cChallContainsE M L hLFit (esG (.fst .v6)) (cRecPos .v5) ρ7 trivial trivial, ite_of_both trivial trivial⟩)
+                fun ρ7 hp7 _ t' i' mOut hy => by
+                  rcases ρ7 with _ | ⟨s_acc, _ | ⟨cmOut, _ | ⟨⟨st0, t0, i0, m0⟩, _ | ⟨ri, _ | ⟨vrRes, _ | ⟨r1, _ | ⟨tup, ρ⟩⟩⟩⟩⟩⟩⟩
+                  dsimp only [P7, P5, P2, P1] at hp7; simp only [envHd_cons, envTl_cons] at hp7
+                  have hvrOk := hp7.1.1.1.1.2.2 st0 t0 i0 m0 (hp7.1.1.1.2.trans (congrArg some hp7.1.1.2))
+                  dsimp only [lhsE, compilePureAuxExpr, Expr.v2, mapVarAux_zero, mapVarAux_succ, Expr.eval, Env.get_cons_zero, Env.get_cons_succ] at hy
+                  rcases Prod.mk.inj (Sum.inr.inj (Option.some.inj hy)) with ⟨rfl, hrest⟩
+                  rcases Prod.mk.inj hrest with ⟨rfl, hmEq⟩
                   refine ⟨hvrOk.2.1, hvrOk.2.2.1, fun m' hm' => ?_⟩
-                  rw [hm'] at hmEq
-                  split_ifs at hmEq
-                  cases Option.some.inj hmEq
-                  exact hvrOk.2.2.2.2)
-            have hMust : SessOK w enc A Wd P7 (lRE I hw0 (compilePureAuxExpr M (.and (.bool cfg.deliverWin)
-                      (cMustBeCorrectE L maxSkip (esG (.fst .v6)) (.fst (.snd .v6)) .v5) :
-                      Expr SrcOO Γ7 .bool)))
+                  rw [hm'] at hmEq; split_ifs at hmEq; cases Option.some.inj hmEq; exact hvrOk.2.2.2.2
+            have hMust : SessOK w enc A Wd P7 (lRE0 (compilePureAuxExpr M
+                (.and (.bool cfg.deliverWin) (cMustBeCorrectE L maxSkip (esG (.fst .v6)) (.fst (.snd .v6)) .v5) : Expr SrcOO Γ7 .bool)))
                 (fun _ _ => True) 0 :=
-              pureAux_of_noOps M _ ⟨trivial, exprOps_false_cMustBeCorrectE L maxSkip trivial trivial trivial⟩
-                (fun ρ7 hp7 _ => by
-                  rcases ρ7 with _ | ⟨s_acc, _ | ⟨cmOut, _ | ⟨vtup, _ |
-                    ⟨ri, _ | ⟨vrRes, _ | ⟨r1, _ | ⟨tup, ρ⟩⟩⟩⟩⟩⟩⟩
-                  dsimp only [P7, P5, P2, P1] at hp7
-                  simp only [envHd_cons, envTl_cons] at hp7
+              pureAux_noOp0 M (hno := ⟨trivial, exprOps_false_cMustBeCorrectE L maxSkip trivial trivial trivial⟩)
+                (hfit := fun ρ7 hp7 _ => by
+                  rcases ρ7 with _ | ⟨s_acc, _ | ⟨cmOut, _ | ⟨vtup, _ | ⟨ri, _ | ⟨vrRes, _ | ⟨r1, _ | ⟨tup, ρ⟩⟩⟩⟩⟩⟩⟩
+                  dsimp only [P7, P5, P2, P1] at hp7; simp only [envHd_cons, envTl_cons] at hp7
                   obtain ⟨⟨⟨⟨⟨⟨⟨_, hesEq, hGs0, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := hp7.1
-                  have hsGs : GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK
-                      ((compilePureAuxExpr M (esG (.fst .v6) : Expr SrcOO Γ7 (cGsTy vpT))).eval
-                        (.cons s_acc (.cons cmOut (.cons vtup (.cons ri (.cons vrRes
-                          (.cons r1 (.cons tup ρ)))))))) := by
-                    simp only [compilePureAuxExpr, Expr.v6, mapVarAux_zero, mapVarAux_succ, esG,
-                      Expr.eval, Env.get_cons_zero, Env.get_cons_succ, hesEq]
-                    exact hGs0
-                  exact ⟨trivial, exprFitsW_cMustBeCorrectE M L maxSkip
-                    (esG (.fst .v6)) (.fst (.snd .v6)) .v5 _ hSkipFit hsGs trivial trivial trivial⟩)
-                (fun _ _ _ => trivial)
-            have hEqM := pureAux_op M CKAOp.eqM (Γ := Γ7) (P := P7)
-              (a := .pair (.snd (.snd (.snd .v2))) (cRecMsg .v5))
-              (pureAux_of_noOps M _ (by dsimp [cRecMsg, ExprOps]; repeat constructor)
-                (fun _ _ _ => ⟨trivial, trivial⟩) (fun _ _ _ => rfl))
+                  exact ⟨trivial, exprFitsW_cMustBeCorrectE M L maxSkip (esG (.fst .v6)) (.fst (.snd .v6)) .v5 _ hSkipFit (hesEq ▸ hGs0) trivial trivial trivial⟩)
+                fun _ _ _ => trivial
+            have hEqM := pureAux_op M CKAOp.eqM (Γ := Γ7) (P := P7) (a := .pair (.snd (.snd (.snd .v2))) (cRecMsg .v5))
+              (pureAux_noOp0 M (hno := by dsimp [cRecMsg, ExprOps]; repeat constructor) (hfit := fun _ _ _ => ⟨trivial, trivial⟩) fun _ _ _ => rfl)
               (fun ρ7 x hp7 hx => by
-                subst hx
-                rcases ρ7 with _ | ⟨s_acc, _ | ⟨cmOut, _ | ⟨⟨st0, t0, i0, m0⟩, _ |
-                  ⟨ri, _ | ⟨vrRes, _ | ⟨r1, _ | ⟨tup, ρ⟩⟩⟩⟩⟩⟩⟩
-                dsimp only [P7, P5, P2, P1] at hp7
-                simp only [envHd_cons, envTl_cons] at hp7
+                subst hx; rcases ρ7 with _ | ⟨s_acc, _ | ⟨cmOut, _ | ⟨⟨st0, t0, i0, m0⟩, _ | ⟨ri, _ | ⟨vrRes, _ | ⟨r1, _ | ⟨tup, ρ⟩⟩⟩⟩⟩⟩⟩
+                dsimp only [P7, P5, P2, P1] at hp7; simp only [envHd_cons, envTl_cons] at hp7
                 obtain ⟨⟨⟨⟨⟨⟨⟨hPρ, _⟩, _⟩, _, _, hRec1⟩, _, hvrPost⟩, hvr1⟩, hri⟩, _⟩ := hp7.1
-                have hvrEq : vrRes.1 = some (some (st0, t0, i0, m0)) := hvr1.trans (congrArg some hri)
-                have hvrOk := hvrPost st0 t0 i0 m0 hvrEq
-                simp only [compilePureAuxExpr, Expr.v2, Expr.v5, mapVarAux_zero, mapVarAux_succ,
-                  cRecMsg, Expr.eval, Env.get_cons_zero, Env.get_cons_succ]
-                exact hOps.eqM_out t0 i0 m0 r1 _ (haux ρ hPρ)
-                  hvrOk.2.1 hvrOk.2.2.1 hvrOk.2.2.2.2 hRec1)
+                have hvrOk := hvrPost st0 t0 i0 m0 (hvr1.trans (congrArg some hri))
+                exact hOps.eqM_out t0 i0 m0 r1 _ (haux ρ hPρ) hvrOk.2.1 hvrOk.2.2.1 hvrOk.2.2.2.2 hRec1)
               hOps.heqM
-            have hEqOut : SessOK w enc A Wd P7 (lRE I hw0 (compilePureAuxExpr M
-                    (.and (.eqN (.fst (.snd .v2)) (posEpoch (cRecPos .v5)))
-                      (.and (.eqN (.fst (.snd (.snd .v2))) (posIdx (cRecPos .v5))) (Expr.op (O := SrcOO) CKAOp.eqM
-                          (.pair (.snd (.snd (.snd .v2))) (cRecMsg .v5)))))))
+            have hBad : SessOK w enc A Wd P7 (lRE0 (compilePureAuxExpr M (.and (.and (.bool cfg.deliverWin)
+                  (cMustBeCorrectE L maxSkip (esG (.fst .v6)) (.fst (.snd .v6)) .v5))
+                (.not (.and (.eqN (.fst (.snd .v2)) (posEpoch (cRecPos .v5)))
+                  (.and (.eqN (.fst (.snd (.snd .v2))) (posIdx (cRecPos .v5)))
+                    (Expr.op (O := SrcOO) CKAOp.eqM (.pair (.snd (.snd (.snd .v2))) (cRecMsg .v5)))))))))
                 (fun _ _ => True) B_eqM := by
               dsimp only [compilePureAuxExpr]
-              exact SessOK.conseq (liftReE_and (pureAux_of_noOps M
-                  (.eqN (.fst (.snd .v2)) (posEpoch (cRecPos .v5)) : Expr SrcOO Γ7 .bool)
+              exact (liftReE_and hMust (liftReE_not (liftReE_and
+                (pureAux_noOp0 M (e := (.eqN (.fst (.snd .v2)) (posEpoch (cRecPos .v5)) : Expr SrcOO Γ7 .bool))
                   (Q := fun _ _ => True)
-                  (by dsimp [posEpoch, cRecPos, ExprOps]; repeat constructor)
-                  (fun _ _ _ => ⟨trivial, trivial⟩) (fun _ _ _ => trivial))
-                (liftReE_and (pureAux_of_noOps M
-                    (.eqN (.fst (.snd (.snd .v2))) (posIdx (cRecPos .v5)) : Expr SrcOO Γ7 .bool)
+                  (hno := by dsimp [posEpoch, cRecPos, ExprOps]; repeat constructor) (hfit := fun _ _ _ => ⟨trivial, trivial⟩) fun _ _ _ => trivial)
+                (liftReE_and
+                  (pureAux_noOp0 M (e := (.eqN (.fst (.snd (.snd .v2))) (posIdx (cRecPos .v5)) : Expr SrcOO Γ7 .bool))
                     (Q := fun _ _ => True)
-                    (by dsimp [posIdx, cRecPos, ExprOps]; repeat constructor)
-                    (fun _ _ _ => ⟨trivial, trivial⟩) (fun _ _ _ => trivial))
-                  hEqM)) (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
-            have hBad : SessOK w enc A Wd P7 (lRE I hw0 (compilePureAuxExpr M (.and (.and (.bool cfg.deliverWin)
-                        (cMustBeCorrectE L maxSkip (esG (.fst .v6)) (.fst (.snd .v6)) .v5))
-                      (.not (.and (.eqN (.fst (.snd .v2)) (posEpoch (cRecPos .v5)))
-                        (.and (.eqN (.fst (.snd (.snd .v2))) (posIdx (cRecPos .v5)))
-                          (Expr.op (O := SrcOO) CKAOp.eqM (.pair (.snd (.snd (.snd .v2))) (cRecMsg .v5)))))))))
-                (fun _ _ => True) B_eqM := by
-              dsimp only [compilePureAuxExpr]
-              exact SessOK.conseq (liftReE_and hMust (liftReE_not hEqOut))
-                (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_add _).le
-            let gFinalE : Expr SrcOO Γ7 (cGsTy vpT) :=
-              .ite
-                (.and (.and (.bool cfg.deliverWin)
-                    (cMustBeCorrectE L maxSkip (esG (.fst .v6)) (.fst (.snd .v6)) .v5))
+                    (hno := by dsimp [posIdx, cRecPos, ExprOps]; repeat constructor) (hfit := fun _ _ _ => ⟨trivial, trivial⟩) fun _ _ _ => trivial)
+                  hEqM)))).conseq (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
+            have hGsAcc : ∀ ρ7 : Env (mapCtx M.fSort auxT Γ7), P7 ρ7 → GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK (envHd ρ7) := by
+              intro ρ7 hp7; rcases ρ7 with _ | ⟨s_acc, _ | ⟨cmOut, _⟩⟩
+              rcases hp7.1.2.2.2 with ⟨hn, _⟩ | ⟨s', hs', _, _, hG⟩
+              · exact nomatch hp7.2.symm.trans hn
+              · cases Option.some.inj (hp7.2.symm.trans hs'); exact hG
+            have hgFinal : SessOK w enc A Wd P7 (lRE0 (compilePureAuxExpr M (.ite
+                (.and (.and (.bool cfg.deliverWin) (cMustBeCorrectE L maxSkip (esG (.fst .v6)) (.fst (.snd .v6)) .v5))
                   (.not (.and (.eqN (.fst (.snd .v2)) (posEpoch (cRecPos .v5)))
-                    (.and (.eqN (.fst (.snd (.snd .v2))) (posIdx (cRecPos .v5))) (Expr.op (O := SrcOO) CKAOp.eqM
-                        (.pair (.snd (.snd (.snd .v2))) (cRecMsg .v5)))))))
-                (cGsSetWin .v0 (.bool true))
-                .v0
-            have hgFinal : SessOK w enc A Wd P7 (lRE I hw0 (compilePureAuxExpr M gFinalE))
+                    (.and (.eqN (.fst (.snd (.snd .v2))) (posIdx (cRecPos .v5)))
+                      (Expr.op (O := SrcOO) CKAOp.eqM (.pair (.snd (.snd (.snd .v2))) (cRecMsg .v5)))))))
+                (cGsSetWin .v0 (.bool true)) .v0)))
                 (fun _ g => GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK g) B_eqM := by
-              dsimp only [gFinalE, compilePureAuxExpr]
-              exact SessOK.conseq (liftReE_ite hBad (SessOK.conseq
-                  (pureAux_of_noOps M (cGsSetWin .v0 (.bool true) : Expr SrcOO Γ7 (cGsTy vpT))
-                    (exprOps_false_cGsSetWin trivial trivial)
-                    (fun _ _ _ => exprFitsW_cGsSetWin M (s := .v0) (win := .bool true)
-                      trivial trivial)
-                    (fun ρ7 hp7 _ => by
-                      rcases ρ7 with _ | ⟨s_acc, _ | ⟨cmOut, _⟩⟩
-                      rcases hp7.1.2.2.2 with ⟨hn, _⟩ | ⟨s', hs', _, _, hGsAcc⟩
-                      · exact nomatch hp7.2.symm.trans hn
-                      · cases Option.some.inj (hp7.2.symm.trans hs')
-                        exact gsOK_cGsSetWin M (.v0 : Expr SrcOO Γ7 (cGsTy vpT)) (.bool true) _
-                          hGsAcc))
-                  (fun _ h => h) (fun _ _ _ h => h) le_rfl)
-                (SessOK.conseq (pureAux_of_noOps M (.v0 : Expr SrcOO Γ7 (cGsTy vpT)) trivial (fun _ _ _ => trivial)
-                  (fun ρ7 hp7 _ => by
-                    rcases ρ7 with _ | ⟨s_acc, _ | ⟨cmOut, _⟩⟩
-                    rcases hp7.1.2.2.2 with ⟨hn, _⟩ | ⟨s', hs', _, _, hGsAcc⟩
-                    · exact nomatch hp7.2.symm.trans hn
-                    · cases Option.some.inj (hp7.2.symm.trans hs')
-                      exact hGsAcc))
-                  (fun _ h => h) (fun _ _ _ h => h) le_rfl))
+              dsimp only [compilePureAuxExpr]
+              exact (liftReE_ite hBad
+                ((pureAux_noOp0 M (hno := exprOps_false_cGsSetWin trivial trivial)
+                  (hfit := fun _ _ _ => exprFitsW_cGsSetWin M (s := .v0) (win := .bool true) trivial trivial)
+                  fun ρ7 hp7 _ => gsOK_cGsSetWin M (.v0 : Expr SrcOO Γ7 (cGsTy vpT)) (.bool true) ρ7 (by cases ρ7; exact hGsAcc _ hp7)) <~ le_rfl)
+                ((pureAux_noOp0 M fun ρ7 hp7 _ => by cases ρ7; exact hGsAcc _ hp7) <~ le_rfl)).conseq
                 (fun _ h => h) (fun _ _ _ h => h) (Nat.add_zero B_eqM).le
-            have hesSetG := esSetG_sessOK M (Γ := Γ7) (P := P7)
-              (es := .snd .v1) (esVal := fun ρ7 => (envHd (envTl ρ7)).2)
-              (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-                (fun ρ7 _ _ => by rcases ρ7 with _ | ⟨_, _ | ⟨_, _⟩⟩; rfl))
-              hgFinal
-            have hPairF : SessOK w enc A Wd P7 (lRE I hw0
-                  (compilePureAuxExpr M (.pair lhsE (esSetG (.snd .v1) gFinalE))))
-                (fun ρ res =>
-                  (∀ t' i' mOut, res.1 = some (.inr (t', i', mOut)) →
-                    t' ≤ epCap ∧ i' ≤ maxAccCap ∧ ∀ m', mOut = some m' → OutMsgOK t' i' m') ∧
-                  GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK res.2.1 ∧
-                  res.2.2 = (envHd (envTl ρ)).2.2)
-                (0 + (0 + B_eqM)) :=
+            have hesSetG := esSetG_sessOK M (Γ := Γ7) (P := P7) (es := (.snd .v1 : Expr SrcOO Γ7 esT))
+              (esVal := fun ρ7 => (envHd (envTl ρ7)).2)
+              (pureAux_noOp0 M (Γ := Γ7) (e := (.snd .v1 : Expr SrcOO Γ7 esT)) (Q := fun ρ7 y => y = (envHd (envTl ρ7)).2)
+                fun ρ7 _ _ => by rcases ρ7 with _ | ⟨_, _ | ⟨_, _⟩⟩; rfl) hgFinal
+            have hPairF : SessOK w enc A Wd P7 (lRE0 (compilePureAuxExpr M (.pair lhsE
+                (esSetG (.snd .v1) (.ite (.and (.and (.bool cfg.deliverWin) (cMustBeCorrectE L maxSkip (esG (.fst .v6)) (.fst (.snd .v6)) .v5))
+                  (.not (.and (.eqN (.fst (.snd .v2)) (posEpoch (cRecPos .v5)))
+                    (.and (.eqN (.fst (.snd (.snd .v2))) (posIdx (cRecPos .v5)))
+                      (Expr.op (O := SrcOO) CKAOp.eqM (.pair (.snd (.snd (.snd .v2))) (cRecMsg .v5)))))))
+                  (cGsSetWin .v0 (.bool true)) .v0)))))
+                (fun ρ res => (∀ t' i' mOut, res.1 = some (.inr (t', i', mOut)) → t' ≤ epCap ∧ i' ≤ maxAccCap ∧ ∀ m', mOut = some m' → OutMsgOK t' i' m') ∧
+                  GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK res.2.1 ∧ res.2.2 = (envHd (envTl ρ)).2.2) (0 + (0 + B_eqM)) :=
               liftReE_pair hlhs hesSetG
-            exact SessOK.conseq (pureAux_ret M (Γ := Γ7) hPairF) (fun _ h => h)
-              (fun ρ7 res hp7 hres => by
-                rcases hres with ⟨hOut, hGsF, hEs2⟩
-                rcases ρ7 with _ | ⟨s_acc, _ | ⟨cmOut, _ | ⟨vtup, _ |
-                  ⟨ri, _ | ⟨vrRes, _ | ⟨r1, _ | ⟨tup, ρ⟩⟩⟩⟩⟩⟩⟩
-                dsimp only [P7, P5, P2, P1] at hp7
-                simp only [envHd_cons, envTl_cons] at hp7 hEs2 ⊢
+            exact (pureAux_ret M (Γ := Γ7) hPairF).conseq
+              (fun _ h => h) (fun ρ7 res hp7 ⟨hOut, hGsF, hEs2⟩ => by
+                rcases ρ7 with _ | ⟨s_acc, _ | ⟨cmOut, _ | ⟨vtup, _ | ⟨ri, _ | ⟨vrRes, _ | ⟨r1, _ | ⟨tup, ρ⟩⟩⟩⟩⟩⟩⟩
+                dsimp only [P7, P5, P2, P1] at hp7; simp only [envHd_cons, envTl_cons] at hp7 hEs2 ⊢
                 obtain ⟨⟨⟨⟨⟨⟨⟨_, _⟩, habwEq⟩, _⟩, _⟩, _⟩, _⟩, _, hcmHs, _⟩ := hp7.1
                 have habw := Bool.or_eq_false_iff.mp habwEq.symm
-                exact recvOutPost_of_active_step M habw.1 habw.2 hGsF
-                  (congrArg Prod.fst hEs2 ▸ hcmHs) hOut)
-              (by omega)
+                exact recvOutPost_of_active M habw.1 habw.2 hGsF (congrArg Prod.fst hEs2 ▸ hcmHs) hOut) (by omega)
 
 private theorem postTrivCommitOrInj_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (sSig)}
     (M : PureAuxBundle SrcS (sSig) SrcOO (aFig8Ops) I₁ (withAtomicSmp I) auxT) {γvT svT ssvT rsvT hsT : Ty SrcS}
@@ -2097,28 +1556,19 @@ private theorem postTrivCommitOrInj_step_sessOK {I₁ : Iface SrcS (unifSpec + W
       epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK
       B_sr B_fr B_cm)
     (hInjFull : ∀ {Γ' : List (Ty SrcS)} (tE : Expr SrcOO Γ' .nat) {P' : Env (mapCtx M.fSort auxT Γ') → Prop},
-      (∀ ρ, P' ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) →
-      ExprOps (fun _ => False) tE →
+      (∀ ρ, P' ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) → ExprOps (fun _ => False) tE →
       (∀ ρ, P' ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M tE) ρ ∧
-        (compilePureAuxExpr M tE).eval ρ ≤ qep + 1 ∧
-        (compilePureAuxExpr M tE).eval ρ ≤ epCap) →
-      SessOK w enc A Wd P' (lRE I hw0 (compilePureAuxExpr M (cfg.injectFullE tE)))
-        (fun _ _ => True) B_inj)
-    {ΓRest : List (Ty SrcS)} (es0E : Expr SrcOO (.prod (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-      γvT svT ssvT rsvT) (.prod .nat (.prod .nat (.base .msg))) :: ΓRest)
-      (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT) hsT))
-    (p0E : Expr SrcOO (.prod (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-      γvT svT ssvT rsvT) (.prod .nat (.prod .nat (.base .msg))) :: ΓRest) .bool)
-    (h'E : Expr SrcOO (.prod (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-      γvT svT ssvT rsvT) (.prod .nat (.prod .nat (.base .msg))) :: ΓRest) hsT)
-    (trivE : Expr SrcOO (.prod (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-      γvT svT ssvT rsvT) (.prod .nat (.prod .nat (.base .msg))) :: ΓRest) .bool)
-    {Pcur : Env (mapCtx M.fSort auxT (.prod (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-        γvT svT ssvT rsvT) (.prod .nat (.prod .nat (.base .msg))) :: ΓRest)) → Prop}
-    {esBase : Env (mapCtx M.fSort auxT (.prod (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-        γvT svT ssvT rsvT) (.prod .nat (.prod .nat (.base .msg))) :: ΓRest)) →
-      (mapTy M.fSort (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-        γvT svT ssvT rsvT) hsT)).denote}
+        (compilePureAuxExpr M tE).eval ρ ≤ qep + 1 ∧ (compilePureAuxExpr M tE).eval ρ ≤ epCap) →
+      SessOK w enc A Wd P' (lRE0 (compilePureAuxExpr M (cfg.injectFullE tE))) (fun _ _ => True) B_inj)
+    {ΓRest : List (Ty SrcS)}
+    (es0E : Expr SrcOO (.prod (vpT' γvT svT ssvT rsvT) (.prod .nat (.prod .nat (.base .msg))) :: ΓRest)
+      (esTy (vpT' γvT svT ssvT rsvT) hsT))
+    (p0E : Expr SrcOO (.prod (vpT' γvT svT ssvT rsvT) (.prod .nat (.prod .nat (.base .msg))) :: ΓRest) .bool)
+    (h'E : Expr SrcOO (.prod (vpT' γvT svT ssvT rsvT) (.prod .nat (.prod .nat (.base .msg))) :: ΓRest) hsT)
+    (trivE : Expr SrcOO (.prod (vpT' γvT svT ssvT rsvT) (.prod .nat (.prod .nat (.base .msg))) :: ΓRest) .bool)
+    {Pcur : Env (mapCtx M.fSort auxT (.prod (vpT' γvT svT ssvT rsvT) (.prod .nat (.prod .nat (.base .msg))) :: ΓRest)) → Prop}
+    {esBase : Env (mapCtx M.fSort auxT (.prod (vpT' γvT svT ssvT rsvT) (.prod .nat (.prod .nat (.base .msg))) :: ΓRest)) →
+      (mapTy M.fSort (esTy (vpT' γvT svT ssvT rsvT) hsT)).denote}
     (haux : ∀ ρ, Pcur ρ → AuxOK (ρ.get (auxVar M.fSort auxT _))) (hesNo : ExprOps (fun _ => False) es0E)
     (hpNo : ExprOps (fun _ => False) p0E) (hhNo : ExprOps (fun _ => False) h'E)
     (htrivNo : ExprOps (fun _ => False) trivE)
@@ -2129,164 +1579,104 @@ private theorem postTrivCommitOrInj_step_sessOK {I₁ : Iface SrcS (unifSpec + W
     (hInv : ∀ ρ, Pcur ρ → (compilePureAuxExpr M es0E).eval ρ = esBase ρ ∧
       (esBase ρ).2.2 = false ∧ (esBase ρ).1.2.2.1 = false ∧
       GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esBase ρ).1 ∧
-      HsPost ((compilePureAuxExpr M h'E).eval ρ) ∧
-      VpPost (envHd ρ).1 ∧
-      (envHd ρ).2.1 ≤ qep + 1 ∧
-      (envHd ρ).2.1 ≤ epCap ∧
-      (envHd ρ).2.2.1 ≤ maxAccCap ∧
-      OutMsgOK (envHd ρ).2.1 (envHd ρ).2.2.1 (envHd ρ).2.2.2) :
+      HsPost ((compilePureAuxExpr M h'E).eval ρ) ∧ VpPost (envHd ρ).1 ∧
+      (envHd ρ).2.1 ≤ qep + 1 ∧ (envHd ρ).2.1 ≤ epCap ∧
+      (envHd ρ).2.2.1 ≤ maxAccCap ∧ OutMsgOK (envHd ρ).2.1 (envHd ρ).2.2.1 (envHd ρ).2.2.2) :
     let s0E := esG es0E
     let es'E := esSetH es0E h'E
     let posE := Expr.pair (otherE p0E) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0))))
     SessOK w enc A Wd Pcur
-      (lRC I hw0 (compilePureAuxComp M (.ite trivE
-            (.bind (commitEC hk L es'E s0E p0E (pGet (cGsSt s0E) p0E) (.fst .v0) posE) (.caseOpt (.fst .v0)
-                (.ret (.pair .none (.snd .v0)))
-                (.ret (.pair (.some (.inr (.pair (.fst (.snd .v2))
-                    (.pair (.fst (.snd (.snd .v2))) (.some (.snd (.snd (.snd .v2))))))))
-                  (esSetG (.snd .v1) .v0)))))
-            (.ret (.pair (.some (.inl .unit)) (esSetG es'E (.ite (cfg.injectFullE (.fst (.snd .v0)))
-                  (cGsSetWin s0E (.bool true)) s0E)))))))
+      (lRC0 (compilePureAuxComp M (.ite trivE
+        (.bind (commitEC hk L es'E s0E p0E (pGet (cGsSt s0E) p0E) (.fst .v0) posE) (.caseOpt (.fst .v0)
+          (.ret (.pair .none (.snd .v0)))
+          (.ret (.pair (.some (.inr (.pair (.fst (.snd .v2))
+              (.pair (.fst (.snd (.snd .v2))) (.some (.snd (.snd (.snd .v2))))))))
+            (esSetG (.snd .v1) .v0)))))
+        (.ret (.pair (.some (.inl .unit)) (esSetG es'E (.ite (cfg.injectFullE (.fst (.snd .v0)))
+          (cGsSetWin s0E (.bool true)) s0E)))))))
       (fun ρ res => RecvOutPost M epCap idxCap maxAccCap used VpPost HsPost RecOK OutMsgOK (esBase ρ) res)
       (max B_cm B_inj) := by
   intro s0E es'E posE
-  have hVpPrePost : ∀ v, VpPre v → VpPost v :=
-    fun v hv => hHk.vp_mid_post v (hHk.vp_pre_mid v hv)
-  let vpT := @vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT
-  let esT := esTy vpT hsT
-  let vrInnerT : Ty SrcS := .prod vpT (.prod .nat (.prod .nat (.base .msg)))
-  let Γcur : List (Ty SrcS) := vrInnerT :: ΓRest
+  have hVpPrePost : ∀ v, VpPre v → VpPost v := fun v hv => hHk.vp_mid_post v (hHk.vp_pre_mid v hv)
+  let vpT := vpT' γvT svT ssvT rsvT; let esT := esTy vpT hsT
+  let Γcur := .prod vpT (.prod .nat (.prod .nat (.base .msg))) :: ΓRest
   refine (pureAux_iteC M (Γ := Γcur) (Bb := 0) (Bbody := max B_cm B_inj)
-    (pureAux_of_noOps M trivE (Q := fun _ _ => True) htrivNo htrivFit (fun _ _ _ => trivial))
-    ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.zero_add _).le
+    (pureAux_noOp0 M (Q := fun _ _ => True) (hno := htrivNo) (hfit := htrivFit) fun _ _ _ => trivial) ?_ ?_) <~ (Nat.zero_add _).le
   · let Pt' : Env (mapCtx M.fSort auxT Γcur) → Prop := fun ρ => Pcur ρ ∧ True
     have hCm := commitEC_step_sessOK M hk L hLFit hL1Fit hHk (Γ := Γcur) (P := Pt') (fun ρ hp => haux ρ hp.1)
       es'E s0E p0E (pGet (cGsSt s0E) p0E) (.fst .v0) posE
       (esVal := fun ρ => ((esBase ρ).1, (compilePureAuxExpr M h'E).eval ρ, (esBase ρ).2.2))
       (sVal := fun ρ => (esBase ρ).1)
-      ⟨⟨hesNo, hhNo⟩, trivial, trivial, trivial⟩
-      hesNo hpNo ⟨⟨hesNo, hpNo⟩, trivial, trivial, trivial⟩ trivial ⟨hpNo, trivial, trivial⟩
+      ⟨⟨hesNo, hhNo⟩, trivial, trivial, trivial⟩ hesNo hpNo ⟨⟨hesNo, hpNo⟩, trivial, trivial, trivial⟩ trivial ⟨hpNo, trivial, trivial⟩
       (fun ρ hp hρ => ⟨⟨hesFit ρ hp.1 hρ, hhFit ρ hp.1 hρ⟩, trivial, trivial, trivial⟩)
-      (fun ρ hp hρ => hesFit ρ hp.1 hρ)
-      (fun ρ hp hρ => hpFit ρ hp.1 hρ)
+      (fun ρ hp hρ => hesFit ρ hp.1 hρ) (fun ρ hp hρ => hpFit ρ hp.1 hρ)
       (fun ρ hp hρ => exprFitsW_pGet (hesFit ρ hp.1 hρ) (hpFit ρ hp.1 hρ))
-      (fun _ _ _ => trivial)
-      (fun ρ hp hρ => ⟨exprFitsW_otherE (hpFit ρ hp.1 hρ), trivial, trivial⟩)
-      (fun ρ hp _ => by
-        obtain ⟨hesE, _, _, hGs, hHs, hVp, _, htEp, hiMa, _⟩ := hInv ρ hp.1
-        rcases ρ with _ | ⟨vtup, ρr⟩
+      (fun _ _ _ => trivial) (fun ρ hp hρ => ⟨exprFitsW_otherE (hpFit ρ hp.1 hρ), trivial, trivial⟩)
+      fun ρ hp _ => by
+        obtain ⟨hesE, _, _, hGs, hHs, hVp, _, htEp, hiMa, _⟩ := hInv ρ hp.1; rcases ρ with _ | ⟨vtup, ρr⟩
         simp only [envHd_cons] at hVp htEp hiMa
-        have hes' : (compilePureAuxExpr M es'E).eval (.cons vtup ρr) = ((esBase (.cons vtup ρr)).1,
-              (compilePureAuxExpr M h'E).eval (.cons vtup ρr),
-              (esBase (.cons vtup ρr)).2.2) := by
-          simp only [es'E, esSetH, esMk, esG, esAbort, compilePureAuxExpr,
-            Expr.v0, mapVarAux_zero, Expr.eval, Env.get_cons_zero, hesE]
-        have hs0 : (compilePureAuxExpr M s0E).eval (.cons vtup ρr) = (esBase (.cons vtup ρr)).1 := by
-          dsimp only [s0E, esG, compilePureAuxExpr, Expr.eval]
-          exact congrArg Prod.fst hesE
-        have hold : VpPre ((compilePureAuxExpr M (pGet (cGsSt s0E) p0E)).eval (.cons vtup ρr)) := by
-          dsimp only [s0E, pGet, cGsSt, esG, compilePureAuxExpr, Expr.eval]
-          rw [hesE]
-          exact hGs.vpP _
-        exact ⟨hes', hs0, hHs, hGs, hGs, hold, hVp, htEp, hiMa⟩)
-    refine (pureAux_bind M (Bc := B_cm) (Bk := 0) hCm ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (by omega)
-    let cmOutT : Ty SrcS := .prod (.opt (cGsTy vpT)) esT
-    let Γc1 : List (Ty SrcS) := cmOutT :: Γcur
-    refine (pureAux_caseOptC M (Γ := Γc1) (a := cGsTy vpT) (Be := 0) (Bbody := 0)
-      (pureAux_of_noOps M (.fst (.var .zero) : Expr SrcOO Γc1 (.opt (cGsTy vpT)))
-        (Q := fun ρ1 y => y = (envHd ρ1).1)
-        trivial (fun _ _ _ => trivial) (fun ρ1 _ _ => by cases ρ1; rfl))
-      (Qa := fun ρ1 s_acc => (envHd ρ1).1 = some s_acc)
-      (fun _ _ _ h => h.symm) ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) le_rfl
-    · exact pureAux_ret_noOps M (Γ := Γc1)
-        (by dsimp [ExprOps]; repeat constructor)
-        (fun _ _ _ => by dsimp [compilePureAuxExpr, exprFitsW]; trivial)
-        (fun ρ1 hp1 _ => by
-          rcases ρ1 with _ | ⟨cmOut, ρ⟩
-          simp only [envHd_cons, envTl_cons] at hp1 ⊢
-          obtain ⟨_, hab, hwin, hGs, _⟩ := hInv ρ hp1.1.1.1
-          dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get]
-          refine recvOutPost_of_active_step M hab hwin ?_ hp1.1.2.2.1 (fun _ _ _ h => nomatch h)
-          rw [hp1.1.2.1]
-          exact hGs.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost)
-    · exact pureAux_ret_noOps M (Γ := cGsTy vpT :: Γc1)
-        (by dsimp [esSetG, esMk, esH, esAbort, ExprOps]; repeat constructor)
-        (fun _ _ _ => by
-          dsimp [compilePureAuxExpr, esSetG, esMk, esH, esAbort, exprFitsW]
-          repeat constructor)
-        (fun ρ2 hp2 _ => by
-          rcases ρ2 with _ | ⟨s_acc, _ | ⟨cmOut, _ | ⟨⟨st0, t0, i0, m0⟩, ρr⟩⟩⟩
-          simp only [envHd_cons, envTl_cons] at hp2 ⊢
-          obtain ⟨_, hab, hwin, _, _, _, _, htEp, hiMa, hMsg⟩ := hInv (.cons (st0, t0, i0, m0) ρr) hp2.1.1.1
-          simp only [envHd_cons] at htEp hiMa hMsg
-          rcases hp2.1.2.2.2 with ⟨hn, _⟩ | ⟨s', hs', _, _, hGsAcc⟩
-          · exact nomatch hp2.2.symm.trans hn
-          · cases Option.some.inj (hp2.2.symm.trans hs')
-            simp only [compilePureAuxExpr, Expr.v0, Expr.v1, Expr.v2, mapVarAux_zero,
-              mapVarAux_succ, esSetG, esMk, esH, esAbort, Expr.eval, Env.get_cons_zero,
-              Env.get_cons_succ]
-            refine recvOutPost_of_active_step M hab hwin hGsAcc hp2.1.2.2.1 ?_
-            intro t' i' mOut hy
-            have hinr := Sum.inr.inj (Option.some.inj hy)
-            rcases Prod.mk.inj hinr with ⟨rfl, hrest⟩
-            rcases Prod.mk.inj hrest with ⟨rfl, rfl⟩
-            exact ⟨htEp, hiMa, fun m' hm' => Option.some.inj hm' ▸ hMsg⟩)
+        refine ⟨by simp only [es'E, esSetH, esMk, esG, esAbort, compilePureAuxExpr, Expr.v0, mapVarAux_zero, Expr.eval, Env.get_cons_zero, hesE],
+          congrArg Prod.fst hesE, hHs, hGs, hGs, ?_, hVp, htEp, hiMa⟩
+        dsimp only [s0E, pGet, cGsSt, esG, compilePureAuxExpr, Expr.eval]; rw [hesE]; exact hGs.vpP _
+    refine (pureAux_bind M (Bc := B_cm) (Bk := 0) hCm ?_) <~ (by omega)
+    refine pureAux_caseOpt_fst0 M ?_ ?_
+    · paux_ret0 fun ρ1 hp1 _ => by
+        rcases ρ1 with _ | ⟨cmOut, ρ⟩; simp only [envHd_cons, envTl_cons] at hp1 ⊢
+        obtain ⟨_, hab, hwin, hGs, _⟩ := hInv ρ hp1.1.1.1
+        exact recvOutPost_of_active M hab hwin (hp1.1.2.1 ▸ hGs.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost) hp1.1.2.2.1 (fun _ _ _ h => nomatch h)
+    · refine pureAux_ret_noOps M (e := .pair (.some (.inr (.pair (.fst (.snd .v2))
+          (.pair (.fst (.snd (.snd .v2))) (.some (.snd (.snd (.snd .v2)))))))) (esSetG (.snd .v1) .v0)) ?_ ?_ ?_
+      · dsimp [esSetG, esMk, esH, esAbort, ExprOps]; repeat constructor
+      · exact fun _ _ _ => by dsimp [compilePureAuxExpr, esSetG, esMk, esH, esAbort, exprFitsW]; repeat constructor
+      · intro ρ2 hp2 _
+        rcases ρ2 with _ | ⟨s_acc, _ | ⟨cmOut, _ | ⟨⟨st0, t0, i0, m0⟩, ρr⟩⟩⟩; simp only [envHd_cons, envTl_cons] at hp2 ⊢
+        obtain ⟨_, hab, hwin, _, _, _, _, htEp, hiMa, hMsg⟩ := hInv (.cons (st0, t0, i0, m0) ρr) hp2.1.1.1
+        simp only [envHd_cons] at htEp hiMa hMsg
+        rcases hp2.1.2.2.2 with ⟨hn, _⟩ | ⟨s', hs', _, _, hGsAcc⟩
+        · exact nomatch hp2.2.symm.trans hn
+        · cases Option.some.inj (hp2.2.symm.trans hs')
+          refine recvOutPost_of_active M hab hwin hGsAcc hp2.1.2.2.1 fun t' i' mOut hy => ?_
+          rcases Prod.mk.inj (Sum.inr.inj (Option.some.inj hy)) with ⟨rfl, hrest⟩
+          rcases Prod.mk.inj hrest with ⟨rfl, rfl⟩
+          exact ⟨htEp, hiMa, fun m' hm' => Option.some.inj hm' ▸ hMsg⟩
   · let Pf : Env (mapCtx M.fSort auxT Γcur) → Prop := fun ρ => Pcur ρ ∧ True
-    have hInj := hInjFull (.fst (.snd .v0) : Expr SrcOO Γcur .nat) (P' := Pf) (fun ρ hp => haux ρ hp.1)
-      trivial
-      (fun ρ hp _ => by
-        obtain ⟨_, _, _, _, _, _, htQep, htEp, _⟩ := hInv ρ hp.1
-        rcases ρ with _ | ⟨vtup, ρr⟩
-        simp only [envHd_cons] at htQep htEp
-        exact ⟨trivial, htQep, htEp⟩)
-    have hg' : SessOK w enc A Wd Pf (lRE I hw0 (compilePureAuxExpr M
-            (.ite (cfg.injectFullE (.fst (.snd .v0))) (cGsSetWin s0E (.bool true)) s0E)))
+    have hInj := hInjFull (.fst (.snd .v0) : Expr SrcOO Γcur .nat) (P' := Pf) (fun ρ hp => haux ρ hp.1) trivial
+      fun ρ hp _ => by
+        obtain ⟨_, _, _, _, _, _, htQep, htEp, _⟩ := hInv ρ hp.1; rcases ρ with _ | ⟨vtup, ρr⟩
+        exact ⟨trivial, htQep, htEp⟩
+    have hg' : SessOK w enc A Wd Pf (lRE0 (compilePureAuxExpr M
+        (.ite (cfg.injectFullE (.fst (.snd .v0))) (cGsSetWin s0E (.bool true)) s0E)))
         (fun _ g => GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK g) B_inj := by
       dsimp only [compilePureAuxExpr]
-      exact (liftReE_ite hInj ((pureAux_of_noOps M (cGsSetWin s0E (.bool true))
-          (exprOps_false_cGsSetWin hesNo trivial)
-          (fun ρ hp hρ => exprFitsW_cGsSetWin M (hesFit ρ hp.1 hρ) trivial)
-          (fun ρ hp _ => by
-            obtain ⟨hesE, _, _, hGs, _⟩ := hInv ρ hp.1
-            have hs0Gs : GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK
-                ((compilePureAuxExpr M s0E).eval ρ) := by
-              dsimp only [s0E, esG, compilePureAuxExpr, Expr.eval]
-              rw [hesE]
-              exact hGs.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost
-            exact gsOK_cGsSetWin M s0E (.bool true) ρ hs0Gs)) <~ (Nat.zero_le _))
-        ((pureAux_of_noOps M s0E hesNo (fun ρ hp hρ => hesFit ρ hp.1 hρ)
-          (fun ρ hp _ => by
-            obtain ⟨hesE, _, _, hGs, _⟩ := hInv ρ hp.1
-            dsimp [s0E, esG, compilePureAuxExpr, Expr.eval]
-            rw [hesE]
-            exact hGs.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost)) <~ (Nat.zero_le _))) <~ (Nat.add_zero _).le
-    have hes' : SessOK w enc A Wd Pf (lRE I hw0 (compilePureAuxExpr M es'E))
-        (fun ρ y => y = ((esBase ρ).1, (compilePureAuxExpr M h'E).eval ρ, (esBase ρ).2.2)) 0 :=
-      pureAux_of_noOps M es'E ⟨⟨hesNo, hhNo⟩, trivial, trivial, trivial⟩
-        (fun ρ hp hρ => ⟨⟨hesFit ρ hp.1 hρ, hhFit ρ hp.1 hρ⟩, trivial, trivial, trivial⟩)
-        (fun ρ hp _ => by
+      exact (liftReE_ite hInj
+        ((pureAux_noOp0 M (e := cGsSetWin s0E (.bool true)) (hno := exprOps_false_cGsSetWin hesNo trivial)
+          (hfit := fun ρ hp hρ => exprFitsW_cGsSetWin M (hesFit ρ hp.1 hρ) trivial)
+          fun ρ hp _ => gsOK_cGsSetWin M s0E (.bool true) ρ
+            (by obtain ⟨hesE, _, _, hGs, _⟩ := hInv ρ hp.1; dsimp [s0E, esG, compilePureAuxExpr, Expr.eval]; rw [hesE]; exact hGs.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost)) <~ Nat.zero_le _)
+        ((pureAux_noOp0 M (e := s0E) (hno := hesNo) (hfit := fun ρ hp hρ => hesFit ρ hp.1 hρ)
+          fun ρ hp _ => by obtain ⟨hesE, _, _, hGs, _⟩ := hInv ρ hp.1; dsimp [s0E, esG, compilePureAuxExpr, Expr.eval]; rw [hesE]; exact hGs.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost) <~ Nat.zero_le _)) <~ (Nat.add_zero _).le
+    have hesSet := esSetG_sessOK M (Γ := Γcur)
+      (pureAux_noOp0 M (Γ := Γcur) (e := es'E) (Q := fun ρ y => y = ((esBase ρ).1, (compilePureAuxExpr M h'E).eval ρ, (esBase ρ).2.2))
+        (hno := ⟨⟨hesNo, hhNo⟩, trivial, trivial, trivial⟩)
+        (hfit := fun ρ hp hρ => ⟨⟨hesFit ρ hp.1 hρ, hhFit ρ hp.1 hρ⟩, trivial, trivial, trivial⟩)
+        fun ρ hp _ => by
           obtain ⟨hesE, _⟩ := hInv ρ hp.1
-          simp only [es'E, esSetH, esMk, esG, esAbort, compilePureAuxExpr, Expr.v0,
-            mapVarAux_zero, Expr.eval, Env.get_cons_zero, hesE])
-    have hesSet := esSetG_sessOK M (Γ := Γcur) hes' hg'
-    have hlhs : SessOK w enc A Wd Pf (lRE I hw0 (compilePureAuxExpr M (.some (.inl .unit) :
-            Expr SrcOO Γcur (.opt (ckaRrTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)))))
+          simp only [es'E, esSetH, esMk, esG, esAbort, compilePureAuxExpr, Expr.v0, mapVarAux_zero, Expr.eval, Env.get_cons_zero, hesE]) hg'
+    have hlhs : SessOK w enc A Wd Pf (lRE0 (compilePureAuxExpr M (.some (.inl .unit) : Expr SrcOO Γcur (.opt ckaRrT'))))
         (fun _ y => y = some (.inl ())) 0 :=
-      pureAux_of_noOps M _ trivial (fun _ _ _ => trivial) (fun _ _ _ => rfl)
-    have hPairF : SessOK w enc A Wd Pf (lRE I hw0 (compilePureAuxExpr M (.pair (.some (.inl .unit) :
-                Expr SrcOO Γcur (.opt (ckaRrTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)))
-              (esSetG es'E (.ite (cfg.injectFullE (.fst (.snd .v0))) (cGsSetWin s0E (.bool true)) s0E)))))
+      pureAux_noOp0 M (Γ := Γcur) (e := (.some (.inl .unit) : Expr SrcOO Γcur (.opt ckaRrT')))
+        (Q := fun _ y => y = some (.inl ())) fun _ _ _ => rfl
+    have hPairF : SessOK w enc A Wd Pf (lRE0 (compilePureAuxExpr M (.pair (.some (.inl .unit) : Expr SrcOO Γcur (.opt ckaRrT'))
+          (esSetG es'E (.ite (cfg.injectFullE (.fst (.snd .v0))) (cGsSetWin s0E (.bool true)) s0E)))))
         (fun ρ res => res.1 = some (.inl ()) ∧ GsOK M.fSort epCap idxCap maxAccCap used VpPost RecOK res.2.1 ∧
-          res.2.2 = ((esBase ρ).1, (compilePureAuxExpr M h'E).eval ρ, (esBase ρ).2.2).2)
-        (0 + (0 + B_inj)) :=
+          res.2.2 = ((esBase ρ).1, (compilePureAuxExpr M h'E).eval ρ, (esBase ρ).2.2).2) (0 + (0 + B_inj)) :=
       liftReE_pair hlhs hesSet
-    exact SessOK.conseq (pureAux_ret M (Γ := Γcur) hPairF) (fun _ h => h)
-      (fun ρ res hp hres => by
-        rcases hres with ⟨hy1, hGsF, hy2⟩
-        obtain ⟨_, hab, hwin, _, hHs, _⟩ := hInv ρ hp.1
-        exact recvOutPost_of_active_step M hab hwin hGsF (congrArg Prod.fst hy2 ▸ hHs)
-          (fun _ _ _ h => by rw [hy1] at h; exact nomatch h))
-      (by omega)
+    refine (pureAux_ret M (Γ := Γcur) hPairF).conseq (fun _ h => h) ?_
+      (Nat.le_trans (by simp only [Nat.zero_add]; exact le_rfl) (le_max_right B_cm B_inj))
+    intro ρ res hp hq
+    obtain ⟨_, hab, hwin, _, hHs, _⟩ := hInv ρ hp.1
+    exact recvOutPost_of_active M hab hwin hq.2.1 (congrArg Prod.fst hq.2.2 ▸ hHs)
+      fun _ _ _ h => by rw [hq.1] at h; exact nomatch h
 
 /-- **`deliverEC_sessOK`**: proves `RecvOutPost` on `deliverEC hk L maxSkip cfg es arg` with dynamic
 work **`used * (B_eqT + B_eqE) + (B_sr + B_fr) + B_cm + B_eqM`**. -/
@@ -2295,362 +1685,285 @@ theorem deliverEC_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (sSig)}
     (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT) (L maxSkip : ℕ) (cfg : ConfigEC SrcOO)
     {epCap idxCap maxAccCap used : ℕ} (h2Fit : Fits w 2) (hL1Fit : Fits w (L + 1))
     (hEpFit : Fits w epCap) (hSkipFit : Fits w (maxAccCap + maxSkip + 1)) {AuxOK : auxT.denote → Prop}
-    {VpPre VpMid VpPost : (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-        γvT svT ssvT rsvT)).denote → Prop}
+    {VpPre VpMid VpPost : (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote → Prop}
     {HsOK : (mapTy M.fSort hsT).denote → Prop}
-    {RecOK : (mapTy M.fSort (cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
-      (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS)
-      (M := Mty) (E := Ety))).denote → Prop}
-    {HdrCtOK : (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote → Prop}
+    {RecOK : (mapTy M.fSort cRecTy').denote → Prop}
+    {HdrCtOK : (mapTy M.fSort ckaHdrCtT').denote → Prop}
     {OutMsgOK : ℕ → ℕ → (mapTy M.fSort (.base .msg)).denote → Prop}
     {EqTPre : (mapTy M.fSort (.base .t)).denote → (mapTy M.fSort (.base .t)).denote → auxT.denote → Prop}
     {EqEPre : (mapTy M.fSort (.base .ct)).denote → (mapTy M.fSort (.base .ct)).denote → auxT.denote → Prop}
     {EqMPre : (mapTy M.fSort (.base .msg)).denote → (mapTy M.fSort (.base .msg)).denote → auxT.denote → Prop}
     {B_sr B_fr B_cm B_eqT B_eqE B_eqM : ℕ}
     (hHk : RecvHooksSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M hk
-      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsOK RecOK HdrCtOK OutMsgOK
-      B_sr B_fr B_cm)
+      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsOK RecOK HdrCtOK OutMsgOK B_sr B_fr B_cm)
     (hOps : RecvOpSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M
       epCap maxAccCap AuxOK RecOK HdrCtOK OutMsgOK EqTPre EqEPre EqMPre B_eqT B_eqE B_eqM)
     {Γ : List (Ty SrcS)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
     (haux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ)))
-    (es : Expr SrcOO Γ (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT) hsT))
-    (arg : Expr SrcOO Γ (.prod .bool (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)))
-    {esVal : Env (mapCtx M.fSort auxT Γ) →
-      (mapTy M.fSort (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-        γvT svT ssvT rsvT) hsT)).denote}
+    (es : Expr SrcOO Γ (esTy (vpT' γvT svT ssvT rsvT) hsT))
+    (arg : Expr SrcOO Γ (.prod .bool ckaHdrCtT'))
+    {esVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (esTy (vpT' γvT svT ssvT rsvT) hsT)).denote}
     (hesNo : ExprOps (fun _ => False) es) (hargNo : ExprOps (fun _ => False) arg)
     (hesFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M es) ρ)
     (hargFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M arg) ρ)
     (hPre : ∀ ρ, P ρ → EnvFitsW w enc ρ → (compilePureAuxExpr M es).eval ρ = esVal ρ ∧
       GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal ρ).1 ∧
-      HsOK (esVal ρ).2.1 ∧
-      HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2) :
-    SessOK w enc A Wd P (lRC I hw0 (compilePureAuxComp M (deliverEC hk L maxSkip cfg es arg)))
+      HsOK (esVal ρ).2.1 ∧ HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2) :
+    SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (deliverEC hk L maxSkip cfg es arg)))
       (fun ρ res => RecvOutPost M epCap idxCap maxAccCap used VpPost HsOK RecOK OutMsgOK (esVal ρ) res)
       (used * (B_eqT + B_eqE) + (B_sr + B_fr) + B_cm + B_eqM) :=
   deliverEC_step_sessOK M hk L maxSkip cfg h2Fit hL1Fit hEpFit hSkipFit
     hHk.toStep hOps haux es arg hesNo hargNo hesFit hargFit hPre
 
+/-- Shared `vRecvC` → `caseOpt` → `caseOpt` → `ite guardE` → `postTrivCommitOrInj` tail for both
+`injectCoreC` (`vBase := .zero`) and `deliverForgeCoreC` (`vBase := .succ .zero`). -/
+private def vRecvThenPostTrivC
+    {I₁ : Iface SrcS (unifSpec + W)} {γvT svT ssvT rsvT hsT X : Ty SrcS}
+    (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT) (L : ℕ)
+    (trivFn : ∀ {Γ'}, Expr SrcOO Γ' (cGsTy (vpT' γvT svT ssvT rsvT)) → Expr SrcOO Γ' posTy → Expr SrcOO Γ' .bool)
+    (cfg : ConfigEC SrcOO) {ΓBase : List (Ty SrcS)}
+    (vBase : Var ΓBase (.prod (esTy (vpT' γvT svT ssvT rsvT) hsT) (.prod .bool X)))
+    (cE : Expr SrcOO ΓBase ckaHdrCtT')
+    (guardE : Expr SrcOO (.prod (vpT' γvT svT ssvT rsvT) (.prod .nat (.prod .nat (.base .msg))) ::
+      .opt (.prod (vpT' γvT svT ssvT rsvT) (.prod .nat (.prod .nat (.base .msg)))) ::
+      .prod (.opt (.opt (.prod (vpT' γvT svT ssvT rsvT) (.prod .nat (.prod .nat (.base .msg)))))) hsT :: ΓBase) .bool) :
+    Comp SrcOO I₁ ΓBase (.prod (.opt ckaRrT') (esTy (vpT' γvT svT ssvT rsvT) hsT)) :=
+  let s0 := esG (.fst (.var vBase))
+  let p0 := Expr.fst (.snd (.var vBase))
+  .bind (vRecvC hk (esH (.fst (.var vBase))) s0 p0 (pGet (cGsSt s0) p0) cE .none)
+    (.caseOpt (.fst .v0) (.ret (.pair .none (esMk (esG (.fst (.var (.succ vBase)))) (.snd .v0) (.bool true))))
+      (.caseOpt .v0 (.ret (.pair (.some (.inl .unit)) (esSetH (.fst (.var (.succ (.succ vBase)))) (.snd .v1))))
+        (let es' := esSetH (.fst (.var (.succ (.succ (.succ vBase))))) (.snd .v2)
+         let s0' := esG (.fst (.var (.succ (.succ (.succ vBase)))))
+         let p0' := Expr.fst (.snd (.var (.succ (.succ (.succ vBase)))))
+         let pos := Expr.pair (otherE p0') (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0))))
+         .ite guardE (.ret (.pair (.some (.inl .unit)) es'))
+           (.ite (trivFn s0' pos)
+             (.bind (commitEC hk L es' s0' p0' (pGet (cGsSt s0') p0') (.fst .v0) pos)
+               (.caseOpt (.fst .v0) (.ret (.pair .none (.snd .v0))) (.ret (.pair
+                 (.some (.inr (.pair (.fst (.snd .v2))
+                   (.pair (.fst (.snd (.snd .v2))) (.some (.snd (.snd (.snd .v2))))))))
+                 (esSetG (.snd .v1) .v0)))))
+             (.ret (.pair (.some (.inl .unit)) (esSetG es' (.ite (cfg.injectFullE (.fst (.snd .v0)))
+               (cGsSetWin s0' (.bool true)) s0'))))))))
+
+private theorem vRecvThenPostTriv_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (sSig)}
+    (M : PureAuxBundle SrcS (sSig) SrcOO (aFig8Ops) I₁ (withAtomicSmp I) auxT) {γvT svT ssvT rsvT hsT X : Ty SrcS}
+    (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT) (L qep : ℕ)
+    (trivFn : ∀ {Γ'}, Expr SrcOO Γ' (cGsTy (vpT' γvT svT ssvT rsvT)) → Expr SrcOO Γ' posTy → Expr SrcOO Γ' .bool)
+    (cfg : ConfigEC SrcOO) {epCap idxCap maxAccCap used : ℕ} (h2Fit : Fits w 2) (hL1Fit : Fits w (L + 1))
+    (hEpFit : Fits w epCap) {AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK} {B_sr B_fr B_cm B_inj : ℕ}
+    (hHk : RecvHooksStepSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M hk
+      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK B_sr B_fr B_cm)
+    (hTrivNo : ∀ {Γ'} (sE : Expr SrcOO Γ' _) (posE : Expr SrcOO Γ' posTy),
+      ExprOps (fun _ => False) sE → ExprOps (fun _ => False) posE → ExprOps (fun _ => False) (trivFn sE posE))
+    (hTrivFit : ∀ {Γ'} (sE : Expr SrcOO Γ' _) (posE : Expr SrcOO Γ' posTy) (ρ : Env (mapCtx M.fSort auxT Γ')),
+      GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK ((compilePureAuxExpr M sE).eval ρ) →
+      exprFitsW w enc (compilePureAuxExpr M sE) ρ → exprFitsW w enc (compilePureAuxExpr M posE) ρ →
+      exprFitsW w enc (compilePureAuxExpr M (trivFn sE posE)) ρ)
+    (hInjFull : ∀ {Γ' : List (Ty SrcS)} (tE : Expr SrcOO Γ' .nat) {P' : Env (mapCtx M.fSort auxT Γ') → Prop},
+      (∀ ρ, P' ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) → ExprOps (fun _ => False) tE →
+      (∀ ρ, P' ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M tE) ρ ∧
+        (compilePureAuxExpr M tE).eval ρ ≤ qep + 1 ∧ (compilePureAuxExpr M tE).eval ρ ≤ epCap) →
+      SessOK w enc A Wd P' (lRE0 (compilePureAuxExpr M (cfg.injectFullE tE))) (fun _ _ => True) B_inj)
+    {ΓBase : List (Ty SrcS)}
+    (vBase : Var ΓBase (.prod (esTy (vpT' γvT svT ssvT rsvT) hsT) (.prod .bool X)))
+    (cE : Expr SrcOO ΓBase ckaHdrCtT')
+    (guardE : Expr SrcOO (.prod (vpT' γvT svT ssvT rsvT) (.prod .nat (.prod .nat (.base .msg))) ::
+      .opt (.prod (vpT' γvT svT ssvT rsvT) (.prod .nat (.prod .nat (.base .msg)))) ::
+      .prod (.opt (.opt (.prod (vpT' γvT svT ssvT rsvT) (.prod .nat (.prod .nat (.base .msg)))))) hsT :: ΓBase) .bool)
+    {PBase : Env (mapCtx M.fSort auxT ΓBase) → Prop}
+    {esBase : Env (mapCtx M.fSort auxT ΓBase) → (mapTy M.fSort (esTy (vpT' γvT svT ssvT rsvT) hsT)).denote}
+    (haux : ∀ ρ, PBase ρ → AuxOK (ρ.get (auxVar M.fSort auxT ΓBase)))
+    (hcNo : ExprOps (fun _ => False) cE) (hGuardNo : ExprOps (fun _ => False) guardE)
+    (hGuardFit : ∀ ρ, exprFitsW w enc (compilePureAuxExpr M guardE) ρ)
+    (hGuardFalse : ∀ ρ, (compilePureAuxExpr M guardE).eval ρ = false → (envHd ρ).2.1 ≤ qep + 1)
+    (hBase : ∀ ρ, PBase ρ → (compilePureAuxExpr M (.fst (.var vBase))).eval ρ = esBase ρ ∧
+      (esBase ρ).2.2 = false ∧ (esBase ρ).1.2.2.1 = false ∧
+      GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esBase ρ).1 ∧
+      HsPre (esBase ρ).2.1 ∧ HdrCtOK ((compilePureAuxExpr M cE).eval ρ))
+    (hcFit : ∀ ρ, PBase ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M cE) ρ := by exact fun _ _ _ => trivial) :
+    SessOK w enc A Wd PBase (lRC0 (compilePureAuxComp M (vRecvThenPostTrivC hk L trivFn cfg vBase cE guardE)))
+      (fun ρ res => RecvOutPost M epCap idxCap maxAccCap used VpPost HsPost RecOK OutMsgOK (esBase ρ) res)
+      ((B_sr + B_fr) + max B_cm B_inj) := by
+  have hLFit : Fits w L := fits_mono (Nat.le_succ L) hL1Fit
+  have hVpPrePost : ∀ v, VpPre v → VpPost v := fun v hv => hHk.vp_mid_post v (hHk.vp_pre_mid v hv)
+  let vpT := vpT' γvT svT ssvT rsvT; let vrInnerT : Ty SrcS := .prod vpT (.prod .nat (.prod .nat (.base .msg)))
+  let vrResT : Ty SrcS := .prod (.opt (.opt vrInnerT)) hsT
+  dsimp only [vRecvThenPostTrivC]
+  have hVR := vRecvC_step_sessOK M hk hHk h2Fit hEpFit (Γ := ΓBase) (P := PBase) haux
+    (esH (.fst (.var vBase))) (esG (.fst (.var vBase))) (.fst (.snd (.var vBase)))
+    (pGet (cGsSt (esG (.fst (.var vBase)))) (.fst (.snd (.var vBase)))) cE .none
+    (sVal := fun ρ => if ((compilePureAuxExpr M (.fst (.snd (.var vBase)))).eval ρ) then (esBase ρ).1.1.2 else (esBase ρ).1.1.1)
+    (cVal := fun ρ => (compilePureAuxExpr M cE).eval ρ)
+    (pureAux_noOp0 M fun ρ hp _ => by
+      change HsPre ((compilePureAuxExpr M (.fst (.var vBase))).eval ρ).2.1
+      rw [(hBase ρ hp).1]; exact (hBase ρ hp).2.2.2.2.1)
+    (pureAux_noOp0 M fun ρ hp _ => by
+      change GsOK _ _ _ _ _ _ _ ((compilePureAuxExpr M (.fst (.var vBase))).eval ρ).1
+      rw [(hBase ρ hp).1]; exact (hBase ρ hp).2.2.2.1)
+    (pureAux_noOp0 M fun _ _ _ => trivial)
+    (pureAux_noOp0 M (hno := by dsimp [pGet, cGsSt, esG, ExprOps]; repeat constructor)
+      (hfit := fun _ _ _ => exprFitsW_pGet trivial trivial) fun ρ hp _ => by
+        obtain ⟨hes, _, _, hGs, _⟩ := hBase ρ hp
+        change (if (compilePureAuxExpr M (.fst (.snd (.var vBase)))).eval ρ = true
+          then ((compilePureAuxExpr M (.fst (.var vBase))).eval ρ).1.1.2
+          else ((compilePureAuxExpr M (.fst (.var vBase))).eval ρ).1.1.1) = _ ∧
+          VpPre (if (compilePureAuxExpr M (.fst (.snd (.var vBase)))).eval ρ = true
+          then ((compilePureAuxExpr M (.fst (.var vBase))).eval ρ).1.1.2
+          else ((compilePureAuxExpr M (.fst (.var vBase))).eval ρ).1.1.1)
+        rw [hes]; exact ⟨rfl, hGs.vpP _⟩)
+    (pureAux_noOp0 M (hno := hcNo) (hfit := hcFit) fun ρ hp _ => ⟨rfl, (hBase ρ hp).2.2.2.2.2⟩)
+    (pureAux_noOp0 M fun _ _ _ _ hr => nomatch hr)
+  refine (pureAux_bind M (Bc := (0 + (0 + (0 + (0 + (0 + 0))))) + (B_sr + B_fr)) (Bk := max B_cm B_inj) hVR ?_) <~ (by omega)
+  refine pureAux_caseOpt_fst0 M ?_ ?_
+  · exact pureAux_ret_noOps M (by dsimp [esMk, esG, ExprOps]; repeat constructor)
+      (fun _ _ _ => by dsimp [compilePureAuxExpr, esMk, esG, exprFitsW]; repeat constructor)
+      fun ρ1 hp1 _ => by
+        rcases ρ1 with _ | ⟨vrRes, ρ⟩; simp only [envHd_cons, envTl_cons] at hp1 ⊢
+        obtain ⟨hes, hab, hwin, hGs, _⟩ := hBase ρ hp1.1.1
+        refine recvOutPost_of_active M hab hwin ?_ hp1.1.2.1 (fun _ _ _ h => nomatch h)
+        change GsOK _ _ _ _ _ _ _ ((compilePureAuxExpr M (.fst (.var vBase))).eval ρ).1
+        rw [hes]; exact hGs.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost
+  · refine pureAux_caseOpt_v0 M ?_ ?_
+    · exact pureAux_ret_noOps M (by dsimp [esSetH, esMk, esG, esAbort, ExprOps]; repeat constructor)
+        (fun _ _ _ => by dsimp [compilePureAuxExpr, esSetH, esMk, esG, esAbort, exprFitsW]; repeat constructor)
+        fun ρ2 hp2 _ => by
+          rcases ρ2 with _ | ⟨_, _ | ⟨vrRes, ρ⟩⟩; simp only [envHd_cons, envTl_cons] at hp2 ⊢
+          obtain ⟨hes, hab, hwin, hGs, _⟩ := hBase ρ hp2.1.1.1
+          refine recvOutPost_of_active M hab hwin ?_ hp2.1.1.2.1 (fun _ _ _ h => nomatch h)
+          change GsOK _ _ _ _ _ _ _ ((compilePureAuxExpr M (.fst (.var vBase))).eval ρ).1
+          rw [hes]; exact hGs.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost
+    · let Γ3 := vrInnerT :: .opt vrInnerT :: vrResT :: ΓBase
+      refine (pureAux_iteC M (Γ := Γ3) (Bb := 0) (Bbody := max B_cm B_inj)
+        (pureAux_noOp0 M (e := guardE) (Q := fun ρ3 b => b = false → (envHd ρ3).2.1 ≤ qep + 1)
+          (hno := hGuardNo) (hfit := fun ρ3 _ _ => hGuardFit ρ3) fun ρ3 _ _ hb => hGuardFalse ρ3 hb) ?_ ?_) <~ (Nat.zero_add _).le
+      · exact pureAux_ret_noOps M (by dsimp [esSetH, esMk, esG, esAbort, ExprOps]; repeat constructor)
+          (fun _ _ _ => by dsimp [compilePureAuxExpr, esSetH, esMk, esG, esAbort, exprFitsW]; repeat constructor)
+          fun ρ3 hp3 _ => by
+            rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨vrRes, ρ⟩⟩⟩; simp only [envHd_cons, envTl_cons] at hp3 ⊢
+            obtain ⟨hes, hab, hwin, hGs, _⟩ := hBase ρ hp3.1.1.1.1
+            refine recvOutPost_of_active M hab hwin ?_ hp3.1.1.1.2.1 (fun _ _ _ h => nomatch h)
+            change GsOK _ _ _ _ _ _ _ ((compilePureAuxExpr M (.fst (.var vBase))).eval ρ).1
+            rw [hes]; exact hGs.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost
+      · exact postTrivCommitOrInj_step_sessOK M hk L qep cfg hLFit hL1Fit hHk hInjFull
+          (.fst (.var (.succ (.succ (.succ vBase))))) (.fst (.snd (.var (.succ (.succ (.succ vBase)))))) (.snd .v2)
+          (trivFn (esG (.fst (.var (.succ (.succ (.succ vBase))))))
+            (.pair (otherE (.fst (.snd (.var (.succ (.succ (.succ vBase))))))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0))))))
+          (esBase := fun ρ3 => esBase (envTl (envTl (envTl ρ3))))
+          (fun ρ3 hp3 => by rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨_, ρ⟩⟩⟩; exact haux ρ hp3.1.1.1.1)
+          trivial trivial trivial (hTrivNo _ _ trivial ⟨trivial, trivial, trivial⟩)
+          (fun _ _ _ => trivial) (fun _ _ _ => trivial) (fun _ _ _ => trivial)
+          (fun ρ3 hp3 _ => by
+            rcases ρ3 with _ | ⟨vtup, _ | ⟨ri, _ | ⟨vrRes, ρ⟩⟩⟩; simp only [envHd_cons, envTl_cons] at hp3
+            obtain ⟨hes, _, _, hGs, _⟩ := hBase ρ hp3.1.1.1.1
+            exact hTrivFit _ _ _ (show GsOK _ _ _ _ _ _ _ ((compilePureAuxExpr M (.fst (.var vBase))).eval ρ).1 from hes ▸ hGs)
+              trivial ⟨exprFitsW_otherE trivial, trivial, trivial⟩)
+          fun ρ3 hp3 => by
+            rcases ρ3 with _ | ⟨⟨st0, t0, i0, m0⟩, _ | ⟨ri, _ | ⟨vrRes, ρ⟩⟩⟩; simp only [envHd_cons, envTl_cons] at hp3 ⊢
+            obtain ⟨hes, hab, hwin, hGs, _⟩ := hBase ρ hp3.1.1.1.1
+            have hvrOk := hp3.1.1.1.2.2 st0 t0 i0 m0 (hp3.1.1.2.trans (congrArg some hp3.1.2))
+            exact ⟨hes, hab, hwin, hGs, hp3.1.1.1.2.1, hvrOk.2.2.2.1, hp3.2 trivial, hvrOk.2.1, hvrOk.2.2.1, hvrOk.2.2.2.2⟩
+
 /-- Shared parametric core for `injectEC` (`Δsafe := Δ`, `trivFn := cTrivialE L Δ`) and
 `injectECB1` (`Δsafe := 2`, `trivFn := cTrivialB1E L tStar`). -/
 private def injectCoreC
     {I₁ : Iface SrcS (unifSpec + W)} {γvT svT ssvT rsvT hsT : Ty SrcS} (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT)
-    (L Δsafe qep : ℕ) (trivFn : ∀ {Γ'},
-      Expr SrcOO Γ' (cGsTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)) →
-      Expr SrcOO Γ' posTy → Expr SrcOO Γ' .bool)
-    (cfg : ConfigEC SrcOO) {Γ'} (es : Expr SrcOO Γ'
-      (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT) hsT))
-    (arg : Expr SrcOO Γ' (.prod .bool (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety))) :
-    Comp SrcOO I₁ Γ'
-      (.prod (.opt (ckaRrTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety))
-        (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT) hsT)) :=
+    (L Δsafe qep : ℕ) (trivFn : ∀ {Γ'}, Expr SrcOO Γ' (cGsTy (vpT' γvT svT ssvT rsvT)) → Expr SrcOO Γ' posTy → Expr SrcOO Γ' .bool)
+    (cfg : ConfigEC SrcOO) {Γ'} (es : Expr SrcOO Γ' (esTy (vpT' γvT svT ssvT rsvT) hsT))
+    (arg : Expr SrcOO Γ' (.prod .bool ckaHdrCtT')) :
+    Comp SrcOO I₁ Γ' (.prod (.opt ckaRrT') (esTy (vpT' γvT svT ssvT rsvT) hsT)) :=
   let s01 := esG (.fst .v0)
-  let refuse :=
-    orE (esAbort (.fst .v0))
-      (orE (cGsWin s01) (orE (isSomeE (cInTransitE L s01 (otherE (.fst (.snd .v0))) (.snd (.snd .v0))))
-          (.not (cSafeInjE Δsafe s01))))
+  let refuse := orE (esAbort (.fst .v0))
+    (orE (cGsWin s01) (orE (isSomeE (cInTransitE L s01 (otherE (.fst (.snd .v0))) (.snd (.snd .v0)))) (.not (cSafeInjE Δsafe s01))))
   .bind (.ret (.pair es arg))
-    (.ite refuse (.ret (.pair .none (.fst .v0))) (.bind (vRecvC hk (esH (.fst .v0)) s01 (.fst (.snd .v0))
-          (pGet (cGsSt s01) (.fst (.snd .v0))) (.snd (.snd .v0)) .none)
-        (.caseOpt (.fst .v0) (.ret (.pair .none (esMk (esG (.fst .v1)) (.snd .v0) (.bool true)))) (.caseOpt .v0
-            (.ret (.pair (.some (.inl .unit)) (esSetH (.fst .v2) (.snd .v1))))
-            (let es' := esSetH (.fst .v3) (.snd .v2)
-             let s04 := esG (.fst .v3)
-             let p04 := Expr.fst (.snd .v3)
-             let pos := Expr.pair (otherE p04) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0))))
-             .ite (.lt (.nat (qep + 1)) (.fst (.snd .v0))) (.ret (.pair (.some (.inl .unit)) es'))
-               (.ite (trivFn s04 pos) (.bind (commitEC hk L es' s04 p04 (pGet (cGsSt s04) p04) (.fst .v0) pos)
-                   (.caseOpt (.fst .v0) (.ret (.pair .none (.snd .v0))) (.ret (.pair
-                       (.some (.inr (.pair (.fst (.snd .v2))
-                         (.pair (.fst (.snd (.snd .v2))) (.some (.snd (.snd (.snd .v2))))))))
-                       (esSetG (.snd .v1) .v0)))))
-                 (.ret (.pair (.some (.inl .unit)) (esSetG es' (.ite (cfg.injectFullE (.fst (.snd .v0)))
-                       (cGsSetWin s04 (.bool true)) s04))))))))))
+    (.ite refuse (.ret (.pair .none (.fst .v0)))
+      (vRecvThenPostTrivC hk L trivFn cfg .zero (.snd (.snd .v0)) (.lt (.nat (qep + 1)) (.fst (.snd .v0)))))
 
 private theorem injectCore_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (sSig)}
     (M : PureAuxBundle SrcS (sSig) SrcOO (aFig8Ops) I₁ (withAtomicSmp I) auxT) {γvT svT ssvT rsvT hsT : Ty SrcS}
-    (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT) (L Δsafe qep : ℕ) (trivFn : ∀ {Γ'},
-      Expr SrcOO Γ' (cGsTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)) →
-      Expr SrcOO Γ' posTy → Expr SrcOO Γ' .bool)
+    (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT) (L Δsafe qep : ℕ)
+    (trivFn : ∀ {Γ'}, Expr SrcOO Γ' (cGsTy (vpT' γvT svT ssvT rsvT)) → Expr SrcOO Γ' posTy → Expr SrcOO Γ' .bool)
     (cfg : ConfigEC SrcOO) {epCap idxCap maxAccCap used : ℕ} (h2Fit : Fits w 2) (hL1Fit : Fits w (L + 1))
     (hEpFit : Fits w epCap) (hEpDSafe : Fits w (epCap + Δsafe)) (hQep1Fit : Fits w (qep + 1))
-    {AuxOK : auxT.denote → Prop} {VpPre VpMid VpPost :
-      (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote → Prop}
-    {HsPre HsPost : (mapTy M.fSort hsT).denote → Prop}
-    {RecOK : (mapTy M.fSort (cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
-      (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS)
-      (M := Mty) (E := Ety))).denote → Prop}
-    {HdrCtOK : (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote → Prop}
-    {OutMsgOK : ℕ → ℕ → (mapTy M.fSort (.base .msg)).denote → Prop}
-    {EqTPre : (mapTy M.fSort (.base .t)).denote → (mapTy M.fSort (.base .t)).denote → auxT.denote → Prop}
-    {EqEPre : (mapTy M.fSort (.base .ct)).denote → (mapTy M.fSort (.base .ct)).denote → auxT.denote → Prop}
-    {EqMPre : (mapTy M.fSort (.base .msg)).denote → (mapTy M.fSort (.base .msg)).denote → auxT.denote → Prop}
+    {AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK EqTPre EqEPre EqMPre}
     {B_sr B_fr B_cm B_eqT B_eqE B_eqM B_inj : ℕ}
     (hHk : RecvHooksStepSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M hk
-      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK
-      B_sr B_fr B_cm)
+      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK B_sr B_fr B_cm)
     (hOps : RecvOpSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M
       epCap maxAccCap AuxOK RecOK HdrCtOK OutMsgOK EqTPre EqEPre EqMPre B_eqT B_eqE B_eqM)
     (hTrivNo : ∀ {Γ'} (sE : Expr SrcOO Γ' _) (posE : Expr SrcOO Γ' posTy),
-      ExprOps (fun _ => False) sE → ExprOps (fun _ => False) posE →
-      ExprOps (fun _ => False) (trivFn sE posE))
+      ExprOps (fun _ => False) sE → ExprOps (fun _ => False) posE → ExprOps (fun _ => False) (trivFn sE posE))
     (hTrivFit : ∀ {Γ'} (sE : Expr SrcOO Γ' _) (posE : Expr SrcOO Γ' posTy) (ρ : Env (mapCtx M.fSort auxT Γ')),
       GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK ((compilePureAuxExpr M sE).eval ρ) →
-      exprFitsW w enc (compilePureAuxExpr M sE) ρ →
-      exprFitsW w enc (compilePureAuxExpr M posE) ρ →
+      exprFitsW w enc (compilePureAuxExpr M sE) ρ → exprFitsW w enc (compilePureAuxExpr M posE) ρ →
       exprFitsW w enc (compilePureAuxExpr M (trivFn sE posE)) ρ)
     (hInjFull : ∀ {Γ' : List (Ty SrcS)} (tE : Expr SrcOO Γ' .nat) {P' : Env (mapCtx M.fSort auxT Γ') → Prop},
-      (∀ ρ, P' ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) →
-      ExprOps (fun _ => False) tE →
+      (∀ ρ, P' ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) → ExprOps (fun _ => False) tE →
       (∀ ρ, P' ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M tE) ρ ∧
-        (compilePureAuxExpr M tE).eval ρ ≤ qep + 1 ∧
-        (compilePureAuxExpr M tE).eval ρ ≤ epCap) →
-      SessOK w enc A Wd P' (lRE I hw0 (compilePureAuxExpr M (cfg.injectFullE tE)))
-        (fun _ _ => True) B_inj)
+        (compilePureAuxExpr M tE).eval ρ ≤ qep + 1 ∧ (compilePureAuxExpr M tE).eval ρ ≤ epCap) →
+      SessOK w enc A Wd P' (lRE0 (compilePureAuxExpr M (cfg.injectFullE tE))) (fun _ _ => True) B_inj)
     {Γ : List (Ty SrcS)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
     (haux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ)))
-    (es : Expr SrcOO Γ (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT) hsT))
-    (arg : Expr SrcOO Γ (.prod .bool (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)))
-    {esVal : Env (mapCtx M.fSort auxT Γ) →
-      (mapTy M.fSort (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-        γvT svT ssvT rsvT) hsT)).denote}
+    (es : Expr SrcOO Γ (esTy (vpT' γvT svT ssvT rsvT) hsT))
+    (arg : Expr SrcOO Γ (.prod .bool ckaHdrCtT'))
+    {esVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (esTy (vpT' γvT svT ssvT rsvT) hsT)).denote}
     (hesNo : ExprOps (fun _ => False) es) (hargNo : ExprOps (fun _ => False) arg)
     (hesFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M es) ρ)
     (hargFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M arg) ρ)
     (hPre : ∀ ρ, P ρ → EnvFitsW w enc ρ → (compilePureAuxExpr M es).eval ρ = esVal ρ ∧
       GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal ρ).1 ∧
-      HsPre (esVal ρ).2.1 ∧
-      HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2) :
-    SessOK w enc A Wd P (lRC I hw0 (compilePureAuxComp M (injectCoreC hk L Δsafe qep trivFn cfg es arg)))
+      HsPre (esVal ρ).2.1 ∧ HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2) :
+    SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (injectCoreC hk L Δsafe qep trivFn cfg es arg)))
       (fun ρ res => RecvOutPost M epCap idxCap maxAccCap used VpPost HsPost RecOK OutMsgOK (esVal ρ) res)
       (used * (B_eqT + B_eqE) + (B_sr + B_fr) + max B_cm B_inj) := by
   have hLFit : Fits w L := fits_mono (Nat.le_succ L) hL1Fit
-  have hVpPrePost : ∀ v, VpPre v → VpPost v :=
-    fun v hv => hHk.vp_mid_post v (hHk.vp_pre_mid v hv)
-  let vpT := @vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT
-  let esT := esTy vpT hsT
-  let hct := ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-  let tupT : Ty SrcS := .prod esT (.prod .bool hct)
-  let Γ1 : List (Ty SrcS) := tupT :: Γ
-  let Btot := used * (B_eqT + B_eqE) + (B_sr + B_fr) + max B_cm B_inj
+  have hVpPrePost : ∀ v, VpPre v → VpPost v := fun v hv => hHk.vp_mid_post v (hHk.vp_pre_mid v hv)
+  let vpT := vpT' γvT svT ssvT rsvT; let esT := esTy vpT hsT; let tupT : Ty SrcS := .prod esT (.prod .bool ckaHdrCtT')
+  let Γ1 := tupT :: Γ; let Btot := used * (B_eqT + B_eqE) + (B_sr + B_fr) + max B_cm B_inj
   dsimp only [injectCoreC]
   refine (pureAux_bind M (Bc := 0) (Bk := Btot)
     (Qa := fun ρ (tup : (mapTy M.fSort tupT).denote) =>
-      tup.1 = esVal ρ ∧
-      GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal ρ).1 ∧
-      HsPre (esVal ρ).2.1 ∧
-      HdrCtOK tup.2.2)
+      tup.1 = esVal ρ ∧ GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal ρ).1 ∧
+      HsPre (esVal ρ).2.1 ∧ HdrCtOK tup.2.2)
     (pureAux_ret M (pureAux_of_noOps M (.pair es arg) ⟨hesNo, hargNo⟩
-      (fun ρ hp hρ => ⟨hesFit ρ hp hρ, hargFit ρ hp hρ⟩)
-      (fun ρ hp hρ => hPre ρ hp hρ)))
-    ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.zero_add Btot).le
+      (fun ρ hp hρ => ⟨hesFit ρ hp hρ, hargFit ρ hp hρ⟩) hPre)) ?_) <~ (Nat.zero_add Btot).le
   let P1 : Env (mapCtx M.fSort auxT Γ1) → Prop := fun ρ1 =>
     P (envTl ρ1) ∧ (envHd ρ1).1 = esVal (envTl ρ1) ∧
       GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal (envTl ρ1)).1 ∧
       HsPre (esVal (envTl ρ1)).2.1 ∧ HdrCtOK (envHd ρ1).2.2
-  have hInTr := cInTransitE_sessOK M (Γ := Γ1) (P := P1) L hLFit
-    (s := esG (.fst .v0)) (qp := otherE (.fst (.snd .v0))) (c := .snd (.snd .v0))
-    (Qc := fun _ cv => HdrCtOK cv)
-    (pureAux_of_noOps M _ (by
-        dsimp [esG, ExprOps]; trivial) (fun _ _ _ => trivial) (fun ρ1 hp1 _ => by
-        rcases ρ1 with _ | ⟨tup, ρ⟩
-        dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, esG, Expr.eval, Env.get]
-        exact hp1.2.1 ▸ hp1.2.2.1))
-    (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial) (fun _ _ _ => trivial))
-    (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-      (fun ρ1 hp1 _ => by rcases ρ1 with _ | ⟨_, _⟩; exact hp1.2.2.2.2))
-    (fun ρ1 r cval x y hp1 hr hc hrx hcy => by
-      rcases ρ1 with _ | ⟨_, ρ⟩
-      exact hOps.eqT_rec r cval x y _ (haux ρ hp1.1) hr hc hrx hcy)
-    (fun ρ1 r cval hp1 hr hc => by
-      rcases ρ1 with _ | ⟨_, ρ⟩
-      exact hOps.eqE_rec r cval _ (haux ρ hp1.1) hr hc)
-    hOps.heqT hOps.heqE
-  have hSafeNot : SessOK w enc A Wd P1 (lRE I hw0
-        (compilePureAuxExpr M (.not (cSafeInjE Δsafe (esG (.fst .v0))) : Expr SrcOO Γ1 .bool)))
+  have hInTr := cInTransit_var_sessOK M L hLFit hOps (P := P1) .zero (.snd (.snd .v0))
+    (fun ρ1 hp1 => by rcases ρ1 with _ | ⟨_, ρ⟩; exact haux ρ hp1.1)
+    (fun ρ1 hp1 => by rcases ρ1 with _ | ⟨tup, ρ⟩; exact hp1.2.1 ▸ hp1.2.2.1)
+    (fun ρ1 hp1 => by rcases ρ1 with _ | ⟨_, _⟩; exact hp1.2.2.2.2)
+  have hSafeNot : SessOK w enc A Wd P1 (lRE0 (compilePureAuxExpr M (.not (cSafeInjE Δsafe (esG (.fst .v0))) : Expr SrcOO Γ1 .bool)))
       (fun _ _ => True) 0 :=
-    pureAux_of_noOps M _ (exprOps_false_cSafeInjE Δsafe trivial)
-      (fun ρ1 hp1 _ => by
+    pureAux_noOp0 M (hno := exprOps_false_cSafeInjE Δsafe trivial)
+      (hfit := fun ρ1 hp1 _ => by
         rcases ρ1 with _ | ⟨tup, ρ⟩
-        have hsGs : GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK
-            ((compilePureAuxExpr M (esG (.fst .v0) : Expr SrcOO Γ1 (cGsTy vpT))).eval
-              (.cons tup ρ)) := by
-          dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, esG, Expr.eval, Env.get]
-          exact hp1.2.1 ▸ hp1.2.2.1
-        dsimp only [compilePureAuxExpr, exprFitsW]
-        exact exprFitsW_cSafeInjE M Δsafe hEpDSafe (esG (.fst .v0)) (.cons tup ρ) hsGs trivial)
-      (fun _ _ _ => trivial)
-  have hRefInner := liftReE_orE_ok M (liftReE_isSomeE_ok M hInTr) hSafeNot
+        exact exprFitsW_cSafeInjE M Δsafe hEpDSafe (esG (.fst .v0)) (.cons tup ρ) (hp1.2.1 ▸ hp1.2.2.1) trivial)
+      fun _ _ _ => trivial
   have hRefuse := liftReE_orE_det M (P := P1)
-    (pureAux_of_noOps M (esAbort (.fst .v0) : Expr SrcOO Γ1 .bool) (Q := fun ρ1 b => b = (esVal (envTl ρ1)).2.2)
-      trivial (fun _ _ _ => trivial)
-      (fun ρ1 hp1 _ => by
-        rcases ρ1 with _ | ⟨tup, ρ⟩
-        dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, esAbort, Expr.eval, Env.get]
-        exact congrArg (fun x => x.2.2) hp1.2.1))
-    (liftReE_orE_det M (P := P1) (pureAux_of_noOps M (cGsWin (esG (.fst .v0)) : Expr SrcOO Γ1 .bool)
-        (Q := fun ρ1 b => b = (esVal (envTl ρ1)).1.2.2.1)
-        trivial (fun _ _ _ => trivial)
-        (fun ρ1 hp1 _ => by
-          rcases ρ1 with _ | ⟨tup, ρ⟩
-          dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, cGsWin, esG, Expr.eval, Env.get]
-          exact congrArg (fun x => x.1.2.2.1) hp1.2.1))
-      hRefInner)
+    (pureAux_noOp0 M (e := (esAbort (.fst .v0) : Expr SrcOO Γ1 .bool)) (Q := fun ρ1 b => b = (esVal (envTl ρ1)).2.2)
+      fun ρ1 hp1 _ => by rcases ρ1 with _ | ⟨tup, ρ⟩; exact congrArg (fun x => x.2.2) hp1.2.1)
+    (liftReE_orE_det M (P := P1)
+      (pureAux_noOp0 M (e := (cGsWin (esG (.fst .v0)) : Expr SrcOO Γ1 .bool)) (Q := fun ρ1 b => b = (esVal (envTl ρ1)).1.2.2.1)
+        fun ρ1 hp1 _ => by rcases ρ1 with _ | ⟨tup, ρ⟩; exact congrArg (fun x => x.1.2.2.1) hp1.2.1)
+      (liftReE_orE_ok M (liftReE_isSomeE_ok M hInTr) hSafeNot))
   refine (pureAux_iteC M (Γ := Γ1) (Bb := 0 + (0 + (((0 + (0 + 0)) + used * (B_eqT + B_eqE)) + 0)))
-    (Bbody := (B_sr + B_fr) + max B_cm B_inj)
-    hRefuse ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (by dsimp only [Btot]; omega)
-  · -- `refuse = true`
-    exact pureAux_ret_noOps M (Γ := Γ1) (by dsimp [ExprOps]; repeat constructor)
-      (fun _ _ _ => by dsimp [compilePureAuxExpr, exprFitsW]; trivial)
-      (fun ρ1 hp1 _ => by
-        rcases ρ1 with _ | ⟨tup, ρ⟩
-        dsimp only [P1] at hp1
-        simp only [envHd_cons, envTl_cons] at hp1
-        dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get]
-        rw [hp1.1.2.1]
-        exact recvOutPost_idle_step M hVpPrePost hp1.1.2.2.1 (hHk.hs_mono _ hp1.1.2.2.2.1))
-  · -- `refuse = false` ⇒ `esAbort = false ∧ cGsWin = false`
-    let P1f : Env (mapCtx M.fSort auxT Γ1) → Prop := fun ρ1 =>
-      P1 ρ1 ∧ True ∧
-      ((esVal (envTl ρ1)).2.2 = false ∧ (esVal (envTl ρ1)).1.2.2.1 = false)
-    have hImpP1f : ∀ ρ1 : Env (mapCtx M.fSort auxT Γ1), (P1 ρ1 ∧ (false = false → (esVal (envTl ρ1)).2.2 = false ∧
-              (false = false → (esVal (envTl ρ1)).1.2.2.1 = false ∧ True))) →
-        P1f ρ1 := by
-      intro ρ1 ⟨hp1, hf⟩
-      obtain ⟨hab, hf2⟩ := hf rfl
-      exact ⟨hp1, trivial, hab, (hf2 rfl).1⟩
-    let vrInnerT : Ty SrcS := .prod vpT (.prod .nat (.prod .nat (.base .msg)))
-    let vrResT : Ty SrcS := .prod (.opt (.opt vrInnerT)) hsT
-    have hVR := vRecvC_step_sessOK M hk hHk h2Fit hEpFit (Γ := Γ1) (P := P1f)
+    (Bbody := (B_sr + B_fr) + max B_cm B_inj) hRefuse ?_ ?_) <~ (by dsimp only [Btot]; omega)
+  · paux_ret0 fun ρ1 hp1 _ => by
+      rcases ρ1 with _ | ⟨tup, ρ⟩; dsimp only [P1] at hp1; simp only [envHd_cons, envTl_cons] at hp1
+      dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get]; rw [hp1.1.2.1]
+      exact recvOutPost_idle_step M hVpPrePost hp1.1.2.2.1 (hHk.hs_mono _ hp1.1.2.2.2.1)
+  · exact vRecvThenPostTriv_step_sessOK M hk L qep trivFn cfg h2Fit hL1Fit hEpFit hHk hTrivNo hTrivFit hInjFull
+      .zero (.snd (.snd .v0)) (.lt (.nat (qep + 1)) (.fst (.snd .v0))) (esBase := fun ρ1 => esVal (envTl ρ1))
       (fun ρ1 hp1 => by rcases ρ1 with _ | ⟨_, ρ⟩; exact haux ρ hp1.1.1)
-      (esH (.fst .v0)) (esG (.fst .v0)) (.fst (.snd .v0))
-      (pGet (cGsSt (esG (.fst .v0))) (.fst (.snd .v0)))
-      (.snd (.snd .v0)) .none
-      (sVal := fun ρ1 =>
-        if (envHd ρ1).2.1 then (esVal (envTl ρ1)).1.1.2 else (esVal (envTl ρ1)).1.1.1)
-      (cVal := fun ρ1 => (envHd ρ1).2.2)
-      (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-        (fun ρ1 hp1 _ => by
-          rcases ρ1 with _ | ⟨tup, ρ⟩
-          dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, esH, Expr.eval, Env.get]
-          exact hp1.1.2.1 ▸ hp1.1.2.2.2.1))
-      (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-        (fun ρ1 hp1 _ => by
-          rcases ρ1 with _ | ⟨tup, ρ⟩
-          dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, esG, Expr.eval, Env.get]
-          exact hp1.1.2.1 ▸ hp1.1.2.2.1))
-      (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial) (fun _ _ _ => trivial))
-      (pureAux_of_noOps M _ (by dsimp [pGet, cGsSt, esG, ExprOps]; repeat constructor)
-        (fun _ _ _ => exprFitsW_pGet trivial trivial)
-        (fun ρ1 hp1 _ => by
-          rcases ρ1 with _ | ⟨tup, ρ⟩
-          dsimp only [P1f, P1] at hp1
-          simp only [envHd_cons, envTl_cons] at hp1 ⊢
-          simp only [compilePureAuxExpr, Expr.v0, mapVarAux_zero, pGet, cGsSt, esG,
-            Expr.eval, Env.get_cons_zero, hp1.1.2.1]
-          exact ⟨rfl, hp1.1.2.2.1.vpP tup.2.1⟩))
-      (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-        (fun ρ1 hp1 _ => by rcases ρ1 with _ | ⟨_, _⟩; exact ⟨rfl, hp1.1.2.2.2.2⟩))
-      (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial) (fun _ _ _ _ hr => nomatch hr))
-    refine (pureAux_bind M (Bc := (0 + (0 + (0 + (0 + (0 + 0))))) + (B_sr + B_fr))
-      (Bk := max B_cm B_inj) hVR ?_).conseq
-      hImpP1f (fun _ _ _ h => h) (by omega)
-    let Γ2 : List (Ty SrcS) := vrResT :: Γ1
-    refine (pureAux_caseOptC M (Γ := Γ2) (a := .opt vrInnerT) (Be := 0) (Bbody := max B_cm B_inj)
-      (pureAux_of_noOps M (.fst (.var .zero) : Expr SrcOO Γ2 (.opt (.opt vrInnerT)))
-        (Q := fun ρ2 y => y = (envHd ρ2).1)
-        trivial (fun _ _ _ => trivial) (fun ρ2 _ _ => by cases ρ2; rfl))
-      (Qa := fun ρ2 ri => (envHd ρ2).1 = some ri)
-      (fun _ _ _ h => h.symm) ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.zero_add _).le
-    · exact pureAux_ret_noOps M (Γ := Γ2)
-        (by dsimp [esMk, esG, ExprOps]; repeat constructor)
-        (fun _ _ _ => by dsimp [compilePureAuxExpr, esMk, esG, exprFitsW]; repeat constructor)
-        (fun ρ2 hp2 _ => by
-          rcases ρ2 with _ | ⟨vrRes, _ | ⟨tup, ρ⟩⟩
-          dsimp only [P1f, P1] at hp2
-          simp only [envHd_cons, envTl_cons] at hp2 ⊢
-          simp only [compilePureAuxExpr, Expr.v0, Expr.v1, mapVarAux_zero, mapVarAux_succ,
-            esMk, esG, Expr.eval, Env.get_cons_zero, Env.get_cons_succ, hp2.1.1.1.2.1]
-          exact recvOutPost_of_active M hp2.1.1.2.2.1 hp2.1.1.2.2.2
-            (hp2.1.1.1.2.2.1.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost)
-            hp2.1.2.1 (fun _ _ _ h => nomatch h))
-    · let Γ3 : List (Ty SrcS) := .opt vrInnerT :: Γ2
-      refine (pureAux_caseOptC M (Γ := Γ3) (a := vrInnerT) (Be := 0) (Bbody := max B_cm B_inj)
-        (pureAux_of_noOps M (.var .zero : Expr SrcOO Γ3 (.opt vrInnerT)) (Q := fun ρ3 y => y = envHd ρ3)
-          trivial (fun _ _ _ => trivial) (fun ρ3 _ _ => by cases ρ3; rfl))
-        (Qa := fun ρ3 vtup => envHd ρ3 = some vtup)
-        (fun _ _ _ h => h.symm) ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.zero_add _).le
-      · exact pureAux_ret_noOps M (Γ := Γ3)
-          (by dsimp [esSetH, esMk, esG, esAbort, ExprOps]; repeat constructor)
-          (fun _ _ _ => by dsimp [compilePureAuxExpr, esSetH, esMk, esG, esAbort, exprFitsW]; repeat constructor)
-          (fun ρ3 hp3 _ => by
-            rcases ρ3 with _ | ⟨_, _ | ⟨vrRes, _ | ⟨tup, ρ⟩⟩⟩
-            dsimp only [P1f, P1] at hp3
-            simp only [envHd_cons, envTl_cons] at hp3 ⊢
-            simp only [compilePureAuxExpr, Expr.v0, Expr.v1, Expr.v2, mapVarAux_zero, mapVarAux_succ,
-              esSetH, esMk, esG, esAbort, Expr.eval, Env.get_cons_zero, Env.get_cons_succ,
-              hp3.1.1.1.1.2.1]
-            exact recvOutPost_of_active M hp3.1.1.1.2.2.1 hp3.1.1.1.2.2.2
-              (hp3.1.1.1.1.2.2.1.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost)
-              hp3.1.1.2.1 (fun _ _ _ h => nomatch h))
-      · -- `some (st', t', i', m')`: guard `nat (qep + 1) < t'` then `postTrivCommitOrInj_sessOK`
-        let Γ4 : List (Ty SrcS) := vrInnerT :: Γ3
-        refine (pureAux_iteC M (Γ := Γ4) (Bb := 0) (Bbody := max B_cm B_inj)
-          (pureAux_of_noOps M (.lt (.nat (qep + 1)) (.fst (.snd .v0)) : Expr SrcOO Γ4 .bool)
-            (Q := fun ρ4 b => b = decide (qep + 1 < (envHd ρ4).2.1))
-            (by dsimp [ExprOps]; repeat constructor)
-            (fun _ _ _ => by dsimp only [compilePureAuxExpr, exprFitsW]; exact ⟨hQep1Fit, trivial⟩)
-            (fun ρ4 _ _ => by rcases ρ4 with _ | ⟨_, _⟩; rfl))
-          ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.zero_add _).le
-        · exact pureAux_ret_noOps M (Γ := Γ4)
-            (by dsimp [esSetH, esMk, esG, esAbort, ExprOps]; repeat constructor)
-            (fun _ _ _ => by dsimp [compilePureAuxExpr, esSetH, esMk, esG, esAbort, exprFitsW]; repeat constructor)
-            (fun ρ4 hp4 _ => by
-              rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨vrRes, _ | ⟨tup, ρ⟩⟩⟩⟩
-              dsimp only [P1f, P1] at hp4
-              simp only [envHd_cons, envTl_cons] at hp4 ⊢
-              obtain ⟨⟨⟨⟨⟨_, hesEq, hGs0, _⟩, _, hab, hwin⟩, hHs, _⟩, _⟩, _⟩ := hp4.1
-              simp only [compilePureAuxExpr, Expr.v0, Expr.v2, Expr.v3, mapVarAux_zero, mapVarAux_succ,
-                esSetH, esMk, esG, esAbort, Expr.eval, Env.get_cons_zero, Env.get_cons_succ,
-                hesEq]
-              exact recvOutPost_of_active M hab hwin (hGs0.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost)
-                hHs (fun _ _ _ h => nomatch h))
-        · exact postTrivCommitOrInj_step_sessOK M hk L qep cfg hLFit hL1Fit hHk hInjFull
-            (.fst .v3) (.fst (.snd .v3)) (.snd .v2)
-            (trivFn (esG (.fst .v3))
-              (.pair (otherE (.fst (.snd .v3))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0))))))
-            (esBase := fun ρ4 => esVal (envTl (envTl (envTl (envTl ρ4)))))
-            (fun ρ4 hp4 => by
-              rcases ρ4 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, ρ⟩⟩⟩⟩
-              exact haux ρ hp4.1.1.1.1.1.1)
-            trivial trivial trivial
-            (hTrivNo _ _ trivial ⟨trivial, trivial, trivial⟩)
-            (fun _ _ _ => trivial) (fun _ _ _ => trivial) (fun _ _ _ => trivial)
-            (fun ρ4 hp4 _ => by
-              rcases ρ4 with _ | ⟨vtup, _ | ⟨ri, _ | ⟨vrRes, _ | ⟨tup, ρ⟩⟩⟩⟩
-              dsimp only [P1f, P1] at hp4
-              simp only [envHd_cons, envTl_cons] at hp4
-              have hsGs : GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK
-                  ((compilePureAuxExpr M (esG (.fst .v3) : Expr SrcOO Γ4 (cGsTy vpT))).eval
-                    (.cons vtup (.cons ri (.cons vrRes (.cons tup ρ))))) := by
-                simp only [compilePureAuxExpr, Expr.v3, mapVarAux_zero, mapVarAux_succ, esG,
-                  Expr.eval, Env.get_cons_zero, Env.get_cons_succ, hp4.1.1.1.1.1.2.1]
-                exact hp4.1.1.1.1.1.2.2.1
-              exact hTrivFit _ _ _ hsGs trivial ⟨exprFitsW_otherE trivial, trivial, trivial⟩)
-            (fun ρ4 hp4 => by
-              rcases ρ4 with _ | ⟨⟨st0, t0, i0, m0⟩, _ | ⟨ri, _ | ⟨vrRes, _ | ⟨tup, ρ⟩⟩⟩⟩
-              dsimp only [P1f, P1] at hp4
-              simp only [envHd_cons, envTl_cons] at hp4 ⊢
-              have hvrEq : vrRes.1 = some (some (st0, t0, i0, m0)) := hp4.1.1.2.trans (congrArg some hp4.1.2)
-              have hvrOk := hp4.1.1.1.2.2 st0 t0 i0 m0 hvrEq
-              have htQep : t0 ≤ qep + 1 := Nat.not_lt.mp (of_decide_eq_false hp4.2.symm)
-              simp only [compilePureAuxExpr, Expr.v2, Expr.v3, mapVarAux_zero, mapVarAux_succ,
-                Expr.eval, Env.get_cons_zero, Env.get_cons_succ]
-              exact ⟨hp4.1.1.1.1.1.2.1, hp4.1.1.1.1.2.2.1, hp4.1.1.1.1.2.2.2,
-                hp4.1.1.1.1.1.2.2.1, hp4.1.1.1.2.1, hvrOk.2.2.2.1, htQep,
-                hvrOk.2.1, hvrOk.2.2.1, hvrOk.2.2.2.2⟩)
-
+      trivial (by dsimp [ExprOps]; repeat constructor) (fun _ => ⟨hQep1Fit, trivial⟩)
+      (fun ρ3 hb => by rcases ρ3 with _ | ⟨vtup, _⟩; exact Nat.not_lt.mp (of_decide_eq_false hb))
+      fun ρ1 hp1 => by
+        obtain ⟨hp, hf⟩ := hp1; obtain ⟨hab, hf2⟩ := hf rfl; rcases ρ1 with _ | ⟨tup, ρ⟩
+        exact ⟨hp.2.1, hab, (hf2 rfl).1, hp.2.2.1, hp.2.2.2.1, hp.2.2.2.2⟩
 
 /-- **`injectEC_step_sessOK`**: proves `RecvOutPost` on `injectEC hk L Δ qep cfg es arg` with dynamic
 work **`used * (B_eqT + B_eqE) + (B_sr + B_fr) + max B_cm B_inj`**. -/
@@ -2659,46 +1972,36 @@ theorem injectEC_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (sSig
     (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT) (L Δ qep : ℕ) (cfg : ConfigEC SrcOO)
     {epCap idxCap maxAccCap used : ℕ} (h2Fit : Fits w 2) (hL1Fit : Fits w (L + 1))
     (hEpFit : Fits w epCap) (hEpDFit : Fits w (epCap + Δ)) (hQep1Fit : Fits w (qep + 1))
-    {AuxOK : auxT.denote → Prop} {VpPre VpMid VpPost :
-      (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote → Prop}
+    {AuxOK : auxT.denote → Prop} {VpPre VpMid VpPost : (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote → Prop}
     {HsPre HsPost : (mapTy M.fSort hsT).denote → Prop}
-    {RecOK : (mapTy M.fSort (cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
-      (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS)
-      (M := Mty) (E := Ety))).denote → Prop}
-    {HdrCtOK : (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote → Prop}
+    {RecOK : (mapTy M.fSort cRecTy').denote → Prop}
+    {HdrCtOK : (mapTy M.fSort ckaHdrCtT').denote → Prop}
     {OutMsgOK : ℕ → ℕ → (mapTy M.fSort (.base .msg)).denote → Prop}
     {EqTPre : (mapTy M.fSort (.base .t)).denote → (mapTy M.fSort (.base .t)).denote → auxT.denote → Prop}
     {EqEPre : (mapTy M.fSort (.base .ct)).denote → (mapTy M.fSort (.base .ct)).denote → auxT.denote → Prop}
     {EqMPre : (mapTy M.fSort (.base .msg)).denote → (mapTy M.fSort (.base .msg)).denote → auxT.denote → Prop}
     {B_sr B_fr B_cm B_eqT B_eqE B_eqM B_inj : ℕ}
     (hHk : RecvHooksStepSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M hk
-      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK
-      B_sr B_fr B_cm)
+      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK B_sr B_fr B_cm)
     (hOps : RecvOpSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M
       epCap maxAccCap AuxOK RecOK HdrCtOK OutMsgOK EqTPre EqEPre EqMPre B_eqT B_eqE B_eqM)
     (hInjFull : ∀ {Γ' : List (Ty SrcS)} (tE : Expr SrcOO Γ' .nat) {P' : Env (mapCtx M.fSort auxT Γ') → Prop},
-      (∀ ρ, P' ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) →
-      ExprOps (fun _ => False) tE →
+      (∀ ρ, P' ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) → ExprOps (fun _ => False) tE →
       (∀ ρ, P' ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M tE) ρ ∧
-        (compilePureAuxExpr M tE).eval ρ ≤ qep + 1 ∧
-        (compilePureAuxExpr M tE).eval ρ ≤ epCap) →
-      SessOK w enc A Wd P' (lRE I hw0 (compilePureAuxExpr M (cfg.injectFullE tE)))
-        (fun _ _ => True) B_inj)
+        (compilePureAuxExpr M tE).eval ρ ≤ qep + 1 ∧ (compilePureAuxExpr M tE).eval ρ ≤ epCap) →
+      SessOK w enc A Wd P' (lRE0 (compilePureAuxExpr M (cfg.injectFullE tE))) (fun _ _ => True) B_inj)
     {Γ : List (Ty SrcS)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
     (haux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ)))
-    (es : Expr SrcOO Γ (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT) hsT))
-    (arg : Expr SrcOO Γ (.prod .bool (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)))
-    {esVal : Env (mapCtx M.fSort auxT Γ) →
-      (mapTy M.fSort (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-        γvT svT ssvT rsvT) hsT)).denote}
+    (es : Expr SrcOO Γ (esTy (vpT' γvT svT ssvT rsvT) hsT))
+    (arg : Expr SrcOO Γ (.prod .bool ckaHdrCtT'))
+    {esVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (esTy (vpT' γvT svT ssvT rsvT) hsT)).denote}
     (hesNo : ExprOps (fun _ => False) es) (hargNo : ExprOps (fun _ => False) arg)
     (hesFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M es) ρ)
     (hargFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M arg) ρ)
     (hPre : ∀ ρ, P ρ → EnvFitsW w enc ρ → (compilePureAuxExpr M es).eval ρ = esVal ρ ∧
       GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal ρ).1 ∧
-      HsPre (esVal ρ).2.1 ∧
-      HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2) :
-    SessOK w enc A Wd P (lRC I hw0 (compilePureAuxComp M (injectEC hk L Δ qep cfg es arg)))
+      HsPre (esVal ρ).2.1 ∧ HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2) :
+    SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (injectEC hk L Δ qep cfg es arg)))
       (fun ρ res => RecvOutPost M epCap idxCap maxAccCap used VpPost HsPost RecOK OutMsgOK (esVal ρ) res)
       (used * (B_eqT + B_eqE) + (B_sr + B_fr) + max B_cm B_inj) :=
   injectCore_step_sessOK M hk L Δ qep (fun sE posE => cTrivialE L Δ sE posE) cfg
@@ -2714,53 +2017,40 @@ theorem injectEC_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (sSig)}
     (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT) (L Δ qep : ℕ) (cfg : ConfigEC SrcOO)
     {epCap idxCap maxAccCap used : ℕ} (h2Fit : Fits w 2) (hL1Fit : Fits w (L + 1))
     (hEpFit : Fits w epCap) (hEpDFit : Fits w (epCap + Δ)) (hQep1Fit : Fits w (qep + 1))
-    {AuxOK : auxT.denote → Prop} {VpPre VpMid VpPost :
-      (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote → Prop}
+    {AuxOK : auxT.denote → Prop} {VpPre VpMid VpPost : (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote → Prop}
     {HsOK : (mapTy M.fSort hsT).denote → Prop}
-    {RecOK : (mapTy M.fSort (cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
-      (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS)
-      (M := Mty) (E := Ety))).denote → Prop}
-    {HdrCtOK : (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote → Prop}
+    {RecOK : (mapTy M.fSort cRecTy').denote → Prop}
+    {HdrCtOK : (mapTy M.fSort ckaHdrCtT').denote → Prop}
     {OutMsgOK : ℕ → ℕ → (mapTy M.fSort (.base .msg)).denote → Prop}
     {EqTPre : (mapTy M.fSort (.base .t)).denote → (mapTy M.fSort (.base .t)).denote → auxT.denote → Prop}
     {EqEPre : (mapTy M.fSort (.base .ct)).denote → (mapTy M.fSort (.base .ct)).denote → auxT.denote → Prop}
     {EqMPre : (mapTy M.fSort (.base .msg)).denote → (mapTy M.fSort (.base .msg)).denote → auxT.denote → Prop}
     {B_sr B_fr B_cm B_eqT B_eqE B_eqM B_inj : ℕ}
     (hHk : RecvHooksSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M hk
-      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsOK RecOK HdrCtOK OutMsgOK
-      B_sr B_fr B_cm)
+      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsOK RecOK HdrCtOK OutMsgOK B_sr B_fr B_cm)
     (hOps : RecvOpSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M
       epCap maxAccCap AuxOK RecOK HdrCtOK OutMsgOK EqTPre EqEPre EqMPre B_eqT B_eqE B_eqM)
     (hInjFull : ∀ {Γ' : List (Ty SrcS)} (tE : Expr SrcOO Γ' .nat) {P' : Env (mapCtx M.fSort auxT Γ') → Prop},
-      (∀ ρ, P' ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) →
-      ExprOps (fun _ => False) tE →
+      (∀ ρ, P' ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) → ExprOps (fun _ => False) tE →
       (∀ ρ, P' ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M tE) ρ ∧
-        (compilePureAuxExpr M tE).eval ρ ≤ qep + 1 ∧
-        (compilePureAuxExpr M tE).eval ρ ≤ epCap) →
-      SessOK w enc A Wd P' (lRE I hw0 (compilePureAuxExpr M (cfg.injectFullE tE)))
-        (fun _ _ => True) B_inj)
+        (compilePureAuxExpr M tE).eval ρ ≤ qep + 1 ∧ (compilePureAuxExpr M tE).eval ρ ≤ epCap) →
+      SessOK w enc A Wd P' (lRE0 (compilePureAuxExpr M (cfg.injectFullE tE))) (fun _ _ => True) B_inj)
     {Γ : List (Ty SrcS)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
     (haux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ)))
-    (es : Expr SrcOO Γ (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT) hsT))
-    (arg : Expr SrcOO Γ (.prod .bool (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)))
-    {esVal : Env (mapCtx M.fSort auxT Γ) →
-      (mapTy M.fSort (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-        γvT svT ssvT rsvT) hsT)).denote}
+    (es : Expr SrcOO Γ (esTy (vpT' γvT svT ssvT rsvT) hsT))
+    (arg : Expr SrcOO Γ (.prod .bool ckaHdrCtT'))
+    {esVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (esTy (vpT' γvT svT ssvT rsvT) hsT)).denote}
     (hesNo : ExprOps (fun _ => False) es) (hargNo : ExprOps (fun _ => False) arg)
     (hesFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M es) ρ)
     (hargFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M arg) ρ)
     (hPre : ∀ ρ, P ρ → EnvFitsW w enc ρ → (compilePureAuxExpr M es).eval ρ = esVal ρ ∧
       GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal ρ).1 ∧
-      HsOK (esVal ρ).2.1 ∧
-      HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2) :
-    SessOK w enc A Wd P (lRC I hw0 (compilePureAuxComp M (injectEC hk L Δ qep cfg es arg)))
+      HsOK (esVal ρ).2.1 ∧ HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2) :
+    SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (injectEC hk L Δ qep cfg es arg)))
       (fun ρ res => RecvOutPost M epCap idxCap maxAccCap used VpPost HsOK RecOK OutMsgOK (esVal ρ) res)
       (used * (B_eqT + B_eqE) + (B_sr + B_fr) + max B_cm B_inj) :=
-  injectCore_step_sessOK M hk L Δ qep (fun sE posE => cTrivialE L Δ sE posE) cfg
-    h2Fit hL1Fit hEpFit hEpDFit hQep1Fit hHk.toStep hOps
-    (fun _ _ hs hp => exprOps_false_cTrivialE L Δ hs hp) (fun sE posE ρ hs hsF hpF =>
-      exprFitsW_cTrivialE M L Δ (fits_mono (Nat.le_succ L) hL1Fit) hEpDFit sE posE ρ hs hsF hpF)
-    hInjFull haux es arg hesNo hargNo hesFit hargFit hPre
+  injectEC_step_sessOK M hk L Δ qep cfg h2Fit hL1Fit hEpFit hEpDFit hQep1Fit
+    hHk.toStep hOps hInjFull haux es arg hesNo hargNo hesFit hargFit hPre
 
 /-- **`injectECB1_sessOK`**: proves `RecvOutPost` on `injectECB1 hk L qep tStar cfg es arg` with
 dynamic work **`used * (B_eqT + B_eqE) + (B_sr + B_fr) + max B_cm B_inj`**. -/
@@ -2769,456 +2059,183 @@ theorem injectECB1_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (sSig)}
     (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT) (L qep tStar : ℕ) (cfg : ConfigEC SrcOO)
     {epCap idxCap maxAccCap used : ℕ} (h2Fit : Fits w 2) (hL1Fit : Fits w (L + 1))
     (hEpFit : Fits w epCap) (hEp2Fit : Fits w (epCap + 2)) (hQep1Fit : Fits w (qep + 1)) (htStarFit : Fits w tStar)
-    {AuxOK : auxT.denote → Prop} {VpPre VpMid VpPost :
-      (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote → Prop}
+    {AuxOK : auxT.denote → Prop} {VpPre VpMid VpPost : (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote → Prop}
     {HsOK : (mapTy M.fSort hsT).denote → Prop}
-    {RecOK : (mapTy M.fSort (cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
-      (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS)
-      (M := Mty) (E := Ety))).denote → Prop}
-    {HdrCtOK : (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote → Prop}
+    {RecOK : (mapTy M.fSort cRecTy').denote → Prop}
+    {HdrCtOK : (mapTy M.fSort ckaHdrCtT').denote → Prop}
     {OutMsgOK : ℕ → ℕ → (mapTy M.fSort (.base .msg)).denote → Prop}
     {EqTPre : (mapTy M.fSort (.base .t)).denote → (mapTy M.fSort (.base .t)).denote → auxT.denote → Prop}
     {EqEPre : (mapTy M.fSort (.base .ct)).denote → (mapTy M.fSort (.base .ct)).denote → auxT.denote → Prop}
     {EqMPre : (mapTy M.fSort (.base .msg)).denote → (mapTy M.fSort (.base .msg)).denote → auxT.denote → Prop}
     {B_sr B_fr B_cm B_eqT B_eqE B_eqM B_inj : ℕ}
     (hHk : RecvHooksSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M hk
-      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsOK RecOK HdrCtOK OutMsgOK
-      B_sr B_fr B_cm)
+      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsOK RecOK HdrCtOK OutMsgOK B_sr B_fr B_cm)
     (hOps : RecvOpSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M
       epCap maxAccCap AuxOK RecOK HdrCtOK OutMsgOK EqTPre EqEPre EqMPre B_eqT B_eqE B_eqM)
     (hInjFull : ∀ {Γ' : List (Ty SrcS)} (tE : Expr SrcOO Γ' .nat) {P' : Env (mapCtx M.fSort auxT Γ') → Prop},
-      (∀ ρ, P' ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) →
-      ExprOps (fun _ => False) tE →
+      (∀ ρ, P' ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) → ExprOps (fun _ => False) tE →
       (∀ ρ, P' ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M tE) ρ ∧
-        (compilePureAuxExpr M tE).eval ρ ≤ qep + 1 ∧
-        (compilePureAuxExpr M tE).eval ρ ≤ epCap) →
-      SessOK w enc A Wd P' (lRE I hw0 (compilePureAuxExpr M (cfg.injectFullE tE)))
-        (fun _ _ => True) B_inj)
+        (compilePureAuxExpr M tE).eval ρ ≤ qep + 1 ∧ (compilePureAuxExpr M tE).eval ρ ≤ epCap) →
+      SessOK w enc A Wd P' (lRE0 (compilePureAuxExpr M (cfg.injectFullE tE))) (fun _ _ => True) B_inj)
     {Γ : List (Ty SrcS)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
     (haux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ)))
-    (es : Expr SrcOO Γ (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT) hsT))
-    (arg : Expr SrcOO Γ (.prod .bool (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)))
-    {esVal : Env (mapCtx M.fSort auxT Γ) →
-      (mapTy M.fSort (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-        γvT svT ssvT rsvT) hsT)).denote}
+    (es : Expr SrcOO Γ (esTy (vpT' γvT svT ssvT rsvT) hsT))
+    (arg : Expr SrcOO Γ (.prod .bool ckaHdrCtT'))
+    {esVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (esTy (vpT' γvT svT ssvT rsvT) hsT)).denote}
     (hesNo : ExprOps (fun _ => False) es) (hargNo : ExprOps (fun _ => False) arg)
     (hesFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M es) ρ)
     (hargFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M arg) ρ)
     (hPre : ∀ ρ, P ρ → EnvFitsW w enc ρ → (compilePureAuxExpr M es).eval ρ = esVal ρ ∧
       GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal ρ).1 ∧
-      HsOK (esVal ρ).2.1 ∧
-      HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2) :
-    SessOK w enc A Wd P (lRC I hw0 (compilePureAuxComp M (injectECB1 hk L qep tStar cfg es arg)))
+      HsOK (esVal ρ).2.1 ∧ HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2) :
+    SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (injectECB1 hk L qep tStar cfg es arg)))
       (fun ρ res => RecvOutPost M epCap idxCap maxAccCap used VpPost HsOK RecOK OutMsgOK (esVal ρ) res)
       (used * (B_eqT + B_eqE) + (B_sr + B_fr) + max B_cm B_inj) :=
   injectCore_step_sessOK M hk L 2 qep (fun sE posE => cTrivialB1E L tStar sE posE) cfg
     h2Fit hL1Fit hEpFit hEp2Fit hQep1Fit hHk.toStep hOps
     (fun _ _ hs hp => exprOps_false_cTrivialB1E L tStar hs hp) (fun sE posE ρ hs hsF hpF =>
-      exprFitsW_cTrivialB1E M L tStar (fits_mono (Nat.le_succ L) hL1Fit) hEp2Fit htStarFit
-        sE posE ρ hs hsF hpF)
+      exprFitsW_cTrivialB1E M L tStar (fits_mono (Nat.le_succ L) hL1Fit) hEp2Fit htStarFit sE posE ρ hs hsF hpF)
     hInjFull haux es arg hesNo hargNo hesFit hargFit hPre
 
 /-- Shared parametric core for `deliverForgeEC` (`trivFn := cTrivialE L Δ`) and
 `deliverForgeECB1` (`trivFn := cTrivialB1E L tStar`). -/
 private def deliverForgeCoreC
     {I₁ : Iface SrcS (unifSpec + W)} {γvT svT ssvT rsvT hsT : Ty SrcS} (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT)
-    (L qep : ℕ) (trivFn : ∀ {Γ'}, Expr SrcOO Γ' (cGsTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-        γvT svT ssvT rsvT)) →
-      Expr SrcOO Γ' posTy → Expr SrcOO Γ' .bool)
-    (cfg : ConfigEC SrcOO) {Γ'} (es : Expr SrcOO Γ'
-      (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT) hsT))
-    (arg : Expr SrcOO Γ' (.prod .bool (.prod (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)
-          (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)))) :
-    Comp SrcOO I₁ Γ'
-      (.prod (.opt (ckaRrTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety))
-        (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT) hsT)) :=
+    (L qep : ℕ) (trivFn : ∀ {Γ'}, Expr SrcOO Γ' (cGsTy (vpT' γvT svT ssvT rsvT)) → Expr SrcOO Γ' posTy → Expr SrcOO Γ' .bool)
+    (cfg : ConfigEC SrcOO) {Γ'} (es : Expr SrcOO Γ' (esTy (vpT' γvT svT ssvT rsvT) hsT))
+    (arg : Expr SrcOO Γ' (.prod .bool (.prod ckaHdrCtT' ckaHdrCtT'))) :
+    Comp SrcOO I₁ Γ' (.prod (.opt ckaRrT') (esTy (vpT' γvT svT ssvT rsvT) hsT)) :=
   let s01 := esG (.fst .v0)
   .bind (.ret (.pair es arg))
     (.ite (orE (esAbort (.fst .v0)) (cGsWin s01)) (.ret (.pair .none (.fst .v0)))
       (.caseOpt (cInTransitE L s01 (otherE (.fst (.snd .v0))) (.fst (.snd (.snd .v0))))
         (.ret (.pair .none (.fst .v0)))
-        (let s02 := esG (.fst .v1)
-         let p02 := Expr.fst (.snd .v1)
-         let c02 := Expr.fst (.snd (.snd .v1))
-         let c'02 := Expr.snd (.snd (.snd .v1))
-         let bad1 :=
-           orE (isSomeE (cInTransitE L s02 (otherE p02) c'02))
-             (orE (cCompContainsE L s02 (cRecPos .v0)) (.not (hdrEqE c02 c'02)))
+        (let s02 := esG (.fst .v1); let p02 := Expr.fst (.snd .v1)
+         let c02 := Expr.fst (.snd (.snd .v1)); let c'02 := Expr.snd (.snd (.snd .v1))
+         let bad1 := orE (isSomeE (cInTransitE L s02 (otherE p02) c'02))
+           (orE (cCompContainsE L s02 (cRecPos .v0)) (.not (hdrEqE c02 c'02)))
          .ite bad1 (.ret (.pair .none (.fst .v1)))
-           (.bind (vRecvC hk (esH (.fst .v1)) s02 p02 (pGet (cGsSt s02) p02) c'02 .none) (.caseOpt (.fst .v0)
-               (.ret (.pair .none (esMk (esG (.fst .v2)) (.snd .v0) (.bool true))))
-               (.caseOpt .v0 (.ret (.pair (.some (.inl .unit)) (esSetH (.fst .v3) (.snd .v1))))
-                 (let es4' : Expr SrcOO _ (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-                       γvT svT ssvT rsvT) hsT) :=
-                   esSetH (.fst .v4) (.snd .v2)
-                  let s05 := esG (.fst .v4)
-                  let p05 := Expr.fst (.snd .v4)
-                  let pos := Expr.pair (otherE p05) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0))))
-                  .ite (orE (.lt (.nat (qep + 1)) (.fst (.snd .v0)))
-                      (.not (.eqN (.fst (.snd .v0)) (posEpoch (cRecPos .v3)))))
-                    (.ret (.pair (.some (.inl .unit)) es4'))
-                    (.ite (trivFn s05 pos)
-                      (.bind (commitEC hk L es4' s05 p05 (pGet (cGsSt s05) p05) (.fst .v0) pos)
-                        (.caseOpt (.fst .v0) (.ret (.pair .none (.snd .v0))) (.ret (.pair
-                            (.some (.inr (.pair (.fst (.snd .v2))
-                              (.pair (.fst (.snd (.snd .v2))) (.some (.snd (.snd (.snd .v2))))))))
-                            (esSetG (.snd .v1) .v0)))))
-                      (.ret (.pair (.some (.inl .unit)) (esSetG es4' (.ite (cfg.injectFullE (.fst (.snd .v0)))
-                            (cGsSetWin s05 (.bool true)) s05))))))))))))
+           (vRecvThenPostTrivC hk L trivFn cfg (.succ .zero) c'02
+             (orE (.lt (.nat (qep + 1)) (.fst (.snd .v0)))
+               (.not (.eqN (.fst (.snd .v0)) (posEpoch (cRecPos .v3)))))))))
 
 private theorem deliverForgeCore_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (sSig)}
     (M : PureAuxBundle SrcS (sSig) SrcOO (aFig8Ops) I₁ (withAtomicSmp I) auxT) {γvT svT ssvT rsvT hsT : Ty SrcS}
-    (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT) (L qep : ℕ) (trivFn : ∀ {Γ'},
-      Expr SrcOO Γ' (cGsTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)) →
-      Expr SrcOO Γ' posTy → Expr SrcOO Γ' .bool)
+    (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT) (L qep : ℕ)
+    (trivFn : ∀ {Γ'}, Expr SrcOO Γ' (cGsTy (vpT' γvT svT ssvT rsvT)) → Expr SrcOO Γ' posTy → Expr SrcOO Γ' .bool)
     (cfg : ConfigEC SrcOO) {epCap idxCap maxAccCap used : ℕ} (h2Fit : Fits w 2) (hL1Fit : Fits w (L + 1))
-    (hEpFit : Fits w epCap) (hQep1Fit : Fits w (qep + 1)) {AuxOK : auxT.denote → Prop} {VpPre VpMid VpPost :
-      (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote → Prop}
-    {HsPre HsPost : (mapTy M.fSort hsT).denote → Prop}
-    {RecOK : (mapTy M.fSort (cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
-      (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS)
-      (M := Mty) (E := Ety))).denote → Prop}
-    {HdrCtOK : (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote → Prop}
-    {OutMsgOK : ℕ → ℕ → (mapTy M.fSort (.base .msg)).denote → Prop}
-    {EqTPre : (mapTy M.fSort (.base .t)).denote → (mapTy M.fSort (.base .t)).denote → auxT.denote → Prop}
-    {EqEPre : (mapTy M.fSort (.base .ct)).denote → (mapTy M.fSort (.base .ct)).denote → auxT.denote → Prop}
-    {EqMPre : (mapTy M.fSort (.base .msg)).denote → (mapTy M.fSort (.base .msg)).denote → auxT.denote → Prop}
+    (hEpFit : Fits w epCap) (hQep1Fit : Fits w (qep + 1))
+    {AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK EqTPre EqEPre EqMPre}
     {B_sr B_fr B_cm B_eqT B_eqE B_eqM B_inj : ℕ}
     (hHk : RecvHooksStepSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M hk
-      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK
-      B_sr B_fr B_cm)
+      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK B_sr B_fr B_cm)
     (hOps : RecvOpSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M
       epCap maxAccCap AuxOK RecOK HdrCtOK OutMsgOK EqTPre EqEPre EqMPre B_eqT B_eqE B_eqM)
     (hTrivNo : ∀ {Γ'} (sE : Expr SrcOO Γ' _) (posE : Expr SrcOO Γ' posTy),
-      ExprOps (fun _ => False) sE → ExprOps (fun _ => False) posE →
-      ExprOps (fun _ => False) (trivFn sE posE))
+      ExprOps (fun _ => False) sE → ExprOps (fun _ => False) posE → ExprOps (fun _ => False) (trivFn sE posE))
     (hTrivFit : ∀ {Γ'} (sE : Expr SrcOO Γ' _) (posE : Expr SrcOO Γ' posTy) (ρ : Env (mapCtx M.fSort auxT Γ')),
       GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK ((compilePureAuxExpr M sE).eval ρ) →
-      exprFitsW w enc (compilePureAuxExpr M sE) ρ →
-      exprFitsW w enc (compilePureAuxExpr M posE) ρ →
+      exprFitsW w enc (compilePureAuxExpr M sE) ρ → exprFitsW w enc (compilePureAuxExpr M posE) ρ →
       exprFitsW w enc (compilePureAuxExpr M (trivFn sE posE)) ρ)
     (hInjFull : ∀ {Γ' : List (Ty SrcS)} (tE : Expr SrcOO Γ' .nat) {P' : Env (mapCtx M.fSort auxT Γ') → Prop},
-      (∀ ρ, P' ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) →
-      ExprOps (fun _ => False) tE →
+      (∀ ρ, P' ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) → ExprOps (fun _ => False) tE →
       (∀ ρ, P' ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M tE) ρ ∧
-        (compilePureAuxExpr M tE).eval ρ ≤ qep + 1 ∧
-        (compilePureAuxExpr M tE).eval ρ ≤ epCap) →
-      SessOK w enc A Wd P' (lRE I hw0 (compilePureAuxExpr M (cfg.injectFullE tE)))
-        (fun _ _ => True) B_inj)
+        (compilePureAuxExpr M tE).eval ρ ≤ qep + 1 ∧ (compilePureAuxExpr M tE).eval ρ ≤ epCap) →
+      SessOK w enc A Wd P' (lRE0 (compilePureAuxExpr M (cfg.injectFullE tE))) (fun _ _ => True) B_inj)
     {Γ : List (Ty SrcS)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
     (haux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ)))
-    (es : Expr SrcOO Γ (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT) hsT))
-    (arg : Expr SrcOO Γ (.prod .bool (.prod (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)
-        (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety))))
-    {esVal : Env (mapCtx M.fSort auxT Γ) →
-      (mapTy M.fSort (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-        γvT svT ssvT rsvT) hsT)).denote}
+    (es : Expr SrcOO Γ (esTy (vpT' γvT svT ssvT rsvT) hsT))
+    (arg : Expr SrcOO Γ (.prod .bool (.prod ckaHdrCtT' ckaHdrCtT')))
+    {esVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (esTy (vpT' γvT svT ssvT rsvT) hsT)).denote}
     (hesNo : ExprOps (fun _ => False) es) (hargNo : ExprOps (fun _ => False) arg)
     (hesFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M es) ρ)
     (hargFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M arg) ρ)
     (hPre : ∀ ρ, P ρ → EnvFitsW w enc ρ → (compilePureAuxExpr M es).eval ρ = esVal ρ ∧
       GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal ρ).1 ∧
-      HsPre (esVal ρ).2.1 ∧
-      HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2.1 ∧
+      HsPre (esVal ρ).2.1 ∧ HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2.1 ∧
       HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2.2) :
-    SessOK w enc A Wd P (lRC I hw0 (compilePureAuxComp M (deliverForgeCoreC hk L qep trivFn cfg es arg)))
+    SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (deliverForgeCoreC hk L qep trivFn cfg es arg)))
       (fun ρ res => RecvOutPost M epCap idxCap maxAccCap used VpPost HsPost RecOK OutMsgOK (esVal ρ) res)
       (2 * (used * (B_eqT + B_eqE)) + B_eqT + (B_sr + B_fr) + max B_cm B_inj) := by
   have hLFit : Fits w L := fits_mono (Nat.le_succ L) hL1Fit
-  have hVpPrePost : ∀ v, VpPre v → VpPost v :=
-    fun v hv => hHk.vp_mid_post v (hHk.vp_pre_mid v hv)
-  let vpT := @vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT
-  let esT := esTy vpT hsT
-  let hct := ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-  let tupT : Ty SrcS := .prod esT (.prod .bool (.prod hct hct))
-  let Γ1 : List (Ty SrcS) := tupT :: Γ
-  let Btot := 2 * (used * (B_eqT + B_eqE)) + B_eqT + (B_sr + B_fr) + max B_cm B_inj
+  have hVpPrePost : ∀ v, VpPre v → VpPost v := fun v hv => hHk.vp_mid_post v (hHk.vp_pre_mid v hv)
+  let vpT := vpT' γvT svT ssvT rsvT; let esT := esTy vpT hsT
+  let tupT : Ty SrcS := .prod esT (.prod .bool (.prod ckaHdrCtT' ckaHdrCtT'))
+  let Γ1 := tupT :: Γ; let Btot := 2 * (used * (B_eqT + B_eqE)) + B_eqT + (B_sr + B_fr) + max B_cm B_inj
   dsimp only [deliverForgeCoreC]
   refine (pureAux_bind M (Bc := 0) (Bk := Btot)
     (Qa := fun ρ (tup : (mapTy M.fSort tupT).denote) =>
-      tup.1 = esVal ρ ∧
-      GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal ρ).1 ∧
-      HsPre (esVal ρ).2.1 ∧
-      HdrCtOK tup.2.2.1 ∧ HdrCtOK tup.2.2.2)
+      tup.1 = esVal ρ ∧ GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal ρ).1 ∧
+      HsPre (esVal ρ).2.1 ∧ HdrCtOK tup.2.2.1 ∧ HdrCtOK tup.2.2.2)
     (pureAux_ret M (pureAux_of_noOps M (.pair es arg) ⟨hesNo, hargNo⟩
-      (fun ρ hp hρ => ⟨hesFit ρ hp hρ, hargFit ρ hp hρ⟩)
-      (fun ρ hp hρ => hPre ρ hp hρ)))
-    ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.zero_add Btot).le
-  have hAbWin : SessOK w enc A Wd
-      (fun ρ1 : Env (mapCtx M.fSort auxT Γ1) =>
-        P (envTl ρ1) ∧ (envHd ρ1).1 = esVal (envTl ρ1) ∧
-          GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal (envTl ρ1)).1 ∧
-          HsPre (esVal (envTl ρ1)).2.1 ∧ HdrCtOK (envHd ρ1).2.2.1 ∧ HdrCtOK (envHd ρ1).2.2.2)
-      (lRE I hw0 (compilePureAuxExpr M (orE (esAbort (.fst .v0)) (cGsWin (esG (.fst .v0))) : Expr SrcOO Γ1 .bool)))
-      (fun ρ1 b => b = ((esVal (envTl ρ1)).2.2 || (esVal (envTl ρ1)).1.2.2.1)) 0 :=
-    pureAux_of_noOps M _ (by dsimp [orE, esAbort, cGsWin, esG, ExprOps]; repeat constructor)
-      (fun _ _ _ => exprFitsW_orE trivial trivial)
-      (fun ρ1 hp1 _ => by
-        rcases ρ1 with _ | ⟨tup, ρ⟩
-        simp only [envHd_cons, envTl_cons] at hp1 ⊢
-        change (orE (compilePureAuxExpr M (esAbort (.fst .v0)))
-          (compilePureAuxExpr M (cGsWin (esG (.fst .v0))))).eval (.cons tup ρ) = _
-        rw [eval_orE]
-        dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, esAbort, cGsWin, esG, Expr.eval, Env.get]
-        rw [hp1.2.1])
-  refine (pureAux_iteC M (Γ := Γ1) (Bb := 0) (Bbody := Btot) hAbWin ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.zero_add Btot).le
-  · exact pureAux_ret_noOps M (Γ := Γ1)
-      (by dsimp [ExprOps]; repeat constructor)
-      (fun _ _ _ => by dsimp [compilePureAuxExpr, exprFitsW]; trivial)
-      (fun ρ1 hp1 _ => by
-        rcases ρ1 with _ | ⟨tup, ρ⟩
-        simp only [envHd_cons, envTl_cons] at hp1
-        dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get]
-        rw [hp1.1.2.1]
-        exact recvOutPost_idle_step M hVpPrePost hp1.1.2.2.1 (hHk.hs_mono _ hp1.1.2.2.2.1))
-  · -- Active: `cInTransitE` on `c0`
-    let P1 : Env (mapCtx M.fSort auxT Γ1) → Prop := fun ρ1 =>
+      (fun ρ hp hρ => ⟨hesFit ρ hp hρ, hargFit ρ hp hρ⟩) hPre)) ?_) <~ (Nat.zero_add Btot).le
+  refine (pureAux_iteC M (Γ := Γ1) (Bb := 0) (Bbody := Btot) (abWin_sessOK M fun _ h => h.2.1) ?_ ?_) <~ (Nat.zero_add Btot).le
+  · paux_ret0 fun ρ1 hp1 _ => by
+      rcases ρ1 with _ | ⟨tup, ρ⟩; simp only [envHd_cons, envTl_cons] at hp1
+      dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get]; rw [hp1.1.2.1]
+      exact recvOutPost_idle_step M hVpPrePost hp1.1.2.2.1 (hHk.hs_mono _ hp1.1.2.2.2.1)
+  · let P1 : Env (mapCtx M.fSort auxT Γ1) → Prop := fun ρ1 =>
       (P (envTl ρ1) ∧ (envHd ρ1).1 = esVal (envTl ρ1) ∧
         GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal (envTl ρ1)).1 ∧
         HsPre (esVal (envTl ρ1)).2.1 ∧ HdrCtOK (envHd ρ1).2.2.1 ∧ HdrCtOK (envHd ρ1).2.2.2) ∧
       false = ((esVal (envTl ρ1)).2.2 || (esVal (envTl ρ1)).1.2.2.1)
-    have hInTr1 := cInTransitE_sessOK M (Γ := Γ1) (P := P1) L hLFit
-      (s := esG (.fst .v0)) (qp := otherE (.fst (.snd .v0))) (c := .fst (.snd (.snd .v0)))
-      (Qc := fun _ cv => HdrCtOK cv)
-      (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-        (fun ρ1 hp1 _ => by
-          rcases ρ1 with _ | ⟨tup, ρ⟩
-          dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, esG, Expr.eval, Env.get]
-          exact hp1.1.2.1 ▸ hp1.1.2.2.1))
-      (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial) (fun _ _ _ => trivial))
-      (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-        (fun ρ1 hp1 _ => by rcases ρ1 with _ | ⟨_, _⟩; exact hp1.1.2.2.2.2.1))
-      (fun ρ1 r cval x y hp1 hr hc hrx hcy => by
-        rcases ρ1 with _ | ⟨_, ρ⟩
-        exact hOps.eqT_rec r cval x y _ (haux ρ hp1.1.1) hr hc hrx hcy)
-      (fun ρ1 r cval hp1 hr hc => by
-        rcases ρ1 with _ | ⟨_, ρ⟩
-        exact hOps.eqE_rec r cval _ (haux ρ hp1.1.1) hr hc)
-      hOps.heqT hOps.heqE
     let Bafter1 := used * (B_eqT + B_eqE) + B_eqT + (B_sr + B_fr) + max B_cm B_inj
-    refine (pureAux_caseOptC M (Γ := Γ1) (a := cRecTy)
-      (Be := (0 + (0 + 0)) + used * (B_eqT + B_eqE)) (Bbody := Bafter1)
-      hInTr1
+    refine (pureAux_caseOptC M (Γ := Γ1) (a := cRecTy') (Be := (0 + (0 + 0)) + used * (B_eqT + B_eqE)) (Bbody := Bafter1)
+      (cInTransit_var_sessOK M L hLFit hOps .zero (.fst (.snd (.snd .v0)))
+        (fun ρ1 hp1 => by rcases ρ1 with _ | ⟨_, ρ⟩; exact haux ρ hp1.1.1)
+        (fun ρ1 hp1 => by rcases ρ1 with _ | ⟨tup, ρ⟩; exact hp1.1.2.1 ▸ hp1.1.2.2.1)
+        (fun ρ1 hp1 => by rcases ρ1 with _ | ⟨_, _⟩; exact hp1.1.2.2.2.2.1))
       (Qa := fun _ r1 => r1.1.2.1 ≤ epCap ∧ r1.1.2.2 ≤ maxAccCap ∧ RecOK r1)
-      (fun _ r1 _ hr => hr r1 rfl) ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (by dsimp only [Btot, Bafter1]; omega)
-    · exact pureAux_ret_noOps M (Γ := Γ1)
-        (by dsimp [ExprOps]; repeat constructor)
-        (fun _ _ _ => by dsimp [compilePureAuxExpr, exprFitsW]; trivial)
-        (fun ρ1 hp1 _ => by
-          rcases ρ1 with _ | ⟨tup, ρ⟩
-          dsimp only [P1] at hp1
-          simp only [envHd_cons, envTl_cons] at hp1
-          dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get]
-          rw [hp1.1.1.2.1]
-          exact recvOutPost_idle_step M hVpPrePost hp1.1.1.2.2.1 (hHk.hs_mono _ hp1.1.1.2.2.2.1))
-    · -- `some r1`: `bad1` check (`cInTransitE` on `c'0`, `cCompContainsE`, `hdrEqE`)
-      let Γ2 : List (Ty SrcS) := cRecTy :: Γ1
+      (fun _ r1 _ hr => hr r1 rfl) ?_ ?_) <~ (by dsimp only [Btot, Bafter1]; omega)
+    · paux_ret0 fun ρ1 hp1 _ => by
+        rcases ρ1 with _ | ⟨tup, ρ⟩; simp only [envHd_cons, envTl_cons] at hp1
+        dsimp [compilePureAuxExpr, Expr.v0, mapVarAux, Expr.eval, Env.get]; rw [hp1.1.1.2.1]
+        exact recvOutPost_idle_step M hVpPrePost hp1.1.1.2.2.1 (hHk.hs_mono _ hp1.1.1.2.2.2.1)
+    · let Γ2 := cRecTy' :: Γ1
       let P2 : Env (mapCtx M.fSort auxT Γ2) → Prop := fun ρ2 =>
         P1 (envTl ρ2) ∧ ((envHd ρ2).1.2.1 ≤ epCap ∧ (envHd ρ2).1.2.2 ≤ maxAccCap ∧ RecOK (envHd ρ2))
-      have hInTr2 := cInTransitE_sessOK M (Γ := Γ2) (P := P2) L hLFit
-        (s := esG (.fst .v1)) (qp := otherE (.fst (.snd .v1))) (c := .snd (.snd (.snd .v1)))
-        (Qc := fun _ cv => HdrCtOK cv)
-        (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-          (fun ρ2 hp2 _ => by
-            rcases ρ2 with _ | ⟨_, _ | ⟨tup, ρ⟩⟩
-            dsimp [compilePureAuxExpr, Expr.v1, mapVarAux, esG, Expr.eval, Env.get]
-            exact hp2.1.1.2.1 ▸ hp2.1.1.2.2.1))
-        (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial) (fun _ _ _ => trivial))
-        (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-          (fun ρ2 hp2 _ => by rcases ρ2 with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hp2.1.1.2.2.2.2.2))
-        (fun ρ2 r cval x y hp2 hr hc hrx hcy => by
-          rcases ρ2 with _ | ⟨_, _ | ⟨_, ρ⟩⟩
-          exact hOps.eqT_rec r cval x y _ (haux ρ hp2.1.1.1) hr hc hrx hcy)
-        (fun ρ2 r cval hp2 hr hc => by
-          rcases ρ2 with _ | ⟨_, _ | ⟨_, ρ⟩⟩
-          exact hOps.eqE_rec r cval _ (haux ρ hp2.1.1.1) hr hc)
-        hOps.heqT hOps.heqE
-      have hCompC : SessOK w enc A Wd P2 (lRE I hw0 (compilePureAuxExpr M
-              (cCompContainsE L (esG (.fst .v1)) (cRecPos .v0) : Expr SrcOO Γ2 .bool)))
+      have hInTr2 := cInTransit_var_sessOK M L hLFit hOps (P := P2) (.succ .zero) (.snd (.snd (.snd .v1)))
+        (fun ρ2 hp2 => by rcases ρ2 with _ | ⟨_, _ | ⟨_, ρ⟩⟩; exact haux ρ hp2.1.1.1)
+        (fun ρ2 hp2 => by rcases ρ2 with _ | ⟨_, _ | ⟨tup, ρ⟩⟩; exact hp2.1.1.2.1 ▸ hp2.1.1.2.2.1)
+        (fun ρ2 hp2 => by rcases ρ2 with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hp2.1.1.2.2.2.2.2)
+      have hCompC : SessOK w enc A Wd P2 (lRE0 (compilePureAuxExpr M (cCompContainsE L (esG (.fst .v1)) (cRecPos .v0) : Expr SrcOO Γ2 .bool)))
           (fun _ _ => True) 0 :=
-        pureAux_of_noOps M _ (exprOps_false_cCompContainsE L trivial trivial)
-          (fun ρ2 _ _ => exprFitsW_cCompContainsE M L (esG (.fst .v1)) (cRecPos .v0) ρ2 trivial trivial)
-          (fun _ _ _ => trivial)
-      have hHdr := hdrEqE_sessOK M (Γ := Γ2) (P := P2)
-        (c₁ := .fst (.snd (.snd .v1))) (c₂ := .snd (.snd (.snd .v1)))
+        pureAux_noOp0 M (hno := exprOps_false_cCompContainsE L trivial trivial)
+          (hfit := fun ρ2 _ _ => exprFitsW_cCompContainsE M L (esG (.fst .v1)) (cRecPos .v0) ρ2 trivial trivial) fun _ _ _ => trivial
+      have hHdr := hdrEqE_sessOK M (Γ := Γ2) (P := P2) (c₁ := .fst (.snd (.snd .v1))) (c₂ := .snd (.snd (.snd .v1)))
         (Q₁ := fun _ cv => HdrCtOK cv) (Q₂ := fun _ cv => HdrCtOK cv)
-        (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-          (fun ρ2 hp2 _ => by rcases ρ2 with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hp2.1.1.2.2.2.2.1))
-        (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-          (fun ρ2 hp2 _ => by rcases ρ2 with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hp2.1.1.2.2.2.2.2))
-        (fun ρ2 a b x y hp2 ha hb hax hby => by
-          rcases ρ2 with _ | ⟨_, _ | ⟨_, ρ⟩⟩
-          exact hOps.eqT_hdr a b x y _ (haux ρ hp2.1.1.1) ha hb hax hby)
+        (pureAux_noOp0 M fun ρ2 hp2 _ => by rcases ρ2 with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hp2.1.1.2.2.2.2.1)
+        (pureAux_noOp0 M fun ρ2 hp2 _ => by rcases ρ2 with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hp2.1.1.2.2.2.2.2)
+        (fun ρ2 a b x y hp2 ha hb hax hby => by rcases ρ2 with _ | ⟨_, _ | ⟨_, ρ⟩⟩; exact hOps.eqT_hdr a b x y _ (haux ρ hp2.1.1.1) ha hb hax hby)
         hOps.heqT
-      have hNotHdr : SessOK w enc A Wd P2 (lRE I hw0 (compilePureAuxExpr M
-              (.not (hdrEqE (.fst (.snd (.snd .v1))) (.snd (.snd (.snd .v1)))) : Expr SrcOO Γ2 .bool)))
-          (fun _ _ => True) ((0 + 0) + B_eqT) := by
-        dsimp only [compilePureAuxExpr]
-        exact SessOK.conseq (liftReE_not hHdr) (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl
-      have hBad1 := liftReE_orE_ok M (liftReE_isSomeE_ok M hInTr2) (liftReE_orE_ok M hCompC hNotHdr)
+      have hNotHdr : SessOK w enc A Wd P2 (lRE0 (compilePureAuxExpr M
+          (.not (hdrEqE (.fst (.snd (.snd .v1))) (.snd (.snd (.snd .v1)))) : Expr SrcOO Γ2 .bool))) (fun _ _ => True) ((0 + 0) + B_eqT) := by
+        dsimp only [compilePureAuxExpr]; exact (liftReE_not hHdr).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl
       refine (pureAux_iteC M (Γ := Γ2) (Bb := ((0 + (0 + 0)) + used * (B_eqT + B_eqE)) + (0 + ((0 + 0) + B_eqT)))
         (Bbody := (B_sr + B_fr) + max B_cm B_inj)
-        hBad1 ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (by dsimp only [Bafter1]; omega)
-      · exact pureAux_ret_noOps M (Γ := Γ2)
-          (by dsimp [ExprOps]; repeat constructor)
-          (fun _ _ _ => by dsimp [compilePureAuxExpr, exprFitsW]; trivial)
-          (fun ρ2 hp2 _ => by
-            rcases ρ2 with _ | ⟨r1, _ | ⟨tup, ρ⟩⟩
-            dsimp only [P2, P1] at hp2
-            simp only [envHd_cons, envTl_cons] at hp2
-            dsimp [compilePureAuxExpr, Expr.v1, mapVarAux, Expr.eval, Env.get]
-            rw [hp2.1.1.1.2.1]
-            exact recvOutPost_idle_step M hVpPrePost hp2.1.1.1.2.2.1 (hHk.hs_mono _ hp2.1.1.1.2.2.2.1))
-      · -- `bad1 = false`: run `vRecvC` on `c'0`
-        let P2f : Env (mapCtx M.fSort auxT Γ2) → Prop := fun ρ2 => P2 ρ2 ∧ True
-        let vrInnerT : Ty SrcS := .prod vpT (.prod .nat (.prod .nat (.base .msg)))
-        let vrResT : Ty SrcS := .prod (.opt (.opt vrInnerT)) hsT
-        have hVR := vRecvC_step_sessOK M hk hHk h2Fit hEpFit (Γ := Γ2) (P := P2f)
+        (liftReE_orE_ok M (liftReE_isSomeE_ok M hInTr2) (liftReE_orE_ok M hCompC hNotHdr)) ?_ ?_) <~ (by dsimp only [Bafter1]; omega)
+      · paux_ret0 fun ρ2 hp2 _ => by
+          rcases ρ2 with _ | ⟨r1, _ | ⟨tup, ρ⟩⟩; dsimp only [P2, P1] at hp2; simp only [envHd_cons, envTl_cons] at hp2
+          dsimp [compilePureAuxExpr, Expr.v1, mapVarAux, Expr.eval, Env.get]; rw [hp2.1.1.1.2.1]
+          exact recvOutPost_idle_step M hVpPrePost hp2.1.1.1.2.2.1 (hHk.hs_mono _ hp2.1.1.1.2.2.2.1)
+      · exact vRecvThenPostTriv_step_sessOK M hk L qep trivFn cfg h2Fit hL1Fit hEpFit hHk hTrivNo hTrivFit hInjFull
+          (.succ .zero) (.snd (.snd (.snd .v1)))
+          (orE (.lt (.nat (qep + 1)) (.fst (.snd .v0))) (.not (.eqN (.fst (.snd .v0)) (posEpoch (cRecPos .v3)))))
+          (esBase := fun ρ2 => esVal (envTl (envTl ρ2)))
           (fun ρ2 hp2 => by rcases ρ2 with _ | ⟨_, _ | ⟨_, ρ⟩⟩; exact haux ρ hp2.1.1.1.1)
-          (esH (.fst .v1)) (esG (.fst .v1)) (.fst (.snd .v1))
-          (pGet (cGsSt (esG (.fst .v1))) (.fst (.snd .v1)))
-          (.snd (.snd (.snd .v1))) .none
-          (sVal := fun ρ2 =>
-            if (envHd (envTl ρ2)).2.1 then (esVal (envTl (envTl ρ2))).1.1.2
-            else (esVal (envTl (envTl ρ2))).1.1.1)
-          (cVal := fun ρ2 => (envHd (envTl ρ2)).2.2.2)
-          (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-            (fun ρ2 hp2 _ => by
-              rcases ρ2 with _ | ⟨_, _ | ⟨tup, ρ⟩⟩
-              dsimp [compilePureAuxExpr, Expr.v1, mapVarAux, esH, Expr.eval, Env.get]
-              exact hp2.1.1.1.2.1 ▸ hp2.1.1.1.2.2.2.1))
-          (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-            (fun ρ2 hp2 _ => by
-              rcases ρ2 with _ | ⟨_, _ | ⟨tup, ρ⟩⟩
-              dsimp [compilePureAuxExpr, Expr.v1, mapVarAux, esG, Expr.eval, Env.get]
-              exact hp2.1.1.1.2.1 ▸ hp2.1.1.1.2.2.1))
-          (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial) (fun _ _ _ => trivial))
-          (pureAux_of_noOps M _ (by dsimp [pGet, cGsSt, esG, ExprOps]; repeat constructor)
-            (fun _ _ _ => exprFitsW_pGet trivial trivial)
-            (fun ρ2 hp2 _ => by
-              rcases ρ2 with _ | ⟨_, _ | ⟨tup, ρ⟩⟩
-              dsimp only [P2f, P2, P1] at hp2
-              simp only [envHd_cons, envTl_cons] at hp2 ⊢
-              simp only [compilePureAuxExpr, Expr.v1, mapVarAux_zero, mapVarAux_succ,
-                pGet, cGsSt, esG, Expr.eval, Env.get_cons_zero, Env.get_cons_succ,
-                hp2.1.1.1.2.1]
-              exact ⟨rfl, hp2.1.1.1.2.2.1.vpP tup.2.1⟩))
-          (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial)
-            (fun ρ2 hp2 _ => by rcases ρ2 with _ | ⟨_, _ | ⟨_, _⟩⟩; exact ⟨rfl, hp2.1.1.1.2.2.2.2.2⟩))
-          (pureAux_of_noOps M _ trivial (fun _ _ _ => trivial) (fun _ _ _ _ hr => nomatch hr))
-        refine (pureAux_bind M (Bc := (0 + (0 + (0 + (0 + (0 + 0))))) + (B_sr + B_fr))
-          (Bk := max B_cm B_inj) hVR ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (by omega)
-        let Γ3 : List (Ty SrcS) := vrResT :: Γ2
-        refine (pureAux_caseOptC M (Γ := Γ3) (a := .opt vrInnerT) (Be := 0) (Bbody := max B_cm B_inj)
-          (pureAux_of_noOps M (.fst (.var .zero) : Expr SrcOO Γ3 (.opt (.opt vrInnerT)))
-            (Q := fun ρ3 y => y = (envHd ρ3).1)
-            trivial (fun _ _ _ => trivial) (fun ρ3 _ _ => by cases ρ3; rfl))
-          (Qa := fun ρ3 ri => (envHd ρ3).1 = some ri)
-          (fun _ _ _ h => h.symm) ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.zero_add _).le
-        · exact pureAux_ret_noOps M (Γ := Γ3)
-            (by dsimp [esMk, esG, ExprOps]; repeat constructor)
-            (fun _ _ _ => by dsimp [compilePureAuxExpr, esMk, esG, exprFitsW]; repeat constructor)
-            (fun ρ3 hp3 _ => by
-              rcases ρ3 with _ | ⟨vrRes, _ | ⟨r1, _ | ⟨tup, ρ⟩⟩⟩
-              dsimp only [P2f, P2, P1] at hp3
-              simp only [envHd_cons, envTl_cons] at hp3 ⊢
-              have habw := Bool.or_eq_false_iff.mp hp3.1.1.1.1.2.symm
-              simp only [compilePureAuxExpr, Expr.v0, Expr.v2, mapVarAux_zero, mapVarAux_succ,
-                esMk, esG, Expr.eval, Env.get_cons_zero, Env.get_cons_succ, hp3.1.1.1.1.1.2.1]
-              exact recvOutPost_of_active M habw.1 habw.2
-                (hp3.1.1.1.1.1.2.2.1.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost)
-                hp3.1.2.1 (fun _ _ _ h => nomatch h))
-        · let Γ4 : List (Ty SrcS) := .opt vrInnerT :: Γ3
-          refine (pureAux_caseOptC M (Γ := Γ4) (a := vrInnerT) (Be := 0) (Bbody := max B_cm B_inj)
-            (pureAux_of_noOps M (.var .zero : Expr SrcOO Γ4 (.opt vrInnerT)) (Q := fun ρ4 y => y = envHd ρ4)
-              trivial (fun _ _ _ => trivial) (fun ρ4 _ _ => by cases ρ4; rfl))
-            (Qa := fun ρ4 vtup => envHd ρ4 = some vtup)
-            (fun _ _ _ h => h.symm) ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.zero_add _).le
-          · exact pureAux_ret_noOps M (Γ := Γ4)
-              (by dsimp [esSetH, esMk, esG, esAbort, ExprOps]; repeat constructor)
-              (fun _ _ _ => by dsimp [compilePureAuxExpr, esSetH, esMk, esG, esAbort, exprFitsW]; repeat constructor)
-              (fun ρ4 hp4 _ => by
-                rcases ρ4 with _ | ⟨_, _ | ⟨vrRes, _ | ⟨r1, _ | ⟨tup, ρ⟩⟩⟩⟩
-                dsimp only [P2f, P2, P1] at hp4
-                simp only [envHd_cons, envTl_cons] at hp4 ⊢
-                have habw := Bool.or_eq_false_iff.mp hp4.1.1.1.1.1.2.symm
-                simp only [compilePureAuxExpr, Expr.v0, Expr.v1, Expr.v3, mapVarAux_zero, mapVarAux_succ,
-                  esSetH, esMk, esG, esAbort, Expr.eval, Env.get_cons_zero, Env.get_cons_succ,
-                  hp4.1.1.1.1.1.1.2.1]
-                exact recvOutPost_of_active M habw.1 habw.2
-                  (hp4.1.1.1.1.1.1.2.2.1.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost)
-                  hp4.1.1.2.1 (fun _ _ _ h => nomatch h))
-          · -- `some (st', t', i', m')`: guard `orE (qep + 1 < t') (!(t' == posEpoch (cRecPos r1)))`
-            let Γ5 : List (Ty SrcS) := vrInnerT :: Γ4
-            refine (pureAux_iteC M (Γ := Γ5) (Bb := 0) (Bbody := max B_cm B_inj) (pureAux_of_noOps M
-                (orE (.lt (.nat (qep + 1)) (.fst (.snd .v0)))
-                  (.not (.eqN (.fst (.snd .v0)) (posEpoch (cRecPos .v3)))) : Expr SrcOO Γ5 .bool)
-                (Q := fun ρ5 b => b = false → (envHd ρ5).2.1 ≤ qep + 1)
-                (by dsimp [orE, posEpoch, cRecPos, ExprOps]; repeat constructor)
-                (fun _ _ _ =>
-                  exprFitsW_orE (w := w) (enc := enc)
-                    (a := compilePureAuxExpr M (.lt (.nat (qep + 1)) (.fst (.snd .v0)) : Expr SrcOO Γ5 .bool))
-                    (b := compilePureAuxExpr M (.not (.eqN (.fst (.snd .v0)) (posEpoch (cRecPos .v3))) :
-                        Expr SrcOO Γ5 .bool))
-                    ⟨hQep1Fit, trivial⟩ ⟨trivial, trivial⟩)
-                (fun ρ5 _ _ hb => by
-                  rcases ρ5 with _ | ⟨vtup, ρr⟩
-                  simp only [envHd_cons]
-                  change (orE (compilePureAuxExpr M (.lt (.nat (qep + 1)) (.fst (.snd .v0))))
-                    (compilePureAuxExpr M (.not (.eqN (.fst (.snd .v0)) (posEpoch (cRecPos .v3)))))).eval
-                    (.cons vtup ρr) = false at hb
-                  rw [eval_orE, Bool.or_eq_false_iff] at hb
-                  exact Nat.not_lt.mp (of_decide_eq_false hb.1)))
-              ?_ ?_).conseq (fun _ hp => hp) (fun _ _ _ hq => hq) (Nat.zero_add _).le
-            · exact pureAux_ret_noOps M (Γ := Γ5)
-                (by dsimp [esSetH, esMk, esG, esAbort, ExprOps]; repeat constructor)
-                (fun _ _ _ => by dsimp [compilePureAuxExpr, esSetH, esMk, esG, esAbort, exprFitsW]; repeat constructor)
-                (fun ρ5 hp5 _ => by
-                  rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨vrRes, _ | ⟨r1, _ | ⟨tup, ρ⟩⟩⟩⟩⟩
-                  dsimp only [P2f, P2, P1] at hp5
-                  simp only [envHd_cons, envTl_cons] at hp5 ⊢
-                  obtain ⟨⟨⟨⟨⟨⟨⟨_, hesEq, hGs0, _⟩, habwEq⟩, _⟩, _⟩, hHs, _⟩, _⟩, _⟩ := hp5.1
-                  have habw := Bool.or_eq_false_iff.mp habwEq.symm
-                  simp only [compilePureAuxExpr, Expr.v0, Expr.v2, Expr.v4, mapVarAux_zero, mapVarAux_succ,
-                    esSetH, esMk, esG, esAbort, Expr.eval, Env.get_cons_zero, Env.get_cons_succ,
-                    hesEq]
-                  exact recvOutPost_of_active M habw.1 habw.2 (hGs0.mono le_rfl le_rfl le_rfl le_rfl hVpPrePost)
-                    hHs (fun _ _ _ h => nomatch h))
-            · exact postTrivCommitOrInj_step_sessOK M hk L qep cfg hLFit hL1Fit hHk hInjFull
-                (.fst .v4) (.fst (.snd .v4)) (.snd .v2)
-                (trivFn (esG (.fst .v4))
-                  (.pair (otherE (.fst (.snd .v4))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0))))))
-                (esBase := fun ρ5 => esVal (envTl (envTl (envTl (envTl (envTl ρ5))))))
-                (fun ρ5 hp5 => by
-                  rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, ρ⟩⟩⟩⟩⟩
-                  exact haux ρ hp5.1.1.1.1.1.1.1.1)
-                trivial trivial trivial
-                (hTrivNo _ _ trivial ⟨trivial, trivial, trivial⟩)
-                (fun _ _ _ => trivial) (fun _ _ _ => trivial) (fun _ _ _ => trivial)
-                (fun ρ5 hp5 _ => by
-                  rcases ρ5 with _ | ⟨vtup, _ | ⟨ri, _ | ⟨vrRes, _ | ⟨r1, _ | ⟨tup, ρ⟩⟩⟩⟩⟩
-                  dsimp only [P2f, P2, P1] at hp5
-                  simp only [envHd_cons, envTl_cons] at hp5
-                  have hsGs : GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK
-                      ((compilePureAuxExpr M (esG (.fst .v4) : Expr SrcOO Γ5 (cGsTy vpT))).eval
-                        (.cons vtup (.cons ri (.cons vrRes (.cons r1 (.cons tup ρ)))))) := by
-                    simp only [compilePureAuxExpr, Expr.v4, mapVarAux_zero, mapVarAux_succ, esG,
-                      Expr.eval, Env.get_cons_zero, Env.get_cons_succ, hp5.1.1.1.1.1.1.1.2.1]
-                    exact hp5.1.1.1.1.1.1.1.2.2.1
-                  exact hTrivFit _ _ _ hsGs trivial ⟨exprFitsW_otherE trivial, trivial, trivial⟩)
-                (fun ρ5 hp5 => by
-                  rcases ρ5 with _ | ⟨⟨st0, t0, i0, m0⟩, _ | ⟨ri, _ | ⟨vrRes, _ | ⟨r1, _ | ⟨tup, ρ⟩⟩⟩⟩⟩
-                  dsimp only [P2f, P2, P1] at hp5
-                  simp only [envHd_cons, envTl_cons] at hp5 ⊢
-                  have habw := Bool.or_eq_false_iff.mp hp5.1.1.1.1.1.1.2.symm
-                  have hvrEq : vrRes.1 = some (some (st0, t0, i0, m0)) := hp5.1.1.2.trans (congrArg some hp5.1.2)
-                  have hvrOk := hp5.1.1.1.2.2 st0 t0 i0 m0 hvrEq
-                  simp only [compilePureAuxExpr, Expr.v2, Expr.v4, mapVarAux_zero, mapVarAux_succ,
-                    Expr.eval, Env.get_cons_zero, Env.get_cons_succ]
-                  exact ⟨hp5.1.1.1.1.1.1.1.2.1, habw.1, habw.2,
-                    hp5.1.1.1.1.1.1.1.2.2.1, hp5.1.1.1.2.1, hvrOk.2.2.2.1,
-                    hp5.2 trivial, hvrOk.2.1, hvrOk.2.2.1, hvrOk.2.2.2.2⟩)
-
+          trivial (by dsimp [orE, posEpoch, cRecPos, ExprOps]; repeat constructor)
+          (fun _ => exprFitsW_orE (a := compilePureAuxExpr M (.lt (.nat (qep + 1)) (.fst (.snd .v0)) : Expr SrcOO _ .bool))
+            (b := compilePureAuxExpr M (.not (.eqN (.fst (.snd .v0)) (posEpoch (cRecPos .v3))) : Expr SrcOO _ .bool))
+            ⟨hQep1Fit, trivial⟩ ⟨trivial, trivial⟩)
+          (fun ρ5 hb => by
+            rcases ρ5 with _ | ⟨vtup, ρr⟩
+            change (orE (compilePureAuxExpr M (.lt (.nat (qep + 1)) (.fst (.snd .v0))))
+              (compilePureAuxExpr M (.not (.eqN (.fst (.snd .v0)) (posEpoch (cRecPos .v3)))))).eval (.cons vtup ρr) = false at hb
+            rw [eval_orE, Bool.or_eq_false_iff] at hb; exact Nat.not_lt.mp (of_decide_eq_false hb.1))
+          fun ρ2 hp2 => by
+            rcases ρ2 with _ | ⟨r1, _ | ⟨tup, ρ⟩⟩; dsimp only [P2, P1] at hp2; simp only [envHd_cons, envTl_cons] at hp2 ⊢
+            have habw := Bool.or_eq_false_iff.mp hp2.1.1.2.symm
+            exact ⟨hp2.1.1.1.2.1, habw.1, habw.2, hp2.1.1.1.2.2.1, hp2.1.1.1.2.2.2.1, hp2.1.1.1.2.2.2.2.2⟩
 
 /-- **`deliverForgeEC_step_sessOK`**: proves `RecvOutPost` on `deliverForgeEC hk L Δ qep cfg es arg`
 with dynamic work **`2 * (used * (B_eqT + B_eqE)) + B_eqT + (B_sr + B_fr) + max B_cm B_inj`**. -/
@@ -3227,48 +2244,37 @@ theorem deliverForgeEC_step_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty
     (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT) (L Δ qep : ℕ) (cfg : ConfigEC SrcOO)
     {epCap idxCap maxAccCap used : ℕ} (h2Fit : Fits w 2) (hL1Fit : Fits w (L + 1))
     (hEpFit : Fits w epCap) (hEpDFit : Fits w (epCap + Δ)) (hQep1Fit : Fits w (qep + 1))
-    {AuxOK : auxT.denote → Prop} {VpPre VpMid VpPost :
-      (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote → Prop}
+    {AuxOK : auxT.denote → Prop} {VpPre VpMid VpPost : (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote → Prop}
     {HsPre HsPost : (mapTy M.fSort hsT).denote → Prop}
-    {RecOK : (mapTy M.fSort (cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
-      (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS)
-      (M := Mty) (E := Ety))).denote → Prop}
-    {HdrCtOK : (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote → Prop}
+    {RecOK : (mapTy M.fSort cRecTy').denote → Prop}
+    {HdrCtOK : (mapTy M.fSort ckaHdrCtT').denote → Prop}
     {OutMsgOK : ℕ → ℕ → (mapTy M.fSort (.base .msg)).denote → Prop}
     {EqTPre : (mapTy M.fSort (.base .t)).denote → (mapTy M.fSort (.base .t)).denote → auxT.denote → Prop}
     {EqEPre : (mapTy M.fSort (.base .ct)).denote → (mapTy M.fSort (.base .ct)).denote → auxT.denote → Prop}
     {EqMPre : (mapTy M.fSort (.base .msg)).denote → (mapTy M.fSort (.base .msg)).denote → auxT.denote → Prop}
     {B_sr B_fr B_cm B_eqT B_eqE B_eqM B_inj : ℕ}
     (hHk : RecvHooksStepSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M hk
-      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK
-      B_sr B_fr B_cm)
+      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsPre HsPost RecOK HdrCtOK OutMsgOK B_sr B_fr B_cm)
     (hOps : RecvOpSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M
       epCap maxAccCap AuxOK RecOK HdrCtOK OutMsgOK EqTPre EqEPre EqMPre B_eqT B_eqE B_eqM)
     (hInjFull : ∀ {Γ' : List (Ty SrcS)} (tE : Expr SrcOO Γ' .nat) {P' : Env (mapCtx M.fSort auxT Γ') → Prop},
-      (∀ ρ, P' ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) →
-      ExprOps (fun _ => False) tE →
+      (∀ ρ, P' ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) → ExprOps (fun _ => False) tE →
       (∀ ρ, P' ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M tE) ρ ∧
-        (compilePureAuxExpr M tE).eval ρ ≤ qep + 1 ∧
-        (compilePureAuxExpr M tE).eval ρ ≤ epCap) →
-      SessOK w enc A Wd P' (lRE I hw0 (compilePureAuxExpr M (cfg.injectFullE tE)))
-        (fun _ _ => True) B_inj)
+        (compilePureAuxExpr M tE).eval ρ ≤ qep + 1 ∧ (compilePureAuxExpr M tE).eval ρ ≤ epCap) →
+      SessOK w enc A Wd P' (lRE0 (compilePureAuxExpr M (cfg.injectFullE tE))) (fun _ _ => True) B_inj)
     {Γ : List (Ty SrcS)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
     (haux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ)))
-    (es : Expr SrcOO Γ (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT) hsT))
-    (arg : Expr SrcOO Γ (.prod .bool (.prod (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)
-        (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety))))
-    {esVal : Env (mapCtx M.fSort auxT Γ) →
-      (mapTy M.fSort (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-        γvT svT ssvT rsvT) hsT)).denote}
+    (es : Expr SrcOO Γ (esTy (vpT' γvT svT ssvT rsvT) hsT))
+    (arg : Expr SrcOO Γ (.prod .bool (.prod ckaHdrCtT' ckaHdrCtT')))
+    {esVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (esTy (vpT' γvT svT ssvT rsvT) hsT)).denote}
     (hesNo : ExprOps (fun _ => False) es) (hargNo : ExprOps (fun _ => False) arg)
     (hesFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M es) ρ)
     (hargFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M arg) ρ)
     (hPre : ∀ ρ, P ρ → EnvFitsW w enc ρ → (compilePureAuxExpr M es).eval ρ = esVal ρ ∧
       GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal ρ).1 ∧
-      HsPre (esVal ρ).2.1 ∧
-      HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2.1 ∧
+      HsPre (esVal ρ).2.1 ∧ HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2.1 ∧
       HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2.2) :
-    SessOK w enc A Wd P (lRC I hw0 (compilePureAuxComp M (deliverForgeEC hk L Δ qep cfg es arg)))
+    SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (deliverForgeEC hk L Δ qep cfg es arg)))
       (fun ρ res => RecvOutPost M epCap idxCap maxAccCap used VpPost HsPost RecOK OutMsgOK (esVal ρ) res)
       (2 * (used * (B_eqT + B_eqE)) + B_eqT + (B_sr + B_fr) + max B_cm B_inj) :=
   deliverForgeCore_step_sessOK M hk L qep (fun sE posE => cTrivialE L Δ sE posE) cfg
@@ -3284,55 +2290,41 @@ theorem deliverForgeEC_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (sSi
     (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT) (L Δ qep : ℕ) (cfg : ConfigEC SrcOO)
     {epCap idxCap maxAccCap used : ℕ} (h2Fit : Fits w 2) (hL1Fit : Fits w (L + 1))
     (hEpFit : Fits w epCap) (hEpDFit : Fits w (epCap + Δ)) (hQep1Fit : Fits w (qep + 1))
-    {AuxOK : auxT.denote → Prop} {VpPre VpMid VpPost :
-      (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote → Prop}
+    {AuxOK : auxT.denote → Prop} {VpPre VpMid VpPost : (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote → Prop}
     {HsOK : (mapTy M.fSort hsT).denote → Prop}
-    {RecOK : (mapTy M.fSort (cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
-      (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS)
-      (M := Mty) (E := Ety))).denote → Prop}
-    {HdrCtOK : (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote → Prop}
+    {RecOK : (mapTy M.fSort cRecTy').denote → Prop}
+    {HdrCtOK : (mapTy M.fSort ckaHdrCtT').denote → Prop}
     {OutMsgOK : ℕ → ℕ → (mapTy M.fSort (.base .msg)).denote → Prop}
     {EqTPre : (mapTy M.fSort (.base .t)).denote → (mapTy M.fSort (.base .t)).denote → auxT.denote → Prop}
     {EqEPre : (mapTy M.fSort (.base .ct)).denote → (mapTy M.fSort (.base .ct)).denote → auxT.denote → Prop}
     {EqMPre : (mapTy M.fSort (.base .msg)).denote → (mapTy M.fSort (.base .msg)).denote → auxT.denote → Prop}
     {B_sr B_fr B_cm B_eqT B_eqE B_eqM B_inj : ℕ}
     (hHk : RecvHooksSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M hk
-      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsOK RecOK HdrCtOK OutMsgOK
-      B_sr B_fr B_cm)
+      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsOK RecOK HdrCtOK OutMsgOK B_sr B_fr B_cm)
     (hOps : RecvOpSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M
       epCap maxAccCap AuxOK RecOK HdrCtOK OutMsgOK EqTPre EqEPre EqMPre B_eqT B_eqE B_eqM)
     (hInjFull : ∀ {Γ' : List (Ty SrcS)} (tE : Expr SrcOO Γ' .nat) {P' : Env (mapCtx M.fSort auxT Γ') → Prop},
-      (∀ ρ, P' ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) →
-      ExprOps (fun _ => False) tE →
+      (∀ ρ, P' ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) → ExprOps (fun _ => False) tE →
       (∀ ρ, P' ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M tE) ρ ∧
-        (compilePureAuxExpr M tE).eval ρ ≤ qep + 1 ∧
-        (compilePureAuxExpr M tE).eval ρ ≤ epCap) →
-      SessOK w enc A Wd P' (lRE I hw0 (compilePureAuxExpr M (cfg.injectFullE tE)))
-        (fun _ _ => True) B_inj)
+        (compilePureAuxExpr M tE).eval ρ ≤ qep + 1 ∧ (compilePureAuxExpr M tE).eval ρ ≤ epCap) →
+      SessOK w enc A Wd P' (lRE0 (compilePureAuxExpr M (cfg.injectFullE tE))) (fun _ _ => True) B_inj)
     {Γ : List (Ty SrcS)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
     (haux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ)))
-    (es : Expr SrcOO Γ (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT) hsT))
-    (arg : Expr SrcOO Γ (.prod .bool (.prod (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)
-        (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety))))
-    {esVal : Env (mapCtx M.fSort auxT Γ) →
-      (mapTy M.fSort (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-        γvT svT ssvT rsvT) hsT)).denote}
+    (es : Expr SrcOO Γ (esTy (vpT' γvT svT ssvT rsvT) hsT))
+    (arg : Expr SrcOO Γ (.prod .bool (.prod ckaHdrCtT' ckaHdrCtT')))
+    {esVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (esTy (vpT' γvT svT ssvT rsvT) hsT)).denote}
     (hesNo : ExprOps (fun _ => False) es) (hargNo : ExprOps (fun _ => False) arg)
     (hesFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M es) ρ)
     (hargFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M arg) ρ)
     (hPre : ∀ ρ, P ρ → EnvFitsW w enc ρ → (compilePureAuxExpr M es).eval ρ = esVal ρ ∧
       GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal ρ).1 ∧
-      HsOK (esVal ρ).2.1 ∧
-      HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2.1 ∧
+      HsOK (esVal ρ).2.1 ∧ HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2.1 ∧
       HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2.2) :
-    SessOK w enc A Wd P (lRC I hw0 (compilePureAuxComp M (deliverForgeEC hk L Δ qep cfg es arg)))
+    SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (deliverForgeEC hk L Δ qep cfg es arg)))
       (fun ρ res => RecvOutPost M epCap idxCap maxAccCap used VpPost HsOK RecOK OutMsgOK (esVal ρ) res)
       (2 * (used * (B_eqT + B_eqE)) + B_eqT + (B_sr + B_fr) + max B_cm B_inj) :=
-  deliverForgeCore_step_sessOK M hk L qep (fun sE posE => cTrivialE L Δ sE posE) cfg
-    h2Fit hL1Fit hEpFit hQep1Fit hHk.toStep hOps
-    (fun _ _ hs hp => exprOps_false_cTrivialE L Δ hs hp) (fun sE posE ρ hs hsF hpF =>
-      exprFitsW_cTrivialE M L Δ (fits_mono (Nat.le_succ L) hL1Fit) hEpDFit sE posE ρ hs hsF hpF)
-    hInjFull haux es arg hesNo hargNo hesFit hargFit hPre
+  deliverForgeEC_step_sessOK M hk L Δ qep cfg h2Fit hL1Fit hEpFit hEpDFit hQep1Fit
+    hHk.toStep hOps hInjFull haux es arg hesNo hargNo hesFit hargFit hPre
 
 /-- **`deliverForgeECB1_sessOK`**: proves `RecvOutPost` on
 `deliverForgeECB1 hk L qep tStar cfg es arg` with dynamic work
@@ -3342,55 +2334,43 @@ theorem deliverForgeECB1_sessOK {I₁ : Iface SrcS (unifSpec + W)} {auxT : Ty (s
     (hk : HooksC SrcOO I₁ γvT svT ssvT rsvT hsT) (L qep tStar : ℕ) (cfg : ConfigEC SrcOO)
     {epCap idxCap maxAccCap used : ℕ} (h2Fit : Fits w 2) (hL1Fit : Fits w (L + 1))
     (hEpFit : Fits w epCap) (hEp2Fit : Fits w (epCap + 2)) (hQep1Fit : Fits w (qep + 1)) (htStarFit : Fits w tStar)
-    {AuxOK : auxT.denote → Prop} {VpPre VpMid VpPost :
-      (mapTy M.fSort (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT)).denote → Prop}
+    {AuxOK : auxT.denote → Prop} {VpPre VpMid VpPost : (mapTy M.fSort (vpT' γvT svT ssvT rsvT)).denote → Prop}
     {HsOK : (mapTy M.fSort hsT).denote → Prop}
-    {RecOK : (mapTy M.fSort (cRecTy (KC := KC) (Γ := Γt) (CCoins := CCoins) (T := T)
-      (I := Ibase) (KR := KR) (RSt := RSt) (K := Kbase) (SS := SS) (RS := RS)
-      (M := Mty) (E := Ety))).denote → Prop}
-    {HdrCtOK : (mapTy M.fSort (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)).denote → Prop}
+    {RecOK : (mapTy M.fSort cRecTy').denote → Prop}
+    {HdrCtOK : (mapTy M.fSort ckaHdrCtT').denote → Prop}
     {OutMsgOK : ℕ → ℕ → (mapTy M.fSort (.base .msg)).denote → Prop}
     {EqTPre : (mapTy M.fSort (.base .t)).denote → (mapTy M.fSort (.base .t)).denote → auxT.denote → Prop}
     {EqEPre : (mapTy M.fSort (.base .ct)).denote → (mapTy M.fSort (.base .ct)).denote → auxT.denote → Prop}
     {EqMPre : (mapTy M.fSort (.base .msg)).denote → (mapTy M.fSort (.base .msg)).denote → auxT.denote → Prop}
     {B_sr B_fr B_cm B_eqT B_eqE B_eqM B_inj : ℕ}
     (hHk : RecvHooksSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M hk
-      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsOK RecOK HdrCtOK OutMsgOK
-      B_sr B_fr B_cm)
+      epCap idxCap maxAccCap used AuxOK VpPre VpMid VpPost HsOK RecOK HdrCtOK OutMsgOK B_sr B_fr B_cm)
     (hOps : RecvOpSOK (I := I) (hw0 := hw0) (enc := enc) (A := A) (Wd := Wd) M
       epCap maxAccCap AuxOK RecOK HdrCtOK OutMsgOK EqTPre EqEPre EqMPre B_eqT B_eqE B_eqM)
     (hInjFull : ∀ {Γ' : List (Ty SrcS)} (tE : Expr SrcOO Γ' .nat) {P' : Env (mapCtx M.fSort auxT Γ') → Prop},
-      (∀ ρ, P' ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) →
-      ExprOps (fun _ => False) tE →
+      (∀ ρ, P' ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ'))) → ExprOps (fun _ => False) tE →
       (∀ ρ, P' ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M tE) ρ ∧
-        (compilePureAuxExpr M tE).eval ρ ≤ qep + 1 ∧
-        (compilePureAuxExpr M tE).eval ρ ≤ epCap) →
-      SessOK w enc A Wd P' (lRE I hw0 (compilePureAuxExpr M (cfg.injectFullE tE)))
-        (fun _ _ => True) B_inj)
+        (compilePureAuxExpr M tE).eval ρ ≤ qep + 1 ∧ (compilePureAuxExpr M tE).eval ρ ≤ epCap) →
+      SessOK w enc A Wd P' (lRE0 (compilePureAuxExpr M (cfg.injectFullE tE))) (fun _ _ => True) B_inj)
     {Γ : List (Ty SrcS)} {P : Env (mapCtx M.fSort auxT Γ) → Prop}
     (haux : ∀ ρ, P ρ → AuxOK (ρ.get (auxVar M.fSort auxT Γ)))
-    (es : Expr SrcOO Γ (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety γvT svT ssvT rsvT) hsT))
-    (arg : Expr SrcOO Γ (.prod .bool (.prod (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety)
-        (ckaHdrCtTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety))))
-    {esVal : Env (mapCtx M.fSort auxT Γ) →
-      (mapTy M.fSort (esTy (@vpTblTy KC Γt CCoins T Ibase KR RSt Kbase SS RS Mty Ety
-        γvT svT ssvT rsvT) hsT)).denote}
+    (es : Expr SrcOO Γ (esTy (vpT' γvT svT ssvT rsvT) hsT))
+    (arg : Expr SrcOO Γ (.prod .bool (.prod ckaHdrCtT' ckaHdrCtT')))
+    {esVal : Env (mapCtx M.fSort auxT Γ) → (mapTy M.fSort (esTy (vpT' γvT svT ssvT rsvT) hsT)).denote}
     (hesNo : ExprOps (fun _ => False) es) (hargNo : ExprOps (fun _ => False) arg)
     (hesFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M es) ρ)
     (hargFit : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc (compilePureAuxExpr M arg) ρ)
     (hPre : ∀ ρ, P ρ → EnvFitsW w enc ρ → (compilePureAuxExpr M es).eval ρ = esVal ρ ∧
       GsOK M.fSort epCap idxCap maxAccCap used VpPre RecOK (esVal ρ).1 ∧
-      HsOK (esVal ρ).2.1 ∧
-      HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2.1 ∧
+      HsOK (esVal ρ).2.1 ∧ HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2.1 ∧
       HdrCtOK ((compilePureAuxExpr M arg).eval ρ).2.2) :
-    SessOK w enc A Wd P (lRC I hw0 (compilePureAuxComp M (deliverForgeECB1 hk L qep tStar cfg es arg)))
+    SessOK w enc A Wd P (lRC0 (compilePureAuxComp M (deliverForgeECB1 hk L qep tStar cfg es arg)))
       (fun ρ res => RecvOutPost M epCap idxCap maxAccCap used VpPost HsOK RecOK OutMsgOK (esVal ρ) res)
       (2 * (used * (B_eqT + B_eqE)) + B_eqT + (B_sr + B_fr) + max B_cm B_inj) :=
   deliverForgeCore_step_sessOK M hk L qep (fun sE posE => cTrivialB1E L tStar sE posE) cfg
     h2Fit hL1Fit hEpFit hQep1Fit hHk.toStep hOps
     (fun _ _ hs hp => exprOps_false_cTrivialB1E L tStar hs hp) (fun sE posE ρ hs hsF hpF =>
-      exprFitsW_cTrivialB1E M L tStar (fits_mono (Nat.le_succ L) hL1Fit) hEp2Fit htStarFit
-        sE posE ρ hs hsF hpF)
+      exprFitsW_cTrivialB1E M L tStar (fits_mono (Nat.le_succ L) hL1Fit) hEp2Fit htStarFit sE posE ρ hs hsF hpF)
     hInjFull haux es arg hesNo hargNo hesFit hargFit hPre
 
 end OuterHandlers

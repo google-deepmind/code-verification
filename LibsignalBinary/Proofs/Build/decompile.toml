@@ -7,7 +7,326 @@ out_dir = "GeneratedLean/VDec"
 max_block_insns = 128
 no_dwarf = true
 
-# === Crypto/Curve25519 ===
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.Aes256CbcDecryptDecomp"
+atom = "rNvNtCs9gJywVhUl3q_13signal_crypto7aes_cbc19aes_256_cbc_decrypt"
+fn_name = "aes256CbcDecrypt"
+out = "Aes256CbcDecryptDecomp.lean"
+v2 = true
+unreachable_blocks = [46, 47, 48, 49, 50]
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.Aes256CbcEncryptDecomp"
+atom = "rNvNtCs9gJywVhUl3q_13signal_crypto7aes_cbc19aes_256_cbc_encrypt"
+fn_name = "aes256CbcEncrypt"
+out = "Aes256CbcEncryptDecomp.lean"
+v2 = true
+unreachable_blocks = [31, 32, 33]
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.AffineNielsSelectDecomp"
+atom = "rNvMs6_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_11LookupTableNtNtNtNtB7_7backend6serial12curve_models16AffineNielsPointE6selectB7"
+fn_name = "affineNielsSelect"
+out = "AffineNielsSelectDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ChainEncodedLenDecomp"
+atom = "rNvXs1_NtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structureNtB5_5ChainNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_len"
+fn_name = "chainEncodedLen"
+out = "ChainEncodedLenDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ChainMergeDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainQRShEBV"
+fn_name = "chainMerge"
+out = "ChainMergeDecomp.lean"
+v2 = true
+unreachable_blocks = [183, 184]
+
+[[fn]]
+atoms = "GeneratedLean/CliAtoms.lean"
+atom_import = "GeneratedLean.CliAtoms"
+namespace = "GeneratedLean.VDec.CliHandshakeTryDecryptDecomp"
+atom = "rINvNtCsaH01afIOROt_18libsignal_protocol18session_management22try_decrypt_with_stateNtCsluRIhIFoUaA_23libsignal_cli_handshake5CoinsEB1m"
+fn_name = "cliHandshakeTryDecrypt"
+out = "CliHandshakeTryDecryptDecomp.lean"
+v2 = true
+shards = 6
+# Unreachable Rust panic/OOM traps (ruled out by valid-slice / MallocngIface / fmt / len>5 preconditions):
+# blk 54: PublicKey::serialize len sign-bit/capacity guard; blk 55: __rust_alloc OOM null check on key copy;
+# blk 84: core::result::unwrap_failed after ProtocolAddress::fmt; blk 85: raw_vec::handle_error OOM on 23B MAC err;
+# blk 86: Vec::remove::assert_failed OOB panic in receiver-chain eviction loop.
+unreachable_blocks = [54, 55, 84, 85, 86]
+
+[[fn]]
+atoms = "GeneratedLean/CliAtoms.lean"
+atom_import = "GeneratedLean.CliAtoms"
+namespace = "GeneratedLean.VDec.CliSpqrDropOptPbCt1SentDecomp"
+atom = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtB4_6option6OptionNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunked7Ct1SentEECsc0EQJte0mPO_21libsignal_cli_ratchet"
+fn_name = "cliSpqrDropOptPbCt1Sent"
+out = "CliSpqrDropOptPbCt1SentDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CliAtoms.lean"
+atom_import = "GeneratedLean.CliAtoms"
+namespace = "GeneratedLean.VDec.CliSpqrDropOptPbPolyEncDecomp"
+atom = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtB4_6option6OptionNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet17PolynomialEncoderEECsc0EQJte0mPO_21libsignal_cli_ratchet"
+fn_name = "cliSpqrDropOptPbPolyEnc"
+out = "CliSpqrDropOptPbPolyEncDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CliAtoms.lean"
+atom_import = "GeneratedLean.CliAtoms"
+namespace = "GeneratedLean.VDec.CliSpqrDropPbChainDecomp"
+atom = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet5ChainECsc0EQJte0mPO_21libsignal_cli_ratchet"
+fn_name = "cliSpqrDropPbChain"
+out = "CliSpqrDropPbChainDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CliAtoms.lean"
+atom_import = "GeneratedLean.CliAtoms"
+namespace = "GeneratedLean.VDec.CliSpqrDropPolyEncDecomp"
+atom = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtCs9vWyNfiRYgx_4spqr8encoding10polynomial11PolyEncoderECsc0EQJte0mPO_21libsignal_cli_ratchet"
+fn_name = "cliSpqrDropPolyEnc"
+out = "CliSpqrDropPolyEncDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CliAtoms.lean"
+atom_import = "GeneratedLean.CliAtoms"
+namespace = "GeneratedLean.VDec.CliSpqrDropSliceChainEpochDecomp"
+atom = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueSNtNtCs9vWyNfiRYgx_4spqr5chain10ChainEpochECsc0EQJte0mPO_21libsignal_cli_ratchet"
+fn_name = "cliSpqrDropSliceChainEpoch"
+out = "CliSpqrDropSliceChainEpochDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CliAtoms.lean"
+atom_import = "GeneratedLean.CliAtoms"
+namespace = "GeneratedLean.VDec.CliSpqrDropStatesDecomp"
+atom = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states6StatesECsc0EQJte0mPO_21libsignal_cli_ratchet"
+fn_name = "cliSpqrDropStates"
+out = "CliSpqrDropStatesDecomp.lean"
+v2 = true
+shards = 4
+
+[[fn]]
+atoms = "GeneratedLean/CliAtoms.lean"
+atom_import = "GeneratedLean.CliAtoms"
+namespace = "GeneratedLean.VDec.CliSpqrDropUcCt1SentDecomp"
+atom = "rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCs9vWyNfiRYgx_4spqr2v19unchunked7send_ct7Ct1SentECsc0EQJte0mPO_21libsignal_cli_ratchet"
+fn_name = "cliSpqrDropUcCt1Sent"
+out = "CliSpqrDropUcCt1SentDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CliAtoms.lean"
+atom_import = "GeneratedLean.CliAtoms"
+namespace = "GeneratedLean.VDec.CliSpqrRatchetBytesEncRepDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding5bytes15encode_repeatedINtNtCshlmZ2E5RoO1_5alloc3vec3VechEBW_ECsc0EQJte0mPO_21libsignal_cli_ratchet"
+fn_name = "cliSpqrRatchetBytesEncRep"
+out = "CliSpqrRatchetBytesEncRepDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CliAtoms.lean"
+atom_import = "GeneratedLean.CliAtoms"
+namespace = "GeneratedLean.VDec.CliSpqrRatchetDoReserveDecomp"
+atom = "rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECsc0EQJte0mPO_21libsignal_cli_ratchet"
+fn_name = "cliSpqrRatchetDoReserve"
+out = "CliSpqrRatchetDoReserveDecomp.lean"
+v2 = true
+# Unreachable raw_vec::handle_error traps (ruled out by non-overflowing capacity & MallocngIface budget):
+# blk 3: u64 capacity-overflow on ADDS len+additional (CS); blk 4: RawVecInner::finish_grow Err return (tag 1).
+unreachable_blocks = [3, 4]
+
+[[fn]]
+atoms = "GeneratedLean/CliAtoms.lean"
+atom_import = "GeneratedLean.CliAtoms"
+namespace = "GeneratedLean.VDec.CliSpqrRatchetFinishGrowDecomp"
+atom = "rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsc0EQJte0mPO_21libsignal_cli_ratchet"
+fn_name = "cliSpqrRatchetFinishGrow"
+out = "CliSpqrRatchetFinishGrowDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CliAtoms.lean"
+atom_import = "GeneratedLean.CliAtoms"
+namespace = "GeneratedLean.VDec.CliSpqrSendDecomp"
+atom = "rINvCs9vWyNfiRYgx_4spqr4sendNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsEBs"
+fn_name = "cliSpqrSend"
+out = "CliSpqrSendDecomp.lean"
+shards = 6
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.Compress256Decomp"
+atom = "rNvNtCsdxtPBhYKizk_4sha26sha25611compress256"
+fn_name = "compress256"
+out = "Compress256Decomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.Compress512Decomp"
+atom = "rNvNtCsdxtPBhYKizk_4sha26sha51211compress512"
+fn_name = "compress512"
+out = "Compress512Decomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.DrConsumeMsgKeyDecomp"
+atom = "rNvMs1_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtB5_12RatchetState19consume_message_key"
+fn_name = "drConsumeMsgKey"
+out = "DrConsumeMsgKeyDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.EdwardsAddAffineNielsDecomp"
+atom = "rNvXsd_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3AddRNtB5_16AffineNielsPointE3add"
+fn_name = "edwardsAddAffineNiels"
+out = "EdwardsAddAffineNielsDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.EdwardsAddProjNielsDecomp"
+atom = "rNvXsb_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3AddRNtB5_20ProjectiveNielsPointE3add"
+fn_name = "edwardsAddProjNiels"
+out = "EdwardsAddProjNielsDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.EdwardsCompressDecomp"
+atom = "rNvMsg_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint8compress"
+fn_name = "edwardsCompress"
+out = "EdwardsCompressDecomp.lean"
+max_block_insns = 32
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.EdwardsCtEqDecomp"
+atom = "rNvXsd_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPointNtCs7kxhSvIOAtE_6subtle14ConstantTimeEq5ct_eq"
+fn_name = "edwardsCtEq"
+out = "EdwardsCtEqDecomp.lean"
+max_block_insns = 32
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.EdwardsDecompressDecomp"
+atom = "rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_18CompressedEdwardsY10decompress"
+fn_name = "edwardsDecompress"
+out = "EdwardsDecompressDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.EdwardsLookupFromDecomp"
+atom = "rNvXs9_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_11LookupTableNtNtNtNtB7_7backend6serial12curve_models20ProjectiveNielsPointEINtNtCs2kXltWtc1W_4core7convert4FromRNtNtB7_7edwards12EdwardsPointE4from"
+fn_name = "edwardsLookupFrom"
+out = "EdwardsLookupFromDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.EdwardsMulBaseDecomp"
+atom = "rNvXsV_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_21EdwardsBasepointTableNtNtB7_6traits14BasepointTable8mul_base"
+fn_name = "edwardsMulBase"
+out = "EdwardsMulBaseDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.EdwardsMulByPow2Decomp"
+atom = "rNvMsx_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint12mul_by_pow_2"
+fn_name = "edwardsMulByPow2"
+out = "EdwardsMulByPow2Decomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.EdwardsMulScalarDecomp"
+atom = "rNvXsq_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsRNtB5_12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3MulRNtNtB7_6scalar6ScalarE3mul"
+fn_name = "edwardsMulScalar"
+out = "EdwardsMulScalarDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.EdwardsNaf5FromDecomp"
+atom = "rNvXs0_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_15NafLookupTable5NtNtNtNtB7_7backend6serial12curve_models20ProjectiveNielsPointEINtNtCs2kXltWtc1W_4core7convert4FromRNtNtB7_7edwards12EdwardsPointE4from"
+fn_name = "edwardsNaf5From"
+out = "EdwardsNaf5FromDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.EdwardsPointNegDecomp"
+atom = "rNvXso_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPointNtNtNtCs2kXltWtc1W_4core3ops5arith3Neg3neg"
+fn_name = "edwardsPointNeg"
+out = "EdwardsPointNegDecomp.lean"
+args = ["x8", "x0"]
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.EdwardsSubAffineNielsDecomp"
+atom = "rNvXse_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3SubRNtB5_16AffineNielsPointE3sub"
+fn_name = "edwardsSubAffineNiels"
+out = "EdwardsSubAffineNielsDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.EdwardsSubProjNielsDecomp"
+atom = "rNvXsc_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsRNtNtBb_7edwards12EdwardsPointINtNtNtCs2kXltWtc1W_4core3ops5arith3SubRNtB5_20ProjectiveNielsPointE3sub"
+fn_name = "edwardsSubProjNiels"
+out = "EdwardsSubProjNielsDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.EdwardsToMontDecomp"
+atom = "rNvMsg_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint13to_montgomery"
+fn_name = "edwardsToMont"
+out = "EdwardsToMontDecomp.lean"
+max_block_insns = 32
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.EdwardsVartimeDoubleMulDecomp"
+atom = "rNvMsw_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint35vartime_double_scalar_mul_basepoint"
+fn_name = "edwardsVartimeDoubleMul"
+out = "EdwardsVartimeDoubleMulDecomp.lean"
 
 [[fn]]
 atoms = "GeneratedLean/CryptoAtoms.lean"
@@ -17,6 +336,18 @@ atom = "rNvXs5_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645field
 fn_name = "field51Mul"
 out = "Field51MulDecomp.lean"
 args = ["x8", "x0", "x1"]
+max_block_insns = 32
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.Field51Pow22501Decomp"
+atom = "rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek5fieldNtNtNtNtNtB7_7backend6serial3u645field14FieldElement518pow22501"
+fn_name = "field51Pow22501"
+out = "Field51Pow22501Decomp.lean"
+max_block_insns = 32
+v2 = true
 
 [[fn]]
 atoms = "GeneratedLean/CryptoAtoms.lean"
@@ -26,6 +357,16 @@ atom = "rNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645field
 fn_name = "field51Pow2k"
 out = "Field51Pow2kDecomp.lean"
 args = ["x8", "x0", "x1"]
+max_block_insns = 32
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.Field51SqrtRatioIDecomp"
+atom = "rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek5fieldNtNtNtNtNtB7_7backend6serial3u645field14FieldElement5112sqrt_ratio_i"
+fn_name = "field51SqrtRatioI"
+out = "Field51SqrtRatioIDecomp.lean"
 
 [[fn]]
 atoms = "GeneratedLean/CryptoAtoms.lean"
@@ -35,32 +376,27 @@ atom = "rNvMs8_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645field
 fn_name = "field51ToBytes"
 out = "Field51ToBytesDecomp.lean"
 args = ["x8", "x0"]
+max_block_insns = 32
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/RuntimeAtoms.lean"
+atom_import = "GeneratedLean.RuntimeAtoms"
+namespace = "GeneratedLean.VDec.FromUtf8Decomp"
+atom = "rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8"
+fn_name = "fromUtf8"
+out = "FromUtf8Decomp.lean"
+args = ["x8", "x0", "x1"]
 
 [[fn]]
 atoms = "GeneratedLean/CryptoAtoms.lean"
 atom_import = "GeneratedLean.CryptoAtoms"
-namespace = "GeneratedLean.VDec.SubtleCtEqCurveDecomp"
-atom = "rNvXs8_Cs7kxhSvIOAtE_6subtleShNtB5_14ConstantTimeEq5ct_eqCsk1SDsd9Puwl_16curve25519_dalek"
-fn_name = "subtleCtEqCurve"
-out = "SubtleCtEqCurveDecomp.lean"
-
-[[fn]]
-atoms = "GeneratedLean/CryptoAtoms.lean"
-atom_import = "GeneratedLean.CryptoAtoms"
-namespace = "GeneratedLean.VDec.ScalarAsRadix16Decomp"
-atom = "rNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6Scalar11as_radix_16"
-fn_name = "scalarAsRadix16"
-out = "ScalarAsRadix16Decomp.lean"
-
-# === Crypto/Sha2 ===
-
-[[fn]]
-atoms = "GeneratedLean/CryptoAtoms.lean"
-atom_import = "GeneratedLean.CryptoAtoms"
-namespace = "GeneratedLean.VDec.Compress512Decomp"
-atom = "rNvNtCsdxtPBhYKizk_4sha26sha51211compress512"
-fn_name = "compress512"
-out = "Compress512Decomp.lean"
+namespace = "GeneratedLean.VDec.HaclHash256Decomp"
+atom = "rNvNtCs5as1v7OStEH_12libcrux_sha24hacl8hash_256"
+fn_name = "haclHash256"
+out = "HaclHash256Decomp.lean"
+v2 = true
+unreachable_blocks = [7, 8, 9]
 
 [[fn]]
 atoms = "GeneratedLean/CryptoAtoms.lean"
@@ -77,6 +413,8 @@ namespace = "GeneratedLean.VDec.HaclSha256UpdateLastDecomp"
 atom = "rNvNtCs5as1v7OStEH_12libcrux_sha24hacl18sha256_update_last"
 fn_name = "haclSha256UpdateLast"
 out = "HaclSha256UpdateLastDecomp.lean"
+v2 = true
+unreachable_blocks = [6, 7, 8]
 
 [[fn]]
 atoms = "GeneratedLean/CryptoAtoms.lean"
@@ -86,90 +424,212 @@ atom = "rNvNtCs5as1v7OStEH_12libcrux_sha24hacl21sha256_update_nblocks"
 fn_name = "haclSha256UpdateNblocks"
 out = "HaclSha256UpdateNblocksDecomp.lean"
 
-# === Runtime ===
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.LibcruxHmacDecomp"
+atom = "rNvCshkD2QSGMpml_12libcrux_hmac4hmac"
+fn_name = "libcruxHmac"
+out = "LibcruxHmacDecomp.lean"
+v2 = true
+unreachable_blocks = [48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60]
 
 [[fn]]
-atoms = "GeneratedLean/RuntimeAtoms.lean"
-atom_import = "GeneratedLean.RuntimeAtoms"
-namespace = "GeneratedLean.VDec.FromUtf8Decomp"
-atom = "rNvNtNtCs2kXltWtc1W_4core3str8converts9from_utf8"
-fn_name = "fromUtf8"
-out = "FromUtf8Decomp.lean"
-args = ["x8", "x0", "x1"]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlKemSelectCtDecomp"
+atom = "rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops9select_ct"
+fn_name = "mlKemSelectCt"
+out = "MlKemSelectCtDecomp.lean"
+v2 = true
+unreachable_blocks = [33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64]
 
 [[fn]]
-atoms = "GeneratedLean/RuntimeAtoms.lean"
-atom_import = "GeneratedLean.RuntimeAtoms"
-namespace = "GeneratedLean.VDec.RtMemcmpDecomp"
-atom = "memcmp"
-fn_name = "rtMemcmp"
-out = "RtMemcmpDecomp.lean"
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlkemCtCompareDecomp"
+atom = "rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops7compare"
+fn_name = "mlkemCtCompare"
+out = "MlkemCtCompareDecomp.lean"
+v2 = true
+unreachable_blocks = [11]
 
 [[fn]]
-atoms = "GeneratedLean/RuntimeAtoms.lean"
-atom_import = "GeneratedLean.RuntimeAtoms"
-namespace = "GeneratedLean.VDec.RtStrlenDecomp"
-atom = "strlen"
-fn_name = "rtStrlen"
-out = "RtStrlenDecomp.lean"
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlkemKeccakLoadBlock136Decomp"
+atom = "rINvXs_NtNtCs47GgYOf4TGr_12libcrux_sha34simd5arm64INtNtB9_14generic_keccak11KeccakStateKj2_NtNtNtNtCs2kXltWtc1W_4core9core_arch10arm_shared4neon10uint64x2_tEINtNtB9_6traits6AbsorbKB1o_E10load_blockKj88_ECsfhQiQHXAZCx_14libcrux_ml_kem"
+fn_name = "mlkemKeccakLoadBlock136"
+out = "MlkemKeccakLoadBlock136Decomp.lean"
+v2 = true
+unreachable_blocks = [19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
 
 [[fn]]
-atoms = "GeneratedLean/RuntimeAtoms.lean"
-atom_import = "GeneratedLean.RuntimeAtoms"
-namespace = "GeneratedLean.VDec.SysTimeAddDecomp"
-atom = "rNvXs6_NtCsiKaSbYLw9fL_3std4timeNtB5_10SystemTimeINtNtNtCs2kXltWtc1W_4core3ops5arith3AddNtNtBS_4time8DurationE3add"
-fn_name = "sysTimeAdd"
-out = "SysTimeAddDecomp.lean"
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlkemKeccakSqueeze2_136Decomp"
+atom = "rINvXs0_NtNtCs47GgYOf4TGr_12libcrux_sha34simd5arm64INtNtBa_14generic_keccak11KeccakStateKj2_NtNtNtNtCs2kXltWtc1W_4core9core_arch10arm_shared4neon10uint64x2_tEINtNtBa_6traits8Squeeze2B1s_E8squeeze2Kj88_ECsfhQiQHXAZCx_14libcrux_ml_kem"
+fn_name = "mlkemKeccakSqueeze2_136"
+out = "MlkemKeccakSqueeze2_136Decomp.lean"
+v2 = true
+unreachable_blocks = [23, 24, 25, 27, 28, 29, 30, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49]
 
 [[fn]]
-atoms = "GeneratedLean/RuntimeAtoms.lean"
-atom_import = "GeneratedLean.RuntimeAtoms"
-namespace = "GeneratedLean.VDec.SysTimeDurationSinceDecomp"
-atom = "rNvMs5_NtCsiKaSbYLw9fL_3std4timeNtB5_10SystemTime14duration_since"
-fn_name = "sysTimeDurationSince"
-out = "SysTimeDurationSinceDecomp.lean"
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlkemKeccak2_136_06Decomp"
+atom = "rINvNtNtCs47GgYOf4TGr_12libcrux_sha314generic_keccak7simd1287keccak2Kj88_Kh6_ECsfhQiQHXAZCx_14libcrux_ml_kem"
+fn_name = "mlkemKeccak2_136_06"
+out = "MlkemKeccak2_136_06Decomp.lean"
+v2 = true
+unreachable_blocks = [9]
 
-# === Protocol, SPQR, Wire, & Crypto ===
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlkemKeccak2_136_1fDecomp"
+atom = "rINvNtNtCs47GgYOf4TGr_12libcrux_sha314generic_keccak7simd1287keccak2Kj88_Kh1f_ECsfhQiQHXAZCx_14libcrux_ml_kem"
+fn_name = "mlkemKeccak2_136_1f"
+out = "MlkemKeccak2_136_1fDecomp.lean"
+v2 = true
+unreachable_blocks = [9]
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlkemKeccak2_72_06Decomp"
+atom = "rINvNtNtCs47GgYOf4TGr_12libcrux_sha314generic_keccak7simd1287keccak2Kj48_Kh6_ECsfhQiQHXAZCx_14libcrux_ml_kem"
+fn_name = "mlkemKeccak2_72_06"
+out = "MlkemKeccak2_72_06Decomp.lean"
+v2 = true
+unreachable_blocks = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29]
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlkemPortableDeser11Decomp"
+atom = "rNvXs_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem6vector8portableNtNtB4_11vector_type14PortableVectorNtNtB6_6traits10Operations14deserialize_11"
+fn_name = "mlkemPortableDeser11"
+out = "MlkemPortableDeser11Decomp.lean"
+v2 = true
+unreachable_blocks = [3, 4]
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlkemPortableDeser4Decomp"
+atom = "rNvXs_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem6vector8portableNtNtB4_11vector_type14PortableVectorNtNtB6_6traits10Operations13deserialize_4"
+fn_name = "mlkemPortableDeser4"
+out = "MlkemPortableDeser4Decomp.lean"
+v2 = true
+unreachable_blocks = [4, 5]
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlkemPortableDeser5Decomp"
+atom = "rNvXs_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem6vector8portableNtNtB4_11vector_type14PortableVectorNtNtB6_6traits10Operations13deserialize_5"
+fn_name = "mlkemPortableDeser5"
+out = "MlkemPortableDeser5Decomp.lean"
+v2 = true
+unreachable_blocks = [4, 5]
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MlkemValidatePkDecomp"
+atom = "rNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental17validate_pk_bytes"
+fn_name = "mlkemValidatePk"
+out = "MlkemValidatePkDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MontDiffAddDoubleDecomp"
+atom = "rNvNtCsk1SDsd9Puwl_16curve25519_dalek10montgomery27differential_add_and_double"
+fn_name = "montDiffAddDouble"
+out = "MontDiffAddDoubleDecomp.lean"
+max_block_insns = 32
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MontMulScalarDecomp"
+atom = "rNvXsa_NtCsk1SDsd9Puwl_16curve25519_dalek10montgomeryRNtB5_15MontgomeryPointINtNtNtCs2kXltWtc1W_4core3ops5arith3MulRNtNtB7_6scalar6ScalarE3mul"
+fn_name = "montMulScalar"
+out = "MontMulScalarDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MontProjAsAffineDecomp"
+atom = "rNvMs9_NtCsk1SDsd9Puwl_16curve25519_dalek10montgomeryNtB5_15ProjectivePoint9as_affine"
+fn_name = "montProjAsAffine"
+out = "MontProjAsAffineDecomp.lean"
+max_block_insns = 32
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.MontToEdwardsDecomp"
+atom = "rNvMs5_NtCsk1SDsd9Puwl_16curve25519_dalek10montgomeryNtB5_15MontgomeryPoint10to_edwards"
+fn_name = "montToEdwards"
+out = "MontToEdwardsDecomp.lean"
+max_block_insns = 32
+v2 = true
 
 [[fn]]
 atoms = "GeneratedLean/ProtocolAtoms.lean"
 atom_import = "GeneratedLean.ProtocolAtoms"
-namespace = "GeneratedLean.VDec.SessionStructEncodedLenDecomp"
-atom = "rNvXs1_NtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB5_16SessionStructureNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_len"
-fn_name = "sessionStructEncodedLen"
-out = "SessionStructEncodedLenDecomp.lean"
+namespace = "GeneratedLean.VDec.OutgoingTripleRatchetFromSessDecomp"
+atom = "rNvMNtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB2_21OutgoingTripleRatchet18from_session_state"
+fn_name = "outgoingTripleRatchetFromSess"
+out = "OutgoingTripleRatchetFromSessDecomp.lean"
 
 [[fn]]
 atoms = "GeneratedLean/ProtocolAtoms.lean"
 atom_import = "GeneratedLean.ProtocolAtoms"
-namespace = "GeneratedLean.VDec.ChainEncodedLenDecomp"
-atom = "rNvXs1_NtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structureNtB5_5ChainNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_len"
-fn_name = "chainEncodedLen"
-out = "ChainEncodedLenDecomp.lean"
+namespace = "GeneratedLean.VDec.PksmTryFromDecomp"
+atom = "rNvXs5_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_19PreKeySignalMessageINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_from"
+fn_name = "pksmTryFrom"
+out = "PksmTryFromDecomp.lean"
 
 [[fn]]
-atoms = "GeneratedLean/SpqrAtoms.lean"
-atom_import = "GeneratedLean.SpqrAtoms"
-namespace = "GeneratedLean.VDec.SpqrDecodeVarintSlowDecomp"
-atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding6varint18decode_varint_slowQRShECs9vWyNfiRYgx_4spqr"
-fn_name = "spqrDecodeVarintSlow"
-out = "SpqrDecodeVarintSlowDecomp.lean"
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.PqxdhAcceptDecomp"
+atom = "rNvXNtCsaH01afIOROt_18libsignal_protocol5pqxdhNtB2_5PqxdhNtNtB4_9handshake9Handshake6accept"
+fn_name = "pqxdhAccept"
+out = "PqxdhAcceptDecomp.lean"
 
 [[fn]]
-atoms = "GeneratedLean/SpqrAtoms.lean"
-atom_import = "GeneratedLean.SpqrAtoms"
-namespace = "GeneratedLean.VDec.SpqrDecodeVarintDecomp"
-atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding6varint13decode_varintQRShECs9vWyNfiRYgx_4spqr"
-fn_name = "spqrDecodeVarint"
-out = "SpqrDecodeVarintDecomp.lean"
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.ProjNielsSelectDecomp"
+atom = "rNvMs6_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_11LookupTableNtNtNtNtB7_7backend6serial12curve_models20ProjectiveNielsPointE6selectB7"
+fn_name = "projNielsSelect"
+out = "ProjNielsSelectDecomp.lean"
 
 [[fn]]
-atoms = "GeneratedLean/SpqrAtoms.lean"
-atom_import = "GeneratedLean.SpqrAtoms"
-namespace = "GeneratedLean.VDec.SpqrEncodeVarintDecomp"
-atom = "rNvCs9vWyNfiRYgx_4spqr13encode_varint"
-fn_name = "spqrEncodeVarint"
-out = "SpqrEncodeVarintDecomp.lean"
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.ProjPointDoubleDecomp"
+atom = "rNvMsa_NtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial12curve_modelsNtB5_15ProjectivePoint6double"
+fn_name = "projPointDouble"
+out = "ProjPointDoubleDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.ProstDecodeErrorFromDecomp"
+atom = "rNvXs1_NtCslxaXlBbp2xk_5prost5errorNtB5_11DecodeErrorINtNtCs2kXltWtc1W_4core7convert4FromNtB5_15DecodeErrorKindE4from"
+fn_name = "prostDecodeErrorFrom"
+out = "ProstDecodeErrorFromDecomp.lean"
+ret = ["x0"]
 
 [[fn]]
 atoms = "GeneratedLean/WireAtoms.lean"
@@ -178,6 +638,14 @@ namespace = "GeneratedLean.VDec.ProstDecodeErrorPushDecomp"
 atom = "rNvMNtCslxaXlBbp2xk_5prost5errorNtB2_11DecodeError4push"
 fn_name = "prostDecodeErrorPush"
 out = "ProstDecodeErrorPushDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProstEncodeChainDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainINtNtCshlmZ2E5RoO1_5alloc3vec3VechEEBW"
+fn_name = "prostEncodeChain"
+out = "ProstEncodeChainDecomp.lean"
 
 [[fn]]
 atoms = "GeneratedLean/WireAtoms.lean"
@@ -197,86 +665,52 @@ fn_name = "prostRawVecGrowAmortized"
 out = "ProstRawVecGrowAmortizedDecomp.lean"
 
 [[fn]]
-atoms = "GeneratedLean/WireAtoms.lean"
-atom_import = "GeneratedLean.WireAtoms"
-namespace = "GeneratedLean.VDec.ProstDecodeErrorFromDecomp"
-atom = "rNvXs1_NtCslxaXlBbp2xk_5prost5errorNtB5_11DecodeErrorINtNtCs2kXltWtc1W_4core7convert4FromNtB5_15DecodeErrorKindE4from"
-fn_name = "prostDecodeErrorFrom"
-out = "ProstDecodeErrorFromDecomp.lean"
-ret = ["x0"]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoChainCloneDecomp"
+atom = "rNvXNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structureNtB2_5ChainNtNtCs2kXltWtc1W_4core5clone5Clone5clone"
+fn_name = "protoChainClone"
+out = "ProtoChainCloneDecomp.lean"
 
 [[fn]]
 atoms = "GeneratedLean/ProtocolAtoms.lean"
 atom_import = "GeneratedLean.ProtocolAtoms"
-namespace = "GeneratedLean.VDec.ProstEncodeChainDecomp"
-atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainINtNtCshlmZ2E5RoO1_5alloc3vec3VechEEBW"
-fn_name = "prostEncodeChain"
-out = "ProstEncodeChainDecomp.lean"
+namespace = "GeneratedLean.VDec.ProtoChainKeyMsgKeysDecomp"
+atom = "rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB5_8ChainKey12message_keys"
+fn_name = "protoChainKeyMsgKeys"
+out = "ProtoChainKeyMsgKeysDecomp.lean"
 
 [[fn]]
 atoms = "GeneratedLean/ProtocolAtoms.lean"
 atom_import = "GeneratedLean.ProtocolAtoms"
-namespace = "GeneratedLean.VDec.SessionEncodeRawDecomp"
-atom = "rINvXs1_NtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB6_16SessionStructureNtNtCslxaXlBbp2xk_5prost7message7Message10encode_rawINtNtCshlmZ2E5RoO1_5alloc3vec3VechEEBa"
-fn_name = "sessionEncodeRaw"
-out = "SessionEncodeRawDecomp.lean"
-
-[[fn]]
-atoms = "GeneratedLean/CryptoAtoms.lean"
-atom_import = "GeneratedLean.CryptoAtoms"
-namespace = "GeneratedLean.VDec.MlKemSelectCtDecomp"
-atom = "rNvNtCsfhQiQHXAZCx_14libcrux_ml_kem17constant_time_ops9select_ct"
-fn_name = "mlKemSelectCt"
-out = "MlKemSelectCtDecomp.lean"
-
-[[fn]]
-atoms = "GeneratedLean/CryptoAtoms.lean"
-atom_import = "GeneratedLean.CryptoAtoms"
-namespace = "GeneratedLean.VDec.Scalar52MontMulDecomp"
-atom = "rNvMs2_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u646scalarNtB5_8Scalar5214montgomery_mul"
-fn_name = "scalar52MontMul"
-out = "Scalar52MontMulDecomp.lean"
-
-# === Crypto, SPQR, & Protocol (SHA-256, Field51, SPQR, Double Ratchet, HKDF) ===
-[[fn]]
-atoms = "GeneratedLean/CryptoAtoms.lean"
-atom_import = "GeneratedLean.CryptoAtoms"
-namespace = "GeneratedLean.VDec.Compress256Decomp"
-atom = "rNvNtCsdxtPBhYKizk_4sha26sha25611compress256"
-fn_name = "compress256"
-out = "Compress256Decomp.lean"
-
-[[fn]]
-atoms = "GeneratedLean/CryptoAtoms.lean"
-atom_import = "GeneratedLean.CryptoAtoms"
-namespace = "GeneratedLean.VDec.Field51Pow22501Decomp"
-atom = "rNvMs2_NtCsk1SDsd9Puwl_16curve25519_dalek5fieldNtNtNtNtNtB7_7backend6serial3u645field14FieldElement518pow22501"
-fn_name = "field51Pow22501"
-out = "Field51Pow22501Decomp.lean"
-
-[[fn]]
-atoms = "GeneratedLean/SpqrAtoms.lean"
-atom_import = "GeneratedLean.SpqrAtoms"
-namespace = "GeneratedLean.VDec.SpqrV1StateEncLenDecomp"
-atom = "rNvXsP_NtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchetNtB5_7V1StateNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_len"
-fn_name = "spqrV1StateEncLen"
-out = "SpqrV1StateEncLenDecomp.lean"
-
-[[fn]]
-atoms = "GeneratedLean/SpqrAtoms.lean"
-atom_import = "GeneratedLean.SpqrAtoms"
-namespace = "GeneratedLean.VDec.SpqrStatesIntoPbDecomp"
-atom = "rNvMNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states9serializeNtB4_6States7into_pb"
-fn_name = "spqrStatesIntoPb"
-out = "SpqrStatesIntoPbDecomp.lean"
+namespace = "GeneratedLean.VDec.ProtoChainKeyNextDecomp"
+atom = "rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB5_8ChainKey14next_chain_key"
+fn_name = "protoChainKeyNext"
+out = "ProtoChainKeyNextDecomp.lean"
 
 [[fn]]
 atoms = "GeneratedLean/ProtocolAtoms.lean"
 atom_import = "GeneratedLean.ProtocolAtoms"
-namespace = "GeneratedLean.VDec.DrConsumeMsgKeyDecomp"
-atom = "rNvMs1_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtB5_12RatchetState19consume_message_key"
-fn_name = "drConsumeMsgKey"
-out = "DrConsumeMsgKeyDecomp.lean"
+namespace = "GeneratedLean.VDec.ProtoEncodeVarintDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding6varint13encode_varintINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECsaH01afIOROt_18libsignal_protocol"
+fn_name = "protoEncodeVarint"
+out = "ProtoEncodeVarintDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoFindRecvChainIdxDecomp"
+atom = "rNvMs1_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtB5_12RatchetState25find_receiver_chain_index"
+fn_name = "protoFindRecvChainIdx"
+out = "ProtoFindRecvChainIdxDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoFindRecvChainKeyDecomp"
+atom = "rNvMs1_NtCsaH01afIOROt_18libsignal_protocol14double_ratchetNtB5_12RatchetState23find_receiver_chain_key"
+fn_name = "protoFindRecvChainKey"
+out = "ProtoFindRecvChainKeyDecomp.lean"
 
 [[fn]]
 atoms = "GeneratedLean/ProtocolAtoms.lean"
@@ -294,7 +728,471 @@ atom = "rNvMs_CscZC1wktDlRY_4hkdfINtB4_11GenericHkdfINtCs4IFXlIJsW72_4hmac4HmacN
 fn_name = "protoHkdfExtract"
 out = "ProtoHkdfExtractDecomp.lean"
 
-# === SPQR HKDF & Curve25519 Edwards ===
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoIdentityKeyPairTryFromDecomp"
+atom = "rNvXs1_NtCsaH01afIOROt_18libsignal_protocol12identity_keyNtB5_15IdentityKeyPairINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_from"
+fn_name = "protoIdentityKeyPairTryFrom"
+out = "ProtoIdentityKeyPairTryFromDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoInitBobSessionDecomp"
+atom = "rNvNtCsaH01afIOROt_18libsignal_protocol7ratchet22initialize_bob_session"
+fn_name = "protoInitBobSession"
+out = "ProtoInitBobSessionDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoInt32MergeDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding5int325mergeQRShECsaH01afIOROt_18libsignal_protocol"
+fn_name = "protoInt32Merge"
+out = "ProtoInt32MergeDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoMsgKeyGenDecomp"
+atom = "rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB4_19MessageKeyGenerator13generate_keys"
+fn_name = "protoMsgKeyGen"
+out = "ProtoMsgKeyGenDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoPksmNewDecomp"
+atom = "rNvMs3_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_19PreKeySignalMessage3new"
+fn_name = "protoPksmNew"
+out = "ProtoPksmNewDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoPreKeyDeserDecomp"
+atom = "rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord11deserialize"
+fn_name = "protoPreKeyDeser"
+out = "ProtoPreKeyDeserDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoRecArchiveInnerDecomp"
+atom = "rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord27archive_current_state_inner"
+fn_name = "protoRecArchiveInner"
+out = "ProtoRecArchiveInnerDecomp.lean"
+v2 = true
+unreachable_blocks = [9, 12]
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoRecPrevIterNextDecomp"
+atom = "rNvXs0_NtNtNtCs2kXltWtc1W_4core4iter8adapters3mapINtB5_3MapINtNtNtBb_5slice4iter4IterINtNtCshlmZ2E5RoO1_5alloc3vec3VechEENCNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB23_13SessionRecord23previous_session_states0ENtNtNtB9_6traits8iterator8Iterator4nextB27"
+fn_name = "protoRecPrevIterNext"
+out = "ProtoRecPrevIterNextDecomp.lean"
+v2 = true
+unreachable_blocks = [29]
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoRecPromoteOldDecomp"
+atom = "rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord19promote_old_session"
+fn_name = "protoRecPromoteOld"
+out = "ProtoRecPromoteOldDecomp.lean"
+v2 = true
+unreachable_blocks = [7]
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoRecPromoteStateDecomp"
+atom = "rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord13promote_state"
+fn_name = "protoRecPromoteState"
+out = "ProtoRecPromoteStateDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoRootKeyCreateChainDecomp"
+atom = "rNvMs2_NtNtCsaH01afIOROt_18libsignal_protocol7ratchet4keysNtB5_7RootKey12create_chain"
+fn_name = "protoRootKeyCreateChain"
+out = "ProtoRootKeyCreateChainDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoSessionLocalIkDecomp"
+atom = "rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState18local_identity_key"
+fn_name = "protoSessionLocalIk"
+out = "ProtoSessionLocalIkDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoSessionNewDecomp"
+atom = "rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState3new"
+fn_name = "protoSessionNew"
+out = "ProtoSessionNewDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoSessionSetUnackPkmDecomp"
+atom = "rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState34set_unacknowledged_pre_key_message"
+fn_name = "protoSessionSetUnackPkm"
+out = "ProtoSessionSetUnackPkmDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoSessionStructCloneDecomp"
+atom = "rNvXNtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB2_16SessionStructureNtNtCs2kXltWtc1W_4core5clone5Clone5clone"
+fn_name = "protoSessionStructClone"
+out = "ProtoSessionStructCloneDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoSessionUnackPkmItemsDecomp"
+atom = "rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState36unacknowledged_pre_key_message_items"
+fn_name = "protoSessionUnackPkmItems"
+out = "ProtoSessionUnackPkmItemsDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoSessionWithRecvChainDecomp"
+atom = "rNvMs1_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_12SessionState19with_receiver_chain"
+fn_name = "protoSessionWithRecvChain"
+out = "ProtoSessionWithRecvChainDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoSignalMsgNewDecomp"
+atom = "rNvMs_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB4_13SignalMessage3new"
+fn_name = "protoSignalMsgNew"
+out = "ProtoSignalMsgNewDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoSkipFieldDecomp"
+atom = "rINvNtCslxaXlBbp2xk_5prost8encoding10skip_fieldQRShECsaH01afIOROt_18libsignal_protocol"
+fn_name = "protoSkipField"
+out = "ProtoSkipFieldDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoTripleApplyDecomp"
+atom = "rNvMs_NtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB4_13TripleRatchet22apply_to_session_state"
+fn_name = "protoTripleApply"
+out = "ProtoTripleApplyDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoUint64MergeDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding6uint645mergeQRShECsaH01afIOROt_18libsignal_protocol"
+fn_name = "protoUint64Merge"
+out = "ProtoUint64MergeDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoVerifySigDecomp"
+atom = "rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey16verify_signature"
+fn_name = "protoVerifySig"
+out = "ProtoVerifySigDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.ProtoVerifySigMultipartDecomp"
+atom = "rNvMs3_NtCsam87zzszM7h_14libsignal_core5curveNtB5_9PublicKey38verify_signature_for_multipart_message"
+fn_name = "protoVerifySigMultipart"
+out = "ProtoVerifySigMultipartDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/RuntimeAtoms.lean"
+atom_import = "GeneratedLean.RuntimeAtoms"
+namespace = "GeneratedLean.VDec.RtMemcmpDecomp"
+atom = "memcmp"
+fn_name = "rtMemcmp"
+out = "RtMemcmpDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/RuntimeAtoms.lean"
+atom_import = "GeneratedLean.RuntimeAtoms"
+namespace = "GeneratedLean.VDec.RtStrlenDecomp"
+atom = "strlen"
+fn_name = "rtStrlen"
+out = "RtStrlenDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.Scalar52MontMulDecomp"
+atom = "rNvMs2_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u646scalarNtB5_8Scalar5214montgomery_mul"
+fn_name = "scalar52MontMul"
+out = "Scalar52MontMulDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.Scalar52MulDecomp"
+atom = "rNvMs2_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u646scalarNtB5_8Scalar523mul"
+fn_name = "scalar52Mul"
+out = "Scalar52MulDecomp.lean"
+max_block_insns = 128
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.ScalarAsRadix16Decomp"
+atom = "rNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6Scalar11as_radix_16"
+fn_name = "scalarAsRadix16"
+out = "ScalarAsRadix16Decomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.ScalarFromBytesWideDecomp"
+atom = "rNvMNtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB2_6Scalar25from_bytes_mod_order_wide"
+fn_name = "scalarFromBytesWide"
+out = "ScalarFromBytesWideDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/CryptoAtoms.lean"
+atom_import = "GeneratedLean.CryptoAtoms"
+namespace = "GeneratedLean.VDec.ScalarReduceDecomp"
+atom = "rNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6Scalar6reduce"
+fn_name = "scalarReduce"
+out = "ScalarReduceDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.SessionEncodeRawDecomp"
+atom = "rINvXs1_NtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB6_16SessionStructureNtNtCslxaXlBbp2xk_5prost7message7Message10encode_rawINtNtCshlmZ2E5RoO1_5alloc3vec3VechEEBa"
+fn_name = "sessionEncodeRaw"
+out = "SessionEncodeRawDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.SessionRecordDeserDecomp"
+atom = "rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord11deserialize"
+fn_name = "sessionRecordDeser"
+out = "SessionRecordDeserDecomp.lean"
+v2 = true
+unreachable_blocks = [97]
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.SessionRecordPromoteDecomp"
+atom = "rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord24promote_matching_session"
+fn_name = "sessionRecordPromote"
+out = "SessionRecordPromoteDecomp.lean"
+v2 = true
+unreachable_blocks = [33, 34]
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.SessionRecordSerDecomp"
+atom = "rNvMs5_NtNtCsaH01afIOROt_18libsignal_protocol5state7sessionNtB5_13SessionRecord9serialize"
+fn_name = "sessionRecordSer"
+out = "SessionRecordSerDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.SessionStructEncodedLenDecomp"
+atom = "rNvXs1_NtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB5_16SessionStructureNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_len"
+fn_name = "sessionStructEncodedLen"
+out = "SessionStructEncodedLenDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.SessionStructMergeFieldDecomp"
+atom = "rINvXs1_NtNtCsaH01afIOROt_18libsignal_protocol5proto7storageNtB6_16SessionStructureNtNtCslxaXlBbp2xk_5prost7message7Message11merge_fieldQRShEBa"
+fn_name = "sessionStructMergeField"
+out = "SessionStructMergeFieldDecomp.lean"
+v2 = true
+unreachable_blocks = [159]
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.SignalMsgComputeMacDecomp"
+atom = "rNvMs_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB4_13SignalMessage11compute_mac"
+fn_name = "signalMsgComputeMac"
+out = "SignalMsgComputeMacDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.SignalMsgTryFromDecomp"
+atom = "rNvXs1_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB5_13SignalMessageINtNtCs2kXltWtc1W_4core7convert7TryFromRShE8try_from"
+fn_name = "signalMsgTryFrom"
+out = "SignalMsgTryFromDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.SignalMsgVerifyMacDecomp"
+atom = "rNvMs_NtCsaH01afIOROt_18libsignal_protocol8protocolNtB4_13SignalMessage25verify_mac_with_addresses"
+fn_name = "signalMsgVerifyMac"
+out = "SignalMsgVerifyMacDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrChainAddEpochDecomp"
+atom = "rNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain9add_epoch"
+fn_name = "spqrChainAddEpoch"
+out = "SpqrChainAddEpochDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrChainEncLenDecomp"
+atom = "rNvXsV_NtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchetNtB5_5ChainNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_len"
+fn_name = "spqrChainEncLen"
+out = "SpqrChainEncLenDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrChainIntoPbDecomp"
+atom = "rNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain7into_pb"
+fn_name = "spqrChainIntoPb"
+out = "SpqrChainIntoPbDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrChainNewDecomp"
+atom = "rNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain3new"
+fn_name = "spqrChainNew"
+out = "SpqrChainNewDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrChainRecvKeyDecomp"
+atom = "rNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain8recv_key"
+fn_name = "spqrChainRecvKey"
+out = "SpqrChainRecvKeyDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrChainSendKeyDecomp"
+atom = "rNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain8send_key"
+fn_name = "spqrChainSendKey"
+out = "SpqrChainSendKeyDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrDecodeStateDecomp"
+atom = "rNvCs9vWyNfiRYgx_4spqr12decode_state"
+fn_name = "spqrDecodeState"
+out = "SpqrDecodeStateDecomp.lean"
+v2 = true
+shards = 8
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrDecodeVarintDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding6varint13decode_varintQRShECs9vWyNfiRYgx_4spqr"
+fn_name = "spqrDecodeVarint"
+out = "SpqrDecodeVarintDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrDecodeVarintSlowDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding6varint18decode_varint_slowQRShECs9vWyNfiRYgx_4spqr"
+fn_name = "spqrDecodeVarintSlow"
+out = "SpqrDecodeVarintSlowDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrEncAuthDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet13AuthenticatorINtNtCshlmZ2E5RoO1_5alloc3vec3VechEEBU"
+fn_name = "spqrEncAuth"
+out = "SpqrEncAuthDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrEncChainParamsDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet11ChainParamsINtNtCshlmZ2E5RoO1_5alloc3vec3VechEEBU"
+fn_name = "spqrEncChainParams"
+out = "SpqrEncChainParamsDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrEncCt1SentDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunked7Ct1SentINtNtCshlmZ2E5RoO1_5alloc3vec3VechEEBY"
+fn_name = "spqrEncCt1Sent"
+out = "SpqrEncCt1SentDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrEncEkSentCt1Decomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunked17EkSentCt1ReceivedINtNtCshlmZ2E5RoO1_5alloc3vec3VechEEBY"
+fn_name = "spqrEncEkSentCt1"
+out = "SpqrEncEkSentCt1Decomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrEncEpochDirDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message6encodeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet5chain5epoch14EpochDirectionINtNtCshlmZ2E5RoO1_5alloc3vec3VechEEBY"
+fn_name = "spqrEncEpochDir"
+out = "SpqrEncEpochDirDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrEncodeVarintDecomp"
+atom = "rNvCs9vWyNfiRYgx_4spqr13encode_varint"
+fn_name = "spqrEncodeVarint"
+out = "SpqrEncodeVarintDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrHdrSentRecvCt1Decomp"
+atom = "rNvMs0_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ekNtB5_10HeaderSent14recv_ct1_chunk"
+fn_name = "spqrHdrSentRecvCt1"
+out = "SpqrHdrSentRecvCt1Decomp.lean"
+
 [[fn]]
 atoms = "GeneratedLean/SpqrAtoms.lean"
 atom_import = "GeneratedLean.SpqrAtoms"
@@ -304,25 +1202,730 @@ fn_name = "spqrHkdfToSlice"
 out = "SpqrHkdfToSliceDecomp.lean"
 
 [[fn]]
-atoms = "GeneratedLean/CryptoAtoms.lean"
-atom_import = "GeneratedLean.CryptoAtoms"
-namespace = "GeneratedLean.VDec.EdwardsLookupFromDecomp"
-atom = "rNvXs9_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_11LookupTableNtNtNtNtB7_7backend6serial12curve_models20ProjectiveNielsPointEINtNtCs2kXltWtc1W_4core7convert4FromRNtNtB7_7edwards12EdwardsPointE4from"
-fn_name = "edwardsLookupFrom"
-out = "EdwardsLookupFromDecomp.lean"
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrKeysSampRecvCt1Decomp"
+atom = "rNvMs_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ekNtB4_11KeysSampled14recv_ct1_chunk"
+fn_name = "spqrKeysSampRecvCt1"
+out = "SpqrKeysSampRecvCt1Decomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMergeAuthDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet13AuthenticatorQRShEBT"
+fn_name = "spqrMergeAuth"
+out = "SpqrMergeAuthDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMergeChainParamsDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet11ChainParamsQRShEBT"
+fn_name = "spqrMergeChainParams"
+out = "SpqrMergeChainParamsDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMergeChCt1AckDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state7chunked15Ct1AcknowledgedQRShEBX"
+fn_name = "spqrMergeChCt1Ack"
+out = "SpqrMergeChCt1AckDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMergeChCt1RecvDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state7chunked11Ct1ReceivedQRShEBX"
+fn_name = "spqrMergeChCt1Recv"
+out = "SpqrMergeChCt1RecvDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMergeChCt1SampDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state7chunked10Ct1SampledQRShEBX"
+fn_name = "spqrMergeChCt1Samp"
+out = "SpqrMergeChCt1SampDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMergeChCt2SampDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state7chunked10Ct2SampledQRShEBX"
+fn_name = "spqrMergeChCt2Samp"
+out = "SpqrMergeChCt2SampDecomp.lean"
+v2 = true
+shards = 4
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMergeChEkRecvCt1SampDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state7chunked20EkReceivedCt1SampledQRShEBX"
+fn_name = "spqrMergeChEkRecvCt1Samp"
+out = "SpqrMergeChEkRecvCt1SampDecomp.lean"
+v2 = true
+shards = 4
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMergeChEkSentCt1RecvDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state7chunked17EkSentCt1ReceivedQRShEBX"
+fn_name = "spqrMergeChEkSentCt1Recv"
+out = "SpqrMergeChEkSentCt1RecvDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMergeChHdrRecvDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state7chunked14HeaderReceivedQRShEBX"
+fn_name = "spqrMergeChHdrRecv"
+out = "SpqrMergeChHdrRecvDecomp.lean"
+v2 = true
+shards = 4
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMergeChHdrSentDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state7chunked10HeaderSentQRShEBX"
+fn_name = "spqrMergeChHdrSent"
+out = "SpqrMergeChHdrSentDecomp.lean"
+v2 = true
+shards = 4
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMergeChKeysSampDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state7chunked11KeysSampledQRShEBX"
+fn_name = "spqrMergeChKeysSamp"
+out = "SpqrMergeChKeysSampDecomp.lean"
+v2 = true
+shards = 4
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMergeChKeysUnsampDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state7chunked13KeysUnsampledQRShEBX"
+fn_name = "spqrMergeChKeysUnsamp"
+out = "SpqrMergeChKeysUnsampDecomp.lean"
+v2 = true
+shards = 4
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMergeChNoHdrRecvDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state7chunked16NoHeaderReceivedQRShEBX"
+fn_name = "spqrMergeChNoHdrRecv"
+out = "SpqrMergeChNoHdrRecvDecomp.lean"
+v2 = true
+shards = 4
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMergeEpochDirDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet5chain5epoch14EpochDirectionQRShEBX"
+fn_name = "spqrMergeEpochDir"
+out = "SpqrMergeEpochDirDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMergePolyDecDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet17PolynomialDecoderQRShEBT"
+fn_name = "spqrMergePolyDec"
+out = "SpqrMergePolyDecDecomp.lean"
+v2 = true
+shards = 4
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMergePolyEncDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet17PolynomialEncoderQRShEBT"
+fn_name = "spqrMergePolyEnc"
+out = "SpqrMergePolyEncDecomp.lean"
+v2 = true
+shards = 4
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMergeUnchCt1SentDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunked7Ct1SentQRShEBX"
+fn_name = "spqrMergeUnchCt1Sent"
+out = "SpqrMergeUnchCt1SentDecomp.lean"
+v2 = true
+shards = 4
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMergeUnchEkSentCt1RecvDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunked17EkSentCt1ReceivedQRShEBX"
+fn_name = "spqrMergeUnchEkSentCt1Recv"
+out = "SpqrMergeUnchEkSentCt1RecvDecomp.lean"
+v2 = true
+shards = 4
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMergeV1StateDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding7message5mergeNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet7V1StateQRShEBT"
+fn_name = "spqrMergeV1State"
+out = "SpqrMergeV1StateDecomp.lean"
+v2 = true
+shards = 6
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMsgDeserDecomp"
+atom = "rNvMs2_NtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states9serializeNtB7_7Message11deserialize"
+fn_name = "spqrMsgDeser"
+out = "SpqrMsgDeserDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrMsgSerDecomp"
+atom = "rNvMs2_NtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states9serializeNtB7_7Message9serialize"
+fn_name = "spqrMsgSer"
+out = "SpqrMsgSerDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrPolyDecFromPbDecomp"
+atom = "rNvMsn_NtNtCs9vWyNfiRYgx_4spqr8encoding10polynomialNtB5_11PolyDecoder7from_pb"
+fn_name = "spqrPolyDecFromPb"
+out = "SpqrPolyDecFromPbDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrPolyDecIntoPbDecomp"
+atom = "rNvMsn_NtNtCs9vWyNfiRYgx_4spqr8encoding10polynomialNtB5_11PolyDecoder7into_pb"
+fn_name = "spqrPolyDecIntoPb"
+out = "SpqrPolyDecIntoPbDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrPolyDecodedMsgDecomp"
+atom = "rNvXso_NtNtCs9vWyNfiRYgx_4spqr8encoding10polynomialNtB5_11PolyDecoderNtB7_7Decoder15decoded_message"
+fn_name = "spqrPolyDecodedMsg"
+out = "SpqrPolyDecodedMsgDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrPolyEncFromPbDecomp"
+atom = "rNvMsk_NtNtCs9vWyNfiRYgx_4spqr8encoding10polynomialNtB5_11PolyEncoder7from_pb"
+fn_name = "spqrPolyEncFromPb"
+out = "SpqrPolyEncFromPbDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrPolyEncIntoPbDecomp"
+atom = "rNvMsk_NtNtCs9vWyNfiRYgx_4spqr8encoding10polynomialNtB5_11PolyEncoder7into_pb"
+fn_name = "spqrPolyEncIntoPb"
+out = "SpqrPolyEncIntoPbDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrPolyEncodeBytesDecomp"
+atom = "rNvXsl_NtNtCs9vWyNfiRYgx_4spqr8encoding10polynomialNtB5_11PolyEncoderNtB7_7Encoder12encode_bytes"
+fn_name = "spqrPolyEncodeBytes"
+out = "SpqrPolyEncodeBytesDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrPolyNextChunkDecomp"
+atom = "rNvXsl_NtNtCs9vWyNfiRYgx_4spqr8encoding10polynomialNtB5_11PolyEncoderNtB7_7Encoder10next_chunk"
+fn_name = "spqrPolyNextChunk"
+out = "SpqrPolyNextChunkDecomp.lean"
+shards = 4
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrPqEncodeToVecDecomp"
+atom = "rNvYNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet14PqRatchetStateNtNtCslxaXlBbp2xk_5prost7message7Message13encode_to_vecB8"
+fn_name = "spqrPqEncodeToVec"
+out = "SpqrPqEncodeToVecDecomp.lean"
+shards = 4
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrProstEncodeVarintDecomp"
+atom = "rINvNtNtCslxaXlBbp2xk_5prost8encoding6varint13encode_varintINtNtCshlmZ2E5RoO1_5alloc3vec3VechEECs9vWyNfiRYgx_4spqr"
+fn_name = "spqrProstEncodeVarint"
+out = "SpqrProstEncodeVarintDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrRecvCt2ChunkDecomp"
+atom = "rNvMs2_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ekNtB5_17EkSentCt1Received14recv_ct2_chunk"
+fn_name = "spqrRecvCt2Chunk"
+out = "SpqrRecvCt2ChunkDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrRecvEkChunkDecomp"
+atom = "rNvMs2_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ctNtB5_15Ct1Acknowledged13recv_ek_chunk"
+fn_name = "spqrRecvEkChunk"
+out = "SpqrRecvEkChunkDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrStatesFromPbDecomp"
+atom = "rNvMNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states9serializeNtB4_6States7from_pb"
+fn_name = "spqrStatesFromPb"
+out = "SpqrStatesFromPbDecomp.lean"
+v2 = true
+shards = 8
+max_block_insns = 64
+args = ["x8", "x0", "x1", "x2", "x3", "x4", "x5", "x6", "v0", "v1", "v2", "v3", "v4"]
+ret = []
+call_sigs = { "_RNvCs1njKG4L9aB3_7___rustc12___rust_alloc" = [2, 1], "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" = [3, 0], "_RNvCs1njKG4L9aB3_7___rustc35___rust_no_alloc_shim_is_unstable_v2" = [0, 0], "memcpy" = [3, 1], "atom:rINvNtCs2kXltWtc1W_4core3ptr9drop_glueANtNtNtCs9vWyNfiRYgx_4spqr8encoding10polynomial4Polyj10_EBHAtomId" = [1, 0], "atom:rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet17PolynomialEncoderEBGAtomId" = [1, 0], "atom:rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtCs9vWyNfiRYgx_4spqr8encoding10polynomial11PolyEncoderEBGAtomId" = [1, 0], "atom:rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCs9vWyNfiRYgx_4spqr2v19unchunked7send_ct7Ct1SentEBIAtomId" = [1, 0], "atom:rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCs9vWyNfiRYgx_4spqr2v19unchunked7send_ek6EkSentEBIAtomId" = [1, 0], "atom:rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state9unchunked17Ct1SentEkReceivedEBKAtomId" = [1, 0], "atom:rNvMs0_NtNtNtNtCs9vWyNfiRYgx_4spqr2v19unchunked7send_ct9serializeNtB7_7Ct1Sent7from_pbAtomId" = [2, 0], "atom:rNvMs1_NtNtNtNtCs9vWyNfiRYgx_4spqr2v19unchunked7send_ek9serializeNtB7_17EkSentCt1Received7from_pbAtomId" = [2, 0], "atom:rNvMsk_NtNtCs9vWyNfiRYgx_4spqr8encoding10polynomialNtB5_11PolyEncoder7from_pbAtomId" = [2, 0], "atom:rNvMsn_NtNtCs9vWyNfiRYgx_4spqr8encoding10polynomialNtB5_11PolyDecoder7from_pbAtomId" = [2, 0] }
+unreachable_blocks = [514, 515, 516, 517, 518, 519]
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrStatesIntoPbDecomp"
+atom = "rNvMNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states9serializeNtB4_6States7into_pb"
+fn_name = "spqrStatesIntoPb"
+out = "SpqrStatesIntoPbDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrStatesRecvDecomp"
+atom = "rNvMNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6statesNtB2_6States4recv"
+fn_name = "spqrStatesRecv"
+out = "SpqrStatesRecvDecomp.lean"
+shards = 6
+# Pin GPR+v2/v3 entry ABI and void SIMD callee sig on `Ct2Sampled::recv_next_epoch` until
+# `arm64-decompile` stops treating uninit Rust enum-padding v2/v3 liveness as v0..v3 ABI regs.
+args = ["x0", "x1", "x2", "v2", "v3"]
+call_sigs = [
+  "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc:3:0",
+  "_RNvXso_NtNtCs9vWyNfiRYgx_4spqr8encoding10polynomialNtB5_11PolyDecoderNtB7_7Decoder15decoded_message:1:0:sret",
+  "_RNvXso_NtNtCs9vWyNfiRYgx_4spqr8encoding10polynomialNtB5_11PolyDecoderNtB7_7Decoder9add_chunk:2:0",
+  "memcpy:3:1",
+  "atom:rINvNtCs2kXltWtc1W_4core3ptr9drop_glueAINtCs1dPkQXKE7Y9_10sorted_vec9SortedSetNtNtNtCs9vWyNfiRYgx_4spqr8encoding10polynomial2PtEj10_EB1kAtomId:1:0",
+  "atom:rINvNtCs2kXltWtc1W_4core3ptr9drop_glueANtNtNtCs9vWyNfiRYgx_4spqr8encoding10polynomial4Polyj10_EBHAtomId:1:0",
+  "atom:rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ct10Ct2SampledEBIAtomId:1:0",
+  "atom:rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ct20EkReceivedCt1SampledEBIAtomId:1:0",
+  "atom:rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ek10HeaderSentEBIAtomId:1:0",
+  "atom:rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ek11Ct1ReceivedEBIAtomId:1:0",
+  "atom:rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ek17EkSentCt1ReceivedEBIAtomId:1:0",
+  "atom:rINvNtCsgkHwHkA7nyL_3log13_private_api8log_implNtB2_12GlobalLoggerECs9vWyNfiRYgx_4spqrAtomId:4:1",
+  "atom:rNvMs0_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ekNtB5_10HeaderSent14recv_ct1_chunkAtomId:4:0",
+  "atom:rNvMs0_NtNtNtCs9vWyNfiRYgx_4spqr2v19unchunked7send_ctNtB5_7Ct1Sent7recv_ekAtomId:4:0",
+  "atom:rNvMs1_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ctNtB5_20EkReceivedCt1Sampled12recv_ct1_ackAtomId:3:0",
+  "atom:rNvMs1_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ekNtB5_11Ct1Received14recv_ct2_chunkAtomId:4:0",
+  "atom:rNvMs1_NtNtNtCs9vWyNfiRYgx_4spqr2v19unchunked7send_ctNtB5_17Ct1SentEkReceived8send_ct2AtomId:2:0",
+  "atom:rNvMs2_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ctNtB5_15Ct1Acknowledged13recv_ek_chunkAtomId:4:0",
+  "atom:rNvMs2_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ekNtB5_17EkSentCt1Received14recv_ct2_chunkAtomId:4:0",
+  "atom:rNvMs3_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ctNtB5_10Ct2Sampled15recv_next_epochAtomId:3:0",
+  "atom:rNvMs_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ctNtB4_16NoHeaderReceived14recv_hdr_chunkAtomId:4:0",
+  "atom:rNvMs_NtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ekNtB4_11KeysSampled14recv_ct1_chunkAtomId:4:0",
+  "atom:rNvNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked7send_ct16send_ct2_encoderAtomId:5:1",
+]
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrTopRecvDecomp"
+atom = "rNvCs9vWyNfiRYgx_4spqr4recv"
+fn_name = "spqrTopRecv"
+out = "SpqrTopRecvDecomp.lean"
+# Pin GPR-only callee sigs on `States::from_pb` and `States::recv` (sibling SIMD varg inference
+# picks up uninit Rust enum-padding reads in their epilogues).
+call_sigs = [
+  "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc:3:0",
+  "_RNvCs9vWyNfiRYgx_4spqr12decode_state:1:0:sret",
+  "_RNvMNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states9serializeNtB4_6States7from_pb:7:0:sret",
+  "_RNvMNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states9serializeNtB4_6States7into_pb:1:0:sret",
+  "_RNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain7from_pb:1:0:sret",
+  "_RNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain7into_pb:1:0:sret",
+  "_RNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain9add_epoch:2:1",
+  "_RNvNvNtCshlmZ2E5RoO1_5alloc3fmt6format12format_inner:2:0:sret",
+  "memcpy:3:1",
+  "atom:rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtB4_6option6OptionNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet5ChainEEB12AtomId:1:0",
+  "atom:rINvNtCs2kXltWtc1W_4core3ptr9drop_glueINtNtB4_6option6OptionNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet8v1_state10InnerStateEEB14AtomId:1:0",
+  "atom:rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCs9vWyNfiRYgx_4spqr5chain5ChainEBEAtomId:1:0",
+  "atom:rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet14PqRatchetStateEBGAtomId:1:0",
+  "atom:rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states6StatesEBIAtomId:1:0",
+  "atom:rINvNtCs2kXltWtc1W_4core3ptr9drop_glueSNtNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet5chain5EpochEBJAtomId:2:0",
+  "atom:rINvNtCsgkHwHkA7nyL_3log13_private_api8log_implNtB2_12GlobalLoggerECs9vWyNfiRYgx_4spqrAtomId:4:1",
+  "atom:rNvCs9vWyNfiRYgx_4spqr10chain_fromAtomId:3:0",
+  "atom:rNvCs9vWyNfiRYgx_4spqr10init_innerAtomId:5:0",
+  "atom:rNvMNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6statesNtB2_6States4recvAtomId:3:0",
+  "atom:rNvMs2_NtNtNtNtCs9vWyNfiRYgx_4spqr2v17chunked6states9serializeNtB7_7Message11deserializeAtomId:4:2",
+  "atom:rNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain3newAtomId:6:1",
+  "atom:rNvMs6_NtCs9vWyNfiRYgx_4spqr5chainNtB5_5Chain8recv_keyAtomId:4:0",
+  "atom:rNvYNtNtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchet14PqRatchetStateNtNtCslxaXlBbp2xk_5prost7message7Message13encode_to_vecB8AtomId:2:0",
+]
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrUcRecvEkDecomp"
+atom = "rNvMs0_NtNtNtCs9vWyNfiRYgx_4spqr2v19unchunked7send_ctNtB5_7Ct1Sent7recv_ek"
+fn_name = "spqrUcRecvEk"
+out = "SpqrUcRecvEkDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrUcSendCt2Decomp"
+atom = "rNvMs1_NtNtNtCs9vWyNfiRYgx_4spqr2v19unchunked7send_ctNtB5_17Ct1SentEkReceived8send_ct2"
+fn_name = "spqrUcSendCt2"
+out = "SpqrUcSendCt2Decomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/SpqrAtoms.lean"
+atom_import = "GeneratedLean.SpqrAtoms"
+namespace = "GeneratedLean.VDec.SpqrV1StateEncLenDecomp"
+atom = "rNvXsP_NtNtCs9vWyNfiRYgx_4spqr5proto10pq_ratchetNtB5_7V1StateNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_len"
+fn_name = "spqrV1StateEncLen"
+out = "SpqrV1StateEncLenDecomp.lean"
+v2 = true
 
 [[fn]]
 atoms = "GeneratedLean/CryptoAtoms.lean"
 atom_import = "GeneratedLean.CryptoAtoms"
-namespace = "GeneratedLean.VDec.EdwardsNaf5FromDecomp"
-atom = "rNvXs0_NtCsk1SDsd9Puwl_16curve25519_dalek6windowINtB5_15NafLookupTable5NtNtNtNtB7_7backend6serial12curve_models20ProjectiveNielsPointEINtNtCs2kXltWtc1W_4core7convert4FromRNtNtB7_7edwards12EdwardsPointE4from"
-fn_name = "edwardsNaf5From"
-out = "EdwardsNaf5FromDecomp.lean"
+namespace = "GeneratedLean.VDec.SubtleCtEqCurveDecomp"
+atom = "rNvXs8_Cs7kxhSvIOAtE_6subtleShNtB5_14ConstantTimeEq5ct_eqCsk1SDsd9Puwl_16curve25519_dalek"
+fn_name = "subtleCtEqCurve"
+out = "SubtleCtEqCurveDecomp.lean"
+max_block_insns = 32
+v2 = true
 
 [[fn]]
-atoms = "GeneratedLean/CryptoAtoms.lean"
-atom_import = "GeneratedLean.CryptoAtoms"
-namespace = "GeneratedLean.VDec.EdwardsVartimeDoubleMulDecomp"
-atom = "rNvMsw_NtCsk1SDsd9Puwl_16curve25519_dalek7edwardsNtB5_12EdwardsPoint35vartime_double_scalar_mul_basepoint"
-fn_name = "edwardsVartimeDoubleMul"
-out = "EdwardsVartimeDoubleMulDecomp.lean"
+atoms = "GeneratedLean/RuntimeAtoms.lean"
+atom_import = "GeneratedLean.RuntimeAtoms"
+namespace = "GeneratedLean.VDec.SysTimeAddDecomp"
+atom = "rNvXs6_NtCsiKaSbYLw9fL_3std4timeNtB5_10SystemTimeINtNtNtCs2kXltWtc1W_4core3ops5arith3AddNtNtBS_4time8DurationE3add"
+fn_name = "sysTimeAdd"
+out = "SysTimeAddDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/RuntimeAtoms.lean"
+atom_import = "GeneratedLean.RuntimeAtoms"
+namespace = "GeneratedLean.VDec.SysTimeDurationSinceDecomp"
+atom = "rNvMs5_NtCsiKaSbYLw9fL_3std4timeNtB5_10SystemTime14duration_since"
+fn_name = "sysTimeDurationSince"
+out = "SysTimeDurationSinceDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/ProtocolAtoms.lean"
+atom_import = "GeneratedLean.ProtocolAtoms"
+namespace = "GeneratedLean.VDec.TripleRatchetFromSessDecomp"
+atom = "rNvMs_NtCsaH01afIOROt_18libsignal_protocol14triple_ratchetNtB4_13TripleRatchet18from_session_state"
+fn_name = "tripleRatchetFromSess"
+out = "TripleRatchetFromSessDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesDoReserveDecomp"
+atom = "rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECs4UbzI4zCyis_5bytes"
+fn_name = "wireBytesDoReserve"
+out = "WireBytesDoReserveDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesFinishGrowDecomp"
+atom = "rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCs4UbzI4zCyis_5bytes"
+fn_name = "wireBytesFinishGrow"
+out = "WireBytesFinishGrowDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesFromVecDecomp"
+atom = "rNvXsE_NtCs4UbzI4zCyis_5bytes5bytesNtB5_5BytesINtNtCs2kXltWtc1W_4core7convert4FromINtNtCshlmZ2E5RoO1_5alloc3vec3VechEE4from"
+fn_name = "wireBytesFromVec"
+out = "WireBytesFromVecDecomp.lean"
+v2 = true
+unreachable_blocks = [8]
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesPromotableEvenCloneDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes5bytes21promotable_even_clone"
+fn_name = "wireBytesPromotableEvenClone"
+out = "WireBytesPromotableEvenCloneDecomp.lean"
+v2 = true
+unreachable_blocks = [4]
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesPromotableEvenDropDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes5bytes20promotable_even_drop"
+fn_name = "wireBytesPromotableEvenDrop"
+out = "WireBytesPromotableEvenDropDecomp.lean"
+v2 = true
+unreachable_blocks = [8, 9, 10]
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesPromotableEvenToMutDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes5bytes22promotable_even_to_mut"
+fn_name = "wireBytesPromotableEvenToMut"
+out = "WireBytesPromotableEvenToMutDecomp.lean"
+v2 = true
+unreachable_blocks = [11, 12]
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesPromotableEvenToVecDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes5bytes22promotable_even_to_vec"
+fn_name = "wireBytesPromotableEvenToVec"
+out = "WireBytesPromotableEvenToVecDecomp.lean"
+v2 = true
+unreachable_blocks = [4]
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesPromotableIsUniqueDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes5bytes20promotable_is_unique"
+fn_name = "wireBytesPromotableIsUnique"
+out = "WireBytesPromotableIsUniqueDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesPromotableOddCloneDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes5bytes20promotable_odd_clone"
+fn_name = "wireBytesPromotableOddClone"
+out = "WireBytesPromotableOddCloneDecomp.lean"
+v2 = true
+unreachable_blocks = [4]
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesPromotableOddDropDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes5bytes19promotable_odd_drop"
+fn_name = "wireBytesPromotableOddDrop"
+out = "WireBytesPromotableOddDropDecomp.lean"
+v2 = true
+unreachable_blocks = [8, 9, 10]
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesPromotableOddToMutDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes5bytes21promotable_odd_to_mut"
+fn_name = "wireBytesPromotableOddToMut"
+out = "WireBytesPromotableOddToMutDecomp.lean"
+v2 = true
+unreachable_blocks = [11, 12]
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesPromotableOddToVecDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes5bytes21promotable_odd_to_vec"
+fn_name = "wireBytesPromotableOddToVec"
+out = "WireBytesPromotableOddToVecDecomp.lean"
+v2 = true
+unreachable_blocks = [4]
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesReserveInnerDecomp"
+atom = "rNvMs_NtCs4UbzI4zCyis_5bytes9bytes_mutNtB4_8BytesMut13reserve_inner"
+fn_name = "wireBytesReserveInner"
+out = "WireBytesReserveInnerDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesShallowCloneVecDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes5bytes17shallow_clone_vec"
+fn_name = "wireBytesShallowCloneVec"
+out = "WireBytesShallowCloneVecDecomp.lean"
+v2 = true
+unreachable_blocks = [6, 7, 8]
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesSharedCloneDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes5bytes12shared_clone"
+fn_name = "wireBytesSharedClone"
+out = "WireBytesSharedCloneDecomp.lean"
+v2 = true
+unreachable_blocks = [2]
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesSharedDropDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes5bytes11shared_drop"
+fn_name = "wireBytesSharedDrop"
+out = "WireBytesSharedDropDecomp.lean"
+v2 = true
+unreachable_blocks = [4]
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesSharedIsUniqueDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes5bytes16shared_is_unique"
+fn_name = "wireBytesSharedIsUnique"
+out = "WireBytesSharedIsUniqueDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesSharedToMutImplDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes5bytes18shared_to_mut_impl"
+fn_name = "wireBytesSharedToMutImpl"
+out = "WireBytesSharedToMutImplDecomp.lean"
+v2 = true
+unreachable_blocks = [19, 20, 21, 22, 23, 24]
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesSharedToVecImplDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes5bytes18shared_to_vec_impl"
+fn_name = "wireBytesSharedToVecImpl"
+out = "WireBytesSharedToVecImplDecomp.lean"
+ret = []
+call_sigs = { "_RNvCs1njKG4L9aB3_7___rustc14___rust_dealloc" = [3, 0] }
+v2 = true
+unreachable_blocks = [10, 11, 12]
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesSharedVCloneDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes9bytes_mut14shared_v_clone"
+fn_name = "wireBytesSharedVClone"
+out = "WireBytesSharedVCloneDecomp.lean"
+v2 = true
+unreachable_blocks = [2]
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesSharedVDropDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes9bytes_mut13shared_v_drop"
+fn_name = "wireBytesSharedVDrop"
+out = "WireBytesSharedVDropDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesSharedVIsUniqueDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes9bytes_mut18shared_v_is_unique"
+fn_name = "wireBytesSharedVIsUnique"
+out = "WireBytesSharedVIsUniqueDecomp.lean"
+v2 = true
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesSharedVToMutDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes9bytes_mut15shared_v_to_mut"
+fn_name = "wireBytesSharedVToMut"
+out = "WireBytesSharedVToMutDecomp.lean"
+v2 = true
+unreachable_blocks = [2, 14, 15]
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesSharedVToVecDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes9bytes_mut15shared_v_to_vec"
+fn_name = "wireBytesSharedVToVec"
+out = "WireBytesSharedVToVecDecomp.lean"
+v2 = true
+unreachable_blocks = [15, 16]
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesStaticToMutDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes5bytes13static_to_mut"
+fn_name = "wireBytesStaticToMut"
+out = "WireBytesStaticToMutDecomp.lean"
+v2 = true
+unreachable_blocks = [5]
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireBytesStaticToVecDecomp"
+atom = "rNvNtCs4UbzI4zCyis_5bytes5bytes13static_to_vec"
+fn_name = "wireBytesStaticToVec"
+out = "WireBytesStaticToVecDecomp.lean"
+v2 = true
+unreachable_blocks = [5, 6]
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireUuidDisplayFmtDecomp"
+atom = "rNvXs_NtCs5kWHGNG4FWL_4uuid3fmtNtB6_4UuidNtNtCs2kXltWtc1W_4core3fmt7Display3fmt"
+fn_name = "wireUuidDisplayFmt"
+out = "WireUuidDisplayFmtDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireUuidMethodTryParseDecomp"
+atom = "rNvMs1_NtCs5kWHGNG4FWL_4uuid6parserNtB7_4Uuid9try_parse"
+fn_name = "wireUuidMethodTryParse"
+out = "WireUuidMethodTryParseDecomp.lean"
+
+[[fn]]
+atoms = "GeneratedLean/WireAtoms.lean"
+atom_import = "GeneratedLean.WireAtoms"
+namespace = "GeneratedLean.VDec.WireUuidTryParseDecomp"
+atom = "rNvNtCs5kWHGNG4FWL_4uuid6parser9try_parse"
+fn_name = "wireUuidTryParse"
+out = "WireUuidTryParseDecomp.lean"

@@ -36,14 +36,14 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendPlacement
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs
   emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToUninit regsOwn Reaches
   sepConj_mono sepConj_mono_left sepConj_mono_right sepExists_elim sepExists_intro
   pure_sepConj_elim_left pure_sepConj_intro_left pers_dup
   bupd_frame_l bupd_frame_r ptsTo_uninit_of_full
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
   dataAtomRealizesSlice_bounds roDataAtomLoaded_noRelocs
 )

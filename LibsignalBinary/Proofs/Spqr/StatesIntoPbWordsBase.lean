@@ -13,7 +13,8 @@ public import ProofLib
 public import LibsignalBinary.Proofs.Spqr.Defs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.ProtoPBDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.StatesDefs -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.Spqr.StatesIntoPbBranchHelpers
+import LibsignalBinary.Proofs.Spqr.RelocOwn
+import LibsignalBinary.Proofs.Spqr.ProtoEncodeV2Defs
 
 /-!
 # SPQR v1.6.0 `States::into_pb` `V1StatePBOwn` Packing Lemmas (`StatesIntoPbWordsBase`)
@@ -29,7 +30,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.StatesIntoPbWordsBase
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails ptsTo ptsToU64 ptsTo_append
   sepConj_mono sepConj_mono_left sepConj_mono_right
   sepExists_intro pure_sepConj_intro_left
@@ -40,6 +41,7 @@ open CryptoVerification.LibsignalSpqrV1.Chunked.SendEk (KeysUnsampled KeysSample
 open CryptoVerification.LibsignalSpqrV1.Chunked.SendCt (NoHeaderReceived HeaderReceived Ct1Sampled EkReceivedCt1Sampled Ct1Acknowledged Ct2Sampled)
 open LibsignalBinary.Proofs.Spqr.Defs (SpqrByteVecOwn AuthenticatorOwn ProtoPolyEncoderOwn ProtoPolyDecoderOwn)
 open LibsignalBinary.Proofs.Spqr.ProtoPBDefs (
+  OptProtoAuthenticatorOwn OptPolyEncoderPBOwn OptPolyDecoderPBOwn
   UnchunkedKeysUnsampledPBOwn OptUnchunkedKeysUnsampledPBOwn
   UnchunkedHeaderSentPBOwn OptUnchunkedHeaderSentPBOwn
   UnchunkedEkSentPBOwn OptUnchunkedEkSentPBOwn
@@ -54,10 +56,25 @@ open LibsignalBinary.Proofs.Spqr.ProtoPBDefs (
   ChunkedHeaderReceivedPBOwn ChunkedCt1SampledPBOwn ChunkedEkReceivedCt1SampledPBOwn
   ChunkedCt1AcknowledgedPBOwn ChunkedCt2SampledPBOwn V1StatePBOwn
 )
-open LibsignalBinary.Proofs.Spqr.StatesIntoPbBranchHelpers (
-  add_bound_le optProtoAuthenticatorOwn_some_intoPb
-  optPolyEncoderPBOwn_some_intoPb optPolyDecoderPBOwn_some_intoPb
-)
+open LibsignalBinary.Proofs.Spqr.ProtoEncodeV2Defs (add_bound_le pure_intro_left)
+
+private theorem optProtoAuthenticatorOwn_some_intoPb {F : ShaCompress}
+    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac)
+    (auth : CryptoVerification.LibsignalSpqrV1.Authenticator) :
+    OptProtoAuthenticatorOwn block ptr dq (some ((spqrAuthApi F).into_pb auth)) =
+      AuthenticatorOwn block ptr dq auth := rfl
+
+private theorem optPolyEncoderPBOwn_some_intoPb
+    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac)
+    (enc : CryptoVerification.LibsignalSpqrV1.PolyEncoder) :
+    OptPolyEncoderPBOwn block ptr dq (some (spqrPolyApi.encoder_into_pb enc)) =
+      ProtoPolyEncoderOwn block ptr dq enc.intoPb := rfl
+
+private theorem optPolyDecoderPBOwn_some_intoPb
+    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac)
+    (dec : CryptoVerification.LibsignalSpqrV1.PolyDecoder) :
+    OptPolyDecoderPBOwn block ptr dq (some (spqrPolyApi.decoder_into_pb dec)) =
+      ProtoPolyDecoderOwn block ptr dq dec.intoPb := rfl
 
 private theorem ptsTo_split_at (ptr : BitVec 64) (n1 : Nat) (b1 b2 : List (BitVec 8))
     (h1 : b1.length = n1) (h64 : b1.length + b2.length ≤ 2 ^ 64) :
@@ -73,9 +90,6 @@ private theorem ptsTo_split_off (base : BitVec 64) (o1 o2 : Nat) (b1 b2 : List (
   subst ho; rw [ptsTo_append h64, BitVec.add_assoc, ← BitVec.ofNat_add]
 
 /-! ## Pure `V1StatePBOwn` Reassembly Lemmas for All 11 Variants -/
-
-private theorem pure_intro_left {φ : Prop} {P : SepProp} (hφ : φ) : P ⊢ ⌜φ⌝ ∗ P :=
-  pure_sepConj_intro_left hφ Entails.rfl
 
 theorem pack_pb_keysUnsampled {F : ShaCompress}
     (block : BitVec 64 → Nat → SepProp) (sret : BitVec 64)

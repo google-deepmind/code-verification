@@ -845,10 +845,11 @@ private theorem pqxdhAuthHybridKoskImpl_prinPres1Key {S : Setup} (stage : AuthHy
           | none => exact SatisfiesAt.pure _ _ _ h0
           | some _ =>
             dsimp only; apply SatisfiesAt.set_bind_c6c4; apply SatisfiesAt.liftM_bind; intro sO
-            cases sO with
+            rcases sO with ⟨res?, _, _⟩; dsimp only; apply SatisfiesAt.set_bind_c6c4
+            cases res? with
             | none => exact SatisfiesAt.pure _ _ _ h0
             | some tup =>
-              rcases tup with ⟨_, _, _, _, _, _⟩; dsimp only
+              rcases tup with ⟨_, _, _, _⟩; dsimp only
               cases findHonestPrincipal P hst.base.principals msg.hdr.ikAPk with
               | none => exact SatisfiesAt.pure _ _ _ h0
               | some sp =>
@@ -868,10 +869,11 @@ private theorem pqxdhAuthHybridKoskImpl_prinPres1Key {S : Setup} (stage : AuthHy
         | none => exact SatisfiesAt.pure _ _ _ h0
         | some _ =>
           dsimp only; apply SatisfiesAt.set_bind_c6c4; apply SatisfiesAt.liftM_bind; intro sO
-          cases sO with
+          rcases sO with ⟨res?, _, _⟩; dsimp only; apply SatisfiesAt.set_bind_c6c4
+          cases res? with
           | none => exact SatisfiesAt.pure _ _ _ h0
           | some tup =>
-            rcases tup with ⟨_, _, _, _, _, _⟩; dsimp only
+            rcases tup with ⟨_, _, _, _⟩; dsimp only
             cases findHonestPrincipal P hst.base.principals msg.hdr.ikAPk with
             | none => exact SatisfiesAt.pure _ _ _ h0
             | some sp =>
@@ -1142,4 +1144,137 @@ theorem badAuthFgAnyLatchedMono_mono_pqxdhAuthFgLatchedImpl1Key
       (List.Sublist.refl _) hRo (List.Sublist.refl _)
       (by dsimp only; unfold Setup.N_sess_tot; omega)
       (fun _ => rfl) (fun _ hQ => nomatch hQ) hBad
+
+theorem badAuthFgDh3AnyMono_mono_pqxdhAuthAdvLatchedStageImpl1Key
+    {S : Setup} (stage : AuthHybridStage) (P : Primitives)
+    (maxRo : ℕ) (q : AuthQuery S) (s3 : AuthAdvLatchedState S)
+    (hKS : ValidAuthKeyStoresFull S P s3.hyb.base)
+    (hRo : s3.adv.advRoLog.length + authRoStepInc q ≤ maxRo)
+    (hRecv : s3.adv.respRecs.length + authRecvStepInc q ≤ S.N_recv_tot)
+    (hBad : badAuthFgDh3AnyMono P maxRo s3.toFg = true)
+    (y : AuthResponse × AuthAdvLatchedState S)
+    (hy : y ∈ support ((pqxdhAuthAdvLatchedStageImpl1Key stage S P q).run s3)) :
+    badAuthFgDh3AnyMono P maxRo y.2.toFg = true := by
+  have hh := mem_support_hyb_of_mem_support_pqxdhAuthAdvLatchedStageImpl1Key stage P q s3 hy
+  have hyAdv := mem_support_adv_of_mem_support_pqxdhAuthAdvLatchedStageImpl1Key stage P q s3 y hy
+  have hKS' : ValidAuthKeyStoresFull S P y.2.toFg.base :=
+    validAuthKeyStoresFull_pqxdhAuthHybridKoskImpl1Key stage true true P q s3.hyb hKS hh
+  have hSub : AuthBaseTraceSub s3.toFg.base y.2.toFg.base :=
+    (authHybridTraceSub_pqxdhAuthHybridKoskImpl1Key stage true true P q s3.hyb hh).base_sub
+  have hRoLen : y.2.toFg.advRoLog.length ≤ maxRo := by
+    change y.2.adv.advRoLog.length ≤ maxRo
+    rwa [advRoLog_length_pqxdhAuthAdvLatchedStageImpl1Key stage P q s3 y hy]
+  have hRecvLen : y.2.toFg.respRecs.length ≤ S.N_sess_tot := by
+    change y.2.adv.respRecs.length ≤ S.N_sess_tot
+    rw [respRecs_length_pqxdhAuthAdvLatchedStageImpl1Key stage P q s3 y hy]
+    unfold Setup.N_sess_tot; omega
+  have hSubLists :
+      s3.toFg.advRoLog.Sublist y.2.toFg.advRoLog ∧
+      s3.toFg.respRecs.Sublist y.2.toFg.respRecs := by
+    change s3.adv.advRoLog.Sublist y.2.adv.advRoLog ∧ s3.adv.respRecs.Sublist y.2.adv.respRecs
+    unfold pqxdhAuthAdvStageImpl1Key at hyAdv
+    cases q <;> (
+      simp only [StateT.run_mk, MonadAttach.mem_support_bind, support_pure,
+        Set.mem_singleton_iff] at hyAdv
+      rcases hyAdv with ⟨⟨_, _⟩, _, hEq⟩
+      rw [(Prod.mk.inj hEq).2]; exact ⟨by simp, by (try split_ifs) <;> simp⟩)
+  unfold badAuthFgDh3AnyMono at hBad ⊢
+  rcases List.any_eq_true.mp hBad with ⟨sIdx, hsRange, hB⟩
+  rcases List.any_eq_true.mp hB with ⟨bIdx, hbRange, hAt⟩
+  refine List.any_eq_true.mpr ⟨sIdx, hsRange, List.any_eq_true.mpr ⟨bIdx, hbRange, ?_⟩⟩
+  exact badAuthFgDh3AtMono_of_traceSub P maxRo sIdx bIdx hKS hKS' hSub
+    hSubLists.1 hRoLen hSubLists.2 hRecvLen hAt
+
+theorem badAuthFgDh3AnyMono_mono_advLatched_g3_1Key
+    {S : Setup} (P : Primitives) (maxRo : ℕ)
+    (q : AuthQuery S) (s3 : AuthAdvLatchedState S) (hRunInv : ValidAuthHybridRunInv S P s3.hyb)
+    (hRo : s3.adv.advRoLog.length + authRoStepInc q ≤ maxRo)
+    (hRecv : s3.adv.respRecs.length + authRecvStepInc q ≤ S.N_recv_tot)
+    (hBad : badAuthFgDh3AnyMono P maxRo s3.toFg = true)
+    (y : AuthResponse × AuthAdvLatchedState S)
+    (hy : y ∈ support ((pqxdhAuthAdvLatchedStageImpl1Key .g3 S P q).run s3)) :
+    badAuthFgDh3AnyMono P maxRo y.2.toFg = true :=
+  badAuthFgDh3AnyMono_mono_pqxdhAuthAdvLatchedStageImpl1Key .g3 P maxRo q s3
+    hRunInv.1 hRo hRecv hBad y hy
+
+theorem badAuthFgDh3AnyMono_mono_pqxdhAuthFgLatchedImpl1Key
+    {S : Setup} (P : Primitives) (maxRo : ℕ)
+    (q : AuthQuery S) (hst : AuthFgCutoffState S) (hKS : ValidAuthKeyStoresFull S P hst.base)
+    (hRo : hst.advRoLog.length + authRoStepInc q ≤ maxRo)
+    (hRecv : hst.respRecs.length + authRecvStepInc q ≤ S.N_recv_tot)
+    (hBad : badAuthFgDh3AnyMono P maxRo hst = true) (y : AuthResponse × AuthFgCutoffState S)
+    (hy : y ∈ support ((pqxdhAuthFgLatchedImpl1Key S P q).run hst)) :
+    badAuthFgDh3AnyMono P maxRo y.2 = true := by
+  have hStep : ∀ (h' : AuthHybridState S) (resp : AuthResponse),
+      (resp, h') ∈ support ((pqxdhAuthHybridKoskImpl1Key .g3 true false S P q).run (mkG3Hybrid hst.base)) →
+      h'.base = y.2.base →
+      hst.advRoLog.Sublist y.2.advRoLog → y.2.advRoLog.length ≤ maxRo →
+      hst.respRecs.Sublist y.2.respRecs → y.2.respRecs.length ≤ S.N_sess_tot →
+      badAuthFgDh3AnyMono P maxRo y.2 = true := by
+    intro h' resp hh hBase' hRoSub hRoLen hRespSub hRespLen
+    have hKS' : ValidAuthKeyStoresFull S P y.2.base :=
+      hBase' ▸ validAuthKeyStoresFull_pqxdhAuthHybridKoskImpl1Key .g3 true false P q
+        (mkG3Hybrid hst.base) hKS hh
+    have hSub : AuthBaseTraceSub hst.base y.2.base := by
+      rw [← hBase']
+      exact (authHybridTraceSub_pqxdhAuthHybridKoskImpl1Key .g3 true false P q
+        (mkG3Hybrid hst.base) hh).base_sub
+    unfold badAuthFgDh3AnyMono at hBad ⊢
+    rcases List.any_eq_true.mp hBad with ⟨sIdx, hsRange, hB⟩
+    rcases List.any_eq_true.mp hB with ⟨bIdx, hbRange, hAt⟩
+    refine List.any_eq_true.mpr ⟨sIdx, hsRange, List.any_eq_true.mpr ⟨bIdx, hbRange, ?_⟩⟩
+    exact badAuthFgDh3AtMono_of_traceSub P maxRo sIdx bIdx hKS hKS' hSub
+      hRoSub hRoLen hRespSub hRespLen hAt
+  cases q with
+  | initPrin u =>
+    rw [pqxdhAuthFgLatchedImpl1Key_initPrin_run_eq] at hy
+    dsimp only [authRoStepInc, authRecvStepInc, Nat.add_zero] at hRo hRecv
+    simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
+    rcases hy with ⟨⟨resp, h'⟩, hh, rfl⟩
+    exact hStep h' resp hh rfl (List.Sublist.refl _) hRo (List.Sublist.refl _)
+      (by dsimp only; unfold Setup.N_sess_tot; omega)
+  | corruptIK u =>
+    dsimp only [authRoStepInc, authRecvStepInc, Nat.add_zero] at hRo hRecv
+    simp only [pqxdhAuthFgLatchedImpl1Key, pqxdhAuthFgLatchedImpl] at hy
+    simp only [StateT.run_mk, MonadAttach.mem_support_bind, support_pure,
+      Set.mem_singleton_iff] at hy
+    rcases hy with ⟨⟨resp, h'⟩, hh, rfl⟩
+    exact hStep h' resp hh rfl (List.Sublist.refl _) hRo (List.Sublist.refl _)
+      (by dsimp only; unfold Setup.N_sess_tot; omega)
+  | roQuery secrets =>
+    dsimp only [authRoStepInc, authRecvStepInc, Nat.add_zero] at hRo hRecv
+    simp only [pqxdhAuthFgLatchedImpl1Key, pqxdhAuthFgLatchedImpl, pqxdhAuthFgImpl] at hy
+    simp only [StateT.run_mk, MonadAttach.mem_support_bind, support_pure,
+      Set.mem_singleton_iff] at hy
+    rcases hy with ⟨⟨resp, h'⟩, hh, rfl⟩
+    exact hStep h' resp hh rfl (List.sublist_cons_self _ _)
+      (by simpa only [List.length_cons] using hRo) (List.Sublist.refl _)
+      (by dsimp only; unfold Setup.N_sess_tot; omega)
+  | recvOPK k j o msg | recvNoOPK k j o msg =>
+    dsimp only [authRoStepInc, authRecvStepInc, Nat.add_zero] at hRo hRecv
+    simp only [pqxdhAuthFgLatchedImpl1Key, pqxdhAuthFgLatchedImpl, pqxdhAuthFgImpl] at hy
+    simp only [StateT.run_mk, MonadAttach.mem_support_bind, support_pure,
+      Set.mem_singleton_iff] at hy
+    rcases hy with ⟨⟨resp, h'⟩, hh, rfl⟩
+    have hSubR : hst.respRecs.Sublist
+        (if (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) = true then
+          { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } :: hst.respRecs
+        else hst.respRecs) := by split_ifs <;> simp
+    have hLenR :
+        (if (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) = true then
+          { bKey := (k.val, j.val), ikAPk := msg.hdr.ikAPk, ekAPk := msg.hdr.ekAPk } :: hst.respRecs
+        else hst.respRecs).length ≤ S.N_sess_tot := by
+      cases hB : (msg.hdr.ikAPk.length == 32 && msg.hdr.ekAPk.length == 32) <;>
+        simp only [hB, Bool.false_eq_true, ↓reduceIte, List.length_cons, Nat.add_zero,
+          Setup.N_sess_tot] at hRecv ⊢ <;> omega
+    exact hStep h' resp hh rfl (List.Sublist.refl _) hRo hSubR hLenR
+  | genSPK _ _ | genOPK _ _ _ | sendOPK _ _ _ _ _ | sendNoOPK _ _ _ _ _
+  | roRootQuery _ _ | revealDhSecrets | registerKey _ =>
+    dsimp only [authRoStepInc, authRecvStepInc, Nat.add_zero] at hRo hRecv
+    simp only [pqxdhAuthFgLatchedImpl1Key, pqxdhAuthFgLatchedImpl, pqxdhAuthFgImpl] at hy
+    simp only [StateT.run_mk, MonadAttach.mem_support_bind, support_pure,
+      Set.mem_singleton_iff] at hy
+    rcases hy with ⟨⟨resp, h'⟩, hh, rfl⟩
+    exact hStep h' resp hh rfl (List.Sublist.refl _) hRo (List.Sublist.refl _)
+      (by dsimp only; unfold Setup.N_sess_tot; omega)
 end Proofs.SignalPqxdh.Security

@@ -33,7 +33,7 @@ namespace LibsignalBinary.Proofs.Cli.MainRunReloc2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac Qp Entails Reaches
   emp ptsTo ptsToU8 ptsToU64 ptsToU128 ptsToUninit
   ptsTo_append ptsTo_split_own ptsTo_agree
@@ -41,7 +41,7 @@ open Carbon (
   sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_assoc sepConj_mono_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
   RustBoxSliceOwn RustVecU8Own
 )
@@ -80,7 +80,7 @@ theorem pull_pure_3r {A B rest : SepProp} {P : Prop} {Q : SepProp}
     (pure_sepConj_elim_left hk)
 
 theorem pure_to_emp (φ : Prop) : (⌜φ⌝ : SepProp) ⊢ emp := by
-  rw [← Carbon.sepConj_emp ⌜φ⌝]
+  rw [← AtomSep.sepConj_emp ⌜φ⌝]
   exact pure_sepConj_elim_left fun _ => Entails.rfl
 
 theorem leBytes128_append64 (hi lo : BitVec 64) :
@@ -99,7 +99,7 @@ theorem leBytes128_append64 (hi lo : BitVec 64) :
 
 theorem word64OfBytesLE_leBytes64_append (w0 : BitVec 64) (rest : List (BitVec 8)) :
     word64OfBytesLE (leBytes64 w0 ++ rest) 0 = w0 := by
-  have hle := Carbon.Pure.leBytes64_word64OfBytesLE (xs := leBytes64 w0 ++ rest) (off := 0)
+  have hle := AtomSep.Pure.leBytes64_word64OfBytesLE (xs := leBytes64 w0 ++ rest) (off := 0)
     (by simp [leBytes64])
   simp only [List.drop_zero] at hle
   have htake : (leBytes64 w0 ++ rest).take 8 = leBytes64 w0 := by
@@ -201,8 +201,8 @@ theorem reaches_vec_unborrow_raw {onExit : ProcessOutcome → Prop} {pc : BitVec
     Reaches onExit pc P post := by
   refine Reaches.mono_pre hperm ?_
   sep_rw [rustVecU8Own_open_slice block hdrPtr (.own Qp.half) bs]
-  rw [Carbon.sepExists_sepConj_left]; apply Reaches.exists_left; intro cap'
-  rw [Carbon.sepExists_sepConj_left]; apply Reaches.exists_left; intro bufPtr'
+  rw [AtomSep.sepExists_sepConj_left]; apply Reaches.exists_left; intro cap'
+  rw [AtomSep.sepExists_sepConj_left]; apply Reaches.exists_left; intro bufPtr'
   rw [sepConj_assoc]; apply Reaches.pure_left; rintro ⟨_, _, _hc'63, _, _, _⟩
   unfold VecHalfWitness
   refine Reaches.assert_pure
@@ -270,7 +270,7 @@ theorem rustBoxSlice_borrow_half (block : BitVec 64 → Nat → SepProp)
         ptsTo (hdrPtr + 8#64) (.own Qp.half) (leBytes64 0#64)) ∗
       (ptsTo hdrPtr (.own Qp.half) (leBytes64 bufPtr) ∗
         ptsTo (hdrPtr + 8#64) (.own Qp.half) (leBytes64 0#64))) ?_
-    exact Carbon.sepConj_mono
+    exact AtomSep.sepConj_mono
       (pure_sepConj_intro_left ⟨hhdr, by decide, hne, by omega⟩ (by sep_cancel))
       (pure_sepConj_intro_left ⟨hhdr, by decide, hne, by omega⟩ (by sep_cancel))
   · simp only [hl0, own_half_ne_full, ↓reduceIte, ptsTo_half_split bufPtr bs]
@@ -281,7 +281,7 @@ theorem rustBoxSlice_borrow_half (block : BitVec 64 → Nat → SepProp)
       (ptsTo hdrPtr (.own Qp.half) (leBytes64 bufPtr) ∗
         ptsTo (hdrPtr + 8#64) (.own Qp.half) (leBytes64 (BitVec.ofNat 64 bs.length)) ∗
         ptsTo bufPtr (.own Qp.half) bs ∗ block bufPtr bs.length)) ?_
-    exact Carbon.sepConj_mono
+    exact AtomSep.sepConj_mono
       (pure_sepConj_intro_left ⟨hhdr, hl63, hne, hbnd⟩ (by sep_cancel))
       (pure_sepConj_intro_left ⟨hhdr, hl63, hne, hbnd⟩ (by sep_cancel))
 
@@ -294,7 +294,7 @@ theorem reaches_boxSlice_unborrow_raw {onExit : ProcessOutcome → Prop} {pc : B
     Reaches onExit pc P post := by
   refine Reaches.mono_pre hperm ?_
   unfold RustBoxSliceOwn BoxSliceHalfWitness
-  rw [Carbon.sepExists_sepConj_left, Carbon.sepExists_sepConj_left]
+  rw [AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_left]
   apply Reaches.exists_left; intro bufPtr'
   refine Reaches.assert_pure
     (φ := hdrPtr.toNat + 16 ≤ 2 ^ 64 ∧ bs.length < 2 ^ 63 ∧
@@ -353,15 +353,15 @@ theorem cliAddr_open_me (block : BitVec 64 → Nat → SepProp)
   apply sepExists_elim; intro pad7
   apply pure_sepConj_elim_left; intro ⟨hp32, hpad7⟩
   sep_rw [rustVecU8Own_open_slice block ptr .full lName]
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro lCap
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro lPtr
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro lCap
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro lPtr
   rw [sepConj_assoc]; apply pure_sepConj_elim_left
   rintro ⟨_, hle, hc63, hne, hbnd, _⟩
   let bs16 := leBytes64 (BitVec.ofNat 64 lName.length) ++ (lDev :: pad7)
   have hbs16 : bs16.length = 16 := by simp [bs16, leBytes64, hpad7]
   let qTail := word128OfBytesLE bs16 0
   have hq : leBytes128 qTail = bs16 := by
-    rw [Carbon.Pure.leBytes128_word128OfBytesLE (xs := bs16) (off := 0) (by omega)]
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (xs := bs16) (off := 0) (by omega)]
     simp only [List.drop_zero]
     exact List.take_of_length_le (by omega)
   have hjoin16 : (ptsToU64 (ptr + 16#64) .full (BitVec.ofNat 64 lName.length) ∗
@@ -369,7 +369,7 @@ theorem cliAddr_open_me (block : BitVec 64 → Nat → SepProp)
       ptsToU128 (ptr + 16#64) .full qTail := by
     dsimp only [ptsToU64, ptsToU8, ptsToU128]; rw [hq]; symm
     rw [ptsTo_append (addr := ptr + 16#64) (by simp [leBytes64, hpad7])]
-    simp only [Carbon.length_leBytes64, BitVec.add_assoc, BitVec.reduceAdd]
+    simp only [AtomSep.length_leBytes64, BitVec.add_assoc, BitVec.reduceAdd]
     have h8 := ptsTo_append (addr := ptr + 24#64) (dq := .full) (bs1 := [lDev]) (bs2 := pad7)
       (by simp [hpad7])
     simp only [List.singleton_append, List.length_cons, List.length_nil, Nat.reduceAdd,
@@ -407,7 +407,7 @@ theorem cliAddr_borrow_half (block : BitVec 64 → Nat → SepProp)
         ptsToU8 (ptr + 24#64) .full lDev ∗ ptsTo (ptr + 25#64) .full pad7) := by
     dsimp only [ptsToU128, ptsToU64, ptsToU8]; rw [hq]
     rw [ptsTo_append (addr := ptr + 16#64) (by simp [leBytes64, hpad7])]
-    simp only [Carbon.length_leBytes64, BitVec.add_assoc, BitVec.reduceAdd]
+    simp only [AtomSep.length_leBytes64, BitVec.add_assoc, BitVec.reduceAdd]
     have h8 := ptsTo_append (addr := ptr + 24#64) (dq := .full) (bs1 := [lDev]) (bs2 := pad7)
       (by simp [hpad7])
     simp only [List.singleton_append, List.length_cons, List.length_nil, Nat.reduceAdd,
@@ -429,7 +429,7 @@ theorem cliAddr_borrow_half (block : BitVec 64 → Nat → SepProp)
     (VecHalfWitness block ptr lCap lPtr lName ∗
       ptsTo (ptr + 24#64) (.own Qp.half) [lDev] ∗
       ptsTo (ptr + 25#64) (.own Qp.half) pad7)) ?_
-  exact Carbon.sepConj_mono
+  exact AtomSep.sepConj_mono
     (pure_sepConj_intro_left ⟨hp32, hpad7⟩ (by sep_cancel))
     (pure_sepConj_intro_left hpad7 (by sep_cancel))
 
@@ -443,7 +443,7 @@ theorem reaches_cliAddr_unborrow_raw {onExit : ProcessOutcome → Prop} {pc : Bi
     Reaches onExit pc P post := by
   refine Reaches.mono_pre hperm ?_
   unfold CliAddressOwn CliAddrHalfWitness
-  rw [Carbon.sepExists_sepConj_left, Carbon.sepExists_sepConj_left]
+  rw [AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_left]
   apply Reaches.exists_left; intro pad7'
   refine Reaches.assert_pure (φ := pad7'.length = 7 ∧ pad7.length = 7) (by sep_cancel; omega) ?_
   rintro ⟨hpad7', hpad7⟩
@@ -509,9 +509,9 @@ theorem cliAddr_reattach_qpair (block : BitVec 64 → Nat → SepProp)
       CliAddrDetached block name dev q0 q1) ⊢
       CliAddressOwn block dst .full name dev := by
   unfold CliAddrDetached
-  rw [Carbon.sepExists_sepConj_right, Carbon.sepExists_sepConj_right]; apply sepExists_elim; intro cap
-  rw [Carbon.sepExists_sepConj_right, Carbon.sepExists_sepConj_right]; apply sepExists_elim; intro bufPtr
-  rw [Carbon.sepExists_sepConj_right, Carbon.sepExists_sepConj_right]; apply sepExists_elim; intro pad7
+  rw [AtomSep.sepExists_sepConj_right, AtomSep.sepExists_sepConj_right]; apply sepExists_elim; intro cap
+  rw [AtomSep.sepExists_sepConj_right, AtomSep.sepExists_sepConj_right]; apply sepExists_elim; intro bufPtr
+  rw [AtomSep.sepExists_sepConj_right, AtomSep.sepExists_sepConj_right]; apply sepExists_elim; intro pad7
   apply pull_pure_3r; rintro ⟨hpad7, hle, hc63, hne, hbnd, hq0, hq1⟩
   have hs0 : ptsToU128 dst .full q0 =
       (ptsToU64 dst .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (dst + 8#64) .full bufPtr) := by
@@ -521,7 +521,7 @@ theorem cliAddr_reattach_qpair (block : BitVec 64 → Nat → SepProp)
         ptsToU8 (dst + 24#64) .full dev ∗ ptsTo (dst + 25#64) .full pad7) := by
     dsimp only [ptsToU128, ptsToU64, ptsToU8]; rw [hq1]
     rw [ptsTo_append (addr := dst + 16#64) (by simp [leBytes64, hpad7])]
-    simp only [Carbon.length_leBytes64, BitVec.add_assoc, BitVec.reduceAdd]
+    simp only [AtomSep.length_leBytes64, BitVec.add_assoc, BitVec.reduceAdd]
     have h8 := ptsTo_append (addr := dst + 24#64) (dq := .full) (bs1 := [dev]) (bs2 := pad7)
       (by simp [hpad7])
     simp only [List.singleton_append, List.length_cons, List.length_nil, Nat.reduceAdd,
@@ -547,10 +547,10 @@ theorem reaches_open_cliAddr_raw {onExit : ProcessOutcome → Prop} {pc : BitVec
     Reaches onExit pc P post := by
   refine Reaches.mono_pre (Entails.trans hperm
     (sepConj_mono_left R (cliAddr_open_me block ptr name dev))) ?_
-  rw [Carbon.sepExists_sepConj_left]; apply Reaches.exists_left; intro pCap
-  rw [Carbon.sepExists_sepConj_left]; apply Reaches.exists_left; intro pPtr
-  rw [Carbon.sepExists_sepConj_left]; apply Reaches.exists_left; intro _qTail
-  rw [Carbon.sepExists_sepConj_left]; apply Reaches.exists_left; intro _pad7
+  rw [AtomSep.sepExists_sepConj_left]; apply Reaches.exists_left; intro pCap
+  rw [AtomSep.sepExists_sepConj_left]; apply Reaches.exists_left; intro pPtr
+  rw [AtomSep.sepExists_sepConj_left]; apply Reaches.exists_left; intro _qTail
+  rw [AtomSep.sepExists_sepConj_left]; apply Reaches.exists_left; intro _pad7
   rw [sepConj_assoc]; apply Reaches.pure_left
   rintro ⟨_, _, hle, hc63, hne, hbnd, _⟩
   refine reaches_forget_ptsTo (ptr + 16#64) 16

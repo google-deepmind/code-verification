@@ -29,6 +29,7 @@ public import Computational.Tests.Docs.RootKdf
 public import Computational.Tests.Docs.Tutorial
 public import Computational.Tests.Guards.Clause2SharedRoDomainSepGuard
 public import Computational.Tests.Guards.CliPqAllocPremiseGuard
+public import Computational.Tests.Guards.ConcreteBenchmark
 public import Computational.Tests.Guards.ConcreteX25519OldToNew
 public import Computational.Tests.Guards.GenericGameGuard
 public import Computational.Tests.Guards.HeadlineAtomicOpsGuard
@@ -40,6 +41,7 @@ public import Computational.Tests.Guards.MacSupCapsGuard
 public import Computational.Tests.Guards.MultiSessionDriverBugsGuard
 public import Computational.Tests.Guards.NoOpkCorruptGuard
 public import Computational.Tests.Guards.PqxdhKemLengthGuards
+public import Computational.Tests.Guards.ReadableHeadlines
 public import Computational.Tests.Guards.ReductionDslSizeGuard
 public import Computational.Tests.Guards.SessionCliGuards
 public import Computational.Tests.Guards.SizeBudgetGuard
@@ -48,6 +50,7 @@ public import Computational.Tests.Guards.TimeBudgetGuard
 public import Computational.Tests.Guards.X25519PtSamplerGuard
 public import Computational.Tests.NonVacuity.FirstMessageRoundtrip
 public import Computational.Tests.NonVacuity.KeyInd1KeyRoNonVac
+public import Computational.Tests.NonVacuity.KeyIndUnboundedAttack
 public import Computational.Tests.NonVacuity.ModelPrimsWitness255
 public import Computational.Tests.NonVacuity.ModelPrimsWitnessReal
 public import Computational.Tests.NonVacuity.ModelTest
@@ -58,6 +61,7 @@ public import Computational.Tests.NonVacuity.PrimeOrderX25519Satisfiable
 public import Computational.Tests.NonVacuity.RunLocalFitsNonVac
 public import Computational.Tests.NonVacuity.SpqrOffCorr
 public import Computational.Tests.NonVacuity.X25519ModelTest
+public import Computational.Tests.Sanity.BenchmarkWellBehaved
 public import Computational.Tests.Sanity.InOrder
 public import Computational.Tests.Sanity.LibsignalCorrNoInjSanity
 public import Computational.Tests.Sanity.LibsignalGameSanity
@@ -71,6 +75,7 @@ public import Computational.Tests.Sanity.UnrestrictedEq
 public import Computational.Tests.Sanity.Window
 public import Computational.Tests.Session.RootKdfTest
 public import Computational.Tests.SignalPqxdh.SignalPqxdh
+public import Computational.Tests.TacticsTest
 public import Computational.Tests.XeddsaRomNonVac
 public import LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Vectors
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.MlKemKat

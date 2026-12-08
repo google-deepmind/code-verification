@@ -47,8 +47,7 @@ returning `b` unchanged outside the image of `recordBytes`. -/
   | none => b
 
 /-- Record table with every record's previous sessions dropped. -/
-@[expose] def pureStripPrev (records : Participant → Option HwBytes) :
-    Participant → Option HwBytes :=
+@[expose] def pureStripPrev (records : Participant → Option HwBytes) : Participant → Option HwBytes :=
   fun p => (records p).map pureStripBytes
 
 theorem pureStripBytes_recordBytes (rr : RecordRec) :
@@ -64,15 +63,13 @@ theorem pureStripBytes_of_not_mem {b : HwBytes} (h : ¬ ∃ rr : RecordRec, b = 
 
 open Classical in
 /-- `pureStripBytes` agrees pointwise with the `Classical.choose` definition. -/
-theorem pureStripBytes_eq_classical (b : HwBytes) :
-    pureStripBytes b =
+theorem pureStripBytes_eq_classical (b : HwBytes) : pureStripBytes b =
       if h : ∃ rr : RecordRec, b = recordBytes rr then
         recordBytes { Classical.choose h with previous := [] }
       else b := by
   split
   · next h =>
-    calc pureStripBytes b
-        = pureStripBytes (recordBytes (Classical.choose h)) := congrArg _ (Classical.choose_spec h)
+    calc pureStripBytes b = pureStripBytes (recordBytes (Classical.choose h)) := congrArg _ (Classical.choose_spec h)
       _ = _ := pureStripBytes_recordBytes _
   · next h => exact pureStripBytes_of_not_mem h
 
@@ -84,8 +81,7 @@ theorem pureStripBytes_of_prev_nil {rr : RecordRec} (h : rr.previous = []) :
   subst h
   rfl
 
-theorem pureStripBytes_of_singleSession {b : HwBytes} (h : SingleSession b) :
-    pureStripBytes b = b := by
+theorem pureStripBytes_of_singleSession {b : HwBytes} (h : SingleSession b) : pureStripBytes b = b := by
   obtain ⟨rr, rfl, hp⟩ := h
   exact pureStripBytes_of_prev_nil hp
 
@@ -122,8 +118,7 @@ theorem leakableSecret_pureStripPrev_iff (r : ProtocolSetup) (records : Particip
   rw [recKey_pureStripPrev_iff]
 
 theorem leakEvs_pureStripPrev {r : ProtocolSetup} {records : Participant → Option HwBytes} {used : Bool}
-    {evs : List MachineEvent}
-    (hevs : ∀ e ∈ evs, ∃ k, LeakableSecret r records used k ∧ e = .leak k) :
+    {evs : List MachineEvent} (hevs : ∀ e ∈ evs, ∃ k, LeakableSecret r records used k ∧ e = .leak k) :
     ∀ e ∈ evs, ∃ k, LeakableSecret r (pureStripPrev records) used k ∧ e = .leak k := by
   intro e he
   obtain ⟨k, hk, rfl⟩ := hevs e he
@@ -135,8 +130,7 @@ theorem singleSession_of_pureCRecRel {interp : ExternInterpretation}
   rcases h with hinv | ⟨-, hpnd⟩
   · obtain ⟨_, rec, _, _, hb, _, _, hsr, _⟩ := hinv p b (by simp)
     exact ⟨rec, hb, hsr.1⟩
-  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _,
-      _, _, _, _, _, _, _, _, _,
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
       _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
       recR, hb, hsr, _⟩ := hpnd
     exact ⟨recR, hb, hsr.1⟩
@@ -162,11 +156,9 @@ private theorem trInv_one_of_pureCRecRel {interp : ExternInterpretation}
     simp only [↓reduceIte, Option.some.injEq] at hqc
     subst hqc
     rcases hrec with hinv | ⟨rfl, hpnd⟩
-    · obtain ⟨_, rec, st, stateIdx, hb, hget, hcur, hsr, hsk, _, hks, hnd⟩ :=
-        hinv q b (by simp)
+    · obtain ⟨_, rec, st, stateIdx, hb, hget, hcur, hsr, hsk, _, hks, hnd⟩ := hinv q b (by simp)
       exact ⟨hp, rec, st, stateIdx, hb, hget, hcur, hsr, hsk, fun _ => hZ _ _, hks, hnd⟩
-    · obtain ⟨_, _, _, _, _, st, stateIdx, _, _, _, _,
-        _, _, _, hget, hcur, _, _, _, _,
+    · obtain ⟨_, _, _, _, _, st, stateIdx, _, _, _, _, _, _, _, hget, hcur, _, _, _, _,
         _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
         recR, hb, hsr, hks, hmk, hnd⟩ := hpnd
       refine ⟨hp, recR, st, stateIdx, hb, hget, hcur, hsr, ?_, fun _ => hZ _ _, hks, hnd, ?_, ?_⟩
@@ -178,8 +170,7 @@ private theorem trInv_one_of_pureCRecRel {interp : ExternInterpretation}
 /-- `TR.PureTRRecordStateInv` of `pureStripPrev records` at any slot set whose `canon` always holds. -/
 theorem trRecordStateInv_pureStripPrev {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {Z : TR.PureTRSlots} (hZ : ∀ q c, Z.canon q c) {g : Ghost}
-    {ms : List Move} {records : Participant → Option HwBytes}
-    (hrecs : ∀ p b, records p = some b →
+    {ms : List Move} {records : Participant → Option HwBytes} (hrecs : ∀ p b, records p = some b →
       (p = r.alice ∨ p = r.bob) ∧ b ≠ [] ∧ PureCRecRelH interp r S g ms p b) :
     TR.PureTRRecordStateInv interp r S Z g ms (pureStripPrev records) := by
   intro p c hpc
@@ -209,12 +200,10 @@ private def sampleSessionRec : SessionRec :=
     pqRatchetState := [42#8, 99#8] }
 
 -- `with_unfolding_all` unseals `WireFormat.paddedVarint` (`termination_by`) so `rfl` reduces to `@Eq.refl`.
-example : Symbolic.Swarm.CREF.pqStateOf
-    (recordBytes { current := sampleSessionRec, previous := [[10#8, 11#8]] }) =
+example : Symbolic.Swarm.CREF.pqStateOf (recordBytes { current := sampleSessionRec, previous := [[10#8, 11#8]] }) =
     [42#8, 99#8] := by with_unfolding_all rfl
 
-example : pureStripBytes
-    (recordBytes { current := sampleSessionRec, previous := [[10#8, 11#8]] }) =
+example : pureStripBytes (recordBytes { current := sampleSessionRec, previous := [[10#8, 11#8]] }) =
     recordBytes { current := sampleSessionRec, previous := [] } := by with_unfolding_all rfl
 
 end ConstructiveEvalSanityCheck

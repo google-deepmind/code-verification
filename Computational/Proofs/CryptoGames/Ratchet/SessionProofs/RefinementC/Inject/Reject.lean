@@ -40,12 +40,11 @@ variable {Pt PQ PQC : Type} [Zero Pt] [DecidableEq Pt] [SampleableType Pt] [Inha
   [SampleableType PQC] {ℓ : ℕ}
 
 /-- Closes an `inject` query when the outer guard fails, returning `none` with unchanged state on both sides. -/
-theorem closeByStateC_inject_guard_fail {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop)
+theorem closeByStateCK_inject_guard_fail (P : Params PQ PQC) (Inv : ℕ → PQ → Prop)
     (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep q r : ℕ) (δ : ℝ≥0∞)
-    (post : α → Bool) (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (idOf : Party → IdentityKey) (lam : Pt) (qep q r : ℕ) (δ : ℝ≥0∞) (Q : Party) (w : List (BitVec 8))
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -57,11 +56,9 @@ theorem closeByStateC_inject_guard_fail {α : Type} (P : Params PQ PQC) (Inv : �
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inr (Q, w))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inr (Q, w))) E
       s_R sC s_fig8 false ec winBefore := by
   have hmeta := hinv.hsim.hmeta
   have hguard_R : (s_R.win || (s_R.inTransit Q.other w).isSome || !(s_R.safeInj 3) ||
@@ -92,20 +89,19 @@ theorem closeByStateC_inject_guard_fail {α : Type} (P : Params PQ PQC) (Inv : �
       (simRecvStops_eq_false_of P ℓ Dh encPt encT decT idOf lam qep k Q w false (sC.base, s_fig8)
         (by rw [hres k]; exact hmeta.hstop))
       _ hresC rfl
-  exact closeByStateC_inr_same_amb_pure P ℓ Dh encPt encT decT idOf lam qep q δ post
-    (.inl (.inr (Q, w))) cont s_R s_R sC sC s_fig8 s_fig8 false false ec ec winBefore none
+  exact closeByStateCK_inr_same_amb_pure P ℓ Dh encPt encT decT idOf lam qep q δ
+    (.inl (.inr (Q, w))) E s_R s_R sC sC s_fig8 s_fig8 false false ec ec winBefore none
     (stepR_inject_configD0_eq_configR1OnCurve P ℓ encPt lam (ratchetKeyAdmissible P.codec decT encT) qep Q w s_R (Or.inl hguard_R))
     hstepR (hstep none) (fun idx _ => hstep (some idx)) rfl le_rfl
     (ih none s_R sC s_fig8 false ec winBefore epExp (hinv.mono_r (Nat.sub_le r 1)))
 
-theorem closeByStateC_inject_reject_of_step {α : Type} (P : Params PQ PQC)
+theorem closeByStateCK_inject_reject_of_step (P : Params PQ PQC)
     (Inv : ℕ → PQ → Prop)
     (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep q r : ℕ) (δ : ℝ≥0∞)
-    (post : α → Bool) (x₀ : BitVec 256)
+    (idOf : Party → IdentityKey) (lam : Pt) (qep q r : ℕ) (δ : ℝ≥0∞) (x₀ : BitVec 256)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
     (s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
@@ -119,11 +115,9 @@ theorem closeByStateC_inject_reject_of_step {α : Type} (P : Params PQ PQC)
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inr (Q, w))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inr (Q, w))) E
       s_R sC s_fig8 false ec winBefore := by
   have hmeta := hinv.hsim.hmeta
   have hguard_R : (s_R.win || (s_R.inTransit Q.other w).isSome || !(s_R.safeInj 3) ||
@@ -140,21 +134,20 @@ theorem closeByStateC_inject_reject_of_step {α : Type} (P : Params PQ PQC)
       unfold libsignalSessionScheme; dsimp only; rw [hrcv rc]; rfl
     unfold injectRPure
     simp only [hguard_R, Bool.false_eq_true, ↓reduceIte, hrcv_R]
-  exact closeByStateC_inr_const_rc_same_amb P ℓ Dh encPt encT decT idOf lam qep q δ post
-    (.inl (.inr (Q, w))) cont s_R s_R sC sC s_fig8 s_fig8 false false ec ec winBefore (some .rejected)
+  exact closeByStateCK_inr_const_rc_same_amb P ℓ Dh encPt encT decT idOf lam qep q δ
+    (.inl (.inr (Q, w))) E s_R s_R sC sC s_fig8 s_fig8 false false ec ec winBefore (some .rejected)
     (stepR_inject_configD0_eq_configR1OnCurve P ℓ encPt lam (ratchetKeyAdmissible P.codec decT encT) qep Q w s_R
       (Or.inr fun rc _ _ _ _ h => by unfold libsignalSessionScheme at h; dsimp only at h; rw [hrcv rc] at h; cases h))
     hstepR (hstep none) (fun idx _ => hstep (some idx)) rfl le_rfl
     (ih (some .rejected) s_R sC s_fig8 false ec winBefore epExp (hinv.mono_r (Nat.sub_le r 1)))
 
 /-- Closes an `inject` query when libsignal rejects for every receive coin and the C receive rejects without modifying state. -/
-theorem closeByStateC_inject_reject_same {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop)
+theorem closeByStateCK_inject_reject_same (P : Params PQ PQC) (Inv : ℕ → PQ → Prop)
     (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep q r : ℕ) (δ : ℝ≥0∞)
-    (post : α → Bool) (x₀ : BitVec 256)
+    (idOf : Party → IdentityKey) (lam : Pt) (qep q r : ℕ) (δ : ℝ≥0∞) (x₀ : BitVec 256)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
     (s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
@@ -171,11 +164,9 @@ theorem closeByStateC_inject_reject_same {α : Type} (P : Params PQ PQC) (Inv : 
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inr (Q, w))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inr (Q, w))) E
       s_R sC s_fig8 false ec winBefore := by
   have hmeta := hinv.hsim.hmeta
   have hstep : ∀ k, stepSimCEager P ℓ Dh encPt encT decT idOf lam qep k (.inl (.inr (Q, w)))
@@ -186,16 +177,15 @@ theorem closeByStateC_inject_reject_same {α : Type} (P : Params PQ PQC) (Inv : 
         (by rw [hres k]; exact hmeta.hstop))
       _ hresC rfl
       (evictStopsC_of_res_amb P ℓ Dh encPt encT decT idOf lam qep false k Q w false _ _ hresC rfl)
-  exact closeByStateC_inject_reject_of_step P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀
-    Q w cont s_R sC s_fig8 ec winBefore epExp hinv hguard hrcv hstep ih
+  exact closeByStateCK_inject_reject_of_step P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀
+    Q w E s_R sC s_fig8 ec winBefore epExp hinv hguard hrcv hstep ih
 
-theorem closeByStateC_inject_lt_nine {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop)
+theorem closeByStateCK_inject_lt_nine (P : Params PQ PQC) (Inv : ℕ → PQ → Prop)
     (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep q r : ℕ) (δ : ℝ≥0∞)
-    (post : α → Bool) (x₀ : BitVec 256)
+    (idOf : Party → IdentityKey) (lam : Pt) (qep q r : ℕ) (δ : ℝ≥0∞) (x₀ : BitVec 256)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
     (s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
@@ -207,15 +197,13 @@ theorem closeByStateC_inject_lt_nine {α : Type} (P : Params PQ PQC) (Inv : ℕ 
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inr (Q, w))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inr (Q, w))) E
       s_R sC s_fig8 false ec winBefore := by
   have hmeta := hinv.hsim.hmeta
-  refine closeByStateC_inject_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀ Q w
-    cont s_R sC s_fig8 ec winBefore epExp hinv hguard
+  refine closeByStateCK_inject_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀ Q w
+    E s_R sC s_fig8 ec winBefore epExp hinv hguard
     (fun rc => receive_eq_none_of_parse_fail P (s_R.st Q) w (Or.inl hlen) rc)
     (fun k => by
       unfold simRecvUsesCoin
@@ -228,13 +216,12 @@ theorem closeByStateC_inject_lt_nine {α : Type} (P : Params PQ PQC) (Inv : ℕ 
       simp [hmeta.hstop, hmeta.hwin_mir, hguard, hlen])
     ih
 
-theorem closeByStateC_inject_parse_none {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop)
+theorem closeByStateCK_inject_parse_none (P : Params PQ PQC) (Inv : ℕ → PQ → Prop)
     (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep q r : ℕ) (δ : ℝ≥0∞)
-    (post : α → Bool) (x₀ : BitVec 256)
+    (idOf : Party → IdentityKey) (lam : Pt) (qep q r : ℕ) (δ : ℝ≥0∞) (x₀ : BitVec 256)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
     (s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
@@ -247,15 +234,13 @@ theorem closeByStateC_inject_parse_none {α : Type} (P : Params PQ PQC) (Inv : �
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inr (Q, w))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inr (Q, w))) E
       s_R sC s_fig8 false ec winBefore := by
   have hmeta := hinv.hsim.hmeta
-  refine closeByStateC_inject_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀ Q w
-    cont s_R sC s_fig8 ec winBefore epExp hinv hguard
+  refine closeByStateCK_inject_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀ Q w
+    E s_R sC s_fig8 ec winBefore epExp hinv hguard
     (fun rc => receive_eq_none_of_parse_fail P (s_R.st Q) w (Or.inr hparse) rc)
     (fun k => by
       unfold simRecvUsesCoin
@@ -268,13 +253,12 @@ theorem closeByStateC_inject_parse_none {α : Type} (P : Params PQ PQC) (Inv : �
       simp [hmeta.hstop, hmeta.hwin_mir, hguard, hlen, hparse])
     ih
 
-theorem closeByStateC_inject_addrs_false {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop)
+theorem closeByStateCK_inject_addrs_false (P : Params PQ PQC) (Inv : ℕ → PQ → Prop)
     (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep q r : ℕ) (δ : ℝ≥0∞)
-    (post : α → Bool) (x₀ : BitVec 256)
+    (idOf : Party → IdentityKey) (lam : Pt) (qep q r : ℕ) (δ : ℝ≥0∞) (x₀ : BitVec 256)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
     (s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
@@ -289,18 +273,16 @@ theorem closeByStateC_inject_addrs_false {α : Type} (P : Params PQ PQC) (Inv : 
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inr (Q, w))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inr (Q, w))) E
       s_R sC s_fig8 false ec winBefore := by
   have hmeta := hinv.hsim.hmeta
   have hparty : (s_R.st Q).party = Q := by
     rw [hinv.hsim.hst_R Q]
     exact expectedGhost_party P Dh encPt (encT (Dh.dh x₀ Dh.base)) sC.base Q (s_fig8.st Q) (ec Q)
-  refine closeByStateC_inject_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀ Q w
-    cont s_R sC s_fig8 ec winBefore epExp hinv hguard
+  refine closeByStateCK_inject_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀ Q w
+    E s_R sC s_fig8 ec winBefore epExp hinv hguard
     (fun rc => receive_eq_none_of_addrsOk_false P Q (s_R.st Q) hparty w hlen h body hparse haddrs rc)
     (fun k => by
       unfold simRecvUsesCoin
@@ -313,13 +295,12 @@ theorem closeByStateC_inject_addrs_false {α : Type} (P : Params PQ PQC) (Inv : 
       simp [hmeta.hstop, hmeta.hwin_mir, hguard, hlen, hparse, haddrs])
     ih
 
-theorem closeByStateC_inject_spqr_error {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop)
+theorem closeByStateCK_inject_spqr_error (P : Params PQ PQC) (Inv : ℕ → PQ → Prop)
     (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep q r : ℕ) (δ : ℝ≥0∞)
-    (post : α → Bool) (x₀ : BitVec 256)
+    (idOf : Party → IdentityKey) (lam : Pt) (qep q r : ℕ) (δ : ℝ≥0∞) (x₀ : BitVec 256)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
     (s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
@@ -337,11 +318,9 @@ theorem closeByStateC_inject_spqr_error {α : Type} (P : Params PQ PQC) (Inv : �
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inr (Q, w))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inr (Q, w))) E
       s_R sC s_fig8 false ec winBefore := by
   have hmeta := hinv.hsim.hmeta
   have hparty : (s_R.st Q).party = Q := by
@@ -350,8 +329,8 @@ theorem closeByStateC_inject_spqr_error {α : Type} (P : Params PQ PQC) (Inv : �
   have hpq : (s_R.st Q).session.pqRatchetState = sC.base.pq Q := by
     rw [hinv.hsim.hst_R Q]
     exact expectedGhost_pqRatchetState P Dh encPt (encT (Dh.dh x₀ Dh.base)) sC.base Q (s_fig8.st Q) (ec Q)
-  refine closeByStateC_inject_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀ Q w
-    cont s_R sC s_fig8 ec winBefore epExp hinv hguard
+  refine closeByStateCK_inject_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀ Q w
+    E s_R sC s_fig8 ec winBefore epExp hinv hguard
     (fun rc => receive_eq_none_of_spqr_error P Q (s_R.st Q) hparty w hlen h body hparse e_pq
       (by rw [hpq]; exact hspqr) rc)
     (fun k => by
@@ -366,13 +345,12 @@ theorem closeByStateC_inject_spqr_error {α : Type} (P : Params PQ PQC) (Inv : �
     ih
 
 /-- Closes an `inject` query on which `P.spqr.recvPanics` holds: libsignal aborts and `libsignalToModularSchemeSim` rejects without modifying state. -/
-theorem closeByStateC_inject_spqr_panic {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop)
+theorem closeByStateCK_inject_spqr_panic (P : Params PQ PQC) (Inv : ℕ → PQ → Prop)
     (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep q r : ℕ) (δ : ℝ≥0∞)
-    (post : α → Bool) (x₀ : BitVec 256)
+    (idOf : Party → IdentityKey) (lam : Pt) (qep q r : ℕ) (δ : ℝ≥0∞) (x₀ : BitVec 256)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
     (s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
@@ -388,11 +366,9 @@ theorem closeByStateC_inject_spqr_panic {α : Type} (P : Params PQ PQC) (Inv : �
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inr (Q, w))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inr (Q, w))) E
       s_R sC s_fig8 false ec winBefore := by
   have hmeta := hinv.hsim.hmeta
   have hparty : (s_R.st Q).party = Q := by
@@ -407,8 +383,8 @@ theorem closeByStateC_inject_spqr_panic {α : Type} (P : Params PQ PQC) (Inv : �
       (some .rejected, (sC, s_fig8, false)) := by
     unfold simRecvStepCGen
     simp [hmeta.hstop, hmeta.hwin_mir, hguard, hlen, hparse, haddrs, hpan]
-  exact closeByStateC_inject_reject_of_step P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀
-    Q w cont s_R sC s_fig8 ec winBefore epExp hinv hguard
+  exact closeByStateCK_inject_reject_of_step P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀
+    Q w E s_R sC s_fig8 ec winBefore epExp hinv hguard
     (fun rc => receive_eq_none_of_spqr_panic P Q (s_R.st Q) hparty w hlen h body hparse
       (by rw [hpq]; exact hpan) rc)
     (fun k => stepSimCEager_inject_of_recvPanics P ℓ Dh encPt encT decT idOf lam qep k Q w

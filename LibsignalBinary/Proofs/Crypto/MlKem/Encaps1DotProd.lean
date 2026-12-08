@@ -49,8 +49,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1DotProd
 open Arm64 (Reg leBytes16 leBytes128)
 open Arm64.Obj (pageOf)
 open Arm64.Process (ProcessOutcome)
-open Carbon (MachineRegs SepProp Reaches regsOwn ptsTo ptsToUninit)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (MachineRegs SepProp Reaches regsOwn ptsTo ptsToUninit)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Crypto (libcrux_ml_kem_cst16_off1b0Atom libcrux_ml_kem_cst16_off1c0Atom)
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Defs (
   encapsulate1SerializedAtom zetaAtom Encaps1Placement Encaps1LoadedCtx
@@ -70,7 +70,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1DotProdBase (
   polyAdd16_zero_left zetaTableAt_ne_0x8000 ctx_zeta_quad
   nttMulPreVecs nttMulPostVecs nttMulIterVecs nttMulIterVecs_eq_polyVec128 simdAdd8h_polyVec128)
 
-private theorem polySlots128_def (b : BitVec 64) (dq : Carbon.Dfrac) (v : Fin 32 → BitVec 128) :
+private theorem polySlots128_def (b : BitVec 64) (dq : AtomSep.Dfrac) (v : Fin 32 → BitVec 128) :
     polySlots128 b dq v = vecSlotsFrom b dq v 0 0 32 := rfl
 private theorem reaches_of_entails {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P P' : SepProp} {post : BitVec 64 → SepProp} (hr : Reaches onExit pc P' post) (h : P ⊢ P') :
@@ -79,7 +79,7 @@ private theorem neonPolyNttMul16_size (a b : Poly16) : (neonPolyNttMul16 a b).si
   rw [neonPolyNttMul16, Array.size_ofFn]
 private def p4DotPl (pl : LinkPlacement) : LinkPlacement :=
   Ntt768SimdBase.shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x5ca8#64)
-private def p4DotSub : Carbon.ObjLink.CodeAtom := Ntt768SimdBase.subAtom 3 p4DotBytes
+private def p4DotSub : AtomSep.ObjLink.CodeAtom := Ntt768SimdBase.subAtom 3 p4DotBytes
 private theorem p4DotPl_eq (pl : LinkPlacement) :
     p4DotPl pl = Ntt768SimdBase.shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x5ca8#64) := rfl
 private theorem p4DotSub_eq : p4DotSub = Ntt768SimdBase.subAtom 3 p4DotBytes := rfl
@@ -91,8 +91,8 @@ private theorem hpc_6010_eq (pl : LinkPlacement) :
   dsimp only [p4DotPl, p4DotSub, Ntt768SimdBase.shiftPl, Ntt768SimdBase.subAtom]; bv_omega
 private theorem dup_ctx_p4Dot (pl : LinkPlacement) :
     Encaps1LoadedCtx pl ⊢ Encaps1LoadedCtx pl ∗ CodeAtomLoaded p4DotSub (p4DotPl pl) := dup_ctx_roData (ctx_p4Dot pl)
-private def pSlot (b : BitVec 64) (dq : Carbon.Dfrac) (v : Fin 32 → BitVec 128) : SepProp := polySlots128 b dq v
-private theorem pSlot_eq (b : BitVec 64) (dq : Carbon.Dfrac) (v : Fin 32 → BitVec 128) : pSlot b dq v = polySlots128 b dq v := rfl
+private def pSlot (b : BitVec 64) (dq : AtomSep.Dfrac) (v : Fin 32 → BitVec 128) : SepProp := polySlots128 b dq v
+private theorem pSlot_eq (b : BitVec 64) (dq : AtomSep.Dfrac) (v : Fin 32 → BitVec 128) : pSlot b dq v = polySlots128 b dq v := rfl
 private def mulPoly (a b : Poly16) : Poly16 := neonPolyNttMul16 a b
 private theorem mulPoly_eq (a b : Poly16) : mulPoly a b = neonPolyNttMul16 a b := rfl
 private def addPoly (a b : Poly16) : Poly16 := polyAdd16 a b
@@ -101,8 +101,8 @@ private def rOwn (rb : MachineRegs) : SepProp := regsOwn rb
 private theorem rOwn_eq (rb : MachineRegs) : rOwn rb = regsOwn rb := rfl
 private def pUninit (b : BitVec 64) (n : Nat) : SepProp := ptsToUninit b n
 private theorem pUninit_eq (b : BitVec 64) (n : Nat) : pUninit b n = ptsToUninit b n := rfl
-private def cLoaded (a : Carbon.ObjLink.CodeAtom) (pl : LinkPlacement) : SepProp := CodeAtomLoaded a pl
-private theorem cLoaded_eq (a : Carbon.ObjLink.CodeAtom) (pl : LinkPlacement) : cLoaded a pl = CodeAtomLoaded a pl := rfl
+private def cLoaded (a : AtomSep.ObjLink.CodeAtom) (pl : LinkPlacement) : SepProp := CodeAtomLoaded a pl
+private theorem cLoaded_eq (a : AtomSep.ObjLink.CodeAtom) (pl : LinkPlacement) : cLoaded a pl = CodeAtomLoaded a pl := rfl
 attribute [local irreducible] Encaps1LoadedCtx rOwn pUninit cLoaded pSlot p4DotPl p4DotSub mulPoly addPoly
   PolyVec128 neonPolyNttMul16 polyAdd16 zeroPoly16 Array.ofFn
 
@@ -150,7 +150,7 @@ private theorem step_ntt_mul_pre {onExit : ProcessOutcome → Prop}
       rb1.x3 = (sp + 0x10d0#64) + BitVec.ofNat 64 (32 * m) →
       rb1.x15 = pl.atomAddr zetaAtom.id + BitVec.ofNat 64 (134 + 8 * (m + 1)) →
       rb1.x22 = BitVec.ofNat 64 (32 * m) + 32#64 →
-      rb1.pstate = Carbon.subPState (BitVec.ofNat 64 (32 * m) + 32#64) 512#64 →
+      rb1.pstate = AtomSep.subPState (BitVec.ofNat 64 (32 * m) + 32#64) 512#64 →
       let (oddLo, oddHi, evenLo, evenHi) := nttMulPreVecs va0 va1 vr0 vr1 z0 z1 z2 z3
       rb1.simd.v3 = oddLo → rb1.simd.v5 = oddHi →
       rb1.simd.v7 = evenLo → rb1.simd.v4 = evenHi →
@@ -231,7 +231,7 @@ private theorem step_ntt_mul_post {onExit : ProcessOutcome → Prop}
     (hm : m < 16) (hsp : rb1.sp = sp) (hsp_al : sp.toNat % 16 = 0)
     (hx3 : rb1.x3 = (sp + 0x10d0#64) + BitVec.ofNat 64 (32 * m))
     (hx22 : rb1.x22 = BitVec.ofNat 64 (32 * m) + 32#64)
-    (hps : rb1.pstate = Carbon.subPState (BitVec.ofNat 64 (32 * m) + 32#64) 512#64)
+    (hps : rb1.pstate = AtomSep.subPState (BitVec.ofNat 64 (32 * m) + 32#64) 512#64)
     (hv3 : rb1.simd.v3 = oddLo) (hv5 : rb1.simd.v5 = oddHi)
     (hv7 : rb1.simd.v7 = evenLo) (hv4 : rb1.simd.v4 = evenHi)
     (hv16 : rb1.simd.v16 = dup8x16 0xd01#16) (hv18 : rb1.simd.v18 = dup8x16 0xf301#16)
@@ -333,7 +333,7 @@ private theorem step_ntt_mul_loop {onExit : ProcessOutcome → Prop}
         (zetaTableAt_ne_0x8000 (idx := 64 + 4 * m + 3) (by omega))
         hsp hx10 hx15 hx16 hx17 hx18 hx22 hx23
         (fun rb_m hpres_a hx3_m hx15_m hx22_m hps_m hv3 hv5 hv7 hv4 hv16_m hv18_m => ?_))
-    · exact (Carbon.sepConj_mono (.refl _) (Carbon.sepConj_mono hzeta (.refl _))).trans (by sep_frame)
+    · exact (AtomSep.sepConj_mono (.refl _) (AtomSep.sepConj_mono hzeta (.refl _))).trans (by sep_frame)
     · refine Reaches.mono_pre (by sep_frame)
         (step_ntt_mul_post
           (old0 := oldVecs ⟨2 * m, by omega⟩) (old1 := oldVecs ⟨2 * m + 1, by omega⟩)
@@ -453,25 +453,25 @@ private theorem step_dot_zero_init {onExit : ProcessOutcome → Prop}
   · subst hrb1; rfl
   · subst hrb1; dsimp only [MachineRegs.readReg64, MachineRegs.readGpr, BitVec.toNat_ofNat, Nat.reduceMod]; exact hrBase
 
-private theorem pairSlotsFrom_add (base : BitVec 64) (dq : Carbon.Dfrac)
+private theorem pairSlotsFrom_add (base : BitVec 64) (dq : AtomSep.Dfrac)
     (vecs : Fin 32 → BitVec 128) (off k a b : Nat) :
     pairSlotsFrom base dq vecs off k (a + b) =
       pairSlotsFrom base dq vecs off k a ∗ pairSlotsFrom base dq vecs (off + 32 * a) (k + a) b := by
   induction a generalizing off k with
   | zero => simp [pairSlotsFrom]
   | succ a' ih =>
-    rw [Nat.succ_add, pairSlotsFrom, pairSlotsFrom, ih (off + 32) (k + 1), Carbon.sepConj_assoc]
+    rw [Nat.succ_add, pairSlotsFrom, pairSlotsFrom, ih (off + 32) (k + 1), AtomSep.sepConj_assoc]
     simp only [show off + 32 + 32 * a' = off + 32 * (a' + 1) by omega,
                show k + 1 + a' = k + (a' + 1) by omega]
 
-private theorem vecSlotsAtSp_add (sp : BitVec 64) (dq : Carbon.Dfrac)
+private theorem vecSlotsAtSp_add (sp : BitVec 64) (dq : AtomSep.Dfrac)
     (vecs : Fin 32 → BitVec 128) (off k a b : Nat) :
     vecSlotsAtSp sp dq vecs off k (a + b) =
       vecSlotsAtSp sp dq vecs off k a ∗ vecSlotsAtSp sp dq vecs (off + 16 * a) (k + a) b := by
   induction a generalizing off k with
   | zero => simp [vecSlotsAtSp]
   | succ a' ih =>
-    rw [Nat.succ_add, vecSlotsAtSp, vecSlotsAtSp, ih (off + 16) (k + 1), Carbon.sepConj_assoc]
+    rw [Nat.succ_add, vecSlotsAtSp, vecSlotsAtSp, ih (off + 16) (k + 1), AtomSep.sepConj_assoc]
     simp only [show off + 16 + 16 * a' = off + 16 * (a' + 1) by omega,
                show k + 1 + a' = k + (a' + 1) by omega]
 
@@ -529,11 +529,11 @@ private theorem step_polyAdd16_unrolled {onExit : ProcessOutcome → Prop}
   ntt768_chunk_steps (latch := false) to 0x300
   ntt768_chunk_steps (latch := false) to 0x364
   apply bind_regs2; intro rb3 hrb3
-  have hbupd := (Carbon.sepConj_mono (polySlots128_to_ptsToUninit (sp + 0x10d0#64) pVecs)
-    (Carbon.Entails.refl (CodeAtomLoaded (Ntt768SimdBase.subAtom 3 p4DotBytes)
+  have hbupd := (AtomSep.sepConj_mono (polySlots128_to_ptsToUninit (sp + 0x10d0#64) pVecs)
+    (AtomSep.Entails.refl (CodeAtomLoaded (Ntt768SimdBase.subAtom 3 p4DotBytes)
         (Ntt768SimdBase.shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x5ca8#64)) ∗
       regsOwn rb3 ∗ polySlots128 uAddr .full (fun k => simdAdd8h (pVecs k) (uVecs k)) ∗ R))).trans
-    (Carbon.bupd_frame_r _ _)
+    (AtomSep.bupd_frame_r _ _)
   refine Reaches.mono_pre ?_ (Reaches.bupd_left hbupd ?_)
   · rw [polySlots128_eq_vecSlotsAtSp sp 0x10d0,
         show vecSlotsAtSp sp .full pVecs 0x10d0 0 32 = vecSlotsAtSp sp .full pVecs 0x10d0 0 (15 + 17) from rfl,
@@ -765,7 +765,7 @@ theorem step_p4_dotprod_row {onExit : ProcessOutcome → Prop}
       (fun rbh hsp_h hx0_h hx1_h hx2_h hx4_h hx5_h hx7_h hx8_h hx9_h hx10_h hx11_h hx12_h
         hx13_h hx14_h hx16_h hx17_h hx18_h hx19_h hx20_h hx21_h hx24_h hx26_h hx29_h
         hv0_h hv11_h hv23_h => ?_))
-      ((Carbon.sepConj_mono hdup (.refl _)).trans (by direct_perm))
+      ((AtomSep.sepConj_mono hdup (.refl _)).trans (by direct_perm))
   have hx14_h' := hx14_h.trans hrb_x14; have hx16_h' := hx16_h.trans hrb_x16
   have hx17_h' := hx17_h.trans hrb_x17; have hx18_h' := hx18_h.trans hrb_x18
   have hx24_h' := hx24_h.trans hrb_x24; have hv0_h' := hv0_h.trans hrb_v0
@@ -828,7 +828,7 @@ theorem step_p4_dotprod_row {onExit : ProcessOutcome → Prop}
       pSlot a1Addr .full (PolyVec128 a1) ∗ pSlot a2Addr .full (PolyVec128 a2) ∗
       pSlot (sp + 0x30c0#64) .full (PolyVec128 r0) ∗ pSlot (sp + 0x32c0#64) .full (PolyVec128 r1) ∗
       pSlot (sp + 0x34c0#64) .full (PolyVec128 r2) ∗ R)
-    ?_ ((Carbon.sepConj_elim_right _ _).trans (by direct_perm))
+    ?_ ((AtomSep.sepConj_elim_right _ _).trans (by direct_perm))
   rw [rOwn_eq, pUninit_eq, pSlot_eq uAddr, pSlot_eq a0Addr, pSlot_eq a1Addr, pSlot_eq a2Addr,
       pSlot_eq (sp + 0x30c0#64), pSlot_eq (sp + 0x32c0#64), pSlot_eq (sp + 0x34c0#64)]
   exact hcont rb2 dot hdot_b hdot_r (s.trans hsp_h) (x0.trans (hx0_h.trans hrb_x0))

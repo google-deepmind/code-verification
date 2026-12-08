@@ -10,13 +10,13 @@ limitations under the License.
 module
 
 public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealData -- proof-setup: allow-public-import
-meta import LibsignalBinary.Proofs.Common.RflKernel
+meta import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagCertMacro
 
-/-! # Real-Primitive Per-Node DAG Certificate Shard 7 (`2940 ≤ id < 3360`) -/
+/-! # Real-Primitive Per-Node DAG Certificate Shard 7 (`1500 ≤ id < 1680`) -/
 
 namespace Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagRealCert7
 
-open scoped LibsignalBinary.Proofs.Common.RflKernel
+open scoped Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagCertMacro
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagRealDefs (dagNodeOkReal)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagRealData
   (dagOpReal dagBytesReal certRangeOkReal certRangeOkReal_trans dagNodeOkReal_of_certRangeOkReal)
@@ -25,53 +25,9 @@ public section
 
 set_option autoImplicit false
 
-private theorem s0 : certRangeOkReal 2940 2950 = true := by rfl_kernel
-private theorem s1 : certRangeOkReal 2950 2960 = true := by rfl_kernel
-private theorem s2 : certRangeOkReal 2960 2970 = true := by rfl_kernel
-private theorem s3 : certRangeOkReal 2970 2980 = true := by rfl_kernel
-private theorem s4 : certRangeOkReal 2980 2990 = true := by rfl_kernel
-private theorem s5 : certRangeOkReal 2990 3000 = true := by rfl_kernel
-private theorem s6 : certRangeOkReal 3000 3010 = true := by rfl_kernel
-private theorem s7 : certRangeOkReal 3010 3020 = true := by rfl_kernel
-private theorem s8 : certRangeOkReal 3020 3030 = true := by rfl_kernel
-private theorem s9 : certRangeOkReal 3030 3040 = true := by rfl_kernel
-private theorem s10 : certRangeOkReal 3040 3050 = true := by rfl_kernel
-private theorem s11 : certRangeOkReal 3050 3060 = true := by rfl_kernel
-private theorem s12 : certRangeOkReal 3060 3070 = true := by rfl_kernel
-private theorem s13 : certRangeOkReal 3070 3080 = true := by rfl_kernel
-private theorem s14 : certRangeOkReal 3080 3090 = true := by rfl_kernel
-private theorem s15 : certRangeOkReal 3090 3100 = true := by rfl_kernel
-private theorem s16 : certRangeOkReal 3100 3110 = true := by rfl_kernel
-private theorem s17 : certRangeOkReal 3110 3120 = true := by rfl_kernel
-private theorem s18 : certRangeOkReal 3120 3130 = true := by rfl_kernel
-private theorem s19 : certRangeOkReal 3130 3140 = true := by rfl_kernel
-private theorem s20 : certRangeOkReal 3140 3150 = true := by rfl_kernel
-private theorem s21 : certRangeOkReal 3150 3160 = true := by rfl_kernel
-private theorem s22 : certRangeOkReal 3160 3170 = true := by rfl_kernel
-private theorem s23 : certRangeOkReal 3170 3180 = true := by rfl_kernel
-private theorem s24 : certRangeOkReal 3180 3190 = true := by rfl_kernel
-private theorem s25 : certRangeOkReal 3190 3200 = true := by rfl_kernel
-private theorem s26 : certRangeOkReal 3200 3210 = true := by rfl_kernel
-private theorem s27 : certRangeOkReal 3210 3220 = true := by rfl_kernel
-private theorem s28 : certRangeOkReal 3220 3230 = true := by rfl_kernel
-private theorem s29 : certRangeOkReal 3230 3240 = true := by rfl_kernel
-private theorem s30 : certRangeOkReal 3240 3250 = true := by rfl_kernel
-private theorem s31 : certRangeOkReal 3250 3260 = true := by rfl_kernel
-private theorem s32 : certRangeOkReal 3260 3270 = true := by rfl_kernel
-private theorem s33 : certRangeOkReal 3270 3280 = true := by rfl_kernel
-private theorem s34 : certRangeOkReal 3280 3290 = true := by rfl_kernel
-private theorem s35 : certRangeOkReal 3290 3300 = true := by rfl_kernel
-private theorem s36 : certRangeOkReal 3300 3310 = true := by rfl_kernel
-private theorem s37 : certRangeOkReal 3310 3320 = true := by rfl_kernel
-private theorem s38 : certRangeOkReal 3320 3330 = true := by rfl_kernel
-private theorem s39 : certRangeOkReal 3330 3340 = true := by rfl_kernel
-private theorem s40 : certRangeOkReal 3340 3350 = true := by rfl_kernel
-private theorem s41 : certRangeOkReal 3350 3360 = true := by rfl_kernel
+cert_range_shard shard_7 : certRangeOkReal , certRangeOkReal_trans , 1500 , 1680 , 10
 
-private theorem shard_7 : certRangeOkReal 2940 3360 = true :=
-  (certRangeOkReal_trans (certRangeOkReal_trans (certRangeOkReal_trans (certRangeOkReal_trans (certRangeOkReal_trans s0 s1) (certRangeOkReal_trans s2 (certRangeOkReal_trans s3 s4))) (certRangeOkReal_trans (certRangeOkReal_trans s5 s6) (certRangeOkReal_trans s7 (certRangeOkReal_trans s8 s9)))) (certRangeOkReal_trans (certRangeOkReal_trans (certRangeOkReal_trans s10 s11) (certRangeOkReal_trans s12 (certRangeOkReal_trans s13 s14))) (certRangeOkReal_trans (certRangeOkReal_trans s15 (certRangeOkReal_trans s16 s17)) (certRangeOkReal_trans s18 (certRangeOkReal_trans s19 s20))))) (certRangeOkReal_trans (certRangeOkReal_trans (certRangeOkReal_trans (certRangeOkReal_trans s21 s22) (certRangeOkReal_trans s23 (certRangeOkReal_trans s24 s25))) (certRangeOkReal_trans (certRangeOkReal_trans s26 s27) (certRangeOkReal_trans s28 (certRangeOkReal_trans s29 s30)))) (certRangeOkReal_trans (certRangeOkReal_trans (certRangeOkReal_trans s31 s32) (certRangeOkReal_trans s33 (certRangeOkReal_trans s34 s35))) (certRangeOkReal_trans (certRangeOkReal_trans s36 (certRangeOkReal_trans s37 s38)) (certRangeOkReal_trans s39 (certRangeOkReal_trans s40 s41))))))
-
-theorem certRangeOkReal_7 {i : Nat} (hlo : 2940 ≤ i) (hhi : i < 3360) :
+theorem certRangeOkReal_7 {i : Nat} (hlo : 1500 ≤ i) (hhi : i < 1680) :
     dagNodeOkReal dagOpReal dagBytesReal i = true :=
   dagNodeOkReal_of_certRangeOkReal shard_7 hlo hhi
 

@@ -415,15 +415,13 @@ theorem RelProbUpToBad.bind_same_support {β α : Type} {R : α → α → Prop}
 /-- Stage-dependent `drKey` and `roCache'` step of `evalAuthHybridRecvSchedule`. -/
 @[expose] def evalAuthHybridRecvDrKey {S : Setup} (stage : AuthHybridStage) (useRo : Bool) (P : Primitives)
     (roCache : List (Bytes × DRKey)) (matchedSess? : Option (IdealAuthSession S))
-    (isUncorruptedHonestSender : Bool) (secrets : Bytes) :
+    (_isUncorruptedHonestSender : Bool) (secrets : Bytes) :
     ProbComp (DRKey × List (Bytes × DRKey)) :=
-  let useIdealBranch : Bool := matchedSess?.isSome || isUncorruptedHonestSender
+  let useIdealBranch : Bool := matchedSess?.isSome
   if useIdealBranch && stage.idealDrKey then
     match matchedSess? with
     | some s => pure (s.drKey, roCache)
-    | none   => do
-      let dk ← sampleDRKey96
-      pure (dk, roCache)
+    | none   => evalHkdfOrRo useRo P roCache secrets
   else
     evalHkdfOrRo useRo P roCache secrets
 
@@ -432,32 +430,31 @@ theorem RelProbUpToBad.bind_same_support {β α : Type} {R : α → α → Prop}
     (rootRoCache : List ((Bytes × Bytes) × (Bytes × Bytes)))
     (kEntry : PrincipalEntry) (bEntry : SpkBundleEntry) (msg : PreKeyMsg)
     (drKey : DRKey) :
-    ProbComp (Option (Bytes × Bytes × Bytes × List ((Bytes × Bytes) × (Bytes × Bytes)))) := do
+    ProbComp (Option (Bytes × Bytes × Bytes) × List ((Bytes × Bytes) × (Bytes × Bytes))) := do
   let dhRatchet := P.x25519 bEntry.spkSk msg.ephAPk
   let ((rk1, ck1_0), rootRoCache') ←
     evalRootKdfOrRo useRo P rootRoCache drKey.rootKey dhRatchet
   let (mkSeed, ck1_1) := (P.chainKdfSeed ck1_0, P.chainKdfNext ck1_0)
   match P.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg with
-  | none => return none
+  | none => return (none, rootRoCache')
   | some (_pqrStB, spqrSalt?) =>
     let deriveMessageKeys := P.deriveMsgKeys mkSeed spqrSalt?
     let ad := firstMsgAD msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg
     match P.aeadDec deriveMessageKeys ad msg.aeadCt with
-    | none    => return none
-    | some pt => return some (rk1, ck1_1, pt, rootRoCache')
+    | none    => return (none, rootRoCache')
+    | some pt => return (some (rk1, ck1_1, pt), rootRoCache')
 
 /-- Post-`drKey` continuation of `evalAuthHybridRecvSchedule` at `.g3` and `.g3_5`. -/
 @[expose] def evalAuthHybridRecvPost (useRo : Bool) (P : Primitives)
     (rootRoCache : List ((Bytes × Bytes) × (Bytes × Bytes)))
     (kEntry : PrincipalEntry) (bEntry : SpkBundleEntry) (msg : PreKeyMsg)
     (drKey : DRKey) (roCache' : List (Bytes × DRKey)) :
-    ProbComp (Option (DRKey × Bytes × Bytes × Bytes ×
-      List (Bytes × DRKey) × List ((Bytes × Bytes) × (Bytes × Bytes)))) := do
-  let core? ← evalAuthHybridRecvCore useRo P rootRoCache kEntry bEntry msg drKey
+    ProbComp AuthRecvScheduleRes := do
+  let (core?, rootRoCache') ← evalAuthHybridRecvCore useRo P rootRoCache kEntry bEntry msg drKey
   match core? with
-  | none => return none
-  | some (rk1, ck1_1, pt, rootRoCache') =>
-    return some (drKey, rk1, ck1_1, pt, roCache', rootRoCache')
+  | none => return (none, roCache', rootRoCache')
+  | some (rk1, ck1_1, pt) =>
+    return (some (drKey, rk1, ck1_1, pt), roCache', rootRoCache')
 
 theorem evalAuthHybridRecvSchedule_g3_eq {S : Setup} (useRo : Bool) (P : Primitives)
     (hst : AuthHybridState S) (kEntry : PrincipalEntry) (bEntry : SpkBundleEntry)
@@ -521,7 +518,7 @@ theorem evalAuthHybridRecvSchedule_g3_5_eq {S : Setup} (useRo : Bool) (P : Primi
   cases hst.idealSessions.find?
       (matchIdealAuthHandshake P kEntry.ikAPk bEntry.spkPk opkPk? bEntry.pqspkPk msg.hdr) with
   | some s =>
-    simp only [Option.isSome_some, Bool.true_or, Bool.and_true, Bool.and_false,
+    simp only [Option.isSome_some, Bool.and_true, Bool.and_false,
       Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
     congr 1
     funext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
@@ -533,60 +530,23 @@ theorem evalAuthHybridRecvSchedule_g3_5_eq {S : Setup} (useRo : Bool) (P : Primi
       dsimp only
       cases P.aeadDec (P.deriveMsgKeys (P.chainKdfSeed ck1_0) spqrSalt?)
           (firstMsgAD msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg) msg.aeadCt <;>
-        simp only [pure_bind]
+        simp only [ite_self, pure_bind]
   | none =>
-    cases findHonestPrincipal P hst.base.principals msg.hdr.ikAPk with
-    | none =>
-      simp only [Option.isSome_none, Bool.false_or, Bool.and_true, Bool.and_false,
-        Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
-      congr 1
-      funext ⟨drKey, roCache'⟩
-      congr 1
-      funext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
+    simp only [Option.isSome_none, Bool.false_and, Bool.and_false,
+      Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
+    congr 1
+    funext ⟨drKey, roCache'⟩
+    congr 1
+    funext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
+    dsimp only
+    cases P.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg with
+    | none => simp only [pure_bind]
+    | some p =>
+      rcases p with ⟨_pqrStB, spqrSalt?⟩
       dsimp only
-      cases P.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg with
-      | none => simp only [pure_bind]
-      | some p =>
-        rcases p with ⟨_pqrStB, spqrSalt?⟩
-        dsimp only
-        cases P.aeadDec (P.deriveMsgKeys (P.chainKdfSeed ck1_0) spqrSalt?)
-            (firstMsgAD msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg) msg.aeadCt <;>
-          simp only [pure_bind]
-    | some kp =>
-      rcases kp with ⟨_, sEntry⟩
-      cases hCorr : sEntry.corrupted with
-      | true =>
-        simp only [hCorr, Option.isSome_none, Bool.false_or, Bool.not_true, Bool.and_true,
-          Bool.and_false, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
-        congr 1
-        funext ⟨drKey, roCache'⟩
-        congr 1
-        funext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
-        dsimp only
-        cases P.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg with
-        | none => simp only [pure_bind]
-        | some p =>
-          rcases p with ⟨_pqrStB, spqrSalt?⟩
-          dsimp only
-          cases P.aeadDec (P.deriveMsgKeys (P.chainKdfSeed ck1_0) spqrSalt?)
-              (firstMsgAD msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg) msg.aeadCt <;>
-            simp only [pure_bind]
-      | false =>
-        simp only [hCorr, Option.isSome_none, Bool.false_or, Bool.not_false, Bool.and_true,
-          Bool.and_false, Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
-        congr 1
-        funext dk
-        congr 1
-        funext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
-        dsimp only
-        cases P.spqrInitRecv dk.pqrKey msg.pqRatchetMsg with
-        | none => simp only [pure_bind]
-        | some p =>
-          rcases p with ⟨_pqrStB, spqrSalt?⟩
-          dsimp only
-          cases P.aeadDec (P.deriveMsgKeys (P.chainKdfSeed ck1_0) spqrSalt?)
-              (firstMsgAD msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg) msg.aeadCt <;>
-            simp only [pure_bind]
+      cases P.aeadDec (P.deriveMsgKeys (P.chainKdfSeed ck1_0) spqrSalt?)
+          (firstMsgAD msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg) msg.aeadCt <;>
+        simp only [ite_self, pure_bind]
 
 theorem relProbUpToBad_evalAuthHybridRecvPost_bind {α : Type}
     (R : α → α → Prop) (bad : α → Bool)
@@ -594,28 +554,33 @@ theorem relProbUpToBad_evalAuthHybridRecvPost_bind {α : Type}
     (rootRoCache : List ((Bytes × Bytes) × (Bytes × Bytes)))
     (kEntry : PrincipalEntry) (bEntry : SpkBundleEntry) (msg : PreKeyMsg)
     (drKey : DRKey) (roCache35' roCache3' : List (Bytes × DRKey))
-    (k35 k3 : Option (DRKey × Bytes × Bytes × Bytes ×
-      List (Bytes × DRKey) × List ((Bytes × Bytes) × (Bytes × Bytes))) → ProbComp α)
-    (hNone : RelProbUpToBad R bad (k35 none) (k3 none))
-    (hSome : ∀ rk1 ck1_1 pt rootRoCache',
-      some (rk1, ck1_1, pt, rootRoCache') ∈
+    (k35 k3 : AuthRecvScheduleRes → ProbComp α)
+    (hNone : ∀ rootRoCache',
+      (none, rootRoCache') ∈
         support (evalAuthHybridRecvCore useRo P rootRoCache kEntry bEntry msg drKey) →
       RelProbUpToBad R bad
-        (k35 (some (drKey, rk1, ck1_1, pt, roCache35', rootRoCache')))
-        (k3 (some (drKey, rk1, ck1_1, pt, roCache3', rootRoCache')))) :
+        (k35 (none, roCache35', rootRoCache'))
+        (k3 (none, roCache3', rootRoCache')))
+    (hSome : ∀ rk1 ck1_1 pt rootRoCache',
+      (some (rk1, ck1_1, pt), rootRoCache') ∈
+        support (evalAuthHybridRecvCore useRo P rootRoCache kEntry bEntry msg drKey) →
+      RelProbUpToBad R bad
+        (k35 (some (drKey, rk1, ck1_1, pt), roCache35', rootRoCache'))
+        (k3 (some (drKey, rk1, ck1_1, pt), roCache3', rootRoCache'))) :
     RelProbUpToBad R bad
       (evalAuthHybridRecvPost useRo P rootRoCache kEntry bEntry msg drKey roCache35' >>= k35)
       (evalAuthHybridRecvPost useRo P rootRoCache kEntry bEntry msg drKey roCache3' >>= k3) := by
   unfold evalAuthHybridRecvPost
   rw [bind_assoc, bind_assoc]
   refine RelProbUpToBad.bind_same_support
-    (evalAuthHybridRecvCore useRo P rootRoCache kEntry bEntry msg drKey) (fun core? hCore => ?_)
+    (evalAuthHybridRecvCore useRo P rootRoCache kEntry bEntry msg drKey) (fun corePair hCore => ?_)
+  rcases corePair with ⟨core?, rootRoCache'⟩
   cases core? with
   | none =>
     simp only [pure_bind]
-    exact hNone
+    exact hNone rootRoCache' hCore
   | some tup =>
-    rcases tup with ⟨rk1, ck1_1, pt, rootRoCache'⟩
+    rcases tup with ⟨rk1, ck1_1, pt⟩
     simp only [pure_bind]
     exact hSome rk1 ck1_1 pt rootRoCache' hCore
 
@@ -689,6 +654,53 @@ theorem relProbUpToBad_evalAuthHybridRecvPost_bind {α : Type}
   (List.range S.N_send_tot).any (fun sIdx =>
     (List.range S.N_spk_tot).any (fun bIdx =>
       badAuthFgDh3AtMono P maxLen sIdx bIdx hst.base hst.advRoLog hst.respRecs))
+
+/-- `DH3`-only bad event across all initiator send slots and SPK bundles (for `G3 → G3.5_send`). -/
+@[expose] def badAuthFgDh3Any {S : Setup} (P : Primitives) (maxLen : ℕ)
+    (hst : AuthFgCutoffState S) : Bool :=
+  (List.range S.N_send_tot).any (fun sIdx =>
+    (List.range S.N_spk_tot).any (fun bIdx =>
+      badAuthFgDh3At P maxLen sIdx bIdx hst.base hst.advRoLog hst.respRecs))
+
+/-- Guarded monotone `DH3`-only bad event across all initiator send slots and SPK bundles. -/
+@[expose] def badAuthFgDh3AnyMono {S : Setup} (P : Primitives) (maxLen : ℕ)
+    (hst : AuthFgCutoffState S) : Bool :=
+  (List.range S.N_send_tot).any (fun sIdx =>
+    (List.range S.N_spk_tot).any (fun bIdx =>
+      badAuthFgDh3AtMono P maxLen sIdx bIdx hst.base hst.advRoLog hst.respRecs))
+
+@[simp]
+theorem badAuthFgDh3AnyMono_withAuthAdvLatchedRoCache {S : Setup} (P : Primitives)
+    (maxLen : ℕ) (c : List (Bytes × DRKey)) (s : AuthAdvLatchedState S) :
+    badAuthFgDh3AnyMono P maxLen (withAuthAdvLatchedRoCache c s).toFg =
+      badAuthFgDh3AnyMono P maxLen s.toFg := rfl
+
+@[simp]
+theorem badAuthFgDh3AnyMono_updateRoQueryLatched {S : Setup} (P : Primitives)
+    (maxLen : ℕ) (secrets : Bytes) (c' : List (Bytes × DRKey))
+    (s : AuthAdvLatchedState S) :
+    badAuthFgDh3AnyMono P maxLen (updateRoQueryLatched secrets c' s).toFg =
+      badAuthFgDh3AnyMono P maxLen
+        { s.toFg with advRoLog := secrets :: s.adv.advRoLog } := rfl
+
+theorem badAuthFgDh3AnyMono_of_exists_badAuthFgDh3AtMono {S : Setup} (P : Primitives)
+    (maxLen : ℕ) (s : AuthFgCutoffState S)
+    (h : ∃ sIdx ∈ List.range S.N_send_tot, ∃ bIdx ∈ List.range S.N_spk_tot,
+      badAuthFgDh3AtMono P maxLen sIdx bIdx s.base s.advRoLog s.respRecs = true) :
+    badAuthFgDh3AnyMono P maxLen s = true := by
+  rcases h with ⟨sIdx, hsIdx, bIdx, hbIdx, hBad⟩
+  unfold badAuthFgDh3AnyMono
+  rw [List.any_eq_true]
+  refine ⟨sIdx, hsIdx, ?_⟩
+  rw [List.any_eq_true]
+  exact ⟨bIdx, hbIdx, hBad⟩
+
+theorem badAuthFgDh3AnyMono_imp_badAuthFgAnyLatchedMono {S : Setup} (P : Primitives)
+    (maxLen : ℕ) (s : AuthFgCutoffState S)
+    (h : badAuthFgDh3AnyMono P maxLen s = true) :
+    badAuthFgAnyLatchedMono P maxLen s = true := by
+  unfold badAuthFgAnyLatchedMono
+  exact Bool.or_eq_true_iff.mpr (Or.inr h)
 
 @[simp]
 theorem badAuthFgAnyLatchedMono_updateRoQueryLatched {S : Setup} (P : Primitives)
@@ -768,6 +780,18 @@ theorem badAuthFgAnyLatchedMono_imp_badAuthFgAnyLatched {S : Setup} (P : Primiti
   · exact Or.inr ⟨sIdx, hs, bIdx, hb,
       badAuthFgDh3AtMono_imp_badAuthFgDh3At P maxLen sIdx bIdx
         hst.base hst.advRoLog hst.respRecs hDh3⟩
+
+theorem badAuthFgDh3AnyMono_imp_badAuthFgDh3Any {S : Setup} (P : Primitives)
+    (maxLen : ℕ) (hst : AuthFgCutoffState S)
+    (h : badAuthFgDh3AnyMono P maxLen hst = true) :
+    badAuthFgDh3Any P maxLen hst = true := by
+  unfold badAuthFgDh3AnyMono at h
+  unfold badAuthFgDh3Any
+  simp only [List.any_eq_true] at h ⊢
+  rcases h with ⟨sIdx, hs, bIdx, hb, hDh3⟩
+  exact ⟨sIdx, hs, bIdx, hb,
+    badAuthFgDh3AtMono_imp_badAuthFgDh3At P maxLen sIdx bIdx
+      hst.base hst.advRoLog hst.respRecs hDh3⟩
 
 theorem badAuthFgAnyLatchedMono_of_exists_badAuthFgDh1AtMono {S : Setup} (P : Primitives)
     (maxLen : ℕ) (s : AuthFgCutoffState S)

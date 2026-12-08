@@ -42,8 +42,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1NoiseR0Mid
 
 open Arm64 (leBytes64 leBytes128 word32OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (MachineRegs SepProp Dfrac Entails Reaches regsOwn ptsTo ptsToUninit ptsTo_append)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (MachineRegs SepProp Dfrac Entails Reaches regsOwn ptsTo ptsToUninit ptsTo_append)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon23encapsulate1_serializedKj3_Kj440_Kj3c0_Kja_Kj140_Kj2_Kj80_KB1S_KB1W_EB8Atom
   libcrux_ml_kem_cst16_off30Atom libcrux_ml_kem_cst16_off40Atom libcrux_ml_kem_cst16_off50Atom
@@ -431,7 +431,7 @@ private theorem trRow_soaVec_eq (bs64 : List (BitVec 8)) :
       cbd2HalfVec bs64 ⟨8 + k.val, by omega⟩) := by
   have hw32 (q : Nat) (m : Fin 4) :
       lane32 (word128OfBytesLE bs64 (4 * q)) m = readU32LE bs64 (q + m.val) := by
-    rw [← pure_lane32_eq, Carbon.Pure.lane32_word128OfBytesLE bs64 (4 * q) m.isLt]
+    rw [← pure_lane32_eq, AtomSep.Pure.lane32_word128OfBytesLE bs64 (4 * q) m.isLt]
     dsimp only [word32OfBytesLE, readU32LE]
     simp only [array_toArray_getD_eq]
     have hmul : 4 * q + 4 * m.val = 4 * (q + m.val) := by omega
@@ -480,7 +480,7 @@ private def cbd2CstSlotsVec (sp : BitVec 64) : SepProp :=
 
 private theorem cbd2CstSlots_eq_vec (sp : BitVec 64) :
     cbd2CstSlots sp = cbd2CstSlotsVec sp := by
-  have hc (atom : Carbon.ObjLink.ObjDataAtom) (v : BitVec 128)
+  have hc (atom : AtomSep.ObjLink.ObjDataAtom) (v : BitVec 128)
       (h : atom.bytes = leBytes128 v := by decide) := h
   unfold cbd2CstSlots cbd2CstSlotsVec
   rw [hc libcrux_ml_kem_cst16_off180Atom 0xfffefffe1f1e0f0efffefffefffefffe#128,
@@ -529,7 +529,7 @@ private theorem forget_slot16 {onExit : ProcessOutcome → Prop} {pc addr : BitV
     Reaches onExit pc P post := by
   refine Reaches.mono_pre hp ?_
   refine forget_ptsTo_at (addr := addr) (bs := leBytes128 v) ?_
-  simpa [Carbon.length_leBytes128] using hcont
+  simpa [AtomSep.length_leBytes128] using hcont
 
 private theorem forget_slot32 {onExit : ProcessOutcome → Prop} {pc addr : BitVec 64}
     {a b : BitVec 128} {P R : SepProp} {post : BitVec 64 → SepProp}
@@ -539,7 +539,7 @@ private theorem forget_slot32 {onExit : ProcessOutcome → Prop} {pc addr : BitV
     Reaches onExit pc P post := by
   refine Reaches.mono_pre hp ?_
   refine forget_ptsTo_at (addr := addr) (bs := leBytes128 a ++ leBytes128 b) ?_
-  simpa [Carbon.length_leBytes128] using hcont
+  simpa [AtomSep.length_leBytes128] using hcont
 
 private theorem step_cbd2_half {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (rb : MachineRegs) {sp x0Val x8Save inPtr : BitVec 64} {dqPrf : Dfrac}
@@ -553,7 +553,7 @@ private theorem step_cbd2_half {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     (hcont : ∀ rbH : MachineRegs,
       rbH = { rb with
         x0 := x0Val + 0x100#64, x2 := (sp + 0x10d0#64) + x0Val, x8 := x8Save
-        x9 := inPtr + 0x40#64, pstate := Carbon.subPState (x0Val + 0x100#64) 0x200#64
+        x9 := inPtr + 0x40#64, pstate := AtomSep.subPState (x0Val + 0x100#64) 0x200#64
         simd := rbH.simd } →
       Reaches onExit
         ((shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x3638#64)).atomAddr
@@ -614,7 +614,7 @@ private theorem step_cbd2_half {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   refine forget_slot16 (addr := sp + 0x710#64) ?_; refine forget_slot16 (addr := sp + 0x720#64) ?_
   refine forget_slot16 (addr := sp + 0x730#64) ?_; refine forget_slot16 (addr := sp + 0x740#64) ?_
   refine forget_ptsTo_at (addr := sp + 0x41f8#64) (bs := leBytes64 x8Save) ?_
-  rw [Carbon.length_leBytes64]
+  rw [AtomSep.length_leBytes64]
   refine bind_regs (by sep_cancel; exact Entails.refl _) fun rbH hrH => ?_
   rw [hC0.1, hC0.2.1, hC0.2.2.1, hC0.2.2.2.1, hC0.2.2.2.2.1, hC0.2.2.2.2.2.1, hC0.2.2.2.2.2.2.1,
       hC0.2.2.2.2.2.2.2,
@@ -678,11 +678,11 @@ private theorem cbd2_halves_to_polySlots (sp : BitVec 64) {prfBs : List (BitVec 
       ptsTo (sp + BitVec.ofNat 64 off) .full (leBytes128 a ++ leBytes128 b) =
         (ptsTo (sp + BitVec.ofNat 64 off) .full (leBytes128 a) ∗
          ptsTo (sp + BitVec.ofNat 64 (off + 16)) .full (leBytes128 b)) := by
-    rw [ptsTo_append (by simp), Carbon.length_leBytes128, BitVec.add_assoc, ← BitVec.ofNat_add]
+    rw [ptsTo_append (by simp), AtomSep.length_leBytes128, BitVec.add_assoc, ← BitVec.ofNat_add]
   unfold polySlots128; dsimp only [vecSlotsFrom]
   simp only [BitVec.add_zero, BitVec.add_assoc, ← BitVec.ofNat_add]
   repeat rw [hsp2]
-  simp only [Carbon.sepConj_emp, Carbon.sepConj_assoc]
+  simp only [AtomSep.sepConj_emp, AtomSep.sepConj_assoc]
   rfl
 
 /-- NEON `cbd2` loop (`+0x3638 .. +0x3c2c`): zeroes `[sp + 0x10d0 .. 0x12d0]` and executes both
@@ -709,8 +709,8 @@ theorem step_ser_p2_cbd2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   have hcode := (ctx_ser pl).trans
     (codeAtomLoaded_subslice_noRelocs (idx := 220) (bs := p2Cbd2Bytes) (start := 0x3638)
       (len := 0x5f4) rfl)
-  refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (dup_ctx_roData hcode)) ?_
-  simp only [Carbon.sepConj_assoc]
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_ctx_roData hcode)) ?_
+  simp only [AtomSep.sepConj_assoc]
   let plC := shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x3638#64)
   have hpc0 : pl.atomAddr encapsulate1SerializedAtom.id + 0x3638#64 =
       plC.atomAddr (subAtom 220 p2Cbd2Bytes).id := rfl
@@ -785,7 +785,7 @@ theorem step_ser_p2_cbd2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     show (pl.atomAddr encapsulate1SerializedAtom.id + 0x3638#64) + 0x5f4#64 = _
     rw [BitVec.add_assoc]; rfl
   rw [hpc_end]
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   refine rw_sep_at h5c0.symm ?_; refine rw_sep_at hprf_sp.symm ?_
   refine rw_sep_at (cbd2CstSlots_eq_vec sp).symm ?_; refine rw_sep_at (cbd2_halves_to_polySlots sp hprf) ?_
   refine bind_regs (by sep_cancel; exact Entails.refl _) fun rbC hrC => ?_

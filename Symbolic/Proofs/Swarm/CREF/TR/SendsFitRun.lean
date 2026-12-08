@@ -32,8 +32,7 @@ cref_open
 open DY.Libsignal DY.Libsignal.HwEvents
 
 /-- Every `.send m` event in `acc` has length `< 2 ^ 64`. -/
-@[expose] def SendsFit (acc : List MachineEvent) : Prop :=
-  ∀ m : HwBytes, .send m ∈ acc → m.length < 2 ^ 64
+@[expose] def SendsFit (acc : List MachineEvent) : Prop := ∀ m : HwBytes, .send m ∈ acc → m.length < 2 ^ 64
 
 theorem sendsFit_nil : SendsFit [] := fun _ h => nomatch h
 

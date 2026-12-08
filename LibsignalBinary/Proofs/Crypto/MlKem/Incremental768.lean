@@ -52,10 +52,10 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Incremental768
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac Entails MachineRegs Reaches SepPersistent SepProp StackBelow
+open AtomSep (AbiSpec AbiCallOk Dfrac Entails MachineRegs Reaches SepPersistent SepProp StackBelow
   emp pers_dup ptsTo ptsToUninit pure_sepConj_elim_left pure_sepConj_intro_left regsOwn
   sepConj_emp sepConj_mono sepConj_mono_left sepConj_mono_right sepExists_elim sepExists_intro)
-open Carbon.ObjLink (AtomId LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
+open AtomSep.ObjLink (AtomId LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
   dataAtomRealizesBytes dataAtomRealizesSlice)
 open VerifiedLibraries.MuslRust (memcpyAtom memsetAtom)
 open CryptoGames.MLKEM (Mlkem768FromSeedTerminates Mlkem768Encaps1Terminates

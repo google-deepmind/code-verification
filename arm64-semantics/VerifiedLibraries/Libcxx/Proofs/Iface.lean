@@ -52,8 +52,8 @@ public section
 namespace VerifiedLibraries.Libcxx
 
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.CxxAbi
 open VerifiedLibraries.MuslRust
 

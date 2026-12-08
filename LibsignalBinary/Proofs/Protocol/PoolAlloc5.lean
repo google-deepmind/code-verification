@@ -54,16 +54,16 @@ export LibsignalBinary.Proofs.Protocol.PoolAlloc5a1 (
 export LibsignalBinary.Proofs.Protocol.PoolAlloc5c3b (DeserExtDeps)
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk GName Dfrac SepProp SepPersistent Entails Reaches
   sepExists_sepConj_left sepConj_mono_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (MallocngPlacement MallocngHeapPAt Gib2IfacePred mkMallocngIfaceGib2)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.Placement (
-  ProtocolPlacementCore ProtocolAllocDropCtx ProtocolSessionCtx ProtocolMergedRoCtx
+  ProtocolPlacementCore ProtocolAllocDropCtx ProtocolSessionCoreCtx ProtocolMergedRoCtx
 )
 open LibsignalBinary.Proofs.Protocol.SessionMerge2a (ProtocolMergeExtDeps)
 open LibsignalBinary.Proofs.Protocol.SessionRecord1 (
@@ -116,7 +116,7 @@ theorem session_record_deserialize_pool_atom_ok {onExit : ProcessOutcome → Pro
     (hcp : CODEC_POOL_PHYS ≤ codecPhys) (hcs : CODEC_POOL_SLOTS ≤ codecSlots)
     (hpl : ProtocolPlacementCore pl)
     (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
     (hro : ctx ⊢ ProtocolMergedRoCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx) :
@@ -169,7 +169,7 @@ theorem session_record_deserialize_pool_sym_ok {onExit : ProcessOutcome → Prop
     (hcp : CODEC_POOL_PHYS ≤ codecPhys) (hcs : CODEC_POOL_SLOTS ≤ codecSlots)
     (hpl : ProtocolPlacementCore pl)
     (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
     (hro : ctx ⊢ ProtocolMergedRoCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx) :

@@ -29,11 +29,6 @@ import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768CpaDecPure
 import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768CpaDecDot
 import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768InvNttW
 import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseBase
-import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base
-import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Step
-import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Deser12Base
-import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Deser12Raw
-import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Deser12Enc
 meta import Lean
 meta import ProofLib
 meta import GeneratedLean.CryptoAtoms
@@ -42,7 +37,6 @@ meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768FastStep
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768SubReloc
 meta import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
-meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Step
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Deser12Base
 
 /-!
@@ -56,8 +50,6 @@ at `sp + 0x5160`), and `step_tHat_loop2` (`+0x3f4c -> +0x3fac`: `t_hat[2]` mod-`
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
-set_option maxRecDepth 500000
 
 public section
 
@@ -65,8 +57,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768CpaDecB
 
 open Arm64 (leBytes16 leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac SepProp Entails MachineRegs Reaches StackBelow emp regsOwn ptsTo ptsToUninit)
-open Carbon.ObjLink (CodeAtom LinkPlacement RelocSite CodeAtomLoaded RODataAtomLoaded)
+open AtomSep (Dfrac SepProp Entails MachineRegs Reaches StackBelow emp regsOwn ptsTo ptsToUninit)
+open AtomSep.ObjLink (CodeAtom LinkPlacement RelocSite CodeAtomLoaded RODataAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom
   libcrux_ml_kem_cst16_off3f0Atom libcrux_ml_kem_cst16_off400Atom
@@ -116,31 +108,31 @@ private def ser1LoopBytes : List (BitVec 8) := kyber_slice_bytes% decapsulateNeo
 
 private theorem hw_call_38b0 :
     Arm64.word32OfBytesLE decapsulateNeonAtom.bytes 0x38b0 &&& 0xfc000000#32 = 0x94000000#32 := by
-  rw [word32OfBytesLE_of_slice4 (s4 := kyber_slice_bytes% decapsulateNeonAtom 0x38b0 4) rfl]; decide
+  rw [word32OfBytesLE_of_slice4 (s4 := kyber_slice_bytes% decapsulateNeonAtom 0x38b0 4) (by decide +kernel)]; decide
 
 private theorem hw_call_38c8 :
     Arm64.word32OfBytesLE decapsulateNeonAtom.bytes 0x38c8 &&& 0xfc000000#32 = 0x94000000#32 := by
-  rw [word32OfBytesLE_of_slice4 (s4 := kyber_slice_bytes% decapsulateNeonAtom 0x38c8 4) rfl]; decide
+  rw [word32OfBytesLE_of_slice4 (s4 := kyber_slice_bytes% decapsulateNeonAtom 0x38c8 4) (by decide +kernel)]; decide
 
 private theorem ser1Mc1_sub {pl : LinkPlacement} :
     CodeAtomLoaded decapsulateNeonAtom pl ⊢
       CodeAtomLoaded (subAtom 422 ser1Mc1Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + BitVec.ofNat 64 0x388c)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x24) rfl (by decide) (by decide) (by decide) (by rw [decapsNeon_len]; omega) (by decide)
+  codeAtomLoaded_subslice_noRelocs (len := 0x24) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsNeon_len]; omega) (by decide +kernel)
 
 private theorem ser1Mc2_sub {pl : LinkPlacement} :
     CodeAtomLoaded decapsulateNeonAtom pl ⊢
       CodeAtomLoaded (subAtom 423 ser1Mc2Bytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + BitVec.ofNat 64 0x38b4)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x14) rfl (by decide) (by decide) (by decide) (by rw [decapsNeon_len]; omega) (by decide)
+  codeAtomLoaded_subslice_noRelocs (len := 0x14) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsNeon_len]; omega) (by decide +kernel)
 
 private theorem ser1Setup_sub {pl : LinkPlacement} :
     CodeAtomLoaded decapsulateNeonAtom pl ⊢
       CodeAtomLoaded (subAtomRel 424 ser1SetupBytes ser1SetupRelocs) (shiftPlSub pl (subRelId 424) decapsulateNeonAtom.id 0x38cc) :=
-  codeAtomLoaded_subslice (len := 0x34) rfl rfl (by decide) (by decide) (by decide) (by rw [decapsNeon_len]; omega)
+  codeAtomLoaded_subslice (len := 0x34) (by decide +kernel) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsNeon_len]; omega)
 
 private theorem ser1Loop_sub {pl : LinkPlacement} :
     CodeAtomLoaded decapsulateNeonAtom pl ⊢
       CodeAtomLoaded (subAtom 425 ser1LoopBytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + BitVec.ofNat 64 0x3900)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x78) rfl (by decide) (by decide) (by decide) (by rw [decapsNeon_len]; omega) (by decide)
+  codeAtomLoaded_subslice_noRelocs (len := 0x78) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsNeon_len]; omega) (by decide +kernel)
 
 private theorem roData_off410_420 (pl : LinkPlacement) :
     let plSub := shiftPlSub pl (subRelId 424) decapsulateNeonAtom.id 0x38cc
@@ -148,15 +140,15 @@ private theorem roData_off410_420 (pl : LinkPlacement) :
       ptsTo (plSub.atomAddr libcrux_ml_kem_cst16_off410AtomId) .discarded (leBytes128 0xfff8fff7fff6fff5fff4fff3fff2fff1#128) ∗
       ptsTo (plSub.atomAddr libcrux_ml_kem_cst16_off420AtomId) .discarded (leBytes128 0x00800040002000100008000400020001#128) := by
   intro plSub
-  have hex410 := Carbon.ObjLink.roDataAtomLoaded_extract_slice (atom := libcrux_ml_kem_cst16_off410Atom) (pl := pl) (off := 0) (len := 16) (by decide) rfl rfl
-  have hex420 := Carbon.ObjLink.roDataAtomLoaded_extract_slice (atom := libcrux_ml_kem_cst16_off420Atom) (pl := pl) (off := 0) (len := 16) (by decide) rfl rfl
+  have hex410 := AtomSep.ObjLink.roDataAtomLoaded_extract_slice (atom := libcrux_ml_kem_cst16_off410Atom) (pl := pl) (off := 0) (len := 16) (by decide) rfl rfl
+  have hex420 := AtomSep.ObjLink.roDataAtomLoaded_extract_slice (atom := libcrux_ml_kem_cst16_off420Atom) (pl := pl) (off := 0) (len := 16) (by decide) rfl rfl
   rw [BitVec.add_zero, show libcrux_ml_kem_cst16_off410Atom.id = libcrux_ml_kem_cst16_off410AtomId from rfl,
       ← shiftPlSub_atomAddr_ne pl (subRelId 424) decapsulateNeonAtom.id libcrux_ml_kem_cst16_off410AtomId 0x38cc (by decide)] at hex410
   rw [BitVec.add_zero, show libcrux_ml_kem_cst16_off420Atom.id = libcrux_ml_kem_cst16_off420AtomId from rfl,
       ← shiftPlSub_atomAddr_ne pl (subRelId 424) decapsulateNeonAtom.id libcrux_ml_kem_cst16_off420AtomId 0x38cc (by decide)] at hex420
   have hpull : Decaps768LoadedCtx pl ⊢ RODataAtomLoaded libcrux_ml_kem_cst16_off410Atom pl ∗ RODataAtomLoaded libcrux_ml_kem_cst16_off420Atom pl := by
     unfold Decaps768LoadedCtx Decaps768RodataCtx Decaps768RodataMisc16Ctx; sep_cancel
-  exact Entails.trans hpull (Carbon.sepConj_mono hex410 hex420)
+  exact Entails.trans hpull (AtomSep.sepConj_mono hex410 hex420)
 
 private theorem cmp16_bne_lt15 {c : Nat} (hc : c < 15) : (BitVec.ofNat 64 c + 1#64 != 16#64) = true :=
   (by decide : ∀ j : Fin 15, (BitVec.ofNat 64 j.val + 1#64 != 16#64) = true) ⟨c, hc⟩
@@ -200,6 +192,8 @@ private theorem serCalleeEq_trans {a b c : MachineRegs}
    h2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.1, h2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.1,
    h2.2.2.2.2.2.2.2.2.1.trans h1.2.2.2.2.2.2.2.2.1, h2.2.2.2.2.2.2.2.2.2.trans h1.2.2.2.2.2.2.2.2.2⟩
 
+set_option maxHeartbeats 400000 in
+set_option maxRecDepth 500000 in
 private theorem step_ser1_iter {onExit : ProcessOutcome → Prop} {plSub : LinkPlacement}
     (rb0 : MachineRegs) {sp : BitVec 64} (diff16 : Poly16)
     {c : Nat} {R : SepProp} {post : BitVec 64 → SepProp}
@@ -313,6 +307,8 @@ private theorem step_ser1_iter {onExit : ProcessOutcome → Prop} {plSub : LinkP
         ptsTo ((sp + 0x5160#64) + BitVec.ofNat 64 (2 * 15)) .full (ser1ChunkAt diff16 15)) ∗ _) ?_
     rw [hmerge_out]; sep_perm
 
+set_option maxHeartbeats 400000 in
+set_option maxRecDepth 500000 in
 theorem step_ser1 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hpl : Decaps768Placement pl) (rb0 : MachineRegs) {sp : BitVec 64} {cap : Nat}
     (diff16 invW16 : Poly16) {R : SepProp} {post : BitVec 64 → SepProp}
@@ -389,9 +385,9 @@ theorem step_ser1 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       hcs4.x24_eq.trans hcs2.x24_eq, hcs4.x25_eq.trans hcs2.x25_eq, hcs4.x26_eq.trans hcs2.x26_eq,
       hcs4.x27_eq.trans hcs2.x27_eq, hcs4.x28_eq.trans hcs2.x28_eq, hcs4.x29_eq.trans hcs2.x29_eq⟩
   refine reaches_forget_ptsTo (addr := rb0.sp + 0x5160#64) (bs := poly16ToBytes diff16) (by sep_cancel; exact Entails.refl _) ?_
-  rw [poly16ToBytes_length, show (512 : Nat) = 32 + 480 from rfl, Carbon.ptsToUninit_add (by decide),
+  rw [poly16ToBytes_length, show (512 : Nat) = 32 + 480 from rfl, AtomSep.ptsToUninit_add (by decide),
       show (rb0.sp + 0x5160#64) + BitVec.ofNat 64 32 = rb0.sp + 0x5180#64 by rw [BitVec.add_assoc]; rfl,
-      show (32 : Nat) = 16 + 16 from rfl, Carbon.ptsToUninit_add (by decide),
+      show (32 : Nat) = 16 + 16 from rfl, AtomSep.ptsToUninit_add (by decide),
       show (rb0.sp + 0x5160#64) + BitVec.ofNat 64 16 = rb0.sp + 0x5170#64 by rw [BitVec.add_assoc]; rfl]
   refine Reaches.mono_pre
     (by sep_perm : _ ⊢ Decaps768LoadedCtx pl ∗
@@ -419,8 +415,8 @@ theorem step_ser1 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       rw [BitVec.add_assoc]; rfl
     have hu0 : ptsToUninit (rb0.sp + 0x5160#64) (2 * 16) = uninitSlots (rb0.sp + 0x5160#64) 0 2 16 := by
       simpa only [BitVec.add_zero] using ptsToUninit_eq_uninitSlots (rb0.sp + 0x5160#64) 0 2 16 (by decide)
-    rw [← ha16, ← Carbon.ptsToUninit_add (by decide), show (16 + 16 : Nat) = 2 * 16 from rfl,
-        hu0, chunkPrefixBytes_zero, Carbon.ptsTo_nil, Carbon.emp_sepConj]
+    rw [← ha16, ← AtomSep.ptsToUninit_add (by decide), show (16 + 16 : Nat) = 2 * 16 from rfl,
+        hu0, chunkPrefixBytes_zero, AtomSep.ptsTo_nil, AtomSep.emp_sepConj]
   refine Reaches.mono_pre
     (by sep_cancel : _ ⊢ Decaps768LoadedCtx pl ∗
       (regsOwn rb5 ∗ (ptsToUninit (rb0.sp + 0x5160#64) 16 ∗ ptsToUninit (rb0.sp + 0x5170#64) 16) ∗
@@ -526,6 +522,8 @@ private theorem invNttW_cpaDecDot_callee (rb0 rbDotS rbInvS : MachineRegs) (pl :
 attribute [local irreducible] Decaps768LoadedCtx PolyVec128 poly16ToBytes
   neonPolyNttMul16 polyAdd16 neonInvNttMontgomery16 cpaDecDiff16 ser1ChunkAt indCpaDecrypt
 
+set_option maxHeartbeats 400000 in
+set_option maxRecDepth 500000 in
 /-- Computes `m' := indCpaDecrypt 3 10 4 (dkBs.take 1152) (ct1Bs ++ ct2Bs)` (`32` B at `sp + 0x5160`)
 from `sHat[0..2]`, `uHat[0..2]`, and `vPoly16` (`+0x1940 -> +0x3978`), spilling `cst16_off400` and
 `cst16_off3f0` to `sp + 0x90` and `sp + 0xa0` and loading `x23 := x23Val` from `[sp + 0x810]`. -/
@@ -636,96 +634,6 @@ end MPrime
 
 /-! ## 3. `t_hat[2]` Mod-`3329` `deserialize_12` Loop (`+0x3f4c -> +0x3fac`) -/
 
-section THatLoop2
-open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Deser12Base (
-  polyPairPrefixBytes polyPairPrefixBytes_length deser12RawPairAt deser12ModPairAt deser12ModPoly_spec
-)
-open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Deser12Raw (
-  ptsTo_focus_slice24_4 slice24_sublengths uninitSlots_step32
-  ptsTo_polyPairPrefixBytes_snoc32 ptsToUninit512_init_pairs
-  cmp512_bne_lt15 cmp512_bne_eq15 carbon_tbl1_eq carbon_ushl8h_eq mask_0x0fff_128_eq
-)
-open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Deser12Enc (
-  carbon_cmhs8h_eq mask_0xf2ff_128_eq carbon_add8h_eq
-)
-
-attribute [local irreducible] Decaps768LoadedCtx
-
-private def tHatLoop2Atom : CodeAtom := Ntt1024Base.subAtom 432 (kyber_slice_bytes% decapsulateNeonAtom 0x3f4c 0x60)
-private theorem tHatLoop2_len : tHatLoop2Atom.bytes.length = 0x60 := rfl
-private theorem tHatLoop2_norel : tHatLoop2Atom.relocs = [] := rfl
-private theorem tHatLoop2_al : Nat.max tHatLoop2Atom.align 4 % 4 = 0 := rfl
-
-private theorem sh_const_eq :
-    (0xfffc0000fffc0000fffc0000fffc0000#128 : BitVec 128) = Ntt1024Base.dup4x32 0xfffc0000#32 := by decide
-
-private abbrev Loop2Regs (rb0 rb : MachineRegs) (c : Nat) (srcPtr dstPtr : BitVec 64) : Prop :=
-  ∃ t0 t1 nz v2 v3 v4 v5, rb = { rb0 with
-    x8 := BitVec.ofNat 64 (32 * c), x20 := dstPtr, x19 := srcPtr + BitVec.ofNat 64 (24 * c),
-    x9 := t0, x10 := t1, pstate := nz, simd := { rb0.simd with v2 := v2, v3 := v3, v4 := v4, v5 := v5 } }
-
-private theorem tHatLoop2_step {onExit : ProcessOutcome → Prop} {plSub : LinkPlacement}
-    {R : SepProp} {rb0 rb : MachineRegs} {srcPtr dstPtr : BitVec 64} {dq : Dfrac}
-    {bs : List (BitVec 8)} {post : BitVec 64 → SepProp}
-    (c : Nat) (hc : c < 16) (hbs : bs.length = 384)
-    (hv0 : rb0.simd.v0 = dup8x16 3329#16)
-    (hv1 : rb0.simd.v1 = Ntt1024Base.dup4x32 0xfffc0000#32)
-    (hv6 : rb0.simd.v6 = 0x0b0a0a09080707060504040302010100#128)
-    (hrb : Loop2Regs rb0 rb c srcPtr dstPtr)
-    (htaken : c < 15 → ∀ rb' : MachineRegs, Loop2Regs rb0 rb' (c + 1) srcPtr dstPtr →
-      Reaches onExit (plSub.atomAddr tHatLoop2Atom.id + 0#64)
-        (CodeAtomLoaded tHatLoop2Atom plSub ∗ regsOwn rb' ∗ ptsTo srcPtr dq bs ∗
-          ptsTo dstPtr .full (polyPairPrefixBytes (deser12ModPairAt bs) (c + 1)) ∗
-          Ntt1024Base.uninitSlots dstPtr (32 * (c + 1)) 32 (16 - (c + 1)) ∗ R) post)
-    (hdone : c = 15 → ∀ rb' : MachineRegs, Loop2Regs rb0 rb' 16 srcPtr dstPtr →
-      Reaches onExit (plSub.atomAddr tHatLoop2Atom.id + 0x60#64)
-        (CodeAtomLoaded tHatLoop2Atom plSub ∗ regsOwn rb' ∗ ptsTo srcPtr dq bs ∗
-          ptsTo dstPtr .full (polyPairPrefixBytes (deser12ModPairAt bs) 16) ∗ R) post) :
-    Reaches onExit (plSub.atomAddr tHatLoop2Atom.id + 0#64)
-      (CodeAtomLoaded tHatLoop2Atom plSub ∗ regsOwn rb ∗ ptsTo srcPtr dq bs ∗
-        ptsTo dstPtr .full (polyPairPrefixBytes (deser12ModPairAt bs) c) ∗
-        Ntt1024Base.uninitSlots dstPtr (32 * c) 32 (16 - c) ∗ R) post := by
-  rcases hrb with ⟨t0, t1, nz, v2, v3, v4, v5, rfl⟩
-  rcases slice24_sublengths hbs c hc with ⟨hl0, hl1, hl2, hl3⟩
-  have hfocus4 := ptsTo_focus_slice24_4 srcPtr dq bs hbs c hc
-  have huninit := uninitSlots_step32 dstPtr c hc
-  conv in regsOwn _ => dsimp only; rw [hv0, hv1, hv6]
-  conv in ptsTo srcPtr dq bs => rw [hfocus4]
-  conv in Ntt1024Base.uninitSlots _ _ _ _ => rw [huninit]
-  sym_kyber_seg tHatLoop2Atom tHatLoop2_len tHatLoop2_norel tHatLoop2_al to 0x5c
-  have hmerge_in := hfocus4.symm
-  have hmerge_out := ptsTo_polyPairPrefixBytes_snoc32 dstPtr (deser12ModPairAt bs) c hc
-  dsimp only [deser12ModPairAt, deser12RawPairAt,
-    Ntt1024Deser12Base.deser12ModVec, Ntt1024Deser12Base.deser12RawVec] at hmerge_out
-  sym_branch hbr
-  · have hc15 : c < 15 := by
-      by_contra hge; have h15 : c = 15 := by omega
-      subst h15; exact Bool.false_ne_true (cmp512_bne_eq15.symm.trans hbr)
-    apply bind_regs_after_ctx; intro rbNext hrbNext
-    conv in ptsTo (dstPtr + _) .full _ =>
-      simp (config := { zetaDelta := true }) only [carbon_tbl1_eq, carbon_ushl8h_eq,
-        mask_0x0fff_128_eq, carbon_cmhs8h_eq, mask_0xf2ff_128_eq, carbon_add8h_eq]
-    sep_rw [hmerge_in]; sep_rw [hmerge_out]
-    refine Reaches.mono_pre (by sep_perm)
-      (htaken hc15 rbNext ⟨rbNext.x9, rbNext.x10, rbNext.pstate,
-        rbNext.simd.v2, rbNext.simd.v3, rbNext.simd.v4, rbNext.simd.v5, by
-        subst hrbNext; dsimp only
-        rw [hv0, hv1, hv6, ← BitVec.ofNat_add (32 * c) 32,
-            show 32 * c + 32 = 32 * (c + 1) by omega,
-            show 24 * c + 24 = 24 * (c + 1) by omega]⟩)
-  · have hc15 : c = 15 := by
-      by_contra hne; exact Bool.false_ne_true (hbr.symm.trans (cmp512_bne_lt15 (by omega)))
-    apply bind_regs_after_ctx; intro rbNext hrbNext
-    conv in ptsTo (dstPtr + _) .full _ =>
-      simp (config := { zetaDelta := true }) only [carbon_tbl1_eq, carbon_ushl8h_eq,
-        mask_0x0fff_128_eq, carbon_cmhs8h_eq, mask_0xf2ff_128_eq, carbon_add8h_eq]
-    sep_rw [hmerge_in]; sep_rw [hmerge_out]; subst hc15
-    sep_rw [show Ntt1024Base.uninitSlots dstPtr (32 * (15 + 1)) 32 (16 - (15 + 1)) = emp from rfl]
-    refine Reaches.mono_pre (by sep_perm)
-      (hdone rfl rbNext ⟨rbNext.x9, rbNext.x10, rbNext.pstate,
-        rbNext.simd.v2, rbNext.simd.v3, rbNext.simd.v4, rbNext.simd.v5, by
-        subst hrbNext; dsimp only; rw [hv0, hv1, hv6]; rfl⟩)
-
 theorem step_tHat_loop2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {rb : MachineRegs} {srcPtr dstPtr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
     {R : SepProp} {post : BitVec 64 → SepProp}
@@ -745,53 +653,7 @@ theorem step_tHat_loop2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
           ptsTo dstPtr .full (poly16ToBytes tHat) ∗ R) post) :
     Reaches onExit (pl.atomAddr decapsulateNeonAtom.id + 0x3f4c#64)
       (Decaps768LoadedCtx pl ∗ regsOwn rb ∗ ptsTo srcPtr dq bs ∗
-        ptsToUninit dstPtr 512 ∗ R) post := by
-  let plSub := Ntt1024Base.shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x3f4c#64)
-  have hSub : Decaps768LoadedCtx pl ⊢ CodeAtomLoaded tHatLoop2Atom plSub :=
-    Entails.trans (decapsCtx_neonCode pl)
-      (Ntt1024Base.codeAtomLoaded_subslice_noRelocs decapsulateNeonAtom_len (start := 0x3f4c) (len := 0x60)
-        rfl (by decide) (by decide) (by decide) (by decide) (by decide))
-  refine reaches_with_subCtx hSub ?_
-  rw [show pl.atomAddr decapsulateNeonAtom.id + 0x3f4c#64 = plSub.atomAddr tHatLoop2Atom.id + 0#64 by
-    change _ = (pl.atomAddr decapsulateNeonAtom.id + 0x3f4c#64) + 0#64; rw [BitVec.add_zero]]
-  sep_rw [ptsToUninit512_init_pairs dstPtr (deser12ModPairAt bs)]
-  have hloop : ∀ rbi : MachineRegs, Loop2Regs rb rbi 0 srcPtr dstPtr →
-      Reaches onExit (plSub.atomAddr tHatLoop2Atom.id + 0#64)
-        (CodeAtomLoaded tHatLoop2Atom plSub ∗ regsOwn rbi ∗ ptsTo srcPtr dq bs ∗
-          ptsTo dstPtr .full (polyPairPrefixBytes (deser12ModPairAt bs) 0) ∗
-          Ntt1024Base.uninitSlots dstPtr (32 * 0) 32 (16 - 0) ∗ (Decaps768LoadedCtx pl ∗ R)) post := by
-    refine iter16_down (P := fun c => if c < 16 then
-        ∀ rbi : MachineRegs, Loop2Regs rb rbi c srcPtr dstPtr →
-          Reaches onExit (plSub.atomAddr tHatLoop2Atom.id + 0#64)
-            (CodeAtomLoaded tHatLoop2Atom plSub ∗ regsOwn rbi ∗ ptsTo srcPtr dq bs ∗
-              ptsTo dstPtr .full (polyPairPrefixBytes (deser12ModPairAt bs) c) ∗
-              Ntt1024Base.uninitSlots dstPtr (32 * c) 32 (16 - c) ∗ (Decaps768LoadedCtx pl ∗ R)) post
-      else
-        ∀ rb' : MachineRegs, Loop2Regs rb rb' 16 srcPtr dstPtr →
-          Reaches onExit (plSub.atomAddr tHatLoop2Atom.id + 0x60#64)
-            (CodeAtomLoaded tHatLoop2Atom plSub ∗ regsOwn rb' ∗ ptsTo srcPtr dq bs ∗
-              ptsTo dstPtr .full (polyPairPrefixBytes (deser12ModPairAt bs) 16) ∗
-              (Decaps768LoadedCtx pl ∗ R)) post) ?_ ?_
-    · intro c hc hT hD; simp only [hc, ↓reduceIte]; intro rbi hrbi
-      exact tHatLoop2_step c hc hbs hv0 (hv1.trans sh_const_eq) hv6 hrbi
-        (fun hc15 => by have h := hT hc15; simp only [show c + 1 < 16 by omega, ↓reduceIte] at h; exact h)
-        (fun hc15 => by have h := hD hc15; simp only [Nat.lt_irrefl, ↓reduceIte] at h; exact h)
-    · simp only [Nat.lt_irrefl, ↓reduceIte]; intro rb' ⟨_, _, _, _, _, _, _, hrb'⟩
-      rw [show plSub.atomAddr tHatLoop2Atom.id + 0x60#64 =
-          pl.atomAddr decapsulateNeonAtom.id + 0x3fac#64 by
-        change (pl.atomAddr decapsulateNeonAtom.id + 0x3f4c#64) + 0x60#64 = _
-        rw [BitVec.add_assoc]; rfl]
-      obtain ⟨_, hbnd, hrep⟩ := deser12ModPoly_spec (bs := bs) (by omega)
-      let outBs := polyPairPrefixBytes (deser12ModPairAt bs) 16
-      refine Reaches.mono_pre ?_
-        (hcont (bytesToPoly16 outBs) rb' hbnd hrep (by subst hrb'; rfl) (by subst hrb'; rfl)
-          (by subst hrb'; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩))
-      rw [poly16ToBytes_bytesToPoly16 (polyPairPrefixBytes_length _ 16)]
-      exact Entails.trans (Carbon.sepConj_elim_right _ _) (by sep_perm)
-  refine Reaches.mono_pre (by simp only [Nat.mul_zero, Nat.sub_zero]; sep_perm)
-    (hloop rb ⟨rb.x9, rb.x10, rb.pstate, rb.simd.v2, rb.simd.v3, rb.simd.v4, rb.simd.v5, by
-      dsimp only; rw [Nat.mul_zero, BitVec.add_zero, ← hx8, ← hx20, ← hx19]⟩)
-
-end THatLoop2
+        ptsToUninit dstPtr 512 ∗ R) post :=
+  Decaps768CpaDecA.step_tHat_loop2_impl hbs hx8 hx19 hx20 hv0 hv1 hv6 hcont
 
 end LibsignalBinary.Proofs.Crypto.MlKem.Decaps768CpaDecB

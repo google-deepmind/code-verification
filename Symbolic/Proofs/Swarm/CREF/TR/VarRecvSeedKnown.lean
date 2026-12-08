@@ -44,12 +44,9 @@ private theorem mem_recv_of_findRecvChain_eq_some {chains : List RecvChain} {pk 
 
 /-- If no chain of `st₀_src.recv` has the concretized ratchet-key bytes of `pk`, then `st₀_src` has
 no receiver chain for any `rk` whose concretized bytes equal those of `pk`. -/
-theorem false_of_existing_of_byteFresh
-    (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-    {st₀_src : TRState} {rk pk : DY.Bytes} {c_ex : RecvChain}
-    (hfind : findRecvChain st₀_src.recv rk = some c_ex)
-    (hγ : gamma interpretation S g rk = gamma interpretation S g pk)
-    (hByteFresh : ∀ c ∈ st₀_src.recv,
+theorem false_of_existing_of_byteFresh (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
+    {st₀_src : TRState} {rk pk : DY.Bytes} {c_ex : RecvChain} (hfind : findRecvChain st₀_src.recv rk = some c_ex)
+    (hγ : gamma interpretation S g rk = gamma interpretation S g pk) (hByteFresh : ∀ c ∈ st₀_src.recv,
       gamma interpretation S g c.ratchetKey ≠ gamma interpretation S g pk) :
     False := by
   obtain ⟨hmem, hrk⟩ := mem_recv_of_findRecvChain_eq_some hfind

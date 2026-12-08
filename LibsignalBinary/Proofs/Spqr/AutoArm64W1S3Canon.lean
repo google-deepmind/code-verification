@@ -61,13 +61,13 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.AutoArm64W1S3Canon
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk AbiSpec Dfrac Entails GName Reaches ReachesAt SepPersistent SepProp StackBelow emp
   emp_sepConj ptsTo ptsToU64 ptsToUninit ptsToUninit_zero pure_sepConj_elim_left
   pure_sepConj_intro_left regsOwn sepConj_mono_left sepConj_mono_right sepExists_elim
   sepExists_intro sepExists_sepConj_left sepExists_sepConj_right
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngBlock)
 open VerifiedLibraries.RustStd (
   rawVecGrowCapGen rustAllocSym rustNoAllocShimSym

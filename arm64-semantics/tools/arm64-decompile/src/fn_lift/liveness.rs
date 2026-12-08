@@ -10,12 +10,18 @@
 
 use super::abs_state::{AbsState, AbsVal};
 use super::mach_cfg::build_succs;
+use super::simd::{
+    FmovGprVecKind, SimdInsDupKind, classify_fmov_gpr_vec, classify_simd_ins_dup,
+    eval_simd_movi_imm, simd_imm_shift_is_rmw, simd_ld_st1_single_info, simd_ld_st_single_info,
+    simd_three_diff_is_rmw,
+    simd_three_same_is_rmw, simd_two_reg_misc_is_rmw, valid_simd_mod_imm_rmw,
+};
 use super::{
-    CalleeReg, FnBlockInHint, FnHints, FnMachCfg, FrameLayout, FrameRegion, Loc, RelocExpect,
-    SymVal,
+    CalleeReg, FnBlockInHint, FnHints, FnMachBlock, FnMachCfg, FnMachInst, FrameLayout,
+    FrameRegion, Loc, RelocExpect, SymVal,
 };
 use crate::cfg::IrTy;
-use crate::decode::{Instr, Reg};
+use crate::decode::{Instr, MemWidth, Reg, SimdMemSize};
 use anyhow::{Result, bail};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -245,6 +251,7 @@ fn promote_maybe_def_slots(
         frame_size: layout.frame_size,
         max_callee_stack: layout.max_callee_stack,
         regions: raw,
+        stack_args_bytes: layout.stack_args_bytes,
     })
 }
 
@@ -297,18 +304,614 @@ fn apply_preserve_d_masks(cfg: &mut FnMachCfg, masks: &[(usize, usize, u8)]) {
     }
 }
 
+fn simd_mem_size_mask(sz: SimdMemSize) -> u16 {
+    match sz {
+        SimdMemSize::B8 => 0x0001,
+        SimdMemSize::H16 => 0x0003,
+        SimdMemSize::S32 => 0x000f,
+        SimdMemSize::D64 => 0x00ff,
+        SimdMemSize::Q128 => 0xffff,
+    }
+}
+
+fn mem_width_bytes(w: MemWidth) -> usize {
+    match w {
+        MemWidth::B8 => 1,
+        MemWidth::H16 => 2,
+        MemWidth::W32 => 4,
+        MemWidth::X64 => 8,
+    }
+}
+
+fn lane_byte_mask(esize_bytes: usize, lane_idx: usize) -> u16 {
+    let shift = lane_idx.saturating_mul(esize_bytes);
+    if shift >= 16 || esize_bytes == 0 {
+        return 0;
+    }
+    let width = esize_bytes.min(16 - shift);
+    (((1u32 << width) - 1) << shift) as u16
+}
+
+fn simd_ins_dup_lanes(imm5: u8, imm4: u8) -> Option<(usize, usize, usize)> {
+    if (imm5 & 1) != 0 {
+        Some((1, (imm5 >> 1) as usize, imm4 as usize))
+    } else if (imm5 & 2) != 0 {
+        Some((2, (imm5 >> 2) as usize, (imm4 >> 1) as usize))
+    } else if (imm5 & 4) != 0 {
+        Some((4, (imm5 >> 3) as usize, (imm4 >> 2) as usize))
+    } else if (imm5 & 8) != 0 {
+        Some((8, (imm5 >> 4) as usize, (imm4 >> 3) as usize))
+    } else {
+        None
+    }
+}
+
+/// Per-instruction 16-byte SIMD register read/write summary.
+///
+/// `writes` lists `(vreg, written_byte_mask)` (bytes overwritten unconditionally), `reads` lists
+/// `(vreg, read_byte_mask)` (bytes whose prior values are genuinely observed), and `partial_rmw`
+/// lists `Some(vreg)` when `FnLift` performs a `readVreg(vreg)` solely to preserve untouched lanes
+/// during a partial-lane write (`ins`, `ld1` single, `fmov v.d[1]`, high-half narrowing).
+pub(crate) struct SimdVregEffects {
+    pub(crate) reads: Vec<(u8, u16)>,
+    pub(crate) writes: Vec<(u8, u16)>,
+    pub(crate) partial_rmw: Vec<u8>,
+    pub(crate) is_call: bool,
+}
+
+pub(crate) fn simd_vreg_effects(mi: &FnMachInst) -> SimdVregEffects {
+    let mut eff = SimdVregEffects {
+        reads: Vec::new(),
+        writes: Vec::new(),
+        partial_rmw: Vec::new(),
+        is_call: false,
+    };
+    if is_call_reloc(&mi.reloc) {
+        eff.is_call = true;
+        let (varg_count, vret_count) = match mi.reloc {
+            RelocExpect::Call26 {
+                varg_count,
+                vret_count,
+                ..
+            }
+            | RelocExpect::Call26Sret {
+                varg_count,
+                vret_count,
+                ..
+            }
+            | RelocExpect::SelfCall {
+                varg_count,
+                vret_count,
+                ..
+            }
+            | RelocExpect::Blr {
+                varg_count,
+                vret_count,
+                ..
+            } => (varg_count, vret_count),
+            _ => (0, 0),
+        };
+        for v in 0..varg_count.min(8) {
+            eff.reads.push((v as u8, 0xffff));
+        }
+        for v in 0..vret_count.min(8) {
+            eff.writes.push((v as u8, 0xffff));
+        }
+        return eff;
+    }
+    if let RelocExpect::Jump26 { varg_count, .. }
+    | RelocExpect::Jump26Sret { varg_count, .. }
+    | RelocExpect::SelfTailCall { varg_count, .. }
+    | RelocExpect::TailBr { varg_count, .. } = mi.reloc
+    {
+        for v in 0..varg_count.min(8) {
+            eff.reads.push((v as u8, 0xffff));
+        }
+        return eff;
+    }
+    match mi.inst {
+        Instr::LdrSimd { vt, .. } => {
+            eff.writes.push((vt, 0xffff));
+        }
+        Instr::StrSimd { sz, vt, .. } => {
+            eff.reads.push((vt, simd_mem_size_mask(sz)));
+        }
+        Instr::LdpSimd { vt1, vt2, .. } => {
+            eff.writes.push((vt1, 0xffff));
+            eff.writes.push((vt2, 0xffff));
+        }
+        Instr::StpSimd { sz, vt1, vt2, .. } => {
+            let m = simd_mem_size_mask(sz);
+            eff.reads.push((vt1, m));
+            eff.reads.push((vt2, m));
+        }
+        Instr::FmovGprVec {
+            sf,
+            ftype,
+            rmode,
+            opcode,
+            rn,
+            rd,
+        } => match classify_fmov_gpr_vec(sf, ftype, rmode, opcode) {
+            Some(FmovGprVecKind::ToGpr64FromD) => eff.reads.push((rn, 0x00ff)),
+            Some(FmovGprVecKind::ToGpr32FromS) => eff.reads.push((rn, 0x000f)),
+            Some(FmovGprVecKind::ToGpr64FromHiD) => eff.reads.push((rn, 0xff00)),
+            Some(FmovGprVecKind::ToDFromGpr64 | FmovGprVecKind::ToSFromGpr32) => {
+                eff.writes.push((rd, 0xffff));
+            }
+            Some(FmovGprVecKind::ToHiDFromGpr64) => {
+                eff.writes.push((rd, 0xff00));
+                eff.partial_rmw.push(rd);
+            }
+            None => {}
+        },
+        Instr::SimdImmShift {
+            q,
+            op,
+            immh,
+            immb,
+            opcode,
+            rn,
+            rd,
+        } => {
+            if immh == 0 {
+                if eval_simd_movi_imm(q, op, immh, immb, opcode, rn).is_some() {
+                    eff.writes.push((rd, 0xffff));
+                } else if valid_simd_mod_imm_rmw(opcode) {
+                    eff.reads.push((rd, if q { 0xffff } else { 0x00ff }));
+                    eff.writes.push((rd, 0xffff));
+                }
+            } else {
+                eff.reads.push((rn, 0xffff));
+                if q && matches!(opcode, 0b10000 | 0b10001 | 0b10010 | 0b10011) {
+                    // Narrowing high-half (`shrn2`/`rshrn2`/`sqshrn2`/`sqshrun2`): writes [64..128).
+                    eff.writes.push((rd, 0xff00));
+                    eff.partial_rmw.push(rd);
+                } else if simd_imm_shift_is_rmw(q, op, opcode) {
+                    eff.reads.push((rd, if q { 0xffff } else { 0x00ff }));
+                    eff.writes.push((rd, 0xffff));
+                } else {
+                    eff.writes.push((rd, 0xffff));
+                }
+            }
+        }
+        Instr::SimdInsDup {
+            q,
+            op,
+            imm5,
+            imm4,
+            rn,
+            rd,
+        } => match classify_simd_ins_dup(q, op, imm5, imm4) {
+            Some(SimdInsDupKind::DupGpr) => {
+                eff.writes.push((rd, 0xffff));
+            }
+            Some(SimdInsDupKind::DupElem) => {
+                let m = simd_ins_dup_lanes(imm5, imm4)
+                    .map(|(esize, dst_lane, _)| lane_byte_mask(esize, dst_lane))
+                    .unwrap_or(0xffff);
+                eff.reads.push((rn, m));
+                eff.writes.push((rd, 0xffff));
+            }
+            Some(SimdInsDupKind::InsGpr) => {
+                let m = simd_ins_dup_lanes(imm5, imm4)
+                    .map(|(esize, dst_lane, _)| lane_byte_mask(esize, dst_lane))
+                    .unwrap_or(0);
+                eff.writes.push((rd, m));
+                eff.partial_rmw.push(rd);
+            }
+            Some(SimdInsDupKind::InsElem) => {
+                let (src_m, dst_m) = simd_ins_dup_lanes(imm5, imm4)
+                    .map(|(esize, dst_lane, src_lane)| {
+                        (
+                            lane_byte_mask(esize, src_lane),
+                            lane_byte_mask(esize, dst_lane),
+                        )
+                    })
+                    .unwrap_or((0xffff, 0));
+                eff.reads.push((rn, src_m));
+                eff.writes.push((rd, dst_m));
+                eff.partial_rmw.push(rd);
+            }
+            Some(SimdInsDupKind::MoveToGpr { .. }) => {
+                let m = simd_ins_dup_lanes(imm5, imm4)
+                    .map(|(esize, dst_lane, _)| lane_byte_mask(esize, dst_lane))
+                    .unwrap_or(0xffff);
+                eff.reads.push((rn, m));
+            }
+            None => {}
+        },
+        Instr::SimdThreeSame {
+            q,
+            u,
+            size,
+            rm,
+            opcode,
+            rn,
+            rd,
+        } => {
+            let m = if q { 0xffff } else { 0x00ff };
+            eff.reads.push((rn, m));
+            eff.reads.push((rm, m));
+            if simd_three_same_is_rmw(u, size, opcode) {
+                eff.reads.push((rd, m));
+            }
+            eff.writes.push((rd, 0xffff));
+        }
+        Instr::SimdTwoRegMisc {
+            q,
+            size,
+            opcode,
+            rn,
+            rd,
+            ..
+        } => {
+            eff.reads.push((rn, 0xffff));
+            if q && (opcode == 0b10010 || opcode == 0b10100) && size != 0b11 {
+                // High-half narrowing (`xtn2`, `sqxtn2`, `uqxtn2`, `sqxtun2`): writes [64..128).
+                eff.writes.push((rd, 0xff00));
+                eff.partial_rmw.push(rd);
+            } else {
+                if simd_two_reg_misc_is_rmw(q, size, opcode) {
+                    eff.reads.push((rd, if q { 0xffff } else { 0x00ff }));
+                }
+                eff.writes.push((rd, 0xffff));
+            }
+        }
+        Instr::SimdAcrossLanes { rn, rd, .. }
+        | Instr::SimdDupScalar { rn, rd, .. }
+        | Instr::SimdAddpScalar { rn, rd }
+        | Instr::SimdShlScalar { rn, rd, .. } => {
+            eff.reads.push((rn, 0xffff));
+            eff.writes.push((rd, 0xffff));
+        }
+        Instr::SimdPermute { rm, rn, rd, .. }
+        | Instr::SimdExt { rm, rn, rd, .. }
+        | Instr::SimdPmull { rm, rn, rd, .. } => {
+            eff.reads.push((rn, 0xffff));
+            eff.reads.push((rm, 0xffff));
+            eff.writes.push((rd, 0xffff));
+        }
+        Instr::SimdTbl {
+            q,
+            rm,
+            len,
+            is_tbx,
+            rn,
+            rd,
+            ..
+        } => {
+            for k in 0..=(len as u8) {
+                eff.reads.push(((rn + k) & 31, 0xffff));
+            }
+            eff.reads.push((rm, 0xffff));
+            if is_tbx {
+                eff.reads.push((rd, if q { 0xffff } else { 0x00ff }));
+            }
+            eff.writes.push((rd, 0xffff));
+        }
+        Instr::SimdThreeDiff {
+            q,
+            rm,
+            opcode,
+            rn,
+            rd,
+            ..
+        } => {
+            eff.reads.push((rn, 0xffff));
+            eff.reads.push((rm, 0xffff));
+            if q && (opcode == 4 || opcode == 6) {
+                // High-half narrowing (`addhn2`, `raddhn2`, `subhn2`, `rsubhn2`): writes [64..128).
+                eff.writes.push((rd, 0xff00));
+                eff.partial_rmw.push(rd);
+            } else {
+                if simd_three_diff_is_rmw(q, opcode) {
+                    eff.reads.push((rd, 0xffff));
+                }
+                eff.writes.push((rd, 0xffff));
+            }
+        }
+        Instr::St1SinglePost {
+            q,
+            opcode,
+            s_bit,
+            size,
+            vt,
+            ..
+        } => {
+            let m = simd_ld_st1_single_info(q, opcode, s_bit, size)
+                .map(|(mw, lane)| lane_byte_mask(mem_width_bytes(mw), lane))
+                .unwrap_or(0xffff);
+            eff.reads.push((vt, m));
+        }
+        Instr::SimdLdSt1Single {
+            is_load,
+            q,
+            opcode,
+            s_bit,
+            size,
+            vt,
+            ..
+        } => {
+            let m = simd_ld_st1_single_info(q, opcode, s_bit, size)
+                .map(|(mw, lane)| lane_byte_mask(mem_width_bytes(mw), lane))
+                .unwrap_or(if is_load { 0 } else { 0xffff });
+            if is_load {
+                eff.writes.push((vt, m));
+                eff.partial_rmw.push(vt);
+            } else {
+                eff.reads.push((vt, m));
+            }
+        }
+        Instr::SimdLdStSingle {
+            is_load,
+            q,
+            selem,
+            scale,
+            s_bit,
+            size,
+            vt,
+            ..
+        } => {
+            let m = simd_ld_st_single_info(q, scale, s_bit, size)
+                .map(|(mw, lane)| lane_byte_mask(mem_width_bytes(mw), lane))
+                .unwrap_or(if is_load { 0 } else { 0xffff });
+            for k in 0..selem {
+                let vr = (vt + k as u8) & 31;
+                if is_load {
+                    eff.writes.push((vr, m));
+                    eff.partial_rmw.push(vr);
+                } else {
+                    eff.reads.push((vr, m));
+                }
+            }
+        }
+        Instr::SimdLdSt1Multi {
+            is_load, nregs, vt, ..
+        } => {
+            for k in 0..nregs {
+                let vr = (vt + k as u8) & 31;
+                if is_load {
+                    eff.writes.push((vr, 0xffff));
+                } else {
+                    eff.reads.push((vr, 0xffff));
+                }
+            }
+        }
+        Instr::SimdLdStMulti {
+            is_load, selem, vt, ..
+        } => {
+            for k in 0..selem {
+                let vr = (vt + k as u8) & 31;
+                if is_load {
+                    eff.writes.push((vr, 0xffff));
+                } else {
+                    eff.reads.push((vr, 0xffff));
+                }
+            }
+        }
+        Instr::SimdLd1r { vt, .. } => {
+            eff.writes.push((vt, 0xffff));
+        }
+        Instr::SimdLd4r { vt, .. } => {
+            for k in 0..4u8 {
+                eff.writes.push(((vt + k) & 31, 0xffff));
+            }
+        }
+        _ => {}
+    }
+    eff
+}
+
+/// Backward 16-byte lane-exact liveness over `v0..v31`.
+///
+/// Returns `live_in_vbytes[bid][v]`, the bitmask of bytes `[0..16)` of `v` whose value on entry to
+/// block `bid` is genuinely read along some path before being overwritten. Partial-lane writes
+/// (`ins`, `ld1` single, `fmov v.d[1]`, high-half narrowing) kill only their written lanes and do
+/// not spuriously mark untouched lanes as read.
+pub(super) fn compute_live_in_vbytes(
+    cfg: &FnMachCfg,
+    succs: &[Vec<usize>],
+    ret_vregs: &[u8],
+) -> Vec<[u16; 32]> {
+    let n = cfg.blocks.len();
+    let mut live_in: Vec<[u16; 32]> = vec![[0u16; 32]; n];
+    loop {
+        let mut changed = false;
+        for bid in (0..n).rev() {
+            if cfg.blocks[bid].is_unreachable {
+                continue;
+            }
+            let mut cur = [0u16; 32];
+            if matches!(cfg.blocks[bid].term.as_ref().map(|t| t.inst), Some(Instr::Ret(_))) {
+                for &v in ret_vregs {
+                    if (v as usize) < 32 {
+                        cur[v as usize] = 0xffff;
+                    }
+                }
+            }
+            for &s in &succs[bid] {
+                for v in 0..32 {
+                    cur[v] |= live_in[s][v];
+                }
+            }
+            if let Some(t) = &cfg.blocks[bid].term {
+                let eff = simd_vreg_effects(t);
+                if eff.is_call {
+                    for v in 0..32 {
+                        cur[v] = if (8..16).contains(&v) {
+                            cur[v] & 0x00ff
+                        } else {
+                            0
+                        };
+                    }
+                    for &(v, rm) in &eff.reads {
+                        cur[v as usize] |= rm;
+                    }
+                } else {
+                    for &(v, wm) in &eff.writes {
+                        cur[v as usize] &= !wm;
+                    }
+                    for &(v, rm) in &eff.reads {
+                        cur[v as usize] |= rm;
+                    }
+                }
+            }
+            for mi in cfg.blocks[bid].insts.iter().rev() {
+                let eff = simd_vreg_effects(mi);
+                if eff.is_call {
+                    for v in 0..32 {
+                        cur[v] = if (8..16).contains(&v) {
+                            cur[v] & 0x00ff
+                        } else {
+                            0
+                        };
+                    }
+                    for &(v, rm) in &eff.reads {
+                        cur[v as usize] |= rm;
+                    }
+                } else {
+                    for &(v, wm) in &eff.writes {
+                        cur[v as usize] &= !wm;
+                    }
+                    for &(v, rm) in &eff.reads {
+                        cur[v as usize] |= rm;
+                    }
+                }
+            }
+            if cur != live_in[bid] {
+                live_in[bid] = cur;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    live_in
+}
+
+/// Split blocks immediately before partial-lane SIMD writes (`ins`, `ld1` single, `fmov v.d[1]`,
+/// high-half narrowing) that target an undefined `vreg` either:
+/// 1. in the entry block (at `inst_idx > 0`) when the target `vreg` has no genuinely live-in entry
+///    bytes (preventing spurious `.vreg` entry arguments), or
+/// 2. in any block after a call (`bl`/`blr`) clobbered that `vreg` (allowing `liftReadLocList` on
+///    the synthetic fallthrough edge to materialize `undef_v128`).
+pub(super) fn split_undef_vreg_rmw_blocks(cfg: &mut FnMachCfg) {
+    let Ok(succs) = build_succs(cfg) else {
+        return;
+    };
+    let live_in_vbytes = compute_live_in_vbytes(cfg, &succs, &[]);
+    let entry_live_vregs: [bool; 32] = std::array::from_fn(|v| {
+        v < 8 && cfg.entry < live_in_vbytes.len() && live_in_vbytes[cfg.entry][v] != 0
+    });
+
+    let mut new_blocks: Vec<FnMachBlock> = Vec::with_capacity(cfg.blocks.len());
+    let mut new_entry = cfg.entry;
+
+    for (orig_bid, blk) in cfg.blocks.iter().enumerate() {
+        if orig_bid == cfg.entry {
+            new_entry = new_blocks.len();
+        }
+        if blk.is_unreachable || blk.insts.len() <= 1 {
+            new_blocks.push(blk.clone());
+            continue;
+        }
+
+        let mut split_points: Vec<usize> = Vec::new();
+        let mut is_entry_segment = orig_bid == cfg.entry;
+        let mut defined_in_seg = [false; 32];
+        let mut clobbered_in_seg = [false; 32];
+
+        for (i, mi) in blk.insts.iter().enumerate() {
+            let eff = simd_vreg_effects(mi);
+            if eff.is_call {
+                for v in 0..32 {
+                    // Only `v0..v7` and `v16..v31` (plus uninitialized `v8..v15`) are guaranteed
+                    // clobbered; `d8..d15` live across calls are preserved via `preserve_d_mask`.
+                    if !(8..16).contains(&v) || !defined_in_seg[v] {
+                        defined_in_seg[v] = false;
+                        clobbered_in_seg[v] = true;
+                    }
+                }
+                for &(v, _) in &eff.writes {
+                    defined_in_seg[v as usize] = true;
+                    clobbered_in_seg[v as usize] = false;
+                }
+                continue;
+            }
+            let need_split = i > 0
+                && eff.partial_rmw.iter().any(|&vr| {
+                    let v = vr as usize;
+                    !defined_in_seg[v]
+                        && (clobbered_in_seg[v] || (is_entry_segment && !entry_live_vregs[v]))
+                });
+            if need_split {
+                split_points.push(i);
+                is_entry_segment = false;
+                defined_in_seg = [false; 32];
+                clobbered_in_seg = [false; 32];
+            }
+            for &(v, _) in &eff.writes {
+                defined_in_seg[v as usize] = true;
+                clobbered_in_seg[v as usize] = false;
+            }
+        }
+
+        if split_points.is_empty() {
+            new_blocks.push(blk.clone());
+        } else {
+            let mut cur_start = 0usize;
+            let mut cur_off = blk.start_off;
+            for sp in split_points {
+                let seg_insts = blk.insts[cur_start..sp].to_vec();
+                let seg_bytes: usize = seg_insts.iter().map(FnMachInst::byte_len).sum();
+                new_blocks.push(FnMachBlock {
+                    start_off: cur_off,
+                    insts: seg_insts,
+                    term: None,
+                    is_unreachable: false,
+                });
+                cur_off += seg_bytes;
+                cur_start = sp;
+            }
+            new_blocks.push(FnMachBlock {
+                start_off: cur_off,
+                insts: blk.insts[cur_start..].to_vec(),
+                term: blk.term.clone(),
+                is_unreachable: false,
+            });
+        }
+    }
+
+    cfg.blocks = new_blocks;
+    cfg.entry = new_entry;
+}
+
 /// Compute `FnHints` via forward symbolic dataflow + backward unified-`Loc` liveness.
 /// Automatically promotes conditionally-undefined non-callee-spill private slots to escaped
 /// `Alloca` regions and re-runs liveness until convergence.
 pub fn compute_fn_hints(
     cfg: &FnMachCfg,
-    mut layout: FrameLayout,
+    layout: FrameLayout,
     entry_args: &[u8],
     ret_regs: &[u8],
 ) -> Result<FnHints> {
+    compute_fn_hints_with_vregs(cfg, layout, entry_args, &[], ret_regs, &[])
+}
+
+/// Compute `FnHints` with explicit FP/SIMD entry argument (`v0..v7`) and return (`v0..v7`) lists.
+pub fn compute_fn_hints_with_vregs(
+    cfg: &FnMachCfg,
+    mut layout: FrameLayout,
+    entry_args: &[u8],
+    entry_vargs: &[u8],
+    ret_regs: &[u8],
+    ret_vregs: &[u8],
+) -> Result<FnHints> {
     let max_rounds = layout.num_slots().min(16) + 1;
     for _ in 0..max_rounds {
-        match compute_fn_hints_once(cfg, &layout, entry_args, ret_regs)? {
+        match compute_fn_hints_once(cfg, &layout, entry_args, entry_vargs, ret_regs, ret_vregs)? {
             HintsRound::Done(hints, _) => return Ok(hints),
             HintsRound::Promote(new_layout) => layout = new_layout,
         }
@@ -320,13 +923,25 @@ pub fn compute_fn_hints(
 /// callee-saved SIMD registers (`d8..d15`) that remain live across calls.
 pub fn compute_fn_hints_with_masks(
     cfg: &mut FnMachCfg,
-    mut layout: FrameLayout,
+    layout: FrameLayout,
     entry_args: &[u8],
     ret_regs: &[u8],
 ) -> Result<FnHints> {
+    compute_fn_hints_with_masks_and_vregs(cfg, layout, entry_args, &[], ret_regs, &[])
+}
+
+/// Compute `FnHints` with explicit FP/SIMD entry/return registers and populate `preserve_d_mask`.
+pub fn compute_fn_hints_with_masks_and_vregs(
+    cfg: &mut FnMachCfg,
+    mut layout: FrameLayout,
+    entry_args: &[u8],
+    entry_vargs: &[u8],
+    ret_regs: &[u8],
+    ret_vregs: &[u8],
+) -> Result<FnHints> {
     let max_rounds = layout.num_slots().min(16) + 1;
     for _ in 0..max_rounds {
-        match compute_fn_hints_once(cfg, &layout, entry_args, ret_regs)? {
+        match compute_fn_hints_once(cfg, &layout, entry_args, entry_vargs, ret_regs, ret_vregs)? {
             HintsRound::Done(hints, call_masks) => {
                 apply_preserve_d_masks(cfg, &call_masks);
                 return Ok(hints);
@@ -346,11 +961,28 @@ fn compute_fn_hints_once(
     cfg: &FnMachCfg,
     layout: &FrameLayout,
     entry_args: &[u8],
+    entry_vargs: &[u8],
     ret_regs: &[u8],
+    ret_vregs: &[u8],
 ) -> Result<HintsRound> {
     let n = cfg.blocks.len();
     let succs = build_succs(cfg)?;
     let num_slots = layout.num_slots();
+    let live_in_vbytes = compute_live_in_vbytes(cfg, &succs, ret_vregs);
+    let entry_live_vregs: [bool; 8] =
+        std::array::from_fn(|v| live_in_vbytes[cfg.entry][v] != 0);
+
+    // If the very first instruction of the entry block (index 0, unsplittable) performs a
+    // partial-lane RMW on `v0..v7`, keep that register available at entry so `FnLift.readVreg`
+    // succeeds rather than failing.
+    let mut entry_unsplittable_vreg = [false; 8];
+    if let Some(first_mi) = cfg.blocks[cfg.entry].insts.first() {
+        for vr in simd_vreg_effects(first_mi).partial_rmw {
+            if (vr as usize) < 8 {
+                entry_unsplittable_vreg[vr as usize] = true;
+            }
+        }
+    }
 
     // Entry abstract state: x19..x30 = SavedCallee, entry_args = Ssa.
     let mut entry_st = AbsState {
@@ -371,9 +1003,19 @@ fn compute_fn_hints_once(
         }
         entry_st.gpr[arg as usize] = AbsVal::Ssa;
     }
-    // AAPCS64 FP/SIMD argument registers `v0..v7` are available at function entry when live-in.
+    for &varg in entry_vargs {
+        if varg >= 8 {
+            bail!("entry FP/SIMD arg v{} must be in v0..v7", varg);
+        }
+        entry_st.vreg[varg as usize] = AbsVal::Ssa;
+    }
+    // Only mark AAPCS64 FP/SIMD argument registers `v0..v7` as defined at function entry when
+    // lane-exact backward liveness confirms at least one byte is genuinely read before overwrite
+    // (or when byte offset 0 itself executes an unsplittable partial-lane RMW).
     for v in 0..8usize {
-        entry_st.vreg[v] = AbsVal::Ssa;
+        if entry_live_vregs[v] || entry_unsplittable_vreg[v] {
+            entry_st.vreg[v] = AbsVal::Ssa;
+        }
     }
 
     let mut abs_in: Vec<Option<AbsState>> = vec![None; n];
@@ -478,6 +1120,15 @@ fn compute_fn_hints_once(
                     first_use[bid].entry(loc).or_insert((ret_inst_idx, slot_idx));
                 }
             }
+            let base_slot = ret_regs.len();
+            for (vi, &v) in ret_vregs.iter().enumerate() {
+                let loc = Loc::Vreg(v);
+                if !blk_def[bid].contains(&loc) {
+                    first_use[bid]
+                        .entry(loc)
+                        .or_insert((ret_inst_idx, base_slot + vi));
+                }
+            }
         }
     }
 
@@ -493,6 +1144,9 @@ fn compute_fn_hints_once(
             if is_ret[bid] {
                 for &r in ret_regs {
                     out.insert(Loc::Gpr(r));
+                }
+                for &v in ret_vregs {
+                    out.insert(Loc::Vreg(v));
                 }
                 // `checkAllCalleeRestored` requires x19..x30 live at every `ret`.
                 for c in CalleeReg::ALL {
@@ -562,9 +1216,26 @@ fn compute_fn_hints_once(
                 .into_iter()
                 .map(|g| (Loc::Gpr(g), IrTy::I64))
                 .collect();
+            let mut ordered_vargs: Vec<u8> = Vec::new();
+            for &v in entry_vargs {
+                if !ordered_vargs.contains(&v) {
+                    ordered_vargs.push(v);
+                }
+            }
             for v in 0..8u8 {
-                if live_in[bid].contains(&Loc::Vreg(v)) {
-                    ssa_locs.push((Loc::Vreg(v), IrTy::V128));
+                if live_in[bid].contains(&Loc::Vreg(v))
+                    && (entry_live_vregs[v as usize] || entry_unsplittable_vreg[v as usize])
+                    && !ordered_vargs.contains(&v)
+                {
+                    ordered_vargs.push(v);
+                }
+            }
+            for v in ordered_vargs {
+                ssa_locs.push((Loc::Vreg(v), IrTy::V128));
+            }
+            for s in 0..layout.num_stack_args() {
+                if live_in[bid].contains(&Loc::StackArg(s)) {
+                    ssa_locs.push((Loc::StackArg(s), IrTy::I64));
                 }
             }
             block_ins.push(FnBlockInHint {
@@ -585,27 +1256,34 @@ fn compute_fn_hints_once(
                     Loc::Gpr(g) => &st.gpr[g as usize],
                     Loc::Vreg(v) => &st.vreg[v as usize],
                     Loc::Slot(s) => &st.slots[s],
+                    Loc::StackArg(_) => &AbsVal::Ssa,
                 };
                 match av {
                     AbsVal::Sym(sv) => sym_locs.push((loc, sv.clone())),
                     AbsVal::Ssa => {
                         let ty = match loc {
                             Loc::Vreg(_) => IrTy::V128,
-                            Loc::Gpr(_) => IrTy::I64,
+                            Loc::Gpr(_) | Loc::StackArg(_) => IrTy::I64,
                             Loc::Slot(s) => st.slot_tys[s].unwrap_or(IrTy::I64),
                         };
                         ssa_locs.push((loc, ty));
                     }
                     AbsVal::MaybeDef => match loc {
-                        Loc::Gpr(_) => ssa_locs.push((loc, IrTy::I64)),
+                        Loc::Gpr(_) | Loc::StackArg(_) => ssa_locs.push((loc, IrTy::I64)),
                         Loc::Vreg(_) => ssa_locs.push((loc, IrTy::V128)),
                         Loc::Slot(s) => {
                             maybe_def_slots.insert(s);
                         }
                     },
                     AbsVal::Undef => {
-                        // Never defined on any incoming path to this block; omit from block params
-                        // (downstream conditionally-defined phis materialize `.undef64` on demand).
+                        // Never defined on any incoming path to this block. If this block itself
+                        // directly reads an undefined Vreg (e.g. a partial-lane `ins` / `ld1`
+                        // initializing a vector register), declare it as a block parameter so
+                        // incoming edges materialize `undef_v128` via `liftReadLocList`; otherwise
+                        // omit from block params.
+                        if matches!(loc, Loc::Vreg(_)) && blk_use[bid].contains(&loc) {
+                            ssa_locs.push((loc, IrTy::V128));
+                        }
                     }
                 }
             }
@@ -676,6 +1354,9 @@ fn compute_fn_hints_once(
             for &r in ret_regs {
                 live.insert(Loc::Gpr(r));
             }
+            for &v in ret_vregs {
+                live.insert(Loc::Vreg(v));
+            }
             for c in CalleeReg::ALL {
                 live.insert(Loc::Gpr(c.to_idx()));
             }
@@ -721,6 +1402,7 @@ fn compute_fn_hints_once(
             layout: layout.clone(),
             block_ins,
             ret_regs: ret_regs.iter().map(|&r| (Reg::Gpr(r), IrTy::I64)).collect(),
+            ret_vregs: ret_vregs.to_vec(),
         },
         call_masks,
     ))

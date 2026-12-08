@@ -100,15 +100,15 @@ theorem getLsbD_eq_testBit_toNat {w : Nat} (x : BitVec w) (i : Nat) :
     rw [getLsbD_eq_testBit_toNat]; dsimp only [Nat.testBit]; rw [Nat.shiftRight_eq_div_pow, hdiv]; simp [ht]
 
 theorem pure_lane16_eq (v : BitVec 128) {i : Nat} (hi : i < 8) :
-    Carbon.Pure.lane16 v i = lane16 v ⟨i, hi⟩ := by
+    AtomSep.Pure.lane16 v i = lane16 v ⟨i, hi⟩ := by
   apply BitVec.eq_of_getLsbD_eq; intro k hk
-  rw [Carbon.Pure.getLsbD_lane16 v i k hk]
+  rw [AtomSep.Pure.getLsbD_lane16 v i k hk]
   simp [lane16, hk, Nat.mul_comm i 16]
 
 theorem pure_lane32_eq (v : BitVec 128) {i : Nat} (hi : i < 4) :
-    Carbon.Pure.lane32 v i = lane32 v ⟨i, hi⟩ := by
+    AtomSep.Pure.lane32 v i = lane32 v ⟨i, hi⟩ := by
   apply BitVec.eq_of_getLsbD_eq; intro k hk
-  rw [Carbon.Pure.getLsbD_lane32 v i k hk]
+  rw [AtomSep.Pure.getLsbD_lane32 v i k hk]
   simp [lane32, hk, Nat.mul_comm i 32]
 
 theorem zipSimdLanes_true_16 (vn vm : BitVec 128)
@@ -122,31 +122,31 @@ theorem zipSimdLanes_true_16 (vn vm : BitVec 128)
   rfl
 
 theorem lane16_foldl_range (n : Nat) (g : Nat → BitVec 128) {i : Nat} (hi : i < 8) :
-    Carbon.Pure.lane16 ((List.range n).foldl
+    AtomSep.Pure.lane16 ((List.range n).foldl
       (fun acc j => acc ||| (((g j) &&& 0xffff#128) <<< (j * 16))) 0#128) i =
       if i < n then (g i).setWidth 16 else 0#16 := by
   have _ := hi
   induction n with
   | zero =>
     apply BitVec.eq_of_getLsbD_eq; intro k hk
-    rw [Carbon.Pure.getLsbD_lane16 _ i k hk]
+    rw [AtomSep.Pure.getLsbD_lane16 _ i k hk]
     simp
   | succ m ih =>
     rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
     have horr : ∀ acc : BitVec 128,
-        Carbon.Pure.lane16 (acc ||| (((g m) &&& 0xffff#128) <<< (m * 16))) i =
-          if i = m then Carbon.Pure.lane16 acc i ||| (g m).setWidth 16 else Carbon.Pure.lane16 acc i := by
+        AtomSep.Pure.lane16 (acc ||| (((g m) &&& 0xffff#128) <<< (m * 16))) i =
+          if i = m then AtomSep.Pure.lane16 acc i ||| (g m).setWidth 16 else AtomSep.Pure.lane16 acc i := by
       intro acc; apply BitVec.eq_of_getLsbD_eq; intro k hk
-      rw [Carbon.Pure.getLsbD_lane16 _ i k hk]
+      rw [AtomSep.Pure.getLsbD_lane16 _ i k hk]
       have hlt128 : i * 16 + k < 128 := by omega
       by_cases him : i = m
       · subst him
         have hge : ¬ (i * 16 + k < i * 16) := by omega
         have hsub : i * 16 + k - i * 16 = k := by omega
-        simp only [↓reduceIte, BitVec.getLsbD_or, Carbon.Pure.getLsbD_lane16 acc i k hk, BitVec.getLsbD_setWidth]
+        simp only [↓reduceIte, BitVec.getLsbD_or, AtomSep.Pure.getLsbD_lane16 acc i k hk, BitVec.getLsbD_setWidth]
         set_option linter.unusedSimpArgs false in
         simp [← BitVec.getLsbD_eq_getElem, getLsbD_0xffff_128, hk, show k < 128 by omega, hlt128, hge, hsub]
-      · simp only [him, ↓reduceIte, Carbon.Pure.getLsbD_lane16 acc i k hk]
+      · simp only [him, ↓reduceIte, AtomSep.Pure.getLsbD_lane16 acc i k hk]
         by_cases hltm : i * 16 + k < m * 16
         · simp [hlt128, hltm]
         · have hsub16 : ¬ (i * 16 + k - m * 16 < 16) := by omega
@@ -160,55 +160,55 @@ theorem lane16_foldl_range (n : Nat) (g : Nat → BitVec 128) {i : Nat} (hi : i 
       · simp [him, hlt, show ¬ (i < m + 1) by omega]
 
 theorem simdLaneSInt16_eq_sLane16 (v : BitVec 128) (i : Nat) :
-    simdLaneSInt 16 ((v >>> (i * 16)) &&& 0xffff#128) = Carbon.Pure.sLane16 v i := by
-  have hmask : ((v >>> (i * 16)) &&& 0xffff#128) &&& 0xffff#128 = (Carbon.Pure.lane16 v i).zeroExtend 128 := by
+    simdLaneSInt 16 ((v >>> (i * 16)) &&& 0xffff#128) = AtomSep.Pure.sLane16 v i := by
+  have hmask : ((v >>> (i * 16)) &&& 0xffff#128) &&& 0xffff#128 = (AtomSep.Pure.lane16 v i).zeroExtend 128 := by
     apply BitVec.eq_of_getLsbD_eq; intro k hk
     rw [BitVec.getLsbD_and, BitVec.getLsbD_and, getLsbD_0xffff_128, BitVec.getLsbD_setWidth]
     simp only [hk, decide_true, Bool.true_and]
     by_cases hk16 : k < 16
     · simp only [hk16, decide_true, Bool.and_true]
-      rw [Carbon.Pure.getLsbD_lane16 v i k hk16, BitVec.getLsbD_ushiftRight]
+      rw [AtomSep.Pure.getLsbD_lane16 v i k hk16, BitVec.getLsbD_ushiftRight]
     · simp only [hk16, decide_false, Bool.and_false]
       rw [BitVec.getLsbD_of_ge _ k (by omega)]
-  have hnat : (((v >>> (i * 16)) &&& 0xffff#128) &&& 0xffff#128).toNat = (Carbon.Pure.lane16 v i).toNat := by
+  have hnat : (((v >>> (i * 16)) &&& 0xffff#128) &&& 0xffff#128).toNat = (AtomSep.Pure.lane16 v i).toNat := by
     rw [hmask, BitVec.toNat_setWidth,
-      Nat.mod_eq_of_lt (Nat.lt_trans (Carbon.Pure.lane16 v i).isLt (by decide))]
-  have hbit : ((v >>> (i * 16)) &&& 0xffff#128).getLsbD 15 = (Carbon.Pure.lane16 v i).msb := by
+      Nat.mod_eq_of_lt (Nat.lt_trans (AtomSep.Pure.lane16 v i).isLt (by decide))]
+  have hbit : ((v >>> (i * 16)) &&& 0xffff#128).getLsbD 15 = (AtomSep.Pure.lane16 v i).msb := by
     rw [BitVec.getLsbD_and, getLsbD_0xffff_128, BitVec.msb_eq_getLsbD_last,
-      Carbon.Pure.getLsbD_lane16 v i 15 (by omega), BitVec.getLsbD_ushiftRight]
+      AtomSep.Pure.getLsbD_lane16 v i 15 (by omega), BitVec.getLsbD_ushiftRight]
     simp
-  dsimp only [simdLaneSInt, simdLaneUInt, Carbon.Pure.sLane16]
+  dsimp only [simdLaneSInt, simdLaneUInt, AtomSep.Pure.sLane16]
   change (if ((v >>> (i * 16)) &&& 0xffff#128).getLsbD 15 then
       ((((v >>> (i * 16)) &&& 0xffff#128) &&& 0xffff#128).toNat : Int) - 65536
-    else ((((v >>> (i * 16)) &&& 0xffff#128) &&& 0xffff#128).toNat : Int)) = (Carbon.Pure.lane16 v i).toInt
+    else ((((v >>> (i * 16)) &&& 0xffff#128) &&& 0xffff#128).toNat : Int)) = (AtomSep.Pure.lane16 v i).toInt
   rw [hnat, hbit, BitVec.toInt_eq_msb_cond]
-  have _ := (Carbon.Pure.lane16 v i).isLt
+  have _ := (AtomSep.Pure.lane16 v i).isLt
   split <;> omega
 
 theorem simdLaneSInt32_eq_sLane32 (v : BitVec 128) (i : Nat) :
-    simdLaneSInt 32 ((v >>> (i * 32)) &&& 0xffffffff#128) = Carbon.Pure.sLane32 v i := by
-  have hmask : ((v >>> (i * 32)) &&& 0xffffffff#128) &&& 0xffffffff#128 = (Carbon.Pure.lane32 v i).zeroExtend 128 := by
+    simdLaneSInt 32 ((v >>> (i * 32)) &&& 0xffffffff#128) = AtomSep.Pure.sLane32 v i := by
+  have hmask : ((v >>> (i * 32)) &&& 0xffffffff#128) &&& 0xffffffff#128 = (AtomSep.Pure.lane32 v i).zeroExtend 128 := by
     apply BitVec.eq_of_getLsbD_eq; intro k hk
     rw [BitVec.getLsbD_and, BitVec.getLsbD_and, getLsbD_0xffffffff_128, BitVec.getLsbD_setWidth]
     simp only [hk, decide_true, Bool.true_and]
     by_cases hk32 : k < 32
     · simp only [hk32, decide_true, Bool.and_true]
-      rw [Carbon.Pure.getLsbD_lane32 v i k hk32, BitVec.getLsbD_ushiftRight]
+      rw [AtomSep.Pure.getLsbD_lane32 v i k hk32, BitVec.getLsbD_ushiftRight]
     · simp only [hk32, decide_false, Bool.and_false]
       rw [BitVec.getLsbD_of_ge _ k (by omega)]
-  have hnat : (((v >>> (i * 32)) &&& 0xffffffff#128) &&& 0xffffffff#128).toNat = (Carbon.Pure.lane32 v i).toNat := by
+  have hnat : (((v >>> (i * 32)) &&& 0xffffffff#128) &&& 0xffffffff#128).toNat = (AtomSep.Pure.lane32 v i).toNat := by
     rw [hmask, BitVec.toNat_setWidth,
-      Nat.mod_eq_of_lt (Nat.lt_trans (Carbon.Pure.lane32 v i).isLt (by decide))]
-  have hbit : ((v >>> (i * 32)) &&& 0xffffffff#128).getLsbD 31 = (Carbon.Pure.lane32 v i).msb := by
+      Nat.mod_eq_of_lt (Nat.lt_trans (AtomSep.Pure.lane32 v i).isLt (by decide))]
+  have hbit : ((v >>> (i * 32)) &&& 0xffffffff#128).getLsbD 31 = (AtomSep.Pure.lane32 v i).msb := by
     rw [BitVec.getLsbD_and, getLsbD_0xffffffff_128, BitVec.msb_eq_getLsbD_last,
-      Carbon.Pure.getLsbD_lane32 v i 31 (by omega), BitVec.getLsbD_ushiftRight]
+      AtomSep.Pure.getLsbD_lane32 v i 31 (by omega), BitVec.getLsbD_ushiftRight]
     simp
-  dsimp only [simdLaneSInt, simdLaneUInt, Carbon.Pure.sLane32]
+  dsimp only [simdLaneSInt, simdLaneUInt, AtomSep.Pure.sLane32]
   change (if ((v >>> (i * 32)) &&& 0xffffffff#128).getLsbD 31 then
       ((((v >>> (i * 32)) &&& 0xffffffff#128) &&& 0xffffffff#128).toNat : Int) - 4294967296
-    else ((((v >>> (i * 32)) &&& 0xffffffff#128) &&& 0xffffffff#128).toNat : Int)) = (Carbon.Pure.lane32 v i).toInt
+    else ((((v >>> (i * 32)) &&& 0xffffffff#128) &&& 0xffffffff#128).toNat : Int)) = (AtomSep.Pure.lane32 v i).toInt
   rw [hnat, hbit, BitVec.toInt_eq_msb_cond]
-  have _ := (Carbon.Pure.lane32 v i).isLt
+  have _ := (AtomSep.Pure.lane32 v i).isLt
   split <;> omega
 
 theorem zipSimdLanes_true_64 (vn vm : BitVec 128)
@@ -352,11 +352,11 @@ theorem sint16_sshr_eq (x : BitVec 16) {sh : Nat} (hsh0 : 0 < sh) :
     · simp [hk, hk16, BitVec.getLsbD_of_ge x k (by omega)]
   have hsint : simdLaneSInt 16 (x.zeroExtend 128) = x.toInt := by
     have h0 := simdLaneSInt16_eq_sLane16 (x.zeroExtend 128) 0
-    have hl0 : Carbon.Pure.sLane16 (x.zeroExtend 128) 0 = x.toInt := by
-      have hp : Carbon.Pure.lane16 (x.zeroExtend 128) 0 = x := by
+    have hl0 : AtomSep.Pure.sLane16 (x.zeroExtend 128) 0 = x.toInt := by
+      have hp : AtomSep.Pure.lane16 (x.zeroExtend 128) 0 = x := by
         apply BitVec.eq_of_getLsbD_eq; intro k hk
-        rw [Carbon.Pure.getLsbD_lane16 _ 0 k hk]; simp [hk, show k < 128 by omega]
-      simp [Carbon.Pure.sLane16, hp]
+        rw [AtomSep.Pure.getLsbD_lane16 _ 0 k hk]; simp [hk, show k < 128 by omega]
+      simp [AtomSep.Pure.sLane16, hp]
     simpa [hx, hl0] using h0
   have hsh_ne : (sh == 0) = false := beq_false_of_ne (by omega)
   rw [hx, hsint]; dsimp only [aslRShr, intToSimdLane]; rw [hsh_ne]

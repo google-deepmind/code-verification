@@ -15,11 +15,13 @@ public import ProofLib.VDec.Extract.MonadicSound
 # Typed `Option (BitVec 8)` Multi-Region RW Array Helpers (`VDec.Extract.RWArray`)
 
 - **Layer / Role**: Untrusted verification infrastructure (`Role::Proof`, `0` TCB edits).
-- **Purpose**: Reusable typed `u8`/`u16`/`u32`/`u64` array accessors and updaters over partially
-  initialized `List (Option (BitVec 8))` buffers (`readOptSlice` / `writeOptSlice`) paired with
-  symmetric `NoOvl` multi-region dispatch lemmas for `readRWRegions`, `writeRWRegions`, and
-  `readStateMem`. Designed for multi-buffer C/Rust proofs with large stack `allocas` (e.g.,
-  histograms, radix/sorting scratch buffers, and multi-array loops).
+- **Purpose**: Reusable typed `u8`/`u16`/`u32`/`u64`/`u128` array accessors and updaters over
+  partially initialized `List (Option (BitVec 8))` buffers (`readOptSlice` / `writeOptSlice`)
+  paired with symmetric `NoOvl` multi-region dispatch lemmas for `readRWRegions`, `readRWRegions16`,
+  `readRWRegions32`, `readRWRegionsN`, `writeRWRegions`, `readStateMem`, `readStateMem16`,
+  `readStateMem32`, and `readStateMemN`. Designed for multi-buffer C/Rust proofs with large stack
+  `allocas` and 16B/32B/N-byte NEON vector memory accesses (e.g., histograms, radix/sorting scratch
+  buffers, and multi-array SIMD loops).
 -/
 
 public section
@@ -28,7 +30,7 @@ set_option autoImplicit false
 
 namespace VDec.Extract.RWArray
 
-open Arm64 Carbon VDec.IR VDec.Extract
+open Arm64 AtomSep VDec.IR VDec.Extract
 
 /-! ## 1. Symmetric Non-Wrapping Region Non-Overlap (`NoOvl`) -/
 
@@ -147,7 +149,31 @@ theorem writeOptSlice_writeOptSlice_same {obs p1 p2 : List (Option (BitVec 8))} 
         List.nil_append, List.drop_zero]
   rw [htakeEq, hdropEq]
 
-/-! ## 3. Typed `u8` / `u16` / `u32` / `u64` Readers & Writers over `List (Option (BitVec 8))` -/
+theorem readOptSlice_add (obs : List (Option (BitVec 8))) (off n1 n2 : Nat) :
+    readOptSlice obs off (n1 + n2) =
+      readOptSlice obs off n1 ++ readOptSlice obs (off + n1) n2 := by
+  unfold readOptSlice
+  rw [List.take_add, List.drop_drop]
+
+theorem writeOptSlice_append {obs p1 p2 : List (Option (BitVec 8))} {off : Nat}
+    (hbnd : off + p1.length ≤ obs.length) :
+    writeOptSlice obs off (p1 ++ p2) =
+      writeOptSlice (writeOptSlice obs off p1) (off + p1.length) p2 := by
+  unfold writeOptSlice
+  have ht1 : (obs.take off).length = off := by simp; omega
+  have ht2 : (obs.take off ++ p1).length = off + p1.length := by simp; omega
+  have htakeEq : (obs.take off ++ p1 ++ obs.drop (off + p1.length)).take (off + p1.length) =
+      obs.take off ++ p1 := by
+    rw [List.take_append_of_le_length (by omega), ← ht2, List.take_length]
+  have hdropEq : (obs.take off ++ p1 ++ obs.drop (off + p1.length)).drop
+      (off + p1.length + p2.length) = obs.drop (off + (p1 ++ p2).length) := by
+    rw [List.drop_append, ht2, List.drop_of_length_le (by omega), List.nil_append, List.drop_drop,
+        List.length_append]
+    congr 1; omega
+  rw [htakeEq, hdropEq]
+  simp only [List.append_assoc]
+
+/-! ## 3. Typed `u8` / `u16` / `u32` / `u64` / `u128` Readers & Writers over `List (Option (BitVec 8))` -/
 
 /-- Read an initialized `u8` at byte offset `off` from `obs`. -/
 @[expose] def readOptU8 (obs : List (Option (BitVec 8))) (off : Nat) : Option (BitVec 8) :=
@@ -164,6 +190,10 @@ theorem writeOptSlice_writeOptSlice_same {obs p1 p2 : List (Option (BitVec 8))} 
 /-- Read a little-endian initialized `u64` at byte offset `off` from `obs`. -/
 @[expose] def readOptU64 (obs : List (Option (BitVec 8))) (off : Nat) : Option (BitVec 64) :=
   (readOptBytes (readOptSlice obs off 8)).map (fun bs => Arm64.word64OfBytesLE bs 0)
+
+/-- Read a little-endian initialized `u128` at byte offset `off` from `obs`. -/
+@[expose] def readOptU128 (obs : List (Option (BitVec 8))) (off : Nat) : Option (BitVec 128) :=
+  (readOptBytes (readOptSlice obs off 16)).map (fun bs => Arm64.word128OfBytesLE bs 0)
 
 /-- Write a `u8` at byte offset `off` into `obs`. -/
 @[expose] def writeOptU8 (obs : List (Option (BitVec 8))) (off : Nat) (v : BitVec 8) :
@@ -185,6 +215,11 @@ theorem writeOptSlice_writeOptSlice_same {obs p1 p2 : List (Option (BitVec 8))} 
     List (Option (BitVec 8)) :=
   writeOptSlice obs off ((Arm64.leBytes64 v).map some)
 
+/-- Write a little-endian `u128` at byte offset `off` into `obs`. -/
+@[expose] def writeOptU128 (obs : List (Option (BitVec 8))) (off : Nat) (v : BitVec 128) :
+    List (Option (BitVec 8)) :=
+  writeOptSlice obs off ((Arm64.leBytes128 v).map some)
+
 @[simp] theorem writeOptU8_length {obs : List (Option (BitVec 8))} {off : Nat} {v : BitVec 8}
     (hbnd : off + 1 ≤ obs.length) :
     (writeOptU8 obs off v).length = obs.length :=
@@ -205,6 +240,11 @@ theorem writeOptSlice_writeOptSlice_same {obs p1 p2 : List (Option (BitVec 8))} 
     (writeOptU64 obs off v).length = obs.length :=
   writeOptSlice_length (by simpa [Arm64.leBytes64] using hbnd)
 
+@[simp] theorem writeOptU128_length {obs : List (Option (BitVec 8))} {off : Nat} {v : BitVec 128}
+    (hbnd : off + 16 ≤ obs.length) :
+    (writeOptU128 obs off v).length = obs.length :=
+  writeOptSlice_length (by simpa [Arm64.leBytes128, Arm64.leBytes64] using hbnd)
+
 theorem readOptU8_writeOptU8_same {obs : List (Option (BitVec 8))} {off : Nat} {v : BitVec 8}
     (hbnd : off + 1 ≤ obs.length) :
     readOptU8 (writeOptU8 obs off v) off = some v := by
@@ -221,7 +261,7 @@ theorem readOptU16_writeOptU16_same {obs : List (Option (BitVec 8))} {off : Nat}
   have h := readOptSlice_writeOptSlice_same (obs := obs) (off := off)
     (patch := (Arm64.leBytes16 v).map some) (by omega)
   rw [hlen] at h
-  rw [h, readOptBytes_map_some, Option.map_some, Carbon.Pure.word16OfBytesLE_leBytes16]
+  rw [h, readOptBytes_map_some, Option.map_some, AtomSep.Pure.word16OfBytesLE_leBytes16]
 
 theorem readOptU32_writeOptU32_same {obs : List (Option (BitVec 8))} {off : Nat} {v : BitVec 32}
     (hbnd : off + 4 ≤ obs.length) :
@@ -231,7 +271,7 @@ theorem readOptU32_writeOptU32_same {obs : List (Option (BitVec 8))} {off : Nat}
   have h := readOptSlice_writeOptSlice_same (obs := obs) (off := off)
     (patch := (Arm64.leBytes32 v).map some) (by omega)
   rw [hlen] at h
-  rw [h, readOptBytes_map_some, Option.map_some, Carbon.Pure.word32OfBytesLE_leBytes32]
+  rw [h, readOptBytes_map_some, Option.map_some, AtomSep.Pure.word32OfBytesLE_leBytes32]
 
 theorem readOptU64_writeOptU64_same {obs : List (Option (BitVec 8))} {off : Nat} {v : BitVec 64}
     (hbnd : off + 8 ≤ obs.length) :
@@ -241,7 +281,17 @@ theorem readOptU64_writeOptU64_same {obs : List (Option (BitVec 8))} {off : Nat}
   have h := readOptSlice_writeOptSlice_same (obs := obs) (off := off)
     (patch := (Arm64.leBytes64 v).map some) (by omega)
   rw [hlen] at h
-  rw [h, readOptBytes_map_some, Option.map_some, Carbon.Pure.word64OfBytesLE_leBytes64]
+  rw [h, readOptBytes_map_some, Option.map_some, AtomSep.Pure.word64OfBytesLE_leBytes64]
+
+theorem readOptU128_writeOptU128_same {obs : List (Option (BitVec 8))} {off : Nat} {v : BitVec 128}
+    (hbnd : off + 16 ≤ obs.length) :
+    readOptU128 (writeOptU128 obs off v) off = some v := by
+  unfold readOptU128 writeOptU128
+  have hlen : ((Arm64.leBytes128 v).map some).length = 16 := by simp [Arm64.leBytes128, Arm64.leBytes64]
+  have h := readOptSlice_writeOptSlice_same (obs := obs) (off := off)
+    (patch := (Arm64.leBytes128 v).map some) (by omega)
+  rw [hlen] at h
+  rw [h, readOptBytes_map_some, Option.map_some, AtomSep.Pure.word128OfBytesLE_leBytes128]
 
 theorem readOptU8_writeOptU8_disjoint {obs : List (Option (BitVec 8))} {off1 off2 : Nat}
     {v : BitVec 8} (h1 : off1 + 1 ≤ obs.length) (hne : off1 ≠ off2) :
@@ -271,6 +321,62 @@ theorem readOptU64_writeOptU64_disjoint {obs : List (Option (BitVec 8))} {off1 o
   have hlen : ((Arm64.leBytes64 v).map some).length = 8 := by simp [Arm64.leBytes64]
   rw [readOptSlice_writeOptSlice_disjoint (by omega) (by omega)]
 
+theorem readOptU128_writeOptU128_disjoint {obs : List (Option (BitVec 8))} {off1 off2 : Nat}
+    {v : BitVec 128} (h1 : off1 + 16 ≤ obs.length)
+    (hdisj : off2 + 16 ≤ off1 ∨ off1 + 16 ≤ off2) :
+    readOptU128 (writeOptU128 obs off1 v) off2 = readOptU128 obs off2 := by
+  unfold readOptU128 writeOptU128
+  have hlen : ((Arm64.leBytes128 v).map some).length = 16 := by simp [Arm64.leBytes128, Arm64.leBytes64]
+  rw [readOptSlice_writeOptSlice_disjoint (by omega) (by omega)]
+
+theorem readOptU8_writeOptU128_disjoint {obs : List (Option (BitVec 8))} {off1 off2 : Nat}
+    {v : BitVec 128} (h1 : off1 + 16 ≤ obs.length)
+    (hdisj : off2 + 1 ≤ off1 ∨ off1 + 16 ≤ off2) :
+    readOptU8 (writeOptU128 obs off1 v) off2 = readOptU8 obs off2 := by
+  unfold readOptU8 writeOptU128
+  have hlen : ((Arm64.leBytes128 v).map some).length = 16 := by simp [Arm64.leBytes128, Arm64.leBytes64]
+  rw [readOptSlice_writeOptSlice_disjoint (by omega) (by omega)]
+
+theorem readOptU128_writeOptU8_disjoint {obs : List (Option (BitVec 8))} {off1 off2 : Nat}
+    {v : BitVec 8} (h1 : off1 + 1 ≤ obs.length)
+    (hdisj : off2 + 16 ≤ off1 ∨ off1 + 1 ≤ off2) :
+    readOptU128 (writeOptU8 obs off1 v) off2 = readOptU128 obs off2 := by
+  unfold readOptU128 writeOptU8
+  have hlen : ([some v] : List (Option (BitVec 8))).length = 1 := rfl
+  rw [readOptSlice_writeOptSlice_disjoint (by omega) (by omega)]
+
+theorem readOptU32_writeOptU128_disjoint {obs : List (Option (BitVec 8))} {off1 off2 : Nat}
+    {v : BitVec 128} (h1 : off1 + 16 ≤ obs.length)
+    (hdisj : off2 + 4 ≤ off1 ∨ off1 + 16 ≤ off2) :
+    readOptU32 (writeOptU128 obs off1 v) off2 = readOptU32 obs off2 := by
+  unfold readOptU32 writeOptU128
+  have hlen : ((Arm64.leBytes128 v).map some).length = 16 := by simp [Arm64.leBytes128, Arm64.leBytes64]
+  rw [readOptSlice_writeOptSlice_disjoint (by omega) (by omega)]
+
+theorem readOptU128_writeOptU32_disjoint {obs : List (Option (BitVec 8))} {off1 off2 : Nat}
+    {v : BitVec 32} (h1 : off1 + 4 ≤ obs.length)
+    (hdisj : off2 + 16 ≤ off1 ∨ off1 + 4 ≤ off2) :
+    readOptU128 (writeOptU32 obs off1 v) off2 = readOptU128 obs off2 := by
+  unfold readOptU128 writeOptU32
+  have hlen : ((Arm64.leBytes32 v).map some).length = 4 := by simp [Arm64.leBytes32]
+  rw [readOptSlice_writeOptSlice_disjoint (by omega) (by omega)]
+
+theorem readOptU64_writeOptU128_disjoint {obs : List (Option (BitVec 8))} {off1 off2 : Nat}
+    {v : BitVec 128} (h1 : off1 + 16 ≤ obs.length)
+    (hdisj : off2 + 8 ≤ off1 ∨ off1 + 16 ≤ off2) :
+    readOptU64 (writeOptU128 obs off1 v) off2 = readOptU64 obs off2 := by
+  unfold readOptU64 writeOptU128
+  have hlen : ((Arm64.leBytes128 v).map some).length = 16 := by simp [Arm64.leBytes128, Arm64.leBytes64]
+  rw [readOptSlice_writeOptSlice_disjoint (by omega) (by omega)]
+
+theorem readOptU128_writeOptU64_disjoint {obs : List (Option (BitVec 8))} {off1 off2 : Nat}
+    {v : BitVec 64} (h1 : off1 + 8 ≤ obs.length)
+    (hdisj : off2 + 16 ≤ off1 ∨ off1 + 8 ≤ off2) :
+    readOptU128 (writeOptU64 obs off1 v) off2 = readOptU128 obs off2 := by
+  unfold readOptU128 writeOptU64
+  have hlen : ((Arm64.leBytes64 v).map some).length = 8 := by simp [Arm64.leBytes64]
+  rw [readOptSlice_writeOptSlice_disjoint (by omega) (by omega)]
+
 theorem readOptU16_writeOptU16_idx_ne {obs : List (Option (BitVec 8))} {i j : Nat}
     {v : BitVec 16} (h1 : 2 * i + 2 ≤ obs.length) (hne : i ≠ j) :
     readOptU16 (writeOptU16 obs (2 * i) v) (2 * j) = readOptU16 obs (2 * j) :=
@@ -285,6 +391,11 @@ theorem readOptU64_writeOptU64_idx_ne {obs : List (Option (BitVec 8))} {i j : Na
     {v : BitVec 64} (h1 : 8 * i + 8 ≤ obs.length) (hne : i ≠ j) :
     readOptU64 (writeOptU64 obs (8 * i) v) (8 * j) = readOptU64 obs (8 * j) :=
   readOptU64_writeOptU64_disjoint h1 (by omega)
+
+theorem readOptU128_writeOptU128_idx_ne {obs : List (Option (BitVec 8))} {i j : Nat}
+    {v : BitVec 128} (h1 : 16 * i + 16 ≤ obs.length) (hne : i ≠ j) :
+    readOptU128 (writeOptU128 obs (16 * i) v) (16 * j) = readOptU128 obs (16 * j) :=
+  readOptU128_writeOptU128_disjoint h1 (by omega)
 
 /-! ### Converting Typed Reads Back to `readOptBytes` for `readRWRegions` -/
 
@@ -310,7 +421,7 @@ theorem readOptBytes_of_readOptU16 {obs : List (Option (BitVec 8))} {off : Nat} 
       have hlen : bs.length = 2 := by
         rw [readOptBytes_eq_some_length hr, readOptSlice_length hbnd]
       simp [hr] at h; subst h
-      have hle := Carbon.Pure.leBytes16_word16OfBytesLE (xs := bs) (off := 0) (by omega)
+      have hle := AtomSep.Pure.leBytes16_word16OfBytesLE (xs := bs) (off := 0) (by omega)
       simp only [List.drop_zero, ← hlen, List.take_length] at hle
       rw [hle]
 
@@ -324,7 +435,7 @@ theorem readOptBytes_of_readOptU32 {obs : List (Option (BitVec 8))} {off : Nat} 
       have hlen : bs.length = 4 := by
         rw [readOptBytes_eq_some_length hr, readOptSlice_length hbnd]
       simp [hr] at h; subst h
-      have hle := Carbon.Pure.leBytes32_word32OfBytesLE (xs := bs) (off := 0) (by omega)
+      have hle := AtomSep.Pure.leBytes32_word32OfBytesLE (xs := bs) (off := 0) (by omega)
       simp only [List.drop_zero, ← hlen, List.take_length] at hle
       rw [hle]
 
@@ -338,7 +449,21 @@ theorem readOptBytes_of_readOptU64 {obs : List (Option (BitVec 8))} {off : Nat} 
       have hlen : bs.length = 8 := by
         rw [readOptBytes_eq_some_length hr, readOptSlice_length hbnd]
       simp [hr] at h; subst h
-      have hle := Carbon.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 0) (by omega)
+      have hle := AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 0) (by omega)
+      simp only [List.drop_zero, ← hlen, List.take_length] at hle
+      rw [hle]
+
+theorem readOptBytes_of_readOptU128 {obs : List (Option (BitVec 8))} {off : Nat} {v : BitVec 128}
+    (hbnd : off + 16 ≤ obs.length) (h : readOptU128 obs off = some v) :
+    readOptBytes (readOptSlice obs off 16) = some (Arm64.leBytes128 v) := by
+  unfold readOptU128 at h
+  cases hr : readOptBytes (readOptSlice obs off 16) with
+  | none => simp [hr] at h
+  | some bs =>
+      have hlen : bs.length = 16 := by
+        rw [readOptBytes_eq_some_length hr, readOptSlice_length hbnd]
+      simp [hr] at h; subst h
+      have hle := AtomSep.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 0) (by omega)
       simp only [List.drop_zero, ← hlen, List.take_length] at hle
       rw [hle]
 
@@ -536,5 +661,259 @@ theorem writeRWRegions_hit_u64_head {base : BitVec 64} {obs : List (Option (BitV
     writeRWRegions ((base, obs) :: rest) (base + BitVec.ofNat 64 off) (Arm64.leBytes64 v) =
       some ((base, writeOptU64 obs off v) :: rest) :=
   writeRWRegions_hit_head hoffLt (by simpa [Arm64.leBytes64] using hbnd)
+
+theorem writeRWRegions_hit_u128_head {base : BitVec 64} {obs : List (Option (BitVec 8))}
+    {rest : List RWRegion} {off : Nat} {v : BitVec 128}
+    (hoffLt : off < 2 ^ 64) (hbnd : off + 16 ≤ obs.length) :
+    writeRWRegions ((base, obs) :: rest) (base + BitVec.ofNat 64 off) (Arm64.leBytes128 v) =
+      some ((base, writeOptU128 obs off v) :: rest) :=
+  writeRWRegions_hit_head hoffLt (by simpa [Arm64.leBytes128, Arm64.leBytes64] using hbnd)
+
+theorem writeRWRegions_hit_u128_pair_head {base : BitVec 64} {obs : List (Option (BitVec 8))}
+    {rest : List RWRegion} {off : Nat} {v1 v2 : BitVec 128}
+    (hoffLt : off < 2 ^ 64) (hbnd : off + 32 ≤ obs.length) :
+    writeRWRegions ((base, obs) :: rest) (base + BitVec.ofNat 64 off)
+        (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) =
+      some ((base, writeOptU128 (writeOptU128 obs off v1) (off + 16) v2) :: rest) := by
+  have hlen : (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2).length = 32 := rfl
+  rw [writeRWRegions_hit_head hoffLt (by omega), List.map_append]
+  have hp1 : ((Arm64.leBytes128 v1).map some).length = 16 := rfl
+  have hwr := writeOptSlice_append (obs := obs) (off := off)
+    (p1 := (Arm64.leBytes128 v1).map some) (p2 := (Arm64.leBytes128 v2).map some) (by omega)
+  rw [hp1] at hwr
+  rw [hwr]
+  rfl
+
+/-! ## 5. 16-Byte / 32-Byte / N-Byte NEON Multi-Region Dispatch (`readRWRegions{16,32,N}`) -/
+
+theorem readRWRegions16_skip_noOvl {b1 b2 addr : BitVec 64} {obs1 : List (Option (BitVec 8))}
+    {rest : List RWRegion} {n2 off : Nat}
+    (hno : NoOvl b1 obs1.length b2 n2)
+    (haddr : addr = b2 + BitVec.ofNat 64 off)
+    (hoff : off + 16 ≤ n2) :
+    readRWRegions16 ((b1, obs1) :: rest) addr = readRWRegions16 rest addr :=
+  readRWRegions16_miss_cons (hno.not_in_region haddr (by decide) hoff)
+
+/-- Hit head region `(base, obs)` at `base + off` for a 16-byte vector read. -/
+theorem readRWRegions16_hit_head {base : BitVec 64} {obs : List (Option (BitVec 8))}
+    {rest : List RWRegion} {off : Nat} {bs : List (BitVec 8)}
+    (hoffLt : off < 2 ^ 64)
+    (hbnd : off + 16 ≤ obs.length)
+    (hread : readOptBytes (readOptSlice obs off 16) = some bs) :
+    readRWRegions16 ((base, obs) :: rest) (base + BitVec.ofNat 64 off) = .hit bs := by
+  simp only [readRWRegions16, add_sub_cancel_toNat hoffLt, decide_eq_true hbnd, ↓reduceIte, hread]
+
+theorem readRWRegions16_hit_0 {b0 : BitVec 64} {obs0 : List (Option (BitVec 8))}
+    {rest : List RWRegion} {off : Nat} {bs : List (BitVec 8)}
+    (hoffLt : off < 2 ^ 64)
+    (hbnd : off + 16 ≤ obs0.length)
+    (hread : readOptBytes (readOptSlice obs0 off 16) = some bs) :
+    readRWRegions16 ((b0, obs0) :: rest) (b0 + BitVec.ofNat 64 off) = .hit bs :=
+  readRWRegions16_hit_head hoffLt hbnd hread
+
+theorem readRWRegions16_hit_1 {b0 b1 : BitVec 64} {obs0 obs1 : List (Option (BitVec 8))}
+    {rest : List RWRegion} {off : Nat} {bs : List (BitVec 8)}
+    (h01 : NoOvl b0 obs0.length b1 obs1.length)
+    (hbnd : off + 16 ≤ obs1.length)
+    (hread : readOptBytes (readOptSlice obs1 off 16) = some bs) :
+    readRWRegions16 ((b0, obs0) :: (b1, obs1) :: rest) (b1 + BitVec.ofNat 64 off) = .hit bs := by
+  rw [readRWRegions16_skip_noOvl h01 rfl hbnd]
+  exact readRWRegions16_hit_head (by have := h01.2.1; omega) hbnd hread
+
+theorem readRWRegions16_hit_2 {b0 b1 b2 : BitVec 64} {obs0 obs1 obs2 : List (Option (BitVec 8))}
+    {rest : List RWRegion} {off : Nat} {bs : List (BitVec 8)}
+    (h02 : NoOvl b0 obs0.length b2 obs2.length)
+    (h12 : NoOvl b1 obs1.length b2 obs2.length)
+    (hbnd : off + 16 ≤ obs2.length)
+    (hread : readOptBytes (readOptSlice obs2 off 16) = some bs) :
+    readRWRegions16 ((b0, obs0) :: (b1, obs1) :: (b2, obs2) :: rest)
+      (b2 + BitVec.ofNat 64 off) = .hit bs := by
+  rw [readRWRegions16_skip_noOvl h02 rfl hbnd, readRWRegions16_skip_noOvl h12 rfl hbnd]
+  exact readRWRegions16_hit_head (by have := h02.2.1; omega) hbnd hread
+
+theorem readRWRegions16_hit_3 {b0 b1 b2 b3 : BitVec 64}
+    {obs0 obs1 obs2 obs3 : List (Option (BitVec 8))}
+    {rest : List RWRegion} {off : Nat} {bs : List (BitVec 8)}
+    (h03 : NoOvl b0 obs0.length b3 obs3.length)
+    (h13 : NoOvl b1 obs1.length b3 obs3.length)
+    (h23 : NoOvl b2 obs2.length b3 obs3.length)
+    (hbnd : off + 16 ≤ obs3.length)
+    (hread : readOptBytes (readOptSlice obs3 off 16) = some bs) :
+    readRWRegions16 ((b0, obs0) :: (b1, obs1) :: (b2, obs2) :: (b3, obs3) :: rest)
+      (b3 + BitVec.ofNat 64 off) = .hit bs := by
+  rw [readRWRegions16_skip_noOvl h03 rfl hbnd, readRWRegions16_skip_noOvl h13 rfl hbnd,
+      readRWRegions16_skip_noOvl h23 rfl hbnd]
+  exact readRWRegions16_hit_head (by have := h03.2.1; omega) hbnd hread
+
+theorem readRWRegions32_skip_noOvl {b1 b2 addr : BitVec 64} {obs1 : List (Option (BitVec 8))}
+    {rest : List RWRegion} {n2 off : Nat}
+    (hno : NoOvl b1 obs1.length b2 n2)
+    (haddr : addr = b2 + BitVec.ofNat 64 off)
+    (hoff : off + 32 ≤ n2) :
+    readRWRegions32 ((b1, obs1) :: rest) addr = readRWRegions32 rest addr :=
+  readRWRegions32_miss_cons (hno.not_in_region haddr (by decide) hoff)
+
+/-- Hit head region `(base, obs)` at `base + off` for a 32-byte vector pair read. -/
+theorem readRWRegions32_hit_head {base : BitVec 64} {obs : List (Option (BitVec 8))}
+    {rest : List RWRegion} {off : Nat} {bs : List (BitVec 8)}
+    (hoffLt : off < 2 ^ 64)
+    (hbnd : off + 32 ≤ obs.length)
+    (hread : readOptBytes (readOptSlice obs off 32) = some bs) :
+    readRWRegions32 ((base, obs) :: rest) (base + BitVec.ofNat 64 off) = .hit bs := by
+  simp only [readRWRegions32, add_sub_cancel_toNat hoffLt, decide_eq_true hbnd, ↓reduceIte, hread]
+
+theorem readRWRegions32_hit_0 {b0 : BitVec 64} {obs0 : List (Option (BitVec 8))}
+    {rest : List RWRegion} {off : Nat} {bs : List (BitVec 8)}
+    (hoffLt : off < 2 ^ 64)
+    (hbnd : off + 32 ≤ obs0.length)
+    (hread : readOptBytes (readOptSlice obs0 off 32) = some bs) :
+    readRWRegions32 ((b0, obs0) :: rest) (b0 + BitVec.ofNat 64 off) = .hit bs :=
+  readRWRegions32_hit_head hoffLt hbnd hread
+
+theorem readRWRegions32_hit_1 {b0 b1 : BitVec 64} {obs0 obs1 : List (Option (BitVec 8))}
+    {rest : List RWRegion} {off : Nat} {bs : List (BitVec 8)}
+    (h01 : NoOvl b0 obs0.length b1 obs1.length)
+    (hbnd : off + 32 ≤ obs1.length)
+    (hread : readOptBytes (readOptSlice obs1 off 32) = some bs) :
+    readRWRegions32 ((b0, obs0) :: (b1, obs1) :: rest) (b1 + BitVec.ofNat 64 off) = .hit bs := by
+  rw [readRWRegions32_skip_noOvl h01 rfl hbnd]
+  exact readRWRegions32_hit_head (by have := h01.2.1; omega) hbnd hread
+
+theorem readRWRegions32_hit_2 {b0 b1 b2 : BitVec 64} {obs0 obs1 obs2 : List (Option (BitVec 8))}
+    {rest : List RWRegion} {off : Nat} {bs : List (BitVec 8)}
+    (h02 : NoOvl b0 obs0.length b2 obs2.length)
+    (h12 : NoOvl b1 obs1.length b2 obs2.length)
+    (hbnd : off + 32 ≤ obs2.length)
+    (hread : readOptBytes (readOptSlice obs2 off 32) = some bs) :
+    readRWRegions32 ((b0, obs0) :: (b1, obs1) :: (b2, obs2) :: rest)
+      (b2 + BitVec.ofNat 64 off) = .hit bs := by
+  rw [readRWRegions32_skip_noOvl h02 rfl hbnd, readRWRegions32_skip_noOvl h12 rfl hbnd]
+  exact readRWRegions32_hit_head (by have := h02.2.1; omega) hbnd hread
+
+theorem readRWRegions32_hit_3 {b0 b1 b2 b3 : BitVec 64}
+    {obs0 obs1 obs2 obs3 : List (Option (BitVec 8))}
+    {rest : List RWRegion} {off : Nat} {bs : List (BitVec 8)}
+    (h03 : NoOvl b0 obs0.length b3 obs3.length)
+    (h13 : NoOvl b1 obs1.length b3 obs3.length)
+    (h23 : NoOvl b2 obs2.length b3 obs3.length)
+    (hbnd : off + 32 ≤ obs3.length)
+    (hread : readOptBytes (readOptSlice obs3 off 32) = some bs) :
+    readRWRegions32 ((b0, obs0) :: (b1, obs1) :: (b2, obs2) :: (b3, obs3) :: rest)
+      (b3 + BitVec.ofNat 64 off) = .hit bs := by
+  rw [readRWRegions32_skip_noOvl h03 rfl hbnd, readRWRegions32_skip_noOvl h13 rfl hbnd,
+      readRWRegions32_skip_noOvl h23 rfl hbnd]
+  exact readRWRegions32_hit_head (by have := h03.2.1; omega) hbnd hread
+
+theorem readRWRegionsN_skip_noOvl {b1 b2 addr : BitVec 64} {obs1 : List (Option (BitVec 8))}
+    {rest : List RWRegion} {n2 off len : Nat}
+    (hno : NoOvl b1 obs1.length b2 n2)
+    (haddr : addr = b2 + BitVec.ofNat 64 off)
+    (hpos : 0 < len)
+    (hoff : off + len ≤ n2) :
+    readRWRegionsN ((b1, obs1) :: rest) addr len = readRWRegionsN rest addr len := by
+  have hmiss := hno.not_in_region haddr hpos hoff
+  simp only [readRWRegionsN, decide_eq_false hmiss, Bool.false_eq_true, ↓reduceIte]
+
+/-- Hit head region `(base, obs)` at `base + off` for an `len`-byte vector read. -/
+theorem readRWRegionsN_hit_head {base : BitVec 64} {obs : List (Option (BitVec 8))}
+    {rest : List RWRegion} {off len : Nat} {bs : List (BitVec 8)}
+    (hoffLt : off < 2 ^ 64)
+    (hbnd : off + len ≤ obs.length)
+    (hread : readOptBytes (readOptSlice obs off len) = some bs) :
+    readRWRegionsN ((base, obs) :: rest) (base + BitVec.ofNat 64 off) len = .hit bs := by
+  simp only [readRWRegionsN, add_sub_cancel_toNat hoffLt, decide_eq_true hbnd, ↓reduceIte, hread]
+
+theorem readRWRegionsN_hit_0 {b0 : BitVec 64} {obs0 : List (Option (BitVec 8))}
+    {rest : List RWRegion} {off len : Nat} {bs : List (BitVec 8)}
+    (hoffLt : off < 2 ^ 64)
+    (hbnd : off + len ≤ obs0.length)
+    (hread : readOptBytes (readOptSlice obs0 off len) = some bs) :
+    readRWRegionsN ((b0, obs0) :: rest) (b0 + BitVec.ofNat 64 off) len = .hit bs :=
+  readRWRegionsN_hit_head hoffLt hbnd hread
+
+theorem readRWRegionsN_hit_1 {b0 b1 : BitVec 64} {obs0 obs1 : List (Option (BitVec 8))}
+    {rest : List RWRegion} {off len : Nat} {bs : List (BitVec 8)}
+    (h01 : NoOvl b0 obs0.length b1 obs1.length)
+    (hpos : 0 < len)
+    (hbnd : off + len ≤ obs1.length)
+    (hread : readOptBytes (readOptSlice obs1 off len) = some bs) :
+    readRWRegionsN ((b0, obs0) :: (b1, obs1) :: rest) (b1 + BitVec.ofNat 64 off) len = .hit bs := by
+  rw [readRWRegionsN_skip_noOvl h01 rfl hpos hbnd]
+  exact readRWRegionsN_hit_head (by have := h01.2.1; omega) hbnd hread
+
+theorem readRWRegionsN_hit_2 {b0 b1 b2 : BitVec 64} {obs0 obs1 obs2 : List (Option (BitVec 8))}
+    {rest : List RWRegion} {off len : Nat} {bs : List (BitVec 8)}
+    (h02 : NoOvl b0 obs0.length b2 obs2.length)
+    (h12 : NoOvl b1 obs1.length b2 obs2.length)
+    (hpos : 0 < len)
+    (hbnd : off + len ≤ obs2.length)
+    (hread : readOptBytes (readOptSlice obs2 off len) = some bs) :
+    readRWRegionsN ((b0, obs0) :: (b1, obs1) :: (b2, obs2) :: rest)
+      (b2 + BitVec.ofNat 64 off) len = .hit bs := by
+  rw [readRWRegionsN_skip_noOvl h02 rfl hpos hbnd, readRWRegionsN_skip_noOvl h12 rfl hpos hbnd]
+  exact readRWRegionsN_hit_head (by have := h02.2.1; omega) hbnd hread
+
+theorem readRWRegionsN_hit_3 {b0 b1 b2 b3 : BitVec 64}
+    {obs0 obs1 obs2 obs3 : List (Option (BitVec 8))}
+    {rest : List RWRegion} {off len : Nat} {bs : List (BitVec 8)}
+    (h03 : NoOvl b0 obs0.length b3 obs3.length)
+    (h13 : NoOvl b1 obs1.length b3 obs3.length)
+    (h23 : NoOvl b2 obs2.length b3 obs3.length)
+    (hpos : 0 < len)
+    (hbnd : off + len ≤ obs3.length)
+    (hread : readOptBytes (readOptSlice obs3 off len) = some bs) :
+    readRWRegionsN ((b0, obs0) :: (b1, obs1) :: (b2, obs2) :: (b3, obs3) :: rest)
+      (b3 + BitVec.ofNat 64 off) len = .hit bs := by
+  rw [readRWRegionsN_skip_noOvl h03 rfl hpos hbnd, readRWRegionsN_skip_noOvl h13 rfl hpos hbnd,
+      readRWRegionsN_skip_noOvl h23 rfl hpos hbnd]
+  exact readRWRegionsN_hit_head (by have := h03.2.1; omega) hbnd hread
+
+/-! ### `readStateMem16` / `readStateMem32` / `readStateMemN` Head Hit Wrappers -/
+
+theorem readStateMem16_hit_head (ro : List ReadRegion) {base : BitVec 64}
+    {obs : List (Option (BitVec 8))} {rest : List RWRegion} {off : Nat} {bs : List (BitVec 8)}
+    (hoffLt : off < 2 ^ 64) (hbnd : off + 16 ≤ obs.length)
+    (hread : readOptBytes (readOptSlice obs off 16) = some bs) :
+    readStateMem16 ro ((base, obs) :: rest) (base + BitVec.ofNat 64 off) = some bs := by
+  unfold readStateMem16
+  rw [readRWRegions16_hit_head hoffLt hbnd hread]
+
+theorem readStateMem16_hit_u128_head (ro : List ReadRegion) {base : BitVec 64}
+    {obs : List (Option (BitVec 8))} {rest : List RWRegion} {off : Nat} {v : BitVec 128}
+    (hoffLt : off < 2 ^ 64) (hbnd : off + 16 ≤ obs.length) (h : readOptU128 obs off = some v) :
+    readStateMem16 ro ((base, obs) :: rest) (base + BitVec.ofNat 64 off) =
+      some (Arm64.leBytes128 v) :=
+  readStateMem16_hit_head ro hoffLt hbnd (readOptBytes_of_readOptU128 hbnd h)
+
+theorem readStateMem32_hit_head (ro : List ReadRegion) {base : BitVec 64}
+    {obs : List (Option (BitVec 8))} {rest : List RWRegion} {off : Nat} {bs : List (BitVec 8)}
+    (hoffLt : off < 2 ^ 64) (hbnd : off + 32 ≤ obs.length)
+    (hread : readOptBytes (readOptSlice obs off 32) = some bs) :
+    readStateMem32 ro ((base, obs) :: rest) (base + BitVec.ofNat 64 off) = some bs := by
+  unfold readStateMem32
+  rw [readRWRegions32_hit_head hoffLt hbnd hread]
+
+theorem readStateMem32_hit_u128_pair_head (ro : List ReadRegion) {base : BitVec 64}
+    {obs : List (Option (BitVec 8))} {rest : List RWRegion} {off : Nat} {v1 v2 : BitVec 128}
+    (hoffLt : off < 2 ^ 64) (hbnd : off + 32 ≤ obs.length)
+    (h1 : readOptU128 obs off = some v1)
+    (h2 : readOptU128 obs (off + 16) = some v2) :
+    readStateMem32 ro ((base, obs) :: rest) (base + BitVec.ofNat 64 off) =
+      some (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) := by
+  have h1' := readOptBytes_of_readOptU128 (by omega) h1
+  have h2' := readOptBytes_of_readOptU128 (by omega) h2
+  have hslice : readOptSlice obs off 32 =
+      readOptSlice obs off 16 ++ readOptSlice obs (off + 16) 16 :=
+    readOptSlice_add obs off 16 16
+  exact readStateMem32_hit_head ro hoffLt hbnd (hslice ▸ readOptBytes_append h1' h2')
+
+theorem readStateMemN_hit_head (ro : List ReadRegion) {base : BitVec 64}
+    {obs : List (Option (BitVec 8))} {rest : List RWRegion} {off len : Nat}
+    {bs : List (BitVec 8)}
+    (hoffLt : off < 2 ^ 64) (hbnd : off + len ≤ obs.length)
+    (hread : readOptBytes (readOptSlice obs off len) = some bs) :
+    readStateMemN ro ((base, obs) :: rest) (base + BitVec.ofNat 64 off) len = some bs := by
+  unfold readStateMemN
+  rw [readRWRegionsN_hit_head hoffLt hbnd hread]
 
 end VDec.Extract.RWArray

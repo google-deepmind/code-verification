@@ -17,7 +17,7 @@ public import ProofLib.BV.Regs
 
 - **Layer / Role**: Untrusted proof infrastructure (`ProofLib:Proof`, `Init`-only).
 - **Purpose**: Total computable pure evaluators `eval*Pure?` over `(pc, MachineRegs)` and
-  `Arm64.CpuProgram.evalInst` soundness theorems for modeled scalar IEEE-754 floating-point
+  `Arm64.execInstPure` soundness theorems for modeled scalar IEEE-754 floating-point
   and integer↔floating-point instructions:
   - 1-source scalar FP (`fpDataProc1`: `FMOV` reg-reg, `FCVT` `S`↔`D`, `FABS`, `FNEG`, `FSQRT`,
     and `FRINT{N,P,M,Z,A,X,I}`),
@@ -34,7 +34,7 @@ public section
 
 set_option autoImplicit false
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 
@@ -407,17 +407,17 @@ private theorem scale_lt32_eq (scale : BitVec 6) :
     (!scale.getLsbD 5) = decide (scale.toNat < 32) := by
   revert scale; decide
 
-/-- Soundness of `evalFpDataProc1Pure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalFpDataProc1Pure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalFpDataProc1Pure?` with respect to `execInstPure`. -/
+theorem evalFpDataProc1Pure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {ftype : BitVec 2} {opcode : BitVec 6} {rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalFpDataProc1Pure? pc ftype opcode rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    prog.evalInst (.fpDataProc1 ftype opcode rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.fpDataProc1 ftype opcode rn rd) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalFpDataProc1Pure?] at h
   rw [fp1Op_round_cond_eq] at h
   simp only [MachineRegs.readVReg32_ofState, MachineRegs.readVReg64_ofState] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   split at h
   · rename_i hc1; simp only [hc1, ↓reduceIte]
     split at h
@@ -468,16 +468,16 @@ theorem evalFpDataProc1Pure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : C
               · cases h
           · cases h
 
-/-- Soundness of `evalFpDataProc2Pure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalFpDataProc2Pure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalFpDataProc2Pure?` with respect to `execInstPure`. -/
+theorem evalFpDataProc2Pure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {ftype : BitVec 2} {rm : VReg} {opcode : BitVec 4} {rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalFpDataProc2Pure? pc ftype rm opcode rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    prog.evalInst (.fpDataProc2 ftype rm opcode rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.fpDataProc2 ftype rm opcode rn rd) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalFpDataProc2Pure?] at h
   simp only [MachineRegs.readVReg32_ofState, MachineRegs.readVReg64_ofState] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   split at h
   · rename_i hop; simp only [hop, ↓reduceIte]
     split at h
@@ -492,18 +492,18 @@ theorem evalFpDataProc2Pure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : C
       · cases h
   · cases h
 
-/-- Soundness of `evalFpCondComparePure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalFpCondComparePure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalFpCondComparePure?` with respect to `execInstPure`. -/
+theorem evalFpCondComparePure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {ftype : BitVec 2} {rm : VReg} {cond : BitVec 4} {rn : VReg} {op : Bool} {nzcv : BitVec 4}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalFpCondComparePure? pc ftype rm cond rn op nzcv (MachineRegs.ofState s) =
       some (nextPc, rb')) :
-    prog.evalInst (.fpCondCompare ftype rm cond rn op nzcv) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.fpCondCompare ftype rm cond rn op nzcv) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalFpCondComparePure?] at h
   simp only [MachineRegs.pstate_ofState, MachineRegs.readVReg32_ofState,
     MachineRegs.readVReg64_ofState] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   split at h
   · rename_i hf0; simp only [hf0, ↓reduceIte]
     injection h with hp; injection hp with h1 h2; subst h1 h2
@@ -515,17 +515,17 @@ theorem evalFpCondComparePure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog :
       exact setPState_orFpsr_advancePC_sound hpc _ _
     · cases h
 
-/-- Soundness of `evalFpCondSelectPure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalFpCondSelectPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalFpCondSelectPure?` with respect to `execInstPure`. -/
+theorem evalFpCondSelectPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {ftype : BitVec 2} {rm : VReg} {cond : BitVec 4} {rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalFpCondSelectPure? pc ftype rm cond rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    prog.evalInst (.fpCondSelect ftype rm cond rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.fpCondSelect ftype rm cond rn rd) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalFpCondSelectPure?] at h
   simp only [MachineRegs.pstate_ofState, MachineRegs.readVReg32_ofState,
     MachineRegs.readVReg64_ofState] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   split at h
   · rename_i hf0; simp only [hf0, ↓reduceIte]
     injection h with hp; injection hp with h1 h2; subst h1 h2
@@ -537,17 +537,17 @@ theorem evalFpCondSelectPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : 
       exact writeVReg64_advancePC_sound hpc rd _
     · cases h
 
-/-- Soundness of `evalFpDataProc3Pure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalFpDataProc3Pure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalFpDataProc3Pure?` with respect to `execInstPure`. -/
+theorem evalFpDataProc3Pure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {ftype : BitVec 2} {o1 : Bool} {rm : VReg} {o0 : Bool} {ra rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalFpDataProc3Pure? pc ftype o1 rm o0 ra rn rd (MachineRegs.ofState s) =
       some (nextPc, rb')) :
-    prog.evalInst (.fpDataProc3 ftype o1 rm o0 ra rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.fpDataProc3 ftype o1 rm o0 ra rn rd) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalFpDataProc3Pure?] at h
   simp only [MachineRegs.readVReg32_ofState, MachineRegs.readVReg64_ofState] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   split at h
   · rename_i hf0; simp only [hf0, ↓reduceIte]
     injection h with hp; injection hp with h1 h2; subst h1 h2
@@ -559,20 +559,20 @@ theorem evalFpDataProc3Pure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : C
       exact writeVReg64_orFpsr_advancePC_sound hpc rd _ _
     · cases h
 
-/-- Soundness of `evalFpFixedConvPure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalFpFixedConvPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalFpFixedConvPure?` with respect to `execInstPure`. -/
+theorem evalFpFixedConvPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {sf : Bool} {ftype rmode : BitVec 2} {opcode : BitVec 3} {scale : BitVec 6} {rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalFpFixedConvPure? pc sf ftype rmode opcode scale rn rd (MachineRegs.ofState s) =
       some (nextPc, rb')) :
-    prog.evalInst (.fpFixedConv sf ftype rmode opcode scale rn rd) s =
+    execInstPure (.fpFixedConv sf ftype rmode opcode scale rn rd) s =
       (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalFpFixedConvPure?] at h
   rw [scale_lt32_eq] at h
   simp only [MachineRegs.readReg32_ofState, MachineRegs.readReg64_ofState,
     MachineRegs.readVReg32_ofState, MachineRegs.readVReg64_ofState] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   split at h
   · cases h
   · rename_i hsc; simp only [hsc, Bool.false_eq_true, ↓reduceIte]
@@ -623,19 +623,19 @@ theorem evalFpFixedConvPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : C
               · cases h
       · cases h
 
-/-- Soundness of `evalFmovGprVecConvPure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalFmovGprVecConvPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalFmovGprVecConvPure?` with respect to `execInstPure`. -/
+theorem evalFmovGprVecConvPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {sf : Bool} {ftype rmode : BitVec 2} {opcode : BitVec 3} {rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalFmovGprVecConvPure? pc sf ftype rmode opcode rn rd (MachineRegs.ofState s) =
       some (nextPc, rb')) :
-    prog.evalInst (.fmovGprVec sf ftype rmode opcode rn rd) s =
+    execInstPure (.fmovGprVec sf ftype rmode opcode rn rd) s =
       (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalFmovGprVecConvPure?] at h
   simp only [MachineRegs.readReg32_ofState, MachineRegs.readReg64_ofState,
     MachineRegs.readVReg32_ofState, MachineRegs.readVReg64_ofState] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   split at h
   · rename_i hm1
     have h6 : (opcode == 0b110#3) = false := by
@@ -725,4 +725,4 @@ theorem evalFmovGprVecConvPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog 
               · cases h
       · cases h
 
-end Carbon
+end AtomSep

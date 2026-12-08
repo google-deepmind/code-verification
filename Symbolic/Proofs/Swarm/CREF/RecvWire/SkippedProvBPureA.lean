@@ -69,6 +69,12 @@ set_option autoImplicit false
 namespace Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure
 open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure Symbolic.Swarm.CREF.CliPureRcv
 
+open DY.PersistentGlobalState (storeGlobalState_eq_1)
+open DY.PersistentLocalState (storeLocalState_eq_1)
+open DY.ProtocolEvent (logEvent_eq_1)
+open Symbolic.Swarm.COMPOSED.CompRatchet (litByte_ne_concat)
+open Symbolic.Swarm.COMPOSED.CompTermAlgebra (kdfExtract_inj)
+
 cref_open
 cref_open_tr
 
@@ -95,16 +101,14 @@ theorem good_of_skippedKeyStored {T : ExecTrace} (hT : ReachableTrace T)
     {ses : SessionInfo} {pk seed : DY.Bytes} {n : UInt32} {rIdx srcIdx skIdx : Nat}
     (hlog : T.EventLoggedAt (TREvent.SkippedKeyStored ses pk n seed rIdx srcIdx) skIdx) :
     TR.G1.Spine.Good T seed := by
-  obtain ⟨pk', R, j, rfl, hR⟩ :=
-    TR.G1.Spine.recvLinkSkipped_of_reachable hT hlog
+  obtain ⟨pk', R, j, rfl, hR⟩ := TR.G1.Spine.recvLinkSkipped_of_reachable hT hlog
   exact .inl ⟨pk', R, j, true, hR, rfl⟩
 
 theorem exists_kdfCk_of_skippedKeyStored {T : ExecTrace} (hT : ReachableTrace T)
     {ses : SessionInfo} {pk seed : DY.Bytes} {n : UInt32} {rIdx srcIdx skIdx : Nat}
     (hlog : T.EventLoggedAt (TREvent.SkippedKeyStored ses pk n seed rIdx srcIdx) skIdx) :
     ∃ ck, seed = (DY.Libsignal.TripleRatchet.kdfCk ck).2 := by
-  obtain ⟨_pk', R, j, rfl, _hR⟩ :=
-    TR.G1.Spine.recvLinkSkipped_of_reachable hT hlog
+  obtain ⟨_pk', R, j, rfl, _hR⟩ := TR.G1.Spine.recvLinkSkipped_of_reachable hT hlog
   exact ⟨DY.Libsignal.TripleRatchet.chainKeyAt R j, rfl⟩
 
 theorem pk_attackerKnows_of_skippedKeyStored {T : ExecTrace} (hT : ReachableTrace T)
@@ -114,59 +118,49 @@ theorem pk_attackerKnows_of_skippedKeyStored {T : ExecTrace} (hT : ReachableTrac
   (provEvTR_reachable hT ses pk n seed rIdx srcIdx skIdx hlog).1
 
 /-- `SeedSepAK` for `Good T` holds on any reachable trace `T` satisfying `AliceKemLen32`. -/
-theorem seedSepAK_good_of_reachable
-    (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {T : ExecTrace} (hT : ReachableTrace T)
-    (hKem32 : TR.G1.Spine.AliceKemLen32 interpretation S g T)
+theorem seedSepAK_good_of_reachable (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    {T : ExecTrace} (hT : ReachableTrace T) (hKem32 : TR.G1.Spine.AliceKemLen32 interpretation S g T)
     (t₁ t₂ : DY.Bytes) :
     TR.G1.Spine.SeedSepAK interpretation S g T (TR.G1.Spine.Good T) t₁ t₂ := by
   have hRkTwin : TR.G1.Spine.RkTwinStmt interpretation S g T :=
-    TR.G1.Spine.rkTwin interpretation S g hT
-      (TR.G1.Spine.aliceBobTwin_of_reachable interpretation S g hT hKem32)
-  exact TR.G1.Spine.seedSepAK_good interpretation S g hT
-    (TR.G1.Spine.recvLinkStored_of_reachable hT) hRkTwin
-    (TR.G1.Spine.rkTwinStored interpretation S g hT)
-    (TR.G1.Spine.rootTwin interpretation S g hT hKem32 hRkTwin) t₁ t₂
+    TR.G1.Spine.rkTwin interpretation S g hT (TR.G1.Spine.aliceBobTwin_of_reachable interpretation S g hT hKem32)
+  exact TR.G1.Spine.seedSepAK_good interpretation S g hT (TR.G1.Spine.recvLinkStored_of_reachable hT) hRkTwin
+    (TR.G1.Spine.rkTwinStored interpretation S g hT) (TR.G1.Spine.rootTwin interpretation S g hT hKem32 hRkTwin) t₁ t₂
 
 theorem spineRkK_chainKeyAt {K : DY.Bytes → Prop} {B : Bool → DY.Bytes → Prop} {c : Bool} :
-    ∀ (n : Nat) {ck : DY.Bytes},
-      TR.G1.Spine.SpineRkK K B c ck →
-      TR.G1.Spine.SpineRkK K B c (chainKeyAt ck n)
+    ∀ (n : Nat) {ck : DY.Bytes}, TR.G1.Spine.SpineRkK K B c ck → TR.G1.Spine.SpineRkK K B c (chainKeyAt ck n)
   | 0, _, h => h
   | n + 1, _, h => spineRkK_chainKeyAt n (.ckStep1 h)
 
 theorem spineRkK_of_kdfCk_fst {K : DY.Bytes → Prop} {B : Bool → DY.Bytes → Prop}
-    {c : Bool} {ck : DY.Bytes}
-    (h : TR.G1.Spine.SpineRkK K B c (kdfCk ck).1) :
+    {c : Bool} {ck : DY.Bytes} (h : TR.G1.Spine.SpineRkK K B c (kdfCk ck).1) :
     TR.G1.Spine.SpineRkK K B c ck := by
   generalize hv : (kdfCk ck).1 = v at h
   change KdfExtract.kdfExtract ck (litByte 0x02) = v at hv
   cases h with
   | hsRk _ =>
-    obtain ⟨_, h2⟩ := Symbolic.Swarm.COMPOSED.CompTermAlgebra.kdfExtract_inj hv.symm
-    exact False.elim (Symbolic.Swarm.COMPOSED.CompRatchet.litByte_ne_concat _ _ _ h2.symm)
+    obtain ⟨_, h2⟩ := kdfExtract_inj hv.symm
+    exact False.elim (litByte_ne_concat _ _ _ h2.symm)
   | hsCk _ =>
-    obtain ⟨_, h2⟩ := Symbolic.Swarm.COMPOSED.CompTermAlgebra.kdfExtract_inj hv.symm
-    exact False.elim (Symbolic.Swarm.COMPOSED.CompRatchet.litByte_ne_concat _ _ _ h2.symm)
+    obtain ⟨_, h2⟩ := kdfExtract_inj hv.symm
+    exact False.elim (litByte_ne_concat _ _ _ h2.symm)
   | rkStep1 _ _ =>
-    obtain ⟨_, h2⟩ := Symbolic.Swarm.COMPOSED.CompTermAlgebra.kdfExtract_inj hv.symm
-    exact False.elim (Symbolic.Swarm.COMPOSED.CompRatchet.litByte_ne_concat _ _ _ h2.symm)
+    obtain ⟨_, h2⟩ := kdfExtract_inj hv.symm
+    exact False.elim (litByte_ne_concat _ _ _ h2.symm)
   | rkStep2 _ _ =>
-    obtain ⟨_, h2⟩ := Symbolic.Swarm.COMPOSED.CompTermAlgebra.kdfExtract_inj hv.symm
-    exact False.elim (Symbolic.Swarm.COMPOSED.CompRatchet.litByte_ne_concat _ _ _ h2.symm)
+    obtain ⟨_, h2⟩ := kdfExtract_inj hv.symm
+    exact False.elim (litByte_ne_concat _ _ _ h2.symm)
   | ckStep1 hck =>
-    obtain ⟨h1, _⟩ := Symbolic.Swarm.COMPOSED.CompTermAlgebra.kdfExtract_inj hv.symm
+    obtain ⟨h1, _⟩ := kdfExtract_inj hv.symm
     exact h1 ▸ hck
   | ckStep2 _ =>
-    obtain ⟨_, h2⟩ := Symbolic.Swarm.COMPOSED.CompTermAlgebra.kdfExtract_inj hv.symm
+    obtain ⟨_, h2⟩ := kdfExtract_inj hv.symm
     have h2' := DY.BytesView.pack_inj.mp h2
     simp at h2'
 
 theorem spineRkK_of_chainKeyAt {K : DY.Bytes → Prop} {B : Bool → DY.Bytes → Prop}
     {c : Bool} :
-    ∀ (n : Nat) {ck : DY.Bytes},
-      TR.G1.Spine.SpineRkK K B c (chainKeyAt ck n) →
-      TR.G1.Spine.SpineRkK K B c ck
+    ∀ (n : Nat) {ck : DY.Bytes}, TR.G1.Spine.SpineRkK K B c (chainKeyAt ck n) → TR.G1.Spine.SpineRkK K B c ck
   | 0, _, h => h
   | n + 1, _, h => spineRkK_of_kdfCk_fst (spineRkK_of_chainKeyAt n h)
 
@@ -174,8 +168,7 @@ open Symbolic.Swarm.COMPOSED.CompTermAlgebra Symbolic.Swarm.COMPOSED.CompKeyInve
 theorem spb_compSessionAt_resp_ikm_dh_eq {tr : ExecTrace} {s : SessionInfo}
     {d₁ d₂ : Nat} {ikm₁ ikm₂ dh₁ dh₂ : DY.Bytes}
     (hs₁ : Symbolic.Swarm.COMPOSED.CompRatchet.CompSessionAt tr s d₁ ikm₁ dh₁)
-    (hs₂ : Symbolic.Swarm.COMPOSED.CompRatchet.CompSessionAt tr s d₂ ikm₂ dh₂)
-    (hinit : s.initiator = false) :
+    (hs₂ : Symbolic.Swarm.COMPOSED.CompRatchet.CompSessionAt tr s d₂ ikm₂ dh₂) (hinit : s.initiator = false) :
     ikm₁ = ikm₂ ∧ dh₁ = dh₂ := by
   obtain ⟨_, _, hrole₁⟩ := hs₁
   obtain ⟨_, _, hrole₂⟩ := hs₂
@@ -185,8 +178,7 @@ theorem spb_compSessionAt_resp_ikm_dh_eq {tr : ExecTrace} {s : SessionInfo}
   obtain ⟨hpk_eq, hrk_eq⟩ := concat_inj (hsid₁.symm.trans hsid₂)
   have hikm_eq : ikm₁ = ikm₂ := pqxdhKdf_rk_inj hrk_eq
   refine ⟨hikm_eq, ?_⟩
-  obtain ⟨_, hdh2_eq, hdh3_eq, _⟩ :=
-    pqxdhIkm_inj_parts (hikm₁.symm.trans (hikm_eq.trans hikm₂))
+  obtain ⟨_, hdh2_eq, hdh3_eq, _⟩ := pqxdhIkm_inj_parts (hikm₁.symm.trans (hikm_eq.trans hikm₂))
   have hspk_eq : spkSk₁ = spkSk₂ := Classical.byContradiction fun hne_spk => by
     obtain ⟨hek₁, hek₂⟩ := dh_eq_of_sk_ne hne_spk hdh3_eq
     rw [hek₁, hek₂] at hdh2_eq
@@ -255,14 +247,12 @@ private theorem skippedEventRIdx2At_mono {tr tr' : ExecTrace} (hle : tr ≤ tr')
 
 @[expose] def spb_ProvRIdx2Inv (tr : ExecTrace) : Prop :=
   (∀ p st i, TR.G1.TRStateStoredAt p st i tr → spb_RecvKeysUnique st.recv) ∧
-  (∀ s pk n seed rIdx src skIdx,
-    tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed rIdx src) skIdx →
+  (∀ s pk n seed rIdx src skIdx, tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed rIdx src) skIdx →
     SkippedEventRIdx2At tr pk n rIdx src)
 
 theorem spb_provRIdx2Inv_nil : spb_ProvRIdx2Inv Trace.nil :=
   ⟨fun _ _ _ h => by
-     simp only [TR.G1.TRStateStoredAt, DY.Trace.at?, DY.Trace.nil_length_not_lt,
-       ↓reduceDIte, reduceCtorEq] at h,
+     simp only [TR.G1.TRStateStoredAt, DY.Trace.at?, DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h,
    fun _ _ _ _ _ _ _ h => by
      simp only [DY.Trace.EventLoggedAt_eq_1, DY.Trace.at?,
        DY.Trace.nil_length_not_lt, ↓reduceDIte, reduceCtorEq] at h⟩
@@ -271,17 +261,14 @@ theorem spb_provRIdx2Inv_append_other {E : Type} [ExecTraceTypes.Has E] {tr : Ex
     (hnone_st : (TraceEntryHas.proj (TraceEntryHas.inj x : ExecTrace.Entry) : Option StEntry) = none)
     (hnone_tr : (TraceEntryHas.proj (TraceEntryHas.inj x : ExecTrace.Entry) : Option TREntry) = none)
     (h : spb_ProvRIdx2Inv tr) : spb_ProvRIdx2Inv (tr.append x) :=
-  ⟨fun p st i hst => h.1 p st i (trStateStoredAt_append_other hnone_st hst),
-   fun s pk n seed rIdx src skIdx hl =>
+  ⟨fun p st i hst => h.1 p st i (trStateStoredAt_append_other hnone_st hst), fun s pk n seed rIdx src skIdx hl =>
      skippedEventRIdx2At_mono (Trace.append_le tr x) (h.2 s pk n seed rIdx src skIdx (eventLoggedAt_append_other hnone_tr hl))⟩
 
 theorem spb_provRIdx2Inv_append_tr {tr : ExecTrace} {ev : TREvent}
     (hev : ∀ s pk n seed rIdx src, ev ≠ TREvent.SkippedKeyStored s pk n seed rIdx src)
     (h : spb_ProvRIdx2Inv tr) : spb_ProvRIdx2Inv (tr.append (TREvE ev)) :=
-  ⟨fun p st i hst => h.1 p st i (trStateStoredAt_append_other rfl hst),
-   fun s pk n seed rIdx src skIdx hl =>
-     skippedEventRIdx2At_mono (Trace.append_le tr _)
-       ((eventLoggedAt_append_same hl).elim
+  ⟨fun p st i hst => h.1 p st i (trStateStoredAt_append_other rfl hst), fun s pk n seed rIdx src skIdx hl =>
+     skippedEventRIdx2At_mono (Trace.append_le tr _) ((eventLoggedAt_append_same hl).elim
          (fun ⟨_, hl0⟩ => h.2 s pk n seed rIdx src skIdx hl0)
          (fun ⟨_, heq⟩ => absurd heq (hev s pk n seed rIdx src)))⟩
 
@@ -289,9 +276,7 @@ private theorem provRIdx2Inv_append_st {tr : ExecTrace} {me : Participant} {st�
     (huniq : spb_RecvKeysUnique st₀.recv) (h : spb_ProvRIdx2Inv tr) :
     spb_ProvRIdx2Inv (tr.append (TRStE me st₀)) :=
   ⟨fun p st i hst =>
-     (trStateStoredAt_append_same hst).elim
-       (fun ⟨_, hst0⟩ => h.1 p st i hst0)
-       (fun ⟨_, _, heq⟩ => heq ▸ huniq),
+     (trStateStoredAt_append_same hst).elim (fun ⟨_, hst0⟩ => h.1 p st i hst0) (fun ⟨_, _, heq⟩ => heq ▸ huniq),
    fun s pk n seed rIdx src skIdx hl =>
      skippedEventRIdx2At_mono (Trace.append_le tr _)
        (h.2 s pk n seed rIdx src skIdx (eventLoggedAt_append_other rfl hl))⟩
@@ -314,10 +299,8 @@ private theorem trStateStoredAt_logSkippedKeysTr
     exact trStateStoredAt_append_other rfl (ih h)
 
 private theorem consumeMessageKey_skipped_rIdx2 {c c' : RecvChain} {counter : UInt32} {seed : DY.Bytes}
-    (h : consumeMessageKey c counter = some (seed, c')) {j : Nat}
-    (hj : j < counter.toNat - c.index.toNat) :
-    ∃ c₀', consumeMessageKey c (c.index + UInt32.ofNat j) =
-      some ((kdfCk (chainKeyAt c.chainKey j)).2, c₀') := by
+    (h : consumeMessageKey c counter = some (seed, c')) {j : Nat} (hj : j < counter.toNat - c.index.toNat) :
+    ∃ c₀', consumeMessageKey c (c.index + UInt32.ofNat j) = some ((kdfCk (chainKeyAt c.chainKey j)).2, c₀') := by
   unfold consumeMessageKey at h
   split at h; · cases h
   rename_i hlt; split at h; · cases h
@@ -357,10 +340,7 @@ theorem spb_decTailTr_run_rIdx2 (me : Participant) (stH : Nat) (st1 : TRState) (
   obtain ⟨hsk1, hsk2⟩ := logSkippedKeys_run_step_rIdx2 (st1.sessionInfo me) pk c.rIdx stH c.chainKey c.index (n.toNat - c.index.toNat) tr
   rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd, hsk1, hsk2]
   dsimp only [logMessageKeyAndStore, DY.Libsignal.TripleRatchet.traceLength]
-  simp only [DY.ProtocolEvent.logEvent_eq_1,
-    DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
-    DY.Traceful.run_bind, DY.appendEntry_eq_1,
+  simp only [logEvent_eq_1, storeLocalState_eq_1, storeGlobalState_eq_1, DY.Traceful.run_bind, DY.appendEntry_eq_1,
     DY.Traceful.run_mk, DY.Traceful.run_pure]
   rfl
 
@@ -376,8 +356,7 @@ private theorem decTailTr_le_rIdx2 (tr : ExecTrace) (me : Participant) (stH : Na
 
 private theorem provRIdx2Inv_decTailTr_gen {tr : ExecTrace} {me : Participant} {stH : Nat}
     {st1 : TRState} {c c' : RecvChain} {pk seed pqSalt m spqr' : DY.Bytes} {n : UInt32}
-    (hInv : spb_ProvRIdx2Inv tr) (huniq1 : spb_RecvKeysUnique st1.recv)
-    (hsk : ∀ j, j < n.toNat - c.index.toNat →
+    (hInv : spb_ProvRIdx2Inv tr) (huniq1 : spb_RecvKeysUnique st1.recv) (hsk : ∀ j, j < n.toNat - c.index.toNat →
       SkippedEventRIdx2At (decTailTr tr me stH st1 c c' pk seed pqSalt m spqr' n) pk (c.index + UInt32.ofNat j) c.rIdx stH) :
     spb_ProvRIdx2Inv (decTailTr tr me stH st1 c c' pk seed pqSalt m spqr' n) := by
   have hle := decTailTr_le_rIdx2 tr me stH st1 c c' pk seed pqSalt m spqr' n
@@ -414,10 +393,8 @@ private theorem provRIdx2Inv_decTailTr_gen {tr : ExecTrace} {me : Participant} {
 
 theorem spb_provRIdx2Inv_decTailTr {tr : ExecTrace} {me : Participant} {stH : Nat}
     {st₀ st1 : TRState} {c c' : RecvChain} {fresh : Bool} {pk seed pqSalt m spqr' : DY.Bytes} {n : UInt32}
-    (hInv : spb_ProvRIdx2Inv tr) (hst₀ : TR.G1.TRStateStoredAt me st₀ stH tr)
-    (huniq1 : spb_RecvKeysUnique st1.recv)
-    (hrc : recvChainFor st₀.toDRState pk = some (c, fresh))
-    (hcons : consumeMessageKey c n = some (seed, c')) :
+    (hInv : spb_ProvRIdx2Inv tr) (hst₀ : TR.G1.TRStateStoredAt me st₀ stH tr) (huniq1 : spb_RecvKeysUnique st1.recv)
+    (hrc : recvChainFor st₀.toDRState pk = some (c, fresh)) (hcons : consumeMessageKey c n = some (seed, c')) :
     spb_ProvRIdx2Inv (decTailTr tr me stH st1 c c' pk seed pqSalt m spqr' n) :=
   provRIdx2Inv_decTailTr_gen hInv huniq1 fun _ hj =>
     let ⟨c₀', hc0⟩ := consumeMessageKey_skipped_rIdx2 hcons hj
@@ -435,12 +412,9 @@ theorem spb_provRIdx2Inv_logMessageKeyAndStore (me : Participant) (s : SessionIn
     Preserves spb_ProvRIdx2Inv (logMessageKeyAndStore me s dir mk pqSalt n rIdx par st) := by
   unfold logMessageKeyAndStore
   refine Preserves.bind (fun _ h => ?_) fun _ _ h => ?_
-  · simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-      DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  · simp only [logEvent_eq_1, DY.Traceful.run_bind, DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact spb_provRIdx2Inv_append_tr (by intro _ _ _ _ _ _; nofun) h
-  · simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-      DY.PersistentGlobalState.storeGlobalState_eq_1,
-      DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  · simp only [storeLocalState_eq_1, storeGlobalState_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk]
     exact provRIdx2Inv_append_st (hrecv ▸ huniq) h
 
 theorem spb_provRIdx2Inv_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
@@ -449,8 +423,7 @@ theorem spb_provRIdx2Inv_aliceStart (a b : Participant) (idStateIdx regIdxB : Na
   intro tr₀ hInv₀; sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   have hsend : ∀ m : DY.Bytes, Preserves spb_ProvRIdx2Inv (DY.Network.sendMessage m) := by
     intro _ _ h
-    simp only [DY.Network.sendMessage_eq_1,
-      DY.appendEntry_eq_1, DY.Traceful.run_mk]
+    simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk]
     exact spb_provRIdx2Inv_append_other rfl rfl h
   refine spb_provRIdx2Inv_inertOnNonTR.bind_aliceHandshake a b idStateIdx regIdxB bh tr₀ hInv₀ fun _ => ?_
   refine (?_ : Preserves spb_ProvRIdx2Inv _) _ (spb_provRIdx2Inv_append_other rfl rfl (spb_provRIdx2Inv_append_other rfl rfl hInv₀))
@@ -463,18 +436,13 @@ theorem spb_provRIdx2Inv_aliceStart (a b : Participant) (idStateIdx regIdxB : Na
   · simp only [DY.Random.genRand_eq_1, DY.Traceful.run_bind,
       DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact spb_provRIdx2Inv_append_other rfl rfl h
-  · simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-      DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  · simp only [logEvent_eq_1, DY.Traceful.run_bind, DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact spb_provRIdx2Inv_append_other rfl rfl h
-  · simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-      DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  · simp only [logEvent_eq_1, DY.Traceful.run_bind, DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact spb_provRIdx2Inv_append_tr (by intro _ _ _ _ _ _; nofun) h
-  · simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-      DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  · simp only [logEvent_eq_1, DY.Traceful.run_bind, DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
     exact spb_provRIdx2Inv_append_other rfl rfl h
-  · simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-      DY.PersistentGlobalState.storeGlobalState_eq_1,
-      DY.appendEntry_eq_1, DY.Traceful.run_mk]
+  · simp only [storeLocalState_eq_1, storeGlobalState_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk]
     exact provRIdx2Inv_append_st (spb_recvKeysUnique_singleton _) h
 
 theorem spb_run_sendMessage_bind_snd_rIdx2 {α : Type} (msg : DY.Bytes) (f : Nat → Traceful α) (tr : ExecTrace) :

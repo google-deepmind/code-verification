@@ -134,10 +134,8 @@ theorem xpl_encVis_kind {tr tr' : ExecTrace} {wrap : Option (Nat × Nat)} {ws : 
 
 /-- Every visible entry of `m.vis tr` is either a `leak` exposure, an encrypt-family entry (`pt`,
 `rng`, or `send` for `Move.encrypt`), or a receive-family entry (`recv`, `rng`, or `accept`). -/
-theorem xpl_vis_kind (m : Move) (tr : ExecTrace) {v : VisEntry} (hv : v ∈ m.vis tr) :
-    v.kind = .leak ∨
-      (SendKind m ∧ (v.kind = .pt ∨ v.kind = .rng ∨
-        (v.kind = .send ∧ ∃ me s c q w, m = .encrypt me s c q w))) ∨
+theorem xpl_vis_kind (m : Move) (tr : ExecTrace) {v : VisEntry} (hv : v ∈ m.vis tr) : v.kind = .leak ∨
+      (SendKind m ∧ (v.kind = .pt ∨ v.kind = .rng ∨ (v.kind = .send ∧ ∃ me s c q w, m = .encrypt me s c q w))) ∨
       (¬ SendKind m ∧ (v.kind = .recv ∨ v.kind = .rng ∨ v.kind = .accept)) := by
   rw [xpl_vis_eq] at hv
   rcases List.mem_append.1 hv with hv | hv
@@ -259,16 +257,14 @@ theorem xpl_runTrace_eq (r : ProtocolSetup) :
   intro ms
   simp only [runTraceMoves, setupMove_next_nil, runMoves_cons_fst]
 
-theorem xpl_movesAnchored_append_right :
-    ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace),
+theorem xpl_movesAnchored_append_right : ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace),
       MovesAnchored (ms₁ ++ ms₂) tr → MovesAnchored ms₂ (runMoves ms₁ tr).1
   | [], _, _, h => by simpa [runMoves] using h
   | m :: ms₁, ms₂, tr, h => by
     rw [runMoves_cons_fst]
     exact xpl_movesAnchored_append_right ms₁ ms₂ (m.next tr) h.2
 
-theorem xpl_movesFrom_of :
-    ∀ (δ : List Move) (tr : ExecTrace), (∀ m ∈ δ, m.isSetup = false) → MovesAnchored δ tr →
+theorem xpl_movesFrom_of : ∀ (δ : List Move) (tr : ExecTrace), (∀ m ∈ δ, m.isSetup = false) → MovesAnchored δ tr →
       MovesFrom (fun tr m => m.isSetup = false ∧ m.LogsSessionCompletion tr) tr δ
   | [], _, _, _ => trivial
   | m :: δ, tr, hs, ⟨ha, hδ⟩ =>
@@ -276,8 +272,7 @@ theorem xpl_movesFrom_of :
       xpl_movesFrom_of δ (m.next tr) (fun m' hm' => hs m' (List.mem_cons_of_mem _ hm')) hδ⟩
 
 /-- The first entry of a run of non-setup anchored moves is a `recv`, `pt` or `leak`. -/
-theorem xpl_runMoves_head_kind :
-    ∀ (δ : List Move) (tr : ExecTrace),
+theorem xpl_runMoves_head_kind : ∀ (δ : List Move) (tr : ExecTrace),
       MovesFrom (fun tr m => m.isSetup = false ∧ m.LogsSessionCompletion tr) tr δ →
       ∀ v ∈ (runMoves δ tr).2.head?, v.kind = .recv ∨ v.kind = .pt ∨ v.kind = .leak
   | [], _, _, v, hv => by simp [runMoves] at hv
@@ -294,8 +289,7 @@ theorem xpl_runMoves_head_kind :
 
 /-- A run of non-setup anchored moves emitting no visible entries consists of `InvisibleNoEffect`
 moves. -/
-theorem xpl_movesFrom_invisible :
-    ∀ (δ : List Move) (tr : ExecTrace),
+theorem xpl_movesFrom_invisible : ∀ (δ : List Move) (tr : ExecTrace),
       MovesFrom (fun tr m => m.isSetup = false ∧ m.LogsSessionCompletion tr) tr δ →
       (runMoves δ tr).2 = [] → MovesFrom InvisibleNoEffect tr δ
   | [], _, _, _ => trivial
@@ -303,8 +297,7 @@ theorem xpl_movesFrom_invisible :
     rw [runMoves_cons_snd] at hnil
     have hv : m.vis tr = [] := (List.append_eq_nil_iff.1 hnil).1
     have hr : (runMoves δ (m.next tr)).2 = [] := (List.append_eq_nil_iff.1 hnil).2
-    exact ⟨⟨hv, noSessionEffect_of_vis_nil hs ha hv⟩,
-      xpl_movesFrom_invisible δ (m.next tr) hδ hr⟩
+    exact ⟨⟨hv, noSessionEffect_of_vis_nil hs ha hv⟩, xpl_movesFrom_invisible δ (m.next tr) hδ hr⟩
 
 theorem xpl_oneMove_aux {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} :
@@ -323,16 +316,14 @@ theorem xpl_oneMove_aux {interpretation : ExternInterpretation} {r : ProtocolSet
     rw [runMoves_cons_snd] at hm
     by_cases hv0 : m.vis tr = []
     · rw [hv0, List.nil_append] at hm
-      obtain ⟨pre, mm, post, hδeq, hpre, hQ, hpost⟩ :=
-        xpl_oneMove_aux δ (m.next tr) blk hδ hm hne htail
+      obtain ⟨pre, mm, post, hδeq, hpre, hQ, hpost⟩ := xpl_oneMove_aux δ (m.next tr) blk hδ hm hne htail
       refine ⟨m :: pre, mm, post, by rw [hδeq]; rfl, ⟨⟨hv0, noSessionEffect_of_vis_nil hs ha hv0⟩,
         hpre⟩, ?_, ?_⟩
       · simpa only [runMoves_cons_fst] using hQ
       · simpa only [runMoves_cons_fst] using hpost
     · have hlen : (m.vis tr).length ≤ blk.length := by
         rw [xpl_forall₂_length hm, List.length_append]; omega
-      have hsplit : blk = blk.take (m.vis tr).length ++ blk.drop (m.vis tr).length :=
-        (List.take_append_drop _ _).symm
+      have hsplit : blk = blk.take (m.vis tr).length ++ blk.drop (m.vis tr).length := (List.take_append_drop _ _).symm
       rw [hsplit] at hm
       obtain ⟨hm₁, hm₂⟩ := xpl_forall₂_append_split (by simp; omega) hm
       have hdrop : blk.drop (m.vis tr).length = [] := by
@@ -371,10 +362,8 @@ events in its tail, then `δ` decomposes into one visible move matching `blk` su
 `InvisibleNoEffect` moves. -/
 theorem xpl_oneMove {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {g : Ghost}
-    {ms₀ δ : List Move} {acc blk : List MachineEvent}
-    (hB : XplBlock interpretation r S who g ms₀ δ acc blk)
-    (_hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
-    (hne : blk ≠ [])
+    {ms₀ δ : List Move} {acc blk : List MachineEvent} (hB : XplBlock interpretation r S who g ms₀ δ acc blk)
+    (_hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt) (hne : blk ≠ [])
     (htail : ∀ e ∈ blk.tail, eventKind e ≠ .recv ∧ eventKind e ≠ .pt ∧ eventKind e ≠ .leak) :
     OneMove (fun tr m => m.isSetup = false ∧ m.LogsSessionCompletion tr ∧
       List.Forall₂ (EventMatchesEntry interpretation r S g) blk (m.vis tr)) (runTraceMoves r ms₀) δ := by

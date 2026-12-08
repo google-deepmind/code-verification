@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.CryptoGames.CryptoTypes
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.RootKdfDefs
 
 /-!
@@ -30,14 +31,6 @@ namespace CryptoGames
 namespace Ratchet
 
 open HMAC HKDF
-
-/-- Abstract X25519 function mapping 32 clamped scalar bytes and 32 u-coordinate bytes to 32
-u-coordinate bytes (all LE). -/
-abbrev X25519Fn := List.Vector (BitVec 8) 32 → List.Vector (BitVec 8) 32 → List.Vector (BitVec 8) 32
-
-/-- `curve25519_dalek::scalar::clamp_integer` (v5.0.0): `k[0] &= 0xf8; k[31] &= 0x7f; k[31] |= 0x40`. -/
-def clampScalar (k : List.Vector (BitVec 8) 32) : List.Vector (BitVec 8) 32 :=
-  ((k.set 0 (k.get 0 &&& 0xf8#8)).set 31 ((k.get 31 &&& 0x7f#8) ||| 0x40#8))
 
 /-- 32 LE bytes of a 256-bit key as a `List.Vector`. -/
 def keyToBytesVec32 (k : BitVec 256) : List.Vector (BitVec 8) 32 :=

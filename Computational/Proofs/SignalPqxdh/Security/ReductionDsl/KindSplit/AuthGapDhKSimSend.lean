@@ -746,6 +746,58 @@ private theorem putSauxAtom_self (aux : fgAuthShadowAuxTy.denote) :
   rcases aux with ⟨_, _, _, _, _, _, _⟩
   rfl
 
+private theorem fgSend_step_inv {S : Setup} {b : QueryBudget} {c : Fin 4 → ℕ}
+    {sim : (embedTy fgSimTy).denote} {aux : fgAuthShadowAuxTy.denote}
+    {sim_l : fgSimTy.denote} {t : AuthQuery S}
+    (hs_emb : embedVal fgSimTy sim_l = sim)
+    (hon : authSimPred S 0 t) (hn1 : ¬ authSimPred S 1 t) (hn2 : ¬ authSimPred S 2 t)
+    (hroom : ∀ j, authSimPred S j t → c j + 1 ≤ authSimBounds b j)
+    (hInv : FgSimShadowInv S b c sim aux)
+    (st'_l : authStateTy.denote)
+    (hBaseStep : AuthBaseValOnlineBounded (c 0) sim_l.1 → AuthBaseValOnlineBounded (c 0 + 1) st'_l)
+    (fgL' : (Ty.list fgPatchEntryTy).denote)
+    (fgSess' : (Ty.list seqFgEntryTy).denote) (fgCtr' : ℕ)
+    (rootL' : (Ty.list rootEntryTy).denote)
+    (rootSess' : (Ty.list seqRootEntryTy).denote) (rootCtr' : ℕ)
+    (hFG : FgTableShadow S b (c 0 + 1) (c 1)
+      (embedVal (.list fgPatchEntryTy) fgL') (auxFgRoAvl aux)
+      (embedVal (.list seqFgEntryTy) fgSess') fgCtr')
+    (hRT : RootTableShadow S b (c 0 + 1) (c 2)
+      (embedVal (.list rootEntryTy) rootL') (auxFgRootRoAvl aux)
+      (embedVal (.list seqRootEntryTy) rootSess') rootCtr') :
+    let sim'_l : fgSimTy.denote := (st'_l, (fgL', (rootL', sim_l.2.2.2)))
+    let saux'_l : sessAuxLegTy.denote := (fgSess', (fgCtr', (rootSess', rootCtr')))
+    FgSimShadowInv S b (bumpPred (authSimPred S) c t)
+      (embedVal fgSimTy sim'_l) (putSauxAtom aux (embedVal sessAuxLegTy saux'_l)) := by
+  intro sim'_l saux'_l
+  have hb0 : bumpPred (authSimPred S) c t 0 = c 0 + 1 := by simp [bumpPred, hon]
+  have hb1 : bumpPred (authSimPred S) c t 1 = c 1 := by simp [bumpPred, hn1]
+  have hb2 : bumpPred (authSimPred S) c t 2 = c 2 := by simp [bumpPred, hn2]
+  have hBaseEq : embedVal authStateTy sim_l.1 = sim.1 := congrArg Prod.fst hs_emb
+  have hBaseVal : AuthBaseValOnlineBounded (c 0) sim_l.1 :=
+    (AuthBaseAtomOnlineBounded.iff_embedVal sim_l.1).mp (hBaseEq ▸ hInv.base_online)
+  have hTailEq : (embedVal fgSimTy sim'_l).2.2.2 = sim.2.2.2 :=
+    show (embedVal fgSimTy sim_l).2.2.2 = sim.2.2.2 from
+      congrArg (fun g : (embedTy fgSimTy).denote => g.2.2.2) hs_emb
+  refine
+    { counter_inv := hInv.counter_inv.bump t hroom
+      base_online := hb0 ▸ (AuthBaseAtomOnlineBounded.iff_embedVal st'_l).mpr (hBaseStep hBaseVal)
+      pows_len    := by rw [congrArg (fun x => x.2.2.2) hTailEq, hb0]; exact Nat.le_succ_of_le hInv.pows_len
+      resp_len    := by rw [congrArg (fun x => x.2.2.1) hTailEq, hb0]; exact Nat.le_succ_of_le hInv.resp_len
+      log_len     := by rw [congrArg (fun x => x.2.1) hTailEq, hb1]; exact hInv.log_len
+      fg_shadow   := by
+        change FgTableShadow S b _ _ (embedVal (.list fgPatchEntryTy) fgL') (auxFgRoAvl aux)
+          (embedVal (.list seqFgEntryTy) fgSess') fgCtr'
+        simpa only [hb0, hb1] using hFG
+      root_shadow := by
+        change RootTableShadow S b _ _ (embedVal (.list rootEntryTy) rootL') (auxFgRootRoAvl aux)
+          (embedVal (.list seqRootEntryTy) rootSess') rootCtr'
+        simpa only [hb0, hb2] using hRT
+      raw_rel     := by
+        have hRawAux : auxRawAvl (putSauxAtom aux (embedVal sessAuxLegTy saux'_l)) = auxRawAvl aux := rfl
+        rw [congrArg Prod.fst hTailEq, hRawAux]; exact hInv.raw_rel
+      raw_len     := by rw [congrArg Prod.fst hTailEq, hb1]; exact hInv.raw_len }
+
 private theorem fgSend_commit_inv {S : Setup} {b : QueryBudget} {c : Fin 4 → ℕ}
     {sim : (embedTy fgSimTy).denote} {aux : fgAuthShadowAuxTy.denote}
     {sim_l : fgSimTy.denote} {t : AuthQuery S}
@@ -773,60 +825,52 @@ private theorem fgSend_commit_inv {S : Setup} {b : QueryBudget} {c : Fin 4 → �
     let saux'_l : sessAuxLegTy.denote :=
       (fgSess', (fgCtr', (rootSess', rootCtr')))
     FgSimShadowInv S b (bumpPred (authSimPred S) c t)
-      (embedVal fgSimTy sim'_l) (putSauxAtom aux (embedVal sessAuxLegTy saux'_l)) := by
-  intro st'_l sim'_l saux'_l
-  have hb0 : bumpPred (authSimPred S) c t 0 = c 0 + 1 := by simp [bumpPred, hon]
-  have hb1 : bumpPred (authSimPred S) c t 1 = c 1 := by simp [bumpPred, hn1]
-  have hb2 : bumpPred (authSimPred S) c t 2 = c 2 := by simp [bumpPred, hn2]
-  have hBaseEq : embedVal authStateTy sim_l.1 = sim.1 := congrArg Prod.fst hs_emb
-  have hBaseVal : AuthBaseValOnlineBounded (c 0) sim_l.1 :=
-    (AuthBaseAtomOnlineBounded.iff_embedVal sim_l.1).mp (hBaseEq ▸ hInv.base_online)
-  have hBaseNew : AuthBaseValOnlineBounded (c 0 + 1) st'_l :=
-    { principals_le        := Nat.le_succ_of_le hBaseVal.principals_le
-      spkBundles_le        := Nat.le_succ_of_le hBaseVal.spkBundles_le
-      opkEntries_le        := Nat.le_succ_of_le hBaseVal.opkEntries_le
-      sessions_le          := Nat.succ_le_succ hBaseVal.sessions_le
-      usedSendSessions_le  := Nat.succ_le_succ hBaseVal.usedSendSessions_le
-      usedRecvOPK_le       := Nat.le_succ_of_le hBaseVal.usedRecvOPK_le
-      usedRecvNoOPK_le     := Nat.le_succ_of_le hBaseVal.usedRecvNoOPK_le
-      seenKyberBaseKeys_le := Nat.le_succ_of_le hBaseVal.seenKyberBaseKeys_le
-      sentOPKEvents_le     := Nat.le_succ_of_le hBaseVal.sentOPKEvents_le
-      sentNoOPKEvents_le   := Nat.le_succ_of_le hBaseVal.sentNoOPKEvents_le
-      recvdOPKEvents_le    := Nat.le_succ_of_le hBaseVal.recvdOPKEvents_le
-      recvdNoOPKEvents_le  := Nat.le_succ_of_le hBaseVal.recvdNoOPKEvents_le
-      advKeys_le           := Nat.le_succ_of_le hBaseVal.advKeys_le }
-  have hPowsEq : (embedVal fgSimTy sim'_l).2.2.2.2.2.2 = sim.2.2.2.2.2.2 := by
-    change (embedVal fgSimTy sim_l).2.2.2.2.2.2 = sim.2.2.2.2.2.2
-    exact congrArg (fun g : (embedTy fgSimTy).denote => g.2.2.2.2.2.2) hs_emb
-  have hRespEq : (embedVal fgSimTy sim'_l).2.2.2.2.2.1 = sim.2.2.2.2.2.1 := by
-    change (embedVal fgSimTy sim_l).2.2.2.2.2.1 = sim.2.2.2.2.2.1
-    exact congrArg (fun g : (embedTy fgSimTy).denote => g.2.2.2.2.2.1) hs_emb
-  have hLogEq : (embedVal fgSimTy sim'_l).2.2.2.2.1 = sim.2.2.2.2.1 := by
-    change (embedVal fgSimTy sim_l).2.2.2.2.1 = sim.2.2.2.2.1
-    exact congrArg (fun g : (embedTy fgSimTy).denote => g.2.2.2.2.1) hs_emb
-  have hRawEq : (embedVal fgSimTy sim'_l).2.2.2.1 = sim.2.2.2.1 := by
-    change (embedVal fgSimTy sim_l).2.2.2.1 = sim.2.2.2.1
-    exact congrArg (fun g : (embedTy fgSimTy).denote => g.2.2.2.1) hs_emb
-  refine
-    { counter_inv := hInv.counter_inv.bump t hroom
-      base_online := by
-        change AuthBaseAtomOnlineBounded _ (embedVal authStateTy st'_l)
-        exact hb0 ▸ (AuthBaseAtomOnlineBounded.iff_embedVal st'_l).mpr hBaseNew
-      pows_len    := by rw [hPowsEq, hb0]; exact Nat.le_succ_of_le hInv.pows_len
-      resp_len    := by rw [hRespEq, hb0]; exact Nat.le_succ_of_le hInv.resp_len
-      log_len     := by rw [hLogEq, hb1]; exact hInv.log_len
-      fg_shadow   := by
-        change FgTableShadow S b _ _ (embedVal (.list fgPatchEntryTy) fgL') (auxFgRoAvl aux)
-          (embedVal (.list seqFgEntryTy) fgSess') fgCtr'
-        simpa only [hb0, hb1] using hFG
-      root_shadow := by
-        change RootTableShadow S b _ _ (embedVal (.list rootEntryTy) rootL') (auxFgRootRoAvl aux)
-          (embedVal (.list seqRootEntryTy) rootSess') rootCtr'
-        simpa only [hb0, hb2] using hRT
-      raw_rel     := by
-        have hRawAux : auxRawAvl (putSauxAtom aux (embedVal sessAuxLegTy saux'_l)) = auxRawAvl aux := rfl
-        rw [hRawEq, hRawAux]; exact hInv.raw_rel
-      raw_len     := by rw [hRawEq, hb1]; exact hInv.raw_len }
+      (embedVal fgSimTy sim'_l) (putSauxAtom aux (embedVal sessAuxLegTy saux'_l)) :=
+  fgSend_step_inv hs_emb hon hn1 hn2 hroom hInv
+    (sim_l.1.1, (sim_l.1.2.1, (sim_l.1.2.2.1, (sim_l.1.2.2.2.1,
+      (sim_l.1.2.2.2.2.1, (se :: sim_l.1.2.2.2.2.2.1,
+        (sid :: sim_l.1.2.2.2.2.2.2.1, sim_l.1.2.2.2.2.2.2.2)))))))
+    (fun hB =>
+      { principals_le        := Nat.le_succ_of_le hB.principals_le
+        spkBundles_le        := Nat.le_succ_of_le hB.spkBundles_le
+        opkEntries_le        := Nat.le_succ_of_le hB.opkEntries_le
+        sessions_le          := Nat.succ_le_succ hB.sessions_le
+        usedSendSessions_le  := Nat.succ_le_succ hB.usedSendSessions_le
+        usedRecvOPK_le       := Nat.le_succ_of_le hB.usedRecvOPK_le
+        usedRecvNoOPK_le     := Nat.le_succ_of_le hB.usedRecvNoOPK_le
+        seenKyberBaseKeys_le := Nat.le_succ_of_le hB.seenKyberBaseKeys_le
+        sentOPKEvents_le     := Nat.le_succ_of_le hB.sentOPKEvents_le
+        sentNoOPKEvents_le   := Nat.le_succ_of_le hB.sentNoOPKEvents_le
+        recvdOPKEvents_le    := Nat.le_succ_of_le hB.recvdOPKEvents_le
+        recvdNoOPKEvents_le  := Nat.le_succ_of_le hB.recvdNoOPKEvents_le
+        advKeys_le           := Nat.le_succ_of_le hB.advKeys_le })
+    fgL' fgSess' fgCtr' rootL' rootSess' rootCtr' hFG hRT
+
+private theorem fgSend_abortRo_inv {S : Setup} {b : QueryBudget} {c : Fin 4 → ℕ}
+    {sim : (embedTy fgSimTy).denote} {aux : fgAuthShadowAuxTy.denote}
+    {sim_l : fgSimTy.denote} {t : AuthQuery S}
+    (hs_emb : embedVal fgSimTy sim_l = sim)
+    (hon : authSimPred S 0 t) (hn1 : ¬ authSimPred S 1 t) (hn2 : ¬ authSimPred S 2 t)
+    (hroom : ∀ j, authSimPred S j t → c j + 1 ≤ authSimBounds b j)
+    (hInv : FgSimShadowInv S b c sim aux)
+    (fgL' : (Ty.list fgPatchEntryTy).denote)
+    (fgSess' : (Ty.list seqFgEntryTy).denote) (fgCtr' : ℕ)
+    (rootL' : (Ty.list rootEntryTy).denote)
+    (rootSess' : (Ty.list seqRootEntryTy).denote) (rootCtr' : ℕ)
+    (hFG : FgTableShadow S b (c 0 + 1) (c 1)
+      (embedVal (.list fgPatchEntryTy) fgL') (auxFgRoAvl aux)
+      (embedVal (.list seqFgEntryTy) fgSess') fgCtr')
+    (hRT : RootTableShadow S b (c 0 + 1) (c 2)
+      (embedVal (.list rootEntryTy) rootL') (auxFgRootRoAvl aux)
+      (embedVal (.list seqRootEntryTy) rootSess') rootCtr') :
+    let sim'_l : fgSimTy.denote :=
+      (sim_l.1, (fgL', (rootL', sim_l.2.2.2)))
+    let saux'_l : sessAuxLegTy.denote :=
+      (fgSess', (fgCtr', (rootSess', rootCtr')))
+    FgSimShadowInv S b (bumpPred (authSimPred S) c t)
+      (embedVal fgSimTy sim'_l) (putSauxAtom aux (embedVal sessAuxLegTy saux'_l)) :=
+  fgSend_step_inv hs_emb hon hn1 hn2 hroom hInv sim_l.1 (fun hB => hB.mono (Nat.le_succ (c 0)))
+    fgL' fgSess' fgCtr' rootL' rootSess' rootCtr' hFG hRT
 
 set_option maxHeartbeats 1600000 in
 private theorem fgSend2ShadowC_sim (S : Setup) (b : QueryBudget) (opk : Bool)
@@ -1001,8 +1045,14 @@ private theorem fgSend2ShadowC_sim (S : Setup) (b : QueryBudget) (opk : Bool)
       refine eq_and_inv_bindV dropSaux P _ _ _ _ _ _ (queryPrimC_eval_congr _ _ _ _ _ rfl) fun mkSeed _ => ?_
       refine eq_and_inv_bindV dropSaux P _ _ _ _ _ _ (queryPrimC_eval_congr _ _ _ _ _ rfl) fun ck11 _ => ?_
       refine eq_and_inv_bindV dropSaux P _ _ _ _ _ _ (queryPrimC_eval_congr _ _ _ _ _ rfl) fun sp? _ => ?_
+      let simP_l : fgSimTy.denote := (sim_l.1, (dr.2.1, (rkOut.2.1, sim_l.2.2.2)))
+      let sauxP_l : sessAuxLegTy.denote := (dr.2.2.1, (dr.2.2.2, rkOut.2.2))
       refine eq_and_inv_caseOptV dropSaux P _ _ _ _ _ _ _ _ rfl
-        (eq_and_inv_retC dropSaux P _ _ _ _ (by simp only [dropSaux, aNone, v, Expr.eval, Ext.step_wk, Ext.refl_wk, Var.vz, Var.vs, Env.get, hsim]) (hAbort _)) fun sp => ?_
+        (eq_and_inv_retC_val dropSaux P _ _ _ _ (.inl (), (simP_l, sauxP_l))
+          (by simp only [simP_l, sauxP_l, aNone, v, Expr.eval, Ext.step_wk, Ext.refl_wk, Var.vz, Var.vs, Env.get])
+          (by simp only [simP_l, dropSaux, aNone, v, Expr.eval, Ext.step_wk, Ext.refl_wk, Var.vz, Var.vs, Env.get, hsim])
+          (fgSend_abortRo_inv hs_emb hon hn1 hn2 hroom hInv
+            dr.2.1 dr.2.2.1 dr.2.2.2 rkOut.2.1 rkOut.2.2.1 rkOut.2.2.2 hDr hRkOut)) fun sp => ?_
       refine eq_and_inv_bindV dropSaux P _ _ _ _ _ _ (queryPrimC_eval_congr _ _ _ _ _ rfl) fun mk _ => ?_
       refine eq_and_inv_letV dropSaux P _ _ _ _ _ _ rfl fun ad => ?_
       refine eq_and_inv_bindV dropSaux P _ _ _ _ _ _ (queryPrimC_eval_congr _ _ _ _ _ rfl) fun ct _ => ?_
@@ -1055,12 +1105,31 @@ private theorem embed_bind_liftGdhToSign (sigB : ℕ)
   rw [oracleComp_bind_pure_eq_map, oracleComp_map_map]
   rfl
 
-theorem fgArmSim_sendOPK (S : Setup) (b : QueryBudget) :
-    FgArmSim S b
-      (fun p => AuthQuery.sendOPK p.1 p.2.1 p.2.2.1 p.2.2.2.1 p.2.2.2.2)
-      (armEval_sendOPK S b) := by
-  intro c pa sim sigB aux p t hbound hroom hInv
-  rcases p with ⟨u, i, bu, m0, m1⟩
+private theorem fgArmSim_send_core (S : Setup) (b : QueryBudget) (opk : Bool)
+    (c : Fin 4 → ℕ) (pa : (embedTy a1gParams2Ty).denote) (sim : (embedTy fgSimTy).denote)
+    (sigB : ℕ) (aux : fgAuthShadowAuxTy.denote) (u : Fin S.N_id)
+    (iVal : ℕ) (bu : PreKeyBundleInput) (m0 m1 : Bytes) (t : AuthQuery S)
+    (armE : OracleComp AuthSigDdhSpec
+      ((authCodec S).R.denote × ((embedTy fgSimTy).denote × ℕ) × fgAuthShadowAuxTy.denote))
+    (hArmEq : armE =
+      ((fgCoreArm_send S (AuthKindFuels.ofBudget S b) opk
+        (.var (.succ .zero)) (.var (.succ (.succ .zero)))
+        (.var (.succ (.succ (.succ .zero)))) (.var (.succ (.succ (.succ (.succ .zero)))))
+        (.var .zero)).eval
+        (.cons (t := embedTy sendQTy) (u.val, (iVal, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1))))
+          (.cons pa (.cons sim (.cons (t := .nat) sigB (.cons aux .nil)))))))
+    (hHon : authSimPred S 0 t) (hN1 : ¬ authSimPred S 1 t) (hN2 : ¬ authSimPred S 2 t)
+    (hQenc : (_root_.SignalPqxdh.LegacyCosted.authCodec S).qenc t =
+      (if opk then Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl (u.val, (iVal, (bundleV (ℓ := 1)
+          (Pt := _root_.SignalPqxdh.LegacyCosted.PTag) bu, (m0, m1))))))))
+       else Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl (u.val, (iVal, (bundleV (ℓ := 1)
+           (Pt := _root_.SignalPqxdh.LegacyCosted.PTag) bu, (m0, m1)))))))))))
+    (hbound : ∀ j, c j ≤ authSimBounds b j)
+    (hroom : ∀ j, authSimPred S j t → c j + 1 ≤ authSimBounds b j)
+    (hInv : FgSimShadowInv S b c sim aux) :
+    (Prod.map id Prod.fst <$> armE = legacyCoreArmEval S b pa sim sigB t) ∧
+    (∀ pOut ∈ support armE,
+      FgSimShadowInv S b (bumpPred (authSimPred S) c t) pOut.2.1.1 pOut.2.2) := by
   let F := AuthKindFuels.ofBudget S b
   let pa_l := projVal a1gParams2Ty pa
   let sim_l := projVal fgSimTy sim
@@ -1068,151 +1137,83 @@ theorem fgArmSim_sendOPK (S : Setup) (b : QueryBudget) :
     (auxFgSess aux, (auxFgCtr aux, (auxFgRootSess aux, auxFgRootCtr aux)))
   let saux_l := projVal sessAuxLegTy saux_atom
   let x_l : sendQTy.denote :=
-    (u.val, (i.val, (bundleV (ℓ := 1) (Pt := _root_.SignalPqxdh.LegacyCosted.PTag) bu, (m0, m1))))
-  have hx_l : projVal sendQTy (u.val, (i.val, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1)))) = x_l := by
+    (u.val, (iVal, (bundleV (ℓ := 1) (Pt := _root_.SignalPqxdh.LegacyCosted.PTag) bu, (m0, m1))))
+  have hx_l : projVal sendQTy (u.val, (iVal, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1)))) = x_l := by
     rcases bu with ⟨_, _, _, _, _ | ⟨_, _⟩, _, _, _⟩ <;> rfl
   let mxSign : OracleComp AuthSigDdhSpec
       (authRespTy.denote × fgSimTy.denote × sessAuxLegTy.denote) :=
-    liftGdhToSign ((fgSend2ShadowC S F true).eval (.cons (pa_l, (sim_l, (saux_l, x_l))) .nil))
-  have hArm : armEval_sendOPK S b pa sim sigB aux (u, (i, (bu, (m0, m1)))) =
+    liftGdhToSign ((fgSend2ShadowC S F opk).eval (.cons (pa_l, (sim_l, (saux_l, x_l))) .nil))
+  have hArm : armE =
       (fun out => (embedVal authRespTy out.1,
         ((embedVal fgSimTy out.2.1, sigB), putSauxAtom aux (embedVal sessAuxLegTy out.2.2)))) <$>
         mxSign := by
-    simp only [armEval_sendOPK, fgCoreArm_send, Comp.eval, Expr.eval, Env.get, pure_bind]
+    rw [hArmEq]
+    simp only [fgCoreArm_send, Comp.eval, Expr.eval, Env.get, pure_bind]
     rw [liftGdh1_eval]
     have hArg : projVal (.prod a1gParams2Ty (.prod fgSimTy (.prod sessAuxLegTy sendQTy)))
         ((Expr.pair (exprRename Var.succ (.var (.succ .zero)))
           (.pair (exprRename Var.succ (.var (.succ (.succ .zero))))
             (.pair (auxSessSliceE (.snd .v0)) (exprRename Var.succ (.var .zero))))).eval
           (Env.cons (t := .prod .nat fgAuthShadowAuxTy) (sigB, aux)
-            (.cons (t := embedTy sendQTy) (u.val, (i.val, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1))))
+            (.cons (t := embedTy sendQTy) (u.val, (iVal, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1))))
               (.cons pa (.cons sim (.cons (t := .nat) sigB (.cons aux .nil))))))) =
         (pa_l, (sim_l, (saux_l, x_l))) := by
       dsimp only [exprRename, auxSessSliceE, auxFgSessE, auxFgCtrE, auxFgRootSessE, auxFgRootCtrE,
         Expr.eval, Env.get]
       exact congrArg (fun z => (pa_l, (sim_l, (saux_l, z)))) hx_l
     rw [hArg]
-    refine (bind_map_left (embedVal (.prod authRespTy (.prod fgSimTy sessAuxLegTy)))
-      mxSign _).trans ?_
-    exact oracleComp_bind_pure_eq_map mxSign _
-  have hon : authSimPred S 0 t := trivial
-  have hn1 : ¬ authSimPred S 1 t := fun h => nomatch h
-  have hn2 : ¬ authSimPred S 2 t := fun h => nomatch h
+    exact (bind_map_left (embedVal (.prod authRespTy (.prod fgSimTy sessAuxLegTy))) mxSign _).trans
+      (oracleComp_bind_pure_eq_map mxSign _)
   refine ⟨?_, ?_⟩
-  · rw [hArm, oracleComp_map_map]
+  · rw [hArm]; erw [oracleComp_map_map]
     let q_l := (_root_.SignalPqxdh.LegacyCosted.authCodec S).qenc t
     have hLeg : legacyCoreArmEval S b pa sim sigB t =
         embedVal (.prod authRespTy (.prod fgSimTy .nat)) <$>
           (legacyCoreArmComp S b).eval (.cons pa_l (.cons sim_l (.cons (t := .nat) sigB (.cons q_l .nil)))) := by
       rw [← mapComp_eval tlAuthSigDdh _ (comp_queries_zero_of_zero (fun _ => rfl) _)]
-      unfold legacyCoreArmEval
-      congr 1
-      dsimp only [embedEnv, pa_l, sim_l, q_l]
-      rw [embedVal_projVal, embedVal_projVal, authQenc_eq t]
-      rfl
+      unfold legacyCoreArmEval; congr 1; dsimp only [embedEnv, pa_l, sim_l, q_l]
+      rw [embedVal_projVal, embedVal_projVal, authQenc_eq t]; rfl
     rw [hLeg]
-    dsimp only [legacyCoreArmComp, a1gPre2C, fgStep2C,
-      _root_.SignalPqxdh.LegacyCosted.authCodec, _root_.SignalPqxdh.LegacyCosted.authQenc,
-      bindV, caseSumV, v, q_l, t]
-    simp only [Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs,
-      pure_bind, liftGdhComp_eval]
-    rw [embed_bind_liftGdhToSign sigB]
-    rw [← (fgSend2ShadowC_sim S b true _ _ _ _ c t
-      pa_l sim_l saux_l x_l sim aux rfl rfl rfl
-      (embedVal_projVal fgSimTy sim) (embedVal_projVal sessAuxLegTy saux_atom)
-      hon hn1 hn2 hbound hroom hInv).1, liftGdhToSign_map, oracleComp_map_map]
-    rfl
+    have hQ : q_l = (if opk then Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl x_l))))
+      else Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inr (Sum.inl x_l)))))) := hQenc
+    rw [hQ]
+    cases opk <;> (
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      dsimp only [legacyCoreArmComp, a1gPre2C, fgStep2C, bindV, caseSumV, v]
+      simp only [Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs,
+        pure_bind, liftGdhComp_eval]
+      rw [embed_bind_liftGdhToSign sigB]
+      rw [← (fgSend2ShadowC_sim S b _ _ _ _ _ c t
+        pa_l sim_l saux_l x_l sim aux rfl rfl rfl
+        (embedVal_projVal fgSimTy sim) (embedVal_projVal sessAuxLegTy saux_atom)
+        hHon hN1 hN2 hbound hroom hInv).1, liftGdhToSign_map, oracleComp_map_map]
+      rfl)
   · intro pOut hpOut
     rw [hArm] at hpOut
     have hpImg := Eq.mp (congrArg (pOut ∈ ·) (support_map _ _)) hpOut
     rcases hpImg with ⟨out, houtSign, rfl⟩
-    have hSim2 := (fgSend2ShadowC_sim S b true
+    exact (fgSend2ShadowC_sim S b opk
       (.zero : Var [a1gParams2Ty, fgSimTy, sendQTy] a1gParams2Ty)
       (.succ .zero : Var [a1gParams2Ty, fgSimTy, sendQTy] fgSimTy)
       (.succ (.succ .zero) : Var [a1gParams2Ty, fgSimTy, sendQTy] sendQTy)
       (.cons pa_l (.cons sim_l (.cons x_l .nil))) c t pa_l sim_l saux_l x_l sim aux rfl rfl rfl
       (embedVal_projVal fgSimTy sim) (embedVal_projVal sessAuxLegTy saux_atom)
-      hon hn1 hn2 hbound hroom hInv).2
-    exact hSim2 out (mem_support_liftGdhToSign houtSign)
+      hHon hN1 hN2 hbound hroom hInv).2 out (mem_support_liftGdhToSign houtSign)
+
+theorem fgArmSim_sendOPK (S : Setup) (b : QueryBudget) :
+    FgArmSim S b
+      (fun p => AuthQuery.sendOPK p.1 p.2.1 p.2.2.1 p.2.2.2.1 p.2.2.2.2)
+      (armEval_sendOPK S b) :=
+  fun c pa sim sigB aux ⟨u, i, bu, m0, m1⟩ hbound hroom hInv =>
+    fgArmSim_send_core S b true c pa sim sigB aux u i.val bu m0 m1 (.sendOPK u i bu m0 m1) _
+      rfl trivial (fun h => nomatch h) (fun h => nomatch h) rfl hbound hroom hInv
 
 theorem fgArmSim_sendNoOPK (S : Setup) (b : QueryBudget) :
     FgArmSim S b
       (fun p => AuthQuery.sendNoOPK p.1 p.2.1 p.2.2.1 p.2.2.2.1 p.2.2.2.2)
-      (armEval_sendNoOPK S b) := by
-  intro c pa sim sigB aux p t hbound hroom hInv
-  rcases p with ⟨u, i, bu, m0, m1⟩
-  let F := AuthKindFuels.ofBudget S b
-  let pa_l := projVal a1gParams2Ty pa
-  let sim_l := projVal fgSimTy sim
-  let saux_atom : (embedTy sessAuxLegTy).denote :=
-    (auxFgSess aux, (auxFgCtr aux, (auxFgRootSess aux, auxFgRootCtr aux)))
-  let saux_l := projVal sessAuxLegTy saux_atom
-  let x_l : sendQTy.denote :=
-    (u.val, (i.val, (bundleV (ℓ := 1) (Pt := _root_.SignalPqxdh.LegacyCosted.PTag) bu, (m0, m1))))
-  have hx_l : projVal sendQTy (u.val, (i.val, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1)))) = x_l := by
-    rcases bu with ⟨_, _, _, _, _ | ⟨_, _⟩, _, _, _⟩ <;> rfl
-  let mxSign : OracleComp AuthSigDdhSpec
-      (authRespTy.denote × fgSimTy.denote × sessAuxLegTy.denote) :=
-    liftGdhToSign ((fgSend2ShadowC S F false).eval (.cons (pa_l, (sim_l, (saux_l, x_l))) .nil))
-  have hArm : armEval_sendNoOPK S b pa sim sigB aux (u, (i, (bu, (m0, m1)))) =
-      (fun out => (embedVal authRespTy out.1,
-        ((embedVal fgSimTy out.2.1, sigB), putSauxAtom aux (embedVal sessAuxLegTy out.2.2)))) <$>
-        mxSign := by
-    simp only [armEval_sendNoOPK, fgCoreArm_send, Comp.eval, Expr.eval, Env.get, pure_bind]
-    rw [liftGdh1_eval]
-    have hArg : projVal (.prod a1gParams2Ty (.prod fgSimTy (.prod sessAuxLegTy sendQTy)))
-        ((Expr.pair (exprRename Var.succ (.var (.succ .zero)))
-          (.pair (exprRename Var.succ (.var (.succ (.succ .zero))))
-            (.pair (auxSessSliceE (.snd .v0)) (exprRename Var.succ (.var .zero))))).eval
-          (Env.cons (t := .prod .nat fgAuthShadowAuxTy) (sigB, aux)
-            (.cons (t := embedTy sendQTy) (u.val, (i.val, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1))))
-              (.cons pa (.cons sim (.cons (t := .nat) sigB (.cons aux .nil))))))) =
-        (pa_l, (sim_l, (saux_l, x_l))) := by
-      dsimp only [exprRename, auxSessSliceE, auxFgSessE, auxFgCtrE, auxFgRootSessE, auxFgRootCtrE,
-        Expr.eval, Env.get]
-      exact congrArg (fun z => (pa_l, (sim_l, (saux_l, z)))) hx_l
-    rw [hArg]
-    refine (bind_map_left (embedVal (.prod authRespTy (.prod fgSimTy sessAuxLegTy)))
-      mxSign _).trans ?_
-    exact oracleComp_bind_pure_eq_map mxSign _
-  have hon : authSimPred S 0 t := trivial
-  have hn1 : ¬ authSimPred S 1 t := fun h => nomatch h
-  have hn2 : ¬ authSimPred S 2 t := fun h => nomatch h
-  refine ⟨?_, ?_⟩
-  · rw [hArm, oracleComp_map_map]
-    let q_l := (_root_.SignalPqxdh.LegacyCosted.authCodec S).qenc t
-    have hLeg : legacyCoreArmEval S b pa sim sigB t =
-        embedVal (.prod authRespTy (.prod fgSimTy .nat)) <$>
-          (legacyCoreArmComp S b).eval (.cons pa_l (.cons sim_l (.cons (t := .nat) sigB (.cons q_l .nil)))) := by
-      rw [← mapComp_eval tlAuthSigDdh _ (comp_queries_zero_of_zero (fun _ => rfl) _)]
-      unfold legacyCoreArmEval
-      congr 1
-      dsimp only [embedEnv, pa_l, sim_l, q_l]
-      rw [embedVal_projVal, embedVal_projVal, authQenc_eq t]
-      rfl
-    rw [hLeg]
-    dsimp only [legacyCoreArmComp, a1gPre2C, fgStep2C,
-      _root_.SignalPqxdh.LegacyCosted.authCodec, _root_.SignalPqxdh.LegacyCosted.authQenc,
-      bindV, caseSumV, v, q_l, t]
-    simp only [Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs,
-      pure_bind, liftGdhComp_eval]
-    rw [embed_bind_liftGdhToSign sigB]
-    rw [← (fgSend2ShadowC_sim S b false _ _ _ _ c t
-      pa_l sim_l saux_l x_l sim aux rfl rfl rfl
-      (embedVal_projVal fgSimTy sim) (embedVal_projVal sessAuxLegTy saux_atom)
-      hon hn1 hn2 hbound hroom hInv).1, liftGdhToSign_map, oracleComp_map_map]
-    rfl
-  · intro pOut hpOut
-    rw [hArm] at hpOut
-    have hpImg := Eq.mp (congrArg (pOut ∈ ·) (support_map _ _)) hpOut
-    rcases hpImg with ⟨out, houtSign, rfl⟩
-    have hSim2 := (fgSend2ShadowC_sim S b false
-      (.zero : Var [a1gParams2Ty, fgSimTy, sendQTy] a1gParams2Ty)
-      (.succ .zero : Var [a1gParams2Ty, fgSimTy, sendQTy] fgSimTy)
-      (.succ (.succ .zero) : Var [a1gParams2Ty, fgSimTy, sendQTy] sendQTy)
-      (.cons pa_l (.cons sim_l (.cons x_l .nil))) c t pa_l sim_l saux_l x_l sim aux rfl rfl rfl
-      (embedVal_projVal fgSimTy sim) (embedVal_projVal sessAuxLegTy saux_atom)
-      hon hn1 hn2 hbound hroom hInv).2
-    exact hSim2 out (mem_support_liftGdhToSign houtSign)
+      (armEval_sendNoOPK S b) :=
+  fun c pa sim sigB aux ⟨u, i, bu, m0, m1⟩ hbound hroom hInv =>
+    fgArmSim_send_core S b false c pa sim sigB aux u i.val bu m0 m1 (.sendNoOPK u i bu m0 m1) _
+      rfl trivial (fun h => nomatch h) (fun h => nomatch h) rfl hbound hroom hInv
 
 end Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKSimSend

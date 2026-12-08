@@ -330,6 +330,23 @@ pub fn infer_frame_layout_with_dwarf(
                                     st.clobber_gpr(rn);
                                 }
                             }
+                            Instr::SimdLdStSingle {
+                                is_load,
+                                post_idx,
+                                selem,
+                                rn,
+                                vt,
+                                ..
+                            } => {
+                                if is_load {
+                                    for k in 0..selem {
+                                        st.clobber_vreg((vt + k as u8) & 31);
+                                    }
+                                }
+                                if post_idx {
+                                    st.clobber_gpr(rn);
+                                }
+                            }
                             Instr::SimdLdSt1Multi {
                                 is_load,
                                 nregs,
@@ -442,11 +459,14 @@ pub fn infer_frame_layout_with_dwarf(
                     Some(prev) => {
                         if prev.sp_off != st.sp_off {
                             bail!(
-                                "conflicting spOff at block {} (+{:#x}): {} vs {}",
+                                "conflicting spOff at block {} (+{:#x}): {} vs {} \
+                                 (hint: if block {} is a cold/shrink-wrapped error path, pass --unreachable-block {})",
                                 s,
                                 cfg.blocks[s].start_off,
                                 prev.sp_off,
-                                st.sp_off
+                                st.sp_off,
+                                s,
+                                s
                             );
                         }
                         for i in 0..31 {
@@ -477,6 +497,7 @@ pub fn infer_frame_layout_with_dwarf(
     // Collect min_sp_off, direct frame-slot accesses (relative to entrySp), callee-saved spill
     // slots, frame-pointer offset (if any), and escaped sp offsets.
     let mut min_sp_off: i64 = 0;
+    let mut stack_arg_bytes: usize = 0;
     let mut slot_entry_offs: BTreeSet<i64> = BTreeSet::new();
     let mut slot_pair_entry_offs: BTreeSet<i64> = BTreeSet::new();
     let mut callee_spill_offs: BTreeSet<i64> = BTreeSet::new();
@@ -736,7 +757,9 @@ pub fn infer_frame_layout_with_dwarf(
                     } => {
                         if let Some(base_off) = read_sp_sym(st.sp_off, &st.gpr_sp, rn) {
                             let eff = base_off.wrapping_add(imm as i64);
-                            if is_frame_base_reg(rn) && eff % 8 == 0 {
+                            if is_frame_base_reg(rn) && eff >= 0 && eff % 8 == 0 {
+                                stack_arg_bytes = stack_arg_bytes.max((eff as usize) + 16);
+                            } else if is_frame_base_reg(rn) && eff % 8 == 0 {
                                 slot_entry_offs.insert(eff);
                                 slot_entry_offs.insert(eff + 8);
                                 slot_pair_entry_offs.insert(eff);
@@ -818,7 +841,9 @@ pub fn infer_frame_layout_with_dwarf(
                     } => {
                         if let Some(base_off) = read_sp_sym(st.sp_off, &st.gpr_sp, rn) {
                             let eff = base_off.wrapping_add(imm as i64);
-                            if is_frame_base_reg(rn) && eff % 8 == 0 {
+                            if is_frame_base_reg(rn) && eff >= 0 && eff % 8 == 0 {
+                                stack_arg_bytes = stack_arg_bytes.max((eff as usize) + 8);
+                            } else if is_frame_base_reg(rn) && eff % 8 == 0 {
                                 slot_entry_offs.insert(eff);
                             } else {
                                 escaped_entry_offs.insert(eff);
@@ -835,7 +860,10 @@ pub fn infer_frame_layout_with_dwarf(
                     } => {
                         if let Some(base_off) = read_sp_sym(st.sp_off, &st.gpr_sp, rn) {
                             let eff = base_off.wrapping_add(imm as i64);
-                            if is_frame_base_reg(rn) && eff % 8 == 0 {
+                            if is_frame_base_reg(rn) && eff >= 0 && (eff as usize) % 8 + 4 <= 8 {
+                                stack_arg_bytes =
+                                    stack_arg_bytes.max(((eff as usize) / 8 + 1) * 8);
+                            } else if is_frame_base_reg(rn) && eff % 8 == 0 {
                                 slot_entry_offs.insert(eff);
                             } else {
                                 escaped_entry_offs.insert(eff);
@@ -950,7 +978,10 @@ pub fn infer_frame_layout_with_dwarf(
                     } if is_callee_saved_vreg_idx(vt) => {
                         if let Some(base_off) = read_sp_sym(st.sp_off, &st.gpr_sp, rn) {
                             let eff = base_off.wrapping_add(imm as i64);
-                            if is_frame_base_reg(rn) && eff % 8 == 0 {
+                            if is_frame_base_reg(rn) && eff >= 0 && eff % 8 == 0 {
+                                stack_arg_bytes = stack_arg_bytes.max((eff as usize) + 8);
+                                st.clobber_vreg(vt);
+                            } else if is_frame_base_reg(rn) && eff % 8 == 0 {
                                 d_load_cand_offs.push(eff);
                             } else {
                                 escaped_entry_offs.insert(eff);
@@ -1131,6 +1162,34 @@ pub fn infer_frame_layout_with_dwarf(
                                     st.clobber_gpr(rn);
                                 }
                             }
+                            Instr::SimdLdStSingle {
+                                is_load,
+                                post_idx,
+                                selem,
+                                rm,
+                                rn,
+                                vt,
+                                ..
+                            } => {
+                                if let Some(off) = read_sp_sym(st.sp_off, &st.gpr_sp, rn) {
+                                    escaped_entry_offs.insert(off);
+                                }
+                                if post_idx && rm != 31 {
+                                    if let Some(off) =
+                                        read_sp_sym(st.sp_off, &st.gpr_sp, Reg::from_zr(rm as u32))
+                                    {
+                                        escaped_entry_offs.insert(off);
+                                    }
+                                }
+                                if is_load {
+                                    for k in 0..selem {
+                                        st.clobber_vreg((vt + k as u8) & 31);
+                                    }
+                                }
+                                if post_idx {
+                                    st.clobber_gpr(rn);
+                                }
+                            }
                             Instr::SimdLdSt1Multi {
                                 is_load,
                                 nregs,
@@ -1233,16 +1292,75 @@ pub fn infer_frame_layout_with_dwarf(
                                     st.clobber_gpr(rn);
                                 }
                             }
-                            Instr::Ldr { rt, addr, .. } => {
-                                record_addr(&mut escaped_entry_offs, st.sp_off, &st.gpr_sp, addr);
+                            Instr::Ldr { mw, rt, addr, .. } => {
+                                let mut is_stack_arg = false;
+                                if let AddrMode::Offset(rn, imm) | AddrMode::UnscaledOffset(rn, imm) =
+                                    addr
+                                {
+                                    if is_frame_base_reg(rn) {
+                                        if let Some(base_off) =
+                                            read_sp_sym(st.sp_off, &st.gpr_sp, rn)
+                                        {
+                                            let eff = base_off.wrapping_add(imm as i64);
+                                            if eff >= 0
+                                                && (eff as usize) % 8 + mw.bytes() <= 8
+                                            {
+                                                stack_arg_bytes = stack_arg_bytes
+                                                    .max(((eff as usize) / 8 + 1) * 8);
+                                                is_stack_arg = true;
+                                            }
+                                        }
+                                    }
+                                }
+                                if !is_stack_arg {
+                                    record_addr(
+                                        &mut escaped_entry_offs,
+                                        st.sp_off,
+                                        &st.gpr_sp,
+                                        addr,
+                                    );
+                                }
                                 if let AddrMode::PreIndex(rn, _) | AddrMode::PostIndex(rn, _) = addr
                                 {
                                     st.clobber_gpr(rn);
                                 }
                                 st.clobber_gpr(rt);
                             }
-                            Instr::Ldp { rt1, rt2, addr, .. } => {
-                                record_addr(&mut escaped_entry_offs, st.sp_off, &st.gpr_sp, addr);
+                            Instr::Ldp {
+                                w,
+                                signed,
+                                rt1,
+                                rt2,
+                                addr,
+                            } => {
+                                let mut is_stack_arg = false;
+                                if matches!(
+                                    (w, signed),
+                                    (RegWidth::W32, false) | (RegWidth::W64, true)
+                                ) {
+                                    if let AddrMode::Offset(rn, imm) = addr {
+                                        if is_frame_base_reg(rn) {
+                                            if let Some(base_off) =
+                                                read_sp_sym(st.sp_off, &st.gpr_sp, rn)
+                                            {
+                                                let eff = base_off.wrapping_add(imm as i64);
+                                                if eff >= 0 && eff % 8 == 0 {
+                                                    stack_arg_bytes =
+                                                        stack_arg_bytes.max((eff as usize) + 8);
+                                                    is_stack_arg = true;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if !is_stack_arg {
+                                    record_addr(
+                                        &mut escaped_entry_offs,
+                                        st.sp_off,
+                                        &st.gpr_sp,
+                                        addr,
+                                    );
+                                }
                                 if let AddrMode::PreIndex(rn, _) | AddrMode::PostIndex(rn, _) = addr
                                 {
                                     st.clobber_gpr(rn);
@@ -1273,8 +1391,39 @@ pub fn infer_frame_layout_with_dwarf(
                                     st.clobber_gpr(rn);
                                 }
                             }
-                            Instr::LdrSimd { vt, addr, .. } => {
-                                record_addr(&mut escaped_entry_offs, st.sp_off, &st.gpr_sp, addr);
+                            Instr::LdrSimd { sz, vt, addr } => {
+                                let mut is_stack_arg = false;
+                                if matches!(sz, SimdMemSize::D64 | SimdMemSize::Q128) {
+                                    if let AddrMode::Offset(rn, imm)
+                                    | AddrMode::UnscaledOffset(rn, imm) = addr
+                                    {
+                                        if is_frame_base_reg(rn) {
+                                            if let Some(base_off) =
+                                                read_sp_sym(st.sp_off, &st.gpr_sp, rn)
+                                            {
+                                                let eff = base_off.wrapping_add(imm as i64);
+                                                if eff >= 0 && eff % 8 == 0 {
+                                                    let width = match sz {
+                                                        SimdMemSize::D64 => 8,
+                                                        SimdMemSize::Q128 => 16,
+                                                        _ => unreachable!(),
+                                                    };
+                                                    stack_arg_bytes =
+                                                        stack_arg_bytes.max((eff as usize) + width);
+                                                    is_stack_arg = true;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if !is_stack_arg {
+                                    record_addr(
+                                        &mut escaped_entry_offs,
+                                        st.sp_off,
+                                        &st.gpr_sp,
+                                        addr,
+                                    );
+                                }
                                 if let AddrMode::PreIndex(rn, _) | AddrMode::PostIndex(rn, _) = addr
                                 {
                                     st.clobber_gpr(rn);
@@ -1397,6 +1546,12 @@ pub fn infer_frame_layout_with_dwarf(
     let frame_size = (-min_sp_off) as usize;
     if frame_size > 1_048_576 {
         bail!("inferred frame_size {} exceeds 1048576", frame_size);
+    }
+    if stack_arg_bytes % 8 != 0 || stack_arg_bytes > 1024 {
+        bail!(
+            "inferred stack_args_bytes {} invalid or exceeds 1024",
+            stack_arg_bytes
+        );
     }
 
     // Filter private slots against user_allocas.
@@ -1638,6 +1793,7 @@ pub fn infer_frame_layout_with_dwarf(
         frame_size,
         max_callee_stack,
         regions,
+        stack_args_bytes: stack_arg_bytes,
     })
 }
 
@@ -1679,6 +1835,8 @@ mod tests {
             target,
             arg_count: 1,
             ret_count: 0,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         }];
@@ -1728,7 +1886,7 @@ mod tests {
             layout2.regions
         );
 
-        // Case 3: DWARF has 2B at [20, 22) inside promoted 8B slot [16, 24) -> must cover pulled_end=24.
+                // Case 3: DWARF has 2B at [20, 22) inside promoted 8B slot [16, 24) -> must cover pulled_end=24.
         let dwarf_small_start = vec![DwarfStackLocal {
             name: "b".to_string(),
             base: StackBase::Fbreg,
@@ -1744,6 +1902,245 @@ mod tests {
                 .any(|r| matches!(r, FrameRegion::Alloca { off: 16, sz, .. } if *sz >= 8)),
             "alloca must cover promoted slot extent [16, 24): {:?}",
             layout3.regions
+        );
+    }
+
+    #[test]
+    fn lifts_ten_arg_framed_function_with_sp_and_fp_stack_arg_reads() {
+        use crate::cfg::IrTy;
+        use crate::emit::{self, EmitConfig};
+        use crate::fn_lift::{Loc, compute_fn_hints_with_masks, lift_fn};
+        use crate::lift::Op;
+
+        // 10-arg function `sum10(x0..x7, [entry_sp + 0], [entry_sp + 8]) -> x0` with 32B frame:
+        //   0x00: stp x29, x30, [sp, #-32]!
+        //   0x04: mov x29, sp
+        //   0x08: stp x19, x20, [sp, #16]
+        //   0x0c: ldr x8, [sp, #32]        (9th arg via sp)
+        //   0x10: ldr x9, [x29, #40]       (10th arg via frame pointer x29)
+        //   0x14: add x0, x0, x1
+        //   0x18: add x2, x2, x3
+        //   0x1c: add x4, x4, x5
+        //   0x20: add x6, x6, x7
+        //   0x24: add x0, x0, x2
+        //   0x28: add x4, x4, x6
+        //   0x2c: add x0, x0, x4
+        //   0x30: add x8, x8, x9
+        //   0x34: add x0, x0, x8
+        //   0x38: ldp x19, x20, [sp, #16]
+        //   0x3c: ldp x29, x30, [sp], #32
+        //   0x40: ret
+        let words: &[u32] = &[
+            0xa9be_7bfd,
+            0x9100_03fd,
+            0xa901_53f3,
+            0xf940_13e8,
+            0xf940_17a9,
+            0x8b01_0000,
+            0x8b03_0042,
+            0x8b05_0084,
+            0x8b07_00c6,
+            0x8b02_0000,
+            0x8b06_0084,
+            0x8b04_0000,
+            0x8b09_0108,
+            0x8b08_0000,
+            0xa941_53f3,
+            0xa8c2_7bfd,
+            0xd65f_03c0,
+        ];
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let mut mach =
+            build_fn_mach_cfg(&bytes, &[], &[], &IndirectSigs::default()).expect("mach cfg");
+        let layout = infer_frame_layout(&mach, 0, &[]).expect("frame layout");
+        assert_eq!(layout.frame_size, 32);
+        assert_eq!(layout.stack_args_bytes, 16);
+        assert_eq!(layout.num_stack_args(), 2);
+
+        let entry_gprs = [0u8, 1, 2, 3, 4, 5, 6, 7];
+        let hints =
+            compute_fn_hints_with_masks(&mut mach, layout, &entry_gprs, &[0]).expect("hints");
+        assert_eq!(
+            hints.block_ins[0].ssa_locs,
+            vec![
+                (Loc::Gpr(0), IrTy::I64),
+                (Loc::Gpr(1), IrTy::I64),
+                (Loc::Gpr(2), IrTy::I64),
+                (Loc::Gpr(3), IrTy::I64),
+                (Loc::Gpr(4), IrTy::I64),
+                (Loc::Gpr(5), IrTy::I64),
+                (Loc::Gpr(6), IrTy::I64),
+                (Loc::Gpr(7), IrTy::I64),
+                (Loc::StackArg(0), IrTy::I64),
+                (Loc::StackArg(1), IrTy::I64),
+            ]
+        );
+
+        let ir = lift_fn(&mach, &hints).expect("lift_fn");
+        assert_eq!(ir.params.len(), 10);
+        assert!(
+            ir.blocks[0].ops.iter().all(|op| matches!(op, Op::Pure(..))),
+            "incoming stack args must lift to pure SSA ops with zero memory loads: {:?}",
+            ir.blocks[0].ops
+        );
+
+        let emit_cfg = EmitConfig {
+            namespace: "VDec.Decompiled",
+            fn_name: "sum10",
+            atom_import: "Test.Atoms",
+            atom_expr: "Test.sum10Atom",
+            debug_name: ".text.sum10",
+            extra_imports: &[],
+            extra_opens: &[],
+        };
+        let lean = emit::emit_fn_lean_module(&emit_cfg, &bytes, &mach, &hints, &ir, false)
+            .expect("emit lean");
+        assert!(lean.contains("stackArgsBytes := 16"));
+        assert!(lean.contains("(.stackArg 0, .i64)"));
+        assert!(lean.contains("(.stackArg 1, .i64)"));
+    }
+
+    #[test]
+    fn lifts_stack_arg_pair_subwidth_simd_and_loop_backedge() {
+        use crate::cfg::IrTy;
+        use crate::fn_lift::{Loc, compute_fn_hints_with_masks, lift_fn};
+        use crate::lift::Op;
+
+        // 1. Pair (`ldp x8, x9, [sp, #16]`), sub-width byte (`ldrb w10, [sp, #35]` -> slot 2 byte 3),
+        //    and SIMD (`ldr d0, [sp, #16]`, `ldr q1, [sp, #16]`) after `sub sp, sp, #16`:
+        let words_sub: &[u32] = &[
+            0xd100_43ff, // sub sp, sp, #16
+            0xa941_27e8, // ldp x8, x9, [sp, #16]     (slots 0, 1)
+            0x3940_8fea, // ldrb w10, [sp, #35]       (slot 2, byte_off 3)
+            0xfd40_0be0, // ldr d0, [sp, #16]         (slot 0)
+            0x3dc0_07e1, // ldr q1, [sp, #16]         (slots 0, 1)
+            0x9e66_000b, // fmov x11, d0
+            0x8b09_0108, // add x8, x8, x9
+            0x8b0a_0108, // add x8, x8, x10
+            0x8b0b_0100, // add x0, x8, x11
+            0x9100_43ff, // add sp, sp, #16
+            0xd65f_03c0, // ret
+        ];
+        let bytes_sub: Vec<u8> = words_sub.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let mut mach_sub =
+            build_fn_mach_cfg(&bytes_sub, &[], &[], &IndirectSigs::default()).expect("mach_sub");
+        let lay_sub = infer_frame_layout(&mach_sub, 0, &[]).expect("lay_sub");
+        assert_eq!(lay_sub.stack_args_bytes, 24);
+        let hints_sub =
+            compute_fn_hints_with_masks(&mut mach_sub, lay_sub, &[], &[0]).expect("hints_sub");
+        let ir_sub = lift_fn(&mach_sub, &hints_sub).expect("ir_sub");
+        assert!(
+            ir_sub.blocks[0]
+                .ops
+                .iter()
+                .all(|op| matches!(op, Op::Pure(..))),
+            "all stack-arg scalar/pair/SIMD reads must be pure SSA ops: {:?}",
+            ir_sub.blocks[0].ops
+        );
+
+        // 2. Multi-block loop reading 9th arg `[sp, #16]` inside loop body (`BN_to_montgomery_word` shape):
+        //   0x00: sub sp, sp, #16
+        //   0x04: cbz x7, #20 -> 0x18 (exit)
+        //   0x08 (loop): ldr x8, [sp, #16]
+        //   0x0c: add x0, x0, x8
+        //   0x10: subs x7, x7, #1
+        //   0x14: b.ne #-12 -> 0x08
+        //   0x18 (exit): add sp, sp, #16
+        //   0x1c: ret
+        let words_loop: &[u32] = &[
+            0xd100_43ff,
+            0xb400_00a7,
+            0xf940_0be8,
+            0x8b08_0000,
+            0xf100_04e7,
+            0x54ff_ffa1,
+            0x9100_43ff,
+            0xd65f_03c0,
+        ];
+        let bytes_loop: Vec<u8> = words_loop.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let mut mach_loop =
+            build_fn_mach_cfg(&bytes_loop, &[], &[], &IndirectSigs::default()).expect("mach_loop");
+        let lay_loop = infer_frame_layout(&mach_loop, 0, &[]).expect("lay_loop");
+        assert_eq!(lay_loop.frame_size, 16);
+        assert_eq!(lay_loop.stack_args_bytes, 8);
+        let hints_loop = compute_fn_hints_with_masks(
+            &mut mach_loop,
+            lay_loop,
+            &[0, 1, 2, 3, 4, 5, 6, 7],
+            &[0],
+        )
+        .expect("hints_loop");
+        assert!(
+            hints_loop.block_ins[1]
+                .ssa_locs
+                .contains(&(Loc::StackArg(0), IrTy::I64)),
+            "loop header must carry Loc::StackArg(0) live-in: {:?}",
+            hints_loop.block_ins[1].ssa_locs
+        );
+        let ir_loop = lift_fn(&mach_loop, &hints_loop).expect("ir_loop");
+        assert_eq!(ir_loop.params.len(), 9);
+    }
+
+    #[test]
+    fn rejects_store_and_address_escape_to_caller_stack_args() {
+        // Store to `[sp, #16]` after `sub sp, sp, #16` (`eff_off = 0`) must fail: caller stack args are read-only.
+        let store_words: &[u32] = &[
+            0xd100_43ff, // sub sp, sp, #16
+            0xf900_0be0, // str x0, [sp, #16]
+            0x9100_43ff, // add sp, sp, #16
+            0xd65f_03c0, // ret
+        ];
+        let store_bytes: Vec<u8> = store_words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let store_cfg =
+            build_fn_mach_cfg(&store_bytes, &[], &[], &IndirectSigs::default()).expect("store_cfg");
+        assert!(
+            infer_frame_layout(&store_cfg, 0, &[]).is_err(),
+            "writing to incoming caller stack slot [entry_sp + 0] must be rejected"
+        );
+
+        // Escaping `&[sp, #16]` via pointer deref (`add x8, sp, #16; ldr x0, [x8]`) or returning it
+        // (`add x0, sp, #16; ret`) must be rejected by `lift_fn` (`materializeEntrySp`).
+        let esc_deref_words: &[u32] = &[
+            0xd100_43ff, // sub sp, sp, #16
+            0x9100_43e8, // add x8, sp, #16
+            0xf940_0100, // ldr x0, [x8]
+            0x9100_43ff, // add sp, sp, #16
+            0xd65f_03c0, // ret
+        ];
+        let esc_deref_bytes: Vec<u8> = esc_deref_words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let mut esc_deref_cfg =
+            build_fn_mach_cfg(&esc_deref_bytes, &[], &[], &IndirectSigs::default())
+                .expect("esc_deref_cfg");
+        let esc_deref_lay = infer_frame_layout(&esc_deref_cfg, 0, &[]).expect("esc_deref_lay");
+        assert_eq!(esc_deref_lay.stack_args_bytes, 0);
+        let esc_deref_hints = crate::fn_lift::compute_fn_hints_with_masks(
+            &mut esc_deref_cfg,
+            esc_deref_lay,
+            &[],
+            &[0],
+        )
+        .expect("esc_deref_hints");
+        assert!(
+            crate::fn_lift::lift_fn(&esc_deref_cfg, &esc_deref_hints).is_err(),
+            "dereferencing escaped caller stack pointer [entry_sp + 0] via non-frame reg must be rejected by lift_fn"
+        );
+
+        let esc_ret_words: &[u32] = &[
+            0xd100_43ff, // sub sp, sp, #16
+            0x9100_43e0, // add x0, sp, #16
+            0x9100_43ff, // add sp, sp, #16
+            0xd65f_03c0, // ret
+        ];
+        let esc_ret_bytes: Vec<u8> = esc_ret_words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let mut esc_ret_cfg = build_fn_mach_cfg(&esc_ret_bytes, &[], &[], &IndirectSigs::default())
+            .expect("esc_ret_cfg");
+        let esc_ret_lay = infer_frame_layout(&esc_ret_cfg, 0, &[]).expect("esc_ret_lay");
+        let esc_ret_hints =
+            crate::fn_lift::compute_fn_hints_with_masks(&mut esc_ret_cfg, esc_ret_lay, &[], &[0])
+                .expect("esc_ret_hints");
+        assert!(
+            crate::fn_lift::lift_fn(&esc_ret_cfg, &esc_ret_hints).is_err(),
+            "returning caller stack pointer [entry_sp + 0] must be rejected by lift_fn"
         );
     }
 }

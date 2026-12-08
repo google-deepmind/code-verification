@@ -60,9 +60,7 @@ open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonCompInst (gdhKH_toAuth_inRang
 open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiCompInst (CanonKeyIndKernelSimHT
   canonKiTGdhR canonKiTSigR)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiResT (KeyIndCanonPhaseHypsT canonKiTGdhNatRCG
-  canonKiTSigNatRCG keyIndPqMFRedsT keyIndPqMFRedsTOf keyIndPqMFRedsT_of_ge64
-  pqxdhCorrectAndSecureAbstractδAt_35_38_of_canonPhaseHypsT
-  pqxdhCorrectAndSecureAbstractδ_of_canonPhaseHypsT)
+  canonKiTSigNatRCG keyIndPqMFRedsT keyIndPqMFRedsTOf keyIndPqMFRedsT_of_ge64)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiTrunc (canonKiTruncC canonKiTruncC_cost_le
   canonKiTruncR)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonClampIn (clampExprCost clampIn1 clampTypeCost
@@ -282,29 +280,5 @@ def KeyIndCanonExecHypsT.toPhaseHyps {S : Setup} (H : KeyIndCanonExecHypsT S) :
   kernel_sim b w n hs hb A hFit := by
     have hK := H.kernel_sim b w n hs hb A hFit
     rwa [keyIndPqMFRedsT_of_ge64 _ _ _ hs.1.1] at hK
-
-/-- Legacy top-level PQXDH correctness + Abstract Word-RAM Security (Lemma 1) at `(2 ^ 35, 2 ^ 38)`
-from `KeyIndCanonExecHypsT` and `AuthCanonExecHyps`. -/
-theorem pqxdhCorrectAndSecureAbstractδ_of_canonExecHypsT
-    (HK : ∀ S : Setup, KeyIndCanonExecHypsT S)
-    (HTLKi : ∀ S : Setup, KeyIndTransducerLinks S (2 ^ 35))
-    (HA : ∀ S : Setup, AuthCanonExecHyps S)
-    (HTLAu : ∀ S : Setup, AuthTransducerLinks S (2 ^ 38)) :
-    PqxdhCorrectAndSecureAbstractδAt (2 ^ 35) (2 ^ 38) :=
-  pqxdhCorrectAndSecureAbstractδ_of_canonPhaseHypsT
-    (fun S => (HK S).toPhaseHyps) HTLKi
-    (fun S => (HA S).toPhaseHyps) HTLAu
-
-/-- Top-level PQXDH correctness + Abstract Word-RAM Security (Lemma 1) at tight `(2 ^ 35, 2 ^ 38)`
-from `KeyIndCanonExecHypsT` and `AuthCanonExecHyps`. -/
-theorem pqxdhCorrectAndSecureAbstractδAt_35_38_of_canonExecHypsT
-    (HK : ∀ S : Setup, KeyIndCanonExecHypsT S)
-    (HTLKi : ∀ S : Setup, KeyIndTransducerLinks S (2 ^ 35))
-    (HA : ∀ S : Setup, AuthCanonExecHyps S)
-    (HTLAu : ∀ S : Setup, AuthTransducerLinks S (2 ^ 38)) :
-    PqxdhCorrectAndSecureAbstractδAt (2 ^ 35) (2 ^ 38) :=
-  pqxdhCorrectAndSecureAbstractδAt_35_38_of_canonPhaseHypsT
-    (fun S => (HK S).toPhaseHyps) HTLKi
-    (fun S => (HA S).toPhaseHyps) HTLAu
 
 end Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiFuelsT

@@ -77,13 +77,13 @@ private theorem decodeBlockInfo_ptr_req (b : BlockInfo) :
     unfold encodeBlockInfo
     simp only [List.append_assoc]
     change Arm64.word64OfBytesLE (Arm64.leBytes64 b.ptr) 0 = b.ptr
-    exact Carbon.Pure.word64OfBytesLE_leBytes64 b.ptr
+    exact AtomSep.Pure.word64OfBytesLE_leBytes64 b.ptr
   have hr : (Arm64.word64OfBytesLE (encodeBlockInfo b) 8) = BitVec.ofNat 64 b.reqSize := by
     unfold encodeBlockInfo
     simp only [List.append_assoc]
     change Arm64.word64OfBytesLE (Arm64.leBytes64 (BitVec.ofNat 64 b.reqSize)) 0 =
       BitVec.ofNat 64 b.reqSize
-    exact Carbon.Pure.word64OfBytesLE_leBytes64 (BitVec.ofNat 64 b.reqSize)
+    exact AtomSep.Pure.word64OfBytesLE_leBytes64 (BitVec.ofNat 64 b.reqSize)
   unfold decodeBlockInfo
   dsimp only
   rw [hp, hr, BitVec.toNat_ofNat]

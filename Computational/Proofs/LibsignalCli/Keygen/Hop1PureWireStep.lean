@@ -3319,8 +3319,8 @@ private theorem exprWork_natToByte1Expr_le (ℓ w : ℕ) {Γ : List (Ty (e2eSig 
     adapterPureOp (decT := x25519DecT) (encT := x25519EncT) (.bytesDrop 4) (.pair (.nat 3) eBe)
   have wU32 : exprWork (e2eOpWeight ℓ w) eU32 ρ ≤ B + 10000 :=
     op_work_u32OfNat ℓ w n ρ hn hv
-  have hBeLen : (_root_.CryptoGames.HMAC.toBEBytes 4 (BitVec.ofNat 32 (n.eval ρ))).length = 4 := by
-    simp [_root_.CryptoGames.HMAC.toBEBytes]
+  have hBeLen : (_root_.ByteSpecs.toBEBytes 4 (BitVec.ofNat 32 (n.eval ρ))).length = 4 := by
+    simp [_root_.ByteSpecs.toBEBytes]
   have wBe : exprWork (e2eOpWeight ℓ w) eBe ρ ≤ B + 22000 := by
     dsimp only [eBe]
     rw [exprWork_pureOp_eq ℓ w .u32BeBytes eU32 ρ (fun _ _ h => nomatch h) (fun _ _ h => nomatch h)]
@@ -3333,10 +3333,10 @@ private theorem exprWork_natToByte1Expr_le (ℓ w : ℕ) {Γ : List (Ty (e2eSig 
     dsimp only [eDrop]
     rw [exprWork_pureOp_eq ℓ w (.bytesDrop 4) _ ρ (fun _ _ h => nomatch h) (fun _ _ h => nomatch h)]
     dsimp only [exprWork, Expr.eval]
-    have hBeEq : eBe.eval ρ = _root_.CryptoGames.HMAC.toBEBytes 4 (BitVec.ofNat 32 (n.eval ρ)) := rfl
+    have hBeEq : eBe.eval ρ = _root_.ByteSpecs.toBEBytes 4 (BitVec.ofNat 32 (n.eval ρ)) := rfl
     rw [hBeEq]
     have hb3 : bits 3 / 256 = 0 := by decide
-    have hdLen : ((_root_.CryptoGames.HMAC.toBEBytes 4 (BitVec.ofNat 32 (n.eval ρ))).drop 3).length ≤
+    have hdLen : ((_root_.ByteSpecs.toBEBytes 4 (BitVec.ofNat 32 (n.eval ρ))).drop 3).length ≤
         4 := (List.length_drop).le.trans (by omega)
     dsimp only [Ops.ioW, e2ePureOps, E2EPureOp.cost, E2EPureOp.dom, E2EPureOp.cod, E2EPureOp.eval,
       Ty.io, e2eSig, CryptoVerification.E2E.Costed.E2ESort.io]
@@ -3347,12 +3347,12 @@ private theorem exprWork_natToByte1Expr_le (ℓ w : ℕ) {Γ : List (Ty (e2eSig 
   rw [exprWork_pureOp_eq ℓ w (.bytesTakeK 4 1) eDrop ρ
     (fun _ _ h => nomatch h) (fun _ _ h => nomatch h)]
   have hDropEq : eDrop.eval ρ =
-      (_root_.CryptoGames.HMAC.toBEBytes 4 (BitVec.ofNat 32 (n.eval ρ))).drop 3 := rfl
+      (_root_.ByteSpecs.toBEBytes 4 (BitVec.ofNat 32 (n.eval ρ))).drop 3 := rfl
   rw [hDropEq]
-  have hdLen : ((_root_.CryptoGames.HMAC.toBEBytes 4 (BitVec.ofNat 32 (n.eval ρ))).drop 3).length ≤
+  have hdLen : ((_root_.ByteSpecs.toBEBytes 4 (BitVec.ofNat 32 (n.eval ρ))).drop 3).length ≤
       4 := (List.length_drop).le.trans (by omega)
   have htLen :
-      (((_root_.CryptoGames.HMAC.toBEBytes 4 (BitVec.ofNat 32 (n.eval ρ))).drop 3).take 1).length ≤
+      (((_root_.ByteSpecs.toBEBytes 4 (BitVec.ofNat 32 (n.eval ρ))).drop 3).take 1).length ≤
       1 := List.length_take_le _ _
   dsimp only [Ops.ioW, e2ePureOps, E2EPureOp.cost, E2EPureOp.dom, E2EPureOp.cod, E2EPureOp.eval,
     Ty.io, e2eSig, CryptoVerification.E2E.Costed.E2ESort.io]

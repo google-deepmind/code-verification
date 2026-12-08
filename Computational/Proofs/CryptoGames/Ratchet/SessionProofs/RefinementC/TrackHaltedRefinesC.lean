@@ -15,8 +15,8 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Hidden
 import Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge
 import Computational.Proofs.CryptoGames.SM.Theorem1Reductions
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.TrackHaltedStepSendRecv
-import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.TrackHaltedStepDeliverInject
-import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.TrackHaltedStepInject
+import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Deliver
+import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Inject
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.TrackHaltedEagerBridge
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.TrackHaltedSpurBridge
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Refinement.Epoch0Events
@@ -457,16 +457,16 @@ theorem simInvCXTrack_mono_r {P : Params PQ (BitVec 512)} {Inv : ℕ → PQ → 
   ⟨h.hcx.mono_r hr, h.htr, h.hhw⟩
 
 theorem closeByStateCTrack_corr_step {α : Type} (P : Params PQ (BitVec 512)) (K : MlKem)
-    (Inv : ℕ → PQ → Prop) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt) (_hDh : Dh.Commutes)
+    (Inv : ℕ → PQ → Prop) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
-    (_hX : X25519RealizesDh P.C Dh encPt encT) (_hdec : ∀ T, decT (encT T) = some T)
-    (_hD : ∀ k x, P.C.D k (P.C.E k x) = x) (_hrt : RoundTrip.RtHyp P ℓ)
-    (_hinj : Function.Injective encT) (_hdum : ∀ T, encT T ≠ dummyKey) (_hz : ∀ x, Dh.dh x 0 = 0)
-    (_hid : idOf .A = P.idA ∧ idOf .B = P.idB)
-    (lam : Pt) (qep q r : ℕ) (_hS : SpqrCLocal P.spqr q Inv) (_hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
-    (_hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
-    (_hr : 0 < r)
+    (hX : X25519RealizesDh P.C Dh encPt encT) (hdec : ∀ T, decT (encT T) = some T)
+    (hD : ∀ k x, P.C.D k (P.C.E k x) = x) (hrt : RoundTrip.RtHyp P ℓ)
+    (hinj : Function.Injective encT) (hdum : ∀ T, encT T ≠ dummyKey) (hz : ∀ x, Dh.dh x 0 = 0)
+    (hid : idOf .A = P.idA ∧ idOf .B = P.idB)
+    (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
+    (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
+    (hr : 0 < r)
     (post : α → Bool)
     (Q : Party)
     (cont : Option (GhostState PQ) →
@@ -489,237 +489,16 @@ theorem closeByStateCTrack_corr_step {α : Type} (P : Params PQ (BitVec 512)) (K
       (liftM (OracleSpec.query
         (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) (BitVec 512) (List (BitVec 8)))
         (.inr (.inr Q))) >>= cont)
-      s_R stTrR sC trC s_fig8 false ec winBefore := by
-  set s := sC.base
-  have hD0 := stepRTrack_D0_eq_of_simInvC P K (InvB Inv q r) ℓ Dh encPt encT decT lam qep q r x₀
-    (.inr Q) s_R stTrR s s_fig8 ec winBefore epExp hinv.hcx.hsim (by rintro ⟨_, _⟩ ⟨⟩)
-  have hwin_R := hinv.hcx.hsim.hmeta.hwin_R
-  have hwin_mir := hinv.hcx.hsim.hmeta.hwin_mir
-  have hwin_fig8 := hinv.hcx.hsim.hmeta.hwin_fig8
-  have hstop := hinv.hcx.hsim.hmeta.hstop
-  have hcorr_R := hinv.hcx.hsim.hmeta.corrAllowed_R Q
-  have hcorr_fig8 := hinv.hcx.hsim.hmeta.corrAllowed_fig8 Q
-  have hinw_R := hinv.hcx.hsim.hmeta.inWindow_R Q
-  have hnospk_R := hinv.hcx.hsim.hmeta.noSpkCorr_R Q
-  by_cases hguard : (!(s.mir.corrAllowed Q) || inReceiveOnlyEpoch s.mir Q ||
-      !(SM.noAliceCorrWhileAliceBelowEpoch10 s.mir Q)) = true
-  · have hstepR_base : stepR (libsignalSessionScheme P ℓ encPt lam) 3 qep
-        (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) (.inr Q) s_R =
-        pure (none, s_R) := by
-      rw [stepR_corr_eq]
-      change pure (if (s_R.win || !s_R.corrAllowed Q || (true && inWindow s_R Q) ||
-          !noAliceCorrWhileAliceBelowEpoch10 s_R Q) = true
-        then (none, s_R) else (some (s_R.st Q), s_R.afterCorr Q)) = pure (none, s_R)
-      rw [hwin_R, hcorr_R, hinw_R, hnospk_R, Bool.false_or, Bool.true_and, hguard, ite_eq_left rfl]
-    have hstepR : stepRTrack P.C.F K (libsignalSessionScheme P ℓ encPt lam) 3 qep
-        (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) (.inr Q) s_R stTrR =
-        pure ((none, s_R), stTrR) := by
-      rw [stepRTrack_corr_eq, hstepR_base, pure_bind]
-    have hstepSim : ∀ k, stepSimCEagerTrack P K ℓ Dh encPt encT decT idOf lam qep k (.inr Q)
-        (sC, s_fig8, false) trC ec = pure (none, (((sC, s_fig8, false), trC), ec)) := by
-      intro k
-      dsimp only [stepSimCEagerTrack]
-      have hstepE : stepSimCEagerCorr P ℓ Dh encPt encT decT idOf lam qep k Q (sC, s_fig8, false) ec =
-          pure (none, ((sC, s_fig8, false), ec)) := by
-        unfold stepSimCEagerCorr
-        have hstepC : stepSimC P ℓ Dh encPt encT decT idOf lam qep k (.inr Q) (sC, s_fig8, false) =
-            stepSimCNone P ℓ Dh encPt encT decT idOf lam qep (.inr Q) (sC, s_fig8, false) := rfl
-        rw [hstepC, c8_stepSimCNone_corr_eq]
-        unfold c8_simCorrPureC
-        dsimp only [s] at *
-        rw [hstop, ite_eq_right Bool.false_ne_true, hwin_mir, Bool.false_or, hguard, ite_eq_left rfl,
-            pure_bind, updateAllEagerCoins_self_unused sC.base.mir ec hinv.hcx.hsim.hec, pure_bind]
-      rw [hstepE, pure_bind]
-    exact closeByStateCTrack_inr_same_amb_pure P K ℓ Dh encPt encT decT idOf lam qep q δ post
-      (.inr Q) cont s_R s_R stTrR stTrR sC sC trC trC s_fig8 s_fig8 false false ec ec winBefore
-      none hD0 hstepR (hstepSim none) (fun idx _ => hstepSim (some idx)) rfl le_rfl
-      (ih none s_R stTrR sC trC s_fig8 false ec winBefore epExp
-        (simInvCXTrack_mono_r hinv (Nat.sub_le r 1)))
-  · have hguard_f : (!(s.mir.corrAllowed Q) || inReceiveOnlyEpoch s.mir Q ||
-        !(SM.noAliceCorrWhileAliceBelowEpoch10 s.mir Q)) = false :=
-      Bool.eq_false_iff.mpr hguard
-    have hcorr_mir : s.mir.corrAllowed Q = true := by
-      revert hguard_f; cases s.mir.corrAllowed Q <;> simp
-    have hinw_mir : inReceiveOnlyEpoch s.mir Q = false := by
-      revert hguard_f; cases inReceiveOnlyEpoch s.mir Q <;> simp
-    have hnospk_mir : SM.noAliceCorrWhileAliceBelowEpoch10 s.mir Q = true := by
-      revert hguard_f; cases SM.noAliceCorrWhileAliceBelowEpoch10 s.mir Q <;> simp
-    set figSt := s_fig8.st Q
-    set chains := if Q == Party.B && s.mir.epoch Party.B == 0 then
-        match figSt.γ with
-        | .exp x => Function.update s.chains Party.A ((s.chains Party.A).map fun g =>
-            if g.key.isNone then { g with key := some (encT (Dh.dh x Dh.base)) } else g)
-        | _ => s.chains
-      else s.chains
-    set g_snap := toGhost (P := P) { s with chains := chains } Q figSt
-    set s' : SimState PQ Pt ℓ := { s with mir := s.mir.afterCorr Q, chains := chains }
-    set sC' : LibsignalToModularSchemeSimState PQ Pt ℓ :=
-      { sC with base := s',
-                kept := Function.update sC.kept Q (Kept.ofSt figSt),
-                snaps := (Q, s.mir.epoch Q, g_snap) :: sC.snaps }
-    set s_R' := s_R.afterCorr Q
-    set s_fig8' := s_fig8.afterCorr Q
-    rcases simCorr_preserves_simInvC P (InvB Inv q r) ℓ Dh encPt encT qep q r Q x₀ s_R s s_fig8 ec
-      winBefore epExp hinv.hcx.hsim hcorr_mir hinw_mir hnospk_mir with ⟨hans_eq, hsimC⟩
-    have hstepR_base : stepR (libsignalSessionScheme P ℓ encPt lam) 3 qep
-        (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) (.inr Q) s_R =
-        pure (some (s_R.st Q), s_R') := by
-      rw [stepR_corr_eq]
-      change pure (if (s_R.win || !s_R.corrAllowed Q || (true && inWindow s_R Q) ||
-          !noAliceCorrWhileAliceBelowEpoch10 s_R Q) = true
-        then (none, s_R) else (some (s_R.st Q), s_R.afterCorr Q)) = pure (some (s_R.st Q), s_R')
-      rw [hwin_R, hcorr_R, hinw_R, hnospk_R, Bool.false_or, Bool.true_and, hguard_f,
-          ite_eq_right Bool.false_ne_true]
-    have hstepR : stepRTrack P.C.F K (libsignalSessionScheme P ℓ encPt lam) 3 qep
-        (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) (.inr Q) s_R stTrR =
-        pure ((some (s_R.st Q), s_R'), stTrR) := by
-      rw [stepRTrack_corr_eq, hstepR_base, pure_bind]
-    have hcorrPure_fig8 : corrPure Q s_fig8 = (some figSt, s_fig8') := by
-      unfold corrPure
-      rw [hwin_fig8, hcorr_fig8, hcorr_mir]
-      rfl
-    have hupd_ec : updateAllEagerCoins s.mir s'.mir (fun _ => false) ec = pure ec :=
-      updateAllEagerCoins_same_inWin s.mir (s.mir.afterCorr Q) ec rfl rfl hinv.hcx.hsim.hec
-    have hstepSim : ∀ k, stepSimCEagerTrack P K ℓ Dh encPt encT decT idOf lam qep k (.inr Q)
-        (sC, s_fig8, false) trC ec = pure (some (s_R.st Q), (((sC', s_fig8', false), trC), ec)) := by
-      intro k
-      dsimp only [stepSimCEagerTrack]
-      have hstepE : stepSimCEagerCorr P ℓ Dh encPt encT decT idOf lam qep k Q (sC, s_fig8, false) ec =
-          pure (some (s_R.st Q), ((sC', s_fig8', false), ec)) := by
-        unfold stepSimCEagerCorr
-        have hstepC : stepSimC P ℓ Dh encPt encT decT idOf lam qep k (.inr Q) (sC, s_fig8, false) =
-            stepSimCNone P ℓ Dh encPt encT decT idOf lam qep (.inr Q) (sC, s_fig8, false) := rfl
-        rw [hstepC, c8_stepSimCNone_corr_eq]
-        have hsimCorr : c8_simCorrPureC P Dh encT Q (sC, s_fig8, false) =
-            (some (s_R.st Q), (sC', s_fig8', false)) := by
-          unfold c8_simCorrPureC
-          dsimp only
-          rw [show (sC, s_fig8, false).1.base = s from rfl,
-              ite_eq_right (by rw [hstop]; decide), hwin_mir, Bool.false_or, hguard_f,
-              ite_eq_right Bool.false_ne_true, hcorrPure_fig8]
-          dsimp only
-          rw [hans_eq]
-          rfl
-        rw [hsimCorr, pure_bind, hupd_ec, pure_bind]
-      rw [hstepE, pure_bind]
-    have hrem : remWin qep s'.mir ≤ remWin qep s.mir := by
-      simp [remWin, s', winCount_afterCorr_eq]
-    refine closeByStateCTrack_inr_same_amb_pure P K ℓ Dh encPt encT decT idOf lam qep q δ post
-      (.inr Q) cont s_R s_R' stTrR stTrR sC sC' trC trC s_fig8 s_fig8' false false ec ec winBefore
-      (some (s_R.st Q)) hD0 hstepR (hstepSim none) (fun idx _ => hstepSim (some idx)) rfl hrem ?_
-    refine ih (some (s_R.st Q)) s_R' stTrR sC' trC s_fig8' false ec winBefore epExp
-      ⟨?_, hinv.htr, hinv.hhw⟩
-    refine ⟨
-      hsimC.mono (fun R => InvB.mono (Nat.sub_le r 1) (hinv.hcx.hsim.hpqInv R)),
-      hinv.hcx.huniq,
-      c8_keptInv_corr P Dh encPt encT idOf lam Q sC s' ((Q, s.mir.epoch Q, g_snap) :: sC.snaps)
-        s_fig8 hinv.hcx.hkept rfl (fun _ _ => rfl),
-      hinv.hcx.hidx, ?_⟩
-    intro hwin'
-    rcases hinv.hcx.hsync hwin' with ⟨K_ep, rk, hK⟩
-    refine ⟨K_ep, rk, { hK with hsnaps := ?_ }⟩
-    intro snap hsnap
-    rcases List.mem_cons.mp hsnap with rfl | hsnap
-    · have hsends_Q : Q.sendsIn (s.mir.epoch Q) = true := by
-        unfold inReceiveOnlyEpoch at hinw_mir
-        simpa using hinw_mir
-      have hchains_Q : chains Q = s.chains Q := by
-        cases Q with
-        | A => dsimp [chains]
-        | B =>
-          dsimp [chains]
-          split
-          · cases figSt.γ <;> simp [Function.update_of_ne (by decide : Party.B ≠ Party.A)]
-          · rfl
-      have hno_none_Q : ∀ g ∈ s.chains Q, g.key.isNone = false := by
-        cases Q with
-        | B => exact hinv.hcx.hsim.hchainsB_none
-        | A =>
-          have h10 : 10 ≤ s.mir.epoch .A := by
-            unfold SM.noAliceCorrWhileAliceBelowEpoch10 at hnospk_mir
-            simpa using hnospk_mir
-          exact chainsEpochInvA_no_none hinv.hcx.hsim.hchainsA h10
-      rcases hinv.hcx.hsim.hspur Q with ⟨_, _, _, hnot_inw, _⟩
-      rcases hnot_inw hinw_mir with ⟨hγ_Q, _, vS, hvS, _⟩
-      have hidx_Q_lt : vS.lastIndex < 2 ^ 32 := by
-        have := hinv.hcx.hsim.hidx_le Q
-        omega
-      have hsend_Q : vS.chainKey = lChainAt P.C.F (K_ep (s.mir.epoch Q)) vS.lastIndex := by
-        have h := hK.hsend Q vS hvS (by rw [hinv.hcx.hsim.htcur Q]; exact hsends_Q)
-        rwa [hinv.hcx.hsim.htcur Q] at h
-      refine ⟨hsends_Q, ?_, ?_, ?_, ?_, ?_⟩
-      · change s.mir.epoch Q ≤ max (s_fig8.st .A).tcur (s_fig8.st .B).tcur
-        rw [hinv.hcx.hsim.htcur .A, hinv.hcx.hsim.htcur .B]
-        cases Q with
-        | A => exact Nat.le_max_left _ _
-        | B => exact Nat.le_max_right _ _
-      · change figSt.root = rk (s.mir.epoch Q)
-        rw [← hinv.hcx.hsim.htcur Q]
-        exact hK.hroot Q
-      · refine ⟨vS.lastIndex, hidx_Q_lt, ?_⟩
-        dsimp only [g_snap, toGhost, figSt, s]
-        rw [hγ_Q, hvS]
-        dsimp only
-        rw [hsend_Q]
-      · intro rc_ch hrc_ch
-        dsimp only [g_snap, toGhost] at hrc_ch
-        rw [hchains_Q, List.mem_map] at hrc_ch
-        rcases hrc_ch with ⟨g, hg, rfl⟩
-        rcases hinv.hcx.hsim.hchains_sync Q g hg with ⟨hgep, _, hgkey, v, hvR, hsync_g⟩
-        have hnone_g : g.key.isNone = false := hno_none_Q g hg
-        rw [hnone_g, ite_eq_right Bool.false_ne_true] at hgkey
-        rcases hK.hrecv Q g.epoch v hvR with ⟨hv_ck, hv_sk⟩
-        change ∃ ep ≤ s.mir.epoch Q, _
-        refine ⟨g.epoch, hgep, ?_, ?_, ?_⟩
-        · dsimp only [figSt]; rw [hvR, hgkey]; rfl
-        · refine ⟨v.lastIndex, hsync_g.last_lt, ?_⟩
-          dsimp only [figSt]; rw [hvR]; dsimp only; rw [hv_ck]
-        · intro mk hmk
-          dsimp only [figSt] at hmk
-          rw [hvR] at hmk; dsimp only at hmk
-          rw [List.mem_filterMap] at hmk
-          rcases hmk with ⟨j, hj, hmap_j⟩
-          cases hlk : v.skippedKeys.lookup j with
-          | none => rw [hlk] at hmap_j; cases hmap_j
-          | some seed =>
-            rw [hlk, Option.map_some, Option.some.injEq] at hmap_j
-            subst hmap_j; dsimp only
-            rcases hsync_g.mem_skipped j hj with ⟨_, _, _⟩
-            have hj_lt : j - 1 < 2 ^ 32 := by have := hsync_g.last_lt; omega
-            have hctr : (BitVec.ofNat 32 (j - 1)).toNat + 1 = j := by
-              rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hj_lt]; omega
-            have hseed : seed = lSeedAt P.C.F (K_ep g.epoch) j :=
-              hv_sk (j, seed) (c8_mem_of_lookup hlk)
-            rw [hctr, hseed]
-      · intro h2
-        have : 2 ≤ sC.base.mir.epoch Q := h2
-        have hlast_ep : ((s.chains Q).map (·.epoch)).getLast? = some (s.mir.epoch Q - 1) := by
-          dsimp only [s]
-          cases Q with
-          | A =>
-            rw [hinv.hcx.hsim.hchainsA_ep, c8_epListA_getLast]
-            congr 1
-            have : sC.base.mir.epoch .A % 2 = 1 := by
-              simpa [Party.sendsIn, s] using hsends_Q
-            omega
-          | B =>
-            have : sC.base.mir.epoch .B % 2 = 0 := by
-              simpa [Party.sendsIn, s] using hsends_Q
-            rw [hinv.hcx.hsim.hchainsB_ep, c8_epListB_getLast (by omega)]
-            congr 1
-            omega
-        rw [List.getLast?_map, Option.map_eq_some_iff] at hlast_ep
-        rcases hlast_ep with ⟨g_last, hglast, hg_ep⟩
-        have hmem_last : g_last ∈ s.chains Q := List.mem_of_getLast? hglast
-        rcases hinv.hcx.hsim.hchains_sync Q g_last hmem_last with
-          ⟨_, _, hgkey_last, v_last, hvR_last, _⟩
-        have hnone_last : g_last.key.isNone = false := hno_none_Q g_last hmem_last
-        rw [hnone_last, ite_eq_right Bool.false_ne_true, hg_ep] at hgkey_last
-        dsimp only [g_snap, toGhost, figSt]
-        rw [hchains_Q, List.getLast?_map, hglast, Option.map_some]
-        refine ⟨_, rfl, ?_⟩
-        rw [hvR_last]; dsimp only; rw [hgkey_last]; rfl
-    · exact hK.hsnaps snap hsnap
+      s_R stTrR sC trC s_fig8 false ec winBefore :=
+  closeByStateCTrack_corr_of_closeByStateCK P K ℓ Dh encPt encT decT idOf lam qep q δ post Q cont
+    s_R stTrR sC trC s_fig8 false ec winBefore
+    (closeByStateCK_corr_step P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt hinj hdum hz hid
+      lam qep q r hS hq32 δ hδ hr Q _ x₀ s_R sC s_fig8 ec winBefore epExp hinv.hcx
+      fun ans s_R' sC' s_fig8' fl' ec' winBefore' epExp' hcx' =>
+        closeByPostK_track_noTr_of_closeByStateCTrack P K ℓ Dh encPt encT decT idOf lam qep q δ post
+          (.inr Q) cont stTrR sC.base.honest trC ans s_R' sC' s_fig8' fl' ec' winBefore' fun hhon =>
+          ih ans s_R' stTrR sC' trC s_fig8' fl' ec' winBefore' epExp'
+            ⟨hcx', hinv.htr, hinv.hhw.trans (congrArg honestWiresOf hhon.symm)⟩)
 
 end CorrStep
 
@@ -832,12 +611,30 @@ theorem simInvCXTrack_run_closeByStateCTrack {α : Type} (P : Params PQ (BitVec 
           · exact closeByStateCTrack_chall_step P K Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD
               hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q m₀ m₁ rc cont x₀ s_R stTrR
               sC trC s_fig8 ec winBefore epExp hinv hcC ih'
-          · exact closeByStateCTrack_deliver_step P K Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD
-              hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q w cont x₀ s_R stTrR sC trC
-              s_fig8 ec winBefore epExp hinv hcC ih'
-          · exact closeByStateCTrack_inject_step P K Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD
-              hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q w cont x₀ s_R stTrR sC trC
-              s_fig8 ec winBefore epExp hinv hcC ih'
+          · exact closeByStateCTrack_deliver_of_closeByStateCK P K ℓ Dh encPt encT decT idOf lam
+              qep q δ post Q w cont s_R stTrR sC trC s_fig8 false ec winBefore
+              (closeByStateCK_deliver_step P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt
+                hinj hdum hz hid lam qep q r hS hq32 δ hδ hr Q w _ x₀ s_R sC s_fig8 ec
+                winBefore epExp hinv.hcx fun ans s_R' sC' s_fig8' fl' ec' winBefore' epExp' hcx' =>
+                  closeByPostK_track_deliver_of_closeByStateCTrack P K ℓ Dh encPt encT decT idOf
+                    lam qep q δ post Q w cont stTrR sC.base.honest trC ans s_R' sC' s_fig8' fl'
+                    ec' winBefore' fun hhon =>
+                    ih' ans s_R' (stepDeliverTrR P.C.F K stTrR Q w ans) sC'
+                      (stepDeliverTrC P.C.F K sC.base.honest trC Q w ans) s_fig8' fl' ec'
+                      winBefore' epExp'
+                      (simInvCXTrack_of_deliver_step P K Inv ℓ Dh encPt encT idOf lam qep q r
+                        (r - 1) x₀ Q w ans s_R s_R' stTrR sC sC' trC s_fig8 s_fig8' ec ec'
+                        winBefore winBefore' epExp epExp' hinv hcx' hhon))
+          · exact closeByStateCTrack_inject_of_closeByStateCK P K ℓ Dh encPt encT decT idOf lam
+              qep q δ post Q w cont s_R stTrR sC trC s_fig8 false ec winBefore
+              (closeByStateCK_inject_step P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt
+                hinj hdum hz hid lam qep q r hS hq32 δ hδ hr Q w _ x₀ s_R sC s_fig8 ec
+                winBefore epExp hinv.hcx fun ans s_R' sC' s_fig8' fl' ec' winBefore' epExp' hcx' =>
+                  closeByPostK_track_noTr_of_closeByStateCTrack P K ℓ Dh encPt encT decT idOf lam
+                    qep q δ post (.inl (.inr (Q, w))) cont stTrR sC.base.honest trC ans s_R' sC'
+                    s_fig8' fl' ec' winBefore' fun hhon =>
+                    ih' ans s_R' stTrR sC' trC s_fig8' fl' ec' winBefore' epExp'
+                      ⟨hcx', hinv.htr, hinv.hhw.trans (congrArg honestWiresOf hhon.symm)⟩)
           · exact closeByStateCTrack_corr_step P K Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD
               hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q cont x₀ s_R stTrR sC trC
               s_fig8 ec winBefore epExp hinv ih'

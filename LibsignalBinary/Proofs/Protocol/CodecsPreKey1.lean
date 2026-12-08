@@ -14,6 +14,7 @@ public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.LibsignalSignalMessage
 public import LibsignalBinary.Specifications.RecordCodecs.Proto
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsWire -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CoreCurve -- proof-setup: allow-public-import
@@ -35,12 +36,12 @@ namespace LibsignalBinary.Proofs.Protocol.CodecsPreKey1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac MachineRegs StackBelow SepProp SepPersistent
+open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs StackBelow SepProp SepPersistent
   Entails Reaches CodeAtomLoaded regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   ptsTo_nil ptsTo_append ptsToUninit_add ptsTo_uninit_of_full
   sepExists_intro sepExists_mono sepConj_assoc sepConj_mono
   pure_sepConj_intro_left pure_sepConj_elim_left bupd_intro bupd_frame_r)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (SignalProtocolError PublicKey KeyPair djbType)
 open CryptoVerification.RecordCodecs (PreKeyRecord)
@@ -48,8 +49,9 @@ open LibsignalBinary.Generated.Protocol (
   rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord8key_pairAtom
 )
 open LibsignalBinary.Proofs.Protocol.Placement (
-  ProtocolPlacementCore ProtocolCoreCtx ProtocolCodecsCtx maxLogLevelFilterSym
+  ProtocolPlacementCore ProtocolCoreCtx maxLogLevelFilterSym
 )
+open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (ProtocolCodecsCoreNoTryFromCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
   vecNoneNicheWord speTagBaseWord isSpeCopyTag RustVecU8Own KeyPairAt PublicKeyAt PrivateKeyAt
   PreKeyRecordOwn SpeMatchesModel SignalProtocolErrorValOwn SignalProtocolErrorOwn
@@ -110,17 +112,7 @@ attribute [local simp] curveKeyPairFromPubPrivSpec_frameX16 curveKeyPairFromPubP
     CurveKeyPairSerdeResultOwn block sretPtr .full (curveKeyPairDecode pubBs privBs) ∗
     PreKeyRecordOwn block recPtr dqRec pubBs privBs preKeyId
 
-@[simp] theorem preKeyRecordKeyPairSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (sretPtr recPtr : BitVec 64) (dq : Dfrac) (pubBs privBs : List (BitVec 8))
-    (id : BitVec 32) (sn : Nat) :
-    (preKeyRecordKeyPairSpec block sretPtr recPtr dq pubBs privBs id sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem preKeyRecordKeyPairSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (sretPtr recPtr : BitVec 64) (dq : Dfrac) (pubBs privBs : List (BitVec 8))
-    (id : BitVec 32) (sn : Nat) :
-    (preKeyRecordKeyPairSpec block sretPtr recPtr dq pubBs privBs id sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames preKeyRecordKeyPairSpec
 
 /-- `PreKeyRecord::deserialize(sretPtr @ x8 : 56 B, slicePtr @ x0, sliceLen @ x1)`
 (budget-parameterized `(physNeed, slotsNeed, stackNeed)` contract synced with `Cli.StoresSpecs`). -/
@@ -139,17 +131,7 @@ attribute [local simp] curveKeyPairFromPubPrivSpec_frameX16 curveKeyPairFromPubP
       PreKeyRecordResultOwn m.Block sretPtr (PreKeyRecord.deserialize bs) ∗
       ptsTo slicePtr dqSlice bs ∗ m.Heap pa sa
 
-@[simp] theorem preKeyRecordDeserializeSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (preKeyRecordDeserializeSpec m sretPtr slicePtr dq bs pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem preKeyRecordDeserializeSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (preKeyRecordDeserializeSpec m sretPtr slicePtr dq bs pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames preKeyRecordDeserializeSpec
 
 /-! ## 2. `P049` `PreKeyRecord::key_pair` (`preKeyRecordKeyPairSym`, `75i`) -/
 
@@ -173,18 +155,18 @@ private theorem trunc32_zext64 (w : BitVec 32) : BitVec.truncate 32 (BitVec.zero
 private theorem trunc16_zext64 (w : BitVec 16) : BitVec.truncate 16 (BitVec.zeroExtend 64 w) = w := by bv_omega
 private theorem le16_w16 (b0 b1 : BitVec 8) (rest : List (BitVec 8)) :
     Arm64.leBytes16 (Arm64.word16OfBytesLE (b0 :: b1 :: rest) 0) = [b0, b1] :=
-  Carbon.Pure.leBytes16_word16OfBytesLE (xs := b0 :: b1 :: rest) (off := 0) (by simp)
+  AtomSep.Pure.leBytes16_word16OfBytesLE (xs := b0 :: b1 :: rest) (off := 0) (by simp)
 private theorem le32_w32 (b0 b1 b2 b3 : BitVec 8) (rest : List (BitVec 8)) :
     Arm64.leBytes32 (Arm64.word32OfBytesLE (b0 :: b1 :: b2 :: b3 :: rest) 0) = [b0, b1, b2, b3] :=
-  Carbon.Pure.leBytes32_word32OfBytesLE (xs := b0 :: b1 :: b2 :: b3 :: rest) (off := 0) (by simp)
+  AtomSep.Pure.leBytes32_word32OfBytesLE (xs := b0 :: b1 :: b2 :: b3 :: rest) (off := 0) (by simp)
 private theorem le64_w64 (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) (rest : List (BitVec 8)) :
     Arm64.leBytes64 (Arm64.word64OfBytesLE (b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: rest) 0) =
       [b0, b1, b2, b3, b4, b5, b6, b7] :=
-  Carbon.Pure.leBytes64_word64OfBytesLE (xs := b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: rest) (off := 0) (by simp)
+  AtomSep.Pure.leBytes64_word64OfBytesLE (xs := b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: rest) (off := 0) (by simp)
 private theorem le128_w128 (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 : BitVec 8) (rest : List (BitVec 8)) :
     Arm64.leBytes128 (Arm64.word128OfBytesLE (b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: b8 :: b9 :: b10 :: b11 :: b12 :: b13 :: b14 :: b15 :: rest) 0) =
       [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15] :=
-  Carbon.Pure.leBytes128_word128OfBytesLE
+  AtomSep.Pure.leBytes128_word128OfBytesLE
     (xs := b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: b8 :: b9 :: b10 :: b11 :: b12 :: b13 :: b14 :: b15 :: rest) (off := 0) (by simp)
 private theorem w32_off4 (a0 a1 a2 a3 : BitVec 8) (rest : List (BitVec 8)) :
     Arm64.word32OfBytesLE (a0 :: a1 :: a2 :: a3 :: rest) 4 = Arm64.word32OfBytesLE rest 0 := rfl
@@ -196,15 +178,15 @@ private theorem w128_off16 (a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a1
 private theorem len_leBytes64 (w : BitVec 64) : (Arm64.leBytes64 w).length = 8 := rfl
 
 local macro "norm_slice" : tactic => `(tactic|
-  (try conv in (ptsTo _ .full (Carbon.Pure.writeSlice _ _ _)) =>
+  (try conv in (ptsTo _ .full (AtomSep.Pure.writeSlice _ _ _)) =>
     arg 3
     (conv =>
       arg 3
-      dsimp only [Carbon.Pure.readSlice, List.drop, List.take]
+      dsimp only [AtomSep.Pure.readSlice, List.drop, List.take]
       (try simp only [trunc8_zero, trunc32_zext64, trunc16_zext64, zext64_trunc8,
         w32_off4, w64_off8, w128_off16, le16_w16, le32_w32, le64_w64, le128_w128,
         List.cons_append, List.nil_append]))
-    dsimp only [Carbon.Pure.writeSlice, List.length_cons, List.length_nil, List.drop, List.take,
+    dsimp only [AtomSep.Pure.writeSlice, List.length_cons, List.length_nil, List.drop, List.take,
       List.cons_append, List.nil_append]))
 
 private theorem list_len8_expand {bs : List (BitVec 8)} (h : bs.length = 8) :
@@ -379,14 +361,14 @@ private theorem pre_key_record_key_pair_ok_case {onExit : ProcessOutcome → Pro
     (sretPtr recPtr : BitVec 64) (dqRec : Dfrac) (pubBs privBs : List (BitVec 8)) (preKeyId : BitVec 32)
     (kp : KeyPair) (hdec : curveKeyPairDecode pubBs privBs = .ok kp)
     (hpl : ProtocolPlacementCore pl) (hcore : ctx ⊢ ProtocolCoreCtx pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl) (hlog : ctx ⊢ MaxLogOffCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl) (hlog : ctx ⊢ MaxLogOffCtx pl)
     (hlog_align : (pl.symAddr maxLogLevelFilterSym).toNat % 8 = 0)
     (hlog_bnd : (pl.symAddr maxLogLevelFilterSym).toNat + 8 ≤ 2 ^ 64) :
     AbiCallOk onExit
       (pl.atomAddr rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord8key_pairAtom.id)
       ctx (preKeyRecordKeyPairSpec block sretPtr recPtr dqRec pubBs privBs preKeyId 304) := by
   have hcode : ctx ⊢ CodeAtomLoaded rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord8key_pairAtom pl :=
-    Entails.trans hcodecs (by unfold ProtocolCodecsCtx; sep_cancel)
+    Entails.trans hcodecs (by unfold ProtocolCodecsCoreNoTryFromCtx; sep_cancel)
   have v24 := hpl.no_veneers rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord8key_pairAtom.id 0x24
   apply AbiCallOk.of_exact_stack; intro rb _hsp
   dsimp only [preKeyRecordKeyPairSpec, PreKeyRecordOwn]
@@ -514,7 +496,7 @@ theorem pre_key_record_key_pair_atom_ok {onExit : ProcessOutcome → Prop} {pl :
     {ctx : SepProp} [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp)
     (sretPtr recPtr : BitVec 64) (dqRec : Dfrac) (pubBs privBs : List (BitVec 8)) (preKeyId : BitVec 32)
     (hpl : ProtocolPlacementCore pl) (hcore : ctx ⊢ ProtocolCoreCtx pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl) (hlog : ctx ⊢ MaxLogOffCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl) (hlog : ctx ⊢ MaxLogOffCtx pl)
     (hlog_align : (pl.symAddr maxLogLevelFilterSym).toNat % 8 = 0 := by decide)
     (hlog_bnd : (pl.symAddr maxLogLevelFilterSym).toNat + 8 ≤ 2 ^ 64 := by decide) :
     AbiCallOk onExit
@@ -525,7 +507,7 @@ theorem pre_key_record_key_pair_atom_ok {onExit : ProcessOutcome → Prop} {pl :
     exact pre_key_record_key_pair_ok_case block sretPtr recPtr dqRec pubBs privBs preKeyId kp hdec
       hpl hcore hcodecs hlog hlog_align hlog_bnd
   have hcode : ctx ⊢ CodeAtomLoaded rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord8key_pairAtom pl :=
-    Entails.trans hcodecs (by unfold ProtocolCodecsCtx; sep_cancel)
+    Entails.trans hcodecs (by unfold ProtocolCodecsCoreNoTryFromCtx; sep_cancel)
   have v24 := hpl.no_veneers rNvMs_NtNtCsaH01afIOROt_18libsignal_protocol5state6prekeyNtB4_12PreKeyRecord8key_pairAtom.id 0x24
   apply AbiCallOk.of_exact_stack; intro rb _hsp
   dsimp only [preKeyRecordKeyPairSpec]
@@ -664,7 +646,7 @@ theorem pre_key_record_key_pair_sym_ok {onExit : ProcessOutcome → Prop} {pl : 
     {ctx : SepProp} [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp)
     (sretPtr recPtr : BitVec 64) (dqRec : Dfrac) (pubBs privBs : List (BitVec 8)) (preKeyId : BitVec 32)
     (hpl : ProtocolPlacementCore pl) (hcore : ctx ⊢ ProtocolCoreCtx pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl) (hlog : ctx ⊢ MaxLogOffCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl) (hlog : ctx ⊢ MaxLogOffCtx pl)
     (hlog_align : (pl.symAddr maxLogLevelFilterSym).toNat % 8 = 0 := by decide)
     (hlog_bnd : (pl.symAddr maxLogLevelFilterSym).toNat + 8 ≤ 2 ^ 64 := by decide) :
     AbiCallOk onExit (pl.symAddr preKeyRecordKeyPairSym) ctx

@@ -277,11 +277,11 @@ theorem int_emod_le_pred (a k : Int) (hk : (0 : Int) < k) : a.emod k ≤ k - 1 :
 /-! ## 3. Word-Level `BitVec` / `bv2nat` / `int2bv` Bridge Lemmas -/
 
 theorem bv_and_add_or {w : Nat} (x y : BitVec w) : (x &&& y) + (x ||| y) = x + y :=
-  Carbon.BV.and_add_or x y
+  AtomSep.BV.and_add_or x y
 
 theorem bv_or_add_and {w : Nat} (x y : BitVec w) : (x ||| y) + (x &&& y) = x + y := by
   rw [BitVec.add_comm]
-  exact Carbon.BV.and_add_or x y
+  exact AtomSep.BV.and_add_or x y
 
 theorem bv2nat_nonneg {w : Nat} (x : BitVec w) : (0 : Int) ≤ (x.toNat : Int) :=
   Int.natCast_nonneg x.toNat
@@ -458,7 +458,7 @@ theorem bv2nat_align_pow2 {w k : Nat} (x : BitVec w) (hk : k ≤ w) :
       apply BitVec.eq_of_toNat_eq
       rw [BitVec.toNat_and, BitVec.toNat_setWidth_of_le (Nat.le_succ w),
           BitVec.toNat_setWidth_of_le (Nat.le_succ w), hdm, BitVec.toNat_zero]
-    have hsum1 := Carbon.BV.toNat_or_eq_add_of_and_eq_zero hdisj1 (by
+    have hsum1 := AtomSep.BV.toNat_or_eq_add_of_and_eq_zero hdisj1 (by
       rw [BitVec.toNat_setWidth_of_le (Nat.le_succ w), BitVec.toNat_setWidth_of_le (Nat.le_succ w)]
       exact hsum_lt)
     rw [BitVec.toNat_or, BitVec.toNat_setWidth_of_le (Nat.le_succ w),
@@ -570,7 +570,7 @@ theorem bv_or_msb_lt {w : Nat} (x : BitVec w) (hw : 0 < w)
     by_cases heq : w - 1 = i
     · subst heq; simp [hbit_x]
     · simp [heq]
-  have hor := Carbon.BV.or_eq_add_of_and_eq_zero hand
+  have hor := AtomSep.BV.or_eq_add_of_and_eq_zero hand
   rw [hor, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hpow_lt]
   have hsum_lt : x.toNat + 2 ^ (w - 1) < 2 ^ w := by omega
   rw [Nat.mod_eq_of_lt hsum_lt]
@@ -609,7 +609,7 @@ theorem bv_or_pow2_bit0_zero {w : Nat} (x : BitVec w) (hw : 0 < w)
     cases i with
     | zero => simp [hbit]
     | succ n => simp [Nat.testBit_succ]
-  have hor := Carbon.BV.or_eq_add_of_and_eq_zero hand
+  have hor := AtomSep.BV.or_eq_add_of_and_eq_zero hand
   have h1lt : 1 < 2 ^ w := by
     have : 2 ^ 1 ≤ 2 ^ w := Nat.pow_le_pow_right (by omega) hw
     omega
@@ -655,7 +655,7 @@ theorem bv_or_pow2_zero {w k : Nat} (x : BitVec w) (hk : k < w)
     by_cases he : k = i
     · subst he; simp [hbit]
     · simp [he]
-  have hor := Carbon.BV.or_eq_add_of_and_eq_zero hand
+  have hor := AtomSep.BV.or_eq_add_of_and_eq_zero hand
   have hpk_lt : 2 ^ k < 2 ^ w := Nat.pow_lt_pow_right (by omega) hk
   have hxlt : x.toNat < 2 ^ w := x.isLt
   have hdiv_le : x.toNat / 2 ^ k + 2 ≤ 2 ^ (w - k) := by

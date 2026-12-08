@@ -49,11 +49,11 @@ namespace LibsignalBinary.Proofs.Cli.ExtDepsStoresSpqr
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac AbiSpec AbiCallOk Reaches StackBelow
   emp regsOwn ptsTo ptsToU8 ptsToU64 ptsToUninit
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open CryptoGames.AES256 (aes256Enc)
@@ -173,7 +173,13 @@ abbrev otrEncryptCoinsAtom :=
     (ptext : List (BitVec 8))
     (addrOwn : SepProp) (serializedAddrs : Option (List (BitVec 8)))
     (tape : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) : AbiSpec where
+    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
+    (otrEval : ShaCompress → MlKem → OutgoingTripleRatchet (List (BitVec 8)) →
+      List (BitVec 8) → Option (List (BitVec 8)) → List (BitVec 8) →
+      Except SignalProtocolError (SignalMessage × OutgoingTripleRatchet (List (BitVec 8))) :=
+      otrEncryptPure)
+    (otrSendPre : OutgoingTripleRatchet (List (BitVec 8)) → List (BitVec 8) →
+      Option (List (BitVec 8)) → List (BitVec 8) → Prop := fun _ _ _ _ => True) : AbiSpec where
   stackNeed := stackNeed
   pre := fun rb =>
     let padded := coinsTapePad tape
@@ -189,6 +195,7 @@ abbrev otrEncryptCoinsAtom :=
       otr.senderChainKey.index ≠ BitVec.allOnes 32 ∧
       sendTerminates otr.pqrState padded ∧
       sendPanicsB (spqrDeps F K) (spqrHkdfWith F) otr.pqrState padded = false ∧
+      otrSendPre otr ptext serializedAddrs padded ∧
       physNeed ≤ physAvail ∧ slotsNeed ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 120 ∗
     OutgoingTripleRatchetOwn block selfPtr .full otr ∗
@@ -202,9 +209,9 @@ abbrev otrEncryptCoinsAtom :=
     ∃ₛ physAfter slotsAfter : Nat, ∃ₛ aesSt : BitVec 8,
       ⌜physAvail - physNeed ≤ physAfter ∧ slotsAvail - slotsNeed ≤ slotsAfter ∧
         (aesSt = 0xff#8 ∨ aesSt = 1#8)⌝ ∗
-      (match otrEncryptPure F K otr ptext serializedAddrs padded with
+      (match otrEval F K otr ptext serializedAddrs padded with
        | .ok (sm, otr') =>
-         SignalMessageResultOwn block sretPtr .full (.ok (sm, serializedAddrs)) ∗
+         SignalMessageResultOwn block sretPtr .full (.ok (sm, sm.addresses)) ∗
          OutgoingTripleRatchetOwn block selfPtr .full otr'
        | .error err =>
          SignalMessageResultOwn block sretPtr .full (.error err) ∗
@@ -217,27 +224,7 @@ abbrev otrEncryptCoinsAtom :=
       SpqrOnceStorageInv pl ∗
       heap physAfter slotsAfter
 
-@[simp] theorem otrEncryptCoinsSpec_frameX16 (pl : LinkPlacement) (F : ShaCompress) (K : MlKem)
-    (pv : List (BitVec 8) → Prop) (st : List (BitVec 8) → List (BitVec 8) → Prop)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr selfPtr ptPtr localAddrOptPtr remoteAddrPtr nextPtr : BitVec 64)
-    (dqPt dqTape : Dfrac) (otr : OutgoingTripleRatchet (List (BitVec 8)))
-    (ptext : List (BitVec 8)) (addrOwn : SepProp) (serializedAddrs : Option (List (BitVec 8)))
-    (tape : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (otrEncryptCoinsSpec pl F K pv st heap block sretPtr selfPtr ptPtr localAddrOptPtr remoteAddrPtr
-      nextPtr dqPt dqTape otr ptext addrOwn serializedAddrs tape pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem otrEncryptCoinsSpec_frameX30 (pl : LinkPlacement) (F : ShaCompress) (K : MlKem)
-    (pv : List (BitVec 8) → Prop) (st : List (BitVec 8) → List (BitVec 8) → Prop)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr selfPtr ptPtr localAddrOptPtr remoteAddrPtr nextPtr : BitVec 64)
-    (dqPt dqTape : Dfrac) (otr : OutgoingTripleRatchet (List (BitVec 8)))
-    (ptext : List (BitVec 8)) (addrOwn : SepProp) (serializedAddrs : Option (List (BitVec 8)))
-    (tape : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (otrEncryptCoinsSpec pl F K pv st heap block sretPtr selfPtr ptPtr localAddrOptPtr remoteAddrPtr
-      nextPtr dqPt dqTape otr ptext addrOwn serializedAddrs tape pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames otrEncryptCoinsSpec
 
 /-! ## 2. Combined `CliStoresSpqrOps` & `CliExtStoresSpqr` Contract Bundle -/
 
@@ -278,19 +265,7 @@ abbrev otrEncryptCoinsAtom :=
       RustVecU8Own block strPtr .full fmtBytes ∗
       heap pa sa
 
-@[simp] theorem protocolAddressFmtSpec_frameX16 (pl : LinkPlacement)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (ap fp sp vp : BitVec 64) (dq : Dfrac) (nb : List (BitVec 8)) (dv : BitVec 32)
-    (pa sa pn sln sn : Nat) :
-    (protocolAddressFmtSpec pl heap block ap fp sp vp dq nb dv pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem protocolAddressFmtSpec_frameX30 (pl : LinkPlacement)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (ap fp sp vp : BitVec 64) (dq : Dfrac) (nb : List (BitVec 8)) (dv : BitVec 32)
-    (pa sa pn sln sn : Nat) :
-    (protocolAddressFmtSpec pl heap block ap fp sp vp dq nb dv pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames protocolAddressFmtSpec
 
 structure CliStoresSpqrOps where
   sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)
@@ -313,6 +288,13 @@ structure CliStoresSpqrOps where
   otrPhys : Nat → Nat
   otrSlots : Nat → Nat
   otrStack : Nat
+  otrEncryptEval : ShaCompress → MlKem → OutgoingTripleRatchet (List (BitVec 8)) →
+    List (BitVec 8) → Option (List (BitVec 8)) → List (BitVec 8) →
+    Except SignalProtocolError (SignalMessage × OutgoingTripleRatchet (List (BitVec 8))) :=
+    otrEncryptPure
+  otrSendPre : OutgoingTripleRatchet (List (BitVec 8)) → List (BitVec 8) →
+    Option (List (BitVec 8)) → List (BitVec 8) → Prop :=
+    fun _ _ _ _ => True
 
 structure CliExtStoresSpqr (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx] (m : MallocngIface onExit pl)
@@ -430,8 +412,9 @@ structure CliExtStoresSpqr (onExit : ProcessOutcome → Prop) (pl : LinkPlacemen
     AbiCallOk onExit (pl.atomAddr otrEncryptCoinsAtom.id) ctx
       (otrEncryptCoinsSpec pl F K sops.otrPqrValid sops.spqrSendTerminates m.Heap m.Block
         sr sfp ptp lap rap np dqp dqt otr pt ao sa_opt tape
-        pa sa (sops.otrPhys pt.length) (sops.otrSlots pt.length) sops.otrStack)
-  otr_encrypt_coins_stuck :
+        pa sa (sops.otrPhys pt.length) (sops.otrSlots pt.length) sops.otrStack
+        sops.otrEncryptEval sops.otrSendPre)
+  otr_encrypt_coins_stuck : pops.allowSampleNttExcuse →
     ∀ rb sr sfp ptp lap rap np dqp dqt otr pt ao tape pa sa cap,
       rb.sp.toNat % 16 = 0 → sops.otrStack ≤ cap →
       rb.x0 = sr → rb.x1 = sfp →
@@ -464,6 +447,7 @@ structure CliExtStoresSpqr (onExit : ProcessOutcome → Prop) (pl : LinkPlacemen
       (sendPanicsB (spqrDeps F K) (spqrHkdfWith F) otr.pqrState (coinsTapePad tape) = true ∨
         (((spqrV1 F K).send otr.pqrState (coinsTapePad tape)).isSome = true ∧
           otr.senderChainKey.index = BitVec.allOnes 32)) →
+      sops.otrSendPre otr pt sa_opt (coinsTapePad tape) →
       sops.otrPhys pt.length ≤ pa → sops.otrSlots pt.length ≤ sa →
       Reaches onExit (pl.atomAddr otrEncryptCoinsAtom.id)
         (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗

@@ -44,8 +44,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNttMid
 open Arm64 (leBytes32 leBytes64 leBytes128)
 open Arm64.Obj (pageOf)
 open Arm64.Process (ProcessOutcome)
-open Carbon (MachineRegs SepProp Reaches regsOwn ptsTo)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (MachineRegs SepProp Reaches regsOwn ptsTo)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Crypto (libcrux_ml_kem_cst16_off1b0Atom libcrux_ml_kem_cst16_off1c0Atom)
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Defs (
   encapsulate1SerializedAtom zetaAtom Encaps1LoadedCtx dup_ctx_roData vecSlotsFrom polySlots128)
@@ -66,7 +66,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNttBase (
   cst1b0Val cst1c0Val step_ldr_cst1b0 step_ldr_cst1c0 zetaQuad64 zetaPair32 ctx_zeta_d64 ctx_zeta_s32
   simdAdd8h_comm simdTwistedMontVec_eq tbl_cst1b0_eq tbl_cst1c0_eq zip1_2d_eq_pack zip2_2d_eq_pack
   ins64_1_0_eq_pack neonInvNttStage16_size invNttLayer2VecPair_eq_polyVec128 invNttLayer4VecPair_eq_polyVec128)
-local macro "frame_refl" : tactic => `(tactic| (sep_cancel; exact Carbon.Entails.refl _))
+local macro "frame_refl" : tactic => `(tactic| (sep_cancel; exact AtomSep.Entails.refl _))
 /-- Outer/loop-invariant registers preserved across `InvNTT` Layers 1 and 2 (`+0x6010 .. +0x60e8`). -/
 @[expose] def L1L2Preserved (rb rb' : MachineRegs) : Prop :=
   rb'.sp = rb.sp ∧ rb'.x0 = rb.x0 ∧ rb'.x1 = rb.x1 ∧ rb'.x2 = rb.x2 ∧ rb'.x4 = rb.x4 ∧ rb'.x5 = rb.x5 ∧
@@ -134,7 +134,7 @@ private theorem step_l1_setup {onExit : ProcessOutcome → Prop}
   have hdup : Encaps1LoadedCtx pl ∗ regsOwn rb ∗ R ⊢
       CodeAtomLoaded (subAtom 10 p4L1PreBytes) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x6010#64)) ∗
         regsOwn rb ∗ Encaps1LoadedCtx pl ∗ R :=
-    (Carbon.sepConj_mono (dup_ctx_roData (ctx_p4L1Pre pl)) (.refl _)).trans (by sep_perm)
+    (AtomSep.sepConj_mono (dup_ctx_roData (ctx_p4L1Pre pl)) (.refl _)).trans (by sep_perm)
   refine Reaches.mono_pre hdup ?_
   cases rb; rename_i simd_i; cases simd_i
   rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x6010#64 =
@@ -144,7 +144,7 @@ private theorem step_l1_setup {onExit : ProcessOutcome → Prop}
     pl.atomAddr encapsulate1SerializedAtom.id + 0x6018#64 by
       change (pl.atomAddr encapsulate1SerializedAtom.id + 0x6010#64) + 0x08#64 = _; rw [BitVec.add_assoc]; rfl]
   apply bind_regs2; intro rb1 hrb1
-  exact Reaches.mono_pre ((Carbon.sepConj_elim_right _ _).trans (by sep_perm))
+  exact Reaches.mono_pre ((AtomSep.sepConj_elim_right _ _).trans (by sep_perm))
     (hcont rb1 (by subst hrb1; dsimp only [L1L2Preserved]; (repeat refine ⟨rfl, ?_⟩); rfl) (by subst hrb1; rfl) (by subst hrb1; rfl))
 
 private theorem step_ldr_zeta_d64 {onExit : ProcessOutcome → Prop}
@@ -160,8 +160,8 @@ private theorem step_ldr_zeta_d64 {onExit : ProcessOutcome → Prop}
     have hctx : Encaps1LoadedCtx pl ⊢ Encaps1LoadedCtx pl ∗
         CodeAtomLoaded (subAtom 10 p4L1PreBytes) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x6010#64)) ∗
         ptsTo (pl.atomAddr zetaAtom.id + BitVec.ofNat 64 (248 - 8 * m)) .discarded (leBytes64 (zetaQuad64 m)) :=
-      (dup_ctx_roData (ctx_p4L1Pre pl)).trans <| (Carbon.sepConj_mono (dup_ctx_roData (ctx_zeta_d64 pl hm)) (.refl _)).trans (by sep_perm)
-    exact (Carbon.sepConj_mono hctx (.refl _)).trans (by sep_perm)
+      (dup_ctx_roData (ctx_p4L1Pre pl)).trans <| (AtomSep.sepConj_mono (dup_ctx_roData (ctx_zeta_d64 pl hm)) (.refl _)).trans (by sep_perm)
+    exact (AtomSep.sepConj_mono hctx (.refl _)).trans (by sep_perm)
   refine Reaches.mono_pre hdup ?_
   cases rb; rename_i simd_i; cases simd_i; dsimp only at hx26 hx15; subst hx26 hx15
   rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x6018#64 =
@@ -196,7 +196,7 @@ private theorem step_l1_body {onExit : ProcessOutcome → Prop}
       CodeAtomLoaded (subAtom 11 p4L1BodyBytes) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x6020#64)) ∗
         regsOwn rb ∗ ptsTo (slotAddr + 0#64) .full (leBytes128 vLo) ∗
         ptsTo (slotAddr + 16#64) .full (leBytes128 vHi) ∗ Encaps1LoadedCtx pl ∗ R :=
-    (Carbon.sepConj_mono (dup_ctx_roData (ctx_p4L1Body pl)) (.refl _)).trans (by sep_perm)
+    (AtomSep.sepConj_mono (dup_ctx_roData (ctx_p4L1Body pl)) (.refl _)).trans (by sep_perm)
   refine Reaches.mono_pre hdup ?_
   cases rb; rename_i simd_i; cases simd_i
   dsimp only at hx1 hx10 hx15 hv1 hv3 hv11 hv16 hv18 hv23; subst hx1 hx10 hx15 hv1 hv3 hv11 hv16 hv18 hv23
@@ -216,7 +216,7 @@ private theorem step_l1_body {onExit : ProcessOutcome → Prop}
         pl.atomAddr encapsulate1SerializedAtom.id + 0x6018#64 by
           change (pl.atomAddr encapsulate1SerializedAtom.id + 0x6020#64) - 0x08#64 = _; rw [BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl]
       apply bind_regs2; intro rb1 hrb1
-      exact Reaches.mono_pre ((Carbon.sepConj_elim_right _ _).trans (by sep_perm))
+      exact Reaches.mono_pre ((AtomSep.sepConj_elim_right _ _).trans (by sep_perm))
         (hcont rb1 (by subst hrb1; dsimp only [L1L2Preserved]; (repeat refine ⟨rfl, ?_⟩); rfl) (by subst hrb1; exact hx10_add) (by subst hrb1; exact hx15_sub) (by subst hrb1; rfl))
   · by_cases hm15 : m = 15
     · subst hm15; simp only [↓reduceIte] at hcont
@@ -224,7 +224,7 @@ private theorem step_l1_body {onExit : ProcessOutcome → Prop}
         pl.atomAddr encapsulate1SerializedAtom.id + 0x6084#64 by
           change (pl.atomAddr encapsulate1SerializedAtom.id + 0x6020#64) + 0x64#64 = _; rw [BitVec.add_assoc]; rfl]
       apply bind_regs2; intro rb1 hrb1
-      exact Reaches.mono_pre ((Carbon.sepConj_elim_right _ _).trans (by sep_perm))
+      exact Reaches.mono_pre ((AtomSep.sepConj_elim_right _ _).trans (by sep_perm))
         (hcont rb1 (by subst hrb1; dsimp only [L1L2Preserved]; (repeat refine ⟨rfl, ?_⟩); rfl) (by subst hrb1; exact hx10_add) (by subst hrb1; exact hx15_sub) (by subst hrb1; rfl))
     · exfalso; rw [hx15_sub, l1_b_ne_lt15 hm hm15] at hbr; cases hbr
 
@@ -294,7 +294,7 @@ private theorem step_l2_setup {onExit : ProcessOutcome → Prop}
   have hdup : Encaps1LoadedCtx pl ∗ regsOwn rb ∗ R ⊢
       CodeAtomLoaded (subAtom 11 p4L1BodyBytes) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x6020#64)) ∗
         regsOwn rb ∗ Encaps1LoadedCtx pl ∗ R :=
-    (Carbon.sepConj_mono (dup_ctx_roData (ctx_p4L1Body pl)) (.refl _)).trans (by sep_perm)
+    (AtomSep.sepConj_mono (dup_ctx_roData (ctx_p4L1Body pl)) (.refl _)).trans (by sep_perm)
   refine Reaches.mono_pre hdup ?_
   cases rb; rename_i simd_i; cases simd_i
   rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x6084#64 =
@@ -305,7 +305,7 @@ private theorem step_l2_setup {onExit : ProcessOutcome → Prop}
     pl.atomAddr encapsulate1SerializedAtom.id + 0x608c#64 by
       change (pl.atomAddr encapsulate1SerializedAtom.id + 0x6020#64) + 0x6c#64 = _; rw [BitVec.add_assoc]; rfl]
   apply bind_regs2; intro rb1 hrb1
-  exact Reaches.mono_pre ((Carbon.sepConj_elim_right _ _).trans (by sep_perm))
+  exact Reaches.mono_pre ((AtomSep.sepConj_elim_right _ _).trans (by sep_perm))
     (hcont rb1 (by subst hrb1; dsimp only [L1L2Preserved]; (repeat refine ⟨rfl, ?_⟩); rfl) (by subst hrb1; rfl) (by subst hrb1; rfl) (by subst hrb1; rfl))
 
 private theorem step_ldr_zeta_s32 {onExit : ProcessOutcome → Prop}
@@ -321,8 +321,8 @@ private theorem step_ldr_zeta_s32 {onExit : ProcessOutcome → Prop}
     have hctx : Encaps1LoadedCtx pl ⊢ Encaps1LoadedCtx pl ∗
         CodeAtomLoaded (subAtom 11 p4L1BodyBytes) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x6020#64)) ∗
         ptsTo (pl.atomAddr zetaAtom.id + BitVec.ofNat 64 (124 - 4 * m)) .discarded (leBytes32 (zetaPair32 m)) :=
-      (dup_ctx_roData (ctx_p4L1Body pl)).trans <| (Carbon.sepConj_mono (dup_ctx_roData (ctx_zeta_s32 pl hm)) (.refl _)).trans (by sep_perm)
-    exact (Carbon.sepConj_mono hctx (.refl _)).trans (by sep_perm)
+      (dup_ctx_roData (ctx_p4L1Body pl)).trans <| (AtomSep.sepConj_mono (dup_ctx_roData (ctx_zeta_s32 pl hm)) (.refl _)).trans (by sep_perm)
+    exact (AtomSep.sepConj_mono hctx (.refl _)).trans (by sep_perm)
   refine Reaches.mono_pre hdup ?_
   cases rb; rename_i simd_i; cases simd_i; dsimp only at hx26 hx15; subst hx26 hx15
   rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x608c#64 =
@@ -355,7 +355,7 @@ private theorem step_l2_body {onExit : ProcessOutcome → Prop}
       CodeAtomLoaded (subAtom 12 p4L2BodyBytes) (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x6094#64)) ∗
         regsOwn rb ∗ ptsTo (slotAddr + 0#64) .full (leBytes128 vLo) ∗
         ptsTo (slotAddr + 16#64) .full (leBytes128 vHi) ∗ Encaps1LoadedCtx pl ∗ R :=
-    (Carbon.sepConj_mono (dup_ctx_roData (ctx_p4L2Body pl)) (.refl _)).trans (by sep_perm)
+    (AtomSep.sepConj_mono (dup_ctx_roData (ctx_p4L2Body pl)) (.refl _)).trans (by sep_perm)
   refine Reaches.mono_pre hdup ?_
   cases rb; rename_i simd_i; cases simd_i
   dsimp only at hx10 hx15 hv1 hv3 hv16 hv18; subst hx10 hx15 hv1 hv3 hv16 hv18
@@ -375,7 +375,7 @@ private theorem step_l2_body {onExit : ProcessOutcome → Prop}
         pl.atomAddr encapsulate1SerializedAtom.id + 0x608c#64 by
           change (pl.atomAddr encapsulate1SerializedAtom.id + 0x6094#64) - 0x08#64 = _; rw [BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl]
       apply bind_regs2; intro rb1 hrb1
-      exact Reaches.mono_pre ((Carbon.sepConj_elim_right _ _).trans (by sep_perm))
+      exact Reaches.mono_pre ((AtomSep.sepConj_elim_right _ _).trans (by sep_perm))
         (hcont rb1 (by subst hrb1; dsimp only [L1L2Preserved]; (repeat refine ⟨rfl, ?_⟩); rfl) (by subst hrb1; rfl) (by subst hrb1; exact hx10_add) (by subst hrb1; exact hx15_sub))
   · by_cases hm15 : m = 15
     · subst hm15; simp only [↓reduceIte] at hcont
@@ -383,7 +383,7 @@ private theorem step_l2_body {onExit : ProcessOutcome → Prop}
         pl.atomAddr encapsulate1SerializedAtom.id + 0x60e8#64 by
           change (pl.atomAddr encapsulate1SerializedAtom.id + 0x6094#64) + 0x54#64 = _; rw [BitVec.add_assoc]; rfl]
       apply bind_regs2; intro rb1 hrb1
-      exact Reaches.mono_pre ((Carbon.sepConj_elim_right _ _).trans (by sep_perm))
+      exact Reaches.mono_pre ((AtomSep.sepConj_elim_right _ _).trans (by sep_perm))
         (hcont rb1 (by subst hrb1; dsimp only [L1L2Preserved]; (repeat refine ⟨rfl, ?_⟩); rfl) (by subst hrb1; rfl) (by subst hrb1; exact hx10_add) (by subst hrb1; exact hx15_sub))
     · exfalso; rw [hx15_sub, l2_b_ne_lt15 hm hm15] at hbr; cases hbr
 

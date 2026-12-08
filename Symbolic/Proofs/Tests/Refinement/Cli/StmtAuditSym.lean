@@ -187,8 +187,7 @@ theorem cliNextCall_testRecvPreKeyCall :
   · simpa [hdirs] using filesBounded_of_cliFilePaths bobInitFiles_fp bobInitFiles_bounded
   · rw [parsePreKeyWire_auditPreKeyBytes] at hq; cases hq
 
-theorem cliNextCall_recv_prekey_satisfiable :
-    ∃ c : CliCall, (∃ peer, c.cmd = .recv peer) ∧ CanonicalPreKey c.stdin ∧
+theorem cliNextCall_recv_prekey_satisfiable : ∃ c : CliCall, (∃ peer, c.cmd = .recv peer) ∧ CanonicalPreKey c.stdin ∧
       ValidCall cliWitnessInterp testRecords (CliTurn.init (initDirs cliWitnessInterp testRecords)) c :=
   ⟨testRecvPreKeyCall, ⟨_, rfl⟩, canonicalPreKey_auditPreKeyBytes, cliNextCall_testRecvPreKeyCall⟩
 
@@ -205,16 +204,14 @@ private theorem cliNextCall_init_of_alice_dirs {t : CliTurn} (hbob : t.bobOff = 
       (honestBundleDir_honestPublicBundle cliWitnessInterp_cryptoEquationsHold testRecords_wf)⟩
   rw [hd]; exact filesBounded_of_cliFilePaths hbase hbd
 
-theorem cliTraces_clear_satisfiable :
-    ¬ ValidCall cliWitnessInterp testRecords aliceSessionTurn testInitCall ∧
+theorem cliTraces_clear_satisfiable : ¬ ValidCall cliWitnessInterp testRecords aliceSessionTurn testInitCall ∧
     ∃ τ calls, calls ≠ [] ∧ CliTracesMoves (fun _ _ => True) cliWitnessInterp testRecords aliceSessionTurn τ calls := by
   refine ⟨fun hc => by have hm := hc.2.2.2.2; simp [testInitCall, aliceSessionTurn_records_alice] at hm, ?_⟩
   have hbase := commonFiles_alice_cliFilePath cliWitnessInterp testRecords
   let t1 := aliceSessionTurn.clearSession testRecords testRecords.alice
   have hd1 : t1.dirs testRecords.alice = filesOf (commonFiles cliWitnessInterp testRecords testRecords.alice) := by
     have hpeer : peerNameOf testRecords testRecords.alice = bobUuid := rfl
-    exact clearSession_filesOf_eq hbase aliceSessPath_fp
-      (fun x hx => by
+    exact clearSession_filesOf_eq hbase aliceSessPath_fp (fun x hx => by
         simp only [commonFiles, hpeer, List.mem_cons, List.not_mem_nil, or_false] at hx
         rcases hx with rfl | rfl | rfl | rfl <;> (dsimp only [aliceSessPath, sessionPathOf, peerOf, hpeer]; decide))
       (by simp [SamePath, aliceSessPath]) (initDirs cliWitnessInterp testRecords) [] false
@@ -256,20 +253,16 @@ theorem cliTraces_stop_aborted_and_none_satisfiable :
     ⟨_, _, CliTracesMoves.stop (leaks := []) (fun _ h => nomatch h) hnc hinp0 rfl (Or.inr rfl)⟩⟩
 
 /-- Live `CliTraces.stop` (`Statement.lean`) admits `some .aborted` and rejects `none` runs. -/
-theorem live_cliTraces_stop_aborted_only :
-    (∃ evs, evs ≠ [] ∧
-      DY.Libsignal.Composed.Refinement.Cli.CliTraces (fun _ o => o = some .aborted)
-        cliWitnessInterp testRecords
+theorem live_cliTraces_stop_aborted_only : (∃ evs, evs ≠ [] ∧
+      DY.Libsignal.Composed.Refinement.Cli.CliTraces (fun _ o => o = some .aborted) cliWitnessInterp testRecords
         (CliTurn.init (initDirs cliWitnessInterp testRecords)) evs) ∧
-    (∀ t evs,
-      DY.Libsignal.Composed.Refinement.Cli.CliTraces (fun _ o => o = none)
+    (∀ t evs, DY.Libsignal.Composed.Refinement.Cli.CliTraces (fun _ o => o = none)
         cliWitnessInterp testRecords t evs →
       ∀ ev, DY.Libsignal.HwEvents.CliEvent.run ev ∉ evs) := by
   refine ⟨?_, ?_⟩
   · have hbase := commonFiles_alice_cliFilePath cliWitnessInterp testRecords
     let t0 := CliTurn.init (initDirs cliWitnessInterp testRecords)
-    have hd0 : t0.dirs testRecords.alice =
-        filesOf (commonFiles cliWitnessInterp testRecords testRecords.alice) := by
+    have hd0 : t0.dirs testRecords.alice = filesOf (commonFiles cliWitnessInterp testRecords testRecords.alice) := by
       simp [t0, CliTurn.init, initDirs]
     let inp0 : Inputs :=
       { argv := testInitCall.cmd.argv, dirs := partyDirs ++ [bundleDir]
@@ -310,18 +303,14 @@ theorem not_filesVisible_slash_or_dotdot :
 where `testSendCall` becomes valid (`t1 ≠ t0`) and session deletion restores `init` (`t2 ≠ t1`). -/
 theorem cliReachable_step_and_clear_satisfiable :
     let t0 := CliTurn.init (initDirs cliWitnessInterp testRecords)
-    let Rel : Inputs → Option Outcome → Prop :=
-      fun _ o => o = some (.exited 0 [] (filesOf aliceSessFiles))
-    ∃ t1 t2 : CliTurn,
-      t1 ≠ t0 ∧ t2 ≠ t1 ∧
-      CliReachable Rel cliWitnessInterp testRecords t0 t1 ∧
+    let Rel : Inputs → Option Outcome → Prop := fun _ o => o = some (.exited 0 [] (filesOf aliceSessFiles))
+    ∃ t1 t2 : CliTurn, t1 ≠ t0 ∧ t2 ≠ t1 ∧ CliReachable Rel cliWitnessInterp testRecords t0 t1 ∧
       ValidCall cliWitnessInterp testRecords t1 testSendCall ∧
       CliReachable Rel cliWitnessInterp testRecords t0 t2 ∧
       t2.records testRecords testRecords.alice = none := by
   intro t0 Rel
   have hbase := commonFiles_alice_cliFilePath cliWitnessInterp testRecords
-  have hd0 : t0.dirs testRecords.alice =
-      filesOf (commonFiles cliWitnessInterp testRecords testRecords.alice) := by
+  have hd0 : t0.dirs testRecords.alice = filesOf (commonFiles cliWitnessInterp testRecords testRecords.alice) := by
     simp [t0, CliTurn.init, initDirs]
   let inp0 : Inputs :=
     { argv := testInitCall.cmd.argv, dirs := partyDirs ++ [bundleDir]
@@ -336,8 +325,7 @@ theorem cliReachable_step_and_clear_satisfiable :
       (by dsimp only [testInitCall]; rw [List.length_replicate]; decide)
   have hnc0 := cliNextCall_init_of_alice_dirs (t := t0) rfl hd0
   let t1 := t0.after testRecords testInitCall 0 [] (filesOf aliceSessFiles)
-  have hr1 : CliReachable Rel cliWitnessInterp testRecords t0 t1 :=
-    CliReachable.step CliReachable.init hnc0 hinp0 rfl
+  have hr1 : CliReachable Rel cliWitnessInterp testRecords t0 t1 := CliReachable.step CliReachable.init hnc0 hinp0 rfl
   have hrec1 : t1.records testRecords testRecords.alice = some auditSessionBytes := by
     have hsp := (scrub_preserves_party_files (filesOf aliceSessFiles) testRecords testRecords.alice).2.2.2
     have hrec_a := aliceSessionTurn_records_alice
@@ -370,8 +358,7 @@ theorem cliReachable_step_and_clear_satisfiable :
     exact ⟨List.length_replicate, (by decide), hfb1, (by simp [hbob1]),
       Or.inl rfl, rfl, rfl, hsent1, (by rw [hrec1]; simp)⟩
   let t2 := t1.clearSession testRecords testRecords.alice
-  have hr2 : CliReachable Rel cliWitnessInterp testRecords t0 t2 :=
-    CliReachable.clear testRecords.alice hr1
+  have hr2 : CliReachable Rel cliWitnessInterp testRecords t0 t2 := CliReachable.clear testRecords.alice hr1
   have hrec2 : t2.records testRecords testRecords.alice = none := by
     have hdel := (clearSession_deletes_session_and_alias t1 testRecords testRecords.alice).1
     simp [CliTurn.records, t2, hdel]
@@ -442,18 +429,15 @@ theorem not_callsFit_wrong_intermediate_ok (p q : Participant) :
 theorem hooksAgree_cliWitness :
     ExternContractsHoldCli cliWitnessInterp ∧ HooksMatchInterpretation cliWitnessInterp cliWitnessHooks :=
   ⟨cliWitnessInterp_contracts, cliWitnessHooks_agree⟩
-theorem not_hooksAgree_flipped_pubKey :
-    ¬ HooksMatchInterpretation cliWitnessInterp
+theorem not_hooksAgree_flipped_pubKey : ¬ HooksMatchInterpretation cliWitnessInterp
       { cliWitnessHooks with C := { cliWitnessHooks.C with pubKey := fun _ => List.Vector.replicate 32 0#8 } } := by
   intro h; have h1 := h.2.2.2.2.1 (List.Vector.replicate 32 0#8)
   have h2 := cliWitnessHooks_agree.2.2.2.2.1 (List.Vector.replicate 32 0#8)
   rw [h1] at h2; dsimp only [cliWitnessHooks] at h2
-  have hne : (List.Vector.replicate 32 0#8).toList ≠
-      Symbolic.Proofs.Swarm.WIT.Pure.exampleAgreement
+  have hne : (List.Vector.replicate 32 0#8).toList ≠ Symbolic.Proofs.Swarm.WIT.Pure.exampleAgreement
         (List.Vector.replicate 32 0#8).toList Symbolic.Proofs.Swarm.WIT.Pure.exampleBasepoint := by decide
   injection h2 with heq; exact hne heq
-theorem not_hooksAgree_flipped_decaps :
-    ¬ HooksMatchInterpretation cliWitnessInterp
+theorem not_hooksAgree_flipped_decaps : ¬ HooksMatchInterpretation cliWitnessInterp
       { cliWitnessHooks with Q := { cliWitnessHooks.Q with decaps := fun _ _ => List.Vector.replicate 32 1#8 } } := by
   intro h
   have h1 := h.2.2.2.2.2.2 (List.Vector.replicate 3168 0#8) (List.Vector.replicate 1568 0#8)
@@ -479,8 +463,7 @@ private theorem exposures_kind_leak {tr tr' : ExecTrace} {v : VisEntry}
   · unfold pqExposureAt at hj; split at hj <;> cases hj <;> rfl
   · unfold trExposureAt at hj; split at hj <;> cases hj <;> rfl
 
-private theorem runMoves_mem_vis_anchored :
-    ∀ {ms : List Move} {tr : ExecTrace} {v : VisEntry},
+private theorem runMoves_mem_vis_anchored : ∀ {ms : List Move} {tr : ExecTrace} {v : VisEntry},
       MovesAnchored ms tr → v ∈ (runMoves ms tr).2 →
       ∃ (m : Move) (tr0 : ExecTrace), m.LogsSessionCompletion tr0 ∧ v ∈ m.vis tr0 ∧ ∀ u ∈ m.vis tr0, u ∈ (runMoves ms tr).2
   | [], _, _, _, hv => by cases hv
@@ -559,8 +542,7 @@ private theorem move_accept_has_recv {m : Move} {tr : ExecTrace} {v : VisEntry}
     | .exposeSpqr .., _, hv | .exposeSkipped .., _, hv | .attackerSend .., _, hv => cases hv
   · exact absurd (hk.symm.trans (exposures_kind_leak hexp)) (by decide)
 
-private theorem forall2_mem {α β : Type} {R : α → β → Prop} :
-    ∀ {xs : List α} {ys : List β}, List.Forall₂ R xs ys →
+private theorem forall2_mem {α β : Type} {R : α → β → Prop} : ∀ {xs : List α} {ys : List β}, List.Forall₂ R xs ys →
       (∀ x ∈ xs, ∃ y ∈ ys, R x y) ∧ (∀ y ∈ ys, ∃ x ∈ xs, R x y)
   | _, _, .nil => ⟨(fun _ h => nomatch h), (fun _ h => nomatch h)⟩
   | _, _, .cons h hf => let ⟨hl, hr⟩ := forall2_mem hf

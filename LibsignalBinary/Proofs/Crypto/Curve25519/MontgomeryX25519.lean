@@ -40,13 +40,13 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.MontgomeryX25519
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac AbiCallOk Reaches Entails
   ptsTo ptsToUninit ptsToU128
   sepConj_mono_right sepExists_mono bupd_frame_l bupd_sepExists ptsTo_uninit_of_full
   step_atom_tail_jump26
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded RelocSite relocSiteAt)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded RelocSite relocSiteAt)
 open VerifiedLibraries.Common (
   EdPoint edBasepoint edSmul clampScalarBytes clampScalar
 )
@@ -142,10 +142,10 @@ private theorem ptsTo_32_split_u128 (ptr : BitVec 64) (dq : Dfrac) {bs : List (B
   have hbs : bs = (bs.drop 0).take 16 ++ (bs.drop 16).take 16 := by
     simp only [List.drop_zero]
     rw [List.take_of_length_le hdrop_len, List.take_append_drop]
-  have h0 := Carbon.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 0) (by omega)
-  have h16 := Carbon.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 16) (by omega)
+  have h0 := AtomSep.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 0) (by omega)
+  have h16 := AtomSep.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 16) (by omega)
   have hlen0 : ((bs.drop 0).take 16).length = 16 := by simp [hlen]
-  have happ := Carbon.ptsTo_append (addr := ptr) (dq := dq)
+  have happ := AtomSep.ptsTo_append (addr := ptr) (dq := dq)
     (bs1 := (bs.drop 0).take 16) (bs2 := (bs.drop 16).take 16) (by simp [hlen])
   rw [← hbs, hlen0, ← h0, ← h16] at happ
   exact happ
@@ -153,8 +153,8 @@ private theorem ptsTo_32_split_u128 (ptr : BitVec 64) (dq : Dfrac) {bs : List (B
 private theorem leBytes128_pair_of_len32 {bs : List (BitVec 8)} (hlen : bs.length = 32) :
     Arm64.leBytes128 (Arm64.word128OfBytesLE bs 0) ++
       Arm64.leBytes128 (Arm64.word128OfBytesLE bs 16) = bs := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-      Carbon.Pure.leBytes128_word128OfBytesLE (by omega)]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)]
   simp only [List.drop_zero]
   have hd : (bs.drop 16).length ≤ 16 := by simp [hlen]
   rw [List.take_of_length_le hd, List.take_append_drop]

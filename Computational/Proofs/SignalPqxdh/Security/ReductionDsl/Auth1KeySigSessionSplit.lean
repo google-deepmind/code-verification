@@ -676,7 +676,7 @@ private theorem fgRunSendAuthGdh_step (useDh1 : Bool) (targetIdx : ℕ) (S : Set
       gdh_step1; gdh_step1
       refine ddhStep_bind0 (gdhDdhStep_primQ _) fun spqrOpt _ => ?_
       cases spqrOpt with
-      | none => exact ddhStep_pure _ (sessListsPost_refl st)
+      | none => exact ddhStep_pure _ ⟨hpFg.1, hpFg.2, hpRt.1, hpRt.2⟩
       | some spqrT =>
         rcases spqrT with ⟨_, _, _⟩; dsimp only
         gdh_step1; gdh_step1
@@ -696,13 +696,13 @@ private theorem fgFinishRecvAuthGdh_step (S : Setup) (maxLen : ℕ) (k : Fin S.N
   gdh_step1; gdh_step1
   refine ddhStep_bind0 (gdhDdhStep_primQ _) fun spqr? _ => ?_
   cases spqr? with
-  | none => exact ddhStep_pure _ (sessListsPost_refl st)
+  | none => exact ddhStep_pure _ ⟨hpFg.1, hpFg.2, hpRt.1, hpRt.2⟩
   | some spqr =>
     rcases spqr with ⟨_, _⟩; dsimp only; unfold fgFinishRecvStep2AuthGdh
     gdh_step1
     refine ddhStep_bind0 (gdhDdhStep_primQ _) fun pt? _ => ?_
     cases pt? with
-    | none => exact ddhStep_pure _ (sessListsPost_refl st)
+    | none => exact ddhStep_pure _ ⟨hpFg.1, hpFg.2, hpRt.1, hpRt.2⟩
     | some _ =>
       dsimp only
       refine ddhStep_bind0 (gdhDdhStep_embedPrim _) fun senderPrincipal? _ => ?_

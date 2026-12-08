@@ -43,8 +43,8 @@ public section
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2a
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToUninit emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_left sepConj_mono_right sepExists_elim sepExists_intro sepExists_sepConj_left pure_sepConj_elim_left pure_sepConj_intro_left sepImp_intro ptsTo_append)
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
+open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToUninit emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_left sepConj_mono_right sepExists_elim sepExists_intro sepExists_sepConj_left pure_sepConj_elim_left pure_sepConj_intro_left sepImp_intro ptsTo_append)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open CryptoGames.LibsignalSession (ShaCompress PublicKey IdentityKey SignalProtocolError)
@@ -143,8 +143,8 @@ theorem mdpWin12c4Atom_ok : checkSubCodeAtom messageDecryptPrekeyClosureAtom mdp
 macro "exit_mdp2_to " c:term:max targetOff:term : tactic =>
   `(tactic| (apply exit_mdpSub $c $targetOff; on_goal 1 => (dsimp only [shiftAtomPl, shiftAtomAddr]; simp only [BEq.rfl, ↓reduceIte, BitVec.add_assoc, BitVec.reduceAdd]; try rfl)))
 theorem word32_append_left (w : BitVec 32) (rest : List (BitVec 8)) : word32OfBytesLE (leBytes32 w ++ rest) 0 = w := by
-  have h : leBytes32 (word32OfBytesLE (leBytes32 w ++ rest) 0) = leBytes32 w := by rw [Carbon.Pure.leBytes32_word32OfBytesLE (by simp), List.drop_zero, List.take_append_of_le_length (by simp), List.take_of_length_le (by simp)]
-  simpa only [Carbon.Pure.word32OfBytesLE_leBytes32] using congrArg (fun bs => word32OfBytesLE bs 0) h
+  have h : leBytes32 (word32OfBytesLE (leBytes32 w ++ rest) 0) = leBytes32 w := by rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by simp), List.drop_zero, List.take_append_of_le_length (by simp), List.take_of_length_le (by simp)]
+  simpa only [AtomSep.Pure.word32OfBytesLE_leBytes32] using congrArg (fun bs => word32OfBytesLE bs 0) h
 theorem pair32_word64_bytes (lo hi : BitVec 32) : let w := lo.zeroExtend 64 ||| (hi.zeroExtend 64 <<< 32); w.truncate 32 = lo ∧ (w >>> 32).truncate 32 = hi ∧ leBytes64 w = leBytes32 lo ++ leBytes32 hi := by
   dsimp only
   have hlo : (lo.zeroExtend 64 ||| (hi.zeroExtend 64 <<< 32)).truncate 32 = lo := by
@@ -196,7 +196,7 @@ theorem spe_copy_tail40_words (w0 w1 w2 w3 w4 : BitVec 64) : let t40 := leBytes6
   · rw [← @List.drop_drop _ 24 8, hd8, ← @List.drop_drop _ 16 8, hd8, ← @List.drop_drop _ 8 8, hd8, hd8]
     simpa only [List.append_nil] using word64_append_left w4 []
 theorem leBytes16_word16_exact {xs : List (BitVec 8)} (h : xs.length = 2) : leBytes16 (word16OfBytesLE xs 0) = xs := by
-  rw [Carbon.Pure.leBytes16_word16OfBytesLE (by omega)]; simp [h]
+  rw [AtomSep.Pure.leBytes16_word16OfBytesLE (by omega)]; simp [h]
 theorem split_ptsTo_word16 (p : BitVec 64) {bs : List (BitVec 8)} {n : Nat} (hlen : bs.length = 2 + n) (hbnd : 2 + n ≤ 2 ^ 64 := by decide) : ptsTo p .full bs = (ptsToU16 p .full (word16OfBytesLE bs 0) ∗ ptsTo (p + 2#64) .full (bs.drop 2)) := by
   have htake : bs = bs.take 2 ++ bs.drop 2 := (List.take_append_drop 2 bs).symm
   have htlen : (bs.take 2).length = 2 := by simp [hlen]
@@ -205,13 +205,13 @@ theorem split_ptsTo_word16 (p : BitVec 64) {bs : List (BitVec 8)} {n : Nat} (hle
   rw [ptsTo_append (by rw [htlen, hdlen]; exact hbnd), htlen]
   have hw : word16OfBytesLE (bs.take 2) 0 = word16OfBytesLE bs 0 := by
     have h1 := leBytes16_word16_exact htlen
-    have h2 : leBytes16 (word16OfBytesLE bs 0) = bs.take 2 := by rw [Carbon.Pure.leBytes16_word16OfBytesLE (by omega), List.drop_zero]
-    simpa [Carbon.Pure.word16OfBytesLE_leBytes16] using congrArg (fun l => word16OfBytesLE l 0) (h1.trans h2.symm)
+    have h2 : leBytes16 (word16OfBytesLE bs 0) = bs.take 2 := by rw [AtomSep.Pure.leBytes16_word16OfBytesLE (by omega), List.drop_zero]
+    simpa [AtomSep.Pure.word16OfBytesLE_leBytes16] using congrArg (fun l => word16OfBytesLE l 0) (h1.trans h2.symm)
   rw [show p + BitVec.ofNat 64 2 = p + 2#64 from rfl, ← leBytes16_word16_exact htlen, hw]; rfl
 theorem split_ptsTo_32_4_2_8_8_8_2 (p : BitVec 64) {bs : List (BitVec 8)} (hlen : bs.length = 32) : ptsTo p .full bs = (ptsToU32 p .full (word32OfBytesLE bs 0) ∗ ptsToU16 (p + 4#64) .full (word16OfBytesLE (bs.drop 4) 0) ∗ ptsToU64 (p + 6#64) .full (word64OfBytesLE (bs.drop 6) 0) ∗ ptsToU64 (p + 14#64) .full (word64OfBytesLE (bs.drop 14) 0) ∗ ptsToU64 (p + 22#64) .full (word64OfBytesLE (bs.drop 22) 0) ∗ ptsToU16 (p + 30#64) .full (word16OfBytesLE (bs.drop 30) 0)) := by
   rw [split_ptsTo_word32 p (n := 28) (by omega), split_ptsTo_word16 (p + 4#64) (n := 26) (by simp [hlen]), split_ptsTo_word64 ((p + 4#64) + 2#64) (n := 18) (by simp [hlen]), split_ptsTo_word64 (((p + 4#64) + 2#64) + 8#64) (n := 10) (by simp [hlen]), split_ptsTo_word64 ((((p + 4#64) + 2#64) + 8#64) + 8#64) (n := 2) (by simp [hlen]), split_ptsTo_word16 (((((p + 4#64) + 2#64) + 8#64) + 8#64) + 8#64) (n := 0) (by simp [hlen])]
   have hnil : List.drop 2 (List.drop 8 (List.drop 8 (List.drop 8 (List.drop 2 (List.drop 4 bs))))) = [] := by simp [hlen]
-  rw [hnil, Carbon.ptsTo_nil, sepConj_emp]
+  rw [hnil, AtomSep.ptsTo_nil, sepConj_emp]
   simp only [List.drop_drop, Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
 theorem reaches_forget_u32 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P R : SepProp} (addr : BitVec 64) (v : BitVec 32) {post : BitVec 64 → SepProp}
@@ -321,7 +321,7 @@ theorem mdp_err_str_12c4 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   sym_open_inv as ⟨tw0, vt16, hvt16⟩
   have htw0_sp := (ptsToU32_pair_u64 (spF + 1008#64) tw0).symm
   have hvt_sp : ptsTo ((spF + 1008#64) + 8#64) .full vt16 = (ptsToU64 (spF + 1016#64) .full (word64OfBytesLE vt16 0) ∗ ptsToU64 (spF + 1024#64) .full (word64OfBytesLE (vt16.drop 8) 0)) := by
-    rw [split_ptsTo_word64 ((spF + 1008#64) + 8#64) (n := 8) (by omega), split_ptsTo_word64 (((spF + 1008#64) + 8#64) + 8#64) (n := 0) (by simp [hvt16]), show List.drop 8 (List.drop 8 vt16) = [] by simp [hvt16], Carbon.ptsTo_nil, sepConj_emp]
+    rw [split_ptsTo_word64 ((spF + 1008#64) + 8#64) (n := 8) (by omega), split_ptsTo_word64 (((spF + 1008#64) + 8#64) + 8#64) (n := 0) (by simp [hvt16]), show List.drop 8 (List.drop 8 vt16) = [] by simp [hvt16], AtomSep.ptsTo_nil, sepConj_emp]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
   sep_rw [Entails.of_eq htw0_sp]; sep_rw [Entails.of_eq hvt_sp]
   sym_steps; sym_bind_regs rE; have hsimdE : SimdV10To15Eq rb0 rE := simdV10To15Eq_upd hsimdS
@@ -394,7 +394,7 @@ theorem mdp_branch_or_err_09b8 {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     sym_open_inv as ⟨tw0, vt16, hvt16⟩
     have htw0_sp := (ptsToU32_pair_u64 (spF + 1008#64) tw0).symm
     have hvt_sp : ptsTo ((spF + 1008#64) + 8#64) .full vt16 = (ptsToU64 (spF + 1016#64) .full (word64OfBytesLE vt16 0) ∗ ptsToU64 (spF + 1024#64) .full (word64OfBytesLE (vt16.drop 8) 0)) := by
-      rw [split_ptsTo_word64 ((spF + 1008#64) + 8#64) (n := 8) (by omega), split_ptsTo_word64 (((spF + 1008#64) + 8#64) + 8#64) (n := 0) (by simp [hvt16]), show List.drop 8 (List.drop 8 vt16) = [] by simp [hvt16], Carbon.ptsTo_nil, sepConj_emp]
+      rw [split_ptsTo_word64 ((spF + 1008#64) + 8#64) (n := 8) (by omega), split_ptsTo_word64 (((spF + 1008#64) + 8#64) + 8#64) (n := 0) (by simp [hvt16]), show List.drop 8 (List.drop 8 vt16) = [] by simp [hvt16], AtomSep.ptsTo_nil, sepConj_emp]
       simp only [BitVec.add_assoc, BitVec.reduceAdd]
     sep_rw [Entails.of_eq htw0_sp]; sep_rw [Entails.of_eq hvt_sp]
     sym_steps; sym_bind_regs rE; have hsimdE : SimdV10To15Eq rb0 rE := simdV10To15Eq_upd hsimdS
@@ -443,7 +443,7 @@ private theorem extract_head_and_second_pure {R : Prop} {P : BitVec 64 → Prop}
     (hA : A ⊢ ∃ₛ w : BitVec 64, ⌜P w⌝ ∗ U w ∗ (U w -∗ A)) (hB : B ⊢ ⌜Q⌝ ∗ B) :
     (⌜R⌝ ∗ A ∗ B ∗ C) ⊢ ∃ₛ w : BitVec 64, ⌜P w ∧ Q⌝ ∗ U w ∗ (U w -∗ (⌜R⌝ ∗ A ∗ B ∗ C)) := by
   refine pure_sepConj_elim_left fun hR => ?_
-  refine Entails.trans (Carbon.sepConj_mono hA (sepConj_mono_left C hB)) ?_
+  refine Entails.trans (AtomSep.sepConj_mono hA (sepConj_mono_left C hB)) ?_
   rw [sepExists_sepConj_left]; refine sepExists_elim fun w => ?_
   simp only [sepConj_assoc]
   refine pure_sepConj_elim_left fun hPw => ?_

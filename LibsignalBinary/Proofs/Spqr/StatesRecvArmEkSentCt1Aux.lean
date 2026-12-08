@@ -48,7 +48,7 @@ namespace LibsignalBinary.Proofs.Spqr.StatesRecvArmEkSentCt1Aux
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU8 ptsToU64 ptsToUninit ptsToUninit_add regsOwn StackBelow Reaches
   emp sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
@@ -56,8 +56,8 @@ open Carbon (
   pure_sepConj_intro_left pure_sepConj_elim_left
   bupd_intro
 )
-open Carbon.Pure (leBytes128_append)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.Pure (leBytes128_append)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification.LibsignalSpqrV1 (EpochSecret MlKem spqrPolyApi spqrAuthApi States)
@@ -682,7 +682,7 @@ private theorem word128_head64 (w0 w1 : BitVec 64) (rest : List (BitVec 8)) :
     word128OfBytesLE (leBytes64 w0 ++ (leBytes64 w1 ++ rest)) 0 = w1 ++ w0 := by
   have h : leBytes64 w0 ++ (leBytes64 w1 ++ rest) = leBytes128 (w1 ++ w0) ++ rest := by
     rw [leBytes128_append64_simp, List.append_assoc]
-  rw [h, Carbon.word128OfBytesLE_append_leBytes128_zero]
+  rw [h, AtomSep.word128OfBytesLE_append_leBytes128_zero]
 
 theorem ekSent_self_0x0ca0_ok {F : ShaCompress} {K : MlKem}
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -783,7 +783,7 @@ theorem ekSent_self_0x0ca0_ok {F : ShaCompress} {K : MlKem}
     (hpay_eq := by
       dsimp only [epiloguePayload504, epiloguePayload456] at hpay_eq ⊢
       set_option linter.unusedSimpArgs false in
-      simp only [word128_head64, Carbon.word128OfBytesLE_leBytes64_append_leBytes64,
+      simp only [word128_head64, AtomSep.word128OfBytesLE_leBytes64_append_leBytes64,
         leBytes128_append, leBytes128_append64_simp,
         extract_append64_lo, extract_append64_hi, List.append_assoc] at hpay_eq ⊢
       exact hpay_eq)

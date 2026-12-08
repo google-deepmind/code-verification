@@ -4,7 +4,18 @@ obj_name = "frc_cli"
 title = "`VerifiedLibraries/FrcCli/Implementation`"
 target = "aarch64-unknown-linux-musl"
 namespace_prefix = "VerifiedLibraries.FrcCli"
-hashed_inputs = ["build.sh", "frc_cli.c", "frc_cli.h"]
+hashed_inputs = [
+  "build.sh",
+  "frc_cli.c",
+  "frc_cli.h",
+  "frc_subcmds.c",
+  "frc_cmd_helpers.h",
+  "frc_cmd_helpers.c",
+  "frc_handles.h",
+  "frc_handles.c",
+  "frc_utf8.h",
+  "frc_utf8.c",
+]
 build_script = "build.sh"
 c_archives = ["build/libfrc_cli_runtime.a"]
 
@@ -14,36 +25,10 @@ zig_version = "0.16.0"
 [atoms]
 atoms_file = "Generated/FrcCliAtoms.lean"
 prefix = "frcCli"
-exports = [
-  "main",
-  "_start",
-  "_start_c",
-  "__libc_start_main",
-  "__init_libc",
-  "_init",
-  "__init_ssp",
-  "__init_tp",
-  "__copy_tls",
-  "__set_thread_area",
-  "exit",
-  "_fini",
-  "__stdio_exit",
-  "__funcs_on_exit",
-  "_Exit",
-  "read",
-  "write",
-  "__syscall_cp",
-  "__syscall_ret",
-  "__errno_location",
-  "__lock",
-  "__unlock",
-  "memcpy",
-  "memset",
-  "mmap",
-  "mprotect",
-  "mremap",
-  "munmap",
-  "__vm_wait",
-]
+# Keep `exports` empty with `cone_only = false`: `rust-obj2lean` still extracts every atom and
+# `.symtab` export from `libfrc_cli_runtime.a`, while `place-elf` allows downstream binaries to
+# link either `frc_cli.o` (`main`) or `frc_subcmds.o` (`frc_cli_run_subcmds`) plus only the subset
+# of helper functions they reference under `-Wl,--gc-sections`.
+exports = []
 bind_strong_exports = false
 cone_only = false

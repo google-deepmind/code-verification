@@ -27,8 +27,8 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.Spec
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk Dfrac SepProp SepPersistent)
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement RWDataAtomInit)
+open AtomSep (AbiCallOk Dfrac SepProp SepPersistent)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement RWDataAtomInit)
 open LibsignalBinary.Proofs.Spqr.Varint (
   decodeVarintSlowAtom spqrDecodeVarintSlowSym prostDecodeErrorFromSym
   prostErrFromCallSpec decodeVarintSlowSpec decodeVarintSlowSomeSpec

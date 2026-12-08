@@ -65,14 +65,16 @@ export LibsignalBinary.Proofs.Cli.LinkExtSpqrSend1f (
   versionNegotiationPBOwn_eq v1StatePBOwn_eq pqRatchetStateResultOwn_eq statesOwn_eq
   statesResultOwn_eq
 )
-export LibsignalBinary.Proofs.Cli.LinkExtSpqrSend1f (cli_spqr_send_decode_state_ok)
+export LibsignalBinary.Proofs.Cli.LinkExtSpqrSend1f (
+  cli_spqr_send_decode_state_of_nonProtocolNoMlKem cli_spqr_send_decode_state_ok
+)
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp SepPersistent Dfrac GName Entails Reaches
+open AtomSep (AbiCallOk SepProp SepPersistent Dfrac GName Entails Reaches
   pers_and_eq_sepConj sepAnd_intro sepConj_comm
   pure_sepConj_elim_left pure_sepConj_intro_left sepExists_intro sepExists_mono)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng.Pure (MMAP_THRESHOLD mallocPhysCost mallocSlotsCost)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification.LibsignalSpqrV1 (Pt PolyEncoder ProtoPolynomialEncoder PolyDecoder
@@ -82,8 +84,7 @@ open CryptoVerification.LibsignalSpqrV1 (Pt PolyEncoder ProtoPolynomialEncoder P
 open CryptoVerification.SpqrV1Sync.Erasure (needed msgPoints)
 open CryptoVerification.SpqrV1Sync.SendTotal (AuthOk EncWF DecWFTight BOkTight)
 open CryptoVerification.SignalSession (Inputs Outcome OutcomeMatchesProcess realCrypto)
-open LibsignalBinary.Proofs.LinkBase (LibsignalCliFullPlacement LibsignalCliStaticLoaded
-  libsignalCliStaticLoaded_to_spqrFull libsignalCliStaticLoaded_to_spqrExtRo)
+open LibsignalBinary.Proofs.LinkBase (LibsignalCliFullPlacement)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeSatisfiesModule)
 open LibsignalBinary.Proofs.Spqr.Defs (spqrStatesFromPbSym spqrStatesIntoPbSym)
 open LibsignalBinary.Proofs.Spqr.BundleLoadedCtx (spqrLoaded_to_kdfAuthCodeCtx
@@ -110,14 +111,17 @@ open LibsignalBinary.Proofs.Spqr.StatesIntoPbBase (statesIntoPbPhysNeed statesIn
   statesIntoPbStackNeed)
 open LibsignalBinary.Proofs.Spqr.PoolAlloc5a2 (states_into_pb_heapMax_ok)
 open LibsignalBinary.Proofs.Spqr.Top (spqr_full_satisfies states_from_pb_heapMax_ok)
-open LibsignalBinary.Proofs.Cli.MainExecStartup (cliMkMallocngGib2)
+open LibsignalBinary.Proofs.Cli.MainExecStartup (cliMkMallocngGib2OnExit cliMkMallocngGib2)
 open LibsignalBinary.Proofs.Cli.SpqrSendExtSpqrSpecs (statesFromPbSpec statesIntoPbSpec)
 open LibsignalBinary.Proofs.Cli.LinkBudgets (cliSpqrSendBudgets)
-open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (cliStartupPlacement_of_full
-  staticLoaded_to_runtime cli_memcpy_uninit_ok)
-open LibsignalBinary.Proofs.Cli.LinkExtSpqrPool3 (cliGib2_heap_le_max cliSpqrKdfAuthExtDeps
-  cliSpqrPolyExtDeps unpooledEncIntoPbPhys unpooledEncIntoPbSlots unpooledDecIntoPbPhys
-  unpooledDecIntoPbSlots cli_poly_encoder_into_pb_gib2_ok cli_poly_decoder_into_pb_gib2_ok)
+open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (CliNonProtocolLoaded CliNonProtocolNoMlKemLoaded
+  cliStartupPlacement_of_full nonProtocol_to_noMlKem noMlKem_to_runtime noMlKem_to_spqrExtRo
+  noMlKem_to_spqrFull cli_memcpy_uninit_of_nonProtocolNoMlKem)
+open LibsignalBinary.Proofs.Cli.LinkExtSpqrPool3 (cliGib2_heap_le_max_onExit
+  cliSpqrKdfAuthExtDeps_of_nonProtocolNoMlKem cliSpqrPolyExtDeps_of_nonProtocolNoMlKem
+  unpooledEncIntoPbPhys unpooledEncIntoPbSlots unpooledDecIntoPbPhys unpooledDecIntoPbSlots
+  cli_poly_encoder_into_pb_gib2_of_nonProtocolNoMlKem
+  cli_poly_decoder_into_pb_gib2_of_nonProtocolNoMlKem)
 
 /-! ## 1. `BOkTight` Pure Cost Bounds -/
 
@@ -305,28 +309,27 @@ local macro "fpb_close" : tactic => `(tactic| (
 
 /-! ## 2. `.gib2` `States::{into_pb, from_pb}` Contracts -/
 
-section WithCliEnv
-variable {pl : LinkPlacement}
+section WithCliEnvNoMlKem
+variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat} {phdrBytes tdataBytes : List (BitVec 8)}
   (hfull : LibsignalCliFullPlacement pl entryAddr) (hrt : RuntimeSatisfiesModule pl)
-  (i : Inputs) (Q : Outcome → Prop) (sp0 : BitVec 64) (γ : GName)
+  (i : Inputs) (sp0 : BitVec 64) (γ : GName)
   {ctx : SepProp} [SepPersistent ctx]
-  (hstat : ctx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
-  (hm : ctx ⊢ (cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ).Ctx)
+  (hstat : ctx ⊢ CliNonProtocolNoMlKemLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+  (hm : ctx ⊢ (cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ).Ctx)
 
 include hrt hstat hm in
-/-- `.gib2` contract matching `CliSpqrSendExtDeps.states_into_pb_ok`. -/
-theorem cli_spqr_states_into_pb_ok
+/-- `onExit`-polymorphic `.gib2` contract matching `CliSpqrSendExtDeps.states_into_pb_ok`. -/
+theorem cli_spqr_states_into_pb_of_nonProtocolNoMlKem
     (selfPtr sretPtr : BitVec 64) (st : States spqrPolyApi (spqrAuthApi realCrypto.F))
     (pa sa : Nat) (hbok : BOkTight st) :
-    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
-    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
     AbiCallOk onExit (pl.symAddr spqrStatesIntoPbSym) ctx
       (statesIntoPbSpec m.Heap m.Block selfPtr sretPtr st pa sa
         cliSpqrSendBudgets.statesIntoPbPhys cliSpqrSendBudgets.statesIntoPbSlots
         cliSpqrSendBudgets.statesIntoPbStack) := by
-  intro onExit m
-  have hrt_ctx := staticLoaded_to_runtime hstat
+  intro m
+  have hrt_ctx := noMlKem_to_runtime hstat
   have hms : m.mallocStackNeed = 4880 := rfl; have hfs : m.freeStackNeed = 1680 := rfl
   have ⟨hcP, hcS⟩ : statesIntoPbPhysNeed unpooledEncIntoPbPhys unpooledDecIntoPbPhys st ≤
         cliSpqrSendBudgets.statesIntoPbPhys ∧
@@ -361,28 +364,29 @@ theorem cli_spqr_states_into_pb_ok
       dsimp only [LibsignalBinary.Proofs.Spqr.StatesDefs.statesIntoPbSpec, statesIntoPbSpec]
       rw [v1StatePBOwn_eq]; refine sepExists_mono fun _ => sepExists_mono fun _ => ?_
       exact pure_sepConj_elim_left fun ⟨h1, h2⟩ => pure_sepConj_intro_left ⟨by omega, by omega⟩ Entails.rfl)
-    (states_into_pb_heapMax_ok (F := realCrypto.F) m hfull.spqrFull (libsignalCliStaticLoaded_to_spqrFull hstat)
+    (states_into_pb_heapMax_ok (F := realCrypto.F) m hfull.spqrFull (noMlKem_to_spqrFull hstat)
       unpooledEncIntoPbPhys unpooledEncIntoPbSlots unpooledDecIntoPbPhys unpooledDecIntoPbSlots
       (224 + max 4880 (32 + 1680)) (160 + max 4880 (32 + 1680)) 4880 1680
-      (cli_memcpy_uninit_ok hfull hstat .full) (hrt.rust_no_alloc_shim_ok hrt_ctx)
+      (cli_memcpy_uninit_of_nonProtocolNoMlKem hfull hstat .full) (hrt.rust_no_alloc_shim_ok hrt_ctx)
       (fun a s => hms ▸ hrt.rust_alloc_ok m a s hrt_ctx hm)
       (fun p r a s => hfs ▸ hrt.rust_dealloc_block_ok m p r a s hrt_ctx hm)
-      (fun oP sP enc a s _ _ _ _ => cli_poly_encoder_into_pb_gib2_ok hfull hrt i Q sp0 γ hstat hm oP sP enc a s)
-      (fun oP sP dec a s _ _ _ _ => cli_poly_decoder_into_pb_gib2_ok hfull hrt i Q sp0 γ hstat hm oP sP dec a s)
-      (cliGib2_heap_le_max hfull i Q sp0 γ) selfPtr sretPtr st pa sa)
+      (fun oP sP enc a s _ _ _ _ =>
+        cli_poly_encoder_into_pb_gib2_of_nonProtocolNoMlKem hfull hrt i sp0 γ hstat hm oP sP enc a s)
+      (fun oP sP dec a s _ _ _ _ =>
+        cli_poly_decoder_into_pb_gib2_of_nonProtocolNoMlKem hfull hrt i sp0 γ hstat hm oP sP dec a s)
+      (cliGib2_heap_le_max_onExit hfull i sp0 γ) selfPtr sretPtr st pa sa)
 
 include hrt hstat hm in
 private theorem cli_poly_enc_from_pb_gib2_ok (outPtr pbPtr : BitVec 64)
     (epb : ProtoPolynomialEncoder) (res : Except PolynomialError PolyEncoder) (pa sa : Nat) :
-    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
-    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
     AbiCallOk onExit (pl.atomAddr polyEncoderFromPbAtom.id) ctx
       (polyEncoderFromPbCallSpec m.Heap m.Block outPtr pbPtr epb res pa sa
         (encFromPbPhysCost epb) (encFromPbSlotsCost epb) (polyEncoderFromPbStackNeed 4880 1680)) := by
-  intro onExit m rb cap hsp hneed
+  intro m rb cap hsp hneed
   have hms : m.mallocStackNeed = 4880 := rfl; have hfs : m.freeStackNeed = 1680 := rfl
   refine Reaches.mono_pre (keep_pure (Entails.trans (by dsimp only [polyEncoderFromPbCallSpec]; sep_cancel)
-    (cliGib2_heap_le_max (phdrAddr := phdrAddr) (phnum := phnum) hfull i Q sp0 γ pa sa)))
+    (cliGib2_heap_le_max_onExit (phdrAddr := phdrAddr) (phnum := phnum) hfull i sp0 γ pa sa)))
     (Reaches.pure_left fun hpa => ?_)
   exact (AbiCallOk.conseq
     (spec := polyEncoderFromPbTag64Spec m.Heap m.Block outPtr pbPtr epb res pa sa m.mallocStackNeed m.freeStackNeed)
@@ -401,21 +405,20 @@ private theorem cli_poly_enc_from_pb_gib2_ok (outPtr pbPtr : BitVec 64)
       rw [hout_eq]; exact Entails.rfl)
     ((spqr_full_satisfies hfull.spqrFull).poly_encoder_from_pb_tag64_ok m outPtr pbPtr epb res pa sa
       m.mallocStackNeed m.freeStackNeed m.reallocStackNeed
-      (libsignalCliStaticLoaded_to_spqrFull hstat) (cliSpqrPolyExtDeps hfull hrt i Q sp0 γ hstat hm)))
+      (noMlKem_to_spqrFull hstat) (cliSpqrPolyExtDeps_of_nonProtocolNoMlKem hfull hrt i sp0 γ hstat hm)))
     rb cap hsp hneed
 
 include hrt hstat hm in
 private theorem cli_poly_dec_from_pb_gib2_ok (outPtr pbPtr : BitVec 64)
     (dpb : ProtoPolynomialDecoder) (res : Except PolynomialError PolyDecoder) (pa sa : Nat) :
-    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
-    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
     AbiCallOk onExit (pl.atomAddr polyDecoderFromPbAtom.id) ctx
       (polyDecoderFromPbCallSpec m.Heap m.Block outPtr pbPtr dpb res pa sa
         (decFromPbPhysCost dpb) (decFromPbSlotsCost dpb) (polyDecoderFromPbStackNeed 4880 1680)) := by
-  intro onExit m rb cap hsp hneed
+  intro m rb cap hsp hneed
   have hms : m.mallocStackNeed = 4880 := rfl; have hfs : m.freeStackNeed = 1680 := rfl
   refine Reaches.mono_pre (keep_pure (Entails.trans (by dsimp only [polyDecoderFromPbCallSpec]; sep_cancel)
-    (cliGib2_heap_le_max (phdrAddr := phdrAddr) (phnum := phnum) hfull i Q sp0 γ pa sa)))
+    (cliGib2_heap_le_max_onExit (phdrAddr := phdrAddr) (phnum := phnum) hfull i sp0 γ pa sa)))
     (Reaches.pure_left fun hpa => ?_)
   exact (AbiCallOk.conseq
     (spec := polyDecoderFromPbSpec m.Heap m.Block outPtr pbPtr dpb res pa sa m.mallocStackNeed m.freeStackNeed)
@@ -428,7 +431,7 @@ private theorem cli_poly_dec_from_pb_gib2_ok (outPtr pbPtr : BitVec 64)
       dsimp only [polyDecoderFromPbSpec, polyDecoderFromPbCallSpec]
       refine Entails.trans ?_ (sepExists_intro _ (pa - decFromPbPhysCost dpb))
       refine Entails.trans ?_ (sepExists_intro _ (sa - decFromPbSlotsCost dpb))
-      refine pure_sepConj_intro_left ⟨Nat.le_refl _, Nat.le_refl _⟩ (Carbon.sepConj_mono_left _ ?_)
+      refine pure_sepConj_intro_left ⟨Nat.le_refl _, Nat.le_refl _⟩ (AtomSep.sepConj_mono_left _ ?_)
       cases res with
       | ok _ =>
         dsimp only [LibsignalBinary.Proofs.Spqr.PolyBase.PolyDecoderResOwn, PolyDecoderFromPbOutOwn]
@@ -436,23 +439,21 @@ private theorem cli_poly_dec_from_pb_gib2_ok (outPtr pbPtr : BitVec 64)
       | error e => cases e <;> exact Entails.rfl)
     ((spqr_full_satisfies hfull.spqrFull).poly_decoder_from_pb_ok m outPtr pbPtr dpb res pa sa
       m.mallocStackNeed m.freeStackNeed m.reallocStackNeed
-      (libsignalCliStaticLoaded_to_spqrFull hstat) (cliSpqrPolyExtDeps hfull hrt i Q sp0 γ hstat hm)))
+      (noMlKem_to_spqrFull hstat) (cliSpqrPolyExtDeps_of_nonProtocolNoMlKem hfull hrt i sp0 γ hstat hm)))
     rb cap hsp hneed
 
 include hrt hstat hm in
 private def cliSpqrStatesFromPbDeps :
-    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
-    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
     SpqrStatesFromPbDeps realCrypto.F onExit pl ctx m :=
-  let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
-  let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
-  let hrt_ctx := staticLoaded_to_runtime hstat
+  let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
+  let hrt_ctx := noMlKem_to_runtime hstat
   let hms : m.mallocStackNeed = 4880 := rfl; let hfs : m.freeStackNeed = 1680 := rfl
-  let hspqr := libsignalCliStaticLoaded_to_spqrFull hstat
-  let kdfCtx := spqrLoaded_to_kdfAuthCodeCtx hspqr (libsignalCliStaticLoaded_to_spqrExtRo hstat)
+  let hspqr := noMlKem_to_spqrFull hstat
+  let kdfCtx := spqrLoaded_to_kdfAuthCodeCtx hspqr (noMlKem_to_spqrExtRo hstat)
   let kdfDeps : LibsignalBinary.Proofs.Spqr.KdfAuthDefs.SpqrKdfAuthExtDeps
       realCrypto.F onExit pl ctx m 4880 4928 1680 208 :=
-    hms ▸ hfs ▸ cliSpqrKdfAuthExtDeps hfull hrt i Q sp0 γ hstat hm
+    hms ▸ hfs ▸ cliSpqrKdfAuthExtDeps_of_nonProtocolNoMlKem hfull hrt i sp0 γ hstat hm
   let dropCtx := spqrLoaded_to_protoDropCodeCtx hspqr
   let hde := fun p r pa sa => hfs ▸ hrt.rust_dealloc_block_ok m p r pa sa hrt_ctx hm
   { allocSN := 4880, deallocSN := 1680
@@ -466,12 +467,12 @@ private def cliSpqrStatesFromPbDeps :
     dropCt1SentSN := 32 + 1680, dropEkSentSN := 32 + 1680, dropPbCt1EkSN := 32 + 1680
     shim_ok := hrt.rust_no_alloc_shim_ok hrt_ctx
     alloc_ok := fun pa sa => hms ▸ hrt.rust_alloc_ok m pa sa hrt_ctx hm
-    dealloc_ok := hde, memcpy_ok := cli_memcpy_uninit_ok hfull hstat
+    dealloc_ok := hde, memcpy_ok := cli_memcpy_uninit_of_nonProtocolNoMlKem hfull hstat
     auth_from_pb_ok := fun oP pP dq a pa sa hrk hmk =>
       auth_from_pb_call_ok hfull.spqrFull.kdfAuth kdfCtx kdfDeps
         oP pP dq a pa sa hrk hmk (Nat.le_refl _) (Nat.le_refl _) (Nat.le_refl _)
-    poly_enc_from_pb_ok := cli_poly_enc_from_pb_gib2_ok hfull hrt i Q sp0 γ hstat hm
-    poly_dec_from_pb_ok := cli_poly_dec_from_pb_gib2_ok hfull hrt i Q sp0 γ hstat hm
+    poly_enc_from_pb_ok := cli_poly_enc_from_pb_gib2_ok hfull hrt i sp0 γ hstat hm
+    poly_dec_from_pb_ok := cli_poly_dec_from_pb_gib2_ok hfull hrt i sp0 γ hstat hm
     drop_poly16_polys_ok := fun p ps pa sa h => drop_glue_poly16_ok m p ps pa sa 1680 h hfull.spqrFull.protoDrop dropCtx hde
     drop_poly_enc_ok := fun p e pa sa => drop_glue_poly_encoder_ok m p e pa sa 1680 hfull.spqrFull.protoDrop dropCtx hde
     drop_proto_poly_enc_ok := fun p e pa sa => drop_glue_proto_poly_encoder_ok m p e pa sa 1680 hfull.spqrFull.protoDrop dropCtx hde
@@ -480,19 +481,18 @@ private def cliSpqrStatesFromPbDeps :
     drop_pb_ct1_ek_ok := fun p u pa sa => drop_glue_pb_unchunked_ct1_sent_ek_received_ok m p u pa sa 1680 hfull.spqrFull.protoDrop dropCtx hde }
 
 include hrt hstat hm in
-/-- `.gib2` contract matching `CliSpqrSendExtDeps.states_from_pb_ok`. -/
-theorem cli_spqr_states_from_pb_ok
+/-- `onExit`-polymorphic `.gib2` contract matching `CliSpqrSendExtDeps.states_from_pb_ok`. -/
+theorem cli_spqr_states_from_pb_of_nonProtocolNoMlKem
     (pbPtr sretPtr : BitVec 64) (pb : V1State) (pa sa : Nat)
     (hpb : ∃ st0, BOkTight (F := realCrypto.F) st0 ∧ pb = st0.into_pb) :
-    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
-    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
     AbiCallOk onExit (pl.symAddr spqrStatesFromPbSym) ctx
       (statesFromPbSpec realCrypto.F m.Heap m.Block pbPtr sretPtr pb pa sa
         cliSpqrSendBudgets.statesFromPbPhys cliSpqrSendBudgets.statesFromPbSlots
         cliSpqrSendBudgets.statesFromPbStack) := by
-  intro onExit m
+  intro m
   obtain ⟨st0, hbok, rfl⟩ := hpb
-  let deps := cliSpqrStatesFromPbDeps hfull hrt i Q sp0 γ hstat hm
+  let deps := cliSpqrStatesFromPbDeps hfull hrt i sp0 γ hstat hm
   have ⟨hcP, hcS⟩ : statesFromPbPhysNeed deps st0.into_pb ≤ cliSpqrSendBudgets.statesFromPbPhys ∧
       statesFromPbSlotsNeed deps st0.into_pb ≤ cliSpqrSendBudgets.statesFromPbSlots := by
     dsimp only [deps, cliSpqrSendBudgets]
@@ -528,8 +528,47 @@ theorem cli_spqr_states_from_pb_ok
       dsimp only [LibsignalBinary.Proofs.Spqr.StatesDefs.statesFromPbSpec, statesFromPbSpec]
       rw [statesResultOwn_eq]; refine sepExists_mono fun _ => sepExists_mono fun _ => ?_
       exact pure_sepConj_elim_left fun ⟨h1, h2⟩ => pure_sepConj_intro_left ⟨by omega, by omega⟩ Entails.rfl)
-    (states_from_pb_heapMax_ok hfull.spqrFull deps (libsignalCliStaticLoaded_to_spqrFull hstat)
-      (cliGib2_heap_le_max hfull i Q sp0 γ) pbPtr sretPtr st0.into_pb pa sa)
+    (states_from_pb_heapMax_ok hfull.spqrFull deps (noMlKem_to_spqrFull hstat)
+      (cliGib2_heap_le_max_onExit hfull i sp0 γ) pbPtr sretPtr st0.into_pb pa sa)
+
+end WithCliEnvNoMlKem
+
+section WithCliEnv
+variable {pl : LinkPlacement}
+  {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat} {phdrBytes tdataBytes : List (BitVec 8)}
+  (hfull : LibsignalCliFullPlacement pl entryAddr) (hrt : RuntimeSatisfiesModule pl)
+  (i : Inputs) (Q : Outcome → Prop) (sp0 : BitVec 64) (γ : GName)
+  {ctx : SepProp} [SepPersistent ctx]
+  (hstat : ctx ⊢ CliNonProtocolLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+  (hm : ctx ⊢ (cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ).Ctx)
+
+include hrt hstat hm in
+/-- `.gib2` contract matching `CliSpqrSendExtDeps.states_into_pb_ok`. -/
+theorem cli_spqr_states_into_pb_ok
+    (selfPtr sretPtr : BitVec 64) (st : States spqrPolyApi (spqrAuthApi realCrypto.F))
+    (pa sa : Nat) (hbok : BOkTight st) :
+    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
+    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    AbiCallOk onExit (pl.symAddr spqrStatesIntoPbSym) ctx
+      (statesIntoPbSpec m.Heap m.Block selfPtr sretPtr st pa sa
+        cliSpqrSendBudgets.statesIntoPbPhys cliSpqrSendBudgets.statesIntoPbSlots
+        cliSpqrSendBudgets.statesIntoPbStack) :=
+  cli_spqr_states_into_pb_of_nonProtocolNoMlKem hfull hrt i sp0 γ
+    (nonProtocol_to_noMlKem hstat) hm selfPtr sretPtr st pa sa hbok
+
+include hrt hstat hm in
+/-- `.gib2` contract matching `CliSpqrSendExtDeps.states_from_pb_ok`. -/
+theorem cli_spqr_states_from_pb_ok
+    (pbPtr sretPtr : BitVec 64) (pb : V1State) (pa sa : Nat)
+    (hpb : ∃ st0, BOkTight (F := realCrypto.F) st0 ∧ pb = st0.into_pb) :
+    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
+    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    AbiCallOk onExit (pl.symAddr spqrStatesFromPbSym) ctx
+      (statesFromPbSpec realCrypto.F m.Heap m.Block pbPtr sretPtr pb pa sa
+        cliSpqrSendBudgets.statesFromPbPhys cliSpqrSendBudgets.statesFromPbSlots
+        cliSpqrSendBudgets.statesFromPbStack) :=
+  cli_spqr_states_from_pb_of_nonProtocolNoMlKem hfull hrt i sp0 γ
+    (nonProtocol_to_noMlKem hstat) hm pbPtr sretPtr pb pa sa hpb
 
 end WithCliEnv
 

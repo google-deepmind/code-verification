@@ -30,8 +30,8 @@ namespace VerifiedLibraries.Mallocng
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 private theorem stepPull {A B P R1 R2 : SepProp}
@@ -135,7 +135,7 @@ theorem step_realloc_stride_11c_to_158 {onExit : ProcessOutcome → Prop}
         (ptsToU64 (g.metaAddr + 32#64) .full flags ∗ F))
       (Entails.trans (sepConj_mono_left _ hro_u) (Entails.of_eq (by ac_rfl))) ?_)
     have hregs_s : regsOwn rb_s = regsOwn { rb_s with x6 := BitVec.ofNat 64 g.sc } := by
-      apply congrArg regsOwn; rw [Carbon.MachineRegs.eta_eq rb_s, hx6_s]
+      apply congrArg regsOwn; rw [AtomSep.MachineRegs.eta_eq rb_s, hx6_s]
     rw [hregs_s, ← realloc_sxtw32_lsl1_ofNat hsc48]
     sym_steps 3 -- `0x148+0x14c: adrp+add x3; 0x150: ldrh w20; 0x154: ubfiz x3, x20, #4, #16`
     have hubfiz_eq :
@@ -178,7 +178,7 @@ theorem step_realloc_stride_11c_to_158 {onExit : ProcessOutcome → Prop}
       x5 := (flags.extractLsb' 0 8).zeroExtend 64, x6 := BitVec.ofNat 64 g.sc,
       x7 := (flags.extractLsb' 0 16).zeroExtend 64,
       x19 := ptr, x21 := BitVec.ofNat 64 newReq, x22 := g.metaAddr } := by
-    apply congrArg regsOwn; rw [Carbon.MachineRegs.eta_eq rb, hx0, hx2, hx3, hx4, hx5, hx6, hx7, hx19, hx21, hx22]
+    apply congrArg regsOwn; rw [AtomSep.MachineRegs.eta_eq rb, hx0, hx2, hx3, hx4, hx5, hx6, hx7, hx19, hx21, hx22]
   rw [hregs0]
   -- `+0x11c: ldr x1, [x22, #0x20]; +0x120: tst x1, #0xfffffffffffff000; +0x124: b.eq 0x148`:
   sym_steps 3

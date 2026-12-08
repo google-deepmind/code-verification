@@ -50,14 +50,14 @@ theorem writeVReg32_agrees {fs : FastState} {s : State} (h : fs.Agrees s)
 
 def setTpidrEl0 (fs : FastState) (v : BitVec 64) : FastState :=
   withForcedBV v fun tv =>
-    fs.withFields fun rg sp pc ps m _ fp bs bk ph ffs orcl oi ex tr st sg =>
-      ⟨rg, sp, pc, ps, m, tv, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩
+    fs.withFields fun rg sp pc ps m _ fp bs bk ph ffs ex tr st sg =>
+      ⟨rg, sp, pc, ps, m, tv, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩
 
 theorem setTpidrEl0_agrees {fs : FastState} {s : State} (h : fs.Agrees s) (v : BitVec 64) :
     (setTpidrEl0 fs v).Agrees { s with tpidrEl0 := v } := by
   simp only [setTpidrEl0, withForcedBV_eq, FastState.withFields_eq]
   exact ⟨h.regs, h.sp, h.pc, h.pstate, h.mem, rfl, h.fpsr,
-    h.brkStart, h.brk, h.physMemAvail, h.fs, h.oracle, h.oracleIdx, h.exclFails,
+    h.brkStart, h.brk, h.physMemAvail, h.fs, h.exclFails,
     h.trace, h.status, h.sigAltStack⟩
 
 @[inline] def fastSpAligned (fs : FastState) : Bool :=
@@ -284,10 +284,10 @@ def fastExecExtr (w : Width) (rd rn rm : Reg) (lsb : Nat) (fs : FastState) : Fas
   (fs.writeReg w rd res).advancePC
 
 theorem fastExecExtr_agrees {fs : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) (w : Width) (rd rn rm : Reg) (lsb : Nat) :
+    (w : Width) (rd rn rm : Reg) (lsb : Nat) :
     (fastExecExtr w rd rn rm lsb fs).Agrees
-      (execInstWithSvc svc (.extr w rd rn rm lsb) s) := by
-  simp only [fastExecExtr, execInstWithSvc, FastState.readReg32_eq h, FastState.readReg64_eq h]
+      (execInstPure (.extr w rd rn rm lsb) s) := by
+  simp only [fastExecExtr, execInstPure, FastState.readReg32_eq h, FastState.readReg64_eq h]
   exact FastState.advancePC_agrees (FastState.writeReg_agrees h w rd _)
 
 def fastExecCondSelect (w : Width) (op : CondSelectOp) (rd rn rm : Reg)

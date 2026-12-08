@@ -257,6 +257,7 @@ private theorem agreeW_cliPqReceiveM {bad : Inputs → Prop} {run run₀ : CliRu
       | none =>
         dsimp only
         split_ifs
+        · exact AgreeW.map _ (AgreeW.map _ (AgreeW.cliRunLogged hrun _))
         · exact AgreeW.refl _
         · exact AgreeW.map _ (AgreeW.map _ (AgreeW.cliRunLogged hrun _))
         · exact AgreeW.refl _
@@ -371,9 +372,12 @@ private theorem agreeS2_cliStepLocalSMM {bad : Inputs → Prop} {run run₀ : Cl
   · cases p
     · exact AgreeS2.ite (AgreeS2.pure _)
         (agreeS2_cliRunStdSMM hrun S l qep decT encT ds i bi im gs _)
-    · exact AgreeS2.ite (AgreeS2.pure _)
+    · exact AgreeS2.ite
+        (AgreeS2.bind (agreeS2_cliRunStdSMM hrun S l qep decT encT ds i bi im gs _)
+          fun _ => AgreeS2.pure _)
         (AgreeS2.ite (AgreeS2.pure _)
-          (agreeS2_cliRunStdSMM hrun S l qep decT encT ds i bi im gs _))
+          (AgreeS2.ite (AgreeS2.pure _)
+            (agreeS2_cliRunStdSMM hrun S l qep decT encT ds i bi im gs _)))
   · exact agreeS2_cliRunStdSMM hrun S l qep decT encT ds i bi im gs _
 
 private theorem agreeS2_cliDrvStartM {bad : Inputs → Prop} {run run₀ : CliRun}

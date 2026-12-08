@@ -35,7 +35,7 @@ matching `cliElfBytes`) with this bug's patch applied and pinned by SHA-256 via 
 Elaborated under `CV_BUG_INJECTION=synthetic-keep-opk`; the `#guard`s reject any other image or ELF. Nothing
 imports this file; it is in no default target or audit.
 
-**Proof.** Delegates to the bug's carrier theorem `Symbolic.BugInjection.Disproofs.Impl.KeepOpkCli.disproof` (`BugInjection/Proofs/Binary/KeepOpkCli.lean`), proved from this witness via the split lemma in `BugInjection/Framework/KeygenShape.lean` by combining the machine-free specification refutation `(S)` (proved at keepOpkCompFitsPinned (BugInjection.Proofs.Spec.SyntheticKeepOpk.Top)), the direct-ELF execution proof `(I)` across the recorded CLI runs (`BugInjection/Proofs/Binary/KeepOpk/`), and `CoinsFresh`.
+**Proof.** Delegates to the bug's carrier theorem `Symbolic.BugInjection.Disproofs.Impl.KeepOpkCli.disproof` (`BugInjection/Proofs/Binary/KeepOpkCli.lean`), proved from this witness via the split lemma in `BugInjection/Framework/KeygenShape.lean` by combining the machine-free specification refutation `(S)` (proved at keepOpkCompFitsPinned (BugInjection.Proofs.Spec.SyntheticKeepOpk.Top)), the direct-ELF execution proof `(I)` across the recorded CLI runs (`BugInjection/Proofs/Binary/KeepOpk/`), and `CoinsFreshKeygen`.
 
 **Witness and refutation summary:**
 Provisioned with a one-time EC pre-key (`with_opk = true`, `setup_seed = 23209`, `rng_seed = 41`), Alice

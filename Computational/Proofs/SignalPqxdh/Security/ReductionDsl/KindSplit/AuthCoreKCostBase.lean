@@ -277,171 +277,6 @@ variable {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
   (armRevealDh  : Comp pqAtomicOps I (.unit :: Γ) out)
   (armRegister  : Comp pqAtomicOps I (PB 32 :: Γ) out)
 
-private def ArmDispPoly {argTy : Ty pqAtomicSig}
-    (c : Comp pqAtomicOps I Γ out) (ρ : Env Γ) (d : ℕ)
-    (arm : Comp pqAtomicOps I (argTy :: Γ) out) (x : argTy.denote) : Prop :=
-  ∃ (Δ : List (Ty pqAtomicSig)) (arm' : Comp pqAtomicOps I Δ out) (ρ' : Env Δ),
-    DispatchesTo c ρ d arm' ρ' ∧
-    arm'.cost = arm.cost ∧
-    arm'.costAt ρ' = arm.costAt (.cons x ρ) ∧
-    (∀ w ws, arm'.queries w ws = arm.queries w ws) ∧
-    (∀ w ws, arm'.queriesAt w ws ρ' = arm.queriesAt w ws (.cons x ρ))
-
-private theorem mkArmDispPoly {Δ : List (Ty pqAtomicSig)} {argTy : Ty pqAtomicSig}
-    {c : Comp pqAtomicOps I Γ out} {ρ : Env Γ} {d d' : ℕ}
-    {arm : Comp pqAtomicOps I (argTy :: Γ) out} {x : argTy.denote}
-    {ξ : ∀ {a}, Var (argTy :: Γ) a → Var (argTy :: Δ) a} {ρ_mid : Env Δ}
-    (hdisp : DispatchesTo c ρ d (compRename ξ arm) (.cons x ρ_mid))
-    (hd : d = d')
-    (hξ0 : ξ .zero = .zero)
-    (hξs : ∀ {a} (v : Var Γ a), (Env.cons x ρ_mid).get (ξ (.succ v)) = ρ.get v) :
-    ArmDispPoly c ρ d' arm x := by
-  have hget : ∀ {a} (v : Var (argTy :: Γ) a),
-      (Env.cons x ρ_mid).get (ξ v) = (Env.cons x ρ).get v := by
-    intro a v; cases v with
-    | zero => rw [hξ0]; rfl
-    | succ v => exact hξs v
-  exact ⟨argTy :: Δ, compRename ξ arm, .cons x ρ_mid, hd ▸ hdisp,
-    compRename_cost ξ arm,
-    compRename_costAt ξ arm (.cons x ρ) (.cons x ρ_mid) hget,
-    fun w ws => compRename_queries w ws ξ arm,
-    fun w ws => compRename_queriesAt w ws ξ arm (.cons x ρ) (.cons x ρ_mid) hget⟩
-
-private theorem dispPoly_initPrin (ρ : Env Γ) (u : Fin S.N_id)
-    (hq : qE.eval ρ = (authCodec S).qenc (.initPrin u)) :
-    ArmDispPoly (dispatchAuthQ qE armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk
-      armSendNoOpk armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister)
-      ρ (qE.costAt ρ + 1) armInitPrin u.val := by
-  refine ⟨.nat :: Γ, armInitPrin, .cons u.val ρ, ?_, rfl, rfl, fun _ _ => rfl, fun _ _ => rfl⟩
-  have hd : 0 + qE.costAt ρ + 1 = qE.costAt ρ + 1 := by omega
-  exact hd ▸ DispatchesTo.caseSum_inl hq (DispatchesTo.refl _ _)
-
-private theorem dispPoly_corruptIK (ρ : Env Γ) (u : Fin S.N_id)
-    (hq : qE.eval ρ = (authCodec S).qenc (.corruptIK u)) :
-    ArmDispPoly (dispatchAuthQ qE armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk
-      armSendNoOpk armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister)
-      ρ (qE.costAt ρ + 3) armCorrupt u.val :=
-  mkArmDispPoly (DispatchesTo.caseSum_inr hq <| DispatchesTo.caseSum_var_inl rfl <| DispatchesTo.refl _ _)
-    (by omega) rfl (fun _ => rfl)
-
-private theorem dispPoly_genSPK (ρ : Env Γ) (u : Fin S.N_id) (j : Fin S.N_recv)
-    (hq : qE.eval ρ = (authCodec S).qenc (.genSPK u j)) :
-    ArmDispPoly (dispatchAuthQ qE armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk
-      armSendNoOpk armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister)
-      ρ (qE.costAt ρ + 5) armGenSpk (u.val, j.val) :=
-  mkArmDispPoly (DispatchesTo.caseSum_inr hq <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inl rfl <| DispatchesTo.refl _ _) (by omega) rfl (fun _ => rfl)
-
-private theorem dispPoly_genOPK (ρ : Env Γ) (u : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk)
-    (hq : qE.eval ρ = (authCodec S).qenc (.genOPK u j o)) :
-    ArmDispPoly (dispatchAuthQ qE armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk
-      armSendNoOpk armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister)
-      ρ (qE.costAt ρ + 7) armGenOpk (u.val, (j.val, o.val)) :=
-  mkArmDispPoly (DispatchesTo.caseSum_inr hq <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inl rfl <| DispatchesTo.refl _ _)
-    (by omega) rfl (fun _ => rfl)
-
-private theorem dispPoly_sendOPK (ρ : Env Γ)
-    (u : Fin S.N_id) (i : Fin S.N_send_opk) (bu : PreKeyBundleInput) (m0 m1 : Bytes)
-    (hq : qE.eval ρ = (authCodec S).qenc (.sendOPK u i bu m0 m1)) :
-    ArmDispPoly (dispatchAuthQ qE armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk
-      armSendNoOpk armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister)
-      ρ (qE.costAt ρ + 9) armSendOpk
-      (u.val, (i.val, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1)))) :=
-  mkArmDispPoly (DispatchesTo.caseSum_inr hq <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inl rfl <| DispatchesTo.refl _ _) (by omega) rfl (fun _ => rfl)
-
-private theorem dispPoly_sendNoOPK (ρ : Env Γ)
-    (u : Fin S.N_id) (i : Fin S.N_send_no_opk) (bu : PreKeyBundleInput) (m0 m1 : Bytes)
-    (hq : qE.eval ρ = (authCodec S).qenc (.sendNoOPK u i bu m0 m1)) :
-    ArmDispPoly (dispatchAuthQ qE armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk
-      armSendNoOpk armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister)
-      ρ (qE.costAt ρ + 11) armSendNoOpk
-      (u.val, (i.val, (bundleV (ℓ := 0) (Pt := Empty) bu, (m0, m1)))) :=
-  mkArmDispPoly (DispatchesTo.caseSum_inr hq <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inl rfl <| DispatchesTo.refl _ _)
-    (by omega) rfl (fun _ => rfl)
-
-private theorem dispPoly_recvOPK (ρ : Env Γ)
-    (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) (msg : PreKeyMsg)
-    (hq : qE.eval ρ = (authCodec S).qenc (.recvOPK k j o msg)) :
-    ArmDispPoly (dispatchAuthQ qE armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk
-      armSendNoOpk armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister)
-      ρ (qE.costAt ρ + 13) armRecvOpk (k.val, (j.val, (o.val, preKeyMsgV msg))) :=
-  mkArmDispPoly (DispatchesTo.caseSum_inr hq <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inl rfl <| DispatchesTo.refl _ _) (by omega) rfl (fun _ => rfl)
-
-private theorem dispPoly_recvNoOPK (ρ : Env Γ)
-    (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk) (msg : PreKeyMsg)
-    (hq : qE.eval ρ = (authCodec S).qenc (.recvNoOPK k j l msg)) :
-    ArmDispPoly (dispatchAuthQ qE armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk
-      armSendNoOpk armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister)
-      ρ (qE.costAt ρ + 15) armRecvNoOpk (k.val, (j.val, (l.val, preKeyMsgV msg))) :=
-  mkArmDispPoly (DispatchesTo.caseSum_inr hq <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inl rfl <| DispatchesTo.refl _ _)
-    (by omega) rfl (fun _ => rfl)
-
-private theorem dispPoly_roQuery (ρ : Env Γ) (sec : Bytes)
-    (hq : qE.eval ρ = (authCodec S).qenc (.roQuery sec)) :
-    ArmDispPoly (dispatchAuthQ qE armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk
-      armSendNoOpk armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister)
-      ρ (qE.costAt ρ + 17) armRo sec :=
-  mkArmDispPoly (DispatchesTo.caseSum_inr hq <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inl rfl <| DispatchesTo.refl _ _) (by omega) rfl (fun _ => rfl)
-
-private theorem dispPoly_roRootQuery (ρ : Env Γ) (rk dh : Bytes)
-    (hq : qE.eval ρ = (authCodec S).qenc (.roRootQuery rk dh)) :
-    ArmDispPoly (dispatchAuthQ qE armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk
-      armSendNoOpk armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister)
-      ρ (qE.costAt ρ + 19) armRoRoot (rk, dh) :=
-  mkArmDispPoly (DispatchesTo.caseSum_inr hq <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inl rfl <| DispatchesTo.refl _ _)
-    (by omega) rfl (fun _ => rfl)
-
-private theorem dispPoly_revealDhSecrets (ρ : Env Γ)
-    (hq : qE.eval ρ = (authCodec S).qenc .revealDhSecrets) :
-    ArmDispPoly (dispatchAuthQ qE armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk
-      armSendNoOpk armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister)
-      ρ (qE.costAt ρ + 21) armRevealDh () :=
-  mkArmDispPoly (DispatchesTo.caseSum_inr hq <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inl rfl <| DispatchesTo.refl _ _) (by omega) rfl (fun _ => rfl)
-
-private theorem dispPoly_registerKey (ρ : Env Γ) (sk : Bytes)
-    (hq : qE.eval ρ = (authCodec S).qenc (.registerKey sk)) :
-    ArmDispPoly (dispatchAuthQ qE armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk
-      armSendNoOpk armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister)
-      ρ (qE.costAt ρ + 21) armRegister sk :=
-  mkArmDispPoly (DispatchesTo.caseSum_inr hq <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.caseSum_var_inr rfl <|
-    DispatchesTo.caseSum_var_inr rfl <| DispatchesTo.refl _ _) (by omega) rfl (fun _ => rfl)
-
-private theorem arm_disp_cost_le {c : Comp pqAtomicOps I Γ out} {ρ : Env Γ} {d B cDisp : ℕ}
-    {argTy : Ty pqAtomicSig} {arm : Comp pqAtomicOps I (argTy :: Γ) out} {x : argTy.denote}
-    (h : ArmDispPoly c ρ d arm x) (harm : arm.cost ≤ B) (hd : d ≤ cDisp) :
-    c.costAt ρ ≤ B + cDisp := by
-  obtain ⟨_, _, _, hdisp, hcost, _, _, _⟩ := h
-  have := costAt_le_arm_cost_of_dispatchesTo hdisp hd
-  omega
-
 /-- Kind-1 (`.roQuery` and `.roRootQuery`) `Comp.costAt` bound for `dispatchAuthQ`. -/
 theorem dispatchAuthQ_costAt_kind1_le (ρ : Env Γ) (q : AuthQuery S) {B₁ : ℕ}
     (hk : authQueryKind q = 1) (hq : qE.eval ρ = (authCodec S).qenc q)
@@ -450,11 +285,24 @@ theorem dispatchAuthQ_costAt_kind1_le (ρ : Env Γ) (q : AuthQuery S) {B₁ : �
       armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister).costAt ρ ≤
       B₁ + qE.costAt ρ + 19 := by
   rw [Nat.add_assoc]
+  let prog := dispatchAuthQ qE armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk armSendNoOpk
+    armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister
+  have hStep : ∀ {Δ} {arm : Comp pqAtomicOps I Δ out} {ρ' : Env Δ} {d : ℕ}
+      (hD : DispatchesTo prog ρ d arm ρ'), d ≤ qE.costAt ρ + 19 → arm.cost ≤ B₁ →
+      prog.costAt ρ ≤ B₁ + (qE.costAt ρ + 19) :=
+    fun hD hd ha => Nat.le_trans (costAt_le_arm_cost_of_dispatchesTo hD hd) (Nat.add_le_add_right ha _)
+  change prog.costAt ρ ≤ _
   cases q with
-  | roQuery sec =>
-    apply arm_disp_cost_le; { apply dispPoly_roQuery; exact hq }; { exact hRo }; omega
-  | roRootQuery rk dh =>
-    apply arm_disp_cost_le; { apply dispPoly_roRootQuery; exact hq }; { exact hRoRoot }; omega
+  | roQuery _ | roRootQuery _ _ =>
+    apply hStep
+    · dsimp only [prog, dispatchAuthQ]
+      apply DispatchesTo.caseSum_inr hq
+      repeat (first
+        | exact DispatchesTo.caseSum_var_inl rfl (DispatchesTo.refl _ _)
+        | apply DispatchesTo.caseSum_var_inr rfl)
+      try exact DispatchesTo.refl _ _
+    · omega
+    · simp only [compRename_cost]; assumption
   | _ => simp [authQueryKind] at hk
 
 /-- Kind-0 (online) `Comp.costAt` bound for `dispatchAuthQ`. -/
@@ -469,23 +317,31 @@ theorem dispatchAuthQ_costAt_kind0_le (ρ : Env Γ) (q : AuthQuery S) {B₀ : �
       armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister).costAt ρ ≤
       B₀ + qE.costAt ρ + 21 := by
   rw [Nat.add_assoc]
+  let prog := dispatchAuthQ qE armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk armSendNoOpk
+    armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister
+  have hStep : ∀ {Δ} {arm : Comp pqAtomicOps I Δ out} {ρ' : Env Δ} {d : ℕ}
+      (hD : DispatchesTo prog ρ d arm ρ'), d ≤ qE.costAt ρ + 21 → arm.cost ≤ B₀ →
+      prog.costAt ρ ≤ B₀ + (qE.costAt ρ + 21) :=
+    fun hD hd ha => Nat.le_trans (costAt_le_arm_cost_of_dispatchesTo hD hd) (Nat.add_le_add_right ha _)
+  change prog.costAt ρ ≤ _
   cases q with
-  | initPrin u => apply arm_disp_cost_le; { apply dispPoly_initPrin; exact hq }; { exact hInit }; omega
-  | corruptIK u => apply arm_disp_cost_le; { apply dispPoly_corruptIK; exact hq }; { exact hCorr }; omega
-  | genSPK u j => apply arm_disp_cost_le; { apply dispPoly_genSPK; exact hq }; { exact hSpk }; omega
-  | genOPK u j o => apply arm_disp_cost_le; { apply dispPoly_genOPK; exact hq }; { exact hOpk }; omega
-  | sendOPK u i bu m0 m1 => apply arm_disp_cost_le; { apply dispPoly_sendOPK; exact hq }; { exact hSO }; omega
-  | sendNoOPK u i bu m0 m1 => apply arm_disp_cost_le; { apply dispPoly_sendNoOPK; exact hq }; { exact hSN }; omega
-  | recvOPK k j o msg => apply arm_disp_cost_le; { apply dispPoly_recvOPK; exact hq }; { exact hRO }; omega
-  | recvNoOPK k j l msg => apply arm_disp_cost_le; { apply dispPoly_recvNoOPK; exact hq }; { exact hRN }; omega
   | roQuery _ | roRootQuery _ _ => simp [authQueryKind] at hk
-  | revealDhSecrets => apply arm_disp_cost_le; { apply dispPoly_revealDhSecrets; exact hq }; { exact hRev }; omega
-  | registerKey sk => apply arm_disp_cost_le; { apply dispPoly_registerKey; exact hq }; { exact hReg }; omega
-
-private theorem max_step_cost {l r B k : ℕ} (hl : l ≤ B) (hr : r ≤ B + k) :
-    1 + max l r + 1 ≤ B + (k + 2) := by
-  have : max l r ≤ B + k := Nat.max_le.mpr ⟨by omega, hr⟩
-  omega
+  | initPrin _ =>
+    apply hStep
+    · dsimp only [prog, dispatchAuthQ]
+      exact DispatchesTo.caseSum_inl hq (DispatchesTo.refl _ _)
+    · omega
+    · exact hInit
+  | _ =>
+    apply hStep
+    · dsimp only [prog, dispatchAuthQ]
+      apply DispatchesTo.caseSum_inr hq
+      repeat (first
+        | exact DispatchesTo.caseSum_var_inl rfl (DispatchesTo.refl _ _)
+        | apply DispatchesTo.caseSum_var_inr rfl)
+      try exact DispatchesTo.refl _ _
+    · omega
+    · simp only [compRename_cost]; assumption
 
 theorem dispatchAuthQ_cost_le {B : ℕ}
     (hInit : armInitPrin.cost ≤ B) (hCorr : armCorrupt.cost ≤ B)
@@ -497,21 +353,7 @@ theorem dispatchAuthQ_cost_le {B : ℕ}
     (dispatchAuthQ qE armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk armSendNoOpk
       armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister).cost ≤
       B + qE.cost + 21 := by
-  unfold dispatchAuthQ
-  simp only [Comp.cost, Expr.v0, Expr.cost, compRename_cost]
-  have h10 : 1 + max armRevealDh.cost armRegister.cost + 1 ≤ B + 2 :=
-    max_step_cost (k := 0) hRev (by omega)
-  have h9 := max_step_cost hRoR h10
-  have h8 := max_step_cost hRo h9
-  have h7 := max_step_cost hRN h8
-  have h6 := max_step_cost hRO h7
-  have h5 := max_step_cost hSN h6
-  have h4 := max_step_cost hSO h5
-  have h3 := max_step_cost hOpk h4
-  have h2 := max_step_cost hSpk h3
-  have h1 := max_step_cost hCorr h2
-  have h0 : max armInitPrin.cost _ ≤ B + 20 := Nat.max_le.mpr ⟨by omega, h1⟩
-  omega
+  unfold dispatchAuthQ; simp only [Comp.cost, Expr.v0, Expr.cost, compRename_cost]; omega
 
 theorem dispatchAuthQ_queries_le (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ) {Q : ℕ}
     (hInit : armInitPrin.queries w ws ≤ Q) (hCorr : armCorrupt.queries w ws ≤ Q)
@@ -522,12 +364,7 @@ theorem dispatchAuthQ_queries_le (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ) {
     (hRev : armRevealDh.queries w ws ≤ Q) (hReg : armRegister.queries w ws ≤ Q) :
     (dispatchAuthQ qE armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk armSendNoOpk
       armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister).queries w ws ≤ Q := by
-  unfold dispatchAuthQ
-  simp only [Comp.queries, compRename_queries]
-  refine Nat.max_le.mpr ⟨hInit, Nat.max_le.mpr ⟨hCorr, Nat.max_le.mpr ⟨hSpk,
-    Nat.max_le.mpr ⟨hOpk, Nat.max_le.mpr ⟨hSO, Nat.max_le.mpr ⟨hSN,
-      Nat.max_le.mpr ⟨hRO, Nat.max_le.mpr ⟨hRN, Nat.max_le.mpr ⟨hRo,
-        Nat.max_le.mpr ⟨hRoR, Nat.max_le.mpr ⟨hRev, hReg⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
+  unfold dispatchAuthQ; simp only [Comp.queries, compRename_queries]; omega
 
 theorem dispatchAuthQ_size_le :
     (dispatchAuthQ qE armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk armSendNoOpk
@@ -564,19 +401,10 @@ theorem dispatchAuthQ_v1_costAt_kind1_le
     (dispatchAuthQ .v1 armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk armSendNoOpk
       armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister).costAt
         (.cons s (.cons ((authCodec S).qenc q) ρ₀)) ≤ B₁ + 20 := by
-  have h : (dispatchAuthQ .v1 armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk armSendNoOpk
-      armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister).costAt
-        (.cons s (.cons ((authCodec S).qenc q) ρ₀)) ≤
-      B₁ + (Expr.v1 : Expr pqAtomicOps (sTy :: authQueryAtomicTy :: Γ₀) authQueryAtomicTy).costAt
-        (.cons s (.cons ((authCodec S).qenc q) ρ₀)) + 19 := by
-    apply dispatchAuthQ_costAt_kind1_le
-    · exact hk
-    · rfl
-    · exact hRo
-    · exact hRoRoot
-  have hv1 : (Expr.v1 : Expr pqAtomicOps (sTy :: authQueryAtomicTy :: Γ₀) authQueryAtomicTy).costAt
-      (.cons s (.cons ((authCodec S).qenc q) ρ₀)) = 1 := rfl
-  omega
+  exact (dispatchAuthQ_costAt_kind1_le .v1 armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk
+    armSendNoOpk armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister
+    (.cons s (.cons ((authCodec S).qenc q) ρ₀)) q hk rfl hRo hRoRoot).trans (by
+      show B₁ + 1 + 19 ≤ _; omega)
 
 theorem dispatchAuthQ_v1_costAt_kind0_le
     (s : sTy.denote) (q : AuthQuery S) (ρ₀ : Env Γ₀) {B₀ : ℕ}
@@ -589,27 +417,11 @@ theorem dispatchAuthQ_v1_costAt_kind0_le
     (dispatchAuthQ .v1 armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk armSendNoOpk
       armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister).costAt
         (.cons s (.cons ((authCodec S).qenc q) ρ₀)) ≤ B₀ + 22 := by
-  have h : (dispatchAuthQ .v1 armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk armSendNoOpk
-      armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister).costAt
-        (.cons s (.cons ((authCodec S).qenc q) ρ₀)) ≤
-      B₀ + (Expr.v1 : Expr pqAtomicOps (sTy :: authQueryAtomicTy :: Γ₀) authQueryAtomicTy).costAt
-        (.cons s (.cons ((authCodec S).qenc q) ρ₀)) + 21 := by
-    apply dispatchAuthQ_costAt_kind0_le
-    · exact hk
-    · rfl
-    · exact hInit
-    · exact hCorr
-    · exact hSpk
-    · exact hOpk
-    · exact hSO
-    · exact hSN
-    · exact hRO
-    · exact hRN
-    · exact hRev
-    · exact hReg
-  have hv1 : (Expr.v1 : Expr pqAtomicOps (sTy :: authQueryAtomicTy :: Γ₀) authQueryAtomicTy).costAt
-      (.cons s (.cons ((authCodec S).qenc q) ρ₀)) = 1 := rfl
-  omega
+  exact (dispatchAuthQ_costAt_kind0_le .v1 armInitPrin armCorrupt armGenSpk armGenOpk armSendOpk
+    armSendNoOpk armRecvOpk armRecvNoOpk armRo armRoRoot armRevealDh armRegister
+    (.cons s (.cons ((authCodec S).qenc q) ρ₀)) q hk rfl
+    hInit hCorr hSpk hOpk hSO hSN hRO hRN hRev hReg).trans (by
+      show B₀ + 1 + 21 ≤ _; omega)
 
 end HandlerV1
 

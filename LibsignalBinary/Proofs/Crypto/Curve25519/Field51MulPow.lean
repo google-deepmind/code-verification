@@ -11,7 +11,9 @@ module
 
 public import LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base
 import GeneratedLean.VDec.Field51MulDecomp
-import ProofLib.VDec.Extract.StateBridge
+import ProofLib.IPM
+import ProofLib.VDec.V2
+import LibsignalBinary.Proofs.Crypto.Curve25519.CurveV2Defs
 
 /-!
 # Verification of `FieldElement51::mul` and Exponent Laws (`Field51MulPow`)
@@ -30,11 +32,11 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.Field51MulPow
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac MachineRegs AbiSpec AbiCallOk Reaches
   CalleeSavedPreserved regsOwn StackBelow ptsTo ptsToUninit ptsToU64 ptsToU128 emp sepExists
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Common (
   p25519 modPowLoop modPow fpMul fpSq fpPow fpInv
 )
@@ -45,6 +47,10 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base (
   Fe51 mask51 fe51Bytes fe51PtsTo ptsTo_fe51Bytes_eq
   fe51Val fe51ToFp Fe51Tight Fe51Wide
   bv64_and_mask51_toNat mod_p25519_fold_255
+)
+open AtomSep.ABI.V2 (CallSig CallSpec FnSpecAt abiCallOk_of_fnSpecAt_conseq)
+open LibsignalBinary.Proofs.Crypto.Curve25519.CurveV2Defs (
+  fe51PtsToPair64 fe51Bytes_eq_ptsToPair64 fe51Bytes_split_pair64 fe51Uninit40_pair64 sret2_readArgs
 )
 
 /-! ## 1. Pure Iterated Squaring, `fpPow` Exponent Laws, and `fpInv_of_pow22501` -/
@@ -146,17 +152,17 @@ theorem pair128_mul_umulh (x y : BitVec 64) :
 
 theorem pair128_adds_adc (hi1 lo1 hi2 lo2 : BitVec 64)
     (hbnd : pair128 hi1 lo1 + pair128 hi2 lo2 < 2 ^ 128) :
-    pair128 (Arm64.AddWithCarry64 hi1 hi2 (Carbon.addPState lo1 lo2).c).1 (lo1 + lo2) =
+    pair128 (Arm64.AddWithCarry64 hi1 hi2 (AtomSep.addPState lo1 lo2).c).1 (lo1 + lo2) =
       pair128 hi1 lo1 + pair128 hi2 lo2 := by
   unfold pair128 at hbnd ⊢
   have hlo1 := lo1.isLt; have hlo2 := lo2.isLt; have hhi1 := hi1.isLt; have hhi2 := hi2.isLt
-  have hc : (Carbon.addPState lo1 lo2).c = decide (2 ^ 64 ≤ lo1.toNat + lo2.toNat) :=
-    Carbon.conditionHolds_CS_addPState lo1 lo2
-  have hawc : (Arm64.AddWithCarry64 hi1 hi2 (Carbon.addPState lo1 lo2).c).1.toNat =
-      ((if (Carbon.addPState lo1 lo2).c then 1 else 0) + (hi2.toNat + hi1.toNat)) % 2 ^ 64 := by
-    rw [Carbon.AddWithCarry64_eq]; unfold Carbon.AddWithCarry; dsimp only
+  have hc : (AtomSep.addPState lo1 lo2).c = decide (2 ^ 64 ≤ lo1.toNat + lo2.toNat) :=
+    AtomSep.conditionHolds_CS_addPState lo1 lo2
+  have hawc : (Arm64.AddWithCarry64 hi1 hi2 (AtomSep.addPState lo1 lo2).c).1.toNat =
+      ((if (AtomSep.addPState lo1 lo2).c then 1 else 0) + (hi2.toNat + hi1.toNat)) % 2 ^ 64 := by
+    rw [AtomSep.AddWithCarry64_eq]; unfold AtomSep.AddWithCarry; dsimp only
     rw [BitVec.truncate_eq_setWidth, BitVec.toNat_setWidth]
-    cases (Carbon.addPState lo1 lo2).c <;>
+    cases (AtomSep.addPState lo1 lo2).c <;>
       simp only [↓reduceIte, Bool.false_eq_true, BitVec.toNat_add, BitVec.toNat_setWidth,
         BitVec.toNat_ofNat]
     · have : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
@@ -173,11 +179,11 @@ theorem pair128_adds_adc (hi1 lo1 hi2 lo2 : BitVec 64)
 
 theorem pair128_adds_cinc (hi1 lo1 c : BitVec 64)
     (hbnd : pair128 hi1 lo1 + c.toNat < 2 ^ 128) :
-    pair128 (if Arm64.ConditionHolds .CC (Carbon.addPState lo1 c) then hi1 else hi1 + 1#64)
+    pair128 (if Arm64.ConditionHolds .CC (AtomSep.addPState lo1 c) then hi1 else hi1 + 1#64)
       (lo1 + c) = pair128 hi1 lo1 + c.toNat := by
   unfold pair128 at hbnd ⊢
   have hlo1 := lo1.isLt; have hc_lt := c.isLt; have hhi1 := hi1.isLt
-  rw [Carbon.conditionHolds_CC_addPState, BitVec.toNat_add]
+  rw [AtomSep.conditionHolds_CC_addPState, BitVec.toNat_add]
   have h64 : (2 ^ 64 : Nat) = 18446744073709551616 := by decide
   have h128 : (2 ^ 128 : Nat) = 340282366920938463463374607431768211456 := by decide
   by_cases hlt : lo1.toNat + c.toNat < 2 ^ 64
@@ -355,7 +361,7 @@ theorem fe51Bytes_ptsToU128_eq (ptr : BitVec 64) (dq : Dfrac) (fe : Fe51) :
     change (BitVec.extractLsb' 64 64 (hi ++ lo)).getLsbD i = hi.getLsbD i
     rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]
     simp [hi64, show ¬(64 + i < 64) by omega]
-  rw [ptsTo_fe51Bytes_eq, Carbon.ptsToU128_split64 ptr, Carbon.ptsToU128_split64 (ptr + 16#64),
+  rw [ptsTo_fe51Bytes_eq, AtomSep.ptsToU128_split64 ptr, AtomSep.ptsToU128_split64 (ptr + 16#64),
       hex0, hex64, hex0, hex64]
   dsimp only [fe51PtsTo]; simp only [BitVec.add_assoc]; sep_perm
 
@@ -363,7 +369,7 @@ theorem pair128_adds_cinc_decide (hi1 lo1 c : BitVec 64)
     (hbnd : pair128 hi1 lo1 + c.toNat < 2 ^ 128) :
     pair128 (if decide (lo1.toNat + c.toNat < 2 ^ 64) = true then hi1 else hi1 + 1#64)
       (lo1 + c) = pair128 hi1 lo1 + c.toNat := by
-  have h := pair128_adds_cinc hi1 lo1 c hbnd; rwa [Carbon.conditionHolds_CC_addPState] at h
+  have h := pair128_adds_cinc hi1 lo1 c hbnd; rwa [AtomSep.conditionHolds_CC_addPState] at h
 
 /-- 3-product prefix `(p0 + p1) + p2` matching the first half of each `mul` column. -/
 theorem col3_first {x0 y0 x1 y1 x2 y2 : BitVec 64}
@@ -371,8 +377,8 @@ theorem col3_first {x0 y0 x1 y1 x2 y2 : BitVec 64}
     let lo0 := x0 * y0; let hi0 := ((x0.zeroExtend 128 * y0.zeroExtend 128) >>> 64).truncate 64
     let lo1 := x1 * y1; let hi1 := ((x1.zeroExtend 128 * y1.zeroExtend 128) >>> 64).truncate 64
     let lo2 := x2 * y2; let hi2 := ((x2.zeroExtend 128 * y2.zeroExtend 128) >>> 64).truncate 64
-    let s1 := lo0 + lo1; let c1 := (Arm64.AddWithCarry64 hi0 hi1 (Carbon.addPState lo0 lo1).c).1
-    let s2 := s1 + lo2; let c2 := (Arm64.AddWithCarry64 c1 hi2 (Carbon.addPState s1 lo2).c).1
+    let s1 := lo0 + lo1; let c1 := (Arm64.AddWithCarry64 hi0 hi1 (AtomSep.addPState lo0 lo1).c).1
+    let s2 := s1 + lo2; let c2 := (Arm64.AddWithCarry64 c1 hi2 (AtomSep.addPState s1 lo2).c).1
     pair128 c2 s2 = x0.toNat * y0.toNat + x1.toNat * y1.toNat + x2.toNat * y2.toNat := by
   intro lo0 hi0 lo1 hi1 lo2 hi2 s1 c1 s2 c2
   have p0 : pair128 hi0 lo0 = x0.toNat * y0.toNat := pair128_mul_umulh x0 y0
@@ -387,8 +393,8 @@ theorem col2_rest {mhi mlo x3 y3 x4 y4 : BitVec 64}
     (hbnd : pair128 mhi mlo + x3.toNat * y3.toNat + x4.toNat * y4.toNat < 2 ^ 128) :
     let lo3 := x3 * y3; let hi3 := ((x3.zeroExtend 128 * y3.zeroExtend 128) >>> 64).truncate 64
     let lo4 := x4 * y4; let hi4 := ((x4.zeroExtend 128 * y4.zeroExtend 128) >>> 64).truncate 64
-    let s3 := mlo + lo3; let c3 := (Arm64.AddWithCarry64 mhi hi3 (Carbon.addPState mlo lo3).c).1
-    let s4 := s3 + lo4; let c4 := (Arm64.AddWithCarry64 c3 hi4 (Carbon.addPState s3 lo4).c).1
+    let s3 := mlo + lo3; let c3 := (Arm64.AddWithCarry64 mhi hi3 (AtomSep.addPState mlo lo3).c).1
+    let s4 := s3 + lo4; let c4 := (Arm64.AddWithCarry64 c3 hi4 (AtomSep.addPState s3 lo4).c).1
     pair128 c4 s4 = pair128 mhi mlo + x3.toNat * y3.toNat + x4.toNat * y4.toNat := by
   intro lo3 hi3 lo4 hi4 s3 c3 s4 c4
   have p3 : pair128 hi3 lo3 = x3.toNat * y3.toNat := pair128_mul_umulh x3 y3
@@ -405,10 +411,10 @@ theorem sqCol_sum {xd yd xp yp xq yq : BitVec 64}
     let plo := xp * yp; let phi := ((xp.zeroExtend 128 * yp.zeroExtend 128) >>> 64).truncate 64
     let qlo := xq * yq; let qhi := ((xq.zeroExtend 128 * yq.zeroExtend 128) >>> 64).truncate 64
     let pqlo := plo + qlo
-    let pqhi := (Arm64.evalAddSub .W64 .ADD phi qhi (some (Carbon.addPState plo qlo).c)).1
+    let pqhi := (Arm64.evalAddSub .W64 .ADD phi qhi (some (AtomSep.addPState plo qlo).c)).1
     let pqhi2 := (((pqhi ++ pqlo : BitVec 128) >>> 63).truncate 64)
     let pqlo2 := pqlo <<< 1; let rlo := dlo + pqlo2
-    let rhi := (Arm64.evalAddSub .W64 .ADD pqhi2 dhi (some (Carbon.addPState dlo pqlo2).c)).1
+    let rhi := (Arm64.evalAddSub .W64 .ADD pqhi2 dhi (some (AtomSep.addPState dlo pqlo2).c)).1
     pair128 rhi rlo = xd.toNat * yd.toNat + 2 * (xp.toNat * yp.toNat + xq.toNat * yq.toNat) := by
   intro dlo dhi plo phi qlo qhi pqlo pqhi pqhi2 pqlo2 rlo rhi
   have pd : pair128 dhi dlo = xd.toNat * yd.toNat := pair128_mul_umulh xd yd
@@ -416,15 +422,15 @@ theorem sqCol_sum {xd yd xp yp xq yq : BitVec 64}
   have pq : pair128 qhi qlo = xq.toNat * yq.toNat := pair128_mul_umulh xq yq
   have hpq128 : pair128 pqhi pqlo = xp.toNat * yp.toNat + xq.toNat * yq.toNat := by
     have : (2 ^ 127 : Nat) ≤ 2 ^ 128 := by decide
-    change pair128 (Arm64.AddWithCarry64 phi qhi (Carbon.addPState plo qlo).c).1 (plo + qlo) = _
+    change pair128 (Arm64.AddWithCarry64 phi qhi (AtomSep.addPState plo qlo).c).1 (plo + qlo) = _
     rw [pair128_adds_adc phi plo qhi qlo (by rw [pp, pq]; omega), pp, pq]
   have hdbl : pair128 pqhi2 pqlo2 = 2 * (xp.toNat * yp.toNat + xq.toNat * yq.toNat) := by
     have h := extr63_lsl1_pair128 pqhi pqlo (by rw [hpq128]; exact hpq); rwa [hpq128] at h
-  have hcomm : (Arm64.AddWithCarry64 pqhi2 dhi (Carbon.addPState dlo pqlo2).c).1 =
-      (Arm64.AddWithCarry64 dhi pqhi2 (Carbon.addPState dlo pqlo2).c).1 := by
-    rw [Carbon.AddWithCarry64_eq, Carbon.AddWithCarry64_eq]; unfold Carbon.AddWithCarry; dsimp only
+  have hcomm : (Arm64.AddWithCarry64 pqhi2 dhi (AtomSep.addPState dlo pqlo2).c).1 =
+      (Arm64.AddWithCarry64 dhi pqhi2 (AtomSep.addPState dlo pqlo2).c).1 := by
+    rw [AtomSep.AddWithCarry64_eq, AtomSep.AddWithCarry64_eq]; unfold AtomSep.AddWithCarry; dsimp only
     rw [BitVec.add_comm (BitVec.zeroExtend (64 + 1) dhi) (BitVec.zeroExtend (64 + 1) pqhi2)]
-  change pair128 (Arm64.AddWithCarry64 pqhi2 dhi (Carbon.addPState dlo pqlo2).c).1 (dlo + pqlo2) = _
+  change pair128 (Arm64.AddWithCarry64 pqhi2 dhi (AtomSep.addPState dlo pqlo2).c).1 (dlo + pqlo2) = _
   rw [hcomm, pair128_adds_adc dhi dlo pqhi2 pqlo2 (by rw [pd, hdbl]; omega), pd, hdbl]
 
 /-! ## 3. `AbiSpec` Contracts and `AbiCallOk` Proofs for `mul`, `pow2k`, and `pow22501` -/
@@ -442,10 +448,7 @@ theorem sqCol_sum {xd yd xp yp xq yq : BitVec 64}
       ptsTo outPtr .full (fe51Bytes out)) ∗
     ptsTo ptrA dqA (fe51Bytes a) ∗ ptsTo ptrB dqB (fe51Bytes b)
 
-theorem fe51MulSpec_frameX16 (outPtr ptrA ptrB : BitVec 64) (dqA dqB : Dfrac) (a b : Fe51) :
-    (fe51MulSpec outPtr ptrA ptrB dqA dqB a b).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem fe51MulSpec_frameX30 (outPtr ptrA ptrB : BitVec 64) (dqA dqB : Dfrac) (a b : Fe51) :
-    (fe51MulSpec outPtr ptrA ptrB dqA dqB a b).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fe51MulSpec
 
 /-- AAPCS64 `x8`-sret contract for `FieldElement51::pow2k(out_x8, in_x0, k_w1)`. -/
 @[expose] def fe51Pow2kSpec (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) (k : Nat) :
@@ -460,10 +463,7 @@ theorem fe51MulSpec_frameX30 (outPtr ptrA ptrB : BitVec 64) (dqA dqB : Dfrac) (a
       ⌜Fe51Tight out ∧ fe51ToFp out = iterFpSq k (fe51ToFp fe)⌝ ∗
       ptsTo outPtr .full (fe51Bytes out)) ∗ ptsTo inPtr dqIn (fe51Bytes fe)
 
-theorem fe51Pow2kSpec_frameX16 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) (k : Nat) :
-    (fe51Pow2kSpec outPtr inPtr dqIn fe k).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem fe51Pow2kSpec_frameX30 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) (k : Nat) :
-    (fe51Pow2kSpec outPtr inPtr dqIn fe k).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fe51Pow2kSpec
 
 /-- AAPCS64 contract for `FieldElement51::pow22501(out_x0, in_x1)`. -/
 @[expose] def fe51Pow22501Spec (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) : AbiSpec where
@@ -479,29 +479,26 @@ theorem fe51Pow2kSpec_frameX30 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : F
       ptsTo outPtr .full (fe51Bytes t19) ∗ ptsTo (outPtr + 40#64) .full (fe51Bytes t3)) ∗
     ptsTo inPtr dqIn (fe51Bytes fe)
 
-theorem fe51Pow22501Spec_frameX16 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) :
-    (fe51Pow22501Spec outPtr inPtr dqIn fe).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem fe51Pow22501Spec_frameX30 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (fe : Fe51) :
-    (fe51Pow22501Spec outPtr inPtr dqIn fe).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fe51Pow22501Spec
 
 private theorem zext64_trunc32_19 : BitVec.zeroExtend 64 (BitVec.truncate 32 19#64) = 19#64 := rfl
 
 theorem ptsTo_pair64_split (p : BitVec 64) (dq : Dfrac) (a b : BitVec 64) :
     ptsTo p dq (Arm64.leBytes64 a ++ Arm64.leBytes64 b) =
       (ptsToU64 p dq a ∗ ptsToU64 (p + 8#64) dq b) := by
-  rw [Carbon.ptsTo_append (by simp [Arm64.leBytes64]),
+  rw [AtomSep.ptsTo_append (by simp [Arm64.leBytes64]),
       show (Arm64.leBytes64 a).length = 8 by simp [Arm64.leBytes64]]; rfl
 
 private abbrev umh (x y : BitVec 64) : BitVec 64 :=
   ((x.zeroExtend 128 * y.zeroExtend 128) >>> 64).truncate 64
 private abbrev acc128 (p q : BitVec 64 × BitVec 64) : BitVec 64 × BitVec 64 :=
-  (Carbon.adcVal p.1 q.1 (Carbon.addPState p.2 q.2).c, p.2 + q.2)
+  (AtomSep.adcVal p.1 q.1 (AtomSep.addPState p.2 q.2).c, p.2 + q.2)
 private def sum5Adc (x0 y0 x1 y1 x2 y2 x3 y3 x4 y4 : BitVec 64) : BitVec 64 × BitVec 64 :=
   acc128 (acc128 (acc128 (acc128 (umh x0 y0, x0 * y0) (umh x1 y1, x1 * y1))
     (umh x2 y2, x2 * y2)) (umh x3 y3, x3 * y3)) (umh x4 y4, x4 * y4)
 private def colStep (hi lo c : BitVec 64) : BitVec 64 × BitVec 64 :=
   let t := lo + c
-  ((((if Arm64.ConditionHolds .CC (Carbon.addPState lo c) then hi else hi + 1#64) ++ t) >>> 51).truncate 64, t)
+  ((((if Arm64.ConditionHolds .CC (AtomSep.addPState lo c) then hi else hi + 1#64) ++ t) >>> 51).truncate 64, t)
 
 private def fe51MulOut (a b : Fe51) : Fe51 :=
   let s0 := sum5Adc a.l4 (b.l1 * 19#64) b.l0 a.l0 a.l3 (b.l2 * 19#64) a.l2 (b.l3 * 19#64) a.l1 (b.l4 * 19#64)
@@ -519,9 +516,9 @@ private def fe51MulOut (a b : Fe51) : Fe51 :=
 
 private theorem pair128_acc128 {h1 l1 h2 l2 : BitVec 64} {P Q : Nat}
     (hp : pair128 h1 l1 = P) (hq : pair128 h2 l2 = Q) (hb : P + Q < 2 ^ 128) :
-    pair128 (Carbon.adcVal h1 h2 (Carbon.addPState l1 l2).c) (l1 + l2) = P + Q := by
+    pair128 (AtomSep.adcVal h1 h2 (AtomSep.addPState l1 l2).c) (l1 + l2) = P + Q := by
   have h := pair128_adds_adc h1 l1 h2 l2 (by rw [hp, hq]; exact hb)
-  rw [Carbon.AddWithCarry64_eq] at h; rw [hp, hq] at h; exact h
+  rw [AtomSep.AddWithCarry64_eq] at h; rw [hp, hq] at h; exact h
 
 private theorem pair128_sum5Adc {x0 y0 x1 y1 x2 y2 x3 y3 x4 y4 : BitVec 64}
     (hb : x0.toNat * y0.toNat + x1.toNat * y1.toNat + x2.toNat * y2.toNat +
@@ -539,11 +536,11 @@ private theorem colStep_props {hi lo c : BitVec 64} {S C : Nat}
     (hS : pair128 hi lo = S) (hC : c.toNat = C) (hb : S + C < 2 ^ 115) :
     (colStep hi lo c).1.toNat = (S + C) / 2 ^ 51 ∧
     ((colStep hi lo c).2 &&& 0x7ffffffffffff#64).toNat = (S + C) % 2 ^ 51 := by
-  have hp : pair128 (if Arm64.ConditionHolds .CC (Carbon.addPState lo c) then hi else hi + 1#64)
+  have hp : pair128 (if Arm64.ConditionHolds .CC (AtomSep.addPState lo c) then hi else hi + 1#64)
       (lo + c) = S + C := by
     rw [pair128_adds_cinc hi lo c (by rw [hS, hC]; exact Nat.lt_trans hb (by decide)), hS, hC]
   exact ⟨by dsimp only [colStep]; rw [extr51_toNat _ _ (by rw [hp]; exact hb), hp],
-    by dsimp only [colStep]; rw [and51_pair128 (if Arm64.ConditionHolds .CC (Carbon.addPState lo c) then hi else hi + 1#64), hp]⟩
+    by dsimp only [colStep]; rw [and51_pair128 (if Arm64.ConditionHolds .CC (AtomSep.addPState lo c) then hi else hi + 1#64), hp]⟩
 
 private theorem fe51MulOut_sound {a b : Fe51} (ha : Fe51Wide a) (hb : Fe51Wide b) :
     Fe51Tight (fe51MulOut a b) ∧ fe51ToFp (fe51MulOut a b) = fpMul (fe51ToFp a) (fe51ToFp b) := by
@@ -586,126 +583,121 @@ private theorem fe51MulOut_sound {a b : Fe51} (ha : Fe51Wide a) (hb : Fe51Wide b
     hr0 hr1 hl2 hl3 hl4 hc4 rfl rfl
   exact ⟨hcc.1, by rw [hcc.2, mulCols_mod_p25519]⟩
 
-private abbrev NoOv40 (a b : BitVec 64) : Prop :=
-  ∀ off w, 0 < w → off + w ≤ 40 → ¬ ((a + BitVec.ofNat 64 off - b).toNat + w ≤ 40)
+private def fe51MulCallSpec (outPtr ptrA ptrB : BitVec 64) (dqA dqB : Dfrac) (a b : Fe51) : CallSpec :=
+  CallSpec.sret2 (stackNeed := 224)
+    (pre := fun x8 x0 x1 =>
+      ⌜x8 = outPtr ∧ x0 = ptrA ∧ x1 = ptrB ∧ Fe51Wide a ∧ Fe51Wide b⌝ ∗
+      ptsToUninit outPtr 40 ∗ ptsTo ptrA dqA (fe51Bytes a) ∗ ptsTo ptrB dqB (fe51Bytes b))
+    (post := fun _ _ _ =>
+      (sepExists fun out : Fe51 =>
+        ⌜Fe51Tight out ∧ fe51ToFp out = fpMul (fe51ToFp a) (fe51ToFp b)⌝ ∗
+        ptsTo outPtr .full (fe51Bytes out)) ∗
+      ptsTo ptrA dqA (fe51Bytes a) ∗ ptsTo ptrB dqB (fe51Bytes b))
 
-private abbrev SliceAgree40 (a1 a2 : BitVec 64) (bs1 bs2 : List (BitVec 8)) (off len : Nat) : Prop :=
-  (a2 + BitVec.ofNat 64 off - a1).toNat + len ≤ 40 →
-    Carbon.Pure.readSlice bs1 (a2 + BitVec.ofNat 64 off - a1).toNat len = Carbon.Pure.readSlice bs2 off len
+private theorem fe51Mul_chkSpec :
+    VDec.V2.checkFnCallSpec
+      GeneratedLean.VDec.Field51MulDecomp.field51MulMachCFG
+      GeneratedLean.VDec.Field51MulDecomp.field51MulHints
+      GeneratedLean.VDec.Field51MulDecomp.field51MulIR
+      (CallSig.sret 2 224 .sysv) = true := by
+  decide
 
-private theorem entails_pure_extract {P Q : SepProp} {φ : Prop}
-    (h1 : P ⊢ ⌜φ⌝) (h2 : φ → (P ⊢ Q)) : P ⊢ Q :=
-  Carbon.Entails.trans (Carbon.sepAnd_intro h1 Carbon.Entails.rfl)
-    (by rw [Carbon.pers_and_eq_sepConj]; exact Carbon.pure_sepConj_elim_left h2)
-
-private theorem bv64_add_sub_cancel_left (a b : BitVec 64) : a + b - a = b := by
-  rw [BitVec.add_comm, BitVec.add_sub_cancel]
-
-private theorem ptsTo_sliceAgree40 {a1 a2 : BitVec 64} {dq1 dq2 : Dfrac} {bs1 bs2 : List (BitVec 8)}
-    (h1 : bs1.length = 40) (h2 : bs2.length = 40) {off len : Nat} (hlen : off + len ≤ 40) :
-    (ptsTo a1 dq1 bs1 ∗ ptsTo a2 dq2 bs2) ⊢ ⌜SliceAgree40 a1 a2 bs1 bs2 off len⌝ := by
-  by_cases hfit : (a2 + BitVec.ofNat 64 off - a1).toNat + len ≤ 40
-  · have haddr1 : a2 + BitVec.ofNat 64 off = a1 + BitVec.ofNat 64 (a2 + BitVec.ofNat 64 off - a1).toNat := by
-      rw [BitVec.ofNat_toNat, BitVec.setWidth_eq, BitVec.add_comm a1, BitVec.sub_add_cancel]
-    rw [Carbon.ptsTo_focus_eq (base := a1) (off := (a2 + BitVec.ofNat 64 off - a1).toNat) (len := len) haddr1 (by omega),
-        Carbon.ptsTo_focus_eq (base := a2) (off := off) (len := len) rfl (by omega)]
-    have hlen_eq : (Carbon.Pure.readSlice bs1 (a2 + BitVec.ofNat 64 off - a1).toNat len).length =
-        (Carbon.Pure.readSlice bs2 off len).length := by
-      simp only [Carbon.Pure.readSlice, List.length_take, List.length_drop, h1, h2]; omega
-    exact Carbon.Entails.trans (by sep_perm)
-      (Carbon.Entails.trans (Carbon.sepConj_mono_left _ (Carbon.ptsTo_agree (dq1 := dq1) (dq2 := dq2) hlen_eq (addr := a2 + BitVec.ofNat 64 off)))
-        (Carbon.Entails.trans (Carbon.sepConj_elim_left _ _)
-          (Carbon.pure_elim fun heq => Carbon.pure_intro fun _ => heq)))
-  · exact Carbon.pure_intro fun h => False.elim (hfit h)
-
-private theorem field51MulPure_eval (outPtr ptrA ptrB : BitVec 64) (a b : Fe51)
-    (hnoA : NoOv40 ptrA outPtr) (hnoB : NoOv40 ptrB outPtr)
-    (hag0 : SliceAgree40 ptrA ptrB (fe51Bytes a) (fe51Bytes b) 0 16)
-    (hag16 : SliceAgree40 ptrA ptrB (fe51Bytes a) (fe51Bytes b) 16 16)
-    (hag32 : SliceAgree40 ptrA ptrB (fe51Bytes a) (fe51Bytes b) 32 8) :
-    GeneratedLean.VDec.Field51MulDecomp.field51MulPure
-      [(ptrA, fe51Bytes a), (ptrB, fe51Bytes b)] outPtr ptrA ptrB [VDec.Extract.RWRegion.uninit outPtr 40] =
-      some [VDec.Extract.RWRegion.init outPtr (fe51Bytes (fe51MulOut a b))] := by
-  have hlenA : (fe51Bytes a).length = 40 := by simp [fe51Bytes, Arm64.leBytes64]
-  have hlenB : (fe51Bytes b).length = 40 := by simp [fe51Bytes, Arm64.leBytes64]
-  have hro1 (off : Nat) (hoff : off + 8 ≤ 40) :
-      VDec.Extract.readStateMem [(ptrA, fe51Bytes a), (ptrB, fe51Bytes b)]
-        [VDec.Extract.RWRegion.uninit outPtr 40] (ptrA + BitVec.ofNat 64 off) .X64 =
-        some (Carbon.Pure.readSlice (fe51Bytes a) off 8) := by
-    have h40 : 40 < 2 ^ 64 := by decide
-    simp only [VDec.Extract.readStateMem, VDec.Extract.readRWRegions, VDec.Extract.RWRegion.uninit,
-      Arm64.MemWidth.bytes, List.length_replicate, hnoA off 8 (by decide) hoff, decide_false,
-      Bool.false_eq_true, ↓reduceIte, VDec.Extract.readMemRegions, hlenA, bv64_add_sub_cancel_left,
-      BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show off < 2 ^ 64 by omega), hoff, decide_true]
-  have hro2_16 (off : Nat) (hoff : off + 16 ≤ 40) (hag : SliceAgree40 ptrA ptrB (fe51Bytes a) (fe51Bytes b) off 16) :
-      VDec.Extract.readStateMem16 [(ptrA, fe51Bytes a), (ptrB, fe51Bytes b)]
-        [VDec.Extract.RWRegion.uninit outPtr 40] (ptrB + BitVec.ofNat 64 off) =
-        some (Carbon.Pure.readSlice (fe51Bytes b) off 16) := by
-    have h40 : 40 < 2 ^ 64 := by decide
-    simp only [VDec.Extract.readStateMem16, VDec.Extract.readRWRegions16, VDec.Extract.RWRegion.uninit,
-      List.length_replicate, hnoB off 16 (by decide) hoff, decide_false, Bool.false_eq_true, ↓reduceIte,
-      VDec.Extract.readMemRegions16, hlenA, hlenB]
-    by_cases hhit : (ptrB + BitVec.ofNat 64 off - ptrA).toNat + 16 ≤ 40
-    · simp only [hhit, decide_true, ↓reduceIte]; exact congrArg some (hag hhit)
-    · simp only [hhit, decide_false, Bool.false_eq_true, ↓reduceIte, bv64_add_sub_cancel_left,
-        BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show off < 2 ^ 64 by omega), hoff, decide_true]
-  have hrB0 : VDec.Extract.readStateMem16 [(ptrA, fe51Bytes a), (ptrB, fe51Bytes b)]
-      [VDec.Extract.RWRegion.uninit outPtr 40] ptrB = some (Arm64.leBytes64 b.l0 ++ Arm64.leBytes64 b.l1) := by
-    have h := hro2_16 0 (by decide) hag0
-    rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at h
-    exact h.trans (by simp [fe51Bytes, Carbon.Pure.readSlice, Arm64.leBytes64])
-  have hrB16 : VDec.Extract.readStateMem16 [(ptrA, fe51Bytes a), (ptrB, fe51Bytes b)]
-      [VDec.Extract.RWRegion.uninit outPtr 40] (ptrB + 0x10#64) = some (Arm64.leBytes64 b.l2 ++ Arm64.leBytes64 b.l3) :=
-    (hro2_16 16 (by decide) hag16).trans (by simp [fe51Bytes, Carbon.Pure.readSlice, Arm64.leBytes64])
-  have hrB32 : VDec.Extract.readStateMem [(ptrA, fe51Bytes a), (ptrB, fe51Bytes b)]
-      [VDec.Extract.RWRegion.uninit outPtr 40] (ptrB + 0x20#64) .X64 = some (Arm64.leBytes64 b.l4) := by
-    simp only [VDec.Extract.readStateMem, VDec.Extract.readRWRegions, VDec.Extract.RWRegion.uninit,
-      Arm64.MemWidth.bytes, List.length_replicate, hnoB 32 8 (by decide) (by decide), decide_false,
-      Bool.false_eq_true, ↓reduceIte, VDec.Extract.readMemRegions, hlenA, hlenB]
-    by_cases hhit : (ptrB + 0x20#64 - ptrA).toNat + 8 ≤ 40
-    · simp only [hhit, decide_true, ↓reduceIte]; rw [hag32 hhit]; simp [fe51Bytes, Carbon.Pure.readSlice, Arm64.leBytes64]
-    · simp only [hhit, decide_false, Bool.false_eq_true, ↓reduceIte, bv64_add_sub_cancel_left,
-        show (0x20#64 : BitVec 64).toNat = 32 from rfl, show 32 + 8 ≤ 40 by decide, decide_true]
-      simp [fe51Bytes, Carbon.Pure.readSlice, Arm64.leBytes64]
-  have hrA32 : VDec.Extract.readStateMem [(ptrA, fe51Bytes a), (ptrB, fe51Bytes b)]
-      [VDec.Extract.RWRegion.uninit outPtr 40] (ptrA + 0x20#64) .X64 = some (Arm64.leBytes64 a.l4) :=
-    (hro1 32 (by decide)).trans (by simp [fe51Bytes, Carbon.Pure.readSlice, Arm64.leBytes64])
-  have hrA8 : VDec.Extract.readStateMem [(ptrA, fe51Bytes a), (ptrB, fe51Bytes b)]
-      [VDec.Extract.RWRegion.uninit outPtr 40] (ptrA + 0x8#64) .X64 = some (Arm64.leBytes64 a.l1) :=
-    (hro1 8 (by decide)).trans (by simp [fe51Bytes, Carbon.Pure.readSlice, Arm64.leBytes64])
-  have hrA0 : VDec.Extract.readStateMem [(ptrA, fe51Bytes a), (ptrB, fe51Bytes b)]
-      [VDec.Extract.RWRegion.uninit outPtr 40] ptrA .X64 = some (Arm64.leBytes64 a.l0) := by
-    have h := hro1 0 (by decide); rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] at h
-    exact h.trans (by simp [fe51Bytes, Carbon.Pure.readSlice, Arm64.leBytes64])
-  have hrA16 : VDec.Extract.readStateMem16 [(ptrA, fe51Bytes a), (ptrB, fe51Bytes b)]
-      [VDec.Extract.RWRegion.uninit outPtr 40] (ptrA + 0x10#64) = some (Arm64.leBytes64 a.l2 ++ Arm64.leBytes64 a.l3) := by
-    simp only [VDec.Extract.readStateMem16, VDec.Extract.readRWRegions16, VDec.Extract.RWRegion.uninit,
-      List.length_replicate, hnoA 16 16 (by decide) (by decide), decide_false, Bool.false_eq_true, ↓reduceIte,
-      VDec.Extract.readMemRegions16, hlenA, bv64_add_sub_cancel_left,
-      show (0x10#64 : BitVec 64).toNat = 16 from rfl, show 16 + 16 ≤ 40 by decide, decide_true]
-    simp [fe51Bytes, Carbon.Pure.readSlice, Arm64.leBytes64]
-  have hwr0 (l0 l1 : BitVec 64) :
-      VDec.Extract.writeRWRegions [VDec.Extract.RWRegion.uninit outPtr 40] outPtr (Arm64.leBytes64 l0 ++ Arm64.leBytes64 l1) =
-        some [(outPtr, (Arm64.leBytes64 l0 ++ Arm64.leBytes64 l1).map some ++ List.replicate 24 none)] := by
-    simp [VDec.Extract.writeRWRegions, VDec.Extract.RWRegion.uninit, VDec.Extract.writeOptSlice, BitVec.sub_self, Arm64.leBytes64]
-  have hwr1 (l0 l1 l2 l3 : BitVec 64) :
-      VDec.Extract.writeRWRegions [(outPtr, (Arm64.leBytes64 l0 ++ Arm64.leBytes64 l1).map some ++ List.replicate 24 none)]
-        (outPtr + 0x10#64) (Arm64.leBytes64 l2 ++ Arm64.leBytes64 l3) =
-        some [(outPtr, (Arm64.leBytes64 l0 ++ Arm64.leBytes64 l1 ++ Arm64.leBytes64 l2 ++ Arm64.leBytes64 l3).map some ++ List.replicate 8 none)] := by
-    simp [VDec.Extract.writeRWRegions, VDec.Extract.writeOptSlice, bv64_add_sub_cancel_left, Arm64.leBytes64]
-  have hwr2 (l0 l1 l2 l3 l4 : BitVec 64) :
-      VDec.Extract.writeRWRegions [(outPtr, (Arm64.leBytes64 l0 ++ Arm64.leBytes64 l1 ++ Arm64.leBytes64 l2 ++ Arm64.leBytes64 l3).map some ++ List.replicate 8 none)]
-        (outPtr + 0x20#64) (Arm64.leBytes64 l4) = some [VDec.Extract.RWRegion.init outPtr (fe51Bytes ⟨l0, l1, l2, l3, l4⟩)] := by
-    simp [VDec.Extract.writeRWRegions, VDec.Extract.RWRegion.init, VDec.Extract.writeOptSlice, bv64_add_sub_cancel_left, fe51Bytes, Arm64.leBytes64]
-  unfold GeneratedLean.VDec.Field51MulDecomp.field51MulPure
-    GeneratedLean.VDec.Field51MulDecomp.field51MulPureBlk0
-    GeneratedLean.VDec.Field51MulDecomp.field51MulPureBlk1
-  simp only [hrB0, hrB16, hrB32, hrA32, hrA8, hrA16, hrA0, bind, Option.bind,
-    BitVec.zero_or, show (0x13#32 : BitVec 32).zeroExtend 64 = 19#64 from rfl,
-    show ∀ u v : BitVec 64, (Arm64.leBytes64 u ++ Arm64.leBytes64 v).take 8 = Arm64.leBytes64 u by intro u v; simp [Arm64.leBytes64],
-    show ∀ u v : BitVec 64, (Arm64.leBytes64 u ++ Arm64.leBytes64 v).drop 8 = Arm64.leBytes64 v by intro u v; simp [Arm64.leBytes64],
-    Carbon.Pure.word64OfBytesLE_leBytes64, hwr0, hwr1, hwr2]
-  rfl
+private theorem fe51_mul_v2_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (outPtr ptrA ptrB : BitVec 64) (dqA dqB : Dfrac) (a b : Fe51) :
+    CodeAtomLoaded
+        rNvXs5_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldRNtB5_14FieldElement51NtNtNtCs2kXltWtc1W_4core3ops5arith3Mul3mulAtom
+        pl ⊢
+      FnSpecAt onExit
+        (pl.atomAddr
+          rNvXs5_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldRNtB5_14FieldElement51NtNtNtCs2kXltWtc1W_4core3ops5arith3Mul3mulAtom.id)
+        (fe51MulCallSpec outPtr ptrA ptrB dqA dqB a b) := by
+  refine VDec.V2.liftFn_sound_decompiled_noRelocs
+    rNvXs5_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldRNtB5_14FieldElement51NtNtNtCs2kXltWtc1W_4core3ops5arith3Mul3mulAtom
+    GeneratedLean.VDec.Field51MulDecomp.field51MulMachCFG
+    GeneratedLean.VDec.Field51MulDecomp.field51MulHints
+    GeneratedLean.VDec.Field51MulDecomp.field51MulIR
+    (fe51MulCallSpec outPtr ptrA ptrB dqA dqB a b)
+    AtomSep.Entails.rfl
+    GeneratedLean.VDec.Field51MulDecomp.field51Mul_decompiled
+    ?_
+    (hchkSpec := fe51Mul_chkSpec)
+  dsimp only [fe51MulCallSpec]
+  v2_start as [#hctx [%hp [hout [hA hB]]]]
+  rcases hp with ⟨rfl, rfl, rfl, ha, hb⟩
+  iDestruct (AtomSep.Entails.of_eq (fe51Uninit40_pair64 a0)) with [hout] as [ho0 [ho16 ho32]]
+  iDestruct (fe51Bytes_split_pair64 a1 dqA a) with [hA] as [ha0 [ha8 [ha16 [ha24 ha32]]]]
+  iDestruct (fe51Bytes_split_pair64 a2 dqB b) with [hB] as [hb0 [hb8 [hb16 [hb24 hb32]]]]
+  wp_steps_dag
+  rw [show a2 + BitVec.ofNat 64 (16 + 8) = (a2 + 16#64) + 8#64 by bv_omega]
+  wp_steps_dag
+  rw [show a1 + BitVec.ofNat 64 (16 + 8) = (a1 + 16#64) + 8#64 by bv_omega]
+  wp_steps_dag
+  dsimp only [GeneratedLean.VDec.Field51MulDecomp.field51Mul_ir_0]
+  wp_jump
+  wp_steps_dag
+  dsimp only [GeneratedLean.VDec.Field51MulDecomp.field51Mul_ir_1]
+  wp_jump
+  wp_steps_dag
+  dsimp only [GeneratedLean.VDec.Field51MulDecomp.field51Mul_ir_2]
+  wp_jump
+  wp_steps_dag
+  dsimp only [GeneratedLean.VDec.Field51MulDecomp.field51Mul_ir_3]
+  wp_jump
+  wp_steps_dag
+  dsimp only [GeneratedLean.VDec.Field51MulDecomp.field51Mul_ir_4]
+  wp_jump
+  wp_steps_dag
+  wp_ret
+  have h19 : BitVec.zeroExtend 64 (19#32 : BitVec 32) = 19#64 := rfl
+  have h51 : (51 % 64 : Nat) = 51 := rfl
+  have hs0 : (d48, d47) = sum5Adc a.l4 (b.l1 * 19#64) b.l0 a.l0 a.l3 (b.l2 * 19#64)
+      a.l2 (b.l3 * 19#64) a.l1 (b.l4 * 19#64) := by
+    simp only [sum5Adc, hd48, hd46, hd43, hd40, hd47, hd44, hd41, hd39,
+      hd4, hd28, hd8, hd9, hd6, hd5, hd36, hd14, hd22, hd7, hd0, hd1, hd2, hd3, h19]
+  have hs1 : (d60, d59) = sum5Adc a.l4 (b.l2 * 19#64) a.l0 b.l1 a.l3 (b.l3 * 19#64)
+      a.l2 (b.l4 * 19#64) a.l1 b.l0 := by
+    simp only [sum5Adc, hd60, hd58, hd56, hd53, hd59, hd57, hd54, hd49,
+      hd12, hd13, hd16, hd29, hd15, hd38, hd18, hd11, hd23, hd1, hd2, hd3, h19]
+  have hs2 : (d75, d73) = sum5Adc a.l4 (b.l3 * 19#64) a.l0 b.l2 a.l3 (b.l4 * 19#64)
+      a.l2 b.l0 a.l1 b.l1 := by
+    simp only [sum5Adc, hd75, hd72, hd70, hd65, hd73, hd71, hd68, hd63,
+      hd17, hd55, hd10, hd25, hd32, hd20, hd42, hd21, hd26, hd37, hd2, hd3, h19]
+  have hs3 : (d90, d88) = sum5Adc a.l4 (b.l4 * 19#64) a.l0 b.l3 a.l3 b.l0
+      a.l2 b.l1 a.l1 b.l2 := by
+    simp only [sum5Adc, hd90, hd87, hd85, hd82, hd88, hd86, hd83, hd80,
+      hd24, hd34, hd45, hd69, hd27, hd64, hd19, hd50, hd79, hd3, h19]
+  have hs4 : (d101, d100) = sum5Adc a.l4 b.l0 a.l0 b.l4 a.l3 b.l1 a.l2 b.l2 a.l1 b.l3 := by
+    simp only [sum5Adc, hd101, hd99, hd97, hd95, hd100, hd98, hd96, hd94,
+      hd30, hd31, hd74, hd33, hd84, hd35, hd76, hd89]
+  have houtEq : Fe51.mk (d105 &&& 0x7ffffffffffff#64) (d67 + (d105 >>> 51)) d106
+      (d91 &&& 0x7ffffffffffff#64) (d102 &&& 0x7ffffffffffff#64) = fe51MulOut a b := by
+    have hc1 : (d66, d61) = colStep d60 d59 d51 := by
+      simp only [colStep, hd66, hd62, hd61, h51]
+    have hc2 : (d81, d77) = colStep d75 d73 d66 := by
+      simp only [colStep, hd81, hd78, hd77, h51]
+    have hc3 : (d93, d91) = colStep d90 d88 d81 := by
+      simp only [colStep, hd93, hd92, hd91, h51]
+    have hc4 : (d104, d102) = colStep d101 d100 d93 := by
+      simp only [colStep, hd104, hd103, hd102, h51]
+    dsimp only [fe51MulOut]
+    rw [← hs0, ← hs1, ← hs2, ← hs3, ← hs4]
+    dsimp only
+    rw [← h51, ← hd51, ← hd52, ← hc1, ← hc2, ← hc3, ← hc4]
+    dsimp only
+    rw [← h19, ← hd105, ← hd67, ← hd106]
+  have hp24 (p : BitVec 64) : (p + 16#64) + 8#64 = p + BitVec.ofNat 64 (16 + 8) := by
+    rw [BitVec.add_assoc]; rfl
+  iSplitR [ha0 ha8 ha16 ha24 ha32 hb0 hb8 hb16 hb24 hb32]
+  · iExists (Fe51.mk (d105 &&& 0x7ffffffffffff#64) (d67 + (d105 >>> 51)) d106
+      (d91 &&& 0x7ffffffffffff#64) (d102 &&& 0x7ffffffffffff#64))
+    iSplitL []
+    · iPureIntro; rw [houtEq]; exact fe51MulOut_sound ha hb
+    · rw [fe51Bytes_eq_ptsToPair64]; dsimp only [fe51PtsToPair64]
+      rw [hp24 a0]
+      iFrame
+  · rw [fe51Bytes_eq_ptsToPair64, fe51Bytes_eq_ptsToPair64]; dsimp only [fe51PtsToPair64]
+    rw [hp24 a1, hp24 a2]
+    iFrame
 
 theorem fe51_mul_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (outPtr ptrA ptrB : BitVec 64) (dqA dqB : Dfrac) (a b : Fe51) :
@@ -716,78 +708,15 @@ theorem fe51_mul_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
         rNvXs5_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldRNtB5_14FieldElement51NtNtNtCs2kXltWtc1W_4core3ops5arith3Mul3mulAtom
         pl)
       (fe51MulSpec outPtr ptrA ptrB dqA dqB a b) := by
-  by_cases hw : Fe51Wide a ∧ Fe51Wide b
-  · have hst := VDec.Extract.liftFnAtom_extractState_sret_void_sound
-      (onExit := onExit) (pl := pl)
-      rNvXs5_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldRNtB5_14FieldElement51NtNtNtCs2kXltWtc1W_4core3ops5arith3Mul3mulAtom
-      GeneratedLean.VDec.Field51MulDecomp.field51MulMachCFG
-      GeneratedLean.VDec.Field51MulDecomp.field51MulHints
-      GeneratedLean.VDec.Field51MulDecomp.field51MulIR
-      GeneratedLean.VDec.Field51MulDecomp.field51MulStateProg
-      2
-      (fun rb => rb.x8 = outPtr ∧ rb.x0 = ptrA ∧ rb.x1 = ptrB ∧
-        NoOv40 ptrA outPtr ∧ NoOv40 ptrB outPtr ∧
-        SliceAgree40 ptrA ptrB (fe51Bytes a) (fe51Bytes b) 0 16 ∧
-        SliceAgree40 ptrA ptrB (fe51Bytes a) (fe51Bytes b) 16 16 ∧
-        SliceAgree40 ptrA ptrB (fe51Bytes a) (fe51Bytes b) 32 8)
-      (fun _ => [(ptrA, dqA, fe51Bytes a), (ptrB, dqB, fe51Bytes b)])
-      (fun _ => [VDec.Extract.RWRegion.uninit outPtr 40])
-      (fun _ => [VDec.Extract.RWRegion.init outPtr (fe51Bytes (fe51MulOut a b))])
-      Carbon.Entails.rfl
-      GeneratedLean.VDec.Field51MulDecomp.field51Mul_decompiled
-      GeneratedLean.VDec.Field51MulDecomp.field51Mul_all64
-      rfl rfl rfl
-      GeneratedLean.VDec.Field51MulDecomp.field51Mul_extractState
-      {}
-      (fun rb ⟨hx8, hx0, hx1, hnoA, hnoB, hag0, hag16, hag32⟩ => by
-        rw [show VDec.Lift.readCallArgValsSret rb 2 = [.i64 rb.x8, .i64 rb.x0, .i64 rb.x1] from rfl,
-            hx8, hx0, hx1]
-        exact GeneratedLean.VDec.Field51MulDecomp.field51MulPure_eq_some _ _ _ _ _ _
-          (field51MulPure_eval outPtr ptrA ptrB a b hnoA hnoB hag0 hag16 hag32))
-    refine VDec.Extract.abiCallOk_of_stateVoid_spec_conseq (by dsimp only [fe51MulSpec]; decide) ?_ ?_ hst
-    · intro rb; dsimp only [fe51MulSpec]
-      apply Carbon.pure_sepConj_elim_left; rintro ⟨hx8, hx0, hx1, _, _, _, _, _⟩
-      have hlenA : (fe51Bytes a).length = 40 := by simp [fe51Bytes, Arm64.leBytes64]
-      have hlenB : (fe51Bytes b).length = 40 := by simp [fe51Bytes, Arm64.leBytes64]
-      refine Carbon.Entails.trans (Carbon.sepConj_mono_left _ (VDec.Extract.ptsToUninit_to_rwBytesOwn outPtr 40)) ?_
-      refine entails_pure_extract (Carbon.Entails.trans (by sep_perm)
-        (Carbon.Entails.trans (Carbon.sepConj_mono_left _
-          (VDec.Extract.rwBytesOwn_ptsTo_noOverlap outPtr (List.replicate 40 none) ptrA dqA (fe51Bytes a)))
-          (Carbon.sepConj_elim_left _ _))) fun hA => ?_
-      refine entails_pure_extract (Carbon.Entails.trans (by sep_perm)
-        (Carbon.Entails.trans (Carbon.sepConj_mono_left _
-          (VDec.Extract.rwBytesOwn_ptsTo_noOverlap outPtr (List.replicate 40 none) ptrB dqB (fe51Bytes b)))
-          (Carbon.sepConj_elim_left _ _))) fun hB => ?_
-      refine entails_pure_extract (Carbon.Entails.trans (Carbon.sepConj_elim_right _ _)
-        (ptsTo_sliceAgree40 hlenA hlenB (off := 0) (len := 16) (by decide))) fun hag0 => ?_
-      refine entails_pure_extract (Carbon.Entails.trans (Carbon.sepConj_elim_right _ _)
-        (ptsTo_sliceAgree40 hlenA hlenB (off := 16) (len := 16) (by decide))) fun hag16 => ?_
-      refine entails_pure_extract (Carbon.Entails.trans (Carbon.sepConj_elim_right _ _)
-        (ptsTo_sliceAgree40 hlenA hlenB (off := 32) (len := 8) (by decide))) fun hag32 => ?_
-      refine Carbon.pure_sepConj_intro_left ⟨hx8, hx0, hx1,
-        fun off w hw hle => by simpa [hlenA] using hA off w hw (by omega),
-        fun off w hw hle => by simpa [hlenB] using hB off w hw (by omega),
-        hag0, hag16, hag32⟩ ?_
-      dsimp only [VDec.Extract.rwRegionsOwn, VDec.Extract.regionsOwn, VDec.Extract.RWRegion.uninit]
-      sep_perm
-    · intro _ _
-      dsimp only [fe51MulSpec, VDec.Extract.rwRegionsOwn, VDec.Extract.regionsOwn, VDec.Extract.RWRegion.init]
-      have hpt := VDec.Extract.rwBytesOwn_to_ptsTo outPtr (fe51Bytes (fe51MulOut a b))
-      have hex : ptsTo outPtr .full (fe51Bytes (fe51MulOut a b)) ⊢
-          sepExists fun out : Fe51 =>
-            ⌜Fe51Tight out ∧ fe51ToFp out = fpMul (fe51ToFp a) (fe51ToFp b)⌝ ∗
-            ptsTo outPtr .full (fe51Bytes out) :=
-        Carbon.Entails.trans (Carbon.pure_sepConj_intro_left (fe51MulOut_sound hw.1 hw.2) Carbon.Entails.rfl)
-          (Carbon.sepExists_intro
-            (fun out : Fe51 =>
-              ⌜Fe51Tight out ∧ fe51ToFp out = fpMul (fe51ToFp a) (fe51ToFp b)⌝ ∗
-              ptsTo outPtr .full (fe51Bytes out))
-            (fe51MulOut a b))
-      refine Carbon.Entails.trans (Carbon.sepConj_mono_left _ (Carbon.sepConj_mono_left _ (Carbon.Entails.trans hpt hex))) ?_
-      sep_perm
-  · apply AbiCallOk.of_exact_stack; intro rb _
-    dsimp only [fe51MulSpec]; sym_open_inv as ⟨_, _, _, ha, hb, _, _, _⟩
-    exact False.elim (hw ⟨ha, hb⟩)
+  refine abiCallOk_of_fnSpecAt_conseq (Nat.le_refl _) (fun rb => ?_) (fun _ _ _ => AtomSep.Entails.rfl)
+    (fe51_mul_v2_ok onExit pl outPtr ptrA ptrB dqA dqB a b)
+  dsimp only [fe51MulSpec, fe51MulCallSpec, CallSpec.sret2]
+  rw [sret2_readArgs]
+  dsimp only [CallSpec.a64, CallSpec.listGetD, AtomSep.ABI.V2.AbiVal.as64]
+  iStart as [%hp [hout [hA hB]]]
+  rcases hp with ⟨hx8, hx0, hx1, ha, hb, _, _, _⟩
+  iSplitL []; · iPureIntro; exact ⟨hx8, hx0, hx1, ha, hb⟩
+  iFrame!
 
 #derive_fn_specs sym "_RNvXs5_NtNtNtNtCsk1SDsd9Puwl_16curve25519_dalek7backend6serial3u645fieldRNtB5_14FieldElement51NtNtNtCs2kXltWtc1W_4core3ops5arith3Mul3mul"
   from fe51_mul_atom_ok as fe51_mul_sym_ok

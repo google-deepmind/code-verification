@@ -11,6 +11,7 @@ module
 
 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.LinkPanicHookSync
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Core `Formatter` & `Display::fmt` Leaf Proofs (`Cli.LinkPanicHookFmt1`)
@@ -34,7 +35,7 @@ namespace LibsignalBinary.Proofs.Cli.LinkPanicHookFmt1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk CalleeSavedPreserved CodeAtomLoaded Dfrac Entails MachineRegs
   Reaches ReachesAt SepPersistent SepProp StackBelow
   calleeSavedPreserved_with_x30_left emp evalPureInstr? pers_dup
@@ -43,7 +44,7 @@ open Carbon (
   sepConj_mono_right sepExists_mono sepExists_sepConj_left
   step_atom_pure_noReloc
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement relocSiteAt)
+open AtomSep.ObjLink (CodeAtom LinkPlacement relocSiteAt)
 open VerifiedLibraries.MuslRust (syscallErrThreshold)
 open VerifiedLibraries.RustStd (
   FmtWriteVtable defaultFmtFlags fmtArgSpec fmtWriteStrSpec
@@ -74,12 +75,12 @@ attribute [local simp]
 
 @[local simp]
 private theorem readSlice_zero_leBytes64_pair (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := rfl
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := rfl
 
 @[local simp]
 private theorem readSlice_zero_leBytes64_pair_append (a b : BitVec 64) (rest : List (BitVec 8)) :
-    Carbon.Pure.readSlice (leBytes64 a ++ (leBytes64 b ++ rest)) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice leBytes64; rfl
+    AtomSep.Pure.readSlice (leBytes64 a ++ (leBytes64 b ++ rest)) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice leBytes64; rfl
 
 @[local simp]
 private theorem word64OfBytesLE_leBytes64_pair_0 (a b : BitVec 64) :
@@ -96,7 +97,7 @@ theorem ptsTo_length_lt_errThreshold (addr : BitVec 64) (dq : Dfrac) (bs : List 
     ptsTo addr dq bs ⊢ ⌜bs.length < syscallErrThreshold.toNat⌝ := by
   by_cases hne : bs = []
   · subst hne; exact pure_intro (by decide)
-  · refine Entails.trans (ptsTo_va_bound hne) (Carbon.pure_elim fun hva => pure_intro ?_)
+  · refine Entails.trans (ptsTo_va_bound hne) (AtomSep.pure_elim fun hva => pure_intro ?_)
     have hlim : USER_VA_LIMIT < syscallErrThreshold.toNat := by decide
     omega
 
@@ -272,19 +273,7 @@ theorem intro_pure_in_tail_pre {φ : Prop} {SB Pre R P : SepProp}
       ⌜vt.onWrite s bs s' failed ∧ rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
       vt.recv dataPtr s' failed
 
-@[local simp] theorem formatterWriteStrSpec_frameX16 {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    {σ : Type} (vt : FmtWriteVtable onExit ctx σ) (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac)
-    (flags : BitVec 32) (width prec : BitVec 16) (strPtr : BitVec 64) (sdq : Dfrac)
-    (bs : List (BitVec 8)) (s : σ) :
-    (formatterWriteStrSpec vt fmtPtr dataPtr fdq flags width prec strPtr sdq bs s).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[local simp] theorem formatterWriteStrSpec_frameX30 {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    {σ : Type} (vt : FmtWriteVtable onExit ctx σ) (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac)
-    (flags : BitVec 32) (width prec : BitVec 16) (strPtr : BitVec 64) (sdq : Dfrac)
-    (bs : List (BitVec 8)) (s : σ) :
-    (formatterWriteStrSpec vt fmtPtr dataPtr fdq flags width prec strPtr sdq bs s).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames formatterWriteStrSpec
 
 theorem formatter_write_str_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {σ : Type}
@@ -347,19 +336,7 @@ theorem formatter_write_str_sym_ok {onExit : ProcessOutcome → Prop} {pl : Link
       ⌜vt.onWrite s bs s' failed ∧ rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
       vt.recv dataPtr s' failed
 
-@[local simp] theorem formatterPadUnpaddedSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {ctx : SepProp} {σ : Type} (vt : FmtWriteVtable onExit ctx σ)
-    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16)
-    (strPtr : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8)) (s : σ) :
-    (formatterPadUnpaddedSpec vt fmtPtr dataPtr fdq flags width prec strPtr sdq bs s).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[local simp] theorem formatterPadUnpaddedSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {ctx : SepProp} {σ : Type} (vt : FmtWriteVtable onExit ctx σ)
-    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16)
-    (strPtr : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8)) (s : σ) :
-    (formatterPadUnpaddedSpec vt fmtPtr dataPtr fdq flags width prec strPtr sdq bs s).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames formatterPadUnpaddedSpec
 
 private theorem flags_pad_mask_zero {flags : BitVec 32} (hf : flags &&& 0x18000000#32 = 0#32) :
     (BitVec.zeroExtend 64 flags &&& 0x1800000018000000#64).truncate 32 = 0#32 := by
@@ -415,8 +392,8 @@ theorem formatter_pad_unpadded_sym_ok {onExit : ProcessOutcome → Prop} {pl : L
     sym_stack_free
     have hfront : ∀ (SB C Regs Tail : SepProp), (SB ∗ C ∗ Regs ∗ Tail) = (C ∗ Regs ∗ SB ∗ Tail) := by
       intro SB C Regs Tail
-      rw [← Carbon.sepConj_assoc, Carbon.sepConj_comm SB C, Carbon.sepConj_assoc,
-        ← Carbon.sepConj_assoc (P := SB), Carbon.sepConj_comm SB Regs, Carbon.sepConj_assoc]
+      rw [← AtomSep.sepConj_assoc, AtomSep.sepConj_comm SB C, AtomSep.sepConj_assoc,
+        ← AtomSep.sepConj_assoc (P := SB), AtomSep.sepConj_comm SB Regs, AtomSep.sepConj_assoc]
     rw [hfront]
     refine step_atom_jump_br
       (atom := rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter3padAtom) (pl := pl) (off := 0x268)
@@ -486,7 +463,7 @@ theorem str_display_fmt_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   refine exec_abi_tail_jump (rb0 := rb) (R := emp) ?_ ?_ hsp (Nat.le_refl _) hpad ?_ ?_ ?_
   · dsimp only [formatterPadUnpaddedSpec]
     exact intro_pure_in_tail_pre ⟨hx2, hx0, hx1, hfmt_align, hfmt_bnd, hstr_bnd, hflags⟩ (by sep_perm)
-  · intro _ _; dsimp only [formatterPadUnpaddedSpec]; rw [Carbon.sepConj_emp]; exact Entails.rfl
+  · intro _ _; dsimp only [formatterPadUnpaddedSpec]; rw [AtomSep.sepConj_emp]; exact Entails.rfl
   all_goals first | rfl | exact {}
 
 /-- `Runtime` copy of `<&str as Display>::fmt` (`0x32f5ec`, used by `core::option::expect_failed`). -/

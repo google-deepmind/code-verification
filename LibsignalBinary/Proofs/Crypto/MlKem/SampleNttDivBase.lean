@@ -18,7 +18,7 @@ public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 
 Shared placement-level definitions for the 6 `libcrux_ml_kem` `SampleNTT` rejection-sampling
 entry points (`SampleNttStuckAtPl`, `SampleNttDivergesAtPl`, `SampleNttStuckPost`,
-`SampleNttExcuseCtx`) bridged via `Carbon.stopAllowed` (`ProofLib.Logic.Core`) in
+`SampleNttExcuseCtx`) bridged via `AtomSep.stopAllowed` (`ProofLib.Logic.Core`) in
 [LibsignalBinary](../../../../README.md).
 -/
 
@@ -30,13 +30,13 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivBase
 
 open Arm64
 open Arm64.Process (ElfImage ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Entails ExecAt Reaches
   stopAllowed pers pers_mono pers_elim
   sepExists_intro sepExists_elim sepForall_intro sepForall_elim
   sepImp_intro sepImp_elim pure_sepConj_elim_left pure_sepConj_intro_left sepConj_assoc
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.MLKEM (
   Kyber1024EncapsTerminates Kyber1024DecapsTerminates Kyber1024KeyGenTerminates
   Mlkem768FromSeedTerminates Mlkem768Encaps1Terminates Mlkem768DecapsTerminates
@@ -109,7 +109,7 @@ user-space execution (`∀ sf, Steps Program.pureMem u sf → sf.status = .Runni
   ∀ sf : State, Steps Program.pureMem u sf → sf.status = .Running
 
 /-- Postcondition assertion packaging live resources `P_entry` at `pc'` together with a continuation
-from `Carbon.stopAllowed (SampleNttDivergesAtPl pl) ∗ P_entry` to `ExecAt onExit pc'`. -/
+from `AtomSep.stopAllowed (SampleNttDivergesAtPl pl) ∗ P_entry` to `ExecAt onExit pc'`. -/
 @[expose] def SampleNttStuckPost (pl : LinkPlacement) (pc' : BitVec 64) : SepProp :=
   ∃ₛ P_entry : SepProp,
     ⌜∀ onExit : ProcessOutcome → Prop,
@@ -120,7 +120,7 @@ from `Carbon.stopAllowed (SampleNttDivergesAtPl pl) ∗ P_entry` to `ExecAt onEx
 theorem sampleNttStuckPost_absorb (pl : LinkPlacement) (pc' : BitVec 64) (Frame : SepProp) :
     (SampleNttStuckPost pl pc' ∗ Frame) ⊢ SampleNttStuckPost pl pc' := by
   unfold SampleNttStuckPost
-  rw [Carbon.sepExists_sepConj_left]
+  rw [AtomSep.sepExists_sepConj_left]
   refine sepExists_elim fun P_entry => ?_
   rw [sepConj_assoc]
   refine pure_sepConj_elim_left fun hexec => ?_
@@ -142,7 +142,7 @@ instance instSepPersistentSampleNttExcuseCtx (onExit : ProcessOutcome → Prop)
     (pl : LinkPlacement) : SepPersistent (SampleNttExcuseCtx onExit pl) := by
   unfold SampleNttExcuseCtx; infer_instance
 
-/-- `Carbon.stopAllowed (SampleNttDivergesAtPl pl)` entails `SampleNttExcuseCtx onExit pl`. -/
+/-- `AtomSep.stopAllowed (SampleNttDivergesAtPl pl)` entails `SampleNttExcuseCtx onExit pl`. -/
 theorem stopAllowed_entails_sampleNttExcuseCtx (onExit : ProcessOutcome → Prop)
     (pl : LinkPlacement) :
     stopAllowed (SampleNttDivergesAtPl pl) ⊢ SampleNttExcuseCtx onExit pl := by
@@ -150,7 +150,7 @@ theorem stopAllowed_entails_sampleNttExcuseCtx (onExit : ProcessOutcome → Prop
   refine Entails.trans SepPersistent.persistent (pers_mono ?_)
   refine sepForall_intro fun pc' => sepImp_intro ?_
   unfold SampleNttStuckPost
-  rw [Carbon.sepExists_sepConj_right]
+  rw [AtomSep.sepExists_sepConj_right]
   refine sepExists_elim fun P_entry => ?_
   have hperm :
       (stopAllowed (SampleNttDivergesAtPl pl) ∗
@@ -191,7 +191,7 @@ theorem reaches_of_sampleNttStuck {onExit : ProcessOutcome → Prop} {pl : LinkP
 theorem sampleNttStuckPostKeygen_absorb (pl : LinkPlacement) (pc' : BitVec 64) (Frame : SepProp) :
     (SampleNttStuckPostKeygen pl pc' ∗ Frame) ⊢ SampleNttStuckPostKeygen pl pc' := by
   unfold SampleNttStuckPostKeygen
-  rw [Carbon.sepExists_sepConj_left]
+  rw [AtomSep.sepExists_sepConj_left]
   refine sepExists_elim fun P_entry => ?_
   rw [sepConj_assoc]
   refine pure_sepConj_elim_left fun hexec => ?_
@@ -214,7 +214,7 @@ instance instSepPersistentSampleNttExcuseCtxKeygen (onExit : ProcessOutcome → 
     (pl : LinkPlacement) : SepPersistent (SampleNttExcuseCtxKeygen onExit pl) := by
   unfold SampleNttExcuseCtxKeygen; infer_instance
 
-/-- `Carbon.stopAllowed (SampleNttDivergesAtPlKeygen pl)` entails `SampleNttExcuseCtxKeygen onExit pl`. -/
+/-- `AtomSep.stopAllowed (SampleNttDivergesAtPlKeygen pl)` entails `SampleNttExcuseCtxKeygen onExit pl`. -/
 theorem stopAllowed_entails_sampleNttExcuseCtxKeygen (onExit : ProcessOutcome → Prop)
     (pl : LinkPlacement) :
     stopAllowed (SampleNttDivergesAtPlKeygen pl) ⊢ SampleNttExcuseCtxKeygen onExit pl := by
@@ -222,7 +222,7 @@ theorem stopAllowed_entails_sampleNttExcuseCtxKeygen (onExit : ProcessOutcome �
   refine Entails.trans SepPersistent.persistent (pers_mono ?_)
   refine sepForall_intro fun pc' => sepImp_intro ?_
   unfold SampleNttStuckPostKeygen
-  rw [Carbon.sepExists_sepConj_right]
+  rw [AtomSep.sepExists_sepConj_right]
   refine sepExists_elim fun P_entry => ?_
   have hperm :
       (stopAllowed (SampleNttDivergesAtPlKeygen pl) ∗

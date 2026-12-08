@@ -175,8 +175,7 @@ theorem modelRun_snoc {r : ProtocolSetup} {ms : List Move} {m : Move}
 @[simp] theorem attackerSend_next (msg : DY.Bytes) (tr : ExecTrace) :
     (Move.attackerSend msg).next tr = tr.append ({ msg := msg } : Network.ExecEntryT) := by
   unfold Move.next Move.act; dsimp only
-  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
-    Traceful.run_bind, Traceful.run_mk]
+  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk]
   dsimp only; rw [Traceful.run_pure]
 
 theorem modelRun_snoc_reject {r : ProtocolSetup} {ms : List Move} (draws : List Nat) (hrun : ModelRun r ms) :
@@ -224,16 +223,14 @@ theorem pathFaithful_snoc_none {interpretation : ExternInterpretation} {r : Prot
     · rw [heq, List.getElem?_cons_zero, Option.some.injEq] at hi; subst hi; rw [hm] at hpath; cases hpath
     · rw [heq] at hi; simp at hi
 
-private theorem mem_snd_of_mem_zip :
-    ∀ {α β : Type} {xs : List α} {ys : List β} {p : α × β}, p ∈ xs.zip ys → p.2 ∈ ys
+private theorem mem_snd_of_mem_zip : ∀ {α β : Type} {xs : List α} {ys : List β} {p : α × β}, p ∈ xs.zip ys → p.2 ∈ ys
   | _, _, [], _, _, h => nomatch h
   | _, _, _ :: _, [], _, h => nomatch h
   | _, _, _ :: _, _ :: _, _, h =>
     (List.mem_cons.mp h).elim (fun heq => heq ▸ List.mem_cons_self)
       (fun h' => List.mem_cons_of_mem _ (mem_snd_of_mem_zip h'))
 
-def ReadOKWith (R : HwBytes → Set DY.Bytes) (P : HwBytes → Set PreKeyRep)
-    (e : MachineEvent) (v : VisEntry) : Prop :=
+def ReadOKWith (R : HwBytes → Set DY.Bytes) (P : HwBytes → Set PreKeyRep) (e : MachineEvent) (v : VisEntry) : Prop :=
   match v.layout, v.terms, eventBytes e with
   | .whisper, [t], _ :: body => t ∈ R body
   | .preKeyInner _, [t], b => ∀ p, parsePreKeyWire b = some p → t ∈ R p.message
@@ -298,8 +295,7 @@ theorem outcomeFaithful_snoc_reject {r : ProtocolSetup} {ok : Nat → Bool} {ms 
     exact ⟨fun _ _ => hok, fun hs => by simp [eventIdx, newIndices] at hs⟩
   · simp at hj
 
-private theorem append_split_of_mem_not_mem {α : Type} :
-    ∀ {acc blk τ₁ : List α} {e x : α} {τ₂ : List α},
+private theorem append_split_of_mem_not_mem {α : Type} : ∀ {acc blk τ₁ : List α} {e x : α} {τ₂ : List α},
       acc ++ blk = τ₁ ++ e :: τ₂ → x ∈ τ₂ → x ∉ blk → ∃ τ₂₀, acc = τ₁ ++ e :: τ₂₀ ∧ τ₂ = τ₂₀ ++ blk
   | [], _, _, _, _, _, h, hx, hnb => by
     rw [List.nil_append] at h; subst h
@@ -314,8 +310,7 @@ private theorem append_split_of_mem_not_mem {α : Type} :
 
 theorem not_readCollision_append_noAccept {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ms ms' : List Move} {acc blk : List MachineEvent}
-    (hnoRc : ¬ ReadCollision interpretation r S g ms acc)
-    (hnoAcc : ∀ e ∈ blk, ∀ pt, e ≠ .accept pt)
+    (hnoRc : ¬ ReadCollision interpretation r S g ms acc) (hnoAcc : ∀ e ∈ blk, ∀ pt, e ≠ .accept pt)
     (hnoCol : ∀ m ∈ ms', ∀ pre e, ¬ MoveReadsCollidingMsg interpretation r S g pre e m) :
     ¬ ReadCollision interpretation r S g (ms ++ ms') (acc ++ blk) := by
   rintro ⟨i, τ₁, e, τ₂, m, hsplit, hmi, hF₁, ⟨pt, hpt⟩, hcol⟩
@@ -350,8 +345,7 @@ theorem matchedPrefix_callCount_eq {interpretation : ExternInterpretation} {r : 
     (h : MatchedPrefix interpretation r S who g ms τ) : callCount (runVis r ms) = (callStarts τ).length :=
   callCount_eq_callStarts_length h.2.2.2.2.2
 
-private theorem forall₂_append_join {α β : Type} {R : α → β → Prop} :
-    ∀ {l₁ l₂ : List α} {m₁ m₂ : List β},
+private theorem forall₂_append_join {α β : Type} {R : α → β → Prop} : ∀ {l₁ l₂ : List α} {m₁ m₂ : List β},
       List.Forall₂ R l₁ m₁ → List.Forall₂ R l₂ m₂ → List.Forall₂ R (l₁ ++ l₂) (m₁ ++ m₂)
   | _, _, _, _, .nil, h₂ => h₂
   | _, _, _, _, .cons hab h₁, h₂ => .cons hab (forall₂_append_join h₁ h₂)
@@ -359,8 +353,7 @@ private theorem forall₂_append_join {α β : Type} {R : α → β → Prop} :
 theorem matchedPrefix_append {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {g : Ghost} {ms ms' : List Move} {acc blk : List MachineEvent}
     (hmp : MatchedPrefix interpretation r S who g ms acc) (hrun : ModelRun r (ms ++ ms'))
-    (hrole : RoleFaithful r who (ms ++ ms'))
-    (hpath : PathFaithful interpretation r S g (ms ++ ms') (acc ++ blk))
+    (hrole : RoleFaithful r who (ms ++ ms')) (hpath : PathFaithful interpretation r S g (ms ++ ms') (acc ++ blk))
     (hread_blk : ∀ ev ∈ blk.zip (runMoves ms' (runTraceMoves r ms)).2, ev.2.kind = .recv →
       ReadOKWith (recvRepresentations interpretation r S g (ms ++ ms'))
         (preKeyRepresentations interpretation r S g (ms ++ ms')) ev.1 ev.2)
@@ -432,8 +425,7 @@ theorem matchedPrefix_snoc_reject {interpretation : ExternInterpretation} {r : P
     simp only [runMoves, List.append_nil, Move.vis, reject_next, exposures, newIndices, Nat.sub_self, List.range'_zero, List.filterMap_nil]
     exact .cons ⟨rfl, trivial⟩ (forall₂_reject_rng interpretation r S g ds)
   exact matchedPrefix_append hmp (modelRun_snoc_reject _ hmp.2.1)
-    (roleFaithful_snoc_none hmp.2.2.1 rfl) (pathFaithful_snoc_none hpath rfl)
-    (fun ev hev hk => by
+    (roleFaithful_snoc_none hmp.2.2.1 rfl) (pathFaithful_snoc_none hpath rfl) (fun ev hev hk => by
       simp only [runMoves, List.append_nil] at hev; have hv := mem_snd_of_mem_zip hev
       simp only [Move.vis, reject_next, exposures, newIndices, Nat.sub_self, List.range'_zero, List.filterMap_nil, List.append_nil, List.mem_cons] at hv
       rcases hv with heq | hv; · rw [heq]; trivial

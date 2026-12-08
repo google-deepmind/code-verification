@@ -129,6 +129,18 @@ pub fn parse_object(name: &str, elf_bytes: Vec<u8>) -> Result<ObjObject> {
 /// any other undefined symbol; a relocation against a local symbol in a dropped section is
 /// an error.
 pub fn parse_object_with(name: &str, elf_bytes: Vec<u8>, trim: Option<&Trim>) -> Result<ObjObject> {
+    parse_object_with_opts(name, elf_bytes, trim, false)
+}
+
+/// Like [`parse_object_with`], with an opt-in `allow_exceptions` flag that skips
+/// `.gcc_except_table` / `.gcc_except_table.*` during per-object atom extraction so linked
+/// unwind tables can be carved directly from the final executable.
+pub fn parse_object_with_opts(
+    name: &str,
+    elf_bytes: Vec<u8>,
+    trim: Option<&Trim>,
+    allow_exceptions: bool,
+) -> Result<ObjObject> {
     let data: &[u8] = &elf_bytes;
     let e = parse_elf_rel(data).with_context(|| format!("{name}.o"))?;
     let endian = e.endian;
@@ -149,6 +161,9 @@ pub fn parse_object_with(name: &str, elf_bytes: Vec<u8>, trim: Option<&Trim>) ->
         let sh_type = sh.sh_type(endian);
         let sh_flags = sh.sh_flags(endian);
         if sec_name == ".gcc_except_table" || sec_name.starts_with(".gcc_except_table.") {
+            if allow_exceptions {
+                continue;
+            }
             bail!("{name}.o has `{sec_name}`: unwinding is not supported (build with panic=abort)");
         }
         if sh_flags & elf::SHF_ALLOC as u64 == 0 || sec_name == ".eh_frame" {
@@ -421,7 +436,17 @@ pub fn parse_object_with(name: &str, elf_bytes: Vec<u8>, trim: Option<&Trim>) ->
 /// so multi-TU C libraries with overlapping `static` helpers or function-scoped `static`
 /// variables satisfy `check_name_collisions` and `c_symbols_fresh`.
 pub fn parse_c_object(name: &str, elf_bytes: Vec<u8>) -> Result<ObjObject> {
-    let mut o = parse_object(name, elf_bytes)?;
+    parse_c_object_with_opts(name, elf_bytes, false)
+}
+
+/// Like [`parse_c_object`], with opt-in `allow_exceptions` for C++ objects emitting
+/// `.gcc_except_table*` LSDA sections.
+pub fn parse_c_object_with_opts(
+    name: &str,
+    elf_bytes: Vec<u8>,
+    allow_exceptions: bool,
+) -> Result<ObjObject> {
+    let mut o = parse_object_with_opts(name, elf_bytes, None, allow_exceptions)?;
     let mut local_counts: BTreeMap<String, usize> = BTreeMap::new();
     for s in &mut o.symbols {
         if s.bind == SymBind::Local

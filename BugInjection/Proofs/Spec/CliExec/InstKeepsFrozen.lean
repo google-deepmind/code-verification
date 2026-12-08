@@ -371,13 +371,13 @@ private theorem keepsFrozen_stpSimd_leaf (sz : SimdMemSize) (stepBytes : BitVec 
   exact keepsFrozen_of_fastMem_agrees hag2 (hfm ▸ hag'.mem)
     (keepsFrozen_trans (keepsFrozen_writeSimdSized hncw.1) (keepsFrozen_writeSimdSized hcw2'))
 
-private theorem fastExecCas_keepsFrozen {prog : Program}
-    {sz : MemWidth} {acq rel : Bool} {rs rn rt : Reg}
-    {fs fs' : FastState} {s : State}
+private theorem fastExecCas_keepsFrozen
+    {sz : MemWidth} {rs rn rt : Reg}
+    {fs fs' : FastState} {s s' : State}
     (hag : fs.Agrees s)
-    (hag' : fs'.Agrees (prog.evalInst (.cas sz acq rel rs rn rt) s))
+    (hag' : fs'.Agrees s')
     (heval : FastEval.fastExecCas sz rs rn rt fs = some fs') :
-    s.mem.KeepsFrozen (prog.evalInst (.cas sz acq rel rs rn rt) s).mem := by
+    s.mem.KeepsFrozen s'.mem := by
   unfold FastEval.fastExecCas at heval
   dsimp only at heval
   by_cases hsp : (!FastEvalScalar.fastCheckRegSPAligned fs rn) = true
@@ -397,21 +397,21 @@ private theorem fastExecCas_keepsFrozen {prog : Program}
   simp only [advancePC_mem, writeReg_mem] at hmem
   have hcond : ∀ (c : Bool),
       (if c then fs.setMem (fs.mem.writeSized sz (fs.readReg64 rn) (fs.readReg64 rt)) else fs).mem.Agrees
-        (prog.evalInst (.cas sz acq rel rs rn rt) s).mem →
-      s.mem.KeepsFrozen (prog.evalInst (.cas sz acq rel rs rn rt) s).mem := by
+        s'.mem →
+      s.mem.KeepsFrozen s'.mem := by
     intro c hc; cases c
     · exact keepsFrozen_of_fastMem_agrees hag.mem hc (keepsFrozen_refl s.mem)
     · exact keepsFrozen_of_fastMem_agrees (FastMem.writeSized_agrees hag.mem sz _ _)
         hc (keepsFrozen_writeSized hnp.2)
   exact hcond _ hmem
 
-private theorem fastExecAtomicRmw_keepsFrozen {prog : Program}
-    {op : AtomicOp} {sz : MemWidth} {acq rel : Bool} {rs rn rt : Reg}
-    {fs fs' : FastState} {s : State}
+private theorem fastExecAtomicRmw_keepsFrozen
+    {op : AtomicOp} {sz : MemWidth} {rs rn rt : Reg}
+    {fs fs' : FastState} {s s' : State}
     (hag : fs.Agrees s)
-    (hag' : fs'.Agrees (prog.evalInst (.atomicRmw op sz acq rel rs rn rt) s))
+    (hag' : fs'.Agrees s')
     (heval : FastEval.fastExecAtomicRmw op sz rs rn rt fs = some fs') :
-    s.mem.KeepsFrozen (prog.evalInst (.atomicRmw op sz acq rel rs rn rt) s).mem := by
+    s.mem.KeepsFrozen s'.mem := by
   unfold FastEval.fastExecAtomicRmw at heval
   dsimp only at heval
   by_cases hsp : (!FastEvalScalar.fastCheckRegSPAligned fs rn) = true
@@ -432,14 +432,14 @@ private theorem fastExecAtomicRmw_keepsFrozen {prog : Program}
   exact keepsFrozen_of_fastMem_agrees (FastMem.writeSized_agrees hag.mem sz _ _)
     hmem (keepsFrozen_writeSized hnp.2)
 
-private theorem fastExecSimdLdSt1Single_keepsFrozen {prog : Program}
+private theorem fastExecSimdLdSt1Single_keepsFrozen
     {isLoad q postIdx : Bool} {rm : BitVec 5} {opcode : BitVec 3} {sBit : Bool}
     {size : BitVec 2} {rn : Reg} {vt : BitVec 5}
-    {fs fs' : FastState} {s : State}
+    {fs fs' : FastState} {s s' : State}
     (hag : fs.Agrees s)
-    (hag' : fs'.Agrees (prog.evalInst (.simdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt) s))
+    (hag' : fs'.Agrees s')
     (heval : FastEval.fastExecSimdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt fs = some fs') :
-    s.mem.KeepsFrozen (prog.evalInst (.simdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt) s).mem := by
+    s.mem.KeepsFrozen s'.mem := by
   unfold FastEval.fastExecSimdLdSt1Single at heval
   dsimp only at heval
   by_cases hv : (!validSimdLdSt1Single opcode sBit size) = true
@@ -489,14 +489,14 @@ private theorem fastExecSimdLdSt1Single_keepsFrozen {prog : Program}
     apply keepsFrozen_of_fastMem_eq hag hag'
     cases postIdx <;> simp
 
-private theorem fastExecSimdLdSt1Multi_keepsFrozen {prog : Program}
-    {isLoad q : Bool} {size : BitVec 2} {nregs : Nat} {rn : Reg}
+private theorem fastExecSimdLdSt1Multi_keepsFrozen
+    {isLoad q : Bool} {nregs : Nat} {rn : Reg}
     {postIdx : Bool} {rm vt : BitVec 5}
-    {fs fs' : FastState} {s : State}
+    {fs fs' : FastState} {s s' : State}
     (hag : fs.Agrees s)
-    (hag' : fs'.Agrees (prog.evalInst (.simdLdSt1Multi isLoad q size nregs rn postIdx rm vt) s))
+    (hag' : fs'.Agrees s')
     (heval : FastEval.fastExecSimdLdSt1Multi isLoad q nregs rn postIdx rm vt fs = some fs') :
-    s.mem.KeepsFrozen (prog.evalInst (.simdLdSt1Multi isLoad q size nregs rn postIdx rm vt) s).mem := by
+    s.mem.KeepsFrozen s'.mem := by
   unfold FastEval.fastExecSimdLdSt1Multi at heval
   dsimp only at heval
   by_cases hsp : (!FastEvalScalar.fastCheckRegSPAligned fs rn) = true
@@ -534,14 +534,14 @@ private theorem fastExecSimdLdSt1Multi_keepsFrozen {prog : Program}
     · apply keepsFrozen_of_fastMem_eq hag hag'
       simp [fastSimdLoadRegs_mem]
 
-private theorem fastExecSimdLdStMulti_keepsFrozen {prog : Program}
+private theorem fastExecSimdLdStMulti_keepsFrozen
     {isLoad q : Bool} {size : BitVec 2} {selem : Nat} {rn : Reg}
     {postIdx : Bool} {rm vt : BitVec 5}
-    {fs fs' : FastState} {s : State}
+    {fs fs' : FastState} {s s' : State}
     (hag : fs.Agrees s)
-    (hag' : fs'.Agrees (prog.evalInst (.simdLdStMulti isLoad q size selem rn postIdx rm vt) s))
+    (hag' : fs'.Agrees s')
     (heval : FastEval.fastExecSimdLdStMulti isLoad q size selem rn postIdx rm vt fs = some fs') :
-    s.mem.KeepsFrozen (prog.evalInst (.simdLdStMulti isLoad q size selem rn postIdx rm vt) s).mem := by
+    s.mem.KeepsFrozen s'.mem := by
   unfold FastEval.fastExecSimdLdStMulti at heval
   dsimp only at heval
   by_cases hbad : ((size == 3#2 && !q) || !(selem == 2 || selem == 3 || selem == 4)) = true
@@ -584,12 +584,12 @@ private theorem fastExecSimdLdStMulti_keepsFrozen {prog : Program}
     · apply keepsFrozen_of_fastMem_eq hag hag'
       by_cases h4 : selem ≥ 4 <;> by_cases h3 : selem ≥ 3 <;> simp [h4, h3]
 
-theorem fastEvalInst_keepsFrozen {prog : Program}
-    {inst : Instr} {fs fs' : FastState} {s : State}
+theorem fastEvalInst_keepsFrozen
+    {inst : Instr} {fs fs' : FastState} {s s' : State}
     (hag : fs.Agrees s)
-    (hag' : fs'.Agrees (prog.evalInst inst s))
+    (hag' : fs'.Agrees s')
     (heval : FastEval.fastEvalInst inst fs = some fs') :
-    s.mem.KeepsFrozen (prog.evalInst inst s).mem := by
+    s.mem.KeepsFrozen s'.mem := by
   unfold FastEval.fastEvalInst at heval
   cases inst with
   | addSubCarry _ _ _ _ _ =>

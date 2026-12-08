@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.HKDFDefs
+public import VCVio.CryptoFoundations.PRG
 public import LibsignalBinary.Specifications.HkdfSalt
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.HMACDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.CBCDefs

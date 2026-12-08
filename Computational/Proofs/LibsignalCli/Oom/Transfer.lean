@@ -42,7 +42,7 @@ open Computational.Proofs.LibsignalCli.Oom.Agree (GoodLog cliPqxdhExpFlagged_agr
 open Computational.Proofs.LibsignalCli.Oom.Bias (boolBias_le_add_two_mul_of_boolDist_le)
 open Computational.Proofs.LibsignalCli.Oom.Faithful (cli_pq_exp_b_faithful_proof)
 
-private theorem boolDist_fst_le_prEvent_of_agree {α : Type} (exp exp₀ : ProbComp (Bool × α))
+theorem boolDist_fst_le_prEvent_of_agree {α : Type} (exp exp₀ : ProbComp (Bool × α))
     (badEv : Bool × α → Prop)
     (hagree : ∀ p : Bool × α → Prop,
       Pr{let z ← exp}[p z ∧ ¬ badEv z] = Pr{let z ← exp₀}[p z ∧ ¬ badEv z]) :
@@ -152,5 +152,36 @@ theorem cliPqAdvantage_le_add_kemFail (S : SignalPqxdh.Setup) (run : CliRun)
     unfold CliPqxdhFlagProb
     exact prEvent_eq_zero_of_forall_not _ _ (by rintro _ ⟨_, _, hf⟩; exact hf)
   simpa only [hzero, mul_zero, add_zero] using h
+
+/-- Clean advantage transfer off `bad` without any `KemFailBad` side event:
+if `run` and `run₀` agree on all inputs with `¬ bad i`, then
+`CliPqxdhAdvantage run A ≤ CliPqxdhAdvantage run₀ A + 2 * CliPqxdhFlagProb run A bad`. -/
+theorem cliPqAdvantage_le_add_badProb (S : SignalPqxdh.Setup) {run run₀ : CliRun}
+    (X : UnreachedPqxdhPrimitives) (W : PEParams) (l qep : Nat) {Pt : Type}
+    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+    (A : CliGameAdversary S l (BitVec 512))
+    {bad : Inputs → Prop} (hrun : ∀ i, ¬ bad i → run i = run₀ i) :
+    CliPqxdhAdvantage S run X W l qep decT encT A ≤
+      CliPqxdhAdvantage S run₀ X W l qep decT encT A +
+        2 * CliPqxdhFlagProb S run X W l qep decT encT A bad := by
+  unfold CliPqxdhAdvantage CliPqxdhFlagProb
+  rw [← cli_pq_exp_b_faithful_proof S run X W l qep decT encT A,
+    ← cli_pq_exp_b_faithful_proof S run₀ X W l qep decT encT A]
+  have hdist :
+      (𝒟[Prod.fst <$> cliPqxdhExpFlagged S run X W l qep decT encT A]).boolDist
+          (𝒟[Prod.fst <$> cliPqxdhExpFlagged S run₀ X W l qep decT encT A]) ≤
+        Pr{let z ← cliPqxdhExpFlagged S run X W l qep decT encT A}[∃ i ∈ z.2, bad i] := by
+    refine boolDist_fst_le_prEvent_of_agree
+      (cliPqxdhExpFlagged S run X W l qep decT encT A)
+      (cliPqxdhExpFlagged S run₀ X W l qep decT encT A)
+      (fun z => ∃ i ∈ z.2, bad i) (fun p => ?_)
+    have hnot (z : Bool × List Inputs) : ¬ (∃ i ∈ z.2, bad i) ↔ GoodLog bad z.2 :=
+      ⟨fun h i hi hb => h ⟨i, hi, hb⟩, fun hg ⟨i, hi, hb⟩ => hg i hi hb⟩
+    rw [prEvent_congr _ _ (fun z => p z ∧ GoodLog bad z.2)
+          (fun z => and_congr_right fun _ => hnot z),
+        prEvent_congr _ _ (fun z => p z ∧ GoodLog bad z.2)
+          (fun z => and_congr_right fun _ => hnot z)]
+    exact cliPqxdhExpFlagged_agree S X W l qep decT encT A hrun p
+  exact boolBias_le_add_two_mul_of_boolDist_le _ _ _ hdist
 
 end Computational.Proofs.LibsignalCli.Oom.Transfer

@@ -10,7 +10,6 @@ limitations under the License.
 module
 
 public import Arm64
-public import LibsignalBinary.Specifications.SignalSession.CliProcess
 public import BugInjection.Proofs.Spec.CliExec.TreePatch
 public import BugInjection.Proofs.Spec.CliExec.RadixMemAux
 public import BugInjection.Proofs.Spec.CliExec.RadixMem
@@ -21,9 +20,10 @@ public import BugInjection.Proofs.Spec.CliExec.PlacedExecCore
 /-!
 # Image-Free ELF Checkpoint Specification and Chunk Runners (`ElfFullSpecPlacedCore`)
 
-Defines the image-free pre-elaborated specification `ElfFullSpecPlaced` for `Program.pureMem` CLI
-execution, together with depth-3/4 `BinTree` split helpers, per-chunk execution wrappers, and the
-multi-chunk reachability predicate `ElfCkptReachablePlaced`.
+Defines the image-free, spec-free pre-elaborated specification `ElfFullSpecPlaced` for
+`Program.pureMem` CLI execution, together with depth-3/4 `BinTree` split helpers, per-chunk
+execution wrappers parameterized by `Arm64.Process.ProcessInputs`, and the multi-chunk
+reachability predicate `ElfCkptReachablePlaced`.
 -/
 
 @[expose] public section
@@ -33,13 +33,11 @@ set_option autoImplicit false
 namespace Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore
 
 open Arm64 Arm64.Process
-open CryptoVerification.SignalSession (Inputs)
 open Symbolic.BugInjection.Proofs.CliExec.RadixMemAux (BinTree Line64)
 open Symbolic.BugInjection.Proofs.CliExec.FastState (FastState)
 open Symbolic.BugInjection.Proofs.CliExec.PlacedExecCore (FastProgPlaced FastReachablePlaced
   MallocngCallAddrs PrebuiltElfPlaced checkFastAborted checkFastExited checkFastExited0
-  fastRunChunkCachedPlaced fastRunChunkCachedPlaced_eq initFastStateFromBasePlaced
-  initFastStateFromBasePlacedProcess)
+  fastRunChunkCachedPlaced fastRunChunkCachedPlaced_eq initFastStateFromBasePlacedProcess)
 
 export Symbolic.BugInjection.Proofs.CliExec.TreePatch (TreePatch applyTreePatch applyLineUpdates)
 
@@ -96,13 +94,15 @@ private theorem buildInitialStack_congr {e1 e2 : ElfImage} (pinputs : ProcessInp
   unfold buildInitialStack
   simp only [hentry, hphdr, hphent, hphnum, hbrk]
 
-/-- `initFastStateFromBasePlaced` depends on `elf` only through `(entry, phdrVaddr, phent, phnum, brkStart)`. -/
-theorem initFastStateFromBasePlaced_congr {e1 e2 : ElfImage} (pb : PrebuiltElfPlaced) (inp : Inputs)
+/-- `initFastStateFromBasePlacedProcess` depends on `elf` only through `(entry, phdrVaddr, phent, phnum, brkStart)`. -/
+theorem initFastStateFromBasePlacedProcess_congr {e1 e2 : ElfImage} (pb : PrebuiltElfPlaced)
+    (pinputs : ProcessInputs)
     (hentry : e1.entry = e2.entry) (hphdr : e1.phdrVaddr = e2.phdrVaddr)
     (hphent : e1.phent = e2.phent) (hphnum : e1.phnum = e2.phnum)
     (hbrk : e1.brkStart = e2.brkStart) :
-    initFastStateFromBasePlaced e1 pb inp = initFastStateFromBasePlaced e2 pb inp := by
-  unfold initFastStateFromBasePlaced initFastStateFromBasePlacedProcess
+    initFastStateFromBasePlacedProcess e1 pb pinputs =
+      initFastStateFromBasePlacedProcess e2 pb pinputs := by
+  unfold initFastStateFromBasePlacedProcess
   rw [buildInitialStack_congr _ hentry hphdr hphent hphnum hbrk, hentry, hbrk]
 
 def treeL {α : Type} : BinTree α → BinTree α
@@ -203,45 +203,46 @@ theorem eq_mkDepth4 {α : Type}
         eq_mkDepth3 hf.2 h1 h3 h5 h7 h9 h11 h13 h15]
     rfl
 
-def runElfChunkPlacedLHS (fs : ElfFullSpecPlaced) (inp : Inputs) (k : Nat) (src : MkCkpt) :
+def runElfChunkPlacedLHS (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs) (k : Nat) (src : MkCkpt) :
     Option FastState :=
   let pb := prebuiltOfFullPlaced fs
-  match initFastStateFromBasePlaced (headerElfOfFullPlaced fs) pb inp with
+  match initFastStateFromBasePlacedProcess (headerElfOfFullPlaced fs) pb pinputs with
   | none => none
   | some fs0 => fastRunChunkCachedPlaced pb.prog k (src pb fs0)
 
-def runElfChunkPlacedRHS (fs : ElfFullSpecPlaced) (inp : Inputs) (dst : MkCkpt) :
+def runElfChunkPlacedRHS (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs) (dst : MkCkpt) :
     Option FastState :=
   let pb := prebuiltOfFullPlaced fs
-  match initFastStateFromBasePlaced (headerElfOfFullPlaced fs) pb inp with
+  match initFastStateFromBasePlacedProcess (headerElfOfFullPlaced fs) pb pinputs with
   | none => none
   | some fs0 => some (dst pb fs0)
 
-def checkElfFinalChunkPlacedExited0 (fs : ElfFullSpecPlaced) (inp : Inputs) (k : Nat) (src : MkCkpt)
-    (outStdout : List (BitVec 8)) (outFiles : List (String × List (BitVec 8))) : Bool :=
+def checkElfFinalChunkPlacedExited0 (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs) (k : Nat)
+    (src : MkCkpt) (outStdout : List (BitVec 8))
+    (outFiles : List (String × List (BitVec 8))) : Bool :=
   let pb := prebuiltOfFullPlaced fs
-  match initFastStateFromBasePlaced (headerElfOfFullPlaced fs) pb inp with
+  match initFastStateFromBasePlacedProcess (headerElfOfFullPlaced fs) pb pinputs with
   | none => false
   | some fs0 =>
     match fastRunChunkCachedPlaced pb.prog k (src pb fs0) with
     | none => false
     | some fsf => checkFastExited0 fsf outStdout outFiles
 
-def checkElfFinalChunkPlacedExited (fs : ElfFullSpecPlaced) (inp : Inputs) (k : Nat) (src : MkCkpt)
-    (code : BitVec 64) (outStdout : List (BitVec 8))
+def checkElfFinalChunkPlacedExited (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs) (k : Nat)
+    (src : MkCkpt) (code : BitVec 64) (outStdout : List (BitVec 8))
     (outFiles : List (String × List (BitVec 8))) : Bool :=
   let pb := prebuiltOfFullPlaced fs
-  match initFastStateFromBasePlaced (headerElfOfFullPlaced fs) pb inp with
+  match initFastStateFromBasePlacedProcess (headerElfOfFullPlaced fs) pb pinputs with
   | none => false
   | some fs0 =>
     match fastRunChunkCachedPlaced pb.prog k (src pb fs0) with
     | none => false
     | some fsf => checkFastExited fsf code outStdout outFiles
 
-def checkElfFinalChunkPlacedAborted (fs : ElfFullSpecPlaced) (inp : Inputs) (k : Nat)
+def checkElfFinalChunkPlacedAborted (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs) (k : Nat)
     (src : MkCkpt) : Bool :=
   let pb := prebuiltOfFullPlaced fs
-  match initFastStateFromBasePlaced (headerElfOfFullPlaced fs) pb inp with
+  match initFastStateFromBasePlacedProcess (headerElfOfFullPlaced fs) pb pinputs with
   | none => false
   | some fs0 =>
     match fastRunChunkCachedPlaced pb.prog k (src pb fs0) with
@@ -249,22 +250,22 @@ def checkElfFinalChunkPlacedAborted (fs : ElfFullSpecPlaced) (inp : Inputs) (k :
     | some fsf => checkFastAborted fsf
 
 /-- Reachability from the initial fast state `fs0` to `dst (prebuiltOfFullPlaced fs) fs0`. -/
-def ElfCkptReachablePlaced (fs : ElfFullSpecPlaced) (inp : Inputs) (dst : MkCkpt) : Prop :=
+def ElfCkptReachablePlaced (fs : ElfFullSpecPlaced) (pinputs : ProcessInputs) (dst : MkCkpt) : Prop :=
   ∀ fs0 : FastState,
-    initFastStateFromBasePlaced (headerElfOfFullPlaced fs) (prebuiltOfFullPlaced fs) inp =
+    initFastStateFromBasePlacedProcess (headerElfOfFullPlaced fs) (prebuiltOfFullPlaced fs) pinputs =
       some fs0 →
     FastReachablePlaced (prebuiltOfFullPlaced fs).prog fs0 (dst (prebuiltOfFullPlaced fs) fs0)
 
-theorem ElfCkptReachablePlaced.init {fs : ElfFullSpecPlaced} {inp : Inputs} :
-    ElfCkptReachablePlaced fs inp ckptInit := by
+theorem ElfCkptReachablePlaced.init {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs} :
+    ElfCkptReachablePlaced fs pinputs ckptInit := by
   intro fs0 _
   exact .refl fs0
 
-theorem ElfCkptReachablePlaced.step {fs : ElfFullSpecPlaced} {inp : Inputs} {src dst : MkCkpt}
-    {k : Nat}
-    (hprev : ElfCkptReachablePlaced fs inp src)
-    (hchunk : runElfChunkPlacedLHS fs inp k src = runElfChunkPlacedRHS fs inp dst) :
-    ElfCkptReachablePlaced fs inp dst := by
+theorem ElfCkptReachablePlaced.step {fs : ElfFullSpecPlaced} {pinputs : ProcessInputs}
+    {src dst : MkCkpt} {k : Nat}
+    (hprev : ElfCkptReachablePlaced fs pinputs src)
+    (hchunk : runElfChunkPlacedLHS fs pinputs k src = runElfChunkPlacedRHS fs pinputs dst) :
+    ElfCkptReachablePlaced fs pinputs dst := by
   intro fs0 hinit
   have h1 := hprev fs0 hinit
   unfold runElfChunkPlacedLHS runElfChunkPlacedRHS at hchunk

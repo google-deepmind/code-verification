@@ -334,44 +334,56 @@ def authChalIfaceDdhQueryWeight : AuthPTag ⊕ (ℕ+ ⊕ Unit) → ℕ
 
 /-- Semantic reduction family for one-key first-message authentication and privacy: maps each
     `b`-bounded `AuthAdversary S` to adversaries against `GapSigEufCma`, `KemShCr`,
-    `GapDhWithSign`, `PrfChainKey`, `PrfMsgKeys`, `AeadIndCpa`, and `PrfHmac`. -/
+    `GapDhWithSign` (`gdhSend` on `G3` `dh3`, `gdhRecv` on `G3.8_fn` `dh1`), `PrfChainKey`
+    (`ckSend` on `idealSessions`, `ckRecv` on halt-on-kill recv slots), `PrfMsgKeys` (`mkSend`,
+    `mkRecv`), `AeadIndCpa`, and `PrfHmac`. -/
 structure Auth1KeyReductionFamily (S : Setup) where
   mk' ::
-  sig  : (b : QueryBudget) → BoundedAdv (AuthAdversary S) b → GapSigEufCmaAdv
-  shcr : (b : QueryBudget) → BoundedAdv (AuthAdversary S) b → KemShCrAdv
-  gdh  : (b : QueryBudget) → BoundedAdv (AuthAdversary S) b → GapDhWithSignAdv
-  ck   : (b : QueryBudget) → BoundedAdv (AuthAdversary S) b → PrfCkAdv
-  mk   : (b : QueryBudget) → BoundedAdv (AuthAdversary S) b → PrfMsgKeysAdv
-  cpa  : (b : QueryBudget) → BoundedAdv (AuthAdversary S) b → AeadIndCpaAdv
-  int  : (b : QueryBudget) → BoundedAdv (AuthAdversary S) b → PrfHmacAdv
+  sig     : (b : QueryBudget) → BoundedAdv (AuthAdversary S) b → GapSigEufCmaAdv
+  shcr    : (b : QueryBudget) → BoundedAdv (AuthAdversary S) b → KemShCrAdv
+  gdhSend : (b : QueryBudget) → BoundedAdv (AuthAdversary S) b → GapDhWithSignAdv
+  gdhRecv : (b : QueryBudget) → BoundedAdv (AuthAdversary S) b → GapDhWithSignAdv
+  ckSend  : (b : QueryBudget) → BoundedAdv (AuthAdversary S) b → PrfCkAdv
+  ckRecv  : (b : QueryBudget) → BoundedAdv (AuthAdversary S) b → PrfCkAdv
+  mkSend  : (b : QueryBudget) → BoundedAdv (AuthAdversary S) b → PrfMsgKeysAdv
+  mkRecv  : (b : QueryBudget) → BoundedAdv (AuthAdversary S) b → PrfMsgKeysAdv
+  cpa     : (b : QueryBudget) → BoundedAdv (AuthAdversary S) b → AeadIndCpaAdv
+  int     : (b : QueryBudget) → BoundedAdv (AuthAdversary S) b → PrfHmacAdv
 
 /-- Syntactic `ReductionDsl` counterparts of `Auth1KeyReductionFamily S` over `pqAtomicOps` and
-    `authCodec S`: `sig` and `gdh` target `pqAuthSigAndDdhIface`, `mk` and `int` target
-    `pqPrfMkIface` and `pqPrfHmacIface`, and `shcr`, `ck`, and `cpa` target `pqAuthPrimIface`. -/
+    `authCodec S`: `sig`, `gdhSend`, and `gdhRecv` target `pqAuthSigAndDdhIface`, `mkSend`,
+    `mkRecv`, and `int` target `pqPrfMkIface` and `pqPrfHmacIface`, and `shcr`, `ckSend`, `ckRecv`,
+    and `cpa` target `pqAuthPrimIface`. -/
 structure Auth1KeyCostedReductionFamily (S : Setup) where
   mk' ::
-  sig  : QueryBudget → CostedReduction pqAtomicOps pqAuthSigAndDdhIface (authSpec S) (authCodec S)
-           (PB 32) .unit .bool (.prod (PB 1569) (PB 64))
-  shcr : QueryBudget → TwoStageCostedReduction pqAtomicOps pqAuthPrimIface (authSpec S) (authCodec S)
-           (.prod (PB 1568) (PB 3168)) .unit .bool (PB 1568)
-           (.prod (PB 32) (PB 1568)) (PB 1568)
-  gdh  : QueryBudget → CostedReduction pqAtomicOps pqAuthSigAndDdhIface (authSpec S) (authCodec S)
-           (.prod (PB 32) (PB 32)) .unit .bool (PB 32)
-  ck   : QueryBudget → CostedReduction pqAtomicOps pqAuthPrimIface (authSpec S) (authCodec S)
-           (.prod (PB 32) (PB 32)) .unit .bool .bool
-  mk   : QueryBudget → CostedReduction pqAtomicOps pqPrfMkIface (authSpec S) (authCodec S)
-           .unit .unit .bool .bool
-  cpa  : QueryBudget → TwoStageCostedReduction pqAtomicOps pqAuthPrimIface (authSpec S) (authCodec S)
-           .unit .unit .bool
-           (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
-           (.opt (PB authMaxWireLen)) .bool
-  int  : QueryBudget → CostedReduction pqAtomicOps pqPrfHmacIface (authSpec S) (authCodec S)
-           .unit .unit .bool .bool
+  sig     : QueryBudget → CostedReduction pqAtomicOps pqAuthSigAndDdhIface (authSpec S) (authCodec S)
+              (PB 32) .unit .bool (.prod (PB 1569) (PB 64))
+  shcr    : QueryBudget → TwoStageCostedReduction pqAtomicOps pqAuthPrimIface (authSpec S) (authCodec S)
+              (.prod (PB 1568) (PB 3168)) .unit .bool (PB 1568)
+              (.prod (PB 32) (PB 1568)) (PB 1568)
+  gdhSend : QueryBudget → CostedReduction pqAtomicOps pqAuthSigAndDdhIface (authSpec S) (authCodec S)
+              (.prod (PB 32) (PB 32)) .unit .bool (PB 32)
+  gdhRecv : QueryBudget → CostedReduction pqAtomicOps pqAuthSigAndDdhIface (authSpec S) (authCodec S)
+              (.prod (PB 32) (PB 32)) .unit .bool (PB 32)
+  ckSend  : QueryBudget → CostedReduction pqAtomicOps pqAuthPrimIface (authSpec S) (authCodec S)
+              (.prod (PB 32) (PB 32)) .unit .bool .bool
+  ckRecv  : QueryBudget → CostedReduction pqAtomicOps pqAuthPrimIface (authSpec S) (authCodec S)
+              (.prod (PB 32) (PB 32)) .unit .bool .bool
+  mkSend  : QueryBudget → CostedReduction pqAtomicOps pqPrfMkIface (authSpec S) (authCodec S)
+              .unit .unit .bool .bool
+  mkRecv  : QueryBudget → CostedReduction pqAtomicOps pqPrfMkIface (authSpec S) (authCodec S)
+              .unit .unit .bool .bool
+  cpa     : QueryBudget → TwoStageCostedReduction pqAtomicOps pqAuthPrimIface (authSpec S) (authCodec S)
+              .unit .unit .bool
+              (.prod (PB authMaxAdLen) (.prod (PB authMaxMsgLen) (PB authMaxMsgLen)))
+              (.opt (PB authMaxWireLen)) .bool
+  int     : QueryBudget → CostedReduction pqAtomicOps pqPrfHmacIface (authSpec S) (authCodec S)
+              .unit .unit .bool .bool
 
 /-- Evaluates an `Auth1KeyCostedReductionFamily S` into a semantic `Auth1KeyReductionFamily S`
     with fuel `b.q_total`, default output `false`, signing budget `2 * min S.N_spk_tot S.N_recv`,
-    DDH budget `authGdhQueryBudget S b`, and PRF budgets `1` (`ck`) and `S.N_recv_tot + 1`
-    (`mk`, `int`). -/
+    DDH budget `authGdhQueryBudget S b`, and PRF budgets `1` (`ckSend`, `ckRecv`) and
+    `S.N_recv_tot + 1` (`mkSend`, `mkRecv`, `int`). -/
 def Auth1KeyCostedReductionFamily.eval {S : Setup} (R : Auth1KeyCostedReductionFamily S) :
     Auth1KeyReductionFamily S where
   sig b A :=
@@ -386,18 +398,32 @@ def Auth1KeyCostedReductionFamily.eval {S : Setup} (R : Auth1KeyCostedReductionF
       findCollision := fun st ss ct =>
         (R.shcr b).eval2 st (ss, ct) b.q_total false
       q_prim := primQueryBudget S b }
-  gdh b A :=
-    { run := fun U V => (R.gdh b).eval (fun _ => A.1.run) (U, V)
+  gdhSend b A :=
+    { run := fun U V => (R.gdhSend b).eval (fun _ => A.1.run) (U, V)
       q_ddh := authGdhQueryBudget S b
       q_sig := 2 * min S.N_spk_tot S.N_recv
       q_prim := gdhPrimQueryBudget S b }
-  ck b A :=
+  gdhRecv b A :=
+    { run := fun U V => (R.gdhRecv b).eval (fun _ => A.1.run) (U, V)
+      q_ddh := authGdhQueryBudget S b
+      q_sig := 2 * min S.N_spk_tot S.N_recv
+      q_prim := gdhPrimQueryBudget S b }
+  ckSend b A :=
     { dist := fun mkSeedChal ck1_1Chal =>
-        (R.ck b).eval (fun _ => A.1.run) (mkSeedChal, ck1_1Chal)
+        (R.ckSend b).eval (fun _ => A.1.run) (mkSeedChal, ck1_1Chal)
       q_prf := 1
       q_prim := primQueryBudget S b }
-  mk b A :=
-    { run := (R.mk b).eval (fun _ => A.1.run) ()
+  ckRecv b A :=
+    { dist := fun mkSeedChal ck1_1Chal =>
+        (R.ckRecv b).eval (fun _ => A.1.run) (mkSeedChal, ck1_1Chal)
+      q_prf := 1
+      q_prim := primQueryBudget S b }
+  mkSend b A :=
+    { run := (R.mkSend b).eval (fun _ => A.1.run) ()
+      q_prf := S.N_recv_tot + 1
+      q_prim := primQueryBudget S b }
+  mkRecv b A :=
+    { run := (R.mkRecv b).eval (fun _ => A.1.run) ()
       q_prf := S.N_recv_tot + 1
       q_prim := primQueryBudget S b }
   cpa b A :=
@@ -420,95 +446,129 @@ def Auth1KeyCostedReductionFamily.eval {S : Setup} (R : Auth1KeyCostedReductionF
     output block-size bounds via `GRedBlockBounded` / `GRed2BlockBounded`. -/
 structure Auth1KeyCostedReductionBounds (S : Setup) (R : Auth1KeyCostedReductionFamily S) :
     Prop where
-  ops_sizeHonest  : PqOpsSizeHonest pqAtomicOps
-  samp_sizeHonest : PqSampSizeHonest pqAtomicSamplers
-  sig_ioCapSound  : ReductionDsl.SigIoCapSound pqAtomicSig
-  ops_noTbl       : ReductionDsl.OpsNoTbl pqAtomicOps
-  sig_cost        : ∀ (b : QueryBudget), (R.sig b).totalCost b.q_total ≤ stepCostBudget S b
-  shcr_cost       : ∀ (b : QueryBudget), (R.shcr b).totalCost b.q_total ≤ stepCostBudget S b
-  gdh_cost        : ∀ (b : QueryBudget), (R.gdh b).totalCost b.q_total ≤ stepCostBudget S b
-  ck_cost         : ∀ (b : QueryBudget), (R.ck b).totalCost b.q_total ≤ stepCostBudget S b
-  mk_cost         : ∀ (b : QueryBudget), (R.mk b).totalCost b.q_total ≤ stepCostBudget S b
-  cpa_cost        : ∀ (b : QueryBudget), (R.cpa b).totalCost b.q_total ≤ stepCostBudget S b
-  int_cost        : ∀ (b : QueryBudget), (R.int b).totalCost b.q_total ≤ stepCostBudget S b
-  sig_q_sig       : ∀ (b : QueryBudget),
+  ops_sizeHonest      : PqOpsSizeHonest pqAtomicOps
+  samp_sizeHonest     : PqSampSizeHonest pqAtomicSamplers
+  sig_ioCapSound      : ReductionDsl.SigIoCapSound pqAtomicSig
+  ops_noTbl           : ReductionDsl.OpsNoTbl pqAtomicOps
+  sig_cost            : ∀ (b : QueryBudget), (R.sig b).totalCost b.q_total ≤ stepCostBudget S b
+  shcr_cost           : ∀ (b : QueryBudget), (R.shcr b).totalCost b.q_total ≤ stepCostBudget S b
+  gdhSend_cost        : ∀ (b : QueryBudget), (R.gdhSend b).totalCost b.q_total ≤ stepCostBudget S b
+  gdhRecv_cost        : ∀ (b : QueryBudget), (R.gdhRecv b).totalCost b.q_total ≤ stepCostBudget S b
+  ckSend_cost         : ∀ (b : QueryBudget), (R.ckSend b).totalCost b.q_total ≤ stepCostBudget S b
+  ckRecv_cost         : ∀ (b : QueryBudget), (R.ckRecv b).totalCost b.q_total ≤ stepCostBudget S b
+  mkSend_cost         : ∀ (b : QueryBudget), (R.mkSend b).totalCost b.q_total ≤ stepCostBudget S b
+  mkRecv_cost         : ∀ (b : QueryBudget), (R.mkRecv b).totalCost b.q_total ≤ stepCostBudget S b
+  cpa_cost            : ∀ (b : QueryBudget), (R.cpa b).totalCost b.q_total ≤ stepCostBudget S b
+  int_cost            : ∀ (b : QueryBudget), (R.int b).totalCost b.q_total ≤ stepCostBudget S b
+  sig_q_sig           : ∀ (b : QueryBudget),
     (R.sig b).totalQueries authChalIfaceSigQueryWeight samplerZeroQueryWeight b.q_total ≤
       2 * b.q_total
-  sig_q_ddh       : ∀ (b : QueryBudget),
+  sig_q_ddh           : ∀ (b : QueryBudget),
     (R.sig b).totalQueries authChalIfaceDdhQueryWeight samplerZeroQueryWeight b.q_total ≤
       5 * b.q_total ^ 2 + b.q_total + S.N_dh + S.N_sess_tot
-  sig_q_prim      : ∀ (b : QueryBudget),
+  sig_q_prim          : ∀ (b : QueryBudget),
     (R.sig b).totalQueries authChalIfacePrimQueryWeight samplerZeroQueryWeight b.q_total ≤
       primQueryBudget S b
-  shcr_q_prim     : ∀ (b : QueryBudget),
+  shcr_q_prim         : ∀ (b : QueryBudget),
     (R.shcr b).totalQueries authPrimIfacePrimQueryWeight samplerZeroQueryWeight b.q_total ≤
       primQueryBudget S b
-  gdh_q_sig       : ∀ (b : QueryBudget),
-    (R.gdh b).totalQueries authChalIfaceSigQueryWeight samplerZeroQueryWeight b.q_total ≤
+  gdhSend_q_sig       : ∀ (b : QueryBudget),
+    (R.gdhSend b).totalQueries authChalIfaceSigQueryWeight samplerZeroQueryWeight b.q_total ≤
       2 * b.q_total
-  gdh_q_ddh       : ∀ (b : QueryBudget),
-    (R.gdh b).totalQueries authChalIfaceDdhQueryWeight samplerZeroQueryWeight b.q_total ≤
+  gdhSend_q_ddh       : ∀ (b : QueryBudget),
+    (R.gdhSend b).totalQueries authChalIfaceDdhQueryWeight samplerZeroQueryWeight b.q_total ≤
       5 * b.q_total ^ 2 + b.q_total + S.N_dh + S.N_sess_tot
-  gdh_q_prim      : ∀ (b : QueryBudget),
-    (R.gdh b).totalQueries authChalIfacePrimQueryWeight samplerZeroQueryWeight b.q_total ≤
+  gdhSend_q_prim      : ∀ (b : QueryBudget),
+    (R.gdhSend b).totalQueries authChalIfacePrimQueryWeight samplerZeroQueryWeight b.q_total ≤
       primQueryBudget S b
-  ck_q_prim       : ∀ (b : QueryBudget),
-    (R.ck b).totalQueries authPrimIfacePrimQueryWeight samplerZeroQueryWeight b.q_total ≤
+  gdhRecv_q_sig       : ∀ (b : QueryBudget),
+    (R.gdhRecv b).totalQueries authChalIfaceSigQueryWeight samplerZeroQueryWeight b.q_total ≤
+      2 * b.q_total
+  gdhRecv_q_ddh       : ∀ (b : QueryBudget),
+    (R.gdhRecv b).totalQueries authChalIfaceDdhQueryWeight samplerZeroQueryWeight b.q_total ≤
+      5 * b.q_total ^ 2 + b.q_total + S.N_dh + S.N_sess_tot
+  gdhRecv_q_prim      : ∀ (b : QueryBudget),
+    (R.gdhRecv b).totalQueries authChalIfacePrimQueryWeight samplerZeroQueryWeight b.q_total ≤
       primQueryBudget S b
-  mk_q_prim       : ∀ (b : QueryBudget),
-    (R.mk b).totalQueries authChalIfacePrimQueryWeight samplerZeroQueryWeight b.q_total ≤
+  ckSend_q_prim       : ∀ (b : QueryBudget),
+    (R.ckSend b).totalQueries authPrimIfacePrimQueryWeight samplerZeroQueryWeight b.q_total ≤
       primQueryBudget S b
-  cpa_q_prim      : ∀ (b : QueryBudget),
+  ckRecv_q_prim       : ∀ (b : QueryBudget),
+    (R.ckRecv b).totalQueries authPrimIfacePrimQueryWeight samplerZeroQueryWeight b.q_total ≤
+      primQueryBudget S b
+  mkSend_q_prim       : ∀ (b : QueryBudget),
+    (R.mkSend b).totalQueries authChalIfacePrimQueryWeight samplerZeroQueryWeight b.q_total ≤
+      primQueryBudget S b
+  mkRecv_q_prim       : ∀ (b : QueryBudget),
+    (R.mkRecv b).totalQueries authChalIfacePrimQueryWeight samplerZeroQueryWeight b.q_total ≤
+      primQueryBudget S b
+  cpa_q_prim          : ∀ (b : QueryBudget),
     (R.cpa b).totalQueries authPrimIfacePrimQueryWeight samplerZeroQueryWeight b.q_total ≤
       primQueryBudget S b
-  int_q_prim      : ∀ (b : QueryBudget),
+  int_q_prim          : ∀ (b : QueryBudget),
     (R.int b).totalQueries authChalIfacePrimQueryWeight samplerZeroQueryWeight b.q_total ≤
       primQueryBudget S b
-  sig_blocks      : ∀ (b : QueryBudget) (ℓ : Nat), GRedBlockBounded S b ℓ (R.sig b)
-  shcr_blocks     : ∀ (b : QueryBudget) (ℓ : Nat), GRed2BlockBounded S b ℓ (R.shcr b)
-  gdh_blocks      : ∀ (b : QueryBudget) (ℓ : Nat), GRedBlockBounded S b ℓ (R.gdh b)
-  ck_blocks       : ∀ (b : QueryBudget) (ℓ : Nat), GRedBlockBounded S b ℓ (R.ck b)
-  mk_blocks       : ∀ (b : QueryBudget) (ℓ : Nat), GRedBlockBounded S b ℓ (R.mk b)
-  cpa_blocks      : ∀ (b : QueryBudget) (ℓ : Nat), GRed2BlockBounded S b ℓ (R.cpa b)
-  int_blocks      : ∀ (b : QueryBudget) (ℓ : Nat), GRedBlockBounded S b ℓ (R.int b)
-  sig_costByKind  : ∀ (b : QueryBudget),
+  sig_blocks          : ∀ (b : QueryBudget) (ℓ : Nat), GRedBlockBounded S b ℓ (R.sig b)
+  shcr_blocks         : ∀ (b : QueryBudget) (ℓ : Nat), GRed2BlockBounded S b ℓ (R.shcr b)
+  gdhSend_blocks      : ∀ (b : QueryBudget) (ℓ : Nat), GRedBlockBounded S b ℓ (R.gdhSend b)
+  gdhRecv_blocks      : ∀ (b : QueryBudget) (ℓ : Nat), GRedBlockBounded S b ℓ (R.gdhRecv b)
+  ckSend_blocks       : ∀ (b : QueryBudget) (ℓ : Nat), GRedBlockBounded S b ℓ (R.ckSend b)
+  ckRecv_blocks       : ∀ (b : QueryBudget) (ℓ : Nat), GRedBlockBounded S b ℓ (R.ckRecv b)
+  mkSend_blocks       : ∀ (b : QueryBudget) (ℓ : Nat), GRedBlockBounded S b ℓ (R.mkSend b)
+  mkRecv_blocks       : ∀ (b : QueryBudget) (ℓ : Nat), GRedBlockBounded S b ℓ (R.mkRecv b)
+  cpa_blocks          : ∀ (b : QueryBudget) (ℓ : Nat), GRed2BlockBounded S b ℓ (R.cpa b)
+  int_blocks          : ∀ (b : QueryBudget) (ℓ : Nat), GRedBlockBounded S b ℓ (R.int b)
+  sig_costByKind      : ∀ (b : QueryBudget),
     (R.sig b).CostBoundedByKind authQueryKind (authKindCounts b)
       (stepCostBudgetSplit S b (b.q_ro + b.q_roRoot))
-  shcr_costByKind : ∀ (b : QueryBudget),
+  shcr_costByKind     : ∀ (b : QueryBudget),
     (R.shcr b).CostBoundedByKind authQueryKind (authKindCounts b)
       (stepCostBudgetSplit S b (b.q_ro + b.q_roRoot))
-  gdh_costByKind  : ∀ (b : QueryBudget),
-    (R.gdh b).CostBoundedByKind authQueryKind (authKindCounts b)
+  gdhSend_costByKind  : ∀ (b : QueryBudget),
+    (R.gdhSend b).CostBoundedByKind authQueryKind (authKindCounts b)
       (stepCostBudgetSplit S b (b.q_ro + b.q_roRoot))
-  ck_costByKind   : ∀ (b : QueryBudget),
-    (R.ck b).CostBoundedByKind authQueryKind (authKindCounts b)
+  gdhRecv_costByKind  : ∀ (b : QueryBudget),
+    (R.gdhRecv b).CostBoundedByKind authQueryKind (authKindCounts b)
       (stepCostBudgetSplit S b (b.q_ro + b.q_roRoot))
-  mk_costByKind   : ∀ (b : QueryBudget),
-    (R.mk b).CostBoundedByKind authQueryKind (authKindCounts b)
+  ckSend_costByKind   : ∀ (b : QueryBudget),
+    (R.ckSend b).CostBoundedByKind authQueryKind (authKindCounts b)
       (stepCostBudgetSplit S b (b.q_ro + b.q_roRoot))
-  cpa_costByKind  : ∀ (b : QueryBudget),
+  ckRecv_costByKind   : ∀ (b : QueryBudget),
+    (R.ckRecv b).CostBoundedByKind authQueryKind (authKindCounts b)
+      (stepCostBudgetSplit S b (b.q_ro + b.q_roRoot))
+  mkSend_costByKind   : ∀ (b : QueryBudget),
+    (R.mkSend b).CostBoundedByKind authQueryKind (authKindCounts b)
+      (stepCostBudgetSplit S b (b.q_ro + b.q_roRoot))
+  mkRecv_costByKind   : ∀ (b : QueryBudget),
+    (R.mkRecv b).CostBoundedByKind authQueryKind (authKindCounts b)
+      (stepCostBudgetSplit S b (b.q_ro + b.q_roRoot))
+  cpa_costByKind      : ∀ (b : QueryBudget),
     (R.cpa b).CostBoundedByKind authQueryKind (authKindCounts b)
       (stepCostBudgetSplit S b (b.q_ro + b.q_roRoot))
-  int_costByKind  : ∀ (b : QueryBudget),
+  int_costByKind      : ∀ (b : QueryBudget),
     (R.int b).CostBoundedByKind authQueryKind (authKindCounts b)
       (stepCostBudgetSplit S b (b.q_ro + b.q_roRoot))
 
 /-- Semantic query-budget compliance for an `Auth1KeyReductionFamily S`: every component
     reduction adversary satisfies its `.Bounded` predicate for all `b` and `A`. -/
 structure Auth1KeyReductionQueryBounds (S : Setup) (R : Auth1KeyReductionFamily S) : Prop where
-  sig_bounded  : ∀ b A, (R.sig b A).Bounded
-  shcr_bounded : ∀ b A, (R.shcr b A).Bounded
-  gdh_bounded  : ∀ b A, (R.gdh b A).Bounded
-  ck_bounded   : ∀ b A, (R.ck b A).Bounded
-  mk_bounded   : ∀ b A, (R.mk b A).Bounded
-  cpa_bounded  : ∀ b A, (R.cpa b A).Bounded
-  int_bounded  : ∀ b A, (R.int b A).Bounded
+  sig_bounded     : ∀ b A, (R.sig b A).Bounded
+  shcr_bounded    : ∀ b A, (R.shcr b A).Bounded
+  gdhSend_bounded : ∀ b A, (R.gdhSend b A).Bounded
+  gdhRecv_bounded : ∀ b A, (R.gdhRecv b A).Bounded
+  ckSend_bounded  : ∀ b A, (R.ckSend b A).Bounded
+  ckRecv_bounded  : ∀ b A, (R.ckRecv b A).Bounded
+  mkSend_bounded  : ∀ b A, (R.mkSend b A).Bounded
+  mkRecv_bounded  : ∀ b A, (R.mkRecv b A).Bounded
+  cpa_bounded     : ∀ b A, (R.cpa b A).Bounded
+  int_bounded     : ∀ b A, (R.int b A).Bounded
 
 /-! ## One-key `Auth` security statement -/
 
 /-- Advantage-reduction bound for `R : Auth1KeyReductionFamily S`: for every δ-correct
     well-formed primitive suite `P` and `b`-bounded adversary `A`, `Auth1KeyAdvantage S P A.1`
-    is bounded by `pqxdhAuthAdvantageBoundδ` evaluated at the seven component advantages of `R`. -/
+    is bounded by `pqxdhAuthAdvantageBoundδ` evaluated at the component advantages of `R`
+    (taking `max` over the send/recv arms of `GapDhWithSign`, `PrfChainKey`, and `PrfMsgKeys`). -/
 def PqxdhAuth1KeyReductionBoundδ (S : Setup) (R : Auth1KeyReductionFamily S) : Prop :=
   ∀ (P : Primitives), CryptoWellFormedPrimitivesδ P →
     ∀ (δ : ℝ≥0∞), KemDeltaCorrect P δ →
@@ -517,9 +577,10 @@ def PqxdhAuth1KeyReductionBoundδ (S : Setup) (R : Auth1KeyReductionFamily S) : 
         pqxdhAuthAdvantageBoundδ S b.q_roRoot δ
           (GapSigEufCma P P.isValidDhTriple (R.sig b A))
           (KemShCr P (R.shcr b A))
-          (GapDhWithSign P P.isValidDhTriple P.pow8 (R.gdh b A))
-          (PrfChainKey P (R.ck b A))
-          (PrfMsgKeys P (R.mk b A))
+          (max (GapDhWithSign P P.isValidDhTriple P.pow8 (R.gdhSend b A))
+               (GapDhWithSign P P.isValidDhTriple P.pow8 (R.gdhRecv b A)))
+          (max (PrfChainKey P (R.ckSend b A)) (PrfChainKey P (R.ckRecv b A)))
+          (max (PrfMsgKeys P (R.mkSend b A)) (PrfMsgKeys P (R.mkRecv b A)))
           (AeadIndCpa P (R.cpa b A))
           (PrfHmac P (R.int b A))
 

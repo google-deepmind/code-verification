@@ -42,14 +42,14 @@ namespace LibsignalBinary.Proofs.Spqr.ChainNew
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk Dfrac SepProp SepPersistent Entails Reaches
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn
   sepExists_intro sepConj_mono_left sepConj_mono_right bupd_frame_r
   pure_sepConj_intro_left ptsTo_append
 )
-open Carbon.Pure (readSlice)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.Pure (readSlice)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (
   rustNoAllocShimSym rustNoAllocShimSpec rustAllocSym rdlAllocSpec
@@ -145,23 +145,7 @@ open LibsignalBinary.Proofs.Spqr.ChainFromVn (
     heap (physAvail - chainFromPhysCost optPb optVn)
       (slotsAvail - chainFromSlotsCost optPb optVn)
 
-theorem chainFromSpec_frameX16 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (dqVn : Dfrac) (sretPtr optPbPtr vnPtr : BitVec 64)
-    (optPb : Option ChainPB) (optVn : Option VersionNegotiationPB)
-    (physAvail slotsAvail hkdfStackNeed allocStackNeed reallocStackNeed freeStackNeed : Nat) :
-    (chainFromSpec F heap block dqVn sretPtr optPbPtr vnPtr optPb optVn
-      physAvail slotsAvail hkdfStackNeed allocStackNeed reallocStackNeed freeStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem chainFromSpec_frameX30 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (dqVn : Dfrac) (sretPtr optPbPtr vnPtr : BitVec 64)
-    (optPb : Option ChainPB) (optVn : Option VersionNegotiationPB)
-    (physAvail slotsAvail hkdfStackNeed allocStackNeed reallocStackNeed freeStackNeed : Nat) :
-    (chainFromSpec F heap block dqVn sretPtr optPbPtr vnPtr optPb optVn
-      physAvail slotsAvail hkdfStackNeed allocStackNeed reallocStackNeed freeStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainFromSpec
 
 section ChainFromProof
 attribute [local irreducible] spqrHkdfWith
@@ -418,7 +402,7 @@ theorem chain_from_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
           sym_steps to 0x12c; sym_stack_free
           rw [hvn_res, hcp, hcs]
           refine Reaches.mono_post (fun pc' =>
-            sepConj_mono_right _ (Carbon.sepExists_mono fun rb' =>
+            sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' =>
               sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
                 (sepConj_mono_right _ (sepConj_mono_right _
                   (sepConj_mono_left _ (pure_sepConj_intro_left ⟨hvn_ne0, hkey_lt60⟩ hrec_vn)))))))) ?_

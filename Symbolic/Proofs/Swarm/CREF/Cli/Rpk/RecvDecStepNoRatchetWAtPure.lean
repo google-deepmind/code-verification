@@ -22,7 +22,7 @@ import Symbolic.Proofs.Swarm.CREF.Cli.Rpk.RecvAtFactsPure -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.Leaks -- shake: keep
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil -- shake: keep
 public import Symbolic.Proofs.Swarm.CREF.Sem -- proof-setup: allow-public-import
-import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepNoRatchetWAtPure
+public import Symbolic.Proofs.Swarm.CREF.TR.RecvDecStepNoRatchetWAtPure -- proof-setup: allow-public-import
 
 /-!
 # Existing-Chain Decrypt Witness Lemmas at a Fixed Explanation
@@ -69,114 +69,10 @@ open Symbolic.Swarm.TRREF.SpqrSemOf (spqrModelOf)
 abbrev spqrSemOf_rdsnrwap3ad := compSemOf
 open Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep
 
-theorem noRatchet_decryptWitness_of_seedKnown_at
-    (interpretation : ExternInterpretation) (hCrypto : DY.Libsignal.Refinement.ExternCryptoLawsHold interpretation)
-    (r₀ : ProtocolSetup) (S : SpqrSem) (hS : S = spqrSemOf_rdsnrwap3ad interpretation r₀)
-    (g : Ghost) (p : Participant) (stateIdx : Nat) (ms₁ : List Move) (evs : List MachineEvent) (sent : List HwBytes)
-    (recBytes body pt : HwBytes) (rec : RecordRec) (st : TRState) (g_rw : RecvWireGhost)
-    (t₀ : DY.Bytes) (msg₀ : TRSignalMsg) (m : SignalMessage)
-    (rk seed k_own : DY.Bytes) (newPqrState : HwBytes) (pqrKey : HKDF.Salt)
-    {who : List Participant}
-    (hmp : MatchedPrefix interpretation r₀ S who g ms₁ evs) (hfit : Symbolic.Swarm.CREF.TR.SrHonestVer.SendsFit evs)
-    (hsent : sent = sentBodies evs)
-    (hrecBytes : recBytes = recordBytes rec) (hrel : StateRel interpretation S g st rec)
-    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run (runTraceMoves r₀ ms₁)).1 = some st)
-    (hcanon_q : Symbolic.Swarm.CREF.TR.Pure.slots_RecordCanonical_Q Symbolic.Swarm.CREF.TR.Pure.slots_NonEmptyV1Q recBytes g_rw.sess)
-    (hpq : PqFromHonest sent body) (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms₁ body) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (hver₀ : msg₀.version = messageVersion) (hrk₀ : msg₀.ratchetKey = rk)
-    (hMacBytes : body.drop (body.length - 8) =
-      gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st.peerIk st.myIk msg₀.wire))
-    (hPeerK : st.peerIk.AttackerKnows (runTraceMoves r₀ ms₁)) (hMyK : st.myIk.AttackerKnows (runTraceMoves r₀ ms₁))
-    (hDecOk : interpretation DY.Libsignal.Refinement.aesCbcDecryptSymbol
-      [m.ciphertext, gamma interpretation S g (trMsgKeys k_own seed).cipherKey,
-       (gamma interpretation S g (trMsgKeys k_own seed).iv).take 16] = some pt)
-    (hrecv_spqr : (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation).recv
-      g_rw.sess.state.pqRatchetState m.pqRatchet = .ok (newPqrState, pqrKey))
-    (hseed_kn : seed.AttackerKnows (runTraceMoves r₀ ms₁)) :
-    ∃ (t' : DY.Bytes) (msg' : TRSignalMsg) (pqSalt ptTerm spqr' key : DY.Bytes) (spqrMsgIdx : UInt32),
-      t' ∈ recvRepresentations interpretation r₀ S g ms₁ body ∧
-      pqSalt.AttackerKnows (runTraceMoves r₀ ms₁) ∧ t'.AttackerKnows (runTraceMoves r₀ ms₁) ∧
-      parseTrSignalMsg t' = some msg' ∧ msg'.version = messageVersion ∧
-      msg'.ratchetKey = rk ∧ msg'.counter = msg₀.counter ∧
-      Spqr.spqrRecv st.spqr msg'.pqRatchet spqrMsgIdx = some (spqr', key) ∧
-      gamma interpretation S g spqr' = newPqrState ∧
-      msg'.mac = computeMac (trMsgKeys pqSalt seed).macKey st.peerIk st.myIk msg'.wire ∧
-      DY.SymEnc.symDec (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv msg'.ciphertext = some ptTerm ∧
-      gamma interpretation S g t' = body ∧ gamma interpretation S g ptTerm = pt :=
-  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepAtPure.noRatchet_decryptWitness_of_seedKnown_at interpretation hCrypto r₀ S hS g p stateIdx ms₁ evs sent recBytes body pt rec st g_rw t₀ msg₀ m rk seed k_own newPqrState pqrKey hmp hfit hsent hrecBytes hrel hst hcanon_q hpq htry ht₀ hparse₀ hver₀ hrk₀ hMacBytes hPeerK hMyK hDecOk hrecv_spqr hseed_kn
+abbrev noRatchet_decryptWitness_of_seedKnown_at := @Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepAtPure.noRatchet_decryptWitness_of_seedKnown_at
 
-theorem noRatchet_decryptWitness_of_authentic_at
-    (interpretation : ExternInterpretation) (hCrypto : DY.Libsignal.Refinement.ExternCryptoLawsHold interpretation)
-    (r₀ : ProtocolSetup) (S : SpqrSem) (hS : S = spqrSemOf_rdsnrwap3ad interpretation r₀)
-    (g : Ghost) (p : Participant) (stateIdx : Nat) (ms₁ : List Move)
-    (recBytes body pt : HwBytes) (rec : RecordRec) (st : TRState) (g_rw : RecvWireGhost)
-    (t₀ : DY.Bytes) (msg₀ : TRSignalMsg) (m : SignalMessage)
-    (rk seed salt : DY.Bytes) (newPqrState : HwBytes) (pqrKey : HKDF.Salt)
-    (hrecBytes : recBytes = recordBytes rec) (hrel : StateRel interpretation S g st rec)
-    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run (runTraceMoves r₀ ms₁)).1 = some st)
-    (hcanon_q : Symbolic.Swarm.CREF.TR.Pure.slots_RecordCanonical_Q Symbolic.Swarm.CREF.TR.Pure.slots_NonEmptyV1Q recBytes g_rw.sess) (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms₁ body) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (hver₀ : msg₀.version = messageVersion) (hrk₀ : msg₀.ratchetKey = rk)
-    (hrecv_spqr : (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation).recv
-      g_rw.sess.state.pqRatchetState m.pqRatchet = .ok (newPqrState, pqrKey))
-    (hAuth : AuthenticDecryptRepB3St interpretation r₀ S g ms₁ body pt t₀ msg₀ st salt seed)
-    (_hMacBytes_salt : body.drop (body.length - 8) =
-      gamma interpretation S g (computeMac (trMsgKeys salt seed).macKey st.peerIk st.myIk msg₀.wire)) :
-    ∃ (t' : DY.Bytes) (msg' : TRSignalMsg) (pqSalt ptTerm spqr' key : DY.Bytes) (spqrMsgIdx : UInt32),
-      t' ∈ recvRepresentations interpretation r₀ S g ms₁ body ∧
-      pqSalt.AttackerKnows (runTraceMoves r₀ ms₁) ∧ t'.AttackerKnows (runTraceMoves r₀ ms₁) ∧
-      parseTrSignalMsg t' = some msg' ∧ msg'.version = messageVersion ∧
-      msg'.ratchetKey = rk ∧ msg'.counter = msg₀.counter ∧
-      Spqr.spqrRecv st.spqr msg'.pqRatchet spqrMsgIdx = some (spqr', key) ∧
-      gamma interpretation S g spqr' = newPqrState ∧
-      msg'.mac = computeMac (trMsgKeys pqSalt seed).macKey st.peerIk st.myIk msg'.wire ∧
-      DY.SymEnc.symDec (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv msg'.ciphertext = some ptTerm ∧
-      gamma interpretation S g t' = body ∧ gamma interpretation S g ptTerm = pt :=
-  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepAtPure.noRatchet_decryptWitness_of_authentic_at interpretation hCrypto r₀ S hS g p stateIdx ms₁ recBytes body pt rec st g_rw t₀ msg₀ m rk seed salt newPqrState pqrKey hrecBytes hrel hst hcanon_q htry ht₀ hparse₀ hver₀ hrk₀ hrecv_spqr hAuth _hMacBytes_salt
+abbrev noRatchet_decryptWitness_of_authentic_at := @Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepAtPure.noRatchet_decryptWitness_of_authentic_at
 
-theorem noRatchet_decryptWitness_of_g1_disj_at
-    (interpretation : ExternInterpretation) (hCrypto : DY.Libsignal.Refinement.ExternCryptoLawsHold interpretation)
-    (r₀ : ProtocolSetup) (S : SpqrSem) (hS : S = spqrSemOf_rdsnrwap3ad interpretation r₀)
-    (g : Ghost) (p : Participant) (stateIdx : Nat) (ms₁ : List Move) (evs : List MachineEvent) (sent : List HwBytes)
-    (recBytes body pt : HwBytes) (rec : RecordRec) (st : TRState) (g_rw : RecvWireGhost)
-    (t₀ : DY.Bytes) (msg₀ : TRSignalMsg) (m : SignalMessage)
-    (rk seed k_own : DY.Bytes) (newPqrState : HwBytes) (pqrKey : HKDF.Salt)
-    {who : List Participant}
-    (hmp : MatchedPrefix interpretation r₀ S who g ms₁ evs) (hfit : Symbolic.Swarm.CREF.TR.SrHonestVer.SendsFit evs)
-    (hsent : sent = sentBodies evs)
-    (hrecBytes : recBytes = recordBytes rec) (hrel : StateRel interpretation S g st rec)
-    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run (runTraceMoves r₀ ms₁)).1 = some st)
-    (hcanon_q : Symbolic.Swarm.CREF.TR.Pure.slots_RecordCanonical_Q Symbolic.Swarm.CREF.TR.Pure.slots_NonEmptyV1Q recBytes g_rw.sess)
-    (hpq : PqFromHonest sent body) (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms₁ body) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (hver₀ : msg₀.version = messageVersion) (hrk₀ : msg₀.ratchetKey = rk)
-    (hMacBytes : body.drop (body.length - 8) =
-      gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st.peerIk st.myIk msg₀.wire))
-    (hPeerK : st.peerIk.AttackerKnows (runTraceMoves r₀ ms₁)) (hMyK : st.myIk.AttackerKnows (runTraceMoves r₀ ms₁))
-    (hDecOk : interpretation DY.Libsignal.Refinement.aesCbcDecryptSymbol
-      [m.ciphertext, gamma interpretation S g (trMsgKeys k_own seed).cipherKey,
-       (gamma interpretation S g (trMsgKeys k_own seed).iv).take 16] = some pt)
-    (hrecv_spqr : (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation).recv
-      g_rw.sess.state.pqRatchetState m.pqRatchet = .ok (newPqrState, pqrKey))
-    (hDisj : seed.AttackerKnows (runTraceMoves r₀ ms₁) ∨
-      ∃ salt ∈ honestSalts r₀ ms₁,
-        AuthenticDecryptRepB3St interpretation r₀ S g ms₁ body pt t₀ msg₀ st salt seed ∧
-        gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st.peerIk st.myIk msg₀.wire) =
-          gamma interpretation S g (computeMac (trMsgKeys salt seed).macKey st.peerIk st.myIk msg₀.wire) ∧
-        interpretation DY.Libsignal.Refinement.aesCbcDecryptSymbol
-          [m.ciphertext, gamma interpretation S g (trMsgKeys salt seed).cipherKey,
-           (gamma interpretation S g (trMsgKeys salt seed).iv).take 16] = some pt) :
-    ∃ (t' : DY.Bytes) (msg' : TRSignalMsg) (pqSalt ptTerm spqr' key : DY.Bytes) (spqrMsgIdx : UInt32),
-      t' ∈ recvRepresentations interpretation r₀ S g ms₁ body ∧
-      pqSalt.AttackerKnows (runTraceMoves r₀ ms₁) ∧ t'.AttackerKnows (runTraceMoves r₀ ms₁) ∧
-      parseTrSignalMsg t' = some msg' ∧ msg'.version = messageVersion ∧
-      msg'.ratchetKey = rk ∧ msg'.counter = msg₀.counter ∧
-      Spqr.spqrRecv st.spqr msg'.pqRatchet spqrMsgIdx = some (spqr', key) ∧
-      gamma interpretation S g spqr' = newPqrState ∧
-      msg'.mac = computeMac (trMsgKeys pqSalt seed).macKey st.peerIk st.myIk msg'.wire ∧
-      DY.SymEnc.symDec (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv msg'.ciphertext = some ptTerm ∧
-      gamma interpretation S g t' = body ∧ gamma interpretation S g ptTerm = pt :=
-  Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepAtPure.noRatchet_decryptWitness_of_g1_disj_at interpretation hCrypto r₀ S hS g p stateIdx ms₁ evs sent recBytes body pt rec st g_rw t₀ msg₀ m rk seed k_own newPqrState pqrKey hmp hfit hsent hrecBytes hrel hst hcanon_q hpq htry ht₀ hparse₀ hver₀ hrk₀ hMacBytes hPeerK hMyK hDecOk hrecv_spqr hDisj
+abbrev noRatchet_decryptWitness_of_g1_disj_at := @Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepAtPure.noRatchet_decryptWitness_of_g1_disj_at
 
 end Symbolic.Swarm.CREF.CliPure.TR.RecvDecStepAt

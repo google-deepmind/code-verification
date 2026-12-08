@@ -48,8 +48,8 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768DecodePure
 
 open Arm64 (leBytes16 leBytes64 leBytes128 word16OfBytesLE word32OfBytesLE word64OfBytesLE word128OfBytesLE)
-open Carbon (Dfrac Entails SepProp emp ptsTo)
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement RODataAtomLoaded roDataAtomLoaded_noRelocs)
+open AtomSep (Dfrac Entails SepProp emp ptsTo)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement RODataAtomLoaded roDataAtomLoaded_noRelocs)
 open LibsignalBinary.Generated.Crypto
   (cst8_off18Atom cst8_off20Atom cst8_off28Atom cst8_off30Atom
    libcrux_ml_kem_cst16_off3c0Atom libcrux_ml_kem_cst16_off3d0Atom
@@ -111,8 +111,8 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Defs
   ptsTo (pl.atomAddr libcrux_ml_kem_cst16_off440Atom.id) .discarded libcrux_ml_kem_cst16_off440Atom.bytes ∗
   ptsTo (pl.atomAddr libcrux_ml_kem_cst16_off450Atom.id) .discarded libcrux_ml_kem_cst16_off450Atom.bytes
 
-private theorem drop_l {A B : SepProp} : A ∗ B ⊢ B := Carbon.sepConj_elim_right A B
-private theorem drop_r {A B : SepProp} : A ∗ B ⊢ A := Carbon.sepConj_elim_left A B
+private theorem drop_l {A B : SepProp} : A ∗ B ⊢ B := AtomSep.sepConj_elim_right A B
+private theorem drop_r {A B : SepProp} : A ∗ B ⊢ A := AtomSep.sepConj_elim_left A B
 
 theorem decapsCtx_neonCode (pl : LinkPlacement) :
     Decaps768LoadedCtx pl ⊢ CodeAtomLoaded decapsulateNeonAtom pl := by
@@ -123,28 +123,28 @@ theorem decapsCtx_decodeSubCtx (pl : LinkPlacement) :
     Decaps768LoadedCtx pl ⊢ DecodeSubCtx pl := by
   unfold Decaps768LoadedCtx Decaps768RodataCtx Decaps768Rodata8Ctx Decaps768RodataMisc16Ctx DecodeSubCtx
   refine Entails.trans drop_l ?_
-  refine Entails.trans (Carbon.sepConj_mono Entails.rfl
+  refine Entails.trans (AtomSep.sepConj_mono Entails.rfl
     (Entails.trans drop_l (Entails.trans drop_l (Entails.trans drop_l drop_l)))) ?_
   have hMisc : Decaps768RodataMisc16Ctx pl ⊢
       ptsTo (pl.atomAddr libcrux_ml_kem_cst16_off3c0Atom.id) .discarded libcrux_ml_kem_cst16_off3c0Atom.bytes ∗
       ptsTo (pl.atomAddr libcrux_ml_kem_cst16_off3d0Atom.id) .discarded libcrux_ml_kem_cst16_off3d0Atom.bytes ∗
       ptsTo (pl.atomAddr libcrux_ml_kem_cst16_off3e0Atom.id) .discarded libcrux_ml_kem_cst16_off3e0Atom.bytes := by
     unfold Decaps768RodataMisc16Ctx
-    refine Carbon.sepConj_mono roDataAtomLoaded_noRelocs <|
-      Carbon.sepConj_mono roDataAtomLoaded_noRelocs <|
+    refine AtomSep.sepConj_mono roDataAtomLoaded_noRelocs <|
+      AtomSep.sepConj_mono roDataAtomLoaded_noRelocs <|
       Entails.trans drop_r roDataAtomLoaded_noRelocs
   have hR8 : Decaps768Rodata8Ctx pl ⊢
       ptsTo (pl.atomAddr cst8_off18Atom.id) .discarded cst8_off18Atom.bytes ∗
       ptsTo (pl.atomAddr cst8_off20Atom.id) .discarded cst8_off20Atom.bytes ∗
       ptsTo (pl.atomAddr cst8_off28Atom.id) .discarded cst8_off28Atom.bytes ∗
       ptsTo (pl.atomAddr cst8_off30Atom.id) .discarded cst8_off30Atom.bytes :=
-    Carbon.sepConj_mono roDataAtomLoaded_noRelocs <|
-      Carbon.sepConj_mono roDataAtomLoaded_noRelocs <|
-      Carbon.sepConj_mono roDataAtomLoaded_noRelocs roDataAtomLoaded_noRelocs
+    AtomSep.sepConj_mono roDataAtomLoaded_noRelocs <|
+      AtomSep.sepConj_mono roDataAtomLoaded_noRelocs <|
+      AtomSep.sepConj_mono roDataAtomLoaded_noRelocs roDataAtomLoaded_noRelocs
   refine Entails.trans
-    (Carbon.sepConj_mono Entails.rfl <|
-      Carbon.sepConj_mono (roDataAtomLoaded_noRelocs rfl rfl) <|
-      Carbon.sepConj_mono hR8 <|
+    (AtomSep.sepConj_mono Entails.rfl <|
+      AtomSep.sepConj_mono (roDataAtomLoaded_noRelocs rfl rfl) <|
+      AtomSep.sepConj_mono hR8 <|
       Entails.trans drop_r hMisc) ?_
   sep_perm
 
@@ -152,7 +152,7 @@ theorem decapsCtx_sampleNttSubCtx (pl : LinkPlacement) :
     Decaps768LoadedCtx pl ⊢ SampleNttSubCtx pl := by
   unfold Decaps768LoadedCtx Decaps768RodataCtx KeccakNeonDefs.KeccakNeonLoadedCtx SampleNttSubCtx
   refine Entails.trans drop_l ?_
-  refine Entails.trans (Carbon.sepConj_mono Entails.rfl
+  refine Entails.trans (AtomSep.sepConj_mono Entails.rfl
     (Entails.trans drop_l (Entails.trans drop_l drop_l))) ?_
   have hK : KeccakNeonDefs.KeccakNeonLoadedCtx pl ⊢ RODataAtomLoaded keccakRcAtom pl := by
     unfold KeccakNeonDefs.KeccakNeonLoadedCtx
@@ -165,12 +165,12 @@ theorem decapsCtx_sampleNttSubCtx (pl : LinkPlacement) :
     unfold Decaps768RodataMisc16Ctx
     refine Entails.trans (Entails.trans drop_l (Entails.trans drop_l (Entails.trans drop_l
       (Entails.trans drop_l (Entails.trans drop_l (Entails.trans drop_l drop_l)))))) ?_
-    refine Carbon.sepConj_mono roDataAtomLoaded_noRelocs <|
-      Carbon.sepConj_mono roDataAtomLoaded_noRelocs <|
+    refine AtomSep.sepConj_mono roDataAtomLoaded_noRelocs <|
+      AtomSep.sepConj_mono roDataAtomLoaded_noRelocs <|
       Entails.trans drop_r roDataAtomLoaded_noRelocs
   refine Entails.trans
-    (Carbon.sepConj_mono Entails.rfl <|
-      Carbon.sepConj_mono hK <|
+    (AtomSep.sepConj_mono Entails.rfl <|
+      AtomSep.sepConj_mono hK <|
       Entails.trans drop_l (Entails.trans drop_l (Entails.trans drop_r hMisc))) ?_
   sep_perm
 
@@ -471,7 +471,7 @@ theorem hwBarrettVec_eq {p : Poly16} (hp : p.size = 256) (idx : Fin 32)
 /-- Stage 6 (`len = 4`) `TBL` broadcast of 2 zetas from `zetasAtom.bytes` (`64 + 4 * b`). -/
 theorem hwStage6_tbl_eq (b : Nat) (hb : b < 16) :
     simdTbl16b
-      ((word32OfBytesLE (Carbon.Pure.readSlice zetasAtom.bytes (64 + 4 * b) 4) 0).zeroExtend 128)
+      ((word32OfBytesLE (AtomSep.Pure.readSlice zetasAtom.bytes (64 + 4 * b) 4) 0).zeroExtend 128)
       (word128OfBytesLE libcrux_ml_kem_cst16_off3d0Atom.bytes 0) =
       pack8x16 (fun i => if i.val < 4 then zetaTableAt (32 + 2 * b) else zetaTableAt (32 + 2 * b + 1)) := by
   have hall : ((List.range 16).all fun m =>
@@ -481,7 +481,7 @@ theorem hwStage6_tbl_eq (b : Nat) (hb : b < 16) :
         pack8x16 (fun i => if i.val < 4 then montZetaAt (32 + 2 * m) else montZetaAt (32 + 2 * m + 1))) = true := by
     decide
   have hmem := eq_of_beq (List.all_eq_true.mp hall b (List.mem_range.mpr hb))
-  have hrs : Carbon.Pure.readSlice zetasAtom.bytes (64 + 4 * b) 4 =
+  have hrs : AtomSep.Pure.readSlice zetasAtom.bytes (64 + 4 * b) 4 =
       (zetasAtom.bytes.drop (64 + 4 * b)).take 4 := rfl
   rw [hrs, hmem]
   apply ext_lane16; intro i
@@ -493,7 +493,7 @@ theorem hwStage6_tbl_eq (b : Nat) (hb : b < 16) :
 /-- Stage 7 (`len = 2`) `TBL` broadcast of 4 zetas from `zetasAtom.bytes` (`128 + 8 * b`). -/
 theorem hwStage7_tbl_eq (b : Nat) (hb : b < 16) :
     simdTbl16b
-      ((word64OfBytesLE (Carbon.Pure.readSlice zetasAtom.bytes (128 + 8 * b) 8) 0).zeroExtend 128)
+      ((word64OfBytesLE (AtomSep.Pure.readSlice zetasAtom.bytes (128 + 8 * b) 8) 0).zeroExtend 128)
       (word128OfBytesLE libcrux_ml_kem_cst16_off3e0Atom.bytes 0) =
       pack8x16 (fun i =>
         if i.val / 2 = 0 then zetaTableAt (64 + 4 * b)
@@ -511,7 +511,7 @@ theorem hwStage7_tbl_eq (b : Nat) (hb : b < 16) :
           else montZetaAt (64 + 4 * m + 3))) = true := by
     decide
   have hmem := eq_of_beq (List.all_eq_true.mp hall b (List.mem_range.mpr hb))
-  have hrs : Carbon.Pure.readSlice zetasAtom.bytes (128 + 8 * b) 8 =
+  have hrs : AtomSep.Pure.readSlice zetasAtom.bytes (128 + 8 * b) 8 =
       (zetasAtom.bytes.drop (128 + 8 * b)).take 8 := rfl
   rw [hrs, hmem]
   apply ext_lane16; intro i

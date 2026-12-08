@@ -435,18 +435,12 @@ private theorem xorByteFast_eq (x c : BitVec 8) : xorByteFast x c = x ^^^ c := b
 
 theorem byteSpecs_hmacWith_eq (F : ShaCompress) (k m : HwBytes) :
     CryptoGames.HMAC.hmacWith F k m = ByteSpecs.hmacWith F k m := by
-  unfold CryptoGames.HMAC.hmacWith ByteSpecs.hmacWith
-    CryptoGames.HMAC.sha256With ByteSpecs.sha256With
-    CryptoGames.HMAC.sha256Pad ByteSpecs.sha256Pad
-    CryptoGames.HMAC.chunks64 ByteSpecs.chunks64
-    CryptoGames.HMAC.sha256IV ByteSpecs.sha256IV
-    CryptoGames.HMAC.toBEBytes ByteSpecs.toBEBytes
   rfl
 
 theorem hmacPureFast_eq (k m : HwBytes) :
     hmacPureFast k m = hmacSha256Fast k m := by
   unfold hmacPureFast hmacSha256Fast
-  simp only [forceListBV8_eq, id_eq, ← byteSpecs_hmacWith_eq]
+  simp only [forceListBV8_eq, id_eq]
   unfold CryptoGames.HMAC.hmacWith
   simp only [sha256PureFast_eq]
   have hxor36 : (fun b => xorByteFast b 0x36#8) = (· ^^^ 0x36#8) := by

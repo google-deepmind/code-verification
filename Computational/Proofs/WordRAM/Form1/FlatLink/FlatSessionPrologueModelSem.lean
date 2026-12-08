@@ -11,8 +11,8 @@ module
 
 public import Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge -- proof-setup: allow-public-import restrictAnsPred, eqOnAnsPred appear in public signatures
 public import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModel2B -- proof-setup: allow-public-import FlatModelCtx, FlatModelMid, FlatModelSpec, flatModelStage1Raw, flatModelStage1Comp, flatModelStage2Raw, flatModelStage2Comp appear in public signatures
-public import Computational.Proofs.WordRAM.Session.PrefixChainEnvGuardCore -- proof-setup: allow-public-import HybS0, hybImpl, hybS0CapBudget, hybLiftMP_adv, hybLiftMP_coin appear in public signatures
-public import Computational.Proofs.WordRAM.Session.PrefixChainEnvGuardShim -- proof-setup: allow-public-import hybChainOfSum, hybChainOfId appear in public signatures
+public import Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat -- proof-setup: allow-public-import HybS0, hybImpl, hybS0CapBudget, hybLiftMP_adv, hybLiftMP_coin appear in public signatures
+public import Computational.Proofs.WordRAM.Form1.FlatLink.HybGuardBase
 public import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness -- proof-setup: allow-public-import AnswersFitAt appears in public signatures
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixPrologueSub
 import Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkBase
@@ -86,10 +86,10 @@ open Computational.Proofs.WordRAM.Link.TransducerCompose (simPrimAdv simPrimCoin
   shortAnsAt_sum_inl_iff shortAnsAt_sum_inr_iff)
 open Computational.Proofs.WordRAM.Link.TransducerLink2 (ramCanonQueriesAt_at_query)
 open Computational.Proofs.WordRAM.Session.SessPrimCapDeadBranch (sessPrimImpl_shortAnsAt_allCapBudget)
-open Computational.Proofs.WordRAM.Session.PrefixChainEnvGuardCore (HybS0 hybImpl hybLiftMP_adv
+open Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat (HybS0 hybImpl hybLiftMP_adv
   hybLiftMP_coin hybS0CapBudget liftMPrimToHybS0 shortAnsAt_hybAdv_inl_inl_iff
   shortAnsAt_hybCoin_inl_iff simPrimAdv_hybImpl_liftMPrimToHybS0)
-open Computational.Proofs.WordRAM.Session.PrefixChainEnvGuardShim (hybChainOfId hybChainOfSum)
+open Computational.Proofs.WordRAM.Form1.FlatLink.HybGuardBase (hybChainOfId hybChainOfSum)
 open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCore (RAMPhaseHaltsFlat
   ramRunHaltsFlat)
 open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModel (FlatModelCtx FlatModelMid

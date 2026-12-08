@@ -121,29 +121,9 @@ theorem pqxdhKeyInd1KeyShCrCachedImpl_false_commutes_cache (S : Setup) (P : Prim
   | initPrin u =>
     exact CommutesRel.liftKeyIndShCrBase_cache S P hst _ _
       (pqxdhKeyIndImpl1KeyRo_initPrin_commutes_cache S P u hst.base)
-  | genSPK u j => exact pqxdhKeyIndShCrCachedImpl_false_commutes_cache S P (.genSPK u j) hst
-  | initiateOPK u i bundle =>
-    exact pqxdhKeyIndShCrCachedImpl_false_commutes_cache S P (.initiateOPK u i bundle) hst
-  | initiateNoOPK u i bundle =>
-    exact pqxdhKeyIndShCrCachedImpl_false_commutes_cache S P (.initiateNoOPK u i bundle) hst
-  | acceptOPK k j o hdr =>
-    exact pqxdhKeyIndShCrCachedImpl_false_commutes_cache S P (.acceptOPK k j o hdr) hst
-  | acceptNoOPK k j l hdr =>
-    exact pqxdhKeyIndShCrCachedImpl_false_commutes_cache S P (.acceptNoOPK k j l hdr) hst
-  | corruptIK u => exact pqxdhKeyIndShCrCachedImpl_false_commutes_cache S P (.corruptIK u) hst
-  | genOPK u j o => exact pqxdhKeyIndShCrCachedImpl_false_commutes_cache S P (.genOPK u j o) hst
-  | testSession sid =>
-    exact pqxdhKeyIndShCrCachedImpl_false_commutes_cache S P (.testSession sid) hst
-  | revealSessionKey sid =>
-    exact pqxdhKeyIndShCrCachedImpl_false_commutes_cache S P (.revealSessionKey sid) hst
-  | roQuery secrets =>
-    exact pqxdhKeyIndShCrCachedImpl_false_commutes_cache S P (.roQuery secrets) hst
-  | revealDhSecrets =>
-    exact pqxdhKeyIndShCrCachedImpl_false_commutes_cache S P .revealDhSecrets hst
-  | registerKey sk =>
-    exact pqxdhKeyIndShCrCachedImpl_false_commutes_cache S P (.registerKey sk) hst
-  | revealSpkSk u j =>
-    exact pqxdhKeyIndShCrCachedImpl_false_commutes_cache S P (.revealSpkSk u j) hst
+  | _ =>
+    dsimp only [pqxdhKeyInd1KeyShCrCachedImpl, pqxdhKeyInd1KeyShCrImpl]
+    exact pqxdhKeyIndShCrCachedImpl_false_commutes_cache S P _ hst
 
 /-! ## Per-step `KemShCr` reduction obligations -/
 
@@ -191,24 +171,7 @@ theorem pqxdhKeyInd1KeyShCrCachedImpl_clearFalse (S : Setup) (P : Primitives)
   cases q with
   | initPrin u =>
     exact liftShCrBase_clearFalse (pqxdhKeyIndImpl1KeyRo S P (.initPrin u)) hst hClear
-  | genSPK u j => exact pqxdhKeyIndShCrCachedImpl_clearFalse S P (.genSPK u j) hst hClear
-  | initiateOPK u i bundle =>
-    exact pqxdhKeyIndShCrCachedImpl_clearFalse S P (.initiateOPK u i bundle) hst hClear
-  | initiateNoOPK u i bundle =>
-    exact pqxdhKeyIndShCrCachedImpl_clearFalse S P (.initiateNoOPK u i bundle) hst hClear
-  | acceptOPK k j o hdr =>
-    exact pqxdhKeyIndShCrCachedImpl_clearFalse S P (.acceptOPK k j o hdr) hst hClear
-  | acceptNoOPK k j l hdr =>
-    exact pqxdhKeyIndShCrCachedImpl_clearFalse S P (.acceptNoOPK k j l hdr) hst hClear
-  | corruptIK u => exact pqxdhKeyIndShCrCachedImpl_clearFalse S P (.corruptIK u) hst hClear
-  | genOPK u j o => exact pqxdhKeyIndShCrCachedImpl_clearFalse S P (.genOPK u j o) hst hClear
-  | testSession sid => exact pqxdhKeyIndShCrCachedImpl_clearFalse S P (.testSession sid) hst hClear
-  | roQuery secrets => exact pqxdhKeyIndShCrCachedImpl_clearFalse S P (.roQuery secrets) hst hClear
-  | revealDhSecrets => exact pqxdhKeyIndShCrCachedImpl_clearFalse S P .revealDhSecrets hst hClear
-  | revealSessionKey sid =>
-    exact pqxdhKeyIndShCrCachedImpl_clearFalse S P (.revealSessionKey sid) hst hClear
-  | registerKey sk => exact pqxdhKeyIndShCrCachedImpl_clearFalse S P (.registerKey sk) hst hClear
-  | revealSpkSk u j => exact pqxdhKeyIndShCrCachedImpl_clearFalse S P (.revealSpkSk u j) hst hClear
+  | _ => dsimp only [pqxdhKeyInd1KeyShCrCachedImpl]; exact pqxdhKeyIndShCrCachedImpl_clearFalse S P _ hst hClear
 
 theorem pqxdhKeyInd1KeyShCrCachedImpl_afterGen (S : Setup) (P : Primitives) (bIdx : Nat)
     (q : KeyIndQuery S) (hst : KeyIndShCrState S) (hClear : clearShCrTarget hst = hst)
@@ -223,32 +186,7 @@ theorem pqxdhKeyInd1KeyShCrCachedImpl_afterGen (S : Setup) (P : Primitives) (bId
     exact liftShCrBase_afterGen KeyIndState.spkBundles
       (pqxdhKeyIndImpl1KeyRo S P (.initPrin u)) bIdx hst
       (pqxdhKeyIndImpl1KeyRo_initPrin_preserves_spkBundles S P u hst.base) hGen
-  | genSPK u j =>
-    exact pqxdhKeyIndShCrCachedImpl_afterGen S P bIdx (.genSPK u j) hst hClear hGen
-  | initiateOPK u i bundle =>
-    exact pqxdhKeyIndShCrCachedImpl_afterGen S P bIdx (.initiateOPK u i bundle) hst hClear hGen
-  | initiateNoOPK u i bundle =>
-    exact pqxdhKeyIndShCrCachedImpl_afterGen S P bIdx (.initiateNoOPK u i bundle) hst hClear hGen
-  | acceptOPK k j o hdr =>
-    exact pqxdhKeyIndShCrCachedImpl_afterGen S P bIdx (.acceptOPK k j o hdr) hst hClear hGen
-  | acceptNoOPK k j l hdr =>
-    exact pqxdhKeyIndShCrCachedImpl_afterGen S P bIdx (.acceptNoOPK k j l hdr) hst hClear hGen
-  | corruptIK u =>
-    exact pqxdhKeyIndShCrCachedImpl_afterGen S P bIdx (.corruptIK u) hst hClear hGen
-  | genOPK u j o =>
-    exact pqxdhKeyIndShCrCachedImpl_afterGen S P bIdx (.genOPK u j o) hst hClear hGen
-  | testSession sid =>
-    exact pqxdhKeyIndShCrCachedImpl_afterGen S P bIdx (.testSession sid) hst hClear hGen
-  | roQuery secrets =>
-    exact pqxdhKeyIndShCrCachedImpl_afterGen S P bIdx (.roQuery secrets) hst hClear hGen
-  | revealDhSecrets =>
-    exact pqxdhKeyIndShCrCachedImpl_afterGen S P bIdx .revealDhSecrets hst hClear hGen
-  | revealSessionKey sid =>
-    exact pqxdhKeyIndShCrCachedImpl_afterGen S P bIdx (.revealSessionKey sid) hst hClear hGen
-  | registerKey sk =>
-    exact pqxdhKeyIndShCrCachedImpl_afterGen S P bIdx (.registerKey sk) hst hClear hGen
-  | revealSpkSk u j =>
-    exact pqxdhKeyIndShCrCachedImpl_afterGen S P bIdx (.revealSpkSk u j) hst hClear hGen
+  | _ => dsimp only [pqxdhKeyInd1KeyShCrCachedImpl]; exact pqxdhKeyIndShCrCachedImpl_afterGen S P bIdx _ hst hClear hGen
 
 theorem pqxdhKeyInd1KeyShCrCachedImpl_beforeGen (S : Setup) (P : Primitives) (bIdx : Nat)
     (q : KeyIndQuery S) (hst : KeyIndShCrState S) (hClear : clearShCrTarget hst = hst)
@@ -269,32 +207,9 @@ theorem pqxdhKeyInd1KeyShCrCachedImpl_beforeGen (S : Setup) (P : Primitives) (bI
   | initPrin u =>
     left
     exact liftShCrBase_setShCrTarget (pqxdhKeyIndImpl1KeyRo S P (.initPrin u)) hst bIdx
-  | genSPK u j =>
-    exact pqxdhKeyIndShCrCachedImpl_beforeGen S P bIdx (.genSPK u j) hst hClear hNotGen
-  | initiateOPK u i bundle =>
-    exact pqxdhKeyIndShCrCachedImpl_beforeGen S P bIdx (.initiateOPK u i bundle) hst hClear hNotGen
-  | initiateNoOPK u i bundle =>
-    exact pqxdhKeyIndShCrCachedImpl_beforeGen S P bIdx (.initiateNoOPK u i bundle) hst hClear hNotGen
-  | acceptOPK k j o hdr =>
-    exact pqxdhKeyIndShCrCachedImpl_beforeGen S P bIdx (.acceptOPK k j o hdr) hst hClear hNotGen
-  | acceptNoOPK k j l hdr =>
-    exact pqxdhKeyIndShCrCachedImpl_beforeGen S P bIdx (.acceptNoOPK k j l hdr) hst hClear hNotGen
-  | corruptIK u =>
-    exact pqxdhKeyIndShCrCachedImpl_beforeGen S P bIdx (.corruptIK u) hst hClear hNotGen
-  | genOPK u j o =>
-    exact pqxdhKeyIndShCrCachedImpl_beforeGen S P bIdx (.genOPK u j o) hst hClear hNotGen
-  | testSession sid =>
-    exact pqxdhKeyIndShCrCachedImpl_beforeGen S P bIdx (.testSession sid) hst hClear hNotGen
-  | roQuery secrets =>
-    exact pqxdhKeyIndShCrCachedImpl_beforeGen S P bIdx (.roQuery secrets) hst hClear hNotGen
-  | revealDhSecrets =>
-    exact pqxdhKeyIndShCrCachedImpl_beforeGen S P bIdx .revealDhSecrets hst hClear hNotGen
-  | revealSessionKey sid =>
-    exact pqxdhKeyIndShCrCachedImpl_beforeGen S P bIdx (.revealSessionKey sid) hst hClear hNotGen
-  | registerKey sk =>
-    exact pqxdhKeyIndShCrCachedImpl_beforeGen S P bIdx (.registerKey sk) hst hClear hNotGen
-  | revealSpkSk u j =>
-    exact pqxdhKeyIndShCrCachedImpl_beforeGen S P bIdx (.revealSpkSk u j) hst hClear hNotGen
+  | _ =>
+    dsimp only [pqxdhKeyInd1KeyShCrCachedImpl]
+    exact pqxdhKeyIndShCrCachedImpl_beforeGen S P bIdx _ hst hClear hNotGen
 
 theorem pqxdhKeyInd1KeyShCrCachedImpl_validStep (S : Setup) (P : Primitives)
     (bIdx : Nat) (pk sk : Bytes) (q : KeyIndQuery S) (hst : KeyIndShCrState S)
@@ -306,29 +221,7 @@ theorem pqxdhKeyInd1KeyShCrCachedImpl_validStep (S : Setup) (P : Primitives)
     exact liftShCrBase_validStep KeyIndState.spkBundles
       (pqxdhKeyIndImpl1KeyRo S P (.initPrin u)) bIdx pk sk hst
       (pqxdhKeyIndImpl1KeyRo_initPrin_preserves_spkBundles S P u hst.base) hV
-  | genSPK u j => exact pqxdhKeyIndShCrCachedImpl_validStep S P bIdx pk sk (.genSPK u j) hst hV
-  | initiateOPK u i bundle =>
-    exact pqxdhKeyIndShCrCachedImpl_validStep S P bIdx pk sk (.initiateOPK u i bundle) hst hV
-  | initiateNoOPK u i bundle =>
-    exact pqxdhKeyIndShCrCachedImpl_validStep S P bIdx pk sk (.initiateNoOPK u i bundle) hst hV
-  | acceptOPK k j o hdr =>
-    exact pqxdhKeyIndShCrCachedImpl_validStep S P bIdx pk sk (.acceptOPK k j o hdr) hst hV
-  | acceptNoOPK k j l hdr =>
-    exact pqxdhKeyIndShCrCachedImpl_validStep S P bIdx pk sk (.acceptNoOPK k j l hdr) hst hV
-  | corruptIK u => exact pqxdhKeyIndShCrCachedImpl_validStep S P bIdx pk sk (.corruptIK u) hst hV
-  | genOPK u j o => exact pqxdhKeyIndShCrCachedImpl_validStep S P bIdx pk sk (.genOPK u j o) hst hV
-  | testSession sid =>
-    exact pqxdhKeyIndShCrCachedImpl_validStep S P bIdx pk sk (.testSession sid) hst hV
-  | roQuery secrets =>
-    exact pqxdhKeyIndShCrCachedImpl_validStep S P bIdx pk sk (.roQuery secrets) hst hV
-  | revealDhSecrets =>
-    exact pqxdhKeyIndShCrCachedImpl_validStep S P bIdx pk sk .revealDhSecrets hst hV
-  | revealSessionKey sid =>
-    exact pqxdhKeyIndShCrCachedImpl_validStep S P bIdx pk sk (.revealSessionKey sid) hst hV
-  | registerKey skAdv =>
-    exact pqxdhKeyIndShCrCachedImpl_validStep S P bIdx pk sk (.registerKey skAdv) hst hV
-  | revealSpkSk u j =>
-    exact pqxdhKeyIndShCrCachedImpl_validStep S P bIdx pk sk (.revealSpkSk u j) hst hV
+  | _ => dsimp only [pqxdhKeyInd1KeyShCrCachedImpl]; exact pqxdhKeyIndShCrCachedImpl_validStep S P bIdx pk sk _ hst hV
 
 theorem pqxdhKeyInd1KeyShCrCachedImpl_sendStep (S : Setup) (P : Primitives)
     (q : KeyIndQuery S) (hst : KeyIndShCrState S) :
@@ -338,23 +231,7 @@ theorem pqxdhKeyInd1KeyShCrCachedImpl_sendStep (S : Setup) (P : Primitives)
         (i.sendIdx = hst.sendCount ∧ hst.sendCount < x.2.sendCount)) := by
   cases q with
   | initPrin u => exact liftShCrBase_sendStep (pqxdhKeyIndImpl1KeyRo S P (.initPrin u)) hst
-  | genSPK u j => exact pqxdhKeyIndShCrCachedImpl_sendStep S P (.genSPK u j) hst
-  | initiateOPK u i bundle =>
-    exact pqxdhKeyIndShCrCachedImpl_sendStep S P (.initiateOPK u i bundle) hst
-  | initiateNoOPK u i bundle =>
-    exact pqxdhKeyIndShCrCachedImpl_sendStep S P (.initiateNoOPK u i bundle) hst
-  | acceptOPK k j o hdr =>
-    exact pqxdhKeyIndShCrCachedImpl_sendStep S P (.acceptOPK k j o hdr) hst
-  | acceptNoOPK k j l hdr =>
-    exact pqxdhKeyIndShCrCachedImpl_sendStep S P (.acceptNoOPK k j l hdr) hst
-  | corruptIK u => exact pqxdhKeyIndShCrCachedImpl_sendStep S P (.corruptIK u) hst
-  | genOPK u j o => exact pqxdhKeyIndShCrCachedImpl_sendStep S P (.genOPK u j o) hst
-  | testSession sid => exact pqxdhKeyIndShCrCachedImpl_sendStep S P (.testSession sid) hst
-  | roQuery secrets => exact pqxdhKeyIndShCrCachedImpl_sendStep S P (.roQuery secrets) hst
-  | revealDhSecrets => exact pqxdhKeyIndShCrCachedImpl_sendStep S P .revealDhSecrets hst
-  | revealSessionKey sid => exact pqxdhKeyIndShCrCachedImpl_sendStep S P (.revealSessionKey sid) hst
-  | registerKey sk => exact pqxdhKeyIndShCrCachedImpl_sendStep S P (.registerKey sk) hst
-  | revealSpkSk u j => exact pqxdhKeyIndShCrCachedImpl_sendStep S P (.revealSpkSk u j) hst
+  | _ => dsimp only [pqxdhKeyInd1KeyShCrCachedImpl]; exact pqxdhKeyIndShCrCachedImpl_sendStep S P _ hst
 
 theorem pqxdhKeyInd1KeyShCrCachedImpl_pauseNone (S : Setup) (P : Primitives) (sIdx : Nat)
     (gq : KeyIndQuery S) (cont : (keyIndSpec S).Range gq → OracleComp (unifSpec + keyIndSpec S) Bool)
@@ -369,8 +246,7 @@ theorem pqxdhKeyInd1KeyShCrCachedImpl_pauseNone (S : Setup) (P : Primitives) (sI
     dsimp only [tryPauseKeyInd1KeyQuery] at hNone
     dsimp only [pqxdhKeyInd1KeyShCrCachedImpl, pqxdhKeyIndShCrCachedImpl]
     cases hopk : bundle.opkB?.isNone
-    · rw [hopk] at hNone
-      simp only [Bool.false_eq_true, ↓reduceIte] at hNone ⊢
+    · rw [hopk] at hNone; simp only [Bool.false_eq_true, ↓reduceIte] at hNone ⊢
       exact runShCrInitiate2_pauseNone P KeyIndState.principals
         (pqxdhKeyInd1KeyShCrCachedImpl true S P) KeyIndResponse.noneResp
         (preCheckKeyInd S P (.sendOPK u i) u bundle) (.sendOPK u i) bundle
@@ -381,36 +257,15 @@ theorem pqxdhKeyInd1KeyShCrCachedImpl_pauseNone (S : Setup) (P : Primitives) (sI
     dsimp only [tryPauseKeyInd1KeyQuery] at hNone
     dsimp only [pqxdhKeyInd1KeyShCrCachedImpl, pqxdhKeyIndShCrCachedImpl]
     cases hopk : bundle.opkB?.isSome
-    · rw [hopk] at hNone
-      simp only [Bool.false_eq_true, ↓reduceIte] at hNone ⊢
+    · rw [hopk] at hNone; simp only [Bool.false_eq_true, ↓reduceIte] at hNone ⊢
       exact runShCrInitiate2_pauseNone P KeyIndState.principals
         (pqxdhKeyInd1KeyShCrCachedImpl true S P) KeyIndResponse.noneResp
         (preCheckKeyInd S P (.sendNoOPK u i) u bundle) (.sendNoOPK u i) bundle
         (finishKeyIndBase S P (.sendNoOPK u i) bundle) sIdx cont hst hLe hNone
     · simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff]
       intro x hx; subst hx; exact hLe
-  | genSPK u j =>
-    exact pqxdhKeyIndShCrCachedImpl_pauseNone S P sIdx (.genSPK u j) cont hst hLe rfl
-  | acceptOPK k j o hdr =>
-    exact pqxdhKeyIndShCrCachedImpl_pauseNone S P sIdx (.acceptOPK k j o hdr) cont hst hLe rfl
-  | acceptNoOPK k j l hdr =>
-    exact pqxdhKeyIndShCrCachedImpl_pauseNone S P sIdx (.acceptNoOPK k j l hdr) cont hst hLe rfl
-  | corruptIK u =>
-    exact pqxdhKeyIndShCrCachedImpl_pauseNone S P sIdx (.corruptIK u) cont hst hLe rfl
-  | genOPK u j o =>
-    exact pqxdhKeyIndShCrCachedImpl_pauseNone S P sIdx (.genOPK u j o) cont hst hLe rfl
-  | testSession sid =>
-    exact pqxdhKeyIndShCrCachedImpl_pauseNone S P sIdx (.testSession sid) cont hst hLe rfl
-  | roQuery secrets =>
-    exact pqxdhKeyIndShCrCachedImpl_pauseNone S P sIdx (.roQuery secrets) cont hst hLe rfl
-  | revealDhSecrets =>
-    exact pqxdhKeyIndShCrCachedImpl_pauseNone S P sIdx .revealDhSecrets cont hst hLe rfl
-  | revealSessionKey sid =>
-    exact pqxdhKeyIndShCrCachedImpl_pauseNone S P sIdx (.revealSessionKey sid) cont hst hLe rfl
-  | registerKey sk =>
-    exact pqxdhKeyIndShCrCachedImpl_pauseNone S P sIdx (.registerKey sk) cont hst hLe rfl
-  | revealSpkSk u j =>
-    exact pqxdhKeyIndShCrCachedImpl_pauseNone S P sIdx (.revealSpkSk u j) cont hst hLe rfl
+  | _ =>
+    dsimp only [pqxdhKeyInd1KeyShCrCachedImpl]; exact pqxdhKeyIndShCrCachedImpl_pauseNone S P sIdx _ cont hst hLe rfl
 
 theorem pqxdhKeyInd1KeyShCrCachedImpl_pauseSome (S : Setup) (P : Primitives)
     (bIdx sIdx : Nat) (pk sk : Bytes)
@@ -444,13 +299,11 @@ theorem pqxdhKeyInd1KeyShCrCachedImpl_pauseSome (S : Setup) (P : Primitives)
       (if bundle.opkB?.isNone then pure .noneResp
        else runKeyIndShCrInitiate true S P (.sendOPK u i) u bundle) from rfl]
     cases hopk : bundle.opkB?.isNone
-    · rw [hopk] at hSome
-      simp only [Bool.false_eq_true, ↓reduceIte] at hSome ⊢
+    · rw [hopk] at hSome; simp only [Bool.false_eq_true, ↓reduceIte] at hSome ⊢
       exact runShCrInitiate2_pauseSome P KeyIndState.principals KeyIndState.spkBundles
         (pqxdhKeyInd1KeyShCrCachedImpl true S P) KeyIndResponse.noneResp
         (preCheckKeyInd S P (.sendOPK u i) u bundle) (.sendOPK u i) bundle
-        (finishKeyIndBase S P (.sendOPK u i) bundle)
-        bIdx sIdx pk sk cont hst paused
+        (finishKeyIndBase S P (.sendOPK u i) bundle) bIdx sIdx pk sk cont hst paused
         (fun uInfo ekASk ss kemCt out hout =>
           finishKeyIndBase_spkBundles S P (.sendOPK u i) bundle uInfo ekASk ss kemCt hst.base out hout)
         hV hSome
@@ -461,29 +314,16 @@ theorem pqxdhKeyInd1KeyShCrCachedImpl_pauseSome (S : Setup) (P : Primitives)
       (if bundle.opkB?.isSome then pure .noneResp
        else runKeyIndShCrInitiate true S P (.sendNoOPK u i) u bundle) from rfl]
     cases hopk : bundle.opkB?.isSome
-    · rw [hopk] at hSome
-      simp only [Bool.false_eq_true, ↓reduceIte] at hSome ⊢
+    · rw [hopk] at hSome; simp only [Bool.false_eq_true, ↓reduceIte] at hSome ⊢
       exact runShCrInitiate2_pauseSome P KeyIndState.principals KeyIndState.spkBundles
         (pqxdhKeyInd1KeyShCrCachedImpl true S P) KeyIndResponse.noneResp
         (preCheckKeyInd S P (.sendNoOPK u i) u bundle) (.sendNoOPK u i) bundle
-        (finishKeyIndBase S P (.sendNoOPK u i) bundle)
-        bIdx sIdx pk sk cont hst paused
+        (finishKeyIndBase S P (.sendNoOPK u i) bundle) bIdx sIdx pk sk cont hst paused
         (fun uInfo ekASk ss kemCt out hout =>
           finishKeyIndBase_spkBundles S P (.sendNoOPK u i) bundle uInfo ekASk ss kemCt hst.base out hout)
         hV hSome
     · rw [hopk] at hSome; simp at hSome
-  | genSPK u j => cases hSome
-  | acceptOPK k j o hdr => cases hSome
-  | acceptNoOPK k j l hdr => cases hSome
-  | initPrin u => cases hSome
-  | corruptIK u => cases hSome
-  | genOPK u j o => cases hSome
-  | testSession sid => cases hSome
-  | roQuery secrets => cases hSome
-  | revealDhSecrets => cases hSome
-  | revealSessionKey sid => cases hSome
-  | registerKey sk => cases hSome
-  | revealSpkSk u j => cases hSome
+  | _ => cases hSome
 
 theorem badKemShCrProbKeyInd1KeyAt_le_kemShCrProb (S : Setup) (P : Primitives)
     (idx : Nat) (A : KeyIndAdversary S) :
@@ -544,26 +384,8 @@ theorem map_base_pqxdhKeyInd1KeyShCrImpl_false (S : Setup) (P : Primitives)
       (pqxdhKeyInd1KeyShCrImpl false S P q).run hst) =
       (pqxdhKeyIndImpl1KeyRo S P q).run hst.base := by
   cases q with
-  | initPrin u =>
-    exact map_base_liftShCrBase (pqxdhKeyIndImpl1KeyRo S P (.initPrin u)) hst
-  | genSPK u j => exact map_base_pqxdhKeyIndShCrImpl_false S P (.genSPK u j) hst
-  | initiateOPK u i bundle =>
-    exact map_base_pqxdhKeyIndShCrImpl_false S P (.initiateOPK u i bundle) hst
-  | initiateNoOPK u i bundle =>
-    exact map_base_pqxdhKeyIndShCrImpl_false S P (.initiateNoOPK u i bundle) hst
-  | acceptOPK k j o hdr =>
-    exact map_base_pqxdhKeyIndShCrImpl_false S P (.acceptOPK k j o hdr) hst
-  | acceptNoOPK k j l hdr =>
-    exact map_base_pqxdhKeyIndShCrImpl_false S P (.acceptNoOPK k j l hdr) hst
-  | corruptIK u => exact map_base_pqxdhKeyIndShCrImpl_false S P (.corruptIK u) hst
-  | genOPK u j o => exact map_base_pqxdhKeyIndShCrImpl_false S P (.genOPK u j o) hst
-  | testSession sid => exact map_base_pqxdhKeyIndShCrImpl_false S P (.testSession sid) hst
-  | roQuery bytes => exact map_base_pqxdhKeyIndShCrImpl_false S P (.roQuery bytes) hst
-  | revealDhSecrets => exact map_base_pqxdhKeyIndShCrImpl_false S P .revealDhSecrets hst
-  | revealSessionKey sid =>
-    exact map_base_pqxdhKeyIndShCrImpl_false S P (.revealSessionKey sid) hst
-  | registerKey sk => exact map_base_pqxdhKeyIndShCrImpl_false S P (.registerKey sk) hst
-  | revealSpkSk u j => exact map_base_pqxdhKeyIndShCrImpl_false S P (.revealSpkSk u j) hst
+  | initPrin u => exact map_base_liftShCrBase (pqxdhKeyIndImpl1KeyRo S P (.initPrin u)) hst
+  | _ => dsimp only [pqxdhKeyInd1KeyShCrImpl, pqxdhKeyIndImpl1KeyRo]; exact map_base_pqxdhKeyIndShCrImpl_false S P _ hst
 
 theorem map_base_fullKeyInd1KeyShCrImpl_false (S : Setup) (P : Primitives)
     (q : (unifSpec + keyIndSpec S).Domain) (hst : KeyIndShCrState S) :
@@ -677,44 +499,9 @@ theorem pqxdhKeyInd1KeyShCrCachedImpl_validKeyIndEc_and_recvKemRecs (embedTarget
       Set.mem_singleton_iff] at hx
     rcases hx with ⟨z, hz, rfl⟩
     exact ⟨pqxdhKeyIndImpl1KeyRo_initPrin_validKeyIndEcC S P u hst.base hV z hz, by simp⟩
-  | genSPK u j =>
-    exact pqxdhKeyIndShCrCachedImpl_validKeyIndEc_and_recvKemRecs embedTarget S P (.genSPK u j) hst hV
-  | initiateOPK u i bundle =>
-    exact pqxdhKeyIndShCrCachedImpl_validKeyIndEc_and_recvKemRecs embedTarget S P
-      (.initiateOPK u i bundle) hst hV
-  | initiateNoOPK u i bundle =>
-    exact pqxdhKeyIndShCrCachedImpl_validKeyIndEc_and_recvKemRecs embedTarget S P
-      (.initiateNoOPK u i bundle) hst hV
-  | acceptOPK k j o hdr =>
-    exact pqxdhKeyIndShCrCachedImpl_validKeyIndEc_and_recvKemRecs embedTarget S P
-      (.acceptOPK k j o hdr) hst hV
-  | acceptNoOPK k j l hdr =>
-    exact pqxdhKeyIndShCrCachedImpl_validKeyIndEc_and_recvKemRecs embedTarget S P
-      (.acceptNoOPK k j l hdr) hst hV
-  | corruptIK u =>
-    exact pqxdhKeyIndShCrCachedImpl_validKeyIndEc_and_recvKemRecs embedTarget S P
-      (.corruptIK u) hst hV
-  | genOPK u j o =>
-    exact pqxdhKeyIndShCrCachedImpl_validKeyIndEc_and_recvKemRecs embedTarget S P
-      (.genOPK u j o) hst hV
-  | testSession sid =>
-    exact pqxdhKeyIndShCrCachedImpl_validKeyIndEc_and_recvKemRecs embedTarget S P
-      (.testSession sid) hst hV
-  | revealSessionKey sid =>
-    exact pqxdhKeyIndShCrCachedImpl_validKeyIndEc_and_recvKemRecs embedTarget S P
-      (.revealSessionKey sid) hst hV
-  | roQuery secrets =>
-    exact pqxdhKeyIndShCrCachedImpl_validKeyIndEc_and_recvKemRecs embedTarget S P
-      (.roQuery secrets) hst hV
-  | revealDhSecrets =>
-    exact pqxdhKeyIndShCrCachedImpl_validKeyIndEc_and_recvKemRecs embedTarget S P
-      .revealDhSecrets hst hV
-  | registerKey sk =>
-    exact pqxdhKeyIndShCrCachedImpl_validKeyIndEc_and_recvKemRecs embedTarget S P
-      (.registerKey sk) hst hV
-  | revealSpkSk u j =>
-    exact pqxdhKeyIndShCrCachedImpl_validKeyIndEc_and_recvKemRecs embedTarget S P
-      (.revealSpkSk u j) hst hV
+  | _ =>
+    dsimp only [pqxdhKeyInd1KeyShCrCachedImpl]
+    exact pqxdhKeyIndShCrCachedImpl_validKeyIndEc_and_recvKemRecs embedTarget S P _ hst hV
 
 theorem simulateQ_pqxdhKeyIndImpl1KeyRoPrim_initPrin (S : Setup) (P : Primitives)
     (u : Fin S.N_id) (st : KeyIndState S) :
@@ -743,30 +530,9 @@ theorem simulateQ_pqxdhKeyIndShCrPrimImpl1Key (embedTarget : Bool) (S : Setup) (
   | initPrin u =>
     exact simulateQ_liftShCrBasePrim P _ _ hst
       (simulateQ_pqxdhKeyIndImpl1KeyRoPrim_initPrin S P u hst.base)
-  | genSPK u j => exact simulateQ_pqxdhKeyIndShCrPrimImpl embedTarget S P hP (.genSPK u j) hst hV
-  | initiateOPK u i bundle =>
-    exact simulateQ_pqxdhKeyIndShCrPrimImpl embedTarget S P hP (.initiateOPK u i bundle) hst hV
-  | initiateNoOPK u i bundle =>
-    exact simulateQ_pqxdhKeyIndShCrPrimImpl embedTarget S P hP (.initiateNoOPK u i bundle) hst hV
-  | acceptOPK k j o hdr =>
-    exact simulateQ_pqxdhKeyIndShCrPrimImpl embedTarget S P hP (.acceptOPK k j o hdr) hst hV
-  | acceptNoOPK k j l hdr =>
-    exact simulateQ_pqxdhKeyIndShCrPrimImpl embedTarget S P hP (.acceptNoOPK k j l hdr) hst hV
-  | corruptIK u => exact simulateQ_pqxdhKeyIndShCrPrimImpl embedTarget S P hP (.corruptIK u) hst hV
-  | genOPK u j o =>
-    exact simulateQ_pqxdhKeyIndShCrPrimImpl embedTarget S P hP (.genOPK u j o) hst hV
-  | testSession sid =>
-    exact simulateQ_pqxdhKeyIndShCrPrimImpl embedTarget S P hP (.testSession sid) hst hV
-  | revealSessionKey sid =>
-    exact simulateQ_pqxdhKeyIndShCrPrimImpl embedTarget S P hP (.revealSessionKey sid) hst hV
-  | roQuery secrets =>
-    exact simulateQ_pqxdhKeyIndShCrPrimImpl embedTarget S P hP (.roQuery secrets) hst hV
-  | revealDhSecrets =>
-    exact simulateQ_pqxdhKeyIndShCrPrimImpl embedTarget S P hP .revealDhSecrets hst hV
-  | registerKey sk =>
-    exact simulateQ_pqxdhKeyIndShCrPrimImpl embedTarget S P hP (.registerKey sk) hst hV
-  | revealSpkSk u j =>
-    exact simulateQ_pqxdhKeyIndShCrPrimImpl embedTarget S P hP (.revealSpkSk u j) hst hV
+  | _ =>
+    dsimp only [pqxdhKeyIndShCrPrimImpl1Key, pqxdhKeyInd1KeyShCrCachedImpl]
+    exact simulateQ_pqxdhKeyIndShCrPrimImpl embedTarget S P hP _ hst hV
 
 @[expose] def PausedShCrData.toPaused1Key {S : Setup} (P : Primitives)
     (d : PausedShCrData S) : PausedShCrKem S (KeyIndState S) where

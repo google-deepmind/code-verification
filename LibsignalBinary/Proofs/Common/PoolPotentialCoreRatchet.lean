@@ -33,10 +33,10 @@ namespace LibsignalBinary.Proofs.Common.PoolPotentialCoreRatchet
 
 open Arm64 (USER_VA_LIMIT)
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Entails GName VaGranularity AbiSpec AbiCallOk
+open AtomSep (SepProp SepPersistent Entails GName VaGranularity AbiSpec AbiCallOk
   ptsToUninit sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_mono_right)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (HeapStatePred Gib2IfacePred MallocngPlacement MallocngDepsIfaceAt
   MallocngBlock MallocngHeapPAt MallocngCodeRodataCtx mkMallocngIfaceGib2 maxHeapPhysInit
@@ -1233,6 +1233,7 @@ theorem malloc_ratchet_seed32_sym_ok {onExit : ProcessOutcome → Prop} {pl : Li
       ratchetPoolPred_seed32_open gid0 (paFloor + pa) (saFloor + sa) remSeeds hr1 hr64 hinv hP hstep)
     (fun _ _ _ _ _ r _ _ hge _ ⟨_, hr64⟩ _ _ _ _ => by unfold MMAP_THRESHOLD at hge; omega)
     (hmeta_guard := fun _ _ _ _ _ _ _ _ _ _ => trivial)
+    (hva_guard := by intros; trivial)
   refine AbiCallOk.conseq
     (spec := mallocOpenPoolStepSpecAt .gib2 (fun req => 1 ≤ req ∧ req ≤ 64)
       (MallocngHeapPAt .gib2 (RatchetPoolPred gid0 (paFloor + pa) (saFloor + sa) (remSeeds + 1)) γ pl 0 0)

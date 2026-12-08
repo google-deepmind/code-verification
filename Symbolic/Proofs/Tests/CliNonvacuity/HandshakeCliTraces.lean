@@ -28,6 +28,9 @@ set_option autoImplicit false
 
 namespace Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCliTraces
 
+open DY.Libsignal.Composed.Refinement (pubBytes)
+open DY.Libsignal.Composed.Refinement.ProtocolSetup (ikBSecBytes)
+
 set_option maxRecDepth 200000
 
 open DY.Libsignal (HwBytes)
@@ -90,49 +93,41 @@ open Symbolic.Swarm.TRREF.SpqrSemOf (bytesToVec)
 @[expose] def ev1 (withOpk : Bool) : RunEvent := runEventOf (call1 withOpk) (some (0, wire0 withOpk))
 @[expose] def ev2 (withOpk : Bool) : RunEvent := runEventOf (call2 withOpk) (some (0, pt0))
 
-@[expose] def evsOf (withOpk : Bool) : List CliEvent :=
-  [.run (ev0 withOpk), .run (ev1 withOpk), .run (ev2 withOpk)]
+@[expose] def evsOf (withOpk : Bool) : List CliEvent := [.run (ev0 withOpk), .run (ev1 withOpk), .run (ev2 withOpk)]
 
 theorem call0_runInput (withOpk : Bool) :
     runInput (call0 withOpk) = bundleBlob (publicBundleOf (bE_cli withOpk)) := by
   cases withOpk <;> decide +kernel
 
-private theorem tapeInit_toList (withOpk : Bool) :
-    (tapeInit withOpk).toList = tapeInitBytes withOpk := by
+private theorem tapeInit_toList (withOpk : Bool) : (tapeInit withOpk).toList = tapeInitBytes withOpk := by
   unfold tapeInit
   cases withOpk
   · exact bytesToVec_toList_of_len (n := initiateTapeLen) (bs := tapeInitBytes false) (by decide)
   · exact bytesToVec_toList_of_len (n := initiateTapeLen) (bs := tapeInitBytes true) (by decide)
 
-private theorem mkRecords_secretBytes_eq (withOpk : Bool) (k : Nat) :
-    secretBytes (mkRecords withOpk) k =
+private theorem mkRecords_secretBytes_eq (withOpk : Bool) (k : Nat) : secretBytes (mkRecords withOpk) k =
       ((([(0, 32), (5, 32), (10, 32), (11, 64), (16, 64), (17, 64)] ++
         if (mkRecords withOpk).withOpk then [(22, 32)] else [])[k]?).map fun p =>
           (mkRecords withOpk).fresh p.1 p.2).getD [] := by
   unfold secretBytes
   rw [Symbolic.Swarm.CREF.b1_setupRandomsAt_eq (mkRecords withOpk) (mkRecords_wf withOpk).1]
 
-private theorem mkRecords_sec0 (withOpk : Bool) :
-    secretBytes (mkRecords withOpk) 0 = List.replicate 32 1#8 := by
+private theorem mkRecords_sec0 (withOpk : Bool) : secretBytes (mkRecords withOpk) 0 = List.replicate 32 1#8 := by
   rw [mkRecords_secretBytes_eq]; cases withOpk <;> rfl
 
-private theorem mkRecords_sec1 (withOpk : Bool) :
-    secretBytes (mkRecords withOpk) 1 = List.replicate 32 9#8 := by
+private theorem mkRecords_sec1 (withOpk : Bool) : secretBytes (mkRecords withOpk) 1 = List.replicate 32 9#8 := by
   rw [mkRecords_secretBytes_eq]; cases withOpk <;> rfl
 
-private theorem mkRecords_sec2 (withOpk : Bool) :
-    secretBytes (mkRecords withOpk) 2 = List.replicate 32 11#8 := by
+private theorem mkRecords_sec2 (withOpk : Bool) : secretBytes (mkRecords withOpk) 2 = List.replicate 32 11#8 := by
   rw [mkRecords_secretBytes_eq]; cases withOpk <;> rfl
 
-private theorem mkRecords_sec6 :
-    secretBytes (mkRecords true) 6 = List.replicate 32 23#8 := by
+private theorem mkRecords_sec6 : secretBytes (mkRecords true) 6 = List.replicate 32 23#8 := by
   rw [mkRecords_secretBytes_eq]; rfl
 
 theorem honestBundleDir_bE_cli (withOpk : Bool) :
     HonestBundleDir myInterp (mkRecords withOpk) (publicBundleOf (bE_cli withOpk)) := by
   refine ⟨(bundleTyped_iff_exists_bundleE _).mpr ⟨bE_cli withOpk, rfl⟩, fun _ => ?_⟩
-  dsimp only [DY.Libsignal.Composed.Refinement.ProtocolSetup.spkSecBytes,
-    DY.Libsignal.Composed.Refinement.ProtocolSetup.ikBSecBytes,
+  dsimp only [DY.Libsignal.Composed.Refinement.ProtocolSetup.spkSecBytes, ikBSecBytes,
     DY.Libsignal.Composed.Refinement.ProtocolSetup.spkSigTerm,
     DY.Libsignal.Composed.Refinement.ProtocolSetup.pqpkPubTerm,
     DY.Libsignal.Composed.Refinement.ProtocolSetup.pqpkSigTerm]
@@ -166,37 +161,32 @@ theorem commonFiles_alice_eq_encodeDir (withOpk : Bool) :
     commonFiles myInterp (mkRecords withOpk) "alice" =
       encodeDir myParams (stA0_cli withOpk) := by
   have ha : ("alice" : String) = (mkRecords withOpk).alice := by cases withOpk <;> rfl
-  unfold commonFiles DY.Libsignal.Composed.Refinement.Cli.idSecret
-    DY.Libsignal.Composed.Refinement.Cli.peerIdSecret
+  unfold commonFiles DY.Libsignal.Composed.Refinement.Cli.idSecret DY.Libsignal.Composed.Refinement.Cli.peerIdSecret
     DY.Libsignal.Composed.Refinement.ProtocolSetup.ikASecBytes
-    DY.Libsignal.Composed.Refinement.ProtocolSetup.ikBSecBytes
+    ikBSecBytes
   simp only [ha, ↓reduceIte, mkRecords_sec0, mkRecords_sec1]
   cases withOpk <;> decide +kernel
 
 private def commonFilesBobClosed (withOpk : Bool) : List (String × HwBytes) :=
-  [(CryptoVerification.SignalSession.addressFile,
-      DY.Libsignal.Composed.Refinement.Cli.textBytes
+  [(CryptoVerification.SignalSession.addressFile, DY.Libsignal.Composed.Refinement.Cli.textBytes
         (DY.Libsignal.Composed.Refinement.Cli.addrOf (mkRecords withOpk) "bob").text),
    (CryptoVerification.SignalSession.identityKeyPairFile,
      CryptoVerification.RecordCodecs.IdentityKeyPairStructure.encode
-       ⟨ecKey (DY.Libsignal.Composed.Refinement.pubBytes myInterp (List.replicate 32 9#8)),
-        List.replicate 32 9#8⟩),
-   (CryptoVerification.SignalSession.registrationIdFile,
-     CryptoVerification.SignalSession.le32
+       ⟨ecKey (pubBytes myInterp (List.replicate 32 9#8)), List.replicate 32 9#8⟩),
+   (CryptoVerification.SignalSession.registrationIdFile, CryptoVerification.SignalSession.le32
        (DY.Libsignal.Composed.Refinement.Cli.regIdOf (mkRecords withOpk) "bob")),
    (CryptoVerification.SignalSession.identityFile
       (DY.Libsignal.Composed.Refinement.Cli.peerNameOf (mkRecords withOpk) "bob"),
-     ecKey (DY.Libsignal.Composed.Refinement.pubBytes myInterp (List.replicate 32 1#8)))]
+     ecKey (pubBytes myInterp (List.replicate 32 1#8)))]
 
 private theorem commonFiles_bob_eq_closed (withOpk : Bool) :
     commonFiles myInterp (mkRecords withOpk) "bob" = commonFilesBobClosed withOpk := by
   have hne : ("bob" : String) ≠ (mkRecords withOpk).alice := by
     cases withOpk <;> (show "bob" ≠ "alice"; decide)
-  unfold commonFiles commonFilesBobClosed
-    DY.Libsignal.Composed.Refinement.Cli.idSecret
+  unfold commonFiles commonFilesBobClosed DY.Libsignal.Composed.Refinement.Cli.idSecret
     DY.Libsignal.Composed.Refinement.Cli.peerIdSecret
     DY.Libsignal.Composed.Refinement.ProtocolSetup.ikASecBytes
-    DY.Libsignal.Composed.Refinement.ProtocolSetup.ikBSecBytes
+    ikBSecBytes
   simp only [hne, ↓reduceIte, mkRecords_sec0, mkRecords_sec1]
 
 theorem initDirs_alice_eq (withOpk : Bool) :
@@ -213,37 +203,32 @@ theorem initDirs_bob_eq (withOpk : Bool) :
     cases withOpk <;> (show "bob" ≠ "alice"; decide)
   have hb : (("bob" : String) = (mkRecords withOpk).bob) = True :=
     eq_true (by cases withOpk <;> rfl)
-  unfold initDirs bobPreKeyFiles
-    DY.Libsignal.Composed.Refinement.ProtocolSetup.spkSecBytes
+  unfold initDirs bobPreKeyFiles DY.Libsignal.Composed.Refinement.ProtocolSetup.spkSecBytes
     DY.Libsignal.Composed.Refinement.ProtocolSetup.spkSigTerm
     DY.Libsignal.Composed.Refinement.ProtocolSetup.pqpkPubTerm
     DY.Libsignal.Composed.Refinement.ProtocolSetup.pqpkSigTerm
     DY.Libsignal.Composed.Refinement.ProtocolSetup.opkSecBytes
   simp only [hne, hb, ↓reduceIte]
-  rw [commonFiles_bob_eq_closed, mkRecords_sec2,
-      mkRecords_opaque5, mkRecords_opaqueBytes_6, mkRecords_opaque7]
+  rw [commonFiles_bob_eq_closed, mkRecords_sec2, mkRecords_opaque5, mkRecords_opaqueBytes_6, mkRecords_opaque7]
   cases withOpk
   · simp only [show (mkRecords false).withOpk = false from rfl, Bool.false_eq_true, ↓reduceIte]
     congr 1
   · rw [mkRecords_sec6]
     let l1 := commonFilesBobClosed true ++
       ([("signed-pre-keys/" ++ toString (mkRecords true).spkId.toNat,
-          CryptoVerification.RecordCodecs.SignedPreKeyRecordStructure.encode
-            ⟨(mkRecords true).spkId,
-             ecKey (DY.Libsignal.Composed.Refinement.pubBytes myInterp (List.replicate 32 11#8)),
+          CryptoVerification.RecordCodecs.SignedPreKeyRecordStructure.encode ⟨(mkRecords true).spkId,
+             ecKey (pubBytes myInterp (List.replicate 32 11#8)),
              List.replicate 32 11#8, mySigBytes, 0⟩),
         ("last-resort-kyber-pre-keys/" ++ toString (mkRecords true).kpkId.toNat,
-          CryptoVerification.RecordCodecs.SignedPreKeyRecordStructure.encode
-            ⟨(mkRecords true).kpkId,
+          CryptoVerification.RecordCodecs.SignedPreKeyRecordStructure.encode ⟨(mkRecords true).kpkId,
              DY.Libsignal.Composed.Refinement.kyberKey Witness.myKyberPubBytes,
              DY.Libsignal.Composed.Refinement.kyberKey ((mkRecords true).kyberSecB.drop 1),
              mySigBytes, 0⟩),
         ("last-resort-kyber-pre-keys/" ++ toString (mkRecords true).kpkId.toNat ++ ".base-keys", [])] ++
        if (mkRecords true).withOpk then
          [("one-time-pre-keys/" ++ toString (mkRecords true).opkId.toNat,
-            CryptoVerification.RecordCodecs.PreKeyRecordStructure.encode
-              ⟨(mkRecords true).opkId,
-               ecKey (DY.Libsignal.Composed.Refinement.pubBytes myInterp (List.replicate 32 23#8)),
+            CryptoVerification.RecordCodecs.PreKeyRecordStructure.encode ⟨(mkRecords true).opkId,
+               ecKey (pubBytes myInterp (List.replicate 32 23#8)),
                List.replicate 32 23#8⟩)]
        else [])
     let l2 := encodeDir myParams (stB0_cli true)
@@ -282,21 +267,18 @@ private theorem scrub_after_init_eq (withOpk : Bool) :
     cases withOpk <;> simp [base0, ext0, call0, CliCall.extra, List.append_assoc]
   rw [hfiles]
   have hb0 := encodeDir_stA0_cliFilePath withOpk
-  have he0 : ∀ x ∈ ext0, CliFilePath x.1 :=
-    extra_cliFilePath (call0 withOpk) (bundleFiles_cliFilePath _)
+  have he0 : ∀ x ∈ ext0, CliFilePath x.1 := extra_cliFilePath (call0 withOpk) (bundleFiles_cliFilePath _)
   have hn1 := encodeDir_stA1_cliFilePath withOpk
   have hall0 : ∀ x ∈ base0 ++ ext0, CliFilePath x.1 := fun x hx =>
     (List.mem_append.mp hx).elim (hb0 x) (he0 x)
   have hcoins : normalizePath coinsFile = [coinsFile] := by decide
-  have hno1 : ∀ x ∈ next1, normalizePath x.1 ≠ [coinsFile] ∧
-      (normalizePath x.1).head? ≠ some bundleDir := by
+  have hno1 : ∀ x ∈ next1, normalizePath x.1 ≠ [coinsFile] ∧ (normalizePath x.1).head? ≠ some bundleDir := by
     intro x hx
     have hall : (next1.all fun x =>
         decide (normalizePath x.1 ≠ [coinsFile] ∧ (normalizePath x.1).head? ≠ some bundleDir)) = true := by
       cases withOpk <;> decide +kernel
     exact of_decide_eq_true (List.all_eq_true.mp hall x hx)
-  have honly0 : ∀ x ∈ ext0, normalizePath x.1 = [coinsFile] ∨
-      (normalizePath x.1).head? = some bundleDir := by
+  have honly0 : ∀ x ∈ ext0, normalizePath x.1 = [coinsFile] ∨ (normalizePath x.1).head? = some bundleDir := by
     intro x hx
     have hall : (ext0.all fun x =>
         decide (normalizePath x.1 = [coinsFile] ∨ (normalizePath x.1).head? = some bundleDir)) = true := by
@@ -312,8 +294,7 @@ private theorem scrub_after_init_eq (withOpk : Bool) :
       · let ks := next1.map fun x => normalizePath x.1
         by_cases hmem : normalizePath p ∈ ks
         · have hall : (ks.all fun fp =>
-              (cliEvalAt fp none next1).or (cliEvalAt fp none base0) ==
-                cliEvalAt fp none next1) = true := by
+              (cliEvalAt fp none next1).or (cliEvalAt fp none base0) == cliEvalAt fp none next1) = true := by
             cases withOpk <;> decide +kernel
           exact eq_of_beq (List.all_eq_true.mp hall _ hmem)
         · have hb_sub : ∀ x ∈ base0, normalizePath x.1 ∈ ks := by
@@ -393,8 +374,7 @@ private theorem parsePreKeyWire_wire0_msg_len (withOpk : Bool) :
 private theorem msg_len_le_preKeyWire (preKeyId : Option (BitVec 32)) (spkId kpkId regId : BitVec 32)
     (ik ek ct msg : HwBytes) :
     msg.length ≤ (preKeyWire preKeyId spkId kpkId regId ik ek ct msg).length := by
-  unfold preKeyWire
-    DY.Libsignal.PQXDH.Refinement.PreKeyProto.encode
+  unfold preKeyWire DY.Libsignal.PQXDH.Refinement.PreKeyProto.encode
     CryptoVerification.LibsignalProtoCodec.encodeBytesField
   simp only [List.length_cons, List.length_append]
   omega
@@ -421,8 +401,7 @@ theorem cliTraces_handshake (withOpk : Bool) (X : UnreachedPqxdhPrimitives) (run
       rw [tapeInit_toList]
       cases withOpk <;> rfl
     rw [hpeq]
-    exact inputsFor_of_cliFilePaths (call0 withOpk) _
-      (encodeDir_stA0_cliFilePath withOpk) (bundleFiles_cliFilePath _)
+    exact inputsFor_of_cliFilePaths (call0 withOpk) _ (encodeDir_stA0_cliFilePath withOpk) (bundleFiles_cliFilePath _)
       (fun f hf => ((wfPq_stA0 withOpk).2.1 f hf).1)
       (fun x hx => ((honestBundleDir_to_flat_and_honest (honestBundleDir_bE_cli withOpk)).1 x hx).2)
       (by cases withOpk <;> decide +kernel)
@@ -472,8 +451,7 @@ theorem cliTraces_handshake (withOpk : Bool) (X : UnreachedPqxdhPrimitives) (run
           stdin := (call1 withOpk).stdin } := by
       cases withOpk <;> rfl
     rw [hpeq]
-    exact inputsFor_of_cliFilePaths (call1 withOpk) _
-      (encodeDir_stA1_cliFilePath withOpk) (fun _ h => nomatch h)
+    exact inputsFor_of_cliFilePaths (call1 withOpk) _ (encodeDir_stA1_cliFilePath withOpk) (fun _ h => nomatch h)
       (fun f hf => ((wfPq_stA1 withOpk).2.1 f hf).1) (fun _ h => nomatch h) (by cases withOpk <;> decide +kernel)
   have ht1_sent : t1.sent = [] := by
     dsimp only [t1, CliTurn.after, t0, CliTurn.init, call0]
@@ -488,8 +466,7 @@ theorem cliTraces_handshake (withOpk : Bool) (X : UnreachedPqxdhPrimitives) (run
     rw [ht1_alice]
     exact filesBounded_of_cliFilePaths (encodeDir_stA1_cliFilePath withOpk)
       (fun f hf => ((wfPq_stA1 withOpk).2.1 f hf).1)
-  have hrun1 : runFnToRelation run inp1
-      (some (.exited 0 (wire0 withOpk)
+  have hrun1 : runFnToRelation run inp1 (some (.exited 0 (wire0 withOpk)
         (filesOf (inp1.files ++ encodeDir myParams (stA2_cli withOpk))))) := by
     unfold runFnToRelation
     rw [(hSpec (stA1_cli withOpk) (wfPq_stA1 withOpk)).2.1 pt0 cSend0Vec (by decide)]
@@ -525,8 +502,7 @@ theorem cliTraces_handshake (withOpk : Bool) (X : UnreachedPqxdhPrimitives) (run
       rw [keyToBytes32_rcVal]
       cases withOpk <;> rfl
     rw [hpeq]
-    exact inputsFor_of_cliFilePaths (call2 withOpk) _
-      (encodeDir_stB0_cliFilePath withOpk) (fun _ h => nomatch h)
+    exact inputsFor_of_cliFilePaths (call2 withOpk) _ (encodeDir_stB0_cliFilePath withOpk) (fun _ h => nomatch h)
       (fun f hf => ((wfPq_stB0 withOpk).2.1 f hf).1) (fun _ h => nomatch h) (by cases withOpk <;> decide +kernel)
   have hval2 : ValidCall myInterp r t2 (call2 withOpk) := by
     have hsb2 : StdinBounded (call2 withOpk) := by
@@ -561,12 +537,10 @@ theorem cliTraces_handshake (withOpk : Bool) (X : UnreachedPqxdhPrimitives) (run
         rfl
       rw [hsent, hsb]
       exact List.mem_singleton_self _
-  have hrun2 : runFnToRelation run inp2
-      (some (.exited 0 pt0
+  have hrun2 : runFnToRelation run inp2 (some (.exited 0 pt0
         (filesOf (inp2.files ++ encodeDir myParams (stB1_cli withOpk))))) := by
     unfold runFnToRelation
-    have hmatch : ∀ x g, (stB0_cli withOpk).session = some (x, g) →
-        PqSessionMatches x g (pkMsg0 withOpk) := by
+    have hmatch : ∀ x g, (stB0_cli withOpk).session = some (x, g) → PqSessionMatches x g (pkMsg0 withOpk) := by
       intro _ _ hs; cases withOpk <;> cases hs
     have hspec2 := (hSpec (stB0_cli withOpk) (wfPq_stB0 withOpk)).2.2.2.1
       (pkMsg0 withOpk) (rcVal withOpk) (by cases withOpk <;> decide +kernel) hmatch

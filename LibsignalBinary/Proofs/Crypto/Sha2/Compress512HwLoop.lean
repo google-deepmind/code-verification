@@ -34,8 +34,8 @@ namespace LibsignalBinary.Proofs.Crypto.Sha2.Compress512HwLoop
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp Dfrac MachineRegs Reaches regsOwn ptsTo)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (SepProp Dfrac MachineRegs Reaches regsOwn ptsTo)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom
   lanon_8c1b4bbc9369cabc944e4a236d43daeb_0Atom
@@ -116,7 +116,7 @@ private theorem aarch64_sha3_inner_half1 {onExit : ProcessOutcome → Prop} {pl 
         (pl.atomAddr rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom.id + 0x26c#64)
         (CodeAtomLoaded rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom pl ∗
          regsOwn { rb with
-           x10 := x10Val + 1#64, x11 := kPtr + 112#64, pstate := Carbon.addPState x10Val 1#64,
+           x10 := x10Val + 1#64, x11 := kPtr + 112#64, pstate := AtomSep.addPState x10Val 1#64,
            simd := { rb.simd with
              v8 := ef3, v9 := v9m, v10 := v10m, v11 := gh3, v12 := v12m, v13 := v13m,
              v20 := s0, v21 := s1, v22 := s2, v23 := s3, v24 := s4,
@@ -228,7 +228,7 @@ theorem aarch64_sha3_inner_body {onExit : ProcessOutcome → Prop} {pl : LinkPla
         (CodeAtomLoaded rNvNtNtCsdxtPBhYKizk_4sha26sha51212aarch64_sha38compressAtom pl ∗
          regsOwn { rb with
            x10 := x10Val + 1#64, x11 := kPtr + 240#64,
-           pstate := Carbon.addPState x10Val 1#64,
+           pstate := AtomSep.addPState x10Val 1#64,
            simd := setSha512WorkSimd
              { rb.simd with v8 := v8', v9 := v9', v10 := v10', v11 := v11', v12 := v12', v13 := v13' }
              out.1.1 out.1.2.1 out.1.2.2.1 out.1.2.2.2 out.2 } ∗
@@ -253,7 +253,7 @@ theorem aarch64_sha3_inner_body {onExit : ProcessOutcome → Prop} {pl : LinkPla
          (Arm64.leBytes128 (sha512KPair (8 * (iter + 1) + 6)) ++
           Arm64.leBytes128 (sha512KPair (8 * (iter + 1) + 7))) ∗ R) post ?_)
   intro v9m v10m v12m v13m v30m; dsimp only []
-  let rbMid : MachineRegs := { rb with x10 := x10Val + 1#64, pstate := Carbon.addPState x10Val 1#64 }
+  let rbMid : MachineRegs := { rb with x10 := x10Val + 1#64, pstate := AtomSep.addPState x10Val 1#64 }
   have h2 := @aarch64_sha3_inner_half2 onExit pl iter kPtr ab3 cd3 ef3 gh3
     s0 s1 s2 s3 s4 s[5] s[6] s[7] v9m v10m v12m v13m v30m rbMid
     (ptsTo kPtr .discarded
@@ -287,7 +287,7 @@ theorem aarch64_sha3_inner_4iters {onExit : ProcessOutcome → Prop} {pl : LinkP
          regsOwn { rb with
            x10 := 0#64,
            x11 := pl.atomAddr lanon_8c1b4bbc9369cabc944e4a236d43daeb_0Atom.id + 752#64,
-           pstate := Carbon.addPState 0xffffffffffffffff#64 1#64,
+           pstate := AtomSep.addPState 0xffffffffffffffff#64 1#64,
            simd := setSha512WorkSimd
              { rb.simd with v8 := v8', v9 := v9', v10 := v10', v11 := v11', v12 := v12', v13 := v13' }
              st4.1.1 st4.1.2.1 st4.1.2.2.1 st4.1.2.2.2 st4.2 } ∗
@@ -305,14 +305,14 @@ theorem aarch64_sha3_inner_4iters {onExit : ProcessOutcome → Prop} {pl : LinkP
   let base := pl.atomAddr lanon_8c1b4bbc9369cabc944e4a236d43daeb_0Atom.id
   refine Reaches.mono_pre
     (by dsimp only [Sha512AllIterK]; rw [show base + 240#64 = (base + 128#64) + 112#64 by
-          simp only [Carbon.atomAddr_add_off_add]]; sep_perm)
+          simp only [AtomSep.atomAddr_add_off_add]]; sep_perm)
     (aarch64_sha3_inner_body 0 (base + 128#64) 0xfffffffffffffffc#64 ab8 cd8 ef8 gh8 sInit rb
       (Sha512IterKAt (base + 256#64) 1 ∗ Sha512IterKAt (base + 384#64) 2 ∗
        Sha512IterKAt (base + 512#64) 3 ∗ R) post ?_)
   intro v8_0 v9_0 v10_0 v11_0 v12_0 v13_0; dsimp only [setSha512WorkSimd]; sym_branch
   let st1 := armv8Sha512InnerIter 0 ((ab8, cd8, ef8, gh8), sInit)
   let rb1 : MachineRegs := { rb with
-    pstate := Carbon.addPState 0xfffffffffffffffc#64 1#64,
+    pstate := AtomSep.addPState 0xfffffffffffffffc#64 1#64,
     simd := { rb.simd with v8 := v8_0, v9 := v9_0, v10 := v10_0, v11 := v11_0, v12 := v12_0, v13 := v13_0 } }
   have hi1 := @aarch64_sha3_inner_body onExit pl 1 (base + 256#64) 0xfffffffffffffffd#64
     st1.1.1 st1.1.2.1 st1.1.2.2.1 st1.1.2.2.2 st1.2 rb1
@@ -322,11 +322,11 @@ theorem aarch64_sha3_inner_4iters {onExit : ProcessOutcome → Prop} {pl : LinkP
   refine Reaches.mono_pre
     (by rw [show (0xfffffffffffffffc#64 + 1#64 : BitVec 64) = 0xfffffffffffffffd#64 from rfl,
             show (base + 128#64) + 240#64 = (base + 256#64) + 112#64 by
-              simp only [Carbon.atomAddr_add_off_add]]; sep_perm) (hi1 ?_)
+              simp only [AtomSep.atomAddr_add_off_add]]; sep_perm) (hi1 ?_)
   intro v8_1 v9_1 v10_1 v11_1 v12_1 v13_1; sym_branch
   let st2 := armv8Sha512InnerIter 1 st1
   let rb2 : MachineRegs := { rb with
-    pstate := Carbon.addPState 0xfffffffffffffffd#64 1#64,
+    pstate := AtomSep.addPState 0xfffffffffffffffd#64 1#64,
     simd := { rb.simd with v8 := v8_1, v9 := v9_1, v10 := v10_1, v11 := v11_1, v12 := v12_1, v13 := v13_1 } }
   have hi2 := @aarch64_sha3_inner_body onExit pl 2 (base + 384#64) 0xfffffffffffffffe#64
     st2.1.1 st2.1.2.1 st2.1.2.2.1 st2.1.2.2.2 st2.2 rb2
@@ -336,11 +336,11 @@ theorem aarch64_sha3_inner_4iters {onExit : ProcessOutcome → Prop} {pl : LinkP
   refine Reaches.mono_pre
     (by rw [show (0xfffffffffffffffd#64 + 1#64 : BitVec 64) = 0xfffffffffffffffe#64 from rfl,
             show (base + 256#64) + 240#64 = (base + 384#64) + 112#64 by
-              simp only [Carbon.atomAddr_add_off_add]]; sep_perm) (hi2 ?_)
+              simp only [AtomSep.atomAddr_add_off_add]]; sep_perm) (hi2 ?_)
   intro v8_2 v9_2 v10_2 v11_2 v12_2 v13_2; sym_branch
   let st3 := armv8Sha512InnerIter 2 st2
   let rb3 : MachineRegs := { rb with
-    pstate := Carbon.addPState 0xfffffffffffffffe#64 1#64,
+    pstate := AtomSep.addPState 0xfffffffffffffffe#64 1#64,
     simd := { rb.simd with v8 := v8_2, v9 := v9_2, v10 := v10_2, v11 := v11_2, v12 := v12_2, v13 := v13_2 } }
   have hi3 := @aarch64_sha3_inner_body onExit pl 3 (base + 512#64) 0xffffffffffffffff#64
     st3.1.1 st3.1.2.1 st3.1.2.2.1 st3.1.2.2.2 st3.2 rb3
@@ -350,12 +350,12 @@ theorem aarch64_sha3_inner_4iters {onExit : ProcessOutcome → Prop} {pl : LinkP
   refine Reaches.mono_pre
     (by rw [show (0xfffffffffffffffe#64 + 1#64 : BitVec 64) = 0xffffffffffffffff#64 from rfl,
             show (base + 384#64) + 240#64 = (base + 512#64) + 112#64 by
-              simp only [Carbon.atomAddr_add_off_add]]; sep_perm) (hi3 ?_)
+              simp only [AtomSep.atomAddr_add_off_add]]; sep_perm) (hi3 ?_)
   intro v8_3 v9_3 v10_3 v11_3 v12_3 v13_3; sym_branch
   have hk := hcont v8_3 v9_3 v10_3 v11_3 v12_3 v13_3
   dsimp only [Sha512AllIterK, setSha512WorkSimd] at hk ⊢
   rw [show (0xffffffffffffffff#64 + 1#64 : BitVec 64) = 0#64 from rfl,
-      show (base + 512#64) + 240#64 = base + 752#64 by simp only [Carbon.atomAddr_add_off_add]]
+      show (base + 512#64) + 240#64 = base + 752#64 by simp only [AtomSep.atomAddr_add_off_add]]
   exact Reaches.mono_pre (by sep_perm) hk
 
 /-! ## 2. Initial 16-Round Block (`0x64 .. 0x1ac`) Split at `0x12c` -/

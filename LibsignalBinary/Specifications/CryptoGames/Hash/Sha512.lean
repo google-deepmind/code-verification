@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Mathlib.Data.Vector.Defs
+public import LibsignalBinary.Specifications.Sha256
 
 /-!
 # FIPS 180-4 SHA-512 Block-Compression Specification
@@ -114,5 +115,18 @@ def sha512CompressBlock (st : List (BitVec 64)) (block : List (BitVec 8)) : List
 def sha512CompressState (st : List.Vector (BitVec 64) 8)
     (block : List (BitVec 8)) : List.Vector (BitVec 64) 8 :=
   ⟨sha512CompressBlock st.toList block, by simp [sha512CompressBlock]⟩
+
+/-- The `k`-th big-endian `w`-bit word of `bs` (bytes `k·(w/8) .. (k+1)·(w/8) − 1`, missing bytes
+zero). -/
+def beWord (w : Nat) (bs : List (BitVec 8)) (k : Nat) : BitVec w :=
+  ((bs.drop (k * (w / 8))).take (w / 8)).foldl (fun acc b => (acc <<< 8) ||| b.zeroExtend w) 0
+
+/-- A 64-byte SHA-512 chaining state as eight 64-bit big-endian words. -/
+def sha512StateOf (bs : List UInt8) : List.Vector (BitVec 64) 8 :=
+  List.Vector.ofFn fun i : Fin 8 => beWord 64 (bs.map UInt8.toBitVec) i.val
+
+/-- A SHA-512 chaining state as its 64 big-endian bytes. -/
+def sha512StateBytesBE (h : List.Vector (BitVec 64) 8) : List UInt8 :=
+  (h.toList.flatMap (ByteSpecs.toBEBytes 8)).map UInt8.ofBitVec
 
 end CryptoGames.SHA512

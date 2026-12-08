@@ -31,7 +31,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.KdfPure
 
 open Arm64
-open Carbon (AbiSpec SepProp Dfrac ptsTo)
+open AtomSep (AbiSpec SepProp Dfrac ptsTo)
 open CryptoGames.HMAC (ShaState sha256IV toBEBytes sha256Pad chunks64 sha256With hmacWith)
 open CryptoGames.HKDF (hkdfBlocks hkdfExpand)
 open CryptoVerification.LibsignalSpqrV1 (
@@ -118,18 +118,6 @@ folds `F` across the `rb.x2.toNat` (`≥ 1`) 64-byte blocks `bs` into `st` at `s
     shaInv ∗
     ptsTo stPtr .full (shaStateBytes ((chunks64 bs).foldl F st)) ∗
     ptsTo blkPtr dqBlk bs
-
-theorem sha256CompressSpec_frameX16 (F : ShaState → List (BitVec 8) → ShaState)
-    (shaInv : SepProp) (stPtr blkPtr : BitVec 64) (dqBlk : Dfrac) (st : ShaState)
-    (bs : List (BitVec 8)) (stackNeed : Nat) :
-    (sha256CompressSpec F shaInv stPtr blkPtr dqBlk st bs stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem sha256CompressSpec_frameX30 (F : ShaState → List (BitVec 8) → ShaState)
-    (shaInv : SepProp) (stPtr blkPtr : BitVec 64) (dqBlk : Dfrac) (st : ShaState)
-    (bs : List (BitVec 8)) (stackNeed : Nat) :
-    (sha256CompressSpec F shaInv stPtr blkPtr dqBlk st bs stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- 64-byte zero-padded (or SHA-256-hashed) key block `k₀` of RFC 2104 HMAC-SHA256. -/
 @[expose] def hmacKeyBlock (F : ShaState → List (BitVec 8) → ShaState)

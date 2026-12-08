@@ -28,6 +28,7 @@ import Computational.Proofs.LibsignalCli.ConcreteX25519Group
 import Computational.Proofs.LibsignalCli.ConcreteX25519Prims
 import Computational.Proofs.LibsignalCli.MainHaltedCompBound
 import Computational.Proofs.LibsignalCli.MlKemHeadlineWitnesses
+import Computational.Proofs.SpecLemmas.SignalSession.CliElfRunLemmas
 import Computational.Proofs.LibsignalCli.Oom.KeygenPatchRun
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedModelBound
 import Computational.Proofs.WordRAM.Form1.Composition.SessionMixtureBound
@@ -70,7 +71,7 @@ open _root_.CryptoGames.RFC7748 (X25519Pt x25519DecT x25519EncPt x25519EncT x255
 open _root_.CryptoGames.SM (MakesAtMostQueries)
 open CryptoVerification.LibsignalSpqrV1 (spqrV1SessionUniformCoins)
 open CryptoVerification.E2E (
-  CliGameAdversary CliGameAdversaryPerInstanceBounded SessAdv SetupMatchesKeygen
+  CliGameAdversary CliGameAdversaryPerInstanceBounded CliHonestSendCoins SessAdv SetupMatchesKeygen
   cliGameAdversaryReassoc configRefuseEarlyBobCorr keyIndReductionBudget modelPrimsWithKeygen
   paramsIdsWithSpqr sessionSchemeFixedSpk stageOneAsProbComp v1SessionRedsHaltedClamped
 )
@@ -127,6 +128,7 @@ exponent `1` on `ramLinkFactor`, over `SetupMatchesKeygen S`, `realMathOracles`,
     Fits w (ramLinkFactor * D_A + D_cli) →
     ∀ (A : CliGameAdversary S ℓ (BitVec 512)),
       CliGameAdversaryPerInstanceBounded A b qStart qs →
+      CliHonestSendCoins A →
       GameAdvRAMWithinBudget (BhKeygenCliGA S ℓ) w n (cliKeygenGameAnsBudget S ℓ qep) T_A qTot D_A
         (cliGameAdversaryReassoc A) →
       let MP := cliKeygenModelPrimsA ℓ P
@@ -140,7 +142,8 @@ exponent `1` on `ramLinkFactor`, over `SetupMatchesKeygen S`, `realMathOracles`,
         x25519DecT x25519EncT b qStart qDR qInst
       ∃ B_A : OracleComp (unifSpec + BhG S ℓ) Bool,
         TargetAdvPerInstanceBounded B_A b qStart qs ∧
-        CliHaltedPointwiseCoupledKeygen S ℓ realMathOracles realPEParamsWithKeygen qep A B_A ∧
+        CliHaltedPointwiseCoupledKeygen S ℓ realMathOracles realPEParamsWithKeygen qep b qStart qs
+          A B_A ∧
         (∃ advK_ram : BoundedAdv (KeyIndAdversary S) b_ki,
           KeyIndMPrimRAMWithin ℓ X25519Pt S MP w n T_ki (ramLinkFactor * D_A + D_cli)
             b_ki.q_total cAdvK advK_ram.1.run ∧
@@ -222,11 +225,14 @@ private theorem cliDslRawClause1_elf_keygen_of_coupled (S : Setup) (ℓ : ℕ) (
     (δ_kem : ℝ≥0∞)
     (hKemBin : KemDeltaCorrect
       (modelPrimsWithKeygen realMathOracles realPEParamsWithKeygen) δ_kem)
+    (δ_spqr : ℝ≥0∞)
+    (hSpqrKem : realPEParamsWithKeygen.base.Q.K.CorrectWith δ_spqr)
     (qep : ℕ) (hℓ : ℓ < 10 ^ 6) (b : QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ)
     (A : CliGameAdversary S ℓ (BitVec 512))
     (B_A : OracleComp (unifSpec + BhG S ℓ) Bool)
     (hB_qb : TargetAdvPerInstanceBounded B_A b qStart qs)
-    (hCoupled : CliHaltedPointwiseCoupledKeygen S ℓ realMathOracles realPEParamsWithKeygen qep A B_A) :
+    (hCoupled : CliHaltedPointwiseCoupledKeygen S ℓ realMathOracles realPEParamsWithKeygen qep
+      b qStart qs A B_A) :
     let P := modelPrimsWithKeygen realMathOracles realPEParamsWithKeygen
     let qDR := ∑ k ∈ Finset.range qStart, qs k
     let qInst := Finset.sup (Finset.range qStart) qs
@@ -252,9 +258,8 @@ private theorem cliDslRawClause1_elf_keygen_of_coupled (S : Setup) (ℓ : ℕ) (
                     ℓ o.1.2.2)
                   3 qep (configRefuseEarlyBobCorr x25519DecT x25519EncT)
                   ((Re.prefixRed k).eval2 o.2 flip qTot false)].boolBias) +
-          _root_.SignalPqxdh.Security.kemDecapsFailureTerm S δ_kem +
-          2 * CryptoVerification.E2E.CliKemFailProbWithKeygen S (cliRun elf) realMathOracles
-            realPEParamsWithKeygen ℓ qep x25519DecT x25519EncT A) := by
+          2 * _root_.SignalPqxdh.Security.kemDecapsFailureTermActive S b.q_on δ_kem +
+          2 * (qDR : ℝ≥0∞) * δ_spqr) := by
   intro P qDR qInst qTot Re advK_B
   let X := realPEParamsWithKeygen.toUnreachedPrims realMathOracles
   obtain ⟨_hReds_cost, hComp⟩ :=
@@ -266,7 +271,7 @@ private theorem cliDslRawClause1_elf_keygen_of_coupled (S : Setup) (ℓ : ℕ) (
   let run₀ := Computational.Proofs.LibsignalCli.Oom.KeygenPatchRun.patchRunWithKeygen exc6 run X Wp
   obtain ⟨hSpec5, _hNoMatch, hKg, hDir⟩ := hElf X
   have hImp : ∀ i, CryptoVerification.SignalSession.CliReachesSampleNttStuck elf i → exc6 i :=
-    fun _ h => CryptoVerification.SignalSession.cliReachesSampleNttStuck_imp_keygen h
+    fun _ h => Computational.Proofs.SpecLemmas.SignalSession.CliElfRunLemmas.cliReachesSampleNttStuck_imp_keygen h
   have hCli₀ : CryptoVerification.SignalSession.CliSpecPqxdh run₀ X Wp :=
     Computational.Proofs.LibsignalCli.Oom.KeygenPatchRun.cliSpecPq_patchRunWithKeygen hImp hSpec5
   have hKg₀ : CryptoVerification.SignalSession.CliSpecPqxdhKeygen run₀ Wp :=
@@ -279,7 +284,7 @@ private theorem cliDslRawClause1_elf_keygen_of_coupled (S : Setup) (ℓ : ℕ) (
       (K := Wp.Q.K) rfl
   have hD : ∀ k x, Wp.C.D k (Wp.C.E k x) = x :=
     LibsignalBinary.Proofs.HookDischarge.CryptoAes.Aes256Roundtrip.aes256Dec_aes256Enc
-  obtain ⟨δ_extra, hδ_le, hPtwiseB⟩ := hCoupled run₀ hCli₀ hKg₀ hDir₀ δ_kem hKemBin
+  have hRun0 := hCoupled run₀ hCli₀ hKg₀ hDir₀ δ_kem hKemBin δ_spqr hSpqrKem
   obtain ⟨_hQ_ki, _hQ_sm, hTel⟩ := hComp X Wp hK_tot hP x25519Dh x25519EncPt x25519EncT x25519DecT
     qep hℓ
     Computational.Proofs.LibsignalCli.ConcreteX25519Group.x25519Dh_commutes
@@ -289,14 +294,13 @@ private theorem cliDslRawClause1_elf_keygen_of_coupled (S : Setup) (ℓ : ℕ) (
     Computational.Proofs.LibsignalCli.ConcreteX25519Group.x25519Dh_zero
     hD b qStart qs B_A hB_qb
   have hTrans :=
-    Computational.Proofs.LibsignalCli.Oom.KeygenPatchRun.cliPqWithKeygenAdvantage_le_add_kemFail_and_badProb
+    Computational.Proofs.LibsignalCli.Oom.KeygenPatchRun.cliPqWithKeygenAdvantage_le_add_badProb
       S (run := run) (run₀ := run₀) realMathOracles realPEParamsWithKeygen ℓ qep
-      x25519DecT x25519EncT A _ δ_extra
+      x25519DecT x25519EncT A
       (bad := CryptoVerification.E2E.CliKeygenExcusedAbort exc6 run)
       (fun i hi =>
         (Computational.Proofs.LibsignalCli.Oom.KeygenPatchRun.patchRunWithKeygen_eq_of_not
           (run := run) (X := X) hi).symm)
-      hPtwiseB
   have hTrackEq :
       (∑ k ∈ Finset.range qStart, ⨆ flip : Bool,
         𝒟[stageOneAsProbComp ((Re.prefixRed k).eval1 (fun _ => B_A) () qTot false) >>=
@@ -322,8 +326,9 @@ private theorem cliDslRawClause1_elf_keygen_of_coupled (S : Setup) (ℓ : ℕ) (
               ((Re.prefixRed k).eval2 o.2 flip qTot false)].boolBias := by
     refine Finset.sum_congr rfl fun k _ => iSup_congr fun flip => ?_
     simp only [Computational.Proofs.WordRAM.Form1.Composition.HaltedModelBound.gameRSessionTracked_kemFailCoreTracker_eq]
-  have hBiasH := add_le_add (hTel.trans (le_of_eq (congrArg (_ + ·) hTrackEq))) hδ_le
-  exact hTrans.trans (add_le_add (add_le_add hBiasH le_rfl) le_rfl)
+  have hTel' := hTel.trans (le_of_eq (congrArg (_ + ·) hTrackEq))
+  have hRun0' := hRun0.trans (add_le_add (add_le_add hTel' le_rfl) le_rfl)
+  exact hTrans.trans (add_le_add hRun0' le_rfl)
 
 /-- Per-run `keygen`-backed ELF-direct CLI conclusion (`CliAbstractKeygenConclusion`) from
 `CliPqxdhElfCorrect elf` and `CliKeygenAbstractLinksAt`. -/
@@ -336,6 +341,8 @@ theorem cliAbstractKeygenConclusion_elf_of_cliLink (D_cli D_ki D_sess : ℕ)
     (δ_kem : ℝ≥0∞)
     (hKemBin : KemDeltaCorrect
       (modelPrimsWithKeygen realMathOracles realPEParamsWithKeygen) δ_kem)
+    (δ_spqr : ℝ≥0∞)
+    (hSpqrKem : realPEParamsWithKeygen.base.Q.K.CorrectWith δ_spqr)
     (qep : ℕ) (hℓ : ℓ < 10 ^ 6) (b : QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ)
     (hq32 : ∀ k < qStart, 2 * (qs k + 1) + 25002 < 2 ^ 32)
     (w n T_A D_A : ℕ)
@@ -345,13 +352,14 @@ theorem cliAbstractKeygenConclusion_elf_of_cliLink (D_cli D_ki D_sess : ℕ)
     (hFitsD : Fits w (ramLinkFactor * D_A + D_cli))
     (A : CliGameAdversary S ℓ (BitVec 512))
     (hA : CliGameAdversaryPerInstanceBounded A b qStart qs)
+    (hCoins : CliHonestSendCoins A)
     (hRAM : GameAdvRAMWithinBudget (BhKeygenCliGA S ℓ) w n (cliKeygenGameAnsBudget S ℓ qep) T_A
       (b.q_total + qStart + ∑ k ∈ Finset.range qStart, qs k) D_A (cliGameAdversaryReassoc A))
     (hLinks : CliKeygenAbstractLinksAt D_cli D_ki D_sess S ℓ) :
     CliAbstractKeygenConclusion D_cli D_ki D_sess S ℓ w n T_A D_A (cliRun elf)
       realMathOracles realPEParamsWithKeygen
       (modelPrimsWithKeygen realMathOracles realPEParamsWithKeygen)
-      (some (CliReachesSampleNttStuckKeygen elf)) δ_kem qep b qStart qs A := by
+      (some (CliReachesSampleNttStuckKeygen elf)) δ_kem δ_spqr qep b qStart qs A := by
   let P := modelPrimsWithKeygen realMathOracles realPEParamsWithKeygen
   let MP := cliKeygenModelPrimsA ℓ P
   let qDR := ∑ k ∈ Finset.range qStart, qs k
@@ -371,10 +379,10 @@ theorem cliAbstractKeygenConclusion_elf_of_cliLink (D_cli D_ki D_sess : ℕ)
   have hSG := Computational.Proofs.WordRAM.Form1.Cli.AbstractBridge.realSessionGroupAndKemOK hℓ
   obtain ⟨B_A, hB_tgt, hCoupled, ⟨advK_ram, hAdvK_mprim, hAdvK_eqOn, hAdvK_shared⟩, hClause2, hSessLeaf⟩ :=
     hLinks hSetup hℓ hP δ_kem hKemBin qep b qStart qs hq32 w n T_A D_A hwWin hnMin hW hFitsD
-      A hA hRAM
+      A hA hCoins hRAM
   have hRaw :=
-    cliDslRawClause1_elf_keygen_of_coupled S ℓ elf hElf hP δ_kem hKemBin qep hℓ b qStart qs A
-      B_A hB_tgt hCoupled
+    cliDslRawClause1_elf_keygen_of_coupled S ℓ elf hElf hP δ_kem hKemBin δ_spqr hSpqrKem qep hℓ
+      b qStart qs A B_A hB_tgt hCoupled
   have hKiRealEq :
       KeyInd1KeyRealAdvantage S P ⟨Re.kindRed.eval (fun _ => B_A) ()⟩ =
         KeyInd1KeyRealAdvantage S P advK_ram.1 :=
@@ -466,8 +474,8 @@ theorem cliElfSecureWithKeygenAbstractAt_of_cliLink (D_cli D_ki D_sess : ℕ)
     CliPqxdhElfSecureWithKeygenAbstractAt D_cli D_ki D_sess S ℓ elf := by
   obtain ⟨hValid, hDelta⟩ :=
     Computational.Proofs.Kyber1024Delta.HeadlineProof.kyber1024_kem_delta_correct_proof
-  intro hSetup hKemColl ε hGap qep hℓ b qStart qs hq32 w n T_A D_A hwWin hnMin hW hFitsD
-    A hA hRAM
+  intro hSetup hKemColl ε hGap δ_spqr hSpqrKem qep hℓ b qStart qs hq32 w n T_A D_A hwWin hnMin hW
+    hFitsD A hA hCoins hRAM
   have hP : CryptoWellFormedPrimitivesδ
       (modelPrimsWithKeygen realMathOracles realPEParamsWithKeygen) := by
     change CryptoWellFormedPrimitivesδ
@@ -485,8 +493,8 @@ theorem cliElfSecureWithKeygenAbstractAt_of_cliLink (D_cli D_ki D_sess : ℕ)
     rw [realPEParamsWithKeygen_toUnreachedPrims_eq]
     exact hDelta ε hGap
   exact cliAbstractKeygenConclusion_elf_of_cliLink D_cli D_ki D_sess S ℓ elf hElf hSetup hP
-    (ε + 1 / 2 ^ 112) hKemBin qep hℓ b qStart qs hq32 w n T_A D_A hwWin hnMin hW hFitsD
-    A hA hRAM hLinks
+    (ε + 1 / 2 ^ 112) hKemBin δ_spqr hSpqrKem qep hℓ b qStart qs hq32 w n T_A D_A hwWin hnMin hW
+    hFitsD A hA hCoins hRAM hLinks
 
 /-- Default-budget (`2 ^ 29 / 2 ^ 31 / 2 ^ 33`) ELF-direct `keygen`-backed CLI security. -/
 theorem cliElfSecureWithKeygenAbstract_of_cliLink (S : Setup) (ℓ : ℕ) (elf : ElfImage)

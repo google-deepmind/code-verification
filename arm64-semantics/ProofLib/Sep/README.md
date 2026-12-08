@@ -1,6 +1,6 @@
 # `ProofLib/Sep`: Spatial Permutations, Sub-Slice Zippers, Arrays, & Stack Frames
 
-`ProofLib/Sep/` provides reflected, $O(n \log n)$ separation-logic automation over `Carbon.SepProp` (`namespace Carbon`), completely replacing manual associativity/commutativity chains and byte-slice arithmetic:
+`ProofLib/Sep/` provides reflected, $O(n \log n)$ separation-logic automation over `AtomSep.SepProp` (`namespace AtomSep`), completely replacing manual associativity/commutativity chains and byte-slice arithmetic:
 - [`Tree.lean`](Tree.lean): balanced binary `SepTree` reflection, $O(\log n)$ leaf pull/insertion, and two-tier `AtomIndex` pre-filtering.
 - [`Tactics.lean`](Tactics.lean): `sep_perm`, `sep_cancel`, `sep_frame`, `sep_frame!`, `sep_rw`, and `sep_apply`.
 - [`SpatialPlanner.lean`](SpatialPlanner.lean): automatic Rust-backed spatial-carving and multi-chunk coalescing planner (`bv-smt --plan-spatial`) invoked transparently by `sep_frame`, `sep_frame!`, `ptsTo_focus`, `sym_step`, and `sym_call`.
@@ -12,13 +12,13 @@
 
 ## 1. Core Spatial Tactics ([`Tactics.lean`](Tactics.lean))
 
-All five tactics reflect `∗`-trees into balanced binary `Carbon.SepTree` spines using two-tier `(family, rigidKey)` indexing and safe open-term comparison (`isDefEqOpenSafe`, linear `BitVec 64` offset fast-rejection and normalization, automatic `ptsToU8`..`ptsToU128` ↔ `ptsTo` canonicalization, sub-slice carving, and `[SepPersistent]` duplication).
+All five tactics reflect `∗`-trees into balanced binary `AtomSep.SepTree` spines using two-tier `(family, rigidKey)` indexing and safe open-term comparison (`isDefEqOpenSafe`, linear `BitVec 64` offset fast-rejection and normalization, automatic `ptsToU8`..`ptsToU128` ↔ `ptsTo` canonicalization, sub-slice carving, and `[SepPersistent]` duplication).
 
 | Exact Tactic Syntax | Supported Goals | Behavior & Key Rules |
 |---|---|---|
 | `sep_perm` | `P = Q`, `P ⊢ Q`, `P = target ∗ ?R` | Closes associative/commutative permutations in `~0.05s` (dropping affine extras and duplicating `[SepPersistent]` atoms in `⊢` mode, or synthesizing a trailing `?R` frame MVar). **NEVER use `by ac_rfl` on `SepProp`!** (`ac_rfl` is `40x` slower and unfolds symbolic `Nat.succ` offsets at default transparency.) |
 | `sep_cancel` | `P ⊢ Q`, `P ⊢ \|==> Q` | Cancels matching spatial atoms (including sub-slice carving on `ptsTo` / `ptsToUninit`), leaving only unmatched residuals (or closing the goal when empty). |
-| `sep_frame` / `sep_frame!` | `P ⊢ Q`, `P ⊢ \|==> Q` | Cancels matching spatial atoms (automatically invoking [`SpatialPlanner.lean`](SpatialPlanner.lean) when syntactic offset matching misses), instantiates any `?frame` metavariables on the RHS with the remaining LHS spatial residual, extracts pure `⌜φ⌝` facts, and discharges linear arithmetic (`omega`) side obligations. `sep_frame!` (or `set_option carbon.sep.autoCloseResiduals true`) additionally enables bounded `BitVec` / `readSlice` / `writeSlice` side-obligation closing (with `slice_smt` fallback on hard byte-slice equalities) and same-head congruence matching on remaining equal-head spatial atoms. |
+| `sep_frame` / `sep_frame!` | `P ⊢ Q`, `P ⊢ \|==> Q` | Cancels matching spatial atoms (automatically invoking [`SpatialPlanner.lean`](SpatialPlanner.lean) when syntactic offset matching misses), instantiates any `?frame` metavariables on the RHS with the remaining LHS spatial residual, extracts pure `⌜φ⌝` facts, and discharges linear arithmetic (`omega`) side obligations. `sep_frame!` (or `set_option atomsep.sep.autoCloseResiduals true`) additionally enables bounded `BitVec` / `readSlice` / `writeSlice` side-obligation closing (with `slice_smt` fallback on hard byte-slice equalities) and same-head congruence matching on remaining equal-head spatial atoms. |
 | `sep_rw [h1, ← h2, ...]` | `Reaches`, `ReachesAt`, `P ⊢ Q`, `P = Q` | Rewrites **only** inside the spatial precondition (or `⊢`/`=` target) using **`SepProp` equalities (`A = B`), entailments (`A ⊢ B`), or basic updates (`A ⊢ \|==> B`)**. Automatically pulls scattered multi-atom patterns `A` together via `pullAtomsToFront` and duplicates `[SepPersistent]` hypotheses. |
 | `sep_apply <lem>` | `Reaches`, `P ⊢ Q`, `P ⊢ \|==> Q` | Applies a `SepProp` lemma `<lem>` (concluding `A ⊢ B` or `A ⊢ \|==> B`) directly against matching atoms in the current spatial precondition, returning any unproved pure premises of `<lem>` as clean subgoals. |
 
@@ -54,17 +54,17 @@ Instead of manually splitting `ptsTo base dq fullBs` with `List.take`/`List.drop
 
 | Exact Tactic Syntax | Behavior |
 |---|---|
-| `ptsTo_focus <base> <off> <len>` | Carves `<len> : Nat` bytes at byte offset `<off> : Nat` out of `ptsTo <base> dq fullBs`, producing `ptsTo (<base> + BitVec.ofNat 64 <off>) dq <slice> ∗ PtsToFocusedRest <base> dq fullBs <off> <len>` and simplifying `Carbon.Pure.readSlice` on `++` spines (`leBytes16/32/64/128`, `List.replicate`) in place. |
+| `ptsTo_focus <base> <off> <len>` | Carves `<len> : Nat` bytes at byte offset `<off> : Nat` out of `ptsTo <base> dq fullBs`, producing `ptsTo (<base> + BitVec.ofNat 64 <off>) dq <slice> ∗ PtsToFocusedRest <base> dq fullBs <off> <len>` and simplifying `AtomSep.Pure.readSlice` on `++` spines (`leBytes16/32/64/128`, `List.replicate`) in place. |
 | `ptsTo_focus <addr> <len>` | 2-argument form: automatically finds the enclosing `ptsTo base dq fullBs` atom at a linear offset from `<addr>` and focuses `[addr, addr + len)`. |
-| `ptsTo_unfocus [<base>]` | Recombines `ptsTo (base + off) dq patchBs ∗ PtsToFocusedRest base dq fullBs off len` back into `ptsTo base dq <updatedBs>`, simplifying `Carbon.Pure.writeSlice` across `++` field spines in place. Pass `<base>` when multiple zippers are open simultaneously. |
+| `ptsTo_unfocus [<base>]` | Recombines `ptsTo (base + off) dq patchBs ∗ PtsToFocusedRest base dq fullBs off len` back into `ptsTo base dq <updatedBs>`, simplifying `AtomSep.Pure.writeSlice` across `++` field spines in place. Pass `<base>` when multiple zippers are open simultaneously. |
 | `reframe_wand_ac [<wandTerm>]` | Eliminates a magic wand `(A -∗ B)` (either already present in the spatial context or supplied as `<wandTerm>`) by AC-cancelling `A` from the spatial precondition and inserting `B`. |
 
 ### Multi-Field Struct Byte Packers: Always Mark `@[irreducible]`
 
 For structs with `8+` fields (`packWidgetState : WidgetState → List (BitVec 8)` defined as a `15`-way `leBytes64 ... ++ ...` chain), attach **`@[abi_struct_pack]`** (or run `#abi_struct_pack packWidgetState` from [`../ABI/StructPack.lean`](../ABI/StructPack.lean); see [`../ABI/README.md`](../ABI/README.md)). It automatically proves and registers `@[simp]` lemmas for:
 1. `(packWidgetState s).length = <constSize>` (`<name>_length`),
-2. `Carbon.Pure.readSlice (packWidgetState s) <off> <len> = leBytes64 s.<field>` (`<name>_readSlice_<off>`), and
-3. `Carbon.Pure.writeSlice (packWidgetState s) <off> (leBytes64 v) = packWidgetState { s with <field> := v }` (`<name>_writeSlice_<off>`),
+2. `AtomSep.Pure.readSlice (packWidgetState s) <off> <len> = leBytes64 s.<field>` (`<name>_readSlice_<off>`), and
+3. `AtomSep.Pure.writeSlice (packWidgetState s) <off> (leBytes64 v) = packWidgetState { s with <field> := v }` (`<name>_writeSlice_<off>`),
 
 and marks `packWidgetState` **`@[irreducible]`**. Leaving wide byte packers transparent causes `simp`'s discrimination tree to WHNF-expand the entire `++` spine whenever matching `List.length`, triggering `maxHeartbeats` timeouts.
 
@@ -74,7 +74,7 @@ and marks `packWidgetState` **`@[irreducible]`**. Leaving wide byte packers tran
 
 `Array.lean` supports both standard upward arrays (`base + stride * i`) and downward-growing bucket tables (`topPtr - stride * (i + 1)`):
 
-### Array Predicates (`namespace Carbon`)
+### Array Predicates (`namespace AtomSep`)
 
 | Predicate | Element Address for `0 ≤ i < xs.length` | Element Encoding |
 |---|---|---|

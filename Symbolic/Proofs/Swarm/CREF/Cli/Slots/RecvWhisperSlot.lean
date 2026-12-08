@@ -67,8 +67,7 @@ theorem not_preKeyNoMatch_of_recvWhisper {r : ProtocolSetup} {t : CliTurn} {c : 
   simp [CliTurn.after, not_preKeyNoMatch_of_recvWhisper hstdin]
 
 theorem after_leakRecords_of_recvWhisper_ok {interp : ExternInterpretation} {r : ProtocolSetup}
-    {t : CliTurn} {c : CliCall} {body out : HwBytes} {files : DirectorySnapshot}
-    (hnext : ValidCall interp r t c)
+    {t : CliTurn} {c : CliCall} {body out : HwBytes} {files : DirectorySnapshot} (hnext : ValidCall interp r t c)
     (hstdin : c.stdin = wireWhisperTag :: body) :
     (t.after r c 0 out files).leakRecords r =
       fun q => if q = c.party then (t.after r c 0 out files).records r c.party else t.leakRecords r q := by
@@ -88,8 +87,7 @@ theorem after_leakRecords_of_recvWhisper_ok {interp : ExternInterpretation} {r :
     simp [CliTurn.records, CliTurn.after, hqc]
 
 theorem after_leakRecords_of_recvWhisper_fail {r : ProtocolSetup} {t : CliTurn} {c : CliCall}
-    {body out : HwBytes} {code : Nat} {files : DirectorySnapshot}
-    (hstdin : c.stdin = wireWhisperTag :: body)
+    {body out : HwBytes} {code : Nat} {files : DirectorySnapshot} (hstdin : c.stdin = wireWhisperTag :: body)
     (hrec_eq : (t.after r c code out files).records r c.party = t.records r c.party) :
     (t.after r c code out files).leakRecords r = t.leakRecords r := by
   funext q

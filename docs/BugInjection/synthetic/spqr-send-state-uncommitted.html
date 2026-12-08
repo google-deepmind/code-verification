@@ -19,7 +19,7 @@
         <ul class="nav-list">
           <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
           <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
-          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">4</span><span>Historical Bugs Catalog &rarr;</span></a></li>
           <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
         </ul>
         <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
@@ -65,7 +65,7 @@
         <ul class="nav-list">
           <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
           <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
-          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">4</span><span>Historical Bugs Catalog &rarr;</span></a></li>
           <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
         </ul>
         <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
@@ -125,7 +125,7 @@
           </div>
           <div class="meta-item">
             <span class="meta-label">Caught By</span>
-            <span class="meta-value"><span class="tag tag-verified">Comp Lemma 4 (CliSpecPqxdh)</span><br>&amp; Pinned <code>withRealSpqr</code></span>
+            <span class="meta-value"><span class="tag tag-verified">Comp Lemma 4 (CliSpecPqxdh)</span><br>&amp; Closed <code>realOpaqueSem</code></span>
           </div>
         </div>
 
@@ -198,11 +198,11 @@
 
         <h2><span class="sec-num">3</span> Why the Current Specification Catches It (Informally)</h2>
         <p>
-          <code>Computational</code> Lemma 4 (<code>CliSpecPqxdh</code>) and pinned <code>Symbolic</code> semantics (<code>withRealSpqr</code>) both track the full multi-call SPQR V1 state machine, catching the frozen state immediately:
+          <code>Computational</code> Lemma 4 (<code>CliSpecPqxdh</code>) and closed <code>Symbolic</code> semantics (<code>realOpaqueSem</code>) both track the full multi-call SPQR V1 state machine, catching the frozen state immediately:
         </p>
 
         <div class="diagram-card">
-          <svg viewBox="0 0 820 236" role="img" aria-label="State progression diagram contrasting Alice's first send matching clean v0.105.4 on wire with Alice's second send repeating hdr_1 and pqr_key_0 and being caught by Computational Lemma 4 CliSpecPqxdh and pinned Symbolic withRealSpqr">
+          <svg viewBox="0 0 820 236" role="img" aria-label="State progression diagram contrasting Alice's first send matching clean v0.105.4 on wire with Alice's second send repeating hdr_1 and pqr_key_0 and being caught by Computational Lemma 4 CliSpecPqxdh and closed Symbolic realOpaqueSem">
             <title>How Stateful SPQR V1 Specifications Catch spqr-send-state-uncommitted</title>
             <defs>
               <marker id="sssu-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -235,12 +235,12 @@
 
             <!-- Bottom Right: Pinned Symbolic -->
             <rect x="312" y="122" width="484" height="84" rx="8" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
-            <text x="554" y="144" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#1e40af">Caught by Pinned Symbolic Semantics (withRealSpqr)</text>
-            <text x="554" y="163" text-anchor="middle" font-family="sans-serif" font-size="10.1" fill="#1e3a8a">Under <tspan font-family="monospace">S := withRealSpqr interp T</tspan>, <tspan font-family="monospace">S.sendState</tspan> (<tspan font-family="monospace">realSpqrSendState</tspan>) advances to</text>
+            <text x="554" y="144" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#1e40af">Caught by Closed Symbolic Semantics (realOpaqueSem)</text>
+            <text x="554" y="163" text-anchor="middle" font-family="sans-serif" font-size="10.1" fill="#1e3a8a">Under <tspan font-family="monospace">S := realOpaqueSem interp</tspan>, <tspan font-family="monospace">S.sendState</tspan> (<tspan font-family="monospace">realSpqrSendStateKg</tspan>) advances to</text>
             <text x="554" y="181" text-anchor="middle" font-family="monospace" font-size="9.4" font-weight="700" fill="#1d4ed8">chunked EK slices on send #2 &rarr; repeating hdr_1 &amp; pqr_key_0 fails OutputsMatch!</text>
           </svg>
           <div class="diagram-caption">
-            <strong>Figure C2.1:</strong> Stateful SPQR V1 verification catches <code>spqr-send-state-uncommitted</code> both in Alice&rsquo;s persisted session directory after send #1 (Lemma 4) and on the wire during send #2 (Lemma 4 and pinned <code>Symbolic</code>).
+            <strong>Figure C2.1:</strong> Stateful SPQR V1 verification catches <code>spqr-send-state-uncommitted</code> both in Alice&rsquo;s persisted session directory after send #1 (Lemma 4) and on the wire during send #2 (Lemma 4 and closed <code>Symbolic</code>).
           </div>
         </div>
 
@@ -257,19 +257,19 @@
 
           <div class="catch-step">
             <div class="catch-step-title">
-              <span>2. Pinned Symbolic SPQR V1 Semantics (<code>withRealSpqr</code>) Rejects Send #2</span>
+              <span>2. Closed Symbolic SPQR V1 Semantics (<code>realOpaqueSem</code>) Rejects Send #2</span>
               <span class="tag tag-accent">OutputsMatch</span>
             </div>
             <p>
-              Just as in <a href="spqr-key-drop.html">Computational Mutant C01</a>, constructing <code>S := withRealSpqr interp T</code> in <code>Symbolic</code> pins the seven SPQR fields of <code>OpaqueSymbolSemantics</code> to <code>CryptoVerification.LibsignalSpqrV1</code>, forcing <code>S.sendState</code> to transition from epoch-1 initialization on send #1 to chunked encapsulation-key slices on send #2—so re-emitting <code>hdr_1</code> and reusing <code>pqr_key_0</code> fails <code>OutputsMatch</code> on both <code>S.sendMsg</code> and <code>S.sendKey</code>.
+              Just as in <a href="spqr-key-drop.html">Computational Mutant C01</a>, fixing <code>S := realOpaqueSem interp</code> in <code>Symbolic</code> closes all 11 fields of <code>OpaqueSymbolSemantics</code>—pinning the seven SPQR fields to <code>CryptoVerification.LibsignalSpqrV1</code> (zero existential <code>SetupSymbolSemantics</code>) and forcing <code>S.sendState</code> to transition from epoch-1 initialization on send #1 to chunked encapsulation-key slices on send #2—so re-emitting <code>hdr_1</code> and reusing <code>pqr_key_0</code> fails <code>OutputsMatch</code> on both <code>S.sendMsg</code> and <code>S.sendKey</code>.
             </p>
           </div>
         </div>
 
         <div class="proof-impact-grid three-col">
           <div class="proof-layer-card layer-symbolic">
-            <div class="proof-layer-label"><span>Symbolic (<code>withRealSpqr</code>)</span><span class="tag tag-verified">Caught (Pinned)</span></div>
-            <p>Under concrete SPQR V1 semantics (<code>withRealSpqr</code>), Alice&rsquo;s second <code>send</code> fails <code>OutputsMatch</code> on both wire message (<code>S.sendMsg</code>) and key schedule (<code>S.sendKey</code>).</p>
+            <div class="proof-layer-label"><span>Symbolic (<code>realOpaqueSem</code>)</span><span class="tag tag-verified">Caught (Closed)</span></div>
+            <p>Under concrete SPQR V1 semantics (<code>realOpaqueSem</code>), Alice&rsquo;s second <code>send</code> fails <code>OutputsMatch</code> on both wire message (<code>S.sendMsg</code>) and key schedule (<code>S.sendKey</code>).</p>
           </div>
           <div class="proof-layer-card layer-neutral">
             <div class="proof-layer-label"><span>Comp Game (<code>cliPqExp</code>)</span><span class="tag tag-neutral">Classical Scope</span></div>
@@ -286,7 +286,7 @@
           <div class="tech-details-body">
             <ul>
               <li><strong>Concrete SPQR V1 state machine:</strong> <code>LibsignalBinary/Specifications/LibsignalSpqrV1/</code> and <code>libsignal_cli_pq_binary_correct</code> / <code>libsignal_cli_pq_secure_elf_binary</code> in <code>Computational/Theorems/Main.lean</code>.</li>
-              <li><strong>Symbolic SPQR carrier:</strong> <code>OpaqueSymbolSemantics</code> (<code>sendState</code>, <code>sendMsg</code>, <code>sendKey</code>) in <code>Symbolic/Specifications/Refinement/Concretization.lean</code>, pinned via <code>withRealSpqr</code> in <code>Symbolic/Specifications/Refinement/ElfBinding.lean</code>.</li>
+              <li><strong>Symbolic SPQR carrier:</strong> <code>OpaqueSymbolSemantics</code> (<code>sendState</code>, <code>sendMsg</code>, <code>sendKey</code>) in <code>Symbolic/Specifications/Refinement/Concretization.lean</code>, closed via <code>realOpaqueSem</code> in <code>Symbolic/Specifications/Refinement/ElfBinding.lean</code>.</li>
             </ul>
           </div>
         </details>

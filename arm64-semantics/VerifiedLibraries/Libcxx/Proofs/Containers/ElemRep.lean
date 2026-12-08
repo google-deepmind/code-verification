@@ -42,7 +42,7 @@ public section
 
 namespace VerifiedLibraries.Libcxx
 
-open Carbon
+open AtomSep
 open Arm64.Process
 open VerifiedLibraries.CxxAbi
 

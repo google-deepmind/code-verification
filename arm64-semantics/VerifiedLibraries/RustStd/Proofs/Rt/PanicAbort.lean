@@ -36,8 +36,8 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 abbrev abortInternalAtom : CodeAtom :=
@@ -61,11 +61,7 @@ def divergeSpec (stackNeed : Nat) (P : SepProp) : AbiSpec where
   pre := fun _ => P
   post := fun _ _ => ⌜False⌝
 
-@[simp] theorem divergeSpec_frameX16 (s : Nat) (P : SepProp) :
-    (divergeSpec s P).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem divergeSpec_frameX30 (s : Nat) (P : SepProp) :
-    (divergeSpec s P).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames divergeSpec
 
 /-- Spatial + pure precondition shared by `abortSpec` and the `RustStd` abort/panic chain. -/
 def sigabrtAbortPre (onExit : ProcessOutcome → Prop)

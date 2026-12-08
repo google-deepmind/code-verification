@@ -236,6 +236,15 @@ pub enum PureOp {
         size: u8,
         s: usize,
     },
+    SimdPackSingle {
+        w: MemWidth,
+        idx: usize,
+    },
+    SimdSetLaneFromChunk {
+        w: MemWidth,
+        idx: usize,
+        s: usize,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -326,11 +335,15 @@ pub enum Op {
         sym: usize,
         args: Vec<usize>,
         ret_count: usize,
+        vret_count: usize,
     },
     CallIndirect {
         target: usize,
         args: Vec<usize>,
         ret_count: usize,
+        is_sret: bool,
+        varg_count: usize,
+        vret_count: usize,
     },
 }
 
@@ -370,6 +383,8 @@ pub enum Term {
     TailCallIndirect {
         target: usize,
         args: Vec<usize>,
+        varg_count: usize,
+        vret_count: usize,
     },
     Switch {
         scrut: usize,

@@ -30,7 +30,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsTablesSelectMath
 
-open Carbon (SepProp Dfrac ptsTo ptsToUninit)
+open AtomSep (SepProp Dfrac ptsTo ptsToUninit)
 open VerifiedLibraries.Common (
   p25519 fpAdd fpSub fpMul edD2
   EdPoint edZero edOnCurve edNeg edSmul
@@ -214,7 +214,7 @@ theorem selectOutProj_valid {d : BitVec 8} {acc : ProjNiels51} {P : EdPoint}
   Arm64.evalBitfield .W32 .SBFM 0#64 (d.zeroExtend 64) 7 7
 
 @[expose] def w24OfByte (d : BitVec 8) : BitVec 64 :=
-  (Carbon.evalAddSubNoCarry .W32 .ADD (w23OfByte d) (w22OfByte d)).1
+  (AtomSep.evalAddSubNoCarry .W32 .ADD (w23OfByte d) (w22OfByte d)).1
 
 theorem evalBitfield_sxtb_byte (dst x2 : BitVec 64) (d : BitVec 8) (hx2 : x2.truncate 8 = d) :
     Arm64.evalBitfield .W32 .SBFM dst x2 0 7 = w22OfByte d := by
@@ -276,9 +276,9 @@ theorem evalBitfield_sbfx7_byte (dst x2 : BitVec 64) (d : BitVec 8) (hx2 : x2.tr
   rw [hmask, hbit7]
 
 @[expose] def csetLoopW0 (d : BitVec 8) (k : BitVec 64) : BitVec 64 :=
-  let w8_1 := (Carbon.evalLogicalPure .W32 .EOR (w24OfByte d) k).1
-  let w8_2 := (Carbon.evalLogicalPure .W32 .AND w8_1 0xffff#64).1
-  let awc := Carbon.evalAddSubNoCarry .W32 .SUBS w8_2 (Arm64.extendVal .W32 (w23OfByte d) .UXTH 0)
+  let w8_1 := (AtomSep.evalLogicalPure .W32 .EOR (w24OfByte d) k).1
+  let w8_2 := (AtomSep.evalLogicalPure .W32 .AND w8_1 0xffff#64).1
+  let awc := AtomSep.evalAddSubNoCarry .W32 .SUBS w8_2 (Arm64.extendVal .W32 (w23OfByte d) .UXTH 0)
   let ps := match awc.2 with | some p => p | none => default
   let res : BitVec 64 := if Arm64.ConditionHolds .NE ps then 0#64 else 1#64
   (res.truncate 32).zeroExtend 64
@@ -317,7 +317,7 @@ theorem leBytes128_append64 (hi lo : BitVec 64) :
 
 private theorem word64_skip8 (v : BitVec 64) (rest : List (BitVec 8)) (k : Nat) :
     Arm64.word64OfBytesLE (Arm64.leBytes64 v ++ rest) (8 + k) = Arm64.word64OfBytesLE rest k := by
-  have hlen : (Arm64.leBytes64 v).length = 8 := Carbon.length_leBytes64 v
+  have hlen : (Arm64.leBytes64 v).length = 8 := AtomSep.length_leBytes64 v
   have hgd (i : Nat) (hi : 8 ≤ i) :
       (Arm64.leBytes64 v ++ rest).getD i 0#8 = rest.getD (i - 8) 0#8 := by
     simp [List.getD_eq_getElem?_getD, List.getElem?_append, hlen, show ¬ (i < 8) by omega]
@@ -344,23 +344,23 @@ private theorem word64_skip8 (v : BitVec 64) (rest : List (BitVec 8)) (k : Nat) 
   rw [show (32 : Nat) = 8 + 24 from rfl, word64_skip8,
       show (24 : Nat) = 8 + 16 from rfl, word64_skip8,
       show (16 : Nat) = 8 + 8 from rfl, word64_skip8,
-      Carbon.word64OfBytesLE_append_leBytes64_eight, Carbon.word64OfBytesLE_leBytes64]
+      AtomSep.word64OfBytesLE_append_leBytes64_eight, AtomSep.word64OfBytesLE_leBytes64]
 
 @[simp] theorem fe51_word128_0 (fe : Fe51) :
     Arm64.word128OfBytesLE
       (Arm64.leBytes64 fe.l0 ++ Arm64.leBytes64 fe.l1 ++ Arm64.leBytes64 fe.l2 ++
        Arm64.leBytes64 fe.l3 ++ Arm64.leBytes64 fe.l4) 0 = fe.l1 ++ fe.l0 := by
   simp only [List.append_assoc, Arm64.word128OfBytesLE, Nat.zero_add,
-    Carbon.word64OfBytesLE_append_leBytes64_eight, Carbon.word64OfBytesLE_append_leBytes64_zero]
+    AtomSep.word64OfBytesLE_append_leBytes64_eight, AtomSep.word64OfBytesLE_append_leBytes64_zero]
 
 @[simp] theorem fe51_word128_8 (fe : Fe51) :
     Arm64.word128OfBytesLE
       (Arm64.leBytes64 fe.l0 ++ Arm64.leBytes64 fe.l1 ++ Arm64.leBytes64 fe.l2 ++
        Arm64.leBytes64 fe.l3 ++ Arm64.leBytes64 fe.l4) 8 = fe.l2 ++ fe.l1 := by
   simp only [List.append_assoc, Arm64.word128OfBytesLE]
-  rw [word64_skip8, Carbon.word64OfBytesLE_append_leBytes64_eight,
-      Carbon.word64OfBytesLE_append_leBytes64_zero,
-      Carbon.word64OfBytesLE_append_leBytes64_eight, Carbon.word64OfBytesLE_append_leBytes64_zero]
+  rw [word64_skip8, AtomSep.word64OfBytesLE_append_leBytes64_eight,
+      AtomSep.word64OfBytesLE_append_leBytes64_zero,
+      AtomSep.word64OfBytesLE_append_leBytes64_eight, AtomSep.word64OfBytesLE_append_leBytes64_zero]
 
 @[simp] theorem fe51_word128_16 (fe : Fe51) :
     Arm64.word128OfBytesLE
@@ -368,9 +368,9 @@ private theorem word64_skip8 (v : BitVec 64) (rest : List (BitVec 8)) (k : Nat) 
        Arm64.leBytes64 fe.l3 ++ Arm64.leBytes64 fe.l4) 16 = fe.l3 ++ fe.l2 := by
   simp only [List.append_assoc, Arm64.word128OfBytesLE]
   rw [show (16 + 8 : Nat) = 8 + (8 + 8) from rfl, word64_skip8, word64_skip8,
-      Carbon.word64OfBytesLE_append_leBytes64_eight, Carbon.word64OfBytesLE_append_leBytes64_zero,
+      AtomSep.word64OfBytesLE_append_leBytes64_eight, AtomSep.word64OfBytesLE_append_leBytes64_zero,
       show (16 : Nat) = 8 + 8 from rfl, word64_skip8,
-      Carbon.word64OfBytesLE_append_leBytes64_eight, Carbon.word64OfBytesLE_append_leBytes64_zero]
+      AtomSep.word64OfBytesLE_append_leBytes64_eight, AtomSep.word64OfBytesLE_append_leBytes64_zero]
 
 @[simp] theorem fe51_word128_24 (fe : Fe51) :
     Arm64.word128OfBytesLE
@@ -378,9 +378,9 @@ private theorem word64_skip8 (v : BitVec 64) (rest : List (BitVec 8)) (k : Nat) 
        Arm64.leBytes64 fe.l3 ++ Arm64.leBytes64 fe.l4) 24 = fe.l4 ++ fe.l3 := by
   simp only [List.append_assoc, Arm64.word128OfBytesLE]
   rw [show (24 + 8 : Nat) = 8 + (8 + (8 + 8)) from rfl, word64_skip8, word64_skip8, word64_skip8,
-      Carbon.word64OfBytesLE_append_leBytes64_eight, Carbon.word64OfBytesLE_leBytes64,
+      AtomSep.word64OfBytesLE_append_leBytes64_eight, AtomSep.word64OfBytesLE_leBytes64,
       show (24 : Nat) = 8 + (8 + 8) from rfl, word64_skip8, word64_skip8,
-      Carbon.word64OfBytesLE_append_leBytes64_eight, Carbon.word64OfBytesLE_append_leBytes64_zero]
+      AtomSep.word64OfBytesLE_append_leBytes64_eight, AtomSep.word64OfBytesLE_append_leBytes64_zero]
 
 @[simp] theorem bv128_lo64 (hi lo : BitVec 64) : (hi ++ lo : BitVec 128).truncate 64 = lo := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi_lt
@@ -634,7 +634,7 @@ theorem ptsTo_affineNiels51Bytes_3 (ptr : BitVec 64) (dq : Dfrac) (n : AffineNie
        ptsTo (ptr + 40#64) dq (fe51Bytes n.y_minus_x) ∗
        ptsTo (ptr + 80#64) dq (fe51Bytes n.xy2d)) := by
   dsimp only [affineNiels51Bytes]; simp only [List.append_assoc]
-  rw [Carbon.ptsTo_append (by simp), Carbon.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp), AtomSep.ptsTo_append (by simp)]
   simp only [Field51Base.length_fe51Bytes, BitVec.add_assoc]; rfl
 
 theorem ptsTo_projNiels51Bytes_4 (ptr : BitVec 64) (dq : Dfrac) (n : ProjNiels51) :
@@ -644,7 +644,7 @@ theorem ptsTo_projNiels51Bytes_4 (ptr : BitVec 64) (dq : Dfrac) (n : ProjNiels51
        ptsTo (ptr + 80#64) dq (fe51Bytes n.Z) ∗
        ptsTo (ptr + 120#64) dq (fe51Bytes n.T2d)) := by
   dsimp only [projNiels51Bytes]; simp only [List.append_assoc]
-  rw [Carbon.ptsTo_append (by simp), Carbon.ptsTo_append (by simp), Carbon.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp), AtomSep.ptsTo_append (by simp), AtomSep.ptsTo_append (by simp)]
   simp only [Field51Base.length_fe51Bytes, BitVec.add_assoc]; rfl
 
 theorem ptsTo_affineNiels51Bytes_select (ptr : BitVec 64) (dq : Dfrac) (n : AffineNiels51) :
@@ -660,7 +660,7 @@ theorem ptsTo_affineNiels51Bytes_select (ptr : BitVec 64) (dq : Dfrac) (n : Affi
        ptsTo (ptr + 104#64) dq (Arm64.leBytes128 (n.xy2d.l4 ++ n.xy2d.l3))) := by
   rw [ptsTo_affineNiels51Bytes_3]
   simp only [leBytes128_append64]
-  have hlen8 : ∀ v : BitVec 64, (Arm64.leBytes64 v).length = 8 := Carbon.length_leBytes64
+  have hlen8 : ∀ v : BitVec 64, (Arm64.leBytes64 v).length = 8 := AtomSep.length_leBytes64
   have hf1 (p : BitVec 64) (fe : Fe51) :
       ptsTo p dq (fe51Bytes fe) =
         (ptsTo p dq ((Arm64.leBytes64 fe.l0 ++ Arm64.leBytes64 fe.l1) ++
@@ -670,7 +670,7 @@ theorem ptsTo_affineNiels51Bytes_select (ptr : BitVec 64) (dq : Dfrac) (n : Affi
         ((Arm64.leBytes64 fe.l0 ++ Arm64.leBytes64 fe.l1) ++
           (Arm64.leBytes64 fe.l2 ++ Arm64.leBytes64 fe.l3)) ++ Arm64.leBytes64 fe.l4 := by
       simp [fe51Bytes, List.append_assoc]
-    rw [hg, Carbon.ptsTo_append (by simp [hlen8])]
+    rw [hg, AtomSep.ptsTo_append (by simp [hlen8])]
     have hl : ((Arm64.leBytes64 fe.l0 ++ Arm64.leBytes64 fe.l1) ++
         (Arm64.leBytes64 fe.l2 ++ Arm64.leBytes64 fe.l3)).length = 32 := by simp [hlen8]
     rw [hl]
@@ -683,17 +683,17 @@ theorem ptsTo_affineNiels51Bytes_select (ptr : BitVec 64) (dq : Dfrac) (n : Affi
         ((Arm64.leBytes64 fe.l1 ++ Arm64.leBytes64 fe.l2) ++
           (Arm64.leBytes64 fe.l3 ++ Arm64.leBytes64 fe.l4)) := by
       simp [fe51Bytes, List.append_assoc]
-    rw [hg, Carbon.ptsTo_append (by simp [hlen8]), hlen8]
+    rw [hg, AtomSep.ptsTo_append (by simp [hlen8]), hlen8]
   have hf3 (p : BitVec 64) (fe : Fe51) :
       ptsTo p dq (fe51Bytes fe) =
         (ptsTo p dq (Arm64.leBytes64 fe.l0) ∗
          ptsTo (p + 8#64) dq (Arm64.leBytes64 fe.l1 ++ Arm64.leBytes64 fe.l2) ∗
          ptsTo (p + 24#64) dq (Arm64.leBytes64 fe.l3 ++ Arm64.leBytes64 fe.l4)) := by
-    rw [hf2 p fe, Carbon.ptsTo_append (by simp [hlen8])]
+    rw [hf2 p fe, AtomSep.ptsTo_append (by simp [hlen8])]
     have hl : (Arm64.leBytes64 fe.l1 ++ Arm64.leBytes64 fe.l2).length = 16 := by simp [hlen8]
     rw [hl]; simp only [BitVec.add_assoc]; rfl
   rw [hf1 ptr, hf2 (ptr + 40#64), hf3 (ptr + 80#64)]
-  simp only [Carbon.sepConj_assoc, BitVec.add_assoc]; rfl
+  simp only [AtomSep.sepConj_assoc, BitVec.add_assoc]; rfl
 
 theorem ptsTo_projNiels51Bytes_select (ptr : BitVec 64) (dq : Dfrac) (n : ProjNiels51) :
     ptsTo ptr dq (projNiels51Bytes n) =
@@ -710,7 +710,7 @@ theorem ptsTo_projNiels51Bytes_select (ptr : BitVec 64) (dq : Dfrac) (n : ProjNi
           Arm64.leBytes128 (n.T2d.l4 ++ n.T2d.l3))) := by
   rw [ptsTo_projNiels51Bytes_4]
   simp only [leBytes128_append64]
-  have hlen8 : ∀ v : BitVec 64, (Arm64.leBytes64 v).length = 8 := Carbon.length_leBytes64
+  have hlen8 : ∀ v : BitVec 64, (Arm64.leBytes64 v).length = 8 := AtomSep.length_leBytes64
   have hf1 (p : BitVec 64) (fe : Fe51) :
       ptsTo p dq (fe51Bytes fe) =
         (ptsTo p dq ((Arm64.leBytes64 fe.l0 ++ Arm64.leBytes64 fe.l1) ++
@@ -720,7 +720,7 @@ theorem ptsTo_projNiels51Bytes_select (ptr : BitVec 64) (dq : Dfrac) (n : ProjNi
         ((Arm64.leBytes64 fe.l0 ++ Arm64.leBytes64 fe.l1) ++
           (Arm64.leBytes64 fe.l2 ++ Arm64.leBytes64 fe.l3)) ++ Arm64.leBytes64 fe.l4 := by
       simp [fe51Bytes, List.append_assoc]
-    rw [hg, Carbon.ptsTo_append (by simp [hlen8])]
+    rw [hg, AtomSep.ptsTo_append (by simp [hlen8])]
     have hl : ((Arm64.leBytes64 fe.l0 ++ Arm64.leBytes64 fe.l1) ++
         (Arm64.leBytes64 fe.l2 ++ Arm64.leBytes64 fe.l3)).length = 32 := by simp [hlen8]
     rw [hl]
@@ -733,39 +733,39 @@ theorem ptsTo_projNiels51Bytes_select (ptr : BitVec 64) (dq : Dfrac) (n : ProjNi
         ((Arm64.leBytes64 fe.l1 ++ Arm64.leBytes64 fe.l2) ++
           (Arm64.leBytes64 fe.l3 ++ Arm64.leBytes64 fe.l4)) := by
       simp [fe51Bytes, List.append_assoc]
-    rw [hg, Carbon.ptsTo_append (by simp [hlen8]), hlen8]
+    rw [hg, AtomSep.ptsTo_append (by simp [hlen8]), hlen8]
   rw [hf1 ptr, hf2 (ptr + 40#64), hf1 (ptr + 80#64), hf2 (ptr + 120#64)]
   have o48 : ptr + 40#64 + 8#64 = ptr + 48#64 := by rw [BitVec.add_assoc]; rfl
   have o112 : ptr + 80#64 + 32#64 = ptr + 112#64 := by rw [BitVec.add_assoc]; rfl
   have o128 : ptr + 120#64 + 8#64 = ptr + 128#64 := by rw [BitVec.add_assoc]; rfl
   rw [o48, o112, o128]
-  simp only [Carbon.sepConj_assoc]
+  simp only [AtomSep.sepConj_assoc]
   have hmrg :
       (ptsTo (ptr + 112#64) dq (Arm64.leBytes64 n.Z.l4) ∗
        ptsTo (ptr + 120#64) dq (Arm64.leBytes64 n.T2d.l0)) =
       ptsTo (ptr + 112#64) dq (Arm64.leBytes64 n.Z.l4 ++ Arm64.leBytes64 n.T2d.l0) := by
-    rw [Carbon.ptsTo_append (by simp [hlen8]), hlen8]; simp only [BitVec.add_assoc]; rfl
-  rw [← Carbon.sepConj_assoc (ptsTo (ptr + 112#64) dq _), hmrg]
+    rw [AtomSep.ptsTo_append (by simp [hlen8]), hlen8]; simp only [BitVec.add_assoc]; rfl
+  rw [← AtomSep.sepConj_assoc (ptsTo (ptr + 112#64) dq _), hmrg]
 
 theorem ptsToUninit_120_select (ptr : BitVec 64) :
     ptsToUninit ptr 120 =
       (ptsToUninit ptr 32 ∗ ptsToUninit (ptr + 32#64) 8 ∗ ptsToUninit (ptr + 40#64) 8 ∗
        ptsToUninit (ptr + 48#64) 32 ∗ ptsToUninit (ptr + 80#64) 8 ∗
        ptsToUninit (ptr + 88#64) 16 ∗ ptsToUninit (ptr + 104#64) 16) := by
-  have u := @Carbon.ptsToUninit_add ptr
+  have u := @AtomSep.ptsToUninit_add ptr
   rw [u (by decide : 104 + 16 ≤ _), u (by decide : 88 + 16 ≤ _), u (by decide : 80 + 8 ≤ _),
       u (by decide : 48 + 32 ≤ _), u (by decide : 40 + 8 ≤ _), u (by decide : 32 + 8 ≤ _)]
-  simp only [Carbon.sepConj_assoc]
+  simp only [AtomSep.sepConj_assoc]
 
 theorem ptsToUninit_160_select (ptr : BitVec 64) :
     ptsToUninit ptr 160 =
       (ptsToUninit ptr 32 ∗ ptsToUninit (ptr + 32#64) 8 ∗ ptsToUninit (ptr + 40#64) 8 ∗
        ptsToUninit (ptr + 48#64) 32 ∗ ptsToUninit (ptr + 80#64) 32 ∗
        ptsToUninit (ptr + 112#64) 16 ∗ ptsToUninit (ptr + 128#64) 32) := by
-  have u := @Carbon.ptsToUninit_add ptr
+  have u := @AtomSep.ptsToUninit_add ptr
   rw [u (by decide : 128 + 32 ≤ _), u (by decide : 112 + 16 ≤ _), u (by decide : 80 + 32 ≤ _),
       u (by decide : 48 + 32 ≤ _), u (by decide : 40 + 8 ≤ _), u (by decide : 32 + 8 ≤ _)]
-  simp only [Carbon.sepConj_assoc]
+  simp only [AtomSep.sepConj_assoc]
 
 theorem ptsToUninit_208_split (ptr : BitVec 64) :
     ptsToUninit ptr 208 =
@@ -774,12 +774,12 @@ theorem ptsToUninit_208_split (ptr : BitVec 64) :
        ptsToUninit (ptr + 96#64) 16 ∗ ptsToUninit (ptr + 112#64) 16 ∗ ptsToUninit (ptr + 128#64) 16 ∗
        ptsToUninit (ptr + 144#64) 16 ∗ ptsToUninit (ptr + 160#64) 16 ∗
        ptsToUninit (ptr + 176#64) 16 ∗ ptsToUninit (ptr + 192#64) 16) := by
-  have u := @Carbon.ptsToUninit_add ptr
+  have u := @AtomSep.ptsToUninit_add ptr
   rw [u (by decide : 192 + 16 ≤ _), u (by decide : 176 + 16 ≤ _), u (by decide : 160 + 16 ≤ _),
       u (by decide : 144 + 16 ≤ _), u (by decide : 128 + 16 ≤ _), u (by decide : 112 + 16 ≤ _),
       u (by decide : 96 + 16 ≤ _), u (by decide : 80 + 16 ≤ _), u (by decide : 64 + 16 ≤ _),
       u (by decide : 48 + 16 ≤ _), u (by decide : 32 + 16 ≤ _), u (by decide : 16 + 16 ≤ _)]
-  simp only [Carbon.sepConj_assoc]
+  simp only [AtomSep.sepConj_assoc]
 
 theorem ptsToUninit_256_split (ptr : BitVec 64) :
     ptsToUninit ptr 256 =
@@ -790,13 +790,13 @@ theorem ptsToUninit_256_split (ptr : BitVec 64) :
        ptsToUninit (ptr + 176#64) 8 ∗ ptsToUninit (ptr + 184#64) 8 ∗
        ptsToUninit (ptr + 192#64) 16 ∗ ptsToUninit (ptr + 208#64) 16 ∗
        ptsToUninit (ptr + 224#64) 16 ∗ ptsToUninit (ptr + 240#64) 16) := by
-  have u := @Carbon.ptsToUninit_add ptr
+  have u := @AtomSep.ptsToUninit_add ptr
   rw [u (by decide : 240 + 16 ≤ _), u (by decide : 224 + 16 ≤ _), u (by decide : 208 + 16 ≤ _),
       u (by decide : 192 + 16 ≤ _), u (by decide : 184 + 8 ≤ _), u (by decide : 176 + 8 ≤ _),
       u (by decide : 160 + 16 ≤ _), u (by decide : 144 + 16 ≤ _), u (by decide : 128 + 16 ≤ _),
       u (by decide : 112 + 16 ≤ _), u (by decide : 96 + 16 ≤ _), u (by decide : 80 + 16 ≤ _),
       u (by decide : 64 + 16 ≤ _), u (by decide : 48 + 16 ≤ _), u (by decide : 32 + 16 ≤ _),
       u (by decide : 16 + 16 ≤ _)]
-  simp only [Carbon.sepConj_assoc]
+  simp only [AtomSep.sepConj_assoc]
 
 end LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsTablesSelectMath

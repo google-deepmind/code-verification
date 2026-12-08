@@ -37,13 +37,13 @@ namespace LibsignalBinary.Proofs.Cli.MainRunEpilogue
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent CalleeSavedPreserved Entails Reaches ReachesAt MachineRegs
   regsOwn StackBelow
   ptsTo ptsToU64 ptsToUninit ptsTo_append ptsToUninit_add
   sepConj_assoc pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (
   memcpyAtom memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30 memcpy_uninit_sym_ok
 )
@@ -242,14 +242,14 @@ theorem run_ok_memcpy_0f8c_at {onExit : ProcessOutcome → Prop} {pl : LinkPlace
   rw [hrb]
   -- Detach `StoresOwn` (`320` B) and open `RustVecU8Own` (`24` B)
   sep_rw [storesOwn_detach pl m.Block storesPtr st']
-  rw [Carbon.sepExists_sepConj_left]
+  rw [AtomSep.sepExists_sepConj_left]
   apply Reaches.exists_left; intro bs320
   apply Reaches.assert_pure (φ := storesPtr.toNat + 320 ≤ 2 ^ 64 ∧ bs320.length = 320)
     (by sep_cancel); rintro ⟨_, hbs320⟩
   sep_rw [rustVecU8Own_open_slice m.Block (spF + 0x208#64) .full out]
-  rw [Carbon.sepExists_sepConj_left]
+  rw [AtomSep.sepExists_sepConj_left]
   apply Reaches.exists_left; intro outCap
-  rw [Carbon.sepExists_sepConj_left]
+  rw [AtomSep.sepExists_sepConj_left]
   apply Reaches.exists_left; intro outPtr
   apply Reaches.assert_pure
     (φ := (spF + 0x208#64).toNat + 24 ≤ 2 ^ 64 ∧ out.length ≤ outCap ∧ outCap < 2 ^ 63 ∧
@@ -489,7 +489,7 @@ theorem run_ok_cleanup_0f64_at {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     cases rb; dsimp only at hsp hx19 hx20 hx21 hx28; rw [hsp, hx19, hx20, hx21, hx28]
   rw [hrb]; sym_branch hcbzL
   · have hl0 : lCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hcbzL
-    subst hl0; rw [rawHeapBuf_zero, Carbon.emp_sepConj]
+    subst hl0; rw [rawHeapBuf_zero, AtomSep.emp_sepConj]
     sym_bind_regs rbA
     exact Reaches.mono_pre (by sep_perm)
       (run_ok_cleanup_0f78_at m rb0 rbA spF sretPtr storesPtr pPtr pCap st' out pa sa remCap

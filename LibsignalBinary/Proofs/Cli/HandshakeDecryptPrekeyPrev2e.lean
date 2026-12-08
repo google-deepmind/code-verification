@@ -50,13 +50,13 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev2e
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsToUninit_add StackBelow regsOwn Reaches
   sepConj_assoc emp_sepConj sepConj_emp sepExists_mono sepExists_sepConj_left
   pure_sepConj_elim_left pure_sepConj_intro_left ptsTo_nil ptsTo_append
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)

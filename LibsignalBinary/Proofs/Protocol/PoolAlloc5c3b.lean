@@ -16,6 +16,7 @@ public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-i
 public import LibsignalBinary.Proofs.Wire.Spec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.Varint -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsWire -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsProstSpecs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsProst4 -- proof-setup: allow-public-import
@@ -50,7 +51,7 @@ namespace LibsignalBinary.Proofs.Protocol.PoolAlloc5c3b
 
 open Arm64 (leBytes32 leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails GName
   ptsTo ptsToU32 ptsToU64 ptsToUninit StackBelow regsOwn Reaches
   sepExists_elim sepExists_mono
@@ -58,7 +59,7 @@ open Carbon (
   pure_sepConj_intro_left pure_sepConj_elim_left
   ptsTo_uninit_of_full ptsTo_append ptsToUninit_add bupd_frame_r bupd_mono
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (
   MallocngPlacement MallocngIface MallocngBlock mkMallocngIfaceGib2
@@ -70,8 +71,8 @@ open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Wire.Spec (WireSatisfiesModule WireLoadedCtx)
 open LibsignalBinary.Proofs.Spqr.Varint (spqrDecodeVarintSlowSym decodeVarintSlowAtom)
 open LibsignalBinary.Proofs.Protocol.Placement (
-  ProtocolPlacementCore ProtocolAllocDropCtx ProtocolCodecsCtx
-)
+  ProtocolPlacementCore ProtocolAllocDropCtx)
+open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (ProtocolCodecsCoreNoTryFromCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (RustVecU8Own)
 open LibsignalBinary.Proofs.Protocol.DefsSpecsWire (
   ProtocolExtWire SliceRefOwn DecodeVarintSlowPost
@@ -128,11 +129,11 @@ attribute [local simp]
 
 /-! ## 1. `DeserExtDeps` Lifting Bundle & `sret24` Cleanup Helpers -/
 
-/-- Bundle of external `Wire` + `Spqr.Varint` + `ProtocolCodecsCtx` dependencies liftable to any
+/-- Bundle of external `Wire` + `Spqr.Varint` + `ProtocolCodecsCoreNoTryFromCtx` dependencies liftable to any
 `mkDeserPoolIface`. -/
 structure DeserExtDeps (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx] : Prop where
-  codecs_ctx : ctx ⊢ ProtocolCodecsCtx pl
+  codecs_ctx : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl
   wire_mod : WireSatisfiesModule pl
   wire_ctx : ctx ⊢ WireLoadedCtx pl
   wire_base : ∃ mBase : MallocngIface onExit pl, ProtocolExtWire onExit pl ctx mBase
@@ -212,7 +213,7 @@ private theorem sret24_ok_at_sp8_to_uninit160 (sp0 a b : BitVec 64) (w0 w1 : Bit
     (ptsToUninit sp0 8 ∗
       ptsToU32 (sp0 + 8#64) .full w0 ∗ ptsToU32 ((sp0 + 8#64) + 4#64) .full w1 ∗
       ptsToU64 ((sp0 + 8#64) + 8#64) .full a ∗ ptsToU64 ((sp0 + 8#64) + 16#64) .full b ∗
-      ptsToUninit (sp0 + 32#64) 128) ⊢ Carbon.bupd (ptsToUninit sp0 160) := by
+      ptsToUninit (sp0 + 32#64) 128) ⊢ AtomSep.bupd (ptsToUninit sp0 160) := by
   have h04 : (ptsToU32 (sp0 + 8#64) .full w0 ∗ ptsToU32 ((sp0 + 8#64) + 4#64) .full w1) =
       ptsTo (sp0 + 8#64) .full (leBytes32 w0 ++ leBytes32 w1) := by
     have h := ptsTo_append (addr := sp0 + 8#64) (dq := .full)
@@ -250,7 +251,7 @@ private theorem sret24_err_at_sp8_to_uninit160 (sp0 boxPtr : BitVec 64) (pad8 : 
     (ptsToUninit sp0 8 ∗
       ptsToU32 (sp0 + 8#64) .full 1#32 ∗ ptsToU32 ((sp0 + 8#64) + 4#64) .full 0#32 ∗
       ptsToU64 ((sp0 + 8#64) + 8#64) .full boxPtr ∗ ptsTo ((sp0 + 8#64) + 16#64) .full pad8 ∗
-      ptsToUninit (sp0 + 32#64) 128) ⊢ Carbon.bupd (ptsToUninit sp0 160) := by
+      ptsToUninit (sp0 + 32#64) 128) ⊢ AtomSep.bupd (ptsToUninit sp0 160) := by
   have h1 : (ptsToU32 (sp0 + 8#64) .full 1#32 ∗ ptsToU32 ((sp0 + 8#64) + 4#64) .full 0#32) =
       ptsToU64 (sp0 + 8#64) .full 1#64 := (ptsToU64_1_split32 (sp0 + 8#64) hbd).symm
   have h2 : (ptsToU64 (sp0 + 8#64) .full 1#64 ∗ ptsToU64 ((sp0 + 8#64) + 8#64) .full boxPtr) =
@@ -374,7 +375,7 @@ private theorem bytes_merge_pool_slice_at_08c {onExit : ProcessOutcome → Prop}
       (by sep_frame; exact Entails.rfl) ?_
     sym_stack_free
     sym_bind_regs rEnd
-    refine Carbon.Reaches.ret (Q := fun rb' =>
+    refine AtomSep.Reaches.ret (Q := fun rb' =>
       StackBelow rb.sp (224 + 5136) ∗
       (RustVecU8Own (MallocngBlock γ) vecPtr .full oldBs ∗
         ptsToU64 bufPtrPtr .full slicePtr ∗
@@ -383,7 +384,7 @@ private theorem bytes_merge_pool_slice_at_08c {onExit : ProcessOutcome → Prop}
         ProstDecodeErr0Own (MallocngBlock γ) rb'.x0 ∗
         DeserErr γ pl gid0 ma0 m0 paFloor saFloor 1200000 36))
       rfl (csp_of_epilogue (rEnd := rEnd) hs_sl) ?_
-    refine Entails.trans ?_ (Carbon.bupd_intro _)
+    refine Entails.trans ?_ (AtomSep.bupd_intro _)
     have herr := deserPoolHeap_to_err γ pl (gid0 := gid0) (ma0 := ma0) (m0 := m0)
       (paFloor := paFloor) (saFloor := saFloor) (bPhys := 1200000) (bSlots := 36)
       (maxBP := 1200000) (maxBS := 36) (remPhys := remPhys) (remSlots6400 := remSlots6400)
@@ -437,7 +438,7 @@ theorem prost_bytes_merge_pool_atom_ok {onExit : ProcessOutcome → Prop} {pl : 
       (prostBytesMergePoolSpec γ pl wt vecPtr bufPtrPtr slicePtr dataPtr dq oldBs bs
         gid0 ma0 m0 paFloor saFloor remPhys remSlots6400) := by
   have hcode : ctx ⊢ CodeAtomLoaded prostBytesMergeVecAtom pl :=
-    Entails.trans hd.codecs_ctx (by unfold ProtocolCodecsCtx; sep_cancel)
+    Entails.trans hd.codecs_ctx (by unfold ProtocolCodecsCoreNoTryFromCtx; sep_cancel)
   have hvfc := hpl.no_veneers prostBytesMergeVecAtom.id 0x0fc
   have hv39c := hpl.no_veneers prostBytesMergeVecAtom.id 0x39c
   have hcap_val : PROTO_LEN_CAP = 67108864 := rfl
@@ -703,7 +704,7 @@ theorem prost_bytes_merge_pool_atom_ok {onExit : ProcessOutcome → Prop} {pl : 
                 sym_steps
                 sym_stack_free
                 sym_bind_regs rEnd
-                refine Carbon.Reaches.ret (Q := fun rb' =>
+                refine AtomSep.Reaches.ret (Q := fun rb' =>
                   StackBelow rb.sp (224 + 5136) ∗
                   (RustVecU8Own (MallocngBlock γ) rb.x1 .full oldBs ∗
                     ptsToU64 rb.x2 .full slicePtr ∗
@@ -712,7 +713,7 @@ theorem prost_bytes_merge_pool_atom_ok {onExit : ProcessOutcome → Prop} {pl : 
                     ProstDecodeErr0Own (MallocngBlock γ) rb'.x0 ∗
                     DeserErr γ pl gid0 ma0 m0 paFloor saFloor 1200000 36))
                   rfl (csp_of_epilogue (rEnd := rEnd) hs_slow) ?_
-                refine Entails.trans ?_ (Carbon.bupd_intro _)
+                refine Entails.trans ?_ (AtomSep.bupd_intro _)
                 have herr := deserPoolHeap_to_err γ pl (gid0 := gid0) (ma0 := ma0) (m0 := m0)
                   (paFloor := paFloor) (saFloor := saFloor) (bPhys := 1200000) (bSlots := 36)
                   (maxBP := 1200000) (maxBS := 36) (remPhys := remPhys) (remSlots6400 := remSlots6400)

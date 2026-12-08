@@ -34,6 +34,7 @@ import Symbolic.Specifications.Model.EquationalTheory.Spqr
 import Symbolic.Specifications.Model.EquationalTheory.TrWireMsg
 public import Symbolic.Specifications.Refinement.Concretization
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
+import Symbolic.Proofs.Swarm.CREF.GammaBridge
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.RecvRep
 import VCVio.Prelude.Core
@@ -68,6 +69,9 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.TR.G1
 
+open DY.ALaCarte.Container (PartialFunDep)
+open DY.Bytes.PartialFunction (combine combine_eq)
+
 cref_open
 
 open DY DY.Comparse DY.Literal DY.Libsignal
@@ -77,10 +81,8 @@ open Symbolic.Swarm.CREF.TR.RecvRep
 theorem concat_injective {a₁ b₁ a₂ b₂ : DY.Bytes}
     (h : Concat.concat a₁ b₁ = Concat.concat a₂ b₂) : a₁ = a₂ ∧ b₁ = b₂ := by
   have h1 := congrArg (fun x => x.view? DY.Concat.Concat.SubF) h
-  change Bytes.view? (({ lhs := a₁, rhs := b₁ } : DY.Concat.Concat.SubF DY.Bytes).pack)
-      DY.Concat.Concat.SubF =
-    Bytes.view? (({ lhs := a₂, rhs := b₂ } : DY.Concat.Concat.SubF DY.Bytes).pack)
-      DY.Concat.Concat.SubF at h1
+  change Bytes.view? (({ lhs := a₁, rhs := b₁ } : DY.Concat.Concat.SubF DY.Bytes).pack) DY.Concat.Concat.SubF =
+    Bytes.view? (({ lhs := a₂, rhs := b₂ } : DY.Concat.Concat.SubF DY.Bytes).pack) DY.Concat.Concat.SubF at h1
   rw [BytesView.view_pack, BytesView.view_pack, Option.some.injEq] at h1
   cases h1
   exact ⟨rfl, rfl⟩
@@ -88,8 +90,7 @@ theorem concat_injective {a₁ b₁ a₂ b₂ : DY.Bytes}
 theorem trWireMsg_injective
     {v₁ : UInt8} {rk₁ : DY.Bytes} {c₁ pc₁ : UInt32} {ct₁ pq₁ : DY.Bytes} {ev₁ : DY.TrWire.EncodingVariation}
     {v₂ : UInt8} {rk₂ : DY.Bytes} {c₂ pc₂ : UInt32} {ct₂ pq₂ : DY.Bytes} {ev₂ : DY.TrWire.EncodingVariation}
-    (h : DY.TrWire.trWireMsg v₁ rk₁ c₁ pc₁ ct₁ pq₁ ev₁ =
-         DY.TrWire.trWireMsg v₂ rk₂ c₂ pc₂ ct₂ pq₂ ev₂) :
+    (h : DY.TrWire.trWireMsg v₁ rk₁ c₁ pc₁ ct₁ pq₁ ev₁ = DY.TrWire.trWireMsg v₂ rk₂ c₂ pc₂ ct₂ pq₂ ev₂) :
     v₁ = v₂ ∧ rk₁ = rk₂ ∧ c₁ = c₂ ∧ pc₁ = pc₂ ∧ ct₁ = ct₂ ∧ pq₁ = pq₂ ∧ ev₁ = ev₂ := by
   have h1 := congrArg (fun b => b.view? DY.TrWire.TrWireMsg.SubF) h
   change Bytes.view?
@@ -106,12 +107,10 @@ theorem trWireMsg_injective
 
 /-- If two `trWireMsg` terms have equal `.shape` under `gamma'`, then their `g.addr` values are
 equal, their scalar/variation fields are equal, and all three `DY.Bytes` child `.shape`s are equal. -/
-theorem trWireMsg_shape_eq_imp_addr_eq
-    (interpretation₁ interpretation₂ : ExternInterpretation)
+theorem trWireMsg_shape_eq_imp_addr_eq (interpretation₁ interpretation₂ : ExternInterpretation)
     (S₁ S₂ : OpaqueSymbolSemantics) (g₁ g₂ : Ghost)
     (v₁ : UInt8) (rk₁ : DY.Bytes) (c₁ pc₁ : UInt32) (ct₁ pq₁ : DY.Bytes) (ev₁ : DY.TrWire.EncodingVariation)
-    (v₂ : UInt8) (rk₂ : DY.Bytes) (c₂ pc₂ : UInt32) (ct₂ pq₂ : DY.Bytes) (ev₂ : DY.TrWire.EncodingVariation)
-    (hsh :
+    (v₂ : UInt8) (rk₂ : DY.Bytes) (c₂ pc₂ : UInt32) (ct₂ pq₂ : DY.Bytes) (ev₂ : DY.TrWire.EncodingVariation) (hsh :
       (gamma' interpretation₁ S₁ g₁ (DY.TrWire.trWireMsg v₁ rk₁ c₁ pc₁ ct₁ pq₁ ev₁)).shape =
       (gamma' interpretation₂ S₂ g₂ (DY.TrWire.trWireMsg v₂ rk₂ c₂ pc₂ ct₂ pq₂ ev₂)).shape) :
     g₁.addr (DY.TrWire.trWireMsg v₁ rk₁ c₁ pc₁ ct₁ pq₁ ev₁) =
@@ -146,12 +145,10 @@ theorem trWireMsg_shape_eq_imp_addr_eq
     rfl
   exact ⟨haddr, hv, hrk, hc, hpc, hct, hpq, hev⟩
 
-theorem trWire_shape_eq_imp_addr_eq
-    (interpretation₁ interpretation₂ : ExternInterpretation)
+theorem trWire_shape_eq_imp_addr_eq (interpretation₁ interpretation₂ : ExternInterpretation)
     (S₁ S₂ : OpaqueSymbolSemantics) (g₁ g₂ : Ghost)
     (v₁ : UInt8) (rk₁ : DY.Bytes) (c₁ pc₁ : UInt32) (ct₁ pq₁ : DY.Bytes) (ev₁ : DY.TrWire.EncodingVariation)
-    (v₂ : UInt8) (rk₂ : DY.Bytes) (c₂ pc₂ : UInt32) (ct₂ pq₂ : DY.Bytes) (ev₂ : DY.TrWire.EncodingVariation)
-    (hsh :
+    (v₂ : UInt8) (rk₂ : DY.Bytes) (c₂ pc₂ : UInt32) (ct₂ pq₂ : DY.Bytes) (ev₂ : DY.TrWire.EncodingVariation) (hsh :
       (gamma' interpretation₁ S₁ g₁ (DY.TrWire.trWireMsg v₁ rk₁ c₁ pc₁ ct₁ pq₁ ev₁)).shape =
       (gamma' interpretation₂ S₂ g₂ (DY.TrWire.trWireMsg v₂ rk₂ c₂ pc₂ ct₂ pq₂ ev₂)).shape) :
     g₁.addr (DY.TrWire.trWireMsg v₁ rk₁ c₁ pc₁ ct₁ pq₁ ev₁) =
@@ -167,99 +164,6 @@ theorem trWire_shape_eq_imp_addr_eq
     v₁ rk₁ c₁ pc₁ ct₁ pq₁ ev₁ v₂ rk₂ c₂ pc₂ ct₂ pq₂ ev₂ hsh
 
 /-! ## Universal Shape-to-Value Determination -/
-
-unseal DY.Bytes in
-private instance subRandomSA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subLit0SA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction concretizeLit (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subConcat0SA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction concretizeConcat (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, concatFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subDhPkSA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeDhPk i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subDhSA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeDh i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subKdf0SA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeKdf i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSym0SA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSym i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, symFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subTrunc0SA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction concretizeTrunc (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, truncFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subVariant0SA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeVariant i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrInitSA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrInit S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrSendStateSA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrSendState S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrSendKeySA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrSendKey S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrSendMsgSA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrSendMsg S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrRecvStateSA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrRecvState S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrRecvKeySA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrRecvKey S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrChainKeySA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrChainKey S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subTrWire0SA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, trWireFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subKemPkSA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeKemPk S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subKemEncapSA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeKemEncap i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subKemSSSA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeKemSS i S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subKemRejSA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeKemRej S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subVkSA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeVk S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, sigFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSignSA (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSign S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, sigFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 structure EvalG where
   val : HwBytes
@@ -326,20 +230,20 @@ def evalTrWireFuns : (id : Fin 1) → DY.Bytes.PartialFunction (DY.TrWire.SubF.i
 def evalAllFuns (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : (id : Fin 12) →
     DY.Bytes.PartialFunction (DY.Libsignal.Composed.SubF.internal id) EvalG
   | 0 => liftPF (concretizeRandom g)
-  | 1 => DY.Bytes.PartialFunction.combine evalLitFuns
-  | 2 => DY.Bytes.PartialFunction.combine evalConcatFuns
-  | 3 => DY.Bytes.PartialFunction.combine (evalDhFuns i)
-  | 4 => DY.Bytes.PartialFunction.combine (evalKdfFuns i)
-  | 5 => DY.Bytes.PartialFunction.combine (evalSymFuns i)
-  | 6 => DY.Bytes.PartialFunction.combine evalTruncFuns
-  | 7 => DY.Bytes.PartialFunction.combine (evalX25519Funs i)
-  | 8 => DY.Bytes.PartialFunction.combine (evalKemFuns i S)
-  | 9 => DY.Bytes.PartialFunction.combine (evalSigFuns S)
-  | 10 => DY.Bytes.PartialFunction.combine (evalSpqrFuns S)
-  | 11 => DY.Bytes.PartialFunction.combine evalTrWireFuns
+  | 1 => combine evalLitFuns
+  | 2 => combine evalConcatFuns
+  | 3 => combine (evalDhFuns i)
+  | 4 => combine (evalKdfFuns i)
+  | 5 => combine (evalSymFuns i)
+  | 6 => combine evalTruncFuns
+  | 7 => combine (evalX25519Funs i)
+  | 8 => combine (evalKemFuns i S)
+  | 9 => combine (evalSigFuns S)
+  | 10 => combine (evalSpqrFuns S)
+  | 11 => combine evalTrWireFuns
 
 def evalAll (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.Function EvalG :=
-  DY.Bytes.PartialFunction.combine (evalAllFuns i S g)
+  combine (evalAllFuns i S g)
 
 def evalShape (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (b : DY.Bytes) : EvalG :=
   b.rec (evalAll i S g)
@@ -347,55 +251,55 @@ def evalShape (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
 unseal DY.Bytes in
 private instance subEvalRandom (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (liftPF (concretizeRandom g)) (evalAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subEvalLit0 (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (liftPF concretizeLit) (evalAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalLitFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalLitFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subEvalConcat0 (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction evalConcat0 (evalAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalConcatFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalConcatFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subEvalDhPk (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (liftPF (concretizeDhPk i)) (evalAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalDhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalDhFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subEvalDh (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (liftPF (concretizeDh i)) (evalAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalDhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalDhFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subEvalKdf0 (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (liftPF (concretizeKdf i)) (evalAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalKdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalKdfFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subEvalSym0 (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (liftPF (concretizeSym i)) (evalAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalSymFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalSymFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subEvalTrunc0 (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (liftPF concretizeTrunc) (evalAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalTruncFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalTruncFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subEvalVariant0 (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (liftPF (concretizeVariant i)) (evalAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalX25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalX25519Funs, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subEvalTrWire0 (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction evalTrWire0 (evalAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalTrWireFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalTrWireFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subEvalKemEncap (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (liftPF (concretizeKemEncap i)) (evalAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalKemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalKemFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subEvalKemSS (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (liftPF (concretizeKemSS i S)) (evalAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalKemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalKemFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subEvalKemRej (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (liftPF (concretizeKemRej S)) (evalAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalKemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [evalAll, evalAllFuns, evalKemFuns, combine_eq]; rfl⟩
 
 theorem evalShape_litOf (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (bs : HwBytes) :
     (evalShape i S g (litOf bs)).val = bs := by
@@ -418,10 +322,8 @@ theorem evalShape_concat (i : ExternInterpretation) (S : OpaqueSymbolSemantics) 
 private theorem lift_partialFunDep
     {f g : Type → Type} [DY.ALaCarte.FunctorSizeOf f] [DY.ALaCarte.FunctorSizeOf g]
     [DY.ALaCarte.SubFunctorTC f g] [DY.ALaCarte.Representable g]
-    {motive : DY.ALaCarte.ContainerFor g → Prop}
-    (h : DY.ALaCarte.Container.PartialFunDep f (g := g) motive)
-    (x : f (DY.ALaCarte.ContainerFor g))
-    (rec : ∀ y : DY.ALaCarte.ContainerFor g,
+    {motive : DY.ALaCarte.ContainerFor g → Prop} (h : PartialFunDep f (g := g) motive)
+    (x : f (DY.ALaCarte.ContainerFor g)) (rec : ∀ y : DY.ALaCarte.ContainerFor g,
       sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf (DY.ALaCarte.SubFunctorTC.inj (g := g) x) → motive y) :
     motive (DY.ALaCarte.Container.pack g (DY.ALaCarte.SubFunctorTC.inj (g := g) x)) :=
   _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.lift_partialFunDep h x rec
@@ -433,8 +335,7 @@ private theorem partialFunDep_spqr_eval
     (gF : DY.Bytes.PartialFunction SubF ConcretizedTerm) [DY.Bytes.SubFunction gF (concretizeAll i S g)]
     (hleaf : ∀ (x : SubF DY.Bytes) (rec : ∀ y : DY.Bytes, sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x → ConcretizedTerm),
       (gF x rec).shape = litOf (gF x rec).bytes) :
-    DY.ALaCarte.Container.PartialFunDep SubF (g := DY.BytesF)
-      (fun u : DY.Bytes =>
+    PartialFunDep SubF (g := DY.BytesF) (fun u : DY.Bytes =>
         (evalShape i S g (gamma' i S g u).shape).val = (gamma' i S g u).bytes) := by
   intro x _
   rw [← DY.BytesView.pack_eq_container_pack x]
@@ -447,13 +348,10 @@ private theorem partialFunDep_eval_step
     {SubF : Type → Type} [SubBytesFunctor SubF] [BytesFunctor.Has SubF]
     (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (gF : DY.Bytes.PartialFunction SubF ConcretizedTerm) [DY.Bytes.SubFunction gF (concretizeAll i S g)]
-    (hstep : ∀ (x : SubF DY.Bytes)
-      (_ih : ∀ y : DY.Bytes, sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x →
+    (hstep : ∀ (x : SubF DY.Bytes) (_ih : ∀ y : DY.Bytes, sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x →
         (evalShape i S g (gamma' i S g y).shape).val = (gamma' i S g y).bytes),
-      (evalShape i S g (gF x (fun y _ => gamma' i S g y)).shape).val =
-        (gF x (fun y _ => gamma' i S g y)).bytes) :
-    DY.ALaCarte.Container.PartialFunDep SubF (g := DY.BytesF)
-      (fun u : DY.Bytes =>
+      (evalShape i S g (gF x (fun y _ => gamma' i S g y)).shape).val = (gF x (fun y _ => gamma' i S g y)).bytes) :
+    PartialFunDep SubF (g := DY.BytesF) (fun u : DY.Bytes =>
         (evalShape i S g (gamma' i S g u).shape).val = (gamma' i S g u).bytes) := by
   intro x ih
   rw [← DY.BytesView.pack_eq_container_pack x]
@@ -465,12 +363,10 @@ private theorem partialFunDep_eval_step
 unseal DY.Bytes in
 /-- For every `u : DY.Bytes`, `evalShape i S g` on `(gamma' i S g u).shape` recovers
 `gamma i S g u = (gamma' i S g u).val`. -/
-theorem evalShape_shape
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (u : DY.Bytes) :
+theorem evalShape_shape (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (u : DY.Bytes) :
     (evalShape i S g (gamma' i S g u).shape).val = gamma i S g u := by
   change (evalShape i S g (gamma' i S g u).shape).val = (gamma' i S g u).bytes
-  refine DY.ALaCarte.Container.rec (f := DY.BytesF)
-    (motive := fun u : DY.Bytes =>
+  refine DY.ALaCarte.Container.rec (f := DY.BytesF) (motive := fun u : DY.Bytes =>
       (evalShape i S g (gamma' i S g u).shape).val = (gamma' i S g u).bytes) ?_ u
   rintro ⟨⟨id, hid⟩, val⟩ rec
   match id with
@@ -634,8 +530,7 @@ theorem evalShape_shape
   | n + 12 => omega
 
 /-- Any two `DY.Bytes` terms with equal `.shape` under `gamma'` have equal `gamma` bytes. -/
-theorem gamma_eq_of_shape_eq
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (u₁ u₂ : DY.Bytes)
+theorem gamma_eq_of_shape_eq (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (u₁ u₂ : DY.Bytes)
     (hsh : (gamma' i S g u₁).shape = (gamma' i S g u₂).shape) :
     gamma i S g u₁ = gamma i S g u₂ := by
   rw [← evalShape_shape i S g u₁, ← evalShape_shape i S g u₂, hsh]

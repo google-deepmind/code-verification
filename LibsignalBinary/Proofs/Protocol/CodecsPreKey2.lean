@@ -36,13 +36,13 @@ namespace LibsignalBinary.Proofs.Protocol.CodecsPreKey2
 
 open Arm64 (USER_VA_LIMIT ConditionHolds leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails ptsTo ptsToU64
   sepExists sepExists_elim sepExists_intro
   pure_sepConj_elim_left pure_sepConj_intro_left
   ptsTo_append conditionHolds_CS_subPState
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ MMAP_THRESHOLD mallocPhysCost mallocSlotsCost
@@ -170,12 +170,12 @@ theorem bv64_ofNat_sub {n k : Nat} (hle : k ≤ n) (hn : n < 2 ^ 64) :
   CodecsProst2.bv64_ofNat_sub hle hn
 
 theorem subs_no_borrow_of_le {n k : Nat} (hle : k ≤ n) (hn : n < 2 ^ 64) :
-    ConditionHolds .CC (Carbon.subPState (BitVec.ofNat 64 n) (BitVec.ofNat 64 k)) = false := by
-  have hcs : (Carbon.subPState (BitVec.ofNat 64 n) (BitVec.ofNat 64 k)).c = true := by
-    change ConditionHolds .CS (Carbon.subPState (BitVec.ofNat 64 n) (BitVec.ofNat 64 k)) = true
+    ConditionHolds .CC (AtomSep.subPState (BitVec.ofNat 64 n) (BitVec.ofNat 64 k)) = false := by
+  have hcs : (AtomSep.subPState (BitVec.ofNat 64 n) (BitVec.ofNat 64 k)).c = true := by
+    change ConditionHolds .CS (AtomSep.subPState (BitVec.ofNat 64 n) (BitVec.ofNat 64 k)) = true
     rw [conditionHolds_CS_subPState, decide_eq_true_eq, BitVec.le_def,
       BitVec.toNat_ofNat, BitVec.toNat_ofNat]; omega
-  change (!(Carbon.subPState (BitVec.ofNat 64 n) (BitVec.ofNat 64 k)).c) = false; rw [hcs]; rfl
+  change (!(AtomSep.subPState (BitVec.ofNat 64 n) (BitVec.ofNat 64 k)).c) = false; rw [hcs]; rfl
 
 theorem cursor_advance_bound {dataPtr : BitVec 64} {len k : Nat}
     (hbnd : dataPtr.toNat + len ≤ 2 ^ 64) (hle : k ≤ len) :

@@ -32,7 +32,7 @@ set_option autoImplicit false
 
 namespace VDec.Lift
 
-open Arm64 Carbon Carbon.ObjLink VDec.IR
+open Arm64 AtomSep AtomSep.ObjLink VDec.IR
 
 /-! ## 4. Instruction Lifter (`liftFnInst`) -/
 
@@ -128,6 +128,70 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
       let (id, st1) ← st.readReg64OrUndef lay (.gpr (BitVec.ofNat 5 i))
       let (rest, st2) ← liftCallArgsAux lay (i + 1) n st1
       some (id :: rest, st2)
+
+/-- Read `vargCount` ABI SIMD argument registers (`v0 .. v(vargCount-1)`) as `.v128` SSA IDs
+    (materializing undefined sparse argument holes via `readVregOrUndef`). -/
+@[expose] def liftCallVArgsAux : Nat → Nat → FnLiftState → List Nat × FnLiftState
+  | _, 0, st => ([], st)
+  | i, n + 1, st =>
+      let (id, st1) := st.readVregOrUndef (BitVec.ofNat 5 i)
+      let (rest, st2) := liftCallVArgsAux (i + 1) n st1
+      (id :: rest, st2)
+
+/-- Read all AAPCS64 call argument registers `[x8 (if isSret)] ++ x0..x(ac-1) ++ v0..v(vac-1)`.
+    At `vargCount = 0` this reduces definitionally to the GPR-only path. -/
+@[expose] def liftCallAllArgs (lay : FrameLayout) (isSret : Bool) (argCount vargCount : Nat)
+    (st : FnLiftState) : Option (List Nat × FnLiftState) :=
+  match vargCount with
+  | 0 =>
+      if isSret then do
+        let (x8Id, st0) ← st.readReg64 lay (.gpr 8#5)
+        let (argIds, st1) ← liftCallArgsAux lay 0 argCount st0
+        some (x8Id :: argIds, st1)
+      else
+        liftCallArgsAux lay 0 argCount st
+  | _ + 1 => do
+      let (gprIds, st1) ←
+        if isSret then do
+          let (x8Id, st0) ← st.readReg64 lay (.gpr 8#5)
+          let (argIds, st1) ← liftCallArgsAux lay 0 argCount st0
+          some (x8Id :: argIds, st1)
+        else
+          liftCallArgsAux lay 0 argCount st
+      let (vIds, st2) := liftCallVArgsAux 0 vargCount st1
+      some (gprIds ++ vIds, st2)
+
+/-- Bind `vretCount` ABI SIMD return registers (`v0 .. v(vretCount-1)`) to SSA IDs
+    `baseId .. baseId + vretCount - 1`. -/
+@[expose] def bindCallVRetRegsAux : Nat → Nat → Nat → FnLiftState → Option FnLiftState
+  | _, _, 0, st => some st
+  | i, baseId, n + 1, st => do
+      let st1 ← st.writeVreg (BitVec.ofNat 5 i) baseId
+      bindCallVRetRegsAux (i + 1) (baseId + 1) n st1
+
+/-- Bind call return registers `x0..x(retCount-1)` and `v0..v(vretCount-1)` to SSA IDs
+    starting at `retBase`. At `vretCount = 0` reduces definitionally to the GPR-only path. -/
+@[expose] def bindCallRetRegs (st : FnLiftState) (retBase retCount vretCount : Nat) :
+    Option FnLiftState :=
+  match vretCount with
+  | 0 =>
+      match retCount with
+      | 0 => some st
+      | 1 => st.writeGpr (.gpr 0#5) (.ssa retBase .i64)
+      | 2 => do
+          let st1 ← st.writeGpr (.gpr 0#5) (.ssa retBase .i64)
+          st1.writeGpr (.gpr 1#5) (.ssa (retBase + 1) .i64)
+      | _ => none
+  | _ + 1 => do
+      let stGpr ←
+        match retCount with
+        | 0 => some st
+        | 1 => st.writeGpr (.gpr 0#5) (.ssa retBase .i64)
+        | 2 => do
+            let st1 ← st.writeGpr (.gpr 0#5) (.ssa retBase .i64)
+            st1.writeGpr (.gpr 1#5) (.ssa (retBase + 1) .i64)
+        | _ => none
+      bindCallVRetRegsAux 0 (retBase + retCount) vretCount stGpr
 
 /-- Read an 8-byte private stack slot as a 64-bit `SymVal` (rejects `.ssa _ .i32` partial slots). -/
 @[expose] def readPrivateSlot64 (st : FnLiftState) (slotId : Nat) : Option SymVal :=
@@ -745,6 +809,99 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
       let st3 := st2.pushEffect (.store msz (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId elemId))
       applyWbOpt st3 wb?
 
+/-- General lifting helper for AdvSIMD single-structure `LD2`/`LD4` and `ST2`/`ST4` (`selem ∈ {2, 4}`). -/
+@[expose] def liftFnSimdLdStSingle (lay : FrameLayout) (st : FnLiftState)
+    (isLoad q postIdx : Bool) (selem : Nat) (rm : VReg) (scale : BitVec 2) (sBit : Bool)
+    (size : BitVec 2) (rn : Reg) (vt : VReg) : Option FnLiftState :=
+  if !Arm64.validSimdLdStSingle scale sBit size || !(selem == 2 || selem == 4) then none
+  else do
+    let msz := Arm64.simdLdStSingleWidth scale size
+    let idx := Arm64.simdLdStSingleLaneIdx q scale sBit size
+    let total := selem * msz.bytes
+    let (addrId, wb?, st1) ← liftFnSimdMemAddr lay st rn postIdx rm total
+    if isLoad then
+      if selem == 2 then
+        let old0 ← st1.readVreg vt
+        let old1 ← st1.readVreg (vt + 1#5)
+        let loadOp : Op :=
+          match msz with
+          | .B8  => .load .H16 false false (toDeBruijn st1.nextId addrId)
+          | .H16 => .load .W32 false false (toDeBruijn st1.nextId addrId)
+          | .W32 => .load .X64 false true  (toDeBruijn st1.nextId addrId)
+          | .X64 => .loadQ (toDeBruijn st1.nextId addrId)
+        let (rawId, st2) := st1.pushOp loadOp
+        let (r0, s0) := st2.emit2 (.simdSetLaneFromChunk msz idx 0) old0 rawId
+        let (r1, s1) := s0.emit2 (.simdSetLaneFromChunk msz idx 1) old1 rawId
+        let st4 ← applyWbOpt s1 wb?
+        let t0 ← st4.writeVreg vt r0
+        t0.writeVreg (vt + 1#5) r1
+      else
+        let old0 ← st1.readVreg vt
+        let old1 ← st1.readVreg (vt + 1#5)
+        let old2 ← st1.readVreg (vt + 2#5)
+        let old3 ← st1.readVreg (vt + 3#5)
+        match msz with
+        | .X64 =>
+          let (raw0, st2) := st1.pushPairOp (.loadPairQ (toDeBruijn st1.nextId addrId))
+          let raw1 := raw0 + 1
+          let (r0, s0) := st2.emit2 (.simdSetLaneFromChunk .X64 idx 0) old0 raw0
+          let (r1, s1) := s0.emit2 (.simdSetLaneFromChunk .X64 idx 1) old1 raw0
+          let (r2, s2) := s1.emit2 (.simdSetLaneFromChunk .X64 idx 0) old2 raw1
+          let (r3, s3) := s2.emit2 (.simdSetLaneFromChunk .X64 idx 1) old3 raw1
+          let st4 ← applyWbOpt s3 wb?
+          let t0 ← st4.writeVreg vt r0
+          let t1 ← t0.writeVreg (vt + 1#5) r1
+          let t2 ← t1.writeVreg (vt + 2#5) r2
+          t2.writeVreg (vt + 3#5) r3
+        | _ =>
+          let loadOp : Op :=
+            match msz with
+            | .B8  => .load .W32 false false (toDeBruijn st1.nextId addrId)
+            | .H16 => .load .X64 false true  (toDeBruijn st1.nextId addrId)
+            | _    => .loadQ (toDeBruijn st1.nextId addrId)
+          let (rawId, st2) := st1.pushOp loadOp
+          let (r0, s0) := st2.emit2 (.simdSetLaneFromChunk msz idx 0) old0 rawId
+          let (r1, s1) := s0.emit2 (.simdSetLaneFromChunk msz idx 1) old1 rawId
+          let (r2, s2) := s1.emit2 (.simdSetLaneFromChunk msz idx 2) old2 rawId
+          let (r3, s3) := s2.emit2 (.simdSetLaneFromChunk msz idx 3) old3 rawId
+          let st4 ← applyWbOpt s3 wb?
+          let t0 ← st4.writeVreg vt r0
+          let t1 ← t0.writeVreg (vt + 1#5) r1
+          let t2 ← t1.writeVreg (vt + 2#5) r2
+          t2.writeVreg (vt + 3#5) r3
+    else
+      if selem == 2 then
+        let v0 ← st1.readVreg vt
+        let v1 ← st1.readVreg (vt + 1#5)
+        let (valId, st2) := emitMany st1 (.simdPackSingle msz idx) [v0, v1]
+        let storeOp : Op :=
+          match msz with
+          | .B8  => .store .H16 (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId)
+          | .H16 => .store .W32 (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId)
+          | .W32 => .store .X64 (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId)
+          | .X64 => .storeQ (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId)
+        applyWbOpt (st2.pushEffect storeOp) wb?
+      else
+        let v0 ← st1.readVreg vt
+        let v1 ← st1.readVreg (vt + 1#5)
+        let v2 ← st1.readVreg (vt + 2#5)
+        let v3 ← st1.readVreg (vt + 3#5)
+        match msz with
+        | .X64 =>
+          let (c0, s0) := emitMany st1 (.simdPackSingle .X64 idx) [v0, v1]
+          let (c1, s1) := emitMany s0 (.simdPackSingle .X64 idx) [v2, v3]
+          let st3 := s1.pushEffect (.storePairQ (toDeBruijn s1.nextId addrId)
+            (toDeBruijn s1.nextId c0) (toDeBruijn s1.nextId c1))
+          applyWbOpt st3 wb?
+        | _ =>
+          let (valId, st2) := emitMany st1 (.simdPackSingle msz idx) [v0, v1, v2, v3]
+          let storeOp : Op :=
+            match msz with
+            | .B8  => .store .W32 (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId)
+            | .H16 => .store .X64 (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId)
+            | _    => .storeQ (toDeBruijn st2.nextId addrId) (toDeBruijn st2.nextId valId)
+          applyWbOpt (st2.pushEffect storeOp) wb?
+
 /-- Whether scaled `:lo12:` relocation kind `k` matches memory access width `mw`. -/
 @[expose] def mwMatchesLdstLo12 : Arm64.Obj.RelocKind → MemWidth → Bool
   | .ldst64Lo12, .X64 => true
@@ -836,41 +993,78 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
       let st1 ← liftStackProbeStep lay st (st.spOff - Int.ofNat stepBytes)
       liftStackProbeLoopAux lay stepBytes k st1
 
+/-- Extract a scalar value from a 64-bit incoming caller stack argument SSA value `id` at
+    intra-word byte offset `byteOff` (`byteOff + mw.bytes ≤ 8`). -/
+@[expose] def liftReadStackArgScalar (st : FnLiftState) (rw : RegWidth) (mw : MemWidth)
+    (signed : Bool) (rt : Reg) (id : Nat) (byteOff : Nat) : Option FnLiftState :=
+  let (shifted, st0) :=
+    if byteOff == 0 then (id, st)
+    else st.emit1 (.lsr64Imm (byteOff * 8)) id
+  match rw, mw, signed with
+  | .W64, .X64, _ => st0.writeGpr rt (.ssa shifted .i64)
+  | .W32, .X64, _ | .W32, .W32, _ =>
+      let (v32, st1) := st0.emit1 .trunc64to32 shifted
+      st1.writeGpr rt (.ssa v32 .i32)
+  | .W64, .W32, false =>
+      let (v32, st1) := st0.emit1 .trunc64to32 shifted
+      let (v64, st2) := st1.emit1 .zext32to64 v32
+      st2.writeGpr rt (.ssa v64 .i64)
+  | .W64, .W32, true =>
+      let (v32, st1) := st0.emit1 .trunc64to32 shifted
+      let (v64, st2) := st1.emit1 .sext32to64 v32
+      st2.writeGpr rt (.ssa v64 .i64)
+  | .W32, .H16, false =>
+      let (v32, st1) := st0.emit1 .trunc64to32 shifted
+      let (res, st2) := st1.emit1 .zext16to32 v32
+      st2.writeGpr rt (.ssa res .i32)
+  | .W32, .H16, true =>
+      let (v32, st1) := st0.emit1 .trunc64to32 shifted
+      let (res, st2) := st1.emit1 .sext16to32 v32
+      st2.writeGpr rt (.ssa res .i32)
+  | .W64, .H16, false =>
+      let (res, st1) := st0.emit1 .zext16to64 shifted
+      st1.writeGpr rt (.ssa res .i64)
+  | .W64, .H16, true =>
+      let (res, st1) := st0.emit1 .sext16to64 shifted
+      st1.writeGpr rt (.ssa res .i64)
+  | .W32, .B8, false =>
+      let (v32, st1) := st0.emit1 .trunc64to32 shifted
+      let (res, st2) := st1.emit1 .zext8to32 v32
+      st2.writeGpr rt (.ssa res .i32)
+  | .W32, .B8, true =>
+      let (v32, st1) := st0.emit1 .trunc64to32 shifted
+      let (res, st2) := st1.emit1 .sext8to32 v32
+      st2.writeGpr rt (.ssa res .i32)
+  | .W64, .B8, false =>
+      let (res, st1) := st0.emit1 .zext8to64 shifted
+      st1.writeGpr rt (.ssa res .i64)
+  | .W64, .B8, true =>
+      let (res, st1) := st0.emit1 .sext8to64 shifted
+      st1.writeGpr rt (.ssa res .i64)
+
 /-- Lift a single `FnMachInst` (including `.call26`, symbolic `sp` adjustments, private slot
-    `str`/`ldr`/`stp`/`ldp`, standalone/paired `ADRP`/`:lo12:` addressing, and general ALU/memory). -/
+    `str`/`ldr`/`stp`/`ldp`, read-only incoming stack-arg loads, standalone/paired `ADRP`/`:lo12:`
+    addressing, and general ALU/memory). -/
 @[expose] def liftFnInst (lay : FrameLayout) (st : FnLiftState) (mi : FnMachInst)
-    (flavor : Carbon.AbiFlavor := .sysv) : Option FnLiftState :=
+    (flavor : AtomSep.AbiFlavor := .sysv) (stackArgs : List (Option Nat) := []) : Option FnLiftState :=
   match mi.reloc with
-  | .call26 symId _ argCount retCount preserveDMask _ => do
+  | .call26 symId _ argCount retCount preserveDMask _ vargCount vretCount => do
       -- Require full 16-aligned frame allocated before calling a callee.
       if st.spOff != -(Int.ofNat lay.frameSize) then none
-      let (argIds, st1) ← liftCallArgsAux lay 0 argCount st
+      let (argIds, st1) ← liftCallAllArgs lay false argCount vargCount st
       let argDbs := argIds.map (toDeBruijn st1.nextId)
-      let (retBase, st2) := st1.pushCall symId argDbs retCount
+      let (retBase, st2) := st1.pushCall symId argDbs retCount vretCount
       let st3 := st2.clobberForCall flavor preserveDMask
-      match retCount with
-      | 0 => some st3
-      | 1 => st3.writeGpr (.gpr 0#5) (.ssa retBase .i64)
-      | 2 => do
-          let st4 ← st3.writeGpr (.gpr 0#5) (.ssa retBase .i64)
-          st4.writeGpr (.gpr 1#5) (.ssa (retBase + 1) .i64)
-      | _ => none
-  | .call26Sret symId _ argCount retCount preserveDMask _ => do
+      bindCallRetRegs st3 retBase retCount vretCount
+  | .call26Sret symId _ argCount retCount preserveDMask _ vargCount vretCount => do
       -- Require full 16-aligned frame allocated before calling an sret callee.
       if st.spOff != -(Int.ofNat lay.frameSize) then none
-      let (x8Id, st0) ← st.readReg64 lay (.gpr 8#5)
-      let (argIds, st1) ← liftCallArgsAux lay 0 argCount st0
-      let argDbs := (x8Id :: argIds).map (toDeBruijn st1.nextId)
-      let (retBase, st2) := st1.pushCall symId argDbs retCount
+      let (argIds, st1) ← liftCallAllArgs lay true argCount vargCount st
+      let argDbs := argIds.map (toDeBruijn st1.nextId)
+      let (retBase, st2) := st1.pushCall symId argDbs retCount vretCount
       let st3 := st2.clobberForCall flavor preserveDMask
-      match retCount with
-      | 0 => some st3
-      | 1 => st3.writeGpr (.gpr 0#5) (.ssa retBase .i64)
-      | 2 => do
-          let st4 ← st3.writeGpr (.gpr 0#5) (.ssa retBase .i64)
-          st4.writeGpr (.gpr 1#5) (.ssa (retBase + 1) .i64)
-      | _ => none
-  | .jump26 _ _ _ _ | .jump26Sret _ _ _ _ | .selfTailCall _ _ _ => none
+      bindCallRetRegs st3 retBase retCount vretCount
+  | .jump26 _ _ _ _ _ | .jump26Sret _ _ _ _ _ | .selfTailCall _ _ _ _ => none
   | .adrpAdd symId _ addend rd =>
       let (valId, st1) := st.emit0 (.symAddr symId addend)
       st1.writeGpr rd (.ssa valId .i64)
@@ -945,27 +1139,24 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
             some (st1.pushEffect (.storeD (toDeBruijn st1.nextId addrId) (toDeBruijn st1.nextId valId)))
           else none
       | _ => none
-  | .blr argCount retCount preserveDMask =>
+  | .blr argCount retCount preserveDMask isSret vargCount vretCount =>
       match mi.inst with
       | .blr rn => do
           if rn == .sp then none
           if st.spOff != -(Int.ofNat lay.frameSize) then none
-          if !decide (argCount ≤ 8) || !decide (retCount ≤ 2) then none
+          if !decide (argCount ≤ 8) || !decide (retCount ≤ 2) ||
+             !decide (vargCount ≤ 8) || !decide (vretCount ≤ 8) then none
           let (targetId, st1) ← st.readReg64 lay rn
-          let (argIds, st2) ← liftCallArgsAux lay 0 argCount st1
+          let (argIds, st2) ← liftCallAllArgs lay isSret argCount vargCount st1
           let dbTarget := toDeBruijn st2.nextId targetId
           let dbArgs := argIds.map (toDeBruijn st2.nextId)
-          let (retBase, st3) := st2.pushCallOp (.callIndirect dbTarget dbArgs retCount) retCount
+          let (retBase, st3) :=
+            st2.pushCallOp (.callIndirect dbTarget dbArgs retCount isSret vargCount vretCount)
+              (retCount + vretCount)
           let st4 := st3.clobberForCall flavor preserveDMask
-          match retCount with
-          | 0 => some st4
-          | 1 => st4.writeGpr (.gpr 0#5) (.ssa retBase .i64)
-          | 2 => do
-              let st5 ← st4.writeGpr (.gpr 0#5) (.ssa retBase .i64)
-              st5.writeGpr (.gpr 1#5) (.ssa (retBase + 1) .i64)
-          | _ => none
+          bindCallRetRegs st4 retBase retCount vretCount
       | _ => none
-  | .tailBr _ => none
+  | .tailBr _ _ => none
   | .adrAnchor anchorOff =>
       match mi.inst with
       | .adr false rd _ =>
@@ -974,25 +1165,13 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
           else none
       | _ => none
   | .jumpTable _ => none
-  | .selfCall symId argCount retCount isSret preserveDMask => do
+  | .selfCall symId argCount retCount isSret preserveDMask vargCount vretCount => do
       if st.spOff != -(Int.ofNat lay.frameSize) then none
-      let (argIds, st1) ←
-        if isSret then do
-          let (x8Id, st0) ← st.readReg64 lay (.gpr 8#5)
-          let (restIds, st1) ← liftCallArgsAux lay 0 argCount st0
-          some (x8Id :: restIds, st1)
-        else
-          liftCallArgsAux lay 0 argCount st
+      let (argIds, st1) ← liftCallAllArgs lay isSret argCount vargCount st
       let argDbs := argIds.map (toDeBruijn st1.nextId)
-      let (retBase, st2) := st1.pushCall symId argDbs retCount
+      let (retBase, st2) := st1.pushCall symId argDbs retCount vretCount
       let st3 := st2.clobberForCall flavor preserveDMask
-      match retCount with
-      | 0 => some st3
-      | 1 => st3.writeGpr (.gpr 0#5) (.ssa retBase .i64)
-      | 2 => do
-          let st4 ← st3.writeGpr (.gpr 0#5) (.ssa retBase .i64)
-          st4.writeGpr (.gpr 1#5) (.ssa (retBase + 1) .i64)
-      | _ => none
+      bindCallRetRegs st3 retBase retCount vretCount
   | .stackProbeLoop limReg stepPages _ =>
       if !(decide (limReg.toNat < 31) && decide (0 < stepPages.toNat)) then none
       else
@@ -1218,14 +1397,20 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
             let (newFId, st3) := st2.emit3 pOp rnId immId fId
             some { st3 with flags := some newFId }
     | .ldr rw mw signed rt addr =>
-        -- Private slot restore (`ldr x28, [sp, #272]`, `ldr w0, [sp, #272]`, or post-index `ldr x30, [sp], #16`): zero IR ops!
+        -- Private slot restore (`ldr x28, [sp, #272]`, `ldr w0, [sp, #272]`, or post-index `ldr x30, [sp], #16`),
+        -- or read-only incoming caller stack arg load (`effOff ≥ 0`): zero IR memory ops!
         match rw, mw, signed, addr with
         | .W64, .X64, false, .Offset rn imm | .W64, .X64, false, .UnscaledOffset rn imm =>
             match resolveDirectPrivateSlot lay rn st imm 8 with
             | some slotId => do
                 let sv ← readPrivateSlot64 st slotId
                 st.writeGpr rt sv
-            | none => liftFnLdrGen lay st .W64 .X64 false rt addr
+            | none =>
+                match resolveDirectStackArg lay rn st imm 8 with
+                | some (slotIdx, byteOff) => do
+                    let id ← (stackArgs[slotIdx]?).join
+                    liftReadStackArgScalar st .W64 .X64 false rt id byteOff
+                | none => liftFnLdrGen lay st .W64 .X64 false rt addr
         | .W64, .X64, false, .PostIndex .sp imm => do
             let slotId ← resolveDirectPrivateSlot lay .sp st 0#64 8
             let sv ← readPrivateSlot64 st slotId
@@ -1239,7 +1424,18 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
                 match (st.slots[slotId]?).join with
                 | some (.ssa id .i32) => st.writeGpr rt (.ssa id .i32)
                 | _ => none
-            | none => liftFnLdrGen lay st .W32 .W32 false rt addr
+            | none =>
+                match resolveDirectStackArg lay rn st imm 4 with
+                | some (slotIdx, byteOff) => do
+                    let id ← (stackArgs[slotIdx]?).join
+                    liftReadStackArgScalar st .W32 .W32 false rt id byteOff
+                | none => liftFnLdrGen lay st .W32 .W32 false rt addr
+        | _, _, _, .Offset rn imm | _, _, _, .UnscaledOffset rn imm =>
+            match resolveDirectStackArg lay rn st imm mw.bytes with
+            | some (slotIdx, byteOff) => do
+                let id ← (stackArgs[slotIdx]?).join
+                liftReadStackArgScalar st rw mw signed rt id byteOff
+            | none => liftFnLdrGen lay st rw mw signed rt addr
         | _, _, _, _ => liftFnLdrGen lay st rw mw signed rt addr
     | .str mw rt addr =>
         -- Private slot save (`str x28, [sp, #272]`, `str w0, [sp, #272]`, or pre-index `str x30, [sp, #-16]!`):
@@ -1314,7 +1510,7 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
         | _, _ => none
     | .ldp w signed rt1 rt2 addr =>
         -- Private 64-bit pair restore (`ldp x29, x30, [sp, #256]` or post-index `ldp x29, x30, [sp], #64`),
-        -- falling back to general `loadPair64` for non-private-slot memory pairs.
+        -- or read-only incoming caller stack arg pair load (`effOff ≥ 0`), falling back to general `loadPair64`.
         match w, signed, addr with
         | .W64, false, .Offset rn imm => do
             if rt1 == rt2 then none
@@ -1324,7 +1520,14 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
                 let sv2 ← readPrivateSlot64 st s2
                 let st1 ← st.writeGpr rt1 sv1
                 st1.writeGpr rt2 sv2
-            | none => liftFnLdpGen lay st rt1 rt2 (.Offset rn imm)
+            | none =>
+                match resolveDirectStackArgPair lay rn st imm with
+                | some (s1, s2) => do
+                    let id1 ← (stackArgs[s1]?).join
+                    let id2 ← (stackArgs[s2]?).join
+                    let st1 ← st.writeGpr rt1 (.ssa id1 .i64)
+                    st1.writeGpr rt2 (.ssa id2 .i64)
+                | none => liftFnLdpGen lay st rt1 rt2 (.Offset rn imm)
         | .W64, false, .PostIndex .sp imm => do
             if rt1 == rt2 then none
             let (s1, s2) ← resolveDirectPrivateSlotPair lay .sp st 0#64
@@ -1337,11 +1540,35 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
             st1.writeGpr rt2 sv2
         | .W64, false, .UnscaledOffset _ _ | .W64, false, .PreIndex _ _ | .W64, false, .PostIndex _ _ =>
             liftFnLdpGen lay st rt1 rt2 addr
-        | .W64, true, .Offset _ _ | .W64, true, .UnscaledOffset _ _
-        | .W64, true, .PreIndex _ _ | .W64, true, .PostIndex _ _ =>
+        | .W64, true, .Offset rn imm =>
+            if rt1 == rt2 then none
+            else
+              match resolveDirectStackArg lay rn st imm 8 with
+              | some (slotIdx, 0) => do
+                  let w64Id ← (stackArgs[slotIdx]?).join
+                  let (lo32Id, st1) := st.emit1 .trunc64to32 w64Id
+                  let (v1Id, st2) := st1.emit1 .sext32to64 lo32Id
+                  let (hi64Id, st3) := st2.emit1 (.lsr64Imm 32) w64Id
+                  let (hi32Id, st4) := st3.emit1 .trunc64to32 hi64Id
+                  let (v2Id, st5) := st4.emit1 .sext32to64 hi32Id
+                  let st6 ← st5.writeGpr rt1 (.ssa v1Id .i64)
+                  st6.writeGpr rt2 (.ssa v2Id .i64)
+              | _ => liftFnLdpGenSW lay st rt1 rt2 (.Offset rn imm)
+        | .W64, true, .UnscaledOffset _ _ | .W64, true, .PreIndex _ _ | .W64, true, .PostIndex _ _ =>
             liftFnLdpGenSW lay st rt1 rt2 addr
-        | .W32, false, .Offset _ _ | .W32, false, .UnscaledOffset _ _
-        | .W32, false, .PreIndex _ _ | .W32, false, .PostIndex _ _ =>
+        | .W32, false, .Offset rn imm =>
+            if rt1 == rt2 then none
+            else
+              match resolveDirectStackArg lay rn st imm 8 with
+              | some (slotIdx, 0) => do
+                  let w64Id ← (stackArgs[slotIdx]?).join
+                  let (v1Id, st1) := st.emit1 .trunc64to32 w64Id
+                  let (hiId, st2) := st1.emit1 (.lsr64Imm 32) w64Id
+                  let (v2Id, st3) := st2.emit1 .trunc64to32 hiId
+                  let st4 ← st3.writeGpr rt1 (.ssa v1Id .i32)
+                  st4.writeGpr rt2 (.ssa v2Id .i32)
+              | _ => liftFnLdpGen32 lay st rt1 rt2 (.Offset rn imm)
+        | .W32, false, .UnscaledOffset _ _ | .W32, false, .PreIndex _ _ | .W32, false, .PostIndex _ _ =>
             liftFnLdpGen32 lay st rt1 rt2 addr
         | _, _, _ => none
     | .dataProc1 w op rd rn =>
@@ -1578,7 +1805,22 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
                 | some (.savedD c) =>
                     if vt == c.toIdx then some (st.restoreDSaved c) else none
                 | _ => none
-            | none => liftFnLdrSimdGen lay st .D64 vt addr
+            | none =>
+                match resolveDirectStackArg lay rn st imm 8 with
+                | some (slotIdx, 0) => do
+                    let id ← (stackArgs[slotIdx]?).join
+                    let (vId, st1) := st.emit1 .fmovDFrom64 id
+                    st1.writeVreg vt vId
+                | _ => liftFnLdrSimdGen lay st .D64 vt addr
+        | .Q128, .Offset rn imm | .Q128, .UnscaledOffset rn imm =>
+            match resolveDirectStackArgPair lay rn st imm with
+            | some (s1, s2) => do
+                let id1 ← (stackArgs[s1]?).join
+                let id2 ← (stackArgs[s2]?).join
+                let (v0Id, st1) := st.emit1 .fmovDFrom64 id1
+                let (vId, st2) := st1.emit2 .fmovHiDFrom64 v0Id id2
+                st2.writeVreg vt vId
+            | none => liftFnLdrSimdGen lay st .Q128 vt addr
         | .D64, .PostIndex .sp imm => do
             let slotId ← resolveDirectPrivateSlot lay .sp st 0#64 8
             match readPrivateSlot64 st slotId with
@@ -1860,6 +2102,8 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
         liftFnSimdLdSt1Single lay st false q true rm opcode sBit size rn vt
     | .simdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt =>
         liftFnSimdLdSt1Single lay st isLoad q postIdx rm opcode sBit size rn vt
+    | .simdLdStSingle isLoad q postIdx selem rm scale sBit size rn vt =>
+        liftFnSimdLdStSingle lay st isLoad q postIdx selem rm scale sBit size rn vt
     | .simdLdSt1Multi isLoad q _size nregs rn postIdx rm vt =>
         liftFnSimdLdSt1Multi lay st isLoad q nregs rn postIdx rm vt
     | .simdLdStMulti isLoad q size selem rn postIdx rm vt =>
@@ -1881,12 +2125,12 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
     | _ => none
 
 @[expose] def liftFnInsts (lay : FrameLayout) (st : FnLiftState) (insts : List FnMachInst)
-    (flavor : Carbon.AbiFlavor := .sysv) : Option FnLiftState :=
+    (flavor : AtomSep.AbiFlavor := .sysv) (stackArgs : List (Option Nat) := []) : Option FnLiftState :=
   match insts with
   | [] => some st
   | mi :: rest => do
-      let st1 ← liftFnInst lay st mi flavor
-      liftFnInsts lay st1 rest flavor
+      let st1 ← liftFnInst lay st mi flavor stackArgs
+      liftFnInsts lay st1 rest flavor stackArgs
 
 /-! ## 5. Per-Block Edge Verification, Terminators, & Whole-Function `liftFn` -/
 
@@ -1898,9 +2142,14 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
 
 /-- Read a list of `(Loc × Ty)` SSA locations as SSA IDs (materializing `.entrySp` if needed). -/
 @[expose] def liftReadLocList (lay : FrameLayout) (st : FnLiftState) :
-    List (Loc × Ty) → Option (List Nat × FnLiftState)
-  | [] => some ([], st)
-  | (loc, ty) :: rest => do
+    List (Loc × Ty) → (stackArgs : List (Option Nat) := []) → Option (List Nat × FnLiftState)
+  | [], _ => some ([], st)
+  | (.stackArg idx, ty) :: rest, stackArgs => do
+      if ty != .i64 then none
+      let id ← (stackArgs[idx]?).join
+      let (restIds, st2) ← liftReadLocList lay st rest stackArgs
+      some (id :: restIds, st2)
+  | (loc, ty) :: rest, stackArgs => do
       let (id, st1) ←
         match st.getLoc loc with
         | some sv =>
@@ -1927,7 +2176,7 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
                 let (v0, st3) := st2.emit1 .fmovDFrom64 lo
                 some (st3.emit2 .fmovHiDFrom64 v0 hi)
             | _, _ => none
-      let (restIds, st2) ← liftReadLocList lay st1 rest
+      let (restIds, st2) ← liftReadLocList lay st1 rest stackArgs
       some (id :: restIds, st2)
 
 /-- Read ABI return registers (`x0`, or `x0, x1`) as `.i64` SSA IDs. -/
@@ -1940,14 +2189,23 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
       some (id :: restIds, st2)
   | _ => none
 
+/-- Read ABI SIMD return registers (`v0 .. v(k-1)`) as `.v128` SSA IDs. -/
+@[expose] def liftFnReadRetVRegs (st : FnLiftState) : List VReg → Option (List Nat)
+  | [] => some []
+  | v :: rest => do
+      let id ← st.readVreg v
+      let restIds ← liftFnReadRetVRegs st rest
+      some (id :: restIds)
+
 /-- Verify edge agreement against target block `bid`'s `FnBlockInHint` and compute De Bruijn args. -/
-@[expose] def liftFnJumpArgs (hints : FnHints) (st : FnLiftState) (bid : Nat) :
+@[expose] def liftFnJumpArgs (hints : FnHints) (st : FnLiftState) (bid : Nat)
+    (stackArgs : List (Option Nat) := []) :
     Option (List Nat × FnLiftState) := do
   let bin ← hints.blockIns[bid]?
   if st.spOff != bin.spOff then none
   if (st.dSaved &&& bin.dSaved) != bin.dSaved then none
   if !checkSymLocs st bin.symLocs then none
-  let (ssaIds, st1) ← liftReadLocList hints.layout st bin.ssaLocs
+  let (ssaIds, st1) ← liftReadLocList hints.layout st bin.ssaLocs stackArgs
   if bin.hasFlags then
     let fId ← st1.flags
     some ((ssaIds ++ [fId]).map (toDeBruijn st1.nextId), st1)
@@ -1957,7 +2215,7 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
 /-- Check that every callee-saved GPR (`x19..x29`, plus `x18` under `.fixedX18`), `x30`,
     and callee-saved SIMD (`d8..d15`) is restored. -/
 @[expose] def checkAllCalleeRestored (st : FnLiftState)
-    (flavor : Carbon.AbiFlavor := .sysv) : Bool :=
+    (flavor : AtomSep.AbiFlavor := .sysv) : Bool :=
   (CalleeReg.allFor flavor).all (fun c => st.gpr.get c.toIdx.toNat == some (.savedCallee c)) &&
   (st.dSaved == 0xff#8)
 
@@ -1968,18 +2226,45 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
   | [(.gpr 0#5, .i64), (.gpr 1#5, .i64)] => true
   | _ => false
 
+/-- Check that `retVRegs` is a consecutive prefix `v(i) .. v(i+k-1)` within `v0..v7`. -/
+@[expose] def isStandardRetVRegsAux (i : Nat) : List VReg → Bool
+  | [] => true
+  | v :: rest => decide (i < 8) && (v == BitVec.ofNat 5 i) && isStandardRetVRegsAux (i + 1) rest
+
+/-- Check that `retVRegs` follows the standard AAPCS64 SIMD return-register convention
+    (`v0..v(k-1)` with `k ≤ 8`). Reduces definitionally to `true` when `retVRegs = []`. -/
+@[expose] def isStandardRetVRegs (retVRegs : List VReg) : Bool :=
+  match retVRegs with
+  | [] => true
+  | _ :: _ => isStandardRetVRegsAux 0 retVRegs
+
+/-- Check that `(retRegs, retVRegs)` follows the standard AAPCS64 return convention
+    (`x0..x(rc-1)` with `rc ≤ 2`, and `v0..v(vrc-1)` with `vrc ≤ 8`).
+    Reduces definitionally to `isStandardRetRegs retRegs` when `retVRegs = []`. -/
+@[expose] def isStandardRetLocs (retRegs : List (Reg × Ty)) (retVRegs : List VReg) : Bool :=
+  match retVRegs with
+  | [] => isStandardRetRegs retRegs
+  | _ :: _ => isStandardRetRegs retRegs && isStandardRetVRegs retVRegs
+
+/-- Return `Ty` list for `hints`: GPR return types followed by `.v128` for each `retVRegs` entry.
+    Reduces definitionally to `hints.retRegs.map Prod.snd` when `hints.retVRegs = []`. -/
+@[expose] def retTysOfHints (hints : FnHints) : List Ty :=
+  match hints.retVRegs with
+  | [] => hints.retRegs.map Prod.snd
+  | vs => hints.retRegs.map Prod.snd ++ vs.map (fun _ => .v128)
+
 /-- Lift all arms of a `.jumpTable` switch, returning `(k, tgtBid, stAfterArm.nextId, rawArgs)` per arm
     together with the final `FnLiftState` after materializing all arms' jump arguments. -/
 @[expose] def liftFnSwitchArmsAux (findBlock : Nat → Option Nat) (hints : FnHints)
     (anchorOff shift : Nat) (st : FnLiftState) :
-    List (BitVec 64 × Nat) →
+    List (BitVec 64 × Nat) → (stackArgs : List (Option Nat) := []) →
     Option (List (BitVec 64 × BlockId × Nat × List Nat) × FnLiftState)
-  | [] => some ([], st)
-  | (k, tgtOff) :: rest => do
+  | [], _ => some ([], st)
+  | (k, tgtOff) :: rest, stackArgs => do
       if BitVec.ofNat 64 anchorOff + (k <<< shift) != BitVec.ofNat 64 tgtOff then none
       let tgt ← findBlock tgtOff
-      let (args, st1) ← liftFnJumpArgs hints st tgt
-      let (restArms, stEnd) ← liftFnSwitchArmsAux findBlock hints anchorOff shift st1 rest
+      let (args, st1) ← liftFnJumpArgs hints st tgt stackArgs
+      let (restArms, stEnd) ← liftFnSwitchArmsAux findBlock hints anchorOff shift st1 rest stackArgs
       some ((k, tgt, st1.nextId, args) :: restArms, stEnd)
 
 /-- Adjust each switch arm's De Bruijn argument indices from its intermediate `nextId` to `finalNextId`. -/
@@ -1994,11 +2279,11 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
 /-- Lift an optional terminator (where `none` is a fallthrough jump to `termOff`) under `flavor`. -/
 @[expose] def liftFnTerm (m : FnMachCFG) (hints : FnHints)
     (st : FnLiftState) (termOff : Nat) (term? : Option FnMachInst)
-    (flavor : Carbon.AbiFlavor := .sysv) : Option (Term × FnLiftState) :=
+    (flavor : AtomSep.AbiFlavor := .sysv) (stackArgs : List (Option Nat) := []) : Option (Term × FnLiftState) :=
   match term? with
   | none => do
       let tgt ← m.findBlockByOff termOff
-      let (args, st1) ← liftFnJumpArgs hints st tgt
+      let (args, st1) ← liftFnJumpArgs hints st tgt stackArgs
       some (.jump tgt args, st1)
   | some mi =>
       match mi.reloc with
@@ -2008,17 +2293,21 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
               if st.spOff != 0 then none
               if !checkAllCalleeRestored st flavor then none
               let (retIds, st1) ← liftFnReadRetRegs hints.layout st hints.retRegs
-              some (.ret (retIds.map (toDeBruijn st1.nextId)), st1)
+              match hints.retVRegs with
+              | [] => some (.ret (retIds.map (toDeBruijn st1.nextId)), st1)
+              | vrs =>
+                  let retVIds ← liftFnReadRetVRegs st1 vrs
+                  some (.ret ((retIds ++ retVIds).map (toDeBruijn st1.nextId)), st1)
           | .b imm => do
               let tgt ← resolveFnBranchTarget m termOff imm
-              let (args, st1) ← liftFnJumpArgs hints st tgt
+              let (args, st1) ← liftFnJumpArgs hints st tgt stackArgs
               some (.jump tgt args, st1)
           | .bCond cond imm => do
               let fId ← st.flags
               let tBid ← resolveFnBranchTarget m termOff imm
               let fBid ← m.findBlockByOff (termOff + 4)
-              let (tArgs, st1) ← liftFnJumpArgs hints st tBid
-              let (fArgs, st2) ← liftFnJumpArgs hints st1 fBid
+              let (tArgs, st1) ← liftFnJumpArgs hints st tBid stackArgs
+              let (fArgs, st2) ← liftFnJumpArgs hints st1 fBid stackArgs
               let shift := st2.nextId - st1.nextId
               let tArgsShifted := tArgs.map (fun d => d + shift)
               some (.condBr (.flags cond (toDeBruijn st2.nextId fId)) tBid tArgsShifted fBid fArgs, st2)
@@ -2026,8 +2315,8 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
               let (vId, st0) ← st.readRegW hints.layout w rt
               let tBid ← resolveFnBranchTarget m termOff imm
               let fBid ← m.findBlockByOff (termOff + 4)
-              let (tArgs, st1) ← liftFnJumpArgs hints st0 tBid
-              let (fArgs, st2) ← liftFnJumpArgs hints st1 fBid
+              let (tArgs, st1) ← liftFnJumpArgs hints st0 tBid stackArgs
+              let (fArgs, st2) ← liftFnJumpArgs hints st1 fBid stackArgs
               let shift := st2.nextId - st1.nextId
               let tArgsShifted := tArgs.map (fun d => d + shift)
               let c : Cond := match w, isNonZero with
@@ -2040,8 +2329,8 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
               let (vId, st0) ← st.readReg64 hints.layout rt
               let tBid ← resolveFnBranchTarget m termOff imm
               let fBid ← m.findBlockByOff (termOff + 4)
-              let (tArgs, st1) ← liftFnJumpArgs hints st0 tBid
-              let (fArgs, st2) ← liftFnJumpArgs hints st1 fBid
+              let (tArgs, st1) ← liftFnJumpArgs hints st0 tBid stackArgs
+              let (fArgs, st2) ← liftFnJumpArgs hints st1 fBid stackArgs
               let shift := st2.nextId - st1.nextId
               let tArgsShifted := tArgs.map (fun d => d + shift)
               let c : Cond := match isNonZero with
@@ -2049,75 +2338,73 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
                 | true  => .bitOne64 (toDeBruijn st2.nextId vId) bit
               some (.condBr c tBid tArgsShifted fBid fArgs, st2)
           | _ => none
-      | .tailBr argCount =>
+      | .tailBr argCount vargCount =>
           match mi.inst with
           | .br rn => do
               if rn == .sp then none
               if st.spOff != 0 then none
               if !checkAllCalleeRestored st flavor then none
-              if !decide (argCount ≤ 8) then none
-              if !isStandardRetRegs hints.retRegs then none
+              if !decide (argCount ≤ 8) || !decide (vargCount ≤ 8) then none
+              if !isStandardRetLocs hints.retRegs hints.retVRegs then none
               let (targetId, st1) ← st.readReg64 hints.layout rn
-              let (argIds, st2) ← liftCallArgsAux hints.layout 0 argCount st1
+              let (argIds, st2) ← liftCallAllArgs hints.layout false argCount vargCount st1
               let dbTarget := toDeBruijn st2.nextId targetId
               let dbArgs := argIds.map (toDeBruijn st2.nextId)
-              some (.tailCallIndirect dbTarget dbArgs, st2)
+              some (.tailCallIndirect dbTarget dbArgs vargCount hints.retVRegs.length, st2)
           | _ => none
-      | .jump26 symId target argCount addend =>
+      | .jump26 symId target argCount addend vargCount =>
           match mi.inst with
           | .b imm => do
               if imm != 0#64 then none
               if st.spOff != 0 then none
               if !checkAllCalleeRestored st flavor then none
-              if !decide (argCount ≤ 8) then none
-              if !isStandardRetRegs hints.retRegs then none
+              if !decide (argCount ≤ 8) || !decide (vargCount ≤ 8) then none
+              if !isStandardRetLocs hints.retRegs hints.retVRegs then none
               if m.symSigs[symId]? != some (effectiveCallTarget target addend, argCount, hints.retRegs.length) then none
-              let (argIds, st1) ← liftCallArgsAux hints.layout 0 argCount st
+              if symSimdSigOf m.symSimdSigs symId != (vargCount, hints.retVRegs.length) then none
+              let (argIds, st1) ← liftCallAllArgs hints.layout false argCount vargCount st
               some (.tailCall symId (argIds.map (toDeBruijn st1.nextId)), st1)
           | _ => none
-      | .jump26Sret symId target argCount addend =>
+      | .jump26Sret symId target argCount addend vargCount =>
           match mi.inst with
           | .b imm => do
               if imm != 0#64 then none
               if st.spOff != 0 then none
               if !checkAllCalleeRestored st flavor then none
-              if !decide (argCount ≤ 8) then none
-              if !isStandardRetRegs hints.retRegs then none
+              if !decide (argCount ≤ 8) || !decide (vargCount ≤ 8) then none
+              if !isStandardRetLocs hints.retRegs hints.retVRegs then none
               if m.symSigs[symId]? != some (effectiveCallTarget target addend, argCount, hints.retRegs.length) then none
-              let (x8Id, st0) ← st.readReg64 hints.layout (.gpr 8#5)
-              let (argIds, st1) ← liftCallArgsAux hints.layout 0 argCount st0
-              some (.tailCall symId ((x8Id :: argIds).map (toDeBruijn st1.nextId)), st1)
+              if symSimdSigOf m.symSimdSigs symId != (vargCount, hints.retVRegs.length) then none
+              let (argIds, st1) ← liftCallAllArgs hints.layout true argCount vargCount st
+              some (.tailCall symId (argIds.map (toDeBruijn st1.nextId)), st1)
           | _ => none
-      | .selfTailCall symId argCount isSret =>
+      | .selfTailCall symId argCount isSret vargCount =>
           match mi.inst with
           | .b _ => do
               if st.spOff != 0 then none
               if !checkAllCalleeRestored st flavor then none
-              if !decide (argCount ≤ 8) then none
-              if !isStandardRetRegs hints.retRegs then none
+              if !decide (argCount ≤ 8) || !decide (vargCount ≤ 8) then none
+              if !isStandardRetLocs hints.retRegs hints.retVRegs then none
+              if symSimdSigOf m.symSimdSigs symId != (vargCount, hints.retVRegs.length) then none
               match m.symSigs[symId]? with
               | some (_, ac, rc) =>
                   if ac != argCount || rc != hints.retRegs.length then none
-                  if isSret then
-                    let (x8Id, st0) ← st.readReg64 hints.layout (.gpr 8#5)
-                    let (argIds, st1) ← liftCallArgsAux hints.layout 0 argCount st0
-                    some (.tailCall symId ((x8Id :: argIds).map (toDeBruijn st1.nextId)), st1)
-                  else
-                    let (argIds, st1) ← liftCallArgsAux hints.layout 0 argCount st
-                    some (.tailCall symId (argIds.map (toDeBruijn st1.nextId)), st1)
+                  let (argIds, st1) ← liftCallAllArgs hints.layout isSret argCount vargCount st
+                  some (.tailCall symId (argIds.map (toDeBruijn st1.nextId)), st1)
               | none => none
           | _ => none
-      | .call26 symId _ argCount retCount _ _ => do
+      | .call26 symId _ argCount retCount _ _ vargCount vretCount => do
           if st.spOff != -(Int.ofNat hints.layout.frameSize) then none
-          if !decide (argCount ≤ 8) || !decide (retCount ≤ 2) then none
-          let (argIds, st1) ← liftCallArgsAux hints.layout 0 argCount st
+          if !decide (argCount ≤ 8) || !decide (retCount ≤ 2) ||
+             !decide (vargCount ≤ 8) || !decide (vretCount ≤ 8) then none
+          let (argIds, st1) ← liftCallAllArgs hints.layout false argCount vargCount st
           some (.callNoRet symId (argIds.map (toDeBruijn st1.nextId)), st1)
-      | .call26Sret symId _ argCount retCount _ _ => do
+      | .call26Sret symId _ argCount retCount _ _ vargCount vretCount => do
           if st.spOff != -(Int.ofNat hints.layout.frameSize) then none
-          if !decide (argCount ≤ 8) || !decide (retCount ≤ 2) then none
-          let (x8Id, st0) ← st.readReg64 hints.layout (.gpr 8#5)
-          let (argIds, st1) ← liftCallArgsAux hints.layout 0 argCount st0
-          some (.callNoRet symId ((x8Id :: argIds).map (toDeBruijn st1.nextId)), st1)
+          if !decide (argCount ≤ 8) || !decide (retCount ≤ 2) ||
+             !decide (vargCount ≤ 8) || !decide (vretCount ≤ 8) then none
+          let (argIds, st1) ← liftCallAllArgs hints.layout true argCount vargCount st
+          some (.callNoRet symId (argIds.map (toDeBruijn st1.nextId)), st1)
       | .jumpTable cases =>
           match mi.inst with
           | .br rn => do
@@ -2125,12 +2412,28 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
               if cases.isEmpty then none
               match st.readGpr rn with
               | some (.codeTarget anchorOff offId shift) => do
-                  let (rawArms, stEnd) ← liftFnSwitchArmsAux m.findBlockByOff hints anchorOff shift st cases
+                  let (rawArms, stEnd) ← liftFnSwitchArmsAux m.findBlockByOff hints anchorOff shift st cases stackArgs
                   let arms := shiftSwitchArms stEnd.nextId rawArms
                   some (.switch (toDeBruijn stEnd.nextId offId) arms, stEnd)
               | _ => none
           | _ => none
       | _ => none
+
+/-- Extract the read-only per-block mapping from incoming caller stack arg slot index to
+    its entry block-parameter SSA ID (rejecting out-of-bounds, non-`.i64`, or duplicate slots). -/
+@[expose] def blockStackArgsAux :
+    List (Loc × Ty) → Nat → List (Option Nat) → Option (List (Option Nat))
+  | [], _, acc => some acc
+  | (.stackArg idx, .i64) :: rest, id, acc =>
+      if decide (idx < acc.length) && ((acc[idx]?).join).isNone then
+        blockStackArgsAux rest (id + 1) (acc.set idx (some id))
+      else none
+  | (.stackArg _, _) :: _, _, _ => none
+  | _ :: rest, id, acc => blockStackArgsAux rest (id + 1) acc
+
+/-- Per-block read-only incoming caller stack argument SSA ID table of length `lay.numStackArgs`. -/
+@[expose] def blockStackArgs (lay : FrameLayout) (bin : FnBlockInHint) : Option (List (Option Nat)) :=
+  blockStackArgsAux bin.ssaLocs 0 (List.replicate lay.numStackArgs none)
 
 /-- Initialize symbolic locations (`.entrySp` / `.savedCallee`) at block entry (no duplicates). -/
 @[expose] def initFnSymLocs : List (Loc × SymVal) → FnLiftState → Option FnLiftState
@@ -2145,6 +2448,7 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
 /-- Initialize SSA block-parameter locations at block entry (no duplicates or overlap with `symLocs`). -/
 @[expose] def initFnSsaLocs : Nat → List (Loc × Ty) → FnLiftState → Option FnLiftState
   | _, [], st => some st
+  | id, (.stackArg _, .i64) :: rest, st => initFnSsaLocs (id + 1) rest st
   | id, (loc, ty) :: rest, st =>
       let validTy : Bool :=
         match loc, ty with
@@ -2161,6 +2465,7 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
 @[expose] def initFnBlockState (lay : FrameLayout) (bin : FnBlockInHint) :
     Option (FnLiftState × List Ty) := do
   if !(decide (-(Int.ofNat lay.frameSize) ≤ bin.spOff) && decide (bin.spOff ≤ 0) && (bin.spOff % 16 == 0)) then none
+  let _ ← blockStackArgs lay bin
   let emptySt : FnLiftState := {
     spOff := bin.spOff
     gpr := RegTree.mk32 none
@@ -2181,19 +2486,20 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
 
 /-- Lift a single `FnMachBlock` to a `LowIR` `BasicBlock` under `flavor` (defaults to `.sysv`). -/
 @[expose] def liftFnBlock (m : FnMachCFG) (hints : FnHints) (bid : Nat) (b : FnMachBlock)
-    (flavor : Carbon.AbiFlavor := .sysv) : Option BasicBlock := do
+    (flavor : AtomSep.AbiFlavor := .sysv) : Option BasicBlock := do
   let bin ← hints.blockIns[bid]?
   let (st0, paramTys) ← initFnBlockState hints.layout bin
+  let stackArgs ← blockStackArgs hints.layout bin
   if b.isUnreachable then
     some { params := paramTys, ops := [], term := .unreachable }
   else
-    let st1 ← liftFnInsts hints.layout st0 b.insts flavor
+    let st1 ← liftFnInsts hints.layout st0 b.insts flavor stackArgs
     let termOff := b.startOff + fnMachInstsByteLen b.insts
-    let (irTerm, st2) ← liftFnTerm m hints st1 termOff b.term flavor
+    let (irTerm, st2) ← liftFnTerm m hints st1 termOff b.term flavor stackArgs
     some { params := paramTys, ops := st2.revOps.reverse, term := irTerm }
 
 @[expose] def liftFnBlocks (m : FnMachCFG) (hints : FnHints)
-    (idx : Nat) (bs : List FnMachBlock) (flavor : Carbon.AbiFlavor := .sysv) :
+    (idx : Nat) (bs : List FnMachBlock) (flavor : AtomSep.AbiFlavor := .sysv) :
     Option (List BasicBlock) :=
   match bs with
   | [] => some []
@@ -2203,8 +2509,9 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
       some (irB :: irRest)
 
 /-- Check that entry `symLocs` contain only initial callee-saved register bindings `(.gpr c, .savedCallee c)`
-    and entry `ssaLocs` contain only GPRs (`x0..x8`, `.i64`) or FP/SIMD argument registers (`v0..v7`, `.v128`). -/
-@[expose] def checkEntryBin (bin : FnBlockInHint) : Bool :=
+    and entry `ssaLocs` contain only GPRs (`x0..x8`, `.i64`), FP/SIMD argument registers (`v0..v7`, `.v128`),
+    or incoming caller stack argument slots (`stackArg idx`, `.i64`, `idx < numStackArgs`). -/
+@[expose] def checkEntryBin (bin : FnBlockInHint) (numStackArgs : Nat := 0) : Bool :=
   (bin.spOff == 0) &&
   (!bin.hasFlags) &&
   bin.symLocs.all (fun p =>
@@ -2215,10 +2522,11 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
     match p with
     | (.gpr idx, .i64) => decide (idx.toNat ≤ 8)
     | (.vreg idx, .v128) => decide (idx.toNat ≤ 7)
+    | (.stackArg idx, .i64) => decide (idx < numStackArgs)
     | _ => false) &&
   (bin.dSaved == 0xff#8)
 
-/-- Check that every block's SSA parameters are full-width (`.i64` for GPR, `.i64`/`.i32` for private slot, `.v128` for VReg). -/
+/-- Check that every block's SSA parameters are full-width (`.i64` for GPR/stackArg, `.i64`/`.i32` for private slot, `.v128` for VReg). -/
 @[expose] def FnHints.allBlockIn64 (hints : FnHints) : Bool :=
   hints.blockIns.all (fun bin => bin.ssaLocs.all (fun p =>
     match p with
@@ -2226,43 +2534,44 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
     | (.slot _, .i64) => true
     | (.slot _, .i32) => true
     | (.vreg _, .v128) => true
+    | (.stackArg _, .i64) => true
     | _ => false))
 
 /-- Whole-function computable lifter `FnMachCFG → FnHints → Option IRFn` under `flavor`
     (defaults to `.sysv`) at entry offset `0`. -/
 @[expose] def liftFn (m : FnMachCFG) (hints : FnHints)
-    (flavor : Carbon.AbiFlavor := .sysv) : Option IRFn := do
+    (flavor : AtomSep.AbiFlavor := .sysv) : Option IRFn := do
   if !hints.layout.checkValid then none
   if hints.blockIns.length != m.blocks.length then none
   let entryBin ← hints.blockIns[m.entry]?
   let entryMb ← m.blocks[m.entry]?
   if entryMb.startOff != 0 then none
-  if !checkEntryBin entryBin then none
+  if !checkEntryBin entryBin hints.layout.numStackArgs then none
   let irBlocks ← liftFnBlocks m hints 0 m.blocks flavor
   some {
     name := ""
     entry := m.entry
     params := entryBin.ssaLocs.map Prod.snd
-    retTys := hints.retRegs.map Prod.snd
+    retTys := retTysOfHints hints
     allocas := hints.layout.allocaSizes
     blocks := irBlocks }
 
 /-- Whole-function computable lifter `FnMachCFG → FnHints → Option IRFn` under `flavor`
     (defaults to `.sysv`) at arbitrary `m.entryOff`. -/
 @[expose] def liftFnAt (m : FnMachCFG) (hints : FnHints)
-    (flavor : Carbon.AbiFlavor := .sysv) : Option IRFn := do
+    (flavor : AtomSep.AbiFlavor := .sysv) : Option IRFn := do
   if !hints.layout.checkValid then none
   if hints.blockIns.length != m.blocks.length then none
   let entryBin ← hints.blockIns[m.entry]?
   let entryMb ← m.blocks[m.entry]?
   if entryMb.startOff != m.entryOff then none
-  if !checkEntryBin entryBin then none
+  if !checkEntryBin entryBin hints.layout.numStackArgs then none
   let irBlocks ← liftFnBlocks m hints 0 m.blocks flavor
   some {
     name := ""
     entry := m.entry
     params := entryBin.ssaLocs.map Prod.snd
-    retTys := hints.retRegs.map Prod.snd
+    retTys := retTysOfHints hints
     allocas := hints.layout.allocaSizes
     blocks := irBlocks }
 
@@ -2271,28 +2580,260 @@ open Arm64 Carbon Carbon.ObjLink VDec.IR
     `.ld64GotLo12`); soundness requires an accompanying `GotSlotsOk m pl ctx` proof. -/
 @[expose] def checkFnDecompiledGotAt (atom : CodeAtom)
     (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
-    (flavor : Carbon.AbiFlavor := .sysv) : Bool :=
+    (flavor : AtomSep.AbiFlavor := .sysv) : Bool :=
   checkFnMachAtom atom m true && (liftFnAt m hints flavor == some fn)
 
 /-- Complete `decide +kernel` translation certificate checker at arbitrary `m.entryOff` under
     `flavor` (defaults to `.sysv`) for functions without GOT-slot relocations. -/
 @[expose] def checkFnDecompiledAt (atom : CodeAtom)
     (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
-    (flavor : Carbon.AbiFlavor := .sysv) : Bool :=
+    (flavor : AtomSep.AbiFlavor := .sysv) : Bool :=
   checkFnMachAtom atom m && (liftFnAt m hints flavor == some fn)
 
 /-- Complete `decide +kernel` translation certificate checker under `flavor` (defaults to `.sysv`)
     at entry offset `0`, allowing GOT-slot relocations. -/
 @[expose] def checkFnDecompiledGot (atom : CodeAtom)
     (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
-    (flavor : Carbon.AbiFlavor := .sysv) : Bool :=
+    (flavor : AtomSep.AbiFlavor := .sysv) : Bool :=
   checkFnMachAtom atom m true && (liftFn m hints flavor == some fn)
 
 /-- Complete `decide +kernel` translation certificate checker under `flavor` (defaults to `.sysv`)
     at entry offset `0`, for functions without GOT-slot relocations. -/
 @[expose] def checkFnDecompiled (atom : CodeAtom)
     (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
-    (flavor : Carbon.AbiFlavor := .sysv) : Bool :=
+    (flavor : AtomSep.AbiFlavor := .sysv) : Bool :=
   checkFnMachAtom atom m && (liftFn m hints flavor == some fn)
+
+/-! ## Dead-Block Marking Preservation (`checkFnDecompiled*_markDeadBlocks`) -/
+
+private theorem liftFnTerm_congr_cfg {m1 m2 : FnMachCFG} (hints : FnHints)
+    (hfind : m1.findBlockByOff = m2.findBlockByOff) (hsigs : m1.symSigs = m2.symSigs)
+    (hsimd : m1.symSimdSigs = m2.symSimdSigs)
+    (st : FnLiftState) (termOff : Nat) (term? : Option FnMachInst)
+    (flavor : AtomSep.AbiFlavor) (stackArgs : List (Option Nat)) :
+    liftFnTerm m1 hints st termOff term? flavor stackArgs =
+      liftFnTerm m2 hints st termOff term? flavor stackArgs := by
+  unfold liftFnTerm resolveFnBranchTarget
+  rw [hfind, hsigs, hsimd]
+
+private theorem liftFnBlocks_markDeadBlocks (m : FnMachCFG) (hints : FnHints)
+    (deadBids : List BlockId) (flavor : AtomSep.AbiFlavor) :
+    ∀ (idx : Nat) (bs : List FnMachBlock) (irs : List BasicBlock),
+      liftFnBlocks m hints idx bs flavor = some irs →
+      liftFnBlocks (m.markDeadBlocks deadBids) hints idx
+        (markDeadFnMachBlocksAux deadBids idx bs) flavor =
+        some (markDeadIRBlocksAux deadBids idx irs)
+  | _, [], [], _ => rfl
+  | _, [], _ :: _, h => by simp [liftFnBlocks] at h
+  | idx, b :: rest, [], h => by
+      unfold liftFnBlocks at h
+      cases h1 : liftFnBlock m hints idx b flavor with
+      | none => simp [h1] at h
+      | some _ =>
+        simp only [h1, bind, Option.bind] at h
+        cases h2 : liftFnBlocks m hints (idx + 1) rest flavor with
+        | none => simp [h2] at h
+        | some _ => simp [h2] at h
+  | idx, b :: rest, ir :: irRest, h => by
+      unfold liftFnBlocks at h
+      cases h1 : liftFnBlock m hints idx b flavor with
+      | none => simp [h1] at h
+      | some ir1 =>
+        simp only [h1, bind, Option.bind] at h
+        cases h2 : liftFnBlocks m hints (idx + 1) rest flavor with
+        | none => simp [h2] at h
+        | some irRest1 =>
+          simp only [h2, Option.some.injEq, List.cons.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          have ih := liftFnBlocks_markDeadBlocks m hints deadBids flavor (idx + 1) rest irRest1 h2
+          unfold markDeadFnMachBlocksAux markDeadIRBlocksAux liftFnBlocks
+          have hblk : liftFnBlock (m.markDeadBlocks deadBids) hints idx
+              (if deadBids.contains idx then { b with isUnreachable := true } else b) flavor =
+              some (if deadBids.contains idx then { params := ir1.params, ops := [], term := .unreachable } else ir1) := by
+            have hfind : (m.markDeadBlocks deadBids).findBlockByOff = m.findBlockByOff :=
+              funext (FnMachCFG.findBlockByOff_markDeadBlocks m deadBids)
+            have hsigs : (m.markDeadBlocks deadBids).symSigs = m.symSigs := rfl
+            unfold liftFnBlock at h1 ⊢
+            cases hbin : hints.blockIns[idx]? with
+            | none => simp [hbin] at h1
+            | some bin =>
+              simp only [hbin, bind, Option.bind] at h1 ⊢
+              cases hinit : initFnBlockState hints.layout bin with
+              | none => simp [hinit] at h1
+              | some p0 =>
+                rcases p0 with ⟨st0, paramTys⟩
+                simp only [hinit] at h1 ⊢
+                cases hbsa : blockStackArgs hints.layout bin with
+                | none => simp [hbsa] at h1
+                | some stackArgs =>
+                  simp only [hbsa] at h1 ⊢
+                  cases hdead : deadBids.contains idx with
+                  | true =>
+                    have hparams : ir1.params = paramTys := by
+                      cases hbu : b.isUnreachable with
+                      | true => simp [hbu] at h1; subst h1; rfl
+                      | false =>
+                        simp only [hbu, Bool.false_eq_true, ↓reduceIte] at h1
+                        cases hi : liftFnInsts hints.layout st0 b.insts flavor stackArgs with
+                        | none => simp [hi] at h1
+                        | some st1 =>
+                          simp only [hi] at h1
+                          cases ht : liftFnTerm m hints st1 (b.startOff + fnMachInstsByteLen b.insts) b.term flavor stackArgs with
+                          | none => simp [ht] at h1
+                          | some p2 => simp only [ht, Option.some.injEq] at h1; subst h1; rfl
+                    simp [hparams]
+                  | false =>
+                    simp only [Bool.false_eq_true, ↓reduceIte]
+                    cases hbu : b.isUnreachable with
+                    | true => simp [hbu] at h1 ⊢; exact h1
+                    | false =>
+                      simp only [hbu, Bool.false_eq_true, ↓reduceIte] at h1 ⊢
+                      cases hi : liftFnInsts hints.layout st0 b.insts flavor stackArgs with
+                      | none => simp [hi] at h1
+                      | some st1 =>
+                        simp only [hi] at h1 ⊢
+                        rw [liftFnTerm_congr_cfg hints hfind hsigs rfl]
+                        exact h1
+          simp only [hblk, ih, bind, Option.bind]
+
+theorem liftFnAt_markDeadBlocks {m : FnMachCFG} {hints : FnHints} {fn : IRFn}
+    {flavor : AtomSep.AbiFlavor} (deadBids : List BlockId)
+    (h : liftFnAt m hints flavor = some fn) :
+    liftFnAt (m.markDeadBlocks deadBids) hints flavor = some (fn.markDeadBlocks deadBids) := by
+  unfold liftFnAt at h ⊢
+  by_cases hvalid : hints.layout.checkValid = true
+  · simp only [hvalid, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h ⊢
+    have hlen_eq : (m.markDeadBlocks deadBids).blocks.length = m.blocks.length :=
+      length_markDeadFnMachBlocksAux deadBids 0 m.blocks
+    rw [hlen_eq]
+    by_cases hlen : (hints.blockIns.length != m.blocks.length) = true
+    · simp [hlen] at h
+    · simp only [Bool.eq_false_iff.mpr hlen, Bool.false_eq_true, ↓reduceIte] at h ⊢
+      change (do
+        let entryBin ← hints.blockIns[m.entry]?
+        let entryMb ← (m.markDeadBlocks deadBids).blocks[m.entry]?
+        if entryMb.startOff != m.entryOff then none
+        if !checkEntryBin entryBin hints.layout.numStackArgs then none
+        let irBlocks ← liftFnBlocks (m.markDeadBlocks deadBids) hints 0 (m.markDeadBlocks deadBids).blocks flavor
+        some {
+          name := ""
+          entry := m.entry
+          params := entryBin.ssaLocs.map Prod.snd
+          retTys := retTysOfHints hints
+          allocas := hints.layout.allocaSizes
+          blocks := irBlocks }) = some (fn.markDeadBlocks deadBids)
+      cases hbin : hints.blockIns[m.entry]? with
+      | none => simp [hbin] at h
+      | some entryBin =>
+        simp only [hbin, bind, Option.bind] at h ⊢
+        cases hmb : m.blocks[m.entry]? with
+        | none => simp [hmb] at h
+        | some entryMb =>
+          have hmb' : (m.markDeadBlocks deadBids).blocks[m.entry]? =
+              some (if deadBids.contains m.entry then { entryMb with isUnreachable := true } else entryMb) := by
+            unfold FnMachCFG.markDeadBlocks
+            rw [markDeadFnMachBlocksAux_getElem? deadBids 0 m.entry m.blocks, Nat.zero_add, hmb]
+            rfl
+          have hstart : (if deadBids.contains m.entry then { entryMb with isUnreachable := true } else entryMb).startOff =
+              entryMb.startOff := by
+            cases deadBids.contains m.entry <;> rfl
+          simp only [hmb] at h
+          simp only [hmb', hstart]
+          by_cases hoff : (entryMb.startOff != m.entryOff) = true
+          · simp [hoff] at h
+          · simp only [Bool.eq_false_iff.mpr hoff, Bool.false_eq_true, ↓reduceIte] at h ⊢
+            by_cases hechk : checkEntryBin entryBin hints.layout.numStackArgs = true
+            · simp only [hechk, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h ⊢
+              cases hblks : liftFnBlocks m hints 0 m.blocks flavor with
+              | none => simp [hblks] at h
+              | some irBlocks =>
+                simp only [hblks, Option.some.injEq] at h
+                subst h
+                have hblks' := liftFnBlocks_markDeadBlocks m hints deadBids flavor 0 m.blocks irBlocks hblks
+                simp only [FnMachCFG.markDeadBlocks] at hblks' ⊢
+                rw [hblks']
+                rfl
+            · simp [Bool.eq_false_iff.mpr hechk] at h
+  · simp [Bool.eq_false_iff.mpr hvalid] at h
+
+private theorem liftFnBlocks_congr_cfg {m1 m2 : FnMachCFG} (hints : FnHints)
+    (hfind : m1.findBlockByOff = m2.findBlockByOff) (hsigs : m1.symSigs = m2.symSigs)
+    (hsimd : m1.symSimdSigs = m2.symSimdSigs)
+    (flavor : AtomSep.AbiFlavor) :
+    ∀ (idx : Nat) (bs : List FnMachBlock),
+      liftFnBlocks m1 hints idx bs flavor = liftFnBlocks m2 hints idx bs flavor
+  | _, [] => rfl
+  | idx, b :: rest => by
+      have hblk : liftFnBlock m1 hints idx b flavor = liftFnBlock m2 hints idx b flavor := by
+        unfold liftFnBlock
+        cases hbin : hints.blockIns[idx]? with
+        | none => rfl
+        | some bin =>
+          simp only [bind, Option.bind]
+          cases hinit : initFnBlockState hints.layout bin with
+          | none => rfl
+          | some p0 =>
+            rcases p0 with ⟨st0, paramTys⟩
+            cases hbsa : blockStackArgs hints.layout bin with
+            | none => rfl
+            | some stackArgs =>
+              cases b.isUnreachable with
+              | true => rfl
+              | false =>
+                simp only [Bool.false_eq_true, ↓reduceIte]
+                cases hi : liftFnInsts hints.layout st0 b.insts flavor stackArgs with
+                | none => rfl
+                | some st1 =>
+                  simp only [liftFnTerm_congr_cfg hints hfind hsigs hsimd]
+      unfold liftFnBlocks
+      rw [hblk, liftFnBlocks_congr_cfg hints hfind hsigs hsimd flavor (idx + 1) rest]
+
+private theorem liftFn_eq_liftFnAt_zeroOff (m : FnMachCFG) (hints : FnHints)
+    (flavor : AtomSep.AbiFlavor) :
+    liftFn m hints flavor = liftFnAt { m with entryOff := 0 } hints flavor := by
+  unfold liftFn liftFnAt
+  have hblks : liftFnBlocks m hints 0 m.blocks flavor =
+      liftFnBlocks { m with entryOff := 0 } hints 0 m.blocks flavor :=
+    liftFnBlocks_congr_cfg (m1 := m) (m2 := { m with entryOff := 0 }) hints rfl rfl rfl flavor 0 m.blocks
+  simp only [hblks]
+
+theorem liftFn_markDeadBlocks {m : FnMachCFG} {hints : FnHints} {fn : IRFn}
+    {flavor : AtomSep.AbiFlavor} (deadBids : List BlockId)
+    (h : liftFn m hints flavor = some fn) :
+    liftFn (m.markDeadBlocks deadBids) hints flavor = some (fn.markDeadBlocks deadBids) := by
+  rw [liftFn_eq_liftFnAt_zeroOff] at h ⊢
+  exact liftFnAt_markDeadBlocks deadBids h
+
+theorem checkFnDecompiledGotAt_markDeadBlocks {atom : CodeAtom} {m : FnMachCFG} {hints : FnHints}
+    {fn : IRFn} {flavor : AtomSep.AbiFlavor} (deadBids : List BlockId)
+    (h : checkFnDecompiledGotAt atom m hints fn flavor = true) :
+    checkFnDecompiledGotAt atom (m.markDeadBlocks deadBids) hints (fn.markDeadBlocks deadBids) flavor = true := by
+  unfold checkFnDecompiledGotAt at h ⊢
+  simp only [Bool.and_eq_true, beq_iff_eq] at h ⊢
+  exact ⟨checkFnMachAtom_markDeadBlocks deadBids h.1, liftFnAt_markDeadBlocks deadBids h.2⟩
+
+theorem checkFnDecompiledAt_markDeadBlocks {atom : CodeAtom} {m : FnMachCFG} {hints : FnHints}
+    {fn : IRFn} {flavor : AtomSep.AbiFlavor} (deadBids : List BlockId)
+    (h : checkFnDecompiledAt atom m hints fn flavor = true) :
+    checkFnDecompiledAt atom (m.markDeadBlocks deadBids) hints (fn.markDeadBlocks deadBids) flavor = true := by
+  unfold checkFnDecompiledAt at h ⊢
+  simp only [Bool.and_eq_true, beq_iff_eq] at h ⊢
+  exact ⟨checkFnMachAtom_markDeadBlocks deadBids h.1, liftFnAt_markDeadBlocks deadBids h.2⟩
+
+theorem checkFnDecompiledGot_markDeadBlocks {atom : CodeAtom} {m : FnMachCFG} {hints : FnHints}
+    {fn : IRFn} {flavor : AtomSep.AbiFlavor} (deadBids : List BlockId)
+    (h : checkFnDecompiledGot atom m hints fn flavor = true) :
+    checkFnDecompiledGot atom (m.markDeadBlocks deadBids) hints (fn.markDeadBlocks deadBids) flavor = true := by
+  unfold checkFnDecompiledGot at h ⊢
+  simp only [Bool.and_eq_true, beq_iff_eq] at h ⊢
+  exact ⟨checkFnMachAtom_markDeadBlocks deadBids h.1, liftFn_markDeadBlocks deadBids h.2⟩
+
+theorem checkFnDecompiled_markDeadBlocks {atom : CodeAtom} {m : FnMachCFG} {hints : FnHints}
+    {fn : IRFn} {flavor : AtomSep.AbiFlavor} (deadBids : List BlockId)
+    (h : checkFnDecompiled atom m hints fn flavor = true) :
+    checkFnDecompiled atom (m.markDeadBlocks deadBids) hints (fn.markDeadBlocks deadBids) flavor = true := by
+  unfold checkFnDecompiled at h ⊢
+  simp only [Bool.and_eq_true, beq_iff_eq] at h ⊢
+  exact ⟨checkFnMachAtom_markDeadBlocks deadBids h.1, liftFn_markDeadBlocks deadBids h.2⟩
 
 end VDec.Lift

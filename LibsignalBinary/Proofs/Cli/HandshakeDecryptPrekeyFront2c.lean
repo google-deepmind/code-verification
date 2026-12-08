@@ -48,8 +48,8 @@ public section
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront2c
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_left sepConj_mono_right sepConj_elim_left sepConj_elim_right sepExists_elim sepExists_intro sepExists_sepConj_left pure_sepConj_elim_left pure_sepConj_intro_left sepImp_intro ptsTo_append)
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
+open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_left sepConj_mono_right sepConj_elim_left sepConj_elim_right sepExists_elim sepExists_intro sepExists_sepConj_left pure_sepConj_elim_left pure_sepConj_intro_left sepImp_intro ptsTo_append)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (rustAllocSym rustDeallocSym rustNoAllocShimSym rustNoAllocShimSpec rdlAllocSpec rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30 rdlAllocSpec_frameX16 rdlAllocSpec_frameX30)
@@ -276,15 +276,15 @@ private theorem mdp_alloc_drop_dummy_spe_0cb4 {onExit : ProcessOutcome → Prop}
   · refine reaches_materialize_uninit rAl.x0 21 (by sep_frame; exact Entails.rfl) fun u21 hu21 => ?_
     dsimp only [rAl] at hbuf_nz hbuf_bnd ⊢
     sym_steps to 0x140
-    have hw1_len : (Carbon.Pure.writeSlice u21 0 (leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice lanon_f338034f43cf1bed19add95adef97012_89Atom.bytes 0 16) 0))).length = 21 := by rw [Carbon.Pure.writeSlice_length (by simp [hu21]), hu21]
+    have hw1_len : (AtomSep.Pure.writeSlice u21 0 (leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice lanon_f338034f43cf1bed19add95adef97012_89Atom.bytes 0 16) 0))).length = 21 := by rw [AtomSep.Pure.writeSlice_length (by simp [hu21]), hu21]
     have _ := hw1_len
     sym_steps to 0x154; sym_branch hbr_ctz
     · exact False.elim (hct_ne (by simpa using hbr_ctz))
     · sym_step; sym_bind_regs rPreDrop
-      let str21 := Carbon.Pure.writeSlice (Carbon.Pure.writeSlice u21 0 (leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice lanon_f338034f43cf1bed19add95adef97012_89Atom.bytes 0 16) 0))) 13 (leBytes64 (word64OfBytesLE (Carbon.Pure.readSlice lanon_f338034f43cf1bed19add95adef97012_89Atom.bytes 13 8) 0))
-      have hstr21 : str21.length = 21 := by dsimp only [str21]; rw [Carbon.Pure.writeSlice_length (by simp [hw1_len]), hw1_len]
-      have hc30_eq : leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice libsignal_cli_handshake_cst16_off30Atom.bytes 0 16) 0) = leBytes64 (speTagBaseWord + 24#64) ++ leBytes64 21#64 := by decide
-      have hspe_pack : (ptsTo ((spF + 0x380#64) + 112#64) .full (leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice libsignal_cli_handshake_cst16_off30Atom.bytes 0 16) 0)) ∗ ptsTo (spF + 1024#64) .full (leBytes64 rAl.x0) ∗ ptsTo (spF + 1032#64) .full (leBytes64 (BitVec.zeroExtend 64 21#32)) ∗ ptsTo (spF + 1040#64) .full [BitVec.truncate 8 3#64] ∗ ptsTo (spF + 0x411#64) .full pad15 ∗ ptsTo rAl.x0 .full str21 ∗ m.Block rAl.x0 21) ⊢ SignalProtocolErrorValOwn m.Block (spF + 1008#64) .full (.withString 24 str21 (3#8 :: pad15)) := by
+      let str21 := AtomSep.Pure.writeSlice (AtomSep.Pure.writeSlice u21 0 (leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice lanon_f338034f43cf1bed19add95adef97012_89Atom.bytes 0 16) 0))) 13 (leBytes64 (word64OfBytesLE (AtomSep.Pure.readSlice lanon_f338034f43cf1bed19add95adef97012_89Atom.bytes 13 8) 0))
+      have hstr21 : str21.length = 21 := by dsimp only [str21]; rw [AtomSep.Pure.writeSlice_length (by simp [hw1_len]), hw1_len]
+      have hc30_eq : leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice libsignal_cli_handshake_cst16_off30Atom.bytes 0 16) 0) = leBytes64 (speTagBaseWord + 24#64) ++ leBytes64 21#64 := by decide
+      have hspe_pack : (ptsTo ((spF + 0x380#64) + 112#64) .full (leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice libsignal_cli_handshake_cst16_off30Atom.bytes 0 16) 0)) ∗ ptsTo (spF + 1024#64) .full (leBytes64 rAl.x0) ∗ ptsTo (spF + 1032#64) .full (leBytes64 (BitVec.zeroExtend 64 21#32)) ∗ ptsTo (spF + 1040#64) .full [BitVec.truncate 8 3#64] ∗ ptsTo (spF + 0x411#64) .full pad15 ∗ ptsTo rAl.x0 .full str21 ∗ m.Block rAl.x0 21) ⊢ SignalProtocolErrorValOwn m.Block (spF + 1008#64) .full (.withString 24 str21 (3#8 :: pad15)) := by
         rw [hc30_eq, ← HandshakeBase.ptsToU64_pair_eq ((spF + 0x380#64) + 112#64) (speTagBaseWord + 24#64) 21#64]
         have ht16 : (ptsTo (spF + 1040#64) .full [3#8] ∗ ptsTo (spF + 0x411#64) .full pad15) = ptsTo ((spF + 1008#64) + 32#64) .full (3#8 :: pad15) := by
           have hp := (ptsTo_append (addr := spF + 1040#64) (dq := .full) (bs1 := [3#8]) (bs2 := pad15) (by simp [hl15])).symm
@@ -425,7 +425,7 @@ private theorem mdp_ppi_kpk_tail_0cb4 {onExit : ProcessOutcome → Prop} {pl : L
   have hd8_dummy : ptsToUninit (spF + 0xd8#64) 0x9c8 = (ptsToUninit (spF + 0xd8#64) 0x318 ∗ ptsToUninit (spF + 0x3f0#64) 48 ∗ ptsToUninit (spF + 0x420#64) 0x680) := by
     rw [split_uninit (spF + 0xd8#64) 0x318 0x6b0 0x9c8, show (spF + 0xd8#64) + 0x318#64 = spF + 0x3f0#64 by simp only [BitVec.add_assoc, BitVec.reduceAdd], split_uninit (spF + 0x3f0#64) 48 0x680 0x6b0, show (spF + 0x3f0#64) + 48#64 = spF + 0x420#64 by simp only [BitVec.add_assoc, BitVec.reduceAdd]]
   sep_rw [Entails.of_eq hd8_dummy]
-  have hdup_c : CodeAtomLoaded mdpWin0bbcAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin0bbcAtom.id 0x0bbc) ∗ ctx ⊢ (CodeAtomLoaded mdpWin0bbcAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin0bbcAtom.id 0x0bbc) ∗ ctx) ∗ (CodeAtomLoaded mdpWin0bbcAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin0bbcAtom.id 0x0bbc) ∗ ctx) := Entails.of_eq (Carbon.pers_dup _)
+  have hdup_c : CodeAtomLoaded mdpWin0bbcAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin0bbcAtom.id 0x0bbc) ∗ ctx ⊢ (CodeAtomLoaded mdpWin0bbcAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin0bbcAtom.id 0x0bbc) ∗ ctx) ∗ (CodeAtomLoaded mdpWin0bbcAtom (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin0bbcAtom.id 0x0bbc) ∗ ctx) := Entails.of_eq (AtomSep.pers_dup _)
   refine reaches_apply_sub hdup_c (by sep_frame; exact Entails.rfl) ?_
   refine reaches_bind_framed (by sep_frame; exact Entails.rfl)
     (mdp_alloc_drop_dummy_spe_0cb4 ctx m a rb0 rC3 spF ctBoxPtr dqCt paK2 saK2 rem hpl hctx hrt_ctx hm hrt ha hsp_lt hspF_al (by omega) (by omega) (by omega) hct_ne hsp hx19 hx24 hx25 hx26 hx27 hx28 hx29 hsimdC3) fun pc' => ?_
@@ -615,7 +615,7 @@ private theorem mdp_ppi_kpk_some_0bbc {onExit : ProcessOutcome → Prop} {pl : L
         have h2 : (ptsTo (a.futPtr + 1000#64) .full (leBytes64 dkPtr) ∗ ptsTo (a.futPtr + 1008#64) .full (leBytes64 (BitVec.ofNat 64 3168)) ∗ ptsTo dkPtr .full kpkSec ∗ m.Block dkPtr 3168) ⊢ ∃ₛ b, ⌜((a.futPtr + 0x3d8#64) + 16#64).toNat + 16 ≤ 2 ^ 64 ∧ kpkSec.length < 2 ^ 63 ∧ b ≠ 0#64 ∧ b.toNat + kpkSec.length ≤ 2 ^ 64⌝ ∗ ptsToU64 ((a.futPtr + 0x3d8#64) + 16#64) .full b ∗ ptsToU64 (((a.futPtr + 0x3d8#64) + 16#64) + 8#64) .full (BitVec.ofNat 64 kpkSec.length) ∗ (if kpkSec.length = 0 then emp else ptsTo b .full kpkSec ∗ (if Dfrac.full = Dfrac.full then m.Block b kpkSec.length else emp)) := by
           refine Entails.trans ?_ (sepExists_intro _ dkPtr); rw [pure_eq_emp ⟨by bv_omega, hdk_63, hdk_ne, hdk_bnd⟩, emp_sepConj]; simp only [hdk_len, show ¬(3168 = 0) by decide, ↓reduceIte, BitVec.add_assoc, BitVec.reduceAdd]; dsimp only [ptsToU64]; sep_perm
         rw [pure_eq_emp ⟨by bv_omega, hek_len, hdk_len⟩, emp_sepConj]
-        exact Entails.trans (by sep_perm) (Carbon.sepConj_mono h1 h2)
+        exact Entails.trans (by sep_perm) (AtomSep.sepConj_mono h1 h2)
       refine reaches_apply_sub hpack_kem (by sep_frame; exact Entails.rfl) ?_
       refine reaches_cond_dealloc_sub ctx mdpWin0bbcAtom 0x0bbc m rC1Pre spF pubPtr capPub paK2 saK2 rem
         (pcEnd := (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin0bbcAtom.id 0x0bbc).atomAddr mdpWin0bbcAtom.id + 0xc4#64)

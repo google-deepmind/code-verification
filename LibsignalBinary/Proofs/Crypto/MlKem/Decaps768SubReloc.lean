@@ -35,8 +35,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768SubReloc
 open Lean Meta
 open Arm64 (word32OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp Entails MachineRegs Reaches regsOwn)
-open Carbon.ObjLink (
+open AtomSep (SepProp Entails MachineRegs Reaches regsOwn)
+open AtomSep.ObjLink (
   AtomId CodeAtom LinkPlacement RelocSite TargetRef
   CodeAtomLoaded relocSiteAt
 )
@@ -85,7 +85,7 @@ elab "slice_atom_relocs%" ppSpace atomId:ident ppSpace startStx:num ppSpace lenS
       let rExpr ← whnf (cur.getArg! 1)
       unless rExpr.isAppOfArity ``RelocSite.mk 4 do
         throwError "slice_atom_relocs%: expected RelocSite.mk"
-      let some off ← Carbon.SymExecImpl.evalClosedNat? (rExpr.getArg! 0)
+      let some off ← AtomSep.SymExecImpl.evalClosedNat? (rExpr.getArg! 0)
         | throwError "slice_atom_relocs%: non-constant reloc offset"
       if start ≤ off && off < start + len then
         kept := kept.push (mkApp4 (mkConst ``RelocSite.mk)
@@ -201,10 +201,10 @@ theorem shiftPlSub_resolve_sym_zero (pl : LinkPlacement) (subId parentId : AtomI
 private theorem singleRelocWord_shift {atom : CodeAtom} {pl : LinkPlacement}
     {subId : AtomId} {start subOff : Nat} {w0 wElf : BitVec 32} {r : RelocSite}
     (ht : targetNotId subId r.target = true) :
-    Carbon.ObjLink.singleRelocRealizesWord subId (shiftPlSub pl subId atom.id start)
+    AtomSep.ObjLink.singleRelocRealizesWord subId (shiftPlSub pl subId atom.id start)
         ((pl.atomAddr atom.id + BitVec.ofNat 64 start) + BitVec.ofNat 64 subOff)
         subOff w0 wElf { r with offset := r.offset - start } =
-      Carbon.ObjLink.singleRelocRealizesWord atom.id pl
+      AtomSep.ObjLink.singleRelocRealizesWord atom.id pl
         (pl.atomAddr atom.id + BitVec.ofNat 64 (start + subOff)) (start + subOff) w0 wElf r := by
   obtain ⟨_, hres, hweak, hgot⟩ := shiftPlSub_target_eq pl subId atom.id start ht r.addend
   have hpc : (pl.atomAddr atom.id + BitVec.ofNat 64 start) + BitVec.ofNat 64 subOff =
@@ -212,17 +212,17 @@ private theorem singleRelocWord_shift {atom : CodeAtom} {pl : LinkPlacement}
     rw [BitVec.add_assoc, BitVec.ofNat_add]
   have hven : (shiftPlSub pl subId atom.id start).veneerAt subId subOff =
       pl.veneerAt atom.id (start + subOff) := by simp [shiftPlSub]
-  unfold Carbon.ObjLink.singleRelocRealizesWord
+  unfold AtomSep.ObjLink.singleRelocRealizesWord
   simp only [hpc, hres, hweak, hgot, hven]
 
 private theorem relaxableAdrpAdd_shift {atom : CodeAtom} {idx start len subOff : Nat}
     {bs : List (BitVec 8)} {rels : List RelocSite}
     (hbs : bs = (atom.bytes.drop start).take len) (hrels : rels = shiftRelocs atom.relocs start len)
     (hbnd : subOff + 8 ≤ len) :
-    Carbon.ObjLink.relaxableAdrpAddAt (subAtomRel idx bs rels) subOff =
-      (Carbon.ObjLink.relaxableAdrpAddAt atom (start + subOff)).map
+    AtomSep.ObjLink.relaxableAdrpAddAt (subAtomRel idx bs rels) subOff =
+      (AtomSep.ObjLink.relaxableAdrpAddAt atom (start + subOff)).map
         (fun p => (p.1, { p.2 with offset := p.2.offset - start })) := by
-  unfold Carbon.ObjLink.relaxableAdrpAddAt
+  unfold AtomSep.ObjLink.relaxableAdrpAddAt
   dsimp only [subAtomRel]
   rw [hrels, relocSiteAt_shiftRelocs _ (by omega), relocSiteAt_shiftRelocs _ (by omega)]
   cases hr1 : relocSiteAt atom.relocs (start + subOff) with
@@ -248,10 +248,10 @@ private theorem relaxableGotPair_shift {atom : CodeAtom} {idx start len subOff :
     {bs : List (BitVec 8)} {rels : List RelocSite}
     (hbs : bs = (atom.bytes.drop start).take len) (hrels : rels = shiftRelocs atom.relocs start len)
     (hbnd : subOff + 8 ≤ len) :
-    Carbon.ObjLink.relaxableGotPairAt (subAtomRel idx bs rels) subOff =
-      (Carbon.ObjLink.relaxableGotPairAt atom (start + subOff)).map
+    AtomSep.ObjLink.relaxableGotPairAt (subAtomRel idx bs rels) subOff =
+      (AtomSep.ObjLink.relaxableGotPairAt atom (start + subOff)).map
         (fun p => (p.1, { p.2 with offset := p.2.offset - start })) := by
-  unfold Carbon.ObjLink.relaxableGotPairAt
+  unfold AtomSep.ObjLink.relaxableGotPairAt
   dsimp only [subAtomRel]
   rw [hrels, relocSiteAt_shiftRelocs _ (by omega), relocSiteAt_shiftRelocs _ (by omega)]
   cases hr1 : relocSiteAt atom.relocs (start + subOff) with
@@ -277,10 +277,10 @@ private theorem relaxableTlsIePair_shift {atom : CodeAtom} {idx start len subOff
     {bs : List (BitVec 8)} {rels : List RelocSite}
     (hbs : bs = (atom.bytes.drop start).take len) (hrels : rels = shiftRelocs atom.relocs start len)
     (hbnd : subOff + 8 ≤ len) :
-    Carbon.ObjLink.relaxableTlsIePairAt (subAtomRel idx bs rels) subOff =
-      (Carbon.ObjLink.relaxableTlsIePairAt atom (start + subOff)).map
+    AtomSep.ObjLink.relaxableTlsIePairAt (subAtomRel idx bs rels) subOff =
+      (AtomSep.ObjLink.relaxableTlsIePairAt atom (start + subOff)).map
         (fun p => (p.1, { p.2 with offset := p.2.offset - start })) := by
-  unfold Carbon.ObjLink.relaxableTlsIePairAt
+  unfold AtomSep.ObjLink.relaxableTlsIePairAt
   dsimp only [subAtomRel]
   rw [hrels, relocSiteAt_shiftRelocs _ (by omega), relocSiteAt_shiftRelocs _ (by omega)]
   cases hr1 : relocSiteAt atom.relocs (start + subOff) with
@@ -304,12 +304,12 @@ private theorem relaxableTlsIePair_shift {atom : CodeAtom} {idx start len subOff
 
 private theorem relaxableTlsIePairAt_relocs {atom : CodeAtom} {off : Nat}
     {rd : BitVec 32} {r1 : RelocSite}
-    (ht : Carbon.ObjLink.relaxableTlsIePairAt atom off = some (rd, r1)) :
+    (ht : AtomSep.ObjLink.relaxableTlsIePairAt atom off = some (rd, r1)) :
     relocSiteAt atom.relocs off = some r1 ∧
     r1.kind = .tlsieAdrGottprelPage21 ∧ r1.addend = 0 ∧
     ∃ r2, relocSiteAt atom.relocs (off + 4) = some r2 ∧
       r2.kind = .tlsieLd64GottprelLo12Nc ∧ r2.target = r1.target ∧ r2.addend = 0 := by
-  unfold Carbon.ObjLink.relaxableTlsIePairAt at ht
+  unfold AtomSep.ObjLink.relaxableTlsIePairAt at ht
   cases hr1 : relocSiteAt atom.relocs off with
   | none => simp [hr1] at ht
   | some r1' =>
@@ -331,10 +331,10 @@ private theorem relaxableTlsIePairAt_relocs {atom : CodeAtom} {off : Nat}
 private theorem realizesWords_drop_prefix {atom : CodeAtom} {pl : LinkPlacement}
     {base : BitVec 64} {m : Nat} (hm : 1 ≤ m) :
     ∀ (d cur : Nat) (restA restS : List (BitVec 8)),
-      (0 < d → Carbon.ObjLink.relaxableAdrpAddAt atom (cur + 4 * (d - 1)) = none ∧
-        Carbon.ObjLink.relaxableGotPairAt atom (cur + 4 * (d - 1)) = none) →
-      Carbon.ObjLink.codeAtomRealizesWords atom pl base (d + m) cur restA restS = true →
-      Carbon.ObjLink.codeAtomRealizesWords atom pl base m (cur + 4 * d)
+      (0 < d → AtomSep.ObjLink.relaxableAdrpAddAt atom (cur + 4 * (d - 1)) = none ∧
+        AtomSep.ObjLink.relaxableGotPairAt atom (cur + 4 * (d - 1)) = none) →
+      AtomSep.ObjLink.codeAtomRealizesWords atom pl base (d + m) cur restA restS = true →
+      AtomSep.ObjLink.codeAtomRealizesWords atom pl base m (cur + 4 * d)
         (restA.drop (4 * d)) (restS.drop (4 * d)) = true
   | 0, _, _, _, _, h => by simpa using h
   | 1, cur, restA, restS, hpre, h => by
@@ -342,20 +342,20 @@ private theorem realizesWords_drop_prefix {atom : CodeAtom} {pl : LinkPlacement}
     obtain ⟨ha, hg⟩ := hpre (by omega)
     simp only [Nat.sub_self, Nat.mul_zero, Nat.add_zero] at ha hg
     have heq : 1 + (m' + 1) = m' + 2 := by omega
-    rw [heq] at h; unfold Carbon.ObjLink.codeAtomRealizesWords at h
-    cases ht : Carbon.ObjLink.relaxableTlsIePairAt atom cur with
+    rw [heq] at h; unfold AtomSep.ObjLink.codeAtomRealizesWords at h
+    cases ht : AtomSep.ObjLink.relaxableTlsIePairAt atom cur with
     | none =>
       simp only [ha, hg, ht, Bool.and_eq_true] at h; simpa using h.2
     | some p =>
       rcases p with ⟨rd, r1⟩
       obtain ⟨_, _, _, r2, hr2, hk2, htg2, ha2⟩ := relaxableTlsIePairAt_relocs ht
       simp only [ha, hg, ht, Bool.and_eq_true] at h
-      have hs2 : Carbon.ObjLink.singleRelocRealizesWord atom.id pl
+      have hs2 : AtomSep.ObjLink.singleRelocRealizesWord atom.id pl
           (base + BitVec.ofNat 64 (cur + 4)) (cur + 4)
           (word32OfBytesLE (restA.drop 4) 0) (word32OfBytesLE (restS.drop 4) 0) r2 = true := by
         have hres2 : pl.resolveTarget r1.target r2.addend = pl.targetBase r1.target := by
-          simp [Carbon.ObjLink.LinkPlacement.resolveTarget, ha2]
-        simp only [word32_drop_eq, Nat.add_zero, Carbon.ObjLink.singleRelocRealizesWord,
+          simp [AtomSep.ObjLink.LinkPlacement.resolveTarget, ha2]
+        simp only [word32_drop_eq, Nat.add_zero, AtomSep.ObjLink.singleRelocRealizesWord,
           hk2, htg2, hres2, Bool.or_eq_true, Bool.and_eq_true, and_assoc]
         simp only [Bool.or_eq_true, Bool.and_eq_true, and_assoc] at h
         rcases h.1 with ⟨hg0, _, hlo, _, hw1⟩ | ⟨hrng, _, hw1⟩
@@ -364,22 +364,22 @@ private theorem realizesWords_drop_prefix {atom : CodeAtom} {pl : LinkPlacement}
       simp only [Nat.mul_one]
       cases m' with
       | zero =>
-        unfold Carbon.ObjLink.codeAtomRealizesWords
+        unfold AtomSep.ObjLink.codeAtomRealizesWords
         simpa [hr2] using hs2
       | succ m'' =>
-        have ha4 : Carbon.ObjLink.relaxableAdrpAddAt atom (cur + 4) = none := by
-          simp [Carbon.ObjLink.relaxableAdrpAddAt, hr2, hk2]
-        have hg4 : Carbon.ObjLink.relaxableGotPairAt atom (cur + 4) = none := by
-          simp [Carbon.ObjLink.relaxableGotPairAt, hr2, hk2]
-        have ht4 : Carbon.ObjLink.relaxableTlsIePairAt atom (cur + 4) = none := by
-          simp [Carbon.ObjLink.relaxableTlsIePairAt, hr2, hk2]
-        unfold Carbon.ObjLink.codeAtomRealizesWords
+        have ha4 : AtomSep.ObjLink.relaxableAdrpAddAt atom (cur + 4) = none := by
+          simp [AtomSep.ObjLink.relaxableAdrpAddAt, hr2, hk2]
+        have hg4 : AtomSep.ObjLink.relaxableGotPairAt atom (cur + 4) = none := by
+          simp [AtomSep.ObjLink.relaxableGotPairAt, hr2, hk2]
+        have ht4 : AtomSep.ObjLink.relaxableTlsIePairAt atom (cur + 4) = none := by
+          simp [AtomSep.ObjLink.relaxableTlsIePairAt, hr2, hk2]
+        unfold AtomSep.ObjLink.codeAtomRealizesWords
         simp only [ha4, hg4, ht4, hr2, Bool.and_eq_true, List.drop_drop]
         exact ⟨hs2, by simpa [Nat.add_assoc] using h.2⟩
   | d' + 2, cur, restA, restS, hpre, h => by
     have heq : d' + 2 + m = (d' + m) + 2 := by omega
-    rw [heq] at h; unfold Carbon.ObjLink.codeAtomRealizesWords at h
-    cases ha : Carbon.ObjLink.relaxableAdrpAddAt atom cur with
+    rw [heq] at h; unfold AtomSep.ObjLink.codeAtomRealizesWords at h
+    cases ha : AtomSep.ObjLink.relaxableAdrpAddAt atom cur with
     | some _ =>
       simp only [ha, Bool.and_eq_true] at h
       have ih := realizesWords_drop_prefix hm d' (cur + 8) (restA.drop 8) (restS.drop 8)
@@ -392,7 +392,7 @@ private theorem realizesWords_drop_prefix {atom : CodeAtom} {pl : LinkPlacement}
       simpa [List.drop_drop, h1, h2] using ih
     | none =>
       simp only [ha] at h
-      cases hg : Carbon.ObjLink.relaxableGotPairAt atom cur with
+      cases hg : AtomSep.ObjLink.relaxableGotPairAt atom cur with
       | some _ =>
         simp only [hg, Bool.and_eq_true] at h
         have ih := realizesWords_drop_prefix hm d' (cur + 8) (restA.drop 8) (restS.drop 8)
@@ -405,7 +405,7 @@ private theorem realizesWords_drop_prefix {atom : CodeAtom} {pl : LinkPlacement}
         simpa [List.drop_drop, h1, h2] using ih
       | none =>
         simp only [hg] at h
-        cases ht : Carbon.ObjLink.relaxableTlsIePairAt atom cur with
+        cases ht : AtomSep.ObjLink.relaxableTlsIePairAt atom cur with
         | some _ =>
           simp only [ht, Bool.and_eq_true] at h
           have ih := realizesWords_drop_prefix hm d' (cur + 8) (restA.drop 8) (restS.drop 8)
@@ -435,13 +435,13 @@ private theorem realizesWords_subslice {atom : CodeAtom} {pl : LinkPlacement}
     (hrels : rels = shiftRelocs atom.relocs start len)
     (htgt : ∀ r ∈ atom.relocs, targetNotId (subRelId idx) r.target = true)
     (hpost : 0 < tail → 4 ≤ len →
-      Carbon.ObjLink.relaxableAdrpAddAt atom (start + len - 4) = none ∧
-      Carbon.ObjLink.relaxableGotPairAt atom (start + len - 4) = none) :
+      AtomSep.ObjLink.relaxableAdrpAddAt atom (start + len - 4) = none ∧
+      AtomSep.ObjLink.relaxableGotPairAt atom (start + len - 4) = none) :
     ∀ (m subOff : Nat),
       subOff + 4 * m = len →
-      Carbon.ObjLink.codeAtomRealizesWords atom pl (pl.atomAddr atom.id) (m + tail)
+      AtomSep.ObjLink.codeAtomRealizesWords atom pl (pl.atomAddr atom.id) (m + tail)
         (start + subOff) (atom.bytes.drop (start + subOff)) (slice.drop (start + subOff)) = true →
-      Carbon.ObjLink.codeAtomRealizesWords (subAtomRel idx bs rels)
+      AtomSep.ObjLink.codeAtomRealizesWords (subAtomRel idx bs rels)
         (shiftPlSub pl (subRelId idx) atom.id start)
         (pl.atomAddr atom.id + BitVec.ofNat 64 start) m subOff
         (bs.drop subOff) (((slice.drop start).take len).drop subOff) = true
@@ -459,18 +459,18 @@ private theorem realizesWords_subslice {atom : CodeAtom} {pl : LinkPlacement}
         (match relocSiteAt atom.relocs (start + subOff) with
          | none => word32OfBytesLE (slice.drop (start + subOff)) 0 ==
              word32OfBytesLE (atom.bytes.drop (start + subOff)) 0
-         | some r => Carbon.ObjLink.singleRelocRealizesWord atom.id pl
+         | some r => AtomSep.ObjLink.singleRelocRealizesWord atom.id pl
              (pl.atomAddr atom.id + BitVec.ofNat 64 (start + subOff)) (start + subOff)
              (word32OfBytesLE (atom.bytes.drop (start + subOff)) 0)
              (word32OfBytesLE (slice.drop (start + subOff)) 0) r) = true := by
       cases tail with
-      | zero => rw [Nat.add_zero] at h; unfold Carbon.ObjLink.codeAtomRealizesWords at h; exact h
+      | zero => rw [Nat.add_zero] at h; unfold AtomSep.ObjLink.codeAtomRealizesWords at h; exact h
       | succ t =>
         have hpos : start + subOff = start + len - 4 := by omega
         obtain ⟨ha, hg⟩ := hpost (by omega) (by omega); rw [← hpos] at ha hg
         have heq : 1 + (t + 1) = t + 2 := by omega
-        rw [heq] at h; unfold Carbon.ObjLink.codeAtomRealizesWords at h
-        cases ht : Carbon.ObjLink.relaxableTlsIePairAt atom (start + subOff) with
+        rw [heq] at h; unfold AtomSep.ObjLink.codeAtomRealizesWords at h
+        cases ht : AtomSep.ObjLink.relaxableTlsIePairAt atom (start + subOff) with
         | none =>
           simp only [ha, hg, ht, Bool.and_eq_true] at h; exact h.1
         | some p =>
@@ -478,21 +478,21 @@ private theorem realizesWords_subslice {atom : CodeAtom} {pl : LinkPlacement}
           obtain ⟨hr1, hk1, ha1, _⟩ := relaxableTlsIePairAt_relocs ht
           simp only [ha, hg, ht, Bool.and_eq_true] at h
           have hres1 : pl.resolveTarget r1.target r1.addend = pl.targetBase r1.target := by
-            simp [Carbon.ObjLink.LinkPlacement.resolveTarget, ha1]
-          simp only [hr1, Carbon.ObjLink.singleRelocRealizesWord, hres1, hk1,
+            simp [AtomSep.ObjLink.LinkPlacement.resolveTarget, ha1]
+          simp only [hr1, AtomSep.ObjLink.singleRelocRealizesWord, hres1, hk1,
             Bool.or_eq_true, Bool.and_eq_true, and_assoc]
           simp only [Bool.or_eq_true, Bool.and_eq_true, and_assoc] at h
           rcases h.1 with ⟨hg0, hadrp, _, hw0, _⟩ | ⟨hrng, hw0, _⟩
           · exact Or.inl ⟨hg0, hadrp, hw0⟩
           · exact Or.inr ⟨hrng, hw0⟩
-    unfold Carbon.ObjLink.codeAtomRealizesWords
+    unfold AtomSep.ObjLink.codeAtomRealizesWords
     change (match relocSiteAt rels subOff with | none => _ | some r => _) = true
     rw [hrels, relocSiteAt_shiftRelocs _ (by omega), hwA, hwS]
     cases hr : relocSiteAt atom.relocs (start + subOff) with
     | none => simpa [hr] using hword_parent
     | some r =>
       simp only [hr] at hword_parent; simp only [Option.map_some]
-      change Carbon.ObjLink.singleRelocRealizesWord (subRelId idx) _ _ _ _ _ _ = true
+      change AtomSep.ObjLink.singleRelocRealizesWord (subRelId idx) _ _ _ _ _ _ = true
       rw [singleRelocWord_shift (htgt r (List.mem_of_find?_eq_some hr))]; exact hword_parent
   | m' + 2, subOff, hlen, h => by
     have hwA0 : word32OfBytesLE (bs.drop subOff) 0 =
@@ -515,13 +515,13 @@ private theorem realizesWords_subslice {atom : CodeAtom} {pl : LinkPlacement}
         pl.atomAddr atom.id + BitVec.ofNat 64 (start + subOff) := by
       rw [BitVec.add_assoc, ← BitVec.ofNat_add]
     have heq : m' + 2 + tail = (m' + tail) + 2 := by omega
-    rw [heq] at h; unfold Carbon.ObjLink.codeAtomRealizesWords at h ⊢
+    rw [heq] at h; unfold AtomSep.ObjLink.codeAtomRealizesWords at h ⊢
     rw [relaxableAdrpAdd_shift hbs hrels (by omega)]
-    cases ha : Carbon.ObjLink.relaxableAdrpAddAt atom (start + subOff) with
+    cases ha : AtomSep.ObjLink.relaxableAdrpAddAt atom (start + subOff) with
     | some p =>
       rcases p with ⟨rd, r1⟩
       have hr1_mem : r1 ∈ atom.relocs := by
-        unfold Carbon.ObjLink.relaxableAdrpAddAt at ha
+        unfold AtomSep.ObjLink.relaxableAdrpAddAt at ha
         cases hr : relocSiteAt atom.relocs (start + subOff) with
         | none => simp [hr] at ha
         | some _ =>
@@ -543,11 +543,11 @@ private theorem realizesWords_subslice {atom : CodeAtom} {pl : LinkPlacement}
     | none =>
       simp only [ha] at h; simp only [Option.map_none]
       rw [relaxableGotPair_shift hbs hrels (by omega)]
-      cases hg : Carbon.ObjLink.relaxableGotPairAt atom (start + subOff) with
+      cases hg : AtomSep.ObjLink.relaxableGotPairAt atom (start + subOff) with
       | some p =>
         rcases p with ⟨rd, r1⟩
         have hr1_mem : r1 ∈ atom.relocs := by
-          unfold Carbon.ObjLink.relaxableGotPairAt at hg
+          unfold AtomSep.ObjLink.relaxableGotPairAt at hg
           cases hr : relocSiteAt atom.relocs (start + subOff) with
           | none => simp [hr] at hg
           | some _ =>
@@ -569,7 +569,7 @@ private theorem realizesWords_subslice {atom : CodeAtom} {pl : LinkPlacement}
       | none =>
         simp only [hg] at h; simp only [Option.map_none]
         rw [relaxableTlsIePair_shift hbs hrels (by omega)]
-        cases ht : Carbon.ObjLink.relaxableTlsIePairAt atom (start + subOff) with
+        cases ht : AtomSep.ObjLink.relaxableTlsIePairAt atom (start + subOff) with
         | some p =>
           rcases p with ⟨rd, r1⟩
           have hr1_mem : r1 ∈ atom.relocs :=
@@ -591,7 +591,7 @@ private theorem realizesWords_subslice {atom : CodeAtom} {pl : LinkPlacement}
             | none => simpa [hr] using h.1
             | some r =>
               simp only [hr] at h; simp only [Option.map_some]
-              change Carbon.ObjLink.singleRelocRealizesWord (subRelId idx) _ _ _ _ _ _ = true
+              change AtomSep.ObjLink.singleRelocRealizesWord (subRelId idx) _ _ _ _ _ _ = true
               rw [singleRelocWord_shift (htgt r (List.mem_of_find?_eq_some hr))]; exact h.1
           · have heq2 : m' + tail + 1 = (m' + 1) + tail := by omega
             rw [heq2] at h
@@ -609,42 +609,42 @@ theorem codeAtomLoaded_subslice {atom : CodeAtom} {pl : LinkPlacement}
     (hrel_ok : rels.all (fun r => r.offset % 4 == 0 && decide (r.offset + 4 ≤ len)) = true := by decide)
     (htgt : atom.relocs.all (fun r => targetNotId (subRelId idx) r.target) = true := by decide)
     (hpre : (!decide (4 ≤ start) ||
-      ((Carbon.ObjLink.relaxableAdrpAddAt atom (start - 4)).isNone &&
-       (Carbon.ObjLink.relaxableGotPairAt atom (start - 4)).isNone)) = true := by decide)
+      ((AtomSep.ObjLink.relaxableAdrpAddAt atom (start - 4)).isNone &&
+       (AtomSep.ObjLink.relaxableGotPairAt atom (start - 4)).isNone)) = true := by decide)
     (hpost : (!decide (4 ≤ len) ||
-      ((Carbon.ObjLink.relaxableAdrpAddAt atom (start + len - 4)).isNone &&
-       (Carbon.ObjLink.relaxableGotPairAt atom (start + len - 4)).isNone)) = true := by decide) :
+      ((AtomSep.ObjLink.relaxableAdrpAddAt atom (start + len - 4)).isNone &&
+       (AtomSep.ObjLink.relaxableGotPairAt atom (start + len - 4)).isNone)) = true := by decide) :
     CodeAtomLoaded atom pl ⊢
       CodeAtomLoaded (subAtomRel idx bs rels) (shiftPlSub pl (subRelId idx) atom.id start) := by
   let sub := subAtomRel idx bs rels
   let pl' := shiftPlSub pl (subRelId idx) atom.id start
-  unfold CodeAtomLoaded; apply Carbon.sepExists_elim; intro slice
-  apply Carbon.pure_sepConj_elim_left; intro hreal
-  have hb := Carbon.ObjLink.codeAtomRealizesSlice_bounds hreal
+  unfold CodeAtomLoaded; apply AtomSep.sepExists_elim; intro slice
+  apply AtomSep.pure_sepConj_elim_left; intro hreal
+  have hb := AtomSep.ObjLink.codeAtomRealizesSlice_bounds hreal
   have hbs_len : bs.length = len := by rw [hbs, List.length_take, List.length_drop]; omega
   let subSlice := (slice.drop start).take len
   have hsub_len : subSlice.length = len := by dsimp [subSlice]; rw [List.length_take, List.length_drop]; omega
-  apply Entails.trans (Carbon.ObjLink.codeAt_subslice (off := start) (len := len) (by omega) (by omega))
+  apply Entails.trans (AtomSep.ObjLink.codeAt_subslice (off := start) (len := len) (by omega) (by omega))
   have haddr : pl'.atomAddr sub.id = pl.atomAddr atom.id + BitVec.ofNat 64 start := by
     simp [pl', sub, subAtomRel, shiftPlSub]
   refine Entails.trans ?_
-    (Carbon.sepExists_intro
-      (Φ := fun s => Carbon.pure (Carbon.ObjLink.codeAtomRealizesSlice sub pl' s = true) ∗
-        Carbon.codeAt (pl'.atomAddr sub.id) s) subSlice)
-  rw [haddr]; refine Carbon.pure_sepConj_intro_left ?_ (Entails.refl _)
-  unfold Carbon.ObjLink.codeAtomRealizesSlice
+    (AtomSep.sepExists_intro
+      (Φ := fun s => AtomSep.pure (AtomSep.ObjLink.codeAtomRealizesSlice sub pl' s = true) ∗
+        AtomSep.codeAt (pl'.atomAddr sub.id) s) subSlice)
+  rw [haddr]; refine AtomSep.pure_sepConj_intro_left ?_ (Entails.refl _)
+  unfold AtomSep.ObjLink.codeAtomRealizesSlice
   have hbase_al : (pl.atomAddr atom.id + BitVec.ofNat 64 start).toNat % 4 = 0 :=
-    Carbon.ObjLink.atomOffset_align4 hb.2.2.1 hstart4 halign
+    AtomSep.ObjLink.atomOffset_align4 hb.2.2.1 hstart4 halign
   have hb48 : (pl.atomAddr atom.id + BitVec.ofNat 64 start).toNat + len ≤ 2 ^ 48 := by
     rw [BitVec.toNat_add_of_lt] <;>
       (rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; have := hb.2.2.2.1; omega)
-  have hwords : Carbon.ObjLink.codeAtomRealizesWords sub pl'
+  have hwords : AtomSep.ObjLink.codeAtomRealizesWords sub pl'
       (pl.atomAddr atom.id + BitVec.ofNat 64 start) (len / 4) 0 bs subSlice = true := by
     by_cases hlen0 : len / 4 = 0
     · rw [hlen0]; rfl
-    · have hwords0 : Carbon.ObjLink.codeAtomRealizesWords atom pl (pl.atomAddr atom.id)
+    · have hwords0 : AtomSep.ObjLink.codeAtomRealizesWords atom pl (pl.atomAddr atom.id)
           (atom.bytes.length / 4) 0 atom.bytes slice = true := by
-        unfold Carbon.ObjLink.codeAtomRealizesSlice at hreal
+        unfold AtomSep.ObjLink.codeAtomRealizesSlice at hreal
         simp only [Bool.and_eq_true] at hreal; exact hreal.2
       have htot : start / 4 + (len / 4 + (atom.bytes.length - (start + len)) / 4) =
           atom.bytes.length / 4 := by have := hb.1; omega
@@ -660,8 +660,8 @@ theorem codeAtomLoaded_subslice {atom : CodeAtom} {pl : LinkPlacement}
       have hs4 : 4 * (start / 4) = start := by omega
       rw [Nat.zero_add, hs4] at hdrop
       have hpost' : 0 < (atom.bytes.length - (start + len)) / 4 → 4 ≤ len →
-          Carbon.ObjLink.relaxableAdrpAddAt atom (start + len - 4) = none ∧
-          Carbon.ObjLink.relaxableGotPairAt atom (start + len - 4) = none := by
+          AtomSep.ObjLink.relaxableAdrpAddAt atom (start + len - 4) = none ∧
+          AtomSep.ObjLink.relaxableGotPairAt atom (start + len - 4) = none := by
         intro _ h4l
         simp only [h4l, decide_true, Bool.not_true, Bool.false_or, Bool.and_eq_true,
           Option.isNone_iff_eq_none] at hpost; exact hpost
@@ -702,8 +702,8 @@ theorem with_decaps_subAtom {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   have hdup : (Decaps768LoadedCtx pl ∗ R) ⊢
       CodeAtomLoaded (subAtom idx bs) plSub ∗ keepLoadedCtx pl ∗ R := by
     unfold keepLoadedCtx
-    conv => lhs; rw [Carbon.pers_dup (Decaps768LoadedCtx pl), Carbon.sepConj_assoc]
-    exact Carbon.sepConj_mono (Entails.trans hcode hSub) (Entails.refl _)
+    conv => lhs; rw [AtomSep.pers_dup (Decaps768LoadedCtx pl), AtomSep.sepConj_assoc]
+    exact AtomSep.sepConj_mono (Entails.trans hcode hSub) (Entails.refl _)
   refine Reaches.mono_pre hdup ?_
   have h0 : plSub.atomAddr (subAtom idx bs).id + 0#64 =
       pl.atomAddr decapsulateNeonAtom.id + BitVec.ofNat 64 start := by
@@ -718,7 +718,7 @@ theorem with_decaps_subAtom {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   rw [hpc]
   refine Reaches.mono_pre (Entails.trans hPQ ?_) hcont
   unfold keepLoadedCtx
-  exact Carbon.sepConj_elim_right _ _
+  exact AtomSep.sepConj_elim_right _ _
 
 theorem with_decaps_subAtomRel {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {idx start len endOff : Nat} {bs : List (BitVec 8)} {rels : List RelocSite}
@@ -751,12 +751,12 @@ theorem with_decaps_subAtomRel {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     unfold keepLoadedCtx
     conv =>
       lhs
-      rw [Carbon.pers_dup (Decaps768LoadedCtx pl),
-          Carbon.pers_dup (Decaps768LoadedCtx pl)]
+      rw [AtomSep.pers_dup (Decaps768LoadedCtx pl),
+          AtomSep.pers_dup (Decaps768LoadedCtx pl)]
     have h1 := Entails.trans hcode hSub
     refine Entails.trans
-      (Carbon.sepConj_mono
-        (Carbon.sepConj_mono (Carbon.sepConj_mono h1 hCtx) (Entails.refl _))
+      (AtomSep.sepConj_mono
+        (AtomSep.sepConj_mono (AtomSep.sepConj_mono h1 hCtx) (Entails.refl _))
         (Entails.refl _)) ?_
     sep_perm
   refine Reaches.mono_pre hdup ?_
@@ -777,7 +777,7 @@ theorem with_decaps_subAtomRel {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   rw [hpc]
   refine Reaches.mono_pre (Entails.trans hPQ ?_) hcont
   unfold keepLoadedCtx
-  exact Carbon.sepConj_elim_right _ _
+  exact AtomSep.sepConj_elim_right _ _
 
 theorem align_regs {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {rb1 rb2 : MachineRegs} {P Q R : SepProp} {post : BitVec 64 → SepProp}

@@ -11,6 +11,7 @@ module
 
 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.LinkPanicHookFmt2
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Multi-Mode `core::fmt::write` & Compositional Byte-Tracking Loop (`Cli.LinkPanicHookFmt3`)
@@ -27,12 +28,12 @@ namespace LibsignalBinary.Proofs.Cli.LinkPanicHookFmt3
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk CalleeSavedPreserved CodeAtomLoaded Dfrac Entails MachineRegs Reaches
+open AtomSep (AbiSpec AbiCallOk CalleeSavedPreserved CodeAtomLoaded Dfrac Entails MachineRegs Reaches
   SepPersistent SepProp StackBelow bupd_frame_l bupd_frame_r ptsTo ptsToU32 ptsToU64 ptsToUninit
   ptsTo_append ptsTo_uninit_of_full ptsToUninit_add pure_sepConj_intro_left regsOwn sepConj_assoc
   sepConj_elim_right sepConj_mono_left sepConj_mono_right sepExists_intro sepExists_mono
   sepExists_sepConj_left)
-open Carbon.ObjLink (LinkPlacement ObjDataAtom)
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom)
 open VerifiedLibraries.RustStd (FmtWriteVtable defaultFmtFlags fmtWriteStrSpec fmtWriteStrSpec_frameX16
   fmtWriteStrSpec_frameX30 formatterBytes formatterBytes_length rNvNtCs2kXltWtc1W_4core3fmt5writeAtom)
 open LibsignalBinary.Proofs.Runtime.PanicHookSpec (PanicHookChunk4 PanicHookLoadedCtx
@@ -111,12 +112,7 @@ private theorem step_reclaim_formatter {onExit : ProcessOutcome → Prop} {pc : 
       ⌜vt.onWrite s bs s' failed ∧ rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
       vt.recv dataPtr s' failed
 
-@[local simp] theorem fmtWriteInlineStrSpec_frameX16 {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ) (dp sp : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8)) (s : σ) :
-    (fmtWriteInlineStrSpec vt dp sp sdq bs s).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem fmtWriteInlineStrSpec_frameX30 {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ) (dp sp : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8)) (s : σ) :
-    (fmtWriteInlineStrSpec vt dp sp sdq bs s).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fmtWriteInlineStrSpec
 
 set_option maxRecDepth 4000 in
 /-- `AbiCallOk` for `core::fmt::write` when `Arguments` holds an inline `&str` (`x3` bit 0 set). -/
@@ -168,10 +164,7 @@ theorem fmt_write_inline_str_sym_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     argRes ∗ ptsTo fmtPtr .full (formatterBytes dataPtr vtablePtr defaultFmtFlags 0#16 0#16) ∗
     ∃ₛ failed : Bool, ⌜rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗ postRecv failed
 
-@[local simp] theorem fmtOneCbArgSpec_frameX16 (n : Nat) (ar pr : SepProp) (qr : Bool → SepProp)
-    (vp fp dp vtp : BitVec 64) : (fmtOneCbArgSpec n ar pr qr vp fp dp vtp).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem fmtOneCbArgSpec_frameX30 (n : Nat) (ar pr : SepProp) (qr : Bool → SepProp)
-    (vp fp dp vtp : BitVec 64) : (fmtOneCbArgSpec n ar pr qr vp fp dp vtp).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fmtOneCbArgSpec
 
 /-- Contract for `core::fmt::write` on `[0xc0#8, 0x00#8]` invoking `fmtFn` once (`FormatStringPayload::get`). -/
 @[expose] def fmtWriteOneCbSpec (argStackNeed : Nat) (argRes preRecv : SepProp)
@@ -188,12 +181,7 @@ theorem fmt_write_inline_str_sym_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     ptsTo argsPtr adq (leBytes64 valPtr ++ leBytes64 fmtFn) ∗ argRes ∗
     ∃ₛ failed : Bool, ⌜rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗ postRecv failed
 
-@[local simp] theorem fmtWriteOneCbSpec_frameX16 (n : Nat) (ar pr : SepProp) (qr : Bool → SepProp)
-    (dp vtp tp : BitVec 64) (tdq : Dfrac) (ap vp fn : BitVec 64) (adq : Dfrac) :
-    (fmtWriteOneCbSpec n ar pr qr dp vtp tp tdq ap vp fn adq).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem fmtWriteOneCbSpec_frameX30 (n : Nat) (ar pr : SepProp) (qr : Bool → SepProp)
-    (dp vtp tp : BitVec 64) (tdq : Dfrac) (ap vp fn : BitVec 64) (adq : Dfrac) :
-    (fmtWriteOneCbSpec n ar pr qr dp vtp tp tdq ap vp fn adq).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fmtWriteOneCbSpec
 
 /-- Saved callee-saved register slots `[sp + 32 .. sp + 112)` inside `core::fmt::write`. -/
 abbrev CalleeSlots5 (rb : MachineRegs) : SepProp :=

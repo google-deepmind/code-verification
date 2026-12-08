@@ -24,9 +24,9 @@ Verifies `ProofLib` symbolic execution inside a `module` that privately imports 
 
 set_option autoImplicit false
 
-namespace Carbon.Testing.CrossModuleSymExec
+namespace AtomSep.Testing.CrossModuleSymExec
 
-open Arm64 Arm64.Obj Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.ObjLink
 
 def wordsToBytes (ws : List (BitVec 32)) : List (BitVec 8) :=
   ws.flatMap Arm64.leBytes32
@@ -136,4 +136,4 @@ example (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
       (fun _ => emp) := by
   sym_call hcallee
 
-end Carbon.Testing.CrossModuleSymExec
+end AtomSep.Testing.CrossModuleSymExec

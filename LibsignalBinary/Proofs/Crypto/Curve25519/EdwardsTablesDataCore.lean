@@ -17,7 +17,7 @@ import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards
 /-!
 # Core Parser, Eager WHNF Recurrence, & Soundness for `.rodata` Tables (`EdwardsTablesDataCore`)
 
-Provides `Carbon.Process.withNat`-forced byte parsers and `fpInv`-free extended-coordinate table
+Provides `AtomSep.Process.withNat`-forced byte parsers and `fpInv`-free extended-coordinate table
 checkers (`Nat.blt` / `Nat.beq` + `bif`, zero `DecidableEq` / `BEq` thunks) for `.rodata`
 basepoint table certification in `LibsignalBinary`.
 -/
@@ -28,12 +28,12 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsTablesDataCore
 
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails emp ptsTo
   pers_dup sepConj_mono sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.Process (withNat withNat_eq)
-open Carbon.ObjLink (
+open AtomSep.Process (withNat withNat_eq)
+open AtomSep.ObjLink (
   LinkPlacement ObjDataAtom RODataAtomLoaded
   dataAtomRealizesSlice_bounds roDataAtomLoaded_noRelocs
 )

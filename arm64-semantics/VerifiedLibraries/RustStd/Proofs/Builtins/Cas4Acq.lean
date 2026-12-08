@@ -30,8 +30,8 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-- Contract for `__aarch64_cas4_acq(expected : w0, desired : w1, ptr : x2)`:
     atomically compares 32-bit `[x2]` against `w0`, storing `w1` if equal, returning the
@@ -48,15 +48,7 @@ def aarch64Cas4AcqSpec (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8
     ptsToU8 lseAddr dqLse lseFlag ∗
     ptsToU32 rb.x2 .full (if old0 == rb.x0.truncate 32 then rb.x1.truncate 32 else old0)
 
-theorem aarch64Cas4AcqSpec_frameX16 (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (old0 : BitVec 32) :
-    (aarch64Cas4AcqSpec lseAddr dqLse lseFlag old0).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem aarch64Cas4AcqSpec_frameX30 (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (old0 : BitVec 32) :
-    (aarch64Cas4AcqSpec lseAddr dqLse lseFlag old0).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames aarch64Cas4AcqSpec
 
 private theorem cas4_acq_llsc_loop (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (dqLse : Dfrac) (lseFlag : BitVec 8) (old0 expected : BitVec 32) :

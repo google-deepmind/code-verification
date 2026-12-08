@@ -44,13 +44,13 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberKeyGenSampleTop
 
 open Arm64 (leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Entails MachineRegs Reaches SepProp StackBelow
   ptsTo ptsToUninit ptsToUninit_add ptsTo_uninit_of_full regsOwn
   sepConj_elim_right sepConj_mono sepConj_mono_left sepConj_mono_right
   bupd_frame_l bupd_frame_r bupd_mono bupd_trans pers_dup
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open CryptoGames.SHA3 (sha3_512List)
 open CryptoGames.MLKEM (Poly16 sampleNtt sampleMatrixWith)
 open LibsignalBinary.Generated.Crypto (
@@ -364,16 +364,16 @@ private theorem cnts4_to_uninit (sp : BitVec 64) (d0 d1 d2 d3 : Nat) :
   unfold cnts4
   have h0 : ptsTo (sp + 0x61d0#64) .full (leBytes64 (BitVec.ofNat 64 d0)) ⊢
       |==> ptsToUninit (sp + 0x61d0#64) 8 := by
-    simpa [Carbon.length_leBytes64] using ptsTo_uninit_of_full (sp + 0x61d0#64) (leBytes64 (BitVec.ofNat 64 d0))
+    simpa [AtomSep.length_leBytes64] using ptsTo_uninit_of_full (sp + 0x61d0#64) (leBytes64 (BitVec.ofNat 64 d0))
   have h1 : ptsTo ((sp + 0x61d0#64) + 8#64) .full (leBytes64 (BitVec.ofNat 64 d1)) ⊢
       |==> ptsToUninit ((sp + 0x61d0#64) + 8#64) 8 := by
-    simpa [Carbon.length_leBytes64] using ptsTo_uninit_of_full ((sp + 0x61d0#64) + 8#64) (leBytes64 (BitVec.ofNat 64 d1))
+    simpa [AtomSep.length_leBytes64] using ptsTo_uninit_of_full ((sp + 0x61d0#64) + 8#64) (leBytes64 (BitVec.ofNat 64 d1))
   have h2 : ptsTo ((sp + 0x61d0#64) + 16#64) .full (leBytes64 (BitVec.ofNat 64 d2)) ⊢
       |==> ptsToUninit ((sp + 0x61d0#64) + 16#64) 8 := by
-    simpa [Carbon.length_leBytes64] using ptsTo_uninit_of_full ((sp + 0x61d0#64) + 16#64) (leBytes64 (BitVec.ofNat 64 d2))
+    simpa [AtomSep.length_leBytes64] using ptsTo_uninit_of_full ((sp + 0x61d0#64) + 16#64) (leBytes64 (BitVec.ofNat 64 d2))
   have h3 : ptsTo ((sp + 0x61d0#64) + 24#64) .full (leBytes64 (BitVec.ofNat 64 d3)) ⊢
       |==> ptsToUninit ((sp + 0x61d0#64) + 24#64) 8 := by
-    simpa [Carbon.length_leBytes64] using ptsTo_uninit_of_full ((sp + 0x61d0#64) + 24#64) (leBytes64 (BitVec.ofNat 64 d3))
+    simpa [AtomSep.length_leBytes64] using ptsTo_uninit_of_full ((sp + 0x61d0#64) + 24#64) (leBytes64 (BitVec.ofNat 64 d3))
   have hmerge :
       (ptsToUninit (sp + 0x61d0#64) 8 ∗ ptsToUninit ((sp + 0x61d0#64) + 8#64) 8 ∗
        ptsToUninit ((sp + 0x61d0#64) + 16#64) 8 ∗ ptsToUninit ((sp + 0x61d0#64) + 24#64) 8) =

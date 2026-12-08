@@ -38,14 +38,14 @@ namespace LibsignalBinary.Proofs.Spqr.PolyDrop16
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches
   sepConj_assoc emp_sepConj
   sepExists_sepConj_left
   ptsToUninit_add ptsToUninit_zero
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (rustDeallocSym)
 open CryptoVerification.LibsignalSpqrV1 (SortedSetPt PolyEncoder)
@@ -86,19 +86,7 @@ attribute [local simp] unifiedRdlDeallocNoRefundSpec_frameX16 unifiedRdlDeallocN
     ptsToUninit basePtr 384 ∗
     Heap physAvail slotsAvail
 
-theorem dropGlueFlat16UnifiedSpec_frameX16
-    (Heap : Nat → Nat → SepProp) (Block : BitVec 64 → Nat → SepProp)
-    (elemSize : Nat) (basePtr : BitVec 64)
-    (bss : List (List (BitVec 8))) (physAvail slotsAvail deallocSN : Nat) :
-    (dropGlueFlat16UnifiedSpec Heap Block elemSize basePtr bss physAvail slotsAvail deallocSN).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dropGlueFlat16UnifiedSpec_frameX30
-    (Heap : Nat → Nat → SepProp) (Block : BitVec 64 → Nat → SepProp)
-    (elemSize : Nat) (basePtr : BitVec 64)
-    (bss : List (List (BitVec 8))) (physAvail slotsAvail deallocSN : Nat) :
-    (dropGlueFlat16UnifiedSpec Heap Block elemSize basePtr bss physAvail slotsAvail deallocSN).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropGlueFlat16UnifiedSpec
 
 attribute [local simp] dropGlueFlat16UnifiedSpec_frameX16 dropGlueFlat16UnifiedSpec_frameX30
 
@@ -115,17 +103,7 @@ attribute [local simp] dropGlueFlat16UnifiedSpec_frameX16 dropGlueFlat16UnifiedS
     ptsToUninit basePtr 384 ∗
     m.Heap physAvail slotsAvail
 
-theorem dropGlueFlat16Spec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (elemSize : Nat) (basePtr : BitVec 64)
-    (bss : List (List (BitVec 8))) (physAvail slotsAvail deallocSN : Nat) :
-    (dropGlueFlat16Spec m elemSize basePtr bss physAvail slotsAvail deallocSN).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dropGlueFlat16Spec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (elemSize : Nat) (basePtr : BitVec 64)
-    (bss : List (List (BitVec 8))) (physAvail slotsAvail deallocSN : Nat) :
-    (dropGlueFlat16Spec m elemSize basePtr bss physAvail slotsAvail deallocSN).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropGlueFlat16Spec
 
 private theorem fold_stackSlots4 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {C R0 S1 S2 S3 S4 U D H : SepProp} {post : BitVec 64 → SepProp}
@@ -608,18 +586,6 @@ theorem drop_glue_sorted_set16_atom_ok {onExit : ProcessOutcome → Prop} {pl : 
   post := fun _ _ =>
     ptsToUninit encPtr 0x190 ∗
     m.Heap physAvail slotsAvail
-
-theorem dropGluePolyEncoderSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (encPtr : BitVec 64)
-    (enc : PolyEncoder) (physAvail slotsAvail deallocSN : Nat) :
-    (dropGluePolyEncoderSpec m encPtr enc physAvail slotsAvail deallocSN).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dropGluePolyEncoderSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (encPtr : BitVec 64)
-    (enc : PolyEncoder) (physAvail slotsAvail deallocSN : Nat) :
-    (dropGluePolyEncoderSpec m encPtr enc physAvail slotsAvail deallocSN).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Parametric atom-level `AbiCallOk` for `core::ptr::drop_in_place::<PolyEncoder>`
 (`dropGluePolyEncoderAtom`). -/

@@ -44,8 +44,10 @@ libc, and I/O routines. The 6 `SampleNTT` `.symtab` addresses are resolved uniqu
 
 * Usage-error paths (`CliRejectsMalformedCommandLine`) and `keygen` with `n > 100`.
 * Party states outside `PqxdhPartyInSpecDomain`; `init` when a session already exists (DEV-C-PREV);
-  non-canonical pre-key messages (DEV-CLI3); inputs of `2^32` bytes or more (`2^32 - 2048` for a
-  pre-key message's inner message).
+  valid non-canonical pre-key messages that parse into a typed v4 message or match an existing
+  session (DEV-CLI3; malformed and untyped non-matching pre-key messages are covered by Clause 6 of
+  `CliSpecPqxdh`); inputs of `2^32` bytes or more (`2^32 - 2048` for a pre-key message's inner
+  message).
 * After an accepted pre-key `recv` over a non-matching session: the written session file bytes and
   all subsequent calls on that directory (DEV-CLI11).
 * Termination, outputs, and files on runs that reach one of the 6 `libcrux_ml_kem` `SampleNTT` entry
@@ -115,7 +117,7 @@ open CryptoVerification.LibsignalProtoCodec
 /-! ## The PQXDH-mode input domain (`init`/`send`/`recv` + `keygen`) -/
 
 /-- **The inputs of the PQXDH-mode specs at model primitives `W`**: the inputs of the calls of
-`CliSpecPqxdh`'s five clauses and of `CliSpecPqxdhNoMatch`, for a party state `st` in the domain
+`CliSpecPqxdh`'s six clauses and of `CliSpecPqxdhNoMatch`, for a party state `st` in the domain
 (`PqxdhPartyInSpecDomain W st`):
 1. `init <peer> bundle` with no session, any typed bundle `b` and the 192 coin bytes `t`;
 2. `send <peer>` of a plaintext `m` below `2^32` bytes with the 64 coin bytes `r`;
@@ -124,8 +126,9 @@ open CryptoVerification.LibsignalProtoCodec
    `2^32 - 2048` bytes, at any session state (no session, a matching one: `CliSpecPqxdh`; one that
    does not match: `CliSpecPqxdhNoMatch`);
 5. `recv <peer>` of any input `c` below `2^32` bytes whose first byte is neither `2` nor `3`, or of
-   nothing.
-In 2–5 the receive coins `rc` are any 32 bytes. -/
+   nothing;
+6. `recv <peer>` of `3 ‖ body` with `body` below `2^32` bytes and `PksmRejectedAt st body`.
+In 2–6 the receive coins `rc` are any 32 bytes. -/
 def CliPqxdhInputs (W : PEParams) (i : Inputs) : Prop :=
   ∃ st : PqParty, PqxdhPartyInSpecDomain W st ∧
     ((st.session = none ∧
@@ -138,7 +141,10 @@ def CliPqxdhInputs (W : PEParams) (i : Inputs) : Prop :=
         m.inner.length + 2048 < 2 ^ 32 ∧ i = pqRecvInputs W st (wirePrekey :: m.bytes) rc) ∨
       (∃ (c : List (BitVec 8)) (rc : BitVec 256),
         c.length < 2 ^ 32 ∧ c.head? ≠ some wireWhisper ∧ c.head? ≠ some wirePrekey ∧
-        i = pqRecvInputs W st c rc))
+        i = pqRecvInputs W st c rc) ∨
+      (∃ (body : List (BitVec 8)) (rc : BitVec 256),
+        body.length < 2 ^ 32 ∧ PksmRejectedAt st body ∧
+        i = pqRecvInputs W st (wirePrekey :: body) rc))
 
 /-- **`keygen` inputs** (`keygen <P> <n>`, `0 ≤ n ≤ 100`, with exact `452 + 352 * n`-byte coin
 tape on an empty party directory). -/
@@ -155,12 +161,12 @@ def CliPqxdhInputsWithKeygen (W : PEParams) (i : Inputs) : Prop :=
 /-- **`CliSpecPqxdh` total except excused divergence (DEV-CLI22).** `CliSpecPqxdh run X W`
 (`PqDir.lean`) with each clause's conclusion `run i = some e` replaced by
 `OutcomeOrExcusedAbort exc run i (· = e)`: on the clause's input `i` the run is total with exactly
-the clause's outcome, except when `run i = none` and `i` is excused (`exc i`). The five clauses are
+the clause's outcome, except when `run i = none` and `i` is excused (`exc i`). The six clauses are
 `CliSpecPqxdh`'s (1. `init`, 2. `send`, 3. `recv` of `2 ‖ c`, 4. `recv` of a typed pre-key message
-with no session or a matching one, 5. `recv` of any other first byte or of nothing), in the same
-order, with the same binders, hypotheses and outcomes, including the `stdinCapBytes` /
-`maxPlaintextBytes` rejections (DEV-CLI21). With `exc := fun _ => False` it is equivalent to
-`CliSpecPqxdh run X W`. -/
+with no session or a matching one, 5. `recv` of any other first byte or of nothing, 6. `recv` of a
+malformed or untyped non-matching pre-key message `3 ‖ body`), in the same order, with the same
+binders, hypotheses and outcomes, including the `stdinCapBytes` / `maxPlaintextBytes` rejections
+(DEV-CLI21). With `exc := fun _ => False` it is equivalent to `CliSpecPqxdh run X W`. -/
 def CliSpecPqxdhOrExcusedAbort (exc : Inputs → Prop) (run : CliRun) (X : UnreachedPqxdhPrimitives) (W : PEParams) : Prop :=
   ∀ st : PqParty, PqxdhPartyInSpecDomain W st →
     (∀ (b : PreKeyBundleFields) (t : List.Vector (BitVec 8) initiateTapeLen), st.session = none →
@@ -195,7 +201,14 @@ def CliSpecPqxdhOrExcusedAbort (exc : Inputs → Prop) (run : CliRun) (X : Unrea
         (· = if c.length > stdinCapBytes then
               .exited 2 [] (filesOf (pqRecvInputs W st c rc).files)
             else
-              .exited 1 [] (filesOf (pqRecvInputs W st c rc).files)))
+              .exited 1 [] (filesOf (pqRecvInputs W st c rc).files))) ∧
+    (∀ (body : List (BitVec 8)) (rc : BitVec 256), body.length < 2 ^ 32 →
+      PksmRejectedAt st body →
+      OutcomeOrExcusedAbort exc run (pqRecvInputs W st (wirePrekey :: body) rc)
+        (· = if (wirePrekey :: body).length > stdinCapBytes then
+              .exited 2 [] (filesOf (pqRecvInputs W st (wirePrekey :: body) rc).files)
+            else
+              .exited 1 [] (filesOf (pqRecvInputs W st (wirePrekey :: body) rc).files)))
 
 /-- **`CliSpecPqxdhNoMatch` total except excused divergence (DEV-CLI22).** `CliSpecPqxdhNoMatch run X W`
 (`PqDirNoMatch.lean`) with its conclusion `∃ o, run i = some o ∧ OutcomeMatchesModelExceptPath …`
@@ -284,6 +297,17 @@ def CliSpecDirReadEquiv (exc : Inputs → Prop) (run : CliRun)
       OutcomeOrExcusedAbort exc run i₂
         (OutcomeDirReadEquiv (filesOf i₁.files) (filesOf i₂.files)
           (if c.length > stdinCapBytes then
+            .exited 2 [] (filesOf i₁.files)
+          else
+            .exited 1 [] (filesOf i₁.files)))) ∧
+    (∀ (body : List (BitVec 8)) (rc : BitVec 256) (i₂ : Inputs),
+      let i₁ := pqRecvInputs W st (wirePrekey :: body) rc
+      body.length < 2 ^ 32 → PksmRejectedAt st body →
+      InputsFsValid i₂ → i₁.argv = i₂.argv → i₁.stdin = i₂.stdin →
+      FsReadEquiv (initFsState (cliProcessInputs i₁)) (initFsState (cliProcessInputs i₂)) →
+      OutcomeOrExcusedAbort exc run i₂
+        (OutcomeDirReadEquiv (filesOf i₁.files) (filesOf i₂.files)
+          (if (wirePrekey :: body).length > stdinCapBytes then
             .exited 2 [] (filesOf i₁.files)
           else
             .exited 1 [] (filesOf i₁.files)))) ∧

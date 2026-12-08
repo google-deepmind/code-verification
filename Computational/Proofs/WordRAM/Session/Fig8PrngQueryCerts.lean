@@ -16,7 +16,6 @@ public import Computational.Proofs.WordRAM.Session.OuterDFDeliverForgeLift  -- p
 public import Computational.Proofs.WordRAM.Session.SessKitSOK  -- proof-setup: allow-public-import kitLiftC, SessOK, sessDynKit, envHd, envTl appear in exported signatures
 public import Computational.Proofs.WordRAM.Session.SessLiftSOK  -- proof-setup: allow-public-import ofCapAndNat and Sat appear in exported signatures
 public import Computational.Proofs.WordRAM.Session.SessOpAnsCap  -- proof-setup: allow-public-import ckaPrngAnsCap, sessOpAnsCap, and sessOpOfBaseTag appear in exported signatures
-import Computational.Proofs.WordRAM.Native.SessQuerySer
 
 /-!
 # `PrngG` / `prngPureAuxBundle` Sampler & Query Certificates (`Fig8PrngQueryCerts`)
@@ -25,26 +24,6 @@ import Computational.Proofs.WordRAM.Native.SessQuerySer
 (`prngSampMacro` — all 6 `CKASamp` tags: `.bit`, `.kr`, `.kc`, `.ccoins`, `.i`, `.k`) and
 challenger query macros (`prngTargetIface` — all 4 `PRNGTag`s: `.process`, `.challPrng`,
 `.challPrf`, `.corr`), supporting #43 (`redPRNGAuth`) and #46 (`redPRNGPriv`).
-
-* **§0. Abbreviations, base-value bounds, & definitional lift reductions:** `prngSrcIface`,
-  `prngSamplePtTag`, `bv256_valFitsW`, `bv256_sat_ofCapAndNat`, `pt_valFitsW`, `pt_sat_ofCapAndNat`,
-  and unconditional `prngTarget_cod_valFitsW` / `prngTarget_cod_sat_ofCapAndNat`. `CKASamp.i` lifts
-  via `ptStbl` to the primitive query tag `.inr (.inl ⟨.base .pt, rfl⟩)` (`samplePt`).
-* **§1. Layer 1 — Parametric `SessOK` certificates:** parametric in **arbitrary**
-  `(A : AnsPred …)` and `(Wd : SiteD …)`, taking explicit per-tag hypotheses on `Wd.s` / `Wd.q`
-  and `A`. Plugs directly into `SessKitSOK.KitMacroCert.{samp, query}` and
-  `Fig8LiftReSOK.SrcOK.{sample_of_call, query_of_call}` (`callMacroAux` wrappers).
-* **§2. Layer 2 — Concrete `prngCertAns`, `prng_gsuppFiniteAll`, & tight `prngQC.XQ` bounds:**
-  * `prngCertAns_gsuppFiniteAll` (`GsuppFiniteAll` wrapper around `Fig8AstOps.prng_gsuppFiniteAll`);
-  * `ValFitsW` and `Sat (aEnc ℓ Pt) _ (ofCapAndNat K N _)` projections for `.samplePt` and every
-    `PRNGTag`;
-  * Exact-`sLayPtK` tight `XQ + 6` bounds on `prngSessQueryCode_tight w hw0 cap` (parametric in
-    `cap`: **`149 * cap`** on `.samplePt`, **`184 * cap`** on `.process`/`.challPrng`/`.corr`,
-    **`343 * cap`** on `.challPrf`, 6–20× tighter than the coarse `3002 * cap` / `2002 * cap` of
-    `prngSessQueryCode_tight_weightBnd`), plus `prngQC` specializations (`cap = fig8PrimCap ℓ`);
-  * Symbolic `sessDynKit` and `QueryWeightBnd` wrappers (`prngSampMacro_sessOK_sessDynKit`,
-    `prngQueryMacro_sessOK_of_weightBnd`) and concrete `prngQC` certificates.
-* **§3. Regime A (`w = 64, n = 2 ^ 20`) & Regime B (`w = 192, n = 2 ^ 130`) witness `example`s.**
 
 LEAVES: none (no `sorry`, no axioms beyond the standard three).
 -/
@@ -56,7 +35,7 @@ set_option autoImplicit false
 open OracleComp OracleSpec
 open CryptoGames (Party)
 open CryptoGames.CBC (Plain)
-open CryptoGames.CKA (CKASamp DHFun ckaSamplers)
+open CryptoGames.CKA (CKASamp DHFun)
 open CryptoGames.FSAEAD (RatchetReceiverState RatchetSenderState)
 open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey)
 open CryptoGames.PRFPRNG (prngIface)
@@ -64,14 +43,14 @@ open CryptoGames.Ratchet.LibsignalInst (LibsignalCiphertextWithSalt32 LibsignalM
 open CryptoVerification.E2E (Bytes)
 open CryptoVerification.E2E.RAM (PrngG)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open MainSecurity (BitCodec Fits LawfulBitCodec RAMMacros RAMWordWindow)
-open ReductionDsl (AtomicBaseUnif Comp Env IdKey Iface Ty UniformSamplerTag atomicSessionOps
-  atomicSig prngTargetIface)
+open MainSecurity (BitCodec Fits LawfulBitCodec RAMMacros)
+open ReductionDsl (AtomicBaseUnif Comp IdKey Ty UniformSamplerTag atomicSessionOps atomicSig
+  prngTargetIface)
 open SessionPrim (SessPrimQuery sessPrimSpec)
 
 namespace Computational.Proofs.WordRAM.Session.Fig8PrngQueryCerts
 
-open Computational.Proofs.ReductionDsl.MacroLift (auxVar callMacroAux mapCtx mapTy)
+open Computational.Proofs.ReductionDsl.MacroLift (mapTy)
 open Computational.Proofs.SessionCostedFig8.Bundles (fSortCKA prngPureAuxBundle prngSampMacro)
 open Computational.Proofs.WordRAM.Compile.DynSites (SiteD)
 open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode)
@@ -89,21 +68,17 @@ open Computational.Proofs.WordRAM.Native.SessQuerySer (flatTimeConst prefixedFla
   samplePtDomSer samplePtDomSer_bits sessOpTagBits)
 open Computational.Proofs.WordRAM.Session.Fig8AstOps (sessDynKit)
 open Computational.Proofs.WordRAM.Session.Fig8Compile (sessBaseIface sessBaseWireBij sessReSampFn)
-open Computational.Proofs.WordRAM.Session.Fig8ExtCode (sessWireAnsA)
 open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (SessOK envHd envTl)
 open Computational.Proofs.WordRAM.Session.Fig8RedParamsInst (fig8PrimCap prngQC)
 open Computational.Proofs.WordRAM.Session.Fig8SimCertOfPkgCka (prngCertAns)
 open Computational.Proofs.WordRAM.Session.Fig8TightCodecs (prngSessQueryCode_tight)
 open Computational.Proofs.WordRAM.Session.Fig8WireBij (prngToQ prngWireBij)
 open Computational.Proofs.WordRAM.Session.KitLiftRe (kitLiftC)
-open Computational.Proofs.WordRAM.Session.OuterDFDeliverForgeLift (QueryWeightBnd flatTimeUpper
-  layK_sLayPt_eq mkSessQueryCodeOfChal_cap_prim_XQ_le primTagXQCap_XQ_le
-  prngSessQueryCode_tight_weightBnd sLayPtK)
-open Computational.Proofs.WordRAM.Session.SessKitSOK (SessOK.kitLiftC_callMacroAux)
+open Computational.Proofs.WordRAM.Session.OuterDFDeliverForgeLift (flatTimeUpper layK_sLayPt_eq
+  primTagXQCap_XQ_le sLayPtK)
 open Computational.Proofs.WordRAM.Session.SessLiftSOK (ofCapAndNat)
-open Computational.Proofs.WordRAM.Session.SessOpAnsCap (ckaPrngAnsCap
-  mkSessQueryCodeOfChal_opCap_prim_XQ_le prng_chalAns_opCap prng_gsuppFiniteAll_opCap sessOpAnsCap
-  sessOpAnsCap_le_primCap sessOpOfBaseTag)
+open Computational.Proofs.WordRAM.Session.SessOpAnsCap (ckaPrngAnsCap prng_gsuppFiniteAll_opCap
+  sessOpAnsCap_le_primCap)
 
 /-! ## §0. Target-tag mapping, base-value fit helpers, and definitional lift equations -/
 
@@ -153,27 +128,24 @@ theorem bv256_aEnc_length {ℓ : ℕ} {Pt : Type} [BitCodec Pt] (x : BitVec 256)
 
 /-- `256 < 2 ^ w` whenever `9 ≤ w`. -/
 theorem fits_256 {w : ℕ} (hw : 9 ≤ w) : Fits w 256 :=
-  lt_of_lt_of_le (by norm_num : 256 < 2 ^ 9) (Nat.pow_le_pow_right (by omega) hw)
+  lt_of_lt_of_le (by decide : 256 < 2 ^ 9) (Nat.pow_le_pow_right (by omega) hw)
 
 /-- `512 < 2 ^ w` whenever `10 ≤ w`. -/
 theorem fits_512 {w : ℕ} (hw : 10 ≤ w) : Fits w 512 :=
-  lt_of_lt_of_le (by norm_num : 512 < 2 ^ 10) (Nat.pow_le_pow_right (by omega) hw)
+  lt_of_lt_of_le (by decide : 512 < 2 ^ 10) (Nat.pow_le_pow_right (by omega) hw)
 
 /-- Every `BitVec 256` satisfies `ValFitsW w (aEnc ℓ Pt) (.base .bv256)` when `Fits w 256`. -/
 theorem bv256_valFitsW {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] (h256 : Fits w 256) (x : BitVec 256) :
     ValFitsW w (aEnc ℓ Pt) (.base .bv256) x := by
   show Fits w (aEnc ℓ Pt .bv256 x).length
-  rw [bv256_aEnc_length]
-  exact h256
+  rw [bv256_aEnc_length]; exact h256
 
 /-- Every `BitVec 256` satisfies `Sat (aEnc ℓ Pt) (.base .bv256) (ofCapAndNat K N _)` whenever
 `256 ≤ K`. -/
 theorem bv256_sat_ofCapAndNat {ℓ K : ℕ} (N : ℕ) {Pt : Type} [BitCodec Pt] (hK : 256 ≤ K)
     (x : BitVec 256) :
-    Sat (aEnc ℓ Pt) (.base .bv256) (ofCapAndNat K N (.base .bv256)) x := by
-  refine ⟨?_, ?_⟩
-  · show 1 ≤ K + 2; omega
-  · rw [bv256_aEnc_length]; exact hK
+    Sat (aEnc ℓ Pt) (.base .bv256) (ofCapAndNat K N (.base .bv256)) x :=
+  ⟨by show 1 ≤ K + 2; omega, by rw [bv256_aEnc_length]; exact hK⟩
 
 /-- Any `p : Pt` with encoded length `≤ capPt` satisfies `ValFitsW w` when `Fits w capPt`. -/
 theorem pt_valFitsW {ℓ w capPt : ℕ} {Pt : Type} [BitCodec Pt] (hfit : Fits w capPt) (p : Pt)
@@ -255,6 +227,49 @@ variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [Sam
   (idOf : Party → IdentityKey) (lam : Pt) (B0 : ℕ) (sampBV : ProbComp (BitVec 256))
   {hw0 : 0 < w}
 
+private theorem prngSampMacro_bv256_sessOK (h256 : Fits w 256)
+    {A : AnsPred (prngReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
+    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      (prngReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
+    {SPre : Unit → (Ty.prod IdKey IdKey).denote → Prop}
+    {SPost : Unit → (Ty.prod IdKey IdKey).denote → BitVec 256 → Prop} {sB : ℕ}
+    (hW : ∀ a, SPre () a → Wd.s (UniformSamplerTag.base AtomicBaseUnif.bv256) () ≤ sB)
+    (hP : ∀ a (y : BitVec 256), SPre () a →
+      y ∈ support ((prngReI ℓ w Pt C K Dh encPt encT decT lam hw0).smp.samp
+        (UniformSamplerTag.base AtomicBaseUnif.bv256) ()) → SPost () a y) :
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => SPre (envHd ρ) (envHd (envTl ρ)))
+      (Comp.sample (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+        (I := prngReI ℓ w Pt C K Dh encPt encT decT lam hw0)
+        (Γ := [.unit, .prod IdKey IdKey]) (UniformSamplerTag.base AtomicBaseUnif.bv256) .unit)
+      (fun ρ y => SPost (envHd ρ) (envHd (envTl ρ)) y) sB :=
+  (SessOK.sample (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bs := sB)
+    (UniformSamplerTag.base AtomicBaseUnif.bv256) .unit
+    (fun ρ hp _ => ⟨by trivial, le_rfl, by cases envHd ρ; exact hW _ hp⟩)
+    (fun ρ hp _ y hy => ⟨bv256_valFitsW h256 y, by cases envHd ρ; exact hP _ y hp hy⟩)).conseq
+    (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add sB).le
+
+private theorem prngQueryMacro_tag_sessOK (g : ReductionDsl.PRNGTag)
+    {A : AnsPred (prngReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
+    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      (prngReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
+    {P : ((prngTargetIface ℓ Pt).dom g).denote → (Ty.prod IdKey IdKey).denote → Prop}
+    {Q : ((prngTargetIface ℓ Pt).dom g).denote → (Ty.prod IdKey IdKey).denote →
+      ((prngTargetIface ℓ Pt).cod g).denote → Prop} {B : ℕ}
+    (hQ : ∀ x a, P x a → Wd.q (Sum.inr (Sum.inr g)) x ≤ B)
+    (hAns : ∀ x a y, P x a → A (Sum.inr (Sum.inr g)) x y →
+      ValFitsW w (aEnc ℓ Pt) ((prngTargetIface ℓ Pt).cod g) y ∧ Q x a y) :
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
+      (Comp.query (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+        (I := prngReI ℓ w Pt C K Dh encPt encT decT lam hw0)
+        (Γ := [(prngTargetIface ℓ Pt).dom g, .prod IdKey IdKey])
+        (Sum.inr (Sum.inr g)) (.var .zero))
+      (fun ρ y => Q (envHd ρ) (envHd (envTl ρ)) y) B :=
+  (SessOK.query (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bq := B)
+    (Sum.inr (Sum.inr g)) (.var .zero)
+    (fun ρ hp _ => ⟨by trivial, le_rfl, by rcases ρ with _ | ⟨x, _ | ⟨a, _⟩⟩; exact hQ x a hp⟩)
+    (fun ρ hp _ y hy => by rcases ρ with _ | ⟨x, _ | ⟨a, _⟩⟩; exact hAns x a y hp hy)).conseq
+    (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add B).le
+
 /-- **Layer 1 `.bit` sampler `SessOK`** (`CKASamp.bit`), parametric in arbitrary `A`, `Wd`, `SPre`,
 `SPost`, and budget `sB`. -/
 theorem prngSampMacro_bit_sessOK
@@ -262,26 +277,20 @@ theorem prngSampMacro_bit_sessOK
     {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
       (prngReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
     {SPre : Unit → (Ty.prod IdKey IdKey).denote → Prop}
-    {SPost : Unit → (Ty.prod IdKey IdKey).denote → Bool → Prop}
-    {sB : ℕ}
+    {SPost : Unit → (Ty.prod IdKey IdKey).denote → Bool → Prop} {sB : ℕ}
     (hS : ∀ a, SPre () a → Wd.s UniformSamplerTag.bool () ≤ sB)
     (hPost : ∀ a (y : Bool), SPre () a →
       y ∈ support ((prngReI ℓ w Pt C K Dh encPt encT decT lam hw0).smp.samp
-        UniformSamplerTag.bool ()) →
-      SPost () a y) :
-    SessOK w (aEnc ℓ Pt) A Wd
-      (fun ρ => SPre (envHd ρ) (envHd (envTl ρ)))
+        UniformSamplerTag.bool ()) → SPost () a y) :
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => SPre (envHd ρ) (envHd (envTl ρ)))
       (kitLiftC C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) hw0
         (prngSampMacro ℓ Pt C Dh encPt encT lam sampBV .bit))
       (fun ρ y => SPost (envHd ρ) (envHd (envTl ρ)) y) sB := by
   rw [kitLiftC_prngSampMacro_bit]
-  refine (SessOK.sample (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bs := sB)
+  exact (SessOK.sample (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bs := sB)
     UniformSamplerTag.bool .unit
     (fun ρ hp _ => ⟨by trivial, le_rfl, by cases envHd ρ; exact hS _ hp⟩)
-    (fun ρ hp _ y hy => ⟨trivial, by
-      have hu : envHd ρ = () := rfl
-      cases hu
-      exact hPost _ y hp hy⟩)).conseq
+    (fun ρ hp _ y hy => ⟨trivial, by cases envHd ρ; exact hPost _ y hp hy⟩)).conseq
     (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add sB).le
 
 /-- **Layer 1 `.i` sampler `SessOK`** (`CKASamp.i`, lifted via `ptStbl` to the `.samplePt` query
@@ -291,32 +300,26 @@ theorem prngSampMacro_i_sessOK
     {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
       (prngReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
     {SPre : Unit → (Ty.prod IdKey IdKey).denote → Prop}
-    {SPost : Unit → (Ty.prod IdKey IdKey).denote → Pt → Prop}
-    {sB : ℕ}
+    {SPost : Unit → (Ty.prod IdKey IdKey).denote → Pt → Prop} {sB : ℕ}
     (hQ : ∀ a, SPre () a → Wd.q (prngSamplePtTag ℓ Pt C K Dh encPt encT decT lam) () ≤ sB)
     (hAns : ∀ a (y : Pt), SPre () a →
       A (prngSamplePtTag ℓ Pt C K Dh encPt encT decT lam) () y →
       ValFitsW w (aEnc ℓ Pt) (.base .pt) y ∧ SPost () a y) :
-    SessOK w (aEnc ℓ Pt) A Wd
-      (fun ρ => SPre (envHd ρ) (envHd (envTl ρ)))
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => SPre (envHd ρ) (envHd (envTl ρ)))
       (kitLiftC C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) hw0
         (prngSampMacro ℓ Pt C Dh encPt encT lam sampBV .i))
       (fun ρ y => SPost (envHd ρ) (envHd (envTl ρ)) y) sB := by
   rw [kitLiftC_prngSampMacro_i]
-  refine (SessOK.query (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bq := sB)
+  exact (SessOK.query (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bq := sB)
     (prngSamplePtTag ℓ Pt C K Dh encPt encT decT lam) .unit
     (fun ρ hp _ => ⟨by trivial, le_rfl, by cases envHd ρ; exact hQ _ hp⟩)
-    (fun ρ hp _ y hy => by
-      have hu : envHd ρ = () := rfl
-      cases hu
-      exact hAns _ y hp hy)).conseq
+    (fun ρ hp _ y hy => by cases envHd ρ; exact hAns _ y hp hy)).conseq
     (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add sB).le
 
 /-- **Layer 1 unified `prngSampMacro` family certificate** (exact shape of
 `SessKitSOK.KitMacroCert.samp` for `prngPureAuxBundle`), covering all 6 `CKASamp` constructors.
 Parametric in arbitrary `A`, `Wd`, `SPre`, `SPost`, and `sB : CKASamp → ℕ`. -/
-theorem prngSampMacro_sessOK
-    (h256 : Fits w 256)
+theorem prngSampMacro_sessOK (h256 : Fits w 256)
     {A : AnsPred (prngReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
     {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
       (prngReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
@@ -358,49 +361,23 @@ theorem prngSampMacro_sessOK
       A (prngSamplePtTag ℓ Pt C K Dh encPt encT decT lam) () y →
       ValFitsW w (aEnc ℓ Pt) (.base .pt) y ∧ SPost .i () a y)
     (s : CKASamp) :
-    SessOK w (aEnc ℓ Pt) A Wd
-      (fun ρ => SPre s (envHd ρ) (envHd (envTl ρ)))
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => SPre s (envHd ρ) (envHd (envTl ρ)))
       (kitLiftC C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) hw0
         ((prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).sampMacro s))
       (fun ρ y => SPost s (envHd ρ) (envHd (envTl ρ)) y) (sB s) := by
   cases s with
   | bit => exact prngSampMacro_bit_sessOK C K Dh encPt encT decT lam sampBV hBitW hBitP
-  | kr =>
-      refine (SessOK.sample (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bs := sB .kr)
-        (UniformSamplerTag.base AtomicBaseUnif.bv256) .unit
-        (fun ρ hp _ => ⟨by trivial, le_rfl, by cases envHd ρ; exact hKrW _ hp⟩)
-        (fun ρ hp _ y hy => ⟨bv256_valFitsW h256 y, by
-          have hu : envHd ρ = () := rfl; cases hu; exact hKrP _ y hp hy⟩)).conseq
-        (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add _).le
-  | kc =>
-      refine (SessOK.sample (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bs := sB .kc)
-        (UniformSamplerTag.base AtomicBaseUnif.bv256) .unit
-        (fun ρ hp _ => ⟨by trivial, le_rfl, by cases envHd ρ; exact hKcW _ hp⟩)
-        (fun ρ hp _ y hy => ⟨bv256_valFitsW h256 y, by
-          have hu : envHd ρ = () := rfl; cases hu; exact hKcP _ y hp hy⟩)).conseq
-        (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add _).le
-  | ccoins =>
-      refine (SessOK.sample (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bs := sB .ccoins)
-        (UniformSamplerTag.base AtomicBaseUnif.bv256) .unit
-        (fun ρ hp _ => ⟨by trivial, le_rfl, by cases envHd ρ; exact hCcW _ hp⟩)
-        (fun ρ hp _ y hy => ⟨bv256_valFitsW h256 y, by
-          have hu : envHd ρ = () := rfl; cases hu; exact hCcP _ y hp hy⟩)).conseq
-        (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add _).le
-  | k =>
-      refine (SessOK.sample (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bs := sB .k)
-        (UniformSamplerTag.base AtomicBaseUnif.bv256) .unit
-        (fun ρ hp _ => ⟨by trivial, le_rfl, by cases envHd ρ; exact hKW _ hp⟩)
-        (fun ρ hp _ y hy => ⟨bv256_valFitsW h256 y, by
-          have hu : envHd ρ = () := rfl; cases hu; exact hKP _ y hp hy⟩)).conseq
-        (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add _).le
+  | kr => exact prngSampMacro_bv256_sessOK C K Dh encPt encT decT lam h256 hKrW hKrP
+  | kc => exact prngSampMacro_bv256_sessOK C K Dh encPt encT decT lam h256 hKcW hKcP
+  | ccoins => exact prngSampMacro_bv256_sessOK C K Dh encPt encT decT lam h256 hCcW hCcP
+  | k => exact prngSampMacro_bv256_sessOK C K Dh encPt encT decT lam h256 hKW hKP
   | i => exact prngSampMacro_i_sessOK C K Dh encPt encT decT lam sampBV hPtW hPtP
 
 /-- **Layer 1 `ofCapAndNat` sampler certificate** (`prngPureAuxBundle.sampMacro s`): every output
 satisfies `Sat (aEnc ℓ Pt) _ (ofCapAndNat K_b N_b _)` (parametric in `A`, `Wd`, `K_b`, `N_b`,
 and symbolic cost bounds `wBit`, `wBv`, `wPt`). -/
 theorem prngSampMacro_sessOK_ofCapAndNat
-    {K_b N_b wBit wBv wPt : ℕ}
-    (h256 : Fits w 256) (h256K : 256 ≤ K_b)
+    {K_b N_b wBit wBv wPt : ℕ} (h256 : Fits w 256) (h256K : 256 ≤ K_b)
     {A : AnsPred (prngReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
     {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
       (prngReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
@@ -433,21 +410,15 @@ theorem prngQueryMacro_process_sessOK
     {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
       (prngReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
     {P : Option Pt → (Ty.prod IdKey IdKey).denote → Prop}
-    {Q : Option Pt → (Ty.prod IdKey IdKey).denote → Option (BitVec 256) → Prop}
-    {B : ℕ}
+    {Q : Option Pt → (Ty.prod IdKey IdKey).denote → Option (BitVec 256) → Prop} {B : ℕ}
     (hQ : ∀ x a, P x a → Wd.q (Sum.inr (Sum.inr .process)) x ≤ B)
     (hAns : ∀ x a y, P x a → A (Sum.inr (Sum.inr .process)) x y →
       ValFitsW w (aEnc ℓ Pt) ((prngTargetIface ℓ Pt).cod .process) y ∧ Q x a y) :
-    SessOK w (aEnc ℓ Pt) A Wd
-      (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
       (kitLiftC C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) hw0
         ((prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).queryMacro .process))
       (fun ρ y => Q (envHd ρ) (envHd (envTl ρ)) y) B :=
-  (SessOK.query (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bq := B)
-    (Sum.inr (Sum.inr .process)) (.var .zero)
-    (fun ρ hp _ => ⟨by trivial, le_rfl, by rcases ρ with _ | ⟨x, _ | ⟨a, _⟩⟩; exact hQ x a hp⟩)
-    (fun ρ hp _ y hy => by rcases ρ with _ | ⟨x, _ | ⟨a, _⟩⟩; exact hAns x a y hp hy)).conseq
-    (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add B).le
+  prngQueryMacro_tag_sessOK C K Dh encPt encT decT lam .process hQ hAns
 
 /-- Per-tag `SessOK` for `.challPrng` (`Option Pt → Option (BitVec 256)`). -/
 theorem prngQueryMacro_challPrng_sessOK
@@ -455,21 +426,15 @@ theorem prngQueryMacro_challPrng_sessOK
     {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
       (prngReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
     {P : Option Pt → (Ty.prod IdKey IdKey).denote → Prop}
-    {Q : Option Pt → (Ty.prod IdKey IdKey).denote → Option (BitVec 256) → Prop}
-    {B : ℕ}
+    {Q : Option Pt → (Ty.prod IdKey IdKey).denote → Option (BitVec 256) → Prop} {B : ℕ}
     (hQ : ∀ x a, P x a → Wd.q (Sum.inr (Sum.inr .challPrng)) x ≤ B)
     (hAns : ∀ x a y, P x a → A (Sum.inr (Sum.inr .challPrng)) x y →
       ValFitsW w (aEnc ℓ Pt) ((prngTargetIface ℓ Pt).cod .challPrng) y ∧ Q x a y) :
-    SessOK w (aEnc ℓ Pt) A Wd
-      (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
       (kitLiftC C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) hw0
         ((prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).queryMacro .challPrng))
       (fun ρ y => Q (envHd ρ) (envHd (envTl ρ)) y) B :=
-  (SessOK.query (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bq := B)
-    (Sum.inr (Sum.inr .challPrng)) (.var .zero)
-    (fun ρ hp _ => ⟨by trivial, le_rfl, by rcases ρ with _ | ⟨x, _ | ⟨a, _⟩⟩; exact hQ x a hp⟩)
-    (fun ρ hp _ y hy => by rcases ρ with _ | ⟨x, _ | ⟨a, _⟩⟩; exact hAns x a y hp hy)).conseq
-    (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add B).le
+  prngQueryMacro_tag_sessOK C K Dh encPt encT decT lam .challPrng hQ hAns
 
 /-- Per-tag `SessOK` for `.challPrf` (`Pt → Option (BitVec 256 × BitVec 256)`). -/
 theorem prngQueryMacro_challPrf_sessOK
@@ -477,21 +442,15 @@ theorem prngQueryMacro_challPrf_sessOK
     {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
       (prngReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
     {P : Pt → (Ty.prod IdKey IdKey).denote → Prop}
-    {Q : Pt → (Ty.prod IdKey IdKey).denote → Option (BitVec 256 × BitVec 256) → Prop}
-    {B : ℕ}
+    {Q : Pt → (Ty.prod IdKey IdKey).denote → Option (BitVec 256 × BitVec 256) → Prop} {B : ℕ}
     (hQ : ∀ x a, P x a → Wd.q (Sum.inr (Sum.inr .challPrf)) x ≤ B)
     (hAns : ∀ x a y, P x a → A (Sum.inr (Sum.inr .challPrf)) x y →
       ValFitsW w (aEnc ℓ Pt) ((prngTargetIface ℓ Pt).cod .challPrf) y ∧ Q x a y) :
-    SessOK w (aEnc ℓ Pt) A Wd
-      (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
       (kitLiftC C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) hw0
         ((prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).queryMacro .challPrf))
       (fun ρ y => Q (envHd ρ) (envHd (envTl ρ)) y) B :=
-  (SessOK.query (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bq := B)
-    (Sum.inr (Sum.inr .challPrf)) (.var .zero)
-    (fun ρ hp _ => ⟨by trivial, le_rfl, by rcases ρ with _ | ⟨x, _ | ⟨a, _⟩⟩; exact hQ x a hp⟩)
-    (fun ρ hp _ y hy => by rcases ρ with _ | ⟨x, _ | ⟨a, _⟩⟩; exact hAns x a y hp hy)).conseq
-    (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add B).le
+  prngQueryMacro_tag_sessOK C K Dh encPt encT decT lam .challPrf hQ hAns
 
 /-- Per-tag `SessOK` for `.corr` (`Unit → Option (BitVec 256)`). -/
 theorem prngQueryMacro_corr_sessOK
@@ -499,24 +458,17 @@ theorem prngQueryMacro_corr_sessOK
     {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
       (prngReI ℓ w Pt C K Dh encPt encT decT lam hw0)}
     {P : Unit → (Ty.prod IdKey IdKey).denote → Prop}
-    {Q : Unit → (Ty.prod IdKey IdKey).denote → Option (BitVec 256) → Prop}
-    {B : ℕ}
+    {Q : Unit → (Ty.prod IdKey IdKey).denote → Option (BitVec 256) → Prop} {B : ℕ}
     (hQ : ∀ a, P () a → Wd.q (Sum.inr (Sum.inr .corr)) () ≤ B)
     (hAns : ∀ a y, P () a → A (Sum.inr (Sum.inr .corr)) () y →
       ValFitsW w (aEnc ℓ Pt) ((prngTargetIface ℓ Pt).cod .corr) y ∧ Q () a y) :
-    SessOK w (aEnc ℓ Pt) A Wd
-      (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => P (envHd ρ) (envHd (envTl ρ)))
       (kitLiftC C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) hw0
         ((prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).queryMacro .corr))
       (fun ρ y => Q (envHd ρ) (envHd (envTl ρ)) y) B :=
-  (SessOK.query (w := w) (enc := aEnc ℓ Pt) (A := A) (W := Wd) (Be := 0) (Bq := B)
-    (Sum.inr (Sum.inr .corr)) (.var .zero)
-    (fun ρ hp _ => ⟨by trivial, le_rfl, by cases envHd ρ; exact hQ _ hp⟩)
-    (fun ρ hp _ y hy => by
-      have hu : envHd ρ = () := rfl
-      cases hu
-      exact hAns _ y hp hy)).conseq
-    (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add B).le
+  prngQueryMacro_tag_sessOK C K Dh encPt encT decT lam .corr
+    (fun x a hp => by cases x; exact hQ a hp)
+    (fun x a y hp hy => by cases x; exact hAns a y hp hy)
 
 /-- **Layer 1 unified challenger-query `SessOK` for `prngPureAuxBundle.queryMacro`** (all 4
 `PRNGTag`s: `.process`, `.challPrng`, `.challPrf`, `.corr`), exact shape of
@@ -558,20 +510,15 @@ theorem prngQueryMacro_sessOK
       A (Sum.inr (Sum.inr .corr)) () y →
       ValFitsW w (aEnc ℓ Pt) ((prngTargetIface ℓ Pt).cod .corr) y ∧ QPost .corr () a y)
     (g : CryptoGames.PRFPRNG.PRNGTag) :
-    SessOK w (aEnc ℓ Pt) A Wd
-      (fun ρ => QPre g (envHd ρ) (envHd (envTl ρ)))
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => QPre g (envHd ρ) (envHd (envTl ρ)))
       (kitLiftC C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) hw0
         ((prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).queryMacro g))
       (fun ρ y => QPost g (envHd ρ) (envHd (envTl ρ)) y) (qB g) := by
   cases g with
-  | process =>
-      exact prngQueryMacro_process_sessOK C K Dh encPt encT decT idOf lam B0 sampBV hProcQ hProcA
-  | challPrng =>
-      exact prngQueryMacro_challPrng_sessOK C K Dh encPt encT decT idOf lam B0 sampBV hPrngQ hPrngA
-  | challPrf =>
-      exact prngQueryMacro_challPrf_sessOK C K Dh encPt encT decT idOf lam B0 sampBV hPrfQ hPrfA
-  | corr =>
-      exact prngQueryMacro_corr_sessOK C K Dh encPt encT decT idOf lam B0 sampBV hCorrQ hCorrA
+  | process => exact prngQueryMacro_process_sessOK C K Dh encPt encT decT idOf lam B0 sampBV hProcQ hProcA
+  | challPrng => exact prngQueryMacro_challPrng_sessOK C K Dh encPt encT decT idOf lam B0 sampBV hPrngQ hPrngA
+  | challPrf => exact prngQueryMacro_challPrf_sessOK C K Dh encPt encT decT idOf lam B0 sampBV hPrfQ hPrfA
+  | corr => exact prngQueryMacro_corr_sessOK C K Dh encPt encT decT idOf lam B0 sampBV hCorrQ hCorrA
 
 /-- **Layer 1 `ofCapAndNat` challenger-query certificate** for `prngPureAuxBundle.queryMacro`:
 because every `prngTargetIface` codomain consists solely of `Option`/`Prod` over `BitVec 256`,
@@ -590,14 +537,12 @@ theorem prngQueryMacro_sessOK_ofCapAndNat
     (hPrf : ∀ x a, QPre .challPrf x a → Wd.q (Sum.inr (Sum.inr .challPrf)) x ≤ qB .challPrf)
     (hCorr : ∀ a, QPre .corr () a → Wd.q (Sum.inr (Sum.inr .corr)) () ≤ qB .corr)
     (g : CryptoGames.PRFPRNG.PRNGTag) :
-    SessOK w (aEnc ℓ Pt) A Wd
-      (fun ρ => QPre g (envHd ρ) (envHd (envTl ρ)))
+    SessOK w (aEnc ℓ Pt) A Wd (fun ρ => QPre g (envHd ρ) (envHd (envTl ρ)))
       (kitLiftC C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) hw0
         ((prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).queryMacro g))
       (fun _ y => Sat (aEnc ℓ Pt) _ (ofCapAndNat K_b N_b _) y) (qB g) :=
   prngQueryMacro_sessOK C K Dh encPt encT decT idOf lam B0 sampBV
-    (QPre := QPre)
-    (QPost := fun _ _ _ y => Sat (aEnc ℓ Pt) _ (ofCapAndNat K_b N_b _) y)
+    (QPre := QPre) (QPost := fun _ _ _ y => Sat (aEnc ℓ Pt) _ (ofCapAndNat K_b N_b _) y)
     hProc (fun _ _ y _ _ => ⟨prngTarget_cod_valFitsW h256 .process y,
       prngTarget_cod_sat_ofCapAndNat N_b h256K .process y⟩)
     hPrng (fun _ _ y _ _ => ⟨prngTarget_cod_valFitsW h256 .challPrng y,
@@ -618,9 +563,7 @@ private theorem flatTimeConst_le_upper_prng {S : ReductionDsl.Sig} :
     ∀ (t : Ty S) (π : List Bool), flatTimeConst t π ≤ flatTimeUpper t π.length
   | .unit, _ | .list _, _ | .tbl _, _ => Nat.zero_le _
   | .bool, π | .nat, π | .base _, π => by
-      have := navCode_length_le π
-      simp only [flatTimeConst, flatTimeUpper]
-      omega
+      have := navCode_length_le π; simp only [flatTimeConst, flatTimeUpper]; omega
   | .opt t, π => by
       have h1 := navCode_length_le π
       have h2 := flatTimeConst_le_upper_prng t (π ++ [false])
@@ -653,7 +596,6 @@ theorem prngCertAns_gsuppFiniteAll (hLawfulPt : LawfulBitCodec Pt)
   prng_gsuppFiniteAll_opCap (capMax := fig8PrimCap ℓ) hLawfulPt (sessOpAnsCap_le_primCap ℓ)
     (by dsimp only [ckaPrngAnsCap, fig8PrimCap]; omega) f
 
-
 end AnsProjections
 
 section DomEncodeLengths
@@ -685,33 +627,20 @@ theorem prngTag_dom_encode_length_le {ℓ capPt : ℕ} {Pt : Type} [BitCodec Pt]
   cases g₀ with
   | process =>
       cases x with
-      | none =>
-          change ([true, false, false, false, false] : List Bool).length ≤ capPt + 5
-          simp
+      | none => change ([true, false, false, false, false] : List Bool).length ≤ capPt + 5; simp
       | some p =>
           change (true :: false :: false :: false :: true :: BitCodec.encode p).length ≤ capPt + 5
-          simp only [List.length_cons]
-          have := hPt p
-          omega
+          have := hPt p; simp only [List.length_cons]; omega
   | challPrng =>
       cases x with
-      | none =>
-          change ([true, false, false, true, false] : List Bool).length ≤ capPt + 5
-          simp
+      | none => change ([true, false, false, true, false] : List Bool).length ≤ capPt + 5; simp
       | some p =>
           change (true :: false :: false :: true :: true :: BitCodec.encode p).length ≤ capPt + 5
-          simp only [List.length_cons]
-          have := hPt p
-          omega
+          have := hPt p; simp only [List.length_cons]; omega
   | challPrf =>
       change (true :: false :: true :: BitCodec.encode x).length ≤ capPt + 3
-      simp only [List.length_cons]
-      have := hPt x
-      omega
-  | corr =>
-      cases x
-      change ([true, true] : List Bool).length ≤ 2
-      decide
+      have := hPt x; simp only [List.length_cons]; omega
+  | corr => cases x; change ([true, true] : List Bool).length ≤ 2; decide
 
 end DomEncodeLengths
 
@@ -733,26 +662,14 @@ theorem prngSessQueryCode_tight_samplePt_XQ_le {cap : ℕ} (hw0 : 0 < w) :
     (prngSamplePtTag ℓ Pt C K Dh encPt encT decT lam)
     (samplePtDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false]) rfl ()
     (K_cod := 147) (C_ser := 0) (M_q := 48) (by decide)
-    (by
-      change sLayPtK (ℓ := ℓ) (Pt := Pt) (.base .pt) ≤ 147
-      simp only [sLayPtK]
-      omega)
+    (by change sLayPtK (ℓ := ℓ) (Pt := Pt) (.base .pt) ≤ 147; simp only [sLayPtK]; omega)
     (by
       have ht := prefixedFlatSer_time_le (S := atomicSig ℓ Pt) (w := w) regQ_ge13
-        ([false] ++ sessOpTagBits .samplePt) (.unit) rfl ()
+        ([false] ++ sessOpTagBits .samplePt) .unit rfl ()
       have hb := samplePtDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] ()
-      have hc : flatTimeConst (S := atomicSig ℓ Pt) .unit [] = 0 := rfl
-      change (prefixedFlatSer (w := w) regQ_ge13 ([false] ++ sessOpTagBits .samplePt)
-        .unit rfl).time () ≤ _
-      change (prefixedFlatSer (w := w) regQ_ge13 ([false] ++ sessOpTagBits .samplePt)
-        .unit rfl).bits () = _ at hb
+      change (prefixedFlatSer (w := w) regQ_ge13 ([false] ++ sessOpTagBits .samplePt) .unit rfl).time () ≤ _
+      change (prefixedFlatSer (w := w) regQ_ge13 ([false] ++ sessOpTagBits .samplePt) .unit rfl).bits () = _ at hb
       rw [hb] at ht
-      have hq : BitCodec.encode ((sessBaseWireBij ℓ Pt (PrngG Pt) C K Dh encPt encT decT lam
-          (prngTargetIface ℓ Pt) (prngWireBij ℓ Pt)).toQ
-          (prngSamplePtTag ℓ Pt C K Dh encPt encT decT lam) ()) =
-          [false] ++ BitCodec.encode (⟨.samplePt, ()⟩ : SessPrimQuery ℓ Pt) := rfl
-      rw [hq]
-      simp only [hc] at ht
       exact ht.trans (Nat.le_add_right _ 0))
   have hlen : (BitCodec.encode ((sessBaseWireBij ℓ Pt (PrngG Pt) C K Dh encPt encT decT lam
       (prngTargetIface ℓ Pt) (prngWireBij ℓ Pt)).toQ
@@ -782,8 +699,7 @@ theorem prngSessQueryCode_tight_chal_XQ_tight {cap : ℕ} (hw0 : 0 < w)
   let S0 := prngChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true] g₀
   have hbits := prngChalSer_bits_inr (ℓ := ℓ) (Pt := Pt) w regQ_ge13 g₀ x
   have ha := prngCod_adm (ℓ := ℓ) (Pt := Pt) g₀
-  have hK : sLayPtK ((prngTargetIface ℓ Pt).cod g₀) = prngTagDesK g₀ := by
-    cases g₀ <;> rfl
+  have hK : sLayPtK ((prngTargetIface ℓ Pt).cod g₀) = prngTagDesK g₀ := by cases g₀ <;> rfl
   have hSer : S0.time x ≤
       48 * (BitCodec.encode (Sum.inr (prngToQ ℓ Pt g₀ x) :
         (sessPrimSpec ℓ Pt + PrngG Pt).Domain)).length + 40 := by
@@ -798,25 +714,13 @@ theorem prngSessQueryCode_tight_chal_XQ_tight {cap : ℕ} (hw0 : 0 < w)
       ((prngTargetIface ℓ Pt).dom g₀) (prngDom_tyFlat g₀)).bits x = _ at hbits
     rw [hbits] at ht
     exact ht.trans (Nat.add_le_add_left hc _)
-  let codT := (prngTargetIface ℓ Pt).cod g₀
-  let L := sLayPt ℓ Pt codT (adm_noTbl _ ha)
-  have hlayK : layK L = prngTagDesK g₀ := by
-    dsimp only [L]
-    rw [layK_sLayPt_eq _ _ ha]
-    exact hK
-  have hKle : prngTagDesK g₀ ≤ 341 := by cases g₀ <;> decide
-  have hndes : ndesTD L w cap ≤ (prngTagDesK g₀ + 1) * cap + prngTagDesK g₀ + 1 + w + 16 := by
-    dsimp only [ndesTD]
-    rw [hlayK]
-    have hd : (prngTagDesK g₀ + 1) * (cap + 1) =
-        (prngTagDesK g₀ + 1) * cap + prngTagDesK g₀ + 1 := by ring
-    omega
-  have hcap2 : cap + (prngTagDesK g₀ + 1) * cap = (prngTagDesK g₀ + 2) * cap := by ring
-  let Lx := (BitCodec.encode (Sum.inr (prngToQ ℓ Pt g₀ x) :
-    (sessPrimSpec ℓ Pt + PrngG Pt).Domain)).length + cap
-  change 2 * (5 + S0.time x + 5) + Lx + 4 + ndesTD L w cap + 12 + 6 ≤ _
-  dsimp only [Lx]
-  omega
+  let L := sLayPt ℓ Pt ((prngTargetIface ℓ Pt).cod g₀) (adm_noTbl _ ha)
+  have hlayK : layK L = prngTagDesK g₀ := (layK_sLayPt_eq _ _ ha).trans hK
+  change 2 * (5 + S0.time x + 5) + ((BitCodec.encode (Sum.inr (prngToQ ℓ Pt g₀ x) :
+    (sessPrimSpec ℓ Pt + PrngG Pt).Domain)).length + cap) + 4 + ndesTD L w cap + 12 + 6 ≤ _
+  dsimp only [ndesTD]; rw [hlayK]
+  revert x S0 L
+  cases g₀ <;> (intro x _ _ hSer; dsimp only [prngTagDesK] at *; omega)
 
 /-- Closed `Pt`-length-instantiated `XQ + 6` bound for all 4 `PRNGTag`s on
 `prngSessQueryCode_tight w hw0 cap` (parametric in `cap` and `capPt`). -/
@@ -835,46 +739,17 @@ theorem prngSessQueryCode_tight_chal_XQ_bound {cap capPt : ℕ} (hw0 : 0 < w)
   have h1 := prngSessQueryCode_tight_chal_XQ_tight (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
     (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (cap := cap) hw0 g₀ x
   have h2 := prngTag_dom_encode_length_le (ℓ := ℓ) hPt g₀ x
-  cases g₀ with
-  | process =>
-      exact h1.trans (by
-        have hm := Nat.mul_le_mul_left 97 h2
-        exact (Nat.add_le_add_right hm _).trans_eq (by
-          change _ = 97 * (capPt + 5) + 184 * cap + w + 500
-          dsimp only [prngTagDesK]; ring))
-  | challPrng =>
-      exact h1.trans (by
-        have hm := Nat.mul_le_mul_left 97 h2
-        exact (Nat.add_le_add_right hm _).trans_eq (by
-          change _ = 97 * (capPt + 5) + 184 * cap + w + 500
-          dsimp only [prngTagDesK]; ring))
-  | challPrf =>
-      exact h1.trans (by
-        have hm := Nat.mul_le_mul_left 97 h2
-        exact (Nat.add_le_add_right hm _).trans_eq (by
-          change _ = 97 * (capPt + 3) + 343 * cap + w + 500
-          dsimp only [prngTagDesK]; ring))
-  | corr =>
-      exact h1.trans (by
-        have hm := Nat.mul_le_mul_left 97 h2
-        exact (Nat.add_le_add_right hm _).trans_eq (by
-          change _ = 194 + 184 * cap + w + 500
-          dsimp only [prngTagDesK]; ring))
-
+  have h3 := Nat.mul_le_mul_left 97 h2
+  cases g₀ <;>
+    (dsimp only [prngChalXQBound, prngTagDesK] at h1 h3 ⊢
+     exact h1.trans (Nat.add_le_add_right h3 _ |>.trans (by omega)))
 
 /-- Sharp `1024`-bit `.samplePt` query-extra bound directly on `prngQC` (`0 * ℓ`, `0 * n`). -/
 theorem prngQC_samplePt_XQ_le_opCap (hw0 : 0 < w) :
     (prngQC (ℓ := ℓ) C K Dh encPt encT decT lam w hw0).XQ
       (prngSamplePtTag ℓ Pt C K Dh encPt encT decT lam) () + 6 ≤
-      149 * 1024 + w + 2000 := by
-  have hEq :
-      (prngQC (ℓ := ℓ) C K Dh encPt encT decT lam w hw0).XQ
-        (prngSamplePtTag ℓ Pt C K Dh encPt encT decT lam) =
-      (prngSessQueryCode_tight (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) w hw0 1024).XQ
-        (prngSamplePtTag ℓ Pt C K Dh encPt encT decT lam) := rfl
-  rw [hEq]
-  exact prngSessQueryCode_tight_samplePt_XQ_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      149 * 1024 + w + 2000 :=
+  prngSessQueryCode_tight_samplePt_XQ_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
     (encT := encT) (decT := decT) (lam := lam) (cap := 1024) hw0
 
 /-- Tight `.samplePt` query-extra bound directly on `prngQC` (`149 * (18 * ℓ + 2^23) + w + 2000`). -/
@@ -973,8 +848,7 @@ theorem prngQueryMacro_sessOK_prngQC_opCap
       (fun _ y => Sat (aEnc ℓ Pt) _ (ofCapAndNat K_b N_b _) y)
       (prngChalXQBound w ckaPrngAnsCap 512 (toTargetPRNGTag g)) :=
   prngQueryMacro_sessOK_ofCapAndNat C K Dh encPt encT decT idOf lam B0 sampBV
-    (fits_256 (by omega)) h256K
-    (QPre := fun _ _ _ => True)
+    (fits_256 (by omega)) h256K (QPre := fun _ _ _ => True)
     (qB := fun g => prngChalXQBound w ckaPrngAnsCap 512 (toTargetPRNGTag g))
     (fun x _ _ => prngQC_chal_XQ_le_opCap (by omega) hPt .process x)
     (fun x _ _ => prngQC_chal_XQ_le_opCap (by omega) hPt .challPrng x)
@@ -1000,12 +874,8 @@ theorem prngSampMacro_sessOK_prngQC
         ((prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).sampMacro s))
       (fun _ y => Sat (aEnc ℓ Pt) _ (ofCapAndNat K_b N_b _) y)
       (match s with | .i => 149 * fig8PrimCap ℓ + w + 2000 | _ => 6) :=
-  prngSampMacro_sessOK_sessDynKit (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-    (decT := decT) (lam := lam) hw64 hw192 M idOf B0 sampBV
-    (prngCertAns_gsuppFiniteAll hLawfulPt _)
-    (prngQC C K Dh encPt encT decT lam w (by omega)) (by omega)
-    (prngQC_samplePt_XQ_le (by omega))
-    (fun y _ => ⟨pt_valFitsW (fits_512 (by omega)) y (hPt y), (hPt y).trans h512K⟩) s
+  (prngSampMacro_sessOK_prngQC_opCap hw64 hw192 M hLawfulPt hPt idOf B0 sampBV h512K s).conseq
+    (fun _ h => h) (fun _ _ _ h => h) (by cases s <;> dsimp only [fig8PrimCap] <;> omega)
 
 /-- Concrete `prngCertAns` / `prngQC` challenger-query `SessOK` certificate on `sessDynKit`, for
 all 4 `PRNGTag`s (unconditional post `Sat (ofCapAndNat K_b N_b)` whenever `256 ≤ K_b`). -/
@@ -1027,25 +897,12 @@ theorem prngQueryMacro_sessOK_prngQC
         ((prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 sampBV).queryMacro g))
       (fun _ y => Sat (aEnc ℓ Pt) _ (ofCapAndNat K_b N_b _) y)
       (prngChalXQBound w (fig8PrimCap ℓ) 512 (toTargetPRNGTag g)) :=
-  prngQueryMacro_sessOK_ofCapAndNat C K Dh encPt encT decT idOf lam B0 sampBV
-    (fits_256 (by omega)) h256K
-    (QPre := fun _ _ _ => True)
-    (qB := fun g => prngChalXQBound w (fig8PrimCap ℓ) 512 (toTargetPRNGTag g))
-    (fun x _ _ => prngQC_chal_XQ_le (by omega) hPt .process x)
-    (fun x _ _ => prngQC_chal_XQ_le (by omega) hPt .challPrng x)
-    (fun x _ _ => prngQC_chal_XQ_le (by omega) hPt .challPrf x)
-    (fun _ _ => prngQC_chal_XQ_le (by omega) hPt .corr ()) g
-
+  (prngQueryMacro_sessOK_prngQC_opCap hw64 hw192 M hLawfulPt hPt idOf B0 sampBV h256K g).conseq
+    (fun _ h => h) (fun _ _ _ h => h)
+    (by cases g <;> dsimp only [toTargetPRNGTag, prngChalXQBound, ckaPrngAnsCap, fig8PrimCap] <;> omega)
 
 end XQBounds
 
 end Layer2
-
-/-! ## §3. Satisfiability witnesses (Regime A: `w = 64, n = 2 ^ 20`; Regime B: `w = 192, n = 2 ^ 130`) -/
-
-section Witnesses
-
-
-end Witnesses
 
 end Computational.Proofs.WordRAM.Session.Fig8PrngQueryCerts

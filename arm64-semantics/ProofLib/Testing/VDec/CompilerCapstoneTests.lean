@@ -26,7 +26,7 @@ import ProofLib.Sep.Tactics
 End-to-end Lean 4 kernel capstone exercising all five VDec verification pillars together on real
 Clang `-O2 -g` (`zig cc -target aarch64-linux-musl -mcpu=generic+lse -O2`) AArch64 `CodeAtom`s
 compiled from a multi-pass bytecode IR optimizer pipeline, each certified by
-`checkFnDecompiled ... = true` (`by decide +kernel`) and lifted to closed `Carbon.AbiCallOk`
+`checkFnDecompiled ... = true` (`by decide +kernel`) and lifted to closed `AtomSep.AbiCallOk`
 theorems with strict `[propext, Classical.choice, Quot.sound]` axiom pins:
 
 1. **Shared `O(F)` Struct Lenses & Codecs**:
@@ -51,7 +51,7 @@ theorems with strict `[propext, Classical.choice, Quot.sound]` axiom pins:
    - Real `-O2` `run_ir_core_stageAtom` (16 insns, 3 direct `BL` call sites) composing the verified
      `eval_opcode_switch_abiCallOk`, `fold_lane_i64_transfer_abiCallOk`, and
      `bump_atomic_metric_abiCallOk` callees through `CalleeEnv` (`MProg.doCall`) and
-     `calleeAbiEnv_3` into one closed top-level `Carbon.AbiCallOk`.
+     `calleeAbiEnv_3` into one closed top-level `AtomSep.AbiCallOk`.
 -/
 
 public section
@@ -60,7 +60,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.CompilerCapstone
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
 open VDec.Transfer
 
 /-! ## Shared Helpers -/
@@ -84,8 +84,8 @@ private theorem readOptBytes_map_some :
 private theorem readRW1_hit (p v : BitVec 64) :
     readRWRegions [RWRegion.init p (Arm64.leBytes64 v)] p .X64 = .hit (Arm64.leBytes64 v) := by
   have htake : (Arm64.leBytes64 v).take 8 = Arm64.leBytes64 v :=
-    List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])
-  simp only [readRWRegions, RWRegion.init, List.length_map, Carbon.Pure.leBytes64_length,
+    List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])
+  simp only [readRWRegions, RWRegion.init, List.length_map, AtomSep.Pure.leBytes64_length,
     BitVec.sub_self, BitVec.toNat_zero, MemWidth.bytes, Nat.zero_add, Nat.le_refl, decide_true,
     ↓reduceIte, readOptSlice, List.drop_zero, ← List.map_take, htake, readOptBytes_map_some]
 
@@ -93,8 +93,8 @@ private theorem writeRW1_some (p v w : BitVec 64) :
     writeRWRegions [RWRegion.init p (Arm64.leBytes64 v)] p (Arm64.leBytes64 w) =
       some [RWRegion.init p (Arm64.leBytes64 w)] := by
   have hdrop : ((Arm64.leBytes64 v).map some).drop 8 = [] :=
-    List.drop_of_length_le (by simp [Carbon.Pure.leBytes64_length])
-  simp only [writeRWRegions, RWRegion.init, List.length_map, Carbon.Pure.leBytes64_length,
+    List.drop_of_length_le (by simp [AtomSep.Pure.leBytes64_length])
+  simp only [writeRWRegions, RWRegion.init, List.length_map, AtomSep.Pure.leBytes64_length,
     BitVec.sub_self, BitVec.toNat_zero, Nat.zero_add, Nat.le_refl, decide_true, ↓reduceIte,
     writeOptSlice, List.take_zero, List.nil_append, hdrop, List.append_nil]
 
@@ -131,7 +131,7 @@ private theorem readMemRegions_head_byte (base : BitVec 64) (bs : List (BitVec 8
   have hle : i + 1 ≤ bs.length := by omega
   simp only [decide_eq_true hle, ↓reduceIte]
   congr 1
-  simp only [Carbon.Pure.readSlice]
+  simp only [AtomSep.Pure.readSlice]
   cases hd : bs.drop i with
   | nil =>
     have := congrArg List.length hd
@@ -154,7 +154,7 @@ private theorem condHolds_ne_subPState_one (x : BitVec 64) :
 
 /-- Read the `j`-th little-endian 64-bit word from a raw byte buffer. -/
 @[expose] def u64At (bs : List (BitVec 8)) (j : Nat) : BitVec 64 :=
-  Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs (8 * j) 8) 0
+  Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs (8 * j) 8) 0
 
 /-- Pure functional reference sum of `count` consecutive 64-bit little-endian words starting at
     word index `start`. -/
@@ -270,7 +270,7 @@ private theorem readStateMem_ro_disjoint_rw
     (hdisj : rwBase.toNat + obs.length ≤ roBase.toNat ∨ roBase.toNat + roBytes.length ≤ rwBase.toNat) :
     readStateMem (sepRegionsToMem [(roBase, dq, roBytes)]) [(rwBase, obs)]
       (roBase + BitVec.ofNat 64 (8 * i)) .X64 =
-      some (Carbon.Pure.readSlice roBytes (8 * i) 8) := by
+      some (AtomSep.Pure.readSlice roBytes (8 * i) 8) := by
   let addr := roBase + BitVec.ofNat 64 (8 * i)
   have haddrNat : addr.toNat = roBase.toNat + 8 * i := by
     dsimp only [addr]
@@ -292,7 +292,7 @@ private theorem readStateMem_ro_disjoint_rw
     have hsub : addr - roBase = BitVec.ofNat 64 (8 * i) := by dsimp only [addr]; bv_omega
     rw [hsub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   change readStateMem (sepRegionsToMem [(roBase, dq, roBytes)]) [(rwBase, obs)] addr .X64 =
-      some (Carbon.Pure.readSlice roBytes (8 * i) 8)
+      some (AtomSep.Pure.readSlice roBytes (8 * i) 8)
   simp only [readStateMem, readRWRegions, Arm64.MemWidth.bytes, hmiss, decide_false,
     Bool.false_eq_true, ↓reduceIte, sepRegionsToMem, List.map_cons, List.map_nil,
     readMemRegions, hoff, hi, decide_true]
@@ -409,36 +409,36 @@ theorem checksum_passTag_disjoint : checksumLens.span.disjoint passTagLens.span 
     Arm64.leBytes64 s.checksum ++ Arm64.leBytes64 s.passTag
 
 theorem encodeRaw_length (s : PassStats) : (encodeRaw s).length = 32 := by
-  simp [encodeRaw, Carbon.Pure.leBytes64_length]
+  simp [encodeRaw, AtomSep.Pure.leBytes64_length]
 
 private theorem encodeRaw_take8 (a b c d : BitVec 64) :
     (Arm64.leBytes64 a ++ Arm64.leBytes64 b ++ Arm64.leBytes64 c ++ Arm64.leBytes64 d).take 8 =
       Arm64.leBytes64 a := by
   simp only [List.append_assoc]
-  rw [List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length])]
-  exact List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])
+  rw [List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length])]
+  exact List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])
 
 private theorem encodeRaw_drop8 (a b c d : BitVec 64) :
     (Arm64.leBytes64 a ++ Arm64.leBytes64 b ++ Arm64.leBytes64 c ++ Arm64.leBytes64 d).drop 8 =
       Arm64.leBytes64 b ++ Arm64.leBytes64 c ++ Arm64.leBytes64 d := by
   simp only [List.append_assoc]
-  rw [List.drop_append_of_le_length (by simp [Carbon.Pure.leBytes64_length])]
-  simp [Carbon.Pure.leBytes64_length]
+  rw [List.drop_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length])]
+  simp [AtomSep.Pure.leBytes64_length]
 
 private theorem encodeRaw_drop16 (a b c d : BitVec 64) :
     (Arm64.leBytes64 a ++ Arm64.leBytes64 b ++ Arm64.leBytes64 c ++ Arm64.leBytes64 d).drop 16 =
       Arm64.leBytes64 c ++ Arm64.leBytes64 d := by
   rw [show (16 : Nat) = 8 + 8 from rfl, ← List.drop_drop, encodeRaw_drop8]
   simp only [List.append_assoc]
-  rw [List.drop_append_of_le_length (by simp [Carbon.Pure.leBytes64_length])]
-  simp [Carbon.Pure.leBytes64_length]
+  rw [List.drop_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length])]
+  simp [AtomSep.Pure.leBytes64_length]
 
 private theorem encodeRaw_drop24 (a b c d : BitVec 64) :
     (Arm64.leBytes64 a ++ Arm64.leBytes64 b ++ Arm64.leBytes64 c ++ Arm64.leBytes64 d).drop 24 =
       Arm64.leBytes64 d := by
   rw [show (24 : Nat) = 16 + 8 from rfl, ← List.drop_drop, encodeRaw_drop16]
-  rw [List.drop_append_of_le_length (by simp [Carbon.Pure.leBytes64_length])]
-  simp [Carbon.Pure.leBytes64_length]
+  rw [List.drop_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length])]
+  simp [AtomSep.Pure.leBytes64_length]
 
 @[expose] def codec : StructCodec PassStats :=
   StructCodec.ofBytes 32
@@ -459,15 +459,15 @@ private theorem encodeRaw_drop24 (a b c d : BitVec 64) :
       have h1 : ((encodeRaw s).drop 8).take 8 = Arm64.leBytes64 s.rewritten := by
         dsimp only [encodeRaw]
         rw [encodeRaw_drop8, List.append_assoc,
-          List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-          List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])]
+          List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+          List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])]
       have h2 : ((encodeRaw s).drop 16).take 8 = Arm64.leBytes64 s.checksum := by
         dsimp only [encodeRaw]
         rw [encodeRaw_drop16,
-          List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-          List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])]
+          List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+          List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])]
       have h3 : (encodeRaw s).drop 24 = Arm64.leBytes64 s.passTag := encodeRaw_drop24 _ _ _ _
-      simp [hlen, h0, h1, h2, h3, Carbon.Pure.word64OfBytesLE_leBytes64])
+      simp [hlen, h0, h1, h2, h3, AtomSep.Pure.word64OfBytesLE_leBytes64])
 
 theorem encode_length (s : PassStats) : (codec.encode s).length = 32 :=
   codec.encode_len s
@@ -480,11 +480,11 @@ theorem readOptField_checksumLens (s : PassStats) :
     rw [← List.map_drop]; dsimp only [encodeRaw]; rw [encodeRaw_drop16]
   have htake : ((Arm64.leBytes64 s.checksum ++ Arm64.leBytes64 s.passTag).map some).take 8 =
       (Arm64.leBytes64 s.checksum).map some := by
-    rw [List.map_append, List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length])]
-    exact List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])
+    rw [List.map_append, List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length])]
+    exact List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])
   simp only [readOptField, checksumLens, FieldLens.u64, Arm64.MemWidth.bytes, codec,
     StructCodec.ofBytes, readOptSlice, hdrop, htake, readOptBytes_map_some, Option.map_some,
-    Carbon.Pure.word64OfBytesLE_leBytes64, List.length_map, hlen]
+    AtomSep.Pure.word64OfBytesLE_leBytes64, List.length_map, hlen]
   rfl
 
 theorem readOptField_passTagLens (s : PassStats) :
@@ -494,10 +494,10 @@ theorem readOptField_passTagLens (s : PassStats) :
     rw [← List.map_drop]; dsimp only [encodeRaw]; rw [encodeRaw_drop24]
   have htake : ((Arm64.leBytes64 s.passTag).map some).take 8 =
       (Arm64.leBytes64 s.passTag).map some :=
-    List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])
+    List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])
   simp only [readOptField, passTagLens, FieldLens.u64, Arm64.MemWidth.bytes, codec,
     StructCodec.ofBytes, readOptSlice, hdrop, htake, readOptBytes_map_some, Option.map_some,
-    Carbon.Pure.word64OfBytesLE_leBytes64, List.length_map, hlen]
+    AtomSep.Pure.word64OfBytesLE_leBytes64, List.length_map, hlen]
   rfl
 
 theorem writeOptField_checksumLens (s : PassStats) (newSum : BitVec 64) :
@@ -509,12 +509,12 @@ theorem writeOptField_checksumLens (s : PassStats) (newSum : BitVec 64) :
     refine congrArg (List.map some) ?_
     dsimp only [encodeRaw]
     rw [List.append_assoc (Arm64.leBytes64 s.folded ++ Arm64.leBytes64 s.rewritten),
-      List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length])]
-    exact List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])
+      List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length])]
+    exact List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])
   have hdrop24 : ((encodeRaw s).map some).drop 24 = (Arm64.leBytes64 s.passTag).map some := by
     rw [← List.map_drop]; dsimp only [encodeRaw]; rw [encodeRaw_drop24]
   simp only [writeOptField, checksumLens, FieldLens.u64, codec, StructCodec.ofBytes,
-    writeOptSlice, List.length_map, Carbon.Pure.leBytes64_length, htake16, hdrop24]
+    writeOptSlice, List.length_map, AtomSep.Pure.leBytes64_length, htake16, hdrop24]
   simp only [encodeRaw, List.map_append, List.append_assoc]
 
 end PassStats
@@ -878,7 +878,7 @@ private theorem eval_opcode_switch_eval_spec (symAddr : SymId → BitVec 64) (ro
       congr 3; exact eval_opcode_arm9_arith a b
     | _ + 10 => omega
 
-/-- End-to-end `Carbon.AbiCallOk` for the real Clang `-O2` 10-arm `.rodata` jump-table
+/-- End-to-end `AtomSep.AbiCallOk` for the real Clang `-O2` 10-arm `.rodata` jump-table
     `eval_opcode_switchAtom`, pulling `.rodata` from persistent `RODataAtomLoaded` in `ctx`. -/
 theorem eval_opcode_switch_abiCallOk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -957,7 +957,7 @@ private theorem bump_atomic_metric_monadic_eq (symAddr : SymId → BitVec 64)
     evalMonadicFuel bump_atomic_metricIR symAddr ab 1 0 [.i64 p0, .i64 p1] =
       .atomicRmwOp .ADD .X64 p0 p1 (fun bs => .ret [.i64 (Arm64.word64OfBytesLE bs 0)]) := rfl
 
-/-- End-to-end `Carbon.AbiCallOk` for real Clang `-O2` `bump_atomic_metricAtom` (`ldaddal`). -/
+/-- End-to-end `AtomSep.AbiCallOk` for real Clang `-O2` `bump_atomic_metricAtom` (`ldaddal`). -/
 theorem bump_atomic_metric_abiCallOk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (hctx : ctx ⊢ CodeAtomLoaded bump_atomic_metricAtom pl)
     (v : BitVec 64) :
@@ -982,10 +982,10 @@ theorem bump_atomic_metric_abiCallOk {onExit : ProcessOutcome → Prop} {pl : Li
     have hrmwEq : encodeAtomicRmwBytes .ADD .X64 (Arm64.leBytes64 v) (.i64 rb.x1) =
         Arm64.leBytes64 (v + rb.x1) := by
       simp [encodeAtomicRmwBytes, decodeUnsigned64, Arm64.evalAtomicOp, encodeStoreVal, Val.as64,
-        Carbon.Pure.word64OfBytesLE_leBytes64]
+        AtomSep.Pure.word64OfBytesLE_leBytes64]
     refine .pure_left fun hal => .atomicRmwOp hal (readRW1_hit rb.x0 v)
       (by rw [hrmwEq]; exact writeRW1_some rb.x0 v (v + rb.x1)) (.ret ?_)
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64]
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64]
     simp only [rwRegionsOwn, regionsOwn, RWRegion.init, abiCallPost, bumpAtomicMetricAbiSpec,
       allocasUninit, sepConj_emp]
     rw [show regsOfArgs [.i64 rb.x0, .i64 rb.x1] = { x0 := rb.x0, x1 := rb.x1 } from rfl]
@@ -1096,7 +1096,7 @@ private theorem fold_lane_u64Pure_eq_spec (a b : BitVec 64) :
   rw [BitVec.and_comm b a, BitVec.xor_comm (b + 7#64) a,
     BitVec.add_comm (a &&& b) (a ^^^ (b + 7#64)), BitVec.add_assoc]
 
-/-- Direct `Carbon.AbiCallOk` for the source representative `fold_lane_u64Atom`. -/
+/-- Direct `AtomSep.AbiCallOk` for the source representative `fold_lane_u64Atom`. -/
 theorem fold_lane_u64_abiCallOk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (hctx : ctx ⊢ CodeAtomLoaded fold_lane_u64Atom pl) :
@@ -1434,7 +1434,7 @@ private theorem constFold_whileStepM_ok {callees : CalleeEnv} {tailPost : List V
         PassStats.encode_length _
       have hread : readStateMem (sepRegionsToMem ro)
           [(stats, PassStats.codec.encode { s0 with checksum := curSum })] vals .X64 =
-          some (Carbon.Pure.readSlice valsBytes (8 * idx) 8) := by
+          some (AtomSep.Pure.readSlice valsBytes (8 * idx) 8) := by
         rw [hvalsEq]
         exact readStateMem_ro_disjoint_rw vals0 stats dq valsBytes
           (PassStats.codec.encode { s0 with checksum := curSum }) idx hi_vals
@@ -1490,7 +1490,7 @@ private theorem constFold_whileStepM_ok {callees : CalleeEnv} {tailPost : List V
       { s0 with checksum := s0.checksum + sumU64Slice valsBytes 0 rb.x2.toNat } ∗
     ptsTo rb.x1 dq valsBytes
 
-/-- End-to-end `Carbon.AbiCallOk` for real Clang `-O2` `const_fold_passAtom` proved via the
+/-- End-to-end `AtomSep.AbiCallOk` for real Clang `-O2` `const_fold_passAtom` proved via the
     verbatim Houdini-synthesized invariant `constFoldSynthInv`,
     `readFieldRW_writeFieldRW_of_schema_ne`, and `VDec.Transfer.whileStepM_ok`. -/
 theorem pass_loop_capstone_abiCallOk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -1684,7 +1684,7 @@ private def irPipelineCallees (pl : LinkPlacement) : CalleeEnv :=
       (fun rb => foldLaneSpec rb.x0 rb.x1))
   ]
 
-/-- End-to-end closed compositional `Carbon.AbiCallOk` for `run_ir_core_stageAtom`, composing
+/-- End-to-end closed compositional `AtomSep.AbiCallOk` for `run_ir_core_stageAtom`, composing
     `eval_opcode_switch_abiCallOk` (10-arm jump table), `fold_lane_i64_transfer_abiCallOk`
     (`VDec-TV` monomorphized clone transfer), and `bump_atomic_metric_abiCallOk` (SC `ldaddal`)
     through `CalleeEnv` (`MProg.doCall`) and `calleeAbiEnv_3`. -/

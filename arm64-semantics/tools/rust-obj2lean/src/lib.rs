@@ -14,7 +14,7 @@
 //!    `ObjSymbol`, `ObjReloc`, `ExternDecl`, `Extraction`, `ObjModuleMeta`) and SHA-256.
 //! 2. [`trusted_extractor`] (`[TCB]`): Pure ELF64 `.o` byte parser (`parse_object`,
 //!    `parse_c_object`), symbol/extern collision checks, and pre-link `Obj.ExtractedObj` emission.
-//! 3. [`untrusted_atoms`] (`[OUTSIDE TCB]`): Fine-grained per-section `Carbon.ObjLink`
+//! 3. [`untrusted_atoms`] (`[OUTSIDE TCB]`): Fine-grained per-section `AtomSep.ObjLink`
 //!    `CodeAtom` / `ObjDataAtom` / `ExportDef` extraction and emission, pure AArch64 relocation
 //!    word encoders/decoders ([`untrusted_atoms::aarch64_reloc`]), and static ELF64 `LinkPlacement`
 //!    + `PT_LOAD` slice theorem generation.

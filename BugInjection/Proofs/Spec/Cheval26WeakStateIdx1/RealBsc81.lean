@@ -499,29 +499,20 @@ theorem noBsc_x81_real {i : ExternInterpretation} {W : CliHooks} {r : ProtocolSe
       intro u hu
       simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.mem_flatMap] at hu
       rcases hu with (rfl | rfl | rfl) | ((rfl | rfl | rfl | rfl) | (rfl | ⟨salt, hs_mem, hs_u⟩))
-      · simp [newTerms81]
-      · simp [newTerms81]
-      · simp [newTerms81]
-      · simp [newTerms81]
-      · simp [newTerms81]
-      · simp [newTerms81]
-      · simp [newTerms81]
-      · simp [newTerms81]
-      · have hs_cases := w.hsalts salt hs_mem
-        rw [← WsIdx1Prefix40Enum.census_encSt_eq,
-            ← WsIdx1Prefix40Enum.census_iniAliceStartState_eq,
-            ← WsIdx1Prefix40Enum.census_iniAliceOut_eq,
-            iniAliceStartState_eq_rawSt0 hNe hbob, iniAliceOut_eq_rawOut hNe,
-            iniAliceOut_eq_rawOut hNe] at hs_cases
-        rcases hs_u with h4 | hdec
-        · rcases hs_cases with rfl | rfl | rfl | rfl
-          · rcases h4 with rfl | rfl | rfl | rfl <;> simp [newTerms81, mkZ]
-          · rcases h4 with rfl | rfl | rfl | rfl <;> simp [newTerms81, mkS1, salt₁, o₁, DY.Spqr.spqrIdx]
-          · rcases h4 with rfl | rfl | rfl | rfl <;> simp [newTerms81, mkS2, salt₂, stA₁, stA₁']
-          · rcases h4 with rfl | rfl | rfl | rfl <;> simp [newTerms81, mkS5, salt₅, o₂, DY.Spqr.spqrIdx]
-        · have hm := symDec_symEnc_toList_sub _ _ _ _ _ hdec
-          rw [List.mem_singleton.mp hm]
-          simp [newTerms81]
+      all_goals try simp [newTerms81]
+      have hs_cases := w.hsalts salt hs_mem
+      rw [← WsIdx1Prefix40Enum.census_encSt_eq,
+          ← WsIdx1Prefix40Enum.census_iniAliceStartState_eq,
+          ← WsIdx1Prefix40Enum.census_iniAliceOut_eq,
+          iniAliceStartState_eq_rawSt0 hNe hbob, iniAliceOut_eq_rawOut hNe,
+          iniAliceOut_eq_rawOut hNe] at hs_cases
+      rcases hs_u with h4 | hdec
+      · rcases hs_cases with rfl | rfl | rfl | rfl
+        · rcases h4 with rfl | rfl | rfl | rfl <;> simp [mkZ]
+        · rcases h4 with rfl | rfl | rfl | rfl <;> simp [mkS1, salt₁, o₁, DY.Spqr.spqrIdx]
+        · rcases h4 with rfl | rfl | rfl | rfl <;> simp [mkS2, salt₂, stA₁, stA₁']
+        · rcases h4 with rfl | rfl | rfl | rfl <;> simp [mkS5, salt₅, o₂, DY.Spqr.spqrIdx]
+      · rw [List.mem_singleton.mp (symDec_symEnc_toList_sub _ _ _ _ _ hdec)]; simp
     have hstBob_cov :
         ((gamma i S g (stateAnchorPair ⟨"bob", stBob⟩).1 ++
           gamma i S g (stateAnchorPair ⟨"bob", stBob⟩).2) ∈
@@ -568,6 +559,21 @@ theorem noBsc_x81_real {i : ExternInterpretation} {W : CliHooks} {r : ProtocolSe
         hs2.spqrBob1
         hs1.dhs1Pk
         hs1.stA1''Cks
+    have hls1 := covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁⟩)
+      (partIsAlice := true) (peerIsAlice := false) rfl rfl rfl (.inl rfl) (.inl rfl) (.inl rfl)
+      hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1Cks hs1.sid1 hs1.spqrSt0 hs1.spkBPk hs1.ck1
+    have hls2 := covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁'⟩)
+      (partIsAlice := true) (peerIsAlice := false) rfl rfl rfl (.inr (.inl rfl)) (.inl rfl) (.inl rfl)
+      hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1'Cks hs1.sid1 hs1.spqrSt1 hs1.spkBPk hs1.ck1
+    have hls3 := covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁''⟩)
+      (partIsAlice := true) (peerIsAlice := false) rfl rfl rfl (.inr (.inr rfl)) (.inl rfl) (.inl rfl)
+      hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1''Cks hs1.sid1 hs1.spqrSt2 hs1.spkBPk hs1.ck1
+    have hls4 := covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₂⟩)
+      (partIsAlice := true) (peerIsAlice := false) rfl rfl rfl (.inl rfl) (.inl rfl) (.inl rfl)
+      hs1.serIkA hs1.serIkB hs2.stA2Rk hs2.dhs2 hs2.stA2Cks hs2.sid2 hs2.spqrSt0_s2 hs1.spkBPk hs2.ck2
+    have hls5 := covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₂'⟩)
+      (partIsAlice := true) (peerIsAlice := false) rfl rfl rfl (.inr (.inl rfl)) (.inl rfl) (.inl rfl)
+      hs1.serIkA hs1.serIkB hs2.stA2Rk hs2.dhs2 hs2.stA2'Cks hs2.sid2 hs2.spqrSt1_s2 hs1.spkBPk hs2.ck2
     refine fun hmc => ?_
     refine not_memoCollisionOn_of_enum_candHsBool
       (baseTerms := [o₁.ek, o₁.ct, rawEncOut tr₂ stA₁ cl₁, rawEncOut tr₃ stA₁' cl₂,
@@ -637,55 +643,19 @@ theorem noBsc_x81_real {i : ExternInterpretation} {W : CliHooks} {r : ProtocolSe
         hs1.serIkA hs1.serIkB hs1.wire1
         vSalt5_s2_fst vSeed81_fst vSerIkA_fst vSerIkB_fst hw1_fst trS5_81Cert_ok
         (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-      have hall : List.Forall₂ (ValCovers i S g pts shapeFn) newVals81 newTerms81 :=
-        forall₂_append_81 hhead3
-          (forall₂_append_81
-            (forall₂_append_81
-              (forall₂_append_81
-                (forall₂_append_81 hhead6 htZ)
-                htS1)
-              htS2)
-            htS5)
-      exact valCovers_list hall
+      exact valCovers_list (forall₂_append_81 hhead3
+        (forall₂_append_81 (forall₂_append_81 (forall₂_append_81 (forall₂_append_81 hhead6 htZ) htS1) htS2) htS5))
     · -- `hProxy`
-      have hbase_f : List.Forall₂ (ValCovers i S g pts shapeFn) baseVals81
+      have hbase_cov := valCovers_list (forall₂_append_81
+        (.cons hs1.ek1Pk (.cons hs1.ct1 (.cons hs1.encOut1 (.cons hs1.encOut2
+          (.cons hs2.ek2Pk (.cons hs2.ct2 (.cons hs2.encOut5
+            (.cons hs1.pt1 (.cons hs1.pt2 (.cons hs2.pt5 .nil))))))))))
+        hs1.secrets4 : List.Forall₂ (ValCovers i S g pts shapeFn) baseVals81
           ([o₁.ek, o₁.ct, rawEncOut tr₂ stA₁ cl₁, rawEncOut tr₃ stA₁' cl₂,
             o₂.ek, o₂.ct, rawEncOut tr₅ stA₂ cl₅,
             randTerm tr₂.length 32, randTerm tr₃.length 32, randTerm tr₅.length 32] ++
-           setupSecrets4) :=
-        forall₂_append_81
-          (.cons hs1.ek1Pk (.cons hs1.ct1 (.cons hs1.encOut1 (.cons hs1.encOut2
-            (.cons hs2.ek2Pk (.cons hs2.ct2 (.cons hs2.encOut5
-              (.cons hs1.pt1 (.cons hs1.pt2 (.cons hs2.pt5 .nil))))))))))
-          hs1.secrets4
-      have hbase_cov := valCovers_list hbase_f
-      have hls1 := (covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁⟩)
-        (partIsAlice := true) (peerIsAlice := false)
-        rfl rfl rfl (.inl rfl) (.inl rfl) (.inl rfl)
-        hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1Cks hs1.sid1
-        hs1.spqrSt0 hs1.spkBPk hs1.ck1).2
-      have hls2 := (covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁'⟩)
-        (partIsAlice := true) (peerIsAlice := false)
-        rfl rfl rfl (.inr (.inl rfl)) (.inl rfl) (.inl rfl)
-        hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1'Cks hs1.sid1
-        hs1.spqrSt1 hs1.spkBPk hs1.ck1).2
-      have hls3 := (covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁''⟩)
-        (partIsAlice := true) (peerIsAlice := false)
-        rfl rfl rfl (.inr (.inr rfl)) (.inl rfl) (.inl rfl)
-        hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1''Cks hs1.sid1
-        hs1.spqrSt2 hs1.spkBPk hs1.ck1).2
-      have hls4 := (covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₂⟩)
-        (partIsAlice := true) (peerIsAlice := false)
-        rfl rfl rfl (.inl rfl) (.inl rfl) (.inl rfl)
-        hs1.serIkA hs1.serIkB hs2.stA2Rk hs2.dhs2 hs2.stA2Cks hs2.sid2
-        hs2.spqrSt0_s2 hs1.spkBPk hs2.ck2).2
-      have hls5 := (covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₂'⟩)
-        (partIsAlice := true) (peerIsAlice := false)
-        rfl rfl rfl (.inr (.inl rfl)) (.inl rfl) (.inl rfl)
-        hs1.serIkA hs1.serIkB hs2.stA2Rk hs2.dhs2 hs2.stA2'Cks hs2.sid2
-        hs2.spqrSt1_s2 hs1.spkBPk hs2.ck2).2
-      intro x hx
-      rw [List.flatMap_append, List.mem_append] at hx
+           setupSecrets4))
+      intro x hx; rw [List.flatMap_append, List.mem_append] at hx
       rcases hx with hx_b | hx_sts
       · obtain ⟨c, hc_m, hcov⟩ := hbase_cov x hx_b
         exact ⟨c, List.mem_append_left _ (List.mem_append_left _
@@ -694,57 +664,31 @@ theorem noBsc_x81_real {i : ExternInterpretation} {W : CliHooks} {r : ProtocolSe
       · simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, List.flatMap_append,
           List.mem_append] at hx_sts
         rcases hx_sts with hx_1 | hx_2 | hx_3 | hx_4 | hx_5 | hx_6
-        · obtain ⟨c, hc_m, hcov⟩ := hls1 x hx_1
+        · obtain ⟨c, hc_m, hcov⟩ := hls1.2 x hx_1
           exact ⟨c, List.mem_append_left _ (List.mem_append_left _
             (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
               (List.mem_append_right _ hc_m))))), hcov⟩
-        · obtain ⟨c, hc_m, hcov⟩ := hls2 x hx_2
+        · obtain ⟨c, hc_m, hcov⟩ := hls2.2 x hx_2
           exact ⟨c, List.mem_append_left _ (List.mem_append_left _
             (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hc_m)))), hcov⟩
-        · obtain ⟨c, hc_m, hcov⟩ := hls3 x hx_3
+        · obtain ⟨c, hc_m, hcov⟩ := hls3.2 x hx_3
           exact ⟨c, List.mem_append_left _ (List.mem_append_left _
             (List.mem_append_left _ (List.mem_append_right _ hc_m))), hcov⟩
-        · obtain ⟨c, hc_m, hcov⟩ := hls4 x hx_4
+        · obtain ⟨c, hc_m, hcov⟩ := hls4.2 x hx_4
           exact ⟨c, List.mem_append_left _ (List.mem_append_left _
             (List.mem_append_right _ hc_m)), hcov⟩
-        · obtain ⟨c, hc_m, hcov⟩ := hls5 x hx_5
+        · obtain ⟨c, hc_m, hcov⟩ := hls5.2 x hx_5
           exact ⟨c, List.mem_append_left _ (List.mem_append_right _ hc_m), hcov⟩
         · obtain ⟨c, hc_m, hcov⟩ := hstBob_cov.2 x hx_6
           exact ⟨c, List.mem_append_right _ hc_m, hcov⟩
     · -- `hAnchors`
-      intro ls hls
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hls
+      intro ls hls; simp only [List.mem_cons, List.not_mem_nil, or_false] at hls
       rcases hls with rfl | rfl | rfl | rfl | rfl | rfl
-      · exact List.mem_append_left _ (List.mem_append_left _
-          (covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁⟩)
-            (partIsAlice := true) (peerIsAlice := false)
-            rfl rfl rfl (.inl rfl) (.inl rfl) (.inl rfl)
-            hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1Cks hs1.sid1
-            hs1.spqrSt0 hs1.spkBPk hs1.ck1).1)
-      · exact List.mem_append_left _ (List.mem_append_left _
-          (covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁'⟩)
-            (partIsAlice := true) (peerIsAlice := false)
-            rfl rfl rfl (.inr (.inl rfl)) (.inl rfl) (.inl rfl)
-            hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1'Cks hs1.sid1
-            hs1.spqrSt1 hs1.spkBPk hs1.ck1).1)
-      · exact List.mem_append_left _ (List.mem_append_left _
-          (covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₁''⟩)
-            (partIsAlice := true) (peerIsAlice := false)
-            rfl rfl rfl (.inr (.inr rfl)) (.inl rfl) (.inl rfl)
-            hs1.serIkA hs1.serIkB hs1.stA1Rk hs1.dhs1 hs1.stA1''Cks hs1.sid1
-            hs1.spqrSt2 hs1.spkBPk hs1.ck1).1)
-      · exact List.mem_append_left _ (List.mem_append_right _
-          (covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₂⟩)
-            (partIsAlice := true) (peerIsAlice := false)
-            rfl rfl rfl (.inl rfl) (.inl rfl) (.inl rfl)
-            hs1.serIkA hs1.serIkB hs2.stA2Rk hs2.dhs2 hs2.stA2Cks hs2.sid2
-            hs2.spqrSt0_s2 hs1.spkBPk hs2.ck2).1)
-      · exact List.mem_append_left _ (List.mem_append_right _
-          (covers_singleRecvTrStateProxyRoots (ls := ⟨"alice", stA₂'⟩)
-            (partIsAlice := true) (peerIsAlice := false)
-            rfl rfl rfl (.inr (.inl rfl)) (.inl rfl) (.inl rfl)
-            hs1.serIkA hs1.serIkB hs2.stA2Rk hs2.dhs2 hs2.stA2'Cks hs2.sid2
-            hs2.spqrSt1_s2 hs1.spkBPk hs2.ck2).1)
+      · exact List.mem_append_left _ (List.mem_append_left _ hls1.1)
+      · exact List.mem_append_left _ (List.mem_append_left _ hls2.1)
+      · exact List.mem_append_left _ (List.mem_append_left _ hls3.1)
+      · exact List.mem_append_left _ (List.mem_append_right _ hls4.1)
+      · exact List.mem_append_left _ (List.mem_append_right _ hls5.1)
       · exact List.mem_append_right _ hstBob_cov.1
   · -- Obligation 3: `¬ BobOwnKeyMacGuess` (Call 5 already published `own` in `honestSalts`!)
     rintro ⟨keys, msg, seed, c', own, st', hkeys, _, _, _, hrecv, _, hne_all⟩

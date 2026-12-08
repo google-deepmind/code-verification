@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.SignalSession.SmDir
+public import LibsignalBinary.Specifications.SignalSession.PksmParse
 public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhSessionModel
 public import LibsignalBinary.Specifications.RecordCodecs.Proto
 public import LibsignalBinary.Specifications.CryptoGames.KEM.Kyber1024KeyGen
@@ -35,8 +36,13 @@ headlines) and `X : UnreachedPqxdhPrimitives`:
   or matches `m` (`PqSessionMatches`): trust check, then either matching-session decryption or
   `preKeysNamedBy` + `recvPrekeyState` + `markKyberUsed` + `removeOpk` (`pqRecvPrekeyModel`, DEV-PQ8).
 * `recv <peer>` with any other leading byte or empty input: rejected with exit `1`.
+* `recv <peer>` of `3 ‖ body` when `PreKeySignalMessage::try_from` fails (`pksmParse body = none`)
+  or parses to an untyped message (`pkToE? pm = none`, e.g. v3 or invalid Kyber ciphertext length)
+  matching no current session (`PksmRejectedAt st body`): rejected with exit `1` (or `2` above
+  `stdinCapBytes`).
 
-Non-canonical pre-key encodings and calls that archive an existing session (`init` over an existing
+Valid non-canonical pre-key encodings that `prost` accepts into a typed v4 message (`pkToE? pm = some m`)
+or that match an existing session, and calls that archive an existing session (`init` over an existing
 session or `recv` of a non-matching pre-key message; DEV-C-PREV) lie outside `CliSpecPqxdh`'s domain
 (for non-matching pre-key `recv`, see `PqDirNoMatch.lean`). Because the CLI clock is `UNIX_EPOCH`
 and all reachable records carry timestamp `0`, unacknowledged-session expiry never triggers (DEV-PQ9).
@@ -327,6 +333,27 @@ instance (x : RecordExtras) (g : GhostState Bytes) (m : PreKeyMessageFields) :
     Decidable (PqSessionMatches x g m) := by
   unfold PqSessionMatches; infer_instance
 
+/-- **The session `(x, g)` matches the parsed pre-key message `pm`** (`promote_matching_session` on
+the current session): its `alice_base_key` is `pm.baseKey`, serialized, and its version is
+`pm.messageVersion`. -/
+def PqSessionMatchesPm (x : RecordExtras) (g : GhostState Bytes)
+    (pm : PreKeySignalMessage) : Prop :=
+  x.aliceBaseKey = pm.baseKey.serialize ∧
+    g.session.sessionVersion = pm.messageVersion.zeroExtend 32
+
+instance (x : RecordExtras) (g : GhostState Bytes) (pm : PreKeySignalMessage) :
+    Decidable (PqSessionMatchesPm x g pm) := by
+  unfold PqSessionMatchesPm; infer_instance
+
+/-- **A tag-3 pre-key body deterministically rejected by `libsignal-cli recv` at party state `st`:**
+either `PreKeySignalMessage::try_from` fails (`pksmParse body = none`), or it parses to an untyped
+message (`pkToE? pm = none`, e.g. version `3` or a Kyber ciphertext not of the form
+`0x08 ‖ ct[1568]`) that matches no current session in `st`. -/
+def PksmRejectedAt (st : PqParty) (body : List (BitVec 8)) : Prop :=
+  pksmParse body = none ∨
+    ∃ pm, pksmParse body = some pm ∧ pkToE? pm = none ∧
+      ∀ x g, st.session = some (x, g) → ¬ PqSessionMatchesPm x g pm
+
 /-- **`recv`'s model on `3 ‖ m.bytes`** for a typed pre-key message `m` (`message_decrypt_prekey`):
 1. `m.inner` that does not parse (`SignalMessage::try_from`) rejects (`PreKeySignalMessage::
    try_from` parses it);
@@ -420,12 +447,15 @@ otherwise the run's outcome is the model's (`pqxdhExpectedOutcome`):
    `m.length > stdinCapBytes`, else exit `1` if `m.length > maxPlaintextBytes`, else `pqSendModel`;
 3. `recv <peer>` of `2 ‖ c` for any `c` below `2^32` bytes, with coins `rc`: exit `2` if
    `(2 ‖ c).length > stdinCapBytes`, else `pqRecvWhisperModel`;
-4. `recv <peer>` of `3 ‖ m.bytes` for a typed pre-key message `m` (other encodings are outside
-   the domain) whose inner message is below `2^32 - 2048` bytes, when there is no session or the
-   session matches `m` (DEV-C-PREV), with coins `rc`: exit `2` if
-   `(3 ‖ m.bytes).length > stdinCapBytes`, else `pqRecvPrekeyModel`;
+4. `recv <peer>` of `3 ‖ m.bytes` for a typed pre-key message `m` whose inner message is below
+   `2^32 - 2048` bytes, when there is no session or the session matches `m` (DEV-C-PREV), with
+   coins `rc`: exit `2` if `(3 ‖ m.bytes).length > stdinCapBytes`, else `pqRecvPrekeyModel`;
 5. `recv <peer>` of any input below `2^32` bytes whose first byte is neither `2` nor `3`, or of
-   nothing: exit `2` if `c.length > stdinCapBytes`, else exit `1`, with every file unchanged.
+   nothing: exit `2` if `c.length > stdinCapBytes`, else exit `1`, with every file unchanged;
+6. `recv <peer>` of `3 ‖ body` for any `body` below `2^32` bytes with `PksmRejectedAt st body`
+   (either `pksmParse body = none`, or `pksmParse body = some pm` with `pkToE? pm = none` and no
+   matching current session): exit `2` if `(3 ‖ body).length > stdinCapBytes`, else exit `1`, with
+   every file unchanged.
 In 1–4 `m`'s registration id, ids, keys and inner message are any values (the adversary's). -/
 def CliSpecPqxdh (run : CliRun) (X : UnreachedPqxdhPrimitives) (W : PEParams) : Prop :=
   ∀ st : PqParty, PqxdhPartyInSpecDomain W st →
@@ -461,7 +491,14 @@ def CliSpecPqxdh (run : CliRun) (X : UnreachedPqxdhPrimitives) (W : PEParams) : 
         if c.length > stdinCapBytes then
           some (.exited 2 [] (filesOf (pqRecvInputs W st c rc).files))
         else
-          some (.exited 1 [] (filesOf (pqRecvInputs W st c rc).files)))
+          some (.exited 1 [] (filesOf (pqRecvInputs W st c rc).files))) ∧
+    (∀ (body : List (BitVec 8)) (rc : BitVec 256), body.length < 2 ^ 32 →
+      PksmRejectedAt st body →
+      run (pqRecvInputs W st (wirePrekey :: body) rc) =
+        if (wirePrekey :: body).length > stdinCapBytes then
+          some (.exited 2 [] (filesOf (pqRecvInputs W st (wirePrekey :: body) rc).files))
+        else
+          some (.exited 1 [] (filesOf (pqRecvInputs W st (wirePrekey :: body) rc).files)))
 
 /-! ## `keygen <address> <n>` (`0 ≤ n ≤ 100`) functional specification (`cli/src/lib.rs:206-244`) -/
 

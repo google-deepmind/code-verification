@@ -464,6 +464,7 @@ structure ElfPlacementSpec where
   prefixIdent : String
   placementNamespace : String := ""
   requireExports : Array String := #[]
+  carveUnwindTables : Bool := false
   units : Array String
 
 /--
@@ -474,7 +475,8 @@ so warm CI shards (`verify-examples*`, `verify-all-examples`) never invoke `carg
 def ensureElfPlacements (dir : FilePath) (specs : Array ElfPlacementSpec)
     (depTrace : BuildTrace) (stampName : String := "rustExports")
     (repoRoot : FilePath := dir) (genRelDir : String := "Generated")
-    (buildDir : FilePath := dir / ".lake" / "build") :
+    (buildDir : FilePath := dir / ".lake" / "build")
+    (fetchTargets : Array String := #["none"]) :
     JobM (BuildTrace × Array FilePath) := do
   let stampMatches (p : FilePath) (expected : String) : IO Bool := do
     if ← p.pathExists then
@@ -493,13 +495,15 @@ def ensureElfPlacements (dir : FilePath) (specs : Array ElfPlacementSpec)
   let rustcOpt ← if trustCached && allExist then pure none else rustcVersion?
   let mut combinedTrace : BuildTrace := .nil s!"{stampName}:place-elf"
   let mut outPaths : Array FilePath := #[]
+  let mut upstreamEnv? : Option (Array (String × Option String)) := none
   for spec in specs do
     let outPath := dir / FilePath.mk spec.placementOut
     outPaths := outPaths.push outPath
     let elfTrace ← computeRelativeFileTrace dir spec.elf
     let argsKey :=
       s!"place-elf:{spec.elf}:{spec.elfSha256}:{spec.placementOut}:{spec.prefixIdent}:" ++
-      s!"{spec.placementNamespace}:{spec.requireExports}:{spec.units}"
+      s!"{spec.placementNamespace}:{spec.requireExports}:{spec.units}" ++
+      (if spec.carveUnwindTables then ":carve-unwind-tables" else "")
     let mut pInputsTrace :=
       (BuildTrace.nil s!"place-elf:{spec.name}").mix toolTrace
         |>.mix elfTrace
@@ -542,6 +546,12 @@ def ensureElfPlacements (dir : FilePath) (specs : Array ElfPlacementSpec)
       else
         updateAction .build
         IO.FS.createDirAll genDir
+        let upstreamEnv ← match upstreamEnv? with
+          | some env => pure env
+          | none =>
+            let env ← fetchUpstreamSources repoRoot fetchTargets
+            upstreamEnv? := some env
+            pure env
         let manifest := repoRoot / "tools" / "Cargo.toml"
         let mut args : Array String := #[
           "run", "--release", "--quiet", "--locked",
@@ -558,9 +568,11 @@ def ensureElfPlacements (dir : FilePath) (specs : Array ElfPlacementSpec)
           args := args ++ #["--placement-namespace", spec.placementNamespace]
         for req in spec.requireExports do
           args := args ++ #["--require-export", req]
+        if spec.carveUnwindTables then
+          args := args.push "--carve-unwind-tables"
         for u in spec.units do
           args := args ++ #["--unit", u]
-        let out ← IO.Process.output { cmd := "cargo", args := args, cwd := repoRoot }
+        let out ← IO.Process.output { cmd := "cargo", args := args, cwd := repoRoot, env := upstreamEnv }
         unless out.stdout.isEmpty do IO.eprint out.stdout
         unless out.stderr.isEmpty do IO.eprint out.stderr
         if out.exitCode != 0 then
@@ -769,9 +781,36 @@ def ensureDecompiles (dir : FilePath) (configRel : String := "Proofs/Build/decom
   writeStampBestEffort genInputsStamp inputsFp
   return (fullTrace, rels.map fun rel => dir / FilePath.mk rel, rels)
 
+/-- Check whether the binary header (first 128 bytes) of `oleanFile` embeds `expectedGithash`.
+Lake 5.0 writes synthetic `.trace` files (`"synthetic": true`, `"inputs": []`) when restoring
+modules from `~/.lake/cache`; those traces omit `Lean.githash`, whereas every `.olean` binary
+header embeds the producing Lean compiler's 40-character ASCII `githash`. -/
+def oleanHeaderHasGithash (oleanFile : FilePath) (expectedGithash : String) : IO Bool := do
+  if expectedGithash.isEmpty then
+    return false
+  try
+    let h ← IO.FS.Handle.mk oleanFile .read
+    let hdr ← h.read 128
+    let needle := expectedGithash.toUTF8
+    if needle.isEmpty || hdr.size < needle.size then
+      return false
+    let limit := hdr.size - needle.size + 1
+    for i in [0 : limit] do
+      let mut ok := true
+      for j in [0 : needle.size] do
+        if hdr[i + j]! != needle[j]! then
+          ok := false
+          break
+      if ok then
+        return true
+    return false
+  catch _ =>
+    return false
+
 /-- Verify that every module in `pkgBuildDir/lib/lean` has matching `.olean`, `.olean.hash`,
 `.ilean`, `.ilean.hash`, `.trace`, and `ir/*.c` artifacts produced by the active Lean toolchain
-(`Lean.githash`), and evict any out-of-sync module artifacts. -/
+(`Lean.githash`, checked either in `.trace` or in the `.olean` binary header for Lake 5.0
+synthetic cache traces), and evict any out-of-sync module artifacts. -/
 partial def sanitizePackageBuildDir (pkgBuildDir : FilePath) : IO Unit := do
   let libLeanDir := pkgBuildDir / "lib" / "lean"
   let irDir := pkgBuildDir / "ir"
@@ -799,12 +838,17 @@ partial def sanitizePackageBuildDir (pkgBuildDir : FilePath) : IO Unit := do
         let oleanServerFile := p.withExtension "olean.server"
         let oleanPrivateFile := p.withExtension "olean.private"
         let oleanHashFile := p.withExtension "olean.hash"
+        let oleanServerHashFile := p.withExtension "olean.server.hash"
+        let oleanPrivateHashFile := p.withExtension "olean.private.hash"
         let ileanFile := p.withExtension "ilean"
         let ileanHashFile := p.withExtension "ilean.hash"
         let traceFile := p.withExtension "trace"
         let cFile := (irDir / relStem).withExtension "c"
+        let cHashFile := (irDir / relStem).withExtension "c.hash"
         let irFile := p.withExtension "ir"
+        let irHashFile := p.withExtension "ir.hash"
         let irSigFile := p.withExtension "ir.sig"
+        let irSigHashFile := p.withExtension "ir.sig.hash"
         let nonEmptyIfExists (fp : FilePath) : IO Bool := do
           if !(← fp.pathExists) then return true
           return (← try (fun m => m.byteSize != 0) <$> fp.metadata catch _ => pure false)
@@ -825,9 +869,19 @@ partial def sanitizePackageBuildDir (pkgBuildDir : FilePath) : IO Unit := do
         let valid ← if allExist then do
           let oleanHash := (← try IO.FS.readFile oleanHashFile catch _ => pure "").trimAscii.toString
           let traceText ← try IO.FS.readFile traceFile catch _ => pure ""
-          pure (!oleanHash.isEmpty &&
-                (traceText.splitOn s!"\"{oleanHash}.olean\"").length > 1 &&
-                (traceText.splitOn Lean.githash).length > 1)
+          let hashOk := !oleanHash.isEmpty && (traceText.splitOn s!"\"{oleanHash}.olean\"").length > 1
+          if !hashOk then
+            pure false
+          else if (traceText.splitOn Lean.githash).length > 1 then
+            pure true
+          else
+            let isSyntheticTrace :=
+              (traceText.splitOn "\"synthetic\": true").length > 1 ||
+              (traceText.splitOn "\"synthetic\":true").length > 1
+            if isSyntheticTrace then
+              oleanHeaderHasGithash oleanFile Lean.githash
+            else
+              pure false
         else
           pure false
         unless valid do
@@ -835,12 +889,17 @@ partial def sanitizePackageBuildDir (pkgBuildDir : FilePath) : IO Unit := do
           removeFileIfExists oleanServerFile
           removeFileIfExists oleanPrivateFile
           removeFileIfExists oleanHashFile
+          removeFileIfExists oleanServerHashFile
+          removeFileIfExists oleanPrivateHashFile
           removeFileIfExists ileanFile
           removeFileIfExists ileanHashFile
           removeFileIfExists traceFile
           removeFileIfExists irFile
+          removeFileIfExists irHashFile
           removeFileIfExists irSigFile
+          removeFileIfExists irSigHashFile
           removeFileIfExists cFile
+          removeFileIfExists cHashFile
   walk libLeanDir (FilePath.mk "")
 
 /-- Adaptive Lean per-process memory cap (`-M`, in MiB), evaluated on every Lake run.

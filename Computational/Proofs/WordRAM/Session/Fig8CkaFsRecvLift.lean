@@ -12,6 +12,7 @@ module
 public import Computational.Proofs.SessionCostedFig8.Bundles  -- proof-setup: allow-public-import ckaOpMacro appears in exported signature
 public import Computational.Proofs.WordRAM.Session.Fig8CkaOpLift  -- proof-setup: allow-public-import aeadDecExpr/fsRecvExpr helpers, optPtBitsLe, and SessOK appear in exported signatures
 import Computational.Proofs.WordRAM.Compile.CompMFTable
+import Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE
 
 /-!
 # Parametric `liftReE` `SessOK` Certificates for `aeadDecExpr` & `fsRecvExpr` (`Fig8CkaFsRecvLift`)
@@ -57,6 +58,8 @@ namespace Computational.Proofs.WordRAM.Session.Fig8CkaFsRecvLift
 
 open Computational.Proofs.ReductionDsl.Fig8Atomic (aeadDecExpr appAux chainGenExpr fsRecvExpr
   lPubOfExpr opPtEncPk opPure opSym optBytesEqExpr pkLitExpr toLEBytes8_length unitsPowExpr)
+open Computational.Proofs.ReductionDsl.OpQuery (qFree)
+open Computational.Proofs.ReductionDsl.OpQuerySess (sessTblL)
 open Computational.Proofs.WordRAM.Compile.DynSites (SiteD)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW ValFitsW opFitsK)
 open Computational.Proofs.WordRAM.Compile.ReSamp (reSampI)
@@ -67,13 +70,15 @@ open Computational.Proofs.WordRAM.Session.Fig8CkaLiftE (liftReE_add liftReE_and 
   liftReE_ite_u liftReE_op_atomicPure liftReE_op_sym liftReE_pair liftReE_snd liftReE_some liftReE_sub
   liftReE_take liftReE_unit liftReE_var)
 open Computational.Proofs.WordRAM.Session.Fig8CkaOpLift (chainGenExpr_sessOK fits_opIo_small
-  fits_u32OfNat_ioW lPubOfExpr_sessOK liftReE_appAux optPtBitsLe ptEncTag pureOpSite srkExpr_sessOK
-  symTag unitsPowExpr_sessOK valFitsW_bv128 valFitsW_bv256 valFitsW_bytes_of_le valFitsW_opt_plain
-  valFitsW_pk valFitsW_u32 valFitsW_u64 valFitsW_u8)
+  fits_u32OfNat_ioW lPubOfExpr_sessOK liftReE_appAux optPtBitsLe optPtPred ptEncTag pureOpSite
+  srkExpr_sessOK srkExpr_sessOK_gen symTag unitsPowExpr_sessOK valFitsW_bv128 valFitsW_bv256
+  valFitsW_bytes_of_le valFitsW_opt_plain valFitsW_pk valFitsW_u32 valFitsW_u64 valFitsW_u8)
 open Computational.Proofs.WordRAM.Session.Fig8Compile (sessBaseIface sessReSampFn)
+open Computational.Proofs.WordRAM.Session.Fig8LiftReSOK (liftReX)
 open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (SessOK envHd envTl)
 open Computational.Proofs.WordRAM.Session.Fig8ProtoLen (optBytesLen signalMsgParse_eval_sum_le)
 open Computational.Proofs.WordRAM.Session.LiftReC (liftReE)
+open Computational.Proofs.WordRAM.Session.OuterDFPrngLiftE (liftReE_foldrB_notQFree_len)
 
 /-- Pointwise environment-splitting rule for `SessOK`: allows the proof of a bound `B` to fix the
 concrete runtime environment `ρ₀` and combine query bounds under a single joint conservation
@@ -101,12 +106,12 @@ variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [Sam
     (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
       (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
 
-/-- **`aeadDecExpr`:** tight `SessOK` certificate using `sessOK_by_env` so that inside the
-`signalMsgParse` `some` branch the dynamic costs of `signalMsgVerifyMac`, `bytesEq (pq, pub.pq)`,
-`optBytesEq (ad?, pub.ad?)`, and `aes256CbcDec` are summed **jointly** via the single conservation
-law `ct.length + pq.length + optBytesLen ad? ≤ ser.length + 8` (`signalMsgParse_eval_sum_le`). -/
-theorem aeadDecExpr_fits (hw : 64 ≤ w)
-    {ptCap wLen pqCap adCap : ℕ}
+/-- Parametric core **`aeadDecExpr`** certificate (arbitrary `PtPre` & `IdxPre`) using
+`sessOK_by_env` so that inside the `signalMsgParse` `some` branch the dynamic costs of
+`signalMsgVerifyMac`, `bytesEq (pq, pub.pq)`, `optBytesEq (ad?, pub.ad?)`, and `aes256CbcDec` are
+summed **jointly** via `signalMsgParse_eval_sum_le`. -/
+theorem aeadDecExpr_core (hw : 64 ≤ w)
+    {PtPre : Pt → Prop} {IdxPre : ℕ → Prop} {wLen pqCap adCap : ℕ}
     (hℓ : Fits w (8 * ℓ))
     (hWLenFit : Fits w (9 * (wLen + 8) + 1))
     (hIoApp : Fits w (opFitsK * w * (2 * ((wLen + 8 + 31) / 32 + 1) + 8)))
@@ -133,14 +138,13 @@ theorem aeadDecExpr_fits (hw : 64 ≤ w)
         (ser, toLEBytes 8 tag) ≤ bAppTag)
     (hPkLit : Wd.f (pureOpSite C K Dh encPt encT decT lam (.pbytesLit 32 (vecU8 dummyKey.bytes))) () ≤ bPkLit)
     (hPkOf : Wd.f (pureOpSite C K Dh encPt encT decT lam .pkOfPbytes) (vecU8 dummyKey.bytes) ≤ bPkOf)
-    (hPtEnc : ∀ p : Pt, (BitCodec.encode p).length ≤ ptCap →
-      Wd.q (ptEncTag C K Dh encPt encT decT lam I) p ≤ bPtEnc)
+    (hPtEnc : ∀ p : Pt, PtPre p → Wd.q (ptEncTag C K Dh encPt encT decT lam I) p ≤ bPtEnc)
     (hU8Lit : Wd.f (pureOpSite C K Dh encPt encT decT lam (.u8Lit currentVersion)) () ≤ bU8Lit)
     (hU8Eq : ∀ p, Wd.f (pureOpSite C K Dh encPt encT decT lam .u8Eq) p ≤ bU8Eq)
     (hPkEq : ∀ p, Wd.f (pureOpSite C K Dh encPt encT decT lam .pkEq) p ≤ bPkEq)
     (hU32Eq : ∀ p, Wd.f (pureOpSite C K Dh encPt encT decT lam .u32Eq) p ≤ bU32Eq)
-    (hU32OfNat : ∀ n : ℕ, Fits w n →
-      Wd.f (pureOpSite C K Dh encPt encT decT lam .u32OfNat) n ≤ bU32OfNat)
+    (hU32OfNat : ∀ i : ℕ, Fits w (i - 1) → IdxPre i →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam .u32OfNat) (i - 1) ≤ bU32OfNat)
     (hJoint : ∀ (ser : List (BitVec 8)) (tag : BitVec 64)
         (ct pqP : List (BitVec 8)) (adP? : Option (List (BitVec 8)))
         (pqPub : List (BitVec 8)) (adPub? : Option (List (BitVec 8)))
@@ -157,8 +161,8 @@ theorem aeadDecExpr_fits (hw : 64 ≤ w)
     SessOK w (aEnc ℓ Pt) A Wd
       (fun ρ : Env [.prod BV256 (.prod (.prod (.prod .nat fig8HdrT) lpubT) wireSaltCtT),
           .prod IdKey IdKey] =>
-        let (_, (((_, (_, T?)), (_, pqPub, _, adPub?)), ((ser, _), _))) := envHd ρ
-        ser.length ≤ wLen ∧ optPtBitsLe ptCap T? ∧
+        let (_, (((i, (_, T?)), (_, pqPub, _, adPub?)), ((ser, _), _))) := envHd ρ
+        ser.length ≤ wLen ∧ IdxPre i ∧ optPtPred PtPre T? ∧
         pqPub.length ≤ pqCap ∧ optBytesLen adPub? ≤ adCap)
       (liftReE C K Dh encPt encT decT lam I hw0 (aeadDecExpr ℓ Pt C Dh encPt encT lam))
       (fun _ _ => True)
@@ -170,8 +174,8 @@ theorem aeadDecExpr_fits (hw : 64 ≤ w)
     .prod BV256 (.prod (.prod (.prod .nat fig8HdrT) lpubT) wireSaltCtT)
   let mksT : Ty (atomicSig ℓ Pt) := .prod BV256 (.prod BV256 (.prod BV128 U32))
   let P0 : Env [argT, .prod IdKey IdKey] → Prop := fun ρ =>
-    let (_, (((_, (_, T?)), (_, pqPub, _, adPub?)), ((ser, _), _))) := envHd ρ
-    ser.length ≤ wLen ∧ optPtBitsLe ptCap T? ∧
+    let (_, (((i, (_, T?)), (_, pqPub, _, adPub?)), ((ser, _), _))) := envHd ρ
+    ser.length ≤ wLen ∧ IdxPre i ∧ optPtPred PtPre T? ∧
     pqPub.length ≤ pqCap ∧ optBytesLen adPub? ≤ adCap
   have hcond : SessOK w (aEnc ℓ Pt) A Wd P0
       (liftReE C K Dh encPt encT decT lam I hw0
@@ -414,8 +418,8 @@ theorem aeadDecExpr_fits (hw : 64 ≤ w)
             (.cons (idA, idB) .nil)))
     have hserLe : ser.length ≤ wLen := hρ₀.1.1.1.1
     have hsumLe : ct.length + pqP.length + optBytesLen adP? ≤ ser.length + 8 := hρ₀.1.2
-    have hpqPubLe : pqPub.length ≤ pqCap := hρ₀.1.1.1.2.2.1
-    have hadPubLe : optBytesLen adPub? ≤ adCap := hρ₀.1.1.1.2.2.2
+    have hpqPubLe : pqPub.length ≤ pqCap := hρ₀.1.1.1.2.2.2.1
+    have hadPubLe : optBytesLen adPub? ≤ adCap := hρ₀.1.1.1.2.2.2.2
     let wMac : ℕ := Wd.q (symTag C K Dh encPt encT decT lam I .signalMsgVerifyMac)
       (ser ++ toLEBytes 8 tag, (adP?, (idS, (idR, macKey))))
     let wPq : ℕ := Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesEq 32 32)) (pqP, pqPub)
@@ -538,10 +542,10 @@ theorem aeadDecExpr_fits (hw : 64 ≤ w)
       have hopt : SessOK w (aEnc ℓ Pt) A Wd P2
           (liftReE C K Dh encPt encT decT lam I hw0
             (.snd (.snd (.fst (.fst (.snd (.var (.succ (.succ .zero)))))))))
-          (fun _ op => optPtBitsLe ptCap op) 0 :=
+          (fun _ op => optPtPred PtPre op) 0 :=
         liftReE_of_qFree _ rfl (fun _ _ _ => trivial)
-          (fun ρ'' hP _ => by rcases hP with ⟨_, rfl⟩; exact hρ₀.1.1.1.2.1) (fun _ _ _ => le_rfl)
-      exact (srkExpr_sessOK hw _ hopt hPkLit hPkOf hPtEnc).conseq
+          (fun ρ'' hP _ => by rcases hP with ⟨_, rfl⟩; exact hρ₀.1.1.1.2.2.1) (fun _ _ _ => le_rfl)
+      exact (srkExpr_sessOK_gen hw _ hopt hPkLit hPkOf hPtEnc).conseq
         (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
     have hu8Eq : SessOK w (aEnc ℓ Pt) A Wd P2
         (liftReE C K Dh encPt encT decT lam I hw0
@@ -595,7 +599,7 @@ theorem aeadDecExpr_fits (hw : 64 ≤ w)
         change (0 + (0 + Wd.f (pureOpSite C K Dh encPt encT decT lam .u32OfNat) (i - 1))) +
           Wd.f (pureOpSite C K Dh encPt encT decT lam .u32Eq) _ ≤ _
         exact Nat.add_le_add
-          (by rw [Nat.zero_add, Nat.zero_add]; exact hU32OfNat (i - 1) hiFit)
+          (by rw [Nat.zero_add, Nat.zero_add]; exact hU32OfNat i hiFit hρ₀.1.1.1.2.1)
           (hU32Eq _)
     have hu32Eq2 : SessOK w (aEnc ℓ Pt) A Wd P2
         (liftReE C K Dh encPt encT decT lam I hw0
@@ -712,9 +716,688 @@ theorem aeadDecExpr_fits (hw : 64 ≤ w)
       (fun _ h => h) (fun _ _ _ _ => trivial) (Nat.zero_le _))).conseq
     (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
 
--- Full `fsReceive B` macro (`lPubOfExpr`, `findB`/`foldrB`, `maxForwardJumps` chain steps, `aeadDecExpr`; ~450k heartbeats).
+/-- **`aeadDecExpr`:** tight `SessOK` certificate using `sessOK_by_env` so that inside the
+`signalMsgParse` `some` branch the dynamic costs of `signalMsgVerifyMac`, `bytesEq (pq, pub.pq)`,
+`optBytesEq (ad?, pub.ad?)`, and `aes256CbcDec` are summed **jointly** via the single conservation
+law `ct.length + pq.length + optBytesLen ad? ≤ ser.length + 8` (`signalMsgParse_eval_sum_le`). -/
+theorem aeadDecExpr_fits (hw : 64 ≤ w)
+    {ptCap wLen pqCap adCap : ℕ}
+    (hℓ : Fits w (8 * ℓ))
+    (hWLenFit : Fits w (9 * (wLen + 8) + 1))
+    (hIoApp : Fits w (opFitsK * w * (2 * ((wLen + 8 + 31) / 32 + 1) + 8)))
+    (hIoParse : Fits w (opFitsK * w * (4 * ((wLen + 8 + 31) / 32 + 1) + 20)))
+    (hIoPqEq : Fits w (opFitsK * w * (1 + ((wLen + 8 + 31) / 32 + 1) +
+      ((pqCap + 31) / 32 + 1) + 1 + 1)))
+    (hIoAdEq : Fits w (opFitsK * w * (1 + ((wLen + 8 + 31) / 32 + 1) +
+      ((adCap + 31) / 32 + 1) + 1 + 1)))
+    {bBvEq bLit8 bApp0 bParse bU32Lit bDerive bU64Le bAppTag
+      bPkLit bPkOf bPtEnc bU8Lit bU8Eq bPkEq bU32Eq bU32OfNat bJoint : ℕ}
+    (hBvEq : ∀ p, Wd.f (pureOpSite C K Dh encPt encT decT lam .bv256Eq) p ≤ bBvEq)
+    (hLit8 : Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesLit 8 (List.replicate 8 0#8))) () ≤ bLit8)
+    (hApp0 : ∀ ser : List (BitVec 8), ser.length ≤ wLen →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam .bytesAppend8)
+        (ser, List.replicate 8 0#8) ≤ bApp0)
+    (hParse : ∀ ser : List (BitVec 8), ser.length ≤ wLen →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam .signalMsgParse)
+        (ser ++ List.replicate 8 0#8) ≤ bParse)
+    (hU32Lit : Wd.f (pureOpSite C K Dh encPt encT decT lam (.u32Lit 0#32)) () ≤ bU32Lit)
+    (hDerive : ∀ x, Wd.q (symTag C K Dh encPt encT decT lam I .deriveMsgKeys) x ≤ bDerive)
+    (hU64Le : ∀ tag, Wd.f (pureOpSite C K Dh encPt encT decT lam .u64LeBytes) tag ≤ bU64Le)
+    (hAppTag : ∀ (ser : List (BitVec 8)) (tag : BitVec 64), ser.length ≤ wLen →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam .bytesAppend8)
+        (ser, toLEBytes 8 tag) ≤ bAppTag)
+    (hPkLit : Wd.f (pureOpSite C K Dh encPt encT decT lam (.pbytesLit 32 (vecU8 dummyKey.bytes))) () ≤ bPkLit)
+    (hPkOf : Wd.f (pureOpSite C K Dh encPt encT decT lam .pkOfPbytes) (vecU8 dummyKey.bytes) ≤ bPkOf)
+    (hPtEnc : ∀ p : Pt, (BitCodec.encode p).length ≤ ptCap →
+      Wd.q (ptEncTag C K Dh encPt encT decT lam I) p ≤ bPtEnc)
+    (hU8Lit : Wd.f (pureOpSite C K Dh encPt encT decT lam (.u8Lit currentVersion)) () ≤ bU8Lit)
+    (hU8Eq : ∀ p, Wd.f (pureOpSite C K Dh encPt encT decT lam .u8Eq) p ≤ bU8Eq)
+    (hPkEq : ∀ p, Wd.f (pureOpSite C K Dh encPt encT decT lam .pkEq) p ≤ bPkEq)
+    (hU32Eq : ∀ p, Wd.f (pureOpSite C K Dh encPt encT decT lam .u32Eq) p ≤ bU32Eq)
+    (hU32OfNat : ∀ n : ℕ, Fits w n →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam .u32OfNat) n ≤ bU32OfNat)
+    (hJoint : ∀ (ser : List (BitVec 8)) (tag : BitVec 64)
+        (ct pqP : List (BitVec 8)) (adP? : Option (List (BitVec 8)))
+        (pqPub : List (BitVec 8)) (adPub? : Option (List (BitVec 8)))
+        (idS idR : IdentityKey) (macKey encKey : BitVec 256) (iv : BitVec 128),
+        ser.length ≤ wLen →
+        ct.length + pqP.length + optBytesLen adP? ≤ ser.length + 8 →
+        pqPub.length ≤ pqCap → optBytesLen adPub? ≤ adCap →
+        Wd.q (symTag C K Dh encPt encT decT lam I .signalMsgVerifyMac)
+            (ser ++ toLEBytes 8 tag, (adP?, (idS, (idR, macKey)))) +
+          Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesEq 32 32)) (pqP, pqPub) +
+          (Option.elim adP? 0 fun a => Option.elim adPub? 0 fun b =>
+            Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesEq 32 32)) (a, b)) +
+          Wd.q (symTag C K Dh encPt encT decT lam I .aes256CbcDec) (encKey, (iv, ct)) ≤ bJoint) :
+    SessOK w (aEnc ℓ Pt) A Wd
+      (fun ρ : Env [.prod BV256 (.prod (.prod (.prod .nat fig8HdrT) lpubT) wireSaltCtT),
+          .prod IdKey IdKey] =>
+        let (_, (((_, (_, T?)), (_, pqPub, _, adPub?)), ((ser, _), _))) := envHd ρ
+        ser.length ≤ wLen ∧ optPtBitsLe ptCap T? ∧
+        pqPub.length ≤ pqCap ∧ optBytesLen adPub? ≤ adCap)
+      (liftReE C K Dh encPt encT decT lam I hw0 (aeadDecExpr ℓ Pt C Dh encPt encT lam))
+      (fun _ _ => True)
+      (bBvEq + bLit8 + bApp0 + bParse + bU32Lit + bDerive + bU64Le + bAppTag +
+        bU8Eq + bU8Lit + bPkEq + max (bPkLit + bPkOf) bPtEnc +
+        2 * bU32Eq + bU32OfNat + bJoint) :=
+  (aeadDecExpr_core hw (PtPre := fun p => (BitCodec.encode p).length ≤ ptCap)
+    (IdxPre := fun _ => True) hℓ hWLenFit hIoApp hIoParse hIoPqEq hIoAdEq
+    hBvEq hLit8 hApp0 hParse hU32Lit hDerive hU64Le hAppTag hPkLit hPkOf hPtEnc
+    hU8Lit hU8Eq hPkEq hU32Eq (fun i hi _ => hU32OfNat (i - 1) hi) hJoint).conseq
+    (fun ρ h => ⟨h.1, trivial,
+      by have h1 := h.2.1; revert h1; cases (envHd ρ).2.1.1.2.2 <;> exact id, h.2.2.1, h.2.2.2⟩)
+    (fun _ _ _ h => h) le_rfl
+
+/-- Parametric core **`fsRecvExpr B0 B`** certificate (arbitrary `PtPre` & `IdxPre`), outputting
+exact skipped-key index provenance (`p ∈ sk ∨ p.1 < idx`) and index monotonicity (`i' ≤ idx`)
+so `Fig8CkaFsRecvLift`, `OuterDFPrngOpsRecv`, and `RedFSAuthFsRecvLift` share a single proof. -/
+theorem fsRecvExpr_core (hw : 64 ≤ w) (B0 B : ℕ) (hB : Fits w B)
+    {PtPre : Pt → Prop} {IdxPre : ℕ → Prop} {wLen : ℕ}
+    (hℓ : Fits w (8 * ℓ))
+    (hWLenFit : Fits w (9 * (wLen + 8) + 1))
+    (hIoApp : Fits w (opFitsK * w * (2 * ((wLen + 8 + 31) / 32 + 1) + 8)))
+    (hIoParse : Fits w (opFitsK * w * (4 * ((wLen + 8 + 31) / 32 + 1) + 20)))
+    (hIoBytesEq : Fits w (opFitsK * w * (1 + ((wLen + 8 + 31) / 32 + 1) +
+      ((wLen + 8 + 31) / 32 + 1) + 1 + 1)))
+    {bLitC bLitM bHmac bBvEq bLit8 bApp0 bParse bU32Lit bDerive bU64Le bAppTag
+      bPkLit bPkOf bPtEnc bU8Lit bU8Eq bPkEq bU32Eq bU32OfNat bJoint : ℕ}
+    (hLitC : Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesLit 1 [chainKeySeed])) () ≤ bLitC)
+    (hLitM : Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesLit 1 [messageKeySeed])) () ≤ bLitM)
+    (hHmac : ∀ (k : BitVec 256) (s : List (BitVec 8)), s.length = 1 →
+      Wd.q (symTag C K Dh encPt encT decT lam I (.hmacSha256Op 1)) (k, s) ≤ bHmac)
+    (hBvEq : ∀ p, Wd.f (pureOpSite C K Dh encPt encT decT lam .bv256Eq) p ≤ bBvEq)
+    (hLit8 : Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesLit 8 (List.replicate 8 0#8))) () ≤ bLit8)
+    (hApp0 : ∀ ser : List (BitVec 8), ser.length ≤ wLen →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam .bytesAppend8)
+        (ser, List.replicate 8 0#8) ≤ bApp0)
+    (hParse : ∀ ser : List (BitVec 8), ser.length ≤ wLen →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam .signalMsgParse)
+        (ser ++ List.replicate 8 0#8) ≤ bParse)
+    (hU32Lit : Wd.f (pureOpSite C K Dh encPt encT decT lam (.u32Lit 0#32)) () ≤ bU32Lit)
+    (hDerive : ∀ x, Wd.q (symTag C K Dh encPt encT decT lam I .deriveMsgKeys) x ≤ bDerive)
+    (hU64Le : ∀ tag, Wd.f (pureOpSite C K Dh encPt encT decT lam .u64LeBytes) tag ≤ bU64Le)
+    (hAppTag : ∀ (ser : List (BitVec 8)) (tag : BitVec 64), ser.length ≤ wLen →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam .bytesAppend8)
+        (ser, toLEBytes 8 tag) ≤ bAppTag)
+    (hPkLit : Wd.f (pureOpSite C K Dh encPt encT decT lam (.pbytesLit 32 (vecU8 dummyKey.bytes))) () ≤ bPkLit)
+    (hPkOf : Wd.f (pureOpSite C K Dh encPt encT decT lam .pkOfPbytes) (vecU8 dummyKey.bytes) ≤ bPkOf)
+    (hPtEnc : ∀ p : Pt, PtPre p → Wd.q (ptEncTag C K Dh encPt encT decT lam I) p ≤ bPtEnc)
+    (hU8Lit : Wd.f (pureOpSite C K Dh encPt encT decT lam (.u8Lit currentVersion)) () ≤ bU8Lit)
+    (hU8Eq : ∀ p, Wd.f (pureOpSite C K Dh encPt encT decT lam .u8Eq) p ≤ bU8Eq)
+    (hPkEq : ∀ p, Wd.f (pureOpSite C K Dh encPt encT decT lam .pkEq) p ≤ bPkEq)
+    (hU32Eq : ∀ p, Wd.f (pureOpSite C K Dh encPt encT decT lam .u32Eq) p ≤ bU32Eq)
+    (hU32OfNat : ∀ i : ℕ, Fits w (i - 1) → IdxPre i →
+      Wd.f (pureOpSite C K Dh encPt encT decT lam .u32OfNat) (i - 1) ≤ bU32OfNat)
+    (hJoint : ∀ (ser : List (BitVec 8)) (tag : BitVec 64)
+        (ct pqP : List (BitVec 8)) (adP? : Option (List (BitVec 8)))
+        (pqPub : List (BitVec 8)) (adPub? : Option (List (BitVec 8)))
+        (idS idR : IdentityKey) (macKey encKey : BitVec 256) (iv : BitVec 128),
+        ser.length ≤ wLen →
+        ct.length + pqP.length + optBytesLen adP? ≤ ser.length + 8 →
+        pqPub.length ≤ wLen + 8 → optBytesLen adPub? ≤ wLen + 8 →
+        Wd.q (symTag C K Dh encPt encT decT lam I .signalMsgVerifyMac)
+            (ser ++ toLEBytes 8 tag, (adP?, (idS, (idR, macKey)))) +
+          Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesEq 32 32)) (pqP, pqPub) +
+          (Option.elim adP? 0 fun a => Option.elim adPub? 0 fun b =>
+            Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesEq 32 32)) (a, b)) +
+          Wd.q (symTag C K Dh encPt encT decT lam I .aes256CbcDec) (encKey, (iv, ct)) ≤ bJoint) :
+    SessOK w (aEnc ℓ Pt) A Wd
+      (fun ρ : Env [.prod fsRecvStT (.prod fig8HdrT lctT), .prod IdKey IdKey] =>
+        let (rs, hdr, (idx, wsc)) := envHd ρ
+        Fits w (rs.2.1 + maxForwardJumps + 1) ∧ Fits w (B0 + maxForwardJumps) ∧
+        wsc.1.1.length ≤ wLen ∧ IdxPre idx ∧ optPtPred PtPre hdr.2)
+      (liftReE C K Dh encPt encT decT lam I hw0 (fsRecvExpr ℓ Pt C Dh encPt encT lam B0 B))
+      (fun ρ res => ∀ rs' i' pub m, res = some (rs', (i', (pub, m))) →
+        rs'.2.1 ≤ max (envHd ρ).1.2.1 (envHd ρ).2.2.1 ∧
+        (∀ p ∈ rs'.2.2, p ∈ (envHd ρ).1.2.2 ∨ p.1 < (envHd ρ).2.2.1) ∧
+        rs'.2.1 ≤ (envHd ρ).1.2.1 + maxForwardJumps + 1 ∧
+        rs'.2.2.length ≤ min B0 (envHd ρ).1.2.2.length + maxForwardJumps ∧
+        i' ≤ B ∧ i' ≤ (envHd ρ).2.2.1 ∧
+        pub.2.1.length + optBytesLen pub.2.2.2 ≤ (envHd ρ).2.2.2.1.1.length + 8)
+      ((bLit8 + bApp0 + bParse) +
+        (maxForwardJumps + 1) * (bLitC + bLitM + 2 * bHmac) +
+        (bBvEq + bLit8 + bApp0 + bParse + bU32Lit + bDerive + bU64Le + bAppTag +
+          bU8Eq + bU8Lit + bPkEq + max (bPkLit + bPkOf) bPtEnc +
+          2 * bU32Eq + bU32OfNat + bJoint)) := by
+  dsimp only [fsRecvExpr]
+  let inT : Ty (atomicSig ℓ Pt) := .prod fsRecvStT (.prod fig8HdrT lctT)
+  let P0 : Env [inT, .prod IdKey IdKey] → Prop := fun ρ =>
+    let (rs, hdr, (idx, wsc)) := envHd ρ
+    Fits w (rs.2.1 + maxForwardJumps + 1) ∧ Fits w (B0 + maxForwardJumps) ∧
+    wsc.1.1.length ≤ wLen ∧ IdxPre idx ∧ optPtPred PtPre hdr.2
+  have hwsc : SessOK w (aEnc ℓ Pt) A Wd P0
+      (liftReE C K Dh encPt encT decT lam I hw0 (.snd (.snd (.snd (.var .zero)))))
+      (fun ρ x => x = (envHd ρ).2.2.2 ∧ x.1.1.length ≤ wLen) 0 :=
+    liftReE_of_qFree _ rfl (fun _ _ _ => trivial)
+      (fun ρ hP _ => by rcases ρ with _ | ⟨⟨rs, hdr, i, wsc⟩, _⟩; exact ⟨rfl, hP.2.2.1⟩)
+      (fun _ _ _ => le_rfl)
+  have hlpub := lPubOfExpr_sessOK (I := I) (A := A) (Wd := Wd) hw
+    hWLenFit hIoApp hIoParse (.snd (.snd (.snd (.var .zero))))
+    (fun ρ => (envHd ρ).2.2.2) hwsc hLit8 hApp0 hParse
+  let P1 : Env (lpubT :: [inT, .prod IdKey IdKey]) → Prop := fun ρ' =>
+    P0 (envTl ρ') ∧
+    (envHd ρ').2.1.length + optBytesLen (envHd ρ').2.2.2 ≤ (envHd (envTl ρ')).2.2.2.1.1.length + 8 ∧
+    (envHd ρ').2.1.length + optBytesLen (envHd ρ').2.2.2 ≤ wLen + 8
+  have hfound : SessOK w (aEnc ℓ Pt) A Wd P1
+      (liftReE C K Dh encPt encT decT lam I hw0
+        (.findB B0 (.snd (.snd (.fst (.var (.succ .zero)))))
+          (.eqN (.fst (.var .zero)) (.fst (.snd (.snd (.var (.succ (.succ .zero)))))))))
+      (fun _ _ => True) 0 :=
+    liftReE_of_qFree _ rfl
+      (fun _ hP _ => ⟨lt_of_le_of_lt (Nat.le_add_right B0 maxForwardJumps) hP.1.2.1,
+        trivial, fun _ _ => ⟨trivial, trivial⟩⟩)
+      (fun _ _ _ => trivial)
+      (fun _ _ _ => by
+        dsimp only [Computational.Proofs.ReductionDsl.CostAlg.Work.exprWork,
+          Computational.Proofs.ReductionDsl.CostAlg.Work.loopX]
+        simp [List.map_const'])
+  let postKey : Env (lpubT :: [inT, .prod IdKey IdKey]) →
+      Option (BitVec 256 × (fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote) → Prop :=
+    fun ρ' res => ∀ mk rs', res = some (mk, rs') →
+      rs'.2.1 ≤ max (envHd (envTl ρ')).1.2.1 (envHd (envTl ρ')).2.2.1 ∧
+      (∀ p ∈ rs'.2.2, p ∈ (envHd (envTl ρ')).1.2.2 ∨ p.1 < (envHd (envTl ρ')).2.2.1) ∧
+      rs'.2.1 ≤ (envHd (envTl ρ')).1.2.1 + maxForwardJumps + 1 ∧
+      rs'.2.2.length ≤ min B0 (envHd (envTl ρ')).1.2.2.length + maxForwardJumps
+  have hsomeFound : SessOK w (aEnc ℓ Pt) A Wd
+      (fun ρ'' : Env (.prod .nat BV256 :: lpubT :: [inT, .prod IdKey IdKey]) =>
+        P1 (envTl ρ'') ∧ True)
+      (liftReE C K Dh encPt encT decT lam I hw0
+        (.some (.pair (.snd (.var .zero))
+          (.pair (.fst (.fst (.var (.succ (.succ .zero)))))
+            (.pair (.fst (.snd (.fst (.var (.succ (.succ .zero))))))
+              (.foldrB B0 (.snd (.snd (.fst (.var (.succ (.succ .zero)))))) .nil
+                (.ite (.eqN (.fst (.var .zero))
+                    (.fst (.snd (.snd (.var (.succ (.succ (.succ (.succ .zero)))))))))
+                  (.var (.succ .zero))
+                  (.cons (.var .zero) (.var (.succ .zero))))))))))
+      (fun ρ'' res => postKey (envTl ρ'') res) 0 := by
+    let P2s : Env (.prod .nat BV256 :: lpubT :: [inT, .prod IdKey IdKey]) → Prop :=
+      fun ρ'' => P1 (envTl ρ'') ∧ True
+    have hfilt : SessOK w (aEnc ℓ Pt) A Wd P2s
+        (liftReE C K Dh encPt encT decT lam I hw0
+          (.foldrB B0 (.snd (.snd (.fst (.var (.succ (.succ .zero)))))) .nil
+            (.ite (.eqN (.fst (.var .zero))
+                (.fst (.snd (.snd (.var (.succ (.succ (.succ (.succ .zero)))))))))
+              (.var (.succ .zero))
+              (.cons (.var .zero) (.var (.succ .zero))))))
+        (fun ρ'' (ys : List (ℕ × BitVec 256)) =>
+          ys.length ≤ min B0 (envHd (envTl (envTl ρ''))).1.2.2.length ∧
+          ∀ p ∈ ys, p ∈ (envHd (envTl (envTl ρ''))).1.2.2) 0 := by
+      have hfl : ∀ (k : ℕ) (xs : List (ℕ × BitVec 256)),
+          let ys := xs.foldr (fun (e : ℕ × BitVec 256) (acc : List (ℕ × BitVec 256)) =>
+            if decide (e.1 = k) = true then acc else e :: acc) []
+          ys.length ≤ xs.length ∧ ∀ p ∈ ys, p ∈ xs := by
+        intro k xs; induction xs with
+        | nil => exact ⟨le_rfl, fun _ h => h⟩
+        | cons x xs ih =>
+            dsimp only [List.foldr_cons]
+            by_cases h : x.1 = k
+            · have ht : decide (x.1 = k) = true := decide_eq_true h
+              rw [ht]; simp only [↓reduceIte, List.length_cons]
+              exact ⟨le_trans ih.1 (Nat.le_succ _), fun p hp => List.mem_cons_of_mem x (ih.2 p hp)⟩
+            · have hf : decide (x.1 = k) = false := decide_eq_false h
+              rw [hf]; simp only [Bool.false_eq_true, ↓reduceIte, List.length_cons]
+              refine ⟨Nat.add_le_add_right ih.1 1, fun p hp => ?_⟩
+              rcases List.mem_cons.mp hp with rfl | hp
+              · exact List.mem_cons_self
+              · exact List.mem_cons_of_mem x (ih.2 p hp)
+      refine liftReE_of_qFree _ rfl ?_ ?_ ?_
+      · intro ρ'' hP _
+        have hB0MFJ : Fits w (B0 + maxForwardJumps) := hP.1.1.2.1
+        have hB0 : Fits w B0 := lt_of_le_of_lt (Nat.le_add_right B0 maxForwardJumps) hB0MFJ
+        have hB01 : Fits w (B0 + 1) :=
+          lt_of_le_of_lt (by unfold maxForwardJumps; omega) hB0MFJ
+        rcases ρ'' with _ | ⟨_, _ | ⟨_, _ | ⟨⟨⟨_, _, sk⟩, _, idx, _⟩, _⟩⟩⟩
+        refine ⟨hB0, trivial, trivial, fun j x _ => ?_⟩
+        refine ⟨⟨trivial, trivial⟩, ?_⟩
+        by_cases h : x.1 = idx
+        · change (if decide (x.1 = idx) = true then True else _)
+          simp [h]
+        · change (if decide (x.1 = idx) = true then True else True ∧ True ∧ Fits w (_ + 1))
+          simp only [decide_eq_true_eq, h, ↓reduceIte]
+          have hsub : ((sk.take B0).drop (j + 1)).length ≤ B0 := by
+            rw [List.length_drop, List.length_take]; omega
+          have hlen := (hfl idx ((sk.take B0).drop (j + 1))).1
+          have hfit : Fits w ((((sk.take B0).drop (j + 1)).foldr (fun e acc =>
+              if decide (e.1 = idx) = true then acc else e :: acc) []).length + 1) :=
+            lt_of_le_of_lt (Nat.add_le_add_right (le_trans hlen hsub) 1) hB01
+          exact ⟨trivial, trivial, hfit⟩
+      · intro ρ'' _ _
+        rcases ρ'' with _ | ⟨_, _ | ⟨_, _ | ⟨⟨⟨_, _, sk⟩, _, idx, _⟩, _⟩⟩⟩
+        have h1 := hfl idx (sk.take B0)
+        refine ⟨?_, fun p hp => List.mem_of_mem_take (h1.2 p hp)⟩
+        change ((sk.take B0).foldr (fun e acc => if decide (e.1 = idx) = true then acc else e :: acc) []).length ≤
+          min B0 sk.length
+        have hl := h1.1; rw [List.length_take] at hl; exact hl
+      · intro ρ'' _ _
+        rcases ρ'' with _ | ⟨_, _ | ⟨_, _ | ⟨⟨⟨_, _, sk⟩, _, idx, _⟩, _⟩⟩⟩
+        simp only [Computational.Proofs.ReductionDsl.CostAlg.Work.exprWork, Expr.eval, Env.get,
+          Nat.zero_add, Nat.add_zero]
+        have hz0 : ∀ (l acc : List (ℕ × BitVec 256)),
+            Computational.Proofs.ReductionDsl.CostAlg.Work.foldrX
+              (fun (e : ℕ × BitVec 256) (a : List (ℕ × BitVec 256)) =>
+                if decide (e.1 = idx) = true then a else e :: a)
+              (fun _ _ => max (0 : ℕ) 0) l acc = 0 := by
+          intro l; induction l with
+          | nil => intro _; rfl
+          | cons e es ih =>
+              intro _
+              simp only [Computational.Proofs.ReductionDsl.CostAlg.Work.foldrX, ih]
+              rfl
+        exact le_of_eq (hz0 (sk.take B0) [])
+    have hlastE : SessOK w (aEnc ℓ Pt) A Wd P2s
+        (liftReE C K Dh encPt encT decT lam I hw0 (.fst (.snd (.fst (.var (.succ (.succ .zero)))))))
+        (fun ρ'' l => l = (envHd (envTl (envTl ρ''))).1.2.1) 0 :=
+      liftReE_of_qFree _ rfl (fun _ _ _ => trivial)
+        (fun ρ'' _ _ => by rcases ρ'' with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩; rfl) (fun _ _ _ => le_rfl)
+    exact (liftReE_some (liftReE_pair
+      (liftReE_snd (liftReE_var (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0) P2s .zero))
+      (liftReE_pair
+        (liftReE_fst (liftReE_fst (liftReE_var (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0) P2s (.succ (.succ .zero)))))
+        (liftReE_pair hlastE hfilt)))).conseq (fun _ h => h)
+      (fun ρ'' res _ hres mk rs' hEq => by
+        rcases ρ'' with _ | ⟨_, _ | ⟨_, _ | ⟨⟨⟨ck, last, sk⟩, _, idx, _⟩, _⟩⟩⟩
+        obtain ⟨x, hx, hsome⟩ := hres
+        have h1 : x = (mk, rs') := Option.some.inj (hsome.symm.trans hEq)
+        subst h1
+        have hlast : rs'.2.1 = last := hx.2.2.1
+        have hskLe : rs'.2.2.length ≤ min B0 sk.length := hx.2.2.2.1
+        have hskMem : ∀ p ∈ rs'.2.2, p ∈ sk := hx.2.2.2.2
+        exact ⟨le_trans (le_of_eq hlast) (Nat.le_max_left last idx),
+          fun p hp => Or.inl (hskMem p hp),
+          le_trans (le_of_eq hlast)
+            (le_trans (Nat.le_add_right _ maxForwardJumps) (Nat.le_succ _)),
+          le_trans hskLe (Nat.le_add_right _ _)⟩)
+      (by omega)
+  have hMFJ : Fits w maxForwardJumps :=
+    lt_of_lt_of_le (by norm_num [maxForwardJumps] : maxForwardJumps < 2 ^ 64)
+      (Nat.pow_le_pow_right (by omega) hw)
+  let P1c : Env (lpubT :: [inT, .prod IdKey IdKey]) → Prop := fun ρ' =>
+    P1 ρ' ∧
+    (envHd (envTl ρ')).1.2.1 < (envHd (envTl ρ')).2.2.1 ∧
+    ¬ (maxForwardJumps < (envHd (envTl ρ')).2.2.1 - (envHd (envTl ρ')).1.2.1 - 1)
+  have hcond1 : SessOK w (aEnc ℓ Pt) A Wd (fun ρ' => P1 ρ' ∧ True)
+      (liftReE C K Dh encPt encT decT lam I hw0
+        (.and (.lt (.fst (.snd (.fst (.var (.succ .zero))))) (.fst (.snd (.snd (.var (.succ .zero))))))
+          (.not (.lt (.nat maxForwardJumps)
+            (.sub (.sub (.fst (.snd (.snd (.var (.succ .zero))))) (.fst (.snd (.fst (.var (.succ .zero)))))) (.nat 1))))))
+      (fun ρ' b => b = true →
+        (envHd (envTl ρ')).1.2.1 < (envHd (envTl ρ')).2.2.1 ∧
+        ¬ (maxForwardJumps < (envHd (envTl ρ')).2.2.1 - (envHd (envTl ρ')).1.2.1 - 1)) 0 :=
+    liftReE_of_qFree _ rfl
+      (fun _ _ _ => ⟨⟨trivial, trivial⟩, hMFJ, ⟨⟨trivial, trivial⟩,
+        lt_of_lt_of_le (by norm_num : 1 < 2 ^ 64) (Nat.pow_le_pow_right (by omega) hw)⟩⟩)
+      (fun ρ' _ _ hb => by
+        rcases ρ' with _ | ⟨_, _ | ⟨⟨⟨_, last, _⟩, _, idx, _⟩, _⟩⟩
+        change (decide (last < idx) && !decide (maxForwardJumps < idx - last - 1)) = true at hb
+        simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, decide_eq_false_iff_not] at hb
+        exact hb)
+      (fun _ _ _ => le_rfl)
+  have hskipFold : SessOK w (aEnc ℓ Pt) A Wd P1c
+      (liftReE C K Dh encPt encT decT lam I hw0
+        (.foldrB maxForwardJumps
+          (.take (.sub (.sub (.fst (.snd (.snd (.var (.succ .zero))))) (.fst (.snd (.fst (.var (.succ .zero)))))) (.nat 1))
+            (unitsPowExpr ℓ Pt C Dh encPt encT lam 15))
+          (.pair (.fst (.fst (.var (.succ .zero))))
+            (.pair (.fst (.snd (.fst (.var (.succ .zero)))))
+              (.take (.nat B0) (.snd (.snd (.fst (.var (.succ .zero))))))))
+          (.letE (chainGenExpr ℓ Pt C Dh encPt encT lam (.fst (.var (.succ .zero))))
+            (.pair (.fst (.var .zero))
+              (.pair (.add (.fst (.snd (.var (.succ (.succ .zero))))) (.nat 1))
+                (.cons (.pair (.add (.fst (.snd (.var (.succ (.succ .zero))))) (.nat 1)) (.snd (.var .zero)))
+                  (.snd (.snd (.var (.succ (.succ .zero)))))))))))
+      (fun ρ' st =>
+        st.2.2.length ≤ min B0 (envHd (envTl ρ')).1.2.2.length + maxForwardJumps ∧
+        ∀ p ∈ st.2.2, p ∈ (envHd (envTl ρ')).1.2.2 ∨ p.1 < (envHd (envTl ρ')).2.2.1)
+      (maxForwardJumps * (bLitC + bLitM + 2 * bHmac)) := by
+    let Inv : Env (lpubT :: [inT, .prod IdKey IdKey]) → ℕ → (fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote → Prop :=
+      fun ρ' j st => st.2.1 = (envHd (envTl ρ')).1.2.1 + j ∧
+        st.2.2.length ≤ min B0 (envHd (envTl ρ')).1.2.2.length + j ∧
+        ∀ p ∈ st.2.2, p ∈ (envHd (envTl ρ')).1.2.2 ∨ p.1 ≤ (envHd (envTl ρ')).1.2.1 + j
+    have hunits := unitsPowExpr_sessOK (I := I) (A := A) (Wd := Wd) (P := P1c) 15
+      (lt_of_lt_of_le (by norm_num : 2 ^ 15 < 2 ^ 64) (Nat.pow_le_pow_right (by omega) hw))
+    have hl : SessOK w (aEnc ℓ Pt) A Wd P1c
+        (liftReE C K Dh encPt encT decT lam I hw0
+          (.take (.sub (.sub (.fst (.snd (.snd (.var (.succ .zero))))) (.fst (.snd (.fst (.var (.succ .zero)))))) (.nat 1))
+            (unitsPowExpr ℓ Pt C Dh encPt encT lam 15)))
+        (fun ρ' xs =>
+          min maxForwardJumps xs.length ≤ (envHd (envTl ρ')).2.2.1 - (envHd (envTl ρ')).1.2.1 - 1 ∧
+          ∀ x ∈ xs.take maxForwardJumps, True) 0 := by
+      have hlen : SessOK w (aEnc ℓ Pt) A Wd P1c
+          (liftReE C K Dh encPt encT decT lam I hw0
+            (.sub (.sub (.fst (.snd (.snd (.var (.succ .zero))))) (.fst (.snd (.fst (.var (.succ .zero)))))) (.nat 1)))
+          (fun ρ' n => n = (envHd (envTl ρ')).2.2.1 - (envHd (envTl ρ')).1.2.1 - 1) 0 :=
+        liftReE_of_qFree _ rfl
+          (fun _ _ _ => ⟨⟨trivial, trivial⟩, lt_of_lt_of_le (by norm_num : 1 < 2 ^ 64)
+            (Nat.pow_le_pow_right (by omega) hw)⟩)
+          (fun ρ' _ _ => by rcases ρ' with _ | ⟨_, _ | ⟨_, _⟩⟩; rfl) (fun _ _ _ => le_rfl)
+      exact (liftReE_take hlen hunits).conseq (fun _ h => h)
+        (fun ρ' xs _ ⟨n, l, hn, _, hxs⟩ => ⟨by
+          rw [hxs, hn, List.length_take]
+          exact le_trans (Nat.min_le_right _ _) (Nat.min_le_left _ _),
+          fun _ _ => trivial⟩) (by omega)
+    have hz : SessOK w (aEnc ℓ Pt) A Wd P1c
+        (liftReE C K Dh encPt encT decT lam I hw0
+          (.pair (.fst (.fst (.var (.succ .zero))))
+            (.pair (.fst (.snd (.fst (.var (.succ .zero)))))
+              (.take (.nat B0) (.snd (.snd (.fst (.var (.succ .zero)))))))))
+        (fun ρ' st => Inv ρ' 0 st) 0 :=
+      liftReE_of_qFree _ rfl
+        (fun _ hP _ => ⟨trivial, trivial,
+          lt_of_le_of_lt (Nat.le_add_right B0 maxForwardJumps) hP.1.1.2.1, trivial⟩)
+        (fun ρ' _ _ => by
+          rcases ρ' with _ | ⟨_, _ | ⟨⟨⟨_, last, sk⟩, _⟩, _⟩⟩
+          refine ⟨rfl, ?_, fun p hp => Or.inl (List.mem_of_mem_take hp)⟩
+          change (sk.take B0).length ≤ min B0 sk.length + 0
+          rw [List.length_take]; exact le_rfl)
+        (fun _ _ _ => le_rfl)
+    have hstep : ∀ j < maxForwardJumps, SessOK w (aEnc ℓ Pt) A Wd
+        (fun ρ4 : Env (.unit :: fsRecvStT :: lpubT :: [inT, .prod IdKey IdKey]) =>
+          P1c (envTl (envTl ρ4)) ∧ True ∧ Inv (envTl (envTl ρ4)) j (envHd (envTl ρ4)))
+        (liftReE C K Dh encPt encT decT lam I hw0
+          (.letE (chainGenExpr ℓ Pt C Dh encPt encT lam (.fst (.var (.succ .zero))))
+            (.pair (.fst (.var .zero))
+              (.pair (.add (.fst (.snd (.var (.succ (.succ .zero))))) (.nat 1))
+                (.cons (.pair (.add (.fst (.snd (.var (.succ (.succ .zero))))) (.nat 1)) (.snd (.var .zero)))
+                  (.snd (.snd (.var (.succ (.succ .zero))))))))))
+        (fun ρ4 y => Inv (envTl (envTl ρ4)) (j + 1) y)
+        (bLitC + bLitM + 2 * bHmac) := by
+      intro j hj
+      let Ps : Env (.unit :: fsRecvStT :: lpubT :: [inT, .prod IdKey IdKey]) → Prop :=
+        fun ρ4 => P1c (envTl (envTl ρ4)) ∧ True ∧ Inv (envTl (envTl ρ4)) j (envHd (envTl ρ4))
+      have hcg := chainGenExpr_sessOK hw (.fst (.var (.succ .zero)))
+        ((liftReE_fst (liftReE_var (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0) Ps
+          (.succ .zero))).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
+        hLitC hLitM hHmac
+      have hbody : SessOK w (aEnc ℓ Pt) A Wd
+          (fun ρ5 : Env (.prod BV256 BV256 :: .unit :: fsRecvStT :: lpubT :: [inT, .prod IdKey IdKey]) =>
+            Ps (envTl ρ5) ∧ True)
+          (liftReE C K Dh encPt encT decT lam I hw0
+            (.pair (.fst (.var .zero))
+              (.pair (.add (.fst (.snd (.var (.succ (.succ .zero))))) (.nat 1))
+                (.cons (.pair (.add (.fst (.snd (.var (.succ (.succ .zero))))) (.nat 1)) (.snd (.var .zero)))
+                  (.snd (.snd (.var (.succ (.succ .zero)))))))))
+          (fun ρ5 y => Inv (envTl (envTl (envTl ρ5))) (j + 1) y) 0 := by
+        refine liftReE_of_qFree _ rfl ?_ ?_ (fun _ _ _ => le_rfl)
+        · intro ρ5 hP _
+          rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, stLast, stSk⟩, _ | ⟨_, _ | ⟨⟨⟨_, last, sk⟩, _⟩, _⟩⟩⟩⟩⟩
+          have h1Fit : Fits w 1 := lt_of_lt_of_le (by norm_num : 1 < 2 ^ 64)
+            (Nat.pow_le_pow_right (by omega) hw)
+          have hlastEq : stLast = last + j := hP.1.2.2.1
+          have hskLe : stSk.length ≤ min B0 sk.length + j := hP.1.2.2.2.1
+          have hlastFit : Fits w (stLast + 1) :=
+            lt_of_le_of_lt (show stLast + 1 ≤ last + maxForwardJumps + 1 by
+              have : j + 1 ≤ maxForwardJumps := hj
+              rw [hlastEq]; exact Nat.add_le_add_left (Nat.le_succ_of_le this) last) hP.1.1.1.1.1
+          have hlenFit : Fits w (stSk.length + 1) :=
+            lt_of_le_of_lt (show stSk.length + 1 ≤ B0 + maxForwardJumps by
+              have hmin : min B0 sk.length ≤ B0 := Nat.min_le_left B0 sk.length
+              have h1 : stSk.length + 1 ≤ (min B0 sk.length + j) + 1 := Nat.add_le_add_right hskLe 1
+              rw [Nat.add_assoc] at h1
+              exact le_trans h1 (Nat.add_le_add hmin hj)) hP.1.1.1.1.2.1
+          exact ⟨trivial, ⟨trivial, h1Fit, hlastFit⟩, ⟨⟨trivial, h1Fit, hlastFit⟩, trivial⟩,
+            trivial, hlenFit⟩
+        · intro ρ5 hP _
+          rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, stLast, stSk⟩, _ | ⟨_, _ | ⟨⟨⟨_, last, sk⟩, _⟩, _⟩⟩⟩⟩⟩
+          have h1 : stLast = last + j := hP.1.2.2.1
+          have h2 : stSk.length ≤ min B0 sk.length + j := hP.1.2.2.2.1
+          have h3 : ∀ p ∈ stSk, p ∈ sk ∨ p.1 ≤ last + j := hP.1.2.2.2.2
+          refine ⟨by show stLast + 1 = last + (j + 1); rw [h1, Nat.add_assoc],
+            by show stSk.length + 1 ≤ min B0 sk.length + (j + 1)
+               exact Nat.add_le_add_right h2 1,
+            fun p hp => ?_⟩
+          rcases List.mem_cons.mp hp with rfl | hp
+          · exact Or.inr (by show stLast + 1 ≤ last + (j + 1); rw [h1, Nat.add_assoc])
+          · rcases h3 p hp with hm | hb
+            · exact Or.inl hm
+            · exact Or.inr (le_trans hb (Nat.add_le_add_left (Nat.le_succ j) last))
+      exact (liftReE_letE (Qb := fun ρ4 y => Inv (envTl (envTl ρ4)) (j + 1) y) hcg hbody).conseq
+        (fun _ h => h) (fun _ _ _ h => h) (by omega)
+    have hnq : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam)
+        (liftReX C K Dh encPt encT decT lam
+          ((.foldrB maxForwardJumps
+            (.take (.sub (.sub (.fst (.snd (.snd (.var (.succ .zero))))) (.fst (.snd (.fst (.var (.succ .zero)))))) (.nat 1))
+              (unitsPowExpr ℓ Pt C Dh encPt encT lam 15))
+            (.pair (.fst (.fst (.var (.succ .zero))))
+              (.pair (.fst (.snd (.fst (.var (.succ .zero)))))
+                (.take (.nat B0) (.snd (.snd (.fst (.var (.succ .zero))))))))
+            (.letE (chainGenExpr ℓ Pt C Dh encPt encT lam (.fst (.var (.succ .zero))))
+              (.pair (.fst (.var .zero))
+                (.pair (.add (.fst (.snd (.var (.succ (.succ .zero))))) (.nat 1))
+                  (.cons (.pair (.add (.fst (.snd (.var (.succ (.succ .zero))))) (.nat 1)) (.snd (.var .zero)))
+                    (.snd (.snd (.var (.succ (.succ .zero)))))))))) :
+            Expr _ (lpubT :: [inT, .prod IdKey IdKey]) fsRecvStT)) = false := by
+      have hcgQ : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam)
+          (liftReX C K Dh encPt encT decT lam
+            ((chainGenExpr ℓ Pt C Dh encPt encT lam (.fst (.var (.succ .zero)))) :
+              Expr _ (.unit :: fsRecvStT :: lpubT :: [inT, .prod IdKey IdKey]) (.prod BV256 BV256))) = false := rfl
+      change (_ && _ && (qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) _ && _)) = false
+      rw [hcgQ, Bool.false_and, Bool.and_false]
+    exact (liftReE_foldrB_notQFree_len (hw0 := hw0) maxForwardJumps
+      (lenCap := fun (ρ' : Env (lpubT :: [inT, .prod IdKey IdKey])) =>
+        (envHd (envTl ρ')).2.2.1 - (envHd (envTl ρ')).1.2.1 - 1)
+      (ElemOK := fun _ _ => True) (Inv := Inv) hnq
+      hMFJ
+      (fun j hj => lt_of_le_of_lt hj hMFJ) hl hz hstep).conseq
+      (fun _ h => h)
+      (fun ρ' st hP ⟨n, hnMFJ, hnCap, hInv⟩ => by
+        refine ⟨le_trans hInv.2.1 (Nat.add_le_add_left hnMFJ _), fun p hp => ?_⟩
+        rcases hInv.2.2 p hp with hm | hle
+        · exact Or.inl hm
+        · have hlt : (envHd (envTl ρ')).1.2.1 < (envHd (envTl ρ')).2.2.1 := hP.2.1
+          have hsub : (envHd (envTl ρ')).2.2.1 - (envHd (envTl ρ')).1.2.1 ≥ 1 := Nat.sub_pos_of_lt hlt
+          have hstep : (envHd (envTl ρ')).1.2.1 + n < (envHd (envTl ρ')).2.2.1 :=
+            lt_of_le_of_lt (Nat.add_le_add_left hnCap _)
+              (lt_of_lt_of_eq (Nat.add_lt_add_left (Nat.sub_lt hsub Nat.zero_lt_one) _)
+                (Nat.add_sub_cancel' (le_of_lt hlt)))
+          exact Or.inr (lt_of_le_of_lt hle hstep))
+      (by omega)
+  have hnoneFound : SessOK w (aEnc ℓ Pt) A Wd (fun ρ' => P1 ρ' ∧ True)
+      (liftReE C K Dh encPt encT decT lam I hw0
+        (.ite
+          (.and (.lt (.fst (.snd (.fst (.var (.succ .zero))))) (.fst (.snd (.snd (.var (.succ .zero))))))
+            (.not (.lt (.nat maxForwardJumps)
+              (.sub (.sub (.fst (.snd (.snd (.var (.succ .zero))))) (.fst (.snd (.fst (.var (.succ .zero)))))) (.nat 1)))))
+          (.letE
+            (.foldrB maxForwardJumps
+              (.take (.sub (.sub (.fst (.snd (.snd (.var (.succ .zero))))) (.fst (.snd (.fst (.var (.succ .zero)))))) (.nat 1))
+                (unitsPowExpr ℓ Pt C Dh encPt encT lam 15))
+              (.pair (.fst (.fst (.var (.succ .zero))))
+                (.pair (.fst (.snd (.fst (.var (.succ .zero)))))
+                  (.take (.nat B0) (.snd (.snd (.fst (.var (.succ .zero))))))))
+              (.letE (chainGenExpr ℓ Pt C Dh encPt encT lam (.fst (.var (.succ .zero))))
+                (.pair (.fst (.var .zero))
+                  (.pair (.add (.fst (.snd (.var (.succ (.succ .zero))))) (.nat 1))
+                    (.cons (.pair (.add (.fst (.snd (.var (.succ (.succ .zero))))) (.nat 1)) (.snd (.var .zero)))
+                      (.snd (.snd (.var (.succ (.succ .zero))))))))))
+            (.letE (chainGenExpr ℓ Pt C Dh encPt encT lam (.fst (.var .zero)))
+              (.some (.pair (.snd (.var .zero))
+                (.pair (.fst (.var .zero))
+                  (.pair (.fst (.snd (.snd (.var (.succ (.succ (.succ .zero)))))))
+                    (.snd (.snd (.var (.succ .zero))))))))))
+          .none))
+      postKey ((maxForwardJumps + 1) * (bLitC + bLitM + 2 * bHmac)) := by
+    let Psk : Env (fsRecvStT :: lpubT :: [inT, .prod IdKey IdKey]) → Prop := fun ρ'' =>
+      P1c (envTl ρ'') ∧
+      (envHd ρ'').2.2.length ≤ min B0 (envHd (envTl (envTl ρ''))).1.2.2.length + maxForwardJumps ∧
+      ∀ p ∈ (envHd ρ'').2.2, p ∈ (envHd (envTl (envTl ρ''))).1.2.2 ∨ p.1 < (envHd (envTl (envTl ρ''))).2.2.1
+    have hcgLast := chainGenExpr_sessOK hw (.fst (.var .zero))
+      ((liftReE_fst (liftReE_var (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0)
+        Psk .zero)).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
+      hLitC hLitM hHmac
+    have hpack : SessOK w (aEnc ℓ Pt) A Wd
+        (fun ρ3 : Env (.prod BV256 BV256 :: fsRecvStT :: lpubT :: [inT, .prod IdKey IdKey]) =>
+          Psk (envTl ρ3) ∧ True)
+        (liftReE C K Dh encPt encT decT lam I hw0
+          (.some (.pair (.snd (.var .zero))
+            (.pair (.fst (.var .zero))
+              (.pair (.fst (.snd (.snd (.var (.succ (.succ (.succ .zero)))))))
+                (.snd (.snd (.var (.succ .zero)))))))))
+        (fun ρ3 res => postKey (envTl (envTl ρ3)) res) 0 :=
+      liftReE_of_qFree _ rfl (fun _ _ _ => ⟨trivial, trivial, trivial, trivial⟩)
+        (fun ρ3 hP _ mk rs' hEq => by
+          rcases ρ3 with _ | ⟨⟨ckN, mkN⟩, _ | ⟨⟨_, _, skN⟩, _ | ⟨_, _ | ⟨⟨⟨_, last, sk⟩, _, idx, _⟩, _⟩⟩⟩⟩
+          change some (mkN, (ckN, (idx, skN))) = some (mk, rs') at hEq
+          have hpair := Option.some.inj hEq
+          have hrs : (ckN, (idx, skN)) = rs' := congrArg Prod.snd hpair
+          rw [← hrs]
+          have hskip : ¬ (maxForwardJumps < idx - last - 1) := hP.1.1.2.2
+          exact ⟨Nat.le_max_right last idx, hP.1.2.2,
+            show idx ≤ last + maxForwardJumps + 1 by
+              have h1 : idx - last - 1 ≤ maxForwardJumps := Nat.le_of_not_lt hskip
+              have h2 : idx - last ≤ maxForwardJumps + 1 := Nat.sub_le_iff_le_add.mp h1
+              exact Nat.sub_le_iff_le_add.mp h2 |>.trans (by rw [Nat.add_comm, Nat.add_assoc]),
+            hP.1.2.1⟩)
+        (fun _ _ _ => le_rfl)
+    have hinnerCG : SessOK w (aEnc ℓ Pt) A Wd Psk
+        (liftReE C K Dh encPt encT decT lam I hw0
+          (.letE (chainGenExpr ℓ Pt C Dh encPt encT lam (.fst (.var .zero)))
+            (.some (.pair (.snd (.var .zero))
+              (.pair (.fst (.var .zero))
+                (.pair (.fst (.snd (.snd (.var (.succ (.succ (.succ .zero)))))))
+                  (.snd (.snd (.var (.succ .zero))))))))))
+        (fun ρ'' res => postKey (envTl ρ'') res)
+        (0 + bLitC + bLitM + 2 * bHmac + 0) :=
+      liftReE_letE hcgLast hpack
+    have hthen := liftReE_letE (Qb := postKey) hskipFold
+      (hinnerCG.conseq (fun _ ⟨h1, h2, h3⟩ => ⟨h1, h2, h3⟩) (fun _ _ _ h => h) le_rfl)
+    have helse := (liftReE_none (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0)
+      (t := .prod BV256 fsRecvStT) (fun ρ' : Env (lpubT :: [inT, .prod IdKey IdKey]) =>
+        (P1 ρ' ∧ True) ∧ True)).conseq (Q' := postKey) (fun _ h => h)
+      (fun _ _ _ hr mk rs' hEq => by cases hr.symm.trans hEq)
+      (Nat.zero_le (maxForwardJumps * (bLitC + bLitM + 2 * bHmac) + (0 + bLitC + bLitM + 2 * bHmac + 0)))
+    exact (liftReE_ite hcond1
+      (hthen.conseq (fun _ ⟨h1, h2⟩ => ⟨h1.1, h2 rfl⟩) (fun _ _ _ h => h) le_rfl)
+      (helse.conseq (fun _ ⟨h1, _⟩ => ⟨h1, trivial⟩) (fun _ _ _ h => h) le_rfl)
+      (fun hq _ _ _ => by cases hq)
+      (fun hq _ _ _ => by cases hq)).conseq
+      (fun _ h => h) (fun _ _ _ h => h)
+      (by have : maxForwardJumps * (bLitC + bLitM + 2 * bHmac) + (bLitC + bLitM + 2 * bHmac) =
+            (maxForwardJumps + 1) * (bLitC + bLitM + 2 * bHmac) := by ring
+          omega)
+  have hkeyOpt := liftReE_caseOpt (Qa := fun _ _ => True) hfound (fun _ _ _ _ => trivial)
+    hnoneFound (hsomeFound.conseq (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_le _))
+  let P2 : Env (.prod BV256 fsRecvStT :: lpubT :: [inT, .prod IdKey IdKey]) → Prop := fun ρ'' =>
+    P1 (envTl ρ'') ∧
+    (envHd ρ'').2.2.1 ≤ max (envHd (envTl (envTl ρ''))).1.2.1 (envHd (envTl (envTl ρ''))).2.2.1 ∧
+    (∀ p ∈ (envHd ρ'').2.2.2,
+      p ∈ (envHd (envTl (envTl ρ''))).1.2.2 ∨ p.1 < (envHd (envTl (envTl ρ''))).2.2.1) ∧
+    (envHd ρ'').2.2.1 ≤ (envHd (envTl (envTl ρ''))).1.2.1 + maxForwardJumps + 1 ∧
+    (envHd ρ'').2.2.2.length ≤ min B0 (envHd (envTl (envTl ρ''))).1.2.2.length + maxForwardJumps
+  have hdecArg : SessOK w (aEnc ℓ Pt) A Wd P2
+      (liftReE C K Dh encPt encT decT lam I hw0
+        (.pair (.fst (.var .zero))
+          (.pair (.pair (.pair (.fst (.snd (.snd (.var (.succ (.succ .zero))))))
+            (.fst (.snd (.var (.succ (.succ .zero)))))) (.var (.succ .zero)))
+            (.snd (.snd (.snd (.var (.succ (.succ .zero)))))))))
+      (fun _ a =>
+        a.2.2.1.1.length ≤ wLen ∧ IdxPre a.2.1.1.1 ∧ optPtPred PtPre a.2.1.1.2.2 ∧
+        a.2.1.2.2.1.length ≤ wLen + 8 ∧ optBytesLen a.2.1.2.2.2.2 ≤ wLen + 8) 0 :=
+    liftReE_of_qFree _ rfl (fun _ _ _ => ⟨trivial, ⟨⟨⟨trivial, trivial⟩, trivial⟩, trivial⟩⟩)
+      (fun ρ'' hP _ => by
+        rcases ρ'' with _ | ⟨_, _ | ⟨pub, _ | ⟨⟨_, hdr, idx, wsc⟩, _⟩⟩⟩
+        have hlen : pub.2.1.length + optBytesLen pub.2.2.2 ≤ wLen + 8 := hP.1.2.2
+        change wsc.1.1.length ≤ wLen ∧ IdxPre idx ∧ optPtPred PtPre hdr.2 ∧
+          pub.2.1.length ≤ wLen + 8 ∧ optBytesLen pub.2.2.2 ≤ wLen + 8
+        exact ⟨hP.1.1.2.2.1, hP.1.1.2.2.2.1, hP.1.1.2.2.2.2, by omega, by omega⟩)
+      (fun _ _ _ => le_rfl)
+  have hdecApp := liftReE_appAux
+    (a := .prod BV256 (.prod (.prod (.prod .nat fig8HdrT) lpubT) wireSaltCtT))
+    (b := .opt PlainT)
+    (Paux := fun a _ =>
+      a.2.2.1.1.length ≤ wLen ∧ IdxPre a.2.1.1.1 ∧ optPtPred PtPre a.2.1.1.2.2 ∧
+      a.2.1.2.2.1.length ≤ wLen + 8 ∧ optBytesLen a.2.1.2.2.2.2 ≤ wLen + 8)
+    (Qaux := fun _ _ _ => True)
+    (aeadDecExpr ℓ Pt C Dh encPt encT lam) _ (.succ (.succ (.succ .zero)))
+    hdecArg
+    (aeadDecExpr_core (I := I) (A := A) (Wd := Wd) (PtPre := PtPre) (IdxPre := IdxPre)
+      (pqCap := wLen + 8) (adCap := wLen + 8)
+      hw hℓ hWLenFit hIoApp hIoParse hIoBytesEq hIoBytesEq
+      hBvEq hLit8 hApp0 hParse hU32Lit hDerive hU64Le hAppTag hPkLit hPkOf hPtEnc
+      hU8Lit hU8Eq hPkEq hU32Eq hU32OfNat hJoint)
+    (fun _ x _ hx => hx) (fun _ _ _ _ _ _ => trivial)
+  let postOut : Env [inT, .prod IdKey IdKey] →
+      Option ((fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote × ℕ × (lpubT (ℓ := ℓ) (Pt := Pt)).denote × Plain ℓ) →
+      Prop :=
+    fun ρ res => ∀ rs' i' pub m, res = some (rs', (i', (pub, m))) →
+      rs'.2.1 ≤ max (envHd ρ).1.2.1 (envHd ρ).2.2.1 ∧
+      (∀ p ∈ rs'.2.2, p ∈ (envHd ρ).1.2.2 ∨ p.1 < (envHd ρ).2.2.1) ∧
+      rs'.2.1 ≤ (envHd ρ).1.2.1 + maxForwardJumps + 1 ∧
+      rs'.2.2.length ≤ min B0 (envHd ρ).1.2.2.length + maxForwardJumps ∧
+      i' ≤ B ∧ i' ≤ (envHd ρ).2.2.1 ∧
+      pub.2.1.length + optBytesLen pub.2.2.2 ≤ (envHd ρ).2.2.2.1.1.length + 8
+  have hretSome : SessOK w (aEnc ℓ Pt) A Wd
+      (fun ρ3 : Env (PlainT :: .prod BV256 fsRecvStT :: lpubT :: [inT, .prod IdKey IdKey]) =>
+        P2 (envTl ρ3) ∧ True)
+      (liftReE C K Dh encPt encT decT lam I hw0
+        (.some (.pair (.snd (.var (.succ .zero)))
+          (.pair (.ite (.lt (.fst (.snd (.snd (.var (.succ (.succ (.succ .zero))))))) (.nat B))
+            (.fst (.snd (.snd (.var (.succ (.succ (.succ .zero))))))) (.nat B))
+            (.pair (.var (.succ (.succ .zero))) (.var .zero))))))
+      (fun ρ3 res => postOut (envTl (envTl (envTl ρ3))) res) 0 :=
+    liftReE_of_qFree _ rfl
+      (fun ρ3 _ _ => by
+        rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, idx, _⟩, _⟩⟩⟩⟩
+        refine ⟨trivial, ⟨⟨trivial, hB⟩, ?_⟩, trivial, trivial⟩
+        by_cases h : idx < B <;>
+          [exact (by change (if decide (idx < B) = true then True else Fits w B); simp [h]);
+           exact (by change (if decide (idx < B) = true then True else Fits w B); simp [h, hB])])
+      (fun ρ3 hP _ rs' i' pub m hEq => by
+        rcases ρ3 with _ | ⟨m0, _ | ⟨⟨_, rs0⟩, _ | ⟨pub0, _ | ⟨⟨_, _, idx, wsc⟩, _⟩⟩⟩⟩
+        change some (rs0, (if decide (idx < B) = true then idx else B, (pub0, m0))) =
+          some (rs', (i', (pub, m))) at hEq
+        have hp := Option.some.inj hEq
+        have hrs : rs0 = rs' := congrArg Prod.fst hp
+        have hi : (if decide (idx < B) = true then idx else B) = i' :=
+          congrArg (fun z => z.2.1) hp
+        have hpub : pub0 = pub := congrArg (fun z => z.2.2.1) hp
+        subst hrs hpub
+        refine ⟨hP.1.2.1, hP.1.2.2.1, hP.1.2.2.2.1, hP.1.2.2.2.2, ?_, ?_, hP.1.1.2.1⟩
+        · by_cases h : idx < B
+          · simp only [decide_eq_true h, ↓reduceIte] at hi; exact hi ▸ Nat.le_of_lt h
+          · simp only [decide_eq_false h, Bool.false_eq_true, ↓reduceIte] at hi; exact le_of_eq hi.symm
+        · by_cases h : idx < B
+          · simp only [decide_eq_true h, ↓reduceIte] at hi; exact le_of_eq hi.symm
+          · simp only [decide_eq_false h, Bool.false_eq_true, ↓reduceIte] at hi; exact hi ▸ Nat.le_of_not_lt h)
+      (fun _ _ _ => le_rfl)
+  have hdecCase := liftReE_caseOpt
+    (Q := fun (ρ'' : Env (.prod BV256 fsRecvStT :: lpubT :: [inT, .prod IdKey IdKey])) res =>
+      postOut (envTl (envTl ρ'')) res)
+    (Qa := fun _ _ => True) hdecApp (fun _ _ _ _ => trivial)
+    ((liftReE_none (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0)
+      (t := .prod fsRecvStT (.prod .nat (.prod lpubT PlainT))) _).conseq
+      (fun _ h => h)
+      (fun _ _ _ hr _ _ _ _ hEq => by cases hr.symm.trans hEq) le_rfl)
+    hretSome
+  have hkeyCase := liftReE_caseOpt
+    (Q := fun (ρ' : Env (lpubT :: [inT, .prod IdKey IdKey])) res => postOut (envTl ρ') res)
+    (Qa := fun (ρ' : Env (lpubT :: [inT, .prod IdKey IdKey]))
+        (kr : BitVec 256 × (fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote) =>
+      kr.2.2.1 ≤ max (envHd (envTl ρ')).1.2.1 (envHd (envTl ρ')).2.2.1 ∧
+      (∀ p ∈ kr.2.2.2, p ∈ (envHd (envTl ρ')).1.2.2 ∨ p.1 < (envHd (envTl ρ')).2.2.1) ∧
+      kr.2.2.1 ≤ (envHd (envTl ρ')).1.2.1 + maxForwardJumps + 1 ∧
+      kr.2.2.2.length ≤ min B0 (envHd (envTl ρ')).1.2.2.length + maxForwardJumps)
+    hkeyOpt (fun _ kr _ h => h kr.1 kr.2 rfl)
+    ((liftReE_none (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0)
+      (t := .prod fsRecvStT (.prod .nat (.prod lpubT PlainT))) _).conseq
+      (fun _ h => h)
+      (fun _ _ _ hr _ _ _ _ hEq => by cases hr.symm.trans hEq) (Nat.zero_le _))
+    hdecCase
+  exact (liftReE_caseOpt
+    (Q := postOut)
+    (Qa := fun (ρ : Env [inT, .prod IdKey IdKey]) (pub : (lpubT (ℓ := ℓ) (Pt := Pt)).denote) =>
+      pub.2.1.length + optBytesLen pub.2.2.2 ≤ (envHd ρ).2.2.2.1.1.length + 8 ∧
+      pub.2.1.length + optBytesLen pub.2.2.2 ≤ wLen + 8)
+    hlpub (fun _ pub _ h => let h' := h pub rfl; ⟨h'.1, h'.2.1⟩)
+    ((liftReE_none (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0)
+      (t := .prod fsRecvStT (.prod .nat (.prod lpubT PlainT))) _).conseq
+      (fun _ h => h)
+      (fun _ _ _ hr _ _ _ _ hEq => by cases hr.symm.trans hEq) (Nat.zero_le _))
+    hkeyCase).conseq (fun _ h => h) (fun _ _ _ h => h) (by omega)
+
+-- Full `fsReceive B` macro (`lPubOfExpr`, `findB`/`foldrB`, `maxForwardJumps` chain steps, `aeadDecExpr`).
 theorem fsRecvExpr_fits (hw : 64 ≤ w) (B0 B : ℕ)
-    (hB0 : Fits w B0) (hB01 : Fits w (B0 + 1)) (hB : Fits w B)
+    (_hB0 : Fits w B0) (_hB01 : Fits w (B0 + 1)) (hB : Fits w B)
     {ptCap wLen : ℕ}
     (hℓ : Fits w (8 * ℓ))
     (hWLenFit : Fits w (9 * (wLen + 8) + 1))
@@ -780,477 +1463,17 @@ theorem fsRecvExpr_fits (hw : 64 ≤ w) (B0 B : ℕ)
         (maxForwardJumps + 1) * (bLitC + bLitM + 2 * bHmac) +
         (bBvEq + bLit8 + bApp0 + bParse + bU32Lit + bDerive + bU64Le + bAppTag +
           bU8Eq + bU8Lit + bPkEq + max (bPkLit + bPkOf) bPtEnc +
-          2 * bU32Eq + bU32OfNat + bJoint)) := by
-  dsimp only [fsRecvExpr]
-  let inT : Ty (atomicSig ℓ Pt) := .prod fsRecvStT (.prod fig8HdrT lctT)
-  let P0 : Env [inT, .prod IdKey IdKey] → Prop := fun ρ =>
-    let (rs, hdr, (_, wsc)) := envHd ρ
-    Fits w (rs.2.1 + maxForwardJumps + 1) ∧ Fits w (B0 + maxForwardJumps) ∧
-    wsc.1.1.length ≤ wLen ∧ optPtBitsLe ptCap hdr.2
-  have hwsc : SessOK w (aEnc ℓ Pt) A Wd P0
-      (liftReE C K Dh encPt encT decT lam I hw0 (.snd (.snd (.snd (.var .zero)))))
-      (fun ρ x => x = (envHd ρ).2.2.2 ∧ x.1.1.length ≤ wLen) 0 :=
-    liftReE_of_qFree _ rfl (fun _ _ _ => trivial)
-      (fun ρ hP _ => by rcases ρ with _ | ⟨⟨rs, hdr, i, wsc⟩, _⟩; exact ⟨rfl, hP.2.2.1⟩)
-      (fun _ _ _ => le_rfl)
-  have hlpub := lPubOfExpr_sessOK (I := I) (A := A) (Wd := Wd) hw
-    hWLenFit hIoApp hIoParse (.snd (.snd (.snd (.var .zero))))
-    (fun ρ => (envHd ρ).2.2.2) hwsc hLit8 hApp0 hParse
-  let P1 : Env (lpubT :: [inT, .prod IdKey IdKey]) → Prop := fun ρ' =>
-    P0 (envTl ρ') ∧
-    (envHd ρ').2.1.length + optBytesLen (envHd ρ').2.2.2 ≤ (envHd (envTl ρ')).2.2.2.1.1.length + 8 ∧
-    (envHd ρ').2.1.length + optBytesLen (envHd ρ').2.2.2 ≤ wLen + 8
-  have hfound : SessOK w (aEnc ℓ Pt) A Wd P1
-      (liftReE C K Dh encPt encT decT lam I hw0
-        (.findB B0 (.snd (.snd (.fst (.var (.succ .zero)))))
-          (.eqN (.fst (.var .zero)) (.fst (.snd (.snd (.var (.succ (.succ .zero)))))))))
-      (fun _ _ => True) 0 := by
-    have hsk : SessOK w (aEnc ℓ Pt) A Wd P1
-        (liftReE C K Dh encPt encT decT lam I hw0 (.snd (.snd (.fst (.var (.succ .zero))))))
-        (fun _ (xs : List (ℕ × BitVec 256)) => (xs.take B0).length ≤ B0 ∧ ∀ x ∈ xs.take B0, True) 0 :=
-      liftReE_of_qFree _ rfl (fun _ _ _ => trivial)
-        (fun _ _ _ => ⟨List.length_take_le _ _, fun _ _ => trivial⟩) (fun _ _ _ => le_rfl)
-    have hpred : SessOK w (aEnc ℓ Pt) A Wd
-        (fun ρ'' : Env (.prod .nat BV256 :: lpubT :: [inT, .prod IdKey IdKey]) =>
-          P1 (envTl ρ'') ∧ True)
-        (liftReE C K Dh encPt encT decT lam I hw0
-          (.eqN (.fst (.var .zero)) (.fst (.snd (.snd (.var (.succ (.succ .zero))))))))
-        (fun _ _ => True) 0 :=
-      liftReE_of_qFree _ rfl (fun _ _ _ => ⟨trivial, trivial⟩) (fun _ _ _ => trivial)
-        (fun _ _ _ => le_rfl)
-    exact (liftReE_findB B0 B0 hB0 hsk hpred).conseq (fun _ h => h)
-      (fun _ _ _ _ => trivial) (by omega)
-  let postKey : Env (lpubT :: [inT, .prod IdKey IdKey]) →
-      Option (BitVec 256 × (fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote) → Prop :=
-    fun ρ' res => ∀ mk rs', res = some (mk, rs') →
-      rs'.2.1 ≤ (envHd (envTl ρ')).1.2.1 + maxForwardJumps + 1 ∧
-      rs'.2.2.length ≤ min B0 (envHd (envTl ρ')).1.2.2.length + maxForwardJumps
-  have hsomeFound : SessOK w (aEnc ℓ Pt) A Wd
-      (fun ρ'' : Env (.prod .nat BV256 :: lpubT :: [inT, .prod IdKey IdKey]) =>
-        P1 (envTl ρ'') ∧ True)
-      (liftReE C K Dh encPt encT decT lam I hw0
-        (.some (.pair (.snd (.var .zero))
-          (.pair (.fst (.fst (.var (.succ (.succ .zero)))))
-            (.pair (.fst (.snd (.fst (.var (.succ (.succ .zero))))))
-              (.foldrB B0 (.snd (.snd (.fst (.var (.succ (.succ .zero)))))) .nil
-                (.ite (.eqN (.fst (.var .zero))
-                    (.fst (.snd (.snd (.var (.succ (.succ (.succ (.succ .zero)))))))))
-                  (.var (.succ .zero))
-                  (.cons (.var .zero) (.var (.succ .zero))))))))))
-      (fun ρ'' res => postKey (envTl ρ'') res) 0 := by
-    let P2s : Env (.prod .nat BV256 :: lpubT :: [inT, .prod IdKey IdKey]) → Prop :=
-      fun ρ'' => P1 (envTl ρ'') ∧ True
-    have hfilt : SessOK w (aEnc ℓ Pt) A Wd P2s
-        (liftReE C K Dh encPt encT decT lam I hw0
-          (.foldrB B0 (.snd (.snd (.fst (.var (.succ (.succ .zero)))))) .nil
-            (.ite (.eqN (.fst (.var .zero))
-                (.fst (.snd (.snd (.var (.succ (.succ (.succ (.succ .zero)))))))))
-              (.var (.succ .zero))
-              (.cons (.var .zero) (.var (.succ .zero))))))
-        (fun ρ'' (ys : List (ℕ × BitVec 256)) =>
-          ys.length ≤ min B0 (envHd (envTl (envTl ρ''))).1.2.2.length) 0 := by
-      have hfl : ∀ (k : ℕ) (xs : List (ℕ × BitVec 256)),
-          (xs.foldr (fun (e : ℕ × BitVec 256) (acc : List (ℕ × BitVec 256)) =>
-            if decide (e.1 = k) = true then acc else e :: acc) []).length ≤ xs.length := by
-        intro k xs; induction xs with
-        | nil => exact le_rfl
-        | cons x xs ih =>
-            dsimp only [List.foldr_cons]
-            by_cases h : x.1 = k
-            · have ht : decide (x.1 = k) = true := decide_eq_true h
-              rw [ht]; simp only [↓reduceIte, List.length_cons]; exact le_trans ih (Nat.le_succ _)
-            · have hf : decide (x.1 = k) = false := decide_eq_false h
-              rw [hf]; simp only [Bool.false_eq_true, ↓reduceIte, List.length_cons]
-              exact Nat.add_le_add_right ih 1
-      refine liftReE_of_qFree _ rfl ?_ ?_ ?_
-      · intro ρ'' _ _
-        rcases ρ'' with _ | ⟨_, _ | ⟨_, _ | ⟨⟨⟨_, _, sk⟩, _, idx, _⟩, _⟩⟩⟩
-        refine ⟨hB0, trivial, trivial, fun j x _ => ?_⟩
-        refine ⟨⟨trivial, trivial⟩, ?_⟩
-        by_cases h : x.1 = idx
-        · change (if decide (x.1 = idx) = true then True else _)
-          simp [h]
-        · change (if decide (x.1 = idx) = true then True else True ∧ True ∧ Fits w (_ + 1))
-          simp only [decide_eq_true_eq, h, ↓reduceIte]
-          have hsub : ((sk.take B0).drop (j + 1)).length ≤ B0 := by
-            rw [List.length_drop, List.length_take]; omega
-          have hlen := hfl idx ((sk.take B0).drop (j + 1))
-          have hfit : Fits w ((((sk.take B0).drop (j + 1)).foldr (fun e acc =>
-              if decide (e.1 = idx) = true then acc else e :: acc) []).length + 1) :=
-            lt_of_le_of_lt (Nat.add_le_add_right (le_trans hlen hsub) 1) hB01
-          exact ⟨trivial, trivial, hfit⟩
-      · intro ρ'' _ _
-        rcases ρ'' with _ | ⟨_, _ | ⟨_, _ | ⟨⟨⟨_, _, sk⟩, _, idx, _⟩, _⟩⟩⟩
-        have h1 := hfl idx (sk.take B0)
-        change ((sk.take B0).foldr (fun e acc => if decide (e.1 = idx) = true then acc else e :: acc) []).length ≤
-          min B0 sk.length
-        rw [List.length_take] at h1; exact h1
-      · intro ρ'' _ _
-        rcases ρ'' with _ | ⟨_, _ | ⟨_, _ | ⟨⟨⟨_, _, sk⟩, _, idx, _⟩, _⟩⟩⟩
-        simp only [Computational.Proofs.ReductionDsl.CostAlg.Work.exprWork, Expr.eval, Env.get,
-          Nat.zero_add, Nat.add_zero]
-        have hz0 : ∀ (l acc : List (ℕ × BitVec 256)),
-            Computational.Proofs.ReductionDsl.CostAlg.Work.foldrX
-              (fun (e : ℕ × BitVec 256) (a : List (ℕ × BitVec 256)) =>
-                if decide (e.1 = idx) = true then a else e :: a)
-              (fun _ _ => max (0 : ℕ) 0) l acc = 0 := by
-          intro l; induction l with
-          | nil => intro _; rfl
-          | cons e es ih =>
-              intro _
-              simp only [Computational.Proofs.ReductionDsl.CostAlg.Work.foldrX, ih]
-              rfl
-        exact le_of_eq (hz0 (sk.take B0) [])
-    have hlastE : SessOK w (aEnc ℓ Pt) A Wd P2s
-        (liftReE C K Dh encPt encT decT lam I hw0 (.fst (.snd (.fst (.var (.succ (.succ .zero)))))))
-        (fun ρ'' l => l = (envHd (envTl (envTl ρ''))).1.2.1) 0 :=
-      liftReE_of_qFree _ rfl (fun _ _ _ => trivial)
-        (fun ρ'' _ _ => by rcases ρ'' with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩; rfl) (fun _ _ _ => le_rfl)
-    exact (liftReE_some (liftReE_pair
-      (liftReE_snd (liftReE_var (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0) P2s .zero))
-      (liftReE_pair
-        (liftReE_fst (liftReE_fst (liftReE_var (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0) P2s (.succ (.succ .zero)))))
-        (liftReE_pair hlastE hfilt)))).conseq (fun _ h => h)
-      (fun ρ'' res _ hres mk rs' hEq => by
-        rcases ρ'' with _ | ⟨_, _ | ⟨_, _ | ⟨⟨⟨ck, last, sk⟩, _⟩, _⟩⟩⟩
-        obtain ⟨x, hx, hsome⟩ := hres
-        have h1 : x = (mk, rs') := Option.some.inj (hsome.symm.trans hEq)
-        subst h1
-        have hlast : rs'.2.1 = last := hx.2.2.1
-        have hskLe : rs'.2.2.length ≤ min B0 sk.length := hx.2.2.2
-        exact ⟨le_trans (le_of_eq hlast)
-            (le_trans (Nat.le_add_right _ maxForwardJumps) (Nat.le_succ _)),
-          le_trans hskLe (Nat.le_add_right _ _)⟩)
-      (by omega)
-  have hMFJ : Fits w maxForwardJumps :=
-    lt_of_lt_of_le (by norm_num [maxForwardJumps] : maxForwardJumps < 2 ^ 64)
-      (Nat.pow_le_pow_right (by omega) hw)
-  have hMFJ1 : Fits w (maxForwardJumps + 1) :=
-    lt_of_lt_of_le (by norm_num [maxForwardJumps] : maxForwardJumps + 1 < 2 ^ 64)
-      (Nat.pow_le_pow_right (by omega) hw)
-  let P1c : Env (lpubT :: [inT, .prod IdKey IdKey]) → Prop := fun ρ' =>
-    P1 ρ' ∧
-    (envHd (envTl ρ')).1.2.1 < (envHd (envTl ρ')).2.2.1 ∧
-    ¬ (maxForwardJumps < (envHd (envTl ρ')).2.2.1 - (envHd (envTl ρ')).1.2.1 - 1)
-  have hcond1 : SessOK w (aEnc ℓ Pt) A Wd (fun ρ' => P1 ρ' ∧ True)
-      (liftReE C K Dh encPt encT decT lam I hw0
-        (.and (.lt (.fst (.snd (.fst (.var (.succ .zero))))) (.fst (.snd (.snd (.var (.succ .zero))))))
-          (.not (.lt (.nat maxForwardJumps)
-            (.sub (.sub (.fst (.snd (.snd (.var (.succ .zero))))) (.fst (.snd (.fst (.var (.succ .zero)))))) (.nat 1))))))
-      (fun ρ' b => b = true →
-        (envHd (envTl ρ')).1.2.1 < (envHd (envTl ρ')).2.2.1 ∧
-        ¬ (maxForwardJumps < (envHd (envTl ρ')).2.2.1 - (envHd (envTl ρ')).1.2.1 - 1)) 0 :=
-    liftReE_of_qFree _ rfl
-      (fun _ _ _ => ⟨⟨trivial, trivial⟩, hMFJ, ⟨⟨trivial, trivial⟩,
-        lt_of_lt_of_le (by norm_num : 1 < 2 ^ 64) (Nat.pow_le_pow_right (by omega) hw)⟩⟩)
-      (fun ρ' _ _ hb => by
-        rcases ρ' with _ | ⟨_, _ | ⟨⟨⟨_, last, _⟩, _, idx, _⟩, _⟩⟩
-        change (decide (last < idx) && !decide (maxForwardJumps < idx - last - 1)) = true at hb
-        simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, decide_eq_false_iff_not] at hb
-        exact hb)
-      (fun _ _ _ => le_rfl)
-  have hskipFold : SessOK w (aEnc ℓ Pt) A Wd P1c
-      (liftReE C K Dh encPt encT decT lam I hw0
-        (.foldrB maxForwardJumps
-          (.take (.sub (.sub (.fst (.snd (.snd (.var (.succ .zero))))) (.fst (.snd (.fst (.var (.succ .zero)))))) (.nat 1))
-            (unitsPowExpr ℓ Pt C Dh encPt encT lam 15))
-          (.pair (.fst (.fst (.var (.succ .zero))))
-            (.pair (.fst (.snd (.fst (.var (.succ .zero)))))
-              (.take (.nat B0) (.snd (.snd (.fst (.var (.succ .zero))))))))
-          (.letE (chainGenExpr ℓ Pt C Dh encPt encT lam (.fst (.var (.succ .zero))))
-            (.pair (.fst (.var .zero))
-              (.pair (.add (.fst (.snd (.var (.succ (.succ .zero))))) (.nat 1))
-                (.cons (.pair (.add (.fst (.snd (.var (.succ (.succ .zero))))) (.nat 1)) (.snd (.var .zero)))
-                  (.snd (.snd (.var (.succ (.succ .zero)))))))))))
-      (fun ρ' st => ∃ m ≤ maxForwardJumps,
-        st.2.1 = (envHd (envTl ρ')).1.2.1 + m ∧
-        st.2.2.length ≤ min B0 (envHd (envTl ρ')).1.2.2.length + m)
-      (maxForwardJumps * (bLitC + bLitM + 2 * bHmac)) := by
-    let Inv : Env (lpubT :: [inT, .prod IdKey IdKey]) → ℕ → (fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote → Prop :=
-      fun ρ' j st => st.2.1 = (envHd (envTl ρ')).1.2.1 + j ∧
-        st.2.2.length ≤ min B0 (envHd (envTl ρ')).1.2.2.length + j
-    have hunits := unitsPowExpr_sessOK (I := I) (A := A) (Wd := Wd) (P := P1c) 15
-      (lt_of_lt_of_le (by norm_num : 2 ^ 15 < 2 ^ 64) (Nat.pow_le_pow_right (by omega) hw))
-    have hl : SessOK w (aEnc ℓ Pt) A Wd P1c
-        (liftReE C K Dh encPt encT decT lam I hw0
-          (.take (.sub (.sub (.fst (.snd (.snd (.var (.succ .zero))))) (.fst (.snd (.fst (.var (.succ .zero)))))) (.nat 1))
-            (unitsPowExpr ℓ Pt C Dh encPt encT lam 15)))
-        (fun _ xs => ∀ x ∈ xs.take maxForwardJumps, True) 0 := by
-      have hlen : SessOK w (aEnc ℓ Pt) A Wd P1c
-          (liftReE C K Dh encPt encT decT lam I hw0
-            (.sub (.sub (.fst (.snd (.snd (.var (.succ .zero))))) (.fst (.snd (.fst (.var (.succ .zero)))))) (.nat 1)))
-          (fun _ _ => True) 0 :=
-        liftReE_of_qFree _ rfl
-          (fun _ _ _ => ⟨⟨trivial, trivial⟩, lt_of_lt_of_le (by norm_num : 1 < 2 ^ 64)
-            (Nat.pow_le_pow_right (by omega) hw)⟩)
-          (fun _ _ _ => trivial) (fun _ _ _ => le_rfl)
-      exact (liftReE_take hlen hunits).conseq (fun _ h => h) (fun _ _ _ _ _ _ => trivial) (by omega)
-    have hz : SessOK w (aEnc ℓ Pt) A Wd P1c
-        (liftReE C K Dh encPt encT decT lam I hw0
-          (.pair (.fst (.fst (.var (.succ .zero))))
-            (.pair (.fst (.snd (.fst (.var (.succ .zero)))))
-              (.take (.nat B0) (.snd (.snd (.fst (.var (.succ .zero)))))))))
-        (fun ρ' st => Inv ρ' 0 st) 0 :=
-      liftReE_of_qFree _ rfl
-        (fun _ _ _ => ⟨trivial, trivial, hB0, trivial⟩)
-        (fun ρ' _ _ => by
-          rcases ρ' with _ | ⟨_, _ | ⟨⟨⟨_, last, sk⟩, _⟩, _⟩⟩
-          change last = last + 0 ∧ (sk.take B0).length ≤ min B0 sk.length + 0
-          rw [List.length_take]; exact ⟨rfl, le_rfl⟩)
-        (fun _ _ _ => le_rfl)
-    have hstep : ∀ j < maxForwardJumps, SessOK w (aEnc ℓ Pt) A Wd
-        (fun ρ4 : Env (.unit :: fsRecvStT :: lpubT :: [inT, .prod IdKey IdKey]) =>
-          P1c (envTl (envTl ρ4)) ∧ True ∧ Inv (envTl (envTl ρ4)) j (envHd (envTl ρ4)))
-        (liftReE C K Dh encPt encT decT lam I hw0
-          (.letE (chainGenExpr ℓ Pt C Dh encPt encT lam (.fst (.var (.succ .zero))))
-            (.pair (.fst (.var .zero))
-              (.pair (.add (.fst (.snd (.var (.succ (.succ .zero))))) (.nat 1))
-                (.cons (.pair (.add (.fst (.snd (.var (.succ (.succ .zero))))) (.nat 1)) (.snd (.var .zero)))
-                  (.snd (.snd (.var (.succ (.succ .zero))))))))))
-        (fun ρ4 y => Inv (envTl (envTl ρ4)) (j + 1) y)
-        (bLitC + bLitM + 2 * bHmac) := by
-      intro j hj
-      let Ps : Env (.unit :: fsRecvStT :: lpubT :: [inT, .prod IdKey IdKey]) → Prop :=
-        fun ρ4 => P1c (envTl (envTl ρ4)) ∧ True ∧ Inv (envTl (envTl ρ4)) j (envHd (envTl ρ4))
-      have hcg := chainGenExpr_sessOK hw (.fst (.var (.succ .zero)))
-        ((liftReE_fst (liftReE_var (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0) Ps
-          (.succ .zero))).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
-        hLitC hLitM hHmac
-      have hbody : SessOK w (aEnc ℓ Pt) A Wd
-          (fun ρ5 : Env (.prod BV256 BV256 :: .unit :: fsRecvStT :: lpubT :: [inT, .prod IdKey IdKey]) =>
-            Ps (envTl ρ5) ∧ True)
-          (liftReE C K Dh encPt encT decT lam I hw0
-            (.pair (.fst (.var .zero))
-              (.pair (.add (.fst (.snd (.var (.succ (.succ .zero))))) (.nat 1))
-                (.cons (.pair (.add (.fst (.snd (.var (.succ (.succ .zero))))) (.nat 1)) (.snd (.var .zero)))
-                  (.snd (.snd (.var (.succ (.succ .zero)))))))))
-          (fun ρ5 y => Inv (envTl (envTl (envTl ρ5))) (j + 1) y) 0 := by
-        refine liftReE_of_qFree _ rfl ?_ ?_ (fun _ _ _ => le_rfl)
-        · intro ρ5 hP _
-          rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, stLast, stSk⟩, _ | ⟨_, _ | ⟨⟨⟨_, last, sk⟩, _⟩, _⟩⟩⟩⟩⟩
-          have h1Fit : Fits w 1 := lt_of_lt_of_le (by norm_num : 1 < 2 ^ 64)
-            (Nat.pow_le_pow_right (by omega) hw)
-          have hlastEq : stLast = last + j := hP.1.2.2.1
-          have hskLe : stSk.length ≤ min B0 sk.length + j := hP.1.2.2.2
-          have hlastFit : Fits w (stLast + 1) :=
-            lt_of_le_of_lt (show stLast + 1 ≤ last + maxForwardJumps + 1 by
-              have : j + 1 ≤ maxForwardJumps := hj
-              rw [hlastEq]; exact Nat.add_le_add_left (Nat.le_succ_of_le this) last) hP.1.1.1.1.1
-          have hlenFit : Fits w (stSk.length + 1) :=
-            lt_of_le_of_lt (show stSk.length + 1 ≤ B0 + maxForwardJumps by
-              have hmin : min B0 sk.length ≤ B0 := Nat.min_le_left B0 sk.length
-              have h1 : stSk.length + 1 ≤ (min B0 sk.length + j) + 1 := Nat.add_le_add_right hskLe 1
-              rw [Nat.add_assoc] at h1
-              exact le_trans h1 (Nat.add_le_add hmin hj)) hP.1.1.1.1.2.1
-          exact ⟨trivial, ⟨trivial, h1Fit, hlastFit⟩, ⟨⟨trivial, h1Fit, hlastFit⟩, trivial⟩,
-            trivial, hlenFit⟩
-        · intro ρ5 hP _
-          rcases ρ5 with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, stLast, stSk⟩, _ | ⟨_, _ | ⟨⟨⟨_, last, sk⟩, _⟩, _⟩⟩⟩⟩⟩
-          have h1 : stLast = last + j := hP.1.2.2.1
-          have h2 : stSk.length ≤ min B0 sk.length + j := hP.1.2.2.2
-          exact ⟨by show stLast + 1 = last + (j + 1); rw [h1, Nat.add_assoc],
-            by show stSk.length + 1 ≤ min B0 sk.length + (j + 1)
-               exact Nat.add_le_add_right h2 1⟩
-      exact (liftReE_letE (Qb := fun ρ4 y => Inv (envTl (envTl ρ4)) (j + 1) y) hcg hbody).conseq
-        (fun _ h => h) (fun _ _ _ h => h) (by omega)
-    exact (liftReE_foldrB maxForwardJumps hMFJ hMFJ1 (fun _ _ => True) Inv hl hz hstep).conseq
-      (fun _ h => h) (fun _ _ _ h => h) (by omega)
-  have hnoneFound : SessOK w (aEnc ℓ Pt) A Wd (fun ρ' => P1 ρ' ∧ True)
-      (liftReE C K Dh encPt encT decT lam I hw0
-        (.ite
-          (.and (.lt (.fst (.snd (.fst (.var (.succ .zero))))) (.fst (.snd (.snd (.var (.succ .zero))))))
-            (.not (.lt (.nat maxForwardJumps)
-              (.sub (.sub (.fst (.snd (.snd (.var (.succ .zero))))) (.fst (.snd (.fst (.var (.succ .zero)))))) (.nat 1)))))
-          (.letE
-            (.foldrB maxForwardJumps
-              (.take (.sub (.sub (.fst (.snd (.snd (.var (.succ .zero))))) (.fst (.snd (.fst (.var (.succ .zero)))))) (.nat 1))
-                (unitsPowExpr ℓ Pt C Dh encPt encT lam 15))
-              (.pair (.fst (.fst (.var (.succ .zero))))
-                (.pair (.fst (.snd (.fst (.var (.succ .zero)))))
-                  (.take (.nat B0) (.snd (.snd (.fst (.var (.succ .zero))))))))
-              (.letE (chainGenExpr ℓ Pt C Dh encPt encT lam (.fst (.var (.succ .zero))))
-                (.pair (.fst (.var .zero))
-                  (.pair (.add (.fst (.snd (.var (.succ (.succ .zero))))) (.nat 1))
-                    (.cons (.pair (.add (.fst (.snd (.var (.succ (.succ .zero))))) (.nat 1)) (.snd (.var .zero)))
-                      (.snd (.snd (.var (.succ (.succ .zero))))))))))
-            (.letE (chainGenExpr ℓ Pt C Dh encPt encT lam (.fst (.var .zero)))
-              (.some (.pair (.snd (.var .zero))
-                (.pair (.fst (.var .zero))
-                  (.pair (.fst (.snd (.snd (.var (.succ (.succ (.succ .zero)))))))
-                    (.snd (.snd (.var (.succ .zero))))))))))
-          .none))
-      postKey ((maxForwardJumps + 1) * (bLitC + bLitM + 2 * bHmac)) := by
-    let Psk : Env (fsRecvStT :: lpubT :: [inT, .prod IdKey IdKey]) → Prop := fun ρ'' =>
-      P1c (envTl ρ'') ∧ ∃ m ≤ maxForwardJumps,
-        (envHd ρ'').2.1 = (envHd (envTl (envTl ρ''))).1.2.1 + m ∧
-        (envHd ρ'').2.2.length ≤ min B0 (envHd (envTl (envTl ρ''))).1.2.2.length + m
-    have hcgLast := chainGenExpr_sessOK hw (.fst (.var .zero))
-      ((liftReE_fst (liftReE_var (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0)
-        Psk .zero)).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl)
-      hLitC hLitM hHmac
-    have hpack : SessOK w (aEnc ℓ Pt) A Wd
-        (fun ρ3 : Env (.prod BV256 BV256 :: fsRecvStT :: lpubT :: [inT, .prod IdKey IdKey]) =>
-          Psk (envTl ρ3) ∧ True)
-        (liftReE C K Dh encPt encT decT lam I hw0
-          (.some (.pair (.snd (.var .zero))
-            (.pair (.fst (.var .zero))
-              (.pair (.fst (.snd (.snd (.var (.succ (.succ (.succ .zero)))))))
-                (.snd (.snd (.var (.succ .zero)))))))))
-        (fun ρ3 res => postKey (envTl (envTl ρ3)) res) 0 :=
-      liftReE_of_qFree _ rfl (fun _ _ _ => ⟨trivial, trivial, trivial, trivial⟩)
-        (fun ρ3 hP _ mk rs' hEq => by
-          rcases ρ3 with _ | ⟨⟨ckN, mkN⟩, _ | ⟨⟨_, _, skN⟩, _ | ⟨_, _ | ⟨⟨⟨_, last, sk⟩, _, idx, _⟩, _⟩⟩⟩⟩
-          change some (mkN, (ckN, (idx, skN))) = some (mk, rs') at hEq
-          have hpair := Option.some.inj hEq
-          have hrs : (ckN, (idx, skN)) = rs' := congrArg Prod.snd hpair
-          rw [← hrs]
-          obtain ⟨m, hm, _, hskLe⟩ := hP.1.2
-          have hskip : ¬ (maxForwardJumps < idx - last - 1) := hP.1.1.2.2
-          have hskLe' : skN.length ≤ min B0 sk.length + m := hskLe
-          have hmLe : m ≤ maxForwardJumps := hm
-          exact ⟨show idx ≤ last + maxForwardJumps + 1 by
-              have h1 : idx - last - 1 ≤ maxForwardJumps := Nat.le_of_not_lt hskip
-              have h2 : idx - last ≤ maxForwardJumps + 1 := Nat.sub_le_iff_le_add.mp h1
-              exact Nat.sub_le_iff_le_add.mp h2 |>.trans (by rw [Nat.add_comm, Nat.add_assoc]),
-            le_trans hskLe' (Nat.add_le_add_left hmLe _)⟩)
-        (fun _ _ _ => le_rfl)
-    have hinnerCG : SessOK w (aEnc ℓ Pt) A Wd Psk
-        (liftReE C K Dh encPt encT decT lam I hw0
-          (.letE (chainGenExpr ℓ Pt C Dh encPt encT lam (.fst (.var .zero)))
-            (.some (.pair (.snd (.var .zero))
-              (.pair (.fst (.var .zero))
-                (.pair (.fst (.snd (.snd (.var (.succ (.succ (.succ .zero)))))))
-                  (.snd (.snd (.var (.succ .zero))))))))))
-        (fun ρ'' res => postKey (envTl ρ'') res)
-        (0 + bLitC + bLitM + 2 * bHmac + 0) :=
-      liftReE_letE hcgLast hpack
-    have hthen := liftReE_letE (Qb := postKey) hskipFold
-      (hinnerCG.conseq (fun ρ'' ⟨h1, m, hm, hlast, hsk⟩ => ⟨h1, m, hm, hlast, hsk⟩)
-        (fun _ _ _ h => h) le_rfl)
-    have helse := (liftReE_none (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0)
-      (t := .prod BV256 fsRecvStT) (fun ρ' : Env (lpubT :: [inT, .prod IdKey IdKey]) =>
-        (P1 ρ' ∧ True) ∧ True)).conseq (Q' := postKey) (fun _ h => h)
-      (fun _ _ _ hr mk rs' hEq => by cases hr.symm.trans hEq)
-      (Nat.zero_le (maxForwardJumps * (bLitC + bLitM + 2 * bHmac) + (0 + bLitC + bLitM + 2 * bHmac + 0)))
-    exact (liftReE_ite hcond1
-      (hthen.conseq (fun _ ⟨h1, h2⟩ => ⟨h1.1, h2 rfl⟩) (fun _ _ _ h => h) le_rfl)
-      (helse.conseq (fun _ ⟨h1, _⟩ => ⟨h1, trivial⟩) (fun _ _ _ h => h) le_rfl)
-      (fun hq _ _ _ => by cases hq)
-      (fun hq _ _ _ => by cases hq)).conseq
-      (fun _ h => h) (fun _ _ _ h => h)
-      (by have : maxForwardJumps * (bLitC + bLitM + 2 * bHmac) + (bLitC + bLitM + 2 * bHmac) =
-            (maxForwardJumps + 1) * (bLitC + bLitM + 2 * bHmac) := by ring
-          omega)
-  have hkeyOpt := liftReE_caseOpt (Qa := fun _ _ => True) hfound (fun _ _ _ _ => trivial)
-    hnoneFound (hsomeFound.conseq (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_le _))
-  let P2 : Env (.prod BV256 fsRecvStT :: lpubT :: [inT, .prod IdKey IdKey]) → Prop := fun ρ'' =>
-    P1 (envTl ρ'') ∧
-    (envHd ρ'').2.2.1 ≤ (envHd (envTl (envTl ρ''))).1.2.1 + maxForwardJumps + 1 ∧
-    (envHd ρ'').2.2.2.length ≤ min B0 (envHd (envTl (envTl ρ''))).1.2.2.length + maxForwardJumps
-  have hdecArg : SessOK w (aEnc ℓ Pt) A Wd P2
-      (liftReE C K Dh encPt encT decT lam I hw0
-        (.pair (.fst (.var .zero))
-          (.pair (.pair (.pair (.fst (.snd (.snd (.var (.succ (.succ .zero))))))
-            (.fst (.snd (.var (.succ (.succ .zero)))))) (.var (.succ .zero)))
-            (.snd (.snd (.snd (.var (.succ (.succ .zero)))))))))
-      (fun ρ'' a =>
-        a.2.2.1.1.length ≤ wLen ∧ optPtBitsLe ptCap a.2.1.1.2.2 ∧
-        a.2.1.2.2.1.length ≤ wLen + 8 ∧ optBytesLen a.2.1.2.2.2.2 ≤ wLen + 8) 0 :=
-    liftReE_of_qFree _ rfl (fun _ _ _ => ⟨trivial, ⟨⟨⟨trivial, trivial⟩, trivial⟩, trivial⟩⟩)
-      (fun ρ'' hP _ => by
-        rcases ρ'' with _ | ⟨_, _ | ⟨pub, _ | ⟨⟨_, hdr, _, wsc⟩, _⟩⟩⟩
-        have hlen : pub.2.1.length + optBytesLen pub.2.2.2 ≤ wLen + 8 := hP.1.2.2
-        change wsc.1.1.length ≤ wLen ∧ optPtBitsLe ptCap hdr.2 ∧
-          pub.2.1.length ≤ wLen + 8 ∧ optBytesLen pub.2.2.2 ≤ wLen + 8
-        exact ⟨hP.1.1.2.2.1, hP.1.1.2.2.2, by omega, by omega⟩)
-      (fun _ _ _ => le_rfl)
-  have hdecApp := liftReE_appAux
-    (a := .prod BV256 (.prod (.prod (.prod .nat fig8HdrT) lpubT) wireSaltCtT))
-    (b := .opt PlainT)
-    (Paux := fun a _ =>
-      a.2.2.1.1.length ≤ wLen ∧ optPtBitsLe ptCap a.2.1.1.2.2 ∧
-      a.2.1.2.2.1.length ≤ wLen + 8 ∧ optBytesLen a.2.1.2.2.2.2 ≤ wLen + 8)
-    (Qaux := fun _ _ _ => True)
-    (aeadDecExpr ℓ Pt C Dh encPt encT lam) _ (.succ (.succ (.succ .zero)))
-    hdecArg
-    (aeadDecExpr_fits (I := I) (A := A) (Wd := Wd) (pqCap := wLen + 8) (adCap := wLen + 8)
-      hw hℓ hWLenFit hIoApp hIoParse hIoBytesEq hIoBytesEq
-      hBvEq hLit8 hApp0 hParse hU32Lit hDerive hU64Le hAppTag hPkLit hPkOf hPtEnc
-      hU8Lit hU8Eq hPkEq hU32Eq hU32OfNat hJoint)
-    (fun _ x _ hx => hx) (fun _ _ _ _ _ _ => trivial)
-  let postOut : Env [inT, .prod IdKey IdKey] →
-      Option ((fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote × ℕ × (lpubT (ℓ := ℓ) (Pt := Pt)).denote × Plain ℓ) →
-      Prop :=
-    fun ρ res => ∀ rs' i' pub m, res = some (rs', (i', (pub, m))) →
-      rs'.2.1 ≤ (envHd ρ).1.2.1 + maxForwardJumps + 1 ∧
-      rs'.2.2.length ≤ min B0 (envHd ρ).1.2.2.length + maxForwardJumps ∧
-      i' ≤ B ∧
-      pub.2.1.length + optBytesLen pub.2.2.2 ≤ (envHd ρ).2.2.2.1.1.length + 8
-  have hretSome : SessOK w (aEnc ℓ Pt) A Wd
-      (fun ρ3 : Env (PlainT :: .prod BV256 fsRecvStT :: lpubT :: [inT, .prod IdKey IdKey]) =>
-        P2 (envTl ρ3) ∧ True)
-      (liftReE C K Dh encPt encT decT lam I hw0
-        (.some (.pair (.snd (.var (.succ .zero)))
-          (.pair (.ite (.lt (.fst (.snd (.snd (.var (.succ (.succ (.succ .zero))))))) (.nat B))
-            (.fst (.snd (.snd (.var (.succ (.succ (.succ .zero))))))) (.nat B))
-            (.pair (.var (.succ (.succ .zero))) (.var .zero))))))
-      (fun ρ3 res => postOut (envTl (envTl (envTl ρ3))) res) 0 :=
-    liftReE_of_qFree _ rfl
-      (fun ρ3 _ _ => by
-        rcases ρ3 with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨_, _, idx, _⟩, _⟩⟩⟩⟩
-        refine ⟨trivial, ⟨⟨trivial, hB⟩, ?_⟩, trivial, trivial⟩
-        by_cases h : idx < B <;>
-          [exact (by change (if decide (idx < B) = true then True else Fits w B); simp [h]);
-           exact (by change (if decide (idx < B) = true then True else Fits w B); simp [h, hB])])
-      (fun ρ3 hP _ rs' i' pub m hEq => by
-        rcases ρ3 with _ | ⟨m0, _ | ⟨⟨_, rs0⟩, _ | ⟨pub0, _ | ⟨⟨_, _, idx, wsc⟩, _⟩⟩⟩⟩
-        change some (rs0, (if decide (idx < B) = true then idx else B, (pub0, m0))) =
-          some (rs', (i', (pub, m))) at hEq
-        have hp := Option.some.inj hEq
-        have hrs : rs0 = rs' := congrArg Prod.fst hp
-        have hi : (if decide (idx < B) = true then idx else B) = i' :=
-          congrArg (fun z => z.2.1) hp
-        have hpub : pub0 = pub := congrArg (fun z => z.2.2.1) hp
-        subst hrs hpub
-        refine ⟨hP.1.2.1, hP.1.2.2, ?_, hP.1.1.2.1⟩
-        by_cases h : idx < B
-        · have ht : decide (idx < B) = true := decide_eq_true h
-          rw [ht] at hi; simp only [↓reduceIte] at hi; rw [← hi]; exact Nat.le_of_lt h
-        · have hf : decide (idx < B) = false := decide_eq_false h
-          rw [hf] at hi; simp only [Bool.false_eq_true, ↓reduceIte] at hi; exact le_of_eq hi.symm)
-      (fun _ _ _ => le_rfl)
-  have hdecCase := liftReE_caseOpt
-    (Q := fun (ρ'' : Env (.prod BV256 fsRecvStT :: lpubT :: [inT, .prod IdKey IdKey])) res =>
-      postOut (envTl (envTl ρ'')) res)
-    (Qa := fun _ _ => True) hdecApp (fun _ _ _ _ => trivial)
-    ((liftReE_none (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0)
-      (t := .prod fsRecvStT (.prod .nat (.prod lpubT PlainT))) _).conseq
-      (fun _ h => h)
-      (fun _ _ _ hr _ _ _ _ hEq => by cases hr.symm.trans hEq) le_rfl)
-    hretSome
-  have hkeyCase := liftReE_caseOpt
-    (Q := fun (ρ' : Env (lpubT :: [inT, .prod IdKey IdKey])) res => postOut (envTl ρ') res)
-    (Qa := fun (ρ' : Env (lpubT :: [inT, .prod IdKey IdKey]))
-        (kr : BitVec 256 × (fsRecvStT (ℓ := ℓ) (Pt := Pt)).denote) =>
-      kr.2.2.1 ≤ (envHd (envTl ρ')).1.2.1 + maxForwardJumps + 1 ∧
-      kr.2.2.2.length ≤ min B0 (envHd (envTl ρ')).1.2.2.length + maxForwardJumps)
-    hkeyOpt (fun _ kr _ h => h kr.1 kr.2 rfl)
-    ((liftReE_none (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0)
-      (t := .prod fsRecvStT (.prod .nat (.prod lpubT PlainT))) _).conseq
-      (fun _ h => h)
-      (fun _ _ _ hr _ _ _ _ hEq => by cases hr.symm.trans hEq) (Nat.zero_le _))
-    hdecCase
-  exact (liftReE_caseOpt
-    (Q := postOut)
-    (Qa := fun (ρ : Env [inT, .prod IdKey IdKey]) (pub : (lpubT (ℓ := ℓ) (Pt := Pt)).denote) =>
-      pub.2.1.length + optBytesLen pub.2.2.2 ≤ (envHd ρ).2.2.2.1.1.length + 8 ∧
-      pub.2.1.length + optBytesLen pub.2.2.2 ≤ wLen + 8)
-    hlpub (fun _ pub _ h => let h' := h pub rfl; ⟨h'.1, h'.2.1⟩)
-    ((liftReE_none (I := I) (enc := aEnc ℓ Pt) (A := A) (Wd := Wd) (hw0 := hw0)
-      (t := .prod fsRecvStT (.prod .nat (.prod lpubT PlainT))) _).conseq
-      (fun _ h => h)
-      (fun _ _ _ hr _ _ _ _ hEq => by cases hr.symm.trans hEq) (Nat.zero_le _))
-    hkeyCase).conseq (fun _ h => h) (fun _ _ _ h => h) (by omega)
+          2 * bU32Eq + bU32OfNat + bJoint)) :=
+  (fsRecvExpr_core hw B0 B hB (PtPre := fun p => (BitCodec.encode p).length ≤ ptCap)
+    (IdxPre := fun _ => True) hℓ hWLenFit hIoApp hIoParse hIoBytesEq
+    hLitC hLitM hHmac hBvEq hLit8 hApp0 hParse hU32Lit hDerive hU64Le hAppTag hPkLit hPkOf hPtEnc
+    hU8Lit hU8Eq hPkEq hU32Eq (fun i hi _ => hU32OfNat (i - 1) hi) hJoint).conseq
+    (fun ρ h => ⟨h.1, h.2.1, h.2.2.1, trivial,
+      by have h1 := h.2.2.2; revert h1; cases (envHd ρ).2.1.2 <;> exact id⟩)
+    (fun _ _ _ h rs' i' pub m hEq =>
+      let r := h rs' i' pub m hEq
+      ⟨r.2.2.1, r.2.2.2.1, r.2.2.2.2.1, r.2.2.2.2.2.2⟩)
+    le_rfl
 
 
 theorem aeadDecExpr_sessOK (hw : 64 ≤ w)

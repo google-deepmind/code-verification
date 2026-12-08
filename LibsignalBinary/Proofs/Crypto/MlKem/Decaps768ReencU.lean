@@ -46,11 +46,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencU
 
 open Arm64 (leBytes128 word32OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails MachineRegs Reaches StackBelow
   regsOwn ptsTo ptsToUninit
 )
-open Carbon.ObjLink (CodeAtom RelocSite LinkPlacement CodeAtomLoaded relocSiteAt)
+open AtomSep.ObjLink (CodeAtom RelocSite LinkPlacement CodeAtomLoaded relocSiteAt)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom
   libcrux_ml_kem_cst16_off3f0Atom libcrux_ml_kem_cst16_off400Atom
@@ -249,12 +249,12 @@ theorem step_reencU {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     have hr1_len : (poly16ToBytes a10 ++ poly16ToBytes a11 ++ poly16ToBytes a12).length = 1536 := by simp [poly16ToBytes_length]
     have hr2_len : (poly16ToBytes a20 ++ poly16ToBytes a21 ++ poly16ToBytes a22).length = 1536 := by simp [poly16ToBytes_length]
     rw [hassoc,
-        Carbon.ptsTo_append (by rw [hr0_len, List.length_append, hr1_len, hr2_len]; decide),
+        AtomSep.ptsTo_append (by rw [hr0_len, List.length_append, hr1_len, hr2_len]; decide),
         hr0_len,
-        Carbon.ptsTo_append (addr := sp + 0x1cb0#64 + BitVec.ofNat 64 1536) (by rw [hr1_len, hr2_len]; decide),
+        AtomSep.ptsTo_append (addr := sp + 0x1cb0#64 + BitVec.ofNat 64 1536) (by rw [hr1_len, hr2_len]; decide),
         hr1_len,
         three_poly_split, three_poly_split, three_poly_split]
-    simp only [BitVec.add_assoc, Carbon.sepConj_assoc]; rfl
+    simp only [BitVec.add_assoc, AtomSep.sepConj_assoc]; rfl
   -- 1. `+0x9a8c`: `memset(sp + 0x5800, 0, 0x600)`:
   refine reaches_frame
     (step_decaps_memset_uninit hpl (off := 0x9a8c) (nextOff := 0x9a90) (rb := rb0) (cap := cap)
@@ -405,7 +405,7 @@ theorem step_reencU {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     conv_lhs => rw [← List.take_append_drop 8 (poly16ToBytes u0)]
     have ht8 := htake8 u0
     have hd8 : ((poly16ToBytes u0).drop 8).length = 504 := by rw [List.length_drop, poly16ToBytes_length]
-    rw [Carbon.ptsTo_append (by rw [ht8, hd8]; decide), ht8, add_off_bv64 sp 0x5800 8 0x5808 rfl]
+    rw [AtomSep.ptsTo_append (by rw [ht8, hd8]; decide), ht8, add_off_bv64 sp 0x5800 8 0x5808 rfl]
   rw [hu0_sp8]
   refine forget_ptsTo_len (addr := sp + 0x5808#64) (bs := (poly16ToBytes u0).drop 8) (n := 504)
     (by rw [List.length_drop, poly16ToBytes_length]) (by sep_cancel; exact Entails.rfl) ?_
@@ -467,15 +467,15 @@ theorem step_reencU {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   simp only [Nat.lt_irrefl, ↓reduceIte]
   -- 9. `+0xb7f4 .. +0xb814`: `memcpy(sp + 0x2ed0, sp + 0x4b60, 0x600)` & reclaim all temporaries:
   rw [← hcomp_init]
-  refine forget_ptsTo_len (addr := sp + 0x910#64) (n := 16) (Carbon.length_leBytes128 _) (by sep_cancel; exact Entails.rfl) ?_
-  refine forget_ptsTo_len (addr := sp + 0x920#64) (n := 16) (Carbon.length_leBytes128 _) (by sep_cancel; exact Entails.rfl) ?_
-  refine forget_ptsTo_len (addr := sp + 0x930#64) (n := 16) (Carbon.length_leBytes128 _) (by sep_cancel; exact Entails.rfl) ?_
-  refine forget_ptsTo_len (addr := sp + 0x940#64) (n := 16) (Carbon.length_leBytes128 _) (by sep_cancel; exact Entails.rfl) ?_
-  refine forget_ptsTo_len (addr := sp + 0x2ed8#64) (n := 8) (Carbon.Pure.leBytes64_length _) (by sep_cancel; exact Entails.rfl) ?_
+  refine forget_ptsTo_len (addr := sp + 0x910#64) (n := 16) (AtomSep.length_leBytes128 _) (by sep_cancel; exact Entails.rfl) ?_
+  refine forget_ptsTo_len (addr := sp + 0x920#64) (n := 16) (AtomSep.length_leBytes128 _) (by sep_cancel; exact Entails.rfl) ?_
+  refine forget_ptsTo_len (addr := sp + 0x930#64) (n := 16) (AtomSep.length_leBytes128 _) (by sep_cancel; exact Entails.rfl) ?_
+  refine forget_ptsTo_len (addr := sp + 0x940#64) (n := 16) (AtomSep.length_leBytes128 _) (by sep_cancel; exact Entails.rfl) ?_
+  refine forget_ptsTo_len (addr := sp + 0x2ed8#64) (n := 8) (AtomSep.Pure.leBytes64_length _) (by sep_cancel; exact Entails.rfl) ?_
   refine forget_ptsTo_len (addr := sp + 0x2ee0#64) (n := 512) (poly16ToBytes_length u0) (by sep_cancel; exact Entails.rfl) ?_
   refine forget_ptsTo_len (addr := sp + 0x30e0#64) (n := 512) (poly16ToBytes_length u1) (by sep_cancel; exact Entails.rfl) ?_
   refine forget_ptsTo_len (addr := sp + 0x32e0#64) (n := 512) (poly16ToBytes_length u2) (by sep_cancel; exact Entails.rfl) ?_
-  refine forget_ptsTo_len (addr := sp + 0x34e0#64) (n := 8) (Carbon.Pure.leBytes64_length _) (by sep_cancel; exact Entails.rfl) ?_
+  refine forget_ptsTo_len (addr := sp + 0x34e0#64) (n := 8) (AtomSep.Pure.leBytes64_length _) (by sep_cancel; exact Entails.rfl) ?_
   refine forget_ptsTo_len (addr := sp + 0x5160#64) (n := 512) (poly16ToBytes_length e1_0) (by sep_cancel; exact Entails.rfl) ?_
   refine forget_ptsTo_len (addr := sp + 0x5360#64) (n := 512) (poly16ToBytes_length e1_1) (by sep_cancel; exact Entails.rfl) ?_
   refine forget_ptsTo_len (addr := sp + 0x5560#64) (n := 512) (poly16ToBytes_length e1_2) (by sep_cancel; exact Entails.rfl) ?_
@@ -539,8 +539,8 @@ theorem step_reencU {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     rw [← hs0_eq, ← hs1_eq, ← hs2_eq]; symm
     have l0 := ser10PolyLocal_length u0; have l1 := ser10PolyLocal_length u1; have l2 := ser10PolyLocal_length u2
     rw [List.append_assoc,
-        Carbon.ptsTo_append (by rw [l0, List.length_append, l1, l2]; decide),
-        Carbon.ptsTo_append (by rw [l1, l2]; decide), l0, l1]
+        AtomSep.ptsTo_append (by rw [l0, List.length_append, l1, l2]; decide),
+        AtomSep.ptsTo_append (by rw [l1, l2]; decide), l0, l1]
     simp only [BitVec.add_assoc]; rfl
   have hm7c0 : (ptsToUninit (sp + 0x7c0#64) 0x150 ∗ ptsToUninit (sp + 0x910#64) 16 ∗
       ptsToUninit (sp + 0x920#64) 16 ∗ ptsToUninit (sp + 0x930#64) 16 ∗ ptsToUninit (sp + 0x940#64) 16) =

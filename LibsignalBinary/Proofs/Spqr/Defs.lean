@@ -31,12 +31,12 @@ namespace LibsignalBinary.Proofs.Spqr.Defs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs
   emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToUninit regsOwn Reaches
   sepConj_mono_right bupd_frame_l bupd_frame_r ptsTo_uninit_of_full
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoVerification.LibsignalSpqrV1 (
   GF16 Pt SortedSetPt Poly Point EncoderState PolyEncoder ProtoPolynomialEncoder
@@ -795,7 +795,7 @@ theorem reaches_forget_ptsTo_4th {onExit : ProcessOutcome → Prop}
   refine Reaches.bupd_left (Q := A ∗ B ∗ C ∗ ptsToUninit addr bs.length ∗ rest) ?_ hk
   exact Entails.trans
     (sepConj_mono_right A (sepConj_mono_right B (sepConj_mono_right C
-      (Entails.trans (Carbon.sepConj_mono_left rest (ptsTo_uninit_of_full addr bs))
+      (Entails.trans (AtomSep.sepConj_mono_left rest (ptsTo_uninit_of_full addr bs))
         (bupd_frame_r _ rest)))))
     (Entails.trans (sepConj_mono_right A (sepConj_mono_right B (bupd_frame_l C _)))
       (Entails.trans (sepConj_mono_right A (bupd_frame_l B _)) (bupd_frame_l A _)))

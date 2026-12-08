@@ -44,10 +44,10 @@ namespace LibsignalBinary.Proofs.Cli.MainRunRecv1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent CalleeSavedPreserved Dfrac Entails Reaches ReachesAt
+open AtomSep (SepProp SepPersistent CalleeSavedPreserved Dfrac Entails Reaches ReachesAt
   MachineRegs regsOwn StackBelow ptsTo ptsToU64 ptsToU128 ptsToUninit
   ptsTo_append ptsToUninit_add fdCredit fsEntries)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (memcpyAtom)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
@@ -60,7 +60,7 @@ open LibsignalBinary.Proofs.Cli.ExtDepsTypes (
 )
 open LibsignalBinary.Proofs.Cli.ExtDepsProtocol (CliProtocolModelOps)
 open LibsignalBinary.Proofs.Cli.HrmSpecs (
-  CliAllPlacement CliAllLoadedCtx cliAllLoadedCtx_to_hrm cliAllLoadedCtx_to_storesDrop CliHrmModelOps cliRunAtom
+  CliAllPlacement CliAllLoadedCtx cliAllLoadedCtx_to_mainCore cliAllLoadedCtx_to_storesDrop CliHrmModelOps cliRunAtom
 )
 open LibsignalBinary.Proofs.Cli.StoresDrop1 (
   freeBlockNoRefundSpec_frameX16 freeBlockNoRefundSpec_frameX30
@@ -106,7 +106,7 @@ theorem cliAddr_reattach_stp (block : BitVec 64 → Nat → SepProp)
     (ptsTo dst .full (leBytes128 q0 ++ leBytes128 q1) ∗
       CliAddrDetached block name dev q0 q1) ⊢ CliAddressOwn block dst .full name dev := by
   rw [ptsTo_append (addr := dst) (by simp)]
-  simpa only [ptsToU128, Carbon.length_leBytes128, Carbon.sepConj_assoc] using
+  simpa only [ptsToU128, AtomSep.length_leBytes128, AtomSep.sepConj_assoc] using
     cliAddr_reattach_qpair block (dst := dst) (name := name) (dev := dev) (q0 := q0) (q1 := q1) hdst
 
 theorem reaches_forget_u64_2 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -318,7 +318,7 @@ private theorem run_recv_post_decrypt_some_0d94_at {onExit : ProcessOutcome → 
   unfold ReachesAt
   have hpl_d := hpl.storesDrop
   have hctx_mc : ctx ⊢ CodeAtomLoaded memcpyAtom pl :=
-    Entails.trans (cliAllLoadedCtx_to_hrm hctx) (by unfold LibsignalBinary.Proofs.Cli.ExtDepsPlacement.CliHrmLoadedCtx; sep_cancel)
+    Entails.trans (cliAllLoadedCtx_to_mainCore hctx) (by unfold LibsignalBinary.Proofs.Cli.ExtDepsPlacement.CliMainCoreLoadedCtx; sep_cancel)
   have v0ddc := hpl_d.no_veneers cliRunAtom.id 0x0ddc
   have b208 := (aligned_off_props (base := spF) (off := 0x208) (sz := 24) (by omega) (by decide) (by decide) (by omega) (Or.inr (by decide))).2.2
   have hrb : rb = { rb with sp := spF, x19 := storesPtr, x20 := sretPtr,

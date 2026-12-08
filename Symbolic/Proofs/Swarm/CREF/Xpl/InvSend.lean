@@ -51,8 +51,7 @@ whenever `blk` contains a `send` event. -/
 
 /-- Single-move inversion for a `send_wire` block. -/
 theorem xplStep_send {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {p : Participant} {blk : List MachineEvent} {m : Move} {tr : ExecTrace}
-    (hs : m.isSetup = false)
+    {p : Participant} {blk : List MachineEvent} {m : Move} {tr : ExecTrace} (hs : m.isSetup = false)
     (hm : List.Forall₂ (EventMatchesEntry interpretation r S g) blk (m.vis tr))
     (hshape : SendBlockShape blk) (hact : ActorIn p m) : SendStep p blk tr m := by
   obtain ⟨b, hb⟩ := hshape.head

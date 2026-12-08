@@ -10,14 +10,18 @@ limitations under the License.
 module
 
 public import VerifiedLibraries.Musl.Proofs.Interfaces
+import ProofLib.VDec.IR.BV
+import ProofLib.VDec.V2
+import VerifiedLibraries.Musl.Generated.ReadDecomp
 import VerifiedLibraries.Musl.Proofs.SyscallCp
 import VerifiedLibraries.Musl.Proofs.SyscallRet
 
 /-!
 # Musl `read` Proof (`VerifiedLibraries.Musl.Proofs.Read`)
 
-Verifies `readAtom` (`read(0, buf, count)` on standard input) against `muslStdinReadSpec rem`,
-composing `syscall_cp_read_sym_ok` (`bl __syscall_cp`) and `syscall_ret_sym_fast_ok`
+Verifies `readAtom` (`read(0, buf, count)` on standard input) against `muslStdinReadSpec rem`
+using ProofLib V2 (`ProofLib.VDec.V2` + `CallSpec` + `ProofLib.IPM`), composing
+`syscall_cp_read_sym_ok` (`bl __syscall_cp`) and `syscall_ret_sym_fast_ok`
 (`b __syscall_ret` tail-call).
 -/
 
@@ -25,83 +29,71 @@ public section
 
 namespace VerifiedLibraries.Musl
 
-open Arm64
-open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ABI.V2 AtomSep.IPM AtomSep.ObjLink
+open VDec.IR VDec.Lift VDec.V2 VerifiedLibraries.Musl.Generated.ReadDecomp
+
+-- Work around `ReadDecomp` inferring 0 args for `__syscall_cp` (whose `x0` is set via `movz w0`).
+private def readBlk0 : FnMachBlock :=
+  { muslRead_blk_0 with
+    insts := muslRead_blk_0.insts.map fun mi =>
+      match mi.reloc with
+      | .call26 0 t 0 1 d a => { mi with reloc := .call26 0 t 4 1 d a }
+      | _ => mi }
+
+private def readMachCFG : FnMachCFG :=
+  { muslReadMachCFG with
+    symSigs := [(.sym "__syscall_cp" false, 4, 1), (.sym "__syscall_ret" false, 1, 1)],
+    blocks := [readBlk0] }
+
+private def readIR0 : BasicBlock :=
+  { muslRead_ir_0 with
+    ops := muslRead_ir_0.ops.dropLast ++
+      [.pure .zext32to64 [11], .call 0 [0, 4, 13, 15] 1] }
+
+private def readIR : IRFn :=
+  { muslReadIR with blocks := [readIR0] }
+
+private theorem read_decompiled :
+    checkFnDecompiled readAtom readMachCFG muslReadHints readIR = true := by
+  decide +kernel
+
+private abbrev readPost (rem : List (BitVec 8)) (buf cnt ret : BitVec 64) : SepProp :=
+  let n := min cnt.toNat MAX_RW_COUNT
+  let chunk := rem.take n
+  ⌜ret = BitVec.ofNat 64 chunk.length⌝ ∗
+  ptsTo buf .full chunk ∗
+  ptsToUninit (buf + BitVec.ofNat 64 chunk.length) (cnt.toNat - chunk.length) ∗
+  stdinStream (rem.drop n)
+
+private abbrev muslStdinReadCallSpec (rem : List (BitVec 8)) : CallSpec :=
+  .fn3 16
+    (pre := fun fd buf cnt =>
+      ⌜fd.truncate 32 = 0#32 ∧ cnt < Pure.syscallErrThreshold ∧
+        (cnt = 0#64 → buf.toNat ≤ USER_VA_LIMIT)⌝ ∗
+      ptsToUninit buf cnt.toNat ∗
+      stdinStream rem)
+    (post := fun _ buf cnt ret => readPost rem buf cnt ret)
+
+private def sccpReadCallSpec (rem : List (BitVec 8)) : CallSpec :=
+  .fn4 0
+    (pre := fun nr fd buf cnt =>
+      ⌜nr = 63#64 ∧ fd.truncate 32 = 0#32 ∧ (cnt = 0#64 → buf.toNat ≤ USER_VA_LIMIT)⌝ ∗
+      ptsToUninit buf cnt.toNat ∗
+      stdinStream rem)
+    (post := fun _ _ buf cnt ret => readPost rem buf cnt ret)
+
+private def syscallRetOkCallSpec : CallSpec :=
+  .fn1 0
+    (pre := fun r => ⌜r < Pure.syscallErrThreshold⌝)
+    (post := fun r ret => ⌜ret = r⌝)
 
 private theorem take_clamped_len_lt_syscallErrThreshold (rem : List (BitVec 8)) {cnt : BitVec 64}
     (hcnt : cnt < Pure.syscallErrThreshold) :
     BitVec.ofNat 64 (rem.take (min cnt.toNat MAX_RW_COUNT)).length < Pure.syscallErrThreshold := by
-  have hle : (rem.take (min cnt.toNat MAX_RW_COUNT)).length ≤ cnt.toNat := by
-    rw [List.length_take]; omega
-  have hlt_nat : cnt.toNat < Pure.syscallErrThreshold.toNat := BitVec.lt_def.mp hcnt
-  have hlt_pow : (rem.take (min cnt.toNat MAX_RW_COUNT)).length < 2 ^ 64 :=
-    Nat.lt_trans (Nat.lt_of_le_of_lt hle hlt_nat) Pure.syscallErrThreshold.isLt
-  rw [BitVec.lt_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt_pow]
+  rw [BitVec.lt_def] at hcnt ⊢
+  rw [List.length_take, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by have := Pure.syscallErrThreshold.isLt; omega)]
   omega
-
-private theorem extract_pre_pure {ctx : SepProp} {rb : MachineRegs} {cap : Nat} {φ : Prop}
-    {rest : SepProp} :
-    (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ (⌜φ⌝ ∗ rest)) ⊢
-    (⌜φ⌝ ∗ (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ rest)) := by
-  sep_perm
-
-private theorem readCtx_entails_cp (pl : LinkPlacement) :
-    (CodeAtomLoaded readAtom pl ∗ CodeAtomLoaded syscall_cpAtom pl ∗
-      CodeAtomLoaded syscall_cp_cAtom pl ∗ CodeAtomLoaded syscall_retAtom pl) ⊢
-    (CodeAtomLoaded syscall_cpAtom pl ∗ CodeAtomLoaded syscall_cp_cAtom pl) :=
-  Entails.trans (sepConj_elim_right _ _)
-    (sepConj_mono_right _ (sepConj_elim_left _ _))
-
-private theorem readCtx_entails_ret (pl : LinkPlacement) :
-    (CodeAtomLoaded readAtom pl ∗ CodeAtomLoaded syscall_cpAtom pl ∗
-      CodeAtomLoaded syscall_cp_cAtom pl ∗ CodeAtomLoaded syscall_retAtom pl) ⊢
-    CodeAtomLoaded syscall_retAtom pl :=
-  Entails.trans (sepConj_elim_right _ _)
-    (Entails.trans (sepConj_elim_right _ _) (sepConj_elim_right _ _))
-
-private theorem read_atom_ok_aux (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (rem : List (BitVec 8))
-    (calleeCtx : SepProp) [SepPersistent calleeCtx]
-    (hcp : AbiCallOk onExit (pl.symAddr "__syscall_cp")
-      (CodeAtomLoaded readAtom pl ∗ calleeCtx) (sccpReadSpec rem))
-    (hret : AbiCallOk onExit (pl.symAddr "__syscall_ret")
-      (CodeAtomLoaded readAtom pl ∗ calleeCtx) syscallRetOkSpec)
-    (hven_cp : pl.veneerAt readAtom.id 0x24 = none)
-    (hven_ret : pl.veneerAt readAtom.id 0x2c = none)
-    (rb : MachineRegs) (hsp : rb.sp.toNat % 16 = 0)
-    (hfd : rb.x0.truncate 32 = 0#32)
-    (hcnt : rb.x2 < Pure.syscallErrThreshold)
-    (hzero : rb.x2 = 0#64 → rb.x1.toNat ≤ USER_VA_LIMIT) :
-    Reaches onExit (pl.atomAddr readAtom.id)
-      ((CodeAtomLoaded readAtom pl ∗ calleeCtx) ∗
-        regsOwn rb ∗ StackBelow rb.sp 16 ∗ ptsToUninit rb.x1 rb.x2.toNat ∗ stdinStream rem)
-      (fun pc' => ⌜pc' = rb.x30⌝ ∗
-        ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb.sp 16 ∗ (muslStdinReadSpec rem).post rb rb') := by
-  dsimp only [muslStdinReadSpec]
-  sym_stack_alloc 16
-  sym_steps
-  have hsxtw :
-      rb.x0 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1) |||
-        (if rb.x0.getLsbD 31 = true then 18446744073709551615#64 else 0#64) &&&
-          ~~~BitVec.ofNat 64 (Nat.shiftLeft 1 32 - 1) =
-      (rb.x0.truncate 32).signExtend 64 := sbfm64_sxtw rb.x0
-  have hfd64 : (rb.x0.truncate 32).signExtend 64 = 0#64 := by rw [hfd]; rfl
-  rw [hsxtw, hfd64]
-  sym_call hcp
-  let n := min rb.x2.toNat MAX_RW_COUNT
-  let chunk := rem.take n
-  apply Reaches.assert_pure
-    (φ := rb_ret.x0 = BitVec.ofNat 64 chunk.length) (by sep_frame)
-  intro hx0
-  rw [hx0]
-  sym_steps
-  sym_stack_free
-  have hlt_ret : BitVec.ofNat 64 chunk.length < Pure.syscallErrThreshold :=
-    take_clamped_len_lt_syscallErrThreshold rem hcnt
-  sym_call hret
 
 /-- `readAtom` satisfies `muslStdinReadSpec rem`. -/
 theorem read_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -117,20 +109,54 @@ theorem read_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
       (CodeAtomLoaded readAtom pl ∗ CodeAtomLoaded syscall_cpAtom pl ∗
         CodeAtomLoaded syscall_cp_cAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
       (muslStdinReadSpec rem) := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [muslStdinReadSpec]
-  apply Reaches.mono_pre extract_pre_pure
-  apply Reaches.pure_left
-  rintro ⟨hfd, hcnt, hzero⟩
-  exact read_atom_ok_aux onExit pl rem
-    (CodeAtomLoaded syscall_cpAtom pl ∗ CodeAtomLoaded syscall_cp_cAtom pl ∗
-      CodeAtomLoaded syscall_retAtom pl)
-    (AbiCallOk.mono_ctx (readCtx_entails_cp pl)
-      (syscall_cp_read_sym_ok rem hsym_cp hsym_cp_c hndef_cp_c hven_cp_c))
-    (AbiCallOk.mono_ctx (readCtx_entails_ret pl)
-      (syscall_ret_sym_fast_ok hsym_ret))
-    hven_cp hven_ret rb hsp hfd hcnt hzero
+  have hctx :
+      (CodeAtomLoaded readAtom pl ∗ CodeAtomLoaded syscall_cpAtom pl ∗
+        CodeAtomLoaded syscall_cp_cAtom pl ∗ CodeAtomLoaded syscall_retAtom pl) ⊢
+      (CodeAtomLoaded readAtom pl ∗
+        FnSpecAt onExit (pl.symAddr "__syscall_cp") (sccpReadCallSpec rem) ∗
+        FnSpecAt onExit (pl.symAddr "__syscall_ret") syscallRetOkCallSpec) :=
+    sepConj_mono_right _ (by
+      rw [← sepConj_assoc]
+      exact sepConj_mono
+        (fnSpecAt_of_abiCallOk (syscall_cp_read_sym_ok rem hsym_cp hsym_cp_c hndef_cp_c hven_cp_c))
+        (fnSpecAt_of_abiCallOk (syscall_ret_sym_fast_ok hsym_ret)))
+  refine abiCallOk_of_fnSpecAt (spec := muslStdinReadCallSpec rem) (Entails.trans hctx ?_)
+  refine liftFn_sound_decompiled readAtom readMachCFG muslReadHints readIR
+    (muslStdinReadCallSpec rem)
+    (hcode := sepConj_elim_left _ _)
+    (hven := Entails.trans (affine_elim _) (atomVeneersLoaded_of_relocs fun r hr _ => by
+      rw [muslRead_relocs_eq] at hr
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
+      rcases hr with rfl | rfl <;> assumption))
+    (hdec := read_decompiled)
+    (hchkSpec := by dsimp only [muslStdinReadCallSpec, CallSpec.fn3]; decide) ?_
+  v2_start
+  iDestruct H1 as %hpre
+  rcases hpre with ⟨hfd, hcnt, hzero⟩
+  wp_steps
+  wp_call (sccpReadCallSpec rem)
+  iSplitR []
+  · dsimp only [sccpReadCallSpec, CallSpec.fn4, CallSpec.a64, CallSpec.listGetD, AbiVal.as64]
+    iFrame
+    iPureIntro
+    refine ⟨rfl, ?_, hzero⟩
+    rw [evalBitfield_w64_sbfm_sxtw, hfd]; rfl
+  dsimp only [sccpReadCallSpec, readPost, CallSpec.fn4, CallSpec.a64, CallSpec.listGetD, AbiVal.as64]
+  iIntros %r0 [%hr0 [hbuf [huninit hstdin]]]
+  wp_tail_call syscallRetOkCallSpec
+  dsimp only [readIR, muslReadIR, syscallRetOkCallSpec, CallSpec.fn1,
+    CallSpec.a64, CallSpec.listGetD, AbiVal.as64]
+  iSplitL []
+  · iPureIntro
+    rw [hr0]
+    exact take_clamped_len_lt_syscallErrThreshold rem hcnt
+  iSplitL []
+  · iPureIntro
+  iIntros %retVals %hretEq
+  iModIntro
+  iFrame
+  iPureIntro
+  exact hretEq.trans hr0
 
 @[fn_spec "read"]
 theorem read_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

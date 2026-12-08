@@ -16,9 +16,11 @@ public import Symbolic.Proofs.LegacyFromInit.Binary
 /-!
 # Direct-ELF and Real-Primitive CLI Refinement Shapes and Disproof Lemmas
 
-Defines `CliSetupMatchesReal`, `cliCompShapeElf`, `cliCompShapeRealSpec`, `cliCompShapeSpqr`, and
-`cliCompShapeReal` over `elfRelGuarded elf` and `elfRel elf` (`Program.pureMem`), together with the
-witness-to-disproof lemmas refuting `SignalSessionSecureForLegacy` and `SignalSessionSecureLegacy`.
+**Checked by Lean.** Bug-injection harness infrastructure outside every promoted headline's trusted
+base. Defines `CliSetupMatchesReal`, `cliCompShapeElf`, `cliCompShapeRealSpec`, `cliCompShapeSpqr`,
+and `cliCompShapeReal` over `elfRelGuarded elf` and `elfRel elf` (`Program.pureMem`), together with
+the witness-to-disproof lemmas refuting `SignalSessionSecureForLegacy` and
+`SignalSessionSecureLegacy`.
 -/
 
 @[expose] public section

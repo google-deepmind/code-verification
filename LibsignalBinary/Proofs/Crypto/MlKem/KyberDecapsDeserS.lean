@@ -40,11 +40,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsDeserS
 
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac MachineRegs Reaches SepProp StackBelow
   ptsTo ptsToUninit ptsTo_split_three_eq regsOwn
 )
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement RODataAtomLoaded)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement RODataAtomLoaded)
 open CryptoGames.MLKEM (bytesToPoly16)
 open LibsignalBinary.Generated.Crypto (cst16_off2110Atom)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.MlKem (byteDecodeMod)
@@ -131,10 +131,10 @@ theorem step_decaps_deser_s {onExit : ProcessOutcome → Prop}
   have hctx3 : Kyber1024LoadedCtx pl ⊢
       CodeAtomLoaded kyberDecapsNeonAtom pl ∗ RODataAtomLoaded cst16_off2110Atom pl ∗
         Kyber1024LoadedCtx pl := by
-    refine Carbon.Entails.trans (Carbon.Entails.of_eq (Carbon.pers_dup _)) ?_
-    refine Carbon.sepConj_mono hcode ?_
-    refine Carbon.Entails.trans (Carbon.Entails.of_eq (Carbon.pers_dup _)) ?_
-    exact Carbon.sepConj_mono_left _ hrod2110
+    refine AtomSep.Entails.trans (AtomSep.Entails.of_eq (AtomSep.pers_dup _)) ?_
+    refine AtomSep.sepConj_mono hcode ?_
+    refine AtomSep.Entails.trans (AtomSep.Entails.of_eq (AtomSep.pers_dup _)) ?_
+    exact AtomSep.sepConj_mono_left _ hrod2110
   have hsk_len : sk.toList.length = 3168 := sk.2
   have hframe_part :
       ptsToUninit spF 0x87f0 =
@@ -234,14 +234,14 @@ theorem step_decaps_deser_s {onExit : ProcessOutcome → Prop}
     codeAtomLoaded_subslice_noRelocs (start := 0x00bc) (len := 0x0080)
       kyberDecapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
   refine Reaches.mono_pre (P' := Kyber1024LoadedCtx pl ∗ (regsOwn rb4 ∗ ptsToUninit (spF + 0x38e0#64) 512 ∗ _))
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine step_zero38_at hcode 0x00bc 0x013c hsub_z0 rfl hsp4 hspF_al (by rw [hsimd4]; exact hv1_3) ?_
   have hsk0 := ptsTo_split_three_eq (base := skPtr) (dq := dqSk) (bs := sk.toList) (off := 0) (len := 384) (by omega) (by omega)
   simp only [Nat.zero_add, BitVec.add_zero] at hsk0
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ (regsOwn rb4 ∗ ptsTo skPtr dqSk ((sk.toList.drop 0).take 384) ∗
       ptsToUninit (spF + 0x38e0#64) 512 ∗ _))
-    (by sep_rw [hsk0]; sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_rw [hsk0]; sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine dec_skPke_raw_loop0_013c hcode (hbs := by simp [hsk_len]) hx8_4 hx9_4 hx10_4
     (by rw [hsimd4]; exact hv0_3) (by rw [hsimd4]; exact hv3_3)
     fun rb5 sHat0Bs ⟨_, _, _, _, _, hrb5⟩ hs0_len _ hs0_bnd hs0_rep => ?_
@@ -260,7 +260,7 @@ theorem step_decaps_deser_s {onExit : ProcessOutcome → Prop}
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ regsOwn rb6 ∗
       (StackBelow spF 1136 ∗ ptsToUninit (spF + 0x7770#64) 512 ∗ ptsTo (spF + 0x38e0#64) .full sHat0Bs ∗ _))
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine call_memcpy_demote hpl hcode 0x01a4 512 (by decide +kernel) (hpl.veneer_decaps 0x01a4)
     (by decide +kernel) hsp6 hspF_al hx0_6 hx1_6 (by rw [hx2_6]; rfl) hs0_len
     (sp_off_va hspF_va 0x7770 512 (by decide)) (sp_off_va hspF_va 0x38e0 512 (by decide)) fun rb7 hcs7 => ?_
@@ -268,7 +268,7 @@ theorem step_decaps_deser_s {onExit : ProcessOutcome → Prop}
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ (regsOwn rb7 ∗
       ptsTo (spF + 0x8a0#64) .full (leBytes128 0x0b0a0a09080707060504040302010100#128) ∗ _))
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine step_pre1 hcode (hcs7.sp_eq.trans hsp6) hspF_al
     fun rb8 hsp8 hx29_8 hx8_8 ⟨hx19_8, hx20_8, hx21_8, hx22_8, hx23_8, hx26_8⟩ hv0_8 hv1_8 hv3_8 => ?_
   have hsub_z1 : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
@@ -276,14 +276,14 @@ theorem step_decaps_deser_s {onExit : ProcessOutcome → Prop}
     codeAtomLoaded_subslice_noRelocs (start := 0x01b8) (len := 0x0080)
       kyberDecapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
   refine Reaches.mono_pre (P' := Kyber1024LoadedCtx pl ∗ (regsOwn rb8 ∗ ptsToUninit (spF + 0x38e0#64) 512 ∗ _))
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine step_zero38_at hcode 0x01b8 0x0238 hsub_z1 rfl hsp8 hspF_al hv1_8 ?_
   have hsk1 := ptsTo_split_three_eq (base := skPtr) (dq := dqSk) (bs := sk.toList) (off := 384) (len := 384) (by omega) (by omega)
   simp only [Nat.reduceAdd] at hsk1
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ (regsOwn rb8 ∗ ptsTo (skPtr + 0x180#64) dqSk ((sk.toList.drop 384).take 384) ∗
       ptsToUninit (spF + 0x38e0#64) 512 ∗ _))
-    (by sep_rw [hsk1]; sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_rw [hsk1]; sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine dec_skPke_raw_loop1_0238 hcode (hbs := by simp [hsk_len]) hx8_8
     (hx21_8.trans (hcs7.x21_eq.trans hx21_6))
     (hx19_8.trans (hcs7.x19_eq.trans (hx19_6.trans (by
@@ -304,7 +304,7 @@ theorem step_decaps_deser_s {onExit : ProcessOutcome → Prop}
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ regsOwn rb10 ∗
       (StackBelow spF 1136 ∗ ptsToUninit (spF + 0x7970#64) 512 ∗ ptsTo (spF + 0x38e0#64) .full sHat1Bs ∗ _))
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine call_memcpy_demote hpl hcode 0x02a0 512 (by decide +kernel) (hpl.veneer_decaps 0x02a0)
     (by decide +kernel) hsp10 hspF_al hx0_10 hx1_10 (by rw [hx2_10]; rfl) hs1_len
     (sp_off_va hspF_va 0x7970 512 (by decide)) (sp_off_va hspF_va 0x38e0 512 (by decide)) fun rb11 hcs11 => ?_
@@ -316,7 +316,7 @@ theorem step_decaps_deser_s {onExit : ProcessOutcome → Prop}
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ (regsOwn rb11 ∗
       ptsTo (spF + 0x8a0#64) .full (leBytes128 0x0b0a0a09080707060504040302010100#128) ∗ _))
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine step_pre2 hcode (hcs11.sp_eq.trans hsp10) hspF_al hx22_11
     fun rb12 hsp12 hx29_12 hx8_12 hx9_12 ⟨hx19_12, hx20_12, hx22_12, hx23_12, hx26_12⟩ hv0_12 hv1_12 hv3_12 => ?_
   have hsub_z2 : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
@@ -324,14 +324,14 @@ theorem step_decaps_deser_s {onExit : ProcessOutcome → Prop}
     codeAtomLoaded_subslice_noRelocs (start := 0x02b8) (len := 0x0080)
       kyberDecapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
   refine Reaches.mono_pre (P' := Kyber1024LoadedCtx pl ∗ (regsOwn rb12 ∗ ptsToUninit (spF + 0x38e0#64) 512 ∗ _))
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine step_zero38_at hcode 0x02b8 0x0338 hsub_z2 rfl hsp12 hspF_al hv1_12 ?_
   have hsk2 := ptsTo_split_three_eq (base := skPtr) (dq := dqSk) (bs := sk.toList) (off := 768) (len := 384) (by omega) (by omega)
   simp only [Nat.reduceAdd] at hsk2
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ (regsOwn rb12 ∗ ptsTo (skPtr + 0x300#64) dqSk ((sk.toList.drop 768).take 384) ∗
       ptsToUninit (spF + 0x38e0#64) 512 ∗ _))
-    (by sep_rw [hsk2]; sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_rw [hsk2]; sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine dec_skPke_raw_loop2_0338 hcode (hbs := by simp [hsk_len]) hx8_12
     (hx19_12.trans (hcs11.x19_eq.trans hx19_10)) hx9_12 hv0_12 hv3_12
     fun rb13 sHat2Bs ⟨_, _, _, _, _, hrb13⟩ hs2_len _ hs2_bnd hs2_rep => ?_
@@ -350,7 +350,7 @@ theorem step_decaps_deser_s {onExit : ProcessOutcome → Prop}
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ regsOwn rb14 ∗
       (StackBelow spF 1136 ∗ ptsToUninit (spF + 0x7b70#64) 512 ∗ ptsTo (spF + 0x38e0#64) .full sHat2Bs ∗ _))
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine call_memcpy_demote hpl hcode 0x03a0 512 (by decide +kernel) (hpl.veneer_decaps 0x03a0)
     (by decide +kernel) hsp14 hspF_al hx0_14 hx1_14 (by rw [hx2_14]; rfl) hs2_len
     (sp_off_va hspF_va 0x7b70 512 (by decide)) (sp_off_va hspF_va 0x38e0 512 (by decide)) fun rb15 hcs15 => ?_
@@ -360,7 +360,7 @@ theorem step_decaps_deser_s {onExit : ProcessOutcome → Prop}
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ (regsOwn rb15 ∗ ptsToUninit (spF + 0x880#64) 8 ∗
       ptsTo (spF + 0x8a0#64) .full (leBytes128 0x0b0a0a09080707060504040302010100#128) ∗ _))
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine step_pre3 hcode (hcs15.sp_eq.trans hsp14) hspF_al hx22_15
     fun rb16 hsp16 hx29_16 hx8_16 hx9_16 ⟨hx19_16, hx20_16, hx23_16, hx26_16⟩ hv0_16 hv1_16 hv3_16 => ?_
   have hsub_z3 : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢
@@ -368,14 +368,14 @@ theorem step_decaps_deser_s {onExit : ProcessOutcome → Prop}
     codeAtomLoaded_subslice_noRelocs (start := 0x03bc) (len := 0x0080)
       kyberDecapsNeonAtom_bytes_len (by decide +kernel) (hrel := by decide +kernel)
   refine Reaches.mono_pre (P' := Kyber1024LoadedCtx pl ∗ (regsOwn rb16 ∗ ptsToUninit (spF + 0x38e0#64) 512 ∗ _))
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine step_zero38_at hcode 0x03bc 0x043c hsub_z3 rfl hsp16 hspF_al hv1_16 ?_
   have hsk3 := ptsTo_split_three_eq (base := skPtr) (dq := dqSk) (bs := sk.toList) (off := 1152) (len := 384) (by omega) (by omega)
   simp only [Nat.reduceAdd] at hsk3
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ (regsOwn rb16 ∗ ptsTo (skPtr + 0x480#64) dqSk ((sk.toList.drop 1152).take 384) ∗
       ptsToUninit (spF + 0x38e0#64) 512 ∗ _))
-    (by sep_rw [hsk3]; sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_rw [hsk3]; sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine dec_skPke_raw_loop3_043c hcode (hbs := by simp [hsk_len]) hx8_16
     (hx19_16.trans (hcs15.x19_eq.trans hx19_14)) hx9_16 hv0_16 hv3_16
     fun rb17 sHat3Bs ⟨_, _, _, _, _, hrb17⟩ hs3_len _ hs3_bnd hs3_rep => ?_
@@ -394,7 +394,7 @@ theorem step_decaps_deser_s {onExit : ProcessOutcome → Prop}
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ regsOwn rb18 ∗
       (StackBelow spF 1136 ∗ ptsToUninit (spF + 0x7d70#64) 512 ∗ ptsTo (spF + 0x38e0#64) .full sHat3Bs ∗ _))
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine call_memcpy_demote hpl hcode 0x04a4 512 (by decide +kernel) (hpl.veneer_decaps 0x04a4)
     (by decide +kernel) hsp18 hspF_al hx0_18 hx1_18 (by rw [hx2_18]; rfl) hs3_len
     (sp_off_va hspF_va 0x7d70 512 (by decide)) (sp_off_va hspF_va 0x38e0 512 (by decide)) fun rb19 hcs19 => ?_
@@ -416,7 +416,7 @@ theorem step_decaps_deser_s {onExit : ProcessOutcome → Prop}
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ regsOwn rb20 ∗
       (StackBelow spF 1136 ∗ ptsToUninit (spF + 0x38e0#64) 0x800 ∗ _))
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine call_memset_demote hpl hcode 0x04b8 0x800 (by decide +kernel) (hpl.veneer_decaps 0x04b8)
     (by decide +kernel) hsp20 hspF_al hx0_20 hx1_20 (by rw [hx2_20]; rfl)
     (sp_off_va hspF_va 0x38e0 0x800 (by decide)) fun rbOut hcsOut => ?_

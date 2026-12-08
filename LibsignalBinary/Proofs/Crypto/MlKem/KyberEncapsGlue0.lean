@@ -37,13 +37,13 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsGlue0
 
 open Arm64 (leBytes64 word32OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk CalleeSavedPreserved Dfrac Entails MachineRegs Reaches
+open AtomSep (AbiSpec AbiCallOk CalleeSavedPreserved Dfrac Entails MachineRegs Reaches
   SepPersistent SepProp StackBelow emp pers_dup
   ptsTo ptsTo_append ptsTo_uninit_of_full ptsToUninit ptsToUninit_add pure_sepConj_elim_left
   pure_sepConj_intro_left regsOwn sepConj_assoc sepConj_comm sepConj_elim_left
   sepConj_mono sepConj_mono_left sepConj_mono_right stackBelow_alloc stackBelow_free_uninit
   step_atom_tail_jump26_conseq)
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RelocSite relocSiteAt
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RelocSite relocSiteAt
   step_atom_call26_frameX30)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.MlKem (
   Kyber1024EncapsTerminates Kyber1024DecapsTerminates
@@ -82,15 +82,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.StackProbe (
     ptsTo rb.x8 .full
       ((kyber1024EncapsVec pk rand).1.toList ++ (kyber1024EncapsVec pk rand).2.toList)
 
-theorem kyberEncapsSpec_frameX16 (dqPk dqRand : Dfrac)
-    (pk : List.Vector (BitVec 8) 1568) (rand : List.Vector (BitVec 8) 32) :
-    (kyberEncapsSpec dqPk dqRand pk rand).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem kyberEncapsSpec_frameX30 (dqPk dqRand : Dfrac)
-    (pk : List.Vector (BitVec 8) 1568) (rand : List.Vector (BitVec 8) 32) :
-    (kyberEncapsSpec dqPk dqRand pk rand).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames kyberEncapsSpec
 
 /-- Internal AAPCS64 contract for `neon::kyber_encapsulate` (`x0 = sretPtr` `1600` B,
     `x1 = pkPtr` `1568` B, `x2 = randPtr` `32` B). -/
@@ -108,16 +100,6 @@ theorem kyberEncapsSpec_frameX30 (dqPk dqRand : Dfrac)
     ptsTo rb.x0 .full
       ((kyber1024EncapsVec pk rand).1.toList ++ (kyber1024EncapsVec pk rand).2.toList)
 
-theorem kyberEncapsNeonSpec_frameX16 (dqPk dqRand : Dfrac)
-    (pk : List.Vector (BitVec 8) 1568) (rand : List.Vector (BitVec 8) 32) :
-    (kyberEncapsNeonSpec dqPk dqRand pk rand).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem kyberEncapsNeonSpec_frameX30 (dqPk dqRand : Dfrac)
-    (pk : List.Vector (BitVec 8) 1568) (rand : List.Vector (BitVec 8) 32) :
-    (kyberEncapsNeonSpec dqPk dqRand pk rand).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- AAPCS64 contract for `mlkem1024::kyber::decapsulate` (`x8 = sretPtr` `32` B,
     `x0 = skPtr` `3168` B, `x1 = ctPtr` `1568` B) under `Kyber1024DecapsTerminates sk.toList`. -/
 @[expose] noncomputable def kyberDecapsSpec (dqSk dqCt : Dfrac)
@@ -133,15 +115,7 @@ theorem kyberEncapsNeonSpec_frameX30 (dqPk dqRand : Dfrac)
     ptsTo rb.x1 dqCt ct.toList ∗
     ptsTo rb.x8 .full (kyber1024DecapsVec sk ct).toList
 
-theorem kyberDecapsSpec_frameX16 (dqSk dqCt : Dfrac)
-    (sk : List.Vector (BitVec 8) 3168) (ct : List.Vector (BitVec 8) 1568) :
-    (kyberDecapsSpec dqSk dqCt sk ct).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem kyberDecapsSpec_frameX30 (dqSk dqCt : Dfrac)
-    (sk : List.Vector (BitVec 8) 3168) (ct : List.Vector (BitVec 8) 1568) :
-    (kyberDecapsSpec dqSk dqCt sk ct).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames kyberDecapsSpec
 
 /-- Internal AAPCS64 contract for `neon::kyber_decapsulate` (`x0 = sretPtr` `32` B,
     `x1 = skPtr` `3168` B, `x2 = ctPtr` `1568` B). -/
@@ -157,16 +131,6 @@ theorem kyberDecapsSpec_frameX30 (dqSk dqCt : Dfrac)
     ptsTo rb.x1 dqSk sk.toList ∗
     ptsTo rb.x2 dqCt ct.toList ∗
     ptsTo rb.x0 .full (kyber1024DecapsVec sk ct).toList
-
-theorem kyberDecapsNeonSpec_frameX16 (dqSk dqCt : Dfrac)
-    (sk : List.Vector (BitVec 8) 3168) (ct : List.Vector (BitVec 8) 1568) :
-    (kyberDecapsNeonSpec dqSk dqCt sk ct).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem kyberDecapsNeonSpec_frameX30 (dqSk dqCt : Dfrac)
-    (sk : List.Vector (BitVec 8) 3168) (ct : List.Vector (BitVec 8) 1568) :
-    (kyberDecapsNeonSpec dqSk dqCt sk ct).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Reduces `kyberEncapsAtom` (`mov x2, x1; mov x1, x0; mov x0, x8; b neon::kyber_encapsulate`)
     to `kyberEncapsNeonAtom`. -/
@@ -344,7 +308,7 @@ theorem step_call26_kyber {onExit : ProcessOutcome → Prop}
   refine Reaches.mono_pre hpre' ?_
   refine step_atom_call26_frameX30 hx30 hctx hrel hkind hadd hndef hw0 halign_atom hsp hcap
     (hct.symm ▸ hok) fun rb' hcs => ?_
-  rw [Carbon.atomAddr_add_off_add4]
+  rw [AtomSep.atomAddr_add_off_add4]
   exact hcont rb' hcs
 
 /-! ## 3. Shared 160-Byte Callee-Save Frame, Prologues, & Epilogues -/
@@ -414,7 +378,7 @@ theorem calleeSaveSlot160_to_uninit (sp1 : BitVec 64) (rb0 : MachineRegs) :
     rw [merge_ptsTo_16_tail (hp16 _ _) (by simp)]
     rw [merge_ptsTo_head16 (hp16 _ _) (by simp)]
   refine Entails.trans (ptsTo_uninit_of_full sp1 _) ?_
-  simp only [List.length_append, Carbon.Pure.leBytes64_length]
+  simp only [List.length_append, AtomSep.Pure.leBytes64_length]
   exact Entails.rfl
 
 @[expose] def segEncPrologue : CodeAtom :=
@@ -518,7 +482,7 @@ theorem step_encaps_prologue_alloc {onExit : ProcessOutcome → Prop}
     exact ptsToUninit_eq_uninitSlots (rb0.sp - 160#64) 0 16 10 (by decide)
   sep_rw [hcs_split]
   dsimp only [uninitSlots]
-  simp only [Nat.zero_add, Nat.reduceAdd, BitVec.add_zero, Carbon.sepConj_emp]
+  simp only [Nat.zero_add, Nat.reduceAdd, BitVec.add_zero, AtomSep.sepConj_emp]
   sym_steps 11
   change Reaches onExit (pl.atomAddr kyberEncapsNeonAtom.id + 0x2c#64) _ _
   -- Fold calleeSaveSlot160 and run 8-page probe (+0x2c .. +0x40)
@@ -570,7 +534,7 @@ theorem step_encaps_prologue_alloc {onExit : ProcessOutcome → Prop}
       (ctx ∗ regsOwn { rbP with sp := spF } ∗
         StackBelow spF 1136 ∗ calleeSaveSlot160 sp1 rb0 ∗ R))
     (by dsimp only [spF]; sep_rw [hmerge_frame]; sep_frame) ?_
-  refine Carbon.Reaches_ptsToUninit_va_bound (by decide : 0 < 0x80e0) fun hva => ?_
+  refine AtomSep.Reaches_ptsToUninit_va_bound (by decide : 0 < 0x80e0) fun hva => ?_
   refine Reaches.mono_pre ?_
     (hcont { rbP with sp := spF } hsp0_ge (Nat.le_trans hva (by decide)) hspF_al rfl
       (by subst hrbP; exact hx29_eq) (by subst hrbP; rfl) (by subst hrbP; rfl) (by subst hrbP; rfl))
@@ -626,7 +590,7 @@ theorem step_decaps_prologue_alloc {onExit : ProcessOutcome → Prop}
     exact ptsToUninit_eq_uninitSlots (rb0.sp - 160#64) 0 16 10 (by decide)
   sep_rw [hcs_split]
   dsimp only [uninitSlots]
-  simp only [Nat.zero_add, Nat.reduceAdd, BitVec.add_zero, Carbon.sepConj_emp]
+  simp only [Nat.zero_add, Nat.reduceAdd, BitVec.add_zero, AtomSep.sepConj_emp]
   sym_steps 11
   change Reaches onExit (pl.atomAddr kyberDecapsNeonAtom.id + 0x2c#64) _ _
   refine Reaches.mono_pre
@@ -677,7 +641,7 @@ theorem step_decaps_prologue_alloc {onExit : ProcessOutcome → Prop}
       (ctx ∗ regsOwn { rbP with sp := spF } ∗
         StackBelow spF 1136 ∗ calleeSaveSlot160 sp1 rb0 ∗ R))
     (by dsimp only [spF]; sep_rw [hmerge_frame]; sep_frame) ?_
-  refine Carbon.Reaches_ptsToUninit_va_bound (by decide : 0 < 0x87f0) fun hva => ?_
+  refine AtomSep.Reaches_ptsToUninit_va_bound (by decide : 0 < 0x87f0) fun hva => ?_
   refine Reaches.mono_pre ?_
     (hcont { rbP with sp := spF } hsp0_ge (Nat.le_trans hva (by decide)) hspF_al rfl
       (by subst hrbP; exact hx29_eq) (by subst hrbP; rfl) (by subst hrbP; rfl) (by subst hrbP; rfl))
@@ -730,7 +694,7 @@ theorem step_encaps_epilogue_ret {onExit : ProcessOutcome → Prop}
   sym_steps 10
   rw [hsp1_add]
   apply bind_regs; intro rbE hrbE
-  refine Carbon.Reaches.bupd_left
+  refine AtomSep.Reaches.bupd_left
     (Q := ptsToUninit sp1 160 ∗
       (CodeAtomLoaded segEncEpilogue (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + 0xacc4#64)) ∗
         regsOwn rbE ∗ StackBelow sp1 34128 ∗ ctx ∗ Q))
@@ -740,7 +704,7 @@ theorem step_encaps_epilogue_ret {onExit : ProcessOutcome → Prop}
         _ ⊢ calleeSaveSlot160 sp1 rb0 ∗
           (CodeAtomLoaded segEncEpilogue (shiftPl pl (pl.atomAddr kyberEncapsNeonAtom.id + 0xacc4#64)) ∗
             regsOwn rbE ∗ StackBelow sp1 34128 ∗ ctx ∗ Q)) ?_
-    exact Entails.trans (sepConj_mono_left _ (calleeSaveSlot160_to_uninit sp1 rb0)) (Carbon.bupd_frame_r _ _)
+    exact Entails.trans (sepConj_mono_left _ (calleeSaveSlot160_to_uninit sp1 rb0)) (AtomSep.bupd_frame_r _ _)
   have hfree_cs : (StackBelow sp1 34128 ∗ ptsToUninit sp1 160) = StackBelow rb0.sp 34288 :=
     stackBelow_free_uninit (sp := rb0.sp) (rem := 34128) (frame := 160) (by omega)
   refine Reaches.mono_pre
@@ -805,7 +769,7 @@ theorem step_decaps_epilogue_ret {onExit : ProcessOutcome → Prop}
   sym_steps 10
   rw [hsp1_add]
   apply bind_regs; intro rbE hrbE
-  refine Carbon.Reaches.bupd_left
+  refine AtomSep.Reaches.bupd_left
     (Q := ptsToUninit sp1 160 ∗
       (CodeAtomLoaded segDecEpilogue (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0xe6b0#64)) ∗
         regsOwn rbE ∗ StackBelow sp1 35936 ∗ ctx ∗ Q))
@@ -815,7 +779,7 @@ theorem step_decaps_epilogue_ret {onExit : ProcessOutcome → Prop}
         _ ⊢ calleeSaveSlot160 sp1 rb0 ∗
           (CodeAtomLoaded segDecEpilogue (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0xe6b0#64)) ∗
             regsOwn rbE ∗ StackBelow sp1 35936 ∗ ctx ∗ Q)) ?_
-    exact Entails.trans (sepConj_mono_left _ (calleeSaveSlot160_to_uninit sp1 rb0)) (Carbon.bupd_frame_r _ _)
+    exact Entails.trans (sepConj_mono_left _ (calleeSaveSlot160_to_uninit sp1 rb0)) (AtomSep.bupd_frame_r _ _)
   have hfree_cs : (StackBelow sp1 35936 ∗ ptsToUninit sp1 160) = StackBelow rb0.sp 36096 :=
     stackBelow_free_uninit (sp := rb0.sp) (rem := 35936) (frame := 160) (by omega)
   refine Reaches.mono_pre

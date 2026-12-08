@@ -11,73 +11,10 @@ module
 
 public import Computational.Proofs.WordRAM.Session.FsSimW  -- proof-setup: allow-public-import FsInstAdv1SimRW appears in public theorem signatures
 public import Computational.Proofs.WordRAM.Session.FsSliceInst  -- proof-setup: allow-public-import fsCompileCodeInst, fsWF_pub, fsWF_slot, sessionClassesAbs appear in public theorem signatures
-import Computational.Proofs.MainSecurity.BitCodecProofs
 import Computational.Proofs.ReductionDsl.FsAtomicBundles
-import Computational.Proofs.ReductionDsl.FsAtomicOps
-import Computational.Proofs.ReductionDsl.OpQuery
-import Computational.Proofs.ReductionDsl.OpQueryPad
-import Computational.Proofs.ReductionDsl.OpQuerySess
-import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
-import Computational.Proofs.WordRAM.Compile.CodeSizeCompHoles
-import Computational.Proofs.WordRAM.Compile.CodeSizeReq
-import Computational.Proofs.WordRAM.Compile.CompCompile
-import Computational.Proofs.WordRAM.Compile.CompCompileOn
-import Computational.Proofs.WordRAM.Compile.CompMFTable
-import Computational.Proofs.WordRAM.Compile.CompXBExact
-import Computational.Proofs.WordRAM.Compile.CompileCodec
-import Computational.Proofs.WordRAM.Compile.CompileSim
-import Computational.Proofs.WordRAM.Compile.DynSites
-import Computational.Proofs.WordRAM.Compile.ExtAssembleC
-import Computational.Proofs.WordRAM.Compile.GsuppFiniteA
-import Computational.Proofs.WordRAM.Compile.GsuppFits
-import Computational.Proofs.WordRAM.Compile.InlineBlobEq
-import Computational.Proofs.WordRAM.Compile.InlineOps
-import Computational.Proofs.WordRAM.Compile.InlineSignalMsgParse
-import Computational.Proofs.WordRAM.Compile.InlineTblBnd
-import Computational.Proofs.WordRAM.Compile.Interface
-import Computational.Proofs.WordRAM.Compile.LiftOpsOn
-import Computational.Proofs.WordRAM.Compile.MacroWord.Nav
-import Computational.Proofs.WordRAM.Compile.Phase
-import Computational.Proofs.WordRAM.Compile.ReSamp
-import Computational.Proofs.WordRAM.Compile.Spec
-import Computational.Proofs.WordRAM.Compile.UnifSampRand
-import Computational.Proofs.WordRAM.DslBitCodecProofs
-import Computational.Proofs.WordRAM.DslWordCodecProofs
+import Computational.Proofs.ReductionDsl.FsAtomicMacros
 import Computational.Proofs.WordRAM.Form1.SessionCodecsLawful
-import Computational.Proofs.WordRAM.Native.DesCost
-import Computational.Proofs.WordRAM.Native.Layout
-import Computational.Proofs.WordRAM.Native.PqLay
-import Computational.Proofs.WordRAM.Native.SessAnsBridge
-import Computational.Proofs.WordRAM.Native.SessLay
-import Computational.Proofs.WordRAM.Native.SessLayPt
-import Computational.Proofs.WordRAM.Native.SessQuerySer
-import Computational.Proofs.WordRAM.Session.ClassesInst
-import Computational.Proofs.WordRAM.Session.FsAssembly
-import Computational.Proofs.WordRAM.Session.FsCodeDefs
 import Computational.Proofs.WordRAM.Session.FsCongrInst
-import Computational.Proofs.WordRAM.Session.FsExtCode
-import Computational.Proofs.WordRAM.Session.FsLiftCost
-import Computational.Proofs.WordRAM.Session.FsPhaseCodec
-import Computational.Proofs.WordRAM.Session.SpkSessQuery
-import Computational.Proofs.WordRAM.Session.FsReSamp
-import Computational.Proofs.WordRAM.Session.FsSimBase
-import Computational.Proofs.WordRAM.Session.FsWireSurj
-import Computational.Proofs.WordRAM.Session.LiftCompile
-import Computational.Proofs.WordRAM.Session.LiftCompileJ
-import Computational.Proofs.WordRAM.Session.LiftCompilePad
-import Computational.Proofs.WordRAM.Session.LinkInst
-import Computational.Proofs.WordRAM.Session.LinkSlices
-import Computational.Proofs.WordRAM.Session.MapsCongr
-import Computational.Proofs.WordRAM.Session.NatFieldsFit
-import Computational.Proofs.WordRAM.Session.SessTargetQueryCharFs
-import Computational.Proofs.WordRAM.Session.SpkExtCode
-import Computational.Proofs.WordRAM.Session.WireSurjIso
-import Computational.Proofs.WordRAM.Compile.InlineKeySerOps
-import Computational.Proofs.WordRAM.Compile.InlineWordOps
-import Computational.Proofs.ReductionDsl.OpQuerySessBij
-import Computational.Proofs.ReductionDsl.OpQueryRest
-import Computational.Proofs.ReductionDsl.OpQueryWire
-import Computational.Proofs.ReductionDsl.OpQuerySess
 
 /-!
 # Run-Local Word-RAM Simulation for 1-Stage FS Reductions (`Session/FsSim1Inst`, SC2)
@@ -96,143 +33,75 @@ public section
 set_option autoImplicit false
 
 open OracleComp OracleSpec
-open CryptoGames (Party)
-open CryptoGames.CBC (Plain)
-open CryptoGames.CKA (DHFun)
-open CryptoGames.FSAEAD (RatchetReceiverState RatchetSenderState)
-open CryptoGames.FSAEAD.Thm5 (slotToHybridHopIndex)
-open CryptoGames.HKDF (DerivedMessageKeys)
-open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey SignalMessage aesCbcDecrypt
-  aesCbcEncrypt computeMac currentVersion macLength maxForwardJumps serializeContent)
-open CryptoGames.Ratchet.LibsignalInst (LibsignalCiphertextWithSalt32 LibsignalMsgPublicPart
-  lPubOf lWire)
-open CryptoGames.SM.Construction (Header)
-open CryptoVerification.E2E (Bytes idsOf)
-open CryptoVerification.E2E.RAM (FsG FsPubG SaltPrfG SessPrimArgs SlotG WireG advDflt advWire fsQ
-  gameOf sessionRAMTimeMax sessionWireMin)
+open CryptoGames.LibsignalSession (Crypto PublicKey aesCbcEncrypt)
+open CryptoVerification.E2E (Bytes)
+open CryptoVerification.E2E.RAM (FsG FsPubG SessPrimArgs SlotG advDflt advWire fsQ gameOf
+  sessionRAMTimeMax)
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
-open CryptoVerification.LibsignalSession (LCt fsSlotCount)
-open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open MainSecurity (BitCodec Fits GameWireCodec LawfulBitCodec OracleRangeCodec RAMMacros
-  RAMSnapshot RAMWidthOK RAMWordWindow WireCodec packBits)
-open MainSecurity.RAMBound (nativeGameCodec nativeWire)
-open ReductionDsl (AtomicPureOp AtomicSort AtomicSymOp B BV128 BV256 Comp CostedReduction Env Expr
-  FSAEADTag GameCodec IdKey Iface OTCCATag Ops PK PlainT PtT Sig Ty U32 U64 U8 Var atomicFsOps
-  atomicPureOps atomicSig derivedMsgKeysT fig8HdrT fig8PubAdT fig8PubAdV fsRecvStOfV fsRecvStT
-  fsRecvStV fsRrDec fsRrT fsSendStOfV fsSendStT fsSendStV fsaeadPubCodec fsaeadPubTargetIface lctOfV
-  lctT lctV lpubOfV lpubT lpubV salt32OfV salt32V saltPrfTargetIface signalParsedT slotAdOfV
-  slotAdT slotAdV slotOtccaCodec slotOtccaTargetIface wireOtccaTargetIface wireSaltCtOfV
-  wireSaltCtT wireSaltCtV wireSignalHdrOfV wireSignalHdrT wireSignalHdrV)
-open SessionPrim (SessOp instBitCodecSessCod instInhabitedSessCod sessPrimImpl sessPrimSpec symEval)
+open MainSecurity (BitCodec Fits GameWireCodec LawfulBitCodec OracleRangeCodec RAMMacros RAMWidthOK
+  RAMWordWindow WireCodec)
+open MainSecurity.RAMBound (nativeWire)
+open ReductionDsl (AtomicPureOp AtomicSort AtomicSymOp B Comp CostedReduction Env Expr GameCodec
+  Iface Ops PK Sig Ty Var atomicFsOps atomicPureOps atomicSig fig8HdrT fsaeadPubCodec lctT
+  signalParsedT slotOtccaCodec)
+open SessionPrim (instBitCodecSessCod instInhabitedSessCod sessPrimSpec symEval)
 open Computational.Proofs.MainSecurity.BitCodecProofs (encode_bitVec_length encode_bool_length
-  encode_unit_length lawfulBitCodec_bitVec lawfulBitCodec_bool lawfulBitCodec_unit)
-open Computational.Proofs.ReductionDsl.FsAtomicBundles (fsCostedRedsInst fsLSaltRedAtomic
-  fsLWireRedAtomic fsPubRedAtomic fsSlotSaltRedAtomic fsSlotWireRedAtomic lSaltMacroBundle
-  lWireMacroBundle pubMacroBundle slotSwMacroBundle)
+  encode_unit_length lawfulBitCodec_bool)
+open Computational.Proofs.ReductionDsl.FsAtomicBundles (fsPubRedAtomic pubMacroBundle)
 open Computational.Proofs.ReductionDsl.FsAtomicMacros (compilePureComp compilePureExpr
   compilePureRed)
-open Computational.Proofs.ReductionDsl.FsAtomicOps (aeadKDecExpr aeadKEncExpr aeadRDecExpr
-  aeadREncExpr clampedProtoSignalCodec eqFig8PubAdExpr eqLpubExpr eqPlainExpr eqSaltExpr
-  eqSlotAdExpr eqWireSaltCtExpr eqWireSignalHdrExpr exprWkTop1 fitPlainExpr idKeyLitExpr
-  lHeaderExpr lIdsExpr lPubOfExpr lPubOfExpr_eval opPtEncPk opPure opSym optBytesEqExpr
-  optPtEqExpr pkLitExpr saltOfSlotAdExpr sampleIdealComp sampleMsgKeyComp sampleU64Comp
-  signalEncodeSerOnlyExpr)
-open Computational.Proofs.ReductionDsl.OpQuery (Comp.inlR Iface.addRest OpQTbl SampQTbl TEmbed
-  guardQ liftC liftE liftRed qFree withOpQ)
-open Computational.Proofs.ReductionDsl.OpQuerySess (noStbl symIn symOut symOutInv symOutInv_symOut
+open Computational.Proofs.ReductionDsl.FsAtomicOps (lPubOfExpr opPure)
+open Computational.Proofs.ReductionDsl.OpQuery (Comp.inlR OpQTbl SampQTbl TEmbed guardQ liftC liftE
+  liftRed qFree)
+open Computational.Proofs.ReductionDsl.OpQuerySess (fsTbl symIn symOut symOutInv symOutInv_symOut
   symOut_symOutInv)
-open Computational.Proofs.ReductionDsl.OpQueryPad (fsCov padRestL)
-open Computational.Proofs.ReductionDsl.OpQuerySess (fsTbl)
-open Computational.Proofs.WordRAM.Compile.CompCompile (CompXB ExtCodeC compLen compReq)
-open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueriesIn QueriesIn.mono queriesIn_true)
-open Computational.Proofs.WordRAM.Compile.CompMFTable (compEMF compMFTbl compMFTbl_OK compSz)
-open Computational.Proofs.WordRAM.Compile.CompXBExact (compXB_exactX exactX)
-open Computational.Proofs.WordRAM.Compile.CompileCodec (CodecCode)
-open Computational.Proofs.WordRAM.Compile.CompileSim (AllGameQueries RedGenOK1 RedHolesRB compQFit)
-open Computational.Proofs.WordRAM.Compile.ExprCompile (ExtCode exprExtra exprReq loopX)
-open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode SampCode asmExtCodeC
-  concreteCompMapCfmCode)
+open Computational.Proofs.WordRAM.Compile.CompCompile (ExtCodeC compLen)
+open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueriesIn)
+open Computational.Proofs.WordRAM.Compile.CompMFTable (compMFTbl compSz)
+open Computational.Proofs.WordRAM.Compile.CompileSim (AllGameQueries compQFit)
+open Computational.Proofs.WordRAM.Compile.ExprCompile (ExtCode exprExtra)
 open Computational.Proofs.WordRAM.Compile.GsuppFiniteA (GsuppFiniteAll gsupp_finite_of_ansFinite)
-open Computational.Proofs.WordRAM.Compile.GsuppFits (gsupp_bind_subset gsupp_pure_subset
-  gsupp_query_inr_subset mem_gsupp_bind mem_gsupp_pure)
 open Computational.Proofs.WordRAM.Compile.InlineBlobEq (inlineE)
+open Computational.Proofs.WordRAM.Compile.InlineKeySerOps (encode_pk_length)
 open Computational.Proofs.WordRAM.Compile.InlineOps (InlineTbl)
-open Computational.Proofs.WordRAM.Compile.InlineSignalMsgParse (atomicSignalMsgParseTbl
-  atomicSignalMsgParseTbl_bnd)
-open Computational.Proofs.WordRAM.Compile.InlineTblBnd (withInlineE_extR withInlineE_opTableOKSize)
-open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW ValFitsW exprFitsW gsupp
-  numRegs opFitsK regHp wireEval wireSpec)
-open Computational.Proofs.WordRAM.Compile.LiftOpsOn (redQueriesIn_inlRed)
-open Computational.Proofs.WordRAM.Compile.MacroWord.Nav (fits_mono navCode)
-open Computational.Proofs.WordRAM.Compile.Phase (DesOK Hmax InOK InvN LayoutOK Repr_valFitsW regX)
-open Computational.Proofs.WordRAM.Compile.Interface (Repr regFp)
-open Computational.Proofs.WordRAM.Compile.ReSamp (reSampC reSampI reSampR)
-open Computational.Proofs.WordRAM.Compile.Spec (compFitsW)
-open Computational.Proofs.WordRAM.Compile.UnifSampRand (unifSampCodeR_XS)
-open Computational.Proofs.WordRAM.DslBitCodecProofs (encodeList_const_length
-  encode_vector_const_length)
+open Computational.Proofs.WordRAM.Compile.InlineSignalMsgParse (atomicSignalMsgParseTbl)
+open Computational.Proofs.WordRAM.Compile.InlineWordOps (encode_bytes_length)
+open Computational.Proofs.WordRAM.Compile.Interface (AnsPred ValFitsW exprFitsW numRegs opFitsK
+  wireSpec)
+open Computational.Proofs.WordRAM.Compile.Phase (DesOK Hmax InOK)
+open Computational.Proofs.WordRAM.Compile.ReSamp (reSampC reSampR)
 open Computational.Proofs.WordRAM.DslWordCodecProofs (packBits_length_le)
-open Computational.Proofs.WordRAM.Form1.SessionCodecsLawful (
-  lawful_libsignalMsgPublicPart lawful_publicKey)
-open Computational.Proofs.WordRAM.Native.DesCost (layK ndesTD)
+open Computational.Proofs.WordRAM.Form1.SessionCodecsLawful (lawful_libsignalMsgPublicPart
+  lawful_publicKey)
 open Computational.Proofs.WordRAM.Native.Layout (layEnc)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
-open Computational.Proofs.WordRAM.Native.SessAnsBridge (adm_noTbl fsaeadPubCod_adm saltPrfCod_adm
-  sessCodIn sessCodLay_layEnc sessCodTy slotOtccaCod_adm wireOtccaCod_adm)
-open Computational.Proofs.WordRAM.Native.SessLay (adm sLay sLay_layEnc)
-open Computational.Proofs.WordRAM.Native.SessLayPt (layNoNatTag_sLayPt ptBitsOf ptBitsOf_spec
-  sLayPt sLayPt_layEnc sLayPt_layEnc_eq_sLay)
-open Computational.Proofs.WordRAM.Native.SessQuerySer (flatSer flatSer_bits flatSer_time_le
-  flatTimeConst fsaeadPubChalSer fsaeadPubChalSer_bits_inr regQ_ge13 saltPrfChalSer
-  saltPrfChalSer_bits_inr sessDomSer slotOtccaChalSer slotOtccaChalSer_bits_inr symOpDomSer tyFlat
-  tyFlat_noTbl valFitsW_of_layNoNatTag)
-open Computational.Proofs.WordRAM.Session.ClassesInst (Classes.inter qbClasses)
-open Computational.Proofs.WordRAM.Session.FsAssembly (FsAdv1Code fsCovAdv fsLiftRest1 fsPadIface
-  fsPadSurj fsTblAdv)
-open Computational.Proofs.WordRAM.Session.FsCodeDefs (fsCompileCodeInst fsDst fsFB fsHB
-  fsOtherTD fsOtherTS fsOtherXMax fsPrimAnsCap fsPubAnsCap fsPubCC fsPubTD fsPubTS fsPubXMax
-  fsSlotAnsCap fsSlotCC fsWF_pub fsWF_slot fsWireAnsCap fsaeadPubQC saltPrfQC
-  serNatOKP_of_nwTSerCode slotOtccaQC wireOtccaQC)
-open Computational.Proofs.WordRAM.Session.FsCongrInst (fsWF_pub_default fsWF_slot_default
-  natLeavesLt_mono valFitsW_of_sLay_fits)
-open Computational.Proofs.WordRAM.Session.FsExtCode (fsAdvSampCode fsEMF fsEMF0 fsEMF0_extR
-  fsEMF0_opTableOKSize fsOpB fsOpB0 lWireAd66)
-open Computational.Proofs.WordRAM.Session.FsLiftCost (pubRed_hcost)
+open Computational.Proofs.WordRAM.Native.SessAnsBridge (adm_noTbl sessCodIn)
+open Computational.Proofs.WordRAM.Native.SessLay (adm)
+open Computational.Proofs.WordRAM.Native.SessLayPt (ptBitsOf sLayPt sLayPt_layEnc
+  sLayPt_layEnc_eq_sLay)
+open Computational.Proofs.WordRAM.Native.SessQuerySer (flatSer flatSer_time_le flatTimeConst
+  regQ_ge13 tyFlat)
+open Computational.Proofs.WordRAM.Session.ClassesInst (qbClasses)
+open Computational.Proofs.WordRAM.Session.FsAssembly (fsLiftRest1 fsPadIface fsTblAdv)
+open Computational.Proofs.WordRAM.Session.FsCodeDefs (fsDst fsFB fsHB fsPrimAnsCap fsPubCC fsPubTD
+  fsPubXMax serNatOKP_of_nwTSerCode)
+open Computational.Proofs.WordRAM.Session.FsCongrInst (valFitsW_of_sLay_fits)
+open Computational.Proofs.WordRAM.Session.FsExtCode (fsEMF)
 open Computational.Proofs.WordRAM.Session.FsPhaseCodec (TSerI assoc6Val assoc6Val_fsPubQLOfQ
-  flatNSer flatNSer_bits fsCrOptTSer fsPubQL fsPubQLOfQ fsPubQL_adm fsPubQL_layEnc fsPubRTSer
-  fsPubRTSer_bits_arm0 fsPubRTSer_bits_arm1 fsPubRTSer_bits_arm2 fsPubRTSer_bits_arm3 fsRecvStTSer
-  listTimeSum ofNSerI oneStageGameCodecCode slotQ_adm slotQ_layEnc slotRTSer slotRTSer_bits_inl
-  slotRTSer_bits_inr tserList tserOpt tserProd tserUntaggedSum)
+  flatNSer fsPubQL fsPubQLOfQ fsPubQL_adm fsPubQL_layEnc ofNSerI oneStageGameCodecCode)
 open Computational.Proofs.WordRAM.Session.FsReSamp (fsSampFn fsaeadPubTargetIfaceR
-  fsaeadPubWireSurjR saltPrfTargetIfaceR saltPrfWireSurjR slotOtccaTargetIfaceR slotOtccaWireSurjR
-  wireOtccaSurjR wireOtccaTargetIfaceR)
-open Computational.Proofs.WordRAM.Session.FsSimBase (flatDesConst fsCovPrimAns fsEMF0_extOKOn_false
-  fsEMF_extOKOn_false fsPubPadA fsSaltPadA fsSlotPadA fsWirePadA fsaeadPub_ans_layEnc padDomCodec
-  padPairCodec phaseDesAssoc6Code_desOK_flat phaseDesCode_desOK_flat saltPrf_ans_layEnc
-  slotOtcca_ans_layEnc valFitsW_of_fsPubPadA valFitsW_of_fsSaltPadA valFitsW_of_fsSlotPadA
-  valFitsW_of_fsWirePadA wireOtcca_ans_layEnc)
-open Computational.Proofs.WordRAM.Session.FsSliceInst (fits_fsPrimAnsCap fits_fsPubAnsCap
-  fits_fsSlotAnsCap fits_fsWireAnsCap lSaltRed_gen_session lWireRed_gen_session pubRed_gen_session
-  slotSaltRed_gen_session slotWireRed_gen_session)
-open Computational.Proofs.WordRAM.Session.FsSimW (FsInstAdv1SimRW)
-open Computational.Proofs.WordRAM.Session.FsWireSurj (fsaeadPubWireBij saltPrfWireBij
-  slotOtccaWireBij wireOtccaSurj)
+  fsaeadPubWireSurjR)
+open Computational.Proofs.WordRAM.Session.FsSimBase (flatDesConst fsCovPrimAns padDomCodec
+  padPairCodec phaseDesAssoc6Code_desOK_flat phaseDesCode_desOK_flat)
 open Computational.Proofs.WordRAM.Session.LiftCompile (wireBridgeT)
 open Computational.Proofs.WordRAM.Session.LiftCompileJ (liftRestRed)
 open Computational.Proofs.WordRAM.Session.LinkInst (pos_of_ramWordWindow)
-open Computational.Proofs.WordRAM.Session.LinkSlices (NatLeavesLt fsQueryFit
-  queryFitClasses sessQueryMaxFs sessQueryMaxSlot sessQueryMaxSlot_fits_headroom48 sessSendMaxFs
-  sessSendMaxSlot sessionClassesAbs slotQueryFit)
-open Computational.Proofs.WordRAM.Session.LinkInst (natFitClasses sessionClasses)
-open Computational.Proofs.WordRAM.Session.MapsCongr (wireGameFit)
+open Computational.Proofs.WordRAM.Session.LinkSlices (NatLeavesLt fsQueryFit sessQueryMaxFs
+  sessQueryMaxSlot sessQueryMaxSlot_fits_headroom48 sessSendMaxFs sessionClassesAbs slotQueryFit)
 open Computational.Proofs.WordRAM.Session.NatFieldsFit (natFieldsFit)
-open Computational.Proofs.WordRAM.Session.SessTargetQueryCharFs (encode_lPubOf_le_encode_lct)
-open Computational.Proofs.WordRAM.Session.SpkExtCode (NatCodecHolesRB blockAt_finN_des
-  blockAt_finN_ser blockAt_initN_des blockAt_initN_ser blockAt_stepN_des blockAt_stepN_ser
-  nativeRC sessionRAMTimeMax_fits_headroom)
+open Computational.Proofs.WordRAM.Session.SpkExtCode (blockAt_finN_des blockAt_finN_ser
+  blockAt_initN_des blockAt_initN_ser blockAt_stepN_des nativeRC sessionRAMTimeMax_fits_headroom)
 open Computational.Proofs.WordRAM.Session.WireSurjIso (WireSurj)
-open Computational.Proofs.WordRAM.Compile.InlineKeySerOps (encode_idKey_length encode_pk_length)
-open Computational.Proofs.WordRAM.Compile.InlineWordOps (encode_bytes_length)
 
 namespace Computational.Proofs.WordRAM.Session.FsSim1Inst
 
@@ -275,13 +144,12 @@ theorem slotClass_unpack {Pt : Type} [BitCodec Pt] [Zero Pt] {ℓ w n q : ℕ}
     {X : OracleComp (unifSpec + SlotG Pt ℓ) Bool}
     (hX : (sessionClassesAbs Pt ℓ w n q).slot X) :
     IsQueryBoundP X (fun qy => qy.isRight = true) (fsQ q) ∧
-      AllGameQueries (fun t => slotQueryFit ℓ n t ∧ natFieldsFit w (slotOtccaCodec ℓ Pt).Q (slotOtccaCodec ℓ Pt).qenc t) X :=
-  by
-    refine ⟨?_, allGameQueries_and hX.2.1 hX.1.2⟩
-    have h1 := hX.1.1
-    dsimp only [qbClasses] at h1
-    unfold fsQ
-    exact h1.of_imp fun t ht => by cases t <;> [cases ht; rfl]
+      AllGameQueries (fun t => slotQueryFit ℓ n t ∧ natFieldsFit w (slotOtccaCodec ℓ Pt).Q (slotOtccaCodec ℓ Pt).qenc t) X := by
+  refine ⟨?_, allGameQueries_and hX.2.1 hX.1.2⟩
+  have h1 := hX.1.1
+  dsimp only [qbClasses] at h1
+  unfold fsQ
+  exact h1.of_imp fun t ht => by cases t <;> [cases ht; rfl]
 
 theorem fsG_range_lawful {Pt : Type} [BitCodec Pt] {ℓ : ℕ} (hPt : LawfulBitCodec Pt)
     (t : (FsG Pt ℓ).Domain) :
@@ -304,8 +172,7 @@ theorem encode_vec8_length {k : ℕ} (v : List.Vector (BitVec 8) k) :
     induction xs with
     | nil => rfl
     | cons x xs ih =>
-      simp only [List.flatMap_cons, List.length_append, encode_bitVec_length x, ih,
-        List.length_cons]
+      simp only [List.flatMap_cons, List.length_append, encode_bitVec_length x, ih, List.length_cons]
       omega
   change (v.toList.flatMap BitCodec.encode).length = 8 * k
   rw [hlist, v.toList_length]
@@ -325,39 +192,23 @@ theorem sessCod_sym_dflt_fit (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [Inhabited Pt
       fsPrimAnsCap ℓ n (.sym symOp) := by
   cases symOp with
   | sessionKeyPairGen =>
-    generalize (@default _ (instInhabitedSessCod ℓ Pt (.sym .sessionKeyPairGen))) = d
-    obtain ⟨pk, sk⟩ := d
+    obtain ⟨pk, sk⟩ := @default _ (instInhabitedSessCod ℓ Pt (.sym .sessionKeyPairGen))
     change (BitCodec.encode pk ++ BitCodec.encode sk).length ≤ 2 ^ 12
-    rw [List.length_append, encode_pk_length, encode_bitVec_length]
-    omega
-  | sessionRootCreateChain => change 1 ≤ 2 ^ 12; omega
-  | chainStep => change 1 ≤ 2 ^ 12; omega
+    rw [List.length_append, encode_pk_length, encode_bitVec_length]; omega
   | deriveMsgKeys =>
-    generalize (@default _ (instInhabitedSessCod ℓ Pt (.sym .deriveMsgKeys))) = d
-    obtain ⟨k1, k2, iv, ctr⟩ := d
+    obtain ⟨k1, k2, iv, ctr⟩ := @default _ (instInhabitedSessCod ℓ Pt (.sym .deriveMsgKeys))
     change (BitCodec.encode k1 ++ (BitCodec.encode k2 ++ (BitCodec.encode iv ++
       BitCodec.encode ctr))).length ≤ 2 ^ 12
-    simp only [List.length_append, encode_bitVec_length]
-    omega
-  | aes256CbcEnc => change 1 ≤ 24 * ℓ + 2 ^ 16; omega
-  | aes256CbcDec => change 1 ≤ 9 * ℓ + 2 ^ 12; omega
-  | signalMsgEncode => change 1 ≤ 24 * ℓ + 2 ^ 16; omega
-  | signalMsgVerifyMac => change 1 ≤ 2 ^ 12; omega
-  | hmacSha256Op o =>
-    generalize (@default _ (instInhabitedSessCod ℓ Pt (.sym (.hmacSha256Op o)))) = d
-    change (BitCodec.encode (d : BitVec 256)).length ≤ 2 ^ 12
-    rw [encode_bitVec_length]
-    omega
-  | aes256EncBlock =>
-    generalize (@default _ (instInhabitedSessCod ℓ Pt (.sym .aes256EncBlock))) = d
-    change (BitCodec.encode (d : BitVec 128)).length ≤ 2 ^ 12
-    rw [encode_bitVec_length]
-    omega
-  | aes256DecBlock =>
-    generalize (@default _ (instInhabitedSessCod ℓ Pt (.sym .aes256DecBlock))) = d
-    change (BitCodec.encode (d : BitVec 128)).length ≤ 2 ^ 12
-    rw [encode_bitVec_length]
-    omega
+    simp only [List.length_append, encode_bitVec_length]; omega
+  | sessionRootCreateChain | chainStep | aes256CbcEnc | aes256CbcDec
+  | signalMsgEncode | signalMsgVerifyMac =>
+    dsimp only [fsPrimAnsCap]; change 1 ≤ _; omega
+  | hmacSha256Op _ =>
+    change (BitCodec.encode (_ : BitVec 256)).length ≤ 2 ^ 12
+    rw [encode_bitVec_length]; omega
+  | aes256EncBlock | aes256DecBlock =>
+    change (BitCodec.encode (_ : BitVec 128)).length ≤ 2 ^ 12
+    rw [encode_bitVec_length]; omega
 
 /-- Honest symmetric-primitive answers fit `fsPrimAnsCap`. -/
 theorem sessCod_symEval_fit (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (n : ℕ) (C : Crypto)
@@ -368,27 +219,23 @@ theorem sessCod_symEval_fit (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (n : ℕ) (C :
   | sessionKeyPairGen =>
     rcases symEval ℓ C .sessionKeyPairGen x with ⟨pk, sk⟩
     change (BitCodec.encode pk ++ BitCodec.encode sk).length ≤ 2 ^ 12
-    rw [List.length_append, encode_pk_length, encode_bitVec_length]
-    norm_num
+    rw [List.length_append, encode_pk_length, encode_bitVec_length]; norm_num
   | sessionRootCreateChain =>
     rcases symEval ℓ C .sessionRootCreateChain x with _ | ⟨rk, ck⟩
     · change 1 ≤ 2 ^ 12; norm_num
     · change (true :: (BitCodec.encode rk ++ BitCodec.encode ck)).length ≤ 2 ^ 12
-      simp only [List.length_cons, List.length_append, encode_bitVec_length]
-      norm_num
+      simp only [List.length_cons, List.length_append, encode_bitVec_length]; norm_num
   | chainStep =>
     rcases symEval ℓ C .chainStep x with _ | ⟨⟨ck, idx⟩, sd⟩
     · change 1 ≤ 2 ^ 12; norm_num
     · change (true :: ((BitCodec.encode ck ++ BitCodec.encode idx) ++
         BitCodec.encode sd)).length ≤ 2 ^ 12
-      simp only [List.length_cons, List.length_append, encode_bitVec_length]
-      norm_num
+      simp only [List.length_cons, List.length_append, encode_bitVec_length]; norm_num
   | deriveMsgKeys =>
     rcases symEval ℓ C .deriveMsgKeys x with ⟨k1, k2, iv, ctr⟩
     change (BitCodec.encode k1 ++ (BitCodec.encode k2 ++ (BitCodec.encode iv ++
       BitCodec.encode ctr))).length ≤ 2 ^ 12
-    simp only [List.length_append, encode_bitVec_length]
-    norm_num
+    simp only [List.length_append, encode_bitVec_length]; norm_num
   | aes256CbcEnc =>
     dsimp only [symEval, fsPrimAnsCap]
     have htake : ((aesCbcEncrypt C.E x.1 x.2.1 x.2.2.toList).take
@@ -402,8 +249,7 @@ theorem sessCod_symEval_fit (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (n : ℕ) (C :
     rcases symEval ℓ C .aes256CbcDec x with _ | m
     · change 1 ≤ 9 * ℓ + 2 ^ 12; omega
     · change (true :: BitCodec.encode m).length ≤ 9 * ℓ + 2 ^ 12
-      rw [List.length_cons, encode_vec8_length m]
-      omega
+      rw [List.length_cons, encode_vec8_length m]; omega
   | signalMsgEncode =>
     rcases x with ⟨⟨msgVer, senderRk, ctr, prevCtr⟩, ct, pqMsg, addr?, idS, idR, macKey⟩
     dsimp only [symEval, fsPrimAnsCap]
@@ -415,18 +261,9 @@ theorem sessCod_symEval_fit (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (n : ℕ) (C :
     omega
   | signalMsgVerifyMac =>
     rcases symEval ℓ C .signalMsgVerifyMac x with _ | _ <;> (change 1 ≤ 2 ^ 12; norm_num)
-  | hmacSha256Op _ =>
+  | hmacSha256Op _ | aes256EncBlock | aes256DecBlock =>
     change (BitCodec.encode (symEval ℓ C _ x)).length ≤ 2 ^ 12
-    rw [encode_bitVec_length]
-    norm_num
-  | aes256EncBlock =>
-    change (BitCodec.encode (symEval ℓ C .aes256EncBlock x)).length ≤ 2 ^ 12
-    rw [encode_bitVec_length]
-    norm_num
-  | aes256DecBlock =>
-    change (BitCodec.encode (symEval ℓ C .aes256DecBlock x)).length ≤ 2 ^ 12
-    rw [encode_bitVec_length]
-    norm_num
+    rw [encode_bitVec_length]; norm_num
 
 theorem fsCovPrimAns_dflt {ℓ n : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Zero Pt]
     {C : Crypto} {encT : Pt → PublicKey} {ιW : Type} {W : OracleSpec ιW} [∀ t, Inhabited (W t)]
@@ -438,16 +275,13 @@ theorem fsCovPrimAns_dflt {ℓ n : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
         (advDflt ℓ Pt W ((fsPadIface ℓ Pt C encT W I).enc (.inl (.inl o)) x'))) := by
   rcases o with ⟨_ | ptOp | symOp, ho⟩
   · exact nomatch ho
-  · cases ptOp
-    exact sessCod_ptEnc_fit ℓ Pt n _
+  · cases ptOp; exact sessCod_ptEnc_fit ℓ Pt n _
   · let d₀ : SessionPrim.SessOp.Cod ℓ Pt (.sym symOp) :=
       @default _ (instInhabitedSessCod ℓ Pt (.sym symOp))
     change ((instBitCodecSessCod ℓ Pt (.sym symOp)).encode
-        (sessCodIn ℓ Pt (.sym symOp) (symOut ℓ Pt symOp d₀))).length ≤
+        (symOutInv ℓ Pt symOp (symOut ℓ Pt symOp d₀))).length ≤
       fsPrimAnsCap ℓ n (.sym symOp)
-    have hinv : sessCodIn ℓ Pt (.sym symOp) (symOut ℓ Pt symOp d₀) = d₀ :=
-      symOutInv_symOut ℓ Pt symOp d₀
-    rw [hinv]
+    rw [symOutInv_symOut ℓ Pt symOp d₀]
     exact sessCod_sym_dflt_fit ℓ Pt n symOp
 
 theorem fsCovPrimAns_simAdv {ℓ n : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
@@ -462,8 +296,7 @@ theorem fsCovPrimAns_simAdv {ℓ n : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq
     fsCovPrimAns ℓ Pt n o ((fsPadIface ℓ Pt P.C P.encT W I).dec (.inl (.inl o)) x' u) := by
   rcases o with ⟨_ | ptOp | symOp, ho⟩
   · exact nomatch ho
-  · cases ptOp
-    exact sessCod_ptEnc_fit ℓ Pt n _
+  · cases ptOp; exact sessCod_ptEnc_fit ℓ Pt n _
   · let x₀ : (AtomicSymOp.dom ℓ Pt symOp).denote := x'
     have hu' : u = symEval ℓ P.C symOp (symIn ℓ Pt symOp x₀) := by
       change u ∈ support (liftM (pure (symEval ℓ P.C symOp (symIn ℓ Pt symOp x₀)) :
@@ -474,14 +307,10 @@ theorem fsCovPrimAns_simAdv {ℓ n : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq
       exact hu2
     subst hu'
     change ((instBitCodecSessCod ℓ Pt (.sym symOp)).encode
-        (sessCodIn ℓ Pt (.sym symOp) (symOut ℓ Pt symOp
+        (symOutInv ℓ Pt symOp (symOut ℓ Pt symOp
           (symEval ℓ P.C symOp (symIn ℓ Pt symOp x₀))))).length ≤
       fsPrimAnsCap ℓ n (.sym symOp)
-    have hinv : sessCodIn ℓ Pt (.sym symOp)
-        (symOut ℓ Pt symOp (symEval ℓ P.C symOp (symIn ℓ Pt symOp x₀))) =
-        symEval ℓ P.C symOp (symIn ℓ Pt symOp x₀) :=
-      symOutInv_symOut ℓ Pt symOp _
-    rw [hinv]
+    rw [symOutInv_symOut ℓ Pt symOp _]
     exact sessCod_symEval_fit ℓ Pt n P.C symOp (symIn ℓ Pt symOp x₀)
 
 /-! ## 2. `GsuppFiniteAll`, `compQFit`, Frame-Depth `LayoutOK`, and `Hmax` Word-Width Fit -/
@@ -499,8 +328,7 @@ theorem finite_of_layEnc_le {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
   have hL : LawfulBitCodec t.denote := bitCodec_noTbl_lawful hPtL t hnt
   have hinj : Function.Injective (BitCodec.encode (α := t.denote)) := by
     intro a b hab
-    have ha0 := hL a []
-    have hb0 := hL b []
+    have ha0 := hL a []; have hb0 := hL b []
     rw [hab, hb0] at ha0
     exact (Prod.mk.inj (Option.some.inj ha0)).1.symm
   refine ((List.finite_length_le Bool cap).preimage hinj.injOn).subset ?_
@@ -516,10 +344,8 @@ theorem finite_of_inj_encode {α : Type} (enc : α → List Bool)
 theorem inj_of_lawfulBitCodec {α : Type} [c : BitCodec α] (hL : @LawfulBitCodec α c) :
     Function.Injective c.encode := by
   intro x y hxy
-  have hx := hL x []
-  have hy := hL y []
-  rw [List.append_nil] at hx hy
-  rw [hxy, hy] at hx
+  have hx := hL x []; have hy := hL y []
+  rw [List.append_nil] at hx hy; rw [hxy, hy] at hx
   exact (Prod.mk.inj (Option.some.inj hx)).1.symm
 
 theorem symCod_lawful (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (symOp : AtomicSymOp) :
@@ -598,17 +424,11 @@ theorem compQFit_of_queriesIn {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec 
   | query g a => intro _; exact hc
   | bind _ _ ih₁ ih₂ => intro ρ; exact ⟨ih₁ hc.1 ρ, fun _ _ => ih₂ hc.2 _⟩
   | ite b _ _ iht ihf =>
-    intro ρ
-    dsimp only [compQFit]
-    cases b.eval ρ <;> [exact ihf hc.2 ρ; exact iht hc.1 ρ]
+    intro ρ; dsimp only [compQFit]; cases b.eval ρ <;> [exact ihf hc.2 ρ; exact iht hc.1 ρ]
   | caseOpt e _ _ ihn ihs =>
-    intro ρ
-    dsimp only [compQFit]
-    cases e.eval ρ <;> [exact ihn hc.1 ρ; exact ihs hc.2 _]
+    intro ρ; dsimp only [compQFit]; cases e.eval ρ <;> [exact ihn hc.1 ρ; exact ihs hc.2 _]
   | caseSum e _ _ ihl ihr =>
-    intro ρ
-    dsimp only [compQFit]
-    cases e.eval ρ <;> [exact ihl hc.1 _; exact ihr hc.2 _]
+    intro ρ; dsimp only [compQFit]; cases e.eval ρ <;> [exact ihl hc.1 _; exact ihr hc.2 _]
   | iter _ _ _ ih => intro _ _ _ _ _; exact ih hc _
   | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih | consumeFirstM _ _ _ _ ih =>
     intro _ _ _; exact ih hc _
@@ -638,15 +458,13 @@ theorem hmax_fs_fits {ℓ w n qep q tS : ℕ}
       2 ^ 43 * (q + 3) ^ 2 := by
     rcases Nat.eq_zero_or_pos q with rfl | hq
     · have ha0 : a = 0 := by omega
-      subst ha0
-      norm_num
+      subst ha0; norm_num
     · have h1 : (a + 2) * (a + 1) ≤ (q + 4) * (q + 3) := Nat.mul_le_mul (by omega) (by omega)
       nlinarith
   have hB : (q + 4) * n ≤ 2 * ((q + 3) * (n + 1)) := by nlinarith
   have hC : 65 * ((q + 3) * (n + 1)) ≤ (w + 1) * ((q + 3) * (n + 1)) :=
     Nat.mul_le_mul_right _ (by omega)
-  have hD : 2048 * (w + 1) * (q + 3) * (n + 1) = 2048 * ((w + 1) * ((q + 3) * (n + 1))) := by
-    ring
+  have hD : 2048 * (w + 1) * (q + 3) * (n + 1) = 2048 * ((w + 1) * ((q + 3) * (n + 1))) := by ring
   nlinarith
 
 /-! ## 3. Shared 1-Stage Phase Deserializer & Serializer Proofs (`init`, `fin`, `step`) -/
@@ -664,8 +482,7 @@ theorem inOK_of_len_le_slot {ℓ w n qep q : ℕ}
   · exact lt_of_le_of_lt
       (hbs.trans ((show sessQueryMaxSlot ℓ n ≤ sessQueryMaxSlot ℓ n + 48 * ℓ + 2 ^ 25 + 2 ^ 16 by
         omega).trans (Nat.le_mul_of_pos_left _ hw1))) h48
-  · unfold fsHB fsFB
-    omega
+  · unfold fsHB fsFB; omega
 
 theorem desInit_oneStage {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Zero Pt]
     {C : Crypto} {encT : Pt → PublicKey}
@@ -702,13 +519,11 @@ theorem desInit_oneStage {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabi
   refine ⟨fun bs v => bs = [] ∧ v = (), ?_, ⟨rfl, rfl⟩, ?_⟩
   · have hblk := blockAt_initN_des w E EC RL cc (fsFB ℓ n) (fsHB ℓ n) fsDst xMax xMax xMax
     dsimp only [cc, oneStageGameCodecCode] at hblk ⊢
-    have hEqT : tD = 3 + (tD - 3) := by omega
-    rw [hEqT]
+    rw [show tD = 3 + (tD - 3) by omega]
     refine phaseDesCode_desOK_flat hw0 hPt .unit rfl rfl RAMMacros.none _ 1 (fsHB ℓ n) (tD - 3)
       (fun bs v => bs = [] ∧ v = ()) (fun bs v ⟨hbs, hv⟩ => ?_) hblk
     subst hbs; subst hv
-    exact ⟨by rw [sLayPt_layEnc]; rfl, trivial,
-      by simp [flatDesConst]; omega⟩
+    exact ⟨by rw [sLayPt_layEnc]; rfl, trivial, by simp [flatDesConst]; omega⟩
   · refine inOK_of_len_le_slot hWin hℓ hW _ ?_
     simp [ws, advWire, nativeWire, MainSecurity.TransducerWireSpec.withBridge, encode_unit_length]
 
@@ -747,8 +562,7 @@ theorem desFin_oneStage {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabit
   refine ⟨fun bs v => bs = BitCodec.encode v, ?_, fun b => ⟨rfl, ?_⟩⟩
   · have hblk := blockAt_finN_des w E EC RL cc (fsFB ℓ n) (fsHB ℓ n) fsDst xMax xMax xMax
     dsimp only [cc, oneStageGameCodecCode] at hblk ⊢
-    have hEqT : tD = 3 + (tD - 3) := by omega
-    rw [hEqT]
+    rw [show tD = 3 + (tD - 3) by omega]
     refine phaseDesCode_desOK_flat hw0 hPt .bool rfl rfl RAMMacros.none _ 0 (fsHB ℓ n) (tD - 3)
       (fun bs v => bs = BitCodec.encode v) (fun bs v hbs => ?_) hblk
     subst hbs
@@ -803,11 +617,9 @@ theorem serInit_oneStage {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited 
   refine serNatOKP_of_nwTSerCode hw0 S0 (fun v _ => ?_) hblk
   have ht := flatSer_time_le (S := atomicSig ℓ Pt) (w := w) regQ_ge13 .unit rfl [] v
   dsimp only [S0, ofNSerI, flatNSer]
-  have h0 : ((flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13 .unit rfl []).bits v).length = 0 :=
-    rfl
+  have h0 : ((flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13 .unit rfl []).bits v).length = 0 := rfl
   have hc0 : flatTimeConst (S := atomicSig ℓ Pt) .unit [] = 0 := rfl
-  rw [h0, hc0] at ht
-  omega
+  rw [h0, hc0] at ht; omega
 
 theorem serFin_oneStage {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt] [Zero Pt]
     {C : Crypto} {encT : Pt → PublicKey}
@@ -857,13 +669,10 @@ theorem serFin_oneStage {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited P
     have hb : ((flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13 .bool rfl []).bits v).length = 1 := by
       cases v <;> rfl
     have hc0 : flatTimeConst (S := atomicSig ℓ Pt) .bool [] ≤ 64 := Nat.le_of_ble_eq_true rfl
-    rw [hb] at ht
-    omega
+    rw [hb] at ht; omega
   · subst hbs
-    have hb : S0.bits v = BitCodec.encode v := by
-      cases v <;> rfl
-    rw [hb]
-    exact nativeWire_decodeOut lawfulBitCodec_bool false v
+    have hb : S0.bits v = BitCodec.encode v := by cases v <;> rfl
+    rw [hb]; exact nativeWire_decodeOut lawfulBitCodec_bool false v
 
 /-! ## 4. Shared `liftE_of_qFree`, Code-Size Bounds, and `pubRed` Step Helpers -/
 
@@ -941,10 +750,7 @@ theorem compNodes_liftC_of_ops {S : Sig} {O : Ops S} {ι ι' : Type}
   | sample s e =>
     simp only [Computational.Proofs.WordRAM.Compile.CodeSizeDepth.CompOps] at h
     have hq := qFree_of_exprOps tbl e h
-    dsimp only [liftC]
-    split
-    · simp only [hq, ↓reduceIte]; rfl
-    · simp only [hq, ↓reduceIte]; rfl
+    dsimp only [liftC]; split <;> (simp only [hq, ↓reduceIte]; rfl)
   | query g e =>
     simp only [Computational.Proofs.WordRAM.Compile.CodeSizeDepth.CompOps] at h
     simp only [liftC, qFree_of_exprOps tbl e h, ↓reduceIte]; rfl
@@ -994,6 +800,7 @@ theorem pubHandle_nodes {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt
     CryptoGames.FSAEAD.Costed.withPubE, ReductionDsl.FsAtomicMacros.compWkTop1, Comp.renameM,
     Expr.renameM]
   omega
+
 theorem natLeavesLt_of_natLeavesFit' {S : Sig} {w : ℕ} :
     ∀ (t : Ty S), t.NoTbl → ∀ (v : t.denote), NatFieldsFit.Ty.NatLeavesFit w t v →
       NatLeavesLt (2 ^ w) t v
@@ -1082,8 +889,7 @@ theorem desStep_pub {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited P
       (fsPubXMax ℓ n q) (fsPubXMax ℓ n q) (fsPubXMax ℓ n q)
     dsimp only [cc, fsPubCC, oneStageGameCodecCode] at hblk ⊢
     have hfc : flatDesConst (fsPubQL ℓ Pt) ≤ 4096 := by simp [flatDesConst]
-    have hflat : tyFlat (fsPubQL ℓ Pt) = true := by
-      simp only [tyFlat, Bool.and_self]
+    have hflat : tyFlat (fsPubQL ℓ Pt) = true := by simp only [tyFlat, Bool.and_self]
     have hIn : ∀ (bs : List Bool) (vR : (fsaeadPubCodec ℓ Pt).Q.denote),
         (∃ t : (FsG Pt ℓ).Domain, Q_in t ∧ bs = BitCodec.encode t ∧
           vR = (fsaeadPubCodec ℓ Pt).qenc t) →
@@ -1091,16 +897,13 @@ theorem desStep_pub {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited P
           bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (fsPubQL ℓ Pt) (adm_noTbl _ fsPubQL_adm)) vL ∧
           ValFitsW w (aEnc ℓ Pt) (fsPubQL ℓ Pt) vL ∧
           1 + (66 * bs.length + flatDesConst (fsPubQL ℓ Pt) + w + 16) + 104 ≤ fsPubTD ℓ n - 3 := by
-      intro bs vR h
-      obtain ⟨t, ⟨hqf, hNat⟩, hbs, hvR⟩ := h
-      subst hbs; subst hvR
+      rintro bs vR ⟨t, ⟨hqf, hNat⟩, rfl, rfl⟩
       have hle : (BitCodec.encode t).length ≤ sessQueryMaxFs ℓ n := by
         rcases t with (((((_ | _) | _) | _) | _) | _) <;>
           { simp only [fsQueryFit, sessSendMaxFs, sessQueryMaxFs] at hqf ⊢; omega }
       refine ⟨fsPubQLOfQ t, assoc6Val_fsPubQLOfQ t, (fsPubQL_layEnc t).symm,
         valFitsW_fsPubQLOfQ hWin hℓ hW t hqf hNat, ?_⟩
-      unfold sessQueryMaxFs at hle; unfold fsPubTD
-      omega
+      unfold sessQueryMaxFs at hle; unfold fsPubTD; omega
     have key := phaseDesAssoc6Code_desOK_flat
       (spec := wireSpec (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0)))
       hw0 hPt _ _ _ _ _ _ fsPubQL_adm hflat RAMMacros.none _ 0 (fsHB ℓ n) (fsPubTD ℓ n - 3)
@@ -1136,60 +939,44 @@ theorem lPubOfExpr_fits_and_x {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt] [Z
     rw [List.length_append, List.length_replicate]
   have hcS : 9 * c.2.1.1.length + 1 ≤ sessQueryMaxSlot ℓ n := by
     unfold sessQueryMaxSlot; unfold sessQueryMaxFs at hcLen; omega
-  have hLitFit : ValFitsW w (aEnc ℓ Pt) (B 32) (List.replicate 8 0#8) := by
-    show (BitCodec.encode (List.replicate 8 0#8 : Bytes)).length < 2 ^ w
-    rw [encode_bytes_length, List.length_replicate]
-    exact lt_of_lt_of_le (by decide : 9 * 8 + 1 < 2 ^ 64) (Nat.pow_le_pow_right (by decide) hw64)
-  have hAppFit : ValFitsW w (aEnc ℓ Pt) (B 32) (c.2.1.1 ++ List.replicate 8 0#8) := by
-    show (BitCodec.encode (c.2.1.1 ++ List.replicate 8 0#8 : Bytes)).length < 2 ^ w
-    rw [encode_bytes_length, hAppLen]
-    refine lt_of_le_of_lt ?_ h48
-    have : 9 * (c.2.1.1.length + 8) + 1 ≤ sessQueryMaxSlot ℓ n + 48 * ℓ + 2 ^ 25 + 2 ^ 16 := by
-      omega
-    exact this.trans (Nat.le_mul_of_pos_left _ h1024)
+  have hBytesFit : ∀ bs : Bytes, bs.length ≤ c.2.1.1.length + 8 → ValFitsW w (aEnc ℓ Pt) (B 32) bs :=
+    fun bs hbs => by
+      show (BitCodec.encode bs).length < 2 ^ w
+      rw [encode_bytes_length]
+      refine lt_of_le_of_lt ?_ h48
+      exact (show 9 * bs.length + 1 ≤ sessQueryMaxSlot ℓ n + 48 * ℓ + 2 ^ 25 + 2 ^ 16 by omega).trans
+        (Nat.le_mul_of_pos_left _ h1024)
+  have hLitFit : ValFitsW w (aEnc ℓ Pt) (B 32) (List.replicate 8 0#8) :=
+    hBytesFit _ (by rw [List.length_replicate]; omega)
+  have hAppFit : ValFitsW w (aEnc ℓ Pt) (B 32) (c.2.1.1 ++ List.replicate 8 0#8) :=
+    hBytesFit _ hAppLen.le
   have hParseOutFit : ValFitsW w (aEnc ℓ Pt) (.opt signalParsedT)
       ((atomicPureOps ℓ Pt).eval .signalMsgParse (c.2.1.1 ++ List.replicate 8 0#8)) := by
     dsimp only [atomicPureOps, AtomicPureOp.eval]
     split
     · rename_i m _
       have h2pow64 : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) hw64
-      have h8 : ValFitsW w (aEnc ℓ Pt) U8 m.messageVersion := by
-        show (BitCodec.encode m.messageVersion).length < 2 ^ w
-        rw [encode_bitVec_length]; exact lt_of_lt_of_le (by decide) h2pow64
+      have hbv : ∀ {k} (v : BitVec k), k ≤ 32 → (BitCodec.encode v).length < 2 ^ w := fun v hk => by
+        rw [encode_bitVec_length]; exact lt_of_lt_of_le (by omega) h2pow64
       have hpk : ValFitsW w (aEnc ℓ Pt) PK m.senderRatchetKey := by
         show (BitCodec.encode m.senderRatchetKey).length < 2 ^ w
         rw [encode_pk_length]; exact lt_of_lt_of_le (by decide) h2pow64
-      have h32a : ValFitsW w (aEnc ℓ Pt) U32 m.counter := by
-        show (BitCodec.encode m.counter).length < 2 ^ w
-        rw [encode_bitVec_length]; exact lt_of_lt_of_le (by decide) h2pow64
-      have h32b : ValFitsW w (aEnc ℓ Pt) U32 m.previousCounter := by
-        show (BitCodec.encode m.previousCounter).length < 2 ^ w
-        rw [encode_bitVec_length]; exact lt_of_lt_of_le (by decide) h2pow64
       have hbTake : ∀ bs : Bytes,
-          ValFitsW w (aEnc ℓ Pt) (B 32)
-            (bs.take ((c.2.1.1 ++ List.replicate 8 0#8).length)) := fun bs => by
-        show (BitCodec.encode (bs.take _)).length < 2 ^ w
-        rw [encode_bytes_length, hAppLen]
-        have ht := List.length_take_le (c.2.1.1.length + 8) bs
-        refine lt_of_le_of_lt ?_ h48
-        have : 9 * (bs.take (c.2.1.1.length + 8)).length + 1 ≤
-            sessQueryMaxSlot ℓ n + 48 * ℓ + 2 ^ 25 + 2 ^ 16 := by
-          omega
-        exact this.trans (Nat.le_mul_of_pos_left _ h1024)
-      refine ⟨⟨h8, hpk, h32a, h32b⟩, hbTake m.ciphertext, hbTake m.pqRatchet, ?_⟩
+          ValFitsW w (aEnc ℓ Pt) (B 32) (bs.take (c.2.1.1 ++ List.replicate 8 0#8).length) :=
+        fun bs => hBytesFit _ (by rw [hAppLen]; exact List.length_take_le _ _)
+      refine ⟨⟨hbv m.messageVersion (by decide), hpk, hbv m.counter (by decide),
+        hbv m.previousCounter (by decide)⟩, hbTake m.ciphertext, hbTake m.pqRatchet, ?_⟩
       rcases m.addresses with _ | ad
       · trivial
       · exact hbTake ad
     · trivial
-  have hk : opFitsK = 16 := rfl
   have hioLit : (atomicPureOps ℓ Pt).ioW (.bytesLit 8 (List.replicate 8 0#8)) () ≤ 4 := by
     unfold Ops.ioW; simp [AtomicPureOp.eval, Ty.io, AtomicSort.io]
   have hioApp : (atomicPureOps ℓ Pt).ioW .bytesAppend8 (c.2.1.1, List.replicate 8 0#8) ≤
       2 * (c.2.1.1.length / 32) + 12 := by
-    have hm : (c.2.1.1 ++ List.take 8 (List.replicate 8 (0#8 : BitVec 8))).length =
-        c.2.1.1.length + 8 := hAppLen
     unfold Ops.ioW
-    simp only [AtomicPureOp.eval, B, Ty.io, atomicSig, AtomicSort.io, List.length_replicate]
+    simp only [AtomicPureOp.eval, B, Ty.io, atomicSig, AtomicSort.io, List.take_replicate,
+      List.length_replicate, min_self]
     omega
   have hioParse : (atomicPureOps ℓ Pt).ioW .signalMsgParse (c.2.1.1 ++ List.replicate 8 0#8) ≤
       4 * (c.2.1.1.length / 32) + 40 := by
@@ -1197,40 +984,24 @@ theorem lPubOfExpr_fits_and_x {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt] [Z
     dsimp only [atomicPureOps, AtomicPureOp.dom, AtomicPureOp.cod, AtomicPureOp.eval]
     split
     · rename_i m _
-      have h1 := List.length_take_le ((c.2.1.1 ++ List.replicate 8 0#8).length) m.ciphertext
-      have h2 := List.length_take_le ((c.2.1.1 ++ List.replicate 8 0#8).length) m.pqRatchet
+      have h1 := List.length_take_le (c.2.1.1 ++ List.replicate 8 0#8).length m.ciphertext
+      have h2 := List.length_take_le (c.2.1.1 ++ List.replicate 8 0#8).length m.pqRatchet
       rcases m.addresses with _ | ad
-      · simp only [Option.map_none, B,
-          Ty.io, atomicSig, AtomicSort.io, hAppLen] at h1 h2 ⊢
-        omega
-      · have h3 := List.length_take_le ((c.2.1.1 ++ List.replicate 8 0#8).length) ad
-        simp only [Option.map_some, B,
-          Ty.io, atomicSig, AtomicSort.io, hAppLen] at h1 h2 h3 ⊢
-        omega
-    · simp only [B, Ty.io, atomicSig, AtomicSort.io, hAppLen]
-      omega
-  have hIoLit : Fits w (opFitsK * w *
-      ((atomicPureOps ℓ Pt).ioW (.bytesLit 8 (List.replicate 8 0#8)) () + 1)) := by
+      · simp only [Option.map_none, B, Ty.io, atomicSig, AtomicSort.io, hAppLen] at h1 h2 ⊢; omega
+      · have h3 := List.length_take_le (c.2.1.1 ++ List.replicate 8 0#8).length ad
+        simp only [Option.map_some, B, Ty.io, atomicSig, AtomicSort.io, hAppLen] at h1 h2 h3 ⊢; omega
+    · simp only [B, Ty.io, atomicSig, AtomicSort.io, hAppLen]; omega
+  have hIoFit : ∀ k, k ≤ 4 * (c.2.1.1.length / 32) + 40 → Fits w (opFitsK * w * (k + 1)) := by
+    intro k hk'
     refine lt_of_le_of_lt ?_ h48
-    rw [hk]
-    exact Nat.mul_le_mul (Nat.mul_le_mul_right w (by decide : 16 ≤ 1024)) (by omega)
-  have hIoApp : Fits w (opFitsK * w *
-      ((atomicPureOps ℓ Pt).ioW .bytesAppend8 (c.2.1.1, List.replicate 8 0#8) + 1)) := by
-    refine lt_of_le_of_lt ?_ h48
-    rw [hk]
-    exact Nat.mul_le_mul (Nat.mul_le_mul_right w (by decide : 16 ≤ 1024)) (by omega)
-  have hIoParse : Fits w (opFitsK * w *
-      ((atomicPureOps ℓ Pt).ioW .signalMsgParse (c.2.1.1 ++ List.replicate 8 0#8) + 1)) := by
-    refine lt_of_le_of_lt ?_ h48
-    rw [hk]
+    rw [show opFitsK = 16 from rfl]
     exact Nat.mul_le_mul (Nat.mul_le_mul_right w (by decide : 16 ≤ 1024)) (by omega)
   refine ⟨?_, ?_⟩
   · dsimp only [lPubOfExpr, opPure, exprFitsW, Expr.eval]
-    refine ⟨trivial, ⟨⟨⟨trivial, trivial, hLitFit, hIoLit⟩, hAppFit, hIoApp⟩,
-      hParseOutFit, hIoParse⟩, ?_⟩
+    refine ⟨trivial, ⟨⟨⟨trivial, trivial, hLitFit, hIoFit _ (hioLit.trans (by omega))⟩,
+      hAppFit, hIoFit _ (hioApp.trans (by omega))⟩, hParseOutFit, hIoFit _ hioParse⟩, ?_⟩
     split <;> trivial
-  · -- Bound `exprExtra E_full` via `compEMF_opTableOKSize` (`compMFTbl` covers all three ops).
-    have hEq : ∀ o, (compMFTbl ℓ Pt w).Covers o → ∀ x : ((atomicPureOps ℓ Pt).dom o).denote,
+  · have hEq : ∀ o, (compMFTbl ℓ Pt w).Covers o → ∀ x : ((atomicPureOps ℓ Pt).dom o).denote,
         E_full.opX (.inl o) x = (Computational.Proofs.WordRAM.Compile.CompMFTable.compEMF ℓ Pt w).opX o x := by
       intro o hc x
       cases hio : compMFTbl ℓ Pt w o with

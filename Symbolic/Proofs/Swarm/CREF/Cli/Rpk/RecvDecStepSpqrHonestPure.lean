@@ -64,12 +64,9 @@ namespace RecvDecStep
 /-- For any valid wire body `b` and terms `rk_term`, `ct_term`, `pq_term` with matching
 `gamma` on `ratchetKey` and `ciphertext`, there exists a non-canonical encoding variation `v`
 whose `trWireMsg` evaluates to `b.take (b.length - 8)` independently of `pq_term`. -/
-theorem exists_trWire_rep_with_pqTerm
-    (interpretation : ExternInterpretation)
-    (r₀ : ProtocolSetup) (S : SpqrSem) (g : Ghost) (ms : List Move) (b : HwBytes)
-    (parsed : SignalMessage)
-    (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed)
-    (rk_term ct_term pq_term : DY.Bytes)
+theorem exists_trWire_rep_with_pqTerm (interpretation : ExternInterpretation)
+    (r₀ : ProtocolSetup) (S : SpqrSem) (g : Ghost) (ms : List Move) (b : HwBytes) (parsed : SignalMessage)
+    (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed) (rk_term ct_term pq_term : DY.Bytes)
     (hrk_knows : rk_term.AttackerKnows (runTraceMoves r₀ ms))
     (hct_knows : ct_term.AttackerKnows (runTraceMoves r₀ ms))
     (hpq_knows : pq_term.AttackerKnows (runTraceMoves r₀ ms))
@@ -84,9 +81,7 @@ theorem exists_trWire_rep_with_pqTerm
       gamma interpretation S g wire' = b.take (b.length - 8) ∧
       (b.drop (b.length - 8)).length = Trunc.trunc8Length ∧
       b = gamma interpretation S g wire' ++ b.drop (b.length - 8) ∧
-      ∀ (mac_term : DY.Bytes),
-        mac_term.AttackerKnows (runTraceMoves r₀ ms) →
-        mac_term.length = Trunc.trunc8Length →
+      ∀ (mac_term : DY.Bytes), mac_term.AttackerKnows (runTraceMoves r₀ ms) → mac_term.length = Trunc.trunc8Length →
         gamma interpretation S g mac_term = b.drop (b.length - 8) →
         spqrHeaded mac_term = false →
         let t' := Concat.concat wire' mac_term
@@ -108,8 +103,7 @@ theorem exists_trWire_rep_with_pqTerm
         msg'.pqRatchet = pq_term ∧
         (gamma interpretation S g pq_term = parsed.pqRatchet →
           t' ∈ recvRepresentations interpretation r₀ S g ms b) := by
-  obtain ⟨v, f, mac, hv_ne, hb, hmac_len, hv3, hv4, _hrk_len, hc_lt, hpc_lt,
-          hver_m, hrk_m, hctr_m, hpc_m, hct_m⟩ :=
+  obtain ⟨v, f, mac, hv_ne, hb, hmac_len, hv3, hv4, _hrk_len, hc_lt, hpc_lt, hver_m, hrk_m, hctr_m, hpc_m, hct_m⟩ :=
     DY.Libsignal.TripleRatchet.Refinement.trWireBytes_covered_uniform b parsed hTryFrom
   refine ⟨v, ?_⟩
   intro wire'
@@ -120,39 +114,32 @@ theorem exists_trWire_rep_with_pqTerm
     rw [hver_m, hctr_m, hpc_m]
   have hwire_knows : wire'.AttackerKnows (runTraceMoves r₀ ms) := by
     dsimp only [wire']
-    exact DY.TrWire.attacker_knows_trWireMsg _ _ _ _ _ _ _ _
-      hrk_knows hct_knows hpq_knows
+    exact DY.TrWire.attacker_knows_trWireMsg _ _ _ _ _ _ _ _ hrk_knows hct_knows hpq_knows
   have hrk_f : gamma interpretation S g rk_term = f.ratchetKey := hrk_gamma.trans hrk_m
   have hct_f : gamma interpretation S g ct_term = f.ciphertext := hct_gamma.trans hct_m
-  have hv_toNat : (UInt8.ofNat f.version).toNat = f.version :=
-    Nat.mod_eq_of_lt (by omega)
-  have hc_toNat : (UInt32.ofNat f.counter).toNat = f.counter :=
-    Nat.mod_eq_of_lt hc_lt
-  have hpc_toNat : (UInt32.ofNat f.previousCounter).toNat = f.previousCounter :=
-    Nat.mod_eq_of_lt hpc_lt
+  have hv_toNat : (UInt8.ofNat f.version).toNat = f.version := Nat.mod_eq_of_lt (by omega)
+  have hc_toNat : (UInt32.ofNat f.counter).toNat = f.counter := Nat.mod_eq_of_lt hc_lt
+  have hpc_toNat : (UInt32.ofNat f.previousCounter).toNat = f.previousCounter := Nat.mod_eq_of_lt hpc_lt
   have hwire_gamma : gamma interpretation S g wire' =
       trWireBytes (g.addr wire') v f (gamma interpretation S g pq_term) := by
     rw [hwire'_eq, gamma_trWireMsg, hrk_f, hct_f, hv_toNat, hc_toNat, hpc_toNat]
   have hb_inst : b = trWireBytes (g.addr wire') v f (gamma interpretation S g pq_term) ++ mac :=
     hb (g.addr wire') (gamma interpretation S g pq_term)
   have hmacSha256Trunc8 : mac.length = 8 := hmac_len
-  have htake : b.take (b.length - 8) =
-      trWireBytes (g.addr wire') v f (gamma interpretation S g pq_term) := by
+  have htake : b.take (b.length - 8) = trWireBytes (g.addr wire') v f (gamma interpretation S g pq_term) := by
     rw [hb_inst, List.length_append, hmacSha256Trunc8, Nat.add_sub_cancel]
     exact List.take_left' rfl
   have hdrop : b.drop (b.length - 8) = mac := by
     rw [hb_inst, List.length_append, hmacSha256Trunc8, Nat.add_sub_cancel]
     exact List.drop_left' rfl
-  have hwire_take : gamma interpretation S g wire' = b.take (b.length - 8) :=
-    hwire_gamma.trans htake.symm
+  have hwire_take : gamma interpretation S g wire' = b.take (b.length - 8) := hwire_gamma.trans htake.symm
   have hdrop_len : (b.drop (b.length - 8)).length = Trunc.trunc8Length := by
     rw [hdrop, hmacSha256Trunc8]; rfl
   have hb_split : b = gamma interpretation S g wire' ++ b.drop (b.length - 8) := by
     rw [hwire_gamma, hdrop, ← hb_inst]
   refine ⟨hv_ne, hwire_knows, hwire_take, hdrop_len, hb_split, ?_⟩
   intro mac_term hmac_knows hmac_sym_len hmac_gamma hmac_ns t' msg'
-  have ht'_knows : t'.AttackerKnows (runTraceMoves r₀ ms) :=
-    Concat.attacker_knows_concat _ _ _ hwire_knows hmac_knows
+  have ht'_knows : t'.AttackerKnows (runTraceMoves r₀ ms) := Concat.attacker_knows_concat _ _ _ hwire_knows hmac_knows
   have ht'_gamma : gamma interpretation S g t' = b := by
     dsimp only [t']
     rw [gamma_concat, hmac_gamma, ← hb_split]
@@ -170,8 +157,7 @@ theorem exists_trWire_rep_with_pqTerm
   refine ⟨ht'_knows, ht'_gamma, by rw [hparse]; rfl, fun msg1 hmsg1 => ?_⟩
   have hmsg1 : msg1 = msg' := by rw [hparse] at hmsg1; exact (Option.some.inj hmsg1).symm
   subst hmsg1
-  refine ⟨by dsimp only [msg']; exact hwire_take,
-          by dsimp only [msg']; exact hmac_gamma,
+  refine ⟨by dsimp only [msg']; exact hwire_take, by dsimp only [msg']; exact hmac_gamma,
           by dsimp only [msg']; exact hmac_ns,
           fun m hm_try => ?_⟩
   have hm_eq : m = parsed := by rw [hTryFrom] at hm_try; exact (Except.ok.inj hm_try).symm
@@ -184,8 +170,7 @@ instance (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
     simp only [concretizeAll, allFuns, truncFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
-theorem gamma_trunc8_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-    (x : DY.Bytes) :
+theorem gamma_trunc8_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (x : DY.Bytes) :
     gamma interpretation S g (Trunc.trunc8 x) = (gamma interpretation S g x).take 8 := by
   unfold Trunc.trunc8 gamma gamma'
   show ((({input := x} : DY.Trunc.Trunc8.SubF DY.Bytes).pack).rec (concretizeAll interpretation S g)).bytes = _
@@ -200,8 +185,7 @@ theorem gamma_computeMac_congr_wire (interpretation : ExternInterpretation) (S :
   rw [gamma_trunc8_tr, gamma_trunc8_tr, gamma_kdfExtract_tr, gamma_kdfExtract_tr,
       gamma_concat, gamma_concat, gamma_concat, gamma_concat, hw]
 
-theorem length_hmac_tr (k m : DY.Bytes) :
-    (DY.Libsignal.TripleRatchet.hmac k m).length = 32 := by
+theorem length_hmac_tr (k m : DY.Bytes) : (DY.Libsignal.TripleRatchet.hmac k m).length = 32 := by
   simp only [DY.Libsignal.TripleRatchet.hmac, KdfExtract.kdfExtract]
   grind [DY.KdfExtract.KdfExtract.SubF.length_eq_1]
 
@@ -209,8 +193,7 @@ theorem length_computeMac_tr (macKey senderIk receiverIk wire : DY.Bytes) :
     (DY.Libsignal.TripleRatchet.computeMac macKey senderIk receiverIk wire).length = Trunc.trunc8Length := by
   simp [DY.Libsignal.TripleRatchet.computeMac, Trunc.length_trunc8, length_hmac_tr, Trunc.trunc8Length]
 
-theorem attackerKnows_computeMac_tr (tr : ExecTrace)
-    (macKey peerIk myIk wire : DY.Bytes)
+theorem attackerKnows_computeMac_tr (tr : ExecTrace) (macKey peerIk myIk wire : DY.Bytes)
     (hmk : macKey.AttackerKnows tr) (hpeer : peerIk.AttackerKnows tr)
     (hmy : myIk.AttackerKnows tr) (hw : wire.AttackerKnows tr) :
     (DY.Libsignal.TripleRatchet.computeMac macKey peerIk myIk wire).AttackerKnows tr :=
@@ -220,10 +203,8 @@ theorem attackerKnows_computeMac_tr (tr : ExecTrace)
 /-- Given attacker-known message keys, identity keys, and an honest `SendMsg` term matching
 `parsed.pqRatchet`, constructs a representation `t' ∈ recvRepresentations` whose parsed
 `pqRatchet` field satisfies `spqrEmptyMsg msg'.pqRatchet = false`. -/
-theorem exists_forged_decrypt_rep_with_sendMsg
-    (interpretation : ExternInterpretation)
-    (r₀ : ProtocolSetup) (S : SpqrSem) (g : Ghost) (ms : List Move) (b ptext : HwBytes)
-    (parsed : SignalMessage)
+theorem exists_forged_decrypt_rep_with_sendMsg (interpretation : ExternInterpretation)
+    (r₀ : ProtocolSetup) (S : SpqrSem) (g : Ghost) (ms : List Move) (b ptext : HwBytes) (parsed : SignalMessage)
     (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed)
     (rk_term pqSalt mkSeed peerIk myIk st_s coins_s : DY.Bytes)
     (hrk_knows : rk_term.AttackerKnows (runTraceMoves r₀ ms))
@@ -231,8 +212,7 @@ theorem exists_forged_decrypt_rep_with_sendMsg
     (hck_knows : (trMsgKeys pqSalt mkSeed).cipherKey.AttackerKnows (runTraceMoves r₀ ms))
     (hiv_knows : (trMsgKeys pqSalt mkSeed).iv.AttackerKnows (runTraceMoves r₀ ms))
     (hmk_knows : (trMsgKeys pqSalt mkSeed).macKey.AttackerKnows (runTraceMoves r₀ ms))
-    (hpeer_knows : peerIk.AttackerKnows (runTraceMoves r₀ ms))
-    (hmy_knows : myIk.AttackerKnows (runTraceMoves r₀ ms))
+    (hpeer_knows : peerIk.AttackerKnows (runTraceMoves r₀ ms)) (hmy_knows : myIk.AttackerKnows (runTraceMoves r₀ ms))
     (hpq_knows : (({ st := st_s, coins := coins_s } : DY.Spqr.SendMsg.SubF DY.Bytes).pack).AttackerKnows
       (runTraceMoves r₀ ms))
     (hpq_gamma : gamma interpretation S g
@@ -240,13 +220,11 @@ theorem exists_forged_decrypt_rep_with_sendMsg
     (hct_gamma : gamma interpretation S g
       (DY.SymEnc.symEnc (trMsgKeys pqSalt mkSeed).cipherKey (trMsgKeys pqSalt mkSeed).iv (litOf ptext)) =
       parsed.ciphertext)
-    (hmac_gamma : ∀ wire' : DY.Bytes,
-      gamma interpretation S g wire' = b.take (b.length - 8) →
+    (hmac_gamma : ∀ wire' : DY.Bytes, gamma interpretation S g wire' = b.take (b.length - 8) →
       gamma interpretation S g (DY.Libsignal.TripleRatchet.computeMac (trMsgKeys pqSalt mkSeed).macKey peerIk myIk wire') =
         b.drop (b.length - 8)) :
     let pq_honest := (({ st := st_s, coins := coins_s } : DY.Spqr.SendMsg.SubF DY.Bytes).pack)
-    ∃ (t' : DY.Bytes) (msg' : TRSignalMsg) (ptTerm : DY.Bytes),
-      t' ∈ recvRepresentations interpretation r₀ S g ms b ∧
+    ∃ (t' : DY.Bytes) (msg' : TRSignalMsg) (ptTerm : DY.Bytes), t' ∈ recvRepresentations interpretation r₀ S g ms b ∧
       t'.AttackerKnows (runTraceMoves r₀ ms) ∧
       gamma interpretation S g t' = b ∧
       parseTrSignalMsg t' = some msg' ∧
@@ -279,9 +257,7 @@ theorem exists_forged_decrypt_rep_with_sendMsg
     let mac_in := DY.Libsignal.TripleRatchet.hmac (trMsgKeys pqSalt mkSeed).macKey (Concat.concat peerIk (Concat.concat myIk wire'))
     have hmac'_eq : mac' = (({ input := mac_in } : DY.Trunc.Trunc8.SubF DY.Bytes).pack) := rfl
     unfold spqrHeaded
-    rw [hmac'_eq,
-      DY.BytesView.view?_pack_eq_none _ _,
-      DY.BytesView.view?_pack_eq_none _ _,
+    rw [hmac'_eq, DY.BytesView.view?_pack_eq_none _ _, DY.BytesView.view?_pack_eq_none _ _,
       DY.BytesView.view?_pack_eq_none _ _,
       DY.BytesView.view?_pack_eq_none _ _,
       DY.BytesView.view?_pack_eq_none _ _,
@@ -302,22 +278,16 @@ theorem exists_forged_decrypt_rep_with_sendMsg
       exact False.elim (DY.BytesView.pack_ne_pack_of_proj_none hlit)
   · rw [hct']; exact DY.SymEnc.symDec_symEnc _ _ _
 
-theorem exists_honest_sendMsg_of_pqFromHonest
-    (interpretation : ExternInterpretation)
+theorem exists_honest_sendMsg_of_pqFromHonest (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : SpqrSem) (g : Ghost) (ms : List Move) (acc : List MachineEvent)
     (b : HwBytes) (parsed : SignalMessage) {who : List Participant}
-    (hmp : MatchedPrefix interpretation r₀ S who g ms acc)
-    (hfit : SrHonestVer.SendsFit acc)
-    (hHon : PqFromHonest (sentBodies acc) b)
-    (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed) :
+    (hmp : MatchedPrefix interpretation r₀ S who g ms acc) (hfit : SrHonestVer.SendsFit acc)
+    (hHon : PqFromHonest (sentBodies acc) b) (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed) :
     ∃ (st_s coins_s : DY.Bytes),
-      (({ st := st_s, coins := coins_s } : DY.Spqr.SendMsg.SubF DY.Bytes).pack).AttackerKnows
-        (runTraceMoves r₀ ms) ∧
-      gamma interpretation S g
-        (({ st := st_s, coins := coins_s } : DY.Spqr.SendMsg.SubF DY.Bytes).pack) =
+      (({ st := st_s, coins := coins_s } : DY.Spqr.SendMsg.SubF DY.Bytes).pack).AttackerKnows (runTraceMoves r₀ ms) ∧
+      gamma interpretation S g (({ st := st_s, coins := coins_s } : DY.Spqr.SendMsg.SubF DY.Bytes).pack) =
         parsed.pqRatchet :=
-  SrHonestVer.exists_honest_sendMsg_of_pqFromHonest
-    interpretation r₀ S g ms acc b parsed hmp hfit hHon hTryFrom
+  SrHonestVer.exists_honest_sendMsg_of_pqFromHonest interpretation r₀ S g ms acc b parsed hmp hfit hHon hTryFrom
 
 end RecvDecStep
 

@@ -138,6 +138,110 @@ def decodeSimdLoadStoreType (sizeBits opc : Nat) : Option (Bool × SimdMemSize �
 ## Main 32-Bit Instruction Decoder (`decode`)
 -/
 
+/-- Integer element index and `Vm` for AdvSIMD by-element instructions (`size = 01` -> 16-bit,
+    `size = 10` -> 32-bit; otherwise UNDEFINED). Returns `(is32, index, vm)`. -/
+def decodeSimdElemIntIndex (size : BitVec 2) (h l m : Bool) (rm4 : BitVec 4) :
+    Option (Bool × BitVec 3 × VReg) :=
+  if size == 1#2 then
+    some (false, BitVec.ofBool h ++ BitVec.ofBool l ++ BitVec.ofBool m, 0#1 ++ rm4)
+  else if size == 2#2 then
+    some (true, 0#1 ++ BitVec.ofBool h ++ BitVec.ofBool l, BitVec.ofBool m ++ rm4)
+  else none
+
+/-- Floating-point element precision, index, and `Vm` for AdvSIMD by-element FP instructions
+    (`size = 00` -> half, `10` -> single, `11` -> double with `L = 0` and `scalar || Q`). -/
+def decodeSimdElemFpIndex (scalar q : Bool) (size : BitVec 2) (h l m : Bool) (rm4 : BitVec 4) :
+    Option (SimdElemPrec × BitVec 3 × VReg) :=
+  if size == 0#2 then
+    some (.h, BitVec.ofBool h ++ BitVec.ofBool l ++ BitVec.ofBool m, 0#1 ++ rm4)
+  else if size == 2#2 then
+    some (.s, 0#1 ++ BitVec.ofBool h ++ BitVec.ofBool l, BitVec.ofBool m ++ rm4)
+  else if size == 3#2 then
+    if l || (!scalar && !q) then none
+    else some (.d, 0#2 ++ BitVec.ofBool h, BitVec.ofBool m ++ rm4)
+  else none
+
+/-- Decode AdvSIMD vector and scalar by-indexed-element instructions (excluding `2S` `FMUL`,
+    which is decoded as `.simdFmulElem2s`). -/
+def decodeSimdElem (w : BitVec 32) : Option SimdElemInstr :=
+  let isVec := (w &&& 0x9f000400#32) == 0x0f000000#32
+  let isScalar := (w &&& 0xdf000400#32) == 0x5f000000#32
+  if !(isVec || isScalar) then none else
+  let scalar := isScalar
+  let q := w.getLsbD 30
+  let u := w.getLsbD 29
+  let size := w.extractLsb' 22 2
+  let l := w.getLsbD 21
+  let m := w.getLsbD 20
+  let rm4 := w.extractLsb' 16 4
+  let opcode := w.extractLsb' 12 4
+  let h := w.getLsbD 11
+  let rn := w.extractLsb' 5 5
+  let rd := w.extractLsb' 0 5
+  let int (op : SimdElemIntOp) : Option SimdElemInstr :=
+    (decodeSimdElemIntIndex size h l m rm4).map fun (is32, idx, vm) =>
+      .int scalar q op is32 idx vm rn rd
+  let intV (op : SimdElemIntOp) : Option SimdElemInstr := if scalar then none else int op
+  let fp (op : SimdElemFpOp) : Option SimdElemInstr :=
+    (decodeSimdElemFpIndex scalar q size h l m rm4).bind fun (p, idx, vm) =>
+      if !scalar && !q && op == .fmul && p == .s then none
+      else some (.fp scalar q op p idx vm rn rd)
+  let dot (unsigned : Bool) : Option SimdElemInstr :=
+    if scalar || size != 2#2 then none
+    else some (.dot q unsigned (BitVec.ofBool h ++ BitVec.ofBool l) (BitVec.ofBool m ++ rm4) rn rd)
+  match u, opcode.toNat with
+  | false, 0x1 => fp .fmla
+  | false, 0x2 => intV (.mlal false)
+  | false, 0x3 => int .sqdmlal
+  | false, 0x5 => fp .fmls
+  | false, 0x6 => intV (.mlsl false)
+  | false, 0x7 => int .sqdmlsl
+  | false, 0x8 => intV .mul
+  | false, 0x9 => fp .fmul
+  | false, 0xa => intV (.mull false)
+  | false, 0xb => int .sqdmull
+  | false, 0xc => int .sqdmulh
+  | false, 0xd => int .sqrdmulh
+  | false, 0xe => dot false
+  | true, 0x0 => intV .mla
+  | true, 0x2 => intV (.mlal true)
+  | true, 0x4 => intV .mls
+  | true, 0x6 => intV (.mlsl true)
+  | true, 0x9 => fp .fmulx
+  | true, 0xa => intV (.mull true)
+  | true, 0xd => int .sqrdmlah
+  | true, 0xe => dot true
+  | true, 0xf => int .sqrdmlsh
+  | _, _ => none
+
+/-- Decode AdvSIMD scalar instructions across shift-by-immediate, three-same, three-different,
+    two-register miscellaneous, and pairwise FP classes (excluding dedicated constructors). -/
+def decodeSimdScalar (w : BitVec 32) : Option SimdScalarInstr :=
+  let u := w.getLsbD 29
+  let size : BitVec 2 := w.extractLsb' 22 2
+  let rm : BitVec 5 := w.extractLsb' 16 5
+  let rn : BitVec 5 := w.extractLsb' 5 5
+  let rd : BitVec 5 := w.extractLsb' 0 5
+  if (w &&& 0xdf800400#32) == 0x5f000400#32 then
+    let immh : BitVec 4 := w.extractLsb' 19 4
+    let opcode : BitVec 5 := w.extractLsb' 11 5
+    if validSimdScalarShiftImm u immh opcode then
+      some (.shiftImm u immh (w.extractLsb' 16 3) opcode rn rd)
+    else none
+  else if (w &&& 0xdf200400#32) == 0x5e200400#32 then
+    let opcode : BitVec 5 := w.extractLsb' 11 5
+    if validSimdScalarThreeSame u size opcode then some (.threeSame u size rm opcode rn rd) else none
+  else if (w &&& 0xdf200c00#32) == 0x5e200000#32 then
+    let opcode : BitVec 4 := w.extractLsb' 12 4
+    if !u && validSimdScalarThreeDiff size opcode then some (.threeDiff size rm opcode rn rd) else none
+  else if (w &&& 0xdf3e0c00#32) == 0x5e200800#32 then
+    let opcode : BitVec 5 := w.extractLsb' 12 5
+    if validSimdScalarTwoRegMisc u size opcode then some (.twoRegMisc u size opcode rn rd) else none
+  else if (w &&& 0xdf3e0c00#32) == 0x5e300800#32 then
+    let opcode : BitVec 5 := w.extractLsb' 12 5
+    if u && validSimdScalarPairwise size opcode then some (.pairwise size opcode rn rd) else none
+  else none
+
 /-- Decode a 32-bit little-endian AArch64 machine word into `Option Instr`. -/
 def decode (w : BitVec 32) : Option Instr :=
   let sf := w.getLsbD 31
@@ -860,43 +964,44 @@ def decode (w : BitVec 32) : Option Instr :=
     | 0  => if size == 3#2 && !q then none else some (.simdLdStMulti isLoad q size 4 rn postIdx rm vt)
     | _  => none
 
-  -- 31c. SIMD `LD1R { Vt.<T> }, [Xn|SP]{, post}` (`0:Q:0011010:1:0:00000:110:0:size:Rn:Rt` /
-  -- post-index `0:Q:0011011:1:0:Rm:110:0:size:Rn:Rt`).
-  else if (w &&& 0xbffff000#32) == 0x0d40c000#32 || (w &&& 0xbfe0f000#32) == 0x0dc0c000#32 then
-    some (.simdLd1r (w.getLsbD 30) (w.extractLsb' 10 2) (Reg.fromSPBits (w.extractLsb' 5 5))
-      (w.getLsbD 23) (w.extractLsb' 16 5) (w.extractLsb' 0 5))
-
-  -- 31d. SIMD `LD4R { Vt.<T>..Vt4.<T> }, [Xn|SP]{, post}` (`0:Q:0011010:1:1:00000:111:0:size:Rn:Rt` /
-  -- post-index `0:Q:0011011:1:1:Rm:111:0:size:Rn:Rt`).
-  else if (w &&& 0xbffff000#32) == 0x0d60e000#32 || (w &&& 0xbfe0f000#32) == 0x0de0e000#32 then
-    some (.simdLd4r (w.getLsbD 30) (w.extractLsb' 10 2) (Reg.fromSPBits (w.extractLsb' 5 5))
-      (w.getLsbD 23) (w.extractLsb' 16 5) (w.extractLsb' 0 5))
-
-  -- 32. SIMD `ST1` Single Structure (Post-Index)
-  else if (w &&& 0xbfe00000#32) == 0x0d800000#32 then
+  -- 31c. SIMD `LD1R`–`LD4R { Vt.<T>.. }, [Xn|SP]{, post}`
+  -- (`0:Q:0011010:1:R:00000:11:opc0:0:size:Rn:Rt` or post-index `0:Q:0011011:1:R:Rm:11:opc0:0:size:Rn:Rt`).
+  else if (w &&& 0xbfdfd000#32) == 0x0d40c000#32 || (w &&& 0xbfc0d000#32) == 0x0dc0c000#32 then
     let q := w.getLsbD 30
-    let rm : BitVec 5 := w.extractLsb' 16 5
-    let opcode : BitVec 3 := w.extractLsb' 13 3
-    let sBit := w.getLsbD 12
-    let size : BitVec 2 := w.extractLsb' 10 2
+    let size := w.extractLsb' 10 2
     let rn := Reg.fromSPBits (w.extractLsb' 5 5)
-    let vt : BitVec 5 := w.extractLsb' 0 5
-    some (.st1SinglePost q rm opcode sBit size rn vt)
+    let postIdx := w.getLsbD 23
+    let rm := w.extractLsb' 16 5
+    let vt := w.extractLsb' 0 5
+    match w.getLsbD 13, w.getLsbD 21 with
+    | false, false => some (.simdLd1r q size rn postIdx rm vt)
+    | false, true  => some (.simdLd2r q size rn postIdx rm vt)
+    | true,  false => some (.simdLd3r q size rn postIdx rm vt)
+    | true,  true  => some (.simdLd4r q size rn postIdx rm vt)
 
-  -- 32b. SIMD `LD1` Single Structure (no-offset / post-index) and `ST1` Single Structure (no-offset)
-  -- (`0:Q:0011010:L:0:00000:opcode:S:size:Rn:Rt` or `0:Q:0011011:1:0:Rm:opcode:S:size:Rn:Rt`).
-  else if (w &&& 0xbfbf0000#32) == 0x0d000000#32 || (w &&& 0xbfe00000#32) == 0x0dc00000#32 then
+  -- 32. SIMD `LD1`–`LD4` / `ST1`–`ST4` Single Structure (no-offset or post-indexed)
+  -- (`0:Q:0011010:L:R:00000:opcode:S:size:Rn:Rt` or `0:Q:0011011:L:R:Rm:opcode:S:size:Rn:Rt`).
+  else if (w &&& 0xbf9f0000#32) == 0x0d000000#32 || (w &&& 0xbf800000#32) == 0x0d800000#32 then
     let q := w.getLsbD 30
     let postIdx := w.getLsbD 23
     let isLoad := w.getLsbD 22
+    let rBit := w.getLsbD 21
     let rm : BitVec 5 := w.extractLsb' 16 5
     let opcode : BitVec 3 := w.extractLsb' 13 3
+    let scale : BitVec 2 := opcode.extractLsb' 1 2
     let sBit := w.getLsbD 12
     let size : BitVec 2 := w.extractLsb' 10 2
     let rn := Reg.fromSPBits (w.extractLsb' 5 5)
     let vt : BitVec 5 := w.extractLsb' 0 5
-    if validSimdLdSt1Single opcode sBit size then
-      some (.simdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt)
+    if validSimdLdStSingle scale sBit size then
+      let selem := (if opcode.getLsbD 0 then 2 else 0) + (if rBit then 1 else 0) + 1
+      if selem == 1 then
+        if !isLoad && postIdx then
+          some (.st1SinglePost q rm opcode sBit size rn vt)
+        else
+          some (.simdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt)
+      else
+        some (.simdLdStSingle isLoad q postIdx selem rm scale sBit size rn vt)
     else none
 
   -- 33. AES Cryptographic Operations (`AESE`, `AESD`, `AESMC`, `AESIMC`)
@@ -1187,8 +1292,11 @@ def decode (w : BitVec 32) : Option Instr :=
     let rd : BitVec 5 := w.extractLsb' 0 5
     some (.fpFixedConv sfBit ftype rmode opcode scale rn rd)
 
+  -- 50. AdvSIMD vector/scalar by indexed element (`simdElem`) and scalar AdvSIMD (`simdScalar`).
   else
-    none
+    match decodeSimdElem w with
+    | some op => some (.simdElem op)
+    | none => (decodeSimdScalar w).map .simdScalar
 
 /-- Format a 32-bit instruction word as an 8-digit lowercase hex string (`0x........`). -/
 def hexWord32 (w : BitVec 32) : String :=

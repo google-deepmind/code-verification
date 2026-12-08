@@ -42,12 +42,12 @@ namespace LibsignalBinary.Proofs.Spqr.ChunkedRecvDeps
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU64 ptsToUninit
   sepConj_mono_left sepConj_mono_right sepExists_intro pure_sepConj_intro_left bupd_intro
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (CALLOC_ALLZEROP_ZERO_MAX MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec)
@@ -95,10 +95,7 @@ open LibsignalBinary.Proofs.Spqr.ChunkedRecvPlacement (
   pre := fun _ => emp
   post := fun rb rb' => ⌜rb'.x0 = (isNonZero (rb.x0.truncate 8)).zeroExtend 64⌝
 
-@[simp] theorem isNonZeroCallSpec_frameX16 : isNonZeroCallSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem isNonZeroCallSpec_frameX30 : isNonZeroCallSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames isNonZeroCallSpec
 
 /-- 2-slice `<[&[u8]] as Concat<u8>>::concat` (`sliceConcatAtom`, matching `KdfConcat.sliceConcat2Spec`). -/
 @[expose] def sliceConcat2CallSpec (heap : Nat → Nat → SepProp)
@@ -129,17 +126,7 @@ open LibsignalBinary.Proofs.Spqr.ChunkedRecvPlacement (
     ptsTo p0 dq0 s0 ∗ ptsTo p1 dq1 s1 ∗
     heap (physAvail - optAllocPhysCost tot) (slotsAvail - optAllocSlotsCost tot)
 
-@[simp] theorem sliceConcat2CallSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sret slicesPtr p0 p1 : BitVec 64)
-    (dqArr dq0 dq1 : Dfrac) (s0 s1 : List (BitVec 8)) (pa sa sn : Nat) :
-    (sliceConcat2CallSpec heap block sret slicesPtr p0 p1 dqArr dq0 dq1 s0 s1 pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sliceConcat2CallSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sret slicesPtr p0 p1 : BitVec 64)
-    (dqArr dq0 dq1 : Dfrac) (s0 s1 : List (BitVec 8)) (pa sa sn : Nat) :
-    (sliceConcat2CallSpec heap block sret slicesPtr p0 p1 dqArr dq0 dq1 s0 s1 pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sliceConcat2CallSpec
 
 /-- 3-slice `<[&[u8]] as Concat<u8>>::concat` (`sliceConcatAtom`, matching `KdfConcat3.sliceConcat3Spec`). -/
 @[expose] def sliceConcat3CallSpec (heap : Nat → Nat → SepProp)
@@ -175,17 +162,7 @@ open LibsignalBinary.Proofs.Spqr.ChunkedRecvPlacement (
     ptsTo p0 dq0 s0 ∗ ptsTo p1 dq1 s1 ∗ ptsTo p2 dq2 s2 ∗
     heap (physAvail - optAllocPhysCost tot) (slotsAvail - optAllocSlotsCost tot)
 
-@[simp] theorem sliceConcat3CallSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sret slicesPtr p0 p1 p2 : BitVec 64)
-    (dqArr dq0 dq1 dq2 : Dfrac) (s0 s1 s2 : List (BitVec 8)) (pa sa sn : Nat) :
-    (sliceConcat3CallSpec heap block sret slicesPtr p0 p1 p2 dqArr dq0 dq1 dq2 s0 s1 s2 pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sliceConcat3CallSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sret slicesPtr p0 p1 p2 : BitVec 64)
-    (dqArr dq0 dq1 dq2 : Dfrac) (s0 s1 s2 : List (BitVec 8)) (pa sa sn : Nat) :
-    (sliceConcat3CallSpec heap block sret slicesPtr p0 p1 p2 dqArr dq0 dq1 dq2 s0 s1 s2 pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sliceConcat3CallSpec
 
 /-- `spqr::kdf::hkdf_to_slice(salt @ x0/x1, ikm @ x2/x3, info @ x4/x5, okm @ x6/x7)`
 (`hkdfToSliceAtom`). -/
@@ -214,17 +191,7 @@ open LibsignalBinary.Proofs.Spqr.ChunkedRecvPlacement (
     ptsTo infoPtr dqInfo info ∗
     ptsTo okmPtr .full (hkdfToSliceUnchecked F salt ikm info okmLen)
 
-@[simp] theorem hkdfToSliceCallSpec_frameX16 (F : ShaCompress) (shaInv : SepProp) (sn : Nat)
-    (saltPtr ikmPtr infoPtr okmPtr : BitVec 64) (dqS dqI dqN : Dfrac)
-    (salt ikm info : List (BitVec 8)) (okmLen : Nat) :
-    (hkdfToSliceCallSpec F shaInv sn saltPtr ikmPtr infoPtr okmPtr dqS dqI dqN salt ikm info okmLen).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem hkdfToSliceCallSpec_frameX30 (F : ShaCompress) (shaInv : SepProp) (sn : Nat)
-    (saltPtr ikmPtr infoPtr okmPtr : BitVec 64) (dqS dqI dqN : Dfrac)
-    (salt ikm info : List (BitVec 8)) (okmLen : Nat) :
-    (hkdfToSliceCallSpec F shaInv sn saltPtr ikmPtr infoPtr okmPtr dqS dqI dqN salt ikm info okmLen).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames hkdfToSliceCallSpec
 
 /-- `Authenticator::update(&mut self @ x0, ep @ x1, k @ x2/x3)` (`spqrAuthUpdateSym`). -/
 @[expose] def authUpdateCallSpec (F : ShaCompress)
@@ -249,19 +216,7 @@ open LibsignalBinary.Proofs.Spqr.ChunkedRecvPlacement (
       ptsTo kPtr dqK k ∗
       heap physAfter slotsAfter
 
-@[simp] theorem authUpdateCallSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr kPtr : BitVec 64) (dqK : Dfrac)
-    (auth : Authenticator) (ep : Epoch) (k : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (authUpdateCallSpec F heap block selfPtr kPtr dqK auth ep k pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem authUpdateCallSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr kPtr : BitVec 64) (dqK : Dfrac)
-    (auth : Authenticator) (ep : Epoch) (k : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (authUpdateCallSpec F heap block selfPtr kPtr dqK auth ep k pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames authUpdateCallSpec
 
 /-- `<PolyEncoder as Encoder>::encode_bytes(msg @ x0/x1, sret @ x8)` (`spqrPolyEncoderEncodeBytesSym`). -/
 @[expose] def polyEncoderEncodeBytesCallSpec (heap : Nat → Nat → SepProp)
@@ -286,17 +241,7 @@ open LibsignalBinary.Proofs.Spqr.ChunkedRecvPlacement (
       ptsTo msgPtr dqMsg msg ∗
       heap physAfter slotsAfter
 
-@[simp] theorem polyEncoderEncodeBytesCallSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr msgPtr : BitVec 64) (dqMsg : Dfrac)
-    (msg : List (BitVec 8)) (res : Except EncodingError PolyEncoder) (pa sa pn sln sn : Nat) :
-    (polyEncoderEncodeBytesCallSpec heap block sretPtr msgPtr dqMsg msg res pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem polyEncoderEncodeBytesCallSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr msgPtr : BitVec 64) (dqMsg : Dfrac)
-    (msg : List (BitVec 8)) (res : Except EncodingError PolyEncoder) (pa sa pn sln sn : Nat) :
-    (polyEncoderEncodeBytesCallSpec heap block sretPtr msgPtr dqMsg msg res pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyEncoderEncodeBytesCallSpec
 
 /-- `<PolyDecoder as Decoder>::add_chunk(&mut self @ x0, chunk @ x1)` (`spqrPolyDecoderAddChunkSym`). -/
 @[expose] def polyDecoderAddChunkCallSpec (heap : Nat → Nat → SepProp)
@@ -321,17 +266,7 @@ open LibsignalBinary.Proofs.Spqr.ChunkedRecvPlacement (
       ChunkOwn chunkPtr dqChunk chunk ∗
       heap physAfter slotsAfter
 
-@[simp] theorem polyDecoderAddChunkCallSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr chunkPtr : BitVec 64) (dqChunk : Dfrac)
-    (dec dec' : PolyDecoder) (chunk : Chunk) (pa sa pn sln sn : Nat) :
-    (polyDecoderAddChunkCallSpec heap block selfPtr chunkPtr dqChunk dec dec' chunk pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem polyDecoderAddChunkCallSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr chunkPtr : BitVec 64) (dqChunk : Dfrac)
-    (dec dec' : PolyDecoder) (chunk : Chunk) (pa sa pn sln sn : Nat) :
-    (polyDecoderAddChunkCallSpec heap block selfPtr chunkPtr dqChunk dec dec' chunk pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyDecoderAddChunkCallSpec
 
 /-- `<PolyDecoder as Decoder>::decoded_message(&self @ x0, sret @ x8)` (`spqrPolyDecoderDecodedMsgSym`). -/
 @[expose] def polyDecoderDecodedMsgCallSpec (heap : Nat → Nat → SepProp)
@@ -356,17 +291,7 @@ open LibsignalBinary.Proofs.Spqr.ChunkedRecvPlacement (
       PolyDecoderOwn block selfPtr dqDec dec ∗
       heap physAfter slotsAfter
 
-@[simp] theorem polyDecoderDecodedMsgCallSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr sretPtr : BitVec 64) (dqDec : Dfrac)
-    (dec : PolyDecoder) (optMsg : Option (List (BitVec 8))) (pa sa pn sln sn : Nat) :
-    (polyDecoderDecodedMsgCallSpec heap block selfPtr sretPtr dqDec dec optMsg pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem polyDecoderDecodedMsgCallSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr sretPtr : BitVec 64) (dqDec : Dfrac)
-    (dec : PolyDecoder) (optMsg : Option (List (BitVec 8))) (pa sa pn sln sn : Nat) :
-    (polyDecoderDecodedMsgCallSpec heap block selfPtr sretPtr dqDec dec optMsg pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyDecoderDecodedMsgCallSpec
 
 /-- `libcrux_ml_kem::mlkem768::incremental::validate_pk_bytes(hdr @ x0/x1, ek @ x2/x3)`
 (`extMlKemValidatePkSym`). Returns `0xff` on valid `(hdr, ek)` and `0` or `2` otherwise. -/
@@ -384,15 +309,7 @@ open LibsignalBinary.Proofs.Spqr.ChunkedRecvPlacement (
     ⌜if K.validPkBytes hdr ek then rb'.x0 = 0xff#64 else (rb'.x0 = 0#64 ∨ rb'.x0 = 2#64)⌝ ∗
     ptsTo hdrPtr dqHdr hdr ∗ ptsTo ekPtr dqEk ek
 
-@[simp] theorem mlKemValidatePkCallSpec_frameX16 (K : MlKem) (sn : Nat)
-    (hdrPtr ekPtr : BitVec 64) (dqHdr dqEk : Dfrac) (hdr ek : List (BitVec 8)) :
-    (mlKemValidatePkCallSpec K sn hdrPtr ekPtr dqHdr dqEk hdr ek).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem mlKemValidatePkCallSpec_frameX30 (K : MlKem) (sn : Nat)
-    (hdrPtr ekPtr : BitVec 64) (dqHdr dqEk : Dfrac) (hdr ek : List (BitVec 8)) :
-    (mlKemValidatePkCallSpec K sn hdrPtr ekPtr dqHdr dqEk hdr ek).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mlKemValidatePkCallSpec
 
 /-- `libcrux_ml_kem::mlkem768::incremental::encapsulate2(es @ x0, ek @ x1, sret @ x8)`
 (`extMlKemEncaps2Sym`). -/
@@ -412,17 +329,7 @@ open LibsignalBinary.Proofs.Spqr.ChunkedRecvPlacement (
     ptsTo ekPtr dqEk ekVec.toList ∗
     ptsTo sretPtr .full (K.encaps2 esVec ekVec).toList
 
-@[simp] theorem mlKemEncaps2CallSpec_frameX16 (K : MlKem) (sn : Nat)
-    (esPtr ekPtr sretPtr : BitVec 64) (dqEs dqEk : Dfrac)
-    (esVec : List.Vector (BitVec 8) 2080) (ekVec : List.Vector (BitVec 8) 1152) :
-    (mlKemEncaps2CallSpec K sn esPtr ekPtr sretPtr dqEs dqEk esVec ekVec).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem mlKemEncaps2CallSpec_frameX30 (K : MlKem) (sn : Nat)
-    (esPtr ekPtr sretPtr : BitVec 64) (dqEs dqEk : Dfrac)
-    (esVec : List.Vector (BitVec 8) 2080) (ekVec : List.Vector (BitVec 8) 1152) :
-    (mlKemEncaps2CallSpec K sn esPtr ekPtr sretPtr dqEs dqEk esVec ekVec).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mlKemEncaps2CallSpec
 
 /-- `libcrux_ml_kem::mlkem768::incremental::decapsulate_compressed_key(dk @ x0, ct1 @ x1, ct2 @ x2, sret @ x8)`
 (`extMlKemDecapsSym`). -/
@@ -446,19 +353,7 @@ open LibsignalBinary.Proofs.Spqr.ChunkedRecvPlacement (
     ptsTo ct2Ptr dqCt2 ct2Vec.toList ∗
     ptsTo sretPtr .full (K.decaps dkVec ct1Vec ct2Vec).toList
 
-@[simp] theorem mlKemDecapsCallSpec_frameX16 (K : MlKem) (sn : Nat)
-    (dkPtr ct1Ptr ct2Ptr sretPtr : BitVec 64) (dqDk dqCt1 dqCt2 : Dfrac)
-    (dkVec : List.Vector (BitVec 8) 2400) (ct1Vec : List.Vector (BitVec 8) 960)
-    (ct2Vec : List.Vector (BitVec 8) 128) :
-    (mlKemDecapsCallSpec K sn dkPtr ct1Ptr ct2Ptr sretPtr dqDk dqCt1 dqCt2 dkVec ct1Vec ct2Vec).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem mlKemDecapsCallSpec_frameX30 (K : MlKem) (sn : Nat)
-    (dkPtr ct1Ptr ct2Ptr sretPtr : BitVec 64) (dqDk dqCt1 dqCt2 : Dfrac)
-    (dkVec : List.Vector (BitVec 8) 2400) (ct1Vec : List.Vector (BitVec 8) 960)
-    (ct2Vec : List.Vector (BitVec 8) 128) :
-    (mlKemDecapsCallSpec K sn dkPtr ct1Ptr ct2Ptr sretPtr dqDk dqCt1 dqCt2 dkVec ct1Vec ct2Vec).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mlKemDecapsCallSpec
 
 /-- `libcrux_hmac::hmac(Sha256 @ w0=0, key @ x1/x2, data @ x3/x4, Some(32) @ w5=1/x6=32, sret @ x8)`
 (`extLibcruxHmacSym`). -/
@@ -489,19 +384,7 @@ open LibsignalBinary.Proofs.Spqr.ChunkedRecvPlacement (
       ptsTo dataPtr dqData data ∗
       heap physAfter slotsAfter
 
-@[simp] theorem libcruxHmacSha256CallSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr keyPtr dataPtr : BitVec 64) (dqKey dqData : Dfrac)
-    (key data : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (libcruxHmacSha256CallSpec F heap block sretPtr keyPtr dataPtr dqKey dqData key data pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem libcruxHmacSha256CallSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr keyPtr dataPtr : BitVec 64) (dqKey dqData : Dfrac)
-    (key data : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (libcruxHmacSha256CallSpec F heap block sretPtr keyPtr dataPtr dqKey dqData key data pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcruxHmacSha256CallSpec
 
 /-- Parameterized runtime, external crypto, and sibling callee contracts for `ChunkedRecv*`
 and `StatesRecv*`. -/
@@ -683,15 +566,7 @@ structure SpqrRecvDeps (F : ShaCompress) (K : MlKem)
     ⌜rb.x0 = ptr ∧ ptr ≠ 0#64⌝ ∗ ptsToUninit ptr req ∗ block ptr req ∗ heap physAvail slotsAvail
   post := fun _ _ => heap physAvail slotsAvail
 
-@[simp] theorem freeBlockNoRefundSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem freeBlockNoRefundSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeBlockNoRefundSpec
 
 theorem SpqrRecvDeps.dealloc_no_refund_ok {F : ShaCompress} {K : MlKem}
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

@@ -41,9 +41,9 @@ namespace LibsignalBinary.Proofs.Spqr.ChunkedRecvEkBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
-  SepProp Dfrac Entails MachineRegs
-  emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit regsOwn Reaches
+open AtomSep (
+  SepProp Dfrac Entails MachineRegs AbiSpec AbiCallOk SepPersistent pers_dup
+  emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches
   sepConj_assoc sepConj_comm sepConj_emp emp_sepConj
   sepConj_mono sepConj_mono_left sepConj_mono_right
   sepExists_intro sepExists_elim sepExists_sepConj_left
@@ -51,7 +51,7 @@ open Carbon (
   bupd_intro bupd_mono bupd_frame_l bupd_frame_r
   ptsTo_append ptsTo_uninit_of_full ptsToUninit_add
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification.LibsignalSpqrV1 (
@@ -60,7 +60,7 @@ open CryptoVerification.LibsignalSpqrV1 (
 )
 open CryptoVerification.LibsignalSpqrV1.Chunked.SendEk (HeaderSentRecvChunk)
 open LibsignalBinary.Proofs.Spqr.Defs (
-  SpqrFlatVecOwn SpqrByteVecOwn AuthenticatorOwn
+  SpqrFlatVecOwn SpqrByteVecOwn SpqrOptByteVecOwn AuthenticatorOwn
   PointSliceOwn PolySliceOwn SortedSetPtOwn SortedSetSliceOwn
   PolyEncoderOwn PolyDecoderOwn ptListLeBytes
 )
@@ -259,19 +259,14 @@ theorem movw_8 : BitVec.zeroExtend 64 (BitVec.truncate 32 8#64) = 8#64 := rfl
 theorem movw_32 : BitVec.zeroExtend 64 (BitVec.truncate 32 32#64) = 32#64 := rfl
 theorem movw_33 : BitVec.zeroExtend 64 (BitVec.truncate 32 33#64) = 33#64 := rfl
 theorem movw_35 : BitVec.zeroExtend 64 (BitVec.truncate 32 35#64) = 35#64 := rfl
-theorem movw_48 : BitVec.zeroExtend 64 (BitVec.truncate 32 48#64) = 48#64 := rfl
 theorem movw_80 : BitVec.zeroExtend 64 (BitVec.truncate 32 80#64) = 80#64 := rfl
 theorem movw_128 : BitVec.zeroExtend 64 (BitVec.truncate 32 128#64) = 128#64 := rfl
 theorem movw_400 : BitVec.zeroExtend 64 (BitVec.truncate 32 400#64) = 400#64 := rfl
-theorem movw_480 : BitVec.zeroExtend 64 (BitVec.truncate 32 480#64) = 480#64 := rfl
-theorem movw_496 : BitVec.zeroExtend 64 (BitVec.truncate 32 496#64) = 496#64 := rfl
-theorem movw_504 : BitVec.zeroExtend 64 (BitVec.truncate 32 504#64) = 504#64 := rfl
-theorem movw_880 : BitVec.zeroExtend 64 (BitVec.truncate 32 880#64) = 880#64 := rfl
 theorem movw_960 : BitVec.zeroExtend 64 (BitVec.truncate 32 960#64) = 960#64 := rfl
 
 theorem readSlice_leBytes128_pair (a b : BitVec 128) :
-    Carbon.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 32 = leBytes128 a ++ leBytes128 b := by
-  simp [Carbon.Pure.readSlice]
+    AtomSep.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 32 = leBytes128 a ++ leBytes128 b := by
+  simp [AtomSep.Pure.readSlice]
 
 theorem reaches_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {A B C rest : SepProp} {P : Prop} {post : BitVec 64 → SepProp}
@@ -286,23 +281,9 @@ theorem reaches_materialize_3rd {onExit : ProcessOutcome → Prop} {pc : BitVec 
     Reaches onExit pc (A ∗ B ∗ ptsToUninit addr len ∗ rest) post := by
   refine Reaches.mono_pre (by sep_perm :
     (A ∗ B ∗ ptsToUninit addr len ∗ rest) ⊢ (ptsToUninit addr len ∗ (A ∗ B ∗ rest))) ?_
-  refine Carbon.Reaches.materialize_uninit addr len fun bs hbs => ?_
+  refine AtomSep.Reaches.materialize_uninit addr len fun bs hbs => ?_
   exact Reaches.mono_pre (by sep_perm :
     (ptsTo addr .full bs ∗ (A ∗ B ∗ rest)) ⊢ (A ∗ B ∗ ptsTo addr .full bs ∗ rest)) (hk bs hbs)
-
-theorem reaches_forget_3rd {onExit : ProcessOutcome → Prop}
-    {pc : BitVec 64} {A B rest : SepProp} (addr : BitVec 64) {bs : List (BitVec 8)} (len : Nat)
-    {post : BitVec 64 → SepProp}
-    (hlen : bs.length = len)
-    (hk : Reaches onExit pc (A ∗ B ∗ ptsToUninit addr len ∗ rest) post) :
-    Reaches onExit pc (A ∗ B ∗ ptsTo addr .full bs ∗ rest) post := by
-  subst hlen
-  refine Reaches.bupd_left (Q := A ∗ B ∗ ptsToUninit addr bs.length ∗ rest) ?_ hk
-  exact Entails.trans
-    (sepConj_mono_right A (sepConj_mono_right B
-      (Entails.trans (sepConj_mono_left rest (ptsTo_uninit_of_full addr bs))
-        (bupd_frame_r _ rest))))
-    (Entails.trans (sepConj_mono_right A (bupd_frame_l B _)) (bupd_frame_l A _))
 
 theorem sp_sub_toNat {sp : BitVec 64} {frame : Nat}
     (hframe : frame ≤ sp.toNat) (h64 : frame < 2 ^ 64) :
@@ -412,7 +393,7 @@ private theorem ptsTo_emptySetOwn (block : BitVec 64 → Nat → SepProp) (ptr :
   apply pure_sepConj_intro_left ⟨hbnd, rfl, Nat.zero_le _, by decide, by decide,
     by decide, by decide, by have := (2#64 : BitVec 64).isLt; omega⟩
   rw [List.append_assoc, ptsTo_append (by decide), ptsTo_append (by decide)]
-  simp only [Carbon.Pure.leBytes64_length, BitVec.add_assoc]
+  simp only [AtomSep.Pure.leBytes64_length, BitVec.add_assoc]
   change (ptsToU64 ptr .full 0#64 ∗ ptsToU64 (ptr + 8#64) .full 2#64 ∗
     ptsToU64 (ptr + 16#64) .full 0#64) ⊢ _
   sep_cancel
@@ -526,33 +507,13 @@ theorem relocatable_auth_dk_ct1 {F : ShaCompress}
       SpqrByteVecOwn block (p + 0x48#64) .full u.ct1)
     sep_perm
 
-private theorem bytes_24_eq {bs : List (BitVec 8)} (h : bs.length = 24) :
-    bs = leBytes128 (word128OfBytesLE bs 0) ++ leBytes64 (word64OfBytesLE bs 16) := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-      Carbon.Pure.leBytes64_word64OfBytesLE (by omega)]
-  rw [List.drop_zero, ← List.take_add, List.take_of_length_le (by omega)]
-
-theorem ptsTo_24_split (p : BitVec 64) {bs : List (BitVec 8)} (h : bs.length = 24) :
-    ptsTo p .full bs =
-      (ptsTo p .full (leBytes128 (word128OfBytesLE bs 0)) ∗
-       ptsToU64 (p + 16#64) .full (word64OfBytesLE bs 16)) := by
-  conv_lhs => rw [bytes_24_eq h]
-  rw [ptsTo_append (by simp), Carbon.Pure.leBytes128_length]
-  rfl
-
-theorem ptsTo_24_split_add (b o : BitVec 64) {bs : List (BitVec 8)} (h : bs.length = 24) :
-    ptsTo (b + o) .full bs =
-      (ptsTo (b + o) .full (leBytes128 (word128OfBytesLE bs 0)) ∗
-       ptsToU64 (b + (o + 16#64)) .full (word64OfBytesLE bs 16)) := by
-  rw [ptsTo_24_split (b + o) h]; simp only [BitVec.add_assoc]
-
 private theorem bytes_48_eq {bs : List (BitVec 8)} (h : bs.length = 48) :
     bs = leBytes128 (word128OfBytesLE bs 0) ++
          (leBytes128 (word128OfBytesLE bs 16) ++
           leBytes128 (word128OfBytesLE bs 32)) := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-      Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-      Carbon.Pure.leBytes128_word128OfBytesLE (by omega)]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)]
   have h2 : (bs.drop 16).take 16 ++ (bs.drop 32).take 16 = (bs.drop 16).take 32 := by
     rw [show bs.drop 32 = (bs.drop 16).drop 16 by rw [List.drop_drop], ← List.take_add]
   have h1 : (bs.drop 0).take 16 ++ (bs.drop 16).take 32 = bs.take 48 := by
@@ -566,7 +527,7 @@ theorem ptsTo_48_split (p : BitVec 64) {bs : List (BitVec 8)} (h : bs.length = 4
        ptsTo (p + 32#64) .full (leBytes128 (word128OfBytesLE bs 32))) := by
   conv_lhs => rw [bytes_48_eq h]
   rw [ptsTo_append (by simp), ptsTo_append (by simp)]
-  simp only [Carbon.Pure.leBytes128_length, BitVec.add_assoc]
+  simp only [AtomSep.Pure.leBytes128_length, BitVec.add_assoc]
   rfl
 
 theorem ptsTo_48_split_add (b o : BitVec 64) {bs : List (BitVec 8)} (h : bs.length = 48) :
@@ -583,12 +544,12 @@ private theorem bytes_96_eq {bs : List (BitVec 8)} (h : bs.length = 96) :
            (leBytes128 (word128OfBytesLE bs 48) ++
             (leBytes128 (word128OfBytesLE bs 64) ++
              leBytes128 (word128OfBytesLE bs 80))))) := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-      Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-      Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-      Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-      Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-      Carbon.Pure.leBytes128_word128OfBytesLE (by omega)]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)]
   have h5 : (bs.drop 64).take 16 ++ (bs.drop 80).take 16 = (bs.drop 64).take 32 := by
     rw [show bs.drop 80 = (bs.drop 64).drop 16 by rw [List.drop_drop], ← List.take_add]
   have h4 : (bs.drop 48).take 16 ++ (bs.drop 64).take 32 = (bs.drop 48).take 48 := by
@@ -612,7 +573,7 @@ theorem ptsTo_96_split (p : BitVec 64) {bs : List (BitVec 8)} (h : bs.length = 9
   conv_lhs => rw [bytes_96_eq h]
   rw [ptsTo_append (by simp), ptsTo_append (by simp), ptsTo_append (by simp),
       ptsTo_append (by simp), ptsTo_append (by simp)]
-  simp only [Carbon.Pure.leBytes128_length, BitVec.add_assoc]
+  simp only [AtomSep.Pure.leBytes128_length, BitVec.add_assoc]
   rfl
 
 theorem ptsTo_96_split_add (b o : BitVec 64) {bs : List (BitVec 8)} (h : bs.length = 96) :
@@ -680,11 +641,11 @@ private theorem u32_pad4_eq_u64 (ptr : BitVec 64) (tag : BitVec 32) (pad0 : List
     have hl : (leBytes32 tag).length = 4 := by simp
     rw [hl]
   have h2 : leBytes64 (word64OfBytesLE (leBytes32 tag ++ pad0) 0) = leBytes32 tag ++ pad0 := by
-    rw [Carbon.Pure.leBytes64_word64OfBytesLE (by simp [hpad0])]; simp [hpad0]
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by simp [hpad0])]; simp [hpad0]
   change _ = ptsTo ptr .full (leBytes64 (word64OfBytesLE (leBytes32 tag ++ pad0) 0))
   rw [h1, h2]
 
-private theorem polyEncoder_expose_word0 (block : BitVec 64 → Nat → SepProp)
+theorem polyEncoder_expose_word0 (block : BitVec 64 → Nat → SepProp)
     (ptr : BitVec 64) (enc : PolyEncoder) :
     PolyEncoderOwn block ptr .full enc ⊢
       ∃ₛ w0 : BitVec 64, ∃ₛ EncRest : SepProp,
@@ -755,24 +716,185 @@ private theorem polyEncoder_expose_word0 (block : BitVec 64 → Nat → SepProp)
     apply pure_sepConj_intro_left ⟨hne, hfold⟩
     dsimp only [w0, EncRest]; rw [← hw]; sep_cancel
 
-/-- Expose the leading `u64` word `w0 ≠ 2#64` of `PolyEncoderOwn` so `ldr x8, [ptr]; cmp x8, #2`
-steps cleanly and immediately refolds back into `PolyEncoderOwn`. -/
-theorem reaches_peek_polyEncoder_word0 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {A B C Rest : SepProp} {post : BitVec 64 → SepProp}
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (enc : PolyEncoder)
-    (hk : ∀ (w0 : BitVec 64) (EncRest : SepProp),
-      w0 ≠ 2#64 →
-      (ptsToU64 ptr .full w0 ∗ EncRest ⊢ PolyEncoderOwn block ptr .full enc) →
-      Reaches onExit pc (A ∗ B ∗ C ∗ ptsToU64 ptr .full w0 ∗ EncRest ∗ Rest) post) :
-    Reaches onExit pc (A ∗ B ∗ C ∗ PolyEncoderOwn block ptr .full enc ∗ Rest) post := by
-  refine Reaches.mono_pre
-    (by sep_perm : (A ∗ B ∗ C ∗ PolyEncoderOwn block ptr .full enc ∗ Rest) ⊢
-      (PolyEncoderOwn block ptr .full enc ∗ (A ∗ B ∗ C ∗ Rest))) ?_
-  refine Reaches.mono_pre
-    (sepConj_mono_left (A ∗ B ∗ C ∗ Rest) (polyEncoder_expose_word0 block ptr enc)) ?_
-  rw [sepExists_sepConj_left]; apply Reaches.exists_left; intro w0
-  rw [sepExists_sepConj_left]; apply Reaches.exists_left; intro EncRest
-  rw [sepConj_assoc]; apply Reaches.pure_left; rintro ⟨hne, hfold⟩
-  exact Reaches.mono_pre (by sep_perm) (hk w0 EncRest hne hfold)
+/-! ## 4. Shared VDec / Spatial Byte-Block & Flag Helpers -/
+
+theorem abiCallOk_frame_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx : SepProp} [SepPersistent ctx] {spec : AbiSpec}
+    (h : AbiCallOk onExit pc ctx { stackNeed := spec.stackNeed, pre := fun rb => ctx ∗ spec.pre rb, post := spec.post }) :
+    AbiCallOk onExit pc ctx spec := by
+  intro rb cap hsp hstack
+  exact Reaches.mono_pre (Entails.trans (sepConj_mono_left _ (Entails.of_eq (pers_dup ctx))) (by dsimp only; sep_perm))
+    (h rb cap hsp hstack)
+
+theorem leBytes64_eq_self (bs : List (BitVec 8)) (h : bs.length = 8) :
+    leBytes64 (word64OfBytesLE bs 0) = bs := by
+  rw [AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 0) (by omega), List.drop_zero, List.take_of_length_le (by omega)]
+
+theorem leBytes128_eq_self (bs : List (BitVec 8)) (h : bs.length = 16) :
+    leBytes128 (word128OfBytesLE bs 0) = bs := by
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 0) (by omega), List.drop_zero, List.take_of_length_le (by omega)]
+
+theorem ptsTo_split_at (p : BitVec 64) (bs : List (BitVec 8)) (k : Nat)
+    (hk : k ≤ bs.length) (hb : bs.length ≤ 2 ^ 64 := by omega) :
+    ptsTo p .full bs = (ptsTo p .full (bs.take k) ∗ ptsTo (p + BitVec.ofNat 64 k) .full (bs.drop k)) := by
+  conv_lhs => rw [(List.take_append_drop k bs).symm]
+  rw [ptsTo_append (by simp; omega), show (bs.take k).length = k by simp [hk]]
+
+theorem ptsTo_24_to_16_8 (p : BitVec 64) (bs : List (BitVec 8)) (h : bs.length = 24) :
+    ptsTo p .full bs = (ptsTo p .full (bs.take 16) ∗ ptsTo (p + 16#64) .full (bs.drop 16)) :=
+  ptsTo_split_at p bs 16 (by omega) (by omega)
+
+theorem ptsTo_48_to_3x16 (p : BitVec 64) (bs : List (BitVec 8)) (h : bs.length = 48) :
+    ptsTo p .full bs =
+      (ptsTo p .full (bs.take 16) ∗ ptsTo (p + 16#64) .full ((bs.drop 16).take 16) ∗ ptsTo (p + 32#64) .full (bs.drop 32)) := by
+  rw [ptsTo_split_at p bs 16 (by omega) (by omega), ptsTo_split_at (p + 16#64) (bs.drop 16) 16 (by simp [h]) (by simp [h])]
+  simp only [List.drop_drop, BitVec.add_assoc, BitVec.reduceAdd, Nat.reduceAdd]
+
+theorem ptsTo_64_to_4x16 (p : BitVec 64) (bs : List (BitVec 8)) (h : bs.length = 64) :
+    ptsTo p .full bs =
+      (ptsTo p .full (bs.take 16) ∗ ptsTo (p + 16#64) .full ((bs.drop 16).take 16) ∗
+       ptsTo (p + 32#64) .full ((bs.drop 32).take 16) ∗ ptsTo (p + 48#64) .full (bs.drop 48)) := by
+  rw [ptsTo_split_at p bs 16 (by omega) (by omega), ptsTo_48_to_3x16 (p + 16#64) (bs.drop 16) (by simp [h])]
+  simp only [List.drop_drop, BitVec.add_assoc, BitVec.reduceAdd, Nat.reduceAdd]
+
+theorem ptsTo_96_to_6x16 (p : BitVec 64) (bs : List (BitVec 8)) (h : bs.length = 96) :
+    ptsTo p .full bs =
+      (ptsTo p .full (bs.take 16) ∗ ptsTo (p + 16#64) .full ((bs.drop 16).take 16) ∗
+       ptsTo (p + 32#64) .full ((bs.drop 32).take 16) ∗ ptsTo (p + 48#64) .full ((bs.drop 48).take 16) ∗
+       ptsTo (p + 64#64) .full ((bs.drop 64).take 16) ∗ ptsTo (p + 80#64) .full (bs.drop 80)) := by
+  rw [ptsTo_split_at p bs 48 (by omega) (by omega), ptsTo_48_to_3x16 p (bs.take 48) (by simp [h]),
+      ptsTo_48_to_3x16 (p + 48#64) (bs.drop 48) (by simp [h])]
+  simp only [List.take_take, List.drop_take, List.drop_drop, BitVec.add_assoc, BitVec.reduceAdd,
+    Nat.min_eq_left (by decide : 16 ≤ 48), Nat.min_eq_left (by decide : 16 ≤ 32), Nat.reduceSub, Nat.reduceAdd,
+    show (bs.take 48).drop 32 = (bs.drop 32).take 16 by rw [List.drop_take], sepConj_assoc]
+
+theorem ptsTo_128_to_8x16 (p : BitVec 64) (bs : List (BitVec 8)) (h : bs.length = 128) :
+    ptsTo p .full bs =
+      (ptsTo p .full (bs.take 16) ∗ ptsTo (p + 16#64) .full ((bs.drop 16).take 16) ∗
+       ptsTo (p + 32#64) .full ((bs.drop 32).take 16) ∗ ptsTo (p + 48#64) .full ((bs.drop 48).take 16) ∗
+       ptsTo (p + 64#64) .full ((bs.drop 64).take 16) ∗ ptsTo (p + 80#64) .full ((bs.drop 80).take 16) ∗
+       ptsTo (p + 96#64) .full ((bs.drop 96).take 16) ∗ ptsTo (p + 112#64) .full (bs.drop 112)) := by
+  rw [ptsTo_split_at p bs 64 (by omega) (by omega), ptsTo_64_to_4x16 p (bs.take 64) (by simp [h]),
+      ptsTo_64_to_4x16 (p + 64#64) (bs.drop 64) (by simp [h])]
+  simp only [List.take_take, List.drop_take, List.drop_drop, BitVec.add_assoc, BitVec.reduceAdd,
+    Nat.min_eq_left (by decide : 16 ≤ 64), Nat.min_eq_left (by decide : 16 ≤ 48),
+    Nat.min_eq_left (by decide : 16 ≤ 32), Nat.reduceSub, Nat.reduceAdd,
+    show (bs.take 64).drop 48 = (bs.drop 48).take 16 by rw [List.drop_take], sepConj_assoc]
+
+theorem ptsTo_96_join_rt (p : BitVec 64) (bs : List (BitVec 8)) (h : bs.length = 96) :
+    (ptsTo p .full (leBytes128 (word128OfBytesLE (bs.take 16) 0)) ∗
+     ptsTo (p + 16#64) .full (leBytes128 (word128OfBytesLE ((bs.drop 16).take 16) 0)) ∗
+     ptsTo (p + 32#64) .full (leBytes128 (word128OfBytesLE ((bs.drop 32).take 16) 0)) ∗
+     ptsTo (p + 48#64) .full (leBytes128 (word128OfBytesLE ((bs.drop 48).take 16) 0)) ∗
+     ptsTo (p + 64#64) .full (leBytes128 (word128OfBytesLE ((bs.drop 64).take 16) 0)) ∗
+     ptsTo (p + 80#64) .full (leBytes128 (word128OfBytesLE (bs.drop 80) 0))) = ptsTo p .full bs := by
+  rw [leBytes128_eq_self _ (by simp [h]), leBytes128_eq_self _ (by simp [h]),
+      leBytes128_eq_self _ (by simp [h]), leBytes128_eq_self _ (by simp [h]),
+      leBytes128_eq_self _ (by simp [h]), leBytes128_eq_self _ (by simp [h]), ← ptsTo_96_to_6x16 p bs h]
+
+theorem ptsTo_128_join_rt (p : BitVec 64) (bs : List (BitVec 8)) (h : bs.length = 128) :
+    (ptsTo p .full (leBytes128 (word128OfBytesLE (bs.take 16) 0)) ∗
+     ptsTo (p + 16#64) .full (leBytes128 (word128OfBytesLE ((bs.drop 16).take 16) 0)) ∗
+     ptsTo (p + 32#64) .full (leBytes128 (word128OfBytesLE ((bs.drop 32).take 16) 0)) ∗
+     ptsTo (p + 48#64) .full (leBytes128 (word128OfBytesLE ((bs.drop 48).take 16) 0)) ∗
+     ptsTo (p + 64#64) .full (leBytes128 (word128OfBytesLE ((bs.drop 64).take 16) 0)) ∗
+     ptsTo (p + 80#64) .full (leBytes128 (word128OfBytesLE ((bs.drop 80).take 16) 0)) ∗
+     ptsTo (p + 96#64) .full (leBytes128 (word128OfBytesLE ((bs.drop 96).take 16) 0)) ∗
+     ptsTo (p + 112#64) .full (leBytes128 (word128OfBytesLE (bs.drop 112) 0))) = ptsTo p .full bs := by
+  rw [leBytes128_eq_self _ (by simp [h]), leBytes128_eq_self _ (by simp [h]),
+      leBytes128_eq_self _ (by simp [h]), leBytes128_eq_self _ (by simp [h]),
+      leBytes128_eq_self _ (by simp [h]), leBytes128_eq_self _ (by simp [h]),
+      leBytes128_eq_self _ (by simp [h]), leBytes128_eq_self _ (by simp [h]), ← ptsTo_128_to_8x16 p bs h]
+
+theorem spqrByteVecOwn_unpack (block : BitVec 64 → Nat → SepProp) (hdrPtr : BitVec 64) (bs : List (BitVec 8)) :
+    SpqrByteVecOwn block hdrPtr .full bs ⊢
+      ∃ₛ cap : Nat, ∃ₛ bufPtr : BitVec 64,
+        ⌜hdrPtr.toNat + 24 ≤ 2 ^ 64 ∧ bs.length ≤ cap ∧ cap < 2 ^ 63 ∧ bufPtr ≠ 0#64 ∧ bufPtr.toNat + cap ≤ 2 ^ 64⌝ ∗
+        ptsToU64 hdrPtr .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (hdrPtr + 8#64) .full bufPtr ∗
+        ptsToU64 (hdrPtr + 16#64) .full (BitVec.ofNat 64 bs.length) ∗
+        (if cap = 0 then emp else ptsTo bufPtr .full bs ∗ ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap) := by
+  unfold SpqrByteVecOwn; simp only [↓reduceIte]; exact Entails.rfl
+
+theorem spqrOptByteVecOwn_some_elim (block : BitVec 64 → Nat → SepProp) (hdrPtr : BitVec 64) (bs : List (BitVec 8)) :
+    SpqrOptByteVecOwn block hdrPtr .full (some bs) ⊢
+      ∃ₛ cap : Nat, ∃ₛ bufPtr : BitVec 64,
+        ⌜hdrPtr.toNat + 24 ≤ 2 ^ 64 ∧ bs.length ≤ cap ∧ cap < 2 ^ 63 ∧ bufPtr ≠ 0#64 ∧ bufPtr.toNat + cap ≤ 2 ^ 64⌝ ∗
+        ptsToU64 hdrPtr .full (BitVec.ofNat 64 cap) ∗ ptsToU64 (hdrPtr + 8#64) .full bufPtr ∗
+        ptsToU64 (hdrPtr + 16#64) .full (BitVec.ofNat 64 bs.length) ∗
+        (if cap = 0 then emp else ptsTo bufPtr .full bs ∗ ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap) := by
+  unfold SpqrOptByteVecOwn SpqrByteVecOwn; simp only [↓reduceIte]; exact Entails.rfl
+
+private theorem pair64_at (p off a b : BitVec 64) :
+    (ptsToU64 (p + off) .full a ∗ ptsToU64 (p + (off + 8#64)) .full b) = ptsTo (p + off) .full (leBytes64 a ++ leBytes64 b) := by
+  change (ptsTo (p + off) .full (leBytes64 a) ∗ ptsTo (p + (off + 8#64)) .full (leBytes64 b)) = _
+  rw [← BitVec.add_assoc, ptsTo_append (by simp), AtomSep.Pure.leBytes64_length]
+
+theorem ptsToU64_48_emptyPolyDecoderOwn (block : BitVec 64 → Nat → SepProp) (base : BitVec 64)
+    (ptsNeeded : Nat) (pad7 : List (BitVec 8))
+    (hbnd : base.toNat + 0x190 ≤ 2 ^ 64) (hpts : ptsNeeded < 2 ^ 64) (hpad : pad7.length = 7) :
+    (ptsToU64 base .full 0#64 ∗ ptsToU64 (base + 8#64) .full 2#64 ∗ ptsToU64 (base + 16#64) .full 0#64 ∗
+     ptsToU64 (base + 24#64) .full 0#64 ∗ ptsToU64 (base + 32#64) .full 2#64 ∗ ptsToU64 (base + 40#64) .full 0#64 ∗
+     ptsToU64 (base + 48#64) .full 0#64 ∗ ptsToU64 (base + 56#64) .full 2#64 ∗ ptsToU64 (base + 64#64) .full 0#64 ∗
+     ptsToU64 (base + 72#64) .full 0#64 ∗ ptsToU64 (base + 80#64) .full 2#64 ∗ ptsToU64 (base + 88#64) .full 0#64 ∗
+     ptsToU64 (base + 96#64) .full 0#64 ∗ ptsToU64 (base + 104#64) .full 2#64 ∗ ptsToU64 (base + 112#64) .full 0#64 ∗
+     ptsToU64 (base + 120#64) .full 0#64 ∗ ptsToU64 (base + 128#64) .full 2#64 ∗ ptsToU64 (base + 136#64) .full 0#64 ∗
+     ptsToU64 (base + 144#64) .full 0#64 ∗ ptsToU64 (base + 152#64) .full 2#64 ∗ ptsToU64 (base + 160#64) .full 0#64 ∗
+     ptsToU64 (base + 168#64) .full 0#64 ∗ ptsToU64 (base + 176#64) .full 2#64 ∗ ptsToU64 (base + 184#64) .full 0#64 ∗
+     ptsToU64 (base + 192#64) .full 0#64 ∗ ptsToU64 (base + 200#64) .full 2#64 ∗ ptsToU64 (base + 208#64) .full 0#64 ∗
+     ptsToU64 (base + 216#64) .full 0#64 ∗ ptsToU64 (base + 224#64) .full 2#64 ∗ ptsToU64 (base + 232#64) .full 0#64 ∗
+     ptsToU64 (base + 240#64) .full 0#64 ∗ ptsToU64 (base + 248#64) .full 2#64 ∗ ptsToU64 (base + 256#64) .full 0#64 ∗
+     ptsToU64 (base + 264#64) .full 0#64 ∗ ptsToU64 (base + 272#64) .full 2#64 ∗ ptsToU64 (base + 280#64) .full 0#64 ∗
+     ptsToU64 (base + 288#64) .full 0#64 ∗ ptsToU64 (base + 296#64) .full 2#64 ∗ ptsToU64 (base + 304#64) .full 0#64 ∗
+     ptsToU64 (base + 312#64) .full 0#64 ∗ ptsToU64 (base + 320#64) .full 2#64 ∗ ptsToU64 (base + 328#64) .full 0#64 ∗
+     ptsToU64 (base + 336#64) .full 0#64 ∗ ptsToU64 (base + 344#64) .full 2#64 ∗ ptsToU64 (base + 352#64) .full 0#64 ∗
+     ptsToU64 (base + 360#64) .full 0#64 ∗ ptsToU64 (base + 368#64) .full 2#64 ∗ ptsToU64 (base + 376#64) .full 0#64 ∗
+     ptsToU64 (base + 384#64) .full (BitVec.ofNat 64 ptsNeeded) ∗ ptsToU8 (base + 392#64) .full 0#8 ∗ ptsTo (base + 393#64) .full pad7) ⊢
+      PolyDecoderOwn block base .full (emptyPolyDecoder ptsNeeded) := by
+  have hp0 : (ptsToU64 base .full 0#64 ∗ ptsToU64 (base + 8#64) .full 2#64) = ptsTo base .full (leBytes64 0#64 ++ leBytes64 2#64) := by
+    simpa [BitVec.add_zero] using pair64_at base 0#64 0#64 2#64
+  refine Entails.trans ?_ (ptsTo_emptyPolyDecoderOwn block base ptsNeeded pad7 hbnd hpts hpad)
+  sep_rw [Entails.of_eq hp0]
+  repeat' first
+    | sep_rw [Entails.of_eq (pair64_at base 16#64 0#64 0#64)] | sep_rw [Entails.of_eq (pair64_at base 32#64 2#64 0#64)]
+    | sep_rw [Entails.of_eq (pair64_at base 48#64 0#64 2#64)] | sep_rw [Entails.of_eq (pair64_at base 64#64 0#64 0#64)]
+    | sep_rw [Entails.of_eq (pair64_at base 80#64 2#64 0#64)] | sep_rw [Entails.of_eq (pair64_at base 96#64 0#64 2#64)]
+    | sep_rw [Entails.of_eq (pair64_at base 112#64 0#64 0#64)] | sep_rw [Entails.of_eq (pair64_at base 128#64 2#64 0#64)]
+    | sep_rw [Entails.of_eq (pair64_at base 144#64 0#64 2#64)] | sep_rw [Entails.of_eq (pair64_at base 160#64 0#64 0#64)]
+    | sep_rw [Entails.of_eq (pair64_at base 176#64 2#64 0#64)] | sep_rw [Entails.of_eq (pair64_at base 192#64 0#64 2#64)]
+    | sep_rw [Entails.of_eq (pair64_at base 208#64 0#64 0#64)] | sep_rw [Entails.of_eq (pair64_at base 224#64 2#64 0#64)]
+    | sep_rw [Entails.of_eq (pair64_at base 240#64 0#64 2#64)] | sep_rw [Entails.of_eq (pair64_at base 256#64 0#64 0#64)]
+    | sep_rw [Entails.of_eq (pair64_at base 272#64 2#64 0#64)] | sep_rw [Entails.of_eq (pair64_at base 288#64 0#64 2#64)]
+    | sep_rw [Entails.of_eq (pair64_at base 304#64 0#64 0#64)] | sep_rw [Entails.of_eq (pair64_at base 320#64 2#64 0#64)]
+    | sep_rw [Entails.of_eq (pair64_at base 336#64 0#64 2#64)] | sep_rw [Entails.of_eq (pair64_at base 352#64 0#64 0#64)]
+    | sep_rw [Entails.of_eq (pair64_at base 368#64 2#64 0#64)]
+  sep_perm
+
+theorem cap_eq_zero_of_bv {cap : Nat} (h63 : cap < 2 ^ 63) (hz : BitVec.ofNat 64 cap = 0#64) : cap = 0 := by
+  have ht := congrArg BitVec.toNat hz; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at ht; exact ht
+
+theorem ir_add_z_iff (a b : BitVec 64) : (AtomSep.addPState a b).z = true ↔ a + b = 0#64 := by
+  unfold AtomSep.addPState AtomSep.AddWithCarry; bv_solve
+
+theorem ir_add_c_1_iff (a : BitVec 64) : (AtomSep.addPState a 1#64).c = true ↔ a = BitVec.allOnes 64 := by
+  unfold AtomSep.addPState AtomSep.AddWithCarry; bv_solve
+
+theorem ir_cc_u64_iff (a b : BitVec 64) : (!(AtomSep.subPState a b).c) = true ↔ a.toNat < b.toNat := by
+  have : a < b ↔ a.toNat < b.toNat := BitVec.lt_def
+  rw [← this]; unfold AtomSep.subPState AtomSep.AddWithCarry; bv_solve
+
+theorem ir_cs_u64_iff (a b : BitVec 64) : (AtomSep.subPState a b).c = true ↔ b.toNat ≤ a.toNat := by
+  have : b ≤ a ↔ b.toNat ≤ a.toNat := BitVec.le_def
+  rw [← this]; unfold AtomSep.subPState AtomSep.AddWithCarry; bv_solve
+
+theorem ir_ls_u64_iff (a b : BitVec 64) :
+    (!((AtomSep.subPState a b).c && !a == b)) = true ↔ a.toNat ≤ b.toNat := by
+  have : a ≤ b ↔ a.toNat ≤ b.toNat := BitVec.le_def
+  rw [← this]; unfold AtomSep.subPState AtomSep.AddWithCarry; bv_solve
+
+theorem ir_pl_u64_iff (a b : BitVec 64) :
+    (!(AtomSep.subPState a b).n) = true ↔ (a - b).toNat < 2 ^ 63 := by
+  have hmsb : (!(a - b).msb) = true ↔ (a - b).toNat < 2 ^ 63 := by
+    rw [Bool.not_eq_true', BitVec.msb_eq_false_iff_two_mul_lt]; omega
+  rw [← hmsb]; unfold AtomSep.subPState AtomSep.AddWithCarry; bv_solve
 
 end LibsignalBinary.Proofs.Spqr.ChunkedRecvEkBase

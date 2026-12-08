@@ -12,7 +12,6 @@ module
 public import BugInjection.Mutants.Synthetic.Bug08.Witness
 public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.DefsI0
 public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.I0Laws
-public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.ShaMacLaws
 
 /-!
 # Setup and Trace Constants for `EvictedChainSkippedKeyCli`

@@ -602,20 +602,6 @@ theorem valCovers_list {interp : ExternInterpretation} {S : OpaqueSymbolSemantic
   let bs := a.1 ++ b.1
   (bs, { shapeTag := 0, ai := false, isPt := false, bytes := bs } :: (a.2 ++ b.2))
 
-@[expose] def vDhPk (tag : Nat) (sk : Val) : Val :=
-  let bs := x25519PubBytesFast sk.1
-  (bs, { shapeTag := tag, ai := true, isPt := false, bytes := bs } :: sk.2)
-
-@[expose] def vAgreeDhPk (tag pkTag1 pkTag2 : Nat) (sk1 sk2 : Val) : Val :=
-  let pk1 := x25519PubBytesFast sk1.1
-  let pk2 := x25519PubBytesFast sk2.1
-  let bs := x25519DhBytesFast sk1.1 pk2
-  (bs,
-    { shapeTag := tag, ai := true, isPt := false, bytes := bs } ::
-    { shapeTag := pkTag1, ai := true, isPt := false, bytes := pk1 } ::
-    { shapeTag := pkTag2, ai := true, isPt := false, bytes := pk2 } ::
-    (sk1.2 ++ sk2.2))
-
 @[expose] def vDhPkKnown (tag : Nat) (sk : Val) (pkBs : HwBytes) : Val :=
   (pkBs, { shapeTag := tag, ai := true, isPt := false, bytes := pkBs } :: sk.2)
 
@@ -627,93 +613,6 @@ theorem valCovers_list {interp : ExternInterpretation} {S : OpaqueSymbolSemantic
     { shapeTag := pkTag2, ai := true, isPt := false, bytes := pk2Bs } ::
     (sk1.2 ++ sk2.2))
 
-@[expose] def forceBV32 {α : Type} (x : BitVec 32) (k : BitVec 32 → α) : α :=
-  forceNat x.toNat fun n => k (BitVec.ofNat 32 n)
-
-private theorem forceBV32_eq {α : Type} (x : BitVec 32) (k : BitVec 32 → α) :
-    forceBV32 x k = k x := by
-  unfold forceBV32
-  rw [forceNat_eq]
-  have hx : BitVec.ofNat 32 x.toNat = x :=
-    BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt x.isLt])
-  rw [hx]
-
-@[expose] def forceShaState {α : Type} (st : ByteSpecs.ShaState)
-    (k : ByteSpecs.ShaState → α) : α :=
-  match st.1 with
-  | [w0, w1, w2, w3, w4, w5, w6, w7] =>
-    forceBV32 w0 fun w0' =>
-    forceBV32 w1 fun w1' =>
-    forceBV32 w2 fun w2' =>
-    forceBV32 w3 fun w3' =>
-    forceBV32 w4 fun w4' =>
-    forceBV32 w5 fun w5' =>
-    forceBV32 w6 fun w6' =>
-    forceBV32 w7 fun w7' =>
-      k ⟨[w0', w1', w2', w3', w4', w5', w6', w7'], rfl⟩
-  | _ => k st
-
-private theorem forceShaState_eq {α : Type} (st : ByteSpecs.ShaState)
-    (k : ByteSpecs.ShaState → α) : forceShaState st k = k st := by
-  rcases st with ⟨l, hl⟩
-  unfold forceShaState
-  dsimp only
-  split
-  · simp only [forceBV32_eq]
-  · rfl
-
-@[expose] def foldBlocksForced (F : ByteSpecs.ShaState → HwBytes → ByteSpecs.ShaState) :
-    ByteSpecs.ShaState → List HwBytes → ByteSpecs.ShaState
-  | st, [] => st
-  | st, blk :: blks =>
-    forceListBV8 blk fun blk' =>
-    forceShaState (F st blk') fun st' =>
-      foldBlocksForced F st' blks
-
-private theorem foldBlocksForced_eq (F : ByteSpecs.ShaState → HwBytes → ByteSpecs.ShaState) :
-    ∀ (st : ByteSpecs.ShaState) (blks : List HwBytes),
-      foldBlocksForced F st blks = blks.foldl F st
-  | st, [] => rfl
-  | st, blk :: blks => by
-    unfold foldBlocksForced
-    rw [forceListBV8_eq, forceShaState_eq]
-    exact foldBlocksForced_eq F (F st blk) blks
-
-@[expose] def sha256Forced (m : HwBytes) : HwBytes :=
-  forceListBV8 m fun m' =>
-  forceListBV8 (ByteSpecs.sha256Pad m') fun padded =>
-  forceShaState (foldBlocksForced sha256CompressFast ByteSpecs.sha256IV (ByteSpecs.chunks64 padded))
-    fun finalSt =>
-      forceListBV8 (finalSt.toList.flatMap (ByteSpecs.toBEBytes 4)) id
-
-theorem sha256Forced_eq (m : HwBytes) :
-    sha256Forced m = ByteSpecs.sha256With sha256CompressFast m := by
-  unfold sha256Forced ByteSpecs.sha256With
-  simp only [forceListBV8_eq, forceShaState_eq, foldBlocksForced_eq, id_eq]
-
-@[expose] def hmacSha256Forced (key msg : HwBytes) : HwBytes :=
-  forceListBV8 key fun k =>
-  forceListBV8 msg fun m =>
-  forceListBV8 (if 64 < k.length then sha256Forced k else k) fun k' =>
-  forceListBV8 (k' ++ List.replicate (64 - k'.length) 0) fun k0 =>
-  forceListBV8 (k0.map (· ^^^ 54) ++ m) fun innerIn =>
-  forceListBV8 (sha256Forced innerIn) fun inner =>
-  forceListBV8 (k0.map (· ^^^ 92) ++ inner) fun outerIn =>
-    sha256Forced outerIn
-
-theorem hmacSha256Forced_eq (key msg : HwBytes) :
-    hmacSha256Forced key msg = hmacSha256Fast key msg := by
-  unfold hmacSha256Forced hmacSha256Fast ByteSpecs.hmacWith
-  simp only [forceListBV8_eq, sha256Forced_eq, id_eq]
-
-@[expose] def vKdf (tag : Nat) (salt ikm : Val) : Val :=
-  let bs := hmacSha256Forced salt.1 ikm.1
-  (bs, { shapeTag := tag, ai := true, isPt := false, bytes := bs } :: (salt.2 ++ ikm.2))
-
-@[expose] def vSymEnc (tag : Nat) (k iv m : Val) : Val :=
-  let bs := aesCbcEncryptFast k.1 iv.1 m.1
-  (bs, { shapeTag := tag, ai := true, isPt := false, bytes := bs } :: (k.2 ++ iv.2 ++ m.2))
-
 @[expose] def vKdfKnown (tag : Nat) (salt ikm : Val) (outBs : HwBytes) : Val :=
   (outBs, { shapeTag := tag, ai := true, isPt := false, bytes := outBs } :: (salt.2 ++ ikm.2))
 
@@ -723,10 +622,6 @@ theorem hmacSha256Forced_eq (key msg : HwBytes) :
 @[expose] def vTrunc8 (tag : Nat) (a : Val) : Val :=
   let bs := a.1.take 8
   (bs, { shapeTag := tag, ai := true, isPt := false, bytes := bs } :: a.2)
-
-@[expose] def vVariant0 (k : Val) (ver : Fin 4) : Val :=
-  let bs := variantBytes k.1 ver
-  (bs, { shapeTag := 0, ai := false, isPt := false, bytes := bs } :: k.2)
 
 @[expose] def vTrWireKnown (rk ct pq : Val) (wireBytes : HwBytes) : Val :=
   (wireBytes, { shapeTag := 0, ai := false, isPt := false, bytes := wireBytes } ::
@@ -746,9 +641,6 @@ theorem hmacSha256Forced_eq (key msg : HwBytes) :
   (spqrKeyBytes rawKeyBs, a.2 ++ p.2 ++ i.2)
 
 @[expose] def vSpqrSendStateKnown (st c : Val) (outBs : HwBytes) : Val := (outBs, st.2 ++ c.2)
-
-@[expose] def vSpqrSendKeyKnown (st c : Val) (rawKeyBs : HwBytes) : Val :=
-  (spqrKeyBytes rawKeyBs, st.2 ++ c.2)
 
 @[expose] def vSpqrSendMsgKnown (st c : Val) (outBs : HwBytes) : Val := (outBs, st.2 ++ c.2)
 
@@ -777,16 +669,6 @@ theorem covers_vLitBytes {interp : ExternInterpretation} {S : OpaqueSymbolSemant
     (listCovers_nil _ _ _)
   rw [assumedInjective_lit]; intro h; cases h
 
-theorem covers_vLitOf {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes} (bs : HwBytes) :
-    ValCovers interp S g pts shapeFn (vLit bs) (litOf bs) := by
-  refine ⟨gamma_litOf_eq interp S g bs, ?_⟩
-  rw [gamma'_litOf]
-  simp only [node, List.flatMap_nil]
-  refine listCovers_cons ⟨rfl, ?_, fun h => absurd rfl h, fun h => Bool.noConfusion h⟩
-    (listCovers_nil _ _ _)
-  rw [assumedInjective_litOf]; intro h; cases h
-
 theorem covers_vConcat {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes} {a b : Val} {ta tb : DY.Bytes}
     (ha : ValCovers interp S g pts shapeFn a ta) (hb : ValCovers interp S g pts shapeFn b tb) :
@@ -799,117 +681,6 @@ theorem covers_vConcat {interp : ExternInterpretation} {S : OpaqueSymbolSemantic
   · change a.1 ++ b.1 = gamma interp S g ta ++ gamma interp S g tb; rw [ha.1, hb.1]
   · rw [assumedInjective_concat]; intro h; cases h
 
-theorem covers_vDhPk {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
-    (hReal : RealPrimsMatch interp) {tag : Nat} {sk : Val} {tsk : DY.Bytes}
-    (hsh : tag ≠ 0 → (gamma' interp S g (DY.DiffieHellman.dhPk tsk)).shape = shapeFn tag)
-    (hsk : ValCovers interp S g pts shapeFn sk tsk) (hlen : sk.1.length = 32) :
-    ValCovers interp S g pts shapeFn (vDhPk tag sk) (DY.DiffieHellman.dhPk tsk) := by
-  have hsk32 : (gamma interp S g tsk).length = 32 := by rw [hsk.1]; exact hlen
-  have hpk := gamma'_dhPk_real S g hReal hsk32
-  refine ⟨by rw [gamma_dhPk_real S g hReal hsk32, hsk.1]; rfl, ?_⟩
-  rw [hpk]
-  simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-  exact listCovers_cons
-    ⟨by change x25519PubBytesFast sk.1 = x25519PubBytesFast (gamma interp S g tsk); rw [hsk.1],
-     fun _ => rfl,
-     fun hnz => by have := hsh hnz; rw [hpk] at this; exact this,
-     fun h => Bool.noConfusion h⟩ hsk.2
-
-theorem covers_vAgreeDhPk {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
-    (hc : ExternContractsHoldCli interp) (hReal : RealPrimsMatch interp)
-    {tag pkTag1 pkTag2 : Nat} {sk1 sk2 : Val} {tsk1 tsk2 : DY.Bytes}
-    (hsh : tag ≠ 0 →
-      (gamma' interp S g (agree (DY.DiffieHellman.dhPk tsk2) tsk1)).shape = shapeFn tag)
-    (hpk1_sh : pkTag1 ≠ 0 → (gamma' interp S g (DY.DiffieHellman.dhPk tsk1)).shape = shapeFn pkTag1)
-    (hpk2_sh : pkTag2 ≠ 0 → (gamma' interp S g (DY.DiffieHellman.dhPk tsk2)).shape = shapeFn pkTag2)
-    (hsk1_cov : ValCovers interp S g pts shapeFn sk1 tsk1)
-    (hsk2_cov : ValCovers interp S g pts shapeFn sk2 tsk2)
-    (hlen1 : sk1.1.length = 32) (hlen2 : sk2.1.length = 32) :
-    ValCovers interp S g pts shapeFn (vAgreeDhPk tag pkTag1 pkTag2 sk1 sk2)
-      (agree (DY.DiffieHellman.dhPk tsk2) tsk1) := by
-  have hsk1 : (gamma interp S g tsk1).length = 32 := by rw [hsk1_cov.1]; exact hlen1
-  have hsk2 : (gamma interp S g tsk2).length = 32 := by rw [hsk2_cov.1]; exact hlen2
-  have hγ_ag := gamma_agree_dhPk_real S g hc hReal hsk1 hsk2
-  rw [hsk1_cov.1, hsk2_cov.1] at hγ_ag
-  refine ⟨hγ_ag, ?_⟩
-  set u := agree (DY.DiffieHellman.dhPk tsk2) tsk1
-  have hnorm : DY.X25519.normalizeX25519Key (DY.DiffieHellman.dhPk tsk2) =
-      DY.DiffieHellman.dhPk tsk2 :=
-    Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse.x25519Key_dhPk_eq tsk2
-  have hu_eq : u =
-      if tsk1 ≤ tsk2 then
-        ({ pk := DY.DiffieHellman.dhPk tsk2, sk := tsk1 } :
-          DY.DiffieHellman.Dh.SubF DY.Bytes).pack
-      else
-        ({ pk := DY.DiffieHellman.dhPk tsk1, sk := tsk2 } :
-          DY.DiffieHellman.Dh.SubF DY.Bytes).pack := by
-    dsimp only [u]; unfold DY.X25519.agree; rw [hnorm]
-    dsimp only [DY.DiffieHellman.dh, DY.DiffieHellman.CanDH.dh, DY.DiffieHellman.instCanDHBytes]
-    have hview : (DY.DiffieHellman.dhPk tsk2).view? DY.DiffieHellman.DhPk.SubF = some ⟨tsk2⟩ :=
-      DY.BytesView.view_pack _
-    rw [hview]; rfl
-  have hpk1_g := gamma'_dhPk_real S g hReal hsk1
-  have hpk2_g := gamma'_dhPk_real S g hReal hsk2
-  have hpk1_len : (gamma interp S g (DY.DiffieHellman.dhPk tsk1)).length = 32 := by
-    rw [gamma_dhPk_real S g hReal hsk1, x25519PubBytesFast_length]
-  have hpk2_len : (gamma interp S g (DY.DiffieHellman.dhPk tsk2)).length = 32 := by
-    rw [gamma_dhPk_real S g hReal hsk2, x25519PubBytesFast_length]
-  let cRoot : CandEntry :=
-    { shapeTag := tag, ai := true, isPt := false,
-      bytes := x25519DhBytesFast sk1.1 (x25519PubBytesFast sk2.1) }
-  let cPk1 : CandEntry :=
-    { shapeTag := pkTag1, ai := true, isPt := false, bytes := x25519PubBytesFast sk1.1 }
-  let cPk2 : CandEntry :=
-    { shapeTag := pkTag2, ai := true, isPt := false, bytes := x25519PubBytesFast sk2.1 }
-  intro x hx
-  by_cases hord : tsk1 ≤ tsk2
-  · have hu1 : u = ({ pk := DY.DiffieHellman.dhPk tsk2, sk := tsk1 } :
-        DY.DiffieHellman.Dh.SubF DY.Bytes).pack := by rw [hu_eq]; simp [hord]
-    have hdh := gamma'_dh_pack_real S g hReal hpk2_len hsk1
-    rw [← hu1] at hdh
-    have hbytes_u : (gamma' interp S g u).bytes = cRoot.bytes := hγ_ag
-    rw [hdh] at hx hbytes_u
-    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_cons, List.mem_append] at hx
-    rcases hx with rfl | hx_pk2 | hx_sk1
-    · refine ⟨cRoot, List.mem_cons_self, ⟨hbytes_u.symm, fun _ => rfl, ?_, fun h => Bool.noConfusion h⟩⟩
-      intro hnz; have := hsh hnz; rw [hdh] at this; exact this
-    · rw [hpk2_g] at hx_pk2
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hx_pk2
-      rcases hx_pk2 with rfl | hx_sk2
-      · refine ⟨cPk2, by simp [vAgreeDhPk, cPk2], ⟨?_, fun _ => rfl, ?_, fun h => Bool.noConfusion h⟩⟩
-        · change x25519PubBytesFast sk2.1 = x25519PubBytesFast (gamma interp S g tsk2)
-          rw [hsk2_cov.1]
-        · intro hnz; have := hpk2_sh hnz; rw [hpk2_g] at this; exact this
-      · obtain ⟨c, hc_mem, hcov⟩ := hsk2_cov.2 x hx_sk2
-        exact ⟨c, by simp [vAgreeDhPk, hc_mem], hcov⟩
-    · obtain ⟨c, hc_mem, hcov⟩ := hsk1_cov.2 x hx_sk1
-      exact ⟨c, by simp [vAgreeDhPk, hc_mem], hcov⟩
-  · have hu2 : u = ({ pk := DY.DiffieHellman.dhPk tsk1, sk := tsk2 } :
-        DY.DiffieHellman.Dh.SubF DY.Bytes).pack := by rw [hu_eq]; simp [hord]
-    have hdh := gamma'_dh_pack_real S g hReal hpk1_len hsk2
-    rw [← hu2] at hdh
-    have hbytes_u : (gamma' interp S g u).bytes = cRoot.bytes := hγ_ag
-    rw [hdh] at hx hbytes_u
-    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
-      List.mem_cons, List.mem_append] at hx
-    rcases hx with rfl | hx_pk1 | hx_sk2
-    · refine ⟨cRoot, List.mem_cons_self, ⟨hbytes_u.symm, fun _ => rfl, ?_, fun h => Bool.noConfusion h⟩⟩
-      intro hnz; have := hsh hnz; rw [hdh] at this; exact this
-    · rw [hpk1_g] at hx_pk1
-      simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hx_pk1
-      rcases hx_pk1 with rfl | hx_sk1
-      · refine ⟨cPk1, by simp [vAgreeDhPk, cPk1], ⟨?_, fun _ => rfl, ?_, fun h => Bool.noConfusion h⟩⟩
-        · change x25519PubBytesFast sk1.1 = x25519PubBytesFast (gamma interp S g tsk1)
-          rw [hsk1_cov.1]
-        · intro hnz; have := hpk1_sh hnz; rw [hpk1_g] at this; exact this
-      · obtain ⟨c, hc_mem, hcov⟩ := hsk1_cov.2 x hx_sk1
-        exact ⟨c, by simp [vAgreeDhPk, hc_mem], hcov⟩
-    · obtain ⟨c, hc_mem, hcov⟩ := hsk2_cov.2 x hx_sk2
-      exact ⟨c, by simp [vAgreeDhPk, hc_mem], hcov⟩
-
 theorem covers_vDhPkKnown {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
     (hReal : RealPrimsMatch interp) {tag : Nat} {sk : Val} {tsk : DY.Bytes} {pkBs : HwBytes}
@@ -917,10 +688,55 @@ theorem covers_vDhPkKnown {interp : ExternInterpretation} {S : OpaqueSymbolSeman
     (hsk : ValCovers interp S g pts shapeFn sk tsk) (hlen : sk.1.length = 32)
     (hpk : x25519PubBytesFast sk.1 = pkBs) :
     ValCovers interp S g pts shapeFn (vDhPkKnown tag sk pkBs) (DY.DiffieHellman.dhPk tsk) := by
-  have hv : vDhPkKnown tag sk pkBs = vDhPk tag sk := by
-    unfold vDhPkKnown vDhPk; rw [hpk]
-  rw [hv]
-  exact covers_vDhPk hReal hsh hsk hlen
+  have hsk32 : (gamma interp S g tsk).length = 32 := by rw [hsk.1]; exact hlen
+  have hpkG := gamma'_dhPk_real S g hReal hsk32
+  refine ⟨by rw [gamma_dhPk_real S g hReal hsk32, hsk.1, hpk]; rfl, ?_⟩
+  rw [hpkG]
+  simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+  exact listCovers_cons
+    ⟨by change pkBs = x25519PubBytesFast (gamma interp S g tsk); rw [hsk.1, hpk],
+     fun _ => rfl, fun hnz => by have := hsh hnz; rw [hpkG] at this; exact this,
+     fun h => Bool.noConfusion h⟩ hsk.2
+
+private theorem covers_dh_pack_branch {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
+    {g : Ghost} {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes} (hReal : RealPrimsMatch interp)
+    {tag pkTag : Nat} {pkBs dhBs : HwBytes} {skA skB : Val} {tskA tskB u : DY.Bytes}
+    {cs : List CandEntry}
+    (hu : u = ({ pk := DY.DiffieHellman.dhPk tskA, sk := tskB } :
+      DY.DiffieHellman.Dh.SubF DY.Bytes).pack)
+    (hγ : gamma interp S g u = dhBs)
+    (hsh : tag ≠ 0 → (gamma' interp S g u).shape = shapeFn tag)
+    (hpkA_sh : pkTag ≠ 0 → (gamma' interp S g (DY.DiffieHellman.dhPk tskA)).shape = shapeFn pkTag)
+    (hskA : ValCovers interp S g pts shapeFn skA tskA)
+    (hskB : ValCovers interp S g pts shapeFn skB tskB)
+    (hlenA : skA.1.length = 32) (hlenB : skB.1.length = 32)
+    (hpkA : x25519PubBytesFast skA.1 = pkBs)
+    (hmemR : { shapeTag := tag, ai := true, isPt := false, bytes := dhBs } ∈ cs)
+    (hmemP : { shapeTag := pkTag, ai := true, isPt := false, bytes := pkBs } ∈ cs)
+    (hsubA : ∀ c ∈ skA.2, c ∈ cs) (hsubB : ∀ c ∈ skB.2, c ∈ cs) :
+    ListCovers pts shapeFn cs (gamma' interp S g u).memo := by
+  have hA32 : (gamma interp S g tskA).length = 32 := by rw [hskA.1]; exact hlenA
+  have hB32 : (gamma interp S g tskB).length = 32 := by rw [hskB.1]; exact hlenB
+  have hpkA_g := gamma'_dhPk_real S g hReal hA32
+  have hpkA_len : (gamma interp S g (DY.DiffieHellman.dhPk tskA)).length = 32 := by
+    rw [gamma_dhPk_real S g hReal hA32, x25519PubBytesFast_length]
+  have hdh := gamma'_dh_pack_real S g hReal hpkA_len hB32
+  rw [← hu] at hdh
+  have hbu : (gamma' interp S g u).bytes = dhBs := hγ
+  intro x hx; rw [hdh] at hx hbu
+  simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+    List.mem_cons, List.mem_append] at hx
+  rcases hx with rfl | hx_pk | hx_skB
+  · exact ⟨_, hmemR, ⟨hbu.symm, fun _ => rfl,
+      fun hnz => by have := hsh hnz; rw [hdh] at this; exact this, fun h => Bool.noConfusion h⟩⟩
+  · rw [hpkA_g] at hx_pk
+    simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hx_pk
+    rcases hx_pk with rfl | hx_skA
+    · exact ⟨_, hmemP, ⟨by change pkBs = x25519PubBytesFast (gamma interp S g tskA); rw [hskA.1, hpkA],
+        fun _ => rfl, fun hnz => by have := hpkA_sh hnz; rw [hpkA_g] at this; exact this,
+        fun h => Bool.noConfusion h⟩⟩
+    · obtain ⟨c, hc, hv⟩ := hskA.2 x hx_skA; exact ⟨c, hsubA c hc, hv⟩
+  · obtain ⟨c, hc, hv⟩ := hskB.2 x hx_skB; exact ⟨c, hsubB c hc, hv⟩
 
 theorem covers_vAgreeDhPkKnown {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
@@ -940,59 +756,32 @@ theorem covers_vAgreeDhPkKnown {interp : ExternInterpretation} {S : OpaqueSymbol
     ValCovers interp S g pts shapeFn
       (vAgreeDhPkKnown tag pkTag1 pkTag2 sk1 sk2 pk1Bs pk2Bs dhBs)
       (agree (DY.DiffieHellman.dhPk tsk2) tsk1) := by
-  have hv : vAgreeDhPkKnown tag pkTag1 pkTag2 sk1 sk2 pk1Bs pk2Bs dhBs =
-      vAgreeDhPk tag pkTag1 pkTag2 sk1 sk2 := by
-    unfold vAgreeDhPkKnown vAgreeDhPk; dsimp only; rw [hpk1, hpk2, hdh]
-  rw [hv]
-  exact covers_vAgreeDhPk hc hReal hsh hpk1_sh hpk2_sh hsk1_cov hsk2_cov hlen1 hlen2
-
-theorem covers_vKdf {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
-    (hReal : RealPrimsMatch interp) {tag : Nat} {salt ikm : Val} {tsalt tikm : DY.Bytes}
-    (hsh : tag ≠ 0 →
-      (gamma' interp S g (DY.KdfExtract.kdfExtract tsalt tikm)).shape = shapeFn tag)
-    (hs : ValCovers interp S g pts shapeFn salt tsalt)
-    (hi : ValCovers interp S g pts shapeFn ikm tikm) :
-    ValCovers interp S g pts shapeFn (vKdf tag salt ikm) (DY.KdfExtract.kdfExtract tsalt tikm) := by
-  unfold vKdf
-  dsimp only
-  rw [hmacSha256Forced_eq]
-  have hk := gamma'_kdfExtract_real S g hReal tsalt tikm
-  refine ⟨by unfold gamma; rw [hk]; dsimp only [node]; rw [← gamma, ← gamma, hs.1, hi.1], ?_⟩
-  rw [hk]
-  simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-  exact listCovers_cons
-    ⟨by change hmacSha256Fast salt.1 ikm.1 =
-          hmacSha256Fast (gamma interp S g tsalt) (gamma interp S g tikm); rw [hs.1, hi.1],
-     fun _ => rfl,
-     fun hnz => by have := hsh hnz; rw [hk] at this; exact this,
-     fun h => Bool.noConfusion h⟩ (listCovers_append hs.2 hi.2)
-
-theorem covers_vSymEnc {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
-    (hReal : RealPrimsMatch interp) {tag : Nat} {k iv m : Val} {tk tiv tm : DY.Bytes}
-    (hsh : tag ≠ 0 → (gamma' interp S g (DY.SymEnc.symEnc tk tiv tm)).shape = shapeFn tag)
-    (hk : ValCovers interp S g pts shapeFn k tk)
-    (hiv : ValCovers interp S g pts shapeFn iv tiv)
-    (hm : ValCovers interp S g pts shapeFn m tm)
-    (hk_len : k.1.length = 32) (hiv_len : 16 ≤ iv.1.length) :
-    ValCovers interp S g pts shapeFn (vSymEnc tag k iv m) (DY.SymEnc.symEnc tk tiv tm) := by
-  have hk32 : (gamma interp S g tk).length = 32 := by rw [hk.1]; exact hk_len
-  have hiv16 : 16 ≤ (gamma interp S g tiv).length := by rw [hiv.1]; exact hiv_len
-  have hse := gamma'_symEnc_real (m := tm) S g hReal hk32 hiv16
-  refine ⟨by rw [gamma_symEnc_real (m := tm) S g hReal hk32 hiv16, hk.1, hiv.1, hm.1]; rfl, ?_⟩
-  rw [hse]
-  simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-  have hcov3 : ListCovers pts shapeFn (k.2 ++ iv.2 ++ m.2)
-      ((gamma' interp S g tk).memo ++ ((gamma' interp S g tiv).memo ++ (gamma' interp S g tm).memo)) := by
-    rw [List.append_assoc]; exact listCovers_append hk.2 (listCovers_append hiv.2 hm.2)
-  exact listCovers_cons
-    ⟨by change aesCbcEncryptFast k.1 iv.1 m.1 =
-          aesCbcEncryptFast (gamma interp S g tk) (gamma interp S g tiv) (gamma interp S g tm)
-        rw [hk.1, hiv.1, hm.1],
-     fun _ => rfl,
-     fun hnz => by have := hsh hnz; rw [hse] at this; exact this,
-     fun h => Bool.noConfusion h⟩ hcov3
+  have hsk1 : (gamma interp S g tsk1).length = 32 := by rw [hsk1_cov.1]; exact hlen1
+  have hsk2 : (gamma interp S g tsk2).length = 32 := by rw [hsk2_cov.1]; exact hlen2
+  have hγ_ag : gamma interp S g (agree (DY.DiffieHellman.dhPk tsk2) tsk1) = dhBs := by
+    have h := gamma_agree_dhPk_real S g hc hReal hsk1 hsk2
+    rw [hsk1_cov.1, hsk2_cov.1, hpk2, hdh] at h; exact h
+  refine ⟨hγ_ag, ?_⟩
+  have hu_eq : agree (DY.DiffieHellman.dhPk tsk2) tsk1 =
+      if tsk1 ≤ tsk2 then
+        ({ pk := DY.DiffieHellman.dhPk tsk2, sk := tsk1 } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack
+      else
+        ({ pk := DY.DiffieHellman.dhPk tsk1, sk := tsk2 } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack := by
+    unfold DY.X25519.agree
+    rw [Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse.x25519Key_dhPk_eq]
+    dsimp only [DY.DiffieHellman.dh, DY.DiffieHellman.CanDH.dh, DY.DiffieHellman.instCanDHBytes]
+    have hview : (DY.DiffieHellman.dhPk tsk2).view? DY.DiffieHellman.DhPk.SubF = some ⟨tsk2⟩ :=
+      DY.BytesView.view_pack _
+    rw [hview]; rfl
+  by_cases hord : tsk1 ≤ tsk2
+  · exact covers_dh_pack_branch hReal (by rw [hu_eq]; simp [hord]) hγ_ag hsh hpk2_sh
+      hsk2_cov hsk1_cov hlen2 hlen1 hpk2
+      (by simp [vAgreeDhPkKnown]) (by simp [vAgreeDhPkKnown])
+      (fun _ h => by simp [vAgreeDhPkKnown, h]) (fun _ h => by simp [vAgreeDhPkKnown, h])
+  · exact covers_dh_pack_branch hReal (by rw [hu_eq]; simp [hord]) hγ_ag hsh hpk1_sh
+      hsk1_cov hsk2_cov hlen1 hlen2 hpk1
+      (by simp [vAgreeDhPkKnown]) (by simp [vAgreeDhPkKnown])
+      (fun _ h => by simp [vAgreeDhPkKnown, h]) (fun _ h => by simp [vAgreeDhPkKnown, h])
 
 theorem covers_vKdfKnown {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
@@ -1005,10 +794,14 @@ theorem covers_vKdfKnown {interp : ExternInterpretation} {S : OpaqueSymbolSemant
     (hout : hmacSha256Fast salt.1 ikm.1 = outBs) :
     ValCovers interp S g pts shapeFn (vKdfKnown tag salt ikm outBs)
       (DY.KdfExtract.kdfExtract tsalt tikm) := by
-  have hv : vKdfKnown tag salt ikm outBs = vKdf tag salt ikm := by
-    unfold vKdfKnown vKdf; dsimp only; rw [hmacSha256Forced_eq, hout]
-  rw [hv]
-  exact covers_vKdf hReal hsh hs hi
+  have hk := gamma'_kdfExtract_real S g hReal tsalt tikm
+  refine ⟨by unfold gamma; rw [hk]; dsimp only [node]; rw [← gamma, ← gamma, hs.1, hi.1, hout]; rfl, ?_⟩
+  rw [hk]; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+  exact listCovers_cons
+    ⟨by change outBs = hmacSha256Fast (gamma interp S g tsalt) (gamma interp S g tikm)
+        rw [hs.1, hi.1, hout],
+     fun _ => rfl, fun hnz => by have := hsh hnz; rw [hk] at this; exact this,
+     fun h => Bool.noConfusion h⟩ (listCovers_append hs.2 hi.2)
 
 theorem covers_vSymEncKnown {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
@@ -1022,10 +815,19 @@ theorem covers_vSymEncKnown {interp : ExternInterpretation} {S : OpaqueSymbolSem
     (hout : aesCbcEncryptFast k.1 iv.1 m.1 = outBs) :
     ValCovers interp S g pts shapeFn (vSymEncKnown tag k iv m outBs)
       (DY.SymEnc.symEnc tk tiv tm) := by
-  have hv : vSymEncKnown tag k iv m outBs = vSymEnc tag k iv m := by
-    unfold vSymEncKnown vSymEnc; dsimp only; rw [hout]
-  rw [hv]
-  exact covers_vSymEnc hReal hsh hk hiv hm hk_len hiv_len
+  have hk32 : (gamma interp S g tk).length = 32 := by rw [hk.1]; exact hk_len
+  have hiv16 : 16 ≤ (gamma interp S g tiv).length := by rw [hiv.1]; exact hiv_len
+  have hse := gamma'_symEnc_real (m := tm) S g hReal hk32 hiv16
+  refine ⟨by rw [gamma_symEnc_real (m := tm) S g hReal hk32 hiv16, hk.1, hiv.1, hm.1, hout]; rfl, ?_⟩
+  rw [hse]; simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+  have hcov3 : ListCovers pts shapeFn (k.2 ++ iv.2 ++ m.2)
+      ((gamma' interp S g tk).memo ++ ((gamma' interp S g tiv).memo ++ (gamma' interp S g tm).memo)) := by
+    rw [List.append_assoc]; exact listCovers_append hk.2 (listCovers_append hiv.2 hm.2)
+  exact listCovers_cons
+    ⟨by change outBs = aesCbcEncryptFast (gamma interp S g tk) (gamma interp S g tiv) (gamma interp S g tm)
+        rw [hk.1, hiv.1, hm.1, hout],
+     fun _ => rfl, fun hnz => by have := hsh hnz; rw [hse] at this; exact this,
+     fun h => Bool.noConfusion h⟩ hcov3
 
 theorem covers_vTrunc8 {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
@@ -1042,21 +844,6 @@ theorem covers_vTrunc8 {interp : ExternInterpretation} {S : OpaqueSymbolSemantic
      fun _ => rfl,
      fun hnz => by have := hsh hnz; rw [ht8] at this; exact this,
      fun h => Bool.noConfusion h⟩ ha.2
-
-theorem covers_vVariant0 {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes} {k : Val} {tk : DY.Bytes} (ver : Fin 4)
-    (hk : ValCovers interp S g pts shapeFn k tk) :
-    ValCovers interp S g pts shapeFn (vVariant0 k ver)
-      (({ key := tk, variation := ver, torsion := 0 } : DY.X25519.Variant.SubF DY.Bytes).pack) := by
-  have hv0 := gamma'_variant_pack interp S g tk ver 0
-  have ht0 : DY.Libsignal.Refinement.torsionShift interp (gamma' interp S g tk).bytes 0 =
-      gamma interp S g tk := rfl
-  refine ⟨by unfold gamma; rw [hv0]; dsimp only [node]; rw [ht0, hk.1]; rfl, ?_⟩
-  rw [hv0]
-  simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil]
-  refine listCovers_cons ⟨?_, ?_, fun h => absurd rfl h, fun h => Bool.noConfusion h⟩ hk.2
-  · change variantBytes k.1 ver = _; rw [ht0, hk.1]
-  · rw [assumedInjective_variant]; intro h; cases h
 
 theorem covers_vTrWireKnown {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
@@ -1211,21 +998,6 @@ theorem covers_vSpqrChainKeyKnown {interp : ExternInterpretation} {S : OpaqueSym
   rw [List.append_assoc]
   exact listCovers_append ha.2 (listCovers_append hp.2 hi.2)
 
-theorem covers_vSpqrSendStateKnown {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
-    (hSpqr : RealSpqrSemantics S) {st c : Val} {tst tc : DY.Bytes} {outBs : HwBytes}
-    (hst : ValCovers interp S g pts shapeFn st tst)
-    (hc : ValCovers interp S g pts shapeFn c tc)
-    (hok : spqrSendFuelOk defaultKyberFuel st.1 c.1 = true)
-    (hout : spqrSendStateFast defaultKyberFuel st.1 c.1 = outBs) :
-    ValCovers interp S g pts shapeFn (vSpqrSendStateKnown st c outBs)
-      (({ st := tst, coins := tc } : DY.Spqr.SendState.SubF DY.Bytes).pack) := by
-  have hok' : spqrSendFuelOk defaultKyberFuel (gamma interp S g tst) (gamma interp S g tc) = true := by
-    rwa [hst.1, hc.1]
-  have hss := gamma'_spqrSendState_real interp g hSpqr hok'
-  refine ⟨by unfold gamma; rw [hss]; dsimp only [opaqueNode]; rw [← gamma, ← gamma, hst.1, hc.1, hout]; rfl, ?_⟩
-  rw [hss]; simpa [vSpqrSendStateKnown, opaqueNode] using listCovers_append hst.2 hc.2
-
 theorem covers_vSpqrSendStateReal {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
     (hSpqr : RealSpqrSemantics S) {st c : Val} {tst tc : DY.Bytes} {outBs : HwBytes}
@@ -1246,21 +1018,6 @@ theorem covers_vSpqrSendStateReal {interp : ExternInterpretation} {S : OpaqueSym
         ((congrArg₂ Symbolic.BugInjection.Proofs.RealPrims.SpqrEval.realSpqrSendState hst_b hc_b).trans hout))
   refine ⟨by unfold gamma; rw [hss]; rfl, ?_⟩
   rw [hss]; simpa [vSpqrSendStateKnown, opaqueNode] using listCovers_append hst.2 hc.2
-
-theorem covers_vSpqrSendMsgKnown {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
-    (hSpqr : RealSpqrSemantics S) {st c : Val} {tst tc : DY.Bytes} {outBs : HwBytes}
-    (hst : ValCovers interp S g pts shapeFn st tst)
-    (hc : ValCovers interp S g pts shapeFn c tc)
-    (hok : spqrSendFuelOk defaultKyberFuel st.1 c.1 = true)
-    (hout : spqrSendMsgFast defaultKyberFuel st.1 c.1 = outBs) :
-    ValCovers interp S g pts shapeFn (vSpqrSendMsgKnown st c outBs)
-      (({ st := tst, coins := tc } : DY.Spqr.SendMsg.SubF DY.Bytes).pack) := by
-  have hok' : spqrSendFuelOk defaultKyberFuel (gamma interp S g tst) (gamma interp S g tc) = true := by
-    rwa [hst.1, hc.1]
-  have hsm := gamma'_spqrSendMsg_real interp g hSpqr hok'
-  refine ⟨by unfold gamma; rw [hsm]; dsimp only [opaqueNode]; rw [← gamma, ← gamma, hst.1, hc.1, hout]; rfl, ?_⟩
-  rw [hsm]; simpa [vSpqrSendMsgKnown, opaqueNode] using listCovers_append hst.2 hc.2
 
 theorem covers_vSpqrSendMsgReal {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes}
@@ -1721,21 +1478,6 @@ theorem whisperMsgKeysBytes_eq :
     ofByteArray "WhisperMessageKeys".toUTF8 = whisperMsgKeysBytes := by
   rw [toUTF8_eq_utf8Encode]; decide +kernel
 
-/-- DAG-shared, zero-NTT `Val` builder for `o.keys` (`aliceAgreement` with `opk = none`). -/
-@[expose] def vHandshakeKeys (baseTag : Nat) (ikA ikB spkB pqpk ekSk ent : Val)
-    (ssBytes : HwBytes) (ikAPkTag ikBPkTag spkBPkTag ekPkTag dh1Tag : Nat) : Val × Val × Val :=
-  let dh1 := vAgreeDhPk dh1Tag ikAPkTag spkBPkTag ikA spkB
-  let dh2 := vAgreeDhPk (baseTag + 0) ekPkTag ikBPkTag ekSk ikB
-  let dh3 := vAgreeDhPk (baseTag + 1) ekPkTag spkBPkTag ekSk spkB
-  let ss := vKemEncapSndKnown (baseTag + 2) pqpk ent ssBytes
-  let ikm := vConcat (vLit ff32Bytes) (vConcat dh1 (vConcat dh2 (vConcat dh3 ss)))
-  let prk := vDedup (vKdf (baseTag + 3) (vLit zeroSaltBytes) ikm)
-  let info := vLit pqxdhLabelBytes
-  let b1 := vDedup (vKdf (baseTag + 4) prk (vConcat info (vLit [1#8])))
-  let b2 := vDedup (vKdf (baseTag + 5) prk (vConcat b1 (vConcat info (vLit [2#8]))))
-  let b3 := vDedup (vKdf (baseTag + 6) prk (vConcat b2 (vConcat info (vLit [3#8]))))
-  (b1, b2, b3)
-
 /-- Zero-X25519, zero-NTT, zero-HMAC `Val` builder for `o.keys` using pre-certified public keys,
 DHs, and HKDF outputs. -/
 @[expose] def vHandshakeKeysKnown (baseTag : Nat) (ikA ikB spkB pqpk ekSk ent : Val)
@@ -1865,7 +1607,7 @@ theorem spqrSend_const_of_isNonSampling {st : HwBytes} (hns : isNonSamplingSendF
         | error err => cases err <;> rfl
         | ok st0 =>
           rw [hs] at hns
-          cases st0 <;> try (dsimp only at hns; cases hns) <;> rfl
+          cases st0 <;> first | rfl | (dsimp only at hns; cases hns)
   · suffices (CryptoVerification.LibsignalSpqrV1.send
         (CryptoVerification.LibsignalSpqrV1.spqrDeps
           Symbolic.BugInjection.Proofs.CliExec.CompHooks0Guard.sha256CompressFast

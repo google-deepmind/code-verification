@@ -47,18 +47,15 @@ noncomputable def CliTurn.afterClassical (t : CliTurn) (r : ProtocolSetup) (c : 
     sent := t.sent ++ (match code, c.cmd with
       | 0, .send _ => (sentBody out).toList
       | _, _ => [])
-    bobOff := t.bobOff || @decide (code = 0 ∧ PreKeyNoMatch r t c)
-      (@instDecidableAnd _ _ (instDecidableEqNat code 0)
+    bobOff := t.bobOff || @decide (code = 0 ∧ PreKeyNoMatch r t c) (@instDecidableAnd _ _ (instDecidableEqNat code 0)
         (Classical.propDecidable (PreKeyNoMatch r t c))) }
 
 /-- `CliTurn.after` agrees pointwise with the `Classical.propDecidable` definition `CliTurn.afterClassical`. -/
-theorem CliTurn_after_eq_classical :
-    DY.Libsignal.Composed.Refinement.Cli.CliTurn.after = CliTurn.afterClassical := by
+theorem CliTurn_after_eq_classical : DY.Libsignal.Composed.Refinement.Cli.CliTurn.after = CliTurn.afterClassical := by
   funext t r c code out files
   unfold DY.Libsignal.Composed.Refinement.Cli.CliTurn.after CliTurn.afterClassical
   congr 1
-  exact congrArg (t.bobOff || ·)
-    (congrArg (@decide (code = 0 ∧ PreKeyNoMatch r t c)) (Subsingleton.elim _ _))
+  exact congrArg (t.bobOff || ·) (congrArg (@decide (code = 0 ∧ PreKeyNoMatch r t c)) (Subsingleton.elim _ _))
 
 /-! ## Kernel Evaluation Checks Exercising the Session-Record Decoder -/
 
@@ -71,8 +68,7 @@ private def sampleInnerMsg : HwBytes :=
   CryptoGames.LibsignalSession.serializeContent CryptoVerification.LibsignalProtoCodec.protoSignalCodec
     4#8 sampleRk 0 0 [1#8, 2#8, 3#8] [] none ++ List.replicate 8 0#8
 
-private def sampleWire : HwBytes :=
-  preKeyWire (some 1) 1 1 1 sampleIk sampleEk [4#8, 5#8] sampleInnerMsg
+private def sampleWire : HwBytes := preKeyWire (some 1) 1 1 1 sampleIk sampleEk [4#8, 5#8] sampleInnerMsg
 
 private def sampleChain : ChainRec :=
   { senderRatchetKey := [5#8, 6#8]

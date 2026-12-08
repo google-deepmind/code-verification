@@ -54,7 +54,7 @@ namespace LibsignalBinary.Proofs.Protocol.KeygenPreKeyOps
 
 open Arm64 (USER_VA_LIMIT leBytes64 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac GName Entails AbiSpec AbiCallOk Reaches StackBelow CodeAtomLoaded
   regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   ptsTo_nil ptsTo_append ptsTo_uninit_of_full ptsToUninit_add ptsToUninit_zero
@@ -62,7 +62,7 @@ open Carbon (
   sepConj_assoc pure_sepConj_intro_left pure_sepConj_elim_left bupd_intro bupd_frame_r
   sepExists_sepConj_right
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (
   MuslAllocVmaDepsIfaceAt memcpyUninitSpec memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30
 )
@@ -166,26 +166,26 @@ private theorem trunc16_zext64 (w : BitVec 16) : BitVec.truncate 16 (BitVec.zero
   bv_omega
 private theorem le16_w16 (b0 b1 : BitVec 8) (rest : List (BitVec 8)) :
     Arm64.leBytes16 (Arm64.word16OfBytesLE (b0 :: b1 :: rest) 0) = [b0, b1] :=
-  Carbon.Pure.leBytes16_word16OfBytesLE (xs := b0 :: b1 :: rest) (off := 0) (by simp)
+  AtomSep.Pure.leBytes16_word16OfBytesLE (xs := b0 :: b1 :: rest) (off := 0) (by simp)
 private theorem le32_w32 (b0 b1 b2 b3 : BitVec 8) (rest : List (BitVec 8)) :
     Arm64.leBytes32 (Arm64.word32OfBytesLE (b0 :: b1 :: b2 :: b3 :: rest) 0) = [b0, b1, b2, b3] :=
-  Carbon.Pure.leBytes32_word32OfBytesLE (xs := b0 :: b1 :: b2 :: b3 :: rest) (off := 0) (by simp)
+  AtomSep.Pure.leBytes32_word32OfBytesLE (xs := b0 :: b1 :: b2 :: b3 :: rest) (off := 0) (by simp)
 private theorem le64_w64 (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) (rest : List (BitVec 8)) :
     Arm64.leBytes64 (Arm64.word64OfBytesLE (b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: rest) 0) =
       [b0, b1, b2, b3, b4, b5, b6, b7] :=
-  Carbon.Pure.leBytes64_word64OfBytesLE
+  AtomSep.Pure.leBytes64_word64OfBytesLE
     (xs := b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: rest) (off := 0) (by simp)
 private theorem len_leBytes64 (w : BitVec 64) : (Arm64.leBytes64 w).length = 8 := rfl
 
 local macro "norm_slice" : tactic => `(tactic|
-  (try conv in (ptsTo _ .full (Carbon.Pure.writeSlice _ _ _)) =>
+  (try conv in (ptsTo _ .full (AtomSep.Pure.writeSlice _ _ _)) =>
     arg 3
     (conv =>
       arg 3
-      dsimp only [Carbon.Pure.readSlice, List.drop, List.take]
+      dsimp only [AtomSep.Pure.readSlice, List.drop, List.take]
       (try simp only [trunc8_zero, trunc32_zext64, trunc16_zext64, zext64_trunc8, trunc8_and_mask,
         le16_w16, le32_w32, le64_w64, List.cons_append, List.nil_append]))
-    dsimp only [Carbon.Pure.writeSlice, List.length_cons, List.length_nil, List.drop, List.take,
+    dsimp only [AtomSep.Pure.writeSlice, List.length_cons, List.length_nil, List.drop, List.take,
       List.cons_append, List.nil_append]))
 
 private theorem list_len32_expand {bs : List (BitVec 8)} (h : bs.length = 32) :
@@ -347,11 +347,11 @@ private theorem uninit_40_e2 {p : BitVec 64} :
 
 private theorem leBytes128_lo32 {bs : List (BitVec 8)} (h : bs.length = 32) :
     leBytes128 (word128OfBytesLE bs 0) = bs.take 16 := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega)]; simp
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)]; simp
 
 private theorem leBytes128_hi32 {bs : List (BitVec 8)} (h : bs.length = 32) :
     leBytes128 (word128OfBytesLE bs 16) = bs.drop 16 := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.take_of_length_le (by simp [h])]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.take_of_length_le (by simp [h])]
 
 private theorem leBytes128_pair32 {bs : List (BitVec 8)} (h : bs.length = 32) :
     leBytes128 (word128OfBytesLE bs 0) ++ leBytes128 (word128OfBytesLE bs 16) = bs := by
@@ -490,15 +490,7 @@ private def rdlAllocDeserSlottedSpec (γ : GName) (pl : LinkPlacement)
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - poolAllocPhys req) (remSlots6400 - poolAllocSlots6400 req)
 
-private theorem rdlAllocDeserSlottedSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (gid0 ma0 m0 paFloor saFloor req remPhys remSlots6400 : Nat) :
-    (rdlAllocDeserSlottedSpec γ pl gid0 ma0 m0 paFloor saFloor req remPhys remSlots6400).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-private theorem rdlAllocDeserSlottedSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (gid0 ma0 m0 paFloor saFloor req remPhys remSlots6400 : Nat) :
-    (rdlAllocDeserSlottedSpec γ pl gid0 ma0 m0 paFloor saFloor req remPhys remSlots6400).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames rdlAllocDeserSlottedSpec
 
 attribute [local simp] rdlAllocDeserSlottedSpec_frameX16 rdlAllocDeserSlottedSpec_frameX30
 
@@ -554,17 +546,7 @@ private def pubKeySerDeserSlottedSpec (γ : GName) (pl : LinkPlacement)
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - poolAllocPhys 33) (remSlots6400 - poolAllocSlots6400 33)
 
-private theorem pubKeySerDeserSlottedSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (pkPtr : BitVec 64) (dqPk : Dfrac) (pk : PublicKey)
-    (gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) :
-    (pubKeySerDeserSlottedSpec γ pl pkPtr dqPk pk gid0 ma0 m0 paFloor saFloor remPhys remSlots6400).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-private theorem pubKeySerDeserSlottedSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (pkPtr : BitVec 64) (dqPk : Dfrac) (pk : PublicKey)
-    (gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) :
-    (pubKeySerDeserSlottedSpec γ pl pkPtr dqPk pk gid0 ma0 m0 paFloor saFloor remPhys remSlots6400).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames pubKeySerDeserSlottedSpec
 
 attribute [local simp] pubKeySerDeserSlottedSpec_frameX16 pubKeySerDeserSlottedSpec_frameX30
 
@@ -657,17 +639,7 @@ private def privKeySerDeserSlottedSpec (γ : GName) (pl : LinkPlacement)
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - poolAllocPhys 32) (remSlots6400 - poolAllocSlots6400 32)
 
-private theorem privKeySerDeserSlottedSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr skPtr : BitVec 64) (dqSk : Dfrac) (sk : PrivateKey)
-    (gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) :
-    (privKeySerDeserSlottedSpec γ pl sretPtr skPtr dqSk sk gid0 ma0 m0 paFloor saFloor remPhys remSlots6400).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-private theorem privKeySerDeserSlottedSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr skPtr : BitVec 64) (dqSk : Dfrac) (sk : PrivateKey)
-    (gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) :
-    (privKeySerDeserSlottedSpec γ pl sretPtr skPtr dqSk sk gid0 ma0 m0 paFloor saFloor remPhys remSlots6400).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames privKeySerDeserSlottedSpec
 
 attribute [local simp] privKeySerDeserSlottedSpec_frameX16 privKeySerDeserSlottedSpec_frameX30
 
@@ -741,15 +713,7 @@ private def freeDeserSlottedSpec (γ : GName) (pl : LinkPlacement)
   post := fun _ _ =>
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor remPhys remSlots6400
 
-private theorem freeDeserSlottedSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (ptr : BitVec 64) (req gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) :
-    (freeDeserSlottedSpec γ pl ptr req gid0 ma0 m0 paFloor saFloor remPhys remSlots6400).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-private theorem freeDeserSlottedSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (ptr : BitVec 64) (req gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) :
-    (freeDeserSlottedSpec γ pl ptr req gid0 ma0 m0 paFloor saFloor remPhys remSlots6400).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames freeDeserSlottedSpec
 
 attribute [local simp] freeDeserSlottedSpec_frameX16 freeDeserSlottedSpec_frameX30
 

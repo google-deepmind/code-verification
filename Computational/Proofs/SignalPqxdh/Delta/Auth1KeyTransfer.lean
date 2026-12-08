@@ -9,9 +9,8 @@ limitations under the License.
 
 module
 
-import Computational.Proofs.SignalPqxdh.Delta.AuthDefs
+import Computational.Proofs.SignalPqxdh.Security.AuthGapDhHopB3
 public import VCVio.EvalDist.Monad.Basic
-import Computational.Proofs.SignalPqxdh.Delta.Auth.Transfer
 public import Computational.Proofs.SignalPqxdh.Delta.Auth1KeyAuthDefs
 import Computational.Proofs.SignalPqxdh.Security.Auth1KeyCut_AuthGapDhHopC2
 import Computational.Proofs.SignalPqxdh.Security.Auth1KeyCut_AuthGapDhHopC2b
@@ -34,7 +33,7 @@ import Computational.Proofs.SignalPqxdh.Security.Auth1KeyWrap_AuthGapDhHopB3
 /-!
 # One-key authentication: transfer of the KEM correctness bad event
 
-Proves `authCorrTransfer1Key` (`AuthCorrTransferStmt1Key`), bounding `hasBadAuthKemCorr` in
+Proves `authCorrTransfer1Key` (`AuthCorrTransferStmt1Key`), bounding `hasBadAuthKemCorr1Key` in
 `runAuthSendLatchedSim1Key .g3` by `hasBadKemCorrRecords` in `runAuthShCrSim1Key`.
 -/
 
@@ -50,12 +49,12 @@ open Proofs.SignalPqxdh.Security
 
 namespace Proofs.SignalPqxdh.Security.PqxdhDelta
 
-private theorem at_runAuthSendLatchedSim_g3_hasBadAuthKemCorr_eq1Key (S : Setup)
+private theorem at_runAuthSendLatchedSim_g3_hasBadAuthKemCorr1Key_eq1Key (S : Setup)
     (P : Primitives) (A : AuthAdversary S) :
     (runAuthSendLatchedSim1Key .g3 S P A >>= fun x =>
-        pure (hasBadAuthKemCorr P x.2.2.hyb)) =
+        pure (hasBadAuthKemCorr1Key P x.2.2.hyb)) =
       (runAuthKoskG3_1Key S P A >>= fun (_, _, finalSt) =>
-        pure (hasBadAuthKemCorr P finalSt)) := by
+        pure (hasBadAuthKemCorr1Key P finalSt)) := by
   unfold runAuthSendLatchedSim1Key runAuthKoskG3_1Key
   simp only [bind_assoc, pure_bind]
   congr 1; funext secb
@@ -73,11 +72,11 @@ private theorem at_runAuthSendLatchedSim_g3_hasBadAuthKemCorr_eq1Key (S : Setup)
   simp only [bind_map_left, Prod.map]
   rfl
 
-private theorem at_unfrozen_hasBadAuthKemCorr_mono1Key (S : Setup) (P : Primitives)
+private theorem at_unfrozen_hasBadAuthKemCorr1Key_mono1Key (S : Setup) (P : Primitives)
     (q : AuthQuery S) (h : AuthHybridState S) (x : (authSpec S).Range q × AuthHybridState S)
     (hx : x ∈ support ((pqxdhAuthHybridKoskUnfrozenImpl1Key S P q).run h))
-    (hBad : hasBadAuthKemCorr P h = true) :
-    hasBadAuthKemCorr P x.2 = true := by
+    (hBad : hasBadAuthKemCorr1Key P h = true) :
+    hasBadAuthKemCorr1Key P x.2 = true := by
   have hSub : HybridRecsSub h x.2 := by
     cases q with
     | sendOPK u i bundle m0 m1 =>
@@ -111,17 +110,17 @@ private theorem at_unfrozen_hasBadAuthKemCorr_mono1Key (S : Setup) (P : Primitiv
         MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hx
       rcases hx with ⟨_, _, rfl⟩
       exact ⟨fun _ hi => hi, fun _ hr => hr⟩
-  unfold hasBadAuthKemCorr at hBad ⊢
+  unfold hasBadAuthKemCorr1Key at hBad ⊢
   rw [List.any_eq_true] at hBad ⊢; rcases hBad with ⟨i, hi, hBadR⟩
   rw [List.any_eq_true] at hBadR; rcases hBadR with ⟨r, hr, hPred⟩
   exact ⟨i, hSub.1 i hi, List.any_eq_true.mpr ⟨r, hSub.2 r hr, hPred⟩⟩
 
-private theorem at_hasBadAuthKemCorr_imp_hasBadKemCorrRecords {S : Setup} (P : Primitives)
+private theorem at_hasBadAuthKemCorr1Key_imp_hasBadKemCorrRecords {S : Setup} (P : Primitives)
     (hst : AuthHybridShCrState S) (hV : ValidHybridShCr S hst)
     (hSend : hst.sendCount ≤ S.N_send_tot)
-    (hBad : hasBadAuthKemCorr P hst.base = true) :
+    (hBad : hasBadAuthKemCorr1Key P hst.base = true) :
     hasBadKemCorrRecords S P hst.initKemRecs hst.recvKemRecs = true := by
-  unfold hasBadAuthKemCorr at hBad
+  unfold hasBadAuthKemCorr1Key at hBad
   rw [List.any_eq_true] at hBad; rcases hBad with ⟨i, hi, hBadR⟩; rw [List.any_eq_true] at hBadR
   rcases hBadR with ⟨r, hr, hPred⟩; rcases hV.1 i hi with ⟨i', hi', rfl, hiLt⟩
   rcases hV.2 r hr with ⟨r', hr', rfl, hrLt⟩
@@ -149,14 +148,14 @@ private theorem at_badKemCorrProbAuth_g3_unfrozen_le1Key (S : Setup) (P : Primit
     (hP : CryptoWellFormedPrimitivesδ P)
     (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b) :
     (𝒟[runAuthKoskG3Unfrozen1Key S P A.1 >>= fun (_, _, finalSt) =>
-        pure (hasBadAuthKemCorr P finalSt)] {true}).toReal ≤
+        pure (hasBadAuthKemCorr1Key P finalSt)] {true}).toReal ≤
       (𝒟[runAuthShCrSim1Key S P A.1 >>= fun x =>
         pure (hasBadKemCorrRecords S P x.2.2.initKemRecs x.2.2.recvKemRecs)] {true}).toReal := by
   have hLHS : (runAuthKoskG3Unfrozen1Key S P A.1 >>= fun (_, _, finalSt) =>
-        pure (hasBadAuthKemCorr P finalSt)) =
+        pure (hasBadAuthKemCorr1Key P finalSt)) =
       (runAuthHybridShCr1Key S P A.1 >>= fun (_, _, finalHst) =>
-        pure (hasBadAuthKemCorr P finalHst.base)) := by
-    rw [← runAuthHybridShCr_map_base1Key S P A.1, bind_map_left]
+        pure (hasBadAuthKemCorr1Key P finalHst.base)) := by
+    rw [← runAuthHybridShCr_map_base1Key S P hP A.1, bind_map_left]
   have hRHS : (runAuthShCrSim1Key S P A.1 >>= fun x =>
         pure (hasBadKemCorrRecords S P x.2.2.initKemRecs x.2.2.recvKemRecs)) =
       (runAuthHybridShCr1Key S P A.1 >>= fun (_, _, finalHst) =>
@@ -164,7 +163,7 @@ private theorem at_badKemCorrProbAuth_g3_unfrozen_le1Key (S : Setup) (P : Primit
     rw [← runAuthHybridShCr_map_shcr1Key S P hP A.1, bind_map_left]; rfl
   rw [hLHS, hRHS]
   refine toReal_bind_bool_mono_of_support (runAuthHybridShCr1Key S P A.1)
-    (fun (_, _, finalHst) => hasBadAuthKemCorr P finalHst.base)
+    (fun (_, _, finalHst) => hasBadAuthKemCorr1Key P finalHst.base)
     (fun (_, _, finalHst) => hasBadKemCorrRecords S P finalHst.initKemRecs finalHst.recvKemRecs)
     (fun ⟨secb, b', finalHst⟩ hmem => ?_)
   unfold runAuthHybridShCr1Key at hmem
@@ -176,13 +175,13 @@ private theorem at_badKemCorrProbAuth_g3_unfrozen_le1Key (S : Setup) (P : Primit
     ⟨(fun _ h => by cases h), (fun _ h => by cases h)⟩
   rcases simulateQ_pqxdhAuthHybridShCrImpl_invariant1Key P A.1.run S.N_send_tot A.property.2.1
     { base := AuthHybridState.empty S secb0 } hV0 (b0, finalHst) hsim with ⟨hV, hSend⟩
-  exact at_hasBadAuthKemCorr_imp_hasBadKemCorrRecords P finalHst hV (by simpa using hSend)
+  exact at_hasBadAuthKemCorr1Key_imp_hasBadKemCorrRecords P finalHst hV (by simpa using hSend)
 
 private theorem at_badKemCorrProbAuth_g3_le1Key (S : Setup) (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P)
     (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b) :
     (𝒟[runAuthKoskG3_1Key S P A.1 >>= fun (_, _, finalSt) =>
-        pure (hasBadAuthKemCorr P finalSt)] {true}).toReal ≤
+        pure (hasBadAuthKemCorr1Key P finalSt)] {true}).toReal ≤
       (𝒟[runAuthShCrSim1Key S P A.1 >>= fun x =>
         pure (hasBadKemCorrRecords S P x.2.2.initKemRecs x.2.2.recvKemRecs)] {true}).toReal := by
   refine le_trans ?_ (at_badKemCorrProbAuth_g3_unfrozen_le1Key S P hP b A)
@@ -199,8 +198,8 @@ private theorem at_badKemCorrProbAuth_g3_le1Key (S : Setup) (P : Primitives)
   refine probExpect_mono_of_support ($ᵗ Bool) _ _ (fun secb _ => ?_)
   have h := evalDist_simulateQ_bad_freeze_le_unfrozen
     (fun h : AuthHybridState S => h.base.hasWonAuth) (fun _ => .noneResp)
-    (pqxdhAuthHybridKoskUnfrozenImpl1Key S P) (hasBadAuthKemCorr P)
-    (at_unfrozen_hasBadAuthKemCorr_mono1Key S P)
+    (pqxdhAuthHybridKoskUnfrozenImpl1Key S P) (hasBadAuthKemCorr1Key P)
+    (at_unfrozen_hasBadAuthKemCorr1Key_mono1Key S P)
     A.1.run (AuthHybridState.empty S secb)
   rwa [evalDist_bind_true_eq_probExpect_ite, evalDist_bind_true_eq_probExpect_ite] at h
 
@@ -208,7 +207,7 @@ private theorem at_badKemCorrProbAuth_g3_le1Key (S : Setup) (P : Primitives)
 `runAuthShCrSim1Key`. -/
 theorem authCorrTransfer1Key (S : Setup) : AuthCorrTransferStmt1Key S := by
   intro P hP b A
-  rw [at_runAuthSendLatchedSim_g3_hasBadAuthKemCorr_eq1Key S P A.1]
+  rw [at_runAuthSendLatchedSim_g3_hasBadAuthKemCorr1Key_eq1Key S P A.1]
   exact at_badKemCorrProbAuth_g3_le1Key S P hP b A
 
 end Proofs.SignalPqxdh.Security.PqxdhDelta

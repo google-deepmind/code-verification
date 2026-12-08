@@ -18,13 +18,10 @@ public import Arm64.Trusted.Linux.State
 public import Arm64.Trusted.Linux.Program
 public import Arm64.Trusted.Syscalls
 
--- Layer 2 (`Arm64/Trusted/Object/`): AArch64 static relocation word encodings (`D11.A`)
-public import Arm64.Trusted.Object.Reloc
-
--- Layer 3 (`Arm64/Trusted/Spec/AsciiNum`): text helpers for CLI process specifications
+-- Layer 2 (`Arm64/Trusted/Spec/AsciiNum`): text helpers for CLI process specifications
 public import Arm64.Trusted.Spec.AsciiNum
 
--- Layer 4 (`Arm64/Trusted/Surface/`): ASCII literal helpers (`ascii!`, `asciic!`, `asciiCode!`)
+-- Layer 3 (`Arm64/Trusted/Surface/`): ASCII literal helpers (`ascii!`, `asciic!`, `asciiCode!`)
 public import Arm64.Trusted.Surface.Ascii
 
 /-!
@@ -34,7 +31,7 @@ public import Arm64.Trusted.Surface.Ascii
   0 theorems). Everything under `Arm64/Trusted/` is trusted; nothing here may import
   `ProofLib`, `Arm64.Testing`, or `CaseStudies`.
 - **Purpose & Key Exports**: Re-exports `Arm64/Trusted/ISA/`, `Arm64/Trusted/Syscalls/`,
-  `Arm64/Trusted/Object/`, `Arm64/Trusted/Spec/AsciiNum`, and `Arm64/Trusted/Surface/Ascii`
+  `Arm64/Trusted/Spec/AsciiNum`, and `Arm64/Trusted/Surface/Ascii`
   (zero trusted program logic per `D3.A`).
   `Arm64.Trusted.Surface.IncludeBytes` and `Arm64.Trusted.Surface.FileBytes` (re-exported by
   `Arm64.Trusted.Process`) are imported only by binary/object specifications.

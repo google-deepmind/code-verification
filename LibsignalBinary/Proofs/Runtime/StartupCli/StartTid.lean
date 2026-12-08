@@ -34,12 +34,12 @@ namespace LibsignalBinary.Proofs.Runtime.StartupCli.StartTid
 
 open Arm64 ProofLib
 open Arm64.Process (ProcessInputs ProcessOutcome)
-open Carbon (Dfrac SepProp SepPersistent Entails AbiSpec AbiCallOk Reaches MachineRegs
+open AtomSep (Dfrac SepProp SepPersistent Entails AbiSpec AbiCallOk Reaches MachineRegs
   CalleeSavedPreserved StackBelow ptsTo ptsToU32 ptsToU64 tpidrOwn regsOwn
   pers_dup sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
   sepConj_elim_left sepConj_elim_right pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded GotSlotFrozen)
-open Carbon.Process (execveArgvPtr execveEnvpPtr execveAuxvPtr
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded GotSlotFrozen)
+open AtomSep.Process (execveArgvPtr execveEnvpPtr execveAuxvPtr
   argv_envp_count_bounds sp_and_neg16_eq_self)
 open VerifiedLibraries.MuslRust (
   startAtom start_cAtom libc_start_mainAtom builtin_tlsAtom

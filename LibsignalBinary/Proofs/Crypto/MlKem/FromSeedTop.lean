@@ -39,11 +39,11 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedTop
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk Dfrac Entails Reaches
   SepProp StackBelow ptsTo ptsToUninit regsOwn sepConj_mono_right sepExists_mono
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.MLKEM (Mlkem768FromSeedTerminates mlkem768Incremental)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open LibsignalBinary.Proofs.Crypto.Spec (mlkemFromSeedSym)
@@ -76,17 +76,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedEncodeDk (step_trackD)
     ptsTo sretPtr .full (K.keyPair seed).toList ∗
     ptsTo seedPtr dqSeed seed.toList
 
-@[simp] theorem mlkemFromSeedCallSpec_frameX16 (K : MlKem)
-    (seedPtr sretPtr : BitVec 64) (dqSeed : Dfrac)
-    (seed : List.Vector (BitVec 8) 64) (sn : Nat) :
-    (mlkemFromSeedCallSpec K seedPtr sretPtr dqSeed seed sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem mlkemFromSeedCallSpec_frameX30 (K : MlKem)
-    (seedPtr sretPtr : BitVec 64) (dqSeed : Dfrac)
-    (seed : List.Vector (BitVec 8) 64) (sn : Nat) :
-    (mlkemFromSeedCallSpec K seedPtr sretPtr dqSeed seed sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mlkemFromSeedCallSpec
 
 /-- End-to-end terminating `AbiCallOk` on `fromSeedAtom` (`0-sorry`). -/
 theorem mlkem_from_seed_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -136,7 +126,7 @@ theorem mlkem_from_seed_call_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
   · dsimp only [mlkemFromSeedSpec]
     exact Entails.trans (by sep_perm)
       (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
-        (Carbon.pure_sepConj_intro_left ⟨hx8, hx0⟩ Entails.rfl))))
+        (AtomSep.pure_sepConj_intro_left ⟨hx8, hx0⟩ Entails.rfl))))
   · refine sepConj_mono_right _ (sepExists_mono fun _ => ?_)
     dsimp only [mlkemFromSeedSpec]
     exact Entails.rfl

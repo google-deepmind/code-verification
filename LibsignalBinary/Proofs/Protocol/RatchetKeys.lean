@@ -14,6 +14,7 @@ public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.RustStd
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.RatchetCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsCrypto -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.RatchetKeys1 -- proof-setup: allow-public-import
@@ -41,14 +42,14 @@ namespace LibsignalBinary.Proofs.Protocol.RatchetKeys
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk Dfrac StackBelow SepProp SepPersistent
   Entails Reaches regsOwn emp ptsTo ptsToU32 ptsToU64 ptsToUninit
   sepExists_intro sepExists_elim sepExists_sepConj_left
   pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_assoc emp_sepConj
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.HMAC (keyToBytes32)
 open CryptoGames.CBC (blockToBytesLE)
 open CryptoGames.HKDF (Salt)
@@ -60,6 +61,9 @@ open LibsignalBinary.Proofs.Runtime.Defs (panicSym)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.Placement (
   ProtocolPlacementCore ProtocolCryptoCtx ProtocolRatchetPqxdhCtx
+)
+open LibsignalBinary.Proofs.Protocol.RatchetCoreCtx (
+  ProtocolMkgGenCtx protocolRatchetPqxdhCtx_to_mkgGen
 )
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
   vecNoneNicheWord RustVecU8Own OptVecU8Own
@@ -161,24 +165,12 @@ export LibsignalBinary.Proofs.Protocol.RatchetKeys3 (
       ptsToUninit pqOptPtr 24 ∗
       heap pa sa
 
-@[simp] theorem mkgGenerateKeysSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr pqOptPtr sretPtr : BitVec 64) (v : MessageKeyGenVal)
-    (salt : Salt) (pa sa sn : Nat) :
-    (mkgGenerateKeysSpec F heap block selfPtr pqOptPtr sretPtr v salt pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem mkgGenerateKeysSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr pqOptPtr sretPtr : BitVec 64) (v : MessageKeyGenVal)
-    (salt : Salt) (pa sa sn : Nat) :
-    (mkgGenerateKeysSpec F heap block selfPtr pqOptPtr sretPtr v salt pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mkgGenerateKeysSpec
 
 set_option maxHeartbeats 400000 in
 /-- General `MessageKeyGenVal` proof for `mkgGenerateKeysSpec` (`P111`; note that `hpanic` is
 vacuous whenever `v = .seed g` or `salt = none`). -/
-theorem mkg_generate_keys_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+theorem mkg_generate_keys_atom_of_ctx_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     {Rep : EdPointRep} {kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8)}
     (m : MallocngIface onExit pl) (F : ShaCompress)
@@ -187,7 +179,7 @@ theorem mkg_generate_keys_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     (physAvail slotsAvail panicStack stackNeed : Nat)
     (hstack : 496 + max 5120 (max m.freeStackNeed panicStack) ≤ stackNeed)
     (hpl : ProtocolPlacementCore pl)
-    (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl)
+    (hmkg : ctx ⊢ ProtocolMkgGenCtx pl)
     (hcrypto : ctx ⊢ ProtocolCryptoCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ m.Ctx)
@@ -204,8 +196,8 @@ theorem mkg_generate_keys_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       (spec := messageKeyGenGenerateKeysCallSpec F m.Heap m.Block selfPtr pqOptPtr sretPtr
         g salt physAvail slotsAvail stackNeed)
       (Nat.le_refl _) (fun rb => ?_) (fun _ _ => Entails.rfl)
-      (message_key_gen_generate_keys_atom_ok m F selfPtr pqOptPtr sretPtr g salt
-        physAvail slotsAvail stackNeed (by omega) hpl hrat hcrypto hrt hm hextCrypto hmemset)
+      (RatchetKeys3.message_key_gen_generate_keys_atom_of_ctx_ok m F selfPtr pqOptPtr sretPtr g salt
+        physAvail slotsAvail stackNeed (by omega) hpl hmkg hcrypto hrt hm hextCrypto hmemset)
     dsimp only [mkgGenerateKeysSpec, messageKeyGenGenerateKeysCallSpec,
       MessageKeyGenValOwn, MessageKeyGeneratorOwn]
     refine pure_sepConj_elim_left fun ⟨h0, h1, h8, _, _, hoAl, ho24, hs84, _⟩ => ?_
@@ -218,7 +210,7 @@ theorem mkg_generate_keys_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       (by dsimp only [mkgGenerateKeysSpec, minStack]; omega)
       (fun _ => Entails.rfl) (fun _ _ => Entails.rfl) ?_
     have hcode : ctx ⊢ CodeAtomLoaded mkgGenerateKeysAtom pl :=
-      Entails.trans hrat (by unfold ProtocolRatchetPqxdhCtx; sep_cancel)
+      Entails.trans hmkg (by unfold ProtocolMkgGenCtx; sep_cancel)
     have v1b8 := hpl.no_veneers mkgGenerateKeysAtom.id 0x1b8
     apply AbiCallOk.of_exact_stack
     intro rb0 hsp0
@@ -257,7 +249,7 @@ theorem mkg_generate_keys_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     have hiv16 : (blockToBytesLE mk.iv).length = 16 := by simp [blockToBytesLE]
     have hiv_chunks :
         blockToBytesLE mk.iv = leBytes128 (word128OfBytesLE (blockToBytesLE mk.iv) 0) := by
-      rw [Carbon.Pure.leBytes128_word128OfBytesLE (xs := blockToBytesLE mk.iv) (off := 0)
+      rw [AtomSep.Pure.leBytes128_word128OfBytesLE (xs := blockToBytesLE mk.iv) (off := 0)
             (by rw [hiv16]),
           List.drop_zero, List.take_of_length_le (Nat.le_of_eq hiv16)]
     rw [ptsTo_bytes32_split16 (rb0.x0 + 4#64) (keyToBytes32 mk.cipherKey) hc32,
@@ -272,14 +264,14 @@ theorem mkg_generate_keys_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       dsimp only [Option.map, OptVecU8Own]
       sym_open_inv as ⟨tail16, hoptBnd, ht16⟩
       sym_steps
-      refine reaches_forget_ptsTo rb0.x0 4 (by sep_frame; exact Entails.rfl) (Carbon.Pure.leBytes32_length _) ?_
-      refine reaches_forget_ptsTo (rb0.x0 + 4#64) 16 (by sep_frame; exact Entails.rfl) (Carbon.Pure.leBytes128_length _) ?_
-      refine reaches_forget_ptsTo (rb0.x0 + 0x14#64) 16 (by sep_frame; exact Entails.rfl) (Carbon.Pure.leBytes128_length _) ?_
-      refine reaches_forget_ptsTo (rb0.x0 + 0x24#64) 16 (by sep_frame; exact Entails.rfl) (Carbon.Pure.leBytes128_length _) ?_
-      refine reaches_forget_ptsTo (rb0.x0 + 0x34#64) 16 (by sep_frame; exact Entails.rfl) (Carbon.Pure.leBytes128_length _) ?_
-      refine reaches_forget_ptsTo (rb0.x0 + 0x44#64) 16 (by sep_frame; exact Entails.rfl) (Carbon.Pure.leBytes128_length _) ?_
-      refine reaches_forget_ptsTo (rb0.x0 + 0x54#64) 4 (by sep_frame; exact Entails.rfl) (Carbon.Pure.leBytes32_length _) ?_
-      refine reaches_forget_ptsTo rb0.x1 8 (by sep_frame; exact Entails.rfl) (Carbon.Pure.leBytes64_length _) ?_
+      refine reaches_forget_ptsTo rb0.x0 4 (by sep_frame; exact Entails.rfl) (AtomSep.Pure.leBytes32_length _) ?_
+      refine reaches_forget_ptsTo (rb0.x0 + 4#64) 16 (by sep_frame; exact Entails.rfl) (AtomSep.Pure.leBytes128_length _) ?_
+      refine reaches_forget_ptsTo (rb0.x0 + 0x14#64) 16 (by sep_frame; exact Entails.rfl) (AtomSep.Pure.leBytes128_length _) ?_
+      refine reaches_forget_ptsTo (rb0.x0 + 0x24#64) 16 (by sep_frame; exact Entails.rfl) (AtomSep.Pure.leBytes128_length _) ?_
+      refine reaches_forget_ptsTo (rb0.x0 + 0x34#64) 16 (by sep_frame; exact Entails.rfl) (AtomSep.Pure.leBytes128_length _) ?_
+      refine reaches_forget_ptsTo (rb0.x0 + 0x44#64) 16 (by sep_frame; exact Entails.rfl) (AtomSep.Pure.leBytes128_length _) ?_
+      refine reaches_forget_ptsTo (rb0.x0 + 0x54#64) 4 (by sep_frame; exact Entails.rfl) (AtomSep.Pure.leBytes32_length _) ?_
+      refine reaches_forget_ptsTo rb0.x1 8 (by sep_frame; exact Entails.rfl) (AtomSep.Pure.leBytes64_length _) ?_
       refine reaches_forget_ptsTo (rb0.x1 + 8#64) 16 (by sep_frame; exact Entails.rfl) ht16 ?_
       refine reaches_merge_uninit rb0.x0 4 16 (by decide) (by sep_frame; exact Entails.rfl) ?_
       refine reaches_merge_uninit rb0.x0 20 16 (by decide) (by sep_frame; exact Entails.rfl) ?_
@@ -291,7 +283,7 @@ theorem mkg_generate_keys_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       sym_stack_free
       rw [leBytes128_pair_of_len32 hc32, leBytes128_pair_of_len32 hm32, ← hiv_chunks]
       sym_ret
-      refine Entails.trans ?_ (Carbon.bupd_intro _)
+      refine Entails.trans ?_ (AtomSep.bupd_intro _)
       refine Entails.trans ?_ (sepExists_intro _ physAvail)
       refine Entails.trans ?_ (sepExists_intro _ slotsAvail)
       rw [pure_eq_emp ⟨Nat.le_refl _, Nat.le_refl _⟩, emp_sepConj,
@@ -320,6 +312,57 @@ theorem mkg_generate_keys_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
             Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at ht
         omega
 
+theorem mkg_generate_keys_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    {Rep : EdPointRep} {kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8)}
+    (m : MallocngIface onExit pl) (F : ShaCompress)
+    (selfPtr pqOptPtr sretPtr : BitVec 64)
+    (v : MessageKeyGenVal) (salt : Salt)
+    (physAvail slotsAvail panicStack stackNeed : Nat)
+    (hstack : 496 + max 5120 (max m.freeStackNeed panicStack) ≤ stackNeed)
+    (hpl : ProtocolPlacementCore pl)
+    (hrat : ctx ⊢ ProtocolRatchetPqxdhCtx pl)
+    (hcrypto : ctx ⊢ ProtocolCryptoCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hm : ctx ⊢ m.Ctx)
+    (hextCrypto : ProtocolExtCrypto onExit pl ctx m.Heap F Rep kyberDecaps)
+    (hmemset : AbiCallOk onExit (pl.symAddr "memset") ctx memsetUninitSpec)
+    (hpanic : ∀ mk s, v = .keys mk → salt = some s →
+      AbiCallOk onExit (pl.symAddr panicSym) ctx (divergeSpec panicStack emp)) :
+    AbiCallOk onExit (pl.atomAddr mkgGenerateKeysAtom.id) ctx
+      (mkgGenerateKeysSpec F m.Heap m.Block selfPtr pqOptPtr sretPtr v salt
+        physAvail slotsAvail stackNeed) :=
+  mkg_generate_keys_atom_of_ctx_ok m F selfPtr pqOptPtr sretPtr v salt
+    physAvail slotsAvail panicStack stackNeed hstack hpl
+    (Entails.trans hrat protocolRatchetPqxdhCtx_to_mkgGen)
+    hcrypto hrt hm hextCrypto hmemset hpanic
+
+theorem mkg_generate_keys_sym_of_ctx_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    {Rep : EdPointRep} {kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8)}
+    (m : MallocngIface onExit pl) (F : ShaCompress)
+    (selfPtr pqOptPtr sretPtr : BitVec 64)
+    (v : MessageKeyGenVal) (salt : Salt)
+    (physAvail slotsAvail panicStack stackNeed : Nat)
+    (hstack : 496 + max 5120 (max m.freeStackNeed panicStack) ≤ stackNeed)
+    (hpl : ProtocolPlacementCore pl)
+    (hmkg : ctx ⊢ ProtocolMkgGenCtx pl)
+    (hcrypto : ctx ⊢ ProtocolCryptoCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hm : ctx ⊢ m.Ctx)
+    (hextCrypto : ProtocolExtCrypto onExit pl ctx m.Heap F Rep kyberDecaps)
+    (hmemset : AbiCallOk onExit (pl.symAddr "memset") ctx memsetUninitSpec)
+    (hpanic : ∀ mk s, v = .keys mk → salt = some s →
+      AbiCallOk onExit (pl.symAddr panicSym) ctx (divergeSpec panicStack emp)) :
+    AbiCallOk onExit (pl.symAddr mkgGenerateKeysSym) ctx
+      (mkgGenerateKeysSpec F m.Heap m.Block selfPtr pqOptPtr sretPtr v salt
+        physAvail slotsAvail stackNeed) := by
+  unfold mkgGenerateKeysSym
+  rw [hpl.sym_45]
+  exact mkg_generate_keys_atom_of_ctx_ok m F selfPtr pqOptPtr sretPtr v salt
+    physAvail slotsAvail panicStack stackNeed hstack hpl hmkg hcrypto hrt hm
+    hextCrypto hmemset hpanic
+
 theorem mkg_generate_keys_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     {Rep : EdPointRep} {kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8)}
@@ -339,12 +382,35 @@ theorem mkg_generate_keys_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
       AbiCallOk onExit (pl.symAddr panicSym) ctx (divergeSpec panicStack emp)) :
     AbiCallOk onExit (pl.symAddr mkgGenerateKeysSym) ctx
       (mkgGenerateKeysSpec F m.Heap m.Block selfPtr pqOptPtr sretPtr v salt
-        physAvail slotsAvail stackNeed) := by
-  unfold mkgGenerateKeysSym
-  rw [hpl.sym_45]
-  exact mkg_generate_keys_atom_ok m F selfPtr pqOptPtr sretPtr v salt
-    physAvail slotsAvail panicStack stackNeed hstack hpl hrat hcrypto hrt hm
-    hextCrypto hmemset hpanic
+        physAvail slotsAvail stackNeed) :=
+  mkg_generate_keys_sym_of_ctx_ok m F selfPtr pqOptPtr sretPtr v salt
+    physAvail slotsAvail panicStack stackNeed hstack hpl
+    (Entails.trans hrat protocolRatchetPqxdhCtx_to_mkgGen)
+    hcrypto hrt hm hextCrypto hmemset hpanic
+
+/-- Zero-panic-hypothesis corollary from `ProtocolMkgGenCtx` whenever `v = .keys mk → salt = none`. -/
+theorem mkg_generate_keys_valid_sym_of_ctx_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    {Rep : EdPointRep} {kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8)}
+    (m : MallocngIface onExit pl) (F : ShaCompress)
+    (selfPtr pqOptPtr sretPtr : BitVec 64)
+    (v : MessageKeyGenVal) (salt : Salt)
+    (physAvail slotsAvail stackNeed : Nat)
+    (hvalid : ∀ mk, v = .keys mk → salt = none)
+    (hstack : 496 + max 5120 m.freeStackNeed ≤ stackNeed)
+    (hpl : ProtocolPlacementCore pl)
+    (hmkg : ctx ⊢ ProtocolMkgGenCtx pl)
+    (hcrypto : ctx ⊢ ProtocolCryptoCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hm : ctx ⊢ m.Ctx)
+    (hextCrypto : ProtocolExtCrypto onExit pl ctx m.Heap F Rep kyberDecaps)
+    (hmemset : AbiCallOk onExit (pl.symAddr "memset") ctx memsetUninitSpec) :
+    AbiCallOk onExit (pl.symAddr mkgGenerateKeysSym) ctx
+      (mkgGenerateKeysSpec F m.Heap m.Block selfPtr pqOptPtr sretPtr v salt
+        physAvail slotsAvail stackNeed) :=
+  mkg_generate_keys_sym_of_ctx_ok m F selfPtr pqOptPtr sretPtr v salt physAvail slotsAvail 0
+    stackNeed (by simpa using hstack) hpl hmkg hcrypto hrt hm hextCrypto hmemset
+    (fun mk s hv hs => absurd hs (by rw [hvalid mk hv]; simp))
 
 /-- Zero-panic-hypothesis corollary for `mkgGenerateKeysSpec` whenever `v = .keys mk → salt = none`
 (in particular for all `.seed g` values and all `salt = none` calls). -/
@@ -367,8 +433,8 @@ theorem mkg_generate_keys_valid_sym_ok {onExit : ProcessOutcome → Prop} {pl : 
     AbiCallOk onExit (pl.symAddr mkgGenerateKeysSym) ctx
       (mkgGenerateKeysSpec F m.Heap m.Block selfPtr pqOptPtr sretPtr v salt
         physAvail slotsAvail stackNeed) :=
-  mkg_generate_keys_sym_ok m F selfPtr pqOptPtr sretPtr v salt physAvail slotsAvail 0 stackNeed
-    (by simpa using hstack) hpl hrat hcrypto hrt hm hextCrypto hmemset
-    (fun mk s hv hs => absurd hs (by rw [hvalid mk hv]; simp))
+  mkg_generate_keys_valid_sym_of_ctx_ok m F selfPtr pqOptPtr sretPtr v salt physAvail slotsAvail
+    stackNeed hvalid hstack hpl (Entails.trans hrat protocolRatchetPqxdhCtx_to_mkgGen)
+    hcrypto hrt hm hextCrypto hmemset
 
 end LibsignalBinary.Proofs.Protocol.RatchetKeys

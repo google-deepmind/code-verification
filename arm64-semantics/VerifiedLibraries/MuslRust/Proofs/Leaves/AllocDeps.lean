@@ -39,8 +39,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-- Persistent code-loading context for all `MuslRust` leaf atoms required by
     `MuslAllocDepsIface`. -/

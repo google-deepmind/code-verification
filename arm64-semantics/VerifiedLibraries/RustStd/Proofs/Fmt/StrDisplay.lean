@@ -35,15 +35,15 @@ public section
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 /-! ## Helper Lemmas -/
 
 private theorem formatterBytes_readSlice_0_16 (dataPtr vtablePtr : BitVec 64)
     (flags : BitVec 32) (width prec : BitVec 16) :
-    Carbon.Pure.readSlice (formatterBytes dataPtr vtablePtr flags width prec) 0 16 =
+    AtomSep.Pure.readSlice (formatterBytes dataPtr vtablePtr flags width prec) 0 16 =
       leBytes64 dataPtr ++ leBytes64 vtablePtr := by
-  unfold formatterBytes Carbon.Pure.readSlice
+  unfold formatterBytes AtomSep.Pure.readSlice
   rw [List.drop_zero, show (16 : Nat) = 8 + 8 by rfl, List.take_add]
   have h1 : (leBytes64 dataPtr).length = 8 := by simp
   have h2 : (leBytes64 vtablePtr).length = 8 := by simp
@@ -53,9 +53,9 @@ private theorem formatterBytes_readSlice_0_16 (dataPtr vtablePtr : BitVec 64)
 
 private theorem formatterBytes_readSlice_16_4 (dataPtr vtablePtr : BitVec 64)
     (flags : BitVec 32) (width prec : BitVec 16) :
-    Carbon.Pure.readSlice (formatterBytes dataPtr vtablePtr flags width prec) 16 4 =
+    AtomSep.Pure.readSlice (formatterBytes dataPtr vtablePtr flags width prec) 16 4 =
       leBytes32 flags := by
-  unfold formatterBytes Carbon.Pure.readSlice
+  unfold formatterBytes AtomSep.Pure.readSlice
   have h1 : (leBytes64 dataPtr).length = 8 := by simp
   have h2 : (leBytes64 vtablePtr).length = 8 := by simp
   have h3 : (leBytes32 flags).length = 4 := by simp
@@ -107,19 +107,7 @@ private theorem flags_width_prec_tst_zero {flags : BitVec 32}
         rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
       vt.recv dataPtr s' failed
 
-@[simp] theorem formatterWriteStrSpec_frameX16 {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    {σ : Type} (vt : FmtWriteVtable onExit ctx σ)
-    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16)
-    (strPtr : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8)) (s : σ) :
-    (formatterWriteStrSpec vt fmtPtr dataPtr fdq flags width prec strPtr sdq bs s).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem formatterWriteStrSpec_frameX30 {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    {σ : Type} (vt : FmtWriteVtable onExit ctx σ)
-    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16)
-    (strPtr : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8)) (s : σ) :
-    (formatterWriteStrSpec vt fmtPtr dataPtr fdq flags width prec strPtr sdq bs s).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames formatterWriteStrSpec
 
 /-- Atom-level verification of `core::fmt::Formatter::write_str`. -/
 theorem formatter_write_str_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -149,7 +137,7 @@ theorem formatter_write_str_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
     formatterBytes_length dataPtr vt.vtablePtr flags width prec
   ptsTo_focus fmtPtr 0 16
   have hslice : ptsTo (fmtPtr + BitVec.ofNat 64 0) fdq
-      (Carbon.Pure.readSlice (formatterBytes dataPtr vt.vtablePtr flags width prec) 0 16) =
+      (AtomSep.Pure.readSlice (formatterBytes dataPtr vt.vtablePtr flags width prec) 0 16) =
       ptsTo fmtPtr fdq (leBytes64 dataPtr ++ leBytes64 vt.vtablePtr) := by
     rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero,
       formatterBytes_readSlice_0_16]
@@ -218,19 +206,7 @@ theorem formatter_write_str_atom_ok (onExit : ProcessOutcome → Prop) (pl : Lin
         rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
       vt.recv dataPtr s' failed
 
-@[simp] theorem formatterPadUnpaddedSpec_frameX16 {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    {σ : Type} (vt : FmtWriteVtable onExit ctx σ)
-    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16)
-    (strPtr : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8)) (s : σ) :
-    (formatterPadUnpaddedSpec vt fmtPtr dataPtr fdq flags width prec strPtr sdq bs s).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem formatterPadUnpaddedSpec_frameX30 {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    {σ : Type} (vt : FmtWriteVtable onExit ctx σ)
-    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16)
-    (strPtr : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8)) (s : σ) :
-    (formatterPadUnpaddedSpec vt fmtPtr dataPtr fdq flags width prec strPtr sdq bs s).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames formatterPadUnpaddedSpec
 
 /-- Atom-level verification of `core::fmt::Formatter::pad` on the unpadded fast path. -/
 theorem formatter_pad_unpadded_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -263,7 +239,7 @@ theorem formatter_pad_unpadded_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
     formatterBytes_length dataPtr vt.vtablePtr flags width prec
   ptsTo_focus fmtPtr 16 4
   have hslice_flags : ptsTo (fmtPtr + BitVec.ofNat 64 16) fdq
-      (Carbon.Pure.readSlice (formatterBytes dataPtr vt.vtablePtr flags width prec) 16 4) =
+      (AtomSep.Pure.readSlice (formatterBytes dataPtr vt.vtablePtr flags width prec) 16 4) =
       ptsTo (fmtPtr + 16#64) fdq (leBytes32 flags) := by
     rw [formatterBytes_readSlice_16_4]
   sep_rw [hslice_flags]
@@ -276,7 +252,7 @@ theorem formatter_pad_unpadded_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
   · -- Fast unpadded path (`+0x244 .. +0x268`)
     ptsTo_focus fmtPtr 0 16
     have hslice_hdr : ptsTo (fmtPtr + BitVec.ofNat 64 0) fdq
-        (Carbon.Pure.readSlice (formatterBytes dataPtr vt.vtablePtr flags width prec) 0 16) =
+        (AtomSep.Pure.readSlice (formatterBytes dataPtr vt.vtablePtr flags width prec) 0 16) =
         ptsTo fmtPtr fdq (leBytes64 dataPtr ++ leBytes64 vt.vtablePtr) := by
       rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero,
         formatterBytes_readSlice_0_16]
@@ -348,21 +324,7 @@ theorem formatter_pad_unpadded_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
         rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
       vt.recv dataPtr s' failed
 
-@[simp] theorem strDisplaySpec_frameX16 {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    {σ : Type} (vt : FmtWriteVtable onExit ctx σ)
-    (strPtr : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8))
-    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16)
-    (s : σ) :
-    (strDisplaySpec vt strPtr sdq bs fmtPtr dataPtr fdq flags width prec s).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem strDisplaySpec_frameX30 {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    {σ : Type} (vt : FmtWriteVtable onExit ctx σ)
-    (strPtr : BitVec 64) (sdq : Dfrac) (bs : List (BitVec 8))
-    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (width prec : BitVec 16)
-    (s : σ) :
-    (strDisplaySpec vt strPtr sdq bs fmtPtr dataPtr fdq flags width prec s).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames strDisplaySpec
 
 /-- Atom-level verification of `<str as core::fmt::Display>::fmt`. -/
 theorem str_display_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)

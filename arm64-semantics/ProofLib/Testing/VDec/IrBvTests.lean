@@ -22,7 +22,7 @@ negative tests confirming `ir_bv` rejects unprovable width-truncation and inequa
 
 namespace VDec.Testing
 
-open Arm64 Carbon VDec.IR VDec.Lift
+open Arm64 AtomSep VDec.IR VDec.Lift
 
 set_option autoImplicit false
 
@@ -175,13 +175,13 @@ private theorem neg_unprovable_cc (a b : BitVec 32) :
 
 /-! ## Indirect-Call `ir_abi_simp` & Wildcard/Conseq Tactic Regression Tests -/
 
-private theorem test_ir_abi_simp_addr (s : Carbon.AbiSpec) (a0 a1 : BitVec 64) :
+private theorem test_ir_abi_simp_addr (s : AtomSep.AbiSpec) (a0 a1 : BitVec 64) :
     (VDec.Lift.abiCallSpecAddr 2 0 s).post (envGetList [.i64 a0, .i64 a1] [0, 1]) [] =
       s.post { x0 := a0, x1 := a1 } {} := by
   ir_abi_simp
 
 private theorem test_ir_pure_left_wildcard_and_conseq (callees : CalleeEnv) (ab : AllocaId → BitVec 64)
-    (P Q : Carbon.SepProp) (k : List Val → Carbon.SepProp → Prop) (hPQ : P ⊢ Q) (hk : k [] Q) :
+    (P Q : AtomSep.SepProp) (k : List Val → AtomSep.SepProp → Prop) (hPQ : P ⊢ Q) (hk : k [] Q) :
     wpOps callees ab [] [] (⌜True⌝ ∗ P) k := by
   ir_pure_left _
   ir_conseq Q

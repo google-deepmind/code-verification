@@ -42,48 +42,25 @@ import Computational.Proofs.WordRAM.Compile.CompileSim
 import Computational.Proofs.WordRAM.Compile.ExtAssembleC
 import Computational.Proofs.WordRAM.Compile.InlineOps
 import Computational.Proofs.WordRAM.Compile.Interface
-import Computational.Proofs.WordRAM.Compile.LenGuard
-import Computational.Proofs.WordRAM.Compile.LoopBaseExt
-import Computational.Proofs.WordRAM.Compile.MacroWord.Nav
-import Computational.Proofs.WordRAM.Compile.MacroWord.Ser
-import Computational.Proofs.WordRAM.Compile.Phase
-import Computational.Proofs.WordRAM.Compile.PqQueryCodes
-import Computational.Proofs.WordRAM.Compile.Prims
-import Computational.Proofs.WordRAM.Compile.QueryG
-import Computational.Proofs.WordRAM.Compile.QueryGN
+import Computational.Proofs.WordRAM.Compile.PqMFTightReloc
 import Computational.Proofs.WordRAM.Compile.ReSamp
-import Computational.Proofs.WordRAM.Compile.Templates.Scalar
 import Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic
 import Computational.Proofs.WordRAM.Form1.Composition.CompRelocWeight
 import Computational.Proofs.WordRAM.Form1.Composition.CompTightCompilerBounds
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedCompPureKit
 import Computational.Proofs.WordRAM.Form1.Composition.PureifyOps
+import Computational.Proofs.WordRAM.Form1.Pqxdh.Desc
 import Computational.Proofs.WordRAM.Link.TransducerLink2
-import Computational.Proofs.WordRAM.Native.Code
-import Computational.Proofs.WordRAM.Native.Des
-import Computational.Proofs.WordRAM.Native.DesComb
-import Computational.Proofs.WordRAM.Native.DesFOKN
-import Computational.Proofs.WordRAM.Native.DesI
-import Computational.Proofs.WordRAM.Native.DesList
-import Computational.Proofs.WordRAM.Native.DesTag
-import Computational.Proofs.WordRAM.Native.Layout
-import Computational.Proofs.WordRAM.Native.SerI
-import Computational.Proofs.WordRAM.Native.SessLayPt
-import Computational.Proofs.WordRAM.Native.SessQuerySer
 import Computational.Proofs.WordRAM.Session.DynIdBase
 import Computational.Proofs.WordRAM.Session.DynIdsCompile
-import Computational.Proofs.WordRAM.Session.Fig8ChallCodecs
 import Computational.Proofs.WordRAM.Session.Fig8Compile
 import Computational.Proofs.WordRAM.Session.Fig8ExtCode
-import Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs
-import Computational.Proofs.WordRAM.Session.Fig8TightCodecs
 import Computational.Proofs.WordRAM.Session.FsExtCode
-import Computational.Proofs.WordRAM.Session.OuterDFChalAt
 import Computational.Proofs.WordRAM.Session.OuterDFNativeKitPhase
 import Computational.Proofs.WordRAM.Session.SpkExtCode
 import Computational.Proofs.WordRAM.Session.TightAdviceCore
 import Computational.Proofs.WordRAM.Session.TightAdviceMacro
-import Computational.Proofs.WordRAM.Session.TightAdviceQC
+import Computational.Proofs.WordRAM.Session.TightAdviceSitesCore
 import Computational.Proofs.WordRAM.Session.TightAdviceWeight
 
 /-!
@@ -166,46 +143,19 @@ open Computational.Proofs.WordRAM.Compile.CompileSim (compileRedB)
 open Computational.Proofs.WordRAM.Compile.ExprCompile (ExtCode Gen compileExpr)
 open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode SampCode concreteExtCodeC)
 open Computational.Proofs.WordRAM.Compile.InlineOps (withInlineE)
-open Computational.Proofs.WordRAM.Compile.Interface (regHp)
-open Computational.Proofs.WordRAM.Compile.LenGuard (lenGuardBlk)
-open Computational.Proofs.WordRAM.Compile.LoopBaseExt (loopBase)
-open Computational.Proofs.WordRAM.Compile.MacroWord.Nav (navCode navSteps)
-open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (iteC)
-open Computational.Proofs.WordRAM.Compile.Phase (finLoadCode pairLoadCode regC regT regX serPreCode
-  stStoreCode)
-open Computational.Proofs.WordRAM.Compile.PqQueryCodes (pqLenGuardBlk)
-open Computational.Proofs.WordRAM.Compile.Prims (storeSlot)
-open Computational.Proofs.WordRAM.Compile.QueryG (qSeg1 regD regQ)
-open Computational.Proofs.WordRAM.Compile.QueryGN (codeQueryN qSeg3N)
+open Computational.Proofs.WordRAM.Compile.PqMFTightReloc (NoQHM countHalt countMacro countQuery isQHM)
 open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn reSampC reSampR)
-open Computational.Proofs.WordRAM.Compile.Templates.Scalar (copyFin)
 open Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic (atomicSampCodeR)
 open Computational.Proofs.WordRAM.Form1.Composition.CompPlainProg (PlainExt PlainGen QueryCountsOK
-  compilePhase_counts_le plainExt_compFullEMFInst plainExt_loopBase plainGen_atomicSampCodeR
-  plainGen_compileExpr)
+  compilePhase_counts_le plainExt_compFullEMFInst plainExt_loopBase plainGen_atomicSampCodeR)
 open Computational.Proofs.WordRAM.Form1.Composition.CompRelocWeight (PlainProg isHaltInstr
-  isMacroInstr isPlainInstr isQueryInstr plainProg_append plainProg_cons plainProg_counts_zero
-  plainProg_nil progHaltCount progHaltCount_append progMacroCount progMacroCount_append
-  progQueryCount progQueryCount_append)
+  isMacroInstr isPlainInstr isQueryInstr plainProg_nil progHaltCount progMacroCount progQueryCount)
 open Computational.Proofs.WordRAM.Form1.Composition.CompTightCompilerBounds (compQW)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedCompPureKit (compFullEMFInst)
 open Computational.Proofs.WordRAM.Form1.Composition.PureifyOps (compBaseMFTbl compFullEMF
   compFullTbl)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.Desc (compQueries)
 open Computational.Proofs.WordRAM.Link.TransducerLink2 (advHaltSitesAux advQuerySitesAux)
-open Computational.Proofs.WordRAM.Native.Code (cpFrame loopC rdBase)
-open Computational.Proofs.WordRAM.Native.Des (LayW TagW ndes ntag)
-open Computational.Proofs.WordRAM.Native.DesComb (ndesOpt ndesOptCode ndesProd ndesSum ndesSumCode)
-open Computational.Proofs.WordRAM.Native.DesFOKN (nwCode)
-open Computational.Proofs.WordRAM.Native.DesI (NDesI ndesBase)
-open Computational.Proofs.WordRAM.Native.DesList (ndesList ndesListCode)
-open Computational.Proofs.WordRAM.Native.DesTag (ndesTag ndesTagCode ntagCons ntagConsCode)
-open Computational.Proofs.WordRAM.Native.Layout (Frame Lay TagLay)
-open Computational.Proofs.WordRAM.Native.SerI (NSerI nserBase nserBool nserNat nserOpt nserPrefixed
-  nserProd nserSum nserUnit nwSerCode wrConstSeq)
-open Computational.Proofs.WordRAM.Native.SessLayPt (sLayPtDesCode)
-open Computational.Proofs.WordRAM.Native.SessQuerySer (ckaChalSer curveOpDomSer fig8SmChalSer
-  fig8SmDFChalSer flatSer fsaeadHeaderChalSer grpOpDomSer prefixedFlatSer prngChalSer ptDecDomSer
-  ptEncDomSer samplePtDomSer sessDomSer spqrFlatOpDomSer symOpDomSer)
 open Computational.Proofs.WordRAM.Session.DynIdBase (PureOpLift dynExtOps elimDynComp elimDynExpr
   elimDynRed liftStaticC liftStaticE pureOpLiftFig8)
 open Computational.Proofs.WordRAM.Session.DynIdsCompile (dynFig8SingleRed dynPureAuxBind
@@ -221,33 +171,24 @@ open Computational.Proofs.WordRAM.Session.DynIdsFsSim (aeadKDecExprExt aeadKEncE
   slotTrStepExt swOpMacroExt)
 open Computational.Proofs.WordRAM.Session.DynIdsTransducers (compileDynFig8Red compileDynOuterDFRed
   dynFig8SmCodecCode dynFig8SmDFCodecCode mkDynFig8RedParams mkDynOuterDFRedParams)
-open Computational.Proofs.WordRAM.Session.Fig8ChallCodecs (codeQueryNPost f8ChalQC_at fsChalQC_at
-  ndesListCap ndesNatCap ndesOptCap ndesProdCap ndesSumCap sLayPtCap sLayPtDesCodeCap)
 open Computational.Proofs.WordRAM.Session.Fig8Compile (compileFig8Adv compileRedB_reSampR
   compileSessAdv dropSamplePtC fig8ToSessOps inlOpsC inlOpsE isSamplePt liftSessBaseRed ptStbl
   reSampEC sessBaseIface sessReSampFn withAtomicSmp)
-open Computational.Proofs.WordRAM.Session.Fig8ExtCode (fig8PureExtCode mkNativeChalQueryCode
-  mkSessPrimTagCode mkSessQueryCodeOfChal mkSessRedParams reSampEC_sessBaseExtCodeC_eq reSampQC
-  sessBaseExtCodeC sessPureExtCode)
-open Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs (assoc5Code assoc6Code assocSumCode
-  fig8SmDFQDesCode fig8SmQDesCode fig8SmRSerCode fig8SmRTSer fig8SmSer fig8StSer fig8StTailSer
-  nwTSer4Code optRecvSer phaseDesAssoc5Code phaseDesAssoc6Code phaseDesCode tser4Opt tser4Prod
-  tser4TblPrefixRest tser4UntaggedSum)
+open Computational.Proofs.WordRAM.Session.Fig8ExtCode (mkSessRedParams
+  reSampEC_sessBaseExtCodeC_eq reSampQC sessBaseExtCodeC sessPureExtCode)
 open Computational.Proofs.WordRAM.Session.Fig8RedParamsInst (ckaQC fig8QC fsQC prngQC)
-open Computational.Proofs.WordRAM.Session.Fig8TightCodecs (f8ChalQC_tight fsChalQC_tight
-  mkSessQueryCodeOfChal_cap)
 open Computational.Proofs.WordRAM.Session.FsExtCode (ExtCode.sumInl fsEMF0)
-open Computational.Proofs.WordRAM.Session.OuterDFChalAt (dfChalQC_at)
 open Computational.Proofs.WordRAM.Session.OuterDFNativeKitPhase (nativeRC_reSampR)
-open Computational.Proofs.WordRAM.Session.SessOpAnsCap (ckaSessQueryCode_opCap dfChalQC_tight
-  dfSessQueryCode_opCap f8ChalQC_tight35 f8SessQueryCode_opCap fsSessQueryCode_opCap
+open Computational.Proofs.WordRAM.Session.SessOpAnsCap (ckaSessQueryCode_opCap
+  dfSessQueryCode_opCap f8SessQueryCode_opCap fsSessQueryCode_opCap
   mkSessQueryCodeOfChal_opCap prngSessQueryCode_opCap)
 open Computational.Proofs.WordRAM.Session.SpkExtCode (finishPCN handlePCN initPCN nativeRC)
 open Computational.Proofs.WordRAM.Session.TightAdviceCore (tightExprLen)
 open Computational.Proofs.WordRAM.Session.TightAdviceFig8Core (exprQFree qfCompLen qfExprLen)
 open Computational.Proofs.WordRAM.Session.TightAdviceFig8Macros (ckaCW ckaOpL ckaOpW ckaQOp
   ckaSampL ckaTOpL smDFQueryL smMOpL smQOp smQueryL smSampL smTOpL)
-open Computational.Proofs.WordRAM.Session.TightAdviceMacro (compQWeight macroCompLen macroExprLen)
+open Computational.Proofs.WordRAM.Session.TightAdviceMacro (compQWeight compSQWeight macroCompLen
+  macroExprLen)
 open Computational.Proofs.WordRAM.Session.TightAdviceRelocPolicy (red1HSites red1QSites)
 open Computational.Proofs.WordRAM.Session.TightAdviceRouterMacros (MultiFsSrcBounds routerQLenCap)
 open Computational.Proofs.WordRAM.Session.TightAdviceWeight (cWeight eWeight)
@@ -320,474 +261,50 @@ theorem plainExt_sessPureExtCode (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [Decidabl
 
 end PureExtPlain
 
-/-! ## §3. `PlainProg` for Native `NDesI`, `NDesCap`, `NSerI`, `TSer4`, Phase Codecs, & `nativeRC` -/
-
-section NativePlainProg
-
-private abbrev nRegs := Computational.Proofs.WordRAM.Compile.Interface.numRegs
-
-private theorem plainProg_app {r : ℕ} {p q : RAMProgram r} (hp : PlainProg p) (hq : PlainProg q) :
-    PlainProg (p ++ q) := plainProg_append.mpr ⟨hp, hq⟩
-
-private theorem plainProg_cons' {r : ℕ} {i : RAMInstr r} {p : RAMProgram r}
-    (hi : isPlainInstr i = true) (hp : PlainProg p) : PlainProg (i :: p) :=
-  plainProg_cons.mpr ⟨hi, hp⟩
-
-private theorem plainProg_flatMap {r : ℕ} {α : Type} (l : List α) (f : α → RAMProgram r)
-    (hf : ∀ x ∈ l, PlainProg (f x)) : PlainProg (l.flatMap f) := by
-  simp only [PlainProg, List.all_flatMap, List.all_eq_true] at hf ⊢
-  exact hf
-
-private theorem plainProg_iteC {cnd : RAMCond nRegs} {o : ℕ}
-    {el th : ℕ → List (RAMInstr nRegs)}
-    (hel : ∀ o', PlainProg (el o')) (hth : ∀ o', PlainProg (th o')) :
-    PlainProg (iteC cnd o el th) := by
-  unfold iteC
-  exact plainProg_cons' rfl (plainProg_app (hel _) (plainProg_cons' rfl (hth _)))
-
-private theorem plainProg_loopC {cnd : RAMCond nRegs} {o : ℕ}
-    {body : ℕ → List (RAMInstr nRegs)} (hb : ∀ o', PlainProg (body o')) :
-    PlainProg (loopC cnd o body) := by
-  unfold loopC
-  exact plainProg_cons' rfl (plainProg_app (hb _) rfl)
-
-private theorem plainProg_cpFrame (fr : Frame) (o : ℕ) : PlainProg (cpFrame fr o) := by
-  induction fr generalizing o with
-  | fixed _ => rfl
-  | listFixed _ => rfl
-  | seq _ _ ihf ihg =>
-      unfold cpFrame
-      exact plainProg_app (ihf o) (ihg _)
-
-private theorem plainProg_navCode (π : List Bool) : PlainProg (navCode π) := by
-  unfold navCode navSteps
-  refine plainProg_cons' rfl (plainProg_flatMap π _ fun b _ => ?_)
-  cases b <;> rfl
-
-private theorem plainProg_wrConstSeq (lenR : Fin nRegs) (bs : List Bool) (o : ℕ) :
-    PlainProg (wrConstSeq lenR bs o) := by
-  induction bs generalizing o with
-  | nil => rfl
-  | cons b _ ih =>
-      unfold wrConstSeq
-      exact plainProg_app (by cases b <;> rfl) (ih _)
-
-mutual
-private theorem plainProg_ndes {S : Sig} (w : ℕ) (enc : (b : S.Base) → S.den b → List Bool)
-    (hw : 0 < w) : ∀ {t : Ty S} (L : Lay t) (hL : LayW w L) (o : ℕ),
-    PlainProg ((ndes w enc hw L hL).code o)
-  | _, .unit, _, _ => rfl
-  | _, .bool, _, _ => rfl
-  | _, .nat, _, _ => rfl
-  | _, .natFix _, _, _ => rfl
-  | _, .base _ fr, _, _ => by
-      dsimp only [ndes, ndesBase, rdBase]
-      exact plainProg_app (plainProg_cons' rfl (plainProg_app (plainProg_cpFrame fr _) rfl)) rfl
-  | _, .opt L, hL, _ => by
-      dsimp only [ndes, ndesOpt, ndesOptCode]
-      exact plainProg_app rfl (plainProg_iteC
-        (fun _ => plainProg_app rfl (plainProg_app (plainProg_ndes w enc hw L hL _) rfl))
-        (fun _ => rfl))
-  | _, .sum L M, hLM, _ => by
-      dsimp only [ndes, ndesSum, ndesSumCode]
-      exact plainProg_app rfl (plainProg_iteC
-        (fun _ => plainProg_app rfl (plainProg_app (plainProg_ndes w enc hw M hLM.2 _) rfl))
-        (fun _ => plainProg_app rfl (plainProg_app (plainProg_ndes w enc hw L hLM.1 _) rfl)))
-  | _, .prod L M, hLM, _ => by
-      dsimp only [ndes, ndesProd]
-      exact plainProg_app rfl (plainProg_app (plainProg_ndes w enc hw L hLM.1 _)
-        (plainProg_app rfl (plainProg_app (plainProg_ndes w enc hw M hLM.2 _) rfl)))
-  | _, .list L, hL, _ => by
-      dsimp only [ndes, ndesList, ndesListCode]
-      exact plainProg_app rfl (plainProg_app rfl (plainProg_cons' rfl
-        (plainProg_app rfl (plainProg_app (plainProg_ndes w enc hw L hL _)
-          (plainProg_app rfl (plainProg_app rfl (plainProg_cons' rfl rfl)))))))
-  | _, .tag T, hT, _ => by
-      dsimp only [ndes, ndesTag, ndesTagCode]
-      exact plainProg_app rfl (plainProg_app rfl (plainProg_ntag w enc hw T hT.2 _))
-
-private theorem plainProg_ntag {S : Sig} (w : ℕ) (enc : (b : S.Base) → S.den b → List Bool)
-    (hw : 0 < w) : ∀ {t : Ty S} (T : TagLay t) (hT : TagW w T) (o : ℕ),
-    PlainProg ((ntag w enc hw T hT).code o)
-  | _, .one L, hL, o => plainProg_ndes w enc hw L hL o
-  | _, .cons L T, hLT, _ => by
-      dsimp only [ntag, ntagCons, ntagConsCode]
-      exact plainProg_iteC
-        (fun _ => plainProg_app rfl (plainProg_app (plainProg_ntag w enc hw T hLT.2 _) rfl))
-        (fun _ => plainProg_app rfl (plainProg_app (plainProg_ndes w enc hw L hLT.1 _) rfl))
-end
-
-private theorem plainProg_sLayPtDesCode {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
-    (hw : 0 < w) (t : Ty (atomicSig ℓ Pt)) (h : t.NoTbl) (o : ℕ) :
-    PlainProg (sLayPtDesCode w hw t h o) := by
-  dsimp only [sLayPtDesCode, nwCode]
-  exact plainProg_app rfl (plainProg_app (plainProg_ndes w _ hw _ _ _) rfl)
-
-private theorem plainProg_sLayPtCap {ℓ w capNat : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
-    (hw : 0 < w) : ∀ (t : Ty (atomicSig ℓ Pt)) (h : t.NoTbl) (o : ℕ),
-    PlainProg ((sLayPtCap (ℓ := ℓ) (Pt := Pt) w hw capNat t h).code o)
-  | .unit, _, _ => rfl
-  | .bool, _, _ => rfl
-  | .base b, h, o => by
-      dsimp only [sLayPtCap, Computational.Proofs.WordRAM.Session.Fig8ChallCodecs.NDesCap.ofNDesI]
-      exact plainProg_ndes w _ hw _ _ o
-  | .nat, _, _ => by
-      dsimp only [sLayPtCap, ndesNatCap]
-      exact plainProg_app (plainProg_app rfl rfl) rfl
-  | .prod t u, h, _ => by
-      dsimp only [sLayPtCap, ndesProdCap]
-      exact plainProg_app rfl (plainProg_app (plainProg_sLayPtCap hw t h.1 _)
-        (plainProg_app rfl (plainProg_app (plainProg_sLayPtCap hw u h.2 _) rfl)))
-  | .opt t, h, _ => by
-      dsimp only [sLayPtCap, ndesOptCap]
-      exact plainProg_app rfl (plainProg_iteC
-        (fun _ => plainProg_app rfl (plainProg_app (plainProg_sLayPtCap hw t h _) rfl))
-        (fun _ => rfl))
-  | .sum t u, h, _ => by
-      dsimp only [sLayPtCap, ndesSumCap]
-      exact plainProg_app rfl (plainProg_iteC
-        (fun _ => plainProg_app rfl (plainProg_app (plainProg_sLayPtCap hw u h.2 _) rfl))
-        (fun _ => plainProg_app rfl (plainProg_app (plainProg_sLayPtCap hw t h.1 _) rfl)))
-  | .list t, h, _ => by
-      dsimp only [sLayPtCap, ndesListCap]
-      exact plainProg_app rfl (plainProg_app rfl (plainProg_cons' rfl
-        (plainProg_app rfl (plainProg_app (plainProg_sLayPtCap hw t h _)
-          (plainProg_app rfl (plainProg_app rfl (plainProg_cons' rfl rfl)))))))
-  | .tbl _, h, _ => h.elim
-
-private theorem plainProg_sLayPtDesCodeCap {ℓ w capNat : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
-    (hw : 0 < w) (t : Ty (atomicSig ℓ Pt)) (h : t.NoTbl) (o : ℕ) :
-    PlainProg (sLayPtDesCodeCap w hw capNat t h o) := by
-  dsimp only [sLayPtDesCodeCap]
-  exact plainProg_app rfl (plainProg_app (plainProg_sLayPtCap hw t h _) rfl)
-
-private theorem plainProg_sessFlatSer {S : Sig} [ReductionDsl.SigCodec S] {w : ℕ}
-    {lenR : Fin nRegs} (h13 : 13 ≤ lenR.val) :
-    ∀ (t : Ty S) (ht : Computational.Proofs.WordRAM.Native.SessQuerySer.tyFlat t = true)
-      (π : List Bool) (o : ℕ),
-      PlainProg ((flatSer (w := w) h13 t ht π).code o)
-  | .base _, _, π, _ => plainProg_app (plainProg_navCode π) (plainProg_cons' rfl rfl)
-  | .unit, _, _, _ => rfl
-  | .bool, _, π, _ => plainProg_app (plainProg_navCode π) (plainProg_cons' rfl rfl)
-  | .nat, _, π, _ => plainProg_app (plainProg_navCode π) (plainProg_cons' rfl rfl)
-  | .opt t, ht, π, _ =>
-      plainProg_app (plainProg_navCode π) (plainProg_iteC
-        (fun _ => plainProg_app rfl (plainProg_sessFlatSer h13 t ht (π ++ [false]) _))
-        (fun _ => rfl))
-  | .prod t u, ht, π, o =>
-      plainProg_app (plainProg_sessFlatSer h13 t (Bool.and_eq_true_iff.1 ht).1 (π ++ [false]) o)
-        (plainProg_sessFlatSer h13 u (Bool.and_eq_true_iff.1 ht).2 (π ++ [true]) _)
-  | .sum t u, ht, π, _ =>
-      plainProg_app (plainProg_navCode π) (plainProg_cons' rfl (plainProg_iteC
-        (fun _ => plainProg_app rfl
-          (plainProg_sessFlatSer h13 u (Bool.and_eq_true_iff.1 ht).2 (π ++ [true]) _))
-        (fun _ => plainProg_app rfl
-          (plainProg_sessFlatSer h13 t (Bool.and_eq_true_iff.1 ht).1 (π ++ [true]) _))))
-  | .list _, ht, _, _ => Bool.noConfusion ht
-  | .tbl _, ht, _, _ => Bool.noConfusion ht
-
-private theorem plainProg_prefixedFlatSer {S : Sig} [ReductionDsl.SigCodec S] {w : ℕ}
-    {lenR : Fin nRegs} (h13 : 13 ≤ lenR.val) (pre : List Bool) (t : Ty S)
-    (ht : Computational.Proofs.WordRAM.Native.SessQuerySer.tyFlat t = true) (o : ℕ) :
-    PlainProg ((prefixedFlatSer (w := w) h13 pre t ht).code o) :=
-  plainProg_app (plainProg_wrConstSeq lenR pre o) (plainProg_sessFlatSer h13 t ht [] _)
-
-private theorem plainProg_nwSerCode {S : Sig} {w : ℕ}
-    {enc : (b : S.Base) → S.den b → List Bool} {lenR : Fin nRegs} {t : Ty S}
-    (S0 : NSerI w enc lenR t []) (src : Fin nRegs) (o : ℕ)
-    (hS : ∀ o', PlainProg (S0.code o')) :
-    PlainProg (nwSerCode S0 src o) := by
-  dsimp only [nwSerCode]
-  exact plainProg_app rfl (plainProg_app (hS _) rfl)
-
-private theorem plainProg_phaseDesCode {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
-    (hw : 0 < w) (t : Ty (atomicSig ℓ Pt)) (h : t.NoTbl) (o : ℕ) :
-    PlainProg (phaseDesCode w hw t h o) := by
-  dsimp only [phaseDesCode]
-  exact plainProg_app rfl (plainProg_cons' rfl (plainProg_sLayPtDesCode hw t h _))
-
-private theorem plainProg_assocSumCode (o : ℕ) : PlainProg (assocSumCode o) := by
-  dsimp only [assocSumCode,
-    Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.assocSumInrArm,
-    Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.assocSumInlArm,
-    Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.assocSumInlInrArm]
-  exact plainProg_app rfl (plainProg_iteC (fun _ => rfl)
-    (fun _ => plainProg_app rfl (plainProg_iteC (fun _ => rfl) (fun _ => rfl))))
-
-private theorem plainProg_fig8SmQDesCode {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
-    (hw : 0 < w) (o : ℕ) : PlainProg (fig8SmQDesCode (ℓ := ℓ) (Pt := Pt) w hw o) := by
-  dsimp only [fig8SmQDesCode, phaseDesAssoc5Code, assoc5Code]
-  exact plainProg_app rfl (plainProg_app rfl
-    (plainProg_app (plainProg_sLayPtDesCode hw _ _ _)
-      (plainProg_app (plainProg_assocSumCode _)
-        (plainProg_app (plainProg_assocSumCode _) (plainProg_assocSumCode _)))))
-
-private theorem plainProg_fig8SmDFQDesCode {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
-    (hw : 0 < w) (o : ℕ) : PlainProg (fig8SmDFQDesCode (ℓ := ℓ) (Pt := Pt) w hw o) := by
-  dsimp only [fig8SmDFQDesCode, phaseDesAssoc6Code, assoc6Code]
-  exact plainProg_app rfl (plainProg_app rfl
-    (plainProg_app (plainProg_sLayPtDesCode hw _ _ _)
-      (plainProg_app (plainProg_assocSumCode _)
-        (plainProg_app (plainProg_assocSumCode _)
-          (plainProg_app (plainProg_assocSumCode _) (plainProg_assocSumCode _))))))
-
-private theorem plainProg_optRecvSer {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] (o : ℕ) :
-    PlainProg ((optRecvSer (ℓ := ℓ) (Pt := Pt) w).code o) := by
-  dsimp only [optRecvSer, Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.tserOpt,
-    Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.fsRecvStTSer,
-    Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.tserProd,
-    Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.tserList,
-    Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.flatNSer]
-  refine plainProg_app (plainProg_navCode _) (plainProg_iteC (fun _ => ?_) (fun _ => rfl))
-  refine plainProg_app rfl (plainProg_app (plainProg_sessFlatSer _ _ _ _ _)
-    (plainProg_app (plainProg_sessFlatSer _ _ _ _ _) ?_))
-  refine plainProg_app (plainProg_navCode _) (plainProg_app rfl (plainProg_app
-    (plainProg_loopC fun _ => ?_) rfl))
-  dsimp only [Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.tserListStep]
-  exact plainProg_app rfl (plainProg_app (plainProg_sessFlatSer _ _ _ _ _) rfl)
-
-private theorem plainProg_tser4TblPrefixRest {S : Sig} {w : ℕ}
-    {enc : (b : S.Base) → S.den b → List Bool} {u tA tB : Ty S}
-    (Sopt : Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.TSerI w enc regQ u [])
-    (Srest : NSerI w enc regQ (.prod tA (.prod tB .nat)) []) (π : List Bool) (o : ℕ)
-    (hOpt : ∀ o', PlainProg (Sopt.code o')) (hRest : ∀ o', PlainProg (Srest.code o')) :
-    PlainProg ((tser4TblPrefixRest Sopt Srest π).code o) := by
-  dsimp only [tser4TblPrefixRest]
-  refine plainProg_app (plainProg_navCode _) (plainProg_app rfl (plainProg_app
-    (plainProg_loopC fun _ => ?_) (plainProg_app rfl (plainProg_cons' rfl (hRest _)))))
-  dsimp only [Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.tblPrefixStep]
-  exact plainProg_app rfl (plainProg_app rfl (plainProg_app rfl (plainProg_app (hOpt _) rfl)))
-
-private theorem plainProg_tser4Prod {S : Sig} {w : ℕ}
-    {enc : (b : S.Base) → S.den b → List Bool} {lenR : Fin nRegs} {t u : Ty S} {π : List Bool}
-    {h13 : 13 ≤ lenR.val} {A : NSerI w enc lenR t (π ++ [false])}
-    {B : Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.TSer4 w enc lenR u (π ++ [true])}
-    (hA : ∀ o, PlainProg (A.code o)) (hB : ∀ o, PlainProg (B.code o)) (o : ℕ) :
-    PlainProg ((tser4Prod h13 A B).code o) :=
-  plainProg_app (hA o) (hB _)
-
-private theorem plainProg_tser4Opt {S : Sig} {w : ℕ}
-    {enc : (b : S.Base) → S.den b → List Bool} {lenR : Fin nRegs} {t : Ty S} {π : List Bool}
-    {h13 : 13 ≤ lenR.val}
-    {A : Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.TSer4 w enc lenR t (π ++ [false])}
-    (hA : ∀ o, PlainProg (A.code o)) (o : ℕ) :
-    PlainProg ((tser4Opt h13 A).code o) :=
-  plainProg_app (plainProg_navCode _) (plainProg_iteC (fun _ => plainProg_app rfl (hA _))
-    (fun _ => rfl))
-
-private theorem plainProg_tser4UntaggedSum {S : Sig} {w : ℕ}
-    {enc : (b : S.Base) → S.den b → List Bool} {lenR : Fin nRegs} {t u : Ty S} {π : List Bool}
-    {h13 : 13 ≤ lenR.val}
-    {A : Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.TSer4 w enc lenR t (π ++ [true])}
-    {B : Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.TSer4 w enc lenR u (π ++ [true])}
-    (hA : ∀ o, PlainProg (A.code o)) (hB : ∀ o, PlainProg (B.code o)) (o : ℕ) :
-    PlainProg ((tser4UntaggedSum h13 A B).code o) :=
-  plainProg_app (plainProg_navCode _) (plainProg_cons' rfl (plainProg_iteC hB hA))
-
-private theorem plainProg_flatNSer {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
-    (t : Ty (atomicSig ℓ Pt)) (h : Computational.Proofs.WordRAM.Native.SessQuerySer.tyFlat t = true)
-    (π : List Bool) (o : ℕ) :
-    PlainProg ((Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.flatNSer
-      (ℓ := ℓ) (Pt := Pt) w t h π).code o) :=
-  plainProg_sessFlatSer _ _ _ _ _
-
-private theorem plainProg_ofTSerI_ofNSerI_flat {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
-    (t : Ty (atomicSig ℓ Pt)) (h : Computational.Proofs.WordRAM.Native.SessQuerySer.tyFlat t = true)
-    (π : List Bool) (o : ℕ) :
-    PlainProg ((Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.ofTSerI
-      (Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.ofNSerI
-        (Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.flatNSer
-          (ℓ := ℓ) (Pt := Pt) w t h π))).code o) :=
-  plainProg_sessFlatSer _ _ _ _ _
-
-private theorem plainProg_fig8SmRSerCode {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] (o : ℕ) :
-    PlainProg (fig8SmRSerCode (ℓ := ℓ) (Pt := Pt) w o) := by
-  dsimp only [fig8SmRSerCode, nwTSer4Code]
-  refine plainProg_app rfl (plainProg_app rfl ?_)
-  dsimp only [fig8SmRTSer, fig8StSer, fig8StTailSer]
-  refine plainProg_tser4UntaggedSum
-    (plainProg_ofTSerI_ofNSerI_flat _ rfl _)
-    (plainProg_tser4UntaggedSum
-      (plainProg_ofTSerI_ofNSerI_flat _ rfl _)
-      (plainProg_tser4Opt (plainProg_tser4Prod
-        (plainProg_flatNSer _ rfl _)
-        (plainProg_tser4Prod
-          (plainProg_flatNSer _ rfl _)
-          (plainProg_tser4Prod
-            (plainProg_flatNSer _ rfl _)
-            (fun o' => plainProg_tser4TblPrefixRest
-              (optRecvSer (ℓ := ℓ) (Pt := Pt) w)
-              (Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.flatNSer
-                (ℓ := ℓ) (Pt := Pt) w
-                (Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs.fig8StRestT ℓ Pt)
-                rfl []) _ o'
-              (plainProg_optRecvSer (ℓ := ℓ) (Pt := Pt) (w := w))
-              (plainProg_flatNSer _ rfl _))))))) _
-
-private theorem plainProg_fig8SmSer {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
-    (t : Ty (atomicSig ℓ Pt)) (o : ℕ) :
-    PlainProg (fig8SmSer (ℓ := ℓ) (Pt := Pt) w t o) := by
-  cases t with
-  | unit => exact plainProg_nwSerCode _ regX o (plainProg_sessFlatSer _ .unit rfl [])
-  | bool => exact plainProg_nwSerCode _ regX o (plainProg_sessFlatSer _ .bool rfl [])
-  | nat | base _ | prod _ _ | sum _ _ | opt _ | list _ | tbl _ =>
-      exact plainProg_fig8SmRSerCode o
-
-private theorem plainProg_dynFig8SmCodecCode_des {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
-    (hw : 0 < w) (tD tS : ℕ) (t : Ty (atomicSig ℓ Pt)) (o : ℕ) :
-    PlainProg ((dynFig8SmCodecCode (ℓ := ℓ) (Pt := Pt) w hw tD tS).des t o) := by
-  dsimp only [dynFig8SmCodecCode]
-  split
-  · exact plainProg_phaseDesCode hw .unit trivial o
-  · exact plainProg_phaseDesCode hw .bool trivial o
-  · exact plainProg_phaseDesCode hw _ _ o
-  · exact plainProg_fig8SmQDesCode hw o
-
-private theorem plainProg_dynFig8SmDFCodecCode_des {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
-    (hw : 0 < w) (tD tS : ℕ) (t : Ty (atomicSig ℓ Pt)) (o : ℕ) :
-    PlainProg ((dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw tD tS).des t o) := by
-  dsimp only [dynFig8SmDFCodecCode]
-  split
-  · exact plainProg_phaseDesCode hw .unit trivial o
-  · exact plainProg_phaseDesCode hw .bool trivial o
-  · exact plainProg_phaseDesCode hw _ _ o
-  · exact plainProg_fig8SmDFQDesCode hw o
-
-private theorem plainProg_initPCN {S : Sig} (cc : CodecCode S) (FB HB dst room xMax lB : ℕ)
-    (Xt At : Ty S) (hD : ∀ o, PlainProg (cc.des Xt o)) (hS : ∀ o, PlainProg (cc.ser At o)) :
-    PlainProg (initPCN cc FB HB dst room xMax lB Xt At).pre ∧
-    PlainProg (initPCN cc FB HB dst room xMax lB Xt At).suf := by
-  dsimp only [initPCN]
-  exact ⟨plainProg_app rfl (plainProg_app (hD _) rfl),
-    plainProg_app rfl (plainProg_app rfl (hS _))⟩
-
-private theorem plainProg_handlePCN {S : Sig} (cc : CodecCode S) (FB dst room xMax lB : ℕ)
-    (Qt Rt : Ty S) (hD : ∀ o, PlainProg (cc.des Qt o)) (hS : ∀ o, PlainProg (cc.ser Rt o)) :
-    PlainProg (handlePCN cc FB dst room xMax lB Qt Rt).pre ∧
-    PlainProg (handlePCN cc FB dst room xMax lB Qt Rt).suf := by
-  dsimp only [handlePCN]
-  exact ⟨plainProg_app (hD _) rfl, plainProg_app rfl (plainProg_app rfl (hS _))⟩
-
-private theorem plainProg_finishPCN {S : Sig} (cc : CodecCode S) (FB dst room xMax lB : ℕ)
-    (Bt Ot : Ty S) (hD : ∀ o, PlainProg (cc.des Bt o)) (hS : ∀ o, PlainProg (cc.ser Ot o)) :
-    PlainProg (finishPCN cc FB dst room xMax lB Bt Ot).pre ∧
-    PlainProg (finishPCN cc FB dst room xMax lB Bt Ot).suf := by
-  dsimp only [finishPCN]
-  exact ⟨plainProg_app (hD _) rfl, plainProg_app rfl (plainProg_app rfl (hS _))⟩
-
-end NativePlainProg
-
-/-! ## §4. `QueryCountsOK (fun _ => 1) (fun _ => 1) (fun _ => 0)` for All Session Query Codes -/
+/-! ## §3–§4. Bridges to `TightAdviceSitesCore` & `QueryCountsOK` for All Session Query Codes -/
 
 section SessionQueryCounts
 
-private theorem counts_pqLenGuardBlk (B o : ℕ) :
-    progQueryCount (pqLenGuardBlk B o) = 0 ∧
-    progHaltCount (pqLenGuardBlk B o) = 1 ∧
-    progMacroCount (pqLenGuardBlk B o) = 0 := by
-  dsimp only [pqLenGuardBlk, lenGuardBlk]
-  exact ⟨rfl, rfl, rfl⟩
+private theorem progQueryCount_eq_countQuery {r : ℕ} :
+    ∀ p : RAMProgram r, progQueryCount p = countQuery p
+  | [] => rfl
+  | i :: tl => by
+      have ih := progQueryCount_eq_countQuery tl
+      dsimp only [progQueryCount] at ih ⊢
+      cases i <;> simp only [List.countP_cons, countQuery, isQueryInstr, Bool.false_eq_true, ↓reduceIte] <;> omega
 
-private theorem counts_codeQueryN_pqGuard {serC desC : ℕ → List (RAMInstr nRegs)} {B lS : ℕ}
-    (hS : ∀ o, PlainProg (serC o)) (hD : ∀ o, PlainProg (desC o)) (offs : List ℕ) (dst o : ℕ) :
-    progQueryCount (codeQueryN serC (pqLenGuardBlk B) desC lS 5 offs dst o) ≤ 1 ∧
-    progHaltCount (codeQueryN serC (pqLenGuardBlk B) desC lS 5 offs dst o) ≤ 1 ∧
-    progMacroCount (codeQueryN serC (pqLenGuardBlk B) desC lS 5 offs dst o) ≤ 0 := by
-  obtain ⟨s1, s2, s3⟩ := plainProg_counts_zero (hS (o + 4))
-  obtain ⟨g1, g2, g3⟩ := counts_pqLenGuardBlk B (o + 4 + lS + 1)
-  obtain ⟨d1, d2, d3⟩ := plainProg_counts_zero (hD (o + 4 + lS + 1 + 5 + 4))
-  obtain ⟨q1_1, q1_2, q1_3⟩ := plainProg_counts_zero (p := qSeg1 (offs.headD 0)) rfl
-  obtain ⟨q3_1, q3_2, q3_3⟩ := plainProg_counts_zero (p := qSeg3N) rfl
-  obtain ⟨st1, st2, st3⟩ := plainProg_counts_zero (p := storeSlot regX regD dst) rfl
-  have hqq : progQueryCount [RAMInstr.query (r := nRegs) regHp regQ regC regT] = 1 := rfl
-  have hqh : progHaltCount [RAMInstr.query (r := nRegs) regHp regQ regC regT] = 0 := rfl
-  have hqm : progMacroCount [RAMInstr.query (r := nRegs) regHp regQ regC regT] = 0 := rfl
-  simp only [codeQueryN, progQueryCount_append, progHaltCount_append, progMacroCount_append]
-  omega
+private theorem progHaltCount_eq_countHalt {r : ℕ} :
+    ∀ p : RAMProgram r, progHaltCount p = countHalt p
+  | [] => rfl
+  | i :: tl => by
+      have ih := progHaltCount_eq_countHalt tl
+      dsimp only [progHaltCount] at ih ⊢
+      cases i <;> simp only [List.countP_cons, countHalt, isHaltInstr, Bool.false_eq_true, ↓reduceIte] <;> omega
 
-private theorem counts_codeQueryNPost_pqGuard {serC desC : ℕ → List (RAMInstr nRegs)}
-    {postGen : Gen} {B lS lD : ℕ}
-    (hS : ∀ o, PlainProg (serC o)) (hD : ∀ o, PlainProg (desC o)) (hP : PlainGen postGen)
-    (offs : List ℕ) (dst o : ℕ) :
-    progQueryCount (codeQueryNPost serC (pqLenGuardBlk B) desC postGen lS 5 lD offs dst o) ≤ 1 ∧
-    progHaltCount (codeQueryNPost serC (pqLenGuardBlk B) desC postGen lS 5 lD offs dst o) ≤ 1 ∧
-    progMacroCount (codeQueryNPost serC (pqLenGuardBlk B) desC postGen lS 5 lD offs dst o) ≤ 0 := by
-  obtain ⟨c1, c2, c3⟩ := counts_codeQueryN_pqGuard (B := B) (lS := lS) hS hD offs (dst + 1) o
-  obtain ⟨p1, p2, p3⟩ := plainProg_counts_zero (hP [dst + 1] (dst + 2) (o + (lS + 5 + lD + 12)))
-  obtain ⟨f1, f2, f3⟩ := plainProg_counts_zero (p := copyFin (dst + 2) dst) rfl
-  simp only [codeQueryNPost, progQueryCount_append, progHaltCount_append, progMacroCount_append]
-  omega
+private theorem progMacroCount_eq_countMacro {r : ℕ} :
+    ∀ p : RAMProgram r, progMacroCount p = countMacro p
+  | [] => rfl
+  | i :: tl => by
+      have ih := progMacroCount_eq_countMacro tl
+      dsimp only [progMacroCount] at ih ⊢
+      cases i <;> simp only [List.countP_cons, countMacro, isMacroInstr, Bool.false_eq_true, ↓reduceIte] <;> omega
 
-private theorem counts_mkSessPrimTagCode {ℓ w cap : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
-    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (hI : WireBij W I) (hw0 : 0 < w)
-    {g : (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).Tag}
-    (S0 : NSerI w (Computational.Proofs.WordRAM.Native.PqLay.aEnc ℓ Pt) regQ
-      ((sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).dom g) [])
-    (hcod : ((sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).cod g).NoTbl)
-    (hS0 : ∀ o, PlainProg (S0.code o)) (offs : List ℕ) (dst o : ℕ) :
-    progQueryCount ((mkSessPrimTagCode hI w hw0 cap S0 hcod).1 offs dst o) ≤ 1 ∧
-    progHaltCount ((mkSessPrimTagCode hI w hw0 cap S0 hcod).1 offs dst o) ≤ 1 ∧
-    progMacroCount ((mkSessPrimTagCode hI w hw0 cap S0 hcod).1 offs dst o) ≤ 0 :=
-  counts_codeQueryN_pqGuard (fun o' => plainProg_nwSerCode S0 regX o' hS0)
-    (plainProg_sLayPtDesCode hw0 _ hcod) offs dst o
+private theorem plainProg_of_noQHM {r : ℕ} : ∀ {p : RAMProgram r}, NoQHM p → PlainProg p
+  | [], _ => rfl
+  | i :: tl, ⟨hq, hh, hm⟩ => by
+      cases i <;> simp only [countQuery, countHalt, countMacro] at hq hh hm <;>
+        (try omega) <;>
+        exact Computational.Proofs.WordRAM.Form1.Composition.CompRelocWeight.plainProg_cons.mpr
+          ⟨rfl, plainProg_of_noQHM ⟨hq, hh, hm⟩⟩
 
-private theorem queryCountsOK_mkSessQueryCodeOfChal {ℓ w cap : ℕ} {Pt : Type} [BitCodec Pt]
-    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
-    [BitCodec W.Domain] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (hI : WireBij W I) (hw0 : 0 < w)
-    (chalQC : QueryCode I) (hChal : QueryCountsOK chalQC (fun _ => 1) (fun _ => 1) (fun _ => 0)) :
-    QueryCountsOK (mkSessQueryCodeOfChal (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) hI w hw0 cap chalQC)
-      (fun _ => 1) (fun _ => 1) (fun _ => 0) := by
-  have hAll : ∀ g offs dst o,
-      progQueryCount ((mkSessQueryCodeOfChal (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) hI w hw0 cap chalQC).gQ g offs dst o) ≤ 1 ∧
-      progHaltCount ((mkSessQueryCodeOfChal (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) hI w hw0 cap chalQC).gQ g offs dst o) ≤ 1 ∧
-      progMacroCount ((mkSessQueryCodeOfChal (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) hI w hw0 cap chalQC).gQ g offs dst o) ≤ 0 := by
-    intro g offs dst o
-    rcases g with ⟨op, hop⟩ | ⟨s, hs⟩ | g₀
-    · rcases op with (((p | (⟨⟩ | o')) | o') | (⟨⟩ | o')) | o'
-      · exact nomatch hop
-      · dsimp only [mkSessQueryCodeOfChal]
-        exact counts_mkSessPrimTagCode hI hw0 _ _
-          (plainProg_prefixedFlatSer _ _ _ _) offs dst o
-      · dsimp only [mkSessQueryCodeOfChal]
-        exact counts_mkSessPrimTagCode hI hw0 _ _
-          (plainProg_prefixedFlatSer _ _ _ _) offs dst o
-      · dsimp only [mkSessQueryCodeOfChal]
-        exact counts_mkSessPrimTagCode hI hw0 _ _
-          (plainProg_prefixedFlatSer _ _ _ _) offs dst o
-      · dsimp only [mkSessQueryCodeOfChal]
-        exact counts_mkSessPrimTagCode hI hw0 _ _
-          (plainProg_prefixedFlatSer _ _ _ _) offs dst o
-      · cases o' <;> (
-          dsimp only [mkSessQueryCodeOfChal]
-          exact counts_mkSessPrimTagCode hI hw0 _ _
-            (plainProg_prefixedFlatSer _ _ _ _) offs dst o)
-      · dsimp only [mkSessQueryCodeOfChal]
-        split_ifs
-        · exact counts_mkSessPrimTagCode hI hw0 _ _
-            (plainProg_prefixedFlatSer _ _ _ _) offs dst o
-        · exact ⟨Nat.zero_le 1, Nat.zero_le 1, le_rfl⟩
-    · rcases s with _ | _ | (_ | _ | _ | _)
-      · exact nomatch hs
-      · exact nomatch hs
-      · exact nomatch hs
-      · exact nomatch hs
-      · exact nomatch hs
-      · dsimp only [mkSessQueryCodeOfChal]
-        exact counts_mkSessPrimTagCode hI hw0 _ _
-          (plainProg_prefixedFlatSer _ _ _ _) offs dst o
-    · exact ⟨hChal.q_le g₀ offs dst o, hChal.h_le g₀ offs dst o, hChal.m_le g₀ offs dst o⟩
-  exact ⟨fun g offs dst o => (hAll g offs dst o).1,
-    fun g offs dst o => (hAll g offs dst o).2.1,
-    fun g offs dst o => (hAll g offs dst o).2.2⟩
+private theorem queryCountsOK_of_qhLe {S : Sig} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
+    {L_min : ℕ} {qc : QueryCode I} (h : TightAdviceSitesCore.QueryCodeQHLe L_min qc) :
+    QueryCountsOK qc (fun _ => 1) (fun _ => 1) (fun _ => 0) :=
+  ⟨fun g offs dst o => by rw [progQueryCount_eq_countQuery]; exact (h g offs dst o).1,
+   fun g offs dst o => by
+      rw [progHaltCount_eq_countHalt]
+      exact (h g offs dst o).2.1.trans (h g offs dst o).1,
+   fun g offs dst o => by rw [progMacroCount_eq_countMacro, (h g offs dst o).2.2.1]⟩
 
 theorem queryCountsOK_reSampQC {S : Sig} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     (f : SampFn I) (qc : QueryCode I) (qQ qH qM : I.Tag → ℕ)
@@ -804,96 +321,55 @@ theorem queryCountsOK_mkSessQueryCodeOfChal_opCap {ℓ w : ℕ} {Pt : Type} [Bit
     (hChal : QueryCountsOK chalQC (fun _ => 1) (fun _ => 1) (fun _ => 0)) :
     QueryCountsOK (mkSessQueryCodeOfChal_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt)
         (encT := encT) (decT := decT) (lam := lam) hI w hw0 capOp chalQC)
-      (fun _ => 1) (fun _ => 1) (fun _ => 0) :=
-  ⟨fun g offs dst o => by
-      dsimp only [mkSessQueryCodeOfChal_opCap, mkSessQueryCodeOfChal_cap]
-      exact (queryCountsOK_mkSessQueryCodeOfChal (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hI hw0 chalQC hChal).q_le g offs dst o,
-   fun g offs dst o => by
-      dsimp only [mkSessQueryCodeOfChal_opCap, mkSessQueryCodeOfChal_cap]
-      exact (queryCountsOK_mkSessQueryCodeOfChal (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hI hw0 chalQC hChal).h_le g offs dst o,
-   fun g offs dst o => by
-      dsimp only [mkSessQueryCodeOfChal_opCap, mkSessQueryCodeOfChal_cap]
-      exact (queryCountsOK_mkSessQueryCodeOfChal (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hI hw0 chalQC hChal).m_le g offs dst o⟩
-
-private theorem queryCountsOK_mkNativeChalQueryCode {ℓ w cap : ℕ} {Pt : Type} [BitCodec Pt]
-    [Zero Pt] {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain]
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (hI : WireBij W I)
-    (hadm : ∀ g₀ : I.Tag, Computational.Proofs.WordRAM.Native.SessLay.adm ℓ Pt (I.cod g₀) = true)
-    (hw0 : 0 < w)
-    (chalSer : (g₀ : I.Tag) → NSerI w (Computational.Proofs.WordRAM.Native.PqLay.aEnc ℓ Pt)
-      regQ (I.dom g₀) [])
-    (hSer : ∀ g₀ o, PlainProg ((chalSer g₀).code o)) :
-    QueryCountsOK (mkNativeChalQueryCode hI hadm w hw0 cap chalSer)
-      (fun _ => 1) (fun _ => 1) (fun _ => 0) :=
-  ⟨fun g₀ offs dst o => (counts_codeQueryN_pqGuard (fun o' => plainProg_nwSerCode _ regX o' (hSer g₀))
-      (plainProg_sLayPtDesCode hw0 _ _) offs dst o).1,
-   fun g₀ offs dst o => (counts_codeQueryN_pqGuard (fun o' => plainProg_nwSerCode _ regX o' (hSer g₀))
-      (plainProg_sLayPtDesCode hw0 _ _) offs dst o).2.1,
-   fun g₀ offs dst o => (counts_codeQueryN_pqGuard (fun o' => plainProg_nwSerCode _ regX o' (hSer g₀))
-      (plainProg_sLayPtDesCode hw0 _ _) offs dst o).2.2⟩
-
-private theorem queryCountsOK_fsChalQC_tight {ℓ w capNat : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
-    [SampleableType Pt] (hw0 : 0 < w) (capTag : ReductionDsl.FSAEADTag → ℕ) :
-    QueryCountsOK (fsChalQC_tight (ℓ := ℓ) (Pt := Pt) w hw0 capTag capNat)
-      (fun _ => 1) (fun _ => 1) (fun _ => 0) :=
-  ⟨fun _ offs dst o => (counts_codeQueryN_pqGuard
-      (fun o' => plainProg_nwSerCode _ regX o' (plainProg_prefixedFlatSer _ _ _ _))
-      (plainProg_sLayPtDesCodeCap hw0 _ _) offs dst o).1,
-   fun _ offs dst o => (counts_codeQueryN_pqGuard
-      (fun o' => plainProg_nwSerCode _ regX o' (plainProg_prefixedFlatSer _ _ _ _))
-      (plainProg_sLayPtDesCodeCap hw0 _ _) offs dst o).2.1,
-   fun _ offs dst o => (counts_codeQueryN_pqGuard
-      (fun o' => plainProg_nwSerCode _ regX o' (plainProg_prefixedFlatSer _ _ _ _))
-      (plainProg_sLayPtDesCodeCap hw0 _ _) offs dst o).2.2⟩
-
-private theorem queryCountsOK_f8ChalQC_tight35 {ℓ w capNat : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
-    [SampleableType Pt] (hw0 : 0 < w) (capTag : SMTag → ℕ) :
-    QueryCountsOK (f8ChalQC_tight35 (ℓ := ℓ) (Pt := Pt) w hw0 capTag capNat)
       (fun _ => 1) (fun _ => 1) (fun _ => 0) := by
-  have hAll : ∀ g₀ offs dst o,
-      progQueryCount ((f8ChalQC_tight35 (ℓ := ℓ) (Pt := Pt) w hw0 capTag capNat).gQ g₀ offs dst o) ≤ 1 ∧
-      progHaltCount ((f8ChalQC_tight35 (ℓ := ℓ) (Pt := Pt) w hw0 capTag capNat).gQ g₀ offs dst o) ≤ 1 ∧
-      progMacroCount ((f8ChalQC_tight35 (ℓ := ℓ) (Pt := Pt) w hw0 capTag capNat).gQ g₀ offs dst o) ≤ 0 := by
-    intro g₀ offs dst o
-    cases g₀ with
-    | tr | ch | dl | ij =>
-        exact counts_codeQueryN_pqGuard
-          (fun o' => plainProg_nwSerCode _ regX o' (plainProg_prefixedFlatSer _ _ _ _))
-          (plainProg_sLayPtDesCodeCap hw0 _ _) offs dst o
-    | cr =>
-        exact counts_codeQueryNPost_pqGuard
-          (fun o' => plainProg_nwSerCode _ regX o' (plainProg_prefixedFlatSer _ _ _ _))
-          (plainProg_sLayPtDesCodeCap hw0 _ _)
-          (plainGen_compileExpr w _ (plainExt_loopBase _) _) offs dst o
-  exact ⟨fun g₀ offs dst o => (hAll g₀ offs dst o).1,
-    fun g₀ offs dst o => (hAll g₀ offs dst o).2.1,
-    fun g₀ offs dst o => (hAll g₀ offs dst o).2.2⟩
-
-private theorem queryCountsOK_dfChalQC_tight {ℓ w capNat : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
-    [SampleableType Pt] (hw0 : 0 < w) (capTag : SMTagDF → ℕ) :
-    QueryCountsOK (dfChalQC_tight (ℓ := ℓ) (Pt := Pt) w hw0 capTag capNat)
-      (fun _ => 1) (fun _ => 1) (fun _ => 0) := by
-  have hAll : ∀ g₀ offs dst o,
-      progQueryCount ((dfChalQC_tight (ℓ := ℓ) (Pt := Pt) w hw0 capTag capNat).gQ g₀ offs dst o) ≤ 1 ∧
-      progHaltCount ((dfChalQC_tight (ℓ := ℓ) (Pt := Pt) w hw0 capTag capNat).gQ g₀ offs dst o) ≤ 1 ∧
-      progMacroCount ((dfChalQC_tight (ℓ := ℓ) (Pt := Pt) w hw0 capTag capNat).gQ g₀ offs dst o) ≤ 0 := by
-    intro g₀ offs dst o
-    cases g₀ with
-    | tr | ch | dl | ij | df =>
-        exact counts_codeQueryN_pqGuard
-          (fun o' => plainProg_nwSerCode _ regX o' (plainProg_prefixedFlatSer _ _ _ _))
-          (plainProg_sLayPtDesCodeCap hw0 _ _) offs dst o
-    | cr =>
-        exact counts_codeQueryNPost_pqGuard
-          (fun o' => plainProg_nwSerCode _ regX o' (plainProg_prefixedFlatSer _ _ _ _))
-          (plainProg_sLayPtDesCodeCap hw0 _ _)
-          (plainGen_compileExpr w _ (plainExt_loopBase _) _) offs dst o
-  exact ⟨fun g₀ offs dst o => (hAll g₀ offs dst o).1,
-    fun g₀ offs dst o => (hAll g₀ offs dst o).2.1,
-    fun g₀ offs dst o => (hAll g₀ offs dst o).2.2⟩
+  let nilChal : QueryCode I := ⟨fun _ _ _ _ => [], fun _ => 0, fun _ => 0, fun _ _ => 0⟩
+  have hNil : QueryCountsOK (mkSessQueryCodeOfChal_opCap (C := C) (K := K) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hI w hw0 capOp nilChal)
+      (fun _ => 1) (fun _ => 1) (fun _ => 0) :=
+    queryCountsOK_of_qhLe (TightAdviceSitesCore.mkSessQueryCodeOfChal_opCap_qhLe (L_min := 0)
+      hI hw0 capOp (Nat.zero_le _) (fun _ _ _ _ => ⟨Nat.zero_le _, le_rfl, rfl, Nat.zero_le _⟩))
+  have hEq : ∀ (g : (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).Tag) offs dst o,
+      (∀ g₀, g ≠ .inr (.inr g₀)) →
+      (mkSessQueryCodeOfChal_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (decT := decT) (lam := lam) hI w hw0 capOp chalQC).gQ g offs dst o =
+      (mkSessQueryCodeOfChal_opCap (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (decT := decT) (lam := lam) hI w hw0 capOp nilChal).gQ g offs dst o := by
+    intro g offs dst o hne
+    rcases g with ⟨((((p | (⟨⟩ | oSym)) | oGrp) | (⟨⟩ | oCur)) | oSpqr), h⟩ |
+      (⟨_ | _ | (_ | _ | _ | _), h⟩ | g₀)
+    · exact nomatch h
+    · rfl
+    · rfl
+    · rfl
+    · rfl
+    · cases oCur <;> rfl
+    · rfl
+    · exact nomatch h
+    · exact nomatch h
+    · exact nomatch h
+    · exact nomatch h
+    · exact nomatch h
+    · rfl
+    · exact absurd rfl (hne g₀)
+  refine ⟨fun g offs dst o => ?_, fun g offs dst o => ?_, fun g offs dst o => ?_⟩
+  · cases g with
+    | inr g' =>
+        cases g' with
+        | inr g₀ => exact hChal.q_le g₀ offs dst o
+        | inl s => rw [hEq (.inr (.inl s)) offs dst o (fun _ h => nomatch h)]; exact hNil.q_le _ offs dst o
+    | inl op => rw [hEq (.inl op) offs dst o (fun _ h => nomatch h)]; exact hNil.q_le _ offs dst o
+  · cases g with
+    | inr g' =>
+        cases g' with
+        | inr g₀ => exact hChal.h_le g₀ offs dst o
+        | inl s => rw [hEq (.inr (.inl s)) offs dst o (fun _ h => nomatch h)]; exact hNil.h_le _ offs dst o
+    | inl op => rw [hEq (.inl op) offs dst o (fun _ h => nomatch h)]; exact hNil.h_le _ offs dst o
+  · cases g with
+    | inr g' =>
+        cases g' with
+        | inr g₀ => exact hChal.m_le g₀ offs dst o
+        | inl s => rw [hEq (.inr (.inl s)) offs dst o (fun _ h => nomatch h)]; exact hNil.m_le _ offs dst o
+    | inl op => rw [hEq (.inl op) offs dst o (fun _ h => nomatch h)]; exact hNil.m_le _ offs dst o
 
 theorem queryCountsOK_f8SessQueryCode_opCap {ℓ w capNat : ℕ} {Pt : Type} [BitCodec Pt]
     [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem}
@@ -903,7 +379,7 @@ theorem queryCountsOK_f8SessQueryCode_opCap {ℓ w capNat : ℕ} {Pt : Type} [Bi
     QueryCountsOK (f8SessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
         (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) w hw0 capOp capTag capNat)
       (fun _ => 1) (fun _ => 1) (fun _ => 0) :=
-  queryCountsOK_mkSessQueryCodeOfChal_opCap _ hw0 capOp _ (queryCountsOK_f8ChalQC_tight35 hw0 capTag)
+  queryCountsOK_of_qhLe (TightAdviceSitesCore.f8SessQueryCode_opCap_qhLe hw0 capOp capTag capNat)
 
 theorem queryCountsOK_dfSessQueryCode_opCap {ℓ w capNat : ℕ} {Pt : Type} [BitCodec Pt]
     [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem}
@@ -913,7 +389,7 @@ theorem queryCountsOK_dfSessQueryCode_opCap {ℓ w capNat : ℕ} {Pt : Type} [Bi
     QueryCountsOK (dfSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
         (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) w hw0 capOp capTag capNat)
       (fun _ => 1) (fun _ => 1) (fun _ => 0) :=
-  queryCountsOK_mkSessQueryCodeOfChal_opCap _ hw0 capOp _ (queryCountsOK_dfChalQC_tight hw0 capTag)
+  queryCountsOK_of_qhLe (TightAdviceSitesCore.dfSessQueryCode_opCap_qhLe hw0 capOp capTag capNat)
 
 theorem queryCountsOK_ckaSessQueryCode_opCap {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem}
@@ -922,13 +398,8 @@ theorem queryCountsOK_ckaSessQueryCode_opCap {ℓ w : ℕ} {Pt : Type} [BitCodec
     (hw0 : 0 < w) (capOp : SessOp → ℕ) (capChal : ℕ) :
     QueryCountsOK (ckaSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
         (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) w hw0 capOp capChal)
-      (fun _ => 1) (fun _ => 1) (fun _ => 0) := by
-  have hBase := queryCountsOK_mkNativeChalQueryCode (cap := capChal)
-    (Computational.Proofs.WordRAM.Session.Fig8WireBij.ckaWireBij ℓ Pt)
-    Computational.Proofs.WordRAM.Native.SessAnsBridge.ckaCod_adm hw0
-    (ckaChalSer (ℓ := ℓ) (Pt := Pt) w Computational.Proofs.WordRAM.Native.SessQuerySer.regQ_ge13 [true])
-    (fun _ => plainProg_prefixedFlatSer _ _ _ _)
-  exact queryCountsOK_mkSessQueryCodeOfChal_opCap _ hw0 capOp _ ⟨hBase.q_le, hBase.h_le, hBase.m_le⟩
+      (fun _ => 1) (fun _ => 1) (fun _ => 0) :=
+  queryCountsOK_of_qhLe (TightAdviceSitesCore.ckaSessQueryCode_opCap_qhLe hw0 capOp capChal)
 
 theorem queryCountsOK_prngSessQueryCode_opCap {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
     [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
@@ -936,13 +407,8 @@ theorem queryCountsOK_prngSessQueryCode_opCap {ℓ w : ℕ} {Pt : Type} [BitCode
     (hw0 : 0 < w) (capOp : SessOp → ℕ) (capChal : ℕ) :
     QueryCountsOK (prngSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
         (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) w hw0 capOp capChal)
-      (fun _ => 1) (fun _ => 1) (fun _ => 0) := by
-  have hBase := queryCountsOK_mkNativeChalQueryCode (cap := capChal)
-    (Computational.Proofs.WordRAM.Session.Fig8WireBij.prngWireBij ℓ Pt)
-    Computational.Proofs.WordRAM.Native.SessAnsBridge.prngCod_adm hw0
-    (prngChalSer (ℓ := ℓ) (Pt := Pt) w Computational.Proofs.WordRAM.Native.SessQuerySer.regQ_ge13 [true])
-    (fun _ => plainProg_prefixedFlatSer _ _ _ _)
-  exact queryCountsOK_mkSessQueryCodeOfChal_opCap _ hw0 capOp _ ⟨hBase.q_le, hBase.h_le, hBase.m_le⟩
+      (fun _ => 1) (fun _ => 1) (fun _ => 0) :=
+  queryCountsOK_of_qhLe (TightAdviceSitesCore.prngSessQueryCode_opCap_qhLe hw0 capOp capChal)
 
 theorem queryCountsOK_fsSessQueryCode_opCap {ℓ w capNat : ℕ} {Pt : Type} [BitCodec Pt]
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {C : Crypto} {K : MlKem}
@@ -952,7 +418,7 @@ theorem queryCountsOK_fsSessQueryCode_opCap {ℓ w capNat : ℕ} {Pt : Type} [Bi
     QueryCountsOK (fsSessQueryCode_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
         (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) w hw0 capOp capTag capNat)
       (fun _ => 1) (fun _ => 1) (fun _ => 0) :=
-  queryCountsOK_mkSessQueryCodeOfChal_opCap _ hw0 capOp _ (queryCountsOK_fsChalQC_tight hw0 capTag)
+  queryCountsOK_of_qhLe (TightAdviceSitesCore.fsSessQueryCode_opCap_qhLe hw0 capOp capTag capNat)
 
 end SessionQueryCounts
 
@@ -1034,269 +500,49 @@ section AstQCount
     compQCount fig8OpIsQ atomicSampIsQ (fun _ => 1) R₀.handle +
     compQCount fig8OpIsQ atomicSampIsQ (fun _ => 1) R₀.finish
 
+private theorem exprQCount_eq_exprOpW {S : Sig} {O : Ops S} (opQ : O.Op → ℕ) :
+    ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t), exprQCount opQ e = exprOpW opQ e := by
+  intro _ _ e; induction e <;> simp only [exprQCount, exprOpW, *]
+
+private theorem compQCount_eq_add {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} (opQ : O.Op → ℕ) (sQ : I.smp.Samp → ℕ) (qQ : I.Tag → ℕ) :
+    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
+      compQCount opQ sQ qQ c = compOpW opQ c + compSQWeight sQ qQ c := by
+  intro _ _ c
+  induction c <;> simp only [compQCount, compOpW, compSQWeight, exprQCount_eq_exprOpW, *] <;> omega
+
+private theorem compQW_one_eq_compQueries {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} :
+    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
+      compQW (fun _ => 1) c = compQueries c := by
+  intro _ _ c; induction c <;> simp only [compQW, compQueries, *]
+
 theorem exprQCount_mono {S : Sig} {O : Ops S} {f g : O.Op → ℕ} (h : ∀ o, f o ≤ g o) :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t), exprQCount f e ≤ exprQCount g e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => le_rfl
-  | _, _, .op o a => Nat.add_le_add (h o) (exprQCount_mono h a)
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a | _, _, .tconst a =>
-      exprQCount_mono h a
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => Nat.add_le_add (exprQCount_mono h a) (exprQCount_mono h b)
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c =>
-      Nat.add_le_add (Nat.add_le_add (exprQCount_mono h a) (exprQCount_mono h b))
-        (exprQCount_mono h c)
+    ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t), exprQCount f e ≤ exprQCount g e := by
+  intro _ _ e; rw [exprQCount_eq_exprOpW, exprQCount_eq_exprOpW]
+  exact TightAdviceCore.exprOpW_mono h e
 
 theorem compQCount_mono {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     {op₁ op₂ : O.Op → ℕ} {s₁ s₂ : I.smp.Samp → ℕ} {q₁ q₂ : I.Tag → ℕ}
     (ho : ∀ o, op₁ o ≤ op₂ o) (hs : ∀ s, s₁ s ≤ s₂ s) (hq : ∀ g, q₁ g ≤ q₂ g) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      compQCount op₁ s₁ q₁ c ≤ compQCount op₂ s₂ q₂ c
-  | _, _, .ret e => exprQCount_mono ho e
-  | _, _, .bind c k =>
-      Nat.add_le_add (compQCount_mono ho hs hq c) (compQCount_mono ho hs hq k)
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d =>
-      Nat.add_le_add (Nat.add_le_add (exprQCount_mono ho b) (compQCount_mono ho hs hq c))
-        (compQCount_mono ho hs hq d)
-  | _, _, .sample s e => Nat.add_le_add (hs s) (exprQCount_mono ho e)
-  | _, _, .query g e => Nat.add_le_add (hq g) (exprQCount_mono ho e)
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b =>
-      Nat.add_le_add (exprQCount_mono ho e) (compQCount_mono ho hs hq b)
-  | _, _, .consumeFirstM _ l p mk =>
-      Nat.add_le_add (Nat.add_le_add (exprQCount_mono ho l) (compQCount_mono ho hs hq p))
-        (exprQCount_mono ho mk)
-  | _, _, .foldM _ l z f =>
-      Nat.add_le_add (Nat.add_le_add (exprQCount_mono ho l) (exprQCount_mono ho z))
-        (compQCount_mono ho hs hq f)
+      compQCount op₁ s₁ q₁ c ≤ compQCount op₂ s₂ q₂ c := by
+  intro _ _ c; rw [compQCount_eq_add, compQCount_eq_add]
+  exact Nat.add_le_add (TightAdviceCore.compOpW_mono ho c)
+    (TightAdviceSitesCore.compSQWeight_mono hs hq c)
 
 theorem exprQCount_renameM {S : Sig} {O : Ops S} (opQ : O.Op → ℕ) :
     ∀ {Γ Δ : List (Ty S)} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {t : Ty S} (e : Expr O Γ t),
-      exprQCount opQ (e.renameM ξ) = exprQCount opQ e
-  | _, _, _, _, .var _ | _, _, _, _, .unit | _, _, _, _, .bool _ | _, _, _, _, .nat _
-  | _, _, _, _, .none | _, _, _, _, .nil => rfl
-  | _, _, ξ, _, .op _ a => by dsimp only [Expr.renameM, exprQCount]; rw [exprQCount_renameM]
-  | _, _, ξ, _, .mulK _ a | _, _, ξ, _, .divK _ a | _, _, ξ, _, .modK _ a | _, _, ξ, _, .not a
-  | _, _, ξ, _, .fst a | _, _, ξ, _, .snd a | _, _, ξ, _, .inl a | _, _, ξ, _, .inr a
-  | _, _, ξ, _, .some a | _, _, ξ, _, .len a | _, _, ξ, _, .tconst a =>
-      exprQCount_renameM opQ ξ a
-  | _, _, ξ, _, .add a b | _, _, ξ, _, .sub a b | _, _, ξ, _, .lt a b | _, _, ξ, _, .eqN a b
-  | _, _, ξ, _, .and a b | _, _, ξ, _, .pair a b | _, _, ξ, _, .cons a b | _, _, ξ, _, .take a b
-  | _, _, ξ, _, .appendL _ a b | _, _, ξ, _, .findB _ a b | _, _, ξ, _, .anyB _ a b
-  | _, _, ξ, _, .mapB _ a b | _, _, ξ, _, .tget a b | _, _, ξ, _, .letE a b => by
-      dsimp only [Expr.renameM, exprQCount]; rw [exprQCount_renameM, exprQCount_renameM]
-  | _, _, ξ, _, .ite a b c | _, _, ξ, _, .caseOpt a b c | _, _, ξ, _, .caseSum a b c
-  | _, _, ξ, _, .foldrB _ a b c | _, _, ξ, _, .tset a b c => by
-      dsimp only [Expr.renameM, exprQCount]
-      rw [exprQCount_renameM, exprQCount_renameM, exprQCount_renameM]
+      exprQCount opQ (e.renameM ξ) = exprQCount opQ e := by
+  intro _ _ ξ _ e; rw [exprQCount_eq_exprOpW, exprQCount_eq_exprOpW]
+  exact TightAdviceCore.exprOpW_renameM opQ ξ e
 
 theorem compQCount_renameM {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     (opQ : O.Op → ℕ) (sQ : I.smp.Samp → ℕ) (qQ : I.Tag → ℕ) :
     ∀ {Γ Δ : List (Ty S)} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {t : Ty S} (c : Comp O I Γ t),
-      compQCount opQ sQ qQ (c.renameM ξ) = compQCount opQ sQ qQ c
-  | _, _, ξ, _, .ret e => exprQCount_renameM opQ ξ e
-  | _, _, ξ, _, .bind c k => by
-      dsimp only [Comp.renameM, compQCount]; rw [compQCount_renameM, compQCount_renameM]
-  | _, _, ξ, _, .ite b c d | _, _, ξ, _, .caseOpt b c d | _, _, ξ, _, .caseSum b c d => by
-      dsimp only [Comp.renameM, compQCount]
-      rw [exprQCount_renameM, compQCount_renameM, compQCount_renameM]
-  | _, _, ξ, _, .sample _ e | _, _, ξ, _, .query _ e => by
-      dsimp only [Comp.renameM, compQCount]; rw [exprQCount_renameM]
-  | _, _, ξ, _, .iter _ e b | _, _, ξ, _, .findM _ e b | _, _, ξ, _, .anyM _ e b
-  | _, _, ξ, _, .mapM _ e b => by
-      dsimp only [Comp.renameM, compQCount]; rw [exprQCount_renameM, compQCount_renameM]
-  | _, _, ξ, _, .consumeFirstM _ l p mk => by
-      dsimp only [Comp.renameM, compQCount]
-      rw [exprQCount_renameM, compQCount_renameM, exprQCount_renameM]
-  | _, _, ξ, _, .foldM _ l z f => by
-      dsimp only [Comp.renameM, compQCount]
-      rw [exprQCount_renameM, exprQCount_renameM, compQCount_renameM]
-
-private theorem compQW_renameM {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
-    (qW : I.Tag → ℕ) :
-    ∀ {Γ Δ : List (Ty S)} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {t : Ty S} (c : Comp O I Γ t),
-      compQW qW (c.renameM ξ) = compQW qW c
-  | _, _, _, _, .ret _ | _, _, _, _, .sample _ _ | _, _, _, _, .query _ _ => rfl
-  | _, _, ξ, _, .bind c k | _, _, ξ, _, .ite _ c k | _, _, ξ, _, .caseOpt _ c k
-  | _, _, ξ, _, .caseSum _ c k => by
-      dsimp only [Comp.renameM, compQW]; rw [compQW_renameM, compQW_renameM]
-  | _, _, ξ, _, .iter _ _ b | _, _, ξ, _, .findM _ _ b | _, _, ξ, _, .anyM _ _ b
-  | _, _, ξ, _, .mapM _ _ b | _, _, ξ, _, .consumeFirstM _ _ b _ | _, _, ξ, _, .foldM _ _ _ b =>
-      compQW_renameM qW _ b
-
-private theorem compQW_reSampC {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
-    (f : SampFn I) (qW : I.Tag → ℕ) :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      compQW (I := Computational.Proofs.WordRAM.Compile.ReSamp.reSampI I f) qW (reSampC f c) =
-        compQW qW c
-  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => rfl
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
-      dsimp only [reSampC, compQW]; rw [compQW_reSampC, compQW_reSampC]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => compQW_reSampC f qW b
-
-private theorem compQW_dropSamplePtC {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
-    {O : Ops (atomicSig ℓ Pt)} {ι : Type} {T : OracleSpec ι} {J : Iface (atomicSig ℓ Pt) T}
-    (qW : J.Tag → ℕ) :
-    ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-      (c : Comp O (withAtomicSmp J) Γ t)
-      (h : Computational.Proofs.WordRAM.Session.Fig8Compile.noSamp isSamplePt c = true),
-      compQW (I := Computational.Proofs.WordRAM.Session.Fig8Compile.withBaseSmp J) qW
-        (dropSamplePtC c h) = compQW (I := withAtomicSmp J) qW c
-  | _, _, .ret _, _ | _, _, .query _ _, _ => rfl
-  | _, _, .sample s _, h => by
-      rcases s with _ | _ | (_ | _ | _ | _)
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · rfl
-      · exact nomatch h
-  | _, _, .bind c k, h | _, _, .ite _ c k, h | _, _, .caseOpt _ c k, h
-  | _, _, .caseSum _ c k, h => by
-      dsimp only [dropSamplePtC, compQW]
-      rw [compQW_dropSamplePtC qW c _, compQW_dropSamplePtC qW k _]
-  | _, _, .iter _ _ b, h | _, _, .findM _ _ b, h | _, _, .anyM _ _ b, h | _, _, .mapM _ _ b, h
-  | _, _, .consumeFirstM _ _ b _, h | _, _, .foldM _ _ _ b, h => compQW_dropSamplePtC qW b h
-
-private theorem compQW_liftE_le {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι}
-    {T' : OracleSpec ι'} (I : Iface S T) (E : TEmbed T T') (tbl : OpQTbl O T')
-    (stbl : SampQTbl I T') :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t),
-      compQW (fun _ => 1) (liftE I E tbl stbl e) ≤
-        exprQCount (fun o => if (tbl o).isSome then 1 else 0) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => le_rfl
-  | _, _, .op o a => by
-      dsimp only [liftE, exprQCount]
-      split_ifs with h
-      · have ih := compQW_liftE_le I E tbl stbl a
-        dsimp only [compQW]; omega
-      · dsimp only [guardQ]
-        split_ifs
-        · exact Nat.zero_le _
-        · have ih := compQW_liftE_le I E tbl stbl a
-          dsimp only [compQW]; omega
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a | _, _, .tconst a => by
-      dsimp only [liftE, guardQ, exprQCount]
-      split_ifs
-      · exact Nat.zero_le _
-      · have ih := compQW_liftE_le I E tbl stbl a
-        dsimp only [compQW]; omega
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [liftE, guardQ, exprQCount]
-      split_ifs
-      · exact Nat.zero_le _
-      · have iha := compQW_liftE_le I E tbl stbl a
-        have ihb := compQW_liftE_le I E tbl stbl b
-        dsimp only [compQW, Comp.wk1]
-        try rw [compQW_renameM]
-        omega
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c
-  | _, _, .foldrB _ a b c | _, _, .tset a b c => by
-      dsimp only [liftE, guardQ, exprQCount]
-      split_ifs
-      · exact Nat.zero_le _
-      · have iha := compQW_liftE_le I E tbl stbl a
-        have ihb := compQW_liftE_le I E tbl stbl b
-        have ihc := compQW_liftE_le I E tbl stbl c
-        dsimp only [compQW, Comp.wk1, Comp.wk2]
-        repeat rw [compQW_renameM]
-        omega
-
-private theorem compQW_liftC_le {S : Sig} {O : Ops S} {ι ι' : Type} {T : OracleSpec ι}
-    {T' : OracleSpec ι'} (I : Iface S T) (E : TEmbed T T') (tbl : OpQTbl O T')
-    (stbl : SampQTbl I T') :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      compQW (fun _ => 1) (liftC I E tbl stbl c) ≤
-        compQCount (fun o => if (tbl o).isSome then 1 else 0)
-          (fun s => if (stbl s).isSome then 1 else 0) (fun _ => 1) c
-  | _, _, .ret e => compQW_liftE_le I E tbl stbl e
-  | _, _, .bind c k =>
-      Nat.add_le_add (compQW_liftC_le I E tbl stbl c) (compQW_liftC_le I E tbl stbl k)
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      have ihb := compQW_liftE_le I E tbl stbl b
-      have ihc := compQW_liftC_le I E tbl stbl c
-      have ihd := compQW_liftC_le I E tbl stbl d
-      dsimp only [liftC, compQCount]
-      split_ifs <;> simp only [compQW, Comp.wk1, compQW_renameM] <;> omega
-  | _, _, .sample s e => by
-      have ihe := compQW_liftE_le I E tbl stbl e
-      dsimp only [compQCount]
-      change compQW (fun _ => 1) (if h : (stbl s).isSome then
-        if qFree tbl e then .query (I := withOpQ I E tbl stbl) (.inr (.inl ⟨s, h⟩)) e
-        else .bind (liftE I E tbl stbl e) (.query (I := withOpQ I E tbl stbl) (.inr (.inl ⟨s, h⟩)) (.var .zero))
-        else if qFree tbl e then .sample (I := withOpQ I E tbl stbl) s e
-        else .bind (liftE I E tbl stbl e) (.sample (I := withOpQ I E tbl stbl) s (.var .zero))) ≤ _
-      by_cases h : (stbl s).isSome <;> by_cases hq : qFree tbl e = true <;>
-        simp only [h, hq, Bool.false_eq_true, ↓reduceDIte, ↓reduceIte, compQW] <;> omega
-  | _, _, .query g e => by
-      have ihe := compQW_liftE_le I E tbl stbl e
-      dsimp only [compQCount]
-      change compQW (fun _ => 1) (if qFree tbl e then .query (I := withOpQ I E tbl stbl) (.inr (.inr g)) e
-        else .bind (liftE I E tbl stbl e) (.query (I := withOpQ I E tbl stbl) (.inr (.inr g)) (.var .zero))) ≤ _
-      split_ifs <;> (try simp only [compQW]) <;> omega
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      have ihe := compQW_liftE_le I E tbl stbl e
-      have ihb := compQW_liftC_le I E tbl stbl b
-      dsimp only [liftC, compQCount]
-      split_ifs <;> simp only [compQW, compQW_renameM] <;> omega
-  | _, _, .consumeFirstM _ l p mk => by
-      have ihl := compQW_liftE_le I E tbl stbl l
-      have ihp := compQW_liftC_le I E tbl stbl p
-      have ihmk := compQW_liftE_le I E tbl stbl mk
-      dsimp only [liftC, compQCount]
-      split_ifs <;> simp only [compQW, compQW_renameM] <;> omega
-  | _, _, .foldM _ l z f => by
-      have ihl := compQW_liftE_le I E tbl stbl l
-      have ihz := compQW_liftE_le I E tbl stbl z
-      have ihf := compQW_liftC_le I E tbl stbl f
-      dsimp only [liftC, compQCount]
-      split_ifs <;> simp only [compQW, Comp.wk1, compQW_renameM] <;> omega
-
-private theorem exprQCount_inlOpsE {S : Sig} {O₁ O₂ : Ops S} (opQ : (Ops.sum O₁ O₂).Op → ℕ) :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O₁ Γ t),
-      exprQCount opQ (inlOpsE (O₂ := O₂) e) = exprQCount (fun o => opQ (.inl o)) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op _ a => by dsimp only [inlOpsE, exprQCount]; congr 1; exact exprQCount_inlOpsE opQ a
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a | _, _, .tconst a =>
-      exprQCount_inlOpsE opQ a
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [inlOpsE, exprQCount]; rw [exprQCount_inlOpsE, exprQCount_inlOpsE]
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [inlOpsE, exprQCount]
-      rw [exprQCount_inlOpsE, exprQCount_inlOpsE, exprQCount_inlOpsE]
-
-private theorem compQCount_inlOpsC {S : Sig} {O₁ O₂ : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S T} (opQ : (Ops.sum O₁ O₂).Op → ℕ) (sQ : I.smp.Samp → ℕ) (qQ : I.Tag → ℕ) :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O₁ I Γ t),
-      compQCount opQ sQ qQ (inlOpsC (O₂ := O₂) c) =
-        compQCount (fun o => opQ (.inl o)) sQ qQ c
-  | _, _, .ret e => exprQCount_inlOpsE opQ e
-  | _, _, .bind c k => by dsimp only [inlOpsC, compQCount]; rw [compQCount_inlOpsC, compQCount_inlOpsC]
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      dsimp only [inlOpsC, compQCount]
-      rw [exprQCount_inlOpsE, compQCount_inlOpsC, compQCount_inlOpsC]
-  | _, _, .sample _ e | _, _, .query _ e => by
-      dsimp only [inlOpsC, compQCount]; rw [exprQCount_inlOpsE]
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      dsimp only [inlOpsC, compQCount]; rw [exprQCount_inlOpsE, compQCount_inlOpsC]
-  | _, _, .consumeFirstM _ l p mk => by
-      dsimp only [inlOpsC, compQCount]
-      rw [exprQCount_inlOpsE, compQCount_inlOpsC, exprQCount_inlOpsE]
-  | _, _, .foldM _ l z f => by
-      dsimp only [inlOpsC, compQCount]
-      rw [exprQCount_inlOpsE, exprQCount_inlOpsE, compQCount_inlOpsC]
+      compQCount opQ sQ qQ (c.renameM ξ) = compQCount opQ sQ qQ c := by
+  intro _ _ ξ _ c; rw [compQCount_eq_add, compQCount_eq_add,
+    TightAdviceCore.compOpW_renameM, TightAdviceSitesCore.compSQWeight_renameM]
 
 private theorem fig8ToSessOps_lift_compQW_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW} {C : Crypto} {K : MlKem}
@@ -1312,9 +558,12 @@ private theorem fig8ToSessOps_lift_compQW_le {ℓ : ℕ} {Pt : Type} [DecidableE
             (inlOpsC (O₂ := Ops.sum (ReductionDsl.atomicPtDecOps ℓ decT)
               (ReductionDsl.atomicCurveCheckOps ℓ decT encT)) c))) ≤
       compQCount fig8OpIsQ atomicSampIsQ (fun _ => 1) c := by
-  refine (compQW_liftC_le _ _ _ _ _).trans ?_
-  rw [compQCount_inlOpsC, compQCount_inlOpsC]
-  refine compQCount_mono (fun o => ?_) (fun s => ?_) (fun _ => le_rfl) c
+  rw [compQW_one_eq_compQueries, TightAdviceSitesCore.compQueries_liftC_eq,
+    TightAdviceCore.compOpW_inlOpsC, TightAdviceCore.compOpW_inlOpsC,
+    TightAdviceSitesCore.compSQWeight_inlOpsC_f8, TightAdviceSitesCore.compSQWeight_inlOpsC_f8,
+    compQCount_eq_add]
+  refine Nat.add_le_add (TightAdviceCore.compOpW_mono (fun o => ?_) c)
+    (TightAdviceSitesCore.compSQWeight_mono (fun s => ?_) (fun _ => le_rfl) c)
   · rcases o with (p | (⟨⟩ | o)) | o <;> rfl
   · rcases s with _ | _ | (_ | _ | _ | _) <;> rfl
 
@@ -1331,7 +580,7 @@ private theorem compileFig8Adv_sites_le {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] 
     (qc : QueryCode (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I))
     (hQC : QueryCountsOK qc (fun _ => 1) (fun _ => 1) (fun _ => 0))
     (cc : CodecCode (atomicSig ℓ Pt))
-    (hDes : ∀ t o, PlainProg (cc.des t o)) (hSer : ∀ t o, PlainProg (cc.ser t o))
+    (hcc : TightAdviceSitesCore.CodecCodeNoQHM cc)
     (FB HB dst xI xS xF : ℕ)
     (R₀ : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
       G Cd rIn aIn .bool .bool) :
@@ -1361,51 +610,37 @@ private theorem compileFig8Adv_sites_le {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] 
     queryCountsOK_reSampQC f qc _ _ _ hQC
   let rc := nativeRC E (concreteExtCodeC (atomicSampCodeR (ℓ := ℓ) (Pt := Pt) w hw0 rfl) (reSampQC f qc))
     (reSampR f R_base) cc FB HB dst xI xS xF
-  obtain ⟨hPI1, hPI2⟩ : PlainProg rc.init.pre ∧ PlainProg rc.init.suf := by
-    dsimp only [rc, nativeRC]; exact plainProg_initPCN cc FB HB dst _ xI _ rIn aIn (hDes rIn) (hSer aIn)
-  obtain ⟨hPH1, hPH2⟩ : PlainProg rc.step.pre ∧ PlainProg rc.step.suf := by
-    dsimp only [rc, nativeRC]; exact plainProg_handlePCN cc FB dst _ xS _ Cd.Q Cd.R (hDes Cd.Q) (hSer Cd.R)
-  obtain ⟨hPF1, hPF2⟩ : PlainProg rc.fin.pre ∧ PlainProg rc.fin.suf := by
-    dsimp only [rc, nativeRC]; exact plainProg_finishPCN cc FB dst _ xF _ .bool .bool (hDes .bool) (hSer .bool)
-  have hI := compilePhase_counts_le w E hE _ hS (reSampQC f qc) _ _ _ hQ rc.init hPI1 hPI2 (reSampR f R_base).init
-  have hH := compilePhase_counts_le w E hE _ hS (reSampQC f qc) _ _ _ hQ rc.step hPH1 hPH2 (reSampR f R_base).handle
-  have hF := compilePhase_counts_le w E hE _ hS (reSampQC f qc) _ _ _ hQ rc.fin hPF1 hPF2 (reSampR f R_base).finish
+  have hI := compilePhase_counts_le w E hE _ hS (reSampQC f qc) _ _ _ hQ rc.init
+    (plainProg_of_noQHM (TightAdviceSitesCore.noQHM_initPCN hcc _ _ _ _ _ _ _ _).1)
+    (plainProg_of_noQHM (TightAdviceSitesCore.noQHM_initPCN hcc _ _ _ _ _ _ _ _).2) (reSampR f R_base).init
+  have hH := compilePhase_counts_le w E hE _ hS (reSampQC f qc) _ _ _ hQ rc.step
+    (plainProg_of_noQHM (TightAdviceSitesCore.noQHM_handlePCN hcc _ _ _ _ _ _ _).1)
+    (plainProg_of_noQHM (TightAdviceSitesCore.noQHM_handlePCN hcc _ _ _ _ _ _ _).2) (reSampR f R_base).handle
+  have hF := compilePhase_counts_le w E hE _ hS (reSampQC f qc) _ _ _ hQ rc.fin
+    (plainProg_of_noQHM (TightAdviceSitesCore.noQHM_finishPCN hcc _ _ _ _ _ _ _).1)
+    (plainProg_of_noQHM (TightAdviceSitesCore.noQHM_finishPCN hcc _ _ _ _ _ _ _).2) (reSampR f R_base).finish
   let J := withOpQ (withAtomicSmp I) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
     (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (ptStbl ℓ Pt W I)
-  have hQI : compQW (fun _ => 1) (reSampR f R_base).init ≤
-      compQCount fig8OpIsQ atomicSampIsQ (fun _ => 1) R₀.init := by
-    dsimp only [reSampR, R_base, liftSessBaseRed, liftRed, fig8ToSessOps,
-      Computational.Proofs.WordRAM.Session.Fig8Compile.inlOpsRed]
+  have hPhase : ∀ {Γ t} (c : Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) Γ t)
+      (hno : _),
+      compQW (I := Computational.Proofs.WordRAM.Compile.ReSamp.reSampI _ f) (fun _ => 1)
+        (reSampC f (dropSamplePtC (J := J)
+          (liftC (withAtomicSmp I) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
+            (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (ptStbl ℓ Pt W I)
+            (inlOpsC (O₂ := ReductionDsl.atomicSpqrKemOps ℓ Pt C K)
+              (inlOpsC (O₂ := Ops.sum (ReductionDsl.atomicPtDecOps ℓ decT)
+                (ReductionDsl.atomicCurveCheckOps ℓ decT encT)) c))) hno)) ≤
+        compQCount fig8OpIsQ atomicSampIsQ (fun _ => 1) c := fun c hno => by
     calc compQW (I := Computational.Proofs.WordRAM.Compile.ReSamp.reSampI _ f) (fun _ => 1) _
-        = compQW (I := sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I) (fun _ => 1) _ :=
-          compQW_reSampC f (fun _ => 1) _
-      _ = compQW (I := J) (fun _ => 1) _ :=
-          compQW_dropSamplePtC (J := J) (fun _ => 1) _ _
-      _ ≤ _ := fig8ToSessOps_lift_compQW_le I R₀.init
-  have hQH : compQW (fun _ => 1) (reSampR f R_base).handle ≤
-      compQCount fig8OpIsQ atomicSampIsQ (fun _ => 1) R₀.handle := by
-    dsimp only [reSampR, R_base, liftSessBaseRed, liftRed, fig8ToSessOps,
-      Computational.Proofs.WordRAM.Session.Fig8Compile.inlOpsRed]
-    calc compQW (I := Computational.Proofs.WordRAM.Compile.ReSamp.reSampI _ f) (fun _ => 1) _
-        = compQW (I := sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I) (fun _ => 1) _ :=
-          compQW_reSampC f (fun _ => 1) _
-      _ = compQW (I := J) (fun _ => 1) _ :=
-          compQW_dropSamplePtC (J := J) (fun _ => 1) _ _
-      _ ≤ _ := fig8ToSessOps_lift_compQW_le I R₀.handle
-  have hQF : compQW (fun _ => 1) (reSampR f R_base).finish ≤
-      compQCount fig8OpIsQ atomicSampIsQ (fun _ => 1) R₀.finish := by
-    dsimp only [reSampR, R_base, liftSessBaseRed, liftRed, fig8ToSessOps,
-      Computational.Proofs.WordRAM.Session.Fig8Compile.inlOpsRed]
-    calc compQW (I := Computational.Proofs.WordRAM.Compile.ReSamp.reSampI _ f) (fun _ => 1) _
-        = compQW (I := sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I) (fun _ => 1) _ :=
-          compQW_reSampC f (fun _ => 1) _
-      _ = compQW (I := J) (fun _ => 1) _ :=
-          compQW_dropSamplePtC (J := J) (fun _ => 1) _ _
-      _ ≤ _ := fig8ToSessOps_lift_compQW_le I R₀.finish
+        = compQueries (reSampC f _) := compQW_one_eq_compQueries _
+      _ = compQueries (dropSamplePtC (J := J) _ hno) := TightAdviceSitesCore.compQueries_reSampC f _
+      _ = compQueries (I := J) _ := TightAdviceSitesCore.compQueries_dropSamplePtC_f8 (J := J) _ hno
+      _ = compQW (I := J) (fun _ => 1) _ := (compQW_one_eq_compQueries _).symm
+      _ ≤ _ := fig8ToSessOps_lift_compQW_le I c
   have hSum : compQW (fun _ => 1) (reSampR f R_base).init +
       compQW (fun _ => 1) (reSampR f R_base).handle +
       compQW (fun _ => 1) (reSampR f R_base).finish ≤ fig8RedQCount R₀ :=
-    Nat.add_le_add (Nat.add_le_add hQI hQH) hQF
+    Nat.add_le_add (Nat.add_le_add (hPhase R₀.init _) (hPhase R₀.handle _)) (hPhase R₀.finish _)
   rw [hT, hEC]
   dsimp only [red1QSites, red1HSites, compileRedB]
   change (advQuerySitesAux 0 (compilePhase w E _ rc.init (reSampR f R_base).init)).length +
@@ -1440,7 +675,7 @@ theorem compileDynFig8Red_sites_le {ℓ w n q Q : ℕ} {Pt : Type} [BitCodec Pt]
     (dynFig8SmCodecCode (ℓ := ℓ) (Pt := Pt) w hw0
       (Computational.Proofs.WordRAM.Session.Fig8SimBridge.fig8StepTD ℓ w n)
       (Computational.Proofs.WordRAM.Session.Fig8SimBridge.fig8StepTS ℓ w n q))
-    (plainProg_dynFig8SmCodecCode_des hw0 _ _) (plainProg_fig8SmSer (ℓ := ℓ) (Pt := Pt) (w := w))
+    (TightAdviceSitesCore.codecCodeNoQHM_dynFig8SmCodecCode w hw0 _ _)
     (Computational.Proofs.WordRAM.Session.DynIdsTransducers.dynFig8FB ℓ n)
     (Computational.Proofs.WordRAM.Session.DynIdsTransducers.dynFig8HB ℓ n)
     Computational.Proofs.WordRAM.Session.DynIdsTransducers.dynFig8Dst
@@ -1469,7 +704,7 @@ theorem compileDynOuterDFRed_sites_le {ℓ w n q Q : ℕ} {Pt : Type} [BitCodec 
     (dynFig8SmDFCodecCode (ℓ := ℓ) (Pt := Pt) w hw0
       (Computational.Proofs.WordRAM.Session.OuterDFSliceInst.outerDFTD ℓ n)
       (Computational.Proofs.WordRAM.Session.OuterDFSliceInst.outerDFTS ℓ n q))
-    (plainProg_dynFig8SmDFCodecCode_des hw0 _ _) (plainProg_fig8SmSer (ℓ := ℓ) (Pt := Pt) (w := w))
+    (TightAdviceSitesCore.codecCodeNoQHM_dynFig8SmDFCodecCode w hw0 _ _)
     (Computational.Proofs.WordRAM.Session.OuterDFSliceInst.outerFB ℓ n)
     (Computational.Proofs.WordRAM.Session.OuterDFSliceInst.outerHB ℓ n)
     Computational.Proofs.WordRAM.Session.OuterDFSliceInst.outerDst
@@ -1489,25 +724,10 @@ theorem exprQCount_compilePureAuxExpr {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ 
     (M : PureAuxBundle S₁ S₂ O₁ O₂ I₁ I₂ auxT) (opQ₂ : O₂.Op → ℕ) :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t),
       exprQCount opQ₂ (compilePureAuxExpr M e) =
-        exprQCount (fun o => exprQCount opQ₂ (M.opMacro o)) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op _ a => by
-      dsimp only [compilePureAuxExpr, callPureMacroAux, exprQCount]
-      rw [exprQCount_renameM, exprQCount_compilePureAuxExpr]; omega
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a | _, _, .tconst a =>
-      exprQCount_compilePureAuxExpr M opQ₂ a
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [compilePureAuxExpr, exprQCount]
-      rw [exprQCount_compilePureAuxExpr, exprQCount_compilePureAuxExpr]
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [compilePureAuxExpr, exprQCount]
-      rw [exprQCount_compilePureAuxExpr, exprQCount_compilePureAuxExpr,
-        exprQCount_compilePureAuxExpr]
+        exprQCount (fun o => exprQCount opQ₂ (M.opMacro o)) e := by
+  intro _ _ e
+  simp only [exprQCount_eq_exprOpW]
+  exact TightAdviceCore.exprOpW_compilePureAuxExpr M opQ₂ e
 
 theorem compQCount_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
@@ -1517,56 +737,23 @@ theorem compQCount_compilePureAuxComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ 
       compQCount opQ₂ sQ₂ qQ₂ (compilePureAuxComp M c) =
         compQCount (fun o => exprQCount opQ₂ (M.opMacro o))
           (fun s => compQCount opQ₂ sQ₂ qQ₂ (M.sampMacro s))
-          (fun g => compQCount opQ₂ sQ₂ qQ₂ (M.queryMacro g)) c
-  | _, _, .ret e => exprQCount_compilePureAuxExpr M opQ₂ e
-  | _, _, .bind c k => by
-      dsimp only [compilePureAuxComp, compQCount]
-      rw [compQCount_compilePureAuxComp, compQCount_compilePureAuxComp]
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      dsimp only [compilePureAuxComp, compQCount]
-      rw [exprQCount_compilePureAuxExpr, compQCount_compilePureAuxComp,
-        compQCount_compilePureAuxComp]
-  | _, _, .sample _ e => by
-      dsimp only [compilePureAuxComp, callMacroAux, compQCount]
-      rw [exprQCount_compilePureAuxExpr, compQCount_renameM]; omega
-  | _, _, .query _ e => by
-      dsimp only [compilePureAuxComp, callMacroAux, compQCount]
-      rw [exprQCount_compilePureAuxExpr, compQCount_renameM]; omega
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      dsimp only [compilePureAuxComp, compQCount]
-      rw [exprQCount_compilePureAuxExpr, compQCount_compilePureAuxComp]
-  | _, _, .consumeFirstM _ l p mk => by
-      dsimp only [compilePureAuxComp, compQCount]
-      rw [exprQCount_compilePureAuxExpr, compQCount_compilePureAuxComp,
-        exprQCount_compilePureAuxExpr]
-  | _, _, .foldM _ l z f => by
-      dsimp only [compilePureAuxComp, compQCount]
-      rw [exprQCount_compilePureAuxExpr, exprQCount_compilePureAuxExpr,
-        compQCount_compilePureAuxComp]
+          (fun g => compQCount opQ₂ sQ₂ qQ₂ (M.queryMacro g)) c := by
+  intro _ _ c
+  simp only [compQCount_eq_add, exprQCount_eq_exprOpW,
+    TightAdviceSitesCore.compOpW_compilePureAuxComp_eq,
+    TightAdviceSitesCore.compSQWeight_compilePureAuxComp_eq,
+    ← TightAdviceSitesCore.compSQWeight_add]
+  omega
 
 theorem exprQCount_compilePureExpr {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
     (M : PureMacroBundle O₁ O₂ I₁ I₂) (opQ₂ : O₂.Op → ℕ) :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t),
       exprQCount opQ₂ (compilePureExpr M e) =
-        exprQCount (fun o => exprQCount opQ₂ (M.opMacro o)) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op _ a => by
-      dsimp only [compilePureExpr, exprQCount]
-      rw [exprQCount_renameM, exprQCount_compilePureExpr]; omega
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a | _, _, .tconst a =>
-      exprQCount_compilePureExpr M opQ₂ a
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [compilePureExpr, exprQCount]
-      rw [exprQCount_compilePureExpr, exprQCount_compilePureExpr]
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [compilePureExpr, exprQCount]
-      rw [exprQCount_compilePureExpr, exprQCount_compilePureExpr, exprQCount_compilePureExpr]
+        exprQCount (fun o => exprQCount opQ₂ (M.opMacro o)) e := by
+  intro _ _ e
+  simp only [exprQCount_eq_exprOpW]
+  exact TightAdviceCore.exprOpW_compilePureExpr M opQ₂ e
 
 theorem compQCount_compilePureComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec.{0, 0} ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T}
@@ -1576,29 +763,13 @@ theorem compQCount_compilePureComp {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : O
       compQCount opQ₂ sQ₂ qQ₂ (compilePureComp M c) =
         compQCount (fun o => exprQCount opQ₂ (M.opMacro o))
           (fun s => compQCount opQ₂ sQ₂ qQ₂ (M.sampMacro s))
-          (fun g => compQCount opQ₂ sQ₂ qQ₂ (M.queryMacro g)) c
-  | _, _, .ret e => exprQCount_compilePureExpr M opQ₂ e
-  | _, _, .bind c k => by
-      dsimp only [compilePureComp, compQCount]
-      rw [compQCount_compilePureComp, compQCount_compilePureComp]
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      dsimp only [compilePureComp, compQCount]
-      rw [exprQCount_compilePureExpr, compQCount_compilePureComp, compQCount_compilePureComp]
-  | _, _, .sample _ e => by
-      dsimp only [compilePureComp, compQCount]
-      rw [exprQCount_compilePureExpr, compQCount_renameM]; omega
-  | _, _, .query _ e => by
-      dsimp only [compilePureComp, compQCount]
-      rw [exprQCount_compilePureExpr, compQCount_renameM]; omega
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      dsimp only [compilePureComp, compQCount]
-      rw [exprQCount_compilePureExpr, compQCount_compilePureComp]
-  | _, _, .consumeFirstM _ l p mk => by
-      dsimp only [compilePureComp, compQCount]
-      rw [exprQCount_compilePureExpr, compQCount_compilePureComp, exprQCount_compilePureExpr]
-  | _, _, .foldM _ l z f => by
-      dsimp only [compilePureComp, compQCount]
-      rw [exprQCount_compilePureExpr, exprQCount_compilePureExpr, compQCount_compilePureComp]
+          (fun g => compQCount opQ₂ sQ₂ qQ₂ (M.queryMacro g)) c := by
+  intro _ _ c
+  simp only [compQCount_eq_add, exprQCount_eq_exprOpW,
+    TightAdviceSitesCore.compOpW_compilePureComp_eq,
+    TightAdviceSitesCore.compSQWeight_compilePureComp_eq,
+    ← TightAdviceSitesCore.compSQWeight_add]
+  omega
 
 private theorem exprQCount_exprWk1_zero {S : Sig} {O : Ops S} (opQ : O.Op → ℕ)
     {a t : Ty S} {Γ : List (Ty S)} {e : Expr O Γ t} (h : exprQCount opQ e = 0) :
@@ -1947,38 +1118,11 @@ theorem exprQCount_elimDynExpr_fig8_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] 
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
       (e : Expr (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam)) Γ t),
       exprQCount fig8OpIsQ (elimDynExpr (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) e) ≤
-        exprQCount dynFig8OpIsQ e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => le_rfl
-  | _, _, .op o a => by
-      have ha := exprQCount_elimDynExpr_fig8_le a
-      rcases o with o₀ | o_d
-      · dsimp only [elimDynExpr, exprQCount]
-        rcases o₀ with (p | o') | o' <;> (dsimp only [fig8OpIsQ, dynFig8OpIsQ]; omega)
-      · cases o_d with
-        | idKey isB =>
-            cases isB <;>
-              simp only [elimDynExpr, exprQCount, dynFig8OpIsQ, Bool.false_eq_true, ↓reduceIte] <;>
-              omega
-        | lIds66 odd =>
-            cases odd <;>
-              (dsimp only [elimDynExpr, exprQCount, dynFig8OpIsQ]
-               simp only [Bool.false_eq_true, ↓reduceIte]
-               change exprQCount fig8OpIsQ (elimDynExpr (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) a) + 0 ≤
-                 0 + exprQCount dynFig8OpIsQ a
-               omega)
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a | _, _, .tconst a =>
-      exprQCount_elimDynExpr_fig8_le a
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b =>
-      Nat.add_le_add (exprQCount_elimDynExpr_fig8_le a) (exprQCount_elimDynExpr_fig8_le b)
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c =>
-      Nat.add_le_add
-        (Nat.add_le_add (exprQCount_elimDynExpr_fig8_le a) (exprQCount_elimDynExpr_fig8_le b))
-        (exprQCount_elimDynExpr_fig8_le c)
+        exprQCount dynFig8OpIsQ e := by
+  intro _ _ e
+  rw [exprQCount_eq_exprOpW, exprQCount_eq_exprOpW,
+    TightAdviceSitesCore.exprOpW_elimDynExpr_zero _ _ (fun _ => Nat.zero_add _) (fun _ => Nat.zero_add _)]
+  exact TightAdviceCore.exprOpW_mono (fun o => by rcases o with ((_ | _) | _) | _ <;> exact le_rfl) e
 
 theorem compQCount_elimDynComp_fig8_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {encT : Pt → PublicKey}
@@ -1987,26 +1131,13 @@ theorem compQCount_elimDynComp_fig8_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] 
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
       (c : Comp (dynExtOps (atomicFig8Ops ℓ Pt C Dh encPt encT lam)) I Γ t),
       compQCount fig8OpIsQ sQ qQ (elimDynComp (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam) c) ≤
-        compQCount dynFig8OpIsQ sQ qQ c
-  | _, _, .ret e => exprQCount_elimDynExpr_fig8_le e
-  | _, _, .bind c k =>
-      Nat.add_le_add (compQCount_elimDynComp_fig8_le sQ qQ c)
-        (compQCount_elimDynComp_fig8_le sQ qQ k)
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d =>
-      Nat.add_le_add
-        (Nat.add_le_add (exprQCount_elimDynExpr_fig8_le b) (compQCount_elimDynComp_fig8_le sQ qQ c))
-        (compQCount_elimDynComp_fig8_le sQ qQ d)
-  | _, _, .sample _ e | _, _, .query _ e => Nat.add_le_add_left (exprQCount_elimDynExpr_fig8_le e) _
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b =>
-      Nat.add_le_add (exprQCount_elimDynExpr_fig8_le e) (compQCount_elimDynComp_fig8_le sQ qQ b)
-  | _, _, .consumeFirstM _ l p mk =>
-      Nat.add_le_add
-        (Nat.add_le_add (exprQCount_elimDynExpr_fig8_le l) (compQCount_elimDynComp_fig8_le sQ qQ p))
-        (exprQCount_elimDynExpr_fig8_le mk)
-  | _, _, .foldM _ l z f =>
-      Nat.add_le_add
-        (Nat.add_le_add (exprQCount_elimDynExpr_fig8_le l) (exprQCount_elimDynExpr_fig8_le z))
-        (compQCount_elimDynComp_fig8_le sQ qQ f)
+        compQCount dynFig8OpIsQ sQ qQ c := by
+  intro _ _ c
+  rw [compQCount_eq_add, compQCount_eq_add,
+    TightAdviceSitesCore.compOpW_elimDynComp_zero _ _ (fun _ => Nat.zero_add _) (fun _ => Nat.zero_add _),
+    TightAdviceSitesCore.compSQWeight_elimDynComp_eq]
+  exact Nat.add_le_add_right
+    (TightAdviceCore.compOpW_mono (fun o => by rcases o with ((_ | _) | _) | _ <;> exact le_rfl) c) _
 
 /-! ### §6.1 Macro Query Counts (`smOpMacro`, `ckaOpMacro`, Samplers, Adapters) -/
 
@@ -2042,78 +1173,52 @@ theorem compQCount_elimDynComp_fig8_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] 
   | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
   | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => compSampCount sQ b
 
+private theorem compSampCount_eq_compSQWeight {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} (sQ : I.smp.Samp → ℕ) :
+    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
+      compSampCount sQ c = compSQWeight sQ (fun _ => 0) c := by
+  intro _ _ c; induction c <;> simp only [compSampCount, compSQWeight, *]
+
+private theorem compQWeight_eq_compSQWeight {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
+    {I : Iface S T} (qQ : I.Tag → ℕ) :
+    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
+      compQWeight qQ c = compSQWeight (fun _ => 0) qQ c := by
+  intro _ _ c; induction c <;> simp only [compQWeight, compSQWeight, *]
+
 theorem exprQCount_zero {S : Sig} {O : Ops S} :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t), exprQCount (fun _ => 0) e = 0
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op _ a => by dsimp only [exprQCount]; rw [exprQCount_zero]
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a
-  | _, _, .fst a | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a
-  | _, _, .tconst a => exprQCount_zero a
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by dsimp only [exprQCount]; rw [exprQCount_zero, exprQCount_zero]
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [exprQCount]; rw [exprQCount_zero, exprQCount_zero, exprQCount_zero]
+    ∀ {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t), exprQCount (fun _ => 0) e = 0 := by
+  intro _ _ e; rw [exprQCount_eq_exprOpW]; exact TightAdviceSitesCore.exprOpW_zero (fun _ => rfl) e
 
 theorem compQCount_split_samp {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     (opQ : O.Op → ℕ) (sQ : I.smp.Samp → ℕ) (qQ : I.Tag → ℕ) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      compQCount opQ sQ qQ c = compQCount opQ (fun _ => 0) qQ c + compSampCount sQ c
-  | _, _, .ret _ => rfl
-  | _, _, .bind c k => by
-      dsimp only [compQCount, compSampCount]
-      rw [compQCount_split_samp opQ sQ qQ c, compQCount_split_samp opQ sQ qQ k]; omega
-  | _, _, .ite _ c d | _, _, .caseOpt _ c d | _, _, .caseSum _ c d => by
-      dsimp only [compQCount, compSampCount]
-      rw [compQCount_split_samp opQ sQ qQ c, compQCount_split_samp opQ sQ qQ d]; omega
-  | _, _, .sample _ _ => by dsimp only [compQCount, compSampCount]; omega
-  | _, _, .query _ _ => by dsimp only [compQCount, compSampCount]; omega
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b => by
-      dsimp only [compQCount, compSampCount]
-      rw [compQCount_split_samp opQ sQ qQ b]; omega
-  | _, _, .consumeFirstM _ _ p _ => by
-      dsimp only [compQCount, compSampCount]
-      rw [compQCount_split_samp opQ sQ qQ p]; omega
-  | _, _, .foldM _ _ _ f => by
-      dsimp only [compQCount, compSampCount]
-      rw [compQCount_split_samp opQ sQ qQ f]; omega
+      compQCount opQ sQ qQ c = compQCount opQ (fun _ => 0) qQ c + compSampCount sQ c := by
+  intro _ _ c
+  rw [compQCount_eq_add, compQCount_eq_add, compSampCount_eq_compSQWeight, Nat.add_assoc,
+    TightAdviceSitesCore.compSQWeight_add]
+  refine congrArg (compOpW opQ c + ·) ?_
+  have h1 : (fun s => 0 + sQ s) = sQ := funext fun _ => Nat.zero_add _
+  have h2 : (fun g => qQ g + 0) = qQ := funext fun _ => Nat.add_zero _
+  rw [h1, h2]
 
 theorem compQCount_split_qWeight {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     (opQ : O.Op → ℕ) (sQ : I.smp.Samp → ℕ) (qQ : I.Tag → ℕ) :
     ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      compQCount opQ sQ qQ c = compQCount opQ sQ (fun _ => 0) c + compQWeight qQ c
-  | _, _, .ret _ => rfl
-  | _, _, .bind c k => by
-      dsimp only [compQCount, compQWeight]
-      rw [compQCount_split_qWeight opQ sQ qQ c, compQCount_split_qWeight opQ sQ qQ k]; omega
-  | _, _, .ite _ c d | _, _, .caseOpt _ c d | _, _, .caseSum _ c d => by
-      dsimp only [compQCount, compQWeight]
-      rw [compQCount_split_qWeight opQ sQ qQ c, compQCount_split_qWeight opQ sQ qQ d]; omega
-  | _, _, .sample _ _ => by dsimp only [compQCount, compQWeight]; omega
-  | _, _, .query _ _ => by dsimp only [compQCount, compQWeight]; omega
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b => by
-      dsimp only [compQCount, compQWeight]
-      rw [compQCount_split_qWeight opQ sQ qQ b]; omega
-  | _, _, .consumeFirstM _ _ p _ => by
-      dsimp only [compQCount, compQWeight]
-      rw [compQCount_split_qWeight opQ sQ qQ p]; omega
-  | _, _, .foldM _ _ _ f => by
-      dsimp only [compQCount, compQWeight]
-      rw [compQCount_split_qWeight opQ sQ qQ f]; omega
+      compQCount opQ sQ qQ c = compQCount opQ sQ (fun _ => 0) c + compQWeight qQ c := by
+  intro _ _ c
+  rw [compQCount_eq_add, compQCount_eq_add, compQWeight_eq_compSQWeight, Nat.add_assoc,
+    TightAdviceSitesCore.compSQWeight_add]
+  refine congrArg (compOpW opQ c + ·) ?_
+  have h1 : (fun s => sQ s + 0) = sQ := funext fun _ => Nat.add_zero _
+  have h2 : (fun g => 0 + qQ g) = qQ := funext fun _ => Nat.zero_add _
+  rw [h1, h2]
 
 theorem compSampCount_renameM {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     (sQ : I.smp.Samp → ℕ) :
     ∀ {Γ Δ : List (Ty S)} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {t : Ty S} (c : Comp O I Γ t),
-      compSampCount sQ (c.renameM ξ) = compSampCount sQ c
-  | _, _, _, _, .ret _ | _, _, _, _, .sample _ _ | _, _, _, _, .query _ _ => rfl
-  | _, _, ξ, _, .bind c k | _, _, ξ, _, .ite _ c k | _, _, ξ, _, .caseOpt _ c k
-  | _, _, ξ, _, .caseSum _ c k => by
-      dsimp only [Comp.renameM, compSampCount]; rw [compSampCount_renameM, compSampCount_renameM]
-  | _, _, ξ, _, .iter _ _ b | _, _, ξ, _, .findM _ _ b | _, _, ξ, _, .anyM _ _ b
-  | _, _, ξ, _, .mapM _ _ b | _, _, ξ, _, .consumeFirstM _ _ b _ | _, _, ξ, _, .foldM _ _ _ b =>
-      compSampCount_renameM sQ _ b
+      compSampCount sQ (c.renameM ξ) = compSampCount sQ c := by
+  intro _ _ ξ _ c; rw [compSampCount_eq_compSQWeight, compSampCount_eq_compSQWeight]
+  exact TightAdviceSitesCore.compSQWeight_renameM sQ (fun _ => 0) ξ c
 
 private theorem exprQCount_unitsPowExpr {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {encT : Pt → PublicKey}
@@ -2556,45 +1661,18 @@ private def fsOpIsQ {ℓ : ℕ} {Pt : Type} {C : Crypto} {encT : Pt → PublicKe
 private theorem exprQCount_liftStaticE {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
     (opQ : (dynExtOps O).Op → ℕ) :
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (e : Expr O Γ t),
-      exprQCount opQ (liftStaticE e) = exprQCount (fun o => opQ (.inl o)) e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op _ a => by dsimp only [liftStaticE, exprQCount]; congr 1; exact exprQCount_liftStaticE opQ a
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a | _, _, .tconst a =>
-      exprQCount_liftStaticE opQ a
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [liftStaticE, exprQCount]
-      rw [exprQCount_liftStaticE opQ a, exprQCount_liftStaticE opQ b]
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [liftStaticE, exprQCount]
-      rw [exprQCount_liftStaticE opQ a, exprQCount_liftStaticE opQ b, exprQCount_liftStaticE opQ c]
+      exprQCount opQ (liftStaticE e) = exprQCount (fun o => opQ (.inl o)) e := by
+  intro _ _ e; rw [exprQCount_eq_exprOpW, exprQCount_eq_exprOpW]
+  exact TightAdviceSitesCore.exprOpW_liftStaticE opQ e
 
 private theorem compQCount_liftStaticC {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
     {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
     (opQ : (dynExtOps O).Op → ℕ) (sQ : I.smp.Samp → ℕ) (qQ : I.Tag → ℕ) :
     ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (c : Comp O I Γ t),
-      compQCount opQ sQ qQ (liftStaticC c) = compQCount (fun o => opQ (.inl o)) sQ qQ c
-  | _, _, .ret e => exprQCount_liftStaticE opQ e
-  | _, _, .bind c k => by
-      dsimp only [liftStaticC, compQCount]
-      rw [compQCount_liftStaticC, compQCount_liftStaticC]
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      dsimp only [liftStaticC, compQCount]
-      rw [exprQCount_liftStaticE, compQCount_liftStaticC, compQCount_liftStaticC]
-  | _, _, .sample _ e | _, _, .query _ e => by
-      dsimp only [liftStaticC, compQCount]; rw [exprQCount_liftStaticE]
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      dsimp only [liftStaticC, compQCount]; rw [exprQCount_liftStaticE, compQCount_liftStaticC]
-  | _, _, .consumeFirstM _ l p mk => by
-      dsimp only [liftStaticC, compQCount]
-      rw [exprQCount_liftStaticE, compQCount_liftStaticC, exprQCount_liftStaticE]
-  | _, _, .foldM _ l z f => by
-      dsimp only [liftStaticC, compQCount]
-      rw [exprQCount_liftStaticE, exprQCount_liftStaticE, compQCount_liftStaticC]
+      compQCount opQ sQ qQ (liftStaticC c) = compQCount (fun o => opQ (.inl o)) sQ qQ c := by
+  intro _ _ c
+  rw [compQCount_eq_add, compQCount_eq_add, TightAdviceSitesCore.compOpW_liftStaticC,
+    TightAdviceSitesCore.compSQWeight_liftStaticC]
 
 private theorem exprQCount_liftFsExprExt {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {encT : Pt → PublicKey}
@@ -3815,99 +2893,80 @@ private theorem compQCount_routerQueryMacroExt_le {ℓ : ℕ} {Pt : Type} [Decid
   let N := Computational.Proofs.E2E.SessionAuthBridge.authHopCutoff
     CryptoGames.LibsignalSession.maxForwardJumps qR la
   let qSim := 2 * qR + 4
+  have hStage : ∀ (nf : Bool) (jN : ℕ),
+      compQCount dynFig8OpIsQ atomicSampIsQ (fun _ => 1)
+          (runLazyPubSessExt ℓ Pt C Dh encPt encT lam
+            (initRealSessCompExt ℓ Pt C Dh encPt encT lam)
+            (realTrStepExt ℓ Pt C Dh encPt encT lam jN jN)
+            (realChStepExt ℓ Pt C Dh encPt encT lam jN jN)
+            (realCsStepExt ℓ Pt C Dh encPt encT lam qSim la)
+            (liftStaticC (realCrStep ℓ Pt C Dh encPt encT lam))
+            (realDlStepExt ℓ Pt C Dh encPt encT lam qSim jN jN la)
+            (realIjStepExt ℓ Pt C Dh encPt encT lam qSim jN jN la)
+            (Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag g)) +
+        compQCount dynFig8OpIsQ atomicSampIsQ (fun _ => 1)
+          (runLazyPubSessExt ℓ Pt C Dh encPt encT lam
+            (initSlotSessCompExt ℓ Pt C Dh encPt encT lam)
+            (slotTrStepExt ℓ Pt C Dh encPt encT lam nf qSim N)
+            (slotChStepExt ℓ Pt C Dh encPt encT lam nf qSim N)
+            (slotCsStepExt ℓ Pt C Dh encPt encT lam qSim la)
+            (liftStaticC (slotCrStep ℓ Pt C Dh encPt encT lam))
+            (slotDlStepExt ℓ Pt C Dh encPt encT lam nf qSim N la)
+            (slotIjStepExt ℓ Pt C Dh encPt encT lam nf qSim N la)
+            (Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag g)) + 1 ≤
+        routerQCap g := by
+    intro nf jN
+    have hR := compQCount_runLazyPubSessExt_le
+      (initRealSessCompExt ℓ Pt C Dh encPt encT lam)
+      (realTrStepExt ℓ Pt C Dh encPt encT lam jN jN)
+      (realChStepExt ℓ Pt C Dh encPt encT lam jN jN)
+      (realCsStepExt ℓ Pt C Dh encPt encT lam qSim la)
+      (liftStaticC (realCrStep ℓ Pt C Dh encPt encT lam))
+      (realDlStepExt ℓ Pt C Dh encPt encT lam qSim jN jN la)
+      (realIjStepExt ℓ Pt C Dh encPt encT lam qSim jN jN la)
+      hInitR (Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag g)
+    have hS := compQCount_runLazyPubSessExt_le
+      (initSlotSessCompExt ℓ Pt C Dh encPt encT lam)
+      (slotTrStepExt ℓ Pt C Dh encPt encT lam nf qSim N)
+      (slotChStepExt ℓ Pt C Dh encPt encT lam nf qSim N)
+      (slotCsStepExt ℓ Pt C Dh encPt encT lam qSim la)
+      (liftStaticC (slotCrStep ℓ Pt C Dh encPt encT lam))
+      (slotDlStepExt ℓ Pt C Dh encPt encT lam nf qSim N la)
+      (slotIjStepExt ℓ Pt C Dh encPt encT lam nf qSim N la)
+      hInitS (Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag g)
+    dsimp only [N, qSim] at hR hS ⊢
+    cases g with
+    | tr =>
+        dsimp only [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag, routerQCap] at hR hS ⊢
+        have h1 := hR.trans (hRealTr _ _)
+        have h2 := hS.trans (hSlotTr _ _ _); omega
+    | ch =>
+        dsimp only [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag, routerQCap] at hR hS ⊢
+        have h1 := hR.trans (hRealCh _ _)
+        have h2 := hS.trans (hSlotCh _ _ _); omega
+    | cs =>
+        dsimp only [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag, routerQCap] at hR hS ⊢
+        have h1 := hR.trans (hRealCs _ la)
+        have h2 := hS.trans (hSlotCs _ la); omega
+    | cr =>
+        dsimp only [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag, routerQCap] at hR hS ⊢
+        have h1 := hR.trans hRealCr.le
+        have h2 := hS.trans hSlotCr.le; omega
+    | dl =>
+        dsimp only [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag, routerQCap] at hR hS ⊢
+        have h1 := hR.trans (hRealDl _ _ _ la)
+        have h2 := hS.trans (hSlotDl _ _ _ la); omega
+    | ij =>
+        dsimp only [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag, routerQCap] at hR hS ⊢
+        have h1 := hR.trans (hRealIj _ _ _ la)
+        have h2 := hS.trans (hSlotIj _ _ _ la); omega
   cases stage <;>
     (dsimp only [routerQueryMacroExt]
      simp only [Bool.false_eq_true, ↓reduceIte]
      dsimp only [compQCount, exprQCount]
      rw [compQCount_renameM, compQCount_renameM])
-  · have hS := compQCount_runLazyPubSessExt_le
-      (initSlotSessCompExt ℓ Pt C Dh encPt encT lam)
-      (slotTrStepExt ℓ Pt C Dh encPt encT lam false qSim N)
-      (slotChStepExt ℓ Pt C Dh encPt encT lam false qSim N)
-      (slotCsStepExt ℓ Pt C Dh encPt encT lam qSim la)
-      (liftStaticC (slotCrStep ℓ Pt C Dh encPt encT lam))
-      (slotDlStepExt ℓ Pt C Dh encPt encT lam false qSim N la)
-      (slotIjStepExt ℓ Pt C Dh encPt encT lam false qSim N la)
-      hInitS (Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag g)
-    have hR0 := compQCount_runLazyPubSessExt_le
-      (initRealSessCompExt ℓ Pt C Dh encPt encT lam)
-      (realTrStepExt ℓ Pt C Dh encPt encT lam 0 0)
-      (realChStepExt ℓ Pt C Dh encPt encT lam 0 0)
-      (realCsStepExt ℓ Pt C Dh encPt encT lam qSim la)
-      (liftStaticC (realCrStep ℓ Pt C Dh encPt encT lam))
-      (realDlStepExt ℓ Pt C Dh encPt encT lam qSim 0 0 la)
-      (realIjStepExt ℓ Pt C Dh encPt encT lam qSim 0 0 la)
-      hInitR (Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag g)
-    dsimp only [N, qSim] at hR0 hS
-    cases g with
-    | tr =>
-        dsimp only [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag, routerQCap] at hR0 hS ⊢
-        have h1 := hR0.trans (hRealTr 0 0)
-        have h2 := hS.trans (hSlotTr false _ _); omega
-    | ch =>
-        dsimp only [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag, routerQCap] at hR0 hS ⊢
-        have h1 := hR0.trans (hRealCh 0 0)
-        have h2 := hS.trans (hSlotCh false _ _); omega
-    | cs =>
-        dsimp only [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag, routerQCap] at hR0 hS ⊢
-        have h1 := hR0.trans (hRealCs _ la)
-        have h2 := hS.trans (hSlotCs _ la); omega
-    | cr =>
-        dsimp only [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag, routerQCap] at hR0 hS ⊢
-        have h1 := hR0.trans hRealCr.le
-        have h2 := hS.trans hSlotCr.le; omega
-    | dl =>
-        dsimp only [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag, routerQCap] at hR0 hS ⊢
-        have h1 := hR0.trans (hRealDl _ 0 0 la)
-        have h2 := hS.trans (hSlotDl false _ _ la); omega
-    | ij =>
-        dsimp only [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag, routerQCap] at hR0 hS ⊢
-        have h1 := hR0.trans (hRealIj _ 0 0 la)
-        have h2 := hS.trans (hSlotIj false _ _ la); omega
-  · have hS := compQCount_runLazyPubSessExt_le
-      (initSlotSessCompExt ℓ Pt C Dh encPt encT lam)
-      (slotTrStepExt ℓ Pt C Dh encPt encT lam true qSim N)
-      (slotChStepExt ℓ Pt C Dh encPt encT lam true qSim N)
-      (slotCsStepExt ℓ Pt C Dh encPt encT lam qSim la)
-      (liftStaticC (slotCrStep ℓ Pt C Dh encPt encT lam))
-      (slotDlStepExt ℓ Pt C Dh encPt encT lam true qSim N la)
-      (slotIjStepExt ℓ Pt C Dh encPt encT lam true qSim N la)
-      hInitS (Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag g)
-    have hR1 := compQCount_runLazyPubSessExt_le
-      (initRealSessCompExt ℓ Pt C Dh encPt encT lam)
-      (realTrStepExt ℓ Pt C Dh encPt encT lam N N)
-      (realChStepExt ℓ Pt C Dh encPt encT lam N N)
-      (realCsStepExt ℓ Pt C Dh encPt encT lam qSim la)
-      (liftStaticC (realCrStep ℓ Pt C Dh encPt encT lam))
-      (realDlStepExt ℓ Pt C Dh encPt encT lam qSim N N la)
-      (realIjStepExt ℓ Pt C Dh encPt encT lam qSim N N la)
-      hInitR (Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag g)
-    dsimp only [N, qSim] at hR1 hS
-    cases g with
-    | tr =>
-        dsimp only [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag, routerQCap] at hR1 hS ⊢
-        have h1 := hR1.trans (hRealTr _ _)
-        have h2 := hS.trans (hSlotTr true _ _); omega
-    | ch =>
-        dsimp only [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag, routerQCap] at hR1 hS ⊢
-        have h1 := hR1.trans (hRealCh _ _)
-        have h2 := hS.trans (hSlotCh true _ _); omega
-    | cs =>
-        dsimp only [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag, routerQCap] at hR1 hS ⊢
-        have h1 := hR1.trans (hRealCs _ la)
-        have h2 := hS.trans (hSlotCs _ la); omega
-    | cr =>
-        dsimp only [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag, routerQCap] at hR1 hS ⊢
-        have h1 := hR1.trans hRealCr.le
-        have h2 := hS.trans hSlotCr.le; omega
-    | dl =>
-        dsimp only [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag, routerQCap] at hR1 hS ⊢
-        have h1 := hR1.trans (hRealDl _ _ _ la)
-        have h2 := hS.trans (hSlotDl true _ _ la); omega
-    | ij =>
-        dsimp only [Computational.Proofs.SessionCostedFig8.BundlesMultiFsBase.toFsTag, routerQCap] at hR1 hS ⊢
-        have h1 := hR1.trans (hRealIj _ _ _ la)
-        have h2 := hS.trans (hSlotIj true _ _ la); omega
+  · have := hStage false 0; dsimp only [N, qSim] at this; omega
+  · have := hStage true N; dsimp only [N, qSim] at this; omega
 
 theorem fig8RedQCount_elimDynRed_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] {C : Crypto} {Dh : DHFun (BitVec 256) Pt}
@@ -3932,43 +2991,36 @@ theorem fig8RedQCount_elimDynRed_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Ze
     (compQCount_elimDynComp_fig8_le (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
       atomicSampIsQ (fun _ => 1) R.finish)
 
+private theorem fig8RedQCount_elimDynRed_liftStaticRed_eq_zero {ℓ : ℕ} {Pt : Type}
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {encT : Pt → PublicKey}
+    {lam : Pt} {ι κ : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
+    {G : OracleSpec κ} {Cd : GameCodec (atomicSig ℓ Pt) G} {rIn aIn aOut out : Ty (atomicSig ℓ Pt)}
+    (R : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
+      G Cd rIn aIn aOut out)
+    (h0 : fig8RedQCount (I := I) R = 0) :
+    fig8RedQCount (I := I) (elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam)
+      (liftStaticRed R)) = 0 := by
+  have h := fig8RedQCount_elimDynRed_le (I := I) (liftStaticRed R)
+  dsimp only [liftStaticRed, fig8RedQCount] at h h0 ⊢
+  rw [compQCount_liftStaticC, compQCount_liftStaticC, compQCount_liftStaticC, dynFig8OpIsQ_inl] at h
+  omega
+
 theorem fig8RedQCount_elimDynRed_liftStaticRed_dummyFig8SmRed_eq {ℓ : ℕ} {Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {encT : Pt → PublicKey}
     {lam : Pt} :
     fig8RedQCount (I := fsaeadHeaderIface ℓ Pt) (elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam)
-      (liftStaticRed (dummyFig8SmRed (Pt := Pt) ℓ C Dh encPt encT lam (fsaeadHeaderIface ℓ Pt)))) = 0 := by
-  have h := fig8RedQCount_elimDynRed_le (I := fsaeadHeaderIface ℓ Pt)
-    (liftStaticRed (dummyFig8SmRed (Pt := Pt) ℓ C Dh encPt encT lam (fsaeadHeaderIface ℓ Pt)))
-  have hz1 : compQCount (I := withAtomicSmp (fsaeadHeaderIface ℓ Pt)) dynFig8OpIsQ atomicSampIsQ (fun _ => 1)
-      (liftStaticRed (dummyFig8SmRed (Pt := Pt) ℓ C Dh encPt encT lam (fsaeadHeaderIface ℓ Pt))).init = 0 := by
-    dsimp only [liftStaticRed]; rw [compQCount_liftStaticC]; rfl
-  have hz2 : compQCount (I := withAtomicSmp (fsaeadHeaderIface ℓ Pt)) dynFig8OpIsQ atomicSampIsQ (fun _ => 1)
-      (liftStaticRed (dummyFig8SmRed (Pt := Pt) ℓ C Dh encPt encT lam (fsaeadHeaderIface ℓ Pt))).handle = 0 := by
-    dsimp only [liftStaticRed]; rw [compQCount_liftStaticC]; rfl
-  have hz3 : compQCount (I := withAtomicSmp (fsaeadHeaderIface ℓ Pt)) dynFig8OpIsQ atomicSampIsQ (fun _ => 1)
-      (liftStaticRed (dummyFig8SmRed (Pt := Pt) ℓ C Dh encPt encT lam (fsaeadHeaderIface ℓ Pt))).finish = 0 := by
-    dsimp only [liftStaticRed]; rw [compQCount_liftStaticC]; rfl
-  omega
+      (liftStaticRed (dummyFig8SmRed (Pt := Pt) ℓ C Dh encPt encT lam (fsaeadHeaderIface ℓ Pt)))) = 0 :=
+  fig8RedQCount_elimDynRed_liftStaticRed_eq_zero _ rfl
 
 theorem fig8RedQCount_elimDynRed_liftStaticRed_dummyFig8SmDFRed_eq {ℓ : ℕ} {Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {encT : Pt → PublicKey}
     {lam : Pt} :
     fig8RedQCount (I := fsaeadHeaderIface ℓ Pt) (elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam)
-      (liftStaticRed (dummyFig8SmDFRed (Pt := Pt) ℓ C Dh encPt encT lam (fsaeadHeaderIface ℓ Pt)))) = 0 := by
-  have h := fig8RedQCount_elimDynRed_le (I := fsaeadHeaderIface ℓ Pt)
-    (liftStaticRed (dummyFig8SmDFRed (Pt := Pt) ℓ C Dh encPt encT lam (fsaeadHeaderIface ℓ Pt)))
-  have hz1 : compQCount (I := withAtomicSmp (fsaeadHeaderIface ℓ Pt)) dynFig8OpIsQ atomicSampIsQ (fun _ => 1)
-      (liftStaticRed (dummyFig8SmDFRed (Pt := Pt) ℓ C Dh encPt encT lam (fsaeadHeaderIface ℓ Pt))).init = 0 := by
-    dsimp only [liftStaticRed]; rw [compQCount_liftStaticC]; rfl
-  have hz2 : compQCount (I := withAtomicSmp (fsaeadHeaderIface ℓ Pt)) dynFig8OpIsQ atomicSampIsQ (fun _ => 1)
-      (liftStaticRed (dummyFig8SmDFRed (Pt := Pt) ℓ C Dh encPt encT lam (fsaeadHeaderIface ℓ Pt))).handle = 0 := by
-    dsimp only [liftStaticRed]; rw [compQCount_liftStaticC]; rfl
-  have hz3 : compQCount (I := withAtomicSmp (fsaeadHeaderIface ℓ Pt)) dynFig8OpIsQ atomicSampIsQ (fun _ => 1)
-      (liftStaticRed (dummyFig8SmDFRed (Pt := Pt) ℓ C Dh encPt encT lam (fsaeadHeaderIface ℓ Pt))).finish = 0 := by
-    dsimp only [liftStaticRed]; rw [compQCount_liftStaticC]; rfl
-  omega
+      (liftStaticRed (dummyFig8SmDFRed (Pt := Pt) ℓ C Dh encPt encT lam (fsaeadHeaderIface ℓ Pt)))) = 0 :=
+  fig8RedQCount_elimDynRed_liftStaticRed_eq_zero _ rfl
 
 private theorem compQCount_compilePureAuxRedLift_eq {ℓ : ℕ} {Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -4485,6 +3537,59 @@ theorem compQWeight_mul_le {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
   | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b =>
       compQWeight_mul_le w₁ w₂ k h b
 
+/-- Convert a 3-phase `SMOp` `qfCompLen ≤ L` bound into a `compQCount ≤ L / 1115` bound. -/
+theorem smRedQCount_le_of_qfLen {S : Sig} {O : Ops S} {ι κ : Type} {T : OracleSpec ι}
+    {I : Iface S T} {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn aOut out : Ty S}
+    (hOpEq : O.Op = SMOp) (sW : I.smp.Samp → ℕ) (qW : I.Tag → ℕ) (hqW : ∀ g, 1115 ≤ qW g)
+    (R : CostedReduction O I G Cd rIn aIn aOut out) (L : ℕ)
+    (hL : qfCompLen (fun o => smQOp (hOpEq ▸ o)) (fun o => smTOpL (hOpEq ▸ o))
+        (fun o => smMOpL (hOpEq ▸ o)) sW qW R.init +
+      qfCompLen (fun o => smQOp (hOpEq ▸ o)) (fun o => smTOpL (hOpEq ▸ o))
+        (fun o => smMOpL (hOpEq ▸ o)) sW qW R.handle +
+      qfCompLen (fun o => smQOp (hOpEq ▸ o)) (fun o => smTOpL (hOpEq ▸ o))
+        (fun o => smMOpL (hOpEq ▸ o)) sW qW R.finish ≤ L) :
+    compQCount (fun o => smOpQ (hOpEq ▸ o)) (fun _ => 0) (fun _ => 1) R.init +
+      compQCount (fun o => smOpQ (hOpEq ▸ o)) (fun _ => 0) (fun _ => 1) R.handle +
+      compQCount (fun o => smOpQ (hOpEq ▸ o)) (fun _ => 0) (fun _ => 1) R.finish ≤ L / 1115 := by
+  have hSum := Nat.add_le_add
+    (Nat.add_le_add (smQCount_le_qfCompLen hOpEq sW qW hqW R.init)
+      (smQCount_le_qfCompLen hOpEq sW qW hqW R.handle))
+    (smQCount_le_qfCompLen hOpEq sW qW hqW R.finish)
+  rw [← Nat.mul_add, ← Nat.mul_add] at hSum
+  have := hSum.trans hL; omega
+
+private theorem multiFsRedQCount_le_of_srcBounds {ℓ : ℕ} {Pt : Type}
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    {C : Crypto} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes} {encT : Pt → PublicKey}
+    {lam : Pt} {κ : Type} {G : OracleSpec κ} {Cd : GameCodec _ G}
+    {B0 L W QL QW V SC LC : ℕ}
+    (R₀ : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT
+        Computational.Proofs.WordRAM.Session.DynIdBase.defaultIdOf lam B0) _ G Cd
+      .unit .unit .bool .bool)
+    (hSrc : MultiFsSrcBounds B0 L W QL QW V SC LC R₀) :
+    compQCount ckaOpQ ckaSampQ routerQCap R₀.init +
+      compQCount ckaOpQ ckaSampQ routerQCap R₀.handle +
+      compQCount ckaOpQ ckaSampQ routerQCap R₀.finish ≤ L / 216 + QL / 1000 := by
+  rw [compQCount_split_qWeight _ _ _ R₀.init, compQCount_split_qWeight _ _ _ R₀.handle,
+    compQCount_split_qWeight _ _ _ R₀.finish]
+  have hSumQ := Nat.add_le_add
+    (Nat.add_le_add
+      (ckaMultiQCount_le_qfCompLen rfl rfl (fun _ => 210) (fun _ => le_rfl) (fun _ => 115) R₀.init)
+      (ckaMultiQCount_le_qfCompLen rfl rfl (fun _ => 210) (fun _ => le_rfl) (fun _ => 115) R₀.handle))
+    (ckaMultiQCount_le_qfCompLen rfl rfl (fun _ => 210) (fun _ => le_rfl) (fun _ => 115) R₀.finish)
+  rw [← Nat.mul_add, ← Nat.mul_add] at hSumQ
+  have hQ : 216 * (compQCount ckaOpQ ckaSampQ (fun _ => 0) R₀.init +
+      compQCount ckaOpQ ckaSampQ (fun _ => 0) R₀.handle +
+      compQCount ckaOpQ ckaSampQ (fun _ => 0) R₀.finish) ≤ L := hSumQ.trans hSrc.qfLen
+  have hSumW := Nat.add_le_add
+    (Nat.add_le_add
+      (compQWeight_mul_le routerQCap routerQLenCap 1000 routerQCap_mul_le_routerQLenCap R₀.init)
+      (compQWeight_mul_le routerQCap routerQLenCap 1000 routerQCap_mul_le_routerQLenCap R₀.handle))
+    (compQWeight_mul_le routerQCap routerQLenCap 1000 routerQCap_mul_le_routerQLenCap R₀.finish)
+  rw [← Nat.mul_add, ← Nat.mul_add] at hSumW
+  have hW := hSumW.trans hSrc.qLen
+  omega
+
 /-- **One-line multi-FS `fig8RedQCount` bound from `MultiFsSrcBounds`**:
 `fig8RedQCount ≤ L / 216 + QL / 1000`. -/
 theorem fig8RedQCount_elimDynRed_compileFsMultiAtomicExt_of_srcBounds {ℓ : ℕ} {Pt : Type}
@@ -4498,35 +3603,9 @@ theorem fig8RedQCount_elimDynRed_compileFsMultiAtomicExt_of_srcBounds {ℓ : ℕ
     fig8RedQCount (I := fsaeadHeaderIface ℓ Pt)
       (elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam)
         (compileFsMultiAtomicExt ℓ Pt C Dh encPt encT lam stage la j qep qR B0 R₀)) ≤
-      L / 216 + QL / 1000 := by
-  refine (fig8RedQCount_elimDynRed_compileFsMultiAtomicExt_le stage la j qep qR B0 R₀).trans ?_
-  rw [compQCount_split_qWeight _ _ _ R₀.init, compQCount_split_qWeight _ _ _ R₀.handle,
-    compQCount_split_qWeight _ _ _ R₀.finish]
-  have h1 : 216 * compQCount ckaOpQ ckaSampQ (fun _ => 0) R₀.init ≤
-      qfCompLen ckaQOp ckaTOpL ckaOpL (fun _ => 210) (fun _ => 115) R₀.init :=
-    ckaMultiQCount_le_qfCompLen rfl rfl (fun _ => 210) (fun _ => le_rfl) (fun _ => 115) R₀.init
-  have h2 : 216 * compQCount ckaOpQ ckaSampQ (fun _ => 0) R₀.handle ≤
-      qfCompLen ckaQOp ckaTOpL ckaOpL (fun _ => 210) (fun _ => 115) R₀.handle :=
-    ckaMultiQCount_le_qfCompLen rfl rfl (fun _ => 210) (fun _ => le_rfl) (fun _ => 115) R₀.handle
-  have h3 : 216 * compQCount ckaOpQ ckaSampQ (fun _ => 0) R₀.finish ≤
-      qfCompLen ckaQOp ckaTOpL ckaOpL (fun _ => 210) (fun _ => 115) R₀.finish :=
-    ckaMultiQCount_le_qfCompLen rfl rfl (fun _ => 210) (fun _ => le_rfl) (fun _ => 115) R₀.finish
-  have hSumQ : 216 * (compQCount ckaOpQ ckaSampQ (fun _ => 0) R₀.init +
-      compQCount ckaOpQ ckaSampQ (fun _ => 0) R₀.handle +
-      compQCount ckaOpQ ckaSampQ (fun _ => 0) R₀.finish) ≤ L := by
-    have h123 := Nat.add_le_add (Nat.add_le_add h1 h2) h3
-    rw [← Nat.mul_add, ← Nat.mul_add] at h123
-    exact h123.trans hSrc.qfLen
-  have hq1 := compQWeight_mul_le routerQCap routerQLenCap 1000 routerQCap_mul_le_routerQLenCap R₀.init
-  have hq2 := compQWeight_mul_le routerQCap routerQLenCap 1000 routerQCap_mul_le_routerQLenCap R₀.handle
-  have hq3 := compQWeight_mul_le routerQCap routerQLenCap 1000 routerQCap_mul_le_routerQLenCap R₀.finish
-  have hSumW : 1000 * (compQWeight routerQCap R₀.init +
-      compQWeight routerQCap R₀.handle +
-      compQWeight routerQCap R₀.finish) ≤ QL := by
-    have h123 := Nat.add_le_add (Nat.add_le_add hq1 hq2) hq3
-    rw [← Nat.mul_add, ← Nat.mul_add] at h123
-    exact h123.trans hSrc.qLen
-  omega
+      L / 216 + QL / 1000 :=
+  (fig8RedQCount_elimDynRed_compileFsMultiAtomicExt_le stage la j qep qR B0 R₀).trans
+    (multiFsRedQCount_le_of_srcBounds R₀ hSrc)
 
 /-- **One-line multi-FS DF `fig8RedQCount` bound from `MultiFsSrcBounds`**:
 `fig8RedQCount ≤ L / 216 + QL / 1000`. -/
@@ -4541,35 +3620,9 @@ theorem fig8RedQCount_elimDynRed_compileFsMultiDFAtomicExt_of_srcBounds {ℓ : �
     fig8RedQCount (I := fsaeadHeaderIface ℓ Pt)
       (elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam)
         (compileFsMultiDFAtomicExt ℓ Pt C Dh encPt encT lam stage la j qep qR B0 R₀)) ≤
-      L / 216 + QL / 1000 := by
-  refine (fig8RedQCount_elimDynRed_compileFsMultiDFAtomicExt_le stage la j qep qR B0 R₀).trans ?_
-  rw [compQCount_split_qWeight _ _ _ R₀.init, compQCount_split_qWeight _ _ _ R₀.handle,
-    compQCount_split_qWeight _ _ _ R₀.finish]
-  have h1 : 216 * compQCount ckaOpQ ckaSampQ (fun _ => 0) R₀.init ≤
-      qfCompLen ckaQOp ckaTOpL ckaOpL (fun _ => 210) (fun _ => 115) R₀.init :=
-    ckaMultiQCount_le_qfCompLen rfl rfl (fun _ => 210) (fun _ => le_rfl) (fun _ => 115) R₀.init
-  have h2 : 216 * compQCount ckaOpQ ckaSampQ (fun _ => 0) R₀.handle ≤
-      qfCompLen ckaQOp ckaTOpL ckaOpL (fun _ => 210) (fun _ => 115) R₀.handle :=
-    ckaMultiQCount_le_qfCompLen rfl rfl (fun _ => 210) (fun _ => le_rfl) (fun _ => 115) R₀.handle
-  have h3 : 216 * compQCount ckaOpQ ckaSampQ (fun _ => 0) R₀.finish ≤
-      qfCompLen ckaQOp ckaTOpL ckaOpL (fun _ => 210) (fun _ => 115) R₀.finish :=
-    ckaMultiQCount_le_qfCompLen rfl rfl (fun _ => 210) (fun _ => le_rfl) (fun _ => 115) R₀.finish
-  have hSumQ : 216 * (compQCount ckaOpQ ckaSampQ (fun _ => 0) R₀.init +
-      compQCount ckaOpQ ckaSampQ (fun _ => 0) R₀.handle +
-      compQCount ckaOpQ ckaSampQ (fun _ => 0) R₀.finish) ≤ L := by
-    have h123 := Nat.add_le_add (Nat.add_le_add h1 h2) h3
-    rw [← Nat.mul_add, ← Nat.mul_add] at h123
-    exact h123.trans hSrc.qfLen
-  have hq1 := compQWeight_mul_le routerQCap routerQLenCap 1000 routerQCap_mul_le_routerQLenCap R₀.init
-  have hq2 := compQWeight_mul_le routerQCap routerQLenCap 1000 routerQCap_mul_le_routerQLenCap R₀.handle
-  have hq3 := compQWeight_mul_le routerQCap routerQLenCap 1000 routerQCap_mul_le_routerQLenCap R₀.finish
-  have hSumW : 1000 * (compQWeight routerQCap R₀.init +
-      compQWeight routerQCap R₀.handle +
-      compQWeight routerQCap R₀.finish) ≤ QL := by
-    have h123 := Nat.add_le_add (Nat.add_le_add hq1 hq2) hq3
-    rw [← Nat.mul_add, ← Nat.mul_add] at h123
-    exact h123.trans hSrc.qLen
-  omega
+      L / 216 + QL / 1000 :=
+  (fig8RedQCount_elimDynRed_compileFsMultiDFAtomicExt_le stage la j qep qR B0 R₀).trans
+    (multiFsRedQCount_le_of_srcBounds R₀ hSrc)
 
 end CompilerTransfers
 

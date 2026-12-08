@@ -32,8 +32,7 @@ open Arm64.Process (ElfImage)
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.HwEvents (CliEvent RunEvent)
 open DY.Libsignal.Composed.Refinement
-  (AllSecurityQueriesHoldOnHwTrace Explains
-   ProtocolSetup ProtocolSetupWF)
+  (AllSecurityQueriesHoldOnHwTrace Explains ProtocolSetup ProtocolSetupWF)
 open DY.Libsignal.Composed.Refinement.Cli
   (CliElfProgressLegacy CliTraces CliTurn CoinsFresh ExternContractsHoldCli
    InvertsGuarded NextEventCollides RealPrimsAdmissibleLegacy RealPrimsMatch
@@ -42,22 +41,17 @@ open CryptoVerification.SignalSession (Inputs Outcome)
 
 /-- Protocol security over run relation `R` from `initDirs` at the real primitives, with the seven
 SPQR fields and `vk` of `S : OpaqueSymbolSemantics` fixed via `withRealSpqr interp T`. -/
-@[expose] def SignalSessionSecureForLegacy
-    (R : Inputs → Option Outcome → Prop) : Prop :=
+@[expose] def SignalSessionSecureForLegacy (R : Inputs → Option Outcome → Prop) : Prop :=
   ∀ interp : ExternInterpretation, ExternContractsHoldCli interp → RealPrimsMatch interp →
   ∀ r : ProtocolSetup, ProtocolSetupWF r →
   ∃ T : SetupSymbolSemantics,
     let S := withRealSpqr interp T
-    ∀ evs : List CliEvent,
-      CliTraces R interp r (CliTurn.init (initDirs interp r)) evs →
-      InvertsGuarded interp r evs →
+    ∀ evs : List CliEvent, CliTraces R interp r (CliTurn.init (initDirs interp r)) evs → InvertsGuarded interp r evs →
       CoinsFresh r evs →
       (
         (∃ g ss vis, Explains interp r S g ss vis evs) ∧
         AllSecurityQueriesHoldOnHwTrace interp r S evs)
-      ∨ (∃ (evs₁ : List CliEvent) (ev : RunEvent) (evs₂ : List CliEvent),
-          evs = evs₁ ++ .run ev :: evs₂ ∧
-          (∃ g ss vis,
+      ∨ (∃ (evs₁ : List CliEvent) (ev : RunEvent) (evs₂ : List CliEvent), evs = evs₁ ++ .run ev :: evs₂ ∧ (∃ g ss vis,
             Explains interp r S g ss vis evs₁ ∧
             NextEventCollides interp r S g ss vis evs₁ ev) ∧
           AllSecurityQueriesHoldOnHwTrace interp r S evs₁)
@@ -69,11 +63,8 @@ progress holds (`CliElfProgressLegacy`); and `SignalSessionSecureForLegacy` hold
 (`CliTraces` with `ValidCall` / `InputsFor` / `LeaksFrom`, `InvertsGuarded`, and `CoinsFresh`) over
 `elfRel elf` (no `RealHooksAgreeOnInput` filter) with real SPQR V1 semantics (`withRealSpqr`) for
 every extern interpretation agreeing with `realCliHooks` (`RealPrimsMatch`). -/
-@[expose] def SignalSessionSecureLegacy (bytes : List (BitVec 8)) : Prop :=
-  RealPrimsAdmissibleLegacy ∧
-  ∃ elf : ElfImage,
-    ElfImage.parse bytes = .ok elf ∧
-    CliElfProgressLegacy elf ∧
+@[expose] def SignalSessionSecureLegacy (bytes : List (BitVec 8)) : Prop := RealPrimsAdmissibleLegacy ∧
+  ∃ elf : ElfImage, ElfImage.parse bytes = .ok elf ∧ CliElfProgressLegacy elf ∧
     SignalSessionSecureForLegacy (elfRel elf)
 
 end DY.Libsignal.Composed.Security

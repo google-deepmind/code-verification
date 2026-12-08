@@ -46,7 +46,7 @@ public import Iris.Instances.UPred.Instance
 
 @[expose] public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64 Arm64.Process
 
@@ -556,9 +556,32 @@ abbrev VaSlotUnmappedOutside (m : Memory) (entries : List (BitVec 64 × Nat)) (j
   VaSlotUnmappedOutsideAt .gib64 m entries j
 
 /-- Per-obstacle VA-slot weight in the interval-gap model (`2` for standard `≤ g.maxVmaBytes`
-    mappings, `4` for `.gib2` triple `≤ 3 * g.slotBytes` mappings). -/
+    mappings, `4` for `.gib2` triple `≤ 3 * g.slotBytes` mappings, and `6` for `.mib64` large
+    `≤ 2 ^ 28 + 2 ^ 17` mappings). -/
 def vaObsSlotCost (g : VaGranularity) (sz : Nat) : Nat :=
-  if sz ≤ g.maxVmaBytes then 2 else 4
+  match g with
+  | .mib64 => if sz ≤ g.maxVmaBytes then 2 else 6
+  | _      => if sz ≤ g.maxVmaBytes then 2 else 4
+
+theorem vaObsSlotCost_eq_two_of_le (g : VaGranularity) {sz : Nat} (hle : sz ≤ g.maxVmaBytes) :
+    vaObsSlotCost g sz = 2 := by
+  cases g <;> simp [vaObsSlotCost, hle]
+
+theorem vaObsSlotCost_ge_two (g : VaGranularity) (sz : Nat) :
+    2 ≤ vaObsSlotCost g sz := by
+  cases g <;> (dsimp only [vaObsSlotCost]; split <;> omega)
+
+theorem vaObsSlotCost_mono (g : VaGranularity) {a b : Nat} (hab : a ≤ b) :
+    vaObsSlotCost g a ≤ vaObsSlotCost g b := by
+  cases g <;> (dsimp only [vaObsSlotCost]; split <;> split <;> omega)
+
+theorem vaObsSlotCost_eq_vmaTokenSlotCost (g : VaGranularity) {sz : Nat}
+    (hle : sz ≤ g.maxLargeVmaBytes) :
+    vaObsSlotCost g sz = vmaTokenSlotCost g sz := by
+  cases g with
+  | mib64 => rfl
+  | gib64 | gib2 | gib1 | mib512 | mib256 =>
+    exact vaObsSlotCost_eq_two_of_le _ hle
 
 /-- Single-granularity joint invariant tying `p.val` free-slot credits and `p.tokens` redeemable
     VMA tokens to `m` at granularity `g` via interval-gap accounting in `[2 ^ 38, 2 ^ 48)`. -/
@@ -567,14 +590,18 @@ def VaPoolRelAt (g : VaGranularity) (m : Memory) (p : VaPool) : Prop :=
   ∃ (entries : List (BitVec 64 × Nat)) (obstacles : List (Nat × Nat)) (stackLo stackSize : Nat),
     stackSize ≤ 2 * g.slotBytes ∧
     (∀ addr sz, entries.count (addr, sz) = p.tokens addr sz) ∧
-    (∀ e ∈ entries, e.2 ≤ g.maxVmaBytes ∧ e.1.toNat + e.2 ≤ 2 ^ 64) ∧
+    (∀ e ∈ entries, e.2 ≤ g.maxLargeVmaBytes ∧ e.1.toNat + e.2 ≤ 2 ^ 64) ∧
     (∀ a : BitVec 64, 2 ^ 38 ≤ a.toNat → a.toNat < 2 ^ 48 →
       (a.toNat < stackLo ∨ stackLo + stackSize ≤ a.toNat) →
       (∀ e ∈ entries, a.toNat < e.1.toNat ∨ e.1.toNat + e.2 ≤ a.toNat) →
       (∀ e ∈ obstacles, a.toNat < e.1 ∨ e.1 + e.2 ≤ a.toNat) →
       m.perm a = none) ∧
-    (∀ e ∈ obstacles, e.2 ≤ g.maxVmaBytes ∨ (g = .gib2 ∧ e.2 ≤ 3 * g.slotBytes)) ∧
-    p.val + 2 * entries.length + (obstacles.map (fun e => vaObsSlotCost g e.2)).sum ≤ g.initSupply
+    (∀ e ∈ obstacles,
+      e.2 ≤ g.maxVmaBytes ∨
+      (g = .gib2 ∧ e.2 ≤ 3 * g.slotBytes) ∨
+      (g = .mib64 ∧ e.2 ≤ VaGranularity.mib64LargeMaxVmaBytes)) ∧
+    p.val + (entries.map (fun e => vaObsSlotCost g e.2)).sum +
+      (obstacles.map (fun e => vaObsSlotCost g e.2)).sum ≤ g.initSupply
 
 /-- Joint invariant tying `va` to `m`: either `brkWin` is inactive (`none`) and at most one
     granularity pool is populated, or `brkWin` exclusively owns an unmapped interval
@@ -619,7 +646,10 @@ theorem vaPoolRelAt_to_gap {g : VaGranularity} {m : Memory} {k : Nat}
         (a.toNat < stackLo ∨ stackLo + stackSize ≤ a.toNat) →
         (∀ e ∈ obstacles, a.toNat < e.1 ∨ e.1 + e.2 ≤ a.toNat) →
         m.perm a = none) ∧
-      (∀ e ∈ obstacles, e.2 ≤ g.maxVmaBytes ∨ (g = .gib2 ∧ e.2 ≤ 3 * g.slotBytes)) ∧
+      (∀ e ∈ obstacles,
+        e.2 ≤ g.maxVmaBytes ∨
+        (g = .gib2 ∧ e.2 ≤ 3 * g.slotBytes) ∨
+        (g = .mib64 ∧ e.2 ≤ VaGranularity.mib64LargeMaxVmaBytes)) ∧
       k + (obstacles.map (fun e => vaObsSlotCost g e.2)).sum ≤ g.initSupply := by
   rcases hr with hemp | ⟨entries, obstacles, stackLo, stackSize, hst, hcnt, _, hunmap, hobs, hbud⟩
   · have h0 := hemp.1; dsimp only at h0; omega
@@ -644,7 +674,10 @@ theorem vaSlotsRel_to_gap (g : VaGranularity) {m : Memory} {k : Nat}
         (a.toNat < stackLo ∨ stackLo + stackSize ≤ a.toNat) →
         (∀ e ∈ obstacles, a.toNat < e.1 ∨ e.1 + e.2 ≤ a.toNat) →
         m.perm a = none) ∧
-      (∀ e ∈ obstacles, e.2 ≤ g.maxVmaBytes ∨ (g = .gib2 ∧ e.2 ≤ 3 * g.slotBytes)) ∧
+      (∀ e ∈ obstacles,
+        e.2 ≤ g.maxVmaBytes ∨
+        (g = .gib2 ∧ e.2 ≤ 3 * g.slotBytes) ∨
+        (g = .mib64 ∧ e.2 ≤ VaGranularity.mib64LargeMaxVmaBytes)) ∧
       k + (obstacles.map (fun e => vaObsSlotCost g e.2)).sum ≤ g.initSupply := by
   unfold VaSlotsRel at hr
   rw [VaAccount.brkWin_ofPool] at hr
@@ -817,9 +850,9 @@ instance : Iris.UCMRA CpuFrag where
 
 end CpuFrag
 
-/-- Linux-specific OS resource algebra (16 discrete unital camera fields): anonymous-mapping tags,
+/-- Linux-specific OS resource algebra (14 discrete unital camera fields): anonymous-mapping tags,
     program break, physical-memory budget, file descriptors and free-slot credits, standard
-    streams, filesystem entries, VA-slot accounting, signal state, and entropy oracle. -/
+    streams, filesystem entries, VA-slot accounting, and signal state. -/
 @[ext]
 structure LinuxUR where
   anonMem     : BitVec 64 → Option (Iris.Agree (DiscreteVal Bool)) := fun _ => none
@@ -834,8 +867,6 @@ structure LinuxUR where
   vaSlots     : VaAccount := {}
   sigActions  : Option (Iris.Excl (DiscreteVal (BitVec 32 → Arm64.SigAction))) := none
   sigAltStack : Option (Iris.Excl (DiscreteVal Arm64.SigAltStack)) := none
-  oracle      : Option (Iris.DFrac × Iris.Agree (DiscreteVal Arm64.Oracle)) := none
-  oracleIdx   : Option (Iris.Excl (DiscreteVal Nat)) := none
   sigMask     : Option (Iris.Excl (DiscreteVal (BitVec 64))) := none
   sigPending  : Option (Iris.Excl (DiscreteVal (BitVec 64))) := none
 
@@ -859,8 +890,6 @@ def ValidProp (f : LinuxUR) : Prop :=
   ✓ f.vaSlots ∧
   ✓ f.sigActions ∧
   ✓ f.sigAltStack ∧
-  ✓ f.oracle ∧
-  ✓ f.oracleIdx ∧
   ✓ f.sigMask ∧
   ✓ f.sigPending
 
@@ -877,8 +906,6 @@ def coreVal (f : LinuxUR) : LinuxUR where
   vaSlots     := Iris.CMRA.core f.vaSlots
   sigActions  := Iris.CMRA.core f.sigActions
   sigAltStack := Iris.CMRA.core f.sigAltStack
-  oracle      := Iris.CMRA.core f.oracle
-  oracleIdx   := Iris.CMRA.core f.oracleIdx
   sigMask     := Iris.CMRA.core f.sigMask
   sigPending  := Iris.CMRA.core f.sigPending
 
@@ -895,8 +922,6 @@ def opVal (a b : LinuxUR) : LinuxUR where
   vaSlots     := a.vaSlots • b.vaSlots
   sigActions  := a.sigActions • b.sigActions
   sigAltStack := a.sigAltStack • b.sigAltStack
-  oracle      := a.oracle • b.oracle
-  oracleIdx   := a.oracleIdx • b.oracleIdx
   sigMask     := a.sigMask • b.sigMask
   sigPending  := a.sigPending • b.sigPending
 
@@ -924,9 +949,7 @@ instance : Iris.CMRA LinuxUR where
      Iris.CMRA.valid_op_left hv.2.2.2.2.2.2.2.2.2.2.1,
      Iris.CMRA.valid_op_left hv.2.2.2.2.2.2.2.2.2.2.2.1,
      Iris.CMRA.valid_op_left hv.2.2.2.2.2.2.2.2.2.2.2.2.1,
-     Iris.CMRA.valid_op_left hv.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-     Iris.CMRA.valid_op_left hv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-     Iris.CMRA.valid_op_left hv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+     Iris.CMRA.valid_op_left hv.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
   assoc := by intro x y z; apply LinuxUR.ext <;> exact Iris.CMRA.assoc
   comm := by intro x y; apply LinuxUR.ext <;> exact Iris.CMRA.comm
   pcore_op_left {x cx} h := by
@@ -949,8 +972,6 @@ instance : Iris.CMRA LinuxUR where
       (Iris.CMRA.core_idem x.vaSlots)
       (Iris.CMRA.core_idem x.sigActions)
       (Iris.CMRA.core_idem x.sigAltStack)
-      (Iris.CMRA.core_idem x.oracle)
-      (Iris.CMRA.core_idem x.oracleIdx)
       (Iris.CMRA.core_idem x.sigMask)
       (Iris.CMRA.core_idem x.sigPending))
   pcore_op_mono {x cx} h y := by
@@ -968,12 +989,10 @@ instance : Iris.CMRA LinuxUR where
     obtain ⟨z10, hz10⟩ := core_mono_total (x := x.vaSlots) (y := (opVal x y).vaSlots) ⟨y.vaSlots, rfl⟩
     obtain ⟨z11, hz11⟩ := core_mono_total (x := x.sigActions) (y := (opVal x y).sigActions) ⟨y.sigActions, rfl⟩
     obtain ⟨z12, hz12⟩ := core_mono_total (x := x.sigAltStack) (y := (opVal x y).sigAltStack) ⟨y.sigAltStack, rfl⟩
-    obtain ⟨z13, hz13⟩ := core_mono_total (x := x.oracle) (y := (opVal x y).oracle) ⟨y.oracle, rfl⟩
-    obtain ⟨z14, hz14⟩ := core_mono_total (x := x.oracleIdx) (y := (opVal x y).oracleIdx) ⟨y.oracleIdx, rfl⟩
-    obtain ⟨z15, hz15⟩ := core_mono_total (x := x.sigMask) (y := (opVal x y).sigMask) ⟨y.sigMask, rfl⟩
-    obtain ⟨z16, hz16⟩ := core_mono_total (x := x.sigPending) (y := (opVal x y).sigPending) ⟨y.sigPending, rfl⟩
-    exact ⟨⟨z1, z2, z3, z4, z5, z6, z7, z8, z9, z10, z11, z12, z13, z14, z15, z16⟩,
-      congrArg some (LinuxUR.ext hz1 hz2 hz3 hz4 hz5 hz6 hz7 hz8 hz9 hz10 hz11 hz12 hz13 hz14 hz15 hz16)⟩
+    obtain ⟨z13, hz13⟩ := core_mono_total (x := x.sigMask) (y := (opVal x y).sigMask) ⟨y.sigMask, rfl⟩
+    obtain ⟨z14, hz14⟩ := core_mono_total (x := x.sigPending) (y := (opVal x y).sigPending) ⟨y.sigPending, rfl⟩
+    exact ⟨⟨z1, z2, z3, z4, z5, z6, z7, z8, z9, z10, z11, z12, z13, z14⟩,
+      congrArg some (LinuxUR.ext hz1 hz2 hz3 hz4 hz5 hz6 hz7 hz8 hz9 hz10 hz11 hz12 hz13 hz14)⟩
   extend _ h := ⟨_, _, h, rfl, rfl⟩
 
 instance : Iris.CMRA.Discrete LinuxUR where
@@ -985,7 +1004,7 @@ instance : Iris.UCMRA LinuxUR where
     ⟨Iris.UCMRA.unit_valid, Iris.UCMRA.unit_valid, Iris.UCMRA.unit_valid, Iris.UCMRA.unit_valid,
      Iris.UCMRA.unit_valid, Iris.UCMRA.unit_valid, Iris.UCMRA.unit_valid, Iris.UCMRA.unit_valid,
      Iris.UCMRA.unit_valid, Iris.UCMRA.unit_valid, Iris.UCMRA.unit_valid, Iris.UCMRA.unit_valid,
-     Iris.UCMRA.unit_valid, Iris.UCMRA.unit_valid, Iris.UCMRA.unit_valid, Iris.UCMRA.unit_valid⟩
+     Iris.UCMRA.unit_valid, Iris.UCMRA.unit_valid⟩
   unit_left_id {x} :=
     LinuxUR.ext
       (Iris.UCMRA.unit_left_id (x := x.anonMem))
@@ -1000,11 +1019,9 @@ instance : Iris.UCMRA LinuxUR where
       (Iris.UCMRA.unit_left_id (x := x.vaSlots))
       (Iris.UCMRA.unit_left_id (x := x.sigActions))
       (Iris.UCMRA.unit_left_id (x := x.sigAltStack))
-      (Iris.UCMRA.unit_left_id (x := x.oracle))
-      (Iris.UCMRA.unit_left_id (x := x.oracleIdx))
       (Iris.UCMRA.unit_left_id (x := x.sigMask))
       (Iris.UCMRA.unit_left_id (x := x.sigPending))
-  pcore_unit := congrArg some (LinuxUR.ext rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl)
+  pcore_unit := congrArg some (LinuxUR.ext rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl)
 
 @[simp] theorem unit_eq : (Iris.UCMRA.unit : LinuxUR) = {} := rfl
 @[simp] theorem empty_op (x : LinuxUR) : ({} : LinuxUR) • x = x := Iris.UCMRA.unit_left_id
@@ -1022,8 +1039,6 @@ instance : Iris.UCMRA LinuxUR where
 @[simp] theorem op_vaSlots (a b : LinuxUR) : (a • b).vaSlots = a.vaSlots • b.vaSlots := rfl
 @[simp] theorem op_sigActions (a b : LinuxUR) : (a • b).sigActions = a.sigActions • b.sigActions := rfl
 @[simp] theorem op_sigAltStack (a b : LinuxUR) : (a • b).sigAltStack = a.sigAltStack • b.sigAltStack := rfl
-@[simp] theorem op_oracle (a b : LinuxUR) : (a • b).oracle = a.oracle • b.oracle := rfl
-@[simp] theorem op_oracleIdx (a b : LinuxUR) : (a • b).oracleIdx = a.oracleIdx • b.oracleIdx := rfl
 @[simp] theorem op_sigMask (a b : LinuxUR) : (a • b).sigMask = a.sigMask • b.sigMask := rfl
 @[simp] theorem op_sigPending (a b : LinuxUR) : (a • b).sigPending = a.sigPending • b.sigPending := rfl
 
@@ -1172,8 +1187,6 @@ instance {OsUR : Type} [Iris.UCMRA OsUR] : EmptyCollection (MachineFragFor OsUR)
 @[simp] abbrev vaSlots (f : MachineFragFor LinuxUR) := f.os.vaSlots
 @[simp] abbrev sigActions (f : MachineFragFor LinuxUR) := f.os.sigActions
 @[simp] abbrev sigAltStack (f : MachineFragFor LinuxUR) := f.os.sigAltStack
-@[simp] abbrev oracle (f : MachineFragFor LinuxUR) := f.os.oracle
-@[simp] abbrev oracleIdx (f : MachineFragFor LinuxUR) := f.os.oracleIdx
 @[simp] abbrev sigMask (f : MachineFragFor LinuxUR) := f.os.sigMask
 @[simp] abbrev sigPending (f : MachineFragFor LinuxUR) := f.os.sigPending
 
@@ -1189,7 +1202,7 @@ abbrev ValidProp (f : MachineFrag) : Prop := MachineFragFor.ValidProp f
 abbrev coreVal (f : MachineFrag) : MachineFrag := MachineFragFor.coreVal f
 abbrev opVal (a b : MachineFrag) : MachineFrag := MachineFragFor.opVal a b
 
-/-- Backwards-compatible 21-field extensionality lemma for `MachineFrag`. -/
+/-- Backwards-compatible 19-field extensionality lemma for `MachineFrag`. -/
 theorem ext {a b : MachineFrag}
     (h1 : a.regs = b.regs) (h2 : a.tpidr = b.tpidr)
     (h3 : a.dataMem = b.dataMem) (h4 : a.codeMem = b.codeMem)
@@ -1199,11 +1212,10 @@ theorem ext {a b : MachineFrag}
     (h11 : a.stdout = b.stdout) (h12 : a.stderr = b.stderr)
     (h13 : a.fsEntries = b.fsEntries) (h14 : a.vaSlots = b.vaSlots)
     (h15 : a.sigActions = b.sigActions) (h16 : a.sigAltStack = b.sigAltStack)
-    (h17 : a.exclBound = b.exclBound) (h18 : a.oracle = b.oracle)
-    (h19 : a.oracleIdx = b.oracleIdx) (h20 : a.sigMask = b.sigMask)
-    (h21 : a.sigPending = b.sigPending) : a = b :=
+    (h17 : a.exclBound = b.exclBound) (h18 : a.sigMask = b.sigMask)
+    (h19 : a.sigPending = b.sigPending) : a = b :=
   MachineFragFor.ext h1 h2 h3 h4 h17
-    (LinuxUR.ext h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h18 h19 h20 h21)
+    (LinuxUR.ext h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h18 h19)
 
 @[simp] theorem op_regs (a b : MachineFrag) : (a • b).regs = a.regs • b.regs := rfl
 @[simp] theorem op_tpidr (a b : MachineFrag) : (a • b).tpidr = a.tpidr • b.tpidr := rfl
@@ -1222,8 +1234,6 @@ theorem ext {a b : MachineFrag}
 @[simp] theorem op_sigActions (a b : MachineFrag) : (a • b).sigActions = a.sigActions • b.sigActions := rfl
 @[simp] theorem op_sigAltStack (a b : MachineFrag) : (a • b).sigAltStack = a.sigAltStack • b.sigAltStack := rfl
 @[simp] theorem op_exclBound (a b : MachineFrag) : (a • b).exclBound = a.exclBound • b.exclBound := rfl
-@[simp] theorem op_oracle (a b : MachineFrag) : (a • b).oracle = a.oracle • b.oracle := rfl
-@[simp] theorem op_oracleIdx (a b : MachineFrag) : (a • b).oracleIdx = a.oracleIdx • b.oracleIdx := rfl
 @[simp] theorem op_sigMask (a b : MachineFrag) : (a • b).sigMask = a.sigMask • b.sigMask := rfl
 @[simp] theorem op_sigPending (a b : MachineFrag) : (a • b).sigPending = a.sigPending • b.sigPending := rfl
 
@@ -1309,8 +1319,6 @@ def MachineRelProp (s : State) (f : MachineFrag) : Prop :=
   ExclOptRel (fun acts => s.sigActions = acts) f.sigActions ∧
   ExclOptRel (fun sas => s.sigAltStack = sas) f.sigAltStack ∧
   (∀ k, f.exclBound.bound = some k → s.exclFails.length ≤ k) ∧
-  DfracAgreeOptRel s.oracle f.oracle ∧
-  ExclOptRel (fun lb => lb ≤ s.oracleIdx) f.oracleIdx ∧
   ExclOptRel (fun mask => s.sigMask = mask) f.sigMask ∧
   ExclOptRel (fun pend => s.sigPending = pend) f.sigPending
 
@@ -1448,15 +1456,15 @@ private theorem dataCellRel_mono_left {m : Memory} {a : BitVec 64} {c1 c2 : Data
 theorem machineRelProp_valid {s : State} {f : MachineFrag} (h : MachineRelProp s f) : ✓ f := by
   rcases f with ⟨r, tp, dm, cm, eb, o⟩
   rcases h with ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, _, hfds, _, hstdin, hstdout, hstderr,
-                 hfs, hva, hsa, hsas, _, horacle, horacleIdx, hsm, hsp⟩
+                 hfs, hva, hsa, hsas, _, hsm, hsp⟩
   dsimp only [MachineFragFor.anonMem,
     MachineFragFor.brk, MachineFragFor.physBudget, MachineFragFor.fds,
     MachineFragFor.fdCredit, MachineFragFor.stdin, MachineFragFor.stdout,
     MachineFragFor.stderr, MachineFragFor.fsEntries, MachineFragFor.vaSlots,
-    MachineFragFor.sigActions, MachineFragFor.sigAltStack, MachineFragFor.oracle,
-    MachineFragFor.oracleIdx, MachineFragFor.sigMask, MachineFragFor.sigPending] at *
+    MachineFragFor.sigActions, MachineFragFor.sigAltStack,
+    MachineFragFor.sigMask, MachineFragFor.sigPending] at *
   show MachineFragFor.ValidProp ⟨r, tp, dm, cm, eb, o⟩
-  refine ⟨?_, ?_, ?_, ?_, ⟨?_, ?_, trivial, ?_, trivial, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
+  refine ⟨?_, ?_, ?_, ?_, ⟨?_, ?_, trivial, ?_, trivial, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩⟩
   · cases hr : r with
     | none => trivial
     | some z =>
@@ -1556,20 +1564,6 @@ theorem machineRelProp_valid {s : State} {f : MachineFrag} (h : MachineRelProp s
       cases z with
       | excl _ => trivial
       | invalid => exact hsas
-  · cases hor : o.oracle with
-    | none => trivial
-    | some p =>
-      rw [hor] at horacle
-      rcases p with ⟨dq, ag⟩
-      rw [horacle.2]
-      exact (Iris.CMRA.valid_iff_validN' 0).mpr ⟨horacle.1.validN, Iris.Agree.toAgree_validN⟩
-  · cases hoi : o.oracleIdx with
-    | none => trivial
-    | some z =>
-      rw [hoi] at horacleIdx
-      cases z with
-      | excl _ => trivial
-      | invalid => exact horacleIdx
   · cases hsm_opt : o.sigMask with
     | none => trivial
     | some z =>
@@ -1621,12 +1615,13 @@ private theorem split_vma_entries :
       (∀ addr sz, entries.count (addr, sz) = t1 addr sz + t2 addr sz) →
       ∃ e1 e2 : List (BitVec 64 × Nat),
         (∀ addr sz, e1.count (addr, sz) = t1 addr sz) ∧
-        entries.length = e1.length + e2.length ∧
+        (∀ w : Nat → Nat, (entries.map (fun e => w e.2)).sum =
+          (e1.map (fun e => w e.2)).sum + (e2.map (fun e => w e.2)).sum) ∧
         (∀ x, x ∈ e1 → x ∈ entries) ∧
         (∀ x, x ∈ e2 → x ∈ entries) ∧
         (∀ x, x ∈ entries → x ∈ e1 ∨ x ∈ e2)
   | [], t1, t2, hcnt => by
-    refine ⟨[], [], fun addr sz => ?_, rfl, fun _ h => h, fun _ h => h, (fun _ h => nomatch h)⟩
+    refine ⟨[], [], fun addr sz => ?_, fun _ => rfl, fun _ h => h, fun _ h => h, (fun _ h => nomatch h)⟩
     have hc := hcnt addr sz
     rw [List.count_nil] at hc ⊢
     omega
@@ -1636,7 +1631,7 @@ private theorem split_vma_entries :
     by_cases hpos : 0 < t1 a0 s0
     · let t1' : BitVec 64 → Nat → Nat := fun a s =>
         if a == a0 && s == s0 then t1 a s - 1 else t1 a s
-      obtain ⟨e1, e2, he1_cnt, hlen, hsub1, hsub2, hcov⟩ := split_vma_entries es t1' t2 (fun addr sz => by
+      obtain ⟨e1, e2, he1_cnt, hsum, hsub1, hsub2, hcov⟩ := split_vma_entries es t1' t2 (fun addr sz => by
         have hc := hcnt addr sz
         by_cases heq : (a0, s0) = (addr, sz)
         · rcases Prod.mk.inj heq with ⟨rfl, rfl⟩
@@ -1650,7 +1645,7 @@ private theorem split_vma_entries :
           dsimp only [t1']
           rw [hneq]
           simpa using hc)
-      refine ⟨(a0, s0) :: e1, e2, fun addr sz => ?_, by simp [hlen]; omega,
+      refine ⟨(a0, s0) :: e1, e2, fun addr sz => ?_, fun w => by simp [hsum w]; omega,
         fun x hx => ?_, fun x hx => List.mem_cons_of_mem _ (hsub2 x hx), fun x hx => ?_⟩
       · by_cases heq : (a0, s0) = (addr, sz)
         · rcases Prod.mk.inj heq with ⟨rfl, rfl⟩
@@ -1675,7 +1670,7 @@ private theorem split_vma_entries :
       have hpos2 : 0 < t2 a0 s0 := by omega
       let t2' : BitVec 64 → Nat → Nat := fun a s =>
         if a == a0 && s == s0 then t2 a s - 1 else t2 a s
-      obtain ⟨e1, e2, he1_cnt, hlen, hsub1, hsub2, hcov⟩ := split_vma_entries es t1 t2' (fun addr sz => by
+      obtain ⟨e1, e2, he1_cnt, hsum, hsub1, hsub2, hcov⟩ := split_vma_entries es t1 t2' (fun addr sz => by
         have hc := hcnt addr sz
         by_cases heq : (a0, s0) = (addr, sz)
         · rcases Prod.mk.inj heq with ⟨rfl, rfl⟩
@@ -1689,7 +1684,7 @@ private theorem split_vma_entries :
           dsimp only [t2']
           rw [hneq]
           simpa using hc)
-      refine ⟨e1, (a0, s0) :: e2, he1_cnt, by simp [hlen]; omega,
+      refine ⟨e1, (a0, s0) :: e2, he1_cnt, fun w => by simp [hsum w]; omega,
         fun x hx => List.mem_cons_of_mem _ (hsub1 x hx),
         fun x hx => ?_, fun x hx => ?_⟩
       · rcases List.mem_cons.mp hx with rfl | hx'
@@ -1701,30 +1696,16 @@ private theorem split_vma_entries :
           · exact Or.inl h1
           · exact Or.inr (List.mem_cons_of_mem _ h2)
 
-private theorem obsSlotCost_sum_of_le (g : VaGranularity) :
-    ∀ (l : List (Nat × Nat)), (∀ e ∈ l, e.2 ≤ g.maxVmaBytes) →
-      (l.map (fun e => vaObsSlotCost g e.2)).sum = 2 * l.length
-  | [], _ => rfl
-  | e :: es, hle => by
-    have he := hle e List.mem_cons_self
-    have ih := obsSlotCost_sum_of_le g es (fun x hx => hle x (List.mem_cons_of_mem _ hx))
-    have hc : vaObsSlotCost g e.2 = 2 := by simp [vaObsSlotCost, he]
-    simp only [List.map_cons, List.sum_cons, List.length_cons, hc, ih]
-    omega
-
 theorem vaPoolRelAt_mono_left {g : VaGranularity} {m : Memory} {p1 p2 : VaPool}
     (hr : VaPoolRelAt g m (VaPool.add p1 p2)) : VaPoolRelAt g m p1 := by
   rcases hr with hemp | ⟨entries, obstacles, stackLo, stackSize, hst, hcnt, hbnd, hunmap, hobs, hbud⟩
   · exact Or.inl (VaPool.empty_of_add hemp).1
-  · obtain ⟨e1, e2, he1_cnt, helen, hsub1, hsub2, hcov⟩ :=
+  · obtain ⟨e1, e2, he1_cnt, hsum, hsub1, hsub2, hcov⟩ :=
       split_vma_entries entries p1.tokens p2.tokens hcnt
     let e2Obs : List (Nat × Nat) := e2.map (fun e => (e.1.toNat, e.2))
-    have he2_le : ∀ e ∈ e2Obs, e.2 ≤ g.maxVmaBytes := by
-      intro e he
-      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
-      exact (hbnd x (hsub2 x hx)).1
-    have he2_cost : (e2Obs.map (fun e => vaObsSlotCost g e.2)).sum = 2 * e2.length := by
-      rw [obsSlotCost_sum_of_le g e2Obs he2_le, List.length_map]
+    have he2_cost : (e2Obs.map (fun e => vaObsSlotCost g e.2)).sum =
+        (e2.map (fun e => vaObsSlotCost g e.2)).sum := by
+      simp [e2Obs, List.map_map, Function.comp_def]
     refine Or.inr ⟨e1, e2Obs ++ obstacles, stackLo, stackSize, hst, he1_cnt,
       fun e he => hbnd e (hsub1 e he), ?_, ?_, ?_⟩
     · intro a hlo hhi hs hout1 hout_obs
@@ -1734,9 +1715,14 @@ theorem vaPoolRelAt_mono_left {g : VaGranularity} {m : Memory} {p1 p2 : VaPool}
       · exact hout_obs (e.1.toNat, e.2) (List.mem_append_left _ (List.mem_map.mpr ⟨e, h2, rfl⟩))
     · intro e he
       rcases List.mem_append.mp he with h2 | ho
-      · exact Or.inl (he2_le e h2)
+      · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp h2
+        have hx_le := (hbnd x (hsub2 x hx)).1
+        cases g with
+        | mib64 => exact Or.inr (Or.inr ⟨rfl, hx_le⟩)
+        | gib64 | gib2 | gib1 | mib512 | mib256 => exact Or.inl hx_le
       · exact hobs e ho
     · have hv_op : (VaPool.add p1 p2).val = p1.val + p2.val := rfl
+      have hsum_cost := hsum (vaObsSlotCost g)
       rw [List.map_append, List.sum_append, he2_cost]
       omega
 
@@ -1793,14 +1779,14 @@ theorem machineRelProp_mono {s : State} {b1 b2 : MachineFrag}
     (hrel : MachineRelProp s b1) (hinc : b2 ≼ b1) : MachineRelProp s b2 := by
   rcases hinc with ⟨bf, rfl⟩
   rcases hrel with ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc, hstdin, hstdout,
-                    hstderr, hfs, hva, hsa, hsas, hexcl, horacle, horacleIdx, hsm, hsp⟩
+                    hstderr, hfs, hva, hsa, hsas, hexcl, hsm, hsp⟩
   simp only [MachineFrag.op_regs, MachineFrag.op_tpidr, MachineFrag.op_dataMem,
     MachineFrag.op_codeMem, MachineFrag.op_anonMem, MachineFrag.op_brk,
     MachineFrag.op_physBudget, MachineFrag.op_fds, MachineFrag.op_fdCredit,
     MachineFrag.op_stdin, MachineFrag.op_stdout, MachineFrag.op_stderr,
     MachineFrag.op_fsEntries, MachineFrag.op_vaSlots, MachineFrag.op_sigActions,
-    MachineFrag.op_sigAltStack, MachineFrag.op_exclBound, MachineFrag.op_oracle,
-    MachineFrag.op_oracleIdx, MachineFrag.op_sigMask, MachineFrag.op_sigPending] at *
+    MachineFrag.op_sigAltStack, MachineFrag.op_exclBound,
+    MachineFrag.op_sigMask, MachineFrag.op_sigPending] at *
   refine ⟨exclOptRel_mono_left hregs,
           dfracAgreeOptRel_mono_left htpidr,
           ?_, ?_, ?_,
@@ -1814,8 +1800,6 @@ theorem machineRelProp_mono {s : State} {b1 b2 : MachineFrag}
           exclOptRel_mono_left hsa,
           exclOptRel_mono_left hsas,
           ?_,
-          dfracAgreeOptRel_mono_left horacle,
-          exclOptRel_mono_left horacleIdx,
           exclOptRel_mono_left hsm,
           exclOptRel_mono_left hsp⟩
   · intro a c hc
@@ -1899,8 +1883,6 @@ instance instIsViewRelMachine : IsViewRel MachineViewRel where
       trivial,
       (fun _ h => nomatch h),
       trivial,
-      trivial,
-      trivial,
       trivial⟩
 
 instance instIsViewRelDiscreteMachine : IsViewRelDiscrete MachineViewRel where
@@ -1913,12 +1895,422 @@ abbrev MachineUR : Type := View MachineViewRel
     excused non-exit stops. -/
 abbrev StopPred : Type := List State → State → Prop
 
+/-- Exclusive-or-discarded tracking slot camera (`none | own a | ignored | invalid`):
+    - `.none` is the unit;
+    - `.own a` grants exclusive ownership of the tracked channel value `a`;
+    - `.ignored` is persistent (`CoreId`) and incompatible with `.own _`, guaranteeing that no
+      frame holds `.own _` so authoritative updates proceed freely without touching this channel;
+    - `.own a` transitions frame-preservingly to `.ignored` via a basic update (`|==>`). -/
+inductive TrackSlot (α : Type) where
+  | none
+  | own (val : α)
+  | ignored
+  | invalid
+  deriving DecidableEq, Repr, Inhabited, BEq
+
+namespace TrackSlot
+
+def op {α : Type} : TrackSlot α → TrackSlot α → TrackSlot α
+  | .none, x => x
+  | x, .none => x
+  | .ignored, .ignored => .ignored
+  | _, _ => .invalid
+
+def core {α : Type} : TrackSlot α → TrackSlot α
+  | .none => .none
+  | .own _ => .none
+  | .ignored => .ignored
+  | .invalid => .invalid
+
+def ValidProp {α : Type} : TrackSlot α → Prop
+  | .invalid => False
+  | _ => True
+
+def Rel {α : Type} (P : α → Prop) : TrackSlot α → Prop
+  | .none => True
+  | .own a => P a
+  | .ignored => True
+  | .invalid => False
+
+instance instCOFE (α : Type) : Iris.COFE (TrackSlot α) :=
+  Iris.COFE.ofDiscrete (TrackSlot α)
+
+instance instDiscrete (α : Type) : Iris.OFE.Discrete (TrackSlot α) := ⟨fun h => h⟩
+
+instance instDiscreteE {α : Type} (x : TrackSlot α) : Iris.OFE.DiscreteE x := ⟨fun h => h⟩
+
+instance instCMRA (α : Type) : Iris.CMRA (TrackSlot α) where
+  pcore x := some (core x)
+  op := op
+  Valid := ValidProp
+  ValidN _ := ValidProp
+  op_ne.ne _ _ _ h := h ▸ rfl
+  pcore_ne {_ _ _ cx} hEq hpc := by subst hEq; exact ⟨cx, hpc, rfl⟩
+  validN_ne hEq hv := hEq ▸ hv
+  valid_iff_validN := ⟨fun h _ => h, fun h => h 0⟩
+  validN_succ h := h
+  validN_op_left {n x y} h := by
+    cases x <;> cases y <;> first | trivial | exact False.elim h
+  assoc {x y z} := by
+    cases x <;> cases y <;> cases z <;> rfl
+  comm {x y} := by
+    cases x <;> cases y <;> rfl
+  pcore_op_left {x cx} h := by
+    have hcx : cx = core x := (Option.some.inj h).symm
+    subst hcx
+    cases x <;> rfl
+  pcore_idem {x cx} h := by
+    have hcx : cx = core x := (Option.some.inj h).symm
+    subst hcx
+    cases x <;> rfl
+  pcore_op_mono {x cx} h y := by
+    have hcx : cx = core x := (Option.some.inj h).symm
+    subst hcx
+    refine ⟨core (op x y), ?_⟩
+    cases x <;> cases y <;> rfl
+  extend _ h := ⟨_, _, h, rfl, rfl⟩
+
+instance instCMRADiscrete (α : Type) : Iris.CMRA.Discrete (TrackSlot α) where
+  discrete_valid h := h
+
+instance instUCMRA (α : Type) : Iris.UCMRA (TrackSlot α) where
+  unit := .none
+  unit_valid := trivial
+  unit_left_id {x} := by cases x <;> rfl
+  pcore_unit := rfl
+
+instance instCoreIdNone (α : Type) : Iris.CMRA.CoreId (TrackSlot.none : TrackSlot α) where
+  core_id := rfl
+
+instance instCoreIdIgnored (α : Type) : Iris.CMRA.CoreId (TrackSlot.ignored : TrackSlot α) where
+  core_id := rfl
+
+theorem rel_mono {α : Type} {P : α → Prop} {b1 b2 : TrackSlot α}
+    (h : Rel P (b1 • b2)) : Rel P b1 := by
+  cases b1 <;> cases b2 <;> first | trivial | exact h | exact False.elim h
+
+theorem rel_validN {α : Type} {P : α → Prop} {n : Nat} {x : TrackSlot α}
+    (h : Rel P x) : ✓{n} x := by
+  cases x <;> first | trivial | exact False.elim h
+
+theorem op_own_frame_none {α : Type} {P : α → Prop} {a : α} {bf : TrackSlot α}
+    (h : Rel P (TrackSlot.own a • bf)) : bf = .none ∧ P a := by
+  cases bf with
+  | none => exact ⟨rfl, h⟩
+  | own _ | ignored | invalid => exact False.elim h
+
+theorem op_ignored_frame {α : Type} {P : α → Prop} {bf : TrackSlot α}
+    (h : Rel P (TrackSlot.ignored • bf)) : bf = .none ∨ bf = .ignored := by
+  cases bf with
+  | none => exact .inl rfl
+  | ignored => exact .inr rfl
+  | own _ | invalid => exact False.elim h
+
+theorem op_ignored_preserved {α : Type} {P : α → Prop} {bf : TrackSlot α}
+    (h : bf = .none ∨ bf = .ignored) : Rel P (TrackSlot.ignored • bf) := by
+  rcases h with rfl | rfl <;> trivial
+
+theorem op_own_update {α : Type} {P P' : α → Prop} {a a' : α} {bf : TrackSlot α}
+    (h : Rel P (TrackSlot.own a • bf)) (hp' : P' a') :
+    Rel P' (TrackSlot.own a' • bf) := by
+  obtain ⟨rfl, _⟩ := op_own_frame_none h
+  exact hp'
+
+theorem op_own_to_ignored {α : Type} {P : α → Prop} {a : α} {bf : TrackSlot α}
+    (h : Rel P (TrackSlot.own a • bf)) :
+    Rel P (TrackSlot.ignored • bf) := by
+  obtain ⟨rfl, _⟩ := op_own_frame_none h
+  trivial
+
+end TrackSlot
+
+/-- Extended-`Nat` additive memory-access credit camera (`finite n | unbounded`):
+    - `.finite a • .finite b = .finite (a + b)` (splittable additive credits with unit `.finite 0`);
+    - `.unbounded` is persistent (`CoreId`) and absorbs any finite credit
+      (`.unbounded = .unbounded • .finite k`), so memory-unbounded proofs discharge credit
+      obligations without counting bytes. -/
+inductive MemCredit where
+  | finite (val : Nat)
+  | unbounded
+  deriving DecidableEq, Repr, Inhabited, BEq
+
+namespace MemCredit
+
+def op : MemCredit → MemCredit → MemCredit
+  | .finite a, .finite b => .finite (a + b)
+  | _, _ => .unbounded
+
+def core : MemCredit → MemCredit
+  | .finite _ => .finite 0
+  | .unbounded => .unbounded
+
+def Rel (used : Nat) (cap : Option Nat) (c : MemCredit) : Prop :=
+  match cap, c with
+  | none, _ => True
+  | some B, .finite k => used + k ≤ B
+  | some _, .unbounded => False
+
+instance instCOFE : Iris.COFE MemCredit := Iris.COFE.ofDiscrete MemCredit
+instance instDiscrete : Iris.OFE.Discrete MemCredit := ⟨fun h => h⟩
+instance instDiscreteE (x : MemCredit) : Iris.OFE.DiscreteE x := ⟨fun h => h⟩
+
+instance instCMRA : Iris.CMRA MemCredit where
+  pcore x := some (core x)
+  op := op
+  Valid _ := True
+  ValidN _ _ := True
+  op_ne.ne _ _ _ h := h ▸ rfl
+  pcore_ne {_ _ _ cx} hEq hpc := by subst hEq; exact ⟨cx, hpc, rfl⟩
+  validN_ne _ h := h
+  valid_iff_validN := ⟨fun h _ => h, fun h => h 0⟩
+  validN_succ h := h
+  validN_op_left h := h
+  assoc {x y z} := by
+    cases x <;> cases y <;> cases z <;> simp [op, Nat.add_assoc]
+  comm {x y} := by
+    cases x <;> cases y <;> simp [op, Nat.add_comm]
+  pcore_op_left {x cx} h := by
+    have hcx : cx = core x := (Option.some.inj h).symm
+    subst hcx
+    cases x <;> simp [core, op]
+  pcore_idem {x cx} h := by
+    have hcx : cx = core x := (Option.some.inj h).symm
+    subst hcx
+    cases x <;> rfl
+  pcore_op_mono {x cx} h y := by
+    have hcx : cx = core x := (Option.some.inj h).symm
+    subst hcx
+    refine ⟨core (op x y), ?_⟩
+    cases x <;> cases y <;> rfl
+  extend _ h := ⟨_, _, h, rfl, rfl⟩
+
+instance instCMRADiscrete : Iris.CMRA.Discrete MemCredit where
+  discrete_valid h := h
+
+instance instUCMRA : Iris.UCMRA MemCredit where
+  unit := .finite 0
+  unit_valid := trivial
+  unit_left_id {x} := by
+    cases x with
+    | finite n => exact congrArg finite (Nat.zero_add n)
+    | unbounded => rfl
+  pcore_unit := rfl
+
+instance instCoreIdZero : Iris.CMRA.CoreId (MemCredit.finite 0) where
+  core_id := rfl
+
+instance instCoreIdUnbounded : Iris.CMRA.CoreId MemCredit.unbounded where
+  core_id := rfl
+
+theorem rel_mono {used : Nat} {cap : Option Nat} {b1 b2 : MemCredit}
+    (h : Rel used cap (b1 • b2)) : Rel used cap b1 := by
+  cases cap with
+  | none => trivial
+  | some B =>
+    cases b1 with
+    | finite k1 =>
+      cases b2 with
+      | finite k2 => exact Nat.le_trans (Nat.add_le_add_left (Nat.le_add_right k1 k2) used) h
+      | unbounded => exact False.elim h
+    | unbounded =>
+      cases b2 <;> exact False.elim h
+
+theorem rel_spend {used k : Nat} {cap : Option Nat} {bf : MemCredit}
+    (h : Rel used cap (MemCredit.finite k • bf)) :
+    Rel (used + k) cap (MemCredit.finite 0 • bf) := by
+  cases cap with
+  | none => trivial
+  | some B =>
+    cases bf with
+    | finite f =>
+      change used + (k + f) ≤ B at h
+      change (used + k) + (0 + f) ≤ B
+      omega
+    | unbounded => exact False.elim h
+
+theorem unbounded_op_finite (k : Nat) :
+    MemCredit.unbounded = MemCredit.unbounded • MemCredit.finite k := rfl
+
+theorem finite_add (a b : Nat) :
+    MemCredit.finite (a + b) = MemCredit.finite a • MemCredit.finite b := rfl
+
+end MemCredit
+
+/-- Authoritative effect-trace, `PSTATE.DIT`, and optional memory-access cap state. -/
+@[ext]
+structure EffAuth where
+  eff    : List Effect := []
+  dit    : Bool := false
+  memCap : Option Nat := none
+  deriving DecidableEq, Repr, Inhabited, BEq
+
+/-- Orthogonal effect-channel resource fragment inside `StopTraceFragUR`:
+    - `eff`: raw accumulated `List Effect` (`ownEffects` / `ownEffectsIgnored`)
+    - `ct`: projected constant-time trace `ctTrace? eff = some ct` (`ownCtTrace` / `ownCtTraceIgnored`)
+    - `sysc`: projected external syscall trace `syscallTrace eff = st`
+      (`ownSyscallTrace` / `ownSyscallTraceIgnored`)
+    - `dit`: discardable-fraction `PSTATE.DIT` (`ownDit`)
+    - `memCap`: persistent agreement on the active optional memory-access cap (`ownMemCap`)
+    - `memCred`: splittable additive memory-access credits (`ownMemCredits` / `ownMemCreditsUnbounded`)
+    - `memSpent`: splittable additive lower-bound memory-access receipts (`ownMemSpent`). -/
+@[ext]
+structure EffFrag where
+  eff      : TrackSlot (List Effect) := .none
+  ct       : TrackSlot (List Effect) := .none
+  sysc     : TrackSlot (List SyscallEvent) := .none
+  dit      : Option (Iris.DFrac × Iris.Agree (DiscreteVal Bool)) := none
+  memCap   : Option (Iris.Agree (DiscreteVal (Option Nat))) := none
+  memCred  : MemCredit := .finite 0
+  memSpent : NatAdd := ⟨0⟩
+
+namespace EffFrag
+
+def opVal (a b : EffFrag) : EffFrag where
+  eff      := a.eff • b.eff
+  ct       := a.ct • b.ct
+  sysc     := a.sysc • b.sysc
+  dit      := a.dit • b.dit
+  memCap   := a.memCap • b.memCap
+  memCred  := a.memCred • b.memCred
+  memSpent := a.memSpent • b.memSpent
+
+def coreVal (f : EffFrag) : EffFrag where
+  eff      := Iris.CMRA.core f.eff
+  ct       := Iris.CMRA.core f.ct
+  sysc     := Iris.CMRA.core f.sysc
+  dit      := Iris.CMRA.core f.dit
+  memCap   := Iris.CMRA.core f.memCap
+  memCred  := Iris.CMRA.core f.memCred
+  memSpent := Iris.CMRA.core f.memSpent
+
+def ValidProp (f : EffFrag) : Prop :=
+  ✓ f.eff ∧ ✓ f.ct ∧ ✓ f.sysc ∧ ✓ f.dit ∧ ✓ f.memCap ∧ ✓ f.memCred ∧ ✓ f.memSpent
+
+instance instCOFE : Iris.COFE EffFrag := Iris.COFE.ofDiscrete EffFrag
+instance instDiscrete : Iris.OFE.Discrete EffFrag := ⟨fun h => h⟩
+instance instDiscreteE (x : EffFrag) : Iris.OFE.DiscreteE x := ⟨fun h => h⟩
+
+instance instCMRA : Iris.CMRA EffFrag where
+  pcore x := some (coreVal x)
+  op := opVal
+  Valid := ValidProp
+  ValidN _ := ValidProp
+  op_ne.ne _ _ _ h := h ▸ rfl
+  pcore_ne {_ _ _ cx} hEq hpc := by subst hEq; exact ⟨cx, hpc, rfl⟩
+  validN_ne hEq hv := hEq ▸ hv
+  valid_iff_validN := ⟨fun h _ => h, fun h => h 0⟩
+  validN_succ h := h
+  validN_op_left {n x y} h :=
+    ⟨Iris.CMRA.valid_op_left h.1, Iris.CMRA.valid_op_left h.2.1, Iris.CMRA.valid_op_left h.2.2.1,
+     Iris.CMRA.valid_op_left h.2.2.2.1, Iris.CMRA.valid_op_left h.2.2.2.2.1,
+     Iris.CMRA.valid_op_left h.2.2.2.2.2.1, Iris.CMRA.valid_op_left h.2.2.2.2.2.2⟩
+  assoc := by intro x y z; apply EffFrag.ext <;> exact Iris.CMRA.assoc
+  comm := by intro x y; apply EffFrag.ext <;> exact Iris.CMRA.comm
+  pcore_op_left {x cx} h := by
+    have hcx : cx = coreVal x := (Option.some.inj h).symm
+    subst hcx
+    apply EffFrag.ext <;> exact Iris.CMRA.core_op _
+  pcore_idem {x cx} h := by
+    have hcx : cx = coreVal x := (Option.some.inj h).symm
+    subst hcx
+    exact congrArg some (EffFrag.ext
+      (Iris.CMRA.core_idem x.eff)
+      (Iris.CMRA.core_idem x.ct)
+      (Iris.CMRA.core_idem x.sysc)
+      (Iris.CMRA.core_idem x.dit)
+      (Iris.CMRA.core_idem x.memCap)
+      (Iris.CMRA.core_idem x.memCred)
+      (Iris.CMRA.core_idem x.memSpent))
+  pcore_op_mono {x cx} h y := by
+    have hcx : cx = coreVal x := (Option.some.inj h).symm
+    subst hcx
+    obtain ⟨z1, hz1⟩ := core_mono_total (x := x.eff) (y := (opVal x y).eff) ⟨y.eff, rfl⟩
+    obtain ⟨z2, hz2⟩ := core_mono_total (x := x.ct) (y := (opVal x y).ct) ⟨y.ct, rfl⟩
+    obtain ⟨z3, hz3⟩ := core_mono_total (x := x.sysc) (y := (opVal x y).sysc) ⟨y.sysc, rfl⟩
+    obtain ⟨z4, hz4⟩ := core_mono_total (x := x.dit) (y := (opVal x y).dit) ⟨y.dit, rfl⟩
+    obtain ⟨z5, hz5⟩ := core_mono_total (x := x.memCap) (y := (opVal x y).memCap) ⟨y.memCap, rfl⟩
+    obtain ⟨z6, hz6⟩ := core_mono_total (x := x.memCred) (y := (opVal x y).memCred) ⟨y.memCred, rfl⟩
+    obtain ⟨z7, hz7⟩ := core_mono_total (x := x.memSpent) (y := (opVal x y).memSpent) ⟨y.memSpent, rfl⟩
+    exact ⟨⟨z1, z2, z3, z4, z5, z6, z7⟩,
+      congrArg some (EffFrag.ext hz1 hz2 hz3 hz4 hz5 hz6 hz7)⟩
+  extend _ h := ⟨_, _, h, rfl, rfl⟩
+
+instance instCMRADiscrete : Iris.CMRA.Discrete EffFrag where
+  discrete_valid h := h
+
+instance instUCMRA : Iris.UCMRA EffFrag where
+  unit := {}
+  unit_valid :=
+    ⟨Iris.UCMRA.unit_valid, Iris.UCMRA.unit_valid, Iris.UCMRA.unit_valid, Iris.UCMRA.unit_valid,
+     Iris.UCMRA.unit_valid, Iris.UCMRA.unit_valid, Iris.UCMRA.unit_valid⟩
+  unit_left_id {x} :=
+    EffFrag.ext
+      (Iris.UCMRA.unit_left_id (x := x.eff))
+      (Iris.UCMRA.unit_left_id (x := x.ct))
+      (Iris.UCMRA.unit_left_id (x := x.sysc))
+      (Iris.UCMRA.unit_left_id (x := x.dit))
+      (Iris.UCMRA.unit_left_id (x := x.memCap))
+      (Iris.UCMRA.unit_left_id (x := x.memCred))
+      (Iris.UCMRA.unit_left_id (x := x.memSpent))
+  pcore_unit := congrArg some (EffFrag.ext rfl rfl rfl rfl rfl rfl rfl)
+
+@[simp] theorem op_eff (a b : EffFrag) : (a • b).eff = a.eff • b.eff := rfl
+@[simp] theorem op_ct (a b : EffFrag) : (a • b).ct = a.ct • b.ct := rfl
+@[simp] theorem op_sysc (a b : EffFrag) : (a • b).sysc = a.sysc • b.sysc := rfl
+@[simp] theorem op_dit (a b : EffFrag) : (a • b).dit = a.dit • b.dit := rfl
+@[simp] theorem op_memCap (a b : EffFrag) : (a • b).memCap = a.memCap • b.memCap := rfl
+@[simp] theorem op_memCred (a b : EffFrag) : (a • b).memCred = a.memCred • b.memCred := rfl
+@[simp] theorem op_memSpent (a b : EffFrag) : (a • b).memSpent = a.memSpent • b.memSpent := rfl
+
+theorem eq_unit_of_op_eq_unit {a b : EffFrag} (h : a • b = ({} : EffFrag)) : a = {} := by
+  have heff : a.eff • b.eff = .none := congrArg EffFrag.eff h
+  have hct : a.ct • b.ct = .none := congrArg EffFrag.ct h
+  have hsysc : a.sysc • b.sysc = .none := congrArg EffFrag.sysc h
+  have hdit : a.dit • b.dit = none := congrArg EffFrag.dit h
+  have hcap : a.memCap • b.memCap = none := congrArg EffFrag.memCap h
+  have hcred : a.memCred • b.memCred = .finite 0 := congrArg EffFrag.memCred h
+  have hspent : a.memSpent • b.memSpent = ⟨0⟩ := congrArg EffFrag.memSpent h
+  apply EffFrag.ext
+  · cases ha : a.eff <;> cases hb : b.eff <;> rw [ha, hb] at heff <;> first | rfl | exact nomatch heff
+  · cases ha : a.ct <;> cases hb : b.ct <;> rw [ha, hb] at hct <;> first | rfl | exact nomatch hct
+  · cases ha : a.sysc <;> cases hb : b.sysc <;> rw [ha, hb] at hsysc <;> first | rfl | exact nomatch hsysc
+  · cases ha : a.dit <;> cases hb : b.dit <;> rw [ha, hb] at hdit <;> first | rfl | exact nomatch hdit
+  · cases ha : a.memCap <;> cases hb : b.memCap <;> rw [ha, hb] at hcap <;> first | rfl | exact nomatch hcap
+  · cases ha : a.memCred with
+    | finite ka =>
+      cases hb : b.memCred with
+      | finite kb =>
+        rw [ha, hb] at hcred
+        have hk : ka + kb = 0 := by injection hcred
+        exact congrArg MemCredit.finite (by omega)
+      | unbounded => rw [ha, hb] at hcred; exact nomatch hcred
+    | unbounded => rw [ha] at hcred; cases hb : b.memCred <;> rw [hb] at hcred <;> exact nomatch hcred
+  · have hs : a.memSpent.val + b.memSpent.val = 0 := congrArg NatAdd.val hspent
+    exact NatAdd.ext (show a.memSpent.val = 0 by omega)
+
+end EffFrag
+
+/-- View relation tying `EffAuth` to `EffFrag` when effect tracking is active (`trackEff = true`). -/
+def EffFragRel (a : EffAuth) (f : EffFrag) : Prop :=
+  TrackSlot.Rel (fun e => a.eff = e) f.eff ∧
+  TrackSlot.Rel (fun ct => ctTrace? a.eff = some ct) f.ct ∧
+  TrackSlot.Rel (fun st => syscallTrace a.eff = st) f.sysc ∧
+  DfracAgreeOptRel a.dit f.dit ∧
+  (∀ ag, f.memCap = some ag → Iris.OFE.Dist 0 ag (Iris.toAgree (DiscreteVal.mk a.memCap))) ∧
+  MemCredit.Rel (memAccessBytes a.eff) a.memCap f.memCred ∧
+  f.memSpent.val ≤ memAccessBytes a.eff
+
 /-- Fragment carrier for `StopTraceUR`:
-    - `fst`: persistent agreement on the active `StopPred`
-    - `snd`: persistent pointwise agreement on visited states `tr[idx]? = some st` -/
+    - `fst.1.1`: persistent agreement on the active `StopPred`
+    - `fst.1.2`: persistent agreement on the optional trace-length horizon `M : Nat`
+    - `fst.2`: persistent pointwise agreement on visited states `tr[idx]? = some st`
+    - `snd`: orthogonal effect-trace, CT-trace, syscall-trace, `PSTATE.DIT`, and memory-access
+      credit/spent resource bundle `EffFrag` (always `{}` when `trackEff = false`). -/
 abbrev StopTraceFragUR : Type :=
-  Option (Iris.Agree (DiscreteVal StopPred)) ×
-    (Nat → Option (Iris.Agree (DiscreteVal State)))
+  ((Option (Iris.Agree (DiscreteVal StopPred)) ×
+    Option (Iris.Agree (DiscreteVal Nat))) ×
+    (Nat → Option (Iris.Agree (DiscreteVal State)))) ×
+  EffFrag
 
 private theorem optAgree_dist0_mono {α : Type}
     {m1 m2 mf : Option (Iris.Agree (DiscreteVal α))} {v : α}
@@ -1965,14 +2357,51 @@ private theorem optAgree_validN_of_dist0 {α : Type} {n : Nat}
     rw [heq]
     exact Iris.Agree.toAgree_validN (n := n) (a := DiscreteVal.mk v)
 
-/-- View relation tying `(onStop, tr)` to stop-predicate and trace-index agreements. -/
+/-- View relation tying `((onStop, horizon), tr, trackEff, effAuth)` to stop-predicate,
+    optional trace-length horizon, trace-index, and orthogonal effect/CT/syscall/DIT/memory-access
+    fragments. -/
 def StopTraceViewRel :
-    ViewRel (DiscreteVal (StopPred × List State)) StopTraceFragUR :=
+    ViewRel (DiscreteVal (((StopPred × Option Nat) × List State) × (Bool × EffAuth))) StopTraceFragUR :=
   fun _ auth frag =>
-    (∀ ag, frag.1 = some ag →
-      Iris.OFE.Dist 0 ag (Iris.toAgree ⟨auth.val.1⟩)) ∧
-    (∀ idx ag, frag.2 idx = some ag →
-      ∃ st : State, Iris.OFE.Dist 0 ag (Iris.toAgree ⟨st⟩) ∧ auth.val.2[idx]? = some st)
+    (∀ ag, frag.1.1.1 = some ag →
+      Iris.OFE.Dist 0 ag (Iris.toAgree ⟨auth.val.1.1.1⟩)) ∧
+    (∀ ag, frag.1.1.2 = some ag →
+      ∃ M : Nat, auth.val.1.1.2 = some M ∧ Iris.OFE.Dist 0 ag (Iris.toAgree ⟨M⟩)) ∧
+    (∀ idx ag, frag.1.2 idx = some ag →
+      ∃ st : State, Iris.OFE.Dist 0 ag (Iris.toAgree ⟨st⟩) ∧ auth.val.1.2[idx]? = some st) ∧
+    (if auth.val.2.1 then
+      EffFragRel auth.val.2.2 frag.2
+     else
+      frag.2 = {})
+
+private theorem dfracAgreeOptRel_validN {α : Type} {target : α} {n : Nat}
+    {o : Option (Iris.DFrac × Iris.Agree (DiscreteVal α))} (h : DfracAgreeOptRel target o) :
+    ✓{n} o := by
+  cases o with
+  | none => trivial
+  | some p =>
+    rcases p with ⟨dq, ag⟩
+    rcases h with ⟨hdq, hag⟩
+    subst hag
+    exact ⟨hdq.validN, Iris.Agree.toAgree_validN (n := n) (a := DiscreteVal.mk target)⟩
+
+theorem effFragRel_mono {a : EffAuth} {b2 bf : EffFrag}
+    (h : EffFragRel a (b2 • bf)) : EffFragRel a b2 := by
+  refine ⟨TrackSlot.rel_mono h.1, TrackSlot.rel_mono h.2.1, TrackSlot.rel_mono h.2.2.1,
+    dfracAgreeOptRel_mono_left h.2.2.2.1, ?_, MemCredit.rel_mono h.2.2.2.2.2.1, ?_⟩
+  · exact optAgree_dist0_mono h.2.2.2.2.1 .rfl
+  · have hsp : b2.memSpent.val + bf.memSpent.val ≤ memAccessBytes a.eff := h.2.2.2.2.2.2
+    omega
+
+private theorem effFragRel_validN {a : EffAuth} {n : Nat} {f : EffFrag}
+    (h : EffFragRel a f) : ✓{n} f :=
+  ⟨TrackSlot.rel_validN (n := n) h.1,
+   TrackSlot.rel_validN (n := n) h.2.1,
+   TrackSlot.rel_validN (n := n) h.2.2.1,
+   Iris.CMRA.Discrete.discrete_valid (dfracAgreeOptRel_validN (n := 0) h.2.2.2.1),
+   Iris.CMRA.Discrete.discrete_valid (optAgree_validN_of_dist0 (n := 0) h.2.2.2.2.1),
+   trivial,
+   trivial⟩
 
 /-- `IsViewRel` instance for `StopTraceViewRel`. -/
 instance instIsViewRelStopTrace : IsViewRel StopTraceViewRel where
@@ -1981,50 +2410,104 @@ instance instIsViewRelStopTrace : IsViewRel StopTraceViewRel where
     subst ha_eq
     rcases hb with ⟨bf, hbf⟩
     have hbf0 : Iris.OFE.Dist 0 b1 (b2 • bf) := hbf.le (Nat.zero_le n2)
-    refine ⟨optAgree_dist0_mono hrel.1 hbf0.1, ?_⟩
-    intro idx ag2 hb2
-    have hidx0 : Iris.OFE.Dist 0 (b1.2 idx) (b2.2 idx • bf.2 idx) := hbf0.2 idx
-    cases hbf_idx : bf.2 idx with
-    | none =>
-      rw [hbf_idx] at hidx0
-      cases hb1_idx : b1.2 idx with
+    refine ⟨optAgree_dist0_mono hrel.1 hbf0.1.1.1, ?_, ?_, ?_⟩
+    · intro ag2 hb2
+      have hh0 : Iris.OFE.Dist 0 b1.1.1.2 (b2.1.1.2 • bf.1.1.2) := hbf0.1.1.2
+      cases hbf_h : bf.1.1.2 with
       | none =>
-        rw [hb1_idx, hb2] at hidx0
-        exact nomatch hidx0
-      | some ag1 =>
-        obtain ⟨st, hst_ag, hst_get⟩ := hrel.2 idx ag1 hb1_idx
-        rw [hb1_idx, hb2] at hidx0
-        have hag : Iris.OFE.Dist 0 ag1 ag2 := hidx0
-        exact ⟨st, hag.symm.trans hst_ag, hst_get⟩
-    | some agf =>
-      rw [hbf_idx] at hidx0
-      cases hb1_idx : b1.2 idx with
+        rw [hbf_h] at hh0
+        cases hb1_h : b1.1.1.2 with
+        | none =>
+          rw [hb1_h, hb2] at hh0
+          exact nomatch hh0
+        | some ag1 =>
+          obtain ⟨M, hM, hM_ag⟩ := hrel.2.1 ag1 hb1_h
+          rw [hb1_h, hb2] at hh0
+          have hag : Iris.OFE.Dist 0 ag1 ag2 := hh0
+          exact ⟨M, hM, hag.symm.trans hM_ag⟩
+      | some agf =>
+        rw [hbf_h] at hh0
+        cases hb1_h : b1.1.1.2 with
+        | none =>
+          rw [hb1_h, hb2] at hh0
+          exact nomatch hh0
+        | some ag1 =>
+          obtain ⟨M, hM, hM_ag⟩ := hrel.2.1 ag1 hb1_h
+          refine ⟨M, hM, ?_⟩
+          exact optAgree_dist0_mono (m1 := some ag1) (m2 := b2.1.1.2) (mf := some agf)
+            (fun _ h => by injection h with h'; subst h'; exact hM_ag)
+            (by simpa [hb1_h] using hh0) ag2 hb2
+    · intro idx ag2 hb2
+      have hidx0 : Iris.OFE.Dist 0 (b1.1.2 idx) (b2.1.2 idx • bf.1.2 idx) := hbf0.1.2 idx
+      cases hbf_idx : bf.1.2 idx with
       | none =>
-        rw [hb1_idx, hb2] at hidx0
-        exact nomatch hidx0
-      | some ag1 =>
-        obtain ⟨st, hst_ag, hst_get⟩ := hrel.2 idx ag1 hb1_idx
-        refine ⟨st, ?_, hst_get⟩
-        exact optAgree_dist0_mono (m1 := some ag1) (m2 := b2.2 idx) (mf := some agf)
-          (fun _ h => by injection h with h'; subst h'; exact hst_ag)
-          (by simpa [hb1_idx] using hidx0) ag2 hb2
+        rw [hbf_idx] at hidx0
+        cases hb1_idx : b1.1.2 idx with
+        | none =>
+          rw [hb1_idx, hb2] at hidx0
+          exact nomatch hidx0
+        | some ag1 =>
+          obtain ⟨st, hst_ag, hst_get⟩ := hrel.2.2.1 idx ag1 hb1_idx
+          rw [hb1_idx, hb2] at hidx0
+          have hag : Iris.OFE.Dist 0 ag1 ag2 := hidx0
+          exact ⟨st, hag.symm.trans hst_ag, hst_get⟩
+      | some agf =>
+        rw [hbf_idx] at hidx0
+        cases hb1_idx : b1.1.2 idx with
+        | none =>
+          rw [hb1_idx, hb2] at hidx0
+          exact nomatch hidx0
+        | some ag1 =>
+          obtain ⟨st, hst_ag, hst_get⟩ := hrel.2.2.1 idx ag1 hb1_idx
+          refine ⟨st, ?_, hst_get⟩
+          exact optAgree_dist0_mono (m1 := some ag1) (m2 := b2.1.2 idx) (mf := some agf)
+            (fun _ h => by injection h with h'; subst h'; exact hst_ag)
+            (by simpa [hb1_idx] using hidx0) ag2 hb2
+    · have hf_eq : b1.2 = b2.2 • bf.2 := Iris.OFE.Discrete.discrete_0 hbf0.2
+      cases htr : a1.val.2.1 with
+      | true =>
+        have hr := hrel.2.2.2
+        simp only [htr, ↓reduceIte, hf_eq] at hr ⊢
+        exact effFragRel_mono hr
+      | false =>
+        have hr := hrel.2.2.2
+        simp only [htr, Bool.false_eq_true, ↓reduceIte, hf_eq] at hr ⊢
+        exact EffFrag.eq_unit_of_op_eq_unit hr
   rel_validN n a b hrel := by
-    refine ⟨optAgree_validN_of_dist0 hrel.1, fun idx => ?_⟩
-    cases hb : b.2 idx with
-    | none => trivial
-    | some ag =>
-      obtain ⟨st, hst, _⟩ := hrel.2 idx ag hb
-      exact optAgree_validN_of_dist0 (m := some ag) (v := st)
-        (fun _ h => by injection h with h'; subst h'; exact hst)
+    refine ⟨⟨⟨optAgree_validN_of_dist0 hrel.1, ?_⟩, fun idx => ?_⟩, ?_⟩
+    · cases hb : b.1.1.2 with
+      | none => trivial
+      | some ag =>
+        obtain ⟨M, _, hM⟩ := hrel.2.1 ag hb
+        exact optAgree_validN_of_dist0 (m := some ag) (v := M)
+          (fun _ h => by injection h with h'; subst h'; exact hM)
+    · cases hb : b.1.2 idx with
+      | none => trivial
+      | some ag =>
+        obtain ⟨st, hst, _⟩ := hrel.2.2.1 idx ag hb
+        exact optAgree_validN_of_dist0 (m := some ag) (v := st)
+          (fun _ h => by injection h with h'; subst h'; exact hst)
+    · cases htr : a.val.2.1 with
+      | true =>
+        have hr := hrel.2.2.2
+        simp only [htr, ↓reduceIte] at hr
+        exact effFragRel_validN hr
+      | false =>
+        have hr := hrel.2.2.2
+        simp only [htr, Bool.false_eq_true, ↓reduceIte] at hr
+        rw [hr]
+        exact Iris.UCMRA.unit_valid.validN
   rel_unit n := by
-    refine Exists.intro (DiscreteVal.mk (fun _ _ => False, ([] : List State))) ?_
-    exact And.intro (fun _ h => nomatch h) (fun _ _ h => nomatch h)
+    refine Exists.intro
+      (DiscreteVal.mk (((fun _ _ => False, none), ([] : List State)), (false, ({} : EffAuth)))) ?_
+    exact And.intro (fun _ h => nomatch h)
+      (And.intro (fun _ h => nomatch h) (And.intro (fun _ _ h => nomatch h) rfl))
 
 /-- Discrete `IsViewRelDiscrete` instance for `StopTraceViewRel`. -/
 instance instIsViewRelDiscreteStopTrace : IsViewRelDiscrete StopTraceViewRel where
   discrete _ _ _ h := h
 
-/-- Authoritative-fragment stop-predicate and trace-history camera. -/
+/-- Authoritative-fragment stop-predicate, state-trace, and effect-trace camera. -/
 abbrev StopTraceUR : Type := View StopTraceViewRel
 
 /-- Full separation-logic world camera (`MachineUR × (StopTraceUR × GhostUR)`). -/
@@ -2038,21 +2521,84 @@ def stripStop (w : WorldUR) : WorldUR :=
 def authState (s : State) : MachineUR :=
   ●V (DiscreteVal.mk s)
 
-/-- Authoritative `StopTraceUR` element for `(onStop, tr)`. -/
-def authStopTrace (onStop : StopPred) (tr : List State) : StopTraceUR :=
-  ●V (DiscreteVal.mk (onStop, tr))
+/-- Authoritative `StopTraceUR` element for `(onStop, horizon, tr, trackEff, eff, dit, memCap)`. -/
+def authStopTraceEff (onStop : StopPred) (tr : List State)
+    (trackEff : Bool) (eff : List Effect) (dit : Bool := false)
+    (memCap : Option Nat := none) (horizon : Option Nat := none) : StopTraceUR :=
+  ●V (DiscreteVal.mk (((onStop, horizon), tr), (trackEff, ⟨eff, dit, memCap⟩)))
+
+/-- Authoritative `StopTraceUR` element for `(onStop, horizon, tr)` with effect tracking disabled. -/
+abbrev authStopTraceH (onStop : StopPred) (horizon : Option Nat) (tr : List State) : StopTraceUR :=
+  authStopTraceEff onStop tr false [] false none horizon
+
+/-- Authoritative `StopTraceUR` element for `(onStop, tr)` with no horizon and effect tracking disabled. -/
+abbrev authStopTrace (onStop : StopPred) (tr : List State) : StopTraceUR :=
+  authStopTraceH onStop none tr
 
 /-- Persistent `StopTraceUR` fragment fixing the active `StopPred`. -/
 def fragStopTrace (onStop : StopPred) : StopTraceUR :=
-  ◯V (some (Iris.toAgree ⟨onStop⟩), fun _ => none)
+  ◯V (((some (Iris.toAgree ⟨onStop⟩), none), fun _ => none), {})
 
 /-- Persistent `StopTraceUR` fragment fixing a state-only excused-stop predicate. -/
 def fragStopAllowed (onStop : State → Prop) : StopTraceUR :=
   fragStopTrace (fun _ s => onStop s)
 
+/-- Persistent `StopTraceUR` fragment witnessing active trace-length horizon `some M`. -/
+def fragHorizon (M : Nat) : StopTraceUR :=
+  ◯V (((none, some (Iris.toAgree ⟨M⟩)), fun _ => none), {})
+
 /-- Persistent `StopTraceUR` fragment witnessing `tr[idx]? = some st`. -/
 def fragTraceAt (idx : Nat) (st : State) : StopTraceUR :=
-  ◯V (none, fun k => if k == idx then some (Iris.toAgree ⟨st⟩) else none)
+  ◯V (((none, none), fun k => if k == idx then some (Iris.toAgree ⟨st⟩) else none), {})
+
+/-- General `StopTraceUR` fragment carrying an `EffFrag`. -/
+def fragEff (f : EffFrag) : StopTraceUR :=
+  ◯V (((none, none), fun _ => none), f)
+
+/-- Exclusive `StopTraceUR` fragment owning the accumulated effect trace `eff`. -/
+def fragEffects (eff : List Effect) : StopTraceUR :=
+  fragEff { eff := .own eff }
+
+/-- Persistent `StopTraceUR` fragment marking the raw effect channel as untracked/ignored. -/
+def fragEffectsIgnored : StopTraceUR :=
+  fragEff { eff := .ignored }
+
+/-- Exclusive `StopTraceUR` fragment owning the projected constant-time trace `ct`. -/
+def fragCtTrace (ct : List Effect) : StopTraceUR :=
+  fragEff { ct := .own ct }
+
+/-- Persistent `StopTraceUR` fragment marking the constant-time channel as untracked/ignored. -/
+def fragCtTraceIgnored : StopTraceUR :=
+  fragEff { ct := .ignored }
+
+/-- Exclusive `StopTraceUR` fragment owning the projected external syscall trace `st`. -/
+def fragSyscallTrace (st : List SyscallEvent) : StopTraceUR :=
+  fragEff { sysc := .own st }
+
+/-- Persistent `StopTraceUR` fragment marking the external syscall channel as untracked/ignored. -/
+def fragSyscallTraceIgnored : StopTraceUR :=
+  fragEff { sysc := .ignored }
+
+/-- Discardable-fraction `StopTraceUR` fragment owning `PSTATE.DIT` (`d : Bool`) during traced
+    execution (`trackEff = true`). -/
+def fragDit (dq : Iris.DFrac) (d : Bool) : StopTraceUR :=
+  fragEff { dit := some (dq, Iris.toAgree ⟨d⟩) }
+
+/-- Persistent `StopTraceUR` fragment agreeing on the active optional memory-access cap `cap`. -/
+def fragMemCap (cap : Option Nat) : StopTraceUR :=
+  fragEff { memCap := some (Iris.toAgree ⟨cap⟩) }
+
+/-- Additive `StopTraceUR` fragment holding `k` memory-access byte credits. -/
+def fragMemCredits (k : Nat) : StopTraceUR :=
+  fragEff { memCred := .finite k }
+
+/-- Persistent `StopTraceUR` fragment holding unbounded memory-access credits. -/
+def fragMemCreditsUnbounded : StopTraceUR :=
+  fragEff { memCred := .unbounded }
+
+/-- Additive `StopTraceUR` fragment witnessing `k` memory-access bytes already performed. -/
+def fragMemSpent (k : Nat) : StopTraceUR :=
+  fragEff { memSpent := ⟨k⟩ }
 
 /-- Embed a `MachineFrag` into `WorldUR` (`(◯V f, unit)`). -/
 def machineFragWorld (f : MachineFrag) : WorldUR :=
@@ -2070,9 +2616,22 @@ def ghostWorld (g : GhostUR) : WorldUR :=
 def StateInterp (s : State) : Iris.UPred WorldUR :=
   UPred.ownM (authState s, Iris.UCMRA.unit)
 
-/-- Authoritative stop-predicate and trace-history interpretation in `UPred WorldUR`. -/
+/-- Authoritative stop-predicate, state-trace, effect-trace, `PSTATE.DIT`, optional
+    memory-access cap, and optional trace-length horizon interpretation in `UPred WorldUR`. -/
+def StopTraceEffInterp (onStop : StopPred) (tr : List State)
+    (trackEff : Bool) (eff : List Effect) (dit : Bool := false)
+    (memCap : Option Nat := none) (horizon : Option Nat := none) : Iris.UPred WorldUR :=
+  UPred.ownM (stopTraceWorld (authStopTraceEff onStop tr trackEff eff dit memCap horizon))
+
+/-- Authoritative stop-predicate, optional horizon, and trace-history interpretation
+    (effect tracking disabled). -/
+def StopTraceInterpH (onStop : StopPred) (horizon : Option Nat) (tr : List State) :
+    Iris.UPred WorldUR :=
+  UPred.ownM (stopTraceWorld (authStopTraceH onStop horizon tr))
+
+/-- Authoritative stop-predicate and trace-history interpretation (no horizon, effect tracking disabled). -/
 def StopTraceInterp (onStop : StopPred) (tr : List State) : Iris.UPred WorldUR :=
-  UPred.ownM (stopTraceWorld (authStopTrace onStop tr))
+  StopTraceInterpH onStop none tr
 
 /-- Own persistent agreement on `onStop : StopPred` in `UPred WorldUR`. -/
 def ownStopTrace (onStop : StopPred) : Iris.UPred WorldUR :=
@@ -2082,9 +2641,61 @@ def ownStopTrace (onStop : StopPred) : Iris.UPred WorldUR :=
 def ownStopAllowed (onStop : State → Prop) : Iris.UPred WorldUR :=
   ownStopTrace (fun _ s => onStop s)
 
+/-- Own persistent agreement on active trace-length horizon `some M` in `UPred WorldUR`. -/
+def ownHorizon (M : Nat) : Iris.UPred WorldUR :=
+  UPred.ownM (stopTraceWorld (fragHorizon M))
+
 /-- Own persistent agreement that visited state `idx` equals `st` (`tr[idx]? = some st`). -/
 def ownTraceAt (idx : Nat) (st : State) : Iris.UPred WorldUR :=
   UPred.ownM (stopTraceWorld (fragTraceAt idx st))
+
+/-- Own a general `EffFrag` inside `StopTraceUR`. -/
+def ownEffFrag (f : EffFrag) : Iris.UPred WorldUR :=
+  UPred.ownM (stopTraceWorld (fragEff f))
+
+/-- Exclusive ownership of the accumulated effect trace `eff` in `UPred WorldUR`. -/
+def ownEffects (eff : List Effect) : Iris.UPred WorldUR :=
+  UPred.ownM (stopTraceWorld (fragEffects eff))
+
+/-- Persistent witness that the raw effect-trace channel is untracked/ignored. -/
+def ownEffectsIgnored : Iris.UPred WorldUR :=
+  UPred.ownM (stopTraceWorld fragEffectsIgnored)
+
+/-- Exclusive ownership of the projected constant-time trace `ct` (`ctTrace? eff = some ct`). -/
+def ownCtTrace (ct : List Effect) : Iris.UPred WorldUR :=
+  UPred.ownM (stopTraceWorld (fragCtTrace ct))
+
+/-- Persistent witness that the constant-time trace channel is untracked/ignored. -/
+def ownCtTraceIgnored : Iris.UPred WorldUR :=
+  UPred.ownM (stopTraceWorld fragCtTraceIgnored)
+
+/-- Exclusive ownership of the projected external syscall trace `st` (`syscallTrace eff = st`). -/
+def ownSyscallTrace (st : List SyscallEvent) : Iris.UPred WorldUR :=
+  UPred.ownM (stopTraceWorld (fragSyscallTrace st))
+
+/-- Persistent witness that the external syscall trace channel is untracked/ignored. -/
+def ownSyscallTraceIgnored : Iris.UPred WorldUR :=
+  UPred.ownM (stopTraceWorld fragSyscallTraceIgnored)
+
+/-- Discardable-fraction ownership of `PSTATE.DIT` (`d : Bool`) in `UPred WorldUR`. -/
+def ownDit (dq : Iris.DFrac) (d : Bool) : Iris.UPred WorldUR :=
+  UPred.ownM (stopTraceWorld (fragDit dq d))
+
+/-- Persistent agreement on the active optional memory-access cap (`cap : Option Nat`). -/
+def ownMemCap (cap : Option Nat) : Iris.UPred WorldUR :=
+  UPred.ownM (stopTraceWorld (fragMemCap cap))
+
+/-- Additive ownership of `k` memory-access byte credits (`memAccessBytes eff + k ≤ B`). -/
+def ownMemCredits (k : Nat) : Iris.UPred WorldUR :=
+  UPred.ownM (stopTraceWorld (fragMemCredits k))
+
+/-- Persistent unbounded memory-access credits (valid only when `memCap = none`). -/
+def ownMemCreditsUnbounded : Iris.UPred WorldUR :=
+  UPred.ownM (stopTraceWorld fragMemCreditsUnbounded)
+
+/-- Additive lower-bound receipt witnessing `k ≤ memAccessBytes eff`. -/
+def ownMemSpent (k : Nat) : Iris.UPred WorldUR :=
+  UPred.ownM (stopTraceWorld (fragMemSpent k))
 
 /-- Own a `MachineFrag` in `UPred WorldUR`. -/
 def ownFrag (f : MachineFrag) : Iris.UPred WorldUR :=
@@ -2331,12 +2942,6 @@ def fragStderr (bs : List (BitVec 8)) : MachineFrag :=
 def fragFsEntries (dq : Iris.DFrac) (entries : FsPath → Option FsEntry) : MachineFrag :=
   { os := { fsEntries := some (dq, Iris.toAgree ⟨entries⟩) } }
 
-def fragOracle (dq : Iris.DFrac) (o : Arm64.Oracle) : MachineFrag :=
-  { os := { oracle := some (dq, Iris.toAgree ⟨o⟩) } }
-
-def fragOracleIdx (lb : Nat) : MachineFrag :=
-  { os := { oracleIdx := some (.excl ⟨lb⟩) } }
-
 def fragSigMask (mask : BitVec 64) : MachineFrag :=
   { os := { sigMask := some (.excl ⟨mask⟩) } }
 
@@ -2362,10 +2967,8 @@ theorem coreVal_eq_self_of_fields {f : MachineFrag}
     (h14 : f.vaSlots = {})
     (h15 : Iris.CMRA.core f.sigActions = f.sigActions)
     (h16 : Iris.CMRA.core f.sigAltStack = f.sigAltStack)
-    (h17 : Iris.CMRA.core f.oracle = f.oracle)
-    (h18 : Iris.CMRA.core f.oracleIdx = f.oracleIdx)
-    (h19 : Iris.CMRA.core f.sigMask = f.sigMask)
-    (h20 : Iris.CMRA.core f.sigPending = f.sigPending) :
+    (h17 : Iris.CMRA.core f.sigMask = f.sigMask)
+    (h18 : Iris.CMRA.core f.sigPending = f.sigPending) :
     Iris.CMRA.CoreId (machineFragWorld f) where
   core_id := by
     refine Iris.Prod.pcore_eq_some.mpr ⟨?_, Iris.UCMRA.pcore_unit⟩
@@ -2374,18 +2977,18 @@ theorem coreVal_eq_self_of_fields {f : MachineFrag}
     congr 1
     exact MachineFrag.ext h1 h2 (funext h3) (funext h4) (funext h5) h6
       (by rw [h7]; rfl) (funext h8) (by rw [h9]; rfl) h10 h11 h12 h13
-      (by rw [h14]; rfl) h15 h16 rfl h17 h18 h19 h20
+      (by rw [h14]; rfl) h15 h16 rfl h17 h18
 
 theorem coreId_fragCodeAt (addr : BitVec 64) (bs : List (BitVec 8)) :
     Iris.CMRA.CoreId (machineFragWorld (fragCodeAt addr bs)) := by
   refine coreVal_eq_self_of_fields rfl rfl (fun _ => rfl) (fun a => ?_) (fun _ => rfl)
-    rfl rfl (fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl (fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   cases (fragCodeAt addr bs).codeMem a <;> rfl
 
 theorem coreId_fragPtsTo_discard (addr : BitVec 64) (bs : List (BitVec 8)) :
     Iris.CMRA.CoreId (machineFragWorld (fragPtsTo addr .discard bs)) := by
   refine coreVal_eq_self_of_fields rfl rfl (fun a => ?_) (fun _ => rfl) (fun _ => rfl)
-    rfl rfl (fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl (fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   simp only [fragPtsTo]
   split
   · split <;> rfl
@@ -2394,34 +2997,29 @@ theorem coreId_fragPtsTo_discard (addr : BitVec 64) (bs : List (BitVec 8)) :
 theorem coreId_fragTpidr_discard (tp : BitVec 64) :
     Iris.CMRA.CoreId (machineFragWorld (fragTpidr .discard tp)) :=
   coreVal_eq_self_of_fields rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-    rfl rfl (fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl (fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
 
 theorem coreId_fragFsEntries_discard (entries : FsPath → Option FsEntry) :
     Iris.CMRA.CoreId (machineFragWorld (fragFsEntries .discard entries)) :=
   coreVal_eq_self_of_fields rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-    rfl rfl (fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-
-theorem coreId_fragOracle_discard (o : Arm64.Oracle) :
-    Iris.CMRA.CoreId (machineFragWorld (fragOracle .discard o)) :=
-  coreVal_eq_self_of_fields rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-    rfl rfl (fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl (fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
 
 theorem coreId_fragFdOwn_discard (fd : BitVec 64) (entry : FdEntry) :
     Iris.CMRA.CoreId (machineFragWorld (fragFdOwn fd .discard entry)) := by
   refine coreVal_eq_self_of_fields rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-    rfl rfl (fun k => ?_) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl (fun k => ?_) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   simp only [fragFdOwn, MachineFragFor.fds]
   split <;> split <;> rfl
 
 theorem coreId_fragExclFuel (k : Nat) :
     Iris.CMRA.CoreId (machineFragWorld (fragExclFuel k)) :=
   coreVal_eq_self_of_fields rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
-    rfl rfl (fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl (fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
 
 theorem coreId_fragAnonRange (addr : BitVec 64) (len : Nat) :
     Iris.CMRA.CoreId (machineFragWorld (fragAnonRange addr len)) := by
   refine coreVal_eq_self_of_fields rfl rfl (fun _ => rfl) (fun _ => rfl) (fun _ => ?_)
-    rfl rfl (fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl (fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   simp only [fragAnonRange, MachineFragFor.anonMem]
   split <;> split <;> rfl
 
@@ -2646,6 +3244,10 @@ private instance instCoreIdTraceMap
     | none => rfl
     | some ag => exact congrArg some (Iris.CMRA.core_eqv_self ag)
 
+private instance instCoreIdEffFragUnit :
+    Iris.CMRA.CoreId ({} : EffFrag) where
+  core_id := Iris.UCMRA.pcore_unit
+
 /-- `CoreId` persistence witness for `fragStopTrace`. -/
 theorem coreId_stopTraceWorld_fragStopTrace (onStop : StopPred) :
     Iris.CMRA.CoreId (stopTraceWorld (fragStopTrace onStop)) := by
@@ -2657,42 +3259,191 @@ theorem coreId_stopTraceWorld_fragStopAllowed (onStop : State → Prop) :
     Iris.CMRA.CoreId (stopTraceWorld (fragStopAllowed onStop)) :=
   coreId_stopTraceWorld_fragStopTrace _
 
+/-- `CoreId` persistence witness for `fragHorizon`. -/
+theorem coreId_stopTraceWorld_fragHorizon (M : Nat) :
+    Iris.CMRA.CoreId (stopTraceWorld (fragHorizon M)) := by
+  unfold stopTraceWorld fragHorizon
+  infer_instance
+
 /-- `CoreId` persistence witness for `fragTraceAt`. -/
 theorem coreId_stopTraceWorld_fragTraceAt (idx : Nat) (st : State) :
     Iris.CMRA.CoreId (stopTraceWorld (fragTraceAt idx st)) := by
   unfold stopTraceWorld fragTraceAt
   infer_instance
 
-private theorem authStopTrace_op_unit (onStop : StopPred) (tr : List State) :
-    Iris.CMRA.op (authStopTrace onStop tr) (◯V (Iris.UCMRA.unit : StopTraceFragUR)) =
-      authStopTrace onStop tr := by
+private theorem coreId_effFrag_of_coreVal {f : EffFrag} (h : EffFrag.coreVal f = f) :
+    Iris.CMRA.CoreId f where
+  core_id := congrArg some h
+
+private theorem coreId_stopTraceWorld_fragEff {f : EffFrag} (h : EffFrag.coreVal f = f) :
+    Iris.CMRA.CoreId (stopTraceWorld (fragEff f)) := by
+  haveI : Iris.CMRA.CoreId f := coreId_effFrag_of_coreVal h
+  unfold stopTraceWorld fragEff
+  infer_instance
+
+/-- `CoreId` persistence witness for discarded `fragDit .discard d`. -/
+theorem coreId_stopTraceWorld_fragDit_discard (d : Bool) :
+    Iris.CMRA.CoreId (stopTraceWorld (fragDit .discard d)) :=
+  coreId_stopTraceWorld_fragEff (by
+    apply EffFrag.ext
+    · rfl
+    · rfl
+    · rfl
+    · exact Iris.OFE.Discrete.discrete_0
+        ((Iris.CMRA.core_eqv_self (some (Iris.DFrac.discard, Iris.toAgree (DiscreteVal.mk d)))).dist (n := 0))
+    · rfl
+    · rfl
+    · rfl)
+
+/-- `CoreId` persistence witness for `fragEffectsIgnored`. -/
+theorem coreId_stopTraceWorld_fragEffectsIgnored :
+    Iris.CMRA.CoreId (stopTraceWorld fragEffectsIgnored) :=
+  coreId_stopTraceWorld_fragEff (by apply EffFrag.ext <;> rfl)
+
+/-- `CoreId` persistence witness for `fragCtTraceIgnored`. -/
+theorem coreId_stopTraceWorld_fragCtTraceIgnored :
+    Iris.CMRA.CoreId (stopTraceWorld fragCtTraceIgnored) :=
+  coreId_stopTraceWorld_fragEff (by apply EffFrag.ext <;> rfl)
+
+/-- `CoreId` persistence witness for `fragSyscallTraceIgnored`. -/
+theorem coreId_stopTraceWorld_fragSyscallTraceIgnored :
+    Iris.CMRA.CoreId (stopTraceWorld fragSyscallTraceIgnored) :=
+  coreId_stopTraceWorld_fragEff (by apply EffFrag.ext <;> rfl)
+
+/-- `CoreId` persistence witness for `fragMemCap`. -/
+theorem coreId_stopTraceWorld_fragMemCap (cap : Option Nat) :
+    Iris.CMRA.CoreId (stopTraceWorld (fragMemCap cap)) :=
+  coreId_stopTraceWorld_fragEff (by
+    apply EffFrag.ext
+    · rfl
+    · rfl
+    · rfl
+    · rfl
+    · exact Iris.OFE.Discrete.discrete_0
+        ((Iris.CMRA.core_eqv_self (some (Iris.toAgree (DiscreteVal.mk cap)))).dist (n := 0))
+    · rfl
+    · rfl)
+
+/-- `CoreId` persistence witness for `fragMemCreditsUnbounded`. -/
+theorem coreId_stopTraceWorld_fragMemCreditsUnbounded :
+    Iris.CMRA.CoreId (stopTraceWorld fragMemCreditsUnbounded) :=
+  coreId_stopTraceWorld_fragEff (by apply EffFrag.ext <;> rfl)
+
+/-- Homomorphism `fragEff (f1 • f2) = fragEff f1 • fragEff f2`. -/
+theorem fragEff_op (f1 f2 : EffFrag) :
+    fragEff (f1 • f2) = fragEff f1 • fragEff f2 := by
+  unfold fragEff
+  rfl
+
+/-- Separating conjunction homomorphism for `ownEffFrag`. -/
+theorem ownEffFrag_op (f1 f2 : EffFrag) :
+    ownEffFrag (f1 • f2) = iprop(ownEffFrag f1 ∗ ownEffFrag f2) := by
+  unfold ownEffFrag
+  rw [fragEff_op, stopTraceWorld_op, (UPred.ownM_op _ _).to_eq]
+
+/-- Unit `ownEffFrag {} = emp`. -/
+theorem ownEffFrag_unit : ownEffFrag ({} : EffFrag) = iprop(emp) := by
+  unfold ownEffFrag fragEff stopTraceWorld
+  exact UPred.ownM_unit'.to_eq.trans Iris.BI.true_emp.to_eq
+
+/-- `ownMemCredits 0 = emp`. -/
+theorem ownMemCredits_zero : ownMemCredits 0 = iprop(emp) :=
+  ownEffFrag_unit
+
+/-- Additive splitting/joining for `ownMemCredits`. -/
+theorem ownMemCredits_add (a b : Nat) :
+    ownMemCredits (a + b) = iprop(ownMemCredits a ∗ ownMemCredits b) := by
+  have heq : ({ memCred := .finite (a + b) } : EffFrag) =
+      ({ memCred := .finite a } : EffFrag) • ({ memCred := .finite b } : EffFrag) := by
+    apply EffFrag.ext <;> rfl
+  change ownEffFrag ({ memCred := .finite (a + b) } : EffFrag) = _
+  rw [heq, ownEffFrag_op]
+  rfl
+
+/-- Persistent `ownMemCreditsUnbounded` mints any finite `ownMemCredits k` while remaining intact. -/
+theorem ownMemCreditsUnbounded_split (k : Nat) :
+    ownMemCreditsUnbounded = iprop(ownMemCreditsUnbounded ∗ ownMemCredits k) := by
+  have heq : ({ memCred := .unbounded } : EffFrag) =
+      ({ memCred := .unbounded } : EffFrag) • ({ memCred := .finite k } : EffFrag) := by
+    apply EffFrag.ext <;> rfl
+  change ownEffFrag ({ memCred := .unbounded } : EffFrag) = _
+  rw [heq, ownEffFrag_op]
+  rfl
+
+/-- `ownMemSpent 0 = emp`. -/
+theorem ownMemSpent_zero : ownMemSpent 0 = iprop(emp) :=
+  ownEffFrag_unit
+
+/-- Additive splitting/joining for `ownMemSpent`. -/
+theorem ownMemSpent_add (a b : Nat) :
+    ownMemSpent (a + b) = iprop(ownMemSpent a ∗ ownMemSpent b) := by
+  have heq : ({ memSpent := ⟨a + b⟩ } : EffFrag) =
+      ({ memSpent := ⟨a⟩ } : EffFrag) • ({ memSpent := ⟨b⟩ } : EffFrag) := by
+    apply EffFrag.ext <;> rfl
+  change ownEffFrag ({ memSpent := ⟨a + b⟩ } : EffFrag) = _
+  rw [heq, ownEffFrag_op]
+  rfl
+
+/-- Fractional splitting/joining for `ownDit (.own (q1 + q2)) d`. -/
+theorem ownDit_split_own (q1 q2 : Iris.Qp) (d : Bool) :
+    ownDit (.own (q1 + q2)) d = iprop(ownDit (.own q1) d ∗ ownDit (.own q2) d) := by
+  have heq : ({ dit := some (.own (q1 + q2), Iris.toAgree ⟨d⟩) } : EffFrag) =
+      ({ dit := some (.own q1, Iris.toAgree ⟨d⟩) } : EffFrag) •
+      ({ dit := some (.own q2, Iris.toAgree ⟨d⟩) } : EffFrag) := by
+    apply EffFrag.ext
+    · rfl
+    · rfl
+    · rfl
+    · change some (Iris.DFrac.own (q1 + q2), Iris.toAgree (DiscreteVal.mk d)) =
+        some (Iris.DFrac.own q1 • Iris.DFrac.own q2,
+          Iris.toAgree (DiscreteVal.mk d) • Iris.toAgree (DiscreteVal.mk d))
+      rw [Iris.Agree.idemp]
+      rfl
+    · rfl
+    · rfl
+    · rfl
+  change ownEffFrag ({ dit := some (.own (q1 + q2), Iris.toAgree ⟨d⟩) } : EffFrag) = _
+  rw [heq, ownEffFrag_op]
+  rfl
+
+private theorem authStopTraceEff_op_unit (onStop : StopPred) (tr : List State)
+    (trackEff : Bool) (eff : List Effect) (dit : Bool := false) (memCap : Option Nat := none)
+    (horizon : Option Nat := none) :
+    Iris.CMRA.op (authStopTraceEff onStop tr trackEff eff dit memCap horizon)
+      (◯V (Iris.UCMRA.unit : StopTraceFragUR)) =
+      authStopTraceEff onStop tr trackEff eff dit memCap horizon := by
   show View.mk _ _ = View.mk _ _
   congr 1
 
-/-- Advance the authoritative trace `tr` by one state `s'`, preserving all `StopTraceUR`
-    fragments in the frame. -/
-theorem stopTraceInterp_step_update (onStop : StopPred) (tr : List State) (s' : State) :
-    StopTraceInterp onStop tr ⊢ |==> StopTraceInterp onStop (tr ++ [s']) := by
+/-- Advance the authoritative trace `tr` by `s'` and effect trace `eff` by `delta` when effect
+    tracking is disabled (`trackEff = false`), unconditionally preserving all frames. -/
+theorem stopTraceEffInterp_step_update_untracked (onStop : StopPred) (tr : List State)
+    (eff delta : List Effect) (s' : State) (horizon : Option Nat := none) :
+    StopTraceEffInterp onStop tr false eff false none horizon ⊢
+      |==> StopTraceEffInterp onStop (tr ++ [s']) false (eff ++ delta) false none horizon := by
   have hop_in :
-      StopTraceInterp onStop tr =
+      StopTraceEffInterp onStop tr false eff false none horizon =
         UPred.ownM (stopTraceWorld
-          (Iris.CMRA.op (authStopTrace onStop tr) (◯V (Iris.UCMRA.unit : StopTraceFragUR)))) := by
-    unfold StopTraceInterp
-    exact congrArg (fun x => UPred.ownM (stopTraceWorld x)) (authStopTrace_op_unit onStop tr).symm
-  have hop_out :
-      StopTraceInterp onStop (tr ++ [s']) =
-        UPred.ownM (stopTraceWorld
-          (Iris.CMRA.op (authStopTrace onStop (tr ++ [s']))
+          (Iris.CMRA.op (authStopTraceEff onStop tr false eff false none horizon)
             (◯V (Iris.UCMRA.unit : StopTraceFragUR)))) := by
-    unfold StopTraceInterp
+    unfold StopTraceEffInterp
     exact congrArg (fun x => UPred.ownM (stopTraceWorld x))
-      (authStopTrace_op_unit onStop (tr ++ [s'])).symm
+      (authStopTraceEff_op_unit onStop tr false eff false none horizon).symm
+  have hop_out :
+      StopTraceEffInterp onStop (tr ++ [s']) false (eff ++ delta) false none horizon =
+        UPred.ownM (stopTraceWorld
+          (Iris.CMRA.op (authStopTraceEff onStop (tr ++ [s']) false (eff ++ delta) false none horizon)
+            (◯V (Iris.UCMRA.unit : StopTraceFragUR)))) := by
+    unfold StopTraceEffInterp
+    exact congrArg (fun x => UPred.ownM (stopTraceWorld x))
+      (authStopTraceEff_op_unit onStop (tr ++ [s']) false (eff ++ delta) false none horizon).symm
   rw [hop_in, hop_out]
   apply UPred.bupd_ownM_update
   refine Iris.Update.prod _ Iris.Update.id (Iris.Update.prod _ ?_ Iris.Update.id)
   refine View.auth_one_op_frag_update (R := StopTraceViewRel) fun _ bf hr => ?_
-  refine ⟨hr.1, fun idx ag hbf => ?_⟩
-  obtain ⟨st, hdist, hget⟩ := hr.2 idx ag hbf
+  refine ⟨hr.1, hr.2.1, ?_, hr.2.2.2⟩
+  intro idx ag hbf
+  obtain ⟨st, hdist, hget⟩ := hr.2.2.1 idx ag hbf
   have hget' : tr[idx]? = some st := hget
   have hlt : idx < tr.length := (List.getElem?_eq_some_iff.mp hget').1
   refine ⟨st, hdist, ?_⟩
@@ -2700,37 +3451,208 @@ theorem stopTraceInterp_step_update (onStop : StopPred) (tr : List State) (s' : 
   rw [List.getElem?_append_left hlt]
   exact hget'
 
-/-- Materialize `ownTraceAt idx st` on demand whenever `tr[idx]? = some st`. -/
-theorem stopTraceInterp_alloc_traceAt {onStop : StopPred} {tr : List State}
-    {idx : Nat} {st : State} (hget : tr[idx]? = some st) :
-    StopTraceInterp onStop tr ⊢ |==> iprop(StopTraceInterp onStop tr ∗ ownTraceAt idx st) := by
+/-- General frame-preserving step update for `StopTraceEffInterp` over any `EffFrag` transition
+    `fPre ⇝ fPost` advancing `(tr, eff, oldDit, memCap)` to `(tr ++ [s'], eff ++ delta, newDit, memCap)`. -/
+theorem stopTraceEffInterp_step_update_general (onStop : StopPred) (tr : List State)
+    (eff delta : List Effect) (oldDit newDit : Bool) (memCap : Option Nat) (s' : State)
+    (fPre fPost : EffFrag)
+    (hupd : ∀ bf : EffFrag,
+      EffFragRel ⟨eff, oldDit, memCap⟩ (fPre • bf) →
+      EffFragRel ⟨eff ++ delta, newDit, memCap⟩ (fPost • bf)) :
+    iprop(StopTraceEffInterp onStop tr true eff oldDit memCap ∗ ownEffFrag fPre) ⊢
+      |==> iprop(StopTraceEffInterp onStop (tr ++ [s']) true (eff ++ delta) newDit memCap ∗
+        ownEffFrag fPost) := by
   have hop_in :
-      StopTraceInterp onStop tr =
+      iprop(StopTraceEffInterp onStop tr true eff oldDit memCap ∗ ownEffFrag fPre) =
         UPred.ownM (stopTraceWorld
-          (Iris.CMRA.op (authStopTrace onStop tr) (◯V (Iris.UCMRA.unit : StopTraceFragUR)))) := by
-    unfold StopTraceInterp
-    exact congrArg (fun x => UPred.ownM (stopTraceWorld x)) (authStopTrace_op_unit onStop tr).symm
+          (Iris.CMRA.op (authStopTraceEff onStop tr true eff oldDit memCap) (fragEff fPre))) := by
+    unfold StopTraceEffInterp ownEffFrag
+    rw [← (UPred.ownM_op _ _).to_eq, ← stopTraceWorld_op]
   have hop_out :
-      iprop(StopTraceInterp onStop tr ∗ ownTraceAt idx st) =
+      iprop(StopTraceEffInterp onStop (tr ++ [s']) true (eff ++ delta) newDit memCap ∗
+        ownEffFrag fPost) =
         UPred.ownM (stopTraceWorld
-          (Iris.CMRA.op (authStopTrace onStop tr) (fragTraceAt idx st))) := by
-    unfold StopTraceInterp ownTraceAt
+          (Iris.CMRA.op (authStopTraceEff onStop (tr ++ [s']) true (eff ++ delta) newDit memCap)
+            (fragEff fPost))) := by
+    unfold StopTraceEffInterp ownEffFrag
+    rw [← (UPred.ownM_op _ _).to_eq, ← stopTraceWorld_op]
+  rw [hop_in, hop_out]
+  apply UPred.bupd_ownM_update
+  refine Iris.Update.prod _ Iris.Update.id (Iris.Update.prod _ ?_ Iris.Update.id)
+  refine View.auth_one_op_frag_update (R := StopTraceViewRel) fun _ bf hr => ?_
+  refine ⟨hr.1, hr.2.1, ?_, hupd bf.2 hr.2.2.2⟩
+  intro idx ag hbf12
+  obtain ⟨st, hdist, hget⟩ := hr.2.2.1 idx ag hbf12
+  have hget' : tr[idx]? = some st := hget
+  have hlt : idx < tr.length := (List.getElem?_eq_some_iff.mp hget').1
+  refine ⟨st, hdist, ?_⟩
+  show (tr ++ [s'])[idx]? = some st
+  rw [List.getElem?_append_left hlt]
+  exact hget'
+
+/-- General pure observation extracted from `StopTraceEffInterp ... ∗ ownEffFrag f`. -/
+theorem stopTraceEffInterp_ownEffFrag_extract (onStop : StopPred) (tr : List State)
+    (eff : List Effect) (dit : Bool) (memCap : Option Nat) (f : EffFrag) {φ : Prop}
+    (h : EffFragRel ⟨eff, dit, memCap⟩ f → φ) :
+    iprop(StopTraceEffInterp onStop tr true eff dit memCap ∗ ownEffFrag f) ⊢ ⌜φ⌝ := by
+  have hop :
+      iprop(StopTraceEffInterp onStop tr true eff dit memCap ∗ ownEffFrag f) =
+        UPred.ownM (stopTraceWorld
+          (Iris.CMRA.op (authStopTraceEff onStop tr true eff dit memCap) (fragEff f))) := by
+    unfold StopTraceEffInterp ownEffFrag
+    rw [← (UPred.ownM_op _ _).to_eq, ← stopTraceWorld_op]
+  rw [hop]
+  intro n x hx
+  rcases hx with ⟨z, hz⟩
+  have hv0 : ✓{0} stopTraceWorld
+      (Iris.CMRA.op (authStopTraceEff onStop tr true eff dit memCap) (fragEff f)) := by
+    have hvn : ✓{n} x.val := x.property
+    have hinc0 : stopTraceWorld
+        (Iris.CMRA.op (authStopTraceEff onStop tr true eff dit memCap) (fragEff f)) ≼{0} x.val :=
+      ⟨z, hz.le (Nat.zero_le n)⟩
+    exact Iris.CMRA.validN_of_incN hinc0 (Iris.CMRA.validN_of_le (Nat.zero_le n) hvn)
+  have hrel :=
+    (View.auth_one_op_frag_validN_iff (R := StopTraceViewRel) (n := 0)).mp hv0.2.1
+  exact h hrel.2.2.2
+
+/-- Extract `eff1 = eff2` from `StopTraceEffInterp onStop tr true eff1 dit memCap ∗ ownEffects eff2`. -/
+theorem stopTraceEffInterp_ownEffects_agree (onStop : StopPred) (tr : List State)
+    (eff1 eff2 : List Effect) (dit : Bool := false) (memCap : Option Nat := none) :
+    iprop(StopTraceEffInterp onStop tr true eff1 dit memCap ∗ ownEffects eff2) ⊢ ⌜eff1 = eff2⌝ :=
+  stopTraceEffInterp_ownEffFrag_extract onStop tr eff1 dit memCap { eff := .own eff2 } fun hr => hr.1
+
+/-- Extract `ctTrace? eff = some ct` from `StopTraceEffInterp ... ∗ ownCtTrace ct`. -/
+theorem stopTraceEffInterp_ownCtTrace_agree (onStop : StopPred) (tr : List State)
+    (eff ct : List Effect) (dit : Bool := false) (memCap : Option Nat := none) :
+    iprop(StopTraceEffInterp onStop tr true eff dit memCap ∗ ownCtTrace ct) ⊢
+      ⌜ctTrace? eff = some ct⌝ :=
+  stopTraceEffInterp_ownEffFrag_extract onStop tr eff dit memCap { ct := .own ct } fun hr => hr.2.1
+
+/-- Extract `syscallTrace eff = st` from `StopTraceEffInterp ... ∗ ownSyscallTrace st`. -/
+theorem stopTraceEffInterp_ownSyscallTrace_agree (onStop : StopPred) (tr : List State)
+    (eff : List Effect) (st : List SyscallEvent) (dit : Bool := false) (memCap : Option Nat := none) :
+    iprop(StopTraceEffInterp onStop tr true eff dit memCap ∗ ownSyscallTrace st) ⊢
+      ⌜syscallTrace eff = st⌝ :=
+  stopTraceEffInterp_ownEffFrag_extract onStop tr eff dit memCap { sysc := .own st } fun hr => hr.2.2.1
+
+/-- Extract `d1 = d2` from `StopTraceEffInterp onStop tr true eff d1 memCap ∗ ownDit dq d2`. -/
+theorem stopTraceEffInterp_ownDit_agree (onStop : StopPred) (tr : List State)
+    (eff : List Effect) (d1 : Bool) (dq : Iris.DFrac) (d2 : Bool) (memCap : Option Nat := none) :
+    iprop(StopTraceEffInterp onStop tr true eff d1 memCap ∗ ownDit dq d2) ⊢ ⌜d1 = d2⌝ :=
+  stopTraceEffInterp_ownEffFrag_extract onStop tr eff d1 memCap
+    { dit := some (dq, Iris.toAgree ⟨d2⟩) } fun hr => by
+      have heq : (⟨d2⟩ : DiscreteVal Bool) = ⟨d1⟩ :=
+        Iris.toAgree.inj (Iris.OFE.Dist.of_eq (n := 0) hr.2.2.2.1.2)
+      exact (congrArg DiscreteVal.val heq).symm
+
+/-- Extract `memCap1 = memCap2` from `StopTraceEffInterp ... ∗ ownMemCap memCap2`. -/
+theorem stopTraceEffInterp_ownMemCap_agree (onStop : StopPred) (tr : List State)
+    (eff : List Effect) (dit : Bool) (memCap1 memCap2 : Option Nat) :
+    iprop(StopTraceEffInterp onStop tr true eff dit memCap1 ∗ ownMemCap memCap2) ⊢
+      ⌜memCap1 = memCap2⌝ :=
+  stopTraceEffInterp_ownEffFrag_extract onStop tr eff dit memCap1
+    { memCap := some (Iris.toAgree ⟨memCap2⟩) } fun hr => by
+      have hdist := hr.2.2.2.2.1 (Iris.toAgree ⟨memCap2⟩) rfl
+      have heq : (⟨memCap2⟩ : DiscreteVal (Option Nat)) = ⟨memCap1⟩ :=
+        Iris.Agree.toAgree_injN hdist
+      exact (congrArg DiscreteVal.val heq).symm
+
+/-- Extract `memAccessBytes eff + r ≤ B` from `StopTraceEffInterp ... ∗ ownMemCap (some B) ∗ ownMemCredits r`. -/
+theorem stopTraceEffInterp_ownMemCap_credits_le (onStop : StopPred) (tr : List State)
+    (eff : List Effect) (dit : Bool) (memCap : Option Nat) (B r : Nat) :
+    iprop(StopTraceEffInterp onStop tr true eff dit memCap ∗
+      (ownMemCap (some B) ∗ ownMemCredits r)) ⊢
+      ⌜memAccessBytes eff + r ≤ B⌝ := by
+  have heq : iprop(ownMemCap (some B) ∗ ownMemCredits r) =
+      ownEffFrag ({ memCap := some (Iris.toAgree ⟨some B⟩), memCred := .finite r } : EffFrag) := by
+    have hf : ({ memCap := some (Iris.toAgree ⟨some B⟩), memCred := .finite r } : EffFrag) =
+        ({ memCap := some (Iris.toAgree ⟨some B⟩) } : EffFrag) •
+        ({ memCred := .finite r } : EffFrag) := by
+      apply EffFrag.ext
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · rfl
+      · exact congrArg MemCredit.finite (Nat.zero_add r).symm
+      · rfl
+    rw [hf, ownEffFrag_op]; rfl
+  rw [heq]
+  exact stopTraceEffInterp_ownEffFrag_extract onStop tr eff dit memCap _ fun hr => by
+    have hdist := hr.2.2.2.2.1 (Iris.toAgree ⟨some B⟩) rfl
+    have heqCap : (⟨some B⟩ : DiscreteVal (Option Nat)) = ⟨memCap⟩ :=
+      Iris.Agree.toAgree_injN hdist
+    have hcap : memCap = some B := (congrArg DiscreteVal.val heqCap).symm
+    subst hcap
+    exact hr.2.2.2.2.2.1
+
+/-- Extract `memAccessBytes eff ≤ B` from `StopTraceEffInterp ... ∗ ownMemCap (some B)`. -/
+theorem stopTraceEffInterp_ownMemCap_le (onStop : StopPred) (tr : List State)
+    (eff : List Effect) (dit : Bool) (memCap : Option Nat) (B : Nat) :
+    iprop(StopTraceEffInterp onStop tr true eff dit memCap ∗ ownMemCap (some B)) ⊢
+      ⌜memAccessBytes eff ≤ B⌝ := by
+  have h0 := stopTraceEffInterp_ownMemCap_credits_le onStop tr eff dit memCap B 0
+  rw [ownMemCredits_zero, Iris.BI.sep_emp.to_eq] at h0
+  exact h0.trans (Iris.BI.pure_mono fun h => by omega)
+
+/-- Extract `k ≤ memAccessBytes eff` from `StopTraceEffInterp ... ∗ ownMemSpent k`. -/
+theorem stopTraceEffInterp_ownMemSpent_le (onStop : StopPred) (tr : List State)
+    (eff : List Effect) (dit : Bool) (memCap : Option Nat) (k : Nat) :
+    iprop(StopTraceEffInterp onStop tr true eff dit memCap ∗ ownMemSpent k) ⊢
+      ⌜k ≤ memAccessBytes eff⌝ :=
+  stopTraceEffInterp_ownEffFrag_extract onStop tr eff dit memCap
+    { memSpent := ⟨k⟩ } fun hr => hr.2.2.2.2.2.2
+
+/-- Advance the authoritative trace `tr` by one state `s'` preserving `horizon`. -/
+theorem stopTraceInterpH_step_update (onStop : StopPred) (horizon : Option Nat)
+    (tr : List State) (s' : State) :
+    StopTraceInterpH onStop horizon tr ⊢ |==> StopTraceInterpH onStop horizon (tr ++ [s']) := by
+  simpa [StopTraceInterpH, StopTraceEffInterp] using
+    stopTraceEffInterp_step_update_untracked onStop tr [] [] s' horizon
+
+/-- Advance the authoritative trace `tr` by one state `s'` (legacy wrapper at `horizon = none`). -/
+theorem stopTraceInterp_step_update (onStop : StopPred) (tr : List State) (s' : State) :
+    StopTraceInterp onStop tr ⊢ |==> StopTraceInterp onStop (tr ++ [s']) :=
+  stopTraceInterpH_step_update onStop none tr s'
+
+/-- Materialize `ownTraceAt idx st` on demand whenever `tr[idx]? = some st`. -/
+theorem stopTraceEffInterp_alloc_traceAt {onStop : StopPred} {tr : List State}
+    {trackEff : Bool} {eff : List Effect} {dit : Bool} {memCap : Option Nat}
+    {horizon : Option Nat} {idx : Nat} {st : State} (hget : tr[idx]? = some st) :
+    StopTraceEffInterp onStop tr trackEff eff dit memCap horizon ⊢
+      |==> iprop(StopTraceEffInterp onStop tr trackEff eff dit memCap horizon ∗ ownTraceAt idx st) := by
+  have hop_in :
+      StopTraceEffInterp onStop tr trackEff eff dit memCap horizon =
+        UPred.ownM (stopTraceWorld
+          (Iris.CMRA.op (authStopTraceEff onStop tr trackEff eff dit memCap horizon)
+            (◯V (Iris.UCMRA.unit : StopTraceFragUR)))) := by
+    unfold StopTraceEffInterp
+    exact congrArg (fun x => UPred.ownM (stopTraceWorld x))
+      (authStopTraceEff_op_unit onStop tr trackEff eff dit memCap horizon).symm
+  have hop_out :
+      iprop(StopTraceEffInterp onStop tr trackEff eff dit memCap horizon ∗ ownTraceAt idx st) =
+        UPred.ownM (stopTraceWorld
+          (Iris.CMRA.op (authStopTraceEff onStop tr trackEff eff dit memCap horizon) (fragTraceAt idx st))) := by
+    unfold StopTraceEffInterp ownTraceAt
     rw [← (UPred.ownM_op _ _).to_eq, ← stopTraceWorld_op]
   rw [hop_out, hop_in]
   apply UPred.bupd_ownM_update
   refine Iris.Update.prod _ Iris.Update.id (Iris.Update.prod _ ?_ Iris.Update.id)
   refine View.auth_one_op_frag_update (R := StopTraceViewRel) fun _ bf hr => ?_
-  refine ⟨?_, ?_⟩
+  refine ⟨?_, ?_, ?_, hr.2.2.2⟩
   · intro ag hbf1
-    have hbf1' : ((Iris.UCMRA.unit : StopTraceFragUR) • bf).1 = some ag := hbf1
+    have hbf1' : ((Iris.UCMRA.unit : StopTraceFragUR) • bf).1.1.1 = some ag := hbf1
     exact hr.1 ag hbf1'
+  · intro ag hbf2
+    have hbf2' : ((Iris.UCMRA.unit : StopTraceFragUR) • bf).1.1.2 = some ag := hbf2
+    exact hr.2.1 ag hbf2'
   · intro k ag hk
-    change ((if k == idx then some (Iris.toAgree (DiscreteVal.mk st)) else none) • bf.2 k) =
+    change ((if k == idx then some (Iris.toAgree (DiscreteVal.mk st)) else none) • bf.1.2 k) =
       some ag at hk
     by_cases hki : k = idx
     · subst hki
       simp only [beq_self_eq_true, ↓reduceIte] at hk
-      cases hbfk : bf.2 k with
+      cases hbfk : bf.1.2 k with
       | none =>
         rw [hbfk] at hk
         injection hk with hk_eq
@@ -2740,8 +3662,8 @@ theorem stopTraceInterp_alloc_traceAt {onStop : StopPred} {tr : List State}
         rw [hbfk] at hk
         injection hk with hk_eq
         subst hk_eq
-        have hbfk' : ((Iris.UCMRA.unit : StopTraceFragUR) • bf).2 k = some agf := hbfk
-        obtain ⟨st', hdist', hget'⟩ := hr.2 k agf hbfk'
+        have hbfk' : ((Iris.UCMRA.unit : StopTraceFragUR) • bf).1.2 k = some agf := hbfk
+        obtain ⟨st', hdist', hget'⟩ := hr.2.2.1 k agf hbfk'
         have hst_eq : st' = st := by
           rw [hget] at hget'
           injection hget' with heq
@@ -2753,26 +3675,88 @@ theorem stopTraceInterp_alloc_traceAt {onStop : StopPred} {tr : List State}
         rw [hagf_eq, Iris.Agree.idemp]
     · have hb : (k == idx) = false := beq_false_of_ne hki
       rw [hb] at hk
-      have hk' : ((Iris.UCMRA.unit : StopTraceFragUR) • bf).2 k = some ag := hk
-      exact hr.2 k ag hk'
+      have hk' : ((Iris.UCMRA.unit : StopTraceFragUR) • bf).1.2 k = some ag := hk
+      exact hr.2.2.1 k ag hk'
 
-/-- Extract `onStop1 = onStop2` from `StopTraceInterp onStop1 tr ∗ ownStopTrace onStop2`. -/
-theorem stopTraceInterp_ownStopTrace_agree (onStop1 onStop2 : StopPred) (tr : List State) :
-    iprop(StopTraceInterp onStop1 tr ∗ ownStopTrace onStop2) ⊢ ⌜onStop1 = onStop2⌝ := by
+/-- Materialize `ownTraceAt idx st` on demand with arbitrary `horizon`. -/
+theorem stopTraceInterpH_alloc_traceAt {onStop : StopPred} {horizon : Option Nat}
+    {tr : List State} {idx : Nat} {st : State} (hget : tr[idx]? = some st) :
+    StopTraceInterpH onStop horizon tr ⊢
+      |==> iprop(StopTraceInterpH onStop horizon tr ∗ ownTraceAt idx st) :=
+  stopTraceEffInterp_alloc_traceAt (dit := false) (memCap := none) (horizon := horizon) hget
+
+/-- Materialize `ownTraceAt idx st` on demand (legacy wrapper at `horizon = none`). -/
+theorem stopTraceInterp_alloc_traceAt {onStop : StopPred} {tr : List State}
+    {idx : Nat} {st : State} (hget : tr[idx]? = some st) :
+    StopTraceInterp onStop tr ⊢ |==> iprop(StopTraceInterp onStop tr ∗ ownTraceAt idx st) :=
+  stopTraceInterpH_alloc_traceAt hget
+
+/-- Materialize `ownHorizon M` on demand when the authoritative horizon is `some M`. -/
+theorem stopTraceInterpH_alloc_horizon {onStop : StopPred} {M : Nat} {tr : List State} :
+    StopTraceInterpH onStop (some M) tr ⊢
+      |==> iprop(StopTraceInterpH onStop (some M) tr ∗ ownHorizon M) := by
+  have hop_in :
+      StopTraceInterpH onStop (some M) tr =
+        UPred.ownM (stopTraceWorld
+          (Iris.CMRA.op (authStopTraceH onStop (some M) tr)
+            (◯V (Iris.UCMRA.unit : StopTraceFragUR)))) := by
+    unfold StopTraceInterpH
+    exact congrArg (fun x => UPred.ownM (stopTraceWorld x))
+      (authStopTraceEff_op_unit onStop tr false [] false none (some M)).symm
+  have hop_out :
+      iprop(StopTraceInterpH onStop (some M) tr ∗ ownHorizon M) =
+        UPred.ownM (stopTraceWorld
+          (Iris.CMRA.op (authStopTraceH onStop (some M) tr) (fragHorizon M))) := by
+    unfold StopTraceInterpH ownHorizon
+    rw [← (UPred.ownM_op _ _).to_eq, ← stopTraceWorld_op]
+  rw [hop_out, hop_in]
+  apply UPred.bupd_ownM_update
+  refine Iris.Update.prod _ Iris.Update.id (Iris.Update.prod _ ?_ Iris.Update.id)
+  refine View.auth_one_op_frag_update (R := StopTraceViewRel) fun _ bf hr => ?_
+  refine ⟨hr.1, ?_, hr.2.2.1, hr.2.2.2⟩
+  intro ag hag
+  change (some (Iris.toAgree (DiscreteVal.mk M)) • bf.1.1.2) = some ag at hag
+  cases hbfh : bf.1.1.2 with
+  | none =>
+    rw [hbfh] at hag
+    injection hag with hag_eq
+    subst hag_eq
+    exact ⟨M, rfl, .rfl⟩
+  | some agf =>
+    rw [hbfh] at hag
+    injection hag with hag_eq
+    subst hag_eq
+    have hbfh' : ((Iris.UCMRA.unit : StopTraceFragUR) • bf).1.1.2 = some agf := hbfh
+    obtain ⟨M', hM', hdist'⟩ := hr.2.1 agf hbfh'
+    injection hM' with hMeq
+    subst hMeq
+    refine ⟨M, rfl, ?_⟩
+    have hagf_eq : agf = Iris.toAgree (DiscreteVal.mk M) := Iris.OFE.Discrete.discrete_0 hdist'
+    rw [hagf_eq, Iris.Agree.idemp]
+
+/-- Extract `onStop1 = onStop2` from `StopTraceEffInterp ... ∗ ownStopTrace onStop2`. -/
+theorem stopTraceEffInterp_ownStopTrace_agree (onStop1 onStop2 : StopPred) (tr : List State)
+    (trackEff : Bool) (eff : List Effect) (dit : Bool := false) (memCap : Option Nat := none)
+    (horizon : Option Nat := none) :
+    iprop(StopTraceEffInterp onStop1 tr trackEff eff dit memCap horizon ∗ ownStopTrace onStop2) ⊢
+      ⌜onStop1 = onStop2⌝ := by
   have hop :
-      iprop(StopTraceInterp onStop1 tr ∗ ownStopTrace onStop2) =
-        UPred.ownM (stopTraceWorld (Iris.CMRA.op (authStopTrace onStop1 tr)
+      iprop(StopTraceEffInterp onStop1 tr trackEff eff dit memCap horizon ∗ ownStopTrace onStop2) =
+        UPred.ownM (stopTraceWorld (Iris.CMRA.op
+          (authStopTraceEff onStop1 tr trackEff eff dit memCap horizon)
           (fragStopTrace onStop2))) := by
-    unfold StopTraceInterp ownStopTrace
+    unfold StopTraceEffInterp ownStopTrace
     rw [← (UPred.ownM_op _ _).to_eq, ← stopTraceWorld_op]
   rw [hop]
   intro n x hx
   rcases hx with ⟨z, hz⟩
   have hv0 : ✓{0} stopTraceWorld
-      (Iris.CMRA.op (authStopTrace onStop1 tr) (fragStopTrace onStop2)) := by
+      (Iris.CMRA.op (authStopTraceEff onStop1 tr trackEff eff dit memCap horizon)
+        (fragStopTrace onStop2)) := by
     have hvn : ✓{n} x.val := x.property
     have hinc0 : stopTraceWorld
-        (Iris.CMRA.op (authStopTrace onStop1 tr) (fragStopTrace onStop2)) ≼{0} x.val :=
+        (Iris.CMRA.op (authStopTraceEff onStop1 tr trackEff eff dit memCap horizon)
+          (fragStopTrace onStop2)) ≼{0} x.val :=
       ⟨z, hz.le (Nat.zero_le n)⟩
     exact Iris.CMRA.validN_of_incN hinc0 (Iris.CMRA.validN_of_le (Nat.zero_le n) hvn)
   have hrel :=
@@ -2783,33 +3767,88 @@ theorem stopTraceInterp_ownStopTrace_agree (onStop1 onStop2 : StopPred) (tr : Li
   injection heq with h
   exact h.symm
 
-/-- Extract `tr[idx]? = some st` from `StopTraceInterp onStop tr ∗ ownTraceAt idx st`. -/
-theorem stopTraceInterp_ownTraceAt_lookup (onStop : StopPred) (tr : List State)
-    (idx : Nat) (st : State) :
-    iprop(StopTraceInterp onStop tr ∗ ownTraceAt idx st) ⊢ ⌜tr[idx]? = some st⌝ := by
+/-- Extract `onStop1 = onStop2` with arbitrary `horizon`. -/
+theorem stopTraceInterpH_ownStopTrace_agree (onStop1 onStop2 : StopPred) (horizon : Option Nat)
+    (tr : List State) :
+    iprop(StopTraceInterpH onStop1 horizon tr ∗ ownStopTrace onStop2) ⊢ ⌜onStop1 = onStop2⌝ :=
+  stopTraceEffInterp_ownStopTrace_agree onStop1 onStop2 tr false [] false none horizon
+
+/-- Extract `onStop1 = onStop2` (legacy wrapper at `horizon = none`). -/
+theorem stopTraceInterp_ownStopTrace_agree (onStop1 onStop2 : StopPred) (tr : List State) :
+    iprop(StopTraceInterp onStop1 tr ∗ ownStopTrace onStop2) ⊢ ⌜onStop1 = onStop2⌝ :=
+  stopTraceInterpH_ownStopTrace_agree onStop1 onStop2 none tr
+
+/-- Extract `horizon = some M` from `StopTraceInterpH onStop horizon tr ∗ ownHorizon M`. -/
+theorem stopTraceInterpH_ownHorizon_agree (onStop : StopPred) (horizon : Option Nat)
+    (tr : List State) (M : Nat) :
+    iprop(StopTraceInterpH onStop horizon tr ∗ ownHorizon M) ⊢ ⌜horizon = some M⌝ := by
   have hop :
-      iprop(StopTraceInterp onStop tr ∗ ownTraceAt idx st) =
-        UPred.ownM (stopTraceWorld (Iris.CMRA.op (authStopTrace onStop tr)
-          (fragTraceAt idx st))) := by
-    unfold StopTraceInterp ownTraceAt
+      iprop(StopTraceInterpH onStop horizon tr ∗ ownHorizon M) =
+        UPred.ownM (stopTraceWorld (Iris.CMRA.op (authStopTraceH onStop horizon tr) (fragHorizon M))) := by
+    unfold StopTraceInterpH ownHorizon
     rw [← (UPred.ownM_op _ _).to_eq, ← stopTraceWorld_op]
   rw [hop]
   intro n x hx
   rcases hx with ⟨z, hz⟩
   have hv0 : ✓{0} stopTraceWorld
-      (Iris.CMRA.op (authStopTrace onStop tr) (fragTraceAt idx st)) := by
+      (Iris.CMRA.op (authStopTraceH onStop horizon tr) (fragHorizon M)) := by
     have hvn : ✓{n} x.val := x.property
     have hinc0 : stopTraceWorld
-        (Iris.CMRA.op (authStopTrace onStop tr) (fragTraceAt idx st)) ≼{0} x.val :=
+        (Iris.CMRA.op (authStopTraceH onStop horizon tr) (fragHorizon M)) ≼{0} x.val :=
       ⟨z, hz.le (Nat.zero_le n)⟩
     exact Iris.CMRA.validN_of_incN hinc0 (Iris.CMRA.validN_of_le (Nat.zero_le n) hvn)
   have hrel :=
     (View.auth_one_op_frag_validN_iff (R := StopTraceViewRel) (n := 0)).mp hv0.2.1
-  obtain ⟨st', hdist, hget⟩ := hrel.2 idx (Iris.toAgree ⟨st⟩) (by simp)
+  obtain ⟨M', hhor, hdist⟩ := hrel.2.1 (Iris.toAgree ⟨M⟩) rfl
+  have heq : DiscreteVal.mk M = DiscreteVal.mk M' := Iris.Agree.toAgree_injN hdist
+  injection heq with h
+  subst h
+  exact hhor
+
+/-- Extract `tr[idx]? = some st` from `StopTraceEffInterp ... ∗ ownTraceAt idx st`. -/
+theorem stopTraceEffInterp_ownTraceAt_lookup (onStop : StopPred) (tr : List State)
+    (trackEff : Bool) (eff : List Effect) (idx : Nat) (st : State) (dit : Bool := false)
+    (memCap : Option Nat := none) (horizon : Option Nat := none) :
+    iprop(StopTraceEffInterp onStop tr trackEff eff dit memCap horizon ∗ ownTraceAt idx st) ⊢
+      ⌜tr[idx]? = some st⌝ := by
+  have hop :
+      iprop(StopTraceEffInterp onStop tr trackEff eff dit memCap horizon ∗ ownTraceAt idx st) =
+        UPred.ownM (stopTraceWorld (Iris.CMRA.op
+          (authStopTraceEff onStop tr trackEff eff dit memCap horizon)
+          (fragTraceAt idx st))) := by
+    unfold StopTraceEffInterp ownTraceAt
+    rw [← (UPred.ownM_op _ _).to_eq, ← stopTraceWorld_op]
+  rw [hop]
+  intro n x hx
+  rcases hx with ⟨z, hz⟩
+  have hv0 : ✓{0} stopTraceWorld
+      (Iris.CMRA.op (authStopTraceEff onStop tr trackEff eff dit memCap horizon)
+        (fragTraceAt idx st)) := by
+    have hvn : ✓{n} x.val := x.property
+    have hinc0 : stopTraceWorld
+        (Iris.CMRA.op (authStopTraceEff onStop tr trackEff eff dit memCap horizon)
+          (fragTraceAt idx st)) ≼{0} x.val :=
+      ⟨z, hz.le (Nat.zero_le n)⟩
+    exact Iris.CMRA.validN_of_incN hinc0 (Iris.CMRA.validN_of_le (Nat.zero_le n) hvn)
+  have hrel :=
+    (View.auth_one_op_frag_validN_iff (R := StopTraceViewRel) (n := 0)).mp hv0.2.1
+  obtain ⟨st', hdist, hget⟩ := hrel.2.2.1 idx (Iris.toAgree ⟨st⟩) (by simp)
   have heq : DiscreteVal.mk st = DiscreteVal.mk st' := Iris.Agree.toAgree_injN hdist
   injection heq with h
   subst h
   exact hget
+
+/-- Extract `tr[idx]? = some st` with arbitrary `horizon`. -/
+theorem stopTraceInterpH_ownTraceAt_lookup (onStop : StopPred) (horizon : Option Nat)
+    (tr : List State) (idx : Nat) (st : State) :
+    iprop(StopTraceInterpH onStop horizon tr ∗ ownTraceAt idx st) ⊢ ⌜tr[idx]? = some st⌝ :=
+  stopTraceEffInterp_ownTraceAt_lookup onStop tr false [] idx st false none horizon
+
+/-- Extract `tr[idx]? = some st` (legacy wrapper at `horizon = none`). -/
+theorem stopTraceInterp_ownTraceAt_lookup (onStop : StopPred) (tr : List State)
+    (idx : Nat) (st : State) :
+    iprop(StopTraceInterp onStop tr ∗ ownTraceAt idx st) ⊢ ⌜tr[idx]? = some st⌝ :=
+  stopTraceInterpH_ownTraceAt_lookup onStop none tr idx st
 
 /-- `stripStop` preserves `n`-validity in `WorldUR`. -/
 theorem stripStop_validN {n : Nat} {w : WorldUR} (hv : ✓{n} w) : ✓{n} (stripStop w) :=
@@ -2992,6 +4031,215 @@ theorem dfracAgreeOptRel_op_persist {α : Type} {target v : α} {dq : Iris.DFrac
     have hdq' : ✓ (Iris.DFrac.discard • dq2) :=
       Iris.CMRA.Discrete.discrete_valid (Iris.DFrac.update_discard 0 (some dq2) h.1.validN)
     exact ⟨rfl, hdq', h.2⟩
+
+/-- General frame-preserving fragment-only update on `EffFrag` (no authoritative change). -/
+theorem ownEffFrag_frag_update {f1 f2 : EffFrag}
+    (hupd : ∀ (a : EffAuth) (bf : EffFrag),
+      EffFragRel a (f1 • bf) → EffFragRel a (f2 • bf))
+    (hnonunit : f1 ≠ {}) :
+    ownEffFrag f1 ⊢ |==> ownEffFrag f2 := by
+  unfold ownEffFrag
+  apply UPred.bupd_ownM_update
+  refine Iris.Update.prod _ Iris.Update.id (Iris.Update.prod _ ?_ Iris.Update.id)
+  refine View.frag_update (R := StopTraceViewRel) fun a _ bf hrel => ?_
+  refine ⟨hrel.1, hrel.2.1, hrel.2.2.1, ?_⟩
+  cases htr : a.val.2.1 with
+  | true =>
+    have hr := hrel.2.2.2
+    simp only [htr, ↓reduceIte] at hr ⊢
+    exact hupd a.val.2.2 bf.2 hr
+  | false =>
+    have hr := hrel.2.2.2
+    simp only [htr, Bool.false_eq_true, ↓reduceIte] at hr
+    exact False.elim (hnonunit (EffFrag.eq_unit_of_op_eq_unit hr))
+
+/-- Extract a pure fact from validity of an `EffFrag` (when `f ≠ {}`, forcing `trackEff = true`). -/
+theorem ownEffFrag_extract {f : EffFrag} {φ : Prop}
+    (hnonunit : f ≠ {})
+    (h : ∀ a : EffAuth, EffFragRel a f → φ) :
+    ownEffFrag f ⊢ ⌜φ⌝ := by
+  unfold ownEffFrag
+  intro n x hx
+  rcases hx with ⟨z, hz⟩
+  have hv0 : ✓{0} stopTraceWorld (fragEff f) := by
+    have hvn : ✓{n} x.val := x.property
+    have hinc0 : stopTraceWorld (fragEff f) ≼{0} x.val :=
+      ⟨z, hz.le (Nat.zero_le n)⟩
+    exact Iris.CMRA.validN_of_incN hinc0 (Iris.CMRA.validN_of_le (Nat.zero_le n) hvn)
+  have hv_view := (View.frag_validN_iff (R := StopTraceViewRel) (n := 0)).mp hv0.2.1
+  rcases hv_view with ⟨a, hrel⟩
+  cases htr : a.val.2.1 with
+  | true =>
+    have hr := hrel.2.2.2
+    simp only [htr, ↓reduceIte] at hr
+    exact h a.val.2.2 hr
+  | false =>
+    have hr := hrel.2.2.2
+    simp only [htr, Bool.false_eq_true, ↓reduceIte] at hr
+    exact False.elim (hnonunit hr)
+
+/-- Permanently discard exclusive `ownEffects eff` into persistent `ownEffectsIgnored`. -/
+theorem ownEffects_discard (eff : List Effect) :
+    ownEffects eff ⊢ |==> ownEffectsIgnored :=
+  ownEffFrag_frag_update
+    (f1 := { eff := .own eff }) (f2 := { eff := .ignored })
+    (fun _ _ hr =>
+      ⟨TrackSlot.op_own_to_ignored hr.1, hr.2.1, hr.2.2.1, hr.2.2.2.1,
+       hr.2.2.2.2.1, hr.2.2.2.2.2.1, hr.2.2.2.2.2.2⟩)
+    (fun h => by cases congrArg EffFrag.eff h)
+
+/-- Permanently discard exclusive `ownCtTrace ct` into persistent `ownCtTraceIgnored`. -/
+theorem ownCtTrace_discard (ct : List Effect) :
+    ownCtTrace ct ⊢ |==> ownCtTraceIgnored :=
+  ownEffFrag_frag_update
+    (f1 := { ct := .own ct }) (f2 := { ct := .ignored })
+    (fun _ _ hr =>
+      ⟨hr.1, TrackSlot.op_own_to_ignored hr.2.1, hr.2.2.1, hr.2.2.2.1,
+       hr.2.2.2.2.1, hr.2.2.2.2.2.1, hr.2.2.2.2.2.2⟩)
+    (fun h => by cases congrArg EffFrag.ct h)
+
+/-- Permanently discard exclusive `ownSyscallTrace st` into persistent `ownSyscallTraceIgnored`. -/
+theorem ownSyscallTrace_discard (st : List SyscallEvent) :
+    ownSyscallTrace st ⊢ |==> ownSyscallTraceIgnored :=
+  ownEffFrag_frag_update
+    (f1 := { sysc := .own st }) (f2 := { sysc := .ignored })
+    (fun _ _ hr =>
+      ⟨hr.1, hr.2.1, TrackSlot.op_own_to_ignored hr.2.2.1, hr.2.2.2.1,
+       hr.2.2.2.2.1, hr.2.2.2.2.2.1, hr.2.2.2.2.2.2⟩)
+    (fun h => by cases congrArg EffFrag.sysc h)
+
+/-- Persist `ownDit dq d` into persistent `ownDit .discard d`. -/
+theorem ownDit_persist (dq : Iris.DFrac) (d : Bool) :
+    ownDit dq d ⊢ |==> ownDit .discard d :=
+  ownEffFrag_frag_update
+    (f1 := { dit := some (dq, Iris.toAgree ⟨d⟩) })
+    (f2 := { dit := some (.discard, Iris.toAgree ⟨d⟩) })
+    (fun _ _ hr =>
+      ⟨hr.1, hr.2.1, hr.2.2.1, (dfracAgreeOptRel_op_persist hr.2.2.2.1).2,
+       hr.2.2.2.2.1, hr.2.2.2.2.2.1, hr.2.2.2.2.2.2⟩)
+    (fun h => by cases congrArg EffFrag.dit h)
+
+/-- `ownEffects eff` and `ownEffectsIgnored` are mutually exclusive. -/
+theorem ownEffects_ignored_false (eff : List Effect) :
+    iprop(ownEffects eff ∗ ownEffectsIgnored) ⊢ ⌜False⌝ := by
+  change iprop(ownEffFrag _ ∗ ownEffFrag _) ⊢ _
+  rw [← ownEffFrag_op]
+  exact ownEffFrag_extract (fun h => by cases congrArg EffFrag.eff h) fun _ hr => hr.1
+
+/-- `ownCtTrace ct` and `ownCtTraceIgnored` are mutually exclusive. -/
+theorem ownCtTrace_ignored_false (ct : List Effect) :
+    iprop(ownCtTrace ct ∗ ownCtTraceIgnored) ⊢ ⌜False⌝ := by
+  change iprop(ownEffFrag _ ∗ ownEffFrag _) ⊢ _
+  rw [← ownEffFrag_op]
+  exact ownEffFrag_extract (fun h => by cases congrArg EffFrag.ct h) fun _ hr => hr.2.1
+
+/-- `ownSyscallTrace st` and `ownSyscallTraceIgnored` are mutually exclusive. -/
+theorem ownSyscallTrace_ignored_false (st : List SyscallEvent) :
+    iprop(ownSyscallTrace st ∗ ownSyscallTraceIgnored) ⊢ ⌜False⌝ := by
+  change iprop(ownEffFrag _ ∗ ownEffFrag _) ⊢ _
+  rw [← ownEffFrag_op]
+  exact ownEffFrag_extract (fun h => by cases congrArg EffFrag.sysc h) fun _ hr => hr.2.2.1
+
+/-- A finite memory-access cap (`ownMemCap (some B)`) is incompatible with `ownMemCreditsUnbounded`. -/
+theorem ownMemCap_unbounded_false (B : Nat) :
+    iprop(ownMemCap (some B) ∗ ownMemCreditsUnbounded) ⊢ ⌜False⌝ := by
+  change iprop(ownEffFrag _ ∗ ownEffFrag _) ⊢ _
+  rw [← ownEffFrag_op]
+  refine ownEffFrag_extract (fun h => by cases congrArg EffFrag.memCap h) fun a hr => ?_
+  have hdist := hr.2.2.2.2.1 (Iris.toAgree ⟨some B⟩) rfl
+  have heqCap : (⟨some B⟩ : DiscreteVal (Option Nat)) = ⟨a.memCap⟩ :=
+    Iris.Agree.toAgree_injN hdist
+  have hcap : a.memCap = some B := (congrArg DiscreteVal.val heqCap).symm
+  have hcred := hr.2.2.2.2.2.1
+  rw [hcap] at hcred
+  exact hcred
+
+/-- Agreement of two co-occurring `ownDit` shares (`d1 = d2`). -/
+theorem ownDit_agree {dq1 dq2 : Iris.DFrac} {d1 d2 : Bool} :
+    iprop(ownDit dq1 d1 ∗ ownDit dq2 d2) ⊢ ⌜d1 = d2⌝ := by
+  change iprop(ownEffFrag _ ∗ ownEffFrag _) ⊢ _
+  rw [← ownEffFrag_op]
+  refine ownEffFrag_extract (fun h => by cases congrArg EffFrag.dit h) fun a hr => ?_
+  have hdit : DfracAgreeOptRel a.dit
+      (some (dq1 • dq2, Iris.toAgree (DiscreteVal.mk d1) • Iris.toAgree (DiscreteVal.mk d2))) :=
+    hr.2.2.2.1
+  have h1 := agree_eq_of_op_eq_toAgree hdit.2
+  have h2 := agree_eq_of_op_eq_toAgree
+    (by rw [Iris.CMRA.comm (x := Iris.toAgree (DiscreteVal.mk d2))]; exact hdit.2)
+  have h12 : Iris.toAgree (DiscreteVal.mk d1) = Iris.toAgree (DiscreteVal.mk d2) :=
+    h1.trans h2.symm
+  have heq : (⟨d1⟩ : DiscreteVal Bool) = ⟨d2⟩ :=
+    Iris.toAgree.inj (Iris.OFE.Dist.of_eq (n := 0) h12)
+  exact congrArg DiscreteVal.val heq
+
+/-- Agreement of two co-occurring `ownMemCap` tokens (`c1 = c2`). -/
+theorem ownMemCap_agree {c1 c2 : Option Nat} :
+    iprop(ownMemCap c1 ∗ ownMemCap c2) ⊢ ⌜c1 = c2⌝ := by
+  change iprop(ownEffFrag _ ∗ ownEffFrag _) ⊢ _
+  rw [← ownEffFrag_op]
+  refine ownEffFrag_extract (fun h => by cases congrArg EffFrag.memCap h) fun a hr => ?_
+  have hdist := hr.2.2.2.2.1
+    (Iris.toAgree (DiscreteVal.mk c1) • Iris.toAgree (DiscreteVal.mk c2)) rfl
+  have hop_eq : Iris.toAgree (DiscreteVal.mk c1) • Iris.toAgree (DiscreteVal.mk c2) =
+      Iris.toAgree (DiscreteVal.mk a.memCap) := Iris.OFE.Discrete.discrete_0 hdist
+  have h1 := agree_eq_of_op_eq_toAgree hop_eq
+  have h2 := agree_eq_of_op_eq_toAgree
+    (by rw [Iris.CMRA.comm (x := Iris.toAgree (DiscreteVal.mk c2))]; exact hop_eq)
+  have h12 : Iris.toAgree (DiscreteVal.mk c1) = Iris.toAgree (DiscreteVal.mk c2) :=
+    h1.trans h2.symm
+  have heq : (⟨c1⟩ : DiscreteVal (Option Nat)) = ⟨c2⟩ :=
+    Iris.toAgree.inj (Iris.OFE.Dist.of_eq (n := 0) h12)
+  exact congrArg DiscreteVal.val heq
+
+/-- Helper: `ctTrace? (a ++ b) = some (ca ++ cb)` when `ctTrace? a = some ca` and `ctTrace? b = some cb`. -/
+theorem ctTrace?_append_some_world {a b ca cb : List Effect}
+    (ha : ctTrace? a = some ca) (hb : ctTrace? b = some cb) :
+    ctTrace? (a ++ b) = some (ca ++ cb) := by
+  induction a generalizing ca with
+  | nil =>
+    cases ha
+    simpa [ctTrace?] using hb
+  | cons e es ih =>
+    unfold ctTrace? at ha ⊢
+    simp only [List.cons_append, List.mapM_cons] at ha ⊢
+    cases he : ctEffect? e with
+    | none => simp [he] at ha
+    | some e' =>
+      simp only [he] at ha ⊢
+      cases hes : List.mapM ctEffect? es with
+      | none => simp [hes] at ha
+      | some cs =>
+        simp only [hes] at ha
+        injection ha with ha
+        subst ha
+        have hih : List.mapM ctEffect? (es ++ b) = some (cs ++ cb) := ih hes
+        simp [hih]
+
+/-- Helper: `syscallTrace (a ++ b) = syscallTrace a ++ syscallTrace b`. -/
+theorem syscallTrace_append_world (a b : List Effect) :
+    syscallTrace (a ++ b) = syscallTrace a ++ syscallTrace b :=
+  List.filterMap_append
+
+private theorem memAccessBytes_foldl_shift (xs : List Effect) (init : Nat) :
+    xs.foldl (fun acc e => match e with | .memRead _ n | .memWrite _ n => acc + n | _ => acc) init =
+      init + xs.foldl (fun acc e => match e with | .memRead _ n | .memWrite _ n => acc + n | _ => acc) 0 := by
+  induction xs generalizing init with
+  | nil => simp
+  | cons e es ih =>
+    cases e with
+    | memRead _ n | memWrite _ n =>
+      simp only [List.foldl_cons, Nat.zero_add]
+      rw [ih (init + n), ih n, Nat.add_assoc]
+    | pc _ | nonDit _ | divOp _ _ _ _ | varTime | svcObs _ _ | syscall _ =>
+      simp only [List.foldl_cons]
+      exact ih init
+
+/-- Helper: `memAccessBytes (a ++ b) = memAccessBytes a + memAccessBytes b`. -/
+theorem memAccessBytes_append_world (a b : List Effect) :
+    memAccessBytes (a ++ b) = memAccessBytes a + memAccessBytes b := by
+  unfold memAccessBytes
+  rw [List.foldl_append]
+  exact memAccessBytes_foldl_shift b _
 
 theorem dataCellRel_op_own_one_frame_none {m : Memory} {a : BitVec 64} {b : BitVec 8}
     {fc : Option DataCellUR}
@@ -3407,14 +4655,6 @@ theorem fragFsEntries_op_dfrac (dq1 dq2 : Iris.DFrac) (entries : FsPath → Opti
     some (dq1 • dq2, Iris.CMRA.op (Iris.toAgree v) (Iris.toAgree v))
   rw [Iris.Agree.idemp]
 
-theorem fragOracle_op_dfrac (dq1 dq2 : Iris.DFrac) (o : Arm64.Oracle) :
-    fragOracle (dq1 • dq2) o = fragOracle dq1 o • fragOracle dq2 o := by
-  apply MachineFrag.ext <;> try rfl
-  let v : DiscreteVal Arm64.Oracle := ⟨o⟩
-  change some (dq1 • dq2, Iris.toAgree v) =
-    some (dq1 • dq2, Iris.CMRA.op (Iris.toAgree v) (Iris.toAgree v))
-  rw [Iris.Agree.idemp]
-
 /-! ## `ownFrag` Pure Extraction, Persistence Updates, Agreement, & Disjointness -/
 
 theorem ownFrag_pure_of_rel_va {b : MachineFrag} {P : Prop}
@@ -3437,8 +4677,8 @@ theorem ownFrag_fragPtsTo_persist (addr : BitVec 64) (dq : Iris.DFrac) (bs : Lis
     ownFrag (fragPtsTo addr dq bs) ⊢ |==> ownFrag (fragPtsTo addr .discard bs) := by
   apply ownFrag_bupd_update
   intro s bf hrel
-  rcases hrel with ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, horacle, horacleIdx⟩
-  refine ⟨hregs, htpidr, ?_, hcode, hanon, hbrk, hphys, hfds, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, horacle, horacleIdx⟩
+  rcases hrel with ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, hsm, hsp⟩
+  refine ⟨hregs, htpidr, ?_, hcode, hanon, hbrk, hphys, hfds, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, hsm, hsp⟩
   intro a c hc
   change ((fragPtsTo addr .discard bs).dataMem a) • (bf.dataMem a) = some c at hc
   by_cases hlen : bs.length ≤ 2 ^ 64
@@ -3516,8 +4756,8 @@ theorem ownFrag_fragPtsTo_uninit_of_full (addr : BitVec 64) (bs : List (BitVec 8
   apply ownFrag_bupd_update
   intro s bf hrel
   by_cases hlen : bs.length ≤ 2 ^ 64
-  · rcases hrel with ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, horacle, horacleIdx⟩
-    refine ⟨hregs, htpidr, ?_, hcode, hanon, hbrk, hphys, hfds, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, horacle, horacleIdx⟩
+  · rcases hrel with ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, hsm, hsp⟩
+    refine ⟨hregs, htpidr, ?_, hcode, hanon, hbrk, hphys, hfds, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, hsm, hsp⟩
     intro a c hc
     change ((fragPtsToUninit addr bs.length).dataMem a) • (bf.dataMem a) = some c at hc
     by_cases hidx : (a - addr).toNat < bs.length
@@ -3669,7 +4909,7 @@ theorem ownFrag_fragBrkUnmapped_shrink {lo hi lo' hi' : Nat}
   refine ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc, hstdin, hstdout, hstderr, hfs, ?_, hsa, hsas, hexcl⟩
   unfold VaSlotsRel at hva ⊢
   dsimp only [MachineFragFor.vaSlots] at hva ⊢
-  rcases bf with ⟨_, _, _, _, _, ⟨_, _, _, _, _, _, _, _, _, ⟨g64, g2, g1, m512, m256, m64, _ | _⟩, _, _, _, _, _, _⟩⟩
+  rcases bf with ⟨_, _, _, _, _, ⟨_, _, _, _, _, _, _, _, _, ⟨g64, g2, g1, m512, m256, m64, _ | _⟩, _, _, _, _⟩⟩
   · obtain ⟨he_all, _, hhi_lim, hun⟩ := hva
     exact ⟨he_all, hmid, Nat.le_trans hhi hhi_lim,
       fun a ha_lo ha_hi => hun a (Nat.le_trans hlo ha_lo) (Nat.lt_of_lt_of_le ha_hi hhi)⟩
@@ -3679,45 +4919,24 @@ theorem ownFrag_fragTpidr_persist (dq : Iris.DFrac) (tp : BitVec 64) :
     ownFrag (fragTpidr dq tp) ⊢ |==> ownFrag (fragTpidr .discard tp) := by
   apply ownFrag_bupd_update
   intro s bf hrel
-  rcases hrel with ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, horacle, horacleIdx⟩
+  rcases hrel with ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, hsm, hsp⟩
   exact ⟨hregs, (dfracAgreeOptRel_op_persist htpidr).2, hdata, hcode, hanon, hbrk, hphys,
-    hfds, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, horacle, horacleIdx⟩
+    hfds, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, hsm, hsp⟩
 
 theorem ownFrag_fragFsEntries_persist (dq : Iris.DFrac) (entries : FsPath → Option FsEntry) :
     ownFrag (fragFsEntries dq entries) ⊢ |==> ownFrag (fragFsEntries .discard entries) := by
   apply ownFrag_bupd_update
   intro s bf hrel
-  rcases hrel with ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, horacle, horacleIdx⟩
+  rcases hrel with ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, hsm, hsp⟩
   exact ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys,
-    hfds, hfdc, hstdin, hstdout, hstderr, (dfracAgreeOptRel_op_persist hfs).2, hva, hsa, hsas, hexcl, horacle, horacleIdx⟩
-
-theorem ownFrag_fragOracle_persist (dq : Iris.DFrac) (o : Arm64.Oracle) :
-    ownFrag (fragOracle dq o) ⊢ |==> ownFrag (fragOracle .discard o) := by
-  apply ownFrag_bupd_update
-  intro s bf hrel
-  rcases hrel with ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, horacle, horacleIdx⟩
-  exact ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys,
-    hfds, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, (dfracAgreeOptRel_op_persist horacle).2, horacleIdx⟩
-
-theorem ownFrag_fragOracleIdx_mono {lb1 lb2 : Nat} (hle : lb2 ≤ lb1) :
-    ownFrag (fragOracleIdx lb1) ⊢ |==> ownFrag (fragOracleIdx lb2) := by
-  apply ownFrag_bupd_update
-  intro s bf hrel
-  rcases hrel with ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, horacle, horacleIdx, hsm, hsp⟩
-  obtain ⟨hbf_none, hlb1⟩ := exclOptRel_op_some_frame_none horacleIdx
-  refine ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys,
-    hfds, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, horacle, ?_, hsm, hsp⟩
-  change ExclOptRel (fun lb => lb ≤ s.oracleIdx)
-    (Iris.CMRA.op (some (Iris.Excl.excl (DiscreteVal.mk lb2))) bf.os.oracleIdx)
-  rw [hbf_none]
-  exact Nat.le_trans hle hlb1
+    hfds, hfdc, hstdin, hstdout, hstderr, (dfracAgreeOptRel_op_persist hfs).2, hva, hsa, hsas, hexcl, hsm, hsp⟩
 
 theorem ownFrag_fragFdOwn_persist (fd : BitVec 64) (dq : Iris.DFrac) (entry : FdEntry) :
     ownFrag (fragFdOwn fd dq entry) ⊢ |==> ownFrag (fragFdOwn fd .discard entry) := by
   apply ownFrag_bupd_update
   intro s bf hrel
-  rcases hrel with ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, horacle, horacleIdx⟩
-  refine ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys, ?_, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, horacle, horacleIdx⟩
+  rcases hrel with ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, hsm, hsp⟩
+  refine ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys, ?_, hfdc, hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, hsm, hsp⟩
   intro k x hx
   change ((fragFdOwn fd .discard entry).fds k) • (bf.fds k) = some x at hx
   by_cases h0 : (fd == 0#64) = true
@@ -4037,30 +5256,6 @@ theorem ownFrag_fragFsEntries_agree {dq1 dq2 : Iris.DFrac}
     Iris.toAgree.inj (Iris.OFE.Dist.of_eq (n := 0) hfs2.2)
   cases heq1; cases heq2; rfl
 
-theorem ownFrag_fragOracle_agree {dq1 dq2 : Iris.DFrac}
-    {o1 o2 : Arm64.Oracle} :
-    iprop(ownFrag (fragOracle dq1 o1) ∗ ownFrag (fragOracle dq2 o2)) ⊢ ⌜o1 = o2⌝ := by
-  rw [← ownFrag_op]
-  apply ownFrag_pure_of_rel
-  intro s hrel
-  have hr1 : MachineRelProp s (fragOracle dq1 o1) := machineRelProp_mono hrel ⟨_, rfl⟩
-  have hr2 : MachineRelProp s (fragOracle dq2 o2) := machineRelProp_mono hrel ⟨_, Iris.CMRA.comm⟩
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, ho1, _⟩ := hr1
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, ho2, _⟩ := hr2
-  have heq1 : (⟨o1⟩ : DiscreteVal Arm64.Oracle) = ⟨s.oracle⟩ :=
-    Iris.toAgree.inj (Iris.OFE.Dist.of_eq (n := 0) ho1.2)
-  have heq2 : (⟨o2⟩ : DiscreteVal Arm64.Oracle) = ⟨s.oracle⟩ :=
-    Iris.toAgree.inj (Iris.OFE.Dist.of_eq (n := 0) ho2.2)
-  cases heq1; cases heq2; rfl
-
-theorem ownFrag_fragOracleIdx_disjoint {i1 i2 : Nat} :
-    iprop(ownFrag (fragOracleIdx i1) ∗ ownFrag (fragOracleIdx i2)) ⊢ False := by
-  rw [← ownFrag_op]
-  apply ownFrag_invalid
-  intro s hrel
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hidx, _, _⟩ := hrel
-  exact hidx
-
 theorem ownFrag_fragSigActions_disjoint {a1 a2 : BitVec 32 → SigAction} :
     iprop(ownFrag (fragSigActions a1) ∗ ownFrag (fragSigActions a2)) ⊢ False := by
   rw [← ownFrag_op]
@@ -4080,7 +5275,7 @@ theorem ownFrag_fragSigMask_disjoint {m1 m2 : BitVec 64} :
   rw [← ownFrag_op]
   apply ownFrag_invalid
   intro s hrel
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hsm, _⟩ := hrel
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hsm, _⟩ := hrel
   exact hsm
 
 theorem ownFrag_fragSigPending_disjoint {p1 p2 : BitVec 64} :
@@ -4088,7 +5283,7 @@ theorem ownFrag_fragSigPending_disjoint {p1 p2 : BitVec 64} :
   rw [← ownFrag_op]
   apply ownFrag_invalid
   intro s hrel
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hsp⟩ := hrel
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hsp⟩ := hrel
   exact hsp
 
 theorem ownFrag_fragFdOwn_agree {fd : BitVec 64} {dq1 dq2 : Iris.DFrac}
@@ -4387,7 +5582,7 @@ def CpuRelProp {V : Type} [VmMeta V] (c : CpuView V) (f : CpuFrag) : Prop :=
       c.mem.read8 a = b) ∧
   (∀ k, f.exclBound.bound = some k → c.exclFails.length ≤ k)
 
-/-- Linux-specific authoritative-fragment relation (16 OS fields). -/
+/-- Linux-specific authoritative-fragment relation (14 OS fields). -/
 def LinuxRelProp (s : State) (os : LinuxUR) : Prop :=
   (∀ a ag, os.anonMem a = some ag →
     ag = Iris.toAgree ⟨true⟩ ∧ ((s.mem.perm a).mapped = true → s.mem.isAnon a = true)) ∧
@@ -4403,8 +5598,6 @@ def LinuxRelProp (s : State) (os : LinuxUR) : Prop :=
   VaSlotsRel s.mem os.vaSlots ∧
   ExclOptRel (fun acts => s.sigActions = acts) os.sigActions ∧
   ExclOptRel (fun sas => s.sigAltStack = sas) os.sigAltStack ∧
-  DfracAgreeOptRel s.oracle os.oracle ∧
-  ExclOptRel (fun lb => lb ≤ s.oracleIdx) os.oracleIdx ∧
   ExclOptRel (fun mask => s.sigMask = mask) os.sigMask ∧
   ExclOptRel (fun pend => s.sigPending = pend) os.sigPending
 
@@ -4421,15 +5614,15 @@ theorem machineRelProp_iff_cpu_linux (s : State) (f : MachineFrag) :
     MachineRelProp s f ↔ CpuRelProp (linuxCpuView s) f.cpu ∧ LinuxRelProp s f.os := by
   unfold MachineRelProp CpuRelProp LinuxRelProp linuxCpuView
   constructor
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21⟩
-    refine ⟨⟨h1, h2, ?_, ?_, h17⟩, ⟨h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h18, h19, h20, h21⟩⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19⟩
+    refine ⟨⟨h1, h2, ?_, ?_, h17⟩, ⟨h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h18, h19⟩⟩
     · intro a cell hc
       exact (cpuDataCellRel_linux_iff s.mem a cell).mpr (h3 a cell hc)
     · intro a ag hc
       obtain ⟨b, hag, hperm, hnlf, hr8⟩ := h4 a ag hc
       exact ⟨b, hag, hperm, (mem_metaReadable_iff_not_isLazyFree s.mem a).mpr hnlf, hr8⟩
-  · rintro ⟨⟨h1, h2, h3, h4, h17⟩, ⟨h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h18, h19, h20, h21⟩⟩
-    refine ⟨h1, h2, ?_, ?_, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21⟩
+  · rintro ⟨⟨h1, h2, h3, h4, h17⟩, ⟨h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h18, h19⟩⟩
+    refine ⟨h1, h2, ?_, ?_, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19⟩
     · intro a cell hc
       exact (cpuDataCellRel_linux_iff s.mem a cell).mp (h3 a cell hc)
     · intro a ag hc
@@ -4816,7 +6009,7 @@ def linuxWorld : WorldModel where
   osRel_unit s :=
     ⟨(fun _ _ h => nomatch h), trivial, Nat.zero_le _, (fun _ _ h => nomatch h),
      Nat.zero_le _, trivial, trivial, trivial, trivial, vaSlotsRel_unit s.mem,
-     trivial, trivial, trivial, trivial, trivial, trivial⟩
+     trivial, trivial, trivial, trivial⟩
   stateInv_inhabited := ⟨{ os := {} }, (fun _ ha => nomatch ha), ⟨rfl, rfl⟩⟩
 
-end Carbon
+end AtomSep

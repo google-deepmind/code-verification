@@ -33,7 +33,7 @@ namespace LibsignalBinary.Proofs.Protocol.CodecsProst9
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU64 ptsToUninit StackBelow regsOwn Reaches
   extract_pers sepConj_mono_left sepConj_mono_right sepConj_elim_right
@@ -41,7 +41,7 @@ open Carbon (
   pure_sepConj_intro_left
   ptsTo_append ptsTo_uninit_of_full ptsToUninit_add bupd_frame_l bupd_frame_r
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MMAP_THRESHOLD mallocPhysCost mallocSlotsCost
@@ -388,7 +388,7 @@ theorem vec_tail_clear_bupd (block : BitVec 64 → Nat → SepProp)
     |==> (if oldCap = 0 then emp
           else ptsToUninit oldPtr oldCap ∗ block oldPtr oldCap) := by
   by_cases hc0 : oldCap = 0
-  · simp only [hc0, ↓reduceIte]; exact Carbon.bupd_intro _
+  · simp only [hc0, ↓reduceIte]; exact AtomSep.bupd_intro _
   · simp only [hc0, ↓reduceIte]
     have hmerge : (ptsToUninit oldPtr oldBs.length ∗
         ptsToUninit (oldPtr + BitVec.ofNat 64 oldBs.length) (oldCap - oldBs.length)) ⊢
@@ -399,7 +399,7 @@ theorem vec_tail_clear_bupd (block : BitVec 64 → Nat → SepProp)
       exact Entails.of_eq hu.symm
     refine Entails.trans
       (sepConj_mono_left _ (ptsTo_uninit_of_full oldPtr oldBs))
-      (Entails.trans (bupd_frame_r _ _) (Carbon.bupd_mono ?_))
+      (Entails.trans (bupd_frame_r _ _) (AtomSep.bupd_mono ?_))
     refine Entails.trans (by sep_perm :
       ptsToUninit oldPtr oldBs.length ∗
         (ptsToUninit (oldPtr + BitVec.ofNat 64 oldBs.length) (oldCap - oldBs.length) ∗
@@ -426,7 +426,7 @@ theorem empty_vec_pack_from_cleared (block : BitVec 64 → Nat → SepProp)
   by_cases hc0 : oldCap = 0
   · simp only [hc0, ↓reduceIte, List.length_nil]; sep_perm
   · simp only [hc0, ↓reduceIte, List.length_nil, Nat.sub_zero]
-    rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero, Carbon.ptsTo_nil oldPtr .full]
+    rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero, AtomSep.ptsTo_nil oldPtr .full]
     sep_perm
 
 theorem pack_rustVecU8Own (block : BitVec 64 → Nat → SepProp)
@@ -521,7 +521,7 @@ theorem bytes_merge_err_from_at_f8 {onExit : ProcessOutcome → Prop}
   sym_steps
   sym_stack_free
   sym_bind_regs rEnd
-  refine Carbon.Reaches.ret (Q := fun rb' =>
+  refine AtomSep.Reaches.ret (Q := fun rb' =>
     StackBelow rb.sp (224 + prostBytesMergeSubStack m) ∗
     (∃ₛ paOut saOut : Nat,
       ⌜physMin ≤ paOut ∧ slotsMin ≤ saOut⌝ ∗
@@ -531,11 +531,11 @@ theorem bytes_merge_err_from_at_f8 {onExit : ProcessOutcome → Prop}
       ptsTo dataPtr dq bs ∗
       ProstDecodeErr0Own m.Block rb'.x0 ∗
       m.Heap paOut saOut)) rfl (csp_of_epilogue (rEnd := rEnd) hs_call) ?_
-  refine Entails.trans ?_ (Carbon.bupd_intro _)
+  refine Entails.trans ?_ (AtomSep.bupd_intro _)
   have hwrap := prostDecodeErr0Own_of_inner m.Block rEnd.x0 kindBytes hkind_ok
   sep_rw [hwrap]
   refine Entails.trans ?_
-    (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _
+    (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _
       (Entails.trans (sepExists_intro _ (sa - mallocSlotsCost 72))
         (sepExists_intro (fun paOut => ∃ₛ saOut,
           ⌜physMin ≤ paOut ∧ slotsMin ≤ saOut⌝ ∗

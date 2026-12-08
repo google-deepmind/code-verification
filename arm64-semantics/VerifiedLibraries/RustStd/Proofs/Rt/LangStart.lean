@@ -26,8 +26,8 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 attribute [local irreducible] altStackInstalled langStartSigActionsPost
@@ -116,15 +116,7 @@ def langStartMainCallbackSpec (mainDataPtr : BitVec 64) (retCode : BitVec 32)
   pre := fun rb => ⌜rb.x0 = mainDataPtr⌝ ∗ mainPre
   post := fun _ rb' => ⌜rb'.x0.truncate 32 = retCode⌝ ∗ mainPost
 
-@[simp] theorem langStartMainCallbackSpec_frameX16 (mainDataPtr : BitVec 64) (retCode : BitVec 32)
-    (mainStack : Nat) (mainPre mainPost : SepProp) :
-    (langStartMainCallbackSpec mainDataPtr retCode mainStack mainPre mainPost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem langStartMainCallbackSpec_frameX30 (mainDataPtr : BitVec 64) (retCode : BitVec 32)
-    (mainStack : Nat) (mainPre mainPost : SepProp) :
-    (langStartMainCallbackSpec mainDataPtr retCode mainStack mainPre mainPost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames langStartMainCallbackSpec
 
 /-- Initial zero-initialized Unix runtime globals consumed at `lang_start_internal` entry. -/
 def langStartUnixInitGlobals (pl : LinkPlacement) (dqPanic dqRoot dqPoison : Dfrac) : SepProp :=
@@ -243,27 +235,7 @@ def langStartInternalSpec (pl : LinkPlacement)
       (stdoutReentrantLockUnlocked pl ∗ stdoutLineWriterCleaned pl ∗ lineWriterPost ∗
         ptsToU32 (stdoutGlobalAddr pl + 56#64) dqOnce 0#32 ∗ postMainRest)
 
-@[simp] theorem langStartInternalSpec_frameX16 (pl : LinkPlacement)
-    (tp auxvPtr mainDataPtr vtablePtr mainFnAddr : BitVec 64) (retCode : BitVec 32)
-    (dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqOnce dqPanic dqRoot dqPoison dq1 dq2 : Dfrac)
-    (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64))
-    (stdinBytes : List (BitVec 8)) (e1 e2 : FdEntry) (mainStack dropGlueStack : Nat)
-    (P_main lineWriterPost postMainRest : SepProp) :
-    (langStartInternalSpec pl tp auxvPtr mainDataPtr vtablePtr mainFnAddr retCode
-      dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqOnce dqPanic dqRoot dqPoison dq1 dq2
-      lseFlag thrByte auxPairs stdinBytes e1 e2 mainStack dropGlueStack
-      P_main lineWriterPost postMainRest).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem langStartInternalSpec_frameX30 (pl : LinkPlacement)
-    (tp auxvPtr mainDataPtr vtablePtr mainFnAddr : BitVec 64) (retCode : BitVec 32)
-    (dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqOnce dqPanic dqRoot dqPoison dq1 dq2 : Dfrac)
-    (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64))
-    (stdinBytes : List (BitVec 8)) (e1 e2 : FdEntry) (mainStack dropGlueStack : Nat)
-    (P_main lineWriterPost postMainRest : SepProp) :
-    (langStartInternalSpec pl tp auxvPtr mainDataPtr vtablePtr mainFnAddr retCode
-      dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqOnce dqPanic dqRoot dqPoison dq1 dq2
-      lseFlag thrByte auxPairs stdinBytes e1 e2 mainStack dropGlueStack
-      P_main lineWriterPost postMainRest).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames langStartInternalSpec
 
 /-- End-to-end AAPCS64 contract for `std::rt::lang_start_internal` when `main` never initializes
     `STDOUT` (`ptsToU32 (stdoutGlobalAddr pl + 56#64) .full 3#32`). -/
@@ -282,27 +254,7 @@ def langStartInternalUninitSpec (pl : LinkPlacement)
       dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison lseFlag thrByte auxPairs
       (ptsToU32 (stdoutGlobalAddr pl + 56#64) .full 0#32 ∗ stdoutInitPost ∗ postMainRest)
 
-@[simp] theorem langStartInternalUninitSpec_frameX16 (pl : LinkPlacement)
-    (tp auxvPtr mainDataPtr vtablePtr mainFnAddr : BitVec 64) (retCode : BitVec 32)
-    (dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison dq1 dq2 : Dfrac)
-    (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64))
-    (stdinBytes : List (BitVec 8)) (e1 e2 : FdEntry) (mainStack initStack : Nat)
-    (P_main stdoutInitPost postMainRest : SepProp) :
-    (langStartInternalUninitSpec pl tp auxvPtr mainDataPtr vtablePtr mainFnAddr retCode
-      dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison dq1 dq2
-      lseFlag thrByte auxPairs stdinBytes e1 e2 mainStack initStack
-      P_main stdoutInitPost postMainRest).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem langStartInternalUninitSpec_frameX30 (pl : LinkPlacement)
-    (tp auxvPtr mainDataPtr vtablePtr mainFnAddr : BitVec 64) (retCode : BitVec 32)
-    (dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison dq1 dq2 : Dfrac)
-    (lseFlag thrByte : BitVec 8) (auxPairs : List (BitVec 64 × BitVec 64))
-    (stdinBytes : List (BitVec 8)) (e1 e2 : FdEntry) (mainStack initStack : Nat)
-    (P_main stdoutInitPost postMainRest : SepProp) :
-    (langStartInternalUninitSpec pl tp auxvPtr mainDataPtr vtablePtr mainFnAddr retCode
-      dqTidOut dqLse dqThr dqLibc dqAuxv dqVt dqCleanupVtab dqPanic dqRoot dqPoison dq1 dq2
-      lseFlag thrByte auxPairs stdinBytes e1 e2 mainStack initStack
-      P_main stdoutInitPost postMainRest).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames langStartInternalUninitSpec
 
 private theorem with_regs_front {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P : SepProp} {rb : MachineRegs} {rest : SepProp} {post : BitVec 64 → SepProp}

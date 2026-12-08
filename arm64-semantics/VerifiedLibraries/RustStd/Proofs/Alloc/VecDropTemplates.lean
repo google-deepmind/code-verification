@@ -34,7 +34,7 @@ public section
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Obj Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.ObjLink
 
 /-! ## 1. Pool-Polymorphic Deallocation Contract (`rustDeallocPoolSpec` & `RawVecDeallocOps`) -/
 
@@ -49,17 +49,7 @@ open Arm64 Arm64.Obj Arm64.Process Carbon Carbon.ObjLink
     ptsToUninit ptr size ∗ Block ptr size ∗ Heap b
   post := fun _ _ => Heap (afterDealloc b size)
 
-theorem rustDeallocPoolSpec_frameX16 {B : Type} (Heap : B → SepProp)
-    (Block : BitVec 64 → Nat → SepProp) (deallocStackNeed : Nat)
-    (afterDealloc : B → Nat → B) (b : B) (ptr : BitVec 64) (size align : Nat) :
-    (rustDeallocPoolSpec Heap Block deallocStackNeed afterDealloc b ptr size align).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rustDeallocPoolSpec_frameX30 {B : Type} (Heap : B → SepProp)
-    (Block : BitVec 64 → Nat → SepProp) (deallocStackNeed : Nat)
-    (afterDealloc : B → Nat → B) (b : B) (ptr : BitVec 64) (size align : Nat) :
-    (rustDeallocPoolSpec Heap Block deallocStackNeed afterDealloc b ptr size align).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rustDeallocPoolSpec
 
 /-- Pool-polymorphic deallocator capability bundle for arbitrary `deallocTarget : TargetRef`. -/
 structure RawVecDeallocOps (B : Type) (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) where
@@ -111,19 +101,7 @@ structure VecDropU8AtomOk (deallocTarget : TargetRef) (dropAtom : CodeAtom) : Pr
     ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 xs.length) ∗
     Heap (if cap = 0 then b else afterDealloc b (elemSize * cap))
 
-theorem vecDropHOPoolSpec_frameX16 {B T : Type} (Heap : B → SepProp)
-    (Block : BitVec 64 → Nat → SepProp) (stackNeed : Nat) (afterDealloc : B → Nat → B)
-    (elemSize : Nat) (elemRep : BitVec 64 → T → SepProp)
-    (b : B) (vecPtr : BitVec 64) (cap : Nat) (ptr : BitVec 64) (xs : List T) (maxReq : Nat) :
-    (vecDropHOPoolSpec Heap Block stackNeed afterDealloc elemSize elemRep b vecPtr cap ptr xs
-      maxReq).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem vecDropHOPoolSpec_frameX30 {B T : Type} (Heap : B → SepProp)
-    (Block : BitVec 64 → Nat → SepProp) (stackNeed : Nat) (afterDealloc : B → Nat → B)
-    (elemSize : Nat) (elemRep : BitVec 64 → T → SepProp)
-    (b : B) (vecPtr : BitVec 64) (cap : Nat) (ptr : BitVec 64) (xs : List T) (maxReq : Nat) :
-    (vecDropHOPoolSpec Heap Block stackNeed afterDealloc elemSize elemRep b vecPtr cap ptr xs
-      maxReq).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames vecDropHOPoolSpec
 
 /-- Raw byte-level `AbiSpec` specialization for `drop_in_place<Vec<u8>>` over `RustVecU8AtPtr`. -/
 @[expose] def vecDropU8BytesPoolSpec {B : Type} (Heap : B → SepProp)
@@ -138,19 +116,7 @@ theorem vecDropHOPoolSpec_frameX30 {B T : Type} (Heap : B → SepProp)
     ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 bs.length) ∗
     Heap (if cap = 0 then b else afterDealloc b cap)
 
-theorem vecDropU8BytesPoolSpec_frameX16 {B : Type} (Heap : B → SepProp)
-    (Block : BitVec 64 → Nat → SepProp) (stackNeed : Nat) (afterDealloc : B → Nat → B)
-    (b : B) (vecPtr : BitVec 64) (cap : Nat) (ptr : BitVec 64) (bs : List (BitVec 8))
-    (maxReq : Nat) :
-    (vecDropU8BytesPoolSpec Heap Block stackNeed afterDealloc b vecPtr cap ptr bs
-      maxReq).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem vecDropU8BytesPoolSpec_frameX30 {B : Type} (Heap : B → SepProp)
-    (Block : BitVec 64 → Nat → SepProp) (stackNeed : Nat) (afterDealloc : B → Nat → B)
-    (b : B) (vecPtr : BitVec 64) (cap : Nat) (ptr : BitVec 64) (bs : List (BitVec 8))
-    (maxReq : Nat) :
-    (vecDropU8BytesPoolSpec Heap Block stackNeed afterDealloc b vecPtr cap ptr bs
-      maxReq).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames vecDropU8BytesPoolSpec
 
 private def vecDropDeallocSym : String := "__ruststd_vec_drop_dealloc"
 private def vecDropU8TplAtomId : AtomId := ⟨"__ruststd_vec_drop_tpl", 0⟩
@@ -827,19 +793,7 @@ theorem vec_drop_pow2_to_dropContract {B T : Type} {onExit : ProcessOutcome → 
       RustHORawVecAt ops.Block p.elemSize elemRep selfPtr newCap newPtr xs maxReq ∗
       ops.Heap (ops.afterGrow b p.elemSize oldCap newCap)
 
-theorem rawVecGrowOneHOPoolSpec_frameX16 {B T : Type} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (ops : RawVecPoolOps B onExit pl) (p : RawVecGrowOneParams)
-    (elemRep : BitVec 64 → T → SepProp)
-    (selfPtr oldPtr : BitVec 64) (oldCap : Nat) (xs : List T) (b : B) (maxReq : Nat) :
-    (rawVecGrowOneHOPoolSpec ops p elemRep selfPtr oldPtr oldCap xs b maxReq).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rawVecGrowOneHOPoolSpec_frameX30 {B T : Type} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (ops : RawVecPoolOps B onExit pl) (p : RawVecGrowOneParams)
-    (elemRep : BitVec 64 → T → SepProp)
-    (selfPtr oldPtr : BitVec 64) (oldCap : Nat) (xs : List T) (b : B) (maxReq : Nat) :
-    (rawVecGrowOneHOPoolSpec ops p elemRep selfPtr oldPtr oldCap xs b maxReq).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rawVecGrowOneHOPoolSpec
 
 /-- Fresh-allocation (`oldCap = 0`, `xs = []`) higher-order `AbiSpec` for 104-byte
     `RawVec<T>::grow_one`, growing capacity from `0` to `p.minCap` for arbitrary `elemRep`. -/
@@ -858,17 +812,7 @@ theorem rawVecGrowOneHOPoolSpec_frameX30 {B T : Type} {onExit : ProcessOutcome �
       RustHORawVecAt ops.Block p.elemSize elemRep selfPtr p.minCap newPtr ([] : List T) maxReq ∗
       ops.Heap (ops.afterAlloc b (p.elemSize * p.minCap))
 
-theorem rawVecGrowOneHOFreshPoolSpec_frameX16 {B T : Type} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (ops : RawVecPoolOps B onExit pl) (p : RawVecGrowOneParams)
-    (elemRep : BitVec 64 → T → SepProp) (selfPtr oldPtr : BitVec 64) (b : B) (maxReq : Nat) :
-    (rawVecGrowOneHOFreshPoolSpec ops p elemRep selfPtr oldPtr b maxReq).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rawVecGrowOneHOFreshPoolSpec_frameX30 {B T : Type} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (ops : RawVecPoolOps B onExit pl) (p : RawVecGrowOneParams)
-    (elemRep : BitVec 64 → T → SepProp) (selfPtr oldPtr : BitVec 64) (b : B) (maxReq : Nat) :
-    (rawVecGrowOneHOFreshPoolSpec ops p elemRep selfPtr oldPtr b maxReq).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rawVecGrowOneHOFreshPoolSpec
 
 private theorem rustHORawVecAt_to_flatBytes {T : Type} {block : BitVec 64 → Nat → SepProp}
     {elemSize : Nat} {encode : T → List (BitVec 8)}

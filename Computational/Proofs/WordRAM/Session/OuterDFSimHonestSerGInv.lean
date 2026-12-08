@@ -16,25 +16,20 @@ public import Computational.Proofs.WordRAM.Session.OuterDFSimSuppCCore  -- proof
 
 Untrusted, proofs only (`Computational/Proofs/`). Fix a distinguished value type `H` and a
 predicate `P : H.denote → Prop`. `G H P t v` says that every `H`-typed sub-value of `v : t.denote`
-(through products, sums, options, lists, and tables) satisfies `P`. A syntactic checker
-`OKE`/`OKC` descends structurally through pure plumbing (`var`/`pair`/`fst`/`snd`/`letE`/branches)
-and, at any other node, demands either that the node's type contains no `H` (`NoH`) or a
-semantic escape (`SemOKE`/`SemOKC`: `G` holds on every `SuppE`/`SuppC` output from a `G`-env).
-
-Main theorems: `suppE_G` (`OKE e → GEnv ρ → SuppE tbl e ρ v → G t v`) and `suppC_G`.
+satisfies `P`. Main theorems: `suppE_G` and `suppC_G`.
 -/
 
 public section
 
-namespace Computational.Proofs.WordRAM.Session.OuterDFSimHonestSerGInv
+set_option autoImplicit false
 
 open OracleSpec OracleComp
-open _root_.ReductionDsl (Sig Ty Var Env Ops Expr Comp Iface)
+open ReductionDsl (Comp Env Expr Iface Ops Sig Ty Var)
 open Computational.Proofs.ReductionDsl.OpQuery (OpQTbl qFree)
-open Computational.Proofs.WordRAM.Session.OuterDFSimSuppCCore (SuppE SuppC suppE_eq_eval_of_qFree
+open Computational.Proofs.WordRAM.Session.OuterDFSimSuppCCore (SuppC SuppE suppE_eq_eval_of_qFree
   suppE_eval_of_qFree)
 
-set_option autoImplicit false
+namespace Computational.Proofs.WordRAM.Session.OuterDFSimHonestSerGInv
 
 section GInv
 
@@ -81,10 +76,7 @@ theorem hAt_of_ne {t : Ty S} (v : t.denote) (h : t ≠ H) : HAt H P t v :=
   fun h' => absurd h' h
 
 theorem G_of_noH : ∀ {t : Ty S} (v : t.denote), NoH H t → G H P t v
-  | .base _, v, h => hAt_of_ne v h
-  | .unit, v, h => hAt_of_ne v h
-  | .bool, v, h => hAt_of_ne v h
-  | .nat, v, h => hAt_of_ne v h
+  | .base _, v, h | .unit, v, h | .bool, v, h | .nat, v, h => hAt_of_ne v h
   | .opt _, v, h => ⟨hAt_of_ne v h.1, fun x _ => G_of_noH x h.2⟩
   | .prod _ _, v, h => ⟨hAt_of_ne v h.1, G_of_noH v.1 h.2.1, G_of_noH v.2 h.2.2⟩
   | .sum _ _, v, h => ⟨hAt_of_ne v h.1, by
@@ -94,16 +86,14 @@ theorem G_of_noH : ∀ {t : Ty S} (v : t.denote), NoH H t → G H P t v
   | .list _, v, h => ⟨hAt_of_ne v h.1, fun x _ => G_of_noH x h.2⟩
   | .tbl _, v, h => ⟨hAt_of_ne v h.1, fun n => G_of_noH (v n) h.2⟩
 
-theorem GEnv_get : ∀ {Γ : List (Ty S)} {t : Ty S} (ρ : Env Γ) (x : Var Γ t), GEnv H P ρ → G H P t (ρ.get x)
+theorem GEnv_get : ∀ {Γ : List (Ty S)} {t : Ty S} (ρ : Env Γ) (x : Var Γ t),
+    GEnv H P ρ → G H P t (ρ.get x)
   | _, _, .cons _ _, .zero, h => h.1
   | _, _, .cons _ ρ, .succ x, h => GEnv_get ρ x h.2
 
 theorem G_list_cons {t : Ty S} {x : t.denote} {l : List t.denote} (hne : Ty.list t ≠ H)
     (hx : G H P t x) (hl : G H P (.list t) l) : G H P (.list t) (x :: l) :=
-  ⟨hAt_of_ne _ hne, fun y hy => by
-    rcases List.mem_cons.1 hy with rfl | hy
-    · exact hx
-    · exact hl.2 y hy⟩
+  ⟨hAt_of_ne _ hne, fun y hy => by rcases List.mem_cons.1 hy with rfl | hy; exacts [hx, hl.2 y hy]⟩
 
 theorem G_list_take {t : Ty S} {l : List t.denote} (n : ℕ) (hne : Ty.list t ≠ H)
     (hl : G H P (.list t) l) : G H P (.list t) (l.take n) :=
@@ -112,9 +102,7 @@ theorem G_list_take {t : Ty S} {l : List t.denote} (n : ℕ) (hne : Ty.list t �
 theorem G_list_append {t : Ty S} {a b : List t.denote} (hne : Ty.list t ≠ H)
     (ha : G H P (.list t) a) (hb : G H P (.list t) b) : G H P (.list t) (a ++ b) :=
   ⟨hAt_of_ne _ hne, fun y hy => by
-    rcases List.mem_append.1 hy with hy | hy
-    · exact ha.2 y hy
-    · exact hb.2 y hy⟩
+    rcases List.mem_append.1 hy with hy | hy; exacts [ha.2 y hy, hb.2 y hy]⟩
 
 variable {S₀ : Sig} {O : Ops S₀} {ι' : Type} {T' : OracleSpec ι'}
 
@@ -153,104 +141,73 @@ theorem suppE_G (tbl : OpQTbl O T') {H₀ : Ty S₀} {P₀ : H₀.denote → Pro
   intro Γ t e
   induction e with
   | var x =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | _
+      rintro ρ v (hsem | _) hρ hv
       · exact hsem ρ v hρ hv
-      rw [show v = ρ.get x from hv]
-      exact GEnv_get ρ x hρ
-  | pair a b iha ihb =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | hok
+      · rw [show v = ρ.get x from hv]; exact GEnv_get ρ x hρ
+  | pair _ _ iha ihb =>
+      rintro ρ v (hsem | hok) hρ hv
       · exact hsem ρ v hρ hv
-      obtain ⟨va, vb, hva, hvb, rfl⟩ := hv
-      exact ⟨hAt_of_ne _ hok.1, iha ρ va hok.2.1 hρ hva, ihb ρ vb hok.2.2 hρ hvb⟩
-  | fst a iha =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | hok
+      · obtain ⟨va, vb, hva, hvb, rfl⟩ := hv
+        exact ⟨hAt_of_ne _ hok.1, iha ρ va hok.2.1 hρ hva, ihb ρ vb hok.2.2 hρ hvb⟩
+  | fst _ iha =>
+      rintro ρ v (hsem | hok) hρ hv
       · exact hsem ρ v hρ hv
-      obtain ⟨va, hva, rfl⟩ := hv
-      exact (iha ρ va hok hρ hva).2.1
-  | snd a iha =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | hok
+      · obtain ⟨va, hva, rfl⟩ := hv; exact (iha ρ va hok hρ hva).2.1
+  | snd _ iha =>
+      rintro ρ v (hsem | hok) hρ hv
       · exact hsem ρ v hρ hv
-      obtain ⟨va, hva, rfl⟩ := hv
-      exact (iha ρ va hok hρ hva).2.2
-  | inl a iha =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | hok
+      · obtain ⟨va, hva, rfl⟩ := hv; exact (iha ρ va hok hρ hva).2.2
+  | inl _ iha | inr _ iha =>
+      rintro ρ v (hsem | hok) hρ hv
       · exact hsem ρ v hρ hv
-      obtain ⟨va, hva, rfl⟩ := hv
-      exact ⟨hAt_of_ne _ hok.1, iha ρ va hok.2 hρ hva⟩
-  | inr a iha =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | hok
-      · exact hsem ρ v hρ hv
-      obtain ⟨va, hva, rfl⟩ := hv
-      exact ⟨hAt_of_ne _ hok.1, iha ρ va hok.2 hρ hva⟩
+      · obtain ⟨va, hva, rfl⟩ := hv; exact ⟨hAt_of_ne _ hok.1, iha ρ va hok.2 hρ hva⟩
   | none =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | hok
+      rintro ρ v (hsem | hok) hρ hv
       · exact hsem ρ v hρ hv
-      have hv' : v = Option.none := hv
-      subst hv'
-      exact ⟨hAt_of_ne _ hok, fun _ hx => nomatch hx⟩
-  | some a iha =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | hok
+      · have hv' : v = Option.none := hv; subst hv'
+        exact ⟨hAt_of_ne _ hok, fun _ hx => nomatch hx⟩
+  | some _ iha =>
+      rintro ρ v (hsem | hok) hρ hv
       · exact hsem ρ v hρ hv
-      obtain ⟨va, hva, rfl⟩ := hv
-      exact ⟨hAt_of_ne _ hok.1, fun x hx => by
-        cases hx
-        exact iha ρ va hok.2 hρ hva⟩
-  | letE a b iha ihb =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | ⟨hoa, hob⟩
+      · obtain ⟨va, hva, rfl⟩ := hv
+        exact ⟨hAt_of_ne _ hok.1, fun x hx => by cases hx; exact iha ρ va hok.2 hρ hva⟩
+  | letE _ _ iha ihb =>
+      rintro ρ v (hsem | ⟨hoa, hob⟩) hρ hv
       · exact hsem ρ v hρ hv
-      obtain ⟨va, hva, hvb⟩ := hv
-      exact ihb (.cons va ρ) v hob ⟨iha ρ va hoa hρ hva, hρ⟩ hvb
-  | ite c a b _ iha ihb =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | hok
+      · obtain ⟨va, hva, hvb⟩ := hv
+        exact ihb (.cons va ρ) v hob ⟨iha ρ va hoa hρ hva, hρ⟩ hvb
+  | ite _ _ _ _ iha ihb =>
+      rintro ρ v (hsem | hok) hρ hv
       · exact hsem ρ v hρ hv
-      obtain ⟨vc, _, hbr⟩ := hv
-      cases vc
-      · exact ihb ρ v hok.2 hρ hbr
-      · exact iha ρ v hok.1 hρ hbr
-  | caseOpt e n s ihe ihn ihs =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | hok
+      · obtain ⟨vc, _, hbr⟩ := hv
+        cases vc
+        · exact ihb ρ v hok.2 hρ hbr
+        · exact iha ρ v hok.1 hρ hbr
+  | caseOpt _ _ _ ihe ihn ihs =>
+      rintro ρ v (hsem | hok) hρ hv
       · exact hsem ρ v hρ hv
-      obtain ⟨ve, hve, hbr⟩ := hv
-      have hge := ihe ρ ve hok.1 hρ hve
-      cases ve with
-      | none => exact ihn ρ v hok.2.1 hρ hbr
-      | some x => exact ihs (.cons x ρ) v hok.2.2 ⟨hge.2 x rfl, hρ⟩ hbr
-  | caseSum e l r ihe ihl ihr =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | hok
+      · obtain ⟨ve, hve, hbr⟩ := hv
+        have hge := ihe ρ ve hok.1 hρ hve
+        cases ve with
+        | none => exact ihn ρ v hok.2.1 hρ hbr
+        | some x => exact ihs (.cons x ρ) v hok.2.2 ⟨hge.2 x rfl, hρ⟩ hbr
+  | caseSum _ _ _ ihe ihl ihr =>
+      rintro ρ v (hsem | hok) hρ hv
       · exact hsem ρ v hρ hv
-      obtain ⟨ve, hve, hbr⟩ := hv
-      have hge := ihe ρ ve hok.1 hρ hve
-      cases ve with
-      | inl x => exact ihl (.cons x ρ) v hok.2.1 ⟨hge.2, hρ⟩ hbr
-      | inr y => exact ihr (.cons y ρ) v hok.2.2 ⟨hge.2, hρ⟩ hbr
-  | appendL K a b iha ihb =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | hok
+      · obtain ⟨ve, hve, hbr⟩ := hv
+        have hge := ihe ρ ve hok.1 hρ hve
+        cases ve with
+        | inl x => exact ihl (.cons x ρ) v hok.2.1 ⟨hge.2, hρ⟩ hbr
+        | inr y => exact ihr (.cons y ρ) v hok.2.2 ⟨hge.2, hρ⟩ hbr
+  | appendL K _ _ iha ihb =>
+      rintro ρ v (hsem | hok) hρ hv
       · exact hsem ρ v hρ hv
-      obtain ⟨va, vb, hva, hvb, rfl⟩ := hv
-      exact G_list_take K hok.1 (G_list_append hok.1 (iha ρ va hok.2.1 hρ hva) (ihb ρ vb hok.2.2 hρ hvb))
-  | op o a _ =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | hn
-      · exact hsem ρ v hρ hv
-      · exact G_of_noH v hn
-  | unit | bool _ | nat _ | add _ _ | sub _ _ | mulK _ _ | divK _ _ | modK _ _ | lt _ _
+      · obtain ⟨va, vb, hva, hvb, rfl⟩ := hv
+        exact G_list_take K hok.1 (G_list_append hok.1 (iha ρ va hok.2.1 hρ hva) (ihb ρ vb hok.2.2 hρ hvb))
+  | op _ _ _ | unit | bool _ | nat _ | add _ _ | sub _ _ | mulK _ _ | divK _ _ | modK _ _ | lt _ _
   | eqN _ _ | not _ | and _ _ | nil | cons _ _ | len _ | take _ _ | findB _ _ _ | anyB _ _ _
   | mapB _ _ _ | foldrB _ _ _ _ | tconst _ | tget _ _ | tset _ _ _ =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | hn
+      rintro ρ v (hsem | hn) hρ hv
       · exact hsem ρ v hρ hv
       · exact G_of_noH v hn
 
@@ -274,9 +231,7 @@ theorem eval_G_of_qFree (tbl : OpQTbl O T') {H₀ : Ty S₀} {P₀ : H₀.denote
 theorem semOKE_of_qFree (tbl : OpQTbl O T') {H₀ : Ty S₀} {P₀ : H₀.denote → Prop}
     {Γ : List (Ty S₀)} {t : Ty S₀} (e : Expr O Γ t) (hq : qFree tbl e = true)
     (h : ∀ ρ : Env Γ, GEnv H₀ P₀ ρ → G H₀ P₀ t (e.eval ρ)) : SemOKE H₀ P₀ tbl e := by
-  intro ρ v hρ hv
-  rw [suppE_eq_eval_of_qFree tbl e ρ hq hv]
-  exact h ρ hρ
+  intro ρ v hρ hv; rw [suppE_eq_eval_of_qFree tbl e ρ hq hv]; exact h ρ hρ
 
 /-! ### Computations -/
 
@@ -309,46 +264,40 @@ theorem suppC_G {ι : Type} {T : OracleSpec ι} {I : Iface S₀ T} (tbl : OpQTbl
   intro Γ t c
   induction c with
   | ret e =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | hok
+      rintro ρ v (hsem | hok) hρ hv
       · exact hsem ρ v hρ hv
-      exact suppE_G tbl e ρ v hok hρ hv
-  | bind c k ihc ihk =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | ⟨hoc, hok⟩
+      · exact suppE_G tbl e ρ v hok hρ hv
+  | bind _ _ ihc ihk =>
+      rintro ρ v (hsem | ⟨hoc, hok⟩) hρ hv
       · exact hsem ρ v hρ hv
-      obtain ⟨vc, hvc, hvk⟩ := hv
-      exact ihk (.cons vc ρ) v hok ⟨ihc ρ vc hoc hρ hvc, hρ⟩ hvk
-  | ite b c d ihc ihd =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | hok
+      · obtain ⟨vc, hvc, hvk⟩ := hv
+        exact ihk (.cons vc ρ) v hok ⟨ihc ρ vc hoc hρ hvc, hρ⟩ hvk
+  | ite _ _ _ ihc ihd =>
+      rintro ρ v (hsem | hok) hρ hv
       · exact hsem ρ v hρ hv
-      obtain ⟨vb, _, hbr⟩ := hv
-      cases vb
-      · exact ihd ρ v hok.2 hρ hbr
-      · exact ihc ρ v hok.1 hρ hbr
-  | caseOpt e n s ihn ihs =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | hok
+      · obtain ⟨vb, _, hbr⟩ := hv
+        cases vb
+        · exact ihd ρ v hok.2 hρ hbr
+        · exact ihc ρ v hok.1 hρ hbr
+  | caseOpt e _ _ ihn ihs =>
+      rintro ρ v (hsem | hok) hρ hv
       · exact hsem ρ v hρ hv
-      obtain ⟨ve, hve, hbr⟩ := hv
-      have hge := suppE_G tbl e ρ ve hok.1 hρ hve
-      cases ve with
-      | none => exact ihn ρ v hok.2.1 hρ hbr
-      | some x => exact ihs (.cons x ρ) v hok.2.2 ⟨hge.2 x rfl, hρ⟩ hbr
-  | caseSum e l r ihl ihr =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | hok
+      · obtain ⟨ve, hve, hbr⟩ := hv
+        have hge := suppE_G tbl e ρ ve hok.1 hρ hve
+        cases ve with
+        | none => exact ihn ρ v hok.2.1 hρ hbr
+        | some x => exact ihs (.cons x ρ) v hok.2.2 ⟨hge.2 x rfl, hρ⟩ hbr
+  | caseSum e _ _ ihl ihr =>
+      rintro ρ v (hsem | hok) hρ hv
       · exact hsem ρ v hρ hv
-      obtain ⟨ve, hve, hbr⟩ := hv
-      have hge := suppE_G tbl e ρ ve hok.1 hρ hve
-      cases ve with
-      | inl x => exact ihl (.cons x ρ) v hok.2.1 ⟨hge.2, hρ⟩ hbr
-      | inr y => exact ihr (.cons y ρ) v hok.2.2 ⟨hge.2, hρ⟩ hbr
+      · obtain ⟨ve, hve, hbr⟩ := hv
+        have hge := suppE_G tbl e ρ ve hok.1 hρ hve
+        cases ve with
+        | inl x => exact ihl (.cons x ρ) v hok.2.1 ⟨hge.2, hρ⟩ hbr
+        | inr y => exact ihr (.cons y ρ) v hok.2.2 ⟨hge.2, hρ⟩ hbr
   | sample _ _ | query _ _ | iter _ _ _ _ | findM _ _ _ _ | anyM _ _ _ _ | mapM _ _ _ _
   | consumeFirstM _ _ _ _ _ | foldM _ _ _ _ _ =>
-      intro ρ v hok hρ hv
-      rcases hok with hsem | hn
+      rintro ρ v (hsem | hn) hρ hv
       · exact hsem ρ v hρ hv
       · exact G_of_noH v hn
 
@@ -367,4 +316,3 @@ theorem okc_of_noH {ι : Type} {T : OracleSpec ι} {I : Iface S₀ T} (tbl : OpQ
 end GInv
 
 end Computational.Proofs.WordRAM.Session.OuterDFSimHonestSerGInv
-

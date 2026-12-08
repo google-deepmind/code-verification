@@ -40,7 +40,7 @@ open LibsignalBinary.Proofs.Spqr.StatesRecvArmSubAtom (checkSubCodeAtom)
 
 /-! ## 3. Dead-Code-Free Sub-Atom Windows for All Four `SendEk` Arms -/
 
-@[expose] def ekSentEntrySubAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def ekSentEntrySubAtom : AtomSep.ObjLink.CodeAtom :=
   { id := { unit := "__states_recv_sub", idx := 0x118 }
     align := 4
     bytes := [
@@ -61,7 +61,7 @@ set_option maxRecDepth 80000 in
 theorem ekSentEntrySubAtom_ok :
     checkSubCodeAtom statesRecvAtom ekSentEntrySubAtom 0x118 = true := by decide
 
-@[expose] def hdrSentEntrySubAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def hdrSentEntrySubAtom : AtomSep.ObjLink.CodeAtom :=
   { id := { unit := "__states_recv_sub", idx := 0x2ac }
     align := 4
     bytes := [
@@ -82,7 +82,7 @@ set_option maxRecDepth 80000 in
 theorem hdrSentEntrySubAtom_ok :
     checkSubCodeAtom statesRecvAtom hdrSentEntrySubAtom 0x2ac = true := by decide
 
-@[expose] def ct1RecvEntrySubAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def ct1RecvEntrySubAtom : AtomSep.ObjLink.CodeAtom :=
   { id := { unit := "__states_recv_sub", idx := 0x388 }
     align := 4
     bytes := [
@@ -99,7 +99,7 @@ set_option maxRecDepth 80000 in
 theorem ct1RecvEntrySubAtom_ok :
     checkSubCodeAtom statesRecvAtom ct1RecvEntrySubAtom 0x388 = true := by decide
 
-@[expose] def keysSampledEntrySubAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def keysSampledEntrySubAtom : AtomSep.ObjLink.CodeAtom :=
   { id := { unit := "__states_recv_sub", idx := 0x53c }
     align := 4
     bytes := [
@@ -119,7 +119,7 @@ set_option maxRecDepth 80000 in
 theorem keysSampledEntrySubAtom_ok :
     checkSubCodeAtom statesRecvAtom keysSampledEntrySubAtom 0x53c = true := by decide
 
-@[expose] def ekSentHi1SubAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def ekSentHi1SubAtom : AtomSep.ObjLink.CodeAtom :=
   { id := { unit := "__states_recv_sub", idx := 0xad0 }
     align := 4
     bytes := [
@@ -151,7 +151,7 @@ set_option maxRecDepth 80000 in
 theorem ekSentHi1SubAtom_ok :
     checkSubCodeAtom statesRecvAtom ekSentHi1SubAtom 0xad0 = true := by decide
 
-@[expose] def hdrSentEqPreSubAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def hdrSentEqPreSubAtom : AtomSep.ObjLink.CodeAtom :=
   { id := { unit := "__states_recv_sub", idx := 0xf68 }
     align := 4
     bytes := [
@@ -175,7 +175,7 @@ set_option maxRecDepth 80000 in
 theorem hdrSentEqPreSubAtom_ok :
     checkSubCodeAtom statesRecvAtom hdrSentEqPreSubAtom 0xf68 = true := by decide
 
-@[expose] def hdrSentEqPostSubAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def hdrSentEqPostSubAtom : AtomSep.ObjLink.CodeAtom :=
   { id := { unit := "__states_recv_sub", idx := 0x113c }
     align := 4
     bytes := [
@@ -187,7 +187,7 @@ set_option maxRecDepth 80000 in
 theorem hdrSentEqPostSubAtom_ok :
     checkSubCodeAtom statesRecvAtom hdrSentEqPostSubAtom 0x113c = true := by decide
 
-@[expose] def ct1RecvTagLogSubAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def ct1RecvTagLogSubAtom : AtomSep.ObjLink.CodeAtom :=
   { id := { unit := "__states_recv_sub", idx := 0x1150 }
     align := 4
     bytes := [
@@ -202,7 +202,7 @@ set_option maxRecDepth 80000 in
 theorem ct1RecvTagLogSubAtom_ok :
     checkSubCodeAtom statesRecvAtom ct1RecvTagLogSubAtom 0x1150 = true := by decide
 
-@[expose] def ct1RecvCallSubAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def ct1RecvCallSubAtom : AtomSep.ObjLink.CodeAtom :=
   { id := { unit := "__states_recv_sub", idx := 0x1260 }
     align := 4
     bytes := [
@@ -230,7 +230,7 @@ set_option maxRecDepth 80000 in
 theorem ct1RecvCallSubAtom_ok :
     checkSubCodeAtom statesRecvAtom ct1RecvCallSubAtom 0x1260 = true := by decide
 
-@[expose] def keysSampledTagLogSubAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def keysSampledTagLogSubAtom : AtomSep.ObjLink.CodeAtom :=
   { id := { unit := "__states_recv_sub", idx := 0x1408 }
     align := 4
     bytes := [
@@ -245,7 +245,7 @@ set_option maxRecDepth 80000 in
 theorem keysSampledTagLogSubAtom_ok :
     checkSubCodeAtom statesRecvAtom keysSampledTagLogSubAtom 0x1408 = true := by decide
 
-@[expose] def keysSampledCallSubAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def keysSampledCallSubAtom : AtomSep.ObjLink.CodeAtom :=
   { id := { unit := "__states_recv_sub", idx := 0x1518 }
     align := 4
     bytes := [
@@ -279,7 +279,7 @@ set_option maxRecDepth 80000 in
 theorem keysSampledCallSubAtom_ok :
     checkSubCodeAtom statesRecvAtom keysSampledCallSubAtom 0x1518 = true := by decide
 
-@[expose] def hdrSentLtSubAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def hdrSentLtSubAtom : AtomSep.ObjLink.CodeAtom :=
   { id := { unit := "__states_recv_sub", idx := 0x1af4 }
     align := 4
     bytes := [
@@ -299,7 +299,7 @@ set_option maxRecDepth 80000 in
 theorem hdrSentLtSubAtom_ok :
     checkSubCodeAtom statesRecvAtom hdrSentLtSubAtom 0x1af4 = true := by decide
 
-@[expose] def hdrSentBadTagSubAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def hdrSentBadTagSubAtom : AtomSep.ObjLink.CodeAtom :=
   { id := { unit := "__states_recv_sub", idx := 0x1d28 }
     align := 4
     bytes := [
@@ -320,7 +320,7 @@ set_option maxRecDepth 80000 in
 theorem hdrSentBadTagSubAtom_ok :
     checkSubCodeAtom statesRecvAtom hdrSentBadTagSubAtom 0x1d28 = true := by decide
 
-@[expose] def hdrSentStillSubAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def hdrSentStillSubAtom : AtomSep.ObjLink.CodeAtom :=
   { id := { unit := "__states_recv_sub", idx := 0x228c }
     align := 4
     bytes := [
@@ -345,7 +345,7 @@ set_option maxRecDepth 80000 in
 theorem hdrSentStillSubAtom_ok :
     checkSubCodeAtom statesRecvAtom hdrSentStillSubAtom 0x228c = true := by decide
 
-@[expose] def ekSentDonePreSubAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def ekSentDonePreSubAtom : AtomSep.ObjLink.CodeAtom :=
   { id := { unit := "__states_recv_sub", idx := 0x2a28 }
     align := 4
     bytes := [
@@ -361,7 +361,7 @@ set_option maxRecDepth 80000 in
 theorem ekSentDonePreSubAtom_ok :
     checkSubCodeAtom statesRecvAtom ekSentDonePreSubAtom 0x2a28 = true := by decide
 
-@[expose] def ekSentDonePostSubAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def ekSentDonePostSubAtom : AtomSep.ObjLink.CodeAtom :=
   { id := { unit := "__states_recv_sub", idx := 0x2b10 }
     align := 4
     bytes := [

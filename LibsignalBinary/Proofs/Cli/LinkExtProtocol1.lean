@@ -19,6 +19,7 @@ public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Wire.Spec
 public import LibsignalBinary.Proofs.Crypto.Aes.CpuFeatures -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.Aes.CbcDefs -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsWire -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.ParseDefs -- proof-setup: allow-public-import
@@ -28,6 +29,7 @@ public import LibsignalBinary.Proofs.Cli.LinkBudgets -- proof-setup: allow-publi
 public import LibsignalBinary.Proofs.Cli.MainExecStartup1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.MainExecStartup2 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.MainExecStartup -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv -- proof-setup: allow-public-import
 public import GeneratedLean.RuntimeAtoms -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Crypto.BundleSpec
 import LibsignalBinary.Proofs.Crypto.SymBundle
@@ -63,14 +65,14 @@ namespace LibsignalBinary.Proofs.Cli.LinkExtProtocol1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac GName MachineRegs AbiSpec AbiCallOk Reaches Entails
   regsOwn StackBelow ptsTo ptsToUninit ptsToU8 ptsToU64 emp
   pers_dup pure_intro pure_sepConj_elim_left pure_sepConj_intro_left
   sepExists_intro sepExists_mono sepConj_mono sepConj_mono_left sepConj_mono_right
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
-open Carbon.Process (execveAuxvPtr)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.Process (execveAuxvPtr)
 open VerifiedLibraries.MuslRust (
   ErrnoOwn LibcPostInitCtx MuslAllocDepsCtx getauxvalAtom errno_locationAtom
   memcpyAtom memsetAtom memmoveAtom encodeAuxvPairs lookupAuxvFirst
@@ -120,7 +122,7 @@ open LibsignalBinary.Proofs.Crypto.Aes.CpuFeatures (
 open LibsignalBinary.Proofs.Crypto.Aes.CbcDefs (aes256CbcDecryptSym AesCbcHwCtx aes256CbcDecryptSpec)
 open LibsignalBinary.Proofs.Crypto.Aes.CbcDec (aes_256_cbc_decrypt_uninit_atom_ok)
 open LibsignalBinary.Proofs.Protocol.Placement (
-  decodeErrorFromKindSym decodeErrorPushSym bytesFromVecSym decodeVarintSlowSym
+  ProtocolCoreCtx decodeErrorFromKindSym decodeErrorPushSym bytesFromVecSym decodeVarintSlowSym
 )
 open LibsignalBinary.Proofs.Protocol.BundleLoadedCtx (ProtocolFullLoadedCtx protocolFullLoadedCtx_to_core)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (ProstDecodeErrorInnerOwn)
@@ -139,7 +141,15 @@ open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (SampleNttExcuseCtx)
 open LibsignalBinary.Proofs.Cli.LinkBudgets (cliProtocolOps cliCallocStack)
 open LibsignalBinary.Proofs.Cli.MainExecStartup1 (CliStartupPlacement cliInputs0 cliMuslAllocDepsGib2)
 open LibsignalBinary.Proofs.Cli.MainExecStartup2 (CliMainStartupCtx)
-open LibsignalBinary.Proofs.Cli.MainExecStartup (cliMkMallocngGib2Raw cliMkMallocngGib2)
+open LibsignalBinary.Proofs.Cli.MainExecStartup (
+  cliMkMallocngGib2RawOnExit cliMkMallocngGib2OnExit cliMkMallocngGib2Raw cliMkMallocngGib2
+)
+open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (
+  CliNonProtocolLoaded CliNonProtocolNoMlKemLoaded
+  LibsignalCliCoreNoMlKemNoMainLoaded libsignalCliStaticLoaded_to_nonProtocol
+  noMlKem_to_core noMlKem_to_cryptoSym noMlKem_to_spqrFull noMlKem_to_wire
+  nonProtocol_to_noMlKem
+)
 open LibsignalBinary.Generated.Wire (
   lanon_e60681f8ad92655ef3bad5a7b9d4cd97_3Atom
   rNvNtCs4UbzI4zCyis_5bytes5bytes11static_dropAtom
@@ -504,7 +514,7 @@ theorem protocolExtWire_of_loaded {onExit : ProcessOutcome → Prop} {pl : LinkP
       refine AbiCallOk.conseq ?_ (fun _ => ?_) (fun _ _ => ?_) hok
       · dsimp [staticDropSpec, emptyBytesDropCallSpec]; omega
       · dsimp only [staticDropSpec, emptyBytesDropCallSpec]
-        exact Carbon.pure_elim fun _ => Entails.rfl
+        exact AtomSep.pure_elim fun _ => Entails.rfl
       · dsimp only [staticDropSpec, emptyBytesDropCallSpec]; exact Entails.rfl
     · intro dataVal slicePtr off len pa sa
       have hok := hwire.bytes.promotable_even_drop_inline_ok m.Heap m.Block
@@ -520,6 +530,121 @@ theorem spqrFullLoadedCtx_to_varintSlow {pl : LinkPlacement} {ctx : SepProp}
   Entails.trans h (by
     unfold SpqrFullLoadedCtx SpqrPrimaryExtra0
     sep_cancel)
+
+/-- Discharges `hext_mal` (`kem_public_key_length`, `service_id_parse`, `ProtocolExtWire`, and
+`decode_varint_slow`) from `CliNonProtocolNoMlKemLoaded` and `ProtocolCoreCtx` for any `m` with
+`64 ≤ m.reallocStackNeed`. -/
+theorem cliExtMal_of_nonProtocolNoMlKem {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {entryAddr phdrAddr tdataVaddr : BitVec 64} {phdrBytes tdataBytes : List (BitVec 8)}
+    {ctx : SepProp} [SepPersistent ctx]
+    (hfull : LibsignalCliFullPlacement pl entryAddr)
+    (hrt : RuntimeSatisfiesModule pl) (hwire : WireSatisfiesModule pl)
+    (m : MallocngIface onExit pl)
+    (hload : ctx ⊢ CliNonProtocolNoMlKemLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (hp_core : ctx ⊢ ProtocolCoreCtx pl)
+    (hm : ctx ⊢ m.Ctx) (h64 : 64 ≤ m.reallocStackNeed) :
+    AbiCallOk onExit (pl.symAddr kemPublicKeyLengthSym) ctx kemPublicKeyLengthSpec ∧
+    (∀ sretPtr strPtr dqStr str,
+      AbiCallOk onExit (pl.symAddr serviceIdParseSym) ctx (serviceIdParseSpec sretPtr strPtr dqStr str)) ∧
+    ProtocolExtWire onExit pl ctx m ∧
+    (∀ outerPtr sliceCellPtr dataPtr dqOuter dqData bs physAvail slotsAvail,
+      AbiCallOk onExit (pl.symAddr decodeVarintSlowSym) ctx
+        (decodeVarintSlowCallSpec (96 + m.mallocStackNeed) outerPtr sliceCellPtr dataPtr dqOuter dqData bs
+          (⌜mallocPhysCost 72 ≤ physAvail ∧ mallocSlotsCost 72 ≤ slotsAvail⌝ ∗ m.Heap physAvail slotsAvail)
+          (fun kindBs boxPtr =>
+            ProstDecodeErrorInnerOwn m.Block boxPtr kindBs 0 [] ∗
+            m.Heap (physAvail - mallocPhysCost 72) (slotsAvail - mallocSlotsCost 72)))) := by
+  have hrt_ctx : ctx ⊢ RuntimeLoadedCtx pl :=
+    Entails.trans (noMlKem_to_core hload)
+      (by unfold LibsignalCliCoreNoMlKemNoMainLoaded; sep_cancel)
+  have hw_ctx : ctx ⊢ WireLoadedCtx pl := noMlKem_to_wire hload
+  have hpwire := protocolExtWire_of_loaded hrt hrt_ctx hwire hw_ctx m hm h64
+  have hvarint_code := spqrFullLoadedCtx_to_varintSlow (noMlKem_to_spqrFull hload)
+  have hslow := decodeVarintSlowOk_of_atom hpwire hvarint_code
+    hfull.protocolFull.sym_spqr_varint_slow hfull.protocolFull.ven_spqr_varint_slow
+  exact ⟨kem_public_key_length_sym_ok hfull.protocolFull.core hp_core,
+    fun sretPtr strPtr dqStr str =>
+      service_id_parse_sym_ok sretPtr strPtr dqStr str hfull.protocolFull.core hpwire hp_core,
+    hpwire, hslow⟩
+
+/-- `onExit`-polymorphic specialization of `cliExtMal_of_nonProtocolNoMlKem` to
+`m = cliMkMallocngGib2OnExit onExit ...`. -/
+theorem cliExtMal_gib2_of_nonProtocolNoMlKem {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {entryAddr phdrAddr tdataVaddr : BitVec 64} {phdrBytes tdataBytes : List (BitVec 8)}
+    {sp0 : BitVec 64} {i : Inputs} {phnum : Nat} {γ : GName}
+    {ctx : SepProp} [SepPersistent ctx]
+    (hpl : CliStartupPlacement pl entryAddr)
+    (hrt : RuntimeSatisfiesModule pl) (hwire : WireSatisfiesModule pl)
+    (hload : ctx ⊢ CliNonProtocolNoMlKemLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (hp_core : ctx ⊢ ProtocolCoreCtx pl)
+    (hm : ctx ⊢ (cliMkMallocngGib2OnExit onExit hpl sp0 i phdrAddr phnum γ).Ctx) :
+    let m := cliMkMallocngGib2OnExit onExit hpl sp0 i phdrAddr phnum γ
+    AbiCallOk onExit (pl.symAddr kemPublicKeyLengthSym) ctx kemPublicKeyLengthSpec ∧
+    (∀ sretPtr strPtr dqStr str,
+      AbiCallOk onExit (pl.symAddr serviceIdParseSym) ctx (serviceIdParseSpec sretPtr strPtr dqStr str)) ∧
+    ProtocolExtWire onExit pl ctx m ∧
+    (∀ outerPtr sliceCellPtr dataPtr dqOuter dqData bs physAvail slotsAvail,
+      AbiCallOk onExit (pl.symAddr decodeVarintSlowSym) ctx
+        (decodeVarintSlowCallSpec (96 + m.mallocStackNeed) outerPtr sliceCellPtr dataPtr dqOuter dqData bs
+          (⌜mallocPhysCost 72 ≤ physAvail ∧ mallocSlotsCost 72 ≤ slotsAvail⌝ ∗ m.Heap physAvail slotsAvail)
+          (fun kindBs boxPtr =>
+            ProstDecodeErrorInnerOwn m.Block boxPtr kindBs 0 [] ∗
+            m.Heap (physAvail - mallocPhysCost 72) (slotsAvail - mallocSlotsCost 72)))) :=
+  cliExtMal_of_nonProtocolNoMlKem hpl.full hrt hwire
+    (cliMkMallocngGib2OnExit onExit hpl sp0 i phdrAddr phnum γ) hload hp_core hm
+    (by dsimp [cliMkMallocngGib2OnExit, cliMkMallocngGib2RawOnExit, mallocngWithFrame,
+        VerifiedLibraries.Mallocng.mkMallocngIfaceGib2,
+        cliMuslAllocDepsGib2, VerifiedLibraries.MuslRust.muslAllocVmaDepsIfaceAt]; decide)
+
+/-- Discharges `hext_mal` (`kem_public_key_length`, `service_id_parse`, `ProtocolExtWire`, and
+`decode_varint_slow`) from `CliNonProtocolLoaded` and `ProtocolCoreCtx` for any `m` with
+`64 ≤ m.reallocStackNeed`. -/
+theorem cliExtMal_of_nonProtocol {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {entryAddr phdrAddr tdataVaddr : BitVec 64} {phdrBytes tdataBytes : List (BitVec 8)}
+    {ctx : SepProp} [SepPersistent ctx]
+    (hfull : LibsignalCliFullPlacement pl entryAddr)
+    (hrt : RuntimeSatisfiesModule pl) (hwire : WireSatisfiesModule pl)
+    (m : MallocngIface onExit pl)
+    (hload : ctx ⊢ CliNonProtocolLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (hp_core : ctx ⊢ ProtocolCoreCtx pl)
+    (hm : ctx ⊢ m.Ctx) (h64 : 64 ≤ m.reallocStackNeed) :
+    AbiCallOk onExit (pl.symAddr kemPublicKeyLengthSym) ctx kemPublicKeyLengthSpec ∧
+    (∀ sretPtr strPtr dqStr str,
+      AbiCallOk onExit (pl.symAddr serviceIdParseSym) ctx (serviceIdParseSpec sretPtr strPtr dqStr str)) ∧
+    ProtocolExtWire onExit pl ctx m ∧
+    (∀ outerPtr sliceCellPtr dataPtr dqOuter dqData bs physAvail slotsAvail,
+      AbiCallOk onExit (pl.symAddr decodeVarintSlowSym) ctx
+        (decodeVarintSlowCallSpec (96 + m.mallocStackNeed) outerPtr sliceCellPtr dataPtr dqOuter dqData bs
+          (⌜mallocPhysCost 72 ≤ physAvail ∧ mallocSlotsCost 72 ≤ slotsAvail⌝ ∗ m.Heap physAvail slotsAvail)
+          (fun kindBs boxPtr =>
+            ProstDecodeErrorInnerOwn m.Block boxPtr kindBs 0 [] ∗
+            m.Heap (physAvail - mallocPhysCost 72) (slotsAvail - mallocSlotsCost 72)))) :=
+  cliExtMal_of_nonProtocolNoMlKem hfull hrt hwire m (nonProtocol_to_noMlKem hload) hp_core hm h64
+
+/-- Specialization of `cliExtMal_of_nonProtocol` to `m = cliMkMallocngGib2 ...`. -/
+theorem cliExtMal_gib2_of_nonProtocol {pl : LinkPlacement}
+    {entryAddr phdrAddr tdataVaddr : BitVec 64} {phdrBytes tdataBytes : List (BitVec 8)}
+    {sp0 : BitVec 64} {i : Inputs} {P : Outcome → Prop} {phnum : Nat} {γ : GName}
+    {ctx : SepProp} [SepPersistent ctx]
+    (hpl : CliStartupPlacement pl entryAddr)
+    (hrt : RuntimeSatisfiesModule pl) (hwire : WireSatisfiesModule pl)
+    (hload : ctx ⊢ CliNonProtocolLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (hp_core : ctx ⊢ ProtocolCoreCtx pl)
+    (hm : ctx ⊢ (cliMkMallocngGib2 hpl sp0 i P phdrAddr phnum γ).Ctx) :
+    let onExit := fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out
+    let m := cliMkMallocngGib2 hpl sp0 i P phdrAddr phnum γ
+    AbiCallOk onExit (pl.symAddr kemPublicKeyLengthSym) ctx kemPublicKeyLengthSpec ∧
+    (∀ sretPtr strPtr dqStr str,
+      AbiCallOk onExit (pl.symAddr serviceIdParseSym) ctx (serviceIdParseSpec sretPtr strPtr dqStr str)) ∧
+    ProtocolExtWire onExit pl ctx m ∧
+    (∀ outerPtr sliceCellPtr dataPtr dqOuter dqData bs physAvail slotsAvail,
+      AbiCallOk onExit (pl.symAddr decodeVarintSlowSym) ctx
+        (decodeVarintSlowCallSpec (96 + m.mallocStackNeed) outerPtr sliceCellPtr dataPtr dqOuter dqData bs
+          (⌜mallocPhysCost 72 ≤ physAvail ∧ mallocSlotsCost 72 ≤ slotsAvail⌝ ∗ m.Heap physAvail slotsAvail)
+          (fun kindBs boxPtr =>
+            ProstDecodeErrorInnerOwn m.Block boxPtr kindBs 0 [] ∗
+            m.Heap (physAvail - mallocPhysCost 72) (slotsAvail - mallocSlotsCost 72)))) :=
+  cliExtMal_gib2_of_nonProtocolNoMlKem hpl hrt hwire (nonProtocol_to_noMlKem hload) hp_core hm
 
 /-- Discharges `hext_mal` (`kem_public_key_length`, `service_id_parse`, `ProtocolExtWire`, and
 `decode_varint_slow`) from `LibsignalCliStaticLoaded` for any `m` with `64 ≤ m.reallocStackNeed`. -/
@@ -541,20 +666,11 @@ theorem cliExtMal_holds {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
           (⌜mallocPhysCost 72 ≤ physAvail ∧ mallocSlotsCost 72 ≤ slotsAvail⌝ ∗ m.Heap physAvail slotsAvail)
           (fun kindBs boxPtr =>
             ProstDecodeErrorInnerOwn m.Block boxPtr kindBs 0 [] ∗
-            m.Heap (physAvail - mallocPhysCost 72) (slotsAvail - mallocSlotsCost 72)))) := by
-  have hrt_ctx : ctx ⊢ RuntimeLoadedCtx pl :=
-    Entails.trans (libsignalCliStaticLoaded_to_core hload)
-      (by unfold LibsignalCliCoreLoaded; sep_cancel)
-  have hw_ctx : ctx ⊢ WireLoadedCtx pl := libsignalCliStaticLoaded_to_wire hload
-  have hp_core := protocolFullLoadedCtx_to_core (libsignalCliStaticLoaded_to_protocolFull hload)
-  have hpwire := protocolExtWire_of_loaded hrt hrt_ctx hwire hw_ctx m hm h64
-  have hvarint_code := spqrFullLoadedCtx_to_varintSlow (libsignalCliStaticLoaded_to_spqrFull hload)
-  have hslow := decodeVarintSlowOk_of_atom hpwire hvarint_code
-    hfull.protocolFull.sym_spqr_varint_slow hfull.protocolFull.ven_spqr_varint_slow
-  exact ⟨kem_public_key_length_sym_ok hfull.protocolFull.core hp_core,
-    fun sretPtr strPtr dqStr str =>
-      service_id_parse_sym_ok sretPtr strPtr dqStr str hfull.protocolFull.core hpwire hp_core,
-    hpwire, hslow⟩
+            m.Heap (physAvail - mallocPhysCost 72) (slotsAvail - mallocSlotsCost 72)))) :=
+  cliExtMal_of_nonProtocol hfull hrt hwire m
+    (libsignalCliStaticLoaded_to_nonProtocol hload)
+    (protocolFullLoadedCtx_to_core (libsignalCliStaticLoaded_to_protocolFull hload))
+    hm h64
 
 /-- Specialization of `cliExtMal_holds` to `m = cliMkMallocngGib2 ...` (`64 ≤ 4960` automatic). -/
 theorem cliExtMal_gib2_holds {pl : LinkPlacement}
@@ -578,12 +694,21 @@ theorem cliExtMal_gib2_holds {pl : LinkPlacement}
           (fun kindBs boxPtr =>
             ProstDecodeErrorInnerOwn m.Block boxPtr kindBs 0 [] ∗
             m.Heap (physAvail - mallocPhysCost 72) (slotsAvail - mallocSlotsCost 72)))) :=
-  cliExtMal_holds hpl.full hrt hwire (cliMkMallocngGib2 hpl sp0 i P phdrAddr phnum γ) hload hm
-    (by dsimp [cliMkMallocngGib2, cliMkMallocngGib2Raw, mallocngWithFrame,
-        VerifiedLibraries.Mallocng.mkMallocngIfaceGib2,
-        cliMuslAllocDepsGib2, VerifiedLibraries.MuslRust.muslAllocVmaDepsIfaceAt]; decide)
+  cliExtMal_gib2_of_nonProtocol hpl hrt hwire
+    (libsignalCliStaticLoaded_to_nonProtocol hload)
+    (protocolFullLoadedCtx_to_core (libsignalCliStaticLoaded_to_protocolFull hload))
+    hm
 
 /-! ## 3. `CliMainStartupCtx` Projections, Hardware AES Init, & `aes_256_cbc_decrypt` -/
+
+theorem mainCtx_to_loaded {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {m : MallocngIface onExit pl} {LoadedCtx ExtraCtx Target : SepProp}
+    {sp0 phdrAddr entryAddr tp : BitVec 64}
+    {i : Inputs} {phnum : Nat} {lseFlag : BitVec 8} {featWord : BitVec 64}
+    (hload : LoadedCtx ⊢ Target) :
+    CliMainStartupCtx m (LoadedCtx ∗ ExtraCtx)
+        sp0 i phdrAddr entryAddr tp phnum lseFlag featWord ⊢ Target :=
+  Entails.trans (by unfold CliMainStartupCtx; sep_cancel) hload
 
 theorem mainCtx_to_static {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {m : MallocngIface onExit pl} {LoadedCtx : SepProp}
@@ -594,7 +719,7 @@ theorem mainCtx_to_static {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     CliMainStartupCtx m (LoadedCtx ∗ SampleNttExcuseCtx onExit pl)
         sp0 i phdrAddr entryAddr tp phnum lseFlag featWord ⊢
       LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes :=
-  Entails.trans (by unfold CliMainStartupCtx; sep_cancel) hload
+  mainCtx_to_loaded hload
 
 theorem mainCtx_to_excuse {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {m : MallocngIface onExit pl} {LoadedCtx : SepProp}
@@ -624,28 +749,27 @@ theorem cli_lookupAuxv_hwcap (i : Inputs) (phdrAddr entryAddr : BitVec 64) (phnu
     lookupAuxvFirst (transparentAuxvEntries (cliInputs0 i) phdrAddr 56 phnum entryAddr) 16#64 =
       0x2319fb#64 := rfl
 
-/-- Zero-`MuslRustLeavesPlacement` hardware AES lazy initialization (`AT_HWCAP = 0x2319fb#64`) in
-`CliMainStartupCtx` at `m = cliMkMallocngGib2 ...`. -/
-theorem cli_features_aes_init_inner_ok {pl : LinkPlacement}
-    {entryAddr phdrAddr tdataVaddr sp0 tp : BitVec 64}
-    {phdrBytes tdataBytes : List (BitVec 8)} {LoadedCtx : SepProp} [SepPersistent LoadedCtx]
-    {i : Inputs} {P : Outcome → Prop} {phnum : Nat} {γ : GName}
+/-- `onExit`-polymorphic hardware AES lazy initialization (`AT_HWCAP = 0x2319fb#64`) in
+`CliMainStartupCtx` over arbitrary `ExtraCtx` and `CliNonProtocolNoMlKemLoaded`. -/
+theorem cli_features_aes_init_inner_of_nonProtocolNoMlKem {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} {entryAddr phdrAddr tdataVaddr sp0 tp : BitVec 64}
+    {phdrBytes tdataBytes : List (BitVec 8)} {LoadedCtx ExtraCtx : SepProp}
+    [SepPersistent LoadedCtx] [SepPersistent ExtraCtx]
+    {i : Inputs} {phnum : Nat} {γ : GName}
     {lseFlag : BitVec 8} {featWord : BitVec 64}
     (hpl : CliStartupPlacement pl entryAddr)
-    (hload : LoadedCtx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes) :
-    let onExit := fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out
-    let m := cliMkMallocngGib2 hpl sp0 i P phdrAddr phnum γ
-    let mainCtx := CliMainStartupCtx m (LoadedCtx ∗ SampleNttExcuseCtx onExit pl)
+    (hload : LoadedCtx ⊢ CliNonProtocolNoMlKemLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes) :
+    let m := cliMkMallocngGib2OnExit onExit hpl sp0 i phdrAddr phnum γ
+    let mainCtx := CliMainStartupCtx m (LoadedCtx ∗ ExtraCtx)
       sp0 i phdrAddr entryAddr tp phnum lseFlag featWord
     AbiCallOk onExit (pl.symAddr featuresAesInitInnerSym) mainCtx
       (featuresAesInitInnerHwSpec pl 0xff#8) := by
-  intro onExit m mainCtx
-  have hstatic := mainCtx_to_static (onExit := onExit) (m := m)
-    (sp0 := sp0) (i := i) (entryAddr := entryAddr) (tp := tp) (phnum := phnum)
-    (lseFlag := lseFlag) (featWord := featWord) hload
-  have hcore := libsignalCliStaticLoaded_to_core hstatic
-  have hsym_ctx : mainCtx ⊢ CryptoSymLoadedCtx pl :=
-    Entails.trans (libsignalCliStaticLoaded_to_cryptoFull hstatic) (cryptoFullLoadedCtx_sym pl)
+  intro m mainCtx
+  have hstatic := mainCtx_to_loaded (onExit := onExit) (m := m) (ExtraCtx := ExtraCtx)
+    (sp0 := sp0) (i := i) (phdrAddr := phdrAddr) (entryAddr := entryAddr) (tp := tp)
+    (phnum := phnum) (lseFlag := lseFlag) (featWord := featWord) hload
+  have hcore := noMlKem_to_core hstatic
+  have hsym_ctx : mainCtx ⊢ CryptoSymLoadedCtx pl := noMlKem_to_cryptoSym hstatic
   have haes_ctx : mainCtx ⊢ AesLoadedCtx pl :=
     Entails.trans hsym_ctx (by unfold CryptoSymLoadedCtx; sep_cancel)
   have hcode_hw : mainCtx ⊢ CodeAtomLoaded rNvNtCs9WMq6Y82iGR_11cpufeatures7aarch6415getauxval_hwcapAtom pl :=
@@ -658,8 +782,8 @@ theorem cli_features_aes_init_inner_ok {pl : LinkPlacement}
   have hget_ctx : mainCtx ⊢ CodeAtomLoaded getauxvalAtom pl ∗ CodeAtomLoaded errno_locationAtom pl := by
     refine Entails.trans (Entails.of_eq (pers_dup mainCtx)) ?_
     refine sepConj_mono ?_ ?_
-    · exact Entails.trans hcore (by unfold LibsignalCliCoreLoaded; sep_cancel)
-    · exact Entails.trans hcore (by unfold LibsignalCliCoreLoaded MuslAllocDepsCtx; sep_cancel)
+    · exact Entails.trans hcore (by unfold LibsignalCliCoreNoMlKemNoMainLoaded; sep_cancel)
+    · exact Entails.trans hcore (by unfold LibsignalCliCoreNoMlKemNoMainLoaded MuslAllocDepsCtx; sep_cancel)
   have hget : AbiCallOk onExit (pl.symAddr "getauxval") mainCtx
       (VerifiedLibraries.MuslRust.getauxvalSpec (pl.symAddr "__libc") auxvPtr .discarded .discarded pairs) :=
     AbiCallOk.mono_ctx hget_ctx
@@ -676,7 +800,7 @@ theorem cli_features_aes_init_inner_ok {pl : LinkPlacement}
     have hm : mainCtx ⊢ MallocngLibcAuxvCtx (pl.symAddr "__libc") auxvPtr pairs
         (transparentRandomAddr (cliInputs0 i)) (cliInputs0 i).init.auxv.randomBytes 0#8 := by
       refine Entails.trans (mainCtx_to_mCtx (m := m)) ?_
-      dsimp only [m, cliMkMallocngGib2, cliMkMallocngGib2Raw, mallocngWithFrame,
+      dsimp only [m, cliMkMallocngGib2OnExit, cliMkMallocngGib2RawOnExit, mallocngWithFrame,
         VerifiedLibraries.Mallocng.mkMallocngIfaceGib2]
       unfold MallocngCodeRodataCtx; sep_cancel
     refine Entails.trans hm ?_
@@ -704,6 +828,130 @@ theorem cli_features_aes_init_inner_ok {pl : LinkPlacement}
     hpl.full.cryptoFull.sym.aesCbc.sym_features_aes_init_inner hcode_init
     hpl.full.cryptoFull.sym.aesCbc.ven_init_inner hhw_callee
 
+/-- Zero-`MuslRustLeavesPlacement` hardware AES lazy initialization (`AT_HWCAP = 0x2319fb#64`) in
+`CliMainStartupCtx` over arbitrary `ExtraCtx` and `CliNonProtocolLoaded`. -/
+theorem cli_features_aes_init_inner_of_nonProtocol {pl : LinkPlacement}
+    {entryAddr phdrAddr tdataVaddr sp0 tp : BitVec 64}
+    {phdrBytes tdataBytes : List (BitVec 8)} {LoadedCtx ExtraCtx : SepProp}
+    [SepPersistent LoadedCtx] [SepPersistent ExtraCtx]
+    {i : Inputs} {P : Outcome → Prop} {phnum : Nat} {γ : GName}
+    {lseFlag : BitVec 8} {featWord : BitVec 64}
+    (hpl : CliStartupPlacement pl entryAddr)
+    (hload : LoadedCtx ⊢ CliNonProtocolLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes) :
+    let onExit := fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out
+    let m := cliMkMallocngGib2 hpl sp0 i P phdrAddr phnum γ
+    let mainCtx := CliMainStartupCtx m (LoadedCtx ∗ ExtraCtx)
+      sp0 i phdrAddr entryAddr tp phnum lseFlag featWord
+    AbiCallOk onExit (pl.symAddr featuresAesInitInnerSym) mainCtx
+      (featuresAesInitInnerHwSpec pl 0xff#8) :=
+  cli_features_aes_init_inner_of_nonProtocolNoMlKem hpl (nonProtocol_to_noMlKem hload)
+
+/-- Zero-`MuslRustLeavesPlacement` hardware AES lazy initialization (`AT_HWCAP = 0x2319fb#64`) in
+`CliMainStartupCtx` at `m = cliMkMallocngGib2 ...`. -/
+theorem cli_features_aes_init_inner_ok {pl : LinkPlacement}
+    {entryAddr phdrAddr tdataVaddr sp0 tp : BitVec 64}
+    {phdrBytes tdataBytes : List (BitVec 8)} {LoadedCtx : SepProp} [SepPersistent LoadedCtx]
+    {i : Inputs} {P : Outcome → Prop} {phnum : Nat} {γ : GName}
+    {lseFlag : BitVec 8} {featWord : BitVec 64}
+    (hpl : CliStartupPlacement pl entryAddr)
+    (hload : LoadedCtx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes) :
+    let onExit := fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out
+    let m := cliMkMallocngGib2 hpl sp0 i P phdrAddr phnum γ
+    let mainCtx := CliMainStartupCtx m (LoadedCtx ∗ SampleNttExcuseCtx onExit pl)
+      sp0 i phdrAddr entryAddr tp phnum lseFlag featWord
+    AbiCallOk onExit (pl.symAddr featuresAesInitInnerSym) mainCtx
+      (featuresAesInitInnerHwSpec pl 0xff#8) :=
+  cli_features_aes_init_inner_of_nonProtocol hpl
+    (libsignalCliStaticLoaded_to_nonProtocol hload)
+
+/-- `onExit`-polymorphic `CliExtProtocol.aes256_cbc_decrypt_ok` over arbitrary `ExtraCtx` and
+`CliNonProtocolNoMlKemLoaded`. -/
+theorem cli_aes256_cbc_decrypt_of_nonProtocolNoMlKem {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} {entryAddr phdrAddr tdataVaddr sp0 tp : BitVec 64}
+    {phdrBytes tdataBytes : List (BitVec 8)} {LoadedCtx ExtraCtx : SepProp}
+    [SepPersistent LoadedCtx] [SepPersistent ExtraCtx]
+    {i : Inputs} {phnum : Nat} {γ : GName}
+    {lseFlag : BitVec 8} {featWord : BitVec 64}
+    (hpl : CliStartupPlacement pl entryAddr) (hrt : RuntimeSatisfiesModule pl)
+    (hload : LoadedCtx ⊢ CliNonProtocolNoMlKemLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (hrust_alloc_zeroed_uninit :
+      let m := cliMkMallocngGib2OnExit onExit hpl sp0 i phdrAddr phnum γ
+      let mainCtx := CliMainStartupCtx m (LoadedCtx ∗ ExtraCtx)
+        sp0 i phdrAddr entryAddr tp phnum lseFlag featWord
+      ∀ pa sa, AbiCallOk onExit (pl.symAddr rustAllocZeroedSym) mainCtx
+        (rdlAllocSpec m.Heap m.Block pa sa cliCallocStack))
+    (sretPtr ctPtr keyPtr ivPtr : BitVec 64) (dqCt dqK dqI : Dfrac)
+    (ct ckey iv : List (BitVec 8)) (pa sa : Nat) :
+    let m := cliMkMallocngGib2OnExit onExit hpl sp0 i phdrAddr phnum γ
+    let mainCtx := CliMainStartupCtx m (LoadedCtx ∗ ExtraCtx)
+      sp0 i phdrAddr entryAddr tp phnum lseFlag featWord
+    AbiCallOk onExit (pl.symAddr aes256CbcDecryptSym) mainCtx
+      (aes256CbcDecryptSpec pl m.Heap m.Block sretPtr ctPtr keyPtr ivPtr dqCt dqK dqI
+        ct ckey iv MAX_MALLOC_REQ pa sa m.mallocStackNeed m.freeStackNeed cliProtocolOps.callStack) := by
+  intro m mainCtx
+  have hstatic := mainCtx_to_loaded (onExit := onExit) (m := m) (ExtraCtx := ExtraCtx)
+    (sp0 := sp0) (i := i) (phdrAddr := phdrAddr) (entryAddr := entryAddr) (tp := tp)
+    (phnum := phnum) (lseFlag := lseFlag) (featWord := featWord) hload
+  have hcore := noMlKem_to_core hstatic
+  have hrt_ctx : mainCtx ⊢ RuntimeLoadedCtx pl :=
+    Entails.trans hcore (by unfold LibsignalCliCoreNoMlKemNoMainLoaded; sep_cancel)
+  have hsym_ctx : mainCtx ⊢ CryptoSymLoadedCtx pl := noMlKem_to_cryptoSym hstatic
+  have hcbc_ctx : mainCtx ⊢ AesCbcHwCtx pl :=
+    Entails.trans hsym_ctx (by unfold CryptoSymLoadedCtx; sep_cancel)
+  have hmemcpy : ∀ (dq : Dfrac) (srcBs : List (BitVec 8)),
+      AbiCallOk onExit (pl.symAddr "memcpy") mainCtx (memcpyUninitSpec dq srcBs) := fun dq srcBs =>
+    AbiCallOk.mono_ctx (Entails.trans hrt_ctx (by unfold RuntimeLoadedCtx; sep_cancel))
+      (memcpy_uninit_sym_ok dq srcBs hpl.full.cliAll.hrm.sym_memcpy)
+  have hshim := hrt.rust_no_alloc_shim_ok (onExit := onExit) hrt_ctx
+  have hdealloc : ∀ ptr p s, AbiCallOk onExit (pl.symAddr rustDeallocSym) mainCtx
+      (freeBlockBudgetSpec m.Heap m.Block ptr ct.length p s m.freeStackNeed) :=
+    fun ptr p s => hrt.rust_dealloc_block_ok m ptr ct.length p s hrt_ctx (mainCtx_to_mCtx (m := m))
+  have hinit := cli_features_aes_init_inner_of_nonProtocolNoMlKem (onExit := onExit)
+    (ExtraCtx := ExtraCtx) (sp0 := sp0) (tp := tp) (i := i)
+    (phnum := phnum) (γ := γ) (lseFlag := lseFlag) (featWord := featWord) hpl hload
+  have hplCbc := hpl.full.cryptoFull.sym.aesCbc
+  have hatom := aes_256_cbc_decrypt_uninit_atom_ok hplCbc hcbc_ctx
+    m.Heap m.HeapCore m.Block m.heap_eq_errno_sep
+    sretPtr ctPtr keyPtr ivPtr dqCt dqK dqI ct ckey iv pa sa cliCallocStack m.freeStackNeed
+    hmemcpy hshim (hrust_alloc_zeroed_uninit pa sa) hdealloc hinit
+  rw [← hplCbc.sym_aes_cbc_decrypt] at hatom
+  refine AbiCallOk.conseq ?_
+    (fun _ => by dsimp only [aes256CbcDecryptSpec]; exact Entails.rfl)
+    (fun _ _ => by dsimp only [aes256CbcDecryptSpec]; exact Entails.rfl) hatom
+  dsimp only [aes256CbcDecryptSpec, cliCallocStack, cliProtocolOps]
+  have hf := m.freeStackNeed_le
+  simp only [Nat.max_def]
+  repeat' (first | omega | split)
+
+/-- Discharges `CliExtProtocol.aes256_cbc_decrypt_ok` over arbitrary `ExtraCtx` and
+`CliNonProtocolLoaded`. -/
+theorem cli_aes256_cbc_decrypt_of_nonProtocol {pl : LinkPlacement}
+    {entryAddr phdrAddr tdataVaddr sp0 tp : BitVec 64}
+    {phdrBytes tdataBytes : List (BitVec 8)} {LoadedCtx ExtraCtx : SepProp}
+    [SepPersistent LoadedCtx] [SepPersistent ExtraCtx]
+    {i : Inputs} {P : Outcome → Prop} {phnum : Nat} {γ : GName}
+    {lseFlag : BitVec 8} {featWord : BitVec 64}
+    (hpl : CliStartupPlacement pl entryAddr) (hrt : RuntimeSatisfiesModule pl)
+    (hload : LoadedCtx ⊢ CliNonProtocolLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (hrust_alloc_zeroed_uninit :
+      let onExit := fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out
+      let m := cliMkMallocngGib2 hpl sp0 i P phdrAddr phnum γ
+      let mainCtx := CliMainStartupCtx m (LoadedCtx ∗ ExtraCtx)
+        sp0 i phdrAddr entryAddr tp phnum lseFlag featWord
+      ∀ pa sa, AbiCallOk onExit (pl.symAddr rustAllocZeroedSym) mainCtx
+        (rdlAllocSpec m.Heap m.Block pa sa cliCallocStack))
+    (sretPtr ctPtr keyPtr ivPtr : BitVec 64) (dqCt dqK dqI : Dfrac)
+    (ct ckey iv : List (BitVec 8)) (pa sa : Nat) :
+    let onExit := fun out => ∃ o, P o ∧ OutcomeMatchesProcess o out
+    let m := cliMkMallocngGib2 hpl sp0 i P phdrAddr phnum γ
+    let mainCtx := CliMainStartupCtx m (LoadedCtx ∗ ExtraCtx)
+      sp0 i phdrAddr entryAddr tp phnum lseFlag featWord
+    AbiCallOk onExit (pl.symAddr aes256CbcDecryptSym) mainCtx
+      (aes256CbcDecryptSpec pl m.Heap m.Block sretPtr ctPtr keyPtr ivPtr dqCt dqK dqI
+        ct ckey iv MAX_MALLOC_REQ pa sa m.mallocStackNeed m.freeStackNeed cliProtocolOps.callStack) :=
+  cli_aes256_cbc_decrypt_of_nonProtocolNoMlKem hpl hrt (nonProtocol_to_noMlKem hload)
+    hrust_alloc_zeroed_uninit sretPtr ctPtr keyPtr ivPtr dqCt dqK dqI ct ckey iv pa sa
+
 /-- Discharges `CliExtProtocol.aes256_cbc_decrypt_ok` from `hrust_alloc_zeroed_uninit` and
 `cli_features_aes_init_inner_ok` with zero `MuslRustLeavesPlacement`. -/
 theorem cli_aes256_cbc_decrypt_ok {pl : LinkPlacement}
@@ -728,41 +976,10 @@ theorem cli_aes256_cbc_decrypt_ok {pl : LinkPlacement}
       sp0 i phdrAddr entryAddr tp phnum lseFlag featWord
     AbiCallOk onExit (pl.symAddr aes256CbcDecryptSym) mainCtx
       (aes256CbcDecryptSpec pl m.Heap m.Block sretPtr ctPtr keyPtr ivPtr dqCt dqK dqI
-        ct ckey iv MAX_MALLOC_REQ pa sa m.mallocStackNeed m.freeStackNeed cliProtocolOps.callStack) := by
-  intro onExit m mainCtx
-  have hstatic := mainCtx_to_static (onExit := onExit) (m := m)
-    (sp0 := sp0) (i := i) (entryAddr := entryAddr) (tp := tp) (phnum := phnum)
-    (lseFlag := lseFlag) (featWord := featWord) hload
-  have hcore := libsignalCliStaticLoaded_to_core hstatic
-  have hrt_ctx : mainCtx ⊢ RuntimeLoadedCtx pl :=
-    Entails.trans hcore (by unfold LibsignalCliCoreLoaded; sep_cancel)
-  have hsym_ctx : mainCtx ⊢ CryptoSymLoadedCtx pl :=
-    Entails.trans (libsignalCliStaticLoaded_to_cryptoFull hstatic) (cryptoFullLoadedCtx_sym pl)
-  have hcbc_ctx : mainCtx ⊢ AesCbcHwCtx pl :=
-    Entails.trans hsym_ctx (by unfold CryptoSymLoadedCtx; sep_cancel)
-  have hmemcpy : ∀ (dq : Dfrac) (srcBs : List (BitVec 8)),
-      AbiCallOk onExit (pl.symAddr "memcpy") mainCtx (memcpyUninitSpec dq srcBs) := fun dq srcBs =>
-    AbiCallOk.mono_ctx (Entails.trans hrt_ctx (by unfold RuntimeLoadedCtx; sep_cancel))
-      (memcpy_uninit_sym_ok dq srcBs hpl.full.cliAll.hrm.sym_memcpy)
-  have hshim := hrt.rust_no_alloc_shim_ok (onExit := onExit) hrt_ctx
-  have hdealloc : ∀ ptr p s, AbiCallOk onExit (pl.symAddr rustDeallocSym) mainCtx
-      (freeBlockBudgetSpec m.Heap m.Block ptr ct.length p s m.freeStackNeed) :=
-    fun ptr p s => hrt.rust_dealloc_block_ok m ptr ct.length p s hrt_ctx (mainCtx_to_mCtx (m := m))
-  have hinit := cli_features_aes_init_inner_ok (sp0 := sp0) (tp := tp) (i := i) (P := P)
-    (phnum := phnum) (γ := γ) (lseFlag := lseFlag) (featWord := featWord) hpl hload
-  have hplCbc := hpl.full.cryptoFull.sym.aesCbc
-  have hatom := aes_256_cbc_decrypt_uninit_atom_ok hplCbc hcbc_ctx
-    m.Heap m.HeapCore m.Block m.heap_eq_errno_sep
-    sretPtr ctPtr keyPtr ivPtr dqCt dqK dqI ct ckey iv pa sa cliCallocStack m.freeStackNeed
-    hmemcpy hshim (hrust_alloc_zeroed_uninit pa sa) hdealloc hinit
-  rw [← hplCbc.sym_aes_cbc_decrypt] at hatom
-  refine AbiCallOk.conseq ?_
-    (fun _ => by dsimp only [aes256CbcDecryptSpec]; exact Entails.rfl)
-    (fun _ _ => by dsimp only [aes256CbcDecryptSpec]; exact Entails.rfl) hatom
-  dsimp only [aes256CbcDecryptSpec, cliCallocStack, cliProtocolOps]
-  have hf := m.freeStackNeed_le
-  simp only [Nat.max_def]
-  repeat' (first | omega | split)
+        ct ckey iv MAX_MALLOC_REQ pa sa m.mallocStackNeed m.freeStackNeed cliProtocolOps.callStack) :=
+  cli_aes256_cbc_decrypt_of_nonProtocol hpl hrt
+    (libsignalCliStaticLoaded_to_nonProtocol hload)
+    hrust_alloc_zeroed_uninit sretPtr ctPtr keyPtr ivPtr dqCt dqK dqI ct ckey iv pa sa
 
 /-! ## 4. Supplementary `Runtime` `format_inner` & `<u8 as Display>::fmt` Placement / Context -/
 

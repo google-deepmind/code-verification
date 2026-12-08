@@ -799,7 +799,7 @@ pub fn regen_or_check_vectors(
         false,
         exited_match(
             0,
-            "QEMU reads live host OS entropy (32 hex chars + newline); Lean replays both default zero `Oracle` and seeded custom `Oracle.getrandom`.",
+            "QEMU reads live host OS entropy (32 hex chars + newline); Lean replays both default zero `execGetrandomDefault` and seeded `execGetrandomWith`.",
         ),
     )?;
 

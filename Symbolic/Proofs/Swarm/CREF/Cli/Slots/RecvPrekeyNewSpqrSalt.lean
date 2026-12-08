@@ -33,6 +33,15 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.Cli.Slots
 
+open CryptoGames.HKDF (Salt)
+open CryptoVerification.LibsignalSpqrV1 (MlKem decode_chunk messageKeyToSalt? msgPreamble recvKeyToSalt?
+  spqrHkdfWith spqrPolyApi)
+open CryptoVerification.LibsignalSpqrV1.SpqrApiResult (ofError)
+open DY.Libsignal.Composed.Refinement (preKeySpqrIndex)
+open DY.Libsignal.PQXDH.Refinement (spqrVarintAux)
+open Symbolic.Swarm.SHARED.HookAuth (spqrDepsWithMac)
+open Symbolic.Swarm.SHARED.SpqrBytes (spqrChainKeyB spqrLeBytes4)
+
 cref_open
 open CryptoProofLib.Refinement (ExternInterpretation)
 open CryptoGames
@@ -47,11 +56,9 @@ open Symbolic.Swarm.SHARED.HookAuth (HmacFn hmacFnOf mlkemOf spqrV1WithMac spqrV
 
 /-! ## Initial Chain Key Extraction -/
 
-private theorem spqrIdxOfBytes?_spqrLeBytes4_eq (idx : BitVec 32) :
-    Symbolic.Swarm.SHARED.SpqrBytes.spqrIdxOfBytes?
-      (Symbolic.Swarm.SHARED.SpqrBytes.spqrLeBytes4 idx) = some idx := by
-  simp only [Symbolic.Swarm.SHARED.SpqrBytes.spqrLeBytes4,
-    Symbolic.Swarm.SHARED.SpqrBytes.spqrIdxOfBytes?, Option.some.injEq]
+private theorem spqrIdxOfBytes?_spqrLeBytes4_eq (idx : BitVec 32) : Symbolic.Swarm.SHARED.SpqrBytes.spqrIdxOfBytes?
+      (spqrLeBytes4 idx) = some idx := by
+  simp only [spqrLeBytes4, Symbolic.Swarm.SHARED.SpqrBytes.spqrIdxOfBytes?, Option.some.injEq]
   apply BitVec.eq_of_toNat_eq
   have hlt : idx.toNat < 4294967296 := idx.isLt
   simp only [BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq]
@@ -70,8 +77,7 @@ private theorem spqrIdxOfBytes?_spqrLeBytes4_eq (idx : BitVec 32) :
   rw [hsum, Nat.mod_eq_of_lt hlt]
 
 private def b2aChain0 (F : ShaCompress) (k : HwBytes) : CryptoVerification.LibsignalSpqrV1.Chain :=
-  let genr8r := CryptoVerification.LibsignalSpqrV1.spqrHkdfWith F (List.replicate 32 0#8) k
-    CryptoVerification.LibsignalSpqrV1.chainStartInfo 96
+  let genr8r := spqrHkdfWith F (List.replicate 32 0#8) k CryptoVerification.LibsignalSpqrV1.chainStartInfo 96
   { dir := .b2a
     currentEpoch := 0#64
     sendEpoch := 0#64
@@ -80,25 +86,22 @@ private def b2aChain0 (F : ShaCompress) (k : HwBytes) : CryptoVerification.Libsi
     nextRoot := genr8r.take 32
     params := CryptoVerification.LibsignalSpqrV1.DEFAULT_CHAIN_PARAMS.intoPb }
 
-private theorem spqrChainKeyB_b2a_eq (F : ShaCompress) (k : HwBytes) (idx : BitVec 32) :
-    Symbolic.Swarm.SHARED.SpqrBytes.spqrChainKeyB F k [0#8]
-      (Symbolic.Swarm.SHARED.SpqrBytes.spqrLeBytes4 idx) =
-      match (b2aChain0 F k).recvKey (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith F) 0#64 idx with
+private theorem spqrChainKeyB_b2a_eq (F : ShaCompress) (k : HwBytes) (idx : BitVec 32) : spqrChainKeyB F k [0#8]
+      (spqrLeBytes4 idx) =
+      match (b2aChain0 F k).recvKey (spqrHkdfWith F) 0#64 idx with
       | .ok (_, key) => key
       | .error _ => [] := by
-  unfold Symbolic.Swarm.SHARED.SpqrBytes.spqrChainKeyB
+  unfold spqrChainKeyB
   rw [show Symbolic.Swarm.SHARED.SpqrBytes.spqrDirOfParams? [0#8] = some .a2b from rfl,
     spqrIdxOfBytes?_spqrLeBytes4_eq]
   rfl
 
-private theorem msgDeserialize_epoch_eq (F : ShaCompress)
-    (K : CryptoVerification.LibsignalSpqrV1.MlKem) (mac : HmacFn)
+private theorem msgDeserialize_epoch_eq (F : ShaCompress) (K : MlKem) (mac : HmacFn)
     (ep : CryptoVerification.LibsignalSpqrV1.Epoch) (rem : HwBytes)
-    (m : CryptoVerification.LibsignalSpqrV1.Message CryptoVerification.LibsignalSpqrV1.spqrPolyApi)
-    (h : (Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac F K mac).msgDeserialize ep rem = .ok m) :
+    (m : CryptoVerification.LibsignalSpqrV1.Message spqrPolyApi)
+    (h : (spqrDepsWithMac F K mac).msgDeserialize ep rem = .ok m) :
     m.epoch = ep := by
-  dsimp only [Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac,
-    CryptoVerification.LibsignalSpqrV1.Message.deserialize] at h
+  dsimp only [spqrDepsWithMac, CryptoVerification.LibsignalSpqrV1.Message.deserialize] at h
   cases rem with
   | nil => nomatch h
   | cons b0 rest =>
@@ -109,43 +112,33 @@ private theorem msgDeserialize_epoch_eq (F : ShaCompress)
     · rename_i msgType
       cases msgType <;> dsimp only [Bind.bind, Except.bind] at h
       · injection h with h; subst h; rfl
-      · cases hd : CryptoVerification.LibsignalSpqrV1.decode_chunk
-          CryptoVerification.LibsignalSpqrV1.spqrPolyApi rest <;> rw [hd] at h <;> dsimp only at h
+      · cases hd : decode_chunk spqrPolyApi rest <;> rw [hd] at h <;> dsimp only at h
         · nomatch h
         · injection h with h; subst h; rfl
-      · cases hd : CryptoVerification.LibsignalSpqrV1.decode_chunk
-          CryptoVerification.LibsignalSpqrV1.spqrPolyApi rest <;> rw [hd] at h <;> dsimp only at h
+      · cases hd : decode_chunk spqrPolyApi rest <;> rw [hd] at h <;> dsimp only at h
         · nomatch h
         · injection h with h; subst h; rfl
-      · cases hd : CryptoVerification.LibsignalSpqrV1.decode_chunk
-          CryptoVerification.LibsignalSpqrV1.spqrPolyApi rest <;> rw [hd] at h <;> dsimp only at h
+      · cases hd : decode_chunk spqrPolyApi rest <;> rw [hd] at h <;> dsimp only at h
         · nomatch h
         · injection h with h; subst h; rfl
       · injection h with h; subst h; rfl
-      · cases hd : CryptoVerification.LibsignalSpqrV1.decode_chunk
-          CryptoVerification.LibsignalSpqrV1.spqrPolyApi rest <;> rw [hd] at h <;> dsimp only at h
+      · cases hd : decode_chunk spqrPolyApi rest <;> rw [hd] at h <;> dsimp only at h
         · nomatch h
         · injection h with h; subst h; rfl
-      · cases hd : CryptoVerification.LibsignalSpqrV1.decode_chunk
-          CryptoVerification.LibsignalSpqrV1.spqrPolyApi rest <;> rw [hd] at h <;> dsimp only at h
+      · cases hd : decode_chunk spqrPolyApi rest <;> rw [hd] at h <;> dsimp only at h
         · nomatch h
         · injection h with h; subst h; rfl
 
-private theorem statesRecv_noHeaderReceived_key (F : ShaCompress)
-    (K : CryptoVerification.LibsignalSpqrV1.MlKem) (mac : HmacFn)
-    (state : CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.NoHeaderReceived
-      CryptoVerification.LibsignalSpqrV1.spqrPolyApi
+private theorem statesRecv_noHeaderReceived_key (F : ShaCompress) (K : MlKem) (mac : HmacFn)
+    (state : CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.NoHeaderReceived spqrPolyApi
       (Symbolic.Swarm.SHARED.HookAuth.spqrAuthApiWithMac F mac))
-    (m : CryptoVerification.LibsignalSpqrV1.Message CryptoVerification.LibsignalSpqrV1.spqrPolyApi)
-    (key : Option CryptoVerification.LibsignalSpqrV1.EpochSecret)
-    (st1 : CryptoVerification.LibsignalSpqrV1.States
-      CryptoVerification.LibsignalSpqrV1.spqrPolyApi
+    (m : CryptoVerification.LibsignalSpqrV1.Message spqrPolyApi)
+    (key : Option CryptoVerification.LibsignalSpqrV1.EpochSecret) (st1 : CryptoVerification.LibsignalSpqrV1.States
+      spqrPolyApi
       (Symbolic.Swarm.SHARED.HookAuth.spqrAuthApiWithMac F mac))
-    (h : (Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac F K mac).statesRecv
-      (.noHeaderReceived state) m = .ok (key, st1)) :
+    (h : (spqrDepsWithMac F K mac).statesRecv (.noHeaderReceived state) m = .ok (key, st1)) :
     m.epoch ≤ state.epoch ∧ key = none := by
-  dsimp only [Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac,
-    CryptoVerification.LibsignalSpqrV1.States.recv] at h
+  dsimp only [spqrDepsWithMac, CryptoVerification.LibsignalSpqrV1.States.recv] at h
   by_cases hgt : m.epoch > state.epoch
   · simp [hgt] at h
   · refine ⟨BitVec.not_lt.mp hgt, ?_⟩
@@ -161,24 +154,18 @@ private theorem statesRecv_noHeaderReceived_key (F : ShaCompress)
           (injection h with h; exact (Prod.mk.inj h).1.symm)
       all_goals injection h with h; exact (Prod.mk.inj h).1.symm
 
-private theorem b2a_recv_ok_rawKey
-    (F : ShaCompress) (K : CryptoVerification.LibsignalSpqrV1.MlKem) (mac : HmacFn)
+private theorem b2a_recv_ok_rawKey (F : ShaCompress) (K : MlKem) (mac : HmacFn)
     (pqr msg : HwBytes) (r : CryptoVerification.LibsignalSpqrV1.Recv)
-    (pre : CryptoVerification.LibsignalSpqrV1.MsgPreamble)
-    (hpqr_len : pqr.length = 32)
-    (hpre : CryptoVerification.LibsignalSpqrV1.msgPreamble msg = .ok pre)
-    (htop : CryptoVerification.LibsignalSpqrV1.recv
-      (Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac F K mac)
-      (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith F)
+    (pre : CryptoVerification.LibsignalSpqrV1.MsgPreamble) (hpqr_len : pqr.length = 32)
+    (hpre : msgPreamble msg = .ok pre) (htop : CryptoVerification.LibsignalSpqrV1.recv (spqrDepsWithMac F K mac)
+      (spqrHkdfWith F)
       (spqrInitB F K mac pqr [1#8]) msg = .ok r) :
     ∃ (c' : CryptoVerification.LibsignalSpqrV1.Chain) (rawKey : HwBytes),
-      (b2aChain0 F pqr).recvKey (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith F) 0#64 pre.index =
-        .ok (c', rawKey) ∧
+      (b2aChain0 F pqr).recvKey (spqrHkdfWith F) 0#64 pre.index = .ok (c', rawKey) ∧
       (r.key = some rawKey ∨ (rawKey.isEmpty = true ∧ r.key = none)) := by
   unfold CryptoVerification.LibsignalSpqrV1.recv at htop
   rw [hpre, decodeState_spqrInitB_b2a_eq F K mac hpqr_len] at htop
-  dsimp only [CryptoVerification.LibsignalSpqrV1.SpqrApiResult.ofError, Bind.bind, Except.bind,
-    CryptoVerification.LibsignalSpqrV1.stateVersion,
+  dsimp only [ofError, Bind.bind, Except.bind, CryptoVerification.LibsignalSpqrV1.stateVersion,
     CryptoVerification.LibsignalSpqrV1.Version.toU8] at htop
   have hminv : (b0VnPb pqr).minVersion.truncate 8 = 1#8 := rfl
   simp only [hminv] at htop
@@ -190,13 +177,11 @@ private theorem b2a_recv_ok_rawKey
     rw [hmis, hcv0] at htop; simp only [Bool.false_eq_true, ↓reduceIte] at htop
     by_cases hgt : pre.version > 1#8
     · simp only [hgt, ↓reduceIte] at htop
-      have hcf : CryptoVerification.LibsignalSpqrV1.chainFrom
-          (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith F) none (some (b0VnPb pqr)) =
+      have hcf : CryptoVerification.LibsignalSpqrV1.chainFrom (spqrHkdfWith F) none (some (b0VnPb pqr)) =
           .ok (b2aChain0 F pqr) := rfl
       rw [hcf] at htop
-      dsimp only [CryptoVerification.LibsignalSpqrV1.SpqrApiResult.ofError, Bind.bind, Except.bind] at htop
-      cases hrec : (b2aChain0 F pqr).recvKey
-          (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith F) 0#64 pre.index with
+      dsimp only [ofError, Bind.bind, Except.bind] at htop
+      cases hrec : (b2aChain0 F pqr).recvKey (spqrHkdfWith F) 0#64 pre.index with
       | error ce =>
         rw [hrec] at htop
         cases ce <;> nomatch htop
@@ -210,19 +195,15 @@ private theorem b2a_recv_ok_rawKey
         exact BitVec.le_antisymm (BitVec.not_lt.mp hgt) (BitVec.not_lt.mp hlt)
       rw [heq] at htop
       dsimp only [↓reduceIte, Pure.pure, Except.pure, Bind.bind, Except.bind] at htop
-      cases hdeser : (Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac F K mac).msgDeserialize
-          pre.epoch pre.remaining with
+      cases hdeser : (spqrDepsWithMac F K mac).msgDeserialize pre.epoch pre.remaining with
       | error _ => rw [hdeser] at htop; nomatch htop
       | ok sckaMsg =>
         rw [hdeser] at htop; dsimp only at htop
-        have hfrom : (Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac F K mac).statesFromPb
-            (b0V1StatePb F pqr) =
-          .ok (.noHeaderReceived
+        have hfrom : (spqrDepsWithMac F K mac).statesFromPb (b0V1StatePb F pqr) = .ok (.noHeaderReceived
             { uc := { epoch := 1#64, auth := CryptoVerification.LibsignalSpqrV1.Authenticator.new F pqr 1#64 }
               receiving_hdr := { ptsNeeded := 48, pts := (List.replicate 16 (CryptoVerification.LibsignalSpqrV1.SortedSetPt.withCapacity 0)), isComplete := false } }) := rfl
         rw [hfrom] at htop; dsimp only at htop
-        cases hstRecv : (Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac F K mac).statesRecv
-            (.noHeaderReceived
+        cases hstRecv : (spqrDepsWithMac F K mac).statesRecv (.noHeaderReceived
               { uc := { epoch := 1#64, auth := CryptoVerification.LibsignalSpqrV1.Authenticator.new F pqr 1#64 }
                 receiving_hdr := { ptsNeeded := 48, pts := (List.replicate 16 (CryptoVerification.LibsignalSpqrV1.SortedSetPt.withCapacity 0)), isComplete := false } })
             sckaMsg with
@@ -243,15 +224,13 @@ private theorem b2a_recv_ok_rawKey
               have hne0' : pre.epoch.toNat ≠ 0 := fun h => hne0 (BitVec.eq_of_toNat_eq h)
               have hle' : pre.epoch.toNat ≤ 1 := BitVec.le_def.mp hle
               change pre.epoch.toNat ≤ 1 at hle'; change pre.epoch.toNat = 1; omega
-            have hcf : CryptoVerification.LibsignalSpqrV1.chainFrom
-                (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith F) none (some (b0VnPb pqr)) =
+            have hcf : CryptoVerification.LibsignalSpqrV1.chainFrom (spqrHkdfWith F) none (some (b0VnPb pqr)) =
                 .ok (b2aChain0 F pqr) := rfl
             rw [hcf, hep1] at htop
-            dsimp only [CryptoVerification.LibsignalSpqrV1.SpqrApiResult.ofError] at htop
+            dsimp only [ofError] at htop
             have hsub : (1#64 - 1#64 : BitVec 64) = 0#64 := rfl
             rw [hsub] at htop
-            cases hrec : (b2aChain0 F pqr).recvKey
-                (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith F) 0#64 pre.index with
+            cases hrec : (b2aChain0 F pqr).recvKey (spqrHkdfWith F) 0#64 pre.index with
             | error ce =>
               rw [hrec] at htop
               cases ce <;> nomatch htop
@@ -266,47 +245,41 @@ private theorem b2a_recv_ok_rawKey
 /-! ## Preamble Index and Salt Equivalence -/
 
 private theorem decodeVarintLoop_eq_refinement_spqrVarintAux (i : Nat) (out : BitVec 64) (bs : HwBytes) :
-    CryptoVerification.LibsignalSpqrV1.decodeVarintLoop i out bs =
-      DY.Libsignal.PQXDH.Refinement.spqrVarintAux i out bs := by
+    CryptoVerification.LibsignalSpqrV1.decodeVarintLoop i out bs = spqrVarintAux i out bs := by
   induction bs generalizing i out with
   | nil => rfl
   | cons b rest ih =>
-    simp only [CryptoVerification.LibsignalSpqrV1.decodeVarintLoop,
-      DY.Libsignal.PQXDH.Refinement.spqrVarintAux,
-      CryptoVerification.LibsignalSpqrV1.MAX_VARINT_BYTES_LEN,
-      DY.Libsignal.PQXDH.Refinement.spqrMaxVarintBytes]
+    simp only [CryptoVerification.LibsignalSpqrV1.decodeVarintLoop, spqrVarintAux,
+      CryptoVerification.LibsignalSpqrV1.MAX_VARINT_BYTES_LEN]
     split
     · rfl
     · by_cases h10 : i + 1 = 10 <;> simp [h10, ih]
 
-private theorem spqrIdx_of_msgPreamble_ok (p : PreKeyFields)
-    (pre : CryptoVerification.LibsignalSpqrV1.MsgPreamble)
-    (hpre : CryptoVerification.LibsignalSpqrV1.msgPreamble p.inner.pqRatchet = .ok pre) :
-    DY.Libsignal.Composed.Refinement.preKeySpqrIndex p = UInt32.ofNat pre.index.toNat := by
-  unfold DY.Libsignal.Composed.Refinement.preKeySpqrIndex
+private theorem spqrIdx_of_msgPreamble_ok (p : PreKeyFields) (pre : CryptoVerification.LibsignalSpqrV1.MsgPreamble)
+    (hpre : msgPreamble p.inner.pqRatchet = .ok pre) :
+    preKeySpqrIndex p = UInt32.ofNat pre.index.toNat := by
+  unfold preKeySpqrIndex
   revert hpre
   cases h : p.inner.pqRatchet with
   | nil =>
     intro hpre
-    simp [CryptoVerification.LibsignalSpqrV1.msgPreamble,
-      CryptoVerification.LibsignalSpqrV1.msg_preamble,
+    simp [msgPreamble, CryptoVerification.LibsignalSpqrV1.msg_preamble,
       DY.Libsignal.PQXDH.Refinement.msgPreamble?] at hpre ⊢
     cases hpre; rfl
   | cons version rest =>
-    simp only [CryptoVerification.LibsignalSpqrV1.msgPreamble,
-      CryptoVerification.LibsignalSpqrV1.msg_preamble,
+    simp only [msgPreamble, CryptoVerification.LibsignalSpqrV1.msg_preamble,
       CryptoVerification.LibsignalSpqrV1.decode_varint,
       DY.Libsignal.PQXDH.Refinement.msgPreamble?,
       DY.Libsignal.PQXDH.Refinement.spqrDecodeVarint,
       decodeVarintLoop_eq_refinement_spqrVarintAux]
-    cases DY.Libsignal.PQXDH.Refinement.spqrVarintAux 0 0#64 rest with
+    cases spqrVarintAux 0 0#64 rest with
     | none => intro hpre; cases hpre
     | some epRest =>
       rcases epRest with ⟨epoch, rest1⟩
       by_cases hEp : epoch = 0#64
       · simp [hEp, Bind.bind, Except.bind]
       · simp only [hEp, ↓reduceIte, Bind.bind, Except.bind]
-        cases DY.Libsignal.PQXDH.Refinement.spqrVarintAux 0 0#64 rest1 with
+        cases spqrVarintAux 0 0#64 rest1 with
         | none => intro hpre; cases hpre
         | some idxRest =>
           rcases idxRest with ⟨index64, rest2⟩
@@ -321,33 +294,30 @@ private theorem bitvec32_shiftRight_setWidth8_eq (idx : BitVec 32) (n : Nat) (hn
   apply BitVec.eq_of_toNat_eq
   simp [BitVec.toNat_ushiftRight, Nat.mod_eq_of_lt hn]
 
-private theorem spqrIdxBytes_ofNat_eq_spqrLeBytes4 (idx : BitVec 32) :
-    TR.spqrIdxBytes (UInt32.ofNat idx.toNat) =
-      Symbolic.Swarm.SHARED.SpqrBytes.spqrLeBytes4 idx := by
+private theorem spqrIdxBytes_ofNat_eq_spqrLeBytes4 (idx : BitVec 32) : TR.spqrIdxBytes (UInt32.ofNat idx.toNat) =
+      spqrLeBytes4 idx := by
   have hidx : UInt32.ofNat idx.toNat = ⟨idx⟩ := by
     ext; simp
   rw [hidx]
   change [idx.setWidth 8, (idx >>> 8#32).setWidth 8, (idx >>> 16#32).setWidth 8, (idx >>> 24#32).setWidth 8] =
     [idx.truncate 8, BitVec.ofNat 8 (idx.toNat >>> 8), BitVec.ofNat 8 (idx.toNat >>> 16), BitVec.ofNat 8 (idx.toNat >>> 24)]
-  rw [bitvec32_shiftRight_setWidth8_eq idx 8 (by decide),
-    bitvec32_shiftRight_setWidth8_eq idx 16 (by decide),
+  rw [bitvec32_shiftRight_setWidth8_eq idx 8 (by decide), bitvec32_shiftRight_setWidth8_eq idx 16 (by decide),
     bitvec32_shiftRight_setWidth8_eq idx 24 (by decide)]
 
 private theorem salt_bytes_eq_spqrKeyBytes
-    {rKey : Option HwBytes} {rawKey : HwBytes} {saltVal : CryptoGames.HKDF.Salt}
-    (hsalt : CryptoVerification.LibsignalSpqrV1.recvKeyToSalt? rKey = some saltVal)
+    {rKey : Option HwBytes} {rawKey : HwBytes} {saltVal : Salt} (hsalt : recvKeyToSalt? rKey = some saltVal)
     (hkey_cases : rKey = some rawKey ∨ (rawKey.isEmpty = true ∧ rKey = none)) :
     (saltVal.map List.Vector.toList).getD (List.replicate 32 0) = spqrKeyBytes rawKey := by
   rcases hkey_cases with hsome | ⟨hemp, hnone⟩
   · rw [hsome] at hsalt
-    unfold CryptoVerification.LibsignalSpqrV1.recvKeyToSalt? at hsalt
+    unfold recvKeyToSalt? at hsalt
     split at hsalt
     · rename_i hnil_some
       injection hnil_some with hnil
       subst hnil
       injection hsalt with hsalt; subst hsalt
       rfl
-    · dsimp only [CryptoVerification.LibsignalSpqrV1.messageKeyToSalt?] at hsalt
+    · dsimp only [messageKeyToSalt?] at hsalt
       split at hsalt
       · rename_i hlen32
         injection hsalt with hsalt; subst hsalt
@@ -359,19 +329,16 @@ private theorem salt_bytes_eq_spqrKeyBytes
     subst hnil
     rfl
 
-theorem spqr_hkdfExtract_eq_hmacWith_spqrSaltBytes_sem
-    (interpretation : ExternInterpretation)
+theorem spqr_hkdfExtract_eq_hmacWith_spqrSaltBytes_sem (interpretation : ExternInterpretation)
     (S : OpaqueSymbolSemantics) (hS_ck : S.chainKey = spqrChainKeyOf interpretation)
-    (p : PreKeyFields) (pqr newPqrState : HwBytes) (pqrKey : CryptoGames.HKDF.Salt) (seed : HwBytes)
-    (hpqr_len : pqr.length = 32)
+    (p : PreKeyFields) (pqr newPqrState : HwBytes) (pqrKey : Salt) (seed : HwBytes) (hpqr_len : pqr.length = 32)
     (hspqr : (spqrV1WithMac (sha256CompressFunction interpretation)
       (mlkemOf interpretation) (hmacFnOf interpretation)).recv
-      (spqrInitB (sha256CompressFunction interpretation)
-        (mlkemOf interpretation) (hmacFnOf interpretation) pqr [1#8])
+      (spqrInitB (sha256CompressFunction interpretation) (mlkemOf interpretation) (hmacFnOf interpretation) pqr [1#8])
       p.inner.pqRatchet = .ok (newPqrState, pqrKey)) :
     CryptoGames.HKDF.hkdfExtract (sha256CompressFunction interpretation) pqrKey seed =
       CryptoGames.HMAC.hmacWith (sha256CompressFunction interpretation)
-        (TR.spqrSaltBytes S pqr (DY.Libsignal.Composed.Refinement.preKeySpqrIndex p)) seed := by
+        (TR.spqrSaltBytes S pqr (preKeySpqrIndex p)) seed := by
   set F := sha256CompressFunction interpretation
   set K := mlkemOf interpretation
   set mac := hmacFnOf interpretation
@@ -379,34 +346,30 @@ theorem spqr_hkdfExtract_eq_hmacWith_spqrSaltBytes_sem
   clear hspqr
   unfold spqrV1WithMac CryptoVerification.LibsignalSpqrV1.toSpqrModel at hspqr'
   dsimp only at hspqr'
-  cases htop : CryptoVerification.LibsignalSpqrV1.recv
-      (Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac F K mac)
-      (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith F)
+  cases htop : CryptoVerification.LibsignalSpqrV1.recv (spqrDepsWithMac F K mac) (spqrHkdfWith F)
       (spqrInitB F K mac pqr [1#8]) p.inner.pqRatchet with
   | error e =>
     rw [htop] at hspqr'; cases e <;> nomatch hspqr'
   | ok r =>
     rw [htop] at hspqr'; dsimp only at hspqr'
-    cases hsalt : CryptoVerification.LibsignalSpqrV1.recvKeyToSalt? r.key with
+    cases hsalt : recvKeyToSalt? r.key with
     | none => rw [hsalt] at hspqr'; nomatch hspqr'
     | some saltVal =>
       rw [hsalt] at hspqr'; injection hspqr' with hpair
       have hsalt_eq : saltVal = pqrKey := (Prod.mk.inj hpair).2
       subst hsalt_eq
       clear hpair
-      cases hpre : CryptoVerification.LibsignalSpqrV1.msgPreamble p.inner.pqRatchet with
+      cases hpre : msgPreamble p.inner.pqRatchet with
       | error _ =>
         unfold CryptoVerification.LibsignalSpqrV1.recv at htop
-        simp [hpre, CryptoVerification.LibsignalSpqrV1.SpqrApiResult.ofError, Bind.bind, Except.bind] at htop
+        simp [hpre, ofError, Bind.bind, Except.bind] at htop
       | ok pre =>
         obtain ⟨c', rawKey, hrec, hkey_cases⟩ :=
           b2a_recv_ok_rawKey F K mac pqr p.inner.pqRatchet r pre hpqr_len hpre htop
         clear htop
-        have hck_eq : Symbolic.Swarm.SHARED.SpqrBytes.spqrChainKeyB F pqr [0#8]
-            (Symbolic.Swarm.SHARED.SpqrBytes.spqrLeBytes4 pre.index) = rawKey := by
+        have hck_eq : spqrChainKeyB F pqr [0#8] (spqrLeBytes4 pre.index) = rawKey := by
           rw [spqrChainKeyB_b2a_eq, hrec]
-        have hs_eq : TR.spqrSaltBytes S pqr (DY.Libsignal.Composed.Refinement.preKeySpqrIndex p) =
-            spqrKeyBytes rawKey := by
+        have hs_eq : TR.spqrSaltBytes S pqr (preKeySpqrIndex p) = spqrKeyBytes rawKey := by
           rw [spqrIdx_of_msgPreamble_ok p pre hpre]
           unfold TR.spqrSaltBytes
           by_cases hidx0 : UInt32.ofNat pre.index.toNat = 0
@@ -414,8 +377,7 @@ theorem spqr_hkdfExtract_eq_hmacWith_spqrSaltBytes_sem
             have hpre0 : pre.index = 0#32 := by
               have h0 : BitVec.ofNat 32 pre.index.toNat = 0#32 := congrArg UInt32.toBitVec hidx0
               simpa using h0
-            have hck0 : Symbolic.Swarm.SHARED.SpqrBytes.spqrChainKeyB F pqr [0#8]
-                (Symbolic.Swarm.SHARED.SpqrBytes.spqrLeBytes4 0#32) = [] := rfl
+            have hck0 : spqrChainKeyB F pqr [0#8] (spqrLeBytes4 0#32) = [] := rfl
             rw [hpre0, hck0] at hck_eq
             subst hck_eq; rfl
           · simp only [hidx0, ↓reduceIte, hS_ck, spqrChainKeyOf, spqrIdxBytes_ofNat_eq_spqrLeBytes4]
@@ -427,21 +389,20 @@ theorem spqr_hkdfExtract_eq_hmacWith_spqrSaltBytes_sem
 /-! ## Empty-Key Salt Lift -/
 
 theorem emptyAsNoneSalt_of_recvKeyToSalt?_some {key? : Option HwBytes}
-    {salt : CryptoGames.HKDF.Salt} :
-    CryptoVerification.LibsignalSpqrV1.recvKeyToSalt? key? = some salt →
+    {salt : Salt} :
+    recvKeyToSalt? key? = some salt →
     (match key? with
      | some k => if hk : k.length = 32 then some ⟨k, hk⟩ else none
      | none => none) = salt := by
   intro h
   rcases key? with _ | (_ | ⟨b, bs⟩)
-  · simp [CryptoVerification.LibsignalSpqrV1.recvKeyToSalt?,
-      CryptoVerification.LibsignalSpqrV1.messageKeyToSalt?] at h
+  · simp [recvKeyToSalt?, messageKeyToSalt?] at h
     simp [← h]
-  · simp [CryptoVerification.LibsignalSpqrV1.recvKeyToSalt?] at h
+  · simp [recvKeyToSalt?] at h
     simp [← h]
   · have hne : (some (b :: bs) = (some ([] : HwBytes))) = False := by simp
-    unfold CryptoVerification.LibsignalSpqrV1.recvKeyToSalt? at h
-    simp only [hne, ↓reduceIte, CryptoVerification.LibsignalSpqrV1.messageKeyToSalt?] at h
+    unfold recvKeyToSalt? at h
+    simp only [hne, ↓reduceIte, messageKeyToSalt?] at h
     by_cases hlen : (b :: bs).length = 32
     · simp only [hlen, ↓reduceDIte, Option.some.injEq] at h ⊢
       exact h
@@ -449,10 +410,9 @@ theorem emptyAsNoneSalt_of_recvKeyToSalt?_some {key? : Option HwBytes}
       nomatch h
 
 theorem spqrV1WithMacEmptyAsNone_recv_of_spqrV1WithMac_recv_ok
-    {F : ShaCompress} {K : CryptoVerification.LibsignalSpqrV1.MlKem} {mac : HmacFn}
+    {F : ShaCompress} {K : MlKem} {mac : HmacFn}
     {S' : CryptoGames.LibsignalSession.Spqr HwBytes HwBytes}
-    {s m st' : HwBytes} {salt : CryptoGames.HKDF.Salt}
-    (h : (spqrV1WithMac F K mac).recv s m = .ok (st', salt))
+    {s m st' : HwBytes} {salt : Salt} (h : (spqrV1WithMac F K mac).recv s m = .ok (st', salt))
     (hrecv : S'.recv = (fun s m =>
       match (spqrV1RecvWithMac F K mac).recv s m with
       | .ok (st', key?) =>
@@ -465,14 +425,12 @@ theorem spqrV1WithMacEmptyAsNone_recv_of_spqrV1WithMac_recv_ok
   rw [hrecv]
   unfold spqrV1RecvWithMac CryptoVerification.LibsignalSpqrV1.toSpqrRecvModel
   dsimp only at h ⊢
-  cases htop : CryptoVerification.LibsignalSpqrV1.recv
-      (Symbolic.Swarm.SHARED.HookAuth.spqrDepsWithMac F K mac)
-      (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith F) s m with
+  cases htop : CryptoVerification.LibsignalSpqrV1.recv (spqrDepsWithMac F K mac) (spqrHkdfWith F) s m with
   | error e =>
     rw [htop] at h; cases e <;> nomatch h
   | ok r =>
     rw [htop] at h; dsimp only at h ⊢
-    cases hsalt : CryptoVerification.LibsignalSpqrV1.recvKeyToSalt? r.key with
+    cases hsalt : recvKeyToSalt? r.key with
     | none => rw [hsalt] at h; nomatch h
     | some saltVal =>
       rw [hsalt] at h

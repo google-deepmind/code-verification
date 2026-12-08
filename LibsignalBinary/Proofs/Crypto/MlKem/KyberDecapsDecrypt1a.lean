@@ -46,10 +46,10 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsDecrypt1a
 
 open Arm64 (leBytes64 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac MachineRegs Reaches SepProp ptsTo ptsToUninit regsOwn
 )
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
 open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonSpec (keccakSlicePairBytes)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base (
   kyberDecapsNeonAtom kyberDecapsNeonAtom_bytes_len
@@ -233,11 +233,11 @@ theorem step_dec_hashB0 {onExit : ProcessOutcome → Prop}
         uninitSlots spF 0 8 4 ∗
         uninitSlots spF 0xa00 1 7 ∗ R) post := by
   subst hsp
-  simp only [uninitSlots, Nat.reduceAdd, BitVec.add_zero, Carbon.sepConj_emp]
+  simp only [uninitSlots, Nat.reduceAdd, BitVec.add_zero, AtomSep.sepConj_emp]
   sym_kyber_seg segDecHashB0 segDecHashB0_len segDecHashB0_norel segDecHashB0_al to 0x008c
   apply bind_regs; intro rb1 hrb1
   refine reaches_demote_ptsTo (addr := rb.sp + 0x850#64) (bs := leBytes64 hPkPtr) (n := 8)
-    (Carbon.Pure.leBytes64_length hPkPtr) (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (AtomSep.Pure.leBytes64_length hPkPtr) (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   have hm_u32 :
       (ptsTo rb.sp .full (msgByteWord32 m 1 ++ msgByteWord32 m 0) ∗
        ptsTo (rb.sp + 0x08#64) .full (msgByteWord32 m 3 ++ msgByteWord32 m 2) ∗
@@ -321,7 +321,7 @@ theorem step_dec_hashB1 {onExit : ProcessOutcome → Prop}
         uninitSlots spF 0x20 8 4 ∗
         uninitSlots spF 0xa07 1 9 ∗ R) post := by
   subst hsp
-  simp only [uninitSlots, Nat.reduceAdd, Carbon.sepConj_emp]
+  simp only [uninitSlots, Nat.reduceAdd, AtomSep.sepConj_emp]
   sym_kyber_seg segDecHashB1 segDecHashB1_len segDecHashB1_norel segDecHashB1_al to 0x005c
   apply bind_regs; intro rb1 hrb1
   have hm_u32 :
@@ -414,7 +414,7 @@ theorem step_dec_hashB2 {onExit : ProcessOutcome → Prop}
         uninitSlots spF 0x40 8 5 ∗
         uninitSlots spF 0xa10 1 9 ∗ R) post := by
   subst hsp
-  simp only [uninitSlots, Nat.reduceAdd, Carbon.sepConj_emp]
+  simp only [uninitSlots, Nat.reduceAdd, AtomSep.sepConj_emp]
   sym_kyber_seg segDecHashB2 segDecHashB2_len segDecHashB2_norel segDecHashB2_al to 0x005c
   apply bind_regs; intro rb1 hrb1
   have hm_u32 :
@@ -524,7 +524,7 @@ theorem step_dec_hashB3 {onExit : ProcessOutcome → Prop}
     rw [uninit_split_at rb.sp 0x68 4 20, uninit_split_at rb.sp 0x6c 8 12,
         uninit_split_at rb.sp 0x74 8 4]
   sep_rw [hsplit24]
-  simp only [uninitSlots, Nat.reduceAdd, Carbon.sepConj_emp]
+  simp only [uninitSlots, Nat.reduceAdd, AtomSep.sepConj_emp]
   sym_kyber_seg segDecHashB3 segDecHashB3_len segDecHashB3_norel segDecHashB3_al to 0x006c
   apply bind_regs; intro rb1 hrb1
   demote_ptsTo (rb.sp + 0x6f50#64) 32 hm
@@ -548,8 +548,8 @@ theorem step_dec_hashB3 {onExit : ProcessOutcome → Prop}
       (bs1 := leBytes128 (word128OfBytesLE hPk 0))
       (bs2 := leBytes128 (word128OfBytesLE hPk 16)) (by simp)
     have hp := leBytes128_pair_32 hhPk
-    rw [Carbon.readSlice_zero_full hhPk] at hp
-    simp only [Carbon.Pure.leBytes128_length, Nat.reduceAdd, hp] at h
+    rw [AtomSep.readSlice_zero_full hhPk] at hp
+    simp only [AtomSep.Pure.leBytes128_length, Nat.reduceAdd, hp] at h
     exact h
   have hm_u32 :
       (ptsTo (rb.sp + 0x68#64) .full (msgByteWord32 m 29) ∗

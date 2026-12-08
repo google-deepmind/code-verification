@@ -31,14 +31,14 @@ namespace LibsignalBinary.Proofs.Runtime.Utf8Step
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Entails Dfrac MachineRegs AbiSpec AbiCallOk
   CodeAtomLoaded RODataAtomLoaded ptsTo ptsToUninit ptsToU8 ptsToU64
   ptsTo_append pers_dup sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
   sepExists_intro pure_sepConj_elim_left pure_sepConj_intro_left
   conditionHolds_EQ_subPState conditionHolds_NE_subPState
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open GeneratedLean.VDec.FromUtf8Decomp (
   fromUtf8Hints fromUtf8IR fromUtf8MachCFG fromUtf8_all64 fromUtf8_decompiled fromUtf8PureFuel
   fromUtf8PureFuel_eq_some fromUtf8PureFuelBlk0_succ fromUtf8PureFuelBlk1_succ fromUtf8PureFuelBlk2_succ
@@ -98,11 +98,11 @@ private theorem truncate8_truncate32_ofNat (k : Nat) :
   simp only [BitVec.truncate_eq_setWidth, BitVec.toNat_setWidth, BitVec.toNat_ofNat]; omega
 
 private theorem truncate32_zext64 (v : BitVec 32) : (v.zeroExtend 64).truncate 32 = v :=
-  Carbon.truncate32_zeroExtend64 v
+  AtomSep.truncate32_zeroExtend64 v
 
 private theorem zext32_zext64_truncate32 (b : BitVec 8) :
     ((b.zeroExtend 32).zeroExtend 64).truncate 32 = b.zeroExtend 32 :=
-  Carbon.truncate32_zeroExtend64 (b.zeroExtend 32)
+  AtomSep.truncate32_zeroExtend64 (b.zeroExtend 32)
 
 private theorem bv8_zext32_zext64 (b : BitVec 8) : (b.zeroExtend 32).zeroExtend 64 = b.zeroExtend 64 := by
   apply BitVec.eq_of_toNat_eq; have := b.isLt; simp only [BitVec.zeroExtend_eq_setWidth, BitVec.toNat_setWidth]; omega
@@ -212,19 +212,19 @@ private theorem rwBytes_err_split (sretPtr : BitVec 64) (idx : Nat) (b16 b17 : B
       ptsToU8 (sretPtr + 16#64) .full b16 ∗ ptsToU8 (sretPtr + 17#64) .full b17 ∗
       ptsToUninit (sretPtr + 18#64) 6 := by
   dsimp only [rwRegionsOwn]
-  refine Entails.trans (Carbon.sepConj_elim_left _ _) ?_
+  refine Entails.trans (AtomSep.sepConj_elim_left _ _) ?_
   rw [rwBytesOwn_append (by simp)]
   refine Entails.trans (sepConj_mono (rwBytesOwn_to_ptsTo sretPtr _) (rwBytesOwn_to_ptsToUninit_exact _ 6)) ?_
   have h18 : ((leBytes64 1#64 ++ leBytes64 (BitVec.ofNat 64 idx) ++ [b16, b17]).map some).length = 18 := by simp
   rw [h18, List.append_assoc, ptsTo_append (by simp), ptsTo_append (by simp),
       show (leBytes64 1#64).length = 8 from by simp,
       show (leBytes64 (BitVec.ofNat 64 idx)).length = 8 from by simp,
-      Carbon.atomAddr_add_off_add sretPtr 8 8]
+      AtomSep.atomAddr_add_off_add sretPtr 8 8]
   have h2 : ptsTo (sretPtr + 16#64) .full [b16, b17] ⊢
       ptsToU8 (sretPtr + 16#64) .full b16 ∗ ptsToU8 (sretPtr + 17#64) .full b17 := by
     rw [show ([b16, b17] : List (BitVec 8)) = [b16] ++ [b17] from rfl,
         ptsTo_append (by simp), show ([b16] : List (BitVec 8)).length = 1 from rfl,
-        Carbon.atomAddr_add_off_add sretPtr 16 1]
+        AtomSep.atomAddr_add_off_add sretPtr 16 1]
     exact Entails.rfl
   refine Entails.trans (sepConj_mono_left _ (sepConj_mono_right _ (sepConj_mono_right _ h2))) ?_
   dsimp only [ptsToU64]; sep_cancel
@@ -237,10 +237,10 @@ private theorem rwOut_to_resultOwn (sretPtr slicePtr : BitVec 64) (bs : List (Bi
   | none =>
       dsimp only [rwRegionsOwn, RWRegion.init, FromUtf8ResultOwn]
       refine Entails.trans (sepConj_mono_left _ (rwBytesOwn_to_ptsTo sretPtr _)) ?_
-      refine Entails.trans (Carbon.sepConj_elim_left _ _) ?_
+      refine Entails.trans (AtomSep.sepConj_elim_left _ _) ?_
       rw [List.append_assoc, ptsTo_append (by simp), ptsTo_append (by simp),
           show (leBytes64 0#64).length = 8 from by simp, show (leBytes64 slicePtr).length = 8 from by simp,
-          Carbon.atomAddr_add_off_add sretPtr 8 8]
+          AtomSep.atomAddr_add_off_add sretPtr 8 8]
       dsimp only [ptsToU64]; exact Entails.rfl
   | some err =>
       rcases err with ⟨idx, _ | k⟩
@@ -868,7 +868,7 @@ private theorem blk4_and_blk3_loop {symAddr : SymId → BitVec 64} {ro : List Re
           rw [hval, List.drop_eq_getElem_cons hlt, utf8ValidateAux_step_ascii (byte_lt80_of_getLsbD7_false hb)]
         obtain ⟨fuel, rfl⟩ := Nat.exists_eq_add_of_le' (by omega : 1 ≤ fuel)
         rw [fromUtf8PureFuelBlk5_succ]
-        cases Arm64.ConditionHolds .EQ (Carbon.logicalPState
+        cases Arm64.ConditionHolds .EQ (AtomSep.logicalPState
             (((fromUtf8X11 slicePtr).truncate 32 - (BitVec.ofNat 64 idx).truncate 32).zeroExtend 64 &&& 7#64))
         · simp only [Bool.false_eq_true, ↓reduceIte]
           obtain ⟨fuel, rfl⟩ := Nat.exists_eq_add_of_le' (by omega : 1 ≤ fuel)
@@ -895,7 +895,7 @@ private theorem fromUtf8PureFuel_correct {symAddr : SymId → BitVec 64} {ro : L
     fromUtf8PureFuel symAddr ro (16 * bs.length + 32) sretPtr slicePtr (BitVec.ofNat 64 bs.length)
       [RWRegion.uninit sretPtr 24] = some (fromUtf8ExpectedRW sretPtr slicePtr bs) := by
   dsimp only [fromUtf8PureFuel]; rw [fromUtf8PureFuelBlk0_succ]
-  rw [show (if Arm64.ConditionHolds .CC (Carbon.subPState (BitVec.ofNat 64 bs.length) 0xf#64) then 0#64
+  rw [show (if Arm64.ConditionHolds .CC (AtomSep.subPState (BitVec.ofNat 64 bs.length) 0xf#64) then 0#64
         else BitVec.ofNat 64 bs.length - 0xf#64) = fromUtf8X10 bs.length from by
       rw [conditionHolds_CC_subPState_toNat]; rfl]
   by_cases hlen0 : bs.length = 0
@@ -931,7 +931,7 @@ private theorem ptsTo_overlap_agree {p1 p2 : BitVec 64} {dq1 dq2 : Dfrac} {bs1 b
         p1 + BitVec.ofNat 64 i = p2 + BitVec.ofNat 64 j → bs1[i]'hi = bs2[j]'hj⌝ := by
   by_cases h : ∀ (i j : Nat) (hi : i < bs1.length) (hj : j < bs2.length),
       p1 + BitVec.ofNat 64 i = p2 + BitVec.ofNat 64 j → bs1[i]'hi = bs2[j]'hj
-  · exact Carbon.pure_intro h
+  · exact AtomSep.pure_intro h
   · rcases Classical.not_forall.mp h with ⟨i, h⟩; rcases Classical.not_forall.mp h with ⟨j, h⟩
     rcases Classical.not_forall.mp h with ⟨hi, h⟩; rcases Classical.not_forall.mp h with ⟨hj, h⟩
     rcases Classical.not_imp.mp h with ⟨heq, hne⟩
@@ -942,7 +942,7 @@ private theorem ptsTo_overlap_agree {p1 p2 : BitVec 64} {dq1 dq2 : Dfrac} {bs1 b
         ((ptsTo p1 dq1 (bs1.take i) ∗ ptsTo (p2 + BitVec.ofNat 64 j + 1#64) dq1 (bs1.drop (i + 1))) ∗
          (ptsTo p2 dq2 (bs2.take j) ∗ ptsTo (p2 + BitVec.ofNat 64 j + 1#64) dq2 (bs2.drop (j + 1)))))
       (by sep_cancel) ?_
-    refine Entails.trans (sepConj_mono_left _ (Carbon.ptsTo_agree (by rfl))) ?_
+    refine Entails.trans (sepConj_mono_left _ (AtomSep.ptsTo_agree (by rfl))) ?_
     exact pure_sepConj_elim_left fun hlist => (hne (List.cons.inj hlist).1).elim
 
 theorem from_utf8_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -986,7 +986,7 @@ theorem from_utf8_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
             decide_false, Bool.false_eq_true, ↓reduceIte]
           dsimp only [readMemRegions]; rw [bv_sub_add_cancel_right, bv64_ofNat_toNat_lt (by omega)]
           simp only [MemWidth.bytes, show idx + 1 ≤ bs.length by omega, decide_true, ↓reduceIte]
-          dsimp only [Carbon.Pure.readSlice]; rw [List.drop_eq_getElem_cons hlt]; rfl
+          dsimp only [AtomSep.Pure.readSlice]; rw [List.drop_eq_getElem_cons hlt]; rfl
         · intro idx h16
           dsimp only [readStateMem16, readRWRegions16, RWRegion.uninit, roOf, sepRegionsToMem, List.map]
           simp only [List.length_replicate, hno1 idx 16 (by omega) h16, decide_false, Bool.false_eq_true, ↓reduceIte]
@@ -1008,13 +1008,13 @@ theorem from_utf8_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
               rw [show BitVec.ofNat 64 off = tblAddr + BitVec.ofNat 64 b.toNat - slicePtr from
                 BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (BitVec.isLt _)]),
                 BitVec.add_comm, BitVec.sub_add_cancel]
-            dsimp only [Carbon.Pure.readSlice]; rw [List.drop_eq_getElem_cons hoff_lt]
+            dsimp only [AtomSep.Pure.readSlice]; rw [List.drop_eq_getElem_cons hoff_lt]
             change some [bs[off]'hoff_lt] = some [utf8WidthByte b]
             rw [hagree off b.toNat hoff_lt (by rw [utf8_table_length]; exact hb) heq_addr, utf8_table_byte]
           · simp only [MemWidth.bytes, hhit, decide_false, Bool.false_eq_true, ↓reduceIte]
             rw [bv_sub_add_cancel_right, bv64_ofNat_toNat_lt (by omega)]
             simp only [show b.toNat + 1 ≤ tblAtom.bytes.length by rw [utf8_table_length]; omega, decide_true, ↓reduceIte]
-            dsimp only [Carbon.Pure.readSlice]
+            dsimp only [AtomSep.Pure.readSlice]
             rw [List.drop_eq_getElem_cons (by rw [utf8_table_length]; exact hb)]
             change some [tblAtom.bytes[b.toNat]'(by rw [utf8_table_length]; exact hb)] = some [utf8WidthByte b]
             rw [utf8_table_byte]
@@ -1027,7 +1027,7 @@ theorem from_utf8_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   refine abiCallOk_of_stateVoid_spec_conseq_ctx (onExit := onExit) (Nat.le_refl 0) ?_ ?_ hsound
   · intro rb; dsimp only [fromUtf8Spec, rwIn, roOf, rwRegionsOwn, regionsOwn, RWRegion.uninit]
     have htbl_pts : ctx ⊢ ptsTo tblAddr .discarded tblAtom.bytes := by
-      have h := Carbon.ObjLink.roDataAtomLoaded_extract_slice
+      have h := AtomSep.ObjLink.roDataAtomLoaded_extract_slice
         (atom := lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_208Atom) (pl := pl) (off := 0) (len := 256)
         (by decide) rfl (by rw [utf8_table_length]; rfl)
       rw [BitVec.add_zero, List.drop_zero,
@@ -1045,27 +1045,28 @@ theorem from_utf8_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         sretPtr ≠ 0#64 ∧ sretPtr.toNat % 8 = 0 ∧ sretPtr.toNat + 24 ≤ 2 ^ 64⌝ ∗
         (ptsToUninit sretPtr 24 ∗ ptsTo slicePtr dq bs ∗ ptsTo tblAddr .discarded tblAtom.bytes) ∗ ctx)
         (by sep_cancel) ?_
-      exact sepConj_mono_right _ (Entails.trans (Carbon.sepConj_elim_left _ _)
+      exact sepConj_mono_right _ (Entails.trans (AtomSep.sepConj_elim_left _ _)
         (sepConj_mono_left _ (ptsToUninit_to_rwBytesOwn sretPtr 24)))
     · refine pure_sepConj_elim_left fun ⟨hx0, hx1, hx8, hsnz, hsbd, _, _, _⟩ => ?_
       have hno1_ent : (rwBytesOwn sretPtr (List.replicate 24 none) ∗ ptsTo slicePtr dq bs) ⊢
           ⌜∀ off w, 0 < w → off + w ≤ bs.length →
             ¬ ((slicePtr + BitVec.ofNat 64 off - sretPtr).toNat + w ≤ 24)⌝ ∗
           (rwBytesOwn sretPtr (List.replicate 24 none) ∗ ptsTo slicePtr dq bs) :=
-        Carbon.assert_pure_left (by simpa [List.length_replicate] using
-          rwBytesOwn_ptsTo_noOverlap sretPtr (List.replicate 24 none) slicePtr dq bs)
+        AtomSep.assert_pure_left (by
+          simpa [List.length_replicate] using
+            rwBytesOwn_ptsTo_noOverlap sretPtr (List.replicate 24 none) slicePtr dq bs)
       have hno2_ent : (rwBytesOwn sretPtr (List.replicate 24 none) ∗ ptsTo tblAddr .discarded tblAtom.bytes) ⊢
           ⌜∀ off w, 0 < w → off + w ≤ 256 →
             ¬ ((tblAddr + BitVec.ofNat 64 off - sretPtr).toNat + w ≤ 24)⌝ ∗
           (rwBytesOwn sretPtr (List.replicate 24 none) ∗ ptsTo tblAddr .discarded tblAtom.bytes) :=
-        Carbon.assert_pure_left (by
+        AtomSep.assert_pure_left (by
           have h := rwBytesOwn_ptsTo_noOverlap sretPtr (List.replicate 24 none) tblAddr .discarded tblAtom.bytes
           rw [List.length_replicate, utf8_table_length] at h; exact h)
       have hagr_ent : (ptsTo slicePtr dq bs ∗ ptsTo tblAddr .discarded tblAtom.bytes) ⊢
           ⌜∀ (i j : Nat) (hi : i < bs.length) (hj : j < tblAtom.bytes.length),
             slicePtr + BitVec.ofNat 64 i = tblAddr + BitVec.ofNat 64 j → bs[i]'hi = tblAtom.bytes[j]'hj⌝ ∗
           (ptsTo slicePtr dq bs ∗ ptsTo tblAddr .discarded tblAtom.bytes) :=
-        Carbon.assert_pure_left (ptsTo_overlap_agree hsbd (by rw [utf8_table_length]; exact hpl.utf8_table_bound))
+        AtomSep.assert_pure_left (ptsTo_overlap_agree hsbd (by rw [utf8_table_length]; exact hpl.utf8_table_bound))
       refine Entails.trans (Q := (rwBytesOwn sretPtr (List.replicate 24 none) ∗ ptsTo slicePtr dq bs) ∗
           ptsTo tblAddr .discarded tblAtom.bytes) (by sep_cancel) ?_
       refine Entails.trans (sepConj_mono_left _ hno1_ent) ?_; rw [sepConj_assoc]
@@ -1081,6 +1082,6 @@ theorem from_utf8_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       exact pure_sepConj_intro_left ⟨hx0, hx1, hx8, hsnz, hsbd, hno1, hno2, hagr⟩ (by sep_cancel)
   · intro _ _; dsimp only [fromUtf8Spec, rwOut, roOf, regionsOwn]
     exact Entails.trans (sepConj_mono (rwOut_to_resultOwn sretPtr slicePtr bs)
-      (sepConj_mono_right _ (Carbon.sepConj_elim_right _ _))) (by sep_cancel)
+      (sepConj_mono_right _ (AtomSep.sepConj_elim_right _ _))) (by sep_cancel)
 
 end LibsignalBinary.Proofs.Runtime.Utf8Step

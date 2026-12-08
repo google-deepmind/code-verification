@@ -57,8 +57,7 @@ abbrev Plain (ℓ : ℕ) := List.Vector (BitVec 8) ℓ
 /-! ## AES-256-CBC decryption with strict PKCS#7 unpadding -/
 
 /-- Unpacks a 128-bit block into 16 little-endian bytes; inverse of `bytesToBlock`. -/
-@[expose] def blockToBytesLE (b : Block) : List (BitVec 8) :=
-  List.ofFn fun j : Fin 16 => b.extractLsb' (8 * j.val) 8
+@[expose] def blockToBytesLE (b : Block) : List (BitVec 8) := List.ofFn fun j : Fin 16 => b.extractLsb' (8 * j.val) 8
 
 /-- Splits `bs` into 16-byte blocks, dropping any trailing partial chunk. -/
 @[expose] def chunks16 (bs : List (BitVec 8)) : List Block :=
@@ -96,8 +95,7 @@ private theorem shiftLeft8_or_setWidth_zero (W : ℕ) (x : BitVec 8) :
 private theorem shiftLeft8_or_setWidth_step {W w : ℕ} (x : BitVec w) (y : BitVec 8) :
     ((x.setWidth W) <<< 8) ||| y.setWidth W = (x ++ y).setWidth W := by
   ext i hi
-  simp only [BitVec.getElem_or, BitVec.getElem_shiftLeft, BitVec.getElem_setWidth,
-    BitVec.getLsbD_append]
+  simp only [BitVec.getElem_or, BitVec.getElem_shiftLeft, BitVec.getElem_setWidth, BitVec.getLsbD_append]
   by_cases h8 : i < 8
   · simp [h8]
   · simp [h8, BitVec.getLsbD_of_ge y i (by omega)]
@@ -111,8 +109,7 @@ private theorem extractLsb'_append_eq {W : ℕ} (b : BitVec W) (s₂ s₁ n₂ n
   · rfl
   · congr 1; omega
 
-private theorem extractLsb'_zero_append8 {w : ℕ} (x : BitVec w) (y : BitVec 8) :
-    (x ++ y).extractLsb' 0 8 = y := by
+private theorem extractLsb'_zero_append8 {w : ℕ} (x : BitVec w) (y : BitVec 8) : (x ++ y).extractLsb' 0 8 = y := by
   ext i hi
   simp [BitVec.getLsbD_append, hi]
 
@@ -123,19 +120,16 @@ private theorem extractLsb'_succ8_append8 {w : ℕ} (x : BitVec w) (y : BitVec 8
   have hsub : s + 8 + i - 8 = s + i := by omega
   simp [BitVec.getLsbD_append, hnotlt, hsub]
 
-private theorem extractLsb'_zero_self8 (y : BitVec 8) :
-    y.extractLsb' 0 8 = y := by
+private theorem extractLsb'_zero_self8 (y : BitVec 8) : y.extractLsb' 0 8 = y := by
   ext i hi
   simp
 
-private theorem extractLsb'_zero_self {w : ℕ} (x : BitVec w) :
-    x.extractLsb' 0 w = x := by
+private theorem extractLsb'_zero_self {w : ℕ} (x : BitVec w) : x.extractLsb' 0 w = x := by
   ext i hi
   simp
 
 theorem bytesToBlock_blockToBytesLE (b : Block) : bytesToBlock (blockToBytesLE b) = b := by
-  change bytesToBlock
-      [b.extractLsb' 0 8, b.extractLsb' 8 8, b.extractLsb' 16 8, b.extractLsb' 24 8,
+  change bytesToBlock [b.extractLsb' 0 8, b.extractLsb' 8 8, b.extractLsb' 16 8, b.extractLsb' 24 8,
        b.extractLsb' 32 8, b.extractLsb' 40 8, b.extractLsb' 48 8, b.extractLsb' 56 8,
        b.extractLsb' 64 8, b.extractLsb' 72 8, b.extractLsb' 80 8, b.extractLsb' 88 8,
        b.extractLsb' 96 8, b.extractLsb' 104 8, b.extractLsb' 112 8, b.extractLsb' 120 8] = b
@@ -153,16 +147,14 @@ theorem bytesToBlock_blockToBytesLE (b : Block) : bytesToBlock (blockToBytesLE b
       extractLsb'_append_eq b 8 0 _ 8 rfl]
   exact extractLsb'_zero_self b
 
-private theorem blockToBytesLE_eq_list (b : Block) :
-    blockToBytesLE b =
+private theorem blockToBytesLE_eq_list (b : Block) : blockToBytesLE b =
       [b.extractLsb' 0 8, b.extractLsb' 8 8, b.extractLsb' 16 8, b.extractLsb' 24 8,
        b.extractLsb' 32 8, b.extractLsb' 40 8, b.extractLsb' 48 8, b.extractLsb' 56 8,
        b.extractLsb' 64 8, b.extractLsb' 72 8, b.extractLsb' 80 8, b.extractLsb' 88 8,
        b.extractLsb' 96 8, b.extractLsb' 104 8, b.extractLsb' 112 8, b.extractLsb' 120 8] :=
   rfl
 
-theorem bytesToBlock_16_eq
-    (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 : BitVec 8) :
+theorem bytesToBlock_16_eq (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 : BitVec 8) :
     bytesToBlock [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15] =
       b15 ++ b14 ++ b13 ++ b12 ++ b11 ++ b10 ++ b9 ++ b8 ++
       b7 ++ b6 ++ b5 ++ b4 ++ b3 ++ b2 ++ b1 ++ b0 := by
@@ -200,8 +192,7 @@ private theorem drop_take_flatMap_blockToBytesLE (cs : List Block) (i : ℕ) (hi
       simp [List.flatMap_cons, length_blockToBytesLE]
     | succ i =>
       simp only [List.flatMap_cons, List.getElem_cons_succ]
-      rw [List.drop_append, List.drop_eq_nil_of_le (by rw [length_blockToBytesLE]; omega),
-        List.nil_append]
+      rw [List.drop_append, List.drop_eq_nil_of_le (by rw [length_blockToBytesLE]; omega), List.nil_append]
       have hsub : 16 * (i + 1) - (blockToBytesLE c).length = 16 * i := by
         rw [length_blockToBytesLE]; omega
       rw [hsub]
@@ -216,8 +207,7 @@ theorem chunks16_flatMap (cs : List Block) : chunks16 (cs.flatMap blockToBytesLE
     rw [drop_take_flatMap_blockToBytesLE cs i h2, bytesToBlock_blockToBytesLE]
 
 private theorem flatMap_ofFn_chunks16 (k : ℕ) (bs : List (BitVec 8)) (h : bs.length = 16 * k) :
-    (List.ofFn fun i : Fin k => bytesToBlock ((bs.drop (16 * i.val)).take 16)).flatMap
-      blockToBytesLE = bs := by
+    (List.ofFn fun i : Fin k => bytesToBlock ((bs.drop (16 * i.val)).take 16)).flatMap blockToBytesLE = bs := by
   induction k generalizing bs with
   | zero =>
     have h0 : bs.length = 0 := by omega
@@ -238,11 +228,9 @@ private theorem flatMap_ofFn_chunks16 (k : ℕ) (bs : List (BitVec 8)) (h : bs.l
       rw [this]
     rw [hrest, ih (bs.drop 16) (by simp [h]; omega), List.take_append_drop]
 
-theorem flatMap_pkcs7Blocks {ℓ : ℕ} (m : Plain ℓ) :
-    (pkcs7Blocks m).toList.flatMap blockToBytesLE = pkcs7Bytes m := by
+theorem flatMap_pkcs7Blocks {ℓ : ℕ} (m : Plain ℓ) : (pkcs7Blocks m).toList.flatMap blockToBytesLE = pkcs7Bytes m := by
   have hlen : (pkcs7Bytes m).length = 16 * nBlocks ℓ := by
-    simp only [pkcs7Bytes, List.length_append, List.Vector.toList_length, List.length_replicate,
-      padLen, nBlocks]
+    simp only [pkcs7Bytes, List.length_append, List.Vector.toList_length, List.length_replicate, padLen, nBlocks]
     omega
   unfold pkcs7Blocks
   rw [List.Vector.toList_ofFn]
@@ -270,8 +258,7 @@ private theorem getLast?_append_replicate_pos {α : Type} (xs : List α) (k : �
   have hk' : k = (k - 1) + 1 := by omega
   rw [hk', List.replicate_succ', ← List.append_assoc, List.getLast?_concat]
 
-private theorem all_beq_replicate (k : ℕ) (x : BitVec 8) :
-    (List.replicate k x).all (· == x) = true := by
+private theorem all_beq_replicate (k : ℕ) (x : BitVec 8) : (List.replicate k x).all (· == x) = true := by
   induction k with
   | zero => rfl
   | succ k ih => simp [List.replicate_succ, ih]
@@ -286,11 +273,9 @@ theorem pkcs7Unpad_pkcs7Bytes {ℓ : ℕ} (m : Plain ℓ) : pkcs7Unpad (pkcs7Byt
     rw [BitVec.toNat_ofNat]
     omega
   have hmlen : m.toList.length = ℓ := m.toList_length
-  have hlen : (m.toList ++ List.replicate (padLen ℓ) (BitVec.ofNat 8 (padLen ℓ))).length =
-      ℓ + padLen ℓ := by
+  have hlen : (m.toList ++ List.replicate (padLen ℓ) (BitVec.ofNat 8 (padLen ℓ))).length = ℓ + padLen ℓ := by
     simp [hmlen]
-  have hcond : ¬ ((BitVec.ofNat 8 (padLen ℓ)).toNat = 0 ∨
-      16 < (BitVec.ofNat 8 (padLen ℓ)).toNat ∨
+  have hcond : ¬ ((BitVec.ofNat 8 (padLen ℓ)).toNat = 0 ∨ 16 < (BitVec.ofNat 8 (padLen ℓ)).toNat ∨
       (m.toList ++ List.replicate (padLen ℓ) (BitVec.ofNat 8 (padLen ℓ))).length <
         (BitVec.ofNat 8 (padLen ℓ)).toNat) := by
     rw [htoNat, hlen]
@@ -307,10 +292,8 @@ theorem pkcs7Unpad_pkcs7Bytes {ℓ : ℕ} (m : Plain ℓ) : pkcs7Unpad (pkcs7Byt
 encryption of `m` under `(k, iv)`. -/
 theorem cbcDecRaw_correct {E D : AesKey → Block → Block} (hD : ∀ k x, D k (E k x) = x)
     (k : AesKey) (iv : Block) {ℓ : ℕ} (m : Plain ℓ) :
-    cbcDecRaw D k iv ((cbcEncrypt (E k) iv (pkcs7Blocks m)).toList.flatMap blockToBytesLE) =
-      some m.toList := by
-  have hlen : ((cbcEncrypt (E k) iv (pkcs7Blocks m)).toList.flatMap blockToBytesLE).length =
-      16 * nBlocks ℓ := by
+    cbcDecRaw D k iv ((cbcEncrypt (E k) iv (pkcs7Blocks m)).toList.flatMap blockToBytesLE) = some m.toList := by
+  have hlen : ((cbcEncrypt (E k) iv (pkcs7Blocks m)).toList.flatMap blockToBytesLE).length = 16 * nBlocks ℓ := by
     rw [length_flatMap_blockToBytesLE, List.Vector.toList_length]
   have hne : ¬ ((cbcEncrypt (E k) iv (pkcs7Blocks m)).toList.flatMap blockToBytesLE = [] ∨
       ((cbcEncrypt (E k) iv (pkcs7Blocks m)).toList.flatMap blockToBytesLE).length % 16 ≠ 0) := by
@@ -321,7 +304,6 @@ theorem cbcDecRaw_correct {E D : AesKey → Block → Block} (hD : ∀ k x, D k 
       simp [nBlocks] at this
     · simp at h
   simp only [cbcDecRaw, hne, ↓reduceIte]
-  rw [chunks16_flatMap, cbcDecryptBlocks_cbcEncrypt (hD k), flatMap_pkcs7Blocks,
-    pkcs7Unpad_pkcs7Bytes]
+  rw [chunks16_flatMap, cbcDecryptBlocks_cbcEncrypt (hD k), flatMap_pkcs7Blocks, pkcs7Unpad_pkcs7Bytes]
 
 end ByteSpecs

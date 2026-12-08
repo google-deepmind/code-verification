@@ -26,7 +26,7 @@ set_option autoImplicit false
 namespace VerifiedLibraries.RustStd
 
 open Arm64
-open Carbon
+open AtomSep
 
 /-- GCC/LLVM AArch64 out-of-line atomic helper register preservation:
     preserves `x1..x15` and `x18` (only `x0`, `x16`, `x17`, and `pstate` are clobbered;

@@ -43,7 +43,7 @@ namespace LibsignalBinary.Proofs.Protocol.KeygenKeySerde
 
 open Arm64 (leBytes64 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac GName Entails AbiSpec AbiCallOk Reaches
   CalleeSavedPreserved StackBelow CodeAtomLoaded
   regsOwn emp ptsTo ptsToU64 ptsToUninit
@@ -52,7 +52,7 @@ open Carbon (
   pure_sepConj_elim_left pure_sepConj_intro_left bupd_intro
   step_atom_tail_jump26_conseq
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (
   MuslAllocVmaDepsIfaceAt memcpyUninitSpec memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30
   memcpy_uninit_sym_ok
@@ -113,11 +113,11 @@ private theorem len_leBytes64 (w : BitVec 64) : (leBytes64 w).length = 8 := rfl
 
 private theorem leBytes128_lo32 {bs : List (BitVec 8)} (h : bs.length = 32) :
     leBytes128 (word128OfBytesLE bs 0) = bs.take 16 := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega)]; simp
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)]; simp
 
 private theorem leBytes128_hi32 {bs : List (BitVec 8)} (h : bs.length = 32) :
     leBytes128 (word128OfBytesLE bs 16) = bs.drop 16 := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.take_of_length_le (by simp [h])]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.take_of_length_le (by simp [h])]
 
 private theorem leBytes128_pair32 {bs : List (BitVec 8)} (h : bs.length = 32) :
     leBytes128 (word128OfBytesLE bs 0) ++ leBytes128 (word128OfBytesLE bs 16) = bs := by
@@ -134,7 +134,7 @@ private theorem reaches_demote_at {onExit : ProcessOutcome → Prop} {pc : BitVe
   subst hlen
   exact Reaches.mono_pre hperm
     (Reaches.bupd_left (Entails.trans (sepConj_mono (ptsTo_uninit_of_full addr bs) Entails.rfl)
-      (Carbon.bupd_frame_r _ R)) hk)
+      (AtomSep.bupd_frame_r _ R)) hk)
 
 private def rustDeallocDeserSpec (γ : GName) (pl : LinkPlacement)
     (ptr : BitVec 64) (req gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) : AbiSpec where
@@ -146,15 +146,7 @@ private def rustDeallocDeserSpec (γ : GName) (pl : LinkPlacement)
   post := fun _ _ =>
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor remPhys remSlots6400
 
-@[local simp] private theorem rustDeallocDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (ptr : BitVec 64) (req gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) :
-    (rustDeallocDeserSpec γ pl ptr req gid0 ma0 m0 paFloor saFloor remPhys remSlots6400).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[local simp] private theorem rustDeallocDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (ptr : BitVec 64) (req gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) :
-    (rustDeallocDeserSpec γ pl ptr req gid0 ma0 m0 paFloor saFloor remPhys remSlots6400).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames rustDeallocDeserSpec
 
 private theorem rust_dealloc_deserHeap0_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -182,7 +174,7 @@ private theorem reaches_finish_tail_dealloc_deser {onExit : ProcessOutcome → P
     (rand16 : List (BitVec 8)) (secureByte : BitVec 8)
     (hplR : RuntimePlacement pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
-    (rb0 rb1 : Carbon.MachineRegs) (ptr : BitVec 64)
+    (rb0 rb1 : AtomSep.MachineRegs) (ptr : BitVec 64)
     (req gid0 ma0 m0 paF saF rp rs stackCap : Nat)
     (hsp0 : rb0.sp.toNat % 16 = 0) (hcap : 1680 ≤ stackCap)
     (hx30 : rb1.x30 = rb0.x30) (hcs01 : CalleeSavedPreserved rb0 rb1)
@@ -598,7 +590,7 @@ private theorem kem_key_serde_tail_ok
     (hplR : RuntimePlacement pl) (hplK : ProtocolKeygenPlacement pl)
     (hctxK : ctx ⊢ ProtocolKeygenLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
-    (rb rbMid : Carbon.MachineRegs) (buf1Ptr : BitVec 64) (keyBytes : List (BitVec 8))
+    (rb rbMid : AtomSep.MachineRegs) (buf1Ptr : BitVec 64) (keyBytes : List (BitVec 8))
     (gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat)
     (hsp : rb.sp.toNat % 16 = 0) (hsp_bnd : 64 ≤ rb.sp.toNat)
     (hsret24 : rb.x8.toNat + 24 ≤ 2 ^ 64) (hout_le : 1 + keyBytes.length ≤ 2 ^ 30)

@@ -42,8 +42,8 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-! ## 1. Canonical 20-Byte Machine Code & ABI Contracts -/
 
@@ -63,15 +63,7 @@ open Carbon.ObjLink
   pre := fun _ => fnPre
   post := fun _ rb' => fnPost rb'.x0
 
-@[simp] theorem shortBacktraceFnSpec_frameX16 (s : Nat) (P : SepProp)
-    (Q : BitVec 64 → SepProp) :
-    (shortBacktraceFnSpec s P Q).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem shortBacktraceFnSpec_frameX30 (s : Nat) (P : SepProp)
-    (Q : BitVec 64 → SepProp) :
-    (shortBacktraceFnSpec s P Q).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames shortBacktraceFnSpec
 
 /-- Relational AAPCS64 contract for `__rust_begin_short_backtrace(f: fn() -> T) -> T`
     returning its result in `x0`. -/
@@ -81,15 +73,7 @@ open Carbon.ObjLink
   pre := fun rb => ⌜rb.x0 = fnAddr⌝ ∗ fnPre
   post := fun _ rb' => fnPost rb'.x0
 
-@[simp] theorem shortBacktraceSpec_frameX16 (a : BitVec 64) (s : Nat) (P : SepProp)
-    (Q : BitVec 64 → SepProp) :
-    (shortBacktraceSpec a s P Q).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem shortBacktraceSpec_frameX30 (a : BitVec 64) (s : Nat) (P : SepProp)
-    (Q : BitVec 64 → SepProp) :
-    (shortBacktraceSpec a s P Q).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames shortBacktraceSpec
 
 /-- Relational AAPCS64 contract for zero-argument `fn() -> ExitCode` (`u8` in `w0` low byte). -/
 @[expose] def exitCodeFnSpec (fnStack : Nat) (fnPre : SepProp)
@@ -98,15 +82,7 @@ open Carbon.ObjLink
   pre := fun _ => fnPre
   post := fun _ rb' => ∃ₛ (retByte : BitVec 8), ⌜rb'.x0.truncate 8 = retByte⌝ ∗ fnPost retByte
 
-@[simp] theorem exitCodeFnSpec_frameX16 (s : Nat) (P : SepProp)
-    (Q : BitVec 8 → SepProp) :
-    (exitCodeFnSpec s P Q).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem exitCodeFnSpec_frameX30 (s : Nat) (P : SepProp)
-    (Q : BitVec 8 → SepProp) :
-    (exitCodeFnSpec s P Q).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames exitCodeFnSpec
 
 /-- Relational AAPCS64 contract for `__rust_begin_short_backtrace(f: fn() -> ExitCode) -> ExitCode`. -/
 @[expose] def shortBacktraceExitCodeSpec (fnAddr : BitVec 64) (fnStack : Nat)
@@ -115,15 +91,7 @@ open Carbon.ObjLink
   pre := fun rb => ⌜rb.x0 = fnAddr⌝ ∗ fnPre
   post := fun _ rb' => ∃ₛ (retByte : BitVec 8), ⌜rb'.x0.truncate 8 = retByte⌝ ∗ fnPost retByte
 
-@[simp] theorem shortBacktraceExitCodeSpec_frameX16 (a : BitVec 64) (s : Nat) (P : SepProp)
-    (Q : BitVec 8 → SepProp) :
-    (shortBacktraceExitCodeSpec a s P Q).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem shortBacktraceExitCodeSpec_frameX30 (a : BitVec 64) (s : Nat) (P : SepProp)
-    (Q : BitVec 8 → SepProp) :
-    (shortBacktraceExitCodeSpec a s P Q).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames shortBacktraceExitCodeSpec
 
 /-! ## 2. Canonical-Bytes Verification -/
 

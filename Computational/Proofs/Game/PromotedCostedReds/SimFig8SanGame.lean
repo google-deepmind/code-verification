@@ -542,7 +542,7 @@ theorem lFig8_send_vS_and_idx {Pt : Type} [Zero Pt]
       · dsimp only
         omega
 
-private theorem lFS_receive_idx_eq {Pt : Type} {C : Crypto} {codec : SignalMessageProtoCodec} {ℓ : ℕ}
+theorem lFS_receive_idx_eq {Pt : Type} {C : Crypto} {codec : SignalMessageProtoCodec} {ℓ : ℕ}
     {encT : Pt → PublicKey} {idOf : Party → IdentityKey}
     {v v' : RatchetReceiverState (BitVec 256) (BitVec 256)}
     {a : Header Pt} {c : ℕ × LibsignalCiphertextWithSalt32}

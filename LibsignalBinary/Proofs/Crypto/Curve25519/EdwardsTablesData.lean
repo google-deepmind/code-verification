@@ -30,8 +30,8 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsTablesData
 
-open Carbon (ptsToU64)
-open Carbon.ObjLink (LinkPlacement RODataAtomLoaded roDataAtomLoaded_extract_sym_abs64)
+open AtomSep (ptsToU64)
+open AtomSep.ObjLink (LinkPlacement RODataAtomLoaded roDataAtomLoaded_extract_sym_abs64)
 open VerifiedLibraries.Common (edBasepoint)
 open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards (edOnCurve_edBasepoint)
 open LibsignalBinary.Generated.Crypto (

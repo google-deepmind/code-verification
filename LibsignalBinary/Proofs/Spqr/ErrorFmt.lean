@@ -32,13 +32,13 @@ namespace LibsignalBinary.Proofs.Spqr.ErrorFmt
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs emp ptsTo ptsToU8
+open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs emp ptsTo ptsToU8
   ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches affine_elim emp_sepConj sepConj_emp
   sepConj_assoc sepExists_sepConj_left sepExists_sepConj_right sepExists_mono sepExists_intro
   sepConj_elim_left sepConj_elim_right sepConj_mono sepConj_mono_left sepConj_mono_right
   pure_sepConj_elim_left pure_sepConj_intro_left pers_dup ptsTo_append length_leBytes64
   length_leBytes32 bupd_intro)
-open Carbon.ObjLink (LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
   roDataAtomLoaded_bounds roDataAtomLoaded_extract_slice)
 open VerifiedLibraries.RustStd (FmtWriteVtable formatterBytes defaultFmtFlags displayU64Spec)
 open CryptoVerification.LibsignalSpqrV1 (Error)
@@ -277,9 +277,9 @@ structure SpqrFmtDeps (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
 /-! ## 3. Shared `.rodata`, Stack/Slice, & Internal `Display::fmt` Proofs -/
 
 private theorem formatterBytes_read0 (d v : BitVec 64) (fl : BitVec 32) (w p : BitVec 16) :
-    word64OfBytesLE (Carbon.Pure.readSlice (formatterBytes d v fl w p) 0 16) 0 = d := by change word64OfBytesLE (leBytes64 d ++ leBytes64 v) 0 = d; simp
+    word64OfBytesLE (AtomSep.Pure.readSlice (formatterBytes d v fl w p) 0 16) 0 = d := by change word64OfBytesLE (leBytes64 d ++ leBytes64 v) 0 = d; simp
 private theorem formatterBytes_read8 (d v : BitVec 64) (fl : BitVec 32) (w p : BitVec 16) :
-    word64OfBytesLE (Carbon.Pure.readSlice (formatterBytes d v fl w p) 0 16) 8 = v := by change word64OfBytesLE (leBytes64 d ++ leBytes64 v) 8 = v; simp
+    word64OfBytesLE (AtomSep.Pure.readSlice (formatterBytes d v fl w p) 0 16) 8 = v := by change word64OfBytesLE (leBytes64 d ++ leBytes64 v) 8 = v; simp
 attribute [local simp] formatterBytes_read0 formatterBytes_read8
 
 private theorem reaches_congr_pc {onExit : ProcessOutcome → Prop} {pc pc' : BitVec 64} {state : SepProp} {post : BitVec 64 → SepProp}
@@ -288,7 +288,7 @@ private theorem roData_ptsTo_full {atom : ObjDataAtom} {pl : LinkPlacement}
     (hrel : atom.relocs = [] := by rfl) (hlen : atom.bytes.length = atom.size := by rfl) :
     RODataAtomLoaded atom pl ⊢ ptsTo (pl.atomAddr atom.id) .discarded atom.bytes := by
   simpa [List.take_of_length_le (Nat.le_of_eq hlen)] using roDataAtomLoaded_extract_slice (atom := atom) (pl := pl) (off := 0) (len := atom.size) (by omega) hrel hlen
-private theorem reaches_with_roData {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {callerAtom : Carbon.ObjLink.CodeAtom}
+private theorem reaches_with_roData {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {callerAtom : AtomSep.ObjLink.CodeAtom}
     {atom : ObjDataAtom} {pl : LinkPlacement} {ctx state : SepProp} [SepPersistent ctx] {post : BitVec 64 → SepProp}
     (hsplit : state ⊢ state ∗ ctx) (hcode : ctx ⊢ CodeAtomLoaded callerAtom pl) (hro : ctx ⊢ RODataAtomLoaded atom pl)
     (hk : let ctx' := ctx ∗ ptsTo (pl.atomAddr atom.id) .discarded atom.bytes
@@ -625,7 +625,7 @@ local macro "err_fmt1_arm" armOff:term:max strAtom:ident lit0:ident venProj:iden
     have htpl : ObjDataAtom.bytes $strAtom = fmtTemplate1Bytes $lit0 := (by decide); rw [htpl] at hsub hcode' hroBd ⊢
     have hsubF : (ctx ∗ ptsTo (pl.atomAddr spqrErrorFmtJtAtom.id) .discarded spqrErrorFmtJtAtom.bytes ∗ ptsTo (pl.atomAddr (ObjDataAtom.id $strAtom)) .discarded (fmtTemplate1Bytes $lit0)) ⊢ ctx := sepConj_elim_left _ _
     have hcodeF := Entails.trans hsubF hcode; have hfw := deps.fmt_write1_ok hsubF $argStack $argResFn $lit0 $argChunks dataPtr (pl.atomAddr (ObjDataAtom.id $strAtom)) .discarded
-      (rb.sp - 80#64 + 16#64) (rb.sp - 80#64 + 48#64) (pl.atomAddr (Carbon.ObjLink.CodeAtom.id $cbAtom)) .full s (fun fmtPtr0 s0 => AbiCallOk.mono_ctx hsubF ($cbOkFn fmtPtr0 s0))
+      (rb.sp - 80#64 + 16#64) (rb.sp - 80#64 + 48#64) (pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $cbAtom)) .full s (fun fmtPtr0 s0 => AbiCallOk.mono_ctx hsubF ($cbOkFn fmtPtr0 s0))
     sym_call hfw; sep_rw [Entails.of_eq hsp_bs.symm]; sym_steps; sym_stack_free; sym_ret
     refine Entails.trans ?_ (close_err_fmt_post vt dataPtr s (mk_non_param_err_own hself24 hm trivial) $hcsTerm); sep_cancel })
 set_option hygiene false in
@@ -643,11 +643,11 @@ local macro "err_fmt2_arm" armOff:term:max strAtom:ident lit0:ident lit1:ident l
     with_ro ctx hcode hjt hsub0 hcode0 hjtBd; rw [hbs_cons]; sym_steps 10; rw [← hbs_cons]
     refine reaches_congr_pc (pc' := pl.atomAddr spqrErrorFmtAtom.id + $armOff) (by try rw [BitVec.add_assoc]; rfl) ?_
     with_ro ctx hcode hro hsub hcode' hroBd; sym_steps; rw [x29_sub16_eq, hsp_bs, hpair]
-    sep_rw [Entails.of_eq (reassoc_args2_stack (rb.sp - 80#64) (rb.x0 + $off0) (pl.atomAddr (Carbon.ObjLink.CodeAtom.id $cbAtom)))]
+    sep_rw [Entails.of_eq (reassoc_args2_stack (rb.sp - 80#64) (rb.x0 + $off0) (pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $cbAtom)))]
     have htpl : ObjDataAtom.bytes $strAtom = fmtTemplate2Bytes $lit0 $lit1 $lit2 := (by decide); rw [htpl] at hsub hcode' hroBd ⊢
     have hsubF : (ctx ∗ ptsTo (pl.atomAddr spqrErrorFmtJtAtom.id) .discarded spqrErrorFmtJtAtom.bytes ∗ ptsTo (pl.atomAddr (ObjDataAtom.id $strAtom)) .discarded (fmtTemplate2Bytes $lit0 $lit1 $lit2)) ⊢ ctx := sepConj_elim_left _ _
     have hcodeF := Entails.trans hsubF hcode; have hfw := deps.fmt_write2_ok hsubF $argStack $argStack $argRes0 $argRes1 $lit0 $lit1 $lit2 $chunks0 $chunks1 dataPtr (pl.atomAddr (ObjDataAtom.id $strAtom)) .discarded
-      (rb.sp - 80#64 + 16#64) (rb.sp - 80#64 + 8#64) (pl.atomAddr (Carbon.ObjLink.CodeAtom.id $cbAtom)) (rb.sp - 80#64 + 48#64) (pl.atomAddr (Carbon.ObjLink.CodeAtom.id $cbAtom)) .full s
+      (rb.sp - 80#64 + 16#64) (rb.sp - 80#64 + 8#64) (pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $cbAtom)) (rb.sp - 80#64 + 48#64) (pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $cbAtom)) .full s
       (fun fmtPtr0 s0 => AbiCallOk.mono_ctx hsubF ($cbOk0 fmtPtr0 s0)) (fun fmtPtr1 s1 => AbiCallOk.mono_ctx hsubF ($cbOk1 fmtPtr1 s1))
     sym_call hfw; sym_steps; sym_stack_free; sym_ret
     refine Entails.trans ?_ (close_err_fmt_post vt dataPtr s (mk_non_param_err_own hself24 hm trivial) rfl); simp only [List.cons_append, List.nil_append]; rw [hsp_bs, hpair]; sep_cancel })

@@ -32,11 +32,11 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleEncaps2
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent MachineRegs Reaches
   regsOwn ptsToUninit
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.MLKEM (Shake128MatrixTerminates)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (
   KeccakState keccakF1600 keccakAbsorb keccakPermuteN
@@ -68,7 +68,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleBridge0 (
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak (
   shake128Seed shake128BlockAt_of_permute_succ
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak4 (
+open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccakEnc (
   encK6Atom_sub encK6ExitMem encK6_ok
   encK7Atom_sub encK7ExitMem encK7_ok
 )
@@ -243,7 +243,7 @@ theorem enc_extra_iter_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   subst hx8A7 hx9A7 hx22A7 hx23A7 hx24A7
   subst w7_0 w7_1 w7_2 w7_3 w7_4 w7_5 w7_6 w7_7 w7_8 w7_9 w7_10 w7_11 w7_12 w7_13 w7_14 w7_15 w7_16 w7_17
   -- 5. Step `encExtraSqzAtom` (`+0x31c8 -> +0x3370`, 4 × 168-B rate-21 extraction to `sp + 0x68c0`):
-  unfold encK7ExitMem
+  unfold encK7ExitMem KyberSampleKeccakEnc.encK7Mem
   flat_sp
   refine enter_seg_block 0x31c8 hctx.code (encExtraSqzAtom_sub pl) ?_
   sym_sqz_seg encExtraSqzAtom encExtraSqzAtom_len encExtraSqzAtom_norel encExtraSqzAtom_align hsp16 to 0x1a8
@@ -315,7 +315,7 @@ theorem enc_extra_iter_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     flat_sp
     prep_sp16 sp [] [0x0f0, 0x100, 0x160, 0x170, 0x180, 0x190, 0x1a0, 0x1b0, 0x1c0, 0x1d0, 0x1e0, 0x1f0, 0x200, 0x210, 0x220, 0x230, 0x240, 0x250, 0x260, 0x270, 0x280, 0x290, 0x2a0, 0x2b0, 0x2c0, 0x2d0, 0x2e0, 0x2f0, 0x300, 0x310, 0x320, 0x330, 0x340, 0x350, 0x360, 0x370, 0x380, 0x390, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x3e0, 0x3f0, 0x400, 0x410, 0x420, 0x430, 0x440, 0x450, 0x460, 0x470, 0x480, 0x490, 0x4a0, 0x4b0, 0x4c0, 0x4d0, 0x4e0, 0x4f0, 0x500, 0x510, 0x520, 0x530, 0x540, 0x550, 0x560, 0x570, 0x580, 0x590, 0x5a0, 0x5b0, 0x5c0, 0x5d0, 0x5e0, 0x5f0, 0x600, 0x610, 0x620, 0x630, 0x640, 0x650, 0x660, 0x670, 0x680, 0x690, 0x6a0, 0x6b0, 0x6c0, 0x6d0, 0x6e0, 0x6f0, 0x700, 0x710, 0x720, 0x730, 0x740, 0x750, 0x760, 0x770, 0x780, 0x790, 0x7a0, 0x7b0, 0x7c0, 0x7d0, 0x7f0, 0x810, 0x820, 0x830, 0x840, 0x850, 0x860, 0x870, 0x880, 0x890, 0x8a0, 0x8b0, 0x8c0, 0x8d0, 0x8e0, 0x8f0, 0x900, 0x910, 0x920, 0x930, 0x940, 0x950, 0x960, 0x970, 0x980, 0x990, 0x9a0]
     change Reaches onExit _ (ctx ∗ (regsOwn rbD ∗ (encRowScratchUninit sp ∗ _))) post
-    refine Carbon.Reaches.mono_pre ?_
+    refine AtomSep.Reaches.mono_pre ?_
       (hcontDone rbD _ _ _ _ (ps_of_clampKeep hpsW hkD) ⟨hc0, hc1, hc2, hc3⟩)
     sep_perm
   · -- `hcontMore` (`+0x29bc`, next extra-block iteration `b + 1`):
@@ -338,7 +338,7 @@ theorem enc_extra_iter_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       (encExtraLoopSpills sp
         (keccakPermuteN (b + 3) s0_0) (keccakPermuteN (b + 3) s1_0)
         (keccakPermuteN (b + 3) s2_0) (keccakPermuteN (b + 3) s3_0) ∗ _))) post
-    refine Carbon.Reaches.mono_pre ?_
+    refine AtomSep.Reaches.mono_pre ?_
       (hcontMore rbM _ _ _ _ _ _ _ _ (ps_of_clampKeep hpsW hkM) hvM hltM
         ⟨rej_extra1_clamped i 0 b hinv.1 rfl,
          rej_extra1_clamped i 1 b hinv.2.1 rfl,

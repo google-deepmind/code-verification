@@ -19,7 +19,7 @@ import ProofLib.Sep.Tactics
 - **Purpose**: Provides verified byte-span disjointness, `O(F)` sorted struct schemas
   (`StructSchema`), typed unsigned and signed scalar field lenses (`FieldLens`), proved-once
   single-buffer and multi-region read/write framing laws over `VDec.Extract.readStateMem` and
-  `VDec.Extract.writeRWRegions`, typed struct codecs bridged to `Carbon.SepProp` via `structOwn`,
+  `VDec.Extract.writeRWRegions`, typed struct codecs bridged to `AtomSep.SepProp` via `structOwn`,
   inline fixed-length typed array lenses (`ArrayLens`), and typed element-slice views (`ByteSlice`,
   `U32Slice`, `U64Slice`).
 -/
@@ -30,7 +30,7 @@ set_option autoImplicit false
 
 namespace VDec.High
 
-open Arm64 Carbon VDec.Extract
+open Arm64 AtomSep VDec.Extract
 
 /-! ## Byte Spans & Disjointness -/
 
@@ -91,8 +91,8 @@ structure FieldLens (α : Type) where
   width := .H16
   decode := fun bs => Arm64.word16OfBytesLE bs 0
   encode := Arm64.leBytes16
-  encode_len := Carbon.Pure.leBytes16_length
-  decode_encode := Carbon.Pure.word16OfBytesLE_leBytes16
+  encode_len := AtomSep.Pure.leBytes16_length
+  decode_encode := AtomSep.Pure.word16OfBytesLE_leBytes16
 
 /-- Little-endian 32-bit field lens at byte offset `off`. -/
 @[expose] def FieldLens.u32 (off : Nat) : FieldLens (BitVec 32) where
@@ -100,8 +100,8 @@ structure FieldLens (α : Type) where
   width := .W32
   decode := fun bs => Arm64.word32OfBytesLE bs 0
   encode := Arm64.leBytes32
-  encode_len := Carbon.Pure.leBytes32_length
-  decode_encode := Carbon.Pure.word32OfBytesLE_leBytes32
+  encode_len := AtomSep.Pure.leBytes32_length
+  decode_encode := AtomSep.Pure.word32OfBytesLE_leBytes32
 
 /-- Little-endian 64-bit field lens at byte offset `off`. -/
 @[expose] def FieldLens.u64 (off : Nat) : FieldLens (BitVec 64) where
@@ -109,8 +109,8 @@ structure FieldLens (α : Type) where
   width := .X64
   decode := fun bs => Arm64.word64OfBytesLE bs 0
   encode := Arm64.leBytes64
-  encode_len := Carbon.Pure.leBytes64_length
-  decode_encode := Carbon.Pure.word64OfBytesLE_leBytes64
+  encode_len := AtomSep.Pure.leBytes64_length
+  decode_encode := AtomSep.Pure.word64OfBytesLE_leBytes64
 
 @[simp] theorem FieldLens.u8_span (off : Nat) : (FieldLens.u8 off).span = ⟨off, 1⟩ := rfl
 @[simp] theorem FieldLens.u16_span (off : Nat) : (FieldLens.u16 off).span = ⟨off, 2⟩ := rfl
@@ -132,9 +132,9 @@ structure FieldLens (α : Type) where
   width := .H16
   decode := fun bs => Int16.ofBitVec (Arm64.word16OfBytesLE bs 0)
   encode := fun v => Arm64.leBytes16 v.toBitVec
-  encode_len := fun v => Carbon.Pure.leBytes16_length v.toBitVec
+  encode_len := fun v => AtomSep.Pure.leBytes16_length v.toBitVec
   decode_encode := fun v => by
-    simp only [Carbon.Pure.word16OfBytesLE_leBytes16, Int16.ofBitVec_toBitVec]
+    simp only [AtomSep.Pure.word16OfBytesLE_leBytes16, Int16.ofBitVec_toBitVec]
 
 /-- Little-endian signed 32-bit field lens (`Int32`) at byte offset `off`. -/
 @[expose] def FieldLens.i32 (off : Nat) : FieldLens Int32 where
@@ -142,9 +142,9 @@ structure FieldLens (α : Type) where
   width := .W32
   decode := fun bs => Int32.ofBitVec (Arm64.word32OfBytesLE bs 0)
   encode := fun v => Arm64.leBytes32 v.toBitVec
-  encode_len := fun v => Carbon.Pure.leBytes32_length v.toBitVec
+  encode_len := fun v => AtomSep.Pure.leBytes32_length v.toBitVec
   decode_encode := fun v => by
-    simp only [Carbon.Pure.word32OfBytesLE_leBytes32, Int32.ofBitVec_toBitVec]
+    simp only [AtomSep.Pure.word32OfBytesLE_leBytes32, Int32.ofBitVec_toBitVec]
 
 /-- Little-endian signed 64-bit field lens (`Int64`) at byte offset `off`. -/
 @[expose] def FieldLens.i64 (off : Nat) : FieldLens Int64 where
@@ -152,9 +152,9 @@ structure FieldLens (α : Type) where
   width := .X64
   decode := fun bs => Int64.ofBitVec (Arm64.word64OfBytesLE bs 0)
   encode := fun v => Arm64.leBytes64 v.toBitVec
-  encode_len := fun v => Carbon.Pure.leBytes64_length v.toBitVec
+  encode_len := fun v => AtomSep.Pure.leBytes64_length v.toBitVec
   decode_encode := fun v => by
-    simp only [Carbon.Pure.word64OfBytesLE_leBytes64, Int64.ofBitVec_toBitVec]
+    simp only [AtomSep.Pure.word64OfBytesLE_leBytes64, Int64.ofBitVec_toBitVec]
 
 @[simp] theorem FieldLens.i8_span (off : Nat) : (FieldLens.i8 off).span = ⟨off, 1⟩ := rfl
 @[simp] theorem FieldLens.i16_span (off : Nat) : (FieldLens.i16 off).span = ⟨off, 2⟩ := rfl
@@ -278,12 +278,12 @@ theorem readOptField_of_le {α : Type} (l : FieldLens α) (obs : List (Option (B
 
 theorem readOptField_map_some {α : Type} (l : FieldLens α) (bs : List (BitVec 8))
     (h : l.off + l.width.bytes ≤ bs.length) :
-    readOptField l (bs.map some) = some (l.decode (Carbon.Pure.readSlice bs l.off l.width.bytes)) := by
+    readOptField l (bs.map some) = some (l.decode (AtomSep.Pure.readSlice bs l.off l.width.bytes)) := by
   rw [readOptField_of_le _ _ (by simp [h])]
   simp [readSlice_map_some, readOptBytes_map_some]
 
 theorem writeOptField_map_some {α : Type} (l : FieldLens α) (bs : List (BitVec 8)) (v : α) :
-    writeOptField l (bs.map some) v = (Carbon.Pure.writeSlice bs l.off (l.encode v)).map some := by
+    writeOptField l (bs.map some) v = (AtomSep.Pure.writeSlice bs l.off (l.encode v)).map some := by
   simp [writeOptField, writeSlice_map_some]
 
 /-- In-bounds field writes preserve buffer length. -/
@@ -500,7 +500,7 @@ structure StructCodec (S : Type) where
 /-- Exclusive separation-logic ownership of a struct `s : S` at `base`, backed directly by
     `VDec.Extract.rwBytesOwn`. -/
 @[expose] def structOwn {S : Type} (c : StructCodec S) (base : BitVec 64) (s : S) :
-    Carbon.SepProp :=
+    AtomSep.SepProp :=
   rwBytesOwn base (c.encode s)
 
 theorem structOwn_eq_rwBytesOwn {S : Type} (c : StructCodec S) (base : BitVec 64) (s : S) :

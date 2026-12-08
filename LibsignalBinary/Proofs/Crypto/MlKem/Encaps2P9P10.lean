@@ -19,7 +19,7 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Compress
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.Common
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.EncodeLow
-import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase
+import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Simd
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Step
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Defs
@@ -29,7 +29,7 @@ import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2P9
 import LibsignalBinary.Proofs.Crypto.MlKem.SimdEval
 import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
 meta import GeneratedLean.CryptoAtoms
-meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Step
 meta import LibsignalBinary.Proofs.Crypto.MlKem.SimdEval
 meta import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
@@ -51,11 +51,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps2P9P10
 
 open Arm64 (leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon.Pure (leBytes128_length leBytes128_word128OfBytesLE)
-open Carbon (Dfrac SepProp SepPersistent Entails MachineRegs Reaches emp
+open AtomSep.Pure (leBytes128_length leBytes128_word128OfBytesLE)
+open AtomSep (Dfrac SepProp SepPersistent Entails MachineRegs Reaches emp
   ptsTo ptsTo_append ptsTo_uninit_of_full ptsToUninit ptsToUninit_add
   regsOwn StackBelow sepConj_mono sepConj_mono_left)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.MuslRust (memcpyAtom)
 open CryptoGames.MLKEM (
   Poly16 byteDecodeRaw bytesToPoly16 decodeAndDecompress
@@ -68,7 +68,7 @@ open LibsignalBinary.Generated.Crypto (
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (dup8x16)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Compress (neonCompress8h)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.EncodeLow (neonSerialize4Bytes)
-open LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase (shiftPl dup4x32)
+open LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase (shiftPl dup4x32)
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Defs (
   cst3bb0Vec poly16ToBytes poly16ToBytes_length
   bytesToPoly16_poly16ToBytes ptsTo512_eq_pairSlots16 serialize4_gpr_pack_eq
@@ -311,9 +311,9 @@ private theorem step_p10_loop {onExit : ProcessOutcome → Prop}
 
 private theorem leBytes128_slice16 {ct2 : List (BitVec 8)} (hlen : ct2.length = 128)
     (off : Nat) (hoff : off + 16 ≤ 128) :
-    leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice ct2 off 16) 0) =
-      Carbon.Pure.readSlice ct2 off 16 := by
-  have hr : (Carbon.Pure.readSlice ct2 off 16).length = 16 := Carbon.Pure.readSlice_length (by omega)
+    leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice ct2 off 16) 0) =
+      AtomSep.Pure.readSlice ct2 off 16 := by
+  have hr : (AtomSep.Pure.readSlice ct2 off 16).length = 16 := AtomSep.Pure.readSlice_length (by omega)
   rw [leBytes128_word128OfBytesLE (by omega), List.drop_zero]
   exact List.take_of_length_le (by omega)
 
@@ -344,28 +344,28 @@ private theorem step_p10_copy_sret {onExit : ProcessOutcome → Prop}
     repeat rw [ptsToUninit_add (by decide)]
     simp only [BitVec.add_assoc, ← BitVec.ofNat_add, Nat.reduceAdd]
   sep_rw [hsret_split]
-  try simp only [Carbon.sepConj_assoc]
+  try simp only [AtomSep.sepConj_assoc]
   sym_encaps2_seg segP10b segP10b_len segP10b_norel segP10b_al to 0x0100
   apply bind_regs2; intro rb1 hrb1
   have hmerge :
-      (ptsTo rb.x19 .full (Carbon.Pure.readSlice ct2 0 16 ++ Carbon.Pure.readSlice ct2 16 16) ∗
-       ptsTo (rb.x19 + 0x20#64) .full (Carbon.Pure.readSlice ct2 32 16 ++ Carbon.Pure.readSlice ct2 48 16) ∗
-       ptsTo (rb.x19 + 0x40#64) .full (Carbon.Pure.readSlice ct2 64 16 ++ Carbon.Pure.readSlice ct2 80 16) ∗
-       ptsTo (rb.x19 + 0x60#64) .full (Carbon.Pure.readSlice ct2 96 16 ++ Carbon.Pure.readSlice ct2 112 16)) =
+      (ptsTo rb.x19 .full (AtomSep.Pure.readSlice ct2 0 16 ++ AtomSep.Pure.readSlice ct2 16 16) ∗
+       ptsTo (rb.x19 + 0x20#64) .full (AtomSep.Pure.readSlice ct2 32 16 ++ AtomSep.Pure.readSlice ct2 48 16) ∗
+       ptsTo (rb.x19 + 0x40#64) .full (AtomSep.Pure.readSlice ct2 64 16 ++ AtomSep.Pure.readSlice ct2 80 16) ∗
+       ptsTo (rb.x19 + 0x60#64) .full (AtomSep.Pure.readSlice ct2 96 16 ++ AtomSep.Pure.readSlice ct2 112 16)) =
       ptsTo rb.x19 .full ct2 := by
-    have hsl (k : Nat) (hk : k + 16 ≤ 128) : (Carbon.Pure.readSlice ct2 k 16).length = 16 :=
-      Carbon.Pure.readSlice_length (by omega)
-    let b0 := Carbon.Pure.readSlice ct2 0 16 ++ Carbon.Pure.readSlice ct2 16 16
-    let b1 := Carbon.Pure.readSlice ct2 32 16 ++ Carbon.Pure.readSlice ct2 48 16
-    let b2 := Carbon.Pure.readSlice ct2 64 16 ++ Carbon.Pure.readSlice ct2 80 16
-    let b3 := Carbon.Pure.readSlice ct2 96 16 ++ Carbon.Pure.readSlice ct2 112 16
+    have hsl (k : Nat) (hk : k + 16 ≤ 128) : (AtomSep.Pure.readSlice ct2 k 16).length = 16 :=
+      AtomSep.Pure.readSlice_length (by omega)
+    let b0 := AtomSep.Pure.readSlice ct2 0 16 ++ AtomSep.Pure.readSlice ct2 16 16
+    let b1 := AtomSep.Pure.readSlice ct2 32 16 ++ AtomSep.Pure.readSlice ct2 48 16
+    let b2 := AtomSep.Pure.readSlice ct2 64 16 ++ AtomSep.Pure.readSlice ct2 80 16
+    let b3 := AtomSep.Pure.readSlice ct2 96 16 ++ AtomSep.Pure.readSlice ct2 112 16
     have hl01 : b0.length = 32 := by dsimp [b0]; rw [List.length_append, hsl 0 (by decide), hsl 16 (by decide)]
     have hl23 : b1.length = 32 := by dsimp [b1]; rw [List.length_append, hsl 32 (by decide), hsl 48 (by decide)]
     have hl45 : b2.length = 32 := by dsimp [b2]; rw [List.length_append, hsl 64 (by decide), hsl 80 (by decide)]
     have hl67 : b3.length = 32 := by dsimp [b3]; rw [List.length_append, hsl 96 (by decide), hsl 112 (by decide)]
     have hct2_eq : ct2 = b0 ++ (b1 ++ (b2 ++ b3)) := by
       dsimp only [b0, b1, b2, b3]
-      unfold Carbon.Pure.readSlice
+      unfold AtomSep.Pure.readSlice
       have hjoin (m n : Nat) (l : List (BitVec 8)) :
           l.take m ++ (l.drop m).take n = l.take (m + n) := by
         rw [← List.take_append_drop m (l.take (m + n)), List.take_take,
@@ -482,7 +482,7 @@ attribute [local irreducible] pSlots16
 
 private theorem pSlots16_to_uninit (base : BitVec 64) (f : Nat → BitVec 128 × BitVec 128)
     (hva : base.toNat + 512 ≤ 2 ^ 64) :
-    pSlots16 base f ⊢ Carbon.bupd (ptsToUninit base 512) := by
+    pSlots16 base f ⊢ AtomSep.bupd (ptsToUninit base 512) := by
   rw [pSlots16_def]
   simp only [Nat.mul_zero, Nat.zero_add, BitVec.add_zero]
   exact pairSlots32_to_ptsToUninit 16 base f hva
@@ -519,7 +519,7 @@ private theorem step_p9_phase {onExit : ProcessOutcome → Prop}
   have hrb8_eq : rb8 = { rb8 with sp := sp, x20 := sp + 0xd70#64 } := by
     cases rb8; dsimp only at hsp8 hx20_8; subst hsp8 hx20_8; rfl
   rw [hrb8_eq]
-  try simp only [Carbon.sepConj_assoc]
+  try simp only [AtomSep.sepConj_assoc]
   sym_encaps2_seg segP9 segP9_len segP9_norel segP9_al to 0x0030
   apply bind_regs2; intro rb9_0 hrb9_0
   rw [pSlots16_def (sp + 0xd70#64), pSlots16_def (sp + 0x6d0#64), pSlots16_def (sp + 0x970#64)]
@@ -568,7 +568,7 @@ private theorem step_p10_phase {onExit : ProcessOutcome → Prop}
         ptsTo (sp + 0x8f0#64) .full (List.replicate 128 0#8) ∗
         ptsToUninit sretPtr 128 ∗ R) post := by
   have hbupd_8f0 : ptsTo (sp + 0x8f0#64) .full (List.replicate 128 0#8) ⊢
-      Carbon.bupd (uninitSlots ((sp + 0x8f0#64) + BitVec.ofNat 64 (8 * 0)) 0 8 16) := by
+      AtomSep.bupd (uninitSlots ((sp + 0x8f0#64) + BitVec.ofNat 64 (8 * 0)) 0 8 16) := by
     refine Entails.trans (ptsTo_uninit_of_full _ _) ?_
     simp only [List.length_replicate, Nat.mul_zero, BitVec.add_zero]
     rw [show (128 : Nat) = 8 * 16 from rfl, ← BitVec.add_zero (sp + 0x8f0#64),
@@ -577,7 +577,7 @@ private theorem step_p10_phase {onExit : ProcessOutcome → Prop}
     exact Entails.rfl
   sep_rw [hbupd_8f0]
   refine with_subAtom hcode (subslice_p10a pl) (hstep := ?_)
-  try simp only [Carbon.sepConj_assoc]
+  try simp only [AtomSep.sepConj_assoc]
   sym_encaps2_seg segP10a segP10a_len segP10a_norel segP10a_al to 0x002c
   apply bind_regs2; intro rb10a hrb10a
   rw [show (shiftPl pl (pl.atomAddr encaps2Atom.id + 0x2980#64)).atomAddr segP10a.id + 0x002c#64 =
@@ -593,7 +593,7 @@ private theorem step_p10_phase {onExit : ProcessOutcome → Prop}
   have hrb10p_eq : rb10p = { rb10p with sp := sp, x10 := sp + 0xd70#64 } := by
     cases rb10p; dsimp only at hsp10p hx10_10p; subst hsp10p hx10_10p; rfl
   rw [hrb10p_eq]
-  try simp only [Carbon.sepConj_assoc]
+  try simp only [AtomSep.sepConj_assoc]
   sym_encaps2_seg segP10pre segP10pre_len segP10pre_norel segP10pre_al to 0x0008
   apply bind_regs2; intro rb10_0 hrb10_0
   rw [show (shiftPl pl (pl.atomAddr encaps2Atom.id + 0x29b8#64)).atomAddr segP10pre.id + 0x0008#64 =
@@ -658,12 +658,12 @@ private theorem encaps2_frame_bupd (sp : BitVec 64)
       pSlots16 (sp + 0x970#64) fMsg ∗
       ptsToUninit (sp + 0xb70#64) 512 ∗
       pSlots16 (sp + 0xd70#64) fV ∗
-      ptsToUninit (sp + 0xf70#64) 2048) ⊢ Carbon.bupd (ptsToUninit sp 6000) := by
+      ptsToUninit (sp + 0xf70#64) 2048) ⊢ AtomSep.bupd (ptsToUninit sp 6000) := by
   have hsp_off (off : Nat) (hoff : off < 6128) : (sp + BitVec.ofNat 64 off).toNat = sp.toNat + off := by
     have ho : (BitVec.ofNat 64 off).toNat = off := by rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
     rw [BitVec.toNat_add_of_lt (by rw [ho]; omega), ho]
   have hf (addr : BitVec 64) (bs : List (BitVec 8)) (n : Nat) (hn : bs.length = n) :
-      ptsTo addr .full bs ⊢ Carbon.bupd (ptsToUninit addr n) := by
+      ptsTo addr .full bs ⊢ AtomSep.bupd (ptsToUninit addr n) := by
     refine Entails.trans (ptsTo_uninit_of_full _ _) ?_; rw [hn]; exact Entails.rfl
   have hp6d0 := pSlots16_to_uninit (sp + 0x6d0#64) fErr (by rw [hsp_off 0x6d0 (by omega)]; omega)
   have hp970 := pSlots16_to_uninit (sp + 0x970#64) fMsg (by rw [hsp_off 0x970 (by omega)]; omega)
@@ -676,7 +676,7 @@ private theorem encaps2_frame_bupd (sp : BitVec 64)
   sep_rw [hf (sp + 0x8f0#64) ct2 128 hl128]
   sep_rw [hp970]
   sep_rw [hpd70]
-  refine Entails.trans ?_ (Carbon.bupd_intro _)
+  refine Entails.trans ?_ (AtomSep.bupd_intro _)
   have hs (p : BitVec 64) (a b : Nat) (h : a + b ≤ 2 ^ 64) :
       ptsToUninit p (a + b) = (ptsToUninit p a ∗ ptsToUninit (p + BitVec.ofNat 64 a) b) :=
     ptsToUninit_add h
@@ -814,7 +814,7 @@ theorem step_encaps2_p0_p10 {onExit : ProcessOutcome → Prop}
      hx24_p10.2.1.trans (hx24_9.2.1.trans hx24_8.2.1),
      hx24_p10.2.2.1.trans (hx24_9.2.2.1.trans hx24_8.2.2.1),
      hx24_p10.2.2.2.trans (hx24_9.2.2.2.trans hx24_8.2.2.2)⟩
-  refine Carbon.Reaches.bupd_left
+  refine AtomSep.Reaches.bupd_left
     (Entails.trans (by sep_perm)
       (Entails.trans
         (sepConj_mono_left
@@ -822,7 +822,7 @@ theorem step_encaps2_p0_p10 {onExit : ProcessOutcome → Prop}
            ptsTo sretPtr .full (mlkem768Encaps2List es ek) ∗
            ptsTo esPtr dqEs es ∗ ptsTo ekPtr dqEk ek ∗ R)
           hbupd_all)
-        (Carbon.bupd_frame_r _ _))) ?_
+        (AtomSep.bupd_frame_r _ _))) ?_
   exact Reaches.mono_pre (by sep_perm) (hcont rb10 hsp_va hsp_al hsp10 hx24_all)
 
 end LibsignalBinary.Proofs.Crypto.MlKem.Encaps2P9P10

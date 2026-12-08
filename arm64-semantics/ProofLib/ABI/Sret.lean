@@ -34,7 +34,7 @@ public section
 
 set_option autoImplicit false
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 open Arm64.Process
@@ -373,6 +373,6 @@ private theorem test_sret_exact_stack_entry (onExit : ProcessOutcome → Prop)
         regsOwn rb' ∗ StackBelow rb.sp 0 ∗ ptsToUninit rb.x8 24)
       rb)
 
-end Carbon
+end AtomSep
 
 end

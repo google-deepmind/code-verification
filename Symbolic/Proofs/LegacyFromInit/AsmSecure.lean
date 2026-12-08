@@ -35,9 +35,7 @@ variable (r : ProtocolSetup) (vis : List VisEntry)
 
 /-- Terms observed by the hardware adversary under `vis`: public setup messages (`setupSent r`) and
 terms in `.send`, `.recv`, or `.leak` entries (excluding `.pt`, `.rng`, and `.accept`). -/
-@[expose] def HwAttackerObserves (t : DY.Bytes) : Prop :=
-  t ∈ setupSent r ∨
-  ∃ v ∈ vis, t ∈ v.terms ∧
+@[expose] def HwAttackerObserves (t : DY.Bytes) : Prop := t ∈ setupSent r ∨ ∃ v ∈ vis, t ∈ v.terms ∧
     match v.kind with
     | .send | .recv | .leak => True
     | .pt | .rng | .accept => False

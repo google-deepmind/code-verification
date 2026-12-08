@@ -28,9 +28,9 @@ public section
 
 set_option autoImplicit false
 
-namespace Carbon.Testing.FrictionUpgrades
+namespace AtomSep.Testing.FrictionUpgrades
 
-open Arm64 Arm64.Obj Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.ObjLink
 
 @[expose] def wordsToBytes (ws : List (BitVec 32)) : List (BitVec 8) :=
   ws.flatMap Arm64.leBytes32
@@ -393,7 +393,7 @@ theorem unexposed_widget_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPl
 
 set_option warningAsError false in
 /--
-warning: `#derive_fn_specs`: target `AbiSpec` `Carbon.Testing.FrictionUpgrades.unexposedWidgetSpec` lacks `@[expose]`; mark it `@[expose]` so downstream modules can reduce `.pre`/`.post`/`.stackNeed` in `sym_call`
+warning: `#derive_fn_specs`: target `AbiSpec` `AtomSep.Testing.FrictionUpgrades.unexposedWidgetSpec` lacks `@[expose]`; mark it `@[expose]` so downstream modules can reduce `.pre`/`.post`/`.stackNeed` in `sym_call`
 -/
 #guard_msgs in
 #derive_fn_specs sym "unexposed_widget" from unexposed_widget_atom_ok
@@ -514,9 +514,6 @@ theorem test_link_placement_proj_sep_perm (pl : LinkPlacement) (v0 v1 v2 : BitVe
   pre := fun rb => ptsToU64 rb.x1 .discarded roVal
   post := fun rb rb' => ⌜rb'.x0 = rb.x0 + 1#64⌝
 
-theorem bigCalleeSpec_frameX30 (v : BitVec 64) : (bigCalleeSpec v).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 theorem big_callee_sym_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (extraCtx : SepProp) [SepPersistent extraCtx] (roVal : BitVec 64)
     (hsym : pl.symAddr "big_callee" = pl.atomAddr bigNopCalleeAtom.id) :
@@ -631,6 +628,6 @@ example (onExit : ProcessOutcome → Prop)
   rw [hx0]
   sym_step
 
-end Carbon.Testing.FrictionUpgrades
+end AtomSep.Testing.FrictionUpgrades
 
 end

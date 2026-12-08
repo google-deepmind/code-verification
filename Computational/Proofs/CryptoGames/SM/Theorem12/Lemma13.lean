@@ -296,336 +296,135 @@ theorem doomD3_afterCorr {l : ℕ} {P : Party} {s : SM.GameState St Msg C}
   have hle := le_maxOpt_right s.tL (max (s.epoch .A) (s.epoch .B))
   omega
 
+private theorem doom_oracleImpl_gen (sm : SMScheme Key St Msg Coins C) (Δ qep t : ℕ)
+    (P : SM.GameState St Msg C → Prop)
+    (hEp : ∀ {s s₁ : SM.GameState St Msg C} {Q : Party} {bad : Bool},
+      P s → s.epMgmt Δ qep Q bad = some s₁ → P s₁)
+    (hRec : ∀ {s : SM.GameState St Msg C} {Q : Party} {st' : St} {r : SM.Record Msg C} {ic : Bool},
+      P s → P (s.record Δ Q st' r ic))
+    (hAcc : ∀ {s : SM.GameState St Msg C} {Q : Party} {st' : St} {pos : SM.Pos},
+      P s → P (s.accept Q st' pos))
+    (hWin : ∀ {s : SM.GameState St Msg C}, P s → P { s with win := true })
+    (hCorr : ∀ {s : SM.GameState St Msg C} {Q : Party}, P s → P (s.afterCorr Q))
+    (q : (unifSpec + SM.spec St Msg Coins C).Domain) {s : SM.GameState St Msg C} (hd : P s) :
+    ∀ z ∈ support ((implP sm Δ qep t q).run s), P z.2 := by
+  intro z hz
+  rcases q with n | ((((⟨Q, m, r⟩ | ⟨Q, m₀, m₁, r⟩) | ⟨Q, c⟩) | ⟨Q, c⟩) | Q)
+  · simp only [implP_coin, support_map, Set.mem_image] at hz; rcases hz with ⟨_, _, rfl⟩; exact hd
+  · rw [implP_transmit] at hz
+    simp only [SM.transmitImpl, StateT.run_bind, StateT.run_get, pure_bind] at hz
+    split at hz
+    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; rw [hz]; exact hd
+    · simp only [StateT.run_bind, StateT.run_liftM, bind_assoc, pure_bind, mem_support_bind_iff] at hz
+      rcases hz with ⟨⟨coins, bad⟩, _, hz⟩
+      split at hz
+      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; rw [hz]; exact hd
+      · rename_i s₁ hep
+        simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure, support_pure,
+          Set.mem_singleton_iff] at hz
+        rw [hz]; exact hRec (hEp hd hep)
+  · rw [implP_chall] at hz
+    simp only [SM.challImpl, StateT.run_bind, StateT.run_get, pure_bind] at hz
+    split at hz
+    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; rw [hz]; exact hd
+    · simp only [StateT.run_bind, StateT.run_liftM, bind_assoc, pure_bind, mem_support_bind_iff] at hz
+      rcases hz with ⟨⟨coins, bad⟩, _, hz⟩
+      split at hz
+      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; rw [hz]; exact hd
+      · rename_i s₁ hep
+        split at hz
+        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; rw [hz]; exact hd
+        · simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure, support_pure,
+            Set.mem_singleton_iff] at hz
+          rw [hz]; exact hRec (hEp hd hep)
+  · rw [implP_deliver] at hz
+    simp only [SM.deliverImpl, StateT.run_bind, StateT.run_get, pure_bind] at hz
+    split at hz
+    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; rw [hz]; exact hd
+    · split at hz
+      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; rw [hz]; exact hd
+      · split at hz
+        · split at hz <;>
+            simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure, support_pure,
+              Set.mem_singleton_iff] at hz <;> rw [hz]
+          · exact hWin hd
+          · exact hd
+        · split at hz <;>
+            simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure, support_pure,
+              Set.mem_singleton_iff] at hz <;> rw [hz]
+          · exact hWin (hAcc hd)
+          · exact hAcc hd
+  · rw [implP_inject] at hz
+    simp only [SM.injectImpl, StateT.run_bind, StateT.run_get, pure_bind] at hz
+    split at hz
+    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; rw [hz]; exact hd
+    · split at hz
+      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; rw [hz]; exact hd
+      · split at hz
+        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; rw [hz]; exact hd
+        · split at hz
+          · simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure, support_pure,
+              Set.mem_singleton_iff] at hz; rw [hz]; exact hAcc hd
+          · split at hz <;>
+              simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure, support_pure,
+                Set.mem_singleton_iff] at hz <;> rw [hz]
+            · exact hWin hd
+            · exact hd
+  · rw [implP_corr] at hz
+    simp only [SM.corrImpl, StateT.run_bind, StateT.run_get, pure_bind] at hz
+    split at hz
+    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; rw [hz]; exact hd
+    · simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure, support_pure,
+        Set.mem_singleton_iff] at hz; rw [hz]; exact hCorr hd
+
+private theorem doom_simulateQ_gen (sm : SMScheme Key St Msg Coins C) (Δ qep t : ℕ)
+    (P : SM.GameState St Msg C → Prop)
+    (hStep : ∀ q {s}, P s → ∀ z ∈ support ((implP sm Δ qep t q).run s), P z.2)
+    {α : Type} (oa : SM.AdversaryComp St Msg Coins C α) :
+    ∀ {s : SM.GameState St Msg C}, P s →
+      ∀ z ∈ support ((simulateQ (implP sm Δ qep t) oa).run s), P z.2 := by
+  induction oa using OracleComp.inductionOn with
+  | pure a =>
+    intro s hd z hz
+    simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
+    rw [hz]; exact hd
+  | query_bind q mx ih =>
+    intro s hd z hz
+    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
+      id_map, StateT.run_bind, mem_support_bind_iff] at hz
+    rcases hz with ⟨⟨u, s'⟩, hu, hz⟩
+    exact ih u (hStep q hd ⟨u, s'⟩ hu) z hz
+
 theorem doomD1_oracleImpl (sm : SMScheme Key St Msg Coins C) (Δ qep : ℕ) (tL : Option ℕ) (t : ℕ)
     (q : (unifSpec + SM.spec St Msg Coins C).Domain) {s : SM.GameState St Msg C}
     (hd : DoomD1 tL t s) :
-    ∀ z ∈ support ((implP sm Δ qep t q).run s), DoomD1 tL t z.2 := by
-  rcases q with n | ((((q | q) | q) | q) | P)
-  · intro z hz
-    simp only [implP_coin, support_map, Set.mem_image] at hz
-    rcases hz with ⟨_, _, rfl⟩
-    exact hd
-  · rcases q with ⟨P, m, r⟩
-    intro z hz
-    rw [implP_transmit] at hz
-    simp only [SM.transmitImpl, StateT.run_bind, StateT.run_get, pure_bind] at hz
-    split at hz
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-      rw [hz]; exact hd
-    · simp only [StateT.run_bind, StateT.run_liftM, bind_assoc, pure_bind,
-        mem_support_bind_iff] at hz
-      rcases hz with ⟨⟨coins, bad⟩, _, hz⟩
-      split at hz
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-        rw [hz]; exact hd
-      · rename_i s₁ hep
-        simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-          support_pure, Set.mem_singleton_iff] at hz
-        rw [hz]
-        exact doomD1_epMgmt (s₁ := s₁) hd hep
-  · rcases q with ⟨P, m₀, m₁, r⟩
-    intro z hz
-    rw [implP_chall] at hz
-    simp only [SM.challImpl, StateT.run_bind, StateT.run_get, pure_bind] at hz
-    split at hz
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-      rw [hz]; exact hd
-    · simp only [StateT.run_bind, StateT.run_liftM, bind_assoc, pure_bind,
-        mem_support_bind_iff] at hz
-      rcases hz with ⟨⟨coins, bad⟩, _, hz⟩
-      split at hz
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-        rw [hz]; exact hd
-      · rename_i s₁ hep
-        split at hz
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-          rw [hz]; exact hd
-        · simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-            support_pure, Set.mem_singleton_iff] at hz
-          rw [hz]
-          exact doomD1_epMgmt (s₁ := s₁) hd hep
-  · rcases q with ⟨P, c⟩
-    intro z hz
-    rw [implP_deliver] at hz
-    simp only [SM.deliverImpl, StateT.run_bind, StateT.run_get, pure_bind] at hz
-    split at hz
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-      rw [hz]; exact hd
-    · split at hz
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-        rw [hz]; exact hd
-      · split at hz
-        · split at hz <;>
-            simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-              support_pure, Set.mem_singleton_iff] at hz <;>
-            rw [hz] <;> exact hd
-        · split at hz <;>
-            simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-              support_pure, Set.mem_singleton_iff] at hz <;>
-            rw [hz] <;> exact hd
-  · rcases q with ⟨P, c⟩
-    intro z hz
-    rw [implP_inject] at hz
-    simp only [SM.injectImpl, StateT.run_bind, StateT.run_get, pure_bind] at hz
-    split at hz
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-      rw [hz]; exact hd
-    · split at hz
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-        rw [hz]; exact hd
-      · split at hz
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-          rw [hz]; exact hd
-        · split at hz
-          · simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-              support_pure, Set.mem_singleton_iff] at hz
-            rw [hz]; exact hd
-          · split at hz <;>
-              simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-                support_pure, Set.mem_singleton_iff] at hz <;>
-              rw [hz] <;> exact hd
-  · intro z hz
-    rw [implP_corr] at hz
-    simp only [SM.corrImpl, StateT.run_bind, StateT.run_get, pure_bind] at hz
-    split at hz
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-      rw [hz]; exact hd
-    · simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-        support_pure, Set.mem_singleton_iff] at hz
-      rw [hz]
-      rcases hd with ⟨l, hl, h1, h2⟩
-      exact ⟨l, List.mem_cons_of_mem _ hl, h1, h2⟩
+    ∀ z ∈ support ((implP sm Δ qep t q).run s), DoomD1 tL t z.2 :=
+  doom_oracleImpl_gen sm Δ qep t (DoomD1 tL t) doomD1_epMgmt id id id
+    (fun ⟨l, hl, h1, h2⟩ => ⟨l, List.mem_cons_of_mem _ hl, h1, h2⟩) q hd
 
 theorem doomD3_oracleImpl (sm : SMScheme Key St Msg Coins C) (Δ qep l t : ℕ)
     (q : (unifSpec + SM.spec St Msg Coins C).Domain) {s : SM.GameState St Msg C}
     (hd : DoomD3 l s) :
-    ∀ z ∈ support ((implP sm Δ qep t q).run s), DoomD3 l z.2 := by
-  rcases q with n | ((((q | q) | q) | q) | P)
-  · intro z hz
-    simp only [implP_coin, support_map, Set.mem_image] at hz
-    rcases hz with ⟨_, _, rfl⟩
-    exact hd
-  · rcases q with ⟨P, m, r⟩
-    intro z hz
-    rw [implP_transmit] at hz
-    simp only [SM.transmitImpl, StateT.run_bind, StateT.run_get, pure_bind] at hz
-    split at hz
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-      rw [hz]; exact hd
-    · simp only [StateT.run_bind, StateT.run_liftM, bind_assoc, pure_bind,
-        mem_support_bind_iff] at hz
-      rcases hz with ⟨⟨coins, bad⟩, _, hz⟩
-      split at hz
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-        rw [hz]; exact hd
-      · rename_i s₁ hep
-        simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-          support_pure, Set.mem_singleton_iff] at hz
-        rw [hz]
-        exact doomD3_epMgmt (s₁ := s₁) hd hep
-  · rcases q with ⟨P, m₀, m₁, r⟩
-    intro z hz
-    rw [implP_chall] at hz
-    simp only [SM.challImpl, StateT.run_bind, StateT.run_get, pure_bind] at hz
-    split at hz
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-      rw [hz]; exact hd
-    · simp only [StateT.run_bind, StateT.run_liftM, bind_assoc, pure_bind,
-        mem_support_bind_iff] at hz
-      rcases hz with ⟨⟨coins, bad⟩, _, hz⟩
-      split at hz
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-        rw [hz]; exact hd
-      · rename_i s₁ hep
-        split at hz
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-          rw [hz]; exact hd
-        · simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-            support_pure, Set.mem_singleton_iff] at hz
-          rw [hz]
-          exact doomD3_epMgmt (s₁ := s₁) hd hep
-  · rcases q with ⟨P, c⟩
-    intro z hz
-    rw [implP_deliver] at hz
-    simp only [SM.deliverImpl, StateT.run_bind, StateT.run_get, pure_bind] at hz
-    split at hz
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-      rw [hz]; exact hd
-    · split at hz
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-        rw [hz]; exact hd
-      · split at hz
-        · split at hz <;>
-            simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-              support_pure, Set.mem_singleton_iff] at hz <;>
-            rw [hz] <;> exact hd
-        · rename_i r _ _ st' t' i' m' _
-          split at hz <;>
-            simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-              support_pure, Set.mem_singleton_iff] at hz <;>
-            rw [hz] <;> exact doomD3_accept (st' := st') (pos := r.pos) hd
-  · rcases q with ⟨P, c⟩
-    intro z hz
-    rw [implP_inject] at hz
-    simp only [SM.injectImpl, StateT.run_bind, StateT.run_get, pure_bind] at hz
-    split at hz
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-      rw [hz]; exact hd
-    · split at hz
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-        rw [hz]; exact hd
-      · split at hz
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-          rw [hz]; exact hd
-        · split at hz
-          · simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-              support_pure, Set.mem_singleton_iff] at hz
-            rw [hz]; exact doomD3_accept hd
-          · split at hz <;>
-              simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-                support_pure, Set.mem_singleton_iff] at hz <;>
-              rw [hz] <;> exact hd
-  · intro z hz
-    rw [implP_corr] at hz
-    simp only [SM.corrImpl, StateT.run_bind, StateT.run_get, pure_bind] at hz
-    split at hz
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-      rw [hz]; exact hd
-    · simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-        support_pure, Set.mem_singleton_iff] at hz
-      rw [hz]
-      exact doomD3_afterCorr hd
+    ∀ z ∈ support ((implP sm Δ qep t q).run s), DoomD3 l z.2 :=
+  doom_oracleImpl_gen sm Δ qep t (DoomD3 l) doomD3_epMgmt id doomD3_accept id doomD3_afterCorr q hd
 
 theorem doomD2_oracleImpl (sm : SMScheme Key St Msg Coins C) (Δ qep t : ℕ)
     (q : (unifSpec + SM.spec St Msg Coins C).Domain) {s : SM.GameState St Msg C}
     (hd : DoomD2 Δ t s) :
-    ∀ z ∈ support ((implP sm Δ qep t q).run s), DoomD2 Δ t z.2 := by
-  rcases q with n | ((((q | q) | q) | q) | P)
-  · intro z hz
-    simp only [implP_coin, support_map, Set.mem_image] at hz
-    rcases hz with ⟨_, _, rfl⟩
-    exact hd
-  · rcases q with ⟨P, m, r⟩
-    intro z hz
-    rw [implP_transmit] at hz
-    simp only [SM.transmitImpl, StateT.run_bind, StateT.run_get, pure_bind] at hz
-    split at hz
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-      rw [hz]; exact hd
-    · simp only [StateT.run_bind, StateT.run_liftM, bind_assoc, pure_bind,
-        mem_support_bind_iff] at hz
-      rcases hz with ⟨⟨coins, bad⟩, _, hz⟩
-      split at hz
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-        rw [hz]; exact hd
-      · rename_i s₁ hep
-        simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-          support_pure, Set.mem_singleton_iff] at hz
-        rw [hz]
-        exact healedBy_epMgmt_false (s₁ := s₁) hd hep
-  · rcases q with ⟨P, m₀, m₁, r⟩
-    intro z hz
-    rw [implP_chall] at hz
-    simp only [SM.challImpl, StateT.run_bind, StateT.run_get, pure_bind] at hz
-    split at hz
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-      rw [hz]; exact hd
-    · simp only [StateT.run_bind, StateT.run_liftM, bind_assoc, pure_bind,
-        mem_support_bind_iff] at hz
-      rcases hz with ⟨⟨coins, bad⟩, _, hz⟩
-      split at hz
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-        rw [hz]; exact hd
-      · rename_i s₁ hep
-        split at hz
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-          rw [hz]; exact hd
-        · simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-            support_pure, Set.mem_singleton_iff] at hz
-          rw [hz]
-          exact healedBy_epMgmt_false (s₁ := s₁) hd hep
-  · rcases q with ⟨P, c⟩
-    intro z hz
-    rw [implP_deliver] at hz
-    simp only [SM.deliverImpl, StateT.run_bind, StateT.run_get, pure_bind] at hz
-    split at hz
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-      rw [hz]; exact hd
-    · split at hz
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-        rw [hz]; exact hd
-      · split at hz
-        · split at hz <;>
-            simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-              support_pure, Set.mem_singleton_iff] at hz <;>
-            rw [hz] <;> exact hd
-        · split at hz <;>
-            simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-              support_pure, Set.mem_singleton_iff] at hz <;>
-            rw [hz] <;> exact hd
-  · rcases q with ⟨P, c⟩
-    intro z hz
-    rw [implP_inject] at hz
-    simp only [SM.injectImpl, StateT.run_bind, StateT.run_get, pure_bind] at hz
-    split at hz
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-      rw [hz]; exact hd
-    · split at hz
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-        rw [hz]; exact hd
-      · split at hz
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-          rw [hz]; exact hd
-        · split at hz
-          · simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-              support_pure, Set.mem_singleton_iff] at hz
-            rw [hz]; exact hd
-          · split at hz <;>
-              simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-                support_pure, Set.mem_singleton_iff] at hz <;>
-              rw [hz] <;> exact hd
-  · intro z hz
-    rw [implP_corr] at hz
-    simp only [SM.corrImpl, StateT.run_bind, StateT.run_get, pure_bind] at hz
-    split at hz
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-      rw [hz]; exact hd
-    · simp only [StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure,
-        support_pure, Set.mem_singleton_iff] at hz
-      rw [hz]
-      exact healedBy_leak_false hd
+    ∀ z ∈ support ((implP sm Δ qep t q).run s), DoomD2 Δ t z.2 :=
+  doom_oracleImpl_gen sm Δ qep t (DoomD2 Δ t) healedBy_epMgmt_false id id id healedBy_leak_false q hd
 
 theorem doomD1_simulateQ (sm : SMScheme Key St Msg Coins C) (Δ qep : ℕ) (tL : Option ℕ) (t : ℕ)
     {α : Type} (oa : SM.AdversaryComp St Msg Coins C α) :
     ∀ {s : SM.GameState St Msg C}, DoomD1 tL t s →
-      ∀ z ∈ support ((simulateQ (implP sm Δ qep t) oa).run s), DoomD1 tL t z.2 := by
-  induction oa using OracleComp.inductionOn with
-  | pure a =>
-    intro s hd z hz
-    simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-    rw [hz]; exact hd
-  | query_bind q mx ih =>
-    intro s hd z hz
-    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-      id_map, StateT.run_bind, mem_support_bind_iff] at hz
-    rcases hz with ⟨⟨u, s'⟩, hu, hz⟩
-    exact ih u (doomD1_oracleImpl sm Δ qep tL t q hd ⟨u, s'⟩ hu) z hz
+      ∀ z ∈ support ((simulateQ (implP sm Δ qep t) oa).run s), DoomD1 tL t z.2 :=
+  doom_simulateQ_gen sm Δ qep t (DoomD1 tL t) (fun q _ hd => doomD1_oracleImpl sm Δ qep tL t q hd) oa
 
 theorem doomD3_simulateQ (sm : SMScheme Key St Msg Coins C) (Δ qep l t : ℕ)
     {α : Type} (oa : SM.AdversaryComp St Msg Coins C α) :
     ∀ {s : SM.GameState St Msg C}, DoomD3 l s →
-      ∀ z ∈ support ((simulateQ (implP sm Δ qep t) oa).run s), DoomD3 l z.2 := by
-  induction oa using OracleComp.inductionOn with
-  | pure a =>
-    intro s hd z hz
-    simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-    rw [hz]; exact hd
-  | query_bind q mx ih =>
-    intro s hd z hz
-    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-      id_map, StateT.run_bind, mem_support_bind_iff] at hz
-    rcases hz with ⟨⟨u, s'⟩, hu, hz⟩
-    exact ih u (doomD3_oracleImpl sm Δ qep l t q hd ⟨u, s'⟩ hu) z hz
+      ∀ z ∈ support ((simulateQ (implP sm Δ qep t) oa).run s), DoomD3 l z.2 :=
+  doom_simulateQ_gen sm Δ qep t (DoomD3 l) (fun q _ hd => doomD3_oracleImpl sm Δ qep l t q hd) oa
 
 theorem deq_privEnd_of_doomD1 (sm : SMScheme Key St Msg Coins C) (Δ qep : ℕ) (tL : Option ℕ) (t : ℕ)
     (b : Bool) (oa : SM.Adversary St Msg Coins C) {s : SM.GameState St Msg C}

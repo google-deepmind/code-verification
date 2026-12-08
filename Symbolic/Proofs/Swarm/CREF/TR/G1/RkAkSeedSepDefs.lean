@@ -72,8 +72,7 @@ variable (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
 /-- Honest intermediate root-key nodes with peer key `pk`: a stored state's root key after
 receiving `pk` (before drawing a new `dhs`), or Bob's first PQXDH root step. -/
 @[expose] def RkInter (T : ExecTrace) (pk x : DY.Bytes) : Prop :=
-  (∃ (p : Participant) (st : TRState) (i₀ : Nat), TRStateStoredAt p st i₀ T ∧
-    x = (createChain st.rk pk st.dhs).1) ∨
+  (∃ (p : Participant) (st : TRState) (i₀ : Nat), TRStateStoredAt p st i₀ T ∧ x = (createChain st.rk pk st.dhs).1) ∨
   (∃ (keys : HandshakeKeys) (t : Nat) (b : Participant) (idx : Nat), BobDoneKeys T keys ∧
     CompTrace.PQXDHStoredAt T b { kind := .signedPrekey, sk := randTerm t 32 } idx ∧
     x = (createChain keys.rk pk (randTerm t 32)).1)

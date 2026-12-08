@@ -323,75 +323,31 @@ theorem sessionSlotIdx_lt {S : Setup} (sid : SessionId S) :
 
 theorem sessionSlotIdx_inj {S : Setup} {sid1 sid2 : SessionId S}
     (h : sessionSlotIdx sid1 = sessionSlotIdx sid2) : sid1 = sid2 := by
-  cases sid1 with
-  | sendOPK u1 i1 =>
-    have h1 := fin_pair_flat_lt u1 i1
-    cases sid2 with
-    | sendOPK u2 i2 =>
-      rcases nat_pair_flat_inj i1.isLt i2.isLt h with ⟨hu, hi⟩
-      rw [Fin.ext hu, Fin.ext hi]
-    | sendNoOPK u2 i2 =>
-      simp only [sessionSlotIdx, Setup.N_send_opk_tot] at h; omega
-    | recvOPK k2 j2 o2 =>
-      simp only [sessionSlotIdx, Setup.N_send_tot, Setup.N_send_opk_tot] at h; omega
-    | recvNoOPK k2 j2 l2 =>
-      simp only [sessionSlotIdx, Setup.N_send_tot, Setup.N_send_opk_tot] at h; omega
-  | sendNoOPK u1 i1 =>
-    have h1 := fin_pair_flat_lt u1 i1
-    cases sid2 with
-    | sendOPK u2 i2 =>
-      have h2 := fin_pair_flat_lt u2 i2
-      simp only [sessionSlotIdx, Setup.N_send_opk_tot] at h; omega
-    | sendNoOPK u2 i2 =>
-      simp only [sessionSlotIdx] at h
-      rcases nat_pair_flat_inj i1.isLt i2.isLt (Nat.add_left_cancel h) with ⟨hu, hi⟩
-      rw [Fin.ext hu, Fin.ext hi]
-    | recvOPK k2 j2 o2 =>
-      simp only [sessionSlotIdx, Setup.N_send_tot, Setup.N_send_opk_tot, Setup.N_send_no_opk_tot]
-        at h; omega
-    | recvNoOPK k2 j2 l2 =>
-      simp only [sessionSlotIdx, Setup.N_send_tot, Setup.N_send_opk_tot, Setup.N_send_no_opk_tot]
-        at h; omega
-  | recvOPK k1 j1 o1 =>
-    have hkj1 := fin_pair_flat_lt k1 j1
-    have h1 := fin_pair_flat_lt ⟨k1.val * S.N_recv + j1.val, hkj1⟩ o1
-    cases sid2 with
-    | sendOPK u2 i2 =>
-      have h2 := fin_pair_flat_lt u2 i2
-      simp only [sessionSlotIdx, Setup.N_send_tot, Setup.N_send_opk_tot] at h; omega
-    | sendNoOPK u2 i2 =>
-      have h2 := fin_pair_flat_lt u2 i2
-      simp only [sessionSlotIdx, Setup.N_send_tot, Setup.N_send_opk_tot, Setup.N_send_no_opk_tot]
-        at h; omega
-    | recvOPK k2 j2 o2 =>
-      simp only [sessionSlotIdx] at h
-      rcases nat_pair_flat_inj o1.isLt o2.isLt (Nat.add_left_cancel h) with ⟨hkj, ho⟩
-      rcases nat_pair_flat_inj j1.isLt j2.isLt hkj with ⟨hk, hj⟩
-      rw [Fin.ext hk, Fin.ext hj, Fin.ext ho]
-    | recvNoOPK k2 j2 l2 =>
-      simp only [sessionSlotIdx, Setup.N_opk_tot, Setup.N_spk_tot] at h h1; omega
-  | recvNoOPK k1 j1 l1 =>
-    have hkj1 := fin_pair_flat_lt k1 j1
-    have h1 := fin_pair_flat_lt ⟨k1.val * S.N_recv + j1.val, hkj1⟩ l1
-    cases sid2 with
-    | sendOPK u2 i2 =>
-      have h2 := fin_pair_flat_lt u2 i2
-      simp only [sessionSlotIdx, Setup.N_send_tot, Setup.N_send_opk_tot] at h; omega
-    | sendNoOPK u2 i2 =>
-      have h2 := fin_pair_flat_lt u2 i2
-      simp only [sessionSlotIdx, Setup.N_send_tot, Setup.N_send_opk_tot, Setup.N_send_no_opk_tot]
-        at h; omega
-    | recvOPK k2 j2 o2 =>
-      have hkj2 := fin_pair_flat_lt k2 j2
-      have h2 := fin_pair_flat_lt ⟨k2.val * S.N_recv + j2.val, hkj2⟩ o2
-      simp only [sessionSlotIdx, Setup.N_opk_tot, Setup.N_spk_tot] at h h2; omega
-    | recvNoOPK k2 j2 l2 =>
-      simp only [sessionSlotIdx] at h
-      have h2 : (k1.val * S.N_recv + j1.val) * S.N_no_opk + l1.val =
-          (k2.val * S.N_recv + j2.val) * S.N_no_opk + l2.val := by omega
-      rcases nat_pair_flat_inj l1.isLt l2.isLt h2 with ⟨hkj, hl⟩
-      rcases nat_pair_flat_inj j1.isLt j2.isLt hkj with ⟨hk, hj⟩
-      rw [Fin.ext hk, Fin.ext hj, Fin.ext hl]
+  have hBnd : ∀ (sid : SessionId S),
+      match sid with
+      | .sendOPK u i => u.val * S.N_send_opk + i.val < S.N_send_opk_tot
+      | .sendNoOPK u i => u.val * S.N_send_no_opk + i.val < S.N_send_no_opk_tot
+      | .recvOPK k j o => (k.val * S.N_recv + j.val) * S.N_opk + o.val < S.N_opk_tot
+      | .recvNoOPK k j l => (k.val * S.N_recv + j.val) * S.N_no_opk + l.val < S.N_no_opk_tot := by
+    intro sid; cases sid with
+    | sendOPK u i => exact fin_pair_flat_lt u i
+    | sendNoOPK u i => exact fin_pair_flat_lt u i
+    | recvOPK k j o => exact fin_pair_flat_lt ⟨k.val * S.N_recv + j.val, fin_pair_flat_lt k j⟩ o
+    | recvNoOPK k j l => exact fin_pair_flat_lt ⟨k.val * S.N_recv + j.val, fin_pair_flat_lt k j⟩ l
+  have h1 := hBnd sid1; have h2 := hBnd sid2
+  cases sid1 <;> cases sid2 <;>
+    simp only [sessionSlotIdx, Setup.N_send_tot, Setup.N_opk_tot, Setup.N_spk_tot] at h h1 h2
+  all_goals first
+    | omega
+    | (rename_i k1 j1 o1 k2 j2 o2
+       rcases nat_pair_flat_inj o1.isLt o2.isLt
+         (by first | exact Nat.add_left_cancel h | exact Nat.add_left_cancel (Nat.add_left_cancel h)) with ⟨hkj, ho⟩
+       rcases nat_pair_flat_inj j1.isLt j2.isLt hkj with ⟨hk, hj⟩
+       rw [Fin.ext hk, Fin.ext hj, Fin.ext ho])
+    | (rename_i u1 i1 u2 i2
+       rcases nat_pair_flat_inj i1.isLt i2.isLt
+         (by first | exact h | exact Nat.add_left_cancel h) with ⟨hu, hi⟩
+       rw [Fin.ext hu, Fin.ext hi])
 
 theorem spkBundles_nodup_flatIdx {S : Setup} {spkBundles : List ((Nat × Nat) × SpkBundleEntry)}
     (hValSpk : ValidSpkBundles S spkBundles) :
@@ -570,6 +526,48 @@ theorem exists_uncorrupted_of_isHonestUncorruptedPeer_isSome {S : Setup} (P : Pr
         find?_eq_some_of_nodup_map Prod.fst hValPrin.2 hMem,
         hCorr, beq_iff_eq.mp hPow⟩
 
+private theorem badKeyIndFgAny_of_resp_dh1 {S : Setup} (P : Primitives)
+    (hP : CryptoWellFormedPrimitivesδ P) (maxLen : ℕ)
+    (hst : KeyIndShCrState S) (advRoLog : List Bytes)
+    (hKS : ValidKeyStores S P hst.base)
+    {k : Fin S.N_id} {j : Fin S.N_recv} {bEntry : SpkBundleEntry} {ikAPk spkPk : Bytes}
+    (hbMem : ((k.val, j.val), bEntry) ∈ hst.base.spkBundles) (hrSpk : spkPk = bEntry.spkPk)
+    (hPeer : (isHonestUncorruptedPeer P hst.base.principals ikAPk).isSome = true)
+    (hNotRev : (!isSpkRevealed P hst.base.spkBundles spkPk) = true)
+    (hWit : let bIdx := _root_.Proofs.SignalPqxdh.Security.FgGapDh.spkBundleFlatIdxVal S (k.val, j.val)
+      let target := P.x25519 bEntry.spkSk ikAPk
+      (∃ sec ∈ advRoLog.take maxLen, extractDh1 sec = target) ∨
+      (∃ s ∈ hst.base.sessions.take S.N_dh,
+        initDh1Cand S P (eraseSpkBundlesFg S bIdx hst.base.spkBundles)
+          (hst.base.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk))) s = target) ∨
+      (∃ r ∈ hst.base.respSessions.take S.N_sess_tot,
+        respDh1Cand S P (eraseSpkBundlesFg S bIdx hst.base.spkBundles) r = target)) :
+    badKeyIndFgAny P maxLen hst.base advRoLog = true := by
+  rcases hKS with ⟨hValPrin, hValSpk, _, hPrins, hSpks, _, _⟩
+  rcases exists_uncorrupted_of_isHonestUncorruptedPeer_isSome P hst.base hValPrin hPeer with
+    ⟨u, uEntry, huLt, huMem, hFindP, huCorr, hPowIkA⟩
+  have hbNotRev : (!bEntry.revealed) = true :=
+    not_revealed_of_not_isSpkRevealed P hst.base.spkBundles hbMem (congrArg P.pow8 hrSpk) hNotRev
+  have huIk := hPrins (u, uEntry) huMem
+  have hbSpk := hSpks ((k.val, j.val), bEntry) hbMem
+  let bIdx := _root_.Proofs.SignalPqxdh.Security.FgGapDh.spkBundleFlatIdxVal S (k.val, j.val)
+  have hbIdxLt : bIdx < S.N_spk_tot := spkBundleFlatIdxVal_lt ⟨k.isLt, j.isLt⟩
+  have hFindB := find?_eq_some_of_nodup_map
+    (fun kv => _root_.Proofs.SignalPqxdh.Security.FgGapDh.spkBundleFlatIdxVal S kv.1)
+    (spkBundles_nodup_flatIdx hValSpk) hbMem
+  have hDh1Comm : P.x25519 bEntry.spkSk ikAPk = P.x25519 uEntry.secIKA0 bEntry.spkPk := by
+    rw [x25519_comm_of_pow8_eq P hP bEntry.spkSk uEntry.secIKA0 ikAPk (by rw [hPowIkA, huIk.2]), ← hbSpk.2.1]
+  have hAt : badKeyIndFgDh1At P maxLen u bIdx hst.base advRoLog = true := by
+    unfold badKeyIndFgDh1At; rw [hFindP, hFindB]; dsimp only
+    simp only [huCorr, Bool.not_false, hbNotRev, Bool.true_and, Bool.or_eq_true, List.any_eq_true,
+      beq_iff_eq]
+    rcases hWit with ⟨sec, hSec, hE⟩ | ⟨s, hs, hE⟩ | ⟨r, hr, hE⟩
+    · exact Or.inl (Or.inl ⟨sec, hSec, hE.trans hDh1Comm⟩)
+    · exact Or.inl (Or.inr ⟨s, hs, hE.trans hDh1Comm⟩)
+    · exact Or.inr ⟨r, hr, hE.trans hDh1Comm⟩
+  unfold badKeyIndFgAny; simp only [Bool.or_eq_true, List.any_eq_true, List.mem_range]
+  exact Or.inl ⟨u, huLt, bIdx, hbIdxLt, hAt⟩
+
 theorem badKeyIndFgAny_of_resp_mem_advRoLog {S : Setup} (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (maxLen : ℕ)
     (hst : KeyIndShCrState S) (advRoLog : List Bytes)
@@ -580,41 +578,12 @@ theorem badKeyIndFgAny_of_resp_mem_advRoLog {S : Setup} (P : Primitives)
     (hRoMem : r.drKeyReal.rootKey ∈ advRoLog.take maxLen) :
     badKeyIndFgAny P maxLen hst.base advRoLog = true := by
   have hw := hP.toWellFormedPrimitivesδ
-  rcases hKS with ⟨hValPrin, hValSpk, _, hPrins, hSpks, _, _⟩
-  rcases exists_uncorrupted_of_isHonestUncorruptedPeer_isSome P hst.base hValPrin hPeer with
-    ⟨u, uEntry, huLt, huMem, hFindP, huCorr, hPowIkA⟩
-  rcases hr with ⟨k, j, _, bEntry, ss, _, _, _, hbMem, _,
+  rcases hr with ⟨k, j, _, bEntry, _, _, _, _, hbMem, _,
     _, hrSpk, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hrOpkCases⟩
-  have hbNotRev : (!bEntry.revealed) = true :=
-    not_revealed_of_not_isSpkRevealed P hst.base.spkBundles hbMem (congrArg P.pow8 hrSpk) hNotRev
-  have huIk := hPrins (u, uEntry) huMem
-  have hbSpk := hSpks ((k.val, j.val), bEntry) hbMem
-  let bIdx := _root_.Proofs.SignalPqxdh.Security.FgGapDh.spkBundleFlatIdxVal S (k.val, j.val)
-  have hbIdxLt : bIdx < S.N_spk_tot := spkBundleFlatIdxVal_lt ⟨k.isLt, j.isLt⟩
-  have hFindB : hst.base.spkBundles.find?
-      (fun (k', _) => _root_.Proofs.SignalPqxdh.Security.FgGapDh.spkBundleFlatIdxVal S k' == bIdx) =
-      some ((k.val, j.val), bEntry) :=
-    find?_eq_some_of_nodup_map
-      (fun kv => _root_.Proofs.SignalPqxdh.Security.FgGapDh.spkBundleFlatIdxVal S kv.1)
-      (spkBundles_nodup_flatIdx hValSpk) hbMem
-  have hDh1Comm : P.x25519 bEntry.spkSk r.hdr.ikAPk = P.x25519 uEntry.secIKA0 bEntry.spkPk := by
-    have hPowBase : P.pow8 r.hdr.ikAPk = P.pow8 (P.x25519Base uEntry.secIKA0) := by
-      rw [hPowIkA, huIk.2]
-    rw [x25519_comm_of_pow8_eq P hP bEntry.spkSk uEntry.secIKA0 r.hdr.ikAPk hPowBase, ← hbSpk.2.1]
-  have hDh1 : extractDh1 r.drKeyReal.rootKey = P.x25519 uEntry.secIKA0 bEntry.spkPk := by
-    rcases hrOpkCases with ⟨_, _, hrKey⟩ | ⟨_, _, _, _, _, hrKey⟩ <;> {
-      rw [hrKey, extractDh1_buildSecrets (hw.x25519_len _ _), hDh1Comm]
-    }
-  have hAt : badKeyIndFgDh1At P maxLen u bIdx hst.base advRoLog = true := by
-    unfold badKeyIndFgDh1At
-    rw [hFindP, hFindB]
-    dsimp only
-    simp only [huCorr, Bool.not_false, hbNotRev, Bool.true_and, Bool.or_eq_true, List.any_eq_true,
-      beq_iff_eq]
-    exact Or.inl (Or.inl ⟨r.drKeyReal.rootKey, hRoMem, hDh1⟩)
-  unfold badKeyIndFgAny
-  simp only [Bool.or_eq_true, List.any_eq_true, List.mem_range]
-  exact Or.inl ⟨u, huLt, bIdx, hbIdxLt, hAt⟩
+  refine badKeyIndFgAny_of_resp_dh1 P hP maxLen hst advRoLog hKS hbMem hrSpk hPeer hNotRev
+    (Or.inl ⟨r.drKeyReal.rootKey, hRoMem, ?_⟩)
+  rcases hrOpkCases with ⟨_, _, hrKey⟩ | ⟨_, _, _, _, _, hrKey⟩ <;>
+    rw [hrKey, extractDh1_buildSecrets (hw.x25519_len _ _)]
 
 theorem badKeyIndFgAny_of_resp_init_drKeyReal_eq {S : Setup} (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (maxLen : ℕ)
@@ -635,79 +604,39 @@ theorem badKeyIndFgAny_of_resp_init_drKeyReal_eq {S : Setup} (P : Primitives)
     badKeyIndFgAny P maxLen hst.base advRoLog = true := by
   have hw := hP.toWellFormedPrimitivesδ
   have hs := hSessValid s hsMem
-  have hNePowSpk : P.pow8 s.peerSpkPk ≠ P.pow8 r.spkPk := by
-    intro hPow
-    have hPart := drKeyReal_eq_imp_keyIndPartner_of_pow8_spk_eq P hP hst hKS hNoBadKem hSendLe hs hr
-      hPow hKeyEq
-    rw [hPart] at hNotPart
+  have hNePowSpk : P.pow8 s.peerSpkPk ≠ P.pow8 r.spkPk := fun hPow => by
+    rw [drKeyReal_eq_imp_keyIndPartner_of_pow8_spk_eq P hP hst hKS hNoBadKem hSendLe hs hr hPow hKeyEq] at hNotPart
     nomatch hNotPart
-  rcases hKS with ⟨hValPrin, hValSpk, _, hPrins, hSpks, _, hAdvKeys⟩
-  rcases exists_uncorrupted_of_isHonestUncorruptedPeer_isSome P hst.base hValPrin hPeer with
-    ⟨u, uEntry, huLt, huMem, hFindP, huCorr, hPowIkA⟩
+  have hKS0 := hKS
+  rcases hKS with ⟨_, hValSpk, _, hPrins, hSpks, _, hAdvKeys⟩
   rcases hr with ⟨k, j, _, bEntry, _, _, _, _, hbMem, _,
     _, hrSpk, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hrOpkCases⟩
-  have hbNotRev : (!bEntry.revealed) = true :=
-    not_revealed_of_not_isSpkRevealed P hst.base.spkBundles hbMem (congrArg P.pow8 hrSpk) hNotRev
   rcases hs with ⟨_, _, _, _, _, _, _, _, _, _, _,
     u2, u2Entry, _, _, _, hu2Mem, hsIkPk, _, _, _, _, _, _, _, hsKey⟩
-  have huIk := hPrins (u, uEntry) huMem
   have hu2Ik := hPrins (u2, u2Entry) hu2Mem
   have hbSpk := hSpks ((k.val, j.val), bEntry) hbMem
   let bIdx := _root_.Proofs.SignalPqxdh.Security.FgGapDh.spkBundleFlatIdxVal S (k.val, j.val)
-  have hbIdxLt : bIdx < S.N_spk_tot := spkBundleFlatIdxVal_lt ⟨k.isLt, j.isLt⟩
   have hNodupFlat := spkBundles_nodup_flatIdx hValSpk
-  have hFindB : hst.base.spkBundles.find?
-      (fun (k', _) => _root_.Proofs.SignalPqxdh.Security.FgGapDh.spkBundleFlatIdxVal S k' == bIdx) =
-      some ((k.val, j.val), bEntry) :=
-    find?_eq_some_of_nodup_map
-      (fun kv => _root_.Proofs.SignalPqxdh.Security.FgGapDh.spkBundleFlatIdxVal S kv.1)
-      hNodupFlat hbMem
   have hSpksTarget : ∀ kv ∈ hst.base.spkBundles,
       kv.2.spkSk.length = 32 ∧ kv.2.spkPk = P.x25519Base kv.2.spkSk ∧
       ((_root_.Proofs.SignalPqxdh.Security.FgGapDh.spkBundleFlatIdxVal S kv.1 == bIdx) = true →
-        kv.2.spkSk = bEntry.spkSk) := by
-    intro kv hkv
-    have hkvSpk := hSpks kv hkv
-    refine ⟨hkvSpk.1, hkvSpk.2.1, fun hEq => ?_⟩
-    have hkvEq := eq_of_nodup_map
-      (fun x => _root_.Proofs.SignalPqxdh.Security.FgGapDh.spkBundleFlatIdxVal S x.1)
-      hNodupFlat hkv hbMem (beq_iff_eq.mp hEq)
-    rw [hkvEq]
-  have hNeV : P.pow8 s.peerSpkPk ≠ P.pow8 (P.x25519Base bEntry.spkSk) := by
-    rw [← hbSpk.2.1, ← hrSpk]
-    exact hNePowSpk
-  have hCand : initDh1Cand S P (eraseSpkBundlesFg S bIdx hst.base.spkBundles)
-      (hst.base.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk))) s =
-      P.x25519 u2Entry.secIKA0 s.peerSpkPk :=
-    initDh1Cand_eq_of_ne_target S P hP bIdx bEntry.spkSk hst.base.spkBundles
-      (hst.base.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk))) hst.base.advKeys
-      s u2Entry.secIKA0 hu2Ik.1 (by rw [hsIkPk, hu2Ik.2]) hSpksTarget
-      (spkBundles_length_le_N_dh hValSpk) rfl hAdvKeys hSpkReg hNeV
+        kv.2.spkSk = bEntry.spkSk) := fun kv hkv =>
+    ⟨(hSpks kv hkv).1, (hSpks kv hkv).2.1, fun hEq => by
+      rw [eq_of_nodup_map (fun x => _root_.Proofs.SignalPqxdh.Security.FgGapDh.spkBundleFlatIdxVal S x.1)
+        hNodupFlat hkv hbMem (beq_iff_eq.mp hEq)]⟩
+  have hCand := initDh1Cand_eq_of_ne_target S P hP bIdx bEntry.spkSk hst.base.spkBundles
+    (hst.base.advKeys.map (fun (sk, pk) => (sk, P.pow8 pk))) hst.base.advKeys
+    s u2Entry.secIKA0 hu2Ik.1 (by rw [hsIkPk, hu2Ik.2]) hSpksTarget
+    (spkBundles_length_le_N_dh hValSpk) rfl hAdvKeys hSpkReg (by rw [← hbSpk.2.1, ← hrSpk]; exact hNePowSpk)
   have hDh1Eq : P.x25519 u2Entry.secIKA0 s.peerSpkPk = P.x25519 bEntry.spkSk r.hdr.ikAPk := by
     have hExtr := congrArg extractDh1 hKeyEq
-    rcases hrOpkCases with ⟨_, _, hrKey⟩ | ⟨_, _, _, _, _, hrKey⟩ <;> {
-      rw [hsKey, hrKey, extractDh1_buildSecrets (hw.x25519_len _ _),
+    rcases hrOpkCases with ⟨_, _, hrKey⟩ | ⟨_, _, _, _, _, hrKey⟩ <;>
+      rwa [hsKey, hrKey, extractDh1_buildSecrets (hw.x25519_len _ _),
           extractDh1_buildSecrets (hw.x25519_len _ _)] at hExtr
-      exact hExtr
-    }
-  have hDh1Comm : P.x25519 bEntry.spkSk r.hdr.ikAPk = P.x25519 uEntry.secIKA0 bEntry.spkPk := by
-    have hPowBase : P.pow8 r.hdr.ikAPk = P.pow8 (P.x25519Base uEntry.secIKA0) := by
-      rw [hPowIkA, huIk.2]
-    rw [x25519_comm_of_pow8_eq P hP bEntry.spkSk uEntry.secIKA0 r.hdr.ikAPk hPowBase, ← hbSpk.2.1]
   have hsTake : s ∈ hst.base.sessions.take S.N_dh := by
-    rw [List.take_of_length_le (sessions_length_le_N_dh hSidNodup (fun s' hs' => (hSessValid s'
-      hs').1))]
-    exact hsMem
-  have hAt : badKeyIndFgDh1At P maxLen u bIdx hst.base advRoLog = true := by
-    unfold badKeyIndFgDh1At
-    rw [hFindP, hFindB]
-    dsimp only
-    simp only [huCorr, Bool.not_false, hbNotRev, Bool.true_and, Bool.or_eq_true, List.any_eq_true,
-      beq_iff_eq]
-    exact Or.inl (Or.inr ⟨s, hsTake, by rw [hCand, hDh1Eq, hDh1Comm]⟩)
-  unfold badKeyIndFgAny
-  simp only [Bool.or_eq_true, List.any_eq_true, List.mem_range]
-  exact Or.inl ⟨u, huLt, bIdx, hbIdxLt, hAt⟩
+    rw [List.take_of_length_le (sessions_length_le_N_dh hSidNodup (fun s' hs' => (hSessValid s' hs').1))]; exact hsMem
+  exact badKeyIndFgAny_of_resp_dh1 P hP maxLen hst advRoLog hKS0 hbMem hrSpk hPeer hNotRev
+    (Or.inr (Or.inl ⟨s, hsTake, hCand.trans hDh1Eq⟩))
 
 theorem badKeyIndFgAny_of_resp_resp_drKeyReal_eq {S : Setup} (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (maxLen : ℕ)
@@ -726,74 +655,36 @@ theorem badKeyIndFgAny_of_resp_resp_drKeyReal_eq {S : Setup} (P : Primitives)
     (hKeyEq : r1.drKeyReal.rootKey = r2.drKeyReal.rootKey) :
     badKeyIndFgAny P maxLen hst.base advRoLog = true := by
   have hw := hP.toWellFormedPrimitivesδ
-  have hNePowSpk : P.pow8 r1.spkPk ≠ P.pow8 r2.spkPk := by
-    intro hPow
-    exact hNe (resp_drKeyReal_eq_imp_eq_of_pow8_spk_eq P hP hst hKS hNoEc hRespBundleNodup
-      hr1Mem hr2Mem hr1 hr2 hPow hKeyEq)
-  rcases hKS with ⟨hValPrin, hValSpk, _, hPrins, hSpks, _, _⟩
-  rcases exists_uncorrupted_of_isHonestUncorruptedPeer_isSome P hst.base hValPrin hPeer with
-    ⟨u, uEntry, huLt, huMem, hFindP, huCorr, hPowIkA⟩
+  have hNePowSpk : P.pow8 r1.spkPk ≠ P.pow8 r2.spkPk := fun hPow =>
+    hNe (resp_drKeyReal_eq_imp_eq_of_pow8_spk_eq P hP hst hKS hNoEc hRespBundleNodup hr1Mem hr2Mem hr1 hr2 hPow hKeyEq)
+  have hKS0 := hKS
+  rcases hKS with ⟨_, hValSpk, _, _, _, _, _⟩
   rcases hr1 with ⟨k1, j1, _, bEntry1, _, _, _, _, hb1Mem, _,
     _, hr1Spk, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hr1OpkCases⟩
-  have hb1NotRev : (!bEntry1.revealed) = true :=
-    not_revealed_of_not_isSpkRevealed P hst.base.spkBundles hb1Mem (congrArg P.pow8 hr1Spk) hNotRev
   rcases hr2 with ⟨k2, j2, _, bEntry2, _, _, hr2BIdx, _, hb2Mem, _,
     _, hr2Spk, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hr2OpkCases⟩
-  have huIk := hPrins (u, uEntry) huMem
-  have hb1Spk := hSpks ((k1.val, j1.val), bEntry1) hb1Mem
   let bIdx := _root_.Proofs.SignalPqxdh.Security.FgGapDh.spkBundleFlatIdxVal S (k1.val, j1.val)
-  have hbIdxLt : bIdx < S.N_spk_tot := spkBundleFlatIdxVal_lt ⟨k1.isLt, j1.isLt⟩
-  have hNodupFlat := spkBundles_nodup_flatIdx hValSpk
-  have hFindB1 : hst.base.spkBundles.find?
-      (fun (k', _) => _root_.Proofs.SignalPqxdh.Security.FgGapDh.spkBundleFlatIdxVal S k' == bIdx) =
-      some ((k1.val, j1.val), bEntry1) :=
-    find?_eq_some_of_nodup_map
-      (fun kv => _root_.Proofs.SignalPqxdh.Security.FgGapDh.spkBundleFlatIdxVal S kv.1)
-      hNodupFlat hb1Mem
-  have hNeB : (_root_.Proofs.SignalPqxdh.Security.FgGapDh.spkBundleFlatIdxVal S (k2.val, j2.val) ==
-    bIdx) = false := by
-    apply Bool.eq_false_iff.mpr
-    intro hEq
-    have hBundleEq := eq_of_nodup_map
-      (fun kv => _root_.Proofs.SignalPqxdh.Security.FgGapDh.spkBundleFlatIdxVal S kv.1)
-      hNodupFlat hb2Mem hb1Mem (beq_iff_eq.mp hEq)
-    injection hBundleEq with _ hbEq
-    subst hbEq
-    exact hNePowSpk (by rw [hr1Spk, hr2Spk])
-  have hFindB2 : hst.base.spkBundles.find? (fun (idx, _) => idx == respBundleKey r2.sid) =
-      some ((k2.val, j2.val), bEntry2) := by
+  have hNeB : (_root_.Proofs.SignalPqxdh.Security.FgGapDh.spkBundleFlatIdxVal S (k2.val, j2.val) == bIdx) = false :=
+    Bool.eq_false_iff.mpr fun hEq => by
+      have hBundleEq := eq_of_nodup_map (fun kv => _root_.Proofs.SignalPqxdh.Security.FgGapDh.spkBundleFlatIdxVal S kv.1)
+        (spkBundles_nodup_flatIdx hValSpk) hb2Mem hb1Mem (beq_iff_eq.mp hEq)
+      injection hBundleEq with _ hbEq; subst hbEq; exact hNePowSpk (by rw [hr1Spk, hr2Spk])
+  have hFindB2 : hst.base.spkBundles.find? (fun (idx, _) => idx == respBundleKey r2.sid) = some ((k2.val, j2.val),
+      bEntry2) := by
     rw [respBundleKey_eq_of_respBundleIdx hr2BIdx]
     exact find?_eq_some_of_nodup_map Prod.fst (spkBundles_nodup_fst hValSpk) hb2Mem
-  have hCand : respDh1Cand S P (eraseSpkBundlesFg S bIdx hst.base.spkBundles) r2 =
-      P.x25519 bEntry2.spkSk r2.hdr.ikAPk :=
-    respDh1Cand_eq_of_ne_target S P bIdx hst.base.spkBundles r2 (k2.val, j2.val) bEntry2
-      (spkBundles_length_le_N_dh hValSpk) hFindB2 hNeB
+  have hCand := respDh1Cand_eq_of_ne_target S P bIdx hst.base.spkBundles r2 (k2.val, j2.val) bEntry2
+    (spkBundles_length_le_N_dh hValSpk) hFindB2 hNeB
   have hDh1Eq : P.x25519 bEntry1.spkSk r1.hdr.ikAPk = P.x25519 bEntry2.spkSk r2.hdr.ikAPk := by
     have hExtr := congrArg extractDh1 hKeyEq
     rcases hr1OpkCases with ⟨_, _, hr1Key⟩ | ⟨_, _, _, _, _, hr1Key⟩ <;>
-    rcases hr2OpkCases with ⟨_, _, hr2Key⟩ | ⟨_, _, _, _, _, hr2Key⟩ <;> {
-      rw [hr1Key, hr2Key, extractDh1_buildSecrets (hw.x25519_len _ _),
+    rcases hr2OpkCases with ⟨_, _, hr2Key⟩ | ⟨_, _, _, _, _, hr2Key⟩ <;>
+      rwa [hr1Key, hr2Key, extractDh1_buildSecrets (hw.x25519_len _ _),
           extractDh1_buildSecrets (hw.x25519_len _ _)] at hExtr
-      exact hExtr
-    }
-  have hDh1Comm : P.x25519 bEntry1.spkSk r1.hdr.ikAPk = P.x25519 uEntry.secIKA0 bEntry1.spkPk := by
-    have hPowBase : P.pow8 r1.hdr.ikAPk = P.pow8 (P.x25519Base uEntry.secIKA0) := by
-      rw [hPowIkA, huIk.2]
-    rw [x25519_comm_of_pow8_eq P hP bEntry1.spkSk uEntry.secIKA0 r1.hdr.ikAPk hPowBase, ←
-      hb1Spk.2.1]
   have hr2Take : r2 ∈ hst.base.respSessions.take S.N_sess_tot := by
-    rw [List.take_of_length_le (respSessions_length_le_N_sess_tot hRespSidNodup)]
-    exact hr2Mem
-  have hAt : badKeyIndFgDh1At P maxLen u bIdx hst.base advRoLog = true := by
-    unfold badKeyIndFgDh1At
-    rw [hFindP, hFindB1]
-    dsimp only
-    simp only [huCorr, Bool.not_false, hb1NotRev, Bool.true_and, Bool.or_eq_true, List.any_eq_true,
-      beq_iff_eq]
-    exact Or.inr ⟨r2, hr2Take, by rw [hCand, ← hDh1Eq, hDh1Comm]⟩
-  unfold badKeyIndFgAny
-  simp only [Bool.or_eq_true, List.any_eq_true, List.mem_range]
-  exact Or.inl ⟨u, huLt, bIdx, hbIdxLt, hAt⟩
+    rw [List.take_of_length_le (respSessions_length_le_N_sess_tot hRespSidNodup)]; exact hr2Mem
+  exact badKeyIndFgAny_of_resp_dh1 P hP maxLen hst advRoLog hKS0 hb1Mem hr1Spk hPeer hNotRev
+    (Or.inr (Or.inr ⟨r2, hr2Take, hCand.trans hDh1Eq.symm⟩))
 
 theorem badKeyIndFgAny4_of_init_opkHonest_mem_advRoLog {S : Setup} (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (maxLen : ℕ)
@@ -1252,6 +1143,31 @@ theorem inSessions_rand_lt {S : Setup} {P : Primitives} {st : KeyIndState S}
   | inl s => exact hRand.init_rand_lt s hz
   | inr r => exact hRand.resp_rand_lt r hz
 
+private theorem rand_comp_cons_cF {S : Setup} (P : Primitives) {st st' : KeyIndState S}
+    (hRand : ValidLazyRand S P st)
+    (hS : ∀ s ∈ st.sessions, s ∈ st'.sessions) (hR : ∀ r ∈ st.respSessions, r ∈ st'.respSessions)
+    (e : KeyIndInitiatorEntry S ⊕ KeyIndRespEntry S)
+    (hInOldOrSelf : ∀ z, InSessions st' z → z = e ∨ InSessions st z)
+    (hCases : (∃ z0, InSessions st z0 ∧ randRootKey e = randRootKey z0 ∧ SamePartnerComp P st' e z0) ∨
+      (randRootKey e).length = st.sessions.length + st.respSessions.length) :
+    ∀ x y, InSessions st' x → InSessions st' y → randRootKey x = randRootKey y → SamePartnerComp P st' x y := by
+  intro x y hx hy hEq
+  have hMono : ∀ {a b}, SamePartnerComp P st a b → SamePartnerComp P st' a b := SamePartnerComp.mono_lists P hS hR
+  rcases hCases with ⟨z0, hz0, hEq0, hLink⟩ | hLenE
+  · have hRep : ∀ z, InSessions st' z → ∃ w, InSessions st w ∧ randRootKey z = randRootKey w ∧
+      SamePartnerComp P st' z w :=
+      fun z hz => (hInOldOrSelf z hz).elim (fun h => h ▸ ⟨z0, hz0, hEq0, hLink⟩) (fun hzOld => ⟨z, hzOld, rfl, .refl z⟩)
+    rcases hRep x hx with ⟨x0, hx0, hRx, hCx⟩; rcases hRep y hy with ⟨y0, hy0, hRy, hCy⟩
+    rw [hRx, hRy] at hEq
+    exact hCx.trans ((hMono (hRand.rand_comp x0 y0 hx0 hy0 hEq)).trans hCy.symm)
+  · have hNotOld : ∀ z, InSessions st z → randRootKey z ≠ randRootKey e := fun z hz hEqZ => by
+      have := inSessions_rand_lt hRand hz; rw [hEqZ, hLenE] at this; omega
+    rcases hInOldOrSelf x hx with rfl | hxOld <;> rcases hInOldOrSelf y hy with rfl | hyOld
+    · exact .refl _
+    · exact False.elim (hNotOld y hyOld hEq.symm)
+    · exact False.elim (hNotOld x hxOld hEq)
+    · exact hMono (hRand.rand_comp x y hxOld hyOld hEq)
+
 theorem validLazyRand_cons_session {S : Setup} (P : Primitives) {st st' : KeyIndState S}
     (hRand : ValidLazyRand S P st)
     (s : KeyIndInitiatorEntry S)
@@ -1267,82 +1183,35 @@ theorem validLazyRand_cons_session {S : Setup} (P : Primitives) {st st' : KeyInd
       ((∀ r ∈ st.respSessions, keyIndPartner P s r = false) ∧
        s.drKeyRand.rootKey.length = st.sessions.length + st.respSessions.length)) :
     ValidLazyRand S P st' where
-  sid_nodup := by
-    rw [hSess, List.map_cons, List.nodup_cons]
-    exact ⟨hSidFresh, hRand.sid_nodup⟩
+  sid_nodup := by rw [hSess, List.map_cons, List.nodup_cons]; exact ⟨hSidFresh, hRand.sid_nodup⟩
   resp_sid_nodup := hResp ▸ hRand.resp_sid_nodup
   resp_bundle_nodup := hResp ▸ hRand.resp_bundle_nodup
-  resp_kyber_mem := fun r hr k j hIdx =>
-    hKyber _ (hRand.resp_kyber_mem r (hResp ▸ hr) k j hIdx)
-  resp_used_opk := fun r hr k j o hSid =>
-    hOpk _ (hRand.resp_used_opk r (hResp ▸ hr) k j o hSid)
-  resp_used_no_opk := fun r hr k j l hSid =>
-    hNoOpk _ (hRand.resp_used_no_opk r (hResp ▸ hr) k j l hSid)
-  init_rand_lt := by
-    intro s' hs'
-    rw [hSess, hResp, List.length_cons]
-    rw [hSess] at hs'
+  resp_kyber_mem := fun r hr k j hIdx => hKyber _ (hRand.resp_kyber_mem r (hResp ▸ hr) k j hIdx)
+  resp_used_opk := fun r hr k j o hSid => hOpk _ (hRand.resp_used_opk r (hResp ▸ hr) k j o hSid)
+  resp_used_no_opk := fun r hr k j l hSid => hNoOpk _ (hRand.resp_used_no_opk r (hResp ▸ hr) k j l hSid)
+  init_rand_lt := fun s' hs' => by
+    rw [hSess, hResp, List.length_cons]; rw [hSess] at hs'
     rcases List.mem_cons.mp hs' with rfl | hsOld
     · rcases hRandCases with ⟨r0, hr0, _, hEq0⟩ | ⟨_, hLen⟩
-      · have hLt0 := hRand.resp_rand_lt r0 hr0
-        rw [hEq0]; omega
+      · have := hRand.resp_rand_lt r0 hr0; rw [hEq0]; omega
       · omega
-    · have hLtOld := hRand.init_rand_lt s' hsOld
-      omega
-  resp_rand_lt := by
-    intro r' hr'
-    rw [hSess, hResp, List.length_cons]
-    have hLtOld := hRand.resp_rand_lt r' (hResp ▸ hr')
-    omega
-  rand_comp := by
-    intro x y hx hy hEq
-    have hMono : ∀ {a b}, SamePartnerComp P st a b → SamePartnerComp P st' a b :=
-      SamePartnerComp.mono_lists P
-        (fun s0 hs0 => by rw [hSess]; exact List.mem_cons_of_mem _ hs0)
-        (fun r0 hr0 => by rw [hResp]; exact hr0)
-    have hInOldOrSelf : ∀ z, InSessions st' z → z = .inl s ∨ InSessions st z := by
-      rintro (s' | r') hz
-      · dsimp only [InSessions] at hz; rw [hSess] at hz
-        rcases List.mem_cons.mp hz with rfl | hsOld
-        · exact Or.inl rfl
-        · exact Or.inr hsOld
-      · dsimp only [InSessions] at hz; rw [hResp] at hz
-        exact Or.inr hz
-    rcases hRandCases with ⟨r0, hr0, hPart0, hEq0⟩ | ⟨_, hLenS⟩
-    · have hLink : SamePartnerComp P st' (.inl s) (.inr r0) :=
-        SamePartnerComp.partner (by rw [hSess]; exact List.mem_cons_self)
-          (by rw [hResp]; exact hr0) hPart0
-      have hRep : ∀ z, InSessions st' z →
-          ∃ z0, InSessions st z0 ∧ randRootKey z = randRootKey z0 ∧
-            SamePartnerComp P st' z z0 := by
-        intro z hz
-        rcases hInOldOrSelf z hz with rfl | hzOld
-        · exact ⟨.inr r0, hr0, hEq0, hLink⟩
-        · exact ⟨z, hzOld, rfl, .refl z⟩
-      rcases hRep x hx with ⟨x0, hx0, hRx, hCx⟩
-      rcases hRep y hy with ⟨y0, hy0, hRy, hCy⟩
-      rw [hRx, hRy] at hEq
-      exact hCx.trans ((hMono (hRand.rand_comp x0 y0 hx0 hy0 hEq)).trans hCy.symm)
-    · have hNotOld : ∀ z, InSessions st z → randRootKey z ≠ s.drKeyRand.rootKey := by
-        intro z hz hEqZ
-        have hLtZ := inSessions_rand_lt hRand hz
-        rw [hEqZ, hLenS] at hLtZ
-        omega
-      rcases hInOldOrSelf x hx with rfl | hxOld <;>
-        rcases hInOldOrSelf y hy with rfl | hyOld
-      · exact .refl (.inl s)
-      · exfalso; exact hNotOld y hyOld hEq.symm
-      · exfalso; exact hNotOld x hxOld hEq
-      · exact hMono (hRand.rand_comp x y hxOld hyOld hEq)
-  partner_rand := by
-    intro s' hs' r' hr' hP'
+    · have := hRand.init_rand_lt s' hsOld; omega
+  resp_rand_lt := fun r' hr' => by rw [hSess, hResp, List.length_cons]; have := hRand.resp_rand_lt r' (hResp ▸ hr'); omega
+  rand_comp := rand_comp_cons_cF P hRand (fun s0 hs0 => by rw [hSess]; exact List.mem_cons_of_mem _ hs0)
+    (fun r0 hr0 => by rw [hResp]; exact hr0) (.inl s)
+    (by rintro (s' | r') hz <;> dsimp only [InSessions] at hz
+        · rw [hSess] at hz; exact (List.mem_cons.mp hz).elim (fun h => Or.inl (congrArg Sum.inl h)) Or.inr
+        · rw [hResp] at hz; exact Or.inr hz)
+    (hRandCases.imp (fun ⟨r0, hr0, hP0, hEq0⟩ => ⟨.inr r0, hr0, hEq0,
+        SamePartnerComp.partner (by rw [hSess]; exact List.mem_cons_self) (by rw [hResp]; exact hr0) hP0⟩)
+      (fun ⟨_, hLen⟩ => hLen))
+  partner_rand := fun s' hs' r' hr' hP' => by
     rw [hSess] at hs'; rw [hResp] at hr'
     rcases List.mem_cons.mp hs' with rfl | hsOld
     · rcases hRandCases with ⟨r0, hr0, hPart0, hEq0⟩ | ⟨hNoPart, _⟩
       · exact Or.inl ⟨r0, by rw [hResp]; exact hr0, hPart0, hEq0⟩
       · exfalso; rw [hNoPart r' hr'] at hP'; nomatch hP'
-    · rcases hRand.partner_rand s' hsOld r' hr' hP' with
-        ⟨r0, hr0, hP0, hEq0⟩ | ⟨s0, hs0, hP0, hEq0⟩
+    · rcases hRand.partner_rand s' hsOld r' hr' hP' with ⟨r0, hr0, hP0, hEq0⟩ | ⟨s0, hs0, hP0, hEq0⟩
       · exact Or.inl ⟨r0, by rw [hResp]; exact hr0, hP0, hEq0⟩
       · exact Or.inr ⟨s0, by rw [hSess]; exact List.mem_cons_of_mem _ hs0, hP0, hEq0⟩
 
@@ -1368,95 +1237,43 @@ theorem validLazyRand_cons_respSession {S : Setup} (P : Primitives) {st st' : Ke
        r.drKeyRand.rootKey.length = st.sessions.length + st.respSessions.length)) :
     ValidLazyRand S P st' where
   sid_nodup := hSess ▸ hRand.sid_nodup
-  resp_sid_nodup := by
-    rw [hResp, List.map_cons, List.nodup_cons]
-    exact ⟨hSidFresh, hRand.resp_sid_nodup⟩
-  resp_bundle_nodup := by
-    rw [hResp, List.map_cons, List.nodup_cons]
-    exact ⟨hBundleFresh, hRand.resp_bundle_nodup⟩
-  resp_kyber_mem := by
-    intro r' hr' k j hIdx
-    rw [hResp] at hr'
-    rcases List.mem_cons.mp hr' with rfl | hrOld
+  resp_sid_nodup := by rw [hResp, List.map_cons, List.nodup_cons]; exact ⟨hSidFresh, hRand.resp_sid_nodup⟩
+  resp_bundle_nodup := by rw [hResp, List.map_cons, List.nodup_cons]; exact ⟨hBundleFresh, hRand.resp_bundle_nodup⟩
+  resp_kyber_mem := fun r' hr' k j hIdx => by
+    rw [hResp] at hr'; rcases List.mem_cons.mp hr' with rfl | hrOld
     · exact hKyberR k j hIdx
     · exact hKyber _ (hRand.resp_kyber_mem r' hrOld k j hIdx)
-  resp_used_opk := by
-    intro r' hr' k j o hSid
-    rw [hResp] at hr'
-    rcases List.mem_cons.mp hr' with rfl | hrOld
+  resp_used_opk := fun r' hr' k j o hSid => by
+    rw [hResp] at hr'; rcases List.mem_cons.mp hr' with rfl | hrOld
     · exact hOpkR k j o hSid
     · exact hOpk _ (hRand.resp_used_opk r' hrOld k j o hSid)
-  resp_used_no_opk := by
-    intro r' hr' k j l hSid
-    rw [hResp] at hr'
-    rcases List.mem_cons.mp hr' with rfl | hrOld
+  resp_used_no_opk := fun r' hr' k j l hSid => by
+    rw [hResp] at hr'; rcases List.mem_cons.mp hr' with rfl | hrOld
     · exact hNoOpkR k j l hSid
     · exact hNoOpk _ (hRand.resp_used_no_opk r' hrOld k j l hSid)
-  init_rand_lt := by
-    intro s' hs'
-    rw [hSess, hResp, List.length_cons]
-    have hLtOld := hRand.init_rand_lt s' (hSess ▸ hs')
-    omega
-  resp_rand_lt := by
-    intro r' hr'
-    rw [hSess, hResp, List.length_cons]
-    rw [hResp] at hr'
+  init_rand_lt := fun s' hs' => by rw [hSess, hResp, List.length_cons]; have := hRand.init_rand_lt s' (hSess ▸ hs'); omega
+  resp_rand_lt := fun r' hr' => by
+    rw [hSess, hResp, List.length_cons]; rw [hResp] at hr'
     rcases List.mem_cons.mp hr' with rfl | hrOld
     · rcases hRandCases with ⟨s0, hs0, _, hEq0⟩ | ⟨_, hLen⟩
-      · have hLt0 := hRand.init_rand_lt s0 hs0
-        rw [hEq0]; omega
+      · have := hRand.init_rand_lt s0 hs0; rw [hEq0]; omega
       · omega
-    · have hLtOld := hRand.resp_rand_lt r' hrOld
-      omega
-  rand_comp := by
-    intro x y hx hy hEq
-    have hMono : ∀ {a b}, SamePartnerComp P st a b → SamePartnerComp P st' a b :=
-      SamePartnerComp.mono_lists P
-        (fun s0 hs0 => by rw [hSess]; exact hs0)
-        (fun r0 hr0 => by rw [hResp]; exact List.mem_cons_of_mem _ hr0)
-    have hInOldOrSelf : ∀ z, InSessions st' z → z = .inr r ∨ InSessions st z := by
-      rintro (s' | r') hz
-      · dsimp only [InSessions] at hz; rw [hSess] at hz
-        exact Or.inr hz
-      · dsimp only [InSessions] at hz; rw [hResp] at hz
-        rcases List.mem_cons.mp hz with rfl | hrOld
-        · exact Or.inl rfl
-        · exact Or.inr hrOld
-    rcases hRandCases with ⟨s0, hs0, hPart0, hEq0⟩ | ⟨_, hLenR⟩
-    · have hLink : SamePartnerComp P st' (.inr r) (.inl s0) :=
-        (SamePartnerComp.partner (by rw [hSess]; exact hs0)
-          (by rw [hResp]; exact List.mem_cons_self) hPart0).symm
-      have hRep : ∀ z, InSessions st' z →
-          ∃ z0, InSessions st z0 ∧ randRootKey z = randRootKey z0 ∧
-            SamePartnerComp P st' z z0 := by
-        intro z hz
-        rcases hInOldOrSelf z hz with rfl | hzOld
-        · exact ⟨.inl s0, hs0, hEq0, hLink⟩
-        · exact ⟨z, hzOld, rfl, .refl z⟩
-      rcases hRep x hx with ⟨x0, hx0, hRx, hCx⟩
-      rcases hRep y hy with ⟨y0, hy0, hRy, hCy⟩
-      rw [hRx, hRy] at hEq
-      exact hCx.trans ((hMono (hRand.rand_comp x0 y0 hx0 hy0 hEq)).trans hCy.symm)
-    · have hNotOld : ∀ z, InSessions st z → randRootKey z ≠ r.drKeyRand.rootKey := by
-        intro z hz hEqZ
-        have hLtZ := inSessions_rand_lt hRand hz
-        rw [hEqZ, hLenR] at hLtZ
-        omega
-      rcases hInOldOrSelf x hx with rfl | hxOld <;>
-        rcases hInOldOrSelf y hy with rfl | hyOld
-      · exact .refl (.inr r)
-      · exfalso; exact hNotOld y hyOld hEq.symm
-      · exfalso; exact hNotOld x hxOld hEq
-      · exact hMono (hRand.rand_comp x y hxOld hyOld hEq)
-  partner_rand := by
-    intro s' hs' r' hr' hP'
+    · have := hRand.resp_rand_lt r' hrOld; omega
+  rand_comp := rand_comp_cons_cF P hRand (fun s0 hs0 => by rw [hSess]; exact hs0)
+    (fun r0 hr0 => by rw [hResp]; exact List.mem_cons_of_mem _ hr0) (.inr r)
+    (by rintro (s' | r') hz <;> dsimp only [InSessions] at hz
+        · rw [hSess] at hz; exact Or.inr hz
+        · rw [hResp] at hz; exact (List.mem_cons.mp hz).elim (fun h => Or.inl (congrArg Sum.inr h)) Or.inr)
+    (hRandCases.imp (fun ⟨s0, hs0, hP0, hEq0⟩ => ⟨.inl s0, hs0, hEq0,
+        (SamePartnerComp.partner (by rw [hSess]; exact hs0) (by rw [hResp]; exact List.mem_cons_self) hP0).symm⟩)
+      (fun ⟨_, hLen⟩ => hLen))
+  partner_rand := fun s' hs' r' hr' hP' => by
     rw [hSess] at hs'; rw [hResp] at hr'
     rcases List.mem_cons.mp hr' with rfl | hrOld
     · rcases hRandCases with ⟨s0, hs0, hPart0, hEq0⟩ | ⟨hNoPart, _⟩
       · exact Or.inr ⟨s0, by rw [hSess]; exact hs0, hPart0, hEq0⟩
       · exfalso; rw [hNoPart s' hs'] at hP'; nomatch hP'
-    · rcases hRand.partner_rand s' hs' r' hrOld hP' with
-        ⟨r0, hr0, hP0, hEq0⟩ | ⟨s0, hs0, hP0, hEq0⟩
+    · rcases hRand.partner_rand s' hs' r' hrOld hP' with ⟨r0, hr0, hP0, hEq0⟩ | ⟨s0, hs0, hP0, hEq0⟩
       · exact Or.inl ⟨r0, by rw [hResp]; exact List.mem_cons_of_mem _ hr0, hP0, hEq0⟩
       · exact Or.inr ⟨s0, by rw [hSess]; exact hs0, hP0, hEq0⟩
 

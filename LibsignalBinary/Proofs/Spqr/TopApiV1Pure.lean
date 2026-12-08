@@ -27,7 +27,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.TopApiV1Pure
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails
   emp ptsTo ptsToU64 ptsToUninit
   ptsTo_append ptsToUninit_add ptsTo_uninit_of_full
@@ -36,7 +36,7 @@ open Carbon (
   pure_sepConj_intro_left pure_sepConj_elim_left
   bupd_mono bupd_frame_r
 )
-open Carbon.Pure (leBytes64_word64OfBytesLE)
+open AtomSep.Pure (leBytes64_word64OfBytesLE)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification.LibsignalSpqrV1 (
   MlKem Epoch EpochSecret ChainPB Chain
@@ -371,7 +371,7 @@ theorem optEpochSecretOwn_unpack (block : BitVec 64 → Nat → SepProp)
     apply Entails.trans _ (sepExists_intro _ (word64OfBytesLE pad 0))
     apply Entails.trans _ (sepExists_intro _ (word128OfBytesLE (pad.drop 8) 0))
     refine pure_sepConj_intro_left ⟨fun _ => trivial, fun _ => rfl⟩ ?_
-    simp only [Carbon.pure_true, Carbon.sepConj_emp]
+    simp only [AtomSep.pure_true, AtomSep.sepConj_emp]
     exact Entails.rfl
   | some es =>
     simp only [EpochSecretOwn, SpqrByteVecOwn, ↓reduceIte]

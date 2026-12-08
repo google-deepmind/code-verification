@@ -82,8 +82,8 @@ export LibsignalBinary.Proofs.Spqr.BundleLoadedCtx (
   SpqrFullPlacement SpqrFullLoadedCtx SpqrExtRoCtx spqrLoaded_to_recvCodeCtx
 )
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk Dfrac SepPersistent SepProp emp ptsToU8)
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement)
+open AtomSep (AbiCallOk Dfrac SepPersistent SepProp emp ptsToU8)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.Mallocng.Pure (MAX_HEAP_PHYS_INIT MAX_MALLOC_REQ mallocPhysCost
   mallocSlotsCost reallocPhysCost reallocSlotsCost)

@@ -9,24 +9,15 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthCkSimBase4a  -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthCkSimStepDynXCore  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthCkSimBase1  -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthMkSimDynXEval  -- proof-setup: allow-public-import
 
 /-!
-# Reach ⇒ dynX state invariant for `canonAuCkR` (`AuthCkSimInv`, `#17 PQ-AU-SIM-ck`)
+# Forgetful Map `ValCkShift` ⇒ `BShpOK` (`AuthCkSimInv`)
 
 Untrusted, proof-side only (`Computational/Proofs/`, `std3` axioms only).
-
-The Base-layer reach predicate `AuCkReach S b n k s` carries a `ValCk` shape certificate
-against `ckStShp`. Forgetting the list-length / natural bounds and evaluating the
-byte-length polynomials at `L1 = … = L4 = 0` gives a `BShp` shape, which is checked (by
-`rfl`) to be below the dynX state shape `ckStBShp`. Hence
-
-* `auCkReach_ckDynStInv : AuCkReach S b n k s → CkDynStInv (n / 9) s`, and
-* `auCk_encQ_div_le : |encQ t| ≤ n → |encQ t| / 9 ≤ n / 9`,
-
-which together discharge the `CkDynStInv Lq s` / `|encQ t| / 9 ≤ Lq` hypotheses of the
-per-step `exactX` closers at `Lq := n / 9` (and `n ≤ 2^20 → n / 9 ≤ 116508`).
+Forgets list-length / natural bounds from a `TyCk` shape into a `BShp` dynX shape (`ckToBShp`)
+and proves `valCkShift_toBShp`.
 -/
 
 public section
@@ -36,14 +27,9 @@ set_option autoImplicit false
 namespace Computational.Proofs.WordRAM.Form1.Pqxdh.AuthCkSimInv
 
 open _root_.ReductionDsl (Ty pqAtomicSig)
-open _root_.SignalPqxdh (AuthQuery QueryBudget Setup)
-open _root_.SignalPqxdh.Security.RAM (authGame)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthCkSimBase1 (BLen TyCk ValCkShift ValCk)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthCkSimBase4a (AuCkReach CkStTy ckStShp)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthCkSimBase1 (BLen TyCk ValCkShift)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthMkSimDynXEval (BLin BLin.eval BShp BShpOK baseOK
   natOK)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthMkSimDynXSound (BShp.le_ok)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthCkSimStepDynXCore (ckStBShp CkDynStInv)
 
 /-- Byte-length polynomial at fixed `L1..L4`, as a `BLin` in `Lq`. -/
 @[expose] def blenToBLin (L1 L2 L3 L4 : ℕ) (b : BLen) : BLin :=
@@ -93,28 +79,5 @@ theorem valCkShift_toBShp (L1 L2 L3 L4 M0 Mst H Lq sh0 : ℕ) :
       · subst hb; exact valCkShift_toBShp L1 L2 L3 L4 M0 Mst H Lq sh0 u sh.2 b h
   | .list t, sh, xs, h => fun x hx =>
       valCkShift_toBShp L1 L2 L3 L4 M0 Mst H Lq sh0 t sh.2 x (h.2 x hx)
-
-/-- The reach shape `ckStShp`, forgotten at `L1..L4 = 0`, is below the dynX shape `ckStBShp`. -/
-theorem ckStShp_toBShp_le : BShp.le CkStTy (ckToBShp 0 0 0 0 CkStTy ckStShp) ckStBShp = true := by
-  rfl
-
-/-- `ValCk` at `L1..L4 = 0` against `ckStShp` implies the dynX state invariant. -/
-theorem valCk_ckDynStInv {M0 Mst H Lq : ℕ} {s : CkStTy.denote}
-    (h : ValCk 0 0 0 0 M0 Mst H Lq CkStTy ckStShp s) : CkDynStInv Lq s :=
-  BShp.le_ok Lq CkStTy _ _ s ckStShp_toBShp_le (valCkShift_toBShp 0 0 0 0 M0 Mst H Lq 0 _ _ _ h)
-
-/-- **Reach ⇒ dynX state invariant** at `Lq = n / 9`. -/
-theorem auCkReach_ckDynStInv {S : Setup} {b : QueryBudget} {n k : ℕ} {s : CkStTy.denote}
-    (h : AuCkReach S b n k s) : CkDynStInv (n / 9) s :=
-  valCk_ckDynStInv h.2
-
-/-- Query length bound in the closers' form. -/
-theorem auCk_encQ_div_le {S : Setup} {n : ℕ} (t : AuthQuery S)
-    (ht : ((authGame S).encQ t).length ≤ n) : ((authGame S).encQ t).length / 9 ≤ n / 9 :=
-  Nat.div_le_div_right ht
-
-/-- The closers' `Lq ≤ 116508` side condition from `n ≤ 2^20`. -/
-theorem auCk_lq_le (n : ℕ) (hn : n ≤ 2 ^ 20) : n / 9 ≤ 116508 :=
-  (Nat.div_le_div_right hn).trans (by decide)
 
 end Computational.Proofs.WordRAM.Form1.Pqxdh.AuthCkSimInv

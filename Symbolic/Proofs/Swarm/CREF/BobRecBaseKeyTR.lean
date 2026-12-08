@@ -57,6 +57,9 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF
 
+open COMPOSED.CompTrace (eventLoggedAt_mono)
+open DY.ProtocolEvent (logEvent_eq_1)
+
 cref_open
 open CryptoProofLib.Refinement (ExternInterpretation)
 open Symbolic.Swarm.COMPOSED.CompTrace (TRStEntry)
@@ -72,12 +75,10 @@ private theorem bksTR_at?_none_of_ge {EntryT : Type} [DY.TraceEntryHas EntryT Ex
 /-- Every Bob snapshot stored at index `≥ tr₀.length` in `t` shares `sessionInfo` with some Bob
 snapshot `k₀` in `tr₀` referenced as parent by a `MessageKey` event logged at index `≥ tr₀.length`. -/
 @[expose] def BkNew (bob : Participant) (tr₀ t : ExecTrace) : Prop :=
-  ∀ (j : Nat) (st : TRState), tr₀.length ≤ j →
-    (t.at? j : Option TRStEntry) = some ⟨⟨bob, st⟩⟩ →
+  ∀ (j : Nat) (st : TRState), tr₀.length ≤ j → (t.at? j : Option TRStEntry) = some ⟨⟨bob, st⟩⟩ →
     ∃ (k₀ : Nat) (st₀ : TRState), (tr₀.at? k₀ : Option TRStEntry) = some ⟨⟨bob, st₀⟩⟩ ∧
       st₀.sessionInfo bob = st.sessionInfo bob ∧
-      ∃ (i : Nat) (s : SessionInfo) (dir : KeyDir) (seed salt : DY.Bytes) (n : UInt32)
-        (rIdx : Nat), tr₀.length ≤ i ∧
+      ∃ (i : Nat) (s : SessionInfo) (dir : KeyDir) (seed salt : DY.Bytes) (n : UInt32) (rIdx : Nat), tr₀.length ≤ i ∧
         t.EventLoggedAt (TREvent.MessageKey s dir seed salt n rIdx k₀) i
 
 theorem bkNew_refl (bob : Participant) (tr₀ : ExecTrace) : BkNew bob tr₀ tr₀ := by
@@ -88,8 +89,7 @@ theorem bkNew_refl (bob : Participant) (tr₀ : ExecTrace) : BkNew bob tr₀ tr�
 theorem newBobSinfo_of_bkNew {bob : Participant} {tr₀ t : ExecTrace} (hle : tr₀ ≤ t)
     (hinv : TR.MessageKeyCurrentInv t) (h : BkNew bob tr₀ t) : NewBobSinfo bob tr₀ t := by
   intro j st hj hat
-  obtain ⟨k₀, st₀, hat₀, hs, i, s, dir, seed, salt, n, rIdx, hi, hlog⟩ :=
-    h j st hj hat
+  obtain ⟨k₀, st₀, hat₀, hs, i, s, dir, seed, salt, n, rIdx, hi, hlog⟩ := h j st hj hat
   have hk₀ : k₀ < tr₀.length := bks_lt_length_of_at? hat₀
   have hcur := TR.isCurrentSnapshot_of_isCurrentSnapshotBefore hle hi hk₀
     (hinv s dir seed salt n rIdx k₀ i hlog (by omega))
@@ -100,20 +100,16 @@ theorem BkNew.ext {bob : Participant} {tr₀ t t' : ExecTrace} (h : BkNew bob tr
   intro j st hj hat
   by_cases hjt : j < t.length
   · rw [XplSteps.xat?_le_eq hle hjt] at hat
-    obtain ⟨k₀, st₀, hat₀, hs, i, s, dir, seed, salt, n, rIdx, hi, hlog⟩ :=
-      h j st hj hat
-    exact ⟨k₀, st₀, hat₀, hs, i, s, dir, seed, salt, n, rIdx, hi,
-      COMPOSED.CompTrace.eventLoggedAt_mono hle hlog⟩
+    obtain ⟨k₀, st₀, hat₀, hs, i, s, dir, seed, salt, n, rIdx, hi, hlog⟩ := h j st hj hat
+    exact ⟨k₀, st₀, hat₀, hs, i, s, dir, seed, salt, n, rIdx, hi, eventLoggedAt_mono hle hlog⟩
   · rw [hst j (Nat.le_of_not_lt hjt)] at hat
     cases hat
 
 /-! ## `BkTraceful` Combinators -/
 
 /-- `Traceful` Hoare predicate preserving `BkNew bob tr₀` and establishing postcondition `Q`. -/
-@[expose] def BkTraceful (bob : Participant) (tr₀ : ExecTrace) {α : Type} (Q : α → Prop)
-    (x : Traceful α) : Prop :=
-  ∀ t : ExecTrace, tr₀ ≤ t → BkNew bob tr₀ t →
-    BkNew bob tr₀ (x.run t).2.val ∧ ∀ a, (x.run t).1 = some a → Q a
+@[expose] def BkTraceful (bob : Participant) (tr₀ : ExecTrace) {α : Type} (Q : α → Prop) (x : Traceful α) : Prop :=
+  ∀ t : ExecTrace, tr₀ ≤ t → BkNew bob tr₀ t → BkNew bob tr₀ (x.run t).2.val ∧ ∀ a, (x.run t).1 = some a → Q a
 
 theorem BkTraceful.pure {bob : Participant} {tr₀ : ExecTrace} {α : Type} {Q : α → Prop} {a : α}
     (ha : Q a) : BkTraceful bob tr₀ Q (Pure.pure a) := by
@@ -151,10 +147,8 @@ theorem BkTraceful.of_xquiet {bob : Participant} {tr₀ : ExecTrace} {α : Type}
     (hq : XplSteps.XQuiet x) : BkTraceful bob tr₀ (fun _ => True) x :=
   fun t _ ht => ⟨ht.ext (XplSteps.xrun_le x t) fun j hj => (hq t j hj).1, fun _ _ => trivial⟩
 
-theorem bkNew_append_non_st {bob : Participant} {tr₀ t : ExecTrace} {E : Type}
-    [ExecTraceTypes.Has E] (e : E)
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
-      Option TRStEntry) = none)
+theorem bkNew_append_non_st {bob : Participant} {tr₀ t : ExecTrace} {E : Type} [ExecTraceTypes.Has E] (e : E)
+    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TRStEntry) = none)
     (h : BkNew bob tr₀ t) : BkNew bob tr₀ (t.append e) := by
   refine h.ext (DY.Trace.append_le t e) fun j hj => ?_
   by_cases hj' : j < (t.append e).length
@@ -171,29 +165,20 @@ theorem bkNew_append_non_st {bob : Participant} {tr₀ t : ExecTrace} {E : Type}
 theorem BkTraceful.logEvent_tr {bob : Participant} {tr₀ : ExecTrace} (ev : TREvent) :
     BkTraceful bob tr₀ (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   intro t _ ht
-  simp only [DY.ProtocolEvent.logEvent_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
-    DY.Traceful.run_pure]
-  exact ⟨bkNew_append_non_st (⟨ev⟩ : ProtocolEvent.ExecEntryT TREvent) rfl ht,
-    fun _ _ => trivial⟩
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  exact ⟨bkNew_append_non_st (⟨ev⟩ : ProtocolEvent.ExecEntryT TREvent) rfl ht, fun _ _ => trivial⟩
 
 theorem BkTraceful.logEvent_pq {bob : Participant} {tr₀ : ExecTrace} (ev : PQXDH.PQXDHEvent) :
     BkTraceful bob tr₀ (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   intro t _ ht
-  simp only [DY.ProtocolEvent.logEvent_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
-    DY.Traceful.run_pure]
-  exact ⟨bkNew_append_non_st
-    (⟨ev⟩ : ProtocolEvent.ExecEntryT PQXDH.PQXDHEvent) rfl ht, fun _ _ => trivial⟩
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  exact ⟨bkNew_append_non_st (⟨ev⟩ : ProtocolEvent.ExecEntryT PQXDH.PQXDHEvent) rfl ht, fun _ _ => trivial⟩
 
 theorem BkTraceful.logEvent_c {bob : Participant} {tr₀ : ExecTrace} (ev : ComposedEvent) :
     BkTraceful bob tr₀ (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   intro t _ ht
-  simp only [DY.ProtocolEvent.logEvent_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
-    DY.Traceful.run_pure]
-  exact ⟨bkNew_append_non_st (⟨ev⟩ : ProtocolEvent.ExecEntryT ComposedEvent) rfl ht,
-    fun _ _ => trivial⟩
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  exact ⟨bkNew_append_non_st (⟨ev⟩ : ProtocolEvent.ExecEntryT ComposedEvent) rfl ht, fun _ _ => trivial⟩
 
 theorem BkTraceful.logSkippedKeys {bob : Participant} {tr₀ : ExecTrace} (s : SessionInfo)
     (pk : DY.Bytes) (rIdx src : Nat) :
@@ -211,10 +196,8 @@ theorem bkNew_append_st_ne {bob me : Participant} {tr₀ t : ExecTrace} {st : TR
   intro j st' hj hat
   by_cases hjt : j < t.length
   · rw [XplSteps.xat?_le_eq (DY.Trace.append_le t _) hjt] at hat
-    obtain ⟨k₀, st₀, hat₀, hs, i, s, dir, seed, salt, n, rIdx, hi, hlog⟩ :=
-      h j st' hj hat
-    exact ⟨k₀, st₀, hat₀, hs, i, s, dir, seed, salt, n, rIdx, hi,
-      COMPOSED.CompTrace.eventLoggedAt_mono (DY.Trace.append_le t _) hlog⟩
+    obtain ⟨k₀, st₀, hat₀, hs, i, s, dir, seed, salt, n, rIdx, hi, hlog⟩ := h j st' hj hat
+    exact ⟨k₀, st₀, hat₀, hs, i, s, dir, seed, salt, n, rIdx, hi, eventLoggedAt_mono (DY.Trace.append_le t _) hlog⟩
   · by_cases hj' : j < (t.append (⟨⟨me, st⟩⟩ : RoleStE)).length
     · have heq : j = t.length := by
         simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hj'
@@ -230,8 +213,7 @@ theorem BkTraceful.storeLocalState_ne {bob : Participant} {tr₀ : ExecTrace} {m
     {st : TRState} (hne : me ≠ bob) :
     BkTraceful bob tr₀ (fun _ => True) (PersistentLocalState.storeLocalState me st) := by
   intro t _ ht
-  rw [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
+  rw [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
     DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact ⟨bkNew_append_st_ne hne ht, fun _ _ => trivial⟩
 
@@ -239,27 +221,22 @@ theorem bkNew_append_mk_st {bob : Participant} {tr₀ t : ExecTrace} {par : Nat}
     {s : SessionInfo} {dir : KeyDir} {seed salt : DY.Bytes} {n : UInt32} {rIdx : Nat}
     (hle : tr₀ ≤ t) (hpar : (tr₀.at? par : Option TRStEntry) = some ⟨⟨bob, st₀⟩⟩)
     (hs : st₀.sessionInfo bob = st.sessionInfo bob) (h : BkNew bob tr₀ t) :
-    BkNew bob tr₀
-      ((t.append (⟨TREvent.MessageKey s dir seed salt n rIdx par⟩ :
+    BkNew bob tr₀ ((t.append (⟨TREvent.MessageKey s dir seed salt n rIdx par⟩ :
           ProtocolEvent.ExecEntryT TREvent)).append (⟨⟨bob, st⟩⟩ : RoleStE)) := by
-  have h1 := bkNew_append_non_st
-    (⟨TREvent.MessageKey s dir seed salt n rIdx par⟩ :
+  have h1 := bkNew_append_non_st (⟨TREvent.MessageKey s dir seed salt n rIdx par⟩ :
       ProtocolEvent.ExecEntryT TREvent) rfl h
-  set t₁ := t.append (⟨TREvent.MessageKey s dir seed salt n rIdx par⟩ :
-      ProtocolEvent.ExecEntryT TREvent) with ht₁
+  set t₁ := t.append (⟨TREvent.MessageKey s dir seed salt n rIdx par⟩ : ProtocolEvent.ExecEntryT TREvent) with ht₁
   have hlog : t₁.EventLoggedAt (TREvent.MessageKey s dir seed salt n rIdx par) t.length :=
     COMPOSED.CompTrace.eventLoggedAt_here t _
   have htr₀ : tr₀.length ≤ t.length := DY.Trace.length_le _ _ hle
   have hlen₁ : t₁.length = t.length + 1 := by
-    simp only [ht₁, DY.Trace.append_eq_1,
-      DY.Trace.length_eq_2]
+    simp only [ht₁, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   intro j st' hj hat
   by_cases hjt : j < t₁.length
   · rw [XplSteps.xat?_le_eq (DY.Trace.append_le t₁ _) hjt] at hat
-    obtain ⟨k₀, st₀', hat₀, hs', i, s', dir', seed', salt', n', rIdx', hi,
-      hlog'⟩ := h1 j st' hj hat
+    obtain ⟨k₀, st₀', hat₀, hs', i, s', dir', seed', salt', n', rIdx', hi, hlog'⟩ := h1 j st' hj hat
     exact ⟨k₀, st₀', hat₀, hs', i, s', dir', seed', salt', n', rIdx', hi,
-      COMPOSED.CompTrace.eventLoggedAt_mono (DY.Trace.append_le t₁ _) hlog'⟩
+      eventLoggedAt_mono (DY.Trace.append_le t₁ _) hlog'⟩
   · by_cases hj' : j < (t₁.append (⟨⟨bob, st⟩⟩ : RoleStE)).length
     · have heq : j = t₁.length := by
         simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hj'
@@ -268,21 +245,18 @@ theorem bkNew_append_mk_st {bob : Participant} {tr₀ t : ExecTrace} {par : Nat}
       rw [DY.Trace.at?_append t₁ (⟨⟨bob, st⟩⟩ : RoleStE)] at hat
       cases hat
       exact ⟨par, st₀, hpar, hs, t.length, s, dir, seed, salt, n, rIdx,
-        htr₀, COMPOSED.CompTrace.eventLoggedAt_mono (DY.Trace.append_le t₁ _) hlog⟩
+        htr₀, eventLoggedAt_mono (DY.Trace.append_le t₁ _) hlog⟩
     · rw [bksTR_at?_none_of_ge (Nat.le_of_not_lt hj')] at hat
       cases hat
 
 theorem BkTraceful.logMessageKeyAndStore {bob : Participant} {tr₀ : ExecTrace} (me : Participant)
     {s : SessionInfo} {dir : KeyDir} {seed pqSalt : DY.Bytes} {n : UInt32}
-    {rIdx par : Nat} {st : TRState}
-    (hpar : me = bob → ∃ st₀ : TRState,
+    {rIdx par : Nat} {st : TRState} (hpar : me = bob → ∃ st₀ : TRState,
       (tr₀.at? par : Option TRStEntry) = some ⟨⟨bob, st₀⟩⟩ ∧ st₀.sessionInfo bob = st.sessionInfo bob) :
-    BkTraceful bob tr₀ (fun _ => True)
-      (TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n rIdx par st) := by
+    BkTraceful bob tr₀ (fun _ => True) (TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n rIdx par st) := by
   intro t hle ht
   unfold TripleRatchet.logMessageKeyAndStore
-  simp only [DY.ProtocolEvent.logEvent_eq_1,
-    DY.PersistentLocalState.storeLocalState_eq_1,
+  simp only [logEvent_eq_1, DY.PersistentLocalState.storeLocalState_eq_1,
     DY.PersistentGlobalState.storeGlobalState_eq_1,
     DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk,
     DY.Traceful.run_pure]
@@ -294,35 +268,29 @@ theorem BkTraceful.logMessageKeyAndStore {bob : Participant} {tr₀ : ExecTrace}
   · exact bkNew_append_st_ne hme
       (bkNew_append_non_st (⟨TREvent.MessageKey s dir seed pqSalt n rIdx par⟩ : ProtocolEvent.ExecEntryT TREvent) rfl ht)
 
-theorem BkTraceful.dhRatchetStep {bob : Participant} {tr₀ : ExecTrace} (st : TRState)
-    (pk : DY.Bytes) :
+theorem BkTraceful.dhRatchetStep {bob : Participant} {tr₀ : ExecTrace} (st : TRState) (pk : DY.Bytes) :
     BkTraceful bob tr₀
       (fun x : TRState × TripleRatchet.RecvChain => ∀ p : Participant, x.1.sessionInfo p = st.sessionInfo p)
       (TripleRatchet.dhRatchetStep st pk) := by
   sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
-  refine BkTraceful.bind
-    (BkTraceful.of_xquiet (XplSteps.xquiet_of_fix (XplSteps.xfix_guard _))) fun _ _ => ?_
+  refine BkTraceful.bind (BkTraceful.of_xquiet (XplSteps.xquiet_of_fix (XplSteps.xfix_guard _))) fun _ _ => ?_
   refine BkTraceful.bind (BkTraceful.of_xquiet (XplSteps.xquiet_genRand 32)) fun _ _ => ?_
   exact BkTraceful.pure
     (Q := fun x : TRState × TripleRatchet.RecvChain => ∀ p : Participant, x.1.sessionInfo p = st.sessionInfo p)
     fun _ => rfl
 
-theorem BkTraceful.ensureReceiverChain {bob : Participant} {tr₀ : ExecTrace} (st : TRState)
-    (pk : DY.Bytes) :
-    BkTraceful bob tr₀
-      (fun x : TRState × TripleRatchet.RecvChain × Bool =>
+theorem BkTraceful.ensureReceiverChain {bob : Participant} {tr₀ : ExecTrace} (st : TRState) (pk : DY.Bytes) :
+    BkTraceful bob tr₀ (fun x : TRState × TripleRatchet.RecvChain × Bool =>
         ∀ p : Participant, x.1.sessionInfo p = st.sessionInfo p)
       (TripleRatchet.ensureReceiverChain st pk) := by
   sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
-  · exact BkTraceful.pure
-      (Q := fun x : TRState × TripleRatchet.RecvChain × Bool =>
+  · exact BkTraceful.pure (Q := fun x : TRState × TripleRatchet.RecvChain × Bool =>
         ∀ p : Participant, x.1.sessionInfo p = st.sessionInfo p)
       fun _ => rfl
   · refine BkTraceful.bind (BkTraceful.dhRatchetStep st pk) fun x hx => ?_
     rcases x with ⟨st', c⟩
-    exact BkTraceful.pure
-      (Q := fun x : TRState × TripleRatchet.RecvChain × Bool =>
+    exact BkTraceful.pure (Q := fun x : TRState × TripleRatchet.RecvChain × Bool =>
         ∀ p : Participant, x.1.sessionInfo p = st.sessionInfo p)
       hx
   · exact BkTraceful.failure
@@ -344,10 +312,8 @@ theorem bkNew_xfix_bind {bob : Participant} {tr₀ : ExecTrace} {α β : Type} {
 
 theorem bkNew_getLocalState_bind {bob : Participant} {tr₀ : ExecTrace} {β : Type}
     {me : Participant} {stateIdx : Nat} {f : TRState → Traceful β}
-    (hf : ∀ st, (tr₀.at? stateIdx : Option TRStEntry) = some ⟨⟨me, st⟩⟩ →
-      BkNew bob tr₀ ((f st).run tr₀).2.val) :
-    BkNew bob tr₀
-      (((PersistentLocalState.getLocalState me stateIdx : Traceful TRState) >>= f).run tr₀).2.val :=
+    (hf : ∀ st, (tr₀.at? stateIdx : Option TRStEntry) = some ⟨⟨me, st⟩⟩ → BkNew bob tr₀ ((f st).run tr₀).2.val) :
+    BkNew bob tr₀ (((PersistentLocalState.getLocalState me stateIdx : Traceful TRState) >>= f).run tr₀).2.val :=
   bkNew_xfix_bind (XplSteps.xfix_getLocalState me stateIdx) fun st hst =>
     hf st (bks_stored_of_getLocalState hst)
 
@@ -357,8 +323,7 @@ theorem bkNew_bind_unit {bob : Participant} {tr₀ : ExecTrace} {α : Type} {x :
   rw [XplSteps.xrun_bind_unit]; exact h
 
 theorem bk_par_of_stored {bob me : Participant} {tr₀ : ExecTrace} {par : Nat} {st st' : TRState}
-    (hst : (tr₀.at? par : Option TRStEntry) = some ⟨⟨me, st⟩⟩)
-    (hs : st.sessionInfo me = st'.sessionInfo me) :
+    (hst : (tr₀.at? par : Option TRStEntry) = some ⟨⟨me, st⟩⟩) (hs : st.sessionInfo me = st'.sessionInfo me) :
     me = bob → ∃ st₀ : TRState,
       (tr₀.at? par : Option TRStEntry) = some ⟨⟨bob, st₀⟩⟩ ∧ st₀.sessionInfo bob = st'.sessionInfo bob := by
   intro hme
@@ -379,8 +344,7 @@ theorem bkNew_messageEncrypt {bob : Participant} {tr₀ : ExecTrace} (me : Parti
     BkTraceful.bind_true (BkTraceful.logMessageKeyAndStore me (bk_par_of_stored hst rfl)) fun _ =>
     BkTraceful.of_xquiet (XplSteps.xquiet_sendMessage _)
 
-theorem bkNew_messageEncryptAbort {bob : Participant} {tr₀ : ExecTrace} (me : Participant)
-    (stateIdx : Nat) :
+theorem bkNew_messageEncryptAbort {bob : Participant} {tr₀ : ExecTrace} (me : Participant) (stateIdx : Nat) :
     BkNew bob tr₀ ((TripleRatchet.messageEncryptAbort me stateIdx).run tr₀).2.val := by
   unfold TripleRatchet.messageEncryptAbort
   exact bkNew_getLocalState_bind fun _ _ => BkTraceful.run_start
@@ -389,8 +353,7 @@ theorem bkNew_messageEncryptAbort {bob : Participant} {tr₀ : ExecTrace} (me : 
 
 theorem bkNew_messageDecrypt {bob : Participant} {tr₀ : ExecTrace} (me : Participant)
     (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    BkNew bob tr₀
-      ((TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr₀).2.val := by
+    BkNew bob tr₀ ((TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr₀).2.val := by
   sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine bkNew_getLocalState_bind fun st hst => BkTraceful.run_start (Q := fun _ => True) ?_
   refine BkTraceful.bind_true (BkTraceful.of_xquiet (XplSteps.xquiet_receiveSignalMsg msgIdx)) fun msg => ?_
@@ -416,8 +379,7 @@ theorem bkNew_messageDecrypt {bob : Participant} {tr₀ : ExecTrace} (me : Parti
 
 theorem bkNew_messageDecryptSkipped {bob : Participant} {tr₀ : ExecTrace} (me : Participant)
     (stateIdx msgIdx k pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    BkNew bob tr₀
-      ((TripleRatchet.messageDecryptSkipped me stateIdx msgIdx k pqIdx spqrMsgIdx).run tr₀).2.val := by
+    BkNew bob tr₀ ((TripleRatchet.messageDecryptSkipped me stateIdx msgIdx k pqIdx spqrMsgIdx).run tr₀).2.val := by
   unfold TripleRatchet.messageDecryptSkipped
   refine bkNew_getLocalState_bind fun st hst => BkTraceful.run_start (Q := fun _ => True) ?_
   refine BkTraceful.bind_true (BkTraceful.of_xquiet (XplSteps.xquiet_receiveSignalMsg msgIdx)) fun msg =>
@@ -437,8 +399,7 @@ theorem bkNew_messageDecryptSkipped {bob : Participant} {tr₀ : ExecTrace} (me 
 
 theorem BkTraceful.aliceStart {bob : Participant} {tr₀ : ExecTrace} {a : Participant}
     (ha : a ≠ bob) (b : Participant) (ikIdxA regIdxB : Nat) (h : PQXDH.BundleHandles) :
-    BkTraceful bob tr₀ (fun _ => True)
-      (Composed.aliceStart a b ikIdxA regIdxB h) := by
+    BkTraceful bob tr₀ (fun _ => True) (Composed.aliceStart a b ikIdxA regIdxB h) := by
   sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   exact BkTraceful.bind_true (BkTraceful.of_xquiet (XplSteps.xquiet_aliceHandshake _ _ _ _ _)) fun _ =>
     BkTraceful.bind_true (BkTraceful.of_xquiet (XplSteps.xquiet_genRand 32)) fun _ =>
@@ -506,8 +467,7 @@ theorem bkNew_next {bob : Participant} {tr : ExecTrace} {m : Move} (hm : BkMoveK
         BkTraceful.of_xquiet (XplSteps.xquiet_sendMessage _)))
   case exposeKey me stateIdx comp =>
     unfold Move.next Move.act TripleRatchet.exposeKey
-    refine bkNew_bind_unit (BkTraceful.run_start (Q := fun _ => True)
-      (BkTraceful.bind_true (BkTraceful.of_xquiet
+    refine bkNew_bind_unit (BkTraceful.run_start (Q := fun _ => True) (BkTraceful.bind_true (BkTraceful.of_xquiet
         (XplSteps.xquiet_of_fix (XplSteps.xfix_getLocalState me stateIdx))) fun st => ?_))
     cases comp with
     | rk | dhs | cks =>
@@ -521,15 +481,13 @@ theorem bkNew_next {bob : Participant} {tr : ExecTrace} {m : Move} (hm : BkMoveK
       · exact BkTraceful.failure
   case exposeSpqr me stateIdx =>
     unfold Move.next Move.act TripleRatchet.exposeSpqr
-    exact bkNew_bind_unit (BkTraceful.run_start
-      (BkTraceful.bind_true (BkTraceful.of_xquiet
+    exact bkNew_bind_unit (BkTraceful.run_start (BkTraceful.bind_true (BkTraceful.of_xquiet
         (XplSteps.xquiet_of_fix (XplSteps.xfix_getLocalState me stateIdx))) fun _ =>
         BkTraceful.bind_true (BkTraceful.logEvent_tr _) fun _ =>
         BkTraceful.of_xquiet (XplSteps.xquiet_sendMessage _)))
   case exposeSkipped skIdx =>
     unfold Move.next Move.act TripleRatchet.exposeSkipped
-    refine bkNew_bind_unit (BkTraceful.run_start (Q := fun _ => True)
-      (BkTraceful.bind_true (BkTraceful.of_xquiet
+    refine bkNew_bind_unit (BkTraceful.run_start (Q := fun _ => True) (BkTraceful.bind_true (BkTraceful.of_xquiet
         (XplSteps.xquiet_of_fix (XplSteps.xfix_getEntry skIdx))) fun e => ?_))
     split
     · exact BkTraceful.bind_true (BkTraceful.of_xquiet (XplSteps.xquiet_of_fix (XplSteps.xfix_guardTrace _))) fun _ =>
@@ -562,15 +520,13 @@ theorem newBobSinfo_trans {bob : Participant} {tr₁ tr₂ tr₃ : ExecTrace} (h
     · obtain ⟨k₀, st₀, hat₀, hcur₀, hs₀⟩ := h₁ k₁ st₁ (Nat.le_of_not_lt hk₁) hat₁
       exact ⟨k₀, st₀, hat₀, hcur₀, hs₀.trans hs₁⟩
 
-theorem newBobSinfo_step {bob : Participant} {tr : ExecTrace} {m : Move}
-    (hinv : TR.MessageKeyCurrentInv (m.next tr))
+theorem newBobSinfo_step {bob : Participant} {tr : ExecTrace} {m : Move} (hinv : TR.MessageKeyCurrentInv (m.next tr))
     (h : NoSessionEffect tr m ∨ BkMoveKind bob m) : NewBobSinfo bob tr (m.next tr) := by
   rcases h with hno | hk
   · exact newBobSinfo_of_noSessionEffect hno
   · exact newBobSinfo_of_bkNew (XplSteps.xrun_le m.act tr) hinv (bkNew_next hk)
 
-theorem newBobSinfo_runMoves {bob : Participant} :
-    ∀ (δ : List Move) (tr : ExecTrace),
+theorem newBobSinfo_runMoves {bob : Participant} : ∀ (δ : List Move) (tr : ExecTrace),
       (∀ k, TR.MessageKeyCurrentInv (runMoves (δ.take k) tr).1) →
       MovesFrom (fun tr m => NoSessionEffect tr m ∨ BkMoveKind bob m) tr δ →
       NewBobSinfo bob tr (runMoves δ tr).1
@@ -579,8 +535,7 @@ theorem newBobSinfo_runMoves {bob : Participant} :
     have h₁ : NewBobSinfo bob tr (m.next tr) := newBobSinfo_step (hinv 1) hm
     have h₂ : NewBobSinfo bob (m.next tr) (runMoves δ (m.next tr)).1 :=
       newBobSinfo_runMoves δ (m.next tr) (fun k => hinv (k + 1)) hδ
-    exact newBobSinfo_trans (XplSteps.xrun_le m.act tr)
-      (TR.RecvHistStep2.le_runMoves_fst δ (m.next tr)) h₁ h₂
+    exact newBobSinfo_trans (XplSteps.xrun_le m.act tr) (TR.RecvHistStep2.le_runMoves_fst δ (m.next tr)) h₁ h₂
 
 theorem newBobSinfo_runTrace {r : ProtocolSetup} {ms₀ δ : List Move} (hrun : ModelRun r (ms₀ ++ δ))
     (hδ : MovesFrom (fun tr m => NoSessionEffect tr m ∨ BkMoveKind r.bob m) (runTraceMoves r ms₀) δ) :
@@ -593,11 +548,9 @@ theorem newBobSinfo_runTrace {r : ProtocolSetup} {ms₀ δ : List Move} (hrun : 
 /-- Preserves `BobRecordBaseKeyInSession` across a `ModelRun` block `δ` of `NoSessionEffect` or
 `BkMoveKind r.bob` moves when Bob's held record preserves `current.aliceBaseKey`. -/
 theorem bks_movesFrom {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {ms₀ δ : List Move} {records records' : Participant → Option HwBytes}
-    (hrun : ModelRun r (ms₀ ++ δ))
+    {ms₀ δ : List Move} {records records' : Participant → Option HwBytes} (hrun : ModelRun r (ms₀ ++ δ))
     (hδ : MovesFrom (fun tr m => NoSessionEffect tr m ∨ BkMoveKind r.bob m) (runTraceMoves r ms₀) δ)
-    (hrec : ∀ rr', records' r.bob = some (recordBytes rr') →
-      ∃ rr, records r.bob = some (recordBytes rr) ∧
+    (hrec : ∀ rr', records' r.bob = some (recordBytes rr') → ∃ rr, records r.bob = some (recordBytes rr) ∧
         rr'.current.aliceBaseKey = rr.current.aliceBaseKey)
     (h : BobRecordBaseKeyInSession interpretation r S g ms₀ records) :
     BobRecordBaseKeyInSession interpretation r S g (ms₀ ++ δ) records' :=
@@ -608,8 +561,7 @@ theorem bk_movesFrom_of_oneMove {bob : Participant} {Q : ExecTrace → Move → 
     {δ : List Move} (hone : OneMove Q tr δ) :
     MovesFrom (fun tr m => NoSessionEffect tr m ∨ BkMoveKind bob m) tr δ := by
   obtain ⟨pre, m, post, rfl, hpre, hm, hpost⟩ := hone
-  have hinv : ∀ tr m, InvisibleNoEffect tr m → NoSessionEffect tr m ∨ BkMoveKind bob m :=
-    fun _ _ h => Or.inl h.2
+  have hinv : ∀ tr m, InvisibleNoEffect tr m → NoSessionEffect tr m ∨ BkMoveKind bob m := fun _ _ h => Or.inl h.2
   refine (movesFrom_append _ pre (m :: post) tr).2 ⟨movesFrom_mono hinv tr pre hpre, ?_⟩
   exact ⟨hQ _ m hm, movesFrom_mono hinv _ post hpost⟩
 
@@ -628,11 +580,9 @@ theorem bk_of_sendStep {bob p : Participant} {blk : List MachineEvent} {tr : Exe
 
 theorem bks_oneMove {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     {ms₀ δ : List Move} {records records' : Participant → Option HwBytes}
-    {Q : ExecTrace → Move → Prop}
-    (hQ : ∀ tr m, Q tr m → NoSessionEffect tr m ∨ BkMoveKind r.bob m)
+    {Q : ExecTrace → Move → Prop} (hQ : ∀ tr m, Q tr m → NoSessionEffect tr m ∨ BkMoveKind r.bob m)
     (hrun : ModelRun r (ms₀ ++ δ)) (hone : OneMove Q (runTraceMoves r ms₀) δ)
-    (hrec : ∀ rr', records' r.bob = some (recordBytes rr') →
-      ∃ rr, records r.bob = some (recordBytes rr) ∧
+    (hrec : ∀ rr', records' r.bob = some (recordBytes rr') → ∃ rr, records r.bob = some (recordBytes rr) ∧
         rr'.current.aliceBaseKey = rr.current.aliceBaseKey)
     (h : BobRecordBaseKeyInSession interpretation r S g ms₀ records) :
     BobRecordBaseKeyInSession interpretation r S g (ms₀ ++ δ) records' :=
@@ -643,8 +593,7 @@ theorem bks_xplBlock_recv {interpretation : ExternInterpretation} {r : ProtocolS
     {p : Participant} {records records' : Participant → Option HwBytes}
     (hB : XplBlock interpretation r S who gB ms₀ δ acc blk)
     (hf : DeltaFaithful p (runTraceMoves r ms₀) δ) (hshape : RecvBlockShape blk)
-    (hrec : ∀ rr', records' r.bob = some (recordBytes rr') →
-      ∃ rr, records r.bob = some (recordBytes rr) ∧
+    (hrec : ∀ rr', records' r.bob = some (recordBytes rr') → ∃ rr, records r.bob = some (recordBytes rr) ∧
         rr'.current.aliceBaseKey = rr.current.aliceBaseKey)
     (h : BobRecordBaseKeyInSession interpretation r S g ms₀ records) :
     BobRecordBaseKeyInSession interpretation r S g (ms₀ ++ δ) records' :=
@@ -655,8 +604,7 @@ theorem bks_xplBlock_send {interpretation : ExternInterpretation} {r : ProtocolS
     {p : Participant} {records records' : Participant → Option HwBytes}
     (hB : XplBlock interpretation r S who gB ms₀ δ acc blk)
     (hf : DeltaFaithful p (runTraceMoves r ms₀) δ) (hshape : SendBlockShape blk)
-    (hrec : ∀ rr', records' r.bob = some (recordBytes rr') →
-      ∃ rr, records r.bob = some (recordBytes rr) ∧
+    (hrec : ∀ rr', records' r.bob = some (recordBytes rr') → ∃ rr, records r.bob = some (recordBytes rr) ∧
         rr'.current.aliceBaseKey = rr.current.aliceBaseKey)
     (h : BobRecordBaseKeyInSession interpretation r S g ms₀ records) :
     BobRecordBaseKeyInSession interpretation r S g (ms₀ ++ δ) records' :=

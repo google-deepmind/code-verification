@@ -56,8 +56,7 @@ device `0x01`). -/
   let (_, key, pqMsg) := Spqr.spqrSend st.spqr coinsTerm
   let (_, seed) := TripleRatchet.kdfCk st.cks
   let keys := trMsgKeys key seed
-  trHonestWireMsg (DY.DiffieHellman.dhPk st.dhs) st.ns st.pn
-    (DY.SymEnc.symEnc keys.cipherKey keys.iv m) pqMsg
+  trHonestWireMsg (DY.DiffieHellman.dhPk st.dhs) st.ns st.pn (DY.SymEnc.symEnc keys.cipherKey keys.iv m) pqMsg
 
 /-- Symbolic 8-byte MAC appended by `messageEncrypt` at trace timestamp `ts` with `coinsLen`. -/
 @[expose] def encMac (st : TRState) (coinsLen ts : Nat) : DY.Bytes :=
@@ -130,15 +129,13 @@ theorem gamma_randTerm_ne_zero (interpretation : ExternInterpretation) (S : Opaq
 theorem isFreshSendWire_encWire (st : TRState) (coinsLen ts : Nat) :
     isFreshSendWire ts (encWire st coinsLen ts) = true := by
   unfold isFreshSendWire encWire trHonestWireMsg randTerm
-  simp [DY.TrWire.CanTrWireMsg.trWireMsg, DY.SymEnc.symEnc, DY.SymEnc.CanSymEnc.symEnc,
-    BytesView.view_pack]
+  simp [DY.TrWire.CanTrWireMsg.trWireMsg, DY.SymEnc.symEnc, DY.SymEnc.CanSymEnc.symEnc, BytesView.view_pack]
 
 theorem sendGhost_addr_encWire (g : Ghost) (st : TRState) (coinsLen ts : Nat) (pt coins : HwBytes) :
     (sendGhost g ts pt coins).addr (encWire st coinsLen ts) = [] := by
   simp [sendGhost, clearSendAddr, isFreshSendWire_encWire]
 
-theorem sendPendingGhost_addr_encWire (g : Ghost) (st : TRState) (coinsLen ts : Nat)
-    (pt coins : HwBytes) :
+theorem sendPendingGhost_addr_encWire (g : Ghost) (st : TRState) (coinsLen ts : Nat) (pt coins : HwBytes) :
     (sendPendingGhost g ts pt coins).addr (encWire st coinsLen ts) = pqHarnessAddrBytes := by
   simp [sendPendingGhost, setSendAddr, isFreshSendWire_encWire]
 
@@ -170,16 +167,11 @@ theorem gamma_sendPendingGhost_coins (interpretation : ExternInterpretation) (S 
 `m.prekeyPath? = none`, no `.recv` entries in `m.vis`, and `callStarts evs = [.pt pt]`. -/
 theorem matchedPrefix_snoc_send {interpretation : ExternInterpretation} {r₀ : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms : List Move} {m : Move}
-    {p : Participant} {pt : HwBytes} {τ evs : List MachineEvent}
-    (hmp : MatchedPrefix interpretation r₀ S who g ms τ)
-    (hrun : ModelRun r₀ (ms ++ [m]))
-    (hparty : m.party? = some p)
-    (hwho : who[(callStarts τ).length]? = some p)
-    (hpath_none : m.prekeyPath? = none)
-    (hcs : callStarts evs = [.pt pt])
+    {p : Participant} {pt : HwBytes} {τ evs : List MachineEvent} (hmp : MatchedPrefix interpretation r₀ S who g ms τ)
+    (hrun : ModelRun r₀ (ms ++ [m])) (hparty : m.party? = some p) (hwho : who[(callStarts τ).length]? = some p)
+    (hpath_none : m.prekeyPath? = none) (hcs : callStarts evs = [.pt pt])
     (hnorecv : ∀ v ∈ m.vis (runTraceMoves r₀ ms), v.kind ≠ .recv)
-    (hevs : List.Forall₂ (EventMatchesEntry interpretation r₀ S g) evs
-      (m.vis (runTraceMoves r₀ ms))) :
+    (hevs : List.Forall₂ (EventMatchesEntry interpretation r₀ S g) evs (m.vis (runTraceMoves r₀ ms))) :
     MatchedPrefix interpretation r₀ S who g (ms ++ [m]) (τ ++ evs) := by
   have hcc : callCount (runVis r₀ ms) = (callStarts τ).length :=
     Stage1Wire.callCount_of_forall₂_eventMatchesEntry hmp.2.2.2.2.2
@@ -203,23 +195,16 @@ theorem matchedPrefix_snoc_send {interpretation : ExternInterpretation} {r₀ : 
 `AliceDone`. -/
 theorem explains_snoc_send {interpretation : ExternInterpretation} {r₀ : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool} {g : Ghost} {ms : List Move} {m : Move}
-    {p : Participant} {pt : HwBytes} {τ evs : List MachineEvent}
-    (hmp : MatchedPrefix interpretation r₀ S who g ms τ)
-    (hok : OutcomeFaithful r₀ ok ms)
-    (hrun : ModelRun r₀ (ms ++ [m]))
-    (hparty : m.party? = some p)
-    (hwho : who[(callStarts τ).length]? = some p)
-    (hpath_none : m.prekeyPath? = none)
+    {p : Participant} {pt : HwBytes} {τ evs : List MachineEvent} (hmp : MatchedPrefix interpretation r₀ S who g ms τ)
+    (hok : OutcomeFaithful r₀ ok ms) (hrun : ModelRun r₀ (ms ++ [m])) (hparty : m.party? = some p)
+    (hwho : who[(callStarts τ).length]? = some p) (hpath_none : m.prekeyPath? = none)
     (hnot_rej : ∀ ds, m ≠ .reject ds)
     (hno_alice : (eventIdx isAliceDone (runTraceMoves r₀ ms) (m.next (runTraceMoves r₀ ms))).isSome = false)
-    (hcs : callStarts evs = [.pt pt])
-    (hnorecv : ∀ v ∈ m.vis (runTraceMoves r₀ ms), v.kind ≠ .recv)
-    (hevs : List.Forall₂ (EventMatchesEntry interpretation r₀ S g) evs
-      (m.vis (runTraceMoves r₀ ms))) :
+    (hcs : callStarts evs = [.pt pt]) (hnorecv : ∀ v ∈ m.vis (runTraceMoves r₀ ms), v.kind ≠ .recv)
+    (hevs : List.Forall₂ (EventMatchesEntry interpretation r₀ S g) evs (m.vis (runTraceMoves r₀ ms))) :
     ExplainsMoves interpretation r₀ S who ok g (ms ++ [m]) (τ ++ evs) := by
   refine ⟨matchedPrefix_snoc_send hmp hrun hparty hwho hpath_none hcs hnorecv hevs, ?_⟩
-  exact Stage1Wire.outcomeFaithful_snoc hok
-    (fun ds h => absurd h (hnot_rej ds))
+  exact Stage1Wire.outcomeFaithful_snoc hok (fun ds h => absurd h (hnot_rej ds))
     (fun h => by rw [hno_alice] at h; cases h)
 
 end Symbolic.Swarm.CREF.SendWire

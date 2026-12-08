@@ -18,72 +18,109 @@ public import LibsignalBinary.Proofs.Spqr.Defs -- proof-setup: allow-public-impo
 public import LibsignalBinary.Proofs.Spqr.ProtoCodecDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.ProtoMergeBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.ProtoMergeStep -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Spqr.ProtoMergeFrame -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.AutoArm64W1S3Base -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.AutoArm64W1S3StepDefs -- proof-setup: allow-public-import
 public import GeneratedLean.SpqrAtoms -- proof-setup: allow-public-import
+import ProofLib.IPM
+import ProofLib.ABI.V2
+import ProofLib.VDec.V2
+import LibsignalBinary.Proofs.Spqr.ProtoMergeV2Defs
+import GeneratedLean.VDec.SpqrMergeAuthDecomp
 
 /-!
-# SPQR v1.6.0 `Authenticator` `prost::encoding::message::merge` Proof (`ProtoMergeAuthEpoch`)
+# SPQR v1.6.0 `Authenticator` `prost::encoding::message::merge` V2 Proof (`ProtoMergeAuthEpoch`)
 
-Proves `0-sorry` unified `AbiCallOk` contract `merge_authenticator_unified_atom_ok` (parameterized
-over `BudgetMode`, freshness `Bool × Bool`, and `SpqrProtoCodecDepsU`) and legacy
-`merge_authenticator_atom_ok` matching `prostMessageMergeSpec` for `Authenticator`
-(`depth = 97`, `maxStack = 1`) in `LibsignalBinary`
-Phase 2.
+ProofLib V2 (`wpBlock` + `IPM` + `ABI.V2` + `liftFn_prostMerge_abiCallOk`) proof of unified
+`merge_authenticator_unified_atom_ok` and legacy `merge_authenticator_atom_ok` for `Authenticator`
+(`depth = 97`, `maxStack = 1`).
 -/
 
 set_option autoImplicit false
-
-public section
 
 namespace LibsignalBinary.Proofs.Spqr.ProtoMergeAuthEpoch
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
-  ptsTo ptsToU64 ptsToUninit regsOwn StackBelow Reaches
-  sepExists_intro bupd_mono length_leBytes64)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep (AbiCallOk SepProp SepPersistent Dfrac Entails ptsTo ptsToU64 ptsToUninit length_leBytes64)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ABI.V2 (CallSig CallSpec)
+open VDec.IR (AllocaId Val)
+open VDec.V2 (CallCfg wpBlock)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoVerification.LibsignalSpqrV1 (ProtoAuthenticator)
-open CryptoVerification.LibsignalSpqrV1.Proto (WireType DecodeErr
-  decodeVarint decodeKey checkWireType skipField mergeBytes mergeMessage)
-open CryptoVerification.SpqrV1.Prost.MessageMerge (decodeVarint_length_lt
-  mergeLoopBin mergeMessageBin protoPrefixStep_protoAuthenticator_mergeField)
+open CryptoVerification.LibsignalSpqrV1.Proto (
+  WireType DecodeErr decodeVarint decodeKey skipField mergeBytes mergeMessage
+)
+open CryptoVerification.SpqrV1.Prost.MessageMerge (
+  mergeLoopBin protoPrefixStep_protoAuthenticator_mergeField
+)
 open LibsignalBinary.Proofs.Wire.Prost (ProstStackEntry)
-open LibsignalBinary.Proofs.Spqr.Defs (ProtoAuthenticatorOwn)
+open LibsignalBinary.Proofs.Spqr.Defs (
+  ProtoAuthenticatorOwn extProstDecodeErrorFromSym extProstDecodeErrorPushSym
+)
 open LibsignalBinary.Proofs.Spqr.ProtoCodecDefs (ProstBufCursorOwn ProstDecodeErrOwn prostMessageMergeSpec)
-open LibsignalBinary.Proofs.Spqr.ProtoMergeBase (mergeAuthenticatorAtom
-  decodeVarint_suffix skipField_suffix mergeBytes_suffix
-  decodeKey_err_of_hi32 decodeKey_err_of_wt_ge6 decodeKey_err_of_zero_tag decodeKey_ok_of_checks
-  ProstSubCursorOwn prostSubCursorOwn_init prostErrStepPhys prostErrStepSlots
-  prostDecodeErrOwn_mono mergePhysNeed mergeSlotsNeed)
-open LibsignalBinary.Proofs.Spqr.ProtoMergeStep (AtomNoVeneers veneerAt_of_all SpqrProtoCodecDeps
-  mergeMessage_of_bin_none prostSubCursorOwn_finish_ok)
-open LibsignalBinary.Proofs.Spqr.ProtoMergeFrame (CsAboveX22 SavedFrame96 regs96_norm regs_with_x0
-  regs_with_x0_x1 wt_ne2_of_branch wt_eq2_of_branch subs_hs_iff_le ofNat_le_iff ofNat_lt_iff
-  ofNat_eq_iff wt_not_lt6 wt_lt6 w_lsr3_eq w_lsr3_trunc_eq
-  err_ptr_ne_zero reaches_forget_sub_cursor reaches_forget_buf_cursor refold_sub_cursor
-  join_pts_8_8 join_pts_8_1_1 uninit_8_eq uninit_8_8_eq uninit_9_1_eq
-  nonown_init_8 nonown_init_append spFrame_align16)
-open LibsignalBinary.Proofs.Spqr.AutoArm64W1S3Base (BudgetMode mergeMsgCanon msgPhysNeedU
-  msgSlotsNeedU LoopBudgetU loopBudgetU_init loopBudgetU_has_step_lin
-  loopBudgetU_decode_varint_ok_or_lin loopU_exit_ok loopU_err_of_eof loopU_err_of_dk
+open LibsignalBinary.Proofs.Spqr.ProtoMergeBase (
+  mergeAuthenticatorAtom decodeVarintAtom skipFieldAtom bytesMergeAtom
+  mergeBytes_suffix ProstSubCursorOwn prostErrStepPhys prostErrStepSlots
+  prostDecodeErrOwn_mono mergePhysNeed mergeSlotsNeed
+)
+open LibsignalBinary.Proofs.Spqr.ProtoMergeStep (AtomNoVeneers SpqrProtoCodecDeps)
+open LibsignalBinary.Proofs.Spqr.AutoArm64W1S3Base (
+  BudgetMode mergeMsgCanon msgPhysNeedU msgSlotsNeedU LoopBudgetU
+  loopBudgetU_has_step_lin loopBudgetU_decode_varint_ok_or_lin
   loopU_err_of_field loopU_step_not_canon loopU_step_canon_info loopU_ok_of_field
-  maybeZeroCapByteVec_to_spqrByteVecOwn AuthFlexOwn authFlexOwn_to_own
+  MaybeZeroCapByteVecOwn maybeZeroCapByteVec_to_spqrByteVecOwn AuthFlexOwn authFlexOwn_to_own
   prostMessageMergeUnifiedSpec bytesCostP bytesCostS SpqrProtoCodecDepsU
   err_from_uninit_u_ok err_push_wrap_u_ok sub_decode_varint_u_ok sub_skip_field_u_ok
-  sub_bytes_merge_u_ok)
-open LibsignalBinary.Proofs.Spqr.AutoArm64W1S3StepDefs (spqrProtoCodecDepsToU
-  stackNeedU_frame_le stackNeedU_varint_le stackNeedU_bytes_le need_ge_varint_u loopBudgetU_varint_le
-  entry_err_wt_is_linear entry_dv_ok_or_lin entry_err_dv_is_linear entry_err_len_is_linear
-  sub_len_bv_u authStepCanon)
+  sub_bytes_merge_u_ok
+)
+open LibsignalBinary.Proofs.Spqr.AutoArm64W1S3StepDefs (
+  spqrProtoCodecDepsToU stackNeedU_varint_le stackNeedU_bytes_le
+  need_ge_varint_u loopBudgetU_varint_le entry_dv_ok_or_lin authStepCanon
+)
 open LibsignalBinary.Generated.Spqr (cst8_off48Atom)
+open LibsignalBinary.Proofs.Spqr.ProtoMergeV2Defs (
+  checkCall_ofFn_c fnSpecAt_atom_add_zero fnSpecAt_errFromUninit fnSpecAt_errPushWrap
+  fnSpecAt_subBytesMerge fnSpecAt_subDecodeVarint fnSpecAt_subSkipField
+  liftFn_prostMerge_abiCallOk pmPost pm_errKind_tail_ok pm_err_ptr_ne_zero pm_ret_err pm_ret_ok
+  pm_tag_eq pm_tag_ne pm_tag_trunc32_zext64 prostErrFromUninitV2Spec prostErrPushWrapV2Spec
+  subBytesMergeV2Spec subDecodeVarintV2Spec subSkipFieldV2Spec uninit_split_8)
+open GeneratedLean.VDec.SpqrMergeAuthDecomp (
+  spqrMergeAuthHints spqrMergeAuthIR spqrMergeAuthMachCFG spqrMergeAuth_decompiled)
 
-@[expose] def authenticatorCallOffs : List Nat := [0x2c, 0x6c, 0x94, 0xb0, 0xec, 0x104, 0x1b4]
+@[expose] public def authenticatorCallOffs : List Nat := [0x2c, 0x6c, 0x94, 0xb0, 0xec, 0x104, 0x1b4]
 
-section Authenticator
+private abbrev authCfg (pl : LinkPlacement) (mcs : Nat) : CallCfg :=
+  CallCfg.ofFn pl spqrMergeAuthMachCFG spqrMergeAuthHints mcs .sysv
+
+private theorem auth_sym0 (pl : LinkPlacement) (mcs : Nat) :
+    (authCfg pl mcs).symAddr 0 = pl.symAddr extProstDecodeErrorPushSym := rfl
+private theorem auth_sym1 (pl : LinkPlacement) (mcs : Nat) :
+    (authCfg pl mcs).symAddr 1 = pl.symAddr extProstDecodeErrorFromSym := rfl
+private theorem auth_sym2 (pl : LinkPlacement) (mcs : Nat) :
+    (authCfg pl mcs).symAddr 2 = pl.atomAddr skipFieldAtom.id + 0#64 := rfl
+private theorem auth_sym3 (pl : LinkPlacement) (mcs : Nat) :
+    (authCfg pl mcs).symAddr 3 = pl.atomAddr bytesMergeAtom.id + 0#64 := rfl
+private theorem auth_sym4 (pl : LinkPlacement) (mcs : Nat) :
+    (authCfg pl mcs).symAddr 4 = pl.atomAddr decodeVarintAtom.id + 0#64 := rfl
+
+private theorem auth_chk_push (pl : LinkPlacement) (mcs stk : Nat) (h : stk ≤ mcs) :
+    (authCfg pl mcs).checkCall (some 0) 5 0 (CallSig.c 5 0 stk .sysv) false 0 0 = true :=
+  checkCall_ofFn_c pl spqrMergeAuthMachCFG spqrMergeAuthHints mcs 0 5 0 stk (hstk := h)
+private theorem auth_chk_from (pl : LinkPlacement) (mcs stk : Nat) (h : stk ≤ mcs) :
+    (authCfg pl mcs).checkCall (some 1) 1 1 (CallSig.c 1 1 stk .sysv) false 0 0 = true :=
+  checkCall_ofFn_c pl spqrMergeAuthMachCFG spqrMergeAuthHints mcs 1 1 1 stk (hstk := h)
+private theorem auth_chk_skip (pl : LinkPlacement) (mcs stk : Nat) (h : stk ≤ mcs) :
+    (authCfg pl mcs).checkCall (some 2) 4 1 (CallSig.c 4 1 stk .sysv) false 0 0 = true :=
+  checkCall_ofFn_c pl spqrMergeAuthMachCFG spqrMergeAuthHints mcs 2 4 1 stk (hstk := h)
+private theorem auth_chk_bytes (pl : LinkPlacement) (mcs stk : Nat) (h : stk ≤ mcs) :
+    (authCfg pl mcs).checkCall (some 3) 3 1 (CallSig.c 3 1 stk .sysv) false 0 0 = true :=
+  checkCall_ofFn_c pl spqrMergeAuthMachCFG spqrMergeAuthHints mcs 3 3 1 stk (hstk := h)
+private theorem auth_chk_dv (pl : LinkPlacement) (mcs stk : Nat) (h : stk ≤ mcs) :
+    (authCfg pl mcs).checkCall (some 4) 1 2 (CallSig.c 1 2 stk .sysv) false 0 0 = true :=
+  checkCall_ofFn_c pl spqrMergeAuthMachCFG spqrMergeAuthHints mcs 4 1 2 stk (hstk := h)
+
+section AuthV2
 
 variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   {ctx : SepProp} [SepPersistent ctx] {mode : BudgetMode}
@@ -92,541 +129,362 @@ variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   (msgPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
   (dq : Dfrac) (fr0 : Bool × Bool) (msg : ProtoAuthenticator)
   (bs : List (BitVec 8)) (physAvail slotsAvail : Nat)
+  (ab : AllocaId → BitVec 64) {tailPost : List Val → SepProp}
 
-private abbrev authPost (wt : WireType) (rb0 : MachineRegs) : BitVec 64 → SepProp :=
-  fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗
-    StackBelow rb0.sp (deps.stackNeedU 0 5360) ∗
-    (prostMessageMergeUnifiedSpec (fun b p _ m => AuthFlexOwn fr0 b p m) ProtoAuthenticatorOwn
-      ProtoAuthenticator.mergeField heap block wt 97 1 msgPtr bufPtrPtr slicePtr dataPtr dq msg bs
-      physAvail slotsAvail
+private abbrev authMcs : Nat := deps.stackNeedU 0 5360 - spqrMergeAuthHints.layout.frameSize
+
+private abbrev AuthWp (wt : WireType) (bid : Nat) (args : List Val) : SepProp :=
+  wpBlock onExit (authCfg pl (authMcs deps)) spqrMergeAuthIR ab
+    (pmPost ProtoAuthenticatorOwn ProtoAuthenticator.mergeField heap block wt 97 1
+      msgPtr bufPtrPtr slicePtr dataPtr dq msg bs physAvail slotsAvail
       (msgPhysNeedU mode ProtoAuthenticator.mergeField authStepCanon deps.stepPhys deps.errPhys 1 wt fr0 msg bs 97)
-      (msgSlotsNeedU mode ProtoAuthenticator.mergeField authStepCanon deps.stepSlots deps.errSlots 1 wt fr0 msg bs 97)
-      (deps.stackNeedU 0 5360)).post rb0 rb'
+      (msgSlotsNeedU mode ProtoAuthenticator.mergeField authStepCanon deps.stepSlots deps.errSlots 1 wt fr0 msg bs 97) ab 48)
+    bid args tailPost
 
-private abbrev AuthIH (rest0 : List (BitVec 8)) (len : BitVec 64) (rb0 : MachineRegs) (fuel : Nat) : Prop :=
-  ∀ (curF : Bool × Bool) (curM : ProtoAuthenticator) (cur : List (BitVec 8))
-    (curPhys curSlots : Nat) (rb : MachineRegs),
-    cur.length - (rest0.length - len.toNat) ≤ fuel → cur.length ≤ rest0.length →
-    rb.sp = rb0.sp - 96#64 → rb.x19 = bufPtrPtr → rb.x20 = msgPtr → rb.x21 = slicePtr →
-    rb.x22 = BitVec.ofNat 64 (rest0.length - len.toNat) → CsAboveX22 rb0 rb →
-    mergeLoopBin ProtoAuthenticator.mergeField (rest0.length - (rest0.length - len.toNat)) msg rest0 (rest0.length - len.toNat) 96 =
-      mergeLoopBin ProtoAuthenticator.mergeField (cur.length - (rest0.length - len.toNat)) curM cur (rest0.length - len.toNat) 96 →
-    LoopBudgetU mode ProtoAuthenticator.mergeField authStepCanon deps.stepPhys deps.errPhys deps.stepSlots deps.errSlots 1 physAvail slotsAvail fr0 msg bs 97 curF curM cur (rest0.length - len.toNat) 96 curPhys curSlots →
-    Reaches onExit (pl.atomAddr mergeAuthenticatorAtom.id + 0xa0#64)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 96#64) (deps.stackNeedU 0 5360 - 96) ∗
-        ptsToUninit (rb0.sp - 96#64) 48 ∗ SavedFrame96 (rb0.sp - 96#64) rb0 ∗
-        AuthFlexOwn curF block msgPtr curM ∗
-        ProstSubCursorOwn bufPtrPtr slicePtr dataPtr bs cur ∗ ptsTo dataPtr dq bs ∗ heap curPhys curSlots)
-      (authPost deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail .lengthDelimited rb0)
+private theorem wp_auth_ok (wt : WireType) (mOk : ProtoAuthenticator) (rem : List (BitVec 8))
+    (pa sa : Nat) (hmm : mergeMessage ProtoAuthenticator.mergeField wt msg bs 97 = .ok (mOk, rem))
+    (hpa : physAvail - msgPhysNeedU mode ProtoAuthenticator.mergeField authStepCanon deps.stepPhys deps.errPhys 1 wt fr0 msg bs 97 ≤ pa)
+    (hsa : slotsAvail - msgSlotsNeedU mode ProtoAuthenticator.mergeField authStepCanon deps.stepSlots deps.errSlots 1 wt fr0 msg bs 97 ≤ sa) :
+    (ctx ∗ ptsToUninit (ab 0) 48 ∗ ProtoAuthenticatorOwn block msgPtr .full mOk ∗
+      ProstBufCursorOwn bufPtrPtr slicePtr (dataPtr + BitVec.ofNat 64 (bs.length - rem.length)) rem ∗
+      ptsTo dataPtr dq bs ∗ heap pa sa) ⊢
+    AuthWp deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail ab (tailPost := tailPost)
+      wt 20 [] := by
+  iStart as [#hctx ha48 hm hbuf hd hh]
+  wp_steps; wp_ret; iApply (pm_ret_ok hmm hpa hsa); iFrame
 
-private theorem auth_err74 (hlin : mode = .linear) (wt : WireType) (mErr : ProtoAuthenticator)
-    (pa' sa' : Nat) (e : DecodeErr) (rb0 rb : MachineRegs)
-    (hcode : ctx ⊢ CodeAtomLoaded mergeAuthenticatorAtom pl)
+private theorem wp_auth_6 (_hlin : mode = .linear) (wt : WireType) (mErr : ProtoAuthenticator)
+    (boxPtr : BitVec 64) (pa sa : Nat) (e : DecodeErr)
     (hmm : mergeMessage ProtoAuthenticator.mergeField wt msg bs 97 = .error e)
-    (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_bound : 96 ≤ rb0.sp.toNat)
-    (hrb_sp : rb.sp = rb0.sp - 96#64) (hcs0 : CsAboveX22 rb0 rb)
-    (hpa' : physAvail - msgPhysNeedU mode ProtoAuthenticator.mergeField authStepCanon deps.stepPhys deps.errPhys 1 wt fr0 msg bs 97 ≤ pa')
-    (hsa' : slotsAvail - msgSlotsNeedU mode ProtoAuthenticator.mergeField authStepCanon deps.stepSlots deps.errSlots 1 wt fr0 msg bs 97 ≤ sa') :
-    Reaches onExit (pl.atomAddr mergeAuthenticatorAtom.id + 0x74#64)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 96#64) (deps.stackNeedU 0 5360 - 96) ∗
-        ptsToUninit (rb0.sp - 96#64) 48 ∗ SavedFrame96 (rb0.sp - 96#64) rb0 ∗
-        ProtoAuthenticatorOwn block msgPtr .full mErr ∗
-        ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗ ptsTo dataPtr dq bs ∗
-        ProstDecodeErrOwn block rb.x1 1 ∗ heap pa' sa')
-      (authPost deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail wt rb0) := by
+    (hpa : physAvail - msgPhysNeedU mode ProtoAuthenticator.mergeField authStepCanon deps.stepPhys deps.errPhys 1 wt fr0 msg bs 97 ≤ pa)
+    (hsa : slotsAvail - msgSlotsNeedU mode ProtoAuthenticator.mergeField authStepCanon deps.stepSlots deps.errSlots 1 wt fr0 msg bs 97 ≤ sa) :
+    (ctx ∗ ptsToUninit (ab 0) 48 ∗ ProtoAuthenticatorOwn block msgPtr .full mErr ∗
+      ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗ ptsTo dataPtr dq bs ∗
+      ProstDecodeErrOwn block boxPtr 1 ∗ heap pa sa) ⊢
+    AuthWp deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail ab (tailPost := tailPost)
+      wt 6 [.i64 boxPtr] := by
+  iStart as [#hctx ha48 hm hb hs hd herr hh]
+  wp_steps; wp_ret; iApply (pm_ret_err mErr hmm hpa hsa); iFrame
+
+private theorem wp_auth_5 (hlin : mode = .linear) (wt : WireType) (mErr : ProtoAuthenticator)
+    (k : Nat) (hk : k < 11) (tailBs : List (BitVec 8)) (ht : tailBs.length ≤ 40)
+    (pa sa : Nat) (e : DecodeErr) (hab0 : (ab 0).toNat + 48 ≤ 2 ^ 64)
+    (hmm : mergeMessage ProtoAuthenticator.mergeField wt msg bs 97 = .error e)
+    (hp_e : deps.errPhys ≤ pa) (hs_e : deps.errSlots ≤ sa)
+    (hpa' : physAvail - msgPhysNeedU mode ProtoAuthenticator.mergeField authStepCanon deps.stepPhys deps.errPhys 1 wt fr0 msg bs 97 ≤ pa - deps.errPhys)
+    (hsa' : slotsAvail - msgSlotsNeedU mode ProtoAuthenticator.mergeField authStepCanon deps.stepSlots deps.errSlots 1 wt fr0 msg bs 97 ≤ sa - deps.errSlots) :
+    (ctx ∗ ptsToUninit (ab 0) 8 ∗ ptsTo (ab 0 + 8#64) .full tailBs ∗
+      ptsToUninit (ab 0 + BitVec.ofNat 64 (8 + tailBs.length)) (40 - tailBs.length) ∗
+      ProtoAuthenticatorOwn block msgPtr .full mErr ∗
+      ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗ ptsTo dataPtr dq bs ∗ heap pa sa) ⊢
+    AuthWp deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail ab (tailPost := tailPost)
+      wt 5 [.i64 (0x8000000000000000#64 + BitVec.ofNat 64 k)] := by
   subst hlin
-  have ⟨hsp_al, _, _, _⟩ := spFrame_align16 96 hsp0 hsp_bound
-  unfold authPost prostMessageMergeUnifiedSpec; rw [hmm]
-  rcases hcs0 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
-  have hrb_eq : rb = { rb with sp := rb0.sp - 96#64 } := by cases rb; subst hrb_sp; rfl
-  conv in regsOwn _ => rw [hrb_eq]
-  dsimp only [SavedFrame96]; sym_steps; sym_stack_free; sym_ret
-  refine Entails.trans ?_ (bupd_mono (sepExists_intro _ mErr))
-  refine Entails.trans ?_ (bupd_mono (sepExists_intro _ pa'))
-  refine Entails.trans ?_ (bupd_mono (sepExists_intro _ sa'))
-  have hp := And.intro hpa' hsa'; sep_frame
+  have hep_b := deps.errPhys_bounds; have hes_b := deps.errSlots_bounds; have hstk := deps.baseCalleeStack_bounds
+  have hchk := auth_chk_from pl (authMcs deps) (32 + deps.allocStack) (by
+    dsimp only [authMcs, spqrMergeAuthHints, SpqrProtoCodecDepsU.stackNeedU, SpqrProtoCodecDepsU.levelStackNeed]; omega)
+  let init := leBytes64 (0x8000000000000000#64 + BitVec.ofNat 64 k) ++ tailBs
+  have hspec := fnSpecAt_errFromUninit (err_from_uninit_u_ok deps rfl (ab 0) init 0 pa sa)
+  rw [← auth_sym1 pl (authMcs deps)] at hspec
+  iStart as [#hctx ha8 htail hrem hm hb hs hd hh]
+  wp_steps
+  have hkt := pm_errKind_tail_ok k hk tailBs ht
+  pm_do_errFrom hctx, hspec,
+    (prostErrFromUninitV2Spec heap block (ab 0) init 0 pa sa deps.allocStack),
+    ab 0, (0x8000000000000000#64 + BitVec.ofNat 64 k), tailBs, ht,
+    [ha8 htail hrem hh],
+    ⟨rfl, hab0, hkt.1, hkt.2.1, hkt.2.2, by omega, by omega⟩ => retFrom ha48' herr hh'
+  wp_jump
+  iDestruct (prostDecodeErrOwn_mono block retFrom (by decide : 0 ≤ 1)) with [herr] as herr1
+  iApply (wp_auth_6 deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail ab
+    rfl wt mErr retFrom (pa - prostErrStepPhys) (sa - prostErrStepSlots) e hmm (by omega) (by omega)); iFrame
 
-private theorem auth_err6c (hlin : mode = .linear) (wt : WireType) (mErr : ProtoAuthenticator)
-    (initBytes : List (BitVec 8)) (pa sa : Nat) (e : DecodeErr) (rb0 rb : MachineRegs)
-    (hcode : ctx ⊢ CodeAtomLoaded mergeAuthenticatorAtom pl)
-    (hven : AtomNoVeneers pl mergeAuthenticatorAtom.id authenticatorCallOffs)
+private theorem wp_auth_27 (hlin : mode = .linear) (wt : WireType) (mErr : ProtoAuthenticator)
+    (boxPtr msgStr msgLen fldStr fldLen : BitVec 64) (pa sa : Nat) (e : DecodeErr)
     (hmm : mergeMessage ProtoAuthenticator.mergeField wt msg bs 97 = .error e)
-    (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_bound : 96 ≤ rb0.sp.toNat)
-    (hrb_sp : rb.sp = rb0.sp - 96#64) (hx0 : rb.x0 = rb0.sp - 96#64) (hcs0 : CsAboveX22 rb0 rb)
-    (hinit : initBytes.length ≤ 48 ∧ 8 ≤ initBytes.length ∧
-      ∃ k : Nat, k < 11 ∧ initBytes.take 8 = leBytes64 (0x8000000000000000#64 + BitVec.ofNat 64 k))
-    (hp_step : prostErrStepPhys ≤ pa) (hs_step : prostErrStepSlots ≤ sa)
+    (hp_s : prostErrStepPhys ≤ pa) (hs_s : prostErrStepSlots ≤ sa)
     (hpa' : physAvail - msgPhysNeedU mode ProtoAuthenticator.mergeField authStepCanon deps.stepPhys deps.errPhys 1 wt fr0 msg bs 97 ≤ pa - prostErrStepPhys)
     (hsa' : slotsAvail - msgSlotsNeedU mode ProtoAuthenticator.mergeField authStepCanon deps.stepSlots deps.errSlots 1 wt fr0 msg bs 97 ≤ sa - prostErrStepSlots) :
-    Reaches onExit (pl.atomAddr mergeAuthenticatorAtom.id + 0x6c#64)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 96#64) (deps.stackNeedU 0 5360 - 96) ∗
-        ptsTo (rb0.sp - 96#64) .full initBytes ∗
-        ptsToUninit ((rb0.sp - 96#64) + BitVec.ofNat 64 initBytes.length) (48 - initBytes.length) ∗
-        SavedFrame96 (rb0.sp - 96#64) rb0 ∗ ProtoAuthenticatorOwn block msgPtr .full mErr ∗
-        ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗ ptsTo dataPtr dq bs ∗ heap pa sa)
-      (authPost deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail wt rb0) := by
+    (ctx ∗ ptsTo (ab 0) .full (leBytes64 boxPtr) ∗ ptsToUninit (ab 0 + 8#64) 40 ∗
+      ProtoAuthenticatorOwn block msgPtr .full mErr ∗
+      ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗ ptsTo dataPtr dq bs ∗
+      ProstDecodeErrOwn block boxPtr 0 ∗ heap pa sa) ⊢
+    AuthWp deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail ab (tailPost := tailPost)
+      wt 27 [.i64 msgStr, .i64 msgLen, .i64 fldStr, .i64 fldLen] := by
   subst hlin
-  have hv6c := veneerAt_of_all hven (off := 0x6c); have hstk := deps.baseCalleeStack_bounds
-  have ⟨hsp_al, hsp48, _, _⟩ := spFrame_align16 96 hsp0 hsp_bound; obtain ⟨hl48, hl8, hkind⟩ := hinit
-  have hneed_le : 32 + deps.allocStack ≤ deps.stackNeedU 0 5360 - 96 := by
-    dsimp only [SpqrProtoCodecDepsU.stackNeedU, SpqrProtoCodecDepsU.levelStackNeed]; omega
-  have hrb_eq : rb = { rb with sp := rb0.sp - 96#64 } := by cases rb; subst hrb_sp; rfl
-  conv in regsOwn _ => rw [hrb_eq]
-  sym_call (err_from_uninit_u_ok deps rfl (rb0.sp - 96#64) initBytes 1 pa sa)
-  sym_steps to 0x74; sym_bind_regs rb74
-  exact Reaches.mono_pre (by sep_perm) (auth_err74 deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs
-    physAvail slotsAvail rfl wt mErr (pa - prostErrStepPhys) (sa - prostErrStepSlots) e rb0 rb74 hcode hmm hsp0 hsp_bound rfl (hcs0.of_sym_call rb74 hcs) hpa' hsa')
+  have hstk := deps.baseCalleeStack_bounds
+  have hchk := auth_chk_push pl (authMcs deps) (176 + Nat.max deps.allocStack deps.reallocStack) (by
+    dsimp only [authMcs, spqrMergeAuthHints, SpqrProtoCodecDepsU.stackNeedU, SpqrProtoCodecDepsU.levelStackNeed]; omega)
+  let entry : ProstStackEntry := ⟨msgStr, msgLen, fldStr, fldLen⟩
+  have hspec := fnSpecAt_errPushWrap (err_push_wrap_u_ok deps rfl (ab 0) boxPtr entry 0 pa sa)
+  rw [← auth_sym0 pl (authMcs deps)] at hspec
+  iStart as [#hctx hbox ha40 hm hb hs hd herr hh]
+  pm_do_errPush hctx, hspec,
+    (prostErrPushWrapV2Spec heap block (ab 0) boxPtr entry 0 pa sa deps.allocStack deps.reallocStack),
+    ab 0, boxPtr, [hbox ha40 herr hh], ⟨rfl, rfl, rfl, rfl, rfl, by decide, hp_s, hs_s⟩ => pa' sa' hpe ha48 herr' hh'
+  wp_ret; iApply (pm_ret_err (pa := pa') (sa := sa') mErr hmm (by omega) (by omega)); iFrame
 
-private theorem auth_err1b4 (hlin : mode = .linear) (wt : WireType) (mErr : ProtoAuthenticator)
-    (boxPtr : BitVec 64) (pa sa : Nat) (e : DecodeErr) (rb0 rb : MachineRegs)
-    (hcode : ctx ⊢ CodeAtomLoaded mergeAuthenticatorAtom pl)
-    (hven : AtomNoVeneers pl mergeAuthenticatorAtom.id authenticatorCallOffs)
-    (hmm : mergeMessage ProtoAuthenticator.mergeField wt msg bs 97 = .error e)
-    (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_bound : 96 ≤ rb0.sp.toNat)
-    (hrb_sp : rb.sp = rb0.sp - 96#64) (hx0 : rb.x0 = rb0.sp - 96#64) (hcs0 : CsAboveX22 rb0 rb)
-    (hp_step : prostErrStepPhys ≤ pa) (hs_step : prostErrStepSlots ≤ sa)
-    (hpa' : physAvail - msgPhysNeedU mode ProtoAuthenticator.mergeField authStepCanon deps.stepPhys deps.errPhys 1 wt fr0 msg bs 97 ≤ pa - prostErrStepPhys)
-    (hsa' : slotsAvail - msgSlotsNeedU mode ProtoAuthenticator.mergeField authStepCanon deps.stepSlots deps.errSlots 1 wt fr0 msg bs 97 ≤ sa - prostErrStepSlots) :
-    Reaches onExit (pl.atomAddr mergeAuthenticatorAtom.id + 0x1b4#64)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 96#64) (deps.stackNeedU 0 5360 - 96) ∗
-        ptsToU64 (rb0.sp - 96#64) .full boxPtr ∗ ptsToUninit ((rb0.sp - 96#64) + 8#64) 40 ∗
-        SavedFrame96 (rb0.sp - 96#64) rb0 ∗ ProtoAuthenticatorOwn block msgPtr .full mErr ∗
-        ptsToU64 bufPtrPtr .full slicePtr ∗ ptsToUninit slicePtr 16 ∗ ptsTo dataPtr dq bs ∗
-        ProstDecodeErrOwn block boxPtr 0 ∗ heap pa sa)
-      (authPost deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail wt rb0) := by
-  subst hlin
-  have hv1b4 := veneerAt_of_all hven (off := 0x1b4); have hstk := deps.baseCalleeStack_bounds
-  have ⟨hsp_al, _, _, _⟩ := spFrame_align16 96 hsp0 hsp_bound
-  have hneed_le : 176 + Nat.max deps.allocStack deps.reallocStack ≤ deps.stackNeedU 0 5360 - 96 := by
-    dsimp only [SpqrProtoCodecDepsU.stackNeedU, SpqrProtoCodecDepsU.levelStackNeed]; omega
-  let entry : ProstStackEntry := ⟨rb.x1, rb.x2, rb.x3, rb.x4⟩
-  have hpure_push : rb.x0 = rb0.sp - 96#64 ∧ rb.x1 = entry.msgPtr ∧ rb.x2 = entry.msgLen ∧
-      rb.x3 = entry.fieldPtr ∧ rb.x4 = entry.fieldLen ∧ (0 : Nat) ≤ 5 ∧ prostErrStepPhys ≤ pa ∧ prostErrStepSlots ≤ sa :=
-    ⟨hx0, rfl, rfl, rfl, rfl, by decide, hp_step, hs_step⟩
-  have hrb_eq : rb = { rb with sp := rb0.sp - 96#64 } := by cases rb; subst hrb_sp; rfl
-  conv in regsOwn _ => rw [hrb_eq]
-  sym_call (err_push_wrap_u_ok deps rfl (rb0.sp - 96#64) boxPtr entry 0 pa sa)
-  sym_open_inv as ⟨pa', sa', hpa_sub, hsa_sub⟩; unfold authPost prostMessageMergeUnifiedSpec; rw [hmm]
-  have hcs_ret := hcs0.of_call hcs
-  rcases hcs0 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
-  rcases hcs_ret with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
-  dsimp only [SavedFrame96]; sym_steps; sym_stack_free; sym_ret
-  refine Entails.trans ?_ (bupd_mono (sepExists_intro _ mErr))
-  refine Entails.trans ?_ (bupd_mono (sepExists_intro _ pa'))
-  refine Entails.trans ?_ (bupd_mono (sepExists_intro _ sa'))
-  have hp : physAvail - msgPhysNeedU .linear ProtoAuthenticator.mergeField authStepCanon deps.stepPhys deps.errPhys 1 wt fr0 msg bs 97 ≤ pa' ∧
-      slotsAvail - msgSlotsNeedU .linear ProtoAuthenticator.mergeField authStepCanon deps.stepSlots deps.errSlots 1 wt fr0 msg bs 97 ≤ sa' := ⟨by omega, by omega⟩
-  sep_frame
-
-set_option linter.unusedSectionVars false in
-set_option maxHeartbeats 300000 in
-private theorem auth_dispatch (rest0 : List (BitVec 8)) (len : BitVec 64) (rb0 : MachineRegs)
-    (hcode : ctx ⊢ CodeAtomLoaded mergeAuthenticatorAtom pl)
-    (_h_ro_cst8_48 : ctx ⊢ RODataAtomLoaded cst8_off48Atom pl)
-    (hven : AtomNoVeneers pl mergeAuthenticatorAtom.id authenticatorCallOffs)
-    (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_bound : 96 ≤ rb0.sp.toNat)
+private theorem wp_auth_bytes_arm (rest0 : List (BitVec 8)) (len : BitVec 64)
     (hbs_max : bs.length ≤ deps.maxWireLen) (hdv0 : decodeVarint bs = .ok (len, rest0))
     (hr0_le : rest0.length ≤ bs.length) (hlen_le : len.toNat ≤ rest0.length)
-    (fuel : Nat) (ih : AuthIH deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail rest0 len rb0 fuel)
-    (curF : Bool × Bool) (curM : ProtoAuthenticator) (cur rest : List (BitVec 8))
-    (keyVal : BitVec 64) (wt_f : WireType) (curPhys curSlots : Nat) (rb : MachineRegs)
-    (hfuel : cur.length - (rest0.length - len.toNat) ≤ fuel + 1) (hcur_le : cur.length ≤ rest0.length)
-    (hgt : rest0.length - len.toNat < cur.length) (hlt_dv : rest.length < cur.length)
-    (hwt_tr8 : wt_f.toU32.truncate 8 = (keyVal &&& 7#64).truncate 8)
-    (hdk : decodeKey cur = .ok (((keyVal.truncate 32) >>> 3, wt_f), rest))
-    (hrb_sp : rb.sp = rb0.sp - 96#64) (hx0 : rb.x0 = keyVal &&& 7#64)
-    (hx1 : rb.x1 = BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (keyVal.truncate 32) >>> 3)))
-    (hx19 : rb.x19 = bufPtrPtr) (hx20 : rb.x20 = msgPtr) (hx21 : rb.x21 = slicePtr)
-    (hx22 : rb.x22 = BitVec.ofNat 64 (rest0.length - len.toNat)) (hcs_dv : CsAboveX22 rb0 rb)
+    (isTag1 : Bool) (curF : Bool × Bool) (curM : ProtoAuthenticator)
+    (cur rest : List (BitVec 8)) (keyVal : BitVec 64) (wt_f : WireType) (curPhys curSlots : Nat)
+    (hcur_le : cur.length ≤ rest0.length) (hgt : rest0.length - len.toNat < cur.length)
+    (hlt_dv : rest.length < cur.length) (hwt_tr8 : wt_f.toU32.truncate 8 = (keyVal &&& 7#64).truncate 8)
+    (hdk : decodeKey cur = .ok (((if isTag1 then 1#32 else 2#32), wt_f), rest))
     (hloop_eq : mergeLoopBin ProtoAuthenticator.mergeField (rest0.length - (rest0.length - len.toNat)) msg rest0 (rest0.length - len.toNat) 96 =
       mergeLoopBin ProtoAuthenticator.mergeField (cur.length - (rest0.length - len.toNat)) curM cur (rest0.length - len.toNat) 96)
-    (hb : LoopBudgetU mode ProtoAuthenticator.mergeField authStepCanon deps.stepPhys deps.errPhys deps.stepSlots deps.errSlots 1 physAvail slotsAvail fr0 msg bs 97 curF curM cur (rest0.length - len.toNat) 96 curPhys curSlots) :
-    Reaches onExit (pl.atomAddr mergeAuthenticatorAtom.id + 0xd4#64)
-      (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 96#64) (deps.stackNeedU 0 5360 - 96) ∗
-        ptsToUninit (rb0.sp - 96#64) 48 ∗ SavedFrame96 (rb0.sp - 96#64) rb0 ∗
-        AuthFlexOwn curF block msgPtr curM ∗
-        ProstSubCursorOwn bufPtrPtr slicePtr dataPtr bs rest ∗ ptsTo dataPtr dq bs ∗ heap curPhys curSlots)
-      (authPost deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail .lengthDelimited rb0) := by
-  have hv94 := veneerAt_of_all hven (off := 0x94); have hvec := veneerAt_of_all hven (off := 0xec)
-  have hv104 := veneerAt_of_all hven (off := 0x104); have hstk := deps.baseCalleeStack_bounds
+    (hb : LoopBudgetU mode ProtoAuthenticator.mergeField authStepCanon deps.stepPhys deps.errPhys deps.stepSlots deps.errSlots 1 physAvail slotsAvail fr0 msg bs 97 curF curM cur (rest0.length - len.toNat) 96 curPhys curSlots)
+    (hih : ∀ (f' : Bool × Bool) (m' : ProtoAuthenticator) (c' : List (BitVec 8)) (p' s' : Nat),
+      c'.length < cur.length → c'.length ≤ rest0.length →
+      mergeLoopBin ProtoAuthenticator.mergeField (rest0.length - (rest0.length - len.toNat)) msg rest0 (rest0.length - len.toNat) 96 =
+        mergeLoopBin ProtoAuthenticator.mergeField (c'.length - (rest0.length - len.toNat)) m' c' (rest0.length - len.toNat) 96 →
+      LoopBudgetU mode ProtoAuthenticator.mergeField authStepCanon deps.stepPhys deps.errPhys deps.stepSlots deps.errSlots 1 physAvail slotsAvail fr0 msg bs 97 f' m' c' (rest0.length - len.toNat) 96 p' s' →
+      (ctx ∗ ptsToUninit (ab 0) 48 ∗ AuthFlexOwn f' block msgPtr m' ∗
+        ProstSubCursorOwn bufPtrPtr slicePtr dataPtr bs c' ∗ ptsTo dataPtr dq bs ∗ heap p' s') ⊢
+      AuthWp deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail ab (tailPost := tailPost)
+        .lengthDelimited 8 [.i64 slicePtr, .i64 (BitVec.ofNat 64 (rest0.length - len.toNat)), .i64 bufPtrPtr, .i64 msgPtr]) :
+    (ctx ∗ ptsToUninit (ab 0) 48 ∗ AuthFlexOwn curF block msgPtr curM ∗
+      ProstSubCursorOwn bufPtrPtr slicePtr dataPtr bs rest ∗ ptsTo dataPtr dq bs ∗ heap curPhys curSlots) ⊢
+    AuthWp deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail ab (tailPost := tailPost)
+      .lengthDelimited (if isTag1 then 17 else 15)
+      [.i64 msgPtr, .i64 bufPtrPtr, .i64 (keyVal &&& 7#64), .i64 slicePtr,
+        .i64 (BitVec.ofNat 64 (rest0.length - len.toNat))] := by
   have hep_b := deps.errPhys_bounds; have hes_b := deps.errSlots_bounds
-  have hsp_b := deps.stepPhys_bounds; have hss_b := deps.stepSlots_bounds; have htr_wt := hwt_tr8.symm
-  have hneed_bm := stackNeedU_bytes_le deps 0 5360 96 (by decide) (by decide)
-  have hrb_eq : rb =
-      { rb with
-        sp := rb0.sp - 96#64, x0 := keyVal &&& 7#64,
-        x1 := BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (keyVal.truncate 32) >>> 3)),
-        x19 := bufPtrPtr, x20 := msgPtr, x21 := slicePtr, x22 := BitVec.ofNat 64 (rest0.length - len.toNat) } := by
-    cases rb; subst hrb_sp hx0 hx1 hx19 hx20 hx21 hx22; rfl
-  conv in regsOwn _ => rw [hrb_eq]
-  sym_steps to 0xd8; sym_branch htag1
-  · have ht1 : (keyVal.truncate 32) >>> 3 = 1#32 := by rw [← w_lsr3_eq]; simpa using htag1
-    rw [ht1] at hdk; sym_open_inv [AuthFlexOwn]; sym_steps to 0x104
-    have ⟨hbm_p, hbm_s, hbm_can⟩ :
-        bytesCostP mode deps.bytesPhys wt_f rest ≤ curPhys ∧
-        bytesCostS mode deps.bytesSlots wt_f rest ≤ curSlots ∧
-        (mode = .canon → curF.1 = true ∧ ∃ newBs cur', mergeBytes wt_f rest = .ok (newBs, cur')) := by
-      cases mode with
-      | linear =>
-        have ⟨hc_p, hc_s⟩ := loopBudgetU_has_step_lin hgt rfl hb
-        dsimp only [bytesCostP, bytesCostS]
-        exact ⟨by omega, by omega, fun h => nomatch h⟩
-      | canon =>
-        obtain ⟨_, cp, cs, _, _, hsc, _, hcp, hcs⟩ := loopU_step_canon_info hgt hdk hb
-        unfold authStepCanon at hsc; simp only [beq_self_eq_true, ↓reduceIte] at hsc
-        rcases hfr1 : curF.1 with _ | _
-        · simp [hfr1] at hsc
+  have hsp_b := deps.stepPhys_bounds; have hss_b := deps.stepSlots_bounds; have hmax_lt := deps.h_maxWireLen_lt
+  have hchk_bm := auth_chk_bytes pl (authMcs deps) deps.bytesStack (stackNeedU_bytes_le deps 0 5360 96 (by decide) (by decide))
+  have ⟨hbm_p, hbm_s, hbm_can⟩ :
+      bytesCostP mode deps.bytesPhys wt_f rest ≤ curPhys ∧
+      bytesCostS mode deps.bytesSlots wt_f rest ≤ curSlots ∧
+      (mode = .canon → (if isTag1 then curF.1 else curF.2) = true ∧
+        ∃ newBs cur', mergeBytes wt_f rest = .ok (newBs, cur')) := by
+    cases mode with
+    | linear =>
+      have ⟨hc_p, hc_s⟩ := loopBudgetU_has_step_lin hgt rfl hb
+      dsimp only [bytesCostP, bytesCostS]; exact ⟨by omega, by omega, fun h => nomatch h⟩
+    | canon =>
+      obtain ⟨_, cp, cs, _, _, hsc, _, hcp, hcs⟩ := loopU_step_canon_info hgt hdk hb
+      unfold authStepCanon at hsc
+      cases isTag1 <;> simp only [↓reduceIte, beq_self_eq_true, show (2#32 == 1#32) = false from rfl, Bool.false_eq_true] at hsc ⊢
+      · rcases hfr : curF.2 with _ | _
+        · simp [hfr] at hsc
         · rcases hmb : mergeBytes wt_f rest with _ | ⟨newBs, cur'⟩
-          · simp [hfr1, hmb, Except.toOption] at hsc
-          · simp only [hfr1, hmb, Except.toOption, Option.isSome_some, Bool.and_self, ↓reduceIte,
-              Option.some.injEq, Prod.mk.injEq] at hsc
-            rcases hsc with ⟨_, rfl, rfl⟩
-            exact ⟨hcp, hcs, fun _ => ⟨rfl, newBs, cur', rfl⟩⟩
-    sym_call (sub_bytes_merge_u_ok deps curF.1 wt_f msgPtr bufPtrPtr slicePtr dataPtr dq curM.rootKey bs rest curPhys curSlots (by omega) hbm_can)
+          · simp [hfr, hmb, Except.toOption] at hsc
+          · simp only [hfr, hmb, Except.toOption, Option.isSome_some, Bool.and_self, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsc
+            rcases hsc with ⟨_, rfl, rfl⟩; exact ⟨hcp, hcs, fun _ => ⟨rfl, newBs, cur', rfl⟩⟩
+      · rcases hfr : curF.1 with _ | _
+        · simp [hfr] at hsc
+        · rcases hmb : mergeBytes wt_f rest with _ | ⟨newBs, cur'⟩
+          · simp [hfr, hmb, Except.toOption] at hsc
+          · simp only [hfr, hmb, Except.toOption, Option.isSome_some, Bool.and_self, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsc
+            rcases hsc with ⟨_, rfl, rfl⟩; exact ⟨hcp, hcs, fun _ => ⟨rfl, newBs, cur', rfl⟩⟩
+  iStart as [#hctx ha48 hmsg hcur hdata hh]
+  have hopen : AuthFlexOwn curF block msgPtr curM ⊢
+      ⌜msgPtr.toNat + 48 ≤ 2 ^ 64⌝ ∗ MaybeZeroCapByteVecOwn curF.1 block msgPtr curM.rootKey ∗
+      MaybeZeroCapByteVecOwn curF.2 block (msgPtr + 24#64) curM.macKey := Entails.rfl
+  iDestruct (hopen) with [hmsg] as [%hb48 hv1 hv2]
+  cases isTag1
+  · have hspec := fnSpecAt_atom_add_zero (fnSpecAt_subBytesMerge
+      (sub_bytes_merge_u_ok deps curF.2 wt_f (msgPtr + 24#64) bufPtrPtr slicePtr dataPtr dq curM.macKey bs rest curPhys curSlots (by omega) hbm_can))
+    rw [← auth_sym3 pl (authMcs deps)] at hspec
+    pm_call_bytes hctx, hspec,
+      (subBytesMergeV2Spec curF.2 heap block wt_f (msgPtr + 24#64) bufPtrPtr slicePtr dataPtr dq curM.macKey bs rest
+        curPhys curSlots (bytesCostP mode deps.bytesPhys wt_f rest) (bytesCostS mode deps.bytesSlots wt_f rest) deps.bytesStack),
+      [hv2 hcur hdata hh], ⟨hwt_tr8.symm, rfl, rfl, by omega, hbm_p, hbm_s⟩ => retBm hpost
     rcases hmb : mergeBytes wt_f rest with emb | ⟨newBs, rest'⟩
-    · dsimp only; sym_open_inv as ⟨pa', sa', hpa_sub, hsa_sub⟩
-      sep_rw [err_ptr_ne_zero (block := block) (errPtr := rb_ret.x0) (k := 0)]; sym_open_inv as ⟨hbox_ne⟩
-      have hmf : ProtoAuthenticator.mergeField curM 1#32 wt_f rest 96 = .error emb := by
-        simp only [ProtoAuthenticator.mergeField, Bind.bind, Except.bind, hmb]; rfl
-      obtain ⟨hlin, e, hmm, hbp_err, hbs_err⟩ := loopU_err_of_field protoPrefixStep_protoAuthenticator_mergeField hdv0 hlen_le hgt hdk hmf hloop_eq hb
-      subst hlin
-      dsimp only [bytesCostP, bytesCostS] at hpa_sub hsa_sub
-      sym_branch hcbnz
-      · sym_steps to 0x1b4; sym_bind_regs rb1b4
-        sep_rw [maybeZeroCapByteVec_to_spqrByteVecOwn curF.2 block (msgPtr + 24#64) curM.macKey]
-        refine Reaches.mono_pre ?_ (auth_err1b4 deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail rfl
-          .lengthDelimited curM rb_ret.x0 pa' sa' e rb0 rb1b4 hcode hven hmm hsp0 hsp_bound rfl rfl
-          (hcs_dv.of_sym_call rb1b4 ‹_›) (by omega) (by omega) (by omega) (by omega))
-        dsimp only [ProtoAuthenticatorOwn]; have hb48 : msgPtr.toNat + 48 ≤ 2 ^ 64 := ‹_›; sep_frame
-      · exfalso; exact hbox_ne (by simpa using hcbnz)
-    · dsimp only; sym_open_inv as ⟨pa', sa', hx0_ok, hpa_sub, hsa_sub⟩; have ⟨hlt_mb, _⟩ := mergeBytes_suffix hmb
-      have hmf : ProtoAuthenticator.mergeField curM 1#32 wt_f rest 96 = .ok ({ curM with rootKey := newBs }, rest') := by
-        simp only [ProtoAuthenticator.mergeField, Bind.bind, Except.bind, hmb]; rfl
-      have ⟨hloop', hb'⟩ := loopU_ok_of_field protoPrefixStep_protoAuthenticator_mergeField hgt hdk hmf
+    · dsimp only; iDestruct hpost as ⟨%pa', %sa', %hpe, hv2', hb', hs', hd', herr, hh'⟩
+      rcases hpe with ⟨hpa_b, hsa_b⟩
+      iDestruct (pm_err_ptr_ne_zero (block := block) (errPtr := retBm) (k := 0)) with [herr] as [%hne0 herr]
+      obtain ⟨hlin, e, hmm, hbp_err, hbs_err⟩ := loopU_err_of_field protoPrefixStep_protoAuthenticator_mergeField
+        hdv0 hlen_le hgt hdk (show ProtoAuthenticator.mergeField curM 2#32 wt_f rest 96 = .error emb by
+          simp only [ProtoAuthenticator.mergeField, Bind.bind, Except.bind, hmb]; rfl) hloop_eq hb
+      subst hlin; dsimp only [bytesCostP, bytesCostS] at hpa_b hsa_b
+      wp_steps; wp_branch hnz
+      · iDestruct (Entails.of_eq (uninit_split_8 (ab 0) 48 (by decide) (by decide))) with [ha48] as [ha8 ha40]
+        wp_steps; wp_jump
+        iDestruct (maybeZeroCapByteVec_to_spqrByteVecOwn curF.1 block msgPtr curM.rootKey) with [hv1] as hv1'
+        iApply (wp_auth_27 deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail ab
+          rfl .lengthDelimited curM retBm _ _ _ _ pa' sa' e hmm (by omega) (by omega) (by omega) (by omega))
+        iFrame; unfold ProtoAuthenticatorOwn; iSplit; · exact hb48
+        · iFrame
+      · exfalso; exact hne0 (by simpa using hnz)
+    · dsimp only; iDestruct hpost as ⟨%pa', %sa', %hpe, hv2', hcur', hd', hh'⟩
+      have ⟨hlt_mb, _⟩ := mergeBytes_suffix hmb
+      have ⟨hloop', hb'⟩ := loopU_ok_of_field protoPrefixStep_protoAuthenticator_mergeField hgt hdk
+        (show ProtoAuthenticator.mergeField curM 2#32 wt_f rest 96 = .ok ({ curM with macKey := newBs }, rest') by
+          simp only [ProtoAuthenticator.mergeField, Bind.bind, Except.bind, hmb]; rfl)
+        (costP := bytesCostP mode deps.bytesPhys wt_f rest) (costS := bytesCostS mode deps.bytesSlots wt_f rest)
+        (nextF := (curF.1, false))
+        (fun hlin => by subst hlin; have := Nat.mul_le_mul_left deps.stepPhys (show 1 ≤ cur.length - rest'.length by omega); have := Nat.mul_le_mul_left deps.stepSlots (show 1 ≤ cur.length - rest'.length by omega); exact ⟨by dsimp only [bytesCostP]; omega, by dsimp only [bytesCostS]; omega⟩)
+        (fun hcan => by have ⟨hfr2, _⟩ := hbm_can hcan; simp [authStepCanon, hmb, Except.toOption, bytesCostP, bytesCostS, hcan]; simpa using hfr2)
+        hpe.2.1 hpe.2.2 hloop_eq hb
+      wp_steps; wp_branch hnz
+      · exfalso; simp [hpe.1] at hnz
+      · wp_steps; wp_jump
+        iApply (hih (curF.1, false) { curM with macKey := newBs } rest' pa' sa' (by omega) (by omega) hloop' hb')
+        iFrame; unfold AuthFlexOwn; iSplit; · exact hb48
+        · simp only [MaybeZeroCapByteVecOwn, Bool.false_eq_true, ↓reduceIte]; iFrame
+  · have hspec := fnSpecAt_atom_add_zero (fnSpecAt_subBytesMerge
+      (sub_bytes_merge_u_ok deps curF.1 wt_f msgPtr bufPtrPtr slicePtr dataPtr dq curM.rootKey bs rest curPhys curSlots (by omega) hbm_can))
+    rw [← auth_sym3 pl (authMcs deps)] at hspec
+    pm_call_bytes hctx, hspec,
+      (subBytesMergeV2Spec curF.1 heap block wt_f msgPtr bufPtrPtr slicePtr dataPtr dq curM.rootKey bs rest
+        curPhys curSlots (bytesCostP mode deps.bytesPhys wt_f rest) (bytesCostS mode deps.bytesSlots wt_f rest) deps.bytesStack),
+      [hv1 hcur hdata hh], ⟨hwt_tr8.symm, rfl, rfl, by omega, hbm_p, hbm_s⟩ => retBm hpost
+    rcases hmb : mergeBytes wt_f rest with emb | ⟨newBs, rest'⟩
+    · dsimp only; iDestruct hpost as ⟨%pa', %sa', %hpe, hv1', hb', hs', hd', herr, hh'⟩
+      rcases hpe with ⟨hpa_b, hsa_b⟩
+      iDestruct (pm_err_ptr_ne_zero (block := block) (errPtr := retBm) (k := 0)) with [herr] as [%hne0 herr]
+      obtain ⟨hlin, e, hmm, hbp_err, hbs_err⟩ := loopU_err_of_field protoPrefixStep_protoAuthenticator_mergeField
+        hdv0 hlen_le hgt hdk (show ProtoAuthenticator.mergeField curM 1#32 wt_f rest 96 = .error emb by
+          simp only [ProtoAuthenticator.mergeField, Bind.bind, Except.bind, hmb]; rfl) hloop_eq hb
+      subst hlin; dsimp only [bytesCostP, bytesCostS] at hpa_b hsa_b
+      wp_steps; wp_branch hnz
+      · iDestruct (Entails.of_eq (uninit_split_8 (ab 0) 48 (by decide) (by decide))) with [ha48] as [ha8 ha40]
+        wp_steps; wp_jump
+        iDestruct (maybeZeroCapByteVec_to_spqrByteVecOwn curF.2 block (msgPtr + 24#64) curM.macKey) with [hv2] as hv2'
+        iApply (wp_auth_27 deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail ab
+          rfl .lengthDelimited curM retBm _ _ _ _ pa' sa' e hmm (by omega) (by omega) (by omega) (by omega))
+        iFrame; unfold ProtoAuthenticatorOwn; iSplit; · exact hb48
+        · iFrame
+      · exfalso; exact hne0 (by simpa using hnz)
+    · dsimp only; iDestruct hpost as ⟨%pa', %sa', %hpe, hv1', hcur', hd', hh'⟩
+      have ⟨hlt_mb, _⟩ := mergeBytes_suffix hmb
+      have ⟨hloop', hb'⟩ := loopU_ok_of_field protoPrefixStep_protoAuthenticator_mergeField hgt hdk
+        (show ProtoAuthenticator.mergeField curM 1#32 wt_f rest 96 = .ok ({ curM with rootKey := newBs }, rest') by
+          simp only [ProtoAuthenticator.mergeField, Bind.bind, Except.bind, hmb]; rfl)
         (costP := bytesCostP mode deps.bytesPhys wt_f rest) (costS := bytesCostS mode deps.bytesSlots wt_f rest)
         (nextF := (false, curF.2))
-        (fun hlin => by
-          subst hlin
-          have h1 := Nat.mul_le_mul_left deps.stepPhys (show 1 ≤ cur.length - rest'.length by omega)
-          have h2 := Nat.mul_le_mul_left deps.stepSlots (show 1 ≤ cur.length - rest'.length by omega)
-          exact ⟨by dsimp only [bytesCostP]; omega, by dsimp only [bytesCostS]; omega⟩)
-        (fun hcan => by
-          have ⟨hfr1, _⟩ := hbm_can hcan
-          simp [authStepCanon, hfr1, hmb, Except.toOption, bytesCostP, bytesCostS, hcan])
-        hpa_sub hsa_sub hloop_eq hb
-      conv in regsOwn _ => rw [regs_with_x0 hx0_ok]
-      sym_steps to 0xa0; sym_bind_regs rbNext
-      refine Reaches.mono_pre ?_ (ih (false, curF.2) { curM with rootKey := newBs } rest' pa' sa' rbNext
-        (by omega) (by omega) rfl rfl rfl rfl rfl (hcs_dv.of_sym_call rbNext ‹_›) hloop' hb')
-      dsimp only [AuthFlexOwn]
-      rw [show AutoArm64W1S3Base.MaybeZeroCapByteVecOwn false block msgPtr newBs = Defs.SpqrByteVecOwn block msgPtr .full newBs from rfl]
-      have hb48 : msgPtr.toNat + 48 ≤ 2 ^ 64 := ‹_›; sep_frame
-  · have ht1_ne : (keyVal.truncate 32) >>> 3 ≠ 1#32 := by rw [← w_lsr3_eq]; simpa using htag1
-    sym_steps to 0xe0; sym_branch htag2_ne
-    · have ht2_ne : (keyVal.truncate 32) >>> 3 ≠ 2#32 := by rw [← w_lsr3_eq]; simpa using htag2_ne
-      have hlin := loopU_step_not_canon hgt hdk (by simp [authStepCanon, ht1_ne, ht2_ne]) hb
-      subst hlin; have ⟨hc_p, hc_s⟩ := loopBudgetU_has_step_lin hgt rfl hb
-      sym_steps to 0x94; have htr_tag := w_lsr3_trunc_eq keyVal
-      have hsk_p : deps.skipPhys ≤ curPhys := by omega
-      have hsk_s : deps.skipSlots ≤ curSlots := by omega
-      have hneed_sk : deps.skipStack ≤ deps.stackNeedU 0 5360 - 96 := by
-        dsimp only [SpqrProtoCodecDepsU.stackNeedU, SpqrProtoCodecDepsU.levelStackNeed]; omega
-      sym_call (sub_skip_field_u_ok deps rfl wt_f ((keyVal.truncate 32) >>> 3) 96 bufPtrPtr slicePtr dataPtr dq bs rest curPhys curSlots (by omega))
-      rcases hsk : skipField wt_f ((keyVal.truncate 32) >>> 3) rest 96 with esk | rest'
-      · dsimp only; sym_open_inv as ⟨pa', sa', hpa_sub, hsa_sub⟩
-        sep_rw [err_ptr_ne_zero (block := block) (errPtr := rb_ret.x0) (k := 0)]; sym_open_inv as ⟨hbox_ne⟩
-        sep_rw [prostDecodeErrOwn_mono block rb_ret.x0 (by decide : 0 ≤ 1)]
-        have hmf : ProtoAuthenticator.mergeField curM ((keyVal.truncate 32) >>> 3) wt_f rest 96 = .error esk := by
-          simp only [ProtoAuthenticator.mergeField, beq_iff_eq, ht1_ne, ht2_ne, ↓reduceIte, Bind.bind, Except.bind, hsk]
-        obtain ⟨_, e, hmm, hbp_err, hbs_err⟩ := loopU_err_of_field protoPrefixStep_protoAuthenticator_mergeField hdv0 hlen_le hgt hdk hmf hloop_eq hb
-        sym_steps to 0x9c; sym_branch hcbnz
-        · sym_bind_regs rb74
-          sep_rw [authFlexOwn_to_own curF block msgPtr curM]
-          exact Reaches.mono_pre (by sep_perm) (auth_err74 deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0
-            msg bs physAvail slotsAvail rfl .lengthDelimited curM pa' sa' e rb0 rb74 hcode hmm hsp0 hsp_bound rfl (hcs_dv.of_sym_call rb74 ‹_›) (by omega) (by omega))
-        · exfalso; exact hbox_ne (by simpa using hcbnz)
-      · dsimp only; sym_open_inv as ⟨hx0_sk⟩; have ⟨hle_sk, _⟩ := skipField_suffix hsk
-        have hmf : ProtoAuthenticator.mergeField curM ((keyVal.truncate 32) >>> 3) wt_f rest 96 = .ok (curM, rest') := by
-          simp only [ProtoAuthenticator.mergeField, beq_iff_eq, ht1_ne, ht2_ne, ↓reduceIte, Bind.bind, Except.bind, hsk]
-        have ⟨hloop', hb'⟩ := loopU_ok_of_field (mode := .linear) protoPrefixStep_protoAuthenticator_mergeField hgt hdk hmf
-          (costP := 0) (costS := 0) (nextF := curF) (fun _ => ⟨Nat.zero_le _, Nat.zero_le _⟩)
-          (fun h => nomatch h) (Nat.sub_le _ _) (Nat.sub_le _ _) hloop_eq hb
-        conv in regsOwn _ => rw [regs_with_x0 hx0_sk]
-        sym_steps to 0xa0; sym_bind_regs rbNext
-        exact Reaches.mono_pre (by sep_perm) (ih curF curM rest' curPhys curSlots rbNext
-          (by omega) (by omega) rfl rfl rfl rfl rfl (hcs_dv.of_sym_call rbNext ‹_›) hloop' hb')
-    · have ht2 : (keyVal.truncate 32) >>> 3 = 2#32 := by rw [← w_lsr3_eq]; simpa using htag2_ne
-      rw [ht2] at hdk; sym_open_inv [AuthFlexOwn]; sym_steps to 0xec
-      have ⟨hbm_p, hbm_s, hbm_can⟩ :
-          bytesCostP mode deps.bytesPhys wt_f rest ≤ curPhys ∧
-          bytesCostS mode deps.bytesSlots wt_f rest ≤ curSlots ∧
-          (mode = .canon → curF.2 = true ∧ ∃ newBs cur', mergeBytes wt_f rest = .ok (newBs, cur')) := by
-        cases mode with
-        | linear =>
-          have ⟨hc_p, hc_s⟩ := loopBudgetU_has_step_lin hgt rfl hb
-          dsimp only [bytesCostP, bytesCostS]
-          exact ⟨by omega, by omega, fun h => nomatch h⟩
-        | canon =>
-          obtain ⟨_, cp, cs, _, _, hsc, _, hcp, hcs⟩ := loopU_step_canon_info hgt hdk hb
-          unfold authStepCanon at hsc
-          simp only [show (2#32 == 1#32) = false from rfl, Bool.false_eq_true, ↓reduceIte,
-            beq_self_eq_true] at hsc
-          rcases hfr2 : curF.2 with _ | _
-          · simp [hfr2] at hsc
-          · rcases hmb : mergeBytes wt_f rest with _ | ⟨newBs, cur'⟩
-            · simp [hfr2, hmb, Except.toOption] at hsc
-            · simp only [hfr2, hmb, Except.toOption, Option.isSome_some, Bool.and_self, ↓reduceIte,
-                Option.some.injEq, Prod.mk.injEq] at hsc
-              rcases hsc with ⟨_, rfl, rfl⟩
-              exact ⟨hcp, hcs, fun _ => ⟨rfl, newBs, cur', rfl⟩⟩
-      sym_call (sub_bytes_merge_u_ok deps curF.2 wt_f (msgPtr + 24#64) bufPtrPtr slicePtr dataPtr dq curM.macKey bs rest curPhys curSlots (by omega) hbm_can)
-      rcases hmb : mergeBytes wt_f rest with emb | ⟨newBs, rest'⟩
-      · dsimp only; sym_open_inv as ⟨pa', sa', hpa_sub, hsa_sub⟩
-        sep_rw [err_ptr_ne_zero (block := block) (errPtr := rb_ret.x0) (k := 0)]; sym_open_inv as ⟨hbox_ne⟩
-        have hmf : ProtoAuthenticator.mergeField curM 2#32 wt_f rest 96 = .error emb := by
-          simp only [ProtoAuthenticator.mergeField, Bind.bind, Except.bind, hmb]; rfl
-        obtain ⟨hlin, e, hmm, hbp_err, hbs_err⟩ := loopU_err_of_field protoPrefixStep_protoAuthenticator_mergeField hdv0 hlen_le hgt hdk hmf hloop_eq hb
-        subst hlin
-        dsimp only [bytesCostP, bytesCostS] at hpa_sub hsa_sub
-        sym_branch hcbnz
-        · sym_steps to 0x1b4; sym_bind_regs rb1b4
-          sep_rw [maybeZeroCapByteVec_to_spqrByteVecOwn curF.1 block msgPtr curM.rootKey]
-          refine Reaches.mono_pre ?_ (auth_err1b4 deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail rfl
-            .lengthDelimited curM rb_ret.x0 pa' sa' e rb0 rb1b4 hcode hven hmm hsp0 hsp_bound rfl rfl
-            (hcs_dv.of_sym_call rb1b4 ‹_›) (by omega) (by omega) (by omega) (by omega))
-          dsimp only [ProtoAuthenticatorOwn]; have hb48 : msgPtr.toNat + 48 ≤ 2 ^ 64 := ‹_›; sep_frame
-        · exfalso; exact hbox_ne (by simpa using hcbnz)
-      · dsimp only; sym_open_inv as ⟨pa', sa', hx0_ok, hpa_sub, hsa_sub⟩; have ⟨hlt_mb, _⟩ := mergeBytes_suffix hmb
-        have hmf : ProtoAuthenticator.mergeField curM 2#32 wt_f rest 96 = .ok ({ curM with macKey := newBs }, rest') := by
-          simp only [ProtoAuthenticator.mergeField, Bind.bind, Except.bind, hmb]; rfl
-        have ⟨hloop', hb'⟩ := loopU_ok_of_field protoPrefixStep_protoAuthenticator_mergeField hgt hdk hmf
-          (costP := bytesCostP mode deps.bytesPhys wt_f rest) (costS := bytesCostS mode deps.bytesSlots wt_f rest)
-          (nextF := (curF.1, false))
-          (fun hlin => by
-            subst hlin
-            have h1 := Nat.mul_le_mul_left deps.stepPhys (show 1 ≤ cur.length - rest'.length by omega)
-            have h2 := Nat.mul_le_mul_left deps.stepSlots (show 1 ≤ cur.length - rest'.length by omega)
-            exact ⟨by dsimp only [bytesCostP]; omega, by dsimp only [bytesCostS]; omega⟩)
-          (fun hcan => by
-            have ⟨hfr2, _⟩ := hbm_can hcan
-            simp [authStepCanon, hfr2, hmb, Except.toOption, bytesCostP, bytesCostS, hcan])
-          hpa_sub hsa_sub hloop_eq hb
-        conv in regsOwn _ => rw [regs_with_x0 hx0_ok]
-        sym_steps to 0xa0; sym_bind_regs rbNext
-        refine Reaches.mono_pre ?_ (ih (curF.1, false) { curM with macKey := newBs } rest' pa' sa' rbNext
-          (by omega) (by omega) rfl rfl rfl rfl rfl (hcs_dv.of_sym_call rbNext ‹_›) hloop' hb')
-        dsimp only [AuthFlexOwn]
-        rw [show AutoArm64W1S3Base.MaybeZeroCapByteVecOwn false block (msgPtr + 24#64) newBs = Defs.SpqrByteVecOwn block (msgPtr + 24#64) .full newBs from rfl]
-        have hb48 : msgPtr.toNat + 48 ≤ 2 ^ 64 := ‹_›; sep_frame
+        (fun hlin => by subst hlin; have := Nat.mul_le_mul_left deps.stepPhys (show 1 ≤ cur.length - rest'.length by omega); have := Nat.mul_le_mul_left deps.stepSlots (show 1 ≤ cur.length - rest'.length by omega); exact ⟨by dsimp only [bytesCostP]; omega, by dsimp only [bytesCostS]; omega⟩)
+        (fun hcan => by have ⟨hfr1, _⟩ := hbm_can hcan; simp [authStepCanon, hmb, Except.toOption, bytesCostP, bytesCostS, hcan]; simpa using hfr1)
+        hpe.2.1 hpe.2.2 hloop_eq hb
+      wp_steps; wp_branch hnz
+      · exfalso; simp [hpe.1] at hnz
+      · wp_steps; wp_jump
+        iApply (hih (false, curF.2) { curM with rootKey := newBs } rest' pa' sa' (by omega) (by omega) hloop' hb')
+        iFrame; unfold AuthFlexOwn; iSplit; · exact hb48
+        · simp only [MaybeZeroCapByteVecOwn, Bool.false_eq_true, ↓reduceIte]; iFrame
 
-set_option linter.unusedSectionVars false in
-private theorem auth_loop (rest0 : List (BitVec 8)) (len : BitVec 64) (rb0 : MachineRegs)
-    (hcode : ctx ⊢ CodeAtomLoaded mergeAuthenticatorAtom pl)
-    (h_ro_cst8_48 : ctx ⊢ RODataAtomLoaded cst8_off48Atom pl)
-    (hven : AtomNoVeneers pl mergeAuthenticatorAtom.id authenticatorCallOffs)
-    (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_bound : 96 ≤ rb0.sp.toNat)
-    (hbs_max : bs.length ≤ deps.maxWireLen) (hdv0 : decodeVarint bs = .ok (len, rest0))
-    (hr0_sub : rest0 = bs.drop (bs.length - rest0.length)) (hr0_le : rest0.length ≤ bs.length)
-    (hlen_le : len.toNat ≤ rest0.length) (fuel : Nat) :
-    AuthIH deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail rest0 len rb0 fuel := by
-  refine Nat.strongRecOn fuel (fun fuel ih_strong curF curM cur curPhys curSlots rb hfuel hcur_le hrb_sp hx19 hx20 hx21 hx22 hcs0 hloop_eq hb => ?_)
-  have hmax_lt := deps.h_maxWireLen_lt; have ⟨hsp_al, hsp48, hsp16, _⟩ := spFrame_align16 96 hsp0 hsp_bound
-  have hvb0 := veneerAt_of_all hven (off := 0xb0)
-  have hep_b := deps.errPhys_bounds; have hes_b := deps.errSlots_bounds
+private theorem wp_auth_loop (rest0 : List (BitVec 8)) (len : BitVec 64)
+    (hab0 : (ab 0).toNat + 48 ≤ 2 ^ 64) (hbs_max : bs.length ≤ deps.maxWireLen)
+    (hdv0 : decodeVarint bs = .ok (len, rest0))
+    (hr0_sub : rest0 = bs.drop (bs.length - rest0.length))
+    (hr0_le : rest0.length ≤ bs.length) (hlen_le : len.toNat ≤ rest0.length) :
+    ∀ (fuel : Nat) (curF : Bool × Bool) (curM : ProtoAuthenticator) (cur : List (BitVec 8)) (curPhys curSlots : Nat),
+      cur.length ≤ fuel → cur.length ≤ rest0.length →
+      mergeLoopBin ProtoAuthenticator.mergeField (rest0.length - (rest0.length - len.toNat)) msg rest0 (rest0.length - len.toNat) 96 =
+        mergeLoopBin ProtoAuthenticator.mergeField (cur.length - (rest0.length - len.toNat)) curM cur (rest0.length - len.toNat) 96 →
+      LoopBudgetU mode ProtoAuthenticator.mergeField authStepCanon deps.stepPhys deps.errPhys deps.stepSlots deps.errSlots 1 physAvail slotsAvail fr0 msg bs 97 curF curM cur (rest0.length - len.toNat) 96 curPhys curSlots →
+      (ctx ∗ ptsToUninit (ab 0) 48 ∗ AuthFlexOwn curF block msgPtr curM ∗
+        ProstSubCursorOwn bufPtrPtr slicePtr dataPtr bs cur ∗ ptsTo dataPtr dq bs ∗ heap curPhys curSlots) ⊢
+      AuthWp deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail ab (tailPost := tailPost)
+        .lengthDelimited 8 [.i64 slicePtr, .i64 (BitVec.ofNat 64 (rest0.length - len.toNat)), .i64 bufPtrPtr, .i64 msgPtr] := by
+  intro fuel
+  refine Nat.strongRecOn fuel fun fuel ih curF curM cur curPhys curSlots hfuel hcur_le hloop_eq hb => ?_
+  have hmax_lt := deps.h_maxWireLen_lt; have hep_b := deps.errPhys_bounds; have hes_b := deps.errSlots_bounds
   have hcur_lt64 : cur.length < 2 ^ 64 := by omega
   have hlim_lt64 : rest0.length - len.toNat < 2 ^ 64 := by omega
-  sym_open_inv [ProstSubCursorOwn, ProstBufCursorOwn]
-  conv in regsOwn _ => rw [regs96_norm hrb_sp hx19 hx20 hx21 hx22]
-  sym_steps to 0xa8; sep_rw [refold_sub_cursor bufPtrPtr slicePtr dataPtr bs cur ⟨‹_›, ‹_›, ‹_›⟩ ⟨‹_›, ‹_›, ‹_›⟩]
-  sym_branch hls
-  · sym_branch hne
-    · have hle_lim : cur.length ≤ rest0.length - len.toNat := by simpa [ofNat_le_iff hcur_lt64 hlim_lt64] using hls
-      have hne_lim : cur.length ≠ rest0.length - len.toNat := by simpa [ofNat_eq_iff hcur_lt64 hlim_lt64] using hne
-      obtain ⟨hlin, e, hmm, _, hpa_rem, _, hsa_rem⟩ := loopU_err_of_eof protoPrefixStep_protoAuthenticator_mergeField hdv0 hlen_le hle_lim hne_lim hloop_eq hb
-      sym_steps to 0x6c; sep_rw [Entails.of_eq (uninit_8_eq (rb0.sp - 96#64) 0x8000000000000008#64)]; sym_bind_regs rb6c
-      sep_rw [authFlexOwn_to_own curF block msgPtr curM]
-      refine reaches_forget_sub_cursor (by sep_frame; exact Entails.rfl) (Reaches.mono_pre (by sep_perm)
-        (auth_err6c deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail hlin .lengthDelimited curM
-          (leBytes64 0x8000000000000008#64) curPhys curSlots e rb0 rb6c hcode hven hmm hsp0 hsp_bound rfl rfl
-          (hcs0.of_step rb6c) (nonown_init_8 0x8000000000000008#64 8) (by omega) (by omega) (by omega) (by omega)))
-    · have heq_lim : cur.length = rest0.length - len.toNat := by simpa [ofNat_eq_iff hcur_lt64 hlim_lt64] using hne
-      have ⟨hmm, hpa_ok, hsa_ok⟩ := loopU_exit_ok protoPrefixStep_protoAuthenticator_mergeField hdv0 hlen_le heq_lim hloop_eq hb
-      sep_rw [prostSubCursorOwn_finish_ok bufPtrPtr slicePtr dataPtr bs rest0 cur len.toNat hr0_sub hr0_le hlen_le heq_lim]
-      sym_open_inv as ⟨_⟩; unfold authPost prostMessageMergeUnifiedSpec; rw [hmm]
-      sep_rw [authFlexOwn_to_own curF block msgPtr curM]
-      rcases hcs0 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
-      dsimp only [SavedFrame96]; sym_steps; sym_stack_free; sym_ret
-      refine Entails.trans ?_ (bupd_mono (sepExists_intro _ curPhys))
-      refine Entails.trans ?_ (bupd_mono (sepExists_intro _ curSlots))
-      have hp := And.intro (rfl : 0#64 = 0#64) (And.intro hpa_ok hsa_ok); sep_frame
-  · have hgt : rest0.length - len.toNat < cur.length := by
-      have : ¬ (cur.length ≤ rest0.length - len.toNat) := by simpa [ofNat_le_iff hcur_lt64 hlim_lt64, ofNat_lt_iff hlim_lt64 hcur_lt64] using hls
-      omega
-    have ⟨hdv_p, hdv_s⟩ := loopBudgetU_varint_le deps hgt hb
-    have hneed_dv := stackNeedU_varint_le deps 0 5360 96 (by decide) (by decide)
-    sym_steps to 0xb0
-    sym_call (sub_decode_varint_u_ok deps bufPtrPtr slicePtr dataPtr dq bs cur curPhys curSlots (by omega)
-      (loopBudgetU_decode_varint_ok_or_lin hgt hb))
-    rcases hdv_k : decodeVarint cur with edv | ⟨keyVal, rest⟩
-    · dsimp only; sym_open_inv as ⟨pa', sa', hx0_ret, hpa_sub, hsa_sub⟩
-      sep_rw [prostDecodeErrOwn_mono block rb_ret.x1 (by decide : 0 ≤ 1)]
-      obtain ⟨hlin, e, hmm, _, hpa_rem, _, hsa_rem⟩ := loopU_err_of_dk protoPrefixStep_protoAuthenticator_mergeField hdv0 hlen_le hgt
-        (by simp [decodeKey, hdv_k, Bind.bind, Except.bind, Except.toOption]) hloop_eq hb
-      conv in regsOwn _ => rw [regs_with_x0 hx0_ret]
-      sym_steps to 0x74; sym_bind_regs rb74
-      sep_rw [authFlexOwn_to_own curF block msgPtr curM]
-      exact Reaches.mono_pre (by sep_perm) (auth_err74 deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs
-        physAvail slotsAvail hlin .lengthDelimited curM pa' sa' e rb0 rb74 hcode hmm hsp0 hsp_bound rfl (hcs0.of_sym_call rb74 hcs) (by omega) (by omega))
-    · dsimp only; sym_open_inv as ⟨hx0_ret, hx1_ret⟩; have hlt_dv := decodeVarint_length_lt hdv_k
-      conv in regsOwn _ => rw [regs_with_x0_x1 hx0_ret hx1_ret]
-      sym_steps to 0xbc; sym_branch hhi32
-      · obtain ⟨hlin, e, hmm, _, hpa_rem, _, hsa_rem⟩ := loopU_err_of_dk protoPrefixStep_protoAuthenticator_mergeField hdv0 hlen_le hgt
-          (decodeKey_err_of_hi32 hdv_k (by simpa using hhi32)) hloop_eq hb
-        sym_steps to 0x6c
-        sep_rw [Entails.of_eq (join_pts_8_8 (rb0.sp - 96#64) 0x8000000000000004#64 keyVal hsp16),
-                Entails.of_eq (uninit_8_8_eq (rb0.sp - 96#64) 0x8000000000000004#64 keyVal)]; sym_bind_regs rb6c
-        sep_rw [authFlexOwn_to_own curF block msgPtr curM]
-        refine reaches_forget_sub_cursor (by sep_frame; exact Entails.rfl) (Reaches.mono_pre (by sep_perm)
-          (auth_err6c deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail hlin .lengthDelimited curM
-            (leBytes64 0x8000000000000004#64 ++ leBytes64 keyVal) curPhys curSlots e rb0 rb6c hcode hven hmm hsp0 hsp_bound
-            rfl rfl (hcs0.of_sym_call rb6c hcs) (nonown_init_append 0x8000000000000004#64 (leBytes64 keyVal) 4 (by rw [length_leBytes64]; decide))
-            (by omega) (by omega) (by omega) (by omega)))
-      · have hhi_eq : keyVal >>> 32 = 0#64 := by simpa using hhi32
-        sym_steps to 0xc8; sym_branch hwt6
-        · obtain ⟨hlin, e, hmm, _, hpa_rem, _, hsa_rem⟩ := loopU_err_of_dk protoPrefixStep_protoAuthenticator_mergeField hdv0 hlen_le hgt
-            (decodeKey_err_of_wt_ge6 hdv_k hhi_eq (wt_not_lt6 (by simpa using hwt6))) hloop_eq hb
-          sym_steps to 0x6c
-          sep_rw [Entails.of_eq (join_pts_8_8 (rb0.sp - 96#64) 0x8000000000000003#64 (keyVal &&& 7#64) hsp16),
-                  Entails.of_eq (uninit_8_8_eq (rb0.sp - 96#64) 0x8000000000000003#64 (keyVal &&& 7#64))]; sym_bind_regs rb6c
-          sep_rw [authFlexOwn_to_own curF block msgPtr curM]
-          refine reaches_forget_sub_cursor (by sep_frame; exact Entails.rfl) (Reaches.mono_pre (by sep_perm)
-            (auth_err6c deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail hlin .lengthDelimited curM
-              (leBytes64 0x8000000000000003#64 ++ leBytes64 (keyVal &&& 7#64)) curPhys curSlots e rb0 rb6c hcode hven hmm hsp0 hsp_bound
-              rfl rfl (hcs0.of_sym_call rb6c hcs) (nonown_init_append 0x8000000000000003#64 (leBytes64 (keyVal &&& 7#64)) 3 (by rw [length_leBytes64]; decide))
-              (by omega) (by omega) (by omega) (by omega)))
-        · have hwt_lt : (keyVal &&& 7#64).toNat < 6 := wt_lt6 (by simpa using hwt6)
-          sym_steps to 0xd0; sym_branch htag0
-          · have ht0 : (keyVal.truncate 32) >>> 3 = 0#32 := by rw [← w_lsr3_eq]; simpa using htag0
-            obtain ⟨hlin, e, hmm, _, hpa_rem, _, hsa_rem⟩ := loopU_err_of_dk protoPrefixStep_protoAuthenticator_mergeField hdv0 hlen_le hgt
-              (decodeKey_err_of_zero_tag hdv_k hhi_eq hwt_lt ht0) hloop_eq hb
-            sym_steps to 0x6c; sep_rw [Entails.of_eq (uninit_8_eq (rb0.sp - 96#64) 0x8000000000000005#64)]; sym_bind_regs rb6c
-            sep_rw [authFlexOwn_to_own curF block msgPtr curM]
-            refine reaches_forget_sub_cursor (by sep_frame; exact Entails.rfl) (Reaches.mono_pre (by sep_perm)
-              (auth_err6c deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail hlin .lengthDelimited curM
-                (leBytes64 0x8000000000000005#64) curPhys curSlots e rb0 rb6c hcode hven hmm hsp0 hsp_bound rfl rfl
-                (hcs0.of_sym_call rb6c hcs) (nonown_init_8 0x8000000000000005#64 5) (by omega) (by omega) (by omega) (by omega)))
-          · have htag_ne0 : (keyVal.truncate 32) >>> 3 ≠ 0#32 := by rw [← w_lsr3_eq]; simpa using htag0
-            obtain ⟨wt_f, hwt_tr8, _hwt0, _hwt2, hdk⟩ := decodeKey_ok_of_checks hdv_k hhi_eq hwt_lt htag_ne0
-            sym_bind_regs rbd4
-            exact Reaches.mono_pre (by sep_perm)
-              (auth_dispatch deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail
-                rest0 len rb0 hcode h_ro_cst8_48 hven hsp0 hsp_bound hbs_max hdv0 hr0_le hlen_le (fuel - 1)
-                (fun f' m' c' p' s' r' hf => ih_strong (fuel - 1) (by omega) f' m' c' p' s' r' hf)
-                curF curM cur rest keyVal wt_f curPhys curSlots rbd4 (by omega) hcur_le hgt hlt_dv hwt_tr8 hdk
-                rfl rfl rfl rfl rfl rfl rfl (hcs0.of_sym_call rbd4 hcs) hloop_eq hb)
+  have hdv_b := fun (hgt : rest0.length - len.toNat < cur.length) => loopBudgetU_varint_le deps hgt hb
+  have hchk_dv := auth_chk_dv pl (authMcs deps) deps.varintStack (stackNeedU_varint_le deps 0 5360 96 (by decide) (by decide))
+  iStart as [#hctx ha48 hmsg hcur hdata hh]
+  pm_loop_key_cascade bufPtrPtr, slicePtr, dataPtr, bs, rest0, len, cur, ab 0,
+    [hctx ha48 hmsg hcur hdata hh],
+    protoPrefixStep_protoAuthenticator_mergeField, hdv0, hr0_sub, hr0_le, hlen_le,
+    hcur_lt64, hlim_lt64, hloop_eq, hb,
+    (by
+      have h := fnSpecAt_atom_add_zero (fnSpecAt_subDecodeVarint
+        (sub_decode_varint_u_ok deps bufPtrPtr slicePtr dataPtr dq bs cur curPhys curSlots (by omega)
+          (loopBudgetU_decode_varint_ok_or_lin ‹rest0.length - len.toNat < cur.length› hb)))
+      rw [← auth_sym4 pl (authMcs deps)] at h; exact h),
+    (subDecodeVarintV2Spec heap block bufPtrPtr slicePtr dataPtr dq bs cur curPhys curSlots deps.varintPhys deps.varintSlots deps.varintStack),
+    (hdv_b ‹_›).1, (hdv_b ‹_›).2,
+    flexToOwn := authFlexOwn_to_own curF block msgPtr curM,
+    okRet := (fun hmm hpa hsa => wp_auth_ok deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail ab .lengthDelimited curM cur curPhys curSlots hmm hpa hsa),
+    errRet := (fun hlin bp pa sa e hmm hpa hsa => wp_auth_6 deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail ab hlin .lengthDelimited curM bp pa sa e hmm hpa hsa),
+    errStore := (fun hlin k hk tbs ht e hmm hp hs hpa hsa => wp_auth_5 deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail ab hlin .lengthDelimited curM k hk tbs ht curPhys curSlots e hab0 hmm hp hs hpa hsa)
+    => keyVal rest wt_f tag hgt hlt_dv hwt_lt hwt_tr8 hdk
+  have hih_next := fun f' m' c' p' s' (hlt : c'.length < cur.length) hle =>
+    ih c'.length (by omega) f' m' c' p' s' (Nat.le_refl _) hle
+  wp_steps; wp_branch ht1
+  · have ht1_eq : tag = 1#32 := pm_tag_eq (by simpa [tag] using ht1)
+    iApply (wp_auth_bytes_arm deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail ab
+      rest0 len hbs_max hdv0 hr0_le hlen_le true curF curM cur rest keyVal wt_f curPhys curSlots
+      hcur_le hgt hlt_dv hwt_tr8 (by rwa [← ht1_eq]) hloop_eq hb hih_next); iFrame
+  · have ht1_ne : tag ≠ 1#32 := pm_tag_ne (by simpa [tag] using ht1)
+    wp_steps; wp_branch ht2
+    · have ht2_ne : tag ≠ 2#32 := pm_tag_ne (by simpa [tag] using ht2)
+      have hlin := loopU_step_not_canon hgt hdk (by simp [authStepCanon, tag, ht1_ne, ht2_ne]) hb
+      subst hlin; have ⟨hc_p, hc_s⟩ := loopBudgetU_has_step_lin hgt rfl hb
+      have hsp_b := deps.stepPhys_bounds; have hss_b := deps.stepSlots_bounds; have hstk := deps.baseCalleeStack_bounds
+      have hchk_sk := auth_chk_skip pl (authMcs deps) deps.skipStack (by
+        dsimp only [authMcs, spqrMergeAuthHints, SpqrProtoCodecDepsU.stackNeedU, SpqrProtoCodecDepsU.levelStackNeed]; omega)
+      have hspec_sk := fnSpecAt_atom_add_zero (fnSpecAt_subSkipField
+        (sub_skip_field_u_ok deps rfl wt_f tag 96 bufPtrPtr slicePtr dataPtr dq bs rest curPhys curSlots (by omega)))
+      rw [← auth_sym2 pl (authMcs deps)] at hspec_sk
+      have ht1_ne' : keyVal.truncate 32 >>> 3 ≠ 1#32 := ht1_ne
+      have ht2_ne' : keyVal.truncate 32 >>> 3 ≠ 2#32 := ht2_ne
+      pm_skip_arm_ne hctx, hspec_sk,
+        (subSkipFieldV2Spec heap block wt_f tag 96 bufPtrPtr slicePtr dataPtr dq bs rest curPhys curSlots deps.skipPhys deps.skipSlots deps.skipStack),
+        [hmsg hcur hdata hh], ⟨hwt_tr8.symm, pm_tag_trunc32_zext64 tag, rfl, rfl, by omega, by omega, by omega⟩,
+        curF, curM,
+        protoPrefixStep_protoAuthenticator_mergeField, hdv0, hlen_le, hgt, hdk, hloop_eq, hb,
+        flexToOwn := authFlexOwn_to_own curF block msgPtr curM,
+        stepErr := (fun esk hsk => by dsimp only [tag] at hsk; simp only [ProtoAuthenticator.mergeField, beq_eq_false_iff_ne.mpr ht1_ne', beq_eq_false_iff_ne.mpr ht2_ne', Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind, hsk]; rfl),
+        stepOk := (fun rest' hsk => by dsimp only [tag] at hsk; simp only [ProtoAuthenticator.mergeField, beq_eq_false_iff_ne.mpr ht1_ne', beq_eq_false_iff_ne.mpr ht2_ne', Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind, hsk]),
+        errRet := (fun hlin bp pa sa e hmm hpa hsa => wp_auth_6 deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail ab hlin .lengthDelimited curM bp pa sa e hmm hpa hsa)
+        => rest' hlt_sk hloop' hb'
+      iApply (hih_next curF curM rest' curPhys curSlots (by omega) (by omega) hloop' hb'); iFrame
+    · have ht2_eq : tag = 2#32 := pm_tag_eq (by simpa [tag] using ht2)
+      iApply (wp_auth_bytes_arm deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail ab
+        rest0 len hbs_max hdv0 hr0_le hlen_le false curF curM cur rest keyVal wt_f curPhys curSlots
+        hcur_le hgt hlt_dv hwt_tr8 (by rwa [← ht2_eq]) hloop_eq hb hih_next); iFrame
 
 /-- Unified `0-sorry` `AbiCallOk` contract for `prost::encoding::message::merge<Authenticator>`
 (`depth = 97`, `maxStack = 1`) over both `.linear` (`MallocngIface`) and `.canon` (`DeserHeap0`). -/
-theorem merge_authenticator_unified_atom_ok (wt : WireType) (hbs_max : bs.length ≤ deps.maxWireLen)
+public theorem merge_authenticator_unified_atom_ok (wt : WireType) (hbs_max : bs.length ≤ deps.maxWireLen)
     (hcan : mode = .canon → (mergeMsgCanon ProtoAuthenticator.mergeField authStepCanon wt fr0 msg bs 97).isSome = true)
     (hcode : ctx ⊢ CodeAtomLoaded mergeAuthenticatorAtom pl)
-    (h_ro_cst8_48 : ctx ⊢ RODataAtomLoaded cst8_off48Atom pl)
+    (_h_ro_cst8_48 : ctx ⊢ RODataAtomLoaded cst8_off48Atom pl)
     (hven : AtomNoVeneers pl mergeAuthenticatorAtom.id authenticatorCallOffs) :
     AbiCallOk onExit (pl.atomAddr mergeAuthenticatorAtom.id) ctx
       (prostMessageMergeUnifiedSpec (fun b p _ m => AuthFlexOwn fr0 b p m) ProtoAuthenticatorOwn
-        ProtoAuthenticator.mergeField heap block wt 97 1 msgPtr bufPtrPtr slicePtr dataPtr dq msg bs
-        physAvail slotsAvail
+        ProtoAuthenticator.mergeField heap block wt 97 1 msgPtr bufPtrPtr slicePtr dataPtr dq
+        msg bs physAvail slotsAvail
         (msgPhysNeedU mode ProtoAuthenticator.mergeField authStepCanon deps.stepPhys deps.errPhys 1 wt fr0 msg bs 97)
         (msgSlotsNeedU mode ProtoAuthenticator.mergeField authStepCanon deps.stepSlots deps.errSlots 1 wt fr0 msg bs 97)
         (deps.stackNeedU 0 5360)) := by
-  have hv2c := veneerAt_of_all hven (off := 0x2c)
-  have hep_b := deps.errPhys_bounds; have hes_b := deps.errSlots_bounds
-  apply AbiCallOk.of_exact_stack; intro rb0 hsp0; dsimp only [prostMessageMergeUnifiedSpec]
-  sym_open_inv as ⟨hx0_wt, hx1_msg, hx2_buf, _hdepth, hbs_lt62, hphys, hslots⟩
-  have hrb0 : rb0 = { rb0 with x1 := msgPtr, x2 := bufPtrPtr } := by cases rb0; subst hx1_msg hx2_buf; rfl
-  have hneed96 := stackNeedU_frame_le deps 0 5360 96 (by decide) (by decide)
-  conv in regsOwn _ => rw [hrb0]
-  sym_stack_alloc 96; have ⟨hsp_al, hsp48, _, hsp10⟩ := spFrame_align16 96 hsp0 hsp_bound; sym_steps to 0x1c
-  have h80 : rb0.sp - 96#64 + 64#64 + 16#64 = rb0.sp - 96#64 + 80#64 := by rw [BitVec.add_assoc]; rfl
-  rw [h80]; sym_branch hwt_ne2
-  · have hwt_ne := wt_ne2_of_branch hx0_wt hwt_ne2
-    have hlin := entry_err_wt_is_linear hwt_ne hcan; subst hlin
-    have hmm : mergeMessage ProtoAuthenticator.mergeField wt msg bs 97 = .error (.unexpectedWireType .lengthDelimited wt) := by
-      simp [mergeMessage, checkWireType, Bind.bind, Except.bind, Ne.symm hwt_ne]
-    unfold msgPhysNeedU mergePhysNeed at hphys; rw [hmm] at hphys; dsimp only at hphys
-    unfold msgSlotsNeedU mergeSlotsNeed mergePhysNeed at hslots; rw [hmm] at hslots; dsimp only at hslots
-    sym_steps to 0x6c
-    sep_rw [Entails.of_eq (join_pts_8_1_1 (rb0.sp - 96#64) 0x8000000000000006#64 (rb0.x0.truncate 8) 2#8 hsp10),
-            Entails.of_eq (uninit_9_1_eq (rb0.sp - 96#64) 0x8000000000000006#64 (rb0.x0.truncate 8) 2#8)]
-    sym_bind_regs rb6c
-    sep_rw [authFlexOwn_to_own fr0 block msgPtr msg]
-    refine reaches_forget_buf_cursor (by sep_frame; exact Entails.rfl) (Reaches.mono_pre (by dsimp only [SavedFrame96]; sep_perm)
-      (auth_err6c deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail rfl wt msg
-        (leBytes64 0x8000000000000006#64 ++ [rb0.x0.truncate 8, 2#8]) physAvail slotsAvail _ rb0 rb6c
-        hcode hven hmm hsp0 hsp_bound rfl rfl ((CsAboveX22.refl rb0).of_step rb6c)
-        (nonown_init_append 0x8000000000000006#64 [rb0.x0.truncate 8, 2#8] 6 (by simp)) (by omega) (by omega)
-        (by unfold msgPhysNeedU mergePhysNeed; rw [hmm]; dsimp only; omega)
-        (by unfold msgSlotsNeedU mergeSlotsNeed mergePhysNeed; rw [hmm]; dsimp only; omega)))
-  · have hwt2 := wt_eq2_of_branch hx0_wt hwt_ne2; subst hwt2
-    sep_rw [prostSubCursorOwn_init bufPtrPtr slicePtr dataPtr bs]; sym_steps to 0x2c
-    have ⟨hp_dv0, hs_dv0⟩ := need_ge_varint_u deps (by decide : 1 ≤ 1) hphys hslots
-    have hneed_dv0 := stackNeedU_varint_le deps 0 5360 96 (by decide) (by decide)
-    sym_call (sub_decode_varint_u_ok deps bufPtrPtr slicePtr dataPtr dq bs bs physAvail slotsAvail hbs_max
-      (entry_dv_ok_or_lin hcan))
-    rcases hdv0 : decodeVarint bs with edv | ⟨len, rest0⟩
-    · dsimp only; sym_open_inv as ⟨pa', sa', hx0_ret, hpa_sub, hsa_sub⟩
-      have hlin := entry_err_dv_is_linear hdv0 hcan; subst hlin
-      sep_rw [prostDecodeErrOwn_mono block rb_ret.x1 (by decide : 0 ≤ 1)]
-      have hmm : mergeMessage ProtoAuthenticator.mergeField .lengthDelimited msg bs 97 = .error edv := by
-        simp [mergeMessage, checkWireType, Bind.bind, Except.bind, hdv0]
-      unfold msgPhysNeedU mergePhysNeed at hphys; rw [hmm] at hphys; dsimp only at hphys
-      unfold msgSlotsNeedU mergeSlotsNeed mergePhysNeed at hslots; rw [hmm] at hslots; dsimp only at hslots
-      conv in regsOwn _ => rw [regs_with_x0 hx0_ret]
-      sym_steps to 0x74; sym_bind_regs rb74
-      sep_rw [authFlexOwn_to_own fr0 block msgPtr msg]
-      exact Reaches.mono_pre (by dsimp only [SavedFrame96, rb74]; sep_perm)
-        (auth_err74 deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail rfl .lengthDelimited msg pa' sa' edv
-          rb0 rb74 hcode hmm hsp0 hsp_bound rfl ((CsAboveX22.refl rb0).of_sym_call rb74 hcs)
-          (by unfold msgPhysNeedU mergePhysNeed; rw [hmm]; dsimp only; omega)
-          (by unfold msgSlotsNeedU mergeSlotsNeed mergePhysNeed; rw [hmm]; dsimp only; omega))
-    · dsimp only; sym_open_inv as ⟨hx0_ret, hx1_ret⟩; have ⟨hlt0, hr0_sub⟩ := decodeVarint_suffix hdv0
-      have hr0_lt64 : rest0.length < 2 ^ 64 := by omega
-      sym_open_inv [ProstSubCursorOwn, ProstBufCursorOwn]
-      conv in regsOwn _ => rw [regs_with_x0_x1 hx0_ret hx1_ret]
-      sym_steps to 0x40; sep_rw [refold_sub_cursor bufPtrPtr slicePtr dataPtr bs rest0 ⟨‹_›, ‹_›, ‹_›⟩ ⟨‹_›, ‹_›, ‹_›⟩]
-      sym_branch hhs
-      · have hlen_le : len.toNat ≤ rest0.length := (subs_hs_iff_le hr0_lt64).mp (by simpa using hhs)
-        have hb0 := loopBudgetU_init protoPrefixStep_protoAuthenticator_mergeField hdv0 hlen_le hcan hphys hslots
-        sym_bind_regs rba0
-        exact Reaches.mono_pre (by dsimp only [SavedFrame96]; sep_perm)
-          (auth_loop deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail rest0 len
-            rb0 hcode h_ro_cst8_48 hven hsp0 hsp_bound hbs_max hdv0 hr0_sub (Nat.le_of_lt hlt0) hlen_le
-            (rest0.length - (rest0.length - len.toNat)) fr0 msg rest0 physAvail slotsAvail rba0
-            (Nat.le_refl _) (Nat.le_refl _) rfl rfl rfl rfl (sub_len_bv_u hr0_lt64 hlen_le)
-            ((CsAboveX22.refl rb0).of_sym_call rba0 hcs) rfl hb0)
-      · have hlt_len : rest0.length < len.toNat := by
-          have : ¬ (len.toNat ≤ rest0.length) := fun hle => by have := (subs_hs_iff_le hr0_lt64).mpr hle; simp [this] at hhs
-          omega
-        have hlin := entry_err_len_is_linear hdv0 hlt_len hcan; subst hlin
-        obtain ⟨e, hmm⟩ := mergeMessage_of_bin_none protoPrefixStep_protoAuthenticator_mergeField
-          (show mergeMessageBin ProtoAuthenticator.mergeField .lengthDelimited msg bs 96 = none by
-            unfold mergeMessageBin; simp [hdv0, Except.toOption, hlt_len])
-        unfold msgPhysNeedU mergePhysNeed at hphys; rw [hmm] at hphys; dsimp only at hphys
-        unfold msgSlotsNeedU mergeSlotsNeed mergePhysNeed at hslots; rw [hmm] at hslots; dsimp only at hslots
-        sym_steps to 0x6c; sep_rw [Entails.of_eq (uninit_8_eq (rb0.sp - 96#64) 0x8000000000000007#64)]; sym_bind_regs rb6c
-        sep_rw [authFlexOwn_to_own fr0 block msgPtr msg]
-        refine reaches_forget_sub_cursor (by sep_frame; exact Entails.rfl) (Reaches.mono_pre (by dsimp only [SavedFrame96]; sep_perm)
-          (auth_err6c deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail rfl .lengthDelimited msg
-            (leBytes64 0x8000000000000007#64) physAvail slotsAvail e rb0 rb6c hcode hven hmm hsp0 hsp_bound rfl rfl
-            ((CsAboveX22.refl rb0).of_sym_call rb6c hcs) (nonown_init_8 0x8000000000000007#64 7) (by omega) (by omega)
-            (by unfold msgPhysNeedU mergePhysNeed; rw [hmm]; dsimp only; omega)
-            (by unfold msgSlotsNeedU mergeSlotsNeed mergePhysNeed; rw [hmm]; dsimp only; omega)))
+  have hmax_lt := deps.h_maxWireLen_lt; have hep_b := deps.errPhys_bounds; have hes_b := deps.errSlots_bounds
+  have hframe : spqrMergeAuthHints.layout.frameSize < deps.stackNeedU 0 5360 := by
+    cases mode <;> dsimp only [spqrMergeAuthHints, SpqrProtoCodecDepsU.stackNeedU, SpqrProtoCodecDepsU.levelStackNeed] <;> omega
+  refine liftFn_prostMerge_abiCallOk mergeAuthenticatorAtom spqrMergeAuthMachCFG spqrMergeAuthHints
+    spqrMergeAuthIR authenticatorCallOffs 48 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+    (hcode := hcode) (hven_no := hven) (hdec := spqrMergeAuth_decompiled) (hframe := hframe) (hbody := ?_)
+  intro ab wtVal tailPost hab0 hwt_tr _hdep hbs_lt62 hphys hslots
+  have hchk_dv := auth_chk_dv pl (authMcs deps) deps.varintStack (stackNeedU_varint_le deps 0 5360 96 (by decide) (by decide))
+  iStart as [#hctx ha48 hmsg hbuf hdata hh]
+  pm_entry_styleA ProtoAuthenticator.mergeField, msg, 97, 96,
+    bufPtrPtr, slicePtr, dataPtr, bs, wt, wtVal, hwt_tr, ab 0,
+    [hctx ha48 hmsg hbuf hdata hh],
+    protoPrefixStep_protoAuthenticator_mergeField, hcan, hphys, hslots,
+    deps,
+    (by
+      have h := fnSpecAt_atom_add_zero (fnSpecAt_subDecodeVarint
+        (sub_decode_varint_u_ok deps bufPtrPtr slicePtr dataPtr dq bs bs physAvail slotsAvail hbs_max (entry_dv_ok_or_lin hcan)))
+      rw [← auth_sym4 pl (authMcs deps)] at h; exact h),
+    (subDecodeVarintV2Spec heap block bufPtrPtr slicePtr dataPtr dq bs bs physAvail slotsAvail deps.varintPhys deps.varintSlots deps.varintStack),
+    flexToOwn := authFlexOwn_to_own fr0 block msgPtr msg,
+    errRet := (fun hlin bp pa sa e hmm hpa hsa => wp_auth_6 deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail ab hlin .lengthDelimited msg bp pa sa e hmm hpa hsa),
+    errStore := (fun hlin wt' k hk tbs ht e hmm hp hs hpa hsa => wp_auth_5 deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail ab hlin wt' msg k hk tbs ht physAvail slotsAvail e hab0 hmm hp hs hpa hsa)
+    => len rest0 hdv0 hlt0 hr0_sub hr0_lt64 hlen_le hb0 hcur
+  iApply (wp_auth_loop deps msgPtr bufPtrPtr slicePtr dataPtr dq fr0 msg bs physAvail slotsAvail ab
+    rest0 len hab0 hbs_max hdv0 hr0_sub (Nat.le_of_lt hlt0) hlen_le
+    rest0.length fr0 msg rest0 physAvail slotsAvail (Nat.le_refl _) (Nat.le_refl _) rfl hb0); iFrame
 
-end Authenticator
+end AuthV2
 
 /-- Verified `0-sorry` `AbiCallOk` contract for `prost::encoding::message::merge<Authenticator>`
 (`depth = 97`, `maxStack = 1`). -/
-theorem merge_authenticator_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+public theorem merge_authenticator_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     (deps : SpqrProtoCodecDeps onExit pl ctx m) (msgPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
     (dq : Dfrac) (msg : ProtoAuthenticator) (bs : List (BitVec 8)) (physAvail slotsAvail : Nat)

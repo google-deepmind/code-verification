@@ -41,6 +41,10 @@ open CryptoVerification.E2E CryptoVerification.SignalSession
 open DY.Libsignal (HwBytes)
 open DY.Libsignal.Refinement
   (PbValue encodeField paddedVarint readVarint readVarint_paddedVarint)
+open CryptoVerification.E2E (uint32Field)
+open CryptoVerification.LibsignalProtoCodec (encodeKey)
+open DY.Libsignal.Composed.Refinement (chainBytes recordBytes sessionBytes u32Field)
+open DY.Libsignal.Rust (SessionRec)
 open DY.Libsignal.TripleRatchet.Refinement (pbFields PbOk)
 
 /-! ## Local `W0` Witness and `chevalSessionBytes` Length Bounds -/
@@ -60,9 +64,7 @@ open DY.Libsignal.TripleRatchet.Refinement (pbFields PbOk)
 @[expose] def K0 : CryptoVerification.LibsignalSpqrV1.MlKem where
   keyPair _ := List.Vector.replicate 2400 0#8
   encaps1 _ _ :=
-    some (List.Vector.replicate 960 0#8,
-          List.Vector.replicate 2080 0#8,
-          List.Vector.replicate 32 0#8)
+    some (List.Vector.replicate 960 0#8, List.Vector.replicate 2080 0#8, List.Vector.replicate 32 0#8)
   encaps2 _ _ := List.Vector.replicate 128 0#8
   decaps _ _ _ := List.Vector.replicate 32 0#8
   validPk _ _ := true
@@ -86,8 +88,7 @@ open DY.Libsignal.TripleRatchet.Refinement (pbFields PbOk)
   kpkSig := sigZero64
   idPub := u9Vec32
 
-@[expose] def t0 : List.Vector (BitVec 8) initiateTapeLen :=
-  List.Vector.replicate initiateTapeLen 0#8
+@[expose] def t0 : List.Vector (BitVec 8) initiateTapeLen := List.Vector.replicate initiateTapeLen 0#8
 
 @[expose] def X0 : UnreachedPqxdhPrimitives where
   sigPkGen _ := []
@@ -135,8 +136,7 @@ private theorem vecU8_length {n : Nat} (v : List.Vector (BitVec 8) n) : (vecU8 v
 private theorem w0_ite_true {α : Sort _} {p : Prop} [Decidable p] (h : p) (a b : α) :
     (if p then a else b) = a := by simp [h]
 
-private theorem w0_sha512Pad_len_ge_128 (msg : List UInt8) :
-    128 ≤ (SignalPqxdh.sha512Pad msg).length := by
+private theorem w0_sha512Pad_len_ge_128 (msg : List UInt8) : 128 ≤ (SignalPqxdh.sha512Pad msg).length := by
   unfold SignalPqxdh.sha512Pad SignalPqxdh.encodeBitLen128BE SignalPqxdh.encodeBitLen64BE
   simp only [List.length_append, List.length_cons, List.length_nil, List.length_replicate]
   set rem := (msg.length + 17) % 128
@@ -146,14 +146,12 @@ private theorem w0_sha512Pad_len_ge_128 (msg : List UInt8) :
     simp only [h0, ↓reduceIte]; omega
   · simp only [h0, Bool.false_eq_true, ↓reduceIte]; omega
 
-private theorem w0_foldl_const_aux {α β : Type} (f : α → β → α) (z : α)
-    (hf : ∀ s x, f s x = z) :
+private theorem w0_foldl_const_aux {α β : Type} (f : α → β → α) (z : α) (hf : ∀ s x, f s x = z) :
     ∀ (l : List β), l.foldl f z = z
   | [] => rfl
   | _ :: rest => by simp only [List.foldl_cons, hf]; exact w0_foldl_const_aux f z hf rest
 
-private theorem w0_foldl_const {α β : Type} (f : α → β → α) (z : α)
-    (hf : ∀ s x, f s x = z) :
+private theorem w0_foldl_const {α β : Type} (f : α → β → α) (z : α) (hf : ∀ s x, f s x = z) :
     ∀ (l : List β) (init : α), l ≠ [] → l.foldl f init = z
   | [], _, hne => absurd rfl hne
   | _ :: rest, _, _ => by
@@ -164,8 +162,7 @@ private theorem w0_sha512_zero (msg : List UInt8) :
     SignalPqxdh.sha512Ref (blockLevelPrims X0 W0) msg = List.replicate 64 0 := by
   unfold SignalPqxdh.sha512Ref SignalPqxdh.chunkBlocks
   dsimp only []
-  have hdiv : 1 ≤ (SignalPqxdh.sha512Pad msg).length / 128 :=
-    Nat.div_pos (w0_sha512Pad_len_ge_128 msg) (by decide)
+  have hdiv : 1 ≤ (SignalPqxdh.sha512Pad msg).length / 128 := Nat.div_pos (w0_sha512Pad_len_ge_128 msg) (by decide)
   have hne : ((List.range ((SignalPqxdh.sha512Pad msg).length / 128)).map
       (fun i => ((SignalPqxdh.sha512Pad msg).drop (i * 128)).take 128)) ≠ [] := by
     intro heq
@@ -182,16 +179,14 @@ private theorem w0_sha512_zero (msg : List UInt8) :
 
 private theorem w0_sigVerify_u9 (m : List UInt8) :
     (modelPrims X0 W0).sigVerify (vecU8 u9Vec32) m sigZeroEd64 = true := by
-  rcases signalMontLiftEd_u9_torsionFree (b := u9Vec32.toList) u9Vec32.toList_length (by decide)
-    with ⟨P, hmont, _⟩
+  rcases signalMontLiftEd_u9_torsionFree (b := u9Vec32.toList) u9Vec32.toList_length (by decide) with ⟨P, hmont, _⟩
   rw [signalMontLiftEd_eq] at hmont
   have hP_on : edOnCurve P = true := montLiftEd_some_onCurve hmont
   change SignalPqxdh.xeddsaVerifyRef
     ({ blockLevelPrims X0 W0 with sha512 := SignalPqxdh.sha512Ref (blockLevelPrims X0 W0) })
     (vecU8 u9Vec32) m sigZeroEd64 = true
   rw [xeddsaVerifyRef_blockLevelPrims_eq]
-  have hcond : ((vecU8 u9Vec32).length == 32 &&
-      sigZeroEd64.length == 64 &&
+  have hcond : ((vecU8 u9Vec32).length == 32 && sigZeroEd64.length == 64 &&
       ((sigZeroEd64.getD 63 0 &&& 0x60) == 0)) = true := by
     rw [vecU8_length]; decide
   rw [w0_ite_true hcond]
@@ -205,9 +200,7 @@ private theorem w0_sigVerify_u9 (m : List UInt8) :
   have hsNat0 : leBytesToNat (u8Vec 32
       ((sigZeroEd64.drop 32).take 31 ++ [(sigZeroEd64.drop 32).getD 31 0 &&& 0x7F])).toList %
       edOrderL = 0 := by decide
-  rw [hh0, hsNat0,
-    edSmul_eq_edNatSmul (by decide) edOnCurve_edBasepoint,
-    edSmul_eq_edNatSmul (by decide) hP_on]
+  rw [hh0, hsNat0, edSmul_eq_edNatSmul (by decide) edOnCurve_edBasepoint, edSmul_eq_edNatSmul (by decide) hP_on]
   change (toU8 (encodeEd (edSub edZero edZero)) == sigZeroEd64.take 32) = true
   have hsub0 : edSub edZero edZero = edZero := by
     change edAdd edZero (edNeg edZero) = edZero
@@ -218,20 +211,17 @@ private theorem w0_sigVerify_u9 (m : List UInt8) :
 private abbrev w0B1 : SignalPqxdh.Primitives :=
   { blockLevelPrims X0 W0 with sha512 := SignalPqxdh.sha512Ref (blockLevelPrims X0 W0) }
 
-private theorem sha256Step_w0B1 (blk : List UInt8) :
-    SignalPqxdh.sha256Step w0B1 SignalPqxdh.sha256InitState blk =
+private theorem sha256Step_w0B1 (blk : List UInt8) : SignalPqxdh.sha256Step w0B1 SignalPqxdh.sha256InitState blk =
       SignalPqxdh.sha256InitState := by
   dsimp only [SignalPqxdh.sha256Step, w0B1, blockLevelPrims, W0, C0]; rfl
 
 private theorem foldl_sha256Step_w0B1 (blocks : List (List UInt8)) :
-    blocks.foldl (SignalPqxdh.sha256Step w0B1) SignalPqxdh.sha256InitState =
-      SignalPqxdh.sha256InitState := by
+    blocks.foldl (SignalPqxdh.sha256Step w0B1) SignalPqxdh.sha256InitState = SignalPqxdh.sha256InitState := by
   induction blocks with
   | nil => rfl
   | cons _ tl ih => simp only [List.foldl_cons, sha256Step_w0B1]; exact ih
 
-private theorem sha256Ref_w0B1 (msg : List UInt8) :
-    SignalPqxdh.sha256Ref w0B1 msg = SignalPqxdh.sha256InitState := by
+private theorem sha256Ref_w0B1 (msg : List UInt8) : SignalPqxdh.sha256Ref w0B1 msg = SignalPqxdh.sha256InitState := by
   dsimp only [SignalPqxdh.sha256Ref]; rw [foldl_sha256Step_w0B1]; rfl
 
 private theorem hmacSha256Ref_w0B1 (k msg : List UInt8) :
@@ -243,10 +233,8 @@ private def w0Dk : SignalPqxdh.DRKey :=
     chainKey := SignalPqxdh.sha256InitState
     pqrKey := SignalPqxdh.sha256InitState }
 
-private theorem hkdfDerive96_w0 (secrets : List UInt8) :
-    (modelPrims X0 W0).hkdfDerive96 secrets = w0Dk := by
-  dsimp only [modelPrims, SignalPqxdh.hkdfDerive96Ref, SignalPqxdh.hkdfExtractRef,
-    SignalPqxdh.hkdfExpand96Ref]
+private theorem hkdfDerive96_w0 (secrets : List UInt8) : (modelPrims X0 W0).hkdfDerive96 secrets = w0Dk := by
+  dsimp only [modelPrims, SignalPqxdh.hkdfDerive96Ref, SignalPqxdh.hkdfExtractRef, SignalPqxdh.hkdfExpand96Ref]
   simp only [hmacSha256Ref_w0B1]; rfl
 
 private def w0Vec1568 : List.Vector (BitVec 8) 1568 := List.Vector.replicate 1568 0#8
@@ -265,12 +253,10 @@ private def w0SA0 : SessionState (List (BitVec 8)) :=
       ⟨b0.spkPub⟩ ⟨w0Key0, 0#32⟩).setSenderChain
     w0EphA ⟨(Ratchet.rootKdf C0.F w0Key0 nzVec32.toList).2, 0#32⟩).setUnacknowledgedPreKeyMessage
 
-private def w0XA : RecordExtras :=
-  initiatorRecordExtras emptyParty.me b0 w0BaseA.publicKey w0Vec1568
+private def w0XA : RecordExtras := initiatorRecordExtras emptyParty.me b0 w0BaseA.publicKey w0Vec1568
 
 set_option maxRecDepth 8192 in
-private theorem w0_initiateState_eq :
-    initiateState X0 W0 .A emptyParty.me b0 t0 =
+private theorem w0_initiateState_eq : initiateState X0 W0 .A emptyParty.me b0 t0 =
       some (w0XA, ⟨.A, w0SA0, 0, [0]⟩) := by
   have hsig_eq : vecU8 sigZero64 = sigZeroEd64 := by decide
   have hsig1 : (modelPrims X0 W0).sigVerify (vecU8 u9Vec32)
@@ -285,10 +271,8 @@ private theorem w0_initiateState_eq :
     have hpkLen : ((vecU8 w0Vec1568).length == 1568) = true := by rw [vecU8_length]; rfl
     simp only [hpkLen, ↓reduceIte]
     rw [w0Vec1568_eq]
-  have hxBne : ∀ a b, ((modelPrims X0 W0).x25519 a b != List.replicate 32 0) = true :=
-    fun _ _ => rfl
-  have hbase : (modelPrims X0 W0).x25519Base (toU8 (t0.toList.take 32)) =
-      vecU8 w0BaseA.publicKey.bytes := rfl
+  have hxBne : ∀ a b, ((modelPrims X0 W0).x25519 a b != List.replicate 32 0) = true := fun _ _ => rfl
+  have hbase : (modelPrims X0 W0).x25519Base (toU8 (t0.toList.take 32)) = vecU8 w0BaseA.publicKey.bytes := rfl
   have hinp : initiateInput W0 emptyParty.me b0 t0 =
       { ikASk := vecU8 w0IdA.privateKey.bytes
         ikAPk := vecU8 w0IdA.publicKey.bytes
@@ -314,8 +298,7 @@ private theorem w0_initiateState_eq :
     hsig1, hsig2, hkem, hxBne, SignalPqxdh.dhOptNonZero, hkdfDerive96_w0, hbase]
   have hcoinsA : (t0.toList.drop 160).take 32 = List.replicate 32 0#8 := rfl
   rw [hcoinsA]
-  have hinitSess :
-      initializeInitiatorSession C0 (pqxdhSpqrSession W0)
+  have hinitSess : initializeInitiatorSession C0 (pqxdhSpqrSession W0)
         ⟨(keyPairOf C0 emptyParty.me.idPriv).publicKey⟩ ⟨⟨b0.idPub⟩⟩ ⟨b0.spkPub⟩
         w0Key0 w0Key0 w0Key0 (HKDF.bytesToKey32 (List.replicate 32 0#8)) =
       .ok (((SessionState.new currentVersion ⟨w0IdA.publicKey⟩ ⟨⟨b0.idPub⟩⟩
@@ -334,8 +317,7 @@ private theorem w0_initiateState_eq :
 
 end W0Init
 
-theorem initiateState_W0_isSome :
-    (initiateState X0 W0 .A emptyParty.me b0 t0).isSome = true := by
+theorem initiateState_W0_isSome : (initiateState X0 W0 .A emptyParty.me b0 t0).isSome = true := by
   rw [w0_initiateState_eq]; rfl
 
 /-- Session file bytes produced by running `initiateState` (SPQR V1 active) and `encodeRecordUnderExtras`. -/
@@ -347,7 +329,7 @@ theorem initiateState_W0_isSome :
 theorem chevalSessionBytes_ne_nil : chevalSessionBytes ≠ [] := by
   unfold chevalSessionBytes
   rw [w0_initiateState_eq]
-  have htag : CryptoVerification.LibsignalProtoCodec.encodeKey 1 .lengthDelimited = [0x0a#8] := by
+  have htag : encodeKey 1 .lengthDelimited = [0x0a#8] := by
     decide
   dsimp only [encodeRecordUnderExtras, msgField, lenField]
   rw [htag]
@@ -369,8 +351,7 @@ private theorem initiateState_aliceBaseKey {x : RecordExtras} {g : GhostState By
 
 /-! ## Top-Level Protobuf Field Injectivity -/
 
-private theorem paddedVarint_zero_of_lt_128 {n : Nat} (h : n < 128) :
-    paddedVarint n 0 = [BitVec.ofNat 8 n] := by
+private theorem paddedVarint_zero_of_lt_128 {n : Nat} (h : n < 128) : paddedVarint n 0 = [BitVec.ofNat 8 n] := by
   rw [paddedVarint]; simp [h]
 
 private theorem paddedVarint_zero_of_ge_128 {n : Nat} (h : 128 ≤ n) :
@@ -389,11 +370,8 @@ private theorem varint_cont_byte_eq (v : BitVec 64) :
   revert b
   decide
 
-private theorem paddedVarint_zero_eq_encodeVarintAux :
-    ∀ (k : Nat) (n : Nat),
-      k ≠ 0 → n < 2 ^ (7 * k) → n < 2 ^ 64 →
-      paddedVarint n 0 =
-        CryptoVerification.LibsignalProtoCodec.encodeVarintAux k (BitVec.ofNat 64 n)
+private theorem paddedVarint_zero_eq_encodeVarintAux : ∀ (k : Nat) (n : Nat), k ≠ 0 → n < 2 ^ (7 * k) → n < 2 ^ 64 →
+      paddedVarint n 0 = CryptoVerification.LibsignalProtoCodec.encodeVarintAux k (BitVec.ofNat 64 n)
   | 0, _, hk, _, _ => absurd rfl hk
   | k + 1, n, _, hpow, hn => by
     unfold CryptoVerification.LibsignalProtoCodec.encodeVarintAux
@@ -421,14 +399,12 @@ private theorem paddedVarint_zero_eq_encodeVarintAux :
         congr 1; apply BitVec.eq_of_toNat_eq
         simp [BitVec.toNat_ushiftRight, htoNat, Nat.shiftRight_eq_div_pow]; omega
 
-private theorem paddedVarint_zero_eq_encodeVarint (n : Nat) (hn : n < 2 ^ 64) :
-    paddedVarint n 0 =
+private theorem paddedVarint_zero_eq_encodeVarint (n : Nat) (hn : n < 2 ^ 64) : paddedVarint n 0 =
       CryptoVerification.LibsignalProtoCodec.encodeVarint (BitVec.ofNat 64 n) :=
   paddedVarint_zero_eq_encodeVarintAux 10 n (by decide) (by omega) hn
 
 private theorem readVarint_encodeField_varint (tag : Nat) (n : Nat) (rest : HwBytes) :
-    readVarint (encodeField tag 0 0 (.varint n) ++ rest) =
-      some (tag * 8, paddedVarint n 0 ++ rest) := by
+    readVarint (encodeField tag 0 0 (.varint n) ++ rest) = some (tag * 8, paddedVarint n 0 ++ rest) := by
   rw [encodeField, List.append_assoc, readVarint_paddedVarint]
 
 private theorem readVarint_encodeField_bytes (tag : Nat) (b rest : List (BitVec 8)) :
@@ -436,8 +412,7 @@ private theorem readVarint_encodeField_bytes (tag : Nat) (b rest : List (BitVec 
       some (tag * 8 + 2, paddedVarint b.length 0 ++ (b ++ rest)) := by
   rw [encodeField, List.append_assoc, List.append_assoc, readVarint_paddedVarint]
 
-private theorem pbFields_inj {l₁ l₂ : List (Nat × PbValue)}
-    (h₁ : ∀ x ∈ l₁, PbOk x) (h₂ : ∀ x ∈ l₂, PbOk x)
+private theorem pbFields_inj {l₁ l₂ : List (Nat × PbValue)} (h₁ : ∀ x ∈ l₁, PbOk x) (h₂ : ∀ x ∈ l₂, PbOk x)
     (h : pbFields l₁ = pbFields l₂) : l₁ = l₂ := by
   induction l₁ generalizing l₂ with
   | nil =>
@@ -450,16 +425,14 @@ private theorem pbFields_inj {l₁ l₂ : List (Nat × PbValue)}
       | varint n₂ =>
         have hread := readVarint_encodeField_varint t₂ n₂ (pbFields rest₂)
         have hnil : pbFields [] = [] := rfl
-        have hcons : pbFields ((t₂, .varint n₂) :: rest₂) =
-            encodeField t₂ 0 0 (.varint n₂) ++ pbFields rest₂ := rfl
+        have hcons : pbFields ((t₂, .varint n₂) :: rest₂) = encodeField t₂ 0 0 (.varint n₂) ++ pbFields rest₂ := rfl
         rw [hnil, hcons] at h
         rw [← h] at hread
         nomatch hread
       | bytes b₂ =>
         have hread := readVarint_encodeField_bytes t₂ b₂ (pbFields rest₂)
         have hnil : pbFields [] = [] := rfl
-        have hcons : pbFields ((t₂, .bytes b₂) :: rest₂) =
-            encodeField t₂ 0 0 (.bytes b₂) ++ pbFields rest₂ := rfl
+        have hcons : pbFields ((t₂, .bytes b₂) :: rest₂) = encodeField t₂ 0 0 (.bytes b₂) ++ pbFields rest₂ := rfl
         rw [hnil, hcons] at h
         rw [← h] at hread
         nomatch hread
@@ -473,16 +446,14 @@ private theorem pbFields_inj {l₁ l₂ : List (Nat × PbValue)}
       | varint n₁ =>
         have hread := readVarint_encodeField_varint t₁ n₁ (pbFields rest₁)
         have hnil : pbFields [] = [] := rfl
-        have hcons : pbFields ((t₁, .varint n₁) :: rest₁) =
-            encodeField t₁ 0 0 (.varint n₁) ++ pbFields rest₁ := rfl
+        have hcons : pbFields ((t₁, .varint n₁) :: rest₁) = encodeField t₁ 0 0 (.varint n₁) ++ pbFields rest₁ := rfl
         rw [hnil, hcons] at h
         rw [h] at hread
         nomatch hread
       | bytes b₁ =>
         have hread := readVarint_encodeField_bytes t₁ b₁ (pbFields rest₁)
         have hnil : pbFields [] = [] := rfl
-        have hcons : pbFields ((t₁, .bytes b₁) :: rest₁) =
-            encodeField t₁ 0 0 (.bytes b₁) ++ pbFields rest₁ := rfl
+        have hcons : pbFields ((t₁, .bytes b₁) :: rest₁) = encodeField t₁ 0 0 (.bytes b₁) ++ pbFields rest₁ := rfl
         rw [hnil, hcons] at h
         rw [h] at hread
         nomatch hread
@@ -558,8 +529,7 @@ private theorem bytesFieldList_inj {tag₁ tag₂ : Nat} {b₁ b₂ : HwBytes}
   · rw [h₁, h₂]
   · simp [h₁, h₂] at h
   · simp [h₁, h₂] at h
-  · simp only [h₁, h₂, ↓reduceIte, List.cons.injEq, Prod.mk.injEq, PbValue.bytes.injEq,
-      and_true] at h
+  · simp only [h₁, h₂, ↓reduceIte, List.cons.injEq, Prod.mk.injEq, PbValue.bytes.injEq, and_true] at h
     exact h.2
 
 private theorem pbFields_append (l₁ l₂ : List (Nat × PbValue)) :
@@ -573,20 +543,17 @@ private theorem pbOk_append {l₁ l₂ : List (Nat × PbValue)}
   · exact h₁ x h
   · exact h₂ x h
 
-private theorem pbOk_bytesFieldList (tag : Nat) (b : HwBytes) :
-    ∀ x ∈ bytesFieldList tag b, PbOk x := by
+private theorem pbOk_bytesFieldList (tag : Nat) (b : HwBytes) : ∀ x ∈ bytesFieldList tag b, PbOk x := by
   intro x hx; unfold bytesFieldList at hx; split at hx
   · cases hx
   · simp only [List.mem_singleton] at hx; subst hx; exact trivial
 
-private theorem pbOk_u32FieldList (tag : Nat) (v : BitVec 32) :
-    ∀ x ∈ u32FieldList tag v, PbOk x := by
+private theorem pbOk_u32FieldList (tag : Nat) (v : BitVec 32) : ∀ x ∈ u32FieldList tag v, PbOk x := by
   intro x hx; unfold u32FieldList at hx; split at hx
   · cases hx
   · simp only [List.mem_singleton] at hx; subst hx; exact trivial
 
-private theorem pbOk_optMsgFieldList (tag : Nat) (opt : Option HwBytes) :
-    ∀ x ∈ optMsgFieldList tag opt, PbOk x := by
+private theorem pbOk_optMsgFieldList (tag : Nat) (opt : Option HwBytes) : ∀ x ∈ optMsgFieldList tag opt, PbOk x := by
   intro x hx; cases opt with
   | none => cases hx
   | some b => simp only [optMsgFieldList, List.mem_singleton] at hx; subst hx; exact trivial
@@ -595,14 +562,12 @@ private theorem lenField_payload_le (tag : Nat) (b : HwBytes) :
     b.length ≤ (CryptoVerification.E2E.lenField tag b).length := by
   unfold CryptoVerification.E2E.lenField; simp only [List.length_append]; omega
 
-private theorem e2e_u32Field_eq (tag : Nat) (v : BitVec 32)
-    (htag : tag * 8 < 2 ^ 64 := by decide) :
-    DY.Libsignal.Composed.Refinement.u32Field tag v =
-      CryptoVerification.E2E.uint32Field tag v := by
-  unfold DY.Libsignal.Composed.Refinement.u32Field CryptoVerification.E2E.uint32Field
+private theorem e2e_u32Field_eq (tag : Nat) (v : BitVec 32) (htag : tag * 8 < 2 ^ 64 := by decide) :
+    u32Field tag v = uint32Field tag v := by
+  unfold u32Field uint32Field
   split_ifs with hv
   · rfl
-  · unfold DY.Libsignal.Refinement.encodeField CryptoVerification.LibsignalProtoCodec.encodeKey
+  · unfold DY.Libsignal.Refinement.encodeField encodeKey
     dsimp [CryptoVerification.LibsignalProtoCodec.WireType.toNat]
     rw [paddedVarint_zero_eq_encodeVarint (tag * 8) htag,
         paddedVarint_zero_eq_encodeVarint v.toNat (by have := v.isLt; omega)]
@@ -612,27 +577,22 @@ private theorem e2e_u32Field_eq (tag : Nat) (v : BitVec 32)
 
 private theorem e2e_msgField_eq_lenField (tag : Nat) (body : HwBytes)
     (hlen : body.length < 2 ^ 64) (htag : tag * 8 + 2 < 2 ^ 64 := by decide) :
-    DY.Libsignal.Composed.Refinement.msgField tag body =
-      CryptoVerification.E2E.lenField tag body := by
+    DY.Libsignal.Composed.Refinement.msgField tag body = CryptoVerification.E2E.lenField tag body := by
   unfold DY.Libsignal.Composed.Refinement.msgField DY.Libsignal.Refinement.encodeField
-    CryptoVerification.E2E.lenField CryptoVerification.LibsignalProtoCodec.encodeKey
+    CryptoVerification.E2E.lenField encodeKey
   dsimp [CryptoVerification.LibsignalProtoCodec.WireType.toNat]
-  rw [paddedVarint_zero_eq_encodeVarint (tag * 8 + 2) htag,
-      paddedVarint_zero_eq_encodeVarint body.length hlen]
+  rw [paddedVarint_zero_eq_encodeVarint (tag * 8 + 2) htag, paddedVarint_zero_eq_encodeVarint body.length hlen]
 
-private theorem pbFields_u32FieldList_eq_e2e (tag : Nat) (v : BitVec 32)
-    (htag : tag * 8 < 2 ^ 64 := by decide) :
-    pbFields (u32FieldList tag v) = CryptoVerification.E2E.uint32Field tag v := by
-  have h1 : pbFields (u32FieldList tag v) = DY.Libsignal.Composed.Refinement.u32Field tag v := by
-    unfold u32FieldList DY.Libsignal.Composed.Refinement.u32Field; split <;> simp [pbFields]
+private theorem pbFields_u32FieldList_eq_e2e (tag : Nat) (v : BitVec 32) (htag : tag * 8 < 2 ^ 64 := by decide) :
+    pbFields (u32FieldList tag v) = uint32Field tag v := by
+  have h1 : pbFields (u32FieldList tag v) = u32Field tag v := by
+    unfold u32FieldList u32Field; split <;> simp [pbFields]
   rw [h1, e2e_u32Field_eq tag v htag]
 
 private theorem pbFields_bytesFieldList_eq_e2e (tag : Nat) (b : HwBytes)
-    (hlen : (CryptoVerification.E2E.bytesField tag b).length < 2 ^ 64)
-    (htag : tag * 8 + 2 < 2 ^ 64 := by decide) :
+    (hlen : (CryptoVerification.E2E.bytesField tag b).length < 2 ^ 64) (htag : tag * 8 + 2 < 2 ^ 64 := by decide) :
     pbFields (bytesFieldList tag b) = CryptoVerification.E2E.bytesField tag b := by
-  have h1 : pbFields (bytesFieldList tag b) =
-      DY.Libsignal.Composed.Refinement.bytesField tag b := by
+  have h1 : pbFields (bytesFieldList tag b) = DY.Libsignal.Composed.Refinement.bytesField tag b := by
     unfold bytesFieldList DY.Libsignal.Composed.Refinement.bytesField; split <;> simp [pbFields]
   rw [h1]
   unfold DY.Libsignal.Composed.Refinement.bytesField CryptoVerification.E2E.bytesField
@@ -643,8 +603,7 @@ private theorem pbFields_bytesFieldList_eq_e2e (tag : Nat) (b : HwBytes)
     exact e2e_msgField_eq_lenField tag b (Nat.lt_of_le_of_lt (lenField_payload_le tag b) hlen) htag
 
 private theorem pbFields_optMsgFieldList_eq_e2e (tag : Nat) (opt : Option HwBytes)
-    (hlen : (CryptoVerification.E2E.msgField tag opt).length < 2 ^ 64)
-    (htag : tag * 8 + 2 < 2 ^ 64 := by decide) :
+    (hlen : (CryptoVerification.E2E.msgField tag opt).length < 2 ^ 64) (htag : tag * 8 + 2 < 2 ^ 64 := by decide) :
     pbFields (optMsgFieldList tag opt) = CryptoVerification.E2E.msgField tag opt := by
   cases opt with
   | none => rfl
@@ -652,11 +611,9 @@ private theorem pbFields_optMsgFieldList_eq_e2e (tag : Nat) (opt : Option HwByte
     dsimp only [optMsgFieldList, CryptoVerification.E2E.msgField] at hlen ⊢
     have h1 : pbFields [(tag, .bytes b)] = DY.Libsignal.Composed.Refinement.msgField tag b := by
       simp [pbFields, DY.Libsignal.Composed.Refinement.msgField]
-    rw [h1, e2e_msgField_eq_lenField tag b
-      (Nat.lt_of_le_of_lt (lenField_payload_le tag b) hlen) htag]
+    rw [h1, e2e_msgField_eq_lenField tag b (Nat.lt_of_le_of_lt (lenField_payload_le tag b) hlen) htag]
 
-private theorem pbFields_receiverChains_eq_e2e (cs : List ReceiverChain)
-    (hlen : ((cs.map fun c =>
+private theorem pbFields_receiverChains_eq_e2e (cs : List ReceiverChain) (hlen : ((cs.map fun c =>
       CryptoVerification.E2E.lenField 7 (encReceiverChain c)).flatten).length < 2 ^ 64) :
     pbFields (cs.map fun c => (7, PbValue.bytes (encReceiverChain c))) =
       (cs.map fun c => CryptoVerification.E2E.lenField 7 (encReceiverChain c)).flatten := by
@@ -687,8 +644,7 @@ private def topFieldsX (x : RecordExtras) (st : SessionState Bytes) : List (Nat 
   optMsgFieldList 14 (if st.pendingPreKey then x.kyber.map encPendingKyberX else none) ++
   bytesFieldList 15 st.pqRatchetState
 
-private theorem pbOk_topFieldsX (x : RecordExtras) (st : SessionState Bytes) :
-    ∀ p ∈ topFieldsX x st, PbOk p := by
+private theorem pbOk_topFieldsX (x : RecordExtras) (st : SessionState Bytes) : ∀ p ∈ topFieldsX x st, PbOk p := by
   unfold topFieldsX
   repeat apply pbOk_append
   · exact pbOk_u32FieldList _ _
@@ -712,8 +668,7 @@ private theorem pbFields_topFieldsX_eq (x : RecordExtras) (st : SessionState Byt
   unfold encStateUnderExtras at hlen
   simp only [List.length_append] at hlen
   simp only [pbFields_append]
-  rw [pbFields_u32FieldList_eq_e2e 1,
-      pbFields_bytesFieldList_eq_e2e 2 _ (by omega),
+  rw [pbFields_u32FieldList_eq_e2e 1, pbFields_bytesFieldList_eq_e2e 2 _ (by omega),
       pbFields_bytesFieldList_eq_e2e 3 _ (by omega),
       pbFields_bytesFieldList_eq_e2e 4 _ (by omega),
       pbFields_u32FieldList_eq_e2e 5,
@@ -726,14 +681,13 @@ private theorem pbFields_topFieldsX_eq (x : RecordExtras) (st : SessionState Byt
       pbFields_optMsgFieldList_eq_e2e 14 _ (by omega),
       pbFields_bytesFieldList_eq_e2e 15 _ (by omega)]
 
-private def sessionFieldsRec (s : DY.Libsignal.Rust.SessionRec) : List (Nat × PbValue) :=
-  u32FieldList 1 s.sessionVersion ++
+private def sessionFieldsRec (s : SessionRec) : List (Nat × PbValue) := u32FieldList 1 s.sessionVersion ++
   bytesFieldList 2 s.localIdentityPublic ++
   bytesFieldList 3 s.remoteIdentityPublic ++
   bytesFieldList 4 s.rootKey ++
   u32FieldList 5 s.previousCounter ++
-  optMsgFieldList 6 (s.senderChain.map DY.Libsignal.Composed.Refinement.chainBytes) ++
-  (s.receiverChains.map fun c => (7, PbValue.bytes (DY.Libsignal.Composed.Refinement.chainBytes c))) ++
+  optMsgFieldList 6 (s.senderChain.map chainBytes) ++
+  (s.receiverChains.map fun c => (7, PbValue.bytes (chainBytes c))) ++
   optMsgFieldList 9 (s.pendingPreKey.map fun p => p.1 ++ p.2) ++
   u32FieldList 10 s.remoteRegistrationId ++
   u32FieldList 11 s.localRegistrationId ++
@@ -741,8 +695,7 @@ private def sessionFieldsRec (s : DY.Libsignal.Rust.SessionRec) : List (Nat × P
   optMsgFieldList 14 (s.pendingKyberPreKey.map fun p => p.1 ++ p.2) ++
   bytesFieldList 15 s.pqRatchetState
 
-private theorem pbOk_sessionFieldsRec (s : DY.Libsignal.Rust.SessionRec) :
-    ∀ p ∈ sessionFieldsRec s, PbOk p := by
+private theorem pbOk_sessionFieldsRec (s : SessionRec) : ∀ p ∈ sessionFieldsRec s, PbOk p := by
   unfold sessionFieldsRec
   repeat apply pbOk_append
   · exact pbOk_u32FieldList _ _
@@ -759,25 +712,21 @@ private theorem pbOk_sessionFieldsRec (s : DY.Libsignal.Rust.SessionRec) :
   · exact pbOk_optMsgFieldList _ _
   · exact pbOk_bytesFieldList _ _
 
-private theorem pbFields_sessionFieldsRec (s : DY.Libsignal.Rust.SessionRec) :
-    pbFields (sessionFieldsRec s) = DY.Libsignal.Composed.Refinement.sessionBytes s := by
+private theorem pbFields_sessionFieldsRec (s : SessionRec) : pbFields (sessionFieldsRec s) = sessionBytes s := by
   have hb (tag : Nat) (b : HwBytes) :
       pbFields (bytesFieldList tag b) = DY.Libsignal.Composed.Refinement.bytesField tag b := by
     unfold bytesFieldList DY.Libsignal.Composed.Refinement.bytesField; split <;> simp [pbFields]
-  have hu (tag : Nat) (v : BitVec 32) :
-      pbFields (u32FieldList tag v) = DY.Libsignal.Composed.Refinement.u32Field tag v := by
-    unfold u32FieldList DY.Libsignal.Composed.Refinement.u32Field; split <;> simp [pbFields]
-  have hm7 (cs : List DY.Libsignal.Rust.ChainRec) :
-      pbFields (cs.map fun c => (7, PbValue.bytes (DY.Libsignal.Composed.Refinement.chainBytes c))) =
-        cs.flatMap (DY.Libsignal.Composed.Refinement.msgField 7 ∘
-          DY.Libsignal.Composed.Refinement.chainBytes) := by
+  have hu (tag : Nat) (v : BitVec 32) : pbFields (u32FieldList tag v) = u32Field tag v := by
+    unfold u32FieldList u32Field; split <;> simp [pbFields]
+  have hm7 (cs : List DY.Libsignal.Rust.ChainRec) : pbFields (cs.map fun c => (7, PbValue.bytes (chainBytes c))) =
+        cs.flatMap (DY.Libsignal.Composed.Refinement.msgField 7 ∘ chainBytes) := by
     induction cs with
     | nil => rfl
     | cons c cs ih =>
       simp only [List.map_cons, pbFields, List.flatMap_cons,
         DY.Libsignal.Composed.Refinement.msgField, Function.comp_apply]
       congr 1
-  unfold sessionFieldsRec DY.Libsignal.Composed.Refinement.sessionBytes
+  unfold sessionFieldsRec sessionBytes
   simp only [pbFields_append, hu, hb, hm7]
   cases s.senderChain <;> cases s.pendingPreKey <;> cases s.pendingKyberPreKey <;>
     simp [optMsgFieldList, pbFields, DY.Libsignal.Composed.Refinement.msgField]
@@ -794,8 +743,7 @@ private theorem filter13_u32FieldList_ne {tag : Nat} (h : (tag == 13) = false) (
     (u32FieldList tag v).filter (fun p => p.1 == 13) = [] := by
   unfold u32FieldList; split <;> simp [h]
 
-private theorem filter13_optMsgFieldList_ne {tag : Nat} (h : (tag == 13) = false)
-    (o : Option HwBytes) :
+private theorem filter13_optMsgFieldList_ne {tag : Nat} (h : (tag == 13) = false) (o : Option HwBytes) :
     (optMsgFieldList tag o).filter (fun p => p.1 == 13) = [] := by
   cases o <;> simp [optMsgFieldList, h]
 
@@ -811,7 +759,7 @@ private theorem filter13_topFieldsX (x : RecordExtras) (st : SessionState Bytes)
   simp [List.filter_append, filter13_u32FieldList_ne, filter13_bytesFieldList_ne,
     filter13_optMsgFieldList_ne, filter13_map7, filter13_bytesFieldList_self]
 
-private theorem filter13_sessionFieldsRec (s : DY.Libsignal.Rust.SessionRec) :
+private theorem filter13_sessionFieldsRec (s : SessionRec) :
     (sessionFieldsRec s).filter (fun p => p.1 == 13) = bytesFieldList 13 s.aliceBaseKey := by
   unfold sessionFieldsRec
   simp [List.filter_append, filter13_u32FieldList_ne, filter13_bytesFieldList_ne,
@@ -820,13 +768,10 @@ private theorem filter13_sessionFieldsRec (s : DY.Libsignal.Rust.SessionRec) :
 /-- Any `RecordRec` with `previous = []` whose `recordBytes` equals `chevalSessionBytes` has
 `current.aliceBaseKey` beginning with `[0x05#8, 0x01#8]` (proved without reducing `spqrV1Init`). -/
 theorem chevalSessionBytes_recordBytes_aliceBaseKey_take2
-    {rr : DY.Libsignal.Rust.RecordRec}
-    (hrec : chevalSessionBytes = DY.Libsignal.Composed.Refinement.recordBytes rr)
-    (hprev : rr.previous = []) :
+    {rr : DY.Libsignal.Rust.RecordRec} (hrec : chevalSessionBytes = recordBytes rr) (hprev : rr.previous = []) :
     rr.current.aliceBaseKey.take 2 = [0x05#8, 0x01#8] := by
   have hSome := initiateState_W0_isSome
-  have hlt : chevalSessionBytes.length < 2 ^ 64 :=
-    Nat.lt_trans chevalSessionBytes_lt (by decide)
+  have hlt : chevalSessionBytes.length < 2 ^ 64 := Nat.lt_trans chevalSessionBytes_lt (by decide)
   unfold chevalSessionBytes at hrec hlt
   cases hInit : initiateState X0 W0 .A emptyParty.me b0 t0 with
   | none => simp [hInit] at hSome
@@ -836,22 +781,16 @@ theorem chevalSessionBytes_recordBytes_aliceBaseKey_take2
     have hpb_lhs : pbFields (optMsgFieldList 1 (some (encStateUnderExtras (x) g.session))) =
         encodeRecordUnderExtras (fun _ => x) g :=
       pbFields_optMsgFieldList_eq_e2e 1 (some (encStateUnderExtras x g.session)) hlt
-    have hpb_rhs : pbFields (optMsgFieldList 1
-        (some (DY.Libsignal.Composed.Refinement.sessionBytes rr.current))) =
-        DY.Libsignal.Composed.Refinement.recordBytes rr := by
-      unfold DY.Libsignal.Composed.Refinement.recordBytes
-        DY.Libsignal.Composed.Refinement.sessionBytes
+    have hpb_rhs : pbFields (optMsgFieldList 1 (some (sessionBytes rr.current))) = recordBytes rr := by
+      unfold recordBytes sessionBytes
       simp [hprev, optMsgFieldList, pbFields, DY.Libsignal.Composed.Refinement.msgField]
-    have htop1 := pbFields_inj
-      (pbOk_optMsgFieldList 1 _) (pbOk_optMsgFieldList 1 _)
+    have htop1 := pbFields_inj (pbOk_optMsgFieldList 1 _) (pbOk_optMsgFieldList 1 _)
       (hpb_lhs.trans (hrec.trans hpb_rhs.symm))
-    simp only [optMsgFieldList, List.cons.injEq, Prod.mk.injEq, PbValue.bytes.injEq,
-      true_and, and_true] at htop1
+    simp only [optMsgFieldList, List.cons.injEq, Prod.mk.injEq, PbValue.bytes.injEq, true_and, and_true] at htop1
     have hlen_body : (encStateUnderExtras x g.session).length < 2 ^ 64 :=
       Nat.lt_of_le_of_lt (lenField_payload_le 1 (encStateUnderExtras x g.session)) hlt
     have htop2 := pbFields_inj (pbOk_topFieldsX x g.session) (pbOk_sessionFieldsRec rr.current)
-      ((pbFields_topFieldsX_eq x g.session hlen_body).trans
-        (htop1.trans (pbFields_sessionFieldsRec rr.current).symm))
+      ((pbFields_topFieldsX_eq x g.session hlen_body).trans (htop1.trans (pbFields_sessionFieldsRec rr.current).symm))
     have hfilt := congrArg (List.filter (fun p => p.1 == 13)) htop2
     rw [filter13_topFieldsX, filter13_sessionFieldsRec] at hfilt
     have hbk := bytesFieldList_inj hfilt

@@ -44,8 +44,7 @@ private theorem noAdjRng_to_s5 : ∀ {σ : List MachineEvent},
 `σ₁ ++ .pt b :: σ₂` under `NoAdjRng σ₁`. -/
 theorem bridgeA_pt : BridgeAPtSpec := by
   intro interp r S who ok g ms σ₁ τ₁ σ₂ b hadj hex hmatch hmemo
-  exact ⟨σ₁, .pt b, σ₂, τ₁, g, ms, rfl, hex, hmatch,
-    Symbolic.Swarm.Coinsplit.S5.excusesLift_pt_of_noAdjRng
+  exact ⟨σ₁, .pt b, σ₂, τ₁, g, ms, rfl, hex, hmatch, Symbolic.Swarm.Coinsplit.S5.excusesLift_pt_of_noAdjRng
       (noAdjRng_to_s5 hadj) hex.1 hex.2.1 hmemo⟩
 
 end Symbolic.Swarm.Coinsplit.Lift.L03

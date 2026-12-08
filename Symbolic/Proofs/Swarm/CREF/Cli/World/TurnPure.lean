@@ -116,21 +116,18 @@ theorem pureCRel_clearSession {interp : ExternInterpretation} {r : ProtocolSetup
     {who : List Participant} {ok : Nat → Bool}
     {t : CliTurn} {accepted : List HwBytes} {acc : List MachineEvent} (p : Participant)
     (hrel : PureCRel interp r S who ok (t.leakRecords r) t.sent accepted acc) :
-    PureCRel interp r S who ok ((t.clearSession r p).leakRecords r)
-      (t.clearSession r p).sent accepted acc := by
+    PureCRel interp r S who ok ((t.clearSession r p).leakRecords r) (t.clearSession r p).sent accepted acc := by
   rw [clearSession_leakRecords, clearSession_sent]
   exact pureCRel_eraseRecord p hrel
 
 theorem cOpkRelC_clearSession {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool}
-    {t : CliTurn} {acc : List MachineEvent} (p : Participant)
-    (hopk : COpkRelC interp r S who ok (t.opkUsed r) acc) :
+    {t : CliTurn} {acc : List MachineEvent} (p : Participant) (hopk : COpkRelC interp r S who ok (t.opkUsed r) acc) :
     COpkRelC interp r S who ok ((t.clearSession r p).opkUsed r) acc := by
   rw [clearSession_opkUsed]
   exact hopk
 
-theorem leakRecords_eq_records_of_bobOff_false {t : CliTurn} (r : ProtocolSetup)
-    (hoff : t.bobOff = false) :
+theorem leakRecords_eq_records_of_bobOff_false {t : CliTurn} (r : ProtocolSetup) (hoff : t.bobOff = false) :
     t.leakRecords r = t.records r := by
   funext p
   simp [CliTurn.leakRecords, hoff]

@@ -309,6 +309,10 @@ private theorem cliStepLocalSM_preservesKemState (S : SignalPqxdh.Setup) (ℓ : 
     · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hy
       subst hy; exact PreservesKemState.refl st ds
     · exact cliRunStdSM_preservesKemState S ℓ run W qep decT encT ds i bi im gs _ st y hy
+    · simp only [StateT.run_bind, StateT.run_pure, MonadAttach.mem_support_bind,
+        support_pure, Set.mem_singleton_iff] at hy
+      rcases hy with ⟨⟨⟨r, ds'⟩, st'⟩, hr, rfl⟩
+      exact cliRunStdSM_preservesKemState S ℓ run W qep decT encT ds i bi im gs _ st ((r, ds'), st') hr
     · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hy
       subst hy; exact PreservesKemState.refl st ds
     · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hy
@@ -931,18 +935,46 @@ private theorem PreservesKemState.validCliBadKemState {S : SignalPqxdh.Setup} {�
     exact ⟨hSend, sEntry', hs', hsid'.trans hsid⟩
   · rw [hP.1]; exact hV.2.2
 
+private theorem reverse_getElem?_cons {α : Type} (x : α) (xs : List α) (ord : ℕ) :
+    (x :: xs).reverse[ord]? =
+      if ord < xs.length then xs.reverse[ord]?
+      else if ord = xs.length then some x
+      else none := by
+  rw [List.reverse_cons, List.getElem?_append]
+  have hlen : xs.reverse.length = xs.length := List.length_reverse
+  by_cases h1 : ord < xs.length
+  · have h1' : ord < xs.reverse.length := by omega
+    simp only [h1, h1', ↓reduceIte]
+  · have h1' : ¬ ord < xs.reverse.length := by omega
+    by_cases h2 : ord = xs.length
+    · subst h2
+      simp only [hlen, lt_self_iff_false, ↓reduceIte, Nat.sub_self, List.getElem?_cons_zero]
+    · have hsub : 1 ≤ ord - xs.reverse.length := by omega
+      simp only [h1, h1', h2, ↓reduceIte]
+      exact List.getElem?_eq_none (by rw [List.length_singleton]; omega)
+
+private theorem nodup_map_lt_length_le {α : Type} (f : α → ℕ) (N : ℕ) (xs : List α)
+    (hLt : ∀ x ∈ xs, f x < N) (hNodup : (xs.map f).Nodup) : xs.length ≤ N := by
+  have hSub : (xs.map f).toFinset ⊆ Finset.range N := by
+    intro y hy
+    rw [List.mem_toFinset, List.mem_map] at hy
+    rcases hy with ⟨x, hx, rfl⟩
+    exact Finset.mem_range.mpr (hLt x hx)
+  calc xs.length = (xs.map f).length := (List.length_map f).symm
+    _ = (xs.map f).toFinset.card := (List.toFinset_card_of_nodup hNodup).symm
+    _ ≤ (Finset.range N).card := Finset.card_le_card hSub
+    _ = N := Finset.card_range N
+
 private def cliClause2BadKemAt (S : SignalPqxdh.Setup) {ℓ : ℕ} (P : SignalPqxdh.Primitives)
-    (bIdx sIdx : ℕ) (st : SignalPqxdh.KeyIndState S) (ds : ModelDriverState S ℓ) : Bool :=
-  match st.spkBundles.find? (fun e => SignalPqxdh.Security.spkSlotFlatIdx S e.1 == bIdx),
-        ds.initTapes.find? (fun e => SignalPqxdh.Security.sessSlotFlatIdx S e.1 == sIdx) with
+    (bOrd sOrd : ℕ) (st : SignalPqxdh.KeyIndState S) (ds : ModelDriverState S ℓ) : Bool :=
+  match st.spkBundles.reverse[bOrd]?, ds.initTapes.reverse[sOrd]? with
   | some (_, bEntry), some (_, _, bnd, t_init) => cliClause2BadKemPair P bnd t_init bEntry
   | _, _ => false
 
 private noncomputable def cliKemCorrPotential (S : SignalPqxdh.Setup) {ℓ : ℕ}
-    (P : SignalPqxdh.Primitives) (bIdx sIdx : ℕ)
+    (P : SignalPqxdh.Primitives) (bOrd sOrd : ℕ)
     (st : SignalPqxdh.KeyIndState S) (ds : ModelDriverState S ℓ) : ℝ≥0∞ :=
-  match st.spkBundles.find? (fun e => SignalPqxdh.Security.spkSlotFlatIdx S e.1 == bIdx),
-        ds.initTapes.find? (fun e => SignalPqxdh.Security.sessSlotFlatIdx S e.1 == sIdx) with
+  match st.spkBundles.reverse[bOrd]?, ds.initTapes.reverse[sOrd]? with
   | none, none =>
       𝒟[do
         let seed ← SignalPqxdh.sampleRandom64
@@ -962,37 +994,37 @@ private noncomputable def cliKemCorrPotential (S : SignalPqxdh.Setup) {ℓ : ℕ
       𝒟[(pure (cliClause2BadKemPair P bnd t_init bEntry) : ProbComp Bool)] {true}
 
 private theorem evalDist_cliClause2BadKemAt_le_potential (S : SignalPqxdh.Setup) {ℓ : ℕ}
-    (P : SignalPqxdh.Primitives) (bIdx sIdx : ℕ)
+    (P : SignalPqxdh.Primitives) (bOrd sOrd : ℕ)
     (st : SignalPqxdh.KeyIndState S) (ds : ModelDriverState S ℓ) :
-    𝒟[(pure (cliClause2BadKemAt S P bIdx sIdx st ds) : ProbComp Bool)] {true} ≤
-      cliKemCorrPotential S P bIdx sIdx st ds := by
+    𝒟[(pure (cliClause2BadKemAt S P bOrd sOrd st ds) : ProbComp Bool)] {true} ≤
+      cliKemCorrPotential S P bOrd sOrd st ds := by
   unfold cliClause2BadKemAt cliKemCorrPotential
-  cases st.spkBundles.find? (fun e => SignalPqxdh.Security.spkSlotFlatIdx S e.1 == bIdx) with
+  cases st.spkBundles.reverse[bOrd]? with
   | none => simp
   | some p =>
     rcases p with ⟨_, bEntry⟩
-    cases ds.initTapes.find? (fun e => SignalPqxdh.Security.sessSlotFlatIdx S e.1 == sIdx) with
+    cases ds.initTapes.reverse[sOrd]? with
     | none => simp
     | some t =>
       rcases t with ⟨_, _, bnd, t_init⟩
       exact le_rfl
 
 private theorem PreservesKemState.cliKemCorrPotential_eq {S : SignalPqxdh.Setup} {ℓ : ℕ}
-    (P : SignalPqxdh.Primitives) (bIdx sIdx : ℕ)
+    (P : SignalPqxdh.Primitives) (bOrd sOrd : ℕ)
     {st st' : SignalPqxdh.KeyIndState S} {ds ds' : ModelDriverState S ℓ}
     (hP : PreservesKemState st st' ds ds') :
-    cliKemCorrPotential S P bIdx sIdx st' ds' = cliKemCorrPotential S P bIdx sIdx st ds := by
+    cliKemCorrPotential S P bOrd sOrd st' ds' = cliKemCorrPotential S P bOrd sOrd st ds := by
   unfold cliKemCorrPotential
   rw [hP.1]
   rcases hP.2.1 with hEq | ⟨key, hMap⟩
   · rw [hEq]
-  · rw [hMap, SignalPqxdh.Security.find?_spkSlotFlatIdx_map_revealed]
-    cases st.spkBundles.find? (fun e => SignalPqxdh.Security.spkSlotFlatIdx S e.1 == bIdx) with
+  · rw [hMap, ← List.map_reverse, List.getElem?_map]
+    cases st.spkBundles.reverse[bOrd]? with
     | none => rfl
     | some p =>
       rcases p with ⟨idx, bEntry⟩
       dsimp only [Option.map]
-      cases ds.initTapes.find? (fun e => SignalPqxdh.Security.sessSlotFlatIdx S e.1 == sIdx) with
+      cases ds.initTapes.reverse[sOrd]? with
       | none => split_ifs <;> rfl
       | some t =>
         rcases t with ⟨sid, u, bnd, t_init⟩
@@ -1001,27 +1033,26 @@ private theorem PreservesKemState.cliKemCorrPotential_eq {S : SignalPqxdh.Setup}
 private theorem probExpect_cliKemCorrPotential_genSPK_le (S : SignalPqxdh.Setup) {ℓ : ℕ}
     (P : SignalPqxdh.Primitives) (u : Fin S.N_id) (j : Fin S.N_recv)
     (st : SignalPqxdh.KeyIndState S) (ds : ModelDriverState S ℓ)
-    (hV : SignalPqxdh.Security.ValidSpkBundlesKem S st.spkBundles)
-    (hFresh : st.spkBundles.any (fun (k, _) => k == (u.val, j.val)) = false)
+    (_hV : SignalPqxdh.Security.ValidSpkBundlesKem S st.spkBundles)
+    (_hFresh : st.spkBundles.any (fun (k, _) => k == (u.val, j.val)) = false)
     (mkEntry : SignalPqxdh.Bytes × SignalPqxdh.Bytes → SignalPqxdh.Bytes →
       SignalPqxdh.SpkBundleEntry)
     (hpk : ∀ pair rPq, (mkEntry pair rPq).pqspkPk = pair.1)
     (hsk : ∀ pair rPq, (mkEntry pair rPq).pqspkSk = pair.2)
-    (bIdx sIdx : ℕ) :
+    (bOrd sOrd : ℕ) :
     SignalPqxdh.Security.probExpect (SignalPqxdh.sampleKemKeyGen P)
       (fun pair => SignalPqxdh.Security.probExpect SignalPqxdh.sampleRandom64
-        (fun rPq => cliKemCorrPotential S P bIdx sIdx
+        (fun rPq => cliKemCorrPotential S P bOrd sOrd
           { st with spkBundles := ((u.val, j.val), mkEntry pair rPq) :: st.spkBundles } ds)) ≤
-      cliKemCorrPotential S P bIdx sIdx st ds := by
-  have hnone := SignalPqxdh.Security.find?_spkSlotFlatIdx_none_of_fresh S u j st.spkBundles hV hFresh
+      cliKemCorrPotential S P bOrd sOrd st ds := by
   unfold cliKemCorrPotential cliClause2BadKemPair
-  simp only [List.find?_cons]
-  by_cases hb : (SignalPqxdh.Security.spkSlotFlatIdx S (u.val, j.val) == bIdx) = true
-  · have heq : SignalPqxdh.Security.spkSlotFlatIdx S (u.val, j.val) = bIdx := beq_iff_eq.mp hb
-    have hnone' : st.spkBundles.find? (fun e => SignalPqxdh.Security.spkSlotFlatIdx S e.1 == bIdx) =
-        none := by rwa [← heq]
-    simp only [hb, hnone']
-    cases ds.initTapes.find? (fun e => SignalPqxdh.Security.sessSlotFlatIdx S e.1 == sIdx) with
+  simp only [reverse_getElem?_cons]
+  split_ifs with hlt heq
+  · simp [SignalPqxdh.Security.probExpect_const]
+  · have hnone' : st.spkBundles.reverse[bOrd]? = none :=
+      List.getElem?_eq_none (by simp [heq])
+    rw [hnone']
+    cases ds.initTapes.reverse[sOrd]? with
     | none =>
       dsimp only
       simp only [hpk, hsk, SignalPqxdh.Security.probExpect_const]
@@ -1041,8 +1072,10 @@ private theorem probExpect_cliKemCorrPotential_genSPK_le (S : SignalPqxdh.Setup)
       by_cases hpq : bnd.pqspkB = (P.kemKeyGen seed).1
       · simp [SignalPqxdh.kemHonestExchangeFails, hpq]; exact le_rfl
       · simp [hpq]
-  · simp only [Bool.not_eq_true] at hb
-    simp [hb, SignalPqxdh.Security.probExpect_const]
+  · have hnone' : st.spkBundles.reverse[bOrd]? = none :=
+      List.getElem?_eq_none (by simp; omega)
+    rw [hnone']
+    simp [SignalPqxdh.Security.probExpect_const]
 
 private theorem find?_sessSlotFlatIdx_none_of_fresh (S : SignalPqxdh.Setup) {ℓ : ℕ}
     (sid : SignalPqxdh.SessionId S)
@@ -1098,23 +1131,22 @@ private theorem probExpect_cliKemCorrPotential_initiate_le (S : SignalPqxdh.Setu
     (sid : SignalPqxdh.SessionId S) (u : Fin S.N_id)
     (bundle : SignalPqxdh.PreKeyBundleInput)
     (st : SignalPqxdh.KeyIndState S) (ds : ModelDriverState S ℓ)
-    (hV : ValidCliBadKemState S st ds)
-    (hSend : SignalPqxdh.Security.IsSendSessionId S sid)
-    (hFresh : st.sessions.any (fun e => e.sid == sid) = false)
-    (bIdx sIdx : ℕ) :
+    (_hV : ValidCliBadKemState S st ds)
+    (_hSend : SignalPqxdh.Security.IsSendSessionId S sid)
+    (_hFresh : st.sessions.any (fun e => e.sid == sid) = false)
+    (bOrd sOrd : ℕ) :
     SignalPqxdh.Security.probExpect ($ᵗ List.Vector (BitVec 8) 160)
-      (fun t_init => cliKemCorrPotential S P bIdx sIdx st
+      (fun t_init => cliKemCorrPotential S P bOrd sOrd st
         { ds with initTapes := (sid, u, bundle, t_init) :: ds.initTapes }) ≤
-      cliKemCorrPotential S P bIdx sIdx st ds := by
-  have hnone := find?_sessSlotFlatIdx_none_of_fresh S sid st ds hV hSend hFresh
+      cliKemCorrPotential S P bOrd sOrd st ds := by
   unfold cliKemCorrPotential cliClause2BadKemPair
-  simp only [List.find?_cons]
-  by_cases hs : (SignalPqxdh.Security.sessSlotFlatIdx S sid == sIdx) = true
-  · have heq : SignalPqxdh.Security.sessSlotFlatIdx S sid = sIdx := beq_iff_eq.mp hs
-    have hnone' : ds.initTapes.find? (fun e => SignalPqxdh.Security.sessSlotFlatIdx S e.1 == sIdx) =
-        none := by rwa [← heq]
-    simp only [hs, hnone']
-    cases st.spkBundles.find? (fun e => SignalPqxdh.Security.spkSlotFlatIdx S e.1 == bIdx) with
+  simp only [reverse_getElem?_cons]
+  split_ifs with hlt heq
+  · simp [SignalPqxdh.Security.probExpect_const]
+  · have hnone' : ds.initTapes.reverse[sOrd]? = none :=
+      List.getElem?_eq_none (by simp [heq])
+    rw [hnone']
+    cases st.spkBundles.reverse[bOrd]? with
     | none =>
       dsimp only
       rw [probExpect_tapeKemCoins_eq_sampleCoins32
@@ -1142,8 +1174,10 @@ private theorem probExpect_cliKemCorrPotential_initiate_le (S : SignalPqxdh.Setu
                 | some (ss, ct) => decide (P.kemDecaps bEntry.pqspkSk ct ≠ some ss)) :
                   ProbComp Bool)),
             SignalPqxdh.Security.evalDist_bind_true_eq_probExpect]
-  · simp only [Bool.not_eq_true] at hs
-    simp [hs, SignalPqxdh.Security.probExpect_const]
+  · have hnone' : ds.initTapes.reverse[sOrd]? = none :=
+      List.getElem?_eq_none (by simp; omega)
+    rw [hnone']
+    simp [SignalPqxdh.Security.probExpect_const]
 
 private theorem bhDrvMirror_wrapper_valid_and_potential_le (S : SignalPqxdh.Setup) {ℓ : ℕ}
     (P : SignalPqxdh.Primitives) (bIdx sIdx : ℕ)
@@ -1459,44 +1493,240 @@ private theorem find?_map_nodup_eq_some {α : Type} (f : α → ℕ) :
       simp only [List.find?, hne]
       exact find?_map_nodup_eq_some f xs hnodup.2 e hxs
 
-private theorem cliClause2BadKemBool_imp_any_double_range (S : SignalPqxdh.Setup) {ℓ : ℕ}
-    (P : SignalPqxdh.Primitives)
+private theorem cliClause2BadKemBool_imp_any_double_range_of_lengths (S : SignalPqxdh.Setup) {ℓ : ℕ}
+    (P : SignalPqxdh.Primitives) (nSpk nSend : ℕ)
     (st : SignalPqxdh.KeyIndState S) (ds : ModelDriverState S ℓ)
-    (hV : ValidCliBadKemState S st ds)
+    (hSpk : st.spkBundles.length ≤ nSpk) (hSend : ds.initTapes.length ≤ nSend)
     (hBad : cliClause2BadKemBool S P st ds = true) :
-    ((List.range S.N_spk_tot).any (fun bIdx =>
-      (List.range S.N_send_tot).any (fun sIdx =>
-        cliClause2BadKemAt S P bIdx sIdx st ds))) = true := by
+    ((List.range nSpk).any (fun bOrd =>
+      (List.range nSend).any (fun sOrd =>
+        cliClause2BadKemAt S P bOrd sOrd st ds))) = true := by
   unfold cliClause2BadKemBool at hBad
   simp only [List.any_eq_true] at hBad
   rcases hBad with ⟨⟨sid, u, bnd, t_init⟩, ht, ⟨idx, bEntry⟩, hb, hpair⟩
-  have hb_lt : SignalPqxdh.Security.spkSlotFlatIdx S idx < S.N_spk_tot :=
-    SignalPqxdh.Security.spkSlotFlatIdx_lt S
-      (hV.1.1 (idx, bEntry) hb).1 (hV.1.1 (idx, bEntry) hb).2
-  have hs_lt : SignalPqxdh.Security.sessSlotFlatIdx S sid < S.N_send_tot :=
-    SignalPqxdh.Security.sessSlotFlatIdx_lt S sid (hV.2.1 (sid, u, bnd, t_init) ht).1
-  have hfb := SignalPqxdh.Security.find?_spkSlotFlatIdx_eq_some S st.spkBundles hV.1.2
-    (idx, bEntry) hb
-  have hfs := find?_map_nodup_eq_some (fun e => SignalPqxdh.Security.sessSlotFlatIdx S e.1)
-    ds.initTapes hV.2.2 (sid, u, bnd, t_init) ht
+  have hbRev : (idx, bEntry) ∈ st.spkBundles.reverse := List.mem_reverse.mpr hb
+  have htRev : (sid, u, bnd, t_init) ∈ ds.initTapes.reverse := List.mem_reverse.mpr ht
+  rcases List.mem_iff_getElem.mp hbRev with ⟨bOrd, hbOrd, hbGet⟩
+  rcases List.mem_iff_getElem.mp htRev with ⟨sOrd, hsOrd, htGet⟩
+  have hbLt : bOrd < nSpk := Nat.lt_of_lt_of_le (by simpa using hbOrd) hSpk
+  have hsLt : sOrd < nSend := Nat.lt_of_lt_of_le (by simpa using hsOrd) hSend
   simp only [List.any_eq_true, List.mem_range]
-  refine ⟨SignalPqxdh.Security.spkSlotFlatIdx S idx, hb_lt,
-          SignalPqxdh.Security.sessSlotFlatIdx S sid, hs_lt, ?_⟩
+  refine ⟨bOrd, hbLt, sOrd, hsLt, ?_⟩
   unfold cliClause2BadKemAt
-  rw [hfb, hfs]
+  rw [List.getElem?_eq_getElem hbOrd, hbGet, List.getElem?_eq_getElem hsOrd, htGet]
   exact hpair
 
-/-- Bounds the bad-KEM probability of `cliRunBadKemExp` by `N_spk_tot * N_send_tot * δ_kem`. -/
-theorem cliBadKemProb_le_bound (S : SignalPqxdh.Setup) (ℓ qep : ℕ) {Pt : Type}
+private theorem validCliBadKemState_lengths_le {S : SignalPqxdh.Setup} {ℓ : ℕ}
+    {st : SignalPqxdh.KeyIndState S} {ds : ModelDriverState S ℓ}
+    (hV : ValidCliBadKemState S st ds) :
+    st.spkBundles.length ≤ S.N_spk_tot ∧ ds.initTapes.length ≤ S.N_send_tot := by
+  refine ⟨?_, ?_⟩
+  · exact nodup_map_lt_length_le (fun e => SignalPqxdh.Security.spkSlotFlatIdx S e.1) S.N_spk_tot
+      st.spkBundles
+      (fun e he => SignalPqxdh.Security.spkSlotFlatIdx_lt S (hV.1.1 e he).1 (hV.1.1 e he).2)
+      hV.1.2
+  · exact nodup_map_lt_length_le (fun e => SignalPqxdh.Security.sessSlotFlatIdx S e.1) S.N_send_tot
+      ds.initTapes
+      (fun e he => SignalPqxdh.Security.sessSlotFlatIdx_lt S e.1 (hV.2.1 e he).1)
+      hV.2.2
+
+private theorem bhRunInitiate_lengths_step (S : SignalPqxdh.Setup) {ℓ : ℕ}
+    (P : SignalPqxdh.Primitives)
+    (sid : SignalPqxdh.SessionId S) (u : Fin S.N_id) (bnd : SignalPqxdh.PreKeyBundleInput)
+    (useRo : Bool) (st : SignalPqxdh.KeyIndState S) (ds : ModelDriverState S ℓ) :
+    ∀ z ∈ support (((bhRunInitiate S P sid u bnd useRo :
+        BHDrvM S ℓ SignalPqxdh.KeyIndResponse).run ds).run st),
+      z.2.spkBundles.length ≤ st.spkBundles.length + 1 ∧
+      z.1.2.initTapes.length ≤ ds.initTapes.length + 1 := by
+  intro hz_val hz
+  unfold bhRunInitiate at hz
+  simp only [StateT.run_bind, stateT_run_lift_cli, StateT.run_get, pure_bind, bind_assoc] at hz
+  cases hF : st.sessions.any (fun e => e.sid == sid)
+  · rw [hF] at hz; simp only [Bool.false_eq_true, ↓reduceIte] at hz
+    cases hP : st.principals.find? (fun (idx, _) => idx == u.val) with
+    | none =>
+      rw [hP] at hz; simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
+      subst hz; exact ⟨Nat.le_succ _, Nat.le_succ _⟩
+    | some uPair =>
+      rw [hP] at hz; dsimp only at hz
+      split_ifs at hz
+      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
+        subst hz; exact ⟨Nat.le_succ _, Nat.le_succ _⟩
+      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
+        subst hz; exact ⟨Nat.le_succ _, Nat.le_succ _⟩
+      · simp only [StateT.run_bind, stateT_run_lift_cli, stateT_run_monadLift_cli,
+          StateT.run_pure, pure_bind, bind_assoc, MonadAttach.mem_support_bind,
+          support_pure, Set.mem_singleton_iff] at hz
+        rcases hz with ⟨_, _, rfl⟩; exact ⟨Nat.le_succ _, Nat.le_succ _⟩
+      · simp only [StateT.run_bind, stateT_run_lift_cli, stateT_run_monadLift_cli,
+          pure_bind, bind_assoc, MonadAttach.mem_support_bind] at hz
+        rcases hz with ⟨t_init, _, hz⟩
+        rcases hEnc : P.kemEncaps bnd.pqspkB (tapeKemCoins t_init) with _ | ⟨ss, kemCt⟩
+        · rw [hEnc] at hz; simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
+          subst hz; exact ⟨Nat.le_succ _, Nat.le_succ _⟩
+        · rw [hEnc] at hz; dsimp only at hz
+          simp only [StateT.run_bind, stateT_run_lift_cli, stateT_run_monadLift_cli,
+            pure_bind, bind_assoc, MonadAttach.mem_support_bind] at hz
+          rcases hz with ⟨⟨drKeyReal, roCache'⟩, _, hz⟩
+          rcases hKPR : SignalPqxdh.keyIndPartnerRandKey? P st.respSessions _ with _ | dk
+          · rw [hKPR] at hz; dsimp only at hz
+            simp only [StateT.run_bind, stateT_run_lift_cli, stateT_run_monadLift_cli,
+              StateT.run_set, StateT.run_modify, pure_bind, bind_assoc,
+              MonadAttach.mem_support_bind] at hz
+            rcases hz with ⟨_, _, hz⟩
+            rcases hFHP : SignalPqxdh.findHonestPrincipal P st.principals bnd.ikB with _ | _ <;>
+              rw [hFHP] at hz <;>
+              simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz <;>
+              subst hz <;> exact ⟨Nat.le_succ _, le_rfl⟩
+          · rw [hKPR] at hz; dsimp only at hz
+            rcases hFHP : SignalPqxdh.findHonestPrincipal P st.principals bnd.ikB with _ | _ <;>
+              rw [hFHP] at hz <;>
+              simp only [StateT.run_bind, stateT_run_lift_cli, StateT.run_set, StateT.run_modify,
+                StateT.run_pure, pure_bind, bind_assoc, support_pure, Set.mem_singleton_iff] at hz <;>
+              subst hz <;> exact ⟨Nat.le_succ _, le_rfl⟩
+  · rw [hF] at hz; simp only [↓reduceIte, StateT.run_pure, support_pure,
+      Set.mem_singleton_iff] at hz
+    subst hz; exact ⟨Nat.le_succ _, Nat.le_succ _⟩
+
+private def isCliOnlineKiQuery {S : SignalPqxdh.Setup} {ℓ : ℕ}
+    (q : (cliGameSpec S ℓ (BitVec 512)).Domain) : Bool :=
+  (q matches .inl (.inl (.inr _))) && !(q matches .inl (.inl (.inr (.roQuery _))))
+
+private theorem cliDrvImpl_lengths_step (S : SignalPqxdh.Setup) (ℓ : ℕ) {Pt : Type}
+    (P : SignalPqxdh.Primitives) (run : CliRun) (W : PEParams)
+    (qep : ℕ) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+    (mode : BHDrvMode S) (q : (cliGameSpec S ℓ (BitVec 512)).Domain)
+    (st : SignalPqxdh.KeyIndState S) (ds : ModelDriverState S ℓ) :
+    let d := if isCliOnlineKiQuery q then 1 else 0
+    ∀ y ∈ support (((cliDrvImpl S ℓ P run W qep decT encT bhNoExtWithSpqr mode q).run ds).run st),
+      y.2.spkBundles.length ≤ st.spkBundles.length + d ∧
+      y.1.2.initTapes.length ≤ ds.initTapes.length + d := by
+  intro d y hy
+  have hPresLen : ∀ {st' : SignalPqxdh.KeyIndState S} {ds' : ModelDriverState S ℓ},
+      PreservesKemState st st' ds ds' →
+      st'.spkBundles.length ≤ st.spkBundles.length + d ∧
+      ds'.initTapes.length ≤ ds.initTapes.length + d := by
+    intro st' ds' hP
+    refine ⟨?_, by rw [hP.1]; omega⟩
+    rcases hP.2.1 with hEq | ⟨_, hMap⟩
+    · rw [hEq]; omega
+    · rw [hMap, List.length_map]; omega
+  rcases q with ((uq | kq) | ctlq) | iq
+  · rw [cliDrvImpl_inl_inl_inl] at hy
+    simp only [support_map, Set.mem_image] at hy
+    rcases hy with ⟨_, _, rfl⟩
+    exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _⟩
+  · rw [cliDrvImpl_inl_inl_inr] at hy
+    rcases bhDrvKeyInd_preservesKemState_or_gen_or_init S ℓ P false kq st ds with
+      hPres | ⟨u, j, rfl⟩ | ⟨u, i, bnd, rfl⟩ | ⟨u, i, bnd, rfl⟩
+    · exact hPresLen (hPres y hy)
+    · have hd1 : d = 1 := rfl
+      unfold bhDrvKeyInd at hy; dsimp only at hy
+      simp only [StateT.run_bind, stateT_run_lift_cli, StateT.run_modify, StateT.run_pure,
+        pure_bind, bind_assoc, MonadAttach.mem_support_bind, support_pure,
+        Set.mem_singleton_iff] at hy
+      rcases hy with ⟨⟨r, st'⟩, hmem, rfl⟩
+      unfold SignalPqxdh.pqxdhKeyIndImpl at hmem; dsimp only at hmem
+      simp only [StateT.run_bind, StateT.run_get, pure_bind] at hmem
+      split_ifs at hmem
+      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
+        rcases hmem with ⟨rfl, rfl⟩; simp [bhDrvMirror, hd1]
+      · rcases hFindU : st.principals.find? (fun (idx, _) => idx == u.val) with _ | ⟨_, uEntry⟩
+        · rw [hFindU] at hmem
+          simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
+          rcases hmem with ⟨rfl, rfl⟩; simp [bhDrvMirror, hd1]
+        · rw [hFindU] at hmem; dsimp only at hmem
+          simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
+            StateT.run_pure, bind_assoc, pure_bind, MonadAttach.mem_support_bind,
+            support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hmem
+          rcases hmem with ⟨_, _, _, _, _, _, _, _, rfl, rfl⟩
+          simp [bhDrvMirror, hd1]
+    · have hd1 : d = 1 := rfl
+      unfold bhDrvKeyInd at hy; dsimp only at hy
+      simp only [StateT.run_bind, StateT.run_get, pure_bind] at hy
+      split_ifs at hy
+      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hy
+        subst hy; simp [hd1]
+      · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
+          MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
+        rcases hy with ⟨z, hz, rfl⟩
+        have hlen := bhRunInitiate_lengths_step S P (.sendOPK u i) u bnd false st ds z hz
+        simpa [bhDrvMirror, hd1] using hlen
+    · have hd1 : d = 1 := rfl
+      unfold bhDrvKeyInd at hy; dsimp only at hy
+      simp only [StateT.run_bind, StateT.run_get, pure_bind] at hy
+      split_ifs at hy
+      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hy
+        subst hy; simp [hd1]
+      · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind,
+          MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hy
+        rcases hy with ⟨z, hz, rfl⟩
+        have hlen := bhRunInitiate_lengths_step S P (.sendNoOPK u i) u bnd false st ds z hz
+        simpa [bhDrvMirror, hd1] using hlen
+  · cases ctlq with
+    | startDR sid =>
+      rw [cliDrvImpl_inl_inr] at hy
+      exact hPresLen (cliDrvStart_preservesKemState S ℓ P run W mode sid st ds y hy)
+  · rw [cliDrvImpl_inr] at hy
+    exact hPresLen (cliDrvSM_preservesKemState S ℓ run W qep decT encT iq st ds y hy)
+
+private theorem simulateQ_cliDrvImpl_lengths_le (S : SignalPqxdh.Setup) (ℓ : ℕ) {Pt α : Type}
+    (P : SignalPqxdh.Primitives) (run : CliRun) (W : PEParams)
+    (qep : ℕ) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+    (mode : BHDrvMode S) (oa : OracleComp (cliGameSpec S ℓ (BitVec 512)) α)
+    (q_on : ℕ)
+    (hQb : OracleComp.IsQueryBoundP oa (fun q => isCliOnlineKiQuery q = true) q_on)
+    (st : SignalPqxdh.KeyIndState S) (ds : ModelDriverState S ℓ) :
+    ∀ y ∈ support (((simulateQ (cliDrvImpl S ℓ P run W qep decT encT bhNoExtWithSpqr
+      mode) oa).run ds).run st),
+      y.2.spkBundles.length ≤ st.spkBundles.length + q_on ∧
+      y.1.2.initTapes.length ≤ ds.initTapes.length + q_on := by
+  let impl := cliDrvImpl S ℓ P run W qep decT encT bhNoExtWithSpqr mode
+  induction oa using OracleComp.inductionOn generalizing st ds q_on with
+  | pure a =>
+    intro y hy
+    simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hy
+    subst hy; exact ⟨Nat.le_add_right _ _, Nat.le_add_right _ _⟩
+  | query_bind q oa ih =>
+    intro y hy
+    rw [simulateQ_query_bind_run_cli, MonadAttach.mem_support_bind] at hy
+    rcases hy with ⟨z, hz, hy⟩
+    have hStep := cliDrvImpl_lengths_step S ℓ P run W qep decT encT mode q st ds z hz
+    rw [OracleComp.isQueryBoundP_query_bind_iff] at hQb
+    cases hOn : isCliOnlineKiQuery q with
+    | true =>
+      have hPos : 0 < q_on := hQb.1.resolve_left (by simp [hOn])
+      have hCont : (oa z.1.1).IsQueryBoundP (fun q => isCliOnlineKiQuery q = true) (q_on - 1) := by
+        simpa [hOn] using hQb.2 z.1.1
+      have hStep' : z.2.spkBundles.length ≤ st.spkBundles.length + 1 ∧
+          z.1.2.initTapes.length ≤ ds.initTapes.length + 1 := by
+        simpa [hOn] using hStep
+      rcases ih z.1.1 (q_on - 1) hCont z.2 z.1.2 y hy with ⟨hB, hT⟩
+      exact ⟨by omega, by omega⟩
+    | false =>
+      have hCont : (oa z.1.1).IsQueryBoundP (fun q => isCliOnlineKiQuery q = true) q_on := by
+        simpa [hOn] using hQb.2 z.1.1
+      have hStep' : z.2.spkBundles.length ≤ st.spkBundles.length ∧
+          z.1.2.initTapes.length ≤ ds.initTapes.length := by
+        simpa [hOn] using hStep
+      rcases ih z.1.1 q_on hCont z.2 z.1.2 y hy with ⟨hB, hT⟩
+      exact ⟨by omega, by omega⟩
+
+private theorem cliBadKemProb_le_bound_of_caps (S : SignalPqxdh.Setup) (ℓ qep : ℕ) {Pt : Type}
     (P : SignalPqxdh.Primitives)
     (enc : SignalPqxdh.Bytes → SignalPqxdh.Bytes → SignalPqxdh.Bytes × SignalPqxdh.Bytes)
     (hEnc : ∀ pk, (∀ r, P.kemEncaps pk r = none) ∨ (∀ r, P.kemEncaps pk r = some (enc pk r)))
     (run : CliRun) (W : PEParams)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
     (δ_kem : ℝ) (hKem : SignalPqxdh.KemDeltaCorrectReal P δ_kem)
-    (A : CliGameAdversary S ℓ (BitVec 512)) :
+    (A : CliGameAdversary S ℓ (BitVec 512)) (nSpk nSend : ℕ)
+    (hCaps : ∀ (bBit : Bool)
+        (y : (Bool × ModelDriverState S ℓ) × SignalPqxdh.KeyIndState S),
+      y ∈ support (((simulateQ (cliDrvImpl S ℓ P run W qep decT encT bhNoExtWithSpqr
+        (fun _ _ _ _ _ => some bBit)) A.run).run {}).run (SignalPqxdh.KeyIndState.empty S true)) →
+      y.2.spkBundles.length ≤ nSpk ∧ y.1.2.initTapes.length ≤ nSend) :
     (𝒟[cliRunBadKemExp S P run W ℓ qep decT encT A] {true}).toReal ≤
-      (S.N_spk_tot : ℝ) * (S.N_send_tot : ℝ) * δ_kem := by
+      (nSpk : ℝ) * (nSend : ℝ) * δ_kem := by
   let runSim : ProbComp (Bool × (Bool × ModelDriverState S ℓ) × SignalPqxdh.KeyIndState S) := do
     let bBit ← $ᵗ Bool
     let y ←
@@ -1509,23 +1739,24 @@ theorem cliBadKemProb_le_bound (S : SignalPqxdh.Setup) (ℓ qep : ℕ) {Pt : Typ
     unfold cliRunBadKemExp runSim
     simp only [bind_assoc, pure_bind]
   rw [hExpEq]
-  have hSim := fun bIdx sIdx (bBit : Bool) =>
+  have hSim := fun bOrd sOrd (bBit : Bool) =>
     simulateQ_cliDrvImpl_valid_and_potential_le S ℓ P enc hEnc run W qep decT encT
-      (fun _ _ _ _ _ => some bBit) bIdx sIdx A.run (SignalPqxdh.KeyIndState.empty S true) {}
+      (fun _ _ _ _ _ => some bBit) bOrd sOrd A.run (SignalPqxdh.KeyIndState.empty S true) {}
       (validCliBadKemState_empty S ℓ true)
-  have hV_runSim : ∀ x ∈ support runSim, ValidCliBadKemState S x.2.2 x.2.1.2 := by
+  have hCaps_runSim : ∀ x ∈ support runSim,
+      x.2.2.spkBundles.length ≤ nSpk ∧ x.2.1.2.initTapes.length ≤ nSend := by
     intro x hx
     simp only [runSim, runCliDriver, MonadAttach.mem_support_bind,
       support_pure, Set.mem_singleton_iff] at hx
     rcases hx with ⟨bBit, _, y, hy, rfl⟩
-    exact (hSim 0 0 bBit).1 y hy
-  have hPair_le : ∀ bIdx sIdx : ℕ,
-      (𝒟[runSim >>= fun (_, y) => pure (cliClause2BadKemAt S P bIdx sIdx y.2 y.1.2)] {true}).toReal ≤
+    exact hCaps bBit y hy
+  have hPair_le : ∀ bOrd sOrd : ℕ,
+      (𝒟[runSim >>= fun (_, y) => pure (cliClause2BadKemAt S P bOrd sOrd y.2 y.1.2)] {true}).toReal ≤
         δ_kem := by
-    intro bIdx sIdx
+    intro bOrd sOrd
     have h_enn :
-        𝒟[runSim >>= fun (_, y) => pure (cliClause2BadKemAt S P bIdx sIdx y.2 y.1.2)] {true} ≤
-          cliKemCorrPotential S P bIdx sIdx (SignalPqxdh.KeyIndState.empty S true)
+        𝒟[runSim >>= fun (_, y) => pure (cliClause2BadKemAt S P bOrd sOrd y.2 y.1.2)] {true} ≤
+          cliKemCorrPotential S P bOrd sOrd (SignalPqxdh.KeyIndState.empty S true)
             ({} : ModelDriverState S ℓ) := by
       rw [SignalPqxdh.Security.evalDist_bind_true_eq_probExpect]
       simp only [runSim, runCliDriver, SignalPqxdh.Security.probExpect_bind,
@@ -1535,18 +1766,18 @@ theorem cliBadKemProb_le_bound (S : SignalPqxdh.Setup) (ℓ qep : ℕ) {Pt : Typ
             (((simulateQ (cliDrvImpl S ℓ P run W qep decT encT bhNoExtWithSpqr
               (fun _ _ _ _ _ => some bBit)) A.run).run {}).run
                 (SignalPqxdh.KeyIndState.empty S true))
-            (fun y => 𝒟[(pure (cliClause2BadKemAt S P bIdx sIdx y.2 y.1.2) : ProbComp Bool)] {true})
+            (fun y => 𝒟[(pure (cliClause2BadKemAt S P bOrd sOrd y.2 y.1.2) : ProbComp Bool)] {true})
           ≤ SignalPqxdh.Security.probExpect
               (((simulateQ (cliDrvImpl S ℓ P run W qep decT encT bhNoExtWithSpqr
                 (fun _ _ _ _ _ => some bBit)) A.run).run {}).run
                   (SignalPqxdh.KeyIndState.empty S true))
-              (fun y => cliKemCorrPotential S P bIdx sIdx y.2 y.1.2) :=
+              (fun y => cliKemCorrPotential S P bOrd sOrd y.2 y.1.2) :=
             SignalPqxdh.Security.probExpect_mono_of_support _ _ _
-              (fun y _ => evalDist_cliClause2BadKemAt_le_potential S P bIdx sIdx y.2 y.1.2)
-        _ ≤ cliKemCorrPotential S P bIdx sIdx (SignalPqxdh.KeyIndState.empty S true) {} :=
-            (hSim bIdx sIdx bBit).2
+              (fun y _ => evalDist_cliClause2BadKemAt_le_potential S P bOrd sOrd y.2 y.1.2)
+        _ ≤ cliKemCorrPotential S P bOrd sOrd (SignalPqxdh.KeyIndState.empty S true) {} :=
+            (hSim bOrd sOrd bBit).2
     have hInitEq :
-        cliKemCorrPotential S P bIdx sIdx (SignalPqxdh.KeyIndState.empty S true)
+        cliKemCorrPotential S P bOrd sOrd (SignalPqxdh.KeyIndState.empty S true)
           ({} : ModelDriverState S ℓ) =
         𝒟[do
           let seed ← SignalPqxdh.sampleRandom64
@@ -1558,32 +1789,125 @@ theorem cliBadKemProb_le_bound (S : SignalPqxdh.Setup) (ℓ qep : ℕ) {Pt : Typ
       hKem
   calc (𝒟[runSim >>= fun (_, y) => pure (cliClause2BadKemBool S P y.2 y.1.2)] {true}).toReal
       ≤ (𝒟[runSim >>= fun (_, y) =>
-          pure ((List.range S.N_spk_tot).any (fun bIdx =>
-            (List.range S.N_send_tot).any (fun sIdx =>
-              cliClause2BadKemAt S P bIdx sIdx y.2 y.1.2)))] {true}).toReal :=
+          pure ((List.range nSpk).any (fun bOrd =>
+            (List.range nSend).any (fun sOrd =>
+              cliClause2BadKemAt S P bOrd sOrd y.2 y.1.2)))] {true}).toReal :=
         SignalPqxdh.Security.toReal_bind_bool_mono_of_support runSim _ _
-          (fun x hx hBad => cliClause2BadKemBool_imp_any_double_range S P x.2.2 x.2.1.2
-            (hV_runSim x hx) hBad)
-    _ ≤ ∑ bIdx ∈ Finset.range S.N_spk_tot,
+          (fun x hx hBad => cliClause2BadKemBool_imp_any_double_range_of_lengths S P nSpk nSend
+            x.2.2 x.2.1.2 (hCaps_runSim x hx).1 (hCaps_runSim x hx).2 hBad)
+    _ ≤ ∑ bOrd ∈ Finset.range nSpk,
           (𝒟[runSim >>= fun (_, y) =>
-            pure ((List.range S.N_send_tot).any (fun sIdx =>
-              cliClause2BadKemAt S P bIdx sIdx y.2 y.1.2))] {true}).toReal :=
-        SignalPqxdh.Security.toReal_any_range_le_sum runSim S.N_spk_tot
-          (fun bIdx x => (List.range S.N_send_tot).any (fun sIdx =>
-            cliClause2BadKemAt S P bIdx sIdx x.2.2 x.2.1.2))
-    _ ≤ ∑ bIdx ∈ Finset.range S.N_spk_tot,
-          ∑ sIdx ∈ Finset.range S.N_send_tot,
+            pure ((List.range nSend).any (fun sOrd =>
+              cliClause2BadKemAt S P bOrd sOrd y.2 y.1.2))] {true}).toReal :=
+        SignalPqxdh.Security.toReal_any_range_le_sum runSim nSpk
+          (fun bOrd x => (List.range nSend).any (fun sOrd =>
+            cliClause2BadKemAt S P bOrd sOrd x.2.2 x.2.1.2))
+    _ ≤ ∑ bOrd ∈ Finset.range nSpk,
+          ∑ sOrd ∈ Finset.range nSend,
             (𝒟[runSim >>= fun (_, y) =>
-              pure (cliClause2BadKemAt S P bIdx sIdx y.2 y.1.2)] {true}).toReal :=
-        Finset.sum_le_sum (fun bIdx _ =>
-          SignalPqxdh.Security.toReal_any_range_le_sum runSim S.N_send_tot
-            (fun sIdx x => cliClause2BadKemAt S P bIdx sIdx x.2.2 x.2.1.2))
-    _ ≤ ∑ _bIdx ∈ Finset.range S.N_spk_tot,
-          ∑ _sIdx ∈ Finset.range S.N_send_tot, δ_kem :=
-        Finset.sum_le_sum (fun bIdx _ => Finset.sum_le_sum (fun sIdx _ => hPair_le bIdx sIdx))
-    _ = (S.N_spk_tot : ℝ) * (S.N_send_tot : ℝ) * δ_kem := by
+              pure (cliClause2BadKemAt S P bOrd sOrd y.2 y.1.2)] {true}).toReal :=
+        Finset.sum_le_sum (fun bOrd _ =>
+          SignalPqxdh.Security.toReal_any_range_le_sum runSim nSend
+            (fun sOrd x => cliClause2BadKemAt S P bOrd sOrd x.2.2 x.2.1.2))
+    _ ≤ ∑ _bOrd ∈ Finset.range nSpk,
+          ∑ _sOrd ∈ Finset.range nSend, δ_kem :=
+        Finset.sum_le_sum (fun bOrd _ => Finset.sum_le_sum (fun sOrd _ => hPair_le bOrd sOrd))
+    _ = (nSpk : ℝ) * (nSend : ℝ) * δ_kem := by
         simp only [Finset.sum_const, Finset.card_range, nsmul_eq_mul]
         ring
+
+/-- Bounds the bad-KEM probability of `cliRunBadKemExp` by `N_spk_tot * N_send_tot * δ_kem`. -/
+theorem cliBadKemProb_le_bound (S : SignalPqxdh.Setup) (ℓ qep : ℕ) {Pt : Type}
+    (P : SignalPqxdh.Primitives)
+    (enc : SignalPqxdh.Bytes → SignalPqxdh.Bytes → SignalPqxdh.Bytes × SignalPqxdh.Bytes)
+    (hEnc : ∀ pk, (∀ r, P.kemEncaps pk r = none) ∨ (∀ r, P.kemEncaps pk r = some (enc pk r)))
+    (run : CliRun) (W : PEParams)
+    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+    (δ_kem : ℝ) (hKem : SignalPqxdh.KemDeltaCorrectReal P δ_kem)
+    (A : CliGameAdversary S ℓ (BitVec 512)) :
+    (𝒟[cliRunBadKemExp S P run W ℓ qep decT encT A] {true}).toReal ≤
+      (S.N_spk_tot : ℝ) * (S.N_send_tot : ℝ) * δ_kem :=
+  cliBadKemProb_le_bound_of_caps S ℓ qep P enc hEnc run W decT encT δ_kem hKem A
+    S.N_spk_tot S.N_send_tot (fun bBit y hy =>
+      validCliBadKemState_lengths_le
+        ((simulateQ_cliDrvImpl_valid_and_potential_le S ℓ P enc hEnc run W qep decT encT
+          (fun _ _ _ _ _ => some bBit) 0 0 A.run (SignalPqxdh.KeyIndState.empty S true) {}
+          (validCliBadKemState_empty S ℓ true)).1 y hy))
+
+/-- Activity-bounded bad-KEM probability of `cliRunBadKemExp`:
+`≤ activeSpkCount S q_on * activeSendCount S q_on * δ_kem`. -/
+theorem cliBadKemProb_le_bound_active (S : SignalPqxdh.Setup) (ℓ qep : ℕ) {Pt : Type}
+    (P : SignalPqxdh.Primitives)
+    (enc : SignalPqxdh.Bytes → SignalPqxdh.Bytes → SignalPqxdh.Bytes × SignalPqxdh.Bytes)
+    (hEnc : ∀ pk, (∀ r, P.kemEncaps pk r = none) ∨ (∀ r, P.kemEncaps pk r = some (enc pk r)))
+    (run : CliRun) (W : PEParams)
+    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+    (δ_kem : ℝ) (hKem : SignalPqxdh.KemDeltaCorrectReal P δ_kem)
+    (q_on : ℕ) (A : CliGameAdversary S ℓ (BitVec 512))
+    (hQb : OracleComp.IsQueryBoundP A.run
+      (fun q => q matches .inl (.inl (.inr _)) && !(q matches .inl (.inl (.inr (.roQuery _))))) q_on) :
+    (𝒟[cliRunBadKemExp S P run W ℓ qep decT encT A] {true}).toReal ≤
+      (SignalPqxdh.activeSpkCount S q_on : ℝ) * (SignalPqxdh.activeSendCount S q_on : ℝ) * δ_kem :=
+  cliBadKemProb_le_bound_of_caps S ℓ qep P enc hEnc run W decT encT δ_kem hKem A
+    (SignalPqxdh.activeSpkCount S q_on) (SignalPqxdh.activeSendCount S q_on) (fun bBit y hy => by
+      have hStat := validCliBadKemState_lengths_le
+        ((simulateQ_cliDrvImpl_valid_and_potential_le S ℓ P enc hEnc run W qep decT encT
+          (fun _ _ _ _ _ => some bBit) 0 0 A.run (SignalPqxdh.KeyIndState.empty S true) {}
+          (validCliBadKemState_empty S ℓ true)).1 y hy)
+      have hOn := simulateQ_cliDrvImpl_lengths_le S ℓ P run W qep decT encT
+        (fun _ _ _ _ _ => some bBit) A.run q_on hQb (SignalPqxdh.KeyIndState.empty S true) {} y hy
+      simp only [SignalPqxdh.KeyIndState.empty, List.length_nil, Nat.zero_add] at hOn
+      exact ⟨Nat.le_min.mpr ⟨hOn.1, hStat.1⟩, Nat.le_min.mpr ⟨hOn.2, hStat.2⟩⟩)
+
+theorem two_mul_cliBadKemProb_le_kemCorrTermActive (S : SignalPqxdh.Setup) (ℓ qep : ℕ) {Pt : Type}
+    (P : SignalPqxdh.Primitives)
+    (enc : SignalPqxdh.Bytes → SignalPqxdh.Bytes → SignalPqxdh.Bytes × SignalPqxdh.Bytes)
+    (hEnc : ∀ pk, (∀ r, P.kemEncaps pk r = none) ∨ (∀ r, P.kemEncaps pk r = some (enc pk r)))
+    (run : CliRun) (W : PEParams)
+    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+    (δ_kem : ℝ≥0∞) (hKem : SignalPqxdh.KemDeltaCorrect P δ_kem)
+    (q_on : ℕ) (A : CliGameAdversary S ℓ (BitVec 512))
+    (hQb : OracleComp.IsQueryBoundP A.run
+      (fun q => q matches .inl (.inl (.inr _)) && !(q matches .inl (.inl (.inr (.roQuery _))))) q_on) :
+    2 * 𝒟[cliRunBadKemExp S P run W ℓ qep decT encT A] {true} ≤
+      2 * SignalPqxdh.Security.kemDecapsFailureTermActive S q_on δ_kem := by
+  set δ' : ℝ≥0∞ := min δ_kem 1
+  have hδ'_ne_top : δ' ≠ ⊤ := ne_top_of_le_ne_top ENNReal.one_ne_top (min_le_right _ _)
+  set p := 𝒟[cliRunBadKemExp S P run W ℓ qep decT encT A] {true}
+  have hp_ne_top : p ≠ ⊤ := measure_ne_top _ _
+  have hReal : p ≤ ENNReal.ofReal (SignalPqxdh.Security.kemDecapsFailureTermActiveReal S q_on δ'.toReal) := by
+    rw [← ENNReal.ofReal_toReal hp_ne_top]
+    apply ENNReal.ofReal_le_ofReal
+    have hBound := cliBadKemProb_le_bound_active S ℓ qep P enc hEnc run W decT encT
+      δ'.toReal hKem.min_one_real q_on A hQb
+    unfold SignalPqxdh.Security.kemDecapsFailureTermActiveReal
+    linarith
+  rw [SignalPqxdh.Security.ofReal_kemDecapsFailureTermActiveReal S q_on hδ'_ne_top] at hReal
+  exact mul_le_mul_of_nonneg_left
+    (hReal.trans (SignalPqxdh.Security.kemDecapsFailureTermActive_mono (min_le_left δ_kem 1)))
+    zero_le
+
+/-- Activity-bounded `2 * 𝒟[cliRunBadKemExp ...] {true}` at `modelPrims X W`. -/
+theorem two_mul_cliBadKemProb_modelPrims_le_kemCorrTermActive
+    (S : SignalPqxdh.Setup) (ℓ qep : ℕ) {Pt : Type}
+    (X : UnreachedPqxdhPrimitives) (run : CliRun) (W : PEParams)
+    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+    (δ_kem : ℝ≥0∞) (hKem : SignalPqxdh.KemDeltaCorrect (modelPrims X W) δ_kem)
+    (q_on : ℕ) (A : CliGameAdversary S ℓ (BitVec 512))
+    (hQb : OracleComp.IsQueryBoundP A.run
+      (fun q => q matches .inl (.inl (.inr _)) && !(q matches .inl (.inl (.inr (.roQuery _))))) q_on) :
+    2 * 𝒟[cliRunBadKemExp S (modelPrims X W) run W ℓ qep decT encT A] {true} ≤
+      2 * SignalPqxdh.Security.kemDecapsFailureTermActive S q_on δ_kem :=
+  two_mul_cliBadKemProb_le_kemCorrTermActive S ℓ qep (modelPrims X W)
+    (fun pk r =>
+      let (ct, ss) := W.Q.encaps (u8Vec SignalPqxdh.kyberPkLen pk) (u8Vec 32 r)
+      (vecU8 ss, vecU8 ct))
+    (fun pk => by
+      dsimp only [modelPrims, blockLevelPrims]
+      by_cases hpk : (pk.length == SignalPqxdh.kyberPkLen) = true
+      · exact Or.inr (fun r => by simp [hpk])
+      · exact Or.inl (fun r => by simp [hpk]))
+    run W decT encT δ_kem hKem q_on A hQb
 
 theorem two_mul_cliBadKemProb_le_kemCorrTerm (S : SignalPqxdh.Setup) (ℓ qep : ℕ) {Pt : Type}
     (P : SignalPqxdh.Primitives)

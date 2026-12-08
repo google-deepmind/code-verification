@@ -71,13 +71,6 @@ attribute [local irreducible] ev
 def ValidCoinLens (cls : Nat → Nat) : Prop :=
   ∀ s < 2, cls s = 0 ∨ cls s = 32 ∨ cls s = 64
 
-/-- All timestamps `ts` whose `dhPk (rnd ts 32)` can appear as a `RecvChain.ratchetKey` in `ssClean`. -/
-def ratchetKeyTimestamps : List Nat := [10, 24, 38, 54]
-
-theorem r_names_of_fit {r : ProtocolSetup}
-    (hfit : rcprCompFitsPinned (rcprI0, rcprHooks0) r) :
-    r.alice = "alice" ∧ r.bob = "bob" := hfit.1.2.2.2.1
-
 theorem append_len {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E) :
     (tr.append e).length = tr.length + 1 := by
   simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
@@ -125,17 +118,6 @@ theorem stepIn_isSome (c : DY.ReachabilityConfig) [inst : DY.ReachabilityConfig.
     ((reachability.step (stepIn c x)).2.run tr).1.isSome = ((c.step x).2.run tr).1.isSome :=
   congrArg (fun s => ((s.2.run tr).1).isSome) (inst.pf_step x).symm
 
-theorem setupTrace_eq_t4 {r : ProtocolSetup} (hfit : rcprCompFitsPinned (rcprI0, rcprHooks0) r) :
-    setupTrace r = t4 := by
-  have ⟨ha, hb⟩ := r_names_of_fit hfit
-  unfold setupTrace; rw [ha, hb, hfit.1.1.2.1]; exact Symbolic.Proofs.Tests.Nonvacuity.keySetupTrace_eq
-
-theorem setupRandoms_len_eq {r : ProtocolSetup} (hfit : rcprCompFitsPinned (rcprI0, rcprHooks0) r) :
-    (setupRandoms r).length = (if r.withOpk then 7 else 6) := by
-  have ⟨ha, hb⟩ := r_names_of_fit hfit
-  exact Symbolic.Swarm.CREF.TR.setupRandoms_length r (by rw [ha, hb]; decide)
-
-/-- Trace after `TripleRatchet.messageEncrypt me stH cl pqH` reading `st` and salt `pq`. -/
 def encTrGen (tr : ExecTrace) (me : Participant) (stH cl : Nat) (st : TRState) (pq : Bytes) :
     ExecTrace :=
   let m := rnd tr.length 32
@@ -284,8 +266,6 @@ theorem isCurrentSnapshot_st_ne {tr : ExecTrace} {me me' : Participant}
 
 abbrev trClean1 : ExecTrace := t5
 
-theorem trClean1_length : trClean1.length = 31 := t5_length
-
 abbrev pt0Clean : Bytes := rnd 31 32
 abbrev coins0Clean (cls : Nat → Nat) : Bytes := rnd 32 (cls 0)
 def key0Clean (cls : Nat → Nat) : Bytes := (spqrSend stA0.spqr (coins0Clean cls)).2.1
@@ -298,8 +278,6 @@ theorem trClean2_length (cls : Nat → Nat) : (trClean2 cls).length = 38 := by
   rw [trClean2, encTrGen_length, t5_length]
 
 abbrev dhsB1Clean : Bytes := rnd 38 32
-abbrev dhsBClean : Bytes := dhsB1Clean
-
 def stB20Clean (cls : Nat → Nat) : TRState :=
   bobSt0 "alice" ikB spkB (dhPk ikA) keys1 (encSig stA0 (coins0Clean cls) (key0Clean cls) pt0Clean)
 def stB20'Clean (cls : Nat → Nat) : TRState :=
@@ -690,30 +668,6 @@ private def stateFaithfulBool (ss : List Step) : Bool :=
           | _, _ => true
         | _, _ => true
 
-private theorem stateFaithful_cleanCallSteps (r : ProtocolSetup) (cls : Nat → Nat) :
-    StepsStateFaithful r (cleanCallSteps cls) := by
-  have hbool : stateFaithfulBool (cleanCallSteps (fun _ => 0)) = true := by decide +kernel
-  have hmap : (cleanCallSteps cls).map Step.stateLoad? =
-      (cleanCallSteps (fun _ => 0)).map Step.stateLoad? := rfl
-  intro i j si sj p k b hij hsi hsj hli _ hlj
-  have hjlt : j < 5 := by
-    rw [← cleanCallSteps_length cls]
-    exact (List.getElem?_eq_some_iff.mp hsj).1
-  have hilt : i < 5 := Nat.lt_trans hij hjlt
-  have hi0 : ((cleanCallSteps (fun _ => 0)).map Step.stateLoad?)[i]? =
-      some (some (p, k, true)) := by
-    rw [← hmap, List.getElem?_map, hsi, Option.map_some, hli]
-  have hj0 : ((cleanCallSteps (fun _ => 0)).map Step.stateLoad?)[j]? =
-      some (some (p, k, b)) := by
-    rw [← hmap, List.getElem?_map, hsj, Option.map_some, hlj]
-  rw [List.getElem?_map] at hi0 hj0
-  obtain ⟨si0, hsi0, hli0⟩ := Option.map_eq_some_iff.mp hi0
-  obtain ⟨sj0, hsj0, hlj0⟩ := Option.map_eq_some_iff.mp hj0
-  have hi := List.all_eq_true.mp hbool i (List.mem_range.mpr hilt)
-  have hj := List.all_eq_true.mp hi j (List.mem_range.mpr hjlt)
-  rw [hsi0, hsj0] at hj; dsimp only at hj; rw [hli0, hlj0] at hj
-  simp [hij] at hj
-
 theorem stepsWF_cleanCallSteps {cls : Nat → Nat} (hv : ValidCoinLens cls) :
     StepsWF (cleanCallSteps cls) t4 := by
   have hcur_t5_30 : isCurrentSnapshot t5 30 = true := by
@@ -777,18 +731,6 @@ theorem stepsWF_cleanCallSteps {cls : Nat → Nat} (hv : ValidCoinLens cls) :
   rw [(s3_next_ok cls).1]
   exact ⟨hcur_tr4_36, trivial, trivial⟩
 
-theorem step_ok_ssClean {cls : Nat → Nat} {k : Nat} (hk : k < 5) {s : Step}
-    (hs : (cleanCallSteps cls)[k]? = some s) :
-    s.ok (runSteps (ssClean cls k) t4) = true := by
-  have hrs := runSteps_ssClean cls
-  match k with
-  | 0 => injection hs with h; subst h; rw [hrs.1]; exact s0_next_ok.2
-  | 1 => injection hs with h; subst h; rw [hrs.2.1]; exact (s1_next_ok cls).2
-  | 2 => injection hs with h; subst h; rw [hrs.2.2.1]; exact (s2_next_ok cls).2
-  | 3 => injection hs with h; subst h; rw [hrs.2.2.2.1]; exact (s3_next_ok cls).2
-  | 4 => injection hs with h; subst h; rw [hrs.2.2.2.2.1]; exact (s4_next_ok cls).2
-  | n + 5 => omega
-
 private theorem stepsWF_of_append : ∀ {a b : List Step} {tr : ExecTrace},
     StepsWF (a ++ b) tr → StepsWF a tr
   | [], _, _, _ => trivial
@@ -803,22 +745,6 @@ private theorem stepsStateFaithful_of_append {r : ProtocolSetup} {a b : List Ste
     (by rw [List.getElem?_append_left hjlt]; exact hj) hload ?_ hload'
   rw [List.take_append_of_le_length (Nat.le_of_lt hilt)]
   exact hok
-
-theorem modelRunWF_ssClean {r : ProtocolSetup} {cls : Nat → Nat}
-    (hfit : rcprCompFitsPinned (rcprI0, rcprHooks0) r)
-    (hv : ValidCoinLens cls) (k : Nat) :
-    ModelRunWF r (ssClean cls k) := by
-  have hfull : ModelRunWF r (cleanCallSteps cls) :=
-    ⟨setupRandoms_len_eq hfit,
-     setupTrace_eq_t4 hfit ▸ t4_reach,
-     setupTrace_eq_t4 hfit ▸ stepsWF_cleanCallSteps hv,
-     stateFaithful_cleanCallSteps r cls⟩
-  have hsplit : cleanCallSteps cls = ssClean cls k ++ (cleanCallSteps cls).drop k :=
-    (List.take_append_drop k (cleanCallSteps cls)).symm
-  rw [hsplit] at hfull
-  exact ⟨hfull.1, hfull.2.1, stepsWF_of_append hfull.2.2.1, stepsStateFaithful_of_append hfull.2.2.2⟩
-
-/-! ## 2. Front-to-Back Peeling of `rcprTrace.take k` (`k ≤ 5`) & `clsOfCalls` -/
 
 theorem step_invisible_eq_network {s : Step} (h : s.cls = .invisible) :
     ∃ msg, s = .network msg := by
@@ -858,88 +784,5 @@ theorem rcprTrace_take_eq_evsRange : ∀ {k : Nat}, k ≤ 5 → rcprTrace.take k
   | 0, _ => by simp [evsRange_self]
   | k + 1, hk => by
     rw [rcprTrace_take_succ (by omega), rcprTrace_take_eq_evsRange (by omega), evsRange_snoc (Nat.zero_le k)]
-
-inductive PeeledValid (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (visAll : List VisEntry) :
-    Nat → Option BundlePreKeyIds → ExecTrace → List PeeledCall → List Step → Prop where
-  | nil {j : Nat} {initIds : Option BundlePreKeyIds} {tr : ExecTrace} {tail : List Step} :
-      (∀ x ∈ tail, ∃ msg, x = .network msg) →
-      PeeledValid r S g visAll j initIds tr [] tail
-  | cons {j : Nat} {initIds : Option BundlePreKeyIds} {tr : ExecTrace}
-      {c : PeeledCall} {cs : List PeeledCall} {rest : List Step} :
-      (∀ x ∈ c.pre, ∃ msg, x = .network msg) →
-      c.s.PreCond (runSteps c.pre tr) →
-      c.s.LocalOk (runSteps c.pre tr) →
-      RunMatches rcprI0 r S g (runSteps c.pre tr) c.s (ev j) c.v initIds →
-      (∀ w ∈ c.v, w ∈ visAll) →
-      PeeledValid r S g visAll (j + 1) (nextBundleIds initIds (ev j))
-        (c.s.next (runSteps c.pre tr)) cs rest →
-      PeeledValid r S g visAll j initIds tr (c :: cs) (c.pre ++ c.s :: rest)
-
-theorem peel_evsRange {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {visAll : List VisEntry} :
-    ∀ (n j : Nat) {initIds : Option BundlePreKeyIds} {tr : ExecTrace}
-      {ss : List Step} {vis : List VisEntry},
-      j + n ≤ 5 →
-      StepsWF ss tr →
-      MatchesEventsAt rcprI0 r S g initIds tr ss (evsRange j (j + n)) vis →
-      (∀ w ∈ vis, w ∈ visAll) →
-      ∃ cs : List PeeledCall, cs.length = n ∧ PeeledValid r S g visAll j initIds tr cs ss
-  | 0, j, initIds, tr, ss, vis, _, _, hm, _ => by
-    rw [Nat.add_zero, evsRange_self] at hm
-    cases hm with
-    | nil hinv => exact ⟨[], rfl, .nil (fun x hx => step_invisible_eq_network (hinv x hx))⟩
-  | n + 1, j, initIds, tr, ss, vis, hjn, hwf, hm, hsub => by
-    rw [evsRange_lt (by omega)] at hm
-    cases hm with
-    | run0 _ hrej _ => exact False.elim (ev_not_rejected j (by omega) hrej)
-    | @run1 _ _ pre s ss' _ _ v vs hinv hrm hrest =>
-      obtain ⟨hpre, hlok, hwf_tail⟩ := stepsWF_append_right pre hwf
-      have hnet : ∀ x ∈ pre, ∃ msg, x = .network msg :=
-        fun x hx => step_invisible_eq_network (hinv x hx)
-      have hv_sub : ∀ w ∈ v, w ∈ visAll := fun w hw => hsub w (List.mem_append_left _ hw)
-      have hvs_sub : ∀ w ∈ vs, w ∈ visAll := fun w hw => hsub w (List.mem_append_right _ hw)
-      rw [show j + (n + 1) = (j + 1) + n by omega] at hrest
-      obtain ⟨cs, hlen, hpv⟩ := peel_evsRange n (j + 1) (by omega) hwf_tail hrest hvs_sub
-      exact ⟨⟨pre, s, v⟩ :: cs, by simp [hlen], .cons hnet hpre hlok hrm hv_sub hpv⟩
-
-def stepCoinLen : Step → Nat
-  | .messageEncrypt _ _ cl _ => cl
-  | _ => 0
-
-def clsOfCalls (cs : List PeeledCall) (s : Nat) : Nat :=
-  match cs[sendCallOf s]? with
-  | some c => stepCoinLen c.s
-  | none => 0
-
-theorem peeledValid_localOk_at {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {visAll : List VisEntry} :
-    ∀ {j : Nat} {initIds : Option BundlePreKeyIds} {tr : ExecTrace}
-      {cs : List PeeledCall} {ss : List Step},
-      PeeledValid r S g visAll j initIds tr cs ss →
-      ∀ (i : Nat) (c : PeeledCall), cs[i]? = some c → ∃ tr_i, c.s.LocalOk tr_i
-  | _, _, _, _, _, .nil _, i, _, hget => by simp at hget
-  | _, _, _, _, _, .cons _ _ hlok _ _ _, 0, c, hget => by
-    simp only [List.getElem?_cons_zero, Option.some.injEq] at hget
-    subst hget; exact ⟨_, hlok⟩
-  | _, _, _, _, _, .cons _ _ _ _ _ hpv, i + 1, c, hget => by
-    simp only [List.getElem?_cons_succ] at hget
-    exact peeledValid_localOk_at hpv i c hget
-
-theorem validCoinLens_clsOfCalls {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {visAll : List VisEntry} {j : Nat} {initIds : Option BundlePreKeyIds} {tr : ExecTrace}
-    {cs : List PeeledCall} {ss : List Step}
-    (hpv : PeeledValid r S g visAll j initIds tr cs ss) :
-    ValidCoinLens (clsOfCalls cs) := by
-  intro s _
-  unfold clsOfCalls
-  rcases hget : cs[sendCallOf s]? with _ | c
-  · exact Or.inl rfl
-  · dsimp only
-    obtain ⟨tr_i, hlok⟩ := peeledValid_localOk_at hpv (sendCallOf s) c hget
-    cases hs : c.s with
-    | messageEncrypt me idx cl pq =>
-      rw [hs] at hlok; dsimp only [stepCoinLen]; exact hlok.1
-    | _ => dsimp only [stepCoinLen]; exact Or.inl rfl
 
 end Symbolic.BugInjection.Proofs.SyntheticRecvChainPrivRetained

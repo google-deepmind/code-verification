@@ -14,12 +14,12 @@ public import VerifiedLibraries.MuslRust -- proof-setup: allow-public-import
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.CryptoGames.KEM.MlKem
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs
-import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase
+import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Step
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Prologue
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2P9P10
 meta import GeneratedLean.CryptoAtoms
-meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Step
 
 /-!
@@ -39,12 +39,12 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps2
 
 open Arm64 (leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon.Pure (leBytes64_length)
-open Carbon (AbiSpec AbiCallOk CalleeSavedPreserved Dfrac SepProp SepPersistent Entails
+open AtomSep.Pure (leBytes64_length)
+open AtomSep (AbiSpec AbiCallOk CalleeSavedPreserved Dfrac SepProp SepPersistent Entails
   MachineRegs Reaches emp ptsTo ptsTo_uninit_of_full ptsToUninit ptsToUninit_add
   regsOwn StackBelow stackBelow_free_uninit
   pure_sepConj_intro_left sepExists_intro sepConj_mono_left)
-open Carbon.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.MuslRust (memcpyAtom)
 open CryptoGames.MLKEM (mlkem768Encaps2List mlkem768Incremental)
 open LibsignalBinary.Generated.Crypto (
@@ -55,7 +55,7 @@ open LibsignalBinary.Generated.Crypto (
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs (
   mlkem768Incremental_encaps2_toList
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase (
+open LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase (
   subAtom shiftPl codeAtomLoaded_subslice_noRelocs
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Prologue (
@@ -132,16 +132,6 @@ instance instSepPersistentEncaps2LoadedCtx (pl : LinkPlacement) :
   post := fun _ _ =>
     ptsTo sretPtr .full (mlkem768Encaps2List es ek) ∗ ptsTo esPtr dqEs es ∗ ptsTo ekPtr dqEk ek
 
-theorem mlkemEncaps2Spec_frameX16 (sretPtr esPtr ekPtr : BitVec 64) (dqEs dqEk : Dfrac)
-    (es ek : List (BitVec 8)) :
-    (mlkemEncaps2Spec sretPtr esPtr ekPtr dqEs dqEk es ek).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mlkemEncaps2Spec_frameX30 (sretPtr esPtr ekPtr : BitVec 64) (dqEs dqEk : Dfrac)
-    (es ek : List (BitVec 8)) :
-    (mlkemEncaps2Spec sretPtr esPtr ekPtr dqEs dqEk es ek).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- Length-indexed `List.Vector` specification producing `(mlkem768Incremental.encaps2 esVec ekVec).toList`. -/
 @[expose] noncomputable def mlkemEncaps2VecSpec (sretPtr esPtr ekPtr : BitVec 64) (dqEs dqEk : Dfrac)
     (esVec : List.Vector (BitVec 8) 2080) (ekVec : List.Vector (BitVec 8) 1152) : AbiSpec where
@@ -152,16 +142,6 @@ theorem mlkemEncaps2Spec_frameX30 (sretPtr esPtr ekPtr : BitVec 64) (dqEs dqEk :
   post := fun _ _ =>
     ptsTo sretPtr .full (mlkem768Incremental.encaps2 esVec ekVec).toList ∗
       ptsTo esPtr dqEs esVec.toList ∗ ptsTo ekPtr dqEk ekVec.toList
-
-theorem mlkemEncaps2VecSpec_frameX16 (sretPtr esPtr ekPtr : BitVec 64) (dqEs dqEk : Dfrac)
-    (esVec : List.Vector (BitVec 8) 2080) (ekVec : List.Vector (BitVec 8) 1152) :
-    (mlkemEncaps2VecSpec sretPtr esPtr ekPtr dqEs dqEk esVec ekVec).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mlkemEncaps2VecSpec_frameX30 (sretPtr esPtr ekPtr : BitVec 64) (dqEs dqEk : Dfrac)
-    (esVec : List.Vector (BitVec 8) 2080) (ekVec : List.Vector (BitVec 8) 1152) :
-    (mlkemEncaps2VecSpec sretPtr esPtr ekPtr dqEs dqEk esVec ekVec).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-! ## 2. Epilogue (`+0x2ac0 .. +0x2ae8`, `11` Instructions) & End-to-End Proofs -/
 
@@ -178,10 +158,10 @@ private theorem subslice_epi (pl : LinkPlacement) :
     (hbnd := by rw [encaps2_bytes_len]; decide)
 
 private theorem calleeSaveFrame_bupd_uninit (spCS : BitVec 64) (rb0 : MachineRegs) :
-    calleeSaveFrame spCS rb0 ⊢ Carbon.bupd (ptsToUninit spCS 128) := by
+    calleeSaveFrame spCS rb0 ⊢ AtomSep.bupd (ptsToUninit spCS 128) := by
   dsimp only [calleeSaveFrame]
   have hd16 (addr : BitVec 64) (a b : BitVec 64) :
-      ptsTo addr .full (leBytes64 a ++ leBytes64 b) ⊢ Carbon.bupd (ptsToUninit addr 16) := by
+      ptsTo addr .full (leBytes64 a ++ leBytes64 b) ⊢ AtomSep.bupd (ptsToUninit addr 16) := by
     refine Entails.trans (ptsTo_uninit_of_full _ _) ?_
     rw [List.length_append, leBytes64_length, leBytes64_length]; exact Entails.rfl
   sep_rw [hd16 spCS (rb0.simd.v15.truncate 64) (rb0.simd.v14.truncate 64)]
@@ -192,7 +172,7 @@ private theorem calleeSaveFrame_bupd_uninit (spCS : BitVec 64) (rb0 : MachineReg
   sep_rw [hd16 (spCS + 0x50#64) rb0.x28 rb0.x23]
   sep_rw [hd16 (spCS + 0x60#64) rb0.x22 rb0.x21]
   sep_rw [hd16 (spCS + 0x70#64) rb0.x20 rb0.x19]
-  refine Entails.trans ?_ (Carbon.bupd_intro _)
+  refine Entails.trans ?_ (AtomSep.bupd_intro _)
   have hsplit : ptsToUninit spCS 128 =
       (ptsToUninit spCS 16 ∗ ptsToUninit (spCS + 0x10#64) 16 ∗
        ptsToUninit (spCS + 0x20#64) 16 ∗ ptsToUninit (spCS + 0x30#64) 16 ∗
@@ -281,10 +261,10 @@ private theorem step_epilogue {onExit : ProcessOutcome → Prop}
   refine Reaches.mono_pre drop_pers ?_
   have hbupd_cs := calleeSaveFrame_bupd_uninit spCS rb0
   dsimp only [calleeSaveFrame] at hbupd_cs
-  refine Carbon.Reaches.bupd_left
+  refine AtomSep.Reaches.bupd_left
     (Entails.trans (by sep_perm)
       (Entails.trans (sepConj_mono_left (regsOwn rbF ∗ StackBelow sp 0 ∗ ptsToUninit sp 6000 ∗ R) hbupd_cs)
-        (Carbon.bupd_frame_r _ _))) ?_
+        (AtomSep.bupd_frame_r _ _))) ?_
   have hstack_rejoin :
       (StackBelow sp 0 ∗ ptsToUninit sp 6000 ∗ ptsToUninit spCS 128) = StackBelow rb0.sp 6128 := by
     have hadd6000 : sp + BitVec.ofNat 64 6000 = spCS := by
@@ -318,14 +298,14 @@ theorem mlkem_encaps2_sym_ok {onExit : ProcessOutcome → Prop}
       (Encaps2LoadedCtx pl ∗ regsOwn rb0 ∗ StackBelow rb0.sp 6128 ∗
        ptsToUninit sretPtr 128 ∗ ptsTo esPtr dqEs es ∗ ptsTo ekPtr dqEk ek))
     (by sep_perm) ?_
-  refine Carbon.Reaches.pure_left fun ⟨hx8, hx0, hx1, hesLen, hekLen⟩ => ?_
+  refine AtomSep.Reaches.pure_left fun ⟨hx8, hx0, hx1, hesLen, hekLen⟩ => ?_
   sep_rw [stackBelow_sp_bound rb0.sp 6128]
   refine Reaches.mono_pre
     (P' := ⌜6128 ≤ rb0.sp.toNat⌝ ∗
       (Encaps2LoadedCtx pl ∗ regsOwn rb0 ∗ StackBelow rb0.sp 6128 ∗
        ptsToUninit sretPtr 128 ∗ ptsTo esPtr dqEs es ∗ ptsTo ekPtr dqEk ek))
     (by sep_perm) ?_
-  refine Carbon.Reaches.pure_left fun h6128 => ?_
+  refine AtomSep.Reaches.pure_left fun h6128 => ?_
   have hcode : Encaps2LoadedCtx pl ⊢ CodeAtomLoaded encaps2Atom pl := by
     unfold Encaps2LoadedCtx encaps2Atom; sep_cancel
   have hmc_code : Encaps2LoadedCtx pl ⊢ CodeAtomLoaded memcpyAtom pl := by
@@ -373,7 +353,7 @@ theorem mlkem_encaps2_vec_sym_ok {onExit : ProcessOutcome → Prop}
     (fun _ _ => ?_)
     (mlkem_encaps2_sym_ok hpl hctx sretPtr esPtr ekPtr dqEs dqEk esVec.toList ekVec.toList)
   · dsimp only [mlkemEncaps2VecSpec, mlkemEncaps2Spec]
-    apply Carbon.pure_sepConj_elim_left; intro ⟨hx8, hx0, hx1⟩
+    apply AtomSep.pure_sepConj_elim_left; intro ⟨hx8, hx0, hx1⟩
     exact pure_sepConj_intro_left ⟨hx8, hx0, hx1, esVec.toList_length, ekVec.toList_length⟩ Entails.rfl
   · dsimp only [mlkemEncaps2VecSpec, mlkemEncaps2Spec]
     rw [mlkem768Incremental_encaps2_toList]

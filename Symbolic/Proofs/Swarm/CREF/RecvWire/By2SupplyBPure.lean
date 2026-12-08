@@ -42,6 +42,8 @@ namespace Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure
 open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure Symbolic.Swarm.CREF.CliPureRcv
 open Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepTiePure hiding StEntry TREntry
 
+open DY.Libsignal.TripleRatchet (logSkippedKeys)
+
 cref_open
 cref_open_tr
 
@@ -67,12 +69,10 @@ open Symbolic.Swarm.CREF.TR.RecvDecStep Symbolic.Swarm.CREF.CliPure.TR.RecvDecSt
 variable {interpretation : ExternInterpretation}
 
 def SpkOwnerBob (r : ProtocolSetup) (tr : ExecTrace) : Prop :=
-  ∀ b pk i, tr.EventLoggedAt (DY.Libsignal.PQXDH.PQXDHEvent.SignedPrekeyPublished b pk) i →
-    b = r.bob
+  ∀ b pk i, tr.EventLoggedAt (DY.Libsignal.PQXDH.PQXDHEvent.SignedPrekeyPublished b pk) i → b = r.bob
 
 theorem spkOwnerBob_append_other {r : ProtocolSetup} {E : Type} [ExecTraceTypes.Has E]
-    {tr : ExecTrace} {e : E}
-    (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
+    {tr : ExecTrace} {e : E} (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
       Option (ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) = none)
     (h : SpkOwnerBob r tr) : SpkOwnerBob r (tr.append e) :=
   fun b pk i hev => h b pk i (Symbolic.Swarm.COMPOSED.CompTrace.eventLoggedAt_append_other hnone hev)
@@ -97,8 +97,7 @@ theorem spk_pres_sendMessage {r : ProtocolSetup} (m : DY.Bytes) :
   rw [(Symbolic.Swarm.CREF.TR.Runs.sendMessage tr m).2]
   exact spkOwnerBob_append_other (e := COMPOSED.CompTrace.NetE m) rfl h
 
-theorem spk_pres_genRand {r : ProtocolSetup} (n : Nat) :
-    Preserves (SpkOwnerBob r) (Random.genRand n) := by
+theorem spk_pres_genRand {r : ProtocolSetup} (n : Nat) : Preserves (SpkOwnerBob r) (Random.genRand n) := by
   intro tr h
   rw [(Symbolic.Swarm.CREF.TR.Runs.genRand tr n).2]
   exact spkOwnerBob_append_other (e := COMPOSED.CompTrace.RndE n) rfl h
@@ -133,14 +132,12 @@ theorem spk_pres_prodCasesOn {r : ProtocolSetup} {α β γ : Type} (p : α × β
   rcases p with ⟨a, b⟩; exact hf a b
 
 theorem spk_pres_optionCasesOn {r : ProtocolSetup} {α β : Type} (o : Option α)
-    (noneCase : Traceful β) (someCase : α → Traceful β)
-    (hn : Preserves (SpkOwnerBob r) noneCase)
+    (noneCase : Traceful β) (someCase : α → Traceful β) (hn : Preserves (SpkOwnerBob r) noneCase)
     (hs : ∀ a, Preserves (SpkOwnerBob r) (someCase a)) :
     Preserves (SpkOwnerBob r) (Option.casesOn o noneCase someCase) := by
   rcases o with _ | a; exact hn; exact hs a
 
-theorem spk_pres_getKey {r : ProtocolSetup} (p : Participant) (h : Nat)
-    (kind : DY.Libsignal.PQXDH.KeyKind) :
+theorem spk_pres_getKey {r : ProtocolSetup} (p : Participant) (h : Nat) (kind : DY.Libsignal.PQXDH.KeyKind) :
     Preserves (SpkOwnerBob r) (DY.Libsignal.PQXDH.getKey p h kind) := by
   unfold DY.Libsignal.PQXDH.getKey
   exact Preserves.bind (Preserves.getLocalState_pq p h) fun _ =>
@@ -170,11 +167,11 @@ theorem spk_pres_ensureReceiverChain {r : ProtocolSetup} (st : TRState) (pk : DY
 
 theorem spk_pres_logSkippedKeys {r : ProtocolSetup} (s : SessionInfo) (pk : DY.Bytes)
     (rIdx src : Nat) (ck : DY.Bytes) (n : UInt32) (k : Nat) :
-    Preserves (SpkOwnerBob r) (DY.Libsignal.TripleRatchet.logSkippedKeys s pk rIdx src ck n k) := by
+    Preserves (SpkOwnerBob r) (logSkippedKeys s pk rIdx src ck n k) := by
   induction k generalizing ck n with
-  | zero => unfold DY.Libsignal.TripleRatchet.logSkippedKeys; exact Preserves.pure _
+  | zero => unfold logSkippedKeys; exact Preserves.pure _
   | succ k ih =>
-    unfold DY.Libsignal.TripleRatchet.logSkippedKeys
+    unfold logSkippedKeys
     exact Preserves.bind (spk_pres_logTR _) fun _ => ih _ _
 
 theorem spk_pres_logMessageKeyAndStore {r : ProtocolSetup} (me : Participant) (s : SessionInfo)
@@ -207,14 +204,12 @@ local macro "spk_tac" : tactic => `(tactic| repeat (first
 
 theorem spk_pres_aliceHandshake {r : ProtocolSetup} (a b : Participant) (idStateIdx regIdxB : Nat)
     (h : DY.Libsignal.PQXDH.BundleHandles) :
-    Preserves (SpkOwnerBob r)
-      (DY.Libsignal.PQXDH.aliceHandshake a b idStateIdx regIdxB h) := by
+    Preserves (SpkOwnerBob r) (DY.Libsignal.PQXDH.aliceHandshake a b idStateIdx regIdxB h) := by
   unfold DY.Libsignal.PQXDH.aliceHandshake; spk_tac
 
 theorem spk_pres_bobHandshake {r : ProtocolSetup} (b a : Participant)
     (kh : DY.Libsignal.PQXDH.BobKeyHandles) (regIdxA ekIdx ctIdx : Nat) :
-    Preserves (SpkOwnerBob r)
-      (DY.Libsignal.PQXDH.bobHandshake b a kh regIdxA ekIdx ctIdx) := by
+    Preserves (SpkOwnerBob r) (DY.Libsignal.PQXDH.bobHandshake b a kh regIdxA ekIdx ctIdx) := by
   unfold DY.Libsignal.PQXDH.bobHandshake; spk_tac
 
 theorem spk_pres_aliceStart {r : ProtocolSetup} (a b : Participant) (idStateIdx regIdxB : Nat)
@@ -227,8 +222,7 @@ theorem spk_pres_aliceStart {r : ProtocolSetup} (a b : Participant) (idStateIdx 
 theorem spk_pres_bobStart {r : ProtocolSetup} (b a : Participant)
     (kh : DY.Libsignal.PQXDH.BobKeyHandles) (regIdxA : Nat)
     (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    Preserves (SpkOwnerBob r)
-      (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
+    Preserves (SpkOwnerBob r) (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
   sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine Preserves.bind (spk_pres_bobHandshake b a kh regIdxA mh.ek mh.ct) fun _ => ?_
   spk_tac
@@ -237,8 +231,7 @@ theorem spkOwnerBob_setupTrace (r : ProtocolSetup) : SpkOwnerBob r (setupTrace r
   have hnil : SpkOwnerBob r Trace.nil :=
     fun _ _ _ h => False.elim (Symbolic.Swarm.COMPOSED.CompInv.eventLoggedAt_nil h)
   have hpres : Preserves (SpkOwnerBob r) (ProtocolSetup.setupMove r).act := by
-    unfold ProtocolSetup.setupMove Move.act setupAct
-      DY.Libsignal.PQXDH.registerIdentity
+    unfold ProtocolSetup.setupMove Move.act setupAct DY.Libsignal.PQXDH.registerIdentity
       DY.Libsignal.PQXDH.genSignedPrekey
       DY.Libsignal.PQXDH.genPQPrekey
       DY.Libsignal.PQXDH.genOneTimePrekey
@@ -289,8 +282,7 @@ theorem spkOwnerBob_move_next {r : ProtocolSetup} (m : Move) (hsetup : m.isSetup
   | brkKEM =>
     unfold Move.act DY.Libsignal.PQXDH.breakKEM; spk_tac
 
-theorem spkOwnerBob_runMoves {r : ProtocolSetup} :
-    ∀ (ms : List Move) (tr : ExecTrace),
+theorem spkOwnerBob_runMoves {r : ProtocolSetup} : ∀ (ms : List Move) (tr : ExecTrace),
       (∀ m ∈ ms, m.isSetup = false) → SpkOwnerBob r tr → SpkOwnerBob r (runMoves ms tr).1
   | [], _, _, htr => htr
   | m :: ms, tr, hms, htr =>
@@ -305,8 +297,7 @@ end SpkOwnerWalks
 
 theorem a2b_owner_alice_or_bob
     {r : ProtocolSetup} {ms : List Move} {q : Participant} {stateIdx : Nat} {st : TRState}
-    (hrole : RoleSnapshots r (runTraceMoves r ms))
-    (hrun : ModelRun r ms)
+    (hrole : RoleSnapshots r (runTraceMoves r ms)) (hrun : ModelRun r ms)
     (hst : ((PersistentLocalState.getLocalState q stateIdx : Traceful TRState).run (runTraceMoves r ms)).1 = some st) :
     q = r.alice ∨ q = r.bob := by
   have hat := Symbolic.Swarm.CREF.TR.FreshSigma.at?_eq_some_of_getLocalState_some hst
@@ -315,8 +306,7 @@ theorem a2b_owner_alice_or_bob
   have hInv := Symbolic.Swarm.COMPOSED.CompRatchet.compScheduleInv_reachable hreach
   have hst_at : Symbolic.Swarm.COMPOSED.CompTrace.TRStateStoredAt q st stateIdx (runTraceMoves r ms) :=
     getLocalState_some_iff_trStateStoredAt.mp hst
-  obtain ⟨_, _, _, ⟨doneIdx_c, ikm_c, dh₁_c, hs_c, _, _, _⟩, _⟩ :=
-    hInv.stateOK q st stateIdx hst_at
+  obtain ⟨_, _, _, ⟨doneIdx_c, ikm_c, dh₁_c, hs_c, _, _, _⟩, _⟩ := hInv.stateOK q st stateIdx hst_at
   have hrole_c := hs_c.2.2
   cases hinit : st.initiator with
   | true =>
@@ -324,36 +314,28 @@ theorem a2b_owner_alice_or_bob
   | false =>
     change (st.sessionInfo q).initiator = false at hinit
     simp only [hinit, Bool.false_eq_true, ↓reduceIte] at hrole_c
-    obtain ⟨b, a, t_spk, ikB, ikA, spkSk, pqsk, opk, ek, ct, dh4, e,
-      _hspk, _hr64, _hne, hevB, hme, _⟩ := hrole_c
+    obtain ⟨b, a, t_spk, ikB, ikA, spkSk, pqsk, opk, ek, ct, dh4, e, _hspk, _hr64, _hne, hevB, hme, _⟩ := hrole_c
     obtain ⟨_, sS, _, _, _, _, _, ⟨t, _, _, _, hpub⟩, _⟩ :=
       (Symbolic.Swarm.COMPOSED.CompInv.spqrInv_of_reachable (runTraceMoves r ms) hreach).bobDone
         b a _ _ _ _ _ _ _ _ doneIdx_c hevB
     exact Or.inr (hme.trans (spkOwnerBob_runTrace hrun.2.1 b _ (t + 2) hpub))
 
-theorem a2b_hrkAlias_of_shapeNe
-    (r : ProtocolSetup) (S : OpaqueSymbolSemantics) {who : List Participant}
-    (g : Ghost) (ms₀ pre : List Move) (m : Move) (post : List Move)
-    (acc blk : List MachineEvent)
+theorem a2b_hrkAlias_of_shapeNe (r : ProtocolSetup) (S : OpaqueSymbolSemantics) {who : List Participant}
+    (g : Ghost) (ms₀ pre : List Move) (m : Move) (post : List Move) (acc blk : List MachineEvent)
     (hB : XplBlock interpretation r S who g ms₀ (pre ++ m :: post) acc blk)
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
-    (hch₀ : CHistBy interpretation r S g ms₀)
-    (hfresh₀ : TR.TRRecvFreshAll r ms₀)
-    (hC14_all : A2bRkAliasShapeNeExcl interpretation r S g (ms₀ ++ pre) acc) :
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre) (hch₀ : CHistBy interpretation r S g ms₀)
+    (hfresh₀ : TR.TRRecvFreshAll r ms₀) (hC14_all : A2bRkAliasShapeNeExcl interpretation r S g (ms₀ ++ pre) acc) :
     TR.RecvDecStepTiePure.A2bSeedRkAliasRes interpretation r S g (ms₀ ++ pre) acc := by
   intro q stateIdx st c c' t msg skIdx rIdx_s srcIdx seed_s seed_c pqSalt body_in
     hst hcur hc hfind hrep hparse hver hnc hsk hmac_eq hγrk hcons hγ
   have hq := a2b_quietPre hpre
-  have hrole : RoleSnapshots r (runTraceMoves r (ms₀ ++ pre)) :=
-    a2b_roleSnapshots_of_quietPre hpre hch₀.2
-  have hfresh : TR.TRRecvFreshAll r (ms₀ ++ pre) :=
-    a2b_trRecvFreshAll_of_quietExt hq hfresh₀
+  have hrole : RoleSnapshots r (runTraceMoves r (ms₀ ++ pre)) := a2b_roleSnapshots_of_quietPre hpre hch₀.2
+  have hfresh : TR.TRRecvFreshAll r (ms₀ ++ pre) := a2b_trRecvFreshAll_of_quietExt hq hfresh₀
   have hrun : ModelRun r (ms₀ ++ pre) := a2b_modelRun_pre hB
   have hreach : ReachableTrace (runTraceMoves r (ms₀ ++ pre)) := hrun.2.2.1.1
   have hq_ab : q = r.alice ∨ q = r.bob := a2b_owner_alice_or_bob hrole hrun hst
   obtain ⟨_hcf, hskRel⟩ := hfresh q stateIdx st hq_ab hst hcur
-  by_cases hshape :
-      (gamma' interpretation S g seed_c).shape = (gamma' interpretation S g seed_s).shape
+  by_cases hshape : (gamma' interpretation S g seed_c).shape = (gamma' interpretation S g seed_s).shape
   · exact False.elim (a2b_rkAlias_false_of_shape_eq hreach hskRel hst hc hfind hcons hsk hshape)
   · have hst_avail : st ∈ availableStates r (runTraceMoves r (ms₀ ++ pre)) :=
       Symbolic.Swarm.CREF.TR.RecvHistStep2.mem_availableStates_of_at? r (ms₀ ++ pre)
@@ -362,13 +344,10 @@ theorem a2b_hrkAlias_of_shapeNe
       TR.RecvDecStepTiePure.a2b_skippedSeed_hmac hreach hsk, pqSalt, st,
       hst_avail, hmac_eq, c, hc, seed_c, c', hfind, hγrk, hcons, hγ, hshape⟩))
 
-theorem a2b_hrkAlias
-    (r : ProtocolSetup) (S : OpaqueSymbolSemantics) {who : List Participant}
-    (g : Ghost) (ms₀ pre : List Move) (m : Move) (post : List Move)
-    (acc blk : List MachineEvent)
+theorem a2b_hrkAlias (r : ProtocolSetup) (S : OpaqueSymbolSemantics) {who : List Participant}
+    (g : Ghost) (ms₀ pre : List Move) (m : Move) (post : List Move) (acc blk : List MachineEvent)
     (hB : XplBlock interpretation r S who g ms₀ (pre ++ m :: post) acc blk)
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
-    (hch₀ : CHistBy interpretation r S g ms₀)
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre) (hch₀ : CHistBy interpretation r S g ms₀)
     (hfresh₀ : TR.TRRecvFreshAll r ms₀) :
     TR.RecvDecStepTiePure.A2bSeedRkAliasRes interpretation r S g (ms₀ ++ pre) acc :=
   a2b_hrkAlias_of_shapeNe r S g ms₀ pre m post acc blk hB hpre hch₀ hfresh₀

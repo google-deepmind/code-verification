@@ -49,10 +49,13 @@ inductive Direction where
 
 namespace Direction
 
+/-- Alias for initiator-to-responder direction `.a2b`. -/
 abbrev A2B : Direction := .a2b
 
+/-- Alias for responder-to-initiator direction `.b2a`. -/
 abbrev B2A : Direction := .b2a
 
+/-- Swaps direction (`a2b ↔ b2a`). -/
 def switch : Direction → Direction
   | .a2b => .b2a
   | .b2a => .a2b
@@ -92,6 +95,7 @@ inductive Error where
 
 namespace Error
 
+/-- Returns `true` iff the SPQR error is `.stateDecode`. -/
 def isStateDecode : Error → Bool
   | .stateDecode => true
   | _ => false
@@ -115,6 +119,7 @@ def inz (value : BitVec 8) : BitVec 8 :=
   let result : BitVec 16 := ((v16 ||| ((~~~v16) + 1#16)) >>> 8) &&& 1#16
   result.truncate 8
 
+/-- Constant-time nonzero indicator (`1#8` if `value ≠ 0#8`, else `0#8`; alias for `inz`). -/
 def isNonZero (value : BitVec 8) : BitVec 8 :=
   inz value
 

@@ -75,8 +75,7 @@ attribute [local instance 2000]
   DY.Libsignal.Composed.instHasExecTrace
 
 unseal DY.Bytes in
-theorem randTerm_timestamp_inj {t₁ t₂ n₁ n₂ : Nat}
-    (h : randTerm t₁ n₁ = randTerm t₂ n₂) : t₁ = t₂ := by
+theorem randTerm_timestamp_inj {t₁ t₂ n₁ n₂ : Nat} (h : randTerm t₁ n₁ = randTerm t₂ n₂) : t₁ = t₂ := by
   have h1 := DY.BytesView.view_pack (SubF := DY.Random.Random) { timestamp := t₁, size := n₁ }
   have h2 := DY.BytesView.view_pack (SubF := DY.Random.Random) { timestamp := t₂, size := n₂ }
   change DY.Bytes.view? (randTerm t₁ n₁) _ = _ at h1
@@ -90,22 +89,19 @@ theorem randTerm_timestamp_inj {t₁ t₂ n₁ n₂ : Nat}
 @[expose] def PeerLtAt (t : Nat) (pk : DY.Bytes) : Prop :=
   ∀ c : Nat, X25519.normalizeX25519Key pk = DiffieHellman.dhPk (randTerm c 32) → c < t
 
-theorem peerLtAt_mono {t₁ t₂ : Nat} {pk : DY.Bytes} (hle : t₁ ≤ t₂) (h : PeerLtAt t₁ pk) :
-    PeerLtAt t₂ pk :=
+theorem peerLtAt_mono {t₁ t₂ : Nat} {pk : DY.Bytes} (hle : t₁ ≤ t₂) (h : PeerLtAt t₁ pk) : PeerLtAt t₂ pk :=
   fun c hc => Nat.lt_of_lt_of_le (h c hc) hle
 
 theorem randAt_lt_len {tr : ExecTrace} {c n : Nat} (h : CompInv.RandAt tr c n) : c < tr.length := by
   unfold CompInv.RandAt Trace.at? at h
   split at h <;> [assumption; cases h]
 
-theorem lt_of_dhClass_rand32 {tr : ExecTrace} {c : Nat} (h : CompInv.DhClass tr (randTerm c 32)) :
-    c < tr.length := by
+theorem lt_of_dhClass_rand32 {tr : ExecTrace} {c : Nat} (h : CompInv.DhClass tr (randTerm c 32)) : c < tr.length := by
   rcases h with ⟨_, t, heq, hr, _⟩ | ⟨_, t, heq, hr, _⟩ | ⟨_, t, heq, hr, _⟩ |
     ⟨t, heq, hr, _⟩ | ⟨t, heq, _, _, hr, _⟩ | ⟨t, _, heq, hr, _⟩ <;>
   (obtain ⟨rfl, _⟩ := CompInv.rnd_inj heq; exact randAt_lt_len hr)
 
-theorem lt_of_pqClass_rand32 {tr : ExecTrace} {c : Nat} (h : CompInv.PQClass tr (randTerm c 32)) :
-    c < tr.length := by
+theorem lt_of_pqClass_rand32 {tr : ExecTrace} {c : Nat} (h : CompInv.PQClass tr (randTerm c 32)) : c < tr.length := by
   rcases h with ⟨_, t, heq, hr, _⟩
   obtain ⟨rfl, _⟩ := CompInv.rnd_inj heq
   exact randAt_lt_len hr
@@ -142,8 +138,7 @@ theorem peerLtAt_of_attackerKnows {tr : ExecTrace} (hinv : SpqrInv tr) {pk : DY.
   peerLtAt_of_pub hinv (CompInv.CompPubInv.Pub.of_attackerKnows hinv hak)
 
 theorem pub_ratchetKey_of_parseTrSignalMsg {tr : ExecTrace} (hinv : SpqrInv tr)
-    {raw : DY.Bytes} {msg : TRSignalMsg} (hraw : CompInv.Pub tr raw)
-    (hparse : parseTrSignalMsg raw = some msg) :
+    {raw : DY.Bytes} {msg : TRSignalMsg} (hraw : CompInv.Pub tr raw) (hparse : parseTrSignalMsg raw = some msg) :
     CompInv.Pub tr msg.ratchetKey := by
   unfold DY.Libsignal.TripleRatchet.parseTrSignalMsg at hparse
   dsimp only [bind, Option.bind] at hparse
@@ -170,11 +165,9 @@ theorem pub_ratchetKey_of_parseTrSignalMsg {tr : ExecTrace} (hinv : SpqrInv tr)
    `st.rk = (createChain rk_p pk_p (randTerm t 32)).1` with `PeerLtAt t pk_p`.
 2. Any two stored `TRState`s at `tr` with the same `dhs` have the same `rk` and participant `p`. -/
 structure RkPairUniqInv (tr : ExecTrace) : Prop where
-  dhs_bound : ∀ p st idx, TRStateStoredAt p st idx tr →
-    ∃ t < tr.length, st.dhs = randTerm t 32 ∧
+  dhs_bound : ∀ p st idx, TRStateStoredAt p st idx tr → ∃ t < tr.length, st.dhs = randTerm t 32 ∧
       ∃ rk_p pk_p, PeerLtAt t pk_p ∧ st.rk = (createChain rk_p pk_p (randTerm t 32)).1
-  pair_uniq : ∀ p₁ st₁ idx₁ p₂ st₂ idx₂,
-    TRStateStoredAt p₁ st₁ idx₁ tr → TRStateStoredAt p₂ st₂ idx₂ tr →
+  pair_uniq : ∀ p₁ st₁ idx₁ p₂ st₂ idx₂, TRStateStoredAt p₁ st₁ idx₁ tr → TRStateStoredAt p₂ st₂ idx₂ tr →
     st₁.dhs = st₂.dhs → st₁.rk = st₂.rk ∧ p₁ = p₂
 
 theorem rkPairUniqInv_nil : RkPairUniqInv Trace.nil where
@@ -196,8 +189,7 @@ theorem rkPairUniqInv_append_other {tr : ExecTrace} {E : Type} [ExecTraceTypes.H
     exact ⟨t, Nat.lt_of_lt_of_le ht (Trace.length_le _ _ (Trace.append_le _ _)), hdhs, hrk⟩
   pair_uniq := by
     intro p₁ st₁ idx₁ p₂ st₂ idx₂ hs₁ hs₂ heq
-    exact h.pair_uniq p₁ st₁ idx₁ p₂ st₂ idx₂
-      (CompTrace.trStateStoredAt_append_other hst hs₁)
+    exact h.pair_uniq p₁ st₁ idx₁ p₂ st₂ idx₂ (CompTrace.trStateStoredAt_append_other hst hs₁)
       (CompTrace.trStateStoredAt_append_other hst hs₂) heq
 
 theorem rkPairUniqInv_append_st_copy {tr : ExecTrace} (p : Participant) {st st₀ : TRState} {idx₀ : Nat}
@@ -242,8 +234,7 @@ theorem rkPairUniqInv_append_st_fresh {tr : ExecTrace} (p : Participant) {st : T
     · exact False.elim (ht_fresh p₂ st₂ idx₂ hs₂' (heq.symm.trans hdhs))
     · exact ⟨rfl, rfl⟩
 
-theorem dhs_ne_randTerm_of_ge {tr₀ : ExecTrace} (h : RkPairUniqInv tr₀) {t_new : Nat}
-    (hle : tr₀.length ≤ t_new) :
+theorem dhs_ne_randTerm_of_ge {tr₀ : ExecTrace} (h : RkPairUniqInv tr₀) {t_new : Nat} (hle : tr₀.length ≤ t_new) :
     ∀ p' st' idx', TRStateStoredAt p' st' idx' tr₀ → st'.dhs ≠ randTerm t_new 32 := by
   intro p' st' idx' hs heq
   obtain ⟨t, ht, hdhs, _⟩ := h.dhs_bound p' st' idx' hs
@@ -251,11 +242,9 @@ theorem dhs_ne_randTerm_of_ge {tr₀ : ExecTrace} (h : RkPairUniqInv tr₀) {t_n
   omega
 
 def PQRkUAt (tr : ExecTrace) {α : Type} (Q : ExecTrace → α → Prop) (x : Traceful α) : Prop :=
-  RkPairUniqInv tr → RkPairUniqInv (x.run tr).2.val ∧
-    ∀ a, (x.run tr).1 = some a → Q (x.run tr).2.val a
+  RkPairUniqInv tr → RkPairUniqInv (x.run tr).2.val ∧ ∀ a, (x.run tr).1 = some a → Q (x.run tr).2.val a
 
-def NoNewStore (tr₀ tr₁ : ExecTrace) : Prop :=
-  ∀ p st idx, TRStateStoredAt p st idx tr₁ → TRStateStoredAt p st idx tr₀
+def NoNewStore (tr₀ tr₁ : ExecTrace) : Prop := ∀ p st idx, TRStateStoredAt p st idx tr₁ → TRStateStoredAt p st idx tr₀
 
 theorem noNewStore_refl (tr : ExecTrace) : NoNewStore tr tr := fun _ _ _ h => h
 
@@ -321,12 +310,10 @@ theorem PQRkUAt.genRand {tr : ExecTrace} (n : Nat) :
       (Random.genRand n) := by
   intro hJ
   have hg1 : ((Random.genRand n).run tr).1 = some (randTerm tr.length n) := by
-    rw [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
-      CompTrace.run_bind_fst, Traceful.run_mk]
+    rw [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, CompTrace.run_bind_fst, Traceful.run_mk]
     dsimp only; rw [Traceful.run_pure]; rfl
   have hg2 : ((Random.genRand n).run tr).2.val = tr.append (RndE n) := by
-    rw [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
-      CompTrace.run_bind_snd, Traceful.run_mk]
+    rw [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, CompTrace.run_bind_snd, Traceful.run_mk]
     dsimp only; rw [Traceful.run_pure]
   rw [hg2, hg1]
   have hlt : tr.length < (tr.append (RndE n)).length := by
@@ -345,8 +332,7 @@ theorem PQRkUAt.logEvent {tr : ExecTrace} (ev : TREvent) :
     PQRkUAt tr (fun tr1 _ => NoNewStore tr tr1) (ProtocolEvent.logEvent ev) := by
   intro hJ
   have hg : ((ProtocolEvent.logEvent ev).run tr).2.val = tr.append (TREvE ev) := by
-    rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-      CompTrace.run_bind_snd, Traceful.run_mk]
+    rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1, CompTrace.run_bind_snd, Traceful.run_mk]
     dsimp only; rw [Traceful.run_pure]
   rw [hg]
   exact ⟨rkPairUniqInv_append_other rfl hJ, fun _ _ => noNewStore_append_other rfl⟩
@@ -380,8 +366,7 @@ theorem PQRkUAt.receiveMessage {tr : ExecTrace} (msgH : Nat) :
   · cases ha
   · injection ha with ha
     subst ha
-    exact ⟨rfl, Trace.MessageSentAt_implies_AttackerKnows tr b msgH
-      ((DY.Trace.MessageSentAt_eq_1 tr b msgH).mpr hat)⟩
+    exact ⟨rfl, Trace.MessageSentAt_implies_AttackerKnows tr b msgH ((DY.Trace.MessageSentAt_eq_1 tr b msgH).mpr hat)⟩
 
 theorem PQRkUAt.receiveSignalMsg {tr : ExecTrace} (msgH : Nat) :
     PQRkUAt tr (fun tr1 msg => tr1 = tr ∧ ∃ raw : DY.Bytes, raw.AttackerKnows tr ∧ parseTrSignalMsg raw = some msg)
@@ -393,10 +378,8 @@ theorem PQRkUAt.receiveSignalMsg {tr : ExecTrace} (msgH : Nat) :
   · exact PQRkUAt.failure
   · exact PQRkUAt.bind (PQRkUAt.guardP _) fun _ _ _ ⟨ht1, _⟩ => PQRkUAt.pure msg ⟨ht1, t, hraw_ak, hp⟩
 
-theorem PQRkUAt.verifyMacAndDecrypt {tr : ExecTrace} (st : TRState) (msg : TRSignalMsg)
-    (pqSalt seed : DY.Bytes) :
-    PQRkUAt tr (fun tr1 _ => tr1 = tr)
-      (DY.Libsignal.TripleRatchet.verifyMacAndDecrypt st msg pqSalt seed) :=
+theorem PQRkUAt.verifyMacAndDecrypt {tr : ExecTrace} (st : TRState) (msg : TRSignalMsg) (pqSalt seed : DY.Bytes) :
+    PQRkUAt tr (fun tr1 _ => tr1 = tr) (DY.Libsignal.TripleRatchet.verifyMacAndDecrypt st msg pqSalt seed) :=
   PQRkUAt.of_id (CompTrace.verifyMacAndDecrypt_trace st msg pqSalt seed tr)
 
 theorem PQRkUAt.sendMessage_true {tr : ExecTrace} (m : DY.Bytes) :
@@ -407,8 +390,7 @@ theorem PQRkUAt.sendMessage_true {tr : ExecTrace} (m : DY.Bytes) :
 
 theorem PQRkUAt.logSkippedKeys {tr : ExecTrace} (s : SessionInfo) (pk : DY.Bytes) (rIdx src : Nat)
     (k : Nat) (ck : DY.Bytes) (n : UInt32) :
-    PQRkUAt tr (fun tr1 _ => NoNewStore tr tr1)
-      (DY.Libsignal.TripleRatchet.logSkippedKeys s pk rIdx src ck n k) := by
+    PQRkUAt tr (fun tr1 _ => NoNewStore tr tr1) (DY.Libsignal.TripleRatchet.logSkippedKeys s pk rIdx src ck n k) := by
   induction k generalizing tr ck n with
   | zero =>
     simp only [DY.Libsignal.TripleRatchet.logSkippedKeys]
@@ -429,19 +411,15 @@ theorem PQRkUAt.logMessageKeyAndStore_copy {tr : ExecTrace} (me : Participant) (
   refine PQRkUAt.bind (PQRkUAt.logEvent _) fun tr2 _ hle2 _ => ?_
   intro hJ2
   have hstore : ((PersistentLocalState.storeLocalState me st).run tr2).2.val = tr2.append (TRStE me st) := by
-    rw [DY.PersistentLocalState.storeLocalState_eq_1,
-      DY.PersistentGlobalState.storeGlobalState_eq_1,
+    rw [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
       DY.appendEntry_eq_1, Traceful.run_mk]
   rw [hstore]
-  exact ⟨rkPairUniqInv_append_st_copy me (trStateStoredAt_mono hle2 hst₀) hdhs hrk hJ2,
-    fun _ _ => trivial⟩
+  exact ⟨rkPairUniqInv_append_st_copy me (trStateStoredAt_mono hle2 hst₀) hdhs hrk hJ2, fun _ _ => trivial⟩
 
 theorem PQRkUAt.logMessageKeyAndStore_fresh {tr₀ tr : ExecTrace} (me : Participant) (s : SessionInfo)
     (dir : KeyDir) (seed pqSalt : DY.Bytes) (n : UInt32) (rIdx p : Nat)
-    {st : TRState} {t_new : Nat}
-    (hJ₀ : RkPairUniqInv tr₀) (hnns : NoNewStore tr₀ tr)
-    (ht_ge : tr₀.length ≤ t_new) (ht_lt : t_new < tr.length)
-    (hdhs : st.dhs = randTerm t_new 32)
+    {st : TRState} {t_new : Nat} (hJ₀ : RkPairUniqInv tr₀) (hnns : NoNewStore tr₀ tr)
+    (ht_ge : tr₀.length ≤ t_new) (ht_lt : t_new < tr.length) (hdhs : st.dhs = randTerm t_new 32)
     (hrk : ∃ rk_p pk_p, PeerLtAt t_new pk_p ∧ st.rk = (createChain rk_p pk_p (randTerm t_new 32)).1) :
     PQRkUAt tr (fun _ _ => True)
       (DY.Libsignal.TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n rIdx p st) := by
@@ -449,8 +427,7 @@ theorem PQRkUAt.logMessageKeyAndStore_fresh {tr₀ tr : ExecTrace} (me : Partici
   refine PQRkUAt.bind (PQRkUAt.logEvent _) fun tr2 _ hle2 hnns2 => ?_
   intro hJ2
   have hstore : ((PersistentLocalState.storeLocalState me st).run tr2).2.val = tr2.append (TRStE me st) := by
-    rw [DY.PersistentLocalState.storeLocalState_eq_1,
-      DY.PersistentGlobalState.storeGlobalState_eq_1,
+    rw [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
       DY.appendEntry_eq_1, Traceful.run_mk]
   rw [hstore]
   have hnns_all : NoNewStore tr₀ tr2 := noNewStore_trans hnns hnns2
@@ -460,14 +437,11 @@ theorem PQRkUAt.logMessageKeyAndStore_fresh {tr₀ tr : ExecTrace} (me : Partici
     hdhs hrk hJ2, fun _ _ => trivial⟩
 
 def EnsureChainU (tr tr1 : ExecTrace) (st0 st : TRState) : Prop :=
-  NoNewStore tr tr1 ∧
-    ((st.dhs = st0.dhs ∧ st.rk = st0.rk) ∨
-      ∃ t_new, tr.length ≤ t_new ∧ t_new < tr1.length ∧
+  NoNewStore tr tr1 ∧ ((st.dhs = st0.dhs ∧ st.rk = st0.rk) ∨ ∃ t_new, tr.length ≤ t_new ∧ t_new < tr1.length ∧
         st.dhs = randTerm t_new 32 ∧
         ∃ rk_p pk_p, PeerLtAt t_new pk_p ∧ st.rk = (createChain rk_p pk_p (randTerm t_new 32)).1)
 
-theorem PQRkUAt.dhRatchetStep {tr : ExecTrace} (st0 : TRState) (pk : DY.Bytes)
-    (hpk : PeerLtAt tr.length pk) :
+theorem PQRkUAt.dhRatchetStep {tr : ExecTrace} (st0 : TRState) (pk : DY.Bytes) (hpk : PeerLtAt tr.length pk) :
     PQRkUAt tr (fun tr1 (r : TRState × RecvChain) => EnsureChainU tr tr1 st0 r.1)
       (DY.Libsignal.TripleRatchet.dhRatchetStep st0 pk) := by
   sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
@@ -481,8 +455,7 @@ theorem PQRkUAt.dhRatchetStep {tr : ExecTrace} (st0 : TRState) (pk : DY.Bytes)
   have hrk2_eq : rk2 = (createChain rk1 pk (randTerm tr.length 32)).1 := by rw [← hdhs_eq, hc2]
   exact PQRkUAt.pure _ ⟨hnns2, .inr ⟨tr.length, Nat.le_refl _, ht2_lt, hdhs_eq, rk1, pk, hpk, hrk2_eq⟩⟩
 
-theorem PQRkUAt.ensureReceiverChain {tr : ExecTrace} (st0 : TRState) (pk : DY.Bytes)
-    (hpk : PeerLtAt tr.length pk) :
+theorem PQRkUAt.ensureReceiverChain {tr : ExecTrace} (st0 : TRState) (pk : DY.Bytes) (hpk : PeerLtAt tr.length pk) :
     PQRkUAt tr (fun tr1 (r : TRState × RecvChain × Bool) => EnsureChainU tr tr1 st0 r.1)
       (DY.Libsignal.TripleRatchet.ensureReceiverChain st0 pk) := by
   sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
@@ -515,8 +488,7 @@ theorem PQRkUAt.messageEncrypt {tr : ExecTrace} (me : Participant) (stH coinsLen
   have hle17 : tr ≤ tr7 :=
     Trace.le_trans _ _ _ hle2 (Trace.le_trans _ _ _ hle3 (Trace.le_trans _ _ _ hle4
       (Trace.le_trans _ _ _ hle5 (Trace.le_trans _ _ _ hle6 hle7))))
-  refine PQRkUAt.bind
-    (PQRkUAt.logMessageKeyAndStore_copy me _ _ _ _ _ _ _
+  refine PQRkUAt.bind (PQRkUAt.logMessageKeyAndStore_copy me _ _ _ _ _ _ _
       (trStateStoredAt_mono hle17 hstored) rfl rfl)
     fun _ _ _ _ => PQRkUAt.sendMessage_true _
 
@@ -576,14 +548,12 @@ theorem PQRkUAt.messageDecryptSkipped {tr : ExecTrace} (me : Participant)
         Trace.le_trans _ _ _ hle2 (Trace.le_trans _ _ _ hle3 (Trace.le_trans _ _ _ hle4
           (Trace.le_trans _ _ _ hle5 (Trace.le_trans _ _ _ hle6 (Trace.le_trans _ _ _ hle7
             (Trace.le_trans _ _ _ hle8 (Trace.le_trans _ _ _ hle9 hle10)))))))
-      exact PQRkUAt.logMessageKeyAndStore_copy me _ _ _ _ _ _ _
-        (trStateStoredAt_mono hle1_10 hstored) rfl rfl
+      exact PQRkUAt.logMessageKeyAndStore_copy me _ _ _ _ _ _ _ (trStateStoredAt_mono hle1_10 hstored) rfl rfl
   | _ => exact PQRkUAt.failure
 
 theorem PQRkUAt.messageDecrypt {tr : ExecTrace} (hinv : SpqrInv tr) (me : Participant)
     (stH msgH pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    PQRkUAt tr (fun _ _ => True)
-      (DY.Libsignal.TripleRatchet.messageDecrypt me stH msgH pqIdx spqrMsgIdx) := by
+    PQRkUAt tr (fun _ _ => True) (DY.Libsignal.TripleRatchet.messageDecrypt me stH msgH pqIdx spqrMsgIdx) := by
   intro hJ_init
   refine (?_ : PQRkUAt tr (fun _ _ => True)
     (DY.Libsignal.TripleRatchet.messageDecrypt me stH msgH pqIdx spqrMsgIdx)) hJ_init
@@ -609,8 +579,7 @@ theorem PQRkUAt.messageDecrypt {tr : ExecTrace} (hinv : SpqrInv tr) (me : Partic
       refine PQRkUAt.bind (PQRkUAt.verifyMacAndDecrypt st msg pqSalt seed) fun tr6 m _ ht6 => ?_
       subst tr6
       have hnns36 : NoNewStore tr tr4 := noNewStore_trans hnns3 hnns4
-      have htail : ∀ {tr_t : ExecTrace}, tr4 ≤ tr_t → NoNewStore tr tr_t →
-          PQRkUAt tr_t (fun _ _ => True) (do
+      have htail : ∀ {tr_t : ExecTrace}, tr4 ≤ tr_t → NoNewStore tr tr_t → PQRkUAt tr_t (fun _ _ => True) (do
             DY.Libsignal.TripleRatchet.logSkippedKeys (st.sessionInfo me) msg.ratchetKey c.rIdx stH c.chainKey c.index (msg.counter.toNat - c.index.toNat)
             ProtocolEvent.logEvent (TREvent.Received me st.peer msg.ratchetKey msg.counter m)
             DY.Libsignal.TripleRatchet.logMessageKeyAndStore me (st.sessionInfo me) KeyDir.receiver seed pqSalt msg.counter c.rIdx stH
@@ -620,8 +589,7 @@ theorem PQRkUAt.messageDecrypt {tr : ExecTrace} (hinv : SpqrInv tr) (me : Partic
             PQRkUAt.bind (PQRkUAt.logEvent _) fun tr_b _ hle_b hnns_b => by
               have hle3_b : tr3 ≤ tr_b :=
                 Trace.le_trans _ _ _ hle4 (Trace.le_trans _ _ _ hle_t (Trace.le_trans _ _ _ hle_a hle_b))
-              have hnns_b_all : NoNewStore tr tr_b :=
-                noNewStore_trans hnns_t (noNewStore_trans hnns_a hnns_b)
+              have hnns_b_all : NoNewStore tr tr_b := noNewStore_trans hnns_t (noNewStore_trans hnns_a hnns_b)
               rcases hcases with ⟨hdhs_eq, hrk_eq⟩ | ⟨t_new, ht_ge, ht_lt, hdhs_eq, hrk_ex⟩
               · exact PQRkUAt.logMessageKeyAndStore_copy me _ _ _ _ _ _ _
                   (trStateStoredAt_mono (Trace.le_trans _ _ _ hle3 hle3_b) hstored0) hdhs_eq hrk_eq
@@ -631,16 +599,14 @@ theorem PQRkUAt.messageDecrypt {tr : ExecTrace} (hinv : SpqrInv tr) (me : Partic
       split
       · refine PQRkUAt.bind (PQRkUAt.logEvent _) fun tr7 _ hle7 hnns7 =>
           PQRkUAt.bind (PQRkUAt.logEvent _) fun tr8 _ hle8 hnns8 =>
-            htail (Trace.le_trans _ _ _ hle7 hle8)
-              (noNewStore_trans hnns36 (noNewStore_trans hnns7 hnns8))
+            htail (Trace.le_trans _ _ _ hle7 hle8) (noNewStore_trans hnns36 (noNewStore_trans hnns7 hnns8))
       · exact htail (Trace.le_refl _) hnns36
 
 theorem rkPairUniqInv_preserves_aliceStart {tr : ExecTrace} (hinv : SpqrInv tr)
     (a b : Participant) (idStateIdx regIdxB : Nat) (bh : BundleHandles) (hJ : RkPairUniqInv tr) :
     RkPairUniqInv ((aliceStart a b idStateIdx regIdxB bh).run tr).2.val := by
   sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
-  refine CompTrace.bind_aliceHandshake_at a b idStateIdx regIdxB bh tr hJ
-    (rkPairUniqInv_append_other rfl hJ)
+  refine CompTrace.bind_aliceHandshake_at a b idStateIdx regIdxB bh tr hJ (rkPairUniqInv_append_other rfl hJ)
     fun ikA ikBPk _ spkPk _ pqPk _ opk _ _ _ hspk _ _ _ _ _ _ _ _ => ?_
   have htl : ∀ {α : Type} (f : Nat → Traceful α) (t : ExecTrace),
       ((DY.Libsignal.TripleRatchet.traceLength >>= f).run t).2.val = ((f t.length).run t).2.val := by
@@ -649,8 +615,7 @@ theorem rkPairUniqInv_preserves_aliceStart {tr : ExecTrace} (hinv : SpqrInv tr)
   have hstore : ∀ (me : Participant) (st : TRState) (t : ExecTrace),
       ((PersistentLocalState.storeLocalState me st).run t).2.val = t.append (TRStE me st) := by
     intro me st t
-    rw [DY.PersistentLocalState.storeLocalState_eq_1,
-      DY.PersistentGlobalState.storeGlobalState_eq_1,
+    rw [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
       DY.appendEntry_eq_1, Traceful.run_mk]
   let hs := CompTrace.aliceOut tr ikA ikBPk spkPk pqPk opk
   let tr1 := tr.append (RndE 32)
@@ -694,8 +659,7 @@ theorem rkPairUniqInv_preserves_aliceStart {tr : ExecTrace} (hinv : SpqrInv tr)
     rfl ⟨hs.keys.rk, hs.spk, hspk_lt, rfl⟩ hJ8
 
 theorem rkPairUniqInv_logSkippedKeys_preserves (s : SessionInfo) (pk : DY.Bytes) (rIdx src : Nat) :
-    ∀ (k : Nat) (ck : DY.Bytes) (n : UInt32) (tr : ExecTrace),
-      RkPairUniqInv tr →
+    ∀ (k : Nat) (ck : DY.Bytes) (n : UInt32) (tr : ExecTrace), RkPairUniqInv tr →
         RkPairUniqInv ((DY.Libsignal.TripleRatchet.logSkippedKeys s pk rIdx src ck n k).run tr).2.val ∧
           NoNewStore tr ((DY.Libsignal.TripleRatchet.logSkippedKeys s pk rIdx src ck n k).run tr).2.val
   | 0, ck, n, tr, hJ => by
@@ -712,8 +676,7 @@ theorem rkPairUniqInv_logSkippedKeys_preserves (s : SessionInfo) (pk : DY.Bytes)
     exact ⟨hJ', noNewStore_trans (noNewStore_append_other (e := e) rfl) hnns'⟩
 
 theorem rkPairUniqInv_bobStart_commit {tr₀ tr : ExecTrace}
-    (hJ₀ : RkPairUniqInv tr₀) (hJ : RkPairUniqInv tr) (hnns : NoNewStore tr₀ tr)
-    (ht_lt : tr₀.length < tr.length)
+    (hJ₀ : RkPairUniqInv tr₀) (hJ : RkPairUniqInv tr) (hnns : NoNewStore tr₀ tr) (ht_lt : tr₀.length < tr.length)
     (b a : Participant) (sB sS sQ : DY.Bytes) (o : Option DY.Bytes) (ikA ek ct : DY.Bytes)
     (keys : HandshakeKeys) (msg : TRSignalMsg) (spqr' seed pqSalt m : DY.Bytes) (c' : RecvChain)
     (hpk_lt : PeerLtAt tr₀.length msg.ratchetKey) :
@@ -771,8 +734,7 @@ theorem rkPairUniqInv_bobStart_commit {tr₀ tr : ExecTrace}
   have ⟨hJ₅, hnns₄₅⟩ := rkPairUniqInv_logSkippedKeys_preserves (st.sessionInfo b) msg.ratchetKey c.rIdx childIdx skipped c.chainKey c.index tr₄ hJ₄
   let tr₆ := tr₅.append (TREvE (.Received b st.peer msg.ratchetKey msg.counter m))
   let tr₇ := tr₆.append (TREvE (.MessageKey (st.sessionInfo b) .receiver seed pqSalt msg.counter c.rIdx childIdx))
-  have hJ₇ : RkPairUniqInv tr₇ :=
-    rkPairUniqInv_append_other rfl (rkPairUniqInv_append_other rfl hJ₅)
+  have hJ₇ : RkPairUniqInv tr₇ := rkPairUniqInv_append_other rfl (rkPairUniqInv_append_other rfl hJ₅)
   have hnns₇ : NoNewStore tr₀ tr₇ :=
     noNewStore_trans hnns₄ (noNewStore_trans hnns₄₅
       (noNewStore_trans (noNewStore_append_other rfl) (noNewStore_append_other rfl)))
@@ -824,8 +786,7 @@ theorem rkPairUniqInv_preserves_bobStart {tr : ExecTrace} (hinv : SpqrInv tr)
       · dsimp only
         let tr₂ := tr₁.append (NetE key)
         have hJ₂ : RkPairUniqInv tr₂ := rkPairUniqInv_append_other rfl hJ₁
-        have hnns₂ : NoNewStore tr tr₂ :=
-          noNewStore_trans (noNewStore_append_other rfl) (noNewStore_append_other rfl)
+        have hnns₂ : NoNewStore tr tr₂ := noNewStore_trans (noNewStore_append_other rfl) (noNewStore_append_other rfl)
         have hlen₂ : tr.length < tr₂.length := by simp [tr₂, tr₁, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
         have hpk_lt : PeerLtAt tr.length msg.ratchetKey :=
           peerLtAt_of_pub hinv (pub_ratchetKey_of_parseTrSignalMsg hinv
@@ -852,28 +813,22 @@ theorem rkPairUniqInv_preserves_bobStart {tr : ExecTrace} (hinv : SpqrInv tr)
           · rw [ite_eq_right_iff.mpr fun h => absurd h hused]
             exact hJ₂
 
-theorem rkPairUniqInv_reachable {tr : ExecTrace} (hreach : ReachableTrace tr) :
-    RkPairUniqInv tr := by
-  have hLogEv : ∀ {Ev : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT Ev)]
-      (ev : Ev) (t : ExecTrace),
+theorem rkPairUniqInv_reachable {tr : ExecTrace} (hreach : ReachableTrace tr) : RkPairUniqInv tr := by
+  have hLogEv : ∀ {Ev : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT Ev)] (ev : Ev) (t : ExecTrace),
       ((ProtocolEvent.logEvent ev).run t).2.val = t.append (⟨ev⟩ : ProtocolEvent.ExecEntryT Ev) := by
     intro Ev _ ev t
-    rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-      CompTrace.run_bind_snd, Traceful.run_mk]
+    rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1, CompTrace.run_bind_snd, Traceful.run_mk]
     dsimp only; rw [Traceful.run_pure]
   have hStorePQ_snd : ∀ (me : Participant) (st : PQXDHState) (t : ExecTrace),
       ((PersistentLocalState.storeLocalState me st).run t).2.val = t.append (PQStE me st) := by
     intro me st t
-    rw [DY.PersistentLocalState.storeLocalState_eq_1,
-      DY.PersistentGlobalState.storeGlobalState_eq_1,
+    rw [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
       DY.appendEntry_eq_1, Traceful.run_mk]
-  have hStorePQ_bind : ∀ {α : Type} (me : Participant) (st : PQXDHState)
-      (f : Nat → Traceful α) (t : ExecTrace),
+  have hStorePQ_bind : ∀ {α : Type} (me : Participant) (st : PQXDHState) (f : Nat → Traceful α) (t : ExecTrace),
       ((PersistentLocalState.storeLocalState me st >>= f).run t).2.val =
         ((f t.length).run (t.append (PQStE me st))).2.val := by
     intro α me st f t
-    rw [DY.PersistentLocalState.storeLocalState_eq_1,
-      DY.PersistentGlobalState.storeGlobalState_eq_1,
+    rw [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
       DY.appendEntry_eq_1, CompTrace.run_bind_snd, Traceful.run_mk]
   induction hreach with
   | Base => exact rkPairUniqInv_nil
@@ -888,8 +843,7 @@ theorem rkPairUniqInv_reachable {tr : ExecTrace} (hreach : ReachableTrace tr) :
       change RkPairUniqInv ((registerIdentity p).run _).2.val
       unfold registerIdentity
       refine CompPresPQXDH.bind_guardOnTrace_at _ _ ih fun _ => ?_
-      rw [CompTrace.run_genRand_bind_snd,
-        CompPresTRExp.run_logEvent_bind_snd, CompPresTRExp.run_sendMessage_bind_snd,
+      rw [CompTrace.run_genRand_bind_snd, CompPresTRExp.run_logEvent_bind_snd, CompPresTRExp.run_sendMessage_bind_snd,
         CompPresTRExp.run_sendMessage_bind_snd, hStorePQ_snd]
       exact rkPairUniqInv_append_other rfl (rkPairUniqInv_append_other rfl
         (rkPairUniqInv_append_other rfl (rkPairUniqInv_append_other rfl (rkPairUniqInv_append_other rfl ih))))
@@ -925,8 +879,7 @@ theorem rkPairUniqInv_reachable {tr : ExecTrace} (hreach : ReachableTrace tr) :
     · let b : Participant := inp
       change RkPairUniqInv ((genOneTimePrekey b).run _).2.val
       unfold genOneTimePrekey
-      rw [CompTrace.run_genRand_bind_snd,
-        CompPresTRExp.run_logEvent_bind_snd, hStorePQ_bind,
+      rw [CompTrace.run_genRand_bind_snd, CompPresTRExp.run_logEvent_bind_snd, hStorePQ_bind,
         CompPresTRExp.run_sendMessage_bind_snd, Traceful.run_pure]
       exact rkPairUniqInv_append_other rfl (rkPairUniqInv_append_other rfl
         (rkPairUniqInv_append_other rfl (rkPairUniqInv_append_other rfl ih)))
@@ -1010,14 +963,12 @@ theorem rkPairUniqInv_reachable {tr : ExecTrace} (hreach : ReachableTrace tr) :
 then `st₁.rk = st₂.rk` and `p₁ = p₂`. -/
 theorem trStateStoredAt_rk_eq_of_dhs_eq {tr : ExecTrace} (hreach : ReachableTrace tr)
     {p₁ p₂ : Participant} {st₁ st₂ : TRState} {idx₁ idx₂ : Nat}
-    (hst₁ : TRStateStoredAt p₁ st₁ idx₁ tr) (hst₂ : TRStateStoredAt p₂ st₂ idx₂ tr)
-    (hdhs : st₁.dhs = st₂.dhs) :
+    (hst₁ : TRStateStoredAt p₁ st₁ idx₁ tr) (hst₂ : TRStateStoredAt p₂ st₂ idx₂ tr) (hdhs : st₁.dhs = st₂.dhs) :
     st₁.rk = st₂.rk ∧ p₁ = p₂ :=
   (rkPairUniqInv_reachable hreach).pair_uniq p₁ st₁ idx₁ p₂ st₂ idx₂ hst₁ hst₂ hdhs
 
 theorem trStateStoredAt_rk_createChain {tr : ExecTrace} (hreach : ReachableTrace tr)
-    {p : Participant} {st : TRState} {idx : Nat}
-    (hst : TRStateStoredAt p st idx tr) :
+    {p : Participant} {st : TRState} {idx : Nat} (hst : TRStateStoredAt p st idx tr) :
     ∃ t < tr.length, st.dhs = randTerm t 32 ∧
       ∃ rk_p pk_p, PeerLtAt t pk_p ∧ st.rk = (createChain rk_p pk_p (randTerm t 32)).1 :=
   (rkPairUniqInv_reachable hreach).dhs_bound p st idx hst
@@ -1036,8 +987,7 @@ theorem stored_rk_eq_of_dhs_eq {T : ExecTrace} (hT : ReachableTrace T)
 
 /-- A stored ratchet secret `st.dhs` is never a signed-prekey secret. -/
 theorem stored_dhs_ne_spkSk {T : ExecTrace} (hT : ReachableTrace T)
-    {p b : Participant} {st : TRState} {i idx t : Nat}
-    (h : TRStateStoredAt p st i T)
+    {p b : Participant} {st : TRState} {i idx t : Nat} (h : TRStateStoredAt p st i T)
     (hspk : CompTrace.PQXDHStateStoredAt b { kind := .signedPrekey, sk := randTerm t 32 } idx T) :
     st.dhs ≠ randTerm t 32 := by
   intro hdhs
@@ -1058,8 +1008,7 @@ theorem stored_dhs_ne_spkSk {T : ExecTrace} (hT : ReachableTrace T)
 
 /-- The peer key of a stored state's root was received before its own `dhs` was drawn. -/
 theorem stored_peer_lt {T : ExecTrace} (hT : ReachableTrace T)
-    {p : Participant} {st : TRState} {i : Nat}
-    (h : TRStateStoredAt p st i T) {rk1 k : DY.Bytes} {c s : Nat}
+    {p : Participant} {st : TRState} {i : Nat} (h : TRStateStoredAt p st i T) {rk1 k : DY.Bytes} {c s : Nat}
     (hdhs : st.dhs = randTerm s 32) (hrk : st.rk = (createChain rk1 k st.dhs).1)
     (hk : X25519.normalizeX25519Key k = DiffieHellman.dhPk (randTerm c 32)) : c < s := by
   obtain ⟨t, _, hdhs_t, rk_p, pk_p, hpeer_lt, hrk_t⟩ := trStateStoredAt_rk_createChain hT h
@@ -1068,8 +1017,7 @@ theorem stored_peer_lt {T : ExecTrace} (hT : ReachableTrace T)
   rw [hdhs] at hrk
   have hchain_eq : (createChain rk_p pk_p (randTerm s 32)).1 = (createChain rk1 k (randTerm s 32)).1 :=
     hrk_t.symm.trans hrk
-  have hagree : DY.Libsignal.PQXDH.agree pk_p (randTerm s 32) =
-      DY.Libsignal.PQXDH.agree k (randTerm s 32) :=
+  have hagree : DY.Libsignal.PQXDH.agree pk_p (randTerm s 32) = DY.Libsignal.PQXDH.agree k (randTerm s 32) :=
     (CompTermAlgebra.createChain_fst_inj hchain_eq).2
   unfold DY.Libsignal.PQXDH.agree at hagree
   rw [hk] at hagree

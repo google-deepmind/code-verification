@@ -15,11 +15,12 @@ public import Computational.Specifications.Pqxdh.Security.Auth.Game
 /-!
 # Native boundary bit codecs for the PQXDH games and assumptions
 
-**Trusted: definitions used by the statement.** Read this file in full. It imports only
+**Trusted in part.** See `Computational/docs/TRUSTED_BASE.md`. Read this file in full. It imports only
 `BitCodec.lean` and the PQXDH game/assumption definitions, and nothing from
-`Reductions/ReductionDsl/`.
+`Proofs/ReductionDsl/`.
 
-The word-RAM PQXDH statements (`HeadlineAbstract.lean`, `HeadlineRAM.lean`) read the adversary's
+The word-RAM PQXDH statements (`Pqxdh/Security/HeadlineClean.lean`,
+`Composition/HeadlineClean.lean`, `LibsignalCli/HeadlineKeygenClean.lean`) read the adversary's
 game queries, write the game answers, and issue the reduction's assumption-oracle queries as bit
 strings. This file fixes those bit strings: one `BitCodec` instance per native type, defined
 structurally.
@@ -53,7 +54,10 @@ abbrev dec (α : Type) [BitCodec α] (bs : List Bool) : Option (α × List Bool)
 
 /-! ## Fixed-shape data -/
 
-instance instBitCodecUInt32 : BitCodec UInt32 where
+/-- Non-instance compatibility codec for `UInt32` matching the canonical global
+`MainSecurity.instBitCodecUInt32` (`BitCodec.lean`) definitionally (`rfl`), kept non-instance so
+only one global `BitCodec UInt32` instance exists in the transitive closure. -/
+@[instance_reducible] def instBitCodecUInt32 : BitCodec UInt32 where
   encode x := enc x.toBitVec
   decode bs := (dec (BitVec 32) bs).map fun (v, r) => (UInt32.ofBitVec v, r)
 

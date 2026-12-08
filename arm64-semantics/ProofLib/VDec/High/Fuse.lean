@@ -18,8 +18,8 @@ public meta import ProofLib.BV.BitExt
 /-!
 # Flag-Fusion & Width-Cast Normalizer (`ProofLib.VDec.High.Fuse`)
 
-Closed `ConditionHolds` fusion lemmas for `Carbon.subPState`, `Carbon.logicalPState`, and
-`Carbon.addPState`, together with bit-vector width-cast and algebraic identities common in
+Closed `ConditionHolds` fusion lemmas for `AtomSep.subPState`, `AtomSep.logicalPState`, and
+`AtomSep.addPState`, together with bit-vector width-cast and algebraic identities common in
 decompiled pure Lean functions, the closed `vdec_fuse` / `vdec_fuse_eq` tactics, and the
 one-line `vdec_bv_solve_fast` / `vdec_bv_solve` closers wired to `ProofLib.BV.Solve`.
 
@@ -33,7 +33,7 @@ set_option autoImplicit false
 
 namespace VDec.High
 
-open Arm64 Carbon
+open Arm64 AtomSep
 
 /-! ## Unconditional & Conditional `ConditionHolds` Fusion -/
 
@@ -585,22 +585,22 @@ simproc_decl bvShiftedFieldMaskSimproc (BitVec.getLsbD _ _) := fun e => do
   let iExpr := e.getArg! 2
   if (← getNatValue? iExpr).isSome then
     return .continue
-  let some ⟨w, bv⟩ ← Carbon.BV.evalConcreteBV? m | return .continue
+  let some ⟨w, bv⟩ ← AtomSep.BV.evalConcreteBV? m | return .continue
   let wExpr := mkNatLit w
   let v := bv.toNat
   if let some (len, pos) := isShiftedFieldMask? w v then
     let lenExpr := mkNatLit len
     let posExpr := mkNatLit pos
     let sumExpr ← mkAppM ``HAdd.hAdd #[posExpr, lenExpr]
-    let hlen ← Carbon.BV.mkKernelDecideProof (← mkAppM ``LE.le #[sumExpr, wExpr])
+    let hlen ← AtomSep.BV.mkKernelDecideProof (← mkAppM ``LE.le #[sumExpr, wExpr])
     let twoPowSubOne ← mkAppM ``HSub.hSub #[← mkAppM ``HPow.hPow #[mkNatLit 2, lenExpr], mkNatLit 1]
     let baseMask := mkApp2 (mkConst ``BitVec.ofNat) wExpr twoPowSubOne
     let targetMask ← mkAppM ``HShiftLeft.hShiftLeft #[baseMask, posExpr]
-    let hm ← Carbon.BV.mkKernelDecideProof (← mkEq m targetMask)
+    let hm ← AtomSep.BV.mkKernelDecideProof (← mkEq m targetMask)
     let prf := mkAppN (mkConst ``VDec.High.getLsbD_shifted_mask_eq)
       #[wExpr, lenExpr, posExpr, iExpr, m, hlen, hm]
-    let d1 ← Carbon.BV.mkDecideExpr (← mkAppM ``LE.le #[posExpr, iExpr])
-    let d2 ← Carbon.BV.mkDecideExpr (← mkAppM ``LT.lt #[iExpr, sumExpr])
+    let d1 ← AtomSep.BV.mkDecideExpr (← mkAppM ``LE.le #[posExpr, iExpr])
+    let d2 ← AtomSep.BV.mkDecideExpr (← mkAppM ``LT.lt #[iExpr, sumExpr])
     let resExpr := mkApp2 (mkConst ``and) d1 d2
     return .done { expr := resExpr, proof? := some prf }
   let full := (1 <<< w) - 1
@@ -609,17 +609,17 @@ simproc_decl bvShiftedFieldMaskSimproc (BitVec.getLsbD _ _) := fun e => do
       let lenExpr := mkNatLit len
       let posExpr := mkNatLit pos
       let sumExpr ← mkAppM ``HAdd.hAdd #[posExpr, lenExpr]
-      let hlen ← Carbon.BV.mkKernelDecideProof (← mkAppM ``LE.le #[sumExpr, wExpr])
+      let hlen ← AtomSep.BV.mkKernelDecideProof (← mkAppM ``LE.le #[sumExpr, wExpr])
       let twoPowSubOne ← mkAppM ``HSub.hSub #[← mkAppM ``HPow.hPow #[mkNatLit 2, lenExpr], mkNatLit 1]
       let baseMask := mkApp2 (mkConst ``BitVec.ofNat) wExpr twoPowSubOne
       let shifted ← mkAppM ``HShiftLeft.hShiftLeft #[baseMask, posExpr]
       let targetMask ← mkAppM ``Complement.complement #[shifted]
-      let hm ← Carbon.BV.mkKernelDecideProof (← mkEq m targetMask)
+      let hm ← AtomSep.BV.mkKernelDecideProof (← mkEq m targetMask)
       let prf := mkAppN (mkConst ``VDec.High.getLsbD_not_shifted_mask_eq)
         #[wExpr, lenExpr, posExpr, iExpr, m, hlen, hm]
-      let dW ← Carbon.BV.mkDecideExpr (← mkAppM ``LT.lt #[iExpr, wExpr])
-      let d1 ← Carbon.BV.mkDecideExpr (← mkAppM ``LE.le #[posExpr, iExpr])
-      let d2 ← Carbon.BV.mkDecideExpr (← mkAppM ``LT.lt #[iExpr, sumExpr])
+      let dW ← AtomSep.BV.mkDecideExpr (← mkAppM ``LT.lt #[iExpr, wExpr])
+      let d1 ← AtomSep.BV.mkDecideExpr (← mkAppM ``LE.le #[posExpr, iExpr])
+      let d2 ← AtomSep.BV.mkDecideExpr (← mkAppM ``LT.lt #[iExpr, sumExpr])
       let resExpr := mkApp2 (mkConst ``and) dW (mkApp (mkConst ``not) (mkApp2 (mkConst ``and) d1 d2))
       return .done { expr := resExpr, proof? := some prf }
   return .continue
@@ -632,7 +632,7 @@ public section
 
 namespace VDec.High
 
-open Arm64 Carbon
+open Arm64 AtomSep
 
 /-! ## Closed Flag-Fusion & Cast-Normalization Tactics -/
 
@@ -746,7 +746,7 @@ macro "vdec_bfm_solve_fast" : tactic =>
            BitVec.getLsbD_append, BitVec.getLsbD_rotateLeft, BitVec.getLsbD_rotateRight,
            BitVec.getLsbD_replicate, BitVec.getLsbD_allOnes, BitVec.getLsbD_zero,
            BitVec.getLsbD_twoPow, BitVec.getLsbD_ofBool,
-           Carbon.BV.bvMaskGetLsbDSimproc, bvShiftedFieldMaskSimproc,
+           AtomSep.BV.bvMaskGetLsbDSimproc, bvShiftedFieldMaskSimproc,
            BitVec.getLsbD_ofNat, Nat.testBit_two_pow_sub_one]
          first | rfl | grind | (simp_all; omega))
       | bv_solve_fast))

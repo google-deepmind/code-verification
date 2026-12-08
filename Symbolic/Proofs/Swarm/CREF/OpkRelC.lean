@@ -58,8 +58,7 @@ variable {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : Opaque
   {who : List Participant} {ok : Nat → Bool} {used used' : Bool}
   {acc blk : List MachineEvent}
 
-theorem cOpkRelC_nil : COpkRelC interpretation r S who ok used [] :=
-  cOpkRelOn_nil fun _ _ h => h.1.1
+theorem cOpkRelC_nil : COpkRelC interpretation r S who ok used [] := cOpkRelOn_nil fun _ _ h => h.1.1
 
 theorem COpkRelC.apply (h : COpkRelC interpretation r S who ok used acc)
     (hw : r.withOpk = true) (hu : used = false) {g : Ghost} {ms : List Move}
@@ -67,45 +66,34 @@ theorem COpkRelC.apply (h : COpkRelC interpretation r S who ok used acc)
     DY.Libsignal.PQXDH.opkUsedB (runTraceMoves r ms) r.bob (setupPublic r 8) = false :=
   h hw hu g ms hc
 
-theorem cOpkRelC_of_no_accept'
-    (hopk : COpkRelC interpretation r S who ok used acc)
-    (hused : used' = false → used = false)
-    (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
+theorem cOpkRelC_of_no_accept' (hopk : COpkRelC interpretation r S who ok used acc)
+    (hused : used' = false → used = false) (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
     (hnoacc : ∀ e ∈ blk, eventKind e ≠ .accept) :
     COpkRelC interpretation r S who ok used' (acc ++ blk) :=
   cOpkRelOn_of_no_accept' xplPrefixClosed_clean hopk hused hhead hnoacc
 
-theorem cOpkRelC_of_no_accept
-    (hopk : COpkRelC interpretation r S who ok used acc)
-    (hused : used' = false → used = false)
-    (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
+theorem cOpkRelC_of_no_accept (hopk : COpkRelC interpretation r S who ok used acc)
+    (hused : used' = false → used = false) (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
     (hreach : ∀ g ms, MatchedPrefix interpretation r S who g ms (acc ++ blk) →
       ∀ ms₀ δ, ms = ms₀ ++ δ → (runTraceMoves r ms₀).Reachable Composed.reachability)
     (hnoacc : ∀ e ∈ blk, eventKind e ≠ .accept) :
     COpkRelC interpretation r S who ok used' (acc ++ blk) :=
   cOpkRelOn_of_no_accept xplPrefixClosed_clean hopk hused hhead hreach hnoacc
 
-theorem cOpkRelC_of_no_opkNamed_recv
-    (hopk : COpkRelC interpretation r S who ok used acc)
-    (hused : used' = false → used = false)
-    (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
+theorem cOpkRelC_of_no_opkNamed_recv (hopk : COpkRelC interpretation r S who ok used acc)
+    (hused : used' = false → used = false) (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
     (hreach : ∀ g ms, MatchedPrefix interpretation r S who g ms (acc ++ blk) →
       ∀ ms₀ δ, ms = ms₀ ++ δ → (runTraceMoves r ms₀).Reachable Composed.reachability)
     (hnoopk : ∀ b, MachineEvent.recv b ∈ blk → ¬ OpkNamed r b true) :
     COpkRelC interpretation r S who ok used' (acc ++ blk) :=
   cOpkRelOn_of_no_opkNamed_recv xplPrefixClosed_clean hopk hused hhead hreach hnoopk
 
-theorem cOpkRelC_of_exists {b d pt : HwBytes}
-    (hopk : COpkRelC interpretation r S who ok used acc)
-    (hused : used' = false → used = false)
-    (hreach : ∀ g ms,
+theorem cOpkRelC_of_exists {b d pt : HwBytes} (hopk : COpkRelC interpretation r S who ok used acc)
+    (hused : used' = false → used = false) (hreach : ∀ g ms,
       MatchedPrefix interpretation r S who g ms (acc ++ [.recv b, .rng d, .accept pt]) →
       ∀ ms₀ δ, ms = ms₀ ++ δ → (runTraceMoves r ms₀).Reachable Composed.reachability)
-    (hex : ¬ OpkNamed r b true ∨
-      ∃ g₀ ms₀ b' a kh regIdxA mh pqIdx spqrMsgIdx n,
-        kh.opk = none ∧
-        List.Forall₂ (EventMatchesEntry interpretation r S g₀)
-          [.recv b, .rng d, .accept pt]
+    (hex : ¬ OpkNamed r b true ∨ ∃ g₀ ms₀ b' a kh regIdxA mh pqIdx spqrMsgIdx n, kh.opk = none ∧
+        List.Forall₂ (EventMatchesEntry interpretation r S g₀) [.recv b, .rng d, .accept pt]
           ((Move.bobStart b' a kh regIdxA mh pqIdx spqrMsgIdx (n + 1)).vis (runTraceMoves r ms₀))) :
     COpkRelC interpretation r S who ok used' (acc ++ [.recv b, .rng d, .accept pt]) :=
   cOpkRelOn_of_exists xplPrefixClosed_clean hopk hused hreach hex

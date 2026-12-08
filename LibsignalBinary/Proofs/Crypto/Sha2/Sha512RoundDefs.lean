@@ -27,7 +27,7 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Sha2.Sha512RoundDefs
 
 open Arm64 ProofLib
-open Carbon.Pure (leBytes64_word64OfBytesLE)
+open AtomSep.Pure (leBytes64_word64OfBytesLE)
 open LibsignalBinary.Proofs.HookDischarge.CryptoSha512.Sha512Ref (
   sha512K beU64OfBytes
   sha512SmallSigma0 sha512SmallSigma1 sha512BigSigma0 sha512BigSigma1

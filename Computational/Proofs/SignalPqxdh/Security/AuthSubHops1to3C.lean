@@ -178,19 +178,17 @@ theorem primBounded_consumeFirstMPrim_take {α : Type}
   primBounded_mono (primBounded_consumeFirstMPrim p mark k hp (xs.take N))
     (Nat.mul_le_mul_right k (List.length_take_le N xs))
 
+private theorem primBounded_primQ_bind {β : Type} {op : PrimQuery}
+    {f : (primSpec.Range op) → OracleComp PrimBaseSpec β} {n : Nat}
+    (hf : ∀ x, PrimBounded (f x) n) :
+    PrimBounded (primQ op >>= f) (n + 1) :=
+  primBounded_bind_le n (primBounded_primQ op) hf
+
 theorem primBounded_matchSentOPKPrim (r : RecvdOPKEvent) (s : SentOPKEvent) :
     PrimBounded (matchSentOPKPrim r s) 10 := by
   unfold matchSentOPKPrim
-  refine primBounded_bind_le 9 (primBounded_primQ _) (fun _ => ?_)
-  refine primBounded_bind_le 8 (primBounded_primQ _) (fun _ => ?_)
-  refine primBounded_bind_le 7 (primBounded_primQ _) (fun _ => ?_)
-  refine primBounded_bind_le 6 (primBounded_primQ _) (fun _ => ?_)
-  refine primBounded_bind_le 5 (primBounded_primQ _) (fun _ => ?_)
-  refine primBounded_bind_le 4 (primBounded_primQ _) (fun _ => ?_)
-  refine primBounded_bind_le 3 (primBounded_primQ _) (fun _ => ?_)
-  refine primBounded_bind_le 2 (primBounded_primQ _) (fun _ => ?_)
-  refine primBounded_bind_le 1 (primBounded_primQ _) (fun _ => ?_)
-  exact primBounded_bind_le 0 (primBounded_primQ _) (fun _ => primBounded_pure')
+  repeat refine primBounded_primQ_bind fun _ => ?_
+  exact primBounded_pure'
 
 theorem simulateQ_matchSentOPKPrim (P : Primitives) (r : RecvdOPKEvent) (s : SentOPKEvent) :
     simulateQ (primBaseImpl P) (matchSentOPKPrim r s) = pure (matchSentOPK P r s) := rfl
@@ -204,24 +202,16 @@ theorem simulateQ_consumeFirstMPrim_opk (P : Primitives) (r : RecvdOPKEvent) :
   | x :: xs => by
     simp only [consumeFirstMPrim, consumeMatchingSentOPK, simulateQ_bind,
       simulateQ_matchSentOPKPrim, pure_bind]
-    cases matchSentOPK P r x with
-    | true => rfl
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
-      rw [simulateQ_consumeFirstMPrim_opk P r xs, pure_bind]
-      rfl
+    cases matchSentOPK P r x
+    · simp only [Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
+      rw [simulateQ_consumeFirstMPrim_opk P r xs, pure_bind]; rfl
+    · rfl
 
 theorem primBounded_matchSentNoOPKPrim (r : RecvdNoOPKEvent) (s : SentNoOPKEvent) :
     PrimBounded (matchSentNoOPKPrim r s) 8 := by
   unfold matchSentNoOPKPrim
-  refine primBounded_bind_le 7 (primBounded_primQ _) (fun _ => ?_)
-  refine primBounded_bind_le 6 (primBounded_primQ _) (fun _ => ?_)
-  refine primBounded_bind_le 5 (primBounded_primQ _) (fun _ => ?_)
-  refine primBounded_bind_le 4 (primBounded_primQ _) (fun _ => ?_)
-  refine primBounded_bind_le 3 (primBounded_primQ _) (fun _ => ?_)
-  refine primBounded_bind_le 2 (primBounded_primQ _) (fun _ => ?_)
-  refine primBounded_bind_le 1 (primBounded_primQ _) (fun _ => ?_)
-  exact primBounded_bind_le 0 (primBounded_primQ _) (fun _ => primBounded_pure')
+  repeat refine primBounded_primQ_bind fun _ => ?_
+  exact primBounded_pure'
 
 theorem simulateQ_matchSentNoOPKPrim (P : Primitives) (r : RecvdNoOPKEvent) (s : SentNoOPKEvent) :
     simulateQ (primBaseImpl P) (matchSentNoOPKPrim r s) = pure (matchSentNoOPK P r s) := rfl
@@ -235,12 +225,10 @@ theorem simulateQ_consumeFirstMPrim_noOpk (P : Primitives) (r : RecvdNoOPKEvent)
   | x :: xs => by
     simp only [consumeFirstMPrim, consumeMatchingSentNoOPK, simulateQ_bind,
       simulateQ_matchSentNoOPKPrim, pure_bind]
-    cases matchSentNoOPK P r x with
-    | true => rfl
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
-      rw [simulateQ_consumeFirstMPrim_noOpk P r xs, pure_bind]
-      rfl
+    cases matchSentNoOPK P r x
+    · simp only [Bool.false_eq_true, ↓reduceIte, simulateQ_bind]
+      rw [simulateQ_consumeFirstMPrim_noOpk P r xs, pure_bind]; rfl
+    · rfl
 
 theorem primBounded_checkBundleProvenanceExactPrim (S : Setup)
     (principals : List (Nat × PrincipalEntry))
@@ -350,27 +338,17 @@ theorem simulateQ_checkBundleSpkHonIdealPrim (S : Setup) (P : Primitives)
 theorem primBounded_sameOpkPkPrim (o1 o2 : Option Bytes) :
     PrimBounded (sameOpkPkPrim o1 o2) 2 := by
   unfold sameOpkPkPrim
-  cases o1 <;> cases o2
-  · exact primBounded_pure'
-  · exact primBounded_pure'
-  · exact primBounded_pure'
-  · refine primBounded_bind_le 1 (primBounded_primQ _) (fun _ => ?_)
-    exact primBounded_bind_le 0 (primBounded_primQ _) (fun _ => primBounded_pure')
+  cases o1 <;> cases o2 <;> try exact primBounded_pure'
+  exact primBounded_primQ_bind fun _ => primBounded_primQ_bind fun _ => primBounded_pure'
 
 theorem primBounded_matchIdealAuthHandshakePrim {S : Setup}
     (ikBPk spkBPk : Bytes) (opkBPk? : Option Bytes) (pqspkBPk : Bytes)
     (hdr : HandshakeHdr) (s : IdealAuthSession S) :
     PrimBounded (matchIdealAuthHandshakePrim ikBPk spkBPk opkBPk? pqspkBPk hdr s) 10 := by
   unfold matchIdealAuthHandshakePrim
-  refine primBounded_bind_le 9 (primBounded_primQ _) (fun _ => ?_)
-  refine primBounded_bind_le 8 (primBounded_primQ _) (fun _ => ?_)
-  refine primBounded_bind_le 7 (primBounded_primQ _) (fun _ => ?_)
-  refine primBounded_bind_le 6 (primBounded_primQ _) (fun _ => ?_)
-  refine primBounded_bind_le 5 (primBounded_primQ _) (fun _ => ?_)
-  refine primBounded_bind_le 4 (primBounded_primQ _) (fun _ => ?_)
+  iterate 6 refine primBounded_primQ_bind fun _ => ?_
   refine primBounded_bind_le 2 (primBounded_sameOpkPkPrim opkBPk? s.peerOpkPk?) (fun _ => ?_)
-  refine primBounded_bind_le 1 (primBounded_primQ _) (fun _ => ?_)
-  exact primBounded_bind_le 0 (primBounded_primQ _) (fun _ => primBounded_pure')
+  exact primBounded_primQ_bind fun _ => primBounded_primQ_bind fun _ => primBounded_pure'
 
 theorem simulateQ_matchIdealAuthHandshakePrim {S : Setup} (P : Primitives)
     (ikBPk spkBPk : Bytes) (opkBPk? : Option Bytes) (pqspkBPk : Bytes)
@@ -638,49 +616,24 @@ theorem primBounded_recvFinishTag_runPrim (S : Setup) (checkAuth : Bool) (tag : 
       List ((Bytes × Bytes) × (Bytes × Bytes)))) :
     PrimBounded (tag.runPrim S checkAuth res?) (S.N_dh * 12) := by
   have h12 : S.N_dh * 2 + S.N_dh * 10 = S.N_dh * 12 := by omega
-  cases tag with
-  | opk k j o kEntry bEntry oEntry usedTriples' msg hstDec =>
+  cases tag <;> (
     unfold RecvFinishTag.runPrim
     cases res? with
     | none => exact primBounded_pure'
     | some val =>
-      rcases val with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩
-      dsimp only
-      rw [← h12]
-      refine primBounded_bind_le (S.N_dh * 10)
-        (primBounded_findHonestPrincipalPrim S hstDec.base.principals msg.hdr.ikAPk) (fun r => ?_)
+      rcases val with ⟨_, _, _, _, _, _⟩; dsimp only; rw [← h12]
+      refine primBounded_bind_le (S.N_dh * 10) (primBounded_findHonestPrincipalPrim S _ _) (fun r => ?_)
       cases r with
       | none => exact primBounded_pure'
       | some sp =>
-        rcases sp with ⟨_, senderEntry⟩
-        dsimp only
+        rcases sp with ⟨_, _⟩; dsimp only
         split_ifs
         · exact primBounded_bind_le 0
-            (primBounded_consumeFirstMPrim_take _ _ 10 S.N_dh hstDec.base.sentOPKEvents
-              (primBounded_matchSentOPKPrim _))
+            (primBounded_consumeFirstMPrim_take _ _ 10 S.N_dh _ (fun a => by
+              first | exact primBounded_matchSentOPKPrim _ a
+                    | exact (primBounded_matchSentNoOPKPrim _ a).mono (by omega)))
             (fun _ => primBounded_pure')
-        · exact primBounded_pure'
-  | noOpk k j l kEntry bEntry usedTriples' msg hstDec =>
-    unfold RecvFinishTag.runPrim
-    cases res? with
-    | none => exact primBounded_pure'
-    | some val =>
-      rcases val with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩
-      dsimp only
-      rw [← h12]
-      refine primBounded_bind_le (S.N_dh * 10)
-        (primBounded_findHonestPrincipalPrim S hstDec.base.principals msg.hdr.ikAPk) (fun r => ?_)
-      cases r with
-      | none => exact primBounded_pure'
-      | some sp =>
-        rcases sp with ⟨_, senderEntry⟩
-        dsimp only
-        split_ifs
-        · exact primBounded_bind_le 0
-            (primBounded_consumeFirstMPrim_take _ _ 10 S.N_dh hstDec.base.sentNoOPKEvents
-              (fun a => (primBounded_matchSentNoOPKPrim _ a).mono (by omega)))
-            (fun _ => primBounded_pure')
-        · exact primBounded_pure'
+        · exact primBounded_pure')
 
 theorem simulateQ_recvFinishTag_runPrim (S : Setup) (checkAuth : Bool) (P : Primitives)
     (tag : RecvFinishTag S)
@@ -691,47 +644,25 @@ theorem simulateQ_recvFinishTag_runPrim (S : Setup) (checkAuth : Bool) (P : Prim
     (hSentNoOPK : tag.hstDec.base.sentNoOPKEvents.length ≤ S.N_dh) :
     simulateQ (primBaseImpl P) (tag.runPrim S checkAuth res?) =
       pure (tag.toPure checkAuth P res?) := by
-  cases tag with
-  | opk k j o kEntry bEntry oEntry usedTriples' msg hstDec =>
-    unfold RecvFinishTag.runPrim RecvFinishTag.toPure finishAuthHybridRecvOPK
+  cases tag <;> (
+    unfold RecvFinishTag.runPrim RecvFinishTag.toPure
+    try unfold finishAuthHybridRecvOPK
+    try unfold finishAuthHybridRecvNoOPK
     cases res? with
     | none => rfl
     | some val =>
-      rcases val with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩
-      dsimp only [RecvFinishTag.hstDec] at hPrin hSentOPK ⊢
-      rw [simulateQ_bind,
-          simulateQ_findHonestPrincipalPrim S P hstDec.base.principals msg.hdr.ikAPk hPrin,
-          pure_bind]
-      cases findHonestPrincipal P hstDec.base.principals msg.hdr.ikAPk with
+      rcases val with ⟨_, _, _, _, _, _⟩
+      dsimp only [RecvFinishTag.hstDec] at hPrin hSentOPK hSentNoOPK ⊢
+      rw [simulateQ_bind, simulateQ_findHonestPrincipalPrim S P _ _ hPrin, pure_bind]
+      cases findHonestPrincipal P _ _ with
       | none => rfl
       | some sp =>
-        rcases sp with ⟨_, senderEntry⟩
-        dsimp only
+        rcases sp with ⟨_, _⟩; dsimp only
         split_ifs
-        · rw [List.take_of_length_le hSentOPK, simulateQ_bind,
-              simulateQ_consumeFirstMPrim_opk P _ hstDec.base.sentOPKEvents, pure_bind]
-          rfl
-        · rfl
-  | noOpk k j l kEntry bEntry usedTriples' msg hstDec =>
-    unfold RecvFinishTag.runPrim RecvFinishTag.toPure finishAuthHybridRecvNoOPK
-    cases res? with
-    | none => rfl
-    | some val =>
-      rcases val with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩
-      dsimp only [RecvFinishTag.hstDec] at hPrin hSentNoOPK ⊢
-      rw [simulateQ_bind,
-          simulateQ_findHonestPrincipalPrim S P hstDec.base.principals msg.hdr.ikAPk hPrin,
-          pure_bind]
-      cases findHonestPrincipal P hstDec.base.principals msg.hdr.ikAPk with
-      | none => rfl
-      | some sp =>
-        rcases sp with ⟨_, senderEntry⟩
-        dsimp only
-        split_ifs
-        · rw [List.take_of_length_le hSentNoOPK, simulateQ_bind,
-              simulateQ_consumeFirstMPrim_noOpk P _ hstDec.base.sentNoOPKEvents, pure_bind]
-          rfl
-        · rfl
+        · first
+          | (rw [List.take_of_length_le hSentOPK, simulateQ_bind, simulateQ_consumeFirstMPrim_opk, pure_bind]; rfl)
+          | (rw [List.take_of_length_le hSentNoOPK, simulateQ_bind, simulateQ_consumeFirstMPrim_noOpk, pure_bind]; rfl)
+        · rfl)
 
 theorem recvFinishTag_toPure_cacheAuthAdvKeys {S : Setup} (checkAuth : Bool) (P : Primitives)
     (tag : RecvFinishTag S)
@@ -739,33 +670,17 @@ theorem recvFinishTag_toPure_cacheAuthAdvKeys {S : Setup} (checkAuth : Bool) (P 
       List ((Bytes × Bytes) × (Bytes × Bytes)))) :
     (tag.mapState (cacheAuthAdvKeys P)).toPure checkAuth P res? =
       Prod.map id (cacheAuthAdvKeys P) (tag.toPure checkAuth P res?) := by
-  cases tag with
-  | opk k j o kEntry bEntry oEntry usedTriples' msg hstDec =>
-    unfold RecvFinishTag.mapState RecvFinishTag.toPure finishAuthHybridRecvOPK cacheAuthAdvKeys
+  cases tag <;> (
+    unfold RecvFinishTag.mapState RecvFinishTag.toPure cacheAuthAdvKeys
+    try unfold finishAuthHybridRecvOPK
+    try unfold finishAuthHybridRecvNoOPK
     cases res? with
     | none => rfl
     | some val =>
-      rcases val with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩
-      dsimp only
-      cases findHonestPrincipal P hstDec.base.principals msg.hdr.ikAPk with
+      rcases val with ⟨_, _, _, _, _, _⟩; dsimp only
+      cases findHonestPrincipal P _ _ with
       | none => rfl
-      | some sp =>
-        rcases sp with ⟨_, senderEntry⟩
-        dsimp only
-        split_ifs <;> rfl
-  | noOpk k j l kEntry bEntry usedTriples' msg hstDec =>
-    unfold RecvFinishTag.mapState RecvFinishTag.toPure finishAuthHybridRecvNoOPK cacheAuthAdvKeys
-    cases res? with
-    | none => rfl
-    | some val =>
-      rcases val with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩
-      dsimp only
-      cases findHonestPrincipal P hstDec.base.principals msg.hdr.ikAPk with
-      | none => rfl
-      | some sp =>
-        rcases sp with ⟨_, senderEntry⟩
-        dsimp only
-        split_ifs <;> rfl
+      | some sp => rcases sp with ⟨_, _⟩; dsimp only; split_ifs <;> rfl)
 
 @[expose] def PreparedAuthRecvPrim.toPure {S : Setup} (checkAuth : Bool) (P : Primitives)
     (p : PreparedAuthRecvPrim S) : PreparedAuthRecv S where
@@ -881,61 +796,30 @@ theorem primBounded_prepareAuthHybridRecvOPKPrim (S : Setup)
     (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) (msg : PreKeyMsg)
     (hst : AuthHybridState S) :
     PrimBounded (prepareAuthHybridRecvOPKPrim S k j o msg hst) (S.N_dh * 14 + 12) := by
-  unfold prepareAuthHybridRecvOPKPrim
-  dsimp only
+  unfold prepareAuthHybridRecvOPKPrim; dsimp only
+  iterate 3 (split; · exact primBounded_pure')
+  refine primBounded_bind_le (S.N_dh * 12 + 10)
+    (primBounded_koskSenderOkPrim S hst.base.principals hst.base.advKeys msg.hdr.ikAPk)
+    (fun _ => ?_) (by omega)
   split; · exact primBounded_pure'
-  split
-  · exact primBounded_pure'
-  · split
-    · exact primBounded_pure'
-    · have htot : (S.N_dh * 2 + 2) + (S.N_dh * 12 + 10) = S.N_dh * 14 + 12 := by omega
-      rw [← htot]
-      refine primBounded_bind_le (S.N_dh * 12 + 10)
-        (primBounded_koskSenderOkPrim S hst.base.principals hst.base.advKeys msg.hdr.ikAPk)
-        (fun koskOk => ?_)
-      split
-      · exact primBounded_pure'
-      · split
-        · split
-          · exact primBounded_pure'
-          · refine primBounded_bind_le (S.N_dh * 12 + 9) (primBounded_primQ _)
-              (fun canon => ?_) (by omega)
-            refine primBounded_bind_le (S.N_dh * 12 + 8) (primBounded_primQ _)
-              (fun canonEph => ?_) (by omega)
-            split
-            · exact primBounded_pure'
-            · refine primBounded_bind_le (S.N_dh * 12 + 7) (primBounded_primQ _)
-                (fun ss? => ?_) (by omega)
-              cases ss? with
-              | none => exact primBounded_pure'
-              | some ss =>
-                dsimp only
-                refine primBounded_bind_le (S.N_dh * 12 + 6) (primBounded_primQ _)
-                  (fun _ => ?_) (by omega)
-                refine primBounded_bind_le (S.N_dh * 12 + 5) (primBounded_primQ _)
-                  (fun _ => ?_) (by omega)
-                refine primBounded_bind_le (S.N_dh * 12 + 4) (primBounded_primQ _)
-                  (fun _ => ?_) (by omega)
-                refine primBounded_bind_le (S.N_dh * 12 + 3) (primBounded_primQ _)
-                  (fun _ => ?_) (by omega)
-                refine primBounded_bind_le (S.N_dh * 12 + 2) (primBounded_primQ _)
-                  (fun _ => ?_) (by omega)
-                refine primBounded_bind_le (S.N_dh * 10 + 2)
-                  (primBounded_findHonestPrincipalPrim S hst.base.principals msg.hdr.ikAPk)
-                  (fun _ => ?_) (by omega)
-                refine primBounded_bind_le 2
-                  (primBounded_findMPrim_take _ 10 S.N_dh _
-                    (primBounded_matchIdealAuthHandshakePrim _ _ _ _ _))
-                  (fun matchedSess? => ?_) (by omega)
-                cases matchedSess? with
-                | none =>
-                  exact primBounded_pure'
-                | some s =>
-                  dsimp only
-                  refine primBounded_bind_le 1 (primBounded_primQ _) (fun _ => ?_) (by omega)
-                  exact primBounded_bind_le 0 (primBounded_primQ _)
-                    (fun _ => primBounded_pure') (by omega)
-        · exact primBounded_pure'
+  split; swap; · exact primBounded_pure'
+  split; · exact primBounded_pure'
+  iterate 2 refine primBounded_primQ_bind fun _ => ?_
+  split; · exact primBounded_pure'
+  refine primBounded_primQ_bind fun ss? => ?_
+  cases ss? with
+  | none => exact primBounded_pure'
+  | some _ =>
+    dsimp only
+    iterate 5 refine primBounded_primQ_bind fun _ => ?_
+    refine primBounded_bind_le (S.N_dh * 10 + 2)
+      (primBounded_findHonestPrincipalPrim S hst.base.principals msg.hdr.ikAPk) (fun _ => ?_) (by omega)
+    refine primBounded_bind_le 2
+      (primBounded_findMPrim_take _ 10 S.N_dh _ (primBounded_matchIdealAuthHandshakePrim _ _ _ _ _))
+      (fun matchedSess? => ?_) (by omega)
+    cases matchedSess? with
+    | none => exact primBounded_pure'
+    | some _ => exact primBounded_primQ_bind fun _ => primBounded_primQ_bind fun _ => primBounded_pure'
 
 theorem simulateQ_prepareAuthHybridRecvOPKPrim (S : Setup) (P : Primitives)
     (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) (msg : PreKeyMsg)
@@ -945,51 +829,29 @@ theorem simulateQ_prepareAuthHybridRecvOPKPrim (S : Setup) (P : Primitives)
     (hAdv : ValidAdvKeysPow8 P hst.base.advKeys) :
     simulateQ (primBaseImpl P) (prepareAuthHybridRecvOPKPrim S k j o msg hst) =
       pure (prepareAuthHybridRecvOPKPure P k j o msg hst) := by
-  unfold prepareAuthHybridRecvOPKPrim prepareAuthHybridRecvOPKPure
-  dsimp only
+  unfold prepareAuthHybridRecvOPKPrim prepareAuthHybridRecvOPKPure; dsimp only
+  iterate 3 (split; · rfl)
+  rw [simulateQ_bind, simulateQ_koskSenderOkPrim S P _ _ _ hPrin hAdv, pure_bind]
   split; · rfl
-  split
-  · rfl
-  · split
-    · rfl
-    · rw [simulateQ_bind,
-          simulateQ_koskSenderOkPrim S P hst.base.principals hst.base.advKeys
-            msg.hdr.ikAPk hPrin hAdv,
-          pure_bind]
-      split
-      · rfl
-      · rcases h1 : hst.base.principals.find? (fun (idx, _) => idx == k.val)
-          with _ | ⟨_, kEntry⟩ <;>
-        rcases h2 : hst.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val))
-          with _ | ⟨_, bEntry⟩ <;>
-        rcases h3 : hst.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val))
-          with _ | ⟨_, oEntry⟩ <;>
-        simp only [h1, h2, h3]
-        all_goals try rfl
-        split
-        · rfl
-        · rw [simulateQ_bind, simulateQ_primQ_isCanonical, pure_bind,
-              simulateQ_bind, simulateQ_primQ_isCanonical, pure_bind]
-          split
-          · rfl
-          · rw [simulateQ_bind, simulateQ_primQ_kemDecaps, pure_bind]
-            cases P.kemDecaps _ msg.hdr.kemCt with
-            | none => rfl
-            | some ss =>
-              dsimp only
-              repeat rw [simulateQ_bind, simulateQ_primQ_x25519, pure_bind]
-              rw [simulateQ_bind,
-                  simulateQ_findHonestPrincipalPrim S P hst.base.principals msg.hdr.ikAPk hPrin,
-                  pure_bind, List.take_of_length_le hIdeal, simulateQ_bind,
-                  simulateQ_findMPrim P _
-                    (matchIdealAuthHandshake P _ _ _ _ msg.hdr)
-                    (simulateQ_matchIdealAuthHandshakePrim P _ _ _ _ _)
-                    hst.idealSessions,
-                  pure_bind]
-              cases hst.idealSessions.find?
-                (matchIdealAuthHandshake P _ _ _ _ msg.hdr) with
-              | none => rfl
-              | some s => rfl
+  rcases h1 : hst.base.principals.find? (fun (idx, _) => idx == k.val) with _ | ⟨_, kEntry⟩ <;>
+  rcases h2 : hst.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with _ | ⟨_, bEntry⟩ <;>
+  rcases h3 : hst.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with _ | ⟨_, oEntry⟩ <;>
+  simp only [h1, h2, h3]
+  all_goals try rfl
+  split; · rfl
+  rw [simulateQ_bind, simulateQ_primQ_isCanonical, pure_bind, simulateQ_bind, simulateQ_primQ_isCanonical, pure_bind]
+  split; · rfl
+  rw [simulateQ_bind, simulateQ_primQ_kemDecaps, pure_bind]
+  cases P.kemDecaps _ msg.hdr.kemCt with
+  | none => rfl
+  | some _ =>
+    dsimp only
+    repeat rw [simulateQ_bind, simulateQ_primQ_x25519, pure_bind]
+    rw [simulateQ_bind, simulateQ_findHonestPrincipalPrim S P _ _ hPrin, pure_bind,
+        List.take_of_length_le hIdeal, simulateQ_bind,
+        simulateQ_findMPrim P _ (matchIdealAuthHandshake P _ _ _ _ msg.hdr)
+          (simulateQ_matchIdealAuthHandshakePrim P _ _ _ _ _) hst.idealSessions, pure_bind]
+    cases hst.idealSessions.find? (matchIdealAuthHandshake P _ _ _ _ msg.hdr) <;> rfl
 
 @[expose] def prepareAuthHybridRecvNoOPKPure {S : Setup} (P : Primitives)
     (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk) (msg : PreKeyMsg)
@@ -1083,57 +945,29 @@ theorem primBounded_prepareAuthHybridRecvNoOPKPrim (S : Setup)
     (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk) (msg : PreKeyMsg)
     (hst : AuthHybridState S) :
     PrimBounded (prepareAuthHybridRecvNoOPKPrim S k j l msg hst) (S.N_dh * 14 + 11) := by
-  unfold prepareAuthHybridRecvNoOPKPrim
-  dsimp only
+  unfold prepareAuthHybridRecvNoOPKPrim; dsimp only
+  iterate 3 (split; · exact primBounded_pure')
+  refine primBounded_bind_le (S.N_dh * 12 + 9)
+    (primBounded_koskSenderOkPrim S hst.base.principals hst.base.advKeys msg.hdr.ikAPk)
+    (fun _ => ?_) (by omega)
   split; · exact primBounded_pure'
-  split
-  · exact primBounded_pure'
-  · split
-    · exact primBounded_pure'
-    · have htot : (S.N_dh * 2 + 2) + (S.N_dh * 12 + 9) = S.N_dh * 14 + 11 := by omega
-      rw [← htot]
-      refine primBounded_bind_le (S.N_dh * 12 + 9)
-        (primBounded_koskSenderOkPrim S hst.base.principals hst.base.advKeys msg.hdr.ikAPk)
-        (fun koskOk => ?_)
-      split
-      · exact primBounded_pure'
-      · split
-        · refine primBounded_bind_le (S.N_dh * 12 + 8) (primBounded_primQ _)
-            (fun canon => ?_) (by omega)
-          refine primBounded_bind_le (S.N_dh * 12 + 7) (primBounded_primQ _)
-            (fun canonEph => ?_) (by omega)
-          split
-          · exact primBounded_pure'
-          · refine primBounded_bind_le (S.N_dh * 12 + 6) (primBounded_primQ _)
-              (fun ss? => ?_) (by omega)
-            cases ss? with
-            | none => exact primBounded_pure'
-            | some ss =>
-              dsimp only
-              refine primBounded_bind_le (S.N_dh * 12 + 5) (primBounded_primQ _)
-                (fun _ => ?_) (by omega)
-              refine primBounded_bind_le (S.N_dh * 12 + 4) (primBounded_primQ _)
-                (fun _ => ?_) (by omega)
-              refine primBounded_bind_le (S.N_dh * 12 + 3) (primBounded_primQ _)
-                (fun _ => ?_) (by omega)
-              refine primBounded_bind_le (S.N_dh * 12 + 2) (primBounded_primQ _)
-                (fun _ => ?_) (by omega)
-              refine primBounded_bind_le (S.N_dh * 10 + 2)
-                (primBounded_findHonestPrincipalPrim S hst.base.principals msg.hdr.ikAPk)
-                (fun _ => ?_) (by omega)
-              refine primBounded_bind_le 2
-                (primBounded_findMPrim_take _ 10 S.N_dh _
-                  (primBounded_matchIdealAuthHandshakePrim _ _ _ _ _))
-                (fun matchedSess? => ?_) (by omega)
-              cases matchedSess? with
-              | none =>
-                exact primBounded_pure'
-              | some s =>
-                dsimp only
-                refine primBounded_bind_le 1 (primBounded_primQ _) (fun _ => ?_) (by omega)
-                exact primBounded_bind_le 0 (primBounded_primQ _)
-                  (fun _ => primBounded_pure') (by omega)
-        · exact primBounded_pure'
+  split; swap; · exact primBounded_pure'
+  iterate 2 refine primBounded_primQ_bind fun _ => ?_
+  split; · exact primBounded_pure'
+  refine primBounded_primQ_bind fun ss? => ?_
+  cases ss? with
+  | none => exact primBounded_pure'
+  | some _ =>
+    dsimp only
+    iterate 4 refine primBounded_primQ_bind fun _ => ?_
+    refine primBounded_bind_le (S.N_dh * 10 + 2)
+      (primBounded_findHonestPrincipalPrim S hst.base.principals msg.hdr.ikAPk) (fun _ => ?_) (by omega)
+    refine primBounded_bind_le 2
+      (primBounded_findMPrim_take _ 10 S.N_dh _ (primBounded_matchIdealAuthHandshakePrim _ _ _ _ _))
+      (fun matchedSess? => ?_) (by omega)
+    cases matchedSess? with
+    | none => exact primBounded_pure'
+    | some _ => exact primBounded_primQ_bind fun _ => primBounded_primQ_bind fun _ => primBounded_pure'
 
 theorem simulateQ_prepareAuthHybridRecvNoOPKPrim (S : Setup) (P : Primitives)
     (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk) (msg : PreKeyMsg)
@@ -1143,47 +977,27 @@ theorem simulateQ_prepareAuthHybridRecvNoOPKPrim (S : Setup) (P : Primitives)
     (hAdv : ValidAdvKeysPow8 P hst.base.advKeys) :
     simulateQ (primBaseImpl P) (prepareAuthHybridRecvNoOPKPrim S k j l msg hst) =
       pure (prepareAuthHybridRecvNoOPKPure P k j l msg hst) := by
-  unfold prepareAuthHybridRecvNoOPKPrim prepareAuthHybridRecvNoOPKPure
-  dsimp only
+  unfold prepareAuthHybridRecvNoOPKPrim prepareAuthHybridRecvNoOPKPure; dsimp only
+  iterate 3 (split; · rfl)
+  rw [simulateQ_bind, simulateQ_koskSenderOkPrim S P _ _ _ hPrin hAdv, pure_bind]
   split; · rfl
-  split
-  · rfl
-  · split
-    · rfl
-    · rw [simulateQ_bind,
-          simulateQ_koskSenderOkPrim S P hst.base.principals hst.base.advKeys
-            msg.hdr.ikAPk hPrin hAdv,
-          pure_bind]
-      split
-      · rfl
-      · rcases h1 : hst.base.principals.find? (fun (idx, _) => idx == k.val)
-          with _ | ⟨_, kEntry⟩ <;>
-        rcases h2 : hst.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val))
-          with _ | ⟨_, bEntry⟩ <;>
-        simp only [h1, h2]
-        all_goals try rfl
-        rw [simulateQ_bind, simulateQ_primQ_isCanonical, pure_bind,
-            simulateQ_bind, simulateQ_primQ_isCanonical, pure_bind]
-        split
-        · rfl
-        · rw [simulateQ_bind, simulateQ_primQ_kemDecaps, pure_bind]
-          cases P.kemDecaps _ msg.hdr.kemCt with
-          | none => rfl
-          | some ss =>
-            dsimp only
-            repeat rw [simulateQ_bind, simulateQ_primQ_x25519, pure_bind]
-            rw [simulateQ_bind,
-                simulateQ_findHonestPrincipalPrim S P hst.base.principals msg.hdr.ikAPk hPrin,
-                pure_bind, List.take_of_length_le hIdeal, simulateQ_bind,
-                simulateQ_findMPrim P _
-                  (matchIdealAuthHandshake P _ _ _ _ msg.hdr)
-                  (simulateQ_matchIdealAuthHandshakePrim P _ _ _ _ _)
-                  hst.idealSessions,
-                pure_bind]
-            cases hst.idealSessions.find?
-              (matchIdealAuthHandshake P _ _ _ _ msg.hdr) with
-            | none => rfl
-            | some s => rfl
+  rcases h1 : hst.base.principals.find? (fun (idx, _) => idx == k.val) with _ | ⟨_, kEntry⟩ <;>
+  rcases h2 : hst.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with _ | ⟨_, bEntry⟩ <;>
+  simp only [h1, h2]
+  all_goals try rfl
+  rw [simulateQ_bind, simulateQ_primQ_isCanonical, pure_bind, simulateQ_bind, simulateQ_primQ_isCanonical, pure_bind]
+  split; · rfl
+  rw [simulateQ_bind, simulateQ_primQ_kemDecaps, pure_bind]
+  cases P.kemDecaps _ msg.hdr.kemCt with
+  | none => rfl
+  | some _ =>
+    dsimp only
+    repeat rw [simulateQ_bind, simulateQ_primQ_x25519, pure_bind]
+    rw [simulateQ_bind, simulateQ_findHonestPrincipalPrim S P _ _ hPrin, pure_bind,
+        List.take_of_length_le hIdeal, simulateQ_bind,
+        simulateQ_findMPrim P _ (matchIdealAuthHandshake P _ _ _ _ msg.hdr)
+          (simulateQ_matchIdealAuthHandshakePrim P _ _ _ _ _) hst.idealSessions, pure_bind]
+    cases hst.idealSessions.find? (matchIdealAuthHandshake P _ _ _ _ msg.hdr) <;> rfl
 
 end AuthSubHops1to3
 end SignalPqxdh.Security

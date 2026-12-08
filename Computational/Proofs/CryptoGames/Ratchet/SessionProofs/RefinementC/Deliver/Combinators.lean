@@ -10,9 +10,14 @@ limitations under the License.
 module
 
 public import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Defs
+import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Refinement.RecvCoins
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Refinement.StepDeliver
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Coupling
+import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Deliver.Base
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Inject.Amb
+import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Inject.Base
+import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Inject.HelpersC
+import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Recv -- shake: keep
 
 /-!
 # Deliver combinators for ambiguous and new-epoch receives
@@ -39,58 +44,6 @@ set_option linter.style.haveILetI false
 
 variable {Pt PQ PQC : Type} [Zero Pt] [DecidableEq Pt] [SampleableType Pt] [Inhabited PQ]
   [SampleableType PQC] {ℓ : ℕ}
-
-/-- Closes a step that draws one coin without changing `amb`, up to a bad coin event. -/
-theorem closeByStateC_inr_same_amb_badCoin {α : Type} (P : Params PQ PQC) (ℓ : ℕ)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
-    (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep q : ℕ) (δ d₁ : ℝ≥0∞) (r_win' : ℕ)
-    (post : α → Bool)
-    (q_sm : (SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Domain)
-    (cont : (SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Range q_sm →
-      SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
-    (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
-    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
-    (s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt)) (fl : Bool)
-    (ec : Party → BitVec 256) (winBefore : ℕ → Bool)
-    (bad : BitVec 256 → Bool)
-    (hbad : 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | bad x = true} ≤ d₁)
-    (hslack : d₁ + stepSlack P encPt Dh q qep δ r_win' ≤
-      stepSlack P encPt Dh q qep δ (remWin qep sC.base.mir))
-    (fR : BitVec 256 → (SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Range q_sm ×
-      SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
-    (fS : BitVec 256 → (SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))).Range q_sm ×
-      (JointC PQ Pt ℓ × (Party → BitVec 256)))
-    (hans : ∀ x, (fR x).1 = (fS x).1)
-    (hD0 : stepR (libsignalSessionScheme P ℓ encPt lam) 3 qep (configEpoch0Distinguisher (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R =
-      stepR (libsignalSessionScheme P ℓ encPt lam) 3 qep (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R)
-    (hstepR : stepR (libsignalSessionScheme P ℓ encPt lam) 3 qep (configR1OnCurve (ratchetKeyAdmissible P.codec decT encT)) q_sm s_R =
-      ($ᵗ BitVec 256 : ProbComp (BitVec 256)) >>= fun x => pure (fR x))
-    (hstepSim : stepSimCEager P ℓ Dh encPt encT decT idOf lam qep none q_sm (sC, s_fig8, fl) ec =
-      ($ᵗ BitVec 256 : ProbComp (BitVec 256)) >>= fun x => pure (fS x))
-    (hstepWin : ∀ idx, ¬ idx < sC.base.amb →
-      stepSimCEager P ℓ Dh encPt encT decT idOf lam qep (some idx) q_sm (sC, s_fig8, fl) ec =
-        ($ᵗ BitVec 256 : ProbComp (BitVec 256)) >>= fun x => pure (fS x))
-    (hamb : ∀ x, (fS x).2.1.1.base.amb = sC.base.amb)
-    (hrem : ∀ x, bad x = false → remWin qep (fS x).2.1.1.base.mir ≤ r_win')
-    (hcont : ∀ x, bad x = false → CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (cont (fS x).1) (fR x).2 (fS x).2.1.1 (fS x).2.1.2.1 (fS x).2.1.2.2 (fS x).2.2 winBefore) :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8))) (.inr q_sm)) >>= cont)
-      s_R sC s_fig8 fl ec winBefore := by
-  unfold CloseByStateC at hcont ⊢
-  refine closeByRefinesH_congr_all ?_ ?_ ?_ ?_ ?_
-    (closeByRefinesH_mono_d hslack
-      (closeByRefinesH_bind_of_bad (q + 1) ($ᵗ BitVec 256) bad hbad
-        (fun x hx => closeByRefinesH_mono_d (stepSlack_mono P encPt Dh q qep δ (hrem x hx))
-          (hcont x hx))))
-  · simp only [runRCont_inr_bind, hstepR, bind_assoc, pure_bind, hans]
-  · simp only [runSimCEager_inr_bind, hstepSim, bind_assoc, pure_bind]
-  · intro idx _
-    exact evalDist_runWinAtC_inr_same_amb_bind P ℓ Dh encPt encT decT idOf lam qep q_sm cont
-      (sC, s_fig8, fl) ec ($ᵗ BitVec 256) fS hamb hstepWin winBefore idx
-  · simp only [runRCont_inr_bind, hD0, hstepR, bind_assoc, pure_bind, hans]
-  · simp only [runHidC, runSimCEager_inr_bind, hstepSim, bind_assoc, pure_bind]
 
 theorem stepSimCEager_deliver_eq_eager (P : Params PQ PQC) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt)
@@ -136,93 +89,31 @@ theorem stepSimCEager_deliver_eq_eager (P : Params PQ PQC) (ℓ : ℕ)
     rw [hstepC, pure_bind]
     rfl
 
-theorem evalDist_stepSimCEager_deliver_stopped {α : Type} (P : Params PQ PQC) (ℓ : ℕ)
+theorem evalDist_stepSimCEager_deliver_stoppedK (P : Params PQ PQC) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep : ℕ) (k : Option ℕ)
+    (idOf : Party → IdentityKey) (lam : Pt) (qep j : ℕ)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (SM.RecvResult (Plain ℓ)) →
-      SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (SM.RecvResult (Plain ℓ))))
     (x : JointC PQ Pt ℓ) (ec : Party → BitVec 256)
-    (hstop : (simRecvStepEager P ℓ Dh encPt encT decT idOf lam qep k Q w true x.sim ec).2.1.stopped = true)
+    (hstop : (simRecvStepEager P ℓ Dh encPt encT decT idOf lam qep (some j) Q w true x.sim ec).2.1.stopped = true)
     (hnpW : recvPanicsW P Q w x.1.base = false) :
-    𝒟[stepSimCEager P ℓ Dh encPt encT decT idOf lam qep k (.inl (.inl (.inr (Q, w)))) x ec >>= fun r =>
-        runSimCEager P ℓ Dh encPt encT decT idOf lam qep k (cont r.1) r.2.1 r.2.2 >>=
-          fun z => pure (z.2.1.1.base.stopped && z.2.1.2.1.win)] =
-      𝒟[(pure (simRecvStepEager P ℓ Dh encPt encT decT idOf lam qep k Q w true x.sim ec).2.2.win : ProbComp Bool)] := by
-  set res := simRecvStepEager P ℓ Dh encPt encT decT idOf lam qep k Q w true x.sim ec
-  rw [stepSimCEager_deliver_eq_eager P ℓ Dh encPt encT decT idOf lam qep k Q w x ec hstop hnpW]
+    𝒟[stepSimCEager P ℓ Dh encPt encT decT idOf lam qep (some j) (.inl (.inl (.inr (Q, w)))) x ec >>=
+        fun r => E.contWinS j r.1 r.2.1 r.2.2] =
+      𝒟[(pure (simRecvStepEager P ℓ Dh encPt encT decT idOf lam qep (some j) Q w true x.sim ec).2.2.win : ProbComp Bool)] := by
+  set res := simRecvStepEager P ℓ Dh encPt encT decT idOf lam qep (some j) Q w true x.sim ec
+  rw [stepSimCEager_deliver_eq_eager P ℓ Dh encPt encT decT idOf lam qep (some j) Q w x ec hstop hnpW]
   simp only [bind_assoc, pure_bind]
-  refine evalDist_bind_const_of_support _ _ (pure res.2.2.win) ?_
-  intro ec' hec'
+  refine evalDist_bind_const_of_support _ _ (pure res.2.2.win) fun ec' hec' => ?_
   have hvalid := validEagerCoins_of_mem_support_updateAllEagerCoins x.1.base.mir res.2.1.mir _ ec ec' hec'
-  exact evalDist_runSimCEager_stopped_and_win P ℓ Dh encPt encT decT idOf lam qep k
-    (cont res.1) (x.withSim res.2) ec' hstop hvalid
+  exact E.h_stopped_win j res.1 (x.withSim res.2) ec' hstop hvalid
 
-theorem evalDist_runWinAtC_inr_deliver_amb_bind {α γ : Type} (P : Params PQ PQC) (ℓ : ℕ)
-    (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (idOf : Party → IdentityKey) (lam : Pt) (qep : ℕ)
-    (Q : Party) (w : List (BitVec 8))
-    (cont : Option (SM.RecvResult (Plain ℓ)) →
-      SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
-    (x : JointC PQ Pt ℓ) (ec : Party → BitVec 256)
-    (N : ProbComp γ)
-    (f : γ → Option (SM.RecvResult (Plain ℓ)) × (JointC PQ Pt ℓ × (Party → BitVec 256)))
-    (hamb : ∀ y, (f y).2.1.1.base.amb = x.1.base.amb + 1)
-    (hstop0 : (simRecvStepEager P ℓ Dh encPt encT decT idOf lam qep (some x.1.base.amb) Q w true x.sim ec).2.1.stopped = true)
-    (hnpW : recvPanicsW P Q w x.1.base = false)
-    (hnone : stepSimCEager P ℓ Dh encPt encT decT idOf lam qep none
-      (.inl (.inl (.inr (Q, w)))) x ec = N >>= fun y => pure (f y))
-    (winBefore : ℕ → Bool) (idx : ℕ) :
-    let w0 := (simRecvStepEager P ℓ Dh encPt encT decT idOf lam qep (some x.1.base.amb) Q w true x.sim ec).2.2.win
-    let winBefore' := fun j =>
-      if j = x.1.base.amb then w0
-      else winBefore j
-    𝒟[runWinAtC P ℓ Dh encPt encT decT idOf lam qep
-        (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-          (.inr (.inl (.inl (.inr (Q, w)))))) >>= cont)
-        x ec winBefore idx] =
-      𝒟[N >>= fun y =>
-        runWinAtC P ℓ Dh encPt encT decT idOf lam qep (cont (f y).1) (f y).2.1 (f y).2.2
-          winBefore' idx] := by
-  intro w0 winBefore'
-  unfold runWinAtC
-  cases idx with
-  | zero =>
-    rw [runSimCEager_inr_bind, hnone]
-    simp only [bind_assoc, pure_bind]
-  | succ j =>
-    dsimp only
-    simp only [hamb]
-    by_cases hlt : j < x.1.base.amb
-    · have hlt' : j < x.1.base.amb + 1 := by omega
-      have hne0 : j ≠ x.1.base.amb := by omega
-      simp only [hlt, hlt', ↓reduceIte, winBefore', hne0]
-      exact (OracleComp.evalDist_bind_const _ _).symm
-    · by_cases heq0 : j = x.1.base.amb
-      · subst heq0
-        have hlt' : x.1.base.amb < x.1.base.amb + 1 := by omega
-        simp only [hlt, Bool.false_eq_true, ↓reduceIte, hlt', winBefore', runSimCEager_inr_bind,
-          bind_assoc]
-        exact (evalDist_stepSimCEager_deliver_stopped P ℓ Dh encPt encT decT idOf lam qep
-          (some x.1.base.amb) Q w cont x ec hstop0 hnpW).trans
-          (OracleComp.evalDist_bind_const N (pure w0)).symm
-      · have hnot' : ¬ j < x.1.base.amb + 1 := by omega
-        simp only [hlt, hnot', Bool.false_eq_true, ↓reduceIte, runSimCEager_inr_bind]
-        rw [stepSimCEager_some_eq_none_of_not_div P ℓ Dh encPt encT decT idOf lam qep j
-              (.inl (.inl (.inr (Q, w)))) x ec heq0,
-            hnone]
-        simp only [bind_assoc, pure_bind]
-
-theorem closeByStateC_deliver_amb_win {α : Type} (P : Params PQ PQC) (ℓ : ℕ)
+theorem closeByStateCK_deliver_amb_win (P : Params PQ PQC) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey) (lam : Pt) (qep q : ℕ) (δ : ℝ≥0∞)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) →
-      SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
     (s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
@@ -233,33 +124,23 @@ theorem closeByStateC_deliver_amb_win {α : Type} (P : Params PQ PQC) (ℓ : ℕ
     (hnpW : recvPanicsW P Q w sC.base = false)
     (hw0 : (simRecvStepEager P ℓ Dh encPt encT decT idOf lam qep (some sC.base.amb) Q w true
       (sC.base, s_fig8) ec).2.2.win = true) :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inl (.inr (Q, w)))))) >>= cont)
-      s_R sC s_fig8 false ec winBefore := by
-  unfold CloseByStateC
-  refine closeByRefinesH_of_win_eq_one (k₀ := sC.base.amb + 1)
-    (Finset.mem_range.mpr (by omega)) ?_
-  unfold runWinAtC
-  have hnlt : ¬ sC.base.amb < sC.base.amb := Nat.lt_irrefl _
-  simp only [hnlt, ↓reduceIte, runSimCEager_inr_bind, bind_assoc]
-  rw [evalDist_stepSimCEager_deliver_stopped P ℓ Dh encPt encT decT idOf lam qep
-        (some sC.base.amb) Q w cont (sC, s_fig8, false) ec hstop0 hnpW]
-  change 𝒟[(pure (simRecvStepEager P ℓ Dh encPt encT decT idOf lam qep (some sC.base.amb) Q w true
-    (sC.base, s_fig8) ec).2.2.win : ProbComp Bool)] {true} = 1
-  rw [hw0]
-  simp
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inl (.inr (Q, w)))) E
+      s_R sC s_fig8 false ec winBefore :=
+  closeByStateCK_inr_amb_stopEq_win P ℓ Dh encPt encT decT idOf lam qep q δ
+    (.inl (.inl (.inr (Q, w)))) E s_R sC s_fig8 false ec winBefore hamb_lt
+    (by
+      have h := evalDist_stepSimCEager_deliver_stoppedK P ℓ Dh encPt encT decT idOf lam qep
+        sC.base.amb Q w E (sC, s_fig8, false) ec hstop0 hnpW
+      dsimp only [JointC.sim] at h; rwa [hw0] at h)
 
-/-- Closes an ambiguous `deliver` reject where `libsignalToModularSchemeSim` increments `amb` at `k = none` and `sim` stops at `k = some amb`. -/
-theorem closeByStateC_deliver_amb_reject {α : Type}
+/-- Closes an ambiguous `deliver` reject where `libsignalToModularSchemeSim` increments `amb` at
+`k = none` and `sim` stops at `k = some amb`. -/
+theorem closeByStateCK_deliver_amb_reject
     (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey) (lam : Pt) (qep q r : ℕ) (hr : 0 < r) (δ : ℝ≥0∞)
-    (post : α → Bool)
-    (x₀ : BitVec 256)
-    (Q : Party) (w : List (BitVec 8))
-    (cont : Option (SM.RecvResult (Plain ℓ)) →
-      SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (x₀ : BitVec 256) (Q : Party) (w : List (BitVec 8))
+    (E : StepEnvC PQ Pt ℓ (Option (SM.RecvResult (Plain ℓ))))
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
     (s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
@@ -276,16 +157,13 @@ theorem closeByStateC_deliver_amb_reject {α : Type}
       pure (some .rejected, (({ sC with base := { sC.base with amb := sC.base.amb + 1 } }, s_fig8, false), ec)))
     (ih : ∀ s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore' epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-        (cont (some .rejected)) s_R' sC' s_fig8' fl' ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inl (.inr (Q, w)))))) >>= cont)
+      CloseByPostK P ℓ Dh encPt qep q δ E (some .rejected) s_R' sC' s_fig8' fl' ec' winBefore') :
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inl (.inr (Q, w)))) E
       s_R sC s_fig8 false ec winBefore := by
   cases hw0 : (simRecvStepEager P ℓ Dh encPt encT decT idOf lam qep (some sC.base.amb) Q w true
       (sC.base, s_fig8) ec).2.2.win with
   | true =>
-    exact closeByStateC_deliver_amb_win P ℓ Dh encPt encT decT idOf lam qep q δ post Q w cont
+    exact closeByStateCK_deliver_amb_win P ℓ Dh encPt encT decT idOf lam qep q δ Q w E
       s_R sC s_fig8 ec winBefore (by have := hinv.hsim.hamb; omega) hstop0 hnpW hw0
   | false =>
     have hmeta := hinv.hsim.hmeta
@@ -297,47 +175,31 @@ theorem closeByStateC_deliver_amb_reject {α : Type}
         (.inl (.inl (.inr (Q, w)))) s_R =
         (($ᵗ BitVec 256 : ProbComp (BitVec 256)) >>= fun _ => pure (some .rejected, s_R)) := by
       rw [stepR_deliver_R1Inj_some P ℓ encPt decT encT lam qep Q w s_R r_R hmeta.hwin_R hr_R]
-      congr 1; funext rc
-      rw [hrcv rc]
-    let winBefore' := fun j =>
-      if j = sC.base.amb then false
-      else winBefore j
-    have hinv' := simInvCX_inject_amb_reject P Inv ℓ Dh encPt encT idOf lam qep q r hr x₀ s_R sC
-      s_fig8 ec winBefore epExp hinv rfl
-    have hih := ih s_R { sC with base := { sC.base with amb := sC.base.amb + 1 } } s_fig8 false ec
-      winBefore' epExp hinv'
-    unfold CloseByStateC at hih ⊢
-    refine closeByRefinesH_congr_all ?_ ?_ ?_ ?_ ?_ hih
-    · rw [runRCont_inr_bind, hstepR]
-      simp only [bind_assoc, pure_bind]
-      exact OracleComp.evalDist_bind_const _ _
-    · rw [runSimCEager_inr_bind, hnone]
-      simp only [pure_bind]
-    · intro idx _
-      have h := evalDist_runWinAtC_inr_deliver_amb_bind P ℓ Dh encPt encT decT idOf lam qep Q w
-        cont (sC, s_fig8, false) ec (pure ()) (fun _ => (some .rejected,
-          (({ sC with base := { sC.base with amb := sC.base.amb + 1 } }, s_fig8, false), ec)))
-        (fun _ => rfl) hstop0 hnpW (by rw [hnone]; simp) winBefore idx
-      dsimp only [JointC.sim] at h
-      rw [hw0] at h
-      rw [h]
-      simp only [pure_bind]
-      rfl
-    · rw [runRCont_inr_bind, stepR_deliver_D0_eq_R1Inj P ℓ encPt decT encT lam qep Q w s_R, hstepR]
-      simp only [bind_assoc, pure_bind]
-      exact OracleComp.evalDist_bind_const _ _
-    · unfold runHidC
-      rw [runSimCEager_inr_bind, hnone, pure_bind]
+      congr 1; funext rc; rw [hrcv rc]
+    have hw0_dist : 𝒟[stepSimCEager P ℓ Dh encPt encT decT idOf lam qep (some sC.base.amb)
+        (.inl (.inl (.inr (Q, w)))) (sC, s_fig8, false) ec >>=
+        fun r => E.contWinS sC.base.amb r.1 r.2.1 r.2.2] = 𝒟[(pure false : ProbComp Bool)] := by
+      have h := evalDist_stepSimCEager_deliver_stoppedK P ℓ Dh encPt encT decT idOf lam qep
+        sC.base.amb Q w E (sC, s_fig8, false) ec hstop0 hnpW
+      dsimp only [JointC.sim] at h; rwa [hw0] at h
+    exact closeByStateCK_inr_amb_stopEq_false P ℓ Dh encPt encT decT idOf lam qep q δ
+      (.inl (.inl (.inr (Q, w)))) E s_R sC { sC with base := { sC.base with amb := sC.base.amb + 1 } }
+      s_fig8 s_fig8 false false ec ec winBefore (some .rejected)
+      ($ᵗ BitVec 256 : ProbComp (BitVec 256)) (fun _ => s_R)
+      (stepR_deliver_D0_eq_R1Inj P ℓ encPt decT encT lam qep Q w s_R) hstepR hnone hw0_dist
+      rfl le_rfl fun _ =>
+        ih s_R { sC with base := { sC.base with amb := sC.base.amb + 1 } } s_fig8 false ec _ epExp
+          (simInvCX_inject_amb_reject P Inv ℓ Dh encPt encT idOf lam qep q r hr x₀ s_R sC s_fig8 ec
+            winBefore epExp hinv rfl)
 
-/-- Closes an ambiguous new-epoch `deliver` step that draws one coin and increments `amb`, up to a bad coin event. -/
-theorem closeByStateC_inr_deliver_amb_badCoin {α : Type} (P : Params PQ PQC) (ℓ : ℕ)
+/-- Closes an ambiguous new-epoch `deliver` step that draws one coin and increments `amb`, up to a
+bad coin event. -/
+theorem closeByStateCK_inr_deliver_amb_badCoin (P : Params PQ PQC) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey) (lam : Pt) (qep q : ℕ) (δ d₁ : ℝ≥0∞) (r_win' : ℕ)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) →
-      SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
     (s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
@@ -368,41 +230,44 @@ theorem closeByStateC_inr_deliver_amb_badCoin {α : Type} (P : Params PQ PQC) (�
     (hamb : ∀ x, (fS x).2.1.1.base.amb = sC.base.amb + 1)
     (hrem : ∀ x, bad x = false → remWin qep (fS x).2.1.1.base.mir ≤ r_win')
     (hcont : ∀ winBefore', (∀ j < sC.base.amb + 1, winBefore' j = false) →
-      ∀ x, bad x = false → CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-        (cont (fS x).1) (fR x).2 (fS x).2.1.1 (fS x).2.1.2.1 (fS x).2.1.2.2 (fS x).2.2 winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inl (.inr (Q, w)))))) >>= cont)
+      ∀ x, bad x = false → CloseByPostK P ℓ Dh encPt qep q δ E (fS x).1 (fR x).2 (fS x).2.1.1
+        (fS x).2.1.2.1 (fS x).2.1.2.2 (fS x).2.2 winBefore') :
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inl (.inr (Q, w)))) E
       s_R sC s_fig8 false ec winBefore := by
   cases hw0 : (simRecvStepEager P ℓ Dh encPt encT decT idOf lam qep (some sC.base.amb) Q w true
       (sC.base, s_fig8) ec).2.2.win with
   | true =>
-    exact closeByStateC_deliver_amb_win P ℓ Dh encPt encT decT idOf lam qep q δ post Q w cont
+    exact closeByStateCK_deliver_amb_win P ℓ Dh encPt encT decT idOf lam qep q δ Q w E
       s_R sC s_fig8 ec winBefore hamb_lt hstop0 hnpW hw0
   | false =>
+    intro hpost
     let winBefore' : ℕ → Bool := fun j => if j = sC.base.amb then false else winBefore j
     have hwb' : ∀ j < sC.base.amb + 1, winBefore' j = false := by
-      intro j hj
-      dsimp only [winBefore']
+      intro j hj; dsimp only [winBefore']
       by_cases heq : j = sC.base.amb
       · simp [heq]
       · simp [heq, hwinBefore j (by omega)]
-    unfold CloseByStateC at hcont ⊢
+    have hw0_dist : 𝒟[stepSimCEager P ℓ Dh encPt encT decT idOf lam qep (some sC.base.amb)
+        (.inl (.inl (.inr (Q, w)))) (sC, s_fig8, false) ec >>=
+        fun r => E.contWinS sC.base.amb r.1 r.2.1 r.2.2] = 𝒟[(pure false : ProbComp Bool)] := by
+      have h := evalDist_stepSimCEager_deliver_stoppedK P ℓ Dh encPt encT decT idOf lam qep
+        sC.base.amb Q w E (sC, s_fig8, false) ec hstop0 hnpW
+      dsimp only [JointC.sim] at h; rwa [hw0] at h
     refine closeByRefinesH_congr_all ?_ ?_ ?_ ?_ ?_
       (closeByRefinesH_mono_d hslack
-        (closeByRefinesH_bind_of_bad (q + 1) ($ᵗ BitVec 256) bad hbad
-          (fun x hx => closeByRefinesH_mono_d (stepSlack_mono P encPt Dh q qep δ (hrem x hx))
-            (hcont winBefore' hwb' x hx))))
-    · simp only [runRCont_inr_bind, hstepR, bind_assoc, pure_bind, hans]
-    · simp only [runSimCEager_inr_bind, hstepSim, bind_assoc, pure_bind]
+        (closeByRefinesH_bind_of_bad_support (q + 1) ($ᵗ BitVec 256) bad hbad fun x hx hbx =>
+          closeByRefinesH_mono_d (stepSlack_mono P encPt Dh q qep δ (hrem x hbx))
+            (hcont winBefore' hwb' x hbx (hpost (fS x) (by
+              rw [hstepSim, MonadAttach.mem_support_bind]
+              exact ⟨x, hx, by simp⟩)))))
+    · simp only [hstepR, bind_assoc, pure_bind, hans]
+    · simp only [hstepSim, bind_assoc, pure_bind]
     · intro idx _
-      have h := evalDist_runWinAtC_inr_deliver_amb_bind P ℓ Dh encPt encT decT idOf lam qep Q w
-        cont (sC, s_fig8, false) ec ($ᵗ BitVec 256) fS hamb hstop0 hnpW hstepSim winBefore idx
-      dsimp only [JointC.sim] at h
-      rw [hw0] at h
-      exact h
-    · simp only [runRCont_inr_bind, hD0, hstepR, bind_assoc, pure_bind, hans]
-    · simp only [runHidC, runSimCEager_inr_bind, hstepSim, bind_assoc, pure_bind]
+      exact evalDist_contWin_inr_amb_stopEq_bind P ℓ Dh encPt encT decT idOf lam qep
+        (.inl (.inl (.inr (Q, w)))) E (sC, s_fig8, false) ec ($ᵗ BitVec 256) fS hamb hstepSim
+        false hw0_dist winBefore idx
+    · simp only [hD0, hstepR, bind_assoc, pure_bind, hans]
+    · simp only [hstepSim, bind_assoc, pure_bind]
 
 theorem honestEntryInvC_congr_epExp {P : Params PQ PQC} (Inv : PQ → Prop)
     {Dh : DHFun (BitVec 256) Pt} {encT : Pt → PublicKey} {epExp epExp' : ℕ → BitVec 256}
@@ -752,5 +617,222 @@ theorem simInvC_deliver_newChain {ℓ : ℕ} (P : Params PQ PQC) (Inv : PQ → P
         · subst hRQ; rw [Function.update_self]; exact hpq'
         · rw [Function.update_of_ne hRQ]; exact hinv.hpqInv R }
 
+theorem closeByStateCK_deliver_newChain_resync_or_probe_core (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+    (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+    (idOf : Party → IdentityKey)
+    (hX : X25519RealizesDh P.C Dh encPt encT) (hdec : ∀ T, decT (encT T) = some T)
+    (hinj : Function.Injective encT) (hdum : ∀ T, encT T ≠ dummyKey)
+    (hid : idOf .A = P.idA ∧ idOf .B = P.idB)
+    (lam : Pt) (qep q r : ℕ) (δ : ℝ≥0∞) (hr : 0 < r)
+    (Q : Party) (w : List (BitVec 8))
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
+    (x₀ : BitVec 256)
+    (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
+    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
+    (s_fig8 : SM.GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt))
+    (ec : Party → BitVec 256) (winBefore : ℕ → Bool) (epExp : ℕ → BitVec 256)
+    (hinv : SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q r x₀ s_R sC s_fig8 ec winBefore epExp)
+    {r_mir : SM.Record (Plain ℓ) (List (BitVec 8))}
+    (htr_mir : sC.base.mir.inTransit Q.other w = some r_mir)
+    (c : Fig8C Pt) (hc_mem : (w, c) ∈ sC.base.honest) (hc_sender : Party.senderOf c.1.1 = Q.other)
+    (hhonC : (sC.base.honest.find? fun wc => wc.1 == w && Party.senderOf wc.2.1.1 == Q.other).map (·.2) =
+      some c)
+    (hlen : ¬ w.length < 9)
+    {h : SignalHeader} {body : List (BitVec 8)}
+    (hparse : (signalWireCodec P.codec).parse (w.take (w.length - 8)) = some (h, body))
+    (haddrs : addressCheckPasses h.addresses (P.expectedAddrs Q) = true)
+    {pq' : PQ} {salt : Salt}
+    (hspqr : P.spqr.recv (sC.base.pq Q) h.pqRatchet = .ok (pq', salt))
+    (hpan : P.spqr.recvPanics (sC.base.pq Q) h.pqRatchet = false)
+    (hfind : (sC.base.chains Q).findIdx? (fun g => g.key == some h.senderRatchetKey) = none)
+    (hepoch : c.1.1 = sC.base.mir.epoch Q + 1)
+    (hjump : ¬ 25000 < h.counter.toNat + 1 - 1)
+    (hsalt : c.2.2.2 ≠ effectiveHkdfSalt32 salt)
+    (hsafe : sC.base.mir.safeInj 3 = false)
+    (hcase :
+      predictReceiveWithSnapshots (fig := lFig8 Dh encPt P.C P.codec ℓ encT idOf 25000 lam)
+        (fs := lFS P.C P.codec ℓ encT idOf 25000) P sC Q w c
+        (c.1, c.2.1, c.2.2.1, effectiveHkdfSalt32 salt) = none ∨
+      ∃ ev,
+        predictReceiveWithSnapshots (fig := lFig8 Dh encPt P.C P.codec ℓ encT idOf 25000 lam)
+          (fs := lFS P.C P.codec ℓ encT idOf 25000) P sC Q w c
+          (c.1, c.2.1, c.2.2.1, effectiveHkdfSalt32 salt) = some ev ∧
+        (lFig8 Dh encPt P.C P.codec ℓ encT idOf 25000 lam).receive (s_fig8.st Q)
+          (c.1, c.2.1, c.2.2.1, effectiveHkdfSalt32 salt) = none ∧
+        ∀ x, ev = some x → (lFig8 Dh encPt P.C P.codec ℓ encT idOf 25000 lam).receive (s_fig8.st Q) c = none)
+    (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
+      SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
+        epExp' →
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
+        ec' winBefore') :
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inl (.inr (Q, w)))) E
+      s_R sC s_fig8 false ec winBefore := by
+  letI : DecidableEq PQ := Classical.decEq PQ
+  have hsim := hinv.hsim
+  have hmeta := hsim.hmeta
+  rcases hsim.hhon (w, c) hc_mem with ⟨hhon_c, hc_le_M, _, _⟩
+  rcases honestEntryInvC_eq_raw P (InvB Inv q r) Dh encT epExp hhon_c hparse with ⟨_, hsrk, hctr, _⟩
+  rcases hhon_c with ⟨_, _, ht1, hraw_c, _, hi32, hT_c, _⟩
+  have hs_succ : Party.senderOf (sC.base.mir.epoch Q + 1) = Q.other := by rw [← hepoch]; exact hc_sender
+  rcases inWin_eq_false_of_senderOf_succ sC.base.mir Q hs_succ with ⟨hinw_Q, hQ_recv⟩
+  let t := sC.base.mir.epoch Q + 1
+  let T := Dh.dh (epExp t) Dh.base
+  let c' : Fig8C Pt := (c.1, c.2.1, c.2.2.1, effectiveHkdfSalt32 salt)
+  let sm := lFig8 Dh encPt P.C P.codec ℓ encT idOf 25000 lam
+  have hM := libX25519Rel_model hX
+  have hT_ne0 : T ≠ 0 := hM.dh_ne_zero (epExp t) Dh.base hM.base_ne_zero
+  have hsrk' : h.senderRatchetKey = encT T := by dsimp only [T, t]; rw [← hepoch]; exact hsrk
+  have hT_dec : decT h.senderRatchetKey = some T := by rw [hsrk', hdec]
+  have hzero_f : (decT h.senderRatchetKey == some 0) = false := by
+    rw [hT_dec]; simp [beq_eq_false_iff_ne, hT_ne0]
+  have hzero_T : (some T == some (0 : Pt)) = false := by simp [beq_eq_false_iff_ne, hT_ne0]
+  have hc'_eq : (((sC.base.mir.epoch Q + 1, some T),
+      (h.counter.toNat + 1, ((w.take (w.length - 8), bytesToWord64LE (w.drop (w.length - 8))), effectiveHkdfSalt32 salt))) : Fig8C Pt) = c' := by
+    rcases c with ⟨⟨t_c, T_c⟩, ⟨i_c, ⟨raw_c, salt_c⟩⟩⟩
+    dsimp only [c', T, t] at hepoch hT_c hctr hraw_c ⊢
+    rw [← hepoch, ← hT_c, hctr, ← hraw_c]
+  have hc_ne_c' : decide (c ≠ c') = true :=
+    decide_eq_true (fun heq => hsalt (congrArg (fun x : Fig8C Pt => x.2.2.2) heq))
+  have huse_all : ∀ k, simRecvUsesCoin P encT decT k Q w true (sC.base, s_fig8) = false :=
+    fun k => simRecvUsesCoin_of_honestC_some P encT decT k Q w true (sC.base, s_fig8) c hhonC hc_sender
+  have hdec_ne_f : decide (c.1.1 ≠ sC.base.mir.epoch Q + 1) = false := decide_eq_false (not_not.mpr hepoch)
+  have hjump_f : decide (25000 < h.counter.toNat + 1 - 1) = false := decide_eq_false hjump
+  have hi32_f : decide (2 ^ 32 ≤ h.counter.toNat + 1) = false := decide_eq_false (by dsimp only at hi32; omega)
+  let s₁ : SimState PQ Pt ℓ := { sC.base with amb := sC.base.amb + 1 }
+  have hs₁_stop : ({ sC.base with amb := sC.base.amb + 1, stopped := false } : SimState PQ Pt ℓ) = s₁ := by
+    dsimp only [s₁]; generalize hs : sC.base = sb
+    have hst : sb.stopped = false := hs ▸ hmeta.hstop
+    cases sb; dsimp only at hst; subst hst; rfl
+  set spkAmb := (Q == Party.A && (sC.base.chains Q).any (·.key.isNone))
+  let sC₁ : LibsignalToModularSchemeSimState PQ Pt ℓ := if spkAmb then { sC with base := s₁ } else sC
+  have hstops_none :
+      simRecvStops P ℓ Dh encPt encT decT idOf lam qep none Q w true (sC.base, s_fig8) = false := by
+    refine simRecvStops_eq_false_of P ℓ Dh encPt encT decT idOf lam qep none Q w true (sC.base, s_fig8) ?_
+    unfold simRecvStep
+    simp only [hmeta.hstop, hmeta.hwin_mir, htr_mir, Option.isNone_some, Bool.and_false,
+      Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hlen, hparse, haddrs,
+      hspqr, hpan, hfind, hhonC, Option.map_some, hdec_ne_f,
+      show (some false == some true) = false from rfl, hzero_f, hinw_Q, Bool.false_or,
+      show ((none : Option ℕ) == some sC.base.amb) = false from rfl,
+      Bool.and_false, hjump_f, hi32_f, hT_dec, hzero_T,
+      show (Q == Party.A && (sC.base.chains Q).any (·.key.isNone)) = spkAmb from rfl,
+      deliver_onAnswerPure_stopped]
+    cases spkAmb <;> simp only [↓reduceIte, Bool.false_eq_true, hmeta.hstop]
+  have hclose_none : ∀ (hfig' : sm.receive (s_fig8.st Q) c' = none)
+      (hstepC_eq : simRecvStepC P ℓ Dh encPt encT decT idOf lam qep Q w true (sC, s_fig8, false) =
+        (some .rejected, (sC₁, s_fig8, false))),
+      CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inl (.inr (Q, w)))) E
+        s_R sC s_fig8 false ec winBefore := by
+    intro hfig' hstepC_eq
+    have hghost := (deliver_newChain_toGhost_none_and_pos P (InvB Inv q r) ℓ Dh encPt encT idOf hX
+      hinj hdum hid lam qep q r x₀ hsim Q w hlen hparse haddrs hspqr hpan hfind hinw_Q hQ_recv
+      ht1 hc_le_M hsrk hjump (by dsimp only at hi32; omega)).1
+    have hrcv : ∀ rc, P.receive (s_R.st Q) w rc = none :=
+      hghost (by rw [hepoch]; exact hc'_eq ▸ hfig')
+    have hstep_none :
+        stepSimCEager P ℓ Dh encPt encT decT idOf lam qep none (.inl (.inl (.inr (Q, w))))
+          (sC, s_fig8, false) ec = pure (some .rejected, ((sC₁, s_fig8, false), ec)) :=
+      stepSimCEager_deliver_of_not_stops_same_epoch P ℓ Dh encPt encT decT idOf lam qep none Q w
+        (sC, s_fig8, false) ec hsim.hec (huse_all none) hstops_none _ hstepC_eq
+        (by dsimp only [sC₁, s₁]; cases spkAmb <;> rfl)
+    cases hspk : spkAmb with
+    | false =>
+      have hstops_all : ∀ k,
+          simRecvStops P ℓ Dh encPt encT decT idOf lam qep k Q w true (sC.base, s_fig8) = false := by
+        intro k
+        refine simRecvStops_eq_false_of P ℓ Dh encPt encT decT idOf lam qep k Q w true (sC.base, s_fig8) ?_
+        unfold simRecvStep
+        simp only [hmeta.hstop, hmeta.hwin_mir, htr_mir, Option.isNone_some, Bool.and_false,
+          Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hlen, hparse, haddrs,
+          hspqr, hpan, hfind, hhonC, Option.map_some, hdec_ne_f,
+          show (some false == some true) = false from rfl, hzero_f, hinw_Q,
+          show (Q == Party.A && (sC.base.chains Q).any (·.key.isNone)) = spkAmb from rfl,
+          hspk, Bool.or_self, hjump_f, hi32_f, hT_dec, hzero_T, deliver_onAnswerPure_stopped]
+      have hresC_f : simRecvStepC P ℓ Dh encPt encT decT idOf lam qep Q w true (sC, s_fig8, false) =
+          (some .rejected, (sC, s_fig8, false)) := by simpa [sC₁, hspk] using hstepC_eq
+      exact closeByStateCK_deliver_reject_of_step P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀ Q w
+        E s_R sC s_fig8 ec winBefore epExp hinv htr_mir hrcv
+        (fun k => stepSimCEager_deliver_of_not_stops_same_epoch P ℓ Dh encPt encT decT idOf lam qep k Q w
+          (sC, s_fig8, false) ec hsim.hec (huse_all k) (hstops_all k) _ hresC_f rfl)
+        ih
+    | true =>
+      have hdiv : ((some sC.base.amb : Option ℕ) == some sC.base.amb) = true := beq_self_eq_true _
+      have hstop0 :
+          (simRecvStepEager P ℓ Dh encPt encT decT idOf lam qep (some sC.base.amb) Q w true
+            (sC.base, s_fig8) ec).2.1.stopped = true := by
+        unfold simRecvStepEager
+        rw [huse_all (some sC.base.amb)]
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        unfold simRecvStep
+        simp only [hmeta.hstop, hmeta.hwin_mir, htr_mir, Option.isNone_some, Bool.and_false,
+          Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hlen, hparse, haddrs,
+          hspqr, hpan, hfind, hhonC, Option.map_some, hdec_ne_f,
+          show (some false == some true) = false from rfl, hzero_f, hinw_Q, Bool.false_or,
+          show (Q == Party.A && (sC.base.chains Q).any (·.key.isNone)) = spkAmb from rfl,
+          hspk, hdiv, Bool.and_self, huse_all (some sC.base.amb)]
+      have hnone_t :
+          stepSimCEager P ℓ Dh encPt encT decT idOf lam qep none (.inl (.inl (.inr (Q, w))))
+            (sC, s_fig8, false) ec =
+            pure (some .rejected, (({ sC with base := { sC.base with amb := sC.base.amb + 1 } }, s_fig8, false), ec)) := by
+        simpa [sC₁, s₁, hspk] using hstep_none
+      exact closeByStateCK_deliver_amb_reject (hnpW := recvPanicsW_eq_false_of P Q w sC.base hlen hparse hpan)
+        P Inv ℓ Dh encPt encT decT idOf lam qep q r hr δ x₀ Q w E s_R sC s_fig8 ec winBefore epExp
+        hinv htr_mir hrcv hstop0 hnone_t (ih (some .rejected))
+  rcases hcase with heval | ⟨ev, heval, hfig', hfig⟩
+  · have heval₀ : predictReceiveWithSnapshots (lFig8 Dh encPt P.C P.codec ℓ encT idOf 25000 lam)
+        (lFS P.C P.codec ℓ encT idOf 25000) P sC Q w c c' = none := heval
+    have heval₁ : predictReceiveWithSnapshots (lFig8 Dh encPt P.C P.codec ℓ encT idOf 25000 lam)
+        (lFS P.C P.codec ℓ encT idOf 25000) P { base := s₁, kept := sC.kept, sent := sC.sent, snaps := sC.snaps }
+        Q w c c' = none := heval
+    have hstepC_eq : simRecvStepC P ℓ Dh encPt encT decT idOf lam qep Q w true (sC, s_fig8, false) =
+        (some .rejected, (sC₁, s_fig8, (sm.receive (s_fig8.st Q) c').isSome)) := by
+      unfold simRecvStepC simRecvStepCGen
+      simp only [hmeta.hstop, hmeta.hwin_mir, htr_mir, Option.isNone_some, Bool.and_false,
+        Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hlen, hparse, haddrs,
+        hspqr, hpan, hfind, hhonC, Option.map_some, hdec_ne_f,
+        show (some false == some true) = false from rfl, hzero_f, hinw_Q, Bool.false_or,
+        hjump_f, hi32_f, hT_dec, hzero_T,
+        show (Q == Party.A && (sC.base.chains Q).any (·.key.isNone)) = spkAmb from rfl]
+      cases hspk : spkAmb <;>
+        simp only [↓reduceIte, Bool.false_eq_true, sC₁, hspk, hs₁_stop] <;>
+        { unfold fwdCPure
+          simp only [hsalt, ↓reduceIte, hc'_eq, hc_ne_c',
+            show s₁.mir = sC.base.mir from rfl, hsafe, Bool.not_false, Bool.and_self,
+            Bool.true_and, Bool.false_or, heval₀, heval₁]; rfl }
+    cases hfig_c' : sm.receive (s_fig8.st Q) c' with
+    | some _ =>
+      refine closeByStateCK_inr_of_fl_step P ℓ Dh encPt encT decT idOf lam qep q δ
+        (.inl (.inl (.inr (Q, w)))) E s_R sC s_fig8 false ec winBefore ?_
+      intro z hz
+      have hstep := stepSimCEager_deliver_of_not_stops_same_epoch P ℓ Dh encPt encT decT idOf lam qep none Q w
+        (sC, s_fig8, false) ec hsim.hec (huse_all none) hstops_none _ hstepC_eq
+        (by dsimp only [sC₁, s₁]; cases spkAmb <;> rfl)
+      rw [hstep, hfig_c', Option.isSome_some, support_pure, Set.mem_singleton_iff] at hz
+      subst hz; rfl
+    | none => exact hclose_none hfig_c' (by simpa [hfig_c'] using hstepC_eq)
+  · have heval₀ : predictReceiveWithSnapshots (lFig8 Dh encPt P.C P.codec ℓ encT idOf 25000 lam)
+        (lFS P.C P.codec ℓ encT idOf 25000) P sC Q w c c' = some ev := heval
+    have heval₁ : predictReceiveWithSnapshots (lFig8 Dh encPt P.C P.codec ℓ encT idOf 25000 lam)
+        (lFS P.C P.codec ℓ encT idOf 25000) P { base := s₁, kept := sC.kept, sent := sC.sent, snaps := sC.snaps }
+        Q w c c' = some ev := heval
+    refine hclose_none hfig' ?_
+    unfold simRecvStepC simRecvStepCGen
+    simp only [hmeta.hstop, hmeta.hwin_mir, htr_mir, Option.isNone_some, Bool.and_false,
+      Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte, hlen, hparse, haddrs,
+      hspqr, hpan, hfind, hhonC, Option.map_some, hdec_ne_f,
+      show (some false == some true) = false from rfl, hzero_f, hinw_Q, Bool.false_or,
+      hjump_f, hi32_f, hT_dec, hzero_T,
+      show (Q == Party.A && (sC.base.chains Q).any (·.key.isNone)) = spkAmb from rfl]
+    cases hspk : spkAmb <;>
+      simp only [↓reduceIte, Bool.false_eq_true, sC₁, hspk, hs₁_stop] <;>
+      { unfold fwdCPure
+        simp only [hsalt, ↓reduceIte, hc'_eq, hc_ne_c',
+          show s₁.mir = sC.base.mir from rfl, hsafe, Bool.not_false, Bool.and_self,
+          Bool.true_and, Bool.false_or, heval₀, heval₁]
+        rcases ev with _ | x
+        · rfl
+        · rcases deliver_deliverPure_of_receive_none sm Q c s_fig8 (hfig x rfl) with ⟨a, ha, hz⟩
+          rw [hz]; rcases ha with rfl | rfl <;> rfl }
 
 end CryptoGames.LibsignalSM.Proofs.Refinement

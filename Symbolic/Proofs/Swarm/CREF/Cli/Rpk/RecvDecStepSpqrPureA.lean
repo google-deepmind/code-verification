@@ -34,6 +34,9 @@ set_option autoImplicit false
 namespace Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep
 open Symbolic.Swarm.CREF.TR hiding PureBinCanonSession PureRecordRepr runMoves_append runTrace_append runTrace_snoc runVis_append runVis_snoc
 
+open CryptoVerification.E2E.Record (lenField)
+open CryptoVerification.LibsignalSpqrV1 (recvKeyToSalt?)
+
 cref_open
 cref_open_tr
 
@@ -71,8 +74,7 @@ open DY.Libsignal.Refinement (PbValue encodeField)
 @[simp] theorem eraseUnmodelled_pqRatchetState (s : SessionRec) :
     (eraseUnmodelled s).pqRatchetState = s.pqRatchetState := rfl
 
-@[simp] theorem sessionOf_pqRatchetState (i : ExternInterpretation) (gam : DY.Bytes → HwBytes)
-    (st : TRState) :
+@[simp] theorem sessionOf_pqRatchetState (i : ExternInterpretation) (gam : DY.Bytes → HwBytes) (st : TRState) :
     (sessionOf i gam st).pqRatchetState = gam st.spqr := rfl
 
 @[simp] theorem eraseSkipped_sessionVersion (s : SessionRec) :
@@ -81,18 +83,14 @@ open DY.Libsignal.Refinement (PbValue encodeField)
 @[simp] theorem eraseUnmodelled_sessionVersion (s : SessionRec) :
     (eraseUnmodelled s).sessionVersion = s.sessionVersion := rfl
 
-@[simp] theorem sessionOf_sessionVersion (i : ExternInterpretation) (gam : DY.Bytes → HwBytes)
-    (st : TRState) :
+@[simp] theorem sessionOf_sessionVersion (i : ExternInterpretation) (gam : DY.Bytes → HwBytes) (st : TRState) :
     (sessionOf i gam st).sessionVersion = 4#32 := rfl
 
-@[simp] theorem eraseSkipped_pendingPreKey (s : SessionRec) :
-    (eraseSkipped s).pendingPreKey = s.pendingPreKey := rfl
+@[simp] theorem eraseSkipped_pendingPreKey (s : SessionRec) : (eraseSkipped s).pendingPreKey = s.pendingPreKey := rfl
 
-@[simp] theorem eraseUnmodelled_pendingPreKey (s : SessionRec) :
-    (eraseUnmodelled s).pendingPreKey = none := rfl
+@[simp] theorem eraseUnmodelled_pendingPreKey (s : SessionRec) : (eraseUnmodelled s).pendingPreKey = none := rfl
 
-@[simp] theorem sessionOf_pendingPreKey (i : ExternInterpretation) (gam : DY.Bytes → HwBytes)
-    (st : TRState) :
+@[simp] theorem sessionOf_pendingPreKey (i : ExternInterpretation) (gam : DY.Bytes → HwBytes) (st : TRState) :
     (sessionOf i gam st).pendingPreKey = none := rfl
 
 @[simp] theorem eraseSkipped_pendingKyberPreKey (s : SessionRec) :
@@ -101,8 +99,7 @@ open DY.Libsignal.Refinement (PbValue encodeField)
 @[simp] theorem eraseUnmodelled_pendingKyberPreKey (s : SessionRec) :
     (eraseUnmodelled s).pendingKyberPreKey = none := rfl
 
-@[simp] theorem sessionOf_pendingKyberPreKey (i : ExternInterpretation) (gam : DY.Bytes → HwBytes)
-    (st : TRState) :
+@[simp] theorem sessionOf_pendingKyberPreKey (i : ExternInterpretation) (gam : DY.Bytes → HwBytes) (st : TRState) :
     (sessionOf i gam st).pendingKyberPreKey = none := rfl
 
 @[simp] theorem sessionToSessionRec_pqRatchetState (s : Session (List (BitVec 8))) :
@@ -136,18 +133,15 @@ matches `encodeRecord ⟨some s⟩` without any no-pending hypothesis. -/
 @[simp] theorem normPendingS_receiverChains (s : SessionRec) :
     (normPendingS s).receiverChains = s.receiverChains := rfl
 
-@[simp] theorem normPending_current (rec : RecordRec) :
-    (normPending rec).current = normPendingS rec.current := rfl
+@[simp] theorem normPending_current (rec : RecordRec) : (normPending rec).current = normPendingS rec.current := rfl
 
-@[simp] theorem normPending_previous (rec : RecordRec) :
-    (normPending rec).previous = rec.previous := rfl
+@[simp] theorem normPending_previous (rec : RecordRec) : (normPending rec).previous = rec.previous := rfl
 
 @[simp] theorem eraseUnmodelled_normPendingS (s : SessionRec) :
     eraseUnmodelled (normPendingS s) = eraseUnmodelled s := rfl
 
 @[simp] theorem eraseUnmodelled_sessionToRecordRecPending (s : Session (List (BitVec 8))) :
-    eraseUnmodelled (sessionToRecordRecPending s).current =
-      eraseUnmodelled (sessionToSessionRec s) := rfl
+    eraseUnmodelled (sessionToRecordRecPending s).current = eraseUnmodelled (sessionToSessionRec s) := rfl
 
 theorem stateRel_normPending_iff (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (st : TRState) (rec : RecordRec) :
@@ -160,8 +154,7 @@ theorem stateRel_sessionToRecordRecPending_iff (interpretation : ExternInterpret
 
 theorem stateRel_pqRatchetState_and_sessionVersion
     {interpretation : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {st : TRState} {rec : RecordRec}
-    (hrel : StateRel interpretation S g st rec) :
+    {st : TRState} {rec : RecordRec} (hrel : StateRel interpretation S g st rec) :
     rec.current.pqRatchetState = gamma interpretation S g st.spqr ∧
     rec.current.sessionVersion = 4#32 := by
   have hpq := congrArg SessionRec.pqRatchetState hrel.2
@@ -172,8 +165,7 @@ theorem stateRel_pqRatchetState_and_sessionVersion
 
 /-! ## Canonical record encoding bridge -/
 
-private def pbFields (l : List (Nat × PbValue)) : HwBytes :=
-  l.flatMap (fun p => encodeField p.1 0 0 p.2)
+private def pbFields (l : List (Nat × PbValue)) : HwBytes := l.flatMap (fun p => encodeField p.1 0 0 p.2)
 
 private theorem pbFields_append_spqr (l₁ l₂ : List (Nat × PbValue)) :
     pbFields (l₁ ++ l₂) = pbFields l₁ ++ pbFields l₂ := by
@@ -220,14 +212,13 @@ private def encSessionFields_spqr (s : Session (List (BitVec 8))) : List (Nat ×
 
 private theorem flatten_map_lenField_length_ge_spqr {α : Type} (tag : Nat) (f : α → List (BitVec 8))
     (l : List α) (x : α) (hx : x ∈ l) :
-    (f x).length ≤
-      ((l.map fun c => CryptoVerification.E2E.Record.lenField tag (f c)).flatten).length := by
+    (f x).length ≤ ((l.map fun c => lenField tag (f c)).flatten).length := by
   induction l with
   | nil => cases hx
   | cons y ys ih =>
     simp only [List.map_cons, List.flatten_cons, List.length_append]
     rcases List.mem_cons.mp hx with rfl | hmem
-    · unfold CryptoVerification.E2E.Record.lenField; simp only [List.length_append]; omega
+    · unfold lenField; simp only [List.length_append]; omega
     · have := ih hmem; omega
 
 private theorem encReceiverChain_length_le_encSession_spqr (s : Session (List (BitVec 8)))
@@ -244,7 +235,7 @@ private theorem encPendingPreKey_length_le_encSession_spqr (s : Session (List (B
       (CryptoVerification.E2E.Record.encSession s).length := by
   unfold CryptoVerification.E2E.Record.encSession; rw [hp]
   dsimp only [Option.map_some, CryptoVerification.E2E.Record.msgField,
-    CryptoVerification.E2E.Record.lenField]; simp only [List.length_append]; omega
+    lenField]; simp only [List.length_append]; omega
 
 private theorem encPendingKyber_length_le_encSession_spqr (s : Session (List (BitVec 8)))
     (p : PendingKyberPreKey) (hp : s.pendingKyberPreKey = some p) :
@@ -252,7 +243,7 @@ private theorem encPendingKyber_length_le_encSession_spqr (s : Session (List (Bi
       (CryptoVerification.E2E.Record.encSession s).length := by
   unfold CryptoVerification.E2E.Record.encSession; rw [hp]
   dsimp only [Option.map_some, CryptoVerification.E2E.Record.msgField,
-    CryptoVerification.E2E.Record.lenField]; simp only [List.length_append]; omega
+    lenField]; simp only [List.length_append]; omega
 
 private theorem pbFields_singleton_bytes_spqr (tag : Nat) (b : HwBytes) :
     pbFields [(tag, PbValue.bytes b)] = msgField tag b := by
@@ -265,12 +256,10 @@ private theorem pbFields_encSessionFields_spqr (s : Session (List (BitVec 8)))
     pbFields (encSessionFields_spqr s) = CryptoVerification.E2E.Record.encSession s := by
   have hloc_len : s.state.localIdentity.serialize.length = 33 := by
     simp [IdentityKey.serialize, PublicKey.serialize]
-  have hrem_len :
-      ((s.state.remoteIdentity.map IdentityKey.serialize).getD []).length < 2 ^ 64 := by
+  have hrem_len : ((s.state.remoteIdentity.map IdentityKey.serialize).getD []).length < 2 ^ 64 := by
     cases s.state.remoteIdentity <;> simp [IdentityKey.serialize, PublicKey.serialize]
   have hrk_len : (HMAC.keyToBytes32 s.state.rootKey).length = 32 := by simp [HMAC.keyToBytes32]
-  have hsc_eq :
-      pbFields ((s.state.senderChain.map
+  have hsc_eq : pbFields ((s.state.senderChain.map
         (fun c => [(6, PbValue.bytes (chainBytes (senderChainToChainRec c)))])).getD []) =
       CryptoVerification.E2E.Record.msgField 6
         (s.state.senderChain.map CryptoVerification.E2E.Record.encSenderChain) := by
@@ -292,22 +281,18 @@ private theorem pbFields_encSessionFields_spqr (s : Session (List (BitVec 8)))
         have hpriv : sc.ratchetKey.privateKey.bytes.toList.length = 32 := List.Vector.toList_length _
         simp only [List.length_append]; omega
       exact msgField_eq_lenField 6 _ hsc_len
-  have hrc_eq :
-      pbFields ((s.state.receiverChains.map receiverChainToChainRec).map
+  have hrc_eq : pbFields ((s.state.receiverChains.map receiverChainToChainRec).map
         (fun c => (7, PbValue.bytes (chainBytes c)))) =
       (s.state.receiverChains.map fun c =>
-        CryptoVerification.E2E.Record.lenField 7
-          (CryptoVerification.E2E.Record.encReceiverChain c)).flatten := by
+        lenField 7 (CryptoVerification.E2E.Record.encReceiverChain c)).flatten := by
     rw [pbFields_map_msgField7_spqr, List.flatMap_map, List.flatMap_def]; congr 1
     apply List.map_congr_left; intro rc hrc; dsimp only [Function.comp_apply]
     have hrc_len : (CryptoVerification.E2E.Record.encReceiverChain rc).length < 2 ^ 64 :=
       lt_of_le_of_lt (encReceiverChain_length_le_encSession_spqr s rc hrc) hsess_len
-    have hcb : chainBytes (receiverChainToChainRec rc) =
-        CryptoVerification.E2E.Record.encReceiverChain rc :=
+    have hcb : chainBytes (receiverChainToChainRec rc) = CryptoVerification.E2E.Record.encReceiverChain rc :=
       chainBytes_receiver_eq_encReceiverChain rc (hseeds rc hrc)
     rw [hcb]; exact msgField_eq_lenField 7 _ hrc_len
-  have hppk_eq :
-      pbFields ((s.pendingPreKey.map
+  have hppk_eq : pbFields ((s.pendingPreKey.map
         (fun p => [(9, PbValue.bytes (CryptoVerification.E2E.Record.encPendingPreKey p))])).getD []) =
       CryptoVerification.E2E.Record.msgField 9
         (s.pendingPreKey.map CryptoVerification.E2E.Record.encPendingPreKey) := by
@@ -316,10 +301,8 @@ private theorem pbFields_encSessionFields_spqr (s : Session (List (BitVec 8)))
     | some p =>
       dsimp only [Option.map_some, Option.getD_some, CryptoVerification.E2E.Record.msgField]
       rw [pbFields_singleton_bytes_spqr]
-      exact msgField_eq_lenField 9 _
-        (lt_of_le_of_lt (encPendingPreKey_length_le_encSession_spqr s p hppk) hsess_len)
-  have hpkp_eq :
-      pbFields ((s.pendingKyberPreKey.map
+      exact msgField_eq_lenField 9 _ (lt_of_le_of_lt (encPendingPreKey_length_le_encSession_spqr s p hppk) hsess_len)
+  have hpkp_eq : pbFields ((s.pendingKyberPreKey.map
         (fun p => [(14, PbValue.bytes (CryptoVerification.E2E.Record.encPendingKyber p))])).getD []) =
       CryptoVerification.E2E.Record.msgField 14
         (s.pendingKyberPreKey.map CryptoVerification.E2E.Record.encPendingKyber) := by
@@ -328,8 +311,7 @@ private theorem pbFields_encSessionFields_spqr (s : Session (List (BitVec 8)))
     | some p =>
       dsimp only [Option.map_some, Option.getD_some, CryptoVerification.E2E.Record.msgField]
       rw [pbFields_singleton_bytes_spqr]
-      exact msgField_eq_lenField 14 _
-        (lt_of_le_of_lt (encPendingKyber_length_le_encSession_spqr s p hpkp) hsess_len)
+      exact msgField_eq_lenField 14 _ (lt_of_le_of_lt (encPendingKyber_length_le_encSession_spqr s p hpkp) hsess_len)
   unfold encSessionFields_spqr CryptoVerification.E2E.Record.encSession; dsimp only
   repeat rw [pbFields_append_spqr]
   rw [hsc_eq, hrc_eq, hppk_eq, hpkp_eq]
@@ -342,8 +324,7 @@ private theorem pbFields_encSessionFields_spqr (s : Session (List (BitVec 8)))
       DY.Libsignal.TripleRatchet.Refinement.bytesField 4 (HMAC.keyToBytes32 s.state.rootKey) ++
       DY.Libsignal.TripleRatchet.Refinement.u32Field 5 s.state.previousCounter ++
       CryptoVerification.E2E.Record.msgField 6 (Option.map encSenderChain s.state.senderChain) ++
-      (List.map (fun c => CryptoVerification.E2E.Record.lenField 7 (encReceiverChain c))
-        s.state.receiverChains).flatten ++
+      (List.map (fun c => lenField 7 (encReceiverChain c)) s.state.receiverChains).flatten ++
       CryptoVerification.E2E.Record.msgField 9 (Option.map encPendingPreKey s.pendingPreKey) ++
       DY.Libsignal.TripleRatchet.Refinement.u32Field 10 s.remoteRegistrationId ++
       DY.Libsignal.TripleRatchet.Refinement.u32Field 11 s.localRegistrationId ++
@@ -367,14 +348,10 @@ private theorem pbFields_encSessionFields_eq_sessionToRecordRecPending (s : Sess
   cases s.state.senderChain <;> cases s.pendingPreKey <;> cases s.pendingKyberPreKey <;>
     simp [Function.comp_def, pbFields, msgField]
 
-theorem recordBytes_sessionToRecordRecPending_eq_encodeRecord
-    (s : Session (List (BitVec 8)))
-    (halice : s.aliceBaseKey.length < 2 ^ 63)
-    (hpq : s.state.pqRatchetState.length < 2 ^ 63)
-    (hseeds : ∀ rc ∈ s.state.receiverChains,
-      ∀ mk ∈ rc.messageKeys, mk.seed.length < 2 ^ 63)
-    (_hrc_len : ∀ rc ∈ s.state.receiverChains,
-      (CryptoVerification.E2E.Record.encReceiverChain rc).length < 2 ^ 64)
+theorem recordBytes_sessionToRecordRecPending_eq_encodeRecord (s : Session (List (BitVec 8)))
+    (halice : s.aliceBaseKey.length < 2 ^ 63) (hpq : s.state.pqRatchetState.length < 2 ^ 63)
+    (hseeds : ∀ rc ∈ s.state.receiverChains, ∀ mk ∈ rc.messageKeys, mk.seed.length < 2 ^ 63)
+    (_hrc_len : ∀ rc ∈ s.state.receiverChains, (CryptoVerification.E2E.Record.encReceiverChain rc).length < 2 ^ 64)
     (hsess_len : (CryptoVerification.E2E.Record.encSession s).length < 2 ^ 64) :
     recordBytes (sessionToRecordRecPending s) = CryptoVerification.E2E.Record.encodeRecord ⟨some s⟩ := by
   rw [← pbFields_encSessionFields_eq_sessionToRecordRecPending,
@@ -417,8 +394,7 @@ theorem pqRatchetState_eq_gamma_pending
     StateRel interpretation S g st (sessionToRecordRec g_rw.sess) ∧
     g_rw.sess.state.pqRatchetState = gamma interpretation S g st.spqr ∧
     g_rw.sess.state.pqRatchetState = gamma interpretation S g st_in.spqr ∧
-    gamma interpretation S g st_in.spqr =
-      (sessionOf interpretation (gamma interpretation S g) st_in).pqRatchetState ∧
+    gamma interpretation S g st_in.spqr = (sessionOf interpretation (gamma interpretation S g) st_in).pqRatchetState ∧
     g_rw.sess.state.sessionVersion = 4#32 ∧
     (∃ r : RecordRec, recBytes = recordBytes r ∧ r.current.sessionVersion = 4#32) := by
   obtain ⟨hpq, hver⟩ := stateRel_pqRatchetState_and_sessionVersion hrel
@@ -440,18 +416,14 @@ theorem pqRatchetState_eq_gamma_pending
 
 /-- Relational output witness connecting `(spqrModelOf interpretation).recv` to
 symbolic `Spqr.spqrRecv` on pre-state, post-state, and derived key bytes. -/
-structure SpqrRecvStepOut
-    (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (st_in : TRState) (msg : TRSignalMsg) (newPqrState : HwBytes)
-    (pqrKey : HKDF.Salt) : Prop where
+structure SpqrRecvStepOut (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+    (st_in : TRState) (msg : TRSignalMsg) (newPqrState : HwBytes) (pqrKey : HKDF.Salt) : Prop where
   pre_pq_eq : gamma interpretation S g st_in.spqr =
     (sessionOf interpretation (gamma interpretation S g) st_in).pqRatchetState
-  exists_step :
-    ∃ (spqrMsgIdx : UInt32) (spqr' key : DY.Bytes),
+  exists_step : ∃ (spqrMsgIdx : UInt32) (spqr' key : DY.Bytes),
       Spqr.spqrRecv st_in.spqr msg.pqRatchet spqrMsgIdx = some (spqr', key) ∧
       gamma interpretation S g spqr' = newPqrState ∧
-      gamma interpretation S g
-        (({ st := st_in.spqr, msg := msg.pqRatchet } : DY.Spqr.RecvKey.SubF DY.Bytes).pack) =
+      gamma interpretation S g (({ st := st_in.spqr, msg := msg.pqRatchet } : DY.Spqr.RecvKey.SubF DY.Bytes).pack) =
         spqrKeyBytes (saltToBytes pqrKey)
 
 /-- When `(spqrModelOf i).recv stBytes msgBytes = .ok (st', salt?)`, `spqrRecvStateOf i` and
@@ -461,20 +433,17 @@ theorem spqrRecvOf_of_recv_ok (i : ExternInterpretation)
     (hrecv : (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf i).recv stBytes msgBytes = .ok (st', salt?)) :
     Symbolic.Swarm.TRREF.SpqrSemOf.spqrRecvStateOf i stBytes msgBytes = st' ∧
     Symbolic.Swarm.TRREF.SpqrSemOf.spqrRecvKeyOf i stBytes msgBytes = saltToBytes salt? := by
-  dsimp only [Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf,
-    Symbolic.Swarm.TRREF.SpqrSemOf.spqrV1WithMac,
+  dsimp only [Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf, Symbolic.Swarm.TRREF.SpqrSemOf.spqrV1WithMac,
     CryptoVerification.LibsignalSpqrV1.toSpqrModel] at hrecv
   unfold Symbolic.Swarm.TRREF.SpqrSemOf.spqrRecvStateOf Symbolic.Swarm.TRREF.SpqrSemOf.spqrRecvKeyOf
     Symbolic.Swarm.TRREF.SpqrSemOf.spqrRecvStateB Symbolic.Swarm.TRREF.SpqrSemOf.spqrRecvKeyB
     Symbolic.Swarm.TRREF.SpqrSemOf.spqrRecvB Symbolic.Swarm.TRREF.SpqrSemOf.spqrV1RecvWithMac
     CryptoVerification.LibsignalSpqrV1.toSpqrRecvModel; dsimp only
-  cases htop : CryptoVerification.LibsignalSpqrV1.recv
-      (Symbolic.Swarm.TRREF.SpqrSemOf.spqrDepsWithMac
+  cases htop : CryptoVerification.LibsignalSpqrV1.recv (Symbolic.Swarm.TRREF.SpqrSemOf.spqrDepsWithMac
         (DY.Libsignal.Refinement.sha256CompressFunction i)
         (Symbolic.Swarm.TRREF.SpqrSemOf.mlkemOf i)
         (Symbolic.Swarm.TRREF.SpqrSemOf.hmacFnOf i))
-      (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith
-        (DY.Libsignal.Refinement.sha256CompressFunction i))
+      (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith (DY.Libsignal.Refinement.sha256CompressFunction i))
       stBytes msgBytes with
   | error e => rw [htop] at hrecv; cases e <;> cases hrecv
   | ok r =>
@@ -482,17 +451,15 @@ theorem spqrRecvOf_of_recv_ok (i : ExternInterpretation)
     cases hkey : r.key with
     | none =>
       rw [hkey] at hrecv
-      dsimp only [CryptoVerification.LibsignalSpqrV1.recvKeyToSalt?,
-        CryptoVerification.LibsignalSpqrV1.messageKeyToSalt?] at hrecv
+      dsimp only [recvKeyToSalt?, CryptoVerification.LibsignalSpqrV1.messageKeyToSalt?] at hrecv
       injection hrecv with hpair; injection hpair with hst hsalt; subst hst hsalt; exact ⟨rfl, rfl⟩
     | some k =>
       rcases k with _ | ⟨b, bs⟩
       · rw [hkey] at hrecv
-        dsimp only [CryptoVerification.LibsignalSpqrV1.recvKeyToSalt?] at hrecv
+        dsimp only [recvKeyToSalt?] at hrecv
         injection hrecv with hpair; injection hpair with hst hsalt; subst hst hsalt; exact ⟨rfl, rfl⟩
       · rw [hkey] at hrecv
-        dsimp only [CryptoVerification.LibsignalSpqrV1.recvKeyToSalt?,
-          CryptoVerification.LibsignalSpqrV1.messageKeyToSalt?] at hrecv
+        dsimp only [recvKeyToSalt?, CryptoVerification.LibsignalSpqrV1.messageKeyToSalt?] at hrecv
         by_cases hk : (b :: bs).length = 32
         · simp only [hk, ↓reduceDIte] at hrecv
           injection hrecv with hpair; injection hpair with hst hsalt; subst hst hsalt; exact ⟨rfl, rfl⟩
@@ -501,9 +468,7 @@ theorem spqrRecvOf_of_recv_ok (i : ExternInterpretation)
 /-- When `DY.Spqr.spqrEmptyMsg msg = false` and any `InitState.SubF` view of `st` has valid
 `spqrParamsDir?`, `DY.Spqr.spqrRecv st msg 0` returns `some (st', key)`. -/
 theorem spqrRecv_zero_isSome_of_not_empty_of_initDir
-    {st msg : DY.Bytes}
-    (hempty : DY.Spqr.spqrEmptyMsg msg = false)
-    (hinit : ∀ authKey params,
+    {st msg : DY.Bytes} (hempty : DY.Spqr.spqrEmptyMsg msg = false) (hinit : ∀ authKey params,
       st.view? DY.Spqr.InitState.SubF = some ⟨authKey, params⟩ →
       (DY.Spqr.spqrParamsDir? params).isSome = true) :
     ∃ spqr' key, DY.Spqr.spqrRecv st msg 0 = some (spqr', key) := by
@@ -514,8 +479,7 @@ theorem spqrRecv_zero_isSome_of_not_empty_of_initDir
   · have hdir := hinit authKey params hview
     rcases hpdir : DY.Spqr.spqrParamsDir? params with _ | dir
     · rw [hpdir] at hdir; cases hdir
-    · refine ⟨({ st := st, msg := msg } : DY.Spqr.RecvState.SubF DY.Bytes).pack,
-        DY.Spqr.zeroKey, ?_⟩
+    · refine ⟨({ st := st, msg := msg } : DY.Spqr.RecvState.SubF DY.Bytes).pack, DY.Spqr.zeroKey, ?_⟩
       simp [DY.Spqr.spqrRecv, hempty, hview, hpdir]
 
 end Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep

@@ -87,13 +87,12 @@ theorem simulateQ_sessLift_sessTag {Pt : Type} {ℓ : ℕ} {σ α : Type}
   induction inner using OracleComp.inductionOn generalizing tbl with
   | pure a => simp
   | query_bind x k ih =>
-    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-      id_map]
+    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map]
     rcases x with n | q
-    · simp only [add_apply_inl, sessTag, simulateQ_query, OracleQuery.input_query,
-        OracleQuery.cont_query, id_map, sessLift_inl, fwd_inl, QueryImpl.ofLift_eq_id',
-        PFunctor.Handler.liftTarget_apply, PFunctor.selfMonomial_B, QueryImpl.id'_apply,
-        StateT.run_bind, StateT.run_monadLift, monadLift_self, map_bind, bind_assoc, pure_bind]
+    · simp only [add_apply_inl, sessTag, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
+        id_map, sessLift_inl, fwd_inl, QueryImpl.ofLift_eq_id', PFunctor.Handler.liftTarget_apply,
+        PFunctor.selfMonomial_B, QueryImpl.id'_apply, StateT.run_bind, StateT.run_monadLift,
+        monadLift_self, map_bind, bind_assoc, pure_bind]
       exact bind_congr fun u => ih u tbl
     · simp only [add_apply_inr, sessTag, StateT.run_bind, fwd_inr, map_bind]
       have hstep :
@@ -103,14 +102,9 @@ theorem simulateQ_sessLift_sessTag {Pt : Type} {ℓ : ℕ} {σ α : Type}
             (.inr ⟨s, q⟩)))).run tbl =
           (fun r => (r.1, Function.update tbl s r.2)) <$> (impl q).run (tbl s) := by
         simp only [simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map,
-          sessLift_inr, sessLiftCore, StateT.run_mk]
-        rfl
-      erw [hstep]
-      simp only [bind_map_left]
-      refine bind_congr fun z => ?_
-      have hget : Function.update tbl s z.2 s = z.2 := Function.update_self s z.2 tbl
-      rw [ih z.1 (Function.update tbl s z.2), hget]
-      simp [Function.update_idem]
+          sessLift_inr, sessLiftCore, StateT.run_mk]; rfl
+      erw [hstep]; simp only [bind_map_left]
+      exact bind_congr fun z => by rw [ih z.1 (Function.update tbl s z.2), Function.update_self]; simp [Function.update_idem]
 
 @[expose] def pubFsSessImpl {Pt : Type} {ℓ : ℕ} {σ : Type}
     (impl : QueryImpl (fsSpec (BitVec 256) (BitVec 256)
@@ -164,27 +158,16 @@ theorem AllSessLt.bind_support {M_sess : ℕ} {SS RS T M E α β : Type}
     (hk : ∀ a ∈ support oa, AllSessLt M_sess (k a)) :
     AllSessLt M_sess (oa >>= k) := by
   induction hoa with
-  | pure a =>
-    rw [pure_bind]
-    exact hk a (by simp)
-  | coin n r _ ih =>
-    rw [bind_assoc]
-    refine .coin n _ fun u => ih u fun a ha => hk a ?_
-    rw [mem_support_bind_iff]
-    exact ⟨u, mem_support_query _ u, ha⟩
-  | sess s hs q_fs r _ ih =>
-    rw [bind_assoc]
-    refine .sess s hs q_fs _ fun u => ih u fun a ha => hk a ?_
-    rw [mem_support_bind_iff]
-    exact ⟨u, mem_support_query _ u, ha⟩
+  | pure a => rw [pure_bind]; exact hk a (by simp)
+  | coin n r _ ih => rw [bind_assoc]; exact .coin n _ fun u => ih u fun a ha => hk a (by rw [mem_support_bind_iff]; exact ⟨u, mem_support_query _ u, ha⟩)
+  | sess s hs q_fs r _ ih => rw [bind_assoc]; exact .sess s hs q_fs _ fun u => ih u fun a ha => hk a (by rw [mem_support_bind_iff]; exact ⟨u, mem_support_query _ u, ha⟩)
 
 theorem AllSessLt.map {M_sess : ℕ} {SS RS T M E α β : Type}
     (f : α → β)
     {oa : OracleComp (unifSpec + multiSessSpec (_root_.CryptoGames.FSAEAD.spec SS RS (Header T) M E)) α}
     (hoa : AllSessLt M_sess oa) :
     AllSessLt M_sess (f <$> oa) := by
-  rw [map_eq_bind_pure_comp]
-  exact hoa.bind_support fun a _ => .pure (f a)
+  rw [map_eq_bind_pure_comp]; exact hoa.bind_support fun a _ => .pure (f a)
 
 set_option synthInstance.maxHeartbeats 200000 in
 theorem AllSessLt.liftProbComp {M_sess : ℕ} {SS RS T M E α : Type}
@@ -196,44 +179,32 @@ theorem AllSessLt.liftProbComp {M_sess : ℕ} {SS RS T M E α : Type}
   | pure a => simpa using AllSessLt.pure a
   | query_bind n r ih =>
     change AllSessLt M_sess (simulateQ _ (liftM (query n) >>= r))
-    simp only [simulateQ_bind, simulateQ_query]
-    exact .coin n _ fun u => ih u
+    simp only [simulateQ_bind, simulateQ_query]; exact .coin n _ fun u => ih u
 
 set_option synthInstance.maxHeartbeats 200000 in
 private theorem AllSessLt.ofSampleT {M_sess : ℕ} {SS RS T M E α : Type} [SampleableType α] :
     AllSessLt (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_sess
       (sampleT (tspec := FSMultiSpec SS RS T M E) α) := by
-  unfold sampleT FSMultiSpec
-  exact AllSessLt.liftProbComp ($ᵗ α : ProbComp α)
+  unfold sampleT FSMultiSpec; exact AllSessLt.liftProbComp ($ᵗ α : ProbComp α)
 
 private theorem AllSessLt.liftSampleT {M_sess : ℕ} {SS RS T M E HS α : Type}
     [SampleableType α] (h : HS) :
     AllSessLt (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_sess
-      ((StateT.lift (sampleT (tspec := FSMultiSpec SS RS T M E) α)).run h) := by
-  unfold StateT.lift
-  exact AllSessLt.ofSampleT.bind_support fun _ _ => .pure _
+      ((StateT.lift (sampleT (tspec := FSMultiSpec SS RS T M E) α)).run h) :=
+  AllSessLt.ofSampleT.bind_support fun _ _ => .pure _
 
 theorem AllSessLt.to_isQueryBoundP {M_sess : ℕ} {SS RS T M E α : Type}
     {oa : OracleComp (unifSpec + multiSessSpec (_root_.CryptoGames.FSAEAD.spec SS RS (Header T) M E)) α}
     (hoa : AllSessLt M_sess oa) :
     oa.IsQueryBoundP (fun t => sessOffRange M_sess t = true) 0 := by
   induction hoa with
-  | pure a =>
-    exact isQueryBoundP_pure _ _ 0
+  | pure _ => exact isQueryBoundP_pure _ _ 0
   | coin n r _ ih =>
-    rw [isQueryBoundP_query_bind_iff]
-    have hfalse : sessOffRange M_sess
-        (.inl n : ℕ ⊕ (_ : ℕ) × (_root_.CryptoGames.FSAEAD.spec SS RS (Header T) M E).Domain) = false := rfl
-    refine ⟨Or.inl (by simp [hfalse]), fun u => ?_⟩
-    simp only [hfalse, Bool.false_eq_true, ↓reduceIte]
-    exact ih u
+    have hf : sessOffRange M_sess (.inl n : ℕ ⊕ (_ : ℕ) × (_root_.CryptoGames.FSAEAD.spec SS RS (Header T) M E).Domain) = false := rfl
+    rw [isQueryBoundP_query_bind_iff]; exact ⟨Or.inl (by simp [hf]), fun u => by simpa [hf] using ih u⟩
   | sess s hs q_fs r _ ih =>
-    rw [isQueryBoundP_query_bind_iff]
-    have hfalse : sessOffRange M_sess (.inr ⟨s, q_fs⟩) = false := by
-      simp [sessOffRange]; omega
-    refine ⟨Or.inl (by simp [hfalse]), fun u => ?_⟩
-    simp only [hfalse, Bool.false_eq_true, ↓reduceIte]
-    exact ih u
+    have hf : sessOffRange M_sess (.inr ⟨s, q_fs⟩) = false := by simp [sessOffRange]; omega
+    rw [isQueryBoundP_query_bind_iff]; exact ⟨Or.inl (by simp [hf]), fun u => by simpa [hf] using ih u⟩
 
 theorem liftFSMulti_allSessLt {T RSt K I SS RS M E α : Type} {M_sess sIdx : ℕ}
     (hs : sIdx < M_sess) (h : FSMultiState T RSt K I E)
@@ -249,28 +220,38 @@ theorem liftFSMulti_allSessLt {T RSt K I SS RS M E α : Type} {M_sess sIdx : ℕ
     · exact .coin n _ fun u => ih u
     · exact .sess sIdx hs qfs _ fun u => ih u
 
-private theorem mem_support_liftSampleT {SS RS T M E HS α : Type} [SampleableType α]
-    (h : HS) {w : α × HS}
-    (hw : w ∈ support ((StateT.lift (sampleT (tspec := FSMultiSpec SS RS T M E) α)).run h)) :
-    w.2 = h := by
-  change w ∈ support (sampleT (tspec := FSMultiSpec SS RS T M E) α >>= fun a => pure (a, h)) at hw
-  rw [mem_support_bind_iff] at hw
-  obtain ⟨_, _, hw⟩ := hw
-  simp only [support_pure, Set.mem_singleton_iff] at hw
-  exact (Prod.ext_iff.mp hw).2
+private abbrev AllSpec {SS RS T M E α : Type} (M_sess : ℕ) (Post : α → Prop)
+    (oa : OracleComp (unifSpec + multiSessSpec (_root_.CryptoGames.FSAEAD.spec SS RS (Header T) M E)) α) : Prop :=
+  AllSessLt M_sess oa ∧ ∀ z ∈ support oa, Post z
 
-private theorem mem_support_liftFSMulti {T RSt K I SS RS M E α : Type}
-    (sIdx : ℕ) (h : FSMultiState T RSt K I E)
-    (x : _root_.CryptoGames.FSAEAD.AdversaryComp SS RS (Header T) M E α)
-    {u : α × FSMultiState T RSt K I E}
-    (hu : u ∈ support ((liftFSMulti (T := T) sIdx x).run h)) :
-    u.2 = h := by
-  unfold liftFSMulti at hu
-  change u ∈ support (simulateQ _ x >>= fun a => pure (a, h)) at hu
-  rw [mem_support_bind_iff] at hu
-  obtain ⟨_, _, hu⟩ := hu
-  simp only [support_pure, Set.mem_singleton_iff] at hu
-  exact (Prod.ext_iff.mp hu).2
+private theorem AllSpec.pure {SS RS T M E α : Type} {M_sess : ℕ} {Post : α → Prop} {a : α} (ha : Post a) :
+    AllSpec (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_sess Post (Pure.pure a) :=
+  ⟨.pure a, fun z hz => by simp only [support_pure, Set.mem_singleton_iff] at hz; exact hz ▸ ha⟩
+
+private theorem AllSpec.bind {SS RS T M E α β : Type} {M_sess : ℕ} {P : α → Prop} {Q : β → Prop}
+    {oa : OracleComp (unifSpec + multiSessSpec (_root_.CryptoGames.FSAEAD.spec SS RS (Header T) M E)) α}
+    {k : α → OracleComp (unifSpec + multiSessSpec (_root_.CryptoGames.FSAEAD.spec SS RS (Header T) M E)) β}
+    (h : AllSpec M_sess P oa) (hk : ∀ a, P a → AllSpec M_sess Q (k a)) : AllSpec M_sess Q (oa >>= k) :=
+  ⟨h.1.bind_support fun a ha => (hk a (h.2 a ha)).1,
+   fun z hz => by rw [mem_support_bind_iff] at hz; rcases hz with ⟨a, ha, hz⟩; exact (hk a (h.2 a ha)).2 z hz⟩
+
+private theorem AllSpec.liftSampleT {SS RS T M E HS α : Type} [SampleableType α] {M_sess : ℕ} (h : HS) :
+    AllSpec (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_sess (fun w : α × HS => w.2 = h)
+      ((StateT.lift (sampleT (tspec := FSMultiSpec SS RS T M E) α)).run h) :=
+  ⟨AllSessLt.liftSampleT h, fun w hw => by
+    change w ∈ support (sampleT (tspec := FSMultiSpec SS RS T M E) α >>= fun a => Pure.pure (a, h)) at hw
+    rw [mem_support_bind_iff] at hw; rcases hw with ⟨_, _, hw⟩
+    simp only [support_pure, Set.mem_singleton_iff] at hw; exact (Prod.ext_iff.mp hw).2⟩
+
+private theorem AllSpec.liftFSMultiRun {T RSt K I SS RS M E α : Type} {M_sess sIdx : ℕ}
+    (hs : sIdx < M_sess) (h : FSMultiState T RSt K I E)
+    (x : _root_.CryptoGames.FSAEAD.AdversaryComp SS RS (Header T) M E α) :
+    AllSpec M_sess (fun u : α × FSMultiState T RSt K I E => u.2 = h) ((liftFSMulti (T := T) sIdx x).run h) :=
+  ⟨liftFSMulti_allSessLt hs h x, fun u hu => by
+    unfold liftFSMulti at hu
+    change u ∈ support (simulateQ _ x >>= fun a => Pure.pure (a, h)) at hu
+    rw [mem_support_bind_iff] at hu; rcases hu with ⟨_, _, hu⟩
+    simp only [support_pure, Set.mem_singleton_iff] at hu; exact (Prod.ext_iff.mp hu).2⟩
 
 /-! ### 3. Zero-Probability Shortcuts & Lookahead Inject Helper -/
 
@@ -287,15 +268,10 @@ theorem localAuthDFPaper_eq_zero_of_not_validGuess
     𝒟[localAuthDFPaper cka prng fs lam Δcka qep tL t A] {true} = 0 := by
   unfold localAuthDFPaper runLocDFPaper
   refine evalDist_bind_eq_zero _ _ fun r _ => ?_
-  rcases r with ⟨vs, h⟩
-  cases vs with
-  | none => simp
-  | some vp =>
-    rcases vp with ⟨vA, vB⟩
-    refine evalDist_bind_eq_zero _ _ fun r' _ => ?_
-    have hout : authOut (2 + Δcka) (⟨true, tL, t⟩ : Mode).policy r'.2 = false := by
-      simp [authOut, Mode.policy, authLosingConditionsAvoided, hvg]
-    simp [hout]
+  rcases r with ⟨_ | ⟨vA, vB⟩, h⟩
+  · simp
+  · refine evalDist_bind_eq_zero _ _ fun r' _ => ?_
+    simp [authOut, Mode.policy, authLosingConditionsAvoided, hvg]
 
 theorem injectL_lookahead_some_accepted {MK CK AD M C : Type}
     [SampleableType MK] [SampleableType CK] [DecidableEq AD] [DecidableEq C]
@@ -318,19 +294,14 @@ theorem injectL_lookahead_some_accepted {MK CK AD M C : Type}
         (_root_.CryptoGames.FSAEAD.Thm5.hp 0 0 true) (_root_.CryptoGames.FSAEAD.Thm5.DG G)
         (none : Option (_root_.CryptoGames.FSAEAD.Thm5.SpecialOps AD M C ProbComp))
         (a, i, e)).run sL = pure (some (.accepted i (some msg)), sL') := by
-  have hsL1 : sL.1 = { sM.1 with keys := sL.1.keys } := hsync.sL_eq
-  have hendL : sL.1.ended = false := by rw [hsL1]; exact hend
-  have hanyL : (sL.1.inTransit.any (fun r => r.ad == a && r.ct == (i, e))) = false := by
-    rw [hsL1]; exact hany
-  have hcontL : i ∉ sL.1.skipped := by rw [hsL1]; exact hcont
-  have houtL : ¬ (i ≤ sL.1.receiverIdx ∨ maxSkip < i - sL.1.receiverIdx - 1) := by
-    rw [hsL1]; exact hout
-  have hlarejL : ¬ ((true = false ∧ sL.1.lastSentIdx < i) ∧ sL.1.isCompromised i = false) := by simp
+  have hsL1 := hsync.sL_eq
   unfold _root_.CryptoGames.FSAEAD.Thm5.injectH
   simp only [StateT.run_bind, _root_.CryptoGames.FSAEAD.Thm5.getH_run, pure_bind,
-    hendL, hanyL, Bool.or_self, Bool.false_eq_true, ↓reduceIte,
+    show sL.1.ended = false by rw [hsL1]; exact hend,
+    show (sL.1.inTransit.any (fun r => r.ad == a && r.ct == (i, e))) = false by rw [hsL1]; exact hany,
+    Bool.or_self, Bool.false_eq_true, ↓reduceIte,
     _root_.CryptoGames.FSAEAD.Thm5.Ends.receiveH_none_run_of_in_window ae G maxSkip true
-      hsync.wf_seedL a e hcontL houtL hlarejL,
+      hsync.wf_seedL a e (by rw [hsL1]; exact hcont) (by rw [hsL1]; exact hout) (by simp),
     hdec, _root_.CryptoGames.FSAEAD.Thm5.modifyH_run, StateT.run_pure]
   exact ⟨_, rfl⟩
 
@@ -352,23 +323,12 @@ theorem lookupMultiF_allSessLt {T RSt K I SS RS M E : Type}
       ((lookupMultiF Ik).run h) ∧
     ∀ z ∈ support ((lookupMultiF (SS := SS) (RS := RS) (M := M) Ik).run h),
       z.2.sessions = h.sessions ∧ z.2.cache = h.cache ∧ z.2.book = h.book ∧ z.2.lfWin = h.lfWin := by
-  unfold lookupMultiF
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
+  change AllSpec M_sess _ _; unfold lookupMultiF; simp only [StateT.run_bind, StateT.run_get, pure_bind]
   cases h.table.lookup Ik with
-  | some k =>
-    simp only [StateT.run_pure]
-    exact ⟨.pure _, fun z hz => by simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz; exact ⟨rfl, rfl, rfl, rfl⟩⟩
+  | some k => simp only [StateT.run_pure]; exact AllSpec.pure ⟨rfl, rfl, rfl, rfl⟩
   | none =>
     simp only [StateT.run_bind, pure_bind, StateT.run_modify, StateT.run_pure]
-    refine ⟨AllSessLt.bind_support (AllSessLt.liftSampleT h) fun _ _ => .pure _, fun z hz => ?_⟩
-    rw [mem_support_bind_iff] at hz
-    obtain ⟨w, hw, hz⟩ := hz
-    have hw2 := mem_support_liftSampleT h hw
-    simp only [support_pure, Set.mem_singleton_iff] at hz
-    subst hz
-    dsimp only
-    rw [hw2]
-    exact ⟨rfl, rfl, rfl, rfl⟩
+    exact (AllSpec.liftSampleT h).bind fun ⟨_, h1⟩ hh1 => by rw [hh1]; exact AllSpec.pure ⟨rfl, rfl, rfl, rfl⟩
 
 theorem regSessMulti_spec {T RSt K I SS RS M E : Type}
     [DecidableEq I] {M_sess : ℕ}
@@ -380,20 +340,12 @@ theorem regSessMulti_spec {T RSt K I SS RS M E : Type}
       h.sessions.length ≤ z.2.sessions.length ∧
       z.2.sessions.length ≤ h.sessions.length + 1 ∧
       z.2.cache = h.cache ∧ z.2.book = h.book ∧ z.2.lfWin = h.lfWin := by
-  unfold regSessMulti
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
+  change AllSpec M_sess _ _; unfold regSessMulti; simp only [StateT.run_bind, StateT.run_get, pure_bind]
   by_cases hmem : Ik ∈ h.sessions
   · simp only [hmem, ↓reduceIte, StateT.run_pure]
-    refine ⟨.pure _, fun z hz => ?_⟩
-    simp only [support_pure, Set.mem_singleton_iff] at hz
-    subst hz
-    exact ⟨List.idxOf_lt_length_of_mem hmem, le_rfl, Nat.le_succ _, rfl, rfl, rfl⟩
+    exact AllSpec.pure ⟨List.idxOf_lt_length_of_mem hmem, le_rfl, Nat.le_succ _, rfl, rfl, rfl⟩
   · simp only [hmem, ↓reduceIte, StateT.run_bind, StateT.run_set, pure_bind, StateT.run_pure]
-    refine ⟨.pure _, fun z hz => ?_⟩
-    simp only [support_pure, Set.mem_singleton_iff] at hz
-    subst hz
-    dsimp only
-    refine ⟨?_, ?_, ?_, rfl, rfl, rfl⟩ <;> simp [List.length_append]
+    exact AllSpec.pure ⟨by simp [List.length_append], by simp [List.length_append], by simp [List.length_append], rfl, rfl, rfl⟩
 
 theorem regSessOptMulti_spec {T RSt K I SS RS M E : Type}
     [DecidableEq I] {M_sess : ℕ}
@@ -405,24 +357,13 @@ theorem regSessOptMulti_spec {T RSt K I SS RS M E : Type}
       h.sessions.length ≤ z.2.sessions.length ∧
       z.2.sessions.length ≤ h.sessions.length + 1 ∧
       z.2.cache = h.cache ∧ z.2.book = h.book ∧ z.2.lfWin = h.lfWin := by
+  change AllSpec M_sess _ _; unfold regSessOptMulti
   cases sid with
-  | none =>
-    unfold regSessOptMulti
-    simp only [StateT.run_pure]
-    refine ⟨.pure _, fun z hz => ?_⟩
-    simp only [support_pure, Set.mem_singleton_iff] at hz
-    subst hz
-    exact ⟨(by intro _ h; cases h), le_rfl, Nat.le_succ _, rfl, rfl, rfl⟩
+  | none => simp only [StateT.run_pure]; exact AllSpec.pure ⟨by rintro _ ⟨⟩, le_rfl, Nat.le_succ _, rfl, rfl, rfl⟩
   | some Ik =>
-    unfold regSessOptMulti
-    simp only [StateT.run_map]
-    obtain ⟨ha, hsupp⟩ := regSessMulti_spec (SS := SS) (RS := RS) (T := T) (M := M) (E := E)
-      (M_sess := M_sess) Ik h
-    refine ⟨ha.map _, fun z hz => ?_⟩
-    simp only [support_map, Set.mem_image] at hz
-    obtain ⟨w, hw, rfl⟩ := hz
-    obtain ⟨hlt, hle1, hle2, hc, hb, hlf⟩ := hsupp w hw
-    exact ⟨by intro sIdx hs; injection hs with hs; subst hs; exact hlt, hle1, hle2, hc, hb, hlf⟩
+    rw [StateT.run_map, map_eq_bind_pure_comp]
+    exact AllSpec.bind (regSessMulti_spec (SS := SS) (RS := RS) (T := T) (M := M) (E := E) (M_sess := M_sess) Ik h)
+      fun _ ⟨hlt, h1, h2, hc, hb, hlf⟩ => AllSpec.pure ⟨by rintro _ ⟨⟩; exact hlt, h1, h2, hc, hb, hlf⟩
 
 theorem rootFSMulti_spec {KR RSt I K T SS RS M E : Type}
     [DecidableEq I] [SampleableType I] [SampleableType K] {M_sess : ℕ}
@@ -432,38 +373,18 @@ theorem rootFSMulti_spec {KR RSt I K T SS RS M E : Type}
       ((rootFSMulti prng mo ep Ik σ).run h) ∧
     ∀ z ∈ support ((rootFSMulti (SS := SS) (RS := RS) (M := M) prng mo ep Ik σ).run h),
       z.2.sessions = h.sessions ∧ z.2.cache = h.cache ∧ z.2.book = h.book ∧ z.2.lfWin = h.lfWin := by
-  unfold rootFSMulti
-  split_ifs
-  · simp only [StateT.run_pure]
-    exact ⟨.pure _, fun z hz => by simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz; exact ⟨rfl, rfl, rfl, rfl⟩⟩
+  change AllSpec M_sess _ _; unfold rootFSMulti; split_ifs
+  · simp only [StateT.run_pure]; exact AllSpec.pure ⟨rfl, rfl, rfl, rfl⟩
   · simp only [StateT.run_bind, StateT.run_pure]
-    refine ⟨AllSessLt.bind_support (AllSessLt.liftSampleT h) fun w _ =>
-      AllSessLt.bind_support (AllSessLt.liftSampleT w.2) fun _ _ => .pure _, fun z hz => ?_⟩
-    rw [mem_support_bind_iff] at hz; obtain ⟨w1, hw1, hz⟩ := hz
-    have hw1_eq := mem_support_liftSampleT h hw1
-    rw [mem_support_bind_iff] at hz; obtain ⟨w2, hw2, hz⟩ := hz
-    have hw2_eq := mem_support_liftSampleT w1.2 hw2
-    simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz
-    dsimp only
-    rw [hw2_eq, hw1_eq]
-    exact ⟨rfl, rfl, rfl, rfl⟩
+    exact (AllSpec.liftSampleT h).bind fun ⟨_, h1⟩ hh1 => (AllSpec.liftSampleT h1).bind fun ⟨_, h2⟩ hh2 => by
+      dsimp only at hh1 hh2; rw [hh2, hh1]; exact AllSpec.pure ⟨rfl, rfl, rfl, rfl⟩
   · simp only [StateT.run_bind, StateT.run_pure]
-    obtain ⟨ha, hsupp⟩ := lookupMultiF_allSessLt (SS := SS) (RS := RS) (T := T) (M := M) (E := E)
-      (M_sess := M_sess) Ik h
-    refine ⟨ha.bind_support fun _ _ => .pure _, fun z hz => ?_⟩
-    rw [mem_support_bind_iff] at hz; obtain ⟨w, hw, hz⟩ := hz
-    simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz
-    exact hsupp w hw
+    exact AllSpec.bind (lookupMultiF_allSessLt (SS := SS) (RS := RS) (T := T) (M := M) (E := E) (M_sess := M_sess) Ik h)
+      fun _ hp => AllSpec.pure hp
   · simp only [StateT.run_bind, StateT.run_pure]
-    refine ⟨AllSessLt.bind_support (AllSessLt.liftSampleT h) fun _ _ => .pure _, fun z hz => ?_⟩
-    rw [mem_support_bind_iff] at hz; obtain ⟨w1, hw1, hz⟩ := hz
-    have hw1_eq := mem_support_liftSampleT h hw1
-    simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz
-    dsimp only
-    rw [hw1_eq]
-    exact ⟨rfl, rfl, rfl, rfl⟩
-  · simp only [StateT.run_pure]
-    exact ⟨.pure _, fun z hz => by simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz; exact ⟨rfl, rfl, rfl, rfl⟩⟩
+    exact (AllSpec.liftSampleT h).bind fun ⟨_, h1⟩ hh1 => by
+      dsimp only at hh1; rw [hh1]; exact AllSpec.pure ⟨rfl, rfl, rfl, rfl⟩
+  · simp only [StateT.run_pure]; exact AllSpec.pure ⟨rfl, rfl, rfl, rfl⟩
 
 theorem startSend_fsm_spec {KC Γ CCoins T I KR RSt K SS RS M E : Type}
     [DecidableEq T] [DecidableEq I] [DecidableEq E]
@@ -484,73 +405,39 @@ theorem startSend_fsm_spec {KC Γ CCoins T I KR RSt K SS RS M E : Type}
       (∀ v, z.1 = some v → ∀ sIdx, v.2.2.2 = .inr sIdx → sIdx < z.2.sessions.length) ∧
       (∀ ep' Tc σc k sIdx,
         z.2.cache ep' = some (Tc, σc, k, some sIdx) → sIdx < z.2.sessions.length) := by
-  intro m
-  dsimp only [m, hooksFSMulti]
-  have hbody : ∀ coins : CCoins,
-      let tail : HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E)
-          (Option (Γ × T × RSt × (SS ⊕ ℕ))) := do
-        let __x ← rootFSMulti prng mo ep (cka.send γ coins).2.2 σ
-        let optIdx ← regSessOptMulti __x.2.2
-        modify fun s =>
-          { s with cache := Function.update s.cache ep (some ((cka.send γ coins).2.1, __x.1, __x.2.1, optIdx)) }
-        pure (some ((cka.send γ coins).1, (cka.send γ coins).2.1, __x.1,
-          match optIdx with
-          | none => Sum.inl (fs.initSender __x.2.1)
-          | some sIdx => Sum.inr sIdx))
-      AllSessLt (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_sess (tail.run h) ∧
-      ∀ z ∈ support (tail.run h),
-        h.sessions.length ≤ z.2.sessions.length ∧
-        z.2.sessions.length ≤ h.sessions.length + 1 ∧
-        (∀ v, z.1 = some v → ∀ sIdx, v.2.2.2 = .inr sIdx → sIdx < z.2.sessions.length) ∧
-        (∀ ep' Tc σc k sIdx,
-          z.2.cache ep' = some (Tc, σc, k, some sIdx) → sIdx < z.2.sessions.length) := by
-    intro coins tail
-    dsimp only [tail]
-    simp only [StateT.run_bind]
-    obtain ⟨hroot_a, hroot_s⟩ := rootFSMulti_spec (SS := SS) (RS := RS) (T := T) (M := M) (E := E)
-      (M_sess := M_sess) prng mo ep (cka.send γ coins).2.2 σ h
-    refine ⟨hroot_a.bind_support fun u _ => ?_, fun z hz => ?_⟩
-    · obtain ⟨hreg_a, _⟩ := regSessOptMulti_spec (SS := SS) (RS := RS) (T := T) (M := M) (E := E)
-        (M_sess := M_sess) u.1.2.2 u.2
-      exact hreg_a.bind_support fun _ _ => by simp only [StateT.run_modify, pure_bind, StateT.run_pure]; exact .pure _
-    · rw [mem_support_bind_iff] at hz; obtain ⟨u, hu, hz⟩ := hz
-      obtain ⟨husess, hucache, _, _⟩ := hroot_s u hu
-      rw [mem_support_bind_iff] at hz; obtain ⟨v, hv, hz⟩ := hz
-      obtain ⟨hv_lt, hv_le1, hv_le2, hvcache, _, _⟩ := (regSessOptMulti_spec (SS := SS) (RS := RS) (T := T)
-        (M := M) (E := E) (M_sess := M_sess) u.1.2.2 u.2).2 v hv
-      simp only [StateT.run_modify, pure_bind, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz
-      subst hz
-      have husess_len : u.2.sessions.length = h.sessions.length := congrArg List.length husess
-      dsimp only
-      refine ⟨by omega, by omega, ?_, ?_⟩
-      · intro x hx sIdx hs
-        injection hx with hx; subst hx
-        cases hopt : v.1 with
-        | none => simp [hopt] at hs
-        | some idx =>
-          simp only [hopt, Sum.inr.injEq] at hs; subst hs
-          exact hv_lt idx hopt
-      · intro ep' Tc σc k sIdx hce
-        by_cases hep : ep' = ep
-        · subst hep
-          simp only [Function.update_self, Option.some.injEq, Prod.mk.injEq] at hce
-          exact hv_lt sIdx hce.2.2.2
-        · simp only [Function.update_of_ne hep, hvcache, hucache] at hce
-          exact lt_of_lt_of_le (hcache ep' Tc σc k sIdx hce) (by omega)
+  intro m; change AllSpec M_sess _ m; dsimp only [m, hooksFSMulti]
   cases r with
-  | some c =>
-    simp only [StateT.run_bind, StateT.run_pure, pure_bind]
-    exact hbody c
   | none =>
     simp only [StateT.run_bind]
-    refine ⟨(AllSessLt.liftSampleT h).bind_support fun w hw => ?_, fun z hz => ?_⟩
-    · have hw2 := mem_support_liftSampleT h hw
-      rw [hw2]
-      exact (hbody w.1).1
-    · rw [mem_support_bind_iff] at hz; obtain ⟨w, hw, hz⟩ := hz
-      have hw2 := mem_support_liftSampleT h hw
-      rw [hw2] at hz
-      exact (hbody w.1).2 z hz
+    refine (AllSpec.liftSampleT h).bind fun ⟨coins, h0⟩ hh0 => ?_; dsimp only at hh0; rw [hh0]
+    refine AllSpec.bind (rootFSMulti_spec (SS := SS) (RS := RS) (T := T) (M := M) (E := E) (M_sess := M_sess) prng mo ep (cka.send γ coins).2.2 σ h)
+      fun ⟨⟨σ', k0, sid⟩, h1⟩ ⟨hse1, hca1, _, _⟩ => ?_
+    refine AllSpec.bind (regSessOptMulti_spec (SS := SS) (RS := RS) (T := T) (M := M) (E := E) (M_sess := M_sess) sid h1)
+      fun ⟨optIdx, h2⟩ ⟨hv_lt, hv_le1, hv_le2, hvcache, _, _⟩ => ?_
+    simp only [StateT.run_modify, pure_bind, StateT.run_pure]; dsimp only at hse1 hca1 hv_lt hv_le1 hv_le2 hvcache
+    have hl1 : h1.sessions.length = h.sessions.length := congrArg List.length hse1
+    refine AllSpec.pure ?_; dsimp only; refine ⟨by omega, by omega, ?_, ?_⟩
+    · rintro _ ⟨⟩ sIdx hs; cases hopt : optIdx with
+      | none => simp [hopt] at hs
+      | some idx => simp only [hopt, Sum.inr.injEq] at hs; subst hs; exact hv_lt idx hopt
+    · intro ep' Tc σc k sIdx hce; by_cases hep : ep' = ep
+      · subst hep; simp only [Function.update_self, Option.some.injEq, Prod.mk.injEq] at hce; exact hv_lt sIdx hce.2.2.2
+      · simp only [Function.update_of_ne hep, hvcache, hca1] at hce; exact lt_of_lt_of_le (hcache ep' Tc σc k sIdx hce) (by omega)
+  | some coins =>
+    simp only [StateT.run_bind, StateT.run_pure, pure_bind]
+    refine AllSpec.bind (rootFSMulti_spec (SS := SS) (RS := RS) (T := T) (M := M) (E := E) (M_sess := M_sess) prng mo ep (cka.send γ coins).2.2 σ h)
+      fun ⟨⟨σ', k0, sid⟩, h1⟩ ⟨hse1, hca1, _, _⟩ => ?_
+    refine AllSpec.bind (regSessOptMulti_spec (SS := SS) (RS := RS) (T := T) (M := M) (E := E) (M_sess := M_sess) sid h1)
+      fun ⟨optIdx, h2⟩ ⟨hv_lt, hv_le1, hv_le2, hvcache, _, _⟩ => ?_
+    simp only [StateT.run_modify]; dsimp only at hse1 hca1 hv_lt hv_le1 hv_le2 hvcache
+    have hl1 : h1.sessions.length = h.sessions.length := congrArg List.length hse1
+    refine AllSpec.pure ?_; dsimp only; refine ⟨by omega, by omega, ?_, ?_⟩
+    · rintro _ ⟨⟩ sIdx hs; cases hopt : optIdx with
+      | none => simp [hopt] at hs
+      | some idx => simp only [hopt, Sum.inr.injEq] at hs; subst hs; exact hv_lt idx hopt
+    · intro ep' Tc σc k sIdx hce; by_cases hep : ep' = ep
+      · subst hep; simp only [Function.update_self, Option.some.injEq, Prod.mk.injEq] at hce; exact hv_lt sIdx hce.2.2.2
+      · simp only [Function.update_of_ne hep, hvcache, hca1] at hce; exact lt_of_lt_of_le (hcache ep' Tc σc k sIdx hce) (by omega)
 
 theorem startRecv_fsm_spec {KC Γ CCoins T I KR RSt K SS RS M E : Type}
     [DecidableEq T] [DecidableEq I] [DecidableEq E]
@@ -570,73 +457,39 @@ theorem startRecv_fsm_spec {KC Γ CCoins T I KR RSt K SS RS M E : Type}
       z.2.sessions.length ≤ h.sessions.length + 1 ∧
       (∀ inner, z.1 = some (some inner) → ∀ sIdx, inner.2.2 = .inr sIdx → sIdx < z.2.sessions.length) ∧
       z.2.cache = h.cache := by
-  intro m
-  dsimp only [m, hooksFSMulti]
-  simp only [StateT.run_bind, StateT.run_get, pure_bind]
+  intro m; change AllSpec M_sess _ m; dsimp only [m, hooksFSMulti]; simp only [StateT.run_bind, StateT.run_get, pure_bind]
   cases hce : h.cache ep with
+  | none =>
+    simp only [Bool.false_eq_true, ↓reduceIte]; split_ifs
+    · simp only [StateT.run_pure]; exact AllSpec.pure ⟨le_rfl, Nat.le_succ _, by rintro _ ⟨⟩, rfl⟩
+    · simp only [StateT.run_bind]
+      refine AllSpec.bind (lookupMultiF_allSessLt (SS := SS) (RS := RS) (T := T) (M := M) (E := E) (M_sess := M_sess) (cka.receive γ Tn).2 h)
+        fun ⟨_, h1⟩ ⟨hse1, hca1, _, _⟩ => ?_
+      refine AllSpec.bind (regSessMulti_spec (SS := SS) (RS := RS) (T := T) (M := M) (E := E) (M_sess := M_sess) (cka.receive γ Tn).2 h1)
+        fun ⟨sIdx, h2⟩ ⟨hv_lt, hv_le1, hv_le2, hvca, _, _⟩ => ?_
+      simp only [StateT.run_pure]; dsimp only at hse1 hca1 hv_lt hv_le1 hv_le2 hvca
+      have hl1 : h1.sessions.length = h.sessions.length := congrArg List.length hse1
+      refine AllSpec.pure ?_; dsimp only; exact ⟨by omega, by omega, by rintro _ ⟨⟩ _ ⟨⟩; exact hv_lt, hvca.trans hca1⟩
+    · simp only [StateT.run_pure]; exact AllSpec.pure ⟨le_rfl, Nat.le_succ _, by rintro _ ⟨⟩, rfl⟩
   | some quad =>
     rcases quad with ⟨Tc, σc, k, optIdx⟩
     by_cases hT : Tc = Tn
     · simp only [hT, ↓reduceIte, StateT.run_pure]
-      refine ⟨.pure _, fun z hz => ?_⟩
-      simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz
-      refine ⟨le_rfl, Nat.le_succ _, ?_, rfl⟩
-      intro inner hinner sIdx hs
-      injection hinner with hinner; injection hinner with hinner; subst hinner
-      cases optIdx with
+      refine AllSpec.pure ⟨le_rfl, Nat.le_succ _, ?_, rfl⟩
+      rintro _ ⟨⟩ sIdx hs; cases optIdx with
       | none => simp at hs
-      | some idx =>
-        simp only [Sum.inr.injEq] at hs; subst hs
-        exact hcache ep Tc σc k idx hce
-    · simp only [hT, ↓reduceIte, Bool.false_eq_true]
-      split_ifs
-      · simp only [StateT.run_pure]
-        exact ⟨.pure _, fun z hz => by simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz; exact ⟨le_rfl, Nat.le_succ _, (by intro _ hi; cases hi), rfl⟩⟩
-      · simp only [StateT.run_bind, StateT.run_pure]
-        obtain ⟨hlk_a, hlk_s⟩ := lookupMultiF_allSessLt (SS := SS) (RS := RS) (T := T) (M := M)
-          (E := E) (M_sess := M_sess) (cka.receive γ Tn).2 h
-        refine ⟨hlk_a.bind_support fun u _ =>
-          (regSessMulti_spec (SS := SS) (RS := RS) (T := T) (M := M) (E := E)
-            (M_sess := M_sess) (cka.receive γ Tn).2 u.2).1.bind_support fun _ _ => .pure _, fun z hz => ?_⟩
-        rw [mem_support_bind_iff] at hz; obtain ⟨u, hu, hz⟩ := hz
-        obtain ⟨husess, hucache, _, _⟩ := hlk_s u hu
-        rw [mem_support_bind_iff] at hz; obtain ⟨v, hv, hz⟩ := hz
-        obtain ⟨hv_lt, hv_le1, hv_le2, hvcache, _, _⟩ := (regSessMulti_spec (SS := SS) (RS := RS)
-          (T := T) (M := M) (E := E) (M_sess := M_sess) (cka.receive γ Tn).2 u.2).2 v hv
-        simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz
-        have husess_len : u.2.sessions.length = h.sessions.length := congrArg List.length husess
-        dsimp only
-        refine ⟨by omega, by omega, ?_, by rw [hvcache, hucache]⟩
-        intro inner hinner sIdx hs
-        injection hinner with hinner; injection hinner with hinner; subst hinner
-        simp only [Sum.inr.injEq] at hs; subst hs; exact hv_lt
-      · simp only [StateT.run_pure]
-        exact ⟨.pure _, fun z hz => by simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz; exact ⟨le_rfl, Nat.le_succ _, (by intro _ hi; cases hi), rfl⟩⟩
-  | none =>
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    split_ifs
-    · simp only [StateT.run_pure]
-      exact ⟨.pure _, fun z hz => by simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz; exact ⟨le_rfl, Nat.le_succ _, (by intro _ hi; cases hi), rfl⟩⟩
-    · simp only [StateT.run_bind, StateT.run_pure]
-      obtain ⟨hlk_a, hlk_s⟩ := lookupMultiF_allSessLt (SS := SS) (RS := RS) (T := T) (M := M)
-        (E := E) (M_sess := M_sess) (cka.receive γ Tn).2 h
-      refine ⟨hlk_a.bind_support fun u _ =>
-        (regSessMulti_spec (SS := SS) (RS := RS) (T := T) (M := M) (E := E)
-          (M_sess := M_sess) (cka.receive γ Tn).2 u.2).1.bind_support fun _ _ => .pure _, fun z hz => ?_⟩
-      rw [mem_support_bind_iff] at hz; obtain ⟨u, hu, hz⟩ := hz
-      obtain ⟨husess, hucache, _, _⟩ := hlk_s u hu
-      rw [mem_support_bind_iff] at hz; obtain ⟨v, hv, hz⟩ := hz
-      obtain ⟨hv_lt, hv_le1, hv_le2, hvcache, _, _⟩ := (regSessMulti_spec (SS := SS) (RS := RS)
-        (T := T) (M := M) (E := E) (M_sess := M_sess) (cka.receive γ Tn).2 u.2).2 v hv
-      simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz
-      have husess_len : u.2.sessions.length = h.sessions.length := congrArg List.length husess
-      dsimp only
-      refine ⟨by omega, by omega, ?_, by rw [hvcache, hucache]⟩
-      intro inner hinner sIdx hs
-      injection hinner with hinner; injection hinner with hinner; subst hinner
-      simp only [Sum.inr.injEq] at hs; subst hs; exact hv_lt
-    · simp only [StateT.run_pure]
-      exact ⟨.pure _, fun z hz => by simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz; exact ⟨le_rfl, Nat.le_succ _, (by intro _ hi; cases hi), rfl⟩⟩
+      | some idx => simp only [Sum.inr.injEq] at hs; subst hs; exact hcache ep Tc σc k idx hce
+    · simp only [hT, ↓reduceIte, Bool.false_eq_true]; split_ifs
+      · simp only [StateT.run_pure]; exact AllSpec.pure ⟨le_rfl, Nat.le_succ _, by rintro _ ⟨⟩, rfl⟩
+      · simp only [StateT.run_bind]
+        refine AllSpec.bind (lookupMultiF_allSessLt (SS := SS) (RS := RS) (T := T) (M := M) (E := E) (M_sess := M_sess) (cka.receive γ Tn).2 h)
+          fun ⟨_, h1⟩ ⟨hse1, hca1, _, _⟩ => ?_
+        refine AllSpec.bind (regSessMulti_spec (SS := SS) (RS := RS) (T := T) (M := M) (E := E) (M_sess := M_sess) (cka.receive γ Tn).2 h1)
+          fun ⟨sIdx, h2⟩ ⟨hv_lt, hv_le1, hv_le2, hvca, _, _⟩ => ?_
+        simp only [StateT.run_pure]; dsimp only at hse1 hca1 hv_lt hv_le1 hv_le2 hvca
+        have hl1 : h1.sessions.length = h.sessions.length := congrArg List.length hse1
+        refine AllSpec.pure ?_; dsimp only; exact ⟨by omega, by omega, by rintro _ ⟨⟩ _ ⟨⟩; exact hv_lt, hvca.trans hca1⟩
+      · simp only [StateT.run_pure]; exact AllSpec.pure ⟨le_rfl, Nat.le_succ _, by rintro _ ⟨⟩, rfl⟩
 
 theorem fsSend_fsm_spec {KC Γ CCoins T I KR RSt K SS RS M E : Type}
     [DecidableEq T] [DecidableEq I] [DecidableEq E]
@@ -653,101 +506,35 @@ theorem fsSend_fsm_spec {KC Γ CCoins T I KR RSt K SS RS M E : Type}
     ∀ z ∈ support act,
       z.2.sessions = h.sessions ∧ z.2.cache = h.cache ∧
       (∀ p, z.1 = some p → ∀ sIdx, p.1 = .inr sIdx → sIdx < z.2.sessions.length) := by
-  intro act; dsimp only [act, hooksFSMulti]
+  intro act; change AllSpec M_sess _ act; dsimp only [act, hooksFSMulti]
   rcases ssv with ss | sIdx
-  · simp only [StateT.run_pure]
-    exact ⟨.pure _, fun z hz => by simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz; exact ⟨rfl, rfl, by intro p hp _ hs; injection hp with hp; subst hp; simp at hs⟩⟩
+  · simp only [StateT.run_pure]; exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩ _ ⟨⟩⟩
   · have hs_lt : sIdx < h.sessions.length := hssv sIdx rfl
     have hs_M : sIdx < M_sess := lt_of_lt_of_le hs_lt hlen
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    let tail (ok : Bool) :
-        HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E) (Option ((SS ⊕ ℕ) × E)) :=
-      if !ok then pure none
-      else
-        match pair with
-        | some (m₀, m₁) => do
-          let e? ← liftFSMulti sIdx (_root_.CryptoGames.FSAEAD.challengeQuery
-            (SenderState := SS) (ReceiverState := RS) hdr m₀ m₁)
-          (match e? with
-          | none => pure none
-          | some e => do
-            modify (fun (s : FSMultiState T RSt K I E) =>
-              let b : FSMultiBook T E := (s.book sIdx).getD {}
-              { s with book := Function.update s.book sIdx (some { b with fsCount := b.fsCount + 1, fsTrans := (b.fsCount + 1, hdr, e) :: b.fsTrans }) })
-            pure (some (.inr sIdx, e)))
-        | none => do
-          let e? ← liftFSMulti sIdx (_root_.CryptoGames.FSAEAD.transmitQuery
-            (SenderState := SS) (ReceiverState := RS) hdr m)
-          (match e? with
-          | none => pure none
-          | some e => do
-            modify (fun (s : FSMultiState T RSt K I E) =>
-              let b : FSMultiBook T E := (s.book sIdx).getD {}
-              { s with book := Function.update s.book sIdx (some { b with fsCount := b.fsCount + 1, fsTrans := (b.fsCount + 1, hdr, e) :: b.fsTrans }) })
-            pure (some (.inr sIdx, e)))
-    have htail : ∀ (ok : Bool) (w2 : FSMultiState T RSt K I E),
-        w2.sessions = h.sessions → w2.cache = h.cache →
-        AllSessLt (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_sess ((tail ok).run w2) ∧
-        ∀ z ∈ support ((tail ok).run w2),
-          z.2.sessions = h.sessions ∧ z.2.cache = h.cache ∧
-          (∀ p, z.1 = some p → ∀ idx, p.1 = .inr idx → idx < z.2.sessions.length) := by
-      intro ok w2 hws hwc
-      dsimp only [tail]
-      cases ok
-      · simp only [Bool.not_false, ↓reduceIte, StateT.run_pure]
-        exact ⟨.pure _, fun z hz => by
-          simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz
-          exact ⟨hws, hwc, by intro _ hp; cases hp⟩⟩
-      · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        refine ⟨?_, fun z hz => ?_⟩
-        · cases pair <;> simp only [StateT.run_bind] <;>
-            refine (liftFSMulti_allSessLt hs_M w2 _).bind_support fun u _ => ?_ <;>
-            (rcases _ : u.1 with _ | e
-             · simp only [StateT.run_pure]; exact .pure _
-             · simp only [StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure]; exact .pure _)
-        · cases pair <;> {
-            simp only [StateT.run_bind, mem_support_bind_iff] at hz
-            obtain ⟨u, hu, hz⟩ := hz
-            have hu2 := mem_support_liftFSMulti sIdx w2 _ hu
-            rcases hu1 : u.1 with _ | e
-            · simp only [hu1, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz
-              exact ⟨(congrArg FSMultiState.sessions hu2).trans hws,
-                (congrArg FSMultiState.cache hu2).trans hwc, by intro _ hp; cases hp⟩
-            · simp only [hu1, StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
-                support_pure, Set.mem_singleton_iff] at hz
-              subst hz; dsimp only
-              refine ⟨(congrArg FSMultiState.sessions hu2).trans hws,
-                (congrArg FSMultiState.cache hu2).trans hwc, fun p hp idx hidx => ?_⟩
-              injection hp with hp; subst hp; simp only [Sum.inr.injEq] at hidx; subst hidx
-              rw [(congrArg FSMultiState.sessions hu2).trans hws]; exact hs_lt
-          }
     by_cases hc1 : (!(ctx.safeCh (2 + Δcka) P) && !((h.book sIdx).getD {}).sCorr) = true
-    · simp only [hc1, ↓reduceIte]
-      cases la
+    · simp only [hc1, ↓reduceIte]; cases la
       · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind]
-        refine ⟨(liftFSMulti_allSessLt hs_M h _).bind_support fun u hu => ?_, fun z hz => ?_⟩
-        · have hu2 := mem_support_liftFSMulti sIdx h _ hu
-          rcases _ : u.1 with _ | val
-          · exact (htail false u.2 (congrArg FSMultiState.sessions hu2) (congrArg FSMultiState.cache hu2)).1
-          · rw [StateT.run_bind, StateT.run_modify, pure_bind]
-            let b' : FSMultiBook T E := { (u.2.book sIdx).getD {} with sCorr := true }
-            let u2' : FSMultiState T RSt K I E := { u.2 with book := Function.update u.2.book sIdx (some b') }
-            exact (htail true u2' (by dsimp [u2']; exact congrArg FSMultiState.sessions hu2)
-              (by dsimp [u2']; exact congrArg FSMultiState.cache hu2)).1
-        · rw [mem_support_bind_iff] at hz; obtain ⟨u, hu, hz⟩ := hz
-          have hu2 := mem_support_liftFSMulti sIdx h _ hu
-          rcases hu1 : u.1 with _ | val
-          · simp only [hu1] at hz
-            exact (htail false u.2 (congrArg FSMultiState.sessions hu2) (congrArg FSMultiState.cache hu2)).2 z hz
-          · simp only [hu1] at hz; rw [StateT.run_bind, StateT.run_modify, pure_bind] at hz
-            let b' : FSMultiBook T E := { (u.2.book sIdx).getD {} with sCorr := true }
-            let u2' : FSMultiState T RSt K I E := { u.2 with book := Function.update u.2.book sIdx (some b') }
-            exact (htail true u2' (by dsimp [u2']; exact congrArg FSMultiState.sessions hu2)
-              (by dsimp [u2']; exact congrArg FSMultiState.cache hu2)).2 z hz
-      · simp only [↓reduceIte]
-        exact htail false h rfl rfl
-    · simp only [hc1, Bool.false_eq_true, ↓reduceIte]
-      exact htail true h rfl rfl
+        refine (AllSpec.liftFSMultiRun hs_M h _).bind fun ⟨cRes, h0⟩ hh0 => ?_; dsimp only at hh0; rw [hh0]
+        rcases cRes with _ | _
+        · simp only [Bool.not_false, ↓reduceIte, StateT.run_pure]; exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩⟩
+        · simp only [StateT.run_bind, StateT.run_modify, Bool.not_true, Bool.false_eq_true, ↓reduceIte, pure_bind]
+          rcases pair with _ | ⟨m₀, m₁⟩ <;>
+          · simp only [StateT.run_bind]
+            refine (AllSpec.liftFSMultiRun hs_M _ _).bind fun ⟨e?, h2⟩ hh2 => ?_; dsimp only at hh2; rw [hh2]
+            rcases e? with _ | e
+            · simp only [StateT.run_pure]; exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩⟩
+            · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind]
+              exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩ _ ⟨⟩; exact hs_lt⟩
+      · simp only [↓reduceIte, Bool.not_false, StateT.run_pure]; exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩⟩
+    · simp only [hc1, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
+      rcases pair with _ | ⟨m₀, m₁⟩ <;>
+      · simp only [StateT.run_bind]
+        refine (AllSpec.liftFSMultiRun hs_M _ _).bind fun ⟨e?, h2⟩ hh2 => ?_; dsimp only at hh2; rw [hh2]
+        rcases e? with _ | e
+        · simp only [StateT.run_pure]; exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩⟩
+        · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind]
+          exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩ _ ⟨⟩; exact hs_lt⟩
 
 theorem fsRecv_fsm_spec {KC Γ CCoins T I KR RSt K SS RS M E : Type}
     [DecidableEq T] [DecidableEq I] [DecidableEq E]
@@ -765,141 +552,51 @@ theorem fsRecv_fsm_spec {KC Γ CCoins T I KR RSt K SS RS M E : Type}
     ∀ z ∈ support act,
       z.2.sessions = h.sessions ∧ z.2.cache = h.cache ∧
       (∀ tri, z.1 = some (some tri) → ∀ sIdx, tri.1 = .inr sIdx → sIdx < z.2.sessions.length) := by
-  intro act; dsimp only [act, hooksFSMulti]
+  intro act; change AllSpec M_sess _ act; dsimp only [act, hooksFSMulti]
   rcases rsv with rs | sIdx
   · simp only [StateT.run_pure]
-    refine ⟨.pure _, fun z hz => ?_⟩
-    simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz
-    refine ⟨rfl, rfl, fun tri htri idx hidx => ?_⟩
-    cases hrcv : fs.receive rs hdr e with
-    | none => simp [hrcv] at htri
-    | some o => simp only [hrcv, Option.map_some, Option.some.injEq] at htri; subst htri; simp at hidx
+    exact AllSpec.pure ⟨rfl, rfl, fun _ htri _ hidx => by cases hrcv : fs.receive rs hdr e <;> simp [hrcv] at htri; subst htri; simp at hidx⟩
   · have hs_lt : sIdx < h.sessions.length := hrsv sIdx rfl
     have hs_M : sIdx < M_sess := lt_of_lt_of_le hs_lt hlen
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    let recFound := ((h.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e))
-    let tail (la' ok : Bool) :
-        HM (FSMultiSpec SS RS T M E) (FSMultiState T RSt K I E)
-          (Option (Option ((RS ⊕ ℕ) × ℕ × M))) :=
-      if !ok then pure none
-      else do
-        let res ← if recFound.isSome then
-            liftFSMulti sIdx (_root_.CryptoGames.FSAEAD.deliverQuery
-              (SenderState := SS) (ReceiverState := RS) hdr e)
-          else
-            liftFSMulti sIdx (_root_.CryptoGames.FSAEAD.injectQuery
-              (SenderState := SS) (ReceiverState := RS) hdr e)
-        match res with
-        | none => pure none
-        | some .rejected => pure (some none)
-        | some (.accepted i mo') => do
-          let s1 ← get
-          let b1 := (s1.book sIdx).getD {}
-          if la' && recFound.isNone && !b1.sCorr && decide (b1.fsCount < i) then
-            modify (fun (s : FSMultiState T RSt K I E) => { s with lfWin := true })
-            pure none
-          else
-            let target := (recFound.map (·.1)).getD i
-            modify (fun (s : FSMultiState T RSt K I E) =>
-              let b : FSMultiBook T E := (s.book sIdx).getD {}
-              { s with book := Function.update s.book sIdx (some { b with fsTrans := b.fsTrans.filter (fun x => x.1 != target) }) })
-            match mo', rec with
-            | some m, _ => pure (some (some (.inr sIdx, i, m)))
-            | none, some r => pure (some (some (.inr sIdx, i, r.msg)))
-            | none, none => pure none
-    have htail : ∀ (la' ok : Bool) (w2 : FSMultiState T RSt K I E),
-        w2.sessions = h.sessions → w2.cache = h.cache →
-        AllSessLt (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_sess ((tail la' ok).run w2) ∧
-        ∀ z ∈ support ((tail la' ok).run w2),
-          z.2.sessions = h.sessions ∧ z.2.cache = h.cache ∧
-          (∀ tri, z.1 = some (some tri) → ∀ idx, tri.1 = .inr idx → idx < z.2.sessions.length) := by
-      intro la' ok w2 hws hwc
-      dsimp only [tail]
-      cases ok
-      · simp only [Bool.not_false, ↓reduceIte, StateT.run_pure]
-        exact ⟨.pure _, fun z hz => by
-          simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz
-          exact ⟨hws, hwc, by intro _ hp; cases hp⟩⟩
-      · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        refine ⟨?_, fun z hz => ?_⟩
-        · split_ifs <;> simp only [StateT.run_bind] <;>
-            refine (liftFSMulti_allSessLt hs_M w2 _).bind_support fun u _ => ?_ <;>
-            (rcases _ : u.1 with _ | (_ | ⟨i, mo'⟩)
-             · simp only [StateT.run_pure]; exact .pure _
-             · simp only [StateT.run_pure]; exact .pure _
-             · simp only [StateT.run_bind, StateT.run_get, pure_bind]
-               split_ifs <;> simp only [StateT.run_bind, StateT.run_modify, pure_bind]
-               · simp only [StateT.run_pure]; exact .pure _
-               · cases mo' <;> cases rec <;> simp only [StateT.run_pure] <;> exact .pure _)
-        · split_ifs at hz <;> {
-            simp only [StateT.run_bind, mem_support_bind_iff] at hz
-            obtain ⟨u, hu, hz⟩ := hz
-            have hu2 := mem_support_liftFSMulti sIdx w2 _ hu
-            rcases hu1 : u.1 with _ | (_ | ⟨i, mo'⟩)
-            · simp only [hu1, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz
-              exact ⟨(congrArg FSMultiState.sessions hu2).trans hws,
-                (congrArg FSMultiState.cache hu2).trans hwc, by intro _ hp; cases hp⟩
-            · simp only [hu1, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz
-              exact ⟨(congrArg FSMultiState.sessions hu2).trans hws,
-                (congrArg FSMultiState.cache hu2).trans hwc, by intro _ hp; cases hp⟩
-            · simp only [hu1, StateT.run_bind, StateT.run_get, pure_bind] at hz
-              split_ifs at hz
-              · simp only [StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
-                  support_pure, Set.mem_singleton_iff] at hz
-                subst hz; dsimp only
-                exact ⟨(congrArg FSMultiState.sessions hu2).trans hws,
-                  (congrArg FSMultiState.cache hu2).trans hwc, by intro _ hp; cases hp⟩
-              · simp only [StateT.run_bind, StateT.run_modify, pure_bind] at hz
-                cases mo' <;> cases rec <;>
-                  simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz <;>
-                  subst hz <;> dsimp only
-                · exact ⟨(congrArg FSMultiState.sessions hu2).trans hws,
-                    (congrArg FSMultiState.cache hu2).trans hwc, by intro _ hp; cases hp⟩
-                · refine ⟨(congrArg FSMultiState.sessions hu2).trans hws,
-                    (congrArg FSMultiState.cache hu2).trans hwc, fun tri htri idx hidx => ?_⟩
-                  injection htri with htri; injection htri with htri; subst htri
-                  simp only [Sum.inr.injEq] at hidx; subst hidx
-                  rw [(congrArg FSMultiState.sessions hu2).trans hws]; exact hs_lt
-                · refine ⟨(congrArg FSMultiState.sessions hu2).trans hws,
-                    (congrArg FSMultiState.cache hu2).trans hwc, fun tri htri idx hidx => ?_⟩
-                  injection htri with htri; injection htri with htri; subst htri
-                  simp only [Sum.inr.injEq] at hidx; subst hidx
-                  rw [(congrArg FSMultiState.sessions hu2).trans hws]; exact hs_lt
-                · refine ⟨(congrArg FSMultiState.sessions hu2).trans hws,
-                    (congrArg FSMultiState.cache hu2).trans hwc, fun tri htri idx hidx => ?_⟩
-                  injection htri with htri; injection htri with htri; subst htri
-                  simp only [Sum.inr.injEq] at hidx; subst hidx
-                  rw [(congrArg FSMultiState.sessions hu2).trans hws]; exact hs_lt
-          }
     by_cases hc1 : ((((h.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e))).isNone &&
-        !(_root_.CryptoGames.SM.healedBy ctx.tL (2 + Δcka) ep) &&
-        !((h.book sIdx).getD {}).sCorr) = true
-    · simp only [hc1, ↓reduceIte]
-      cases la
+        !(_root_.CryptoGames.SM.healedBy ctx.tL (2 + Δcka) ep) && !((h.book sIdx).getD {}).sCorr) = true
+    · simp only [hc1, ↓reduceIte]; cases la
       · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind]
-        refine ⟨(liftFSMulti_allSessLt hs_M h _).bind_support fun u hu => ?_, fun z hz => ?_⟩
-        · have hu2 := mem_support_liftFSMulti sIdx h _ hu
-          rcases _ : u.1 with _ | val
-          · exact (htail false false u.2 (congrArg FSMultiState.sessions hu2) (congrArg FSMultiState.cache hu2)).1
-          · rw [StateT.run_bind, StateT.run_modify, pure_bind]
-            let b' : FSMultiBook T E := { (u.2.book sIdx).getD {} with sCorr := true }
-            let u2' : FSMultiState T RSt K I E := { u.2 with book := Function.update u.2.book sIdx (some b') }
-            exact (htail false true u2' (by dsimp [u2']; exact congrArg FSMultiState.sessions hu2)
-              (by dsimp [u2']; exact congrArg FSMultiState.cache hu2)).1
-        · rw [mem_support_bind_iff] at hz; obtain ⟨u, hu, hz⟩ := hz
-          have hu2 := mem_support_liftFSMulti sIdx h _ hu
-          rcases hu1 : u.1 with _ | val
-          · simp only [hu1] at hz
-            exact (htail false false u.2 (congrArg FSMultiState.sessions hu2) (congrArg FSMultiState.cache hu2)).2 z hz
-          · simp only [hu1] at hz; rw [StateT.run_bind, StateT.run_modify, pure_bind] at hz
-            let b' : FSMultiBook T E := { (u.2.book sIdx).getD {} with sCorr := true }
-            let u2' : FSMultiState T RSt K I E := { u.2 with book := Function.update u.2.book sIdx (some b') }
-            exact (htail false true u2' (by dsimp [u2']; exact congrArg FSMultiState.sessions hu2)
-              (by dsimp [u2']; exact congrArg FSMultiState.cache hu2)).2 z hz
-      · simp only [↓reduceIte]
-        exact htail true false h rfl rfl
-    · simp only [hc1, Bool.false_eq_true, ↓reduceIte]
-      exact htail la true h rfl rfl
+        refine (AllSpec.liftFSMultiRun hs_M h _).bind fun ⟨cRes, h0⟩ hh0 => ?_; dsimp only at hh0; rw [hh0]
+        rcases cRes with _ | _
+        · simp only [Bool.not_false, ↓reduceIte, StateT.run_pure]; exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩⟩
+        · simp only [StateT.run_bind, StateT.run_modify, Bool.not_true, Bool.false_eq_true, ↓reduceIte, pure_bind]
+          (by_cases hm : (((h.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e))).isSome = true <;>
+            simp only [hm, Bool.false_eq_true, ↓reduceIte, StateT.run_bind]) <;>
+          · refine (AllSpec.liftFSMultiRun hs_M _ _).bind fun ⟨res, h2⟩ hh2 => ?_; dsimp only at hh2; rw [hh2]
+            rcases res with _ | (_ | ⟨i, mo'⟩)
+            · simp only [StateT.run_pure]; exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩⟩
+            · simp only [StateT.run_pure]; exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩⟩
+            · simp only [StateT.run_bind, StateT.run_get, pure_bind]; split_ifs
+              · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind]; exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩⟩
+              · simp only [StateT.run_bind, StateT.run_modify, pure_bind]
+                rcases mo' with _ | m
+                · rcases rec with _ | _ <;> simp only [StateT.run_pure]
+                  · exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩⟩
+                  · exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩ _ ⟨⟩; exact hs_lt⟩
+                · simp only [StateT.run_pure]; exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩ _ ⟨⟩; exact hs_lt⟩
+      · simp only [↓reduceIte, Bool.not_false, StateT.run_pure]; exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩⟩
+    · simp only [hc1, Bool.false_eq_true, Bool.not_true, ↓reduceIte]
+      (by_cases hm : (((h.book sIdx).getD {}).fsTrans.find? (fun x => x.2 == (hdr, e))).isSome = true <;>
+        simp only [hm, Bool.false_eq_true, ↓reduceIte, StateT.run_bind]) <;>
+      · refine (AllSpec.liftFSMultiRun hs_M _ _).bind fun ⟨res, h2⟩ hh2 => ?_; dsimp only at hh2; rw [hh2]
+        rcases res with _ | (_ | ⟨i, mo'⟩)
+        · simp only [StateT.run_pure]; exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩⟩
+        · simp only [StateT.run_pure]; exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩⟩
+        · simp only [StateT.run_bind, StateT.run_get, pure_bind]; split_ifs
+          · simp only [StateT.run_bind, StateT.run_modify, StateT.run_pure, pure_bind]; exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩⟩
+          · simp only [StateT.run_bind, StateT.run_modify, pure_bind]
+            rcases mo' with _ | m
+            · rcases rec with _ | _ <;> simp only [StateT.run_pure]
+              · exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩⟩
+              · exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩ _ ⟨⟩; exact hs_lt⟩
+            · simp only [StateT.run_pure]; exact AllSpec.pure ⟨rfl, rfl, by rintro _ ⟨⟩ _ ⟨⟩; exact hs_lt⟩
 
 theorem reveal_fsm_spec {KC Γ CCoins T I KR RSt K SS RS M E : Type}
     [DecidableEq T] [DecidableEq I] [DecidableEq E]
@@ -914,38 +611,18 @@ theorem reveal_fsm_spec {KC Γ CCoins T I KR RSt K SS RS M E : Type}
     let act := ((hooksFSMulti cka prng fs Δcka mo false la).reveal ctx P vp).run h
     AllSessLt (SS := SS) (RS := RS) (T := T) (M := M) (E := E) M_sess act ∧
     ∀ z ∈ support act, z.2.sessions = h.sessions ∧ z.2.cache = h.cache := by
-  intro act; dsimp only [act, hooksFSMulti]
-  cases hvS : vp.vS with
-  | none =>
-    simp only [pure_bind]
-    split_ifs <;> simp only [StateT.run_pure] <;>
-      exact ⟨.pure _, fun z hz => by simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz; exact ⟨rfl, rfl⟩⟩
-  | some ssv =>
-    rcases ssv with ss | sIdx
-    · simp only [pure_bind]
-      split_ifs <;> simp only [StateT.run_pure] <;>
-        exact ⟨.pure _, fun z hz => by simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz; exact ⟨rfl, rfl⟩⟩
-    · have hs_M : sIdx < M_sess := lt_of_lt_of_le (hvp sIdx hvS) hlen
-      by_cases hla : la = true
-      · simp only [hla, ↓reduceIte, StateT.run_pure, pure_bind]
-        exact ⟨.pure _, fun z hz => by simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz; exact ⟨rfl, rfl⟩⟩
-      · simp only [hla, Bool.false_eq_true, ↓reduceIte, StateT.run_bind]
-        refine ⟨(liftFSMulti_allSessLt hs_M h _).bind_support fun u _ => ?_, fun z hz => ?_⟩
-        · rcases _ : u.1 with _ | ss
-          · simp only [StateT.run_pure, pure_bind]; exact .pure _
-          · simp only [StateT.run_bind, StateT.run_modify, pure_bind]
-            split_ifs <;> simp only [StateT.run_pure] <;> exact .pure _
-        · rw [mem_support_bind_iff] at hz; obtain ⟨u, hu, hz⟩ := hz
-          have hu2 := mem_support_liftFSMulti sIdx h _ hu
-          rcases hu1 : u.1 with _ | ss
-          · simp only [hu1, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hz
-            subst hz
-            exact ⟨congrArg FSMultiState.sessions hu2, congrArg FSMultiState.cache hu2⟩
-          · simp only [hu1, StateT.run_bind, StateT.run_modify, pure_bind] at hz
-            split_ifs at hz <;>
-              simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz <;>
-              subst hz <;> dsimp only <;>
-              exact ⟨congrArg FSMultiState.sessions hu2, congrArg FSMultiState.cache hu2⟩
+  intro act; change AllSpec M_sess _ act; dsimp only [act, hooksFSMulti]
+  rcases hvS : vp.vS with _ | (ss | sIdx)
+  · simp only [pure_bind]; split_ifs <;> simp only [StateT.run_pure] <;> exact AllSpec.pure ⟨rfl, rfl⟩
+  · simp only [pure_bind]; split_ifs <;> simp only [StateT.run_pure] <;> exact AllSpec.pure ⟨rfl, rfl⟩
+  · have hs_M : sIdx < M_sess := lt_of_lt_of_le (hvp sIdx hvS) hlen
+    cases la
+    · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind]
+      refine (AllSpec.liftFSMultiRun hs_M h _).bind fun ⟨o, h1⟩ hh1 => ?_; dsimp only at hh1; rw [hh1]
+      rcases o with _ | _
+      · simp only [StateT.run_pure, pure_bind]; exact AllSpec.pure ⟨rfl, rfl⟩
+      · simp only [StateT.run_bind, StateT.run_modify, pure_bind]; split_ifs <;> simp only [StateT.run_pure] <;> exact AllSpec.pure ⟨rfl, rfl⟩
+    · simp only [↓reduceIte, StateT.run_pure, pure_bind]; exact AllSpec.pure ⟨rfl, rfl⟩
 
 theorem vSend_fsm_spec {KC Γ CCoins T I KR RSt K SS RS M E : Type}
     [DecidableEq T] [DecidableEq I] [DecidableEq E] [Inhabited E]
@@ -969,72 +646,31 @@ theorem vSend_fsm_spec {KC Γ CCoins T I KR RSt K SS RS M E : Type}
       (∀ vp' c, z.1 = some (vp', c) →
         (∀ sIdx, vp'.vS = some (.inr sIdx) → sIdx < z.2.sessions.length) ∧
         (∀ ep sIdx, vp'.vR ep = some (.inr sIdx) → sIdx < z.2.sessions.length)) := by
-  intro act; dsimp only [act, vSend]
+  intro act; change AllSpec M_sess _ act; dsimp only [act, vSend]
   by_cases hsend : vp.id.sendsIn (vp.tcur + 1) = true
-  · simp only [hsend, ↓reduceIte]
-    rw [StateT.run_bind]
-    obtain ⟨ha, hs⟩ := startSend_fsm_spec (SS := SS) (RS := RS) (M := M) (M_sess := M_sess)
-      cka prng fs Δcka mo la ctx P (vp.tcur + 1) vp.γ vp.root r h hcache
-    refine ⟨ha.bind_support fun w hw => ?_, fun z hz => ?_⟩
-    · obtain ⟨hl1, hl2, hss, _⟩ := hs w hw
-      rcases hw1 : w.1 with _ | ⟨γ', T', σ', ss⟩
-      · dsimp only; rw [pure_bind]; dsimp only; simp only [StateT.run_pure]; exact .pure _
-      · dsimp only; rw [pure_bind]; dsimp only; rw [StateT.run_bind]
-        have hspec := fsSend_fsm_spec (M_sess := M_sess) cka prng fs Δcka mo la ctx P (vp.tcur + 1) ss
-          (vp.tcur + 1, some T') m pair w.2 (fun sIdx hs' => hss _ hw1 sIdx hs') (hl2.trans hlen)
-        exact hspec.1.bind_support fun u _ => by
-          rcases _ : u.1 with _ | ⟨_, _⟩ <;> simp only [StateT.run_pure] <;> exact .pure _
-    · rw [mem_support_bind_iff] at hz; obtain ⟨w, hw, hz⟩ := hz
-      obtain ⟨hl1, hl2, hss, hca⟩ := hs w hw
-      rcases hw1 : w.1 with _ | ⟨γ', T', σ', ss⟩
-      · simp only [hw1] at hz; rw [pure_bind] at hz; dsimp only at hz
-        simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz
-        exact ⟨hl1, hl2, hca, by intro _ _ hx; cases hx⟩
-      · simp only [hw1] at hz; rw [pure_bind] at hz; dsimp only at hz
-        rw [StateT.run_bind, mem_support_bind_iff] at hz; obtain ⟨u, hu, hz⟩ := hz
-        have hspec := fsSend_fsm_spec (M_sess := M_sess) cka prng fs Δcka mo la ctx P (vp.tcur + 1) ss
-          (vp.tcur + 1, some T') m pair w.2 (fun sIdx hs' => hss _ hw1 sIdx hs') (hl2.trans hlen)
-        obtain ⟨hus, huc, hup⟩ := hspec.2 u hu
-        rcases hu1 : u.1 with _ | ⟨v', e⟩
-        · simp only [hu1, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz
-          exact ⟨by rw [hus]; exact hl1, by rw [hus]; exact hl2, by simpa [hus, huc] using hca,
-            by intro _ _ hx; cases hx⟩
-        · simp only [hu1, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz
-          refine ⟨by rw [hus]; exact hl1, by rw [hus]; exact hl2, by simpa [hus, huc] using hca,
-            fun vp' c hx => ?_⟩
-          injection hx with hx; injection hx with hv_eq _; subst hv_eq
-          exact ⟨fun sIdx hs' => hup (v', e) hu1 sIdx (Option.some.inj hs'),
-            fun ep sIdx hr => by rw [hus]; exact lt_of_lt_of_le (hvpR ep sIdx hr) hl1⟩
-  · simp only [hsend, Bool.false_eq_true, ↓reduceIte]
-    rw [pure_bind]; dsimp only
-    cases hvS : vp.vS with
-    | none =>
-      simp only [StateT.run_pure]
-      refine ⟨.pure _, fun z hz => ?_⟩
-      simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz
-      refine ⟨le_rfl, Nat.le_succ _, hcache, fun vp' c hx => ?_⟩
-      injection hx with hx; injection hx with hv_eq _; subst hv_eq
-      exact ⟨by intro _ h'; simp [hvS] at h', hvpR⟩
-    | some v =>
-      rw [StateT.run_bind]
-      have hspec := fsSend_fsm_spec (M_sess := M_sess) cka prng fs Δcka mo la ctx P vp.tcur v
-        (vp.tcur, vp.curCkaMsg) m pair h
-        (fun sIdx hs' => hvpS sIdx (hvS.trans (congrArg some hs'))) (Nat.le_of_succ_le hlen)
-      refine ⟨hspec.1.bind_support fun u _ => by
-        rcases _ : u.1 with _ | ⟨_, _⟩ <;> simp only [StateT.run_pure] <;> exact .pure _,
-        fun z hz => ?_⟩
-      rw [mem_support_bind_iff] at hz; obtain ⟨u, hu, hz⟩ := hz
-      obtain ⟨hus, huc, hup⟩ := hspec.2 u hu
-      rcases hu1 : u.1 with _ | ⟨v', e⟩
-      · simp only [hu1, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz
-        exact ⟨by rw [hus], by rw [hus]; exact Nat.le_succ _, by simpa [hus, huc] using hcache,
-          by intro _ _ hx; cases hx⟩
-      · simp only [hu1, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz
-        refine ⟨by rw [hus], by rw [hus]; exact Nat.le_succ _, by simpa [hus, huc] using hcache,
-          fun vp' c hx => ?_⟩
-        injection hx with hx; injection hx with hv_eq _; subst hv_eq
-        exact ⟨fun sIdx hs' => hup (v', e) hu1 sIdx (Option.some.inj hs'),
-          fun ep sIdx hr => by rw [hus]; exact hvpR ep sIdx hr⟩
+  · simp only [hsend, ↓reduceIte, StateT.run_bind]
+    refine AllSpec.bind (startSend_fsm_spec (SS := SS) (RS := RS) (M := M) (M_sess := M_sess) cka prng fs Δcka mo la ctx P (vp.tcur + 1) vp.γ vp.root r h hcache)
+      fun ⟨o, h1⟩ ⟨hl1, hl2, hss, hca⟩ => ?_
+    rcases o with _ | ⟨γ', T', σ', ss⟩
+    · simp only [pure_bind, StateT.run_pure]; exact AllSpec.pure ⟨hl1, hl2, hca, by rintro _ _ ⟨⟩⟩
+    · simp only [pure_bind, StateT.run_bind]
+      refine AllSpec.bind (fsSend_fsm_spec (M_sess := M_sess) cka prng fs Δcka mo la ctx P (vp.tcur + 1) ss (vp.tcur + 1, some T') m pair h1
+        (fun sIdx hs' => hss _ rfl sIdx hs') (hl2.trans hlen)) fun ⟨res, h2⟩ ⟨hus, huc, hup⟩ => ?_
+      rcases res with _ | ⟨v', e⟩ <;> simp only [StateT.run_pure]
+      · exact AllSpec.pure ⟨hus ▸ hl1, hus ▸ hl2, fun ep Tc σc k sIdx hc => hus ▸ hca ep Tc σc k sIdx (huc ▸ hc), by rintro _ _ ⟨⟩⟩
+      · exact AllSpec.pure ⟨hus ▸ hl1, hus ▸ hl2, fun ep Tc σc k sIdx hc => hus ▸ hca ep Tc σc k sIdx (huc ▸ hc), by
+          rintro _ _ ⟨⟩; exact ⟨fun sIdx hs' => hup (v', e) rfl sIdx (Option.some.inj hs'), fun ep sIdx hr => hus ▸ lt_of_lt_of_le (hvpR ep sIdx hr) hl1⟩⟩
+  · simp only [hsend, Bool.false_eq_true, ↓reduceIte, pure_bind]
+    rcases hvS : vp.vS with _ | v
+    · simp only [StateT.run_pure]
+      exact AllSpec.pure ⟨le_rfl, Nat.le_succ _, hcache, by rintro _ _ ⟨⟩; exact ⟨fun _ h' => by simp [hvS] at h', hvpR⟩⟩
+    · simp only [StateT.run_bind]
+      refine AllSpec.bind (fsSend_fsm_spec (M_sess := M_sess) cka prng fs Δcka mo la ctx P vp.tcur v (vp.tcur, vp.curCkaMsg) m pair h
+        (fun sIdx hs' => hvpS sIdx (hvS.trans (congrArg some hs'))) (Nat.le_of_succ_le hlen)) fun ⟨res, h2⟩ ⟨hus, huc, hup⟩ => ?_
+      rcases res with _ | ⟨v', e⟩ <;> simp only [StateT.run_pure]
+      · exact AllSpec.pure ⟨by rw [hus], by rw [hus]; exact Nat.le_succ _, fun ep Tc σc k sIdx hc => hus ▸ hcache ep Tc σc k sIdx (huc ▸ hc), by rintro _ _ ⟨⟩⟩
+      · exact AllSpec.pure ⟨by rw [hus], by rw [hus]; exact Nat.le_succ _, fun ep Tc σc k sIdx hc => hus ▸ hcache ep Tc σc k sIdx (huc ▸ hc), by
+          rintro _ _ ⟨⟩; exact ⟨fun sIdx hs' => hup (v', e) rfl sIdx (Option.some.inj hs'), fun ep sIdx hr => hus ▸ hvpR ep sIdx hr⟩⟩
 
 theorem vRecv_fsm_spec {KC Γ CCoins T I KR RSt K SS RS M E : Type}
     [DecidableEq T] [DecidableEq I] [DecidableEq E]
@@ -1058,95 +694,43 @@ theorem vRecv_fsm_spec {KC Γ CCoins T I KR RSt K SS RS M E : Type}
       (∀ vp' t' i' m', z.1 = some (some (vp', t', i', m')) →
         (∀ sIdx, vp'.vS = some (.inr sIdx) → sIdx < z.2.sessions.length) ∧
         (∀ ep sIdx, vp'.vR ep = some (.inr sIdx) → sIdx < z.2.sessions.length)) := by
-  intro act; dsimp only [act, vRecv]
+  intro act; change AllSpec M_sess _ act; dsimp only [act, vRecv]
   by_cases hbad : (vp.id.sendsIn c.1.1 || decide (vp.tcur + 1 < c.1.1)) = true
-  · simp only [hbad, ↓reduceIte, StateT.run_pure]
-    exact ⟨.pure _, fun z hz => by simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz; exact ⟨le_rfl, Nat.le_succ _, rfl, by intro _ _ _ _ hx; cases hx⟩⟩
+  · simp only [hbad, ↓reduceIte, StateT.run_pure]; exact AllSpec.pure ⟨le_rfl, Nat.le_succ _, rfl, by rintro _ _ _ _ ⟨⟩⟩
   · simp only [hbad, Bool.false_eq_true, ↓reduceIte]
     by_cases hnew : c.1.1 = vp.tcur + 1
-    · simp only [hnew, ↓reduceIte]
-      cases hc2 : c.1.2 with
-      | none =>
-        rw [pure_bind]; dsimp only; simp only [StateT.run_pure]
-        exact ⟨.pure _, fun z hz => by
-          simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz
-          exact ⟨le_rfl, Nat.le_succ _, rfl, by intro _ _ _ _ hx; cases hx⟩⟩
-      | some Tn =>
-        rw [StateT.run_bind]
-        obtain ⟨ha, hs⟩ := startRecv_fsm_spec (SS := SS) (RS := RS) (M := M) (M_sess := M_sess)
-          cka prng fs Δcka mo la ctx P (vp.tcur + 1) vp.γ vp.root Tn h hcache
-        refine ⟨ha.bind_support fun w hw => ?_, fun z hz => ?_⟩
-        · obtain ⟨_, hl2, hrs, _⟩ := hs w hw
-          rcases hw1 : w.1 with _ | (_ | ⟨γ', σ', rs⟩)
-          · dsimp only; rw [pure_bind]; dsimp only; simp only [StateT.run_pure]; exact .pure _
-          · dsimp only; rw [pure_bind]; dsimp only; simp only [StateT.run_pure]; exact .pure _
-          · dsimp only; rw [pure_bind]; dsimp only; simp only [Function.update_self]; rw [StateT.run_bind]
-            have hspec := fsRecv_fsm_spec (M_sess := M_sess) cka prng fs Δcka mo la ctx P
-              (vp.tcur + 1) rs c.1 c.2 rec w.2 (fun sIdx hs' => hrs _ hw1 sIdx hs') (hl2.trans hlen)
-            exact hspec.1.bind_support fun u _ => by
-              rcases _ : u.1 with _ | (_ | ⟨_, _, _⟩) <;> simp only [StateT.run_pure] <;> exact .pure _
-        · rw [mem_support_bind_iff] at hz; obtain ⟨w, hw, hz⟩ := hz
-          obtain ⟨hl1, hl2, hrs, hca⟩ := hs w hw
-          rcases hw1 : w.1 with _ | (_ | ⟨γ', σ', rs⟩)
-          · simp only [hw1] at hz; rw [pure_bind] at hz; dsimp only at hz
-            simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz
-            exact ⟨hl1, hl2, hca, by intro _ _ _ _ hx; cases hx⟩
-          · simp only [hw1] at hz; rw [pure_bind] at hz; dsimp only at hz
-            simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz
-            exact ⟨hl1, hl2, hca, by intro _ _ _ _ hx; cases hx⟩
-          · simp only [hw1] at hz; rw [pure_bind] at hz; dsimp only at hz
-            simp only [Function.update_self] at hz
-            rw [StateT.run_bind, mem_support_bind_iff] at hz; obtain ⟨u, hu, hz⟩ := hz
-            have hspec := fsRecv_fsm_spec (M_sess := M_sess) cka prng fs Δcka mo la ctx P
-              (vp.tcur + 1) rs c.1 c.2 rec w.2 (fun sIdx hs' => hrs _ hw1 sIdx hs') (hl2.trans hlen)
-            obtain ⟨hus, huc, hup⟩ := hspec.2 u hu
-            rcases hu1 : u.1 with _ | (_ | ⟨v', i', m'⟩)
-            · simp only [hu1, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz
-              exact ⟨by rw [hus]; exact hl1, by rw [hus]; exact hl2, huc.trans hca, by intro _ _ _ _ hx; cases hx⟩
-            · simp only [hu1, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz
-              exact ⟨by rw [hus]; exact hl1, by rw [hus]; exact hl2, huc.trans hca, by intro _ _ _ _ hx; cases hx⟩
-            · simp only [hu1, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz
-              refine ⟨by rw [hus]; exact hl1, by rw [hus]; exact hl2, huc.trans hca, fun vp' t' i'' m'' hx => ?_⟩
-              injection hx with hx; injection hx with hx; injection hx with hv_eq _; subst hv_eq
-              refine ⟨fun sIdx hs' => by rw [hus]; exact lt_of_lt_of_le (hvpS sIdx hs') hl1,
-                fun ep sIdx hr => ?_⟩
-              by_cases hep : ep = vp.tcur + 1
-              · subst hep; simp only [Function.update_self, Option.some.injEq] at hr
-                exact hup (v', i', m') hu1 sIdx hr
-              · simp only [Function.update_of_ne hep] at hr
-                rw [hus]; exact lt_of_lt_of_le (hvpR ep sIdx hr) hl1
-    · simp only [hnew, ↓reduceIte]
-      rw [pure_bind]; dsimp only
-      cases hvR : vp.vR c.1.1 with
-      | none =>
-        simp only [StateT.run_pure]
-        exact ⟨.pure _, fun z hz => by
-          simp only [support_pure, Set.mem_singleton_iff] at hz; subst hz
-          exact ⟨le_rfl, Nat.le_succ _, rfl, by intro _ _ _ _ hx; cases hx⟩⟩
-      | some v =>
-        rw [StateT.run_bind]
-        have hspec := fsRecv_fsm_spec (M_sess := M_sess) cka prng fs Δcka mo la ctx P
-          c.1.1 v c.1 c.2 rec h
-          (fun sIdx hs' => hvpR c.1.1 sIdx (hvR.trans (congrArg some hs'))) (Nat.le_of_succ_le hlen)
-        refine ⟨hspec.1.bind_support fun u _ => by
-          rcases _ : u.1 with _ | (_ | ⟨_, _, _⟩) <;> simp only [StateT.run_pure] <;> exact .pure _,
-          fun z hz => ?_⟩
-        rw [mem_support_bind_iff] at hz; obtain ⟨u, hu, hz⟩ := hz
-        obtain ⟨hus, huc, hup⟩ := hspec.2 u hu
-        rcases hu1 : u.1 with _ | (_ | ⟨v', i', m'⟩)
-        · simp only [hu1, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz
-          exact ⟨by rw [hus], by rw [hus]; exact Nat.le_succ _, huc, by intro _ _ _ _ hx; cases hx⟩
-        · simp only [hu1, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz
-          exact ⟨by rw [hus], by rw [hus]; exact Nat.le_succ _, huc, by intro _ _ _ _ hx; cases hx⟩
-        · simp only [hu1, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz; subst hz
-          refine ⟨by rw [hus], by rw [hus]; exact Nat.le_succ _, huc, fun vp' t' i'' m'' hx => ?_⟩
-          injection hx with hx; injection hx with hx; injection hx with hv_eq _; subst hv_eq
-          refine ⟨fun sIdx hs' => by rw [hus]; exact hvpS sIdx hs', fun ep sIdx hr => ?_⟩
+    · simp only [hnew, ↓reduceIte]; rcases hc2 : c.1.2 with _ | Tn
+      · simp only [pure_bind, StateT.run_pure]; exact AllSpec.pure ⟨le_rfl, Nat.le_succ _, rfl, by rintro _ _ _ _ ⟨⟩⟩
+      · simp only [StateT.run_bind]
+        refine AllSpec.bind (startRecv_fsm_spec (SS := SS) (RS := RS) (M := M) (M_sess := M_sess) cka prng fs Δcka mo la ctx P (vp.tcur + 1) vp.γ vp.root Tn h hcache)
+          fun ⟨o, h1⟩ ⟨hl1, hl2, hrs, hca⟩ => ?_
+        rcases o with _ | (_ | ⟨γ', σ', rs⟩)
+        · simp only [pure_bind, StateT.run_pure]; exact AllSpec.pure ⟨hl1, hl2, hca, by rintro _ _ _ _ ⟨⟩⟩
+        · simp only [pure_bind, StateT.run_pure]; exact AllSpec.pure ⟨hl1, hl2, hca, by rintro _ _ _ _ ⟨⟩⟩
+        · simp only [pure_bind, Function.update_self, StateT.run_bind]
+          refine AllSpec.bind (fsRecv_fsm_spec (M_sess := M_sess) cka prng fs Δcka mo la ctx P (vp.tcur + 1) rs c.1 c.2 rec h1
+            (fun sIdx hs' => hrs _ rfl sIdx hs') (hl2.trans hlen)) fun ⟨res, h2⟩ ⟨hus, huc, hup⟩ => ?_
+          rcases res with _ | (_ | ⟨v', i', m'⟩) <;> simp only [StateT.run_pure]
+          · exact AllSpec.pure ⟨hus ▸ hl1, hus ▸ hl2, huc.trans hca, by rintro _ _ _ _ ⟨⟩⟩
+          · exact AllSpec.pure ⟨hus ▸ hl1, hus ▸ hl2, huc.trans hca, by rintro _ _ _ _ ⟨⟩⟩
+          · refine AllSpec.pure ⟨hus ▸ hl1, hus ▸ hl2, huc.trans hca, ?_⟩
+            rintro _ _ _ _ ⟨⟩; refine ⟨fun sIdx hs' => hus ▸ lt_of_lt_of_le (hvpS sIdx hs') hl1, fun ep sIdx hr => ?_⟩
+            by_cases hep : ep = vp.tcur + 1
+            · subst hep; simp only [Function.update_self, Option.some.injEq] at hr; exact hup (v', i', m') rfl sIdx hr
+            · simp only [Function.update_of_ne hep] at hr; exact hus ▸ lt_of_lt_of_le (hvpR ep sIdx hr) hl1
+    · simp only [hnew, ↓reduceIte, pure_bind]; rcases hvR : vp.vR c.1.1 with _ | v
+      · simp only [StateT.run_pure]; exact AllSpec.pure ⟨le_rfl, Nat.le_succ _, rfl, by rintro _ _ _ _ ⟨⟩⟩
+      · simp only [StateT.run_bind]
+        refine AllSpec.bind (fsRecv_fsm_spec (M_sess := M_sess) cka prng fs Δcka mo la ctx P c.1.1 v c.1 c.2 rec h
+          (fun sIdx hs' => hvpR c.1.1 sIdx (hvR.trans (congrArg some hs'))) (Nat.le_of_succ_le hlen)) fun ⟨res, h2⟩ ⟨hus, huc, hup⟩ => ?_
+        rcases res with _ | (_ | ⟨v', i', m'⟩) <;> simp only [StateT.run_pure]
+        · exact AllSpec.pure ⟨by rw [hus], by rw [hus]; exact Nat.le_succ _, huc, by rintro _ _ _ _ ⟨⟩⟩
+        · exact AllSpec.pure ⟨by rw [hus], by rw [hus]; exact Nat.le_succ _, huc, by rintro _ _ _ _ ⟨⟩⟩
+        · refine AllSpec.pure ⟨by rw [hus], by rw [hus]; exact Nat.le_succ _, huc, ?_⟩
+          rintro _ _ _ _ ⟨⟩; refine ⟨fun sIdx hs' => hus ▸ hvpS sIdx hs', fun ep sIdx hr => ?_⟩
           by_cases hep : ep = c.1.1
-          · subst hep; simp only [Function.update_self, Option.some.injEq] at hr
-            exact hup (v', i', m') hu1 sIdx hr
-          · simp only [Function.update_of_ne hep] at hr
-            rw [hus]; exact hvpR ep sIdx hr
+          · subst hep; simp only [Function.update_self, Option.some.injEq] at hr; exact hup (v', i', m') rfl sIdx hr
+          · simp only [Function.update_of_ne hep] at hr; exact hus ▸ hvpR ep sIdx hr
 
 end
 

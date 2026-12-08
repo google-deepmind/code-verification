@@ -33,7 +33,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## Root `mmap` Execution (`0x43c .. 0x4a4` & `0x35c .. 0x4a4`) -/
 
@@ -41,14 +41,14 @@ set_option maxHeartbeats 400000 in
 /-- Steps `alloc_slot+0x43c .. 0x4a4` (anonymous `mmap`, `m->flags` upper bits, `mmap_counter`,
     and `active_idx` clamping) and chains into `allocSlot_group_init_4a4`. -/
 theorem allocSlot_new_mmap_43c {vg : VaGranularity} {fastSmall : Bool} {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-    {pl : LinkPlacement} (deps : MallocngDepsIfaceAt vg onExit pl)
+    {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
     {randPtr : BitVec 64} {rand16 : List (BitVec 8)} {secureByte : BitVec 8}
     {rb0 rb : MachineRegs} {sc req cnt pgLen : Nat}
     {st0 st3 : Pure.MallocngState} {m : BitVec 64}
     {physBudget slotsBudget physBudget2 slotsBudget2 : Nat}
     (hpl : MallocngPlacement pl)
-    (hctx : ctx ⊢ MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (hctx : ctx ⊢ MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
     (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_bound : allocSlotStackNeed sc ≤ rb0.sp.toNat)
     (hsimd : AllocSlotSimd rb0 rb)
     (hpre : RootMmapPre sc req cnt pgLen)
@@ -85,9 +85,9 @@ theorem allocSlot_new_mmap_43c {vg : VaGranularity} {fastSmall : Bool} {onExit :
       (allocSlotRetPostAt vg pl rb0 sc req st0 physBudget slotsBudget fastSmall) := by
   intro sp'
   have hcode : ctx ⊢ CodeAtomLoaded alloc_slotAtom pl :=
-    Entails.trans hctx (by unfold MallocngCodeRodataCtx; sep_frame)
+    Entails.trans hctx (by unfold MallocngCoreCodeRodataCtx; sep_frame)
   have hdeps_ctx : ctx ⊢ deps.Ctx :=
-    Entails.trans hctx (by unfold MallocngCodeRodataCtx; sep_frame)
+    Entails.trans hctx (by unfold MallocngCoreCodeRodataCtx; sep_frame)
   have hmca : malloc_contextAtom.id = malloc_contextAtomId := rfl
   let ctxAddr := pl.atomAddr malloc_contextAtomId
   rcases hpre with ⟨hsc7, hsc, hcnt1, hcnt32, hbranch⟩
@@ -138,7 +138,7 @@ theorem allocSlot_new_mmap_43c {vg : VaGranularity} {fastSmall : Bool} {onExit :
       rb.x29 rb.x30 sp' rb.pstate rb.fpsr (etaSimd rb.simd) := by
     dsimp only [ctxAddr, sp', etaSimd]
     conv => lhs; rw [MachineRegs.eta_eq rb, hx19, hx20, hx21, hx22, hmca, hx23, hx24, hx26,
-      hsimd.sp_eq, Carbon.SimdRegs.eta_eq rb.simd]
+      hsimd.sp_eq, AtomSep.SimdRegs.eta_eq rb.simd]
   rw [allocMetaStateSep_eq_mmap_split pl st3 physBudget2 slotsBudget2, hphys_split, hslots_split,
       ← show Arm64.pageAlignUp (BitVec.ofNat 64 pgLen).toNat = pgLen by rw [hpg_toNat, hpg_id], hrb0]
   unfold allocSlotFullStackSep
@@ -169,7 +169,7 @@ theorem allocSlot_new_mmap_43c {vg : VaGranularity} {fastSmall : Bool} {onExit :
       rb_ret.pstate rb_ret.fpsr (etaSimd rb_ret.simd) := by
     dsimp only [grpAddr, etaSimd]
     conv => lhs; rw [MachineRegs.eta_eq rb_ret, hx19_r, hx20_r, hx21_r, hx22_r, hx23_r, hx24_r, hx26_r,
-      hsimd_ret.sp_eq, Carbon.SimdRegs.eta_eq rb_ret.simd]
+      hsimd_ret.sp_eq, AtomSep.SimdRegs.eta_eq rb_ret.simd]
   rw [hrb_ret_eq]
   sym_steps 1; sym_branch hcmn
   · exfalso
@@ -221,9 +221,9 @@ theorem allocSlot_new_mmap_43c {vg : VaGranularity} {fastSmall : Bool} {onExit :
     have hdec468 : Arm64.decode (word32OfBytesLE alloc_slotAtom.bytes 0x468) = some inst468 := by
       have hw : word32OfBytesLE alloc_slotAtom.bytes 0x468 = 0xf9401263#32 := by decide +kernel
       rw [hw]; decide
-    have had468 : Carbon.evalMemReadAddr? (pl.atomAddr alloc_slotAtom.id + BitVec.ofNat 64 0x468)
+    have had468 : AtomSep.evalMemReadAddr? (pl.atomAddr alloc_slotAtom.id + BitVec.ofNat 64 0x468)
         inst468 rb_468 = some (m + 32#64, 8) := by
-      dsimp only [inst468, Carbon.evalMemReadAddr?, Carbon.evalAddrModePure, MemWidth.bytes]
+      dsimp only [inst468, AtomSep.evalMemReadAddr?, AtomSep.evalAddrModePure, MemWidth.bytes]
       have hr19 : rb_468.readReg64 (.gpr 19#5) = rb_468.x19 := rfl
       rw [hr19, hx19_468]
     refine step_noReloc_read_uninit deps hcode (off := 0x468) (inst := inst468)
@@ -231,9 +231,9 @@ theorem allocSlot_new_mmap_43c {vg : VaGranularity} {fastSmall : Bool} {onExit :
     intro bs8 hbs8
     refine ⟨_, rfl, ?_⟩
     rw [BitVec.add_assoc, show BitVec.ofNat 64 0x468 + 4#64 = 0x46c#64 from rfl]
-    generalize hw_raw_eq : Carbon.decodeMemSizedPure .X64 false bs8 0 = w_raw
+    generalize hw_raw_eq : AtomSep.decodeMemSizedPure .X64 false bs8 0 = w_raw
     subst hrb_468
-    dsimp only [Carbon.evalAddrModePure, Carbon.applyAddrWritebackPure,
+    dsimp only [AtomSep.evalAddrModePure, AtomSep.applyAddrWritebackPure,
       MachineRegs.writeReg, MachineRegs.writeGpr]
     have h0c_al : (ctxAddr + 0x0c#64).toNat % 4 = 0 ∧ (ctxAddr + 0x0c#64).toNat + 4 ≤ 2 ^ 64 := by
       have hal := hpl.ctx_align
@@ -844,14 +844,14 @@ private theorem allocSlot_root_mmap_extra {fastSmall : Bool}
 /-- Full root `mmap` branch from `alloc_slot+0x35c` (`hcont_35c` of `allocSlot_new_cnt_280`),
     composing `step_bounces_seq_35c_to_3f0`, `step_override_3f0_to_43c`, and `allocSlot_new_mmap_43c`. -/
 theorem allocSlot_new_root_35c {vg : VaGranularity} {fastSmall : Bool} {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-    {pl : LinkPlacement} (deps : MallocngDepsIfaceAt vg onExit pl)
+    {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
     {randPtr : BitVec 64} {rand16 : List (BitVec 8)} {secureByte : BitVec 8}
     {rb0 rb : MachineRegs} {sc req cnt : Nat}
     {st0 st1 st2 : Pure.MallocngState} {m : BitVec 64}
     {physBudget slotsBudget physBudget2 slotsBudget2 : Nat}
     (hpl : MallocngPlacement pl)
-    (hctx : ctx ⊢ MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (hctx : ctx ⊢ MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
     (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_bound : allocSlotStackNeed sc ≤ rb0.sp.toNat)
     (hsimd : AllocSlotSimd rb0 rb)
     (hsc7 : 7 ≤ sc) (hsc : sc < 48)
@@ -897,7 +897,7 @@ theorem allocSlot_new_root_35c {vg : VaGranularity} {fastSmall : Bool} {onExit :
       (allocSlotRetPostAt vg pl rb0 sc req st0 physBudget slotsBudget fastSmall) := by
   intro sp'
   have hcode : ctx ⊢ CodeAtomLoaded alloc_slotAtom pl :=
-    Entails.trans hctx (by unfold MallocngCodeRodataCtx; sep_frame)
+    Entails.trans hctx (by unfold MallocngCoreCodeRodataCtx; sep_frame)
   let F_frame : SepProp := allocSlotFullStackSep rb0 sp' sc ∗
     ptsToU64 m .full 0#64 ∗ ptsToU64 (m + 8#64) .full 0#64 ∗ ptsToUninit (m + 16#64) 24 ∗
     sepList (groupSepAt vg) st2.groups

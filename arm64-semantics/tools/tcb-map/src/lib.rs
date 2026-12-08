@@ -33,7 +33,7 @@
 //!    ([`Workspace::check_whole_process_no_library_specs`]): the trusted `Spec`/`Theorems` closure
 //!    of each [`policy::WHOLE_PROCESS_PACKAGES`] package and of `FormalRfcs/` contains no
 //!    [`policy::LIBRARY_SPEC_MODULES`] module (ground separation logic, subroutine Hoare triples,
-//!    and `c_spec`/`rust_spec`/`c_type_spec` surface macros in `Specs.Dsl`).
+//!    and `c_spec`/`rust_spec` surface macros in `Specs.Dsl`).
 
 pub mod discovery;
 pub mod lex;
@@ -532,7 +532,7 @@ impl Workspace {
                     path: m.path.clone(),
                     line: 1,
                     rule: format!(
-                        "core-tcb-init-only: unclassified `Arm64` TCB module `{name}`; place semantic core modules under `Arm64/Trusted/{{ISA,Object,Process,Syscalls,Spec}}/` and surface macro/elaborator modules under `Arm64/Trusted/Surface/`"
+                        "core-tcb-init-only: unclassified `Arm64` TCB module `{name}`; place semantic core modules under `Arm64/Trusted/{{ISA,Linux,Object,Process,Pure,Spec,Syscalls}}/` and surface macro/elaborator modules under `Arm64/Trusted/Surface/`"
                     ),
                     text: m.source.lines().next().unwrap_or_default().to_string(),
                 });
@@ -1287,7 +1287,6 @@ impl Workspace {
                     || v.rule == "native-cflags-sync"
                     || v.rule == "deprecated-prooflib"
                     || v.rule == "process-inputs-top"
-                    || v.rule == "ctype-spec-guard"
                     || v.rule.starts_with("hook-")
                     || v.rule.starts_with("fn-")
                 {

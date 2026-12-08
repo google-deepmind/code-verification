@@ -49,8 +49,8 @@ public section
 namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU32 ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepExists_elim sepExists_intro pure_sepConj_elim_left pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU32 ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepExists_elim sepExists_intro pure_sepConj_elim_left pure_sepConj_intro_left)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoGames.LibsignalSessionApi (PreKeySignalMessage)
@@ -230,7 +230,7 @@ theorem mdp_closure_front_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
             sd.sessionVersion = 4#32 ∧
             oldSd.sessionVersion = 4#32 ∧
             SessionStructureArchiveBounded oldSd) →
-        MdpStageBDom F K pops a entries pm rName lName chIdPeers chKpkOt chKpkLr chOpk chSess
+        MdpStageBDom F K pops a entries pm rName rDev lName lDev chIdPeers chKpkOt chKpkLr chOpk chSess
           tape sd kyberUsedOpt opkUsedOpt pko20 →
         pa0 - (8000000 + 3 * pops.callPhys + sops.sessPollPhys + sops.spkPollPhys +
           sops.kpkPollPhys + 2 * sops.keyPollPhys + 2 * sops.pollPhys) ≤ paOk →
@@ -252,7 +252,8 @@ theorem mdp_closure_front_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
               a.sessionStorePtr a.identityStorePtr a.preKeyStorePtr a.signedPreKeyStorePtr
               a.kyberPreKeyStorePtr a.csprngPtr a.wakerVt nextPtr dqCt dqR dqL dqSpk dqFs dqTape entries
               pm innerAddrs rName rDev lName lDev chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess
-              tape pa0 sa0).post rb0 rb')) :
+              tape pa0 sa0).post rb0 rb'))
+    (hmlkem : pops.allowMlKem := by trivial) :
     let res := handshakeDecPrekeyEval F K pops sops entries pm rName rDev lName lDev
       chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape
     Reaches onExit (pl.atomAddr messageDecryptPrekeyClosureAtom.id)
@@ -286,7 +287,7 @@ theorem mdp_closure_front_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   have haF : MdpFrontArgsValid (toMdpFrontArgs a) := toMdpFrontArgs_valid ha hid_80 hkpk_80
   rcases hdom with ⟨hrn_len, _, _, _, _, _, _, _, _, _, _, _, hv_sess, hv_peers, hv_id, hv_reg,
     hv_spk, hb_spk, hv_opk, hv_kpk_all, hch_peers, hch_kot, hch_klr, hch_opk, hch_sess,
-    hbs_deser, hload_prev_nil, hdom_curr⟩
+    hbs_deser, hload_prev_nil, hdom_curr, hdec_ok, hbobPre⟩
   dsimp only [MdpEnvOwn]
   refine reaches_apply_sub (pksm_borrow_ik m.Block a.ctPtr dqCt pm innerAddrs) (by sep_frame; exact Entails.rfl) ?_
   sym_open_inv as ⟨pad7Pm, hbPm1, hbPm2⟩
@@ -343,9 +344,10 @@ theorem mdp_closure_front_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       | some p => exact Or.inr ⟨p.1, hcurr ▸ hload⟩
     obtain ⟨hpm_bnd, hdom_pm_full, hdom_ready⟩ := hdom_curr curr hcurr_or
     refine Reaches.mono_pre (by dsimp only [toMdpFrontArgs]; sep_perm)
-      (mdp_front_process_prekey_from_830 (Frame := DirOwn m.Block a.sessionStorePtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗ DirOwn m.Block (a.identityStorePtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗ MdpWakerCtxOwn a.cxPtr a.wakerVt ∗ CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ (if res.isPanic then abortEnv else emp)) (rb := rOk) (rem := rem) (pa := pa2) (sa := sa2) (wB0 := wB0) (wD0 := wD0) (dqCt := dqCt) (dqLoc := dqL) (dqRem := dqR) (dqIdOwn := .full) (dqOpk := .full) (dqSpk := dqSpk) (dqKpkOt := .full) (dqKpkLr := .full) (dqFs := dqFs) (entries := entries) (chIdOwn := chIdOwn) (chIdPeers := chIdPeers) (chSpk := chSpk) (chKpkOt := chKpkOt) (chKpkLr := chKpkLr) (chOpk := chOpk) (lName := lName) (rName := rName) (lDev := lDev) (rDev := rDev) (pm := pm) (innerAddrs := innerAddrs) (peerOpt := peerOpt) (curr := curr) m (toMdpFrontArgs a) hpl hctx hrt_ctx hm hrt hlog hp hs haF hsp0 hf_le (by omega) (by omega) (by omega) hpeer htrust hpm_bnd (fun m0 p0 c0 h => ⟨(hdom_pm_full m0 p0 c0 h).1, (hdom_pm_full m0 p0 c0 h).2.1, fun hm => ((hdom_pm_full m0 p0 c0 h).2.2 hm).1⟩) hv_spk hb_spk hv_opk (fun kp hkp => ⟨(hv_kpk_all kp hkp).1, (hv_kpk_all kp hkp).2.1, (hv_kpk_all kp hkp).2.2.1, (hv_kpk_all kp hkp).2.2.2.1⟩) hv_id hv_reg c1 c2 c3 c4 c5 c6 c7 c8 c9 c10 c11 hsimdOk
+      (mdp_front_process_prekey_from_830 (Frame := DirOwn m.Block a.sessionStorePtr (pl.atomAddr cst8Atom.id) 8 .full chSess ∗ DirOwn m.Block (a.identityStorePtr + 40#64) (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_51Atom.id) 10 .full chIdPeers ∗ MdpWakerCtxOwn a.cxPtr a.wakerVt ∗ CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗ (if res.isPanic then abortEnv else emp)) (rb := rOk) (rem := rem) (pa := pa2) (sa := sa2) (wB0 := wB0) (wD0 := wD0) (dqCt := dqCt) (dqLoc := dqL) (dqRem := dqR) (dqIdOwn := .full) (dqOpk := .full) (dqSpk := dqSpk) (dqKpkOt := .full) (dqKpkLr := .full) (dqFs := dqFs) (entries := entries) (chIdOwn := chIdOwn) (chIdPeers := chIdPeers) (chSpk := chSpk) (chKpkOt := chKpkOt) (chKpkLr := chKpkLr) (chOpk := chOpk) (lName := lName) (rName := rName) (lDev := lDev) (rDev := rDev) (pm := pm) (innerAddrs := innerAddrs) (peerOpt := peerOpt) (curr := curr) m (toMdpFrontArgs a) hpl hctx hrt_ctx hm hrt hlog hp hs haF hsp0 hf_le (by omega) (by omega) (by omega) hpeer htrust hpm_bnd (fun m0 p0 c0 h => ⟨(hdom_pm_full m0 p0 c0 h).1, (hdom_pm_full m0 p0 c0 h).2.1, fun hm => ((hdom_pm_full m0 p0 c0 h).2.2 hm).1⟩) hv_spk hb_spk hv_opk (fun kp hkp => ⟨(hv_kpk_all kp hkp).1, (hv_kpk_all kp hkp).2.1, (hv_kpk_all kp hkp).2.2.1, (hv_kpk_all kp hkp).2.2.2.1⟩) hv_id hv_reg hdec_ok hbobPre c1 c2 c3 c4 c5 c6 c7 c8 c9 c10 c11 hsimdOk
         (fun hpp_none prevE currE paE saE w0 tail40 rErr hpaE hsaE hl40 b1 b2 b3 b4 b5 b6 hsimdE => ?_)
-        (fun prevFinal sd kyberUsedOpt opkUsedOpt paOk saOk pko20 rOut hpp_some hpko hpaOk hsaOk d1 d2 d3 d4 d5 d6 d7 hsimdOut => ?_))
+        (fun prevFinal sd kyberUsedOpt opkUsedOpt paOk saOk pko20 rOut hpp_some hpko hpaOk hsaOk d1 d2 d3 d4 d5 d6 d7 hsimdOut => ?_)
+        hmlkem)
     · have herr_ev : res = .err := by
         subst hcurr; dsimp only [res]; unfold handshakeDecPrekeyEval; rw [hload]
         cases loadOpt <;> (dsimp only at hpp_none ⊢; rw [hpp_none])
@@ -355,7 +357,7 @@ theorem mdp_closure_front_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       refine Entails.trans ?_ (err_post_intro m F K pops sops abortEnv a rb0 rb0 nextPtr dqCt dqR dqL dqSpk dqFs dqTape entries pm innerAddrs rName rDev lName lDev chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess tape pa0 sa0 paE saE herr_ev (by unfold handshakeDecPrekeyPhys; omega) (by unfold handshakeDecPrekeySlots; omega))
       dsimp only [MdpClosureReadyPost, MdpEnvOwn]; rw [hpan_f]; simp only [Bool.false_eq_true, ↓reduceIte, sepConj_emp]; sep_perm
     · obtain ⟨hready, hser_bnd, hver_kpk⟩ := hdom_ready prevFinal sd kyberUsedOpt opkUsedOpt hpp_some
-      have hbdom : MdpStageBDom F K pops a entries pm rName lName chIdPeers chKpkOt chKpkLr chOpk chSess tape sd kyberUsedOpt opkUsedOpt pko20 :=
+      have hbdom : MdpStageBDom F K pops a entries pm rName rDev lName lDev chIdPeers chKpkOt chKpkLr chOpk chSess tape sd kyberUsedOpt opkUsedOpt pko20 :=
         mdpStageBDom_of_processPrekeyEval ha hid_80 hkpk_80 hrn_len hch_peers hch_kot hch_klr hch_opk hch_sess hv_peers hv_opk
           (fun kp hkp => ⟨(hv_kpk_all kp hkp).1, (hv_kpk_all kp hkp).2.2.2.2⟩) hready hpko hpp_some
       exact Reaches.mono_pre

@@ -32,8 +32,9 @@ open DY DY.Comparse
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.HwEvents (RunEvent EnvEvent CliEvent)
 open DY.Libsignal.Rust
-export DY.Libsignal.Rust (bytesField u32Field msgField chainBytes recordBytes KeyInRecord
-  EligibleForSessionPromotion)
+open CryptoGames.LibsignalSession.SignalMessage (tryFrom)
+
+export DY.Libsignal.Rust (bytesField u32Field msgField chainBytes recordBytes KeyInRecord EligibleForSessionPromotion)
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open DY.Libsignal.Refinement (le32 slice x25519PublicKeySymbol ExternCryptoLawsHold encodeField)
 export DY.Libsignal.Refinement (le32 slice)
@@ -53,16 +54,14 @@ open TripleRatchet (messageVersion findRecvChain recvHalfStep consumeMessageKey 
 /-- Agreement between `(S, g)` and `ProtocolSetup` `r` on setup random draws, opaque public terms,
 and decapsulation under Bob's Kyber prekey. -/
 @[expose] def GhostAndSemMatchSetup (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) : Prop :=
-  (∀ p ∈ setupRandomsAt r, g.σ p.1 p.2 = r.fresh p.1 p.2) ∧
-    (∀ t ∈ [r.spkSigTerm, r.pqpkPubTerm, r.pqpkSigTerm],
+  (∀ p ∈ setupRandomsAt r, g.σ p.1 p.2 = r.fresh p.1 p.2) ∧ (∀ t ∈ [r.spkSigTerm, r.pqpkPubTerm, r.pqpkSigTerm],
       gamma interpretation S g t = r.opaqueBytes t) ∧
     ∀ ct, S.kemDecap (secretBytes r 4) ct = (kyberDecapsBytes interpretation r ct).getD []
 
 /-- Well-formedness of `ProtocolSetup` `r`: distinct parties, pairwise distinct setup draws of
 matching lengths, valid opaque key/signature lengths, and embedded Kyber public key consistency. -/
 @[expose] def ProtocolSetupWF (r : ProtocolSetup) : Prop :=
-  r.alice ≠ r.bob ∧
-    (∀ p ∈ setupRandomsAt r, (r.fresh p.1 p.2).length = p.2) ∧
+  r.alice ≠ r.bob ∧ (∀ p ∈ setupRandomsAt r, (r.fresh p.1 p.2).length = p.2) ∧
     ((setupRandomsAt r).map fun p => r.fresh p.1 p.2).Nodup ∧
     (r.opaqueBytes r.spkSigTerm).length = 64 ∧
     (r.opaqueBytes r.pqpkPubTerm).length = 1568 ∧
@@ -73,8 +72,7 @@ matching lengths, valid opaque key/signature lengths, and embedded Kyber public 
 /-- Any 1813-byte bundle blob `b` carries Bob's setup signed prekey, Kyber prekey, signatures, and
 identity key. -/
 @[expose] def HonestBundle (interpretation : ExternInterpretation) (r : ProtocolSetup) (b : HwBytes) : Prop :=
-  b.length = preKeyBundleByteLength →
-    BundleBlob.spkPub b = ecKey (pubBytes interpretation r.spkSecBytes) ∧
+  b.length = preKeyBundleByteLength → BundleBlob.spkPub b = ecKey (pubBytes interpretation r.spkSecBytes) ∧
     BundleBlob.spkSig b = r.opaqueBytes r.spkSigTerm ∧
     BundleBlob.kpkPub b = kyberKey (r.opaqueBytes r.pqpkPubTerm) ∧
     BundleBlob.kpkSig b = r.opaqueBytes r.pqpkSigTerm ∧
@@ -89,10 +87,8 @@ identity key. -/
 /-- If `body` decodes as a `SignalMessage`, its `pq_ratchet` field matches that of some earlier
 sent message body in `sent`. -/
 @[expose] def PqFromHonest (sent : List HwBytes) (body : HwBytes) : Prop :=
-  ∀ m : CryptoGames.LibsignalSession.SignalMessage,
-    CryptoGames.LibsignalSession.SignalMessage.tryFrom protoSignalCodec body = .ok m →
-    ∃ b ∈ sent, ∃ m' : CryptoGames.LibsignalSession.SignalMessage,
-      CryptoGames.LibsignalSession.SignalMessage.tryFrom protoSignalCodec b = .ok m' ∧
+  ∀ m : CryptoGames.LibsignalSession.SignalMessage, tryFrom protoSignalCodec body = .ok m →
+    ∃ b ∈ sent, ∃ m' : CryptoGames.LibsignalSession.SignalMessage, tryFrom protoSignalCodec b = .ok m' ∧
       m'.pqRatchet = m.pqRatchet
 
 abbrev BundlePreKeyIds := Option (BitVec 32) × BitVec 32 × BitVec 32
@@ -110,11 +106,9 @@ abbrev BundlePreKeyIds := Option (BitVec 32) × BitVec 32 × BitVec 32
 @[expose] def PreKeyBundleLayoutMatches (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (b : HwBytes) :
     List DY.Bytes → Prop
   | [spk, spkSig, pqpk, pqpkSig] =>
-    BundleSignedKeysMatch interpretation S g b spk spkSig pqpk pqpkSig ∧
-      BundleBlob.hasOpkByte b = some 0#8
+    BundleSignedKeysMatch interpretation S g b spk spkSig pqpk pqpkSig ∧ BundleBlob.hasOpkByte b = some 0#8
   | [spk, spkSig, pqpk, pqpkSig, opk] =>
-    BundleSignedKeysMatch interpretation S g b spk spkSig pqpk pqpkSig ∧
-      BundleBlob.hasOpkByte b = some 1#8 ∧
+    BundleSignedKeysMatch interpretation S g b spk spkSig pqpk pqpkSig ∧ BundleBlob.hasOpkByte b = some 1#8 ∧
       BundleBlob.opkPub b = ecKey (gamma interpretation S g opk)
   | _ => False
 
@@ -123,8 +117,7 @@ abbrev BundlePreKeyIds := Option (BitVec 32) × BitVec 32 × BitVec 32
     (initIds : Option BundlePreKeyIds) (b : HwBytes) : List DY.Bytes → Prop
   | [ek, ct, msg] =>
     let γ := gamma interpretation S g
-    ∃ preKeyId spkId kpkId,
-      initIds = some (preKeyId, spkId, kpkId) ∧
+    ∃ preKeyId spkId kpkId, initIds = some (preKeyId, spkId, kpkId) ∧
       b = preKeyWire preKeyId spkId kpkId r.regIdA (ecKey (pubBytes interpretation r.ikASecBytes))
         (γ ek) (γ ct) (γ msg)
   | _ => False
@@ -141,9 +134,7 @@ when `used = true`, and `preKeyId = none` when `used = false`. -/
     (b : HwBytes) : List DY.Bytes → Prop
   | [ek, ct, msg] =>
     let γ := gamma interpretation S g
-    ∃ p, parsePreKeyWire b = some p ∧
-      p.baseKey.take 33 = ecKey (γ ek) ∧
-      p.kyberCiphertext = some (kyberKey (γ ct)) ∧
+    ∃ p, parsePreKeyWire b = some p ∧ p.baseKey.take 33 = ecKey (γ ek) ∧ p.kyberCiphertext = some (kyberKey (γ ct)) ∧
       p.message = γ msg ∧
       p.version = 4 ∧
       p.signedPreKeyId = r.spkId ∧
@@ -187,13 +178,10 @@ when `used = true`, and `preKeyId = none` when `used = false`. -/
 @[expose] def GhostWF (g : Ghost) (vis : List VisEntry) : Prop :=
   (∀ v ∈ vis, v.kind = .rng → ∀ ts n, n ≠ 0 → randTerm ts n ∈ v.terms → (g.σ ts n).length = n) ∧
   (∀ t, g.addr t = [] ∨ g.addr t = Cli.serializeAddresses ⟨Cli.aliceUuid, 1⟩ ⟨Cli.bobUuid, 1⟩) ∧
-  (∀ v ∈ vis, v.kind = .send →
-    (v.layout = .preKeySend →
+  (∀ v ∈ vis, v.kind = .send → (v.layout = .preKeySend →
       ∀ ek ct msg pm, v.terms = [ek, ct, msg] → parseTrSignalMsg msg = some pm →
         g.addr pm.wire = Cli.serializeAddresses ⟨Cli.aliceUuid, 1⟩ ⟨Cli.bobUuid, 1⟩) ∧
-    (v.layout = .whisper →
-      ∀ msg pm, v.terms = [msg] → parseTrSignalMsg msg = some pm →
-        g.addr pm.wire = []))
+    (v.layout = .whisper → ∀ msg pm, v.terms = [msg] → parseTrSignalMsg msg = some pm → g.addr pm.wire = []))
 
 /-- Whether `t`'s outermost symbol belongs to `DY.Spqr`. -/
 @[expose] def spqrHeaded (t : DY.Bytes) : Bool :=
@@ -202,8 +190,7 @@ when `used = true`, and `preKeyId = none` when `used = false`. -/
     (t.view? DY.Spqr.RecvState.SubF).isSome || (t.view? DY.Spqr.RecvKey.SubF).isSome ||
     (t.view? DY.Spqr.ChainKey.SubF).isSome
 
-abbrev FaithfulWireMacAnd (γ : DY.Bytes → HwBytes) (msg : TRSignalMsg) (raw : HwBytes)
-    (P : Prop) : Prop :=
+abbrev FaithfulWireMacAnd (γ : DY.Bytes → HwBytes) (msg : TRSignalMsg) (raw : HwBytes) (P : Prop) : Prop :=
   γ msg.wire = raw.take (raw.length - 8) ∧
   γ msg.mac = raw.drop (raw.length - 8) ∧
   spqrHeaded msg.mac = false ∧
@@ -227,10 +214,8 @@ decoded fields and a non-SPQR-headed MAC. -/
   let γ := gamma interpretation S g
   {t | t.AttackerKnows tr ∧ γ t = b ∧
     (parseTrSignalMsg t).isSome = true ∧
-    ∀ msg, parseTrSignalMsg t = some msg →
-      FaithfulWireMacAnd γ msg b
-        (∀ m : CryptoGames.LibsignalSession.SignalMessage,
-          CryptoGames.LibsignalSession.SignalMessage.tryFrom protoSignalCodec b = .ok m →
+    ∀ msg, parseTrSignalMsg t = some msg → FaithfulWireMacAnd γ msg b
+        (∀ m : CryptoGames.LibsignalSession.SignalMessage, tryFrom protoSignalCodec b = .ok m →
           FaithfulDecodedSignalMsg γ msg m)}
 
 /-- Symbolic `(ek, ct, msg)` representation of a received `PreKeySignalMessage`. -/
@@ -241,8 +226,7 @@ structure PreKeyRep where
 
 @[expose] def FaithfulInner (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (t : DY.Bytes)
     (p : PreKeyFields) : Prop :=
-  ∃ msg, parseTrSignalMsg t = some msg ∧
-    FaithfulSignalMsgFields (gamma interpretation S g) msg p.message p.inner
+  ∃ msg, parseTrSignalMsg t = some msg ∧ FaithfulSignalMsgFields (gamma interpretation S g) msg p.message p.inner
 
 /-- Attacker-known `PreKeyRep` triples on `tr` matching received `PreKeySignalMessage` bytes `b`. -/
 @[expose] def preKeyRepresentationsOn (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
@@ -275,8 +259,7 @@ structure PreKeyRep where
 @[expose] def honestSaltsOf (r : ProtocolSetup) (ss : List Step) : List DY.Bytes :=
   DY.Spqr.zeroKey :: honestKeysOf (setupTrace r) ss
 
-@[expose] def availableStates (r : ProtocolSetup) (tr : ExecTrace) : List TRState :=
-  (storedStates r tr).map (·.state)
+@[expose] def availableStates (r : ProtocolSetup) (tr : ExecTrace) : List TRState := (storedStates r tr).map (·.state)
 
 /-- Receiver's own `RecvKey` terms for `msg.pqRatchet` across stored states of matching role. -/
 @[expose] def ownKeys (r : ProtocolSetup) (tr : ExecTrace) (st : TRState) (msg : TRSignalMsg) : List DY.Bytes :=
@@ -291,8 +274,7 @@ structure PreKeyRep where
   (vis.filter (·.kind == .send)).flatMap (·.terms) ++
     (storedStates r tr).map (fun ls => serialize ls) ++ storedSecrets tr
 
-@[expose] def plaintextTerms (vis : List VisEntry) : List DY.Bytes :=
-  (vis.filter (·.kind == .pt)).flatMap (·.terms)
+@[expose] def plaintextTerms (vis : List VisEntry) : List DY.Bytes := (vis.filter (·.kind == .pt)).flatMap (·.terms)
 
 @[expose] def prefixTerms (r : ProtocolSetup) (tr : ExecTrace) (vis : List VisEntry) : List DY.Bytes :=
   principalTerms r tr vis ++ plaintextTerms vis
@@ -307,9 +289,7 @@ bytes, with plaintext atoms colliding only against attacker-unknown injective te
   let new := newTerms.flatMap memo
   let terms := ((prefixTerms r tr vis).flatMap memo) ++ new
   let pts := plaintextTerms vis ++ newPts
-  ∃ x₁ ∈ new, ∃ x₂ ∈ terms,
-    x₁.2.1 ≠ x₂.2.1 ∧
-    (assumedInjective x₁.1 ∨ assumedInjective x₂.1) ∧
+  ∃ x₁ ∈ new, ∃ x₂ ∈ terms, x₁.2.1 ≠ x₂.2.1 ∧ (assumedInjective x₁.1 ∨ assumedInjective x₂.1) ∧
     (x₁.1 ∈ pts → x₂.1 ∉ pts ∧ assumedInjective x₂.1 ∧ ¬ known x₂.1) ∧
     (x₂.1 ∈ pts → x₁.1 ∉ pts ∧ assumedInjective x₁.1 ∧ ¬ known x₁.1) ∧
     x₁.2.2 = x₂.2.2
@@ -330,8 +310,7 @@ structure TrialCtx where
     let γ := gamma interpretation S g
     (availableStates r tr).flatMap fun st =>
       let own := ownKeys r tr st msg
-      let chains :=
-        (st.toDRState.recv.filter fun c => decide (γ c.ratchetKey = γ msg.ratchetKey)) ++
+      let chains := (st.toDRState.recv.filter fun c => decide (γ c.ratchetKey = γ msg.ratchetKey)) ++
         match findRecvChain st.recv msg.ratchetKey, recvHalfStep st.toDRState msg.ratchetKey with
         | none, some (_, c) => [c]
         | _, _ => []
@@ -367,8 +346,7 @@ structure TrialCtx where
   | some opk =>
     let ekBytes := ((p.baseKey.take 33).drop 1).map BitVec.toNat
     let rkBytes := p.inner.senderRatchetKey.bytes.toList.map BitVec.toNat
-    if !(decide (DY.X25519.leValue ekBytes < DY.X25519.p25519) &&
-          !DY.X25519.isLowOrderKey ekBytes &&
+    if !(decide (DY.X25519.leValue ekBytes < DY.X25519.p25519) && !DY.X25519.isLowOrderKey ekBytes &&
           !PQXDH.x25519LowOrder x.ek &&
           decide (msg.version = messageVersion) &&
           !DY.X25519.isLowOrderKey rkBytes &&
@@ -379,8 +357,7 @@ structure TrialCtx where
       let ikA := r.ikAPubTerm
       let spk := r.spkSecTerm
       let pqsk := r.pqskSecTerm
-      let ss := (errToOption (PQKem.kemDecap pqsk x.ct)).getD
-        (PQKem.kemRejKey pqsk x.ct)
+      let ss := (errToOption (PQKem.kemDecap pqsk x.ct)).getD (PQKem.kemRejKey pqsk x.ct)
       let keys := pqxdhKdf (pqxdhIkm (agree ikA spk) (agree x.ek r.ikBSecTerm)
         (agree x.ek spk) (opk.map (agree x.ek ·)) ss)
       let c : RecvChain :=
@@ -397,8 +374,7 @@ structure TrialCtx where
         let own := ((DY.Spqr.spqrRecv (DY.Spqr.spqrInit keys.pqr TripleRatchet.spqrB2A)
           msg.pqRatchet (preKeySpqrIndex p)).map (·.2)).toList
         [{ peerIk, myIk,
-           extra := [keys.rk, keys.ck, keys.pqr, c.chainKey, c'.chainKey] ++
-             skippedSeeds c msg.counter,
+           extra := [keys.rk, keys.ck, keys.pqr, c.chainKey, c'.chainKey] ++ skippedSeeds c msg.counter,
            ownSalts := own, seed? := some seed }]
 
 @[expose] def trialTerms (salts : List DY.Bytes) (msg : TRSignalMsg) (ctx : TrialCtx) : List DY.Bytes :=
@@ -408,8 +384,7 @@ structure TrialCtx where
     | some seed =>
       salts.flatMap fun salt =>
         let mk := trMsgKeys salt seed
-        [mk.cipherKey, mk.macKey, mk.iv,
-          computeMac mk.macKey ctx.peerIk ctx.myIk msg.wire] ++
+        [mk.cipherKey, mk.macKey, mk.iv, computeMac mk.macKey ctx.peerIk ctx.myIk msg.wire] ++
         (DY.SymEnc.symDec mk.cipherKey mk.iv msg.ciphertext).toList
 
 /-- A receiver trial matches `msg.mac` using an own SPQR salt `k` and an attacker-unknown ratchet
@@ -424,24 +399,19 @@ structure TrialCtx where
     ¬ known seed ∧
     ∀ salt ∈ honest,
       let hmk := trMsgKeys salt seed
-      (γ hmk.cipherKey, γ hmk.macKey, γ hmk.iv) ≠
-        (γ mk.cipherKey, γ mk.macKey, γ mk.iv)
+      (γ hmk.cipherKey, γ hmk.macKey, γ hmk.iv) ≠ (γ mk.cipherKey, γ mk.macKey, γ mk.iv)
 
 /-- Two receiver trials on concretely distinct ratchet seeds `seed` and `seed₀` produce identical
 8-byte truncated HMAC tags for `msg`. -/
 @[expose] def TruncatedMacSeedCollision (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics)
-    (g : Ghost) (honest : List DY.Bytes) (msg : TRSignalMsg)
-    (ctxs : List TrialCtx) : Prop :=
+    (g : Ghost) (honest : List DY.Bytes) (msg : TRSignalMsg) (ctxs : List TrialCtx) : Prop :=
   let γ := gamma interpretation S g
   ∃ ctx ∈ ctxs, ∃ seed, ctx.seed? = some seed ∧ ∃ k ∈ ctx.ownSalts,
     let mk := trMsgKeys k seed
     γ (computeMac mk.macKey ctx.peerIk ctx.myIk msg.wire) = γ msg.mac ∧
-    ∃ ctx₀ ∈ ctxs, ∃ seed₀, ctx₀.seed? = some seed₀ ∧ γ seed ≠ γ seed₀ ∧
-      ((∃ salt₀ ∈ ctx₀.ownSalts ++ honest,
-          γ (computeMac (trMsgKeys salt₀ seed₀).macKey ctx₀.peerIk ctx₀.myIk msg.wire) =
-            γ msg.mac) ∨
-        ∃ peerIk₀ myIk₀ salt₀ w,
-          msg.mac = computeMac (trMsgKeys salt₀ seed₀).macKey peerIk₀ myIk₀ w ∧
+    ∃ ctx₀ ∈ ctxs, ∃ seed₀, ctx₀.seed? = some seed₀ ∧ γ seed ≠ γ seed₀ ∧ ((∃ salt₀ ∈ ctx₀.ownSalts ++ honest,
+          γ (computeMac (trMsgKeys salt₀ seed₀).macKey ctx₀.peerIk ctx₀.myIk msg.wire) = γ msg.mac) ∨
+        ∃ peerIk₀ myIk₀ salt₀ w, msg.mac = computeMac (trMsgKeys salt₀ seed₀).macKey peerIk₀ myIk₀ w ∧
           γ w = γ msg.wire)
 
 @[expose] def MacTagForgeryOrCollision (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics)
@@ -458,8 +428,7 @@ structure TrialCtx where
   | none => MemoCollisionOn interpretation r S g known tr vis [t] []
   | some msg =>
     let ctxs := whisperTrials interpretation r S g tr msg
-    MemoCollisionOn interpretation r S g known tr vis
-        (t :: ctxs.flatMap (trialTerms salts msg)) [] ∨
+    MemoCollisionOn interpretation r S g known tr vis (t :: ctxs.flatMap (trialTerms salts msg)) [] ∨
       MacTagForgeryOrCollision interpretation S g known salts msg ctxs
 
 @[expose] def storedRatchetKeys (r : ProtocolSetup) (tr : ExecTrace) (msg : TRSignalMsg) : List DY.Bytes :=
@@ -492,17 +461,14 @@ ratchet key `rk`, and every representation of `γ t` reselecting to `rk` hits `R
 
 @[expose] def kyberEncapsBytes (interpretation : ExternInterpretation) (r : ProtocolSetup) (e : HwBytes) :
     Option (HwBytes × HwBytes) :=
-  (interpretation kyberEncapsSymbol [r.opaqueBytes r.pqpkPubTerm, e]).map
-    fun out => (out.take 1568, out.drop 1568)
+  (interpretation kyberEncapsSymbol [r.opaqueBytes r.pqpkPubTerm, e]).map fun out => (out.take 1568, out.drop 1568)
 
 /-- Representation-scoped Kyber-1024 correctness failure on `x.ct`: `x.ct` is an encapsulation
 term `(kemEncap r.pqpkPubTerm eTerm).1` whose 32-byte concretized entropy encapsulates to `(ct, ss)`
 matching `p.kyberCiphertext` while decapsulation under `r.kyberSecB` does not return `ss`. -/
 @[expose] def KyberMismatchOn (interpretation : ExternInterpretation) (r : ProtocolSetup)
     (S : OpaqueSymbolSemantics) (g : Ghost) (p : PreKeyFields) (x : PreKeyRep) : Prop :=
-  ∃ eTerm ct ss,
-    x.ct = (DY.PQKem.kemEncap r.pqpkPubTerm eTerm).1 ∧
-    (gamma interpretation S g eTerm).length = 32 ∧
+  ∃ eTerm ct ss, x.ct = (DY.PQKem.kemEncap r.pqpkPubTerm eTerm).1 ∧ (gamma interpretation S g eTerm).length = 32 ∧
     p.kyberCiphertext = some (kyberKey ct) ∧
     kyberEncapsBytes interpretation r (gamma interpretation S g eTerm) = some (ct, ss) ∧
     kyberDecapsBytes interpretation r ct ≠ some ss
@@ -510,8 +476,7 @@ matching `p.kyberCiphertext` while decapsulation under `r.kyberSecB` does not re
 /-- Session-start collision or Kyber decapsulation-mismatch excuse on `PreKeyRep` `x` across
 `bobTrials`. -/
 @[expose] def BobSessionStartCollidesOrImplicitRejectsOn (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (tr : ExecTrace) (vis : List VisEntry) (salts : List DY.Bytes) (p : PreKeyFields)
-    (x : PreKeyRep) : Prop :=
+    (tr : ExecTrace) (vis : List VisEntry) (salts : List DY.Bytes) (p : PreKeyFields) (x : PreKeyRep) : Prop :=
   let known := fun u : DY.Bytes => u.AttackerKnows tr
   KyberMismatchOn interpretation r S g p x ∨
     match parseTrSignalMsg x.msg with
@@ -581,8 +546,7 @@ base key matches an earlier `BobDone` (`promote_matching_session`), and `bobStar
 /-- `drs` matches consecutive non-empty slices of a prefix of `coins`. -/
 @[expose] def DrawsMatch (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (drs : List VisEntry) (coins : HwBytes) : Prop :=
-  ∃ pieces : List HwBytes,
-    (∀ p ∈ pieces, p ≠ []) ∧ pieces.flatten <+: coins ∧
+  ∃ pieces : List HwBytes, (∀ p ∈ pieces, p ≠ []) ∧ pieces.flatten <+: coins ∧
     List.Forall₂ (fun p v => BytesMatchEntry interpretation r S g .rng p v) pieces drs
 
 @[expose] def OutputsMatch (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
@@ -599,8 +563,7 @@ base key matches an earlier `BobDone` (`promote_matching_session`), and `bobStar
   s.cls = .party ∧ s.party? = some ev.party ∧ s.FitsCmd ev.cmd ∧ s.MatchesSetupPeer r ∧
     s.ok tr = true ∧ (∃ out, ev.exit = some (0, out)) ∧
     vis = stepView s tr (runWrapped ev) ∧
-    ∃ inp drs outs, vis = inp :: (drs ++ outs) ∧
-      BytesMatchEntry interpretation r S g (inputKind ev) ev.input inp ∧
+    ∃ inp drs outs, vis = inp :: (drs ++ outs) ∧ BytesMatchEntry interpretation r S g (inputKind ev) ev.input inp ∧
       DrawsMatch interpretation r S g drs ev.coins ∧
       OutputsMatch interpretation r S g ev outs initIds ∧
       ReadsFaithfully interpretation r S g tr inp ev.input ∧
@@ -623,19 +586,16 @@ base key matches an earlier `BobDone` (`promote_matching_session`), and `bobStar
     (tr : ExecTrace) (s : Step) (ev : EnvEvent) (vis : List VisEntry) : Prop :=
   match ev with
   | .leak p k =>
-    s.cls = .env ∧ s.IsLeak ∧ (∀ q, s.party? = some q → q = p) ∧
-      vis = stepView s tr false ∧
+    s.cls = .env ∧ s.IsLeak ∧ (∀ q, s.party? = some q → q = p) ∧ vis = stepView s tr false ∧
       ∃ v, vis = [v] ∧ BytesMatchEntry interpretation r S g .leak k v
   | .breakDH => s = .breakDH ∧ vis = []
   | .breakKEM => s = .breakKEM ∧ vis = []
   | .invertDH pk sk =>
-    ∃ h, s = .invertDH h ∧ s.ok tr = true ∧
-      (tr.getMessageSentAt h).map (gamma interpretation S g) = some pk ∧
+    ∃ h, s = .invertDH h ∧ s.ok tr = true ∧ (tr.getMessageSentAt h).map (gamma interpretation S g) = some pk ∧
       vis = invertEntry s tr .leakRecord ∧
       ∃ v, vis = [v] ∧ BytesMatchEntry interpretation r S g .leak sk v
   | .invertKEM pk sk =>
-    ∃ h, s = .invertKEM h ∧ s.ok tr = true ∧
-      (tr.getMessageSentAt h).map (gamma interpretation S g) = some pk ∧
+    ∃ h, s = .invertKEM h ∧ s.ok tr = true ∧ (tr.getMessageSentAt h).map (gamma interpretation S g) = some pk ∧
       vis = invertEntry s tr (.leakPq true) ∧
       ∃ v, vis = [v] ∧ BytesMatchEntry interpretation r S g .leak sk v
   | .registerCorrupt .. => False
@@ -652,15 +612,13 @@ base key matches an earlier `BobDone` (`promote_matching_session`), and `bobStar
     | _, _ => initIds
   | .env _ => initIds
 
-@[expose] def activeBundleIds (evs : List CliEvent) : Option BundlePreKeyIds :=
-  evs.foldl stepBundleIds none
+@[expose] def activeBundleIds (evs : List CliEvent) : Option BundlePreKeyIds := evs.foldl stepBundleIds none
 
 /-- Event-by-event alignment between model steps `ss` (allowing interleaved invisible `network`
 steps) and CLI events `evs` under active bundle IDs `initIds`, accumulating `vis`. -/
 inductive MatchesEventsAt (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
     (g : Ghost) : Option BundlePreKeyIds → ExecTrace → List Step → List CliEvent → List VisEntry → Prop
-  | nil {initIds : Option BundlePreKeyIds} {tr : ExecTrace} {ss : List Step} :
-      (∀ x ∈ ss, x.cls = .invisible) →
+  | nil {initIds : Option BundlePreKeyIds} {tr : ExecTrace} {ss : List Step} : (∀ x ∈ ss, x.cls = .invisible) →
       MatchesEventsAt interpretation r S g initIds tr ss [] []
   | run1 {initIds : Option BundlePreKeyIds} {tr : ExecTrace} {pre : List Step} {s : Step} {ss : List Step}
       {ev : RunEvent} {evs : List CliEvent} {v vs : List VisEntry} :
@@ -694,8 +652,7 @@ faithful model run (`ModelRunWF`), and `ss` aligns with `evs` (`MatchesEvents`).
 
 /-- Every X25519 public key produced by `x25519PublicKeySymbol` decodes below `p25519`. -/
 @[expose] def X25519PubCanonical (interpretation : ExternInterpretation) : Prop :=
-  ∀ s : HwBytes,
-    DY.X25519.leValue (((interpretation x25519PublicKeySymbol [s]).getD []).map BitVec.toNat) <
+  ∀ s : HwBytes, DY.X25519.leValue (((interpretation x25519PublicKeySymbol [s]).getD []).map BitVec.toNat) <
       DY.X25519.p25519
 
 end DY.Libsignal.Composed.Refinement

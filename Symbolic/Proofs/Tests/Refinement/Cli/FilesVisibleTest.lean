@@ -44,8 +44,7 @@ private theorem VisibleEntriesEq.setEntry {a b : Arm64.FsState} (h : VisibleEntr
   · rfl
   · exact h q hne hstdio
 
-private theorem VisibleEntriesEq.foldl_dir {a b : Arm64.FsState} (h : VisibleEntriesEq a b)
-    (l : List Arm64.FsPath) :
+private theorem VisibleEntriesEq.foldl_dir {a b : Arm64.FsState} (h : VisibleEntriesEq a b) (l : List Arm64.FsPath) :
     VisibleEntriesEq (l.foldl (fun acc pref => acc.setEntry pref (some .dir)) a)
       (l.foldl (fun acc pref => acc.setEntry pref (some .dir)) b) := by
   induction l generalizing a b with
@@ -66,12 +65,9 @@ private theorem dropLast_nonEmptyPrefixes_of_invisible {q : Arm64.FsPath}
     · exact False.elim (hinv ⟨hq, hmem⟩)
 
 private theorem VisibleEntriesEq.skip_invisible {a b : Arm64.FsState} (h : VisibleEntriesEq a b)
-    {p : String}
-    (hinv : ¬ (Arm64.normalizePath p ≠ [] ∧
-      Arm64.normalizePath p ∉ stdioPaths.map Arm64.normalizePath))
+    {p : String} (hinv : ¬ (Arm64.normalizePath p ≠ [] ∧ Arm64.normalizePath p ∉ stdioPaths.map Arm64.normalizePath))
     (bs : HwBytes) :
-    VisibleEntriesEq a
-      ((((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast).foldl
+    VisibleEntriesEq a ((((Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath p)).dropLast).foldl
         (fun acc pref => acc.setEntry pref (some .dir)) b).setFile p (some (.file bs))) := by
   rw [dropLast_nonEmptyPrefixes_of_invisible hinv]
   change VisibleEntriesEq a (b.setEntry (Arm64.normalizePath p) (some (.file bs)))
@@ -95,59 +91,43 @@ private theorem filter_cons_neg {α : Type} (q : α → Bool) (x : α) (xs : Lis
 
 private theorem VisibleEntriesEq.filesFold_filter
     (files : List (String × HwBytes)) {a b : Arm64.FsState} (h : VisibleEntriesEq a b) :
-    VisibleEntriesEq
-      (filesFold (files.filter fun f =>
-        decide (Arm64.normalizePath f.1 ≠ [] ∧
-          Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath)) a)
+    VisibleEntriesEq (filesFold (files.filter fun f =>
+        decide (Arm64.normalizePath f.1 ≠ [] ∧ Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath)) a)
       (filesFold files b) := by
   induction files generalizing a b with
   | nil => exact h
   | cons f fs ih =>
     obtain ⟨p, bs⟩ := f
-    by_cases hvis : Arm64.normalizePath p ≠ [] ∧
-        Arm64.normalizePath p ∉ stdioPaths.map Arm64.normalizePath
-    · have hflt :
-          ((p, bs) :: fs).filter (fun f : String × HwBytes =>
-            decide (Arm64.normalizePath f.1 ≠ [] ∧
-              Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath)) =
+    by_cases hvis : Arm64.normalizePath p ≠ [] ∧ Arm64.normalizePath p ∉ stdioPaths.map Arm64.normalizePath
+    · have hflt : ((p, bs) :: fs).filter (fun f : String × HwBytes =>
+            decide (Arm64.normalizePath f.1 ≠ [] ∧ Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath)) =
           (p, bs) :: fs.filter (fun f =>
-            decide (Arm64.normalizePath f.1 ≠ [] ∧
-              Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath)) :=
-        filter_cons_pos
-          (fun f : String × HwBytes =>
-            decide (Arm64.normalizePath f.1 ≠ [] ∧
-              Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath))
+            decide (Arm64.normalizePath f.1 ≠ [] ∧ Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath)) :=
+        filter_cons_pos (fun f : String × HwBytes =>
+            decide (Arm64.normalizePath f.1 ≠ [] ∧ Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath))
           (p, bs) fs (decide_eq_true hvis)
       rw [hflt]
       exact ih ((h.foldl_dir _).setEntry _ _)
-    · have hflt :
-          ((p, bs) :: fs).filter (fun f : String × HwBytes =>
-            decide (Arm64.normalizePath f.1 ≠ [] ∧
-              Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath)) =
+    · have hflt : ((p, bs) :: fs).filter (fun f : String × HwBytes =>
+            decide (Arm64.normalizePath f.1 ≠ [] ∧ Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath)) =
           fs.filter (fun f =>
-            decide (Arm64.normalizePath f.1 ≠ [] ∧
-              Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath)) :=
-        filter_cons_neg
-          (fun f : String × HwBytes =>
-            decide (Arm64.normalizePath f.1 ≠ [] ∧
-              Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath))
+            decide (Arm64.normalizePath f.1 ≠ [] ∧ Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath)) :=
+        filter_cons_neg (fun f : String × HwBytes =>
+            decide (Arm64.normalizePath f.1 ≠ [] ∧ Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath))
           (p, bs) fs (decide_eq_false hvis)
       rw [hflt]
       exact ih (h.skip_invisible hvis bs)
 
 /-- Filtering `files` to entries whose canonical path is non-empty and not in `stdioPaths`
 leaves `filesOf` unchanged at every path. -/
-theorem filesOf_filter_visible (files : List (String × HwBytes)) (p : String) :
-    filesOf (files.filter (fun f =>
-      decide (Arm64.normalizePath f.1 ≠ [] ∧
-        Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath))) p =
+theorem filesOf_filter_visible (files : List (String × HwBytes)) (p : String) : filesOf (files.filter (fun f =>
+      decide (Arm64.normalizePath f.1 ≠ [] ∧ Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath))) p =
     filesOf files p := by
   unfold filesOf fsView
   split
   · rfl
   · rename_i hp
-    have hfiles :
-        (Arm64.Process.initFsState
+    have hfiles : (Arm64.Process.initFsState
           { files := files.filter (fun f =>
               decide (Arm64.normalizePath f.1 ≠ [] ∧
                 Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath)) }).files p =
@@ -159,22 +139,17 @@ theorem filesOf_filter_visible (files : List (String × HwBytes)) (p : String) :
         have hne : Arm64.normalizePath p ≠ [] := by
           intro hnil; rw [hnil] at hemp; exact hemp rfl
         rw [initFsState_entries _ _ hp, initFsState_entries _ _ hp]
-        exact (VisibleEntriesEq.filesFold_filter files (fun _ _ _ => rfl))
-          (Arm64.normalizePath p) hne hp
+        exact (VisibleEntriesEq.filesFold_filter files (fun _ _ _ => rfl)) (Arm64.normalizePath p) hne hp
     rw [hfiles]
 
 /-- Filtering `i.files` to visible entries (assuming visible entries are loader-admissible)
 preserves the first four conjuncts of `InputsFor` and establishes `FilesVisible`. -/
-theorem inputsFor_filter_visible (c : CliCall) (d : DirectorySnapshot) (i : Inputs)
-    (h1 : i.argv = c.cmd.argv)
-    (h2 : i.dirs = partyDirs ++ (match c.cmd with | .init _ dir => [dir] | _ => []))
-    (h3 : i.stdin = c.stdin)
-    (h4 : ∀ p, p ∉ stdioPaths → filesOf i.files p = (filesOf c.extra p).or (d p))
-    (hload : ∀ f ∈ i.files,
+theorem inputsFor_filter_visible (c : CliCall) (d : DirectorySnapshot) (i : Inputs) (h1 : i.argv = c.cmd.argv)
+    (h2 : i.dirs = partyDirs ++ (match c.cmd with | .init _ dir => [dir] | _ => [])) (h3 : i.stdin = c.stdin)
+    (h4 : ∀ p, p ∉ stdioPaths → filesOf i.files p = (filesOf c.extra p).or (d p)) (hload : ∀ f ∈ i.files,
       Arm64.normalizePath f.1 ≠ [] →
       Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath →
-      Arm64.hasLeadingSlash f.1 = false ∧ Arm64.hasDotDot f.1 = false ∧
-        f.2.length ≤ Arm64.MAX_LFS_FILESIZE) :
+      Arm64.hasLeadingSlash f.1 = false ∧ Arm64.hasDotDot f.1 = false ∧ f.2.length ≤ Arm64.MAX_LFS_FILESIZE) :
     InputsFor c d
       { i with files := i.files.filter (fun f =>
           decide (Arm64.normalizePath f.1 ≠ [] ∧

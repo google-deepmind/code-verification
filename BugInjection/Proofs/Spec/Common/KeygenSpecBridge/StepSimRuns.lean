@@ -427,19 +427,61 @@ private theorem run_traceLength_eq (tr : ExecTrace) :
 private theorem run_le {α : Type} (x : Traceful α) (tr : ExecTrace) : tr ≤ (x.run tr).2.val :=
   (x.run tr).2.property
 
+private theorem run_getEntry_trEv_some {i : Nat} {tr : ExecTrace} {e : DY.ProtocolEvent.ExecEntryT TREvent}
+    (h : ((DY.getEntry i : Traceful (DY.ProtocolEvent.ExecEntryT TREvent)).run tr).1 = some e) :
+    tr.getEventAt TREvent i = some e.ev ∧
+    ((DY.getEntry i : Traceful (DY.ProtocolEvent.ExecEntryT TREvent)).run tr).2.val = tr := by
+  simp only [DY.getEntry_eq_1, DY.Traceful.run_mk] at h ⊢
+  refine ⟨?_, trivial⟩
+  rw [DY.Trace.getEventAt_eq_1]
+  cases hat : (tr.at? i : Option (DY.ProtocolEvent.ExecEntryT TREvent)) with
+  | none => rw [hat] at h; cases h
+  | some e0 => rw [hat] at h; injection h with h; subst h; rfl
+
+private theorem run_getEntry_trEv_of {cfg : ProjCfg} {trN tr0 : ExecTrace}
+    (hr : TraceRel cfg trN tr0) {i : Nat} {ev : TREvent} (hev : trN.getEventAt TREvent i = some ev) :
+    ((DY.getEntry i : Traceful (DY.ProtocolEvent.ExecEntryT TREvent)).run tr0).1 =
+      some ⟨projTREvent cfg ev⟩ ∧
+    ((DY.getEntry i : Traceful (DY.ProtocolEvent.ExecEntryT TREvent)).run tr0).2.val = tr0 := by
+  have h := hr.trEv_eq i; rw [hev, Option.map_some, DY.Trace.getEventAt_eq_1] at h
+  cases h0 : (tr0.at? i : Option (DY.ProtocolEvent.ExecEntryT TREvent)) with
+  | none => rw [h0] at h; cases h
+  | some e0 =>
+    rw [h0, Option.some.injEq] at h; cases e0; dsimp only at h; subst h
+    simp [DY.getEntry_eq_1, DY.Traceful.run_mk, h0]
+
 private theorem traceRel_getLocalState_tr {cfg : ProjCfg} {trN tr0 : ExecTrace}
     (hr : TraceRel cfg trN tr0) {me : Participant} {i : Nat} {st : TRState}
     (h : trN.getLocalStateAt TRState i = some ⟨me, st⟩) :
     tr0.getLocalStateAt TRState i = some ⟨me, projTRState cfg st⟩ := by
   rw [hr.trSt_eq i, h]; rfl
 
-private theorem proj_getMessageSentAt_depth {M : Nat} {tr₁ tr₂ : ExecTrace}
-    (_hle : tr₁ ≤ tr₂) (hd : TraceDepthLe M tr₂) {m : DY.Bytes}
-    (h : tr₁.append (NetE m) ≤ tr₂) : termDepth m ≤ M := by
-  have hd1 := traceDepthLe_of_le h hd
-  exact hd1.1 tr₁.length m (by
-    rw [DY.Trace.getMessageSentAt_eq_1]
-    rw [Symbolic.Swarm.COMPOSED.CompPresPQXDH.at?_append_eq tr₁ (NetE m)])
+private theorem net_append_depth {M : Nat} {tr₁ tr₂ : ExecTrace} {m : DY.Bytes}
+    (hle : tr₁.append (NetE m) ≤ tr₂) (hd : TraceDepthLe M tr₂) : termDepth m ≤ M :=
+  (traceDepthLe_of_le hle hd).1 tr₁.length m (by
+    rw [DY.Trace.getMessageSentAt_eq_1, Symbolic.Swarm.COMPOSED.CompPresPQXDH.at?_append_eq tr₁ (NetE m)])
+
+local macro "trace_le_append" : tactic =>
+  `(tactic| repeat' (first | exact DY.Trace.le_refl _ | exact DY.Trace.append_le _ _ | apply DY.Trace.le_trans _ _ _ _ (DY.Trace.append_le _ _)))
+
+local macro "unroll_step" h:ident r:ident h1:ident h2:ident htr:ident lem:ident hx:ident : tactic =>
+  `(tactic| (
+    obtain ⟨$r, $h1, $h2, $htr⟩ := run_bind_some $h
+    obtain ⟨$hx, ht_⟩ := $lem $h1
+    rw [ht_] at $h2:ident $htr:ident))
+
+local macro "unroll_unit" h:ident h1:ident h2:ident htr:ident lem:ident hx:ident : tactic =>
+  `(tactic| (
+    obtain ⟨_, $h1, $h2, $htr⟩ := run_bind_some $h
+    obtain ⟨$hx, ht_⟩ := $lem $h1
+    rw [ht_] at $h2:ident $htr:ident))
+
+local macro "unroll_rand" h:ident r:ident h2:ident htr:ident sz:term:max tr:term:max : tactic =>
+  `(tactic| (
+    obtain ⟨$r, h1_, $h2, $htr⟩ := run_bind_some $h
+    have ⟨hv_, ht_⟩ := run_genRand_eq $sz $tr
+    rw [hv_] at h1_; injection h1_ with heq_; subst heq_
+    rw [ht_] at $h2:ident $htr:ident))
 
 /-! ## 2. Shared `decryptInMemory` / `PendingDecrypt` Simulation -/
 
@@ -472,6 +514,43 @@ private theorem proj_getMessageSentAt_depth {M : Nat} {tr₁ tr₂ : ExecTrace}
   TermSafe cfg trN tr0 p.plaintext ∧
   (∀ c ∈ p.st.recv, termDepth c.ratchetKey ≤ cfg.M) ∧
   termDepth p.c'.ratchetKey ≤ cfg.M
+
+private theorem pendingDecryptSafe_mono (cfg : ProjCfg) {trN trN' tr0 tr0' : ExecTrace}
+    (hN : trN ≤ trN') (h0 : tr0 ≤ tr0') {p : PendingDecrypt}
+    (hp : PendingDecryptSafe cfg trN tr0 p) : PendingDecryptSafe cfg trN' tr0' p :=
+  ⟨trStateSafe_mono cfg hN h0 hp.1,
+   termSafe_mono cfg hN h0 hp.2.1, termSafe_mono cfg hN h0 hp.2.2.1,
+   termSafe_mono cfg hN h0 hp.2.2.2.1, termSafe_mono cfg hN h0 hp.2.2.2.2.1,
+   termSafe_mono cfg hN h0 hp.2.2.2.2.2.1,
+   ⟨termSafe_mono cfg hN h0 hp.2.2.2.2.2.2.1.1, termSafe_mono cfg hN h0 hp.2.2.2.2.2.2.1.2⟩,
+   ⟨termSafe_mono cfg hN h0 hp.2.2.2.2.2.2.2.1.1, termSafe_mono cfg hN h0 hp.2.2.2.2.2.2.2.1.2⟩,
+   termSafe_mono cfg hN h0 hp.2.2.2.2.2.2.2.2.1, termSafe_mono cfg hN h0 hp.2.2.2.2.2.2.2.2.2.1,
+   termSafe_mono cfg hN h0 hp.2.2.2.2.2.2.2.2.2.2.1, termSafe_mono cfg hN h0 hp.2.2.2.2.2.2.2.2.2.2.2.1,
+   hp.2.2.2.2.2.2.2.2.2.2.2.2.1, hp.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+
+private theorem projTerm_id_dhPk (cfg : ProjCfg) {t : DY.Bytes} (hne : t ≠ randTerm cfg.baseA 32) :
+    projTerm cfg (DY.DiffieHellman.dhPk t) = DY.DiffieHellman.dhPk (projTerm cfg t) := by
+  rw [projTerm_dhPk]; simp [hne]
+
+private theorem projTerm_bob_sig (cfg : ProjCfg) {ts : Nat} {msg : DY.Bytes}
+    (h1 : ts ≠ cfg.baseA + 1) (h2 : ts ≠ cfg.baseA + 7) (h3 : ts ≠ 27)
+    (h4 : ¬ isFillSign cfg (randTerm ts 64)) (hmsg : projTerm cfg msg = msg) :
+    projTerm cfg (DY.Signature.sign (randTerm 5 32) (randTerm ts 64) msg) =
+      DY.Signature.sign (randTerm 5 32) (randTerm ts 64) msg := by
+  classical
+  let x : DY.Signature.Sign.SubF DY.Bytes := ⟨randTerm 5 32, randTerm ts 64, msg⟩
+  change projTerm cfg x.pack = _
+  rw [projTerm_sign]
+  have hx1 : x.pack ≠ cfg.extraSigSpkA := fun hm =>
+    randTerm_ne_of_ts_ne h1 (congrArg DY.Signature.Sign.SubF.nonce (DY.BytesView.pack_inj.mp hm))
+  have hx2 : x.pack ≠ cfg.extraSigPqA := fun hm =>
+    randTerm_ne_of_ts_ne h2 (congrArg DY.Signature.Sign.SubF.nonce (DY.BytesView.pack_inj.mp hm))
+  have hx3 : ¬ (cfg.w.withOpk = true ∧ x.pack = ProjCfg.extraSigOtB) := fun ⟨_, hm⟩ =>
+    randTerm_ne_of_ts_ne h3 (congrArg DY.Signature.Sign.SubF.nonce (DY.BytesView.pack_inj.mp hm))
+  simp only [hx1, hx2, hx3, ↓reduceIte]
+  have hx4 : ¬ isFillSign cfg x.nonce := h4
+  simp only [hx4, ↓reduceIte]
+  dsimp only [x]; rw [projTerm_randTerm, projTerm_randTerm, hmsg]
 
 private theorem sim_ensureReceiverChain {cfg : ProjCfg} {trN tr0 : ExecTrace}
     (hM : 1 ≤ cfg.M) (hr : TraceRel cfg trN tr0)
@@ -549,34 +628,20 @@ private theorem sim_ensureReceiverChain {cfg : ProjCfg} {trN tr0 : ExecTrace}
               recv := pushRecvChain st0.recv c0 }, projRecvChain cfg c0, true) ∧
           ((do let (st', c) ← dhRatchetStep (projTRState cfg st0) (projTerm cfg theirPk)
                pure (st', c, true)).run tr0).2.val = tr0.append (RndE 32) := by
-        unfold dhRatchetStep
-        rw [hrh0]; dsimp only
-        let st0P := projTRState cfg st0
-        let pair0 : TRState × RecvChain :=
-          ({ st0P with
+        unfold dhRatchetStep; rw [hrh0]; dsimp only
+        refine run_bind_pair (run_bind_pair ⟨hr10, hr20⟩ (run_pure_eq _ (tr0.append (RndE 32)))) ?_
+        have hpe := run_pure_eq
+          ({ projTRState cfg st0 with
               rk := (createChain (projTerm cfg rk1) (projTerm cfg theirPk) (randTerm trN.length 32)).1,
               dhs := randTerm trN.length 32,
               cks := (createChain (projTerm cfg rk1) (projTerm cfg theirPk) (randTerm trN.length 32)).2,
-              ns := 0, pn := if st0.ns = 0 then 0 else st0.ns - 1, rIdx := st0.rIdx + 2,
-              recv := pushRecvChain st0P.recv (projRecvChain cfg c0) },
-            projRecvChain cfg c0)
-        have hstep1 := run_bind_eq (f := fun dhs =>
-            let cc := createChain (projTerm cfg rk1) (projTerm cfg theirPk) dhs
-            pure ({ st0P with
-              rk := cc.1, dhs := dhs, cks := cc.2,
-              ns := 0, pn := if st0P.ns = 0 then 0 else st0P.ns - 1, rIdx := st0P.rIdx + 2,
-              recv := pushRecvChain st0P.recv (projRecvChain cfg c0) },
-              projRecvChain cfg c0))
-          hr10 hr20 (run_pure_eq pair0 (tr0.append (RndE 32))).1 (run_pure_eq pair0 (tr0.append (RndE 32))).2
-        have hstep2 := run_bind_eq (f := fun x : TRState × RecvChain => pure (x.1, x.2, true))
-          hstep1.1 hstep1.2
-          (run_pure_eq (pair0.1, pair0.2, true) (tr0.append (RndE 32))).1
-          (run_pure_eq (pair0.1, pair0.2, true) (tr0.append (RndE 32))).2
-        refine ⟨?_, hstep2.2⟩
-        rw [hstep2.1]; congr 1; congr 1
-        dsimp only [pair0, st0P]
-        unfold projTRState projDRState
-        simp only [projTerm_randTerm] at hcc ⊢
+              ns := 0, pn := if (projTRState cfg st0).ns = 0 then 0 else (projTRState cfg st0).ns - 1,
+              rIdx := (projTRState cfg st0).rIdx + 2,
+              recv := pushRecvChain (projTRState cfg st0).recv (projRecvChain cfg c0) },
+            projRecvChain cfg c0, true) (tr0.append (RndE 32))
+        refine ⟨hpe.1.trans ?_, hpe.2⟩
+        congr 1; congr 1
+        unfold projTRState projDRState; simp only [projTerm_randTerm] at hcc ⊢
         congr 1; congr 1
         · exact (congrArg Prod.fst hcc).symm
         · exact (congrArg Prod.snd hcc).symm
@@ -756,42 +821,19 @@ private theorem sim_decryptInMemory {cfg : ProjCfg} {trN tr0 : ExecTrace}
           some (projTerm cfg spqr', projTerm cfg key) := by
         dsimp only [projTRState, projTRSignalMsg]
         rw [← projTerm_spqrRecv, hspqr]; rfl
-      have ⟨hs0_1, hs0_2⟩ := run_sendMessage_eq (projTerm cfg key) tr01
-      have ⟨hrcv0_1, hrcv0_2⟩ := run_receiveMessage_of (hr2.net_proj pqIdx pqSalt hpq)
-      have h0_v := run_bind_eq (f := fun pt0 => pure ({
-          st := projTRState cfg st, msg := projTRSignalMsg cfg msg,
-          c := projRecvChain cfg c, c' := projRecvChain cfg c', ratcheted,
-          spqr' := projTerm cfg spqr', pqSalt := projTerm cfg pqSalt,
-          seed := projTerm cfg seed, plaintext := pt0 } : PendingDecrypt))
-        hv1 hv20
-        (run_pure_eq (projPendingDecrypt cfg { st, msg, c, c', ratcheted, spqr', pqSalt, seed, plaintext := pt }) tr02).1
-        (run_pure_eq (projPendingDecrypt cfg { st, msg, c, c', ratcheted, spqr', pqSalt, seed, plaintext := pt }) tr02).2
-      have h0_r := run_bind_eq (f := fun pqSalt0 => do
-          let pt0 ← verifyMacAndDecrypt (projTRState cfg st) (projTRSignalMsg cfg msg) pqSalt0 (projTerm cfg seed)
-          pure ({
-            st := projTRState cfg st, msg := projTRSignalMsg cfg msg,
-            c := projRecvChain cfg c, c' := projRecvChain cfg c', ratcheted,
-            spqr' := projTerm cfg spqr', pqSalt := pqSalt0,
-            seed := projTerm cfg seed, plaintext := pt0 } : PendingDecrypt))
-        hrcv0_1 hrcv0_2 h0_v.1 h0_v.2
-      have h0_tail := run_bind_eq (f := fun _ => do
-          let pqSalt0 ← DY.Network.receiveMessage pqIdx
-          let pt0 ← verifyMacAndDecrypt (projTRState cfg st) (projTRSignalMsg cfg msg) pqSalt0 (projTerm cfg seed)
-          pure ({
-            st := projTRState cfg st, msg := projTRSignalMsg cfg msg,
-            c := projRecvChain cfg c, c' := projRecvChain cfg c', ratcheted,
-            spqr' := projTerm cfg spqr', pqSalt := pqSalt0,
-            seed := projTerm cfg seed, plaintext := pt0 } : PendingDecrypt))
-        hs0_1 hs0_2 h0_r.1 h0_r.2
       have h0_full :
           ((decryptInMemory (projTRState cfg st0) (projTRSignalMsg cfg msg) pqIdx spqrMsgIdx).run tr0).1 =
             some (projPendingDecrypt cfg { st, msg, c, c', ratcheted, spqr', pqSalt, seed, plaintext := pt }) ∧
           ((decryptInMemory (projTRState cfg st0) (projTRSignalMsg cfg msg) pqIdx spqrMsgIdx).run tr0).2.val =
             tr02 := by
         unfold decryptInMemory
-        exact run_bind_eq h1_0 rfl
-          (by dsimp only [projTRSignalMsg] at hcmk0 hspqr0 ⊢; rw [hcmk0]; dsimp only; rw [hspqr0]; exact h0_tail.1)
-          (by dsimp only [projTRSignalMsg] at hcmk0 hspqr0 ⊢; rw [hcmk0]; dsimp only; rw [hspqr0]; exact h0_tail.2)
+        refine run_bind_pair ⟨h1_0, rfl⟩ ?_
+        dsimp only [projTRSignalMsg] at hcmk0 hspqr0 ⊢
+        rw [hcmk0]; dsimp only; rw [hspqr0]; dsimp only
+        refine run_bind_pair (run_sendMessage_eq (projTerm cfg key) tr01) ?_
+        refine run_bind_pair (run_receiveMessage_of (hr2.net_proj pqIdx pqSalt hpq)) ?_
+        refine run_bind_pair ⟨hv1, hv20⟩ ?_
+        exact run_pure_eq _ tr02
       have hseed_c' : TermSafe cfg trN2 tr02 seed ∧ RecvChainSafe cfg trN2 tr02 c' ∧
           c'.ratchetKey = c.ratchetKey := by
         unfold consumeMessageKey at hcmk
@@ -1024,30 +1066,20 @@ private theorem sim_pendingCommit {cfg : ProjCfg} {trN tr0 : ExecTrace}
       have hst3 := trStateSafe_mono cfg hleN03 hle003 hp.1
       refine ⟨hst3.1, hst3.2.1, hst3.2.2.1, hst3.2.2.2.1, hst3.2.2.2.2.1, hst3.2.2.2.2.2.1,
         termSafe_mono cfg hleN03 hle003 hp.2.2.2.2.2.2.2.2.1, fun c hc => ?_⟩
-      unfold setRecvChain at hc
       obtain ⟨c0, hc0, rfl⟩ := List.mem_map.mp hc
       split
       · exact ⟨termSafe_mono cfg hleN03 hle003 hp.2.2.2.2.2.2.2.1.1,
                termSafe_mono cfg hleN03 hle003 hp.2.2.2.2.2.2.2.1.2⟩
       · exact hst3.2.2.2.2.2.2.2 c0 hc0
-    have ⟨s1N, s2N⟩ := run_storeLocalState_eq me stNext trN3
-    have ⟨s10, s20⟩ := run_storeLocalState_eq me (projTRState cfg stNext) tr03
-    have hr4 := traceRel_append_trSt hr3 me hstNext_safe
-    have hN_s := run_bind_eq (f := fun _ => DY.PersistentLocalState.storeLocalState me stNext) e3N e4N s1N s2N
-    have hN_e := run_bind_eq (f := fun _ => logMessageKeyAndStore me (p.st.sessionInfo me) .receiver p.seed p.pqSalt p.msg.counter p.c.rIdx lineageIdx stNext) e1N e2N hN_s.1 hN_s.2
-    have hN := run_bind_eq (f := fun _ => do
+    have hN : ((do
+        logSkippedKeys (p.st.sessionInfo me) p.msg.ratchetKey p.c.rIdx lineageIdx p.c.chainKey
+          p.c.index (p.msg.counter.toNat - p.c.index.toNat)
         DY.ProtocolEvent.logEvent (TREvent.Received me p.st.peer p.msg.ratchetKey p.msg.counter p.plaintext)
-        logMessageKeyAndStore me (p.st.sessionInfo me) .receiver p.seed p.pqSalt p.msg.counter p.c.rIdx lineageIdx stNext) hsk1 rfl hN_e.1 hN_e.2
-    have h0_s := run_bind_eq (f := fun _ => DY.PersistentLocalState.storeLocalState me (projTRState cfg stNext)) e30 e40 s10 s20
-    have h0_e := run_bind_eq (f := fun _ => logMessageKeyAndStore me ((projTRState cfg p.st).sessionInfo me) .receiver (projTerm cfg p.seed) (projTerm cfg p.pqSalt) (projTRSignalMsg cfg p.msg).counter (projRecvChain cfg p.c).rIdx lineageIdx (projTRState cfg stNext)) e10 e20 h0_s.1 h0_s.2
-    have h0 := run_bind_eq (f := fun _ => do
-        DY.ProtocolEvent.logEvent (TREvent.Received me (projTRState cfg p.st).peer (projTRSignalMsg cfg p.msg).ratchetKey (projTRSignalMsg cfg p.msg).counter (projTerm cfg p.plaintext))
-        logMessageKeyAndStore me ((projTRState cfg p.st).sessionInfo me) .receiver (projTerm cfg p.seed) (projTerm cfg p.pqSalt) (projTRSignalMsg cfg p.msg).counter (projRecvChain cfg p.c).rIdx lineageIdx (projTRState cfg stNext)) hsk2 rfl h0_e.1 h0_e.2
-    refine ⟨trN3.length, ?_, ?_, ?_⟩
-    · exact hN.1
-    · rw [← hstNext_proj, ← hr3.len_eq]; exact h0.1
-    · rw [← hstNext_proj, hN.2]
-      have h02 : ((do
+        logMessageKeyAndStore me (p.st.sessionInfo me) .receiver p.seed p.pqSalt p.msg.counter p.c.rIdx
+          lineageIdx stNext).run trN).1 = some trN3.length ∧ _ :=
+      run_bind_pair ⟨hsk1, rfl⟩ <| run_bind_pair (run_logEvent_eq _ trN1) <|
+        run_bind_pair (run_logEvent_eq _ trN2) (run_storeLocalState_eq me stNext trN3)
+    have h0 : ((do
         logSkippedKeys ((projTRState cfg p.st).sessionInfo me) (projTRSignalMsg cfg p.msg).ratchetKey
           (projRecvChain cfg p.c).rIdx lineageIdx (projRecvChain cfg p.c).chainKey
           (projRecvChain cfg p.c).index ((projTRSignalMsg cfg p.msg).counter.toNat - (projRecvChain cfg p.c).index.toNat)
@@ -1055,39 +1087,23 @@ private theorem sim_pendingCommit {cfg : ProjCfg} {trN tr0 : ExecTrace}
           (projTRSignalMsg cfg p.msg).ratchetKey (projTRSignalMsg cfg p.msg).counter (projTerm cfg p.plaintext))
         logMessageKeyAndStore me ((projTRState cfg p.st).sessionInfo me) .receiver (projTerm cfg p.seed)
           (projTerm cfg p.pqSalt) (projTRSignalMsg cfg p.msg).counter (projRecvChain cfg p.c).rIdx
-          lineageIdx (projTRState cfg stNext)).run tr0).2.val =
-        tr03.append (TRStE me (projTRState cfg stNext)) := h0.2
-      rw [h02]; exact hr4
+          lineageIdx (projTRState cfg stNext)).run tr0).1 = some tr03.length ∧ _ :=
+      run_bind_pair ⟨hsk2, rfl⟩ <| run_bind_pair (run_logEvent_eq _ tr01) <|
+        run_bind_pair (run_logEvent_eq _ tr02) (run_storeLocalState_eq me (projTRState cfg stNext) tr03)
+    refine ⟨trN3.length, hN.1, ?_, ?_⟩
+    · rw [← hstNext_proj, ← hr3.len_eq]; exact h0.1
+    · rw [← hstNext_proj, hN.2, h0.2]; exact traceRel_append_trSt hr3 me hstNext_safe
   unfold PendingDecrypt.commit
   cases parentStateIdx with
   | some idx => exact htail idx
   | none =>
     dsimp only [projPendingDecrypt]
-    have ⟨tl1N, tl2N⟩ := run_traceLength_eq trN
-    have ⟨tl10, tl20⟩ := run_traceLength_eq tr0
-    rw [hr.len_eq] at tl10
+    have htl0 := run_traceLength_eq tr0; rw [hr.len_eq] at htl0
     obtain ⟨idx, h1, h2, h3⟩ := htail (trN.length + (p.msg.counter.toNat - p.c.index.toNat) + 2)
-    have hN := run_bind_eq (f := fun l => do
-      logSkippedKeys (p.st.sessionInfo me) p.msg.ratchetKey p.c.rIdx (l + (p.msg.counter.toNat - p.c.index.toNat) + 2)
-        p.c.chainKey p.c.index (p.msg.counter.toNat - p.c.index.toNat)
-      DY.ProtocolEvent.logEvent (TREvent.Received me p.st.peer p.msg.ratchetKey p.msg.counter p.plaintext)
-      logMessageKeyAndStore me (p.st.sessionInfo me) .receiver p.seed p.pqSalt p.msg.counter p.c.rIdx
-        (l + (p.msg.counter.toNat - p.c.index.toNat) + 2)
-        { p.st with recv := setRecvChain p.st.recv p.c', spqr := p.spqr' }) tl1N tl2N h1 rfl
-    have h0 := run_bind_eq (f := fun l => do
-      logSkippedKeys ((projTRState cfg p.st).sessionInfo me) (projTRSignalMsg cfg p.msg).ratchetKey
-        (projRecvChain cfg p.c).rIdx (l + ((projTRSignalMsg cfg p.msg).counter.toNat - (projRecvChain cfg p.c).index.toNat) + 2)
-        (projRecvChain cfg p.c).chainKey (projRecvChain cfg p.c).index
-        ((projTRSignalMsg cfg p.msg).counter.toNat - (projRecvChain cfg p.c).index.toNat)
-      DY.ProtocolEvent.logEvent (TREvent.Received me (projTRState cfg p.st).peer
-        (projTRSignalMsg cfg p.msg).ratchetKey (projTRSignalMsg cfg p.msg).counter (projTerm cfg p.plaintext))
-      logMessageKeyAndStore me ((projTRState cfg p.st).sessionInfo me) .receiver (projTerm cfg p.seed)
-        (projTerm cfg p.pqSalt) (projTRSignalMsg cfg p.msg).counter (projRecvChain cfg p.c).rIdx
-        (l + ((projTRSignalMsg cfg p.msg).counter.toNat - (projRecvChain cfg p.c).index.toNat) + 2)
-        { (projTRState cfg p.st) with
-          recv := setRecvChain (projTRState cfg p.st).recv (projRecvChain cfg p.c'),
-          spqr := projTerm cfg p.spqr' }) tl10 tl20 h2 rfl
-    exact ⟨idx, hN.1, h0.1, by rw [hN.2, h0.2]; exact h3⟩
+    refine ⟨idx, ?_, ?_, ?_⟩
+    · exact (run_bind_pair (run_traceLength_eq trN) ⟨h1, rfl⟩).1
+    · exact (run_bind_pair htl0 ⟨h2, rfl⟩).1
+    · rw [(run_bind_pair (run_traceLength_eq trN) ⟨h1, rfl⟩).2, (run_bind_pair htl0 ⟨h2, rfl⟩).2]; exact h3
 
 /-! ## 3. All 9 Reachable Step Simulations + `messageEncryptAbort_ok_false` -/
 
@@ -1171,30 +1187,15 @@ theorem sim_aliceStart {cfg : ProjCfg} {trN tr0 : ExecTrace}
   unfold aliceStart at hrun
   obtain ⟨o, hhs1, hhs2, hhs_tr⟩ := run_bind_some hrun
   unfold aliceHandshake at hhs1
-  obtain ⟨ikA, hk1, hk2, hk_tr⟩ := run_bind_some hhs1
-  obtain ⟨hStA, hStA_tr⟩ := run_getKey_some hk1
-  rw [hStA_tr] at hk2 hk_tr
+  unroll_step hhs1 ikA hk1 hk2 hk_tr run_getKey_some hStA
   obtain ⟨⟨ikB, vkB⟩, hl1, hl2, hl_tr⟩ := run_bind_some hk2
-  obtain ⟨⟨hon, hIdB⟩, hIdB_tr⟩ := run_lookupIdentity_some hl1
-  rw [hIdB_tr] at hl2 hl_tr
-  obtain ⟨spk, hr1, hr2, hr_tr1⟩ := run_bind_some hl2
-  obtain ⟨hspk_net, hspk_tr⟩ := run_receiveMessage_some hr1
-  rw [hspk_tr] at hr2 hr_tr1
-  obtain ⟨spkSig, hr3, hr4, hr_tr2⟩ := run_bind_some hr2
-  obtain ⟨hspkSig_net, hspkSig_tr⟩ := run_receiveMessage_some hr3
-  rw [hspkSig_tr] at hr4 hr_tr2
-  obtain ⟨pqpk, hr5, hr6, hr_tr3⟩ := run_bind_some hr4
-  obtain ⟨hpqpk_net, hpqpk_tr⟩ := run_receiveMessage_some hr5
-  rw [hpqpk_tr] at hr6 hr_tr3
-  obtain ⟨pqpkSig, hr7, hr8, hr_tr4⟩ := run_bind_some hr6
-  obtain ⟨hpqpkSig_net, hpqpkSig_tr⟩ := run_receiveMessage_some hr7
-  rw [hpqpkSig_tr] at hr8 hr_tr4
-  obtain ⟨_, hv1, hv2, hv_tr1⟩ := run_bind_some hr8
-  obtain ⟨hverSpk, hverSpk_tr⟩ := run_guard_some hv1
-  rw [hverSpk_tr] at hv2 hv_tr1
-  obtain ⟨_, hv3, hv4, hv_tr2⟩ := run_bind_some hv2
-  obtain ⟨hverPq, hverPq_tr⟩ := run_guard_some hv3
-  rw [hverPq_tr] at hv4 hv_tr2
+  obtain ⟨⟨hon, hIdB⟩, hIdB_tr⟩ := run_lookupIdentity_some hl1; rw [hIdB_tr] at hl2 hl_tr
+  unroll_step hl2 spk hr1 hr2 hr_tr1 run_receiveMessage_some hspk_net
+  unroll_step hr2 spkSig hr3 hr4 hr_tr2 run_receiveMessage_some hspkSig_net
+  unroll_step hr4 pqpk hr5 hr6 hr_tr3 run_receiveMessage_some hpqpk_net
+  unroll_step hr6 pqpkSig hr7 hr8 hr_tr4 run_receiveMessage_some hpqpkSig_net
+  unroll_unit hr8 hv1 hv2 hv_tr1 run_guard_some hverSpk
+  unroll_unit hv2 hv3 hv4 hv_tr2 run_guard_some hverPq
   obtain ⟨opk, hopk_spec, hop2, hop_tr⟩ :
       ∃ opk : Option DY.Bytes,
         ((∀ i, h.opk = some i → ∃ o', opk = some o' ∧ trN.getMessageSentAt i = some o') ∧
@@ -1248,20 +1249,10 @@ theorem sim_aliceStart {cfg : ProjCfg} {trN tr0 : ExecTrace}
          fun o'' ho => by injection ho with ho; subst ho; exact traceRel_getMessageSentAt_inv hr ho_net⟩,
         ho2, ?_⟩
       exact hbase.trans (ho_tr.trans (by rw [DY.Traceful.run_bind, DY.Traceful.run_pure]))
-  obtain ⟨ek, hek1, hek2, hek_tr⟩ := run_bind_some hop2
-  have ⟨hek_v, hek_t⟩ := run_genRand_eq 32 trN
-  rw [hek_v] at hek1; injection hek1 with hek_eq; subst hek_eq
-  rw [hek_t] at hek2 hek_tr
-  obtain ⟨_, hlo1, hlo2, hlo_tr1⟩ := run_bind_some hek2
-  obtain ⟨hloSpk, hloSpk_tr⟩ := run_guard_some hlo1
-  rw [hloSpk_tr] at hlo2 hlo_tr1
-  obtain ⟨_, hlo3, hlo4, hlo_tr2⟩ := run_bind_some hlo2
-  obtain ⟨hloOpk, hloOpk_tr⟩ := run_guard_some hlo3
-  rw [hloOpk_tr] at hlo4 hlo_tr2
-  obtain ⟨entropy, hent1, hent2, hent_tr⟩ := run_bind_some hlo4
-  have ⟨hent_v, hent_t⟩ := run_genRand_eq 32 (trN.append (RndE 32))
-  rw [hent_v] at hent1; injection hent1 with hent_eq; subst hent_eq
-  rw [hent_t] at hent2 hent_tr
+  unroll_rand hop2 ek hek2 hek_tr 32 trN
+  unroll_unit hek2 hlo1 hlo2 hlo_tr1 run_guard_some hloSpk
+  unroll_unit hlo2 hlo3 hlo4 hlo_tr2 run_guard_some hloOpk
+  unroll_rand hlo4 entropy hent2 hent_tr 32 (trN.append (RndE 32))
   simp only [DY.Traceful.run_pure, Option.some.injEq] at hent2 hent_tr
   subst hent2
   have htrN_hs : ((aliceHandshake a b idStateIdx regIdxB h).run trN).2.val =
@@ -1269,10 +1260,7 @@ theorem sim_aliceStart {cfg : ProjCfg} {trN tr0 : ExecTrace}
     rw [hop_tr, hek_tr, hlo_tr1, hlo_tr2, hent_tr]
   rw [htrN_hs] at hhs2 hhs_tr
   set trN2 := (trN.append (RndE 32)).append (RndE 32)
-  obtain ⟨dhsA, hdhs1, hdhs2, hdhs_tr⟩ := run_bind_some hhs2
-  have ⟨hdhs_v, hdhs_t⟩ := run_genRand_eq 32 trN2
-  rw [hdhs_v] at hdhs1; injection hdhs1 with hdhs_eq; subst hdhs_eq
-  rw [hdhs_t] at hdhs2 hdhs_tr
+  unroll_rand hhs2 dhsA hdhs2 hdhs_tr 32 trN2
   -- Pin down idStateIdx, regIdxB, spk, spkSig, pqpk, pqpkSig
   have hidA_lt : idStateIdx < baseLen cfg.w.withOpk ∧
       (ikA = randTerm 0 32 ∨ ikA = randTerm 5 32) := by
@@ -1319,40 +1307,20 @@ theorem sim_aliceStart {cfg : ProjCfg} {trN tr0 : ExecTrace}
   set trN9 := trN8.append (TRStE a stA)
   have htrN_end : ((aliceStart a b idStateIdx regIdxB h).run trN).2.val = trN9 := by
     unfold aliceStart; rw [hhs_tr, hdhs_tr]
-    have ⟨s1, s2⟩ := run_sendMessage_eq o_val.ek trN3
-    have ⟨s3, s4⟩ := run_sendMessage_eq o_val.ct trN4
-    have ⟨tl1, tl2⟩ := run_traceLength_eq trN5
-    have ⟨e1, e2⟩ := run_logEvent_eq (PQXDHEvent.AliceDone a b o_val.ikA o_val.ikB o_val.spk o_val.pqpk o_val.opk
-      o_val.ek o_val.ct o_val.keys) trN5
-    have ⟨e3, e4⟩ := run_logEvent_eq (TREvent.InitSession a b (DY.DiffieHellman.dhPk (randTerm trN2.length 32)) o_val.spk) trN6
-    have ⟨e5, e6⟩ := run_logEvent_eq (ComposedEvent.HandshakeSession (stA.sessionInfo a) trN5.length) trN7
-    have ⟨st1, st2⟩ := run_storeLocalState_eq a stA trN8
-    have hr_st := run_bind_eq (f := fun _ => DY.PersistentLocalState.storeLocalState a stA) e5 e6 st1 st2
-    have hr_e3 := run_bind_eq (f := fun _ => do
-        DY.ProtocolEvent.logEvent (ComposedEvent.HandshakeSession (stA.sessionInfo a) trN5.length)
-        DY.PersistentLocalState.storeLocalState a stA) e3 e4 hr_st.1 hr_st.2
-    have hr_e1 := run_bind_eq (f := fun _ => do
-        DY.ProtocolEvent.logEvent (TREvent.InitSession a b (DY.DiffieHellman.dhPk (randTerm trN2.length 32)) o_val.spk)
-        DY.ProtocolEvent.logEvent (ComposedEvent.HandshakeSession (stA.sessionInfo a) trN5.length)
-        DY.PersistentLocalState.storeLocalState a stA) e1 e2 hr_e3.1 hr_e3.2
-    have hr_tl := run_bind_eq (f := fun doneIdx => do
-        DY.ProtocolEvent.logEvent (PQXDHEvent.AliceDone a b o_val.ikA o_val.ikB o_val.spk o_val.pqpk o_val.opk o_val.ek o_val.ct o_val.keys)
-        DY.ProtocolEvent.logEvent (TREvent.InitSession a b (DY.DiffieHellman.dhPk (randTerm trN2.length 32)) o_val.spk)
-        DY.ProtocolEvent.logEvent (ComposedEvent.HandshakeSession (stA.sessionInfo a) doneIdx)
-        DY.PersistentLocalState.storeLocalState a stA) tl1 tl2 hr_e1.1 hr_e1.2
-    have hr_s3 := run_bind_eq (f := fun _ => do
-        let doneIdx ← DY.Libsignal.TripleRatchet.traceLength
-        DY.ProtocolEvent.logEvent (PQXDHEvent.AliceDone a b o_val.ikA o_val.ikB o_val.spk o_val.pqpk o_val.opk o_val.ek o_val.ct o_val.keys)
-        DY.ProtocolEvent.logEvent (TREvent.InitSession a b (DY.DiffieHellman.dhPk (randTerm trN2.length 32)) o_val.spk)
-        DY.ProtocolEvent.logEvent (ComposedEvent.HandshakeSession (stA.sessionInfo a) doneIdx)
-        DY.PersistentLocalState.storeLocalState a stA) s3 s4 hr_tl.1 hr_tl.2
-    have hrest := run_bind_eq (f := fun _ => do
+    have hrest : ((do
+        let _ ← DY.Network.sendMessage o_val.ek
         let _ ← DY.Network.sendMessage o_val.ct
         let doneIdx ← DY.Libsignal.TripleRatchet.traceLength
         DY.ProtocolEvent.logEvent (PQXDHEvent.AliceDone a b o_val.ikA o_val.ikB o_val.spk o_val.pqpk o_val.opk o_val.ek o_val.ct o_val.keys)
         DY.ProtocolEvent.logEvent (TREvent.InitSession a b (DY.DiffieHellman.dhPk (randTerm trN2.length 32)) o_val.spk)
         DY.ProtocolEvent.logEvent (ComposedEvent.HandshakeSession (stA.sessionInfo a) doneIdx)
-        DY.PersistentLocalState.storeLocalState a stA) s1 s2 hr_s3.1 hr_s3.2
+        DY.PersistentLocalState.storeLocalState a stA).run trN3).1 = some trN8.length ∧ _ :=
+      run_bind_pair (run_sendMessage_eq o_val.ek trN3) <|
+      run_bind_pair (run_sendMessage_eq o_val.ct trN4) <|
+      run_bind_pair (run_traceLength_eq trN5) <|
+      run_bind_pair (run_logEvent_eq _ trN5) <|
+      run_bind_pair (run_logEvent_eq _ trN6) <|
+      run_bind_pair (run_logEvent_eq _ trN7) (run_storeLocalState_eq a stA trN8)
     exact hrest.2
   -- Build tr0 run and TraceRel step by step
   have hr1 := traceRel_append_rnd hr 32
@@ -1537,59 +1505,15 @@ theorem sim_aliceStart {cfg : ProjCfg} {trN tr0 : ExecTrace}
     have hp_pqpk : projTerm cfg pqpk = pqpk := by
       rw [hpqpk_eq.2]; exact (projTerm_kemPk_eq_bob_iff cfg _).mpr rfl
     have hp_spkSig : projTerm cfg spkSig = spkSig := by
-      classical
       rw [hspk_eq.1]
-      have h1 : ProjCfg.bobSpkSigTerm ≠ cfg.extraSigSpkA := fun hm =>
-        randTerm_ne_of_ts_ne (by omega : 11 ≠ cfg.baseA + 1)
-          (congrArg DY.Signature.Sign.SubF.nonce (DY.BytesView.pack_inj.mp hm))
-      have h2 : ProjCfg.bobSpkSigTerm ≠ cfg.extraSigPqA := fun hm =>
-        randTerm_ne_of_ts_ne (by omega : 11 ≠ cfg.baseA + 7)
-          (congrArg DY.Signature.Sign.SubF.nonce (DY.BytesView.pack_inj.mp hm))
-      have h3 : ¬ (cfg.w.withOpk = true ∧ ProjCfg.bobSpkSigTerm = ProjCfg.extraSigOtB) := fun ⟨_, hm⟩ =>
-        randTerm_ne_of_ts_ne (by omega : 11 ≠ 27)
-          (congrArg DY.Signature.Sign.SubF.nonce (DY.BytesView.pack_inj.mp hm))
-      have h4 : ¬ isFillSign cfg (randTerm 11 64) := fun hm => hm.1 rfl
-      let xSign : DY.Signature.Sign.SubF DY.Bytes :=
-        ⟨randTerm 5 32, randTerm 11 64, encodeEC (DY.DiffieHellman.dhPk (randTerm 10 32))⟩
-      change projTerm cfg xSign.pack = _
-      rw [projTerm_sign]
-      have hx1 : xSign.pack ≠ cfg.extraSigSpkA := h1
-      have hx2 : xSign.pack ≠ cfg.extraSigPqA := h2
-      have hx3 : ¬ (cfg.w.withOpk = true ∧ xSign.pack = ProjCfg.extraSigOtB) := h3
-      simp only [hx1, hx2, hx3, ↓reduceIte]
-      have hx4 : ¬ isFillSign cfg xSign.nonce := h4
-      simp only [hx4, ↓reduceIte]
-      dsimp only [xSign]
-      unfold ProjCfg.bobSpkSigTerm encodeEC DY.Libsignal.TripleRatchet.litByte
-      rw [projTerm_randTerm, projTerm_randTerm, projTerm_concat, projTerm_literalToBytes, projTerm_dhPk]
-      simp [randTerm_ne_of_ts_ne (by omega : 10 ≠ cfg.baseA), projTerm_randTerm]
+      exact projTerm_bob_sig cfg (by omega) (by omega) (by decide) (fun hm => hm.1 rfl) (by
+        unfold encodeEC DY.Libsignal.TripleRatchet.litByte
+        rw [projTerm_concat, projTerm_literalToBytes, ← hspk_eq.2, hp_spk])
     have hp_pqSig : projTerm cfg pqpkSig = pqpkSig := by
-      classical
       rw [hpqpk_eq.1]
-      have h1 : ProjCfg.bobLrPqSigTerm ≠ cfg.extraSigSpkA := fun hm =>
-        randTerm_ne_of_ts_ne (by omega : 17 ≠ cfg.baseA + 1)
-          (congrArg DY.Signature.Sign.SubF.nonce (DY.BytesView.pack_inj.mp hm))
-      have h2 : ProjCfg.bobLrPqSigTerm ≠ cfg.extraSigPqA := fun hm =>
-        randTerm_ne_of_ts_ne (by omega : 17 ≠ cfg.baseA + 7)
-          (congrArg DY.Signature.Sign.SubF.nonce (DY.BytesView.pack_inj.mp hm))
-      have h3 : ¬ (cfg.w.withOpk = true ∧ ProjCfg.bobLrPqSigTerm = ProjCfg.extraSigOtB) := fun ⟨_, hm⟩ =>
-        randTerm_ne_of_ts_ne (by omega : 17 ≠ 27)
-          (congrArg DY.Signature.Sign.SubF.nonce (DY.BytesView.pack_inj.mp hm))
-      have h4 : ¬ isFillSign cfg (randTerm 17 64) := fun hm => hm.2.1 rfl
-      let xSign : DY.Signature.Sign.SubF DY.Bytes :=
-        ⟨randTerm 5 32, randTerm 17 64, encodeKEM (DY.PQKem.kemPk (randTerm 16 64))⟩
-      change projTerm cfg xSign.pack = _
-      rw [projTerm_sign]
-      have hx1 : xSign.pack ≠ cfg.extraSigSpkA := h1
-      have hx2 : xSign.pack ≠ cfg.extraSigPqA := h2
-      have hx3 : ¬ (cfg.w.withOpk = true ∧ xSign.pack = ProjCfg.extraSigOtB) := h3
-      simp only [hx1, hx2, hx3, ↓reduceIte]
-      have hx4 : ¬ isFillSign cfg xSign.nonce := h4
-      simp only [hx4, ↓reduceIte]
-      dsimp only [xSign]
-      unfold ProjCfg.bobLrPqSigTerm encodeKEM DY.Libsignal.TripleRatchet.litByte
-      rw [projTerm_randTerm, projTerm_randTerm, projTerm_concat, projTerm_literalToBytes,
-          (projTerm_kemPk_eq_bob_iff cfg _).mpr rfl]
+      exact projTerm_bob_sig cfg (by omega) (by omega) (by decide) (fun hm => hm.2.1 rfl) (by
+        unfold encodeKEM DY.Libsignal.TripleRatchet.litByte
+        rw [projTerm_concat, projTerm_literalToBytes, (projTerm_kemPk_eq_bob_iff cfg _).mpr rfl])
     have hrcv1 := run_receiveMessage_of (hp_spk ▸ hr.net_proj h.spk spk hspk_net)
     have hrcv2 := run_receiveMessage_of (hp_spkSig ▸ hr.net_proj h.spkSig spkSig hspkSig_net)
     have hrcv3 := run_receiveMessage_of (hp_pqpk ▸ hr.net_proj h.pqpk pqpk hpqpk_net)
@@ -2041,25 +1965,9 @@ theorem sim_bobStart {cfg : ProjCfg} {trN tr0 : ExecTrace}
     have hr_bd := traceRel_append_pqEv hopu_sim.2.2 (ev := evBD) hbd_safe
       (fun _ _ _ _ h => by dsimp only [evBD] at h; cases h)
       (fun _ _ _ _ _ _ _ _ _ _ h => by dsimp only [evBD] at h; injection h with _ _ _ _ _ hpq; rw [← hpq, hpqsk_eq.2])
-    have hpend_bd : PendingDecryptSafe cfg (trN_o.append (EvE evBD)) (tr0_o.append (EvE (projPQXDHEvent cfg evBD))) pending := by
-      have hleN := DY.Trace.le_trans _ _ _ hleNd_o (DY.Trace.append_le trN_o (EvE evBD))
-      have hle0 := DY.Trace.le_trans _ _ _ hle0d_o (DY.Trace.append_le tr0_o (EvE (projPQXDHEvent cfg evBD)))
-      exact ⟨trStateSafe_mono cfg hleN hle0 hpend_safe.1,
-        termSafe_mono cfg hleN hle0 hpend_safe.2.1,
-        termSafe_mono cfg hleN hle0 hpend_safe.2.2.1,
-        termSafe_mono cfg hleN hle0 hpend_safe.2.2.2.1,
-        termSafe_mono cfg hleN hle0 hpend_safe.2.2.2.2.1,
-        termSafe_mono cfg hleN hle0 hpend_safe.2.2.2.2.2.1,
-        ⟨termSafe_mono cfg hleN hle0 hpend_safe.2.2.2.2.2.2.1.1,
-         termSafe_mono cfg hleN hle0 hpend_safe.2.2.2.2.2.2.1.2⟩,
-        ⟨termSafe_mono cfg hleN hle0 hpend_safe.2.2.2.2.2.2.2.1.1,
-         termSafe_mono cfg hleN hle0 hpend_safe.2.2.2.2.2.2.2.1.2⟩,
-        termSafe_mono cfg hleN hle0 hpend_safe.2.2.2.2.2.2.2.2.1,
-        termSafe_mono cfg hleN hle0 hpend_safe.2.2.2.2.2.2.2.2.2.1,
-        termSafe_mono cfg hleN hle0 hpend_safe.2.2.2.2.2.2.2.2.2.2.1,
-        termSafe_mono cfg hleN hle0 hpend_safe.2.2.2.2.2.2.2.2.2.2.2.1,
-        hpend_safe.2.2.2.2.2.2.2.2.2.2.2.2.1,
-        hpend_safe.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+    have hpend_bd : PendingDecryptSafe cfg (trN_o.append (EvE evBD)) (tr0_o.append (EvE (projPQXDHEvent cfg evBD))) pending :=
+      pendingDecryptSafe_mono cfg (DY.Trace.le_trans _ _ _ hleNd_o (DY.Trace.append_le _ _))
+        (DY.Trace.le_trans _ _ _ hle0d_o (DY.Trace.append_le _ _)) hpend_safe
     have ⟨hrat1, hrat2, hr_rat⟩ := sim_pendingLogRatchet hr_bd b hpend_bd
     set trN_bd := trN_o.append (EvE evBD)
     set tr0_bd := tr0_o.append (EvE (projPQXDHEvent cfg evBD))
@@ -2071,25 +1979,9 @@ theorem sim_bobStart {cfg : ProjCfg} {trN tr0 : ExecTrace}
     have hpend_hs : PendingDecryptSafe cfg
         (((pending.logRatchet b).run trN_bd).2.val.append (CEvE evHS))
         ((((projPendingDecrypt cfg pending).logRatchet b).run tr0_bd).2.val.append
-          (CEvE (projComposedEvent cfg evHS))) pending := by
-      have hleN := DY.Trace.le_trans _ _ _ hle_ratN (DY.Trace.append_le _ (CEvE evHS))
-      have hle0 := DY.Trace.le_trans _ _ _ hle_rat0 (DY.Trace.append_le _ (CEvE (projComposedEvent cfg evHS)))
-      exact ⟨trStateSafe_mono cfg hleN hle0 hpend_bd.1,
-        termSafe_mono cfg hleN hle0 hpend_bd.2.1,
-        termSafe_mono cfg hleN hle0 hpend_bd.2.2.1,
-        termSafe_mono cfg hleN hle0 hpend_bd.2.2.2.1,
-        termSafe_mono cfg hleN hle0 hpend_bd.2.2.2.2.1,
-        termSafe_mono cfg hleN hle0 hpend_bd.2.2.2.2.2.1,
-        ⟨termSafe_mono cfg hleN hle0 hpend_bd.2.2.2.2.2.2.1.1,
-         termSafe_mono cfg hleN hle0 hpend_bd.2.2.2.2.2.2.1.2⟩,
-        ⟨termSafe_mono cfg hleN hle0 hpend_bd.2.2.2.2.2.2.2.1.1,
-         termSafe_mono cfg hleN hle0 hpend_bd.2.2.2.2.2.2.2.1.2⟩,
-        termSafe_mono cfg hleN hle0 hpend_bd.2.2.2.2.2.2.2.2.1,
-        termSafe_mono cfg hleN hle0 hpend_bd.2.2.2.2.2.2.2.2.2.1,
-        termSafe_mono cfg hleN hle0 hpend_bd.2.2.2.2.2.2.2.2.2.2.1,
-        termSafe_mono cfg hleN hle0 hpend_bd.2.2.2.2.2.2.2.2.2.2.2.1,
-        hpend_bd.2.2.2.2.2.2.2.2.2.2.2.2.1,
-        hpend_bd.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+          (CEvE (projComposedEvent cfg evHS))) pending :=
+      pendingDecryptSafe_mono cfg (DY.Trace.le_trans _ _ _ hle_ratN (DY.Trace.append_le _ _))
+        (DY.Trace.le_trans _ _ _ hle_rat0 (DY.Trace.append_le _ _)) hpend_bd
     obtain ⟨cIdx, hc1, hc2, hr_fin⟩ := sim_pendingCommit hM1 hr_hs b none hpend_hs
     -- Assemble bobHandshake on tr0
     have hhs0 :
@@ -2397,17 +2289,10 @@ theorem sim_messageEncrypt {cfg : ProjCfg} {trN tr0 : ExecTrace}
       ((messageEncrypt me stateIdx coinsLen pqIdx).run tr0).2.val :=
     stepIn_next_eq DY.Libsignal.TripleRatchet.messageEncrypt.reachability (me, stateIdx, coinsLen, pqIdx) tr0
   unfold messageEncrypt at hrun
-  obtain ⟨st, h1, h2, htr1⟩ := run_bind_some hrun
-  obtain ⟨hst_at, hst_t⟩ := run_getLocalState_some h1; rw [hst_t] at h2 htr1
-  obtain ⟨_, h3, h4, htr2⟩ := run_bind_some h2
-  obtain ⟨hns, hns_t⟩ := run_guard_some h3; rw [hns_t] at h4 htr2
-  obtain ⟨m, h5, h6, htr3⟩ := run_bind_some h4
-  have ⟨hm1, hm2⟩ := run_genRand_eq 32 trN; rw [hm1] at h5; injection h5 with hm_eq; subst hm_eq
-  rw [hm2] at h6 htr3
-  obtain ⟨coins, h7, h8, htr4⟩ := run_bind_some h6
-  have ⟨hc1, hc2⟩ := run_genRand_eq coinsLen (trN.append (RndE 32))
-  rw [hc1] at h7; injection h7 with hc_eq; subst hc_eq
-  rw [hc2] at h8 htr4
+  unroll_step hrun st h1 h2 htr1 run_getLocalState_some hst_at
+  unroll_unit h2 h3 h4 htr2 run_guard_some hns
+  unroll_rand h4 m h6 htr3 32 trN
+  unroll_rand h6 coins h8 htr4 coinsLen (trN.append (RndE 32))
   set trN2 := (trN.append (RndE 32)).append (RndE coinsLen)
   set spqrOut := DY.Spqr.spqrSend st.spqr (randTerm (trN.append (RndE 32)).length coinsLen)
   have hspqr_eta : spqrOut = (spqrOut.1, spqrOut.2.1, spqrOut.2.2) := rfl
@@ -2418,8 +2303,7 @@ theorem sim_messageEncrypt {cfg : ProjCfg} {trN tr0 : ExecTrace}
   rw [hkdf_eta] at h10 htr5; dsimp only at h10 htr5
   rw [hsnd2] at h10 htr5
   set trN3 := trN2.append (NetE spqrOut.2.1)
-  obtain ⟨pqSalt, h11, h12, htr6⟩ := run_bind_some h10
-  obtain ⟨hpq_net, hpq_t⟩ := run_receiveMessage_some h11; rw [hpq_t] at h12 htr6
+  unroll_step h10 pqSalt h11 h12 htr6 run_receiveMessage_some hpq_net
   set ck' := (kdfCk st.cks).1
   set seed := (kdfCk st.cks).2
   set keys := trMsgKeys pqSalt seed
@@ -2433,15 +2317,14 @@ theorem sim_messageEncrypt {cfg : ProjCfg} {trN tr0 : ExecTrace}
   set trN7 := trN6.append (NetE (DY.Concat.concat wire mac))
   have htrN_end : ((messageEncrypt me stateIdx coinsLen pqIdx).run trN).2.val = trN7 := by
     unfold messageEncrypt; rw [htr1, htr2, htr3, htr4, htr5, htr6]
-    have ⟨e1, e2⟩ := run_logEvent_eq (TREvent.Sent me st.peer (DY.DiffieHellman.dhPk st.dhs) st.ns (randTerm trN.length 32)) trN3
-    have ⟨e3, e4⟩ := run_logEvent_eq (TREvent.MessageKey (st.sessionInfo me) .sender seed pqSalt st.ns st.rIdx stateIdx) trN4
-    have ⟨s1, s2⟩ := run_storeLocalState_eq me st' trN5
-    have ⟨n1, n2⟩ := run_sendMessage_eq (DY.Concat.concat wire mac) trN6
-    have h_st := run_bind_eq (f := fun _ => DY.PersistentLocalState.storeLocalState me st') e3 e4 s1 s2
-    have h_msg := run_bind_eq (f := fun _ => DY.Network.sendMessage (DY.Concat.concat wire mac)) h_st.1 h_st.2 n1 n2
-    exact (run_bind_eq (f := fun _ => do
+    have hrest : ((do
+      DY.ProtocolEvent.logEvent (TREvent.Sent me st.peer (DY.DiffieHellman.dhPk st.dhs) st.ns (randTerm trN.length 32))
       let _ ← logMessageKeyAndStore me (st.sessionInfo me) .sender seed pqSalt st.ns st.rIdx stateIdx st'
-      DY.Network.sendMessage (DY.Concat.concat wire mac)) e1 e2 h_msg.1 h_msg.2).2
+      DY.Network.sendMessage (DY.Concat.concat wire mac)).run trN3).1 = some trN6.length ∧ _ :=
+      run_bind_pair (run_logEvent_eq _ trN3) <|
+      run_bind_pair (run_bind_pair (run_logEvent_eq _ trN4) (run_storeLocalState_eq me st' trN5))
+        (run_sendMessage_eq (DY.Concat.concat wire mac) trN6)
+    exact hrest.2
   -- Build TraceRel along the 7 appends
   have hr1 := traceRel_append_rnd hr 32
   have hr2 := traceRel_append_rnd hr1 coinsLen
@@ -2699,22 +2582,7 @@ theorem sim_messageDecrypt {cfg : ProjCfg} {trN tr0 : ExecTrace}
   have hle_rat0 := run_le ((projPendingDecrypt cfg pending).logRatchet me)
     ((decryptInMemory (projTRState cfg st) (projTRSignalMsg cfg msg) pqIdx spqrMsgIdx).run tr0).2.val
   have hpend_rat : PendingDecryptSafe cfg _ _ pending :=
-    ⟨trStateSafe_mono cfg hle_ratN hle_rat0 hpend_safe.1,
-     termSafe_mono cfg hle_ratN hle_rat0 hpend_safe.2.1,
-     termSafe_mono cfg hle_ratN hle_rat0 hpend_safe.2.2.1,
-     termSafe_mono cfg hle_ratN hle_rat0 hpend_safe.2.2.2.1,
-     termSafe_mono cfg hle_ratN hle_rat0 hpend_safe.2.2.2.2.1,
-     termSafe_mono cfg hle_ratN hle_rat0 hpend_safe.2.2.2.2.2.1,
-     ⟨termSafe_mono cfg hle_ratN hle_rat0 hpend_safe.2.2.2.2.2.2.1.1,
-      termSafe_mono cfg hle_ratN hle_rat0 hpend_safe.2.2.2.2.2.2.1.2⟩,
-     ⟨termSafe_mono cfg hle_ratN hle_rat0 hpend_safe.2.2.2.2.2.2.2.1.1,
-      termSafe_mono cfg hle_ratN hle_rat0 hpend_safe.2.2.2.2.2.2.2.1.2⟩,
-     termSafe_mono cfg hle_ratN hle_rat0 hpend_safe.2.2.2.2.2.2.2.2.1,
-     termSafe_mono cfg hle_ratN hle_rat0 hpend_safe.2.2.2.2.2.2.2.2.2.1,
-     termSafe_mono cfg hle_ratN hle_rat0 hpend_safe.2.2.2.2.2.2.2.2.2.2.1,
-     termSafe_mono cfg hle_ratN hle_rat0 hpend_safe.2.2.2.2.2.2.2.2.2.2.2.1,
-     hpend_safe.2.2.2.2.2.2.2.2.2.2.2.2.1,
-     hpend_safe.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
+    pendingDecryptSafe_mono cfg hle_ratN hle_rat0 hpend_safe
   obtain ⟨cIdx, hc1, hc2, hr_fin⟩ := sim_pendingCommit hM hr_rat me (some stateIdx) hpend_rat
   have hN_end : ((messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run trN).2.val =
       ((pending.commit me (some stateIdx)).run
@@ -2724,21 +2592,14 @@ theorem sim_messageDecrypt {cfg : ProjCfg} {trN tr0 : ExecTrace}
   have hg0 := run_getLocalState_of (traceRel_getLocalState_tr hr hst_at)
   have hrm0 := run_receiveSignalMsg_of (hr.net_proj msgIdx rawMsg hraw_net)
     (projTerm_parseTrSignalMsg_of_trunc8_kdf cfg hp_msg hmac_trunc) hver_msg
-  have h0_rat := run_bind_eq (f := fun _ => (projPendingDecrypt cfg pending).commit me (some stateIdx))
-    hrat2 rfl hc2 rfl
-  have h0_dec := run_bind_eq (f := fun pend => do pend.logRatchet me; pend.commit me (some stateIdx))
-    hdec0_1 rfl h0_rat.1 h0_rat.2
-  have h0_rm := run_bind_eq (f := fun m => do
-      let pend ← decryptInMemory (projTRState cfg st) m pqIdx spqrMsgIdx
-      pend.logRatchet me
-      pend.commit me (some stateIdx))
-    hrm0.1 hrm0.2 h0_dec.1 h0_dec.2
-  have h0_full := run_bind_eq (f := fun st0 => do
-      let m ← receiveSignalMsg msgIdx
-      let pend ← decryptInMemory st0 m pqIdx spqrMsgIdx
-      pend.logRatchet me
-      pend.commit me (some stateIdx))
-    hg0.1 hg0.2 h0_rm.1 h0_rm.2
+  have h0_full : ((messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr0).1 = some cIdx ∧
+      ((messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr0).2.val =
+        (((projPendingDecrypt cfg pending).commit me (some stateIdx)).run
+          (((projPendingDecrypt cfg pending).logRatchet me).run
+            ((decryptInMemory (projTRState cfg st) (projTRSignalMsg cfg msg) pqIdx spqrMsgIdx).run tr0).2.val).2.val).2.val := by
+    unfold messageDecrypt
+    exact run_bind_pair hg0 <| run_bind_pair hrm0 <| run_bind_pair ⟨hdec0_1, rfl⟩ <|
+      run_bind_pair ⟨hrat2, rfl⟩ ⟨hc2, rfl⟩
   refine ⟨?_, trivial, ?_, ?_, by simp [hraw_net],
     ⟨rawMsg, msg, hraw_net, hp_msg, projTerm_parseTrSignalMsg_of_trunc8_kdf cfg hp_msg hmac_trunc, hmac_trunc⟩⟩
   · dsimp only [Step.PreCond, Step.toInput, projStep] at hpre ⊢
@@ -2747,10 +2608,8 @@ theorem sim_messageDecrypt {cfg : ProjCfg} {trN tr0 : ExecTrace}
     rw [traceRel_isCurrentSnapshot hr stateIdx]; exact hpre
   · dsimp only [Step.ok, Step.toInput, projStep]
     rw [stepIn_ok_eq DY.Libsignal.TripleRatchet.messageDecrypt.reachability (me, stateIdx, msgIdx, pqIdx, spqrMsgIdx)]
-    dsimp only [DY.Libsignal.TripleRatchet.messageDecrypt.reachability, messageDecrypt]
-    rw [h0_full.1]; rfl
-  · rw [hnextN_eq, hnext0_eq, hN_end]
-    dsimp only [messageDecrypt]; rw [h0_full.2]; exact hr_fin
+    dsimp only [DY.Libsignal.TripleRatchet.messageDecrypt.reachability]; rw [h0_full.1]; rfl
+  · rw [hnextN_eq, hnext0_eq, hN_end, h0_full.2]; exact hr_fin
 
 /-- Step 6: `.messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx`. -/
 theorem sim_messageDecryptSkipped {cfg : ProjCfg} {trN tr0 : ExecTrace}
@@ -2838,64 +2697,44 @@ theorem sim_messageDecryptSkipped {cfg : ProjCfg} {trN tr0 : ExecTrace}
         rw [htr5, htr6, htr7, htr8]
         have hvd := (sim_verifyMacAndDecrypt (tr0 := tr0) (termSafe_mono cfg (DY.Trace.append_le _ _) (DY.Trace.le_refl _) hmsg_safe.2.2.2.1) h15).2.1
         rw [hvd]
-        have ⟨e1, e2⟩ := run_logEvent_eq (TREvent.SkippedKeyUsed s skIdx) trN1
-        have ⟨e3, e4⟩ := run_logEvent_eq (TREvent.Received me st.peer pk n m) trN2
-        have ⟨e5, e6⟩ := run_logEvent_eq (TREvent.MessageKey s .receiver seed pqSalt n rIdx stateIdx) trN3
-        have ⟨s1, s2⟩ := run_storeLocalState_eq me { st with spqr := spqr' } trN4
-        have h_st := run_bind_eq (f := fun _ => DY.PersistentLocalState.storeLocalState me { st with spqr := spqr' }) e5 e6 s1 s2
-        have h_e3 := run_bind_eq (f := fun _ => do
-            DY.ProtocolEvent.logEvent (TREvent.MessageKey s .receiver seed pqSalt n rIdx stateIdx)
-            DY.PersistentLocalState.storeLocalState me { st with spqr := spqr' }) e3 e4 h_st.1 h_st.2
-        exact (run_bind_eq (f := fun _ => do
+        have hrest : ((do
+            DY.ProtocolEvent.logEvent (TREvent.SkippedKeyUsed s skIdx)
             DY.ProtocolEvent.logEvent (TREvent.Received me st.peer pk n m)
             DY.ProtocolEvent.logEvent (TREvent.MessageKey s .receiver seed pqSalt n rIdx stateIdx)
-            DY.PersistentLocalState.storeLocalState me { st with spqr := spqr' }) e1 e2 h_e3.1 h_e3.2).2
+            DY.PersistentLocalState.storeLocalState me { st with spqr := spqr' }).run trN1).1 = some trN4.length ∧ _ :=
+          run_bind_pair (run_logEvent_eq _ trN1) <|
+          run_bind_pair (run_logEvent_eq _ trN2) <|
+          run_bind_pair (run_logEvent_eq _ trN3) (run_storeLocalState_eq me { st with spqr := spqr' } trN4)
+        exact hrest.2
       have hd_trN5 : TraceDepthLe cfg.M trN5 := by rwa [hnextN_eq, htrN_end] at hd_next
-      have hle15 : trN1 ≤ trN5 :=
-        DY.Trace.le_trans _ _ _ (DY.Trace.le_trans _ _ _ (DY.Trace.le_trans _ _ _
-          (DY.Trace.append_le _ _) (DY.Trace.append_le _ _)) (DY.Trace.append_le _ _)) (DY.Trace.append_le _ _)
-      have hd_key : termDepth key ≤ cfg.M :=
-        (traceDepthLe_of_le hle15 hd_trN5).1 trN.length key (by
-          rw [DY.Trace.getMessageSentAt_eq_1]; rw [Symbolic.Swarm.COMPOSED.CompPresPQXDH.at?_append_eq trN (NetE key)])
+      have hd_key : termDepth key ≤ cfg.M := net_append_depth (by trace_le_append) hd_trN5
       have hr1 := traceRel_append_net hr hspqr_safe.2 hd_key
       set tr01 := tr0.append (NetE (projTerm cfg key))
+      set tr02 := tr01.append (TREvE (projTREvent cfg (.SkippedKeyUsed s skIdx)))
+      set tr03 := tr02.append (TREvE (projTREvent cfg (.Received me st.peer pk n m)))
+      set tr04 := tr03.append (TREvE (projTREvent cfg (.MessageKey s .receiver seed pqSalt n rIdx stateIdx)))
       have hleN01 := DY.Trace.append_le trN (NetE key)
       have hle001 := DY.Trace.append_le tr0 (NetE (projTerm cfg key))
       have hpq1 := termSafe_of_projKnowsInv cfg (traceRel_getMessageSentAt_inv hr1 hpq_net)
       have ⟨hv1, hv2N, hv20, hm_safe1, hmac_trunc⟩ :=
         sim_verifyMacAndDecrypt (tr0 := tr01) (termSafe_mono cfg hleN01 hle001 hmsg_safe.2.2.2.1) h15
       have hr2 := traceRel_append_trEv hr1 (ev := .SkippedKeyUsed s skIdx) (termSafe_mono cfg hleN01 hle001 hev_safe.1)
-      have hleN02 := DY.Trace.le_trans _ _ _ hleN01 (DY.Trace.append_le trN1 (TREvE (.SkippedKeyUsed s skIdx)))
-      have hle002 := DY.Trace.le_trans _ _ _ hle001 (DY.Trace.append_le tr01 (TREvE (projTREvent cfg (.SkippedKeyUsed s skIdx))))
       have hr3 := traceRel_append_trEv hr2 (ev := .Received me st.peer pk n m)
-        ⟨termSafe_mono cfg hleN02 hle002 hev_safe.2.1,
-         termSafe_mono cfg (DY.Trace.append_le trN1 (TREvE (.SkippedKeyUsed s skIdx)))
-           (DY.Trace.append_le tr01 (TREvE (projTREvent cfg (.SkippedKeyUsed s skIdx)))) hm_safe1⟩
-      have hleN03 := DY.Trace.le_trans _ _ _ hleN02 (DY.Trace.append_le trN2 (TREvE (.Received me st.peer pk n m)))
-      have hle003 := DY.Trace.le_trans _ _ _ hle002 (DY.Trace.append_le _ (TREvE (projTREvent cfg (.Received me st.peer pk n m))))
+        ⟨termSafe_mono cfg (by trace_le_append) (by trace_le_append) hev_safe.2.1,
+         termSafe_mono cfg (DY.Trace.append_le _ _) (DY.Trace.append_le _ _) hm_safe1⟩
       have hr4 := traceRel_append_trEv hr3 (ev := .MessageKey s .receiver seed pqSalt n rIdx stateIdx)
-        ⟨termSafe_mono cfg hleN03 hle003 hev_safe.1,
-         termSafe_mono cfg hleN03 hle003 hev_safe.2.2,
-         termSafe_mono cfg (DY.Trace.le_trans _ _ _ (DY.Trace.append_le trN1 (TREvE (.SkippedKeyUsed s skIdx))) (DY.Trace.append_le trN2 (TREvE (.Received me st.peer pk n m))))
-           (DY.Trace.le_trans _ _ _ (DY.Trace.append_le tr01 (TREvE (projTREvent cfg (.SkippedKeyUsed s skIdx)))) (DY.Trace.append_le _ (TREvE (projTREvent cfg (.Received me st.peer pk n m))))) hpq1⟩
-      have hleN04 := DY.Trace.le_trans _ _ _ hleN03 (DY.Trace.append_le trN3 (TREvE (.MessageKey s .receiver seed pqSalt n rIdx stateIdx)))
-      have hle004 := DY.Trace.le_trans _ _ _ hle003 (DY.Trace.append_le _ (TREvE (projTREvent cfg (.MessageKey s .receiver seed pqSalt n rIdx stateIdx))))
-      have hst4 := trStateSafe_mono cfg hleN04 hle004 hst_safe
+        ⟨termSafe_mono cfg (by trace_le_append) (by trace_le_append) hev_safe.1,
+         termSafe_mono cfg (by trace_le_append) (by trace_le_append) hev_safe.2.2,
+         termSafe_mono cfg (by trace_le_append) (by trace_le_append) hpq1⟩
+      have hst4 : TRStateSafe cfg trN4 tr04 st := trStateSafe_mono cfg (by trace_le_append) (by trace_le_append) hst_safe
       have hr5 := traceRel_append_trSt hr4 me (st := { st with spqr := spqr' })
         ⟨hst4.1, hst4.2.1, hst4.2.2.1, hst4.2.2.2.1, hst4.2.2.2.2.1, hst4.2.2.2.2.2.1,
-         termSafe_mono cfg hleN04 hle004 hspqr_safe.1, hst4.2.2.2.2.2.2.2⟩
+         termSafe_mono cfg (by trace_le_append) (by trace_le_append) hspqr_safe.1, hst4.2.2.2.2.2.2.2⟩
       -- Run on tr0
       have hg0 := run_getLocalState_of (traceRel_getLocalState_tr hr hst_at)
       have hrm0 := run_receiveSignalMsg_of (hr.net_proj msgIdx rawMsg hraw_net)
         (projTerm_parseTrSignalMsg_of_trunc8_kdf cfg hp_msg hmac_trunc) hver_msg
-      have hat0 : (tr0.at? skIdx : Option (DY.ProtocolEvent.ExecEntryT TREvent)) =
-          some ⟨projTREvent cfg (.SkippedKeyStored s pk n seed rIdx srcIdx)⟩ := by
-        have := hr.trEv_eq skIdx
-        rw [hev_at, Option.map_some] at this
-        rw [DY.Trace.getEventAt_eq_1] at this
-        cases h0 : (tr0.at? skIdx : Option (DY.ProtocolEvent.ExecEntryT TREvent)) with
-        | none => rw [h0] at this; cases this
-        | some e0 => rw [h0, Option.some.injEq] at this; cases e0; dsimp only at this; subst this; rfl
+      have hge0 := run_getEntry_trEv_of hr hev_at
       have hfind0 : (findRecvChain (projTRState cfg st).toDRState.recv (projTerm cfg pk)).isSome = true := by
         obtain ⟨c, hc⟩ := Option.isSome_iff_exists.mp hfind
         have hmem := List.mem_of_find?_eq_some hc
@@ -2912,57 +2751,23 @@ theorem sim_messageDecryptSkipped {cfg : ProjCfg} {trN tr0 : ExecTrace}
       have hspqr0 : DY.Spqr.spqrRecv (projTRState cfg st).spqr (projTRSignalMsg cfg msg).pqRatchet spqrMsgIdx =
           some (projTerm cfg spqr', projTerm cfg key) := by
         dsimp only [projTRState, projTRSignalMsg]; rw [← projTerm_spqrRecv, hspqr]; rfl
-      set tr02 := tr01.append (TREvE (projTREvent cfg (.SkippedKeyUsed s skIdx)))
-      set tr03 := tr02.append (TREvE (projTREvent cfg (.Received me st.peer pk n m)))
-      set tr04 := tr03.append (TREvE (projTREvent cfg (.MessageKey s .receiver seed pqSalt n rIdx stateIdx)))
-      have ⟨hs0_1, hs0_2⟩ := run_sendMessage_eq (projTerm cfg key) tr0
-      have ⟨hrcv0_1, hrcv0_2⟩ := run_receiveMessage_of (hr1.net_proj pqIdx pqSalt hpq_net)
-      have ⟨e10, e20⟩ := run_logEvent_eq (projTREvent cfg (.SkippedKeyUsed s skIdx)) tr01
-      have ⟨e30, e40⟩ := run_logEvent_eq (projTREvent cfg (.Received me st.peer pk n m)) tr02
-      have ⟨e50, e60⟩ := run_logEvent_eq (projTREvent cfg (.MessageKey s .receiver seed pqSalt n rIdx stateIdx)) tr03
-      have ⟨st10, st20⟩ := run_storeLocalState_eq me (projTRState cfg { st with spqr := spqr' }) tr04
-      have h0_st := run_bind_eq (f := fun _ => DY.PersistentLocalState.storeLocalState me (projTRState cfg { st with spqr := spqr' })) e50 e60 st10 st20
-      have h0_e3 := run_bind_eq (f := fun _ => do
-          DY.ProtocolEvent.logEvent (projTREvent cfg (.MessageKey s .receiver seed pqSalt n rIdx stateIdx))
-          DY.PersistentLocalState.storeLocalState me (projTRState cfg { st with spqr := spqr' })) e30 e40 h0_st.1 h0_st.2
-      have h0_e1 := run_bind_eq (f := fun _ => do
-          DY.ProtocolEvent.logEvent (projTREvent cfg (.Received me st.peer pk n m))
-          DY.ProtocolEvent.logEvent (projTREvent cfg (.MessageKey s .receiver seed pqSalt n rIdx stateIdx))
-          DY.PersistentLocalState.storeLocalState me (projTRState cfg { st with spqr := spqr' })) e10 e20 h0_e3.1 h0_e3.2
-      have h0_v := run_bind_eq (f := fun m0 => do
-          DY.ProtocolEvent.logEvent (projTREvent cfg (.SkippedKeyUsed s skIdx))
-          DY.ProtocolEvent.logEvent (TREvent.Received me (projTRState cfg st).peer (projTerm cfg pk) n m0)
-          logMessageKeyAndStore me (projSessionInfo cfg s) .receiver (projTerm cfg seed) (projTerm cfg pqSalt) n rIdx stateIdx
-            (projTRState cfg { st with spqr := spqr' })) hv1 hv20 h0_e1.1 h0_e1.2
-      have h0_rcv := run_bind_eq (f := fun pqSalt0 => do
-          let m0 ← verifyMacAndDecrypt (projTRState cfg st) (projTRSignalMsg cfg msg) pqSalt0 (projTerm cfg seed)
-          DY.ProtocolEvent.logEvent (projTREvent cfg (.SkippedKeyUsed s skIdx))
-          DY.ProtocolEvent.logEvent (TREvent.Received me (projTRState cfg st).peer (projTerm cfg pk) n m0)
-          logMessageKeyAndStore me (projSessionInfo cfg s) .receiver (projTerm cfg seed) pqSalt0 n rIdx stateIdx
-            (projTRState cfg { st with spqr := spqr' })) hrcv0_1 hrcv0_2 h0_v.1 h0_v.2
-      have h0_tail := run_bind_eq (f := fun _ => do
-          let pqSalt0 ← DY.Network.receiveMessage pqIdx
-          let m0 ← verifyMacAndDecrypt (projTRState cfg st) (projTRSignalMsg cfg msg) pqSalt0 (projTerm cfg seed)
-          DY.ProtocolEvent.logEvent (projTREvent cfg (.SkippedKeyUsed s skIdx))
-          DY.ProtocolEvent.logEvent (TREvent.Received me (projTRState cfg st).peer (projTerm cfg pk) n m0)
-          logMessageKeyAndStore me (projSessionInfo cfg s) .receiver (projTerm cfg seed) pqSalt0 n rIdx stateIdx
-            (projTRState cfg { st with spqr := spqr' })) hs0_1 hs0_2 h0_rcv.1 h0_rcv.2
-      have hge0 : ((DY.getEntry skIdx : Traceful (DY.ProtocolEvent.ExecEntryT TREvent)).run tr0).1 =
-            some ⟨projTREvent cfg (.SkippedKeyStored s pk n seed rIdx srcIdx)⟩ ∧
-          ((DY.getEntry skIdx : Traceful (DY.ProtocolEvent.ExecEntryT TREvent)).run tr0).2.val = tr0 := by
-        simp [DY.getEntry_eq_1, DY.Traceful.run_mk, hat0]
       have h0_full :
           ((messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx).run tr0).1 = some tr04.length ∧
           ((messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx).run tr0).2.val =
             tr04.append (TRStE me (projTRState cfg { st with spqr := spqr' })) := by
         unfold messageDecryptSkipped
-        refine run_bind_pair hg0 ?_
-        refine run_bind_pair hrm0 ?_
-        refine run_bind_pair hge0 ?_
+        refine run_bind_pair hg0 <| run_bind_pair hrm0 <| run_bind_pair hge0 ?_
         dsimp only [projTREvent]
-        refine run_bind_pair (run_guard_of hguard0 tr0) ?_
-        refine run_bind_pair (run_guardTrace_of (p := fun tr => !skippedKeyUsedB tr skIdx) hnotused0) ?_
-        rw [hspqr0]; exact h0_tail
+        refine run_bind_pair (run_guard_of hguard0 tr0) <|
+          run_bind_pair (run_guardTrace_of (p := fun tr => !skippedKeyUsedB tr skIdx) hnotused0) ?_
+        rw [hspqr0]; dsimp only
+        exact run_bind_pair (run_sendMessage_eq (projTerm cfg key) tr0) <|
+          run_bind_pair (run_receiveMessage_of (hr1.net_proj pqIdx pqSalt hpq_net)) <|
+          run_bind_pair ⟨hv1, hv20⟩ <|
+          run_bind_pair (run_logEvent_eq _ tr01) <|
+          run_bind_pair (run_logEvent_eq _ tr02) <|
+          run_bind_pair (run_logEvent_eq _ tr03)
+            (run_storeLocalState_eq me (projTRState cfg { st with spqr := spqr' }) tr04)
       refine ⟨?_, trivial, ?_, ?_, by simp [hraw_net],
         ⟨rawMsg, msg, hraw_net, hp_msg, projTerm_parseTrSignalMsg_of_trunc8_kdf cfg hp_msg hmac_trunc, hmac_trunc⟩⟩
       · dsimp only [Step.PreCond, Step.toInput, projStep] at hpre ⊢
@@ -3025,68 +2830,37 @@ theorem sim_exposeKey {cfg : ProjCfg} {trN tr0 : ExecTrace}
         TraceRel cfg ((trN.append (TREvE ev)).append (NetE val))
           ((tr0.append (TREvE (projTREvent cfg ev))).append (NetE (projTerm cfg val)))) := by
     intro ev val hevs hvs
-    have ⟨e1N, e2N⟩ := run_logEvent_eq ev trN
-    have ⟨s1N, s2N⟩ := run_sendMessage_eq val (trN.append (TREvE ev))
-    have ⟨e10, e20⟩ := run_logEvent_eq (projTREvent cfg ev) tr0
-    have ⟨s10, s20⟩ := run_sendMessage_eq (projTerm cfg val) (tr0.append (TREvE (projTREvent cfg ev)))
-    have hN := run_bind_eq (f := fun _ => DY.Network.sendMessage val) e1N e2N s1N s2N
-    have h0 := run_bind_eq (f := fun _ => DY.Network.sendMessage (projTerm cfg val)) e10 e20 s10 s20
-    refine ⟨hN.2, h0.1, h0.2, fun hd2 => ?_⟩
-    have hr1 := traceRel_append_trEv hr hevs
-    have hd_val : termDepth val ≤ cfg.M := hd2.1 (trN.append (TREvE ev)).length val (by
-      rw [DY.Trace.getMessageSentAt_eq_1]
-      rw [Symbolic.Swarm.COMPOSED.CompPresPQXDH.at?_append_eq (trN.append (TREvE ev)) (NetE val)])
-    exact traceRel_append_net hr1
-      (termSafe_mono cfg (DY.Trace.append_le trN (TREvE ev)) (DY.Trace.append_le tr0 (TREvE (projTREvent cfg ev))) hvs) hd_val
+    have hN := run_bind_pair (f := fun _ => DY.Network.sendMessage val)
+      (run_logEvent_eq ev trN) (run_sendMessage_eq val (trN.append (TREvE ev)))
+    have h0 := run_bind_pair (f := fun _ => DY.Network.sendMessage (projTerm cfg val))
+      (run_logEvent_eq (projTREvent cfg ev) tr0)
+      (run_sendMessage_eq (projTerm cfg val) (tr0.append (TREvE (projTREvent cfg ev))))
+    refine ⟨hN.2, h0.1, h0.2, fun hd2 =>
+      traceRel_append_net (traceRel_append_trEv hr hevs)
+        (termSafe_mono cfg (DY.Trace.append_le _ _) (DY.Trace.append_le _ _) hvs)
+        (net_append_depth (DY.Trace.le_refl _) hd2)⟩
   cases k with
   | rk =>
-    obtain ⟨hN2, h01, h02, hr2⟩ := hdoPair (.ExposedRK (st.sessionInfo me) st.rk st.rIdx) st.rk
-      ⟨hst_safe.2.2.2.2.2.1, hst_safe.2.2.1⟩ hst_safe.2.2.1
-    have hN_end : ((exposeKey me stateIdx .rk).run trN).2.val =
-        (trN.append (TREvE (.ExposedRK (st.sessionInfo me) st.rk st.rIdx))).append (NetE st.rk) := by
-      unfold exposeKey; rw [htr1]; exact hN2
-    have h0_full := run_bind_eq (f := fun st0 : TRState => do
-        DY.ProtocolEvent.logEvent (TREvent.ExposedRK (st0.sessionInfo me) st0.rk st0.rIdx)
-        DY.Network.sendMessage st0.rk) hg0.1 hg0.2 h01 h02
-    refine ⟨hpre0, hloc0, ?_, ?_⟩
-    · dsimp only [Step.ok, Step.toInput, projStep, projKeyComponent]
-      exact (stepIn_ok_eq DY.Libsignal.TripleRatchet.exposeKey.reachability (me, stateIdx, .rk) tr0).trans
-        (by dsimp only [DY.Libsignal.TripleRatchet.exposeKey.reachability, exposeKey]; rw [h0_full.1]; rfl)
-    · rw [hnextN_eq, hnext0_eq, hN_end]
-      dsimp only [exposeKey, projKeyComponent]; rw [h0_full.2]
-      exact hr2 (by rwa [hnextN_eq, hN_end] at hd_next)
+    obtain ⟨hN2, h01, h02, hr2⟩ := hdoPair (.ExposedRK (st.sessionInfo me) st.rk st.rIdx) st.rk ⟨hst_safe.2.2.2.2.2.1, hst_safe.2.2.1⟩ hst_safe.2.2.1
+    have h0f := run_bind_eq (f := fun st0 : TRState => do DY.ProtocolEvent.logEvent (TREvent.ExposedRK (st0.sessionInfo me) st0.rk st0.rIdx); DY.Network.sendMessage st0.rk) hg0.1 hg0.2 h01 h02
+    have hN_end : ((exposeKey me stateIdx .rk).run trN).2.val = (trN.append (TREvE (.ExposedRK (st.sessionInfo me) st.rk st.rIdx))).append (NetE st.rk) := by unfold exposeKey; rw [htr1]; exact hN2
+    refine ⟨hpre0, hloc0,
+      (stepIn_ok_eq DY.Libsignal.TripleRatchet.exposeKey.reachability (me, stateIdx, .rk) tr0).trans (by dsimp only [DY.Libsignal.TripleRatchet.exposeKey.reachability, exposeKey]; rw [h0f.1]; rfl),
+      by rw [hnextN_eq, hnext0_eq, hN_end]; dsimp only [exposeKey, projKeyComponent]; rw [h0f.2]; exact hr2 (by rwa [hnextN_eq, hN_end] at hd_next)⟩
   | dhs =>
-    obtain ⟨hN2, h01, h02, hr2⟩ := hdoPair (.ExposedDHs (st.sessionInfo me) st.dhs st.rIdx) st.dhs
-      ⟨hst_safe.2.2.2.2.2.1, hst_safe.2.2.2.1⟩ hst_safe.2.2.2.1
-    have hN_end : ((exposeKey me stateIdx .dhs).run trN).2.val =
-        (trN.append (TREvE (.ExposedDHs (st.sessionInfo me) st.dhs st.rIdx))).append (NetE st.dhs) := by
-      unfold exposeKey; rw [htr1]; exact hN2
-    have h0_full := run_bind_eq (f := fun st0 : TRState => do
-        DY.ProtocolEvent.logEvent (TREvent.ExposedDHs (st0.sessionInfo me) st0.dhs st0.rIdx)
-        DY.Network.sendMessage st0.dhs) hg0.1 hg0.2 h01 h02
-    refine ⟨hpre0, hloc0, ?_, ?_⟩
-    · dsimp only [Step.ok, Step.toInput, projStep, projKeyComponent]
-      exact (stepIn_ok_eq DY.Libsignal.TripleRatchet.exposeKey.reachability (me, stateIdx, .dhs) tr0).trans
-        (by dsimp only [DY.Libsignal.TripleRatchet.exposeKey.reachability, exposeKey]; rw [h0_full.1]; rfl)
-    · rw [hnextN_eq, hnext0_eq, hN_end]
-      dsimp only [exposeKey, projKeyComponent]; rw [h0_full.2]
-      exact hr2 (by rwa [hnextN_eq, hN_end] at hd_next)
+    obtain ⟨hN2, h01, h02, hr2⟩ := hdoPair (.ExposedDHs (st.sessionInfo me) st.dhs st.rIdx) st.dhs ⟨hst_safe.2.2.2.2.2.1, hst_safe.2.2.2.1⟩ hst_safe.2.2.2.1
+    have h0f := run_bind_eq (f := fun st0 : TRState => do DY.ProtocolEvent.logEvent (TREvent.ExposedDHs (st0.sessionInfo me) st0.dhs st0.rIdx); DY.Network.sendMessage st0.dhs) hg0.1 hg0.2 h01 h02
+    have hN_end : ((exposeKey me stateIdx .dhs).run trN).2.val = (trN.append (TREvE (.ExposedDHs (st.sessionInfo me) st.dhs st.rIdx))).append (NetE st.dhs) := by unfold exposeKey; rw [htr1]; exact hN2
+    refine ⟨hpre0, hloc0,
+      (stepIn_ok_eq DY.Libsignal.TripleRatchet.exposeKey.reachability (me, stateIdx, .dhs) tr0).trans (by dsimp only [DY.Libsignal.TripleRatchet.exposeKey.reachability, exposeKey]; rw [h0f.1]; rfl),
+      by rw [hnextN_eq, hnext0_eq, hN_end]; dsimp only [exposeKey, projKeyComponent]; rw [h0f.2]; exact hr2 (by rwa [hnextN_eq, hN_end] at hd_next)⟩
   | cks =>
-    obtain ⟨hN2, h01, h02, hr2⟩ := hdoPair (.ExposedCKs (st.sessionInfo me) st.cks st.ns st.rIdx) st.cks
-      ⟨hst_safe.2.2.2.2.2.1, hst_safe.2.2.2.2.1⟩ hst_safe.2.2.2.2.1
-    have hN_end : ((exposeKey me stateIdx .cks).run trN).2.val =
-        (trN.append (TREvE (.ExposedCKs (st.sessionInfo me) st.cks st.ns st.rIdx))).append (NetE st.cks) := by
-      unfold exposeKey; rw [htr1]; exact hN2
-    have h0_full := run_bind_eq (f := fun st0 : TRState => do
-        DY.ProtocolEvent.logEvent (TREvent.ExposedCKs (st0.sessionInfo me) st0.cks st0.ns st0.rIdx)
-        DY.Network.sendMessage st0.cks) hg0.1 hg0.2 h01 h02
-    refine ⟨hpre0, hloc0, ?_, ?_⟩
-    · dsimp only [Step.ok, Step.toInput, projStep, projKeyComponent]
-      exact (stepIn_ok_eq DY.Libsignal.TripleRatchet.exposeKey.reachability (me, stateIdx, .cks) tr0).trans
-        (by dsimp only [DY.Libsignal.TripleRatchet.exposeKey.reachability, exposeKey]; rw [h0_full.1]; rfl)
-    · rw [hnextN_eq, hnext0_eq, hN_end]
-      dsimp only [exposeKey, projKeyComponent]; rw [h0_full.2]
-      exact hr2 (by rwa [hnextN_eq, hN_end] at hd_next)
+    obtain ⟨hN2, h01, h02, hr2⟩ := hdoPair (.ExposedCKs (st.sessionInfo me) st.cks st.ns st.rIdx) st.cks ⟨hst_safe.2.2.2.2.2.1, hst_safe.2.2.2.2.1⟩ hst_safe.2.2.2.2.1
+    have h0f := run_bind_eq (f := fun st0 : TRState => do DY.ProtocolEvent.logEvent (TREvent.ExposedCKs (st0.sessionInfo me) st0.cks st0.ns st0.rIdx); DY.Network.sendMessage st0.cks) hg0.1 hg0.2 h01 h02
+    have hN_end : ((exposeKey me stateIdx .cks).run trN).2.val = (trN.append (TREvE (.ExposedCKs (st.sessionInfo me) st.cks st.ns st.rIdx))).append (NetE st.cks) := by unfold exposeKey; rw [htr1]; exact hN2
+    refine ⟨hpre0, hloc0,
+      (stepIn_ok_eq DY.Libsignal.TripleRatchet.exposeKey.reachability (me, stateIdx, .cks) tr0).trans (by dsimp only [DY.Libsignal.TripleRatchet.exposeKey.reachability, exposeKey]; rw [h0f.1]; rfl),
+      by rw [hnextN_eq, hnext0_eq, hN_end]; dsimp only [exposeKey, projKeyComponent]; rw [h0f.2]; exact hr2 (by rwa [hnextN_eq, hN_end] at hd_next)⟩
   | ckr pk =>
     dsimp only at h2 htr1
     cases hf : findRecvChain st.recv pk with
@@ -3147,39 +2921,32 @@ theorem sim_exposeSpqr {cfg : ProjCfg} {trN tr0 : ExecTrace}
   have hnext0_eq : (projStep cfg (.exposeSpqr me stateIdx)).next tr0 = ((exposeSpqr me stateIdx).run tr0).2.val :=
     stepIn_next_eq DY.Libsignal.TripleRatchet.exposeSpqr.reachability (me, stateIdx) tr0
   unfold exposeSpqr at hrun
-  obtain ⟨st, h1, h2, htr1⟩ := run_bind_some hrun
-  obtain ⟨hst_at, hst_t⟩ := run_getLocalState_some h1; rw [hst_t] at h2 htr1
+  unroll_step hrun st h1 h2 htr1 run_getLocalState_some hst_at
   have hst_safe := hr.trSt_safe stateIdx ⟨me, st⟩ hst_at
-  have ⟨e1N, e2N⟩ := run_logEvent_eq (TREvent.ExposedSpqr (st.sessionInfo me) st.spqr st.rIdx) trN
-  have ⟨s1N, s2N⟩ := run_sendMessage_eq st.spqr (trN.append (TREvE (.ExposedSpqr (st.sessionInfo me) st.spqr st.rIdx)))
   have hN_end : ((exposeSpqr me stateIdx).run trN).2.val =
       (trN.append (TREvE (.ExposedSpqr (st.sessionInfo me) st.spqr st.rIdx))).append (NetE st.spqr) := by
-    unfold exposeSpqr; rw [htr1]; exact (run_bind_eq (f := fun _ => DY.Network.sendMessage st.spqr) e1N e2N s1N s2N).2
-  have hg0 := run_getLocalState_of (traceRel_getLocalState_tr hr hst_at)
-  have ⟨e10, e20⟩ := run_logEvent_eq (projTREvent cfg (.ExposedSpqr (st.sessionInfo me) st.spqr st.rIdx)) tr0
-  have ⟨s10, s20⟩ := run_sendMessage_eq (projTerm cfg st.spqr)
-    (tr0.append (TREvE (projTREvent cfg (.ExposedSpqr (st.sessionInfo me) st.spqr st.rIdx))))
-  have h0_inner := run_bind_eq (f := fun _ => DY.Network.sendMessage (projTerm cfg st.spqr)) e10 e20 s10 s20
-  have h0_full := run_bind_eq (f := fun st0 : TRState => do
-      DY.ProtocolEvent.logEvent (TREvent.ExposedSpqr (st0.sessionInfo me) st0.spqr st0.rIdx)
-      DY.Network.sendMessage st0.spqr) hg0.1 hg0.2 h0_inner.1 h0_inner.2
-  have hr1 := traceRel_append_trEv hr (ev := .ExposedSpqr (st.sessionInfo me) st.spqr st.rIdx)
-    ⟨hst_safe.2.2.2.2.2.1, hst_safe.2.2.2.2.2.2.1⟩
-  have hd_spqr : termDepth st.spqr ≤ cfg.M := by
-    rw [hnextN_eq, hN_end] at hd_next
-    exact hd_next.1 (trN.append _).length st.spqr (by
-      rw [DY.Trace.getMessageSentAt_eq_1]; rw [Symbolic.Swarm.COMPOSED.CompPresPQXDH.at?_append_eq _ (NetE st.spqr)])
-  have hr2 := traceRel_append_net hr1
-    (termSafe_mono cfg (DY.Trace.append_le _ _) (DY.Trace.append_le _ _) hst_safe.2.2.2.2.2.2.1) hd_spqr
+    unfold exposeSpqr; rw [htr1]
+    exact (run_bind_pair (run_logEvent_eq _ trN) (run_sendMessage_eq st.spqr _)).2
+  have h0_full : ((exposeSpqr me stateIdx).run tr0).1 =
+        some (tr0.append (TREvE (projTREvent cfg (.ExposedSpqr (st.sessionInfo me) st.spqr st.rIdx)))).length ∧
+      ((exposeSpqr me stateIdx).run tr0).2.val =
+        (tr0.append (TREvE (projTREvent cfg (.ExposedSpqr (st.sessionInfo me) st.spqr st.rIdx)))).append (NetE (projTerm cfg st.spqr)) := by
+    unfold exposeSpqr
+    exact run_bind_pair (run_getLocalState_of (traceRel_getLocalState_tr hr hst_at)) <|
+      run_bind_pair (run_logEvent_eq (projTREvent cfg (.ExposedSpqr (st.sessionInfo me) st.spqr st.rIdx)) tr0)
+        (run_sendMessage_eq (projTerm cfg st.spqr) _)
+  have hr2 := traceRel_append_net
+    (traceRel_append_trEv hr (ev := .ExposedSpqr (st.sessionInfo me) st.spqr st.rIdx) ⟨hst_safe.2.2.2.2.2.1, hst_safe.2.2.2.2.2.2.1⟩)
+    (termSafe_mono cfg (DY.Trace.append_le _ _) (DY.Trace.append_le _ _) hst_safe.2.2.2.2.2.2.1)
+    (net_append_depth (DY.Trace.le_refl _) (by rwa [hnextN_eq, hN_end] at hd_next))
   refine ⟨by
       dsimp only [Step.PreCond, Step.toInput, projStep]
       exact (stepIn_preCond_eq DY.Libsignal.TripleRatchet.exposeSpqr.reachability (me, stateIdx) tr0).mpr trivial,
     by dsimp only [Step.LocalOk, projStep] at hloc ⊢; rw [traceRel_isCurrentSnapshot hr stateIdx]; exact hloc, ?_, ?_⟩
   · dsimp only [Step.ok, Step.toInput, projStep]
     exact (stepIn_ok_eq DY.Libsignal.TripleRatchet.exposeSpqr.reachability (me, stateIdx) tr0).trans
-      (by dsimp only [DY.Libsignal.TripleRatchet.exposeSpqr.reachability, exposeSpqr]; rw [h0_full.1]; rfl)
-  · rw [hnextN_eq, hnext0_eq, hN_end]
-    dsimp only [exposeSpqr]; rw [h0_full.2]; exact hr2
+      (by dsimp only [DY.Libsignal.TripleRatchet.exposeSpqr.reachability]; rw [h0_full.1]; rfl)
+  · rw [hnextN_eq, hnext0_eq, hN_end, h0_full.2]; exact hr2
 
 /-- Step 9: `.exposeSkipped skIdx`. -/
 theorem sim_exposeSkipped {cfg : ProjCfg} {trN tr0 : ExecTrace} {skIdx : Nat}
@@ -3194,8 +2961,7 @@ theorem sim_exposeSkipped {cfg : ProjCfg} {trN tr0 : ExecTrace} {skIdx : Nat}
       ((projStep cfg (.exposeSkipped skIdx)).next tr0) := by
   have hok' : ((exposeSkipped skIdx).run trN).1.isSome = true := by
     unfold Step.ok Step.toInput at hok
-    rw [stepIn_ok_eq DY.Libsignal.TripleRatchet.exposeSkipped.reachability skIdx trN] at hok
-    exact hok
+    rw [stepIn_ok_eq DY.Libsignal.TripleRatchet.exposeSkipped.reachability skIdx trN] at hok; exact hok
   obtain ⟨retIdx, hrun⟩ := Option.isSome_iff_exists.mp hok'
   have hnextN_eq : (Step.exposeSkipped skIdx).next trN = ((exposeSkipped skIdx).run trN).2.val :=
     stepIn_next_eq DY.Libsignal.TripleRatchet.exposeSkipped.reachability skIdx trN
@@ -3204,70 +2970,38 @@ theorem sim_exposeSkipped {cfg : ProjCfg} {trN tr0 : ExecTrace} {skIdx : Nat}
   have hd_trN : TraceDepthLe cfg.M trN :=
     traceDepthLe_of_le (by rw [hnextN_eq]; exact run_le _ trN) hd_next
   unfold exposeSkipped at hrun
-  obtain ⟨e, h1, h2, htr1⟩ := run_bind_some hrun
-  have hge_tr : ((DY.getEntry skIdx : Traceful (DY.ProtocolEvent.ExecEntryT TREvent)).run trN).2.val = trN := by
-    simp [DY.getEntry_eq_1, DY.Traceful.run_mk]
-  rw [hge_tr] at h2 htr1
-  simp only [DY.getEntry_eq_1, DY.Traceful.run_mk] at h1
-  have hev_at : trN.getEventAt TREvent skIdx = some e.ev := by
-    rw [DY.Trace.getEventAt_eq_1]
-    cases hat : (trN.at? skIdx : Option (DY.ProtocolEvent.ExecEntryT TREvent)) with
-    | none => rw [hat] at h1; cases h1
-    | some e0 => rw [hat] at h1; injection h1 with h; subst h; rfl
+  unroll_step hrun e h1 h2 htr1 run_getEntry_trEv_some hev_at
   cases hev : e.ev with
   | SkippedKeyStored s pk n seed rIdx srcIdx =>
     rw [hev] at h2 htr1 hev_at
-    obtain ⟨_, h3, h4, htr2⟩ := run_bind_some h2
-    obtain ⟨hnotused, hg_t⟩ := run_guardTrace_some h3; rw [hg_t] at h4 htr2
+    unroll_unit h2 h3 h4 htr2 run_guardTrace_some hnotused
     have hev_safe := hr.trEv_safe skIdx _ hev_at
     simp only [TREventSafe] at hev_safe
     have hev_dep := hd_trN.2.2.1 skIdx _ hev_at
     simp only [StepSim.maxDepthTREvent] at hev_dep
-    have ⟨e1N, e2N⟩ := run_logEvent_eq (TREvent.ExposedMK s seed n rIdx) trN
-    have ⟨s1N, s2N⟩ := run_sendMessage_eq seed (trN.append (TREvE (.ExposedMK s seed n rIdx)))
     have hN_end : ((exposeSkipped skIdx).run trN).2.val =
         (trN.append (TREvE (.ExposedMK s seed n rIdx))).append (NetE seed) := by
-      unfold exposeSkipped; rw [htr1, htr2]; exact (run_bind_eq e1N e2N s1N s2N).2
-    have hat0 : (tr0.at? skIdx : Option (DY.ProtocolEvent.ExecEntryT TREvent)) =
-        some ⟨projTREvent cfg (.SkippedKeyStored s pk n seed rIdx srcIdx)⟩ := by
-      have := hr.trEv_eq skIdx
-      rw [hev_at, Option.map_some] at this
-      rw [DY.Trace.getEventAt_eq_1] at this
-      cases h0 : (tr0.at? skIdx : Option (DY.ProtocolEvent.ExecEntryT TREvent)) with
-      | none => rw [h0] at this; cases this
-      | some e0 => rw [h0, Option.some.injEq] at this; cases e0; dsimp only at this; subst this; rfl
+      unfold exposeSkipped; rw [htr1, htr2]
+      exact (run_bind_pair (run_logEvent_eq _ trN) (run_sendMessage_eq seed _)).2
     have hnotused0 : (!receiverKeyUsedB tr0 (projSessionInfo cfg s) (projTerm cfg seed) n rIdx) = true := by
       rw [traceRel_receiverKeyUsedB hM hr hd_trN hev_safe.1.1 (Nat.le_trans (Nat.le_max_left _ _) hev_dep)
         hev_safe.2.2.1 (Nat.le_trans (Nat.le_max_right _ _) (Nat.le_trans (Nat.le_max_right _ _) hev_dep)) n rIdx]
       exact hnotused
-    have hge0 : ((DY.getEntry skIdx : Traceful (DY.ProtocolEvent.ExecEntryT TREvent)).run tr0).1 =
-          some ⟨projTREvent cfg (.SkippedKeyStored s pk n seed rIdx srcIdx)⟩ ∧
-        ((DY.getEntry skIdx : Traceful (DY.ProtocolEvent.ExecEntryT TREvent)).run tr0).2.val = tr0 := by
-      simp [DY.getEntry_eq_1, DY.Traceful.run_mk, hat0]
-    have ⟨e10, e20⟩ := run_logEvent_eq (projTREvent cfg (.ExposedMK s seed n rIdx)) tr0
-    have ⟨s10, s20⟩ := run_sendMessage_eq (projTerm cfg seed)
-      (tr0.append (TREvE (projTREvent cfg (.ExposedMK s seed n rIdx))))
-    have h0_es := run_bind_eq (f := fun _ => DY.Network.sendMessage (projTerm cfg seed)) e10 e20 s10 s20
-    have h0_gd := run_bind_eq (f := fun _ => do
-        DY.ProtocolEvent.logEvent (projTREvent cfg (.ExposedMK s seed n rIdx))
-        DY.Network.sendMessage (projTerm cfg seed))
-      (run_guardTrace_of (p := fun tr => !receiverKeyUsedB tr (projSessionInfo cfg s) (projTerm cfg seed) n rIdx) hnotused0).1
-      (run_guardTrace_of (p := fun tr => !receiverKeyUsedB tr (projSessionInfo cfg s) (projTerm cfg seed) n rIdx) hnotused0).2
-      h0_es.1 h0_es.2
     have h0_full :
         ((exposeSkipped skIdx).run tr0).1 =
           some (tr0.append (TREvE (projTREvent cfg (.ExposedMK s seed n rIdx)))).length ∧
         ((exposeSkipped skIdx).run tr0).2.val =
           (tr0.append (TREvE (projTREvent cfg (.ExposedMK s seed n rIdx)))).append (NetE (projTerm cfg seed)) := by
       unfold exposeSkipped
-      exact run_bind_eq hge0.1 hge0.2 (by dsimp only [projTREvent]; exact h0_gd.1) (by dsimp only [projTREvent]; exact h0_gd.2)
-    have hr1 := traceRel_append_trEv hr (ev := .ExposedMK s seed n rIdx) ⟨hev_safe.1, hev_safe.2.2⟩
-    have hd_seed : termDepth seed ≤ cfg.M := by
-      rw [hnextN_eq, hN_end] at hd_next
-      exact hd_next.1 (trN.append _).length seed (by
-        rw [DY.Trace.getMessageSentAt_eq_1]; rw [Symbolic.Swarm.COMPOSED.CompPresPQXDH.at?_append_eq _ (NetE seed)])
-    have hr2 := traceRel_append_net hr1
-      (termSafe_mono cfg (DY.Trace.append_le _ _) (DY.Trace.append_le _ _) hev_safe.2.2) hd_seed
+      refine run_bind_pair (run_getEntry_trEv_of hr hev_at) ?_
+      dsimp only [projTREvent]
+      exact run_bind_pair (run_guardTrace_of (p := fun tr => !receiverKeyUsedB tr (projSessionInfo cfg s) (projTerm cfg seed) n rIdx) hnotused0) <|
+        run_bind_pair (run_logEvent_eq (projTREvent cfg (.ExposedMK s seed n rIdx)) tr0)
+          (run_sendMessage_eq (projTerm cfg seed) _)
+    have hr2 := traceRel_append_net
+      (traceRel_append_trEv hr (ev := .ExposedMK s seed n rIdx) ⟨hev_safe.1, hev_safe.2.2⟩)
+      (termSafe_mono cfg (DY.Trace.append_le _ _) (DY.Trace.append_le _ _) hev_safe.2.2)
+      (net_append_depth (DY.Trace.le_refl _) (by rwa [hnextN_eq, hN_end] at hd_next))
     refine ⟨by
         dsimp only [Step.PreCond, Step.toInput, projStep]
         exact (stepIn_preCond_eq DY.Libsignal.TripleRatchet.exposeSkipped.reachability skIdx tr0).mpr trivial,

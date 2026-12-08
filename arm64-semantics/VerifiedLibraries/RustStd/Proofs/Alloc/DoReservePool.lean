@@ -40,7 +40,7 @@ public section
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng
 
 /-! ## 1. Pool-Polymorphic `__rust_alloc` / `__rust_realloc` Specs & `RawVecPoolOps` -/
@@ -72,15 +72,7 @@ open VerifiedLibraries.Mallocng
     block ptr req ∗
     heapOut req
 
-theorem rustAllocPoolSpec_frameX16 (heapIn : SepProp) (heapOut : Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (canAlloc : Nat → Nat → Prop) (stackNeed : Nat) :
-    (rustAllocPoolSpec heapIn heapOut block canAlloc stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rustAllocPoolSpec_frameX30 (heapIn : SepProp) (heapOut : Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (canAlloc : Nat → Nat → Prop) (stackNeed : Nat) :
-    (rustAllocPoolSpec heapIn heapOut block canAlloc stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rustAllocPoolSpec
 
 /-- Pool-polymorphic non-OOM `__rust_realloc(oldPtr, oldReq, align, newReq)` growth contract
     (`oldReq ≤ newReq`), preserving initialized prefix `bs` (`bs.length ≤ oldReq`) and extending
@@ -118,17 +110,7 @@ theorem rustAllocPoolSpec_frameX30 (heapIn : SepProp) (heapOut : Nat → SepProp
     block newPtr newReq ∗
     heapOut newReq
 
-theorem rustReallocPoolSpec_frameX16 (heapIn : SepProp) (heapOut : Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (oldReq : Nat) (canRealloc : Nat → Nat → Prop) (stackNeed : Nat) :
-    (rustReallocPoolSpec heapIn heapOut block oldPtr bs oldReq canRealloc stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rustReallocPoolSpec_frameX30 (heapIn : SepProp) (heapOut : Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (oldReq : Nat) (canRealloc : Nat → Nat → Prop) (stackNeed : Nat) :
-    (rustReallocPoolSpec heapIn heapOut block oldPtr bs oldReq canRealloc stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rustReallocPoolSpec
 
 /-- Pool-polymorphic allocator capability bundle parameterized by an arbitrary pool state type `B`
     (e.g. `Nat × Nat` for `MallocngIface`, or a slab-pool budget struct). -/
@@ -405,17 +387,7 @@ theorem grow_one_cap_reg_min4 {oldCap : Nat} (hdbl_lt : 2 * oldCap < 2 ^ 64) :
     block newPtr newReq ∗
     heapOut newReq
 
-theorem finishGrowFreshPoolSpec_frameX16 (heapIn : SepProp) (heapOut : Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (canAlloc : Nat → Nat → Prop)
-    (outPtr : BitVec 64) (allocStackNeed : Nat) :
-    (finishGrowFreshPoolSpec heapIn heapOut block canAlloc outPtr allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem finishGrowFreshPoolSpec_frameX30 (heapIn : SepProp) (heapOut : Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (canAlloc : Nat → Nat → Prop)
-    (outPtr : BitVec 64) (allocStackNeed : Nat) :
-    (finishGrowFreshPoolSpec heapIn heapOut block canAlloc outPtr allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames finishGrowFreshPoolSpec
 
 /-- Pool-polymorphic reallocation growth (`old_cap > 0`) contract for `libstd`'s `finish_grow`
     (`rb.x0 = outPtr`, `rb.x1 ≠ 0#64`, `rb.x2 = oldPtr`, `rb.x3 = new_cap`, `rb.x4 = align`,
@@ -461,19 +433,7 @@ theorem finishGrowFreshPoolSpec_frameX30 (heapIn : SepProp) (heapOut : Nat → S
     block newPtr newReq ∗
     heapOut oldReq newReq
 
-theorem finishGrowReallocPoolSpec_frameX16 (heapIn : SepProp) (heapOut : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (canRealloc : Nat → Nat → Nat → Prop)
-    (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8)) (reallocStackNeed : Nat) :
-    (finishGrowReallocPoolSpec heapIn heapOut block canRealloc outPtr oldPtr bs
-      reallocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem finishGrowReallocPoolSpec_frameX30 (heapIn : SepProp) (heapOut : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (canRealloc : Nat → Nat → Nat → Prop)
-    (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8)) (reallocStackNeed : Nat) :
-    (finishGrowReallocPoolSpec heapIn heapOut block canRealloc outPtr oldPtr bs
-      reallocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames finishGrowReallocPoolSpec
 
 attribute [local simp]
   rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
@@ -642,19 +602,7 @@ theorem finish_grow_realloc_pool_atom_ok {onExit : ProcessOutcome → Prop} {pl 
       ptsToUninit newPtr newReq ∗ block newPtr newReq ∗
       heapOut newReq
 
-theorem doReserveFreshPoolSpec_frameX16 (heapIn : SepProp) (heapOut : Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (canAlloc : Nat → Nat → Prop)
-    (selfPtr oldPtr : BitVec 64) (elemAlign elemSize allocStackNeed : Nat) :
-    (doReserveFreshPoolSpec heapIn heapOut block canAlloc selfPtr oldPtr
-      elemAlign elemSize allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem doReserveFreshPoolSpec_frameX30 (heapIn : SepProp) (heapOut : Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (canAlloc : Nat → Nat → Prop)
-    (selfPtr oldPtr : BitVec 64) (elemAlign elemSize allocStackNeed : Nat) :
-    (doReserveFreshPoolSpec heapIn heapOut block canAlloc selfPtr oldPtr
-      elemAlign elemSize allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames doReserveFreshPoolSpec
 
 /-- Pool-polymorphic growth (`1 ≤ oldCap`) contract for `libstd`'s
     `RawVecInner::do_reserve_and_handle` over arbitrary element layout `(elemAlign, elemSize)`. -/
@@ -687,21 +635,7 @@ theorem doReserveFreshPoolSpec_frameX30 (heapIn : SepProp) (heapOut : Nat → Se
       ptsToUninit (newPtr + BitVec.ofNat 64 bs.length) (newReq - bs.length) ∗
       block newPtr newReq ∗ heapOut newReq
 
-theorem doReserveGrowPoolSpec_frameX16 (heapIn : SepProp) (heapOut : Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (canRealloc : Nat → Nat → Prop)
-    (selfPtr oldPtr : BitVec 64) (elemAlign elemSize oldCap : Nat) (bs : List (BitVec 8))
-    (reallocStackNeed : Nat) :
-    (doReserveGrowPoolSpec heapIn heapOut block canRealloc selfPtr oldPtr
-      elemAlign elemSize oldCap bs reallocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem doReserveGrowPoolSpec_frameX30 (heapIn : SepProp) (heapOut : Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (canRealloc : Nat → Nat → Prop)
-    (selfPtr oldPtr : BitVec 64) (elemAlign elemSize oldCap : Nat) (bs : List (BitVec 8))
-    (reallocStackNeed : Nat) :
-    (doReserveGrowPoolSpec heapIn heapOut block canRealloc selfPtr oldPtr
-      elemAlign elemSize oldCap bs reallocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames doReserveGrowPoolSpec
 
 private theorem sp_out_no_wrap {sp : BitVec 64} (h64 : 64 ≤ sp.toNat) :
     ((sp - 64#64) + 8#64).toNat + 24 ≤ 2 ^ 64 := by
@@ -934,17 +868,7 @@ theorem do_reserve_grow_pool_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
       RustRawVecAt ops.Block elemSize selfPtr newCap newPtr bs maxReq ∗
       ops.Heap (ops.afterGrow b elemSize oldCap newCap)
 
-theorem doReservePoolSpec_frameX16 {B : Type} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (ops : RawVecPoolOps B onExit pl) (selfPtr oldPtr : BitVec 64)
-    (elemAlign elemSize oldCap : Nat) (bs : List (BitVec 8)) (b : B) (maxReq : Nat) :
-    (doReservePoolSpec ops selfPtr oldPtr elemAlign elemSize oldCap bs b maxReq).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem doReservePoolSpec_frameX30 {B : Type} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (ops : RawVecPoolOps B onExit pl) (selfPtr oldPtr : BitVec 64)
-    (elemAlign elemSize oldCap : Nat) (bs : List (BitVec 8)) (b : B) (maxReq : Nat) :
-    (doReservePoolSpec ops selfPtr oldPtr elemAlign elemSize oldCap bs b maxReq).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames doReservePoolSpec
 
 /-- Unified pool-polymorphic theorem for `libstd`'s `do_reserve_and_handle` (`140` B) over
     `RustRawVecAt`, dispatching cleanly to fresh (`oldCap = 0`) vs realloc (`1 ≤ oldCap`). -/
@@ -1054,7 +978,7 @@ theorem do_reserve_pool_atom_ok {B : Type} {onExit : ProcessOutcome → Prop} {p
       have hbs_le_new : bs.length ≤ elemSize * newCap :=
         Nat.le_trans hbs_le (Nat.mul_le_mul_left elemSize
           (Nat.le_of_lt (Pure.rawVecGrowCapGen_gt_old _ _ _)))
-      have hnew_lt63 : newPtr.toNat < 2 ^ 63 := Carbon.ABI.Rust.user_va_lt_two_pow_63 hnew_va
+      have hnew_lt63 : newPtr.toNat < 2 ^ 63 := AtomSep.ABI.Rust.user_va_lt_two_pow_63 hnew_va
       rw [RustVecBufOwn.pos_eq hnew_pos]
       refine Entails.trans
         (by sep_perm :
@@ -1124,7 +1048,7 @@ theorem do_reserve_pool_atom_ok {B : Type} {onExit : ProcessOutcome → Prop} {p
       refine sepExists_elim fun newPtr => ?_
       refine pure_sepConj_elim_left fun ⟨hnew_nz, hnew_al, hnew_va, hnew_bnd64⟩ => ?_
       refine Entails.trans ?_ (sepExists_intro _ newPtr)
-      have hnew_lt63 : newPtr.toNat < 2 ^ 63 := Carbon.ABI.Rust.user_va_lt_two_pow_63 hnew_va
+      have hnew_lt63 : newPtr.toNat < 2 ^ 63 := AtomSep.ABI.Rust.user_va_lt_two_pow_63 hnew_va
       rw [RustVecBufOwn.pos_eq hnew_pos]
       simp only [List.length_nil, Nat.sub_zero, ptsTo_nil, emp_sepConj, BitVec.add_zero]
       refine Entails.trans

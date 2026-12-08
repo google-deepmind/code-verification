@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Syscalls.Common
+public import Arm64.Trusted.Syscalls.Include.Uapi
 
 /-!
 # Thread Identity, Futex Wake, and Affinity Syscalls
@@ -48,10 +48,6 @@ def SYS_GETPID : BitVec 64 := 172#64
 
 /-- Linux AArch64 `gettid` syscall number (`__NR_gettid = 178`, `include/uapi/asm-generic/unistd.h:487`, `kernel/sys.c:979`). -/
 def SYS_GETTID : BitVec 64 := 178#64
-
-/-- 8-byte kernel `cpumask_t` (`CPU 0` online) written by `sched_getaffinity` under `.singleCpu0`. -/
-def SCHED_AFFINITY_MASK : List (BitVec 8) :=
-  [1#8, 0#8, 0#8, 0#8, 0#8, 0#8, 0#8, 0#8]
 
 /-- Serialize `numWords` 64-bit little-endian `cpumask_t` words masked to `[0, nrCpuIds)` bits,
     ensuring at least CPU 0 is active when `words` masks to all-zero (`cpumask_and(&p->cpus_mask,
@@ -95,9 +91,9 @@ def execGetpid (s : State) : State :=
       `(len * BITS_PER_BYTE) < nr_cpu_ids` (`(len * 8#32)` wraps modulo `2 ^ 32` when `len` has
       bits in `[31:29]`, e.g. `0x20000000` or `0x80000000`) and `(len & 7) != 0` -> `-EINVAL`
       (`kernel/sched/syscalls.c:1313-1316`);
-    - `[INTENTIONAL_OVERAPPROX]`: queries `s.oracle.schedGetaffinity s.oracleIdx` (`SchedAffinityResult`,
-      defaulting to `.singleCpu0`) to over-approximate host `nr_cpu_ids` (`1..8192`), active
-      `cpumask_t` bits, `zalloc_cpumask_var` `-ENOMEM`, and LSM `security_task_getscheduler` `-EPERM`;
+    - `[INTENTIONAL_OVERAPPROX]`: non-deterministically selects any host `nrCpuIds ∈ [1, 8192]`
+      and active `cpumask_t` word list `words`, plus optional `zalloc_cpumask_var` `-ENOMEM` and
+      LSM `security_task_getscheduler` `-EPERM` refusals;
     - if `(pid : Int32) < 0` (`pid.slt 0#32`), returns `-ESRCH` (`find_process_by_pid(pid)`
       returns `NULL` in `kernel/sched/syscalls.c:1284-1286`);
     - `[INTENTIONAL_SCOPE]`: if `pid != 0` (calling thread) and `pid != 1` (`SIM_TID`), fails closed
@@ -105,42 +101,36 @@ def execGetpid (s : State) : State :=
     - writes `retlen = min(len, cpumask_size())` bytes to `mask` (returning `-EFAULT` when
       `mask + retlen > USER_VA_LIMIT` or `mask` is unwritable at byte `0`, and failing closed with
       `.Exception` on partial-fault `copy_to_user`) and returns `retlen`. -/
-def execSchedGetaffinity (s : State) : State :=
+def execSchedGetaffinityRel (s s' : State) : Prop :=
   let pid   := s.readReg32 Reg.x0
   let len32 := s.readReg32 Reg.x1
   let mask  := s.readReg64 Reg.x2
   if (len32 * 8#32) == 0#32 || (len32 &&& 7#32) != 0#32 then
-    (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
+    s' = (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
   else
-    let q := s.oracle.schedGetaffinity s.oracleIdx
-    let nrCpuIds : Nat :=
-      match q with
-      | .hostMask n _ => max 1 (min 8192 n)
-      | _ => 1
-    let cpumaskSize := ((nrCpuIds + 63) / 64) * 8
-    let retlen := min len32.toNat cpumaskSize
-    let outBytes : List (BitVec 8) :=
-      match q with
-      | .hostMask _ ws => encodeSchedAffinityMask nrCpuIds ws (retlen / 8)
-      | _ => SCHED_AFFINITY_MASK
-    if (len32 * 8#32).toNat < nrCpuIds then
-      ((s.nextOracle).writeReg64 Reg.x0 (-EINVAL)).advancePC
-    else if q == .refuseEnomem then
-      ((s.nextOracle).writeReg64 Reg.x0 (-ENOMEM)).advancePC
-    else if pid.slt 0#32 then
-      ((s.nextOracle).writeReg64 Reg.x0 (-ESRCH)).advancePC
-    else if pid != 0#32 && pid != 1#32 then
-      s.setStatus (.Exception "unmodeled sched_getaffinity pid")
-    else if q == .refuseEperm then
-      ((s.nextOracle).writeReg64 Reg.x0 (-EPERM)).advancePC
-    else if !decide (mask.toNat + retlen ≤ USER_VA_LIMIT) || !s.mem.canWrite mask retlen then
-      if !decide (mask.toNat + retlen ≤ USER_VA_LIMIT) || !s.mem.canWrite mask 1 then
-        ((s.nextOracle).writeReg64 Reg.x0 EFAULT_RET).advancePC
+    ∃ nrCpuIds : Nat, 1 ≤ nrCpuIds ∧ nrCpuIds ≤ 8192 ∧
+      if (len32 * 8#32).toNat < nrCpuIds then
+        s' = (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
       else
-        s.setStatus (.Exception "unmodeled sched_getaffinity partial-fault copy_to_user")
-    else
-      (((s.setMem (s.mem.writeBytes mask outBytes)).nextOracle).writeReg64
-        Reg.x0 (BitVec.ofNat 64 retlen)).advancePC
+        s' = (s.writeReg64 Reg.x0 (-ENOMEM)).advancePC ∨
+        if pid.slt 0#32 then
+          s' = (s.writeReg64 Reg.x0 (-ESRCH)).advancePC
+        else if pid != 0#32 && pid != 1#32 then
+          s' = s.setStatus (.Exception "unmodeled sched_getaffinity pid")
+        else
+          s' = (s.writeReg64 Reg.x0 (-EPERM)).advancePC ∨
+          let cpumaskSize := ((nrCpuIds + 63) / 64) * 8
+          let retlen := min len32.toNat cpumaskSize
+          if !decide (mask.toNat + retlen ≤ USER_VA_LIMIT) || !s.mem.canWrite mask retlen then
+            if !decide (mask.toNat + retlen ≤ USER_VA_LIMIT) || !s.mem.canWrite mask 1 then
+              s' = (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
+            else
+              s' = s.setStatus (.Exception "unmodeled sched_getaffinity partial-fault copy_to_user")
+          else
+            ∃ words : List (BitVec 64),
+              let outBytes := encodeSchedAffinityMask nrCpuIds words (retlen / 8)
+              s' = ((s.setMem (s.mem.writeBytes mask outBytes)).writeReg64
+                Reg.x0 (BitVec.ofNat 64 retlen)).advancePC
 
 /-- `futex(uaddr, futex_op, val, ...)` (`__NR_futex = 98`, `SYSCALL_DEFINE6(futex)` -> `do_futex`
     in `kernel/futex/syscalls.c:108,191` -> `futex_wake` in `kernel/futex/waitwake.c:178` ->
@@ -181,5 +171,21 @@ def execFutex (s : State) : State :=
     (s.writeReg64 Reg.x0 EFAULT_RET).advancePC
   else
     s.setStatus (.Exception "unmodeled shared futex on non-writable memory")
+
+namespace Syscall
+
+/-- Dispatch table for single-thread identity, futex-wake, and CPU-affinity syscalls
+    (`set_tid_address`, `futex`, `sched_getaffinity`, `getpid`, `gettid`). -/
+def miscTable : List (BitVec 64 × SyscallRel) :=
+  [(SYS_SET_TID_ADDRESS, SvcRel.ofFn execSetTidAddress),
+   (SYS_FUTEX, SvcRel.ofFn execFutex),
+   (SYS_SCHED_GETAFFINITY, execSchedGetaffinityRel),
+   (SYS_GETPID, SvcRel.ofFn execGetpid),
+   (SYS_GETTID, SvcRel.ofFn execGetpid)]
+
+/-- Syscall dispatcher for `miscTable`. -/
+def misc : SyscallRel := dispatch miscTable
+
+end Syscall
 
 end Arm64

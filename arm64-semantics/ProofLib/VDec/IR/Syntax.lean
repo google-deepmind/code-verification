@@ -33,7 +33,7 @@ set_option autoImplicit false
 
 namespace VDec.IR
 
-open Arm64 Carbon
+open Arm64 AtomSep
 
 /-- Block identifier (index into `IRFn.blocks`). -/
 abbrev BlockId := Nat
@@ -188,6 +188,8 @@ inductive PureOp where
   | simdDeinterleave (q : Bool) (size : BitVec 2) (selem sIdx : Nat)
   | simdInterleave (q : Bool) (size : BitVec 2) (selem k : Nat)
   | simdLd4rLane (q : Bool) (size : BitVec 2) (s : Nat)
+  | simdPackSingle (w : MemWidth) (idx : Nat)
+  | simdSetLaneFromChunk (w : MemWidth) (idx s : Nat)
   deriving Repr
 
 /-- Alias for `Arm64.AtomicOp` used by `Op.atomicRmw`. -/
@@ -215,8 +217,9 @@ inductive Op where
   | atomicRmw (op : AtomicRmwOp) (w : MemWidth) (out64 : Bool) (addr : Nat) (val : Nat)
   | cas (w : MemWidth) (out64 : Bool) (addr : Nat) (cmp : Nat) (newVal : Nat)
   | stxr (w : MemWidth) (addr : Nat) (val : Nat)
-  | call (sym : SymId) (args : List Nat) (retCount : Nat)
-  | callIndirect (target : VarId) (args : List VarId) (retCount : Nat)
+  | call (sym : SymId) (args : List Nat) (retCount : Nat) (vretCount : Nat := 0)
+  | callIndirect (target : VarId) (args : List VarId) (retCount : Nat) (isSret : Bool := false)
+      (vargCount : Nat := 0) (vretCount : Nat := 0)
   deriving Repr
 
 /-- Branch condition evaluated over De Bruijn variable indices. -/
@@ -239,7 +242,7 @@ inductive Term where
   | ret (vals : List Nat)
   | tailCall (sym : SymId) (args : List Nat)
   | callNoRet (sym : SymId) (args : List Nat)
-  | tailCallIndirect (target : VarId) (args : List VarId)
+  | tailCallIndirect (target : VarId) (args : List VarId) (vargCount : Nat := 0) (vretCount : Nat := 0)
   | switch (scrut : Nat) (cases : List (BitVec 64 × BlockId × List Nat))
   | unreachable
   deriving Repr
@@ -497,6 +500,20 @@ end
         | _   => (args.getD 0 (.v128 0#128)).as128
       let raw1 : BitVec 128 := (args.getD 1 (.v128 0#128)).as128
       .v128 (evalSimdLd4rLaneVal q size s raw0 raw1)
+  | .simdPackSingle w idx, args =>
+      let bits := evalSimdPackSingleBits w idx (args.map Val.as128)
+      let total := args.length * w.bytes
+      if total <= 4 then .i32 (bits.truncate 32)
+      else if total <= 8 then .i64 (bits.truncate 64)
+      else .v128 bits
+  | .simdSetLaneFromChunk w idx s, [oldV, raw] =>
+      let raw128 : BitVec 128 :=
+        match raw with
+        | .i32 x => x.zeroExtend 128
+        | .i64 x => x.zeroExtend 128
+        | .v128 x => x
+        | _ => 0#128
+      .v128 (evalSimdSetLaneFromChunkVal w idx s oldV.as128 raw128)
   | _, _ => .i64 0#64
 
 /-- Evaluate a `Cond` against `env`. -/

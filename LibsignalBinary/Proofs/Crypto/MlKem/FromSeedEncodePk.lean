@@ -49,11 +49,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedEncodePk
 
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac SepProp MachineRegs StackBelow Entails Reaches regsOwn ptsTo ptsTo_append
   ptsToUninit ptsToUninit_add
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom
 )
@@ -281,7 +281,7 @@ theorem step_encode_pk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   have hrho_20d0 : ptsTo (sp + 0x20d0#64) .full rho =
       (ptsTo (sp + 0x20d0#64) .full (leBytes128 vr0) ∗
        ptsTo (sp + 0x20e0#64) .full (leBytes128 vr1)) := by
-    rw [hrho_eq, ptsTo_append (by simp), Carbon.length_leBytes128]
+    rw [hrho_eq, ptsTo_append (by simp), AtomSep.length_leBytes128]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
   have h2bb0_split : ptsToUninit (sp + 0x2bb0#64) 0x20 =
       (ptsToUninit (sp + 0x2bb0#64) 16 ∗ ptsToUninit (sp + 0x2bc0#64) 16) := by
@@ -300,7 +300,7 @@ theorem step_encode_pk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     have hpk_split : pk = pk2 ++ (leBytes128 vr0 ++ leBytes128 vr1) := by dsimp [pk]; rw [hrho_eq]
     rw [hpk_split,
         ptsTo_append (by simp [hpk2_len]), hpk2_len,
-        ptsTo_append (by simp), Carbon.length_leBytes128]
+        ptsTo_append (by simp), AtomSep.length_leBytes128]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
   have hm_6cf0 :
       (ptsToUninit (sp + 0x6cf0#64) 0x180 ∗ ptsToUninit (sp + 0x6e70#64) 0x320) =
@@ -379,7 +379,7 @@ theorem step_encode_pk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     rw [hpk_len]; unfold keccakSlicePairBytes
     simp only [List.append_assoc]
     repeat rw [ptsTo_append (by simp)]
-    simp only [Carbon.Pure.leBytes64_length, BitVec.add_assoc, BitVec.reduceAdd]
+    simp only [AtomSep.Pure.leBytes64_length, BitVec.add_assoc, BitVec.reduceAdd]
   refine reaches_exit_kp_subAtom pkKeccakPrepSubAtom rfl hlinkK (endOff := 0x6f6c)
     (P' := FromSeedLoadedCtx pl ∗
       ptsTo (sp + 0x74e0#64) .full (leBytes128 0#128) ∗
@@ -400,8 +400,8 @@ theorem step_encode_pk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
        ptsToUninit (sp + 0x7310#64) 0x1d0 ∗ ptsToUninit (sp + 0x7500#64) 0x10 ∗ R)) rfl ?_ ?_
   swap
   · rw [← hm_desc]; sep_frame
-  refine reaches_forget_at (Carbon.length_leBytes128 0#128) (addr := sp + 0x74e0#64) ?_
-  refine reaches_forget_at (Carbon.length_leBytes128 0#128) (addr := sp + 0x74f0#64) ?_
+  refine reaches_forget_at (AtomSep.length_leBytes128 0#128) (addr := sp + 0x74e0#64) ?_
+  refine reaches_forget_at (AtomSep.length_leBytes128 0#128) (addr := sp + 0x74f0#64) ?_
   refine reaches_pull_kp_ctx (pl := pl) ?_
   -- `+0x6f6c`: `keccak2_136_06(sp + 0x2730, sp + 0x74e0, sp + 0x7190)`
   refine step_kp_keccak2_06_single hk .full .full pk (cap := remCap)
@@ -428,12 +428,12 @@ theorem step_encode_pk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       rw [← hz_pair, hz_eq]; exact (List.take_append_drop 32 seed.toList).symm
     have hd_len : d.length = 32 := by simp [d, hseed_len]
     rw [hs64, ptsTo_append (by simp [hd_len]), hd_len,
-        ptsTo_append (by simp), Carbon.length_leBytes128]
+        ptsTo_append (by simp), AtomSep.length_leBytes128]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
   have hhPk_74e0 : ptsTo (sp + 0x74e0#64) .full hPk =
       (ptsTo (sp + 0x74e0#64) .full (leBytes128 vh0) ∗
        ptsTo (sp + 0x74f0#64) .full (leBytes128 vh1)) := by
-    rw [hhPk_eq, ptsTo_append (by simp), Carbon.length_leBytes128]
+    rw [hhPk_eq, ptsTo_append (by simp), AtomSep.length_leBytes128]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
   have h20f0_split : ptsToUninit (sp + 0x20f0#64) 0x20 =
       (ptsToUninit (sp + 0x20f0#64) 16 ∗ ptsToUninit (sp + 0x2100#64) 16) := by
@@ -508,8 +508,8 @@ theorem step_encode_pk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         ptsTo_append (by simp [hrho_len, hhPk_len, hsHatBs_len, hz_len]), hrho_len,
         ptsTo_append (by simp [hhPk_len, hsHatBs_len, hz_len]), hhPk_len,
         ptsTo_append (by simp [hsHatBs_len, hz_len]), hsHatBs_len,
-        hhPk_eq, ptsTo_append (by simp), Carbon.length_leBytes128,
-        hz_pair, ptsTo_append (by simp), Carbon.length_leBytes128]
+        hhPk_eq, ptsTo_append (by simp), AtomSep.length_leBytes128,
+        hz_pair, ptsTo_append (by simp), AtomSep.length_leBytes128]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_perm
   have hm_4410_1e60 :
       (ptsToUninit (sp + 0x4410#64) 0x1200 ∗ ptsToUninit (sp + 0x5610#64) 0x0c60) =

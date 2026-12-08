@@ -10,11 +10,9 @@ limitations under the License.
 module
 
 import Symbolic.Proofs.Swarm.TRREF.GrowthRecvPure.Helpers3APure
-import Symbolic.Proofs.Swarm.TRREF.GrowthRecvPure.Helpers1APure
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSession
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Assemble
 public import Symbolic.Proofs.SpecLemmas.ProofHubsPure -- proof-setup: allow-public-import
-public import Symbolic.Proofs.Swarm.TRREF.GrowthRecvPure.Helpers1BPure -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.TRREF.GrowthRecvPure.Helpers2BPure -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.SHARED.StateSizePure
 
@@ -35,12 +33,13 @@ open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification
 open CryptoVerification.LibsignalSpqrV1
 open CryptoVerification.LibsignalTripleRatchet
+open Symbolic.Swarm.TRREF
 open Symbolic.Swarm.TRREF.SpqrSemOf
+open Symbolic.Swarm.TRREF.GrowthRecv
 open CryptoVerification.SpqrV1.Top.StateSize.SymP3
 open CryptoVerification.SpqrV1.ProtoRepr
 
-theorem encodeState_v1_chain_length_le
-    (F : ShaCompress) (K : MlKem) (mac : HmacFn)
+theorem encodeState_v1_chain_length_le (F : ShaCompress) (K : MlKem) (mac : HmacFn)
     (st1 : (spqrDepsWithMac F K mac).States) (chain2 : Chain) :
     ((spqrDepsWithMac F K mac).encodeState {
       inner := some ((spqrDepsWithMac F K mac).statesIntoPb st1)
@@ -214,8 +213,7 @@ theorem statesFromPb_raw_le_v1Weight {F : ShaCompress} {K : MlKem} {mac : HmacFn
             let uc ← Unchunked.SendCt.Ct1Sent.from_pb (spqrAuthApiWithMac F mac) u
             let sendingCt1 ← encoderFromPbStateDecode spqrPolyApi s.sendingCt1
             let receivingEk ← decoderFromPbStateDecode spqrPolyApi s.receivingEk
-            Except.ok { uc := uc, sending_ct1 := sendingCt1, receiving_ek := receivingEk }) =
-              Except.ok v := by
+            Except.ok { uc := uc, sending_ct1 := sendingCt1, receiving_ek := receivingEk }) = Except.ok v := by
           split at hv <;> [split at hv <;> [contradiction; exact hv]; exact hv]
         rcases except_bind_eq_ok hbody with ⟨uc, huc', hv2⟩; rcases except_bind_eq_ok hv2 with ⟨enc, henc, hv3⟩
         rcases except_bind_eq_ok hv3 with ⟨dec, hdec, hv4⟩; have hinj2 := Except.ok.inj hv4; subst hinj2
@@ -359,8 +357,7 @@ theorem statesFromPb_headerSent_ptsNeeded {F : ShaCompress} {K : MlKem} {mac : H
 theorem recv_headerSent_raw_le {F : ShaCompress} {K : MlKem} {mac : HmacFn}
     {s0 : Chunked.SendEk.HeaderSent spqrPolyApi (spqrAuthApiWithMac F mac)}
     {sckaMsg : Message spqrPolyApi}
-    {recvOut : V1Recv spqrPolyApi (spqrAuthApiWithMac F mac)}
-    (hpts : s0.receiving_ct1.ptsNeeded ≤ 480)
+    {recvOut : V1Recv spqrPolyApi (spqrAuthApiWithMac F mac)} (hpts : s0.receiving_ct1.ptsNeeded ≤ 480)
     (h : (States.headerSent s0).recv K sckaMsg = .ok recvOut) :
     rawV1State recvOut.state.into_pb ≤ rawV1State (States.headerSent s0).into_pb + 1000 := by
   unfold States.recv at h; dsimp only [] at h; split at h <;> [contradiction; skip]

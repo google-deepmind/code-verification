@@ -40,8 +40,8 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.Top
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (GName SepProp SepPersistent)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (GName SepProp SepPersistent)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface MallocngPlacement)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open CryptoGames.LibsignalSession (ShaCompress)
@@ -66,6 +66,42 @@ export LibsignalBinary.Proofs.Protocol.Spec (
 export LibsignalBinary.Proofs.Protocol.BundleLoadedCtx (
   ProtocolFullPlacement ProtocolFullLoadedCtx
   protocolFullLoadedCtx_to_carved protocolFullLoadedCtx_to_allocDrop protocolFullLoadedCtx_to_core
+)
+export LibsignalBinary.Proofs.Protocol.BundleLoadedCtx (
+  ProtocolPqxdhCanonPlacement ProtocolPqxdhCanonCtx protocolFullLoadedCtx_to_pqxdhCanon
+)
+export LibsignalBinary.Proofs.Protocol.BundleLoadedCtx (
+  ProtocolSessionCoreCtx protocolSessionCtx_to_core protocolFullLoadedCtx_to_sessionCore
+)
+export LibsignalBinary.Proofs.Protocol.BundleLoadedCtx (
+  ProtocolCodecsCoreNoTryFromCtx ProtocolCodecsCoreCtx protocolCodecsCoreCtx_to_noTryFrom
+)
+export LibsignalBinary.Proofs.Protocol.BundleLoadedCtx (
+  protocolCodecsCtx_to_core protocolFullLoadedCtx_to_codecsCore
+  protocolFullLoadedCtx_to_codecsCoreNoTryFrom
+)
+export LibsignalBinary.Proofs.Protocol.BundleLoadedCtx (
+  ProtocolRatchetCoreCtx ProtocolMkgGenCtx ProtocolSetSessionStateCtx
+  ProtocolSessionSerializeCtx ProtocolFindRecvChainCtx
+)
+export LibsignalBinary.Proofs.Protocol.BundleLoadedCtx (
+  ProtocolHandshakeKeysDeriveCtx ProtocolRootKeyCreateChainCtx
+  ProtocolPqxdhAcceptCtx ProtocolInitBobSessionCtx ProtocolConsumeMkCtx
+)
+export LibsignalBinary.Proofs.Protocol.BundleLoadedCtx (
+  ProtocolChainKeyMsgKeysCtx ProtocolChainKeyNextCtx
+  protocolRatchetPqxdhCtx_to_core protocolFullLoadedCtx_to_ratchetCore
+  protocolFullLoadedCtx_to_setSessionState
+)
+export LibsignalBinary.Proofs.Protocol.BundleLoadedCtx (
+  protocolFullLoadedCtx_to_sessionSerialize protocolFullLoadedCtx_to_findRecvChain
+  protocolFullLoadedCtx_to_mkgGen protocolFullLoadedCtx_to_handshakeKeysDerive
+  protocolFullLoadedCtx_to_rootKeyCreateChain
+)
+export LibsignalBinary.Proofs.Protocol.BundleLoadedCtx (
+  protocolFullLoadedCtx_to_pqxdhAccept protocolFullLoadedCtx_to_initBobSession
+  protocolFullLoadedCtx_to_consumeMk protocolFullLoadedCtx_to_ckMsgKeys
+  protocolFullLoadedCtx_to_ckNext
 )
 export LibsignalBinary.Proofs.Protocol.BundleLoadedCtx (
   protocolFullLoadedCtx_to_crypto protocolFullLoadedCtx_to_codecs
@@ -96,8 +132,16 @@ export LibsignalBinary.Proofs.Protocol.BundleSpec (
   mallocngWithFrame_reallocStackNeed mallocngWithFrame_freeStackNeed
 )
 export LibsignalBinary.Proofs.Protocol.BundleSpec (
-  ProtocolPoolExtDeps ProtocolPoolAllocContracts ProtocolSatisfiesFull
-  protocolPoolAllocContracts_holds protocolSatisfiesFull_holds
+  ProtocolPoolExtDeps ProtocolPoolCodecNoTryFromContracts ProtocolPoolCodecContracts
+  ProtocolPoolAllocContracts ProtocolSatisfiesFull
+)
+export LibsignalBinary.Proofs.Protocol.BundleSpec (
+  protocolPoolCodecNoTryFromContracts_of_core protocolPoolCodecContracts_of_core
+)
+export LibsignalBinary.Proofs.Protocol.BundleSpec (
+  session_record_serialize_pool_with_frame_ok ratchet_consume_mk_abort_loc_pool_of_ctxs
+  protocolPoolAllocContracts_of_codecsCore protocolPoolAllocContracts_holds
+  protocolSatisfiesFull_holds
 )
 
 /-- Module-level link interface satisfaction (`0-sorry`, matching `Protocol.Spec`). -/

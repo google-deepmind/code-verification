@@ -31,7 +31,7 @@ set_option autoImplicit false
 
 namespace VDec.Lift
 
-open Arm64 Carbon Carbon.ObjLink VDec.IR
+open Arm64 AtomSep AtomSep.ObjLink VDec.IR
 
 /-! ## Balanced Depth-5 Register Tree (`O(5)` Kernel Lookup/Update) -/
 

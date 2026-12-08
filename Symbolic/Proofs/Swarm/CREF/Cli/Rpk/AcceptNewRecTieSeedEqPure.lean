@@ -71,8 +71,7 @@ concretized bytes also match a MAC computed from a distinct receive-chain seed `
     (g : Ghost) (ms : List Move) (t : DY.Bytes) : Prop :=
   let tr := runTraceMoves r ms
   ∃ msg, parseTrSignalMsg t = some msg ∧ msg.version = messageVersion ∧
-    ∃ seed ∈ skippedSeedsFor tr msg, ∃ (salt : DY.Bytes) (st₀ : TRState),
-      st₀ ∈ availableStates r tr ∧
+    ∃ seed ∈ skippedSeedsFor tr msg, ∃ (salt : DY.Bytes) (st₀ : TRState), st₀ ∈ availableStates r tr ∧
       (findRecvChain st₀.toDRState.recv msg.ratchetKey).isSome = true ∧
       msg.mac = computeMac (trMsgKeys salt seed).macKey st₀.peerIk st₀.myIk msg.wire ∧
     ∃ st ∈ availableStates r tr, ∃ c ∈ st.toDRState.recv, ∃ seed' c',
@@ -89,8 +88,7 @@ concretized bytes also match a MAC computed from a distinct receive-chain seed `
   ∀ t, A2bCrossSeedMacGuess interpretation r₀ S g ms t → RecvCollision interpretation r₀ S g ms t
 
 theorem a2b_mem_skippedSeedsFor {tr : ExecTrace} {skIdx : Nat} {s : SessionInfo}
-    {msg : TRSignalMsg} {seed : DY.Bytes} {rIdx srcIdx : Nat}
-    (hsk : (tr.at? skIdx : Option TREntry) =
+    {msg : TRSignalMsg} {seed : DY.Bytes} {rIdx srcIdx : Nat} (hsk : (tr.at? skIdx : Option TREntry) =
       some ⟨TREvent.SkippedKeyStored s msg.ratchetKey msg.counter seed rIdx srcIdx⟩) :
     seed ∈ skippedSeedsFor tr msg := by
   have hlt : skIdx < tr.length := by

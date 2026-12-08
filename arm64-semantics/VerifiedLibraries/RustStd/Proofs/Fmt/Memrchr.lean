@@ -32,8 +32,8 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-- ABI contract for `core::slice::memchr::memrchr(needle: u8, text: &[u8]) -> Option<usize>`.
     Returns `(x0 = 1, x1 = idx)` when `Pure.findLastByte bs (rb.x0.truncate 8) = some idx`
@@ -50,13 +50,7 @@ def memrchrSpec (ptr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) : AbiSpec 
       | none => rb'.x0 = 0#64⌝ ∗
     ptsTo ptr dq bs
 
-theorem memrchrSpec_frameX16 (ptr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
-    (memrchrSpec ptr dq bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem memrchrSpec_frameX30 (ptr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
-    (memrchrSpec ptr dq bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames memrchrSpec
 
 /-! ## Pure BitVec & Slice Read Helpers -/
 
@@ -78,38 +72,38 @@ private def MemrchrFrame (rb : MachineRegs) : SepProp :=
   ptsTo (rb.sp - 16#64) .full (leBytes64 rb.x29 ++ leBytes64 rb.x30)
 
 private theorem readSlice_one_getD {bs : List (BitVec 8)} {idx : Nat} (h : idx < bs.length) :
-    (Carbon.Pure.readSlice bs idx 1).getD 0 0#8 = bs[idx] := by
-  unfold Carbon.Pure.readSlice
+    (AtomSep.Pure.readSlice bs idx 1).getD 0 0#8 = bs[idx] := by
+  unfold AtomSep.Pure.readSlice
   simp [h]
 
 private theorem word64OfBytesLE_readSlice16_zero {bs : List (BitVec 8)} {off : Nat}
     (h : off + 16 ≤ bs.length) :
-    word64OfBytesLE (Carbon.Pure.readSlice bs off 16) 0 = word64OfBytesLE bs off := by
-  have hle1 : leBytes64 (word64OfBytesLE (Carbon.Pure.readSlice bs off 16) 0) =
-      ((Carbon.Pure.readSlice bs off 16).drop 0).take 8 :=
-    Carbon.Pure.leBytes64_word64OfBytesLE (by rw [Carbon.Pure.readSlice_length h]; decide)
+    word64OfBytesLE (AtomSep.Pure.readSlice bs off 16) 0 = word64OfBytesLE bs off := by
+  have hle1 : leBytes64 (word64OfBytesLE (AtomSep.Pure.readSlice bs off 16) 0) =
+      ((AtomSep.Pure.readSlice bs off 16).drop 0).take 8 :=
+    AtomSep.Pure.leBytes64_word64OfBytesLE (by rw [AtomSep.Pure.readSlice_length h]; decide)
   have hle2 : leBytes64 (word64OfBytesLE bs off) = (bs.drop off).take 8 :=
-    Carbon.Pure.leBytes64_word64OfBytesLE (by omega)
-  have heq : leBytes64 (word64OfBytesLE (Carbon.Pure.readSlice bs off 16) 0) =
+    AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)
+  have heq : leBytes64 (word64OfBytesLE (AtomSep.Pure.readSlice bs off 16) 0) =
       leBytes64 (word64OfBytesLE bs off) := by
     rw [hle1, hle2]
-    unfold Carbon.Pure.readSlice
+    unfold AtomSep.Pure.readSlice
     simp [List.take_take]
   have hw := congrArg (fun l => word64OfBytesLE l 0) heq
   simpa using hw
 
 private theorem word64OfBytesLE_readSlice16_eight {bs : List (BitVec 8)} {off : Nat}
     (h : off + 16 ≤ bs.length) :
-    word64OfBytesLE (Carbon.Pure.readSlice bs off 16) 8 = word64OfBytesLE bs (off + 8) := by
-  have hle1 : leBytes64 (word64OfBytesLE (Carbon.Pure.readSlice bs off 16) 8) =
-      ((Carbon.Pure.readSlice bs off 16).drop 8).take 8 :=
-    Carbon.Pure.leBytes64_word64OfBytesLE (by rw [Carbon.Pure.readSlice_length h]; decide)
+    word64OfBytesLE (AtomSep.Pure.readSlice bs off 16) 8 = word64OfBytesLE bs (off + 8) := by
+  have hle1 : leBytes64 (word64OfBytesLE (AtomSep.Pure.readSlice bs off 16) 8) =
+      ((AtomSep.Pure.readSlice bs off 16).drop 8).take 8 :=
+    AtomSep.Pure.leBytes64_word64OfBytesLE (by rw [AtomSep.Pure.readSlice_length h]; decide)
   have hle2 : leBytes64 (word64OfBytesLE bs (off + 8)) = (bs.drop (off + 8)).take 8 :=
-    Carbon.Pure.leBytes64_word64OfBytesLE (by omega)
-  have heq : leBytes64 (word64OfBytesLE (Carbon.Pure.readSlice bs off 16) 8) =
+    AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)
+  have heq : leBytes64 (word64OfBytesLE (AtomSep.Pure.readSlice bs off 16) 8) =
       leBytes64 (word64OfBytesLE bs (off + 8)) := by
     rw [hle1, hle2]
-    unfold Carbon.Pure.readSlice
+    unfold AtomSep.Pure.readSlice
     rw [List.drop_take, List.drop_drop, List.take_take]
     simp
   have hw := congrArg (fun l => word64OfBytesLE l 0) heq

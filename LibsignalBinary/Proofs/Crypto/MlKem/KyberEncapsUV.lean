@@ -53,11 +53,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsUV
 
 open Arm64 (leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Entails MachineRegs Reaches SepProp StackBelow
   ptsTo ptsToU128 ptsToUninit ptsTo_uninit_of_full bupd_frame_r bupd_sepConj regsOwn
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.MLKEM (Poly16 bytesToPoly16)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak (shake256List)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.MlKem (
@@ -135,12 +135,12 @@ attribute [local irreducible]
 private theorem bupd_ptsTo_cons {addr : BitVec 64} {bs : List (BitVec 8)} {n : Nat} {P Q : SepProp}
     (hlen : bs.length = n) (h : P ⊢ |==> Q) :
     (ptsTo addr .full bs ∗ P) ⊢ |==> (ptsToUninit addr n ∗ Q) :=
-  (Carbon.sepConj_mono (hlen ▸ ptsTo_uninit_of_full addr bs) h).trans (bupd_sepConj _ _)
+  (AtomSep.sepConj_mono (hlen ▸ ptsTo_uninit_of_full addr bs) h).trans (bupd_sepConj _ _)
 
 private theorem bupd_ptsTo_frame {addr : BitVec 64} {bs : List (BitVec 8)} {n : Nat} {R : SepProp}
     (hlen : bs.length = n) :
     (ptsTo addr .full bs ∗ R) ⊢ |==> (ptsToUninit addr n ∗ R) :=
-  (Carbon.sepConj_mono_left R (hlen ▸ ptsTo_uninit_of_full addr bs)).trans (bupd_frame_r _ _)
+  (AtomSep.sepConj_mono_left R (hlen ▸ ptsTo_uninit_of_full addr bs)).trans (bupd_frame_r _ _)
 
 private theorem demote_rHat_e1 {onExit : ProcessOutcome → Prop} {pc spF : BitVec 64}
     {r0Bs r1Bs r2Bs r3Bs : List (BitVec 8)} {e1_0 e1_1 e1_2 e1_3 : Poly16}
@@ -402,7 +402,7 @@ theorem step_encaps_uv {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   rw [h810_sp, h8e0_sp, h3450_sp, h3a68_sp, h5a70_sp]
   refine Reaches.mono_pre (P' := ptsTo (spF + 0x9a0#64) .full _ ∗ _) (by sep_cancel; exact Entails.refl _)
     (forget_ptsTo_at (addr := spF + 0x9a0#64) (bs := leBytes64 0x2000#64) ?_)
-  rw [Carbon.Pure.leBytes64_length]
+  rw [AtomSep.Pure.leBytes64_length]
   refine merge_uninit_sp spF 0x9a0 8 8 0x9a8 16 rfl rfl (by decide) ?_
   refine merge_uninit_sp spF 0x970 48 16 0x9a0 64 rfl rfl (by decide) ?_
   refine merge_uninit_sp spF 0x3250 512 0x618 0x3450 0x818 rfl rfl (by decide) ?_

@@ -43,10 +43,10 @@ namespace LibsignalBinary.Proofs.Spqr.AutoArm64W1S3Chunked
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp Dfrac Entails emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
+open AtomSep (SepProp Dfrac Entails emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   pure_sepConj_intro_left sepExists_intro sepConj_mono sepConj_mono_left sepConj_mono_right
   ptsTo_append length_leBytes64)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoVerification.LibsignalSpqrV1 (PolynomialEncoder PolynomialDecoder
   pbToProtoPolyEncoder pbToProtoPolyDecoder V1State)
 open CryptoVerification.LibsignalSpqrV1.Proto (WireType DecodeErr

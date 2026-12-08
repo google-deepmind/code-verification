@@ -33,8 +33,8 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.Scalar
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac AbiSpec AbiCallOk Reaches Entails)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (SepProp SepPersistent Dfrac AbiSpec AbiCallOk Reaches Entails)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB5_6Scalar11as_radix_16Atom
   rNvXs_NtNtNtCs2kXltWtc1W_4core4iter8adapters3revINtB4_3RevINtNtB6_3map3MapINtNtNtBa_3ops5range5RangejENCNvMsm_NtCsk1SDsd9Puwl_16curve25519_dalek6scalarNtB1K_6Scalar7bits_le0EENtNtNtB8_6traits8iterator8Iterator3nthB1MAtom
@@ -173,7 +173,7 @@ private theorem abiCallOk_mono_ctx {onExit : ProcessOutcome → Prop} {entry : B
     {ctx ctx' : SepProp} {spec : AbiSpec} (h : ctx ⊢ ctx')
     (hok : AbiCallOk onExit entry ctx' spec) : AbiCallOk onExit entry ctx spec := by
   intro rb cap hsp hle
-  exact Reaches.mono_pre (Carbon.sepConj_mono_left _ h) (hok rb cap hsp hle)
+  exact Reaches.mono_pre (AtomSep.sepConj_mono_left _ h) (hok rb cap hsp hle)
 
 theorem scalar_as_radix_16_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]

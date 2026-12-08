@@ -38,7 +38,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.Wave2Decompile
 
-open Arm64 Arm64.Process Arm64.Obj Carbon Carbon.ObjLink
+open Arm64 Arm64.Process Arm64.Obj AtomSep AtomSep.ObjLink
 open VDec.IR VDec.Lift VDec.Extract VDec.High
 
 private abbrev allCalleeSymLocs : List (Loc × SymVal) :=

@@ -38,7 +38,7 @@ public section
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
 
 attribute [local simp]
@@ -96,21 +96,7 @@ abbrev stdoutFlushAtom : CodeAtom :=
     ∃ₛ (flushed bufAfter : List (BitVec 8)), ⌜flushed ++ bufAfter = bs⌝ ∗
       StdoutInstanceReady pl m bufAfter ∗ stdoutStream (outBytes ++ flushed)
 
-theorem stdoutRefWriteAllSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (selfRefPtr stdoutStructPtr strPtr tp tid : BitVec 64)
-    (dqRef dqStd dqTp dqTid dqLse dq : Dfrac) (lseFlag : BitVec 8)
-    (bs outBytes : List (BitVec 8)) :
-    (stdoutRefWriteAllSpec pl m selfRefPtr stdoutStructPtr strPtr tp tid
-      dqRef dqStd dqTp dqTid dqLse dq lseFlag bs outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdoutRefWriteAllSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (selfRefPtr stdoutStructPtr strPtr tp tid : BitVec 64)
-    (dqRef dqStd dqTp dqTid dqLse dq : Dfrac) (lseFlag : BitVec 8)
-    (bs outBytes : List (BitVec 8)) :
-    (stdoutRefWriteAllSpec pl m selfRefPtr stdoutStructPtr strPtr tp tid
-      dqRef dqStd dqTp dqTid dqLse dq lseFlag bs outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdoutRefWriteAllSpec
 
 attribute [local simp] stdoutRefWriteAllSpec_frameX16 stdoutRefWriteAllSpec_frameX30
 
@@ -248,21 +234,7 @@ theorem stdout_ref_write_all_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
     ∃ₛ (flushed bufAfter : List (BitVec 8)), ⌜flushed ++ bufAfter = bs⌝ ∗
       StdoutInstanceReady pl m bufAfter ∗ stdoutStream (outBytes ++ flushed)
 
-theorem stdoutWriteAllSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (stdoutStructPtr strPtr tp tid : BitVec 64)
-    (dqStd dqTp dqTid dqLse dq : Dfrac) (lseFlag : BitVec 8)
-    (bs outBytes : List (BitVec 8)) :
-    (stdoutWriteAllSpec pl m stdoutStructPtr strPtr tp tid
-      dqStd dqTp dqTid dqLse dq lseFlag bs outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdoutWriteAllSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (stdoutStructPtr strPtr tp tid : BitVec 64)
-    (dqStd dqTp dqTid dqLse dq : Dfrac) (lseFlag : BitVec 8)
-    (bs outBytes : List (BitVec 8)) :
-    (stdoutWriteAllSpec pl m stdoutStructPtr strPtr tp tid
-      dqStd dqTp dqTid dqLse dq lseFlag bs outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdoutWriteAllSpec
 
 theorem stdout_write_all_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
@@ -346,21 +318,7 @@ theorem stdout_write_all_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗
     StdoutInstanceReady pl m [] ∗ stdoutStream (outBytes ++ bufBytes)
 
-theorem stdoutRefFlushSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (selfRefPtr stdoutStructPtr tp tid : BitVec 64)
-    (dqRef dqStd dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (bufBytes outBytes : List (BitVec 8)) :
-    (stdoutRefFlushSpec pl m selfRefPtr stdoutStructPtr tp tid
-      dqRef dqStd dqTp dqTid dqLse lseFlag bufBytes outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdoutRefFlushSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (selfRefPtr stdoutStructPtr tp tid : BitVec 64)
-    (dqRef dqStd dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (bufBytes outBytes : List (BitVec 8)) :
-    (stdoutRefFlushSpec pl m selfRefPtr stdoutStructPtr tp tid
-      dqRef dqStd dqTp dqTid dqLse lseFlag bufBytes outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdoutRefFlushSpec
 
 attribute [local simp] stdoutRefFlushSpec_frameX16 stdoutRefFlushSpec_frameX30
 
@@ -484,21 +442,7 @@ theorem stdout_ref_flush_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") dqLse lseFlag ∗
     StdoutInstanceReady pl m [] ∗ stdoutStream (outBytes ++ bufBytes)
 
-theorem stdoutFlushSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (stdoutStructPtr tp tid : BitVec 64)
-    (dqStd dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (bufBytes outBytes : List (BitVec 8)) :
-    (stdoutFlushSpec pl m stdoutStructPtr tp tid
-      dqStd dqTp dqTid dqLse lseFlag bufBytes outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdoutFlushSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (stdoutStructPtr tp tid : BitVec 64)
-    (dqStd dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (bufBytes outBytes : List (BitVec 8)) :
-    (stdoutFlushSpec pl m stdoutStructPtr tp tid
-      dqStd dqTp dqTid dqLse lseFlag bufBytes outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdoutFlushSpec
 
 theorem stdout_flush_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)

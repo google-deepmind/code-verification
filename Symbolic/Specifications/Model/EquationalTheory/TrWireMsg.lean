@@ -17,6 +17,8 @@ import Std.Tactic.BVDecide.Normalize.Prop
 /-!
 # Triple Ratchet `SignalMessage` Wire Terms
 
+**Trusted: definitions used by the statement.**
+
 DyLean term algebra and attacker deduction rules for the MAC-authenticated portion of a Triple
 Ratchet `SignalMessage` (version byte plus protobuf body, parameterized by `EncodingVariation` for
 non-canonical `prost` encodings).
@@ -75,6 +77,7 @@ varints. -/
 def canonicalVariation : EncodingVariation :=
   ⟨4, [], 0, 0, [.known 1 0 0, .known 2 0 0, .known 3 0 0, .known 4 0 0]⟩
 
+/-- Typeclass for constructing symbolic Triple Ratchet wire messages (`trWireMsg`). -/
 public
 class CanTrWireMsg (Bytes: Type u) where
   trWireMsg: (version: UInt8) → (senderRatchetKey: Bytes) → (counter previousCounter: UInt32) →
@@ -84,15 +87,18 @@ export CanTrWireMsg (trWireMsg)
 
 namespace TrWireMsg
 
+/-- Non-recursive metadata tuple `(version, counter, previousCounter, encodingVariation)` of a wire message. -/
 public
 abbrev TrWireHeaderData := UInt8 × UInt32 × UInt32 × EncodingVariation
 
+/-- Injective `List (List Nat)` encoding of `TrWireHeaderData` for `Representable` instances. -/
 @[expose] public
 def TrWireHeaderData.code (d : TrWireHeaderData) : List (List Nat) :=
   let (v, c, pc, ev) := d
   [v.toNat, c.toNat, pc.toNat, ev.versionLowNibble, ev.counterHigh, ev.previousCounterHigh] ::
     ev.ratchetKeyTrailingBytes.map BitVec.toNat :: ev.fields.map FieldItem.toNats
 
+/-- Symbolic Triple Ratchet `SignalMessage` wire functor carrying header metadata and subterms. -/
 public
 structure SubF (Bytes: Type) where
   version: UInt8
@@ -148,6 +154,7 @@ public instance: SubBytesFunctor SubF :=
       { version := d.1, senderRatchetKey := rk, counter := d.2.1, previousCounter := d.2.2.1,
         ciphertext := ct, pqRatchet := pq, encodingVariation := d.2.2.2 })
 
+/-- Symbolic byte length of a `TrWireMsg.SubF` term (`1 + |rk| + 4 + 4 + |ct| + |pq|`). -/
 @[expose] public
 def SubF.length [BytesFunctor]: Bytes.PartialLength SubF :=
   fun ⟨_, rk, _, _, ct, pq, _⟩ rec => 1 + rec rk + 4 + 4 + rec ct + rec pq
@@ -159,6 +166,7 @@ end TrWireMsg
 
 variable [BytesFunctor] [BytesFunctor.Has SubF]
 
+/-- Packs a `TrWireMsg.SubF` term into `Bytes`. -/
 public
 abbrev TrWireMsg.SubF.pack (x: TrWireMsg.SubF Bytes) := BytesView.pack x
 
@@ -169,15 +177,18 @@ instance: CanTrWireMsg Bytes where
     ({version, senderRatchetKey, counter, previousCounter, ciphertext, pqRatchet,
       encodingVariation}: TrWireMsg.SubF Bytes).pack
 
+/-- Unpacks a `TrWireMsg.SubF` term into its header metadata and payload subterms, if applicable. -/
 @[expose] public
 def trWireMsgFields? (b: Bytes): Option (TrWireMsg.SubF Bytes) := b.view? TrWireMsg.SubF
 
+/-- Attacker deduction rule: assemble a `TrWireMsg.SubF` from known `senderRatchetKey`, `ciphertext`, and `pqRatchet`. -/
 @[expose] public
 def trWireMsg.attackerKnowledge: SubAttackerKnowledge SubF where
   pred p out :=
     ∃ x: TrWireMsg.SubF Bytes,
       out = x.pack ∧ p x.senderRatchetKey ∧ p x.ciphertext ∧ p x.pqRatchet
 
+/-- Attacker deduction rule: project `senderRatchetKey`, `ciphertext`, or `pqRatchet` from a known wire message. -/
 @[expose] public
 def trWireMsgArg.attackerKnowledge: SubAttackerKnowledge SubF where
   pred p out :=

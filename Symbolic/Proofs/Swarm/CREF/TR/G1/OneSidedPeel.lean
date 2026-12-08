@@ -90,6 +90,9 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.TR.G1.Spine
 
+open DY.Libsignal.PQXDH (errToOption)
+open DY.Libsignal.PQXDH.PQXDHEvent (AliceDone)
+
 cref_open
 open DY.DiffieHellman
 open DY.Libsignal.TripleRatchet (kdfCk kdfRk hmac hkdfBlock1 hkdfBlock2 lit litByte zeroSalt)
@@ -103,8 +106,7 @@ variable (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
 
 theorem shape_concat_inj {l₁ r₁ l₂ r₂ : DY.Bytes}
     (h : (gamma' i S g (Concat.concat l₁ r₁)).shape = (gamma' i S g (Concat.concat l₂ r₂)).shape) :
-    (gamma' i S g l₁).shape = (gamma' i S g l₂).shape ∧
-      (gamma' i S g r₁).shape = (gamma' i S g r₂).shape := by
+    (gamma' i S g l₁).shape = (gamma' i S g l₂).shape ∧ (gamma' i S g r₁).shape = (gamma' i S g r₂).shape := by
   rw [shape_concat_tr, shape_concat_tr] at h
   exact concat_injective h
 
@@ -130,8 +132,7 @@ theorem concat_ne_dhPack (l r p s : DY.Bytes) :
   intro h
   have h1 := DY.BytesView.view_pack (SubF := DY.DiffieHellman.Dh.SubF) { pk := p, sk := s }
   change DY.Bytes.view? (({ pk := p, sk := s } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack) _ = _ at h1
-  have h2 : DY.Bytes.view? (Concat.concat l r) DY.DiffieHellman.Dh.SubF = none :=
-    DY.BytesView.view?_pack_eq_none _ _
+  have h2 : DY.Bytes.view? (Concat.concat l r) DY.DiffieHellman.Dh.SubF = none := DY.BytesView.view?_pack_eq_none _ _
   rw [← h, h2] at h1
   contradiction
 
@@ -164,8 +165,7 @@ theorem literalToBytes_inj {b₁ b₂ : ByteArray}
   injection h1 with h1
   exact (congrArg DY.Literal.Literal.SubF.lit h1).symm
 
-theorem eq_of_shape_eq_literal {b₁ b₂ : ByteArray}
-    (h : (gamma' i S g (Literal.literalToBytes b₁)).shape =
+theorem eq_of_shape_eq_literal {b₁ b₂ : ByteArray} (h : (gamma' i S g (Literal.literalToBytes b₁)).shape =
       (gamma' i S g (Literal.literalToBytes b₂)).shape) :
     (Literal.literalToBytes b₁ : DY.Bytes) = Literal.literalToBytes b₂ := by
   rwa [shape_literalToBytes, shape_literalToBytes] at h
@@ -219,13 +219,11 @@ theorem no7_x1 (L : DY.Bytes) (b1 : DY.Bytes) :
       (gamma' i S g (Concat.concat L (litByte 1))).shape :=
   fun h => shape_literal_ne_concat i S g _ _ _ (shape_concat_inj i S g h).2.symm
 
-theorem no7_wr2 (X b1 : DY.Bytes) :
-    (gamma' i S g (Concat.concat b1 (Concat.concat pqxdhLabel (litByte 3)))).shape ≠
+theorem no7_wr2 (X b1 : DY.Bytes) : (gamma' i S g (Concat.concat b1 (Concat.concat pqxdhLabel (litByte 3)))).shape ≠
       (gamma' i S g (Concat.concat X (Concat.concat (lit "WhisperRatchet") (litByte 2)))).shape :=
   fun h => shape_lit_wr_ne_pq i S g (shape_concat_inj i S g (shape_concat_inj i S g h).2).1.symm
 
-theorem no7_pq2 (X b1 : DY.Bytes) :
-    (gamma' i S g (Concat.concat b1 (Concat.concat pqxdhLabel (litByte 3)))).shape ≠
+theorem no7_pq2 (X b1 : DY.Bytes) : (gamma' i S g (Concat.concat b1 (Concat.concat pqxdhLabel (litByte 3)))).shape ≠
       (gamma' i S g (Concat.concat X (Concat.concat pqxdhLabel (litByte 2)))).shape :=
   fun h => shape_lb3_ne_lb2 i S g (shape_concat_inj i S g (shape_concat_inj i S g h).2).2
 
@@ -257,8 +255,7 @@ theorem ak_split {T : ExecTrace} {l r : DY.Bytes} (h : (Concat.concat l r).Attac
   exact h1
 
 unseal DY.Bytes in
-theorem dh_cases_c (pk' r : DY.Bytes) :
-    (pk'.view? DY.DiffieHellman.DhPk.SubF = none ∧
+theorem dh_cases_c (pk' r : DY.Bytes) : (pk'.view? DY.DiffieHellman.DhPk.SubF = none ∧
       dh pk' r = (({ pk := pk', sk := r } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack)) ∨
     ∃ sk2 : DY.Bytes, pk' = dhPk sk2 ∧
       dh pk' r = (if r ≤ sk2 then (({ pk := dhPk sk2, sk := r } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack)
@@ -269,8 +266,7 @@ theorem dh_cases_c (pk' r : DY.Bytes) :
   | none => intro _; exact Or.inl ⟨rfl, rfl⟩
   | some y => intro hpv; exact Or.inr ⟨y.sk, hpv.symm, rfl⟩
 
-theorem hole_known_of_twin {T : ExecTrace}
-    (hpack : ∀ p s : DY.Bytes,
+theorem hole_known_of_twin {T : ExecTrace} (hpack : ∀ p s : DY.Bytes,
       (({ pk := p, sk := s } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack).AttackerKnows T →
       (p.AttackerKnows T ∧ s.AttackerKnows T) ∨
       (∃ c, p = dhPk c ∧ c.AttackerKnows T ∧ (dhPk s).AttackerKnows T))
@@ -323,22 +319,17 @@ theorem hole_known {T : ExecTrace} (hT : ReachableTrace T) {pk' w : DY.Bytes} {t
 /-- Any attacker-known twin `R'` with the same `gamma'` shape as `ss` forces `ss` to be
 attacker-known. -/
 @[expose] def KemKnownFromTwin (T : ExecTrace) (ss : DY.Bytes) : Prop :=
-  ∀ R' : DY.Bytes, R'.AttackerKnows T →
-    (gamma' i S g R').shape = (gamma' i S g ss).shape → ss.AttackerKnows T
+  ∀ R' : DY.Bytes, R'.AttackerKnows T → (gamma' i S g R').shape = (gamma' i S g ss).shape → ss.AttackerKnows T
 
-theorem kemSS_aliceDone_knows_of_shape_eq {T : ExecTrace} (hT : ReachableTrace T)
-    (hKem32 : AliceKemLen32 i S g T)
+theorem kemSS_aliceDone_knows_of_shape_eq {T : ExecTrace} (hT : ReachableTrace T) (hKem32 : AliceKemLen32 i S g T)
     {t : Nat} {a b : Participant} {ikA ikB spk pqpk : DY.Bytes} {opk : Option DY.Bytes}
     {ek ct : DY.Bytes} {keys : DY.Libsignal.PQXDH.HandshakeKeys}
-    (hev : T.EventLoggedAt (DY.Libsignal.PQXDH.PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) (t + 5))
-    {R' : DY.Bytes} (hR' : R'.AttackerKnows T)
-    (hsh : (gamma' i S g R').shape =
+    (hev : T.EventLoggedAt (AliceDone a b ikA ikB spk pqpk opk ek ct keys) (t + 5))
+    {R' : DY.Bytes} (hR' : R'.AttackerKnows T) (hsh : (gamma' i S g R').shape =
       (gamma' i S g (DY.PQKem.kemEncap pqpk (randTerm (t + 1) 32)).2).shape) :
     ((DY.PQKem.kemEncap pqpk (randTerm (t + 1) 32)).2).AttackerKnows T := by
-  have hlen : (gamma i S g (randTerm (t + 1) 32)).length = 32 :=
-    hKem32 t a b ikA ikB spk pqpk opk ek ct keys hev
-  obtain ⟨pk', e', hR'Eq, _, _, heSh⟩ :=
-    Stage1Kyber.eq_kemSS_of_shape_eq_kemSS_len32 i S g hlen hsh
+  have hlen : (gamma i S g (randTerm (t + 1) 32)).length = 32 := hKem32 t a b ikA ikB spk pqpk opk ek ct keys hev
+  obtain ⟨pk', e', hR'Eq, _, _, heSh⟩ := Stage1Kyber.eq_kemSS_of_shape_eq_kemSS_len32 i S g hlen hsh
   have heEq : e' = randTerm (t + 1) 32 := by
     first
     | exact eq_randTerm32_of_shape_eq i S g (t + 1) heSh
@@ -352,8 +343,8 @@ theorem kemSS_aliceDone_knows_of_shape_eq {T : ExecTrace} (hT : ReachableTrace T
       have h1 := (Stage1Kyber.randTerm_inj hrndEq).1
       omega
     subst ht
-    have hevEq : DY.Libsignal.PQXDH.PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys =
-        DY.Libsignal.PQXDH.PQXDHEvent.AliceDone a' b' ikA' ikB' spk' pqpk' opk' ek' ct' keys' := by
+    have hevEq : AliceDone a b ikA ikB spk pqpk opk ek ct keys =
+        AliceDone a' b' ikA' ikB' spk' pqpk' opk' ek' ct' keys' := by
       have h0 : (T.at? (t + 5) : Option (DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) =
           some ⟨.AliceDone a b ikA ikB spk pqpk opk ek ct keys⟩ := by
         rwa [← DY.Trace.EventLoggedAt_eq_1]
@@ -367,20 +358,17 @@ theorem kemSS_aliceDone_knows_of_shape_eq {T : ExecTrace} (hT : ReachableTrace T
     subst hpqEq
     exact hR'
 
-theorem kemKnownFromTwin_of_aliceDone {T : ExecTrace} (hT : ReachableTrace T)
-    (hKem32 : AliceKemLen32 i S g T)
+theorem kemKnownFromTwin_of_aliceDone {T : ExecTrace} (hT : ReachableTrace T) (hKem32 : AliceKemLen32 i S g T)
     {t : Nat} {a b : Participant} {ikA ikB spk pqpk : DY.Bytes} {opk : Option DY.Bytes}
     {ek ct : DY.Bytes} {keys : DY.Libsignal.PQXDH.HandshakeKeys}
-    (hev : T.EventLoggedAt (DY.Libsignal.PQXDH.PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) (t + 5)) :
+    (hev : T.EventLoggedAt (AliceDone a b ikA ikB spk pqpk opk ek ct keys) (t + 5)) :
     KemKnownFromTwin i S g T (DY.PQKem.kemEncap pqpk (randTerm (t + 1) 32)).2 :=
   fun _ hR' hsh => kemSS_aliceDone_knows_of_shape_eq i S g hT hKem32 hev hR' hsh
 
 theorem kemSS_encap_knows_of_ct_pk_attackerKnows {T : ExecTrace} (hT : ReachableTrace T)
     (hKem32 : AliceKemLen32 i S g T)
-    {pk e₀ R' : DY.Bytes}
-    (hctAk : (DY.PQKem.kemEncap pk e₀).1.AttackerKnows T) (hpkAk : pk.AttackerKnows T)
-    (hR' : R'.AttackerKnows T)
-    (hsh : (gamma' i S g R').shape = (gamma' i S g (DY.PQKem.kemEncap pk e₀).2).shape) :
+    {pk e₀ R' : DY.Bytes} (hctAk : (DY.PQKem.kemEncap pk e₀).1.AttackerKnows T) (hpkAk : pk.AttackerKnows T)
+    (hR' : R'.AttackerKnows T) (hsh : (gamma' i S g R').shape = (gamma' i S g (DY.PQKem.kemEncap pk e₀).2).shape) :
     (DY.PQKem.kemEncap pk e₀).2.AttackerKnows T := by
   rcases kemEncap_fst_attackerKnows_inv hT hctAk with he₀Ak |
       ⟨t, a, b, ikA, ikB, spk, pqpk, opk, ek, ct', keys, hev, hpqEq, hrndEq⟩
@@ -389,12 +377,9 @@ theorem kemSS_encap_knows_of_ct_pk_attackerKnows {T : ExecTrace} (hT : Reachable
   · rw [hpqEq, hrndEq] at hsh ⊢
     exact kemSS_aliceDone_knows_of_shape_eq i S g hT hKem32 hev hR' hsh
 
-theorem kemSS_decap_knows_of_shape_eq {T : ExecTrace} (hT : ReachableTrace T)
-    (hKem32 : AliceKemLen32 i S g T)
-    {sQ ct ss R' : DY.Bytes}
-    (hctAk : ct.AttackerKnows T) (hpqAk : (DY.PQKem.kemPk sQ).AttackerKnows T)
-    (hdec : DY.PQKem.kemDecap sQ ct = some ss)
-    (hR' : R'.AttackerKnows T)
+theorem kemSS_decap_knows_of_shape_eq {T : ExecTrace} (hT : ReachableTrace T) (hKem32 : AliceKemLen32 i S g T)
+    {sQ ct ss R' : DY.Bytes} (hctAk : ct.AttackerKnows T) (hpqAk : (DY.PQKem.kemPk sQ).AttackerKnows T)
+    (hdec : DY.PQKem.kemDecap sQ ct = some ss) (hR' : R'.AttackerKnows T)
     (hsh : (gamma' i S g R').shape = (gamma' i S g ss).shape) :
     ss.AttackerKnows T := by
   obtain ⟨e₀, hct, hss⟩ := Stage1Kyber.kemDecap_eq_some_iff.mp hdec
@@ -402,10 +387,8 @@ theorem kemSS_decap_knows_of_shape_eq {T : ExecTrace} (hT : ReachableTrace T)
   subst hss
   exact kemSS_encap_knows_of_ct_pk_attackerKnows i S g hT hKem32 hctAk hpqAk hR' hsh
 
-theorem kemKnownFromTwin_of_decap {T : ExecTrace} (hT : ReachableTrace T)
-    (hKem32 : AliceKemLen32 i S g T)
-    {sQ ct ss : DY.Bytes}
-    (hctAk : ct.AttackerKnows T) (hpqAk : (DY.PQKem.kemPk sQ).AttackerKnows T)
+theorem kemKnownFromTwin_of_decap {T : ExecTrace} (hT : ReachableTrace T) (hKem32 : AliceKemLen32 i S g T)
+    {sQ ct ss : DY.Bytes} (hctAk : ct.AttackerKnows T) (hpqAk : (DY.PQKem.kemPk sQ).AttackerKnows T)
     (hdec : DY.PQKem.kemDecap sQ ct = some ss) :
     KemKnownFromTwin i S g T ss :=
   fun _ hR' hsh => kemSS_decap_knows_of_shape_eq i S g hT hKem32 hctAk hpqAk hdec hR' hsh
@@ -416,8 +399,7 @@ private instance subKemRejOSP : DY.Bytes.SubFunction (concretizeKemRej S) (concr
     simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 unseal DY.Bytes in
-private theorem shape_kemRejKey_osp (sk ct : DY.Bytes) :
-    (gamma' i S g (DY.PQKem.kemRejKey sk ct)).shape =
+private theorem shape_kemRejKey_osp (sk ct : DY.Bytes) : (gamma' i S g (DY.PQKem.kemRejKey sk ct)).shape =
       DY.PQKem.kemRejKey (gamma' i S g sk).shape (gamma' i S g ct).shape := by
   unfold gamma'
   show ((({ sk := sk, cipher := ct } : DY.PQKem.RejKey.SubF DY.Bytes).pack).rec (concretizeAll i S g)).shape = _
@@ -448,9 +430,7 @@ private theorem shape_eq_kemRejKey_inv_osp {u sh_s sh_c : DY.Bytes}
   exact ⟨sk', ct', rfl, hs, hc⟩
 
 theorem kemRejKey_knows_of_shape_eq {T : ExecTrace} (hreach : ReachableTrace T)
-    {sQ ct R' : DY.Bytes} {t : Nat}
-    (hsQ : sQ = randTerm t 64) (hct : ct.AttackerKnows T)
-    (hR' : R'.AttackerKnows T)
+    {sQ ct R' : DY.Bytes} {t : Nat} (hsQ : sQ = randTerm t 64) (hct : ct.AttackerKnows T) (hR' : R'.AttackerKnows T)
     (hsh : (gamma' i S g R').shape = (gamma' i S g (DY.PQKem.kemRejKey sQ ct)).shape) :
     (DY.PQKem.kemRejKey sQ ct).AttackerKnows T := by
   subst hsQ
@@ -468,24 +448,17 @@ theorem kemKnownFromTwin_of_rejKey {interp : ExternInterpretation} {S : OpaqueSy
     KemKnownFromTwin interp S g T (DY.PQKem.kemRejKey sQ ct) :=
   fun _ hR' hsh => kemRejKey_knows_of_shape_eq interp S g hreach hsQ hct hR' hsh
 
-theorem kemKnownFromTwin_bobKemShare {T : ExecTrace} (hT : ReachableTrace T)
-    (hKem32 : AliceKemLen32 i S g T)
-    {sQ ct : DY.Bytes} {t : Nat}
-    (hsQ : sQ = randTerm t 64)
+theorem kemKnownFromTwin_bobKemShare {T : ExecTrace} (hT : ReachableTrace T) (hKem32 : AliceKemLen32 i S g T)
+    {sQ ct : DY.Bytes} {t : Nat} (hsQ : sQ = randTerm t 64)
     (hctAk : ct.AttackerKnows T) (hpqAk : (DY.PQKem.kemPk sQ).AttackerKnows T) :
-    KemKnownFromTwin i S g T
-      ((DY.Libsignal.PQXDH.errToOption (DY.PQKem.kemDecap sQ ct)).getD
-        (DY.PQKem.kemRejKey sQ ct)) := by
+    KemKnownFromTwin i S g T ((errToOption (DY.PQKem.kemDecap sQ ct)).getD (DY.PQKem.kemRejKey sQ ct)) := by
   rcases hdec : DY.PQKem.kemDecap sQ ct with _ | ss
-  · simpa only [DY.Libsignal.PQXDH.errToOption, hdec, Option.getD_none] using
-      kemKnownFromTwin_of_rejKey hT hsQ hctAk
-  · simpa only [DY.Libsignal.PQXDH.errToOption, hdec, Option.getD_some] using
-      kemKnownFromTwin_of_decap i S g hT hKem32 hctAk hpqAk hdec
+  · simpa only [errToOption, hdec, Option.getD_none] using kemKnownFromTwin_of_rejKey hT hsQ hctAk
+  · simpa only [errToOption, hdec, Option.getD_some] using kemKnownFromTwin_of_decap i S g hT hKem32 hctAk hpqAk hdec
 
 /-- Known-peer-key PQXDH IKM holes together with `KemKnownFromTwin` on the KEM shared secret. -/
 @[expose] def IkmHolesKemK (T : ExecTrace) (ikm : DY.Bytes) : Prop :=
-  ∃ (a b e : DY.Bytes) (d : Option DY.Bytes) (ss : DY.Bytes),
-    ikm = pqxdhIkm a b e d ss ∧
+  ∃ (a b e : DY.Bytes) (d : Option DY.Bytes) (ss : DY.Bytes), ikm = pqxdhIkm a b e d ss ∧
     DhHoleK (·.AttackerKnows T) a ∧ DhHoleK (·.AttackerKnows T) b ∧
     DhHoleK (·.AttackerKnows T) e ∧
     (∀ x, d = some x → DhHoleK (·.AttackerKnows T) x) ∧
@@ -501,11 +474,9 @@ structure SpineDown (Q : DY.Bytes → Prop) : Prop where
   rk2 : ∀ {rk d : DY.Bytes}, Q (kdfRk rk d).2 → Q rk
 
 /-- Reachable-trace KDF provenance of an attacker-known twin of `kdfExtract s₁ i₁`. -/
-theorem peel_outer {T : ExecTrace} (hT : ReachableTrace T) {u s₁ i₁ : DY.Bytes}
-    (hu : u.AttackerKnows T)
+theorem peel_outer {T : ExecTrace} (hT : ReachableTrace T) {u s₁ i₁ : DY.Bytes} (hu : u.AttackerKnows T)
     (hsh : (gamma' i S g u).shape = (gamma' i S g (KdfExtract.kdfExtract s₁ i₁)).shape) :
-    ∃ s' i', u = KdfExtract.kdfExtract s' i' ∧
-      (gamma' i S g s').shape = (gamma' i S g s₁).shape ∧
+    ∃ s' i', u = KdfExtract.kdfExtract s' i' ∧ (gamma' i S g s').shape = (gamma' i S g s₁).shape ∧
       (gamma' i S g i').shape = (gamma' i S g i₁).shape ∧
       ((HonestKdfOut T u ∨ SkippedSeedLogged T u) ∨
         (∃ b1, i' = Concat.concat b1 (Concat.concat pqxdhLabel (litByte 3))) ∨
@@ -527,8 +498,7 @@ attacker-known root-key twin, and `d` is attacker-known. -/
 theorem peel_rk {T : ExecTrace} (hT : ReachableTrace T) {rk d s' : DY.Bytes}
     (hd : DhHoleK (·.AttackerKnows T) d) (hs' : s'.AttackerKnows T)
     (hsh : (gamma' i S g s').shape = (gamma' i S g (KdfExtract.kdfExtract rk d)).shape) :
-    ∃ rk' d', s' = KdfExtract.kdfExtract rk' d' ∧
-      (gamma' i S g rk').shape = (gamma' i S g rk).shape ∧
+    ∃ rk' d', s' = KdfExtract.kdfExtract rk' d' ∧ (gamma' i S g rk').shape = (gamma' i S g rk).shape ∧
       rk'.AttackerKnows T ∧ d.AttackerKnows T := by
   obtain ⟨pk', t, rfl, hpk'⟩ := hd
   obtain ⟨rk', d', hrk, hd', rfl⟩ := kdfExtract_shape_eq_inv_c i S g hsh
@@ -556,12 +526,9 @@ theorem peel_ikm {T : ExecTrace} (hT : ReachableTrace T) {ikm s' : DY.Bytes}
   · exact absurd hikm (shape_literal_ne_concat i S g _ _ _)
   · exact absurd hikm (shape_literal_ne_concat i S g _ _ _)
   · exact absurd (shape_concat_inj i S g hikm).1 (shape_lit_wr_ne_disc i S g)
-  · exact absurd (shape_concat_inj i S g (shape_concat_inj i S g hikm).2).1
-      (shape_literal_ne_dh i S g _ _ _)
-  · exact absurd (shape_concat_inj i S g (shape_concat_inj i S g hikm).2).1
-      (shape_literal_ne_dh i S g _ _ _)
-  · exact absurd (shape_concat_inj i S g (shape_concat_inj i S g hikm).2).1
-      (shape_literal_ne_dh i S g _ _ _)
+  · exact absurd (shape_concat_inj i S g (shape_concat_inj i S g hikm).2).1 (shape_literal_ne_dh i S g _ _ _)
+  · exact absurd (shape_concat_inj i S g (shape_concat_inj i S g hikm).2).1 (shape_literal_ne_dh i S g _ _ _)
+  · exact absurd (shape_concat_inj i S g (shape_concat_inj i S g hikm).2).1 (shape_literal_ne_dh i S g _ _ _)
   unfold pqxdhIkm at hikm ⊢
   obtain ⟨δ', r1, rfl, -, h1⟩ := concat_shape_eq_inv i S g hikm
   obtain ⟨a', r2, rfl, ha', h2⟩ := concat_shape_eq_inv i S g h1
@@ -583,7 +550,6 @@ theorem peel_ikm {T : ExecTrace} (hT : ReachableTrace T) {ikm s' : DY.Bytes}
     obtain ⟨hxK', hssK'⟩ := ak_split hRK'
     obtain ⟨px, tx, rfl, hpx⟩ := hd _ rfl
     have hxK := hole_known i S g hT hpx hxK' hx'
-    exact ak_concat hdisc (ak_concat haK (ak_concat hbK (ak_concat heK
-      (ak_concat hxK (hKem ss' hssK' hss')))))
+    exact ak_concat hdisc (ak_concat haK (ak_concat hbK (ak_concat heK (ak_concat hxK (hKem ss' hssK' hss')))))
 
 end Symbolic.Swarm.CREF.TR.G1.Spine

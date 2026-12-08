@@ -35,7 +35,7 @@ matching `cliElfBytes`) with this bug's patch applied and pinned by SHA-256 via 
 Elaborated under `CV_BUG_INJECTION=cheval26-weak-state`; the `#guard`s reject any other image or ELF. Nothing
 imports this file; it is in no default target or audit.
 
-**Proof.** Delegates to the bug's carrier theorem `Symbolic.BugInjection.Disproofs.Impl.Cheval26WeakStateIdx1Cli.disproof` (`BugInjection/Proofs/Binary/Cheval26WeakStateIdx1Cli.lean`), proved from this witness via the split lemma in `BugInjection/Framework/KeygenShape.lean` by combining the machine-free specification refutation `(S)` (proved at CliSetupMatchesRealPinned (BugInjection/Proofs/Spec/Cheval26WeakStateIdx1/RealBsc.lean)), the direct-ELF execution proof `(I)` across the recorded CLI runs (`BugInjection/Proofs/Binary/WeakState/`), and `CoinsFresh`.
+**Proof.** Delegates to the bug's carrier theorem `Symbolic.BugInjection.Disproofs.Impl.Cheval26WeakStateIdx1Cli.disproof` (`BugInjection/Proofs/Binary/Cheval26WeakStateIdx1Cli.lean`), proved from this witness via the split lemma in `BugInjection/Framework/KeygenShape.lean` by combining the machine-free specification refutation `(S)` (lifted to `KeygenFitsPinned` from `BugInjection/Proofs/Spec/Cheval26WeakStateIdx1/RealBsc.lean`), the direct-ELF execution proof `(I)` across the recorded CLI runs (`BugInjection/Proofs/Binary/WeakState/`), and `CoinsFreshKeygen`.
 
 **Witness and refutation summary:**
 Alice initiates session S1 and sends two PreKeySignalMessages (calls 0–2). Bob receives the

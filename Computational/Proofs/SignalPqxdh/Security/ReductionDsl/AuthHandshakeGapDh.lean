@@ -416,7 +416,8 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)}
   bindV (.queryPrimC .chainKdfNext (.snd (.fst (v rkOut)))) fun ck11 =>
   bindV (.queryPrimC (.spqrInitSend 32 authMaxWireLen)
       (.pair (.snd (.snd (.fst (v dr)))) (v spqrCoins))) fun sp? =>
-  caseOptV (v sp?) (.ret (.pair aNone (v sim))) fun sp =>
+  caseOptV (v sp?)
+    (.ret (.pair aNone (fsUpd (v sim) (fgL := .snd (v dr)) (rootL := .snd (v rkOut))))) fun sp =>
   bindV (.queryPrimC (.deriveMsgKeys 32) (.pair (v mkSeed) (.fst (.snd (v sp))))) fun mk =>
   letV (firstMsgADE (peIkAPk (.snd (v uE))) (buIkB (v bu)) (v ephPk) (.snd (.snd (v sp))))
     fun ad =>
@@ -499,12 +500,14 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Δ : List (Ty pqSig)}
   bindV (.queryPrimC (.spqrInitRecv 32 authMaxWireLen)
       (.pair (.snd (.snd (.fst (v dkL)))) (pmPqMsg (v msg))))
     fun sp? =>
-  caseOptV (v sp?) (.ret (.pair aNone (v sim))) fun sp =>
+  caseOptV (v sp?)
+    (.ret (.pair aNone (fsUpd (v sim) (fgL := .snd (v dkL)) (rootL := .snd (v rkOut))))) fun sp =>
   bindV (.queryPrimC (.deriveMsgKeys 32) (.pair (v mkSeed) (.snd (v sp)))) fun mk =>
   bindV (.queryPrimC (.aeadDec 8318 authMaxWireLen authMaxWireLen) (.pair (v mk)
       (.pair (firstMsgADE (hdIkAPk (v hdr)) (peIkAPk (v kE'))
       (pmEphAPk (v msg)) (pmPqMsg (v msg))) (pmAeadCt (v msg))))) fun pt? =>
-  caseOptV (v pt?) (.ret (.pair aNone (v sim))) fun pt =>
+  caseOptV (v pt?)
+    (.ret (.pair aNone (fsUpd (v sim) (fgL := .snd (v dkL)) (rootL := .snd (v rkOut))))) fun pt =>
   bindV (Comp.liftChal (C := gapDhDdhOracle) (findHonestC S K st (hdIkAPk (v hdr)))) fun snd? =>
   letV (if opk then
       stUpd (v st)
@@ -794,7 +797,8 @@ variable (S : Setup) (K : Nat) {Γ₁ Γ₂ Γ₃ Γ₄ Δ : List (Ty pqSig)}
   bindV (.queryPrimC .chainKdfNext (.snd (.fst (v rkOut)))) fun ck11 =>
   bindV (.queryPrimC (.spqrInitSend 32 authMaxWireLen)
       (.pair (.snd (.snd (.fst (v dr)))) (v spqrCoins))) fun sp? =>
-  caseOptV (v sp?) (.ret (.pair aNone (v sim))) fun sp =>
+  caseOptV (v sp?)
+    (.ret (.pair aNone (fsUpd (v sim) (fgL := .snd (v dr)) (rootL := .snd (v rkOut))))) fun sp =>
   bindV (.queryPrimC (.deriveMsgKeys 32) (.pair (v mkSeed) (.fst (.snd (v sp))))) fun mk =>
   letV (firstMsgADE (peIkAPk (.snd (v uE))) (buIkB (v bu)) (v ephPk) (.snd (.snd (v sp))))
     fun ad =>

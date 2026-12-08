@@ -42,7 +42,7 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoDropBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved Dfrac
   emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit Reaches
   sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
@@ -52,7 +52,7 @@ open Carbon (
   bupd_intro bupd_mono bupd_frame_l bupd_sepConj
   ptsTo_uninit_of_full ptsToUninit_add
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   LinkPlacement CodeAtom CodeAtomLoaded ObjDataAtom RODataAtomLoaded
   roDataAtomLoaded_bounds roDataAtomLoaded_extract_slice
 )
@@ -210,15 +210,7 @@ instance instSepPersistentProtoDropCodeCtx (pl : LinkPlacement) :
     ∃ₛ physAfter : Nat,
       ⌜physAvail ≤ physAfter⌝ ∗ ptsToUninit basePtr (es.length * 112) ∗ heap physAfter slotsAvail
 
-@[simp] theorem dropGlueSliceEpochPbSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (basePtr : BitVec 64) (es : List ChainEpochPB)
-    (pa sa sn : Nat) : (dropGlueSliceEpochPbSpec heap block basePtr es pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem dropGlueSliceEpochPbSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (basePtr : BitVec 64) (es : List ChainEpochPB)
-    (pa sa sn : Nat) : (dropGlueSliceEpochPbSpec heap block basePtr es pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropGlueSliceEpochPbSpec
 
 @[expose] def freeBlockNoRefundSpec (heap : Nat → Nat → SepProp)
     (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64)
@@ -228,15 +220,7 @@ instance instSepPersistentProtoDropCodeCtx (pl : LinkPlacement) :
     ⌜rb.x0 = ptr ∧ ptr ≠ 0#64⌝ ∗ ptsToUninit ptr req ∗ block ptr req ∗ heap physAvail slotsAvail
   post := fun _ _ => heap physAvail slotsAvail
 
-@[simp] theorem freeBlockNoRefundSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem freeBlockNoRefundSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeBlockNoRefundSpec
 
 theorem dealloc_no_refund_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} (m : MallocngIface onExit pl)
@@ -259,15 +243,7 @@ theorem dealloc_no_refund_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   pre := (dropGlueSpec heap ptr size ownPred physAvail slotsAvail stackNeed).pre
   post := fun _ _ => ptsToUninit ptr size ∗ heap physAvail slotsAvail
 
-@[simp] theorem dropGlueFixedSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (ptr : BitVec 64) (size : Nat) (ownPred : SepProp) (pa sa sn : Nat) :
-    (dropGlueFixedSpec heap ptr size ownPred pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem dropGlueFixedSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (ptr : BitVec 64) (size : Nat) (ownPred : SepProp) (pa sa sn : Nat) :
-    (dropGlueFixedSpec heap ptr size ownPred pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropGlueFixedSpec
 
 theorem dropGlue_of_fixed {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
     {ctx : SepProp} {heap : Nat → Nat → SepProp}
@@ -297,15 +273,7 @@ theorem fixed_of_dropGlue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
   pre := (dropGlueSliceEpochPbSpec heap block basePtr es physAvail slotsAvail stackNeed).pre
   post := fun _ _ => ptsToUninit basePtr (es.length * 112) ∗ heap physAvail slotsAvail
 
-@[simp] theorem dropGlueSliceEpochPbFixedSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (basePtr : BitVec 64) (es : List ChainEpochPB)
-    (pa sa sn : Nat) : (dropGlueSliceEpochPbFixedSpec heap block basePtr es pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem dropGlueSliceEpochPbFixedSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (basePtr : BitVec 64) (es : List ChainEpochPB)
-    (pa sa sn : Nat) : (dropGlueSliceEpochPbFixedSpec heap block basePtr es pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropGlueSliceEpochPbFixedSpec
 
 theorem sliceEpochPb_of_fixed {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
     {ctx : SepProp} {heap : Nat → Nat → SepProp} {block : BitVec 64 → Nat → SepProp}

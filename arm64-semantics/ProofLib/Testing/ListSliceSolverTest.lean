@@ -26,7 +26,7 @@ public section
 
 namespace ProofLib.Testing.ListSliceSolverTest
 
-open Carbon.Pure
+open AtomSep.Pure
 
 /-! ## 1. Slice Partitioning, Coalescing, & Concatenation -/
 
@@ -235,7 +235,7 @@ theorem test_getElem_set_other {α : Type} (xs : List α) (i j k : Nat) (v w : �
 theorem test_list_norm_in_place {α : Type} (xs ys : List α) (n : Nat) (h : xs = ys) :
     xs.take n ++ xs.drop n = ys := by
   list_norm
-  simp only [Carbon.Solvers.sliceSeg, h, List.drop_zero, List.take_length]
+  simp only [AtomSep.Solvers.sliceSeg, h, List.drop_zero, List.take_length]
   exact List.take_of_length_le (l := ys) (i := n + (ys.length - n)) (by omega)
 
 /-! ## 5. Negative Tests (`#guard_msgs`) -/

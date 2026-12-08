@@ -26,7 +26,7 @@ public import Arm64.Trusted.Pure.Bytes
 
 @[expose] public section
 
-namespace Carbon.Pure
+namespace AtomSep.Pure
 
 /-! ## Little-Endian Encoding Lengths -/
 
@@ -59,6 +59,16 @@ namespace Carbon.Pure
 @[simp] theorem leBytes128_length (v : BitVec 128) :
     (Arm64.leBytes128 v).length = 16 :=
   rfl
+
+/-- Alias for `leBytes32_length`: length of 32-bit little-endian byte encoding `Arm64.leBytes32 v` is `4`. -/
+theorem leBytes32_len (v : BitVec 32) :
+    (Arm64.leBytes32 v).length = 4 :=
+  leBytes32_length v
+
+/-- Alias for `leBytes64_length`: length of 64-bit little-endian byte encoding `Arm64.leBytes64 v` is `8`. -/
+theorem leBytes64_len (v : BitVec 64) :
+    (Arm64.leBytes64 v).length = 8 :=
+  leBytes64_length v
 
 /-! ## Unification of Trusted Little-Endian Definitions -/
 
@@ -344,7 +354,8 @@ private theorem leBytes64_append32 (w1 w0 : BitVec 32) :
       extractLsb'_append_low w1 w0,
       extractLsb'_append_high w1 w0]
 
-private theorem leBytes128_append64 (q1 q0 : BitVec 64) :
+/-- Split a 128-bit little-endian encoding `Arm64.leBytes128 (q1 ++ q0)` into low/high 64-bit chunks `Arm64.leBytes64 q0 ++ Arm64.leBytes64 q1`. -/
+theorem leBytes128_append64 (q1 q0 : BitVec 64) :
     Arm64.leBytes128 (q1 ++ q0) = Arm64.leBytes64 q0 ++ Arm64.leBytes64 q1 := by
   unfold Arm64.leBytes128
   rw [extractLsb'_append_low q1 q0, extractLsb'_append_high q1 q0]
@@ -883,4 +894,4 @@ theorem word128OfBytesLE_leBytes64_pair (lo hi : BitVec 64) (rest : List (BitVec
   rw [word64OfBytesLE_append_right, word64OfBytesLE_append_zero (by omega),
       word64OfBytesLE_leBytes64]
 
-end Carbon.Pure
+end AtomSep.Pure

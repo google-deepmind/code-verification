@@ -32,7 +32,7 @@ public section
 namespace LibsignalBinary.Proofs.Cli.ParseProstSkip1
 
 open Arm64
-open Carbon (AbiSpec SepProp Dfrac ptsTo ptsToU64 ptsToUninit)
+open AtomSep (AbiSpec SepProp Dfrac ptsTo ptsToU64 ptsToUninit)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open CryptoVerification.LibsignalProtoCodec (
   WireType decodeVarint decodeKey skipBytes skipScalar skipField skipGroup
@@ -81,21 +81,7 @@ abbrev cliSkipFieldAtom :=
       CliProstDecodeErr0Own block rb'.x0 ∗
       heap (physAvail - mallocPhysCost 72) (slotsAvail - mallocSlotsCost 72)
 
-theorem cliProstSkipFieldSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (wt : WireType) (tag : BitVec 32) (depth : Nat)
-    (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
-    (pa sa sn : Nat) :
-    (cliProstSkipFieldSpec heap block wt tag depth bufPtrPtr slicePtr dataPtr dq bs pa sa sn).FrameX16 := by
-  refine ⟨fun _ _ => rfl, fun _ _ _ => ?_⟩
-  cases skipField (2 * bs.length + 2) depth tag.toNat wt bs <;> rfl
-
-theorem cliProstSkipFieldSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (wt : WireType) (tag : BitVec 32) (depth : Nat)
-    (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
-    (pa sa sn : Nat) :
-    (cliProstSkipFieldSpec heap block wt tag depth bufPtrPtr slicePtr dataPtr dq bs pa sa sn).FrameX30 := by
-  refine ⟨fun _ _ => rfl, fun _ _ _ => ?_⟩
-  cases skipField (2 * bs.length + 2) depth tag.toNat wt bs <;> rfl
+#derive_abi_frames cliProstSkipFieldSpec
 
 theorem drop_chain {bs cur next : List (BitVec 8)} (h1 : cur.length ≤ bs.length)
     (hd1 : cur = bs.drop (bs.length - cur.length)) (h2 : next.length ≤ cur.length)

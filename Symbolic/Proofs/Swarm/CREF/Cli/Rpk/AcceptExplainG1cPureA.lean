@@ -55,37 +55,29 @@ attribute [local instance 2000]
 theorem createChain_snd_eq (rk pk sk : DY.Bytes) : (createChain rk pk sk).2 =
     hkdfBlock2 (hmac rk (DiffieHellman.dh (X25519.normalizeX25519Key pk) sk)) (lit "WhisperRatchet") := rfl
 
-theorem pqxdhKdf_rk_eq (ikm : DY.Bytes) :
-    (pqxdhKdf ikm).rk = hkdfBlock1 (hmac zeroSalt ikm) pqxdhLabel := rfl
+theorem pqxdhKdf_rk_eq (ikm : DY.Bytes) : (pqxdhKdf ikm).rk = hkdfBlock1 (hmac zeroSalt ikm) pqxdhLabel := rfl
 
-theorem pqxdhKdf_ck_eq (ikm : DY.Bytes) :
-    (pqxdhKdf ikm).ck = hkdfBlock2 (hmac zeroSalt ikm) pqxdhLabel := rfl
+theorem pqxdhKdf_ck_eq (ikm : DY.Bytes) : (pqxdhKdf ikm).ck = hkdfBlock2 (hmac zeroSalt ikm) pqxdhLabel := rfl
 
 private theorem shape_kdfExtract_inj {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {s₁ i₁ s₂ i₂ : DY.Bytes}
-    (h : (gamma' i S g (KdfExtract.kdfExtract s₁ i₁)).shape =
+    {s₁ i₁ s₂ i₂ : DY.Bytes} (h : (gamma' i S g (KdfExtract.kdfExtract s₁ i₁)).shape =
       (gamma' i S g (KdfExtract.kdfExtract s₂ i₂)).shape) :
-    (gamma' i S g s₁).shape = (gamma' i S g s₂).shape ∧
-      (gamma' i S g i₁).shape = (gamma' i S g i₂).shape := by
+    (gamma' i S g s₁).shape = (gamma' i S g s₂).shape ∧ (gamma' i S g i₁).shape = (gamma' i S g i₂).shape := by
   obtain ⟨_, _, hs, hi, heq⟩ := kdfExtract_shape_eq_inv_c i S g h
   obtain ⟨rfl, rfl⟩ := kdfExtract_injective heq
   exact ⟨hs, hi⟩
 
 theorem hkdfBlock1_inj {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {p₁ l₁ p₂ l₂ : DY.Bytes}
-    (h : (gamma' i S g (hkdfBlock1 p₁ l₁)).shape = (gamma' i S g (hkdfBlock1 p₂ l₂)).shape) :
-    (gamma' i S g p₁).shape = (gamma' i S g p₂).shape ∧
-      (gamma' i S g l₁).shape = (gamma' i S g l₂).shape := by
+    {p₁ l₁ p₂ l₂ : DY.Bytes} (h : (gamma' i S g (hkdfBlock1 p₁ l₁)).shape = (gamma' i S g (hkdfBlock1 p₂ l₂)).shape) :
+    (gamma' i S g p₁).shape = (gamma' i S g p₂).shape ∧ (gamma' i S g l₁).shape = (gamma' i S g l₂).shape := by
   have h' : (gamma' i S g (KdfExtract.kdfExtract p₁ (Concat.concat l₁ (litByte 1)))).shape =
       (gamma' i S g (KdfExtract.kdfExtract p₂ (Concat.concat l₂ (litByte 1)))).shape := h
   obtain ⟨hp, hc⟩ := shape_kdfExtract_inj h'
   exact ⟨hp, (shape_concat_inj i S g hc).1⟩
 
 theorem hkdfBlock2_inj {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {p₁ l₁ p₂ l₂ : DY.Bytes}
-    (h : (gamma' i S g (hkdfBlock2 p₁ l₁)).shape = (gamma' i S g (hkdfBlock2 p₂ l₂)).shape) :
-    (gamma' i S g p₁).shape = (gamma' i S g p₂).shape ∧
-      (gamma' i S g l₁).shape = (gamma' i S g l₂).shape := by
+    {p₁ l₁ p₂ l₂ : DY.Bytes} (h : (gamma' i S g (hkdfBlock2 p₁ l₁)).shape = (gamma' i S g (hkdfBlock2 p₂ l₂)).shape) :
+    (gamma' i S g p₁).shape = (gamma' i S g p₂).shape ∧ (gamma' i S g l₁).shape = (gamma' i S g l₂).shape := by
   have h' : (gamma' i S g (KdfExtract.kdfExtract p₁
       (Concat.concat (hkdfBlock1 p₁ l₁) (Concat.concat l₁ (litByte 2))))).shape =
       (gamma' i S g (KdfExtract.kdfExtract p₂
@@ -139,8 +131,7 @@ private theorem kdfCk_fst_ne_hkdfBlock2 {i : ExternInterpretation} {S : OpaqueSy
     (ck p l : DY.Bytes) :
     (gamma' i S g (kdfCk ck).1).shape ≠ (gamma' i S g (hkdfBlock2 p l)).shape := by
   intro h
-  have h' : (gamma' i S g (KdfExtract.kdfExtract ck (litByte 2))).shape =
-      (gamma' i S g (KdfExtract.kdfExtract p
+  have h' : (gamma' i S g (KdfExtract.kdfExtract ck (litByte 2))).shape = (gamma' i S g (KdfExtract.kdfExtract p
         (Concat.concat (hkdfBlock1 p l) (Concat.concat l (litByte 2))))).shape := h
   exact shape_literal_ne_concat i S g _ _ _ (shape_kdfExtract_inj h').2
 
@@ -148,13 +139,11 @@ private theorem kdfCk_snd_ne_hkdfBlock2 {i : ExternInterpretation} {S : OpaqueSy
     (ck p l : DY.Bytes) :
     (gamma' i S g (kdfCk ck).2).shape ≠ (gamma' i S g (hkdfBlock2 p l)).shape := by
   intro h
-  have h' : (gamma' i S g (KdfExtract.kdfExtract ck (litByte 1))).shape =
-      (gamma' i S g (KdfExtract.kdfExtract p
+  have h' : (gamma' i S g (KdfExtract.kdfExtract ck (litByte 1))).shape = (gamma' i S g (KdfExtract.kdfExtract p
         (Concat.concat (hkdfBlock1 p l) (Concat.concat l (litByte 2))))).shape := h
   exact shape_literal_ne_concat i S g _ _ _ (shape_kdfExtract_inj h').2
 
-private theorem kdfCk_fst_ne_snd {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    (a b : DY.Bytes) :
+private theorem kdfCk_fst_ne_snd {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} (a b : DY.Bytes) :
     (gamma' i S g (kdfCk a).1).shape ≠ (gamma' i S g (kdfCk b).2).shape := by
   intro h
   have h' : (gamma' i S g (KdfExtract.kdfExtract a (litByte 2))).shape =
@@ -190,8 +179,7 @@ theorem ckOut_ne_hkdfBlock1 {i : ExternInterpretation} {S : OpaqueSymbolSemantic
 
 private theorem chainKeyAt_hkdfBlock2_align {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {p₁ l₁ p₂ l₂ : DY.Bytes} :
-    ∀ {k₁ k₂ : Nat},
-      (gamma' i S g (chainKeyAt (hkdfBlock2 p₁ l₁) k₁)).shape =
+    ∀ {k₁ k₂ : Nat}, (gamma' i S g (chainKeyAt (hkdfBlock2 p₁ l₁) k₁)).shape =
         (gamma' i S g (chainKeyAt (hkdfBlock2 p₂ l₂) k₂)).shape →
       k₁ = k₂ ∧ (gamma' i S g (hkdfBlock2 p₁ l₁)).shape = (gamma' i S g (hkdfBlock2 p₂ l₂)).shape
   | 0, 0, h => ⟨rfl, h⟩
@@ -210,10 +198,8 @@ theorem ckOut_align {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : 
     {p₁ l₁ p₂ l₂ : DY.Bytes} {b₁ b₂ : Bool} {j₁ j₂ : Nat}
     (h : (gamma' i S g (ckOut b₁ (chainKeyAt (hkdfBlock2 p₁ l₁) j₁))).shape =
       (gamma' i S g (ckOut b₂ (chainKeyAt (hkdfBlock2 p₂ l₂) j₂))).shape) :
-    b₁ = b₂ ∧ j₁ = j₂ ∧
-      (gamma' i S g (hkdfBlock2 p₁ l₁)).shape = (gamma' i S g (hkdfBlock2 p₂ l₂)).shape := by
-  have mixed : ∀ {k₁ k₂ : Nat} {pa la pb lb : DY.Bytes},
-      (gamma' i S g (chainKeyAt (hkdfBlock2 pa la) k₁)).shape ≠
+    b₁ = b₂ ∧ j₁ = j₂ ∧ (gamma' i S g (hkdfBlock2 p₁ l₁)).shape = (gamma' i S g (hkdfBlock2 p₂ l₂)).shape := by
+  have mixed : ∀ {k₁ k₂ : Nat} {pa la pb lb : DY.Bytes}, (gamma' i S g (chainKeyAt (hkdfBlock2 pa la) k₁)).shape ≠
         (gamma' i S g (kdfCk (chainKeyAt (hkdfBlock2 pb lb) k₂)).2).shape :=
     fun {k₁ k₂ pa la pb lb} hk => by
       cases k₁ with
@@ -307,8 +293,7 @@ theorem spineRk_ckOut {B : Bool → DY.Bytes → Prop} {b : Bool} {x : DY.Bytes}
   · exact h
   · exact .ckStep2 h
 
-theorem spineRk_mono {B B' : Bool → DY.Bytes → Prop}
-    (hB : ∀ c m, B c m → B' c m) {b : Bool} {u : DY.Bytes}
+theorem spineRk_mono {B B' : Bool → DY.Bytes → Prop} (hB : ∀ c m, B c m → B' c m) {b : Bool} {u : DY.Bytes}
     (hu : SpineRk B b u) : SpineRk B' b u := by
   induction hu with
   | hsRk h => exact .hsRk (hB _ _ h)
@@ -320,15 +305,12 @@ theorem spineRk_mono {B B' : Bool → DY.Bytes → Prop}
 
 theorem spineRk_bobChain_ckOut {r : ProtocolSetup} (hne : r.alice ≠ r.bob) (ms : List Move)
     {p : PreKeyFields} {x' : PreKeyRep} {keys' : HandshakeKeys} {msg' : TRSignalMsg}
-    {seed' : DY.Bytes} {c' : RecvChain}
-    (hkeys : bobKeys r p x' = some keys')
-    (hcmk : consumeMessageKey (bobChain r keys' msg') msg'.counter = some (seed', c'))
-    (j : Nat) (b : Bool) :
+    {seed' : DY.Bytes} {c' : RecvChain} (hkeys : bobKeys r p x' = some keys')
+    (hcmk : consumeMessageKey (bobChain r keys' msg') msg'.counter = some (seed', c')) (j : Nat) (b : Bool) :
     SpineRk (LoggedOrBobIkmRk r ms p x') false
       (ckOut b (chainKeyAt (createChain keys'.rk msg'.ratchetKey (setupSecret r 2)).2 j)) := by
   have hseed := spineRk_bobSeed hne ms hkeys hcmk
-  have hseed_eq : seed' =
-      (kdfCk (chainKeyAt (createChain keys'.rk msg'.ratchetKey (setupSecret r 2)).2
+  have hseed_eq : seed' = (kdfCk (chainKeyAt (createChain keys'.rk msg'.ratchetKey (setupSecret r 2)).2
         (msg'.counter.toNat - (bobChain r keys' msg').index.toNat))).2 :=
     (consumeMessageKey_eq_spine hcmk).1
   rw [hseed_eq] at hseed
@@ -350,14 +332,12 @@ private theorem ckOut_split_of_ak {T : ExecTrace} {s₀ i₀ : DY.Bytes} (hs : s
   have hX : (KdfExtract.kdfExtract s₀ i₀).AttackerKnows T := ak_hmac hs hi
   cases b with
   | true =>
-    exact ⟨chainKeyAt (KdfExtract.kdfExtract s₀ i₀) j, litByte 1, rfl,
-      attackerKnows_chainKeyAt_srk j hX, ak_lit _⟩
+    exact ⟨chainKeyAt (KdfExtract.kdfExtract s₀ i₀) j, litByte 1, rfl, attackerKnows_chainKeyAt_srk j hX, ak_lit _⟩
   | false =>
     cases j with
     | zero => exact ⟨s₀, i₀, rfl, hs, hi⟩
     | succ j =>
-      refine ⟨chainKeyAt (KdfExtract.kdfExtract s₀ i₀) j, litByte 2, ?_,
-        attackerKnows_chainKeyAt_srk j hX, ak_lit _⟩
+      refine ⟨chainKeyAt (KdfExtract.kdfExtract s₀ i₀) j, litByte 2, ?_, attackerKnows_chainKeyAt_srk j hX, ak_lit _⟩
       exact chainKeyAt_succ_eq_kdfCk_fst _ j
 
 theorem ckOut_hkdfBlock2_split_of_ak {T : ExecTrace} {prk : DY.Bytes} (hp : prk.AttackerKnows T)
@@ -372,8 +352,7 @@ theorem ckOut_hkdfBlock2_split_of_ak {T : ExecTrace} {prk : DY.Bytes} (hp : prk.
 /-- Predicate characterizing values on Bob's pre-key receive spine: chain-key outputs from
 `(createChain keys'.rk msg'.ratchetKey (setupSecret r 2)).2` or the handshake root key `keys'.rk`. -/
 @[expose] def BobQ (r : ProtocolSetup) (keys' : HandshakeKeys) (msg' : TRSignalMsg) (v : DY.Bytes) : Prop :=
-  (∃ (j : Nat) (b : Bool),
-    v = ckOut b (chainKeyAt (createChain keys'.rk msg'.ratchetKey (setupSecret r 2)).2 j)) ∨
+  (∃ (j : Nat) (b : Bool), v = ckOut b (chainKeyAt (createChain keys'.rk msg'.ratchetKey (setupSecret r 2)).2 j)) ∨
   v = keys'.rk
 
 end Symbolic.Swarm.CREF.CliPure

@@ -39,7 +39,7 @@ set_option autoImplicit false
 
 namespace VDec.High
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.Extract
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.Extract
 
 /-! ## 1. `CrateRodata` Bundle & `RODataAtomLoaded` Separation-Logic Bridge -/
 
@@ -401,7 +401,7 @@ theorem roTableLookup16_of_bytes {ro : List ReadRegion} {addr : BitVec 64}
       roTableLookup16 tbl idx := by
   rw [hread, hbytes, flatMap_drop_take_const leBytes16_len tbl idx.toNat hlt,
     roTableLookup16_eq_some hlt]
-  simp only [Option.map_some, Carbon.Pure.word16OfBytesLE_leBytes16]
+  simp only [Option.map_some, AtomSep.Pure.word16OfBytesLE_leBytes16]
 
 /-- Connect a 4-byte `readMemRegions` subslice of `tbl.flatMap Arm64.leBytes32` directly to
     `roTableLookup32` in `O(1)`. -/
@@ -414,7 +414,7 @@ theorem roTableLookup32_of_bytes {ro : List ReadRegion} {addr : BitVec 64}
       roTableLookup32 tbl idx := by
   rw [hread, hbytes, flatMap_drop_take_const leBytes32_len tbl idx.toNat hlt,
     roTableLookup32_eq_some hlt]
-  simp only [Option.map_some, Carbon.Pure.word32OfBytesLE_leBytes32]
+  simp only [Option.map_some, AtomSep.Pure.word32OfBytesLE_leBytes32]
 
 /-- Connect an 8-byte `readMemRegions` subslice of `tbl.flatMap Arm64.leBytes64` directly to
     `roTableLookup64` in `O(1)`. -/
@@ -427,7 +427,7 @@ theorem roTableLookup64_of_bytes {ro : List ReadRegion} {addr : BitVec 64}
       roTableLookup64 tbl idx := by
   rw [hread, hbytes, flatMap_drop_take_const leBytes64_len tbl idx.toNat hlt,
     roTableLookup64_eq_some hlt]
-  simp only [Option.map_some, Carbon.Pure.word64OfBytesLE_leBytes64]
+  simp only [Option.map_some, AtomSep.Pure.word64OfBytesLE_leBytes64]
 
 /-! ## 3. `RodataSliceSpec` & `RodataTablesOk` -/
 
@@ -644,7 +644,7 @@ theorem rodataTablesOk_readU16_table {symAddr : Nat → BitVec 64} {ro : List Re
     (readMemRegions ro (symAddr s.symId + BitVec.ofInt 64 s.byteOffset + idx * 2#64) .H16).map
       (fun slice => Arm64.word16OfBytesLE slice 0) = roTableLookup16 tbl idx := by
   rw [rodataTablesOk_readMemRegions_table16 hro hmem hbytes hlt, roTableLookup16_eq_some hlt]
-  simp only [Option.map_some, Carbon.Pure.word16OfBytesLE_leBytes16]
+  simp only [Option.map_some, AtomSep.Pure.word16OfBytesLE_leBytes16]
 
 /-- Shift-indexed (`idx <<< 1`) corollary of `rodataTablesOk_readU16_table`. -/
 theorem rodataTablesOk_readU16_table_shl {symAddr : Nat → BitVec 64} {ro : List ReadRegion}
@@ -671,7 +671,7 @@ theorem rodataTablesOk_readU32_table {symAddr : Nat → BitVec 64} {ro : List Re
     (readMemRegions ro (symAddr s.symId + BitVec.ofInt 64 s.byteOffset + idx * 4#64) .W32).map
       (fun slice => Arm64.word32OfBytesLE slice 0) = roTableLookup32 tbl idx := by
   rw [rodataTablesOk_readMemRegions_table32 hro hmem hbytes hlt, roTableLookup32_eq_some hlt]
-  simp only [Option.map_some, Carbon.Pure.word32OfBytesLE_leBytes32]
+  simp only [Option.map_some, AtomSep.Pure.word32OfBytesLE_leBytes32]
 
 /-- Shift-indexed (`idx <<< 2`) corollary of `rodataTablesOk_readU32_table`. -/
 theorem rodataTablesOk_readU32_table_shl {symAddr : Nat → BitVec 64} {ro : List ReadRegion}
@@ -698,7 +698,7 @@ theorem rodataTablesOk_readU64_table {symAddr : Nat → BitVec 64} {ro : List Re
     (readMemRegions ro (symAddr s.symId + BitVec.ofInt 64 s.byteOffset + idx * 8#64) .X64).map
       (fun slice => Arm64.word64OfBytesLE slice 0) = roTableLookup64 tbl idx := by
   rw [rodataTablesOk_readMemRegions_table64 hro hmem hbytes hlt, roTableLookup64_eq_some hlt]
-  simp only [Option.map_some, Carbon.Pure.word64OfBytesLE_leBytes64]
+  simp only [Option.map_some, AtomSep.Pure.word64OfBytesLE_leBytes64]
 
 /-- Shift-indexed (`idx <<< 3`) corollary of `rodataTablesOk_readU64_table`. -/
 theorem rodataTablesOk_readU64_table_shl {symAddr : Nat → BitVec 64} {ro : List ReadRegion}
@@ -1022,7 +1022,7 @@ theorem readMemRegions_of_mem_disjoint {ro : List ReadRegion} {base : BitVec 64}
           have hcancel : base + BitVec.ofNat 64 off - base = BitVec.ofNat 64 off := by
             rw [BitVec.add_comm, BitVec.add_sub_cancel]
           rw [hcancel, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hoff_lt]
-        simp only [readMemRegions, hdiff, decide_eq_true hoff, ↓reduceIte, Carbon.Pure.readSlice]
+        simp only [readMemRegions, hdiff, decide_eq_true hoff, ↓reduceIte, AtomSep.Pure.readSlice]
       · have hno2 : base.toNat + bs.length ≤ 2 ^ 64 := hnoRest (base, bs) hmemRest
         have hnot : ¬ ((base + BitVec.ofNat 64 off - b1).toNat + w.bytes ≤ bs1.length) :=
           disjoint_region_not_hit hno1 hno2 (hhead (base, bs) hmemRest) hoff
@@ -1358,9 +1358,9 @@ macro "vdec_rodata" : tactic => `(tactic| (
     VDec.High.bv64_shl_2_eq_mul_4,
     VDec.High.bv64_shl_3_eq_mul_8,
     List.headD_cons,
-    Carbon.Pure.word16OfBytesLE_leBytes16,
-    Carbon.Pure.word32OfBytesLE_leBytes32,
-    Carbon.Pure.word64OfBytesLE_leBytes64,
+    AtomSep.Pure.word16OfBytesLE_leBytes16,
+    AtomSep.Pure.word32OfBytesLE_leBytes32,
+    AtomSep.Pure.word64OfBytesLE_leBytes64,
     bind,
     Option.map_some,
     Option.bind_some

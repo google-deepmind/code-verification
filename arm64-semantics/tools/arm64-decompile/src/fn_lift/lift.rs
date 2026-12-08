@@ -105,6 +105,8 @@ impl FnLiftState {
                 arg_count,
                 ret_count,
                 preserve_d_mask,
+                varg_count,
+                vret_count,
                 ..
             }
             | RelocExpect::Call26Sret {
@@ -112,6 +114,8 @@ impl FnLiftState {
                 arg_count,
                 ret_count,
                 preserve_d_mask,
+                varg_count,
+                vret_count,
                 ..
             }
             | RelocExpect::SelfCall {
@@ -119,6 +123,8 @@ impl FnLiftState {
                 arg_count,
                 ret_count,
                 preserve_d_mask,
+                varg_count,
+                vret_count,
                 ..
             } => {
                 let is_sret = matches!(
@@ -132,28 +138,43 @@ impl FnLiftState {
                         lay.frame_size
                     );
                 }
-                let mut arg_ids = Vec::with_capacity(*arg_count + usize::from(is_sret));
+                if *varg_count > 8 || *vret_count > 8 {
+                    bail!(
+                        "call26 FP/SIMD counts out of range (vargs={}, vrets={})",
+                        varg_count,
+                        vret_count
+                    );
+                }
+                let mut arg_ids =
+                    Vec::with_capacity(*arg_count + *varg_count + usize::from(is_sret));
                 if is_sret {
                     arg_ids.push(self.read_reg64(lay, Reg::Gpr(8))?);
                 }
                 for i in 0..*arg_count {
                     arg_ids.push(self.read_reg64_or_undef(lay, Reg::Gpr(i as u8))?);
                 }
+                for i in 0..*varg_count {
+                    arg_ids.push(self.read_vreg_or_undef(i as u8)?);
+                }
                 let arg_dbs: Vec<usize> = arg_ids
                     .into_iter()
                     .map(|id| to_db(self.next_id, id))
                     .collect();
-                let ret_base = self.push_call(*sym_id, arg_dbs, *ret_count);
+                let ret_base = self.push_call(*sym_id, arg_dbs, *ret_count, *vret_count);
                 self.clobber_for_call(*preserve_d_mask);
                 match *ret_count {
-                    0 => Ok(()),
-                    1 => self.write_gpr(Reg::Gpr(0), SymVal::Ssa(ret_base, IrTy::I64)),
+                    0 => {}
+                    1 => self.write_gpr(Reg::Gpr(0), SymVal::Ssa(ret_base, IrTy::I64))?,
                     2 => {
                         self.write_gpr(Reg::Gpr(0), SymVal::Ssa(ret_base, IrTy::I64))?;
-                        self.write_gpr(Reg::Gpr(1), SymVal::Ssa(ret_base + 1, IrTy::I64))
+                        self.write_gpr(Reg::Gpr(1), SymVal::Ssa(ret_base + 1, IrTy::I64))?;
                     }
                     n => bail!("unsupported ret_count {}", n),
                 }
+                for j in 0..*vret_count {
+                    self.write_vreg(j as u8, ret_base + *ret_count + j)?;
+                }
+                Ok(())
             }
             RelocExpect::AdrpAdd {
                 sym_id,
@@ -380,6 +401,9 @@ impl FnLiftState {
                 arg_count,
                 ret_count,
                 preserve_d_mask,
+                is_sret,
+                varg_count,
+                vret_count,
             } => {
                 let Instr::Blr(rn) = mi.inst else {
                     bail!("blr reloc on non-BLR instruction {:?}", mi.inst);
@@ -391,27 +415,52 @@ impl FnLiftState {
                         lay.frame_size
                     );
                 }
+                if *varg_count > 8 || *vret_count > 8 {
+                    bail!(
+                        "blr FP/SIMD counts out of range (vargs={}, vrets={})",
+                        varg_count,
+                        vret_count
+                    );
+                }
                 let target_id = self.read_reg64(lay, rn)?;
-                let mut arg_ids = Vec::with_capacity(*arg_count);
+                let mut arg_ids =
+                    Vec::with_capacity(*arg_count + *varg_count + usize::from(*is_sret));
+                if *is_sret {
+                    arg_ids.push(self.read_reg64(lay, Reg::Gpr(8))?);
+                }
                 for i in 0..*arg_count {
                     arg_ids.push(self.read_reg64_or_undef(lay, Reg::Gpr(i as u8))?);
+                }
+                for i in 0..*varg_count {
+                    arg_ids.push(self.read_vreg_or_undef(i as u8)?);
                 }
                 let db_target = to_db(self.next_id, target_id);
                 let db_args: Vec<usize> = arg_ids
                     .into_iter()
                     .map(|id| to_db(self.next_id, id))
                     .collect();
-                let ret_base = self.push_call_indirect(db_target, db_args, *ret_count);
+                let ret_base = self.push_call_indirect(
+                    db_target,
+                    db_args,
+                    *ret_count,
+                    *is_sret,
+                    *varg_count,
+                    *vret_count,
+                );
                 self.clobber_for_call(*preserve_d_mask);
                 match *ret_count {
-                    0 => Ok(()),
-                    1 => self.write_gpr(Reg::Gpr(0), SymVal::Ssa(ret_base, IrTy::I64)),
+                    0 => {}
+                    1 => self.write_gpr(Reg::Gpr(0), SymVal::Ssa(ret_base, IrTy::I64))?,
                     2 => {
                         self.write_gpr(Reg::Gpr(0), SymVal::Ssa(ret_base, IrTy::I64))?;
-                        self.write_gpr(Reg::Gpr(1), SymVal::Ssa(ret_base + 1, IrTy::I64))
+                        self.write_gpr(Reg::Gpr(1), SymVal::Ssa(ret_base + 1, IrTy::I64))?;
                     }
                     n => bail!("unsupported ret_count {}", n),
                 }
+                for j in 0..*vret_count {
+                    self.write_vreg(j as u8, ret_base + *ret_count + j)?;
+                }
+                Ok(())
             }
             RelocExpect::Jump26 { .. }
             | RelocExpect::Jump26Sret { .. }
@@ -661,6 +710,20 @@ impl FnLiftState {
                 } => self.lift_simd_ld_st1_single(
                     lay, is_load, q, post_idx, rm, opcode, s_bit, size, rn, vt,
                 ),
+                Instr::SimdLdStSingle {
+                    is_load,
+                    q,
+                    post_idx,
+                    selem,
+                    rm,
+                    scale,
+                    s_bit,
+                    size,
+                    rn,
+                    vt,
+                } => self.lift_simd_ld_st_single(
+                    lay, is_load, q, post_idx, selem, rm, scale, s_bit, size, rn, vt,
+                ),
                 Instr::SimdLdSt1Multi {
                     is_load,
                     q,
@@ -909,6 +972,7 @@ fn init_fn_block_state(
         vreg: [None; 32],
         d_saved: bin.d_saved,
         slots: vec![None; lay.num_slots()],
+        stack_args: vec![None; lay.num_stack_args()],
         flags: None,
         next_id: 0,
         ops: Vec::new(),
@@ -976,12 +1040,14 @@ pub fn lift_fn(cfg: &FnMachCfg, hints: &FnHints) -> Result<IrFn> {
                     target,
                     arg_count,
                     addend,
+                    varg_count,
                 }
                 | RelocExpect::Jump26Sret {
                     sym_id,
                     target,
                     arg_count,
                     addend,
+                    varg_count,
                 } => {
                     let is_sret = matches!(mi.reloc, RelocExpect::Jump26Sret { .. });
                     let Instr::B(_) = mi.inst else {
@@ -1011,8 +1077,13 @@ pub fn lift_fn(cfg: &FnMachCfg, hints: &FnHints) -> Result<IrFn> {
                             st.d_saved
                         );
                     }
-                    if *arg_count > 8 {
-                        bail!("jump26 in block {} arg_count {} > 8", bid, arg_count);
+                    if *arg_count > 8 || *varg_count > 8 {
+                        bail!(
+                            "jump26 in block {} out of range (arg_count={}, varg_count={})",
+                            bid,
+                            arg_count,
+                            varg_count
+                        );
                     }
                     if !is_standard_ret_regs(&hints.ret_regs) {
                         bail!("jump26 in block {} requires standard ret_regs", bid);
@@ -1026,25 +1097,35 @@ pub fn lift_fn(cfg: &FnMachCfg, hints: &FnHints) -> Result<IrFn> {
                     if sig.target != eff_target
                         || sig.arg_count != *arg_count
                         || sig.ret_count != hints.ret_regs.len()
+                        || sig.varg_count != *varg_count
+                        || sig.vret_count != hints.ret_vregs.len()
                     {
                         bail!(
-                            "jump26 in block {}: sym_sigs[{}] = ({}, {}, {}) mismatches ({}, {}, {})",
+                            "jump26 in block {}: sym_sigs[{}] = ({}, {}, {}, {}, {}) mismatches ({}, {}, {}, {}, {})",
                             bid,
                             sym_id,
                             sig.target,
                             sig.arg_count,
                             sig.ret_count,
+                            sig.varg_count,
+                            sig.vret_count,
                             eff_target,
                             arg_count,
-                            hints.ret_regs.len()
+                            hints.ret_regs.len(),
+                            varg_count,
+                            hints.ret_vregs.len()
                         );
                     }
-                    let mut arg_ids = Vec::with_capacity(*arg_count + usize::from(is_sret));
+                    let mut arg_ids =
+                        Vec::with_capacity(*arg_count + *varg_count + usize::from(is_sret));
                     if is_sret {
                         arg_ids.push(st.read_reg64(&hints.layout, Reg::Gpr(8))?);
                     }
                     for i in 0..*arg_count {
                         arg_ids.push(st.read_reg64_or_undef(&hints.layout, Reg::Gpr(i as u8))?);
+                    }
+                    for i in 0..*varg_count {
+                        arg_ids.push(st.read_vreg_or_undef(i as u8)?);
                     }
                     let db_args = arg_ids
                         .into_iter()
@@ -1059,6 +1140,7 @@ pub fn lift_fn(cfg: &FnMachCfg, hints: &FnHints) -> Result<IrFn> {
                     sym_id,
                     arg_count,
                     is_sret,
+                    varg_count,
                 } => {
                     let Instr::B(_) = mi.inst else {
                         bail!(
@@ -1091,8 +1173,13 @@ pub fn lift_fn(cfg: &FnMachCfg, hints: &FnHints) -> Result<IrFn> {
                             st.d_saved
                         );
                     }
-                    if *arg_count > 8 {
-                        bail!("selfTailCall in block {} arg_count {} > 8", bid, arg_count);
+                    if *arg_count > 8 || *varg_count > 8 {
+                        bail!(
+                            "selfTailCall in block {} out of range (arg_count={}, varg_count={})",
+                            bid,
+                            arg_count,
+                            varg_count
+                        );
                     }
                     if !is_standard_ret_regs(&hints.ret_regs) {
                         bail!("selfTailCall in block {} requires standard ret_regs", bid);
@@ -1100,23 +1187,35 @@ pub fn lift_fn(cfg: &FnMachCfg, hints: &FnHints) -> Result<IrFn> {
                     let Some(sig) = cfg.sym_sigs.get(*sym_id) else {
                         bail!("selfTailCall in block {} missing sym_sigs[{}]", bid, sym_id);
                     };
-                    if sig.arg_count != *arg_count || sig.ret_count != hints.ret_regs.len() {
+                    if sig.arg_count != *arg_count
+                        || sig.ret_count != hints.ret_regs.len()
+                        || sig.varg_count != *varg_count
+                        || sig.vret_count != hints.ret_vregs.len()
+                    {
                         bail!(
-                            "selfTailCall in block {}: sym_sigs[{}] = ({}, {}) mismatches ({}, {})",
+                            "selfTailCall in block {}: sym_sigs[{}] = ({}, {}, {}, {}) mismatches ({}, {}, {}, {})",
                             bid,
                             sym_id,
                             sig.arg_count,
                             sig.ret_count,
+                            sig.varg_count,
+                            sig.vret_count,
                             arg_count,
-                            hints.ret_regs.len()
+                            hints.ret_regs.len(),
+                            varg_count,
+                            hints.ret_vregs.len()
                         );
                     }
-                    let mut arg_ids = Vec::with_capacity(*arg_count + usize::from(*is_sret));
+                    let mut arg_ids =
+                        Vec::with_capacity(*arg_count + *varg_count + usize::from(*is_sret));
                     if *is_sret {
                         arg_ids.push(st.read_reg64(&hints.layout, Reg::Gpr(8))?);
                     }
                     for i in 0..*arg_count {
                         arg_ids.push(st.read_reg64_or_undef(&hints.layout, Reg::Gpr(i as u8))?);
+                    }
+                    for i in 0..*varg_count {
+                        arg_ids.push(st.read_vreg_or_undef(i as u8)?);
                     }
                     let db_args = arg_ids
                         .into_iter()
@@ -1127,7 +1226,10 @@ pub fn lift_fn(cfg: &FnMachCfg, hints: &FnHints) -> Result<IrFn> {
                         args: db_args,
                     }
                 }
-                RelocExpect::TailBr { arg_count } => {
+                RelocExpect::TailBr {
+                    arg_count,
+                    varg_count,
+                } => {
                     let Instr::Br(rn) = mi.inst else {
                         bail!(
                             "tailBr reloc in block {} on non-BR instruction {:?}",
@@ -1155,10 +1257,16 @@ pub fn lift_fn(cfg: &FnMachCfg, hints: &FnHints) -> Result<IrFn> {
                             st.d_saved
                         );
                     }
+                    if *varg_count > 8 {
+                        bail!("tailBr in block {} varg_count {} > 8", bid, varg_count);
+                    }
                     let target_id = st.read_reg64(&hints.layout, rn)?;
-                    let mut arg_ids = Vec::with_capacity(*arg_count);
+                    let mut arg_ids = Vec::with_capacity(*arg_count + *varg_count);
                     for i in 0..*arg_count {
                         arg_ids.push(st.read_reg64_or_undef(&hints.layout, Reg::Gpr(i as u8))?);
+                    }
+                    for i in 0..*varg_count {
+                        arg_ids.push(st.read_vreg_or_undef(i as u8)?);
                     }
                     let db_target = to_db(st.next_id, target_id);
                     let db_args = arg_ids
@@ -1168,6 +1276,8 @@ pub fn lift_fn(cfg: &FnMachCfg, hints: &FnHints) -> Result<IrFn> {
                     Term::TailCallIndirect {
                         target: db_target,
                         args: db_args,
+                        varg_count: *varg_count,
+                        vret_count: hints.ret_vregs.len(),
                     }
                 }
                 RelocExpect::JumpTable { cases } => {
@@ -1229,12 +1339,14 @@ pub fn lift_fn(cfg: &FnMachCfg, hints: &FnHints) -> Result<IrFn> {
                     sym_id,
                     arg_count,
                     ret_count,
+                    varg_count,
                     ..
                 }
                 | RelocExpect::Call26Sret {
                     sym_id,
                     arg_count,
                     ret_count,
+                    varg_count,
                     ..
                 } => {
                     let is_sret = matches!(mi.reloc, RelocExpect::Call26Sret { .. });
@@ -1246,20 +1358,25 @@ pub fn lift_fn(cfg: &FnMachCfg, hints: &FnHints) -> Result<IrFn> {
                             hints.layout.frame_size
                         );
                     }
-                    if *arg_count > 8 || *ret_count > 2 {
+                    if *arg_count > 8 || *ret_count > 2 || *varg_count > 8 {
                         bail!(
-                            "callNoRet in block {} out of AAPCS64 range (args={}, rets={})",
+                            "callNoRet in block {} out of AAPCS64 range (args={}, rets={}, vargs={})",
                             bid,
                             arg_count,
-                            ret_count
+                            ret_count,
+                            varg_count
                         );
                     }
-                    let mut arg_ids = Vec::with_capacity(*arg_count + usize::from(is_sret));
+                    let mut arg_ids =
+                        Vec::with_capacity(*arg_count + *varg_count + usize::from(is_sret));
                     if is_sret {
                         arg_ids.push(st.read_reg64(&hints.layout, Reg::Gpr(8))?);
                     }
                     for i in 0..*arg_count {
                         arg_ids.push(st.read_reg64_or_undef(&hints.layout, Reg::Gpr(i as u8))?);
+                    }
+                    for i in 0..*varg_count {
+                        arg_ids.push(st.read_vreg_or_undef(i as u8)?);
                     }
                     let db_args = arg_ids
                         .into_iter()
@@ -1292,9 +1409,13 @@ pub fn lift_fn(cfg: &FnMachCfg, hints: &FnHints) -> Result<IrFn> {
                                 st.d_saved
                             );
                         }
-                        let mut ret_ids = Vec::with_capacity(hints.ret_regs.len());
+                        let mut ret_ids =
+                            Vec::with_capacity(hints.ret_regs.len() + hints.ret_vregs.len());
                         for &(r, _) in &hints.ret_regs {
                             ret_ids.push(st.read_reg64(&hints.layout, r)?);
+                        }
+                        for &v in &hints.ret_vregs {
+                            ret_ids.push(st.read_vreg(v)?);
                         }
                         let d_rets = ret_ids
                             .into_iter()
@@ -1412,6 +1533,7 @@ pub fn lift_fn(cfg: &FnMachCfg, hints: &FnHints) -> Result<IrFn> {
                 IrTy::I64 => ParamTy::I64,
                 IrTy::V128 => ParamTy::V128,
             })
+            .chain(hints.ret_vregs.iter().map(|_| ParamTy::V128))
             .collect(),
         allocas: hints.layout.alloca_sizes(),
         blocks,

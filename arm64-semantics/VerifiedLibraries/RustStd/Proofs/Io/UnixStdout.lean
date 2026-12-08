@@ -35,7 +35,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 /-- Symbol name of `core::io::error::os_functions::OS_FUNCTIONS` (GOT-loaded in `unix::Stdout::write_all`). -/
@@ -79,15 +79,7 @@ def unixStdoutWriteAllSpec (bufPtr : BitVec 64) (dq : Dfrac)
     ptsTo bufPtr dq bs ∗
     stdoutStream (outBytes ++ bs)
 
-theorem unixStdoutWriteAllSpec_frameX16 (bufPtr : BitVec 64) (dq : Dfrac)
-    (bs outBytes : List (BitVec 8)) :
-    (unixStdoutWriteAllSpec bufPtr dq bs outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem unixStdoutWriteAllSpec_frameX30 (bufPtr : BitVec 64) (dq : Dfrac)
-    (bs outBytes : List (BitVec 8)) :
-    (unixStdoutWriteAllSpec bufPtr dq bs outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames unixStdoutWriteAllSpec
 
 private theorem reaches_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {A B C R : SepProp} {φ : Prop} {post : BitVec 64 → SepProp}
@@ -486,15 +478,7 @@ def bufWriterFlushBufSpec (bwPtr cap bufPtr : BitVec 64)
     ptsToUninit bufPtr cap.toNat ∗
     stdoutStream (outBytes ++ bufBytes)
 
-theorem bufWriterFlushBufSpec_frameX16 (bwPtr cap bufPtr : BitVec 64)
-    (bufBytes outBytes : List (BitVec 8)) :
-    (bufWriterFlushBufSpec bwPtr cap bufPtr bufBytes outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem bufWriterFlushBufSpec_frameX30 (bwPtr cap bufPtr : BitVec 64)
-    (bufBytes outBytes : List (BitVec 8)) :
-    (bufWriterFlushBufSpec bwPtr cap bufPtr bufBytes outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames bufWriterFlushBufSpec
 
 private theorem bw_field_align {bwPtr : BitVec 64}
     (halign : bwPtr.toNat % 8 = 0) (hbnd : bwPtr.toNat + 25 ≤ 2 ^ 64) :

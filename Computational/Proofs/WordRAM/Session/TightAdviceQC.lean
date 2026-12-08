@@ -46,39 +46,36 @@ open OracleComp OracleSpec
 open CryptoGames.CKA (DHFun)
 open CryptoGames.LibsignalSession (Crypto PublicKey)
 open CryptoVerification.E2E (Bytes)
-open CryptoVerification.E2E.RAM (CkaG Fig8DFG Fig8G FsG FsPubG PrngG PtPrfG SaltPrfG SlotG WireG)
+open CryptoVerification.E2E.RAM (CkaG Fig8DFG Fig8G FsG PrngG PtPrfG)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open MainSecurity (BitCodec natToBits)
-open ReductionDsl (AtomicCurveCheckOp AtomicGroupOp AtomicSpqrKemOp AtomicSymOp B BV256 FSAEADTag Iface
-  OTCCATag PlainT PtT SMTag SMTagDF U32 U64 atomicFsOps atomicSessionOps atomicSig ckaTargetIface
-  derivedMsgKeysT extractPtPrfBaseIface fig8HdrT fig8PubAdT fig8SmIface fig8SmIfaceDF fsRecvStT
-  fsRrT fsSendStT fsaeadHeaderIface fsaeadPubTargetIface lctT lpubT prngTargetIface
-  saltPrfTargetIface slotAdT slotOtccaTargetIface wireOtccaTargetIface wireSaltCtT wireSignalHdrT)
+open ReductionDsl (AtomicCurveCheckOp AtomicGroupOp AtomicSpqrKemOp AtomicSymOp FSAEADTag Iface
+  PtT SMTag SMTagDF atomicFsOps atomicSessionOps atomicSig ckaTargetIface extractPtPrfBaseIface
+  fig8SmIface fig8SmIfaceDF fsaeadHeaderIface prngTargetIface)
 open SessionPrim (SessOp curveOpList grpOpList sessPrimSpec spqrOpList symOpList)
 
 namespace Computational.Proofs.WordRAM.Session.TightAdviceQC
 
-open Computational.Proofs.ReductionDsl.OpQuery (OpQTbl TEmbed withOpQ)
-open Computational.Proofs.ReductionDsl.OpQuerySess (OpQTbl.none' OpQTbl.sum curveTbl fig8Tbl fsTbl
-  grpTbl ptDecTbl ptEncTbl sessIface sessTbl sessTblL spqrTbl symTbl)
+open Computational.Proofs.ReductionDsl.OpQuery (TEmbed withOpQ)
+open Computational.Proofs.ReductionDsl.OpQuerySess (fsTbl sessTbl)
 open Computational.Proofs.WordRAM.Compile.ExprCompile (exprLen)
 open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode)
 open Computational.Proofs.WordRAM.Compile.LoopBaseExt (loopBase)
-open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn reSampI)
+open Computational.Proofs.WordRAM.Compile.ReSamp (reSampI)
 open Computational.Proofs.WordRAM.Compile.Templates.ListMap (foldrBLen)
-open Computational.Proofs.WordRAM.Native.SessQuerySer (ckaChalPrefix ckaChalSer curveOpDomSer
+open Computational.Proofs.WordRAM.Native.SessAnsBridge (sessCodTy)
+open Computational.Proofs.WordRAM.Native.SessQuerySer (ckaChalPrefix ckaChalSer
   extractPtPrfChalSer fig8SmChalPrefix fig8SmChalSer fig8SmDFChalPrefix fig8SmDFChalSer
-  fsaeadChalPrefix fsaeadHeaderChalSer fsaeadPubChalSer grpOpDomSer otccaChalPrefix prngChalPrefix
-  prngChalSer ptDecDomSer ptEncDomSer regQ_ge13 saltPrfChalSer samplePtDomSer sessDomSer
-  sessDomTy sessOpTagBits sessOpTagBits_eq slotOtccaChalSer spqrFlatOpDomSer symOpDomSer)
+  fsaeadChalPrefix fsaeadHeaderChalSer fsaeadPubChalSer otccaChalPrefix prngChalPrefix prngChalSer
+  regQ_ge13 saltPrfChalSer sessDomSer sessOpFlat sessOpTagBits sessOpTagBits_eq slotOtccaChalSer)
 open Computational.Proofs.WordRAM.Session.Fig8ChallCodecs (crPostExpr f8ChalQC_at fsChalQC_at
   mkNativeChalQueryCodeCap_at)
-open Computational.Proofs.WordRAM.Session.Fig8Compile (sessBaseIface sessPtIface sessReSampFn)
+open Computational.Proofs.WordRAM.Session.Fig8Compile (sessBaseIface sessReSampFn)
 open Computational.Proofs.WordRAM.Session.Fig8ExtCode (mkNativeChalQueryCode mkSessPrimTagCode
   mkSessQueryCodeOfChal reSampQC)
 open Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs (aSortDesLen clampQueryCode flatSerLen
   flatSer_len_eq navLen navStepsLen prefixedFlatSer_len_eq sLayPtCapLen sLayPtDesLenCap_eq
-  sLayPtDesLen_eq sLayPtPlainLen sessSmallOp sessSmallTag)
+  sLayPtDesLen_eq sLayPtPlainLen sessSmallTag)
 open Computational.Proofs.WordRAM.Session.Fig8TightCodecs (f8ChalQC_tight fsChalQC_tight
   mkSessQueryCodeAll_cap mkSessQueryCodeOfChal_cap)
 open Computational.Proofs.WordRAM.Session.FsAssembly (fsPadIface)
@@ -89,7 +86,7 @@ open Computational.Proofs.WordRAM.Session.LiftCompileSessPt (withBaseSmp)
 open Computational.Proofs.WordRAM.Session.OuterDFChalAt (dfChalQC_at)
 open Computational.Proofs.WordRAM.Session.OuterDFNativeKitSpqr (mkSessPrimTagCodePt
   mkSessQueryCodeAll)
-open Computational.Proofs.WordRAM.Session.SessCapTagEntry (mkCapTagEntry_lQ sessDomSer_len_eq'
+open Computational.Proofs.WordRAM.Session.SessCapTagEntry (mkCapTagEntry_lQ
   sessOpTagBits_len_le_of_small spqrChainAddEpochDomSer_len_eq spqrChainAddEpoch_cod_plainLen)
 open Computational.Proofs.WordRAM.Session.SessCoinQueryCaps (coinSmallTag ptSmallTag)
 open Computational.Proofs.WordRAM.Session.SessOpAnsCap (ckaSessQueryCode_opCap dfChalQC_tight
@@ -139,64 +136,41 @@ private theorem idxOf_le_length {α : Type} [BEq α] (a : α) (l : List α) :
     l.idxOf a ≤ l.length := by
   simpa [List.idxOf, List.findIdx] using findIdx_go_le (· == a) l 0
 
+private theorem encode_pair_le {a ka b kb m : ℕ}
+    (ha : a < 2 ^ ka) (hb : b < 2 ^ kb) (hm : 2 * ka + 2 * kb + 4 ≤ m) :
+    (BitCodec.encode a ++ BitCodec.encode b).length ≤ m := by
+  rw [List.length_append]
+  have := encode_nat_len_le ha; have := encode_nat_len_le hb; omega
+
 private theorem sessOpTagBits_sym_le (o : AtomicSymOp) (hne : ∀ w, o ≠ .hmacSha256Op w) :
     (sessOpTagBits (.sym o)).length ≤ 18 := by
   rw [sessOpTagBits_eq]
-  have h0 : (BitCodec.encode (0 : Nat)).length ≤ 8 := encode_nat_len_le (k := 3) (by decide)
   have hidx : symOpList.idxOf o + 1 < 2 ^ 4 := by
-    have := idxOf_le_length o symOpList
-    have hL : symOpList.length = 10 := rfl
-    omega
-  have hi : (BitCodec.encode (symOpList.idxOf o + 1)).length ≤ 10 :=
-    encode_nat_len_le (k := 4) hidx
+    have := idxOf_le_length o symOpList; have hL : symOpList.length = 10 := rfl; omega
   cases o with
   | hmacSha256Op w => exact absurd rfl (hne w)
-  | _ =>
-      change (BitCodec.encode (0 : Nat) ++ BitCodec.encode (_ + 1)).length ≤ 18
-      rw [List.length_append]
-      omega
+  | _ => exact encode_pair_le (ka := 3) (kb := 4) (by decide) hidx (by decide)
 
 private theorem sessOpTagBits_grp_le (o : AtomicGroupOp) :
     (sessOpTagBits (.grp o)).length ≤ 18 := by
   rw [sessOpTagBits_eq]
-  have h1 : (BitCodec.encode (1 : Nat)).length ≤ 8 := encode_nat_len_le (k := 3) (by decide)
   have hidx : grpOpList.idxOf o < 2 ^ 4 := by
-    have := idxOf_le_length o grpOpList
-    have hL : grpOpList.length = 8 := rfl
-    omega
-  have hi : (BitCodec.encode (grpOpList.idxOf o)).length ≤ 10 :=
-    encode_nat_len_le (k := 4) hidx
-  change (BitCodec.encode (1 : Nat) ++ BitCodec.encode (grpOpList.idxOf o)).length ≤ 18
-  rw [List.length_append]
-  omega
+    have := idxOf_le_length o grpOpList; have hL : grpOpList.length = 8 := rfl; omega
+  exact encode_pair_le (ka := 3) (kb := 4) (by decide) hidx (by decide)
 
 private theorem sessOpTagBits_spqr_le (o : AtomicSpqrKemOp) :
     (sessOpTagBits (.spqr o)).length ≤ 16 := by
   rw [sessOpTagBits_eq]
-  have h2 : (BitCodec.encode (2 : Nat)).length ≤ 6 := encode_nat_len_le (k := 2) (by decide)
   have hidx : spqrOpList.idxOf o < 2 ^ 4 := by
-    have := idxOf_le_length o spqrOpList
-    have hL : spqrOpList.length = 12 := rfl
-    omega
-  have hi : (BitCodec.encode (spqrOpList.idxOf o)).length ≤ 10 :=
-    encode_nat_len_le (k := 4) hidx
-  change (BitCodec.encode (2 : Nat) ++ BitCodec.encode (spqrOpList.idxOf o)).length ≤ 16
-  rw [List.length_append]
-  omega
+    have := idxOf_le_length o spqrOpList; have hL : spqrOpList.length = 12 := rfl; omega
+  exact encode_pair_le (ka := 2) (kb := 4) (by decide) hidx (by decide)
 
 private theorem sessOpTagBits_curve_le (o : AtomicCurveCheckOp) :
     (sessOpTagBits (.curve o)).length ≤ 18 := by
   rw [sessOpTagBits_eq]
-  have h5 : (BitCodec.encode (5 : Nat)).length ≤ 8 := encode_nat_len_le (k := 3) (by decide)
   have hidx : curveOpList.idxOf o < 2 ^ 4 := by
-    have := idxOf_le_length o curveOpList
-    have hL : curveOpList.length = 2 := rfl
-    omega
-  have hi : (BitCodec.encode (curveOpList.idxOf o)).length ≤ 10 :=
-    encode_nat_len_le (k := 4) hidx
-  change (BitCodec.encode (5 : Nat) ++ BitCodec.encode (curveOpList.idxOf o)).length ≤ 18
-  rw [List.length_append]
-  omega
+    have := idxOf_le_length o curveOpList; have hL : curveOpList.length = 2 := rfl; omega
+  exact encode_pair_le (ka := 3) (kb := 4) (by decide) hidx (by decide)
 
 private theorem sessOpTagBits_ptEnc_le : (sessOpTagBits .ptEnc).length ≤ 18 := by
   rw [sessOpTagBits_eq]
@@ -209,6 +183,58 @@ private theorem sessOpTagBits_ptDec_le : (sessOpTagBits .ptDec).length ≤ 18 :=
 private theorem sessOpTagBits_samplePt_le : (sessOpTagBits .samplePt).length ≤ 18 := by
   rw [sessOpTagBits_eq]
   exact (encode_nat_len_le (n := 6) (k := 3) (by decide)).trans (by omega)
+
+/-- Unified length bound for every flat `SessOp` entry `(5 + S0.len + 5) + 5 + (8 + plainLen + 1) + 12`
+under any wire prefix `pre` with `pre.length ≤ 1`. Shared across `Fig8`, `OuterDF`, `PtPrf`, and `Coin`. -/
+private theorem flatSessOp_lQ_le {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
+    (pre : List Bool) (hpre : pre.length ≤ 1)
+    (op : SessOp) (ho : sessOpFlat op = true)
+    (hSmall : ∀ w_tag, op = .sym (.hmacSha256Op w_tag) → decide (w_tag.1 < 2 ^ 32) = true) :
+    (5 + (sessDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 pre op ho).len + 5) + 5 +
+      (8 + sLayPtPlainLen (sessCodTy ℓ Pt op) + 1) + 12 + 6 ≤
+      match op with
+      | .spqr .spqrChainFromVn => 1650
+      | _ => 1100 := by
+  unfold sessDomSer; rw [prefixedFlatSer_len_eq, List.length_append]
+  rcases op with o | o | o | _ | _ | o | _
+  · by_cases hH : ∃ w_tag, o = .hmacSha256Op w_tag
+    · rcases hH with ⟨w_tag, rfl⟩
+      have htag := sessOpTagBits_len_le_of_small (.sym (.hmacSha256Op w_tag)) (hSmall w_tag rfl)
+      dsimp only [sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
+        HAppend.hAppend, Append.append, List.append, List.length]
+      generalize (sessOpTagBits _).length = tl at htag ⊢
+      omega
+    · have htag := sessOpTagBits_sym_le o (fun w hw => hH ⟨w, hw⟩)
+      cases o with
+      | hmacSha256Op w_tag => exact absurd ⟨w_tag, rfl⟩ hH
+      | _ =>
+        dsimp only [sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
+          HAppend.hAppend, Append.append, List.append, List.length]
+        generalize (sessOpTagBits _).length = tl at htag ⊢
+        omega
+  · have htag := sessOpTagBits_grp_le o
+    cases o <;>
+      (dsimp only [sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
+        HAppend.hAppend, Append.append, List.append, List.length]
+       omega)
+  · have htag := sessOpTagBits_spqr_le o
+    cases o <;> first
+      | exact Bool.noConfusion ho
+      | (dsimp only [sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
+          HAppend.hAppend, Append.append, List.append, List.length]
+         generalize (sessOpTagBits _).length = tl at htag ⊢
+         omega)
+  · have htag := sessOpTagBits_ptEnc_le
+    dsimp only [sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen]
+    omega
+  · have htag := sessOpTagBits_ptDec_le
+    dsimp only [sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen]
+    omega
+  · have htag := sessOpTagBits_curve_le o
+    cases o <;> (dsimp only [sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen]; omega)
+  · have htag := sessOpTagBits_samplePt_le
+    dsimp only [sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen]
+    omega
 
 /-! ## §1. `TblPostLen6`, `TblPostOpW0`, `TblPostLitW0` for `fsTbl` and `sessTbl` -/
 
@@ -311,27 +337,19 @@ private theorem len_fsCovPrimCode_le_1100 {ℓ w n : ℕ} {Pt : Type} [BitCodec 
     {pe : TEmbed (sessPrimSpec ℓ Pt) T'}
     (hw0 : 0 < w) (pre : List Bool) (hpre : pre.length ≤ 1)
     (o : { o : (atomicFsOps ℓ Pt C encT).Op // (fsTbl ℓ Pt pe C encT o).isSome = true })
-    (hs : match o.1 with
-      | .inr (.inr (.hmacSha256Op w_tag)) => decide (w_tag.1 < 2 ^ 32) = true
-      | _ => True) :
+    (hs : ∀ w_tag, o.1 = .inr (.inr (.hmacSha256Op w_tag)) → decide (w_tag.1 < 2 ^ 32) = true) :
     (fsCovPrimCode ℓ Pt w hw0 n pre o).2.1 + 6 ≤ 1100 := by
   rcases o with ⟨p | (⟨⟩ | symOp), h⟩
   · exact nomatch h
   · have htag := sessOpTagBits_ptEnc_le
-    unfold fsCovPrimCode sessDomSer
-    dsimp only
-    erw [prefixedFlatSer_len_eq, sLayPtDesLen_eq]
-    rw [List.length_append]
-    dsimp only [sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-      HAppend.hAppend, Append.append, List.append, List.length]
-    omega
+    unfold fsCovPrimCode sessDomSer; dsimp only
+    erw [prefixedFlatSer_len_eq, sLayPtDesLen_eq]; rw [List.length_append]
+    dsimp only [sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen]; omega
   · by_cases hH : ∃ w_tag, symOp = .hmacSha256Op w_tag
     · rcases hH with ⟨w_tag, rfl⟩
-      have htag := sessOpTagBits_len_le_of_small (.sym (.hmacSha256Op w_tag)) hs
-      unfold fsCovPrimCode sessDomSer
-      dsimp only
-      erw [prefixedFlatSer_len_eq, sLayPtDesLen_eq]
-      rw [List.length_append]
+      have htag := sessOpTagBits_len_le_of_small (.sym (.hmacSha256Op w_tag)) (hs w_tag rfl)
+      unfold fsCovPrimCode sessDomSer; dsimp only
+      erw [prefixedFlatSer_len_eq, sLayPtDesLen_eq]; rw [List.length_append]
       dsimp only [sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
         HAppend.hAppend, Append.append, List.append, List.length]
       omega
@@ -339,13 +357,21 @@ private theorem len_fsCovPrimCode_le_1100 {ℓ w n : ℕ} {Pt : Type} [BitCodec 
       cases symOp with
       | hmacSha256Op w_tag => exact absurd ⟨w_tag, rfl⟩ hH
       | _ =>
-        unfold fsCovPrimCode sessDomSer
-        dsimp only
-        erw [prefixedFlatSer_len_eq, sLayPtDesLen_eq]
-        rw [List.length_append]
+        unfold fsCovPrimCode sessDomSer; dsimp only
+        erw [prefixedFlatSer_len_eq, sLayPtDesLen_eq]; rw [List.length_append]
         dsimp only [sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
           HAppend.hAppend, Append.append, List.append, List.length]
         omega
+
+private theorem fsPad_prim_le_1100 {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
+    {C : Crypto} {encT : Pt → PublicKey} {ιW : Type} {W : OracleSpec ιW}
+    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (hw0 : 0 < w)
+    (o : { o : (atomicFsOps ℓ Pt C encT).Op //
+      (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) W) C encT o).isSome = true })
+    (hs : fsSmallAdvTag (I := I) (.inl (.inl o)) = true) :
+    (fsCovPrimCode ℓ Pt w hw0 n [false] o).2.1 + 6 ≤ 1100 :=
+  len_fsCovPrimCode_le_1100 hw0 [false] (by decide) o fun w_tag hw => by
+    rcases o with ⟨o1, ho⟩; dsimp only at hw; subst hw; exact hs
 
 theorem fsaeadPubQC_clamp_queryLBy {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     (C : Crypto) (encT : Pt → PublicKey) (hw0 : 0 < w) :
@@ -353,13 +379,7 @@ theorem fsaeadPubQC_clamp_queryLBy {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [
       (clampQueryCode fsSmallAdvTag (fsaeadPubQC ℓ Pt C encT w hw0 n q)) :=
   QueryLBy.clampQueryCode fsSmallAdvTag (fun g hs => by
     rcases g with (o | (s | g₀)) | _
-    · refine len_fsCovPrimCode_le_1100 hw0 [false] (by decide) o ?_
-      rcases o with ⟨p | (⟨⟩ | symOp), ho⟩
-      · exact nomatch ho
-      · trivial
-      · cases symOp with
-        | hmacSha256Op _ => exact hs
-        | _ => trivial
+    · exact fsPad_prim_le_1100 hw0 o hs
     · exact nomatch s.2
     · cases g₀ <;>
         (dsimp only [fsaeadPubQC, fsaeadPubChalSer, fsaeadChalPrefix]
@@ -375,13 +395,7 @@ theorem slotOtccaQC_clamp_queryLBy {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Ze
       (clampQueryCode fsSmallAdvTag (slotOtccaQC ℓ Pt C encT w hw0 n)) :=
   QueryLBy.clampQueryCode fsSmallAdvTag (fun g hs => by
     rcases g with (o | (s | g₀)) | _
-    · refine len_fsCovPrimCode_le_1100 hw0 [false] (by decide) o ?_
-      rcases o with ⟨p | (⟨⟩ | symOp), ho⟩
-      · exact nomatch ho
-      · trivial
-      · cases symOp with
-        | hmacSha256Op _ => exact hs
-        | _ => trivial
+    · exact fsPad_prim_le_1100 hw0 o hs
     · exact nomatch s.2
     · cases g₀ <;>
         (dsimp only [slotOtccaQC, slotOtccaChalSer, otccaChalPrefix]
@@ -397,13 +411,7 @@ theorem saltPrfQC_clamp_queryLBy {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero
       (clampQueryCode fsSmallAdvTag (saltPrfQC ℓ Pt C encT w hw0 n)) :=
   QueryLBy.clampQueryCode fsSmallAdvTag (fun g hs => by
     rcases g with (o | (s | g₀)) | _
-    · refine len_fsCovPrimCode_le_1100 hw0 [false] (by decide) o ?_
-      rcases o with ⟨p | (⟨⟩ | symOp), ho⟩
-      · exact nomatch ho
-      · trivial
-      · cases symOp with
-        | hmacSha256Op _ => exact hs
-        | _ => trivial
+    · exact fsPad_prim_le_1100 hw0 o hs
     · exact nomatch s.2
     · cases g₀
       dsimp only [saltPrfQC, saltPrfChalSer]
@@ -419,13 +427,7 @@ theorem wireOtccaQC_clamp_queryLBy {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Ze
       (clampQueryCode fsSmallAdvTag (wireOtccaQC ℓ Pt C encT w hw0 n)) :=
   QueryLBy.clampQueryCode fsSmallAdvTag (fun g hs => by
     rcases g with (o | (s | g₀)) | _
-    · refine len_fsCovPrimCode_le_1100 hw0 [false] (by decide) o ?_
-      rcases o with ⟨p | (⟨⟩ | symOp), ho⟩
-      · exact nomatch ho
-      · trivial
-      · cases symOp with
-        | hmacSha256Op _ => exact hs
-        | _ => trivial
+    · exact fsPad_prim_le_1100 hw0 o hs
     · exact nomatch s.2
     · cases g₀ <;>
         (dsimp only [wireOtccaQC, wireOtccaChalSerLen]
@@ -441,13 +443,8 @@ theorem fsCoinQC_clamp_queryLBy {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero 
       (clampQueryCode fsSmallCoinTag (fsCoinQC ℓ Pt C encT w hw0 n)) :=
   QueryLBy.clampQueryCode fsSmallCoinTag (fun g hs => by
     rcases g with (o | (s | g₀)) | _
-    · refine len_fsCovPrimCode_le_1100 hw0 [] (by decide) o ?_
-      rcases o with ⟨p | (⟨⟩ | symOp), ho⟩
-      · exact nomatch ho
-      · trivial
-      · cases symOp with
-        | hmacSha256Op _ => exact hs
-        | _ => trivial
+    · exact len_fsCovPrimCode_le_1100 hw0 [] (by decide) o fun w_tag hw => by
+        rcases o with ⟨o1, ho⟩; dsimp only at hw; subst hw; exact hs
     · exact nomatch s.2
     · exact nomatch g₀
     · show 0 + 6 ≤ 1100; omega) (fun _ => by omega)
@@ -553,105 +550,24 @@ private theorem flatPrim_lQ_le {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Decidabl
     (mkSessQueryCodeOfChal hI w hw0 cap chalQC).lQ g + 6 ≤ sessBaseTagLen chalLen g := by
   rcases g with ⟨(((p | (⟨⟩ | o)) | o) | (⟨⟩ | o)) | o, h⟩ | (⟨s, h⟩ | g₀)
   · exact nomatch h
-  · have htag := sessOpTagBits_ptEnc_le
-    dsimp only [mkSessQueryCodeOfChal, sessBaseTagLen]
-    erw [mkSessPrimTagCode_lQ_eq]
-    dsimp only [ptEncDomSer]
-    erw [sessDomSer_len_eq' w [false] .ptEnc rfl]
-    rw [List.length_append]
-    dsimp only [sessBaseIface, sessPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen,
-      navLen, navStepsLen, HAppend.hAppend, Append.append, List.append, List.length]
-    omega
-  · by_cases hH : ∃ w_tag, o = .hmacSha256Op w_tag
-    · rcases hH with ⟨w_tag, rfl⟩
-      have htag := sessOpTagBits_len_le_of_small (.sym (.hmacSha256Op w_tag)) hs
-      dsimp only [mkSessQueryCodeOfChal, sessBaseTagLen]
-      erw [mkSessPrimTagCode_lQ_eq]
-      dsimp only [symOpDomSer]
-      erw [sessDomSer_len_eq' w [false] (.sym (.hmacSha256Op w_tag)) rfl]
-      rw [List.length_append]
-      dsimp only [sessBaseIface, sessPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen,
-        navLen, navStepsLen, HAppend.hAppend, Append.append, List.append, List.length]
-      generalize (sessOpTagBits _).length = tl at htag ⊢
-      omega
-    · have htag := sessOpTagBits_sym_le o (fun w hw => hH ⟨w, hw⟩)
-      cases o with
-      | hmacSha256Op w_tag => exact absurd ⟨w_tag, rfl⟩ hH
-      | _ =>
-        dsimp only [mkSessQueryCodeOfChal, sessBaseTagLen]
-        erw [mkSessPrimTagCode_lQ_eq]
-        dsimp only [symOpDomSer]
-        erw [sessDomSer_len_eq' w [false] (.sym _) rfl]
-        rw [List.length_append]
-        dsimp only [sessBaseIface, sessPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-          Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-          fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-          spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen,
-          flatSerLen, navLen, navStepsLen, HAppend.hAppend, Append.append, List.append, List.length]
-        generalize (sessOpTagBits _).length = tl at htag ⊢
-        omega
-  · have htag := sessOpTagBits_grp_le o
-    cases o <;>
-      (dsimp only [mkSessQueryCodeOfChal, sessBaseTagLen]
-       erw [mkSessPrimTagCode_lQ_eq]
-       dsimp only [grpOpDomSer]
-       erw [sessDomSer_len_eq' w [false] (.grp _) rfl]
-       rw [List.length_append]
-       dsimp only [sessBaseIface, sessPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen,
-         flatSerLen, navLen, navStepsLen, HAppend.hAppend, Append.append, List.append, List.length]
-       omega)
-  · have htag := sessOpTagBits_ptDec_le
-    dsimp only [mkSessQueryCodeOfChal, sessBaseTagLen]
-    erw [mkSessPrimTagCode_lQ_eq]
-    dsimp only [ptDecDomSer]
-    erw [sessDomSer_len_eq' w [false] .ptDec rfl]
-    rw [List.length_append]
-    dsimp only [sessBaseIface, sessPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen,
-      navLen, navStepsLen, HAppend.hAppend, Append.append, List.append, List.length]
-    omega
-  · have htag := sessOpTagBits_curve_le o
-    cases o <;>
-      (dsimp only [mkSessQueryCodeOfChal, sessBaseTagLen]
-       erw [mkSessPrimTagCode_lQ_eq]
-       dsimp only [curveOpDomSer]
-       erw [sessDomSer_len_eq' w [false] (.curve _) rfl]
-       rw [List.length_append]
-       dsimp only [sessBaseIface, sessPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen,
-         flatSerLen, navLen, navStepsLen, HAppend.hAppend, Append.append, List.append, List.length]
-       omega)
-  · have htag := sessOpTagBits_spqr_le o
-    dsimp only [mkSessQueryCodeOfChal]
+  · dsimp only [mkSessQueryCodeOfChal, sessBaseTagLen]; erw [mkSessPrimTagCode_lQ_eq]
+    exact flatSessOp_lQ_le [false] (by decide) .ptEnc rfl (fun _ h => nomatch h)
+  · dsimp only [mkSessQueryCodeOfChal, sessBaseTagLen]; erw [mkSessPrimTagCode_lQ_eq]
+    exact flatSessOp_lQ_le [false] (by decide) (.sym o) rfl fun w_tag hw => by
+      cases hw; exact hs
+  · dsimp only [mkSessQueryCodeOfChal, sessBaseTagLen]; erw [mkSessPrimTagCode_lQ_eq]
+    exact flatSessOp_lQ_le [false] (by decide) (.grp o) rfl (fun _ h => nomatch h)
+  · dsimp only [mkSessQueryCodeOfChal, sessBaseTagLen]; erw [mkSessPrimTagCode_lQ_eq]
+    exact flatSessOp_lQ_le [false] (by decide) .ptDec rfl (fun _ h => nomatch h)
+  · cases o <;>
+      (dsimp only [mkSessQueryCodeOfChal, sessBaseTagLen]; erw [mkSessPrimTagCode_lQ_eq]
+       exact flatSessOp_lQ_le [false] (by decide) (.curve _) rfl (fun _ h => nomatch h))
+  · dsimp only [mkSessQueryCodeOfChal]
     split_ifs with ho
     · cases o <;> first
         | exact Bool.noConfusion ho
-        | (dsimp only [sessBaseTagLen]
-           erw [mkSessPrimTagCode_lQ_eq]
-           dsimp only [spqrFlatOpDomSer]
-           erw [sessDomSer_len_eq' w [false] (.spqr _) rfl]
-           rw [List.length_append]
-           dsimp only [sessBaseIface, sessPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen,
-             flatSerLen, navLen, navStepsLen, HAppend.hAppend, Append.append, List.append,
-             List.length]
-           generalize (sessOpTagBits _).length = tl at htag ⊢
-           omega)
+        | (dsimp only [sessBaseTagLen]; erw [mkSessPrimTagCode_lQ_eq]
+           exact flatSessOp_lQ_le [false] (by decide) (.spqr _) rfl (fun _ h => nomatch h))
     · cases o <;> first
         | exact absurd rfl ho
         | (dsimp only [sessBaseTagLen]; omega)
@@ -661,19 +577,8 @@ private theorem flatPrim_lQ_le {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Decidabl
     · exact nomatch h
     · exact nomatch h
     · exact nomatch h
-    · have htag := sessOpTagBits_samplePt_le
-      dsimp only [mkSessQueryCodeOfChal, sessBaseTagLen]
-      erw [mkSessPrimTagCode_lQ_eq]
-      dsimp only [samplePtDomSer]
-      erw [sessDomSer_len_eq' w [false] .samplePt rfl]
-      rw [List.length_append]
-      dsimp only [sessBaseIface, sessPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen,
-        navLen, navStepsLen, HAppend.hAppend, Append.append, List.append, List.length]
-      generalize (sessOpTagBits _).length = tl at htag ⊢
-      omega
+    · dsimp only [mkSessQueryCodeOfChal, sessBaseTagLen]; erw [mkSessPrimTagCode_lQ_eq]
+      exact flatSessOp_lQ_le [false] (by decide) .samplePt rfl (fun _ h => nomatch h)
   · exact hChal g₀
 
 theorem mkSessQueryCodeOfChal_opCap_clamp_queryLBy {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
@@ -1002,6 +907,16 @@ private theorem sessCoinTagLen_ge_6 {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Ze
   · dsimp only [sessCoinTagLen]; omega
   · exact nomatch g₀
 
+private theorem spqrAddEpoch_capEntry_lQ_le {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
+    (pre : List Bool) (hpre : pre.length ≤ 1) :
+    (5 + (Computational.Proofs.WordRAM.Session.OuterDFNativeKitSpqr.spqrChainAddEpochDomSer
+        (ℓ := ℓ) (Pt := Pt) w regQ_ge13 pre).len + 5) + 5 +
+      (8 + sLayPtPlainLen (ReductionDsl.AtomicSpqrKemOp.cod ℓ Pt .spqrChainAddEpoch) + 1) +
+      12 + 6 ≤ 2850 := by
+  have htag := sessOpTagBits_spqr_le .spqrChainAddEpoch
+  rw [spqrChainAddEpochDomSer_len_eq, spqrChainAddEpoch_cod_plainLen (ℓ := ℓ) (Pt := Pt)]
+  omega
+
 theorem sessBasePtPrfQueryCodeTight_clamp_queryLBy {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt] (hw0 : 0 < w)
     {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
@@ -1011,153 +926,44 @@ theorem sessBasePtPrfQueryCodeTight_clamp_queryLBy {ℓ w : ℕ} {Pt : Type} [Bi
   QueryLBy.clampQueryCode ptSmallTag (fun g hs => by
     rcases g with ⟨(((p | (⟨⟩ | o)) | o) | (⟨⟩ | o)) | o, h⟩ | (⟨s, h⟩ | ⟨⟩)
     · exact nomatch h
-    · have htag := sessOpTagBits_ptEnc_le
-      dsimp only [sessBasePtPrfQueryCodeTight, sessPtTagLen]
-      erw [mkCapTagEntry_lQ]
-      dsimp only [ptEncDomSer]
-      erw [sessDomSer_len_eq' w [false] .ptEnc rfl]
-      rw [List.length_append]
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessBaseIface,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-        HAppend.hAppend, Append.append, List.append, List.length]
-      omega
-    · by_cases hH : ∃ w_tag, o = .hmacSha256Op w_tag
-      · rcases hH with ⟨w_tag, rfl⟩
-        have htag := sessOpTagBits_len_le_of_small (.sym (.hmacSha256Op w_tag)) hs
-        dsimp only [sessBasePtPrfQueryCodeTight, sessPtTagLen]
-        erw [mkCapTagEntry_lQ]
-        dsimp only [symOpDomSer]
-        erw [sessDomSer_len_eq' w [false] (.sym (.hmacSha256Op w_tag)) rfl]
-        rw [List.length_append]
-        dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessBaseIface,
-          Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-          HAppend.hAppend, Append.append, List.append, List.length]
-        omega
-      · have htag := sessOpTagBits_sym_le o (fun w hw => hH ⟨w, hw⟩)
-        cases o with
-        | hmacSha256Op w_tag => exact absurd ⟨w_tag, rfl⟩ hH
-        | _ =>
-          dsimp only [sessBasePtPrfQueryCodeTight, sessPtTagLen]
-          erw [mkCapTagEntry_lQ]
-          dsimp only [symOpDomSer]
-          erw [sessDomSer_len_eq' w [false] (.sym _) rfl]
-          rw [List.length_append]
-          dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessBaseIface,
-            Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-            HAppend.hAppend, Append.append, List.append, List.length]
-          generalize (sessOpTagBits _).length = tl at htag ⊢
-          omega
-    · have htag := sessOpTagBits_grp_le o
-      cases o <;>
-        (dsimp only [sessBasePtPrfQueryCodeTight, sessPtTagLen]
-         erw [mkCapTagEntry_lQ]
-         dsimp only [grpOpDomSer]
-         erw [sessDomSer_len_eq' w [false] (.grp _) rfl]
-         rw [List.length_append]
-         dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessBaseIface,
-           Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-           HAppend.hAppend, Append.append, List.append, List.length]
-         omega)
-    · have htag := sessOpTagBits_ptDec_le
-      dsimp only [sessBasePtPrfQueryCodeTight, sessPtTagLen]
-      erw [mkCapTagEntry_lQ]
-      dsimp only [ptDecDomSer]
-      erw [sessDomSer_len_eq' w [false] .ptDec rfl]
-      rw [List.length_append]
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessBaseIface,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-        HAppend.hAppend, Append.append, List.append, List.length]
-      omega
-    · have htag := sessOpTagBits_curve_le o
-      cases o <;>
-        (dsimp only [sessBasePtPrfQueryCodeTight, sessPtTagLen]
-         erw [mkCapTagEntry_lQ]
-         dsimp only [curveOpDomSer]
-         erw [sessDomSer_len_eq' w [false] (.curve _) rfl]
-         rw [List.length_append]
-         dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessBaseIface,
-           Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-           HAppend.hAppend, Append.append, List.append, List.length]
-         omega)
-    · have htag := sessOpTagBits_spqr_le o
-      dsimp only [sessBasePtPrfQueryCodeTight]
+    · dsimp only [sessBasePtPrfQueryCodeTight, sessPtTagLen]; erw [mkCapTagEntry_lQ]
+      exact flatSessOp_lQ_le [false] (by decide) .ptEnc rfl (fun _ h => nomatch h)
+    · dsimp only [sessBasePtPrfQueryCodeTight, sessPtTagLen]; erw [mkCapTagEntry_lQ]
+      exact flatSessOp_lQ_le [false] (by decide) (.sym o) rfl fun w_tag hw => by
+        cases hw; exact hs
+    · dsimp only [sessBasePtPrfQueryCodeTight, sessPtTagLen]; erw [mkCapTagEntry_lQ]
+      exact flatSessOp_lQ_le [false] (by decide) (.grp o) rfl (fun _ h => nomatch h)
+    · dsimp only [sessBasePtPrfQueryCodeTight, sessPtTagLen]; erw [mkCapTagEntry_lQ]
+      exact flatSessOp_lQ_le [false] (by decide) .ptDec rfl (fun _ h => nomatch h)
+    · cases o <;>
+        (dsimp only [sessBasePtPrfQueryCodeTight, sessPtTagLen]; erw [mkCapTagEntry_lQ]
+         exact flatSessOp_lQ_le [false] (by decide) (.curve _) rfl (fun _ h => nomatch h))
+    · dsimp only [sessBasePtPrfQueryCodeTight]
       split_ifs with ho
       · cases o <;> first
           | exact Bool.noConfusion ho
-          | (dsimp only [sessPtTagLen]
-             erw [mkCapTagEntry_lQ]
-             dsimp only [spqrFlatOpDomSer]
-             erw [sessDomSer_len_eq' w [false] (.spqr _) rfl]
-             rw [List.length_append]
-             dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessBaseIface,
-               Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-               HAppend.hAppend, Append.append, List.append, List.length]
-             generalize (sessOpTagBits _).length = tl at htag ⊢
-             omega)
+          | (dsimp only [sessPtTagLen]; erw [mkCapTagEntry_lQ]
+             exact flatSessOp_lQ_le [false] (by decide) (.spqr _) rfl (fun _ h => nomatch h))
       · cases o <;> first
           | exact absurd rfl ho
-          | (have hcod : sLayPtPlainLen
-                ((Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessBaseIface ℓ Pt
-                  (PtPrfG Pt) C K Dh encPt encT decT lam (extractPtPrfBaseIface ℓ Pt)).cod
-                  (.inl ⟨.inr .spqrChainAddEpoch, h⟩)) = 1205 :=
-               spqrChainAddEpoch_cod_plainLen (ℓ := ℓ) (Pt := Pt)
-             dsimp only [sessPtTagLen]
-             erw [mkCapTagEntry_lQ]
-             rw [spqrChainAddEpochDomSer_len_eq, hcod]
-             generalize (sessOpTagBits (.spqr .spqrChainAddEpoch)).length = tl at htag ⊢
-             dsimp only [List.length]
-             omega)
+          | (dsimp only [sessPtTagLen]; erw [mkCapTagEntry_lQ]
+             exact spqrAddEpoch_capEntry_lQ_le [false] (by decide))
     · rcases s with _ | _ | (_ | _ | _ | _)
       · exact nomatch h
       · exact nomatch h
       · exact nomatch h
       · exact nomatch h
       · exact nomatch h
-      · have htag := sessOpTagBits_samplePt_le
-        dsimp only [sessBasePtPrfQueryCodeTight, sessPtTagLen]
-        erw [mkCapTagEntry_lQ]
-        dsimp only [samplePtDomSer]
-        erw [sessDomSer_len_eq' w [false] .samplePt rfl]
-        rw [List.length_append]
-        dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessBaseIface,
-          Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-          HAppend.hAppend, Append.append, List.append, List.length]
-        omega
+      · dsimp only [sessBasePtPrfQueryCodeTight, sessPtTagLen]; erw [mkCapTagEntry_lQ]
+        exact flatSessOp_lQ_le [false] (by decide) .samplePt rfl (fun _ h => nomatch h)
     · have hdom : (extractPtPrfChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true]).len =
           12 * ([true] : List Bool).length + flatSerLen (PtT (ℓ := ℓ) (Pt := Pt)) [] :=
         prefixedFlatSer_len_eq regQ_ge13 [true] (PtT (ℓ := ℓ) (Pt := Pt)) rfl
       dsimp only [sessBasePtPrfQueryCodeTight, sessPtTagLen]
       erw [mkCapTagEntry_lQ, hdom]
       dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessBaseIface,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-        HAppend.hAppend, Append.append, List.append, List.length]
+        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessPtIface, withBaseSmp, withOpQ,
+        Sum.elim, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen, List.length]
       omega) sessPtTagLen_ge_6
 
 theorem sessCoinBaseQueryCodeTight_clamp_queryLBy {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
@@ -1169,142 +975,36 @@ theorem sessCoinBaseQueryCodeTight_clamp_queryLBy {ℓ w : ℕ} {Pt : Type} [Bit
   QueryLBy.clampQueryCode coinSmallTag (fun g hs => by
     rcases g with ⟨(((p | (⟨⟩ | o)) | o) | (⟨⟩ | o)) | o, h⟩ | (⟨s, h⟩ | g₀)
     · exact nomatch h
-    · have htag := sessOpTagBits_ptEnc_le
-      dsimp only [sessCoinBaseQueryCodeTight, sessCoinTagLen]
-      erw [mkCapTagEntry_lQ]
-      dsimp only [ptEncDomSer]
-      erw [sessDomSer_len_eq' w [] .ptEnc rfl]
-      rw [List.length_append]
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessCoinBaseIface,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessCoinPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-        HAppend.hAppend, Append.append, List.append, List.length]
-      omega
-    · by_cases hH : ∃ w_tag, o = .hmacSha256Op w_tag
-      · rcases hH with ⟨w_tag, rfl⟩
-        have htag := sessOpTagBits_len_le_of_small (.sym (.hmacSha256Op w_tag)) hs
-        dsimp only [sessCoinBaseQueryCodeTight, sessCoinTagLen]
-        erw [mkCapTagEntry_lQ]
-        dsimp only [symOpDomSer]
-        erw [sessDomSer_len_eq' w [] (.sym (.hmacSha256Op w_tag)) rfl]
-        rw [List.length_append]
-        dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessCoinBaseIface,
-          Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessCoinPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-          HAppend.hAppend, Append.append, List.append, List.length]
-        omega
-      · have htag := sessOpTagBits_sym_le o (fun w hw => hH ⟨w, hw⟩)
-        cases o with
-        | hmacSha256Op w_tag => exact absurd ⟨w_tag, rfl⟩ hH
-        | _ =>
-          dsimp only [sessCoinBaseQueryCodeTight, sessCoinTagLen]
-          erw [mkCapTagEntry_lQ]
-          dsimp only [symOpDomSer]
-          erw [sessDomSer_len_eq' w [] (.sym _) rfl]
-          rw [List.length_append]
-          dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessCoinBaseIface,
-            Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessCoinPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-            HAppend.hAppend, Append.append, List.append, List.length]
-          generalize (sessOpTagBits _).length = tl at htag ⊢
-          omega
-    · have htag := sessOpTagBits_grp_le o
-      cases o <;>
-        (dsimp only [sessCoinBaseQueryCodeTight, sessCoinTagLen]
-         erw [mkCapTagEntry_lQ]
-         dsimp only [grpOpDomSer]
-         erw [sessDomSer_len_eq' w [] (.grp _) rfl]
-         rw [List.length_append]
-         dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessCoinBaseIface,
-           Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessCoinPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-           HAppend.hAppend, Append.append, List.append, List.length]
-         omega)
-    · have htag := sessOpTagBits_ptDec_le
-      dsimp only [sessCoinBaseQueryCodeTight, sessCoinTagLen]
-      erw [mkCapTagEntry_lQ]
-      dsimp only [ptDecDomSer]
-      erw [sessDomSer_len_eq' w [] .ptDec rfl]
-      rw [List.length_append]
-      dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessCoinBaseIface,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessCoinPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-        HAppend.hAppend, Append.append, List.append, List.length]
-      omega
-    · have htag := sessOpTagBits_curve_le o
-      cases o <;>
-        (dsimp only [sessCoinBaseQueryCodeTight, sessCoinTagLen]
-         erw [mkCapTagEntry_lQ]
-         dsimp only [curveOpDomSer]
-         erw [sessDomSer_len_eq' w [] (.curve _) rfl]
-         rw [List.length_append]
-         dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessCoinBaseIface,
-           Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessCoinPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-           HAppend.hAppend, Append.append, List.append, List.length]
-         omega)
-    · have htag := sessOpTagBits_spqr_le o
-      dsimp only [sessCoinBaseQueryCodeTight]
+    · dsimp only [sessCoinBaseQueryCodeTight, sessCoinTagLen]; erw [mkCapTagEntry_lQ]
+      exact flatSessOp_lQ_le [] (by decide) .ptEnc rfl (fun _ h => nomatch h)
+    · dsimp only [sessCoinBaseQueryCodeTight, sessCoinTagLen]; erw [mkCapTagEntry_lQ]
+      exact flatSessOp_lQ_le [] (by decide) (.sym o) rfl fun w_tag hw => by
+        cases hw; exact hs
+    · dsimp only [sessCoinBaseQueryCodeTight, sessCoinTagLen]; erw [mkCapTagEntry_lQ]
+      exact flatSessOp_lQ_le [] (by decide) (.grp o) rfl (fun _ h => nomatch h)
+    · dsimp only [sessCoinBaseQueryCodeTight, sessCoinTagLen]; erw [mkCapTagEntry_lQ]
+      exact flatSessOp_lQ_le [] (by decide) .ptDec rfl (fun _ h => nomatch h)
+    · cases o <;>
+        (dsimp only [sessCoinBaseQueryCodeTight, sessCoinTagLen]; erw [mkCapTagEntry_lQ]
+         exact flatSessOp_lQ_le [] (by decide) (.curve _) rfl (fun _ h => nomatch h))
+    · dsimp only [sessCoinBaseQueryCodeTight]
       split_ifs with ho
       · cases o <;> first
           | exact Bool.noConfusion ho
-          | (dsimp only [sessCoinTagLen]
-             erw [mkCapTagEntry_lQ]
-             dsimp only [spqrFlatOpDomSer]
-             erw [sessDomSer_len_eq' w [] (.spqr _) rfl]
-             rw [List.length_append]
-             dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessCoinBaseIface,
-               Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessCoinPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-               HAppend.hAppend, Append.append, List.append, List.length]
-             generalize (sessOpTagBits _).length = tl at htag ⊢
-             omega)
+          | (dsimp only [sessCoinTagLen]; erw [mkCapTagEntry_lQ]
+             exact flatSessOp_lQ_le [] (by decide) (.spqr _) rfl (fun _ h => nomatch h))
       · cases o <;> first
           | exact absurd rfl ho
-          | (have hcod : sLayPtPlainLen
-                ((Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessCoinBaseIface ℓ Pt
-                  C K Dh encPt encT decT lam).cod
-                  (.inl ⟨.inr .spqrChainAddEpoch, h⟩)) = 1205 :=
-               spqrChainAddEpoch_cod_plainLen (ℓ := ℓ) (Pt := Pt)
-             dsimp only [sessCoinTagLen]
-             erw [mkCapTagEntry_lQ]
-             rw [spqrChainAddEpochDomSer_len_eq, hcod]
-             generalize (sessOpTagBits (.spqr .spqrChainAddEpoch)).length = tl at htag ⊢
-             dsimp only [List.length]
-             omega)
+          | (dsimp only [sessCoinTagLen]; erw [mkCapTagEntry_lQ]
+             exact spqrAddEpoch_capEntry_lQ_le [] (by decide))
     · rcases s with _ | _ | (_ | _ | _ | _)
       · exact nomatch h
       · exact nomatch h
       · exact nomatch h
       · exact nomatch h
       · exact nomatch h
-      · have htag := sessOpTagBits_samplePt_le
-        dsimp only [sessCoinBaseQueryCodeTight, sessCoinTagLen]
-        erw [mkCapTagEntry_lQ]
-        dsimp only [samplePtDomSer]
-        erw [sessDomSer_len_eq' w [] .samplePt rfl]
-        rw [List.length_append]
-        dsimp only [Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessCoinBaseIface,
-          Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessCoinPtIface, withBaseSmp, withOpQ, Sum.elim, Option.get, Option.map,
-        Computational.Proofs.WordRAM.Session.LiftCompileSessPt.sessTblC, sessTblL, sessTbl,
-        fig8Tbl, fsTbl, OpQTbl.sum, OpQTbl.none', ptEncTbl, symTbl, grpTbl, ptDecTbl, curveTbl,
-        spqrTbl, ReductionDsl.AtomicUnifBase.sort, sLayPtPlainLen, aSortDesLen, flatSerLen, navLen, navStepsLen,
-          HAppend.hAppend, Append.append, List.append, List.length]
-        omega
+      · dsimp only [sessCoinBaseQueryCodeTight, sessCoinTagLen]; erw [mkCapTagEntry_lQ]
+        exact flatSessOp_lQ_le [] (by decide) .samplePt rfl (fun _ h => nomatch h)
     · exact nomatch g₀) sessCoinTagLen_ge_6
 
 end S1QueryLBy

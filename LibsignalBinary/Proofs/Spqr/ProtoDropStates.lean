@@ -39,7 +39,7 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoDropStates
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved
   emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches
   emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_left sepConj_mono_right
@@ -48,7 +48,7 @@ open Carbon (
   bupd_mono bupd_frame_l bupd_frame_r bupd_sepConj
   ptsTo_uninit_of_full ptsToUninit_add ptsToUninit_zero
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.LibsignalSession (ShaCompress)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (rustDeallocSym)

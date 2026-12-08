@@ -41,8 +41,8 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyFront1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiSpec AbiCallOk CodeAtomLoaded StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128 ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_comm sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right sepConj_elim_left sepConj_elim_right sepExists sepExists_intro sepExists_elim sepExists_mono sepExists_sepConj_left pure_sepConj_elim_left sepImp sepImp_intro sepImp_mp pers_dup ptsTo_append ptsToUninit_add bupd_frame_r)
-open Carbon.ObjLink (AtomId CodeAtom ObjDataAtom LinkPlacement)
+open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiSpec AbiCallOk CodeAtomLoaded StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128 ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_comm sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right sepConj_elim_left sepConj_elim_right sepExists sepExists_intro sepExists_elim sepExists_mono sepExists_sepConj_left pure_sepConj_elim_left sepImp sepImp_intro sepImp_mp pers_dup ptsTo_append ptsToUninit_add bupd_frame_r)
+open AtomSep.ObjLink (AtomId CodeAtom ObjDataAtom LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30)
@@ -98,14 +98,14 @@ theorem regs_eq_of_fields (r r' : MachineRegs) (h0 : r.x0 = r'.x0 := by rfl) (h1
   cases r; cases r'; dsimp only at *; subst_vars; rfl
 theorem simdV10To15Eq_upd {r0 r1 r2 : MachineRegs} (h1 : SimdV10To15Eq r0 r1) (h10 : r2.simd.v10 = r1.simd.v10 := by rfl) (h11 : r2.simd.v11 = r1.simd.v11 := by rfl) (h12 : r2.simd.v12 = r1.simd.v12 := by rfl) (h13 : r2.simd.v13 = r1.simd.v13 := by rfl) (h14 : r2.simd.v14 = r1.simd.v14 := by rfl) (h15 : r2.simd.v15 = r1.simd.v15 := by rfl) : SimdV10To15Eq r0 r2 := by
   rcases h1 with ⟨e10, e11, e12, e13, e14, e15⟩; exact ⟨by rw [h10]; exact e10, by rw [h11]; exact e11, by rw [h12]; exact e12, by rw [h13]; exact e13, by rw [h14]; exact e14, by rw [h15]; exact e15⟩
-@[local simp] theorem readSlice16_leBytes64_pair (x y : BitVec 64) : Carbon.Pure.readSlice (leBytes64 x ++ leBytes64 y) 0 16 = leBytes64 x ++ leBytes64 y := by
-  unfold Carbon.Pure.readSlice leBytes64; rfl
+@[local simp] theorem readSlice16_leBytes64_pair (x y : BitVec 64) : AtomSep.Pure.readSlice (leBytes64 x ++ leBytes64 y) 0 16 = leBytes64 x ++ leBytes64 y := by
+  unfold AtomSep.Pure.readSlice leBytes64; rfl
 @[local simp] theorem word64_leBytes64_pair_0 (x y : BitVec 64) : word64OfBytesLE (leBytes64 x ++ leBytes64 y) 0 = x := by
-  have h : leBytes64 (word64OfBytesLE (leBytes64 x ++ leBytes64 y) 0) = leBytes64 x := by rw [Carbon.Pure.leBytes64_word64OfBytesLE (by simp), List.drop_zero, List.take_append_of_le_length (by simp), List.take_of_length_le (by simp)]
-  simpa only [Carbon.Pure.word64OfBytesLE_leBytes64] using congrArg (fun bs => word64OfBytesLE bs 0) h
+  have h : leBytes64 (word64OfBytesLE (leBytes64 x ++ leBytes64 y) 0) = leBytes64 x := by rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by simp), List.drop_zero, List.take_append_of_le_length (by simp), List.take_of_length_le (by simp)]
+  simpa only [AtomSep.Pure.word64OfBytesLE_leBytes64] using congrArg (fun bs => word64OfBytesLE bs 0) h
 @[local simp] theorem word64_leBytes64_pair_8 (x y : BitVec 64) : word64OfBytesLE (leBytes64 x ++ leBytes64 y) 8 = y := by
-  have h : leBytes64 (word64OfBytesLE (leBytes64 x ++ leBytes64 y) 8) = leBytes64 y := by rw [Carbon.Pure.leBytes64_word64OfBytesLE (by simp), List.drop_append_of_le_length (by simp)]; change (List.drop 0 (leBytes64 y)).take 8 = leBytes64 y; rw [List.drop_zero, List.take_of_length_le (by simp)]
-  simpa only [Carbon.Pure.word64OfBytesLE_leBytes64] using congrArg (fun bs => word64OfBytesLE bs 0) h
+  have h : leBytes64 (word64OfBytesLE (leBytes64 x ++ leBytes64 y) 8) = leBytes64 y := by rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by simp), List.drop_append_of_le_length (by simp)]; change (List.drop 0 (leBytes64 y)).take 8 = leBytes64 y; rw [List.drop_zero, List.take_of_length_le (by simp)]
+  simpa only [AtomSep.Pure.word64OfBytesLE_leBytes64] using congrArg (fun bs => word64OfBytesLE bs 0) h
 @[local simp] theorem zext128_trunc64 (x : BitVec 64) : (x.zeroExtend 128).truncate 64 = x := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi; simp only [BitVec.getLsbD_setWidth, hi, show i < 128 by omega, decide_true, Bool.true_and]
 theorem sepImp_mp_swap (P Q : SepProp) : P ∗ (P -∗ Q) ⊢ Q := Entails.trans (Entails.of_eq (sepConj_comm P (P -∗ Q))) (sepImp_mp P Q)
@@ -203,14 +203,14 @@ theorem split_u64_1_4_2_1 (p : BitVec 64) (w : BitVec 64) : ptsToU64 p .full w =
        try (congr 1; omega))
   rw [← hbytes, ptsTo_append (addr := p) (by simp), show p + BitVec.ofNat 64 ([w.truncate 8].length) = p + 1#64 from rfl, ptsTo_append (addr := p + 1#64) (by simp), show (leBytes32 ((w >>> 8).truncate 32)).length = 4 from rfl, show (p + 1#64) + BitVec.ofNat 64 4 = p + 5#64 by bv_omega, ptsTo_append (addr := p + 5#64) (by simp), show (leBytes16 ((w >>> 40).truncate 16)).length = 2 from rfl, show (p + 5#64) + BitVec.ofNat 64 2 = p + 7#64 by bv_omega]
 theorem leBytes32_word32_exact {xs : List (BitVec 8)} (h : xs.length = 4) : leBytes32 (word32OfBytesLE xs 0) = xs := by
-  rw [Carbon.Pure.leBytes32_word32OfBytesLE (by omega)]; simp [h]
+  rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by omega)]; simp [h]
 theorem split_ptsTo_word32 (p : BitVec 64) {bs : List (BitVec 8)} {n : Nat} (hlen : bs.length = 4 + n) (hbnd : 4 + n ≤ 2 ^ 64 := by decide) : ptsTo p .full bs = (ptsToU32 p .full (word32OfBytesLE bs 0) ∗ ptsTo (p + 4#64) .full (bs.drop 4)) := by
   have htake : bs = bs.take 4 ++ bs.drop 4 := (List.take_append_drop 4 bs).symm; have htlen : (bs.take 4).length = 4 := (by simp [hlen]); have hdlen : (bs.drop 4).length = n := (by simp [hlen])
   conv_lhs => rw [htake]; rw [ptsTo_append (by rw [htlen, hdlen]; exact hbnd), htlen]
   have hw : word32OfBytesLE (bs.take 4) 0 = word32OfBytesLE bs 0 := by
     have h1 := leBytes32_word32_exact htlen
-    have h2 : leBytes32 (word32OfBytesLE bs 0) = bs.take 4 := by rw [Carbon.Pure.leBytes32_word32OfBytesLE (by omega), List.drop_zero]
-    simpa [Carbon.Pure.word32OfBytesLE_leBytes32] using congrArg (fun l => word32OfBytesLE l 0) (h1.trans h2.symm)
+    have h2 : leBytes32 (word32OfBytesLE bs 0) = bs.take 4 := by rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by omega), List.drop_zero]
+    simpa [AtomSep.Pure.word32OfBytesLE_leBytes32] using congrArg (fun l => word32OfBytesLE l 0) (h1.trans h2.symm)
   rw [show p + BitVec.ofNat 64 4 = p + 4#64 from rfl, ← leBytes32_word32_exact htlen, hw]; rfl
 theorem ptsToU32_pair_u64 (p : BitVec 64) (w : BitVec 64) : (ptsToU32 p .full (w.truncate 32) ∗ ptsToU32 (p + 4#64) .full ((w >>> 32).truncate 32)) = ptsToU64 p .full w := by
   dsimp only [ptsToU32, ptsToU64]
@@ -222,11 +222,11 @@ theorem ptsToU32_pair_u64 (p : BitVec 64) (w : BitVec 64) : (ptsToU32 p .full (w
        try (congr 1; omega))
   have h1 : (leBytes32 (w.truncate 32)).length = 4 := rfl; have h2 : (leBytes32 ((w >>> 32).truncate 32)).length = 4 := rfl; rw [← hbytes, ptsTo_append (addr := p) (by rw [h1, h2]; decide)]; rfl
 theorem split_tail40_for_exit (p : BitVec 64) {tail40 : List (BitVec 8)} (hlen : tail40.length = 40) : ptsTo p .full tail40 = (ptsToU32 p .full (word32OfBytesLE tail40 0) ∗ ptsToU128 (p + 4#64) .full (word128OfBytesLE (tail40.drop 4) 0) ∗ ptsToU128 (p + 20#64) .full (word128OfBytesLE (tail40.drop 20) 0) ∗ ptsToU32 (p + 36#64) .full (word32OfBytesLE (tail40.drop 36) 0)) := by
-  rw [split_ptsTo_word32 p (n := 36) (by omega), split_ptsTo_word128 (p + 4#64) (n := 20) (by simp [hlen]), split_ptsTo_word128 ((p + 4#64) + 16#64) (n := 4) (by simp [hlen]), split_ptsTo_word32 (((p + 4#64) + 16#64) + 16#64) (n := 0) (by simp [hlen])]; have hnil : List.drop 4 (List.drop 16 (List.drop 16 (List.drop 4 tail40))) = [] := (by simp [hlen]); rw [hnil, Carbon.ptsTo_nil, sepConj_emp]; simp only [List.drop_drop, Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
+  rw [split_ptsTo_word32 p (n := 36) (by omega), split_ptsTo_word128 (p + 4#64) (n := 20) (by simp [hlen]), split_ptsTo_word128 ((p + 4#64) + 16#64) (n := 4) (by simp [hlen]), split_ptsTo_word32 (((p + 4#64) + 16#64) + 16#64) (n := 0) (by simp [hlen])]; have hnil : List.drop 4 (List.drop 16 (List.drop 16 (List.drop 4 tail40))) = [] := (by simp [hlen]); rw [hnil, AtomSep.ptsTo_nil, sepConj_emp]; simp only [List.drop_drop, Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
 theorem split_tail40_words5 (p : BitVec 64) {tail40 : List (BitVec 8)} (hlen : tail40.length = 40) : ptsTo p .full tail40 = (ptsToU64 p .full (word64OfBytesLE tail40 0) ∗ ptsToU64 (p + 8#64) .full (word64OfBytesLE (tail40.drop 8) 0) ∗ ptsToU64 (p + 16#64) .full (word64OfBytesLE (tail40.drop 16) 0) ∗ ptsToU64 (p + 24#64) .full (word64OfBytesLE (tail40.drop 24) 0) ∗ ptsToU64 (p + 32#64) .full (word64OfBytesLE (tail40.drop 32) 0)) := by
-  rw [split_ptsTo_word64 p (n := 32) (by omega), split_ptsTo_word64 (p + 8#64) (n := 24) (by simp [hlen]), split_ptsTo_word64 ((p + 8#64) + 8#64) (n := 16) (by simp [hlen]), split_ptsTo_word64 (((p + 8#64) + 8#64) + 8#64) (n := 8) (by simp [hlen]), split_ptsTo_word64 ((((p + 8#64) + 8#64) + 8#64) + 8#64) (n := 0) (by simp [hlen])]; have hnil : List.drop 8 (List.drop 8 (List.drop 8 (List.drop 8 (List.drop 8 tail40)))) = [] := (by simp [hlen]); rw [hnil, Carbon.ptsTo_nil, sepConj_emp]; simp only [List.drop_drop, Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
+  rw [split_ptsTo_word64 p (n := 32) (by omega), split_ptsTo_word64 (p + 8#64) (n := 24) (by simp [hlen]), split_ptsTo_word64 ((p + 8#64) + 8#64) (n := 16) (by simp [hlen]), split_ptsTo_word64 (((p + 8#64) + 8#64) + 8#64) (n := 8) (by simp [hlen]), split_ptsTo_word64 ((((p + 8#64) + 8#64) + 8#64) + 8#64) (n := 0) (by simp [hlen])]; have hnil : List.drop 8 (List.drop 8 (List.drop 8 (List.drop 8 (List.drop 8 tail40)))) = [] := (by simp [hlen]); rw [hnil, AtomSep.ptsTo_nil, sepConj_emp]; simp only [List.drop_drop, Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
 theorem split_spe48_qwords3 (p : BitVec 64) (w0 : BitVec 64) {tail40 : List (BitVec 8)} (hlen : tail40.length = 40) : (ptsToU64 p .full w0 ∗ ptsTo (p + 8#64) .full tail40) = (ptsToU128 p .full (word128OfBytesLE (leBytes64 w0 ++ tail40) 0) ∗ ptsToU128 (p + 16#64) .full (word128OfBytesLE ((leBytes64 w0 ++ tail40).drop 16) 0) ∗ ptsToU128 (p + 32#64) .full (word128OfBytesLE ((leBytes64 w0 ++ tail40).drop 32) 0)) := by
-  have hm := (ptsTo_append (addr := p) (dq := .full) (bs1 := leBytes64 w0) (bs2 := tail40) (by simp [hlen])).symm; dsimp only [ptsToU64]; rw [show p + 8#64 = p + BitVec.ofNat 64 (leBytes64 w0).length from rfl, hm, split_ptsTo_word128 p (n := 32) (by simp [hlen]), split_ptsTo_word128 (p + 16#64) (n := 16) (by simp [hlen]), split_ptsTo_word128 ((p + 16#64) + 16#64) (n := 0) (by simp [hlen])]; have hnil : List.drop 16 (List.drop 16 (List.drop 16 (leBytes64 w0 ++ tail40))) = [] := (by simp [hlen]); rw [hnil, Carbon.ptsTo_nil, sepConj_emp]; simp only [List.drop_drop, Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
+  have hm := (ptsTo_append (addr := p) (dq := .full) (bs1 := leBytes64 w0) (bs2 := tail40) (by simp [hlen])).symm; dsimp only [ptsToU64]; rw [show p + 8#64 = p + BitVec.ofNat 64 (leBytes64 w0).length from rfl, hm, split_ptsTo_word128 p (n := 32) (by simp [hlen]), split_ptsTo_word128 (p + 16#64) (n := 16) (by simp [hlen]), split_ptsTo_word128 ((p + 16#64) + 16#64) (n := 0) (by simp [hlen])]; have hnil : List.drop 16 (List.drop 16 (List.drop 16 (leBytes64 w0 ++ tail40))) = [] := (by simp [hlen]); rw [hnil, AtomSep.ptsTo_nil, sepConj_emp]; simp only [List.drop_drop, Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
 theorem spe_withString_sret_wand (block : BitVec 64 → Nat → SepProp) (src sretPtr : BitVec 64) (tag : Nat) (strBytes tail16 : List (BitVec 8)) (hsret : sretPtr.toNat + 48 ≤ 2 ^ 64) (htag : isSpeStringTag tag = true) (hl16 : tail16.length = 16) : RustVecU8Own block src .full strBytes ⊢ ∃ₛ tw0 : BitVec 64, ∃ₛ vecTail16 : List (BitVec 8), ⌜vecTail16.length = 16⌝ ∗ ptsToU64 src .full tw0 ∗ ptsTo (src + 8#64) .full vecTail16 ∗ ((ptsToU64 sretPtr .full (speTagBaseWord + BitVec.ofNat 64 tag) ∗ ptsTo (sretPtr + 8#64) .full (leBytes64 tw0 ++ vecTail16 ++ tail16)) -∗ PollReadyVecResultOwn block sretPtr none) := by
   have hd : (sretPtr + 8#64).toNat + 24 ≤ 2 ^ 64 := (by bv_omega); refine Entails.trans (relocHead_vecU8 block strBytes src (sretPtr + 8#64) hd) ?_; refine sepExists_mono fun tw0 => sepExists_mono fun vt16 => ?_
   refine pure_sepConj_elim_left fun ⟨_, hvt⟩ => ?_
@@ -433,15 +433,15 @@ private theorem mdp_load_poll_copy_1e8 {onExit : ProcessOutcome → Prop} {pl : 
   · sym_steps; sym_step; sym_bind_regs rCallD
     have hcsPre : CalleeSavedPreserved rPreD rCallD := cs_of_fields; exact reaches_blr_call (rb := rCallD) (cap := rem) (nextPc := (shiftAtomPl pl messageDecryptPrekeyClosureAtom.id mdpWin01e8Atom.id 0x1e8).atomAddr mdpWin01e8Atom.id + 0x44#64) (AbiCallOk.mono_ctx (sepConj_elim_right _ _) hs.fut_drop_noop_ok) hspF_al rfl (by dsimp [noopRetSpec]; omega) (by dsimp only [noopRetSpec]; sep_frame; exact Entails.rfl) fun rD1 hcsD1 => by sep_rw [Entails.of_eq hpack40]; exact Reaches.mono_pre (by sep_perm) (hjoin22c rD1 (CalleeSavedPreserved.trans hcsPre hcsD1))
 @[local simp] private theorem leBytes128_word128_pair64 (x y : BitVec 64) : leBytes128 (word128OfBytesLE (leBytes64 x ++ leBytes64 y) 0) = leBytes64 x ++ leBytes64 y := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by simp), List.drop_zero, List.take_of_length_le (by simp)]
-@[local simp] private theorem readSlice32_leBytes64_quad (a b c d : BitVec 64) : Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b ++ (leBytes64 c ++ leBytes64 d)) 0 32 = leBytes64 a ++ leBytes64 b ++ (leBytes64 c ++ leBytes64 d) := by
-  unfold Carbon.Pure.readSlice leBytes64; rfl
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by simp), List.drop_zero, List.take_of_length_le (by simp)]
+@[local simp] private theorem readSlice32_leBytes64_quad (a b c d : BitVec 64) : AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b ++ (leBytes64 c ++ leBytes64 d)) 0 32 = leBytes64 a ++ leBytes64 b ++ (leBytes64 c ++ leBytes64 d) := by
+  unfold AtomSep.Pure.readSlice leBytes64; rfl
 @[local simp] private theorem word128_quad64_0 (a b c d : BitVec 64) : word128OfBytesLE (leBytes64 a ++ leBytes64 b ++ (leBytes64 c ++ leBytes64 d)) 0 = word128OfBytesLE (leBytes64 a ++ leBytes64 b) 0 := by
-  have h : leBytes128 (word128OfBytesLE (leBytes64 a ++ leBytes64 b ++ (leBytes64 c ++ leBytes64 d)) 0) = leBytes64 a ++ leBytes64 b := by rw [Carbon.Pure.leBytes128_word128OfBytesLE (by simp), List.drop_zero, List.take_append_of_le_length (by simp), List.take_of_length_le (by simp)]
-  simpa only [Carbon.Pure.word128OfBytesLE_leBytes128, leBytes128_word128_pair64] using congrArg (fun bs => word128OfBytesLE bs 0) h
+  have h : leBytes128 (word128OfBytesLE (leBytes64 a ++ leBytes64 b ++ (leBytes64 c ++ leBytes64 d)) 0) = leBytes64 a ++ leBytes64 b := by rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by simp), List.drop_zero, List.take_append_of_le_length (by simp), List.take_of_length_le (by simp)]
+  simpa only [AtomSep.Pure.word128OfBytesLE_leBytes128, leBytes128_word128_pair64] using congrArg (fun bs => word128OfBytesLE bs 0) h
 @[local simp] private theorem word128_quad64_16 (a b c d : BitVec 64) : word128OfBytesLE (leBytes64 a ++ leBytes64 b ++ (leBytes64 c ++ leBytes64 d)) 16 = word128OfBytesLE (leBytes64 c ++ leBytes64 d) 0 := by
-  have h : leBytes128 (word128OfBytesLE (leBytes64 a ++ leBytes64 b ++ (leBytes64 c ++ leBytes64 d)) 16) = leBytes64 c ++ leBytes64 d := by rw [Carbon.Pure.leBytes128_word128OfBytesLE (by simp), List.drop_append_of_le_length (by simp)]; change (List.drop 0 (leBytes64 c ++ leBytes64 d)).take 16 = leBytes64 c ++ leBytes64 d; rw [List.drop_zero, List.take_of_length_le (by simp)]
-  simpa only [Carbon.Pure.word128OfBytesLE_leBytes128, leBytes128_word128_pair64] using congrArg (fun bs => word128OfBytesLE bs 0) h
+  have h : leBytes128 (word128OfBytesLE (leBytes64 a ++ leBytes64 b ++ (leBytes64 c ++ leBytes64 d)) 16) = leBytes64 c ++ leBytes64 d := by rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by simp), List.drop_append_of_le_length (by simp)]; change (List.drop 0 (leBytes64 c ++ leBytes64 d)).take 16 = leBytes64 c ++ leBytes64 d; rw [List.drop_zero, List.take_of_length_le (by simp)]
+  simpa only [AtomSep.Pure.word128OfBytesLE_leBytes128, leBytes128_word128_pair64] using congrArg (fun bs => word128OfBytesLE bs 0) h
 @[local simp] private theorem word128_quad64_0_r (a b c d : BitVec 64) : word128OfBytesLE (leBytes64 a ++ (leBytes64 b ++ (leBytes64 c ++ leBytes64 d))) 0 = word128OfBytesLE (leBytes64 a ++ leBytes64 b) 0 := by simpa only [List.append_assoc] using word128_quad64_0 a b c d
 @[local simp] private theorem word128_quad64_16_r (a b c d : BitVec 64) : word128OfBytesLE (leBytes64 a ++ (leBytes64 b ++ (leBytes64 c ++ leBytes64 d))) 16 = word128OfBytesLE (leBytes64 c ++ leBytes64 d) 0 := by simpa only [List.append_assoc] using word128_quad64_16 a b c d
 @[local simp] private theorem setWidth64_append64 (b a : BitVec 64) : BitVec.setWidth 64 (b ++ a) = a := by
@@ -454,13 +454,13 @@ private theorem ptsTo_quad64_split (p : BitVec 64) (a b c d : BitVec 64) : ptsTo
   rw [ptsTo_append (addr := p) (by simp), show (leBytes64 a ++ leBytes64 b).length = 16 from rfl, show p + BitVec.ofNat 64 16 = p + 16#64 from rfl, ptsTo_pair64_split p a b, ptsTo_pair64_split (p + 16#64) c d, show (p + 16#64) + 8#64 = p + 24#64 by bv_omega]; simp only [sepConj_assoc]
 @[expose] def peerTrustedBool (peerOpt : Option IdentityKey) (ik : IdentityKey) : Bool := match peerOpt with | none => true | some known => known == ik
 private theorem word64_cons_trunc8 (b : BitVec 8) {rest : List (BitVec 8)} (h : 7 ≤ rest.length) : (word64OfBytesLE (b :: rest) 0).truncate 8 = b := by
-  have hb : leBytes64 (word64OfBytesLE (b :: rest) 0) = b :: rest.take 7 := by rw [Carbon.Pure.leBytes64_word64OfBytesLE (by simp; omega), List.drop_zero]; rfl
+  have hb : leBytes64 (word64OfBytesLE (b :: rest) 0) = b :: rest.take 7 := by rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by simp; omega), List.drop_zero]; rfl
   unfold leBytes64 at hb; have h0 := List.head_eq_of_cons_eq hb
   have h1 : BitVec.extractLsb' 0 8 (word64OfBytesLE (b :: rest) 0) = (word64OfBytesLE (b :: rest) 0).truncate 8 := by apply BitVec.eq_of_getLsbD_eq; intro i hi; simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_setWidth, Nat.zero_add, hi, decide_true, Bool.true_and]
   exact h1.symm.trans h0
 theorem word64_append_left (w : BitVec 64) (rest : List (BitVec 8)) : word64OfBytesLE (leBytes64 w ++ rest) 0 = w := by
-  have h : leBytes64 (word64OfBytesLE (leBytes64 w ++ rest) 0) = leBytes64 w := by rw [Carbon.Pure.leBytes64_word64OfBytesLE (by simp), List.drop_zero, List.take_append_of_le_length (by simp), List.take_of_length_le (by simp)]
-  simpa only [Carbon.Pure.word64OfBytesLE_leBytes64] using congrArg (fun bs => word64OfBytesLE bs 0) h
+  have h : leBytes64 (word64OfBytesLE (leBytes64 w ++ rest) 0) = leBytes64 w := by rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by simp), List.drop_zero, List.take_append_of_le_length (by simp), List.take_of_length_le (by simp)]
+  simpa only [AtomSep.Pure.word64OfBytesLE_leBytes64] using congrArg (fun bs => word64OfBytesLE bs 0) h
 theorem spe_withString_tail40_words (tw0 tw3 tw4 : BitVec 64) {vt16 : List (BitVec 8)} (h : vt16.length = 16) :
     let t40 := leBytes64 tw0 ++ vt16 ++ (leBytes64 tw3 ++ leBytes64 tw4)
     word64OfBytesLE t40 0 = tw0 ∧
@@ -468,8 +468,8 @@ theorem spe_withString_tail40_words (tw0 tw3 tw4 : BitVec 64) {vt16 : List (BitV
     word64OfBytesLE (t40.drop 16) 0 = word64OfBytesLE (vt16.drop 8) 0 ∧
     word64OfBytesLE (t40.drop 24) 0 = tw3 ∧
     word64OfBytesLE (t40.drop 32) 0 = tw4 := by
-  have hv1 : leBytes64 (word64OfBytesLE vt16 0) = vt16.take 8 := by rw [Carbon.Pure.leBytes64_word64OfBytesLE (by omega), List.drop_zero]
-  have hv2 : leBytes64 (word64OfBytesLE (vt16.drop 8) 0) = vt16.drop 8 := by rw [Carbon.Pure.leBytes64_word64OfBytesLE (by simp [h]), List.drop_zero, List.take_of_length_le (by simp [h])]
+  have hv1 : leBytes64 (word64OfBytesLE vt16 0) = vt16.take 8 := by rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega), List.drop_zero]
+  have hv2 : leBytes64 (word64OfBytesLE (vt16.drop 8) 0) = vt16.drop 8 := by rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by simp [h]), List.drop_zero, List.take_of_length_le (by simp [h])]
   have hvt_eq : vt16 = leBytes64 (word64OfBytesLE vt16 0) ++ leBytes64 (word64OfBytesLE (vt16.drop 8) 0) := by rw [hv1, hv2, List.take_append_drop]
   have hd8 : ∀ (x : BitVec 64) (r : List (BitVec 8)), (leBytes64 x ++ r).drop 8 = r := fun x r => @List.drop_left _ (leBytes64 x) r
   have hd_add : ∀ (l : List (BitVec 8)) (n : Nat), l.drop (8 + n) = (l.drop 8).drop n := fun l n => (@List.drop_drop _ n 8 l).symm
@@ -512,7 +512,7 @@ private theorem mdp_untrusted_774 {onExit : ProcessOutcome → Prop} {pl : LinkP
   let tw3_u := word64OfBytesLE (rDev :: pad7S) 0; let tw4_u := word64OfBytesLE (bsT.drop 32) 0
   refine reaches_apply_sub (spe_withString_sret_wand m.Block (spF + 0x3f0#64) a.pollSretPtr 12 rName (leBytes64 tw3_u ++ leBytes64 tw4_u) hsret_48 rfl (by simp)) (by dsimp only [spF]; sep_frame; exact Entails.rfl) ?_
   sym_open_inv as ⟨tw0_u, vt16, hvt16⟩
-  have hvt_sp : ptsTo ((spF + 0x3f0#64) + 8#64) .full vt16 = (ptsToU64 (spF + 0x3f8#64) .full (word64OfBytesLE vt16 0) ∗ ptsToU32 (spF + 0x400#64) .full ((word64OfBytesLE (vt16.drop 8) 0).truncate 32) ∗ ptsToU32 (spF + 0x404#64) .full ((word64OfBytesLE (vt16.drop 8) 0 >>> 32).truncate 32)) := by rw [show (spF + 0x3f0#64) + 8#64 = spF + 0x3f8#64 by bv_omega, split_ptsTo_word64 (spF + 0x3f8#64) (n := 8) (by omega), show (spF + 0x3f8#64) + 8#64 = spF + 0x400#64 by bv_omega, split_ptsTo_word64 (spF + 0x400#64) (n := 0) (by simp [hvt16]), show List.drop 8 (List.drop 8 vt16) = [] by simp [hvt16], Carbon.ptsTo_nil, sepConj_emp, ← ptsToU32_pair_u64 (spF + 0x400#64) (word64OfBytesLE (vt16.drop 8) 0), show (spF + 0x400#64) + 4#64 = spF + 0x404#64 by bv_omega]
+  have hvt_sp : ptsTo ((spF + 0x3f0#64) + 8#64) .full vt16 = (ptsToU64 (spF + 0x3f8#64) .full (word64OfBytesLE vt16 0) ∗ ptsToU32 (spF + 0x400#64) .full ((word64OfBytesLE (vt16.drop 8) 0).truncate 32) ∗ ptsToU32 (spF + 0x404#64) .full ((word64OfBytesLE (vt16.drop 8) 0 >>> 32).truncate 32)) := by rw [show (spF + 0x3f0#64) + 8#64 = spF + 0x3f8#64 by bv_omega, split_ptsTo_word64 (spF + 0x3f8#64) (n := 8) (by omega), show (spF + 0x3f8#64) + 8#64 = spF + 0x400#64 by bv_omega, split_ptsTo_word64 (spF + 0x400#64) (n := 0) (by simp [hvt16]), show List.drop 8 (List.drop 8 vt16) = [] by simp [hvt16], AtomSep.ptsTo_nil, sepConj_emp, ← ptsToU32_pair_u64 (spF + 0x400#64) (word64OfBytesLE (vt16.drop 8) 0), show (spF + 0x400#64) + 4#64 = spF + 0x404#64 by bv_omega]
   sep_rw [Entails.of_eq hvt_sp]; dsimp only [spF]; sym_steps to 0x28
   have hpack8 : (ptsToU8 (spF + 0x408#64) .full rDev ∗ ptsTo (spF + 0x409#64) .full pad7S) = ptsToU64 (spF + 0x408#64) .full tw3_u := by have h1 := ptsTo_append (addr := spF + 0x408#64) (dq := .full) (bs1 := [rDev]) (bs2 := pad7S) (by simp [hl7S]); rw [List.singleton_append, show ([rDev] : List (BitVec 8)).length = 1 from rfl, show (spF + 0x408#64) + BitVec.ofNat 64 1 = spF + 0x409#64 by bv_omega] at h1; dsimp only [ptsToU8, ptsToU64, tw3_u]; rw [← h1, leBytes64_word64_exact (by simp [hl7S])]
   rw [show BitVec.truncate 8 (BitVec.zeroExtend 64 rDev) = rDev by simp]; dsimp only [spF] at hpack8; sep_rw [Entails.of_eq hpack8]; sym_steps; sym_bind_regs rU1; exit_mdp_to ctx 0x1680#64
@@ -661,7 +661,7 @@ private theorem mdp_load_some_some {onExit : ProcessOutcome → Prop} {pl : Link
       sym_steps; sym_bind_regs rS0; exit_mdp_to ctx 0x0580#64; have hw22_eq : rC.x22.truncate 32 = word32OfBytesLE t40 0 := hw22C
       have hf0_pack : (ptsToU32 (a.futPtr + 0xf0#64) .full (rC.x22.truncate 32) ∗ ptsTo (a.futPtr + 0xf4#64) .full (leBytes128 (word128OfBytesLE (t40.drop 4) 0)) ∗ ptsToU128 (a.futPtr + 0x104#64) .full (word128OfBytesLE (t40.drop 20) 0) ∗ ptsToU32 (a.futPtr + 0x114#64) .full (word32OfBytesLE (t40.drop 36) 0) ∗ ptsTo (a.futPtr + 0x118#64) .full t312) = ptsTo (a.futPtr + 0xf0#64) .full (t40 ++ t312) := by rw [hw22_eq]; dsimp only [ptsToU128]; have ht := (split_tail40_for_exit (a.futPtr + 0xf0#64) hl40).symm; dsimp only [ptsToU128] at ht; simp only [BitVec.add_assoc, BitVec.reduceAdd] at ht; have hm := (ptsTo_append (addr := a.futPtr + 0xf0#64) (dq := .full) (bs1 := t40) (bs2 := t312) (by simp [hl40, hl312])).symm; rw [hl40, show (a.futPtr + 0xf0#64) + 40#64 = a.futPtr + 0x118#64 by bv_omega] at hm; rw [← hm, ← ht]; simp only [sepConj_assoc]
       have hbs360_eq : leBytes64 w1 ++ (t40 ++ t312) = bs360 := by
-        have h8 : leBytes64 w1 = bs360.take 8 := by dsimp only [w1]; rw [Carbon.Pure.leBytes64_word64OfBytesLE (by omega), List.drop_zero]
+        have h8 : leBytes64 w1 = bs360.take 8 := by dsimp only [w1]; rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega), List.drop_zero]
         have h40 : t40 ++ t312 = bs360.drop 8 := by dsimp only [t40, t312]; rw [show (48 : Nat) = 8 + 40 from rfl, ← List.drop_drop]; exact List.take_append_drop 40 _
         rw [h8, h40, List.take_append_drop]
       have htl352_s : (t40 ++ t312).length = 352 := (by simp [hl40, hl312])

@@ -144,8 +144,7 @@ export Symbolic.Swarm.CREF.TR.G1.Spine (
 
 /-! ## General 3-stage KDF inversion -/
 
-theorem consumeMessageKey_eq_some_kdfExtract :
-    ∀ (c : RecvChain) (ctr : UInt32) (seed : DY.Bytes) (c' : RecvChain),
+theorem consumeMessageKey_eq_some_kdfExtract : ∀ (c : RecvChain) (ctr : UInt32) (seed : DY.Bytes) (c' : RecvChain),
       consumeMessageKey c ctr = some (seed, c') →
       ∃ ck : DY.Bytes, seed = KdfExtract.kdfExtract ck (litByte 0x01) ∧
         c'.chainKey = KdfExtract.kdfExtract ck (litByte 0x02) := by
@@ -169,23 +168,18 @@ theorem hmac_wire_attackerKnows_inv_memo_of_kdf
     (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
     (hreach : (runTraceMoves r₀ ms).Reachable reachability)
     (t₀ : DY.Bytes) (msg₀ : TRSignalMsg) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (ck₁ salt₁ seed₁ peerIk myIk inp₀ : DY.Bytes)
-    (hseed₁ : seed₁ = KdfExtract.kdfExtract ck₁ (litByte 0x01))
-    (hmac₀ : msg₀.mac = Trunc.trunc8 inp₀)
-    (hinp_ak : inp₀.AttackerKnows (runTraceMoves r₀ ms))
-    (hsh : (gamma' interpretation S g inp₀).shape =
-      (gamma' interpretation S g (hmac (trMsgKeys salt₁ seed₁).macKey
+    (ck₁ salt₁ seed₁ peerIk myIk inp₀ : DY.Bytes) (hseed₁ : seed₁ = KdfExtract.kdfExtract ck₁ (litByte 0x01))
+    (hmac₀ : msg₀.mac = Trunc.trunc8 inp₀) (hinp_ak : inp₀.AttackerKnows (runTraceMoves r₀ ms))
+    (hsh : (gamma' interpretation S g inp₀).shape = (gamma' interpretation S g (hmac (trMsgKeys salt₁ seed₁).macKey
         (Concat.concat peerIk (Concat.concat myIk msg₀.wire)))).shape) :
-    ∃ salt₀ seed₀ : DY.Bytes,
-      salt₀.AttackerKnows (runTraceMoves r₀ ms) ∧ seed₀.AttackerKnows (runTraceMoves r₀ ms) ∧
+    ∃ salt₀ seed₀ : DY.Bytes, salt₀.AttackerKnows (runTraceMoves r₀ ms) ∧ seed₀.AttackerKnows (runTraceMoves r₀ ms) ∧
       (gamma' interpretation S g salt₀).shape = (gamma' interpretation S g salt₁).shape ∧
       (gamma' interpretation S g seed₀).shape = (gamma' interpretation S g seed₁).shape ∧
       (∀ e ∈ (gamma' interpretation S g (KdfExtract.kdfExtract salt₀ seed₀)).memo,
         e ∈ (gamma' interpretation S g t₀).memo) ∧
       (∀ e ∈ (gamma' interpretation S g seed₀).memo, e ∈ (gamma' interpretation S g t₀).memo) := by
   let T := runTraceMoves r₀ ms
-  have hmemo_inp : ∀ e ∈ (gamma' interpretation S g inp₀).memo,
-      e ∈ (gamma' interpretation S g t₀).memo :=
+  have hmemo_inp : ∀ e ∈ (gamma' interpretation S g inp₀).memo, e ∈ (gamma' interpretation S g t₀).memo :=
     fun _ he => memo_mem_of_parse_mac interpretation S g hparse₀ hmac₀ he
   obtain ⟨x₀, _hsplit, _hx₀, hpack, _hrk_eq, _hct_eq, _hpq_eq⟩ := parseTrSignalMsg_unpack_c hparse₀
   have hpack_wire : msg₀.wire = DY.TrWire.trWireMsg x₀.version x₀.senderRatchetKey
@@ -211,11 +205,9 @@ theorem hmac_wire_attackerKnows_inv_memo_of_kdf
         unfold litByte at h3; rw [shape_literalToBytes, hpack_wire, shape_trWireMsg_tr] at h3
         exact False.elim (literal_ne_trWireMsg _ _ _ _ _ _ _ _ h3)
       }
-  have hmemo_s₀ : ∀ e ∈ (gamma' interpretation S g s₀).memo,
-      e ∈ (gamma' interpretation S g t₀).memo :=
+  have hmemo_s₀ : ∀ e ∈ (gamma' interpretation S g s₀).memo, e ∈ (gamma' interpretation S g t₀).memo :=
     fun _ he => hmemo_inp _ (hinp_eq ▸ memo_mem_of_kdfExtract_left interpretation S g _ _ he)
-  obtain ⟨prk₀, info₂₀, hprk₀_sh, hinfo₂₀_sh, hs₀_eq⟩ :=
-    kdfExtract_shape_eq_inv_c interpretation S g hs₀_sh
+  obtain ⟨prk₀, info₂₀, hprk₀_sh, hinfo₂₀_sh, hs₀_eq⟩ := kdfExtract_shape_eq_inv_c interpretation S g hs₀_sh
   have hs₀_kdf_ak : (KdfExtract.kdfExtract prk₀ info₂₀).AttackerKnows T := hs₀_eq ▸ hs₀_ak
   rw [shape_concat_tr, shape_concat_tr] at hinfo₂₀_sh
   have hprk₀_ak : prk₀.AttackerKnows T := by
@@ -233,8 +225,7 @@ theorem hmac_wire_attackerKnows_inv_memo_of_kdf
     · have hwmk_sh : (gamma' interpretation S g (lit "WhisperMessageKeys")).shape =
           lit "WhisperMessageKeys" :=
         shape_literalToBytes interpretation S g _
-      have hpq_sh : (gamma' interpretation S g DY.Libsignal.PQXDH.pqxdhLabel).shape =
-          DY.Libsignal.PQXDH.pqxdhLabel :=
+      have hpq_sh : (gamma' interpretation S g DY.Libsignal.PQXDH.pqxdhLabel).shape = DY.Libsignal.PQXDH.pqxdhLabel :=
         shape_literalToBytes interpretation S g _
       rcases hwr2 with hwr2 | hwr2 | hwr2
       · rw [hwr2, shape_concat_tr, shape_concat_tr] at hinfo₂₀_sh
@@ -252,11 +243,9 @@ theorem hmac_wire_attackerKnows_inv_memo_of_kdf
         have h2 := (concat_injective (concat_injective hinfo₂₀_sh).2).1
         rw [hpq_sh, hwmk_sh] at h2
         exact False.elim (pqxdhLabel_ne_whisperMessageKeys h2)
-  have hmemo_prk₀ : ∀ e ∈ (gamma' interpretation S g prk₀).memo,
-      e ∈ (gamma' interpretation S g t₀).memo :=
+  have hmemo_prk₀ : ∀ e ∈ (gamma' interpretation S g prk₀).memo, e ∈ (gamma' interpretation S g t₀).memo :=
     fun _ he => hmemo_s₀ _ (hs₀_eq ▸ memo_mem_of_kdfExtract_left interpretation S g _ _ he)
-  obtain ⟨salt₀, seed₀, hsalt₀_sh, hseed₀_sh, hprk₀_eq⟩ :=
-    kdfExtract_shape_eq_inv_c interpretation S g hprk₀_sh
+  obtain ⟨salt₀, seed₀, hsalt₀_sh, hseed₀_sh, hprk₀_eq⟩ := kdfExtract_shape_eq_inv_c interpretation S g hprk₀_sh
   have hprk₀_kdf_ak : (KdfExtract.kdfExtract salt₀ seed₀).AttackerKnows T := hprk₀_eq ▸ hprk₀_ak
   have hseed₁_sh : (gamma' interpretation S g seed₁).shape =
       KdfExtract.kdfExtract (gamma' interpretation S g ck₁).shape
@@ -278,10 +267,8 @@ theorem hmac_wire_attackerKnows_inv_memo_of_kdf
         rw [hwr2, hseed₁_sh, shape_concat_tr] at hseed₀_sh
         exact False.elim (concat_ne_kdfExtract _ _ _ _ hseed₀_sh)
       }
-  refine ⟨salt₀, seed₀, h0_ak.1, h0_ak.2, hsalt₀_sh, hseed₀_sh,
-    fun _ he => hmemo_prk₀ _ (hprk₀_eq ▸ he),
-    fun _ he => hmemo_prk₀ _
-      (hprk₀_eq ▸ memo_mem_of_kdfExtract_right interpretation S g _ _ he)⟩
+  refine ⟨salt₀, seed₀, h0_ak.1, h0_ak.2, hsalt₀_sh, hseed₀_sh, fun _ he => hmemo_prk₀ _ (hprk₀_eq ▸ he),
+    fun _ he => hmemo_prk₀ _ (hprk₀_eq ▸ memo_mem_of_kdfExtract_right interpretation S g _ _ he)⟩
 
 /-! ## Pre-key MAC inversion via `bobTrials` -/
 
@@ -307,12 +294,9 @@ abbrev bobTrialTerms (r : ProtocolSetup) (tr : ExecTrace) (salts : List DY.Bytes
 
 theorem computeMac_mem_bobTrialTerms
     (r : ProtocolSetup) (tr : ExecTrace) (salts : List DY.Bytes) (p : PreKeyFields) (x : PreKeyRep)
-    (keys : HandshakeKeys) (msg : TRSignalMsg) (seed : DY.Bytes) (c' : RecvChain)
-    (salt : DY.Bytes)
-    (hbk : bobKeys r p x = some keys)
-    (hguard : BobTrialGuard r tr p x msg = true)
-    (hcmk : consumeMessageKey (bobChain r keys msg) msg.counter = some (seed, c'))
-    (hsalt : salt ∈ salts) :
+    (keys : HandshakeKeys) (msg : TRSignalMsg) (seed : DY.Bytes) (c' : RecvChain) (salt : DY.Bytes)
+    (hbk : bobKeys r p x = some keys) (hguard : BobTrialGuard r tr p x msg = true)
+    (hcmk : consumeMessageKey (bobChain r keys msg) msg.counter = some (seed, c')) (hsalt : salt ∈ salts) :
     computeMac (trMsgKeys salt seed).macKey
       (serializedIk (setupPublic r 0)) (serializedIk (setupPublic r 2)) msg.wire ∈
       bobTrialTerms r tr salts p x msg := by
@@ -325,8 +309,7 @@ theorem computeMac_mem_bobTrialTerms
   exact Stage1Trials.computeMac_mem_bobTrialTerms (x := x) (msg := msg) hopk hg hcmk' hsalt
 
 theorem bobTrials_of_bobKeys {r : ProtocolSetup} {tr : ExecTrace} {p : PreKeyFields} {x : PreKeyRep}
-    {keys : HandshakeKeys} {msg : TRSignalMsg} {seed : DY.Bytes} {c' : RecvChain}
-    (hbk : bobKeys r p x = some keys)
+    {keys : HandshakeKeys} {msg : TRSignalMsg} {seed : DY.Bytes} {c' : RecvChain} (hbk : bobKeys r p x = some keys)
     (hguard : BobTrialGuard r tr p x msg = true)
     (hcmk : consumeMessageKey (bobChain r keys msg) msg.counter = some (seed, c')) :
     bobTrials r tr p x msg =
@@ -346,28 +329,22 @@ theorem exists_honestSalt_of_not_bobOwnSaltMacCollision
     {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     {ms : List Move} {p : PreKeyFields} {x : PreKeyRep}
     {keys : HandshakeKeys} {msg : TRSignalMsg}
-    {seed : DY.Bytes} {c' : RecvChain} {own st' : DY.Bytes}
-    (hbk : bobKeys r p x = some keys)
+    {seed : DY.Bytes} {c' : RecvChain} {own st' : DY.Bytes} (hbk : bobKeys r p x = some keys)
     (hguard : BobTrialGuard r (runTraceMoves r ms) p x msg = true)
     (hcmk : consumeMessageKey (bobChain r keys msg) msg.counter = some (seed, c'))
     (hnot_ak : ¬ seed.AttackerKnows (runTraceMoves r ms))
     (hspqr : DY.Spqr.spqrRecv (DY.Spqr.spqrInit keys.pqr TripleRatchet.spqrB2A)
       msg.pqRatchet (preKeySpqrIndex p) = some (st', own))
-    (hmac_gamma : gamma interpretation S g
-        (computeMac (trMsgKeys own seed).macKey
-          (serializedIk (setupPublic r 0))
+    (hmac_gamma : gamma interpretation S g (computeMac (trMsgKeys own seed).macKey (serializedIk (setupPublic r 0))
           (serializedIk (setupPublic r 2)) msg.wire) =
       gamma interpretation S g msg.mac)
     (hnog : ¬ MacTagForgeryOrCollision interpretation S g
       (fun u => u.AttackerKnows (runTraceMoves r ms)) (honestSalts r ms) msg
       (bobTrials r (runTraceMoves r ms) p x msg)) :
-    ∃ salt₁ ∈ honestSalts r ms,
-      gamma interpretation S g (trMsgKeys salt₁ seed).cipherKey =
+    ∃ salt₁ ∈ honestSalts r ms, gamma interpretation S g (trMsgKeys salt₁ seed).cipherKey =
         gamma interpretation S g (trMsgKeys own seed).cipherKey ∧
-      gamma interpretation S g (trMsgKeys salt₁ seed).macKey =
-        gamma interpretation S g (trMsgKeys own seed).macKey ∧
-      gamma interpretation S g (trMsgKeys salt₁ seed).iv =
-        gamma interpretation S g (trMsgKeys own seed).iv := by
+      gamma interpretation S g (trMsgKeys salt₁ seed).macKey = gamma interpretation S g (trMsgKeys own seed).macKey ∧
+      gamma interpretation S g (trMsgKeys salt₁ seed).iv = gamma interpretation S g (trMsgKeys own seed).iv := by
   have hbt := bobTrials_of_bobKeys hbk hguard hcmk
   have hmem_ctx :
       ({ peerIk := serializedIk (setupPublic r 0)
@@ -378,8 +355,7 @@ theorem exists_honestSalt_of_not_bobOwnSaltMacCollision
            msg.pqRatchet (preKeySpqrIndex p)).map (·.2)).toList
          seed? := some seed } : TrialCtx) ∈ bobTrials r (runTraceMoves r ms) p x msg := by
     rw [hbt]; exact List.mem_singleton.mpr rfl
-  have hown_mem : own ∈
-      ((DY.Spqr.spqrRecv (DY.Spqr.spqrInit keys.pqr TripleRatchet.spqrB2A)
+  have hown_mem : own ∈ ((DY.Spqr.spqrRecv (DY.Spqr.spqrInit keys.pqr TripleRatchet.spqrB2A)
         msg.pqRatchet (preKeySpqrIndex p)).map (·.2)).toList := by
     rw [hspqr]; exact List.mem_singleton.mpr rfl
   exact @Stage1Trials.exists_honestSalt_of_not_ownSaltMacCollision
@@ -396,10 +372,8 @@ theorem not_kyberMismatchOn_of_noBobStartCollision
 theorem not_memoCollision_of_noBobStartCollision
     {i : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     {ms : List Move} {p : PreKeyFields} {x : PreKeyRep} {msg₀ : TRSignalMsg}
-    (hparse : parseTrSignalMsg x.msg = some msg₀)
-    (hnc : ¬ BobSessionStartCollidesOrImplicitRejects i r S g ms p x) :
-    ¬ MemoCollisionOn i r S g (fun u => u.AttackerKnows (runTraceMoves r ms))
-      (runTraceMoves r ms) (runVis r ms)
+    (hparse : parseTrSignalMsg x.msg = some msg₀) (hnc : ¬ BobSessionStartCollidesOrImplicitRejects i r S g ms p x) :
+    ¬ MemoCollisionOn i r S g (fun u => u.AttackerKnows (runTraceMoves r ms)) (runTraceMoves r ms) (runVis r ms)
       ([x.ek, x.ct, x.msg] ++ bobTrialTerms r (runTraceMoves r ms) (honestSalts r ms) p x msg₀) [] := by
   intro hm
   apply hnc
@@ -410,8 +384,7 @@ theorem not_memoCollision_of_noBobStartCollision
 theorem not_ownSaltMacCollision_of_noBobStartCollision
     {i : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     {ms : List Move} {p : PreKeyFields} {x : PreKeyRep} {msg₀ : TRSignalMsg}
-    (hparse : parseTrSignalMsg x.msg = some msg₀)
-    (hnc : ¬ BobSessionStartCollidesOrImplicitRejects i r S g ms p x) :
+    (hparse : parseTrSignalMsg x.msg = some msg₀) (hnc : ¬ BobSessionStartCollidesOrImplicitRejects i r S g ms p x) :
     ¬ MacTagForgeryOrCollision i S g (fun u => u.AttackerKnows (runTraceMoves r ms))
       (honestSalts r ms) msg₀ (bobTrials r (runTraceMoves r ms) p x msg₀) := by
   intro ho
@@ -425,41 +398,30 @@ and byte equality between `msg₀.mac` and Bob's `computeMac` under `(salt₁, s
 theorem bs_g1_noSelfMemo_len8_of_notSpqrHeaded
     (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (ms : List Move) (p : PreKeyFields) (x : PreKeyRep) (msg₀ : TRSignalMsg)
-    (keys : HandshakeKeys) (salt₁ seed₁ : DY.Bytes) (c' : RecvChain)
-    (hbk : bobKeys r₀ p x = some keys)
-    (hguard : BobTrialGuard r₀ (runTraceMoves r₀ ms) p x msg₀ = true)
-    (hparse₀ : parseTrSignalMsg x.msg = some msg₀)
+    (keys : HandshakeKeys) (salt₁ seed₁ : DY.Bytes) (c' : RecvChain) (hbk : bobKeys r₀ p x = some keys)
+    (hguard : BobTrialGuard r₀ (runTraceMoves r₀ ms) p x msg₀ = true) (hparse₀ : parseTrSignalMsg x.msg = some msg₀)
     (hcmk : consumeMessageKey (bobChain r₀ keys msg₀) msg₀.counter = some (seed₁, c'))
-    (hsalt₁ : salt₁ ∈ honestSalts r₀ ms)
-    (hmac_ne_nil : gamma interpretation S g msg₀.mac ≠ [])
-    (hns : notSpqrHeaded msg₀.mac)
-    (hpt : msg₀.mac ∉ plaintextTerms (runVis r₀ ms))
+    (hsalt₁ : salt₁ ∈ honestSalts r₀ ms) (hmac_ne_nil : gamma interpretation S g msg₀.mac ≠ [])
+    (hns : notSpqrHeaded msg₀.mac) (hpt : msg₀.mac ∉ plaintextTerms (runVis r₀ ms))
     (hNotMemo : ¬ MemoCollisionOn interpretation r₀ S g
       (fun u => u.AttackerKnows (runTraceMoves r₀ ms)) (runTraceMoves r₀ ms) (runVis r₀ ms)
       ([x.ek, x.ct, x.msg] ++ bobTrialTerms r₀ (runTraceMoves r₀ ms) (honestSalts r₀ ms) p x msg₀) [])
-    (hMacEq : gamma interpretation S g msg₀.mac =
-      gamma interpretation S g
-        (computeMac (trMsgKeys salt₁ seed₁).macKey
+    (hMacEq : gamma interpretation S g msg₀.mac = gamma interpretation S g (computeMac (trMsgKeys salt₁ seed₁).macKey
           (serializedIk (setupPublic r₀ 0)) (serializedIk (setupPublic r₀ 2)) msg₀.wire)) :
-    (gamma' interpretation S g msg₀.mac).shape =
-      (gamma' interpretation S g
-        (computeMac (trMsgKeys salt₁ seed₁).macKey
+    (gamma' interpretation S g msg₀.mac).shape = (gamma' interpretation S g (computeMac (trMsgKeys salt₁ seed₁).macKey
           (serializedIk (setupPublic r₀ 0)) (serializedIk (setupPublic r₀ 2)) msg₀.wire)).shape := by
   let cmac := computeMac (trMsgKeys salt₁ seed₁).macKey
     (serializedIk (setupPublic r₀ 0)) (serializedIk (setupPublic r₀ 2)) msg₀.wire
   have hno : notOpaqueHeaded msg₀.mac := notOpaqueHeaded_mac_of_parseTrSignalMsg hparse₀
-  have hself_mac :
-      (msg₀.mac, (gamma' interpretation S g msg₀.mac).shape,
+  have hself_mac : (msg₀.mac, (gamma' interpretation S g msg₀.mac).shape,
         gamma interpretation S g msg₀.mac) ∈ (gamma' interpretation S g msg₀.mac).memo :=
     self_mem_memo_of_notSpqrHeaded interpretation S g msg₀.mac hmac_ne_nil hns hno
-  have hmac_in_msg :
-      (msg₀.mac, (gamma' interpretation S g msg₀.mac).shape,
+  have hmac_in_msg : (msg₀.mac, (gamma' interpretation S g msg₀.mac).shape,
         gamma interpretation S g msg₀.mac) ∈ (gamma' interpretation S g x.msg).memo := by
     rw [parseTrSignalMsg_eq_concat hparse₀]
     exact memo_mem_of_concat_right interpretation S g _ _ hself_mac
   have hcmac_ne_nil : gamma interpretation S g cmac ≠ [] := hMacEq ▸ hmac_ne_nil
-  have hself_cmac :
-      (cmac, (gamma' interpretation S g cmac).shape,
+  have hself_cmac : (cmac, (gamma' interpretation S g cmac).shape,
         gamma interpretation S g cmac) ∈ (gamma' interpretation S g cmac).memo :=
     self_mem_memo_of_notSpqrHeaded interpretation S g cmac hcmac_ne_nil
       (notSpqrHeaded_computeMac _ _ _ _) (notOpaqueHeaded_computeMac _ _ _ _)
@@ -480,8 +442,7 @@ theorem bs_g1_noSelfMemo_len8_of_notSpqrHeaded
     simp
   by_contra hne_sh
   apply hNotMemo
-  refine ⟨(msg₀.mac, (gamma' interpretation S g msg₀.mac).shape, gamma interpretation S g msg₀.mac),
-    ?_,
+  refine ⟨(msg₀.mac, (gamma' interpretation S g msg₀.mac).shape, gamma interpretation S g msg₀.mac), ?_,
     (cmac, (gamma' interpretation S g cmac).shape, gamma interpretation S g cmac),
     ?_, hne_sh, Or.inr hinj, ?_, ?_, hMacEq⟩
   · rw [List.mem_flatMap]
@@ -496,24 +457,18 @@ theorem bs_g1_noSelfMemo_len8_of_notSpqrHeaded
 /-- Honest-send branch of pre-key MAC inversion: `msg₀.mac = Trunc.trunc8 inp₀` where `inp₀` is an
 honest send's `hmac` over `trHonestWireMsg` by an available state `st_s`, matching Bob's `hmac`
 shape under an honest salt `salt₁` whose `(cipherKey, macKey, iv)` bytes on `seed'` match `salt'`. -/
-@[expose] def BsG1bHonestSendCase
-    (interpretation : ExternInterpretation)
+@[expose] def BsG1bHonestSendCase (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
     (msg₀ : TRSignalMsg) (seed' salt' : DY.Bytes) : Prop :=
-  ∃ (salt₁ : DY.Bytes),
-    salt₁ ∈ honestSalts r₀ ms ∧
-    ((gamma interpretation S g (trMsgKeys salt₁ seed').cipherKey =
+  ∃ (salt₁ : DY.Bytes), salt₁ ∈ honestSalts r₀ ms ∧ ((gamma interpretation S g (trMsgKeys salt₁ seed').cipherKey =
       gamma interpretation S g (trMsgKeys salt' seed').cipherKey) ∧
      (gamma interpretation S g (trMsgKeys salt₁ seed').macKey =
       gamma interpretation S g (trMsgKeys salt' seed').macKey) ∧
-     (gamma interpretation S g (trMsgKeys salt₁ seed').iv =
-      gamma interpretation S g (trMsgKeys salt' seed').iv)) ∧
-    ∃ (pqSalt_s seed_s myIk_s peerIk_s a_s m_s pqMsg_s : DY.Bytes)
-      (ns_s pn_s : UInt32) (t_s : Nat) (st_s : TRState),
+     (gamma interpretation S g (trMsgKeys salt₁ seed').iv = gamma interpretation S g (trMsgKeys salt' seed').iv)) ∧
+    ∃ (pqSalt_s seed_s myIk_s peerIk_s a_s m_s pqMsg_s : DY.Bytes) (ns_s pn_s : UInt32) (t_s : Nat) (st_s : TRState),
       let wire_s := trHonestWireMsg (dhPk a_s) ns_s pn_s
         (SymEnc.symEnc (trMsgKeys pqSalt_s seed_s).cipherKey (trMsgKeys pqSalt_s seed_s).iv m_s) pqMsg_s
-      let inp₀ := hmac (trMsgKeys pqSalt_s seed_s).macKey
-        (Concat.concat myIk_s (Concat.concat peerIk_s wire_s))
+      let inp₀ := hmac (trMsgKeys pqSalt_s seed_s).macKey (Concat.concat myIk_s (Concat.concat peerIk_s wire_s))
       msg₀.mac = Trunc.trunc8 inp₀ ∧
       (Trunc.trunc8 inp₀).AttackerKnows (runTraceMoves r₀ ms) ∧
       pqSalt_s.AttackerKnows (runTraceMoves r₀ ms) ∧
@@ -523,62 +478,49 @@ shape under an honest salt `salt₁` whose `(cipherKey, macKey, iv)` bytes on `s
       st_s.myIk = myIk_s ∧
       st_s.peerIk = peerIk_s ∧
       (kdfCk st_s.cks).2 = seed_s ∧
-      (gamma' interpretation S g inp₀).shape =
-        (gamma' interpretation S g
-          (hmac (trMsgKeys salt₁ seed').macKey
+      (gamma' interpretation S g inp₀).shape = (gamma' interpretation S g (hmac (trMsgKeys salt₁ seed').macKey
             (Concat.concat (serializedIk (setupPublic r₀ 0))
               (Concat.concat (serializedIk (setupPublic r₀ 2)) msg₀.wire)))).shape
 
 /-- Attacker-input branch of pre-key MAC inversion: `msg₀.mac = Trunc.trunc8 inp₀` with
 `inp₀` attacker-known and matching Bob's `hmac` shape under an honest salt `salt₁` whose
 `(cipherKey, macKey, iv)` bytes on `seed'` match `salt'`. -/
-@[expose] def BsG1cOwnKeyCase
-    (interpretation : ExternInterpretation)
+@[expose] def BsG1cOwnKeyCase (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
     (msg₀ : TRSignalMsg) (seed' salt' : DY.Bytes) : Prop :=
-  ∃ (salt₁ inp₀ : DY.Bytes),
-    salt₁ ∈ honestSalts r₀ ms ∧
+  ∃ (salt₁ inp₀ : DY.Bytes), salt₁ ∈ honestSalts r₀ ms ∧
     ((gamma interpretation S g (trMsgKeys salt₁ seed').cipherKey =
       gamma interpretation S g (trMsgKeys salt' seed').cipherKey) ∧
      (gamma interpretation S g (trMsgKeys salt₁ seed').macKey =
       gamma interpretation S g (trMsgKeys salt' seed').macKey) ∧
-     (gamma interpretation S g (trMsgKeys salt₁ seed').iv =
-      gamma interpretation S g (trMsgKeys salt' seed').iv)) ∧
+     (gamma interpretation S g (trMsgKeys salt₁ seed').iv = gamma interpretation S g (trMsgKeys salt' seed').iv)) ∧
     msg₀.mac = Trunc.trunc8 inp₀ ∧
     inp₀.AttackerKnows (runTraceMoves r₀ ms) ∧
-    (gamma' interpretation S g inp₀).shape =
-      (gamma' interpretation S g
-        (hmac (trMsgKeys salt₁ seed').macKey
+    (gamma' interpretation S g inp₀).shape = (gamma' interpretation S g (hmac (trMsgKeys salt₁ seed').macKey
           (Concat.concat (serializedIk (setupPublic r₀ 0))
             (Concat.concat (serializedIk (setupPublic r₀ 2)) msg₀.wire)))).shape
 
 /-- Case split for Bob's pre-key receive MAC: under `¬ MacTagForgeryOrCollision`, `¬ MemoCollisionOn`,
 and `notSpqrHeaded msg₀.mac`, either `seed'` is attacker-known, `BsG1bHonestSendCase` holds, or
 `BsG1cOwnKeyCase` holds. -/
-theorem bs_g1a_case_split
-    (interpretation : ExternInterpretation)
+theorem bs_g1a_case_split (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
     (p : PreKeyFields) (x' : PreKeyRep) (msg₀ : TRSignalMsg)
     (keys' : HandshakeKeys) (st' salt' seed' : DY.Bytes) (c' : RecvChain)
-    (hreach : (runTraceMoves r₀ ms).Reachable reachability)
-    (hx'_msg_ak : x'.msg.AttackerKnows (runTraceMoves r₀ ms))
-    (hbk' : bobKeys r₀ p x' = some keys')
-    (hguard : BobTrialGuard r₀ (runTraceMoves r₀ ms) p x' msg₀ = true)
+    (hreach : (runTraceMoves r₀ ms).Reachable reachability) (hx'_msg_ak : x'.msg.AttackerKnows (runTraceMoves r₀ ms))
+    (hbk' : bobKeys r₀ p x' = some keys') (hguard : BobTrialGuard r₀ (runTraceMoves r₀ ms) p x' msg₀ = true)
     (hparse₀ : parseTrSignalMsg x'.msg = some msg₀)
     (hcmk' : consumeMessageKey (bobChain r₀ keys' msg₀) msg₀.counter = some (seed', c'))
     (hspqr' : DY.Spqr.spqrRecv (DY.Spqr.spqrInit keys'.pqr TripleRatchet.spqrB2A)
       msg₀.pqRatchet (preKeySpqrIndex p) = some (st', salt'))
-    (hmac_ne_nil : gamma interpretation S g msg₀.mac ≠ [])
-    (hns_mac : notSpqrHeaded msg₀.mac)
-    (hpt_mac : msg₀.mac ∉ plaintextTerms (runVis r₀ ms))
-    (hNotMemo : ¬ MemoCollisionOn interpretation r₀ S g
+    (hmac_ne_nil : gamma interpretation S g msg₀.mac ≠ []) (hns_mac : notSpqrHeaded msg₀.mac)
+    (hpt_mac : msg₀.mac ∉ plaintextTerms (runVis r₀ ms)) (hNotMemo : ¬ MemoCollisionOn interpretation r₀ S g
       (fun u => u.AttackerKnows (runTraceMoves r₀ ms)) (runTraceMoves r₀ ms) (runVis r₀ ms)
       ([x'.ek, x'.ct, x'.msg] ++ bobTrialTerms r₀ (runTraceMoves r₀ ms) (honestSalts r₀ ms) p x' msg₀) [])
     (hNotOwn : ¬ MacTagForgeryOrCollision interpretation S g
       (fun u => u.AttackerKnows (runTraceMoves r₀ ms)) (honestSalts r₀ ms) msg₀
       (bobTrials r₀ (runTraceMoves r₀ ms) p x' msg₀))
-    (hMacBytes : gamma interpretation S g
-      (computeMac (trMsgKeys salt' seed').macKey
+    (hMacBytes : gamma interpretation S g (computeMac (trMsgKeys salt' seed').macKey
         (serializedIk (setupPublic r₀ 0)) (serializedIk (setupPublic r₀ 2)) msg₀.wire) =
       gamma interpretation S g msg₀.mac) :
     seed'.AttackerKnows (runTraceMoves r₀ ms) ∨
@@ -587,28 +529,22 @@ theorem bs_g1a_case_split
   by_cases hSeedKnows : seed'.AttackerKnows (runTraceMoves r₀ ms)
   · exact Or.inl hSeedKnows
   · obtain ⟨salt₁, hsalt₁, hck₁_eq, hmk₁_eq, hiv₁_eq⟩ :=
-      exists_honestSalt_of_not_bobOwnSaltMacCollision hbk' hguard hcmk' hSeedKnows hspqr'
-        hMacBytes hNotOwn
-    have hcmac_eq : gamma interpretation S g
-        (computeMac (trMsgKeys salt₁ seed').macKey
+      exists_honestSalt_of_not_bobOwnSaltMacCollision hbk' hguard hcmk' hSeedKnows hspqr' hMacBytes hNotOwn
+    have hcmac_eq : gamma interpretation S g (computeMac (trMsgKeys salt₁ seed').macKey
           (serializedIk (setupPublic r₀ 0)) (serializedIk (setupPublic r₀ 2)) msg₀.wire) =
-        gamma interpretation S g
-          (computeMac (trMsgKeys salt' seed').macKey
+        gamma interpretation S g (computeMac (trMsgKeys salt' seed').macKey
             (serializedIk (setupPublic r₀ 0)) (serializedIk (setupPublic r₀ 2)) msg₀.wire) :=
       gamma_computeMac_congr_macKey interpretation S g _ _ _ _ _ hmk₁_eq
-    have hMacEq : gamma interpretation S g msg₀.mac =
-        gamma interpretation S g
+    have hMacEq : gamma interpretation S g msg₀.mac = gamma interpretation S g
           (computeMac (trMsgKeys salt₁ seed').macKey
             (serializedIk (setupPublic r₀ 0)) (serializedIk (setupPublic r₀ 2)) msg₀.wire) :=
       hMacBytes.symm.trans hcmac_eq.symm
-    have hShMac : (gamma' interpretation S g msg₀.mac).shape =
-        (gamma' interpretation S g
+    have hShMac : (gamma' interpretation S g msg₀.mac).shape = (gamma' interpretation S g
           (computeMac (trMsgKeys salt₁ seed').macKey
             (serializedIk (setupPublic r₀ 0)) (serializedIk (setupPublic r₀ 2)) msg₀.wire)).shape :=
       bs_g1_noSelfMemo_len8_of_notSpqrHeaded interpretation r₀ S g ms p x' msg₀ keys' salt₁ seed' c'
         hbk' hguard hparse₀ hcmk' hsalt₁ hmac_ne_nil hns_mac hpt_mac hNotMemo hMacEq
-    let rhsHmac := hmac (trMsgKeys salt₁ seed').macKey
-      (Concat.concat (serializedIk (setupPublic r₀ 0))
+    let rhsHmac := hmac (trMsgKeys salt₁ seed').macKey (Concat.concat (serializedIk (setupPublic r₀ 0))
         (Concat.concat (serializedIk (setupPublic r₀ 2)) msg₀.wire))
     have hview : DY.Bytes.view? (gamma' interpretation S g msg₀.mac).shape DY.Trunc.Trunc8.SubF =
         some { input := (gamma' interpretation S g rhsHmac).shape } := by
@@ -617,8 +553,7 @@ theorem bs_g1a_case_split
       rw [shape_trunc8_tr]
       exact DY.BytesView.view_pack (SubF := DY.Trunc.Trunc8.SubF) _
     obtain ⟨inp₀, hmac_eq, hshape_eq⟩ :=
-      (view?_trunc8_shape_eq_some_iff interpretation S g msg₀.mac
-        (gamma' interpretation S g rhsHmac).shape).mp hview
+      (view?_trunc8_shape_eq_some_iff interpretation S g msg₀.mac (gamma' interpretation S g rhsHmac).shape).mp hview
     have hmac₀_knows : msg₀.mac.AttackerKnows (runTraceMoves r₀ ms) :=
       attackerKnows_mac_of_parseTrSignalMsg hx'_msg_ak hparse₀
     have hmac_knows : (Trunc.trunc8 inp₀).AttackerKnows (runTraceMoves r₀ ms) := by
@@ -626,8 +561,7 @@ theorem bs_g1a_case_split
     rcases macKdfSafe_c_trunc8_inv_strong r₀ ms inp₀ hreach hmac_knows with
       hinp_knows | ⟨pqSalt_s, seed_s, myIk_s, peerIk_s, a_s, ns_s, pn_s, m_s, pqMsg_s, t_s, st_s,
         hinp_eq, hpqSalt_ak, hmsg_s_ak, ha_eq, hst_s, hmyIk, hpeerIk, hseed_s⟩
-    · exact Or.inr (Or.inr ⟨salt₁, inp₀, hsalt₁, ⟨hck₁_eq, hmk₁_eq, hiv₁_eq⟩,
-        hmac_eq, hinp_knows, hshape_eq⟩)
+    · exact Or.inr (Or.inr ⟨salt₁, inp₀, hsalt₁, ⟨hck₁_eq, hmk₁_eq, hiv₁_eq⟩, hmac_eq, hinp_knows, hshape_eq⟩)
     · subst hinp_eq
       exact Or.inr (Or.inl ⟨salt₁, hsalt₁, ⟨hck₁_eq, hmk₁_eq, hiv₁_eq⟩,
         pqSalt_s, seed_s, myIk_s, peerIk_s, a_s, m_s, pqMsg_s, ns_s, pn_s, t_s, st_s,
@@ -646,8 +580,7 @@ theorem bobAgreement_eq_some (r : ProtocolSetup) (x : PreKeyRep) (opk : Option D
     DY.Libsignal.PQXDH.bobAgreement (setupSecret r 1) (setupSecret r 2) (setupSecret r 4) opk
       (setupPublic r 0) x.ek x.ct = some (bobKeysOf r x opk) := rfl
 
-theorem kemLeaf_bobKemShare (r : ProtocolSetup) (x : PreKeyRep) :
-    ShapeModKem.KemLeaf (bobKemShare r x) := by
+theorem kemLeaf_bobKemShare (r : ProtocolSetup) (x : PreKeyRep) : ShapeModKem.KemLeaf (bobKemShare r x) := by
   unfold bobKemShare
   cases hd : DY.Libsignal.PQXDH.errToOption (DY.PQKem.kemDecap (setupSecret r 4) x.ct) with
   | none =>
@@ -658,8 +591,7 @@ theorem kemLeaf_bobKemShare (r : ProtocolSetup) (x : PreKeyRep) :
 
 /-- The PQXDH input key material for Bob's pre-key handshake on `(r, p, x)`. -/
 @[expose] def BobPreKeyIkm (r : ProtocolSetup) (p : PreKeyFields) (x : PreKeyRep) (ikm : DY.Bytes) : Prop :=
-  ∃ opk, OpkSel r p opk ∧
-    ikm = DY.Libsignal.PQXDH.pqxdhIkm
+  ∃ opk, OpkSel r p opk ∧ ikm = DY.Libsignal.PQXDH.pqxdhIkm
       (DY.Libsignal.PQXDH.agree (setupPublic r 0) (setupSecret r 2))
       (DY.Libsignal.PQXDH.agree x.ek (setupSecret r 1))
       (DY.Libsignal.PQXDH.agree x.ek (setupSecret r 2))
@@ -667,8 +599,7 @@ theorem kemLeaf_bobKemShare (r : ProtocolSetup) (x : PreKeyRep) :
       (bobKemShare r x)
 
 theorem bobKeys_eq_some_iff_bobPreKeyIkm (r : ProtocolSetup) (p : PreKeyFields) (x : PreKeyRep)
-    (keys : DY.Libsignal.PQXDH.HandshakeKeys)
-    (hk : bobKeys r p x = some keys) :
+    (keys : DY.Libsignal.PQXDH.HandshakeKeys) (hk : bobKeys r p x = some keys) :
     ∃ ikm, BobPreKeyIkm r p x ikm ∧ keys = DY.Libsignal.PQXDH.pqxdhKdf ikm := by
   obtain ⟨opk, hsel, rfl⟩ := bobKeys_unpack r p x keys hk
   exact ⟨_, ⟨opk, hsel, rfl⟩, rfl⟩
@@ -680,8 +611,7 @@ in-progress pre-key handshake IKM at role `true`. -/
   LoggedIkmRk (runTraceMoves r ms) c ikm ∨ (c = true ∧ BobPreKeyIkm r p x ikm)
 
 private theorem pqSkAt_of_runTrace_at? {r : ProtocolSetup} {ms : List Move} {j : Nat}
-    {me : Participant} {st : DY.Libsignal.PQXDH.PQXDHState}
-    (h : (runTraceMoves r ms).at? j = some (TR.StE me st)) :
+    {me : Participant} {st : DY.Libsignal.PQXDH.PQXDHState} (h : (runTraceMoves r ms).at? j = some (TR.StE me st)) :
     PQSkAt (runTraceMoves r ms) j st := by
   have htr := traceOkR_runTrace r ms
   change ((runTraceMoves r ms).at? j : Option Ik.IkPQStEntry) = some ⟨⟨me, st⟩⟩ at h
@@ -708,10 +638,8 @@ private theorem opkAt_of_runTrace_at? {r : ProtocolSetup} {ms : List Move} {j : 
     ∃ t, t < j ∧ sk = randTerm t 32 ∧ OpkAt (runTraceMoves r ms) t :=
   pqSkAt_of_runTrace_at? h
 
-private theorem agree_eq_dh_x25519Key (pk : DY.Bytes) {sk : DY.Bytes} {t : Nat}
-    (h : sk = randTerm t 32) :
-    DY.Libsignal.PQXDH.agree pk sk =
-      dh (DY.X25519.normalizeX25519Key pk) (randTerm t 32) := by
+private theorem agree_eq_dh_x25519Key (pk : DY.Bytes) {sk : DY.Bytes} {t : Nat} (h : sk = randTerm t 32) :
+    DY.Libsignal.PQXDH.agree pk sk = dh (DY.X25519.normalizeX25519Key pk) (randTerm t 32) := by
   subst h; rfl
 
 private theorem topDhSecret_pqxdh_of_agree (ikA : DY.Bytes) {sk b e : DY.Bytes}
@@ -722,15 +650,12 @@ private theorem topDhSecret_pqxdh_of_agree (ikA : DY.Bytes) {sk b e : DY.Bytes}
   subst h
   exact topDhSecret_pqxdh (pk' := DY.X25519.normalizeX25519Key ikA) (t := t)
 
-private theorem createChain_snd_eq (rk pk : DY.Bytes) {sk : DY.Bytes} {t : Nat}
-    (h : sk = randTerm t 32) :
-    (createChain rk pk sk).2 =
-      (kdfRk rk (dh (DY.X25519.normalizeX25519Key pk) (randTerm t 32))).2 := by
+private theorem createChain_snd_eq (rk pk : DY.Bytes) {sk : DY.Bytes} {t : Nat} (h : sk = randTerm t 32) :
+    (createChain rk pk sk).2 = (kdfRk rk (dh (DY.X25519.normalizeX25519Key pk) (randTerm t 32))).2 := by
   subst h; rfl
 
 private theorem bobChain_chainKey_eq (r : ProtocolSetup) (keys : HandshakeKeys) (msg₀ : TRSignalMsg) :
-    (bobChain r keys msg₀).chainKey =
-      (createChain keys.rk msg₀.ratchetKey (setupSecret r 2)).2 :=
+    (bobChain r keys msg₀).chainKey = (createChain keys.rk msg₀.ratchetKey (setupSecret r 2)).2 :=
   rfl
 
 private theorem at?_some_of_le {E : Type} [ExecTraceTypes.Has E] {t T : ExecTrace}
@@ -764,8 +689,7 @@ theorem runTrace_at?_13 (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (ms : List
       | (rw [TR.at?_append_of_lt _ _ ?hlt]; case hlt => simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])
       | exact TR.at?_append_eq _ _ (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2])))
 
-theorem runTrace_at?_24 (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (ms : List Move)
-    (hopk : r.withOpk = true) :
+theorem runTrace_at?_24 (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (ms : List Move) (hopk : r.withOpk = true) :
     (runTraceMoves r ms).at? 24 = some (TR.StE r.bob { kind := .oneTimePrekey, sk := setupSecret r 6 }) := by
   refine at?_some_of_le (setupTrace_le_runTrace r ms) ?_
   rw [(TR.setupSecret_eq r hne).2.2.2.2 hopk, TR.setupTrace_eq r hne, hopk]
@@ -791,18 +715,15 @@ theorem setupPublic_0_attackerKnows (r : ProtocolSetup) (hne : r.alice ≠ r.bob
   Symbolic.Swarm.CREF.TR.attackerKnows_of_at?_network (runTrace_at?_2 r hne ms)
 
 theorem bobPreKeyIkm_roleHoles {r : ProtocolSetup} (hne : r.alice ≠ r.bob) (ms : List Move)
-    {p : PreKeyFields} {x : PreKeyRep} {m : DY.Bytes}
-    (hm : BobPreKeyIkm r p x m) :
-    ∃ (a b e : DY.Bytes) (d : Option DY.Bytes) (ss : DY.Bytes),
-      m = DY.Libsignal.PQXDH.pqxdhIkm a b e d ss ∧
+    {p : PreKeyFields} {x : PreKeyRep} {m : DY.Bytes} (hm : BobPreKeyIkm r p x m) :
+    ∃ (a b e : DY.Bytes) (d : Option DY.Bytes) (ss : DY.Bytes), m = DY.Libsignal.PQXDH.pqxdhIkm a b e d ss ∧
       IkmRoleHoles (IkAt (runTraceMoves r ms)) (SpkAt (runTraceMoves r ms))
         (OpkAt (runTraceMoves r ms)) (EkAt (runTraceMoves r ms)) true a b e d ∧
       ShapeModKem.KemLeaf ss := by
   obtain ⟨opk, hsel, rfl⟩ := hm
   obtain ⟨tᵢ, _, hik, hikAt⟩ := ikAt_of_runTrace_at? (runTrace_at?_9 r hne ms)
   obtain ⟨tₛ, _, hspk, hspkAt⟩ := spkAt_of_runTrace_at? (runTrace_at?_13 r hne ms)
-  refine ⟨_, _, _, opk.map (DY.Libsignal.PQXDH.agree x.ek ·), bobKemShare r x, rfl, ?_,
-    kemLeaf_bobKemShare r x⟩
+  refine ⟨_, _, _, opk.map (DY.Libsignal.PQXDH.agree x.ek ·), bobKemShare r x, rfl, ?_, kemLeaf_bobKemShare r x⟩
   refine ⟨⟨DY.X25519.normalizeX25519Key (setupPublic r 0), tₛ, agree_eq_dh_x25519Key _ hspk, hspkAt⟩,
     ⟨DY.X25519.normalizeX25519Key x.ek, tᵢ, agree_eq_dh_x25519Key _ hik, hikAt⟩,
     ⟨DY.X25519.normalizeX25519Key x.ek, tₛ, agree_eq_dh_x25519Key _ hspk, hspkAt⟩, fun v hv => ?_⟩
@@ -813,10 +734,8 @@ theorem bobPreKeyIkm_roleHoles {r : ProtocolSetup} (hne : r.alice ≠ r.bob) (ms
     exact ⟨DY.X25519.normalizeX25519Key x.ek, tₒ, agree_eq_dh_x25519Key _ hopk, hopkAt⟩
 
 theorem loggedOrBobIkmRk_roleHoles {r : ProtocolSetup} (hne : r.alice ≠ r.bob) (ms : List Move)
-    {p : PreKeyFields} {x : PreKeyRep} {c : Bool} {m : DY.Bytes}
-    (h : LoggedOrBobIkmRk r ms p x c m) :
-    ∃ (a b e : DY.Bytes) (d : Option DY.Bytes) (ss : DY.Bytes),
-      m = DY.Libsignal.PQXDH.pqxdhIkm a b e d ss ∧
+    {p : PreKeyFields} {x : PreKeyRep} {c : Bool} {m : DY.Bytes} (h : LoggedOrBobIkmRk r ms p x c m) :
+    ∃ (a b e : DY.Bytes) (d : Option DY.Bytes) (ss : DY.Bytes), m = DY.Libsignal.PQXDH.pqxdhIkm a b e d ss ∧
       IkmRoleHoles (IkAt (runTraceMoves r ms)) (SpkAt (runTraceMoves r ms))
         (OpkAt (runTraceMoves r ms)) (EkAt (runTraceMoves r ms)) c a b e d ∧
       ShapeModKem.KemLeaf ss := by
@@ -827,8 +746,7 @@ theorem loggedOrBobIkmRk_roleHoles {r : ProtocolSetup} (hne : r.alice ≠ r.bob)
 /-- Bob's pre-key receive seed `seed'` satisfies `SpineRk (LoggedOrBobIkmRk r ms p x) false seed'`. -/
 theorem spineRk_bobSeed {r : ProtocolSetup} (hne : r.alice ≠ r.bob) (ms : List Move)
     {p : PreKeyFields} {x : PreKeyRep} {keys : DY.Libsignal.PQXDH.HandshakeKeys}
-    {msg₀ : TRSignalMsg} {seed' : DY.Bytes} {c' : RecvChain}
-    (hkeys : bobKeys r p x = some keys)
+    {msg₀ : TRSignalMsg} {seed' : DY.Bytes} {c' : RecvChain} (hkeys : bobKeys r p x = some keys)
     (hcmk : consumeMessageKey (bobChain r keys msg₀) msg₀.counter = some (seed', c')) :
     SpineRk (LoggedOrBobIkmRk r ms p x) false seed' := by
   obtain ⟨ikm, hikm, hkeys_eq⟩ := bobKeys_eq_some_iff_bobPreKeyIkm r p x keys hkeys
@@ -840,8 +758,7 @@ theorem spineRk_bobSeed {r : ProtocolSetup} (hne : r.alice ≠ r.bob) (ms : List
   have htop0 : TopDhSecret keys.rk (DY.X25519.normalizeX25519Key (setupPublic r 0)) tₛ := by
     rw [hkeys_eq, hikm_eq]
     exact topDhSecret_pqxdh_of_agree (setupPublic r 0) hspk
-  have hh : RkHole true keys.rk
-      (dh (DY.X25519.normalizeX25519Key msg₀.ratchetKey) (randTerm tₛ 32)) :=
+  have hh : RkHole true keys.rk (dh (DY.X25519.normalizeX25519Key msg₀.ratchetKey) (randTerm tₛ 32)) :=
     rkHole_true_intro htop0
   have hck : SpineRk (LoggedOrBobIkmRk r ms p x) false (bobChain r keys msg₀).chainKey := by
     rw [bobChain_chainKey_eq r keys msg₀, createChain_snd_eq _ _ hspk]
@@ -853,13 +770,11 @@ private theorem kemLeaf_ne_concat_raw {ss l r : DY.Bytes} (hss : ShapeModKem.Kem
     ss ≠ Concat.concat l r := by
   intro h
   have hv := congrArg (fun b : DY.Bytes => b.view? DY.Concat.Concat.SubF) h
-  have hsome : DY.Bytes.view? (Concat.concat l r) DY.Concat.Concat.SubF =
-      some { lhs := l, rhs := r } :=
+  have hsome : DY.Bytes.view? (Concat.concat l r) DY.Concat.Concat.SubF = some { lhs := l, rhs := r } :=
     DY.BytesView.view_pack (SubF := DY.Concat.Concat.SubF) { lhs := l, rhs := r }
   rcases hss with ⟨pk, e, rfl⟩ | ⟨sk, ct, rfl⟩
   · rw [Stage1Kyber.kemEncap_snd_eq_pack] at hv
-    have hnone : DY.Bytes.view?
-        (({ pk := pk, entropy := e } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack)
+    have hnone : DY.Bytes.view? (({ pk := pk, entropy := e } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack)
         DY.Concat.Concat.SubF = none :=
       DY.BytesView.view?_pack_eq_none _ _
     rw [hnone, hsome] at hv
@@ -872,27 +787,23 @@ private theorem kemRejKey_ne_kemEncap_snd (sk ct pk e : DY.Bytes) :
     DY.PQKem.kemRejKey sk ct ≠ (DY.PQKem.kemEncap pk e).2 := by
   intro h
   have hv := congrArg (fun b : DY.Bytes => b.view? DY.PQKem.SharedSecret.SubF) h
-  rw [(Stage1Kyber.view?_kemRejKey_disjoint sk ct).2.2.2.2.2.2.2.2.2.1,
-      Stage1Kyber.kemEncap_snd_eq_pack,
+  rw [(Stage1Kyber.view?_kemRejKey_disjoint sk ct).2.2.2.2.2.2.2.2.2.1, Stage1Kyber.kemEncap_snd_eq_pack,
       DY.BytesView.view_pack (SubF := DY.PQKem.SharedSecret.SubF) { pk := pk, entropy := e }] at hv
   cases hv
 
 private theorem pqxdhIkm_kemLeaf_eq {a₁ b₁ e₁ a₂ b₂ e₂ ss₁ ss₂ : DY.Bytes}
-    {d₁ d₂ : Option DY.Bytes}
-    (hss₁ : ShapeModKem.KemLeaf ss₁) (hss₂ : ShapeModKem.KemLeaf ss₂)
+    {d₁ d₂ : Option DY.Bytes} (hss₁ : ShapeModKem.KemLeaf ss₁) (hss₂ : ShapeModKem.KemLeaf ss₂)
     (h : pqxdhIkm a₁ b₁ e₁ d₁ ss₁ = pqxdhIkm a₂ b₂ e₂ d₂ ss₂) :
     ss₁ = ss₂ := by
   unfold pqxdhIkm at h
-  have h' := (concat_injective (concat_injective (concat_injective
-    (concat_injective h).2).2).2).2
+  have h' := (concat_injective (concat_injective (concat_injective (concat_injective h).2).2).2).2
   cases d₁ <;> cases d₂ <;> dsimp only at h'
   · exact h'
   · exact absurd h' (kemLeaf_ne_concat_raw hss₁)
   · exact absurd h'.symm (kemLeaf_ne_concat_raw hss₂)
   · exact (concat_injective h').2
 
-private theorem pqxdhKdf_rk_inj {m₁ m₂ : DY.Bytes}
-    (h : (pqxdhKdf m₁).rk = (pqxdhKdf m₂).rk) : m₁ = m₂ := by
+private theorem pqxdhKdf_rk_inj {m₁ m₂ : DY.Bytes} (h : (pqxdhKdf m₁).rk = (pqxdhKdf m₂).rk) : m₁ = m₂ := by
   unfold pqxdhKdf at h
   dsimp only at h
   exact (kdfExtract_injective (kdfExtract_injective h).1).2
@@ -904,8 +815,7 @@ private theorem aliceDone_kemSS_of_loggedIkmRk
       (opk₀ : Option DY.Bytes) (ek₀ ct₀ : DY.Bytes) (keys₀ : HandshakeKeys)
       (a₁ b₁ e₁ : DY.Bytes) (d₁ : Option DY.Bytes),
       Symbolic.Swarm.COMPOSED.CompInv.AliceSlot T t ∧
-      T.EventLoggedAt
-        (DY.Libsignal.PQXDH.PQXDHEvent.AliceDone a₀ b₀ ikA₀ ikB₀ spk₀ pqpk₀ opk₀ ek₀ ct₀ keys₀)
+      T.EventLoggedAt (DY.Libsignal.PQXDH.PQXDHEvent.AliceDone a₀ b₀ ikA₀ ikB₀ spk₀ pqpk₀ opk₀ ek₀ ct₀ keys₀)
         (t + 5) ∧
       IkmRoleHoles (IkAt T) (SpkAt T) (OpkAt T) (EkAt T) false a₁ b₁ e₁ d₁ ∧
       ikm = pqxdhIkm a₁ b₁ e₁ d₁ (DY.PQKem.kemEncap pqpk₀ (randTerm (t + 1) 32)).2 := by
@@ -923,8 +833,7 @@ private theorem aliceDone_kemSS_of_loggedIkmRk
     obtain ⟨t, sA, rfl, hs, -, -, -, hag, -⟩ := hinv.aliceDone _ _ _ _ _ _ _ _ _ _ _ hevA
     have hkeys₂ : ∃ (a₂ b₂ e₂ : DY.Bytes) (d₂ : Option DY.Bytes),
         keys₀ = pqxdhKdf (pqxdhIkm a₂ b₂ e₂ d₂ (DY.PQKem.kemEncap pqpk₀ (randTerm (t + 1) 32)).2) := by
-      rcases hk : DY.PQKem.kemEncap pqpk₀
-          (Symbolic.Swarm.COMPOSED.CompKeyInversion.rnd (t + 1) 32) with ⟨c₀, s₀⟩
+      rcases hk : DY.PQKem.kemEncap pqpk₀ (Symbolic.Swarm.COMPOSED.CompKeyInversion.rnd (t + 1) 32) with ⟨c₀, s₀⟩
       unfold DY.Libsignal.PQXDH.aliceAgreement at hag
       rw [hk] at hag
       simp only [Prod.mk.injEq] at hag
@@ -935,10 +844,8 @@ private theorem aliceDone_kemSS_of_loggedIkmRk
     obtain ⟨a₂, b₂, e₂, d₂, hkeys₂⟩ := hkeys₂
     have hikm_eq : pqxdhIkm a₁ b₁ e₁ d₁ (DY.PQKem.kemEncap pk' ent').2 =
         pqxdhIkm a₂ b₂ e₂ d₂ (DY.PQKem.kemEncap pqpk₀ (randTerm (t + 1) 32)).2 :=
-      pqxdhKdf_rk_inj ((congrArg HandshakeKeys.rk (hikm₁ ▸ hkeys₁)).symm.trans
-        (congrArg HandshakeKeys.rk hkeys₂))
-    have hss_eq : (DY.PQKem.kemEncap pk' ent').2 =
-        (DY.PQKem.kemEncap pqpk₀ (randTerm (t + 1) 32)).2 :=
+      pqxdhKdf_rk_inj ((congrArg HandshakeKeys.rk (hikm₁ ▸ hkeys₁)).symm.trans (congrArg HandshakeKeys.rk hkeys₂))
+    have hss_eq : (DY.PQKem.kemEncap pk' ent').2 = (DY.PQKem.kemEncap pqpk₀ (randTerm (t + 1) 32)).2 :=
       pqxdhIkm_kemLeaf_eq (.inl ⟨_, _, rfl⟩) (.inl ⟨_, _, rfl⟩) hikm_eq
     exact ⟨t, a₀, b₀, ikA₀, ikB₀, spk₀, pqpk₀, opk₀, ek₀, ct₀, keys₀, a₁, b₁, e₁, d₁,
       hs, hevA, hroles₁, hss_eq ▸ hikm₁⟩
@@ -947,8 +854,7 @@ private theorem aliceDone_kemSS_of_loggedIkmRk
 private theorem bobSide_kemSS_of_loggedOrBobIkmRk
     {r : ProtocolSetup} (hne : r.alice ≠ r.bob) {ms : List Move} {p : PreKeyFields} {x : PreKeyRep}
     (hinv : Symbolic.Swarm.COMPOSED.CompInv.SpqrInv (runTraceMoves r ms))
-    (hx_ct_ak : x.ct.AttackerKnows (runTraceMoves r ms))
-    (hbob_ct_ak : ∀ b a ikB ikA spk pqpk opk ek ct keys idx,
+    (hx_ct_ak : x.ct.AttackerKnows (runTraceMoves r ms)) (hbob_ct_ak : ∀ b a ikB ikA spk pqpk opk ek ct keys idx,
       (runTraceMoves r ms).EventLoggedAt
         (DY.Libsignal.PQXDH.PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) idx →
       ct.AttackerKnows (runTraceMoves r ms))
@@ -958,8 +864,7 @@ private theorem bobSide_kemSS_of_loggedOrBobIkmRk
         (OpkAt (runTraceMoves r ms)) (EkAt (runTraceMoves r ms)) true a₂ b₂ e₂ d₂ ∧
       ShapeModKem.KemLeaf ss₂ ∧
       ikm = pqxdhIkm a₂ b₂ e₂ d₂ ss₂ ∧
-      ((∃ pk₂ ent₂, ss₂ = (DY.PQKem.kemEncap pk₂ ent₂).2 ∧
-          (ent₂.AttackerKnows (runTraceMoves r ms) ∨
+      ((∃ pk₂ ent₂, ss₂ = (DY.PQKem.kemEncap pk₂ ent₂).2 ∧ (ent₂.AttackerKnows (runTraceMoves r ms) ∨
             (DY.PQKem.kemEncap pk₂ ent₂).1.AttackerKnows (runTraceMoves r ms))) ∨
         (∃ sk₂ ct₂, ss₂ = DY.PQKem.kemRejKey sk₂ ct₂)) := by
   rcases hB with hlog | ⟨_, hbob⟩
@@ -993,8 +898,7 @@ private theorem bobSide_kemSS_of_loggedOrBobIkmRk
         have hss₂_eq := pqxdhIkm_kemLeaf_eq hleaf₂ (.inl ⟨_, _, rfl⟩) hikm_eq
         have hct_ak := hbob_ct_ak _ _ _ _ _ _ _ _ _ _ j hevB
         rw [hct_eq] at hct_ak
-        exact ⟨a₂, b₂, e₂, d₂, ss₂, hroles₂, hleaf₂, hikm₂,
-          .inl ⟨DY.PQKem.kemPk pqsk, ent₂, hss₂_eq, Or.inr hct_ak⟩⟩
+        exact ⟨a₂, b₂, e₂, d₂, ss₂, hroles₂, hleaf₂, hikm₂, .inl ⟨DY.PQKem.kemPk pqsk, ent₂, hss₂_eq, Or.inr hct_ak⟩⟩
     all_goals cases hdone
   · obtain ⟨a₂, b₂, e₂, d₂, ss₂, hikm₂, hroles₂, hleaf₂⟩ := bobPreKeyIkm_roleHoles hne ms hbob
     obtain ⟨opk, _, hikm_bob⟩ := hbob
@@ -1013,37 +917,29 @@ private theorem bobSide_kemSS_of_loggedOrBobIkmRk
         .inl ⟨DY.PQKem.kemPk (setupSecret r 4), ent₂,
           by unfold bobKemShare; rw [hd, Option.getD, hss'_eq], Or.inr hct_ak⟩⟩
 
-private theorem aliceBob_kemLeaf_eq
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) {T : ExecTrace}
+private theorem aliceBob_kemLeaf_eq (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) {T : ExecTrace}
     (hinv : Symbolic.Swarm.COMPOSED.CompInv.SpqrInv T)
-    (henc_inv : ∀ pk e, (DY.PQKem.kemEncap pk e).1.AttackerKnows T →
-      e.AttackerKnows T ∨
-      ∃ t a b ikA ikB spk pqpk opk ek ct keys,
-        T.EventLoggedAt
+    (henc_inv : ∀ pk e, (DY.PQKem.kemEncap pk e).1.AttackerKnows T → e.AttackerKnows T ∨
+      ∃ t a b ikA ikB spk pqpk opk ek ct keys, T.EventLoggedAt
           (DY.Libsignal.PQXDH.PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) (t + 5) ∧
         pk = pqpk ∧ e = randTerm (t + 1) 32)
     {t : Nat} {a₀ b₀ : Participant} {ikA₀ ikB₀ spk₀ pqpk₀ : DY.Bytes}
     {opk₀ : Option DY.Bytes} {ek₀ ct₀ : DY.Bytes} {keys₀ : HandshakeKeys}
-    {ss₂ : DY.Bytes}
-    (hs : Symbolic.Swarm.COMPOSED.CompInv.AliceSlot T t)
-    (hevA : T.EventLoggedAt
+    {ss₂ : DY.Bytes} (hs : Symbolic.Swarm.COMPOSED.CompInv.AliceSlot T t) (hevA : T.EventLoggedAt
       (DY.Libsignal.PQXDH.PQXDHEvent.AliceDone a₀ b₀ ikA₀ ikB₀ spk₀ pqpk₀ opk₀ ek₀ ct₀ keys₀)
       (t + 5))
     (h32 : (gamma i S g (randTerm (t + 1) 32)).length = 32)
     (hB_ss : (∃ pk₂ ent₂, ss₂ = (DY.PQKem.kemEncap pk₂ ent₂).2 ∧
         (ent₂.AttackerKnows T ∨ (DY.PQKem.kemEncap pk₂ ent₂).1.AttackerKnows T)) ∨
       (∃ sk₂ ct₂, ss₂ = DY.PQKem.kemRejKey sk₂ ct₂))
-    (hsh : (gamma' i S g (DY.PQKem.kemEncap pqpk₀ (randTerm (t + 1) 32)).2).shape =
-      (gamma' i S g ss₂).shape) :
+    (hsh : (gamma' i S g (DY.PQKem.kemEncap pqpk₀ (randTerm (t + 1) 32)).2).shape = (gamma' i S g ss₂).shape) :
     (DY.PQKem.kemEncap pqpk₀ (randTerm (t + 1) 32)).2 = ss₂ := by
-  obtain ⟨pk₂', e₂', hu_eq, _, _, he_sh⟩ :=
-    Stage1Kyber.eq_kemSS_of_shape_eq_kemSS_len32 i S g h32 hsh.symm
+  obtain ⟨pk₂', e₂', hu_eq, _, _, he_sh⟩ := Stage1Kyber.eq_kemSS_of_shape_eq_kemSS_len32 i S g h32 hsh.symm
   rcases hB_ss with ⟨pk₂, ent₂, rfl, hB_ak⟩ | ⟨sk₂, ct₂, rfl⟩
   · obtain ⟨_, rfl⟩ := Stage1Kyber.kemEncap_snd_inj hu_eq
     have hsz : (32 : Nat) ≠ 0 := by decide
     rw [(Stage1Kyber.shape_eq_randTerm_iff i S g (randTerm (t + 1) 32) hsz).mpr rfl] at he_sh
-    have hent_eq : ent₂ = randTerm (t + 1) 32 :=
-      (Stage1Kyber.shape_eq_randTerm_iff i S g ent₂ hsz).mp he_sh
+    have hent_eq : ent₂ = randTerm (t + 1) 32 := (Stage1Kyber.shape_eq_randTerm_iff i S g ent₂ hsz).mp he_sh
     subst hent_eq
     have hnot_pub := Symbolic.Swarm.COMPOSED.CompInv.not_pub_coins_of_spqrInv hinv hs
     have hrnd : Symbolic.Swarm.COMPOSED.CompKeyInversion.rnd (t + 1) 32 = randTerm (t + 1) 32 := rfl
@@ -1071,12 +967,10 @@ private theorem loggedOrBobIkmRk_kemSS_eq
       (gamma i S g (randTerm (t + 1) 32)).length = 32)
     (henc_inv : ∀ pk e, (DY.PQKem.kemEncap pk e).1.AttackerKnows (runTraceMoves r ms) →
       e.AttackerKnows (runTraceMoves r ms) ∨
-      ∃ t a b ikA ikB spk pqpk opk ek ct keys,
-        (runTraceMoves r ms).EventLoggedAt
+      ∃ t a b ikA ikB spk pqpk opk ek ct keys, (runTraceMoves r ms).EventLoggedAt
           (DY.Libsignal.PQXDH.PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) (t + 5) ∧
         pk = pqpk ∧ e = randTerm (t + 1) 32)
-    (hbob_ct_ak : ∀ b a ikB ikA spk pqpk opk ek ct keys idx,
-      (runTraceMoves r ms).EventLoggedAt
+    (hbob_ct_ak : ∀ b a ikB ikA spk pqpk opk ek ct keys idx, (runTraceMoves r ms).EventLoggedAt
         (DY.Libsignal.PQXDH.PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) idx →
       ct.AttackerKnows (runTraceMoves r ms))
     {a b e : DY.Bytes} {d : Option DY.Bytes} {ss₁ ss₂ : DY.Bytes}
@@ -1094,10 +988,8 @@ private theorem loggedOrBobIkmRk_kemSS_eq
   obtain ⟨a₂, b₂, e₂, d₂, ss₂', hroles₂, hleaf₂, hikm₂, hB_ss⟩ :=
     bobSide_kemSS_of_loggedOrBobIkmRk hne hinv hx_ct_ak hbob_ct_ak hB
   unfold pqxdhIkm at hikm₁ hikm₂
-  have htail₁ := (concat_injective (concat_injective (concat_injective
-    (concat_injective hikm₁).2).2).2).2
-  have htail₂ := (concat_injective (concat_injective (concat_injective
-    (concat_injective hikm₂).2).2).2).2
+  have htail₁ := (concat_injective (concat_injective (concat_injective (concat_injective hikm₁).2).2).2).2
+  have htail₂ := (concat_injective (concat_injective (concat_injective (concat_injective hikm₂).2).2).2).2
   cases d with
   | some v =>
     cases d₁ with
@@ -1144,27 +1036,19 @@ theorem oppParity_of_spineRk_bob
       (gamma i S g (randTerm (t + 1) 32)).length = 32)
     (henc_inv : ∀ pk e, (DY.PQKem.kemEncap pk e).1.AttackerKnows (runTraceMoves r ms) →
       e.AttackerKnows (runTraceMoves r ms) ∨
-      ∃ t a b ikA ikB spk pqpk opk ek ct keys,
-        (runTraceMoves r ms).EventLoggedAt
+      ∃ t a b ikA ikB spk pqpk opk ek ct keys, (runTraceMoves r ms).EventLoggedAt
           (DY.Libsignal.PQXDH.PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) (t + 5) ∧
         pk = pqpk ∧ e = randTerm (t + 1) 32)
-    (hbob_ct_ak : ∀ b a ikB ikA spk pqpk opk ek ct keys idx,
-      (runTraceMoves r ms).EventLoggedAt
+    (hbob_ct_ak : ∀ b a ikB ikA spk pqpk opk ek ct keys idx, (runTraceMoves r ms).EventLoggedAt
         (DY.Libsignal.PQXDH.PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) idx →
       ct.AttackerKnows (runTraceMoves r ms))
-    {b' c' : Bool} {u' v' : DY.Bytes}
-    (hu' : SpineRk (LoggedOrBobIkmRk r ms p x) b' u')
-    (hv' : SpineRk (LoggedOrBobIkmRk r ms p x) c' v')
-    (hsh : (gamma' i S g u').shape = (gamma' i S g v').shape)
+    {b' c' : Bool} {u' v' : DY.Bytes} (hu' : SpineRk (LoggedOrBobIkmRk r ms p x) b' u')
+    (hv' : SpineRk (LoggedOrBobIkmRk r ms p x) c' v') (hsh : (gamma' i S g u').shape = (gamma' i S g v').shape)
     (hp : (b' ^^ c') = true) :
     u' = v' :=
-  eq_of_shape_eq_of_spineRk i S g
-    (ikAt_spkAt_false (runTraceMoves r ms))
-    (ekAt_ikAt_false (runTraceMoves r ms))
-    (ekAt_spkAt_false (runTraceMoves r ms))
-    (ekAt_opkAt_false (runTraceMoves r ms))
-    (fun _ _ => loggedOrBobIkmRk_roleHoles hne ms)
-    (fun c₁ c₂ _ _ _ _ ss₁ ss₂ _ hB₁ hB₂ hc hss_sh => by
+  eq_of_shape_eq_of_spineRk i S g (ikAt_spkAt_false (runTraceMoves r ms)) (ekAt_ikAt_false (runTraceMoves r ms))
+    (ekAt_spkAt_false (runTraceMoves r ms)) (ekAt_opkAt_false (runTraceMoves r ms))
+    (fun _ _ => loggedOrBobIkmRk_roleHoles hne ms) (fun c₁ c₂ _ _ _ _ ss₁ ss₂ _ hB₁ hB₂ hc hss_sh => by
       cases c₁ <;> cases c₂ <;> try cases hc
       · exact loggedOrBobIkmRk_kemSS_eq i r hne S g ms p x hreach hx_ct_ak halice_len32
           henc_inv hbob_ct_ak hB₁ hB₂ hss_sh

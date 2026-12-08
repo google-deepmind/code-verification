@@ -27,7 +27,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.KdfUpdateBase
 
 open Arm64
-open Carbon (AbiSpec SepProp Dfrac ptsTo ptsToUninit)
+open AtomSep (AbiSpec SepProp Dfrac ptsTo ptsToUninit)
 open CryptoGames.HMAC (ShaState)
 open CryptoVerification.LibsignalSpqrV1 (hkdfMaxOkmLen hkdfToSliceUnchecked)
 open LibsignalBinary.Generated.Spqr (
@@ -63,40 +63,30 @@ ikm_len @ x3, info_ptr @ x4, info_len @ x5, okm_ptr @ x6, okm_len @ x7)`. -/
     ptsTo infoPtr dqInfo info ∗
     ptsTo okmPtr .full (hkdfToSliceUnchecked F salt ikm info okmLen)
 
-theorem hkdfToSliceSpec_frameX16 (F : ShaState → List (BitVec 8) → ShaState)
-    (shaInv : SepProp) (saltPtr ikmPtr infoPtr okmPtr : BitVec 64) (dqSalt dqIkm dqInfo : Dfrac)
-    (salt ikm info : List (BitVec 8)) (okmLen csn : Nat) :
-    (hkdfToSliceSpec F shaInv saltPtr ikmPtr infoPtr okmPtr dqSalt dqIkm dqInfo salt ikm info okmLen csn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem hkdfToSliceSpec_frameX30 (F : ShaState → List (BitVec 8) → ShaState)
-    (shaInv : SepProp) (saltPtr ikmPtr infoPtr okmPtr : BitVec 64) (dqSalt dqIkm dqInfo : Dfrac)
-    (salt ikm info : List (BitVec 8)) (okmLen csn : Nat) :
-    (hkdfToSliceSpec F shaInv saltPtr ikmPtr infoPtr okmPtr dqSalt dqIkm dqInfo salt ikm info okmLen csn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames hkdfToSliceSpec
 
 theorem leBytes128_readSlice32_0 {bs : List (BitVec 8)} {off : Nat} (h : off + 32 ≤ bs.length) :
-    leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs off 32) 0) =
-      Carbon.Pure.readSlice bs off 16 := by
-  have hl : (Carbon.Pure.readSlice bs off 32).length = 32 := by
-    rw [Carbon.Pure.readSlice, List.length_take, List.length_drop]; omega
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero,
-    Carbon.Pure.readSlice, List.take_take, show min 16 32 = 16 from rfl, Carbon.Pure.readSlice]
+    leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs off 32) 0) =
+      AtomSep.Pure.readSlice bs off 16 := by
+  have hl : (AtomSep.Pure.readSlice bs off 32).length = 32 := by
+    rw [AtomSep.Pure.readSlice, List.length_take, List.length_drop]; omega
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero,
+    AtomSep.Pure.readSlice, List.take_take, show min 16 32 = 16 from rfl, AtomSep.Pure.readSlice]
 
 theorem leBytes128_readSlice32_16 {bs : List (BitVec 8)} {off : Nat} (h : off + 32 ≤ bs.length) :
-    leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs off 32) 16) =
-      Carbon.Pure.readSlice bs (off + 16) 16 := by
-  have hl : (Carbon.Pure.readSlice bs off 32).length = 32 := by
-    rw [Carbon.Pure.readSlice, List.length_take, List.length_drop]; omega
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), Carbon.Pure.readSlice,
+    leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs off 32) 16) =
+      AtomSep.Pure.readSlice bs (off + 16) 16 := by
+  have hl : (AtomSep.Pure.readSlice bs off 32).length = 32 := by
+    rw [AtomSep.Pure.readSlice, List.length_take, List.length_drop]; omega
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), AtomSep.Pure.readSlice,
     List.drop_take, List.drop_drop, List.take_take, show min 16 (32 - 16) = 16 from rfl,
-    Carbon.Pure.readSlice]
+    AtomSep.Pure.readSlice]
 
 theorem readSlice_append_adj {bs : List (BitVec 8)} {off m n : Nat}
     (_h : off + m + n ≤ bs.length) :
-    Carbon.Pure.readSlice bs off m ++ Carbon.Pure.readSlice bs (off + m) n =
-      Carbon.Pure.readSlice bs off (m + n) := by
-  rw [Carbon.Pure.readSlice, Carbon.Pure.readSlice, Carbon.Pure.readSlice]
+    AtomSep.Pure.readSlice bs off m ++ AtomSep.Pure.readSlice bs (off + m) n =
+      AtomSep.Pure.readSlice bs off (m + n) := by
+  rw [AtomSep.Pure.readSlice, AtomSep.Pure.readSlice, AtomSep.Pure.readSlice]
   have hdt : ((bs.drop off).take (m + n)).drop m = (bs.drop (off + m)).take n := by
     rw [List.drop_take, List.drop_drop, Nat.add_sub_cancel_left]
   rw [← hdt]
@@ -104,7 +94,7 @@ theorem readSlice_append_adj {bs : List (BitVec 8)} {off m n : Nat}
   rw [List.take_take, Nat.min_eq_left (by omega)]
 
 theorem readSlice_zero_full {bs : List (BitVec 8)} {n : Nat} (h : bs.length = n) :
-    Carbon.Pure.readSlice bs 0 n = bs := by
-  rw [Carbon.Pure.readSlice, List.drop_zero, List.take_of_length_le (by omega)]
+    AtomSep.Pure.readSlice bs 0 n = bs := by
+  rw [AtomSep.Pure.readSlice, List.drop_zero, List.take_of_length_le (by omega)]
 
 end LibsignalBinary.Proofs.Spqr.KdfUpdateBase

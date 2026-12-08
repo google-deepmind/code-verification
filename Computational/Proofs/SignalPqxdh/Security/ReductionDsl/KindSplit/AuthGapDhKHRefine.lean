@@ -247,7 +247,7 @@ theorem liftGdhToSign_elim (P : Primitives) {α : Type}
     · simp only [liftGdhToSign_bind, liftGdhToSign_query_inr, simulateQ_bind, ih]
       congr 1
 
-private theorem mem_support_liftGdhToSign {α : Type}
+theorem mem_support_liftGdhToSign {α : Type}
     {c : OracleComp _root_.SignalPqxdh.Security.FgGapDh.GdhSimSpec α} {x : α}
     (hx : x ∈ support (liftGdhToSign c)) : x ∈ support c := by
   induction c using OracleComp.inductionOn with
@@ -326,7 +326,7 @@ private theorem liftCs1_eval {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
     | succ v' => nomatch v'
   · exact mapComp_eval tlAuthSigDdh c (comp_queries_zero_of_zero (fun _ => rfl) c) _
 
-private theorem liftGdh1_eval {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
+theorem liftGdh1_eval {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
     (c : Comp pqxdhOps pqGapDhIface [a] out)
     (argE : Expr pqAtomicOps Γ (embedTy a)) (ρ : Env Γ) :
     (liftGdh1 c argE).eval ρ =
@@ -549,7 +549,7 @@ private theorem anyML_eq_pure {α : Type} {f : α → OracleComp PrimBaseSpec Bo
   rw [show f = fun x => pure (g x) from funext hf]
   exact anyML_pure_eval g l
 
-private theorem findHonestC_primElim0 (P : Primitives) (S : Setup) (K : ℕ)
+theorem findHonestC_primElim0 (P : Primitives) (S : Setup) (K : ℕ)
     {Γ₁ Δ₀ : List (Ty pqSig)} [Ext Γ₁ Δ₀]
     (st : Var Γ₁ authStateTy) (ik : Expr pqxdhOps Δ₀ (B 32)) (ρ : Env Δ₀) :
     simulateQ (primElim0 P) ((findHonestC S K st ik).eval ρ) =
@@ -562,7 +562,7 @@ private theorem findHonestC_primElim0 (P : Primitives) (S : Setup) (K : ℕ)
     simp only [PTag.dec, PTag.enc, primVal, eval_bytesBeq32, v, Expr.eval, env_get_cons_step]
     rfl) _
 
-private theorem resolveSigPkC_primElimL (P : Primitives) (S : Setup) (K : ℕ)
+theorem resolveSigPkC_primElimL (P : Primitives) (S : Setup) (K : ℕ)
     {Γ₁ Δ₀ : List (Ty pqSig)} [Ext Γ₁ Δ₀]
     (st : Var Γ₁ authStateTy) (ik : Expr pqxdhOps Δ₀ (B 32)) (ρ : Env Δ₀) :
     ∃ spk : Bytes,
@@ -623,7 +623,7 @@ private theorem isSomeE_eval {τ : Ty pqSig} {Γ₀ : List (Ty pqSig)}
   simp only [isSomeE, Expr.eval]
   cases e.eval ρ <;> rfl
 
-private theorem koskBundleOkPowsC_primElimL {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
+theorem koskBundleOkPowsC_primElimL {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
     (S : Setup) (K : ℕ) {Γ₁ Γ₂ Γ₃ Δ₀ : List (Ty pqSig)} [Ext Γ₁ Δ₀] [Ext Γ₂ Δ₀] [Ext Γ₃ Δ₀]
     (st : Var Γ₁ authStateTy) (pows : Var Γ₂ (.list (.prod (B 32) (B 32))))
     (bu : Var Γ₃ preKeyBundleTy) (ρ : Env Δ₀)
@@ -1402,13 +1402,6 @@ private theorem supp_letV {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
     ∀ x ∈ support ((letV e k).eval ρ), Q x :=
   supp_letG e (k .zero) ρ hk
 
-private theorem supp_bindV {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
-    {Γ : List (Ty pqSig)} {α β : Ty pqSig}
-    (c : Comp pqxdhOps I Γ α) (k : Var (α :: Γ) α → Comp pqxdhOps I (α :: Γ) β) (ρ : Env Γ)
-    {Q : β.denote → Prop} (hk : ∀ a, ∀ x ∈ support ((k .zero).eval (.cons a ρ)), Q x) :
-    ∀ x ∈ support ((bindV c k).eval ρ), Q x :=
-  supp_bind c (k .zero) ρ hk
-
 private theorem supp_iteC {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
     {Γ : List (Ty pqSig)} {α : Ty pqSig}
     (b : Expr pqxdhOps Γ .bool) (c d : Comp pqxdhOps I Γ α) (ρ : Env Γ)
@@ -1416,16 +1409,6 @@ private theorem supp_iteC {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
     (hc : ∀ x ∈ support (c.eval ρ), Q x) (hd : ∀ x ∈ support (d.eval ρ), Q x) :
     ∀ x ∈ support ((Comp.iteC b c d).eval ρ), Q x :=
   supp_ite b c d ρ hc hd
-
-private theorem supp_caseOptV {ι : Type} {T : OracleSpec ι} {I : Iface pqSig T}
-    {Γ : List (Ty pqSig)} {α β : Ty pqSig}
-    (o : Expr pqxdhOps Γ (.opt α)) (kn : Comp pqxdhOps I Γ β)
-    (ks : Var (α :: Γ) α → Comp pqxdhOps I (α :: Γ) β) (ρ : Env Γ)
-    {Q : β.denote → Prop}
-    (hn : ∀ x ∈ support (kn.eval ρ), Q x)
-    (hs : ∀ a, ∀ x ∈ support ((ks .zero).eval (.cons a ρ)), Q x) :
-    ∀ x ∈ support ((caseOptV o kn ks).eval ρ), Q x :=
-  supp_caseOpt o kn (ks .zero) ρ hn hs
 
 private def CompRetIn {Sg : Sig} {O : Ops Sg} {ι : Type} {T : OracleSpec ι}
     {I : Iface Sg T} {β : Ty Sg} (Q : β.denote → Prop) :
@@ -1823,7 +1806,7 @@ private theorem recvShadow_pres (P : Primitives) (S : Setup) (F : AuthKindFuels)
   apply supp_of_compRetInLast_box
   dsimp only [letV, bindV, caseOptV, Comp.letC, Comp.iteC, Comp.caseOptC, CompRetInLast]
   repeat' first
-    | refine ⟨⟨by simpa only [Expr.eval, v_eval_cons, v_zero_eval] using hSim'⟩, ?_⟩
+    | refine ⟨⟨by simpa only [AuthSimBaseInv, AuthBaseStInv, fsUpd, fsBase, fsPows, Expr.eval, v_eval_cons, v_zero_eval] using hSim'⟩, ?_⟩
     | intro _
   rename_i st' hst'
   refine ⟨?_⟩
@@ -1860,28 +1843,7 @@ private theorem roArm_pres (P : Primitives) (F : AuthKindFuels) {Γ : List (Ty p
       liftExpr2_eval, projVal_embedVal]
     exact hSim)
 
-private theorem roRootArm_pres (P : Primitives) (F : AuthKindFuels) {Γ : List (Ty pqAtomicSig)}
-    (simE : Expr pqAtomicOps Γ (embedTy fgSimTy)) (sigBE : Expr pqAtomicOps Γ .nat)
-    (auxE : Expr pqAtomicOps Γ fgAuthShadowAuxTy)
-    (inpE : Expr pqAtomicOps Γ (.prod (PB 32) (PB 32)))
-    (ρ : Env Γ) (hSim : AuthSimBaseInv P (projVal fgSimTy (simE.eval ρ))) :
-    ∀ r ∈ support ((fgCoreArm_roRootQuery F simE sigBE auxE inpE).eval ρ),
-      AuthSimBaseInv P (projVal fgSimTy r.2.1.1) := by
-  unfold fgCoreArm_roRootQuery
-  apply supp_let
-  apply supp_of_compRetIn_box
-  dsimp only [CompRetIn]
-  repeat' first
-    | apply And.intro
-    | intro _
-  all_goals (
-    refine ⟨?_⟩
-    simp only [simPrependRootE,
-      Expr.eval, Expr.v0, Expr.v1, Expr.v4, Expr.v5, Env.get,
-      liftExpr2_eval, projVal_embedVal]
-    exact hSim)
-
-private abbrev AuthSpecC := _root_.SignalPqxdh.Costed.sigAndDdhOracle.spec
+abbrev AuthSpecC := _root_.SignalPqxdh.Costed.sigAndDdhOracle.spec
 
 private theorem mem_sim_liftCs1C {P : Primitives} {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
     {c : Comp pqxdhOps pqSigAndDdhIface [a] out}
@@ -1919,7 +1881,7 @@ private theorem eq_sim_liftCs1C {P : Primitives} {a out : Ty pqSig} {Γ : List (
     simulateQ (primElimL sigAndDdhSpec P) ((liftCs1 c₂ argE).eval ρ)
   rw [liftCs1_eval, liftCs1_eval, simulateQ_map, simulateQ_map, h]
 
-private theorem rel_sim_liftGdh1C {P : Primitives} {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
+theorem rel_sim_liftGdh1C {P : Primitives} {a out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
     {c₁ c₂ : Comp pqxdhOps pqGapDhIface [a] out}
     (argE : Expr pqAtomicOps Γ (embedTy a)) (ρ : Env Γ)
     (h : AuthCoinDropRel
@@ -1937,7 +1899,7 @@ private theorem rel_sim_liftGdh1C {P : Primitives} {a out : Ty pqSig} {Γ : List
     liftGdhToSign_elim, liftGdhToSign_elim]
   exact (liftGdhToSign_coinDropRel h).map _
 
-private theorem mem_mapCompC {a out : Ty pqSig}
+theorem mem_mapCompC {a out : Ty pqSig}
     (c : Comp pqxdhOps pqSigAndDdhIface [a] out)
     {x : (embedTy a).denote} {w : (embedTy out).denote}
     (hw : w ∈ support ((mapComp tlAuthSigDdh c).eval (.cons x .nil))) :
@@ -1965,16 +1927,16 @@ open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRo
   if decide (e.1.length = 32) && posIs32 e.2.1 then e
   else ([], (Sum.inl ([], false), e.2.2))
 
-def scrubSim (sim : fgSimTy.denote) : fgSimTy.denote :=
+@[expose] def scrubSim (sim : fgSimTy.denote) : fgSimTy.denote :=
   (sim.1, (sim.2.1, (sim.2.2.1.map scrubRootEntry, sim.2.2.2)))
 
-def scrubSimAtom (simA : (embedTy fgSimTy).denote) : (embedTy fgSimTy).denote :=
+@[expose] def scrubSimAtom (simA : (embedTy fgSimTy).denote) : (embedTy fgSimTy).denote :=
   embedVal fgSimTy (scrubSim (projVal fgSimTy simA))
 
 def scrubCoreOut (r : fgCoreOutTy.denote) : fgCoreOutTy.denote :=
   (r.1, ((scrubSimAtom r.2.1.1, r.2.1.2), r.2.2))
 
-def scrubA1gSt (s : a1g2ShadowStTy.denote) : a1g2ShadowStTy.denote :=
+@[expose] def scrubA1gSt (s : a1g2ShadowStTy.denote) : a1g2ShadowStTy.denote :=
   (((s.1.1.1, scrubSimAtom s.1.1.2), s.1.2), s.2)
 
 def scrubA1sSt (s : a1s2ShadowStTy.denote) : a1s2ShadowStTy.denote :=
@@ -2004,13 +1966,6 @@ private theorem list_take_map {α β : Type} (f : α → β) :
   | 0, _ => rfl
   | _ + 1, [] => rfl
   | n + 1, x :: xs => congrArg (f x :: ·) (list_take_map f n xs)
-
-private theorem env_get_zero {Sg : Sig} {t : Ty Sg} {Γ : List (Ty Sg)} (x : t.denote) (ρ : Env Γ) :
-    (Env.cons x ρ).get .zero = x := by simp [Env.get]
-
-private theorem env_get_succ {Sg : Sig} {t u : Ty Sg} {Γ : List (Ty Sg)}
-    (x : u.denote) (ρ : Env Γ) (vr : Var Γ t) :
-    (Env.cons x ρ).get (.succ vr) = ρ.get vr := by simp [Env.get]
 
 private theorem bind_congr_eq {ι : Type} {S : OracleSpec ι} {α β : Type}
     {c₁ c₂ : OracleComp S α} {k₁ k₂ : α → OracleComp S β}
@@ -2052,12 +2007,6 @@ private theorem liftGdh0_eval {out : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
     (liftGdh0 c).eval ρ = embedVal out <$> liftGdhToSign (c.eval .nil) := by
   simp only [liftGdh0, liftCs0_eval, liftGdhComp_eval]
   rfl
-
-private theorem map_bind_eq_raw {ι : Type} {S : OracleSpec ι} {α β γ : Type} (f : β → γ)
-    (c : OracleComp S α) {k₁ : α → OracleComp S γ} {k₂ : α → OracleComp S β}
-    (hk : ∀ a, k₁ a = f <$> k₂ a) :
-    (c >>= k₁) = f <$> (c >>= k₂) :=
-  map_bind_congr_raw f rfl hk
 
 private theorem comp_bind_eval {Sg : Sig} {O : Ops Sg} {ι : Type} {T : OracleSpec ι}
     {I : Iface Sg T} {Γ : List (Ty Sg)} {α β : Ty Sg}
@@ -2103,43 +2052,43 @@ private theorem isCanonical_false_of_len_ne_32 {P : Primitives}
   unfold _root_.SignalPqxdh.isCanonicalRef
   simp [hne]
 
-private theorem isCanonical_len_32 {P : Primitives}
+theorem isCanonical_len_32 {P : Primitives}
     (hP : CryptoWellFormedPrimitivesδ P) {dh : Bytes} (hc : P.isCanonical dh = true) :
     dh.length = 32 := by
   by_contra hne
   rw [isCanonical_false_of_len_ne_32 hP hne] at hc
   cases hc
 
-private theorem scrubRootEntry_of_32 {e : rootEntryTy.denote}
+theorem scrubRootEntry_of_32 {e : rootEntryTy.denote}
     (hrk : e.1.length = 32) (hp : posIs32 e.2.1 = true) :
     scrubRootEntry e = e := by
   simp [scrubRootEntry, hrk, hp]
 
-private theorem scrubRootEntry_snd_snd (e : rootEntryTy.denote) :
+theorem scrubRootEntry_snd_snd (e : rootEntryTy.denote) :
     (scrubRootEntry e).2.2 = e.2.2 := by
   unfold scrubRootEntry
   split_ifs <;> rfl
 
-private theorem projVal_scrubSimAtom (simA : (embedTy fgSimTy).denote) :
+theorem projVal_scrubSimAtom (simA : (embedTy fgSimTy).denote) :
     projVal fgSimTy (scrubSimAtom simA) = scrubSim (projVal fgSimTy simA) :=
   projVal_embedVal fgSimTy _
 
-private theorem scrubSimAtom_embedVal (sim : fgSimTy.denote) :
+theorem scrubSimAtom_embedVal (sim : fgSimTy.denote) :
     scrubSimAtom (embedVal fgSimTy sim) = embedVal fgSimTy (scrubSim sim) := by
   unfold scrubSimAtom
   rw [projVal_embedVal]
 
-private theorem scrubSim_fst (s : fgSimTy.denote) : (scrubSim s).1 = s.1 := rfl
-private theorem scrubSim_snd_fst (s : fgSimTy.denote) : (scrubSim s).2.1 = s.2.1 := rfl
-private theorem scrubSim_snd_snd_fst (s : fgSimTy.denote) :
+theorem scrubSim_fst (s : fgSimTy.denote) : (scrubSim s).1 = s.1 := rfl
+theorem scrubSim_snd_fst (s : fgSimTy.denote) : (scrubSim s).2.1 = s.2.1 := rfl
+theorem scrubSim_snd_snd_fst (s : fgSimTy.denote) :
     (scrubSim s).2.2.1 = s.2.2.1.map scrubRootEntry := rfl
-private theorem scrubSim_snd_snd_snd (s : fgSimTy.denote) : (scrubSim s).2.2.2 = s.2.2.2 := rfl
-private theorem scrubSim_mk (s : fgSimTy.denote) :
+theorem scrubSim_snd_snd_snd (s : fgSimTy.denote) : (scrubSim s).2.2.2 = s.2.2.2 := rfl
+theorem scrubSim_mk (s : fgSimTy.denote) :
     scrubSim s = (s.1, (s.2.1, (s.2.2.1.map scrubRootEntry, s.2.2.2))) := rfl
-private theorem scrubSim_emptySimE (secb : Bool) :
+theorem scrubSim_emptySimE (secb : Bool) :
     scrubSim ((emptySimE (.litBool secb)).eval (.nil : Env [])) =
       (emptySimE (.litBool secb)).eval (.nil : Env []) := rfl
-private theorem authSimBaseInv_scrubSim {P : Primitives} {sim : fgSimTy.denote}
+theorem authSimBaseInv_scrubSim {P : Primitives} {sim : fgSimTy.denote}
     (h : AuthSimBaseInv P sim) : AuthSimBaseInv P (scrubSim sim) := h
 
 attribute [local irreducible] scrubSimAtom scrubSim
@@ -2696,7 +2645,7 @@ private theorem mkSecretPosC_primElimL_eval {P : Primitives} {Δ : List (Ty pqSi
   rw [letV_eval, bindV_eval_eq, simulateQ_bind, queryPrimC_gdh_elim, pure_bind]
   rfl
 
-private theorem twoSideC_supp_posIs32 {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
+theorem twoSideC_supp_posIs32 {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
     {Δ : List (Ty pqSig)} (qE : Expr pqxdhOps Δ _root_.SignalPqxdh.Security.ReductionDsl.AuthHs.quadTy)
     (ρ : Env Δ) {pos : fgPosTy.denote}
     (hpos : pos ∈ support (simulateQ (primElimL gapDhOracleSpec P) ((twoSideC qE).eval ρ))) :
@@ -2725,7 +2674,7 @@ private theorem twoSideC_supp_posIs32 {P : Primitives} (hP : CryptoWellFormedPri
       subst hpos
       rfl
 
-private theorem patchWithShadowC_supp_rk32 {P : Primitives} (K_ro : ℕ)
+theorem patchWithShadowC_supp_rk32 {P : Primitives} (K_ro : ℕ)
     {Γ₁ Δ : List (Ty pqSig)} (k : Var Γ₁ patchKeyTy) [Ext Γ₁ Δ]
     (fgLE : Expr pqxdhOps Δ (.list fgPatchEntryTy))
     (fgSessE : Expr pqxdhOps Δ (.list seqFgEntryTy))
@@ -2848,7 +2797,7 @@ private theorem sim_findMV_eval {ι : Type} {T : OracleSpec ι} {I : Iface pqSig
 private abbrev rootPatchArgTy : Ty pqSig :=
   .prod (B 32) (.prod fgPosTy (.prod (.list rootEntryTy) (.prod (.list seqRootEntryTy) .nat)))
 
-private theorem rootPatchWithShadowC_scrub_and_supp {P : Primitives} (K_ro : ℕ)
+theorem rootPatchWithShadowC_scrub_and_supp {P : Primitives} (K_ro : ℕ)
     {Δ₁ Δ₂ : List (Ty pqSig)}
     (rkE₁ : Expr pqxdhOps Δ₁ (B 32)) (posE₁ : Expr pqxdhOps Δ₁ fgPosTy)
     (rootLE₁ : Expr pqxdhOps Δ₁ (.list rootEntryTy))
@@ -3394,25 +3343,31 @@ private theorem fgCoreArm_roRootQueryH_scrub_and_pres {P : Primitives}
         simpa [Bool.and_eq_true, decide_eq_true_eq] using hBoth
       have hTakeRk : inp.1.take 32 = inp.1 := List.take_of_length_le hrk32.le
       have hTakeDh : inp.2.take 32 = inp.2 := List.take_of_length_le hdh32.le
+      have hRetId : ∀ {Δ : List (Ty pqAtomicSig)} (ρa ρb : Env Δ)
+          (e1 e2 : Expr pqAtomicOps Δ (embedTy (.prod (B 32) (B 32))))
+          (s1 s2 : Expr pqAtomicOps Δ (embedTy fgSimTy))
+          (b1 b2 : Expr pqAtomicOps Δ .nat) (a1 a2 : Expr pqAtomicOps Δ fgAuthShadowAuxTy),
+          e1.eval ρa = e2.eval ρb → s1.eval ρa = scrubSimAtom simA → s2.eval ρb = simA →
+          b1.eval ρa = sigB → b2.eval ρb = sigB → a1.eval ρa = aux → a2.eval ρb = aux →
+          simulateQ (primElimL AuthSpecC P) ((Comp.ret (I := pqAuthSigAndDdhIface) (.pair (aRootKdfAtomicE e1) (.pair
+              (.pair s1 b1) a1))).eval ρa) =
+          scrubCoreOut <$> simulateQ (primElimL AuthSpecC P) ((Comp.ret (I := pqAuthSigAndDdhIface) (.pair
+              (aRootKdfAtomicE e2) (.pair (.pair s2 b2) a2))).eval ρb) := by
+        intro _ _ _ _ _ _ _ _ _ _ _ h12 hS1 hS2 hB1 hB2 hA1 hA2
+        rw [comp_ret_eval, comp_ret_eval, simulateQ_pure, simulateQ_pure, map_pure]
+        dsimp only [aRootKdfAtomicE, Expr.eval, scrubCoreOut]
+        rw [liftExpr1_eval, liftExpr1_eval, h12, hS1, hS2, hB1, hB2, hA1, hA2]
       rw [hBoth]; simp only [↓reduceIte]
       have hPosL := hMkPosRhs
         (aop (.pbytesTakeK 32 32) (.snd (.fst (.snd (.snd (.snd Expr.v0)))))) (.cons tup₁ ρ₁) hTakeDh
       have hPosR := hMkPosRhs (.snd (.fst (.snd (.snd (.snd Expr.v0))))) (.cons tup₂ ρ₂) rfl
       refine sim_map_bind_eq scrubCoreOut (by rw [hPosL, hPosR]) fun posA hposA => ?_
-      rw [hPosR, support_pure, Set.mem_singleton_iff] at hposA
-      subst hposA
+      rw [hPosR, support_pure, Set.mem_singleton_iff] at hposA; subst hposA
       rw [comp_bind_eval, comp_bind_eval]
-      have hAvlEq :
-          (avlSearchPair32C (I := pqAuthSigAndDdhIface) F.K_cap (AuthGapDhK.auxFgRootRoAvlE (.fst (.snd (.snd .v1))))
-            (.snd (.snd (.snd (.snd .v1))))).eval
-            (.cons (embedVal fgPosTy (Sum.inl (inp.2, P.isCanonical inp.2))) (.cons tup₁ ρ₁)) =
-          (avlSearchPair32C (I := pqAuthSigAndDdhIface) F.K_cap (AuthGapDhK.auxFgRootRoAvlE (.fst (.snd (.snd .v1))))
-            (.snd (.snd (.snd (.snd .v1))))).eval
-            (.cons (embedVal fgPosTy (Sum.inl (inp.2, P.isCanonical inp.2))) (.cons tup₂ ρ₂)) := by
-        exact avlSearchPair32C_eval_congr F.K_cap
+      refine sim_map_bind_eq scrubCoreOut
+        (congrArg _ (avlSearchPair32C_eval_congr F.K_cap
           (by simp only [AuthGapDhK.auxFgRootRoAvlE, Expr.eval, Expr.v1, Env.get, tup₁, tup₂])
-          (by simp only [Expr.eval, Expr.v1, Env.get, tup₁, tup₂])
-      refine sim_map_bind_eq scrubCoreOut (congrArg _ hAvlEq) fun sr _ => ?_
+          (by simp only [Expr.eval, Expr.v1, Env.get, tup₁, tup₂]))) fun sr _ => ?_
       rw [comp_bind_eval, comp_bind_eval, comp_ite_eval, roRootBoth32E_eval]
       have hInpT₁' : (Expr.fst (O := pqAtomicOps) (.snd (.snd (.snd Expr.v2)))).eval
           (.cons sr (.cons (embedVal fgPosTy (Sum.inl (inp.2, P.isCanonical inp.2))) (.cons tup₁ ρ₁))) = inp := rfl
@@ -3431,94 +3386,67 @@ private theorem fgCoreArm_roRootQueryH_scrub_and_pres {P : Primitives}
         rw [liftGdh1_eval, liftGdh1_eval]
         refine congrArg (fun a => embedVal _ <$> liftGdhToSign ((rootSessScanC F.K_on).eval (.cons a .nil))) ?_
         simp only [_root_.ReductionDsl.pqAtomicOps, _root_.ReductionDsl.atomicPureOps,
-          auxFgRootSessE, Expr.eval, Expr.v0, Expr.v1, Expr.v2,
-          Env.get, tup₁, tup₂]
+          auxFgRootSessE, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get, tup₁, tup₂]
         change ((projVal (B 32) (inp.1.take 32), _), _) = ((projVal (B 32) inp.1, _), _)
         rw [hTakeRk]
       refine sim_map_bind_eq scrubCoreOut (congrArg _ hScanEq) fun scanOpt _ => ?_
       rw [comp_caseOpt_eval]; (conv_rhs => rw [comp_caseOpt_eval])
       try simp only [Expr.eval, Expr.v0, Env.get]
       cases scanOpt with
-      | some seA =>
-        try dsimp only []
-        rw [comp_ret_eval, comp_ret_eval, simulateQ_pure, simulateQ_pure, map_pure]
-        dsimp only [aRootKdfAtomicE, Expr.eval, Expr.v0, Expr.v4, scrubCoreOut, tup₁, tup₂]; rw [liftExpr1_eval, liftExpr1_eval]; dsimp only [Expr.eval]; simp only [ckx_get_succ, ckx_get_zero]
+      | some seA => exact hRetId _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl rfl rfl rfl
       | none =>
-        try dsimp only []
         rw [comp_caseOpt_eval]; (conv_rhs => rw [comp_caseOpt_eval])
         simp only [Expr.eval, Expr.v1, Env.get]
-        cases hsr : sr.1
-        · simp only []
+        cases hSr1 : sr.1 with
+        | none =>
           rw [comp_bind_eval, comp_bind_eval]
-          refine sim_map_bind_eq scrubCoreOut
-            (by
-              change simulateQ (primElimL sigAndDdhSpec P) _ = simulateQ (primElimL sigAndDdhSpec P) _
-              rw [liftGdh0_eval, liftGdh0_eval])
-            fun pair64 _ => ?_
+          refine sim_map_bind_eq scrubCoreOut (by rw [liftGdh0_eval, liftGdh0_eval]) fun pair64 _ => ?_
           rw [comp_bind_eval, comp_bind_eval]
           refine sim_map_bind_eq scrubCoreOut
             (congrArg _ (avlInsertAtPathC_eval_congr F.K_cap
               (by dsimp only [AuthGapDhK.auxFgRootRoAvlE, Expr.eval, Expr.v4, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
               (by dsimp only [Expr.eval, Expr.v2]; simp only [ckx_get_succ, ckx_get_zero])
               (by dsimp only [Expr.eval, Expr.v4, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
-              (by dsimp only [auxFgRootCtrE, Expr.eval, Expr.v0, Expr.v4, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])))
-            fun newAvl _ => ?_
+              (by dsimp only [auxFgRootCtrE, Expr.eval, Expr.v0, Expr.v4, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero]))) fun newAvl _ => ?_
           rw [comp_ret_eval, comp_ret_eval, simulateQ_pure, simulateQ_pure, map_pure]
-          simp only [aRootKdfAtomicE, Expr.eval, Expr.v4, Expr.v5,
-            Env.get,
+          simp only [aRootKdfAtomicE, Expr.eval, Expr.v4, Expr.v5, Env.get,
             auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE, auxFgRootCtrE, auxRawAvlE,
             fgAuxMkE, scrubCoreOut, tup₁, tup₂]
           rw [liftExpr1_eval, liftExpr1_eval]; dsimp only [Expr.eval]; simp only [ckx_get_succ, ckx_get_zero]
           unfold simPrependRootE
           refine congrArg (fun s => (pure (_, ((s, _), _)) : OracleComp (PrimBaseSpec + AuthSpecC) fgCoreOutTy.denote)) ?_
           rw [liftExpr2_eval, liftExpr2_eval, scrubSimAtom_embedVal]
-          exact congrArg (embedVal fgSimTy) (by
-          have hEntry1 :
-              projVal rootEntryTy
-                ((((roRootBoth32E (.fst (.snd (.snd (.snd .v5))))).ite
-                    (aop (.pbytesTakeK 32 32) (.fst (.fst (.snd (.snd (.snd .v5))))))
-                    (aop (.pbytesLit 32 []) .unit)).pair (.pair .v4 .v1)).eval
-                  (.cons newAvl (.cons pair64 (Env.cons (t := .opt (embedTy seqRootEntryTy)) none (.cons sr
-                    (.cons (embedVal fgPosTy (Sum.inl (inp.2, P.isCanonical inp.2))) (.cons tup₁ ρ₁))))))) =
+          refine congrArg (embedVal fgSimTy) ?_
+          have hC : (roRootBoth32E (.fst (.snd (.snd (.snd .v5))))).eval
+              (.cons newAvl (.cons pair64 (Env.cons (t := .opt (embedTy seqRootEntryTy)) none (.cons sr
+                (.cons (embedVal fgPosTy (Sum.inl (inp.2, P.isCanonical inp.2))) (.cons tup₁ ρ₁)))))) = true := by
+            rw [roRootBoth32E_eval]; exact hBoth
+          have hE1 : projVal rootEntryTy ((((roRootBoth32E (.fst (.snd (.snd (.snd .v5))))).ite
+                (aop (.pbytesTakeK 32 32) (.fst (.fst (.snd (.snd (.snd .v5))))))
+                (aop (.pbytesLit 32 []) .unit)).pair (.pair .v4 .v1)).eval
+              (.cons newAvl (.cons pair64 (Env.cons (t := .opt (embedTy seqRootEntryTy)) none (.cons sr
+                (.cons (embedVal fgPosTy (Sum.inl (inp.2, P.isCanonical inp.2))) (.cons tup₁ ρ₁))))))) =
               (inp.1, (Sum.inl (inp.2, P.isCanonical inp.2), projVal (.prod (B 32) (B 32)) pair64)) := by
-            have hC : (roRootBoth32E (.fst (.snd (.snd (.snd .v5))))).eval
-                (.cons newAvl (.cons pair64 (Env.cons (t := .opt (embedTy seqRootEntryTy)) none (.cons sr
-                  (.cons (embedVal fgPosTy (Sum.inl (inp.2, P.isCanonical inp.2))) (.cons tup₁ ρ₁)))))) = true := by
-              rw [roRootBoth32E_eval]; exact hBoth
             dsimp only [Expr.eval]; rw [hC]
             dsimp only [Expr.eval, Expr.v1, Expr.v4, Expr.v5, tup₁]; simp only [ckx_get_succ, ckx_get_zero]
             change (projVal (B 32) (inp.1.take 32), (projVal fgPosTy (embedVal fgPosTy _), _)) = _
             rw [hTakeRk, projVal_embedVal]; rfl
-          have hEntry2 :
-              projVal rootEntryTy
-                (((Expr.fst (O := pqAtomicOps) (.fst (.snd (.snd (.snd .v5))))).pair (.pair .v4 .v1)).eval
-                  (.cons newAvl (.cons pair64 (Env.cons (t := .opt (embedTy seqRootEntryTy)) none (.cons sr
-                    (.cons (embedVal fgPosTy (Sum.inl (inp.2, P.isCanonical inp.2))) (.cons tup₂ ρ₂))))))) =
-              (inp.1, (Sum.inl (inp.2, P.isCanonical inp.2), projVal (.prod (B 32) (B 32)) pair64)) := by
-            dsimp only [Expr.eval, Expr.v1, Expr.v4, Expr.v5, tup₂]; simp only [ckx_get_succ, ckx_get_zero]
-            change (inp.1, (projVal fgPosTy (embedVal fgPosTy _), _)) = _
-            rw [projVal_embedVal]
-          have hSim1 : projVal fgSimTy ((Expr.fst (O := pqAtomicOps) (.var (.succ (.succ (.succ (.succ (.succ .zero))))))).eval
-              (.cons newAvl (.cons pair64 (Env.cons (t := .opt (embedTy seqRootEntryTy)) none (.cons sr
-                (.cons (embedVal fgPosTy (Sum.inl (inp.2, P.isCanonical inp.2))) (.cons tup₁ ρ₁))))))) =
-              scrubSim (projVal fgSimTy simA) := by
-            dsimp only [Expr.eval, tup₁]; simp only [ckx_get_succ, ckx_get_zero, projVal_scrubSimAtom]
-          have hSim2 : projVal fgSimTy ((Expr.fst (O := pqAtomicOps) (.var (.succ (.succ (.succ (.succ (.succ .zero))))))).eval
+          have hE2 : projVal rootEntryTy (((Expr.fst (O := pqAtomicOps) (.fst (.snd (.snd (.snd .v5))))).pair
+              (.pair .v4 .v1)).eval
               (.cons newAvl (.cons pair64 (Env.cons (t := .opt (embedTy seqRootEntryTy)) none (.cons sr
                 (.cons (embedVal fgPosTy (Sum.inl (inp.2, P.isCanonical inp.2))) (.cons tup₂ ρ₂))))))) =
-              projVal fgSimTy simA := by
-            dsimp only [Expr.eval, tup₂]; simp only [ckx_get_succ, ckx_get_zero]
-          dsimp only [Expr.v1, Expr.v4, Expr.v5, tup₁, tup₂] at hEntry1 hEntry2 hSim1 hSim2
-          rw [hEntry1, hEntry2, hSim1, hSim2]
-          have hScrubNew :
-              scrubRootEntry (inp.1, (Sum.inl (inp.2, P.isCanonical inp.2), projVal (.prod (B 32) (B 32)) pair64)) =
-                (inp.1, (Sum.inl (inp.2, P.isCanonical inp.2), projVal (.prod (B 32) (B 32)) pair64)) :=
-            scrubRootEntry_of_32 hrk32 (by simp [posIs32, hdh32])
-          dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, Var.vz, Var.vs, Expr.eval]
-          simp only [ckx_get_succ, ckx_get_zero, scrubSim_mk, List.map_cons, hScrubNew])
-        · try dsimp only []
-          rw [comp_ret_eval, comp_ret_eval, simulateQ_pure, simulateQ_pure, map_pure]
-          dsimp only [aRootKdfAtomicE, Expr.eval, Expr.v0, Expr.v4, scrubCoreOut, tup₁, tup₂]; rw [liftExpr1_eval, liftExpr1_eval]; dsimp only [Expr.eval]; simp only [ckx_get_succ, ckx_get_zero]
+              (inp.1, (Sum.inl (inp.2, P.isCanonical inp.2), projVal (.prod (B 32) (B 32)) pair64)) := by
+            dsimp only [Expr.eval, Expr.v1, Expr.v4, Expr.v5, tup₂]; simp only [ckx_get_succ, ckx_get_zero]
+            change (inp.1, (projVal fgPosTy (embedVal fgPosTy _), _)) = _; rw [projVal_embedVal]
+          dsimp only [Expr.v1, Expr.v4, Expr.v5, tup₁, tup₂] at hE1 hE2
+          rw [hE1, hE2]
+          have hScrubTrue : scrubRootEntry (inp.1, (Sum.inl (inp.2, P.isCanonical inp.2), projVal (.prod (B 32)
+              (B 32)) pair64)) =
+              (inp.1, (Sum.inl (inp.2, P.isCanonical inp.2), projVal (.prod (B 32) (B 32)) pair64)) := by
+            simp only [scrubRootEntry, posIs32, hBoth, ↓reduceIte]
+          dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, Var.vz, Var.vs, Expr.eval, tup₁, tup₂]
+          simp only [ckx_get_succ, ckx_get_zero, projVal_scrubSimAtom, scrubSim_mk, List.map_cons, hScrubTrue]
+        | some v0 => exact hRetId _ _ _ _ _ _ _ _ _ _ rfl rfl rfl rfl rfl rfl rfl
     · simp only [Bool.not_eq_true] at hBoth
       rw [hBoth]; simp only [Bool.false_eq_true, ↓reduceIte]
       rw [comp_ret_eval, simulateQ_bind, simulateQ_bind, simulateQ_pure, pure_bind,
@@ -3528,8 +3456,7 @@ private theorem fgCoreArm_roRootQueryH_scrub_and_pres {P : Primitives}
         (congrArg (simulateQ (primElimL AuthSpecC P))
           (avlSearchPair32C_eval_congr F.K_cap
             (by simp only [AuthGapDhK.auxFgRootRoAvlE, Expr.eval, Expr.v1, Env.get, tup₁, tup₂])
-            (by simp only [Expr.eval, Expr.v1, Env.get, tup₁, tup₂])))
-        fun sr _ => ?_
+            (by simp only [Expr.eval, Expr.v1, Env.get, tup₁, tup₂]))) fun sr _ => ?_
       rw [comp_bind_eval, comp_bind_eval, comp_ite_eval, roRootBoth32E_eval]
       have hInpT₁' : (Expr.fst (O := pqAtomicOps) (.snd (.snd (.snd Expr.v2)))).eval
           (.cons sr (.cons dummyPosAtom (.cons tup₁ ρ₁))) = inp := rfl
@@ -3540,101 +3467,74 @@ private theorem fgCoreArm_roRootQueryH_scrub_and_pres {P : Primitives}
               (.pair (.pair (.fst (.fst (.snd (.snd (.snd .v2))))) .v1)
                 (.pair (Expr.caseOpt (.fst .v0) (.nat 0) (.add (.snd .v0) (.nat 1)))
                   (auxFgRootSessE (.fst (.snd (.snd .v2))))))).eval
-              (.cons sr (.cons (embedVal fgPosTy (Sum.inl (inp.2, P.isCanonical inp.2))) (.cons tup₂ ρ₂)))) =
-          pure none := by
+              (.cons sr (.cons (embedVal fgPosTy (Sum.inl (inp.2, P.isCanonical inp.2)))
+                  (.cons tup₂ ρ₂)))) = pure none := by
         change simulateQ (primElimL sigAndDdhSpec P) ((liftGdh1 (rootSessScanC F.K_on) _).eval _) = _
         rw [liftGdh1_eval, simulateQ_map, liftGdhToSign_elim]
-        have hArg :
-            projVal rootScanArgTy
-              ((Expr.pair (.pair (.fst (.fst (.snd (.snd (.snd .v2))))) .v1)
-                (.pair (Expr.caseOpt (.fst .v0) (.nat 0) (.add (.snd .v0) (.nat 1)))
-                  (auxFgRootSessE (.fst (.snd (.snd .v2)))))).eval
-                (.cons sr (.cons (embedVal fgPosTy (Sum.inl (inp.2, P.isCanonical inp.2))) (.cons tup₂ ρ₂)))) =
+        have hArg : projVal rootScanArgTy
+            ((Expr.pair (.pair (.fst (.fst (.snd (.snd (.snd .v2))))) .v1)
+              (.pair (Expr.caseOpt (.fst .v0) (.nat 0) (.add (.snd .v0) (.nat 1)))
+                (auxFgRootSessE (.fst (.snd (.snd .v2)))))).eval
+              (.cons sr (.cons (embedVal fgPosTy (Sum.inl (inp.2, P.isCanonical inp.2))) (.cons tup₂ ρ₂)))) =
             ((inp.1, Sum.inl (inp.2, P.isCanonical inp.2)),
               ((Expr.caseOpt (O := pqAtomicOps) (.fst .v0) (.nat 0) (.add (.snd .v0) (.nat 1))).eval (.cons sr .nil),
                projVal (.list seqRootEntryTy) aux.2.2.2.1)) := by
-          simp only [auxFgRootSessE, Expr.eval, Expr.v0, Expr.v1, Expr.v2,
-            Env.get, tup₂]
-          change ((inp.1, projVal fgPosTy (embedVal fgPosTy _)), _) = _
-          rw [projVal_embedVal]
-          cases sr.1 <;> rfl
-        rw [hArg, rootSessScanC_none_of_not_both32 hP F.K_on inp.1 inp.2 _ _ hBoth hAuxInv]
-        rfl
+          simp only [auxFgRootSessE, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get, tup₂]
+          change ((inp.1, projVal fgPosTy (embedVal fgPosTy _)), _) = _; rw [projVal_embedVal]; cases sr.1 <;> rfl
+        rw [hArg, rootSessScanC_none_of_not_both32 hP F.K_on inp.1 inp.2 _ _ hBoth hAuxInv]; rfl
       rw [comp_ret_eval, simulateQ_bind, simulateQ_bind, simulateQ_pure, pure_bind, hScanNone, pure_bind]
       rw [comp_caseOpt_eval]; (conv_rhs => rw [comp_caseOpt_eval])
       try simp only [Expr.eval, Expr.v0, Env.get]
       rw [comp_caseOpt_eval]; (conv_rhs => rw [comp_caseOpt_eval])
       simp only [Expr.eval, Expr.v1, Env.get]
-      cases hsr : sr.1
-      · simp only []
+      cases hSr1 : sr.1 with
+      | none =>
         rw [comp_bind_eval, comp_bind_eval]
-        refine sim_map_bind_eq scrubCoreOut
-          (by
-            change simulateQ (primElimL sigAndDdhSpec P) _ = simulateQ (primElimL sigAndDdhSpec P) _
-            rw [liftGdh0_eval, liftGdh0_eval])
-          fun pair64 _ => ?_
+        refine sim_map_bind_eq scrubCoreOut (by rw [liftGdh0_eval, liftGdh0_eval]) fun pair64 _ => ?_
         rw [comp_bind_eval, comp_bind_eval]
         refine sim_map_bind_eq scrubCoreOut
           (congrArg _ (avlInsertAtPathC_eval_congr F.K_cap
             (by dsimp only [AuthGapDhK.auxFgRootRoAvlE, Expr.eval, Expr.v4, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
             (by dsimp only [Expr.eval, Expr.v2]; simp only [ckx_get_succ, ckx_get_zero])
             (by dsimp only [Expr.eval, Expr.v4, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
-            (by dsimp only [auxFgRootCtrE, Expr.eval, Expr.v0, Expr.v4, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])))
-          fun newAvl _ => ?_
+            (by dsimp only [auxFgRootCtrE, Expr.eval, Expr.v0, Expr.v4, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero]))) fun newAvl _ => ?_
         rw [comp_ret_eval, comp_ret_eval, simulateQ_pure, simulateQ_pure, map_pure]
-        simp only [aRootKdfAtomicE, Expr.eval, Expr.v4, Expr.v5,
-          Env.get,
+        simp only [aRootKdfAtomicE, Expr.eval, Expr.v4, Expr.v5, Env.get,
           auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE, auxFgRootCtrE, auxRawAvlE,
           fgAuxMkE, scrubCoreOut, tup₁, tup₂]
         rw [liftExpr1_eval, liftExpr1_eval]; dsimp only [Expr.eval]; simp only [ckx_get_succ, ckx_get_zero]
         unfold simPrependRootE
         refine congrArg (fun s => (pure (_, ((s, _), _)) : OracleComp (PrimBaseSpec + AuthSpecC) fgCoreOutTy.denote)) ?_
         rw [liftExpr2_eval, liftExpr2_eval, scrubSimAtom_embedVal]
-        exact congrArg (embedVal fgSimTy) (by
-        have hEntry1 :
-            projVal rootEntryTy
-              ((((roRootBoth32E (.fst (.snd (.snd (.snd .v5))))).ite
-                  (aop (.pbytesTakeK 32 32) (.fst (.fst (.snd (.snd (.snd .v5))))))
-                  (aop (.pbytesLit 32 []) .unit)).pair (.pair .v4 .v1)).eval
-                (.cons newAvl (.cons pair64 (Env.cons (t := .opt (embedTy seqRootEntryTy)) none (.cons sr
-                  (.cons dummyPosAtom (.cons tup₁ ρ₁))))))) =
-            ([], (Sum.inl ([], false), projVal (.prod (B 32) (B 32)) pair64)) := by
-          have hC : (roRootBoth32E (.fst (.snd (.snd (.snd .v5))))).eval
-              (.cons newAvl (.cons pair64 (Env.cons (t := .opt (embedTy seqRootEntryTy)) none (.cons sr
-                (.cons dummyPosAtom (.cons tup₁ ρ₁)))))) = false := by
-            rw [roRootBoth32E_eval]; exact hBoth
-          dsimp only [Expr.eval]; rw [hC]; simp only [Bool.false_eq_true, ↓reduceIte]
-          dsimp only [Expr.eval, Expr.v1, Expr.v4, Expr.v5, tup₁]; simp only [ckx_get_succ, ckx_get_zero, ← hDum]
-          rfl
-        have hEntry2 :
-            projVal rootEntryTy
-              (((Expr.fst (O := pqAtomicOps) (.fst (.snd (.snd (.snd .v5))))).pair (.pair .v4 .v1)).eval
-                (.cons newAvl (.cons pair64 (Env.cons (t := .opt (embedTy seqRootEntryTy)) none (.cons sr
-                  (.cons (embedVal fgPosTy (Sum.inl (inp.2, P.isCanonical inp.2))) (.cons tup₂ ρ₂))))))) =
-            (inp.1, (Sum.inl (inp.2, P.isCanonical inp.2), projVal (.prod (B 32) (B 32)) pair64)) := by
-          dsimp only [Expr.eval, Expr.v1, Expr.v4, Expr.v5, tup₂]; simp only [ckx_get_succ, ckx_get_zero]
-          change (inp.1, (projVal fgPosTy (embedVal fgPosTy _), _)) = _
-          rw [projVal_embedVal]
-        have hSim1 : projVal fgSimTy ((Expr.fst (O := pqAtomicOps) (.var (.succ (.succ (.succ (.succ (.succ .zero))))))).eval
+        refine congrArg (embedVal fgSimTy) ?_
+        have hC : (roRootBoth32E (.fst (.snd (.snd (.snd .v5))))).eval
+            (.cons newAvl (.cons pair64 (Env.cons (t := .opt (embedTy seqRootEntryTy)) none (.cons sr
+              (.cons dummyPosAtom (.cons tup₁ ρ₁)))))) = false := by rw [roRootBoth32E_eval]; exact hBoth
+        have hE1 : projVal rootEntryTy ((((roRootBoth32E (.fst (.snd (.snd (.snd .v5))))).ite
+              (aop (.pbytesTakeK 32 32) (.fst (.fst (.snd (.snd (.snd .v5))))))
+              (aop (.pbytesLit 32 []) .unit)).pair (.pair .v4 .v1)).eval
             (.cons newAvl (.cons pair64 (Env.cons (t := .opt (embedTy seqRootEntryTy)) none (.cons sr
               (.cons dummyPosAtom (.cons tup₁ ρ₁))))))) =
-            scrubSim (projVal fgSimTy simA) := by
-          dsimp only [Expr.eval, tup₁]; simp only [ckx_get_succ, ckx_get_zero, projVal_scrubSimAtom]
-        have hSim2 : projVal fgSimTy ((Expr.fst (O := pqAtomicOps) (.var (.succ (.succ (.succ (.succ (.succ .zero))))))).eval
+            ([], (Sum.inl ([], false), projVal (.prod (B 32) (B 32)) pair64)) := by
+          dsimp only [Expr.eval]; rw [hC]; simp only [Bool.false_eq_true, ↓reduceIte]
+          dsimp only [Expr.eval, Expr.v1, Expr.v4, Expr.v5, tup₁]; simp only [ckx_get_succ, ckx_get_zero, ← hDum]; rfl
+        have hE2 : projVal rootEntryTy (((Expr.fst (O := pqAtomicOps) (.fst (.snd (.snd (.snd .v5))))).pair
+            (.pair .v4 .v1)).eval
             (.cons newAvl (.cons pair64 (Env.cons (t := .opt (embedTy seqRootEntryTy)) none (.cons sr
               (.cons (embedVal fgPosTy (Sum.inl (inp.2, P.isCanonical inp.2))) (.cons tup₂ ρ₂))))))) =
-            projVal fgSimTy simA := by
-          dsimp only [Expr.eval, tup₂]; simp only [ckx_get_succ, ckx_get_zero]
-        dsimp only [Expr.v1, Expr.v4, Expr.v5, tup₁, tup₂] at hEntry1 hEntry2 hSim1 hSim2
-        rw [hEntry1, hEntry2, hSim1, hSim2]
-        have hScrubFalse :
-            scrubRootEntry (inp.1, (Sum.inl (inp.2, P.isCanonical inp.2), projVal (.prod (B 32) (B 32)) pair64)) =
-              ([], (Sum.inl ([], false), projVal (.prod (B 32) (B 32)) pair64)) := by
+            (inp.1, (Sum.inl (inp.2, P.isCanonical inp.2), projVal (.prod (B 32) (B 32)) pair64)) := by
+          dsimp only [Expr.eval, Expr.v1, Expr.v4, Expr.v5, tup₂]; simp only [ckx_get_succ, ckx_get_zero]
+          change (inp.1, (projVal fgPosTy (embedVal fgPosTy _), _)) = _; rw [projVal_embedVal]
+        dsimp only [Expr.v1, Expr.v4, Expr.v5, tup₁, tup₂] at hE1 hE2
+        rw [hE1, hE2]
+        have hScrubFalse : scrubRootEntry (inp.1, (Sum.inl (inp.2, P.isCanonical inp.2), projVal (.prod (B 32)
+            (B 32)) pair64)) =
+            ([], (Sum.inl ([], false), projVal (.prod (B 32) (B 32)) pair64)) := by
           simp only [scrubRootEntry, posIs32, hBoth, Bool.false_eq_true, ↓reduceIte]
-        dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, Var.vz, Var.vs, Expr.eval]
-        simp only [ckx_get_succ, ckx_get_zero, scrubSim_mk, List.map_cons, hScrubFalse])
-      · try dsimp only []
-        rw [comp_ret_eval, comp_ret_eval, simulateQ_pure, simulateQ_pure, map_pure]
+        dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, Var.vz, Var.vs, Expr.eval, tup₁, tup₂]
+        simp only [ckx_get_succ, ckx_get_zero, projVal_scrubSimAtom, scrubSim_mk, List.map_cons, hScrubFalse]
+      | some v0 =>
+        dsimp only; rw [comp_ret_eval, comp_ret_eval, simulateQ_pure, simulateQ_pure, map_pure]
         dsimp only [aRootKdfAtomicE, Expr.eval, Expr.v0, Expr.v4, scrubCoreOut, tup₁, tup₂]; rw [liftExpr1_eval, liftExpr1_eval]; dsimp only [Expr.eval]; simp only [ckx_get_succ, ckx_get_zero]
 
 /-! ### Remaining core arms (`roQuery`, `revealDh`, `initPrin`, `corrupt`, `genOPK`, `registerKey`, `genSPK`, `send`, `recv`) -/
@@ -3700,8 +3600,7 @@ private theorem fgCoreArm_roQuery_scrub_and_pres (P : Primitives) (F : AuthKindF
           fun sr => ?_
         rcases sr with ⟨_ | v0, srPath⟩
         · rw [comp_caseOpt_eval]; (conv_rhs => rw [comp_caseOpt_eval])
-          dsimp only [Expr.eval, Expr.v0]; rw [ckx_get_zero, ckx_get_zero]
-          dsimp only []
+          dsimp only [Expr.eval, Expr.v0]; rw [ckx_get_zero, ckx_get_zero]; dsimp only []
           rw [comp_bind_eval, comp_bind_eval]
           refine map_bind_congr_raw scrubCoreOut (by rw [liftGdh0_eval, liftGdh0_eval]) fun dk => ?_
           rw [comp_bind_eval, comp_bind_eval]
@@ -3710,21 +3609,16 @@ private theorem fgCoreArm_roQuery_scrub_and_pres (P : Primitives) (F : AuthKindF
               (by dsimp only [auxRawAvlE, Expr.eval, Expr.v3, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
               (by dsimp only [Expr.eval, Expr.v1]; simp only [ckx_get_succ, ckx_get_zero])
               (by dsimp only [Expr.eval, Expr.v3, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
-              (by dsimp only [Expr.eval, Expr.v0]; rw [ckx_get_zero, ckx_get_zero]))
-            fun newAvl => ?_
-          rw [comp_ret_eval, comp_ret_eval, map_pure]
-          unfold simPrependRawAndLogE
-          dsimp only [AuthCoreK.aDrKeyAtomicE, Expr.eval, Expr.v0, Expr.v1, Expr.v4,
-            auxFgSessE, auxFgCtrE, auxFgRoAvlE, auxFgRootSessE, auxFgRootCtrE,
-            AuthGapDhK.auxFgRootRoAvlE, fgAuxMkE, scrubCoreOut, tup₁, tup₂]
+              (by dsimp only [Expr.eval, Expr.v0]; rw [ckx_get_zero, ckx_get_zero])) fun newAvl => ?_
+          rw [comp_ret_eval, comp_ret_eval, map_pure]; unfold simPrependRawAndLogE
+          dsimp only [AuthCoreK.aDrKeyAtomicE, Expr.eval, Expr.v0, Expr.v1, Expr.v4, auxFgSessE, auxFgCtrE,
+            auxFgRoAvlE, auxFgRootSessE, auxFgRootCtrE, AuthGapDhK.auxFgRootRoAvlE, fgAuxMkE, scrubCoreOut, tup₁, tup₂]
           rw [liftExpr1_eval, liftExpr1_eval, liftExpr2_eval, liftExpr2_eval, scrubSimAtom_embedVal]
           dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, Var.vz, Var.vs, Expr.eval, tup₁, tup₂]
           simp only [ckx_get_succ, ckx_get_zero, projVal_scrubSimAtom, scrubSim_mk]
         · rw [comp_caseOpt_eval]; (conv_rhs => rw [comp_caseOpt_eval])
-          dsimp only [Expr.eval, Expr.v0]; rw [ckx_get_zero, ckx_get_zero]
-          dsimp only []
-          rw [comp_ret_eval, comp_ret_eval, map_pure]
-          unfold simPrependLogE
+          dsimp only [Expr.eval, Expr.v0]; rw [ckx_get_zero, ckx_get_zero]; dsimp only []
+          rw [comp_ret_eval, comp_ret_eval, map_pure]; unfold simPrependLogE
           dsimp only [AuthCoreK.aDrKeyAtomicE, Expr.eval, Expr.v0, Expr.v3, scrubCoreOut, tup₁, tup₂]
           rw [liftExpr1_eval, liftExpr1_eval, liftExpr2_eval, liftExpr2_eval, scrubSimAtom_embedVal]
           dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, Var.vz, Var.vs, Expr.eval, tup₁, tup₂]
@@ -3735,23 +3629,20 @@ private theorem fgCoreArm_roQuery_scrub_and_pres (P : Primitives) (F : AuthKindF
         refine map_bind_congr_raw scrubCoreOut
           (avlSearchB192C_eval_congr F.K_cap
             (by dsimp only [auxFgRoAvlE, Expr.eval, Expr.v2, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
-            (by dsimp only [Expr.eval, Expr.v2, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero]))
-          fun sr => ?_
+            (by dsimp only [Expr.eval, Expr.v2, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])) fun sr => ?_
         rw [comp_bind_eval, comp_bind_eval]
         refine map_bind_congr_raw scrubCoreOut
           (by
             rw [liftGdh1_eval, liftGdh1_eval]
             refine congrArg (fun a => embedVal _ <$> liftGdhToSign ((fgSessScanC F.K_on).eval (.cons a .nil))) ?_
             dsimp only [auxFgSessE, Expr.eval, Expr.v0, Expr.v1, Expr.v3, tup₁, tup₂]
-            simp only [ckx_get_succ, ckx_get_zero])
-          fun scanOpt => ?_
+            simp only [ckx_get_succ, ckx_get_zero]) fun scanOpt => ?_
         rw [comp_caseOpt_eval]; (conv_rhs => rw [comp_caseOpt_eval])
         dsimp only [Expr.eval, Expr.v0]; rw [ckx_get_zero, ckx_get_zero]
         cases scanOpt with
         | some seA =>
           try dsimp only []
-          rw [comp_ret_eval, comp_ret_eval, map_pure]
-          unfold simPrependLogE
+          rw [comp_ret_eval, comp_ret_eval, map_pure]; unfold simPrependLogE
           dsimp only [AuthCoreK.aDrKeyAtomicE, Expr.eval, Expr.v0, Expr.v5, scrubCoreOut, tup₁, tup₂]
           rw [liftExpr1_eval, liftExpr1_eval, liftExpr2_eval, liftExpr2_eval, scrubSimAtom_embedVal]
           dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, Var.vz, Var.vs, Expr.eval, tup₁, tup₂]
@@ -3760,8 +3651,7 @@ private theorem fgCoreArm_roQuery_scrub_and_pres (P : Primitives) (F : AuthKindF
           try dsimp only []
           rcases sr with ⟨_ | v0, srPath⟩
           · rw [comp_caseOpt_eval]; (conv_rhs => rw [comp_caseOpt_eval])
-            dsimp only [Expr.eval, Expr.v1]; rw [ckx_get_succ, ckx_get_zero, ckx_get_succ, ckx_get_zero]
-            dsimp only []
+            dsimp only [Expr.eval, Expr.v1]; rw [ckx_get_succ, ckx_get_zero, ckx_get_succ, ckx_get_zero]; dsimp only []
             rw [comp_bind_eval, comp_bind_eval]
             refine map_bind_congr_raw scrubCoreOut (by rw [liftGdh0_eval, liftGdh0_eval]) fun dk => ?_
             rw [comp_bind_eval, comp_bind_eval]
@@ -3770,21 +3660,16 @@ private theorem fgCoreArm_roQuery_scrub_and_pres (P : Primitives) (F : AuthKindF
                 (by dsimp only [auxFgRoAvlE, Expr.eval, Expr.v5, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
                 (by dsimp only [Expr.eval, Expr.v2]; simp only [ckx_get_succ, ckx_get_zero])
                 (by dsimp only [Expr.eval, Expr.v5, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])
-                (by dsimp only [auxFgCtrE, Expr.eval, Expr.v0, Expr.v5, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero]))
-              fun newAvl => ?_
-            rw [comp_ret_eval, comp_ret_eval, map_pure]
-            unfold simPrependFgAndLogE
-            dsimp only [AuthCoreK.aDrKeyAtomicE, Expr.eval, Expr.v0, Expr.v1, Expr.v4,
-              auxFgSessE, auxFgCtrE, auxFgRootSessE, auxFgRootCtrE,
-              AuthGapDhK.auxFgRootRoAvlE, auxRawAvlE, fgAuxMkE, scrubCoreOut, tup₁, tup₂]
+                (by dsimp only [auxFgCtrE, Expr.eval, Expr.v0, Expr.v5, tup₁, tup₂]; simp only [ckx_get_succ, ckx_get_zero])) fun newAvl => ?_
+            rw [comp_ret_eval, comp_ret_eval, map_pure]; unfold simPrependFgAndLogE
+            dsimp only [AuthCoreK.aDrKeyAtomicE, Expr.eval, Expr.v0, Expr.v1, Expr.v4, auxFgSessE, auxFgCtrE,
+              auxFgRootSessE, auxFgRootCtrE, AuthGapDhK.auxFgRootRoAvlE, auxRawAvlE, fgAuxMkE, scrubCoreOut, tup₁, tup₂]
             rw [liftExpr1_eval, liftExpr1_eval, liftExpr2_eval, liftExpr2_eval, scrubSimAtom_embedVal]
             dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, Var.vz, Var.vs, Expr.eval, tup₁, tup₂]
             simp only [ckx_get_succ, ckx_get_zero, projVal_scrubSimAtom, scrubSim_mk]
           · rw [comp_caseOpt_eval]; (conv_rhs => rw [comp_caseOpt_eval])
-            dsimp only [Expr.eval, Expr.v1]; rw [ckx_get_succ, ckx_get_zero, ckx_get_succ, ckx_get_zero]
-            dsimp only []
-            rw [comp_ret_eval, comp_ret_eval, map_pure]
-            unfold simPrependLogE
+            dsimp only [Expr.eval, Expr.v1]; rw [ckx_get_succ, ckx_get_zero, ckx_get_succ, ckx_get_zero]; dsimp only []
+            rw [comp_ret_eval, comp_ret_eval, map_pure]; unfold simPrependLogE
             dsimp only [AuthCoreK.aDrKeyAtomicE, Expr.eval, Expr.v0, Expr.v5, scrubCoreOut, tup₁, tup₂]
             rw [liftExpr1_eval, liftExpr1_eval, liftExpr2_eval, liftExpr2_eval, scrubSimAtom_embedVal]
             dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, Var.vz, Var.vs, Expr.eval, tup₁, tup₂]
@@ -3794,11 +3679,8 @@ private theorem fgCoreArm_roQuery_scrub_and_pres (P : Primitives) (F : AuthKindF
   · generalize hoa : (fgCoreArm_roQuery F simE sigBE auxE secE).eval ρ₂ = oa
     intro r hr0
     have hr : r ∈ support oa := mem_support_simulateQ (primElimL AuthSpecC P) oa hr0
-    rw [← hoa] at hr
-    clear hoa oa hr0
-    have hSimBase : AuthSimBaseInv P (projVal fgSimTy (simE.eval ρ₂)) := hSimInv.1
-    have hrBase : AuthSimBaseInv P (projVal fgSimTy r.2.1.1) :=
-      roArm_pres P F simE sigBE auxE secE ρ₂ hSimBase r hr
+    rw [← hoa] at hr; clear hoa oa hr0
+    have hrBase : AuthSimBaseInv P (projVal fgSimTy r.2.1.1) := roArm_pres P F simE sigBE auxE secE ρ₂ hSimInv.1 r hr
     let secB192E := aop (.pbytesToBytes 192) secE
     let tup₂ := (simE.eval ρ₂, (sigBE.eval ρ₂, (auxE.eval ρ₂, (secE.eval ρ₂, secB192E.eval ρ₂))))
     unfold fgCoreArm_roQuery at hr
@@ -3806,120 +3688,78 @@ private theorem fgCoreArm_roQuery_scrub_and_pres (P : Primitives) (F : AuthKindF
     have ht₂ : (Expr.pair simE (.pair sigBE (.pair auxE (.pair secE secB192E)))).eval ρ₂ = tup₂ := rfl
     rw [ht₂, comp_bind_eval, mem_support_bind_iff] at hr
     obtain ⟨pkOpt, _, hr⟩ := hr
-    rw [comp_caseOpt_eval] at hr
-    dsimp only [Expr.eval, Expr.v0] at hr; simp only [ckx_get_zero] at hr
+    rw [comp_caseOpt_eval] at hr; dsimp only [Expr.eval, Expr.v0] at hr; simp only [ckx_get_zero] at hr
     cases pkOpt with
     | none =>
       try dsimp only [] at hr
-      rw [comp_bind_eval, mem_support_bind_iff] at hr
-      obtain ⟨sr, _, hr⟩ := hr
-      rw [comp_caseOpt_eval] at hr
-      dsimp only [Expr.eval, Expr.v0] at hr; simp only [ckx_get_zero] at hr
+      rw [comp_bind_eval, mem_support_bind_iff] at hr; obtain ⟨sr, _, hr⟩ := hr
+      rw [comp_caseOpt_eval] at hr; dsimp only [Expr.eval, Expr.v0] at hr; simp only [ckx_get_zero] at hr
       cases hsr : sr.1 with
       | none =>
         simp only [hsr] at hr
-        rw [comp_bind_eval, mem_support_bind_iff] at hr
-        obtain ⟨dk, _, hr⟩ := hr
-        rw [comp_bind_eval, mem_support_bind_iff] at hr
-        obtain ⟨newAvl, _, hr⟩ := hr
-        rw [comp_ret_eval, support_pure, Set.mem_singleton_iff] at hr
-        subst hr
-        refine ⟨⟨hrBase, ?_, ?_⟩, ?_⟩
-        · dsimp only [Expr.eval, simPrependRawAndLogE]
-          rw [liftExpr2_eval, projVal_embedVal]
-          dsimp only [fsUpd, fsL, Var.vz, Var.vs, Expr.eval, Expr.v0, Expr.v1, Expr.v4, tup₂]
-          simp only [ckx_get_succ, ckx_get_zero]; exact hSimInv.2.1
-        · dsimp only [Expr.eval, simPrependRawAndLogE]
-          rw [liftExpr2_eval, projVal_embedVal]
-          dsimp only [fsUpd, fsRootL, Var.vz, Var.vs, Expr.eval, Expr.v0, Expr.v1, Expr.v4, tup₂]
-          simp only [ckx_get_succ, ckx_get_zero]; exact hSimInv.2.2
-        · dsimp only [Expr.eval, Expr.v0, Expr.v1, Expr.v4, auxFgSessE, auxFgCtrE, auxFgRoAvlE,
-            auxFgRootSessE, auxFgRootCtrE, AuthGapDhK.auxFgRootRoAvlE, fgAuxMkE, tup₂]
-          simp only [ckx_get_succ, ckx_get_zero]; exact hAuxInv
+        rw [comp_bind_eval, mem_support_bind_iff] at hr; obtain ⟨dk, _, hr⟩ := hr
+        rw [comp_bind_eval, mem_support_bind_iff] at hr; obtain ⟨newAvl, _, hr⟩ := hr
+        rw [comp_ret_eval, support_pure, Set.mem_singleton_iff] at hr; subst hr
+        refine ⟨⟨hrBase, ?_, ?_⟩, ?_⟩ <;> (
+          dsimp only [Expr.eval, simPrependRawAndLogE, auxFgSessE, auxFgCtrE, auxFgRoAvlE,
+            auxFgRootSessE, auxFgRootCtrE, AuthGapDhK.auxFgRootRoAvlE, fgAuxMkE, Expr.v0, Expr.v1, Expr.v4, tup₂]
+          try (rw [liftExpr2_eval, projVal_embedVal]; dsimp only [fsUpd, fsL, fsRootL, Var.vz, Var.vs, Expr.eval,
+              Expr.v0, Expr.v1, Expr.v4, tup₂])
+          simp only [ckx_get_succ, ckx_get_zero]
+          first | exact hSimInv.2.1 | exact hSimInv.2.2 | exact hAuxInv)
       | some v0 =>
-        simp only [hsr] at hr
-        rw [comp_ret_eval, support_pure, Set.mem_singleton_iff] at hr
-        subst hr
-        refine ⟨⟨hrBase, ?_, ?_⟩, ?_⟩
-        · dsimp only [Expr.eval, simPrependLogE]
-          rw [liftExpr2_eval, projVal_embedVal]
-          dsimp only [fsUpd, fsL, Var.vz, Var.vs, Expr.eval, Expr.v0, Expr.v3, tup₂]
-          simp only [ckx_get_succ, ckx_get_zero]; exact hSimInv.2.1
-        · dsimp only [Expr.eval, simPrependLogE]
-          rw [liftExpr2_eval, projVal_embedVal]
-          dsimp only [fsUpd, fsRootL, Var.vz, Var.vs, Expr.eval, Expr.v0, Expr.v3, tup₂]
-          simp only [ckx_get_succ, ckx_get_zero]; exact hSimInv.2.2
-        · dsimp only [Expr.eval, Expr.v0, Expr.v3, tup₂]; simp only [ckx_get_succ, ckx_get_zero]; exact hAuxInv
+        simp only [hsr] at hr; rw [comp_ret_eval, support_pure, Set.mem_singleton_iff] at hr; subst hr
+        refine ⟨⟨hrBase, ?_, ?_⟩, ?_⟩ <;> (
+          dsimp only [Expr.eval, simPrependLogE, Expr.v0, Expr.v3, tup₂]
+          try (rw [liftExpr2_eval, projVal_embedVal]; dsimp only [fsUpd, fsL, fsRootL, Var.vz, Var.vs, Expr.eval,
+              Expr.v0, Expr.v3, tup₂])
+          simp only [ckx_get_succ, ckx_get_zero]
+          first | exact hSimInv.2.1 | exact hSimInv.2.2 | exact hAuxInv)
     | some pkA =>
       try dsimp only [] at hr
-      rw [comp_bind_eval, mem_support_bind_iff] at hr
-      obtain ⟨sr, _, hr⟩ := hr
-      rw [comp_bind_eval, mem_support_bind_iff] at hr
-      obtain ⟨scanOpt, _, hr⟩ := hr
-      rw [comp_caseOpt_eval] at hr
-      dsimp only [Expr.eval, Expr.v0] at hr; simp only [ckx_get_zero] at hr
+      rw [comp_bind_eval, mem_support_bind_iff] at hr; obtain ⟨sr, _, hr⟩ := hr
+      rw [comp_bind_eval, mem_support_bind_iff] at hr; obtain ⟨scanOpt, _, hr⟩ := hr
+      rw [comp_caseOpt_eval] at hr; dsimp only [Expr.eval, Expr.v0] at hr; simp only [ckx_get_zero] at hr
       cases scanOpt with
       | some seA =>
-        try dsimp only [] at hr
-        rw [comp_ret_eval, support_pure, Set.mem_singleton_iff] at hr
-        subst hr
-        refine ⟨⟨hrBase, ?_, ?_⟩, ?_⟩
-        · dsimp only [Expr.eval, simPrependLogE]
-          rw [liftExpr2_eval, projVal_embedVal]
-          dsimp only [fsUpd, fsL, Var.vz, Var.vs, Expr.eval, Expr.v0, Expr.v4, Expr.v5, tup₂]
-          simp only [ckx_get_succ, ckx_get_zero]; exact hSimInv.2.1
-        · dsimp only [Expr.eval, simPrependLogE]
-          rw [liftExpr2_eval, projVal_embedVal]
-          dsimp only [fsUpd, fsRootL, Var.vz, Var.vs, Expr.eval, Expr.v0, Expr.v4, Expr.v5, tup₂]
-          simp only [ckx_get_succ, ckx_get_zero]; exact hSimInv.2.2
-        · dsimp only [Expr.eval, Expr.v0, Expr.v4, Expr.v5, Env.get, tup₂]; exact hAuxInv
+        try dsimp only [] at hr; rw [comp_ret_eval, support_pure, Set.mem_singleton_iff] at hr; subst hr
+        refine ⟨⟨hrBase, ?_, ?_⟩, ?_⟩ <;> (
+          dsimp only [Expr.eval, simPrependLogE, Expr.v0, Expr.v4, Expr.v5, tup₂]
+          try (rw [liftExpr2_eval, projVal_embedVal]; dsimp only [fsUpd, fsL, fsRootL, Var.vz, Var.vs, Expr.eval,
+              Expr.v0, Expr.v4, Expr.v5, tup₂])
+          simp only [ckx_get_succ, ckx_get_zero]
+          first | exact hSimInv.2.1 | exact hSimInv.2.2 | exact hAuxInv)
       | none =>
         try dsimp only [] at hr
         rw [comp_caseOpt_eval] at hr
-        dsimp only [Expr.eval, Expr.v1] at hr; simp only [ckx_get_succ, ckx_get_zero] at hr
+        dsimp only [Expr.eval, Expr.v1] at hr
+        simp only [ckx_get_succ, ckx_get_zero] at hr
         cases hsr : sr.1 with
         | some v0 =>
-          simp only [hsr] at hr
-          rw [comp_ret_eval, support_pure, Set.mem_singleton_iff] at hr
-          subst hr
-          refine ⟨⟨hrBase, ?_, ?_⟩, ?_⟩
-          · dsimp only [Expr.eval, simPrependLogE]
-            rw [liftExpr2_eval, projVal_embedVal]
-            dsimp only [fsUpd, fsL, Var.vz, Var.vs, Expr.eval, Expr.v0, Expr.v5, tup₂]
-            simp only [ckx_get_succ, ckx_get_zero]; exact hSimInv.2.1
-          · dsimp only [Expr.eval, simPrependLogE]
-            rw [liftExpr2_eval, projVal_embedVal]
-            dsimp only [fsUpd, fsRootL, Var.vz, Var.vs, Expr.eval, Expr.v0, Expr.v5, tup₂]
-            simp only [ckx_get_succ, ckx_get_zero]; exact hSimInv.2.2
-          · dsimp only [Expr.eval, Expr.v0, Expr.v5, tup₂]; simp only [ckx_get_succ, ckx_get_zero]; exact hAuxInv
+          simp only [hsr] at hr; rw [comp_ret_eval, support_pure, Set.mem_singleton_iff] at hr; subst hr
+          refine ⟨⟨hrBase, ?_, ?_⟩, ?_⟩ <;> (
+            dsimp only [Expr.eval, simPrependLogE, Expr.v0, Expr.v5, tup₂]
+            try (rw [liftExpr2_eval, projVal_embedVal]; dsimp only [fsUpd, fsL, fsRootL, Var.vz, Var.vs, Expr.eval,
+                Expr.v0, Expr.v5, tup₂])
+            simp only [ckx_get_succ, ckx_get_zero]
+            first | exact hSimInv.2.1 | exact hSimInv.2.2 | exact hAuxInv)
         | none =>
           simp only [hsr] at hr
-          rw [comp_bind_eval, mem_support_bind_iff] at hr
-          obtain ⟨dk, hdk, hr⟩ := hr
+          rw [comp_bind_eval, mem_support_bind_iff] at hr; obtain ⟨dk, hdk, hr⟩ := hr
           have hdkLen := liftGdh0_sampleDrKey96C_rk_len_32 _ hdk
-          rw [comp_bind_eval, mem_support_bind_iff] at hr
-          obtain ⟨newAvl, _, hr⟩ := hr
-          rw [comp_ret_eval, support_pure, Set.mem_singleton_iff] at hr
-          subst hr
+          rw [comp_bind_eval, mem_support_bind_iff] at hr; obtain ⟨newAvl, _, hr⟩ := hr
+          rw [comp_ret_eval, support_pure, Set.mem_singleton_iff] at hr; subst hr
           refine ⟨⟨hrBase, ?_, ?_⟩, ?_⟩
-          · dsimp only [Expr.eval, simPrependFgAndLogE]
-            rw [liftExpr2_eval, projVal_embedVal]
-            intro e he
+          · dsimp only [Expr.eval, simPrependFgAndLogE]; rw [liftExpr2_eval, projVal_embedVal]; intro e he
             dsimp only [fsUpd, fsL, Var.vz, Var.vs, Expr.eval, Expr.v0, Expr.v1, Expr.v4, Expr.v6, tup₂] at he
             simp only [ckx_get_succ, ckx_get_zero] at he
-            rcases List.mem_cons.mp he with rfl | hmem
-            · exact hdkLen
-            · exact hSimInv.2.1 e hmem
-          · dsimp only [Expr.eval, simPrependFgAndLogE]
-            rw [liftExpr2_eval, projVal_embedVal]
+            exact (List.mem_cons.mp he).elim (fun h => h ▸ hdkLen) (hSimInv.2.1 e)
+          · dsimp only [Expr.eval, simPrependFgAndLogE]; rw [liftExpr2_eval, projVal_embedVal]
             dsimp only [fsUpd, fsRootL, Var.vz, Var.vs, Expr.eval, Expr.v0, Expr.v1, Expr.v4, Expr.v6, tup₂]
-            simp only [ckx_get_succ, ckx_get_zero]
-            exact hSimInv.2.2
-          · dsimp only [Expr.eval, Expr.v0, Expr.v1, Expr.v4, Expr.v6,
-              auxFgSessE, auxFgCtrE, auxFgRootSessE, auxFgRootCtrE,
-              AuthGapDhK.auxFgRootRoAvlE, auxRawAvlE, fgAuxMkE, tup₂]
-            simp only [ckx_get_succ, ckx_get_zero]
-            exact hAuxInv
+            simp only [ckx_get_succ, ckx_get_zero]; exact hSimInv.2.2
+          · dsimp only [Expr.eval, Expr.v0, Expr.v1, Expr.v4, Expr.v6, auxFgSessE, auxFgCtrE,
+              auxFgRootSessE, auxFgRootCtrE, AuthGapDhK.auxFgRootRoAvlE, auxRawAvlE, fgAuxMkE, tup₂]
+            simp only [ckx_get_succ, ckx_get_zero]; exact hAuxInv
 
 private theorem fgCoreArm_revealDh_scrub_and_pres (P : Primitives)
     {Γ : List (Ty pqAtomicSig)}
@@ -4160,6 +4000,81 @@ private theorem fgCoreArm_initPrin_scrub_and_pres (P : Primitives) (F : AuthKind
       all_goals (refine ⟨?_⟩; (first | (dsimp only [fsUpd]; refine pair_fsUpd_lists ?_ ?_) | refine pair_aNone_lists ?_ ?_); all_goals (dsimp only [fsL, fsRootL, v, Var.vz, Var.vs, Expr.eval]; simp only [ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero]))
     exact ⟨hBase, hLists.1 ▸ hSimInv.2.1, hLists.2 ▸ hSimInv.2.2⟩
 
+private theorem fgCoreArm_onBaseF_scrub_and_pres (P : Primitives)
+    {τ : Ty pqSig}
+    (body : Var [authStateTy, τ, fgSimTy, .prod fgSimTy τ] authStateTy →
+      Var [τ, fgSimTy, .prod fgSimTy τ] τ →
+      Comp pqxdhOps pqPrimIface [authStateTy, τ, fgSimTy, .prod fgSimTy τ] (.prod authRespTy authStateTy))
+    {Γ : List (Ty pqAtomicSig)}
+    (simE : Expr pqAtomicOps Γ (embedTy fgSimTy))
+    (sigBE : Expr pqAtomicOps Γ .nat) (auxE : Expr pqAtomicOps Γ fgAuthShadowAuxTy)
+    (xE : Expr pqAtomicOps Γ (embedTy τ)) (ρ₁ ρ₂ : Env Γ)
+    (hSimScrub : simE.eval ρ₁ = scrubSimAtom (simE.eval ρ₂))
+    (hSigB : sigBE.eval ρ₁ = sigBE.eval ρ₂)
+    (hAuxEq : auxE.eval ρ₁ = auxE.eval ρ₂)
+    (hXEq : xE.eval ρ₁ = xE.eval ρ₂)
+    (hSimInv : AuthSimFullInv P (projVal fgSimTy (simE.eval ρ₂)))
+    (hAuxInv : AuxRootSess32Inv (auxE.eval ρ₂))
+    (hBasePres : ∀ rL ∈ support (simulateQ (primElimL gapDhOracleSpec P)
+        ((let inp : Var [.prod fgSimTy τ] (.prod fgSimTy τ) := .vz
+          letV (.fst (v inp)) fun sim => letV (.snd (v inp)) fun x => onBaseF sim fun g => body g x).eval
+          (.cons (projVal fgSimTy (simE.eval ρ₂), projVal τ (xE.eval ρ₂)) .nil))),
+      AuthSimBaseInv P rL.2)
+    (hBody : ∀ gV xV s₁ s₂,
+      (body .vz .zero).eval (.cons gV (.cons xV (.cons s₁ (.cons (s₁, xV) .nil)))) =
+      (body .vz .zero).eval (.cons gV (.cons xV (.cons s₂ (.cons (s₂, xV) .nil))))) :
+    let leg : Comp pqxdhOps pqGapDhIface [.prod fgSimTy τ] (.prod authRespTy fgSimTy) :=
+      let inp : Var [.prod fgSimTy τ] (.prod fgSimTy τ) := .vz
+      letV (.fst (v inp)) fun sim => letV (.snd (v inp)) fun x => onBaseF sim fun g => body g x
+    let c : Comp pqAtomicOps pqAuthSigAndDdhIface Γ fgCoreOutTy :=
+      .bind (.ret (.pair sigBE auxE))
+        (.bind (liftGdh1 leg (.pair (exprRename Var.succ simE) (exprRename Var.succ xE)))
+          (.ret (.pair (.fst .v0) (.pair (.pair (.snd .v0) (.fst .v1)) (.snd .v1)))))
+    AuthCoinDropRel (simulateQ (primElimL AuthSpecC P) (c.eval ρ₁))
+      (scrubCoreOut <$> simulateQ (primElimL AuthSpecC P) (c.eval ρ₂)) ∧
+    ∀ r ∈ support (simulateQ (primElimL AuthSpecC P) (c.eval ρ₂)),
+      AuthSimFullInv P (projVal fgSimTy r.2.1.1) ∧ AuxRootSess32Inv r.2.2 := by
+  let sim := projVal fgSimTy (simE.eval ρ₂)
+  let x : τ.denote := projVal τ (xE.eval ρ₂)
+  let leg : Comp pqxdhOps pqGapDhIface [.prod fgSimTy τ] (.prod authRespTy fgSimTy) :=
+    let inp : Var [.prod fgSimTy τ] (.prod fgSimTy τ) := .vz
+    letV (.fst (v inp)) fun sim => letV (.snd (v inp)) fun x => onBaseF sim fun g => body g x
+  have hInp₁ : projVal (.prod fgSimTy τ)
+      (((exprRename Var.succ simE).pair (exprRename Var.succ xE)).eval (.cons
+          ((sigBE.pair auxE).eval ρ₁) ρ₁)) = (scrubSim sim, x) := by
+    dsimp only [Expr.eval]; rw [exprRename_succ_eval, exprRename_succ_eval]
+    change (projVal fgSimTy (simE.eval ρ₁), projVal τ (xE.eval ρ₁)) = _
+    rw [hSimScrub, projVal_scrubSimAtom, hXEq]
+  have hInp₂ : projVal (.prod fgSimTy τ)
+      (((exprRename Var.succ simE).pair (exprRename Var.succ xE)).eval (.cons ((sigBE.pair auxE).eval ρ₂) ρ₂)) = (sim,
+          x) := by
+    dsimp only [Expr.eval]; rw [exprRename_succ_eval, exprRename_succ_eval]; rfl
+  refine coreArm_liftGdh1_scrub_and_pres sigBE auxE leg _ ρ₁ ρ₂ hSigB hAuxEq hAuxInv ?_ ?_
+  · rw [hInp₁, hInp₂]; dsimp only [leg]; unfold onBaseF
+    rw [letV_eval_eq _ (scrubSim sim) (by ceAuto), letV_eval_eq _ sim (by ceAuto),
+      letV_eval_eq _ x (by ceAuto), letV_eval_eq _ x (by ceAuto),
+      bindV_eval_eq, bindV_eval_eq]
+    refine map_bind_congr_raw fScrubPair (by
+      rw [Comp.eval_liftChal, Comp.eval_liftChal]; refine congrArg _ ?_
+      rw [letV_eval_eq _ sim.1 (by dsimp only [fsBase, Expr.eval, v, Var.vz, Var.vs]; simp only [ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero]; exact scrubSim_fst sim),
+        letV_eval_eq _ sim.1 (by dsimp only [fsBase, Expr.eval, v, Var.vz, Var.vs]; simp only [ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero])]
+      exact hBody sim.1 x (scrubSim sim) sim) fun _ => ?_
+    rw [comp_ret_eval, comp_ret_eval, map_pure]
+    exact congrArg pure (fScrubPair_fsUpd_ret_eq (by ceAuto)
+      (by dsimp only [v, Var.vz, Var.vs, Expr.eval]; simp only [ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero])
+      (by ceAuto) (by ceAuto))
+  · rw [hInp₂]; intro rL hrL
+    have hBase := hBasePres rL hrL
+    have hrRaw := mem_support_simulateQ _ _ hrL
+    have hLists : rL.2.2.1 = sim.2.1 ∧ rL.2.2.2.1 = sim.2.2.1 := by
+      clear hBase hrL; dsimp only [leg] at hrRaw; unfold onBaseF at hrRaw; simp only [letV_eval] at hrRaw
+      revert rL hrRaw; apply supp_of_compRetIn_box
+      dsimp only [letV, bindV, Comp.letC, CompRetIn]; repeat' intro _
+      refine ⟨?_⟩; dsimp only [fsUpd]
+      refine pair_fsUpd_lists ?_ ?_ <;>
+        (dsimp only [fsL, fsRootL, v, Var.vz, Var.vs, Expr.eval]; simp only [ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero])
+    exact ⟨hBase, hLists.1 ▸ hSimInv.2.1, hLists.2 ▸ hSimInv.2.2⟩
+
 private theorem fgCoreArm_corrupt_scrub_and_pres (P : Primitives) (F : AuthKindFuels)
     {Γ : List (Ty pqAtomicSig)}
     (simE : Expr pqAtomicOps Γ (embedTy fgSimTy))
@@ -4177,50 +4092,11 @@ private theorem fgCoreArm_corrupt_scrub_and_pres (P : Primitives) (F : AuthKindF
         simulateQ (primElimL AuthSpecC P) ((fgCoreArm_corrupt F simE sigBE auxE uE).eval ρ₂)) ∧
     ∀ r ∈ support (simulateQ (primElimL AuthSpecC P)
         ((fgCoreArm_corrupt F simE sigBE auxE uE).eval ρ₂)),
-      AuthSimFullInv P (projVal fgSimTy r.2.1.1) ∧ AuxRootSess32Inv r.2.2 := by
-  let sim := projVal fgSimTy (simE.eval ρ₂)
-  let u : (Ty.nat : Ty pqSig).denote := uE.eval ρ₂
-  have hInp₁ : projVal (.prod fgSimTy .nat)
-      (((exprRename Var.succ simE).pair (exprRename Var.succ uE)).eval
-        (.cons ((sigBE.pair auxE).eval ρ₁) ρ₁)) = (scrubSim sim, u) := by
-    dsimp only [Expr.eval]
-    rw [exprRename_succ_eval, exprRename_succ_eval]
-    change (projVal fgSimTy (simE.eval ρ₁), uE.eval ρ₁) = _
-    rw [hSimScrub, projVal_scrubSimAtom, hUEq]
-  have hInp₂ : projVal (.prod fgSimTy .nat)
-      (((exprRename Var.succ simE).pair (exprRename Var.succ uE)).eval
-        (.cons ((sigBE.pair auxE).eval ρ₂) ρ₂)) = (sim, u) := by
-    dsimp only [Expr.eval]
-    rw [exprRename_succ_eval, exprRename_succ_eval]
-    rfl
-  refine coreArm_liftGdh1_scrub_and_pres sigBE auxE (fgCorruptLegC F) _ ρ₁ ρ₂ hSigB hAuxEq hAuxInv ?_ ?_
-  · rw [hInp₁, hInp₂]
-    unfold fgCorruptLegC onBaseF
-    rw [letV_eval_eq _ (scrubSim sim) (by ceAuto), letV_eval_eq _ sim (by ceAuto)]
-    refine map_letV_congr_raw fScrubPair (by ceAuto) fun uV => ?_
-    rw [bindV_eval_eq, bindV_eval_eq]
-    refine map_bind_congr_raw fScrubPair (by ceAuto) fun r0 => ?_
-    rw [comp_ret_eval, comp_ret_eval, map_pure]
-    exact congrArg pure (fScrubPair_fsUpd_ret_eq (by ceAuto)
-      (by dsimp only [v, Var.vz, Var.vs, Expr.eval]; simp only [ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero])
-      (by ceAuto) (by ceAuto))
-  · rw [hInp₂]
-    intro rL hrL
-    have hrRaw := mem_support_simulateQ _ _ hrL
-    have hBase := corruptLeg_pres P F (sim, u) hSimInv.1 rL hrRaw
-    have hLists : rL.2.2.1 = sim.2.1 ∧ rL.2.2.2.1 = sim.2.2.1 := by
-      clear hBase hrL
-      unfold fgCorruptLegC onBaseF at hrRaw
-      simp only [letV_eval] at hrRaw
-      revert rL hrRaw
-      apply supp_of_compRetIn_box
-      dsimp only [letV, bindV, Comp.letC, CompRetIn]
-      repeat' intro _
-      refine ⟨?_⟩
-      dsimp only [fsUpd]
-      refine pair_fsUpd_lists ?_ ?_ <;>
-        (dsimp only [fsL, fsRootL, v, Var.vz, Var.vs, Expr.eval]; simp only [ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero])
-    exact ⟨hBase, hLists.1 ▸ hSimInv.2.1, hLists.2 ▸ hSimInv.2.2⟩
+      AuthSimFullInv P (projVal fgSimTy r.2.1.1) ∧ AuxRootSess32Inv r.2.2 :=
+  fgCoreArm_onBaseF_scrub_and_pres P (fun s u => corruptB F.K_on s u) simE sigBE auxE uE ρ₁ ρ₂
+    hSimScrub hSigB hAuxEq hUEq hSimInv hAuxInv
+    (fun rL hrL => corruptLeg_pres P F _ hSimInv.1 rL (mem_support_simulateQ _ _ hrL))
+    (fun _ _ _ _ => by ceAuto)
 
 private theorem fgCoreArm_genOPK_scrub_and_pres (P : Primitives) (F : AuthKindFuels)
     {Γ : List (Ty pqAtomicSig)}
@@ -4239,50 +4115,10 @@ private theorem fgCoreArm_genOPK_scrub_and_pres (P : Primitives) (F : AuthKindFu
         simulateQ (primElimL AuthSpecC P) ((fgCoreArm_genOPK F simE sigBE auxE xE).eval ρ₂)) ∧
     ∀ r ∈ support (simulateQ (primElimL AuthSpecC P)
         ((fgCoreArm_genOPK F simE sigBE auxE xE).eval ρ₂)),
-      AuthSimFullInv P (projVal fgSimTy r.2.1.1) ∧ AuxRootSess32Inv r.2.2 := by
-  let sim := projVal fgSimTy (simE.eval ρ₂)
-  let x : (Ty.prod .nat (.prod .nat .nat) : Ty pqSig).denote := xE.eval ρ₂
-  have hInp₁ : projVal (.prod fgSimTy (.prod .nat (.prod .nat .nat)))
-      (((exprRename Var.succ simE).pair (exprRename Var.succ xE)).eval
-        (.cons ((sigBE.pair auxE).eval ρ₁) ρ₁)) = (scrubSim sim, x) := by
-    dsimp only [Expr.eval]
-    rw [exprRename_succ_eval, exprRename_succ_eval]
-    change (projVal fgSimTy (simE.eval ρ₁), xE.eval ρ₁) = _
-    rw [hSimScrub, projVal_scrubSimAtom, hXEq]
-  have hInp₂ : projVal (.prod fgSimTy (.prod .nat (.prod .nat .nat)))
-      (((exprRename Var.succ simE).pair (exprRename Var.succ xE)).eval
-        (.cons ((sigBE.pair auxE).eval ρ₂) ρ₂)) = (sim, x) := by
-    dsimp only [Expr.eval]
-    rw [exprRename_succ_eval, exprRename_succ_eval]
-    rfl
-  refine coreArm_liftGdh1_scrub_and_pres sigBE auxE (fgGenOpkLegC F) _ ρ₁ ρ₂ hSigB hAuxEq hAuxInv ?_ ?_
-  · rw [hInp₁, hInp₂]
-    unfold fgGenOpkLegC onBaseF
-    rw [letV_eval_eq _ (scrubSim sim) (by ceAuto), letV_eval_eq _ sim (by ceAuto)]
-    refine map_letV_congr_raw fScrubPair (by ceAuto) fun xV => ?_
-    rw [bindV_eval_eq, bindV_eval_eq]
-    refine map_bind_congr_raw fScrubPair (by ceAuto) fun r0 => ?_
-    rw [comp_ret_eval, comp_ret_eval, map_pure]
-    exact congrArg pure (fScrubPair_fsUpd_ret_eq (by ceAuto)
-      (by dsimp only [v, Var.vz, Var.vs, Expr.eval]; simp only [ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero])
-      (by ceAuto) (by ceAuto))
-  · rw [hInp₂]
-    intro rL hrL
-    have hBase := genOpkLeg_pres P F (sim, x) hSimInv.1 rL hrL
-    have hrRaw := mem_support_simulateQ _ _ hrL
-    have hLists : rL.2.2.1 = sim.2.1 ∧ rL.2.2.2.1 = sim.2.2.1 := by
-      clear hBase hrL
-      unfold fgGenOpkLegC onBaseF at hrRaw
-      simp only [letV_eval] at hrRaw
-      revert rL hrRaw
-      apply supp_of_compRetIn_box
-      dsimp only [letV, bindV, Comp.letC, CompRetIn]
-      repeat' intro _
-      refine ⟨?_⟩
-      dsimp only [fsUpd]
-      refine pair_fsUpd_lists ?_ ?_ <;>
-        (dsimp only [fsL, fsRootL, v, Var.vz, Var.vs, Expr.eval]; simp only [ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero])
-    exact ⟨hBase, hLists.1 ▸ hSimInv.2.1, hLists.2 ▸ hSimInv.2.2⟩
+      AuthSimFullInv P (projVal fgSimTy r.2.1.1) ∧ AuxRootSess32Inv r.2.2 :=
+  fgCoreArm_onBaseF_scrub_and_pres P (fun s x => genOpkB F.K_on s x) simE sigBE auxE xE ρ₁ ρ₂
+    hSimScrub hSigB hAuxEq hXEq hSimInv hAuxInv (genOpkLeg_pres P F _ hSimInv.1)
+    (fun _ _ _ _ => by ceAuto)
 
 private theorem fgCoreArm_registerKey_scrub_and_pres (P : Primitives)
     {Γ : List (Ty pqAtomicSig)}
@@ -4559,6 +4395,14 @@ private theorem EnvValAt.eval_v {Γ Δ : List (Ty pqSig)} {τ : Ty pqSig} {val :
     (v x).eval ρ = val :=
   h.get_eq (hx.wk x) hn
 
+local macro "gsp_step" f:term:max hEnv:ident hSim₁:ident hSim₂:ident : tactic => `(tactic|
+  repeat' first
+  | (refine map_letV_congr_raw $f (($hEnv).expr_eval _ rfl) fun x => ?_;
+     have $hEnv := ($hEnv).cons_true x; have $hSim₁ := ($hSim₁).succ x; have $hSim₂ := ($hSim₂).succ x)
+  | (rw [bindV_eval_eq, bindV_eval_eq];
+     refine map_bind_congr_raw $f (($hEnv).comp_eval _ rfl) fun x => ?_;
+     have $hEnv := ($hEnv).cons_true x; have $hSim₁ := ($hSim₁).succ x; have $hSim₂ := ($hSim₂).succ x))
+
 set_option linter.all false in
 private theorem a1gGenSpk2C_raw_scrub (K : ℕ)
     (pa paV : a1gParams2Ty.denote) (sim : fgSimTy.denote)
@@ -4582,82 +4426,32 @@ private theorem a1gGenSpk2C_raw_scrub (K : ℕ)
           (Env.cons (t := gspTy) (pa, (sim, (sigB, x))) .nil))))) := by
   intro gspTy
   let f : (Ty.prod authRespTy (.prod fgSimTy .nat)).denote →
-      (Ty.prod authRespTy (.prod fgSimTy .nat)).denote :=
-    fun r => (r.1, (scrubSim r.2.1, r.2.2))
+      (Ty.prod authRespTy (.prod fgSimTy .nat)).denote := fun r => (r.1, (scrubSim r.2.1, r.2.2))
   have hEnv0 : EnvMaskEq [true, true, false, true, false]
-      (.cons xV (.cons sigBV (.cons (scrubSim sim) (.cons paV
-        (Env.cons (t := gspTy) (pa, (scrubSim sim, (sigB, x))) .nil)))))
-      (.cons xV (.cons sigBV (.cons sim (.cons paV
-        (Env.cons (t := gspTy) (pa, (sim, (sigB, x))) .nil))))) :=
+      (.cons xV (.cons sigBV (.cons (scrubSim sim) (.cons paV (Env.cons (t := gspTy) (pa, (scrubSim sim, (sigB,
+          x))) .nil)))))
+      (.cons xV (.cons sigBV (.cons sim (.cons paV (Env.cons (t := gspTy) (pa, (sim, (sigB, x))) .nil))))) :=
     ((((EnvMaskEq.nil.cons_false _ _).cons_true _).cons_false _ _).cons_true _).cons_true _
-  have hSim₁0 : EnvValAt (scrubSim sim) 2
-      (.cons xV (.cons sigBV (.cons (scrubSim sim) (.cons paV
-        (Env.cons (t := gspTy) (pa, (scrubSim sim, (sigB, x))) .nil))))) :=
-    ((EnvValAt.zero _).succ _).succ _
-  have hSim₂0 : EnvValAt sim 2
-      (.cons xV (.cons sigBV (.cons sim (.cons paV
-        (Env.cons (t := gspTy) (pa, (sim, (sigB, x))) .nil))))) :=
-    ((EnvValAt.zero _).succ _).succ _
+  have hSim₁0 : EnvValAt (scrubSim sim) 2 (.cons xV (.cons sigBV (.cons (scrubSim sim) (.cons paV (Env.cons
+      (t := gspTy) (pa, (scrubSim sim, (sigB, x))) .nil))))) := ((EnvValAt.zero _).succ _).succ _
+  have hSim₂0 : EnvValAt sim 2 (.cons xV (.cons sigBV (.cons sim (.cons paV (Env.cons (t := gspTy) (pa, (sim, (sigB,
+      x))) .nil))))) := ((EnvValAt.zero _).succ _).succ _
   unfold a1gGenSpk2C
-  refine map_letV_congr_raw f
-    (by dsimp only [fsBase, Expr.eval]; rw [hSim₁0.eval_v _ rfl, hSim₂0.eval_v _ rfl, scrubSim_fst])
-    fun stV => ?_
-  have hEnv := hEnv0.cons_true stV
-  have hSim₁ := hSim₁0.succ stV
-  have hSim₂ := hSim₂0.succ stV
+  refine map_letV_congr_raw f (by dsimp only [fsBase, Expr.eval]; rw [hSim₁0.eval_v _ rfl, hSim₂0.eval_v _ rfl, scrubSim_fst]) fun stV => ?_
+  have hEnv := hEnv0.cons_true stV; have hSim₁ := hSim₁0.succ stV; have hSim₂ := hSim₂0.succ stV
   refine map_iteC_congr_raw f (hEnv.expr_eval _ rfl)
-    (fun _ => by
-      rw [comp_ret_eval, comp_ret_eval, map_pure]
-      have hSigB := hEnv.expr_eval (v (.vz : Var [.nat, fgSimTy, a1gParams2Ty, gspTy] .nat)) rfl
-      dsimp only [Expr.eval, aNone, f]
-      rw [hSim₁.eval_v _ rfl, hSim₂.eval_v _ rfl, hSigB])
-    fun _ => ?_
+    (fun _ => by rw [comp_ret_eval, comp_ret_eval, map_pure]; have hS := hEnv.expr_eval (v (.vz : Var [.nat, fgSimTy, a1gParams2Ty, gspTy] .nat)) rfl; dsimp only [Expr.eval, aNone, f]; rw [hSim₁.eval_v _ rfl, hSim₂.eval_v _ rfl, hS]) fun _ => ?_
   refine map_caseOptV_congr_raw f (hEnv.expr_eval _ rfl)
-    (by
-      rw [comp_ret_eval, comp_ret_eval, map_pure]
-      have hSigB := hEnv.expr_eval (v (.vz : Var [.nat, fgSimTy, a1gParams2Ty, gspTy] .nat)) rfl
-      dsimp only [Expr.eval, aNone, f]
-      rw [hSim₁.eval_v _ rfl, hSim₂.eval_v _ rfl, hSigB])
-    fun uE => ?_
+    (by rw [comp_ret_eval, comp_ret_eval, map_pure]; have hS := hEnv.expr_eval (v (.vz : Var [.nat, fgSimTy, a1gParams2Ty, gspTy] .nat)) rfl; dsimp only [Expr.eval, aNone, f]; rw [hSim₁.eval_v _ rfl, hSim₂.eval_v _ rfl, hS]) fun uE => ?_
   have hEnv := hEnv.cons_true uE; have hSim₁ := hSim₁.succ uE; have hSim₂ := hSim₂.succ uE
   refine map_iteC_congr_raw f (hEnv.expr_eval _ rfl)
-    (fun _ => by
-      rw [comp_ret_eval, comp_ret_eval, map_pure]
-      have hSigB := hEnv.expr_eval (v (.vz : Var [.nat, fgSimTy, a1gParams2Ty, gspTy] .nat)) rfl
-      dsimp only [Expr.eval, aNone, f]
-      rw [hSim₁.eval_v _ rfl, hSim₂.eval_v _ rfl, hSigB])
-    fun _ => ?_
-  refine map_letV_congr_raw f (hEnv.expr_eval _ rfl) fun isT => ?_
-  have hEnv := hEnv.cons_true isT; have hSim₁ := hSim₁.succ isT; have hSim₂ := hSim₂.succ isT
-  rw [bindV_eval_eq, bindV_eval_eq]
-  refine map_bind_congr_raw f (hEnv.comp_eval _ rfl) fun skRaw => ?_
-  have hEnv := hEnv.cons_true skRaw; have hSim₁ := hSim₁.succ skRaw; have hSim₂ := hSim₂.succ skRaw
-  rw [bindV_eval_eq, bindV_eval_eq]
-  refine map_bind_congr_raw f (hEnv.comp_eval _ rfl) fun pkRaw => ?_
-  have hEnv := hEnv.cons_true pkRaw; have hSim₁ := hSim₁.succ pkRaw; have hSim₂ := hSim₂.succ pkRaw
-  refine map_letV_congr_raw f (hEnv.expr_eval _ rfl) fun spkSk => ?_
-  have hEnv := hEnv.cons_true spkSk; have hSim₁ := hSim₁.succ spkSk; have hSim₂ := hSim₂.succ spkSk
-  refine map_letV_congr_raw f (hEnv.expr_eval _ rfl) fun spkPk => ?_
-  have hEnv := hEnv.cons_true spkPk; have hSim₁ := hSim₁.succ spkPk; have hSim₂ := hSim₂.succ spkPk
-  rw [bindV_eval_eq, bindV_eval_eq]
-  refine map_bind_congr_raw f (hEnv.comp_eval _ rfl) fun sig1 => ?_
-  have hEnv := hEnv.cons_true sig1; have hSim₁ := hSim₁.succ sig1; have hSim₂ := hSim₂.succ sig1
-  rw [bindV_eval_eq, bindV_eval_eq]
-  refine map_bind_congr_raw f (hEnv.comp_eval _ rfl) fun seed => ?_
-  have hEnv := hEnv.cons_true seed; have hSim₁ := hSim₁.succ seed; have hSim₂ := hSim₂.succ seed
-  rw [bindV_eval_eq, bindV_eval_eq]
-  refine map_bind_congr_raw f (hEnv.comp_eval _ rfl) fun kp => ?_
-  have hEnv := hEnv.cons_true kp; have hSim₁ := hSim₁.succ kp; have hSim₂ := hSim₂.succ kp
-  rw [bindV_eval_eq, bindV_eval_eq]
-  refine map_bind_congr_raw f (hEnv.comp_eval _ rfl) fun sig2 => ?_
-  have hEnv := hEnv.cons_true sig2; have hSim₁ := hSim₁.succ sig2; have hSim₂ := hSim₂.succ sig2
+    (fun _ => by rw [comp_ret_eval, comp_ret_eval, map_pure]; have hS := hEnv.expr_eval (v (.vz : Var [.nat, fgSimTy, a1gParams2Ty, gspTy] .nat)) rfl; dsimp only [Expr.eval, aNone, f]; rw [hSim₁.eval_v _ rfl, hSim₂.eval_v _ rfl, hS]) fun _ => ?_
+  gsp_step f hEnv hSim₁ hSim₂
   rw [comp_ret_eval, comp_ret_eval, map_pure]
   exact congrArg pure (fScrubTriple_fsUpd_ret_eq (hEnv.expr_eval _ rfl)
     (by rw [hSim₁.eval_v _ rfl, hSim₂.eval_v _ rfl])
     (stUpd_spks_eval_congr (hEnv.expr_eval _ rfl) (hEnv.expr_eval _ rfl))
-    (by dsimp only [fsPows, Expr.eval]
-        rw [hSim₁.eval_v _ rfl, hSim₂.eval_v _ rfl]
-        exact congrArg (fun z => z.2.2.2) (scrubSim_snd_snd_snd sim))
+    (by dsimp only [fsPows, Expr.eval]; rw [hSim₁.eval_v _ rfl, hSim₂.eval_v _ rfl]; exact congrArg (fun z => z.2.2.2) (scrubSim_snd_snd_snd sim))
     (hEnv.expr_eval _ rfl))
 
 set_option linter.all false in
@@ -4681,74 +4475,28 @@ private theorem fgGenSpk2C_raw_scrub (K : ℕ)
           (Env.cons (t := gspTy) (pa, (sim, (sigB, x))) .nil))))) := by
   intro gspTy
   have hEnv0 : EnvMaskEq [true, true, false, true, false]
-      (.cons xV (.cons sigBV (.cons (scrubSim sim) (.cons paV
-        (Env.cons (t := gspTy) (pa, (scrubSim sim, (sigB, x))) .nil)))))
-      (.cons xV (.cons sigBV (.cons sim (.cons paV
-        (Env.cons (t := gspTy) (pa, (sim, (sigB, x))) .nil))))) :=
+      (.cons xV (.cons sigBV (.cons (scrubSim sim) (.cons paV (Env.cons (t := gspTy) (pa, (scrubSim sim, (sigB,
+          x))) .nil)))))
+      (.cons xV (.cons sigBV (.cons sim (.cons paV (Env.cons (t := gspTy) (pa, (sim, (sigB, x))) .nil))))) :=
     ((((EnvMaskEq.nil.cons_false _ _).cons_true _).cons_false _ _).cons_true _).cons_true _
-  have hSim₁0 : EnvValAt (scrubSim sim) 2
-      (.cons xV (.cons sigBV (.cons (scrubSim sim) (.cons paV
-        (Env.cons (t := gspTy) (pa, (scrubSim sim, (sigB, x))) .nil))))) :=
-    ((EnvValAt.zero _).succ _).succ _
-  have hSim₂0 : EnvValAt sim 2
-      (.cons xV (.cons sigBV (.cons sim (.cons paV
-        (Env.cons (t := gspTy) (pa, (sim, (sigB, x))) .nil))))) :=
-    ((EnvValAt.zero _).succ _).succ _
+  have hSim₁0 : EnvValAt (scrubSim sim) 2 (.cons xV (.cons sigBV (.cons (scrubSim sim) (.cons paV (Env.cons
+      (t := gspTy) (pa, (scrubSim sim, (sigB, x))) .nil))))) := ((EnvValAt.zero _).succ _).succ _
+  have hSim₂0 : EnvValAt sim 2 (.cons xV (.cons sigBV (.cons sim (.cons paV (Env.cons (t := gspTy) (pa, (sim, (sigB,
+      x))) .nil))))) := ((EnvValAt.zero _).succ _).succ _
   unfold fgGenSpk2C
-  refine map_letV_congr_raw fScrubPair
-    (by dsimp only [fsBase, Expr.eval]; rw [hSim₁0.eval_v _ rfl, hSim₂0.eval_v _ rfl, scrubSim_fst])
-    fun stV => ?_
+  refine map_letV_congr_raw fScrubPair (by dsimp only [fsBase, Expr.eval]; rw [hSim₁0.eval_v _ rfl, hSim₂0.eval_v _ rfl, scrubSim_fst]) fun stV => ?_
   have hEnv := hEnv0.cons_true stV; have hSim₁ := hSim₁0.succ stV; have hSim₂ := hSim₂0.succ stV
   refine map_iteC_congr_raw fScrubPair (hEnv.expr_eval _ rfl)
-    (fun _ => by
-      rw [comp_ret_eval, comp_ret_eval, map_pure]
-      dsimp only [Expr.eval, aNone, fScrubPair, Prod.map, id_eq]
-      rw [hSim₁.eval_v _ rfl, hSim₂.eval_v _ rfl])
-    fun _ => ?_
+    (fun _ => by rw [comp_ret_eval, comp_ret_eval, map_pure]; dsimp only [Expr.eval, aNone, fScrubPair, Prod.map, id_eq]; rw [hSim₁.eval_v _ rfl, hSim₂.eval_v _ rfl]) fun _ => ?_
   refine map_caseOptV_congr_raw fScrubPair (hEnv.expr_eval _ rfl)
-    (by
-      rw [comp_ret_eval, comp_ret_eval, map_pure]
-      dsimp only [Expr.eval, aNone, fScrubPair, Prod.map, id_eq]
-      rw [hSim₁.eval_v _ rfl, hSim₂.eval_v _ rfl])
-    fun uE => ?_
+    (by rw [comp_ret_eval, comp_ret_eval, map_pure]; dsimp only [Expr.eval, aNone, fScrubPair, Prod.map, id_eq]; rw [hSim₁.eval_v _ rfl, hSim₂.eval_v _ rfl]) fun uE => ?_
   have hEnv := hEnv.cons_true uE; have hSim₁ := hSim₁.succ uE; have hSim₂ := hSim₂.succ uE
-  refine map_letV_congr_raw fScrubPair (hEnv.expr_eval _ rfl) fun isT => ?_
-  have hEnv := hEnv.cons_true isT; have hSim₁ := hSim₁.succ isT; have hSim₂ := hSim₂.succ isT
-  rw [bindV_eval_eq, bindV_eval_eq]
-  refine map_bind_congr_raw fScrubPair (hEnv.comp_eval _ rfl) fun skRaw => ?_
-  have hEnv := hEnv.cons_true skRaw; have hSim₁ := hSim₁.succ skRaw; have hSim₂ := hSim₂.succ skRaw
-  rw [bindV_eval_eq, bindV_eval_eq]
-  refine map_bind_congr_raw fScrubPair (hEnv.comp_eval _ rfl) fun pkRaw => ?_
-  have hEnv := hEnv.cons_true pkRaw; have hSim₁ := hSim₁.succ pkRaw; have hSim₂ := hSim₂.succ pkRaw
-  refine map_letV_congr_raw fScrubPair (hEnv.expr_eval _ rfl) fun spkSk => ?_
-  have hEnv := hEnv.cons_true spkSk; have hSim₁ := hSim₁.succ spkSk; have hSim₂ := hSim₂.succ spkSk
-  refine map_letV_congr_raw fScrubPair (hEnv.expr_eval _ rfl) fun spkPk => ?_
-  have hEnv := hEnv.cons_true spkPk; have hSim₁ := hSim₁.succ spkPk; have hSim₂ := hSim₂.succ spkPk
-  rw [bindV_eval_eq, bindV_eval_eq]
-  refine map_bind_congr_raw fScrubPair (hEnv.comp_eval _ rfl) fun r1 => ?_
-  have hEnv := hEnv.cons_true r1; have hSim₁ := hSim₁.succ r1; have hSim₂ := hSim₂.succ r1
-  rw [bindV_eval_eq, bindV_eval_eq]
-  refine map_bind_congr_raw fScrubPair (hEnv.comp_eval _ rfl) fun sig1 => ?_
-  have hEnv := hEnv.cons_true sig1; have hSim₁ := hSim₁.succ sig1; have hSim₂ := hSim₂.succ sig1
-  rw [bindV_eval_eq, bindV_eval_eq]
-  refine map_bind_congr_raw fScrubPair (hEnv.comp_eval _ rfl) fun seed => ?_
-  have hEnv := hEnv.cons_true seed; have hSim₁ := hSim₁.succ seed; have hSim₂ := hSim₂.succ seed
-  rw [bindV_eval_eq, bindV_eval_eq]
-  refine map_bind_congr_raw fScrubPair (hEnv.comp_eval _ rfl) fun kp => ?_
-  have hEnv := hEnv.cons_true kp; have hSim₁ := hSim₁.succ kp; have hSim₂ := hSim₂.succ kp
-  rw [bindV_eval_eq, bindV_eval_eq]
-  refine map_bind_congr_raw fScrubPair (hEnv.comp_eval _ rfl) fun r2 => ?_
-  have hEnv := hEnv.cons_true r2; have hSim₁ := hSim₁.succ r2; have hSim₂ := hSim₂.succ r2
-  rw [bindV_eval_eq, bindV_eval_eq]
-  refine map_bind_congr_raw fScrubPair (hEnv.comp_eval _ rfl) fun sig2 => ?_
-  have hEnv := hEnv.cons_true sig2; have hSim₁ := hSim₁.succ sig2; have hSim₂ := hSim₂.succ sig2
+  gsp_step fScrubPair hEnv hSim₁ hSim₂
   rw [comp_ret_eval, comp_ret_eval, map_pure]
   exact congrArg pure (fScrubPair_fsUpd_ret_eq (hEnv.expr_eval _ rfl)
     (by rw [hSim₁.eval_v _ rfl, hSim₂.eval_v _ rfl])
     (stUpd_spks_eval_congr (hEnv.expr_eval _ rfl) (hEnv.expr_eval _ rfl))
-    (by dsimp only [fsPows, Expr.eval]
-        rw [hSim₁.eval_v _ rfl, hSim₂.eval_v _ rfl]
-        exact congrArg (fun z => z.2.2.2) (scrubSim_snd_snd_snd sim)))
+    (by dsimp only [fsPows, Expr.eval]; rw [hSim₁.eval_v _ rfl, hSim₂.eval_v _ rfl]; exact congrArg (fun z => z.2.2.2) (scrubSim_snd_snd_snd sim)))
 
 private theorem a1gGenSpk2LegC_raw_scrub (F : AuthKindFuels)
     (pa : a1gParams2Ty.denote) (sim : fgSimTy.denote) (sigB : (Ty.nat : Ty pqSig).denote)
@@ -5399,7 +5147,11 @@ private def fgSend2TailC (S : Setup) (F : AuthKindFuels) {Δ : List (Ty pqSig)}
   bindV (.queryPrimC .chainKdfNext (.snd (.fst (v rkOut)))) fun ck11 =>
   bindV (.queryPrimC (.spqrInitSend 32 _root_.SignalPqxdh.authMaxWireLen)
       (.pair (.snd (.snd (.fst (v dr)))) (v spqrCoins))) fun sp? =>
-  caseOptV (v sp?) (.ret (.pair aNone (.pair (v sim) (v saux)))) fun sp =>
+  caseOptV (v sp?)
+    (.ret (.pair aNone (.pair
+      (fsUpd (v sim) (fgL := .fst (.snd (v dr))) (rootL := .fst (.snd (v rkOut))))
+      (.pair (.fst (.snd (.snd (v dr))))
+        (.pair (.snd (.snd (.snd (v dr)))) (.snd (.snd (v rkOut)))))))) fun sp =>
   bindV (.queryPrimC (.deriveMsgKeys 32) (.pair (v mkSeed) (.fst (.snd (v sp))))) fun mk =>
   letV (firstMsgADE (peIkAPk (.snd (v uE))) (buIkB (v bu)) (v ephPk) (.snd (.snd (v sp))))
     fun ad =>
@@ -5435,6 +5187,57 @@ private abbrev sendMidCtx : List (Ty pqSig) :=
    preKeyBundleTy, .list (.prod (B 32) (B 32)), authStateTy,
    sendQTy, sessAuxLegTy, fgSimTy, a1gParams2Ty, sendInpTy]
 
+local macro "sss_pre" hR:ident : tactic => `(tactic|
+  repeat' first
+  | (with_reducible refine sss_letV ?_ fun x => ?_
+     focus (exact ($hR).mask.expr_eval _ rfl)
+     have $hR := ($hR).push x)
+  | (with_reducible refine sss_bindV_raw ?_ fun x _ => ?_
+     focus (first | exact ($hR).mask.liftChal_eval _ rfl | exact ($hR).mask.comp_eval _ rfl)
+     have $hR := ($hR).push x))
+
+local macro "sss_step_opk" hR:ident _opk:ident hFgL:ident hCanon:ident hSess:ident : tactic => `(tactic|
+  first
+  | (with_reducible refine sss_letV ?_ fun x => ?_
+     focus (first | exact ($hR).mask.expr_eval _ rfl
+                  | (split_ifs <;> exact ($hR).mask.expr_eval _ rfl))
+     have $hR := ($hR).push x)
+  | (with_reducible refine sss_bindV_raw ?_ fun x _ => ?_
+     focus (first | exact ($hR).mask.liftChal_eval _ rfl | exact ($hR).mask.comp_eval _ rfl
+                  | (split_ifs <;> exact ($hR).mask.comp_eval _ rfl))
+     have $hR := ($hR).push x)
+  | (with_reducible refine sss_iteC ?_ ?_ fun _ => ?_
+     focus (first | exact ($hR).mask.expr_eval _ rfl
+                  | (split_ifs <;> exact ($hR).mask.expr_eval _ rfl))
+     focus (intro _; exact ($hR).abort $hFgL $hCanon $hSess rfl rfl))
+  | (with_reducible refine sss_caseOptV ?_ ?_ fun x => ?_
+     focus (exact ($hR).mask.expr_eval _ rfl)
+     focus (exact ($hR).abort $hFgL $hCanon $hSess rfl rfl)
+     have $hR := ($hR).push x))
+
+local macro "sss_post" hR:ident hD:ident hRk₁:ident hRk₂:ident : tactic => `(tactic|
+  repeat' first
+  | (with_reducible refine sss_letV ?_ fun x => ?_
+     focus (exact ($hR).mask.expr_eval _ rfl)
+     have $hR := ($hR).push x; have $hD := ($hD).succ x; have $hRk₁ := ($hRk₁).succ x; have $hRk₂ := ($hRk₂).succ x)
+  | (with_reducible refine sss_bindV_raw ?_ fun x _ => ?_
+     focus (first | exact ($hR).mask.liftChal_eval _ rfl
+                  | exact ce_query_same _ (congrArg Prod.snd (rkOut_fst_eval_eq $hRk₁ $hRk₂ rfl))
+                  | exact ($hR).mask.comp_eval _ rfl)
+     have $hR := ($hR).push x; have $hD := ($hD).succ x; have $hRk₁ := ($hRk₁).succ x; have $hRk₂ := ($hRk₂).succ x))
+
+local macro "sss_post_abort" hR:ident hD:ident hRk₁:ident hRk₂:ident hdrFgL:ident hNewCanon:ident hNewSess:ident : tactic => `(tactic|
+  (rw [comp_ret_eval, comp_ret_eval, simulateQ_pure, simulateQ_pure]
+   refine scrubAndSupp_pure _ scrubSessOut SessSubInvs
+     (scrubSessOut_ret_eq rfl
+       ((($hR).sim₁.eval_v _ rfl).trans (congrArg scrubSim (($hR).sim₂.eval_v _ rfl)).symm)
+       (by dsimp only [fsBase, Expr.eval]; rw [($hR).sim₁.eval_v _ rfl, ($hR).sim₂.eval_v _ rfl]; simp only [scrubSim])
+       (($hR).mask.expr_eval _ rfl) (rkOut_rootL_eval_eq $hRk₁ $hRk₂ rfl)
+       (Prod.ext (($hR).mask.expr_eval _ rfl) (Prod.ext (($hR).mask.expr_eval _ rfl)
+           (rkOut_snd_snd_eval_eq $hRk₁ $hRk₂ rfl))))
+     (sessSubInvs_pair_fsUpd (drOut_fgL_inv $hD rfl $hdrFgL) (rkOut_canon_inv $hRk₂ rfl $hNewCanon)
+         (rkOut_sess_inv $hRk₂ rfl $hNewSess))))
+
 set_option linter.all false in
 private theorem fgSend2TailC_scrub_and_pres {P : Primitives}
     (hP : CryptoWellFormedPrimitivesδ P) (S : Setup) (F : AuthKindFuels)
@@ -5469,102 +5272,50 @@ private theorem fgSend2TailC_scrub_and_pres {P : Primitives}
       (simulateQ (primElimL gapDhOracleSpec P) (tailC.eval ρ₁))
       (simulateQ (primElimL gapDhOracleSpec P) (tailC.eval ρ₂)) := by
   intro tailC; unfold tailC fgSend2TailC
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun ekPkRaw _ => ?_
-  have hR := hR.push ekPkRaw
-  refine sss_letV (hR.mask.expr_eval _ rfl) fun ekSk => ?_
-  have hR := hR.push ekSk
-  refine sss_letV (hR.mask.expr_eval _ rfl) fun ekPk => ?_
-  have hR := hR.push ekPk
-  refine sss_bindV_raw (hR.mask.liftChal_eval _ rfl) fun spkSk _ => ?_
-  have hR := hR.push spkSk
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun p1 _ => ?_
-  have hR := hR.push p1
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun p2 _ => ?_
-  have hR := hR.push p2
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun p3 _ => ?_
-  have hR := hR.push p3
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun p4 _ => ?_
-  have hR := hR.push p4
-  refine sss_letV (hR.mask.expr_eval _ rfl) fun pk => ?_
-  have hR := hR.push pk
+  sss_pre hR
   refine sss_bindV_raw
     (patchWithShadowC_vz_eval_mask hR.mask F.K_ro _ _ _
       (by dsimp only [fsL, Expr.eval]; rw [hR.sim₁.eval_v _ rfl, hR.sim₂.eval_v _ rfl, scrubSim_snd_fst])
-      (hR.mask.expr_eval _ rfl) (hR.mask.expr_eval _ rfl))
-    fun dr hdr => ?_
+      (hR.mask.expr_eval _ rfl) (hR.mask.expr_eval _ rfl)) fun dr hdr => ?_
   obtain ⟨hdrRk32, hdrFgL⟩ := patchWithShadowC_supp_rk32 F.K_ro _ _ _ _ _
     (by dsimp only [fsL, Expr.eval]; rw [hR.sim₂.eval_v _ rfl]; exact hFgL) hdr
-  have hR := hR.push dr
-  have hDr₂ := hR.top₂
+  have hR := hR.push dr; have hDr₂ := hR.top₂
   refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun ephPk _ => ?_
   have hR := hR.push ephPk; have hDr₂ := hDr₂.succ ephPk
   refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun dhR hdhR => ?_
   rw [queryPrimC_gdh_elim, support_pure, Set.mem_singleton_iff] at hdhR
   have hdhR32 : dhR.length = 32 := by rw [hdhR]; exact hP.x25519_len _ _
-  have hR := hR.push dhR; have hDr₂ := hDr₂.succ dhR
-  have hDhR₂ := hR.top₂
+  have hR := hR.push dhR; have hDr₂ := hDr₂.succ dhR; have hDhR₂ := hR.top₂
   refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun posR hposR => ?_
   rw [mkSecretPosC_primElimL_eval, support_pure, Set.mem_singleton_iff] at hposR
   have hposR32 : posIs32 posR = true := by
     rw [hposR]; dsimp only [posIs32]; rw [hDhR₂.eval_v _ rfl]; exact decide_eq_true hdhR32
-  have hR := hR.push posR; have hDr₂ := hDr₂.succ posR
-  have hPosR₂ := hR.top₂
-  refine sss_rootPatch F.K_ro
-    (hR.mask.expr_eval _ rfl) (hR.mask.expr_eval _ rfl)
+  have hR := hR.push posR; have hDr₂ := hDr₂.succ posR; have hPosR₂ := hR.top₂
+  refine sss_rootPatch F.K_ro (hR.mask.expr_eval _ rfl) (hR.mask.expr_eval _ rfl)
     (by dsimp only [fsRootL, Expr.eval]; rw [hR.sim₁.eval_v _ rfl, hR.sim₂.eval_v _ rfl, scrubSim_snd_snd_fst])
     (hR.mask.expr_eval _ rfl) (hR.mask.expr_eval _ rfl)
-    (by dsimp only [Expr.eval]; rw [hDr₂.eval_v _ rfl]; exact hdrRk32)
-    (by rw [hPosR₂.eval_v _ rfl]; exact hposR32)
+    (by dsimp only [Expr.eval]; rw [hDr₂.eval_v _ rfl]; exact hdrRk32) (by rw [hPosR₂.eval_v _ rfl]; exact hposR32)
     (by dsimp only [fsRootL, Expr.eval]; rw [hR.sim₂.eval_v _ rfl]; exact hCanon)
-    (by dsimp only [saRootSess, Expr.eval]; rw [hR.saux₂.eval_v _ rfl]; exact hSess)
-    fun rkOut hNewCanon hNewSess => ?_
+    (by dsimp only [saRootSess, Expr.eval]; rw [hR.saux₂.eval_v _ rfl]; exact hSess) fun rkOut hNewCanon hNewSess => ?_
   have hR := hR.push_diff (σ := rkOutTy) (rkOut.1, (rkOut.2.1.map scrubRootEntry, rkOut.2.2)) rkOut
-  have hDr₂ := hDr₂.succ rkOut
-  have hRk₁ := hR.top₁
-  have hRk₂ := hR.top₂
-  refine sss_bindV_raw
-    (ce_query_same _ (congrArg Prod.snd (rkOut_fst_eval_eq hRk₁ hRk₂ rfl)))
-    fun mkSeed _ => ?_
-  have hR := hR.push mkSeed; have hDr₂ := hDr₂.succ mkSeed; have hRk₁ := hRk₁.succ mkSeed; have hRk₂ := hRk₂.succ mkSeed
-  refine sss_bindV_raw
-    (ce_query_same _ (congrArg Prod.snd (rkOut_fst_eval_eq hRk₁ hRk₂ rfl)))
-    fun ck11 _ => ?_
-  have hR := hR.push ck11; have hDr₂ := hDr₂.succ ck11; have hRk₁ := hRk₁.succ ck11; have hRk₂ := hRk₂.succ ck11
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun sp? _ => ?_
-  have hR := hR.push sp?; have hDr₂ := hDr₂.succ sp?; have hRk₁ := hRk₁.succ sp?; have hRk₂ := hRk₂.succ sp?
-  refine sss_caseOptV (hR.mask.expr_eval _ rfl)
-    (hR.abort hFgL hCanon hSess rfl rfl) fun sp => ?_
+  have hDr₂ := hDr₂.succ rkOut; have hRk₁ := hR.top₁; have hRk₂ := hR.top₂
+  sss_post hR hDr₂ hRk₁ hRk₂
+  refine sss_caseOptV (hR.mask.expr_eval _ rfl) (by sss_post_abort hR hDr₂ hRk₁ hRk₂ hdrFgL hNewCanon hNewSess) fun sp => ?_
   have hR := hR.push sp; have hDr₂ := hDr₂.succ sp; have hRk₁ := hRk₁.succ sp; have hRk₂ := hRk₂.succ sp
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun mk _ => ?_
-  have hR := hR.push mk; have hDr₂ := hDr₂.succ mk; have hRk₁ := hRk₁.succ mk; have hRk₂ := hRk₂.succ mk
-  refine sss_letV (hR.mask.expr_eval _ rfl) fun ad => ?_
-  have hR := hR.push ad; have hDr₂ := hDr₂.succ ad; have hRk₁ := hRk₁.succ ad; have hRk₂ := hRk₂.succ ad
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun ct _ => ?_
-  have hR := hR.push ct; have hDr₂ := hDr₂.succ ct; have hRk₁ := hRk₁.succ ct; have hRk₂ := hRk₂.succ ct
-  refine sss_letV (hR.mask.expr_eval _ rfl) fun wm => ?_
-  have hR := hR.push wm; have hDr₂ := hDr₂.succ wm; have hRk₁ := hRk₁.succ wm; have hRk₂ := hRk₂.succ wm
-  refine sss_letV (hR.mask.expr_eval _ rfl) fun hon => ?_
-  have hR := hR.push hon; have hDr₂ := hDr₂.succ hon; have hRk₁ := hRk₁.succ hon; have hRk₂ := hRk₂.succ hon
-  refine sss_letV (hR.mask.expr_eval _ rfl) fun se => ?_
-  have hR := hR.push se; have hDr₂ := hDr₂.succ se; have hRk₁ := hRk₁.succ se; have hRk₂ := hRk₂.succ se
+  sss_post hR hDr₂ hRk₁ hRk₂
   rw [comp_ret_eval, comp_ret_eval, simulateQ_pure, simulateQ_pure]
   refine scrubAndSupp_pure _ scrubSessOut SessSubInvs
     (scrubSessOut_ret_eq
       (eCaseOpt_eval_congr (hR.mask.expr_eval _ rfl)
         (aSendUnfresh_eval_congr (hR.mask.expr_eval _ rfl)
-          (congrArg Prod.fst (rkOut_fst_eval_eq hRk₁ hRk₂ rfl))
-          (hR.mask.expr_eval _ rfl) (hR.mask.expr_eval _ rfl))
+          (congrArg Prod.fst (rkOut_fst_eval_eq hRk₁ hRk₂ rfl)) (hR.mask.expr_eval _ rfl) (hR.mask.expr_eval _ rfl))
         (fun u => (hR.push u).mask.expr_eval _ rfl))
       ((hR.sim₁.eval_v _ rfl).trans (congrArg scrubSim (hR.sim₂.eval_v _ rfl)).symm)
       (stUpd_send_eval_congr (hR.mask.expr_eval _ rfl) (hR.mask.expr_eval _ rfl) (hR.mask.expr_eval _ rfl))
-      (hR.mask.expr_eval _ rfl)
-      (rkOut_rootL_eval_eq hRk₁ hRk₂ rfl)
-      (Prod.ext (hR.mask.expr_eval _ rfl)
-        (Prod.ext (hR.mask.expr_eval _ rfl) (rkOut_snd_snd_eval_eq hRk₁ hRk₂ rfl))))
-    (sessSubInvs_pair_fsUpd
-      (drOut_fgL_inv hDr₂ rfl hdrFgL)
-      (rkOut_canon_inv hRk₂ rfl hNewCanon)
-      (rkOut_sess_inv hRk₂ rfl hNewSess))
+      (hR.mask.expr_eval _ rfl) (rkOut_rootL_eval_eq hRk₁ hRk₂ rfl)
+      (Prod.ext (hR.mask.expr_eval _ rfl) (Prod.ext (hR.mask.expr_eval _ rfl) (rkOut_snd_snd_eval_eq hRk₁ hRk₂ rfl))))
+    (sessSubInvs_pair_fsUpd (drOut_fgL_inv hDr₂ rfl hdrFgL) (rkOut_canon_inv hRk₂ rfl hNewCanon)
+        (rkOut_sess_inv hRk₂ rfl hNewSess))
 
 set_option linter.all false in
 private theorem fgSend2ShadowC_scrub_and_pres {P : Primitives}
@@ -5575,18 +5326,14 @@ private theorem fgSend2ShadowC_scrub_and_pres {P : Primitives}
     (hCanon : ∀ e ∈ sim.2.2.1, ∀ z c, e.2.1 = Sum.inl (z, c) → c = true → z.length = 32)
     (hSess : ∀ se ∈ saux.2.2.1, se.2.1.length = 32 ∧ posIs32 se.2.2.1 = true) :
     ScrubAndSupp scrubSessOut SessSubInvs
-      (simulateQ (primElimL gapDhOracleSpec P)
-        ((fgSend2ShadowC S F opk).eval
-          (Env.cons (t := sendInpTy)
-            (pa, (scrubSim sim, (saux, x))) .nil)))
-      (simulateQ (primElimL gapDhOracleSpec P)
-        ((fgSend2ShadowC S F opk).eval
-          (Env.cons (t := sendInpTy)
-            (pa, (sim, (saux, x))) .nil))) := by
-  have hInp₁ : EnvValAt (τ := sendInpTy) (pa, (scrubSim sim, (saux, x))) 0
-      (Env.cons (t := sendInpTy) (pa, (scrubSim sim, (saux, x))) .nil) := .zero .nil
-  have hInp₂ : EnvValAt (τ := sendInpTy) (pa, (sim, (saux, x))) 0
-      (Env.cons (t := sendInpTy) (pa, (sim, (saux, x))) .nil) := .zero .nil
+      (simulateQ (primElimL gapDhOracleSpec P) ((fgSend2ShadowC S F opk).eval (Env.cons (t := sendInpTy) (pa,
+          (scrubSim sim, (saux, x))) .nil)))
+      (simulateQ (primElimL gapDhOracleSpec P) ((fgSend2ShadowC S F opk).eval (Env.cons (t := sendInpTy) (pa, (sim,
+          (saux, x))) .nil))) := by
+  have hInp₁ : EnvValAt (τ := sendInpTy) (pa, (scrubSim sim, (saux, x))) 0 (Env.cons (t := sendInpTy) (pa,
+      (scrubSim sim, (saux, x))) .nil) := .zero .nil
+  have hInp₂ : EnvValAt (τ := sendInpTy) (pa, (sim, (saux, x))) 0 (Env.cons (t := sendInpTy) (pa, (sim, (saux,
+      x))) .nil) := .zero .nil
   unfold fgSend2ShadowC
   rw [letV_eval_eq _ pa (by dsimp only [Expr.eval]; rw [hInp₁.eval_v _ rfl]),
       letV_eval_eq _ pa (by dsimp only [Expr.eval]; rw [hInp₂.eval_v _ rfl]),
@@ -5599,71 +5346,16 @@ private theorem fgSend2ShadowC_scrub_and_pres {P : Primitives}
   have hR : SessEnvRel sim saux [true, true, false, true, false] 2 1
       (.cons x (.cons saux (.cons (scrubSim sim) (.cons pa (Env.cons (t := sendInpTy) (pa, (scrubSim sim, (saux, x))) .nil)))))
       (.cons x (.cons saux (.cons sim (.cons pa (Env.cons (t := sendInpTy) (pa, (sim, (saux, x))) .nil))))) :=
-    { mask := ((((EnvMaskEq.nil.cons_false (σ := sendInpTy) (pa, (scrubSim sim, (saux, x))) (pa, (sim, (saux, x)))).cons_true (σ := a1gParams2Ty) pa).cons_false (σ := fgSimTy) (scrubSim sim) sim).cons_true (σ := sessAuxLegTy) saux).cons_true (σ := sendQTy) x
-      sim₁ := ((EnvValAt.zero (.cons pa (Env.cons (t := sendInpTy) (pa, (scrubSim sim, (saux, x))) .nil))).succ saux).succ x
-      sim₂ := ((EnvValAt.zero (.cons pa (Env.cons (t := sendInpTy) (pa, (sim, (saux, x))) .nil))).succ saux).succ x
-      saux₁ := (EnvValAt.zero (.cons (scrubSim sim) (.cons pa (Env.cons (t := sendInpTy) (pa, (scrubSim sim, (saux, x))) .nil)))).succ x
-      saux₂ := (EnvValAt.zero (.cons sim (.cons pa (Env.cons (t := sendInpTy) (pa, (sim, (saux, x))) .nil)))).succ x }
-  refine sss_iteC (by cases opk <;> exact hR.mask.expr_eval _ rfl)
-    (fun _ => hR.abort hFgL hCanon hSess rfl rfl) fun _ => ?_
-  refine sss_letV
-    (by dsimp only [fsBase, Expr.eval]; rw [hR.sim₁.eval_v _ rfl, hR.sim₂.eval_v _ rfl, scrubSim_fst])
-    fun stV => ?_
+    { mask := ((((EnvMaskEq.nil.cons_false (σ := sendInpTy) _ _).cons_true (σ := a1gParams2Ty) pa).cons_false (σ := fgSimTy) _ _).cons_true (σ := sessAuxLegTy) saux).cons_true (σ := sendQTy) x
+      sim₁ := ((EnvValAt.zero _).succ saux).succ x, sim₂ := ((EnvValAt.zero _).succ saux).succ x
+      saux₁ := (EnvValAt.zero _).succ x, saux₂ := (EnvValAt.zero _).succ x }
+  refine sss_iteC (by cases opk <;> exact hR.mask.expr_eval _ rfl) (fun _ => hR.abort hFgL hCanon hSess rfl rfl) fun _ => ?_
+  refine sss_letV (by dsimp only [fsBase, Expr.eval]; rw [hR.sim₁.eval_v _ rfl, hR.sim₂.eval_v _ rfl, scrubSim_fst]) fun stV => ?_
   have hR := hR.push stV
-  refine sss_letV
-    (by dsimp only [fsPows, Expr.eval]
-        rw [hR.sim₁.eval_v _ rfl, hR.sim₂.eval_v _ rfl]
-        exact congrArg (fun z => z.2.2.2) (scrubSim_snd_snd_snd sim))
-    fun powsV => ?_
+  refine sss_letV (by dsimp only [fsPows, Expr.eval]; rw [hR.sim₁.eval_v _ rfl, hR.sim₂.eval_v _ rfl]; exact congrArg (fun z => z.2.2.2) (scrubSim_snd_snd_snd sim)) fun powsV => ?_
   have hR := hR.push powsV
-  refine sss_letV (hR.mask.expr_eval _ rfl) fun buV => ?_
-  have hR := hR.push buV
-  refine sss_letV (hR.mask.expr_eval _ rfl) fun m0V => ?_
-  have hR := hR.push m0V
-  refine sss_letV (hR.mask.expr_eval _ rfl) fun m1V => ?_
-  have hR := hR.push m1V
-  refine sss_letV (by cases opk <;> exact hR.mask.expr_eval _ rfl) fun sidV => ?_
-  have hR := hR.push sidV
-  refine sss_iteC (by cases opk <;> exact hR.mask.expr_eval _ rfl)
-    (fun _ => hR.abort hFgL hCanon hSess rfl rfl) fun _ => ?_
-  refine sss_iteC (by cases opk <;> exact hR.mask.expr_eval _ rfl)
-    (fun _ => hR.abort hFgL hCanon hSess rfl rfl) fun _ => ?_
-  refine sss_caseOptV (hR.mask.expr_eval _ rfl)
-    (hR.abort hFgL hCanon hSess rfl rfl) fun uE => ?_
-  have hR := hR.push uE
-  refine sss_bindV_raw (hR.mask.liftChal_eval _ rfl) fun pp _ => ?_
-  have hR := hR.push pp
-  refine sss_letV (hR.mask.expr_eval _ rfl) fun fresh => ?_
-  have hR := hR.push fresh
-  refine sss_iteC (by cases opk <;> exact hR.mask.expr_eval _ rfl)
-    (fun _ => hR.abort hFgL hCanon hSess rfl rfl) fun _ => ?_
-  refine sss_bindV_raw (hR.mask.liftChal_eval _ rfl) fun ok _ => ?_
-  have hR := hR.push ok
-  refine sss_iteC (by cases opk <;> exact hR.mask.expr_eval _ rfl)
-    (fun _ => hR.abort hFgL hCanon hSess rfl rfl) fun _ => ?_
-  refine sss_letV (by cases opk <;> exact hR.mask.expr_eval _ rfl) fun isT => ?_
-  have hR := hR.push isT
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun ekRaw _ => ?_
-  have hR := hR.push ekRaw
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun coins _ => ?_
-  have hR := hR.push coins
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun ephSk _ => ?_
-  have hR := hR.push ephSk
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun spqrCoins _ => ?_
-  have hR := hR.push spqrCoins
-  refine sss_bindV_raw (hR.mask.liftChal_eval _ rfl) fun spk _ => ?_
-  have hR := hR.push spk
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun v1 _ => ?_
-  have hR := hR.push v1
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun v2 _ => ?_
-  have hR := hR.push v2
-  refine sss_iteC (by cases opk <;> exact hR.mask.expr_eval _ rfl)
-    (fun _ => hR.abort hFgL hCanon hSess rfl rfl) fun _ => ?_
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun enc _ => ?_
-  have hR := hR.push enc
-  refine sss_caseOptV (hR.mask.expr_eval _ rfl)
-    (hR.abort hFgL hCanon hSess rfl rfl) fun sc => ?_
-  exact fgSend2TailC_scrub_and_pres hP S F sim saux _ _ (hR.push sc) hFgL hCanon hSess
+  iterate 23 sss_step_opk hR opk hFgL hCanon hSess
+  exact fgSend2TailC_scrub_and_pres hP S F sim saux _ _ hR hFgL hCanon hSess
 
 private abbrev recvInpTy : Ty pqSig := .prod fgSimTy (.prod sessAuxLegTy recvQTy)
 
@@ -5702,12 +5394,20 @@ private def fgRecvTailC (S : Setup) (F : AuthKindFuels) (opk : Bool) {Δ : List 
   bindV (.queryPrimC (.spqrInitRecv 32 _root_.SignalPqxdh.authMaxWireLen)
       (.pair (.snd (.snd (.fst (v dkL)))) (pmPqMsg (v msg))))
     fun sp? =>
-  caseOptV (v sp?) (.ret (.pair aNone (.pair (v sim) (v saux)))) fun sp =>
+  caseOptV (v sp?)
+    (.ret (.pair aNone (.pair
+      (fsUpd (v sim) (fgL := .fst (.snd (v dkL))) (rootL := .fst (.snd (v rkOut))))
+      (.pair (.fst (.snd (.snd (v dkL))))
+        (.pair (.snd (.snd (.snd (v dkL)))) (.snd (.snd (v rkOut)))))))) fun sp =>
   bindV (.queryPrimC (.deriveMsgKeys 32) (.pair (v mkSeed) (.snd (v sp)))) fun mk =>
   bindV (.queryPrimC (.aeadDec 8318 _root_.SignalPqxdh.authMaxWireLen _root_.SignalPqxdh.authMaxWireLen)
       (.pair (v mk) (.pair (firstMsgADE (hdIkAPk (v hdr)) (peIkAPk (v kE'))
         (pmEphAPk (v msg)) (pmPqMsg (v msg))) (pmAeadCt (v msg))))) fun pt? =>
-  caseOptV (v pt?) (.ret (.pair aNone (.pair (v sim) (v saux)))) fun pt =>
+  caseOptV (v pt?)
+    (.ret (.pair aNone (.pair
+      (fsUpd (v sim) (fgL := .fst (.snd (v dkL))) (rootL := .fst (.snd (v rkOut))))
+      (.pair (.fst (.snd (.snd (v dkL))))
+        (.pair (.snd (.snd (.snd (v dkL)))) (.snd (.snd (v rkOut)))))))) fun pt =>
   bindV (Comp.liftChal (C := gapDhDdhOracle) (findHonestC S F.K_on st (hdIkAPk (v hdr)))) fun snd? =>
   letV (if opk then
       stUpd (v st)
@@ -5763,68 +5463,32 @@ private theorem fgRecvTailC_scrub_and_pres {P : Primitives}
       (simulateQ (primElimL gapDhOracleSpec P) (tailC.eval ρ₁))
       (simulateQ (primElimL gapDhOracleSpec P) (tailC.eval ρ₂)) := by
   intro tailC; unfold tailC fgRecvTailC
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun p4 _ => ?_
-  have hR := hR.push p4
-  refine sss_letV (hR.mask.expr_eval _ rfl) fun ikSkV => ?_
-  have hR := hR.push ikSkV
-  refine sss_letV (hR.mask.expr_eval _ rfl) fun spkSkV => ?_
-  have hR := hR.push spkSkV
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun p1 _ => ?_
-  have hR := hR.push p1
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun p2 _ => ?_
-  have hR := hR.push p2
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun p3 _ => ?_
-  have hR := hR.push p3
-  refine sss_letV (hR.mask.expr_eval _ rfl) fun pk => ?_
-  have hR := hR.push pk
+  sss_pre hR
   refine sss_bindV_raw
     (patchWithShadowC_vz_eval_mask hR.mask F.K_ro _ _ _
       (by dsimp only [fsL, Expr.eval]; rw [hR.sim₁.eval_v _ rfl, hR.sim₂.eval_v _ rfl, scrubSim_snd_fst])
-      (hR.mask.expr_eval _ rfl) (hR.mask.expr_eval _ rfl))
-    fun dkL hdkL => ?_
+      (hR.mask.expr_eval _ rfl) (hR.mask.expr_eval _ rfl)) fun dkL hdkL => ?_
   obtain ⟨hdrRk32, hdrFgL⟩ := patchWithShadowC_supp_rk32 F.K_ro _ _ _ _ _
     (by dsimp only [fsL, Expr.eval]; rw [hR.sim₂.eval_v _ rfl]; exact hFgL) hdkL
-  have hR := hR.push dkL
-  have hDk₂ := hR.top₂
+  have hR := hR.push dkL; have hDk₂ := hR.top₂
   refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun posR hposR => ?_
   have hposR32 := twoSideC_supp_posIs32 hP _ _ hposR
-  have hR := hR.push posR; have hDk₂ := hDk₂.succ posR
-  have hPosR₂ := hR.top₂
-  refine sss_rootPatch F.K_ro
-    (hR.mask.expr_eval _ rfl) (hR.mask.expr_eval _ rfl)
+  have hR := hR.push posR; have hDk₂ := hDk₂.succ posR; have hPosR₂ := hR.top₂
+  refine sss_rootPatch F.K_ro (hR.mask.expr_eval _ rfl) (hR.mask.expr_eval _ rfl)
     (by dsimp only [fsRootL, Expr.eval]; rw [hR.sim₁.eval_v _ rfl, hR.sim₂.eval_v _ rfl, scrubSim_snd_snd_fst])
     (hR.mask.expr_eval _ rfl) (hR.mask.expr_eval _ rfl)
-    (by dsimp only [Expr.eval]; rw [hDk₂.eval_v _ rfl]; exact hdrRk32)
-    (by rw [hPosR₂.eval_v _ rfl]; exact hposR32)
+    (by dsimp only [Expr.eval]; rw [hDk₂.eval_v _ rfl]; exact hdrRk32) (by rw [hPosR₂.eval_v _ rfl]; exact hposR32)
     (by dsimp only [fsRootL, Expr.eval]; rw [hR.sim₂.eval_v _ rfl]; exact hCanon)
-    (by dsimp only [saRootSess, Expr.eval]; rw [hR.saux₂.eval_v _ rfl]; exact hSess)
-    fun rkOut hNewCanon hNewSess => ?_
+    (by dsimp only [saRootSess, Expr.eval]; rw [hR.saux₂.eval_v _ rfl]; exact hSess) fun rkOut hNewCanon hNewSess => ?_
   have hR := hR.push_diff (σ := rkOutTy) (rkOut.1, (rkOut.2.1.map scrubRootEntry, rkOut.2.2)) rkOut
-  have hDk₂ := hDk₂.succ rkOut
-  have hRk₁ := hR.top₁
-  have hRk₂ := hR.top₂
-  refine sss_bindV_raw
-    (ce_query_same _ (congrArg Prod.snd (rkOut_fst_eval_eq hRk₁ hRk₂ rfl)))
-    fun mkSeed _ => ?_
-  have hR := hR.push mkSeed; have hDk₂ := hDk₂.succ mkSeed; have hRk₁ := hRk₁.succ mkSeed; have hRk₂ := hRk₂.succ mkSeed
-  refine sss_bindV_raw
-    (ce_query_same _ (congrArg Prod.snd (rkOut_fst_eval_eq hRk₁ hRk₂ rfl)))
-    fun ck11 _ => ?_
-  have hR := hR.push ck11; have hDk₂ := hDk₂.succ ck11; have hRk₁ := hRk₁.succ ck11; have hRk₂ := hRk₂.succ ck11
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun sp? _ => ?_
-  have hR := hR.push sp?; have hDk₂ := hDk₂.succ sp?; have hRk₁ := hRk₁.succ sp?; have hRk₂ := hRk₂.succ sp?
-  refine sss_caseOptV (hR.mask.expr_eval _ rfl)
-    (hR.abort hFgL hCanon hSess rfl rfl) fun sp => ?_
+  have hDk₂ := hDk₂.succ rkOut; have hRk₁ := hR.top₁; have hRk₂ := hR.top₂
+  sss_post hR hDk₂ hRk₁ hRk₂
+  refine sss_caseOptV (hR.mask.expr_eval _ rfl) (by sss_post_abort hR hDk₂ hRk₁ hRk₂ hdrFgL hNewCanon hNewSess) fun sp => ?_
   have hR := hR.push sp; have hDk₂ := hDk₂.succ sp; have hRk₁ := hRk₁.succ sp; have hRk₂ := hRk₂.succ sp
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun mk _ => ?_
-  have hR := hR.push mk; have hDk₂ := hDk₂.succ mk; have hRk₁ := hRk₁.succ mk; have hRk₂ := hRk₂.succ mk
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun pt? _ => ?_
-  have hR := hR.push pt?; have hDk₂ := hDk₂.succ pt?; have hRk₁ := hRk₁.succ pt?; have hRk₂ := hRk₂.succ pt?
-  refine sss_caseOptV (hR.mask.expr_eval _ rfl)
-    (hR.abort hFgL hCanon hSess rfl rfl) fun pt => ?_
+  sss_post hR hDk₂ hRk₁ hRk₂
+  refine sss_caseOptV (hR.mask.expr_eval _ rfl) (by sss_post_abort hR hDk₂ hRk₁ hRk₂ hdrFgL hNewCanon hNewSess) fun pt => ?_
   have hR := hR.push pt; have hDk₂ := hDk₂.succ pt; have hRk₁ := hRk₁.succ pt; have hRk₂ := hRk₂.succ pt
-  refine sss_bindV_raw (hR.mask.liftChal_eval _ rfl) fun snd? _ => ?_
-  have hR := hR.push snd?; have hDk₂ := hDk₂.succ snd?; have hRk₁ := hRk₁.succ snd?; have hRk₂ := hRk₂.succ snd?
+  sss_post hR hDk₂ hRk₁ hRk₂
   refine sss_letV (by cases opk <;> exact hR.mask.expr_eval _ rfl) fun st1 => ?_
   have hR := hR.push st1; have hDk₂ := hDk₂.succ st1; have hRk₁ := hRk₁.succ st1; have hRk₂ := hRk₂.succ st1
   rw [comp_ret_eval, comp_ret_eval, simulateQ_pure, simulateQ_pure]
@@ -5832,19 +5496,13 @@ private theorem fgRecvTailC_scrub_and_pres {P : Primitives}
     (scrubSessOut_ret_eq
       (eCaseOpt_eval_congr (hR.mask.expr_eval _ rfl)
         (aRecvUnfresh_eval_congr (hR.mask.expr_eval _ rfl)
-          (congrArg Prod.fst (rkOut_fst_eval_eq hRk₁ hRk₂ rfl))
-          (hR.mask.expr_eval _ rfl) (hR.mask.expr_eval _ rfl))
+          (congrArg Prod.fst (rkOut_fst_eval_eq hRk₁ hRk₂ rfl)) (hR.mask.expr_eval _ rfl) (hR.mask.expr_eval _ rfl))
         (fun u => (hR.push u).mask.expr_eval _ rfl))
       ((hR.sim₁.eval_v _ rfl).trans (congrArg scrubSim (hR.sim₂.eval_v _ rfl)).symm)
-      (hR.mask.expr_eval _ rfl)
-      (hR.mask.expr_eval _ rfl)
-      (rkOut_rootL_eval_eq hRk₁ hRk₂ rfl)
-      (Prod.ext (hR.mask.expr_eval _ rfl)
-        (Prod.ext (hR.mask.expr_eval _ rfl) (rkOut_snd_snd_eval_eq hRk₁ hRk₂ rfl))))
-    (sessSubInvs_pair_fsUpd
-      (drOut_fgL_inv hDk₂ rfl hdrFgL)
-      (rkOut_canon_inv hRk₂ rfl hNewCanon)
-      (rkOut_sess_inv hRk₂ rfl hNewSess))
+      (hR.mask.expr_eval _ rfl) (hR.mask.expr_eval _ rfl) (rkOut_rootL_eval_eq hRk₁ hRk₂ rfl)
+      (Prod.ext (hR.mask.expr_eval _ rfl) (Prod.ext (hR.mask.expr_eval _ rfl) (rkOut_snd_snd_eval_eq hRk₁ hRk₂ rfl))))
+    (sessSubInvs_pair_fsUpd (drOut_fgL_inv hDk₂ rfl hdrFgL) (rkOut_canon_inv hRk₂ rfl hNewCanon)
+        (rkOut_sess_inv hRk₂ rfl hNewSess))
 
 set_option linter.all false in
 private theorem fgRecvShadowB_scrub_and_pres {P : Primitives}
@@ -5854,22 +5512,17 @@ private theorem fgRecvShadowB_scrub_and_pres {P : Primitives}
     (hCanon : ∀ e ∈ sim.2.2.1, ∀ z c, e.2.1 = Sum.inl (z, c) → c = true → z.length = 32)
     (hSess : ∀ se ∈ saux.2.2.1, se.2.1.length = 32 ∧ posIs32 se.2.2.1 = true) :
     ScrubAndSupp scrubSessOut SessSubInvs
-      (simulateQ (primElimL gapDhOracleSpec P)
-        ((fgRecvShadowB S F opk).eval
-          (Env.cons (t := recvInpTy)
-            (scrubSim sim, (saux, x)) .nil)))
-      (simulateQ (primElimL gapDhOracleSpec P)
-        ((fgRecvShadowB S F opk).eval
-          (Env.cons (t := recvInpTy)
-            (sim, (saux, x)) .nil))) := by
+      (simulateQ (primElimL gapDhOracleSpec P) ((fgRecvShadowB S F opk).eval (Env.cons (t := recvInpTy) (scrubSim sim,
+          (saux, x)) .nil)))
+      (simulateQ (primElimL gapDhOracleSpec P) ((fgRecvShadowB S F opk).eval (Env.cons (t := recvInpTy) (sim, (saux,
+          x)) .nil))) := by
   let newResp := ((x.1, x.2.1), ((x.2.2.2.1.1, x.2.2.2.1.2.1)))
   let sim' : fgSimTy.denote :=
-    (sim.1, (sim.2.1, (sim.2.2.1, (sim.2.2.2.1, (sim.2.2.2.2.1,
-      (newResp :: sim.2.2.2.2.2.1, sim.2.2.2.2.2.2))))))
-  have hInp₁ : EnvValAt (τ := recvInpTy) (scrubSim sim, (saux, x)) 0
-      (Env.cons (t := recvInpTy) (scrubSim sim, (saux, x)) .nil) := .zero .nil
-  have hInp₂ : EnvValAt (τ := recvInpTy) (sim, (saux, x)) 0
-      (Env.cons (t := recvInpTy) (sim, (saux, x)) .nil) := .zero .nil
+    (sim.1, (sim.2.1, (sim.2.2.1, (sim.2.2.2.1, (sim.2.2.2.2.1, (newResp :: sim.2.2.2.2.2.1, sim.2.2.2.2.2.2))))))
+  have hInp₁ : EnvValAt (τ := recvInpTy) (scrubSim sim, (saux, x)) 0 (Env.cons (t := recvInpTy) (scrubSim sim, (saux,
+      x)) .nil) := .zero .nil
+  have hInp₂ : EnvValAt (τ := recvInpTy) (sim, (saux, x)) 0 (Env.cons (t := recvInpTy) (sim, (saux, x)) .nil) :=
+    .zero .nil
   unfold fgRecvShadowB
   rw [letV_eval_eq _ (scrubSim sim) (by dsimp only [Expr.eval]; rw [hInp₁.eval_v _ rfl]),
       letV_eval_eq _ sim (by dsimp only [Expr.eval]; rw [hInp₂.eval_v _ rfl]),
@@ -5880,83 +5533,25 @@ private theorem fgRecvShadowB_scrub_and_pres {P : Primitives}
   have hR0 : SessEnvRel sim saux [true, true, false, false] 2 1
       (.cons x (.cons saux (.cons (scrubSim sim) (Env.cons (t := recvInpTy) (scrubSim sim, (saux, x)) .nil))))
       (.cons x (.cons saux (.cons sim (Env.cons (t := recvInpTy) (sim, (saux, x)) .nil)))) :=
-    { mask := (((EnvMaskEq.nil.cons_false (σ := recvInpTy) (scrubSim sim, (saux, x)) (sim, (saux, x))).cons_false (σ := fgSimTy) (scrubSim sim) sim).cons_true (σ := sessAuxLegTy) saux).cons_true (σ := recvQTy) x
-      sim₁ := ((EnvValAt.zero (Env.cons (t := recvInpTy) (scrubSim sim, (saux, x)) .nil)).succ saux).succ x
-      sim₂ := ((EnvValAt.zero (Env.cons (t := recvInpTy) (sim, (saux, x)) .nil)).succ saux).succ x
-      saux₁ := (EnvValAt.zero (.cons (scrubSim sim) (Env.cons (t := recvInpTy) (scrubSim sim, (saux, x)) .nil))).succ x
-      saux₂ := (EnvValAt.zero (.cons sim (Env.cons (t := recvInpTy) (sim, (saux, x)) .nil))).succ x }
-  refine sss_iteC (hR0.mask.expr_eval _ rfl)
-    (fun _ => hR0.abort hFgL hCanon hSess rfl rfl)
-    fun _ => ?_
-  have hX₁ := hR0.top₁
-  have hX₂ := hR0.top₂
-  rw [letV_eval_eq _ (scrubSim sim')
-        (by
-          dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows,
-            hdIkAPk, hdEkAPk, pmHdr, Expr.eval, sim', newResp]
-          rw [hR0.sim₁.eval_v _ rfl, hX₁.eval_v _ rfl, scrubSim_mk, scrubSim_mk]),
-      letV_eval_eq _ sim'
-        (by
-          dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows,
-            hdIkAPk, hdEkAPk, pmHdr, Expr.eval, sim', newResp]
-          rw [hR0.sim₂.eval_v _ rfl, hX₂.eval_v _ rfl])]
+    { mask := (((EnvMaskEq.nil.cons_false (σ := recvInpTy) _ _).cons_false (σ := fgSimTy) _ _).cons_true (σ := sessAuxLegTy) saux).cons_true (σ := recvQTy) x
+      sim₁ := ((EnvValAt.zero _).succ saux).succ x, sim₂ := ((EnvValAt.zero _).succ saux).succ x
+      saux₁ := (EnvValAt.zero _).succ x, saux₂ := (EnvValAt.zero _).succ x }
+  refine sss_iteC (hR0.mask.expr_eval _ rfl) (fun _ => hR0.abort hFgL hCanon hSess rfl rfl) fun _ => ?_
+  have hX₁ := hR0.top₁; have hX₂ := hR0.top₂
+  rw [letV_eval_eq _ (scrubSim sim') (by dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, hdIkAPk, hdEkAPk, pmHdr, Expr.eval, sim', newResp]; rw [hR0.sim₁.eval_v _ rfl, hX₁.eval_v _ rfl, scrubSim_mk, scrubSim_mk]),
+      letV_eval_eq _ sim' (by dsimp only [fsUpd, fsBase, fsL, fsRootL, fsRaw, fsLog, fsResp, fsPows, hdIkAPk, hdEkAPk, pmHdr, Expr.eval, sim', newResp]; rw [hR0.sim₂.eval_v _ rfl, hX₂.eval_v _ rfl])]
   have hR : SessEnvRel sim' saux (false :: [true, true, false, false]) 0 2
       (.cons (scrubSim sim') (.cons x (.cons saux (.cons (scrubSim sim) (Env.cons (t := recvInpTy) (scrubSim sim, (saux, x)) .nil)))))
       (.cons sim' (.cons x (.cons saux (.cons sim (Env.cons (t := recvInpTy) (sim, (saux, x)) .nil))))) :=
     { mask := hR0.mask.cons_false (σ := fgSimTy) (scrubSim sim') sim'
-      sim₁ := .zero _
-      sim₂ := .zero _
-      saux₁ := hR0.saux₁.succ (scrubSim sim')
-      saux₂ := hR0.saux₂.succ sim' }
+      sim₁ := .zero _, sim₂ := .zero _, saux₁ := hR0.saux₁.succ (scrubSim sim'), saux₂ := hR0.saux₂.succ sim' }
   unfold fgRecvShadowC
-  refine sss_letV
-    (by dsimp only [fsBase, Expr.eval]; rw [hR.sim₁.eval_v _ rfl, hR.sim₂.eval_v _ rfl, scrubSim_fst])
-    fun stV => ?_
+  refine sss_letV (by dsimp only [fsBase, Expr.eval]; rw [hR.sim₁.eval_v _ rfl, hR.sim₂.eval_v _ rfl, scrubSim_fst]) fun stV => ?_
   have hR := hR.push stV
-  refine sss_letV
-    (by dsimp only [fsPows, Expr.eval]
-        rw [hR.sim₁.eval_v _ rfl, hR.sim₂.eval_v _ rfl]
-        exact congrArg (fun z => z.2.2.2) (scrubSim_snd_snd_snd sim'))
-    fun powsV => ?_
+  refine sss_letV (by dsimp only [fsPows, Expr.eval]; rw [hR.sim₁.eval_v _ rfl, hR.sim₂.eval_v _ rfl]; exact congrArg (fun z => z.2.2.2) (scrubSim_snd_snd_snd sim')) fun powsV => ?_
   have hR := hR.push powsV
-  refine sss_letV (hR.mask.expr_eval _ rfl) fun wmV => ?_
-  have hR := hR.push wmV
-  refine sss_letV (hR.mask.expr_eval _ rfl) fun hdV => ?_
-  have hR := hR.push hdV
-  refine sss_letV (hR.mask.expr_eval _ rfl) fun nKeyV => ?_
-  have hR := hR.push nKeyV
-  refine sss_iteC (by cases opk <;> exact hR.mask.expr_eval _ rfl)
-    (fun _ => hR.abort hFgL hCanon hSess rfl rfl) fun _ => ?_
-  refine sss_iteC (by cases opk <;> exact hR.mask.expr_eval _ rfl)
-    (fun _ => hR.abort hFgL hCanon hSess rfl rfl) fun _ => ?_
-  refine sss_bindV_raw (hR.mask.liftChal_eval _ rfl) fun ok _ => ?_
-  have hR := hR.push ok
-  refine sss_iteC (by cases opk <;> exact hR.mask.expr_eval _ rfl)
-    (fun _ => hR.abort hFgL hCanon hSess rfl rfl) fun _ => ?_
-  refine sss_caseOptV (hR.mask.expr_eval _ rfl)
-    (hR.abort hFgL hCanon hSess rfl rfl) fun kE => ?_
-  have hR := hR.push kE
-  refine sss_caseOptV (hR.mask.expr_eval _ rfl)
-    (hR.abort hFgL hCanon hSess rfl rfl) fun bE => ?_
-  have hR := hR.push bE
-  refine sss_bindV_raw (by cases opk <;> exact hR.mask.comp_eval _ rfl) fun oChk _ => ?_
-  have hR := hR.push oChk
-  refine sss_caseOptV (hR.mask.expr_eval _ rfl)
-    (hR.abort hFgL hCanon hSess rfl rfl) fun oKey => ?_
-  have hR := hR.push oKey
-  refine sss_letV (hR.mask.expr_eval _ rfl) fun kc => ?_
-  have hR := hR.push kc
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun can _ => ?_
-  have hR := hR.push can
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun canE _ => ?_
-  have hR := hR.push canE
-  refine sss_iteC (by cases opk <;> exact hR.mask.expr_eval _ rfl)
-    (fun _ => hR.abort hFgL hCanon hSess rfl rfl) fun _ => ?_
-  refine sss_bindV_raw (hR.mask.comp_eval _ rfl) fun ss? _ => ?_
-  have hR := hR.push ss?
-  refine sss_caseOptV (hR.mask.expr_eval _ rfl)
-    (hR.abort hFgL hCanon hSess rfl rfl) fun ss => ?_
-  exact fgRecvTailC_scrub_and_pres hP S F opk sim' saux _ _ (hR.push ss) hFgL hCanon hSess
+  iterate 17 sss_step_opk hR opk hFgL hCanon hSess
+  exact fgRecvTailC_scrub_and_pres hP S F opk sim' saux _ _ hR hFgL hCanon hSess
 
 private theorem embedVal_sessOut (r : (Ty.prod authRespTy (.prod fgSimTy sessAuxLegTy)).denote) :
     embedVal (.prod authRespTy (.prod fgSimTy sessAuxLegTy)) r =
@@ -5975,6 +5570,79 @@ private theorem auxPutSessSliceE_eval {Γ : List (Ty pqAtomicSig)}
   simp only [ckx_get_zero]
 
 attribute [local irreducible] fgSend2ShadowC fgSend2ShadowCH fgRecvShadowB
+
+set_option linter.constructorNameAsVariable false in
+private theorem coreArm_sessSlice_scrub_and_pres {P : Primitives} {Γ : List (Ty pqAtomicSig)}
+    {a : Ty pqSig}
+    (sigBE : Expr pqAtomicOps Γ .nat) (auxE : Expr pqAtomicOps Γ fgAuthShadowAuxTy)
+    (cH c : Comp pqxdhOps pqGapDhIface [a] sessOutTy)
+    (argE : Expr pqAtomicOps (.prod .nat fgAuthShadowAuxTy :: Γ) (embedTy a))
+    (ρ₁ ρ₂ : Env Γ) (a₁ a₂ : a.denote)
+    (hSigB : sigBE.eval ρ₁ = sigBE.eval ρ₂) (hAuxEq : auxE.eval ρ₁ = auxE.eval ρ₂)
+    (hInp₁ : projVal a (argE.eval (.cons ((sigBE.pair auxE).eval ρ₁) ρ₁)) = a₁)
+    (hInp₂ : projVal a (argE.eval (.cons ((sigBE.pair auxE).eval ρ₂) ρ₂)) = a₂)
+    (hDrop : AuthCoinDropRel
+      (simulateQ (primElimL gapDhOracleSpec P) (cH.eval (.cons a₁ .nil)))
+      (simulateQ (primElimL gapDhOracleSpec P) (c.eval (.cons a₁ .nil))))
+    (hSS : ScrubAndSupp scrubSessOut SessSubInvs
+      (simulateQ (primElimL gapDhOracleSpec P) (c.eval (.cons a₁ .nil)))
+      (simulateQ (primElimL gapDhOracleSpec P) (c.eval (.cons a₂ .nil))))
+    (hBasePres : ∀ rL ∈ support (simulateQ (primElimL gapDhOracleSpec P) (c.eval (.cons a₂ .nil))),
+      AuthSimBaseInv P rL.2.1) :
+    let wrap (body : Comp pqxdhOps pqGapDhIface [a] sessOutTy) : Comp pqAtomicOps pqAuthSigAndDdhIface Γ fgCoreOutTy :=
+      .bind (.ret (.pair sigBE auxE))
+        (.bind (liftGdh1 body argE)
+          (.ret (.pair (.fst .v0) (.pair (.pair (.fst (.snd .v0)) (.fst .v1)) (auxPutSessSliceE (.snd .v1) (.snd
+              (.snd .v0)))))))
+    AuthCoinDropRel (simulateQ (primElimL AuthSpecC P) ((wrap cH).eval ρ₁))
+      (scrubCoreOut <$> simulateQ (primElimL AuthSpecC P) ((wrap c).eval ρ₂)) ∧
+    ∀ r ∈ support (simulateQ (primElimL AuthSpecC P) ((wrap c).eval ρ₂)),
+      AuthSimFullInv P (projVal fgSimTy r.2.1.1) ∧ AuxRootSess32Inv r.2.2 := by
+  refine ⟨?_, ?_⟩
+  · dsimp only
+    rw [comp_bind_eval, comp_bind_eval, comp_ret_eval, comp_ret_eval, pure_bind, pure_bind,
+        comp_bind_eval, comp_bind_eval, simulateQ_bind, simulateQ_bind]
+    have hD := rel_sim_liftGdh1C (c₁ := cH) (c₂ := c) argE (.cons
+        ((sigBE.pair auxE).eval ρ₁) ρ₁) (by rw [hInp₁]; exact hDrop)
+    refine .trans _ _ _ (hD.bind_left _) (.of_eq ?_)
+    simp only [comp_ret_eval, simulateQ_pure]
+    change (simulateQ (primElimL sigAndDdhSpec P) ((liftGdh1 c argE).eval (.cons
+        ((sigBE.pair auxE).eval ρ₁) ρ₁)) >>= fun x => pure _) =
+      scrubCoreOut <$> (simulateQ (primElimL sigAndDdhSpec P) ((liftGdh1 c argE).eval (.cons
+          ((sigBE.pair auxE).eval ρ₂) ρ₂)) >>= fun x => pure _)
+    have hL₁ : simulateQ (primElimL sigAndDdhSpec P) ((liftGdh1 c argE).eval (.cons ((sigBE.pair auxE).eval ρ₁) ρ₁)) =
+        (fun x => embedVal sessOutTy (scrubSessOut x)) <$>
+          (liftGdhToSign (simulateQ (primElimL gapDhOracleSpec P) (c.eval (.cons a₂ .nil))) : OracleComp
+              (PrimBaseSpec + sigAndDdhSpec) _) := by
+      rw [liftGdh1_eval, simulateQ_map, liftGdhToSign_elim, hInp₁, hSS.1, liftGdhToSign_map, Functor.map_map]
+    have hL₂ : simulateQ (primElimL sigAndDdhSpec P) ((liftGdh1 c argE).eval (.cons ((sigBE.pair auxE).eval ρ₂) ρ₂)) =
+        embedVal sessOutTy <$>
+          (liftGdhToSign (simulateQ (primElimL gapDhOracleSpec P) (c.eval (.cons a₂ .nil))) : OracleComp
+              (PrimBaseSpec + sigAndDdhSpec) _) := by
+      rw [liftGdh1_eval, simulateQ_map, liftGdhToSign_elim, hInp₂]
+    rw [hL₁, hL₂]; simp only [map_eq_bind_pure_comp, bind_assoc]
+    refine bind_congr_eq rfl fun rL => ?_
+    simp only [Function.comp_def, pure_bind]
+    dsimp only [Expr.eval, Expr.v0, Expr.v1, scrubCoreOut, scrubSessOut]
+    rw [auxPutSessSliceE_eval, auxPutSessSliceE_eval]
+    dsimp only [Expr.eval, Expr.v0, Expr.v1]
+    simp only [ckx_get_succ, ckx_get_zero, embedVal_sessOut, scrubSimAtom_embedVal, hSigB, hAuxEq]
+  · intro r hr; dsimp only at hr
+    rw [comp_bind_eval, comp_ret_eval, pure_bind, comp_bind_eval, simulateQ_bind, mem_support_bind_iff] at hr
+    obtain ⟨w, hw, hr⟩ := hr
+    rw [comp_ret_eval, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
+    dsimp only [Expr.eval, Expr.v0, Expr.v1] at hr
+    rw [auxPutSessSliceE_eval] at hr
+    dsimp only [Expr.eval, Expr.v0, Expr.v1] at hr; simp only [ckx_get_succ, ckx_get_zero] at hr; subst hr
+    obtain ⟨rL, hrL, hwEq⟩ := mem_sim_liftGdh1C hw; rw [← hwEq]; clear hw hwEq w; rw [hInp₂] at hrL
+    obtain ⟨hFg', hCanon', hSess'⟩ := hSS.2 rL hrL
+    refine ⟨?_, ?_⟩
+    · change AuthSimFullInv P (projVal fgSimTy (embedVal fgSimTy rL.2.1))
+      rw [projVal_embedVal]
+      exact ⟨hBasePres rL hrL, hFg', hCanon'⟩
+    · change ∀ se ∈ projVal (.list seqRootEntryTy) (embedVal (.list seqRootEntryTy) rL.2.2.2.2.1), _
+      rw [projVal_embedVal]
+      exact hSess'
 
 set_option linter.constructorNameAsVariable false in
 private theorem fgCoreArm_sendH_scrub_and_pres {P : Primitives}
@@ -5998,102 +5666,24 @@ private theorem fgCoreArm_sendH_scrub_and_pres {P : Primitives}
     ∀ r ∈ support (simulateQ (primElimL AuthSpecC P)
         ((fgCoreArm_send S F opk paE simE sigBE auxE xE).eval ρ₂)),
       AuthSimFullInv P (projVal fgSimTy r.2.1.1) ∧ AuxRootSess32Inv r.2.2 := by
-  let pa := projVal a1gParams2Ty (paE.eval ρ₂)
-  let sim := projVal fgSimTy (simE.eval ρ₂)
-  let aux := auxE.eval ρ₂
-  let saux := projVal sessAuxLegTy ((auxSessSliceE (.snd Expr.v0)).eval (.cons (sigBE.eval ρ₂, aux) ρ₂))
-  let x := projVal sendQTy (xE.eval ρ₂)
-  have hSauxEq :
-      (auxSessSliceE (.snd Expr.v0)).eval (.cons (sigBE.eval ρ₁, auxE.eval ρ₁) ρ₁) =
-        (auxSessSliceE (.snd Expr.v0)).eval (.cons (sigBE.eval ρ₂, aux) ρ₂) := by
-    simp only [auxSessSliceE, auxFgSessE, auxFgCtrE, auxFgRootSessE, auxFgRootCtrE,
-      Expr.eval, Expr.v0, Env.get, aux]
-    rw [hAuxEq]
-  have hSauxSess : saux.2.2.1 = projVal (.list seqRootEntryTy) aux.2.2.2.1 := rfl
-  let argE : Expr pqAtomicOps (.prod .nat fgAuthShadowAuxTy :: Γ)
-      (embedTy (.prod a1gParams2Ty (.prod fgSimTy (.prod sessAuxLegTy sendQTy)))) :=
-    (exprRename Var.succ paE).pair ((exprRename Var.succ simE).pair
-      ((auxSessSliceE (.snd Expr.v0)).pair (exprRename Var.succ xE)))
-  have hInp₁ : projVal (.prod a1gParams2Ty (.prod fgSimTy (.prod sessAuxLegTy sendQTy)))
-      (argE.eval (.cons ((sigBE.pair auxE).eval ρ₁) ρ₁)) = (pa, (scrubSim sim, (saux, x))) := by
-    dsimp only [argE, Expr.eval]
-    rw [exprRename_succ_eval, exprRename_succ_eval, exprRename_succ_eval, hSauxEq]
-    change (projVal a1gParams2Ty (paE.eval ρ₁),
-      (projVal fgSimTy (simE.eval ρ₁), (saux, projVal sendQTy (xE.eval ρ₁)))) = _
-    rw [hPaEq, hSimScrub, projVal_scrubSimAtom, hXEq]
-  have hInp₂ : projVal (.prod a1gParams2Ty (.prod fgSimTy (.prod sessAuxLegTy sendQTy)))
-      (argE.eval (.cons ((sigBE.pair auxE).eval ρ₂) ρ₂)) = (pa, (sim, (saux, x))) := by
-    dsimp only [argE, Expr.eval]
-    rw [exprRename_succ_eval, exprRename_succ_eval, exprRename_succ_eval]
-    rfl
-  have hSimScrubInv : AuthSimBaseInv P (scrubSim sim) := authSimBaseInv_scrubSim hSimInv.1
-  have hSS := fgSend2ShadowC_scrub_and_pres (P := P) hP S F opk pa sim saux x
-    hSimInv.2.1 hSimInv.2.2 (hSauxSess ▸ hAuxInv)
-  refine ⟨?_, ?_⟩
-  · unfold fgCoreArm_sendH fgCoreArm_send
-    rw [comp_bind_eval, comp_bind_eval, comp_ret_eval, comp_ret_eval, pure_bind, pure_bind,
-        comp_bind_eval, comp_bind_eval, simulateQ_bind, simulateQ_bind]
-    have hDrop := rel_sim_liftGdh1C
-      (c₁ := fgSend2ShadowCH S F opk) (c₂ := fgSend2ShadowC S F opk) argE
-      (.cons ((sigBE.pair auxE).eval ρ₁) ρ₁)
-      (by rw [hInp₁]; exact fgSend2Shadow_coinDrop hP S F opk _ hSimScrubInv)
-    refine .trans _ _ _ (hDrop.bind_left _) (.of_eq ?_)
-    simp only [comp_ret_eval, simulateQ_pure]
-    change (simulateQ (primElimL sigAndDdhSpec P)
-          ((liftGdh1 (fgSend2ShadowC S F opk) argE).eval (.cons ((sigBE.pair auxE).eval ρ₁) ρ₁)) >>=
-        fun x => pure _) =
-      scrubCoreOut <$>
-        (simulateQ (primElimL sigAndDdhSpec P)
-            ((liftGdh1 (fgSend2ShadowC S F opk) argE).eval (.cons ((sigBE.pair auxE).eval ρ₂) ρ₂)) >>=
-          fun x => pure _)
-    have hL₁ :
-        simulateQ (primElimL sigAndDdhSpec P)
-          ((liftGdh1 (fgSend2ShadowC S F opk) argE).eval (.cons ((sigBE.pair auxE).eval ρ₁) ρ₁)) =
-        (fun a => embedVal (.prod authRespTy (.prod fgSimTy sessAuxLegTy)) (scrubSessOut a)) <$>
-          (liftGdhToSign (simulateQ (primElimL gapDhOracleSpec P)
-            ((fgSend2ShadowC S F opk).eval (.cons (pa, (sim, (saux, x))) .nil))) :
-            OracleComp (PrimBaseSpec + sigAndDdhSpec) _) := by
-      rw [liftGdh1_eval, simulateQ_map, liftGdhToSign_elim, hInp₁, hSS.1,
-        liftGdhToSign_map, Functor.map_map]
-    have hL₂ :
-        simulateQ (primElimL sigAndDdhSpec P)
-          ((liftGdh1 (fgSend2ShadowC S F opk) argE).eval (.cons ((sigBE.pair auxE).eval ρ₂) ρ₂)) =
-        embedVal (.prod authRespTy (.prod fgSimTy sessAuxLegTy)) <$>
-          (liftGdhToSign (simulateQ (primElimL gapDhOracleSpec P)
-            ((fgSend2ShadowC S F opk).eval (.cons (pa, (sim, (saux, x))) .nil))) :
-            OracleComp (PrimBaseSpec + sigAndDdhSpec) _) := by
-      rw [liftGdh1_eval, simulateQ_map, liftGdhToSign_elim, hInp₂]
-    rw [hL₁, hL₂]
-    simp only [map_eq_bind_pure_comp, bind_assoc]
-    refine bind_congr_eq rfl fun rL => ?_
-    simp only [Function.comp_def, pure_bind]
-    dsimp only [Expr.eval, Expr.v0, Expr.v1, scrubCoreOut, scrubSessOut]
-    rw [auxPutSessSliceE_eval, auxPutSessSliceE_eval]
-    dsimp only [Expr.eval, Expr.v0, Expr.v1]
-    simp only [ckx_get_succ, ckx_get_zero, embedVal_sessOut, scrubSimAtom_embedVal, hSigB, hAuxEq]
-  · intro r hr
-    unfold fgCoreArm_send at hr
-    rw [comp_bind_eval, comp_ret_eval, pure_bind, comp_bind_eval, simulateQ_bind,
-      mem_support_bind_iff] at hr
-    obtain ⟨w, hw, hr⟩ := hr
-    rw [comp_ret_eval, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-    dsimp only [Expr.eval, Expr.v0, Expr.v1] at hr
-    rw [auxPutSessSliceE_eval] at hr
-    dsimp only [Expr.eval, Expr.v0, Expr.v1] at hr
-    simp only [ckx_get_succ, ckx_get_zero] at hr
-    subst hr
-    obtain ⟨rL, hrL, hwEq⟩ := mem_sim_liftGdh1C hw
-    rw [← hwEq]
-    clear hw hwEq w
-    rw [hInp₂] at hrL
-    have hBase := sendShadow_pres P S F opk (pa, (sim, (saux, x))) hSimInv.1 rL
-      (mem_support_simulateQ _ _ hrL)
-    obtain ⟨hFg', hCanon', hSess'⟩ := hSS.2 rL hrL
-    refine ⟨?_, ?_⟩
-    · change AuthSimFullInv P (projVal fgSimTy (embedVal fgSimTy rL.2.1)); rw [projVal_embedVal]; exact ⟨hBase, hFg', hCanon'⟩
-    · change ∀ se ∈ projVal (.list seqRootEntryTy) (embedVal (.list seqRootEntryTy) rL.2.2.2.2.1), _
-      rw [projVal_embedVal]
-      exact hSess'
+  let saux := projVal sessAuxLegTy ((auxSessSliceE (.snd Expr.v0)).eval (.cons (sigBE.eval ρ₂, auxE.eval ρ₂) ρ₂))
+  exact coreArm_sessSlice_scrub_and_pres sigBE auxE (fgSend2ShadowCH S F opk) (fgSend2ShadowC S F opk) _ ρ₁ ρ₂
+    (projVal a1gParams2Ty (paE.eval ρ₂), (scrubSim (projVal fgSimTy (simE.eval ρ₂)), (saux, projVal sendQTy
+        (xE.eval ρ₂))))
+    (projVal a1gParams2Ty (paE.eval ρ₂), (projVal fgSimTy (simE.eval ρ₂), (saux, projVal sendQTy (xE.eval ρ₂))))
+    hSigB hAuxEq
+    (by dsimp only [Expr.eval, auxSessSliceE, auxFgSessE, auxFgCtrE, auxFgRootSessE, auxFgRootCtrE, Expr.v0, Env.get]
+        rw [exprRename_succ_eval, exprRename_succ_eval, exprRename_succ_eval]
+        change (projVal a1gParams2Ty (paE.eval ρ₁), (projVal fgSimTy (simE.eval ρ₁),
+          (projVal sessAuxLegTy ((auxSessSliceE (.snd Expr.v0)).eval (.cons (sigBE.eval ρ₁, auxE.eval ρ₁) ρ₁)),
+              projVal sendQTy (xE.eval ρ₁)))) = _
+        rw [hPaEq, hSimScrub, projVal_scrubSimAtom, hXEq]
+        simp only [saux, auxSessSliceE, auxFgSessE, auxFgCtrE, auxFgRootSessE, auxFgRootCtrE, Expr.eval, Expr.v0,
+            Env.get, hAuxEq])
+    (by dsimp only [Expr.eval]; rw [exprRename_succ_eval, exprRename_succ_eval, exprRename_succ_eval]; rfl)
+    (fgSend2Shadow_coinDrop hP S F opk _ (authSimBaseInv_scrubSim hSimInv.1))
+    (fgSend2ShadowC_scrub_and_pres hP S F opk _ _ _ _ hSimInv.2.1 hSimInv.2.2 hAuxInv)
+    (fun rL hrL => sendShadow_pres P S F opk _ hSimInv.1 rL (mem_support_simulateQ _ _ hrL))
 
 set_option linter.constructorNameAsVariable false in
 private theorem fgCoreArm_recv_scrub_and_pres {P : Primitives}
@@ -6116,98 +5706,26 @@ private theorem fgCoreArm_recv_scrub_and_pres {P : Primitives}
     ∀ r ∈ support (simulateQ (primElimL AuthSpecC P)
         ((fgCoreArm_recv S F opk simE sigBE auxE xE).eval ρ₂)),
       AuthSimFullInv P (projVal fgSimTy r.2.1.1) ∧ AuxRootSess32Inv r.2.2 := by
-  let sim := projVal fgSimTy (simE.eval ρ₂)
-  let aux := auxE.eval ρ₂
-  let saux := projVal sessAuxLegTy ((auxSessSliceE (.snd Expr.v0)).eval (.cons (sigBE.eval ρ₂, aux) ρ₂))
-  let x := projVal recvQTy (xE.eval ρ₂)
-  have hSauxEq :
-      (auxSessSliceE (.snd Expr.v0)).eval (.cons (sigBE.eval ρ₁, auxE.eval ρ₁) ρ₁) =
-        (auxSessSliceE (.snd Expr.v0)).eval (.cons (sigBE.eval ρ₂, aux) ρ₂) := by
-    simp only [auxSessSliceE, auxFgSessE, auxFgCtrE, auxFgRootSessE, auxFgRootCtrE,
-      Expr.eval, Expr.v0, Env.get, aux]
-    rw [hAuxEq]
-  have hSauxSess : saux.2.2.1 = projVal (.list seqRootEntryTy) aux.2.2.2.1 := rfl
-  let argE : Expr pqAtomicOps (.prod .nat fgAuthShadowAuxTy :: Γ)
-      (embedTy (.prod fgSimTy (.prod sessAuxLegTy recvQTy))) :=
-    (exprRename Var.succ simE).pair
-      ((auxSessSliceE (.snd Expr.v0)).pair (exprRename Var.succ xE))
-  have hInp₁ : projVal (.prod fgSimTy (.prod sessAuxLegTy recvQTy))
-      (argE.eval (.cons ((sigBE.pair auxE).eval ρ₁) ρ₁)) = (scrubSim sim, (saux, x)) := by
-    dsimp only [argE, Expr.eval]
-    rw [exprRename_succ_eval, exprRename_succ_eval, hSauxEq]
-    change (projVal fgSimTy (simE.eval ρ₁), (saux, projVal recvQTy (xE.eval ρ₁))) = _
-    rw [hSimScrub, projVal_scrubSimAtom, hXEq]
-  have hInp₂ : projVal (.prod fgSimTy (.prod sessAuxLegTy recvQTy))
-      (argE.eval (.cons ((sigBE.pair auxE).eval ρ₂) ρ₂)) = (sim, (saux, x)) := by
-    dsimp only [argE, Expr.eval]
-    rw [exprRename_succ_eval, exprRename_succ_eval]
-    rfl
-  have hSS := fgRecvShadowB_scrub_and_pres (P := P) hP S F opk sim saux x
-    hSimInv.2.1 hSimInv.2.2 (hSauxSess ▸ hAuxInv)
-  have hL₂ :
-      simulateQ (primElimL sigAndDdhSpec P)
-        ((liftGdh1 (fgRecvShadowB S F opk) argE).eval (.cons ((sigBE.pair auxE).eval ρ₂) ρ₂)) =
-      embedVal (.prod authRespTy (.prod fgSimTy sessAuxLegTy)) <$>
-        (liftGdhToSign (simulateQ (primElimL gapDhOracleSpec P)
-          ((fgRecvShadowB S F opk).eval (.cons (sim, (saux, x)) .nil))) :
-          OracleComp (PrimBaseSpec + sigAndDdhSpec) _) := by
-    rw [liftGdh1_eval, simulateQ_map, liftGdhToSign_elim, hInp₂]
-  refine ⟨.of_eq ?_, ?_⟩
-  · unfold fgCoreArm_recv
-    rw [comp_bind_eval, comp_bind_eval, comp_ret_eval, comp_ret_eval, pure_bind, pure_bind,
-        comp_bind_eval, comp_bind_eval, simulateQ_bind, simulateQ_bind]
-    simp only [comp_ret_eval, simulateQ_pure]
-    change (simulateQ (primElimL sigAndDdhSpec P)
-          ((liftGdh1 (fgRecvShadowB S F opk) argE).eval (.cons ((sigBE.pair auxE).eval ρ₁) ρ₁)) >>=
-        fun x => pure _) =
-      scrubCoreOut <$>
-        (simulateQ (primElimL sigAndDdhSpec P)
-            ((liftGdh1 (fgRecvShadowB S F opk) argE).eval (.cons ((sigBE.pair auxE).eval ρ₂) ρ₂)) >>=
-          fun x => pure _)
-    have hL₁ :
-        simulateQ (primElimL sigAndDdhSpec P)
-          ((liftGdh1 (fgRecvShadowB S F opk) argE).eval (.cons ((sigBE.pair auxE).eval ρ₁) ρ₁)) =
-        (fun a => embedVal (.prod authRespTy (.prod fgSimTy sessAuxLegTy)) (scrubSessOut a)) <$>
-          (liftGdhToSign (simulateQ (primElimL gapDhOracleSpec P)
-            ((fgRecvShadowB S F opk).eval (.cons (sim, (saux, x)) .nil))) :
-            OracleComp (PrimBaseSpec + sigAndDdhSpec) _) := by
-      rw [liftGdh1_eval, simulateQ_map, liftGdhToSign_elim, hInp₁, hSS.1,
-        liftGdhToSign_map, Functor.map_map]
-    rw [hL₁, hL₂]
-    simp only [map_eq_bind_pure_comp, bind_assoc]
-    refine bind_congr_eq rfl fun rL => ?_
-    simp only [Function.comp_def, pure_bind]
-    dsimp only [Expr.eval, Expr.v0, Expr.v1, scrubCoreOut, scrubSessOut]
-    rw [auxPutSessSliceE_eval, auxPutSessSliceE_eval]
-    dsimp only [Expr.eval, Expr.v0, Expr.v1]
-    simp only [ckx_get_succ, ckx_get_zero, embedVal_sessOut, scrubSimAtom_embedVal, hSigB, hAuxEq]
-  · intro r hr
-    unfold fgCoreArm_recv at hr
-    rw [comp_bind_eval, comp_ret_eval, pure_bind, comp_bind_eval, simulateQ_bind,
-      mem_support_bind_iff] at hr
-    obtain ⟨w, hw, hr⟩ := hr
-    rw [comp_ret_eval, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
-    dsimp only [Expr.eval, Expr.v0, Expr.v1] at hr
-    rw [auxPutSessSliceE_eval] at hr
-    dsimp only [Expr.eval, Expr.v0, Expr.v1] at hr
-    simp only [ckx_get_succ, ckx_get_zero] at hr
-    subst hr
-    obtain ⟨rL, hrL, hwEq⟩ := mem_sim_liftGdh1C hw
-    rw [← hwEq]
-    clear hw hwEq w
-    rw [hInp₂] at hrL
-    have hrRaw := mem_support_simulateQ (primElimL gapDhOracleSpec P) _ hrL
-    have hBase := recvShadow_pres P S F opk (sim, (saux, x)) hSimInv.1 rL hrRaw
-    obtain ⟨hFg', hCanon', hSess'⟩ := hSS.2 rL hrL
-    refine ⟨?_, ?_⟩
-    · change AuthSimFullInv P (projVal fgSimTy (embedVal fgSimTy rL.2.1)); rw [projVal_embedVal]; exact ⟨hBase, hFg', hCanon'⟩
-    · change ∀ se ∈ projVal (.list seqRootEntryTy) (embedVal (.list seqRootEntryTy) rL.2.2.2.2.1), _
-      rw [projVal_embedVal]
-      exact hSess'
+  let saux := projVal sessAuxLegTy ((auxSessSliceE (.snd Expr.v0)).eval (.cons (sigBE.eval ρ₂, auxE.eval ρ₂) ρ₂))
+  exact coreArm_sessSlice_scrub_and_pres sigBE auxE (fgRecvShadowB S F opk) (fgRecvShadowB S F opk) _ ρ₁ ρ₂
+    (scrubSim (projVal fgSimTy (simE.eval ρ₂)), (saux, projVal recvQTy (xE.eval ρ₂)))
+    (projVal fgSimTy (simE.eval ρ₂), (saux, projVal recvQTy (xE.eval ρ₂)))
+    hSigB hAuxEq
+    (by dsimp only [Expr.eval]; rw [exprRename_succ_eval, exprRename_succ_eval]
+        change (projVal fgSimTy (simE.eval ρ₁),
+          (projVal sessAuxLegTy ((auxSessSliceE (.snd Expr.v0)).eval (.cons (sigBE.eval ρ₁, auxE.eval ρ₁) ρ₁)),
+              projVal recvQTy (xE.eval ρ₁))) = _
+        rw [hSimScrub, projVal_scrubSimAtom, hXEq]
+        simp only [saux, auxSessSliceE, auxFgSessE, auxFgCtrE, auxFgRootSessE, auxFgRootCtrE, Expr.eval, Expr.v0,
+            Env.get, hAuxEq])
+    (by dsimp only [Expr.eval]; rw [exprRename_succ_eval, exprRename_succ_eval]; rfl)
+    (.refl _)
+    (fgRecvShadowB_scrub_and_pres hP S F opk _ _ _ hSimInv.2.1 hSimInv.2.2 hAuxInv)
+    (fun rL hrL => recvShadow_pres P S F opk _ hSimInv.1 rL (mem_support_simulateQ _ _ hrL))
 
 /-! ## 6. Arm wrappers and handle-level `AuthCoinDropRel` + invariant preservation -/
 
-private theorem a1gHaltGuard2E_scrub_eq (K_on : ℕ) {Γ : List (Ty pqAtomicSig)}
+theorem a1gHaltGuard2E_scrub_eq (K_on : ℕ) {Γ : List (Ty pqAtomicSig)}
     (paE : Expr pqAtomicOps Γ (embedTy a1gParams2Ty))
     (simE : Expr pqAtomicOps Γ (embedTy fgSimTy)) (ρ₁ ρ₂ : Env Γ)
     (hPa : paE.eval ρ₁ = paE.eval ρ₂)
@@ -6387,7 +5905,7 @@ private theorem a1sWrapNonSendArm_step (P : Primitives) (F : AuthKindFuels)
       subst hp; exact hInv
   · exact a1sDelegateCoreArm_step P F stE coreH core ρ₁ ρ₂ hStScrub hInv hCore
 
-private theorem a1gArm_initPrin_step_q (P : Primitives) (F : AuthKindFuels)
+theorem a1gArm_initPrin_step_q (P : Primitives) (F : AuthKindFuels)
     (xVal : (Ty.nat : Ty pqAtomicSig).denote) (s : a1g2ShadowStTy.denote) (qVal : authQueryAtomicTy.denote)
     (hInv : A1gFullShadowInv P s) :
     AuthCoinDropRel
@@ -6403,7 +5921,7 @@ private theorem a1gArm_initPrin_step_q (P : Primitives) (F : AuthKindFuels)
       (.snd (.fst .v1)) (.snd .v1) .v0 _ _ rfl rfl rfl rfl rfl
       (by exact hInv.1) (by exact hInv.2.1) (by exact hInv.2.2))
 
-private theorem a1gArm_corrupt_step_q (P : Primitives) (F : AuthKindFuels)
+theorem a1gArm_corrupt_step_q (P : Primitives) (F : AuthKindFuels)
     (xVal : (Ty.nat : Ty pqAtomicSig).denote) (s : a1g2ShadowStTy.denote) (qVal : authQueryAtomicTy.denote)
     (hInv : A1gFullShadowInv P s) :
     AuthCoinDropRel
@@ -6418,7 +5936,7 @@ private theorem a1gArm_corrupt_step_q (P : Primitives) (F : AuthKindFuels)
     (fgCoreArm_corrupt_scrub_and_pres P F (.snd (.fst (.fst .v1))) (.snd (.fst .v1)) (.snd .v1) .v0 _ _
       rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
 
-private theorem a1gArm_genSPK_step_q {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P) (F : AuthKindFuels)
+theorem a1gArm_genSPK_step_q {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P) (F : AuthKindFuels)
     (xVal : (Ty.prod .nat .nat : Ty pqAtomicSig).denote) (s : a1g2ShadowStTy.denote) (qVal : authQueryAtomicTy.denote)
     (hInv : A1gFullShadowInv P s) :
     AuthCoinDropRel
@@ -6434,7 +5952,7 @@ private theorem a1gArm_genSPK_step_q {P : Primitives} (hP : CryptoWellFormedPrim
       (.snd (.fst .v1)) (.snd .v1) .v0 _ _ rfl rfl rfl rfl rfl
       (by exact hInv.1) (by exact hInv.2.1) (by exact hInv.2.2))
 
-private theorem a1gArm_genOPK_step_q (P : Primitives) (F : AuthKindFuels)
+theorem a1gArm_genOPK_step_q (P : Primitives) (F : AuthKindFuels)
     (xVal : (Ty.prod .nat (.prod .nat .nat) : Ty pqAtomicSig).denote) (s : a1g2ShadowStTy.denote) (qVal : authQueryAtomicTy.denote)
     (hInv : A1gFullShadowInv P s) :
     AuthCoinDropRel
@@ -6449,42 +5967,7 @@ private theorem a1gArm_genOPK_step_q (P : Primitives) (F : AuthKindFuels)
     (fgCoreArm_genOPK_scrub_and_pres P F (.snd (.fst (.fst .v1))) (.snd (.fst .v1)) (.snd .v1) .v0 _ _
       rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
 
-private theorem a1gArm_send_step_q {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
-    (S : Setup) (F : AuthKindFuels) (opk : Bool)
-    (xVal : authSendQAtomicTy.denote) (s : a1g2ShadowStTy.denote) (qVal : authQueryAtomicTy.denote)
-    (hInv : A1gFullShadowInv P s) :
-    AuthCoinDropRel
-      (simulateQ (primElimL AuthSpecC P)
-        ((a1gArm_sendH S F opk).eval (.cons xVal (.cons (scrubA1gSt s) (.cons qVal .nil)))))
-      (Prod.map id scrubA1gSt <$> simulateQ (primElimL AuthSpecC P)
-        ((a1gArm_send S F opk).eval (.cons xVal (.cons s (.cons qVal .nil))))) ∧
-    ∀ p ∈ support (simulateQ (primElimL AuthSpecC P)
-        ((a1gArm_send S F opk).eval (.cons xVal (.cons s (.cons qVal .nil))))),
-      A1gFullShadowInv P p.2 :=
-  a1gWrapCoreArm_step P F .v1 _ _ _ _ rfl (by exact hInv)
-    (fgCoreArm_sendH_scrub_and_pres hP S F opk
-      (.fst (.fst (.fst .v1))) (.snd (.fst (.fst .v1))) (.snd (.fst .v1)) (.snd .v1) .v0 _ _
-      rfl rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
-
-private theorem a1gArm_recv_step_q {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
-    (S : Setup) (F : AuthKindFuels) (opk : Bool)
-    (xVal : _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.authRecvQAtomicTy.denote)
-    (s : a1g2ShadowStTy.denote) (qVal : authQueryAtomicTy.denote)
-    (hInv : A1gFullShadowInv P s) :
-    AuthCoinDropRel
-      (simulateQ (primElimL AuthSpecC P)
-        ((a1gArm_recv S F opk).eval (.cons xVal (.cons (scrubA1gSt s) (.cons qVal .nil)))))
-      (Prod.map id scrubA1gSt <$> simulateQ (primElimL AuthSpecC P)
-        ((a1gArm_recv S F opk).eval (.cons xVal (.cons s (.cons qVal .nil))))) ∧
-    ∀ p ∈ support (simulateQ (primElimL AuthSpecC P)
-        ((a1gArm_recv S F opk).eval (.cons xVal (.cons s (.cons qVal .nil))))),
-      A1gFullShadowInv P p.2 :=
-  a1gWrapCoreArm_step P F .v1 _ _ _ _ rfl (by exact hInv)
-    (fgCoreArm_recv_scrub_and_pres hP S F opk
-      (.snd (.fst (.fst .v1))) (.snd (.fst .v1)) (.snd .v1) .v0 _ _
-      rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
-
-private theorem a1gArm_ro_step_q (P : Primitives) (F : AuthKindFuels)
+theorem a1gArm_ro_step_q (P : Primitives) (F : AuthKindFuels)
     (xVal : (PB 192 : Ty pqAtomicSig).denote) (s : a1g2ShadowStTy.denote) (qVal : authQueryAtomicTy.denote)
     (hInv : A1gFullShadowInv P s) :
     AuthCoinDropRel
@@ -6499,7 +5982,7 @@ private theorem a1gArm_ro_step_q (P : Primitives) (F : AuthKindFuels)
     (fgCoreArm_roQuery_scrub_and_pres P F (.snd (.fst (.fst .v1))) (.snd (.fst .v1)) (.snd .v1) .v0 _ _
       rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
 
-private theorem a1gArm_roRoot_step_q {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P) (F : AuthKindFuels)
+theorem a1gArm_roRoot_step_q {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P) (F : AuthKindFuels)
     (xVal : (Ty.prod (PB 32) (PB 32) : Ty pqAtomicSig).denote) (s : a1g2ShadowStTy.denote) (qVal : authQueryAtomicTy.denote)
     (hInv : A1gFullShadowInv P s) :
     AuthCoinDropRel
@@ -6514,7 +5997,7 @@ private theorem a1gArm_roRoot_step_q {P : Primitives} (hP : CryptoWellFormedPrim
     (fgCoreArm_roRootQueryH_scrub_and_pres hP F (.snd (.fst (.fst .v1))) (.snd (.fst .v1)) (.snd .v1) .v0 _ _
       rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
 
-private theorem a1gArm_revealDh_step_q (P : Primitives) (F : AuthKindFuels)
+theorem a1gArm_revealDh_step_q (P : Primitives) (F : AuthKindFuels)
     (xVal : (Ty.unit : Ty pqAtomicSig).denote) (s : a1g2ShadowStTy.denote) (qVal : authQueryAtomicTy.denote)
     (hInv : A1gFullShadowInv P s) :
     AuthCoinDropRel
@@ -6529,7 +6012,7 @@ private theorem a1gArm_revealDh_step_q (P : Primitives) (F : AuthKindFuels)
     (fgCoreArm_revealDh_scrub_and_pres P (.snd (.fst (.fst .v1))) (.snd (.fst .v1)) (.snd .v1) _ _
       rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
 
-private theorem a1gArm_register_step_q (P : Primitives) (F : AuthKindFuels)
+theorem a1gArm_register_step_q (P : Primitives) (F : AuthKindFuels)
     (xVal : (PB 32 : Ty pqAtomicSig).denote) (s : a1g2ShadowStTy.denote) (qVal : authQueryAtomicTy.denote)
     (hInv : A1gFullShadowInv P s) :
     AuthCoinDropRel
@@ -6544,7 +6027,7 @@ private theorem a1gArm_register_step_q (P : Primitives) (F : AuthKindFuels)
     (fgCoreArm_registerKey_scrub_and_pres P (.snd (.fst (.fst .v1))) (.snd (.fst .v1)) (.snd .v1) .v0 _ _
       rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
 
-private theorem a1g2KindHandleH_step {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
+theorem a1g2KindHandleH_step {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
     (S : Setup) (b : QueryBudget) (s : a1g2ShadowStTy.denote) (t : AuthQuery S)
     (hInv : A1gFullShadowInv P s) :
     AuthCoinDropRel
@@ -6563,10 +6046,18 @@ private theorem a1g2KindHandleH_step {P : Primitives} (hP : CryptoWellFormedPrim
   · exact a1gArm_corrupt_step_q P _ _ s qVal hInv
   · exact a1gArm_genSPK_step_q hP _ _ s qVal hInv
   · exact a1gArm_genOPK_step_q P _ _ s qVal hInv
-  · exact a1gArm_send_step_q hP S _ true _ s qVal hInv
-  · exact a1gArm_send_step_q hP S _ false _ s qVal hInv
-  · exact a1gArm_recv_step_q hP S _ true _ s qVal hInv
-  · exact a1gArm_recv_step_q hP S _ false _ s qVal hInv
+  · exact a1gWrapCoreArm_step P _ .v1 _ _ _ _ rfl (by exact hInv)
+      (fgCoreArm_sendH_scrub_and_pres hP S _ true (.fst (.fst (.fst .v1))) (.snd (.fst (.fst .v1))) (.snd (.fst .v1))
+          (.snd .v1) .v0 _ _ rfl rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
+  · exact a1gWrapCoreArm_step P _ .v1 _ _ _ _ rfl (by exact hInv)
+      (fgCoreArm_sendH_scrub_and_pres hP S _ false (.fst (.fst (.fst .v1))) (.snd (.fst (.fst .v1))) (.snd (.fst .v1))
+          (.snd .v1) .v0 _ _ rfl rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
+  · exact a1gWrapCoreArm_step P _ .v1 _ _ _ _ rfl (by exact hInv)
+      (fgCoreArm_recv_scrub_and_pres hP S _ true (.snd (.fst (.fst .v1))) (.snd (.fst .v1))
+          (.snd .v1) .v0 _ _ rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
+  · exact a1gWrapCoreArm_step P _ .v1 _ _ _ _ rfl (by exact hInv)
+      (fgCoreArm_recv_scrub_and_pres hP S _ false (.snd (.fst (.fst .v1))) (.snd (.fst .v1))
+          (.snd .v1) .v0 _ _ rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
   · exact a1gArm_ro_step_q P _ _ s qVal hInv
   · exact a1gArm_roRoot_step_q hP _ _ s qVal hInv
   · exact a1gArm_revealDh_step_q P _ _ s qVal hInv
@@ -6805,150 +6296,6 @@ private theorem a1sArm_send_step {P : Primitives} (hP : CryptoWellFormedPrimitiv
         dsimp only [Expr.eval, Expr.v0] at hp; simp only [ckx_get_zero] at hp
         exact (hDel u0).2 p hp
 
-private theorem a1sArm_initPrin_step_q (P : Primitives) (F : AuthKindFuels)
-    (xVal : (Ty.nat : Ty pqAtomicSig).denote) (s : a1s2ShadowStTy.denote) (qVal : authQueryAtomicTy.denote)
-    (hInv : A1sFullShadowInv P s) :
-    AuthCoinDropRel
-      (simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_initPrin F).eval (.cons xVal (.cons (scrubA1sSt s) (.cons qVal .nil)))))
-      (Prod.map id scrubA1sSt <$> simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_initPrin F).eval (.cons xVal (.cons s (.cons qVal .nil))))) ∧
-    ∀ p ∈ support (simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_initPrin F).eval (.cons xVal (.cons s (.cons qVal .nil))))),
-      A1sFullShadowInv P p.2 :=
-  a1sWrapNonSendArm_step P F .v1 _ _ _ _ rfl (by exact hInv)
-    (fgCoreArm_initPrin_scrub_and_pres P F (a1sCaseAPa2AtomicE (.fst .v1)) (a1sSimAtomicE (.fst .v1))
-      (a1sSigBAtomicE (.fst .v1)) (.snd .v1) .v0 _ _
-      (a1sCaseAPa2AtomicE_scrub_eq (.fst .v1) _ _ rfl) rfl rfl rfl rfl
-      (a1sCaseAPa2AtomicE_inv P _ _ (by exact hInv.1))
-      (by exact hInv.2.1) (by exact hInv.2.2))
-
-private theorem a1sArm_corrupt_step_q (P : Primitives) (F : AuthKindFuels)
-    (xVal : (Ty.nat : Ty pqAtomicSig).denote) (s : a1s2ShadowStTy.denote) (qVal : authQueryAtomicTy.denote)
-    (hInv : A1sFullShadowInv P s) :
-    AuthCoinDropRel
-      (simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_corrupt F).eval (.cons xVal (.cons (scrubA1sSt s) (.cons qVal .nil)))))
-      (Prod.map id scrubA1sSt <$> simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_corrupt F).eval (.cons xVal (.cons s (.cons qVal .nil))))) ∧
-    ∀ p ∈ support (simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_corrupt F).eval (.cons xVal (.cons s (.cons qVal .nil))))),
-      A1sFullShadowInv P p.2 :=
-  a1sWrapNonSendArm_step P F .v1 _ _ _ _ rfl (by exact hInv)
-    (fgCoreArm_corrupt_scrub_and_pres P F (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1)) (.snd .v1) .v0 _ _
-      rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
-
-private theorem a1sArm_genSPK_step_q {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P) (F : AuthKindFuels)
-    (xVal : (Ty.prod .nat .nat : Ty pqAtomicSig).denote) (s : a1s2ShadowStTy.denote) (qVal : authQueryAtomicTy.denote)
-    (hInv : A1sFullShadowInv P s) :
-    AuthCoinDropRel
-      (simulateQ (primElimL AuthSpecC P)
-        ((a1sArm_genSPKH F).eval (.cons xVal (.cons (scrubA1sSt s) (.cons qVal .nil)))))
-      (Prod.map id scrubA1sSt <$> simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_genSPK F).eval (.cons xVal (.cons s (.cons qVal .nil))))) ∧
-    ∀ p ∈ support (simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_genSPK F).eval (.cons xVal (.cons s (.cons qVal .nil))))),
-      A1sFullShadowInv P p.2 :=
-  a1sWrapNonSendArm_step P F .v1 _ _ _ _ rfl (by exact hInv)
-    (fgCoreArm_genSPKH_scrub_and_pres hP F (a1sCaseAPa2AtomicE (.fst .v1)) (a1sSimAtomicE (.fst .v1))
-      (a1sSigBAtomicE (.fst .v1)) (.snd .v1) .v0 _ _
-      (a1sCaseAPa2AtomicE_scrub_eq (.fst .v1) _ _ rfl) rfl rfl rfl rfl
-      (a1sCaseAPa2AtomicE_inv P _ _ (by exact hInv.1))
-      (by exact hInv.2.1) (by exact hInv.2.2))
-
-private theorem a1sArm_genOPK_step_q (P : Primitives) (F : AuthKindFuels)
-    (xVal : (Ty.prod .nat (.prod .nat .nat) : Ty pqAtomicSig).denote) (s : a1s2ShadowStTy.denote) (qVal : authQueryAtomicTy.denote)
-    (hInv : A1sFullShadowInv P s) :
-    AuthCoinDropRel
-      (simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_genOPK F).eval (.cons xVal (.cons (scrubA1sSt s) (.cons qVal .nil)))))
-      (Prod.map id scrubA1sSt <$> simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_genOPK F).eval (.cons xVal (.cons s (.cons qVal .nil))))) ∧
-    ∀ p ∈ support (simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_genOPK F).eval (.cons xVal (.cons s (.cons qVal .nil))))),
-      A1sFullShadowInv P p.2 :=
-  a1sWrapNonSendArm_step P F .v1 _ _ _ _ rfl (by exact hInv)
-    (fgCoreArm_genOPK_scrub_and_pres P F (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1)) (.snd .v1) .v0 _ _
-      rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
-
-private theorem a1sArm_recv_step_q {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
-    (S : Setup) (F : AuthKindFuels) (opk : Bool)
-    (xVal : _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthCoreK.authRecvQAtomicTy.denote)
-    (s : a1s2ShadowStTy.denote) (qVal : authQueryAtomicTy.denote)
-    (hInv : A1sFullShadowInv P s) :
-    AuthCoinDropRel
-      (simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_recv S F opk).eval (.cons xVal (.cons (scrubA1sSt s) (.cons qVal .nil)))))
-      (Prod.map id scrubA1sSt <$> simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_recv S F opk).eval (.cons xVal (.cons s (.cons qVal .nil))))) ∧
-    ∀ p ∈ support (simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_recv S F opk).eval (.cons xVal (.cons s (.cons qVal .nil))))),
-      A1sFullShadowInv P p.2 :=
-  a1sWrapNonSendArm_step P F .v1 _ _ _ _ rfl (by exact hInv)
-    (fgCoreArm_recv_scrub_and_pres hP S F opk
-      (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1)) (.snd .v1) .v0 _ _
-      rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
-
-private theorem a1sArm_ro_step_q (P : Primitives) (F : AuthKindFuels)
-    (xVal : (PB 192 : Ty pqAtomicSig).denote) (s : a1s2ShadowStTy.denote) (qVal : authQueryAtomicTy.denote)
-    (hInv : A1sFullShadowInv P s) :
-    AuthCoinDropRel
-      (simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_roQuery F).eval (.cons xVal (.cons (scrubA1sSt s) (.cons qVal .nil)))))
-      (Prod.map id scrubA1sSt <$> simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_roQuery F).eval (.cons xVal (.cons s (.cons qVal .nil))))) ∧
-    ∀ p ∈ support (simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_roQuery F).eval (.cons xVal (.cons s (.cons qVal .nil))))),
-      A1sFullShadowInv P p.2 :=
-  a1sWrapNonSendArm_step P F .v1 _ _ _ _ rfl (by exact hInv)
-    (fgCoreArm_roQuery_scrub_and_pres P F (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1)) (.snd .v1) .v0 _ _
-      rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
-
-private theorem a1sArm_roRoot_step_q {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P) (F : AuthKindFuels)
-    (xVal : (Ty.prod (PB 32) (PB 32) : Ty pqAtomicSig).denote) (s : a1s2ShadowStTy.denote) (qVal : authQueryAtomicTy.denote)
-    (hInv : A1sFullShadowInv P s) :
-    AuthCoinDropRel
-      (simulateQ (primElimL AuthSpecC P)
-        ((a1sArm_roRootQueryH F).eval (.cons xVal (.cons (scrubA1sSt s) (.cons qVal .nil)))))
-      (Prod.map id scrubA1sSt <$> simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_roRootQuery F).eval (.cons xVal (.cons s (.cons qVal .nil))))) ∧
-    ∀ p ∈ support (simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_roRootQuery F).eval (.cons xVal (.cons s (.cons qVal .nil))))),
-      A1sFullShadowInv P p.2 :=
-  a1sWrapNonSendArm_step P F .v1 _ _ _ _ rfl (by exact hInv)
-    (fgCoreArm_roRootQueryH_scrub_and_pres hP F (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1)) (.snd .v1) .v0 _ _
-      rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
-
-private theorem a1sArm_revealDh_step_q (P : Primitives) (F : AuthKindFuels)
-    (xVal : (Ty.unit : Ty pqAtomicSig).denote) (s : a1s2ShadowStTy.denote) (qVal : authQueryAtomicTy.denote)
-    (hInv : A1sFullShadowInv P s) :
-    AuthCoinDropRel
-      (simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_revealDh F).eval (.cons xVal (.cons (scrubA1sSt s) (.cons qVal .nil)))))
-      (Prod.map id scrubA1sSt <$> simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_revealDh F).eval (.cons xVal (.cons s (.cons qVal .nil))))) ∧
-    ∀ p ∈ support (simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_revealDh F).eval (.cons xVal (.cons s (.cons qVal .nil))))),
-      A1sFullShadowInv P p.2 :=
-  a1sWrapNonSendArm_step P F .v1 _ _ _ _ rfl (by exact hInv)
-    (fgCoreArm_revealDh_scrub_and_pres P (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1)) (.snd .v1) _ _
-      rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
-
-private theorem a1sArm_register_step_q (P : Primitives) (F : AuthKindFuels)
-    (xVal : (PB 32 : Ty pqAtomicSig).denote) (s : a1s2ShadowStTy.denote) (qVal : authQueryAtomicTy.denote)
-    (hInv : A1sFullShadowInv P s) :
-    AuthCoinDropRel
-      (simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_registerKey F).eval (.cons xVal (.cons (scrubA1sSt s) (.cons qVal .nil)))))
-      (Prod.map id scrubA1sSt <$> simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_registerKey F).eval (.cons xVal (.cons s (.cons qVal .nil))))) ∧
-    ∀ p ∈ support (simulateQ (primElimL AuthSpecC P)
-        ((AuthGapDhK.a1sArm_registerKey F).eval (.cons xVal (.cons s (.cons qVal .nil))))),
-      A1sFullShadowInv P p.2 :=
-  a1sWrapNonSendArm_step P F .v1 _ _ _ _ rfl (by exact hInv)
-    (fgCoreArm_registerKey_scrub_and_pres P (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1)) (.snd .v1) .v0 _ _
-      rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
-
 private theorem a1s2KindHandleH_step {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
     (S : Setup) (b : QueryBudget) (s : a1s2ShadowStTy.denote) (t : AuthQuery S)
     (hInv : A1sFullShadowInv P s) :
@@ -6964,18 +6311,40 @@ private theorem a1s2KindHandleH_step {P : Primitives} (hP : CryptoWellFormedPrim
   rw [dispatchAuthQ_eval_qenc _ _ t rfl, dispatchAuthQ_eval_qenc _ _ t rfl]
   set qVal := (authCodec S).qenc t
   cases t
-  · exact a1sArm_initPrin_step_q P _ _ s qVal hInv
-  · exact a1sArm_corrupt_step_q P _ _ s qVal hInv
-  · exact a1sArm_genSPK_step_q hP _ _ s qVal hInv
-  · exact a1sArm_genOPK_step_q P _ _ s qVal hInv
+  · exact a1sWrapNonSendArm_step P _ .v1 _ _ _ _ rfl (by exact hInv)
+      (fgCoreArm_initPrin_scrub_and_pres P _ (a1sCaseAPa2AtomicE (.fst .v1)) (a1sSimAtomicE (.fst .v1))
+        (a1sSigBAtomicE (.fst .v1)) (.snd .v1) .v0 _ _ (a1sCaseAPa2AtomicE_scrub_eq (.fst .v1) _ _ rfl) rfl rfl rfl rfl
+        (a1sCaseAPa2AtomicE_inv P _ _ (by exact hInv.1)) (by exact hInv.2.1) (by exact hInv.2.2))
+  · exact a1sWrapNonSendArm_step P _ .v1 _ _ _ _ rfl (by exact hInv)
+      (fgCoreArm_corrupt_scrub_and_pres P _ (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1))
+          (.snd .v1) .v0 _ _ rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
+  · exact a1sWrapNonSendArm_step P _ .v1 _ _ _ _ rfl (by exact hInv)
+      (fgCoreArm_genSPKH_scrub_and_pres hP _ (a1sCaseAPa2AtomicE (.fst .v1)) (a1sSimAtomicE (.fst .v1))
+        (a1sSigBAtomicE (.fst .v1)) (.snd .v1) .v0 _ _ (a1sCaseAPa2AtomicE_scrub_eq (.fst .v1) _ _ rfl) rfl rfl rfl rfl
+        (a1sCaseAPa2AtomicE_inv P _ _ (by exact hInv.1)) (by exact hInv.2.1) (by exact hInv.2.2))
+  · exact a1sWrapNonSendArm_step P _ .v1 _ _ _ _ rfl (by exact hInv)
+      (fgCoreArm_genOPK_scrub_and_pres P _ (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1))
+          (.snd .v1) .v0 _ _ rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
   · exact a1sArm_send_step hP S _ true _ s qVal qVal hInv
   · exact a1sArm_send_step hP S _ false _ s qVal qVal hInv
-  · exact a1sArm_recv_step_q hP S _ true _ s qVal hInv
-  · exact a1sArm_recv_step_q hP S _ false _ s qVal hInv
-  · exact a1sArm_ro_step_q P _ _ s qVal hInv
-  · exact a1sArm_roRoot_step_q hP _ _ s qVal hInv
-  · exact a1sArm_revealDh_step_q P _ _ s qVal hInv
-  · exact a1sArm_register_step_q P _ _ s qVal hInv
+  · exact a1sWrapNonSendArm_step P _ .v1 _ _ _ _ rfl (by exact hInv)
+      (fgCoreArm_recv_scrub_and_pres hP S _ true (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1))
+          (.snd .v1) .v0 _ _ rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
+  · exact a1sWrapNonSendArm_step P _ .v1 _ _ _ _ rfl (by exact hInv)
+      (fgCoreArm_recv_scrub_and_pres hP S _ false (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1))
+          (.snd .v1) .v0 _ _ rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
+  · exact a1sWrapNonSendArm_step P _ .v1 _ _ _ _ rfl (by exact hInv)
+      (fgCoreArm_roQuery_scrub_and_pres P _ (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1))
+          (.snd .v1) .v0 _ _ rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
+  · exact a1sWrapNonSendArm_step P _ .v1 _ _ _ _ rfl (by exact hInv)
+      (fgCoreArm_roRootQueryH_scrub_and_pres hP _ (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1))
+          (.snd .v1) .v0 _ _ rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
+  · exact a1sWrapNonSendArm_step P _ .v1 _ _ _ _ rfl (by exact hInv)
+      (fgCoreArm_revealDh_scrub_and_pres P (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1))
+          (.snd .v1) _ _ rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
+  · exact a1sWrapNonSendArm_step P _ .v1 _ _ _ _ rfl (by exact hInv)
+      (fgCoreArm_registerKey_scrub_and_pres P (a1sSimAtomicE (.fst .v1)) (a1sSigBAtomicE (.fst .v1))
+          (.snd .v1) .v0 _ _ rfl rfl rfl rfl (by exact hInv.2.1) (by exact hInv.2.2))
 
 /-! ## 7. Init/Finish invariants and program-level `AuthCoinDropRel` -/
 
@@ -7118,7 +6487,7 @@ private theorem fgExtract2K_scrub_eq (S : Setup) (F : AuthKindFuels)
             simp only [ckx_step_wk, ckx_refl_wk, ckx_get_succ, ckx_get_zero])]
   ceAuto
 
-private theorem a1g2KindFinish_scrub_eq (S : Setup) (b : QueryBudget)
+theorem a1g2KindFinish_scrub_eq (S : Setup) (b : QueryBudget)
     (s : a1g2ShadowStTy.denote) (bOut : Bool) :
     (AuthGapDhK.a1g2KindFinish S b).eval (.cons (scrubA1gSt s) (.cons bOut .nil)) =
       (AuthGapDhK.a1g2KindFinish S b).eval (.cons s (.cons bOut .nil)) := by
@@ -7212,7 +6581,7 @@ private theorem simulateQ_handlerImpl_coinDrop_scrub {Sg : Sig} {O : Ops Sg} {ι
         obtain ⟨p, hp, hbs⟩ := hbs
         exact (ih (C.rdec t p.1) p.2 (hPres p hp)).2 bs hbs
 
-private theorem costedReduction_auth_elim_scrub (S : Setup) (P : Primitives)
+theorem costedReduction_auth_elim_scrub (S : Setup) (P : Primitives)
     {rIn σ out : Ty pqAtomicSig}
     (init : Comp pqAtomicOps pqAuthSigAndDdhIface [rIn] (.prod .unit σ))
     (handleH handle : Comp pqAtomicOps pqAuthSigAndDdhIface [σ, (authCodec S).Q] (.prod (authCodec S).R σ))

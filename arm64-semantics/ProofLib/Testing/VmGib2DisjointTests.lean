@@ -28,9 +28,9 @@ set_option autoImplicit false
 
 public section
 
-namespace Carbon.Testing
+namespace AtomSep.Testing
 
-open Arm64 Arm64.Process Carbon
+open Arm64 Arm64.Process AtomSep
 
 /-! ## 1. Positive Spatial Disjointness & `6 GiB` `.gib2` `SYS_mmap` Tests -/
 
@@ -258,4 +258,149 @@ is false
 example : Arm64.pageAlignUp (0x40021000#64).toNat ≤ VaGranularity.gib1.maxVmaBytes := by
   decide
 
-end Carbon.Testing
+/-! ## 5. `.mib64` Multi-Slot `maxLargeVmaBytes` (`256 MiB + 128 KiB`) Positive & Negative Tests -/
+
+/-- Positive test: `step_sys_mmap_anon_rw_zero_vma_large_at_in_ctx .mib64` maps a `256 MiB + 4 KiB`
+    (`0x10001000` B) anonymous region consuming `6` `vaSlotsAt .mib64` credits out of `2,514,600`. -/
+theorem test_mib64_large_vma_256mib_plus_page
+    (onExit : ProcessOutcome → Prop) (pc : BitVec 64) (ctx R : SepProp) [SepPersistent ctx]
+    (rb : MachineRegs) (post : BitVec 64 → SepProp)
+    (hcode : ctx ⊢ codeAt pc (leBytes32 svc0InstrWord))
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_MMAP)
+    (hlen : rb.x1 = 0x10000014#64)
+    (hprot : rb.x2 = MMAP_PROT_RW)
+    (hflags : rb.x3 = MMAP_FLAGS_PRIVATE_ANON)
+    (hoff0 : rb.x5 = 0#64)
+    (hcont : ∀ base : BitVec 64,
+      MMAP_MIN_ADDR ≤ base.toNat →
+      base.toNat % PAGE_SIZE = 0 →
+      base.toNat + 0x10001000 ≤ USER_VA_LIMIT →
+      Reaches onExit (pc + 4#64)
+        (ctx ∗ regsOwn { rb with x0 := base } ∗
+         ptsTo base .full (List.replicate 0x10001000 0#8) ∗
+         anonRange base 0x10001000 ∗
+         vmaTokenAt .mib64 base 0x10001000 ∗
+         vaSlotsAt .mib64 2514594 ∗ R) post) :
+    Reaches onExit pc
+      (ctx ∗ regsOwn rb ∗ physMem 0x10001000 ∗ vaSlotsAt .mib64 (2514594 + 6) ∗ R) post := by
+  have hpg : Arm64.pageAlignUp rb.x1.toNat = 0x10001000 := by rw [hlen]; decide
+  have hcost : vmaTokenSlotCost .mib64 (Arm64.pageAlignUp rb.x1.toNat) = 6 := by rw [hpg]; decide
+  have hsize : Arm64.pageAlignUp rb.x1.toNat ≤ VaGranularity.mib64.maxLargeVmaBytes := by
+    rw [hpg]; decide
+  have hres : VaGranularity.mib64.largeMmapReserve (Arm64.pageAlignUp rb.x1.toNat) ≤
+      2514594 + vmaTokenSlotCost .mib64 (Arm64.pageAlignUp rb.x1.toNat) := by
+    rw [hpg]; decide
+  rw [← hpg, ← hcost]
+  exact Reaches.step_sys_mmap_anon_rw_zero_vma_large_at_in_ctx .mib64 (k := 2514594)
+    hcode halign hnr (by rw [hlen]; decide) hsize hprot (Or.inl hflags) hoff0 hres
+    fun base hmin hpgl hlim => by
+      rw [hpg] at hlim ⊢
+      exact hcont base hmin hpgl hlim
+
+/-- Positive test: `step_sys_munmap_vma_exact_at_in_ctx .mib64` redeems a `256 MiB + 4 KiB`
+    `vmaTokenAt .mib64` into its full `6` `vaSlotsAt .mib64` credits. -/
+theorem test_mib64_munmap_vma_exact_large
+    (onExit : ProcessOutcome → Prop) (pc : BitVec 64) (ctx R : SepProp) [SepPersistent ctx]
+    (rb : MachineRegs) (post : BitVec 64 → SepProp)
+    (hcode : ctx ⊢ codeAt pc (leBytes32 svc0InstrWord))
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_MUNMAP)
+    (hpg0 : rb.x0.toNat % PAGE_SIZE = 0)
+    (hlen : rb.x1 = 0x10001000#64)
+    (hlim : rb.x0.toNat + 0x10001000 ≤ USER_VA_LIMIT)
+    (hcont : Reaches onExit (pc + 4#64)
+      (ctx ∗ regsOwn { rb with x0 := 0#64 } ∗
+       physMem 0x10001000 ∗ vaSlotsAt .mib64 6 ∗ R) post) :
+    Reaches onExit pc
+      (ctx ∗ regsOwn rb ∗ ptsToUninit rb.x0 0x10001000 ∗
+       vmaTokenAt .mib64 rb.x0 0x10001000 ∗ R) post := by
+  have hpg : Arm64.pageAlignUp rb.x1.toNat = 0x10001000 := by rw [hlen]; decide
+  have hcost : vmaTokenSlotCost .mib64 (Arm64.pageAlignUp rb.x1.toNat) = 6 := by rw [hpg]; decide
+  rw [← hpg]
+  exact Reaches.step_sys_munmap_vma_exact_at_in_ctx .mib64
+    (P := ptsToUninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat))
+    (refund := Arm64.pageAlignUp rb.x1.toNat)
+    hcode halign hnr hpg0 (by rw [hlen]; decide) (by rw [hpg]; exact hlim)
+    (MunmapRegion.uninit rb.x0 (Arm64.pageAlignUp rb.x1.toNat) (by rw [hpg]; decide))
+    (by rw [hcost, hpg]; exact hcont)
+
+/-- Positive test: `step_sys_mremap_maymove_vma_large_at_in_ctx .mib64` grows a `64 MiB` VMA
+    (`cost = 2`) into a `256 MiB + 4 KiB` VMA (`cost = 6`, `delta = 4`) under the `2,514,600` reserve. -/
+theorem test_mib64_mremap_vma_large
+    (onExit : ProcessOutcome → Prop) (pc : BitVec 64) (ctx R : SepProp) [SepPersistent ctx]
+    (rb : MachineRegs) (bs : List (BitVec 8)) (post : BitVec 64 → SepProp)
+    (hcode : ctx ⊢ codeAt pc (leBytes32 svc0InstrWord))
+    (halign : pc.toNat % 4 = 0)
+    (hnr : rb.x8 = SYS_MREMAP)
+    (hflags : rb.x3 = MREMAP_MAYMOVE)
+    (hpg0 : rb.x0.toNat % PAGE_SIZE = 0)
+    (hold : rb.x1 = 0x4000000#64)
+    (hnew : rb.x2 = 0x10001000#64)
+    (hlim : rb.x0.toNat + 0x4000000 ≤ USER_VA_LIMIT)
+    (hbs : bs.length ≤ 0x4000000)
+    (hsucc : ∀ newBase : BitVec 64,
+      MMAP_MIN_ADDR ≤ newBase.toNat →
+      newBase.toNat % PAGE_SIZE = 0 →
+      newBase.toNat + 0x10001000 ≤ USER_VA_LIMIT →
+      Reaches onExit (pc + 4#64)
+        (ctx ∗ regsOwn { rb with x0 := newBase } ∗
+         ptsTo newBase .full bs ∗
+         ptsToUninit (newBase + BitVec.ofNat 64 bs.length) (0x10001000 - bs.length) ∗
+         anonRange newBase 0x10001000 ∗
+         vmaTokenAt .mib64 newBase 0x10001000 ∗
+         vaSlotsAt .mib64 2514596 ∗ R) post)
+    (hfail : ∀ errRet : BitVec 64,
+      (errRet = -ENOMEM ∨ errRet = EFAULT_RET) →
+      Reaches onExit (pc + 4#64)
+        (ctx ∗ regsOwn { rb with x0 := errRet } ∗
+         ptsTo rb.x0 .full bs ∗
+         ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (0x4000000 - bs.length) ∗
+         anonRange rb.x0 0x4000000 ∗
+         vmaTokenAt .mib64 rb.x0 0x4000000 ∗
+         physMem (0x10001000 - 0x4000000) ∗
+         vaSlotsAt .mib64 (2514596 + 4) ∗ R) post) :
+    Reaches onExit pc
+      (ctx ∗ regsOwn rb ∗ ptsTo rb.x0 .full bs ∗
+       ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (0x4000000 - bs.length) ∗
+       anonRange rb.x0 0x4000000 ∗ vmaTokenAt .mib64 rb.x0 0x4000000 ∗
+       physMem (0x10001000 - 0x4000000) ∗ vaSlotsAt .mib64 (2514596 + 4) ∗ R) post := by
+  have hold_pg : Arm64.pageAlignUp rb.x1.toNat = 0x4000000 := by rw [hold]; decide
+  have hnew_pg : Arm64.pageAlignUp rb.x2.toNat = 0x10001000 := by rw [hnew]; decide
+  have hdelta : vmaTokenSlotCost .mib64 (Arm64.pageAlignUp rb.x2.toNat) -
+      vmaTokenSlotCost .mib64 (Arm64.pageAlignUp rb.x1.toNat) = 4 := by
+    rw [hold_pg, hnew_pg]; decide
+  rw [← hold_pg, ← hnew_pg, ← hdelta]
+  exact Reaches.step_sys_mremap_maymove_vma_large_at_in_ctx .mib64 (bs := bs) (k := 2514596)
+    hcode halign hnr hflags hpg0 (by rw [hold]; decide) (by rw [hnew]; decide)
+    (by rw [hold_pg, hnew_pg]; decide)
+    (by rw [hnew_pg]; decide)
+    (by rw [hdelta]; decide)
+    (by rw [hdelta, hnew_pg]; decide)
+    (by rw [hold_pg]; exact hlim)
+    (by rw [hold_pg]; exact hbs)
+    (fun nb hmin hpgn hlimn => by rw [hnew_pg] at hlimn ⊢; exact hsucc nb hmin hpgn hlimn)
+    (fun err herr => by rw [hdelta, hold_pg, hnew_pg]; exact hfail err herr)
+
+-- Negative test: below the `2,514,600` `.mib64` multi-slot pigeonhole reserve (`2,514,599`),
+-- `largeMmapReserve` rejects a `> 64 MiB` mapping.
+/--
+error: Tactic `decide` proved that the proposition
+  VaGranularity.mib64.largeMmapReserve (Arm64.pageAlignUp (268439552#64).toNat) ≤ 2514599
+is false
+-/
+#guard_msgs in
+example : VaGranularity.mib64.largeMmapReserve (Arm64.pageAlignUp (0x10001000#64).toNat) ≤ 2514599 := by
+  decide
+
+-- Negative test: requests exceeding `VaGranularity.mib64.maxLargeVmaBytes` (`256 MiB + 132 KiB`) are rejected.
+/--
+error: Tactic `decide` proved that the proposition
+  Arm64.pageAlignUp (268570624#64).toNat ≤ VaGranularity.mib64.maxLargeVmaBytes
+is false
+-/
+#guard_msgs in
+example : Arm64.pageAlignUp (0x10021000#64).toNat ≤ VaGranularity.mib64.maxLargeVmaBytes := by
+  decide
+
+end AtomSep.Testing

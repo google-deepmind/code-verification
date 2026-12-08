@@ -51,6 +51,11 @@ set_option autoImplicit false
 
 namespace Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsAux
 
+open DY.Libsignal.Composed.Refinement (VisEventKind aliceDraws lastSent newIndices newRandoms randTerm
+  receivedPlaintext rngEntry setupTrace)
+open DY.Libsignal.PQXDH (PQXDHEvent PQXDHState anyEventOnTrace)
+open DY.Libsignal.TripleRatchet (anyEventOnTrace_eq_at?)
+
 set_option maxRecDepth 200000
 
 open scoped DY.Libsignal.Composed
@@ -71,22 +76,17 @@ attribute [local instance]
 open DY
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.TripleRatchet
-  (TRState TRSignalMsg TREvent
-   messageVersion recvChainFor consumeMessageKey skippedSeeds)
+  (TRState TRSignalMsg TREvent messageVersion recvChainFor consumeMessageKey skippedSeeds)
 open DY.Libsignal.Composed.Refinement
-  (ProtocolSetup OpaqueSymbolSemantics Ghost VisEntry
-   setupPublic setupSecret setupSent setupRandoms
+  (ProtocolSetup OpaqueSymbolSemantics Ghost VisEntry setupPublic setupSecret setupSent setupRandoms
    storedStates availableStates ownKeys storedSecrets plaintextTerms
    TrialCtx whisperTrials storedRatchetKeys bobDoneBaseKeys gamma)
 open Symbolic.Proofs.Tests.Shared.Composed.Runs
-  (registerIdentityTr genSignedPrekeyTr genPQPrekeyTr
-   Runs.registerIdentity Runs.genSignedPrekey Runs.genPQPrekey
+  (registerIdentityTr genSignedPrekeyTr genPQPrekeyTr Runs.registerIdentity Runs.genSignedPrekey Runs.genPQPrekey
    RndE NetE EvT EvP EvC StT StP rnd encMsg encSt encTr aliceTr aliceTrOpt
    exposeCkrTr exposeCksTr)
 open Symbolic.Proofs.Tests.Shared.Composed.HonestSession
-  (ikA ikB spkB pqskB spkNonce pqNonce o1
-   m0 m1 m2 m3 key0 key1 key2 key3
-   stA0 stA1 stA2 stA4 stA5 stB1 stB2 stB3
+  (ikA ikB spkB pqskB spkNonce pqNonce o1 m0 m1 m2 m3 key0 key1 key2 key3 stA0 stA1 stA2 stA4 stA5 stB1 stB2 stB3
    t1 t2 t3 t4 t5 t6 t7 t8 t9 t10 t11 t12 t13 t14
    t4_length t5_length t6_length t7_length t8_length t9_length t10_length t13_length)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionEval
@@ -107,9 +107,7 @@ theorem decide_bytes_composed_eq_fast (a b : DY.Bytes) :
     @decide (a = b) (decEqBytesFast a b) := by
   rw [instDecidableEqBytes_composed]
 
-theorem decide_bytes_tr_eq_fast (a b : DY.Bytes) :
-    @decide (a = b)
-      (@DY.instDecidableEqBytes
+theorem decide_bytes_tr_eq_fast (a b : DY.Bytes) : @decide (a = b) (@DY.instDecidableEqBytes
         (@DY.Libsignal.TripleRatchet.HasExecBytes.bytesFunc
           (@DY.Libsignal.Composed.HasExecBytes.toTRExecBytes DY.Libsignal.Composed.instHasExecBytes))
         a b) =
@@ -149,36 +147,30 @@ private theorem getMessageSentAt_append_of_lt {E1 : Type} [ExecTraceTypes.Has E1
   simp only [DY.Trace.getMessageSentAt_eq_1, at?_append_of_lt tr e hi]
 
 private theorem getMessageSentAt_append_self (tr : ExecTrace) (b : DY.Bytes) :
-    (tr.append (Symbolic.Proofs.Tests.Shared.Composed.Runs.NetE b)).getMessageSentAt tr.length =
-      some b := by
+    (tr.append (Symbolic.Proofs.Tests.Shared.Composed.Runs.NetE b)).getMessageSentAt tr.length = some b := by
   simp only [DY.Trace.getMessageSentAt_eq_1, at?_append_self]
   rfl
 
-private theorem range_filterMap_at?_append {E1 E2 α : Type}
-    [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
+private theorem range_filterMap_at?_append {E1 E2 α : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
     (tr : ExecTrace) (e : E1) (f : Option E2 → Option α) :
     ((List.range (tr.append e).length).filterMap fun i => f ((tr.append e).at? i)) =
       ((List.range tr.length).filterMap fun i => f (tr.at? i)) ++
       (f (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry))).toList := by
-  rw [length_append, List.range_succ, List.filterMap_append, List.filterMap_cons,
-    List.filterMap_nil, at?_append_self]
+  rw [length_append, List.range_succ, List.filterMap_append, List.filterMap_cons, List.filterMap_nil, at?_append_self]
   refine congrArg (· ++ _) (List.filterMap_congr fun i hi => ?_)
   rw [at?_append_of_lt tr e (List.mem_range.mp hi)]
 
-private theorem newIndices_self (tr : ExecTrace) :
-    DY.Libsignal.Composed.Refinement.newIndices tr tr = [] := by
-  simp [DY.Libsignal.Composed.Refinement.newIndices]
+private theorem newIndices_self (tr : ExecTrace) : newIndices tr tr = [] := by
+  simp [newIndices]
 
-private theorem newIndices_filterMap_at?_append {E1 E2 α : Type}
-    [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
-    (tr₀ tr : ExecTrace) (e : E1) (f : Nat → Option E2 → Option α)
-    (hle : tr₀.length ≤ tr.length) :
-    ((DY.Libsignal.Composed.Refinement.newIndices tr₀ (tr.append e)).filterMap fun i =>
+private theorem newIndices_filterMap_at?_append {E1 E2 α : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
+    (tr₀ tr : ExecTrace) (e : E1) (f : Nat → Option E2 → Option α) (hle : tr₀.length ≤ tr.length) :
+    ((newIndices tr₀ (tr.append e)).filterMap fun i =>
         f i ((tr.append e).at? i)) =
-      ((DY.Libsignal.Composed.Refinement.newIndices tr₀ tr).filterMap fun i =>
+      ((newIndices tr₀ tr).filterMap fun i =>
         f i (tr.at? i)) ++
       (f tr.length (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry))).toList := by
-  unfold DY.Libsignal.Composed.Refinement.newIndices
+  unfold newIndices
   rw [length_append, show tr.length + 1 - tr₀.length = (tr.length - tr₀.length) + 1 by omega,
     List.range'_concat, show tr₀.length + 1 * (tr.length - tr₀.length) = tr.length by omega,
     List.filterMap_append, List.filterMap_cons, List.filterMap_nil, at?_append_self]
@@ -186,40 +178,33 @@ private theorem newIndices_filterMap_at?_append {E1 E2 α : Type}
   have hi' := List.mem_range'_1.mp hi
   rw [at?_append_of_lt tr e (by omega)]
 
-private theorem someEventB_nil (p : DY.Libsignal.PQXDH.PQXDHEvent → Bool) :
-    (DY.Libsignal.PQXDH.anyEventOnTrace DY.Libsignal.PQXDH.PQXDHEvent) Trace.nil p = false := by
-  rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
+private theorem someEventB_nil (p : PQXDHEvent → Bool) : (anyEventOnTrace PQXDHEvent) Trace.nil p = false := by
+  rw [anyEventOnTrace_eq_at?]
   rw [DY.Trace.length_eq_1]; rfl
 
 private theorem someEventB_append {E1 : Type} [ExecTraceTypes.Has E1]
-    (tr : ExecTrace) (e : E1) (p : DY.Libsignal.PQXDH.PQXDHEvent → Bool) :
-    (DY.Libsignal.PQXDH.anyEventOnTrace DY.Libsignal.PQXDH.PQXDHEvent) (tr.append e) p =
-      ((DY.Libsignal.PQXDH.anyEventOnTrace DY.Libsignal.PQXDH.PQXDHEvent) tr p ||
+    (tr : ExecTrace) (e : E1) (p : PQXDHEvent → Bool) :
+    (anyEventOnTrace PQXDHEvent) (tr.append e) p = ((anyEventOnTrace PQXDHEvent) tr p ||
         match (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-            Option (ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) with
+            Option (ProtocolEvent.ExecEntryT PQXDHEvent)) with
         | some x => p x.ev
         | none => false) := by
-  rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?,
-      DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
-  rw [length_append, List.range_succ, List.any_append, List.any_cons, List.any_nil,
-    Bool.or_false, at?_append_self]
+  rw [anyEventOnTrace_eq_at?, anyEventOnTrace_eq_at?]
+  rw [length_append, List.range_succ, List.any_append, List.any_cons, List.any_nil, Bool.or_false, at?_append_self]
   refine congrArg₂ Bool.or ?_ ?_
   · rw [Bool.eq_iff_iff, List.any_eq_true, List.any_eq_true]
     exact exists_congr fun i => and_congr_right fun hi => by
       rw [at?_append_of_lt tr e (List.mem_range.mp hi)]
   · cases (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-        Option (ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) <;> rfl
+        Option (ProtocolEvent.ExecEntryT PQXDHEvent)) <;> rfl
 
-private theorem newIndices_nil_getMessageSentAt_append {E1 : Type} [ExecTraceTypes.Has E1]
-    (tr : ExecTrace) (e : E1) :
-    ((DY.Libsignal.Composed.Refinement.newIndices Trace.nil (tr.append e)).filterMap
-        fun i => (tr.append e).getMessageSentAt i) =
-      ((DY.Libsignal.Composed.Refinement.newIndices Trace.nil tr).filterMap
-        fun i => tr.getMessageSentAt i) ++
+private theorem newIndices_nil_getMessageSentAt_append {E1 : Type} [ExecTraceTypes.Has E1] (tr : ExecTrace) (e : E1) :
+    ((newIndices Trace.nil (tr.append e)).filterMap fun i => (tr.append e).getMessageSentAt i) =
+      ((newIndices Trace.nil tr).filterMap fun i => tr.getMessageSentAt i) ++
       (((TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
           Option Network.ExecEntryT)).map (·.msg)).toList := by
   simp only [DY.Trace.getMessageSentAt_eq_1]
-  unfold DY.Libsignal.Composed.Refinement.newIndices
+  unfold newIndices
   have h0 : (Trace.nil : ExecTrace).length = 0 := DY.Trace.length_eq_1
   rw [h0, length_append, Nat.sub_zero, Nat.sub_zero, List.range'_concat, Nat.zero_add, Nat.one_mul,
     List.filterMap_append, List.filterMap_cons, List.filterMap_nil, at?_append_self]
@@ -229,28 +214,22 @@ private theorem newIndices_nil_getMessageSentAt_append {E1 : Type} [ExecTraceTyp
   · cases (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option Network.ExecEntryT) <;>
       rfl
 
-private theorem newRandoms_self (tr : ExecTrace) :
-    DY.Libsignal.Composed.Refinement.newRandoms tr tr = [] := by
-  simp [DY.Libsignal.Composed.Refinement.newRandoms, newIndices_self]
+private theorem newRandoms_self (tr : ExecTrace) : newRandoms tr tr = [] := by
+  simp [newRandoms, newIndices_self]
 
 private theorem newRandoms_append {E1 : Type} [ExecTraceTypes.Has E1]
     (tr₀ tr : ExecTrace) (e : E1) (hle : tr₀.length ≤ tr.length) :
-    DY.Libsignal.Composed.Refinement.newRandoms tr₀ (tr.append e) =
-      DY.Libsignal.Composed.Refinement.newRandoms tr₀ tr ++
-      (((TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-          Option Random.ExecEntryT)).map
-        fun r => (DY.Libsignal.Composed.Refinement.randTerm tr.length r.length, r.length)).toList := by
-  unfold DY.Libsignal.Composed.Refinement.newRandoms
+    newRandoms tr₀ (tr.append e) = newRandoms tr₀ tr ++
+      (((TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option Random.ExecEntryT)).map
+        fun r => (randTerm tr.length r.length, r.length)).toList := by
+  unfold newRandoms
   exact newIndices_filterMap_at?_append (E2 := Random.ExecEntryT) tr₀ tr e
-    (fun i o => o.map fun r => (DY.Libsignal.Composed.Refinement.randTerm i r.length, r.length)) hle
+    (fun i o => o.map fun r => (randTerm i r.length, r.length)) hle
 
-private theorem newRandoms_nil_append {E1 : Type} [ExecTraceTypes.Has E1]
-    (tr : ExecTrace) (e : E1) :
-    DY.Libsignal.Composed.Refinement.newRandoms Trace.nil (tr.append e) =
-      DY.Libsignal.Composed.Refinement.newRandoms Trace.nil tr ++
-      (((TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-          Option Random.ExecEntryT)).map
-        fun r => (DY.Libsignal.Composed.Refinement.randTerm tr.length r.length, r.length)).toList :=
+private theorem newRandoms_nil_append {E1 : Type} [ExecTraceTypes.Has E1] (tr : ExecTrace) (e : E1) :
+    newRandoms Trace.nil (tr.append e) = newRandoms Trace.nil tr ++
+      (((TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option Random.ExecEntryT)).map
+        fun r => (randTerm tr.length r.length, r.length)).toList :=
   newRandoms_append Trace.nil tr e
     (by rw [DY.Trace.length_eq_1]; exact Nat.zero_le _)
 
@@ -270,8 +249,7 @@ theorem t2_eq_pure : t2 = t2Pure := by
     (by simp only [t1Pure, registerIdentityTr, DY.Libsignal.PQXDH.isRegisteredB,
           someEventB_append, someEventB_nil]; rfl)).2
 
-private theorem t2Pure_at?_9 :
-    t2Pure.at? 9 =
+private theorem t2Pure_at?_9 : t2Pure.at? 9 =
       some (Symbolic.Proofs.Tests.Shared.Composed.Runs.StP "bob" { kind := .identity, sk := ikB }) := by
   have ht1 : t1Pure.length = 5 := by
     simp only [t1Pure, registerIdentityTr, length_append, DY.Trace.length_eq_1]
@@ -290,8 +268,7 @@ theorem t4_eq_pure : t4 = t4Pure := by
   unfold t4
   rw [t3_eq_pure]
   have ht2 : t2Pure.length = 10 := by
-    simp only [t2Pure, t1Pure, registerIdentityTr, length_append,
-      DY.Trace.length_eq_1]
+    simp only [t2Pure, t1Pure, registerIdentityTr, length_append, DY.Trace.length_eq_1]
   have h9 : t3Pure.at? 9 =
       some (Symbolic.Proofs.Tests.Shared.Composed.Runs.StP "bob" { kind := .identity, sk := ikB }) := by
     unfold t3Pure genSignedPrekeyTr
@@ -300,9 +277,7 @@ theorem t4_eq_pure : t4 = t4Pure := by
     exact t2Pure_at?_9
   exact (Runs.genPQPrekey (tr := t3Pure) (b := "bob") (idH := 9) (ik := ikB) h9).2
 
-private theorem setupSent_r0Comp_eq :
-    setupSent r0Comp =
-      [DY.DiffieHellman.dhPk ikA, DY.Signature.vk ikA,
+private theorem setupSent_r0Comp_eq : setupSent r0Comp = [DY.DiffieHellman.dhPk ikA, DY.Signature.vk ikA,
        DY.DiffieHellman.dhPk ikB, DY.Signature.vk ikB,
        DY.DiffieHellman.dhPk spkB,
        DY.Signature.sign ikB Symbolic.Proofs.Tests.Shared.Composed.HonestSession.spkNonce
@@ -316,8 +291,7 @@ private theorem setupSent_r0Comp_eq :
     length_append, DY.Trace.length_eq_1]
   rfl
 
-private theorem setupRandoms_r0Comp_eq :
-    setupRandoms r0Comp =
+private theorem setupRandoms_r0Comp_eq : setupRandoms r0Comp =
       [ikA, ikB, spkB, Symbolic.Proofs.Tests.Shared.Composed.HonestSession.spkNonce,
        pqskB, Symbolic.Proofs.Tests.Shared.Composed.HonestSession.pqNonce] := by
   rw [setupRandoms, setupTrace_r0Comp, t4_eq_pure]
@@ -343,10 +317,8 @@ theorem setupSecret_r0Comp_4 : setupSecret r0Comp 4 = pqskB := by
 
 /-! ## `saltsAt`, `visAt` Send/Plaintext Projections, `storedStates`, and `storedSecrets` -/
 
-private theorem length_encTr (tr : ExecTrace) (me : Participant) (stH : Nat)
-    (st : TRState) (pq : DY.Bytes) :
-    (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq).length =
-      tr.length + 7 := by
+private theorem length_encTr (tr : ExecTrace) (me : Participant) (stH : Nat) (st : TRState) (pq : DY.Bytes) :
+    (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq).length = tr.length + 7 := by
   simp only [Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr, length_append]
 
 private theorem getMessageSentAt_encTr_of_lt (tr : ExecTrace) (me : Participant) (stH : Nat)
@@ -360,10 +332,8 @@ private theorem getMessageSentAt_encTr_of_lt (tr : ExecTrace) (me : Participant)
 
 private theorem getMessageSentAt_encTr_pq (tr : ExecTrace) (me : Participant) (stH : Nat)
     (st : TRState) (pq : DY.Bytes) :
-    (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq).getMessageSentAt
-      (tr.length + 2) =
-      some (DY.Spqr.spqrSend st.spqr
-        (Symbolic.Proofs.Tests.Shared.Composed.Runs.rnd (tr.length + 1) 32)).2.1 := by
+    (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq).getMessageSentAt (tr.length + 2) =
+      some (DY.Spqr.spqrSend st.spqr (Symbolic.Proofs.Tests.Shared.Composed.Runs.rnd (tr.length + 1) 32)).2.1 := by
   unfold Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr
   dsimp only
   rw [getMessageSentAt_append_of_lt _ _ (by simp only [length_append]; omega),
@@ -375,8 +345,7 @@ private theorem getMessageSentAt_encTr_pq (tr : ExecTrace) (me : Participant) (s
 
 private theorem getMessageSentAt_encTr_last (tr : ExecTrace) (me : Participant) (stH : Nat)
     (st : TRState) (pq : DY.Bytes) :
-    (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq).getMessageSentAt
-      (tr.length + 6) =
+    (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq).getMessageSentAt (tr.length + 6) =
       some (Symbolic.Proofs.Tests.Shared.Composed.Runs.encMsg st
         (Symbolic.Proofs.Tests.Shared.Composed.Runs.rnd (tr.length + 1) 32) pq
         (Symbolic.Proofs.Tests.Shared.Composed.Runs.rnd tr.length 32)) := by
@@ -385,26 +354,19 @@ private theorem getMessageSentAt_encTr_last (tr : ExecTrace) (me : Participant) 
   convert getMessageSentAt_append_self _ _ using 2
   simp only [length_append]
 
-private theorem lastSent_encTr (tr : ExecTrace) (me : Participant) (stH : Nat)
-    (st : TRState) (pq : DY.Bytes) :
-    DY.Libsignal.Composed.Refinement.lastSent tr
-      (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq) =
-      (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq).getMessageSentAt
-        (tr.length + 6) := by
-  unfold DY.Libsignal.Composed.Refinement.lastSent
+private theorem lastSent_encTr (tr : ExecTrace) (me : Participant) (stH : Nat) (st : TRState) (pq : DY.Bytes) :
+    lastSent tr (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq) =
+      (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq).getMessageSentAt (tr.length + 6) := by
+  unfold lastSent
   rw [length_encTr]
   have hlt : tr.length < tr.length + 7 := by omega
   simp only [hlt, ↓reduceIte]
-  exact congrArg
-    (fun k => (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq).getMessageSentAt k)
+  exact congrArg (fun k => (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq).getMessageSentAt k)
     (by omega)
 
-private theorem newRandoms_encTr (tr : ExecTrace) (me : Participant) (stH : Nat)
-    (st : TRState) (pq : DY.Bytes) :
-    DY.Libsignal.Composed.Refinement.newRandoms tr
-      (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq) =
-      [(DY.Libsignal.Composed.Refinement.randTerm tr.length 32, 32),
-       (DY.Libsignal.Composed.Refinement.randTerm (tr.length + 1) 32, 32)] := by
+private theorem newRandoms_encTr (tr : ExecTrace) (me : Participant) (stH : Nat) (st : TRState) (pq : DY.Bytes) :
+    newRandoms tr (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq) = [(randTerm tr.length 32, 32),
+       (randTerm (tr.length + 1) 32, 32)] := by
   unfold Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr
   dsimp only
   repeat rw [newRandoms_append _ _ _ (by simp -failIfUnchanged only [length_append]; omega)]
@@ -413,19 +375,14 @@ private theorem newRandoms_encTr (tr : ExecTrace) (me : Participant) (stH : Nat)
   rfl
 
 private theorem saltStep_encTr (me' : Participant) (stH' len pqIdx : Nat)
-    (tr : ExecTrace) (me : Participant) (stH : Nat) (st : TRState) (pq : DY.Bytes)
-    (hne : pqIdx ≠ tr.length + 3) :
-    Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux.saltStep
-      (.messageEncrypt me' stH' len pqIdx) tr
+    (tr : ExecTrace) (me : Participant) (stH : Nat) (st : TRState) (pq : DY.Bytes) (hne : pqIdx ≠ tr.length + 3) :
+    Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux.saltStep (.messageEncrypt me' stH' len pqIdx) tr
       (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq) =
-      [(DY.Spqr.spqrSend st.spqr
-        (Symbolic.Proofs.Tests.Shared.Composed.Runs.rnd (tr.length + 1) 32)).2.1] := by
-  simp only [Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux.saltStep, hne, ↓reduceIte,
-    getMessageSentAt_encTr_pq]
+      [(DY.Spqr.spqrSend st.spqr (Symbolic.Proofs.Tests.Shared.Composed.Runs.rnd (tr.length + 1) 32)).2.1] := by
+  simp only [Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux.saltStep, hne, ↓reduceIte, getMessageSentAt_encTr_pq]
   rfl
 
-private theorem saltSteps_prefix :
-    saltSteps.take 10 = [[], [key0], [key1], [], [], [key2], [], [], [], [key3]] := by
+private theorem saltSteps_prefix : saltSteps.take 10 = [[], [key0], [key1], [], [], [key2], [], [], [], [key3]] := by
   dsimp only [saltSteps, List.take, move0_init, move1_enc0, move2_enc1, move3_bobStart,
     move4_dec1, move5_encReply0, move6_decReply0, move7_leakCkr, move8_leakCks, move9_enc2]
   have s1 : saltStep (.messageEncrypt "alice" 30 32 33) t5 t6 = [key0] := by
@@ -456,8 +413,7 @@ theorem saltsAt_6_eq : saltsAt 6 = [DY.Spqr.zeroKey, key0, key1, key2] := by
 theorem saltsAt_10_eq : saltsAt 10 = [DY.Spqr.zeroKey, key0, key1, key2, key3] := by
   unfold saltsAt; rw [saltSteps_prefix]; rfl
 
-private theorem filter_kind_kyberCoinEntries (entropy : DY.Bytes)
-    (k : DY.Libsignal.Composed.Refinement.VisEventKind) (hk : (.rng == k) = false) :
+private theorem filter_kind_kyberCoinEntries (entropy : DY.Bytes) (k : VisEventKind) (hk : (.rng == k) = false) :
     (DY.Libsignal.Composed.Refinement.kyberCoinEntries entropy).filter (·.kind == k) = [] := by
   unfold DY.Libsignal.Composed.Refinement.kyberCoinEntries
   rw [List.filter_eq_nil_iff]
@@ -466,26 +422,22 @@ private theorem filter_kind_kyberCoinEntries (entropy : DY.Bytes)
   exact Bool.eq_false_iff.mp hk
 
 private theorem filter_kind_aliceDraws (done : Option Nat) (rs : List DY.Bytes)
-    (k : DY.Libsignal.Composed.Refinement.VisEventKind) (hk : (.rng == k) = false) :
-    (DY.Libsignal.Composed.Refinement.aliceDraws done rs).filter (·.kind == k) = [] := by
+    (k : VisEventKind) (hk : (.rng == k) = false) :
+    (aliceDraws done rs).filter (·.kind == k) = [] := by
   cases rs with
   | nil => rfl
   | cons ek rest =>
     cases rest with
-    | nil => simp [DY.Libsignal.Composed.Refinement.aliceDraws,
-        DY.Libsignal.Composed.Refinement.rngEntry, hk]
+    | nil => simp [aliceDraws, rngEntry, hk]
     | cons entropy rest' =>
-      simp only [DY.Libsignal.Composed.Refinement.aliceDraws, List.filter_cons,
-        List.filter_append, DY.Libsignal.Composed.Refinement.rngEntry, hk,
-        Bool.false_eq_true, ↓reduceIte,
+      simp only [aliceDraws, List.filter_cons, List.filter_append, rngEntry, hk, Bool.false_eq_true, ↓reduceIte,
         filter_kind_kyberCoinEntries entropy k hk, List.nil_append]
       rw [List.filter_eq_nil_iff]
       intro x hx
       obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx
       exact Bool.eq_false_iff.mp hk
 
-private theorem filter_kind_exposures (tr tr' : ExecTrace)
-    (k : DY.Libsignal.Composed.Refinement.VisEventKind) (hk : (.leak == k) = false) :
+private theorem filter_kind_exposures (tr tr' : ExecTrace) (k : VisEventKind) (hk : (.leak == k) = false) :
     (DY.Libsignal.Composed.Refinement.exposures tr tr').filter (·.kind == k) = [] := by
   unfold DY.Libsignal.Composed.Refinement.exposures
   rw [List.filter_eq_nil_iff]
@@ -501,44 +453,39 @@ private theorem filter_kind_exposures (tr tr' : ExecTrace)
     all_goals (subst hj; exact Bool.eq_false_iff.mp hk)
 
 private theorem filter_kind_map_rngEntry {α : Type} (xs : List α) (f : α → DY.Bytes)
-    (k : DY.Libsignal.Composed.Refinement.VisEventKind) (hk : (.rng == k) = false) :
-    (xs.map fun r => DY.Libsignal.Composed.Refinement.rngEntry (f r)).filter (·.kind == k) = [] := by
+    (k : VisEventKind) (hk : (.rng == k) = false) :
+    (xs.map fun r => rngEntry (f r)).filter (·.kind == k) = [] := by
   rw [List.filter_eq_nil_iff]
   intro x hx
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx
   exact Bool.eq_false_iff.mp hk
 
-private theorem filter_kind_visBetween_nonEnc
-    (s : DY.Libsignal.Composed.Refinement.Step) (tr tr' : ExecTrace)
-    (wrap : Option (Nat × Nat)) (wd : Bool)
-    (k : DY.Libsignal.Composed.Refinement.VisEventKind)
+private theorem filter_kind_visBetween_nonEnc (s : DY.Libsignal.Composed.Refinement.Step) (tr tr' : ExecTrace)
+    (wrap : Option (Nat × Nat)) (wd : Bool) (k : VisEventKind)
     (hrecv : (.recv == k) = false) (hrng : (.rng == k) = false)
-    (hacc : (.accept == k) = false) (hleak : (.leak == k) = false)
-    (hne : ∀ a b c d, s ≠ .messageEncrypt a b c d) :
-    (Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux.visBetween s tr tr' wrap wd).filter
-      (·.kind == k) = [] := by
+    (hacc : (.accept == k) = false) (hleak : (.leak == k) = false) (hne : ∀ a b c d, s ≠ .messageEncrypt a b c d) :
+    (Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux.visBetween s tr tr' wrap wd).filter (·.kind == k) = [] := by
   unfold Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux.visBetween
   rw [List.filter_append, filter_kind_exposures tr tr' k hleak, List.append_nil]
   cases s with
   | aliceStart =>
-    simp [DY.Libsignal.Composed.Refinement.aliceVis, hrecv,
-      filter_kind_aliceDraws _ _ k hrng]
+    simp [DY.Libsignal.Composed.Refinement.aliceVis, hrecv, filter_kind_aliceDraws _ _ k hrng]
   | bobStart =>
     simp only [DY.Libsignal.Composed.Refinement.bobVis, List.filter_append, List.filter_cons,
       hrecv, Bool.false_eq_true, ↓reduceIte, filter_kind_map_rngEntry _ _ k hrng, List.nil_append]
-    cases DY.Libsignal.Composed.Refinement.receivedPlaintext tr tr' <;> simp [hacc]
+    cases receivedPlaintext tr tr' <;> simp [hacc]
   | messageEncrypt a b c d => exact (hne a b c d rfl).elim
   | messageDecrypt _ _ msgIdx =>
     simp only [DY.Libsignal.Composed.Refinement.decVis, List.filter_append,
       filter_kind_map_rngEntry _ _ k hrng, List.append_nil]
     cases tr.getMessageSentAt msgIdx <;>
-      cases DY.Libsignal.Composed.Refinement.receivedPlaintext tr tr' <;>
+      cases receivedPlaintext tr tr' <;>
       simp [hrecv, hacc]
   | messageDecryptSkipped _ _ msgIdx =>
     simp only [DY.Libsignal.Composed.Refinement.decVis, List.filter_append,
       filter_kind_map_rngEntry _ _ k hrng, List.append_nil]
     cases tr.getMessageSentAt msgIdx <;>
-      cases DY.Libsignal.Composed.Refinement.receivedPlaintext tr tr' <;>
+      cases receivedPlaintext tr tr' <;>
       simp [hrecv, hacc]
   | _ => rfl
 
@@ -548,20 +495,17 @@ private theorem filter_send_visBetween_enc (a : Participant) (b c d : Nat)
       (.messageEncrypt a b c d) tr tr' wrap wd).filter (·.kind == .send) =
       Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux.encSendBetween tr tr' wrap := by
   unfold Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux.visBetween
-  rw [List.filter_append, filter_kind_exposures tr tr' .send rfl, List.append_nil,
-    List.filter_append]
-  have henc : (DY.Libsignal.Composed.Refinement.encDraws
-      (DY.Libsignal.Composed.Refinement.newRandoms tr tr')).filter (·.kind == .send) = [] := by
-    cases DY.Libsignal.Composed.Refinement.newRandoms tr tr' with
+  rw [List.filter_append, filter_kind_exposures tr tr' .send rfl, List.append_nil, List.filter_append]
+  have henc : (DY.Libsignal.Composed.Refinement.encDraws (newRandoms tr tr')).filter (·.kind == .send) = [] := by
+    cases newRandoms tr tr' with
     | nil => rfl
     | cons hd tl =>
-      simp [DY.Libsignal.Composed.Refinement.encDraws,
-        filter_kind_map_rngEntry _ _ .send rfl]
+      simp [DY.Libsignal.Composed.Refinement.encDraws, filter_kind_map_rngEntry _ _ .send rfl]
   have hsend : (Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux.encSendBetween tr tr' wrap).filter
       (·.kind == .send) =
       Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux.encSendBetween tr tr' wrap := by
     unfold Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux.encSendBetween
-    cases DY.Libsignal.Composed.Refinement.lastSent tr tr' with
+    cases lastSent tr tr' with
     | none => rfl
     | some w =>
       rcases wrap with _ | ⟨ekIdx, ctIdx⟩
@@ -573,20 +517,17 @@ private theorem filter_send_visBetween_enc (a : Participant) (b c d : Nat)
 private theorem filter_pt_visBetween_enc (a : Participant) (b c d : Nat)
     (tr : ExecTrace) (me : Participant) (stH : Nat) (st : TRState) (pq : DY.Bytes)
     (wrap : Option (Nat × Nat)) (wd : Bool) :
-    (Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux.visBetween
-      (.messageEncrypt a b c d) tr
+    (Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux.visBetween (.messageEncrypt a b c d) tr
       (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq) wrap wd).filter
       (·.kind == .pt) =
-      [⟨.pt, [DY.Libsignal.Composed.Refinement.randTerm tr.length 32], .single, none⟩] := by
+      [⟨.pt, [randTerm tr.length 32], .single, none⟩] := by
   unfold Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux.visBetween
-  rw [List.filter_append, filter_kind_exposures _ _ .pt rfl, List.append_nil,
-    List.filter_append, newRandoms_encTr]
+  rw [List.filter_append, filter_kind_exposures _ _ .pt rfl, List.append_nil, List.filter_append, newRandoms_encTr]
   have hsend : (Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux.encSendBetween tr
       (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq) wrap).filter
       (·.kind == .pt) = [] := by
     unfold Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux.encSendBetween
-    cases DY.Libsignal.Composed.Refinement.lastSent tr
-        (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq) with
+    cases lastSent tr (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq) with
     | none => rfl
     | some w =>
       rcases wrap with _ | ⟨ekIdx, ctIdx⟩
@@ -598,24 +539,19 @@ private theorem filter_pt_visBetween_enc (a : Participant) (b c d : Nat)
 
 private theorem t5_getMessageSentAt_25 :
     t5.getMessageSentAt 25 = some Symbolic.Proofs.Tests.Shared.Composed.HonestSession.o1.ek := by
-  unfold t5 Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceTr
-    Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceTrOpt
+  unfold t5 Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceTr Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceTrOpt
   dsimp only
   repeat rw [getMessageSentAt_append_of_lt _ _
     (by simp only [length_append, Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t4_length]; omega)]
   convert getMessageSentAt_append_self _ _ using 2
   simp only [length_append, Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t4_length]
 
-private theorem ekTerm_eq_o1_ek :
-    ekTerm = Symbolic.Proofs.Tests.Shared.Composed.HonestSession.o1.ek := by
+private theorem ekTerm_eq_o1_ek : ekTerm = Symbolic.Proofs.Tests.Shared.Composed.HonestSession.o1.ek := by
   unfold ekTerm; rw [t5_getMessageSentAt_25]; rfl
 
-private theorem t5_getMessageSentAt_26 :
-    t5.getMessageSentAt 26 = some ctTerm := by
-  have h : t5.getMessageSentAt 26 =
-      some Symbolic.Proofs.Tests.Shared.Composed.HonestSession.o1.ct := by
-    unfold t5 Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceTr
-      Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceTrOpt
+private theorem t5_getMessageSentAt_26 : t5.getMessageSentAt 26 = some ctTerm := by
+  have h : t5.getMessageSentAt 26 = some Symbolic.Proofs.Tests.Shared.Composed.HonestSession.o1.ct := by
+    unfold t5 Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceTr Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceTrOpt
     dsimp only
     repeat rw [getMessageSentAt_append_of_lt _ _
       (by simp only [length_append, Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t4_length]; omega)]
@@ -658,7 +594,7 @@ private theorem visSteps_filter_send_prefix :
     rw [getMessageSentAt_encTr_of_lt _ _ _ _ _
       (by rw [Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t5_length]; omega),
       t5_getMessageSentAt_26]
-  have hl1 : DY.Libsignal.Composed.Refinement.lastSent t5 t6 = some msg0Term := by
+  have hl1 : lastSent t5 t6 = some msg0Term := by
     have hm := getMessageSentAt_encTr_last t5 "alice" 30 stA0 key0
     rw [Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t5_length] at hm
     unfold t6 msg0Term
@@ -666,7 +602,7 @@ private theorem visSteps_filter_send_prefix :
     change t6.getMessageSentAt 37 = some ((t6.getMessageSentAt 37).getD _)
     change t6.getMessageSentAt 37 = _ at hm
     rw [hm]; rfl
-  have hl2 : DY.Libsignal.Composed.Refinement.lastSent t6 t7 = some msg1Term := by
+  have hl2 : lastSent t6 t7 = some msg1Term := by
     have hm := getMessageSentAt_encTr_last t6 "alice" 36 stA1 key1
     rw [Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t6_length] at hm
     unfold t7 msg1Term
@@ -674,7 +610,7 @@ private theorem visSteps_filter_send_prefix :
     change t7.getMessageSentAt 44 = some ((t7.getMessageSentAt 44).getD _)
     change t7.getMessageSentAt 44 = _ at hm
     rw [hm]; rfl
-  have hl5 : DY.Libsignal.Composed.Refinement.lastSent t9 t10 = some msgReply0Term := by
+  have hl5 : lastSent t9 t10 = some msgReply0Term := by
     have hm := getMessageSentAt_encTr_last t9 "bob" 57 stB2 key2
     rw [Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t9_length] at hm
     unfold t10 msgReply0Term
@@ -682,7 +618,7 @@ private theorem visSteps_filter_send_prefix :
     change t10.getMessageSentAt 64 = some ((t10.getMessageSentAt 64).getD _)
     change t10.getMessageSentAt 64 = _ at hm
     rw [hm]; rfl
-  have hl9 : DY.Libsignal.Composed.Refinement.lastSent t13 t14 = some msg2Term := by
+  have hl9 : lastSent t13 t14 = some msg2Term := by
     have hm := getMessageSentAt_encTr_last t13 "alice" 71 stA4 key3
     rw [Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t13_length] at hm
     unfold t14 msg2Term
@@ -694,18 +630,14 @@ private theorem visSteps_filter_send_prefix :
     hl1, hl2, hl5, hl9, ht5_25, t5_getMessageSentAt_26, ht6_25, ht6_26]
   rfl
 
-private theorem filter_flatMap_flatten {α β : Type} (xss : List (List α))
-    (p : α → Bool) (f : α → List β) :
-    ((xss.flatten).filter p).flatMap f =
-      (xss.map (fun xs => (xs.filter p).flatMap f)).flatten := by
+private theorem filter_flatMap_flatten {α β : Type} (xss : List (List α)) (p : α → Bool) (f : α → List β) :
+    ((xss.flatten).filter p).flatMap f = (xss.map (fun xs => (xs.filter p).flatMap f)).flatten := by
   induction xss with
   | nil => rfl
   | cons xs xss ih =>
-    rw [List.flatten_cons, List.filter_append, List.flatMap_append, ih, List.map_cons,
-      List.flatten_cons]
+    rw [List.flatten_cons, List.filter_append, List.flatMap_append, ih, List.map_cons, List.flatten_cons]
 
-theorem sendTerms_visAt_3 :
-    ((visAt 3).filter (·.kind == .send)).flatMap (·.terms) =
+theorem sendTerms_visAt_3 : ((visAt 3).filter (·.kind == .send)).flatMap (·.terms) =
       [ekTerm, ctTerm, msg0Term, ekTerm, ctTerm, msg1Term] := by
   unfold visAt
   rw [filter_flatMap_flatten,
@@ -715,8 +647,7 @@ theorem sendTerms_visAt_3 :
     List.map_take, visSteps_filter_send_prefix]
   rfl
 
-theorem sendTerms_visAt_4 :
-    ((visAt 4).filter (·.kind == .send)).flatMap (·.terms) =
+theorem sendTerms_visAt_4 : ((visAt 4).filter (·.kind == .send)).flatMap (·.terms) =
       [ekTerm, ctTerm, msg0Term, ekTerm, ctTerm, msg1Term] := by
   unfold visAt
   rw [filter_flatMap_flatten,
@@ -726,8 +657,7 @@ theorem sendTerms_visAt_4 :
     List.map_take, visSteps_filter_send_prefix]
   rfl
 
-theorem sendTerms_visAt_6 :
-    ((visAt 6).filter (·.kind == .send)).flatMap (·.terms) =
+theorem sendTerms_visAt_6 : ((visAt 6).filter (·.kind == .send)).flatMap (·.terms) =
       [ekTerm, ctTerm, msg0Term, ekTerm, ctTerm, msg1Term, msgReply0Term] := by
   unfold visAt
   rw [filter_flatMap_flatten,
@@ -737,8 +667,7 @@ theorem sendTerms_visAt_6 :
     List.map_take, visSteps_filter_send_prefix]
   rfl
 
-theorem sendTerms_visAt_10 :
-    ((visAt 10).filter (·.kind == .send)).flatMap (·.terms) =
+theorem sendTerms_visAt_10 : ((visAt 10).filter (·.kind == .send)).flatMap (·.terms) =
       [ekTerm, ctTerm, msg0Term, ekTerm, ctTerm, msg1Term, msgReply0Term, msg2Term] := by
   unfold visAt
   rw [filter_flatMap_flatten, visSteps_filter_send_prefix]
@@ -797,36 +726,27 @@ theorem plaintextTerms_visAt_10 : plaintextTerms (visAt 10) = [m0, m1, m2, m3] :
   rw [filter_flatMap_flatten, visSteps_filter_pt_prefix]
   rfl
 
-private theorem storedStates_self (r : ProtocolSetup) :
-    storedStates r (DY.Libsignal.Composed.Refinement.setupTrace r) = [] := by
-  simp [storedStates, DY.Libsignal.Composed.Refinement.newIndices]
+private theorem storedStates_self (r : ProtocolSetup) : storedStates r (setupTrace r) = [] := by
+  simp [storedStates, newIndices]
 
-private theorem storedStates_append {E1 : Type} [ExecTraceTypes.Has E1]
-    (r : ProtocolSetup) (tr : ExecTrace) (e : E1)
-    (hle : (DY.Libsignal.Composed.Refinement.setupTrace r).length ≤ tr.length) :
-    storedStates r (tr.append e) =
-      storedStates r tr ++
-      (((TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-          Option (PersistentGlobalState.State.ExecEntryT
+private theorem storedStates_append {E1 : Type} [ExecTraceTypes.Has E1] (r : ProtocolSetup) (tr : ExecTrace) (e : E1)
+    (hle : (setupTrace r).length ≤ tr.length) :
+    storedStates r (tr.append e) = storedStates r tr ++
+      (((TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option (PersistentGlobalState.State.ExecEntryT
             (PersistentLocalState.LocalState TRState)))).map (·.st)).toList := by
-  change ((DY.Libsignal.Composed.Refinement.newIndices
-      (DY.Libsignal.Composed.Refinement.setupTrace r) (tr.append e)).filterMap fun i =>
+  change ((newIndices (setupTrace r) (tr.append e)).filterMap fun i =>
       (((tr.append e).at? i : Option (PersistentGlobalState.State.ExecEntryT
         (PersistentLocalState.LocalState TRState)))).map (·.st)) =
-    ((DY.Libsignal.Composed.Refinement.newIndices
-      (DY.Libsignal.Composed.Refinement.setupTrace r) tr).filterMap fun i =>
+    ((newIndices (setupTrace r) tr).filterMap fun i =>
       ((tr.at? i : Option (PersistentGlobalState.State.ExecEntryT
         (PersistentLocalState.LocalState TRState)))).map (·.st)) ++ _
   exact newIndices_filterMap_at?_append
-    (E2 := PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState TRState))
-    (DY.Libsignal.Composed.Refinement.setupTrace r) tr e
+    (E2 := PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState TRState)) (setupTrace r) tr e
     (fun _ o => o.map (·.st)) hle
 
 private theorem storedStates_encTr (r : ProtocolSetup) (tr : ExecTrace) (me : Participant)
-    (stH : Nat) (st : TRState) (pq : DY.Bytes)
-    (hle : (DY.Libsignal.Composed.Refinement.setupTrace r).length ≤ tr.length) :
-    storedStates r (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq) =
-      storedStates r tr ++
+    (stH : Nat) (st : TRState) (pq : DY.Bytes) (hle : (setupTrace r).length ≤ tr.length) :
+    storedStates r (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq) = storedStates r tr ++
       [⟨me, Symbolic.Proofs.Tests.Shared.Composed.Runs.encSt st
           (Symbolic.Proofs.Tests.Shared.Composed.Runs.rnd (tr.length + 1) 32)⟩] := by
   unfold Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr
@@ -835,15 +755,13 @@ private theorem storedStates_encTr (r : ProtocolSetup) (tr : ExecTrace) (me : Pa
   repeat erw [List.append_nil]
   rfl
 
-theorem storedStates_trAt_3 :
-    storedStates r0Comp (trAt 3) =
+theorem storedStates_trAt_3 : storedStates r0Comp (trAt 3) =
       [⟨"alice", stA0⟩, ⟨"alice", stA1⟩, ⟨"alice", stA2⟩] := by
   change storedStates r0Comp t7 = _
-  have ht4 : (DY.Libsignal.Composed.Refinement.setupTrace r0Comp).length = 22 := by
+  have ht4 : (setupTrace r0Comp).length = 22 := by
     rw [setupTrace_r0Comp, Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t4_length]
   have hs5 : storedStates r0Comp t5 = [⟨"alice", stA0⟩] := by
-    unfold t5 Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceTr
-      Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceTrOpt
+    unfold t5 Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceTr Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceTrOpt
     dsimp only
     repeat rw [storedStates_append _ _ _
       (by simp -failIfUnchanged only [length_append, ht4,
@@ -863,11 +781,10 @@ theorem storedStates_trAt_3 :
     hs6, Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t6_length]
   rfl
 
-theorem storedStates_trAt_4 :
-    storedStates r0Comp (trAt 4) =
+theorem storedStates_trAt_4 : storedStates r0Comp (trAt 4) =
       [⟨"alice", stA0⟩, ⟨"alice", stA1⟩, ⟨"alice", stA2⟩, ⟨"bob", stB1⟩] := by
   change storedStates r0Comp t8 = _
-  have ht4 : (DY.Libsignal.Composed.Refinement.setupTrace r0Comp).length = 22 := by
+  have ht4 : (setupTrace r0Comp).length = 22 := by
     rw [setupTrace_r0Comp, Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t4_length]
   unfold t8
   dsimp only
@@ -877,12 +794,11 @@ theorem storedStates_trAt_4 :
   rw [show t7 = trAt 3 from rfl, storedStates_trAt_3]
   rfl
 
-theorem storedStates_trAt_6 :
-    storedStates r0Comp (trAt 6) =
+theorem storedStates_trAt_6 : storedStates r0Comp (trAt 6) =
       [⟨"alice", stA0⟩, ⟨"alice", stA1⟩, ⟨"alice", stA2⟩,
        ⟨"bob", stB1⟩, ⟨"bob", stB2⟩, ⟨"bob", stB3⟩] := by
   change storedStates r0Comp t10 = _
-  have ht4 : (DY.Libsignal.Composed.Refinement.setupTrace r0Comp).length = 22 := by
+  have ht4 : (setupTrace r0Comp).length = 22 := by
     rw [setupTrace_r0Comp, Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t4_length]
   have hs9 : storedStates r0Comp t9 =
       [⟨"alice", stA0⟩, ⟨"alice", stA1⟩, ⟨"alice", stA2⟩, ⟨"bob", stB1⟩, ⟨"bob", stB2⟩] := by
@@ -899,19 +815,17 @@ theorem storedStates_trAt_6 :
     hs9, Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t9_length]
   rfl
 
-theorem storedStates_trAt_10 :
-    storedStates r0Comp (trAt 10) =
+theorem storedStates_trAt_10 : storedStates r0Comp (trAt 10) =
       [⟨"alice", stA0⟩, ⟨"alice", stA1⟩, ⟨"alice", stA2⟩,
        ⟨"bob", stB1⟩, ⟨"bob", stB2⟩, ⟨"bob", stB3⟩,
        ⟨"alice", stA4⟩, ⟨"alice", stA5⟩] := by
   change storedStates r0Comp t14 = _
-  have ht4 : (DY.Libsignal.Composed.Refinement.setupTrace r0Comp).length = 22 := by
+  have ht4 : (setupTrace r0Comp).length = 22 := by
     rw [setupTrace_r0Comp, Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t4_length]
   have hs13 : storedStates r0Comp t13 =
       [⟨"alice", stA0⟩, ⟨"alice", stA1⟩, ⟨"alice", stA2⟩,
        ⟨"bob", stB1⟩, ⟨"bob", stB2⟩, ⟨"bob", stB3⟩, ⟨"alice", stA4⟩] := by
-    unfold t13 t12 t11
-      Symbolic.Proofs.Tests.Shared.Composed.Runs.exposeCksTr
+    unfold t13 t12 t11 Symbolic.Proofs.Tests.Shared.Composed.Runs.exposeCksTr
       Symbolic.Proofs.Tests.Shared.Composed.Runs.exposeCkrTr
     dsimp only
     repeat rw [storedStates_append _ _ _
@@ -927,36 +841,29 @@ theorem storedStates_trAt_10 :
 
 @[expose] def pqSecretsList : List DY.Bytes :=
   [Comparse.serialize (⟨"alice", { kind := .identity, sk := ikA }⟩ :
-      DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState),
+      DY.PersistentLocalState.LocalState PQXDHState),
    Comparse.serialize (⟨"bob", { kind := .identity, sk := ikB }⟩ :
-      DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState),
+      DY.PersistentLocalState.LocalState PQXDHState),
    Comparse.serialize (⟨"bob", { kind := .signedPrekey, sk := spkB }⟩ :
-      DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState),
+      DY.PersistentLocalState.LocalState PQXDHState),
    Comparse.serialize (⟨"bob", { kind := .pqPrekey, sk := pqskB }⟩ :
-      DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState)]
+      DY.PersistentLocalState.LocalState PQXDHState)]
 
 private theorem storedSecrets_nil : storedSecrets Trace.nil = [] := by
   rw [storedSecrets, DY.Trace.length_eq_1]; rfl
 
-private theorem storedSecrets_append {E1 : Type} [ExecTraceTypes.Has E1]
-    (tr : ExecTrace) (e : E1) :
-    storedSecrets (tr.append e) =
-      storedSecrets tr ++
-      (((TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-          Option (PersistentGlobalState.State.ExecEntryT
-            (PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState)))).map
+private theorem storedSecrets_append {E1 : Type} [ExecTraceTypes.Has E1] (tr : ExecTrace) (e : E1) :
+    storedSecrets (tr.append e) = storedSecrets tr ++ (((TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
+          Option (PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState PQXDHState)))).map
         fun x => Comparse.serialize x.st).toList := by
   unfold storedSecrets DY.ExecTrace.getLocalStateAt
   simp only [Option.map_map]
-  exact range_filterMap_at?_append
-    (E2 := PersistentGlobalState.State.ExecEntryT
-      (PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState))
+  exact range_filterMap_at?_append (E2 := PersistentGlobalState.State.ExecEntryT
+      (PersistentLocalState.LocalState PQXDHState))
     tr e (fun o => o.map fun x => Comparse.serialize x.st)
 
-private theorem storedSecrets_encTr (tr : ExecTrace) (me : Participant) (stH : Nat)
-    (st : TRState) (pq : DY.Bytes) :
-    storedSecrets (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq) =
-      storedSecrets tr := by
+private theorem storedSecrets_encTr (tr : ExecTrace) (me : Participant) (stH : Nat) (st : TRState) (pq : DY.Bytes) :
+    storedSecrets (Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr tr me stH st pq) = storedSecrets tr := by
   simp only [Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr, storedSecrets_append]
   repeat erw [List.append_nil]
 
@@ -987,8 +894,7 @@ theorem storedSecrets_trAt_6 : storedSecrets (trAt 6) = pqSecretsList := by
 
 theorem storedSecrets_trAt_10 : storedSecrets (trAt 10) = pqSecretsList := by
   change storedSecrets t14 = _
-  unfold t14 t13 t12 t11
-    Symbolic.Proofs.Tests.Shared.Composed.Runs.exposeCksTr
+  unfold t14 t13 t12 t11 Symbolic.Proofs.Tests.Shared.Composed.Runs.exposeCksTr
     Symbolic.Proofs.Tests.Shared.Composed.Runs.exposeCkrTr
   simp only [storedSecrets_encTr, storedSecrets_append]
   rw [show t10 = trAt 6 from rfl, storedSecrets_trAt_6]; rfl
@@ -998,22 +904,19 @@ theorem storedSecrets_trAt_10 : storedSecrets (trAt 10) = pqSecretsList := by
 private theorem bobDoneBaseKeys_nil : bobDoneBaseKeys Trace.nil = [] := by
   rw [bobDoneBaseKeys, DY.Trace.length_eq_1]; rfl
 
-private theorem bobDoneBaseKeys_append {E1 : Type} [ExecTraceTypes.Has E1]
-    (tr : ExecTrace) (e : E1) :
-    bobDoneBaseKeys (tr.append e) =
-      bobDoneBaseKeys tr ++
+private theorem bobDoneBaseKeys_append {E1 : Type} [ExecTraceTypes.Has E1] (tr : ExecTrace) (e : E1) :
+    bobDoneBaseKeys (tr.append e) = bobDoneBaseKeys tr ++
       (match (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-          Option (ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) with
+          Option (ProtocolEvent.ExecEntryT PQXDHEvent)) with
         | some ⟨.BobDone _ _ _ _ _ _ _ ek _ _⟩ => some ek
         | _ => none).toList := by
   unfold bobDoneBaseKeys
   simp only [DY.Trace.getEventAt_eq_1]
-  rw [length_append, List.range_succ, List.filterMap_append, List.filterMap_cons,
-    List.filterMap_nil, at?_append_self]
+  rw [length_append, List.range_succ, List.filterMap_append, List.filterMap_cons, List.filterMap_nil, at?_append_self]
   refine congrArg₂ List.append (List.filterMap_congr fun i hi => ?_) ?_
   · rw [at?_append_of_lt tr e (List.mem_range.mp hi)]
   · cases (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-        Option (ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)) with
+        Option (ProtocolEvent.ExecEntryT PQXDHEvent)) with
     | none => rfl
     | some entry => rcases entry with ⟨ev⟩; cases ev <;> rfl
 
@@ -1025,8 +928,7 @@ theorem bobDoneBaseKeys_trAt_4 : bobDoneBaseKeys (trAt 4) = [x4Rep.ek] := by
     simp only [t4Pure, t3Pure, t2Pure, t1Pure, registerIdentityTr, genSignedPrekeyTr, genPQPrekeyTr,
       bobDoneBaseKeys_append, bobDoneBaseKeys_nil]
     rfl
-  unfold t8 t7 t6 t5
-    Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr
+  unfold t8 t7 t6 t5 Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr
     Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceTr
     Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceTrOpt
   simp only [bobDoneBaseKeys_append, hb4]
@@ -1041,18 +943,15 @@ theorem bobDoneBaseKeys_trAt_4 : bobDoneBaseKeys (trAt 4) = [x4Rep.ek] := by
 private theorem noSkippedKeyStored_nil : noSkippedKeyStored Trace.nil = true := by
   rw [noSkippedKeyStored, DY.Trace.length_eq_1]; rfl
 
-private theorem noSkippedKeyStored_append {E1 : Type} [ExecTraceTypes.Has E1]
-    (tr : ExecTrace) (e : E1) :
-    noSkippedKeyStored (tr.append e) =
-      (noSkippedKeyStored tr &&
+private theorem noSkippedKeyStored_append {E1 : Type} [ExecTraceTypes.Has E1] (tr : ExecTrace) (e : E1) :
+    noSkippedKeyStored (tr.append e) = (noSkippedKeyStored tr &&
         match (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
             Option (ProtocolEvent.ExecEntryT TREvent)) with
         | some ⟨.SkippedKeyStored ..⟩ => false
         | _ => true) := by
   unfold noSkippedKeyStored
   simp only [DY.Trace.getEventAt_eq_1]
-  rw [length_append, List.range_succ, List.all_append, List.all_cons, List.all_nil, Bool.and_true,
-    at?_append_self]
+  rw [length_append, List.range_succ, List.all_append, List.all_cons, List.all_nil, Bool.and_true, at?_append_self]
   refine congrArg₂ Bool.and ?_ ?_
   · rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
     exact forall_congr' fun i => imp_congr_right fun hi => by
@@ -1069,8 +968,7 @@ theorem noSkippedKeyStored_trAt_4 : noSkippedKeyStored (trAt 4) = true := by
     simp only [t4Pure, t3Pure, t2Pure, t1Pure, registerIdentityTr, genSignedPrekeyTr, genPQPrekeyTr,
       noSkippedKeyStored_append, noSkippedKeyStored_nil]
     rfl
-  unfold t8 t7 t6 t5
-    Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr
+  unfold t8 t7 t6 t5 Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr
     Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceTr
     Symbolic.Proofs.Tests.Shared.Composed.Runs.aliceTrOpt
   simp only [noSkippedKeyStored_append, hn4]
@@ -1084,8 +982,7 @@ theorem noSkippedKeyStored_trAt_6 : noSkippedKeyStored (trAt 6) = true := by
 
 theorem noSkippedKeyStored_trAt_10 : noSkippedKeyStored (trAt 10) = true := by
   change noSkippedKeyStored t14 = true
-  unfold t14 t13 t12 t11
-    Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr
+  unfold t14 t13 t12 t11 Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr
     Symbolic.Proofs.Tests.Shared.Composed.Runs.exposeCksTr
     Symbolic.Proofs.Tests.Shared.Composed.Runs.exposeCkrTr
   simp only [noSkippedKeyStored_append]
@@ -1124,8 +1021,7 @@ theorem storedRatchetKeys_trAt_10 (msg : TRSignalMsg) :
     let γ := gamma interp S g
     (availableStates r tr).flatMap fun st =>
       let own := ownKeys r tr st msg
-      let chains :=
-        (st.toDRState.recv.filter fun c => decide (γ c.ratchetKey = γ msg.ratchetKey)) ++
+      let chains := (st.toDRState.recv.filter fun c => decide (γ c.ratchetKey = γ msg.ratchetKey)) ++
         match recvChainFor st.toDRState msg.ratchetKey with
         | some (c, true) => [c]
         | _ => []
@@ -1141,8 +1037,7 @@ theorem storedRatchetKeys_trAt_10 (msg : TRSignalMsg) :
   else []
 
 theorem whisperTrials_of_noSkipped {interp : ExternInterpretation} {r : ProtocolSetup}
-    {S : OpaqueSymbolSemantics} {g : Ghost} {tr : ExecTrace}
-    (h : noSkippedKeyStored tr = true) (msg : TRSignalMsg) :
+    {S : OpaqueSymbolSemantics} {g : Ghost} {tr : ExecTrace} (h : noSkippedKeyStored tr = true) (msg : TRSignalMsg) :
     whisperTrials interp r S g tr msg = whisperTrialsNoSkipped interp r S g tr msg := by
   unfold whisperTrials whisperTrialsNoSkipped
   split
@@ -1165,20 +1060,17 @@ theorem whisperTrials_of_noSkipped {interp : ExternInterpretation} {r : Protocol
 
 theorem whisperTrials_trAt_4 (interp : ExternInterpretation) (S : OpaqueSymbolSemantics)
     (g : Ghost) (msg : TRSignalMsg) :
-    whisperTrials interp r0Comp S g (trAt 4) msg =
-      whisperTrialsNoSkipped interp r0Comp S g (trAt 4) msg :=
+    whisperTrials interp r0Comp S g (trAt 4) msg = whisperTrialsNoSkipped interp r0Comp S g (trAt 4) msg :=
   whisperTrials_of_noSkipped noSkippedKeyStored_trAt_4 msg
 
 theorem whisperTrials_trAt_6 (interp : ExternInterpretation) (S : OpaqueSymbolSemantics)
     (g : Ghost) (msg : TRSignalMsg) :
-    whisperTrials interp r0Comp S g (trAt 6) msg =
-      whisperTrialsNoSkipped interp r0Comp S g (trAt 6) msg :=
+    whisperTrials interp r0Comp S g (trAt 6) msg = whisperTrialsNoSkipped interp r0Comp S g (trAt 6) msg :=
   whisperTrials_of_noSkipped noSkippedKeyStored_trAt_6 msg
 
 theorem whisperTrials_trAt_10 (interp : ExternInterpretation) (S : OpaqueSymbolSemantics)
     (g : Ghost) (msg : TRSignalMsg) :
-    whisperTrials interp r0Comp S g (trAt 10) msg =
-      whisperTrialsNoSkipped interp r0Comp S g (trAt 10) msg :=
+    whisperTrials interp r0Comp S g (trAt 10) msg = whisperTrialsNoSkipped interp r0Comp S g (trAt 10) msg :=
   whisperTrials_of_noSkipped noSkippedKeyStored_trAt_10 msg
 
 end Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsAux

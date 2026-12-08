@@ -39,12 +39,12 @@ namespace LibsignalBinary.Proofs.Spqr.ChainFromPbAfter
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Entails Reaches
   emp ptsTo ptsToUninit regsOwn ptsToUninit_zero
 )
-open Carbon.Pure (leBytes64_word64OfBytesLE)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.Pure (leBytes64_word64OfBytesLE)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (rustDeallocSym)
 open CryptoVerification.LibsignalSpqrV1 (
@@ -94,7 +94,7 @@ export LibsignalBinary.Proofs.Spqr.ChainFromPbAfterBase (
 abbrev FromPbAfterRest (block : BitVec 64 → Nat → SepProp)
     (spF pbPtr sretPtr bufPtr nrBufPtr : BitVec 64)
     (pb : ChainPB) (cap nrCap : Nat) (pTag : BitVec 32) (pTailW : BitVec 64)
-    (rb0 : Carbon.MachineRegs) : SepProp :=
+    (rb0 : AtomSep.MachineRegs) : SepProp :=
   ptsTo (spF + 0x10#64) .full (leBytes64 (BitVec.ofNat 64 pb.nextRoot.length)) ∗
   ptsTo (spF + 0x18#64) .full (leBytes64 pb.currentEpoch) ∗
   ptsTo (spF + 0x20#64) .full (leBytes64 pb.sendEpoch) ∗
@@ -122,16 +122,16 @@ private theorem sp192_toNat {sp : BitVec 64} (h : 192 ≤ sp.toNat) :
 private theorem ptsTo_append_u64 (p a b : BitVec 64) :
     ptsTo p .full (leBytes64 a ++ leBytes64 b) =
       ptsTo p .full (leBytes64 a) ∗ ptsTo (p + 8#64) .full (leBytes64 b) :=
-  Carbon.ptsTo_append (by simp)
+  AtomSep.ptsTo_append (by simp)
 
 private theorem ptsTo_append_u32 (p : BitVec 64) (a b : BitVec 32) :
     ptsTo p .full (leBytes32 a ++ leBytes32 b) =
       ptsTo p .full (leBytes32 a) ∗ ptsTo (p + 4#64) .full (leBytes32 b) :=
-  Carbon.ptsTo_append (by simp)
+  AtomSep.ptsTo_append (by simp)
 
 private abbrev FromPbJoinedStack (block : BitVec 64 → Nat → SepProp)
     (spF pbPtr sretPtr bufPtr nrBufPtr : BitVec 64) (pb : ChainPB) (cap nrCap : Nat)
-    (pTag : BitVec 32) (pTailW : BitVec 64) (sp0Bs : List (BitVec 8)) (rb0 : Carbon.MachineRegs) : SepProp :=
+    (pTag : BitVec 32) (pTailW : BitVec 64) (sp0Bs : List (BitVec 8)) (rb0 : AtomSep.MachineRegs) : SepProp :=
   ptsTo spF .full sp0Bs ∗
   ptsTo (spF + 8#64) .full (leBytes64 (bufPtr + BitVec.ofNat 64 (pb.links.length * 112))) ∗
   ptsTo (spF + 0x10#64) .full (leBytes64 (BitVec.ofNat 64 pb.nextRoot.length) ++ leBytes64 pb.currentEpoch) ∗
@@ -174,7 +174,7 @@ private theorem fromPb_after_318_err {onExit : ProcessOutcome → Prop} {pl : Li
     (m : MallocngIface onExit pl) (pbPtr sretPtr bufPtr nrBufPtr : BitVec 64)
     (pb : ChainPB) (dir : Direction) (cap nrCap physAvail slotsAvail freeStackNeed : Nat)
     (pTag : BitVec 32) (pTailW : BitVec 64) (errL : CryptoVerification.LibsignalSpqrV1.Error)
-    (rb0 : Carbon.MachineRegs) (hpl : SpqrChainPlacement pl)
+    (rb0 : AtomSep.MachineRegs) (hpl : SpqrChainPlacement pl)
     (hctx : ctx ⊢ SpqrChainCodeCtx pl) (hcode : ctx ⊢ CodeAtomLoaded chainFromPbAtom pl)
     (hdealloc : ∀ ptr req pa sa,
       AbiCallOk onExit (pl.symAddr rustDeallocSym) ctx (freeBlockBudgetSpec m.Heap m.Block ptr req pa sa freeStackNeed))
@@ -188,8 +188,8 @@ private theorem fromPb_after_318_err {onExit : ProcessOutcome → Prop} {pl : Li
     let spF := rb0.sp - 192#64
     let N := pb.links.length
     Reaches onExit (pl.atomAddr chainFromPbAtom.id + 0x318#64)
-      (ctx ∗ Carbon.StackBelow spF (256 + freeStackNeed - 192) ∗
-        (∃ₛ (rb : Carbon.MachineRegs) (sp0Bs : List (BitVec 8))
+      (ctx ∗ AtomSep.StackBelow spF (256 + freeStackNeed - 192) ∗
+        (∃ₛ (rb : AtomSep.MachineRegs) (sp0Bs : List (BitVec 8))
             (validPref : List ChainEpoch) (remSuffix : List ChainEpochPB),
           ⌜validPref.length + 1 + remSuffix.length = N ∧ sp0Bs.length = 8 ∧
             rb.sp = spF ∧ rb.x29 = spF + 0x60#64 ∧
@@ -297,7 +297,7 @@ private theorem fromPb_after_318_none {onExit : ProcessOutcome → Prop} {pl : L
     (m : MallocngIface onExit pl) (pbPtr sretPtr bufPtr nrBufPtr : BitVec 64)
     (pb : ChainPB) (dir : Direction) (ces : List ChainEpoch)
     (cap nrCap physAvail slotsAvail freeStackNeed : Nat) (pTailW : BitVec 64) (sp0Bs : List (BitVec 8))
-    (rb0 rb350 : Carbon.MachineRegs) (hpl : SpqrChainPlacement pl)
+    (rb0 rb350 : AtomSep.MachineRegs) (hpl : SpqrChainPlacement pl)
     (hctx : ctx ⊢ SpqrChainCodeCtx pl) (hcode : ctx ⊢ CodeAtomLoaded chainFromPbAtom pl)
     (hdealloc : ∀ ptr req pa sa,
       AbiCallOk onExit (pl.symAddr rustDeallocSym) ctx (freeBlockBudgetSpec m.Heap m.Block ptr req pa sa freeStackNeed))
@@ -318,7 +318,7 @@ private theorem fromPb_after_318_none {onExit : ProcessOutcome → Prop} {pl : L
     let N := pb.links.length
     let endPtr := bufPtr + BitVec.ofNat 64 (N * 112)
     Reaches onExit (pl.atomAddr chainFromPbAtom.id + 0x350#64)
-      (ctx ∗ regsOwn rb350 ∗ Carbon.StackBelow spF (256 + freeStackNeed - 192) ∗
+      (ctx ∗ regsOwn rb350 ∗ AtomSep.StackBelow spF (256 + freeStackNeed - 192) ∗
         FromPbJoinedStack m.Block spF pbPtr sretPtr bufPtr nrBufPtr pb cap nrCap 0#32 pTailW sp0Bs rb0 ∗
         ChainEpochSliceOwn m.Block bufPtr .full ces ∗
         (if cap = 0 then emp else ptsToUninit endPtr ((cap - N) * 112) ∗ m.Block bufPtr (cap * 112)) ∗
@@ -343,13 +343,13 @@ private theorem fromPb_after_318_none {onExit : ProcessOutcome → Prop} {pl : L
     csel_min_lo_eq (k := N) (cap := cap) hlen_le_cap (by omega),
     csel_eq_buf_count bufPtr (k := N) (by dsimp only [N] at *; omega),
     show (if (bufPtr + BitVec.ofNat 64 (N * 112) == bufPtr) = true then (0#64 : BitVec 64) else 0#64) = 0#64 by simp]
-  have hfinish470 : ∀ (rb470 : Carbon.MachineRegs),
+  have hfinish470 : ∀ (rb470 : AtomSep.MachineRegs),
       rb470.sp = rb0.sp - 192#64 → rb470.x21 = BitVec.ofNat 64 nrCap → rb470.x22 = nrBufPtr →
       SimdPreserved rb0 rb470 →
       Reaches onExit (pl.atomAddr chainFromPbAtom.id + 0x470#64)
-        (ctx ∗ regsOwn rb470 ∗ Carbon.StackBelow (rb0.sp - 192#64) (256 + freeStackNeed - 192) ∗
+        (ctx ∗ regsOwn rb470 ∗ AtomSep.StackBelow (rb0.sp - 192#64) (256 + freeStackNeed - 192) ∗
           FromPbJoinedStack m.Block (rb0.sp - 192#64) pbPtr sretPtr bufPtr nrBufPtr pb cap nrCap 0#32 pTailW sp0Bs rb0 ∗
-          Carbon.ptsToU64 sretPtr .full LibsignalBinary.Proofs.Spqr.Defs.vecNoneNicheWord ∗
+          AtomSep.ptsToU64 sretPtr .full LibsignalBinary.Proofs.Spqr.Defs.vecNoneNicheWord ∗
           ptsTo (sretPtr + 8#64) .full [0#8] ∗ ptsToUninit (sretPtr + 9#64) 79 ∗ m.Heap physAvail slotsAvail)
         (exactAbiPost rb0
           (chainFromPbSpec m.Heap m.Block pbPtr sretPtr pb physAvail slotsAvail freeStackNeed)) := by
@@ -403,7 +403,7 @@ theorem fromPb_after_318 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (pb : ChainPB) (dir : Direction)
     (cap nrCap physAvail slotsAvail freeStackNeed : Nat)
     (pTag : BitVec 32) (pTailW : BitVec 64)
-    (rb0 : Carbon.MachineRegs)
+    (rb0 : AtomSep.MachineRegs)
     (hpl : SpqrChainPlacement pl)
     (hctx : ctx ⊢ SpqrChainCodeCtx pl)
     (hcode : ctx ⊢ CodeAtomLoaded chainFromPbAtom pl)
@@ -430,7 +430,7 @@ theorem fromPb_after_318 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     let N := pb.links.length
     Reaches onExit (pl.atomAddr chainFromPbAtom.id + 0x318#64)
       (ctx ∗
-        Carbon.StackBelow spF (256 + freeStackNeed - 192) ∗
+        AtomSep.StackBelow spF (256 + freeStackNeed - 192) ∗
         FromPbAt318 m.Heap m.Block spF pbPtr sretPtr bufPtr nrBufPtr
           nrCap 0 N physAvail slotsAvail pb.links rb0 ∗
         FromPbAfterRest m.Block spF pbPtr sretPtr bufPtr nrBufPtr pb cap nrCap pTag pTailW rb0)
@@ -447,7 +447,7 @@ theorem fromPb_after_318 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     dsimp only [FromPbAfterRest]
     sym_open_inv as ⟨rb, sp0Bs, hces_len, hsp0Bs, hsp, hx29, hx0, hx20, hx23,
       hx11, hx19, hx27, hx24, hx22, hx21, hx25, hsimd⟩
-    have hsimd_cs : Carbon.CalleeSavedPreserved rb0 { rb0 with simd := rb.simd } := hsimd
+    have hsimd_cs : AtomSep.CalleeSavedPreserved rb0 { rb0 with simd := rb.simd } := hsimd
     rw [show bufPtr + BitVec.ofNat 64 (0 * 112) = bufPtr by simp]
     refine reaches_join_fromPb_pairs spF bufPtr pb.nextRoot.length cap pb.currentEpoch
       (by sep_frame; exact Entails.rfl) ?_
@@ -468,7 +468,7 @@ theorem fromPb_after_318 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         pb.currentEpoch pb.sendEpoch pTag (leBytes64 pTailW) pb.direction).length = 80 :=
       chainPBHdr80_length (by simp)
     sym_steps to 0x350
-    conv in regsOwn _ => rw [chainPBHdr80_read64, Carbon.Pure.word32OfBytesLE_leBytes32]
+    conv in regsOwn _ => rw [chainPBHdr80_read64, AtomSep.Pure.word32OfBytesLE_leBytes32]
     cases hparams : pb.params with
     | some p =>
       rw [hparams] at hpMatch; rcases hpMatch with ⟨hpTag, hpTail⟩; subst hpTag
@@ -503,7 +503,7 @@ theorem fromPb_after_318 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       have hces_eq_N : ces.length = N := hces_len
       unfold exactAbiPost; dsimp only [chainFromPbSpec]; rw [hfromPb_ok]; dsimp only [ChainResultOwn]
       sym_pack_post unfold [ChainOwn, VecDequeChainEpochOwn, SpqrByteVecOwn] [padSret, cap, 0, bufPtr, nrCap, nrBufPtr]
-      refine Entails.trans ?_ (Carbon.bupd_intro _)
+      refine Entails.trans ?_ (AtomSep.bupd_intro _)
       have hN_le_cap : N ≤ cap := hlen_le_cap
       simp (config := { failIfUnchanged := false }) only [
         Nat.zero_mul, Nat.zero_add, ptsToUninit_zero, hces_eq_N, hN_le_cap, ite_true]

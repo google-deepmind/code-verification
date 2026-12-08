@@ -35,8 +35,8 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedThatMul2
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp MachineRegs Reaches regsOwn ptsTo)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (SepProp MachineRegs Reaches regsOwn ptsTo)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedMulBase (
   polyQ2Bytes polyQ2Bytes_eq zetaQ2Bytes nttMulZLoLit nttMulZHiLit nttMulPair_swap_step
 )

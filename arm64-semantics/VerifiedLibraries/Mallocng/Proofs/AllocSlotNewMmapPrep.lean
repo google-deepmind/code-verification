@@ -32,7 +32,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Page-Length Bounds & Zero-Page Spatial Splitting -/
 
@@ -272,18 +272,62 @@ theorem zeroPage_to_newGroupSep {vg : VaGranularity} (newG : Pure.GroupDesc)
   have hu9 := ptsTo_uninit_of_full (newG.groupAddr + 9#64) (List.replicate 3 0#8)
   have hut := ptsTo_uninit_of_full (endAll + 1#64) (List.replicate (mapBytes - (13 + cnt * newG.stride)) 0#8)
   simp only [List.length_replicate] at hu0 hu8 hu9 hut
-  have hsl := zeroSlots_bupd newG hs cnt 0 (by simp only [Nat.zero_add]; omega)
-  change _ ⊢ |==> (ptsToUninit newG.groupAddr 8 ∗ ptsToUninit (newG.groupAddr + 8#64) 1 ∗
-    ptsToUninit (newG.groupAddr + 9#64) 3 ∗
-    (sepList (slotSep newG) ((List.replicate cnt (Pure.SlotStatus.free none)).zipIdx 0) ∗
-      (ptsTo endAll .full [0#8] ∗ ptsToUninit (endAll + 1#64) (mapBytes - (13 + cnt * newG.stride)) ∗
-        anonRange newG.groupAddr mapBytes ∗ vmaTokenAt vg newG.groupAddr mapBytes)))
-  refine Entails.trans (sepConj_mono_left _ (Entails.trans (sepConj_mono hu0
-    (Entails.trans (sepConj_mono hu8 (Entails.trans (sepConj_mono hu9
-      (Entails.trans (sepConj_mono hsl (Entails.trans (sepConj_mono_right _ hut) (bupd_frame_l _ _)))
-        (bupd_sepConj _ _))) (bupd_sepConj _ _))) (bupd_sepConj _ _))) (bupd_sepConj _ _))) ?_
-  refine Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)
-  sep_frame
+  by_cases htr : isTrimmedSingleMmapGroup newG = true
+  · simp only [htr, ↓reduceIte]
+    have htr_p : newG.sc < 48 ∧ newG.lastIdx = 0 ∧ 0 < newG.mapPages ∧
+        newG.mapPages * 4096 - 16 < Pure.sizeClassStride newG.sc := by
+      simpa [isTrimmedSingleMmapGroup] using htr
+    have hstr_mp : newG.stride = mapBytes - 16 := by
+      dsimp only [mapBytes]
+      unfold Pure.GroupDesc.stride Pure.groupStride
+      simp [htr_p.2.1, htr_p.2.2.1]
+    have hcnt1 : cnt = 1 := by omega
+    have hmul_eq : cnt * newG.stride = 4 + (mapBytes - 20) := by
+      rw [hcnt1, Nat.one_mul, hstr_mp]; omega
+    have h4 : ([0#8, 0#8] ++ leBytes16 0#16 : List (BitVec 8)) = List.replicate 4 0#8 := rfl
+    have ha12_eq : newG.groupAddr + BitVec.ofNat 64 (12 + 0 * newG.stride) = newG.groupAddr + 12#64 := by
+      simp only [Nat.zero_mul, Nat.add_zero]
+    have ha16_eq : (newG.groupAddr + 12#64) +
+        BitVec.ofNat 64 (([0#8, 0#8] ++ leBytes16 0#16 : List (BitVec 8))).length =
+        newG.groupAddr + 16#64 := by
+      rw [h4, List.length_replicate]; bv_omega
+    have hrep_slot : List.replicate (cnt * newG.stride) 0#8 =
+        ([0#8, 0#8] ++ leBytes16 0#16) ++ List.replicate (mapBytes - 20) 0#8 := by
+      rw [hmul_eq, replicate_add, h4]
+    rw [ha12_eq, hrep_slot,
+        ptsTo_append (by rw [h4, List.length_replicate, List.length_replicate]; omega),
+        ha16_eq]
+    have hsl_id :
+        (ptsTo (newG.groupAddr + 12#64) .full ([0#8, 0#8] ++ leBytes16 0#16) ∗
+          ptsTo (newG.groupAddr + 16#64) .full (List.replicate (mapBytes - 20) 0#8)) ⊢
+        |==> (ptsTo (newG.groupAddr + 12#64) .full ([0#8, 0#8] ++ leBytes16 0#16) ∗
+          ptsTo (newG.groupAddr + 16#64) .full (List.replicate (mapBytes - 20) 0#8)) :=
+      bupd_intro _
+    change _ ⊢ |==> (ptsToUninit newG.groupAddr 8 ∗ ptsToUninit (newG.groupAddr + 8#64) 1 ∗
+      ptsToUninit (newG.groupAddr + 9#64) 3 ∗
+      ((ptsTo (newG.groupAddr + 12#64) .full ([0#8, 0#8] ++ leBytes16 0#16) ∗
+        ptsTo (newG.groupAddr + 16#64) .full (List.replicate (mapBytes - 20) 0#8)) ∗
+        (ptsTo endAll .full [0#8] ∗ ptsToUninit (endAll + 1#64) (mapBytes - (13 + cnt * newG.stride)) ∗
+          anonRange newG.groupAddr mapBytes ∗ vmaTokenAt vg newG.groupAddr mapBytes)))
+    refine Entails.trans (sepConj_mono_left _ (Entails.trans (sepConj_mono hu0
+      (Entails.trans (sepConj_mono hu8 (Entails.trans (sepConj_mono hu9
+        (Entails.trans (sepConj_mono hsl_id (Entails.trans (sepConj_mono_right _ hut) (bupd_frame_l _ _)))
+          (bupd_sepConj _ _))) (bupd_sepConj _ _))) (bupd_sepConj _ _))) (bupd_sepConj _ _))) ?_
+    refine Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)
+    sep_frame
+  · simp only [htr, Bool.false_eq_true, ↓reduceIte]
+    have hsl := zeroSlots_bupd newG hs cnt 0 (by simp only [Nat.zero_add]; omega)
+    change _ ⊢ |==> (ptsToUninit newG.groupAddr 8 ∗ ptsToUninit (newG.groupAddr + 8#64) 1 ∗
+      ptsToUninit (newG.groupAddr + 9#64) 3 ∗
+      (sepList (slotSep newG) ((List.replicate cnt (Pure.SlotStatus.free none)).zipIdx 0) ∗
+        (ptsTo endAll .full [0#8] ∗ ptsToUninit (endAll + 1#64) (mapBytes - (13 + cnt * newG.stride)) ∗
+          anonRange newG.groupAddr mapBytes ∗ vmaTokenAt vg newG.groupAddr mapBytes)))
+    refine Entails.trans (sepConj_mono_left _ (Entails.trans (sepConj_mono hu0
+      (Entails.trans (sepConj_mono hu8 (Entails.trans (sepConj_mono hu9
+        (Entails.trans (sepConj_mono hsl (Entails.trans (sepConj_mono_right _ hut) (bupd_frame_l _ _)))
+          (bupd_sepConj _ _))) (bupd_sepConj _ _))) (bupd_sepConj _ _))) (bupd_sepConj _ _))) ?_
+    refine Entails.trans (bupd_frame_r _ _) (bupd_mono ?_)
+    sep_frame
 
 /-! ## 2. Context Frame & Active-Ring Head Helpers for Root `mmap` -/
 

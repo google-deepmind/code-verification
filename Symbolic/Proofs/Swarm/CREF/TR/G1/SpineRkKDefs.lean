@@ -36,8 +36,7 @@ open DY.Libsignal.TripleRatchet (kdfCk kdfRk chainKeyAt)
 open DY.Libsignal.PQXDH (pqxdhIkm pqxdhKdf)
 
 /-- A DH hole `d = dh pk' (randTerm t 32)` whose peer public key `pk'` satisfies `K`. -/
-@[expose] def DhHoleK (K : DY.Bytes → Prop) (d : DY.Bytes) : Prop :=
-  ∃ pk' t, d = dh pk' (randTerm t 32) ∧ K pk'
+@[expose] def DhHoleK (K : DY.Bytes → Prop) (d : DY.Bytes) : Prop := ∃ pk' t, d = dh pk' (randTerm t 32) ∧ K pk'
 
 /-- A PQXDH input `ikm = pqxdhIkm a b e d ss` all of whose DH parts are `DhHoleK K`. -/
 @[expose] def IkmHolesK (K : DY.Bytes → Prop) (ikm : DY.Bytes) : Prop :=

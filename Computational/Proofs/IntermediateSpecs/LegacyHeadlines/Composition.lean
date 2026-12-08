@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Specifications.Composition.AbstractInSec
+public import Computational.Proofs.IntermediateSpecs.Composition.CoinLoggedSemantics
 
 /-!
 # Quarantined Legacy Monolithic Lemma 3 Statements (Untrusted Bridge)
@@ -45,11 +46,12 @@ def ModelSecureAbstractAt {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType
   SetupFits32 S →
   ∀ (P : Primitives) (C : Crypto) (K : MlKem) (qep : ℕ)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
-    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (δ_kem δ_dh : ℝ≥0∞),
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (δ_kem δ_dh δ_spqr : ℝ≥0∞),
     CryptoWellFormedPrimitivesδ P →
     SpqrOutBounded P →
     KemDeltaCorrect P δ_kem →
     SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh →
+    K.CorrectWith δ_spqr →
   ∀ (b : QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ),
     (∀ k < qStart, 2 * (qs k + 1) + 25002 < 2 ^ 32) →
   ∀ (w n T_A D_A : ℕ),
@@ -74,17 +76,18 @@ def ModelSecureAbstractAt {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType
         (evalSessMPrimInSecs ℓ Pt MP qep (qs k) w T_sess D_sessH cSess)
     ∀ (A : OracleComp (composedSpec S ℓ (GhostState Bytes)) Bool),
       ModelAdversaryPerInstanceBounded A b qStart qs →
+      ModelHonestSendCoins A →
       GameAdvRAMWithinAt (BhGA S ℓ) (2 * 2 ^ (w - 4)) w n (modelGameAnsBudget S ℓ qep)
         T_A qTot D_A (modelAdvRun A) →
       (ComposedAdvantage (modelIface (ℓ := ℓ) P (pqxdhKeyIndImpl1KeyReal S P) C K qep decT encT) A ≤
         2 * InSecKeyInd1KeyRealMPrim ℓ Pt S MP w n T_ki D_B b_ki cAdvK +
-          sessSum + 2 * ModelKemFailProb S P C K ℓ qep decT encT A) ∧
+          sessSum + 2 * (qDR : ℝ≥0∞) * δ_spqr) ∧
       (n ≤ ramWireMax →
         ∀ (ε_ro : ℝ≥0∞),
           KeyIndRoSoundMPrimAt ℓ Pt S MP w n T_ki D_B b_ki cAdvK ε_ro →
           ComposedAdvantage (modelIface (ℓ := ℓ) P (pqxdhKeyIndImpl1KeyReal S P) C K qep decT encT) A ≤
             2 * (pqxdhKeyIndMPrimInSecBoundδ ℓ Pt S MP b_ki δ_kem w T_prim D_prim cAdvK + ε_ro) +
-              sessSum + 2 * ModelKemFailProb S P C K ℓ qep decT encT A)
+              sessSum + 2 * (qDR : ℝ≥0∞) * δ_spqr)
 
 /-- **Abstract Word-RAM Multi-Session Model Security (Lemma 3)** instantiated at
 `(modelAdviceBudget, modelKeyIndPrimAdviceBudget, sessionAdviceBudget) = (2 ^ 28, 2 ^ 31, 2 ^ 33)`. -/

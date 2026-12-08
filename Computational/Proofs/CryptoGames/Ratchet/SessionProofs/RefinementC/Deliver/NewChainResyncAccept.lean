@@ -24,7 +24,7 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Recv -
 /-!
 # Deliver step of the C coupling: new epoch, resync accept
 
-Proves `closeByStateC_deliver_newChain_resync_accept`, the accepting case of a new-epoch case-3a
+Proves `closeByStateCK_deliver_newChain_resync_accept`, the accepting case of a new-epoch case-3a
 resync delivery where `predictReceiveWithSnapshots` and Fig. 8 both accept.
 -/
 
@@ -78,7 +78,7 @@ private theorem d4nb_evalC_congr_base (P : Params PQ PQC)
 
 /-- Closes the `deliver` step for a new epoch under case-3a resync when both
 `predictReceiveWithSnapshots` and Fig. 8 accept. -/
-theorem closeByStateC_deliver_newChain_resync_accept {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+theorem closeByStateCK_deliver_newChain_resync_accept (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -89,9 +89,8 @@ theorem closeByStateC_deliver_newChain_resync_accept {α : Type} (P : Params PQ 
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -127,11 +126,9 @@ theorem closeByStateC_deliver_newChain_resync_accept {α : Type} (P : Params PQ 
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inl (.inr (Q, w)))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inl (.inr (Q, w)))) E
       s_R sC s_fig8 false ec winBefore := by
   letI : DecidableEq PQ := Classical.decEq PQ
   have hmeta := hinv.hsim.hmeta
@@ -497,8 +494,8 @@ theorem closeByStateC_deliver_newChain_resync_accept {α : Type} (P : Params PQ 
       rw [hstepC_eq]
       simp only [hspk, Bool.false_eq_true, ↓reduceIte, hupd_ec, bind_assoc, pure_bind]
       rfl
-    exact closeByStateC_inr_same_amb_badCoin P ℓ Dh encPt encT decT idOf lam qep q δ d₁
-      (remWin qep mir') post (.inl (.inl (.inr (Q, w)))) cont s_R sC s_fig8 false ec winBefore
+    exact closeByStateCK_inr_same_amb_badCoin P ℓ Dh encPt encT decT idOf lam qep q δ d₁
+      (remWin qep mir') (.inl (.inl (.inr (Q, w)))) E s_R sC s_fig8 false ec winBefore
       (deliverBadCoin P encPt Dh sC.base epExp Q p₁.1 T) hbad_le hslack_le fR fS
       (fun _ => rfl) hD0 hstepR_eq
       (hstepSim_all none (by simp [hinw_Q, hspk]))
@@ -581,8 +578,8 @@ theorem closeByStateC_deliver_newChain_resync_accept {α : Type} (P : Params PQ 
       rw [hstepC_eq]
       simp only [hspk, ↓reduceIte, hupd_ec, bind_assoc, pure_bind]
       rfl
-    exact closeByStateC_inr_deliver_amb_badCoin (hnpW := recvPanicsW_eq_false_of P Q w sC.base hlen hparse hpan) P ℓ Dh encPt encT decT idOf lam qep q δ d₁
-      (remWin qep mir') post Q w cont s_R sC s_fig8 ec winBefore hamb_lt hinv.hsim.hwinBefore
+    exact closeByStateCK_inr_deliver_amb_badCoin (hnpW := recvPanicsW_eq_false_of P Q w sC.base hlen hparse hpan) P ℓ Dh encPt encT decT idOf lam qep q δ d₁
+      (remWin qep mir') Q w E s_R sC s_fig8 ec winBefore hamb_lt hinv.hsim.hwinBefore
       (deliverBadCoin P encPt Dh sC.base epExp Q p₁.1 T) hbad_le hslack_le fR fS
       (fun _ => rfl) hD0 hstepR_eq hstop0 hstepSim_none
       (fun _ => rfl)

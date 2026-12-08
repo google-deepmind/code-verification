@@ -32,7 +32,7 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseNttPure
 
 open Arm64 (word32OfBytesLE word64OfBytesLE word128OfBytesLE)
-open Carbon (SimdRegs)
+open AtomSep (SimdRegs)
 open LibsignalBinary.Generated.Crypto (
   lanon_20fd3809e27370e8d94213001821c248_0Atom
   libcrux_ml_kem_cst16_off3d0Atom
@@ -142,7 +142,7 @@ theorem neonNttBinomialLayer7_16_size {p : Poly16} (hp : p.size = 256) :
 @[expose] def hwZetaTblFwd4 (c : Nat) : BitVec 128 :=
   simdTbl16b
     ((word32OfBytesLE
-      (Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (64 + 4 * c) 4)
+      (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (64 + 4 * c) 4)
       0).zeroExtend 128)
     (word128OfBytesLE libcrux_ml_kem_cst16_off3d0Atom.bytes 0)
 
@@ -188,7 +188,7 @@ theorem hwFwdLayer4Pair_eq {c : Nat} (hc : c < 16) (vLo vHi : BitVec 128) :
 @[expose] def hwZetaTblFwd2 (c : Nat) : BitVec 128 :=
   simdTbl16b
     ((word64OfBytesLE
-      (Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8)
+      (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8)
       0).zeroExtend 128)
     (word128OfBytesLE libcrux_ml_kem_cst16_off3e0Atom.bytes 0)
 

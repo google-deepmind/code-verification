@@ -160,7 +160,7 @@ theorem pqxdh_1key_key_ind_withδ_of_hops (S : Setup)
         (n_spk : ℝ) * (n_send : ℝ) * KemShCrReal P (shcr b A) +
         ((n_spk * (n_spk - 1) : ℕ) : ℝ) / (2 : ℝ) ^ 256
 
-/-- Activity-bounded `G3` bound on `keyInd1KeyAdvG3` via `gdh` and `kemDecapsFailureTermReal`. -/
+/-- Activity-bounded `G3` bound on `keyInd1KeyAdvG3` via `gdh` and `kemDecapsFailureTermActiveReal`. -/
 @[expose] def KI1KeyActiveG3BoundStmt (S : Setup)
     (gdh : (b : QueryBudget) → BoundedAdv (KeyIndAdversary S) b → GapDhWithSignAdv) : Prop :=
   ∀ (P : Primitives), CryptoWellFormedPrimitivesδ P →
@@ -176,7 +176,7 @@ theorem pqxdh_1key_key_ind_withδ_of_hops (S : Setup)
               (n_id : ℝ) * (n_send : ℝ) +
               (n_opk : ℝ) * (n_send_opk : ℝ)) *
               GapDhWithSignReal P P.isValidDhTriple P.pow8 (gdh b A)) +
-        kemDecapsFailureTermReal S δ
+        kemDecapsFailureTermActiveReal S b.q_on δ
 
 /-- Assembles `KI1KeyActiveHopG0G3Stmt` and `KI1KeyActiveG3BoundStmt` into
     `PqxdhKeyIndReductionBoundδ`. -/

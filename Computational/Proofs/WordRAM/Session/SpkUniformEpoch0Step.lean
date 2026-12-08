@@ -38,6 +38,7 @@ import Computational.Proofs.WordRAM.Session.SpkEpoch0Assemble
 import Computational.Proofs.WordRAM.Session.SpkEpoch0GsBookkeeping
 import Computational.Proofs.WordRAM.Session.SpkEpoch0InjArm
 import Computational.Proofs.WordRAM.Session.SpkEpoch0InjRefuse
+import Computational.Proofs.WordRAM.Session.SpkEpoch0SendGs
 import Computational.Proofs.WordRAM.Session.SpkEpoch0Side
 import Computational.Proofs.WordRAM.Session.SpkEpoch0Step
 import Computational.Proofs.WordRAM.Session.SpkSessCodec
@@ -114,10 +115,12 @@ open Computational.Proofs.WordRAM.Session.SpkDrSimDrSend (ok_drSendC)
 open Computational.Proofs.WordRAM.Session.SpkDrSimSpqr (coinE2ECompLift)
 open Computational.Proofs.WordRAM.Session.SpkEpoch0Assemble (e0IjB_le_XS)
 open Computational.Proofs.WordRAM.Session.SpkEpoch0GsBookkeeping (fw_e2eAcceptE)
-open Computational.Proofs.WordRAM.Session.SpkEpoch0InjArm (e0IjElseB fw_e2eTrivialA ijConstMax
-  ijFitsW_of_shapeOK ij_eval_liftExpr_pair)
+open Computational.Proofs.WordRAM.Session.SpkEpoch0InjArm (e0IjElseB fw_e2eTrivialA
+  ij_eval_liftExpr_pair)
 open Computational.Proofs.WordRAM.Session.SpkEpoch0InjRefuse (e0IjRefuseB e0IjRefuse_ok e0IjScanB
-  e0IjScanB_le)
+  e0IjScanB_le exprConstMax exprFitsW_of_shapeOK)
+open Computational.Proofs.WordRAM.Session.SpkEpoch0SendGs (e0Fit_e2eRecordE fits_e2eRecordE
+  fw_e2eEpMgmtE fw_e2eSafeChE)
 open Computational.Proofs.WordRAM.Session.SpkEpoch0Side (e0_hnW_of_widthOK)
 open Computational.Proofs.WordRAM.Session.SpkEpoch0SimReach (E0GsArmCert E0GsFit
   E0KemDeliverPostSpec E0KemTrFit E0Reach E0RecFit E0RespFit E0StFit E0TrackFit e0Base e0Blob
@@ -134,7 +137,7 @@ open Computational.Proofs.WordRAM.Session.SpkUniformEpoch0SimReach (E0KemSendSte
 namespace Computational.Proofs.WordRAM.Session.SpkUniformEpoch0Step
 
 local macro "u0_cmax" : tactic => `(tactic| (
-  simp only [ijConstMax, liftExpr, Expr.v0, Expr.v1, Expr.v2, Expr.v3, smRRecvE, recvResultRejE,
+  simp only [exprConstMax, liftExpr, Expr.v0, Expr.v1, Expr.v2, Expr.v3, smRRecvE, recvResultRejE,
     recvResultAccE, e2eGsWin, e2eGsSt, e2eGsSetWin, e2eGsMk, e2eGsB, e2eGsEpoch, e2eGsIdx,
     e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs,
     e2eCompContainsE, e2eRecMk, e2eRecPos, e2eRecMsg, e2eRecCt, e2eRecComp, e2eSendOKE,
@@ -237,7 +240,7 @@ theorem u0IjArm_cert {q qep n : ℕ} (hq : q < 2 ^ 39) (hqep : qep < 2 ^ 39) (h�
         (by omega) hℓ hnW hN (by norm_num) (fun ρ hP => hP.2))
       (fun _ y _ _ => by cases y <;> trivial) le_rfl
   · refine ok_noOpE ctx _ rfl fun ρ hP _ =>
-      ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _, ?_⟩
+      ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _, ?_⟩
     rcases ρ with _ | ⟨⟨g, p, c⟩, _⟩
     rw [ij_eval_liftExpr_pair]
     exact ⟨fun t => smRBits_length_le_spkSessRespCap hw192 t _ ⟨trivial, trivial, trivial⟩
@@ -254,7 +257,7 @@ theorem u0IjArm_cert {q qep n : ℕ} (hq : q < 2 ^ 39) (hqep : qep < 2 ^ 39) (h�
       (Γ := [CryptoVerification.E2E.Costed.BV256, u0IjInT ℓ, u0IjInT ℓ])
       ((pGet (e2eGsSt Expr.v1.fst) Expr.v1.snd.fst).pair (Expr.v1.snd.snd.pair Expr.v0)) ?_
     refine ok_noOpE ctx _ rfl fun ρ hP _ =>
-      ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _, ?_⟩
+      ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _, ?_⟩
     rcases ρ with _ | ⟨_, _ | ⟨⟨g, p, c⟩, _⟩⟩
     have hG : E0GsFit ℓ Pt e N g := hP.1.1.2.1
     refine ⟨?_, hP.1.1.2.2⟩
@@ -272,7 +275,7 @@ theorem u0IjArm_cert {q qep n : ℕ} (hq : q < 2 ^ 39) (hqep : qep < 2 ^ 39) (h�
     | none => trivial
     | some v => exact hP.2 v rfl
   · refine ok_noOpE ctx _ rfl fun ρ hP _ =>
-      ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _, ?_⟩
+      ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _, ?_⟩
     rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨⟨g, _⟩, _⟩⟩⟩
     rw [ij_eval_liftExpr_pair]
     exact ⟨fun t => smRBits_length_le_spkSessRespCap hw192 t _ ⟨trivial, trivial, trivial⟩
@@ -280,9 +283,9 @@ theorem u0IjArm_cert {q qep n : ℕ} (hq : q < 2 ^ 39) (hqep : qep < 2 ^ 39) (h�
   refine ok_ite ctx _ _ _ (Pt_true := fun _ => True) (Pf_false := fun _ => True)
     (Bb := 0) (Bbody := 0) ?_ ?_ ?_ (by omega)
   · refine ok_noOpE ctx _ rfl fun _ _ _ =>
-      ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _, by split <;> trivial⟩
+      ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _, by split <;> trivial⟩
   · refine ok_noOpE ctx _ rfl fun ρ hP _ =>
-      ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _, ?_⟩
+      ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _, ?_⟩
     rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨⟨g, _⟩, _⟩⟩⟩⟩
     rw [ij_eval_liftExpr_pair]
     exact ⟨fun t => smRBits_length_le_spkSessRespCap hw192 t _ ⟨trivial, trivial, trivial⟩
@@ -295,7 +298,7 @@ theorem u0IjArm_cert {q qep n : ℕ} (hq : q < 2 ^ 39) (hqep : qep < 2 ^ 39) (h�
     exact fw_e2eTrivialA (Γ := u0IjAccG ℓ) hw64 q (2 + 1) (by omega) (by norm_num) (.fst .v3)
       (.pair (otherE (.fst (.snd .v3))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
       (.cons v (.cons y (.cons r (.cons (g, p, c) ρ0)))) trivial
-      (ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _)
+      (exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _)
       (fun t ht => (hG.2.2.2.2.2.2.1 t ht).trans (Nat.le_of_lt hN))
   · refine ok_noOpE ctx _ rfl fun ρ hP hEnv => ?_
     rcases ρ with _ | ⟨⟨st', t', i', m'⟩, _ | ⟨y, _ | ⟨r, _ | ⟨⟨g, p, c⟩, ρ0⟩⟩⟩⟩
@@ -308,9 +311,9 @@ theorem u0IjArm_cert {q qep n : ℕ} (hq : q < 2 ^ 39) (hqep : qep < 2 ^ 39) (h�
       (.fst .v3) (.fst (.snd .v3)) (.fst .v0)
       (.pair (otherE (.fst (.snd .v3))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
       (.cons (st', t', i', m') (.cons y (.cons r (.cons (g, p, c) ρ0)))) trivial trivial trivial
-      (ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _) (N := N + 1) (Nat.le_succ e)
+      (exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _) (N := N + 1) (Nat.le_succ e)
       hG1 hst (le_trans ht' (Nat.add_le_add_right he 1)) (le_trans hi' (Nat.le_add_left _ _))
-    refine ⟨⟨ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _, hAcc.1⟩, ?_⟩
+    refine ⟨⟨exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _, hAcc.1⟩, ?_⟩
     rw [ij_eval_liftExpr_pair]
     refine ⟨?_, E0GsFit.mono (Pt := Pt) le_rfl (add1_le_add_e0Grow N) hAcc.2⟩
     intro t
@@ -318,7 +321,7 @@ theorem u0IjArm_cert {q qep n : ℕ} (hq : q < 2 ^ 39) (hqep : qep < 2 ^ 39) (h�
       ⟨trivial, ⟨hEnv.1.2.1, hEnv.1.2.2.1, hEnv.1.2.2.2⟩, trivial⟩
       (by intro _ h; cases h) (by intro _ h; cases h)
   · refine ok_noOpE ctx _ rfl fun ρ hP _ =>
-      ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _, ?_⟩
+      ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _, ?_⟩
     rcases ρ with _ | ⟨⟨st', t', i', m'⟩, _ | ⟨y, _ | ⟨r, _ | ⟨⟨g, p, c⟩, ρ0⟩⟩⟩⟩
     have hG : E0GsFit ℓ Pt e N g := hP.1.1.1.1.1.1.2.1
     have hG' : E0GsFit ℓ Pt (e + 1) (N + e0Grow) g := hG.mono (Nat.le_succ e) (le_add_e0Grow N)
@@ -332,330 +335,6 @@ theorem u0IjArm_cert {q qep n : ℕ} (hq : q < 2 ^ 39) (hqep : qep < 2 ^ 39) (h�
 end InjArm
 
 /-! ## §2. Send / Challenge Arm (`preSendE2EC`, `postSendE2EC`, `sendArmC`) -/
-
-private abbrev u0EpX (ℓ : ℕ) : Ty (e2eSig ℓ) := .prod (e2eGsTy ℓ) (.prod .bool .bool)
-
-section SendPure
-
-variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
-  {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-  {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-
-local notation "ESig" => e2eSig ℓ
-local notation "EOps" => e2eOps ℓ zeroPqxdhPrims C K decT encT
-local notation "LE" => liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-  (encT := encT) (decT := decT) (lam := lam)
-
-private def u0EpBody (Δ qep : ℕ) {Γ : List (Ty ESig)} :
-    Expr EOps (u0EpX ℓ :: Γ) (.opt (e2eGsTy ℓ)) :=
-  let s0 : Expr EOps _ (e2eGsTy ℓ) := .fst .v0
-  let p0 : Expr EOps _ .bool := .fst (.snd .v0)
-  let bad0 : Expr EOps _ .bool := .snd (.snd .v0)
-  let epP : Expr EOps _ .nat := pGet (e2eGsEpoch s0) p0
-  let epNext : Expr EOps _ .nat := .add epP (.nat 1)
-  .ite (sendsInE p0 epNext)
-    (.ite (.lt (.nat qep) epNext)
-      .none
-      (.letE (.ite (.and bad0 (.not (e2eSafeChE Δ s0 p0))) (e2eLeakE s0 epNext) s0)
-        (let s1 : Expr EOps _ (e2eGsTy ℓ) := .v0
-         let p1 : Expr EOps _ .bool := .fst (.snd .v1)
-         let ep1 : Expr EOps _ .nat := .add (pGet (e2eGsEpoch s1) p1) (.nat 1)
-         .some (e2eGsMk (e2eGsSt s1) (e2eGsB s1) (e2eGsWin s1)
-           (pSet (e2eGsEpoch s1) p1 ep1)
-           (pSet (e2eGsIdx s1) p1 (.nat 0))
-           (e2eGsTL s1) (e2eGsTrans s1) (e2eGsChall s1) (e2eGsComp s1)
-           (e2eGsMaxAcc s1) (e2eGsLeaks s1) (e2eGsCorrs s1)))))
-    (.ite (.lt (.nat qep) epP)
-      .none
-      (.some s0))
-
-omit [BitCodec Pt] [DecidableEq Pt] [Zero Pt] in
-private theorem e2eEpMgmtE_eq (Δ qep : ℕ) {Γ : List (Ty ESig)}
-    (s : Expr EOps Γ (e2eGsTy ℓ)) (p bad : Expr EOps Γ .bool) :
-    e2eEpMgmtE Δ qep s p bad =
-      .letE (.pair s (.pair p bad))
-        (u0EpBody (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (encT := encT) (decT := decT) Δ qep) :=
-  rfl
-
-set_option hygiene false in
-local macro "u0_ep_open" : tactic => `(tactic| (
-  have hF : ∀ n, n ≤ 2 ^ 41 → Fits w n := fun n h => fits_le41 hw64 h
-  have hg1 : E0GsFit ℓ Pt e (N + 1) x.1 := hg.mono le_rfl (Nat.le_succ N)
-  rcases x with ⟨⟨⟨sA, sB⟩, b, win, ⟨eA, eB⟩, ⟨iA, iB⟩, tL, tr, ch, cm, ma, lk, cr⟩, pv, bv⟩
-  dsimp only at hpv
-  subst hpv
-  obtain ⟨hA, hB, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16,
-    h17⟩ := hg
-  obtain ⟨-, -, -, -, -, -, -, -, h7', -, h9', -, h11', h12', h13', -, -, -, h17'⟩ := hg1
-  have h1n : @LE.le ℕ _ eA N := h1
-  have h2n : @LE.le ℕ _ eB N := h2
-  have h3n : @LE.le ℕ _ iA N := h3
-  have h4n : @LE.le ℕ _ iB N := h4
-  cases bv <;> rcases tL with _ | x
-  all_goals
-    dsimp only at hA hB h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17
-    dsimp only at h7' h9' h11' h12' h13' h17'
-    try have hx : @LE.le ℕ _ x N := h5 x rfl
-    simp only [u0EpBody, liftExpr, exprFitsW, Expr.eval, e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin,
-      e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks,
-      e2eGsCorrs, e2eSafeChE, e2eLeakE, pGet, pSet, sendsInE, healedByE, leN, maxOptE, maxN,
-      Expr.v0, Expr.v1, liftVar, Env.get, ↓reduceIte, Bool.false_eq_true,
-      decide_eq_true_eq, Bool.false_and, Bool.not_true, true_and, and_true]))
-
-set_option hygiene false in
-local macro "u0_ep_fits" : tactic => `(tactic| (
-  all_goals
-    repeat' (first | exact True.intro | (refine And.intro ?_ ?_) |
-      (apply hF; (try dsimp only); omega) | split)))
-
-set_option hygiene false in
-local macro "u0_ep_eval" : tactic => `(tactic| (
-  all_goals
-    intro v hv
-    repeat' (first | (split_ifs at hv) | split at hv)
-  all_goals
-    (try (exact Option.noConfusion hv))
-  all_goals
-    obtain rfl := Option.some.inj hv
-    refine ⟨hA, hB, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    all_goals
-      first
-      | omega
-      | ((try dsimp only); show @LE.le ℕ _ _ _; omega)
-      | assumption
-      | exact h7' | exact h9' | exact h11' | exact h12' | exact h13' | exact h17'
-      | exact fun n hn => (h15 n hn).trans (Nat.le_succ N)
-      | (intro t ht; cases ht; done)
-      | (intro t ht; simp only [Option.some.injEq] at ht; subst ht
-         (try split_ifs) <;> (show @LE.le ℕ _ _ _; omega))
-      | (simp only [List.length_cons]; omega)
-      | (intro n hn; simp only [List.mem_cons] at hn
-         rcases hn with rfl | hn <;>
-           first
-           | exact (h15 n hn).trans (Nat.le_succ N)
-           | ((try split_ifs) <;> (show @LE.le ℕ _ _ _; omega)))))
-
-private theorem fw_u0EpBody_fT (hw64 : 64 ≤ w) {Γ : List (Ty ESig)}
-    (Δ qep : ℕ) (hΔ : Δ ≤ 2 ^ 39) (hqep : qep < 2 ^ 39)
-    (x : (liftTy (Pt := Pt) (u0EpX ℓ)).denote) (ρ : Env (liftCtx (Pt := Pt) Γ))
-    {e N : ℕ} (hN : N < 2 ^ 40) (hg : E0GsFit ℓ Pt e N x.1) (hpv : x.2.1 = true) :
-    exprFitsW w (aEnc ℓ Pt)
-      (LE (u0EpBody (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (encT := encT) (decT := decT)
-        Δ qep (Γ := Γ))) (.cons x ρ) := by
-  u0_ep_open
-  u0_ep_fits
-
-private theorem fw_u0EpBody_fF (hw64 : 64 ≤ w) {Γ : List (Ty ESig)}
-    (Δ qep : ℕ) (hΔ : Δ ≤ 2 ^ 39) (hqep : qep < 2 ^ 39)
-    (x : (liftTy (Pt := Pt) (u0EpX ℓ)).denote) (ρ : Env (liftCtx (Pt := Pt) Γ))
-    {e N : ℕ} (hN : N < 2 ^ 40) (hg : E0GsFit ℓ Pt e N x.1) (hpv : x.2.1 = false) :
-    exprFitsW w (aEnc ℓ Pt)
-      (LE (u0EpBody (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (encT := encT) (decT := decT)
-        Δ qep (Γ := Γ))) (.cons x ρ) := by
-  u0_ep_open
-  u0_ep_fits
-
-private theorem fw_u0EpBody_eT (hw64 : 64 ≤ w) {Γ : List (Ty ESig)}
-    (Δ qep : ℕ) (_hΔ : Δ ≤ 2 ^ 39) (_hqep : qep < 2 ^ 39)
-    (x : (liftTy (Pt := Pt) (u0EpX ℓ)).denote) (ρ : Env (liftCtx (Pt := Pt) Γ))
-    {e N : ℕ} (hN : N < 2 ^ 40) (hg : E0GsFit ℓ Pt e N x.1) (hpv : x.2.1 = true) :
-    ∀ v, (LE (u0EpBody (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (encT := encT) (decT := decT)
-      Δ qep (Γ := Γ))).eval (.cons x ρ) = some v → E0GsFit ℓ Pt e (N + 1) v := by
-  u0_ep_open
-  u0_ep_eval
-
-private theorem fw_u0EpBody_eF (hw64 : 64 ≤ w) {Γ : List (Ty ESig)}
-    (Δ qep : ℕ) (_hΔ : Δ ≤ 2 ^ 39) (_hqep : qep < 2 ^ 39)
-    (x : (liftTy (Pt := Pt) (u0EpX ℓ)).denote) (ρ : Env (liftCtx (Pt := Pt) Γ))
-    {e N : ℕ} (hN : N < 2 ^ 40) (hg : E0GsFit ℓ Pt e N x.1) (hpv : x.2.1 = false) :
-    ∀ v, (LE (u0EpBody (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (encT := encT) (decT := decT)
-      Δ qep (Γ := Γ))).eval (.cons x ρ) = some v → E0GsFit ℓ Pt e (N + 1) v := by
-  u0_ep_open
-  u0_ep_eval
-
-private theorem fw_u0EpBody (hw64 : 64 ≤ w) {Γ : List (Ty ESig)}
-    (Δ qep : ℕ) (hΔ : Δ ≤ 2 ^ 39) (hqep : qep < 2 ^ 39)
-    (x : (liftTy (Pt := Pt) (u0EpX ℓ)).denote) (ρ : Env (liftCtx (Pt := Pt) Γ))
-    {e N : ℕ} (hN : N < 2 ^ 40) (hg : E0GsFit ℓ Pt e N x.1) :
-    exprFitsW w (aEnc ℓ Pt)
-      (LE (u0EpBody (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (encT := encT) (decT := decT)
-        Δ qep (Γ := Γ))) (.cons x ρ) ∧
-      ∀ v, (LE (u0EpBody (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (encT := encT) (decT := decT)
-        Δ qep (Γ := Γ))).eval (.cons x ρ) = some v → E0GsFit ℓ Pt e (N + 1) v := by
-  cases hpv : x.2.1
-  · exact ⟨fw_u0EpBody_fF hw64 Δ qep hΔ hqep x ρ hN hg hpv,
-      fw_u0EpBody_eF hw64 Δ qep hΔ hqep x ρ hN hg hpv⟩
-  · exact ⟨fw_u0EpBody_fT hw64 Δ qep hΔ hqep x ρ hN hg hpv,
-      fw_u0EpBody_eT hw64 Δ qep hΔ hqep x ρ hN hg hpv⟩
-
-private theorem fw_e2eEpMgmtA (hw64 : 64 ≤ w) {qep e N : ℕ} (hqep : qep < 2 ^ 39)
-    (hN : N < 2 ^ 40) {Γ : List (Ty ESig)}
-    (s : Expr EOps Γ (e2eGsTy ℓ)) (p bad : Expr EOps Γ .bool) (ρ : Env (liftCtx (Pt := Pt) Γ))
-    (hs : exprFitsW w (aEnc ℓ Pt) (LE s) ρ) (hp : exprFitsW w (aEnc ℓ Pt) (LE p) ρ)
-    (hbad : exprFitsW w (aEnc ℓ Pt) (LE bad) ρ)
-    (hG : E0GsFit ℓ Pt e N ((LE s).eval ρ)) :
-    exprFitsW w (aEnc ℓ Pt) (LE (e2eEpMgmtE (2 + 1) qep s p bad)) ρ ∧
-      (∀ v, (LE (e2eEpMgmtE (2 + 1) qep s p bad)).eval ρ = some v →
-        E0GsFit ℓ Pt e (N + 1) v) := by
-  rw [e2eEpMgmtE_eq (Pt := Pt) (C := C) (K := K) (encT := encT) (decT := decT)]
-  have H := fw_u0EpBody (C := C) (K := K) (encT := encT) (decT := decT) (Dh := Dh)
-    (encPt := encPt) (lam := lam) hw64 (Γ := Γ) (2 + 1) qep (by norm_num) hqep
-    ((LE (Expr.pair s (Expr.pair p bad))).eval ρ) ρ hN hG
-  exact ⟨⟨⟨hs, hp, hbad⟩, H.1⟩, H.2⟩
-
-private theorem fw_e2eSafeChA {Δ : ℕ} (hw64 : 64 ≤ w) (hΔ : Δ ≤ 2 ^ 39)
-    {Γ : List (Ty ESig)}
-    (s : Expr EOps Γ (e2eGsTy ℓ)) (p : Expr EOps Γ .bool) (ρ : Env (liftCtx (Pt := Pt) Γ))
-    (hs : exprFitsW w (aEnc ℓ Pt) (LE s) ρ) (hp : exprFitsW w (aEnc ℓ Pt) (LE p) ρ)
-    (htL : ∀ t, ((LE s).eval ρ).2.2.2.2.2.1 = some t → t ≤ 2 ^ 40) :
-    exprFitsW w (aEnc ℓ Pt) (LE (e2eSafeChE Δ s p)) ρ := by
-  unfold e2eSafeChE healedByE leN
-  refine ⟨⟨hs, hp⟩, ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _,
-    ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _⟩, trivial, ?_⟩
-  split
-  · trivial
-  · rename_i x hx
-    have hx' : x ≤ 2 ^ 40 := htL x hx
-    exact ⟨trivial, trivial, fits_le41 hw64 (show Δ ≤ 2 ^ 41 by omega),
-      fits_le41 hw64 (show x + Δ ≤ 2 ^ 41 from
-        le_trans (Nat.add_le_add hx' hΔ) (by norm_num))⟩
-
-private theorem fits_e2eRecordA (hw64 : 64 ≤ w) {Γ : List (Ty ESig)}
-    (q Δ : ℕ) (hq : q < 2 ^ 39) (hΔ : Δ ≤ 2 ^ 39)
-    (s : Expr EOps Γ (e2eGsTy ℓ)) (p : Expr EOps Γ .bool)
-    (st' : Expr EOps Γ CryptoVerification.E2E.Costed.GhostStT) (pos : Expr EOps Γ posTy)
-    (msg : Expr EOps Γ CryptoVerification.E2E.Costed.PlainT)
-    (ct : Expr EOps Γ (CryptoVerification.E2E.Costed.B 32)) (ch : Expr EOps Γ .bool)
-    (ρ : Env (liftCtx (Pt := Pt) Γ))
-    (hs : exprFitsW w (aEnc ℓ Pt) (LE s) ρ) (hp : exprFitsW w (aEnc ℓ Pt) (LE p) ρ)
-    (hst : exprFitsW w (aEnc ℓ Pt) (LE st') ρ) (hpos : exprFitsW w (aEnc ℓ Pt) (LE pos) ρ)
-    (hmsg : exprFitsW w (aEnc ℓ Pt) (LE msg) ρ) (hct : exprFitsW w (aEnc ℓ Pt) (LE ct) ρ)
-    (hch : exprFitsW w (aEnc ℓ Pt) (LE ch) ρ)
-    {e N : ℕ} (hN : N ≤ 2 ^ 40) (hg : E0GsFit ℓ Pt e N ((LE s).eval ρ)) :
-    exprFitsW w (aEnc ℓ Pt) (LE (e2eRecordE q Δ s p st' pos msg ct ch)) ρ := by
-  have hF : ∀ n, n ≤ 2 ^ 41 → Fits w n := fun n h => fits_le41 hw64 h
-  have h6 := hg.2.2.2.2.2.2.2.1
-  have h8 := hg.2.2.2.2.2.2.2.2.2.1
-  have h10 := hg.2.2.2.2.2.2.2.2.2.2.2.1
-  have htL := hg.2.2.2.2.2.2.1
-  unfold e2eRecordE
-  refine ⟨⟨hs, hp, hst, hpos, hmsg, hct, hch⟩,
-    ⟨fw_e2eSafeChA (C := C) (K := K) (encT := encT) (decT := decT) (Dh := Dh)
-       (encPt := encPt) (lam := lam) hw64 (Γ := _ :: Γ) hΔ (.fst .v0) (.fst (.snd .v0))
-       (.cons ((LE (.pair s (.pair p (.pair st' (.pair pos (.pair msg (.pair ct ch))))))).eval ρ) ρ)
-       (ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _)
-       (ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _)
-       (fun t ht => (htL t ht).trans hN),
-     ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _⟩,
-    ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _,
-    ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _,
-    ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _,
-    ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _,
-    ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _,
-    ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _,
-    ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _,
-     ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _, ?_⟩, ?_, ?_,
-    ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _,
-    ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _,
-    ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _⟩
-  · apply hF
-    simp only [liftExpr, Expr.eval, e2eGsTrans, Expr.v1, liftVar, Env.get, List.length_map,
-      List.length_take]
-    omega
-  · refine ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _, ?_⟩
-    split
-    · exact ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _,
-        ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _,
-        hF _ (Nat.le_trans (Nat.add_le_add_right h8 1) (by omega))⟩
-    · exact ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _
-  · refine ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _, ?_⟩
-    split
-    · exact ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _
-    · exact ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _,
-        ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _,
-        hF _ (Nat.le_trans (Nat.add_le_add_right h10 1) (by omega))⟩
-
-private theorem e0Fit_e2eRecordA {Γ : List (Ty ESig)} (q Δ : ℕ)
-    (s : Expr EOps Γ (e2eGsTy ℓ)) (p : Expr EOps Γ .bool)
-    (st' : Expr EOps Γ CryptoVerification.E2E.Costed.GhostStT) (pos : Expr EOps Γ posTy)
-    (msg : Expr EOps Γ CryptoVerification.E2E.Costed.PlainT)
-    (ct : Expr EOps Γ (CryptoVerification.E2E.Costed.B 32)) (ch : Expr EOps Γ .bool)
-    (ρ : Env (liftCtx (Pt := Pt) Γ))
-    {e N : ℕ} (hg : E0GsFit ℓ Pt e N ((LE s).eval ρ))
-    (hstv : GhostSnapTightW ℓ Pt e ((LE st').eval ρ))
-    (hpe : ((LE pos).eval ρ).2.1 ≤ N + 1) (hpi : ((LE pos).eval ρ).2.2 ≤ N + 1)
-    (hm : (aEnc ℓ Pt .plain ((LE msg).eval ρ)).length ≤ e0Blob ℓ)
-    (hc : (aEnc ℓ Pt (.bytes 32) ((LE ct).eval ρ)).length ≤ e0Blob ℓ) :
-    E0GsFit ℓ Pt e (N + 1) ((LE (e2eRecordE q Δ s p st' pos msg ct ch)).eval ρ) := by
-  unfold e2eRecordE
-  simp only [liftExpr, Expr.eval, pSet, posIdx, orE, e2eRecMk, e2eRecPos, e2eRecMsg,
-    e2eRecCt, e2eRecComp, e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL,
-    e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, Expr.v0, Expr.v1,
-    Expr.v2, liftVar, Env.get]
-  generalize (LE s).eval ρ = sv at hg ⊢
-  generalize (LE st').eval ρ = stv at hstv ⊢
-  generalize (LE pos).eval ρ = posv at hpe hpi ⊢
-  generalize (LE msg).eval ρ = mv at hm ⊢
-  generalize (LE ct).eval ρ = cv at hc ⊢
-  generalize (LE p).eval ρ = pv
-  generalize (LE ch).eval ρ = chv
-  rcases sv with ⟨⟨sA, sB⟩, b, win, ⟨eA, eB⟩, ⟨iA, iB⟩, tL, tr, chl, cm, ma, lk, cr⟩
-  rcases posv with ⟨ps, pe, pi⟩
-  obtain ⟨hA, hB, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16,
-    h17⟩ := hg
-  dsimp only at hA hB h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 hpe hpi
-  have h1n : @LE.le ℕ _ eA N := h1
-  have h2n : @LE.le ℕ _ eB N := h2
-  have h3n : @LE.le ℕ _ iA N := h3
-  have h4n : @LE.le ℕ _ iB N := h4
-  have hpen : @LE.le ℕ _ pe (N + 1) := hpe
-  have hpin : @LE.le ℕ _ pi (N + 1) := hpi
-  cases pv <;> cases chv
-  all_goals
-    simp only [↓reduceIte, Bool.false_eq_true]
-    refine ⟨?_, ?_, Nat.le_succ_of_le h1n, Nat.le_succ_of_le h2n, ?_, ?_,
-      fun t ht => Nat.le_succ_of_le (h5 t ht), ?_, ?_, ?_, ?_, ?_, ?_,
-      fun i => (h12 i).trans (Nat.add_le_add_right (Nat.le_succ N) _),
-      fun i => (h13 i).trans (Nat.add_le_add_right (Nat.le_succ N) _),
-      Nat.le_succ_of_le h14, fun n hn => Nat.le_succ_of_le (h15 n hn),
-      Nat.le_succ_of_le h16, fun pe hpe => Nat.le_succ_of_le (h17 pe hpe)⟩
-    · first | exact hstv | exact hA
-    · first | exact hstv | exact hB
-    · first | exact hpin | exact Nat.le_succ_of_le h3n
-    · first | exact hpin | exact Nat.le_succ_of_le h4n
-    · dsimp only
-      simp only [List.length_cons, List.length_map, List.length_take]
-      omega
-    · dsimp only
-      intro r hr
-      simp only [List.mem_cons, List.mem_map] at hr
-      rcases hr with rfl | ⟨r0, hr0, rfl⟩
-      · exact ⟨hpen, hpin, hm, hc⟩
-      · obtain ⟨r1, r2, r3, r4⟩ := h7 r0 (List.mem_of_mem_take hr0)
-        exact ⟨r1.trans (Nat.le_succ N), r2.trans (Nat.le_succ N), r3, r4⟩
-    · first | exact Nat.le_succ_of_le h8 | exact Nat.succ_le_succ h8
-    · first
-      | exact fun x hx => ⟨(h9 x hx).1.trans (Nat.le_succ N), (h9 x hx).2.trans (Nat.le_succ N)⟩
-      | (dsimp only
-         intro x hx
-         simp only [List.mem_cons] at hx
-         rcases hx with rfl | hx
-         · exact ⟨hpen, hpin⟩
-         · exact ⟨(h9 x hx).1.trans (Nat.le_succ N), (h9 x hx).2.trans (Nat.le_succ N)⟩)
-    · dsimp only
-      repeat' split
-      all_goals first | exact Nat.le_succ_of_le h10 | exact Nat.succ_le_succ h10
-    · dsimp only
-      repeat' split
-      all_goals first
-        | exact fun x hx => ⟨(h11 x hx).1.trans (Nat.le_succ N), (h11 x hx).2.trans (Nat.le_succ N)⟩
-        | (intro x hx
-           simp only [List.mem_cons] at hx
-           rcases hx with rfl | hx
-           · exact ⟨hpen, hpin⟩
-           · exact ⟨(h11 x hx).1.trans (Nat.le_succ N), (h11 x hx).2.trans (Nat.le_succ N)⟩)
-
-end SendPure
 
 /-- Environment of `sendArmC` inside `r1OracleStepTrackC`. -/
 abbrev u0SendEnvT (ℓ : ℕ) (Pt : Type) : List (Ty (atomicSig ℓ Pt)) :=
@@ -698,7 +377,7 @@ theorem u0PreSend_cert (hLaw : LawfulBitCodec Pt) (hWin : RAMWordWindow w)
   refine ok_ite ctx _ _ _ (Pt_true := fun _ => True) (Pf_false := fun _ => True)
     (Bb := 0) (Bbody := 6) ?_ ?_ ?_ (by omega)
   · refine ok_noOpE ctx _ rfl fun _ _ _ => ⟨?_, by split <;> trivial⟩
-    exact ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _
+    exact exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _
   · exact ok_noOpE ctx _ rfl fun _ _ _ => ⟨trivial, fun _ h => nomatch h⟩
   refine ok_bind ctx (Qa := fun _ _ => True) (Bc := 6) (Bk := 0) ?_ ?_ (by omega)
   · refine ok_caseOpt ctx _ _ _ (Pn := fun _ => True) (Qa := fun _ _ => True)
@@ -716,10 +395,11 @@ theorem u0PreSend_cert (hLaw : LawfulBitCodec Pt) (hWin : RAMWordWindow w)
     have hGs0 : E0GsFit ℓ Pt e N
         ((LE (.fst .v1 : Expr EOps Γ_ep (e2eGsTy ℓ))).eval ρ_ep) := by
       rcases ρ with _ | ⟨_, _ | ⟨⟨g, _⟩, _⟩⟩; exact hP.1.1
-    have hep := fw_e2eEpMgmtA (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hw64 hqep hN (Γ := Γ_ep)
+    have hep := fw_e2eEpMgmtE (C := C) (K := K) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) hw64 (Γ := Γ_ep)
+      (2 + 1) qep (by norm_num) hqep
       (.fst .v1) (.fst (.snd .v1)) (.snd .v0) ρ_ep
-      (by trivial) (by trivial) (by trivial) hGs0
+      (by trivial) (by trivial) (by trivial) hN hGs0
     refine ⟨hep.1, ?_⟩
     split
     · exact trivial
@@ -730,14 +410,14 @@ theorem u0PreSend_cert (hLaw : LawfulBitCodec Pt) (hWin : RAMWordWindow w)
     (Be := 0) (Bbody := 0)
     (ok_noOpE ctx _ rfl fun _ _ _ => ⟨trivial, by split <;> trivial⟩)
     (ok_noOpE ctx _ rfl fun ρ hP _ =>
-      ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _, by
+      ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _, by
         rcases ρ with _ | ⟨g1, _⟩
         exact fun v hv => by cases hv; exact hP.1.2⟩) ?_ (by omega)
   refine ok_ite ctx _ _ _ (Pt_true := fun _ => True) (Pf_false := fun _ => True)
     (Bb := 0) (Bbody := 0) ?_
     (ok_noOpE ctx _ rfl fun _ _ _ => ⟨trivial, fun _ h => nomatch h⟩)
     (ok_noOpE ctx _ rfl fun ρ hP _ =>
-      ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _, by
+      ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _, by
         rcases ρ with _ | ⟨_, _ | ⟨g1, _⟩⟩
         exact fun v hv => by cases hv; exact hP.1.1.2⟩) (by omega)
   · refine ok_noOpE ctx _ rfl fun ρ hP _ => ⟨?_, by split <;> trivial⟩
@@ -748,8 +428,8 @@ theorem u0PreSend_cert (hLaw : LawfulBitCodec Pt) (hWin : RAMWordWindow w)
     have hG1 : E0GsFit ℓ Pt e (N + 1)
         ((LE (.v1 : Expr EOps Γ_sc (e2eGsTy ℓ))).eval ρ_sc) := by
       rcases ρ with _ | ⟨_, _ | ⟨g1, _⟩⟩; exact hP.1.2
-    exact fw_e2eSafeChA (C := C) (K := K) (encT := encT) (decT := decT) (Dh := Dh)
-      (encPt := encPt) (lam := lam) (Δ := 2 + 1) hw64 (by norm_num) (Γ := Γ_sc) .v1
+    exact fw_e2eSafeChE (C := C) (K := K) (encT := encT) (decT := decT) (Dh := Dh)
+      (encPt := encPt) (lam := lam) hw64 (Γ := Γ_sc) (2 + 1) (by norm_num) .v1
       (.fst (.snd .v3)) ρ_sc trivial trivial (fun t ht => (hG1.2.2.2.2.2.2.1 t ht).trans hN)
 
 /-- **Unconditional `postSendE2EC` certificate for `#26`** (`cost ≤ 16384 * ℓ + 5 * 2 ^ 36`):
@@ -784,7 +464,7 @@ theorem u0PostSend_cert (hLaw : LawfulBitCodec Pt) (hWin : RAMWordWindow w)
       (.pair (pGet (e2eGsSt (.fst .v0)) (.fst (.snd .v0)))
         (.pair (.fst (.snd (.snd .v0))) (.fst (.snd (.snd (.snd .v0)))))) (Be := 0) ?_
     refine ok_noOpE ctx _ rfl fun ρ hG _ => ⟨?_, ?_⟩
-    · exact ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _
+    · exact exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by u0_cmax)) _
     rcases ρ with _ | ⟨⟨g, p, _⟩, _⟩
     cases p
     · exact hG.1
@@ -812,15 +492,15 @@ theorem u0PostSend_cert (hLaw : LawfulBitCodec Pt) (hWin : RAMWordWindow w)
         (.pair (pGet (e2eGsEpoch (.fst .v1)) (.fst (.snd .v1)))
           (.add (pGet (e2eGsIdx (.fst .v1)) (.fst (.snd .v1))) (.nat 1)))
     have hposF : exprFitsW w (aEnc ℓ Pt) (LE posE) (.cons (st', ct') (.cons (g, p, m, r, ic) ρ0)) :=
-      ⟨trivial, ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _,
-        ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _,
+      ⟨trivial, exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _,
+        exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by u0_cmax)) _,
         fits_le41 hw64 (by norm_num),
         by
           cases p
           · exact fits_le41 hw64 (Nat.le_trans (Nat.add_le_add_right h3 1) (by omega))
           · exact fits_le41 hw64 (Nat.le_trans (Nat.add_le_add_right h4 1) (by omega))⟩
     refine ⟨⟨trivial,
-      fits_e2eRecordA (C := C) (K := K) (encT := encT) (decT := decT) (Dh := Dh)
+      fits_e2eRecordE (C := C) (K := K) (encT := encT) (decT := decT) (Dh := Dh)
         (encPt := encPt) (lam := lam) hw64 (Γ := Γ_ps) q (2 + 1) hq (by norm_num)
         (.fst .v1) (.fst (.snd .v1)) (.fst .v0) posE
         (.fst (.snd (.snd .v1))) (.snd .v0) (.snd (.snd (.snd (.snd .v1))))
@@ -829,7 +509,7 @@ theorem u0PostSend_cert (hLaw : LawfulBitCodec Pt) (hWin : RAMWordWindow w)
     rw [ij_eval_liftExpr_pair]
     refine ⟨hct,
       E0GsFit.mono (Pt := Pt) le_rfl (show N + 1 + 1 ≤ N + e0Grow by simp only [e0Grow]; omega) ?_⟩
-    exact e0Fit_e2eRecordA (C := C) (K := K) (encT := encT) (decT := decT) (Dh := Dh)
+    exact e0Fit_e2eRecordE (C := C) (K := K) (encT := encT) (decT := decT) (Dh := Dh)
       (encPt := encPt) (lam := lam) (Γ := Γ_ps) q (2 + 1)
       (.fst .v1) (.fst (.snd .v1)) (.fst .v0) posE
       (.fst (.snd (.snd .v1))) (.snd .v0) (.snd (.snd (.snd (.snd .v1))))

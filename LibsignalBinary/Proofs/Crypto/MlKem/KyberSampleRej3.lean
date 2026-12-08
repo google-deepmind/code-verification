@@ -10,18 +10,19 @@ limitations under the License.
 module
 
 public import ProofLib
+public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej0 -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej1
+import LibsignalBinary.Proofs.Crypto.MlKem.AutoMlKemEngine
+import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejKp
 import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej2
-import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
-import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Step
 
 /-!
 # Kyber-1024 `rej_sample` `n`-Chunk Inner Loops & Clamping Algebra (`KyberSampleRej3`)
 
-Proves the `n`-chunk inner loops (`rejInner_chunks_ok`, `rejInnerDec2_chunks_ok`) over `subAtom 1000`
-and `subAtom 1001`, defines outer/clamping sub-atoms (`subAtom 1002..1009`), and provides slot bundles
-and `csel` counter-clamping equivalences (`LibsignalBinary`).
+Transfers `rejInner_chunks_ok` (`subAtom 1000`) from `SampleNttLoopRejKp.step_rej_chunks_kp`
+and wraps `rejInnerDec2_chunks_ok` (`subAtom 1001`) from `KyberSampleRej2.step_rej_chunks_dec2`,
+defines outer/clamping sub-atoms (`subAtom 1002..1009`), and provides slot bundles and `csel`
+counter-clamping equivalences (`LibsignalBinary`).
 -/
 
 set_option autoImplicit false
@@ -32,24 +33,26 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej3
 
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp Dfrac MachineRegs Reaches regsOwn ptsTo ptsTo_append)
-open Carbon.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded)
+open AtomSep (SepProp Dfrac MachineRegs Reaches regsOwn ptsTo ptsTo_append)
+open AtomSep.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded)
 open CryptoGames.MLKEM (parseRej12Candidates)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec (
-  parseRej12Chunk24 parseRej12Chunk24_length_le_16
   packHalfwordsLE packHalfwordsLE_replicate_zero
-  rejWriteCandidates rejWriteCandidates_length
-  rejChunkStepPure rejChunksFoldPure clampSampled
-  RejSlotRawInv
+  rejChunksFoldPure clampSampled RejSlotRawInv
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base (
   kyberEncapsNeonAtom kyberDecapsNeonAtom subAtom shiftPl
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej0 (
-  rejInnerSegAtom rejInnerDec2SegAtom RejInnerKeep bind_regs_code
+open LibsignalBinary.Proofs.Crypto.MlKem.AutoMlKemEngine (
+  shiftPlFor shiftPlFor_self codeAtomLoaded_retag
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej1 (rejChunk24_seg_ok)
-open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej2 (rejChunk24_dec2_seg_ok)
+open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej0 (
+  rejInnerSegAtom rejInnerDec2SegAtom
+)
+open LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejKp (
+  rejKpSubAtom rejKpRegs step_rej_chunks_kp
+)
+open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej2 (step_rej_chunks_dec2)
 
 /-! ## 1. Outer `rej_sample` Wrapper & Clamping Sub-Atoms (`subAtom 1002..1009`) -/
 
@@ -118,48 +121,11 @@ theorem reaches_subslice_code {onExit : ProcessOutcome → Prop}
       (CodeAtomLoaded sub (shiftPl pl (pl.atomAddr parentAtom.id + BitVec.ofNat 64 start)) ∗
         (Rest ∗ CodeAtomLoaded parentAtom pl)) post) :
     Reaches onExit pc (CodeAtomLoaded parentAtom pl ∗ Rest) post := by
-  refine Carbon.Reaches.mono_pre ?_ hstep
-  rw [Carbon.pers_dup (CodeAtomLoaded parentAtom pl)]
-  exact (Carbon.sepConj_mono_left _ (Carbon.sepConj_mono_left _ hsub)).trans (by sep_perm)
+  refine AtomSep.Reaches.mono_pre ?_ hstep
+  rw [AtomSep.pers_dup (CodeAtomLoaded parentAtom pl)]
+  exact (AtomSep.sepConj_mono_left _ (AtomSep.sepConj_mono_left _ hsub)).trans (by sep_perm)
 
-/-! ## 2. Pure `n`-Chunk Fold, Slot Bundles, & Clamping Arithmetic -/
-
-@[expose] def rejChunksTailPure (buf : List (BitVec 8)) (done m sampled : Nat)
-    (hws : List (BitVec 16)) : Nat × List (BitVec 16) :=
-  match m with
-  | 0 => (sampled, hws)
-  | m' + 1 =>
-    let res := rejChunkStepPure sampled hws ((buf.drop (24 * done)).take 24)
-    rejChunksTailPure buf (done + 1) m' res.1 res.2
-
-private theorem rejChunksTailPure_succ (buf : List (BitVec 8)) (done m sampled : Nat)
-    (hws : List (BitVec 16)) :
-    rejChunksTailPure buf done (m + 1) sampled hws =
-      let res := rejChunkStepPure sampled hws ((buf.drop (24 * done)).take 24)
-      rejChunksTailPure buf (done + 1) m res.1 res.2 := rfl
-
-private theorem rejChunksTailPure_append (buf : List (BitVec 8)) (done m sampled : Nat)
-    (hws : List (BitVec 16)) :
-    rejChunksTailPure buf done (m + 1) sampled hws =
-      let res := rejChunksTailPure buf done m sampled hws
-      rejChunkStepPure res.1 res.2 ((buf.drop (24 * (done + m))).take 24) := by
-  induction m generalizing done sampled hws with
-  | zero => rfl
-  | succ k ih =>
-    conv_lhs => rw [rejChunksTailPure_succ]
-    dsimp only
-    rw [ih (done + 1), show done + 1 + k = done + (k + 1) by omega]
-    rfl
-
-theorem rejChunksTailPure_eq_fold (buf : List (BitVec 8)) (n sampled : Nat)
-    (hws : List (BitVec 16)) :
-    rejChunksTailPure buf 0 n sampled hws = rejChunksFoldPure buf n sampled hws := by
-  induction n with
-  | zero => rfl
-  | succ k ih =>
-    rw [rejChunksTailPure_append, Nat.zero_add, ih]
-    unfold rejChunksFoldPure
-    rw [List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+/-! ## 2. Slot Bundles & Clamping Arithmetic -/
 
 theorem rejSlotRawInv_sampled_le_271 {cands : List Nat} {sampled : Nat} {hws : List (BitVec 16)}
     (h : RejSlotRawInv cands sampled hws) : sampled ≤ 271 := by
@@ -282,11 +248,11 @@ theorem slots4_zero_of_zeros2176 {slotBase : BitVec 64} (hbnd : slotBase.toNat +
 
 /-! ## 3. `n`-Chunk Inner Loop Steppers (`subAtom 1000` & `subAtom 1001`) -/
 
-theorem simd_eta (v : Carbon.SimdRegs) :
+theorem simd_eta (v : AtomSep.SimdRegs) :
     ({ v0 := v.v0, v1 := v.v1, v2 := v.v2, v3 := v.v3, v4 := v.v4, v5 := v.v5, v6 := v.v6, v7 := v.v7,
        v8 := v.v8, v9 := v.v9, v10 := v.v10, v11 := v.v11, v12 := v.v12, v13 := v.v13, v14 := v.v14, v15 := v.v15,
        v16 := v.v16, v17 := v.v17, v18 := v.v18, v19 := v.v19, v20 := v.v20, v21 := v.v21, v22 := v.v22, v23 := v.v23,
-       v24 := v.v24, v25 := v.v25, v26 := v.v26, v27 := v.v27, v28 := v.v28, v29 := v.v29, v30 := v.v30, v31 := v.v31 } : Carbon.SimdRegs) = v := by
+       v24 := v.v24, v25 := v.v25, v26 := v.v26, v27 := v.v27, v28 := v.v28, v29 := v.v29, v30 := v.v30, v31 := v.v31 } : AtomSep.SimdRegs) = v := by
   cases v; rfl
 
 @[expose] def RejFoldKeep (rb rb' : MachineRegs) : Prop :=
@@ -298,209 +264,21 @@ theorem simd_eta (v : Carbon.SimdRegs) :
   rb'.x28 = rb.x28 ∧ rb'.x29 = rb.x29 ∧ rb'.x30 = rb.x30 ∧ rb'.sp = rb.sp ∧
   rb'.fpsr = rb.fpsr ∧ rb'.simd = rb.simd
 
-theorem rejFoldKeep_trans {a b c : MachineRegs} (h1 : RejFoldKeep a b) (h2 : RejFoldKeep b c) :
-    RejFoldKeep a c := by
-  rcases h1 with ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e12,
-    e19, e20, e21, e22, e23, e24, e25, e26, e27, e28, e29, e30, esp, efpsr, esimd⟩
-  rcases h2 with ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f12,
-    f19, f20, f21, f22, f23, f24, f25, f26, f27, f28, f29, f30, fsp, ffpsr, fsimd⟩
-  exact ⟨f1.trans e1, f2.trans e2, f3.trans e3, f4.trans e4, f5.trans e5, f6.trans e6,
-    f7.trans e7, f8.trans e8, f9.trans e9, f10.trans e10, f12.trans e12,
-    f19.trans e19, f20.trans e20, f21.trans e21, f22.trans e22, f23.trans e23,
-    f24.trans e24, f25.trans e25, f26.trans e26, f27.trans e27, f28.trans e28,
-    f29.trans e29, f30.trans e30, fsp.trans esp, ffpsr.trans efpsr, fsimd.trans esimd⟩
+private theorem rejFoldKeep_of_kpRegs {rb : MachineRegs} {slotPtr : BitVec 64}
+    (hx12 : rb.x12 = slotPtr) (x11 x13 x14 x15 x16 x0 x17 x18 : BitVec 64) (pst : Arm64.PState) :
+    RejFoldKeep rb (rejKpRegs rb x11 slotPtr x13 x14 x15 x16 x0 x17 x18 pst) := by
+  unfold RejFoldKeep rejKpRegs
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hx12.symm,
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-theorem rejFoldKeep_of_inner {a b : MachineRegs} (h : RejInnerKeep a b) : RejFoldKeep a b := by
-  rcases h with ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, _, e12, _, _,
-    e19, e20, e21, e22, e23, e24, e25, e26, e27, e28, e29, e30, esp, efpsr, esimd⟩
-  exact ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e12,
-    e19, e20, e21, e22, e23, e24, e25, e26, e27, e28, e29, e30, esp, efpsr, esimd⟩
-
-macro "prove_fold_keep" : tactic => `(tactic|
-  (unfold RejFoldKeep;
-   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-           ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-   first | rfl | (symm; assumption) | exact simd_eta _))
-
-private theorem bv64_add_comm_ofNat (a b : Nat) :
-    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (b + a) := by
-  rw [BitVec.add_comm, ← BitVec.ofNat_add]
-
-private theorem buf_cursor_adv24 (bufPtr : BitVec 64) (done : Nat) :
-    bufPtr + BitVec.ofNat 64 (24 * done + 11 + 24) =
-      (bufPtr + BitVec.ofNat 64 (24 * (done + 1))) + 11#64 := by
-  rw [show 24 * done + 11 + 24 = 24 * (done + 1) + 11 by omega,
-      BitVec.ofNat_add, ← BitVec.add_assoc]
-
-private theorem bv64_succ2_ne_1 {m' : Nat} (hm : m' + 2 ≤ 21) (h : BitVec.ofNat 64 (m' + 2) = 1#64) :
-    False := by
-  have ht := congrArg BitVec.toNat h
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at ht
-  change m' + 2 = 1 at ht; omega
-
-private theorem bv64_succ2_sub1 (m' : Nat) :
-    BitVec.ofNat 64 (m' + 2) - 1#64 = BitVec.ofNat 64 (m' + 1) := by
-  have h : BitVec.ofNat 64 (m' + 2) = BitVec.ofNat 64 (m' + 1) + 1#64 := by
-    rw [← BitVec.ofNat_add]
-  rw [h, BitVec.add_sub_cancel]
-private theorem rejInner_chunks_aux {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {bufPtr slotPtr : BitVec 64} {dq : Dfrac} {buf : List (BitVec 8)}
-    (hbuf64 : buf.length ≤ 2 ^ 64) (hslot : slotPtr.toNat + 544 ≤ 2 ^ 64) :
-    ∀ (m done sampled : Nat) (hws : List (BitVec 16)),
-      24 * (done + (m + 1)) ≤ buf.length →
-      m + 1 ≤ 21 →
-      sampled ≤ 271 →
-      hws.length = 272 →
-      ∀ {rb : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp},
-        rb.x11 = BitVec.ofNat 64 sampled →
-        rb.x12 = slotPtr →
-        rb.x13 = (bufPtr + BitVec.ofNat 64 (24 * done)) + 11#64 →
-        rb.x14 = BitVec.ofNat 64 (m + 1) →
-        (∀ rb' : MachineRegs, RejFoldKeep rb rb' →
-          let res := rejChunksTailPure buf done (m + 1) sampled hws
-          rb'.x11 = BitVec.ofNat 64 res.1 →
-          Reaches onExit (pl.atomAddr rejInnerSegAtom.id - 44#64)
-            (CodeAtomLoaded rejInnerSegAtom pl ∗ regsOwn rb' ∗ ptsTo bufPtr dq buf ∗
-              ptsTo slotPtr .full (packHalfwordsLE res.2) ∗ R) post) →
-        Reaches onExit (pl.atomAddr rejInnerSegAtom.id + 0x10#64)
-          (CodeAtomLoaded rejInnerSegAtom pl ∗ regsOwn rb ∗ ptsTo bufPtr dq buf ∗
-            ptsTo slotPtr .full (packHalfwordsLE hws) ∗ R) post := by
-  intro m
-  induction m with
-  | zero =>
-    intro done sampled hws hbuf _ hsamp hhws rb R post hx11 hx12 hx13 hx14 hcont
-    have hrb : rb = { rb with x11 := BitVec.ofNat 64 sampled, x12 := slotPtr, x13 := (bufPtr + BitVec.ofNat 64 (24 * done)) + 11#64, x14 := 1#64 } := by
-      cases rb; dsimp only at *; subst hx11 hx12 hx13 hx14; rfl
-    rw [hrb]; clear hrb
-    sym_step; sym_branch hhs
-    · simp only [decide_eq_true_eq] at hhs
-      have hge : 256 ≤ sampled := bv64_uge256 hsamp hhs
-      have hns : ¬ (sampled < 256) := by omega
-      simp only [rejChunksTailPure, rejChunkStepPure, hns, ↓reduceIte] at hcont
-      sym_step; sym_step; sym_branch hbeq
-      refine bind_regs_code fun rb' hrb' => Carbon.Reaches.mono_pre ?_
-        (hcont rb' (by rw [hrb']; prove_fold_keep) (by rw [hrb']))
-      sep_perm
-    · simp only [decide_eq_false_iff_not] at hhs
-      have hlt : sampled < 256 := bv64_ult256 hsamp hhs
-      simp only [rejChunksTailPure, rejChunkStepPure, hlt, ↓reduceIte] at hcont
-      have hsp := Carbon.ptsTo_split_slice (base := bufPtr) (dq := dq) (fullBs := buf)
-        (off := 24 * done) (width := 24) (by omega) hbuf64
-      have hc24 : (Carbon.Pure.readSlice buf (24 * done) 24).length = 24 :=
-        Carbon.Pure.readSlice_length (by omega)
-      rw [hsp]
-      refine bind_regs_code fun rb0 hrb0 => ?_
-      have hstep := rejChunk24_seg_ok (onExit := onExit) (pl := pl) (bufPtr := bufPtr + BitVec.ofNat 64 (24 * done))
-        (slotPtr := slotPtr) (dq := dq) (pos := sampled) (hws := hws)
-        hc24 hhws hlt hslot
-        (R := ptsTo bufPtr dq (buf.take (24 * done)) ∗
-              ptsTo (bufPtr + BitVec.ofNat 64 (24 * done + 24)) dq (buf.drop (24 * done + 24)) ∗ R)
-        (post := post)
-        (rb := rb0) (by rw [hrb0]) (by rw [hrb0]) (by rw [hrb0])
-        (fun rb1 hk1 hx16_1 => by
-          have hk1' : RejInnerKeep rb0 rb1 := hk1
-          rcases hk1 with ⟨_, _, _, _, _, _, _, _, _, _, h11_1, h12_1, h13_1, h14_1,
-            _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
-          rw [hrb0] at h11_1 h12_1 h13_1 h14_1; dsimp only at h11_1 h12_1 h13_1 h14_1
-          have hrb1 : rb1 = { rb1 with x11 := BitVec.ofNat 64 sampled, x12 := slotPtr, x13 := (bufPtr + BitVec.ofNat 64 (24 * done)) + 11#64, x14 := 1#64, x16 := BitVec.ofNat 64 (parseRej12Chunk24 (Carbon.Pure.readSlice buf (24 * done) 24)).length } := by
-            cases rb1; dsimp only at *; subst h11_1 h12_1 h13_1 h14_1 hx16_1; rfl
-          have hrecomb :
-              (CodeAtomLoaded rejInnerSegAtom pl ∗ regsOwn rb1 ∗
-                ptsTo (bufPtr + BitVec.ofNat 64 (24 * done)) dq (Carbon.Pure.readSlice buf (24 * done) 24) ∗
-                ptsTo slotPtr .full (packHalfwordsLE (rejWriteCandidates hws sampled (parseRej12Chunk24 (Carbon.Pure.readSlice buf (24 * done) 24)))) ∗
-                (ptsTo bufPtr dq (buf.take (24 * done)) ∗
-                 ptsTo (bufPtr + BitVec.ofNat 64 (24 * done + 24)) dq (buf.drop (24 * done + 24)) ∗ R)) =
-              (CodeAtomLoaded rejInnerSegAtom pl ∗ regsOwn rb1 ∗ ptsTo bufPtr dq buf ∗
-                ptsTo slotPtr .full (packHalfwordsLE (rejWriteCandidates hws sampled (parseRej12Chunk24 ((buf.drop (24 * done)).take 24)))) ∗ R) := by
-            rw [hsp]; dsimp only [Carbon.Pure.readSlice]; sep_perm
-          rw [hrecomb, hrb1]; clear hrb1 hrecomb
-          sym_step; sym_step; sym_step; sym_branch hbeq
-          refine bind_regs_code fun rb' hrb' => Carbon.Reaches.mono_pre ?_
-            (hcont rb'
-              (rejFoldKeep_trans (by rw [hrb0]; prove_fold_keep)
-                (rejFoldKeep_trans (rejFoldKeep_of_inner hk1') (by rw [hrb']; prove_fold_keep)))
-              (by rw [hrb']; exact bv64_add_comm_ofNat _ _))
-          sep_perm)
-      refine Carbon.Reaches.mono_pre ?_ hstep; sep_perm
-  | succ m' ih =>
-    intro done sampled hws hbuf hm21 hsamp hhws rb R post hx11 hx12 hx13 hx14 hcont
-    have hrb : rb = { rb with x11 := BitVec.ofNat 64 sampled, x12 := slotPtr, x13 := (bufPtr + BitVec.ofNat 64 (24 * done)) + 11#64, x14 := BitVec.ofNat 64 (m' + 2) } := by
-      cases rb; dsimp only at *; subst hx11 hx12 hx13 hx14; rfl
-    rw [hrb]; clear hrb
-    rw [rejChunksTailPure_succ] at hcont
-    sym_step; sym_branch hhs
-    · simp only [decide_eq_true_eq] at hhs
-      have hge : 256 ≤ sampled := bv64_uge256 hsamp hhs
-      have hns : ¬ (sampled < 256) := by omega
-      simp only [rejChunkStepPure, hns, ↓reduceIte] at hcont
-      sym_step; sym_step; sym_branch hbeq
-      · exfalso; exact bv64_succ2_ne_1 hm21 (beq_iff_eq.mp hbeq)
-      · refine bind_regs_code fun rbN hrbN => ?_
-        have hstep := ih (done + 1) sampled hws (by omega) (by omega) hsamp hhws
-          (rb := rbN) (R := R) (post := post)
-          (by rw [hrbN]) (by rw [hrbN])
-          (by rw [hrbN]; exact buf_cursor_adv24 bufPtr done)
-          (by rw [hrbN]; exact bv64_succ2_sub1 m')
-          (fun rb' hk' hx11' => hcont rb'
-            (rejFoldKeep_trans (by rw [hrbN]; prove_fold_keep) hk') hx11')
-        refine Carbon.Reaches.mono_pre ?_ hstep; sep_perm
-    · simp only [decide_eq_false_iff_not] at hhs
-      have hlt : sampled < 256 := bv64_ult256 hsamp hhs
-      simp only [rejChunkStepPure, hlt, ↓reduceIte] at hcont
-      have hsp := Carbon.ptsTo_split_slice (base := bufPtr) (dq := dq) (fullBs := buf)
-        (off := 24 * done) (width := 24) (by omega) hbuf64
-      have hc24 : (Carbon.Pure.readSlice buf (24 * done) 24).length = 24 :=
-        Carbon.Pure.readSlice_length (by omega)
-      rw [hsp]
-      refine bind_regs_code fun rb0 hrb0 => ?_
-      have hstep := rejChunk24_seg_ok (onExit := onExit) (pl := pl) (bufPtr := bufPtr + BitVec.ofNat 64 (24 * done))
-        (slotPtr := slotPtr) (dq := dq) (pos := sampled) (hws := hws)
-        hc24 hhws hlt hslot
-        (R := ptsTo bufPtr dq (buf.take (24 * done)) ∗
-              ptsTo (bufPtr + BitVec.ofNat 64 (24 * done + 24)) dq (buf.drop (24 * done + 24)) ∗ R)
-        (post := post)
-        (rb := rb0) (by rw [hrb0]) (by rw [hrb0]) (by rw [hrb0])
-        (fun rb1 hk1 hx16_1 => by
-          have hk1' : RejInnerKeep rb0 rb1 := hk1
-          rcases hk1 with ⟨_, _, _, _, _, _, _, _, _, _, h11_1, h12_1, h13_1, h14_1,
-            _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
-          rw [hrb0] at h11_1 h12_1 h13_1 h14_1; dsimp only at h11_1 h12_1 h13_1 h14_1
-          let cs := parseRej12Chunk24 ((buf.drop (24 * done)).take 24)
-          have hcs_le : cs.length ≤ 16 := parseRej12Chunk24_length_le_16 _
-          have hrb1 : rb1 = { rb1 with x11 := BitVec.ofNat 64 sampled, x12 := slotPtr, x13 := (bufPtr + BitVec.ofNat 64 (24 * done)) + 11#64, x14 := BitVec.ofNat 64 (m' + 2), x16 := BitVec.ofNat 64 cs.length } := by
-            cases rb1; dsimp only [Carbon.Pure.readSlice, cs] at *; subst h11_1 h12_1 h13_1 h14_1 hx16_1; rfl
-          have hrecomb :
-              (CodeAtomLoaded rejInnerSegAtom pl ∗ regsOwn rb1 ∗
-                ptsTo (bufPtr + BitVec.ofNat 64 (24 * done)) dq (Carbon.Pure.readSlice buf (24 * done) 24) ∗
-                ptsTo slotPtr .full (packHalfwordsLE (rejWriteCandidates hws sampled (parseRej12Chunk24 (Carbon.Pure.readSlice buf (24 * done) 24)))) ∗
-                (ptsTo bufPtr dq (buf.take (24 * done)) ∗
-                 ptsTo (bufPtr + BitVec.ofNat 64 (24 * done + 24)) dq (buf.drop (24 * done + 24)) ∗ R)) =
-              (CodeAtomLoaded rejInnerSegAtom pl ∗ regsOwn rb1 ∗ ptsTo bufPtr dq buf ∗
-                ptsTo slotPtr .full (packHalfwordsLE (rejWriteCandidates hws sampled cs)) ∗ R) := by
-            rw [hsp]; dsimp only [Carbon.Pure.readSlice, cs]; sep_perm
-          rw [hrecomb, hrb1]; clear hrb1 hrecomb
-          sym_step; sym_step; sym_step; sym_branch hbeq
-          · exfalso; exact bv64_succ2_ne_1 hm21 (beq_iff_eq.mp hbeq)
-          · refine bind_regs_code fun rbN hrbN => ?_
-            have hstep2 := ih (done + 1) (sampled + cs.length) (rejWriteCandidates hws sampled cs)
-              (by omega) (by omega) (by omega) (by rw [rejWriteCandidates_length, hhws])
-              (rb := rbN) (R := R) (post := post)
-              (by rw [hrbN]; exact bv64_add_comm_ofNat _ _)
-              (by rw [hrbN])
-              (by rw [hrbN]; exact buf_cursor_adv24 bufPtr done)
-              (by rw [hrbN]; exact bv64_succ2_sub1 m')
-              (fun rb' hk' hx11' => hcont rb'
-                (rejFoldKeep_trans (by rw [hrb0]; prove_fold_keep)
-                  (rejFoldKeep_trans (rejFoldKeep_of_inner hk1')
-                    (rejFoldKeep_trans (by rw [hrbN]; prove_fold_keep) hk'))) hx11')
-            refine Carbon.Reaches.mono_pre ?_ hstep2; sep_perm)
-      refine Carbon.Reaches.mono_pre ?_ hstep; sep_perm
+private theorem rejInner_bytes_eq_kp : rejKpSubAtom.bytes = rejInnerSegAtom.bytes := by
+  decide +kernel
 
 theorem rejInner_chunks_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {bufPtr slotPtr : BitVec 64} {dq : Dfrac} {buf : List (BitVec 8)}
     {cands : List Nat} {sampled n : Nat} {hws : List (BitVec 16)}
     (hn1 : 1 ≤ n) (hn21 : n ≤ 21) (hbuf : 24 * n ≤ buf.length) (hbuf64 : buf.length ≤ 2 ^ 64)
-    (hslot : slotPtr.toNat + 544 ≤ 2 ^ 64)
+    (_hslot : slotPtr.toNat + 544 ≤ 2 ^ 64)
     (hinv : RejSlotRawInv cands sampled hws)
     {rb : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp}
     (hx11 : rb.x11 = BitVec.ofNat 64 sampled) (hx12 : rb.x12 = slotPtr)
@@ -516,173 +294,41 @@ theorem rejInner_chunks_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       (CodeAtomLoaded rejInnerSegAtom pl ∗ regsOwn rb ∗ ptsTo bufPtr dq buf ∗
         ptsTo slotPtr .full (packHalfwordsLE hws) ∗ R) post := by
   obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
-  have h0 : (bufPtr + BitVec.ofNat 64 (24 * 0)) + 11#64 = bufPtr + 11#64 := by
-    rw [Nat.mul_zero, show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero]
-  exact rejInner_chunks_aux hbuf64 hslot m 0 sampled hws
-    (by omega) hn21 (rejSlotRawInv_sampled_le_271 hinv) hinv.1
-    hx11 hx12 (hx13.trans h0.symm) hx14
-    (fun rb' hk' hx11' => by
-      rw [rejChunksTailPure_eq_fold] at hx11' ⊢
-      exact hcont rb' hk' (hinv.step_chunks buf (m + 1) hbuf) hx11')
-
-private theorem rejInnerDec2_chunks_aux {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {bufPtr slotPtr : BitVec 64} {dq : Dfrac} {buf : List (BitVec 8)}
-    (hbuf64 : buf.length ≤ 2 ^ 64) (hslot : slotPtr.toNat + 544 ≤ 2 ^ 64) :
-    ∀ (m done sampled : Nat) (hws : List (BitVec 16)),
-      24 * (done + (m + 1)) ≤ buf.length →
-      m + 1 ≤ 21 →
-      sampled ≤ 271 →
-      hws.length = 272 →
-      ∀ {rb : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp},
-        rb.x11 = BitVec.ofNat 64 sampled →
-        rb.x12 = slotPtr →
-        rb.x13 = (bufPtr + BitVec.ofNat 64 (24 * done)) + 11#64 →
-        rb.x14 = BitVec.ofNat 64 (m + 1) →
-        (∀ rb' : MachineRegs, RejFoldKeep rb rb' →
-          let res := rejChunksTailPure buf done (m + 1) sampled hws
-          rb'.x11 = BitVec.ofNat 64 res.1 →
-          Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id - 44#64)
-            (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rb' ∗ ptsTo bufPtr dq buf ∗
-              ptsTo slotPtr .full (packHalfwordsLE res.2) ∗ R) post) →
-        Reaches onExit (pl.atomAddr rejInnerDec2SegAtom.id + 0x10#64)
-          (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rb ∗ ptsTo bufPtr dq buf ∗
-            ptsTo slotPtr .full (packHalfwordsLE hws) ∗ R) post := by
-  intro m
-  induction m with
-  | zero =>
-    intro done sampled hws hbuf _ hsamp hhws rb R post hx11 hx12 hx13 hx14 hcont
-    have hrb : rb = { rb with x11 := BitVec.ofNat 64 sampled, x12 := slotPtr, x13 := (bufPtr + BitVec.ofNat 64 (24 * done)) + 11#64, x14 := 1#64 } := by
-      cases rb; dsimp only at *; subst hx11 hx12 hx13 hx14; rfl
-    rw [hrb]; clear hrb
-    sym_step; sym_branch hhs
-    · simp only [decide_eq_true_eq] at hhs
-      have hge : 256 ≤ sampled := bv64_uge256 hsamp hhs
-      have hns : ¬ (sampled < 256) := by omega
-      simp only [rejChunksTailPure, rejChunkStepPure, hns, ↓reduceIte] at hcont
-      sym_step; sym_step; sym_branch hbeq
-      refine bind_regs_code fun rb' hrb' => Carbon.Reaches.mono_pre ?_
-        (hcont rb' (by rw [hrb']; prove_fold_keep) (by rw [hrb']))
-      sep_perm
-    · simp only [decide_eq_false_iff_not] at hhs
-      have hlt : sampled < 256 := bv64_ult256 hsamp hhs
-      simp only [rejChunksTailPure, rejChunkStepPure, hlt, ↓reduceIte] at hcont
-      have hsp := Carbon.ptsTo_split_slice (base := bufPtr) (dq := dq) (fullBs := buf)
-        (off := 24 * done) (width := 24) (by omega) hbuf64
-      have hc24 : (Carbon.Pure.readSlice buf (24 * done) 24).length = 24 :=
-        Carbon.Pure.readSlice_length (by omega)
-      rw [hsp]
-      refine bind_regs_code fun rb0 hrb0 => ?_
-      have hstep := rejChunk24_dec2_seg_ok (onExit := onExit) (pl := pl) (bufPtr := bufPtr + BitVec.ofNat 64 (24 * done))
-        (slotPtr := slotPtr) (dq := dq) (pos := sampled) (hws := hws)
-        hc24 hhws hlt hslot
-        (R := ptsTo bufPtr dq (buf.take (24 * done)) ∗
-              ptsTo (bufPtr + BitVec.ofNat 64 (24 * done + 24)) dq (buf.drop (24 * done + 24)) ∗ R)
-        (post := post)
-        (rb := rb0) (by rw [hrb0]) (by rw [hrb0]) (by rw [hrb0])
-        (fun rb1 hk1 hx16_1 => by
-          have hk1' : RejInnerKeep rb0 rb1 := hk1
-          rcases hk1 with ⟨_, _, _, _, _, _, _, _, _, _, h11_1, h12_1, h13_1, h14_1,
-            _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
-          rw [hrb0] at h11_1 h12_1 h13_1 h14_1; dsimp only at h11_1 h12_1 h13_1 h14_1
-          have hrb1 : rb1 = { rb1 with x11 := BitVec.ofNat 64 sampled, x12 := slotPtr, x13 := (bufPtr + BitVec.ofNat 64 (24 * done)) + 11#64, x14 := 1#64, x16 := BitVec.ofNat 64 (parseRej12Chunk24 (Carbon.Pure.readSlice buf (24 * done) 24)).length } := by
-            cases rb1; dsimp only at *; subst h11_1 h12_1 h13_1 h14_1 hx16_1; rfl
-          have hrecomb :
-              (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rb1 ∗
-                ptsTo (bufPtr + BitVec.ofNat 64 (24 * done)) dq (Carbon.Pure.readSlice buf (24 * done) 24) ∗
-                ptsTo slotPtr .full (packHalfwordsLE (rejWriteCandidates hws sampled (parseRej12Chunk24 (Carbon.Pure.readSlice buf (24 * done) 24)))) ∗
-                (ptsTo bufPtr dq (buf.take (24 * done)) ∗
-                 ptsTo (bufPtr + BitVec.ofNat 64 (24 * done + 24)) dq (buf.drop (24 * done + 24)) ∗ R)) =
-              (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rb1 ∗ ptsTo bufPtr dq buf ∗
-                ptsTo slotPtr .full (packHalfwordsLE (rejWriteCandidates hws sampled (parseRej12Chunk24 ((buf.drop (24 * done)).take 24)))) ∗ R) := by
-            rw [hsp]; dsimp only [Carbon.Pure.readSlice]; sep_perm
-          rw [hrecomb, hrb1]; clear hrb1 hrecomb
-          sym_step; sym_step; sym_step; sym_branch hbeq
-          refine bind_regs_code fun rb' hrb' => Carbon.Reaches.mono_pre ?_
-            (hcont rb'
-              (rejFoldKeep_trans (by rw [hrb0]; prove_fold_keep)
-                (rejFoldKeep_trans (rejFoldKeep_of_inner hk1') (by rw [hrb']; prove_fold_keep)))
-              (by rw [hrb']; exact bv64_add_comm_ofNat _ _))
-          sep_perm)
-      refine Carbon.Reaches.mono_pre ?_ hstep; sep_perm
-  | succ m' ih =>
-    intro done sampled hws hbuf hm21 hsamp hhws rb R post hx11 hx12 hx13 hx14 hcont
-    have hrb : rb = { rb with x11 := BitVec.ofNat 64 sampled, x12 := slotPtr, x13 := (bufPtr + BitVec.ofNat 64 (24 * done)) + 11#64, x14 := BitVec.ofNat 64 (m' + 2) } := by
-      cases rb; dsimp only at *; subst hx11 hx12 hx13 hx14; rfl
-    rw [hrb]; clear hrb
-    rw [rejChunksTailPure_succ] at hcont
-    sym_step; sym_branch hhs
-    · simp only [decide_eq_true_eq] at hhs
-      have hge : 256 ≤ sampled := bv64_uge256 hsamp hhs
-      have hns : ¬ (sampled < 256) := by omega
-      simp only [rejChunkStepPure, hns, ↓reduceIte] at hcont
-      sym_step; sym_step; sym_branch hbeq
-      · exfalso; exact bv64_succ2_ne_1 hm21 (beq_iff_eq.mp hbeq)
-      · refine bind_regs_code fun rbN hrbN => ?_
-        have hstep := ih (done + 1) sampled hws (by omega) (by omega) hsamp hhws
-          (rb := rbN) (R := R) (post := post)
-          (by rw [hrbN]) (by rw [hrbN])
-          (by rw [hrbN]; exact buf_cursor_adv24 bufPtr done)
-          (by rw [hrbN]; exact bv64_succ2_sub1 m')
-          (fun rb' hk' hx11' => hcont rb'
-            (rejFoldKeep_trans (by rw [hrbN]; prove_fold_keep) hk') hx11')
-        refine Carbon.Reaches.mono_pre ?_ hstep; sep_perm
-    · simp only [decide_eq_false_iff_not] at hhs
-      have hlt : sampled < 256 := bv64_ult256 hsamp hhs
-      simp only [rejChunkStepPure, hlt, ↓reduceIte] at hcont
-      have hsp := Carbon.ptsTo_split_slice (base := bufPtr) (dq := dq) (fullBs := buf)
-        (off := 24 * done) (width := 24) (by omega) hbuf64
-      have hc24 : (Carbon.Pure.readSlice buf (24 * done) 24).length = 24 :=
-        Carbon.Pure.readSlice_length (by omega)
-      rw [hsp]
-      refine bind_regs_code fun rb0 hrb0 => ?_
-      have hstep := rejChunk24_dec2_seg_ok (onExit := onExit) (pl := pl) (bufPtr := bufPtr + BitVec.ofNat 64 (24 * done))
-        (slotPtr := slotPtr) (dq := dq) (pos := sampled) (hws := hws)
-        hc24 hhws hlt hslot
-        (R := ptsTo bufPtr dq (buf.take (24 * done)) ∗
-              ptsTo (bufPtr + BitVec.ofNat 64 (24 * done + 24)) dq (buf.drop (24 * done + 24)) ∗ R)
-        (post := post)
-        (rb := rb0) (by rw [hrb0]) (by rw [hrb0]) (by rw [hrb0])
-        (fun rb1 hk1 hx16_1 => by
-          have hk1' : RejInnerKeep rb0 rb1 := hk1
-          rcases hk1 with ⟨_, _, _, _, _, _, _, _, _, _, h11_1, h12_1, h13_1, h14_1,
-            _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
-          rw [hrb0] at h11_1 h12_1 h13_1 h14_1; dsimp only at h11_1 h12_1 h13_1 h14_1
-          let cs := parseRej12Chunk24 ((buf.drop (24 * done)).take 24)
-          have hcs_le : cs.length ≤ 16 := parseRej12Chunk24_length_le_16 _
-          have hrb1 : rb1 = { rb1 with x11 := BitVec.ofNat 64 sampled, x12 := slotPtr, x13 := (bufPtr + BitVec.ofNat 64 (24 * done)) + 11#64, x14 := BitVec.ofNat 64 (m' + 2), x16 := BitVec.ofNat 64 cs.length } := by
-            cases rb1; dsimp only [Carbon.Pure.readSlice, cs] at *; subst h11_1 h12_1 h13_1 h14_1 hx16_1; rfl
-          have hrecomb :
-              (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rb1 ∗
-                ptsTo (bufPtr + BitVec.ofNat 64 (24 * done)) dq (Carbon.Pure.readSlice buf (24 * done) 24) ∗
-                ptsTo slotPtr .full (packHalfwordsLE (rejWriteCandidates hws sampled (parseRej12Chunk24 (Carbon.Pure.readSlice buf (24 * done) 24)))) ∗
-                (ptsTo bufPtr dq (buf.take (24 * done)) ∗
-                 ptsTo (bufPtr + BitVec.ofNat 64 (24 * done + 24)) dq (buf.drop (24 * done + 24)) ∗ R)) =
-              (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rb1 ∗ ptsTo bufPtr dq buf ∗
-                ptsTo slotPtr .full (packHalfwordsLE (rejWriteCandidates hws sampled cs)) ∗ R) := by
-            rw [hsp]; dsimp only [Carbon.Pure.readSlice, cs]; sep_perm
-          rw [hrecomb, hrb1]; clear hrb1 hrecomb
-          sym_step; sym_step; sym_step; sym_branch hbeq
-          · exfalso; exact bv64_succ2_ne_1 hm21 (beq_iff_eq.mp hbeq)
-          · refine bind_regs_code fun rbN hrbN => ?_
-            have hstep2 := ih (done + 1) (sampled + cs.length) (rejWriteCandidates hws sampled cs)
-              (by omega) (by omega) (by omega) (by rw [rejWriteCandidates_length, hhws])
-              (rb := rbN) (R := R) (post := post)
-              (by rw [hrbN]; exact bv64_add_comm_ofNat _ _)
-              (by rw [hrbN])
-              (by rw [hrbN]; exact buf_cursor_adv24 bufPtr done)
-              (by rw [hrbN]; exact bv64_succ2_sub1 m')
-              (fun rb' hk' hx11' => hcont rb'
-                (rejFoldKeep_trans (by rw [hrb0]; prove_fold_keep)
-                  (rejFoldKeep_trans (rejFoldKeep_of_inner hk1')
-                    (rejFoldKeep_trans (by rw [hrbN]; prove_fold_keep) hk'))) hx11')
-            refine Carbon.Reaches.mono_pre ?_ hstep2; sep_perm)
-      refine Carbon.Reaches.mono_pre ?_ hstep; sep_perm
+  have hrb_eq : rb = rejKpRegs rb (BitVec.ofNat 64 sampled) slotPtr (bufPtr + 11#64)
+      (BitVec.ofNat 64 (m + 1)) rb.x15 rb.x16 rb.x0 rb.x17 rb.x18 rb.pstate := by
+    cases rb; dsimp only at *; subst hx11 hx12 hx13 hx14; rfl
+  let plSub := shiftPlFor pl rejKpSubAtom.id (pl.atomAddr rejInnerSegAtom.id)
+  have haddr : plSub.atomAddr rejKpSubAtom.id = pl.atomAddr rejInnerSegAtom.id :=
+    shiftPlFor_self pl rejKpSubAtom.id _
+  have hretag : CodeAtomLoaded rejInnerSegAtom pl ⊢ CodeAtomLoaded rejKpSubAtom plSub :=
+    codeAtomLoaded_retag rejInner_bytes_eq_kp rfl rfl rfl rfl haddr
+  have hpre :
+      (CodeAtomLoaded rejInnerSegAtom pl ∗ regsOwn rb ∗ ptsTo bufPtr dq buf ∗
+        ptsTo slotPtr .full (packHalfwordsLE hws) ∗ R) ⊢
+      (CodeAtomLoaded rejKpSubAtom plSub ∗
+        regsOwn (rejKpRegs rb (BitVec.ofNat 64 sampled) slotPtr (bufPtr + 11#64)
+          (BitVec.ofNat 64 (m + 1)) rb.x15 rb.x16 rb.x0 rb.x17 rb.x18 rb.pstate) ∗
+        ptsTo bufPtr dq buf ∗ ptsTo slotPtr .full (packHalfwordsLE hws) ∗
+        (CodeAtomLoaded rejInnerSegAtom pl ∗ R)) := by
+    rw [← hrb_eq, AtomSep.pers_dup_left (CodeAtomLoaded rejInnerSegAtom pl)]
+    exact (AtomSep.sepConj_mono_left _ hretag).trans (by sep_perm)
+  rw [← haddr]
+  refine Reaches.mono_pre hpre ?_
+  refine step_rej_chunks_kp (pl := plSub) rb m (rejSlotRawInv_sampled_le_271 hinv)
+    (by omega) hinv.1 hbuf hbuf64 (fun wbase' acc' x0' x17' x18' pst' => ?_)
+  rw [haddr]
+  refine Reaches.mono_pre ?_
+    (hcont _ (rejFoldKeep_of_kpRegs hx12
+      (BitVec.ofNat 64 (rejChunksFoldPure buf (m + 1) sampled hws).1)
+      ((bufPtr + BitVec.ofNat 64 (24 * (m + 1))) + 11#64) 0#64 wbase' acc' x0' x17' x18' pst')
+      (hinv.step_chunks buf (m + 1) hbuf) rfl)
+  exact (AtomSep.sepConj_elim_right _ _).trans (by sep_perm)
 
 theorem rejInnerDec2_chunks_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {bufPtr slotPtr : BitVec 64} {dq : Dfrac} {buf : List (BitVec 8)}
     {cands : List Nat} {sampled n : Nat} {hws : List (BitVec 16)}
     (hn1 : 1 ≤ n) (hn21 : n ≤ 21) (hbuf : 24 * n ≤ buf.length) (hbuf64 : buf.length ≤ 2 ^ 64)
-    (hslot : slotPtr.toNat + 544 ≤ 2 ^ 64)
+    (_hslot : slotPtr.toNat + 544 ≤ 2 ^ 64)
     (hinv : RejSlotRawInv cands sampled hws)
     {rb : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp}
     (hx11 : rb.x11 = BitVec.ofNat 64 sampled) (hx12 : rb.x12 = slotPtr)
@@ -698,13 +344,15 @@ theorem rejInnerDec2_chunks_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       (CodeAtomLoaded rejInnerDec2SegAtom pl ∗ regsOwn rb ∗ ptsTo bufPtr dq buf ∗
         ptsTo slotPtr .full (packHalfwordsLE hws) ∗ R) post := by
   obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
-  have h0 : (bufPtr + BitVec.ofNat 64 (24 * 0)) + 11#64 = bufPtr + 11#64 := by
-    rw [Nat.mul_zero, show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero]
-  exact rejInnerDec2_chunks_aux hbuf64 hslot m 0 sampled hws
-    (by omega) hn21 (rejSlotRawInv_sampled_le_271 hinv) hinv.1
-    hx11 hx12 (hx13.trans h0.symm) hx14
-    (fun rb' hk' hx11' => by
-      rw [rejChunksTailPure_eq_fold] at hx11' ⊢
-      exact hcont rb' hk' (hinv.step_chunks buf (m + 1) hbuf) hx11')
+  have hrb_eq : rb = rejKpRegs rb (BitVec.ofNat 64 sampled) slotPtr (bufPtr + 11#64)
+      (BitVec.ofNat 64 (m + 1)) rb.x15 rb.x16 rb.x0 rb.x17 rb.x18 rb.pstate := by
+    cases rb; dsimp only at *; subst hx11 hx12 hx13 hx14; rfl
+  rw [hrb_eq]
+  refine step_rej_chunks_dec2 (pl := pl) rb m (rejSlotRawInv_sampled_le_271 hinv)
+    (by omega) hinv.1 hbuf hbuf64 (fun wbase' acc' x0' x17' x18' pst' => ?_)
+  exact hcont _ (rejFoldKeep_of_kpRegs hx12
+    (BitVec.ofNat 64 (rejChunksFoldPure buf (m + 1) sampled hws).1)
+    ((bufPtr + BitVec.ofNat 64 (24 * (m + 1))) + 11#64) 0#64 wbase' acc' x0' x17' x18' pst')
+    (hinv.step_chunks buf (m + 1) hbuf) rfl
 
 end LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej3

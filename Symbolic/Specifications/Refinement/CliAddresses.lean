@@ -10,15 +10,16 @@ limitations under the License.
 module
 
 public import Symbolic.Specifications.Refinement.ModelTraces
+public import LibsignalBinary.Specifications.Wire.ByteUtils
 
 /-!
 # CLI Protocol Addresses, Serialization, and Directory Snapshots
 
 **Trusted: definitions used by the statement.**
 
-Factors protocol-address validation (`ValidCliAddress`, `ValidAddressPair`), binary address
+Defines protocol-address validation (`ValidCliAddress`, `ValidAddressPair`), binary address
 serialization (`serializeAddress`, `serializeAddresses`), and directory-snapshot types
-(`DirectorySnapshot`, `emptyDir`, `emptyDirs`) out of `CliSetup.lean` with zero dependency on
+(`DirectorySnapshot`, `emptyDir`, `emptyDirs`) with zero dependency on
 `RecordCodecs/Proto.lean`, `PqDir.lean`, or `CryptoGames.*`.
 -/
 
@@ -96,9 +97,7 @@ ensuring distinct pinned `identities/<service_id>` paths and allowing arbitrary 
 @[expose] def sessionPathOf (r : ProtocolSetup) (p : Participant) : String :=
   sessionFile (peerOf r p)
 
-/-- UTF-8 byte encoding of `s`. -/
-@[expose] def textBytes (s : String) : HwBytes :=
-  s.toUTF8.toList.map fun b => BitVec.ofNat 8 b.toNat
+export CryptoVerification.Wire (textBytes)
 
 /-- Decode hexadecimal byte pairs from a hyphenated UUID string. -/
 @[expose] def parseUuidBytes (s : String) : HwBytes :=

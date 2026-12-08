@@ -29,7 +29,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Pure Arithmetic & Spatial Merging Helpers for `enframe` (`0x3c4 .. 0x454`) -/
 
@@ -242,7 +242,7 @@ theorem step_ret_428_to_448 {onExit : ProcessOutcome → Prop}
   have hrb_eq : rb = { rb with sp := sp', x0 := p,
                                x1 := BitVec.ofNat 64 idx,
                                x4 := BitVec.ofNat 64 (Pure.ibHdrTag5 remSlack * 32) } := by
-    rw [Carbon.MachineRegs.eta_eq rb, hsp_eq, hx0, hx1, hx4]
+    rw [AtomSep.MachineRegs.eta_eq rb, hsp_eq, hx0, hx1, hx4]
   unfold mallocImplStackSep
   rw [hrb_eq]
   sym_steps 3
@@ -348,7 +348,7 @@ theorem step_ib_418_to_448 {onExit : ProcessOutcome → Prop}
       by rw [hsi]; exact hf.d8_eq, by rw [hsi]; exact hf.d9_eq, by rw [hsi]; exact hf.d10_eq,
       by rw [hsi]; exact hf.d11_eq, by rw [hsi]; exact hf.d12_eq, by rw [hsi]; exact hf.d13_eq,
       by rw [hsi]; exact hf.d14_eq, by rw [hsi]; exact hf.d15_eq⟩
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb, hx0, hx6, hx20]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hx0, hx6, hx20]
   by_cases hrem5 : remSlack = 5
   · have hpEnd_se5 : pEnd = slotEnd - 5#64 := by
       apply BitVec.eq_of_toNat_eq

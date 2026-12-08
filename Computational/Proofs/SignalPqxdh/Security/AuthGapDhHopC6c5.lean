@@ -64,11 +64,11 @@ theorem relProbUpToBad_liftSendLatched_full {S : Setup} (P : Primitives) (maxRo 
     (hStep : RelProbUpToBad (fun y35 y3 =>
         (y35.1 = y3.1 ∧ AuthFullG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg) m5 m6) :
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg) m5 m6) :
     RelProbUpToBad (fun y35 y3 =>
         (y35.1 = y3.1 ∧ AuthSendWinGuardedCoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg || y3.2.respEkCollLatched)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg || y3.2.respEkCollLatched)
       (m5 >>= fun p => pure (p.1, { s35 with toAuthAdvLatchedState := p.2 }))
       (m6 >>= fun p => pure (p.1, { s3 with toAuthAdvLatchedState := p.2 })) := by
   have hRel : ∀ x y : AuthResponse × AuthAdvLatchedState S,
@@ -83,8 +83,8 @@ theorem relProbUpToBad_liftSendLatched_full {S : Setup} (P : Primitives) (maxRo 
     · exact Or.inl ⟨hEq, authWinGuardedG3G3_5CoupledInv_of_full P hFull', hEqLatched⟩
     · exact Or.inr hAb
   have hBad : ∀ y : AuthResponse × AuthAdvLatchedState S,
-      badAuthFgAnyLatchedMono P maxRo y.2.toFg = true →
-      (badAuthFgAnyLatchedMono P maxRo y.2.toFg || s3.respEkCollLatched) = true :=
+      badAuthFgDh3AnyMono P maxRo y.2.toFg = true →
+      (badAuthFgDh3AnyMono P maxRo y.2.toFg || s3.respEkCollLatched) = true :=
     fun _ hb => Bool.or_eq_true_iff.mpr (Or.inl hb)
   refine ⟨fun w5 w6 hw5 hw6 hle => ?_, fun w6 w5 hw6 hle => ?_⟩
   · simp only [probExpect_bind, probExpect_pure]
@@ -106,12 +106,12 @@ theorem relProbUpToBad_wrapSendLatched_full {S : Setup} (P : Primitives) (maxRo 
     (hStep : RelProbUpToBad (fun y35 y3 =>
         (y35.1 = y3.1 ∧ AuthFullG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg ||
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg ||
                  latchRespEkCollSendStep P s3.toAuthAdvLatchedState y3.2 false) m5 m6) :
     RelProbUpToBad (fun y35 y3 =>
         (y35.1 = y3.1 ∧ AuthSendWinGuardedCoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg || y3.2.respEkCollLatched)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg || y3.2.respEkCollLatched)
       (m5 >>= fun p => pure (wrapSendLatched P s35 p))
       (m6 >>= fun p => pure (wrapSendLatched P s3 p)) := by
   have hRel : ∀ x y : AuthResponse × AuthAdvLatchedState S,
@@ -126,9 +126,9 @@ theorem relProbUpToBad_wrapSendLatched_full {S : Setup} (P : Primitives) (maxRo 
         latchRespEkCollSendStep_eq_of_agree P hFull.1.1 hFull'.1.1 hEqLatched⟩
     · exact Or.inr hAb
   have hBad : ∀ y : AuthResponse × AuthAdvLatchedState S,
-      (badAuthFgAnyLatchedMono P maxRo y.2.toFg ||
+      (badAuthFgDh3AnyMono P maxRo y.2.toFg ||
         latchRespEkCollSendStep P s3.toAuthAdvLatchedState y.2 false) = true →
-      (badAuthFgAnyLatchedMono P maxRo (wrapSendLatched P s3 y).2.toFg ||
+      (badAuthFgDh3AnyMono P maxRo (wrapSendLatched P s3 y).2.toFg ||
         (wrapSendLatched P s3 y).2.respEkCollLatched) = true := by
     intro y hb; dsimp only [wrapSendLatched]
     rcases Bool.or_eq_true_iff.mp hb with hb1 | hb2
@@ -150,13 +150,13 @@ theorem fgAuthStepCoupling_nonRo_full {S : Setup} (P : Primitives) (maxRo : ℕ)
     (hStep : RelProbUpToBad (fun y35 y3 =>
         (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl .g3_5 S P q).run s35)
       ((pqxdhAuthAdvLatchedStageImpl .g3 S P q).run s3)) :
     RelProbUpToBad (fun y35 y3 =>
         (y35.1 = y3.1 ∧ AuthFullG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl .g3_5 S P q).run s35)
       ((pqxdhAuthAdvLatchedStageImpl .g3 S P q).run s3) := by
   refine relProbUpToBad_of_imp_support_right ?_
@@ -186,9 +186,9 @@ theorem projSendToFg_empty (S : Setup) (secb : Bool) :
     projSendToFg (AuthSendLatchedState.empty S secb) = AuthFgCutoffState.empty S secb := rfl
 
 @[simp]
-theorem badAuthFgAnyLatchedMono_projSendToFg {S : Setup} (P : Primitives) (maxRo : ℕ)
+theorem badAuthFgDh3AnyMono_projSendToFg {S : Setup} (P : Primitives) (maxRo : ℕ)
     (s : AuthSendLatchedState S) :
-    badAuthFgAnyLatchedMono P maxRo (projSendToFg s) = badAuthFgAnyLatchedMono P maxRo s.toFg := rfl
+    badAuthFgDh3AnyMono P maxRo (projSendToFg s) = badAuthFgDh3AnyMono P maxRo s.toFg := rfl
 
 theorem map_base_pqxdhAuthHybridKoskImpl_g3_eq_mkG3Hybrid (S : Setup) (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P)
@@ -241,13 +241,16 @@ theorem commutesProj_clearHybWon_recvOPK (S : Setup) (P : Primitives)
           dsimp only
           refine CommutesProj.set_bind clearHybWon (mkG3Hybrid st) _ _
             (by simp [clearHybWon, clearAuthWon_of_hasWonAuth_false st hWon]) ?_
-          apply CommutesProj.liftM_bind; intro opt
-          cases opt with
+          apply CommutesProj.liftM_bind; intro schedRes
+          rcases schedRes with ⟨res?, roCache', rootRoCache'⟩; dsimp only
+          refine CommutesProj.set_bind clearHybWon _ _ _
+            (by simp [clearHybWon]) ?_
+          cases res? with
           | none =>
             unfold CommutesProj
-            simp [clearHybWon, clearAuthWon_of_hasWonAuth_false st hWon, StateT.run_pure, Prod.map]
+            simp [clearHybWon, StateT.run_pure, Prod.map]
           | some tup =>
-            rcases tup with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩; dsimp only
+            rcases tup with ⟨drKey, rk1, ck1_1, pt⟩; dsimp only
             cases findHonestPrincipal P st.principals msg.hdr.ikAPk with
             | none =>
               exact CommutesProj.set_bind _ _ _ _ (by simp [clearHybWon, clearAuthWon])
@@ -291,13 +294,16 @@ theorem commutesProj_clearHybWon_recvNoOPK (S : Setup) (P : Primitives)
         dsimp only
         refine CommutesProj.set_bind clearHybWon (mkG3Hybrid st) _ _
           (by simp [clearHybWon, clearAuthWon_of_hasWonAuth_false st hWon]) ?_
-        apply CommutesProj.liftM_bind; intro opt
-        cases opt with
+        apply CommutesProj.liftM_bind; intro schedRes
+        rcases schedRes with ⟨res?, roCache', rootRoCache'⟩; dsimp only
+        refine CommutesProj.set_bind clearHybWon _ _ _
+          (by simp [clearHybWon]) ?_
+        cases res? with
         | none =>
           unfold CommutesProj
-          simp [clearHybWon, clearAuthWon_of_hasWonAuth_false st hWon, StateT.run_pure, Prod.map]
+          simp [clearHybWon, StateT.run_pure, Prod.map]
         | some tup =>
-          rcases tup with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩; dsimp only
+          rcases tup with ⟨drKey, rk1, ck1_1, pt⟩; dsimp only
           cases findHonestPrincipal P st.principals msg.hdr.ikAPk with
           | none =>
             exact CommutesProj.set_bind _ _ _ _ (by simp [clearHybWon, clearAuthWon])

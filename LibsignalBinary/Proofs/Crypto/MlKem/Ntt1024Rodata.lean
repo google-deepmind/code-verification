@@ -30,8 +30,8 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Rodata
 
 open Arm64 (word16OfBytesLE word64OfBytesLE word128OfBytesLE)
-open Carbon (SepProp SepPersistent)
-open Carbon.ObjLink (LinkPlacement RODataAtomLoaded)
+open AtomSep (SepProp SepPersistent)
+open AtomSep.ObjLink (LinkPlacement RODataAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   lanon_20fd3809e27370e8d94213001821c248_0Atom
   lanon_20fd3809e27370e8d94213001821c248_29Atom

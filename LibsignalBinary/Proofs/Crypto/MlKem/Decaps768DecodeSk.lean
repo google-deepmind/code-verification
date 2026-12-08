@@ -34,6 +34,7 @@ meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768SubReloc
 meta import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Step
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024SerBase
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Deser12Base
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Deser12Raw
 
@@ -53,9 +54,9 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768DecodeSk
 
 open Arm64 (leBytes64 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk CalleeSavedPreserved Dfrac Entails MachineRegs Reaches SepProp StackBelow
+open AtomSep (AbiCallOk CalleeSavedPreserved Dfrac Entails MachineRegs Reaches SepProp StackBelow
   emp ptsTo ptsToUninit ptsToUninit_add ptsTo_append regsOwn)
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement relocSiteAt step_atom_call26_frameX30)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement relocSiteAt step_atom_call26_frameX30)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec memcpyUninitSpec_frameX30
   memsetUninitSpec memsetUninitSpec_frameX30)
 open LibsignalBinary.Generated.Crypto (libcrux_ml_kem_cst16_off3c0Atom)
@@ -79,7 +80,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Deser12Base
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Deser12Raw
   (ptsTo_focus_slice24_4 slice24_sublengths uninitSlots_step32
    ptsTo_polyPairPrefixBytes_snoc32 ptsToUninit512_init_pairs
-   cmp512_bne_lt15 cmp512_bne_eq15 carbon_tbl1_eq carbon_ushl8h_eq mask_0x0fff_128_eq)
+   cmp512_bne_lt15 cmp512_bne_eq15 atomsep_tbl1_eq atomsep_ushl8h_eq mask_0x0fff_128_eq)
 
 /-! ## 3. `skPke` 3-Polynomial Raw `deserialize_12` (`+0x00e8 .. +0x040c`) -/
 
@@ -133,7 +134,7 @@ private theorem step_zero_2ed0 {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   refine Reaches.mono_pre
     (P' := CodeAtomLoaded segZero2ed0 plSub ∗ regsOwn rb ∗ uninitSlots rb.sp 0x2ed0 16 32 ∗ (Decaps768LoadedCtx pl ∗ R))
     (by rw [← hsplit]; sep_cancel) ?_
-  dsimp only [uninitSlots]; simp only [Nat.reduceAdd, Carbon.sepConj_emp]
+  dsimp only [uninitSlots]; simp only [Nat.reduceAdd, AtomSep.sepConj_emp]
   conv in regsOwn _ => rw [show rb = { rb with simd := { rb.simd with v1 := 0#128 } } by
     cases rb; rename_i simd; cases simd; dsimp only at hv1 ⊢; subst hv1; rfl]
   sym_kyber_seg segZero2ed0 segZero2ed0_len segZero2ed0_norel segZero2ed0_al to 0x80
@@ -144,7 +145,7 @@ private theorem step_zero_2ed0 {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     dsimp [plSub, shiftPl]; rw [BitVec.add_assoc, ← BitVec.ofNat_add, hend]]
   refine Reaches.mono_pre
     (P' := slots16 rb.sp 0x2ed0 (List.replicate 32 0#128) ∗ (Decaps768LoadedCtx pl ∗ regsOwn rb ∗ R))
-    (by dsimp only [List.replicate, slots16]; simp only [Nat.reduceAdd, Carbon.sepConj_emp]; sep_cancel) ?_
+    (by dsimp only [List.replicate, slots16]; simp only [Nat.reduceAdd, AtomSep.sepConj_emp]; sep_cancel) ?_
   refine reaches_restore_slots16 0x2ed0 (List.replicate 32 0#128) (by decide) ?_
   exact Reaches.mono_pre (by sep_cancel) hcont
 
@@ -197,7 +198,7 @@ private theorem raw12Loop0_step {onExit : ProcessOutcome → Prop} {plSub : Link
       by_contra hge; have h15 : c = 15 := by omega
       subst h15; exact Bool.false_ne_true (cmp512_bne_eq15.symm.trans hbr)
     conv in ptsTo (dstPtr + _) .full _ =>
-      simp (config := { zetaDelta := true }) only [carbon_tbl1_eq, carbon_ushl8h_eq, mask_0x0fff_128_eq]
+      simp (config := { zetaDelta := true }) only [atomsep_tbl1_eq, atomsep_ushl8h_eq, mask_0x0fff_128_eq]
     sep_rw [hmerge_in]; sep_rw [hmerge_out]; let_goal_rb rbNext
     exact Reaches.mono_pre (by sep_perm) (htaken hc15 rbNext ⟨rbNext.x11, rbNext.x12, rbNext.pstate,
       rbNext.simd.v1, rbNext.simd.v2, by
@@ -207,7 +208,7 @@ private theorem raw12Loop0_step {onExit : ProcessOutcome → Prop} {plSub : Link
   · have hc15 : c = 15 := by
       by_contra hne; exact Bool.false_ne_true (hbr.symm.trans (cmp512_bne_lt15 (by omega)))
     conv in ptsTo (dstPtr + _) .full _ =>
-      simp (config := { zetaDelta := true }) only [carbon_tbl1_eq, carbon_ushl8h_eq, mask_0x0fff_128_eq]
+      simp (config := { zetaDelta := true }) only [atomsep_tbl1_eq, atomsep_ushl8h_eq, mask_0x0fff_128_eq]
     sep_rw [hmerge_in]; sep_rw [hmerge_out]; subst hc15
     sep_rw [show uninitSlots dstPtr (32 * (15 + 1)) 32 (16 - (15 + 1)) = emp from rfl]
     let_goal_rb rbNext
@@ -264,7 +265,7 @@ private theorem raw12Loop1_step {onExit : ProcessOutcome → Prop} {plSub : Link
       by_contra hge; have h15 : c = 15 := by omega
       subst h15; exact Bool.false_ne_true (cmp512_bne_eq15.symm.trans hbr)
     conv in ptsTo (dstPtr + _) .full _ =>
-      simp (config := { zetaDelta := true }) only [carbon_tbl1_eq, carbon_ushl8h_eq, mask_0x0fff_128_eq]
+      simp (config := { zetaDelta := true }) only [atomsep_tbl1_eq, atomsep_ushl8h_eq, mask_0x0fff_128_eq]
     sep_rw [hmerge_in]; sep_rw [hmerge_out]; let_goal_rb rbNext
     exact Reaches.mono_pre (by sep_perm) (htaken hc15 rbNext ⟨rbNext.x9, rbNext.x10, rbNext.pstate,
       rbNext.simd.v1, rbNext.simd.v2, by
@@ -274,7 +275,7 @@ private theorem raw12Loop1_step {onExit : ProcessOutcome → Prop} {plSub : Link
   · have hc15 : c = 15 := by
       by_contra hne; exact Bool.false_ne_true (hbr.symm.trans (cmp512_bne_lt15 (by omega)))
     conv in ptsTo (dstPtr + _) .full _ =>
-      simp (config := { zetaDelta := true }) only [carbon_tbl1_eq, carbon_ushl8h_eq, mask_0x0fff_128_eq]
+      simp (config := { zetaDelta := true }) only [atomsep_tbl1_eq, atomsep_ushl8h_eq, mask_0x0fff_128_eq]
     sep_rw [hmerge_in]; sep_rw [hmerge_out]; subst hc15
     sep_rw [show uninitSlots dstPtr (32 * (15 + 1)) 32 (16 - (15 + 1)) = emp from rfl]
     let_goal_rb rbNext
@@ -330,7 +331,7 @@ private theorem raw12Loop2_step {onExit : ProcessOutcome → Prop} {plSub : Link
       by_contra hge; have h15 : c = 15 := by omega
       subst h15; exact Bool.false_ne_true (cmp512_bne_eq15.symm.trans hbr)
     conv in ptsTo (dstPtr + _) .full _ =>
-      simp (config := { zetaDelta := true }) only [carbon_tbl1_eq, carbon_ushl8h_eq, mask_0x0fff_128_eq]
+      simp (config := { zetaDelta := true }) only [atomsep_tbl1_eq, atomsep_ushl8h_eq, mask_0x0fff_128_eq]
     sep_rw [hmerge_in]; sep_rw [hmerge_out]; let_goal_rb rbNext
     exact Reaches.mono_pre (by sep_perm) (htaken hc15 rbNext ⟨rbNext.x10, rbNext.x11, rbNext.pstate,
       rbNext.simd.v1, rbNext.simd.v2, by
@@ -340,7 +341,7 @@ private theorem raw12Loop2_step {onExit : ProcessOutcome → Prop} {plSub : Link
   · have hc15 : c = 15 := by
       by_contra hne; exact Bool.false_ne_true (hbr.symm.trans (cmp512_bne_lt15 (by omega)))
     conv in ptsTo (dstPtr + _) .full _ =>
-      simp (config := { zetaDelta := true }) only [carbon_tbl1_eq, carbon_ushl8h_eq, mask_0x0fff_128_eq]
+      simp (config := { zetaDelta := true }) only [atomsep_tbl1_eq, atomsep_ushl8h_eq, mask_0x0fff_128_eq]
     sep_rw [hmerge_in]; sep_rw [hmerge_out]; subst hc15
     sep_rw [show uninitSlots dstPtr (32 * (15 + 1)) 32 (16 - (15 + 1)) = emp from rfl]
     let_goal_rb rbNext
@@ -470,19 +471,19 @@ private theorem step_sk_post_memcpy {onExit : ProcessOutcome → Prop} {pl : Lin
       StackBelow rbC.sp 0 ∗ (memcpyUninitSpec .full outBs).pre rbC ∗ Post)
     (by
       dsimp only [memcpyUninitSpec]
-      rw [hcSp, hc0, hc1, hc2, show (512#64 : BitVec 64).toNat = 512 from rfl, Carbon.stackBelow_zero]
-      simp only [hout, hDstB, hSrcB, and_self, Carbon.pure_true, Carbon.emp_sepConj]
+      rw [hcSp, hc0, hc1, hc2, show (512#64 : BitVec 64).toNat = 512 from rfl, AtomSep.stackBelow_zero]
+      simp only [hout, hDstB, hSrcB, and_self, AtomSep.pure_true, AtomSep.emp_sepConj]
       sep_cancel) ?_
   refine step_atom_call26_frameX30 (atom := seg) (pl := plS) (off := 0x20)
     (r := { offset := 0x20, kind := .call26, target := .sym "memcpy" false, addend := 0 })
     (cap := 0) (memcpyUninitSpec_frameX30 .full outBs)
-    (Carbon.sepConj_elim_left _ _) hCheck.1 rfl rfl rfl hCheck.2.1 hCheck.2.2
+    (AtomSep.sepConj_elim_left _ _) hCheck.1 rfl rfl rfl hCheck.2.1 hCheck.2.2
     (hcSp ▸ hsp_align) (Nat.le_refl 0)
     (by
       have hv : plS.veneerAt seg.id 0x20 = none := by
         subst hseg; dsimp [plS, subAtomRel, shiftPlSub]; simp only [beq_self_eq_true, ↓reduceIte, hcall]; exact hven
       rw [LinkPlacement.callTarget_of_veneerAt_none _ _ _ _ hv]
-      exact AbiCallOk.mono_ctx (Carbon.sepConj_elim_right (CodeAtomLoaded seg plS) (Decaps768LoadedCtx pl))
+      exact AbiCallOk.mono_ctx (AtomSep.sepConj_elim_right (CodeAtomLoaded seg plS) (Decaps768LoadedCtx pl))
         (decapsCtx_memcpy_uninit_ok hpl .full outBs))
     fun rb' hcs => ?_
   dsimp only [memcpyUninitSpec]
@@ -490,7 +491,7 @@ private theorem step_sk_post_memcpy {onExit : ProcessOutcome → Prop} {pl : Lin
     subst hseg; simp only [plS, subAtomRel, shiftPlSub, beq_self_eq_true, ↓reduceIte]
     rw [BitVec.add_assoc, BitVec.add_assoc, ← BitVec.ofNat_add, ← BitVec.ofNat_add,
         show start + (32 + 4) = endOff by omega]
-  rw [Carbon.stackBelow_zero, hc0, hc1, hEnd]
+  rw [AtomSep.stackBelow_zero, hc0, hc1, hEnd]
   refine reaches_forget_ptsTo (addr := sp + 0x2ed0#64) (bs := outBs) (by sep_frame; exact Entails.rfl) ?_
   rw [hout]
   exact Reaches.mono_pre (by sep_cancel) (hAfter rb' hcs)
@@ -796,23 +797,23 @@ theorem step_decode_skPke {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     (by
       dsimp only [memsetUninitSpec, rbCZ]
       rw [show (BitVec.zeroExtend 64 (BitVec.truncate 32 1536#64)).toNat = 1536 by decide,
-          Carbon.stackBelow_zero, ← h2ed0_m, hdk_split, eq_true h2ed0_bnd, Carbon.pure_true, Carbon.emp_sepConj]
+          AtomSep.stackBelow_zero, ← h2ed0_m, hdk_split, eq_true h2ed0_bnd, AtomSep.pure_true, AtomSep.emp_sepConj]
       sep_cancel) ?_
   refine step_atom_call26_frameX30 (atom := segSkZeroEnd) (pl := plZ) (off := 0x0010)
     (r := { offset := 0x0010, kind := .call26, target := .sym "memset" false, addend := 0 })
     (cap := 0) memsetUninitSpec_frameX30
-    (Carbon.sepConj_elim_left _ _) (by decide) (by decide) (by decide) rfl (by decide) (by decide) hsp_align (Nat.le_refl 0)
+    (AtomSep.sepConj_elim_left _ _) (by decide) (by decide) (by decide) rfl (by decide) (by decide) hsp_align (Nat.le_refl 0)
     (by
       have hv : plZ.veneerAt segSkZeroEnd.id 0x0010 = none := hpl.veneer_neon 0x0408
       rw [LinkPlacement.callTarget_of_veneerAt_none _ _ _ _ hv]
-      exact AbiCallOk.mono_ctx (Carbon.sepConj_elim_right (CodeAtomLoaded segSkZeroEnd plZ) (Decaps768LoadedCtx pl))
+      exact AbiCallOk.mono_ctx (AtomSep.sepConj_elim_right (CodeAtomLoaded segSkZeroEnd plZ) (Decaps768LoadedCtx pl))
         (decapsCtx_memset_uninit_ok hpl))
     fun rbEnd hcsEnd => ?_
   dsimp only [memsetUninitSpec, rbCZ]
   have hEndZ : (plZ.atomAddr segSkZeroEnd.id + 0x0010#64) + 4#64 = pl.atomAddr decapsulateNeonAtom.id + 0x040c#64 := by
     simp only [plZ, segSkZeroEnd, subAtomRel, shiftPlSub, beq_self_eq_true, ↓reduceIte]
     rw [BitVec.add_assoc, BitVec.add_assoc]; rfl
-  rw [Carbon.stackBelow_zero,
+  rw [AtomSep.stackBelow_zero,
       show (BitVec.zeroExtend 64 (BitVec.truncate 32 1536#64)).toNat = 1536 by decide, hEndZ]
   refine reaches_forget_ptsTo (addr := rsp + 0x2ed0#64) (bs := List.replicate 1536 (rbCZ.x1.truncate 8))
     (by sep_frame; exact Entails.rfl) ?_

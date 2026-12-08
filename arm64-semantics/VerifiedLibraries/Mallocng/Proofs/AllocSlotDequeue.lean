@@ -26,7 +26,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. `groupSep` Decomposition & Fast Pop (`0x208 .. 0x250`) -/
 
@@ -260,7 +260,7 @@ private theorem step_pop_208_to_240 {onExit : ProcessOutcome → Prop}
   have hlsb := Pure.lsb_idempotent32 hmask_ne
   have hrb : rb = { etaRegs rb with x2 := mAddr, x0 := availMask.zeroExtend 64 } := by
     dsimp only [etaRegs]
-    rw [← hx2, ← hx0, ← Carbon.SimdRegs.eta_eq rb.simd]
+    rw [← hx2, ← hx0, ← AtomSep.SimdRegs.eta_eq rb.simd]
   rw [hrb]
   sym_steps 4
   sym_branch hzero
@@ -314,7 +314,7 @@ private theorem step_pop_208_to_240 {onExit : ProcessOutcome → Prop}
               BitVec.zeroExtend 64 availMask)) }
     refine Reaches.mono_pre ?_
       (hcont rb_end rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-        (Carbon.SimdRegs.eta_eq rb.simd).symm rfl)
+        (AtomSep.SimdRegs.eta_eq rb.simd).symm rfl)
     dsimp only [rb_end, etaRegs]
     sep_frame
 
@@ -334,6 +334,7 @@ theorem allocSlot_fast_pop_208 {vg : VaGranularity} {onExit : ProcessOutcome →
     (hsp_bound : allocSlotStackNeed sc ≤ rb0.sp.toNat)
     (hf : AllocSlotFrameFast rb0 rb)
     (hgPos : gPos < st'.groups.length)
+    (hinv' : Pure.MallocngStateInv st')
     (hok : Pure.AllocSlotPostOk sc req st' gPos)
     (hmono : Pure.AllocSlotMetaMono st st')
     (hring : st'.activeRings[sc]? = some ((st'.groups[gPos]'hgPos).groupId :: rest))
@@ -450,8 +451,8 @@ theorem allocSlot_fast_pop_208 {vg : VaGranularity} {onExit : ProcessOutcome →
         allocSlotGroupsPostSepAt vg st' gPos := by
       rw [← groupSepRestAt_with_availMask g (Pure.popLowestBit32 g.availMask),
         ← sepConj_assoc, hg_pop, sepList_set (groupSepAt vg) st'.groups gPos hgPos]
-      unfold allocSlotGroupsPostSepAt
-      rw [List.getElem?_eq_getElem hgPos]
+      exact (allocSlotGroupsPostSepAt_eq_of_not_trimmed vg st' hgPos
+        (isTrimmedSingleMmapGroup_false_of_inv hinv' hgPos hmask_ne)).symm
     refine Reaches.mono_pre ?_
       (allocSlot_epilogue_240 (rb := rb') hcode hsp0 hsp_bound hf'
         hgPos hok hmono hring hring_lt htbl hmask_ne hx0_ctz
@@ -491,6 +492,7 @@ theorem allocSlot_restore_pop_200 {vg : VaGranularity} {onExit : ProcessOutcome 
     (hsp_bound : allocSlotStackNeed sc ≤ rb0.sp.toNat)
     (hsimd : AllocSlotSimd rb0 rb)
     (hgPos : gPos < st'.groups.length)
+    (hinv' : Pure.MallocngStateInv st')
     (hok : Pure.AllocSlotPostOk sc req st' gPos)
     (hmono : Pure.AllocSlotMetaMono st st')
     (hring : st'.activeRings[sc]? = some ((st'.groups[gPos]'hgPos).groupId :: rest))
@@ -516,7 +518,7 @@ theorem allocSlot_restore_pop_200 {vg : VaGranularity} {onExit : ProcessOutcome 
   have hneed_ge : 240 ≤ allocSlotStackNeed sc := by unfold allocSlotStackNeed; omega
   have hsp_al : sp'.toNat % 16 = 0 := sp_sub96_aligned16 hsp0 (by omega)
   have hrb : rb = { rb with sp := sp' } := by
-    rw [Carbon.MachineRegs.eta_eq rb, hsimd.sp_eq]
+    rw [AtomSep.MachineRegs.eta_eq rb, hsimd.sp_eq]
   unfold allocSlotFullStackSep
   rw [hrb]
   sym_steps 2
@@ -531,7 +533,7 @@ theorem allocSlot_restore_pop_200 {vg : VaGranularity} {onExit : ProcessOutcome 
     ⟨rfl, rfl, rfl, rfl, rfl,
       hsimd.d8_eq, hsimd.d9_eq, hsimd.d10_eq, hsimd.d11_eq,
       hsimd.d12_eq, hsimd.d13_eq, hsimd.d14_eq, hsimd.d15_eq⟩
-    hgPos hok hmono hring hring_lt htbl hmask_ne hx2 hx0
+    hgPos hinv' hok hmono hring hring_lt htbl hmask_ne hx2 hx0
     hextra hphys_hi hslots_hi hphys_cap
 
 theorem inv_aux_lengths {st : Pure.MallocngState} (hinv : Pure.MallocngStateInv st) :
@@ -713,7 +715,7 @@ theorem allocSlot_bounces_dec_254 {vg : VaGranularity} {onExit : ProcessOutcome 
                                     x0 := ((st'.groups[gPos]'hgPos).availMask).zeroExtend 64,
                                     x22 := Arm64.Obj.pageOf ctxAddr } := by
     dsimp only [etaRegs, sp']
-    rw [← hsimd.sp_eq, ← hx1, ← hx2, ← hx0, ← hx22', ← Carbon.SimdRegs.eta_eq rb.simd]
+    rw [← hsimd.sp_eq, ← hx1, ← hx2, ← hx0, ← hx22', ← AtomSep.SimdRegs.eta_eq rb.simd]
   generalize hbVal : st'.bounces.getD bIdx 0#8 = bVal
   have hctx_eq :
       allocMetaStateSepAt vg pl st' physBudget' slotsBudget' =
@@ -746,7 +748,7 @@ theorem allocSlot_bounces_dec_254 {vg : VaGranularity} {onExit : ProcessOutcome 
       Pure.AllocSlotPostOk.of_inv hinv' hgPos hg_sc hmask_ne hreq_fit
     refine Reaches.mono_pre ?_
       (allocSlot_restore_pop_200 (rb := rb1) hcode hdeb hsp0 hsp_bound hsimd1
-        hgPos hok hmono hring hring_lt htbl hmask_ne rfl rfl
+        hgPos hinv' hok hmono hring hring_lt htbl hmask_ne rfl rfl
         hextra hphys_hi hslots_hi hphys_cap)
     dsimp only [rb1, etaRegs]
     rw [← hpts_rw, hctx_eq]
@@ -821,7 +823,7 @@ theorem allocSlot_bounces_dec_254 {vg : VaGranularity} {onExit : ProcessOutcome 
       dsimp only [st'']
       sep_frame
     · exact allocSlot_fast_pop_208 (rb := rb2) (st' := st'') hcode hdeb hsp0 hsp_bound hf2
-        hgPos'' hok'' (allocSlotMetaMono_of_metaAreas_eq hmono rfl)
+        hgPos'' hinv'' hok'' (allocSlotMetaMono_of_metaAreas_eq hmono rfl)
         hring hring_lt (htbl''.trans htbl) hmask_ne rfl rfl
         (AllocSlotExtraPost_set_bounces _ hextra) hphys_hi hslots_hi hphys_cap
 

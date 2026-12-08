@@ -40,13 +40,13 @@ open DY.Libsignal.Composed.Refinement
 open Swarm.Phase0WholeFunctionBridge
   (u32Field_eq_uint32Field msgField_eq_lenField bytesField_eq_record_bytesField)
 
-private theorem pbFields_inj {l₁ l₂ : List (Nat × PbValue)}
-    (h₁ : ∀ x ∈ l₁, PbOk x) (h₂ : ∀ x ∈ l₂, PbOk x)
+open CryptoVerification.E2E.Record (lenField)
+
+private theorem pbFields_inj {l₁ l₂ : List (Nat × PbValue)} (h₁ : ∀ x ∈ l₁, PbOk x) (h₂ : ∀ x ∈ l₂, PbOk x)
     (h : pbFields l₁ = pbFields l₂) : l₁ = l₂ :=
   _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.pbFields_inj h₁ h₂ h
 
-private theorem filter_eq_self_of_tag {tag : Nat} {l : List (Nat × PbValue)}
-    (h : ∀ x ∈ l, x.1 = tag) :
+private theorem filter_eq_self_of_tag {tag : Nat} {l : List (Nat × PbValue)} (h : ∀ x ∈ l, x.1 = tag) :
     l.filter (fun p => p.1 == tag) = l := by
   induction l with
   | nil => rfl
@@ -92,8 +92,7 @@ private theorem bytesFieldList_inj {tag₁ tag₂ : Nat} {b₁ b₂ : HwBytes}
   · simp only [h₁, h₂, ↓reduceIte, List.cons.injEq, Prod.mk.injEq, PbValue.bytes.injEq, and_true] at h
     exact h.2
 
-private theorem pbOk_bytesFieldList (tag : Nat) (b : HwBytes) :
-    ∀ x ∈ bytesFieldList tag b, PbOk x := by
+private theorem pbOk_bytesFieldList (tag : Nat) (b : HwBytes) : ∀ x ∈ bytesFieldList tag b, PbOk x := by
   intro x hx
   unfold bytesFieldList at hx
   split at hx
@@ -102,8 +101,7 @@ private theorem pbOk_bytesFieldList (tag : Nat) (b : HwBytes) :
     subst hx
     exact trivial
 
-private theorem pbOk_u32FieldList (tag : Nat) (v : BitVec 32) :
-    ∀ x ∈ u32FieldList tag v, PbOk x := by
+private theorem pbOk_u32FieldList (tag : Nat) (v : BitVec 32) : ∀ x ∈ u32FieldList tag v, PbOk x := by
   intro x hx
   unfold u32FieldList at hx
   split at hx
@@ -112,8 +110,7 @@ private theorem pbOk_u32FieldList (tag : Nat) (v : BitVec 32) :
     subst hx
     exact trivial
 
-private theorem pbOk_optMsgFieldList (tag : Nat) (opt : Option HwBytes) :
-    ∀ x ∈ optMsgFieldList tag opt, PbOk x := by
+private theorem pbOk_optMsgFieldList (tag : Nat) (opt : Option HwBytes) : ∀ x ∈ optMsgFieldList tag opt, PbOk x := by
   intro x hx
   cases opt with
   | none => cases hx
@@ -122,8 +119,7 @@ private theorem pbOk_optMsgFieldList (tag : Nat) (opt : Option HwBytes) :
     subst hx
     exact trivial
 
-private theorem tag_bytesFieldList (tag : Nat) (b : HwBytes) :
-    ∀ x ∈ bytesFieldList tag b, x.1 = tag := by
+private theorem tag_bytesFieldList (tag : Nat) (b : HwBytes) : ∀ x ∈ bytesFieldList tag b, x.1 = tag := by
   intro x hx
   unfold bytesFieldList at hx
   split at hx
@@ -132,8 +128,7 @@ private theorem tag_bytesFieldList (tag : Nat) (b : HwBytes) :
     subst hx
     rfl
 
-private theorem tag_u32FieldList (tag : Nat) (v : BitVec 32) :
-    ∀ x ∈ u32FieldList tag v, x.1 = tag := by
+private theorem tag_u32FieldList (tag : Nat) (v : BitVec 32) : ∀ x ∈ u32FieldList tag v, x.1 = tag := by
   intro x hx
   unfold u32FieldList at hx
   split at hx
@@ -152,9 +147,8 @@ private theorem tag_optMsgFieldList (tag : Nat) (opt : Option HwBytes) :
     subst hx
     rfl
 
-private theorem lenField_payload_length_le (tag : Nat) (b : HwBytes) :
-    b.length ≤ (CryptoVerification.E2E.Record.lenField tag b).length := by
-  unfold CryptoVerification.E2E.Record.lenField; simp only [List.length_append]; omega
+private theorem lenField_payload_length_le (tag : Nat) (b : HwBytes) : b.length ≤ (lenField tag b).length := by
+  unfold lenField; simp only [List.length_append]; omega
 
 private theorem pbFields_u32FieldList_eq_uint32Field (tag : Nat) (v : BitVec 32)
     (htag : tag * 8 < 2 ^ 64 := by decide) :
@@ -168,8 +162,7 @@ private theorem pbFields_bytesFieldList_eq_record_bytesField (tag : Nat) (b : Hw
     (hlen : (CryptoVerification.E2E.Record.bytesField tag b).length < 2 ^ 64)
     (htag : tag * 8 + 2 < 2 ^ 64 := by decide) :
     pbFields (bytesFieldList tag b) = CryptoVerification.E2E.Record.bytesField tag b := by
-  have h1 : pbFields (bytesFieldList tag b) =
-      DY.Libsignal.Composed.Refinement.bytesField tag b := by
+  have h1 : pbFields (bytesFieldList tag b) = DY.Libsignal.Composed.Refinement.bytesField tag b := by
     unfold bytesFieldList DY.Libsignal.Composed.Refinement.bytesField
     split <;> simp [pbFields]
   rw [h1]
@@ -178,8 +171,7 @@ private theorem pbFields_bytesFieldList_eq_record_bytesField (tag : Nat) (b : Hw
   · rfl
   · unfold CryptoVerification.E2E.Record.bytesField at hlen
     simp only [hb, ↓reduceIte] at hlen
-    have hblen : b.length < 2 ^ 64 :=
-      Nat.lt_of_le_of_lt (lenField_payload_length_le tag b) hlen
+    have hblen : b.length < 2 ^ 64 := Nat.lt_of_le_of_lt (lenField_payload_length_le tag b) hlen
     exact msgField_eq_lenField tag b hblen htag
 
 private theorem pbFields_optMsgFieldList_eq_record_msgField (tag : Nat) (opt : Option HwBytes)
@@ -190,18 +182,15 @@ private theorem pbFields_optMsgFieldList_eq_record_msgField (tag : Nat) (opt : O
   | none => rfl
   | some b =>
     dsimp only [optMsgFieldList, CryptoVerification.E2E.Record.msgField] at hlen ⊢
-    have hblen : b.length < 2 ^ 64 :=
-      Nat.lt_of_le_of_lt (lenField_payload_length_le tag b) hlen
-    have h1 : pbFields [(tag, .bytes b)] =
-        DY.Libsignal.Composed.Refinement.msgField tag b := by
+    have hblen : b.length < 2 ^ 64 := Nat.lt_of_le_of_lt (lenField_payload_length_le tag b) hlen
+    have h1 : pbFields [(tag, .bytes b)] = DY.Libsignal.Composed.Refinement.msgField tag b := by
       simp [pbFields, DY.Libsignal.Composed.Refinement.msgField]
     rw [h1, msgField_eq_lenField tag b hblen htag]
 
-private theorem pbFields_receiverChains_eq (cs : List ReceiverChain)
-    (hlen : ((cs.map fun c =>
-      CryptoVerification.E2E.Record.lenField 7 (encReceiverChain c)).flatten).length < 2 ^ 64) :
+private theorem pbFields_receiverChains_eq (cs : List ReceiverChain) (hlen : ((cs.map fun c =>
+      lenField 7 (encReceiverChain c)).flatten).length < 2 ^ 64) :
     pbFields (cs.map fun c => (7, PbValue.bytes (encReceiverChain c))) =
-      (cs.map fun c => CryptoVerification.E2E.Record.lenField 7 (encReceiverChain c)).flatten := by
+      (cs.map fun c => lenField 7 (encReceiverChain c)).flatten := by
   induction cs with
   | nil => rfl
   | cons c rest ih =>
@@ -230,8 +219,7 @@ private def topSessionFields (s : Session HwBytes) : List (Nat × PbValue) :=
   optMsgFieldList 14 (s.pendingKyberPreKey.map encPendingKyber) ++
   bytesFieldList 15 st.pqRatchetState
 
-private theorem pbOk_topSessionFields (s : Session HwBytes) :
-    ∀ x ∈ topSessionFields s, PbOk x := by
+private theorem pbOk_topSessionFields (s : Session HwBytes) : ∀ x ∈ topSessionFields s, PbOk x := by
   intro x hx
   unfold topSessionFields at hx
   simp only [List.mem_append, List.mem_map] at hx
@@ -257,8 +245,7 @@ private theorem pbFields_topSessionFields_eq_encSession (s : Session HwBytes)
   unfold encSession at hlen
   simp only [List.length_append] at hlen
   simp only [pbFields_append]
-  rw [pbFields_u32FieldList_eq_uint32Field 1,
-      pbFields_bytesFieldList_eq_record_bytesField 2 _ (by omega),
+  rw [pbFields_u32FieldList_eq_uint32Field 1, pbFields_bytesFieldList_eq_record_bytesField 2 _ (by omega),
       pbFields_bytesFieldList_eq_record_bytesField 3 _ (by omega),
       pbFields_bytesFieldList_eq_record_bytesField 4 _ (by omega),
       pbFields_u32FieldList_eq_uint32Field 5,
@@ -271,18 +258,15 @@ private theorem pbFields_topSessionFields_eq_encSession (s : Session HwBytes)
       pbFields_optMsgFieldList_eq_record_msgField 14 _ (by omega),
       pbFields_bytesFieldList_eq_record_bytesField 15 _ (by omega)]
 
-private theorem filter_15_topSessionFields (s : Session HwBytes) :
-    (topSessionFields s).filter (fun p => p.1 == 15) =
+private theorem filter_15_topSessionFields (s : Session HwBytes) : (topSessionFields s).filter (fun p => p.1 == 15) =
       bytesFieldList 15 s.state.pqRatchetState := by
-  have hrc : ∀ x ∈ (s.state.receiverChains.map fun c => (7, PbValue.bytes (encReceiverChain c))),
-      x.1 = 7 := by
+  have hrc : ∀ x ∈ (s.state.receiverChains.map fun c => (7, PbValue.bytes (encReceiverChain c))), x.1 = 7 := by
     intro x hx
     simp only [List.mem_map] at hx
     rcases hx with ⟨_, _, rfl⟩
     rfl
   unfold topSessionFields
-  simp only [List.filter_append,
-    filter_eq_nil_of_tag_ne (by decide : 1 ≠ 15) (tag_u32FieldList 1 _),
+  simp only [List.filter_append, filter_eq_nil_of_tag_ne (by decide : 1 ≠ 15) (tag_u32FieldList 1 _),
     filter_eq_nil_of_tag_ne (by decide : 2 ≠ 15) (tag_bytesFieldList 2 _),
     filter_eq_nil_of_tag_ne (by decide : 3 ≠ 15) (tag_bytesFieldList 3 _),
     filter_eq_nil_of_tag_ne (by decide : 4 ≠ 15) (tag_bytesFieldList 4 _),
@@ -300,14 +284,12 @@ private theorem filter_15_topSessionFields (s : Session HwBytes) :
 /-- `encSession` is injective on `state.pqRatchetState` whenever the encoded byte length is
 `< 2 ^ 64` (even when `pendingPreKey` or `pendingKyberPreKey` are `some`). -/
 theorem encSession_pqRatchetState_inj
-    {s₁ s₂ : Session (List (BitVec 8))}
-    (hlen : (encSession s₁).length < 2 ^ 64)
+    {s₁ s₂ : Session (List (BitVec 8))} (hlen : (encSession s₁).length < 2 ^ 64)
     (heq : encSession s₁ = encSession s₂) :
     s₁.state.pqRatchetState = s₂.state.pqRatchetState := by
   have hlen₂ : (encSession s₂).length < 2 ^ 64 := heq ▸ hlen
   have hpb : pbFields (topSessionFields s₁) = pbFields (topSessionFields s₂) := by
-    rw [pbFields_topSessionFields_eq_encSession s₁ hlen,
-        pbFields_topSessionFields_eq_encSession s₂ hlen₂, heq]
+    rw [pbFields_topSessionFields_eq_encSession s₁ hlen, pbFields_topSessionFields_eq_encSession s₂ hlen₂, heq]
   have hfields := pbFields_inj (pbOk_topSessionFields s₁) (pbOk_topSessionFields s₂) hpb
   have hfilt := congrArg (List.filter (fun p => p.1 == 15)) hfields
   rw [filter_15_topSessionFields s₁, filter_15_topSessionFields s₂] at hfilt
@@ -315,8 +297,7 @@ theorem encSession_pqRatchetState_inj
 
 /-- `encodeRecord ⟨some s⟩` is injective on `encSession s` whenever `(encodeRecord ⟨some s₁⟩).length < 2 ^ 64`. -/
 theorem encodeRecord_encSession_inj
-    {s₁ s₂ : Session (List (BitVec 8))}
-    (hlen : (encodeRecord ⟨some s₁⟩).length < 2 ^ 64)
+    {s₁ s₂ : Session (List (BitVec 8))} (hlen : (encodeRecord ⟨some s₁⟩).length < 2 ^ 64)
     (heq : encodeRecord ⟨some s₁⟩ = encodeRecord ⟨some s₂⟩) :
     encSession s₁ = encSession s₂ := by
   have hlen₂ : (encodeRecord ⟨some s₂⟩).length < 2 ^ 64 := heq ▸ hlen
@@ -327,18 +308,15 @@ theorem encodeRecord_encSession_inj
   have hpb : pbFields (optMsgFieldList 1 (some (encSession s₁))) =
       pbFields (optMsgFieldList 1 (some (encSession s₂))) := by
     rw [hpb₁, hpb₂, heq]
-  have hfields := pbFields_inj
-    (pbOk_optMsgFieldList 1 (some (encSession s₁)))
+  have hfields := pbFields_inj (pbOk_optMsgFieldList 1 (some (encSession s₁)))
     (pbOk_optMsgFieldList 1 (some (encSession s₂))) hpb
-  simp only [optMsgFieldList, List.cons.injEq, Prod.mk.injEq, PbValue.bytes.injEq,
-    true_and, and_true] at hfields
+  simp only [optMsgFieldList, List.cons.injEq, Prod.mk.injEq, PbValue.bytes.injEq, true_and, and_true] at hfields
   exact hfields
 
 /-- `encodeRecord ⟨some s⟩` uniquely determines `s.state.pqRatchetState` whenever
 `(encodeRecord ⟨some s₁⟩).length < 2 ^ 64`. -/
 theorem encodeRecord_pq_inj
-    {s₁ s₂ : Session (List (BitVec 8))}
-    (hlen : (encodeRecord ⟨some s₁⟩).length < 2 ^ 64)
+    {s₁ s₂ : Session (List (BitVec 8))} (hlen : (encodeRecord ⟨some s₁⟩).length < 2 ^ 64)
     (heq : encodeRecord ⟨some s₁⟩ = encodeRecord ⟨some s₂⟩) :
     s₁.state.pqRatchetState = s₂.state.pqRatchetState := by
   have hsess_len : (encSession s₁).length < 2 ^ 64 :=
@@ -347,8 +325,7 @@ theorem encodeRecord_pq_inj
 
 /-- `< 2 ^ 62` specialization of `encodeRecord_pq_inj`, matching `WireRecCanon`'s record byte-length bound. -/
 theorem encodeRecord_pq_inj_of_lt_2_62
-    {s₁ s₂ : Session (List (BitVec 8))}
-    (hlen : (encodeRecord ⟨some s₁⟩).length < 2 ^ 62)
+    {s₁ s₂ : Session (List (BitVec 8))} (hlen : (encodeRecord ⟨some s₁⟩).length < 2 ^ 62)
     (heq : encodeRecord ⟨some s₁⟩ = encodeRecord ⟨some s₂⟩) :
     s₁.state.pqRatchetState = s₂.state.pqRatchetState :=
   encodeRecord_pq_inj (by omega) heq
@@ -357,9 +334,7 @@ theorem encodeRecord_pq_inj_of_lt_2_62
 `pqRatchetState`. -/
 theorem encodeRecord_pq_inj_of_eq
     {bs : List (BitVec 8)}
-    {s₁ s₂ : Session (List (BitVec 8))}
-    (h₁ : bs = encodeRecord ⟨some s₁⟩)
-    (h₂ : bs = encodeRecord ⟨some s₂⟩)
+    {s₁ s₂ : Session (List (BitVec 8))} (h₁ : bs = encodeRecord ⟨some s₁⟩) (h₂ : bs = encodeRecord ⟨some s₂⟩)
     (hlen : bs.length < 2 ^ 62) :
     s₁.state.pqRatchetState = s₂.state.pqRatchetState := by
   have hlen₁ : (encodeRecord ⟨some s₁⟩).length < 2 ^ 62 := h₁ ▸ hlen

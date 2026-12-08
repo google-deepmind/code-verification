@@ -38,13 +38,13 @@ namespace LibsignalBinary.Proofs.Spqr.ChainSendLoop
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Entails Reaches ReachesAt
   emp ptsTo ptsToU64 ptsToUninit regsOwn
   ptsTo_nil ptsToUninit_zero
   sepConj_mono_left sepConj_mono_right
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (rustDeallocSym)
 open CryptoVerification.LibsignalSpqrV1 (ChainEpoch Chain)
@@ -168,7 +168,7 @@ private theorem sendkey_drop_ce_0xe8 {onExit : ProcessOutcome → Prop} {pl : Li
     (head' restLen rem1 : Nat)
     (cap1 cap2 cap3 cap4 : Nat) (buf1 buf2 buf3 buf4 : BitVec 64)
     (padS padR : List (BitVec 8))
-    (rb0 rb : Carbon.MachineRegs)
+    (rb0 rb : AtomSep.MachineRegs)
     (_hsp_al : spF.toNat % 16 = 0)
     (_hsp_bnd : spF.toNat + 32 ≤ 2 ^ 64)
     (_hfront_bnd : frontPtr.toNat + 112 ≤ 2 ^ 64)
@@ -196,7 +196,7 @@ private theorem sendkey_drop_ce_0xe8 {onExit : ProcessOutcome → Prop} {pl : Li
     ReachesAt onExit
       (pl.atomAddr chainSendKeyAtom.id + 0xe8#64)
       (pl.atomAddr chainSendKeyAtom.id + 0x94#64)
-      (ctx ∗ regsOwn rb ∗ Carbon.StackBelow spF sb ∗
+      (ctx ∗ regsOwn rb ∗ AtomSep.StackBelow spF sb ∗
         ptsTo (spF + 0x18#64) .full (leBytes64 buf4) ∗
         ptsToU64 frontPtr .full (BitVec.ofNat 64 cap1) ∗
         ptsToU64 (frontPtr + 8#64) .full buf1 ∗
@@ -212,7 +212,7 @@ private theorem sendkey_drop_ce_0xe8 {onExit : ProcessOutcome → Prop} {pl : Li
            ptsToUninit (buf2 + BitVec.ofNat 64 e.send.prev.data.length)
              (cap2 - e.send.prev.data.length) ∗
            m.Block buf2 cap2) ∗
-        Carbon.ptsToU32 (frontPtr + 0x30#64) .full e.send.ctr ∗
+        AtomSep.ptsToU32 (frontPtr + 0x30#64) .full e.send.ctr ∗
         ptsTo (frontPtr + 0x34#64) .full padS ∗
         ptsTo (frontPtr + 0x38#64) .full (leBytes64 (BitVec.ofNat 64 cap3) ++ leBytes64 buf3) ∗
         ptsToUninit (frontPtr + 0x38#64 + 16#64) 8 ∗
@@ -228,15 +228,15 @@ private theorem sendkey_drop_ce_0xe8 {onExit : ProcessOutcome → Prop} {pl : Li
            ptsToUninit (buf4 + BitVec.ofNat 64 e.recv.prev.data.length)
              (cap4 - e.recv.prev.data.length) ∗
            m.Block buf4 cap4) ∗
-        Carbon.ptsToU32 ((frontPtr + 0x38#64) + 0x30#64) .full e.recv.ctr ∗
+        AtomSep.ptsToU32 ((frontPtr + 0x38#64) + 0x30#64) .full e.recv.ctr ∗
         ptsTo ((frontPtr + 0x38#64) + 0x34#64) .full padR ∗
         m.Heap physAvail slotsAvail)
-      (∃ₛ rb4 : Carbon.MachineRegs,
+      (∃ₛ rb4 : AtomSep.MachineRegs,
         ⌜rb4.sp = spF ∧ rb4.x19 = sretPtr ∧ rb4.x20 = selfPtr ∧
           rb4.x22 = BitVec.ofNat 64 head' ∧ rb4.x27 = BitVec.ofNat 64 restLen ∧
           rb4.x28 = BitVec.ofNat 64 rem1 ∧ rb4.x29 = spF + 0x70#64 ∧
           SimdPreserved rb0 rb4⌝ ∗
-        regsOwn rb4 ∗ Carbon.StackBelow spF sb ∗
+        regsOwn rb4 ∗ AtomSep.StackBelow spF sb ∗
         ptsToUninit (spF + 0x18#64) 8 ∗
         ptsToUninit frontPtr 112 ∗
         m.Heap physAvail slotsAvail) := by
@@ -248,7 +248,7 @@ private theorem sendkey_drop_ce_0xe8 {onExit : ProcessOutcome → Prop} {pl : Li
   unfold ReachesAt
   have hs1 : ReachesAt onExit
       (pl.atomAddr chainSendKeyAtom.id + 0xe8#64) (pl.atomAddr chainSendKeyAtom.id + 0xf8#64)
-      (ctx ∗ regsOwn rb ∗ Carbon.StackBelow spF sb ∗
+      (ctx ∗ regsOwn rb ∗ AtomSep.StackBelow spF sb ∗
         ptsToU64 frontPtr .full (BitVec.ofNat 64 cap1) ∗
         ptsToU64 (frontPtr + 8#64) .full buf1 ∗
         ptsToU64 (frontPtr + 16#64) .full (BitVec.ofNat 64 e.send.next.length) ∗
@@ -256,14 +256,14 @@ private theorem sendkey_drop_ce_0xe8 {onExit : ProcessOutcome → Prop} {pl : Li
          else ptsTo buf1 .full e.send.next ∗
            ptsToUninit (buf1 + BitVec.ofNat 64 e.send.next.length) (cap1 - e.send.next.length) ∗
            m.Block buf1 cap1) ∗ m.Heap physAvail slotsAvail)
-      (∃ₛ rb1 : Carbon.MachineRegs,
+      (∃ₛ rb1 : AtomSep.MachineRegs,
         ⌜rb1.sp = spF ∧ rb1.x19 = sretPtr ∧ rb1.x20 = selfPtr ∧
           rb1.x21 = BitVec.ofNat 64 cap4 ∧ rb1.x22 = BitVec.ofNat 64 head' ∧
           rb1.x23 = BitVec.ofNat 64 cap3 ∧ rb1.x24 = buf3 ∧
           rb1.x25 = BitVec.ofNat 64 cap2 ∧ rb1.x26 = buf2 ∧
           rb1.x27 = BitVec.ofNat 64 restLen ∧ rb1.x28 = BitVec.ofNat 64 rem1 ∧
           rb1.x29 = spF + 0x70#64 ∧ SimdPreserved rb0 rb1⌝ ∗
-        regsOwn rb1 ∗ Carbon.StackBelow spF sb ∗
+        regsOwn rb1 ∗ AtomSep.StackBelow spF sb ∗
         ptsToUninit frontPtr 24 ∗ m.Heap physAvail slotsAvail) := by
     unfold ReachesAt
     have hrb : rb = { rb with sp := spF, x1 := BitVec.ofNat 64 cap1, x9 := frontPtr } := by
@@ -278,20 +278,20 @@ private theorem sendkey_drop_ce_0xe8 {onExit : ProcessOutcome → Prop} {pl : Li
     hx27_1, hx28_1, hx29_1, hsimd1⟩
   have hs2 : ReachesAt onExit
       (pl.atomAddr chainSendKeyAtom.id + 0xf8#64) (pl.atomAddr chainSendKeyAtom.id + 0x10c#64)
-      (ctx ∗ regsOwn rb1 ∗ Carbon.StackBelow spF sb ∗
+      (ctx ∗ regsOwn rb1 ∗ AtomSep.StackBelow spF sb ∗
         ptsTo (frontPtr + 0x18#64) .full (leBytes64 (BitVec.ofNat 64 cap2) ++ leBytes64 buf2) ∗
         ptsToUninit (frontPtr + 0x18#64 + 16#64) 8 ∗
         (if cap2 = 0 then emp
          else ptsTo buf2 .full e.send.prev.data ∗
            ptsToUninit (buf2 + BitVec.ofNat 64 e.send.prev.data.length)
              (cap2 - e.send.prev.data.length) ∗ m.Block buf2 cap2) ∗ m.Heap physAvail slotsAvail)
-      (∃ₛ rb2 : Carbon.MachineRegs,
+      (∃ₛ rb2 : AtomSep.MachineRegs,
         ⌜rb2.sp = spF ∧ rb2.x19 = sretPtr ∧ rb2.x20 = selfPtr ∧
           rb2.x21 = BitVec.ofNat 64 cap4 ∧ rb2.x22 = BitVec.ofNat 64 head' ∧
           rb2.x23 = BitVec.ofNat 64 cap3 ∧ rb2.x24 = buf3 ∧
           rb2.x27 = BitVec.ofNat 64 restLen ∧ rb2.x28 = BitVec.ofNat 64 rem1 ∧
           rb2.x29 = spF + 0x70#64 ∧ SimdPreserved rb0 rb2⌝ ∗
-        regsOwn rb2 ∗ Carbon.StackBelow spF sb ∗
+        regsOwn rb2 ∗ AtomSep.StackBelow spF sb ∗
         ptsToUninit (frontPtr + 0x18#64) 24 ∗ m.Heap physAvail slotsAvail) := by
     unfold ReachesAt
     have hrb1 : rb1 = { rb1 with sp := spF, x25 := BitVec.ofNat 64 cap2, x26 := buf2 } := by
@@ -307,19 +307,19 @@ private theorem sendkey_drop_ce_0xe8 {onExit : ProcessOutcome → Prop} {pl : Li
   refine reaches_forget_dir_shell frontPtr e.send.ctr hpadS (by sep_frame; exact Entails.rfl) ?_
   have hs3 : ReachesAt onExit
       (pl.atomAddr chainSendKeyAtom.id + 0x10c#64) (pl.atomAddr chainSendKeyAtom.id + 0x120#64)
-      (ctx ∗ regsOwn rb2 ∗ Carbon.StackBelow spF sb ∗
+      (ctx ∗ regsOwn rb2 ∗ AtomSep.StackBelow spF sb ∗
         ptsTo (frontPtr + 0x38#64) .full (leBytes64 (BitVec.ofNat 64 cap3) ++ leBytes64 buf3) ∗
         ptsToUninit (frontPtr + 0x38#64 + 16#64) 8 ∗
         (if cap3 = 0 then emp
          else ptsTo buf3 .full e.recv.next ∗
            ptsToUninit (buf3 + BitVec.ofNat 64 e.recv.next.length) (cap3 - e.recv.next.length) ∗
            m.Block buf3 cap3) ∗ m.Heap physAvail slotsAvail)
-      (∃ₛ rb3 : Carbon.MachineRegs,
+      (∃ₛ rb3 : AtomSep.MachineRegs,
         ⌜rb3.sp = spF ∧ rb3.x19 = sretPtr ∧ rb3.x20 = selfPtr ∧
           rb3.x21 = BitVec.ofNat 64 cap4 ∧ rb3.x22 = BitVec.ofNat 64 head' ∧
           rb3.x27 = BitVec.ofNat 64 restLen ∧ rb3.x28 = BitVec.ofNat 64 rem1 ∧
           rb3.x29 = spF + 0x70#64 ∧ SimdPreserved rb0 rb3⌝ ∗
-        regsOwn rb3 ∗ Carbon.StackBelow spF sb ∗
+        regsOwn rb3 ∗ AtomSep.StackBelow spF sb ∗
         ptsToUninit (frontPtr + 0x38#64) 24 ∗ m.Heap physAvail slotsAvail) := by
     unfold ReachesAt
     have hrb2 : rb2 = { rb2 with sp := spF, x23 := BitVec.ofNat 64 cap3, x24 := buf3 } := by
@@ -359,10 +359,10 @@ theorem sendkey_pop_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hdealloc : ∀ (ptr : BitVec 64) (req pa sa : Nat),
       AbiCallOk onExit (pl.symAddr rustDeallocSym) ctx
         (freeBlockBudgetSpec m.Heap m.Block ptr req pa sa freeStackNeed))
-    (spF sretPtr selfPtr bufPtr : BitVec 64) (cap : Nat) (rb0 : Carbon.MachineRegs)
+    (spF sretPtr selfPtr bufPtr : BitVec 64) (cap : Nat) (rb0 : AtomSep.MachineRegs)
     (hsp_al : spF.toNat % 16 = 0)
     (hsp_bnd : spF.toNat + 32 ≤ 2 ^ 64) :
-    ∀ (rem : Nat) (links : List ChainEpoch) (head : Nat) (rb : Carbon.MachineRegs),
+    ∀ (rem : Nat) (links : List ChainEpoch) (head : Nat) (rb : AtomSep.MachineRegs),
       1 ≤ rem →
       rem + 1 < links.length →
       rb.sp = spF →
@@ -377,17 +377,17 @@ theorem sendkey_pop_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       ReachesAt onExit
         (pl.atomAddr chainSendKeyAtom.id + 0xa4#64)
         (pl.atomAddr chainSendKeyAtom.id + 0x154#64)
-        (ctx ∗ regsOwn rb ∗ Carbon.StackBelow spF sb ∗
+        (ctx ∗ regsOwn rb ∗ AtomSep.StackBelow spF sb ∗
           ptsTo (spF + 8#64) .full (leBytes64 bufPtr ++ leBytes64 (BitVec.ofNat 64 cap)) ∗
           ptsToUninit (spF + 0x18#64) 8 ∗
           VecDequeAt m.Block selfPtr bufPtr cap head links ∗
           m.Heap physAvail slotsAvail)
-        (∃ₛ headOut : Nat, ∃ₛ rbOut : Carbon.MachineRegs,
+        (∃ₛ headOut : Nat, ∃ₛ rbOut : AtomSep.MachineRegs,
           ⌜rbOut.sp = spF ∧ rbOut.x19 = sretPtr ∧ rbOut.x20 = selfPtr ∧
             rbOut.x27 = BitVec.ofNat 64 (links.drop rem).length ∧
             rbOut.x28 = 1#64 ∧ rbOut.x29 = spF + 0x70#64 ∧
             SimdPreserved rb0 rbOut⌝ ∗
-          regsOwn rbOut ∗ Carbon.StackBelow spF sb ∗
+          regsOwn rbOut ∗ AtomSep.StackBelow spF sb ∗
           ptsTo (spF + 8#64) .full (leBytes64 bufPtr ++ leBytes64 (BitVec.ofNat 64 cap)) ∗
           ptsToUninit (spF + 0x18#64) 8 ∗
           VecDequeAt m.Block selfPtr bufPtr cap headOut (links.drop rem) ∗
@@ -524,7 +524,7 @@ private theorem reaches_clear_byteVec_len {onExit : ProcessOutcome → Prop}
         ptsTo (elemPtr + 16#64) .full (leBytes64 0#64) ∗
         (if capS = 0 then emp
          else ptsTo bufS .full bs ∗
-           (if Carbon.Dfrac.full = .full then
+           (if AtomSep.Dfrac.full = .full then
               ptsToUninit (bufS + BitVec.ofNat 64 bs.length) (capS - bs.length) ∗
               block bufS capS
             else emp))) ∗ R)
@@ -538,13 +538,13 @@ private theorem reaches_clear_byteVec_len {onExit : ProcessOutcome → Prop}
         (if c = 0 then emp else ptsToUninit bufS c ∗ block bufS c)) ⊢
       SpqrByteVecOwn block elemPtr .full [] := fun c hc_lt hb => by
     unfold SpqrByteVecOwn
-    apply Entails.trans _ (Carbon.sepExists_intro _ c)
-    apply Entails.trans _ (Carbon.sepExists_intro _ bufS)
+    apply Entails.trans _ (AtomSep.sepExists_intro _ c)
+    apply Entails.trans _ (AtomSep.sepExists_intro _ bufS)
     refine Entails.trans ?_
-      (Carbon.pure_sepConj_intro_left ⟨hvec_bnd, Nat.zero_le _, hc_lt, hbS_ne, hb⟩ Entails.rfl)
+      (AtomSep.pure_sepConj_intro_left ⟨hvec_bnd, Nat.zero_le _, hc_lt, hbS_ne, hb⟩ Entails.rfl)
     by_cases hc0 : c = 0 <;>
       simp only [hc0, List.length_nil, Nat.sub_zero, BitVec.add_zero, ptsTo_nil,
-        ite_true, ite_false, Carbon.emp_sepConj] <;> sep_perm
+        ite_true, ite_false, AtomSep.emp_sepConj] <;> sep_perm
   by_cases hcS0 : capS = 0
   · subst hcS0; simp only [ite_true]
     have hp0 := hpack 0 (by decide) (by omega); simp only [ite_true] at hp0
@@ -563,7 +563,7 @@ theorem sendkey_clear_link0 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     (m : MallocngIface onExit pl)
     (hcode : ctx ⊢ CodeAtomLoaded chainSendKeyAtom pl)
     (spF sretPtr selfPtr bufPtr : BitVec 64) (cap head : Nat)
-    (links1 : List ChainEpoch) (rb0 rb : Carbon.MachineRegs)
+    (links1 : List ChainEpoch) (rb0 rb : AtomSep.MachineRegs)
     (hlen1 : 1 < links1.length)
     (hsp : rb.sp = spF) (hx19 : rb.x19 = sretPtr) (hx20 : rb.x20 = selfPtr)
     (hx27 : rb.x27 = BitVec.ofNat 64 links1.length)
@@ -574,7 +574,7 @@ theorem sendkey_clear_link0 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       (pl.atomAddr chainSendKeyAtom.id + 0x17c#64)
       (ctx ∗ regsOwn rb ∗
         VecDequeAt m.Block selfPtr bufPtr cap head links1)
-      (∃ₛ rbOut : Carbon.MachineRegs,
+      (∃ₛ rbOut : AtomSep.MachineRegs,
         ⌜rbOut.sp = spF ∧ rbOut.x19 = sretPtr ∧ rbOut.x20 = selfPtr ∧
           rbOut.x27 = BitVec.ofNat 64 (Chain.clearSendNextPrefix 1 links1).length ∧
           rbOut.x28 = 1#64 ∧ rbOut.x29 = spF + 0x70#64 ∧
@@ -635,24 +635,24 @@ theorem sendkey_clear_link0 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   have hpack_ce :
       (SpqrByteVecOwn m.Block elemPtr .full [] ∗
         SpqrByteVecOwn m.Block (elemPtr + 0x18#64) .full link0.send.prev.data ∗
-        Carbon.ptsToU32 (elemPtr + 0x30#64) .full link0.send.ctr ∗
+        AtomSep.ptsToU32 (elemPtr + 0x30#64) .full link0.send.ctr ∗
         ptsTo (elemPtr + 0x34#64) .full padS ∗
         ChainEpochDirOwn m.Block (elemPtr + 0x38#64) .full link0.recv) ⊢
       ChainEpochOwn m.Block elemPtr .full { link0 with send := link0.send.clearNext } := by
     unfold ChainEpochOwn
     dsimp only [CryptoVerification.LibsignalSpqrV1.ChainEpochDirection.clearNext]
-    refine Entails.trans ?_ (Carbon.pure_sepConj_intro_left helem_bnd Entails.rfl)
+    refine Entails.trans ?_ (AtomSep.pure_sepConj_intro_left helem_bnd Entails.rfl)
     have hdir :
         (SpqrByteVecOwn m.Block elemPtr .full [] ∗
           SpqrByteVecOwn m.Block (elemPtr + 0x18#64) .full link0.send.prev.data ∗
-          Carbon.ptsToU32 (elemPtr + 0x30#64) .full link0.send.ctr ∗
+          AtomSep.ptsToU32 (elemPtr + 0x30#64) .full link0.send.ctr ∗
           ptsTo (elemPtr + 0x34#64) .full padS) ⊢
         ChainEpochDirOwn m.Block elemPtr .full
           { link0.send with next := [] } := by
       unfold ChainEpochDirOwn
-      apply Entails.trans _ (Carbon.sepExists_intro _ padS)
+      apply Entails.trans _ (AtomSep.sepExists_intro _ padS)
       refine Entails.trans ?_
-        (Carbon.pure_sepConj_intro_left ⟨hdir_bnd, hpadS⟩ Entails.rfl)
+        (AtomSep.pure_sepConj_intro_left ⟨hdir_bnd, hpadS⟩ Entails.rfl)
       sep_perm
     refine Entails.trans ?_ (sepConj_mono_left _ hdir)
     sep_perm

@@ -28,7 +28,7 @@ public import ProofLib.BV.Decode
 
 public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 open Arm64.Obj
@@ -728,4 +728,4 @@ theorem of_x16_veneer {onExit : ProcessOutcome → Prop} {veneer target : BitVec
 
 end AbiCallOk
 
-end Carbon
+end AtomSep

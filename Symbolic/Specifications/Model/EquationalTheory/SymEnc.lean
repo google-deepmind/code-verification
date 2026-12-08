@@ -17,12 +17,15 @@ import DY.Meta.CombineMacro
 /-!
 # Symmetric Encryption Equational Theory
 
+**Trusted: definitions used by the statement.**
+
 DyLean term algebra and attacker deduction rules for AES-256-CBC with PKCS#7 padding (`symEnc` and
 `symDec`).
 -/
 
 namespace DY.SymEnc
 
+/-- Typeclass for symbolic symmetric encryption and decryption (`symEnc`, `symDec`). -/
 public
 class CanSymEnc (Bytes: Type u) where
   symEnc: (key: Bytes) → (iv: Bytes) → (msg: Bytes) → Bytes
@@ -32,6 +35,7 @@ export CanSymEnc (symEnc symDec)
 
 namespace Enc
 
+/-- Symbolic symmetric ciphertext functor carrying `(key, iv, msg)`. -/
 public
 structure SubF (Bytes: Type) where
   key: Bytes
@@ -54,6 +58,7 @@ end Enc
 
 variable [BytesFunctor] [BytesFunctor.Has SubF]
 
+/-- Packs an `Enc.SubF` term into `Bytes`. -/
 public
 abbrev Enc.SubF.pack (x: Enc.SubF Bytes) := BytesView.pack x
 
@@ -67,10 +72,12 @@ instance: CanSymEnc Bytes where
       if key = key' ∧ iv = iv' then some msg else none
     | none => none
 
+/-- Attacker deduction rule: encrypt known `msg` under known `key` and `iv`. -/
 @[expose] public
 def symEnc.attackerKnowledge: SubAttackerKnowledge SubF where
   pred p out := ∃ key iv msg, out = symEnc key iv msg ∧ p key ∧ p iv ∧ p msg
 
+/-- Attacker deduction rule: decrypt known `ct` under known `key` and `iv`. -/
 @[expose] public
 def symDec.attackerKnowledge: SubAttackerKnowledge SubF where
   pred p out := ∃ key iv ct, some out = symDec key iv ct ∧ p key ∧ p iv ∧ p ct

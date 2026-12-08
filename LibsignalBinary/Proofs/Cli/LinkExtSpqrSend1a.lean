@@ -61,10 +61,10 @@ namespace LibsignalBinary.Proofs.Cli.LinkExtSpqrSend1a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp SepPersistent GName Entails emp ptsToU8
+open AtomSep (AbiCallOk SepProp SepPersistent GName Entails emp ptsToU8
   sepConj_assoc sepConj_elim_left sepConj_mono_right sepExists_intro
   pure_sepConj_elim_left pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng.Pure (MMAP_THRESHOLD mallocPhysCost mallocSlotsCost
   reallocPhysCost reallocSlotsCost)
 open CryptoVerification.LibsignalSpqrV1 (PolyEncoder PolyDecoder Chunk)
@@ -75,8 +75,7 @@ open LibsignalBinary.Generated.Crypto (
   rNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes3pk1Atom
   rNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes3pk2Atom
 )
-open LibsignalBinary.Proofs.LinkBase (LibsignalCliFullPlacement LibsignalCliStaticLoaded
-  libsignalCliStaticLoaded_to_spqrFull)
+open LibsignalBinary.Proofs.LinkBase (LibsignalCliFullPlacement)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeSatisfiesModule)
 open LibsignalBinary.Proofs.Crypto.MlKem.KeyPairSlice (mlkemPk1Sym mlkemPk2Sym mlkemPk1Spec
   mlkemPk2Spec mlkem_pk1_sym_ok mlkem_pk2_sym_ok)
@@ -93,16 +92,18 @@ open LibsignalBinary.Proofs.Spqr.PolyNextChunk (PolyEncoderNextChunkBound
   polyEncoderNextChunkBound_of_pts polyEncoderNextChunkTag64Spec)
 open LibsignalBinary.Proofs.Spqr.Top (spqr_full_satisfies)
 open LibsignalBinary.Proofs.Spqr.PoolAlloc (abiCallOk_drop_ctx_inv)
-open LibsignalBinary.Proofs.Cli.MainExecStartup (cliMkMallocngGib2)
+open LibsignalBinary.Proofs.Cli.MainExecStartup (cliMkMallocngGib2OnExit cliMkMallocngGib2)
 open LibsignalBinary.Proofs.Cli.SpqrSendReloc (Relocatable)
 open LibsignalBinary.Proofs.Cli.SpqrSendExtSpqrSpecs (polyEncoderNextChunkPtrSpec
   sendChunkSingleSpec sendChunkBraidSpec)
 open LibsignalBinary.Proofs.Cli.SpqrSendExtDeps (NextChunkExtraPre NextChunkExtraPost)
 open LibsignalBinary.Proofs.Cli.SpqrSendCutPoints (polyEncoderNextChunkTag64PtrSpec)
 open LibsignalBinary.Proofs.Cli.LinkBudgets (cliSpqrSendBudgets)
-open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (cliStartupPlacement_of_full cli_memcpy_uninit_ok)
-open LibsignalBinary.Proofs.Cli.LinkExtSpqrHwcapAes (cli_spqrCpuInitDeps)
-open LibsignalBinary.Proofs.Cli.LinkExtSpqrPool3 (cliSpqrPolyExtDeps)
+open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (CliNonProtocolLoaded CliNonProtocolNoMlKemLoaded
+  cliStartupPlacement_of_full nonProtocol_to_noMlKem noMlKem_to_spqrFull
+  cli_memcpy_uninit_of_nonProtocolNoMlKem)
+open LibsignalBinary.Proofs.Cli.LinkExtSpqrHwcapAes (cli_spqrCpuInitDeps_of_nonProtocolNoMlKem)
+open LibsignalBinary.Proofs.Cli.LinkExtSpqrPool3 (cliSpqrPolyExtDeps_of_nonProtocolNoMlKem)
 open LibsignalBinary.Proofs.Cli.LinkExtSpqrSend1b (polyEncoderOwn_eq polyEncoderTag64Own_eq
   polyDecoderOwn_eq relocatable_spqr_eq_send)
 
@@ -246,15 +247,15 @@ private theorem encWf_nextChunk_props {enc : PolyEncoder} (pa : Nat)
 
 /-! ## 3. `.gib2` `PolyEncoder::next_chunk` (`PolyEncoderOwn` & `Tag64`) & Standard `send_*_chunk` -/
 
-section WithCliEnv
-variable {pl : LinkPlacement}
+section WithCliEnvNoMlKem
+variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat} {phdrBytes tdataBytes : List (BitVec 8)}
   (hfull : LibsignalCliFullPlacement pl entryAddr) (hrt : RuntimeSatisfiesModule pl)
-  (i : Inputs) (Q : Outcome → Prop) (sp0 : BitVec 64) (γ : GName) (lseFlag : BitVec 8)
+  (i : Inputs) (sp0 : BitVec 64) (γ : GName) (lseFlag : BitVec 8)
   {ctx : SepProp} [SepPersistent ctx]
-  (hstat : ctx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+  (hstat : ctx ⊢ CliNonProtocolNoMlKemLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
   (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag)
-  (hm : ctx ⊢ (cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ).Ctx)
+  (hm : ctx ⊢ (cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ).Ctx)
 
 private theorem nextChunk_post_bridge (heap : Nat → Nat → SepProp) (enc : PolyEncoder) (pa sa : Nat)
     (hcP : nextChunkPhysCost enc ≤ cliSpqrSendBudgets.nextChunkPhys)
@@ -274,17 +275,16 @@ private theorem nextChunk_post_bridge (heap : Nat → Nat → SepProp) (enc : Po
     (sepConj_elim_left _ _)
 
 include hrt hstat hlse hm in
-theorem cli_spqr_poly_next_chunk_tight_ok
+theorem cli_spqr_poly_next_chunk_tight_of_nonProtocolNoMlKem
     (encPtr chunkPtr : BitVec 64) (enc enc' : PolyEncoder) (chunk : Chunk) (pa sa : Nat)
     (hwf : ∃ len, len ≤ 1152 ∧ EncWF len enc) (hnc : PolyEncoder.nextChunk enc = .ok (enc', chunk)) :
-    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
-    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
     AbiCallOk onExit (pl.symAddr spqrPolyEncoderNextChunkSym) ctx
       (LibsignalBinary.Proofs.Spqr.ChunkedSend.polyEncoderNextChunkPtrSpec
         m.Block encPtr chunkPtr enc enc' chunk
         (NextChunkExtraPre pl m.Heap cliSpqrSendBudgets pa sa)
         (NextChunkExtraPost pl m.Heap cliSpqrSendBudgets pa sa) 13472) := by
-  intro onExit m
+  intro m
   obtain ⟨hmax, hbnd, hcP, hcS⟩ := encWf_nextChunk_props pa hwf
   have heq : (enc', chunk) = polyNextChunkVal enc := by rw [nextChunk_eq_ok hmax] at hnc; exact (Except.ok.inj hnc).symm
   have henc' : enc' = (polyNextChunkVal enc).1 := congrArg Prod.fst heq
@@ -294,8 +294,8 @@ theorem cli_spqr_poly_next_chunk_tight_ok
   have hcall := (spqr_full_satisfies hfull.spqrFull).poly_next_chunk_chunked_ok m
     encPtr chunkPtr enc pa sa m.mallocStackNeed m.freeStackNeed m.reallocStackNeed
     (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag 32 emp
-    (libsignalCliStaticLoaded_to_spqrFull hstat) (cliSpqrPolyExtDeps hfull hrt i Q sp0 γ hstat hm)
-    (cli_spqrCpuInitDeps hfull i Q sp0 γ .discarded lseFlag hstat hm)
+    (noMlKem_to_spqrFull hstat) (cliSpqrPolyExtDeps_of_nonProtocolNoMlKem hfull hrt i sp0 γ hstat hm)
+    (cli_spqrCpuInitDeps_of_nonProtocolNoMlKem hfull i sp0 γ .discarded lseFlag hstat hm)
   refine abiCallOk_drop_ctx_inv hlse hcall
     (by dsimp only [LibsignalBinary.Proofs.Spqr.ChunkedSend.polyEncoderNextChunkPtrSpec, nextChunkStackNeed]; rw [hms, hfs, hrs])
     (fun _ => by
@@ -307,12 +307,11 @@ theorem cli_spqr_poly_next_chunk_tight_ok
     (fun _ _ => sepConj_mono_right _ (sepConj_mono_right _ (nextChunk_post_bridge lseFlag m.Heap enc pa sa hcP hcS)))
 
 include hrt hstat hlse hm in
-/-- `.gib2` contract matching `CliSpqrSendExtDeps.poly_next_chunk_ok`. -/
-theorem cli_spqr_poly_next_chunk_ok
+/-- `onExit`-polymorphic `.gib2` contract matching `CliSpqrSendExtDeps.poly_next_chunk_ok`. -/
+theorem cli_spqr_poly_next_chunk_of_nonProtocolNoMlKem
     (encPtr chunkPtr : BitVec 64) (enc enc' : PolyEncoder) (chunk : Chunk) (pa sa : Nat)
     (hwf : ∃ len, len ≤ 1152 ∧ EncWF len enc) (hnc : PolyEncoder.nextChunk enc = .ok (enc', chunk)) :
-    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
-    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
     AbiCallOk onExit (pl.symAddr spqrPolyEncoderNextChunkSym) ctx
       (polyEncoderNextChunkPtrSpec m.Block encPtr chunkPtr enc enc' chunk
         (NextChunkExtraPre pl m.Heap cliSpqrSendBudgets pa sa)
@@ -329,19 +328,19 @@ theorem cli_spqr_poly_next_chunk_ok
     (fun _ _ => by
       dsimp only [LibsignalBinary.Proofs.Spqr.ChunkedSend.polyEncoderNextChunkPtrSpec, polyEncoderNextChunkPtrSpec]
       rw [polyEncoderOwn_eq]; exact Entails.rfl)
-    (cli_spqr_poly_next_chunk_tight_ok hfull hrt i Q sp0 γ lseFlag hstat hlse hm encPtr chunkPtr enc enc' chunk pa sa hwf hnc)
+    (cli_spqr_poly_next_chunk_tight_of_nonProtocolNoMlKem hfull hrt i sp0 γ lseFlag hstat hlse hm
+      encPtr chunkPtr enc enc' chunk pa sa hwf hnc)
 
 include hrt hstat hlse hm in
-theorem cli_spqr_poly_next_chunk_tag64_tight_ok
+theorem cli_spqr_poly_next_chunk_tag64_tight_of_nonProtocolNoMlKem
     (encPtr chunkPtr : BitVec 64) (enc enc' : PolyEncoder) (chunk : Chunk) (pa sa : Nat)
     (hwf : ∃ len, len ≤ 1152 ∧ EncWF len enc) (hnc : PolyEncoder.nextChunk enc = .ok (enc', chunk)) :
-    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
-    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
     AbiCallOk onExit (pl.symAddr spqrPolyEncoderNextChunkSym) ctx
       (polyEncoderNextChunkTag64PtrSpec m.Block encPtr chunkPtr enc enc' chunk
         (NextChunkExtraPre pl m.Heap cliSpqrSendBudgets pa sa)
         (NextChunkExtraPost pl m.Heap cliSpqrSendBudgets pa sa) 13472) := by
-  intro onExit m
+  intro m
   obtain ⟨hmax, hbnd, hcP, hcS⟩ := encWf_nextChunk_props pa hwf
   have heq : (enc', chunk) = polyNextChunkVal enc := by rw [nextChunk_eq_ok hmax] at hnc; exact (Except.ok.inj hnc).symm
   have henc' : enc' = (polyNextChunkVal enc).1 := congrArg Prod.fst heq
@@ -351,8 +350,8 @@ theorem cli_spqr_poly_next_chunk_tag64_tight_ok
   have hcall := (spqr_full_satisfies hfull.spqrFull).poly_next_chunk_tag64_ok m
     encPtr chunkPtr enc pa sa m.mallocStackNeed m.freeStackNeed m.reallocStackNeed
     (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag 32 emp
-    (libsignalCliStaticLoaded_to_spqrFull hstat) (cliSpqrPolyExtDeps hfull hrt i Q sp0 γ hstat hm)
-    (cli_spqrCpuInitDeps hfull i Q sp0 γ .discarded lseFlag hstat hm)
+    (noMlKem_to_spqrFull hstat) (cliSpqrPolyExtDeps_of_nonProtocolNoMlKem hfull hrt i sp0 γ hstat hm)
+    (cli_spqrCpuInitDeps_of_nonProtocolNoMlKem hfull i sp0 γ .discarded lseFlag hstat hm)
   refine abiCallOk_drop_ctx_inv hlse hcall
     (by dsimp only [polyEncoderNextChunkTag64Spec, polyEncoderNextChunkTag64PtrSpec, nextChunkStackNeed]; rw [hms, hfs, hrs])
     (fun _ => by
@@ -368,12 +367,11 @@ theorem cli_spqr_poly_next_chunk_tag64_tight_ok
       exact sepConj_mono_right _ (sepConj_mono_right _ (nextChunk_post_bridge lseFlag m.Heap enc pa sa hcP hcS)))
 
 include hrt hstat hlse hm in
-/-- `.gib2` `Tag64` contract matching `CliSpqrSendArmsExtraDeps.poly_next_chunk_tag64_ok`. -/
-theorem cli_spqr_poly_next_chunk_tag64_ok
+/-- `onExit`-polymorphic `.gib2` `Tag64` contract matching `CliSpqrSendArmsExtraDeps.poly_next_chunk_tag64_ok`. -/
+theorem cli_spqr_poly_next_chunk_tag64_of_nonProtocolNoMlKem
     (encPtr chunkPtr : BitVec 64) (enc enc' : PolyEncoder) (chunk : Chunk) (pa sa : Nat)
     (hwf : ∃ len, len ≤ 1152 ∧ EncWF len enc) (hnc : PolyEncoder.nextChunk enc = .ok (enc', chunk)) :
-    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
-    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
     AbiCallOk onExit (pl.symAddr spqrPolyEncoderNextChunkSym) ctx
       (polyEncoderNextChunkTag64PtrSpec m.Block encPtr chunkPtr enc enc' chunk
         (NextChunkExtraPre pl m.Heap cliSpqrSendBudgets pa sa)
@@ -383,17 +381,17 @@ theorem cli_spqr_poly_next_chunk_tag64_ok
     (spec := polyEncoderNextChunkTag64PtrSpec _ encPtr chunkPtr enc enc' chunk _ _ 13472)
     (by dsimp only [polyEncoderNextChunkTag64PtrSpec, cliSpqrSendBudgets]; decide)
     (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
-    (cli_spqr_poly_next_chunk_tag64_tight_ok hfull hrt i Q sp0 γ lseFlag hstat hlse hm encPtr chunkPtr enc enc' chunk pa sa hwf hnc)
+    (cli_spqr_poly_next_chunk_tag64_tight_of_nonProtocolNoMlKem hfull hrt i sp0 γ lseFlag
+      hstat hlse hm encPtr chunkPtr enc enc' chunk pa sa hwf hnc)
 
 include hrt hstat hlse hm in
-/-- `HeaderSent::send_ek_chunk` (`0x50` B `UcOwn`, Seam S1 `Relocatable 0x50`). -/
-theorem cli_spqr_header_sent_send_ek_chunk_reloc_ok
+/-- `onExit`-polymorphic `HeaderSent::send_ek_chunk` (`0x50` B `UcOwn`). -/
+theorem cli_spqr_header_sent_send_ek_chunk_reloc_of_nonProtocolNoMlKem
     (UcOwn : BitVec 64 → SepProp) (selfPtr sretPtr : BitVec 64)
     (enc enc' : PolyEncoder) (dec : PolyDecoder) (chunk : Chunk) (pa sa : Nat)
     (hUc : Relocatable 0x50 UcOwn)
     (hwf : ∃ len, len ≤ 1152 ∧ EncWF len enc) (hnc : PolyEncoder.nextChunk enc = .ok (enc', chunk)) :
-    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
-    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
     AbiCallOk onExit (pl.symAddr spqrHeaderSentSendEkChunkSym) ctx
       (sendChunkBraidSpec m.Block 0x50 64 UcOwn selfPtr sretPtr enc enc' dec chunk
         (NextChunkExtraPre pl m.Heap cliSpqrSendBudgets pa sa)
@@ -409,9 +407,11 @@ theorem cli_spqr_header_sent_send_ek_chunk_reloc_ok
       dsimp only [LibsignalBinary.Proofs.Spqr.ChunkedSend.sendChunkBraidSpec, sendChunkBraidSpec]
       rw [polyEncoderOwn_eq, polyDecoderOwn_eq]; exact Entails.rfl)
     ((spqr_full_satisfies hfull.spqrFull).header_sent_send_ek_chunk_ok _ UcOwn selfPtr sretPtr enc enc' dec chunk _ _ 13472
-      (libsignalCliStaticLoaded_to_spqrFull hstat) (relocatable_spqr_eq_send 0x50 UcOwn ▸ hUc)
-      (cli_memcpy_uninit_ok hfull hstat .full)
-      (fun eP cP _ _ _ _ _ => cli_spqr_poly_next_chunk_tight_ok hfull hrt i Q sp0 γ lseFlag hstat hlse hm eP cP enc enc' chunk pa sa hwf hnc))
+      (noMlKem_to_spqrFull hstat) (relocatable_spqr_eq_send 0x50 UcOwn ▸ hUc)
+      (cli_memcpy_uninit_of_nonProtocolNoMlKem hfull hstat .full)
+      (fun eP cP _ _ _ _ _ =>
+        cli_spqr_poly_next_chunk_tight_of_nonProtocolNoMlKem hfull hrt i sp0 γ lseFlag hstat hlse hm
+          eP cP enc enc' chunk pa sa hwf hnc))
 
 include hrt hstat hlse hm in
 private theorem lift_single_chunk {sym : String} {tSz fSz : Nat}
@@ -421,8 +421,7 @@ private theorem lift_single_chunk {sym : String} {tSz fSz : Nat}
     (enc enc' : PolyEncoder) (chunk : Chunk) (pa sa : Nat)
     (hTail : Relocatable tSz TailOwn)
     (hwf : ∃ len, len ≤ 1152 ∧ EncWF len enc) (hnc : PolyEncoder.nextChunk enc = .ok (enc', chunk)) :
-    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
-    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
     AbiCallOk onExit (pl.symAddr sym) ctx
       (sendChunkSingleSpec m.Block tSz 64 TailOwn selfPtr sretPtr enc enc' chunk
         (NextChunkExtraPre pl m.Heap cliSpqrSendBudgets pa sa)
@@ -438,9 +437,157 @@ private theorem lift_single_chunk {sym : String} {tSz fSz : Nat}
       dsimp only [LibsignalBinary.Proofs.Spqr.ChunkedSend.sendChunkSingleSpec, sendChunkSingleSpec]
       rw [polyEncoderOwn_eq]; exact Entails.rfl)
     (hbase _ TailOwn selfPtr sretPtr enc enc' chunk _ _ 13472
-      (libsignalCliStaticLoaded_to_spqrFull hstat) (relocatable_spqr_eq_send tSz TailOwn ▸ hTail)
-      (cli_memcpy_uninit_ok hfull hstat .full)
-      (fun eP cP _ _ _ _ _ => cli_spqr_poly_next_chunk_tight_ok hfull hrt i Q sp0 γ lseFlag hstat hlse hm eP cP enc enc' chunk pa sa hwf hnc))
+      (noMlKem_to_spqrFull hstat) (relocatable_spqr_eq_send tSz TailOwn ▸ hTail)
+      (cli_memcpy_uninit_of_nonProtocolNoMlKem hfull hstat .full)
+      (fun eP cP _ _ _ _ _ =>
+        cli_spqr_poly_next_chunk_tight_of_nonProtocolNoMlKem hfull hrt i sp0 γ lseFlag hstat hlse hm
+          eP cP enc enc' chunk pa sa hwf hnc))
+
+include hrt hstat hlse hm in
+/-- `onExit`-polymorphic `Ct1Received::send_ek_chunk` (`0x68` B `TailOwn`). -/
+theorem cli_spqr_ct1_recv_send_ek_chunk_reloc_of_nonProtocolNoMlKem
+    (TailOwn : BitVec 64 → SepProp) (selfPtr sretPtr : BitVec 64)
+    (enc enc' : PolyEncoder) (chunk : Chunk) (pa sa : Nat) (hTail : Relocatable 0x68 TailOwn)
+    (hwf : ∃ len, len ≤ 1152 ∧ EncWF len enc) (hnc : PolyEncoder.nextChunk enc = .ok (enc', chunk)) :
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
+    AbiCallOk onExit (pl.symAddr spqrCt1RecvSendEkChunkSym) ctx
+      (sendChunkSingleSpec m.Block 0x68 64 TailOwn selfPtr sretPtr enc enc' chunk
+        (NextChunkExtraPre pl m.Heap cliSpqrSendBudgets pa sa)
+        (NextChunkExtraPost pl m.Heap cliSpqrSendBudgets pa sa) cliSpqrSendBudgets.nextChunkStack) :=
+  lift_single_chunk hfull hrt i sp0 γ lseFlag hstat hlse hm
+    (spqr_full_satisfies hfull.spqrFull).ct1_recv_send_ek_chunk_ok
+    (by dsimp [cliSpqrSendBudgets]; decide) TailOwn selfPtr sretPtr enc enc' chunk pa sa hTail hwf hnc
+
+include hrt hstat hlse hm in
+/-- `onExit`-polymorphic `EkReceivedCt1Sampled::send_ct1_chunk` (`0x80` B `TailOwn`). -/
+theorem cli_spqr_ek_recv_ct1_sampled_send_ct1_chunk_reloc_of_nonProtocolNoMlKem
+    (TailOwn : BitVec 64 → SepProp) (selfPtr sretPtr : BitVec 64)
+    (enc enc' : PolyEncoder) (chunk : Chunk) (pa sa : Nat) (hTail : Relocatable 0x80 TailOwn)
+    (hwf : ∃ len, len ≤ 1152 ∧ EncWF len enc) (hnc : PolyEncoder.nextChunk enc = .ok (enc', chunk)) :
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
+    AbiCallOk onExit (pl.symAddr spqrEkRecvCt1SampledSendCt1ChunkSym) ctx
+      (sendChunkSingleSpec m.Block 0x80 64 TailOwn selfPtr sretPtr enc enc' chunk
+        (NextChunkExtraPre pl m.Heap cliSpqrSendBudgets pa sa)
+        (NextChunkExtraPost pl m.Heap cliSpqrSendBudgets pa sa) cliSpqrSendBudgets.nextChunkStack) :=
+  lift_single_chunk hfull hrt i sp0 γ lseFlag hstat hlse hm
+    (spqr_full_satisfies hfull.spqrFull).ek_recv_ct1_sampled_send_ct1_chunk_ok
+    (by dsimp [cliSpqrSendBudgets]; decide) TailOwn selfPtr sretPtr enc enc' chunk pa sa hTail hwf hnc
+
+include hrt hstat hlse hm in
+/-- `onExit`-polymorphic `Ct2Sampled::send_ct2_chunk` (`0x38` B `TailOwn`). -/
+theorem cli_spqr_ct2_sampled_send_ct2_chunk_reloc_of_nonProtocolNoMlKem
+    (TailOwn : BitVec 64 → SepProp) (selfPtr sretPtr : BitVec 64)
+    (enc enc' : PolyEncoder) (chunk : Chunk) (pa sa : Nat) (hTail : Relocatable 0x38 TailOwn)
+    (hwf : ∃ len, len ≤ 1152 ∧ EncWF len enc) (hnc : PolyEncoder.nextChunk enc = .ok (enc', chunk)) :
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
+    AbiCallOk onExit (pl.symAddr spqrCt2SampledSendCt2ChunkSym) ctx
+      (sendChunkSingleSpec m.Block 0x38 64 TailOwn selfPtr sretPtr enc enc' chunk
+        (NextChunkExtraPre pl m.Heap cliSpqrSendBudgets pa sa)
+        (NextChunkExtraPost pl m.Heap cliSpqrSendBudgets pa sa) cliSpqrSendBudgets.nextChunkStack) :=
+  lift_single_chunk hfull hrt i sp0 γ lseFlag hstat hlse hm
+    (spqr_full_satisfies hfull.spqrFull).ct2_sampled_send_ct2_chunk_ok
+    (by dsimp [cliSpqrSendBudgets]; decide) TailOwn selfPtr sretPtr enc enc' chunk pa sa hTail hwf hnc
+
+include hrt hstat hlse hm in
+/-- `onExit`-polymorphic `KeysSampled::send_hdr_chunk` (`0x68` B `TailOwn`). -/
+theorem cli_spqr_keys_sampled_send_hdr_chunk_68_of_nonProtocolNoMlKem
+    (TailOwn : BitVec 64 → SepProp) (selfPtr sretPtr : BitVec 64)
+    (enc enc' : PolyEncoder) (chunk : Chunk) (pa sa : Nat) (hTail : Relocatable 0x68 TailOwn)
+    (hwf : ∃ len, len ≤ 1152 ∧ EncWF len enc) (hnc : PolyEncoder.nextChunk enc = .ok (enc', chunk)) :
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
+    AbiCallOk onExit (pl.symAddr spqrKeysSampledSendHdrChunkSym) ctx
+      (sendChunkSingleSpec m.Block 0x68 64 TailOwn selfPtr sretPtr enc enc' chunk
+        (NextChunkExtraPre pl m.Heap cliSpqrSendBudgets pa sa)
+        (NextChunkExtraPost pl m.Heap cliSpqrSendBudgets pa sa) cliSpqrSendBudgets.nextChunkStack) :=
+  lift_single_chunk hfull hrt i sp0 γ lseFlag hstat hlse hm
+    (spqr_full_satisfies hfull.spqrFull).keys_sampled_send_hdr_chunk_ok
+    (by dsimp [cliSpqrSendBudgets]; decide) TailOwn selfPtr sretPtr enc enc' chunk pa sa hTail hwf hnc
+
+end WithCliEnvNoMlKem
+
+section WithCliEnv
+variable {pl : LinkPlacement}
+  {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat} {phdrBytes tdataBytes : List (BitVec 8)}
+  (hfull : LibsignalCliFullPlacement pl entryAddr) (hrt : RuntimeSatisfiesModule pl)
+  (i : Inputs) (Q : Outcome → Prop) (sp0 : BitVec 64) (γ : GName) (lseFlag : BitVec 8)
+  {ctx : SepProp} [SepPersistent ctx]
+  (hstat : ctx ⊢ CliNonProtocolLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+  (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag)
+  (hm : ctx ⊢ (cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ).Ctx)
+
+include hrt hstat hlse hm in
+theorem cli_spqr_poly_next_chunk_tight_ok
+    (encPtr chunkPtr : BitVec 64) (enc enc' : PolyEncoder) (chunk : Chunk) (pa sa : Nat)
+    (hwf : ∃ len, len ≤ 1152 ∧ EncWF len enc) (hnc : PolyEncoder.nextChunk enc = .ok (enc', chunk)) :
+    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
+    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    AbiCallOk onExit (pl.symAddr spqrPolyEncoderNextChunkSym) ctx
+      (LibsignalBinary.Proofs.Spqr.ChunkedSend.polyEncoderNextChunkPtrSpec
+        m.Block encPtr chunkPtr enc enc' chunk
+        (NextChunkExtraPre pl m.Heap cliSpqrSendBudgets pa sa)
+        (NextChunkExtraPost pl m.Heap cliSpqrSendBudgets pa sa) 13472) :=
+  cli_spqr_poly_next_chunk_tight_of_nonProtocolNoMlKem hfull hrt i sp0 γ lseFlag
+    (nonProtocol_to_noMlKem hstat) hlse hm encPtr chunkPtr enc enc' chunk pa sa hwf hnc
+
+include hrt hstat hlse hm in
+/-- `.gib2` contract matching `CliSpqrSendExtDeps.poly_next_chunk_ok`. -/
+theorem cli_spqr_poly_next_chunk_ok
+    (encPtr chunkPtr : BitVec 64) (enc enc' : PolyEncoder) (chunk : Chunk) (pa sa : Nat)
+    (hwf : ∃ len, len ≤ 1152 ∧ EncWF len enc) (hnc : PolyEncoder.nextChunk enc = .ok (enc', chunk)) :
+    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
+    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    AbiCallOk onExit (pl.symAddr spqrPolyEncoderNextChunkSym) ctx
+      (polyEncoderNextChunkPtrSpec m.Block encPtr chunkPtr enc enc' chunk
+        (NextChunkExtraPre pl m.Heap cliSpqrSendBudgets pa sa)
+        (NextChunkExtraPost pl m.Heap cliSpqrSendBudgets pa sa)
+        cliSpqrSendBudgets.nextChunkStack) :=
+  cli_spqr_poly_next_chunk_of_nonProtocolNoMlKem hfull hrt i sp0 γ lseFlag
+    (nonProtocol_to_noMlKem hstat) hlse hm encPtr chunkPtr enc enc' chunk pa sa hwf hnc
+
+include hrt hstat hlse hm in
+theorem cli_spqr_poly_next_chunk_tag64_tight_ok
+    (encPtr chunkPtr : BitVec 64) (enc enc' : PolyEncoder) (chunk : Chunk) (pa sa : Nat)
+    (hwf : ∃ len, len ≤ 1152 ∧ EncWF len enc) (hnc : PolyEncoder.nextChunk enc = .ok (enc', chunk)) :
+    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
+    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    AbiCallOk onExit (pl.symAddr spqrPolyEncoderNextChunkSym) ctx
+      (polyEncoderNextChunkTag64PtrSpec m.Block encPtr chunkPtr enc enc' chunk
+        (NextChunkExtraPre pl m.Heap cliSpqrSendBudgets pa sa)
+        (NextChunkExtraPost pl m.Heap cliSpqrSendBudgets pa sa) 13472) :=
+  cli_spqr_poly_next_chunk_tag64_tight_of_nonProtocolNoMlKem hfull hrt i sp0 γ lseFlag
+    (nonProtocol_to_noMlKem hstat) hlse hm encPtr chunkPtr enc enc' chunk pa sa hwf hnc
+
+include hrt hstat hlse hm in
+/-- `.gib2` `Tag64` contract matching `CliSpqrSendArmsExtraDeps.poly_next_chunk_tag64_ok`. -/
+theorem cli_spqr_poly_next_chunk_tag64_ok
+    (encPtr chunkPtr : BitVec 64) (enc enc' : PolyEncoder) (chunk : Chunk) (pa sa : Nat)
+    (hwf : ∃ len, len ≤ 1152 ∧ EncWF len enc) (hnc : PolyEncoder.nextChunk enc = .ok (enc', chunk)) :
+    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
+    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    AbiCallOk onExit (pl.symAddr spqrPolyEncoderNextChunkSym) ctx
+      (polyEncoderNextChunkTag64PtrSpec m.Block encPtr chunkPtr enc enc' chunk
+        (NextChunkExtraPre pl m.Heap cliSpqrSendBudgets pa sa)
+        (NextChunkExtraPost pl m.Heap cliSpqrSendBudgets pa sa)
+        cliSpqrSendBudgets.nextChunkStack) :=
+  cli_spqr_poly_next_chunk_tag64_of_nonProtocolNoMlKem hfull hrt i sp0 γ lseFlag
+    (nonProtocol_to_noMlKem hstat) hlse hm encPtr chunkPtr enc enc' chunk pa sa hwf hnc
+
+include hrt hstat hlse hm in
+/-- `HeaderSent::send_ek_chunk` (`0x50` B `UcOwn`, Seam S1 `Relocatable 0x50`). -/
+theorem cli_spqr_header_sent_send_ek_chunk_reloc_ok
+    (UcOwn : BitVec 64 → SepProp) (selfPtr sretPtr : BitVec 64)
+    (enc enc' : PolyEncoder) (dec : PolyDecoder) (chunk : Chunk) (pa sa : Nat)
+    (hUc : Relocatable 0x50 UcOwn)
+    (hwf : ∃ len, len ≤ 1152 ∧ EncWF len enc) (hnc : PolyEncoder.nextChunk enc = .ok (enc', chunk)) :
+    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
+    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    AbiCallOk onExit (pl.symAddr spqrHeaderSentSendEkChunkSym) ctx
+      (sendChunkBraidSpec m.Block 0x50 64 UcOwn selfPtr sretPtr enc enc' dec chunk
+        (NextChunkExtraPre pl m.Heap cliSpqrSendBudgets pa sa)
+        (NextChunkExtraPost pl m.Heap cliSpqrSendBudgets pa sa)
+        cliSpqrSendBudgets.nextChunkStack) :=
+  cli_spqr_header_sent_send_ek_chunk_reloc_of_nonProtocolNoMlKem hfull hrt i sp0 γ lseFlag
+    (nonProtocol_to_noMlKem hstat) hlse hm UcOwn selfPtr sretPtr enc enc' dec chunk pa sa hUc hwf hnc
 
 include hrt hstat hlse hm in
 /-- `Ct1Received::send_ek_chunk` (`0x68` B `TailOwn`, Seam S1 `Relocatable 0x68`). -/
@@ -454,9 +601,8 @@ theorem cli_spqr_ct1_recv_send_ek_chunk_reloc_ok
       (sendChunkSingleSpec m.Block 0x68 64 TailOwn selfPtr sretPtr enc enc' chunk
         (NextChunkExtraPre pl m.Heap cliSpqrSendBudgets pa sa)
         (NextChunkExtraPost pl m.Heap cliSpqrSendBudgets pa sa) cliSpqrSendBudgets.nextChunkStack) :=
-  lift_single_chunk hfull hrt i Q sp0 γ lseFlag hstat hlse hm
-    (spqr_full_satisfies hfull.spqrFull).ct1_recv_send_ek_chunk_ok
-    (by dsimp [cliSpqrSendBudgets]; decide) TailOwn selfPtr sretPtr enc enc' chunk pa sa hTail hwf hnc
+  cli_spqr_ct1_recv_send_ek_chunk_reloc_of_nonProtocolNoMlKem hfull hrt i sp0 γ lseFlag
+    (nonProtocol_to_noMlKem hstat) hlse hm TailOwn selfPtr sretPtr enc enc' chunk pa sa hTail hwf hnc
 
 include hrt hstat hlse hm in
 /-- `EkReceivedCt1Sampled::send_ct1_chunk` (`0x80` B `TailOwn`, Seam S1 `Relocatable 0x80`). -/
@@ -470,9 +616,8 @@ theorem cli_spqr_ek_recv_ct1_sampled_send_ct1_chunk_reloc_ok
       (sendChunkSingleSpec m.Block 0x80 64 TailOwn selfPtr sretPtr enc enc' chunk
         (NextChunkExtraPre pl m.Heap cliSpqrSendBudgets pa sa)
         (NextChunkExtraPost pl m.Heap cliSpqrSendBudgets pa sa) cliSpqrSendBudgets.nextChunkStack) :=
-  lift_single_chunk hfull hrt i Q sp0 γ lseFlag hstat hlse hm
-    (spqr_full_satisfies hfull.spqrFull).ek_recv_ct1_sampled_send_ct1_chunk_ok
-    (by dsimp [cliSpqrSendBudgets]; decide) TailOwn selfPtr sretPtr enc enc' chunk pa sa hTail hwf hnc
+  cli_spqr_ek_recv_ct1_sampled_send_ct1_chunk_reloc_of_nonProtocolNoMlKem hfull hrt i sp0 γ lseFlag
+    (nonProtocol_to_noMlKem hstat) hlse hm TailOwn selfPtr sretPtr enc enc' chunk pa sa hTail hwf hnc
 
 include hrt hstat hlse hm in
 /-- `Ct2Sampled::send_ct2_chunk` (`0x38` B `TailOwn`, Seam S1 `Relocatable 0x38`). -/
@@ -486,9 +631,8 @@ theorem cli_spqr_ct2_sampled_send_ct2_chunk_reloc_ok
       (sendChunkSingleSpec m.Block 0x38 64 TailOwn selfPtr sretPtr enc enc' chunk
         (NextChunkExtraPre pl m.Heap cliSpqrSendBudgets pa sa)
         (NextChunkExtraPost pl m.Heap cliSpqrSendBudgets pa sa) cliSpqrSendBudgets.nextChunkStack) :=
-  lift_single_chunk hfull hrt i Q sp0 γ lseFlag hstat hlse hm
-    (spqr_full_satisfies hfull.spqrFull).ct2_sampled_send_ct2_chunk_ok
-    (by dsimp [cliSpqrSendBudgets]; decide) TailOwn selfPtr sretPtr enc enc' chunk pa sa hTail hwf hnc
+  cli_spqr_ct2_sampled_send_ct2_chunk_reloc_of_nonProtocolNoMlKem hfull hrt i sp0 γ lseFlag
+    (nonProtocol_to_noMlKem hstat) hlse hm TailOwn selfPtr sretPtr enc enc' chunk pa sa hTail hwf hnc
 
 include hrt hstat hlse hm in
 /-- `KeysSampled::send_hdr_chunk` (`0x68` B `TailOwn`) matching `CliSpqrSendArmsExtraDeps`. -/
@@ -502,9 +646,8 @@ theorem cli_spqr_keys_sampled_send_hdr_chunk_68_ok
       (sendChunkSingleSpec m.Block 0x68 64 TailOwn selfPtr sretPtr enc enc' chunk
         (NextChunkExtraPre pl m.Heap cliSpqrSendBudgets pa sa)
         (NextChunkExtraPost pl m.Heap cliSpqrSendBudgets pa sa) cliSpqrSendBudgets.nextChunkStack) :=
-  lift_single_chunk hfull hrt i Q sp0 γ lseFlag hstat hlse hm
-    (spqr_full_satisfies hfull.spqrFull).keys_sampled_send_hdr_chunk_ok
-    (by dsimp [cliSpqrSendBudgets]; decide) TailOwn selfPtr sretPtr enc enc' chunk pa sa hTail hwf hnc
+  cli_spqr_keys_sampled_send_hdr_chunk_68_of_nonProtocolNoMlKem hfull hrt i sp0 γ lseFlag
+    (nonProtocol_to_noMlKem hstat) hlse hm TailOwn selfPtr sretPtr enc enc' chunk pa sa hTail hwf hnc
 
 end WithCliEnv
 

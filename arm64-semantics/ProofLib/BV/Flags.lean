@@ -26,7 +26,7 @@ public import Arm64.Trusted.ISA.Eval
 
 @[expose] public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 
@@ -1283,4 +1283,4 @@ theorem sbc2_toNat_borrow {w : Nat} (x0 x1 y0 y1 : BitVec w) (c0 : Bool) :
   simp only [Nat.mul_add, ← Nat.mul_assoc] at h1'
   omega
 
-end Carbon
+end AtomSep

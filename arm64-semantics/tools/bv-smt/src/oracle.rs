@@ -600,7 +600,7 @@ pub fn render_standalone_obligation_with_vdec(
     out.push_str("set_option autoImplicit false\n");
     out.push_str("set_option maxHeartbeats 400000\n");
     if use_vdec {
-        out.push_str("\nopen Arm64 Carbon VDec.High VDec.Transfer\n");
+        out.push_str("\nopen Arm64 AtomSep VDec.High VDec.Transfer\n");
     }
     out.push('\n');
 
@@ -2200,7 +2200,7 @@ Proofs/Test.lean:4:2: info: [bv_oracle] VALIDATED (8ms) JSON:{\"id\":\"hard\",\"
             col: 3,
             ms: 4,
             abstracted: serde_json::json!(false),
-            stmt: "∀ a b : BitVec 64, Arm64.ConditionHolds .EQ (Carbon.subPState a b) = (a == b)"
+            stmt: "∀ a b : BitVec 64, Arm64.ConditionHolds .EQ (AtomSep.subPState a b) = (a == b)"
                 .into(),
             hyps: Vec::new(),
             decl: Some("flag_eq_1".into()),
@@ -2233,14 +2233,14 @@ Proofs/Test.lean:4:2: info: [bv_oracle] VALIDATED (8ms) JSON:{\"id\":\"hard\",\"
                 .count(),
             1
         );
-        assert!(with_vdec.contains("open Arm64 Carbon VDec.High VDec.Transfer\n"));
+        assert!(with_vdec.contains("open Arm64 AtomSep VDec.High VDec.Transfer\n"));
         assert!(with_vdec.contains("theorem bv_obl_flag_eq_1 :"));
 
         // Calling `render_standalone_obligation` with a `vdec_*` tactic also includes VDec imports/opens.
         let auto_vdec = render_standalone_obligation(&obl, "vdec_bv_solve_fast");
         assert!(auto_vdec.contains("import ProofLib.VDec.High.Fuse\n"));
         assert!(auto_vdec.contains("import ProofLib.VDec.Transfer.AutoEquiv\n"));
-        assert!(auto_vdec.contains("open Arm64 Carbon VDec.High VDec.Transfer\n"));
+        assert!(auto_vdec.contains("open Arm64 AtomSep VDec.High VDec.Transfer\n"));
         assert!(auto_vdec.contains(":= by vdec_bv_solve_fast\n"));
     }
 }

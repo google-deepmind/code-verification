@@ -11,6 +11,7 @@ module
 
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.ChainDefs
 public import LibsignalBinary.Specifications.CryptoGames.PRNG.Defs
+public import VCVio.CryptoFoundations.PRG
 
 /-!
 # libsignal's root KDF as a PRF-PRNG

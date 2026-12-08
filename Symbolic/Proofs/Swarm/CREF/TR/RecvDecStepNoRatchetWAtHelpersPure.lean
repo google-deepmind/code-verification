@@ -72,29 +72,23 @@ open DY.Libsignal.TripleRatchet (SessionInfo RecvChain findRecvChain setRecvChai
 theorem knows_setupPublic (r₀ : ProtocolSetup) (hNe : r₀.alice ≠ r₀.bob) (ms : List Move) (i : Nat) (hi : i = 0 ∨ i = 2) :
     (setupPublic r₀ i).AttackerKnows (runTraceMoves r₀ ms) := by
   apply setupSent_known
-  let f (T : ExecTrace) : List DY.Bytes :=
-    (newIndices Trace.nil T).filterMap fun k => T.getMessageSentAt k
+  let f (T : ExecTrace) : List DY.Bytes := (newIndices Trace.nil T).filterMap fun k => T.getMessageSentAt k
   have hnil : f Trace.nil = [] := by
     simp [f, newIndices, DY.Trace.length_eq_1]
-  have happ : ∀ {E : Type} [ExecTraceTypes.Has E] (T : ExecTrace) (e : E),
-      f (T.append e) = f T ++
+  have happ : ∀ {E : Type} [ExecTraceTypes.Has E] (T : ExecTrace) (e : E), f (T.append e) = f T ++
         (match ((T.append e).at? T.length : Option Network.ExecEntryT) with
          | none => []
          | some entry => [entry.msg]) := by
     intro E _ T e
     have hidx : newIndices Trace.nil (T.append e) = newIndices Trace.nil T ++ [T.length] := by
-      simp [newIndices, DY.Trace.length_eq_1,
-        DY.Trace.append_eq_1, DY.Trace.length_eq_2,
-        List.range'_concat]
-    have hpre : List.filterMap (fun k => (T.append e).getMessageSentAt k) (newIndices Trace.nil T) =
-        f T := by
+      simp [newIndices, DY.Trace.length_eq_1, DY.Trace.append_eq_1, DY.Trace.length_eq_2, List.range'_concat]
+    have hpre : List.filterMap (fun k => (T.append e).getMessageSentAt k) (newIndices Trace.nil T) = f T := by
       apply List.filterMap_congr
       intro k hk
       have hlt : k < T.length := by
         simp [newIndices, DY.Trace.length_eq_1, List.mem_range'] at hk
         omega
-      simp only [DY.Trace.getMessageSentAt_eq_1,
-        Symbolic.Swarm.CREF.TR.at?_append_of_lt T e hlt]
+      simp only [DY.Trace.getMessageSentAt_eq_1, Symbolic.Swarm.CREF.TR.at?_append_of_lt T e hlt]
     have hlast := DY.Trace.getMessageSentAt_eq_1 T.length (T.append e)
     dsimp only [f]
     rw [hidx, List.filterMap_append, hpre]
@@ -304,12 +298,10 @@ open Symbolic.Swarm.CREF.TR.RecvRep (decrypt_recvRepresentations_nonempty_of_try
 @[expose] def AuthenticDecryptRepB3St (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : SpqrSem)
     (g : Ghost) (ms₁ : List Move) (_body pt : HwBytes) (_t₀ : DY.Bytes) (msg₀ : TRSignalMsg)
     (st_prov : TRState) (_salt seed : DY.Bytes) : Prop :=
-  ∃ (st_s : TRState) (t_c coinsLen : Nat),
-    st_s ∈ availableStates r₀ (runTraceMoves r₀ ms₁) ∧
+  ∃ (st_s : TRState) (t_c coinsLen : Nat), st_s ∈ availableStates r₀ (runTraceMoves r₀ ms₁) ∧
     msg₀.pqRatchet = (DY.Spqr.spqrSend st_s.spqr (randTerm t_c coinsLen)).2.2 ∧
     DY.Spqr.spqrEmptyMsg msg₀.pqRatchet = false ∧
-    ∃ (pqSalt ptTerm : DY.Bytes),
-      pqSalt.AttackerKnows (runTraceMoves r₀ ms₁) ∧
+    ∃ (pqSalt ptTerm : DY.Bytes), pqSalt.AttackerKnows (runTraceMoves r₀ ms₁) ∧
       msg₀.mac = computeMac (trMsgKeys pqSalt seed).macKey st_prov.peerIk st_prov.myIk msg₀.wire ∧
       DY.SymEnc.symDec (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv msg₀.ciphertext = some ptTerm ∧
       gamma interpretation S g ptTerm = pt

@@ -38,7 +38,7 @@ public section
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon VerifiedLibraries.RustStd.Pure
+open Arm64 Arm64.Process AtomSep VerifiedLibraries.RustStd.Pure
 
 /-! ## 1. Standard AAPCS64 `Option` / `Result` Return Encodings -/
 
@@ -131,7 +131,6 @@ open Arm64 Arm64.Process Carbon VerifiedLibraries.RustStd.Pure
 @[simp] theorem iterRetResultU8_error (rb' : MachineRegs) (e : BitVec 8) :
     iterRetResultU8 rb' (.error e) = ⌜rb'.x0 = 1#64 ∧ rb'.x1.truncate 8 = e⌝ := rfl
 
-
 /-! ## 2. Outlined `Iterator::next`, `next_back`, & `sret` `AbiSpec` Combinators -/
 
 /-- Postcondition helper for `Iterator::next`: leaves `iterRep selfPtr []` with `retItem rb' none`
@@ -161,15 +160,7 @@ open Arm64 Arm64.Process Carbon VerifiedLibraries.RustStd.Pure
   pre := fun rb => ⌜rb.x0 = selfPtr⌝ ∗ iterRep selfPtr rem
   post := fun _ rb' => iterNextPost iterRep retItem selfPtr rb' rem
 
-theorem iterNextAbiSpec_frameX16 {T : Type} (iterRep : BitVec 64 → List T → SepProp)
-    (retItem : MachineRegs → Option T → SepProp) (stackNeed : Nat) (selfPtr : BitVec 64)
-    (rem : List T) : (iterNextAbiSpec iterRep retItem stackNeed selfPtr rem).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem iterNextAbiSpec_frameX30 {T : Type} (iterRep : BitVec 64 → List T → SepProp)
-    (retItem : MachineRegs → Option T → SepProp) (stackNeed : Nat) (selfPtr : BitVec 64)
-    (rem : List T) : (iterNextAbiSpec iterRep retItem stackNeed selfPtr rem).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames iterNextAbiSpec
 
 /-- Postcondition helper for `DoubleEndedIterator::next_back`: consumes the last element of `rem`
     (`rem.dropLast` and `rem.getLast?`). -/
@@ -205,15 +196,7 @@ theorem iterNextAbiSpec_frameX30 {T : Type} (iterRep : BitVec 64 → List T → 
   pre := fun rb => ⌜rb.x0 = selfPtr⌝ ∗ iterRep selfPtr rem
   post := fun _ rb' => iterNextBackPost iterRep retItem selfPtr rb' rem
 
-theorem iterNextBackAbiSpec_frameX16 {T : Type} (iterRep : BitVec 64 → List T → SepProp)
-    (retItem : MachineRegs → Option T → SepProp) (stackNeed : Nat) (selfPtr : BitVec 64)
-    (rem : List T) : (iterNextBackAbiSpec iterRep retItem stackNeed selfPtr rem).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem iterNextBackAbiSpec_frameX30 {T : Type} (iterRep : BitVec 64 → List T → SepProp)
-    (retItem : MachineRegs → Option T → SepProp) (stackNeed : Nat) (selfPtr : BitVec 64)
-    (rem : List T) : (iterNextBackAbiSpec iterRep retItem stackNeed selfPtr rem).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames iterNextBackAbiSpec
 
 /-- Postcondition helper for an `x8` `sret`-returning `Iterator::next` writing `Option<T>` into
     caller-allocated buffer `sretPtr`. -/
@@ -245,17 +228,7 @@ theorem iterNextBackAbiSpec_frameX30 {T : Type} (iterRep : BitVec 64 → List T 
     (fun rb => ⌜rb.x0 = selfPtr ∧ rb.x8 = sretPtr⌝ ∗ iterRep selfPtr rem)
     (fun _ _ _ => iterNextSretPost iterRep sretItem selfPtr sretPtr rem)
 
-theorem iterNextSretAbiSpec_frameX16 {T : Type} (iterRep : BitVec 64 → List T → SepProp)
-    (sretSize : Nat) (sretItem : BitVec 64 → Option T → SepProp) (stackNeed : Nat)
-    (selfPtr sretPtr : BitVec 64) (rem : List T) :
-    (iterNextSretAbiSpec iterRep sretSize sretItem stackNeed selfPtr sretPtr rem).FrameX16 :=
-  AbiSpec.sretUninit_frameX16
-
-theorem iterNextSretAbiSpec_frameX30 {T : Type} (iterRep : BitVec 64 → List T → SepProp)
-    (sretSize : Nat) (sretItem : BitVec 64 → Option T → SepProp) (stackNeed : Nat)
-    (selfPtr sretPtr : BitVec 64) (rem : List T) :
-    (iterNextSretAbiSpec iterRep sretSize sretItem stackNeed selfPtr sretPtr rem).FrameX30 :=
-  AbiSpec.sretUninit_frameX30
+#derive_abi_frames iterNextSretAbiSpec
 
 /-- Higher-order AAPCS64 contract bundle for an outlined `Iterator::next` subroutine at `nextPc`. -/
 structure OutlinedIterContract {T : Type}
@@ -324,7 +297,6 @@ theorem OutlinedIterSretContract.mono_ctx {T : Type}
     (h : OutlinedIterSretContract iterRep sretSize sretItem onExit ctx nextPc stackNeed) :
     OutlinedIterSretContract iterRep sretSize sretItem onExit ctx' nextPc stackNeed :=
   ⟨fun selfPtr sretPtr rem => (h.call_ok selfPtr sretPtr rem).mono_ctx hctx⟩
-
 
 /-! ## 3. Bridges from Outlined `Iterator::next` / `next_back` to `reaches_iter_try_fold` -/
 

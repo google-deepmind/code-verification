@@ -37,14 +37,14 @@ namespace LibsignalBinary.Proofs.Spqr.PolyDrop
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches
   sepConj_assoc emp_sepConj sepConj_mono_right
   sepExists_sepConj_left
   ptsTo_append ptsToUninit_add ptsToUninit_zero
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (rustDeallocSym)
 open CryptoVerification.LibsignalSpqrV1 (ProtoPolynomialEncoder)
@@ -360,20 +360,6 @@ private theorem proto_enc_polys_inner_loop {onExit : ProcessOutcome → Prop} {p
     ptsToUninit pbPtr 0x38 ∗
     Heap physAvail slotsAvail
 
-theorem dropGlueProtoPolyEncoderUnifiedSpec_frameX16
-    (Heap : Nat → Nat → SepProp) (Block : BitVec 64 → Nat → SepProp)
-    (pbPtr : BitVec 64)
-    (pb : ProtoPolynomialEncoder) (physAvail slotsAvail deallocSN : Nat) :
-    (dropGlueProtoPolyEncoderUnifiedSpec Heap Block pbPtr pb physAvail slotsAvail deallocSN).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dropGlueProtoPolyEncoderUnifiedSpec_frameX30
-    (Heap : Nat → Nat → SepProp) (Block : BitVec 64 → Nat → SepProp)
-    (pbPtr : BitVec 64)
-    (pb : ProtoPolynomialEncoder) (physAvail slotsAvail deallocSN : Nat) :
-    (dropGlueProtoPolyEncoderUnifiedSpec Heap Block pbPtr pb physAvail slotsAvail deallocSN).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- AAPCS64 contract for `core::ptr::drop_in_place::<pqrpb::PolynomialEncoder>`
 (`dropGlueProtoPolyEncoderAtom`). -/
 @[expose] def dropGlueProtoPolyEncoderSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -387,18 +373,6 @@ theorem dropGlueProtoPolyEncoderUnifiedSpec_frameX30
   post := fun _ _ =>
     ptsToUninit pbPtr 0x38 ∗
     m.Heap physAvail slotsAvail
-
-theorem dropGlueProtoPolyEncoderSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (pbPtr : BitVec 64)
-    (pb : ProtoPolynomialEncoder) (physAvail slotsAvail deallocSN : Nat) :
-    (dropGlueProtoPolyEncoderSpec m pbPtr pb physAvail slotsAvail deallocSN).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dropGlueProtoPolyEncoderSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (pbPtr : BitVec 64)
-    (pb : ProtoPolynomialEncoder) (physAvail slotsAvail deallocSN : Nat) :
-    (dropGlueProtoPolyEncoderSpec m pbPtr pb physAvail slotsAvail deallocSN).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 set_option maxHeartbeats 400000 in
 /-- Parametric atom-level `AbiCallOk` for `core::ptr::drop_in_place::<pqrpb::PolynomialEncoder>`

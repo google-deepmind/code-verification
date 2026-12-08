@@ -39,7 +39,7 @@ namespace LibsignalBinary.Proofs.Spqr.PolyBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToUninit
   sepConj_assoc sepConj_comm sepConj_emp emp_sepConj
@@ -49,7 +49,7 @@ open Carbon (
   bupd_mono bupd_frame_r bupd_frame_l ptsTo_uninit_of_full ptsToUninit_add ptsToUninit_zero
   ptsTo_append ptsTo_nil
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.MuslRust (memsetUninitSpec memcpyUninitSpec memmoveInBufSpec)
 open VerifiedLibraries.RustStd (

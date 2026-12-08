@@ -42,13 +42,11 @@ open Symbolic.Swarm.CREF.CliPure (e5_senderClamp_of_decrypt e5l_clamp_fix recvPr
 
 /-- Bob's returned session record `sm.state` satisfies `PureTRRecordCanon` under `AcceptTieD` and
 the length bound `sm.state.length < 2 ^ 32 - 2 ^ 20`. -/
-theorem recCanon_of_acceptTieD {interpretation : ExternInterpretation}
-    (hCrypto : ExternCryptoLawsHold interpretation)
+theorem recCanon_of_acceptTieD {interpretation : ExternInterpretation} (hCrypto : ExternCryptoLawsHold interpretation)
     {r : ProtocolSetup} (hwf : ProtocolSetupWF r)
     {r₀ : DY.Libsignal.Composed.Refinement.ProtocolSetup}
     (p₀ : DY.Participant) {p : PreKeyFields} {d pt : HwBytes} {sm : StateAndMessage}
-    (hbase : ((p.baseKey.take 33).drop 1).length = 32)
-    (htie : AcceptTieD interpretation r p d pt sm)
+    (hbase : ((p.baseKey.take 33).drop 1).length = 32) (htie : AcceptTieD interpretation r p d pt sm)
     (hlen : sm.state.length < 2 ^ 32 - 2 ^ 20) :
     Symbolic.Swarm.CREF.TR.PureTRRecordCanon r₀ p₀ sm.state := by
   obtain ⟨st0, st', _expected, hrt, hinv, hsk, hdec⟩ := htie
@@ -56,8 +54,7 @@ theorem recCanon_of_acceptTieD {interpretation : ExternInterpretation}
   have hk2 : (secretBytes r 2).length = 32 := by
     rw [(TR.secretBytes_eq r hwf.1).2.2.1]
     exact hwf.2.1 (10, 32) (by rw [TR.setupRandomsAt_eq r hwf.1]; cases r.withOpk <;> simp)
-  have hcl0 : ∀ sc, st0.senderChain = some sc →
-      CryptoGames.Ratchet.clampScalar sc.ratchetKey.privateKey.bytes =
+  have hcl0 : ∀ sc, st0.senderChain = some sc → CryptoGames.Ratchet.clampScalar sc.ratchetKey.privateKey.bytes =
         sc.ratchetKey.privateKey.bytes := by
     intro sc hsc
     rw [hsk sc hsc]
@@ -70,7 +67,6 @@ theorem recCanon_of_acceptTieD {interpretation : ExternInterpretation}
     simp only [List.length_drop] at h
     omega
   rw [hstate] at hlen ⊢
-  exact recvPrekey_accept_canon r₀ p₀ hscope hbin (hrem_eq.trans hrem0)
-    halice hcl' hooo hlen
+  exact recvPrekey_accept_canon r₀ p₀ hscope hbin (hrem_eq.trans hrem0) halice hcl' hooo hlen
 
 end Symbolic.Swarm.CREF.CliPure.AcceptD

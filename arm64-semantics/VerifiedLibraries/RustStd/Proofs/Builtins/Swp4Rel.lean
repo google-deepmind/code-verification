@@ -30,8 +30,8 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-- Contract for `__aarch64_swp4_rel(desired : w0, ptr : x1)`:
     atomically swaps 32-bit `[x1]` with `w0`, returning the zero-extended previous 32-bit value
@@ -48,15 +48,7 @@ def aarch64Swp4RelSpec (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8
     ptsToU8 lseAddr dqLse lseFlag ∗
     ptsToU32 rb.x1 .full (rb.x0.truncate 32)
 
-theorem aarch64Swp4RelSpec_frameX16 (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (old0 : BitVec 32) :
-    (aarch64Swp4RelSpec lseAddr dqLse lseFlag old0).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem aarch64Swp4RelSpec_frameX30 (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (old0 : BitVec 32) :
-    (aarch64Swp4RelSpec lseAddr dqLse lseFlag old0).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames aarch64Swp4RelSpec
 
 private theorem swp4_rel_llsc_loop (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (dqLse : Dfrac) (lseFlag : BitVec 8) (old0 desired : BitVec 32) :

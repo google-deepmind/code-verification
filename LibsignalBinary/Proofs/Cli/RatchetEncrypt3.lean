@@ -37,13 +37,13 @@ set_option autoImplicit false
 
 public section
 
-open Carbon (CalleeSavedPreserved Entails MachineRegs Reaches ReachesAt SepPersistent SepProp StackBelow bupd_intro emp emp_sepConj ptsTo ptsToU128 ptsToU32 ptsToU64 ptsToU8 ptsToUninit ptsTo_append pure_sepConj_elim_left regsOwn sepConj sepConj_assoc sepConj_emp sepConj_mono sepConj_mono_left sepConj_mono_right sepExists_elim sepExists_intro sepExists_sepConj_left sepImp sepImp_intro sepImp_mp)
+open AtomSep (CalleeSavedPreserved Entails MachineRegs Reaches ReachesAt SepPersistent SepProp StackBelow bupd_intro emp emp_sepConj ptsTo ptsToU128 ptsToU32 ptsToU64 ptsToU8 ptsToUninit ptsTo_append pure_sepConj_elim_left regsOwn sepConj sepConj_assoc sepConj_emp sepConj_mono sepConj_mono_left sepConj_mono_right sepExists_elim sepExists_intro sepExists_sepConj_left sepImp sepImp_intro sepImp_mp)
 
 namespace LibsignalBinary.Proofs.Cli.RatchetEncrypt3
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.LibsignalSession (IdentityKey OutgoingTripleRatchet)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
@@ -82,26 +82,26 @@ open LibsignalBinary.Proofs.Cli.RatchetEncrypt2 (
 
 @[local simp]
 theorem readSlice_zero_leBytes128_pair (a b : BitVec 128) :
-    Carbon.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 32 = leBytes128 a ++ leBytes128 b := by
-  unfold Carbon.Pure.readSlice leBytes128; rfl
+    AtomSep.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 32 = leBytes128 a ++ leBytes128 b := by
+  unfold AtomSep.Pure.readSlice leBytes128; rfl
 
 @[local simp]
 theorem word128OfBytesLE_leBytes128_pair_0 (a b : BitVec 128) :
     word128OfBytesLE (leBytes128 a ++ leBytes128 b) 0 = a := by
   have h : leBytes128 (word128OfBytesLE (leBytes128 a ++ leBytes128 b) 0) = leBytes128 a := by
-    rw [Carbon.Pure.leBytes128_word128OfBytesLE (by simp), List.drop_zero,
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by simp), List.drop_zero,
       List.take_append_of_le_length (by simp), List.take_of_length_le (by simp)]
-  simpa only [Carbon.Pure.word128OfBytesLE_leBytes128] using congrArg (fun bs => word128OfBytesLE bs 0) h
+  simpa only [AtomSep.Pure.word128OfBytesLE_leBytes128] using congrArg (fun bs => word128OfBytesLE bs 0) h
 
 @[local simp]
 theorem word128OfBytesLE_leBytes128_pair_16 (a b : BitVec 128) :
     word128OfBytesLE (leBytes128 a ++ leBytes128 b) 16 = b := by
   have h : leBytes128 (word128OfBytesLE (leBytes128 a ++ leBytes128 b) 16) = leBytes128 b := by
-    rw [Carbon.Pure.leBytes128_word128OfBytesLE (by simp),
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by simp),
       List.drop_append_of_le_length (by simp)]
     change (List.drop 0 (leBytes128 b)).take 16 = leBytes128 b
     rw [List.drop_zero, List.take_of_length_le (by simp)]
-  simpa only [Carbon.Pure.word128OfBytesLE_leBytes128] using congrArg (fun bs => word128OfBytesLE bs 0) h
+  simpa only [AtomSep.Pure.word128OfBytesLE_leBytes128] using congrArg (fun bs => word128OfBytesLE bs 0) h
 
 theorem ptsToU128_pair_eq (addr : BitVec 64) (a b : BitVec 128) :
     (ptsToU128 addr .full a ∗ ptsToU128 (addr + 16#64) .full b) =
@@ -112,7 +112,7 @@ theorem reaches_apply_sub {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P A B R : SepProp} {post : BitVec 64 → SepProp}
     (hab : A ⊢ B) (hframe : P ⊢ A ∗ R) (hk : Reaches onExit pc (B ∗ R) post) :
     Reaches onExit pc P post :=
-  Carbon.Reaches.mono_pre (Carbon.Entails.trans hframe (sepConj_mono_left R hab)) hk
+  AtomSep.Reaches.mono_pre (AtomSep.Entails.trans hframe (sepConj_mono_left R hab)) hk
 
 @[expose] def OptOtrSlotOwn (block : BitVec 64 → Nat → SepProp) (p : BitVec 64) :
     Option (OutgoingTripleRatchet (List (BitVec 8))) → SepProp
@@ -158,13 +158,13 @@ theorem ss_cap_ne_neg1 {cap : Nat} (h63 : cap < 2 ^ 63) :
 theorem word64OfBytesLE_append_prefix {xs ys : List (BitVec 8)} (h : 8 ≤ xs.length) :
     word64OfBytesLE (xs ++ ys) 0 = word64OfBytesLE xs 0 := by
   have h1 : leBytes64 (word64OfBytesLE (xs ++ ys) 0) = (xs ++ ys).take 8 := by
-    rw [Carbon.Pure.leBytes64_word64OfBytesLE (by simp; omega), List.drop_zero]
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by simp; omega), List.drop_zero]
   have h2 : leBytes64 (word64OfBytesLE xs 0) = xs.take 8 := by
-    rw [Carbon.Pure.leBytes64_word64OfBytesLE h, List.drop_zero]
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE h, List.drop_zero]
   have h3 : (xs ++ ys).take 8 = xs.take 8 := List.take_append_of_le_length h
   have heq : leBytes64 (word64OfBytesLE (xs ++ ys) 0) = leBytes64 (word64OfBytesLE xs 0) := by
     rw [h1, h3, ← h2]
-  simpa only [Carbon.Pure.word64OfBytesLE_leBytes64] using congrArg (fun b => word64OfBytesLE b 0) heq
+  simpa only [AtomSep.Pure.word64OfBytesLE_leBytes64] using congrArg (fun b => word64OfBytesLE b 0) heq
 
 theorem reaches_forget_encryptPollSlots {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P R : SepProp} (spF : BitVec 64) (otrFlag : BitVec 8) (futPtr futVt wakerVt : BitVec 64)
@@ -172,15 +172,15 @@ theorem reaches_forget_encryptPollSlots {onExit : ProcessOutcome → Prop} {pc :
     (hperm : P ⊢ EncryptPollSlots spF otrFlag futPtr futVt wakerVt ∗ R)
     (hk : Reaches onExit pc (ptsToUninit (spF + 0x468#64) 0x38 ∗ R) post) :
     Reaches onExit pc P post := by
-  refine Carbon.Reaches.mono_pre hperm ?_; dsimp only [EncryptPollSlots]
-  refine reaches_forget_u8 (spF + 0x468#64) 0#8 (by sep_frame; exact Carbon.Entails.rfl) (reaches_forget_u8 (spF + 0x469#64) otrFlag (by sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_forget_u64 (spF + 0x470#64) futPtr (by sep_frame; exact Carbon.Entails.rfl) (reaches_forget_u64 (spF + 0x478#64) futVt (by sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_forget_u64 (spF + 0x480#64) wakerVt (by sep_frame; exact Carbon.Entails.rfl) (reaches_forget_u64 (spF + 0x488#64) wakerVt (by sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_forget_u64 (spF + 0x490#64) 0#64 (by sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_merge_uninit (spF + 0x468#64) 1 1 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) (reaches_merge_uninit (spF + 0x468#64) 2 6 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_merge_uninit (spF + 0x468#64) 8 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) (reaches_merge_uninit (spF + 0x468#64) 16 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_merge_uninit (spF + 0x468#64) 24 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) (reaches_merge_uninit (spF + 0x468#64) 32 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_merge_uninit (spF + 0x468#64) 40 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) (reaches_merge_uninit (spF + 0x468#64) 48 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) ?_)
+  refine AtomSep.Reaches.mono_pre hperm ?_; dsimp only [EncryptPollSlots]
+  refine reaches_forget_u8 (spF + 0x468#64) 0#8 (by sep_frame; exact AtomSep.Entails.rfl) (reaches_forget_u8 (spF + 0x469#64) otrFlag (by sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_forget_u64 (spF + 0x470#64) futPtr (by sep_frame; exact AtomSep.Entails.rfl) (reaches_forget_u64 (spF + 0x478#64) futVt (by sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_forget_u64 (spF + 0x480#64) wakerVt (by sep_frame; exact AtomSep.Entails.rfl) (reaches_forget_u64 (spF + 0x488#64) wakerVt (by sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_forget_u64 (spF + 0x490#64) 0#64 (by sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_merge_uninit (spF + 0x468#64) 1 1 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) (reaches_merge_uninit (spF + 0x468#64) 2 6 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_merge_uninit (spF + 0x468#64) 8 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) (reaches_merge_uninit (spF + 0x468#64) 16 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_merge_uninit (spF + 0x468#64) 24 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) (reaches_merge_uninit (spF + 0x468#64) 32 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_merge_uninit (spF + 0x468#64) 40 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) (reaches_merge_uninit (spF + 0x468#64) 48 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) ?_)
   exact hk
 
 set_option maxHeartbeats 400000 in
@@ -191,31 +191,31 @@ theorem reaches_forget_encryptLocals {onExit : ProcessOutcome → Prop} {pc : Bi
     (hperm : P ⊢ EncryptLocals pl spF ptPtr ptLen remotePtr localPtr sessPtr idPtr ∗ R)
     (hk : Reaches onExit pc (ptsToUninit (spF + 0x58#64) 0xb8 ∗ R) post) :
     Reaches onExit pc P post := by
-  refine Carbon.Reaches.mono_pre hperm ?_; dsimp only [EncryptLocals, ptsToU32]
-  refine reaches_forget_u64 (spF + 0x58#64) 0#64 (by sep_frame; exact Carbon.Entails.rfl) (reaches_forget_ptsTo_len (spF + 0x60#64) 4 (show (leBytes32 0#32).length = 4 from rfl) (by sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_forget_u64 (spF + 0x68#64) ptPtr (by sep_frame; exact Carbon.Entails.rfl) (reaches_forget_u64 (spF + 0x70#64) ptLen (by sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_forget_u64 (spF + 0x78#64) remotePtr (by sep_frame; exact Carbon.Entails.rfl) (reaches_forget_u64 (spF + 0x80#64) localPtr (by sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_forget_u64 (spF + 0x88#64) sessPtr (by sep_frame; exact Carbon.Entails.rfl) (reaches_forget_u64 (spF + 0x90#64) _ (by sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_forget_u64 (spF + 0x98#64) idPtr (by sep_frame; exact Carbon.Entails.rfl) (reaches_forget_u64 (spF + 0xa0#64) _ (by sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_forget_u64 (spF + 0xa8#64) _ (by sep_frame; exact Carbon.Entails.rfl) (reaches_forget_u64 (spF + 0xb0#64) ptPtr (by sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_forget_u64 (spF + 0xb8#64) ptLen (by sep_frame; exact Carbon.Entails.rfl) (reaches_forget_u64 (spF + 0xc0#64) remotePtr (by sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_forget_u64 (spF + 0xc8#64) localPtr (by sep_frame; exact Carbon.Entails.rfl) (reaches_forget_u64 (spF + 0xd0#64) sessPtr (by sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_forget_u64 (spF + 0xd8#64) _ (by sep_frame; exact Carbon.Entails.rfl) (reaches_forget_u64 (spF + 0xe0#64) idPtr (by sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_forget_u64 (spF + 0xe8#64) _ (by sep_frame; exact Carbon.Entails.rfl) (reaches_forget_u64 (spF + 0xf0#64) 0#64 (by sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_forget_ptsTo_len (spF + 0xf8#64) 4 (show (leBytes32 0#32).length = 4 from rfl) (by sep_frame; exact Carbon.Entails.rfl) (reaches_forget_u64 (spF + 0x100#64) _ (by sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_forget_u64 (spF + 0x108#64) remotePtr (by sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_merge_uninit (spF + 0x58#64) 8 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 12 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_merge_uninit (spF + 0x58#64) 16 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 24 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_merge_uninit (spF + 0x58#64) 32 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 40 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_merge_uninit (spF + 0x58#64) 48 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 56 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_merge_uninit (spF + 0x58#64) 64 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 72 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_merge_uninit (spF + 0x58#64) 80 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 88 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_merge_uninit (spF + 0x58#64) 96 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 104 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_merge_uninit (spF + 0x58#64) 112 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 120 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_merge_uninit (spF + 0x58#64) 128 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 136 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_merge_uninit (spF + 0x58#64) 144 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 152 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_merge_uninit (spF + 0x58#64) 160 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 164 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) ?_)
-  refine reaches_merge_uninit (spF + 0x58#64) 168 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 176 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Carbon.Entails.rfl) ?_)
+  refine AtomSep.Reaches.mono_pre hperm ?_; dsimp only [EncryptLocals, ptsToU32]
+  refine reaches_forget_u64 (spF + 0x58#64) 0#64 (by sep_frame; exact AtomSep.Entails.rfl) (reaches_forget_ptsTo_len (spF + 0x60#64) 4 (show (leBytes32 0#32).length = 4 from rfl) (by sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_forget_u64 (spF + 0x68#64) ptPtr (by sep_frame; exact AtomSep.Entails.rfl) (reaches_forget_u64 (spF + 0x70#64) ptLen (by sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_forget_u64 (spF + 0x78#64) remotePtr (by sep_frame; exact AtomSep.Entails.rfl) (reaches_forget_u64 (spF + 0x80#64) localPtr (by sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_forget_u64 (spF + 0x88#64) sessPtr (by sep_frame; exact AtomSep.Entails.rfl) (reaches_forget_u64 (spF + 0x90#64) _ (by sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_forget_u64 (spF + 0x98#64) idPtr (by sep_frame; exact AtomSep.Entails.rfl) (reaches_forget_u64 (spF + 0xa0#64) _ (by sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_forget_u64 (spF + 0xa8#64) _ (by sep_frame; exact AtomSep.Entails.rfl) (reaches_forget_u64 (spF + 0xb0#64) ptPtr (by sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_forget_u64 (spF + 0xb8#64) ptLen (by sep_frame; exact AtomSep.Entails.rfl) (reaches_forget_u64 (spF + 0xc0#64) remotePtr (by sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_forget_u64 (spF + 0xc8#64) localPtr (by sep_frame; exact AtomSep.Entails.rfl) (reaches_forget_u64 (spF + 0xd0#64) sessPtr (by sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_forget_u64 (spF + 0xd8#64) _ (by sep_frame; exact AtomSep.Entails.rfl) (reaches_forget_u64 (spF + 0xe0#64) idPtr (by sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_forget_u64 (spF + 0xe8#64) _ (by sep_frame; exact AtomSep.Entails.rfl) (reaches_forget_u64 (spF + 0xf0#64) 0#64 (by sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_forget_ptsTo_len (spF + 0xf8#64) 4 (show (leBytes32 0#32).length = 4 from rfl) (by sep_frame; exact AtomSep.Entails.rfl) (reaches_forget_u64 (spF + 0x100#64) _ (by sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_forget_u64 (spF + 0x108#64) remotePtr (by sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_merge_uninit (spF + 0x58#64) 8 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 12 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_merge_uninit (spF + 0x58#64) 16 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 24 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_merge_uninit (spF + 0x58#64) 32 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 40 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_merge_uninit (spF + 0x58#64) 48 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 56 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_merge_uninit (spF + 0x58#64) 64 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 72 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_merge_uninit (spF + 0x58#64) 80 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 88 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_merge_uninit (spF + 0x58#64) 96 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 104 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_merge_uninit (spF + 0x58#64) 112 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 120 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_merge_uninit (spF + 0x58#64) 128 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 136 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_merge_uninit (spF + 0x58#64) 144 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 152 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_merge_uninit (spF + 0x58#64) 160 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 164 4 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) ?_)
+  refine reaches_merge_uninit (spF + 0x58#64) 168 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) (reaches_merge_uninit (spF + 0x58#64) 176 8 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact AtomSep.Entails.rfl) ?_)
   exact hk
 
 /-- Expose the first word (`localIdentityPublic` capacity) of `SessionStructureOwn` without opening
@@ -254,13 +254,13 @@ theorem sessionStructure_peek_cap {block : BitVec 64 → Nat → SepProp}
     ptsToU64 (p + 16#64) .full (BitVec.ofNat 64 sd.localIdentityPublic.length) ∗
     (if cap = 0 then emp
      else ptsTo bufPtr .full sd.localIdentityPublic ∗
-       (if Carbon.Dfrac.full = .full then
+       (if AtomSep.Dfrac.full = .full then
           ptsToUninit (bufPtr + BitVec.ofNat 64 sd.localIdentityPublic.length)
             (cap - sd.localIdentityPublic.length) ∗ block bufPtr cap
         else emp)) ∗
     Tail12
-  refine Carbon.Entails.trans ?_ (sepExists_intro _ cap)
-  refine Carbon.Entails.trans ?_ (sepExists_intro _ Rest)
+  refine AtomSep.Entails.trans ?_ (sepExists_intro _ cap)
+  refine AtomSep.Entails.trans ?_ (sepExists_intro _ Rest)
   rw [pure_eq_emp hc63, emp_sepConj]
   have hwand : emp ⊢
       ((ptsToU64 p .full (BitVec.ofNat 64 cap) ∗ Rest) -∗ SessionStructureOwn block p .full sd) := by
@@ -273,17 +273,17 @@ theorem sessionStructure_peek_cap {block : BitVec 64 → Nat → SepProp}
         ptsToU64 (p + 16#64) .full (BitVec.ofNat 64 sd.localIdentityPublic.length) ∗
         (if cap = 0 then emp
          else ptsTo bufPtr .full sd.localIdentityPublic ∗
-           (if Carbon.Dfrac.full = .full then
+           (if AtomSep.Dfrac.full = .full then
               ptsToUninit (bufPtr + BitVec.ofNat 64 sd.localIdentityPublic.length)
                 (cap - sd.localIdentityPublic.length) ∗ block bufPtr cap
             else emp)) ∗
         Tail12) ⊢ RustVecU8Own block p .full sd.localIdentityPublic ∗ Tail12 := by
-      sep_rw [hpack]; exact Carbon.Entails.rfl
-    refine Carbon.Entails.trans h1 ?_
+      sep_rw [hpack]; exact AtomSep.Entails.rfl
+    refine AtomSep.Entails.trans h1 ?_
     dsimp only [SessionStructureOwn, Tail12]
-    rw [pure_eq_emp hp344, emp_sepConj]; exact Carbon.Entails.rfl
-  refine Carbon.Entails.trans ?_ (Carbon.Entails.of_eq (sepConj_assoc _ Rest _))
-  exact Carbon.Entails.trans (Carbon.Entails.of_eq (sepConj_emp _).symm)
+    rw [pure_eq_emp hp344, emp_sepConj]; exact AtomSep.Entails.rfl
+  refine AtomSep.Entails.trans ?_ (AtomSep.Entails.of_eq (sepConj_assoc _ Rest _))
+  exact AtomSep.Entails.trans (AtomSep.Entails.of_eq (sepConj_emp _).symm)
     (sepConj_mono (by dsimp only [Rest]; sep_perm) hwand)
 
 /-! ## 2. Shared `+0x610` & `+0x5cc` Return Epilogues -/
@@ -323,12 +323,12 @@ theorem encrypt_epilogue_248 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   have _ := hcode; have _ := hsret_al; have _ := hsret_248; have _ := hsp0; have _ := hf_le
   intro spF
   refine reaches_forget_encryptLocals spF ptPtr ptLen remotePtr localPtr sessPtr idPtr
-    (by sep_frame; exact Carbon.Entails.rfl) ?_
+    (by sep_frame; exact AtomSep.Entails.rfl) ?_
   refine reaches_forget_encryptPollSlots spF otrFlag futPtr futVt wakerVt
-    (by sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_merge_uninit spF 0x58 0xb8 (by decide) (by sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_merge_uninit spF 0x110 0x358 (by decide) (by sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_merge_uninit spF 0x468 0x38 (by decide) (by sep_frame; exact Carbon.Entails.rfl) ?_
+    (by sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_merge_uninit spF 0x58 0xb8 (by decide) (by sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_merge_uninit spF 0x110 0x358 (by decide) (by sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_merge_uninit spF 0x468 0x38 (by decide) (by sep_frame; exact AtomSep.Entails.rfl) ?_
   have hr : rb = ({ rb with sp := spF, x19 := sretPtr, x28 := spF + 0x4a0#64, x27 := word64OfBytesLE bs240 0, x21 := word64OfBytesLE (bs240.drop 8) 0, x23 := word64OfBytesLE (bs240.drop 16) 0 }) := by
     cases rb; dsimp only at hsp hx19 hx28 hx27 hx21 hx23 ⊢
     rw [hsp, hx19, hx28, hx27, hx21, hx23]
@@ -350,18 +350,18 @@ theorem encrypt_epilogue_248 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     rw [happ2, ptsTo_eq_words208 ((rb0.sp - 3040#64) + 0x4a0#64) (by simp [hl240]), List.drop_drop]
     rw [split_ptsTo_word64 ((rb0.sp - 3040#64) + 0x570#64) (n := 0) (by simp [hl240])]
     have hnil : (bs240.drop 232).drop 8 = [] := by apply List.eq_nil_of_length_eq_zero; simp [hl240]
-    rw [hnil, Carbon.ptsTo_nil, sepConj_emp]
+    rw [hnil, AtomSep.ptsTo_nil, sepConj_emp]
   have hx28_pack :
       Words208At ((rb0.sp - 3040#64) + 0x4a0#64) ((bs240.drop 24).take 208) ∗
         ptsToU64 ((rb0.sp - 3040#64) + 0x570#64) .full (word64OfBytesLE (bs240.drop 232) 0) ⊢
-      ptsTo ((rb0.sp - 3040#64) + 0x4a0#64) .full (bs240.drop 24) := Carbon.Entails.of_eq hx28_eq.symm
+      ptsTo ((rb0.sp - 3040#64) + 0x4a0#64) .full (bs240.drop 24) := AtomSep.Entails.of_eq hx28_eq.symm
   dsimp only [Words208At, Words192At] at hx28_pack
   simp only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc] at hx28_pack
-  refine reaches_apply_sub hx28_pack (by sep_frame; exact Carbon.Entails.rfl) ?_
+  refine reaches_apply_sub hx28_pack (by sep_frame; exact AtomSep.Entails.rfl) ?_
   refine reaches_forget_ptsTo_len ((rb0.sp - 3040#64) + 0x4a0#64) (bs := bs240.drop 24) 216 (by simp [hl240])
-    (by sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_merge_uninit (rb0.sp - 3040#64) 0x4a0 216 (by decide) (by sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_merge_uninit (rb0.sp - 3040#64) 0x578 0x608 (by decide) (by sep_frame; exact Carbon.Entails.rfl) ?_
+    (by sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_merge_uninit (rb0.sp - 3040#64) 0x4a0 216 (by decide) (by sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_merge_uninit (rb0.sp - 3040#64) 0x578 0x608 (by decide) (by sep_frame; exact AtomSep.Entails.rfl) ?_
   sym_stack_free
   obtain ⟨hd8, hd9, hd10, hd11, hd12, hd13, hd14, hd15⟩ := hsimd
   sym_ret
@@ -380,11 +380,11 @@ theorem encrypt_epilogue_248 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_perm
   dsimp only [Words208At, Words192At] at hreasm
   simp only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc] at hreasm
-  refine Carbon.Entails.trans ?_ (bupd_intro Out)
+  refine AtomSep.Entails.trans ?_ (bupd_intro Out)
   have hdrop_ctx : ∀ P : SepProp, ctx ∗ P ⊢ P := fun P => by sep_frame
   have hsub : ∀ {P A B : SepProp}, (A ⊢ B) → (P ⊢ A ∗ Frame) → (P ⊢ B ∗ Frame) :=
-    fun hab hf => Carbon.Entails.trans hf (sepConj_mono_left Frame hab)
-  exact Carbon.Entails.trans (hdrop_ctx _) (Carbon.Entails.trans (hsub hreasm (by sep_frame)) hwand)
+    fun hab hf => AtomSep.Entails.trans hf (sepConj_mono_left Frame hab)
+  exact AtomSep.Entails.trans (hdrop_ctx _) (AtomSep.Entails.trans (hsub hreasm (by sep_frame)) hwand)
 
 set_option maxHeartbeats 400000 in
 theorem encrypt_epilogue_err {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -422,7 +422,7 @@ theorem encrypt_epilogue_err {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
         regsOwn rb' ∗ StackBelow rb0.sp (rem + 3040) ∗ Out) := by
   have hcode := ctx_encrypt_code hctx; have _ := hcode
   intro spF
-  refine reaches_materialize_uninit (spF + 0x9e8#64) 192 (by sep_frame; exact Carbon.Entails.rfl)
+  refine reaches_materialize_uninit (spF + 0x9e8#64) 192 (by sep_frame; exact AtomSep.Entails.rfl)
     fun tail192 hl192 => ?_
   let bs240Raw : List (BitVec 8) := leBytes64 rb.x27 ++ bs40 ++ tail192
   have hl240 : bs240Raw.length = 240 := by simp [bs240Raw, leBytes64, hl40, hl192]
@@ -430,7 +430,7 @@ theorem encrypt_epilogue_err {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     simp [bs240Raw, List.append_assoc, List.drop_append, leBytes64, hl40]
   have hw0 : word64OfBytesLE bs240Raw 0 = rb.x27 := by
     dsimp only [bs240Raw]; rw [List.append_assoc]
-    rw [word64OfBytesLE_append_prefix (by simp [leBytes64]), Carbon.Pure.word64OfBytesLE_leBytes64]
+    rw [word64OfBytesLE_append_prefix (by simp [leBytes64]), AtomSep.Pure.word64OfBytesLE_leBytes64]
   have hw1 : word64OfBytesLE (bs240Raw.drop 8) 0 = word64OfBytesLE bs40 0 := by
     have hd8 : bs240Raw.drop 8 = bs40 ++ tail192 := by
       simp [bs240Raw, List.append_assoc, List.drop_append, leBytes64]
@@ -466,7 +466,7 @@ theorem encrypt_epilogue_err {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     rw [happ2, ptsTo_eq_words208 (spF + 0x9d0#64) (by simp [hl240]), List.drop_drop]
     rw [split_ptsTo_word64 (spF + 0xaa0#64) (n := 0) (by simp [hl240])]
     have hnil : (bs240.drop 232).drop 8 = [] := by apply List.eq_nil_of_length_eq_zero; simp [hl240]
-    rw [hnil, Carbon.ptsTo_nil, sepConj_emp]
+    rw [hnil, AtomSep.ptsTo_nil, sepConj_emp]
   have hx26_pack :
       (ptsToU128 (spF + 0x9d0#64) .full (word128OfBytesLE (bs40.drop 16) 0) ∗
         ptsToU64 (spF + 0x9e0#64) .full (word64OfBytesLE (bs40.drop 32) 0) ∗
@@ -480,14 +480,14 @@ theorem encrypt_epilogue_err {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       rw [show (spF + 0x9d0#64) + 16#64 = spF + 0x9e0#64 by bv_omega, List.drop_drop]
       rw [split_ptsTo_word64 (spF + 0x9e0#64) (n := 0) (by simp [hl40])]
       have hnil : (bs40.drop 32).drop 8 = [] := by apply List.eq_nil_of_length_eq_zero; simp [hl40]
-      rw [hnil, Carbon.ptsTo_nil, sepConj_emp]
+      rw [hnil, AtomSep.ptsTo_nil, sepConj_emp]
     rw [← sepConj_assoc, h24]
     have happ := ptsTo_append (addr := spF + 0x9d0#64) (dq := .full)
       (bs1 := bs40.drop 16) (bs2 := tail192) (by simp [hl40, hl192])
     rw [show (spF + 0x9d0#64) + BitVec.ofNat 64 (bs40.drop 16).length = spF + 0x9e8#64 by
       simp [hl40]] at happ
-    rw [← happ, ← hb24, hx26_eq]; exact Carbon.Entails.rfl
-  refine reaches_apply_sub hx26_pack (by sep_frame; exact Carbon.Entails.rfl) ?_
+    rw [← happ, ← hb24, hx26_eq]; exact AtomSep.Entails.rfl
+  refine reaches_apply_sub hx26_pack (by sep_frame; exact AtomSep.Entails.rfl) ?_
   have hr : rb = ({ rb with sp := spF, x19 := sretPtr, x26 := spF + 0x9d0#64, x28 := spF + 0x4a0#64 }) := by
     cases rb; dsimp only at hsp hx19 hx26 hx28 ⊢; rw [hsp, hx19, hx26, hx28]
   rw [hr]
@@ -499,17 +499,17 @@ theorem encrypt_epilogue_err {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   have hx26_pack2 :
       Words208At ((rb0.sp - 3040#64) + 0x9d0#64) ((bs240.drop 24).take 208) ∗
         ptsToU64 ((rb0.sp - 3040#64) + 0xaa0#64) .full (word64OfBytesLE (bs240.drop 232) 0) ⊢
-      ptsTo ((rb0.sp - 3040#64) + 0x9d0#64) .full (bs240.drop 24) := Carbon.Entails.of_eq hx26_eq.symm
+      ptsTo ((rb0.sp - 3040#64) + 0x9d0#64) .full (bs240.drop 24) := AtomSep.Entails.of_eq hx26_eq.symm
   dsimp only [Words208At, Words192At] at hx26_pack2
   simp only [BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc] at hx26_pack2
-  refine reaches_apply_sub hx26_pack2 (by sep_frame; exact Carbon.Entails.rfl) ?_
+  refine reaches_apply_sub hx26_pack2 (by sep_frame; exact AtomSep.Entails.rfl) ?_
   refine reaches_forget_ptsTo_len ((rb0.sp - 3040#64) + 0x9d0#64) (bs := bs240.drop 24) 216 (by simp [hl240])
-    (by sep_frame; exact Carbon.Entails.rfl) ?_
+    (by sep_frame; exact AtomSep.Entails.rfl) ?_
   refine reaches_merge_uninit ((rb0.sp - 3040#64) + 0x578#64) 0x458 216 (by decide)
-    (by rw [show ((rb0.sp - 3040#64) + 0x578#64) + 0x458#64 = (rb0.sp - 3040#64) + 0x9d0#64 by bv_omega]; sep_frame; exact Carbon.Entails.rfl) ?_
+    (by rw [show ((rb0.sp - 3040#64) + 0x578#64) + 0x458#64 = (rb0.sp - 3040#64) + 0x9d0#64 by bv_omega]; sep_frame; exact AtomSep.Entails.rfl) ?_
   refine reaches_merge_uninit ((rb0.sp - 3040#64) + 0x578#64) 0x530 0xd8 (by decide)
-    (by rw [show ((rb0.sp - 3040#64) + 0x578#64) + 0x530#64 = (rb0.sp - 3040#64) + 0xaa8#64 by bv_omega]; sep_frame; exact Carbon.Entails.rfl) ?_
-  refine Carbon.Reaches.mono_pre ?_ (encrypt_epilogue_248 (rb := rb1)
+    (by rw [show ((rb0.sp - 3040#64) + 0x578#64) + 0x530#64 = (rb0.sp - 3040#64) + 0xaa8#64 by bv_omega]; sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine AtomSep.Reaches.mono_pre ?_ (encrypt_epilogue_248 (rb := rb1)
     (ptPtr := ptPtr) (ptLen := ptLen) (remotePtr := remotePtr) (localPtr := localPtr)
     (sessPtr := sessPtr) (idPtr := idPtr) (otrFlag := otrFlag)
     (futPtr := futPtr) (futVt := futVt) (wakerVt := wakerVt) (Frame := SpeHeap ∗ Frame)
@@ -522,10 +522,10 @@ theorem encrypt_epilogue_err {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     have hnone : ((ptsToU64 sretPtr .full rb1.x22 ∗ (ptsToU64 (sretPtr + 8#64) .full rb.x27 ∗
         ptsTo (sretPtr + 16#64) .full bs40 ∗ ptsTo (sretPtr + 0x38#64) .full tail192)) ∗ SpeHeap) ⊢
         PollReadyCiphertextResultOwn m.Block sretPtr none := by
-      dsimp only [PollReadyCiphertextResultOwn]; refine Carbon.Entails.trans ?_ (sepExists_intro _ tail192)
+      dsimp only [PollReadyCiphertextResultOwn]; refine AtomSep.Entails.trans ?_ (sepExists_intro _ tail192)
       rw [pure_eq_emp ⟨hsret_248, hl192⟩, emp_sepConj, show rb1.x22 = vecNoneNicheWord from rfl]
-      exact Carbon.Entails.trans (by sep_perm) (sepConj_mono_right _ (sepConj_mono_left _ hspe))
-    exact Carbon.Entails.trans (by sep_perm) (Carbon.Entails.trans (sepConj_mono_left Frame hnone) hwand)
+      exact AtomSep.Entails.trans (by sep_perm) (sepConj_mono_right _ (sepConj_mono_left _ hspe))
+    exact AtomSep.Entails.trans (by sep_perm) (AtomSep.Entails.trans (sepConj_mono_left Frame hnone) hwand)
 
 /-! ## 3. Post-Session Cleanup (`+0x474`, `+0xd5c`) -/
 
@@ -541,26 +541,26 @@ private theorem reaches_forget_otr176 {onExit : ProcessOutcome → Prop} {pc : B
       ptsTo (p + 0xc1#64) .full pad) ∗ R)
     (hk : Reaches onExit pc (ptsToUninit (p + 0x18#64) 176 ∗ R) post) :
     Reaches onExit pc P post := by
-  refine Carbon.Reaches.mono_pre hperm ?_
+  refine AtomSep.Reaches.mono_pre hperm ?_
   dsimp only [KeyPairAt, PublicKeyAt, PrivateKeyAt, IdentityKeyAt, ChainKeyAt, ptsToU32, List.Vector.toList]
   sym_open_inv
-  refine reaches_forget_ptsTo_len (p + 0x18#64) 32 otr.senderRatchetKey.publicKey.bytes.property (by sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_forget_ptsTo_len ((p + 0x18#64) + 32#64) 32 otr.senderRatchetKey.privateKey.bytes.property (by sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_forget_ptsTo_len (p + 0x58#64) 32 otr.localIdentityKey.publicKey.bytes.property (by sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_forget_ptsTo_len (p + 0x78#64) 32 otr.remoteIdentityKey.publicKey.bytes.property (by sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_forget_ptsTo_len (p + 0x98#64) 32 rfl (by sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_forget_ptsTo_len ((p + 0x98#64) + 32#64) 4 rfl (by sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_forget_ptsTo_len (p + 0xbc#64) 4 rfl (by sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_forget_u8 (p + 0xc0#64) otr.sessionVersion (by sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_forget_ptsTo_len (p + 0xc1#64) 7 hpad (by sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_merge_uninit (p + 0x18#64) 32 32 (by decide) (by sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_merge_uninit (p + 0x18#64) 64 32 (by decide) (by rw [show (p + 0x18#64) + 64#64 = p + 0x58#64 by bv_omega]; sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_merge_uninit (p + 0x18#64) 96 32 (by decide) (by rw [show (p + 0x18#64) + 96#64 = p + 0x78#64 by bv_omega]; sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_merge_uninit (p + 0x18#64) 128 32 (by decide) (by rw [show (p + 0x18#64) + 128#64 = p + 0x98#64 by bv_omega]; sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_merge_uninit (p + 0x18#64) 160 4 (by decide) (by rw [show (p + 0x18#64) + 160#64 = (p + 0x98#64) + 32#64 by bv_omega]; sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_merge_uninit (p + 0x18#64) 164 4 (by decide) (by rw [show (p + 0x18#64) + 164#64 = p + 0xbc#64 by bv_omega]; sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_merge_uninit (p + 0x18#64) 168 1 (by decide) (by rw [show (p + 0x18#64) + 168#64 = p + 0xc0#64 by bv_omega]; sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_merge_uninit (p + 0x18#64) 169 7 (by decide) (by rw [show (p + 0x18#64) + 169#64 = p + 0xc1#64 by bv_omega]; sep_frame; exact Carbon.Entails.rfl) ?_
+  refine reaches_forget_ptsTo_len (p + 0x18#64) 32 otr.senderRatchetKey.publicKey.bytes.property (by sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_forget_ptsTo_len ((p + 0x18#64) + 32#64) 32 otr.senderRatchetKey.privateKey.bytes.property (by sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_forget_ptsTo_len (p + 0x58#64) 32 otr.localIdentityKey.publicKey.bytes.property (by sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_forget_ptsTo_len (p + 0x78#64) 32 otr.remoteIdentityKey.publicKey.bytes.property (by sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_forget_ptsTo_len (p + 0x98#64) 32 rfl (by sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_forget_ptsTo_len ((p + 0x98#64) + 32#64) 4 rfl (by sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_forget_ptsTo_len (p + 0xbc#64) 4 rfl (by sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_forget_u8 (p + 0xc0#64) otr.sessionVersion (by sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_forget_ptsTo_len (p + 0xc1#64) 7 hpad (by sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_merge_uninit (p + 0x18#64) 32 32 (by decide) (by sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_merge_uninit (p + 0x18#64) 64 32 (by decide) (by rw [show (p + 0x18#64) + 64#64 = p + 0x58#64 by bv_omega]; sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_merge_uninit (p + 0x18#64) 96 32 (by decide) (by rw [show (p + 0x18#64) + 96#64 = p + 0x78#64 by bv_omega]; sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_merge_uninit (p + 0x18#64) 128 32 (by decide) (by rw [show (p + 0x18#64) + 128#64 = p + 0x98#64 by bv_omega]; sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_merge_uninit (p + 0x18#64) 160 4 (by decide) (by rw [show (p + 0x18#64) + 160#64 = (p + 0x98#64) + 32#64 by bv_omega]; sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_merge_uninit (p + 0x18#64) 164 4 (by decide) (by rw [show (p + 0x18#64) + 164#64 = p + 0xbc#64 by bv_omega]; sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_merge_uninit (p + 0x18#64) 168 1 (by decide) (by rw [show (p + 0x18#64) + 168#64 = p + 0xc0#64 by bv_omega]; sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_merge_uninit (p + 0x18#64) 169 7 (by decide) (by rw [show (p + 0x18#64) + 169#64 = p + 0xc1#64 by bv_omega]; sep_frame; exact AtomSep.Entails.rfl) ?_
   exact hk
 
 set_option maxHeartbeats 400000 in
@@ -630,7 +630,7 @@ theorem encrypt_cleanup_err {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       cases rb; dsimp only at hsp hx19 hx26 hx28 hx21 hx23 ⊢; rw [hsp, hx19, hx26, hx28, hx21, hx23]
     rw [hr0]
     have hpeek := sessionStructure_peek_cap (block := m.Block) (spF + 0x128#64) sdCur
-    refine Carbon.Reaches.mono_pre (by sep_rw [hpeek]; exact Carbon.Entails.rfl) ?_
+    refine AtomSep.Reaches.mono_pre (by sep_rw [hpeek]; exact AtomSep.Entails.rfl) ?_
     sym_open_inv as ⟨ssCap, ssRest, hss63⟩
     dsimp only [EncryptPollSlots, spF]
     have hrestore_ss :
@@ -638,7 +638,7 @@ theorem encrypt_cleanup_err {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
           ((ptsToU64 ((rb0.sp - 3040#64) + 0x128#64) .full (BitVec.ofNat 64 ssCap) ∗ ssRest) -∗
             SessionStructureOwn m.Block ((rb0.sp - 3040#64) + 0x128#64) .full sdCur)) ⊢
         SessionStructureOwn m.Block ((rb0.sp - 3040#64) + 0x128#64) .full sdCur := by
-      exact Carbon.Entails.trans (by rw [← sepConj_assoc]; sep_perm)
+      exact AtomSep.Entails.trans (by rw [← sepConj_assoc]; sep_perm)
         (sepImp_mp (ptsToU64 ((rb0.sp - 3040#64) + 0x128#64) .full (BitVec.ofNat 64 ssCap) ∗ ssRest)
           (SessionStructureOwn m.Block ((rb0.sp - 3040#64) + 0x128#64) .full sdCur))
     cases otrOpt with
@@ -654,28 +654,28 @@ theorem encrypt_cleanup_err {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
       sym_open_inv [RustVecU8Own] as ⟨otrPad, otrCap, otrBuf, _, hotrPad, _, hotrLe, hotr63, hotrNe, hotrBnd⟩
       have _ := hotrBnd
       refine reaches_forget_otr176 ((rb0.sp - 3040#64) + 0x288#64) otr hotrPad
-        (by sep_frame; exact Carbon.Entails.rfl) ?_
+        (by sep_frame; exact AtomSep.Entails.rfl) ?_
       sym_steps to 0x480; sym_branch hotr0
       · have hc0 : otrCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hotr0
         subst hc0; simp only [↓reduceIte]
         sym_steps to 0x570; sym_branch hcmn
         · exact False.elim (ss_cap_ne_neg1 hss63 (beq_iff_eq.mp hcmn))
-        · refine reaches_forget_vecHdr24 ((rb0.sp - 3040#64) + 0x288#64) _ _ _ (by sep_frame; exact Carbon.Entails.rfl) ?_
-          refine reaches_merge_uninit ((rb0.sp - 3040#64) + 0x288#64) 24 176 (by decide) (by sep_frame; exact Carbon.Entails.rfl) ?_
+        · refine reaches_forget_vecHdr24 ((rb0.sp - 3040#64) + 0x288#64) _ _ _ (by sep_frame; exact AtomSep.Entails.rfl) ?_
+          refine reaches_merge_uninit ((rb0.sp - 3040#64) + 0x288#64) 24 176 (by decide) (by sep_frame; exact AtomSep.Entails.rfl) ?_
           sym_bind_regs rOut; sep_rw [hrestore_ss]; sym_pack_post [rOut]
       · have hc_ne : otrCap ≠ 0 := fun h0 => by subst h0; simp at hotr0
         simp only [hc_ne, ↓reduceIte]; have _ := hotrNe
-        refine reaches_forget_vec_data otrBuf otrCap otr.pqrState hotrLe (by omega) (by sep_frame; exact Carbon.Entails.rfl) ?_
+        refine reaches_forget_vec_data otrBuf otrCap otr.pqrState hotrLe (by omega) (by sep_frame; exact AtomSep.Entails.rfl) ?_
         sym_steps to 0x48c
         sym_call (dealloc_no_refund_in_hrm_ctx m otrBuf otrCap pa sa hpl hrt hm)
         have hcsOtr := ‹CalleeSavedPreserved _ _›
         sym_steps to 0x49c; sym_branch hcmn
-        · refine reaches_forget_vecHdr24 ((rb0.sp - 3040#64) + 0x288#64) _ _ _ (by sep_frame; exact Carbon.Entails.rfl) ?_
-          refine reaches_merge_uninit ((rb0.sp - 3040#64) + 0x288#64) 24 176 (by decide) (by sep_frame; exact Carbon.Entails.rfl) ?_
+        · refine reaches_forget_vecHdr24 ((rb0.sp - 3040#64) + 0x288#64) _ _ _ (by sep_frame; exact AtomSep.Entails.rfl) ?_
+          refine reaches_merge_uninit ((rb0.sp - 3040#64) + 0x288#64) 24 176 (by decide) (by sep_frame; exact AtomSep.Entails.rfl) ?_
           sym_bind_regs rOut; sep_rw [hrestore_ss]; sym_pack_post [rOut]
           exact simdCsEq_upd (simdCsEq_step (simdCsEq_upd hsimd rfl) hcsOtr) rfl
         · exact False.elim (ss_cap_ne_neg1 hss63 (bne_eq_false_iff_eq.mp hcmn))
-  refine reaches_bind_framed (by sep_frame; exact Carbon.Entails.rfl) hotr_step ?_
+  refine reaches_bind_framed (by sep_frame; exact AtomSep.Entails.rfl) hotr_step ?_
   sym_open_inv as ⟨r1, hsp1, hx19_1, hx26_1, hx28_1, hx27_1, hx21_1, hx23_1, hsimd1⟩
   have hr1 : r1 = ({ r1 with sp := spF, x19 := sretPtr, x26 := spF + 0x9d0#64, x28 := spF + 0x4a0#64, x27 := rb.x27, x21 := word64OfBytesLE bs40 0, x23 := word64OfBytesLE (bs40.drop 8) 0 }) := by
     cases r1; dsimp only at hsp1 hx19_1 hx26_1 hx28_1 hx27_1 hx21_1 hx23_1 ⊢
@@ -687,19 +687,19 @@ theorem encrypt_cleanup_err {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   dsimp only [RustVecVecU8Own, RustVecU8SliceOwn]
   sym_open_inv as ⟨prevCap, prevBuf, _, _, hpv63, _, hpvNe, _, _⟩
   simp only [List.length_nil, Nat.sub_zero, Nat.mul_zero, BitVec.add_zero]
-  refine reaches_forget_u64 ((rb0.sp - 3040#64) + 0x50#64) _ (by sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_forget_u64 ((rb0.sp - 3040#64) + 0x280#64) _ (by sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_merge_uninit (rb0.sp - 3040#64) 0x50 8 (by decide) (by sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_merge_uninit ((rb0.sp - 3040#64) + 0x128#64) 344 8 (by decide) (by rw [show ((rb0.sp - 3040#64) + 0x128#64) + 344#64 = (rb0.sp - 3040#64) + 0x280#64 by bv_omega]; sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_merge_uninit ((rb0.sp - 3040#64) + 0x128#64) 352 200 (by decide) (by rw [show ((rb0.sp - 3040#64) + 0x128#64) + 352#64 = (rb0.sp - 3040#64) + 0x288#64 by bv_omega]; sep_frame; exact Carbon.Entails.rfl) ?_
-  refine reaches_merge_uninit ((rb0.sp - 3040#64) + 0x128#64) 552 280 (by decide) (by rw [show ((rb0.sp - 3040#64) + 0x128#64) + 552#64 = (rb0.sp - 3040#64) + 0x350#64 by bv_omega]; sep_frame; exact Carbon.Entails.rfl) ?_
+  refine reaches_forget_u64 ((rb0.sp - 3040#64) + 0x50#64) _ (by sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_forget_u64 ((rb0.sp - 3040#64) + 0x280#64) _ (by sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_merge_uninit (rb0.sp - 3040#64) 0x50 8 (by decide) (by sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_merge_uninit ((rb0.sp - 3040#64) + 0x128#64) 344 8 (by decide) (by rw [show ((rb0.sp - 3040#64) + 0x128#64) + 344#64 = (rb0.sp - 3040#64) + 0x280#64 by bv_omega]; sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_merge_uninit ((rb0.sp - 3040#64) + 0x128#64) 352 200 (by decide) (by rw [show ((rb0.sp - 3040#64) + 0x128#64) + 352#64 = (rb0.sp - 3040#64) + 0x288#64 by bv_omega]; sep_frame; exact AtomSep.Entails.rfl) ?_
+  refine reaches_merge_uninit ((rb0.sp - 3040#64) + 0x128#64) 552 280 (by decide) (by rw [show ((rb0.sp - 3040#64) + 0x128#64) + 552#64 = (rb0.sp - 3040#64) + 0x350#64 by bv_omega]; sep_frame; exact AtomSep.Entails.rfl) ?_
   sym_steps to 0x5b4; sym_branch hpv0
   · have hc0 : prevCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hpv0
     subst hc0; simp only [↓reduceIte]
-    refine reaches_forget_vecHdr24 ((rb0.sp - 3040#64) + 0x110#64) _ _ _ (by sep_frame; exact Carbon.Entails.rfl) ?_
-    refine reaches_merge_uninit ((rb0.sp - 3040#64) + 0x110#64) 24 832 (by decide) (by rw [show ((rb0.sp - 3040#64) + 0x110#64) + 24#64 = (rb0.sp - 3040#64) + 0x128#64 by bv_omega]; sep_frame; exact Carbon.Entails.rfl) ?_
+    refine reaches_forget_vecHdr24 ((rb0.sp - 3040#64) + 0x110#64) _ _ _ (by sep_frame; exact AtomSep.Entails.rfl) ?_
+    refine reaches_merge_uninit ((rb0.sp - 3040#64) + 0x110#64) 24 832 (by decide) (by rw [show ((rb0.sp - 3040#64) + 0x110#64) + 24#64 = (rb0.sp - 3040#64) + 0x128#64 by bv_omega]; sep_frame; exact AtomSep.Entails.rfl) ?_
     sym_bind_regs r2; simp only [Nat.reduceAdd]
-    refine Carbon.Reaches.mono_pre (by sep_perm)
+    refine AtomSep.Reaches.mono_pre (by sep_perm)
       (encrypt_epilogue_err (m := m) (rb := r2) (ptPtr := ptPtr) (ptLen := ptLen)
         (remotePtr := remotePtr) (localPtr := localPtr) (sessPtr := sessPtr) (idPtr := idPtr)
         (otrFlag := 0#8) (futPtr := futPtr) (futVt := futVt) (wakerVt := wakerVt)
@@ -712,11 +712,11 @@ theorem encrypt_cleanup_err {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     sym_steps to 0x5c8
     sym_call (dealloc_no_refund_in_hrm_ctx m prevBuf (24 * prevCap) pa sa hpl hrt hm)
     have hcsPv := ‹CalleeSavedPreserved _ _›
-    refine reaches_forget_vecHdr24 ((rb0.sp - 3040#64) + 0x110#64) _ _ _ (by sep_frame; exact Carbon.Entails.rfl) ?_
-    refine reaches_merge_uninit ((rb0.sp - 3040#64) + 0x110#64) 24 832 (by decide) (by rw [show ((rb0.sp - 3040#64) + 0x110#64) + 24#64 = (rb0.sp - 3040#64) + 0x128#64 by bv_omega]; sep_frame; exact Carbon.Entails.rfl) ?_
+    refine reaches_forget_vecHdr24 ((rb0.sp - 3040#64) + 0x110#64) _ _ _ (by sep_frame; exact AtomSep.Entails.rfl) ?_
+    refine reaches_merge_uninit ((rb0.sp - 3040#64) + 0x110#64) 24 832 (by decide) (by rw [show ((rb0.sp - 3040#64) + 0x110#64) + 24#64 = (rb0.sp - 3040#64) + 0x128#64 by bv_omega]; sep_frame; exact AtomSep.Entails.rfl) ?_
     sym_bind_regs r2; simp only [Nat.reduceAdd]
     have hsimd2 := simdCsEq_upd (simdCsEq_step (simdCsEq_upd (simdCsEq_step (simdCsEq_upd hsimd1 rfl) hcsSs) rfl) hcsPv) rfl
-    refine Carbon.Reaches.mono_pre (by sep_perm)
+    refine AtomSep.Reaches.mono_pre (by sep_perm)
       (encrypt_epilogue_err (m := m) (rb := r2) (ptPtr := ptPtr) (ptLen := ptLen)
         (remotePtr := remotePtr) (localPtr := localPtr) (sessPtr := sessPtr) (idPtr := idPtr)
         (otrFlag := 0#8) (futPtr := futPtr) (futVt := futVt) (wakerVt := wakerVt)
@@ -773,14 +773,14 @@ theorem encrypt_drop_cm_cleanup_err {onExit : ProcessOutcome → Prop} {pl : Lin
   rw [hr]; dsimp only [IdentityKeyAt, PublicKeyAt, List.Vector.toList, spF]
   sym_open_inv
   refine reaches_forget_ptsTo_len ((rb0.sp - 3040#64) + 0x350#64) 32 remoteIk.publicKey.bytes.property
-    (by sep_frame; exact Carbon.Entails.rfl) ?_
+    (by sep_frame; exact AtomSep.Entails.rfl) ?_
   sym_steps to 0xd64
   sym_call (drop_glue_ciphertext_atom_ok m ((rb0.sp - 3040#64) + 0x370#64) cm pa sa hpl hctx hrt hm)
   have hcsCm := ‹CalleeSavedPreserved _ _›
   refine reaches_merge_uninit ((rb0.sp - 3040#64) + 0x350#64) 32 248 (by decide)
-    (by rw [show ((rb0.sp - 3040#64) + 0x350#64) + 32#64 = (rb0.sp - 3040#64) + 0x370#64 by bv_omega]; sep_frame; exact Carbon.Entails.rfl) ?_
+    (by rw [show ((rb0.sp - 3040#64) + 0x350#64) + 32#64 = (rb0.sp - 3040#64) + 0x370#64 by bv_omega]; sep_frame; exact AtomSep.Entails.rfl) ?_
   sym_steps to 0x474; sym_bind_regs r1; simp only [Nat.reduceAdd]
-  refine Carbon.Reaches.mono_pre (by sep_perm)
+  refine AtomSep.Reaches.mono_pre (by sep_perm)
     (encrypt_cleanup_err (m := m) (rb := r1) (ptPtr := ptPtr) (ptLen := ptLen)
       (remotePtr := remotePtr) (localPtr := localPtr) (sessPtr := sessPtr) (idPtr := idPtr)
       (futPtr := futPtr) (futVt := futVt) (wakerVt := wakerVt) (w280 := w280)

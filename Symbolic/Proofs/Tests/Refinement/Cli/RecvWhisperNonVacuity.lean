@@ -51,8 +51,7 @@ private theorem nvPqA1_len_lt : nvPqA1.length < 20000 := by
       { inner := some nvV1Pb
         versionNegotiation := some nvVnA
         chain := some nvChA1Key.1.intoPb } := rfl
-  have hPqRaw : nvPqA1 =
-      (CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage
+  have hPqRaw : nvPqA1 = (CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage
           CryptoVerification.LibsignalSpqrV1.VersionNegotiationPB.encodeRaw 1#32 (some nvVnA) ++
         CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage
           CryptoVerification.LibsignalSpqrV1.ChainPB.encodeRaw 2#32 (some nvChA1Key.1.intoPb)) ++
@@ -67,28 +66,24 @@ private theorem nvPqA1_len_lt : nvPqA1.length < 20000 := by
       CryptoVerification.LibsignalSpqrV1.PqRatchetState.encodeRaw,
       CryptoVerification.LibsignalSpqrV1.PqRatchetState.Inner.encode,
       CryptoVerification.LibsignalSpqrV1.Proto.encodeMessage]
-    have hkey3 : CryptoVerification.LibsignalSpqrV1.Proto.encodeKey 3#32 .lengthDelimited =
-        [26#8] := rfl
+    have hkey3 : CryptoVerification.LibsignalSpqrV1.Proto.encodeKey 3#32 .lengthDelimited = [26#8] := rfl
     rw [hkey3, nvV1Len_eq]
     simp only [List.append_nil, List.nil_append, List.cons_append, List.append_assoc]
   rw [hPqRaw]
   simp only [List.length_append, List.length_cons, List.length_nil, nvV1Len_eq]
   decide
 
-private theorem encodeRecord_some_length_le_fileCap
-    (s : Session HwBytes)
+private theorem encodeRecord_some_length_le_fileCap (s : Session HwBytes)
     (hrc_len : s.state.receiverChains.length ≤ 5)
     (hrc_mk : ∀ rc ∈ s.state.receiverChains, rc.messageKeys.length ≤ maxMessageKeys ∧
       ∀ mkg ∈ rc.messageKeys, mkg.seed.length = 32)
-    (halice : s.aliceBaseKey.length ≤ 20000)
-    (hkyber : match s.pendingKyberPreKey with
+    (halice : s.aliceBaseKey.length ≤ 20000) (hkyber : match s.pendingKyberPreKey with
       | none => True | some pkp => pkp.ciphertext.length ≤ 20000)
     (hpq : s.state.pqRatchetState.length < 20000) :
     (Record.encodeRecord ⟨some s⟩).length ≤ fileCapBytes := by
   open Symbolic.Swarm.CREF.TR.Pure Symbolic.Swarm.CREF.CliPure.TR.Pure in
   have hrec := encodeRecord_some_length_le s
-  have hlen : (Record.encSession s).length =
-      (Record.uint32Field 1 s.state.sessionVersion).length +
+  have hlen : (Record.encSession s).length = (Record.uint32Field 1 s.state.sessionVersion).length +
       (Record.bytesField 2 s.state.localIdentity.serialize).length +
       (Record.bytesField 3 ((s.state.remoteIdentity.map IdentityKey.serialize).getD [])).length +
       (Record.bytesField 4 (HMAC.keyToBytes32 s.state.rootKey)).length +
@@ -106,9 +101,7 @@ private theorem encodeRecord_some_length_le_fileCap
   have h1 := uint32Field_length_le 1 s.state.sessionVersion
   have h2 := bytesField_length_le 2 s.state.localIdentity.serialize
   rw [identityKey_serialize_length] at h2
-  have h3 :
-      (Record.bytesField 3 ((s.state.remoteIdentity.map IdentityKey.serialize).getD [])).length ≤
-        53 := by
+  have h3 : (Record.bytesField 3 ((s.state.remoteIdentity.map IdentityKey.serialize).getD [])).length ≤ 53 := by
     rcases s.state.remoteIdentity with _ | ik
     · simp [Record.bytesField]
     · dsimp only [Option.map_some, Option.getD_some]
@@ -123,8 +116,7 @@ private theorem encodeRecord_some_length_le_fileCap
     · simp [Record.msgField]
     · dsimp only [Option.map_some, Record.msgField]
       have h0 := lenField_length_le 6 (Record.encSenderChain sc)
-      have heq : (Record.encSenderChain sc).length =
-          (Record.bytesField 1 sc.ratchetKey.publicKey.serialize).length +
+      have heq : (Record.encSenderChain sc).length = (Record.bytesField 1 sc.ratchetKey.publicKey.serialize).length +
           (Record.bytesField 2 sc.ratchetKey.privateKey.bytes.toList).length +
           (Record.lenField 3 (Record.encChainKey sc.chainKey)).length := by
         simp only [Record.encSenderChain, Record.msgField, List.length_append]
@@ -136,14 +128,12 @@ private theorem encodeRecord_some_length_le_fileCap
       have hd := encChainKey_length_le sc.chainKey
       omega
   have h7 := flatten_encReceiverChains_length_le s.state.receiverChains hrc_mk
-  have h9 :
-      (Record.msgField 9 (s.pendingPreKey.map Record.encPendingPreKey)).length ≤ 133 := by
+  have h9 : (Record.msgField 9 (s.pendingPreKey.map Record.encPendingPreKey)).length ≤ 133 := by
     rcases s.pendingPreKey with _ | p
     · simp [Record.msgField]
     · dsimp only [Option.map_some, Record.msgField]
       have h0 := lenField_length_le 9 (Record.encPendingPreKey p)
-      have heq : (Record.encPendingPreKey p).length =
-          (Record.optUint32Field 1 p.preKeyId).length +
+      have heq : (Record.encPendingPreKey p).length = (Record.optUint32Field 1 p.preKeyId).length +
           (Record.bytesField 2 p.baseKey.serialize).length +
           (Record.int32Field 3 p.signedPreKeyId).length +
           (Record.uint64Field 4 p.timestamp).length := by
@@ -157,15 +147,13 @@ private theorem encodeRecord_some_length_le_fileCap
   have h10 := uint32Field_length_le 10 s.remoteRegistrationId
   have h11 := uint32Field_length_le 11 s.localRegistrationId
   have h13 := bytesField_length_le 13 s.aliceBaseKey
-  have h14 :
-      (Record.msgField 14 (s.pendingKyberPreKey.map Record.encPendingKyber)).length ≤ 20060 := by
+  have h14 : (Record.msgField 14 (s.pendingKyberPreKey.map Record.encPendingKyber)).length ≤ 20060 := by
     rcases hp : s.pendingKyberPreKey with _ | pkp
     · simp [Record.msgField]
     · rw [hp] at hkyber
       dsimp only [Option.map_some, Record.msgField]
       have h0 := lenField_length_le 14 (Record.encPendingKyber pkp)
-      have heq : (Record.encPendingKyber pkp).length =
-          (Record.uint32Field 1 pkp.preKeyId).length +
+      have heq : (Record.encPendingKyber pkp).length = (Record.uint32Field 1 pkp.preKeyId).length +
             (Record.bytesField 2 pkp.ciphertext).length := by
         simp [Record.encPendingKyber]
       have ha := uint32Field_length_le 1 pkp.preKeyId
@@ -234,22 +222,18 @@ private theorem mem_encodeDir_kyberOneTime (W : PEParams) (st : PqParty) {id : B
     {k : Option PqKyberKey} (hm : (id, k) ∈ st.kyberOneTime) :
     ∃ v, (oneTimeKyberPreKeyFile id, v) ∈ encodeDir W st := by
   rcases k with _ | sk
-  · refine ⟨[], List.mem_append.mpr (Or.inl (List.mem_append.mpr (Or.inr
-      (List.mem_map.mpr ⟨(id, none), hm, rfl⟩))))⟩
+  · refine ⟨[], List.mem_append.mpr (Or.inl (List.mem_append.mpr (Or.inr (List.mem_map.mpr ⟨(id, none), hm, rfl⟩))))⟩
   · refine ⟨kyberRecordBytes id sk, List.mem_append.mpr (Or.inl (List.mem_append.mpr (Or.inr
       (List.mem_map.mpr ⟨(id, some sk), hm, rfl⟩))))⟩
 
 private theorem mem_encodeDir_kyberLastResort (W : PEParams) (st : PqParty) {id : BitVec 32}
-    {k : PqKyberKey} {seen : List (BitVec 32 × List.Vector (BitVec 8) 32)}
-    (hm : (id, k, seen) ∈ st.kyberLastResort) :
+    {k : PqKyberKey} {seen : List (BitVec 32 × List.Vector (BitVec 8) 32)} (hm : (id, k, seen) ∈ st.kyberLastResort) :
     (lastResortKyberPreKeyFile id, kyberRecordBytes id k) ∈ encodeDir W st := by
   unfold encodeDir
   refine List.mem_append.mpr (Or.inr ?_)
-  exact List.mem_flatten.mpr ⟨_, List.mem_map.mpr ⟨(id, k, seen), hm, rfl⟩,
-    List.mem_cons_self ..⟩
+  exact List.mem_flatten.mpr ⟨_, List.mem_map.mpr ⟨(id, k, seen), hm, rfl⟩, List.mem_cons_self ..⟩
 
-private def aliceBaseFiles (W : PEParams) (me : LocalIdentity) (pid : Option IdentityKey) :
-    List (String × HwBytes) :=
+private def aliceBaseFiles (W : PEParams) (me : LocalIdentity) (pid : Option IdentityKey) : List (String × HwBytes) :=
   [(addressFile, textBytes (partyAddress .A).text),
    (identityKeyPairFile, CryptoVerification.RecordCodecs.IdentityKeyPairStructure.encode
       ⟨djbKey (keyPairOf W.C me.idPriv).publicKey.bytes, me.idPriv.toList⟩),
@@ -261,8 +245,7 @@ private def aliceBaseFiles (W : PEParams) (me : LocalIdentity) (pid : Option Ide
 private theorem encodeDir_eq_aliceBase_append (W : PEParams) (st : PqParty)
     (hp : st.party = .A) (hsig : st.signed = []) (hot : st.oneTime = [])
     (hkot : st.kyberOneTime = []) (hklr : st.kyberLastResort = []) :
-    encodeDir W st = aliceBaseFiles W st.me st.peerId ++
-      (match st.session with
+    encodeDir W st = aliceBaseFiles W st.me st.peerId ++ (match st.session with
        | some (x, g) => [(sessionFile (partyAddress .B), encodeRecordUnderExtras (fun _ => x) g)]
        | none => []) := by
   unfold encodeDir aliceBaseFiles
@@ -271,8 +254,7 @@ private theorem encodeDir_eq_aliceBase_append (W : PEParams) (st : PqParty)
   rfl
 
 private theorem nv_wfPq_nvStA2 : PqxdhPartyInSpecDomain nvW nvStA2 := by
-  have hInit : initiateState nvX nvW .A nvStA0.me nvBundleB nvTapeA =
-      some (nvXA, ⟨.A, nvSA0, 0, [0]⟩) := by
+  have hInit : initiateState nvX nvW .A nvStA0.me nvBundleB nvTapeA = some (nvXA, ⟨.A, nvSA0, 0, [0]⟩) := by
     have h1 := nv_step1_init
     unfold pqInitModel at h1
     have htr : nvStA0.trusts ⟨⟨nvBundleB.idPub⟩⟩ = true := rfl
@@ -291,8 +273,7 @@ private theorem nv_wfPq_nvStA2 : PqxdhPartyInSpecDomain nvW nvStA2 := by
   have hR1 : ReachablePqxdhSession nvW nvStA2.me nvXA
       (((pqxdhSessionParams nvW).send ⟨.A, nvSA0, 0, [0]⟩ nvPt1 nvCoins64A).1) :=
     ReachablePqxdhSession.send nvPt1 nvCoins64A hR0 nv_encRec_nvSA0_lt_31
-  have hSendEq :
-      ((pqxdhSessionParams nvW).send ⟨.A, nvSA0, 0, [0]⟩ nvPt1 nvCoins64A).1.party = .A ∧
+  have hSendEq : ((pqxdhSessionParams nvW).send ⟨.A, nvSA0, 0, [0]⟩ nvPt1 nvCoins64A).1.party = .A ∧
       ((pqxdhSessionParams nvW).send ⟨.A, nvSA0, 0, [0]⟩ nvPt1 nvCoins64A).1.session = nvSA1 := by
     have hm := nv_msgEncrypt1
     unfold pqxdhSessionParams at hm
@@ -345,8 +326,7 @@ private theorem nv_wfPq_nvStA2 : PqxdhPartyInSpecDomain nvW nvStA2 := by
   · decide
   · decide
 
-private theorem pendingPreKey_tryDecryptFromRecord_false {PQC : Type}
-    (C : Crypto) (S : Spqr HwBytes PQC)
+private theorem pendingPreKey_tryDecryptFromRecord_false {PQC : Type} (C : Crypto) (S : Spqr HwBytes PQC)
     (expected : Option HwBytes) (m : SignalMessage) (msgType : MessageType) (coins : BitVec 256)
     (st st' : SessionState HwBytes) (pt : HwBytes)
     (h : SessionState.tryDecryptFromRecord C S expected m msgType coins st = (.ok pt, st')) :
@@ -382,27 +362,23 @@ private theorem pendingPreKey_tryDecryptFromRecord_false {PQC : Type}
           rcases hd with ⟨_, rfl⟩
           rfl
 
-private theorem identityKey_serialize_inj {k₁ k₂ : IdentityKey}
-    (h : k₁.serialize = k₂.serialize) : k₁ = k₂ := by
+private theorem identityKey_serialize_inj {k₁ k₂ : IdentityKey} (h : k₁.serialize = k₂.serialize) : k₁ = k₂ := by
   rcases k₁ with ⟨⟨v₁⟩⟩
   rcases k₂ with ⟨⟨v₂⟩⟩
   have hv : v₁ = v₂ := List.Vector.eq v₁ v₂ ((List.cons.inj h).2)
   subst hv
   rfl
 
-private theorem regularFileList_coins (v : HwBytes) :
-    Symbolic.Swarm.CREF.Cli.RegularFileList [(coinsFile, v)] :=
+private theorem regularFileList_coins (v : HwBytes) : Symbolic.Swarm.CREF.Cli.RegularFileList [(coinsFile, v)] :=
   Symbolic.Swarm.CREF.Cli.regularFile_root (by decide) (by decide) (by decide) (by decide)
 
-private theorem filesOf_pqRecvInputs_coins (P : PEParams) (st : PqParty)
-    (c : HwBytes) (rc : BitVec 256) :
+private theorem filesOf_pqRecvInputs_coins (P : PEParams) (st : PqParty) (c : HwBytes) (rc : BitVec 256) :
     filesOf (pqRecvInputs P st c rc).files coinsFile = some (HMAC.keyToBytes32 rc) := by
   open Symbolic.Swarm.CREF.Cli in
   have hcoins := regularFileList_coins (HMAC.keyToBytes32 rc)
   simp only [pqRecvInputs, pqInputs, List.append_nil]
   rw [filesOf_append_of_regular (regularFileList_encodeDir P st) hcoins coinsFile]
-  have hc : filesOf [(coinsFile, HMAC.keyToBytes32 rc)] coinsFile =
-      some (HMAC.keyToBytes32 rc) := by
+  have hc : filesOf [(coinsFile, HMAC.keyToBytes32 rc)] coinsFile = some (HMAC.keyToBytes32 rc) := by
     rw [filesOf_eq_optFold hcoins coinsFile]
     simp
   rw [hc]
@@ -425,10 +401,8 @@ private theorem filesOf_pqRecvInputs_nonCoins (P : PEParams) (st : PqParty)
   simp [hc]
 
 private theorem filesOf_encodeDir_alice_ne_session (W : PEParams) (st : PqParty)
-    (x : RecordExtras) (g : GhostState HwBytes) (p : String)
-    (hp : st.party = .A) (hs : st.session = some (x, g))
-    (hsig : st.signed = []) (hot : st.oneTime = [])
-    (hkot : st.kyberOneTime = []) (hklr : st.kyberLastResort = [])
+    (x : RecordExtras) (g : GhostState HwBytes) (p : String) (hp : st.party = .A) (hs : st.session = some (x, g))
+    (hsig : st.signed = []) (hot : st.oneTime = []) (hkot : st.kyberOneTime = []) (hklr : st.kyberLastResort = [])
     (hsp : Arm64.normalizePath p ≠ Arm64.normalizePath (sessionFile (partyAddress .B))) :
     filesOf (encodeDir W st) p = filesOf (aliceBaseFiles W st.me st.peerId) p := by
   open Symbolic.Swarm.CREF.Cli in
@@ -437,8 +411,7 @@ private theorem filesOf_encodeDir_alice_ne_session (W : PEParams) (st : PqParty)
     rw [encodeDir_eq_aliceBase_append W st hp hsig hot hkot hklr, hs]
   have hreg := regularFileList_encodeDir W st
   rw [heq] at hreg ⊢
-  have hb : RegularFileList (aliceBaseFiles W st.me st.peerId) :=
-    fun f hf => hreg f (List.mem_append_left _ hf)
+  have hb : RegularFileList (aliceBaseFiles W st.me st.peerId) := fun f hf => hreg f (List.mem_append_left _ hf)
   have hs_reg : RegularFileList [(sessionFile (partyAddress .B), encodeRecordUnderExtras (fun _ => x) g)] :=
     fun f hf => hreg f (List.mem_append_right _ hf)
   rw [filesOf_append_of_regular hb hs_reg p]
@@ -454,8 +427,7 @@ private theorem filesOf_encodeDir_alice_none_of_head (W : PEParams) (st₁ : PqP
     (hp₁ : st₁.party = .A) (hsig₁ : st₁.signed = []) (hot₁ : st₁.oneTime = [])
     (hkot₁ : st₁.kyberOneTime = []) (hklr₁ : st₁.kyberLastResort = [])
     (hpid₁ : st₁.peerId = some pid) (hsess₁ : st₁.session = some (x₁, g₁))
-    {p d : String}
-    (hhd : (Arm64.normalizePath p).head? = some d)
+    {p d : String} (hhd : (Arm64.normalizePath p).head? = some d)
     (hnd : d ∉ ["address", "identity-key-pair", "registration-id", "identities", "sessions"]) :
     filesOf (encodeDir W st₁) p = none := by
   open Symbolic.Swarm.CREF.Cli in
@@ -505,8 +477,7 @@ private theorem pqRecvWhisperModel_transfer
     (W : PEParams) (st₁ st₂ : PqParty) (x₁ x₂ : RecordExtras) (g₁ g₂ : GhostState HwBytes)
     (s' : SessionState HwBytes) (body pt : HwBytes) (rc : BitVec 256) (pid : IdentityKey)
     (hs₁ : st₁.session = some (x₁, g₁)) (hs₂ : st₂.session = some (x₂, g₂))
-    (hp : g₂.party = g₁.party) (hss : g₂.session = g₁.session)
-    (htr : ∀ k, st₂.trusts k = st₁.trusts k)
+    (hp : g₂.party = g₁.party) (hss : g₂.session = g₁.session) (htr : ∀ k, st₂.trusts k = st₁.trusts k)
     (h1 : pqRecvWhisperModel W st₁ body rc =
       some (some ({ st₁ with peerId := some pid, session := some (x₁, { g₁ with session := s' }) }, pt))) :
     pqRecvWhisperModel W st₂ body rc =
@@ -528,8 +499,7 @@ private theorem pqRecvWhisperModel_transfer
       · simp only [hrem, htr k] at h1 ⊢
         cases htk : st₁.trusts k
         · simp [htk] at h1
-        · simp only [htk, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-            Option.some.injEq, Prod.mk.injEq] at h1 ⊢
+        · simp only [htk, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at h1 ⊢
           obtain ⟨hstEq, rfl⟩ := h1
           have hsEq := congrArg PqParty.session hstEq
           have hkEq := congrArg PqParty.peerId hstEq
@@ -544,16 +514,12 @@ private theorem pqRecvWhisper_observe_congr_alice (W : PEParams) (st₁ st₂ : 
     (body₁ body₂ pt : HwBytes) (rc₁ rc₂ : BitVec 256)
     (hwf₁ : PqxdhPartyInSpecDomain W st₁) (hwf₂ : PqxdhPartyInSpecDomain W st₂)
     (hp₁ : st₁.party = .A) (hsig₁ : st₁.signed = []) (hot₁ : st₁.oneTime = [])
-    (hkot₁ : st₁.kyberOneTime = []) (hklr₁ : st₁.kyberLastResort = [])
-    (hpid₁ : st₁.peerId = some pid)
-    (hsess₁ : st₁.session = some (x₁, ⟨.A, s₁, 0, [0]⟩))
-    (hstep : pqRecvWhisperModel W st₁ body₁ rc₁ =
+    (hkot₁ : st₁.kyberOneTime = []) (hklr₁ : st₁.kyberLastResort = []) (hpid₁ : st₁.peerId = some pid)
+    (hsess₁ : st₁.session = some (x₁, ⟨.A, s₁, 0, [0]⟩)) (hstep : pqRecvWhisperModel W st₁ body₁ rc₁ =
       some (some ({ st₁ with peerId := some pid, session := some (x₁, ⟨.A, s₁', 0, [0]⟩) }, pt)))
-    (heq : DY.Libsignal.Composed.Refinement.Cli.InputsEquiv
-      (pqRecvInputs W st₁ (wireWhisper :: body₁) rc₁)
+    (heq : DY.Libsignal.Composed.Refinement.Cli.InputsEquiv (pqRecvInputs W st₁ (wireWhisper :: body₁) rc₁)
       (pqRecvInputs W st₂ (wireWhisper :: body₂) rc₂)) :
-    pqxdhExpectedOutcome W (pqRecvInputs W st₁ (wireWhisper :: body₁) rc₁)
-        (pqRecvWhisperModel W st₁ body₁ rc₁) =
+    pqxdhExpectedOutcome W (pqRecvInputs W st₁ (wireWhisper :: body₁) rc₁) (pqRecvWhisperModel W st₁ body₁ rc₁) =
       pqxdhExpectedOutcome W (pqRecvInputs W st₂ (wireWhisper :: body₂) rc₂)
         (pqRecvWhisperModel W st₂ body₂ rc₂) := by
   open Symbolic.Swarm.CREF.Cli in
@@ -575,10 +541,8 @@ private theorem pqRecvWhisper_observe_congr_alice (W : PEParams) (st₁ st₂ : 
       filesOf (encodeDir W st₁) p = filesOf (encodeDir W st₂) p := by
     intro p hp
     have h0 := heq.2.2.2 p
-    rwa [filesOf_pqRecvInputs_nonCoins _ _ _ _ p hp,
-      filesOf_pqRecvInputs_nonCoins _ _ _ _ p hp] at h0
-  have hno_mem : ∀ (p d : String) (g : String × HwBytes),
-      (Arm64.normalizePath p).head? = some d →
+    rwa [filesOf_pqRecvInputs_nonCoins _ _ _ _ p hp, filesOf_pqRecvInputs_nonCoins _ _ _ _ p hp] at h0
+  have hno_mem : ∀ (p d : String) (g : String × HwBytes), (Arm64.normalizePath p).head? = some d →
       d ∉ ["address", "identity-key-pair", "registration-id", "identities", "sessions", "coins"] →
       g ∈ encodeDir W st₂ →
       Arm64.normalizePath p = Arm64.normalizePath g.1 → False := by
@@ -591,49 +555,19 @@ private theorem pqRecvWhisper_observe_congr_alice (W : PEParams) (st₁ st₂ : 
     rw [hdir p hnc] at hnone
     exact filesOf_ne_none_of_mem (regularFileList_encodeDir W st₂) hmem hpq hnone
   have hsig : st₂.signed = [] := by
-    cases hs : st₂.signed with
-    | nil => rfl
-    | cons kv _ =>
-      rcases kv with ⟨id, k⟩
-      have hhd : (Arm64.normalizePath (signedPreKeyFile id)).head? = some "signed-pre-keys" := by
-        simpa [signedPreKeyFile] using head_norm_dir_nat_suf "signed-pre-keys" "" id.toNat
-          (by decide) (by decide) (by decide) (by decide)
-      have hm : (id, k) ∈ st₂.signed := by rw [hs]; exact List.mem_cons_self ..
-      exact False.elim (hno_mem _ _ _ hhd (by decide) (mem_encodeDir_signed W st₂ hm) rfl)
+    cases hs : st₂.signed with | nil => rfl | cons kv _ =>
+      exact False.elim (hno_mem _ _ _ (by simpa [signedPreKeyFile] using head_norm_dir_nat_suf "signed-pre-keys" "" kv.1.toNat (by decide) (by decide) (by decide) (by decide)) (by decide) (mem_encodeDir_signed W st₂ (by rw [hs]; exact List.mem_cons_self ..)) rfl)
   have hot : st₂.oneTime = [] := by
-    cases ho : st₂.oneTime with
-    | nil => rfl
-    | cons kv _ =>
-      rcases kv with ⟨id, k⟩
-      have hhd : (Arm64.normalizePath (oneTimePreKeyFile id)).head? = some "one-time-pre-keys" := by
-        simpa [oneTimePreKeyFile] using head_norm_dir_nat_suf "one-time-pre-keys" "" id.toNat
-          (by decide) (by decide) (by decide) (by decide)
-      have hm : (id, k) ∈ st₂.oneTime := by rw [ho]; exact List.mem_cons_self ..
-      obtain ⟨_, hmem⟩ := mem_encodeDir_oneTime W st₂ hm
-      exact False.elim (hno_mem _ _ _ hhd (by decide) hmem rfl)
+    cases ho : st₂.oneTime with | nil => rfl | cons kv _ =>
+      obtain ⟨_, hmem⟩ := mem_encodeDir_oneTime W st₂ (by rw [ho]; exact List.mem_cons_self ..)
+      exact False.elim (hno_mem _ _ _ (by simpa [oneTimePreKeyFile] using head_norm_dir_nat_suf "one-time-pre-keys" "" kv.1.toNat (by decide) (by decide) (by decide) (by decide)) (by decide) hmem rfl)
   have hkot : st₂.kyberOneTime = [] := by
-    cases hk : st₂.kyberOneTime with
-    | nil => rfl
-    | cons kv _ =>
-      rcases kv with ⟨id, k⟩
-      have hhd : (Arm64.normalizePath (oneTimeKyberPreKeyFile id)).head? =
-          some "one-time-kyber-pre-keys" := by
-        simpa [oneTimeKyberPreKeyFile] using head_norm_dir_nat_suf "one-time-kyber-pre-keys" ""
-          id.toNat (by decide) (by decide) (by decide) (by decide)
-      have hm : (id, k) ∈ st₂.kyberOneTime := by rw [hk]; exact List.mem_cons_self ..
-      obtain ⟨_, hmem⟩ := mem_encodeDir_kyberOneTime W st₂ hm
-      exact False.elim (hno_mem _ _ _ hhd (by decide) hmem rfl)
+    cases hk : st₂.kyberOneTime with | nil => rfl | cons kv _ =>
+      obtain ⟨_, hmem⟩ := mem_encodeDir_kyberOneTime W st₂ (by rw [hk]; exact List.mem_cons_self ..)
+      exact False.elim (hno_mem _ _ _ (by simpa [oneTimeKyberPreKeyFile] using head_norm_dir_nat_suf "one-time-kyber-pre-keys" "" kv.1.toNat (by decide) (by decide) (by decide) (by decide)) (by decide) hmem rfl)
   have hklr : st₂.kyberLastResort = [] := by
-    cases hl : st₂.kyberLastResort with
-    | nil => rfl
-    | cons kvs _ =>
-      rcases kvs with ⟨id, k, seen⟩
-      have hhd : (Arm64.normalizePath (lastResortKyberPreKeyFile id)).head? =
-          some "last-resort-kyber-pre-keys" := by
-        simpa [lastResortKyberPreKeyFile] using head_norm_dir_nat_suf "last-resort-kyber-pre-keys" ""
-          id.toNat (by decide) (by decide) (by decide) (by decide)
-      have hm : (id, k, seen) ∈ st₂.kyberLastResort := by rw [hl]; exact List.mem_cons_self ..
-      exact False.elim (hno_mem _ _ _ hhd (by decide) (mem_encodeDir_kyberLastResort W st₂ hm) rfl)
+    cases hl : st₂.kyberLastResort with | nil => rfl | cons kvs _ =>
+      exact False.elim (hno_mem _ _ _ (by simpa [lastResortKyberPreKeyFile] using head_norm_dir_nat_suf "last-resort-kyber-pre-keys" "" kvs.1.toNat (by decide) (by decide) (by decide) (by decide)) (by decide) (mem_encodeDir_kyberLastResort W st₂ (by rw [hl]; exact List.mem_cons_self ..)) rfl)
   have hnd_st₂ : ((encodeDir W st₂).map fun f => Arm64.normalizePath f.1).Nodup :=
     encodeDir_norm_nodup W st₂ (by simp [hsig]) (by simp [hot]) hkot (by simp [hklr])
   have hnd_st₁ : ((encodeDir W st₁).map fun f => Arm64.normalizePath f.1).Nodup :=
@@ -642,9 +576,7 @@ private theorem pqRecvWhisper_observe_congr_alice (W : PEParams) (st₁ st₂ : 
     have hp_id := hdir (identityFile (partyAddressName .B)) (by decide)
     have h1_id : filesOf (encodeDir W st₁) (identityFile (partyAddressName .B)) = some pid.serialize :=
       filesOf_eq_some_of_mem_nodup (regularFileList_encodeDir W st₁) hnd_st₁
-        (by rw [encodeDir_eq_aliceBase_append W st₁ hp₁ hsig₁ hot₁ hkot₁ hklr₁, hpid₁]
-            exact List.mem_append.mpr (Or.inl (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-              (List.mem_cons_of_mem _ (List.mem_cons_self ..)))))) rfl
+        (by rw [encodeDir_eq_aliceBase_append W st₁ hp₁ hsig₁ hot₁ hkot₁ hklr₁, hpid₁]; simp [aliceBaseFiles]) rfl
     rw [h1_id] at hp_id
     cases hpi : st₂.peerId with
     | none =>
@@ -653,26 +585,16 @@ private theorem pqRecvWhisper_observe_congr_alice (W : PEParams) (st₁ st₂ : 
         rw [encodeDir_eq_aliceBase_append W st₂ hparty hsig hot hkot hklr, hpi] at hf
         dsimp only [aliceBaseFiles, List.append_nil] at hf
         rcases List.mem_append.mp hf with hf1 | hfs
-        · rcases List.mem_cons.mp hf1 with rfl | hf2
-          · dsimp only at hfn; exact absurd hfn (by decide)
-          · rcases List.mem_cons.mp hf2 with rfl | hf3
-            · dsimp only at hfn; exact absurd hfn (by decide)
-            · rcases List.mem_cons.mp hf3 with rfl | hf4
-              · dsimp only at hfn; exact absurd hfn (by decide)
-              · nomatch hf4
+        · simp only [List.append_nil, List.mem_cons, List.not_mem_nil, or_false] at hf1
+          rcases hf1 with rfl | rfl | rfl <;> (dsimp only at hfn; exact absurd hfn (by decide))
         · cases hs1 : st₂.session with
           | none => rw [hs1] at hfs; nomatch hfs
-          | some xg =>
-            rcases xg with ⟨x2, g2⟩
-            rw [hs1, List.mem_singleton] at hfs
-            subst hfs; dsimp only at hfn; exact absurd hfn (by decide)
+          | some xg => rw [hs1, List.mem_singleton] at hfs; subst hfs; dsimp only at hfn; exact absurd hfn (by decide)
       rw [hst_none] at hp_id; cases hp_id
     | some k =>
       have hst_id : filesOf (encodeDir W st₂) (identityFile (partyAddressName .B)) = some k.serialize :=
         filesOf_eq_some_of_mem_nodup (regularFileList_encodeDir W st₂) hnd_st₂
-          (by rw [encodeDir_eq_aliceBase_append W st₂ hparty hsig hot hkot hklr, hpi]
-              exact List.mem_append.mpr (Or.inl (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-                (List.mem_cons_of_mem _ (List.mem_cons_self ..)))))) rfl
+          (by rw [encodeDir_eq_aliceBase_append W st₂ hparty hsig hot hkot hklr, hpi]; simp [aliceBaseFiles]) rfl
       rw [hst_id] at hp_id
       exact congrArg some (identityKey_serialize_inj (Option.some.inj hp_id)).symm
   have hsess_ex : ∃ x g, st₂.session = some (x, g) ∧
@@ -688,18 +610,9 @@ private theorem pqRecvWhisper_observe_congr_alice (W : PEParams) (st₁ st₂ : 
     | none =>
       have hst_none : filesOf (encodeDir W st₂) (sessionFile (partyAddress .B)) = none := by
         refine filesOf_eq_none_of_forall_ne (regularFileList_encodeDir W st₂) fun f hf hfn => ?_
-        rw [encodeDir_eq_aliceBase_append W st₂ hparty hsig hot hkot hklr, hpeer, hs,
-          List.append_nil] at hf
-        dsimp only [aliceBaseFiles, List.cons_append, List.nil_append] at hf
-        rcases List.mem_cons.mp hf with rfl | hf1
-        · dsimp only at hfn; exact absurd hfn (by decide)
-        · rcases List.mem_cons.mp hf1 with rfl | hf2
-          · dsimp only at hfn; exact absurd hfn (by decide)
-          · rcases List.mem_cons.mp hf2 with rfl | hf3
-            · dsimp only at hfn; exact absurd hfn (by decide)
-            · rcases List.mem_cons.mp hf3 with rfl | hf4
-              · dsimp only at hfn; exact absurd hfn (by decide)
-              · nomatch hf4
+        rw [encodeDir_eq_aliceBase_append W st₂ hparty hsig hot hkot hklr, hpeer, hs, List.append_nil] at hf
+        simp only [aliceBaseFiles, List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hf
+        rcases hf with rfl | rfl | rfl | rfl <;> (dsimp only at hfn; exact absurd hfn (by decide))
       rw [hst_none] at hp_s; cases hp_s
     | some xg =>
       rcases xg with ⟨x, g⟩
@@ -721,7 +634,7 @@ private theorem pqRecvWhisper_observe_congr_alice (W : PEParams) (st₁ st₂ : 
     simp only [PqParty.trusts, hpeer, hpid₁]
   have hmodel_st :
       pqRecvWhisperModel W st₂ body₁ rc₁ =
-      some (some ({ st₂ with peerId := some pid
+      some (some ({ st₂ with peerId := some pid,
                              session := some (x, { g with session := s₁' }) }, pt)) ∧
       s₁'.pendingPreKey = false :=
     pqRecvWhisperModel_transfer W st₁ st₂ x₁ x ⟨.A, s₁, 0, [0]⟩ g s₁' body₁ pt
@@ -733,8 +646,7 @@ private theorem pqRecvWhisper_observe_congr_alice (W : PEParams) (st₁ st₂ : 
     { st₂ with peerId := some pid, session := some (x, { g with session := s₁' }) }
   have hrec_new : encodeRecordUnderExtras (fun _ => x) { g with session := s₁' } =
       encodeRecordUnderExtras (fun _ => x₁) ⟨.A, s₁', 0, [0]⟩ := by
-    rw [encodeRecordX_clearPending_eq_storedSession x g s₁' hmodel_st.2,
-      ← hpqs,
+    rw [encodeRecordX_clearPending_eq_storedSession x g s₁' hmodel_st.2, ← hpqs,
       ← encodeRecordX_clearPending_eq_storedSession x₁ ⟨.A, s₁, 0, [0]⟩ s₁' hmodel_st.2]
   have hnd_st₁'' : ((encodeDir W st₁'').map fun f => Arm64.normalizePath f.1).Nodup :=
     encodeDir_norm_nodup W st₁'' (by simp [st₁'', hsig₁]) (by simp [st₁'', hot₁]) hkot₁
@@ -745,8 +657,7 @@ private theorem pqRecvWhisper_observe_congr_alice (W : PEParams) (st₁ st₂ : 
   have hdir_after : ∀ p, filesOf (encodeDir W st₁'') p = filesOf (encodeDir W st₂') p := by
     intro p
     by_cases hsp : Arm64.normalizePath p = Arm64.normalizePath (sessionFile (partyAddress .B))
-    · have h1 : filesOf (encodeDir W st₁'') p =
-          some (encodeRecordUnderExtras (fun _ => x₁) ⟨.A, s₁', 0, [0]⟩) :=
+    · have h1 : filesOf (encodeDir W st₁'') p = some (encodeRecordUnderExtras (fun _ => x₁) ⟨.A, s₁', 0, [0]⟩) :=
         filesOf_eq_some_of_mem_nodup (regularFileList_encodeDir W st₁'') hnd_st₁''
           (by rw [encodeDir_eq_aliceBase_append W st₁'' hp₁ hsig₁ hot₁ hkot₁ hklr₁]
               exact List.mem_append.mpr (Or.inr (List.mem_cons_self ..))) hsp
@@ -780,8 +691,7 @@ private theorem pqRecvWhisper_observe_congr_alice (W : PEParams) (st₁ st₂ : 
         have hst'_eq : filesOf (encodeDir W st₂') p = filesOf (encodeDir W st₂) p := by
           have h1 := filesOf_encodeDir_alice_ne_session W st₂' x { g with session := s₁' } p
             hparty rfl hsig hot hkot hklr hsp
-          have h2 := filesOf_encodeDir_alice_ne_session W st₂ x g p
-            hparty hsess hsig hot hkot hklr hsp
+          have h2 := filesOf_encodeDir_alice_ne_session W st₂ x g p hparty hsess hsig hot hkot hklr hsp
           have hme : st₂'.me = st₂.me := rfl; have hpid : st₂'.peerId = st₂.peerId := hpeer.symm
           rw [h1, h2, hme, hpid]
         rw [hA3_eq, hst'_eq, hdir p hcp]
@@ -796,10 +706,8 @@ private theorem pqRecvWhisper_observe_congr_alice (W : PEParams) (st₁ st₂ : 
     filesOf_append_of_regular hiS (regularFileList_encodeDir W st₂') p,
     hdir_after p, heq.2.2.2 p]
 
-theorem pqModelPost_recvWhisper_nonvacuous_spqr_on_aux
-    (interp : CryptoProofLib.Refinement.ExternInterpretation) :
-    ∃ (P : PEParams) (st st' : PqParty) (body pt : HwBytes) (rc : BitVec 256)
-      (i : Inputs) (o : Outcome),
+theorem pqModelPost_recvWhisper_nonvacuous_spqr_on_aux (interp : CryptoProofLib.Refinement.ExternInterpretation) :
+    ∃ (P : PEParams) (st st' : PqParty) (body pt : HwBytes) (rc : BitVec 256) (i : Inputs) (o : Outcome),
       PqxdhPartyInSpecDomain P st ∧ body.length < 2 ^ 32 ∧
       i = pqRecvInputs P st (wireWhisper :: body) rc ∧
       pqRecvWhisperModel P st body rc = some (some (st', pt)) ∧
@@ -812,8 +720,7 @@ theorem pqModelPost_recvWhisper_nonvacuous_spqr_on_aux
     { nvStA2 with peerId := some ⟨nvIdB.publicKey⟩, session := some (nvXA, ⟨.A, sA2, 0, [0]⟩) }
   let i : Inputs := pqRecvInputs nvW nvStA2 (wireWhisper :: nvBody2) 9#256
   let o : Outcome := pqxdhExpectedOutcome nvW i (some (some (st', nvPt2)))
-  refine ⟨nvW, nvStA2, st', nvBody2, nvPt2, 9#256, i, o,
-    nv_wfPq_nvStA2, by decide, rfl, hstep5, rfl,
+  refine ⟨nvW, nvStA2, st', nvBody2, nvPt2, 9#256, i, o, nv_wfPq_nvStA2, by decide, rfl, hstep5, rfl,
     ⟨nvPt2, _, rfl⟩, ⟨nvXA, ⟨.A, sA2, 0, [0]⟩, rfl, hsA2pq ▸ nvPqA2_ne_nil⟩, ?_⟩
   constructor
   · intro _ _ _ _ _ _ heq; exact absurd (List.cons.inj heq.1).1 (by decide)
@@ -854,8 +761,7 @@ def nvMlKem : CryptoVerification.LibsignalSpqrV1.MlKem where
   decaps := fun _ _ _ => List.Vector.replicate 32 1#8
   validPk := fun _ _ => true
 
-def nvPubKeyA : List.Vector (BitVec 8) 32 :=
-  ⟨9#8 :: List.replicate 31 0#8, rfl⟩
+def nvPubKeyA : List.Vector (BitVec 8) 32 := ⟨9#8 :: List.replicate 31 0#8, rfl⟩
 
 def nvPubKeyB : List.Vector (BitVec 8) 32 :=
   ⟨[0xab#8, 0xbb#8, 0x90#8, 0x4f#8, 0x2c#8, 0x8f#8, 0x86#8, 0xf7#8,
@@ -863,8 +769,7 @@ def nvPubKeyB : List.Vector (BitVec 8) 32 :=
     0xcb#8, 0xad#8, 0x7b#8, 0x33#8, 0x2d#8, 0x85#8, 0x92#8, 0x7b#8,
     0x48#8, 0x5e#8, 0x5b#8, 0x0e#8, 0x10#8, 0x49#8, 0xc3#8, 0x4d#8], rfl⟩
 
-def nvSigZero64 : List.Vector (BitVec 8) 64 :=
-  ⟨1#8 :: List.replicate 63 0#8, rfl⟩
+def nvSigZero64 : List.Vector (BitVec 8) 64 := ⟨1#8 :: List.replicate 63 0#8, rfl⟩
 
 def nvCrypto : Crypto where
   F := fun s _ => s
@@ -909,12 +814,10 @@ def nvStB0 : PqParty :=
     session := none
     signed := [(1#32, ⟨List.Vector.replicate 32 2#8, nvSigZero64, 0#64⟩)]
     oneTime := []
-    kyberOneTime := [(2#32, some ⟨List.Vector.replicate 1568 0#8, List.Vector.replicate 3168 0#8,
-      nvSigZero64, 0#64⟩)]
+    kyberOneTime := [(2#32, some ⟨List.Vector.replicate 1568 0#8, List.Vector.replicate 3168 0#8, nvSigZero64, 0#64⟩)]
     kyberLastResort := [] }
 
-def nvBundleB : PreKeyBundleFields :=
-  honestBundle nvW.C nvStB0.me nvKeysB nvSigZero64 nvSigZero64
+def nvBundleB : PreKeyBundleFields := honestBundle nvW.C nvStB0.me nvKeysB nvSigZero64 nvSigZero64
 
 private def nvPrekeyMsgFromSend (stA1 : PqParty) (pt1 coins : HwBytes) : Option PreKeyMessageFields :=
   match stA1.session with
@@ -952,8 +855,7 @@ private theorem of_nvWhisperBodyOf {wire body : HwBytes}
       rw [ht, Option.some.inj h]
     · cases h
 
-def nvTapeA : List.Vector (BitVec 8) initiateTapeLen :=
-  List.Vector.replicate initiateTapeLen 5#8
+def nvTapeA : List.Vector (BitVec 8) initiateTapeLen := List.Vector.replicate initiateTapeLen 5#8
 @[expose] def nvCoins64A : HwBytes := List.replicate 64 6#8
 def nvCoins64B : HwBytes := List.replicate 64 7#8
 def nvPt1 : HwBytes := [0x48#8, 0x69#8]
@@ -961,22 +863,15 @@ def nvPt2 : HwBytes := [0x4F#8, 0x4B#8]
 
 /-- Running the 5-step CLI model roundtrip from empty-session `PqParty` states with SPQR V1 active
 succeeds and produces a non-empty V1 SPQR ratchet state. -/
-theorem pqRecvWhisper_nonvacuous_spqr_on :
-    nvStA0.session = none ∧
-    nvStB0.session = none ∧
+theorem pqRecvWhisper_nonvacuous_spqr_on : nvStA0.session = none ∧ nvStB0.session = none ∧
     ∃ (stA1 stA2 stB1 stB2 stA3 : PqParty) (m1 : PreKeyMessageFields) (wire1 wire2 body2 : HwBytes),
-      pqInitModel nvX nvW nvStA0 nvBundleB nvTapeA =
-        some (some (stA1, [])) ∧
-      pqSendModel nvW stA1 nvPt1 nvCoins64A =
-        some (some (stA2, wire1)) ∧
+      pqInitModel nvX nvW nvStA0 nvBundleB nvTapeA = some (some (stA1, [])) ∧
+      pqSendModel nvW stA1 nvPt1 nvCoins64A = some (some (stA2, wire1)) ∧
       wire1 = wirePrekey :: m1.bytes ∧
-      pqRecvPrekeyModel nvX nvW nvStB0 m1 8#256 =
-        some (some (stB1, nvPt1)) ∧
-      pqSendModel nvW stB1 nvPt2 nvCoins64B =
-        some (some (stB2, wire2)) ∧
+      pqRecvPrekeyModel nvX nvW nvStB0 m1 8#256 = some (some (stB1, nvPt1)) ∧
+      pqSendModel nvW stB1 nvPt2 nvCoins64B = some (some (stB2, wire2)) ∧
       wire2 = wireWhisper :: body2 ∧
-      pqRecvWhisperModel nvW stA2 body2 9#256 =
-        some (some (stA3, nvPt2)) ∧
+      pqRecvWhisperModel nvW stA2 body2 9#256 = some (some (stA3, nvPt2)) ∧
       ∃ x3 g3, stA3.session = some (x3, g3) ∧ g3.session.pqRatchetState ≠ [] :=
   Symbolic.Proofs.Tests.Refinement.Cli.NonVacuityHelpers.mock_nonvacuous_spqr_on
 
@@ -992,10 +887,8 @@ info: 'Symbolic.Tests.Refinement.Cli.pqRecvWhisper_nonvacuous_spqr_on' depends o
 
 /-- Satisfiability of `PqModelPost` on an accepted SPQR-ON whisper `recv` call inside
 `PqxdhPartyInSpecDomain` with a non-empty post-state V1 SPQR ratchet state. -/
-theorem pqModelPost_recvWhisper_nonvacuous_spqr_on
-    (interp : CryptoProofLib.Refinement.ExternInterpretation) :
-    ∃ (P : PEParams) (st st' : PqParty) (body pt : HwBytes) (rc : BitVec 256)
-      (i : Inputs) (o : Outcome),
+theorem pqModelPost_recvWhisper_nonvacuous_spqr_on (interp : CryptoProofLib.Refinement.ExternInterpretation) :
+    ∃ (P : PEParams) (st st' : PqParty) (body pt : HwBytes) (rc : BitVec 256) (i : Inputs) (o : Outcome),
       PqxdhPartyInSpecDomain P st ∧
       body.length < 2 ^ 32 ∧
       i = pqRecvInputs P st (wireWhisper :: body) rc ∧
@@ -1004,8 +897,7 @@ theorem pqModelPost_recvWhisper_nonvacuous_spqr_on
       (∃ out fs, o = .exited 0 out fs) ∧
       (∃ x' g', st'.session = some (x', g') ∧ g'.session.pqRatchetState ≠ []) ∧
       DY.Libsignal.Composed.Refinement.Cli.PqModelPost interp P i o :=
-  Symbolic.Proofs.Tests.Refinement.Cli.NonVacuityHelpers.pqModelPost_recvWhisper_nonvacuous_spqr_on_aux
-    interp
+  Symbolic.Proofs.Tests.Refinement.Cli.NonVacuityHelpers.pqModelPost_recvWhisper_nonvacuous_spqr_on_aux interp
 
 /--
 info: 'Symbolic.Tests.Refinement.Cli.pqModelPost_recvWhisper_nonvacuous_spqr_on' depends on axioms: [propext,

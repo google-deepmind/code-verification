@@ -43,7 +43,7 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvBase
 
 open Arm64 (leBytes64 leBytes128 word32OfBytesLE word64OfBytesLE)
-open Carbon (SepProp Dfrac ptsTo ptsToU128 emp sepConj sepConj_assoc sepConj_comm)
+open AtomSep (SepProp Dfrac ptsTo ptsToU128 emp sepConj sepConj_assoc sepConj_comm)
 open CryptoGames.MLKEM (
   mlkemQ Poly Poly16 polyAdd polySub polyInvNtt vecDotNtt zetasTimesMontgomeryR
   neonBarrettReduce16 neonMontgomeryReduce16 neonMontgomeryMul16
@@ -185,10 +185,10 @@ theorem ptsTo_polyPairBytes_eq (base : BitVec 64) (dq : Dfrac) (p : Poly16)
     have hrest : (polyPairBytes p (i + 1) k).length = 32 * k := polyPairBytes_length p (i + 1) k
     dsimp only [polyPairBytes, polyPairRange, ptsToU128]
     rw [List.append_assoc,
-        Carbon.ptsTo_append (by rw [h16, List.length_append, h16, hrest]; omega), h16]
+        AtomSep.ptsTo_append (by rw [h16, List.length_append, h16, hrest]; omega), h16]
     have ha1 : (base + BitVec.ofNat 64 (32 * i)) + BitVec.ofNat 64 16 =
         base + BitVec.ofNat 64 (32 * i + 16) := by rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-    rw [ha1, Carbon.ptsTo_append (by rw [h16, hrest]; omega), h16]
+    rw [ha1, AtomSep.ptsTo_append (by rw [h16, hrest]; omega), h16]
     have ha2 : (base + BitVec.ofNat 64 (32 * i + 16)) + BitVec.ofNat 64 16 =
         base + BitVec.ofNat 64 (32 * (i + 1)) := by
       rw [BitVec.add_assoc, ← BitVec.ofNat_add, show 32 * i + 16 + 16 = 32 * (i + 1) by omega]

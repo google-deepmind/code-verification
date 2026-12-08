@@ -67,13 +67,13 @@ export LibsignalBinary.Proofs.Spqr.PoolAlloc1a (prost_decode_varint_ok_deserHeap
 
 open Arm64 (USER_VA_LIMIT)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Entails GName AbiSpec AbiCallOk Reaches
   ptsTo ptsToU64 ptsToUninit
   sepConj_mono_right sepExists_elim sepExists_intro
   pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngBlock)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ)
 open VerifiedLibraries.RustStd (
@@ -236,15 +236,7 @@ theorem rust_dealloc_deserHeap0_unified_ok {onExit : ProcessOutcome → Prop} {p
       DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
         (remPhys - poolAllocPhys newReq) (remSlots6400 - poolAllocSlots6400 newReq)
 
-@[simp] theorem spqrFinishGrowPoolFreshSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (outPtr : BitVec 64) (gid0 ma0 m0 paFloor saFloor newReq remPhys remSlots6400 : Nat) :
-    (spqrFinishGrowPoolFreshSpec γ pl outPtr gid0 ma0 m0 paFloor saFloor newReq
-      remPhys remSlots6400).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem spqrFinishGrowPoolFreshSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (outPtr : BitVec 64) (gid0 ma0 m0 paFloor saFloor newReq remPhys remSlots6400 : Nat) :
-    (spqrFinishGrowPoolFreshSpec γ pl outPtr gid0 ma0 m0 paFloor saFloor newReq
-      remPhys remSlots6400).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames spqrFinishGrowPoolFreshSpec
 
 @[expose] def spqrFinishGrowPoolReallocSpec (γ : GName) (pl : LinkPlacement)
     (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
@@ -274,17 +266,7 @@ theorem rust_dealloc_deserHeap0_unified_ok {onExit : ProcessOutcome → Prop} {p
       DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
         (remPhys - poolAllocPhys newReq) (remSlots6400 - poolAllocSlots6400 newReq)
 
-@[simp] theorem spqrFinishGrowPoolReallocSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (gid0 ma0 m0 paFloor saFloor oldReq newReq remPhys remSlots6400 : Nat) :
-    (spqrFinishGrowPoolReallocSpec γ pl outPtr oldPtr bs gid0 ma0 m0 paFloor saFloor oldReq newReq
-      remPhys remSlots6400).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem spqrFinishGrowPoolReallocSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (gid0 ma0 m0 paFloor saFloor oldReq newReq remPhys remSlots6400 : Nat) :
-    (spqrFinishGrowPoolReallocSpec γ pl outPtr oldPtr bs gid0 ma0 m0 paFloor saFloor oldReq newReq
-      remPhys remSlots6400).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames spqrFinishGrowPoolReallocSpec
 
 theorem spqr_finish_grow_pool_fresh_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {γ : GName}
@@ -372,15 +354,7 @@ theorem spqr_finish_grow_pool_realloc_atom_ok {onExit : ProcessOutcome → Prop}
       DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
         (remPhys - poolAllocPhys newReq) (remSlots6400 - poolAllocSlots6400 newReq)
 
-@[simp] theorem spqrDoReservePoolFreshSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (ea es gid0 ma0 m0 pf sf rp rs : Nat) :
-    (spqrDoReservePoolFreshSpec γ pl selfPtr oldPtr ea es gid0 ma0 m0 pf sf rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem spqrDoReservePoolFreshSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (ea es gid0 ma0 m0 pf sf rp rs : Nat) :
-    (spqrDoReservePoolFreshSpec γ pl selfPtr oldPtr ea es gid0 ma0 m0 pf sf rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames spqrDoReservePoolFreshSpec
 
 @[expose] def spqrDoReservePoolGrowSpec (γ : GName) (pl : LinkPlacement)
     (selfPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
@@ -413,17 +387,7 @@ theorem spqr_finish_grow_pool_realloc_atom_ok {onExit : ProcessOutcome → Prop}
       DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
         (remPhys - poolAllocPhys newReq) (remSlots6400 - poolAllocSlots6400 newReq)
 
-@[simp] theorem spqrDoReservePoolGrowSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (ea es oc gid0 ma0 m0 pf sf rp rs : Nat) :
-    (spqrDoReservePoolGrowSpec γ pl selfPtr oldPtr bs ea es oc gid0 ma0 m0 pf sf rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem spqrDoReservePoolGrowSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (ea es oc gid0 ma0 m0 pf sf rp rs : Nat) :
-    (spqrDoReservePoolGrowSpec γ pl selfPtr oldPtr bs ea es oc gid0 ma0 m0 pf sf rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames spqrDoReservePoolGrowSpec
 
 theorem spqr_do_reserve_pool_fresh_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {γ : GName}
@@ -487,15 +451,7 @@ theorem spqr_do_reserve_pool_grow_atom_ok {onExit : ProcessOutcome → Prop} {pl
       DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
         (remPhys - poolAllocPhys newReq) (remSlots6400 - poolAllocSlots6400 newReq)
 
-@[simp] theorem spqrGrowOnePoolFreshSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (es gid0 ma0 m0 pf sf rp rs : Nat) :
-    (spqrGrowOnePoolFreshSpec γ pl selfPtr oldPtr es gid0 ma0 m0 pf sf rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem spqrGrowOnePoolFreshSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (es gid0 ma0 m0 pf sf rp rs : Nat) :
-    (spqrGrowOnePoolFreshSpec γ pl selfPtr oldPtr es gid0 ma0 m0 pf sf rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames spqrGrowOnePoolFreshSpec
 
 @[expose] def spqrGrowOnePoolGrowSpec (γ : GName) (pl : LinkPlacement)
     (selfPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
@@ -524,17 +480,7 @@ theorem spqr_do_reserve_pool_grow_atom_ok {onExit : ProcessOutcome → Prop} {pl
       DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
         (remPhys - poolAllocPhys newReq) (remSlots6400 - poolAllocSlots6400 newReq)
 
-@[simp] theorem spqrGrowOnePoolGrowSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (es oc gid0 ma0 m0 pf sf rp rs : Nat) :
-    (spqrGrowOnePoolGrowSpec γ pl selfPtr oldPtr bs es oc gid0 ma0 m0 pf sf rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem spqrGrowOnePoolGrowSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (es oc gid0 ma0 m0 pf sf rp rs : Nat) :
-    (spqrGrowOnePoolGrowSpec γ pl selfPtr oldPtr bs es oc gid0 ma0 m0 pf sf rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames spqrGrowOnePoolGrowSpec
 
 private theorem spqrGrowOnePoolFresh_of_unified {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {γ : GName} {pc selfPtr oldPtr : BitVec 64}

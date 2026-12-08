@@ -176,15 +176,10 @@ private theorem simPrependRootE_eval {Γ : List (Ty pqAtomicSig)}
     (newReE : Expr pqAtomicOps Γ (embedTy rootEntryTy)) (ρ : Env Γ) :
     (simPrependRootE simE newReE).eval ρ = simConsRootVal (simE.eval ρ) (newReE.eval ρ) := by
   simp only [simPrependRootE, liftExpr2, Expr.eval]
-  rw [exprRename_eval _ Var.succ ρ (.cons (newReE.eval ρ) ρ) (fun _ => rfl)]
-  rw [exprRename_eval _ wk2 (.cons (simE.eval ρ) (.cons (newReE.eval ρ) .nil))
-    (.cons (simE.eval ρ) (.cons (newReE.eval ρ) ρ))
-    (fun v => by
-      cases v with
-      | zero => rfl
-      | succ v => cases v with
-        | zero => rfl
-        | succ v => nomatch v)]
+  rw [exprRename_eval _ Var.succ ρ (.cons (newReE.eval ρ) ρ) (fun _ => rfl),
+    exprRename_eval _ wk2 (.cons (simE.eval ρ) (.cons (newReE.eval ρ) .nil))
+      (.cons (simE.eval ρ) (.cons (newReE.eval ρ) ρ))
+      (fun v => by rcases v with _ | _ | v <;> first | rfl | nomatch v)]
   rfl
 
 private def rootMatchAtom (rk : Bytes) (pos : (embedTy fgPosTy).denote)
@@ -248,14 +243,7 @@ private theorem rootSessScan_atomic_eval (K_on : ℕ) (rk : Bytes)
                 (.cons (t := embedTy (.prod (.prod (B 32) fgPosTy)
                   (.prod .nat (.list seqRootEntryTy))))
                   ((rk, pos), (minIdx, sessL)) .nil))))))
-      (fun v => by
-        cases v with
-        | zero => rfl
-        | succ v => cases v with
-          | zero => rfl
-          | succ v => cases v with
-            | zero => rfl
-            | succ v => nomatch v)
+      (fun v => by rcases v with _ | _ | _ | v <;> first | rfl | nomatch v)
 
 private theorem legacyCoreArmEval_roRootQuery_eq (S : Setup) (b : QueryBudget)
     (pa : (embedTy a1gParams2Ty).denote) (sim : (embedTy fgSimTy).denote)
@@ -420,124 +408,86 @@ theorem fgArmSim_roRootQuery (S : Setup) (b : QueryBudget) :
       · dsimp only [Comp.eval, Expr.eval, Env.get, Expr.v0, Expr.v1, Expr.v2, Expr.v3]
         simp only [aRootKdfAtomicE_eval, Expr.eval]
         rfl
+  have hAvlStep : ∀ isCan : Bool,
+      ∃ path,
+        (avlSearchPair32C (I := SignalPqxdh.Costed.pqAuthSigAndDdhIface) F.K_cap
+            (auxFgRootRoAvlE (.fst (.snd (.snd .v1)))) (.snd (.snd (.snd (.snd .v1))))).eval
+          (ρ₂ (Sum.inl (dh, isCan))) =
+          pure (((roEntriesOf (fun e => e.2.2) rootTagged).find? (fun p => p.1 == (rk, dh))).map Prod.snd, path) ∧
+        ∀ (hNone : ((roEntriesOf (fun e => e.2.2) rootTagged).find? (fun p => p.1 == (rk, dh))).map Prod.snd = none)
+          (newRE : (embedTy rootEntryTy).denote),
+          ∃ tbl',
+            (avlInsertAtPathC (I := SignalPqxdh.Costed.pqAuthSigAndDdhIface) F.K_cap
+                (.var .zero) (.var (.succ .zero))
+                (.var (.succ (.succ .zero))) (.var (.succ (.succ (.succ .zero))))).eval
+              (.cons (auxFgRootRoAvl aux) (.cons path
+                (.cons (CryptoVerification.E2E.ofU8 rk, CryptoVerification.E2E.ofU8 dh)
+                  (.cons (newRE.2.2, auxFgRootCtr aux) .nil)))) = pure tbl' ∧
+            ShadowRelPair32 (.prod (PB 32) (PB 32)) (c 0 + (c 2 + 1)) F.K_cap
+              (fun e => e.2.2) (newRE :: sim.2.2.1) (⟨auxFgRootCtr aux, .ro (rk, dh), newRE⟩ :: rootTagged)
+              tbl' (auxFgRootSess aux) (auxFgRootCtr aux + 1) := fun isCan => by
+    obtain ⟨path, hSearch, hInsSpec⟩ := ShadowRelPair32.search_and_insert_spec
+      (I := SignalPqxdh.Costed.pqAuthSigAndDdhIface)
+      (auxFgRootRoAvlE (.fst (.snd (.snd .v1)))) (.snd (.snd (.snd (.snd .v1))))
+      (ρ₂ (Sum.inl (dh, isCan))) rk dh rfl hRel1
+    exact ⟨path, hSearch, fun hNone newRE => hInsSpec hNone hListCap hAvlCap newRE⟩
   constructor
-  ·
-    dsimp only
+  · dsimp only
     rw [hNewUnfold, legacyCoreArmEval_roRootQuery_eq, map_bind]
     refine MonadAttach.bind_congr_of_forall_mem_support (mkSecretPosAtom dh) fun pos hpos => ?_
     obtain ⟨isCan, rfl⟩ := mkSecretPosAtom_support hpos
-    obtain ⟨path, hSearch, hInsSpec⟩ :=
-      ShadowRelPair32.search_and_insert_spec
-        (I := SignalPqxdh.Costed.pqAuthSigAndDdhIface)
-        (auxFgRootRoAvlE (.fst (.snd (.snd .v1))))
-        (.snd (.snd (.snd (.snd .v1))))
-        (ρ₂ (Sum.inl (dh, isCan))) rk dh rfl hRel1
-    have hTblEval :
-        (auxFgRootRoAvlE (.fst (.snd (.snd .v1)))).eval (ρ₂ (Sum.inl (dh, isCan))) =
-          auxFgRootRoAvl aux := rfl
-    rw [hSearch]
-    simp only [pure_bind, map_bind]
-    have hScanEq :=
-      findML_take_eq_shadowScanMinIdx
-        (hRel0.1.mono_cap (by omega : c 0 + c 2 ≤ b.q_total))
-        hFuelS (rk, dh) (rootMatchAtom rk (Sum.inl (dh, isCan)))
-        (fun te hte k' htag => rootMatchAtom_on_ro (hValidRo te hte k' htag))
-    rw [hScanEq]
+    obtain ⟨path, hSearch, hInsSpec⟩ := hAvlStep isCan
+    rw [hSearch]; simp only [pure_bind, map_bind]
+    rw [findML_take_eq_shadowScanMinIdx (hRel0.1.mono_cap (by omega : c 0 + c 2 ≤ b.q_total))
+      hFuelS (rk, dh) (rootMatchAtom rk (Sum.inl (dh, isCan)))
+      (fun te hte k' htag => rootMatchAtom_on_ro (hValidRo te hte k' htag))]
     simp only [shadowScanMinIdx, bind_map_left]
-    rcases hAvl :
-        ((roEntriesOf (fun e => e.2.2) rootTagged).find?
-          (fun p => p.1 == (rk, dh))).map Prod.snd with _ | ⟨rkCk0, idx_ro⟩
+    rcases hAvl : ((roEntriesOf (fun e => e.2.2) rootTagged).find? (fun p => p.1 == (rk, dh))).map Prod.snd with
+      _ | ⟨rkCk0, idx_ro⟩
     · try rw [hAvl]
       dsimp only
       refine congrArg (Bind.bind _) (funext fun sessHit? => ?_)
       cases sessHit? with
-      | some se =>
-        simp only [map_pure, Prod.map]
-        rfl
+      | some _ => simp only [map_pure, Prod.map]; rfl
       | none =>
         simp only [Option.map_none, map_bind]
         refine congrArg (Bind.bind sampleRootPairAtom) (funext fun rkCk => ?_)
-        obtain ⟨tbl', hInsEval, _⟩ :=
-          hInsSpec hAvl hListCap hAvlCap (rk, (Sum.inl (dh, isCan), rkCk))
-        rw [hTblEval] at hInsEval
-        dsimp only at hInsEval
-        rw [hInsEval]
-        simp only [pure_bind, map_pure, Prod.map]
-        rfl
+        obtain ⟨_, hInsEval, _⟩ := hInsSpec hAvl (rk, (Sum.inl (dh, isCan), rkCk))
+        rw [hInsEval]; simp only [pure_bind, map_pure, Prod.map]; rfl
     · try rw [hAvl]
       dsimp only
       refine congrArg (Bind.bind _) (funext fun sessHit? => ?_)
-      cases sessHit? with
-      | some se =>
-        simp only [map_pure, Prod.map]
-        rfl
-      | none =>
-        simp only [Option.map_some, map_pure, Prod.map]
-        rfl
-  ·
-    intro out hout
+      cases sessHit? <;> (simp only [Option.map_some, map_pure, Prod.map]; rfl)
+  · intro out hout
     rw [hNewUnfold, mem_support_bind_iff] at hout
     obtain ⟨pos, hpos, hout⟩ := hout
     obtain ⟨isCan, rfl⟩ := mkSecretPosAtom_support hpos
-    obtain ⟨path, hSearch, hInsSpec⟩ :=
-      ShadowRelPair32.search_and_insert_spec
-        (I := SignalPqxdh.Costed.pqAuthSigAndDdhIface)
-        (auxFgRootRoAvlE (.fst (.snd (.snd .v1))))
-        (.snd (.snd (.snd (.snd .v1))))
-        (ρ₂ (Sum.inl (dh, isCan))) rk dh rfl hRel1
-    have hTblEval :
-        (auxFgRootRoAvlE (.fst (.snd (.snd .v1)))).eval (ρ₂ (Sum.inl (dh, isCan))) =
-          auxFgRootRoAvl aux := rfl
+    obtain ⟨path, hSearch, hInsSpec⟩ := hAvlStep isCan
     rw [hSearch, pure_bind, mem_support_bind_iff] at hout
     obtain ⟨sessHit?, _, hout⟩ := hout
-    set avlHit? := ((roEntriesOf (fun e => e.2.2) rootTagged).find?
-      (fun p => p.1 == (rk, dh))).map Prod.snd
+    set avlHit? := ((roEntriesOf (fun e => e.2.2) rootTagged).find? (fun p => p.1 == (rk, dh))).map Prod.snd
     cases sessHit? with
-    | some se =>
-      rw [mem_support_pure_iff] at hout
-      subst hout
-      exact roRoot_inv_unchanged hroom hInv
+    | some _ => rw [mem_support_pure_iff] at hout; subst hout; exact roRoot_inv_unchanged hroom hInv
     | none =>
       cases hAvl : avlHit? with
-      | some rkCkIdx =>
-        simp only [hAvl, mem_support_pure_iff] at hout
-        subst hout
-        exact roRoot_inv_unchanged hroom hInv
+      | some _ => simp only [hAvl, mem_support_pure_iff] at hout; subst hout; exact roRoot_inv_unchanged hroom hInv
       | none =>
         simp only [hAvl, mem_support_bind_iff] at hout
         obtain ⟨rkCk, _, hout⟩ := hout
         let newRE : (embedTy rootEntryTy).denote := (rk, (Sum.inl (dh, isCan), rkCk))
-        obtain ⟨tbl', hInsEval, hRelNew⟩ :=
-          hInsSpec hAvl hListCap hAvlCap newRE
-        rw [hTblEval] at hInsEval
-        dsimp only [newRE] at hInsEval
-        rw [hInsEval] at hout
-        simp only [mem_support_pure_iff] at hout
-        rcases hout with ⟨_, rfl, rfl⟩
+        obtain ⟨tbl', hInsEval, hRelNew⟩ := hInsSpec hAvl newRE
+        dsimp only [newRE] at hInsEval; rw [hInsEval] at hout
+        simp only [mem_support_pure_iff] at hout; rcases hout with ⟨_, rfl, rfl⟩
         obtain ⟨hb0, hb1, hb2, _⟩ := bump_roRoot_counts (S := S) c rk dh
-        refine ⟨hInv.counter_inv.bump (.roRootQuery rk dh) hroom,
-          hb0.symm ▸ hInv.base_online,
-          hb0.symm ▸ hInv.pows_len,
-          hb0.symm ▸ hInv.resp_len,
-          hb1.symm ▸ hInv.log_len,
-          hb0.symm ▸ hb1.symm ▸ hInv.fg_shadow,
-          ?_, hInv.raw_rel, hb1.symm ▸ hInv.raw_len⟩
+        refine ⟨hInv.counter_inv.bump (.roRootQuery rk dh) hroom, hb0.symm ▸ hInv.base_online,
+          hb0.symm ▸ hInv.pows_len, hb0.symm ▸ hInv.resp_len, hb1.symm ▸ hInv.log_len,
+          hb0.symm ▸ hb1.symm ▸ hInv.fg_shadow, ?_, hInv.raw_rel, hb1.symm ▸ hInv.raw_len⟩
         rw [hb0, hb2]
-        refine ⟨⟨auxFgRootCtr aux, .ro (rk, dh), newRE⟩ :: rootTagged,
-          hRelNew, hSessLen, ?_, ?_, ?_⟩
-        · have hRoCons :
-              (roEntriesOf (fun e : (embedTy rootEntryTy).denote => e.2.2)
-                (⟨auxFgRootCtr aux, .ro (rk, dh), newRE⟩ :: rootTagged)).length =
-              (roEntriesOf (fun e : (embedTy rootEntryTy).denote => e.2.2) rootTagged).length + 1 :=
-            rfl
-          rw [hRoCons]
-          omega
-        · simp only [List.length_cons]
-          omega
-        · intro te hte k' htag
-          rcases List.mem_cons.mp hte with rfl | hmem
-          · cases htag
-            exact ⟨rfl, ⟨isCan, rfl⟩⟩
-          · exact hValidRo te hmem k' htag
+        refine ⟨⟨auxFgRootCtr aux, .ro (rk, dh), newRE⟩ :: rootTagged, hRelNew, hSessLen,
+          by change (roEntriesOf (fun e : (embedTy rootEntryTy).denote => e.2.2) rootTagged).length + 1 ≤ _; omega,
+          by simp only [List.length_cons]; omega, fun te hte k' htag => ?_⟩
+        rcases List.mem_cons.mp hte with rfl | hmem
+        · cases htag; exact ⟨rfl, ⟨isCan, rfl⟩⟩
+        · exact hValidRo te hmem k' htag
 
 end Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKSimRoRoot

@@ -33,7 +33,7 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendExtSpqrSpecs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs AbiSpec
   ptsTo ptsToUninit codeAt regsOwn Reaches
   sepConj_assoc sepConj_elim_left sepConj_elim_right
@@ -41,7 +41,7 @@ open Carbon (
   extract_pers evalPureInstr?_branch_bl decode_branchWord_bl
 )
 open Arm64.Obj (RelocKind)
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   LinkPlacement CodeAtom RelocSite SingleRelocProp CodeAtomLoaded
   relocSiteAt isStandaloneRelocOffset singleRelocRealizesWord
   singleRelocRealizesWord_iff branchInRangeBV_iff
@@ -208,19 +208,7 @@ theorem step_atom_call26_enter {onExit : ProcessOutcome → Prop}
       SpqrByteVecOwn block vecHdrPtr dq bs ∗
       heap physAfter slotsAfter
 
-@[simp] theorem spqrDecodeStateSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (vecHdrPtr sretPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
-    (pa sa pn sln sn : Nat) :
-    (spqrDecodeStateSpec heap block vecHdrPtr sretPtr dq bs pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem spqrDecodeStateSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (vecHdrPtr sretPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
-    (pa sa pn sln sn : Nat) :
-    (spqrDecodeStateSpec heap block vecHdrPtr sretPtr dq bs pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames spqrDecodeStateSpec
 
 /-- `States::from_pb(pbPtr @ x0, sretPtr @ x8)` (`spqrStatesFromPbSym`). -/
 @[expose] def statesFromPbSpec (F : ShaCompress)
@@ -244,17 +232,7 @@ theorem step_atom_call26_enter {onExit : ProcessOutcome → Prop}
       ptsToUninit pbPtr 0xe0 ∗
       heap physAfter slotsAfter
 
-@[simp] theorem statesFromPbSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (pbPtr sretPtr : BitVec 64) (pb : V1State) (pa sa pn sln sn : Nat) :
-    (statesFromPbSpec F heap block pbPtr sretPtr pb pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem statesFromPbSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (pbPtr sretPtr : BitVec 64) (pb : V1State) (pa sa pn sln sn : Nat) :
-    (statesFromPbSpec F heap block pbPtr sretPtr pb pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames statesFromPbSpec
 
 /-- `States::into_pb(selfPtr @ x0, sretPtr @ x8)` (`spqrStatesIntoPbSym`). -/
 @[expose] def statesIntoPbSpec {F : ShaCompress}
@@ -277,19 +255,7 @@ theorem step_atom_call26_enter {onExit : ProcessOutcome → Prop}
       ptsToUninit selfPtr 0x3a0 ∗
       heap physAfter slotsAfter
 
-@[simp] theorem statesIntoPbSpec_frameX16 {F : ShaCompress}
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr sretPtr : BitVec 64) (st : States spqrPolyApi (spqrAuthApi F))
-    (pa sa pn sln sn : Nat) :
-    (statesIntoPbSpec heap block selfPtr sretPtr st pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem statesIntoPbSpec_frameX30 {F : ShaCompress}
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr sretPtr : BitVec 64) (st : States spqrPolyApi (spqrAuthApi F))
-    (pa sa pn sln sn : Nat) :
-    (statesIntoPbSpec heap block selfPtr sretPtr st pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames statesIntoPbSpec
 
 /-- `<PolyEncoder as Encoder>::next_chunk(encPtr @ x0, chunkPtr @ x8)` (`spqrPolyEncoderNextChunkSym`). -/
 @[expose] def polyEncoderNextChunkPtrSpec (block : BitVec 64 → Nat → SepProp)
@@ -308,17 +274,7 @@ theorem step_atom_call26_enter {onExit : ProcessOutcome → Prop}
     ChunkOwn chunkPtr .full chunk ∗
     extraPost
 
-@[simp] theorem polyEncoderNextChunkPtrSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (encPtr chunkPtr : BitVec 64) (enc enc' : PolyEncoder) (chunk : Chunk)
-    (extraPre extraPost : SepProp) (sn : Nat) :
-    (polyEncoderNextChunkPtrSpec block encPtr chunkPtr enc enc' chunk extraPre extraPost sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem polyEncoderNextChunkPtrSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (encPtr chunkPtr : BitVec 64) (enc enc' : PolyEncoder) (chunk : Chunk)
-    (extraPre extraPost : SepProp) (sn : Nat) :
-    (polyEncoderNextChunkPtrSpec block encPtr chunkPtr enc enc' chunk extraPre extraPost sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyEncoderNextChunkPtrSpec
 
 /-- Single-encoder `send_*_chunk` transition (`Ct2Sampled`, `KeysSampled`, `Ct1Received`,
 `EkReceivedCt1Sampled`), identical to `Spqr.ChunkedSend.sendChunkSingleSpec`. -/
@@ -344,21 +300,7 @@ theorem step_atom_call26_enter {onExit : ProcessOutcome → Prop}
     ChunkOwn (sretPtr + BitVec.ofNat 64 stateSz) .full chunk ∗
     extraPost
 
-@[simp] theorem sendChunkSingleSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (tailSz frameSz : Nat) (TailOwn : BitVec 64 → SepProp)
-    (selfPtr sretPtr : BitVec 64) (enc enc' : PolyEncoder) (chunk : Chunk)
-    (extraPre extraPost : SepProp) (sn : Nat) :
-    (sendChunkSingleSpec block tailSz frameSz TailOwn selfPtr sretPtr enc enc' chunk
-      extraPre extraPost sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sendChunkSingleSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (tailSz frameSz : Nat) (TailOwn : BitVec 64 → SepProp)
-    (selfPtr sretPtr : BitVec 64) (enc enc' : PolyEncoder) (chunk : Chunk)
-    (extraPre extraPost : SepProp) (sn : Nat) :
-    (sendChunkSingleSpec block tailSz frameSz TailOwn selfPtr sretPtr enc enc' chunk
-      extraPre extraPost sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sendChunkSingleSpec
 
 /-- Encoder+decoder `send_*_chunk` transition (`HeaderSent`, `Ct1Sampled`), identical to
 `Spqr.ChunkedSend.sendChunkBraidSpec`. -/
@@ -386,21 +328,7 @@ theorem step_atom_call26_enter {onExit : ProcessOutcome → Prop}
     ChunkOwn (sretPtr + BitVec.ofNat 64 stateSz) .full chunk ∗
     extraPost
 
-@[simp] theorem sendChunkBraidSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (ucSz frameSz : Nat) (UcOwn : BitVec 64 → SepProp)
-    (selfPtr sretPtr : BitVec 64) (enc enc' : PolyEncoder) (dec : PolyDecoder) (chunk : Chunk)
-    (extraPre extraPost : SepProp) (sn : Nat) :
-    (sendChunkBraidSpec block ucSz frameSz UcOwn selfPtr sretPtr enc enc' dec chunk
-      extraPre extraPost sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sendChunkBraidSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (ucSz frameSz : Nat) (UcOwn : BitVec 64 → SepProp)
-    (selfPtr sretPtr : BitVec 64) (enc enc' : PolyEncoder) (dec : PolyDecoder) (chunk : Chunk)
-    (extraPre extraPost : SepProp) (sn : Nat) :
-    (sendChunkBraidSpec block ucSz frameSz UcOwn selfPtr sretPtr enc enc' dec chunk
-      extraPre extraPost sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sendChunkBraidSpec
 
 /-- `Authenticator::update(&mut self @ x0, ep @ x1, k @ x2/x3)` (`spqrAuthUpdateSym`). -/
 @[expose] def authUpdateCallSpec (F : ShaCompress)
@@ -425,19 +353,7 @@ theorem step_atom_call26_enter {onExit : ProcessOutcome → Prop}
       ptsTo kPtr dqK k ∗
       heap physAfter slotsAfter
 
-@[simp] theorem authUpdateCallSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr kPtr : BitVec 64) (dqK : Dfrac)
-    (auth : Authenticator) (ep : Epoch) (k : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (authUpdateCallSpec F heap block selfPtr kPtr dqK auth ep k pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem authUpdateCallSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr kPtr : BitVec 64) (dqK : Dfrac)
-    (auth : Authenticator) (ep : Epoch) (k : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (authUpdateCallSpec F heap block selfPtr kPtr dqK auth ep k pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames authUpdateCallSpec
 
 /-- `Authenticator::mac_hdr(&self @ x0, ep @ x1, hdr @ x2/x3, sret @ x8)` (`spqrAuthMacHdrSym`). -/
 @[expose] def authMacHdrCallSpec (F : ShaCompress)
@@ -467,21 +383,7 @@ theorem step_atom_call26_enter {onExit : ProcessOutcome → Prop}
       ptsTo hdrPtr dqHdr hdr ∗
       heap physAfter slotsAfter
 
-@[simp] theorem authMacHdrCallSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr hdrPtr sretPtr : BitVec 64) (dqSelf dqHdr : Dfrac)
-    (auth : Authenticator) (ep : Epoch) (hdr mac : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (authMacHdrCallSpec F heap block selfPtr hdrPtr sretPtr dqSelf dqHdr auth ep hdr mac
-      pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem authMacHdrCallSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr hdrPtr sretPtr : BitVec 64) (dqSelf dqHdr : Dfrac)
-    (auth : Authenticator) (ep : Epoch) (hdr mac : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (authMacHdrCallSpec F heap block selfPtr hdrPtr sretPtr dqSelf dqHdr auth ep hdr mac
-      pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames authMacHdrCallSpec
 
 /-- `<PolyEncoder as Encoder>::encode_bytes(msg @ x0/x1, sret @ x8)` (`spqrPolyEncoderEncodeBytesSym`). -/
 @[expose] def polyEncoderEncodeBytesCallSpec (heap : Nat → Nat → SepProp)
@@ -506,17 +408,7 @@ theorem step_atom_call26_enter {onExit : ProcessOutcome → Prop}
       ptsTo msgPtr dqMsg msg ∗
       heap physAfter slotsAfter
 
-@[simp] theorem polyEncoderEncodeBytesCallSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr msgPtr : BitVec 64) (dqMsg : Dfrac)
-    (msg : List (BitVec 8)) (res : Except EncodingError PolyEncoder) (pa sa pn sln sn : Nat) :
-    (polyEncoderEncodeBytesCallSpec heap block sretPtr msgPtr dqMsg msg res pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem polyEncoderEncodeBytesCallSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr msgPtr : BitVec 64) (dqMsg : Dfrac)
-    (msg : List (BitVec 8)) (res : Except EncodingError PolyEncoder) (pa sa pn sln sn : Nat) :
-    (polyEncoderEncodeBytesCallSpec heap block sretPtr msgPtr dqMsg msg res pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyEncoderEncodeBytesCallSpec
 
 /-- `spqr::kdf::hkdf_to_vec(salt @ x0/x1, ikm @ x2/x3, info @ x4/x5, okmLen @ x6, sret @ x8)`
 (`spqrHkdfToVecSym`). -/
@@ -551,21 +443,7 @@ theorem step_atom_call26_enter {onExit : ProcessOutcome → Prop}
       ptsTo infoPtr dqInfo info ∗
       heap physAfter slotsAfter
 
-@[simp] theorem hkdfToVecCallSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (saltPtr ikmPtr infoPtr sretPtr : BitVec 64) (dqSalt dqIkm dqInfo : Dfrac)
-    (salt ikm info : List (BitVec 8)) (okmLen pa sa pn sln sn : Nat) :
-    (hkdfToVecCallSpec F heap block saltPtr ikmPtr infoPtr sretPtr dqSalt dqIkm dqInfo
-      salt ikm info okmLen pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem hkdfToVecCallSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (saltPtr ikmPtr infoPtr sretPtr : BitVec 64) (dqSalt dqIkm dqInfo : Dfrac)
-    (salt ikm info : List (BitVec 8)) (okmLen pa sa pn sln sn : Nat) :
-    (hkdfToVecCallSpec F heap block saltPtr ikmPtr infoPtr sretPtr dqSalt dqIkm dqInfo
-      salt ikm info okmLen pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames hkdfToVecCallSpec
 
 /-- `Chain::from_pb(pbPtr @ x0, sretPtr @ x8)` (`spqrChainFromPbSym`), identical to
 `Spqr.ChainFromPbAfter.chainFromPbSpec`. -/
@@ -584,17 +462,7 @@ theorem step_atom_call26_enter {onExit : ProcessOutcome → Prop}
     ChainResultOwn block sretPtr .full (Chain.fromPb pb) ∗
     heap physAvail slotsAvail
 
-@[simp] theorem chainFromPbSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (pbPtr sretPtr : BitVec 64) (pb : ChainPB)
-    (pa sa fs : Nat) :
-    (chainFromPbSpec heap block pbPtr sretPtr pb pa sa fs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem chainFromPbSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (pbPtr sretPtr : BitVec 64) (pb : ChainPB)
-    (pa sa fs : Nat) :
-    (chainFromPbSpec heap block pbPtr sretPtr pb pa sa fs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainFromPbSpec
 
 /-- `Chain::into_pb(selfPtr @ x0, sretPtr @ x8)` (`spqrChainIntoPbSym`), identical to
 `Spqr.ChainIntoPbLoop.chainIntoPbSpec`. -/
@@ -618,17 +486,7 @@ theorem step_atom_call26_enter {onExit : ProcessOutcome → Prop}
     heap (physAvail - optAllocPhysCost (112 * ch.links.length))
       (slotsAvail - optAllocSlotsCost (112 * ch.links.length))
 
-@[simp] theorem chainIntoPbSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr sretPtr : BitVec 64) (ch : Chain)
-    (pa sa asn fsn : Nat) :
-    (chainIntoPbSpec heap block selfPtr sretPtr ch pa sa asn fsn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem chainIntoPbSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr sretPtr : BitVec 64) (ch : Chain)
-    (pa sa asn fsn : Nat) :
-    (chainIntoPbSpec heap block selfPtr sretPtr ch pa sa asn fsn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainIntoPbSpec
 
 /-- `spqr::chain_from_version_negotiation(&vn @ x0, sret @ x8)` (`spqrChainFromVnSym`):
 borrows `VersionNegotiationPB` at `vnPtr` without consuming its `authKey` buffer. -/
@@ -652,19 +510,7 @@ borrows `VersionNegotiationPB` at `vnPtr` without consuming its `authKey` buffer
       VersionNegotiationPBOwn block vnPtr dqVn vn ∗
       heap physAfter slotsAfter
 
-@[simp] theorem chainFromVnCallSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (vnPtr sretPtr : BitVec 64) (dqVn : Dfrac) (vn : VersionNegotiationPB)
-    (pa sa pn sln sn : Nat) :
-    (chainFromVnCallSpec F heap block vnPtr sretPtr dqVn vn pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem chainFromVnCallSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (vnPtr sretPtr : BitVec 64) (dqVn : Dfrac) (vn : VersionNegotiationPB)
-    (pa sa pn sln sn : Nat) :
-    (chainFromVnCallSpec F heap block vnPtr sretPtr dqVn vn pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainFromVnCallSpec
 
 /-- `Chain::add_epoch(&mut self @ x0, epoch_secret @ x1)` (`spqrChainAddEpochSym`):
 consumes `EpochSecret` at `esPtr` by value (deallocating `es.secret` inside `add_epoch`). -/
@@ -690,19 +536,7 @@ consumes `EpochSecret` at `esPtr` by value (deallocating `es.secret` inside `add
       ptsToUninit esPtr 0x20 ∗
       heap physAfter slotsAfter
 
-@[simp] theorem chainAddEpochCallSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr esPtr : BitVec 64) (ch ch' : Chain) (es : EpochSecret)
-    (pa sa pn sln sn : Nat) :
-    (chainAddEpochCallSpec F heap block selfPtr esPtr ch ch' es pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem chainAddEpochCallSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr esPtr : BitVec 64) (ch ch' : Chain) (es : EpochSecret)
-    (pa sa pn sln sn : Nat) :
-    (chainAddEpochCallSpec F heap block selfPtr esPtr ch ch' es pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainAddEpochCallSpec
 
 /-- `Chain::send_key(&mut self @ x0, ep @ x1, sret @ x8)` (`spqrChainSendKeySym`). -/
 @[expose] def chainSendKeyCallSpec (F : ShaCompress)
@@ -730,19 +564,7 @@ consumes `EpochSecret` at `esPtr` by value (deallocating `es.secret` inside `add
       SendKeyResultOwn block sretPtr .full res ∗
       heap physAfter slotsAfter
 
-@[simp] theorem chainSendKeyCallSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr sretPtr : BitVec 64) (ch ch' : Chain) (ep : Epoch)
-    (res : Except Error (BitVec 32 × List (BitVec 8))) (pa sa pn sln sn : Nat) :
-    (chainSendKeyCallSpec F heap block selfPtr sretPtr ch ch' ep res pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem chainSendKeyCallSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr sretPtr : BitVec 64) (ch ch' : Chain) (ep : Epoch)
-    (res : Except Error (BitVec 32 × List (BitVec 8))) (pa sa pn sln sn : Nat) :
-    (chainSendKeyCallSpec F heap block selfPtr sretPtr ch ch' ep res pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainSendKeyCallSpec
 
 /-- `Message::serialize(&self @ x0, index @ w1, sret @ x8)` (`spqrMessageSerializeSym`). -/
 @[expose] def messageSerializeCallSpec
@@ -765,19 +587,7 @@ consumes `EpochSecret` at `esPtr` by value (deallocating `es.secret` inside `add
       MessageOwn msgPtr dqMsg msg ∗
       heap physAfter slotsAfter
 
-@[simp] theorem messageSerializeCallSpec_frameX16
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (msgPtr sretPtr : BitVec 64) (dqMsg : Dfrac) (msg : Message spqrPolyApi) (index : BitVec 32)
-    (pa sa pn sln sn : Nat) :
-    (messageSerializeCallSpec heap block msgPtr sretPtr dqMsg msg index pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem messageSerializeCallSpec_frameX30
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (msgPtr sretPtr : BitVec 64) (dqMsg : Dfrac) (msg : Message spqrPolyApi) (index : BitVec 32)
-    (pa sa pn sln sn : Nat) :
-    (messageSerializeCallSpec heap block msgPtr sretPtr dqMsg msg index pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames messageSerializeCallSpec
 
 
 end LibsignalBinary.Proofs.Cli.SpqrSendExtSpqrSpecs

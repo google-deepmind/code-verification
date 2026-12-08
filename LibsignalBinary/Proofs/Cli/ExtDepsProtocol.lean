@@ -43,12 +43,12 @@ namespace LibsignalBinary.Proofs.Cli.ExtDepsProtocol
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec Dfrac SepProp SepPersistent Entails AbiCallOk Reaches StackBelow RODataAtomLoaded
   emp regsOwn ptsTo ptsToU64 ptsToUninit ptsTo_nil emp_sepConj
   sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost freePhysRefund
@@ -56,9 +56,10 @@ open VerifiedLibraries.Mallocng.Pure (
 open CryptoGames.MLKEM (Kyber1024DecapsTerminates)
 open CryptoGames.LibsignalSession (
   ShaCompress SignalProtocolError PublicKey PrivateKey IdentityKey KeyPair ChainKey
-  SignalMessage OutgoingTripleRatchet TripleRatchet
+  MessageType RatchetState SignalMessage OutgoingTripleRatchet TripleRatchet
 )
 open CryptoGames.LibsignalSessionApi (KyberPayload PreKeySignalMessage)
+open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open CryptoVerification.LibsignalTripleRatchetRepr (uuidTryParse)
 open CryptoVerification.LibsignalSpqrV1 (
   MlKem spqrDeps spqrHkdfWith recv
@@ -110,7 +111,8 @@ open LibsignalBinary.Proofs.Cli.ExtDepsProtocol1 (
   privateKeyDerivePubBytesSpec privateKeyCalculateAgreementSpec
   curveKeyPairSerdeFromPubPrivSpec kemKeyPairFromPubPrivSpec kemCiphertextSerializeSpec
   identityKeyDecodeSpec identityKeyIsSameAccountSpec preKeyRecordKeyPairSpec
-  signalMessageTryFromSpec signalMessageVerifyMacSpec pksmTryFromSpec pksmNewSpec
+  signalMessageTryFromSpec signalMessageTryFrom_ser_len signalMessageVerifyMacSpec
+  pksmTryFromSpec pksmNewSpec
 )
 open LibsignalBinary.Proofs.Cli.ExtDepsProtocol2 (
   sessionStateNewSpec sessionStateWithReceiverChainSpec sessionStateWithSenderChainSpec
@@ -171,17 +173,7 @@ open LibsignalBinary.Generated.Cli (
       ptsToUninit (newBufPtr + BitVec.ofNat 64 usedBytes.length) (elemSize * newCap - usedBytes.length) ∗
       block newBufPtr (elemSize * newCap) ∗ heap pa sa
 
-@[simp] theorem rawVecGrowOneExactSpec_frameX16 (elemSize : Nat) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (hdrPtr oldBufPtr : BitVec 64) (cap : Nat)
-    (usedBytes : List (BitVec 8)) (pa sa sn : Nat) :
-    (rawVecGrowOneExactSpec elemSize heap block hdrPtr oldBufPtr cap usedBytes pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem rawVecGrowOneExactSpec_frameX30 (elemSize : Nat) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (hdrPtr oldBufPtr : BitVec 64) (cap : Nat)
-    (usedBytes : List (BitVec 8)) (pa sa sn : Nat) :
-    (rawVecGrowOneExactSpec elemSize heap block hdrPtr oldBufPtr cap usedBytes pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rawVecGrowOneExactSpec
 
 /-- Pure operation hooks and heap/stack budgets for `Protocol`, `Crypto`, and `Spqr` callees. -/
 structure CliProtocolModelOps where
@@ -221,6 +213,47 @@ structure CliProtocolModelOps where
   callPhys : Nat
   callSlots : Nat
   callStack : Nat
+  consumeMkEval : ShaCompress → PublicKey → ChainKey → BitVec 32 → MessageType → RatchetState →
+    Except SignalProtocolError CryptoGames.LibsignalSession.MessageKeyGenerator × RatchetState :=
+    RatchetState.consumeMessageKey
+  consumeMk_seed_len_lt :
+    ∀ (F : ShaCompress) (theirEk : PublicKey) (ck : ChainKey) (counter : BitVec 32)
+      (msgType : MessageType) {rs rs' : RatchetState}
+      {mkg : CryptoGames.LibsignalSession.MessageKeyGenerator},
+      (∀ rc ∈ rs.receiverChains, ∀ g ∈ rc.messageKeys, g.seed.length < 2 ^ 61) →
+      consumeMkEval F theirEk ck counter msgType rs = (.ok mkg, rs') →
+      mkg.seed.length < 2 ^ 61 := by
+    exact fun F theirEk ck counter msgType _ _ _ hseed hok =>
+      ExtDepsProtocol3.consumeMessageKey_seed_len_lt F theirEk ck counter msgType hseed hok
+  allowSampleNttExcuse : Prop := True
+  allowSignalMsgVerifyMac : Prop := True
+  verifyMacEval : ShaCompress → SignalMessage → Option (List (BitVec 8)) →
+      IdentityKey → IdentityKey → BitVec 256 → Bool :=
+    fun F sm ser sIk rIk mk => sm.verifyMacWithAddresses F ser sIk rIk mk
+  dhRatchetEvict : Bool := true
+  commitSpqrState : Bool := true
+  allowAllocFormat : Prop := True
+  allowSetSessionState : Prop := True
+  tryDecryptPred : ProtoSessionData → SignalMessage → MessageType →
+      List (BitVec 8) → BitVec 8 → List (BitVec 8) → BitVec 8 → List (BitVec 8) → Prop :=
+    fun _ _ _ _ _ _ _ _ => True
+  allowConsumeMk : Prop := True
+  consumeMkDom : PublicKey → ChainKey → BitVec 32 → MessageType → RatchetState → Prop :=
+    fun _ _ _ _ _ => True
+  bobPre : IdentityKey → PrivateKey → KeyPair → IdentityKey → PublicKey →
+      List (BitVec 8) → Option KeyPair → Prop :=
+    fun _ _ _ _ _ _ _ => True
+  signalMsgTryFromDom : List (BitVec 8) → Prop := fun _ => True
+  signalMsgTryFromEval : List (BitVec 8) → Except SignalProtocolError SignalMessage :=
+    SignalMessage.tryFrom protoSignalCodec
+  signalMsgTryFrom_ser_len :
+    ∀ bs sm, signalMsgTryFromDom bs → signalMsgTryFromEval bs = .ok sm →
+      sm.serialized.length = bs.length := by
+    exact fun _ _ _ h =>
+      LibsignalBinary.Proofs.Cli.ExtDepsProtocol1.signalMessageTryFrom_ser_len h
+  allowPksmTryFrom : Prop := True
+  allowSetUnack : Prop := True
+  allowMlKem : Prop := True
 
 /-- External `Protocol`, `Wire`, `Crypto`, and `Spqr` contracts consumed by `Cli/Handshake*` and `Cli/Ratchet*`. -/
 structure CliExtProtocol (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -229,7 +262,7 @@ structure CliExtProtocol (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (abortPre : SepProp := emp) : Prop where
   wire : ProtocolExtWire onExit pl ctx m
   maxLogOff : ctx ⊢ MaxLogOffCtx pl
-  excuseCtx : ctx ⊢ SampleNttExcuseCtx onExit pl
+  excuseCtx : ops.allowSampleNttExcuse → (ctx ⊢ SampleNttExcuseCtx onExit pl)
   aesDecFailedErr : ctx ⊢ RODataAtomLoaded aesDecFailedErrAtom pl
   aesDecBadLenErr : ctx ⊢ RODataAtomLoaded aesDecBadLenErrAtom pl
   archiveCurrBounded_none : ops.archiveCurrBounded none
@@ -273,9 +306,12 @@ structure CliExtProtocol (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     AbiCallOk onExit (pl.symAddr preKeyRecordKeyPairSym) ctx
       (preKeyRecordKeyPairSpec m.Block sretPtr recPtr dq pubBs privBs id ops.callStack)
   signal_msg_try_from_ok : ∀ sretPtr slicePtr dq bs pa sa,
+    ops.signalMsgTryFromDom bs →
     AbiCallOk onExit (pl.symAddr signalMessageTryFromSym) ctx
-      (signalMessageTryFromSpec m.Heap m.Block sretPtr slicePtr dq bs pa sa ops.tryFromPhys ops.tryFromSlots ops.callStack)
+      (signalMessageTryFromSpec m.Heap m.Block sretPtr slicePtr dq bs pa sa
+        ops.tryFromPhys ops.tryFromSlots ops.callStack ops.signalMsgTryFromEval)
   signal_msg_verify_mac_ok :
+    ops.allowSignalMsgVerifyMac →
     ∀ sretPtr smPtr sAddr rAddr sIk rIk mPtr dqSm dqS dqR dqM sm smA addrOwn serA sik rik mk pa sa,
       ((serA ≠ none ∨ sm.addresses ≠ none) →
         ∃ dqSa dqRa sName rName sDev rDev,
@@ -284,10 +320,12 @@ structure CliExtProtocol (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
                      ProtocolAddressOwn m.Block rAddr dqRa rName rDev)) →
       AbiCallOk onExit (pl.symAddr signalMessageVerifyMacSym) ctx
         (signalMessageVerifyMacSpec F m.Heap m.Block sretPtr smPtr sAddr rAddr sIk rIk mPtr
-          dqSm dqS dqR dqM sm smA addrOwn serA sik rik mk pa sa ops.callPhys ops.callSlots ops.callStack)
-  pksm_try_from_ok : ∀ sretPtr slicePtr dq bs pa sa,
-    AbiCallOk onExit (pl.symAddr pksmTryFromSym) ctx
-      (pksmTryFromSpec m.Heap m.Block sretPtr slicePtr dq bs pa sa ops.tryFromPhys ops.tryFromSlots ops.callStack)
+          dqSm dqS dqR dqM sm smA addrOwn serA sik rik mk pa sa ops.callPhys ops.callSlots ops.callStack
+          ops.verifyMacEval)
+  pksm_try_from_ok : ops.allowPksmTryFrom →
+    ∀ sretPtr slicePtr dq bs pa sa,
+      AbiCallOk onExit (pl.symAddr pksmTryFromSym) ctx
+        (pksmTryFromSpec m.Heap m.Block sretPtr slicePtr dq bs pa sa ops.tryFromPhys ops.tryFromSlots ops.callStack)
   pksm_new_ok : ∀ sretPtr kyberPtr bkPtr ikPtr smPtr dqBk dqIk ver regId opkId spkId kyberOpt bk ik sm addrs pa sa,
     AbiCallOk onExit (pl.symAddr pksmNewSym) ctx
       (pksmNewSpec m.Heap m.Block ops.pksmBuild sretPtr kyberPtr bkPtr ikPtr smPtr dqBk dqIk
@@ -310,14 +348,16 @@ structure CliExtProtocol (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
   session_state_remote_ik_ok : ∀ sretPtr selfPtr dq sd,
     AbiCallOk onExit (pl.symAddr sessionStateRemoteIkSym) ctx
       (sessionStateRemoteIkSpec m.Block sretPtr selfPtr dq sd ops.callStack)
-  session_state_set_unack_prekey_ok : ∀ selfPtr bkPtr dqBk sd opkId spkId bk tvSec tvNsec pa sa,
-    tvSec * 1000#64 + (tvNsec / 1000000#32).zeroExtend 64 = tvSec →
-    AbiCallOk onExit (pl.symAddr sessionStateSetUnackPreKeyMsgSym) ctx
-      (sessionStateSetUnackPreKeyMsgSpec m.Heap m.Block selfPtr bkPtr dqBk sd opkId spkId bk
-        tvSec tvNsec pa sa ops.callPhys ops.callSlots ops.callStack)
-  session_state_set_unack_kyber_ok : ∀ selfPtr sd p id,
-    AbiCallOk onExit (pl.symAddr sessionStateSetUnackKyberIdSym) ctx
-      (setUnackKyberPreKeyIdSpec m.Block selfPtr sd p id)
+  session_state_set_unack_prekey_ok : ops.allowSetUnack →
+    ∀ selfPtr bkPtr dqBk sd opkId spkId bk tvSec tvNsec pa sa,
+      tvSec * 1000#64 + (tvNsec / 1000000#32).zeroExtend 64 = tvSec →
+      AbiCallOk onExit (pl.symAddr sessionStateSetUnackPreKeyMsgSym) ctx
+        (sessionStateSetUnackPreKeyMsgSpec m.Heap m.Block selfPtr bkPtr dqBk sd opkId spkId bk
+          tvSec tvNsec pa sa ops.callPhys ops.callSlots ops.callStack)
+  session_state_set_unack_kyber_ok : ops.allowSetUnack →
+    ∀ selfPtr sd p id,
+      AbiCallOk onExit (pl.symAddr sessionStateSetUnackKyberIdSym) ctx
+        (setUnackKyberPreKeyIdSpec m.Block selfPtr sd p id)
   session_state_set_kyber_ct_ok : ∀ selfPtr sd ct pa sa,
     AbiCallOk onExit (pl.symAddr sessionStateSetKyberCtSym) ctx
       (setKyberCiphertextSpec m.Heap m.Block selfPtr sd ct pa sa m.freeStackNeed)
@@ -327,9 +367,10 @@ structure CliExtProtocol (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
   session_state_unack_items_ok : ∀ sretPtr selfPtr dq sd,
     AbiCallOk onExit (pl.symAddr sessionStateUnackItemsSym) ctx
       (sessionStateUnackItemsSpec m.Block ops.unackEval sretPtr selfPtr dq sd ops.callStack)
-  session_record_set_state_ok : ∀ recPtr srcPtr prev curr newSd pa sa,
-    AbiCallOk onExit (pl.symAddr sessionRecordSetSessionStateSym) ctx
-      (setSessionStateRawSpec m.Heap m.Block recPtr srcPtr prev curr newSd pa sa m.freeStackNeed)
+  session_record_set_state_ok : ops.allowSetSessionState →
+    ∀ recPtr srcPtr prev curr newSd pa sa,
+      AbiCallOk onExit (pl.symAddr sessionRecordSetSessionStateSym) ctx
+        (setSessionStateRawSpec m.Heap m.Block recPtr srcPtr prev curr newSd pa sa m.freeStackNeed)
   session_record_promote_state_ok : ∀ recPtr srcPtr prev curr newSd pa sa,
     AbiCallOk onExit (pl.symAddr sessionRecordPromoteStateSym) ctx
       (sessionRecordPromoteStateSpec m.Heap m.Block ops.promotePrev ops.archiveCurrBounded
@@ -347,12 +388,13 @@ structure CliExtProtocol (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
       (handshakeKeysDeriveSpec ops.deriveKeys m.Heap sretPtr secPtr dq secBs pa sa ops.callStack)
   spqr_chain_params_ok : ∀ selfConn,
     AbiCallOk onExit (pl.symAddr spqrChainParamsSym) ctx (spqrChainParamsSpec selfConn)
-  initialize_bob_session_ok : ∀ sretPtr pPtr ctBoxPtr rKpPtr dqP dqCt dqRkp oIk oSk oSpk tIk tEk kPub kSec ctBs oOpk selfS rKp pa sa,
-    AbiCallOk onExit (pl.symAddr initializeBobSessionSym) ctx
-      (initializeBobSessionSpec m.Heap m.Block ops.bobPreDecapsOk ops.bobEval
-        sretPtr pPtr ctBoxPtr rKpPtr dqP dqCt dqRkp oIk oSk oSpk tIk tEk kPub kSec ctBs oOpk selfS rKp
-        pa sa ops.callPhys ops.callSlots ops.callStack)
-  initialize_bob_session_stuck :
+  initialize_bob_session_ok : ops.allowMlKem →
+    ∀ sretPtr pPtr ctBoxPtr rKpPtr dqP dqCt dqRkp oIk oSk oSpk tIk tEk kPub kSec ctBs oOpk selfS rKp pa sa,
+      AbiCallOk onExit (pl.symAddr initializeBobSessionSym) ctx
+        (initializeBobSessionSpec m.Heap m.Block ops.bobPreDecapsOk ops.bobEval
+          sretPtr pPtr ctBoxPtr rKpPtr dqP dqCt dqRkp oIk oSk oSpk tIk tEk kPub kSec ctBs oOpk selfS rKp
+          pa sa ops.callPhys ops.callSlots ops.callStack ops.bobPre)
+  initialize_bob_session_stuck : ops.allowSampleNttExcuse →
     ∀ rb sretPtr pPtr ctBoxPtr rKpPtr dqP dqCt dqRkp oIk oSk oSpk tIk tEk kPub kSec ctBs oOpk selfS rKp pa sa cap,
       rb.sp.toNat % 16 = 0 → ops.callStack ≤ cap →
       rb.x8 = sretPtr → rb.x0 = pPtr → rb.x1 = rKpPtr →
@@ -375,16 +417,19 @@ structure CliExtProtocol (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
   chain_key_to_pb_ok : ∀ sretPtr ckPtr dq ck pa sa,
     AbiCallOk onExit (pl.symAddr chainKeyToPbSym) ctx
       (chainKeyToPbSpec m.Heap m.Block sretPtr ckPtr dq ck pa sa m.mallocStackNeed)
-  mkg_generate_keys_ok : ∀ selfPtr pqOptPtr sretPtr v pqKey salt pa sa,
-    AbiCallOk onExit (pl.symAddr mkgGenerateKeysSym) ctx
-      (mkgGenerateKeysSpec F m.Heap m.Block selfPtr pqOptPtr sretPtr v pqKey salt pa sa ops.callStack)
+  mkg_generate_keys_ok : ops.allowSignalMsgVerifyMac →
+    ∀ selfPtr pqOptPtr sretPtr v pqKey salt pa sa,
+      AbiCallOk onExit (pl.symAddr mkgGenerateKeysSym) ctx
+        (mkgGenerateKeysSpec F m.Heap m.Block selfPtr pqOptPtr sretPtr v pqKey salt pa sa ops.callStack)
   ratchet_find_recv_ck_ok : ∀ sretPtr rsPtr ekPtr dqRs dqEk rs ek,
     AbiCallOk onExit (pl.symAddr ratchetFindRecvChainKeySym) ctx
       (ratchetFindRecvChainKeySpec m.Block sretPtr rsPtr ekPtr dqRs dqEk rs ek ops.callStack)
-  ratchet_consume_mk_ok : ∀ sretPtr rsPtr ekPtr ckPtr addrPtr dqEk dqCk dqA rs ek ck ctr mt addr pa sa,
-    AbiCallOk onExit (pl.symAddr ratchetConsumeMessageKeySym) ctx
-      (ratchetConsumeMessageKeySpec F m.Heap m.Block abortPre sretPtr rsPtr ekPtr ckPtr addrPtr
-        dqEk dqCk dqA rs ek ck ctr mt addr pa sa ops.consumeMkPhys ops.consumeMkSlots ops.callStack)
+  ratchet_consume_mk_ok : ops.allowConsumeMk →
+    ∀ sretPtr rsPtr ekPtr ckPtr addrPtr dqEk dqCk dqA rs ek ck ctr mt addr pa sa,
+      AbiCallOk onExit (pl.symAddr ratchetConsumeMessageKeySym) ctx
+        (ratchetConsumeMessageKeySpec F m.Heap m.Block abortPre sretPtr rsPtr ekPtr ckPtr addrPtr
+          dqEk dqCk dqA rs ek ck ctr mt addr pa sa ops.consumeMkPhys ops.consumeMkSlots ops.callStack
+          ops.consumeMkEval ops.consumeMkDom)
   otr_from_session_ok : ∀ sretPtr stPtr sd pa sa,
     AbiCallOk onExit (pl.symAddr otrFromSessionStateSym) ctx
       (otrFromSessionStateSpec m.Heap m.Block ops.otrExtract ops.otrSessionAfter sretPtr stPtr sd
@@ -421,23 +466,27 @@ structure CliExtProtocol (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     cap ≤ 1000 →
     AbiCallOk onExit (pl.symAddr growOneSpeSym) ctx
       (rawVecGrowOneSpec 48 m.Heap m.Block hdrPtr oldBuf cap used pa sa ops.callPhys ops.callSlots ops.callStack)
-  alloc_format_inner_err_ok : ∀ piecesPtr argsPtr errPtr sretPtr dqErr err pa sa,
-    (piecesPtr = pl.atomAddr str1_1_off3d5Atom.id ∨ piecesPtr = pl.atomAddr str1_1_off2faAtom.id) →
-    (match err with | .invalidParams msg => msg.toUTF8.data.toList.length ≤ 1048576 | _ => True) →
-    AbiCallOk onExit (pl.symAddr allocFormatInnerSym) ctx
-      (allocFmtFormatInnerErrSpec pl m.Heap m.Block piecesPtr argsPtr errPtr sretPtr dqErr err
-        pa sa ops.callPhys ops.callSlots ops.callStack)
-  alloc_format_inner_str_ok : ∀ piecesPtr argsPtr valPtr strPtr fmtFnPtr sretPtr dqVal dqStr strBs pa sa,
-    piecesPtr = pl.atomAddr str1_1_off89Atom.id →
-    AbiCallOk onExit (pl.symAddr allocFormatInnerSym) ctx
-      (allocFmtFormatInnerStrSpec pl m.Heap m.Block piecesPtr argsPtr valPtr strPtr fmtFnPtr sretPtr
-        dqVal dqStr strBs pa sa ops.callPhys ops.callSlots ops.callStack)
-  kyber_encaps_ok : ∀ sretPtr pkPtr coinsPtr dqPk dqC pkBs coinsBs,
-    AbiCallOk onExit (pl.symAddr kyber1024EncapsulateSym) ctx
-      (kyber1024EncapsulateSpec ops.kyberEncaps sretPtr pkPtr coinsPtr dqPk dqC pkBs coinsBs ops.callStack)
-  kyber_encaps_stuck_ok : ∀ sretPtr pkPtr coinsPtr dqPk dqC pkBs coinsBs,
-    AbiCallOk onExit (pl.symAddr kyber1024EncapsulateSym) ctx
-      (kyber1024EncapsStuckSpec sretPtr pkPtr coinsPtr dqPk dqC pkBs coinsBs ops.callStack)
+  alloc_format_inner_err_ok : ops.allowAllocFormat →
+    ∀ piecesPtr argsPtr errPtr sretPtr dqErr err pa sa,
+      (piecesPtr = pl.atomAddr str1_1_off3d5Atom.id ∨ piecesPtr = pl.atomAddr str1_1_off2faAtom.id) →
+      (match err with | .invalidParams msg => msg.toUTF8.data.toList.length ≤ 1048576 | _ => True) →
+      AbiCallOk onExit (pl.symAddr allocFormatInnerSym) ctx
+        (allocFmtFormatInnerErrSpec pl m.Heap m.Block piecesPtr argsPtr errPtr sretPtr dqErr err
+          pa sa ops.callPhys ops.callSlots ops.callStack)
+  alloc_format_inner_str_ok : ops.allowAllocFormat →
+    ∀ piecesPtr argsPtr valPtr strPtr fmtFnPtr sretPtr dqVal dqStr strBs pa sa,
+      piecesPtr = pl.atomAddr str1_1_off89Atom.id →
+      AbiCallOk onExit (pl.symAddr allocFormatInnerSym) ctx
+        (allocFmtFormatInnerStrSpec pl m.Heap m.Block piecesPtr argsPtr valPtr strPtr fmtFnPtr sretPtr
+          dqVal dqStr strBs pa sa ops.callPhys ops.callSlots ops.callStack)
+  kyber_encaps_ok : ops.allowMlKem →
+    ∀ sretPtr pkPtr coinsPtr dqPk dqC pkBs coinsBs,
+      AbiCallOk onExit (pl.symAddr kyber1024EncapsulateSym) ctx
+        (kyber1024EncapsulateSpec ops.kyberEncaps sretPtr pkPtr coinsPtr dqPk dqC pkBs coinsBs ops.callStack)
+  kyber_encaps_stuck_ok : ops.allowSampleNttExcuse →
+    ∀ sretPtr pkPtr coinsPtr dqPk dqC pkBs coinsBs,
+      AbiCallOk onExit (pl.symAddr kyber1024EncapsulateSym) ctx
+        (kyber1024EncapsStuckSpec sretPtr pkPtr coinsPtr dqPk dqC pkBs coinsBs ops.callStack)
   x25519_static_drop_ok : ∀ ptr bs,
     AbiCallOk onExit (pl.symAddr x25519StaticSecretDropSym) ctx
       (x25519Drop32CallSpec ops.callStack ptr bs)
@@ -449,11 +498,12 @@ structure CliExtProtocol (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     AbiCallOk onExit (pl.symAddr spqrInitialStateSym) ctx
       (spqrInitialStateSpec F K m.Heap m.Block paramsPtr authKeyPtr sretPtr dqP dqK params
         ePre ePre pa sa ops.callPhys ops.callSlots ops.callStack)
-  spqr_recv_ok : ∀ stPtr msgPtr sretPtr dqSt dqMsg stBs msgBs pa sa,
-    AbiCallOk onExit (pl.symAddr spqrRecvSym) ctx
-      (spqrRecvSpec F K ops.trPqrValid ops.spqrRecvTerminates m.Heap m.Block stPtr msgPtr sretPtr dqSt dqMsg
-        stBs msgBs (SpqrOnceStorageInv pl) (SpqrOnceStorageInv pl) pa sa ops.spqrRecvPhys ops.spqrRecvSlots ops.callStack)
-  spqr_recv_stuck :
+  spqr_recv_ok : ops.allowMlKem →
+    ∀ stPtr msgPtr sretPtr dqSt dqMsg stBs msgBs pa sa,
+      AbiCallOk onExit (pl.symAddr spqrRecvSym) ctx
+        (spqrRecvSpec F K ops.trPqrValid ops.spqrRecvTerminates m.Heap m.Block stPtr msgPtr sretPtr dqSt dqMsg
+          stBs msgBs (SpqrOnceStorageInv pl) (SpqrOnceStorageInv pl) pa sa ops.spqrRecvPhys ops.spqrRecvSlots ops.callStack)
+  spqr_recv_stuck : ops.allowSampleNttExcuse →
     ∀ rb stPtr msgPtr sretPtr dqSt dqMsg stBs msgBs pa sa cap,
       rb.sp.toNat % 16 = 0 → ops.callStack ≤ cap →
       rb.x0 = stPtr → rb.x1 = msgPtr → rb.x8 = sretPtr →

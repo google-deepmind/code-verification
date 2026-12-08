@@ -34,21 +34,21 @@ attribute [list_sum_simp]
   List.map_nil List.map_cons List.map_append List.map_reverse List.map_replicate
   List.length_nil List.length_cons List.length_append List.length_map
   List.length_reverse List.length_replicate List.length_take List.length_drop
-  Carbon.Solvers.sum_map_const
-  Carbon.Solvers.sum_map_one
-  Carbon.Solvers.sum_map_add
-  Carbon.Solvers.sum_map_mul_left
-  Carbon.Solvers.sum_map_mul_right
-  Carbon.Solvers.sum_map_compose
-  Carbon.Solvers.sum_flatMap_eq
-  Carbon.Solvers.length_flatMap_eq
-  Carbon.Solvers.sum_replicate_eq
+  AtomSep.Solvers.sum_map_const
+  AtomSep.Solvers.sum_map_one
+  AtomSep.Solvers.sum_map_add
+  AtomSep.Solvers.sum_map_mul_left
+  AtomSep.Solvers.sum_map_mul_right
+  AtomSep.Solvers.sum_map_compose
+  AtomSep.Solvers.sum_flatMap_eq
+  AtomSep.Solvers.length_flatMap_eq
+  AtomSep.Solvers.sum_replicate_eq
 
 end
 
 public meta section
 
-namespace Carbon.Solvers
+namespace AtomSep.Solvers
 
 open Lean Meta Elab Tactic Term
 
@@ -99,14 +99,14 @@ private def harvestListSumFacts : TacticM Unit := do
             let p := inner.getAppArgs[1]!
             let xs := inner.getAppArgs[2]!
             try
-              assertFact `hsum_filt (← mkAppM ``Carbon.Solvers.sum_filter_add_not #[xs, p])
+              assertFact `hsum_filt (← mkAppM ``AtomSep.Solvers.sum_filter_add_not #[xs, p])
             catch _ => pure ()
           -- `List.take n xs` or `List.drop n xs` directly under `List.sum`
           if inner.isAppOfArity ``List.take 3 || inner.isAppOfArity ``List.drop 3 then
             let n := inner.getAppArgs[1]!
             let xs := inner.getAppArgs[2]!
             try
-              assertFact `hsum_td (← mkAppM ``Carbon.Solvers.sum_take_add_drop #[xs, n])
+              assertFact `hsum_td (← mkAppM ``AtomSep.Solvers.sum_take_add_drop #[xs, n])
             catch _ => pure ()
           -- `List.map f ys` under `List.sum`
           if inner.isAppOfArity ``List.map 4 then
@@ -117,28 +117,28 @@ private def harvestListSumFacts : TacticM Unit := do
               let p := ys.getAppArgs[1]!
               let xs := ys.getAppArgs[2]!
               try
-                assertFact `hsum_mfilt (← mkAppM ``Carbon.Solvers.sum_map_filter_add_not #[xs, p, f])
+                assertFact `hsum_mfilt (← mkAppM ``AtomSep.Solvers.sum_map_filter_add_not #[xs, p, f])
               catch _ => pure ()
               -- Subtraction inside `f = fun x => g x - h x`
               if let .lam xName xTy (.app (.app (.app (.app (.app (.app (.const ``HSub.hSub _) _) _) _) _) lhsB) rhsB) bi := f then
                 try
                   let fL := Expr.lam xName xTy lhsB bi
                   let fR := Expr.lam xName xTy rhsB bi
-                  assertFact `hsum_fsub (← mkAppM ``Carbon.Solvers.sum_map_filter_sub_le #[xs, p, fL, fR])
+                  assertFact `hsum_fsub (← mkAppM ``AtomSep.Solvers.sum_map_filter_sub_le #[xs, p, fL, fR])
                 catch _ => pure ()
             -- `ys = List.take n xs` or `List.drop n xs`
             if ys.isAppOfArity ``List.take 3 || ys.isAppOfArity ``List.drop 3 then
               let n := ys.getAppArgs[1]!
               let xs := ys.getAppArgs[2]!
               try
-                assertFact `hsum_mtd (← mkAppM ``Carbon.Solvers.sum_map_take_add_drop #[xs, f, n])
+                assertFact `hsum_mtd (← mkAppM ``AtomSep.Solvers.sum_map_take_add_drop #[xs, f, n])
               catch _ => pure ()
             -- Subtraction inside `f = fun x => g x - h x`
             if let .lam xName xTy (.app (.app (.app (.app (.app (.app (.const ``HSub.hSub _) _) _) _) _) lhsB) rhsB) bi := f then
               try
                 let fL := Expr.lam xName xTy lhsB bi
                 let fR := Expr.lam xName xTy rhsB bi
-                assertFact `hsum_sub (← mkAppM ``Carbon.Solvers.sum_map_sub_le #[ys, fL, fR])
+                assertFact `hsum_sub (← mkAppM ``AtomSep.Solvers.sum_map_sub_le #[ys, fL, fR])
               catch _ => pure ()
       -- `(xs.filter p).length`
       for sub in collectSubExprs root (fun e => e.isAppOfArity ``List.length 2) do
@@ -147,7 +147,7 @@ private def harvestListSumFacts : TacticM Unit := do
           let p := inner.getAppArgs[1]!
           let xs := inner.getAppArgs[2]!
           try
-            assertFact `hlen_filt (← mkAppM ``Carbon.Solvers.length_filter_add_not #[xs, p])
+            assertFact `hlen_filt (← mkAppM ``AtomSep.Solvers.length_filter_add_not #[xs, p])
           catch _ => pure ()
     -- 2. Membership hypotheses `hx : x ∈ xs` → `x ≤ xs.sum` and `f x ≤ (xs.map f).sum`
     for decl in (← getLCtx) do
@@ -160,7 +160,7 @@ private def harvestListSumFacts : TacticM Unit := do
         if xsTy.isAppOfArity ``List 1 then
           if xsTy.appArg!.isConstOf ``Nat then
             try
-              assertFact `hmem_sum (← mkAppM ``Carbon.Solvers.mem_le_sum #[xs, mkFVar decl.fvarId])
+              assertFact `hmem_sum (← mkAppM ``AtomSep.Solvers.mem_le_sum #[xs, mkFVar decl.fvarId])
             catch _ => pure ()
           -- Check if `(xs.map f).sum` appears in target
           for sub in collectSubExprs tgt (fun e => e.isAppOf ``List.sum) do
@@ -172,7 +172,7 @@ private def harvestListSumFacts : TacticM Unit := do
                 let ys := inner.getAppArgs[3]!
                 if ys == xs || (← withTransparency .reducible (isDefEq ys xs)) then
                   try
-                    assertFact `hmem_msum (← mkAppM ``Carbon.Solvers.mem_map_le_sum #[xs, f, mkFVar decl.fvarId])
+                    assertFact `hmem_msum (← mkAppM ``AtomSep.Solvers.mem_map_le_sum #[xs, f, mkFVar decl.fvarId])
                   catch _ => pure ()
 
 /-- Core `list_sum_solve` tactic (scoped to the main goal via `focus`). -/
@@ -208,13 +208,13 @@ def listSumSolveCore : TacticM Unit := focus do
           try
             if rhs.isAppOf ``List.sum && rhs.getAppArgs.size ≥ 4 && rhs.getAppArgs[3]!.isAppOfArity ``List.map 4 then
               evalTactic (← `(tactic|
-                apply Carbon.Solvers.sum_map_le_sum_map;
+                apply AtomSep.Solvers.sum_map_le_sum_map;
                 intro _x _hx;
                 first | omega | (solve_by_elim) | (simp_all; omega)))
               if (← getGoals).isEmpty then return true
             else
               evalTactic (← `(tactic|
-                apply Carbon.Solvers.sum_map_le_length_mul;
+                apply AtomSep.Solvers.sum_map_le_length_mul;
                 intro _x _hx;
                 first | omega | (solve_by_elim) | (simp_all; omega)))
               if (← getGoals).isEmpty then return true
@@ -231,4 +231,4 @@ def listSumSolveCore : TacticM Unit := focus do
     `List.replicate`, `List.append`, and `List.length`. -/
 elab "list_sum_solve" : tactic => listSumSolveCore
 
-end Carbon.Solvers
+end AtomSep.Solvers

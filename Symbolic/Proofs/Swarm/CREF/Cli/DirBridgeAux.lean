@@ -44,12 +44,9 @@ open CryptoVerification.SignalSession
 /-- Every file entry is visible (`normalizePath ≠ []`, not in `stdioPaths`), is not one of
 `topFileDirs`, and has strict directory prefixes only inside `topFileDirs`. -/
 @[expose] def RegularFileList (files : List (String × HwBytes)) : Prop :=
-  ∀ f ∈ files,
-    Arm64.normalizePath f.1 ≠ [] ∧
-    Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath ∧
+  ∀ f ∈ files, Arm64.normalizePath f.1 ≠ [] ∧ Arm64.normalizePath f.1 ∉ stdioPaths.map Arm64.normalizePath ∧
     (∀ d ∈ topFileDirs, Arm64.normalizePath f.1 ≠ [d]) ∧
-    (∀ pref ∈ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast,
-      ∃ d ∈ topFileDirs, pref = [d])
+    (∀ pref ∈ (Arm64.FsPath.nonEmptyPrefixes (Arm64.normalizePath f.1)).dropLast, ∃ d ∈ topFileDirs, pref = [d])
 
 theorem RegularFileList.append {l₁ l₂ : List (String × HwBytes)}
     (h₁ : RegularFileList l₁) (h₂ : RegularFileList l₂) : RegularFileList (l₁ ++ l₂) := by
@@ -64,8 +61,7 @@ private theorem splitSlash_go_cons_ne {c : Char} (cur rest : List Char) (hc : c 
   · exact absurd h hc
   · rfl
 
-private theorem splitSlash_go_noSlash :
-    ∀ (cs cur : List Char), '/' ∉ cs →
+private theorem splitSlash_go_noSlash : ∀ (cs cur : List Char), '/' ∉ cs →
       Arm64.splitSlash.go cur cs = [String.ofList (cur.reverse ++ cs)]
   | [], cur, _ => by rw [List.append_nil]; rfl
   | c :: cs, cur, h => by
@@ -74,10 +70,8 @@ private theorem splitSlash_go_noSlash :
         splitSlash_go_noSlash cs (c :: cur) (fun hm => h (List.mem_cons_of_mem _ hm))]
     simp [List.reverse_cons, List.append_assoc]
 
-private theorem splitSlash_go_append_slash :
-    ∀ (cs1 cur cs2 : List Char), '/' ∉ cs1 →
-      Arm64.splitSlash.go cur (cs1 ++ '/' :: cs2) =
-        String.ofList (cur.reverse ++ cs1) :: Arm64.splitSlash.go [] cs2
+private theorem splitSlash_go_append_slash : ∀ (cs1 cur cs2 : List Char), '/' ∉ cs1 →
+      Arm64.splitSlash.go cur (cs1 ++ '/' :: cs2) = String.ofList (cur.reverse ++ cs1) :: Arm64.splitSlash.go [] cs2
   | [], cur, cs2, _ => by rw [List.nil_append, List.append_nil]; rfl
   | c :: cs1, cur, cs2, h => by
     have hc : c ≠ '/' := fun he => h (he ▸ List.mem_cons_self ..)
@@ -103,8 +97,7 @@ private theorem toDigitsCore_ne_nil :
     · simp
     · exact toDigitsCore_ne_nil fuel (n / 10) (_ :: acc) (by simp)
 
-theorem toString_nat_seg (n : Nat) :
-    '/' ∉ (toString n).toList ∧ '.' ∉ (toString n).toList ∧
+theorem toString_nat_seg (n : Nat) : '/' ∉ (toString n).toList ∧ '.' ∉ (toString n).toList ∧
       (toString n).isEmpty = false ∧ (toString n != ".") = true := by
   have hsl : '/' ∉ (toString n).toList := by
     rw [Nat.toString_eq_ofList_toDigits, String.toList_ofList]
@@ -153,19 +146,16 @@ theorem normalizePath_dir_nat_suf {d suf : String} (n : Nat)
         have hpos := List.length_pos_iff.mpr hne_n
         rw [List.length_append, hs, List.length_cons, hdot_len] at hlen; omega
 
-theorem regularFile_two {p d s : String} {v : HwBytes}
-    (hp : Arm64.normalizePath p = [d, s]) (hd : d ∈ topFileDirs) :
+theorem regularFile_two {p d s : String} {v : HwBytes} (hp : Arm64.normalizePath p = [d, s]) (hd : d ∈ topFileDirs) :
     RegularFileList [(p, v)] := by
   intro f hf; rw [List.mem_singleton] at hf; subst hf
-  refine ⟨by simp [hp], ?_,
-    fun d' _ h => by have := congrArg List.length (hp.symm.trans h); simp at this, ?_⟩
+  refine ⟨by simp [hp], ?_, fun d' _ h => by have := congrArg List.length (hp.symm.trans h); simp at this, ?_⟩
   · have hstd : stdioPaths.map Arm64.normalizePath = [["<stdin>"], ["<stdout>"], ["<stderr>"]] := by decide
     rw [hp, hstd]; simp
   · rw [hp]; intro pref hpref
     change pref ∈ [[d]] at hpref; rw [List.mem_singleton] at hpref; exact ⟨d, hd, hpref⟩
 
-theorem regularFile_two' {p d : String} {v : HwBytes}
-    (hlen : (Arm64.normalizePath p).length = 2)
+theorem regularFile_two' {p d : String} {v : HwBytes} (hlen : (Arm64.normalizePath p).length = 2)
     (hhd : (Arm64.normalizePath p).head? = some d) (hd : d ∈ topFileDirs) :
     RegularFileList [(p, v)] := by
   cases hn : Arm64.normalizePath p with
@@ -189,8 +179,7 @@ theorem regularFile_root {p : String} {v : HwBytes}
     fun d hd h => hnd (by have := List.cons.inj (hp.symm.trans h); exact this.1 ▸ hd), ?_⟩
   rw [hp]; intro _ h; cases h
 
-theorem regularFileList_encodeDir (W : PEParams) (st : PqParty) :
-    RegularFileList (encodeDir W st) := by
+theorem regularFileList_encodeDir (W : PEParams) (st : PqParty) : RegularFileList (encodeDir W st) := by
   intro f hf; unfold encodeDir at hf
   simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.mem_map,
     List.mem_flatten, or_assoc] at hf
@@ -232,8 +221,7 @@ theorem regularFileList_encodeDir (W : PEParams) (st : PqParty) :
         (by simpa [baseKeysFile] using normalizePath_dir_nat_suf (d := "last-resort-kyber-pre-keys") (suf := ".base-keys") i.toNat (by decide) (by decide) (by decide) (by decide))
         (by decide) _ (List.mem_singleton.mpr rfl)
 
-theorem regularFileList_bundle_files (b : PublicBundle) :
-    RegularFileList (b.files bundleDir) := by
+theorem regularFileList_bundle_files (b : PublicBundle) : RegularFileList (b.files bundleDir) := by
   intro f hf; unfold PublicBundle.files at hf
   simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with (rfl | rfl | rfl | rfl) | ho
@@ -334,8 +322,7 @@ theorem filesOf_eq_optFold {files : List (String × HwBytes)} (hreg : RegularFil
     | nil => rfl
     | cons f fs ih =>
       simp only [List.foldl_cons, hall f (List.mem_cons_self ..), Bool.false_eq_true, ↓reduceIte]
-      exact ih (fun x hx => hreg x (List.mem_cons_of_mem _ hx))
-        (fun x hx => hall x (List.mem_cons_of_mem _ hx))
+      exact ih (fun x hx => hreg x (List.mem_cons_of_mem _ hx)) (fun x hx => hall x (List.mem_cons_of_mem _ hx))
   · simp only [hstd, ↓reduceIte, Arm64.FsState.files, Arm64.FsState.getEntry]
     by_cases hemp : (Arm64.normalizePath p).isEmpty = true
     · simp only [hemp, ↓reduceIte]; symm
@@ -346,8 +333,7 @@ theorem filesOf_eq_optFold {files : List (String × HwBytes)} (hreg : RegularFil
       | nil => rfl
       | cons f fs ih =>
         simp only [List.foldl_cons, hall f (List.mem_cons_self ..), Bool.false_eq_true, ↓reduceIte]
-        exact ih (fun x hx => hreg x (List.mem_cons_of_mem _ hx))
-          (fun x hx => hall x (List.mem_cons_of_mem _ hx))
+        exact ih (fun x hx => hreg x (List.mem_cons_of_mem _ hx)) (fun x hx => hall x (List.mem_cons_of_mem _ hx))
     · simp only [hemp, Bool.false_eq_true, ↓reduceIte]
       change fileOfEntry ((filesFold files {}).entries (Arm64.normalizePath p)) = _
       by_cases hd : ∃ d ∈ topFileDirs, Arm64.normalizePath p = [d]
@@ -359,16 +345,14 @@ theorem filesOf_eq_optFold {files : List (String × HwBytes)} (hreg : RegularFil
         | nil => rfl
         | cons f fs ih =>
           simp only [List.foldl_cons, hall f (List.mem_cons_self ..), Bool.false_eq_true, ↓reduceIte]
-          exact ih (fun x hx => hreg x (List.mem_cons_of_mem _ hx))
-            (fun x hx => hall x (List.mem_cons_of_mem _ hx))
+          exact ih (fun x hx => hreg x (List.mem_cons_of_mem _ hx)) (fun x hx => hall x (List.mem_cons_of_mem _ hx))
       · have hd' : ∀ d ∈ topFileDirs, Arm64.normalizePath p ≠ [d] := fun d h1 h2 => hd ⟨d, h1, h2⟩
         rw [fileOfEntry_filesFold_nonDir hreg hd', fileOfEntry_empty _]
 
 theorem filesOf_append_of_regular {l₁ l₂ : List (String × HwBytes)}
     (h₁ : RegularFileList l₁) (h₂ : RegularFileList l₂) (p : String) :
     filesOf (l₁ ++ l₂) p = (filesOf l₂ p).or (filesOf l₁ p) := by
-  rw [filesOf_eq_optFold (h₁.append h₂), filesOf_eq_optFold h₁, filesOf_eq_optFold h₂,
-      List.foldl_append, optFold_or]
+  rw [filesOf_eq_optFold (h₁.append h₂), filesOf_eq_optFold h₁, filesOf_eq_optFold h₂, List.foldl_append, optFold_or]
 
 theorem mem_of_filesOf_eq_some {files : List (String × HwBytes)} {p : String} {b : HwBytes}
     (hreg : RegularFileList files) (h : filesOf files p = some b) :

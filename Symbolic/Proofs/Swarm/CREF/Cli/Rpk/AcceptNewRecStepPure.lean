@@ -59,8 +59,7 @@ theorem a2b_runTrace_decrypt_noRatchet
     {r₀ : ProtocolSetup} {ms : List Move} {p : Participant} {stateIdx msgIdx pqIdx : Nat}
     {spqrMsgIdx : UInt32} {wrapped : Bool}
     {st : TRState} {t seed key pqSalt ptTerm spqr' : DY.Bytes} {msg : TRSignalMsg} {c c' : RecvChain}
-    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run
-      (runTraceMoves r₀ ms)).1 = some st)
+    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run (runTraceMoves r₀ ms)).1 = some st)
     (hmsg : (runTraceMoves r₀ ms).getMessageSentAt msgIdx = some t)
     (hparse : parseTrSignalMsg t = some msg) (hver : msg.version = messageVersion)
     (hfind : findRecvChain st.recv msg.ratchetKey = some c)
@@ -80,10 +79,8 @@ theorem a2b_runTrace_decrypt_noRatchet
 theorem a2b_trNsBound_decTail
     {r₀ : ProtocolSetup} {ms : List Move} {sent : List HwBytes} {m : Move}
     {p : Participant} {stateIdx : Nat} {st : TRState}
-    {key seed pqSalt ptTerm spqr' pk : DY.Bytes} {c c' : RecvChain} {n : UInt32}
-    (hns : TRNsBound r₀ ms sent)
-    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run
-      (runTraceMoves r₀ ms)).1 = some st)
+    {key seed pqSalt ptTerm spqr' pk : DY.Bytes} {c c' : RecvChain} {n : UInt32} (hns : TRNsBound r₀ ms sent)
+    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run (runTraceMoves r₀ ms)).1 = some st)
     (htr : runTraceMoves r₀ (ms ++ [m]) =
       decTailTr ((runTraceMoves r₀ ms).append (⟨key⟩ : Network.ExecEntryT)) p stateIdx st c c'
         pk seed pqSalt ptTerm spqr' n) :
@@ -127,33 +124,26 @@ theorem a2b_trRecordStateInv_decTail_single
     {interpretation : ExternInterpretation} {r₀ : ProtocolSetup} {S : SpqrSem} {Z : PureTRSlots}
     {g : Ghost} {ms : List Move} {m : Move}
     {p : Participant} {stateIdx : Nat} {st : TRState} {rec' : RecordRec} {newBytes : HwBytes}
-    {key seed pqSalt ptTerm spqr' pk : DY.Bytes} {c c' : RecvChain} {n : UInt32}
-    (hp_mem : p = r₀.alice ∨ p = r₀.bob)
+    {key seed pqSalt ptTerm spqr' pk : DY.Bytes} {c c' : RecvChain} {n : UInt32} (hp_mem : p = r₀.alice ∨ p = r₀.bob)
     (htr : runTraceMoves r₀ (ms ++ [m]) =
       decTailTr ((runTraceMoves r₀ ms).append (⟨key⟩ : Network.ExecEntryT)) p stateIdx st c c'
         pk seed pqSalt ptTerm spqr' n)
     (hnew : newBytes = recordBytes rec')
-    (hrel' : StateRel interpretation S g { st with recv := setRecvChain st.recv c', spqr := spqr' }
-      rec')
-    (hsk' : ∀ c_k ∈ rec'.current.receiverChains, ∀ k ∈ c_k.messageKeys,
-      ∃ pk_k rIdx srcIdx skIdx seed_k,
+    (hrel' : StateRel interpretation S g { st with recv := setRecvChain st.recv c', spqr := spqr' } rec')
+    (hsk' : ∀ c_k ∈ rec'.current.receiverChains, ∀ k ∈ c_k.messageKeys, ∃ pk_k rIdx srcIdx skIdx seed_k,
         (runTraceMoves r₀ (ms ++ [m])).EventLoggedAt
           (TREvent.SkippedKeyStored (st.sessionInfo p) pk_k (UInt32.ofBitVec k.1) seed_k rIdx srcIdx)
           skIdx ∧
         !skippedKeyUsedB (runTraceMoves r₀ (ms ++ [m])) skIdx ∧
-        !receiverKeyUsedB (runTraceMoves r₀ (ms ++ [m])) (st.sessionInfo p) seed_k (UInt32.ofBitVec k.1)
-          rIdx ∧
+        !receiverKeyUsedB (runTraceMoves r₀ (ms ++ [m])) (st.sessionInfo p) seed_k (UInt32.ofBitVec k.1) rIdx ∧
         gamma interpretation S g seed_k = k.2 ∧
         c_k.senderRatchetKey = serializedKey (gamma interpretation S g pk_k) ∧
         (findRecvChain { st with recv := setRecvChain st.recv c', spqr := spqr' }.toDRState.recv pk_k).isSome = true)
-    (hcanon' : newBytes.length < 2 ^ 32 - 2 ^ 20 → Z.canon p newBytes)
-    (hks : TRKeyShape interpretation S g st)
+    (hcanon' : newBytes.length < 2 ^ 32 - 2 ^ 20 → Z.canon p newBytes) (hks : TRKeyShape interpretation S g st)
     (hnd' : (rec'.current.receiverChains.map ChainRec.senderRatchetKey).Nodup ∧
       (∀ c_k ∈ rec'.current.receiverChains, (c_k.messageKeys.map Prod.fst).Nodup) ∧
-      ∀ c_k ∈ rec'.current.receiverChains, ∀ k ∈ c_k.messageKeys,
-        ∃ ck, c_k.chainKey = some ck ∧ k.1 < ck.1) :
-    PureTRRecordStateInv interpretation r₀ S Z g (ms ++ [m])
-      (fun q => if q = p then some newBytes else none) := by
+      ∀ c_k ∈ rec'.current.receiverChains, ∀ k ∈ c_k.messageKeys, ∃ ck, c_k.chainKey = some ck ∧ k.1 < ck.1) :
+    PureTRRecordStateInv interpretation r₀ S Z g (ms ++ [m]) (fun q => if q = p then some newBytes else none) := by
   intro q b hqb
   by_cases hqp : q = p
   · subst hqp; simp only [↓reduceIte, Option.some.injEq] at hqb; subst hqb
@@ -185,17 +175,13 @@ theorem a2b_skippedOk_existing_decTail
     {interpretation : ExternInterpretation} {S : SpqrSem} {g : Ghost}
     {r₀ : ProtocolSetup} {ms : List Move} {m : Move} {p : Participant} {stateIdx : Nat}
     {st : TRState} {c c' : RecvChain} {key seed pqSalt ptTerm spqr' pkL : DY.Bytes} {ctr : UInt32}
-    {rec rec' : RecordRec}
-    (hreach : (runTraceMoves r₀ ms).Reachable reachability)
-    (hF : TRRecvCountersFresh (runTraceMoves r₀ ms) p st) (hc_mem : c ∈ st.recv)
-    (hc_rk : c.ratchetKey = pkL)
-    (hcons : consumeMessageKey c ctr = some (seed, c'))
-    (htr : runTraceMoves r₀ (ms ++ [m]) =
+    {rec rec' : RecordRec} (hreach : (runTraceMoves r₀ ms).Reachable reachability)
+    (hF : TRRecvCountersFresh (runTraceMoves r₀ ms) p st) (hc_mem : c ∈ st.recv) (hc_rk : c.ratchetKey = pkL)
+    (hcons : consumeMessageKey c ctr = some (seed, c')) (htr : runTraceMoves r₀ (ms ++ [m]) =
       decTailTr ((runTraceMoves r₀ ms).append (⟨key⟩ : Network.ExecEntryT)) p stateIdx st c c'
         pkL seed pqSalt ptTerm spqr' ctr)
     (hback : ∀ c_old ∈ rec.current.receiverChains, ∀ k ∈ c_old.messageKeys,
-      ∃ (pk_k : DY.Bytes) (rIdx_k srcIdx_k skIdx_k : Nat) (seed_k : DY.Bytes),
-        (runTraceMoves r₀ ms).EventLoggedAt
+      ∃ (pk_k : DY.Bytes) (rIdx_k srcIdx_k skIdx_k : Nat) (seed_k : DY.Bytes), (runTraceMoves r₀ ms).EventLoggedAt
           (TREvent.SkippedKeyStored (st.sessionInfo p) pk_k (UInt32.ofBitVec k.1) seed_k rIdx_k srcIdx_k)
           skIdx_k ∧
         !skippedKeyUsedB (runTraceMoves r₀ ms) skIdx_k ∧
@@ -203,22 +189,18 @@ theorem a2b_skippedOk_existing_decTail
         gamma interpretation S g seed_k = k.2 ∧
         c_old.senderRatchetKey = serializedKey (gamma interpretation S g pk_k) ∧
         (findRecvChain st.toDRState.recv pk_k).isSome = true)
-    (hSub : ∀ c_k ∈ rec'.current.receiverChains, ∀ k ∈ c_k.messageKeys,
-      (∃ c_old ∈ rec.current.receiverChains,
+    (hSub : ∀ c_k ∈ rec'.current.receiverChains, ∀ k ∈ c_k.messageKeys, (∃ c_old ∈ rec.current.receiverChains,
         c_old.senderRatchetKey = c_k.senderRatchetKey ∧ k ∈ c_old.messageKeys) ∨
-      (c_k.senderRatchetKey = serializedKey (gamma interpretation S g pkL) ∧
-        ∃ j < ctr.toNat - c.index.toNat,
+      (c_k.senderRatchetKey = serializedKey (gamma interpretation S g pkL) ∧ ∃ j < ctr.toNat - c.index.toNat,
           UInt32.ofBitVec k.1 = c.index + UInt32.ofNat j ∧
           UInt32.ofBitVec k.1 ≠ ctr ∧
           k.2 = gamma interpretation S g (kdfCk (chainKeyAt c.chainKey j)).2)) :
-    ∀ c_k ∈ rec'.current.receiverChains, ∀ k ∈ c_k.messageKeys,
-      ∃ pk_k rIdx srcIdx skIdx seed_k,
+    ∀ c_k ∈ rec'.current.receiverChains, ∀ k ∈ c_k.messageKeys, ∃ pk_k rIdx srcIdx skIdx seed_k,
         (runTraceMoves r₀ (ms ++ [m])).EventLoggedAt
           (TREvent.SkippedKeyStored (st.sessionInfo p) pk_k (UInt32.ofBitVec k.1) seed_k rIdx srcIdx)
           skIdx ∧
         !skippedKeyUsedB (runTraceMoves r₀ (ms ++ [m])) skIdx ∧
-        !receiverKeyUsedB (runTraceMoves r₀ (ms ++ [m])) (st.sessionInfo p) seed_k (UInt32.ofBitVec k.1)
-          rIdx ∧
+        !receiverKeyUsedB (runTraceMoves r₀ (ms ++ [m])) (st.sessionInfo p) seed_k (UInt32.ofBitVec k.1) rIdx ∧
         gamma interpretation S g seed_k = k.2 ∧
         c_k.senderRatchetKey = serializedKey (gamma interpretation S g pk_k) ∧
         (findRecvChain { st with recv := setRecvChain st.recv c', spqr := spqr' }.toDRState.recv pk_k).isSome = true := by
@@ -242,8 +224,7 @@ theorem a2b_skippedOk_existing_decTail
     have hne_cnt : ¬ (seed = seed_k ∧ ctr = UInt32.ofBitVec k.1 ∧ c.rIdx = rIdx_k) :=
       not_consumed_of_skippedKeyStored_tr hF hc_mem hIdxLe hlog
     refine ⟨pk_k, rIdx_k, srcIdx_k, skIdx_k, seed_k, ?_, ?_, ?_, hgam, hsrkEq.symm.trans hlink, ?_⟩
-    · rw [eventLoggedAt_decTailTr_lt _ _ _ _ _ _ _ _ _ _ _ _ hlt_pre,
-        eventLoggedAt_append_non_tr_a2 _ _ rfl]
+    · rw [eventLoggedAt_decTailTr_lt _ _ _ _ _ _ _ _ _ _ _ _ hlt_pre, eventLoggedAt_append_non_tr_a2 _ _ rfl]
       exact hlog
     · rw [skippedKeyUsedB_decTailTr, skippedKeyUsedB_append_non_tr_a2 _ _ rfl]; exact hsu
     · rw [receiverKeyUsedB_decTailTr, receiverKeyUsedB_append_non_tr_a2 _ _ rfl]
@@ -257,8 +238,7 @@ theorem a2b_skippedOk_existing_decTail
   · refine ⟨pkL, c.rIdx, stateIdx, tr_pre.length + j, (kdfCk (chainKeyAt c.chainKey j)).2,
       ?_, ?_, ?_, hjSeed.symm, hlinkNew, ?_⟩
     · rw [hjU32]
-      exact hsk'_decTailTr_of_new_exact_tr tr_pre p stateIdx st c c' pkL seed pqSalt ptTerm spqr'
-        ctr hjLt
+      exact hsk'_decTailTr_of_new_exact_tr tr_pre p stateIdx st c c' pkL seed pqSalt ptTerm spqr' ctr hjLt
     · rw [skippedKeyUsedB_decTailTr, skippedKeyUsedB_append_non_tr_a2 _ _ rfl]
       have hge : tr.length ≤ tr_pre.length + j := by
         simp only [tr_pre, DY.Trace.append_eq_1, DY.Trace.length_eq_2]

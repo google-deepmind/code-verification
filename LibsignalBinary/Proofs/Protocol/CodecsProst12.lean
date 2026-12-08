@@ -14,6 +14,7 @@ public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.LibsignalSignalMessage
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsWire -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsProstSpecs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsProst4 -- proof-setup: allow-public-import
@@ -44,14 +45,14 @@ namespace LibsignalBinary.Proofs.Protocol.CodecsProst12
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   ptsTo ptsToU32 ptsToU64 ptsToUninit StackBelow regsOwn Reaches
   sepExists sepExists_intro pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_mono_left sepConj_mono_right
   ptsTo_uninit_of_full ptsTo_append ptsToUninit_add bupd_frame_r
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost freePhysRefund
@@ -64,8 +65,8 @@ open CryptoVerification.LibsignalTripleRatchet (varintSlow)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Runtime.AllocShims (rust_alloc_in_runtime_ctx)
 open LibsignalBinary.Proofs.Protocol.Placement (
-  ProtocolPlacementCore ProtocolAllocDropCtx ProtocolCodecsCtx
-)
+  ProtocolPlacementCore ProtocolAllocDropCtx)
+open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (ProtocolCodecsCoreNoTryFromCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (RustVecU8Own)
 open LibsignalBinary.Proofs.Protocol.DefsSpecsWire (
   ProtocolExtWire SliceRefOwn DecodeVarintSlowPost promotableEvenDropInlineCallSpec
@@ -129,7 +130,7 @@ private theorem sret24_at_sp8_to_uninit160 (sp0 a : BitVec 64) (w0 w1 : BitVec 3
     (ptsToUninit sp0 8 ∗
       ptsToU32 (sp0 + 8#64) .full w0 ∗ ptsToU32 ((sp0 + 8#64) + 4#64) .full w1 ∗
       ptsToU64 ((sp0 + 8#64) + 8#64) .full a ∗ ptsTo ((sp0 + 8#64) + 16#64) .full bs8 ∗
-      ptsToUninit (sp0 + 32#64) 128) ⊢ Carbon.bupd (ptsToUninit sp0 160) := by
+      ptsToUninit (sp0 + 32#64) 128) ⊢ AtomSep.bupd (ptsToUninit sp0 160) := by
   have h04 : (ptsToU32 (sp0 + 8#64) .full w0 ∗ ptsToU32 ((sp0 + 8#64) + 4#64) .full w1) =
       ptsTo (sp0 + 8#64) .full (leBytes32 w0 ++ leBytes32 w1) := by
     have h := ptsTo_append (addr := sp0 + 8#64) (dq := .full) (bs1 := leBytes32 w0) (bs2 := leBytes32 w1) (by simp [leBytes32])
@@ -158,7 +159,7 @@ private theorem sret24_at_sp8_to_uninit160 (sp0 a : BitVec 64) (w0 w1 : BitVec 3
   rw [hu160, show (24 : Nat) = ((leBytes32 w0 ++ leBytes32 w1) ++ (leBytes64 a ++ bs8)).length by
     simp [leBytes32, leBytes64, hbs8]]
   exact Entails.trans (sepConj_mono_left _ (ptsTo_uninit_of_full (sp0 + 8#64) _))
-    (Entails.trans (bupd_frame_r _ _) (Carbon.bupd_mono (by sep_perm)))
+    (Entails.trans (bupd_frame_r _ _) (AtomSep.bupd_mono (by sep_perm)))
 
 private theorem bm_err_ret_pack {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {wt : WireType} {rEnd : MachineRegs}
@@ -171,12 +172,12 @@ private theorem bm_err_ret_pack {onExit : ProcessOutcome → Prop} {pl : LinkPla
         ptsTo E.dataPtr E.dq E.bs ∗ ProstDecodeErr0Own E.mErr.Block rEnd.x0 ∗
         E.mErr.Heap (E.B.paErr - mallocPhysCost 72) (E.B.saErr - mallocSlotsCost 72))
       E.errPost := by
-  refine Carbon.Reaches.ret (Q := fun rb' =>
+  refine AtomSep.Reaches.ret (Q := fun rb' =>
     StackBelow E.rb.sp (224 + prostBytesMergeSubStack E.mErr) ∗
     (RustVecU8Own E.mErr.Block E.vecPtr .full E.oldBs ∗ ptsToU64 E.bufPtrPtr .full E.slicePtr ∗
       ptsToUninit E.slicePtr 16 ∗ ptsTo E.dataPtr E.dq E.bs ∗
       ProstDecodeErr0Own E.mErr.Block rb'.x0 ∗ E.heapErr)) rfl hcsp ?_
-  refine Entails.trans ?_ (Carbon.bupd_intro _)
+  refine Entails.trans ?_ (AtomSep.bupd_intro _)
   rw [Nat.add_comm (prostBytesMergeSubStack E.mErr) 224]
   sep_rw [bmVecCapOwn_to_own (block := E.mErr.Block) (hdrPtr := E.vecPtr) (cap := E.oldCap) (bs := E.oldBs)]
   sep_rw [E.B.h_err_out _ _ (Nat.le_refl _) (Nat.le_refl _)]; sep_frame
@@ -189,7 +190,7 @@ private theorem bytes_merge_gen_slice_at_08c {onExit : ProcessOutcome → Prop}
     (hbpp_bd : E.bufPtrPtr.toNat + 8 ≤ 2 ^ 64) (hsl_bd : E.slicePtr.toNat + 16 ≤ 2 ^ 64)
     (hbs62 : E.bs.length < 2 ^ 62) (hdata_bd : E.dataPtr.toNat + E.bs.length ≤ 2 ^ 64)
     (hcond : ∃ hne : E.bs ≠ [], 11 ≤ E.bs.length ∨ (E.bs.getLast hne).getLsbD 7 = false)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hs : BytesMergeSavedRegs E.rb rCur)
     (hx1 : rCur.x1 = E.dataPtr) (hx8 : rCur.x8 = BitVec.ofNat 64 E.bs.length)
     (hx19 : rCur.x19 = E.vecPtr) (hx20 : rCur.x20 = E.slicePtr) (hx21 : rCur.x21 = E.bufPtrPtr) :
@@ -276,13 +277,13 @@ theorem prost_bytes_merge_vec_gen_atom_ok {onExit : ProcessOutcome → Prop} {pl
     (dq : Dfrac) (oldBs bs : List (BitVec 8)) (oldCap : Nat)
     (heapIn : SepProp) (heapOk : Nat → SepProp) (heapErr : SepProp)
     (B : BytesMergeBackend ctx mErr wt vecPtr oldCap bs heapIn heapOk heapErr)
-    (hpl : ProtocolPlacementCore pl) (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
+    (hpl : ProtocolPlacementCore pl) (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hslow : DecodeVarintSlowOk onExit pl ctx mErr) :
     AbiCallOk onExit (pl.atomAddr prostBytesMergeVecAtom.id) ctx
       (prostBytesMergeVecGenSpec mErr wt vecPtr bufPtrPtr slicePtr dataPtr dq oldBs bs
         oldCap heapIn heapOk heapErr) := by
   have hcode : ctx ⊢ CodeAtomLoaded prostBytesMergeVecAtom pl :=
-    Entails.trans hcodecs (by unfold ProtocolCodecsCtx; sep_cancel)
+    Entails.trans hcodecs (by unfold ProtocolCodecsCoreNoTryFromCtx; sep_cancel)
   have hvfc := hpl.no_veneers prostBytesMergeVecAtom.id 0x0fc
   have hv39c := hpl.no_veneers prostBytesMergeVecAtom.id 0x39c
   have hsub_slow96 : 96 + mErr.mallocStackNeed ≤ prostBytesMergeSubStack mErr := by
@@ -470,8 +471,8 @@ theorem prost_bytes_merge_vec_gen_atom_ok {onExit : ProcessOutcome → Prop} {pl
 
 private theorem entails_pull_exists {α : Type} {P Q : SepProp} {Φ : α → SepProp}
     (h : ∀ a, P ∗ Φ a ⊢ Q) : P ∗ (∃ₛ a, Φ a) ⊢ Q := by
-  rw [Carbon.sepConj_comm, Carbon.sepExists_sepConj_left]
-  exact Carbon.sepExists_elim fun a => Entails.trans (by rw [Carbon.sepConj_comm]; exact Entails.rfl) (h a)
+  rw [AtomSep.sepConj_comm, AtomSep.sepExists_sepConj_left]
+  exact AtomSep.sepExists_elim fun a => Entails.trans (by rw [AtomSep.sepConj_comm]; exact Entails.rfl) (h a)
 
 private theorem pack_mheap_ex {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) {pa sa paMin saMin : Nat} (hpa : paMin ≤ pa) (hsa : saMin ≤ sa) :
@@ -508,7 +509,7 @@ theorem prost_bytes_merge_vec_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
     (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
     (dq : Dfrac) (oldBs bs : List (BitVec 8))
     (physAvail slotsAvail : Nat)
-    (hpl : ProtocolPlacementCore pl) (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
+    (hpl : ProtocolPlacementCore pl) (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
     (halloc : ctx ⊢ ProtocolAllocDropCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (hwire : ProtocolExtWire onExit pl ctx m)
     (hslow : DecodeVarintSlowOk onExit pl ctx m) :
@@ -539,7 +540,7 @@ theorem prost_bytes_merge_vec_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
       (∃ₛ oldCap, BmVecCapOwn m.Block vecPtr .full oldCap oldBs) ∗
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ ProstBufCursorOwn bufPtrPtr slicePtr dataPtr bs ∗
         ptsTo dataPtr dq bs ∗ m.Heap physAvail slotsAvail) by rw [← hvec_eq]; sep_perm) ?_
-  rw [Carbon.sepExists_sepConj_left]
+  rw [AtomSep.sepExists_sepConj_left]
   refine Reaches.exists_left fun oldCap => ?_
   let B : BytesMergeBackend ctx m wt vecPtr oldCap bs
       (m.Heap physAvail slotsAvail) (fun _ => heapOut) heapOut := {
@@ -565,7 +566,7 @@ theorem prost_bytes_merge_vec_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
         refine abiCallOk_conseq_with_pre (rust_alloc_in_runtime_ctx m physAvail slotsAvail hpl.runtime hrt hm)
           (by dsimp only [bmAllocStepSpec, rdlAllocSpec]; have := (prostBytesMergeSubStack_bounds m).2.1; omega)
           (φ := fun rb' => rb'.x0 = BitVec.ofNat 64 len.toNat ∧ rb'.x1 = 1#64)
-          (fun _ => Carbon.sepConj_elim_left _ _)
+          (fun _ => AtomSep.sepConj_elim_left _ _)
           (fun rb' hrb' => by
             dsimp only [bmAllocStepSpec, rdlAllocSpec]; apply pure_sepConj_elim_left; intro _
             have hx0_n : rb'.x0.toNat = len.toNat := by
@@ -626,12 +627,12 @@ theorem prost_bytes_merge_vec_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
         ⟨hx0_wt, hx1, hx2, hbs62⟩ Entails.rfl)
       (by sep_perm)
   · intro pc'
-    refine sepConj_mono_right _ (Carbon.sepExists_mono fun rb' =>
+    refine sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' =>
       sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
     cases mergeBytes wt bs with
     | none =>
       dsimp only [heapOut]
-      repeat rw [← Carbon.sepConj_assoc]
+      repeat rw [← AtomSep.sepConj_assoc]
       refine entails_pull_exists fun pa => entails_pull_exists fun sa => ?_
       refine Entails.trans ?_ (sepExists_intro _ pa)
       refine Entails.trans ?_ (sepExists_intro _ sa)
@@ -639,9 +640,9 @@ theorem prost_bytes_merge_vec_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
     | some p =>
       obtain ⟨valBs, bs'⟩ := p; dsimp only [heapOut]
       apply pure_sepConj_elim_left; intro hx0'
-      repeat rw [← Carbon.sepConj_assoc]
+      repeat rw [← AtomSep.sepConj_assoc]
       refine entails_pull_exists fun pa => entails_pull_exists fun sa => ?_
-      rw [Carbon.sepConj_comm, Carbon.sepConj_assoc]
+      rw [AtomSep.sepConj_comm, AtomSep.sepConj_assoc]
       refine pure_sepConj_elim_left fun ⟨hpa_o, hsa_o⟩ => ?_
       refine Entails.trans ?_ (sepExists_intro _ pa)
       refine Entails.trans ?_ (sepExists_intro _ sa)

@@ -36,10 +36,8 @@ abbrev spqrNode := opaqueNode
 
 /-! ## `ModelTraces` Append Algebra and `MatchedPrefix` Extension -/
 
-theorem runMoves_append (ms₁ ms₂ : List Move) (tr : ExecTrace) :
-    runMoves (ms₁ ++ ms₂) tr =
-      ((runMoves ms₂ (runMoves ms₁ tr).1).1,
-        (runMoves ms₁ tr).2 ++ (runMoves ms₂ (runMoves ms₁ tr).1).2) := by
+theorem runMoves_append (ms₁ ms₂ : List Move) (tr : ExecTrace) : runMoves (ms₁ ++ ms₂) tr =
+      ((runMoves ms₂ (runMoves ms₁ tr).1).1, (runMoves ms₁ tr).2 ++ (runMoves ms₂ (runMoves ms₁ tr).1).2) := by
   induction ms₁ generalizing tr with
   | nil => simp [runMoves]
   | cons m ms₁ ih =>
@@ -68,14 +66,10 @@ theorem runVis_snoc (r₀ : ProtocolSetup) (ms : List Move) (m : Move) :
 /-- Extending Stage-1 `MatchedPrefix` by a single move `m` whose `m.vis` entries match `evs`. -/
 theorem matchedPrefix_snoc {interpretation : ExternInterpretation} {r₀ : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms : List Move} {m : Move}
-    {τ evs : List MachineEvent}
-    (hmp : MatchedPrefix interpretation r₀ S who g ms τ)
-    (hrun : ModelRun r₀ (ms ++ [m]))
-    (hrole : RoleFaithful r₀ who (ms ++ [m]))
-    (hpath : PathFaithful interpretation r₀ S g (ms ++ [m]) (τ ++ evs))
+    {τ evs : List MachineEvent} (hmp : MatchedPrefix interpretation r₀ S who g ms τ) (hrun : ModelRun r₀ (ms ++ [m]))
+    (hrole : RoleFaithful r₀ who (ms ++ [m])) (hpath : PathFaithful interpretation r₀ S g (ms ++ [m]) (τ ++ evs))
     (hread : ReadFaithful interpretation r₀ S g (ms ++ [m]) (τ ++ evs))
-    (hevs : List.Forall₂ (EventMatchesEntry interpretation r₀ S g) evs
-      (m.vis (runTraceMoves r₀ ms))) :
+    (hevs : List.Forall₂ (EventMatchesEntry interpretation r₀ S g) evs (m.vis (runTraceMoves r₀ ms))) :
     MatchedPrefix interpretation r₀ S who g (ms ++ [m]) (τ ++ evs) := by
   refine ⟨hmp.1, hrun, hrole, hpath, hread, ?_⟩
   rw [runVis_snoc]
@@ -85,15 +79,11 @@ theorem matchedPrefix_snoc {interpretation : ExternInterpretation} {r₀ : Proto
 `compromise*`, `expose*`) whose `m.vis` entries have `kind ≠ .recv`, `kind ≠ .pt`. -/
 theorem matchedPrefix_snoc_env {interpretation : ExternInterpretation} {r₀ : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms : List Move} {m : Move}
-    {τ evs : List MachineEvent}
-    (hmp : MatchedPrefix interpretation r₀ S who g ms τ)
-    (hrun : ModelRun r₀ (ms ++ [m]))
-    (hparty : m.party? = none)
-    (hpath_none : m.prekeyPath? = none)
+    {τ evs : List MachineEvent} (hmp : MatchedPrefix interpretation r₀ S who g ms τ) (hrun : ModelRun r₀ (ms ++ [m]))
+    (hparty : m.party? = none) (hpath_none : m.prekeyPath? = none)
     (hnocs : ∀ ev ∈ evs, eventKind ev ≠ .recv ∧ eventKind ev ≠ .pt)
     (hnorecv : ∀ v ∈ m.vis (runTraceMoves r₀ ms), v.kind ≠ .recv)
-    (hevs : List.Forall₂ (EventMatchesEntry interpretation r₀ S g) evs
-      (m.vis (runTraceMoves r₀ ms))) :
+    (hevs : List.Forall₂ (EventMatchesEntry interpretation r₀ S g) evs (m.vis (runTraceMoves r₀ ms))) :
     MatchedPrefix interpretation r₀ S who g (ms ++ [m]) (τ ++ evs) := by
   have hrole : RoleFaithful r₀ who (ms ++ [m]) :=
     Stage1Wire.roleFaithful_snoc hmp.2.2.1 (fun p hp => by rw [hparty] at hp; cases hp)
@@ -121,12 +111,10 @@ theorem matchedPrefix_snoc_env {interpretation : ExternInterpretation} {r₀ : P
 
 /-- Every memo entry in `res` has no `DY.TrWire.TrWireMsg.SubF` head. -/
 def MemoNoTrWire (res : ConcretizedTerm) : Prop :=
-  ∀ (sub sh : DY.Bytes) (v : HwBytes),
-    (sub, sh, v) ∈ res.memo → (sub.view? DY.TrWire.TrWireMsg.SubF).isNone = true
+  ∀ (sub sh : DY.Bytes) (v : HwBytes), (sub, sh, v) ∈ res.memo → (sub.view? DY.TrWire.TrWireMsg.SubF).isNone = true
 
 /-- Term `t` contains no `trWireMsg` subterm. -/
-def NoTrWire (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (t : DY.Bytes) : Prop :=
+def NoTrWire (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (t : DY.Bytes) : Prop :=
   MemoNoTrWire (gamma' interpretation S g t)
 
 attribute [local irreducible]  node opaqueNode spqrKeyNode
@@ -186,18 +174,15 @@ abbrev serializedKey (b : HwBytes) : HwBytes := ecKey b
 
 @[simp] theorem sentBodies_nil : sentBodies [] = [] := rfl
 
-@[simp] theorem sentBodies_append (a b : List MachineEvent) :
-    sentBodies (a ++ b) = sentBodies a ++ sentBodies b := by
+@[simp] theorem sentBodies_append (a b : List MachineEvent) : sentBodies (a ++ b) = sentBodies a ++ sentBodies b := by
   simp [sentBodies, List.filterMap_append]
 
 structure TRKeyShape (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (st : TRState) : Prop where
   dhs_len : (gamma interpretation S g st.dhs).length = 32
   cks_len : (gamma interpretation S g st.cks).length = 32
-  myIk_ser :
-    serializedKey ((gamma interpretation S g st.myIk).drop 1) = gamma interpretation S g st.myIk
-  peerIk_ser :
-    serializedKey ((gamma interpretation S g st.peerIk).drop 1) = gamma interpretation S g st.peerIk
+  myIk_ser : serializedKey ((gamma interpretation S g st.myIk).drop 1) = gamma interpretation S g st.myIk
+  peerIk_ser : serializedKey ((gamma interpretation S g st.peerIk).drop 1) = gamma interpretation S g st.peerIk
 
 @[expose] def IkShape (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) : Prop :=
   (pubBytes interpretation (secretBytes r₀ 0)).length = 32 ∧
@@ -205,8 +190,7 @@ structure TRKeyShape (interpretation : ExternInterpretation) (S : OpaqueSymbolSe
 
 @[expose] def TRNsBound (r₀ : ProtocolSetup) (ms : List Move) (sent : List HwBytes) : Prop :=
   ∀ (p : Participant) (stateIdx : Nat) (st : TRState),
-    ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run (runTraceMoves r₀ ms)).1 =
-      some st →
+    ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run (runTraceMoves r₀ ms)).1 = some st →
     st.ns.toNat ≤ sent.length
 
 end Symbolic.Swarm.CREF.TR

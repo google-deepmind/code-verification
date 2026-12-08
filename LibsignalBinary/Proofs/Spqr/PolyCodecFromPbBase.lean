@@ -38,7 +38,7 @@ namespace LibsignalBinary.Proofs.Spqr.PolyCodecFromPbBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToUninit regsOwn Reaches
   sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
@@ -47,8 +47,8 @@ open Carbon (
   bupd_intro bupd_mono bupd_sepConj
   ptsTo_nil ptsTo_append ptsTo_uninit_of_full ptsToUninit_add
 )
-open Carbon.Pure (readSlice)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded roDataAtomLoaded_bounds roDataAtomLoaded_noRelocs)
+open AtomSep.Pure (readSlice)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded roDataAtomLoaded_bounds roDataAtomLoaded_noRelocs)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ MMAP_THRESHOLD mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec memmoveInBufSpec)

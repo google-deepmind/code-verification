@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Historical #3: Wrong-Receiver UKS — Omitted Address Binding (cv2fstar26-wrong-receiver-uks) | libsignal Historical Bugs</title>
-  <meta name="description" content="Walkthrough of historical libsignal bug cv2fstar26-wrong-receiver-uks (upstream fix 98794de7, CV2F* ACM CCS '26 §5.4.1), ported Rust diff, 2-call CLI witness trace, and open SignalSessionSecure disproof carrier.">
+  <meta name="description" content="Walkthrough of historical libsignal bug cv2fstar26-wrong-receiver-uks (upstream fix 98794de7, CV2F* ACM CCS '26 §5.4.1), ported Rust diff, 2-call CLI witness trace, and 0-sorry ELF-direct disproof of SignalSessionSecure.">
   <link rel="stylesheet" href="../synthetic/styles.css">
 </head>
 <body>
@@ -27,7 +27,7 @@
         <li><a class="nav-link" href="small-subgroup.html"><span class="nav-num">#1</span><span>SmallSubgroup (<code>5293caa6</code>)</span></a></li>
         <li><a class="nav-link" href="weak-state.html"><span class="nav-num">#2</span><span>WeakState (<code>cd361186</code>)</span></a></li>
       </ul>
-      <div class="nav-group-label" style="margin-top:0.95rem;">Open CV2F&starf; CCS &rsquo;26 UKS Bugs (2)</div>
+      <div class="nav-group-label" style="margin-top:0.95rem;">Proved CV2F&starf; CCS &rsquo;26 UKS Bugs (2)</div>
       <ul class="nav-list">
         <li><a class="nav-link active" href="wrong-receiver-uks.html" aria-current="page"><span class="nav-num">#3</span><span>WrongReceiverUks (<code>98794de7</code>)</span></a></li>
         <li><a class="nav-link" href="wrong-sender-uks.html"><span class="nav-num">#4</span><span>WrongSenderUks (<code>81afdfe2</code>)</span></a></li>
@@ -40,7 +40,7 @@
       <div class="sidebar-brand">
         <a href="index.html">
           <div class="sidebar-title">libsignal Historical Bugs</div>
-          <div class="sidebar-subtitle">2 Proved Cheval &rsquo;26 &amp; 2 Open CV2F&starf; CCS &rsquo;26</div>
+          <div class="sidebar-subtitle">4 Proved (Cheval &rsquo;26 &amp; CV2F&starf; CCS &rsquo;26)</div>
         </a>
       </div>
       <div class="nav-group-label">Start Here</div>
@@ -55,7 +55,7 @@
         <li><a class="nav-link" href="small-subgroup.html"><span class="nav-num">#1</span><span>SmallSubgroup (<code>5293caa6</code>)</span></a></li>
         <li><a class="nav-link" href="weak-state.html"><span class="nav-num">#2</span><span>WeakState (<code>cd361186</code>)</span></a></li>
       </ul>
-      <div class="nav-group-label" style="margin-top:0.95rem;">Open CV2F&starf; CCS &rsquo;26 UKS Bugs (2)</div>
+      <div class="nav-group-label" style="margin-top:0.95rem;">Proved CV2F&starf; CCS &rsquo;26 UKS Bugs (2)</div>
       <ul class="nav-list">
         <li><a class="nav-link active" href="wrong-receiver-uks.html" aria-current="page"><span class="nav-num">#3</span><span>WrongReceiverUks (<code>98794de7</code>)</span></a></li>
         <li><a class="nav-link" href="wrong-sender-uks.html"><span class="nav-num">#4</span><span>WrongSenderUks (<code>81afdfe2</code>)</span></a></li>
@@ -71,7 +71,7 @@
         <div class="breadcrumb"><a href="../index.html">Bug Injection</a> &rsaquo; <a href="index.html">Historical Bugs</a> &rsaquo; #3: WrongReceiverUks (<code>cv2fstar26-wrong-receiver-uks</code>)</div>
         <h1>Historical #3: Wrong-Receiver UKS &mdash; Omitted Address Binding (<code>cv2fstar26-wrong-receiver-uks</code>)</h1>
         <p class="lead">
-          Before <code>libsignal v0.91.0</code>, the inner <code>SignalMessage</code> of an unacknowledged <code>PreKeySignalMessage</code> authenticated the parties&rsquo; Curve25519 identity keys in its HMAC input, but did not bind the recipient&rsquo;s <code>ProtocolAddress</code> (<code>ServiceId</code> + <code>DeviceId</code>) under the MAC—enabling a wrong-receiver Unknown Key-Share (UKS) attack even under a trusted server, reported in <em>CV2F&starf;</em> (Blanchet, Fromherz, Jacomme, Lipp, and Mera, ACM CCS &rsquo;26 &sect;5.4.1; <a href="https://hal.science/hal-05741445" target="_blank" rel="noopener">hal-05741445</a>) and fixed upstream by commit <a href="https://github.com/signalapp/libsignal/commit/98794de745091d678d2d1e72988eda3903e73e90" target="_blank" rel="noopener"><code>98794de7</code></a>. On <code>main</code>, the ported <code>v0.105.4</code> patch, live 2-call CLI witness, kernel-checked <code>NonVacuity.lean</code>, and typechecked disproof carrier are checked in, while the specification and binary disproof proofs remain open (<code>sorry</code>).
+          Before <code>libsignal v0.91.0</code>, the inner <code>SignalMessage</code> of an unacknowledged <code>PreKeySignalMessage</code> authenticated the parties&rsquo; Curve25519 identity keys in its HMAC input, but did not bind the recipient&rsquo;s <code>ProtocolAddress</code> (<code>ServiceId</code> + <code>DeviceId</code>) under the MAC—enabling a wrong-receiver Unknown Key-Share (UKS) attack even under a trusted server, reported in <em>CV2F&starf;</em> (Blanchet, Fromherz, Jacomme, Lipp, and Mera, ACM CCS &rsquo;26 &sect;5.4.1; <a href="https://hal.science/hal-05741445" target="_blank" rel="noopener">hal-05741445</a>) and fixed upstream by commit <a href="https://github.com/signalapp/libsignal/commit/98794de745091d678d2d1e72988eda3903e73e90" target="_blank" rel="noopener"><code>98794de7</code></a>. Both the machine-free specification refutation and the 0-hook direct-ELF binary execution proof are kernel-proved on <code>main</code> with zero <code>sorry</code>s and only Lean&rsquo;s three standard axioms (<code>&not; SignalSessionSecure mutantCliElfBytes</code>).
         </p>
 
         <div class="meta-grid">
@@ -89,7 +89,7 @@
           </div>
           <div class="meta-item">
             <span class="meta-label">Disproof Status</span>
-            <span class="meta-value"><span class="tag tag-conditional">Open (sorry)</span><br>Witness &amp; <code>NonVacuity</code> Checked</span>
+            <span class="meta-value"><span class="tag tag-verified">Refuted (0 sorry)</span><br>ELF-Direct <code>SignalSessionSecure</code></span>
           </div>
         </div>
 
@@ -167,9 +167,9 @@
           </table>
         </div>
 
-        <h2><span class="sec-num">3</span> Why <code>SignalSessionSecure</code> Catches It &amp; Current Proof Status</h2>
+        <h2><span class="sec-num">3</span> Why <code>SignalSessionSecure</code> Catches It</h2>
         <p>
-          Although the full UKS attack in CV2F&starf; &sect;5.4.1 involves a third party, two-party <code>SignalSessionSecure</code> explicitly enforces the wire-level defense that prevents it: on every unacknowledged <code>.preKeySend</code>, <code>GhostWF</code> pins protobuf field 6 of the inner <code>SignalMessage</code> to the 36-byte concatenation <code>Cli.serializeAddresses &lang;Cli.aliceUuid, 1&rang; &lang;Cli.bobUuid, 1&rang;</code>. That byte-level refutation follows the exact same structure already kernel-proved for <a href="../synthetic/addr-key-leak.html">Synthetic #01 (<code>synthetic-addr-key-leak</code>)</a>:
+          Although the full UKS attack in CV2F&starf; &sect;5.4.1 involves a third party, two-party <code>SignalSessionSecure</code> explicitly enforces the wire-level defense that prevents it: on every unacknowledged <code>.preKeySend</code>, <code>GhostWFKeygen</code> pins protobuf field 6 of the inner <code>SignalMessage</code> to the 36-byte concatenation <code>Cli.serializeAddresses ks.aliceAddr ks.bobAddr</code> (instantiated at <code>&lang;Cli.aliceUuid, 1&rang;</code> and <code>&lang;Cli.bobUuid, 1&rang;</code> in this witness). That byte-level refutation follows the exact same structure already kernel-proved for <a href="../synthetic/addr-key-leak.html">Synthetic #01 (<code>synthetic-addr-key-leak</code>)</a>:
         </p>
 
         <div class="diagram-card">
@@ -215,31 +215,31 @@
         <div class="catch-steps">
           <div class="catch-step">
             <div class="catch-step-title">
-              <span>1. <code>GhostWF</code> &amp; <code>trWireBytes</code> Pin Field 6 to 36 Bytes (<code>Explains</code> Fails)</span>
-              <span class="tag tag-verified">TraceExplanation.lean &amp; WireFormat.lean</span>
+              <span>1. <code>GhostWFKeygen</code> &amp; <code>trWireBytes</code> Pin Field 6 to 36 Bytes (<code>ExplainsKeygen</code> Fails)</span>
+              <span class="tag tag-verified">Statement.lean &amp; WireFormat.lean</span>
             </div>
             <p>
-              In <code>Symbolic/Specifications/Refinement/TraceExplanation.lean</code>, <code>GhostWF</code> enforces <code>g.addr pm.wire = Cli.serializeAddresses &lang;Cli.aliceUuid, 1&rang; &lang;Cli.bobUuid, 1&rang;</code> on every <code>.preKeySend</code> entry. Combined with <code>SendMatches</code> and <code>trWireBytes</code> / <code>honestTrItems</code> (<code>Symbolic/Specifications/Refinement/WireFormat.lean</code>), the 38 bytes immediately preceding the 8-byte MAC of Call 1&rsquo;s inner <code>SignalMessage</code> must equal <code>encodeField 6 0 0 (.bytes (Cli.serializeAddresses ...))</code>—which contradicts the mutant&rsquo;s omitted field 6.
+              In <code>Symbolic/Specifications/Refinement/Statement.lean</code>, <code>GhostWFKeygen</code> enforces <code>g.addr pm.wire = Cli.serializeAddresses ks.aliceAddr ks.bobAddr</code> on every <code>.preKeySend</code> entry (with <code>Cli.serializeAddresses</code> in <code>Symbolic/Specifications/Refinement/CliAddresses.lean</code>). Combined with <code>SendMatches</code> and <code>trWireBytes</code> / <code>honestTrItems</code> (<code>Symbolic/Specifications/Refinement/WireFormat.lean</code>), the 38 bytes immediately preceding the 8-byte MAC of Call 1&rsquo;s inner <code>SignalMessage</code> must equal <code>encodeField 6 0 0 (.bytes (Cli.serializeAddresses ...))</code>—which contradicts the mutant&rsquo;s omitted field 6.
             </p>
           </div>
 
           <div class="catch-step">
             <div class="catch-step-title">
-              <span>2. Send-Side Collision Excuses Close via Existing Real-Primitive Lemma</span>
-              <span class="tag tag-accent">RealPrimsMemoInjGt.lean</span>
+              <span>2. Send-Side Collision Excuses Close via Real-Primitive Lemma</span>
+              <span class="tag tag-accent">Cv2fstar26WrongReceiverUks/Top.lean</span>
             </div>
             <p>
-              On a <code>.send</code> call, <code>NextEventCollides</code> (<code>Symbolic/Specifications/Refinement/Statement.lean</code>) allows a collision excuse only if an injective subterm collides with the plaintext bytes (<code>MemoCollisionOn</code>). <code>not_collisionAfterExplainedPrefix_init_send_lt32_real</code> in <code>BugInjection/Proofs/Spec/Common/RealPrimsMemoInjGt.lean</code> already refutes <code>CollisionAfterExplainedPrefix</code> for any 2-call <code>[init, send]</code> trace starting from <code>evInit</code> with a <code>&lt; 32</code>-byte plaintext (<code>"hello bob"</code> is 9 bytes).
+              On a <code>.send</code> call, <code>NextEventCollidesKeygen</code> (<code>Symbolic/Specifications/Refinement/Statement.lean</code>) allows a collision excuse only if an injective subterm collides with the plaintext bytes (<code>MemoCollisionOn</code>). <code>BugInjection/Proofs/Spec/Cv2fstar26WrongReceiverUks/Top.lean</code> combines <code>not_explains_init_send_invalidAddr</code> with <code>not_collisionAfterExplainedPrefix_init_send_lt32_real</code> (since Call 0 equals <code>evInit</code> and <code>"hello bob"</code> has length <code>9 &lt; 32</code>) and lifts the refutation to directory-opaque <code>keygen</code> via <code>spec_half_keygen</code>.
             </p>
           </div>
 
           <div class="catch-step">
             <div class="catch-step-title">
-              <span>3. What Is Checked Today vs. What Remains Open (<code>sorry</code>)</span>
-              <span class="tag tag-conditional">Open Carrier on main</span>
+              <span>3. Direct-ELF AArch64 Execution Reproduces <code>keygen</code>, <code>init</code>, and <code>send</code> With Fresh Coins</span>
+              <span class="tag tag-verified">0-Hook Binary Proof</span>
             </div>
             <p>
-              The ported patch, recorded 2-call CLI witness (<code>Witness.lean</code>), kernel-checked <code>NonVacuity.lean</code> (<code>nonvacuous : &exist; i r, fits i r</code>), kernel-checked coin freshness (<code>coinsFresh_of_compFits</code> in <code>Cv2fstar26WrongReceiverUksCli.lean</code>), and top-level carrier <code>DisproofSymbolic.lean</code> all typecheck on <code>main</code>. Completing the full <code>0-sorry</code> disproof requires discharging the two open obligations: <code>spec_half_real</code> in <code>BugInjection/Proofs/Binary/WrongReceiverUks/Nodes.lean</code> (mirroring <code>BugInjection/Proofs/Spec/SyntheticAddrKeyLeak/Top.lean</code>) and the 2-call direct-ELF execution proof <code>impl_half_elf</code> in <code>BugInjection/Proofs/Binary/WrongReceiverUks/NodesPlaced.lean</code>.
+              <code>impl_half_elf</code> in <code>BugInjection/Proofs/Binary/WrongReceiverUks/NodesPlaced.lean</code> steps the parsed mutant ELF <code>mutantCliElfImage</code> directly from loaded memory (zero hooks, zero patches) across Alice and Bob&rsquo;s <code>keygen</code> boots (<code>CallK0</code>, <code>CallK1</code>) and the two witness calls (<code>Call0</code>, <code>Call1</code>). <code>BugInjection/Proofs/Binary/Cv2fstar26WrongReceiverUksCli.lean</code> combines <code>WrongReceiverUks.Nodes.spec_half_keygen</code>, <code>impl_half_elf</code>, and kernel-checked <code>coinsFresh_keygen</code> to prove <code>&not; SignalSessionSecure mutantCliElfBytes</code> with <code>0 sorry</code>.
             </p>
           </div>
         </div>
@@ -248,16 +248,16 @@
           <div class="callout-header">Honest 2-Party Scope Caveat: Caught on Send; Receive-Only Omission Needs &ge; 3 Parties in <code>Symbolic</code></div>
           <div class="callout-body">
             <p>
-              Because two-party <code>SignalSessionSecure</code> models only the fixed endpoint pair <code>(aliceUuid, 1)</code> and <code>(bobUuid, 1)</code> and does not enforce field-6 address verification on receive, this witness catches <code>cv2fstar26-wrong-receiver-uks</code> on Alice&rsquo;s <strong>send</strong> side (missing field 6) rather than via a 3-party receive-side UKS replay. A hypothetical receive-only mutant that still emitted field 6 on send while skipping <code>verify_mac_with_addresses</code> on receive would require extending <code>SignalSessionSecure</code> to &ge; 3 parties (whereas <code>Computational</code>&rsquo;s <code>CliPqxdhBinaryCorrect</code> checks <em>both</em> send-side serialization and receive-side <code>verifyMacWithAddresses</code>).
+              Because two-party <code>SignalSessionSecure</code> models only two parties (parameterized over arbitrary valid <code>(aliceAddr, bobAddr)</code> in <code>KeygenSetup</code>, instantiated at <code>(aliceUuid.1, bobUuid.1)</code> for this witness) and does not enforce field-6 address verification on receive, this witness catches <code>cv2fstar26-wrong-receiver-uks</code> on Alice&rsquo;s <strong>send</strong> side (missing field 6) rather than via a 3-party receive-side UKS replay. A hypothetical receive-only mutant that still emitted field 6 on send while skipping <code>verify_mac_with_addresses</code> on receive would require extending <code>SignalSessionSecure</code> to &ge; 3 parties (whereas <code>Computational</code>&rsquo;s <code>CliPqxdhBinaryCorrect</code> checks <em>both</em> send-side serialization and receive-side <code>verifyMacWithAddresses</code>).
             </p>
           </div>
         </div>
 
         <div class="proof-impact-grid">
-          <div class="proof-layer-card layer-warn">
-            <div class="proof-layer-label"><span>Symbolic (<code>SignalSessionSecure</code>)</span><span class="tag tag-conditional">Open (sorry)</span></div>
+          <div class="proof-layer-card layer-symbolic">
+            <div class="proof-layer-label"><span>Symbolic (<code>SignalSessionSecure</code>)</span><span class="tag tag-verified">Proved (0 sorry)</span></div>
             <p>
-              Live 2-call witness (<code>Witness.lean</code>), kernel-checked <code>NonVacuity.lean</code>, kernel-checked <code>CoinsFresh</code>, and typechecked carrier <code>BugInjection/Historical/WrongReceiverUks/DisproofSymbolic.lean</code> are checked in; spec half <code>spec_half_real</code> (<code>WrongReceiverUks/Nodes.lean</code>) and binary half <code>impl_half_elf</code> (<code>WrongReceiverUks/NodesPlaced.lean</code>) remain open (<code>sorry</code>).
+              Complete ELF-direct disproof <code>&not; SignalSessionSecure mutantCliElfBytes</code> in <code>BugInjection/Historical/WrongReceiverUks/DisproofSymbolic.lean</code> (via spec half <code>spec_half_keygen</code> in <code>BugInjection/Proofs/Spec/Cv2fstar26WrongReceiverUks/Top.lean</code> and 0-hook binary half <code>impl_half_elf</code> in <code>BugInjection/Proofs/Binary/WrongReceiverUks/NodesPlaced.lean</code>), plus kernel-checked <code>NonVacuity.lean</code> and <code>coinsFresh_keygen</code>.
             </p>
           </div>
           <div class="proof-layer-card layer-binary">
@@ -269,14 +269,15 @@
         </div>
 
         <details class="tech-details">
-          <summary>Verified Lean Specification, Open Carrier &amp; Rust Patch References (<code>cv2fstar26-wrong-receiver-uks</code>)</summary>
+          <summary>Verified Lean Specification, Proof &amp; Rust Patch References (<code>cv2fstar26-wrong-receiver-uks</code>)</summary>
           <div class="tech-details-body">
             <ul>
               <li><strong>Rust patch (AGPL-3.0-only):</strong> <code>third_party/libsignal/bug-injection/patches/historical/cv2fstar26-wrong-receiver-uks/v0.105.4.diff</code> (reversing upstream commit <a href="https://github.com/signalapp/libsignal/commit/98794de745091d678d2d1e72988eda3903e73e90" target="_blank" rel="noopener"><code>98794de7</code></a>).</li>
-              <li><strong>Witness &amp; non-vacuity (<code>0 sorry</code>):</strong> <code>BugInjection/Historical/WrongReceiverUks/witness.json</code>, <code>BugInjection/Historical/WrongReceiverUks/Witness.lean</code> (<code>setup</code>, <code>trace</code>), and <code>BugInjection/Historical/WrongReceiverUks/NonVacuity.lean</code> (<code>nonvacuous</code>).</li>
-              <li><strong>Open disproof carrier &amp; obligations (<code>sorry</code>):</strong> <code>BugInjection/Historical/WrongReceiverUks/DisproofSymbolic.lean</code> (<code>disproof</code>), <code>BugInjection/Proofs/Binary/Cv2fstar26WrongReceiverUksCli.lean</code> (<code>disproof</code>, <code>disproof_secureFor</code>), <code>BugInjection/Proofs/Binary/WrongReceiverUks/Nodes.lean</code> (<code>spec_half_real</code>, <code>sorry</code>), and <code>BugInjection/Proofs/Binary/WrongReceiverUks/NodesPlaced.lean</code> (<code>impl_half_elf</code>, <code>sorry</code>).</li>
-              <li><strong>Reusable <code>0-sorry</code> send-collision &amp; field-6 lemmas:</strong> <code>not_collisionAfterExplainedPrefix_init_send_lt32</code> / <code>not_collisionAfterExplainedPrefix_init_send_lt32_real</code> in <code>BugInjection/Proofs/Spec/Common/RealPrimsMemoInjGt.lean</code>; analogous completed field-6 refutation in <code>BugInjection/Proofs/Spec/SyntheticAddrKeyLeak/Top.lean</code>.</li>
-              <li><strong>Trusted specification guards:</strong> <code>aliceUuid</code> / <code>bobUuid</code> / <code>serializeAddress</code> / <code>serializeAddresses</code> (<code>Symbolic/Specifications/Refinement/CliSetup.lean</code>), <code>GhostWF</code> / <code>SendMatches</code> / <code>BytesMatchEntry</code> (<code>Symbolic/Specifications/Refinement/TraceExplanation.lean</code>), <code>encodeField</code> / <code>honestTrItems</code> / <code>trWireBytes</code> (<code>Symbolic/Specifications/Refinement/WireFormat.lean</code>), <code>NextEventCollides</code> / <code>CollisionAfterExplainedPrefix</code> (<code>Symbolic/Specifications/Refinement/Statement.lean</code>), <code>SignalSessionSecure</code> (<code>Symbolic/Specifications/Security/Binary.lean</code>), and in <code>Computational</code>: <code>serializedPartyAddresses</code> (<code>LibsignalBinary/Specifications/LibsignalE2E/SchemeModel.lean</code>), <code>pqxdhSessionParams</code> (<code>LibsignalBinary/Specifications/LibsignalE2E/PqxdhCorrectModel.lean</code>), <code>SignalMessage.new</code> / <code>SignalMessage.verifyMacWithAddresses</code> / <code>encryptAddresses</code> / <code>messageEncrypt</code> / <code>tryDecryptFromRecord</code> (<code>LibsignalBinary/Specifications/CryptoGames/Ratchet/LibsignalSession.lean</code>), <code>addressCheckPasses</code> (<code>LibsignalBinary/Specifications/CryptoGames/AEAD/LibsignalAead.lean</code>), and <code>pqSendModel</code> / <code>pqxdhSessionDecryptModel</code> (<code>LibsignalBinary/Specifications/SignalSession/PqDir.lean</code>).</li>
+              <li><strong>Witness &amp; non-vacuity (<code>0 sorry</code>):</strong> <code>BugInjection/Historical/WrongReceiverUks/witness.json</code>, <code>BugInjection/Historical/WrongReceiverUks/Witness.lean</code> (<code>keygenSetup</code>, <code>traceKg</code>), and <code>BugInjection/Historical/WrongReceiverUks/NonVacuity.lean</code> (<code>nonvacuous</code>).</li>
+              <li><strong>Top-level disproof (<code>0 sorry</code>):</strong> <code>BugInjection/Historical/WrongReceiverUks/DisproofSymbolic.lean</code> (<code>disproof : &not; DY.Libsignal.Composed.Security.SignalSessionSecure mutantCliElfBytes</code>).</li>
+              <li><strong>Specification-level refutation:</strong> <code>spec_half_keygen</code> in <code>BugInjection/Proofs/Spec/Cv2fstar26WrongReceiverUks/Top.lean</code> (wrapped by <code>BugInjection/Proofs/Binary/WrongReceiverUks/Nodes.lean</code>), reusing <code>not_collisionAfterExplainedPrefix_init_send_lt32_real</code> (<code>RealPrimsMemoInjGt.lean</code>) and <code>not_explains_init_send_invalidAddr</code> (<code>SyntheticAddrKeyLeak/NoFullExplains.lean</code>).</li>
+              <li><strong>Binary execution proof:</strong> <code>impl_half_elf</code> in <code>BugInjection/Proofs/Binary/WrongReceiverUks/NodesPlaced.lean</code> and carrier <code>disproof</code> / <code>coinsFresh_keygen</code> in <code>BugInjection/Proofs/Binary/Cv2fstar26WrongReceiverUksCli.lean</code>.</li>
+              <li><strong>Trusted specification guards:</strong> <code>aliceUuid</code> / <code>bobUuid</code> / <code>ValidAddressPair</code> / <code>serializeAddress</code> / <code>serializeAddresses</code> (<code>Symbolic/Specifications/Refinement/CliAddresses.lean</code>), <code>GhostWFKeygen</code> / <code>NextEventCollidesKeygen</code> / <code>CollisionAfterExplainedPrefixKeygen</code> (<code>Symbolic/Specifications/Refinement/Statement.lean</code>), <code>encodeField</code> / <code>honestTrItems</code> / <code>trWireBytes</code> (<code>Symbolic/Specifications/Refinement/WireFormat.lean</code>), <code>SignalSessionSecure</code> (<code>Symbolic/Specifications/Security/Binary.lean</code>), and in <code>Computational</code>: <code>serializedPartyAddresses</code> (<code>LibsignalBinary/Specifications/LibsignalE2E/SchemeModel.lean</code>), <code>pqxdhSessionParams</code> (<code>LibsignalBinary/Specifications/LibsignalE2E/PqxdhCorrectModel.lean</code>), <code>SignalMessage.new</code> / <code>SignalMessage.verifyMacWithAddresses</code> / <code>encryptAddresses</code> / <code>messageEncrypt</code> / <code>tryDecryptFromRecord</code> (<code>LibsignalBinary/Specifications/CryptoGames/Ratchet/LibsignalSession.lean</code>), <code>addressCheckPasses</code> (<code>LibsignalBinary/Specifications/CryptoGames/AEAD/LibsignalAead.lean</code>), and <code>pqSendModel</code> / <code>pqxdhSessionDecryptModel</code> (<code>LibsignalBinary/Specifications/SignalSession/PqDir.lean</code>).</li>
               <li><strong>Related catalogs:</strong> Stage-1 real bug <a href="../natural/index.html#stage1-09">#09 in Natural Mutants</a>; <a href="wrong-sender-uks.html">Historical #4 (<code>cv2fstar26-wrong-sender-uks</code>)</a>; <a href="../synthetic/addr-key-leak.html">Synthetic #01 (<code>synthetic-addr-key-leak</code>)</a>.</li>
             </ul>
           </div>

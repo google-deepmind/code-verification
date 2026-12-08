@@ -39,9 +39,9 @@ namespace LibsignalBinary.Proofs.Common.PoolPotentialCoreClone
 
 open Arm64 (USER_VA_LIMIT)
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Entails GName AbiSpec AbiCallOk Reaches StackBelow regsOwn
+open AtomSep (SepProp SepPersistent Entails GName AbiSpec AbiCallOk Reaches StackBelow regsOwn
   ptsToUninit sepConj_mono_right pure_sepConj_elim_left pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (ErrnoOwn MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (HeapStatePred Gib2IfacePred MallocngPlacement MallocngDepsIfaceAt
   MallocngBlock MallocngHeapPAt MallocngHeapCorePAt MallocngHeapPAt_eq_errno_sep
@@ -712,13 +712,7 @@ theorem exit_codecCloneHeap64 (γ : GName) (pl : LinkPlacement)
     ptsToUninit ptr req ∗ block ptr req ∗
     heap (physAvail - amortizedAllocPhys req) (slotsAvail - amortizedAllocSlots req)
 
-@[simp] theorem rdlAllocAmortizedSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (pa sa sn : Nat) :
-    (rdlAllocAmortizedSpec heap block pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem rdlAllocAmortizedSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (pa sa sn : Nat) :
-    (rdlAllocAmortizedSpec heap block pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rdlAllocAmortizedSpec
 
 @[expose] def rdlAllocAmortized64Spec (heap64 : Nat → Nat → SepProp)
     (block : BitVec 64 → Nat → SepProp)
@@ -736,13 +730,7 @@ theorem exit_codecCloneHeap64 (γ : GName) (pl : LinkPlacement)
     ptsToUninit ptr req ∗ block ptr req ∗
     heap64 (physAvail - amortizedAllocPhys req) (slotsAvail64 - amortizedAllocSlots64 req)
 
-@[simp] theorem rdlAllocAmortized64Spec_frameX16 (heap64 : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (pa sa64 sn : Nat) :
-    (rdlAllocAmortized64Spec heap64 block pa sa64 sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem rdlAllocAmortized64Spec_frameX30 (heap64 : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (pa sa64 sn : Nat) :
-    (rdlAllocAmortized64Spec heap64 block pa sa64 sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rdlAllocAmortized64Spec
 
 @[expose] def rdlAllocStd64Spec (heap64 : Nat → Nat → SepProp)
     (block : BitVec 64 → Nat → SepProp)
@@ -760,13 +748,7 @@ theorem exit_codecCloneHeap64 (γ : GName) (pl : LinkPlacement)
     ptsToUninit ptr req ∗ block ptr req ∗
     heap64 (physAvail - mallocPhysCost req) (slotsAvail64 - 64 * mallocSlotsCost req)
 
-@[simp] theorem rdlAllocStd64Spec_frameX16 (heap64 : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (pa sa64 sn : Nat) :
-    (rdlAllocStd64Spec heap64 block pa sa64 sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem rdlAllocStd64Spec_frameX30 (heap64 : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (pa sa64 sn : Nat) :
-    (rdlAllocStd64Spec heap64 block pa sa64 sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rdlAllocStd64Spec
 
 theorem rdl_alloc_std_of_amortized {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
     {ctx : SepProp} {heap : Nat → Nat → SepProp} {block : BitVec 64 → Nat → SepProp}
@@ -855,7 +837,7 @@ theorem malloc_cloneZero64_req_sym_ok {onExit : ProcessOutcome → Prop} {pl : L
         (P := CloneZeroPred64 warmupPhys paFloor saFloor remPhys remSlots64)
         (Q := CloneZeroPred64 warmupPhys paFloor saFloor
           (remPhys - amortizedAllocPhys req) (remSlots64 - amortizedAllocSlots64 req))
-        (reqCond := (· = req)) (γ := γ) hplM deps hm' ?_ ?_ ?_ (hmeta_guard := fun _ _ _ _ _ _ _ _ _ _ => trivial)
+        (reqCond := (· = req)) (γ := γ) hplM deps hm' ?_ ?_ ?_ (hmeta_guard := fun _ _ _ _ _ _ _ _ _ _ => trivial) (hva_guard := by intros; trivial)
       · intro st pe se r hr1 _ hreq_eq _ ⟨_, _, hp_pot, hs_pot, _⟩
         subst hreq_eq; have hcp := clonePoolCredit_le st; have hcs := cloneSlotCredit64_le st
         unfold CLONE_WARMUP_SLOTS at hs_pot
@@ -928,6 +910,7 @@ theorem malloc_cloneZero64_req_sym_ok {onExit : ProcessOutcome → Prop} {pl : L
         exact ⟨rfl, rfl, by omega, by omega, hgib'⟩)
       (fun hge _ hpc _ _ _ _ _ ⟨_, _, _, _, hgib⟩ =>
         req_le_maxMmapSlotReqAt_gib2 hge hpc (gib2IfacePred_slot_bound hgib))
+      (hva_guard := by intros; trivial)
       (hmeta_guard := fun _ _ _ _ _ _ => trivial)
     intro rb cap hsp hle
     dsimp only [mallocOpenPoolStepSpecAt]
@@ -947,7 +930,7 @@ theorem malloc_cloneZero64_req_sym_ok {onExit : ProcessOutcome → Prop} {pl : L
       exact ⟨pe1 - mallocPhysCost req, se1 - mallocSlotsCost req,
         by omega, by omega, rfl, rfl, by omega, by omega, by omega⟩
     · intro _
-      refine sepConj_mono_right _ (Carbon.sepExists_mono fun _ =>
+      refine sepConj_mono_right _ (AtomSep.sepExists_mono fun _ =>
         sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
       dsimp only [mallocReqStepSpec, VerifiedLibraries.Mallocng.mallocNonOomSpec, mallocOpenPoolStepSpecAt]
       rw [hreq, Nat.sub_self, Nat.sub_self]; exact Entails.rfl

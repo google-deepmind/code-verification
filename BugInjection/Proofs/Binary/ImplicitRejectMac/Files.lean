@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.ImplicitRejectMac.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `ImplicitRejectMac`. -/
@@ -19,9 +21,20 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.ImplicitRejectMac.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.ImplicitRejectMac.FastInputs (
-  irFastKgInpA irKgFilesA irFastKgInpB irKgFilesB irFastInp0 irFiles0
-  irFastInp1 irFiles1 irFastOut1 irFastInp2 irFiles2
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.ImplicitRejectMac.FastInputs (
+  irFastKgInpARaw irFastKgInpBRaw irFastInp0Raw irFastInp1Raw irFastInp2Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.ImplicitRejectMac.FastInputs (
+  irKgFilesA irKgFilesB irFiles0 irFiles1 irFastOut1 irFiles2
+)
+
+def irFastKgInpA : Inputs := toCliInputs irFastKgInpARaw
+def irFastKgInpB : Inputs := toCliInputs irFastKgInpBRaw
+def irFastInp0 : Inputs := toCliInputs irFastInp0Raw
+def irFastInp1 : Inputs := toCliInputs irFastInp1Raw
+def irFastInp2 : Inputs := toCliInputs irFastInp2Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.ImplicitRejectMac.Files

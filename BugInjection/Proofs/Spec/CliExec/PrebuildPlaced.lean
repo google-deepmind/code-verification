@@ -10,7 +10,6 @@ limitations under the License.
 module
 
 public import Arm64
-public import LibsignalBinary.Specifications.SignalSession.CliProcess
 public import BugInjection.Proofs.Spec.CliExec.RadixMemAux
 public import BugInjection.Proofs.Spec.CliExec.RadixMem
 public import BugInjection.Proofs.Spec.CliExec.RadixMemLine

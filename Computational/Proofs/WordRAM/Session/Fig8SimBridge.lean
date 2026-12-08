@@ -14,25 +14,17 @@ public import Computational.Proofs.WordRAM.Session.Fig8TightCodecs  -- proof-set
 public import Computational.Proofs.WordRAM.Session.LinkSlices  -- proof-setup: allow-public-import sessQueryMaxF8 appears in exported theorems
 public import Computational.Proofs.WordRAM.Session.SessLiftSOK  -- proof-setup: allow-public-import sessAdvSimHoles_of_redHolesRB and SessAdvUnliftSimHoles appear in exported theorems
 public import Computational.Proofs.WordRAM.Session.SpkExtCode  -- proof-setup: allow-public-import NatCodecHolesRB and nativeRC appear in exported theorems
-import Computational.Proofs.MainSecurity.BitCodecProofs
 
 /-!
 # `Fig8SimBridge`: Shared `Fig8G` Simulation Package & `SessAdvUnliftSimHoles` Bridge
 
 **Not trusted.** The `Fig8G` (`fig8SmCodec`) analogue of the `Fig8DFG` `DFSimPkg` bridge. All ten
-`Fig8UnliftSimHoles` fields (`challSim`, `privRedB`, `redCKAAuth`, `redPRNGAuth`, `redFSAuth`,
-`redCKAPriv`, `redCKAPrivU`, `redPRNGPriv`, `redFSPriv`, `redFSPrivCoin`) share the game
-`gameOf (Fig8G Pt ℓ)` and the codec `fig8SmCodec ℓ Pt`, so one package closes them all:
+`Fig8UnliftSimHoles` fields share the game `gameOf (Fig8G Pt ℓ)` and codec `fig8SmCodec ℓ Pt`:
 
-* **§1 `Fig8ROutBound`** (per-arm bit-length bound on `(fig8SmRTSer w).bits`), the canonical tight
-  `fig8StepTD` / `fig8StepTS` budgets, and the `192 * n` split-arm `SerNatOKP`
-  (`fig8SmRSerCode_serNatOKP_outBound'`).
-* **§2 `Fig8SimPkg`**: `Reach`, `qinVal`, `reachVal`, `reachInit`, `reachStep`, `fitsInit`,
-  `fitsStep`, `fitsFin`, `xInit`, `xStep`, `xFin`, `outMatch` for a `fig8ToSessOps` reduction `R₀`.
-  `mono_bounds` and the `if`/`guardRed` combinators are also here.
-* **§3 Bridge** `fig8SimPkg_to_natCodecHolesRB` → `fig8SimPkg_to_sessAdvSimHoles`, on
-  `fig8SmCodecCode` + `nativeRC`. It uses `fig8SmCodecCode_step_desOK_tight` (`67 * |encode t|`)
-  and `fig8SmRSerCode_serNatOKP_split` (`192 * n`).
+* **§1 `Fig8ROutBound`**: per-arm bit-length bound on `(fig8SmRTSer w).bits`, tight `fig8StepTD` /
+  `fig8StepTS` budgets, and the `192 * n` split-arm `SerNatOKP`.
+* **§2 `Fig8SimPkg`**: simulation package and `mono_bounds` / `ite` / `guardRed` combinators.
+* **§3 Bridge**: `fig8SimPkg_to_natCodecHolesRB` → `fig8SimPkg_to_sessAdvSimHoles`.
 -/
 
 public section
@@ -45,11 +37,10 @@ open CryptoGames.LibsignalSession (Crypto PublicKey)
 open CryptoVerification.E2E (Bytes)
 open CryptoVerification.E2E.RAM (Fig8G advWire gameOf)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open MainSecurity (BitCodec Fits LawfulBitCodec OracleRangeCodec RAMCfg RAMMacros RAMProgram
-  packBits)
+open MainSecurity (BitCodec Fits LawfulBitCodec OracleRangeCodec RAMCfg RAMMacros RAMProgram)
 open MainSecurity.RAMBound (nativeGameCodec nativeWire)
-open ReductionDsl (CostedReduction Iface Sig Ty atomicFig8Ops atomicSessionOps atomicSig
-  fig8SmCodec lpubOfV lpubT PlainT smRrDec)
+open ReductionDsl (CostedReduction Iface PlainT Sig Ty atomicFig8Ops atomicSessionOps atomicSig
+  fig8SmCodec lpubOfV lpubT smRrDec)
 
 namespace Computational.Proofs.WordRAM.Session.Fig8SimBridge
 
@@ -102,10 +93,7 @@ theorem fig8RMatch_inr_inl_none {ℓ : ℕ} {Pt : Type} (q : (Fig8G Pt ℓ).Doma
 theorem fig8RMatch_inr_inr_none {ℓ : ℕ} {Pt : Type} (q : (Fig8G Pt ℓ).Domain) :
     Fig8RMatch q (.inr (.inr none)) := Or.inr (Or.inr (Or.inl rfl))
 
-/-- Per-arm bit-length bound on `(fig8SmRTSer w).bits r` for `Fig8G` responses:
-* arm 0 (`.ch`/`.ch2`, `Option Fig8C`): `≤ 48 * ℓ + 2 ^ 26` (`0 * n`),
-* arm 1 (`.dl`/`.ij`, `Option (SM.RecvResult …)`): `≤ 2 * n + 48 * ℓ + 2 ^ 26`,
-* arm 2 (`.cr`, `Option PartyState`): `≤ 48 * ℓ + 2 ^ 28 * (q + 2)` (`0 * n`). -/
+/-- Per-arm bit-length bound on `(fig8SmRTSer w).bits r` for `Fig8G` responses. -/
 @[expose] def Fig8ROutBound {ℓ : ℕ} {Pt : Type} [BitCodec Pt] (w n q : ℕ) :
     (fig8SmCodec ℓ Pt).R.denote → Prop
   | .inl ct? =>
@@ -122,9 +110,7 @@ theorem Fig8ROutBound.bits_length_le {ℓ : ℕ} {Pt : Type} [BitCodec Pt] {w n 
     ((fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits r).length ≤
       2 * n + 48 * ℓ + 2 ^ 28 * (q + 2) := by
   match r, h with
-  | .inl _, h => exact h.trans (by omega)
-  | .inr (.inl _), h => exact h.trans (by omega)
-  | .inr (.inr _), h => exact h.trans (by omega)
+  | .inl _, h | .inr (.inl _), h | .inr (.inr _), h => exact h.trans (by omega)
 
 /-- Canonical tight step-deserialization budget (`67 * sessQueryMaxF8 ℓ n + w + 2200`) for
 `fig8SmCodecCode`. -/
@@ -142,11 +128,7 @@ theorem Fig8ROutBound.tSerBound_le {ℓ : ℕ} {Pt : Type} [BitCodec Pt] {w n q 
     {r : (fig8SmCodec ℓ Pt).R.denote} (h : Fig8ROutBound w n q r) :
     fig8SmRTSerBound (ℓ := ℓ) (Pt := Pt) w r ≤ fig8StepTS ℓ w n q := by
   match r, h with
-  | .inl _, h =>
-      dsimp only [fig8SmRTSerBound, fig8StepTS]
-      have hm := Nat.mul_le_mul_left 48 h
-      omega
-  | .inr (.inl _), h =>
+  | .inl _, h | .inr (.inl _), h =>
       dsimp only [fig8SmRTSerBound, fig8StepTS]
       have hm := Nat.mul_le_mul_left 48 h
       omega
@@ -183,8 +165,7 @@ theorem fig8ROutBound_inr_inr_none {ℓ : ℕ} {Pt : Type} [BitCodec Pt] (w n q 
   rw [h1]
   omega
 
-/-- **`192 * n`-slope `SerNatOKP` for `fig8SmRSerCode`** under `Fig8ROutBound`, delegating to
-`Fig8TightCodecs.fig8SmRSerCode_serNatOKP_split`. -/
+/-- **`192 * n`-slope `SerNatOKP` for `fig8SmRSerCode`** under `Fig8ROutBound`. -/
 theorem fig8SmRSerCode_serNatOKP_outBound' {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
     {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
@@ -227,6 +208,14 @@ theorem fig8_valFitsW_qenc_of_natFieldsFit_and_fits {ℓ w : ℕ} {Pt : Type} [B
   rw [← assoc5Val_fig8SmQLOfQ t]
   exact valFitsW_assoc5Val (fig8SmQLOfQ t) h0
 
+local notation "f8Re" ℓ:arg Pt:arg W:arg C:arg K:arg Dh:arg encPt:arg encT:arg decT:arg lam:arg I:arg w:arg hw0:arg R₀:arg =>
+  reSampR (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)
+    (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT R₀))
+
+local notation "f8EC" ℓ:arg Pt:arg W:arg C:arg K:arg Dh:arg encPt:arg encT:arg decT:arg lam:arg I:arg w:arg hw0:arg qc:arg =>
+  reSampEC (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)
+    (sessBaseExtCodeC w hw0 qc)
+
 /-- Complete simulation package for a `fig8ToSessOps` `Fig8G` reduction `R₀`. -/
 structure Fig8SimPkg {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
@@ -246,74 +235,50 @@ structure Fig8SimPkg {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zer
     ValFitsW w (aEnc ℓ Pt) (fig8SmCodec ℓ Pt).Q ((fig8SmCodec ℓ Pt).qenc t)
   reachVal : ∀ k s, k ≤ qFuel → Reach k s → ValFitsW w (aEnc ℓ Pt) R₀.σ s
   reachInit :
-    let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
-      (fig8ToSessOps K decT R₀))
-    ∀ v ∈ gsupp _ Ans (wireEval R_re.init (.cons () .nil)), Reach qFuel v.2
+    ∀ v ∈ gsupp _ Ans (wireEval (f8Re ℓ Pt W C K Dh encPt encT decT lam I w hw0 R₀).init (.cons () .nil)),
+      Reach qFuel v.2
   reachStep :
-    let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
-      (fig8ToSessOps K decT R₀))
     ∀ k s, k < qFuel → Reach (k + 1) s → ∀ t, Q_in t →
-      ∀ v ∈ gsupp _ Ans
-        (wireEval R_re.handle (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil))),
+      ∀ v ∈ gsupp _ Ans (wireEval (f8Re ℓ Pt W C K Dh encPt encT decT lam I w hw0 R₀).handle
+          (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil))),
         Reach k v.2
   fitsInit :
-    let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
-      (fig8ToSessOps K decT R₀))
-    compFitsW w (aEnc ℓ Pt) Ans R_re.init (.cons () .nil)
+    compFitsW w (aEnc ℓ Pt) Ans (f8Re ℓ Pt W C K Dh encPt encT decT lam I w hw0 R₀).init (.cons () .nil)
   fitsStep :
-    let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
-      (fig8ToSessOps K decT R₀))
     ∀ k t s, k < qFuel → Q_in t → Reach (k + 1) s →
       ValFitsW w (aEnc ℓ Pt) R₀.σ s →
       ValFitsW w (aEnc ℓ Pt) (fig8SmCodec ℓ Pt).Q ((fig8SmCodec ℓ Pt).qenc t) →
-      compFitsW w (aEnc ℓ Pt) Ans R_re.handle
+      compFitsW w (aEnc ℓ Pt) Ans (f8Re ℓ Pt W C K Dh encPt encT decT lam I w hw0 R₀).handle
         (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil))
   fitsFin :
-    let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
-      (fig8ToSessOps K decT R₀))
     ∀ k s (b : Bool), k ≤ qFuel → Reach k s → ValFitsW w (aEnc ℓ Pt) R₀.σ s →
-      compFitsW w (aEnc ℓ Pt) Ans R_re.finish (.cons s (.cons b .nil))
+      compFitsW w (aEnc ℓ Pt) Ans (f8Re ℓ Pt W C K Dh encPt encT decT lam I w hw0 R₀).finish
+        (.cons s (.cons b .nil))
   xInit :
-    let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-    let E_sess := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-    let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
-      (fig8ToSessOps K decT R₀))
-    ∃ X, CompXB Ans E_sess EC_re R_re.init X ∧ X (.cons () .nil) ≤ xI
+    ∃ X, CompXB Ans (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w)
+        (f8EC ℓ Pt W C K Dh encPt encT decT lam I w hw0 qc)
+        (f8Re ℓ Pt W C K Dh encPt encT decT lam I w hw0 R₀).init X ∧
+      X (.cons () .nil) ≤ xI
   xStep :
-    let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-    let E_sess := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-    let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
-      (fig8ToSessOps K decT R₀))
-    ∃ X, CompXB Ans E_sess EC_re R_re.handle X ∧
+    ∃ X, CompXB Ans (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w)
+        (f8EC ℓ Pt W C K Dh encPt encT decT lam I w hw0 qc)
+        (f8Re ℓ Pt W C K Dh encPt encT decT lam I w hw0 R₀).handle X ∧
       ∀ k t s, k < qFuel → Q_in t → Reach (k + 1) s →
         ValFitsW w (aEnc ℓ Pt) R₀.σ s →
         ValFitsW w (aEnc ℓ Pt) (fig8SmCodec ℓ Pt).Q ((fig8SmCodec ℓ Pt).qenc t) →
         X (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil)) ≤ xS
   xFin :
-    let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-    let E_sess := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-    let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
-      (fig8ToSessOps K decT R₀))
-    ∃ X, CompXB Ans E_sess EC_re R_re.finish X ∧
+    ∃ X, CompXB Ans (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w)
+        (f8EC ℓ Pt W C K Dh encPt encT decT lam I w hw0 qc)
+        (f8Re ℓ Pt W C K Dh encPt encT decT lam I w hw0 R₀).finish X ∧
       ∀ k s (b : Bool), k ≤ qFuel → Reach k s → ValFitsW w (aEnc ℓ Pt) R₀.σ s →
         X (.cons s (.cons b .nil)) ≤ xF
   outMatch :
-    let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-    let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
-      (fig8ToSessOps K decT R₀))
     ∀ k t s, k < qFuel → Q_in t → Reach (k + 1) s →
       ValFitsW w (aEnc ℓ Pt) R₀.σ s →
       ValFitsW w (aEnc ℓ Pt) (fig8SmCodec ℓ Pt).Q ((fig8SmCodec ℓ Pt).qenc t) →
-      ∀ v ∈ gsupp _ Ans
-        (wireEval R_re.handle (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil))),
+      ∀ v ∈ gsupp _ Ans (wireEval (f8Re ℓ Pt W C K Dh encPt encT decT lam I w hw0 R₀).handle
+          (.cons s (.cons ((fig8SmCodec ℓ Pt).qenc t) .nil))),
         Fig8RMatch t v.1 ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q v.1
 
 /-- Monotonicity of `Fig8SimPkg` in `(xI, xS, xF)`. -/
@@ -340,19 +305,12 @@ def Fig8SimPkg.mono_bounds {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt
   fitsInit := pkg.fitsInit
   fitsStep := pkg.fitsStep
   fitsFin := pkg.fitsFin
-  xInit :=
-    let ⟨X, hX, hb⟩ := pkg.xInit
-    ⟨X, hX, hb.trans hxI⟩
-  xStep :=
-    let ⟨X, hX, hb⟩ := pkg.xStep
-    ⟨X, hX, fun k t s hk ht hR hs hq => (hb k t s hk ht hR hs hq).trans hxS⟩
-  xFin :=
-    let ⟨X, hX, hb⟩ := pkg.xFin
-    ⟨X, hX, fun k s b hk hR hs => (hb k s b hk hR hs).trans hxF⟩
+  xInit := let ⟨X, hX, hb⟩ := pkg.xInit; ⟨X, hX, hb.trans hxI⟩
+  xStep := let ⟨X, hX, hb⟩ := pkg.xStep; ⟨X, hX, fun k t s hk ht hR hs hq => (hb k t s hk ht hR hs hq).trans hxS⟩
+  xFin := let ⟨X, hX, hb⟩ := pkg.xFin; ⟨X, hX, fun k s b hk hR hs => (hb k s b hk hR hs).trans hxF⟩
   outMatch := pkg.outMatch
 
-/-- `if c then base else dummy` combinator for `Fig8SimPkg` (covers every
-`clampFig8CostedReds` arm). -/
+/-- `if c then base else dummy` combinator for `Fig8SimPkg`. -/
 def Fig8SimPkg.ite (c : Prop) [Decidable c]
     {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
@@ -374,8 +332,7 @@ def Fig8SimPkg.ite (c : Prop) [Decidable c]
   · exact ht hc
   · exact he hc
 
-/-- `guardRed P realR .unit (.inl .none) (.bool false)` combinator for `Fig8SimPkg` (the
-dummy-branch package is supplied by the caller). -/
+/-- `guardRed P realR .unit (.inl .none) (.bool false)` combinator for `Fig8SimPkg`. -/
 def Fig8SimPkg.guardRed (P : Prop) [Decidable P]
     {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
@@ -389,8 +346,7 @@ def Fig8SimPkg.guardRed (P : Prop) [Decidable P]
     {qFuel xI xS xF : ℕ}
     (realR : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
       (Fig8G Pt ℓ) (fig8SmCodec ℓ Pt) .unit .unit .bool .bool)
-    (hReal : P → Fig8SimPkg C K Dh encPt encT decT lam I w hw0 n q Ans qc Q_in qFuel xI xS xF
-      realR)
+    (hReal : P → Fig8SimPkg C K Dh encPt encT decT lam I w hw0 n q Ans qc Q_in qFuel xI xS xF realR)
     (hDummy : ¬P → Fig8SimPkg C K Dh encPt encT decT lam I w hw0 n q Ans qc Q_in qFuel xI xS xF
       (dummyRed (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam) (I := withAtomicSmp I)
         (G := Fig8G Pt ℓ) (C := fig8SmCodec ℓ Pt) (rIn := .unit) (aOut := .bool)
@@ -407,6 +363,14 @@ end SimPkg
 /-! ## §3. Generic `Fig8SimPkg → NatCodecHolesRB → SessAdvUnliftSimHoles` Bridge -/
 
 section Bridge
+
+local notation "f8Re" ℓ:arg Pt:arg W:arg C:arg K:arg Dh:arg encPt:arg encT:arg decT:arg lam:arg I:arg w:arg hw0:arg R₀:arg =>
+  reSampR (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)
+    (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I (fig8ToSessOps K decT R₀))
+
+local notation "f8EC" ℓ:arg Pt:arg W:arg C:arg K:arg Dh:arg encPt:arg encT:arg decT:arg lam:arg I:arg w:arg hw0:arg qc:arg =>
+  reSampEC (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)
+    (sessBaseExtCodeC w hw0 qc)
 
 /-- **Generic `Fig8SimPkg → NatCodecHolesRB` assembly** on `fig8SmCodecCode` + `nativeRC`. -/
 theorem fig8SimPkg_to_natCodecHolesRB {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
@@ -434,9 +398,8 @@ theorem fig8SimPkg_to_natCodecHolesRB {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [I
       @RedGenOK1 _ (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) _ _ J_re _ _ _ _ _ _ _
         BR.domCodec BR.pairCodec 35 w RAMMacros.none (aEnc ℓ Pt) Ans
         (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w)
-        (reSampEC f (sessBaseExtCodeC w hw0 qc))
-        (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
-          (fig8ToSessOps K decT R₀))))
+        (f8EC ℓ Pt W C K Dh encPt encT decT lam I w hw0 qc)
+        (f8Re ℓ Pt W C K Dh encPt encT decT lam I w hw0 R₀))
     (hQin : ∀ t, Q_in t →
       natFieldsFit w (fig8SmCodec ℓ Pt).Q (fig8SmCodec ℓ Pt).qenc t ∧
       (BitCodec.encode t).length ≤ sessQueryMaxF8 ℓ n)
@@ -446,11 +409,9 @@ theorem fig8SimPkg_to_natCodecHolesRB {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [I
     (htS : 0 < qFuel → fig8StepTS ℓ w n q ≤ tS)
     (hLay :
       let hw0 : 0 < w := by omega
-      let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
       let E_sess := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-      let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-      let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
-        (fig8ToSessOps K decT R₀))
+      let EC_re := f8EC ℓ Pt W C K Dh encPt encT decT lam I w hw0 qc
+      let R_re := f8Re ℓ Pt W C K Dh encPt encT decT lam I w hw0 R₀
       LayoutOK FB HB dst (compReq E_sess EC_re R_re.init) ∧
       LayoutOK FB HB dst (compReq E_sess EC_re R_re.handle) ∧
       LayoutOK FB HB dst (compReq E_sess EC_re R_re.finish) ∧
@@ -458,9 +419,7 @@ theorem fig8SimPkg_to_natCodecHolesRB {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [I
     (hWidth : Fits w (Hmax HB Δ qFuel + tS))
     (hΔ :
       let hw0 : 0 < w := by omega
-      let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-      let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
-        (fig8ToSessOps K decT R₀))
+      let R_re := f8Re ℓ Pt W C K Dh encPt encT decT lam I w hw0 R₀
       tD + (35 * R_re.init.cost + xI) ≤ Δ ∧
       tD + (35 * R_re.handle.cost + xS) ≤ Δ ∧
       tD + (35 * R_re.finish.cost + xF) ≤ Δ) :
@@ -482,7 +441,6 @@ theorem fig8SimPkg_to_natCodecHolesRB {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [I
   intro hw0 J f J_re BR E_sess EC_re R_re cc
   let _ := BR.domCodec
   let _ := BR.pairCodec
-  have hccTS : cc.tS = tS := rfl
   obtain ⟨XI, hXI, hbI⟩ := pkg.xInit
   obtain ⟨XS, hXS, hbS⟩ := pkg.xStep
   obtain ⟨XF, hXF, hbF⟩ := pkg.xFin
@@ -525,13 +483,10 @@ theorem fig8SimPkg_to_natCodecHolesRB {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [I
         (blockAt_initN_des w E_sess EC_re R_re cc FB HB dst xI xS xF)
     · have hpk := packBits_length_le hw0 (BitCodec.encode ())
       rw [encode_unit_length] at hpk
-      refine ⟨?_, ?_⟩
-      · unfold Fits
-        simp only [advWire, nativeWire, MainSecurity.TransducerWireSpec.withBridge,
-          encode_unit_length]
-        exact Nat.two_pow_pos w
-      · simp only [advWire, nativeWire, MainSecurity.TransducerWireSpec.withBridge]
-        omega
+      refine ⟨?_, by simp only [advWire, nativeWire, MainSecurity.TransducerWireSpec.withBridge]; omega⟩
+      unfold Fits
+      simp only [advWire, nativeWire, MainSecurity.TransducerWireSpec.withBridge, encode_unit_length]
+      exact Nat.two_pow_pos w
   · refine ⟨fun bs vR => ∃ t : (Fig8G Pt ℓ).Domain,
       Q_in t ∧ bs = BitCodec.encode t ∧ vR = (fig8SmCodec ℓ Pt).qenc t, ?_, ?_⟩
     · exact fig8SmCodecCode_step_desOK_tight (spec := wireSpec J_re) hw0 hPt RAMMacros.none
@@ -539,13 +494,9 @@ theorem fig8SimPkg_to_natCodecHolesRB {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [I
           R_re.handle) 0 HB tD tS Q_in
         (fun t ht => by
           obtain ⟨hnf, hlen⟩ := hQin t ht
-          have hfit : Fits w (BitCodec.encode t).length :=
-            lt_of_le_of_lt hlen hQMaxFit
-          have htB : 67 * (BitCodec.encode t).length + w + 2098 ≤ tD := by
-            have hm := Nat.mul_le_mul_left 67 hlen
-            dsimp only [fig8StepTD] at htD
-            omega
-          exact ⟨hnf, hfit, htB⟩)
+          have hm := Nat.mul_le_mul_left 67 hlen
+          dsimp only [fig8StepTD] at htD
+          exact ⟨hnf, lt_of_le_of_lt hlen hQMaxFit, by omega⟩)
         (by omega)
         (blockAt_stepN_des w E_sess EC_re R_re cc FB HB dst xI xS xF)
     · intro t ht
@@ -568,15 +519,12 @@ theorem fig8SimPkg_to_natCodecHolesRB {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [I
       rw [encode_bool_length] at hpk
       have h2w : 2 ≤ 2 ^ w :=
         Nat.le_trans (by decide : 2 ^ 1 ≤ 2 ^ 64) (Nat.pow_le_pow_right (by decide) hw64)
-      refine ⟨?_, ?_⟩
-      · unfold Fits
-        simp only [advWire, nativeWire, MainSecurity.TransducerWireSpec.withBridge,
-          encode_bool_length]
-        omega
-      · simp only [advWire, nativeWire, MainSecurity.TransducerWireSpec.withBridge]
-        omega
+      refine ⟨?_, by simp only [advWire, nativeWire, MainSecurity.TransducerWireSpec.withBridge]; omega⟩
+      unfold Fits
+      simp only [advWire, nativeWire, MainSecurity.TransducerWireSpec.withBridge, encode_bool_length]
+      omega
   · refine ⟨fun bs v => bs = BitCodec.encode v, ?_, fun _ r _ => by cases r; rfl⟩
-    exact fig8SmSer_unit_serNatOKP (spec := wireSpec J_re) hw0 (by omega)
+    exact fig8SmSer_unit_serNatOKP (spec := wireSpec J_re) hw0 (by dsimp only [cc, fig8SmCodecCode]; omega)
       (blockAt_initN_ser w E_sess EC_re R_re cc FB HB dst xI xS xF
         ((hGen.init hXI).1 [1] dst (1 + cc.desLen .unit + 5)))
   · intro k t s hk ht hR
@@ -585,26 +533,22 @@ theorem fig8SimPkg_to_natCodecHolesRB {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [I
     refine ⟨fun r => Fig8RMatch t r ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q r,
       fun bs r => bs = (fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits r,
       fun v hv => pkg.outMatch k t s hk ht hR hs hqv v hv,
-      ?_, ?_⟩
+      ?_, fun bs v hv hbs => ?_⟩
     · exact fig8SmRSerCode_serNatOKP_outBound' (spec := wireSpec J_re) hw0
         (fun _ h => h.2) (htS (by omega))
         (blockAt_stepN_ser w E_sess EC_re R_re cc FB HB dst xI xS xF
           ((hGen.handle hXS).1 [0, 1] dst (cc.desLen (fig8SmCodec ℓ Pt).Q + 5)))
-    · intro bs v hv hbs
-      subst hbs
+    · subst hbs
       exact fig8SmR_decR_eq_rdec hLawfulPt w t v.1 (pkg.outMatch k t s hk ht hR hs hqv v hv).1
   · intro _ _ _ _ _
     refine ⟨fun _ => True, fun bs v => bs = BitCodec.encode v, fun _ _ => trivial, ?_,
-      fun bs v _ hbs => ?_⟩
-    · exact fig8SmSer_bool_serNatOKP (spec := wireSpec J_re) hw0 (by omega)
-        (blockAt_finN_ser w E_sess EC_re R_re cc FB HB dst xI xS xF
-          ((hGen.finish hXF).1 [0, 1] dst (cc.desLen .bool + 5)))
-    · subst hbs
-      exact nativeWire_decodeOut_eq lawfulBitCodec_bool false v
+      fun bs v _ hbs => hbs ▸ nativeWire_decodeOut_eq lawfulBitCodec_bool false v⟩
+    exact fig8SmSer_bool_serNatOKP (spec := wireSpec J_re) hw0 (by dsimp only [cc, fig8SmCodecCode]; omega)
+      (blockAt_finN_ser w E_sess EC_re R_re cc FB HB dst xI xS xF
+        ((hGen.finish hXF).1 [0, 1] dst (cc.desLen .bool + 5)))
 
 /-- **Generic `Fig8SimPkg → SessAdvUnliftSimHoles` assembly** for any `fig8ToSessOps` `Fig8G`
-reduction compiled with `p : SessRedParams` whose `p.B = 35`, `p.E = sessPureExtCode …`,
-`p.EC = sessBaseExtCodeC w hw0 qc`, and `p.rc = nativeRC … (fig8SmCodecCode …) FB HB dst xI xS xF`. -/
+reduction compiled with `p : SessRedParams`. -/
 theorem fig8SimPkg_to_sessAdvSimHoles {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
@@ -631,8 +575,7 @@ theorem fig8SimPkg_to_sessAdvSimHoles {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [I
       let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
       let E_sess := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
       let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-      let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
-        (fig8ToSessOps K decT R₀))
+      let R_re := f8Re ℓ Pt W C K Dh encPt encT decT lam I w hw0 R₀
       let cc := fig8SmCodecCode (ℓ := ℓ) (Pt := Pt) w hw0 tD tS
       p.B = 35 ∧ p.E = E_sess ∧ reSampEC f p.EC = EC_re ∧
         p.rc = nativeRC E_sess EC_re R_re cc FB HB dst xI xS xF)
@@ -645,9 +588,8 @@ theorem fig8SimPkg_to_sessAdvSimHoles {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [I
       @RedGenOK1 _ (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) _ _ J_re _ _ _ _ _ _ _
         BR.domCodec BR.pairCodec 35 w RAMMacros.none (aEnc ℓ Pt) Ans
         (sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w)
-        (reSampEC f (sessBaseExtCodeC w hw0 qc))
-        (reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
-          (fig8ToSessOps K decT R₀))))
+        (f8EC ℓ Pt W C K Dh encPt encT decT lam I w hw0 qc)
+        (f8Re ℓ Pt W C K Dh encPt encT decT lam I w hw0 R₀))
     (hQin : ∀ t, Q_in t →
       natFieldsFit w (fig8SmCodec ℓ Pt).Q (fig8SmCodec ℓ Pt).qenc t ∧
       (BitCodec.encode t).length ≤ sessQueryMaxF8 ℓ n)
@@ -657,11 +599,9 @@ theorem fig8SimPkg_to_sessAdvSimHoles {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [I
     (htS : 0 < qFuel → fig8StepTS ℓ w n q ≤ tS)
     (hLay :
       let hw0 : 0 < w := by omega
-      let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
       let E_sess := sessPureExtCode ℓ Pt C K Dh encPt encT decT lam w
-      let EC_re := reSampEC f (sessBaseExtCodeC w hw0 qc)
-      let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
-        (fig8ToSessOps K decT R₀))
+      let EC_re := f8EC ℓ Pt W C K Dh encPt encT decT lam I w hw0 qc
+      let R_re := f8Re ℓ Pt W C K Dh encPt encT decT lam I w hw0 R₀
       LayoutOK FB HB dst (compReq E_sess EC_re R_re.init) ∧
       LayoutOK FB HB dst (compReq E_sess EC_re R_re.handle) ∧
       LayoutOK FB HB dst (compReq E_sess EC_re R_re.finish) ∧
@@ -669,9 +609,7 @@ theorem fig8SimPkg_to_sessAdvSimHoles {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [I
     (hWidth : Fits w (Hmax HB Δ qFuel + tS))
     (hΔ :
       let hw0 : 0 < w := by omega
-      let f := sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0
-      let R_re := reSampR f (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I
-        (fig8ToSessOps K decT R₀))
+      let R_re := f8Re ℓ Pt W C K Dh encPt encT decT lam I w hw0 R₀
       tD + (35 * R_re.init.cost + xI) ≤ Δ ∧
       tD + (35 * R_re.handle.cost + xS) ≤ Δ ∧
       tD + (35 * R_re.finish.cost + xF) ≤ Δ)
@@ -692,16 +630,12 @@ theorem fig8SimPkg_to_sessAdvSimHoles {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [I
   let _ := BR.domCodec
   let _ := BR.pairCodec
   obtain ⟨hpB, hpE, hpEC, hprc⟩ := hp
-  have hNat := fig8SimPkg_to_natCodecHolesRB hw64 hw192 hLawfulPt hPt hI R₀ pkg hGen hQin
-    hQMaxFit htD htS_min htS hLay hWidth hΔ
-  have hRB := hNat.toRB (by decide) (by omega)
+  have hRB := (fig8SimPkg_to_natCodecHolesRB hw64 hw192 hLawfulPt hPt hI R₀ pkg hGen hQin
+    hQMaxFit htD htS_min htS hLay hWidth hΔ).toRB (by decide) (by omega)
   exact sessAdvSimHoles_of_redHolesRB hI (gameOf (Fig8G Pt ℓ)) hw64 hw192 AdvOK p hpB
     (fig8ToSessOps K decT R₀) Ans Q_in
     (fun k snap s => InvN w (aEnc ℓ Pt) HB Δ qFuel R₀.σ k snap s) pkg.Reach
-    (by
-      dsimp only
-      rw [hpB, hpE, hpEC, hprc]
-      exact hRB)
+    (by dsimp only; rw [hpB, hpE, hpEC, hprc]; exact hRB)
     hPrimA hPt512 hChDflt hChWFit hAdv
 
 end Bridge

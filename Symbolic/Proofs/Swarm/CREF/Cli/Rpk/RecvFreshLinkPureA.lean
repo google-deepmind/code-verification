@@ -78,8 +78,7 @@ theorem receiverKeyUsedB_false_of_ge_tr {tr : ExecTrace} {p : Participant} {st :
 /-- Any key at counter `c.index ≤ n` differs from every stored skipped key of chain `c`. -/
 theorem not_consumed_of_skippedKeyStored_tr {tr : ExecTrace} {p : Participant} {st : TRState}
     (hF : TRRecvCountersFresh tr p st) {c : RecvChain} (hc : c ∈ st.recv) {n : UInt32} (hn : c.index ≤ n)
-    {seed pk_k seed_k : DY.Bytes} {n_k : UInt32} {rIdx_k srcIdx_k skIdx_k : Nat}
-    (hlog : tr.EventLoggedAt
+    {seed pk_k seed_k : DY.Bytes} {n_k : UInt32} {rIdx_k srcIdx_k skIdx_k : Nat} (hlog : tr.EventLoggedAt
       (TREvent.SkippedKeyStored (st.sessionInfo p) pk_k n_k seed_k rIdx_k srcIdx_k) skIdx_k) :
     ¬ (seed = seed_k ∧ n = n_k ∧ c.rIdx = rIdx_k) := by
   rintro ⟨_, rfl, rfl⟩; have hlt := (hF.1 c hc).2 pk_k n seed_k srcIdx_k skIdx_k hlog

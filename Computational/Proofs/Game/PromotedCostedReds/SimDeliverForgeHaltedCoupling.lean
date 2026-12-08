@@ -11,6 +11,7 @@ module
 
 public import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedBase
 public import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedSanGame -- proof-setup: allow-public-import
+import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeSanGame
 import Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeSanCoupling
 import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNEClamp
 import Computational.Proofs.HeadlineV1.HiddenSaltLazyFirstNEClamp2
@@ -96,10 +97,11 @@ open Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeProg
 open Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedBase
   (semSendTrackHalted simDeliverForgeOracleSanTrackHalted
    simDeliverForgeClampSanTrackHalted simDeliverForgeClampSanQTrackHalted)
-open Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedSanGame
+open Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeSanGame
   (CellState cellImplDF cellImplDF_run runCellDF cellImplDF_inl cellImplDF_liftM_probComp
-   runBaseDFCellTPaper_challSimDF'Paper_eq_runCellDF
-   simDeliverForgeOracleDedupTrackHalted simDeliverForgeClampDedupTrackHalted
+   runBaseDFCellTPaper_challSimDF'Paper_eq_runCellDF)
+open Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeHaltedSanGame
+  (simDeliverForgeOracleDedupTrackHalted simDeliverForgeClampDedupTrackHalted
    runBaseDFCellTPaper_challSimDF'Paper_simDeliverForgeClampSanTrackHalted_eq_dedup)
 
 /-- Non-dedup `B`-clamped tracker-halted `DeliverForge` semantic oracle (couples directly to

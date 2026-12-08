@@ -202,53 +202,53 @@ theorem sbfm_zext_byte0 (b : BitVec 8) :
   by revert b; exact of_nibble16 (by decide)
 
 theorem cmn_sxtb_41_le (b : BitVec 8) :
-    ConditionHolds .LE (Carbon.addPState (b.signExtend 32) 0x41#32) = isUtf8Cont b :=
+    ConditionHolds .LE (AtomSep.addPState (b.signExtend 32) 0x41#32) = isUtf8Cont b :=
   by revert b; exact of_nibble16 (by decide)
 
 theorem cmn_sxtb_41_gt (b : BitVec 8) :
-    ConditionHolds .GT (Carbon.addPState (b.signExtend 32) 0x41#32) = !isUtf8Cont b :=
+    ConditionHolds .GT (AtomSep.addPState (b.signExtend 32) 0x41#32) = !isUtf8Cont b :=
   by revert b; exact of_nibble16 (by decide)
 
 theorem cmn_sxtb_40_lt (b : BitVec 8) :
-    ConditionHolds .LT (Carbon.addPState (b.signExtend 32) 0x40#32) = isUtf8Cont b :=
+    ConditionHolds .LT (AtomSep.addPState (b.signExtend 32) 0x40#32) = isUtf8Cont b :=
   by revert b; exact of_nibble16 (by decide)
 
 theorem cmn_sxtb_40_ge (b : BitVec 8) :
-    ConditionHolds .GE (Carbon.addPState (b.signExtend 32) 0x40#32) = !isUtf8Cont b :=
+    ConditionHolds .GE (AtomSep.addPState (b.signExtend 32) 0x40#32) = !isUtf8Cont b :=
   by revert b; exact of_nibble16 (by decide)
 
 theorem cmn_sxtb_61_le (b : BitVec 8) :
-    ConditionHolds .LE (Carbon.addPState (b.signExtend 32) 0x61#32) =
+    ConditionHolds .LE (AtomSep.addPState (b.signExtend 32) 0x61#32) =
       decide (0x80 ≤ b.toNat ∧ b.toNat ≤ 0x9F) :=
   by revert b; exact of_nibble16 (by decide)
 
 theorem cmn_sxtb_71_le (b : BitVec 8) :
-    ConditionHolds .LE (Carbon.addPState (b.signExtend 32) 0x71#32) =
+    ConditionHolds .LE (AtomSep.addPState (b.signExtend 32) 0x71#32) =
       decide (0x80 ≤ b.toNat ∧ b.toNat ≤ 0x8F) :=
   by revert b; exact of_nibble16 (by decide)
 
 theorem cond_and_e0_eq_a0 (b : BitVec 8) :
-    ConditionHolds .EQ (Carbon.subPState (b.zeroExtend 32 &&& 0xe0#32) 0xa0#32) =
+    ConditionHolds .EQ (AtomSep.subPState (b.zeroExtend 32 &&& 0xe0#32) 0xa0#32) =
       decide (0xA0 ≤ b.toNat ∧ b.toNat ≤ 0xBF) :=
   by revert b; exact of_nibble16 (by decide)
 
 theorem cond_sub_90_cc_30 (b : BitVec 8) :
-    ConditionHolds .CC (Carbon.subPState (b.zeroExtend 32 - 0x90#32) 0x30#32) =
+    ConditionHolds .CC (AtomSep.subPState (b.zeroExtend 32 - 0x90#32) 0x30#32) =
       decide (0x90 ≤ b.toNat ∧ b.toNat ≤ 0xBF) :=
   by revert b; exact of_nibble16 (by decide)
 
 theorem cond_sub_e1_cs_c (b : BitVec 8) :
-    ConditionHolds .CS (Carbon.subPState (b.zeroExtend 32 - 0xe1#32) 0xc#32) =
+    ConditionHolds .CS (AtomSep.subPState (b.zeroExtend 32 - 0xe1#32) 0xc#32) =
       decide (¬ (0xE1 ≤ b.toNat ∧ b.toNat ≤ 0xEC)) :=
   by revert b; exact of_nibble16 (by decide)
 
 theorem cond_sub_f1_hi_2 (b : BitVec 8) :
-    ConditionHolds .HI (Carbon.subPState (b.zeroExtend 32 - 0xf1#32) 0x2#32) =
+    ConditionHolds .HI (AtomSep.subPState (b.zeroExtend 32 - 0xf1#32) 0x2#32) =
       decide (¬ (0xF1 ≤ b.toNat ∧ b.toNat ≤ 0xF3)) :=
   by revert b; exact of_nibble16 (by decide)
 
 theorem cond_and_fe_ne_ee (b : BitVec 8) :
-    ConditionHolds .NE (Carbon.subPState (b.zeroExtend 32 &&& 0xfe#32) 0xee#32) =
+    ConditionHolds .NE (AtomSep.subPState (b.zeroExtend 32 &&& 0xfe#32) 0xee#32) =
       decide (¬ (0xEE ≤ b.toNat ∧ b.toNat ≤ 0xEF)) :=
   by revert b; exact of_nibble16 (by decide)
 

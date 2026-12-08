@@ -249,7 +249,7 @@ open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonComp (CanonAuthSigDdhTag Cano
   querySerReSamp tightWidths)
 
 open Computational.Proofs.WordRAM.Form1.Pqxdh.KernelSimCompile (AuthCanonKernelSim AuthHmDomShort
-  AuthMkDomShort AuthSigDdhDomShort authAdvLinkAtP_linearSpqr_of_canonKernelSim pqECNatAuthPrim
+  AuthMkDomShort AuthSigDdhDomShort pqECNatAuthPrim
   pqECNatAuthSigDdh pqECNatPrfHmac pqECNatPrfMk pqECNatReSamp)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.KeyIndKernelSim (canonAuCkR canonAuCpaR2 canonAuGdhR canonAuHmR canonAuMkR canonAuShcrR2 canonAuSigR canonKiGdhR canonKiSigR keyIndNativePrimAns keyIndNativePrimAns_of_ansPred keyIndNativeSigDdhAns keyIndNativeSigDdhAns_of_ansPred kernelSim1_mono_ans kernelSim2_mono_ans pqAuthPrim_tight_wireCompat pqAuthSigDdh_tight_wireCompat redOpsB_pqSigDdhToAuthR redOpsB_reSampR)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthKernelSim (CompiledSim1 CompiledSim2Q)

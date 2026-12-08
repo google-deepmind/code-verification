@@ -13,6 +13,7 @@ public import Arm64.Trusted.Process.Types
 public import Arm64.Trusted.Process.Assumptions
 public import Arm64.Trusted.Process.Loader
 public import Arm64.Trusted.Process.Semantics
+public import Arm64.Trusted.Process.Effects
 public import Arm64.Trusted.Surface.FileBytes
 
 /-!
@@ -24,10 +25,8 @@ Re-exports `Arm64.Trusted.Process.Types`, `Arm64.Trusted.Process.Assumptions`,
 from `Arm64/Trusted.lean` so subroutine-level specifications do not depend on the whole-binary
 ELF64 loader.
 
-Library-level and hook-override modules (`Arm64.Trusted.Process.Placed`,
-`Arm64.Trusted.Process.OverrideWellBehaved`, and `Arm64.Trusted.Process.Overrides`) are omitted
-from this barrel so whole-process specifications without library contracts or overrides remain
-independent of Hoare and separation-logic definitions.
+- **Note**: Program logic and per-atom placement/relocation infrastructure live outside the TCB in
+  `ProofLib/`.
 -/
 
 @[expose] public section

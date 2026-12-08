@@ -53,8 +53,7 @@ open Symbolic.Swarm.CREF.Cli
 
 theorem pathFaithful_recvWhisper_reject {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms : List Move}
-    {acc_hw : List MachineEvent} (body : HwBytes)
-    (hmp : MatchedPrefix interp r S who g ms acc_hw) :
+    {acc_hw : List MachineEvent} (body : HwBytes) (hmp : MatchedPrefix interp r S who g ms acc_hw) :
     PathFaithful interp r S g ms (acc_hw ++ [.recv (wireWhisperTag :: body)]) := by
   intro idx m promote b q hi hpath hcs_idx hparse
   have hcs_app : callStarts (acc_hw ++ [.recv (wireWhisperTag :: body)]) =
@@ -77,20 +76,16 @@ theorem pathFaithful_recvWhisper_reject {interp : ExternInterpretation}
 
 theorem matchedPrefix_recvWhisper_reject {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms : List Move}
-    {acc_hw : List MachineEvent} (body : HwBytes)
-    (hmp : MatchedPrefix interp r S who g ms acc_hw) :
-    MatchedPrefix interp r S who g (ms ++ [Move.reject []])
-      (acc_hw ++ [.recv (wireWhisperTag :: body)]) :=
+    {acc_hw : List MachineEvent} (body : HwBytes) (hmp : MatchedPrefix interp r S who g ms acc_hw) :
+    MatchedPrefix interp r S who g (ms ++ [Move.reject []]) (acc_hw ++ [.recv (wireWhisperTag :: body)]) :=
   Symbolic.Swarm.Leaves.IC12Stage1MP.matchedPrefix_snoc_reject
     (wireWhisperTag :: body) [] hmp (pathFaithful_recvWhisper_reject body hmp)
 
 theorem clean_recvWhisper_reject {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
     {g : Ghost} {ms : List Move} {acc_hw : List MachineEvent} (body : HwBytes)
-    (hc : Clean interp r S who ok g ms acc_hw)
-    (hok : ok (callStarts acc_hw).length = false) :
-    Clean interp r S who ok g (ms ++ [Move.reject []])
-      (acc_hw ++ [.recv (wireWhisperTag :: body)]) :=
+    (hc : Clean interp r S who ok g ms acc_hw) (hok : ok (callStarts acc_hw).length = false) :
+    Clean interp r S who ok g (ms ++ [Move.reject []]) (acc_hw ++ [.recv (wireWhisperTag :: body)]) :=
   Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.rcv_cleanBy_reject interp hc (ds := []) (body := body) hok
 
 end Symbolic.Swarm.CREF.Cli.Slots

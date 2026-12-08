@@ -27,8 +27,8 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.PlacementExtra
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk SepProp SepPersistent CodeAtomLoaded)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement)
 open LibsignalBinary.Generated.Protocol (
   rNvMNtNtCsam87zzszM7h_14libsignal_core5curve10curve25519NtB2_10PrivateKey23derive_public_key_bytesAtom
 )

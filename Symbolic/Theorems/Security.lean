@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.SignalSession.CliElf
-public import Symbolic.Specifications.Security.Binary
+public import Symbolic.Specifications.Security.Readable
 import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RealPrims
 
 /-!
@@ -18,32 +18,22 @@ import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RealPrims
 
 **Trusted: the statement.**
 
-Main symbolic security theorem for the SHA-256-pinned AArch64 `libsignal-cli` binary
-(`cliElfBytes`, `LibsignalBinary/Specifications/SignalSession/CliElf.lean`) at the real primitives,
-starting from `emptyDirs` through ARM64 `keygen` (`0 ≤ nA, nB ≤ 100`, arbitrary valid
-`(aliceAddr, bobAddr)`), raw byte-copy `pinPeerIdentity` / `bundleFromPublic`, dual-list
-`CoinsFreshKeygen`, and closed `realOpaqueSem`, covering PQXDH session setup with SPQR V1 composed
-with the Triple Ratchet. Built by `lake build CliElfLib`; see `Symbolic/README.md` for the proof
-architecture.
+Theorem 1: end-to-end symbolic security and progress for the SHA-256-pinned AArch64 `libsignal-cli`
+binary (`cliElfBytes`, `LibsignalBinary/Specifications/SignalSession/CliElf.lean`), covering PQXDH
+with SPQR V1 composed with the Triple Ratchet. Built by `lake build CliElfLib`; see
+`Symbolic/README.md` for the proof architecture and `Computational/docs/TRUSTED_BASE.md` for the
+trusted base.
 
-`signal_session_secure` combines:
+Execution starts from empty party directories through ARM64 `keygen`, out-of-band identity pinning,
+and public bundle transfer, directly on the loaded ELF image under `Program.pureMem` (including
+stock Rust panic handling and CPU-feature probes against the pinned auxiliary vector; only the six
+`SampleNTT` divergence addresses are resolved from `.symtab`). `signal_session_secure` combines:
 - `Symbolic/Theorems/ModelSecurity.lean`: the ten protocol security properties in the composed
   symbolic model;
-- `Symbolic/Theorems/Refinement.lean` (`real_prims_admissible`, `comp_refines_cli`):
-  real-primitive admissibility, trace refinement, and progress of `cliElfBytes` up to cryptographic
-  collisions;
-- `Symbolic/Theorems/RefinementPreservation.lean` (`comp_refinement_preservation_cli`):
-  transfer of the ten security properties across trace refinement.
-
-**Trusted computing base.** Every instruction executes directly from plain loaded ELF memory
-(`ElfImage.loadState`, zero initial memory patches, zero instruction overrides under
-`Program.pureMem`), including stock Rust `std` panics (running through musl `abort` to
-`.Signaled 6`) and `aes`, `sha2`, `spqr`, and `std_detect` LSE CPU-feature probes against the pinned
-auxv (`AT_HWCAP = 0x2319fb`, `AT_HWCAP2 = 0`, `AT_RANDOM = 0^16`). Only the 6 `SampleNTT`
-progress-exception addresses are resolved fail-closed from the pinned ELF's `.symtab`
-(`Obj.lookupUnique` in
-`LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean`; see
-`Computational/docs/TRUSTED_BASE.md`).
+- `Symbolic/Theorems/Refinement.lean`: primitive admissibility, trace refinement, and binary
+  progress up to cryptographic collisions and `SampleNTT` divergence;
+- `Symbolic/Theorems/RefinementPreservation.lean`: transfer of all ten security properties across
+  trace refinement.
 -/
 
 @[expose] public section
@@ -53,15 +43,13 @@ set_option autoImplicit false
 namespace Proven.Security
 
 open CryptoVerification.SignalSession (cliElfBytes)
-open DY.Libsignal.Composed.Security (SignalSessionSecure)
+open DY.Libsignal.Composed.Security.Readable (SignalSessionSecureReadable)
 
-/-- Whole-process directory-opaque symbolic security and progress for the SHA-256-pinned
-`libsignal-cli` AArch64 binary starting from `emptyDirs` through ARM64 `keygen`
-(`0 ≤ nA, nB ≤ 100`), raw byte-copy `pinPeerIdentity` / `bundleFromPublic`, dual-list
-`CoinsFreshKeygen`, and closed `realOpaqueSem` (`SignalSessionSecure cliElfBytes`,
-`Symbolic/Specifications/Security/Binary.lean`). -/
+/-- **Theorem 1.** Directory-opaque symbolic security (all ten handshake and ratchet properties) and
+progress for the pinned `libsignal-cli` binary, up to cryptographic collisions and `SampleNTT`
+divergence. -/
 theorem signal_session_secure :
-    SignalSessionSecure cliElfBytes :=
-  Symbolic.Proofs.TopLevelHelpers.Composed.Cli.signal_session_secure_proof
+    SignalSessionSecureReadable cliElfBytes :=
+  Symbolic.Proofs.TopLevelHelpers.Composed.Cli.signal_session_secure_readable_proof
 
 end Proven.Security

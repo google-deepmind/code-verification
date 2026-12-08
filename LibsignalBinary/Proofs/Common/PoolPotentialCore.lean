@@ -40,11 +40,11 @@ namespace LibsignalBinary.Proofs.Common.PoolPotentialCore
 
 open Arm64 (USER_VA_LIMIT)
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Entails GName VaGranularity AbiSpec AbiCallOk Reaches
+open AtomSep (SepProp SepPersistent Entails GName VaGranularity AbiSpec AbiCallOk Reaches
   StackBelow regsOwn ptsTo ptsToUninit
   sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_mono_right)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt LibcPostInitCtx)
 open VerifiedLibraries.Mallocng (HeapStatePred Gib2IfacePred MallocngPlacement MallocngDepsIfaceAt
   MallocngIface MallocngBlock MallocngHeapPAt MallocngHeapCorePAt MallocngHeapPAt_eq_errno_sep
@@ -1684,7 +1684,7 @@ theorem libc_realloc_grow_p_gib2_sym_ok {onExit : ProcessOutcome → Prop}
     (Nat.le_refl _) (fun rb => ?_) (fun _ _ => Entails.rfl)
     (libc_realloc_grow_slot_pqr_sym_ok_at (vg := .gib2) (P := P) (Q := P) (R := P)
       hpl deps hP_mono hcode_lr hsc_ro hdeb_ro hdeps_ctx h_malloc h_free
-      ptr bs oldReq physAvail slotsAvail hP_inplace hP_mremap)
+      ptr bs oldReq physAvail slotsAvail hP_inplace hP_mremap (hva_guard := by intros; trivial))
   dsimp only [reallocGrowSpec, reallocGrowSlotStepSpecAt]
   refine pure_sepConj_elim_left fun ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ => ?_
   refine Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _

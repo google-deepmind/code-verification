@@ -18,24 +18,7 @@ public import Computational.Proofs.WordRAM.Session.SpkSessOKLib
 -- proof-setup: allow-public-import (`envHd` in exported statements)
 public import Computational.Proofs.WordRAM.Session.Fig8LiftSOK
 
-/-!
-# Statement of the lifted `finishSpkWithPqrClampedBodyE` semantic walk (#66 P3a / H-B split)
-
-Untrusted, proofs only (`Computational/Proofs/`). Statement only, no proofs. This file holds
-the `Prop` that H-B's `finishSpkBody_sem` proves (in `HaltedKindFinishStartBody`), and that
-P3a's outer `finishStart_sem` walk (`HaltedKindFinishStartSem`) consumes through the
-`KESuppNF.liftLet1E` glue (`HaltedKindKSuppLiftRen`).
-
-* `FinishSpkBodyPost epMax nI d d'`: the body's output driver `d'` is either the input driver
-  `d` unchanged, or `d` with one entry snoc'd and clamped (`take (nI + 1)`) onto each of `insts`
-  and `instMeta`. In the second case, both ghost snapshots of the new entry's game states are
-  `GhostSnapWFW epMax`.
-* `FinishSpkBodySemNF cap epMax bOn qStart`: the `KESuppNF` fact for
-  `HaltedStartSessionSim.liftE2EExpr (finishSpkWithPqrClampedBodyE bOn qStart)` in context
-  `[liftTy (spkBodyArgTy S ℓ)]`, with precondition `True` and post `FinishSpkBodyPost` at
-  `nI := min qStart (min bOn.q_total S.N_send_tot)` (the body's own `nInst`), relating the
-  arg's driver component `(envHd ρ).2.1` to the output driver `y.1.2`.
--/
+/-! # Statement of lifted `finishSpkWithPqrClampedBodyE` semantic walk (`HaltedKindFinishStartBodyStmt`) -/
 
 public section
 
@@ -54,8 +37,6 @@ open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (envHd)
 open Computational.Proofs.WordRAM.Form1.Composition.CompQuerySer (compKindAnsPred)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSupp (KESuppNF)
 
-/-- Output-driver form of the finishStart body: unchanged, or a clamped snoc onto `insts` /
-`instMeta` whose new entry's ghost snapshots are `GhostSnapWFW epMax`. -/
 @[expose] def FinishSpkBodyPost (S : Setup) (ℓ : ℕ) (Pt : Type) (epMax nI : ℕ)
     (d d' : (drvTy S ℓ Pt).denote) : Prop :=
   d' = d ∨
@@ -65,8 +46,6 @@ open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSupp (KESuppNF)
         (List.take (nI + 1) (d.2.2.2.2.1 ++ [mt]), d.2.2.2.2.2))))) ∧
       ∀ gs ∈ x.2.2.2.2.2, GhostSnapWFW epMax gs.1.1 ∧ GhostSnapWFW epMax gs.1.2
 
-/-- **`FinishSpkBodySemNF`**: the `KESuppNF` statement of the lifted finishStart body (proved by
-H-B's `finishSpkBody_sem`; consumed by `finishStart_sem`). -/
 @[expose] def FinishSpkBodySemNF (S : Setup) (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [Inhabited Pt]
     [Zero Pt] (MP : ModelPrimArgs ℓ Pt) (w : ℕ) (hw : 0 < w) (cap epMax : ℕ)
     (bOn : QueryBudget) (qStart : ℕ) : Prop :=

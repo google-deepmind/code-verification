@@ -48,8 +48,8 @@ public section
 namespace LibsignalBinary.Proofs.Cli.MainRunInit4
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent CalleeSavedPreserved Dfrac Entails Reaches ReachesAt MachineRegs regsOwn StackBelow emp ptsTo ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsToUninit_add fdCredit fsEntries sepConj_mono_left)
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep (SepProp SepPersistent CalleeSavedPreserved Dfrac Entails Reaches ReachesAt MachineRegs regsOwn StackBelow emp ptsTo ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsToUninit_add fdCredit fsEntries sepConj_mono_left)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom (checkSubCodeAtom shiftAtomPl shiftAtomPl_atomAddr_ne shiftAtomPl_no_veneers)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
@@ -251,7 +251,7 @@ private theorem run_init_0cb8_spk_err_at {onExit : ProcessOutcome → Prop} {pl 
           ⟨rfl, rfl, rfl, rfl, mov_lsr56_tr8 rbAlloc.x0, rfl, rfl, rfl, rfl, shiftAtomPl_atomAddr_ne pl cliRunAtom.id cliRunSub11b4Atom.id cst4_offcAtom.id 0x11b4, rfl⟩ hsimdQ)
     sym_branch hsp_cbz
     · have hsp0 : spCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hsp_cbz
-      subst hsp0; rw [rawHeapBuf_zero, Carbon.emp_sepConj]; sym_bind_regs rbQ
+      subst hsp0; rw [rawHeapBuf_zero, AtomSep.emp_sepConj]; sym_bind_regs rbQ
       exact Reaches.mono_pre (by dsimp only [Nat.reduceAdd]; sep_cancel) (h_err_1230 rbQ rfl rfl rfl rfl rfl rfl rfl rfl hsimdS4)
     · have hsp_ne0 : spCap ≠ 0 := fun h0 => by subst h0; simp at hsp_cbz
       refine reaches_raw_ne_zero m.Block spPtr hsp_ne0 (by sep_frame; exact Entails.rfl) fun _ => ?_
@@ -484,7 +484,7 @@ theorem run_init_0c6c_to_1290_at {onExit : ProcessOutcome → Prop} {pl : LinkPl
           refine reaches_merge_uninit (spF + 0x1750#64) 24 24 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
           sym_branch hsp_cbz
           · have hsp0 : spCap = 0 := (ofNat64_eq_zero_iff (by omega)).mp hsp_cbz
-            subst hsp0; rw [rawHeapBuf_zero, Carbon.emp_sepConj]
+            subst hsp0; rw [rawHeapBuf_zero, AtomSep.emp_sepConj]
             refine reaches_exit_cliRunSub cliRunSub11b4Atom 0x11b4 0x07c 0x1230 (by decide) (by sep_frame; exact Entails.rfl) ?_; sym_bind_regs rbQ
             exact Reaches.mono_pre (by dsimp only [ptsToU64, ptsToU32]; sep_cancel) (hjoin_1230 rbQ rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hsimdS2)
           · have hsp_ne0 : spCap ≠ 0 := fun h0 => by subst h0; simp at hsp_cbz

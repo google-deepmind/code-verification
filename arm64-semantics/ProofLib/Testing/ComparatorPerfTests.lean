@@ -29,9 +29,9 @@ set_option autoImplicit false
 
 public section
 
-namespace Carbon.Testing.ComparatorPerf
+namespace AtomSep.Testing.ComparatorPerf
 
-open Arm64 Arm64.Obj Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.ObjLink
 
 /-! ## 1. Kernel `opaqueInfo` Sealing Checks (Positive & Negative `#guard_msgs`) -/
 
@@ -44,8 +44,8 @@ run_meta do
   match privEnv.find? ``sampleKernelSeal with
   | some (.opaqueInfo _) => Pure.pure ()
   | _ => Lean.throwError "expected kernel opaqueInfo for private opaque seal"
-  for nm in #[``Carbon.emp, ``Carbon.pure, ``Carbon.sepConj, ``Carbon.sepImp,
-              ``Carbon.ptsTo, ``Carbon.codeAt, ``Carbon.ExecAt, ``Carbon.Reaches] do
+  for nm in #[``AtomSep.emp, ``AtomSep.pure, ``AtomSep.sepConj, ``AtomSep.sepImp,
+              ``AtomSep.ptsTo, ``AtomSep.codeAt, ``AtomSep.ExecAt, ``AtomSep.Reaches] do
     let some info := privEnv.find? nm
       | Lean.throwError "missing `{nm}`"
     if info.hasValue then
@@ -169,11 +169,11 @@ theorem direct_sep_tree_perm8 (P1 P2 P3 P4 P5 P6 P7 P8 : SepProp) :
   sep_perm
 
 /--
-info: 'Carbon.Testing.ComparatorPerf.widget_chunk_steps_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'AtomSep.Testing.ComparatorPerf.widget_chunk_steps_ok' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms widget_chunk_steps_ok
 
-end Carbon.Testing.ComparatorPerf
+end AtomSep.Testing.ComparatorPerf
 
 end

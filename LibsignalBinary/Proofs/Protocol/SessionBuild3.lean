@@ -37,16 +37,16 @@ namespace LibsignalBinary.Proofs.Protocol.SessionBuild3
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs AbiSpec AbiCallOk Reaches
   CalleeSavedPreserved StackBelow CodeAtomLoaded regsOwn emp ptsTo ptsToU8 ptsToU32
   ptsToU64 ptsToUninit ptsTo_append ptsToUninit_add sepExists_intro sepConj_assoc
   emp_sepConj pure_sepConj_intro_left bupd_intro
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.LibsignalSession (PublicKey IdentityKey SignalProtocolError)
 open LibsignalBinary.Proofs.Protocol.Placement (
-  maxLogLevelFilterSym ProtocolPlacementCore ProtocolAllocDropCtx ProtocolCoreCtx ProtocolSessionCtx
+  maxLogLevelFilterSym ProtocolPlacementCore ProtocolAllocDropCtx ProtocolCoreCtx ProtocolSessionCoreCtx
 )
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
   speTagBaseWord isSpeCopyTag RustVecU8Own PublicKeyAt IdentityKeyAt ProtoSessionData
@@ -105,17 +105,7 @@ open LibsignalBinary.Generated.Protocol (
     RemoteIkExactResultOwn pl sretPtr .full res ∗
     SessionStructureOwn block selfPtr dq sd
 
-@[simp] theorem sessionStateRemoteIkExactSpec_frameX16 (pl : LinkPlacement)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr selfPtr : BitVec 64) (dq : Dfrac)
-    (sd : ProtoSessionData) (sn : Nat) :
-    (sessionStateRemoteIkExactSpec pl block sretPtr selfPtr dq sd sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sessionStateRemoteIkExactSpec_frameX30 (pl : LinkPlacement)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr selfPtr : BitVec 64) (dq : Dfrac)
-    (sd : ProtoSessionData) (sn : Nat) :
-    (sessionStateRemoteIkExactSpec pl block sretPtr selfPtr dq sd sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionStateRemoteIkExactSpec
 
 private theorem le16_256 :
     Arm64.leBytes16 (BitVec.truncate 16 (BitVec.zeroExtend 64 (BitVec.truncate 32 256#64))) = [0#8, 1#8] := by decide
@@ -138,15 +128,15 @@ private theorem zext8_and255_trunc8' (b : BitVec 8) :
   revert b; decide
 
 local macro "norm_slice" : tactic => `(tactic|
-  (try conv in (ptsTo _ .full (Carbon.Pure.writeSlice _ _ _)) =>
+  (try conv in (ptsTo _ .full (AtomSep.Pure.writeSlice _ _ _)) =>
     arg 3
     (conv =>
       arg 3
-      dsimp only [Carbon.Pure.readSlice, List.drop, List.take]
+      dsimp only [AtomSep.Pure.readSlice, List.drop, List.take]
       (try simp only [trunc8_zero, trunc32_zext64, trunc16_zext64, zext64_trunc8,
         zext8_and_imm_trunc8, zext8_and255_trunc8, zext8_and255_trunc8', le16_256, le16_zero,
         w64_off8, le16_w16, le32_w32, le64_w64, List.cons_append, List.nil_append]))
-    dsimp only [Carbon.Pure.writeSlice, List.length_cons, List.length_nil,
+    dsimp only [AtomSep.Pure.writeSlice, List.length_cons, List.length_nil,
       List.drop, List.take, List.cons_append, List.nil_append]))
 
 private theorem reaches_push_past_ctx_regs {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -245,11 +235,11 @@ private theorem remote_ik_err_tail {onExit : ProcessOutcome → Prop} {pl : Link
     ⟨t0, t1, t2, t3, t4, t5, t6, t7, ht8⟩
   sym_chunk_steps (latch := false) to 0x15c
   conv in (ptsTo (rb.sp - 144#64 + 48#64) .full _) =>
-    arg 3; simp only [hw8, Carbon.Pure.writeSlice, List.length_cons, List.length_nil,
+    arg 3; simp only [hw8, AtomSep.Pure.writeSlice, List.length_cons, List.length_nil,
       List.take, List.drop, List.cons_append, List.nil_append]
   sym_chunk_steps (latch := false) to 0x164
   conv in (ptsTo (rb.sp - 144#64 + 48#64) .full _) =>
-    arg 3; simp only [ht8, hw8, Carbon.Pure.writeSlice, List.length_cons, List.length_nil,
+    arg 3; simp only [ht8, hw8, AtomSep.Pure.writeSlice, List.length_cons, List.length_nil,
       List.take, List.drop, List.cons_append, List.nil_append]
   sym_chunk_steps (latch := false) to 0x168; norm_slice
   rw [show rb.sp - 144#64 + 112#64 - 48#64 = rb.sp - 144#64 + 64#64 by bv_omega]
@@ -469,7 +459,7 @@ private theorem remote_ik_ok_some_tail {onExit : ProcessOutcome → Prop} {pl : 
   sym_ret
   refine Entails.trans ?_ (bupd_intro _)
   refine Entails.trans ?_ (sepExists_intro _ pad22)
-  dsimp only [Carbon.Pure.readSlice, List.drop, List.take]
+  dsimp only [AtomSep.Pure.readSlice, List.drop, List.take]
   simp only [le16_256, le64_w64, zext64_trunc8, zext8_and_imm_trunc8]
   have h01 : ptsTo rb.x8 .full [0#8, 1#8] =
       (ptsToU8 rb.x8 .full 0#8 ∗ ptsToU8 (rb.x8 + 1#64) .full 1#8) := by
@@ -509,7 +499,7 @@ theorem session_state_remote_ik_exact_atom_ok {onExit : ProcessOutcome → Prop}
     (block : BitVec 64 → Nat → SepProp)
     (sretPtr selfPtr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData) (stackNeed : Nat)
     (hpl : ProtocolPlacementCore pl)
-    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
     (hdrop : ctx ⊢ ProtocolAllocDropCtx pl) (hlog : ctx ⊢ MaxLogOffCtx pl)
     (hsn : 176 ≤ stackNeed := by omega)
     (hlog_align : (pl.symAddr maxLogLevelFilterSym).toNat % 8 = 0 := by decide)
@@ -517,7 +507,7 @@ theorem session_state_remote_ik_exact_atom_ok {onExit : ProcessOutcome → Prop}
     AbiCallOk onExit (pl.atomAddr sessionRemoteIkAtom.id) ctx
       (sessionStateRemoteIkExactSpec pl block sretPtr selfPtr dq sd stackNeed) := by
   have hcode : ctx ⊢ CodeAtomLoaded sessionRemoteIkAtom pl :=
-    Entails.trans hsess (by unfold ProtocolSessionCtx; sep_cancel)
+    Entails.trans hsess (by unfold ProtocolSessionCoreCtx; sep_cancel)
   have hv24 := hpl.no_veneers sessionRemoteIkAtom.id 0x24
   intro rb reqStack hsp hstack_ge
   dsimp only [sessionStateRemoteIkExactSpec] at hstack_ge
@@ -739,7 +729,7 @@ theorem session_state_remote_ik_exact_sym_ok {onExit : ProcessOutcome → Prop} 
     {ctx : SepProp} [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp)
     (sretPtr selfPtr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData) (stackNeed : Nat)
     (hpl : ProtocolPlacementCore pl) (hcore : ctx ⊢ ProtocolCoreCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl) (hdrop : ctx ⊢ ProtocolAllocDropCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl) (hdrop : ctx ⊢ ProtocolAllocDropCtx pl)
     (hlog : ctx ⊢ MaxLogOffCtx pl) (hsn : 176 ≤ stackNeed := by omega)
     (hlog_align : (pl.symAddr maxLogLevelFilterSym).toNat % 8 = 0 := by decide)
     (hlog_bnd : (pl.symAddr maxLogLevelFilterSym).toNat + 8 ≤ 2 ^ 64 := by decide) :
@@ -754,7 +744,7 @@ theorem session_state_remote_ik_atom_ok {onExit : ProcessOutcome → Prop} {pl :
     (sretPtr selfPtr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData) (stackNeed : Nat)
     (hok : sd.remoteIdentityPublic.isEmpty = true ∨ ∃ ik, decodeIdentityKey sd.remoteIdentityPublic = .ok ik)
     (hsretAl : sretPtr.toNat % 8 = 0) (hpl : ProtocolPlacementCore pl)
-    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
     (hdrop : ctx ⊢ ProtocolAllocDropCtx pl) (hlog : ctx ⊢ MaxLogOffCtx pl)
     (hsn : 176 ≤ stackNeed := by omega)
     (hlog_align : (pl.symAddr maxLogLevelFilterSym).toNat % 8 = 0 := by decide)
@@ -780,7 +770,7 @@ theorem session_state_remote_ik_sym_ok {onExit : ProcessOutcome → Prop} {pl : 
     (sretPtr selfPtr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData) (stackNeed : Nat)
     (hok : sd.remoteIdentityPublic.isEmpty = true ∨ ∃ ik, decodeIdentityKey sd.remoteIdentityPublic = .ok ik)
     (hsretAl : sretPtr.toNat % 8 = 0) (hpl : ProtocolPlacementCore pl)
-    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
     (hdrop : ctx ⊢ ProtocolAllocDropCtx pl) (hlog : ctx ⊢ MaxLogOffCtx pl)
     (hsn : 176 ≤ stackNeed := by omega)
     (hlog_align : (pl.symAddr maxLogLevelFilterSym).toNat % 8 = 0 := by decide)

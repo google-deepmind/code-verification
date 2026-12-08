@@ -27,8 +27,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-- `vm_waitAtom` (`⟨"mmap", 3⟩`) satisfies `dummyNoopSpec`. -/
 theorem vm_wait_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) :

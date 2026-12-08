@@ -48,14 +48,14 @@ namespace LibsignalBinary.Proofs.Protocol.PoolAlloc5c3
 
 open Arm64 (leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails GName
   ptsTo ptsTo_nil ptsToU64 ptsToUninit StackBelow regsOwn Reaches
   sepExists sepExists_intro sepExists_elim sepExists_mono
   sepConj_mono_right emp_sepConj
   pure_sepConj_intro_left pure_sepConj_elim_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (
   MuslAllocVmaDepsIfaceAt memcpyAtom memcpyUninitSpec
   memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30 memcpy_uninit_sym_ok
@@ -334,21 +334,7 @@ theorem bytesValPool_alloc_and_reserve {n oldCap : Nat} (hn : 1 ≤ n) (holt : o
       ProstDecodeErr0Own (MallocngBlock γ) rb'.x0 ∗
       DeserErr γ pl gid0 ma0 m0 paFloor saFloor 1200000 36
 
-@[simp] theorem prostBytesMergePoolSpec_frameX16 (γ : GName) (pl : LinkPlacement) (wt : WireType)
-    (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (oldBs bs : List (BitVec 8))
-    (gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) :
-    (prostBytesMergePoolSpec γ pl wt vecPtr bufPtrPtr slicePtr dataPtr dq oldBs bs
-      gid0 ma0 m0 paFloor saFloor remPhys remSlots6400).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeBytes wt bs <;> rfl⟩
-
-@[simp] theorem prostBytesMergePoolSpec_frameX30 (γ : GName) (pl : LinkPlacement) (wt : WireType)
-    (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (oldBs bs : List (BitVec 8))
-    (gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) :
-    (prostBytesMergePoolSpec γ pl wt vecPtr bufPtrPtr slicePtr dataPtr dq oldBs bs
-      gid0 ma0 m0 paFloor saFloor remPhys remSlots6400).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeBytes wt bs <;> rfl⟩
+#derive_abi_frames prostBytesMergePoolSpec
 
 /-! ## 3. Pooled Positive-Length Stages (`+0x2b4` & `+0x278`) -/
 
@@ -538,7 +524,7 @@ private theorem bytes_merge_pool_copy_out_at_2b4 {onExit : ProcessOutcome → Pr
       (by dsimp [ptsToU64]; sep_frame; exact Entails.rfl) ?_
     unfold BytesMergePoolOkPost; sym_stack_free
     sym_bind_regs rEnd
-    refine Carbon.Reaches.ret (Q := fun rb' =>
+    refine AtomSep.Reaches.ret (Q := fun rb' =>
       StackBelow rb.sp (224 + 5136) ∗
       (⌜rb'.x0 = 0#64⌝ ∗
         RustVecU8Own (MallocngBlock γ) vecPtr .full (rest.take len.toNat) ∗
@@ -548,7 +534,7 @@ private theorem bytes_merge_pool_copy_out_at_2b4 {onExit : ProcessOutcome → Pr
         ptsTo dataPtr dq bs ∗
         DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor remPOut remSOut))
       rfl (csp_of_epilogue (rEnd := rEnd) hs_drop) ?_
-    refine Entails.trans ?_ (Carbon.bupd_intro _)
+    refine Entails.trans ?_ (AtomSep.bupd_intro _)
     have hpack := pack_copied_vec (MallocngBlock γ) vecPtr dstPtr len dstCap rest
       (by omega) hvec24 hlen_le hdst_ge hdst63 hdstNe hdstBd
     have habs := deserPoolHeap_absorb γ pl (gid0 := gid0) (ma0 := ma0) (m0 := m0)

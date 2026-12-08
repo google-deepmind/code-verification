@@ -35,9 +35,9 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
-open Carbon.Process
+open AtomSep
+open AtomSep.ObjLink
+open AtomSep.Process
 
 /-! ## 1. Context, Placement, & Contract (`initLibcRustCtx`, `MuslRustInitLibcPlacement`, `initLibcRustSpec`) -/
 
@@ -161,19 +161,7 @@ def initLibcRustSpec (pl : LinkPlacement) (sp0 : BitVec 64) (inputs : ProcessInp
     ptsTo tdataVaddr .discarded tdataBytes ∗
     initLibcRustGlobalsPost pl sp0 inputs
 
-theorem initLibcRustSpec_frameX16 (pl : LinkPlacement) (sp0 : BitVec 64) (inputs : ProcessInputs)
-    (phdrAddr : BitVec 64) (phnum : Nat) (entryAddr tdataVaddr : BitVec 64) (tlsIdx : Nat)
-    (phdrBytes tdataBytes : List (BitVec 8)) (oldTp : BitVec 64) :
-    (initLibcRustSpec pl sp0 inputs phdrAddr phnum entryAddr tdataVaddr tlsIdx
-      phdrBytes tdataBytes oldTp).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem initLibcRustSpec_frameX30 (pl : LinkPlacement) (sp0 : BitVec 64) (inputs : ProcessInputs)
-    (phdrAddr : BitVec 64) (phnum : Nat) (entryAddr tdataVaddr : BitVec 64) (tlsIdx : Nat)
-    (phdrBytes tdataBytes : List (BitVec 8)) (oldTp : BitVec 64) :
-    (initLibcRustSpec pl sp0 inputs phdrAddr phnum entryAddr tdataVaddr tlsIdx
-      phdrBytes tdataBytes oldTp).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames initLibcRustSpec
 
 /-! ## 2. Shared Internal Helpers for `InitLibc` -/
 
@@ -195,12 +183,12 @@ theorem flatMap_leBytes64_length (tbl : List (BitVec 64)) :
   induction tbl with
   | nil => rfl
   | cons w ws ih =>
-    simp only [List.flatMap_cons, List.length_append, Carbon.Pure.leBytes64_length, ih,
+    simp only [List.flatMap_cons, List.length_append, AtomSep.Pure.leBytes64_length, ih,
       List.length_cons]; omega
 
 theorem drop_eight_add_leBytes64 (w : BitVec 64) (n : Nat) (rest : List (BitVec 8)) :
     List.drop (8 * (n + 1)) (leBytes64 w ++ rest) = List.drop (8 * n) rest := by
-  have hw : (leBytes64 w).length = 8 := Carbon.Pure.leBytes64_length w
+  have hw : (leBytes64 w).length = 8 := AtomSep.Pure.leBytes64_length w
   have hnil : List.drop (8 * (n + 1)) (leBytes64 w) = [] :=
     List.drop_eq_nil_of_le (by rw [hw]; omega)
   have hsub : 8 * (n + 1) - (leBytes64 w).length = 8 * n := by rw [hw]; omega
@@ -208,46 +196,46 @@ theorem drop_eight_add_leBytes64 (w : BitVec 64) (n : Nat) (rest : List (BitVec 
 
 theorem readSlice_flatMap_leBytes64 :
     ∀ (tbl : List (BitVec 64)) (k : Nat) (hk : k < tbl.length),
-      Carbon.Pure.readSlice (tbl.flatMap leBytes64) (8 * k) 8 = leBytes64 (tbl[k]'hk)
+      AtomSep.Pure.readSlice (tbl.flatMap leBytes64) (8 * k) 8 = leBytes64 (tbl[k]'hk)
   | [], _, hk => absurd hk (Nat.not_lt_zero _)
   | w :: _, 0, _ => by
-    unfold Carbon.Pure.readSlice
+    unfold AtomSep.Pure.readSlice
     simp only [Nat.mul_zero, List.drop_zero, List.flatMap_cons, List.getElem_cons_zero]
-    exact List.take_left' (Carbon.Pure.leBytes64_length w)
+    exact List.take_left' (AtomSep.Pure.leBytes64_length w)
   | _ :: ws, k + 1, hk => by
-    unfold Carbon.Pure.readSlice; rw [List.flatMap_cons, drop_eight_add_leBytes64]
+    unfold AtomSep.Pure.readSlice; rw [List.flatMap_cons, drop_eight_add_leBytes64]
     exact readSlice_flatMap_leBytes64 ws k (Nat.lt_of_succ_lt_succ hk)
 
 theorem readSlice16_flatMap_leBytes64 :
     ∀ (tbl : List (BitVec 64)) (k : Nat) (hk : k + 1 < tbl.length),
-      Carbon.Pure.readSlice (tbl.flatMap leBytes64) (8 * k) 16 =
+      AtomSep.Pure.readSlice (tbl.flatMap leBytes64) (8 * k) 16 =
         leBytes64 (tbl[k]'(Nat.lt_of_succ_lt hk)) ++ leBytes64 (tbl[k + 1]'hk)
   | [], _, hk => absurd hk (Nat.not_lt_zero _)
   | _ :: [], 0, hk => absurd hk (by simp)
   | _ :: [], _ + 1, hk => absurd hk (by simp)
   | w0 :: w1 :: _, 0, _ => by
-    have hw : (leBytes64 w0 ++ leBytes64 w1).length = 16 := by simp [Carbon.Pure.leBytes64_length]
-    unfold Carbon.Pure.readSlice
+    have hw : (leBytes64 w0 ++ leBytes64 w1).length = 16 := by simp [AtomSep.Pure.leBytes64_length]
+    unfold AtomSep.Pure.readSlice
     simp only [Nat.mul_zero, List.drop_zero, List.flatMap_cons, List.getElem_cons_zero,
       List.getElem_cons_succ]; rw [← List.append_assoc]; exact List.take_left' hw
   | _ :: ws, k + 1, hk => by
-    unfold Carbon.Pure.readSlice; rw [List.flatMap_cons, drop_eight_add_leBytes64]
+    unfold AtomSep.Pure.readSlice; rw [List.flatMap_cons, drop_eight_add_leBytes64]
     exact readSlice16_flatMap_leBytes64 ws k (Nat.lt_of_succ_lt_succ hk)
 
 theorem writeSlice_flatMap_leBytes64 :
     ∀ (tbl : List (BitVec 64)) (k : Nat) (val : BitVec 64), k < tbl.length →
-      Carbon.Pure.writeSlice (tbl.flatMap leBytes64) (8 * k) (leBytes64 val) =
+      AtomSep.Pure.writeSlice (tbl.flatMap leBytes64) (8 * k) (leBytes64 val) =
         (tbl.set k val).flatMap leBytes64
   | [], _, _, hk => absurd hk (Nat.not_lt_zero _)
   | w :: _, 0, val, _ => by
     have hlen : (leBytes64 w).length = (leBytes64 val).length := by
-      simp [Carbon.Pure.leBytes64_length]
+      simp [AtomSep.Pure.leBytes64_length]
     simp only [Nat.mul_zero, List.flatMap_cons, List.set_cons_zero]
-    exact Carbon.writeSlice_append_left_exact hlen
+    exact AtomSep.writeSlice_append_left_exact hlen
   | w :: ws, k + 1, val, hk => by
     have hsub : 8 * (k + 1) - 8 = 8 * k := by omega
     simp only [List.flatMap_cons, List.set_cons_succ]
-    rw [Carbon.writeSlice_append_right_of_le (Carbon.Pure.leBytes64_length w) (by omega), hsub,
+    rw [AtomSep.writeSlice_append_right_of_le (AtomSep.Pure.leBytes64_length w) (by omega), hsub,
       writeSlice_flatMap_leBytes64 ws k val (Nat.lt_of_succ_lt_succ hk)]
 
 theorem word64OfBytesLE_flatMap_leBytes64 (tbl : List (BitVec 64)) (k : Nat)
@@ -256,7 +244,7 @@ theorem word64OfBytesLE_flatMap_leBytes64 (tbl : List (BitVec 64)) (k : Nat)
     rw [flatMap_leBytes64_length]; omega
   have hle : leBytes64 (word64OfBytesLE (tbl.flatMap leBytes64) (8 * k)) =
       leBytes64 (tbl[k]'hk) := by
-    rw [Carbon.Pure.leBytes64_word64OfBytesLE hbnd]; exact readSlice_flatMap_leBytes64 tbl k hk
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE hbnd]; exact readSlice_flatMap_leBytes64 tbl k hk
   simpa using congrArg (fun bs => word64OfBytesLE bs 0) hle
 
 theorem pure_scanAuxvPairs_eq_foldl (pairs : List (BitVec 64 × BitVec 64))
@@ -282,7 +270,7 @@ theorem pure_scanAuxvPairs_eq_foldl (pairs : List (BitVec 64 × BitVec 64))
 theorem pure_scanAuxvPairs_init_eq_process (pairs : List (BitVec 64 × BitVec 64))
     (tag : BitVec 64) (htag : tag.toNat < Pure.auxCnt) :
     (Pure.scanAuxvPairs pairs Pure.initAuxTable)[tag.toNat]'(by simp [htag]) =
-      Carbon.Process.scanAuxvPairs pairs tag := by
+      AtomSep.Process.scanAuxvPairs pairs tag := by
   rw [pure_scanAuxvPairs_eq_foldl pairs Pure.initAuxTable tag Pure.initAuxTable_length htag]
   have hz : Pure.initAuxTable[tag.toNat]'(by simp [htag]) = 0#64 := by simp [Pure.initAuxTable]
   rw [hz]; rfl
@@ -369,34 +357,34 @@ theorem pack_initLibcRustGlobalsPost (pl : LinkPlacement) (sp0 : BitVec 64) (inp
 theorem freeze_libcPostInitCtx_and_threaded (libcAddr auxvPtr : BitVec 64)
     (libcOut : List (BitVec 8))
     (hlen : libcOut.length = 104)
-    (hs2 : Carbon.Pure.readSlice libcOut 2 2 = [0#8, 0#8])
-    (hs8 : Carbon.Pure.readSlice libcOut 8 8 = leBytes64 auxvPtr)
-    (hs30 : Carbon.Pure.readSlice libcOut 0x30 8 = leBytes64 4096#64) :
+    (hs2 : AtomSep.Pure.readSlice libcOut 2 2 = [0#8, 0#8])
+    (hs8 : AtomSep.Pure.readSlice libcOut 8 8 = leBytes64 auxvPtr)
+    (hs30 : AtomSep.Pure.readSlice libcOut 0x30 8 = leBytes64 4096#64) :
     ptsTo libcAddr .full libcOut ⊢
       (|==> LibcPostInitCtx libcAddr auxvPtr) ∗
       (∃ₛ thrByte : BitVec 8, ptsTo (libcAddr + 1#64) .full [thrByte]) := by
-  have hs_drop4_4 : Carbon.Pure.readSlice (libcOut.drop 4) 4 8 = leBytes64 auxvPtr := by
-    unfold Carbon.Pure.readSlice at hs8 ⊢
+  have hs_drop4_4 : AtomSep.Pure.readSlice (libcOut.drop 4) 4 8 = leBytes64 auxvPtr := by
+    unfold AtomSep.Pure.readSlice at hs8 ⊢
     rw [List.drop_drop, show 4 + 4 = 8 from rfl]
     exact hs8
-  have hs_drop16_32 : Carbon.Pure.readSlice (libcOut.drop 16) 0x20 8 = leBytes64 4096#64 := by
-    unfold Carbon.Pure.readSlice at hs30 ⊢
+  have hs_drop16_32 : AtomSep.Pure.readSlice (libcOut.drop 16) 0x20 8 = leBytes64 4096#64 := by
+    unfold AtomSep.Pure.readSlice at hs30 ⊢
     rw [List.drop_drop, show 16 + 0x20 = 0x30 from rfl]
     exact hs30
   have htake2_len : (libcOut.take 2).length = 2 := by rw [List.length_take, hlen]; decide
   have hsplit0 :
       ptsTo libcAddr .full (libcOut.take 2) =
-        (ptsTo (libcAddr + 1#64) .full (Carbon.Pure.readSlice (libcOut.take 2) 1 1) ∗
+        (ptsTo (libcAddr + 1#64) .full (AtomSep.Pure.readSlice (libcOut.take 2) 1 1) ∗
           ptsTo libcAddr .full ((libcOut.take 2).take 1) ∗
           ptsTo (libcAddr + 2#64) .full ((libcOut.take 2).drop 2)) := by
     rw [ptsTo_split_slice (base := libcAddr) (dq := .full) (fullBs := libcOut.take 2)
         (off := 1) (width := 1) (by omega) (by omega), sepConj_left_comm]
-  have hthr_len : (Carbon.Pure.readSlice (libcOut.take 2) 1 1).length = 1 := by
-    unfold Carbon.Pure.readSlice
+  have hthr_len : (AtomSep.Pure.readSlice (libcOut.take 2) 1 1).length = 1 := by
+    unfold AtomSep.Pure.readSlice
     rw [List.length_take, List.length_drop, htake2_len]
     decide
-  obtain ⟨thrByte, hthr_eq⟩ : ∃ b, Carbon.Pure.readSlice (libcOut.take 2) 1 1 = [b] := by
-    cases h : Carbon.Pure.readSlice (libcOut.take 2) 1 1 with
+  obtain ⟨thrByte, hthr_eq⟩ : ∃ b, AtomSep.Pure.readSlice (libcOut.take 2) 1 1 = [b] := by
+    cases h : AtomSep.Pure.readSlice (libcOut.take 2) 1 1 with
     | nil => simp [h] at hthr_len
     | cons b rest =>
       cases rest with
@@ -453,9 +441,9 @@ theorem freeze_libcPostInitCtx_and_threaded (libcAddr auxvPtr : BitVec 64)
 
 theorem freeze_libcPostInitCtx (libcAddr auxvPtr : BitVec 64) (libcOut : List (BitVec 8))
     (hlen : libcOut.length = 104)
-    (hs2 : Carbon.Pure.readSlice libcOut 2 2 = [0#8, 0#8])
-    (hs8 : Carbon.Pure.readSlice libcOut 8 8 = leBytes64 auxvPtr)
-    (hs30 : Carbon.Pure.readSlice libcOut 0x30 8 = leBytes64 4096#64) :
+    (hs2 : AtomSep.Pure.readSlice libcOut 2 2 = [0#8, 0#8])
+    (hs8 : AtomSep.Pure.readSlice libcOut 8 8 = leBytes64 auxvPtr)
+    (hs30 : AtomSep.Pure.readSlice libcOut 0x30 8 = leBytes64 4096#64) :
     ptsTo libcAddr .full libcOut ⊢ |==> LibcPostInitCtx libcAddr auxvPtr :=
   Entails.trans (freeze_libcPostInitCtx_and_threaded libcAddr auxvPtr libcOut hlen hs2 hs8 hs30)
     (sepConj_elim_left _ _)
@@ -537,9 +525,9 @@ theorem init_libc_tail_at_0x104
     (hpf_len : progFullBs.length = progname_fullAtom.size)
     (hp_len : progBs.length = prognameAtom.size)
     (hlibc_len : libcBs.length = libcAtom.size)
-    (hlibc2 : Carbon.Pure.readSlice libcBs 2 2 = [0#8, 0#8])
-    (hlibc8 : Carbon.Pure.readSlice libcBs 8 8 = leBytes64 (execveAuxvPtr sp0 inputs))
-    (hlibc30 : Carbon.Pure.readSlice libcBs 0x30 8 = leBytes64 4096#64) :
+    (hlibc2 : AtomSep.Pure.readSlice libcBs 2 2 = [0#8, 0#8])
+    (hlibc8 : AtomSep.Pure.readSlice libcBs 8 8 = leBytes64 (execveAuxvPtr sp0 inputs))
+    (hlibc30 : AtomSep.Pure.readSlice libcBs 0x30 8 = leBytes64 4096#64) :
     let sp' := rb0.sp - 0x190#64
     Reaches onExit (pl.atomAddr init_libcAtom.id + 0x104#64)
       ((CodeAtomLoaded init_libcAtom pl ∗ calleeCtx) ∗ regsOwn rb ∗ StackBelow sp' 96 ∗
@@ -632,21 +620,21 @@ theorem init_libc_tail_at_0x104
   sym_step
   sym_call hssp
   sym_steps 2
-  rw [show Carbon.Pure.readSlice (tblFinal.flatMap leBytes64) 88 16 =
+  rw [show AtomSep.Pure.readSlice (tblFinal.flatMap leBytes64) 88 16 =
       leBytes64 (tblFinal[11]'(by rw [htbl_len]; decide)) ++
         leBytes64 (tblFinal[12]'(by rw [htbl_len]; decide)) from
       readSlice16_flatMap_leBytes64 tblFinal 11 (by rw [htbl_len]; decide),
     word64OfBytesLE_append_leBytes64_zero, word64OfBytesLE_append_leBytes64_eight,
     word64OfBytesLE_leBytes64, htbl_uid]
   sym_steps 3
-  rw [show Carbon.Pure.readSlice (tblFinal.flatMap leBytes64) 104 16 =
+  rw [show AtomSep.Pure.readSlice (tblFinal.flatMap leBytes64) 104 16 =
       leBytes64 (tblFinal[13]'(by rw [htbl_len]; decide)) ++
         leBytes64 (tblFinal[14]'(by rw [htbl_len]; decide)) from
       readSlice16_flatMap_leBytes64 tblFinal 13 (by rw [htbl_len]; decide),
     word64OfBytesLE_append_leBytes64_zero, word64OfBytesLE_append_leBytes64_eight,
     word64OfBytesLE_leBytes64, htbl_gid]
   sym_steps 2
-  rw [show Carbon.Pure.readSlice (tblFinal.flatMap leBytes64) 184 8 =
+  rw [show AtomSep.Pure.readSlice (tblFinal.flatMap leBytes64) 184 8 =
       leBytes64 (tblFinal[23]'(by rw [htbl_len]; decide)) from
       readSlice_flatMap_leBytes64 tblFinal 23 (by rw [htbl_len]; decide),
     word64OfBytesLE_leBytes64, htbl_sec]

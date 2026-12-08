@@ -26,7 +26,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Parent Slot Address & `physBytes` Helpers -/
 
@@ -405,17 +405,16 @@ private theorem allocSlot_nested_extraPost {fastSmall : Bool}
     for strictly larger size classes `sc < psc < 48`. -/
 theorem allocSlot_new_nested_664 {vg : VaGranularity} {fastSmall : Bool}
     {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-    {pl : LinkPlacement} (deps : MallocngDepsIfaceAt vg onExit pl)
+    {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
     {randPtr : BitVec 64} {rand16 : List (BitVec 8)} {secureByte : BitVec 8}
     {rb0 rb : MachineRegs} {sc req cnt : Nat}
     {st0 st1 st2 : Pure.MallocngState} {m : BitVec 64}
     {physBudget slotsBudget physBudget2 slotsBudget2 : Nat}
     (hpl : MallocngPlacement pl)
-    (hctx : ctx ⊢ MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (hctx : ctx ⊢ MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
     (hrec : ∀ psc preq pst ppb psb, sc < psc → psc < 48 →
-      AbiCallOk onExit (pl.symAddr "alloc_slot")
-        (MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+      AbiCallOk onExit (pl.symAddr "alloc_slot") ctx
         (allocSlotSpecMonoAt vg pl psc preq pst ppb psb fastSmall))
     (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_bound : allocSlotStackNeed sc ≤ rb0.sp.toNat)
     (hsimd : AllocSlotSimd rb0 rb)
@@ -455,11 +454,11 @@ theorem allocSlot_new_nested_664 {vg : VaGranularity} {fastSmall : Bool}
       (allocSlotRetPostAt vg pl rb0 sc req st0 physBudget slotsBudget fastSmall) := by
   intro sp'
   have hcode : ctx ⊢ CodeAtomLoaded alloc_slotAtom pl :=
-    Entails.trans hctx (by unfold MallocngCodeRodataCtx; sep_frame)
+    Entails.trans hctx (by unfold MallocngCoreCodeRodataCtx; sep_frame)
   have hdeb : ctx ⊢ RODataAtomLoaded debruijn32_4681Atom pl :=
-    Entails.trans hctx (by unfold MallocngCodeRodataCtx; sep_frame)
+    Entails.trans hctx (by unfold MallocngCoreCodeRodataCtx; sep_frame)
   have hsctab : ctx ⊢ RODataAtomLoaded malloc_size_classesAtom pl :=
-    Entails.trans hctx (by unfold MallocngCodeRodataCtx; sep_frame)
+    Entails.trans hctx (by unfold MallocngCoreCodeRodataCtx; sep_frame)
   let preq := cnt * Pure.sizeClassStride sc + 12
   let pSc := Pure.sizeToClass preq
   obtain ⟨hsc_lt_p, hpSc23, hdepth_lt⟩ :=
@@ -492,7 +491,7 @@ theorem allocSlot_new_nested_664 {vg : VaGranularity} {fastSmall : Bool}
   change rb_6e4.x1 = BitVec.ofNat 64 preq at hx1_6e4
   change rb_6e4.x25 = BitVec.ofNat 64 pSc at hx25_6e4
   -- Step `0x6e4: mov w0, w25` -> `0x6e8: bl alloc_slot`:
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb_6e4, hx25_6e4]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb_6e4, hx25_6e4]
   sym_steps 1
   refine reaches_bind_regs_nested fun rb_6e8 hrb_6e8 => ?_
   have hx0_6e8 : rb_6e8.x0.truncate 32 = BitVec.ofNat 32 pSc := by
@@ -533,7 +532,7 @@ theorem allocSlot_new_nested_664 {vg : VaGranularity} {fastSmall : Bool}
       (allocSlotSpecMonoAt vg pl pSc preq st2 physBudget2 slotsBudget2 fastSmall) := by
     dsimp only [entry]
     rw [← hpl.sym_alloc_slot]
-    exact AbiCallOk.mono_ctx hctx (hrec pSc preq st2 physBudget2 slotsBudget2 hsc_lt_p hpSc48)
+    exact hrec pSc preq st2 physBudget2 slotsBudget2 hsc_lt_p hpSc48
   let R_saved : SepProp :=
     ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
     ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
@@ -720,8 +719,8 @@ theorem allocSlot_new_nested_664 {vg : VaGranularity} {fastSmall : Bool}
         sepList (slotSep pg) (Pure.eraseAt pg.slots.zipIdx pIdx) ∗
         groupTailSepAt vg pg ∗
         sepList (groupSepAt vg) (Pure.eraseAt st3.groups pPos)) := by
-    unfold allocSlotGroupsPostSepAt
-    rw [List.getElem?_eq_getElem hpPos]
+    rw [allocSlotGroupsPostSepAt_eq_of_not_trimmed vg st3 hpPos
+      (isTrimmedSingleMmapGroup_false_of_inv hinv3 hpPos hpmask_ne)]
     change sepList (groupSepAt vg) (st3.groups.set pPos pg_pop) = _
     rw [← sepList_set (groupSepAt vg) st3.groups pPos hpPos pg_pop]
     have hpIdx_pop : pIdx < pg_pop.slots.length := hpIdx_slots

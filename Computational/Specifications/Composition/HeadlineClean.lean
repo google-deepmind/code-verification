@@ -14,34 +14,12 @@ public import Computational.Specifications.Composition.AbstractInSec
 public import Computational.Specifications.Session.HeadlineClean
 
 /-!
-# Clean Modular Multi-Session Composition Security Statement (Lemma 3)
+# Multi-Session Composition Scenario, Budgets, and Security Predicate (Lemma 3)
 
-**Trusted: the statement.** Layer 2 & Layer 3 clean modular specification for Lemma 3 (`ModelSecure`),
-unfolded directly by `CryptoVerification.E2E.model_secure_abstract` in
-`Computational/Theorems/Lemmas.lean`. Its import closure contains only `Complexity/*`,
-`Assumptions/*`, `Pqxdh/*`, `Session/*`, `Composition/*`, `Game/*`, `MainSecurity/*`,
-`LibsignalBinary/Specifications/*`, and Mathlib/VCVio — nothing from `ReductionDsl/` or `Proofs/`.
-
-## Structure
-
-* **Multi-session query profile (`MultiSessionQueryProfile`):** bundles the handshake `QueryBudget`
-  `b`, promoted session count `qStart`, per-session SM query caps `qs`, and the 32-bit ratchet
-  counter headroom across all `k < qStart`, together with derived helpers `qDR`, `qTot`, `b_ki`.
-* **Cryptographic scenario (`CompositionScenario`):** replaces 19 positional binders with one
-  record carrying `FixedWidthPt Pt`, `SetupFits32 S`, handshake + session primitives
-  `(P, C, K, qep, decT, encT, Dh, encPt, δ_kem, δ_dh)`, and all four validity invariants
-  (`CryptoWellFormedPrimitivesδ`, `SpqrOutBounded`, `KemDeltaCorrect` (`DEV-PQ21`),
-  `SessionGroupAndKemOK`).
-* **Machine requirements & reduction overhead (`CompositionScenario.machineReq`,
-  `CompositionOverhead`):** isolates the `double` address-bank cap (`2 * 2 ^ (w - 4)`), wire floor
-  `modelWireMin = 2 ^ 16`, linked advice check `Fits w (ramLinkFactor * D_A + advice.comp)`,
-  all reduction budgets `(T_ki, T_prim, T_sess, D_B, D_prim, D_sessH, cAdvK, cSess)`, and the
-  derived Clause-1 / Clause-2 security terms.
-* **One-screen Layer 3 headline (`ModelSecureAt`, `ModelSecure`):** fits in `≤ 20` lines using
-  `TwoClauseSecurity`, factoring out `sessionBoundSum + 2 * kemFailProb` (`DEV-KFF1`) once across
-  standard-model Clause 1 and shared-lazy-RO Clause 2 (`DEV-CLI16`, `DEV-C5`).
-* **Kernel-checked zero-drift equivalences (`std3`-only):** `modelSecureAt_iff_abstract` and
-  `modelSecure_iff_abstract`.
+**Trusted: the statement.** Supporting multi-session query profile (`MultiSessionQueryProfile`),
+cryptographic scenario (`CompositionScenario`), Word-RAM machine requirements and reduction
+overhead, and two-clause security predicates (`ModelSecureAt`, `ModelSecure`) for Lemma 3, used by
+`Computational/Specifications/Composition/ReadableHeadline.lean`.
 -/
 
 @[expose] public section
@@ -129,6 +107,9 @@ structure CompositionScenario (Pt : Type) [DecidableEq Pt] [Zero Pt] [Sampleable
   δ_kem : ℝ≥0∞
   /-- Diffie-Hellman base-point collision bound `δ_dh`. -/
   δ_dh : ℝ≥0∞
+  /-- Average-case SPQR V1 ML-KEM decapsulation-failure bound `δ_spqr` (`DEV-SPQR6`, FIPS 203
+  ML-KEM-768 `δ_spqr = 2 ^ -164.8`). -/
+  δ_spqr : ℝ≥0∞
   /-- Algebraic and cryptographic well-formedness of `P`. -/
   hWF : CryptoWellFormedPrimitivesδ P
   /-- Unguarded SPQR output-length growth bound for `primSpec`. -/
@@ -137,33 +118,13 @@ structure CompositionScenario (Pt : Type) [DecidableEq Pt] [Zero Pt] [Sampleable
   hKem : KemDeltaCorrect P δ_kem
   /-- Algebraic, symmetric-roundtrip, plaintext-length (`ℓ < 10 ^ 6`), and KEM totality laws. -/
   hGroupKem : SessionGroupAndKemOK ℓ C K Dh encPt encT decT δ_dh
+  /-- Honest single-exchange SPQR V1 ML-KEM δ-correctness (`MlKem.CorrectWith K δ_spqr`,
+  `DEV-SPQR6`). -/
+  hSpqrKem : K.CorrectWith δ_spqr
 
-/-- Derived reduction budgets and Clause-1 / Clause-2 security terms for Lemma 3 (`ModelSecure`). -/
-structure CompositionOverhead where
-  /-- Intermediate `KeyInd` reduction step budget (`T_A + kindRed`). -/
-  T_ki : ℕ
-  /-- Clause-2 PQXDH primitive reduction step budget (`3 * pqxdhTimeH`). -/
-  T_prim : ℕ
-  /-- Session primitive reduction step budget (`T_A + prefixRed + Session hops`). -/
-  T_sess : ℕ
-  /-- Flat-linked Clause-1 composition advice budget (`ramLinkFactor * D_A + advice.comp`). -/
-  D_B : ℕ
-  /-- Flat-linked Clause-2 PQXDH primitive advice budget (`ramLinkFactor * D_A + advice.keyIndPrim`). -/
-  D_prim : ℕ
-  /-- Flat-linked Session reduction advice budget (`ramLinkFactor * D_A + advice.session`). -/
-  D_sessH : ℕ
-  /-- `MPrimGA` oracle call cap for `kindRed`. -/
-  cAdvK : ℕ
-  /-- `MPrimGA` oracle call cap for `prefixRed` + Session hops. -/
-  cSess : ℕ
-  /-- Sum of `sessionAbstractBound` across all `qStart` promoted sessions. -/
-  sessionBoundSum : ℝ≥0∞
-  /-- Clause-1 (standard model) protocol-level real-HKDF `KeyInd` insecurity over `MPrimGA`. -/
-  inSecKeyIndReal : ℝ≥0∞
-  /-- Clause-2 (shared lazy RO) 3-primitive PQXDH insecurity bound over `MPrimGA`. -/
-  pqxdhPrimBound : ℝ≥0∞
-  /-- Clause-2 shared-lazy-RO soundness predicate `KeyIndRoSoundMPrimAt` (`DEV-CLI16`). -/
-  sharedRoSound : ℝ≥0∞ → Prop
+/-- Derived reduction budgets and Clause-1 / Clause-2 security terms for Lemma 3 (`ModelSecure`),
+unified on `MultiSessionOverhead`. -/
+abbrev CompositionOverhead := MultiSessionOverhead
 
 namespace CompositionScenario
 
@@ -182,9 +143,7 @@ def gameAnsBound (sc : CompositionScenario Pt S ℓ) (n : ℕ) : ℕ :=
 def gameAnsBudget (sc : CompositionScenario Pt S ℓ) : (BhGA S ℓ).Domain → ℕ :=
   modelGameAnsBudget S ℓ sc.qep
 
-/-- Word-RAM machine requirements for Lemma 3: `double` address bank (`2 * 2 ^ (w - 4)`), wire
-floor `modelWireMin = 2 ^ 16`, boundary I/O `sessionIOBound ℓ qep n`, flat-linked advice fit
-`Fits w (ramLinkFactor * D_A + advice.comp)`, and addressability over `16 * modelAddrBudget`. -/
+/-- Word-RAM machine requirements for Lemma 3. -/
 def machineReq (sc : CompositionScenario Pt S ℓ) (advice : CompositionAdvice)
     (qp : MultiSessionQueryProfile) : MachineReq where
   minWire := modelWireMin
@@ -230,22 +189,21 @@ noncomputable def composedAdvantage (sc : CompositionScenario Pt S ℓ)
   ComposedAdvantage
     (modelIface (ℓ := ℓ) sc.P (pqxdhKeyIndImpl1KeyReal S sc.P) sc.C sc.K sc.qep sc.decT sc.encT) A
 
-/-- Multi-session send-coin-logged SPQR V1 ML-KEM decapsulation-failure probability (`DEV-KFF1`). -/
-noncomputable def kemFailProb (sc : CompositionScenario Pt S ℓ)
-    (A : OracleComp (composedSpec S ℓ (GhostState Bytes)) Bool) : ℝ≥0∞ :=
-  ModelKemFailProb S sc.P sc.C sc.K ℓ sc.qep sc.decT sc.encT A
+/-- Statistical multi-session SPQR V1 ML-KEM decapsulation-failure bound `2 * qDR * δ_spqr` under
+honest uniform send coins (`ModelHonestSendCoins`, linear in total DR queries with zero
+cross-session pooling, `DEV-SPQR6`). -/
+noncomputable def spqrKemFailTerm (sc : CompositionScenario Pt S ℓ)
+    (qp : MultiSessionQueryProfile) : ℝ≥0∞ :=
+  2 * (qp.qDR : ℝ≥0∞) * sc.δ_spqr
 
 end CompositionScenario
 
-/-! ## 2. Clean Layer 3 headline (`≤ 20` lines) -/
+/-! ## 2. Parameterized security predicate -/
 
-/-- **Lemma 3 (Clean Multi-Session Composed Model Security, parameterized by `advice`).**
-In the classical (`-D DH`) single-scalar regime (`DEV-C5`), every admissible Word-RAM multi-session
-model adversary `A` satisfies `TwoClauseSecurity`:
-1. **Clause 1 (standard model):** bounded via `ov.inSecKeyIndReal` plus `ov.sessionBoundSum` and
-   `2 * sc.kemFailProb A` (`DEV-KFF1`);
-2. **Clause 2 (shared lazy RO, `DEV-CLI16`, for `res.n ≤ ramWireMax`):** bounded via
-   `ov.pqxdhPrimBound + ε_ro` plus the same session and KEM-failure terms. -/
+/-- **Lemma 3 (multi-session composed model security, parameterized by `advice`).** In the
+classical DH regime (`DEV-C5`), every admissible Word-RAM adversary using honest uniform SPQR send
+coins satisfies both standard-model Clause 1 and shared-RO Clause 2 (`DEV-CLI16`) with per-session
+bounds and `2 * qDR * δ_spqr` (`DEV-SPQR6`). -/
 def ModelSecureAt {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     [BitCodec Pt] [Inhabited Pt] (advice : CompositionAdvice) (S : Setup) (ℓ : ℕ) : Prop :=
   ∀ (sc : CompositionScenario Pt S ℓ)
@@ -253,17 +211,18 @@ def ModelSecureAt {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (res : AdmissibleBudget (sc.machineReq advice qp))
     (A : OracleComp (composedSpec S ℓ (GhostState Bytes)) Bool),
     qp.BoundsModel A →
+    ModelHonestSendCoins A →
     res.RealizesBudget (BhGA S ℓ) sc.gameAnsBudget qp.qTot (modelAdvRun A) →
     let ov := sc.overhead advice qp res
     TwoClauseSecurity
       (adv            := sc.composedAdvantage A)
-      (commonTerms    := ov.sessionBoundSum + 2 * sc.kemFailProb A)
+      (commonTerms    := ov.sessionBoundSum + sc.spqrKemFailTerm qp)
       (realKeyIndTerm := ov.inSecKeyIndReal)
       (roPrimTerm     := ov.pqxdhPrimBound)
       (roSound        := ov.sharedRoSound)
       (wireBits       := res.n)
 
-/-- Clean Lemma 3 instantiated at `CompositionAdvice.default` (`2 ^ 28`, `2 ^ 31`, `2 ^ 33`). -/
+/-- Lemma 3 at `CompositionAdvice.default` (`2 ^ 28`, `2 ^ 31`, `2 ^ 33`). -/
 abbrev ModelSecure {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     [BitCodec Pt] [Inhabited Pt] (S : Setup) (ℓ : ℕ) : Prop :=
   ModelSecureAt (Pt := Pt) CompositionAdvice.default S ℓ

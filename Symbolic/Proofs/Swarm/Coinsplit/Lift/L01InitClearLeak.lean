@@ -61,8 +61,7 @@ private theorem coinSplit_eq_of_all_nonRng {ys τ : List MachineEvent}
     obtain ⟨τ', rfl, hcs'⟩ := (S1.coinSplit_cons_nonRng_iff hy).mp hcs
     rw [ih (fun e he => hno e (List.mem_cons_of_mem _ he)) hcs']
 
-private theorem coinSplit_append_of_all_nonRng {xs ys τ : List MachineEvent}
-    (hno : ∀ e ∈ ys, eventKind e ≠ .rng)
+private theorem coinSplit_append_of_all_nonRng {xs ys τ : List MachineEvent} (hno : ∀ e ∈ ys, eventKind e ≠ .rng)
     (hcs : CoinSplit (xs ++ ys) τ) :
     ∃ τ_pre, τ = τ_pre ++ ys ∧ CoinSplit xs τ_pre := by
   induction xs generalizing τ with
@@ -74,16 +73,13 @@ private theorem coinSplit_append_of_all_nonRng {xs ys τ : List MachineEvent}
       rename_i coins
       obtain ⟨pieces, τ₁, hne, hpref, rfl, hcs₁⟩ := S1.coinSplit_cons_rng_iff.mp hcs
       obtain ⟨τ_pre, rfl, hcs_pre⟩ := ih hcs₁
-      exact ⟨pieces.map MachineEvent.rng ++ τ_pre,
-        (List.append_assoc _ _ _).symm,
-        .split hne hpref hcs_pre⟩
+      exact ⟨pieces.map MachineEvent.rng ++ τ_pre, (List.append_assoc _ _ _).symm, .split hne hpref hcs_pre⟩
     · obtain ⟨τ₁, rfl, hcs₁⟩ := (S1.coinSplit_cons_nonRng_iff hx).mp hcs
       obtain ⟨τ_pre, rfl, hcs_pre⟩ := ih hcs₁
       exact ⟨x :: τ_pre, rfl, (S1.coinSplit_cons_nonRng_iff hx).mpr ⟨τ_pre, rfl, hcs_pre⟩⟩
 
 private theorem explainsCli_nil {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {who : List Participant} {ok : Nat → Bool} {g : Ghost}
-    (hc : Clean interp r S who ok g [] []) :
+    {who : List Participant} {ok : Nat → Bool} {g : Ghost} (hc : Clean interp r S who ok g [] []) :
     ExplainsCli interp r S who ok [] [] g [] := by
   have hofc : OutcomeFaithfulCli r ok [] := ⟨hc.1.2, fun _ _ hi => nomatch hi⟩
   unfold ExplainsCli
@@ -93,26 +89,21 @@ private theorem explainsCli_nil {interp : ExternInterpretation} {r : ProtocolSet
   | exact ⟨hofc, fun _ _ hi => nomatch hi⟩
 
 private theorem outcomeFaithfulCli_prefix {r : ProtocolSetup} {ok : Nat → Bool}
-    {ms_pre δ : List Move}
-    (hof_pre : OutcomeFaithful r ok ms_pre)
-    (hofc : OutcomeFaithfulCli r ok (ms_pre ++ δ)) :
+    {ms_pre δ : List Move} (hof_pre : OutcomeFaithful r ok ms_pre) (hofc : OutcomeFaithfulCli r ok (ms_pre ++ δ)) :
     OutcomeFaithfulCli r ok ms_pre := by
   refine ⟨hof_pre, fun i m hi => ?_⟩
   have hlt : i < ms_pre.length := (List.getElem?_eq_some_iff.mp hi).1
   have hget : (ms_pre ++ δ)[i]? = some m := by
     rw [List.getElem?_append_left hlt]; exact hi
-  have htake : (ms_pre ++ δ).take i = ms_pre.take i :=
-    List.take_append_of_le_length (Nat.le_of_lt hlt)
+  have htake : (ms_pre ++ δ).take i = ms_pre.take i := List.take_append_of_le_length (Nat.le_of_lt hlt)
   have h := hofc.2 i m hget
   dsimp only at h ⊢
   rwa [htake] at h
 
 private theorem explainsCli_prefix {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool}
-    {σ_acc leaks τ_pre : List MachineEvent} {g : Ghost} {ms_pre δ : List Move}
-    (hcs_pre : CoinSplit σ_acc τ_pre)
-    (hmp_pre : MatchedPrefix interp r S who g ms_pre τ_pre)
-    (hof_pre : OutcomeFaithful r ok ms_pre)
+    {σ_acc leaks τ_pre : List MachineEvent} {g : Ghost} {ms_pre δ : List Move} (hcs_pre : CoinSplit σ_acc τ_pre)
+    (hmp_pre : MatchedPrefix interp r S who g ms_pre τ_pre) (hof_pre : OutcomeFaithful r ok ms_pre)
     (hex : ExplainsCli interp r S who ok (σ_acc ++ leaks) (τ_pre ++ leaks) g (ms_pre ++ δ)) :
     ExplainsCli interp r S who ok σ_acc τ_pre g ms_pre := by
   unfold ExplainsCli at hex ⊢
@@ -125,8 +116,7 @@ private theorem explainsCli_prefix {interp : ExternInterpretation} {r : Protocol
     have hlt : i < ms_pre.length := (List.getElem?_eq_some_iff.mp hi).1
     have hget : (ms_pre ++ δ)[i]? = some m := by
       rw [List.getElem?_append_left hlt]; exact hi
-    have htake : (ms_pre ++ δ).take i = ms_pre.take i :=
-      List.take_append_of_le_length (Nat.le_of_lt hlt)
+    have htake : (ms_pre ++ δ).take i = ms_pre.take i := List.take_append_of_le_length (Nat.le_of_lt hlt)
     have h := hrng i m hget
     dsimp only at h ⊢
     rwa [htake] at h
@@ -146,16 +136,13 @@ private theorem single_leak_clean_snoc {interp : ExternInterpretation} {r : Prot
     {g₀ : Ghost} {ms₀ : List Move} {τ_acc : List MachineEvent} {k : HwBytes}
     (hc₀ : Clean interp r S who ok g₀ ms₀ τ_acc)
     (hrel₀ : PureCRel interp r S who ok (t_clean.leakRecords r) t_clean.sent accepted τ_acc)
-    (hopk₀ : COpkRelC interp r S who ok (t_clean.opkUsed r) τ_acc)
-    (hk : KeyInDirsV1 r t_clean k) :
+    (hopk₀ : COpkRelC interp r S who ok (t_clean.opkUsed r) τ_acc) (hk : KeyInDirsV1 r t_clean k) :
     ∃ m, Clean interp r S who ok g₀ (ms₀ ++ [m]) (τ_acc ++ [.leak k]) := by
   have hk' : LeakableSecret r (pureStripPrev (t_clean.leakRecords r)) (t_clean.opkUsed r) k :=
     (leakableSecret_pureStripPrev_iff r (t_clean.leakRecords r) (t_clean.opkUsed r) k).mp hk
-  have hrecInv : TR.PureTRRecordStateInv interp r S zAnyPure g₀ ms₀
-      (pureStripPrev (t_clean.leakRecords r)) :=
+  have hrecInv : TR.PureTRRecordStateInv interp r S zAnyPure g₀ ms₀ (pureStripPrev (t_clean.leakRecords r)) :=
     trRecordStateInv_pureStripPrev (Z := zAnyPure) (fun _ _ => trivial) (hrel₀.recs hc₀)
-  have hstep : ∃ m, LeakKind m ∧
-      MatchedPrefix interp r S who g₀ (ms₀ ++ [m]) (τ_acc ++ [.leak k]) := by
+  have hstep : ∃ m, LeakKind m ∧ MatchedPrefix interp r S who g₀ (ms₀ ++ [m]) (τ_acc ++ [.leak k]) := by
     rcases TR.leakableSecret_cases hk' with hs | ⟨p, rec_env, hpb, hkey_env⟩
     · obtain ⟨m, hm, hmp', _⟩ := TR.setupLeak_step hwf.1 hc₀.1.1 hs (fun hw hu => hopk₀.apply hw hu hc₀)
       have hlk : LeakKind m := by cases m <;> cases hm <;> trivial
@@ -165,8 +152,7 @@ private theorem single_leak_clean_snoc {interp : ExternInterpretation} {r : Prot
       have hkey : KeyInRecord rec k := TR.keyInRecord_of_recordBytes_eq heq_bytes hkey_env
       have hrk_eq : rec.current.rootKey = gamma interp S g₀ st.rk := by
         simpa [TR.eraseSkipped, TR.eraseUnmodelled, TR.sessionOf] using congrArg SessionRec.rootKey hsr.2
-      have hsc_eq : rec.current.senderChain =
-          (TR.sessionOf interp (gamma interp S g₀) st).senderChain := by
+      have hsc_eq : rec.current.senderChain = (TR.sessionOf interp (gamma interp S g₀) st).senderChain := by
         simpa [TR.eraseSkipped, TR.eraseUnmodelled] using congrArg SessionRec.senderChain hsr.2
       have hrc_eq : rec.current.receiverChains.map (fun c => { c with messageKeys := [] }) =
           (TR.sessionOf interp (gamma interp S g₀) st).receiverChains := by
@@ -174,28 +160,24 @@ private theorem single_leak_clean_snoc {interp : ExternInterpretation} {r : Prot
       have hpq_eq : rec.current.pqRatchetState = gamma interp S g₀ st.spqr := by
         simpa [TR.eraseSkipped, TR.eraseUnmodelled, TR.sessionOf] using
           congrArg SessionRec.pqRatchetState hsr.2
-      have hnocs : ∀ ev ∈ ([MachineEvent.leak k] : List MachineEvent),
-          eventKind ev ≠ .recv ∧ eventKind ev ≠ .pt := by
+      have hnocs : ∀ ev ∈ ([MachineEvent.leak k] : List MachineEvent), eventKind ev ≠ .recv ∧ eventKind ev ≠ .pt := by
         intro ev hev; rw [List.mem_singleton.mp hev]; simp [eventKind]
       rcases hkey with rfl | ⟨sc, hsc, rfl | ⟨ck, hck, rfl⟩⟩ |
           ⟨rc, hrc, ⟨hne, _⟩ | ⟨ck, hck, rfl⟩ | ⟨mk, hmk, rfl⟩⟩ | rfl
-      · exact ⟨.exposeKey p stateIdx .rk, trivial,
-          TR.matchedPrefix_snoc_env hc₀.1.1
+      · exact ⟨.exposeKey p stateIdx .rk, trivial, TR.matchedPrefix_snoc_env hc₀.1.1
             (TR.modelRun_snoc_exposeKey r ms₀ p stateIdx .rk hc₀.1.1.2.1 hcurr)
             rfl rfl hnocs
             (by rw [TR.visOf_exposeKey_rk hget]; intro _ hv; rw [List.mem_singleton.mp hv]; rintro ⟨⟩)
             (by rw [TR.visOf_exposeKey_rk hget]; exact .cons ⟨rfl, _, rfl, .inl hrk_eq⟩ .nil)⟩
       · rw [hsc_eq] at hsc; dsimp only [TR.sessionOf] at hsc; injection hsc with hsc'; subst hsc'
-        exact ⟨.exposeKey p stateIdx .dhs, trivial,
-          TR.matchedPrefix_snoc_env hc₀.1.1
+        exact ⟨.exposeKey p stateIdx .dhs, trivial, TR.matchedPrefix_snoc_env hc₀.1.1
             (TR.modelRun_snoc_exposeKey r ms₀ p stateIdx .dhs hc₀.1.1.2.1 hcurr)
             rfl rfl hnocs
             (by rw [TR.visOf_exposeKey_dhs hget]; intro _ hv; rw [List.mem_singleton.mp hv]; rintro ⟨⟩)
             (by rw [TR.visOf_exposeKey_dhs hget]; exact .cons ⟨rfl, _, rfl, .inr rfl⟩ .nil)⟩
       · rw [hsc_eq] at hsc; dsimp only [TR.sessionOf] at hsc; injection hsc with hsc'; subst hsc'
         dsimp only at hck; injection hck with hck'; subst hck'
-        exact ⟨.exposeKey p stateIdx .cks, trivial,
-          TR.matchedPrefix_snoc_env hc₀.1.1
+        exact ⟨.exposeKey p stateIdx .cks, trivial, TR.matchedPrefix_snoc_env hc₀.1.1
             (TR.modelRun_snoc_exposeKey r ms₀ p stateIdx .cks hc₀.1.1.2.1 hcurr)
             rfl rfl hnocs
             (by rw [TR.visOf_exposeKey_cks hget]; intro _ hv; rw [List.mem_singleton.mp hv]; rintro ⟨⟩)
@@ -211,8 +193,7 @@ private theorem single_leak_clean_snoc {interp : ExternInterpretation} {r : Prot
           List.mem_map.mpr ⟨rc, hrc, rfl⟩
         rw [hrc_eq] at hmem_map; dsimp only [TR.sessionOf] at hmem_map
         obtain ⟨c₀, hc₀_mem, hc₀_eq⟩ := List.mem_map.mp hmem_map
-        have hck_eq : rc.chainKey =
-            some (c₀.index.toBitVec, gamma interp S g₀ c₀.chainKey) :=
+        have hck_eq : rc.chainKey = some (c₀.index.toBitVec, gamma interp S g₀ c₀.chainKey) :=
           (congrArg ChainRec.chainKey hc₀_eq).symm
         rw [hck_eq] at hck; injection hck with hck'; subst hck'
         have hmap_srk : st.recv.map (fun c => TR.serializedKey (gamma interp S g₀ c.ratchetKey)) =
@@ -220,30 +201,25 @@ private theorem single_leak_clean_snoc {interp : ExternInterpretation} {r : Prot
           have h1 := congrArg (List.map ChainRec.senderRatchetKey) hrc_eq.symm
           rw [List.map_map] at h1; dsimp only [TR.sessionOf] at h1; rw [List.map_map] at h1
           exact h1
-        have hnd_recv :
-            (st.recv.map (fun c => TR.serializedKey (gamma interp S g₀ c.ratchetKey))).Nodup := by
+        have hnd_recv : (st.recv.map (fun c => TR.serializedKey (gamma interp S g₀ c.ratchetKey))).Nodup := by
           rw [hmap_srk]; exact hnd.1
         have hfind : _root_.DY.Libsignal.TripleRatchet.findRecvChain st.recv c₀.ratchetKey = some c₀ :=
-          find?_eq_some_of_mem_nodup
-            (fun c => TR.serializedKey (gamma interp S g₀ c.ratchetKey))
+          find?_eq_some_of_mem_nodup (fun c => TR.serializedKey (gamma interp S g₀ c.ratchetKey))
             hnd_recv hc₀_mem (·.ratchetKey == c₀.ratchetKey) (beq_self_eq_true _)
             (fun _ hy => by rw [beq_iff_eq.mp hy])
-        exact ⟨.exposeKey p stateIdx (.ckr c₀.ratchetKey), trivial,
-          TR.matchedPrefix_snoc_env hc₀.1.1
+        exact ⟨.exposeKey p stateIdx (.ckr c₀.ratchetKey), trivial, TR.matchedPrefix_snoc_env hc₀.1.1
             (TR.modelRun_snoc_exposeKey r ms₀ p stateIdx (.ckr c₀.ratchetKey) hc₀.1.1.2.1 hcurr)
             rfl rfl hnocs
             (by rw [TR.visOf_exposeKey_ckr hget hfind]; intro _ hv; rw [List.mem_singleton.mp hv]; rintro ⟨⟩)
             (by rw [TR.visOf_exposeKey_ckr hget hfind]; exact .cons ⟨rfl, _, rfl, .inl rfl⟩ .nil)⟩
       · obtain ⟨pk, rIdx, srcIdx, skIdx, seed, hlog, _, hru, hgam, _⟩ := hkeys rc hrc mk hmk
         rw [DY.Trace.EventLoggedAt_eq_1] at hlog
-        exact ⟨.exposeSkipped skIdx, trivial,
-          TR.matchedPrefix_snoc_env hc₀.1.1
+        exact ⟨.exposeSkipped skIdx, trivial, TR.matchedPrefix_snoc_env hc₀.1.1
             (TR.modelRun_snoc_exposeSkipped r ms₀ skIdx hc₀.1.1.2.1)
             rfl rfl hnocs
             (by rw [TR.visOf_exposeSkipped hlog hru]; intro _ hv; rw [List.mem_singleton.mp hv]; rintro ⟨⟩)
             (by rw [TR.visOf_exposeSkipped hlog hru]; exact .cons ⟨rfl, _, rfl, .inl hgam.symm⟩ .nil)⟩
-      · exact ⟨.exposeSpqr p stateIdx, trivial,
-          TR.matchedPrefix_snoc_env hc₀.1.1
+      · exact ⟨.exposeSpqr p stateIdx, trivial, TR.matchedPrefix_snoc_env hc₀.1.1
             (TR.modelRun_snoc_exposeSpqr r ms₀ p stateIdx hc₀.1.1.2.1 hcurr)
             rfl rfl hnocs
             (by rw [TR.visOf_exposeSpqr hget]; intro _ hv; rw [List.mem_singleton.mp hv]; rintro ⟨⟩)
@@ -255,19 +231,16 @@ private theorem cliLiveAtCli_leak_single (hGood : GoodExit0CutSpec)
     {interp' : ExternInterpretation} {r : ProtocolSetup} (hwf : ProtocolSetupWF r) {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool}
     {t_clean : CliTurn} {accepted : List HwBytes} {σ_acc : List MachineEvent} {k : HwBytes}
-    (hk : KeyInDirsV1 r t_clean k)
-    (hlive : CliLiveAtCli interp' r S who ok t_clean accepted σ_acc) :
+    (hk : KeyInDirsV1 r t_clean k) (hlive : CliLiveAtCli interp' r S who ok t_clean accepted σ_acc) :
     CliLiveAtCli interp' r S who ok t_clean accepted (σ_acc ++ [.leak k]) := by
   have hleaks1 : ∀ e ∈ ([MachineEvent.leak k] : List MachineEvent),
       ∃ k', KeyInDirsV1 r t_clean k' ∧ e = .leak k' := by
     intro e he; rw [List.mem_singleton.mp he]; exact ⟨k, hk, rfl⟩
   have hnonRng1 : ∀ e ∈ ([MachineEvent.leak k] : List MachineEvent), eventKind e ≠ .rng := by
     intro e he; rw [List.mem_singleton.mp he]; simp [eventKind]
-  have hhead_nonRng1 : ∀ y, ([MachineEvent.leak k] : List MachineEvent).head? = some y →
-      eventKind y ≠ .rng := by
+  have hhead_nonRng1 : ∀ y, ([MachineEvent.leak k] : List MachineEvent).head? = some y → eventKind y ≠ .rng := by
     intro y hy; simp only [List.head?_cons, Option.some.injEq] at hy; subst hy; simp [eventKind]
-  have hhead_leak1 : ∀ e ∈ ([MachineEvent.leak k] : List MachineEvent).head?,
-      eventKind e = .leak := by
+  have hhead_leak1 : ∀ e ∈ ([MachineEvent.leak k] : List MachineEvent).head?, eventKind e = .leak := by
     intro e he
     simp only [List.head?_cons, Option.mem_def, Option.some.injEq] at he
     subst he; rfl
@@ -279,25 +252,20 @@ private theorem cliLiveAtCli_leak_single (hGood : GoodExit0CutSpec)
     obtain ⟨_, hrel₀, hopk₀⟩ := hlive.cliLiveAt_of_cut ⟨g₀, ms₀, hex₀, hnrc₀⟩
     have hc₀ : Clean interp' r S who ok g₀ ms₀ τ_acc := explainsCli_toClean hex₀ hnrc₀
     obtain ⟨m, hc₁⟩ := single_leak_clean_snoc hwf hc₀ hrel₀ hopk₀ hk
-    have hcs_blk : CoinSplit [.leak k] [.leak k] :=
-      coinSplit_leaks (fun e he => ⟨k, List.mem_singleton.mp he⟩)
+    have hcs_blk : CoinSplit [.leak k] [.leak k] := coinSplit_leaks (fun e he => ⟨k, List.mem_singleton.mp he⟩)
     have hgood_blk : GoodStepCut ok (callStarts τ_acc).length [.leak k] :=
       GoodStepCut.leaks (fun e he => ⟨k, List.mem_singleton.mp he⟩)
-    obtain ⟨hex₁, hnrc₁⟩ :=
-      hGood hex₀ hcs_blk hgood_blk (Or.inl rfl) (fun _ _ _ => rfl) hc₁
+    obtain ⟨hex₁, hnrc₁⟩ := hGood hex₀ hcs_blk hgood_blk (Or.inl rfl) (fun _ _ _ => rfl) hc₁
     exact ⟨τ_acc ++ [.leak k], g₀, ms₀ ++ [m], hex₁, hnrc₁⟩
   · obtain ⟨g', ms', hex', hnrc'⟩ := hinh'
     obtain ⟨τ'_pre, rfl, hcs_pre⟩ := coinSplit_append_of_all_nonRng hnonRng1 hex'.1
-    have hclean' : Clean interp' r S who ok g' ms' (τ'_pre ++ [.leak k]) :=
-      explainsCli_toClean hex' hnrc'
-    obtain ⟨ms_pre, δ, rfl, hmp_pre, _⟩ :=
-      matchedPrefix_split_all_leak hwf.1 hclean'.matched hhead_leak1
+    have hclean' : Clean interp' r S who ok g' ms' (τ'_pre ++ [.leak k]) := explainsCli_toClean hex' hnrc'
+    obtain ⟨ms_pre, δ, rfl, hmp_pre, _⟩ := matchedPrefix_split_all_leak hwf.1 hclean'.matched hhead_leak1
     have hclean_pre : Clean interp' r S who ok g' ms_pre τ'_pre :=
       clean_prefix (matchedPrefix_length_eq hmp_pre) hclean'
     have hex_pre : ExplainsCli interp' r S who ok σ_acc τ'_pre g' ms_pre :=
       explainsCli_prefix hcs_pre hmp_pre hclean_pre.1.2 hex'
-    obtain ⟨hclean_inh_pre, hrel_pre, hopk_pre⟩ :=
-      hlive.cliLiveAt_of_cut ⟨g', ms_pre, hex_pre, hclean_pre.2⟩
+    obtain ⟨hclean_inh_pre, hrel_pre, hopk_pre⟩ := hlive.cliLiveAt_of_cut ⟨g', ms_pre, hex_pre, hclean_pre.2⟩
     exact (cliLeak_step hwf hleaks1 hclean_inh_pre hrel_pre hopk_pre).2
 
 /-- Base initialization, `clearSession`, and `.leak` stepping for `CliLiveAtCli`. -/

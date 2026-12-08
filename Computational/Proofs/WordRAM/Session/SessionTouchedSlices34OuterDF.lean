@@ -1101,180 +1101,113 @@ theorem smRT_serNatOKPT_gen {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
         by simpa [goto_data] using h6, fun a ha => by simpa [goto_data] using h7 a ha⟩,
         by simpa [goto_data] using hOut⟩
     have htS128 : 128 ≤ tS := by unfold smRTFitsTS at hvT; omega
+    have hArm0_go (hidx : (smQTagLay ℓ Pt).idx (smQenc (ℓ := ℓ) (Pt := Pt) q) < 2)
+        (hLen : 2 * (64 + 48 * (BitCodec.encode v.1).length + smRTFlatConst ℓ Pt) ≤ tS)
+        (hOutEq : (OracleRangeCodec.codec (G := SessG ℓ) q).encode
+          ((e2eSessionCodec ℓ Pt).rdec q v) = BitCodec.encode v.1) :
+        ∃ g, DetBT (spec := spec) w M p o (smRTSerLen ℓ Pt w) PreQ g
+          (fun c c' => SerNatPost w (tS / 2)
+            (fun bs v' => bs = (OracleRangeCodec.codec (G := SessG ℓ) q).encode
+              ((e2eSessionCodec ℓ Pt).rdec q v')) v c c' ∧
+            c'.data.regs regOut = c.data.regs regOut)
+          (tS / 2) (fun c => c.data.regs regHp + tS) := by
+      have hFc : flatTimeConst (S := atomicSig ℓ Pt) (.opt (B 32)) [] ≤
+          smRTFlatConst ℓ Pt := le_max_left _ _
+      have htArm : 2 * (5 + (48 * (((Ty.opt (B 32 : Ty (atomicSig ℓ Pt))).bitCodec
+          (tyFlat_noTbl _ rfl)).encode v.1).length +
+          flatTimeConst (S := atomicSig ℓ Pt) (.opt (B 32)) []) + 5) ≤ tS - 80 := by
+        rw [smRT_arm0_encode]; omega
+      obtain ⟨gA, hA⟩ := arm_proj_serNat_BT (spec := spec) hw0 [.load regX regX] rfl
+        (.opt (B 32)) rfl v v.1 _ HB_ser Hmax tS (tS - 80) htArm (by simp; omega)
+        (fun c hc' => by
+          obtain ⟨⟨_, _, hxLe, hR1, _⟩, _⟩ := hc'
+          have hlt : c.data.regs regX < c.data.regs regHp := by omega
+          exact ⟨by simp [SafeAll, Safe],
+            by simpa [InstrsTouchedBelow, InstrTouchedBelow] using hlt,
+            by simpa [execs, exec, set_regs] using hR1, rfl,
+            fun i hi => by simp [execs, exec, set_regs, hi]⟩) hArm0
+      have hBr := detBT_ite_true (.lt rD rI) (le := l2 + 2 + l1)
+        (Pre := fun c1 => c1.data.regs rD < 2 ∧ c1.data.regs rI = 2 ∧
+          SerNatPre w (aEnc ℓ Pt) HB_ser Hmax tS (smRT GhostStT) v
+            (fun d => d.data.regs rONE = 1) c1)
+        (B := fun c1 => c1.data.regs regHp + tS)
+        hbr1 hj1 hA
+        (fun c1 _ ⟨hD, hI, _⟩ => by simp [condHolds, hD, hI])
+        (fun _ _ ⟨_, _, hP⟩ => hP) (fun _ _ _ => le_rfl)
+      have hAll := detBT_seq hPre hBr
+        (fun c _ _ hq => ⟨hq.2.1 ▸ hidx, hq.2.2.1, hMidPre c hq.1 hq⟩)
+        (fun _ _ _ => le_rfl)
+        (fun _ _ _ hq => by
+          rw [hq.2.2.2.2.2.2 regHp (by decide) (by decide) (by decide) (by decide) (by decide)])
+      refine ⟨_, (DetBT.len_eq hAll (by simp [smRTSerLen, l0, l1, l2, S0, S1, S2])).mono
+        (fun _ h => h) ?_ (fun _ _ _ => le_rfl) (by simp; omega)⟩
+      rintro c _ _ ⟨⟨_, _, _, _, _, hm, hr⟩, hPost⟩
+      rw [smRT_arm0_encode, ← hOutEq] at hPost
+      exact hPostTransfer c _ hm hr hPost
+    have hArm1_go (hidx : 2 ≤ (smQTagLay ℓ Pt).idx (smQenc (ℓ := ℓ) (Pt := Pt) q) ∧
+          (smQTagLay ℓ Pt).idx (smQenc (ℓ := ℓ) (Pt := Pt) q) < 4)
+        (hLen : 2 * (64 + 48 * (BitCodec.encode (v.2.1.map recvResultDec)).length +
+          smRTFlatConst ℓ Pt) ≤ tS)
+        (hOutEq : (OracleRangeCodec.codec (G := SessG ℓ) q).encode
+          ((e2eSessionCodec ℓ Pt).rdec q v) = BitCodec.encode (v.2.1.map recvResultDec)) :
+        ∃ g, DetBT (spec := spec) w M p o (smRTSerLen ℓ Pt w) PreQ g
+          (fun c c' => SerNatPost w (tS / 2)
+            (fun bs v' => bs = (OracleRangeCodec.codec (G := SessG ℓ) q).encode
+              ((e2eSessionCodec ℓ Pt).rdec q v')) v c c' ∧
+            c'.data.regs regOut = c.data.regs regOut)
+          (tS / 2) (fun c => c.data.regs regHp + tS) := by
+      have hFc : flatTimeConst (S := atomicSig ℓ Pt) (.opt (recvResultT (ℓ := ℓ) (Pt := Pt))) [] ≤
+          smRTFlatConst ℓ Pt := (le_max_left _ _).trans (le_max_right _ _)
+      have htArm : 2 * (5 + (48 * (((Ty.opt (recvResultT (ℓ := ℓ) (Pt := Pt))).bitCodec
+          (tyFlat_noTbl _ rfl)).encode v.2.1).length +
+          flatTimeConst (.opt (recvResultT (ℓ := ℓ) (Pt := Pt))) []) + 5) ≤ tS - 80 := by
+        rw [smRT_arm1_encode]; omega
+      obtain ⟨gA, hA⟩ := arm_proj_serNat_BT (spec := spec) hw0
+        [.bin .add regX regX rONE, .load regX regX, .load regX regX] rfl (.opt recvResultT) rfl
+        v v.2.1 _ HB_ser Hmax tS (tS - 80) htArm (by simp; omega)
+        (fun c hc' => by
+          obtain ⟨⟨_, _, hxLe, _, _, _, hp2Le, hR21, _⟩, _, _, _, hHm, hFit, h1⟩ := hc'
+          have hfX1 : Fits w (c.data.regs regX + 1) := fits_mono hFit (by omega)
+          have hlt1 : c.data.regs regX + 1 < c.data.regs regHp := by omega
+          have hlt2 : c.data.mem (c.data.regs regX + 1) < c.data.regs regHp := by omega
+          have hne1 : rONE ≠ regX := by decide
+          exact ⟨by simp [SafeAll, Safe, RAMBinOp.eval, h1, hfX1],
+            by simp [InstrsTouchedBelow, InstrTouchedBelow, exec, set_regs, RAMBinOp.eval,
+                h1, hlt1, hlt2],
+            by simpa [execs, exec, set_regs, RAMBinOp.eval, h1] using hR21, rfl,
+            fun i hi => by simp [execs, exec, set_regs, hi]⟩) hArm1
+      have hBr2 := detBT_ite_true (.lt rD rT) (le := l2)
+        (Pre := fun c2 => c2.data.regs rD < 4 ∧ c2.data.regs rT = 4 ∧
+          SerNatPre w (aEnc ℓ Pt) HB_ser Hmax tS (smRT GhostStT) v
+            (fun d => d.data.regs rONE = 1) c2)
+        (B := fun c2 => c2.data.regs regHp + tS)
+        hbr2 hj2 hA
+        (fun c2 _ ⟨hD, hT4, _⟩ => by simp [condHolds, hD, hT4])
+        (fun _ _ ⟨_, _, hP⟩ => hP) (fun _ _ _ => le_rfl)
+      have hBr1 := detBT_ite_false (.lt rD rI) (lt := l0)
+        (Pre := fun c1 => 2 ≤ c1.data.regs rD ∧ c1.data.regs rD < 4 ∧ c1.data.regs rI = 2 ∧
+          c1.data.regs rT = 4 ∧ SerNatPre w (aEnc ℓ Pt) HB_ser Hmax tS (smRT GhostStT) v
+            (fun d => d.data.regs rONE = 1) c1)
+        (B := fun c1 => c1.data.regs regHp + tS)
+        hbr1 hj1 hBr2
+        (fun c1 _ ⟨hD2, _, hI, _, _⟩ => by simp [condHolds, hI]; omega)
+        (fun _ _ ⟨_, hD4, _, hT4, hP⟩ => ⟨hD4, hT4, hP⟩) (fun _ _ _ => le_rfl)
+      have hAll := detBT_seq hPre hBr1
+        (fun c _ _ hq => ⟨hq.2.1 ▸ hidx.1, hq.2.1 ▸ hidx.2, hq.2.2.1, hq.2.2.2.1, hMidPre c hq.1 hq⟩)
+        (fun _ _ _ => le_rfl)
+        (fun _ _ _ hq => by
+          rw [hq.2.2.2.2.2.2 regHp (by decide) (by decide) (by decide) (by decide) (by decide)])
+      refine ⟨_, (DetBT.len_eq hAll (by simp [smRTSerLen, l0, l1, l2, S0, S1, S2])).mono
+        (fun _ h => h) ?_ (fun _ _ _ => le_rfl) (by simp; omega)⟩
+      rintro c _ _ ⟨⟨_, _, _, _, _, hm, hr⟩, hPost⟩
+      rw [smRT_arm1_encode, ← hOutEq] at hPost
+      exact hPostTransfer c _ hm hr (hGotoPost _ hPost)
     rcases q with ((((⟨p_tr, m_tr, r_tr⟩ | ⟨p_ch, m0_ch, m1_ch, r_ch⟩) | ⟨p_dl, c_dl⟩) |
         ⟨p_ij, c_ij⟩) | p_cr)
-    · have hFc : flatTimeConst (S := atomicSig ℓ Pt) (.opt (B 32)) [] ≤
-          smRTFlatConst ℓ Pt := le_max_left _ _
-      have htArm : 2 * (5 + (48 * (((Ty.opt (B 32 : Ty (atomicSig ℓ Pt))).bitCodec
-          (tyFlat_noTbl _ rfl)).encode v.1).length +
-          flatTimeConst (S := atomicSig ℓ Pt) (.opt (B 32)) []) + 5) ≤ tS - 80 := by
-        rw [smRT_arm0_encode]
-        unfold smRTFitsTS at hvT
-        change 2 * (64 + 48 * (BitCodec.encode v.1).length + smRTFlatConst ℓ Pt) ≤ tS at hvT
-        omega
-      obtain ⟨gA, hA⟩ := arm_proj_serNat_BT (spec := spec) hw0 [.load regX regX] rfl
-        (.opt (B 32)) rfl v v.1 _ HB_ser Hmax tS (tS - 80) htArm (by simp; omega)
-        (fun c hc' => by
-          obtain ⟨⟨_, _, hxLe, hR1, _⟩, _⟩ := hc'
-          have hlt : c.data.regs regX < c.data.regs regHp := by omega
-          exact ⟨by simp [SafeAll, Safe],
-            by simpa [InstrsTouchedBelow, InstrTouchedBelow] using hlt,
-            by simpa [execs, exec, set_regs] using hR1, rfl,
-            fun i hi => by simp [execs, exec, set_regs, hi]⟩) hArm0
-      have hBr := detBT_ite_true (.lt rD rI) (le := l2 + 2 + l1)
-        (Pre := fun c1 => c1.data.regs rD = 0 ∧ c1.data.regs rI = 2 ∧
-          SerNatPre w (aEnc ℓ Pt) HB_ser Hmax tS (smRT GhostStT) v
-            (fun d => d.data.regs rONE = 1) c1)
-        (B := fun c1 => c1.data.regs regHp + tS)
-        hbr1 hj1 hA
-        (fun c1 _ ⟨hD, hI, _⟩ => by simp [condHolds, hD, hI])
-        (fun _ _ ⟨_, _, hP⟩ => hP) (fun _ _ _ => le_rfl)
-      have hAll := detBT_seq hPre hBr
-        (fun c _ _ hq => ⟨hq.2.1, hq.2.2.1, hMidPre c hq.1 hq⟩)
-        (fun _ _ _ => le_rfl)
-        (fun _ _ _ hq => by
-          rw [hq.2.2.2.2.2.2 regHp (by decide) (by decide) (by decide) (by decide) (by decide)])
-      refine ⟨_, (DetBT.len_eq hAll (by simp [smRTSerLen, l0, l1, l2, S0, S1, S2])).mono
-        (fun _ h => h) ?_ (fun _ _ _ => le_rfl) (by simp; omega)⟩
-      rintro c _ _ ⟨⟨_, _, _, _, _, hm, hr⟩, hPost⟩
-      rw [smRT_arm0_encode] at hPost
-      exact hPostTransfer c _ hm hr hPost
-    · have hFc : flatTimeConst (S := atomicSig ℓ Pt) (.opt (B 32)) [] ≤
-          smRTFlatConst ℓ Pt := le_max_left _ _
-      have htArm : 2 * (5 + (48 * (((Ty.opt (B 32 : Ty (atomicSig ℓ Pt))).bitCodec
-          (tyFlat_noTbl _ rfl)).encode v.1).length +
-          flatTimeConst (S := atomicSig ℓ Pt) (.opt (B 32)) []) + 5) ≤ tS - 80 := by
-        rw [smRT_arm0_encode]
-        unfold smRTFitsTS at hvT
-        change 2 * (64 + 48 * (BitCodec.encode v.1).length + smRTFlatConst ℓ Pt) ≤ tS at hvT
-        omega
-      obtain ⟨gA, hA⟩ := arm_proj_serNat_BT (spec := spec) hw0 [.load regX regX] rfl
-        (.opt (B 32)) rfl v v.1 _ HB_ser Hmax tS (tS - 80) htArm (by simp; omega)
-        (fun c hc' => by
-          obtain ⟨⟨_, _, hxLe, hR1, _⟩, _⟩ := hc'
-          have hlt : c.data.regs regX < c.data.regs regHp := by omega
-          exact ⟨by simp [SafeAll, Safe],
-            by simpa [InstrsTouchedBelow, InstrTouchedBelow] using hlt,
-            by simpa [execs, exec, set_regs] using hR1, rfl,
-            fun i hi => by simp [execs, exec, set_regs, hi]⟩) hArm0
-      have hBr := detBT_ite_true (.lt rD rI) (le := l2 + 2 + l1)
-        (Pre := fun c1 => c1.data.regs rD = 1 ∧ c1.data.regs rI = 2 ∧
-          SerNatPre w (aEnc ℓ Pt) HB_ser Hmax tS (smRT GhostStT) v
-            (fun d => d.data.regs rONE = 1) c1)
-        (B := fun c1 => c1.data.regs regHp + tS)
-        hbr1 hj1 hA
-        (fun c1 _ ⟨hD, hI, _⟩ => by simp [condHolds, hD, hI])
-        (fun _ _ ⟨_, _, hP⟩ => hP) (fun _ _ _ => le_rfl)
-      have hAll := detBT_seq hPre hBr
-        (fun c _ _ hq => ⟨hq.2.1, hq.2.2.1, hMidPre c hq.1 hq⟩)
-        (fun _ _ _ => le_rfl)
-        (fun _ _ _ hq => by
-          rw [hq.2.2.2.2.2.2 regHp (by decide) (by decide) (by decide) (by decide) (by decide)])
-      refine ⟨_, (DetBT.len_eq hAll (by simp [smRTSerLen, l0, l1, l2, S0, S1, S2])).mono
-        (fun _ h => h) ?_ (fun _ _ _ => le_rfl) (by simp; omega)⟩
-      rintro c _ _ ⟨⟨_, _, _, _, _, hm, hr⟩, hPost⟩
-      rw [smRT_arm0_encode] at hPost
-      exact hPostTransfer c _ hm hr hPost
-    · have hFc : flatTimeConst (S := atomicSig ℓ Pt) (.opt (recvResultT (ℓ := ℓ) (Pt := Pt))) [] ≤
-          smRTFlatConst ℓ Pt := (le_max_left _ _).trans (le_max_right _ _)
-      have htArm : 2 * (5 + (48 * (((Ty.opt (recvResultT (ℓ := ℓ) (Pt := Pt))).bitCodec
-          (tyFlat_noTbl _ rfl)).encode v.2.1).length +
-          flatTimeConst (.opt (recvResultT (ℓ := ℓ) (Pt := Pt))) []) + 5) ≤ tS - 80 := by
-        rw [smRT_arm1_encode]
-        unfold smRTFitsTS at hvT
-        change 2 * (64 + 48 * (BitCodec.encode (v.2.1.map recvResultDec)).length +
-          smRTFlatConst ℓ Pt) ≤ tS at hvT
-        omega
-      obtain ⟨gA, hA⟩ := arm_proj_serNat_BT (spec := spec) hw0
-        [.bin .add regX regX rONE, .load regX regX, .load regX regX] rfl (.opt recvResultT) rfl
-        v v.2.1 _ HB_ser Hmax tS (tS - 80) htArm (by simp; omega)
-        (fun c hc' => by
-          obtain ⟨⟨_, _, hxLe, _, _, _, hp2Le, hR21, _⟩, _, _, _, hHm, hFit, h1⟩ := hc'
-          have hfX1 : Fits w (c.data.regs regX + 1) := fits_mono hFit (by omega)
-          have hlt1 : c.data.regs regX + 1 < c.data.regs regHp := by omega
-          have hlt2 : c.data.mem (c.data.regs regX + 1) < c.data.regs regHp := by omega
-          have hne1 : rONE ≠ regX := by decide
-          exact ⟨by simp [SafeAll, Safe, RAMBinOp.eval, h1, hfX1],
-            by simp [InstrsTouchedBelow, InstrTouchedBelow, exec, set_regs, RAMBinOp.eval,
-                h1, hlt1, hlt2],
-            by simpa [execs, exec, set_regs, RAMBinOp.eval, h1] using hR21, rfl,
-            fun i hi => by simp [execs, exec, set_regs, hi]⟩) hArm1
-      have hBr2 := detBT_ite_true (.lt rD rT) (le := l2)
-        (Pre := fun c2 => c2.data.regs rD = 2 ∧ c2.data.regs rT = 4 ∧
-          SerNatPre w (aEnc ℓ Pt) HB_ser Hmax tS (smRT GhostStT) v
-            (fun d => d.data.regs rONE = 1) c2)
-        (B := fun c2 => c2.data.regs regHp + tS)
-        hbr2 hj2 hA
-        (fun c2 _ ⟨hD, hT4, _⟩ => by simp [condHolds, hD, hT4])
-        (fun _ _ ⟨_, _, hP⟩ => hP) (fun _ _ _ => le_rfl)
-      have hBr1 := detBT_ite_false (.lt rD rI) (lt := l0)
-        (Pre := fun c1 => c1.data.regs rD = 2 ∧ c1.data.regs rI = 2 ∧ c1.data.regs rT = 4 ∧
-          SerNatPre w (aEnc ℓ Pt) HB_ser Hmax tS (smRT GhostStT) v
-            (fun d => d.data.regs rONE = 1) c1)
-        (B := fun c1 => c1.data.regs regHp + tS)
-        hbr1 hj1 hBr2
-        (fun c1 _ ⟨hD, hI, _, _⟩ => by simp [condHolds, hD, hI])
-        (fun _ _ ⟨hD, _, hT4, hP⟩ => ⟨hD, hT4, hP⟩) (fun _ _ _ => le_rfl)
-      have hAll := detBT_seq hPre hBr1
-        (fun c _ _ hq => ⟨hq.2.1, hq.2.2.1, hq.2.2.2.1, hMidPre c hq.1 hq⟩)
-        (fun _ _ _ => le_rfl)
-        (fun _ _ _ hq => by
-          rw [hq.2.2.2.2.2.2 regHp (by decide) (by decide) (by decide) (by decide) (by decide)])
-      refine ⟨_, (DetBT.len_eq hAll (by simp [smRTSerLen, l0, l1, l2, S0, S1, S2])).mono
-        (fun _ h => h) ?_ (fun _ _ _ => le_rfl) (by simp; omega)⟩
-      rintro c _ _ ⟨⟨_, _, _, _, _, hm, hr⟩, hPost⟩
-      rw [smRT_arm1_encode] at hPost
-      exact hPostTransfer c _ hm hr (hGotoPost _ hPost)
-    · have hFc : flatTimeConst (S := atomicSig ℓ Pt) (.opt (recvResultT (ℓ := ℓ) (Pt := Pt))) [] ≤
-          smRTFlatConst ℓ Pt := (le_max_left _ _).trans (le_max_right _ _)
-      have htArm : 2 * (5 + (48 * (((Ty.opt (recvResultT (ℓ := ℓ) (Pt := Pt))).bitCodec
-          (tyFlat_noTbl _ rfl)).encode v.2.1).length +
-          flatTimeConst (.opt (recvResultT (ℓ := ℓ) (Pt := Pt))) []) + 5) ≤ tS - 80 := by
-        rw [smRT_arm1_encode]
-        unfold smRTFitsTS at hvT
-        change 2 * (64 + 48 * (BitCodec.encode (v.2.1.map recvResultDec)).length +
-          smRTFlatConst ℓ Pt) ≤ tS at hvT
-        omega
-      obtain ⟨gA, hA⟩ := arm_proj_serNat_BT (spec := spec) hw0
-        [.bin .add regX regX rONE, .load regX regX, .load regX regX] rfl (.opt recvResultT) rfl
-        v v.2.1 _ HB_ser Hmax tS (tS - 80) htArm (by simp; omega)
-        (fun c hc' => by
-          obtain ⟨⟨_, _, hxLe, _, _, _, hp2Le, hR21, _⟩, _, _, _, hHm, hFit, h1⟩ := hc'
-          have hfX1 : Fits w (c.data.regs regX + 1) := fits_mono hFit (by omega)
-          have hlt1 : c.data.regs regX + 1 < c.data.regs regHp := by omega
-          have hlt2 : c.data.mem (c.data.regs regX + 1) < c.data.regs regHp := by omega
-          have hne1 : rONE ≠ regX := by decide
-          exact ⟨by simp [SafeAll, Safe, RAMBinOp.eval, h1, hfX1],
-            by simp [InstrsTouchedBelow, InstrTouchedBelow, exec, set_regs, RAMBinOp.eval,
-                h1, hlt1, hlt2],
-            by simpa [execs, exec, set_regs, RAMBinOp.eval, h1] using hR21, rfl,
-            fun i hi => by simp [execs, exec, set_regs, hi]⟩) hArm1
-      have hBr2 := detBT_ite_true (.lt rD rT) (le := l2)
-        (Pre := fun c2 => c2.data.regs rD = 3 ∧ c2.data.regs rT = 4 ∧
-          SerNatPre w (aEnc ℓ Pt) HB_ser Hmax tS (smRT GhostStT) v
-            (fun d => d.data.regs rONE = 1) c2)
-        (B := fun c2 => c2.data.regs regHp + tS)
-        hbr2 hj2 hA
-        (fun c2 _ ⟨hD, hT4, _⟩ => by simp [condHolds, hD, hT4])
-        (fun _ _ ⟨_, _, hP⟩ => hP) (fun _ _ _ => le_rfl)
-      have hBr1 := detBT_ite_false (.lt rD rI) (lt := l0)
-        (Pre := fun c1 => c1.data.regs rD = 3 ∧ c1.data.regs rI = 2 ∧ c1.data.regs rT = 4 ∧
-          SerNatPre w (aEnc ℓ Pt) HB_ser Hmax tS (smRT GhostStT) v
-            (fun d => d.data.regs rONE = 1) c1)
-        (B := fun c1 => c1.data.regs regHp + tS)
-        hbr1 hj1 hBr2
-        (fun c1 _ ⟨hD, hI, _, _⟩ => by simp [condHolds, hD, hI])
-        (fun _ _ ⟨hD, _, hT4, hP⟩ => ⟨hD, hT4, hP⟩) (fun _ _ _ => le_rfl)
-      have hAll := detBT_seq hPre hBr1
-        (fun c _ _ hq => ⟨hq.2.1, hq.2.2.1, hq.2.2.2.1, hMidPre c hq.1 hq⟩)
-        (fun _ _ _ => le_rfl)
-        (fun _ _ _ hq => by
-          rw [hq.2.2.2.2.2.2 regHp (by decide) (by decide) (by decide) (by decide) (by decide)])
-      refine ⟨_, (DetBT.len_eq hAll (by simp [smRTSerLen, l0, l1, l2, S0, S1, S2])).mono
-        (fun _ h => h) ?_ (fun _ _ _ => le_rfl) (by simp; omega)⟩
-      rintro c _ _ ⟨⟨_, _, _, _, _, hm, hr⟩, hPost⟩
-      rw [smRT_arm1_encode] at hPost
-      exact hPostTransfer c _ hm hr (hGotoPost _ hPost)
+    · exact hArm0_go (by change 0 < 2; decide) (by unfold smRTFitsTS at hvT; exact hvT) rfl
+    · exact hArm0_go (by change 1 < 2; decide) (by unfold smRTFitsTS at hvT; exact hvT) rfl
+    · exact hArm1_go ⟨by change 2 ≤ 2; decide, by change 2 < 4; decide⟩ (by unfold smRTFitsTS at hvT; exact hvT) rfl
+    · exact hArm1_go ⟨by change 2 ≤ 3; decide, by change 3 < 4; decide⟩ (by unfold smRTFitsTS at hvT; exact hvT) rfl
     · have hFc : flatTimeConst (S := atomicSig ℓ Pt) (.opt (GhostStT (ℓ := ℓ) (Pt := Pt))) [] ≤
           smRTFlatConst ℓ Pt := (le_max_right _ _).trans (le_max_right _ _)
       have htArm : 2 * (5 + (48 * (((Ty.opt (GhostStT (ℓ := ℓ) (Pt := Pt))).bitCodec
@@ -1391,16 +1324,6 @@ theorem smRT_serNatOKPT_zero {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
   smRT_serNatOKPT_gen (spec := spec) (M := M) hw3 FB o 0 HB Hmax tS hFB q hc
 
 /-! ### 3b.4 Concrete 0-Open-Hypothesis Slice `s4` (`OuterDF`) 3-Phase `< B` & `RAMPhaseHaltsStepAt` Closers -/
-
-private theorem mkTransducer_progs_eq_odf {i₁ h₁ f₁ i₂ h₂ f₂ : RAMProgram numRegs}
-    {ti₁ ts₁ tf₁ ti₂ ts₂ tf₂ : ℕ}
-    (h : ({ r := numRegs, initP := i₁, handleP := h₁, finishP := f₁,
-            tInit := ti₁, tStep := ts₁, tFin := tf₁ } : OracleRAMTransducer) =
-          { r := numRegs, initP := i₂, handleP := h₂, finishP := f₂,
-            tInit := ti₂, tStep := ts₂, tFin := tf₂ }) :
-    i₁ = i₂ ∧ h₁ = h₂ ∧ f₁ = f₂ := by
-  injection h with _ hi hh hf
-  exact ⟨hi, hh, hf⟩
 
 theorem outerDFSlice_phases_haltStep_of_ext {ℓ w n qep q tD tS FB HB dst xI xS xF Δ B bankSize : ℕ}
     {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -1530,194 +1453,31 @@ theorem outerDFSlice_phases_haltStep_of_ext {ℓ w n qep q tD tS FB HB dst xI xS
           (fun out _ => PostFin bs s out) snap bs) := by
   intro hw0 f J J_re BR
   let _ := BR.domCodec; let _ := BR.pairCodec
-  intro E EC EC_re RL R_re rc p_red Ans e ansW hNE hEC hLI hLS hLF hΔI hΔS hΔF
-    Reach XI hXI hXI_le XS hXS hXS_le XF hXF hXF_le hOutM hFitsI hFitsS hFitsF
-    tInit tHandle tFinish qInit qHandle qFinish PostInit PostStep PostFin hInitH hStepH hFinH InvT
-  obtain ⟨htDEq, htSEq, hdesB, hdesLenB, hdesQ, hdesLenQ, hserEq, hserLenEq⟩ := hccEq
-  have hrcEq : rc = nativeRC E EC_re R_re cc FB HB dst xI xS xF :=
-    (Computational.Proofs.WordRAM.Session.OuterDFNativeKitPhase.nativeRC_reSampR
-      f E EC RL cc FB HB dst xI xS xF).symm
-  have hTeq : compileFig8Adv w p_red R₀ =
-      compileRedB 35 w E EC_re R_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF) := by
-    change compileRedB 35 w E EC RL rc = _
-    exact (compileRedB_reSampR f 35 w E EC RL rc).symm.trans (congrArg _ hrcEq)
-  have ⟨hInitEq, hStepEq, hFinEq⟩ :
-      @Eq (RAMProgram numRegs) (compileFig8Adv w p_red R₀).initP
-        (compileRedB 35 w E EC_re R_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF)).initP ∧
-      @Eq (RAMProgram numRegs) (compileFig8Adv w p_red R₀).handleP
-        (compileRedB 35 w E EC_re R_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF)).handleP ∧
-      @Eq (RAMProgram numRegs) (compileFig8Adv w p_red R₀).finishP
-        (compileRedB 35 w E EC_re R_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF)).finishP :=
-    mkTransducer_progs_eq_odf hTeq
-  let P_wire := ShortAnsAt (wireSpec J_re) (ansW ∘ e.toQ)
-  have hROps0 := reSamp_liftFig8_redOps f hOps
-  have hSubOp : ∀ o : (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam).Op,
-      sessPureOpB o → sessLiftOpPred (fun p => compMFOpB p = true) o := by
-    rintro ((((p | _) | _) | _) | _) ho
-    · exact ho
-    all_goals exact ho.elim
-  have hQFlat := reSamp_liftFig8_queriesIn_flat f R₀
-  have hGenI := compileComp_sessPureExtCode_ok35HT P_wire hWin EC_re hEC hXI
-    (compOps_mono_34 hSubOp _ hROps0.1)
-    hQFlat.init
-  have hGenS := compileComp_sessPureExtCode_ok35HT P_wire hWin EC_re hEC hXS
-    (compOps_mono_34 hSubOp _ hROps0.2.1)
-    hQFlat.handle
-  have hGenF := compileComp_sessPureExtCode_ok35HT P_wire hWin EC_re hEC hXF
-    (compOps_mono_34 hSubOp _ hROps0.2.2)
-    hQFlat.finish
-  have htD_ge : w + 2200 ≤ tD := by dsimp only [fig8StepTD] at htD; omega
-  have hWH' : Fits w (Hmax HB Δ q + cc.tS) := htSEq ▸ hWH
-  have hB' : Hmax HB Δ q + cc.tS ≤ B := htSEq ▸ hB
-  have hdstB : FB + dst < B := by
-    have hHB_lt : HB < B := by unfold Hmax at hB; omega
-    have hfb := hLI.2.2
-    omega
-  refine nativeRC_phases_haltStep_of_raw_halts W_chal hw0 hNE hBank hInitH ?_ hStepH ?_ hFinH ?_
-  · rw [hInitEq]
-    have hFit512 : Fits w 512 :=
-      lt_of_lt_of_le (by decide : 512 < 2 ^ 64) (Nat.pow_le_pow_right (by decide) hWin.1)
-    have hInI : InOK w HB (BitCodec.encode x) :=
-      inOK_of_len_le_34 hw0 (hrIn.enc_len_le x) hFit512 hHB512
-    have hDesI := hrIn.desOKT (spec := wireSpec J_re) RAMMacros.none
-      (compilePhase w E EC_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF).init R_re.init)
-      1 HB (blockAt_initN_des w E EC_re R_re cc FB HB dst xI xS xF)
-    have hlI := hGenI.1 [1] dst (1 + cc.desLen rIn + 5)
-    have hblkSI := blockAt_initN_ser w E EC_re R_re cc FB HB dst xI xS xF hlI
-    rw [hserEq] at hblkSI
-    have hSerI0 : SerNatOKPT (spec := wireSpec J_re) w RAMMacros.none (aEnc ℓ Pt)
-        (compilePhase w E EC_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF).init R_re.init)
-        (1 + cc.desLen rIn + 5 + compLen E EC_re R_re.init + 7 + 2) (cc.serLen .unit) 0
-        (Hmax HB Δ q) cc.tS .unit (fun _ => True) (fun _ => True)
-        (fun bs u => bs = BitCodec.encode u) := by
-      rw [hserLenEq]
-      exact fig8SmSer_unit_serNatOKPT hw0 (by rw [htSEq]; omega) hblkSI
-    have hSerIHB : SerNatOKPT (spec := wireSpec J_re) w RAMMacros.none (aEnc ℓ Pt)
-        (compilePhase w E EC_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF).init R_re.init)
-        (1 + cc.desLen rIn + 5 + compLen E EC_re R_re.init + 7 + 2) (cc.serLen .unit) HB
-        (Hmax HB Δ q) cc.tS .unit (fun _ => True) (fun _ => True)
-        (fun bs u => bs = BitCodec.encode u) := by
-      rw [hserLenEq]
-      exact fig8SmSer_unit_serNatOKPT hw0 (by rw [htSEq]; omega) hblkSI
-    have hDSI := desSerOK_nativeRC_init_34 w hw0 RAMMacros.none (aEnc ℓ Pt) E EC_re R_re cc FB HB
-      dst xI xS xF Δ q (35 * R_re.init.cost + xI) hlI (fun bs v => bs = BitCodec.encode v)
-      (fun _ => ()) (fun bs u => bs = BitCodec.encode u) hWH' hLI (htDEq ▸ hΔI) hDesI.1
-      hSerIHB.toSerNatOKP (fun _ _ _ => rfl) (BitCodec.encode x) x hInI rfl
-    intro outBits c_end
-    exact nativeRC_init_touched_lt e ansW E EC_re R_re cc FB HB dst xI xS xF Δ q hB' hWH' hLI
-      (htDEq ▸ hΔI) hDSI hInI rfl hDesI (fun _ _ => trivial) hSerI0 hXI_le hGenI hFitsI tInit
-      hdstB
-  · intro k hk snap s ⟨hinv, hR⟩ htch bs ⟨t, ht, hbs⟩
-    subst hbs
-    rw [hStepEq]
-    obtain ⟨hnf, htLen⟩ := hQin t ht
-    have hInS : InOK w HB (BitCodec.encode t) :=
-      inOK_of_len_le_34 hw0 htLen hQMaxFit (by omega)
-    have hblkDS := blockAt_stepN_des w E EC_re R_re cc FB HB dst xI xS xF
-    rw [hdesQ] at hblkDS
-    have hDesS0 := fig8SmDFCodecCode_step_desOKT65 (spec := wireSpec J_re) hw0 hPt
-      RAMMacros.none
-      (compilePhase w E EC_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF).step R_re.handle)
-      0 HB cc.tD cc.tS Q_in
-      (fun t' ht' => by
-        obtain ⟨hnf', hl'⟩ := hQin t' ht'
-        refine ⟨hnf', fits_mono hQMaxFit hl', ?_⟩
-        rw [htDEq]; dsimp only [fig8StepTD] at htD
-        have hm := Nat.mul_le_mul_left 67 hl'
-        omega)
-      (by rw [htDEq]; omega) hblkDS
-    have hDesS : DesOKT (spec := wireSpec J_re) w RAMMacros.none (aEnc ℓ Pt)
-        (compilePhase w E EC_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF).step R_re.handle)
-        0 (cc.desLen (fig8SmCodecDF ℓ Pt).Q) HB cc.tD (fig8SmCodecDF ℓ Pt).Q
-        (fun bs' vR => ∃ t' : (Fig8DFG Pt ℓ).Domain,
-          Q_in t' ∧ bs' = BitCodec.encode t' ∧ vR = (fig8SmCodecDF ℓ Pt).qenc t') := by
-      rw [hdesLenQ]; exact hDesS0
-    have hlS := hGenS.1 [0, 1] dst (cc.desLen (fig8SmCodecDF ℓ Pt).Q + 5)
-    have hblkSS := blockAt_stepN_ser w E EC_re R_re cc FB HB dst xI xS xF hlS
-    have hserR : cc.ser (fig8SmCodecDF ℓ Pt).R = fig8SmRSerCode (ℓ := ℓ) (Pt := Pt) w := by
-      rw [hserEq]; rfl
-    have hserLenR : cc.serLen (fig8SmCodecDF ℓ Pt).R = fig8SmRSerLen (ℓ := ℓ) (Pt := Pt) w := by
-      rw [hserLenEq]; rfl
-    rw [hserR] at hblkSS
-    have hSerS0 : SerNatOKPOutT (spec := wireSpec J_re) w RAMMacros.none (aEnc ℓ Pt)
-        (compilePhase w E EC_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF).step R_re.handle)
-        (cc.desLen (fig8SmCodecDF ℓ Pt).Q + 5 + compLen E EC_re R_re.handle + 7 + 2)
-        (cc.serLen (fig8SmCodecDF ℓ Pt).R) 0 (Hmax HB Δ q) cc.tS (fig8SmCodecDF ℓ Pt).R
-        (fun r => Fig8DFRMatch t r ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n qep r)
-        (fun _ => True)
-        (fun bs' r => bs' = (fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits r) := by
-      rw [hserLenR]
-      exact fig8SmRSerCode_serNatOKPT_outBound hw0 (fun _ h => h.2) (htSEq ▸ htS) hblkSS
-    have hSerSHB : SerNatOKPOutT (spec := wireSpec J_re) w RAMMacros.none (aEnc ℓ Pt)
-        (compilePhase w E EC_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF).step R_re.handle)
-        (cc.desLen (fig8SmCodecDF ℓ Pt).Q + 5 + compLen E EC_re R_re.handle + 7 + 2)
-        (cc.serLen (fig8SmCodecDF ℓ Pt).R) HB (Hmax HB Δ q) cc.tS (fig8SmCodecDF ℓ Pt).R
-        (fun r => Fig8DFRMatch t r ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n qep r)
-        (fun c => Repr w (aEnc ℓ Pt) HB (c.data.regs regHp) c.data.mem (fig8SmCodecDF ℓ Pt).Q
-          ((fig8SmCodecDF ℓ Pt).qenc t) (c.data.mem (FB + 1)))
-        (fun bs' r => bs' = (fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits r) := by
-      rw [hserLenR]
-      exact fig8SmRSerCode_serNatOKPT_outBound hw0 (fun _ h => h.2) (htSEq ▸ htS) hblkSS
-    have hDSS := desSerOKG_nativeRC_handle_34 w RAMMacros.none (aEnc ℓ Pt) Ans E EC_re R_re cc
-      FB HB dst xI xS xF Δ q (35 * R_re.handle.cost + xS) hlS
-      (fun bs' vR => ∃ t' : (Fig8DFG Pt ℓ).Domain,
-        Q_in t' ∧ bs' = BitCodec.encode t' ∧ vR = (fig8SmCodecDF ℓ Pt).qenc t')
-      ((fig8SmCodecDF ℓ Pt).rdec t) ((gameOf (Fig8DFG Pt ℓ)).decR t)
-      (fun r => Fig8DFRMatch t r ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n qep r)
-      (fun bs' r => bs' = (fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits r)
-      hWH' hLS (htDEq ▸ hΔS) hDesS.1 k hk snap s hinv (BitCodec.encode t)
-      ((fig8SmCodecDF ℓ Pt).qenc t) hInS ⟨t, ht, rfl, rfl⟩
-      (fun v hv => hOutM k t s hk ht hR v hv) hSerSHB.toSerNatOKP
-      (fun bs' v hv hbs' => by
-        rw [hbs']
-        exact fig8SmDFR_decR_eq_rdec hLaw w t v.1 (hOutM k t s hk ht hR v hv).1)
-    intro outBits c_end
-    exact nativeRC_handle_touched_lt_out e ansW E EC_re R_re cc FB HB dst xI xS xF Δ q hB' hWH'
-      hLS (htDEq ▸ hΔS) hk ⟨hinv, htch⟩ hDSS hInS ⟨t, ht, rfl, rfl⟩ hDesS
-      (fun _ _ => trivial) (fun _ _ _ => trivial) (fun v hv => hOutM k t s hk ht hR v hv)
-      hSerS0 (hXS_le k t s hk ht hR) hGenS (hFitsS k t s hk ht hR) tHandle hdstB
-  · intro k hk snap s ⟨hinv, hR⟩ htch bs ⟨b, hbs⟩
-    subst hbs
-    rw [hFinEq]
-    have hFit1 : Fits w 1 := fits_one hw0
-    have hInF : InOK w HB (BitCodec.encode b) :=
-      inOK_of_len_le_34 (n := 1) hw0 (by rw [encode_bool_length]) hFit1 (by omega)
-    have hblkDF := blockAt_finN_des w E EC_re R_re cc FB HB dst xI xS xF
-    rw [hdesB] at hblkDF
-    have hDesF0 := phaseDesCode_bool_desOKT (spec := wireSpec J_re) hw0 hPt RAMMacros.none
-      (compilePhase w E EC_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF).fin R_re.finish)
-      0 HB cc.tD (by rw [htDEq]; omega) hblkDF
-    have hDesF : DesOKT (spec := wireSpec J_re) w RAMMacros.none (aEnc ℓ Pt)
-        (compilePhase w E EC_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF).fin R_re.finish)
-        0 (cc.desLen .bool) HB cc.tD .bool (fun bs' b' => bs' = BitCodec.encode b') := by
-      rw [hdesLenB]; exact hDesF0
-    have hlF := hGenF.1 [0, 1] dst (cc.desLen .bool + 5)
-    have hblkSF := blockAt_finN_ser w E EC_re R_re cc FB HB dst xI xS xF hlF
-    rw [hserEq] at hblkSF
-    have hSerF0 : SerNatOKPT (spec := wireSpec J_re) w RAMMacros.none (aEnc ℓ Pt)
-        (compilePhase w E EC_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF).fin R_re.finish)
-        (cc.desLen .bool + 5 + compLen E EC_re R_re.finish + 3 + 2) (cc.serLen .bool) 0
-        (Hmax HB Δ q) cc.tS .bool (fun _ => True) (fun _ => True)
-        (fun bs' v => bs' = BitCodec.encode v) := by
-      rw [hserLenEq]
-      exact fig8SmSer_bool_serNatOKPT hw0 (htSEq ▸ htS_min) hblkSF
-    have hSerFHB : SerNatOKPT (spec := wireSpec J_re) w RAMMacros.none (aEnc ℓ Pt)
-        (compilePhase w E EC_re (nativeRC E EC_re R_re cc FB HB dst xI xS xF).fin R_re.finish)
-        (cc.desLen .bool + 5 + compLen E EC_re R_re.finish + 3 + 2) (cc.serLen .bool) HB
-        (Hmax HB Δ q) cc.tS .bool (fun _ => True) (fun _ => True)
-        (fun bs' v => bs' = BitCodec.encode v) := by
-      rw [hserLenEq]
-      exact fig8SmSer_bool_serNatOKPT hw0 (htSEq ▸ htS_min) hblkSF
-    have hDSF := desSerOKG_nativeRC_finish_34 w RAMMacros.none (aEnc ℓ Pt) Ans E EC_re R_re cc
-      FB HB dst xI xS xF Δ q (35 * R_re.finish.cost + xF) hlF
-      (fun bs' b' => bs' = BitCodec.encode b') (nativeWire false).decodeOut (fun _ => True)
-      (fun bs' v => bs' = BitCodec.encode v) hWH' hLF (htDEq ▸ hΔF) hDesF.1 k hk snap s hinv
-      (BitCodec.encode b) b hInF rfl (fun _ _ => trivial) hSerFHB.toSerNatOKP
-      (fun bs' v _ hbs' => hbs' ▸ nativeWire_decodeOut_eq lawfulBitCodec_bool false v)
-    intro outBits c_end
-    exact nativeRC_finish_touched_lt e ansW E EC_re R_re cc FB HB dst xI xS xF Δ q hB' hWH' hLF
-      (htDEq ▸ hΔF) hk ⟨hinv, htch⟩ hDSF hInF rfl hDesF (fun _ _ => trivial) hSerF0
-      (hXF_le k s b hk hR) hGenF (hFitsF k s b hk hR) tFinish hdstB
+  exact Computational.Proofs.WordRAM.Session.SessionTouchedSlices34Fig8.fig8Sm_phases_haltStep_of_ext_gen
+    (G := Fig8DFG Pt ℓ) (gc := fig8SmCodecDF ℓ Pt)
+    hWin hPt hI cc (fig8SmDFQDesCode (ℓ := ℓ) (Pt := Pt) w hw0)
+    (fig8SmDFQDesLen (ℓ := ℓ) (Pt := Pt) w hw0) hccEq hrIn qc R₀ hOps x Q_in
+    (fun t ht => (hQin t ht).2) hQMaxFit htD htS_min hHB512 hHBq hB hBank hWH
+    (fun t r => Fig8DFRMatch t r ∧ Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n qep r)
+    (fig8SmRTSer (ℓ := ℓ) (Pt := Pt) w).bits
+    (fun p hblkDS =>
+      fig8SmDFCodecCode_step_desOKT65 (spec := wireSpec J_re) hw0 hPt RAMMacros.none p 0 HB cc.tD
+        cc.tS Q_in
+        (fun t' ht' => by
+          obtain ⟨hnf', hl'⟩ := hQin t' ht'
+          refine ⟨hnf', fits_mono hQMaxFit hl', ?_⟩
+          rw [hccEq.1]; dsimp only [fig8StepTD] at htD
+          have hm := Nat.mul_le_mul_left 67 hl'
+          omega)
+        (by rw [hccEq.1]; dsimp only [fig8StepTD] at htD; omega) hblkDS)
+    (fun t hb0 P_pre p o hblkSS => by
+      have hserR : cc.ser (fig8SmCodecDF ℓ Pt).R = fig8SmRSerCode (ℓ := ℓ) (Pt := Pt) w := by
+        rw [hccEq.2.2.2.2.2.2.1]; rfl
+      have hserLenR : cc.serLen (fig8SmCodecDF ℓ Pt).R = fig8SmRSerLen (ℓ := ℓ) (Pt := Pt) w := by
+        rw [hccEq.2.2.2.2.2.2.2]; rfl
+      rw [hserR] at hblkSS; rw [hserLenR]
+      exact fig8SmRSerCode_serNatOKPT_outBound hw0 (fun _ h => h.2) (hccEq.2.1 ▸ htS) hblkSS)
+    (fun t r hr => fig8SmDFR_decR_eq_rdec hLaw w t r hr.1)
 
 theorem dynFig8SmDFCodecCode_ccEq {ℓ w tD tS : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     (hw0 : 0 < w) :

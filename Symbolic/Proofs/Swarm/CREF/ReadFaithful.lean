@@ -46,8 +46,7 @@ of `ReadFaithful`). -/
 
 theorem readFaithful_iff {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {ms : List Move} {τ₁ : List MachineEvent} :
-    ReadFaithful interpretation r S g ms τ₁ ↔
-      ∀ ev ∈ τ₁.zip (runVis r ms), ev.2.kind = .recv →
+    ReadFaithful interpretation r S g ms τ₁ ↔ ∀ ev ∈ τ₁.zip (runVis r ms), ev.2.kind = .recv →
         ReadOKWith (recvRepresentations interpretation r S g ms)
           (preKeyRepresentations interpretation r S g ms) ev.1 ev.2 := Iff.rfl
 
@@ -74,24 +73,20 @@ theorem ReadOKWith.mono {R R' : HwBytes → Set DY.Bytes} {P P' : HwBytes → Se
 
 theorem recvRepresentations_append_subset (interpretation : ExternInterpretation) (r : ProtocolSetup)
     (S : OpaqueSymbolSemantics) (g : Ghost) (ms ms' : List Move) (b : HwBytes) :
-    recvRepresentations interpretation r S g ms b ⊆
-      recvRepresentations interpretation r S g (ms ++ ms') b := by
+    recvRepresentations interpretation r S g ms b ⊆ recvRepresentations interpretation r S g (ms ++ ms') b := by
   rintro t ⟨hk, hrest⟩
   exact ⟨attackerKnows_append ms' hk, hrest⟩
 
 theorem preKeyRepresentations_append_subset (interpretation : ExternInterpretation) (r : ProtocolSetup)
     (S : OpaqueSymbolSemantics) (g : Ghost) (ms ms' : List Move) (b : HwBytes) :
-    preKeyRepresentations interpretation r S g ms b ⊆
-      preKeyRepresentations interpretation r S g (ms ++ ms') b := by
+    preKeyRepresentations interpretation r S g ms b ⊆ preKeyRepresentations interpretation r S g (ms ++ ms') b := by
   rintro x ⟨h1, h2, h3, hrest⟩
-  exact ⟨attackerKnows_append ms' h1, attackerKnows_append ms' h2, attackerKnows_append ms' h3,
-    hrest⟩
+  exact ⟨attackerKnows_append ms' h1, attackerKnows_append ms' h2, attackerKnows_append ms' h3, hrest⟩
 
 /-- `ReadFaithful` extends by a block `(ms', blk)` whose `.recv` entries satisfy `ReadOKWith` at
 `ms ++ ms'`. -/
 theorem readFaithful_append {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ms ms' : List Move} {acc blk : List MachineEvent}
-    (hlen : acc.length = (runVis r ms).length)
+    {g : Ghost} {ms ms' : List Move} {acc blk : List MachineEvent} (hlen : acc.length = (runVis r ms).length)
     (h : ReadFaithful interpretation r S g ms acc)
     (hblk : ∀ ev ∈ blk.zip (runMoves ms' (runTraceMoves r ms)).2, ev.2.kind = .recv →
       ReadOKWith (recvRepresentations interpretation r S g (ms ++ ms'))
@@ -104,9 +99,7 @@ theorem readFaithful_append {interpretation : ExternInterpretation} {r : Protoco
       (preKeyRepresentations_append_subset interpretation r S g ms ms') (h ev h1 hk)
   · exact hblk ev h2 hk
 
-private theorem mem_snd_of_mem_zip :
-    ∀ {α β : Type} {xs : List α} {ys : List β} {p : α × β},
-      p ∈ xs.zip ys → p.2 ∈ ys
+private theorem mem_snd_of_mem_zip : ∀ {α β : Type} {xs : List α} {ys : List β} {p : α × β}, p ∈ xs.zip ys → p.2 ∈ ys
   | _, _, [], _, _, h => by cases h
   | _, _, _ :: _, [], _, h => by cases h
   | _, _, _ :: _, _ :: _, _, h => by
@@ -122,8 +115,7 @@ theorem readOKWith_of_visKnown {interpretation : ExternInterpretation} {r : Prot
       (preKeyRepresentations interpretation r S g (ms₁ ++ ms₂)) e v) :
     ReadOKWith (recvRepresentations interpretation r S g ms₁)
       (preKeyRepresentations interpretation r S g ms₁) e v := by
-  have hknown : ∀ t ∈ v.terms, t.AttackerKnows (runTraceMoves r ms₁) :=
-    hvis (Or.inr (Or.inl hk))
+  have hknown : ∀ t ∈ v.terms, t.AttackerKnows (runTraceMoves r ms₁) := hvis (Or.inr (Or.inl hk))
   revert hok hknown
   unfold ReadOKWith
   generalize v.layout = l
@@ -142,16 +134,14 @@ theorem readOKWith_of_visKnown {interpretation : ExternInterpretation} {r : Prot
     exact ⟨hknown t List.mem_cons_self, (hok p hp).2⟩
   case preKeyRecv =>
     rcases ts with _ | ⟨ek, _ | ⟨ct, _ | ⟨msg, rest⟩⟩⟩ <;> try trivial
-    exact ⟨hknown ek List.mem_cons_self,
-      hknown ct (List.mem_cons_of_mem _ List.mem_cons_self),
+    exact ⟨hknown ek List.mem_cons_self, hknown ct (List.mem_cons_of_mem _ List.mem_cons_self),
       hknown msg (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)),
       hok.2.2.2⟩
 
 /-- `ReadFaithful` restricts from `(ms₁ ++ ms₂, acc₁ ++ acc₂)` to `(ms₁, acc₁)` when
 `acc₁.length = (runVis r ms₁).length`. -/
 theorem readFaithful_prefix {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ms₁ ms₂ : List Move} {acc₁ acc₂ : List MachineEvent}
-    (hlen : acc₁.length = (runVis r ms₁).length)
+    {g : Ghost} {ms₁ ms₂ : List Move} {acc₁ acc₂ : List MachineEvent} (hlen : acc₁.length = (runVis r ms₁).length)
     (h : ReadFaithful interpretation r S g (ms₁ ++ ms₂) (acc₁ ++ acc₂)) :
     ReadFaithful interpretation r S g ms₁ acc₁ := by
   intro ev hev hk

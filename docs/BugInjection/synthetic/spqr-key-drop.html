@@ -19,7 +19,7 @@
         <ul class="nav-list">
           <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
           <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
-          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">4</span><span>Historical Bugs Catalog &rarr;</span></a></li>
           <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
         </ul>
         <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
@@ -65,7 +65,7 @@
         <ul class="nav-list">
           <li><a class="nav-link" href="index.html"><span class="nav-num">Home</span><span>Overview &amp; Catalog</span></a></li>
           <li><a class="nav-link" href="../index.html"><span class="nav-num">Docs</span><span>Bug Injection Home</span></a></li>
-          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">2+2</span><span>Historical Bugs Catalog &rarr;</span></a></li>
+          <li><a class="nav-link" href="../historical/index.html"><span class="nav-num">4</span><span>Historical Bugs Catalog &rarr;</span></a></li>
           <li><a class="nav-link" href="../natural/index.html"><span class="nav-num">46</span><span>Natural Mutants Catalog &rarr;</span></a></li>
         </ul>
         <div class="nav-group-label" style="margin-top:0.95rem;">Symbolic Mutants (17)</div>
@@ -121,11 +121,11 @@
           </div>
           <div class="meta-item">
             <span class="meta-label">Scope Boundary</span>
-            <span class="meta-value">Out of <code>BugInjection/Mutants/Synthetic/bugs.toml</code><br>(<code>withRealSpqr</code> over <code>SetupSymbolSemantics</code>)</span>
+            <span class="meta-value">Out of <code>BugInjection/Mutants/Synthetic/bugs.toml</code><br>(closed <code>realOpaqueSem</code> in <code>Symbolic</code>)</span>
           </div>
           <div class="meta-item">
             <span class="meta-label">Caught By</span>
-            <span class="meta-value"><span class="tag tag-verified">Comp Lemma 4 (CliSpecPqxdh)</span><br>&amp; Pinned <code>withRealSpqr</code></span>
+            <span class="meta-value"><span class="tag tag-verified">Comp Lemma 4 (CliSpecPqxdh)</span><br>&amp; Closed <code>realOpaqueSem</code></span>
           </div>
         </div>
 
@@ -200,7 +200,7 @@
         </p>
 
         <div class="diagram-card">
-          <svg viewBox="0 0 820 242" role="img" aria-label="Diagram showing spqr-key-drop passing None instead of pqr_key into HKDF, caught immediately on Call 1 by Computational Lemma 4 CliSpecPqxdh and Main Theorem libsignal_cli_pq_secure_elf_binary as well as Symbolic via withRealSpqr">
+          <svg viewBox="0 0 820 242" role="img" aria-label="Diagram showing spqr-key-drop passing None instead of pqr_key into HKDF, caught immediately on Call 1 by Computational Lemma 4 CliSpecPqxdh and Main Theorem libsignal_cli_pq_secure_elf_binary as well as Symbolic via closed realOpaqueSem">
             <title>Architectural Division of Labor Catching spqr-key-drop</title>
             <defs>
               <marker id="skd-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -234,12 +234,12 @@
 
             <!-- Bottom Right: Symbolic Division of Labor -->
             <rect x="326" y="126" width="470" height="82" rx="8" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5"/>
-            <text x="561" y="148" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#1e40af">Modular Abstraction in Symbolic (withRealSpqr)</text>
-            <text x="561" y="167" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#1e3a8a"><tspan font-family="monospace">SignalSessionSecure</tspan> binds <tspan font-family="monospace">S := withRealSpqr interp T</tspan> (<tspan font-family="monospace">SetupSymbolSemantics</tspan>)</text>
+            <text x="561" y="148" text-anchor="middle" font-family="sans-serif" font-size="11.5" font-weight="700" fill="#1e40af">Closed Real Semantics in Symbolic (realOpaqueSem)</text>
+            <text x="561" y="167" text-anchor="middle" font-family="sans-serif" font-size="10" fill="#1e3a8a"><tspan font-family="monospace">SignalSessionSecure</tspan> fixes <tspan font-family="monospace">S := realOpaqueSem interp</tspan> (zero existential <tspan font-family="monospace">T</tspan>)</text>
             <text x="561" y="184" text-anchor="middle" font-family="sans-serif" font-size="9.8" fill="#1d4ed8">pinning all 7 SPQR V1 operations (<tspan font-family="monospace">LibsignalSpqrV1</tspan>), rejecting on Call 1!</text>
           </svg>
           <div class="diagram-caption">
-            <strong>Figure C1.1:</strong> <code>Computational</code>&rsquo;s Main Theorem pins concrete <code>LibsignalSpqrV1</code> byte-for-byte via Lemma 4 (<code>CliSpecPqxdh</code>)—immediately catching <code>spqr-key-drop</code> on Alice&rsquo;s first <code>send</code>—while keeping <code>Symbolic/Specifications/</code> compact via <code>OpaqueSymbolSemantics</code> and <code>withRealSpqr</code>.
+            <strong>Figure C1.1:</strong> <code>Computational</code>&rsquo;s Main Theorem pins concrete <code>LibsignalSpqrV1</code> byte-for-byte via Lemma 4 (<code>CliSpecPqxdh</code>)—immediately catching <code>spqr-key-drop</code> on Alice&rsquo;s first <code>send</code>—while keeping <code>Symbolic/Specifications/</code> compact via <code>OpaqueSymbolSemantics</code> and closed <code>realOpaqueSem</code>.
           </div>
         </div>
 
@@ -256,11 +256,11 @@
 
           <div class="catch-step">
             <div class="catch-step-title">
-              <span>2. How <code>Symbolic</code> Pins SPQR via <code>withRealSpqr</code></span>
+              <span>2. How <code>Symbolic</code> Pins SPQR via Closed <code>realOpaqueSem</code></span>
               <span class="tag tag-accent">Clean Division of Labor</span>
             </div>
             <p>
-              In <code>Symbolic/Specifications/Security/Binary.lean</code>, <code>SignalSessionSecure</code> quantifies over <code>&exist; T : SetupSymbolSemantics</code> and pins the seven SPQR operations at the binary boundary to concrete SPQR V1 via <code>let S := withRealSpqr interp T</code> (<code>CryptoVerification.LibsignalSpqrV1</code>, see also <a href="spqr-send-state-uncommitted.html">Computational Mutant C02</a>), rejecting <code>spqr-key-drop</code> on Call 1.
+              In <code>Symbolic/Specifications/Security/Binary.lean</code>, <code>SignalSessionSecure</code> fixes all 11 fields of <code>OpaqueSymbolSemantics</code> directly via <code>let S := realOpaqueSem interp</code> (zero existential <code>SetupSymbolSemantics</code>), pinning all seven SPQR operations to concrete SPQR V1 (<code>CryptoVerification.LibsignalSpqrV1</code>, see also <a href="spqr-send-state-uncommitted.html">Computational Mutant C02</a>) and rejecting <code>spqr-key-drop</code> on Call 1.
             </p>
           </div>
         </div>
@@ -271,8 +271,8 @@
             <p><code>CliSpecPqxdh</code> (<code>LibsignalSpqrV1</code>) pins exact 32-byte <code>pqr_key</code> salt mixing in <code>derive_keys</code>, directly refuting the mutant ELF.</p>
           </div>
           <div class="proof-layer-card layer-symbolic">
-            <div class="proof-layer-label"><span>Symbolic (<code>SignalSessionSecure</code>)</span><span class="tag tag-accent">Caught via <code>withRealSpqr</code></span></div>
-            <p>Pinned via <code>let S := withRealSpqr interp T</code> (<code>SetupSymbolSemantics</code>) in top-level <code>SignalSessionSecure</code>; caught on Call 1.</p>
+            <div class="proof-layer-label"><span>Symbolic (<code>SignalSessionSecure</code>)</span><span class="tag tag-accent">Caught via <code>realOpaqueSem</code></span></div>
+            <p>Pinned via closed <code>let S := realOpaqueSem interp</code> (zero existential <code>SetupSymbolSemantics</code>) in top-level <code>SignalSessionSecure</code>; caught on Call 1.</p>
           </div>
         </div>
 
@@ -281,8 +281,8 @@
           <div class="tech-details-body">
             <ul>
               <li><strong>Concrete SPQR V1 binary theorems:</strong> <code>libsignal_cli_pq_binary_correct</code> and <code>libsignal_cli_pq_secure_elf_binary</code> in <code>Computational/Theorems/Main.lean</code>; SPQR V1 specification in <code>LibsignalBinary/Specifications/LibsignalSpqrV1/</code>.</li>
-              <li><strong>Symbolic SPQR interface:</strong> <code>OpaqueSymbolSemantics</code> in <code>Symbolic/Specifications/Refinement/Concretization.lean</code> and <code>SetupSymbolSemantics</code> / <code>withRealSpqr</code> in <code>Symbolic/Specifications/Refinement/ElfBinding.lean</code>.</li>
-              <li><strong>Repository scope note:</strong> <code>SignalSessionSecure</code> constructs <code>S := withRealSpqr interp T</code> over <code>SetupSymbolSemantics</code> (pinning all seven SPQR V1 operations to <code>CryptoVerification.LibsignalSpqrV1</code>), and SPQR V1 key-drop is also caught by <code>Computational</code> Lemma 4 (<code>CliSpecPqxdh</code>).</li>
+              <li><strong>Symbolic SPQR interface:</strong> <code>OpaqueSymbolSemantics</code> in <code>Symbolic/Specifications/Refinement/Concretization.lean</code> and closed 11-field <code>realOpaqueSem</code> in <code>Symbolic/Specifications/Refinement/ElfBinding.lean</code>.</li>
+              <li><strong>Repository scope note:</strong> <code>SignalSessionSecure</code> fixes <code>S := realOpaqueSem interp</code> (pinning all seven SPQR V1 operations to <code>CryptoVerification.LibsignalSpqrV1</code> with zero existential <code>SetupSymbolSemantics</code>), and SPQR V1 key-drop is also caught by <code>Computational</code> Lemma 4 (<code>CliSpecPqxdh</code>).</li>
             </ul>
           </div>
         </details>

@@ -52,11 +52,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberKeyGenNoiseSKeccak
 
 open Arm64 (leBytes64 leBytes128 word32OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac Entails MachineRegs Reaches SepProp StackBelow AbiCallOk
   ptsTo ptsToUninit regsOwn
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   AtomId CodeAtom CodeAtomLoaded LinkPlacement ObjDataAtom RelocSite RODataAtomLoaded relocSiteAt
 )
 open LibsignalBinary.Generated.Crypto (
@@ -231,8 +231,8 @@ private theorem with_kg_subAtom {onExit : ProcessOutcome → Prop} {pl : LinkPla
   have hdup : (KyberKeyGenLoadedCtx pl ∗ R) ⊢
       CodeAtomLoaded (subAtom idx bs) plSub ∗ keepKgCtx pl ∗ R := by
     unfold keepKgCtx
-    conv => lhs; rw [Carbon.pers_dup (KyberKeyGenLoadedCtx pl), Carbon.sepConj_assoc]
-    exact Carbon.sepConj_mono (Entails.trans (ctx_kyberKeyGenNeon pl) hSub) (Entails.refl _)
+    conv => lhs; rw [AtomSep.pers_dup (KyberKeyGenLoadedCtx pl), AtomSep.sepConj_assoc]
+    exact AtomSep.sepConj_mono (Entails.trans (ctx_kyberKeyGenNeon pl) hSub) (Entails.refl _)
   refine Reaches.mono_pre hdup ?_
   have h0 : plSub.atomAddr (subAtom idx bs).id + 0#64 =
       pl.atomAddr kyberKeyGenNeonAtom.id + BitVec.ofNat 64 start := by
@@ -247,7 +247,7 @@ private theorem with_kg_subAtom {onExit : ProcessOutcome → Prop} {pl : LinkPla
   rw [hpc]
   refine Reaches.mono_pre (Entails.trans hPQ ?_) hcont
   unfold keepKgCtx
-  exact Carbon.sepConj_elim_right _ _
+  exact AtomSep.sepConj_elim_right _ _
 
 private theorem with_kg_subAtomRel {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {idx start len endOff : Nat} {bs : List (BitVec 8)} {rels : List RelocSite}
@@ -278,11 +278,11 @@ private theorem with_kg_subAtomRel {onExit : ProcessOutcome → Prop} {pl : Link
     unfold keepKgCtx
     conv =>
       lhs
-      rw [Carbon.pers_dup (KyberKeyGenLoadedCtx pl), Carbon.pers_dup (KyberKeyGenLoadedCtx pl)]
+      rw [AtomSep.pers_dup (KyberKeyGenLoadedCtx pl), AtomSep.pers_dup (KyberKeyGenLoadedCtx pl)]
     have h1 := Entails.trans (ctx_kyberKeyGenNeon pl) hSub
     refine Entails.trans
-      (Carbon.sepConj_mono
-        (Carbon.sepConj_mono (Carbon.sepConj_mono h1 hCtx) (Entails.refl _)) (Entails.refl _)) ?_
+      (AtomSep.sepConj_mono
+        (AtomSep.sepConj_mono (AtomSep.sepConj_mono h1 hCtx) (Entails.refl _)) (Entails.refl _)) ?_
     sep_perm
   refine Reaches.mono_pre hdup ?_
   have ha : plSub.atomAddr (subAtomRel idx bs rels).id =
@@ -295,7 +295,7 @@ private theorem with_kg_subAtomRel {onExit : ProcessOutcome → Prop} {pl : Link
       pl.atomAddr kyberKeyGenNeonAtom.id + BitVec.ofNat 64 endOff by
         rw [ha, BitVec.add_assoc, ← BitVec.ofNat_add, hend]]
   refine Reaches.mono_pre (Entails.trans hPQ ?_) hcont
-  unfold keepKgCtx; exact Carbon.sepConj_elim_right _ _
+  unfold keepKgCtx; exact AtomSep.sepConj_elim_right _ _
 
 end OpaqueCtx
 
@@ -327,15 +327,15 @@ private theorem step_kg_keccak2_1f {onExit : ProcessOutcome → Prop} {pl : Link
           ptsTo out2 .full (shake256List 128 msg1)) ∗ Frame) post) :
     Reaches onExit (pl.atomAddr kyberKeyGenNeonAtom.id + BitVec.ofNat 64 off) P post := by
   refine Reaches.mono_pre hp ?_
-  rw [Carbon.sepConj_assoc, Carbon.sepConj_assoc]; subst hrb_sp
+  rw [AtomSep.sepConj_assoc, AtomSep.sepConj_assoc]; subst hrb_sp
   refine step_call26_fast (Frame := Frame)
     (keccak2_136_1fSpec_frameX30 128 .full .full .full p0 p1 msg0 msg1)
     (ctx_kyberKeyGenNeon pl) hrel hven (by rw [htgt]; simp [LinkPlacement.targetBase])
     (AbiCallOk.mono_ctx (ctx_keccak pl) (hk.keccak2_136_1f_ok onExit 128 .full .full .full p0 p1 msg0 msg1))
     hkind hadd (by rw [htgt]; rfl) hw0 (by decide +kernel) hsp hcap ?_ (fun rb' hcs => ?_)
-  · dsimp only [keccak2_136_1fSpec]; rw [hx0, hx1, hx3, Carbon.sepConj_assoc]
-    exact Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_left _
-      (Carbon.pure_sepConj_intro_left ⟨Or.inr rfl, hx2, hx4, hlen_eq, hlen_lt, hp0_bnd, hp1_bnd⟩
+  · dsimp only [keccak2_136_1fSpec]; rw [hx0, hx1, hx3, AtomSep.sepConj_assoc]
+    exact AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_left _
+      (AtomSep.pure_sepConj_intro_left ⟨Or.inr rfl, hx2, hx4, hlen_eq, hlen_lt, hp0_bnd, hp1_bnd⟩
         Entails.rfl))
   · dsimp only [keccak2_136_1fSpec]; rw [hx0, hx1, hx3, csRegs_eq_of_preserved hcs]
     exact Reaches.mono_pre (by sep_frame) (hcont rb')
@@ -343,12 +343,12 @@ private theorem step_kg_keccak2_1f {onExit : ProcessOutcome → Prop} {pl : Link
 private theorem dataBytes_congr_pl {atom : ObjDataAtom} (pl pl' : LinkPlacement)
     {base : BitVec 64} (hnorel : atom.relocs = []) :
     ∀ (fuel off : Nat) (a s : List (BitVec 8)),
-      Carbon.ObjLink.dataAtomRealizesBytes atom pl base fuel off a s =
-        Carbon.ObjLink.dataAtomRealizesBytes atom pl' base fuel off a s := by
+      AtomSep.ObjLink.dataAtomRealizesBytes atom pl base fuel off a s =
+        AtomSep.ObjLink.dataAtomRealizesBytes atom pl' base fuel off a s := by
   intro fuel; induction fuel with
   | zero => intros; rfl
   | succ _ ih =>
-    intro off a s; unfold Carbon.ObjLink.dataAtomRealizesBytes
+    intro off a s; unfold AtomSep.ObjLink.dataAtomRealizesBytes
     split_ifs <;> simp only [relocSiteAt, hnorel, List.find?_nil, ih (off + 1)]
 
 private theorem roData_shiftPlSub {atom : ObjDataAtom} {pl : LinkPlacement}
@@ -358,7 +358,7 @@ private theorem roData_shiftPlSub {atom : ObjDataAtom} {pl : LinkPlacement}
       RODataAtomLoaded atom (shiftPlSub pl (subRelId idx) parentId start) := by
   have haddr : (shiftPlSub pl (subRelId idx) parentId start).atomAddr atom.id = pl.atomAddr atom.id := by
     simp [shiftPlSub, beq_eq_false_iff_ne.mp hne]
-  unfold RODataAtomLoaded Carbon.ObjLink.dataAtomRealizesSlice; simp only [haddr]
+  unfold RODataAtomLoaded AtomSep.ObjLink.dataAtomRealizesSlice; simp only [haddr]
   congr 1; funext slice
   rw [dataBytes_congr_pl pl (shiftPlSub pl (subRelId idx) parentId start) hnorel]
 
@@ -366,13 +366,13 @@ private theorem cbdRoAB_shiftPlSub (pl : LinkPlacement) :
     KyberKeyGenLoadedCtx pl ⊢
       KyberKeyGenCbdRoCtxA (shiftPlSub pl (subRelId 9103) kyberKeyGenNeonAtom.id 0x38bc) ∗
       KyberKeyGenCbdRoCtxB (shiftPlSub pl (subRelId 9103) kyberKeyGenNeonAtom.id 0x38bc) := by
-  conv => lhs; rw [Carbon.pers_dup (KyberKeyGenLoadedCtx pl)]
+  conv => lhs; rw [AtomSep.pers_dup (KyberKeyGenLoadedCtx pl)]
   have hA := ctx_cbdRoA pl
   have hB := ctx_cbdRoB pl
   unfold KyberKeyGenCbdRoCtxA at hA ⊢
   unfold KyberKeyGenCbdRoCtxB at hB ⊢
   repeat rw [← roData_shiftPlSub (pl := pl) (idx := 9103) (parentId := kyberKeyGenNeonAtom.id) (start := 0x38bc)]
-  exact Carbon.sepConj_mono hA hB
+  exact AtomSep.sepConj_mono hA hB
 
 private theorem cst16_kg_w128_eq :
     word128OfBytesLE cst16_off2ad0Atom.bytes 0 = 0x07060706030203020504050401000100#128 ∧
@@ -541,8 +541,8 @@ private theorem step_s_prf {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       { rbM with sp := sp, x19 := 33#64, x20 := sp + 0x5c12#64, x21 := sp + 0x5c33#64,
                  x24 := sp + 0x61d0#64, x29 := sp + 0x63a0#64 } by
       cases rbM; simp_all]
-  rw [← Carbon.sepConj_assoc, Carbon.sepConj_comm _ (KyberKeyGenLoadedCtx pl),
-      Carbon.sepConj_assoc]
+  rw [← AtomSep.sepConj_assoc, AtomSep.sepConj_comm _ (KyberKeyGenLoadedCtx pl),
+      AtomSep.sepConj_assoc]
   refine with_kg_subAtom (start := 0x3888) (len := 0x0030) (endOff := 0x38b8)
     (sPrf23_sub pl) (by decide) fun _ exitSub2 => ?_
   sym_block to 0x0030

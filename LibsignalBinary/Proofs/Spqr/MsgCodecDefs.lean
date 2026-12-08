@@ -35,12 +35,12 @@ namespace LibsignalBinary.Proofs.Spqr.MsgCodecDefs
 
 open Arm64 (BitfieldOp leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
+open AtomSep (AbiSpec SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU8 ptsToU64 ptsToUninit regsOwn StackBelow Reaches sepExists_intro
   bupd_intro bupd_frame_l bupd_frame_r goal_bupd_trans sepConj_mono_left sepConj_mono_right
   pure_sepConj_elim_left pure_sepConj_intro_left ptsTo_append ptsToUninit_add ptsTo_uninit_of_full
   CodeAtomLoaded RODataAtomLoaded)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.RustStd (rawVecMinNonZeroCap rawVecGrowCapGen)
 open CryptoVerification.LibsignalSpqrV1 (Epoch Error Message spqrPolyApi
   MAX_VARINT_BYTES_LEN decodeVarintLoop)
@@ -189,7 +189,7 @@ theorem forget_ptsTo (addr : BitVec 64) (bs : List (BitVec 8)) {n : Nat} (h : bs
 
 theorem bupd_with_frame {P A B frame Q : SepProp} (hab : A ⊢ |==> B) (h1 : P ⊢ A ∗ frame) (h2 : B ∗ frame ⊢ Q) :
     P ⊢ |==> Q :=
-  Entails.trans h1 (Entails.trans (Entails.trans (sepConj_mono_left frame hab) (bupd_frame_r B frame)) (Carbon.bupd_mono h2))
+  Entails.trans h1 (Entails.trans (Entails.trans (sepConj_mono_left frame hab) (bupd_frame_r B frame)) (AtomSep.bupd_mono h2))
 
 theorem with_cur_regs1 {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {rest : SepProp}
     {r : MachineRegs} {post : BitVec 64 → SepProp}
@@ -224,13 +224,13 @@ theorem take1_getD_eq_head : ∀ (l : List (BitVec 8)) (h : l ≠ []), (l.take 1
   | _ :: _, _ => rfl
 
 theorem writeSlice_exact_eq {old xs : List (BitVec 8)} (h : old.length = xs.length) :
-    Carbon.Pure.writeSlice old 0 xs = xs := by
-  unfold Carbon.Pure.writeSlice
+    AtomSep.Pure.writeSlice old 0 xs = xs := by
+  unfold AtomSep.Pure.writeSlice
   rw [List.take_zero, List.nil_append, List.drop_eq_nil_of_le (by omega), List.append_nil]
 
 theorem writeSlice25_pair {old q0 q1 : List (BitVec 8)} (hold : old.length = 25) (hq0 : q0.length = 16) (hq1 : q1.length = 16) :
-    Carbon.Pure.writeSlice (Carbon.Pure.writeSlice old 0 q0) 9 q1 = q0.take 9 ++ q1 := by
-  unfold Carbon.Pure.writeSlice
+    AtomSep.Pure.writeSlice (AtomSep.Pure.writeSlice old 0 q0) 9 q1 = q0.take 9 ++ q1 := by
+  unfold AtomSep.Pure.writeSlice
   rw [List.take_zero, List.nil_append, List.take_append_of_le_length (by omega), List.drop_eq_nil_of_le (by simp [hold, hq0, hq1]), List.append_nil]
 
 theorem lsr64_ubfm_eq_16 (v : BitVec 64) :
@@ -270,13 +270,13 @@ theorem singleton_head_eq_take1 : ∀ (l : List (BitVec 8)) (h : l ≠ []), [l.h
   | _ :: _, _ => rfl
 
 theorem readSlice_pair25_0 {q0 q1 : List (BitVec 8)} (hq0 : q0.length = 16) (_hq1 : q1.length = 16)
-    (hov : q0.drop 9 = q1.take 7) : Carbon.Pure.readSlice (q0.take 9 ++ q1) 0 16 = q0 := by
-  unfold Carbon.Pure.readSlice; rw [List.drop_zero]; have hlen9 : (q0.take 9).length = 9 := by simp [hq0]
+    (hov : q0.drop 9 = q1.take 7) : AtomSep.Pure.readSlice (q0.take 9 ++ q1) 0 16 = q0 := by
+  unfold AtomSep.Pure.readSlice; rw [List.drop_zero]; have hlen9 : (q0.take 9).length = 9 := by simp [hq0]
   rw [show (16 : Nat) = 9 + 7 from rfl, List.take_append, hlen9, show 9 + 7 - 9 = 7 by decide, List.take_of_length_le (by omega), ← hov, List.take_append_drop]
 
 theorem readSlice_pair25_9 {p9 q1 : List (BitVec 8)} (hp9 : p9.length = 9) (hq1 : q1.length = 16) :
-    Carbon.Pure.readSlice (p9 ++ q1) 9 16 = q1 := by
-  unfold Carbon.Pure.readSlice; rw [List.drop_append, hp9, Nat.sub_self, List.drop_eq_nil_of_le (by omega), List.nil_append, List.drop_zero, List.take_of_length_le (by omega)]
+    AtomSep.Pure.readSlice (p9 ++ q1) 9 16 = q1 := by
+  unfold AtomSep.Pure.readSlice; rw [List.drop_append, hp9, Nat.sub_self, List.drop_eq_nil_of_le (by omega), List.nil_append, List.drop_zero, List.take_of_length_le (by omega)]
 
 theorem chunk32_reassemble {c32 : List (BitVec 8)} (h32 : c32.length = 32) :
     let q0 := (c32.drop 7).take 16; let q1 := (c32.drop 16).take 16
@@ -311,7 +311,7 @@ theorem messageOwnCt1AckByte_to_MessageOwn (ptr : BitVec 64) (dq : Dfrac) (msg :
   rcases hpay : msg.payload with _ | _ | _ | _ | ⟨b⟩ | _ | _ <;> try exact Entails.rfl
   unfold MessageOwn; rw [hpay]
   apply pure_sepConj_elim_left; intro h48; refine pure_sepConj_intro_left h48 (sepConj_mono_right _ ?_)
-  refine Carbon.sepExists_elim fun tail38 => pure_sepConj_elim_left fun h38 => ?_
+  refine AtomSep.sepExists_elim fun tail38 => pure_sepConj_elim_left fun h38 => ?_
   have hm : (ptsToU8 (ptr + 9#64) dq (if b then 1#8 else 0#8) ∗ ptsTo (ptr + 0x0a#64) dq tail38) =
       ptsTo (ptr + 9#64) dq ((if b then 1#8 else 0#8) :: tail38) := by
     dsimp [ptsToU8]
@@ -364,12 +364,7 @@ theorem messageDeserializeOutOwnCt1AckByte_to_outOwn (outPtr : BitVec 64) (dq : 
       ptsTo argsPtr .full (leBytes64 valPtr ++ leBytes64 (pl.symAddr extDisplayU8Sym)) ∗
       ptsToU8 valPtr dqVal val ∗ heap physAfter slotsAfter
 
-@[simp] theorem allocFmtFormatInnerU8Spec_frameX16 (pl : LinkPlacement) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (piecesPtr argsPtr valPtr sretPtr : BitVec 64) (dqVal : Dfrac) (val : BitVec 8) (pa sa pn sln sn : Nat) :
-    (allocFmtFormatInnerU8Spec pl heap block piecesPtr argsPtr valPtr sretPtr dqVal val pa sa pn sln sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem allocFmtFormatInnerU8Spec_frameX30 (pl : LinkPlacement) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (piecesPtr argsPtr valPtr sretPtr : BitVec 64) (dqVal : Dfrac) (val : BitVec 8) (pa sa pn sln sn : Nat) :
-    (allocFmtFormatInnerU8Spec pl heap block piecesPtr argsPtr valPtr sretPtr dqVal val pa sa pn sln sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames allocFmtFormatInnerU8Spec
 
 @[expose] def messageDeserializeSpec (heap : Nat → Nat → SepProp)
     (outPtr remPtr : BitVec 64) (dqRem : Dfrac) (epoch : Epoch) (rem : List (BitVec 8))
@@ -388,12 +383,7 @@ theorem messageDeserializeOutOwnCt1AckByte_to_outOwn (outPtr : BitVec 64) (dq : 
       MessageDeserializeOutOwn outPtr .full (Message.deserialize spqrPolyApi epoch rem) ∗
       ptsTo remPtr dqRem rem ∗ heap physAfter slotsAfter
 
-@[simp] theorem messageDeserializeSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (outPtr remPtr : BitVec 64) (dqRem : Dfrac) (epoch : Epoch) (rem : List (BitVec 8)) (pa sa pn sn stn : Nat) :
-    (messageDeserializeSpec heap outPtr remPtr dqRem epoch rem pa sa pn sn stn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem messageDeserializeSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (outPtr remPtr : BitVec 64) (dqRem : Dfrac) (epoch : Epoch) (rem : List (BitVec 8)) (pa sa pn sn stn : Nat) :
-    (messageDeserializeSpec heap outPtr remPtr dqRem epoch rem pa sa pn sn stn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames messageDeserializeSpec
 
 @[expose] def messageDeserializeCt1AckByteSpec (heap : Nat → Nat → SepProp)
     (outPtr remPtr : BitVec 64) (dqRem : Dfrac) (epoch : Epoch) (rem : List (BitVec 8))
@@ -465,7 +455,7 @@ theorem deserFrame_to_uninit {rb : MachineRegs} {stn : Nat} (_hsp0 : (rb.sp - 14
         ptsTo_append (by simp [h3, h16]), List.length_singleton, BitVec.add_assoc, show (0x4c#64 : BitVec 64) + 1#64 = 0x4d#64 from rfl,
         ptsTo_append (by simp [h3, h16]), h3, BitVec.add_assoc, show (0x4d#64 : BitVec 64) + 3#64 = 0x50#64 from rfl]
   have hf96 : (ptsToUninit sp0 8 ∗ ptsTo (sp0 + 8#64) .full (s24 ++ s25 ++ s11 ++ s4 ++ s2 ++ s2b ++ [b0] ++ s3 ++ s16)) ⊢ |==> ptsToUninit sp0 96 := by
-    refine Entails.trans (Entails.trans (sepConj_mono_right _ (ptsTo_uninit_of_full _ _)) (bupd_frame_l _ _)) (Carbon.bupd_mono ?_)
+    refine Entails.trans (Entails.trans (sepConj_mono_right _ (ptsTo_uninit_of_full _ _)) (bupd_frame_l _ _)) (AtomSep.bupd_mono ?_)
     simp only [List.length_append, List.length_singleton, h24, h25, h11, h4, h2, h2b, h3, h16]
     rw [← ptsToUninit_add (m := 8) (n := 88) (by omega)]; exact Entails.rfl
   dsimp only [sp0] at hm88 hf96
@@ -541,7 +531,7 @@ theorem mdes_err_epilogue {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
         ptsTo (outPtr + 0x28#64) .full (sInit.drop 40) ∗ ptsTo remPtr dqRem rem ∗ heap paF saF) :=
     goal_bupd_trans _ _ _ (Entails.trans (sepConj_mono_left _ (deserFrame_to_uninit hsp0_nw hl)) (bupd_frame_r _ _))
       (Entails.trans (sepConj_mono_right _ (Entails.trans (sepConj_mono_left _ (uninit48_split_err outPtr sInit hs48 hout48)) (bupd_frame_r _ _)))
-        (Entails.trans (bupd_frame_l _ _) (Carbon.bupd_mono (by sep_perm))))
+        (Entails.trans (bupd_frame_l _ _) (AtomSep.bupd_mono (by sep_perm))))
   refine reaches_bupd_from_2nd hf_all ?_
   have hpack := pack_msgDecode_err outPtr hout48 (sInit.take 8) ((sInit.drop 9).take 7) ((sInit.drop 17).take 23) (sInit.drop 40)
     (by simp [hs48]) (by simp [hs48]) (by simp [hs48]) (by simp [hs48])

@@ -19,7 +19,7 @@ public import ProofLib.VDec.IR.Syntax
 - **Layer / Role**: Untrusted verification infrastructure (`Role::Proof`, `0` TCB edits).
 - **Purpose**:
   - Represents a decoded function CFG (`MachCFG`) as basic blocks positioned at 4-byte-aligned
-    offsets inside a `Carbon.ObjLink.CodeAtom`.
+    offsets inside a `AtomSep.ObjLink.CodeAtom`.
   - Provides a fast, purely structural, `decide +kernel`-friendly checker `checkMachAtom` that
     verifies every instruction word decodes via trusted `Arm64.decode` to the exact `MachBlock`
     instruction with zero relocations (see `VDec.Lift.FnCFG` for relocated calls and addressing).
@@ -31,7 +31,7 @@ set_option autoImplicit false
 
 namespace VDec.Lift
 
-open Arm64 Carbon Carbon.ObjLink
+open Arm64 AtomSep AtomSep.ObjLink
 
 /-- A basic block of decoded non-relocated AArch64 instructions at byte offset `startOff` in a
     `CodeAtom`: straight-line `insts` followed by a single control-flow terminator `term`. -/

@@ -38,7 +38,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.ProtoCodecDefs
 
 open Arm64
-open Carbon (
+open AtomSep (
   AbiSpec SepProp Dfrac
   ptsTo ptsToU64 ptsToUninit
 )
@@ -122,23 +122,7 @@ stack-capacity invariant `es.length ≤ maxStack ∧ stackCap ≤ 4 * es.length`
         ProstDecodeErrOwn block rb'.x1 0 ∗
         heap physAfter slotsAfter
 
-@[simp]
-theorem prostDecodeVarintSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (prostDecodeVarintSpec heap block bufPtrPtr slicePtr dataPtr dq bs
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem prostDecodeVarintSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (prostDecodeVarintSpec heap block bufPtrPtr slicePtr dataPtr dq bs
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostDecodeVarintSpec
 
 /-- `prost::encoding::skip_field(wt @ w0, tag @ w1, bufPtrPtr @ x2, depth @ w3)
 -> Result<(), DecodeError>` (`x0 = 0` on `Ok`; `x0 = errPtr` on `Err`). -/
@@ -175,25 +159,7 @@ theorem prostDecodeVarintSpec_frameX30 (heap : Nat → Nat → SepProp)
         ProstDecodeErrOwn block rb'.x0 0 ∗
         heap physAfter slotsAfter
 
-@[simp]
-theorem prostSkipFieldSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (wt : WireType) (tag : BitVec 32) (depth : Nat)
-    (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (prostSkipFieldSpec heap block wt tag depth bufPtrPtr slicePtr dataPtr dq bs
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem prostSkipFieldSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (wt : WireType) (tag : BitVec 32) (depth : Nat)
-    (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (prostSkipFieldSpec heap block wt tag depth bufPtrPtr slicePtr dataPtr dq bs
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostSkipFieldSpec
 
 /-- `prost::encoding::bytes::merge<Vec<u8>, &[u8]>(wt @ w0, vecPtr @ x1, bufPtrPtr @ x2)
 -> Result<(), DecodeError>`. -/
@@ -234,25 +200,7 @@ theorem prostSkipFieldSpec_frameX30 (heap : Nat → Nat → SepProp)
         ProstDecodeErrOwn block rb'.x0 0 ∗
         heap physAfter slotsAfter
 
-@[simp]
-theorem prostBytesMergeSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (wt : WireType) (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (oldBs bs : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (prostBytesMergeSpec heap block wt vecPtr bufPtrPtr slicePtr dataPtr dq oldBs bs
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem prostBytesMergeSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (wt : WireType) (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (oldBs bs : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (prostBytesMergeSpec heap block wt vecPtr bufPtrPtr slicePtr dataPtr dq oldBs bs
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostBytesMergeSpec
 
 /-- `prost::encoding::varint::encode_varint<Vec<u8>>(val @ x0, vecPtr @ x1)`. -/
 @[expose] def prostEncodeVarintSpec (heap : Nat → Nat → SepProp)
@@ -272,23 +220,7 @@ theorem prostBytesMergeSpec_frameX30 (heap : Nat → Nat → SepProp)
       SpqrByteVecOwn block vecPtr .full (bs ++ encodeVarint val) ∗
       heap physAfter slotsAfter
 
-@[simp]
-theorem prostEncodeVarintSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (val : BitVec 64) (vecPtr : BitVec 64) (bs : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (prostEncodeVarintSpec heap block val vecPtr bs
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem prostEncodeVarintSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (val : BitVec 64) (vecPtr : BitVec 64) (bs : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (prostEncodeVarintSpec heap block val vecPtr bs
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostEncodeVarintSpec
 
 /-- `prost::encoding::bytes::encode_repeated<Vec<u8>, Vec<u8>>(tag @ w0, slicePtr @ x1,
 sliceLen @ x2, vecPtr @ x3)`. -/
@@ -317,25 +249,7 @@ sliceLen @ x2, vecPtr @ x3)`. -/
       SpqrByteVecOwn block vecPtr .full (bs ++ encodeRepeatedBytes tag vss) ∗
       heap physAfter slotsAfter
 
-@[simp]
-theorem prostBytesEncodeRepeatedSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (tag : BitVec 32) (slicePtr vecPtr : BitVec 64) (dq : Dfrac)
-    (vss : List (List (BitVec 8))) (bs : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (prostBytesEncodeRepeatedSpec heap block tag slicePtr vecPtr dq vss bs
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem prostBytesEncodeRepeatedSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (tag : BitVec 32) (slicePtr vecPtr : BitVec 64) (dq : Dfrac)
-    (vss : List (List (BitVec 8))) (bs : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (prostBytesEncodeRepeatedSpec heap block tag slicePtr vecPtr dq vss bs
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostBytesEncodeRepeatedSpec
 
 /-! ## 3. Generic `Message::encoded_len`, `message::merge`, & Top-Level Entrypoint `AbiSpec`s -/
 
@@ -350,17 +264,7 @@ theorem prostBytesEncodeRepeatedSpec_frameX30 (heap : Nat → Nat → SepProp)
     ⌜rb'.x0 = BitVec.ofNat 64 encLen⌝ ∗
     ownPred
 
-@[simp]
-theorem prostEncodedLenSpec_frameX16 (selfPtr : BitVec 64) (ownPred : SepProp)
-    (encLen stackNeed : Nat) :
-    (prostEncodedLenSpec selfPtr ownPred encLen stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem prostEncodedLenSpec_frameX30 (selfPtr : BitVec 64) (ownPred : SepProp)
-    (encLen stackNeed : Nat) :
-    (prostEncodedLenSpec selfPtr ownPred encLen stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostEncodedLenSpec
 
 /-- Generic `prost::encoding::message::merge<M, &[u8]>(wt @ w0, msgPtr @ x1, bufPtrPtr @ x2,
 depth @ w3) -> Result<(), DecodeError>` contract:
@@ -409,35 +313,7 @@ depth @ w3) -> Result<(), DecodeError>` contract:
         ProstDecodeErrOwn block rb'.x0 maxStack ∗
         heap physAfter slotsAfter
 
-@[simp]
-theorem prostMessageMergeSpec_frameX16 {M : Type}
-    (msgOwn : (BitVec 64 → Nat → SepProp) → BitVec 64 → Dfrac → M → SepProp)
-    (mergeField : M → BitVec 32 → WireType → List (BitVec 8) → Nat →
-      Except DecodeErr (M × List (BitVec 8)))
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (wt : WireType) (depth maxStack : Nat)
-    (msgPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (m : M) (bs : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (prostMessageMergeSpec msgOwn mergeField heap block wt depth maxStack
-      msgPtr bufPtrPtr slicePtr dataPtr dq m bs
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem prostMessageMergeSpec_frameX30 {M : Type}
-    (msgOwn : (BitVec 64 → Nat → SepProp) → BitVec 64 → Dfrac → M → SepProp)
-    (mergeField : M → BitVec 32 → WireType → List (BitVec 8) → Nat →
-      Except DecodeErr (M × List (BitVec 8)))
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (wt : WireType) (depth maxStack : Nat)
-    (msgPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (m : M) (bs : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (prostMessageMergeSpec msgOwn mergeField heap block wt depth maxStack
-      msgPtr bufPtrPtr slicePtr dataPtr dq m bs
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostMessageMergeSpec
 
 /-- ABI contract for `PqRatchetState::encode_to_vec(outVecPtr @ x0, selfPtr @ x1)`:
 internal Rust ABI writing `SpqrByteVecOwn` of `Proto.encodeState st` at `x0` (NOT `x8`). -/
@@ -462,23 +338,7 @@ internal Rust ABI writing `SpqrByteVecOwn` of `Proto.encodeState st` at `x0` (NO
       PqRatchetStatePBOwn block selfPtr dq st ∗
       heap physAfter slotsAfter
 
-@[simp]
-theorem pqRatchetEncodeToVecSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (outVecPtr selfPtr : BitVec 64) (dq : Dfrac) (st : PqRatchetState)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (pqRatchetEncodeToVecSpec heap block outVecPtr selfPtr dq st
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem pqRatchetEncodeToVecSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (outVecPtr selfPtr : BitVec 64) (dq : Dfrac) (st : PqRatchetState)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (pqRatchetEncodeToVecSpec heap block outVecPtr selfPtr dq st
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames pqRatchetEncodeToVecSpec
 
 /-- ABI contract for `spqr::decode_state(vecHdrPtr @ x0, sretPtr @ x8)` (`spqrDecodeStateSym`),
 connected directly to `Proto.spqrDecodeState` (and hence `(spqrDeps F K).decodeState`). -/
@@ -503,22 +363,6 @@ connected directly to `Proto.spqrDecodeState` (and hence `(spqrDeps F K).decodeS
       SpqrByteVecOwn block vecHdrPtr dq bs ∗
       heap physAfter slotsAfter
 
-@[simp]
-theorem spqrDecodeStateSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (vecHdrPtr sretPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (spqrDecodeStateSpec heap block vecHdrPtr sretPtr dq bs
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem spqrDecodeStateSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (vecHdrPtr sretPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (spqrDecodeStateSpec heap block vecHdrPtr sretPtr dq bs
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames spqrDecodeStateSpec
 
 end LibsignalBinary.Proofs.Spqr.ProtoCodecDefs

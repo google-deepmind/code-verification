@@ -92,15 +92,12 @@ private theorem rcvTie_block_vis {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     runMoves_cons_snd, rcvTie_invisible_vis_nil post _ hpost, List.append_nil] at hm
   rwa [TR.runTrace_append]
 
-abbrev TieStEntry :=
-  DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState)
+abbrev TieStEntry := DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TRState)
 
 abbrev TieTREntry := TR.RecvDec.TREntry
 
-theorem le_logSkippedKeysTr_tie (s : SessionInfo) (pk : DY.Bytes) (rIdx srcIdx : Nat)
-    (ck : DY.Bytes) (idx : UInt32) :
-    ∀ (cnt : Nat) (tr : ExecTrace),
-      tr ≤ TR.RecvDec.logSkippedKeysTr s pk rIdx srcIdx ck idx cnt tr
+theorem le_logSkippedKeysTr_tie (s : SessionInfo) (pk : DY.Bytes) (rIdx srcIdx : Nat) (ck : DY.Bytes) (idx : UInt32) :
+    ∀ (cnt : Nat) (tr : ExecTrace), tr ≤ TR.RecvDec.logSkippedKeysTr s pk rIdx srcIdx ck idx cnt tr
   | 0, tr => DY.Trace.le_refl tr
   | cnt + 1, _tr =>
     DY.Trace.le_trans _ _ _ (DY.Trace.append_le _ _)
@@ -110,17 +107,14 @@ theorem le_decTailTr (tr₀ : ExecTrace) (me : Participant) (stateIdx : Nat) (st
     (c c' : RecvChain) (pk seed pqSalt ptTerm spqr' : DY.Bytes) (n : UInt32) :
     tr₀ ≤ TR.RecvDec.decTailTr tr₀ me stateIdx st c c' pk seed pqSalt ptTerm spqr' n := by
   unfold TR.RecvDec.decTailTr
-  exact DY.Trace.le_trans _ _ _ (le_logSkippedKeysTr_tie _ _ _ _ _ _ _ _)
-    (DY.Trace.le_trans _ _ _
+  exact DY.Trace.le_trans _ _ _ (le_logSkippedKeysTr_tie _ _ _ _ _ _ _ _) (DY.Trace.le_trans _ _ _
       (DY.Trace.le_trans _ _ _ (DY.Trace.append_le _ _) (DY.Trace.append_le _ _))
       (DY.Trace.append_le _ _))
 
-theorem le_decRatchetPreTr (tr₀ : ExecTrace) (me : Participant) (st1 : TRState)
-    (pk key : DY.Bytes) :
+theorem le_decRatchetPreTr (tr₀ : ExecTrace) (me : Participant) (st1 : TRState) (pk key : DY.Bytes) :
     tr₀ ≤ TR.RecvDec.decRatchetPreTr tr₀ me st1 pk key := by
   unfold TR.RecvDec.decRatchetPreTr
-  exact DY.Trace.le_trans _ _ _
-    (DY.Trace.le_trans _ _ _
+  exact DY.Trace.le_trans _ _ _ (DY.Trace.le_trans _ _ _
       (DY.Trace.le_trans _ _ _ (DY.Trace.append_le _ _) (DY.Trace.append_le _ _))
       (DY.Trace.append_le _ _))
     (DY.Trace.append_le _ _)
@@ -131,8 +125,7 @@ theorem eventLoggedAt_decTailTr_skippedKeyStored
     {s' : SessionInfo} {pk' seed' : DY.Bytes} {n' : UInt32} {rIdx' src' i' : Nat}
     (h : (TR.RecvDec.decTailTr tr₀ me stateIdx st c c' pk seed pqSalt ptTerm spqr' n).EventLoggedAt
       (TREvent.SkippedKeyStored s' pk' n' seed' rIdx' src') i') :
-    tr₀.EventLoggedAt (TREvent.SkippedKeyStored s' pk' n' seed' rIdx' src') i' ∨
-      (pk' = pk ∧ src' = stateIdx) := by
+    tr₀.EventLoggedAt (TREvent.SkippedKeyStored s' pk' n' seed' rIdx' src') i' ∨ (pk' = pk ∧ src' = stateIdx) := by
   let tr_sk := TR.RecvDec.logSkippedKeysTr (st.sessionInfo me) pk c.rIdx stateIdx c.chainKey c.index
     (n.toNat - c.index.toNat) tr₀
   have hlog_sk : tr_sk.EventLoggedAt (TREvent.SkippedKeyStored s' pk' n' seed' rIdx' src') i' := by
@@ -213,12 +206,10 @@ step takes the no-ratchet branch and preserves `SkippedInstallByteFresh`. -/
 theorem rcv_skippedInstallByteFresh_decrypt_noRatchet
     {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms₀ pre post : List Move}
     {p : Participant} {stateIdx msgIdx pqIdx : Nat} {spqrMsgIdx : UInt32} {wrapped : Bool}
-    {acc : List MachineEvent} {body : HwBytes} {sm : StateAndMessage}
-    (hB : XplBlock interpretation r₀ S who g ms₀
+    {acc : List MachineEvent} {body : HwBytes} {sm : StateAndMessage} (hB : XplBlock interpretation r₀ S who g ms₀
       (pre ++ .decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped :: post) acc
       (.recv (wireWhisperTag :: body) :: [.accept sm.message]))
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre)
-    (hpost : MovesFrom InvisibleNoEffect
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r₀ ms₀) pre) (hpost : MovesFrom InvisibleNoEffect
       ((Move.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped).next (runMoves pre (runTraceMoves r₀ ms₀)).1) post)
     (hBF : TR.SkippedInstallByteFresh interpretation S g r₀ (ms₀ ++ pre)) :
     TR.SkippedInstallByteFresh interpretation S g r₀
@@ -227,8 +218,7 @@ theorem rcv_skippedInstallByteFresh_decrypt_noRatchet
   have hmatch := rcvTie_block_vis interpretation hB hpre hpost
   obtain ⟨st, t, msg, c, c', seed, spqr', key, pqSalt, ptTerm, hst, hmsg, hparse, hver, _hrcf,
       hfind, _hidx, hcons, hspqr, hpqSalt, hmac_eq, hdec, _hpt⟩ :=
-    noRatchet_of_matched hmatch
-      (fun d hd => by
+    noRatchet_of_matched hmatch (fun d hd => by
         rcases hd with _ | ⟨_, _ | ⟨_, hd⟩⟩
         · intro h; cases h
         · intro h; cases h
@@ -236,8 +226,7 @@ theorem rcv_skippedInstallByteFresh_decrypt_noRatchet
       ⟨.accept sm.message, by simp, rfl⟩
   let tr₀ := runTraceMoves r₀ ms
   let tr_k := tr₀.append (⟨key⟩ : DY.Network.ExecEntryT)
-  have htr_post :
-      runTraceMoves r₀ (ms ++ [.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped]) =
+  have htr_post : runTraceMoves r₀ (ms ++ [.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped]) =
       TR.RecvDec.decTailTr tr_k p stateIdx st c c' msg.ratchetKey seed pqSalt ptTerm spqr' msg.counter := by
     rw [TR.runTrace_snoc]
     exact TR.RecvDec.decrypt_next_noRatchet_eq hst hmsg hparse hver hfind hcons hspqr hpqSalt hmac_eq hdec
@@ -250,9 +239,7 @@ theorem rcv_skippedInstallByteFresh_decrypt_noRatchet
     dsimp only [tr_k] at hlog
     rw [TR.RecvDec.at?_append_non_entry _ _ rfl] at hlog
     exact hlog
-  have hst_pre : ∀ {p₀ : Participant} {st₀ : TRState} {src : Nat},
-      src < tr₀.length →
-      TR.TRStateStoredAt p₀ st₀ src
+  have hst_pre : ∀ {p₀ : Participant} {st₀ : TRState} {src : Nat}, src < tr₀.length → TR.TRStateStoredAt p₀ st₀ src
         (TR.RecvDec.decTailTr tr_k p stateIdx st c c' msg.ratchetKey seed pqSalt ptTerm spqr' msg.counter) →
       TR.TRStateStoredAt p₀ st₀ src tr₀ := by
     intro p₀ st₀ src hlt hst_tail
@@ -262,8 +249,7 @@ theorem rcv_skippedInstallByteFresh_decrypt_noRatchet
       exact TR.le_runMoves_fst [.decrypt p stateIdx msgIdx pqIdx spqrMsgIdx wrapped] tr₀
     exact TR.trStateStoredAt_of_le_of_lt hle_tail hlt hst_tail
   have hstH : TR.TRStateStoredAt p st stateIdx tr_k := by
-    have hat0 : TR.TRStateStoredAt p st stateIdx tr₀ :=
-      TR.FreshSigma.at?_eq_some_of_getLocalState_some hst
+    have hat0 : TR.TRStateStoredAt p st stateIdx tr₀ := TR.FreshSigma.at?_eq_some_of_getLocalState_some hst
     change (tr_k.at? stateIdx : Option TieStEntry) = some ⟨⟨p, st⟩⟩
     dsimp only [tr_k]
     rw [TR.RecvDec.at?_append_non_entry _ _ rfl]

@@ -22,19 +22,8 @@ import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppExpr
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimBase
 import Computational.Proofs.WordRAM.Form1.Composition.Inst1
 import Computational.Proofs.WordRAM.Form1.Composition.PureifyOps
-import Computational.Proofs.WordRAM.Session.Fig8LiftSOK
 
-/-!
-# `KEOK` projection rules: `fst` / `snd` (`HaltedKindKEOKProj`, #67 Dl arm)
-
-Untrusted, proofs only. Compositional `KEOK` rules for the product projections, companions to
-`KEOK.pair`. Both handle `qFree = true` (pure `ret`) and `qFree = false`
-(`.bind (lowerKindE ea) (.ret (head (.var 0)))`) internally. The post of the projection is the
-existential image of the pair post:
-
-* `KEOK.fst`: `Qa ρ p` ⟹ `fun ρ x => ∃ y, Qa ρ (x, y)`, cost `Ba`.
-* `KEOK.snd`: `Qa ρ p` ⟹ `fun ρ y => ∃ x, Qa ρ (x, y)`, cost `Ba`.
--/
+/-! # `KEOK` projection rules: `fst` / `snd` (`HaltedKindKEOKProj`) -/
 
 public section
 
@@ -55,16 +44,13 @@ open Computational.Proofs.WordRAM.Compile.DynSites (SiteD)
 open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW exprFitsW gsupp wireEval)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimBase (KindOK lowerKindE
-  lowerKindE_pure)
+  lowerKindE_pure pureifyExpr_eval)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimExpr (KEOK isPureE2EOp_of_qFree)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppExpr (lowerKindE_fst_nq
   lowerKindE_snd_nq)
 open Computational.Proofs.WordRAM.Form1.Composition.Inst1 (compKindIface hwPos)
 open Computational.Proofs.WordRAM.Form1.Composition.PureifyOps (IsPureE2EOp)
-open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (envHd envTl)
 
-/-- Unpack a `KindOK` triple for a `ret` (local copy of the private helper in
-`HaltedKindSimExpr`). -/
 private theorem kindOK_ret_unpack {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : OracleSpec ι}
     {I : Iface S₀ T} {w : ℕ} {enc : (b : S₀.Base) → S₀.den b → List Bool}
     {A : AnsPred I} {Q_dom : ∀ g : I.Tag, (I.dom g).denote → Prop} {W : SiteD O I}
@@ -72,13 +58,11 @@ private theorem kindOK_ret_unpack {S₀ : Sig} {O : Ops S₀} {ι : Type} {T : O
     {Q : Env Γ → t.denote → Prop} {B : ℕ}
     (h : KindOK w enc A Q_dom W P (.ret e) Q B) (ρ : Env Γ)
     (hp : P ρ) (hρ : EnvFitsW w enc ρ) :
-    exprFitsW w enc e ρ ∧ Q ρ (e.eval ρ) ∧ exprWork W.f e ρ ≤ B := by
-  have hf : exprFitsW w enc e ρ := h.sok.fits ρ hp hρ
-  have hmem : e.eval ρ ∈ gsupp I A (wireEval (Comp.ret e : Comp O I Γ t) ρ) := by
-    simp [wireEval, gsupp]
-  exact ⟨hf, h.sok.post ρ hp hρ (e.eval ρ) hmem, h.sok.dyn ρ hp hρ⟩
+    exprFitsW w enc e ρ ∧ Q ρ (e.eval ρ) ∧ exprWork W.f e ρ ≤ B :=
+  ⟨h.sok.fits ρ hp hρ,
+   h.sok.post ρ hp hρ (e.eval ρ) (by simp [wireEval, gsupp]),
+   h.sok.dyn ρ hp hρ⟩
 
-/-- Compositional `fst` rule for `KEOK` (handles both `qFree = true` and `qFree = false`). -/
 theorem KEOK.fst {S : Setup} {ℓ w cap : ℕ} {Pt : Type} [BitCodec Pt]
     {MP : ModelPrimArgs ℓ Pt} {hWin : RAMWordWindow w}
     {qc : QueryCode (compKindIface S ℓ Pt MP w (hwPos hWin))}
@@ -96,26 +80,16 @@ theorem KEOK.fst {S : Setup} {ℓ w cap : ℕ} {Pt : Type} [BitCodec Pt]
     unfold KEOK at ha ⊢
     rw [lowerKindE_pure S ℓ MP w (hwPos hWin) ea hpa] at ha
     rw [lowerKindE_pure S ℓ MP w (hwPos hWin) (.fst ea) hp]
-    refine KindOK.ret _ _ _
-      (fun ρ hPρ hρ => (kindOK_ret_unpack ha ρ hPρ hρ).1)
+    refine KindOK.ret _ _ _ (fun ρ hPρ hρ => (kindOK_ret_unpack ha ρ hPρ hρ).1)
       (fun ρ hPρ hρ => by
         have hqa := (kindOK_ret_unpack ha ρ hPρ hρ).2.1
-        rw [HaltedKindSimBase.pureifyExpr_eval] at hqa
-        rw [HaltedKindSimBase.pureifyExpr_eval (.fst ea) hp ρ]
-        exact ⟨_, hqa⟩)
+        rw [pureifyExpr_eval] at hqa; rw [pureifyExpr_eval (.fst ea) hp ρ]; exact ⟨_, hqa⟩)
       (fun ρ hPρ hρ => (kindOK_ret_unpack ha ρ hPρ hρ).2.2)
-  · have hqf : qFree (modelRawTbl ℓ Pt (keyIndSpec S) MP) (.fst ea) = false :=
-      Bool.eq_false_iff.2 hq
-    unfold KEOK
-    rw [lowerKindE_fst_nq S ℓ MP w (hwPos hWin) ea hqf]
-    refine (ha.bind (KindOK.ret _ _ _ (B := 0)
-      (fun _ _ _ => by trivial)
-      (fun ρ' ⟨_, hqa⟩ _ => by
-        rcases ρ' with _ | ⟨p, ρ⟩
-        exact ⟨p.2, hqa⟩)
-      (fun _ _ _ => le_rfl))).conseq (fun _ h => h) (fun _ _ _ h => h) (by omega)
+  · unfold KEOK; rw [lowerKindE_fst_nq S ℓ MP w (hwPos hWin) ea (Bool.eq_false_iff.2 hq)]
+    exact (ha.bind (KindOK.ret _ _ _ (B := 0) (fun _ _ _ => by trivial)
+      (fun | .cons p _, ⟨_, hqa⟩, _ => ⟨p.2, hqa⟩) (fun _ _ _ => le_rfl))).conseq
+      (fun _ h => h) (fun _ _ _ h => h) (by omega)
 
-/-- Compositional `snd` rule for `KEOK` (handles both `qFree = true` and `qFree = false`). -/
 theorem KEOK.snd {S : Setup} {ℓ w cap : ℕ} {Pt : Type} [BitCodec Pt]
     {MP : ModelPrimArgs ℓ Pt} {hWin : RAMWordWindow w}
     {qc : QueryCode (compKindIface S ℓ Pt MP w (hwPos hWin))}
@@ -133,23 +107,14 @@ theorem KEOK.snd {S : Setup} {ℓ w cap : ℕ} {Pt : Type} [BitCodec Pt]
     unfold KEOK at ha ⊢
     rw [lowerKindE_pure S ℓ MP w (hwPos hWin) ea hpa] at ha
     rw [lowerKindE_pure S ℓ MP w (hwPos hWin) (.snd ea) hp]
-    refine KindOK.ret _ _ _
-      (fun ρ hPρ hρ => (kindOK_ret_unpack ha ρ hPρ hρ).1)
+    refine KindOK.ret _ _ _ (fun ρ hPρ hρ => (kindOK_ret_unpack ha ρ hPρ hρ).1)
       (fun ρ hPρ hρ => by
         have hqa := (kindOK_ret_unpack ha ρ hPρ hρ).2.1
-        rw [HaltedKindSimBase.pureifyExpr_eval] at hqa
-        rw [HaltedKindSimBase.pureifyExpr_eval (.snd ea) hp ρ]
-        exact ⟨_, hqa⟩)
+        rw [pureifyExpr_eval] at hqa; rw [pureifyExpr_eval (.snd ea) hp ρ]; exact ⟨_, hqa⟩)
       (fun ρ hPρ hρ => (kindOK_ret_unpack ha ρ hPρ hρ).2.2)
-  · have hqf : qFree (modelRawTbl ℓ Pt (keyIndSpec S) MP) (.snd ea) = false :=
-      Bool.eq_false_iff.2 hq
-    unfold KEOK
-    rw [lowerKindE_snd_nq S ℓ MP w (hwPos hWin) ea hqf]
-    refine (ha.bind (KindOK.ret _ _ _ (B := 0)
-      (fun _ _ _ => by trivial)
-      (fun ρ' ⟨_, hqa⟩ _ => by
-        rcases ρ' with _ | ⟨p, ρ⟩
-        exact ⟨p.1, hqa⟩)
-      (fun _ _ _ => le_rfl))).conseq (fun _ h => h) (fun _ _ _ h => h) (by omega)
+  · unfold KEOK; rw [lowerKindE_snd_nq S ℓ MP w (hwPos hWin) ea (Bool.eq_false_iff.2 hq)]
+    exact (ha.bind (KindOK.ret _ _ _ (B := 0) (fun _ _ _ => by trivial)
+      (fun | .cons p _, ⟨_, hqa⟩, _ => ⟨p.1, hqa⟩) (fun _ _ _ => le_rfl))).conseq
+      (fun _ h => h) (fun _ _ _ h => h) (by omega)
 
 end Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKEOKProj

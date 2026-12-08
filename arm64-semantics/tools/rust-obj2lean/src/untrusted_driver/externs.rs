@@ -354,7 +354,7 @@ pub fn check_extern_collisions(objects: &[ObjObject], externs: &[ExternDecl]) ->
 
 /// Fail if two strong (`STB_GLOBAL`) defined entities in extracted sections share a demangled name.
 /// Allows weak (`STB_WEAK`) symbols to coexist with strong overrides or duplicate weak stubs in
-/// multi-object `Carbon.ObjLink` bundles.
+/// multi-object `AtomSep.ObjLink` bundles.
 pub fn check_strong_name_collisions(objects: &[ObjObject]) -> Result<()> {
     let mut seen: BTreeMap<&str, (&str, &str)> = BTreeMap::new();
     for o in objects {

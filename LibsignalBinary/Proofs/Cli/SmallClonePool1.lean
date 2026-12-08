@@ -33,7 +33,7 @@ namespace LibsignalBinary.Proofs.Cli.SmallClonePool1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp Entails VaGranularity AbiSpec AbiCallOk ptsToUninit
+open AtomSep (SepProp Entails VaGranularity AbiSpec AbiCallOk ptsToUninit
   sepConj_mono_right pure_sepConj_elim_left pure_sepConj_intro_left)
 open VerifiedLibraries.Mallocng (SlottedOpenStepAt Mmap63OpenStepAt)
 open VerifiedLibraries.Mallocng.Pure (SlotStatus GroupDesc MallocngState MallocngStateInv
@@ -93,13 +93,7 @@ theorem amortized_alloc_u8_pure {n pa sa : Nat} (hpos : 1 ≤ n) (hmax : n ≤ M
     ptsToUninit ptr req ∗ block ptr req ∗
     heap (physAvail - amortizedReqPhys req) (slotsAvail - amortizedReqSlots req)
 
-@[simp] theorem rdlAllocAmortizedSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (pa sa sn : Nat) :
-    (rdlAllocAmortizedSpec heap block pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem rdlAllocAmortizedSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (pa sa sn : Nat) :
-    (rdlAllocAmortizedSpec heap block pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rdlAllocAmortizedSpec
 
 theorem rdl_alloc_std_of_amortized {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
     {ctx : SepProp} {heap : Nat → Nat → SepProp} {block : BitVec 64 → Nat → SepProp} {pa sa sn : Nat}

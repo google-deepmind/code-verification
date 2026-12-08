@@ -42,11 +42,11 @@ namespace LibsignalBinary.Proofs.CliElfCarve
 
 open Arm64
 open Arm64.Process (ElfImage ProcessInputs STACK_BASE_MIN)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Entails memPool pers_dup sepConj_mono ptsTo codeAt
   sepExists_elim sepExists_intro pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   AtomId TargetRef RelocSite CodeAtom LinkPlacement ObjDataAtom StaticElfConfig
   CodeAtomLoaded RODataAtomLoaded RWDataAtomInit BssDataAtomInit GotSlotFrozen
   dataAtomRealizesBytes dataAtomRealizesSlice
@@ -56,7 +56,7 @@ open Carbon.ObjLink (
   relaxableGotPairAt relaxableGotPairAt_some
   relaxableTlsIePairAt relaxableTlsIePairAt_some
 )
-open Carbon.Process (AllSlicesMatch checkSliceTree checkSliceTree_sound)
+open AtomSep.Process (AllSlicesMatch checkSliceTree checkSliceTree_sound)
 open VerifiedLibraries.MuslRust (MuslRustTlsPhdrLayout MuslAllocDepsCtx blockAppSigsCodeCtx memsetAtom)
 open VerifiedLibraries.Mallocng (MallocngExtCodeCtx)
 open VerifiedLibraries.RustStd (
@@ -73,6 +73,10 @@ open LibsignalBinary.Proofs.Runtime.PanicHookSpec (PanicHookLoadedCtx PanicHookW
 open LibsignalBinary.Proofs.Wire.Spec (WireLoadedCtx)
 open LibsignalBinary.Proofs.Crypto.Spec (CryptoLoadedCtx CryptoWritableInit)
 open LibsignalBinary.Proofs.Crypto.BundleSpec (CryptoFullLoadedCtx)
+open LibsignalBinary.Proofs.Crypto.Curve25519.Edwards (
+  EdwardsTorsionFreePlacement EdwardsTorsionFreeCtx
+)
+open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPqxdhCanonPlacement)
 open LibsignalBinary.Proofs.Protocol.BundleLoadedCtx (
   ProtocolFullLoadedCtx ProtocolExtRoCtx protocolExtRoCtx_of_siblings
 )
@@ -80,10 +84,13 @@ open LibsignalBinary.Proofs.Protocol.Placement2 (ProtocolPrimaryMergedRoCtx)
 open LibsignalBinary.Proofs.Spqr.Spec (SpqrWritableInit)
 open LibsignalBinary.Proofs.Spqr.BundleLoadedCtx (SpqrFullLoadedCtx SpqrExtRoCtx)
 open LibsignalBinary.Proofs.Cli.Base (CliLoadedCtx CliWritableInit)
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmLoadedCtx)
+open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (
+  CliHrmLoadedCtx CliHandshakeInitCodeCtx CliTryDecryptCodeCtx
+  cliHrmLoadedCtx_to_mainCore cliHrmLoadedCtx_to_fmtHelpers
+)
 open LibsignalBinary.Proofs.Cli.ParseDefs (CliParseLoadedCtx)
 open LibsignalBinary.Proofs.Cli.StoresDrop1 (CliStoresDropLoadedCtx)
-open LibsignalBinary.Proofs.Cli.StoresSpecs (CliStoresLoadedCtx)
+open LibsignalBinary.Proofs.Cli.StoresSpecs (CliStoresDirPutCtx CliStoresLoadedCtx)
 open LibsignalBinary.Proofs.Cli.SpqrSendPlacement (CliSpqrSendLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.KeygenCodecsDefs (ProtocolKeygenLoadedCtx)
 open LibsignalBinary.Proofs.Cli.KeygenCryptoDefs (KeygenCryptoPrimaryCtx)
@@ -374,37 +381,37 @@ private meta partial def rebindSepTree (e : Lean.Expr) : Lean.MetaM (Lean.Expr �
   let eqTrue := Lean.mkApp2 (Lean.mkConst ``Eq.refl [Lean.Level.one])
     (Lean.mkConst ``Bool) (Lean.mkConst ``Bool.true)
   let pl' := Lean.mkConst ``cliBinPl
-  if e.isAppOfArity ``Carbon.sepConj 2 then
+  if e.isAppOfArity ``AtomSep.sepConj 2 then
     let a := e.appFn!.appArg!
     let b := e.appArg!
     let (a', ha) ← rebindSepTree a
     let (b', hb) ← rebindSepTree b
-    return (Lean.mkApp2 (Lean.mkConst ``Carbon.sepConj) a' b',
+    return (Lean.mkApp2 (Lean.mkConst ``AtomSep.sepConj) a' b',
       Lean.mkAppN (Lean.mkConst ``congr_sepConj) #[a, a', b, b', ha, hb])
-  else if e.isAppOfArity ``Carbon.ObjLink.CodeAtomLoaded 2 then
+  else if e.isAppOfArity ``AtomSep.ObjLink.CodeAtomLoaded 2 then
     let atomE := e.appFn!.appArg!
     let plE := e.appArg!
-    return (Lean.mkApp2 (Lean.mkConst ``Carbon.ObjLink.CodeAtomLoaded) atomE pl',
+    return (Lean.mkApp2 (Lean.mkConst ``AtomSep.ObjLink.CodeAtomLoaded) atomE pl',
       Lean.mkApp4 (Lean.mkConst ``codeAtomLoaded_rebindCliPl) atomE plE eqTrue eqTrue)
-  else if e.isAppOfArity ``Carbon.ObjLink.RODataAtomLoaded 2 then
+  else if e.isAppOfArity ``AtomSep.ObjLink.RODataAtomLoaded 2 then
     let atomE := e.appFn!.appArg!
     let plE := e.appArg!
-    return (Lean.mkApp2 (Lean.mkConst ``Carbon.ObjLink.RODataAtomLoaded) atomE pl',
+    return (Lean.mkApp2 (Lean.mkConst ``AtomSep.ObjLink.RODataAtomLoaded) atomE pl',
       Lean.mkApp4 (Lean.mkConst ``roDataAtomLoaded_rebindCliPl) atomE plE eqTrue eqTrue)
-  else if e.isAppOfArity ``Carbon.ObjLink.GotSlotFrozen 2 then
+  else if e.isAppOfArity ``AtomSep.ObjLink.GotSlotFrozen 2 then
     let plE := e.appFn!.appArg!
     let tgtE := e.appArg!
-    return (Lean.mkApp2 (Lean.mkConst ``Carbon.ObjLink.GotSlotFrozen) pl' tgtE,
+    return (Lean.mkApp2 (Lean.mkConst ``AtomSep.ObjLink.GotSlotFrozen) pl' tgtE,
       Lean.mkApp3 (Lean.mkConst ``gotSlotFrozen_rebindCliPl) plE tgtE eqTrue)
-  else if e.isAppOfArity ``Carbon.ObjLink.RWDataAtomInit 2 then
+  else if e.isAppOfArity ``AtomSep.ObjLink.RWDataAtomInit 2 then
     let atomE := e.appFn!.appArg!
     let plE := e.appArg!
-    return (Lean.mkApp2 (Lean.mkConst ``Carbon.ObjLink.RWDataAtomInit) atomE pl',
+    return (Lean.mkApp2 (Lean.mkConst ``AtomSep.ObjLink.RWDataAtomInit) atomE pl',
       Lean.mkApp4 (Lean.mkConst ``rwDataAtomInit_rebindCliPl) atomE plE eqTrue eqTrue)
-  else if e.isAppOfArity ``Carbon.ObjLink.BssDataAtomInit 2 then
+  else if e.isAppOfArity ``AtomSep.ObjLink.BssDataAtomInit 2 then
     let atomE := e.appFn!.appArg!
     let plE := e.appArg!
-    return (Lean.mkApp2 (Lean.mkConst ``Carbon.ObjLink.BssDataAtomInit) atomE pl',
+    return (Lean.mkApp2 (Lean.mkConst ``AtomSep.ObjLink.BssDataAtomInit) atomE pl',
       Lean.mkApp3 (Lean.mkConst ``bssDataAtomInit_rebindCliPl) atomE plE eqTrue)
   else
     return (e, ← Lean.Meta.mkEqRefl e)
@@ -595,9 +602,9 @@ private theorem codeAtomRealizesWords_congr (a1 a2 : CodeAtom) (pl : LinkPlaceme
             rw [h2b]; dsimp only; rw [hkb, hadda, haddb, htargetEq hma hmb]
             by_cases hc2 :
               (r1b.kind == .addLo12 && r1a.target == r1b.target && r1a.addend == r1b.addend &&
-                Carbon.ObjLink.isAdrpWord (Arm64.word32OfBytesLE a1.bytes off) &&
-                Carbon.ObjLink.isAdrpWord (0x90000000#32 ||| (Arm64.word32OfBytesLE a1.bytes off &&& 0x1f#32)) &&
-                Carbon.ObjLink.isAddImm64Word (Arm64.word32OfBytesLE a1.bytes (off + 4)) &&
+                AtomSep.ObjLink.isAdrpWord (Arm64.word32OfBytesLE a1.bytes off) &&
+                AtomSep.ObjLink.isAdrpWord (0x90000000#32 ||| (Arm64.word32OfBytesLE a1.bytes off &&& 0x1f#32)) &&
+                AtomSep.ObjLink.isAddImm64Word (Arm64.word32OfBytesLE a1.bytes (off + 4)) &&
                 ((Arm64.word32OfBytesLE a1.bytes off &&& 0x1f#32) ==
                   (Arm64.word32OfBytesLE a1.bytes (off + 4) &&& 0x1f#32)) &&
                 ((Arm64.word32OfBytesLE a1.bytes off &&& 0x1f#32) ==
@@ -632,7 +639,7 @@ private theorem codeAtomRealizesWords_congr (a1 a2 : CodeAtom) (pl : LinkPlaceme
             rw [h2b]; dsimp only; rw [hkb, haddb, htargetEq hma hmb]
             by_cases hc2 :
               (r1b.kind == .ld64GotLo12Nc && r1a.target == r1b.target && r1b.addend == 0 &&
-                Carbon.ObjLink.isAdrpWord (Arm64.word32OfBytesLE a1.bytes off) &&
+                AtomSep.ObjLink.isAdrpWord (Arm64.word32OfBytesLE a1.bytes off) &&
                 Arm64.Obj.isLdr64UnsignedWord (Arm64.word32OfBytesLE a1.bytes (off + 4)) &&
                 ((Arm64.word32OfBytesLE a1.bytes off &&& 0x1f#32) ==
                   (Arm64.word32OfBytesLE a1.bytes (off + 4) &&& 0x1f#32)) &&
@@ -668,7 +675,7 @@ private theorem codeAtomRealizesWords_congr (a1 a2 : CodeAtom) (pl : LinkPlaceme
             rw [h2b]; dsimp only; rw [hkb, haddb, htargetEq hma hmb]
             by_cases hc2 :
               (r1b.kind == .tlsieLd64GottprelLo12Nc && r1a.target == r1b.target && r1b.addend == 0 &&
-                Carbon.ObjLink.isAdrpWord (Arm64.word32OfBytesLE a1.bytes off) &&
+                AtomSep.ObjLink.isAdrpWord (Arm64.word32OfBytesLE a1.bytes off) &&
                 Arm64.Obj.isLdr64UnsignedWord (Arm64.word32OfBytesLE a1.bytes (off + 4)) &&
                 ((Arm64.word32OfBytesLE a1.bytes off &&& 0x1f#32) ==
                   (Arm64.word32OfBytesLE a1.bytes (off + 4) &&& 0x1f#32)) &&
@@ -855,6 +862,15 @@ private theorem libsignalCliBin_cryptoFull_loaded_ok :
     cliBinLoadedCtxPlus ⊢ CryptoFullLoadedCtx cliBinPl := by
   extract_loaded_ctx
 
+private theorem libsignalCliBin_edwardsTorsionFree_loaded_ok :
+    cliBinLoadedCtxPlus ⊢ EdwardsTorsionFreeCtx cliBinPl := by
+  extract_loaded_ctx
+
+private theorem libsignalCliBin_pqxdhCanonPl_ok :
+    cliBinLoadedCtxPlus ⊢
+      ⌜EdwardsTorsionFreePlacement cliBinPl ∧ ProtocolPqxdhCanonPlacement cliBinPl⌝ :=
+  AtomSep.pure_intro ⟨{}, {}⟩
+
 private theorem libsignalCliBin_protocolFull_loaded_ok :
     cliBinLoadedCtxPlus ⊢ ProtocolFullLoadedCtx cliBinPl := by
   extract_loaded_ctx
@@ -893,6 +909,14 @@ private theorem libsignalCliBin_wire_loaded_ok :
 
 private theorem libsignalCliBin_cliHrm_loaded_ok :
     cliBinLoadedCtxPlus ⊢ CliHrmLoadedCtx cliBinPl := by
+  extract_loaded_ctx
+
+private theorem libsignalCliBin_cliHandshakeInit_loaded_ok :
+    cliBinLoadedCtxPlus ⊢ CliHandshakeInitCodeCtx cliBinPl := by
+  extract_loaded_ctx
+
+private theorem libsignalCliBin_cliTryDecrypt_loaded_ok :
+    cliBinLoadedCtxPlus ⊢ CliTryDecryptCodeCtx cliBinPl := by
   extract_loaded_ctx
 
 private def CliParsePrimaryCtx (pl : LinkPlacement) : SepProp :=
@@ -951,6 +975,10 @@ private theorem libsignalCliBin_cliStores_loaded_ok :
     cliBinLoadedCtxPlus ⊢ CliStoresLoadedCtx cliBinPl := by
   extract_loaded_ctx
 
+private theorem libsignalCliBin_cliStoresDirPut_loaded_ok :
+    cliBinLoadedCtxPlus ⊢ CliStoresDirPutCtx cliBinPl := by
+  extract_loaded_ctx
+
 private theorem libsignalCliBin_cliSpqrSend_loaded_ok :
     cliBinLoadedCtxPlus ⊢ CliSpqrSendLoadedCtx cliBinPl := by
   extract_loaded_ctx
@@ -969,12 +997,13 @@ private theorem libsignalCliBin_cliMisc_loaded_ok :
 private theorem libsignalCliBin_cliAll_loaded_ok :
     cliBinLoadedCtxPlus ⊢ CliAllLoadedCtx cliBinPl := by
   unfold CliAllLoadedCtx
-  exact dup_entails libsignalCliBin_cliHrm_loaded_ok
+  exact dup_entails (cliHrmLoadedCtx_to_mainCore libsignalCliBin_cliHrm_loaded_ok)
+    (dup_entails (cliHrmLoadedCtx_to_fmtHelpers libsignalCliBin_cliHrm_loaded_ok)
     (dup_entails libsignalCliBin_cliParse_loaded_ok
     (dup_entails libsignalCliBin_cliStoresDrop_loaded_ok
     (dup_entails libsignalCliBin_cliStores_loaded_ok
     (dup_entails libsignalCliBin_cliSpqrSend_loaded_ok
-      libsignalCliBin_cliMisc_loaded_ok))))
+      libsignalCliBin_cliMisc_loaded_ok)))))
 
 private def LibsignalCliExtraPrimaryCtx (pl : LinkPlacement) : SepProp :=
   CodeAtomLoaded LibsignalBinary.Generated.Runtime.rNvMsa_NtCs2kXltWtc1W_4core3fmtNtB5_9Formatter9write_strAtom pl ∗
@@ -1000,9 +1029,7 @@ private def LibsignalCliExtraPrimaryCtx (pl : LinkPlacement) : SepProp :=
   RODataAtomLoaded LibsignalBinary.Generated.Spqr.str1_1_off761Atom pl ∗
   RODataAtomLoaded LibsignalBinary.Generated.Spqr.str1_1_off811Atom pl ∗
   RODataAtomLoaded LibsignalBinary.Generated.Protocol.lanon_c518ed943afc4d1f65a73b0e5cb56628_287Atom pl ∗
-  RODataAtomLoaded LibsignalBinary.Generated.Protocol.lanon_c518ed943afc4d1f65a73b0e5cb56628_288Atom pl ∗
   RODataAtomLoaded LibsignalBinary.Generated.Protocol.lanon_c518ed943afc4d1f65a73b0e5cb56628_293Atom pl ∗
-  RODataAtomLoaded LibsignalBinary.Generated.Protocol.lanon_c518ed943afc4d1f65a73b0e5cb56628_294Atom pl ∗
   RODataAtomLoaded LibsignalBinary.Generated.Protocol.lanon_c518ed943afc4d1f65a73b0e5cb56628_321Atom pl ∗
   RODataAtomLoaded LibsignalBinary.Generated.Protocol.str1_1_off5a1Atom pl ∗
   CodeAtomLoaded LibsignalBinary.Generated.Runtime.rNvNvNtCshlmZ2E5RoO1_5alloc3fmt6format12format_innerAtom pl ∗
@@ -1025,6 +1052,11 @@ private theorem libsignalCliBin_extra_loaded_ok :
       (secondary := LibsignalBinary.Generated.Protocol.str1_1_off4dAtom))) ?_
   unfold LibsignalCliExtraPrimaryCtx LibsignalCliExtraLoaded
   sep_perm
+
+private theorem libsignalCliBin_ratchetPanicLoc_loaded_ok :
+    cliBinLoadedCtxPlus ⊢ LibsignalBinary.Proofs.LinkBase.LibsignalCliRatchetPanicLocLoaded cliBinPl := by
+  dsimp only [LibsignalBinary.Proofs.LinkBase.LibsignalCliRatchetPanicLocLoaded]
+  extract_loaded_ctx
 
 private theorem libsignalCliBin_keygenCryptoPrimary_loaded_plus_ok :
     cliBinLoadedCtxPlus ⊢ KeygenCryptoPrimaryCtx cliBinPl := by
@@ -1052,16 +1084,23 @@ theorem libsignalCliBin_loaded_ok :
   exact dup_entails libsignalCliBin_core_loaded_ok
     (dup_entails libsignalCliBin_panicHook_loaded_ok
       (dup_entails libsignalCliBin_cryptoFull_loaded_ok
-        (dup_entails libsignalCliBin_protocolFull_loaded_ok
-          (dup_entails libsignalCliBin_protocolExtRo_loaded_ok
-            (dup_entails libsignalCliBin_spqrFull_loaded_ok
-              (dup_entails libsignalCliBin_spqrExtRo_loaded_ok
-                (dup_entails libsignalCliBin_wire_loaded_ok
-                  (dup_entails libsignalCliBin_cliAll_loaded_ok
-                    (dup_entails libsignalCliBin_extra_loaded_ok
-                      (dup_entails libsignalCliBin_keygenCryptoPrimary_loaded_plus_ok
-                        (dup_entails libsignalCliBin_protocolKeygen_loaded_plus_ok
-                          libsignalCliBin_cliKeygen_loaded_plus_ok)))))))))))
+        (dup_entails libsignalCliBin_edwardsTorsionFree_loaded_ok
+          (dup_entails libsignalCliBin_pqxdhCanonPl_ok
+            (dup_entails libsignalCliBin_protocolFull_loaded_ok
+              (dup_entails libsignalCliBin_protocolExtRo_loaded_ok
+                (dup_entails libsignalCliBin_spqrFull_loaded_ok
+                  (dup_entails libsignalCliBin_spqrExtRo_loaded_ok
+                    (dup_entails libsignalCliBin_wire_loaded_ok
+                      (dup_entails libsignalCliBin_cliAll_loaded_ok
+                        (dup_entails libsignalCliBin_cliStoresDirPut_loaded_ok
+                          (dup_entails libsignalCliBin_cliHrm_loaded_ok
+                            (dup_entails libsignalCliBin_cliHandshakeInit_loaded_ok
+                              (dup_entails libsignalCliBin_cliTryDecrypt_loaded_ok
+                                (dup_entails libsignalCliBin_extra_loaded_ok
+                                  (dup_entails libsignalCliBin_ratchetPanicLoc_loaded_ok
+                                    (dup_entails libsignalCliBin_keygenCryptoPrimary_loaded_plus_ok
+                                      (dup_entails libsignalCliBin_protocolKeygen_loaded_plus_ok
+                                        libsignalCliBin_cliKeygen_loaded_plus_ok))))))))))))))))))
 
 /-- Spatial projection of `KeygenCryptoPrimaryCtx` (`3` CLI crypto code atoms + `SHA512_H0`
 `.rodata`) from `libsignalCliBinLoadedCtx` (`0-sorry`). -/

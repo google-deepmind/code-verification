@@ -55,14 +55,14 @@ namespace LibsignalBinary.Proofs.Protocol.DoubleRatchet2i
 open Arm64
 open Arm64.Process (ProcessOutcome bytesOfString)
 open CryptoVerification.SignalSession (rustPanicBanner cliAbortStderrBanners)
-open Carbon (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp
+open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp
   SepPersistent Entails Reaches ReachesAt regsOwn emp ptsTo ptsToU32 ptsToU64 ptsToUninit
   ptsToUninit_add ptsToUninit_zero pers_dup sepExists_intro sepExists_elim sepExists_mono
   pure_sepConj_elim_left pure_sepConj_intro_left sepConj_assoc emp_sepConj sepConj_emp
   sepConj_mono sepConj_mono_left sepConj_mono_right sepConj_elim_right assert_pure_left
   roDataAtomLoaded_noRelocs roDataAtomLoaded_extract_slice
   roDataAtomLoaded_extract_subslice roDataAtomLoaded_extract_abs64)
-open Carbon.ObjLink (LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded roDataAtomLoaded_bounds)
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded roDataAtomLoaded_bounds)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost)
 open VerifiedLibraries.MuslRust (memmoveInBufSpec memmoveInBufSpec_frameX16 memmoveInBufSpec_frameX30)
@@ -142,6 +142,28 @@ structure ProtocolRatchetPanicPlacement (pl : LinkPlacement) : Prop where
   ro_str5a1_nz : pl.atomAddr str1_1_off5a1Atom.id ≠ 0#64 := by decide
   ro_str4d_nz : pl.atomAddr str1_1_off4dAtom.id ≠ 0#64 := by decide
 
+/-- Core persistent `.rodata` context for `ratchetConsumeMessageKeyAtom` and `ChainKey::next_chain_key`,
+omitting the line-sensitive `double_ratchet.rs` `Location` descriptors (`_288`, `_294`). -/
+@[expose] def ProtocolRatchetPanicCoreRoCtx (pl : LinkPlacement) : SepProp :=
+  RODataAtomLoaded lanon_c518ed943afc4d1f65a73b0e5cb56628_287Atom pl ∗
+  RODataAtomLoaded lanon_c518ed943afc4d1f65a73b0e5cb56628_293Atom pl ∗
+  RODataAtomLoaded lanon_c518ed943afc4d1f65a73b0e5cb56628_321Atom pl ∗
+  RODataAtomLoaded str1_1_off5a1Atom pl ∗
+  RODataAtomLoaded str1_1_off4dAtom pl
+
+instance instSepPersistentProtocolRatchetPanicCoreRoCtx (pl : LinkPlacement) :
+    SepPersistent (ProtocolRatchetPanicCoreRoCtx pl) := by
+  unfold ProtocolRatchetPanicCoreRoCtx; infer_instance
+
+/-- Persistent `.rodata` context for the two `double_ratchet.rs` panic `Location` atoms (`_288`, `_294`). -/
+@[expose] def ProtocolRatchetPanicLocRoCtx (pl : LinkPlacement) : SepProp :=
+  RODataAtomLoaded lanon_c518ed943afc4d1f65a73b0e5cb56628_288Atom pl ∗
+  RODataAtomLoaded lanon_c518ed943afc4d1f65a73b0e5cb56628_294Atom pl
+
+instance instSepPersistentProtocolRatchetPanicLocRoCtx (pl : LinkPlacement) :
+    SepPersistent (ProtocolRatchetPanicLocRoCtx pl) := by
+  unfold ProtocolRatchetPanicLocRoCtx; infer_instance
+
 /-- Persistent `.rodata` context backing all panic messages and `Location` descriptors of
 `ratchetConsumeMessageKeyAtom`. -/
 @[expose] def ProtocolRatchetPanicRoCtx (pl : LinkPlacement) : SepProp :=
@@ -157,17 +179,21 @@ instance instSepPersistentProtocolRatchetPanicRoCtx (pl : LinkPlacement) :
     SepPersistent (ProtocolRatchetPanicRoCtx pl) := by
   unfold ProtocolRatchetPanicRoCtx; infer_instance
 
+theorem protocolRatchetPanicRoCtx_to_core {pl : LinkPlacement} :
+    ProtocolRatchetPanicRoCtx pl ⊢ ProtocolRatchetPanicCoreRoCtx pl := by
+  unfold ProtocolRatchetPanicRoCtx ProtocolRatchetPanicCoreRoCtx; sep_cancel
+
+theorem protocolRatchetPanicRoCtx_to_loc {pl : LinkPlacement} :
+    ProtocolRatchetPanicRoCtx pl ⊢ ProtocolRatchetPanicLocRoCtx pl := by
+  unfold ProtocolRatchetPanicRoCtx ProtocolRatchetPanicLocRoCtx; sep_cancel
+
 /-- Call-site `AbiSpec` for `panic_const_{add,sub}_overflow` with `PanicConstLocationCtx` absorbed in `ctx`. -/
 @[expose] def panicConstAtSpec (stackNeed : Nat) (locPtr : BitVec 64) (abortPre : SepProp) : AbiSpec where
   stackNeed := stackNeed
   pre := fun rb => ⌜rb.x0 = locPtr⌝ ∗ abortPre
   post := fun _ _ => ⌜False⌝
 
-@[simp] theorem panicConstAtSpec_frameX16 (s : Nat) (lp : BitVec 64) (P : SepProp) :
-    (panicConstAtSpec s lp P).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem panicConstAtSpec_frameX30 (s : Nat) (lp : BitVec 64) (P : SepProp) :
-    (panicConstAtSpec s lp P).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames panicConstAtSpec
 
 attribute [local simp] panicConstAtSpec_frameX16 panicConstAtSpec_frameX30
 
@@ -195,17 +221,17 @@ theorem panicLocationAt_of_roAtoms {ctx : SepProp} [SepPersistent ctx]
     (hloc : ctx ⊢ RODataAtomLoaded locAtom pl) (hfile : ctx ⊢ RODataAtomLoaded fileAtom pl)
     (hloc_nz : pl.atomAddr locAtom.id ≠ 0#64) (hfile_nz : pl.atomAddr fileAtom.id ≠ 0#64)
     (hal8 : Nat.max locAtom.align 1 = 8 := by decide) (hsz24 : locAtom.size = 24 := by decide)
-    (hokL : Carbon.checkRODataRelocs locAtom = true := by decide)
+    (hokL : AtomSep.checkRODataRelocs locAtom = true := by decide)
     (hrelF : fileAtom.relocs = [] := by decide)
     (hszF : fileAtom.bytes.length = fileAtom.size := by decide)
-    (hrel0 : Carbon.ObjLink.relocSiteAt locAtom.relocs 0 =
+    (hrel0 : AtomSep.ObjLink.relocSiteAt locAtom.relocs 0 =
       some { offset := 0, kind := .abs64, target := .atom fileAtom.id 0, addend := 0 } := by decide)
     (hfbnd : fileLen ≤ fileAtom.size := by decide) (hflt : fileLen < 2 ^ 31 := by decide)
-    (hw8 : ∀ p, Carbon.Pure.readSlice (Carbon.realizeRODataBytes locAtom p) 8 8 =
+    (hw8 : ∀ p, AtomSep.Pure.readSlice (AtomSep.realizeRODataBytes locAtom p) 8 8 =
       leBytes64 (BitVec.ofNat 64 fileLen) := by intro _; rfl)
-    (hw16 : ∀ p, Carbon.Pure.readSlice (Carbon.realizeRODataBytes locAtom p) 16 4 =
+    (hw16 : ∀ p, AtomSep.Pure.readSlice (AtomSep.realizeRODataBytes locAtom p) 16 4 =
       leBytes32 line := by intro _; rfl)
-    (hw20 : ∀ p, Carbon.Pure.readSlice (Carbon.realizeRODataBytes locAtom p) 20 4 =
+    (hw20 : ∀ p, AtomSep.Pure.readSlice (AtomSep.realizeRODataBytes locAtom p) 20 4 =
       leBytes32 col := by intro _; rfl) :
     ctx ⊢ PanicLocationAt (pl.atomAddr locAtom.id) (fileAtom.bytes.take fileLen) line col := by
   refine Entails.trans (assert_pure_left (Entails.trans hloc (roDataAtomLoaded_bounds locAtom pl))) ?_
@@ -216,7 +242,7 @@ theorem panicLocationAt_of_roAtoms {ctx : SepProp} [SepPersistent ctx]
   have hfb_len : (fileAtom.bytes.take fileLen).length = fileLen := by
     rw [List.length_take, hszF]; exact Nat.min_eq_left hfbnd
   have hp0 : ctx ⊢ ptsToU64 (pl.atomAddr locAtom.id) .discarded (pl.atomAddr fileAtom.id) := by
-    simpa [Carbon.ObjLink.LinkPlacement.resolveTarget] using
+    simpa [AtomSep.ObjLink.LinkPlacement.resolveTarget] using
       Entails.trans hloc (roDataAtomLoaded_extract_abs64 locAtom pl 0 (.atom fileAtom.id 0) 0 hokL hrel0)
   have hp8 : ctx ⊢ ptsToU64 (pl.atomAddr locAtom.id + 8#64) .discarded
       (BitVec.ofNat 64 (fileAtom.bytes.take fileLen).length) := by
@@ -307,17 +333,17 @@ theorem panicConstLocationCtx_of_roAtoms {ctx : SepProp} [SepPersistent ctx]
     (hloc : ctx ⊢ RODataAtomLoaded locAtom pl) (hfile : ctx ⊢ RODataAtomLoaded fileAtom pl)
     (hloc_nz : pl.atomAddr locAtom.id ≠ 0#64) (hfile_nz : pl.atomAddr fileAtom.id ≠ 0#64)
     (hal8 : Nat.max locAtom.align 1 = 8 := by decide) (hsz24 : locAtom.size = 24 := by decide)
-    (hokL : Carbon.checkRODataRelocs locAtom = true := by decide)
+    (hokL : AtomSep.checkRODataRelocs locAtom = true := by decide)
     (hrelF : fileAtom.relocs = [] := by decide)
     (hszF : fileAtom.bytes.length = fileAtom.size := by decide)
-    (hrel0 : Carbon.ObjLink.relocSiteAt locAtom.relocs 0 =
+    (hrel0 : AtomSep.ObjLink.relocSiteAt locAtom.relocs 0 =
       some { offset := 0, kind := .abs64, target := .atom fileAtom.id 0, addend := 0 } := by decide)
     (hfbnd : fileLen ≤ fileAtom.size := by decide) (hflt : fileLen < 2 ^ 31 := by decide)
-    (hw8 : ∀ p, Carbon.Pure.readSlice (Carbon.realizeRODataBytes locAtom p) 8 8 =
+    (hw8 : ∀ p, AtomSep.Pure.readSlice (AtomSep.realizeRODataBytes locAtom p) 8 8 =
       leBytes64 (BitVec.ofNat 64 fileLen) := by intro _; rfl)
-    (hw16 : ∀ p, Carbon.Pure.readSlice (Carbon.realizeRODataBytes locAtom p) 16 4 =
+    (hw16 : ∀ p, AtomSep.Pure.readSlice (AtomSep.realizeRODataBytes locAtom p) 16 4 =
       leBytes32 line := by intro _; rfl)
-    (hw20 : ∀ p, Carbon.Pure.readSlice (Carbon.realizeRODataBytes locAtom p) 20 4 =
+    (hw20 : ∀ p, AtomSep.Pure.readSlice (AtomSep.realizeRODataBytes locAtom p) 20 4 =
       leBytes32 col := by intro _; rfl)
     (hban : panicBannerBytes (fileAtom.bytes.take fileLen) line col msgBytes ∈ cliAbortStderrBanners :=
       by exact LibsignalBinary.Proofs.Protocol.DoubleRatchet2i.panicBannerBytes_mem_cliAbort_of_parts (by decide)) :
@@ -384,6 +410,36 @@ theorem panicConstAddAt_of_loc {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   refine pure_sepConj_elim_left fun h0 => ?_
   rw [pure_eq_emp ⟨h0, Nat.le_trans hstk (Nat.le_add_left _ _)⟩]; sep_perm
 
+theorem protocolRatchetPanicCore_contexts {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (hplP : ProtocolRatchetPanicPlacement pl) (hroC : ctx ⊢ ProtocolRatchetPanicCoreRoCtx pl) :
+    (ctx ⊢ StaticStrAt (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_287Atom.id)
+      lanon_c518ed943afc4d1f65a73b0e5cb56628_287Atom.bytes) ∧
+    (ctx ⊢ StaticStrAt (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_293Atom.id)
+      lanon_c518ed943afc4d1f65a73b0e5cb56628_293Atom.bytes) ∧
+    (ctx ⊢ PanicConstLocationCtx (bytesOfString "attempt to add with overflow")
+      (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_321Atom.id)) :=
+  ⟨Entails.trans (Entails.trans hroC (by unfold ProtocolRatchetPanicCoreRoCtx; sep_cancel))
+     (staticStrAt_of_roAtom _ hplP.ro287_nz),
+   Entails.trans (Entails.trans hroC (by unfold ProtocolRatchetPanicCoreRoCtx; sep_cancel))
+     (staticStrAt_of_roAtom _ hplP.ro293_nz),
+   panicConstLocationCtx_of_roAtoms (bytesOfString "attempt to add with overflow") _ _ 50 0xa8#32 0x14#32
+     (Entails.trans hroC (by unfold ProtocolRatchetPanicCoreRoCtx; sep_cancel))
+     (Entails.trans hroC (by unfold ProtocolRatchetPanicCoreRoCtx; sep_cancel)) hplP.ro321_nz hplP.ro_str5a1_nz⟩
+
+theorem protocolRatchetPanicLoc_contexts {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (hplP : ProtocolRatchetPanicPlacement pl) (hroC : ctx ⊢ ProtocolRatchetPanicCoreRoCtx pl)
+    (hroL : ctx ⊢ ProtocolRatchetPanicLocRoCtx pl) :
+    (ctx ⊢ PanicLocationAt (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_288Atom.id)
+      (str1_1_off4dAtom.bytes.take 52) 0x15d#32 0xe#32) ∧
+    (ctx ⊢ PanicLocationAt (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_294Atom.id)
+      (str1_1_off4dAtom.bytes.take 52) 0x16e#32 0xe#32) :=
+  have h4d : ctx ⊢ RODataAtomLoaded str1_1_off4dAtom pl :=
+    Entails.trans hroC (by unfold ProtocolRatchetPanicCoreRoCtx; sep_cancel)
+  ⟨panicLocationAt_of_roAtoms _ _ 52 0x15d#32 0xe#32
+     (Entails.trans hroL (by unfold ProtocolRatchetPanicLocRoCtx; sep_cancel)) h4d hplP.ro288_nz hplP.ro_str4d_nz,
+   panicLocationAt_of_roAtoms _ _ 52 0x16e#32 0xe#32
+     (Entails.trans hroL (by unfold ProtocolRatchetPanicLocRoCtx; sep_cancel)) h4d hplP.ro294_nz hplP.ro_str4d_nz⟩
+
 theorem protocolRatchetPanic_contexts {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (hplP : ProtocolRatchetPanicPlacement pl) (hroP : ctx ⊢ ProtocolRatchetPanicRoCtx pl) :
     (ctx ⊢ StaticStrAt (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_287Atom.id)
@@ -396,19 +452,10 @@ theorem protocolRatchetPanic_contexts {pl : LinkPlacement} {ctx : SepProp} [SepP
       (str1_1_off4dAtom.bytes.take 52) 0x16e#32 0xe#32) ∧
     (ctx ⊢ PanicConstLocationCtx (bytesOfString "attempt to add with overflow")
       (pl.atomAddr lanon_c518ed943afc4d1f65a73b0e5cb56628_321Atom.id)) :=
-  have h4d : ctx ⊢ RODataAtomLoaded str1_1_off4dAtom pl :=
-    Entails.trans hroP (by unfold ProtocolRatchetPanicRoCtx; sep_cancel)
-  ⟨Entails.trans (Entails.trans hroP (by unfold ProtocolRatchetPanicRoCtx; sep_cancel))
-     (staticStrAt_of_roAtom _ hplP.ro287_nz),
-   panicLocationAt_of_roAtoms _ _ 52 0x15d#32 0xe#32
-     (Entails.trans hroP (by unfold ProtocolRatchetPanicRoCtx; sep_cancel)) h4d hplP.ro288_nz hplP.ro_str4d_nz,
-   Entails.trans (Entails.trans hroP (by unfold ProtocolRatchetPanicRoCtx; sep_cancel))
-     (staticStrAt_of_roAtom _ hplP.ro293_nz),
-   panicLocationAt_of_roAtoms _ _ 52 0x16e#32 0xe#32
-     (Entails.trans hroP (by unfold ProtocolRatchetPanicRoCtx; sep_cancel)) h4d hplP.ro294_nz hplP.ro_str4d_nz,
-   panicConstLocationCtx_of_roAtoms (bytesOfString "attempt to add with overflow") _ _ 50 0xa8#32 0x14#32
-     (Entails.trans hroP (by unfold ProtocolRatchetPanicRoCtx; sep_cancel))
-     (Entails.trans hroP (by unfold ProtocolRatchetPanicRoCtx; sep_cancel)) hplP.ro321_nz hplP.ro_str5a1_nz⟩
+  have ⟨hs287, hs293, hl321⟩ := protocolRatchetPanicCore_contexts hplP (Entails.trans hroP protocolRatchetPanicRoCtx_to_core)
+  have ⟨hl288, hl294⟩ := protocolRatchetPanicLoc_contexts hplP
+    (Entails.trans hroP protocolRatchetPanicRoCtx_to_core) (Entails.trans hroP protocolRatchetPanicRoCtx_to_loc)
+  ⟨hs287, hl288, hs293, hl294, hl321⟩
 
 private theorem step_budget_rem {r c k g0 g1 a a1 : Nat}
     (h0 : (r + 1 + 1) * c + g0 * k ≤ a) (hg1 : g1 ≤ g0)

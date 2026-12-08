@@ -23,6 +23,7 @@ import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCo
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableCost
 import Computational.Proofs.SignalPqxdh.PqxdhIoFacts
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindFix
+import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindBoundsCommon
 
 /-!
 # Cost, Query, and Block Bounds for `shcrKeyInd1KeyKindAtomicProg`
@@ -41,174 +42,84 @@ open Computational.Proofs.SignalPqxdh.PqxdhIoFacts (ioHonest_keyInd_prim)
 set_option autoImplicit false
 
 open OracleSpec OracleComp
-open _root_.SignalPqxdh (Setup QueryBudget BoundedAdv KeyIndAdversary KeyIndQuery keyIndSpec isPrimQuery₀ activeSpkCount activeSendCount)
-open _root_.SignalPqxdh.Security (stepCostBudget stepCostBudgetSplit primQueryBudget GRed2BlockBounded keyIndQueryKind keyIndKindCounts primIfacePrimQueryWeight samplerZeroQueryWeight)
-open _root_.ReductionDsl (Ty Var Expr Comp Iface TwoStageCostedReduction Mid pqAtomicSig pqAtomicOps pqAtomicSamplers pqPrimIface pqKeyIndCodec B PB drKeyT bits reductionSizeBudget)
+open _root_.SignalPqxdh (
+  Setup QueryBudget BoundedAdv KeyIndAdversary KeyIndQuery keyIndSpec isPrimQuery₀ activeSpkCount
+  activeSendCount)
+open _root_.SignalPqxdh.Security (
+  stepCostBudget stepCostBudgetSplit primQueryBudget GRed2BlockBounded keyIndQueryKind keyIndKindCounts
+  primIfacePrimQueryWeight samplerZeroQueryWeight)
+open _root_.ReductionDsl (
+  Ty Var Expr Comp Iface TwoStageCostedReduction Mid pqAtomicSig pqAtomicOps pqAtomicSamplers pqPrimIface
+  pqKeyIndCodec B PB drKeyT bits reductionSizeBudget)
 open _root_.Computational.Proofs.ReductionDsl.AtomicSizeHonest (pqAtomicSamplers_sizeHonest)
 open _root_.Computational.Proofs.ReductionDsl.KindedDispatch (twoStageCostBoundedByKind_fin2_of_armCosts)
 open _root_.Computational.Proofs.ReductionDsl.SizeBudgetBridge (bits_mul_le)
-open _root_.Computational.Proofs.SignalPqxdh.AtomicLift (TagLift tlPrimKeyInd tlPrimKeyInd_primW tlPrimKeyInd_sizeLe embedTy finSidToNatExpr exprRename compRename mapExpr mapComp exprRename_cost compRename_cost exprRename_size compRename_size pqxdhOps_opSize compLitSize exprLitSize pqOpLitSize mapComp_cost_eleven_mul_le mapComp_queries_le mapComp_size_le one_le_pqAtomicSamplers_sCost one_le_pqPrimIface_qCost gred2BlockBounded_atomic_of_totalCost_le)
-open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs (aop avlTy avlEmptyE avlHeightCap avlSearchResTy avlSearchB192C avlInsertAtPathC sampleDrKey96AtomicC samplePbytes32C dfltB192E dfltDrKeyE)
-open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableCost (samplePbytes32C_size_eq avlSearchB192C_size_le avlInsertAtPathC_size_le)
+open _root_.Computational.Proofs.SignalPqxdh.AtomicLift (
+  TagLift tlPrimKeyInd tlPrimKeyInd_primW tlPrimKeyInd_sizeLe embedTy finSidToNatExpr exprRename compRename
+  mapExpr mapComp exprRename_cost compRename_cost exprRename_size compRename_size pqxdhOps_opSize compLitSize
+  exprLitSize pqOpLitSize mapComp_cost_eleven_mul_le mapComp_queries_le mapComp_size_le
+  one_le_pqAtomicSamplers_sCost one_le_pqPrimIface_qCost gred2BlockBounded_atomic_of_totalCost_le)
+open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs (
+  aop avlTy avlEmptyE avlHeightCap avlSearchResTy avlSearchB192C avlInsertAtPathC sampleDrKey96AtomicC
+  samplePbytes32C dfltB192E dfltDrKeyE)
+open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableCost (
+  samplePbytes32C_size_eq avlSearchB192C_size_le avlInsertAtPathC_size_le)
 open _root_.SignalPqxdh.LegacyCosted (pqSig pqxdhOps)
-open _root_.SignalPqxdh.Security.ReductionDsl.KeyInd (Ext PT accQTy initQTy shcrStTy pauseTy keyIndStateTy SCS letV bindV caseOptV caseSumV findMV anyMV v eLet eLet2 eCaseOpt eCaseSum eFind eAny eMap stSecb stPrin stSpks stOpks stSess stResps stUsedO stUsedN stKyb stRo stAdv stMk stUpd peSecIKA0 peIkAPk peSecIKAsign peIkSignPk peCorrupted peMk peUpd sbSpkSk sbSpkPk sbSpkSig sbPqspkSk sbPqspkPk sbPqspkSig sbRevealed sbMk sbUpd oeOpkSk oeOpkPk oeConsumed oeMk oeUpd seSid seHonestPeer sePeerIk sePeerSpk sePeerOpk sePeerPqspk seSpkHon seOpkHon sePqspkHon seEkASk seFresh seDrReal seDrRand seHdr seTested seRevealed seMk seUpd reSid reRespIk reSpk reOpk rePqspk reHdr reSenderHonest reDrReal reDrRand reTested reRevealed reMk reUpd buIkB buSpkId buSpkB buSpkSig buOpkB buPqspkId buPqspkB buPqspkSig buMk hdIkAPk hdEkAPk hdSpkId hdOpkId hdPqspkId hdKemCt hdMk rNone rInitPrin rPk rCorr rBundle rHdr rInitUnfresh rAccFresh rDrKey rSpkSk rs scBase scTB scTPk scTSk scCnt scIR scRR scSIdx scChosen scMk scUpd emptyStE initGuardE initSidE shcrFinE isNoneRespE isSomeE getDBytes optFst optSnd orE natEq nat2Eq nat3Eq optBytesEq optU32Eq sidEq kyberEq kyberCheckE buildSecretsE guardE nonZero32 qK qJ qO qHdr qKJO aiIkSk aiSpkSk aiOpkSk aiPqSk aiReplay aiHdr litB catB consB widenB lenB eqB u32OfNat eqU32 encEC encKEM sBool sBytes32 sRandom64 sDrKey96 sIndex qX25519 qX25519Base qIsCanonical qPow8 qSigPkGen qSigSign qSigVerify qKemKeyGen qKemEncaps qKemDecaps qHkdfDerive96 findHonestC isAdvRegC isGameSpkC isGameOpkC koskBundleOkC koskSenderOkC resolveSigPkC honestPeerC checkProvC partnerC recordRespC acceptKeysC preCheckC checkSigsC tryPauseC shcrExtractC onBase initPrin1KeyB initPrinB corruptB genSpkB shcrGenSpkB genOpkB testB revealB revealDhB registerB revealSpkB primW primWS bits_0 bits_1 bits_32 bits_le_add_one bits_eq_log2_succ cost_v cost_sBool cost_sIndex onBase_cost initPrin1KeyB_cost_le initPrinB_cost corruptB_cost genSpkB_cost shcrGenSpkB_cost genOpkB_cost testB_cost revealB_cost revealDhB_true_cost registerB_cost revealSpkB_cost tryPauseC_true_cost tryPauseC_false_cost queries_sBool queries_sBytes32 queries_sRandom64 queries_sDrKey96 queries_sIndex queries_qX25519 queries_qX25519Base queries_qPow8 queries_qSigSign queries_qSigVerify queries_qKemEncaps queries_qKemDecaps findHonestC_queries koskSenderOkC_queries honestPeerC_queries checkProvC_queries partnerC_queries recordRespC_queries acceptKeysC_queries preCheckC_queries checkSigsC_queries onBase_queries initPrinB_queries corruptB_queries genSpkB_queries genOpkB_queries testB_queries revealB_queries revealDhB_queries registerB_queries revealSpkB_queries shcrExtractC_queries)
-open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK (KeyIndCoreFuels keyIndCoreFuels keyIndSentinel keyIndSentinel_le roAvlTy roListAtomicTy shcrKindStTy emptyRoAvlE roShadowQueryC shcrGetRoE shcrSetRoRespC initFinishPreRoC initFinishPostRoC shcrInitMidTy shcrAccMidTy shcrInitiatePreRoC shcrInitiatePostRoC coreAcceptPreRoC shcrAcceptPreRoC shcrAcceptPostRoC shcrResumePreRoC shcrResumePostRoC shcrInitPrin1KeyLeg shcrInitPrin2KeyLeg shcrCorruptLeg shcrGenSpkLeg shcrActiveGenSpkLeg shcrGenOpkLeg shcrTestLeg shcrRevDhLeg shcrRevSessLeg shcrRegKeyLeg shcrRevSpkLeg shcrChDoneLeg shcrExtractLeg atomicRNoneE finPairToNatE finTripleToNatE initPayToNatE accPayToNatE wkRen1 dispatchKeyIndQ ren1 ren2 ren3 ren4 ren5 ren6 wkTop3 runAt2 runAt3 runAt4 runAt5 runAt6 shcrRoListAtomicE shcrLiftLegArmK shcrRoArmK shcrInitArmPostK shcrInitArmPreK shcrAccArmPostK shcrKindHandlePreC shcrKindHandlePostC shcrKindChDoneC shcrKindResumeC shcrKindFinishC)
-open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreKCost (roShadowQueryC_queries_zero roShadowQueryC_cost_le shcrInitiatePreRoC_cost_le shcrInitiatePostRoC_cost_le shcrAcceptPreRoC_cost_le shcrAcceptPostRoC_cost_le shcrActiveGenSpkLeg_cost_le shcrRoArmK_cost_le shcrKindHandlePreC_costAt_ro_le shcrKindHandlePostC_costAt_ro_le shcrOnlineArmBudget shcrKindHandlePreC_costAt_online_le shcrKindHandlePostC_costAt_online_le shcrKindResumeC_cost_le shcrKindChDoneC_cost_le shcrKindFinishC_cost_le)
-open _root_.Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgs (shcr1KeyKindBaseInit shcr1KeyKindInitC shcr1KeyKindHandlePreC shcr1KeyKindResumeC shcr1KeyKindHandlePostC shcrKeyInd1KeyKindAtomicProg pqxdhKeyInd1KeyKindCostedSims)
-
-private theorem bits_le_log2_add_one (n : ℕ) : bits n ≤ Nat.log 2 n + 1 := by rw [bits_eq_log2_succ]
-
-private theorem bits_keyIndSentinel_le_split (S : Setup) (b : QueryBudget) :
-    let f := keyIndCoreFuels S b; bits (keyIndSentinel S b) ≤ Nat.log 2 S.N_dh + f.M_on + 4 := by
-  intro f
-  have hSent : keyIndSentinel S b ≤ S.N_dh + f.M_on + 1 := Nat.min_le_right _ _
-  have hProd : S.N_dh + f.M_on + 1 ≤ max 1 S.N_dh * (f.M_on + 2) := by
-    have h1 : 1 ≤ max 1 S.N_dh := Nat.le_max_left _ _; have h2 : S.N_dh ≤ max 1 S.N_dh := Nat.le_max_right _ _; nlinarith
-  have hMono := _root_.ReductionDsl.bits_mono (Nat.le_trans hSent hProd)
-  have hMul := bits_mul_le (max 1 S.N_dh) (f.M_on + 2)
-  have hMaxBits : bits (max 1 S.N_dh) ≤ Nat.log 2 S.N_dh + 1 := by
-    by_cases h0 : S.N_dh = 0
-    · rw [h0]; decide
-    · rw [Nat.max_eq_right (Nat.pos_of_ne_zero h0), bits_eq_log2_succ]
-  have hMonBits : bits (f.M_on + 2) ≤ f.M_on + 3 := bits_le_add_one (f.M_on + 2); omega
-
-private theorem bits_keyIndSentinel_le_total (S : Setup) (b : QueryBudget) :
-    bits (keyIndSentinel S b) ≤ b.q_total + 2 := by
-  have h := _root_.ReductionDsl.bits_mono (keyIndSentinel_le S b)
-  have hb := bits_le_add_one (b.q_total + 1); omega
-
-private theorem bits_activeSpkCount_le (S : Setup) (q_on : ℕ) :
-    bits (activeSpkCount S q_on) ≤ Nat.log 2 S.N_dh + 1 :=
-  Nat.le_trans (_root_.ReductionDsl.bits_mono (by unfold activeSpkCount Setup.N_dh; omega)) (bits_le_log2_add_one S.N_dh)
-
-private theorem bits_activeSendCount_le (S : Setup) (q_on : ℕ) :
-    bits (activeSendCount S q_on) ≤ Nat.log 2 S.N_dh + 1 :=
-  Nat.le_trans (_root_.ReductionDsl.bits_mono (by unfold activeSendCount Setup.N_dh; omega)) (bits_le_log2_add_one S.N_dh)
-
-private theorem emptyRoAvlE_cost_le {Γ : List (Ty pqAtomicSig)} : (emptyRoAvlE (Γ := Γ)).cost ≤ 320 := by
-  simp [emptyRoAvlE, avlEmptyE, _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.SplitRo.AvlRoTableDefs.avlMkE,
-    dfltB192E, dfltDrKeyE, aop, Expr.cost, bits_0,
-    pqAtomicOps, _root_.ReductionDsl.atomicPureOps, _root_.ReductionDsl.AtomicPureOp.cost]
-
-private theorem shcr1KeyKindBaseInit_cost_le_split (S : Setup) (b : QueryBudget) :
-    let f := keyIndCoreFuels S b; (shcr1KeyKindBaseInit S b).cost ≤ 60 + 2 * Nat.log 2 S.N_dh + f.M_on := by
-  intro f
-  have hSent : bits (keyIndSentinel S b) ≤ Nat.log 2 S.N_dh + f.M_on + 4 := bits_keyIndSentinel_le_split S b
-  have hSpk := bits_activeSpkCount_le S b.q_on; have hSend := bits_activeSendCount_le S b.q_on
-  dsimp only [shcr1KeyKindBaseInit]; split
-  · simp only [bindV, emptyStE, stMk, scMk, cost_sBool, cost_v, Comp.cost, Expr.cost, bits_0]; omega
-  · simp only [bindV, emptyStE, stMk, scMk, cost_sIndex, cost_sBool, cost_v, Comp.cost, Expr.cost, bits_0]; omega
-
-private theorem shcr1KeyKindBaseInit_cost_le_total (S : Setup) (b : QueryBudget) :
-    (shcr1KeyKindBaseInit S b).cost ≤ 60 + 2 * Nat.log 2 S.N_dh + b.q_total := by
-  have hSent := bits_keyIndSentinel_le_total S b
-  have hSpk := bits_activeSpkCount_le S b.q_on; have hSend := bits_activeSendCount_le S b.q_on
-  dsimp only [shcr1KeyKindBaseInit]; split
-  · simp only [bindV, emptyStE, stMk, scMk, cost_sBool, cost_v, Comp.cost, Expr.cost, bits_0]; omega
-  · simp only [bindV, emptyStE, stMk, scMk, cost_sIndex, cost_sBool, cost_v, Comp.cost, Expr.cost, bits_0]; omega
-
-private theorem shcr1KeyKindInitC_cost_le_split (S : Setup) (b : QueryBudget) :
-    let f := keyIndCoreFuels S b; (shcr1KeyKindInitC S b).cost ≤ 1000 + 22 * Nat.log 2 S.N_dh + 11 * f.M_on := by
-  intro f
-  have hBase : (shcr1KeyKindBaseInit S b).cost ≤ 60 + 2 * Nat.log 2 S.N_dh + f.M_on := shcr1KeyKindBaseInit_cost_le_split S b
-  have hMap := mapComp_cost_eleven_mul_le tlPrimKeyInd (shcr1KeyKindBaseInit S b)
-  have hAvl := emptyRoAvlE_cost_le (Γ := [.prod .unit (embedTy shcrStTy), .prod (PB 1568) (PB 3168)])
-  simp only [shcr1KeyKindInitC, Comp.cost, Expr.cost] at hAvl ⊢; omega
-
-private theorem shcr1KeyKindInitC_cost_le_total (S : Setup) (b : QueryBudget) :
-    (shcr1KeyKindInitC S b).cost ≤ 1000 + 22 * Nat.log 2 S.N_dh + 11 * b.q_total := by
-  have hBase := shcr1KeyKindBaseInit_cost_le_total S b
-  have hMap := mapComp_cost_eleven_mul_le tlPrimKeyInd (shcr1KeyKindBaseInit S b)
-  have hAvl := emptyRoAvlE_cost_le (Γ := [.prod .unit (embedTy shcrStTy), .prod (PB 1568) (PB 3168)])
-  simp only [shcr1KeyKindInitC, Comp.cost, Expr.cost] at hAvl ⊢; omega
-
-private theorem caseSum_cost_step {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {Γ : List (Ty pqAtomicSig)} {A B R : Ty pqAtomicSig} (e : Expr pqAtomicOps Γ (.sum A B))
-    (c1 : Comp pqAtomicOps I (A :: Γ) R) (c2 : Comp pqAtomicOps I (B :: Γ) R)
-    {ce M K : ℕ} (he : e.cost ≤ ce) (h1 : c1.cost ≤ M) (h2 : c2.cost ≤ M) (hK : M + ce + 1 ≤ K) :
-    (Comp.caseSum e c1 c2).cost ≤ K := by
-  simp only [Comp.cost]; have hm : max c1.cost c2.cost ≤ M := Nat.max_le.mpr ⟨h1, h2⟩; omega
-
-private theorem dispatchKeyIndQ_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    (S : Setup) {Γ : List (Ty pqAtomicSig)} {R : Ty pqAtomicSig} (qE : Expr pqAtomicOps Γ ((pqKeyIndCodec S).Q)) (M : ℕ)
-    (a1 a2 : Comp pqAtomicOps I (.base (.fin S.N_id) :: Γ) R)
-    (a3 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.base (.fin S.N_recv)) :: Γ) R)
-    (a4 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.prod (.base (.fin S.N_recv)) (.base (.fin S.N_opk))) :: Γ) R)
-    (a5 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.prod (.base (.fin S.N_send_opk)) (_root_.ReductionDsl.bundleT (ℓ := 0) (Pt := Empty))) :: Γ) R)
-    (a6 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.prod (.base (.fin S.N_send_no_opk)) (_root_.ReductionDsl.bundleT (ℓ := 0) (Pt := Empty))) :: Γ) R)
-    (a7 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.prod (.base (.fin S.N_recv)) (.prod (.base (.fin S.N_opk)) (_root_.ReductionDsl.hdrT (ℓ := 0) (Pt := Empty)))) :: Γ) R)
-    (a8 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.prod (.base (.fin S.N_recv)) (.prod (.base (.fin S.N_no_opk)) (_root_.ReductionDsl.hdrT (ℓ := 0) (Pt := Empty)))) :: Γ) R)
-    (a9 : Comp pqAtomicOps I (_root_.ReductionDsl.sidT (ℓ := 0) (Pt := Empty) S :: Γ) R)
-    (a10 : Comp pqAtomicOps I (PB 192 :: Γ) R) (a11 : Comp pqAtomicOps I (.unit :: Γ) R)
-    (a12 : Comp pqAtomicOps I (_root_.ReductionDsl.sidT (ℓ := 0) (Pt := Empty) S :: Γ) R)
-    (a13 : Comp pqAtomicOps I (PB 32 :: Γ) R)
-    (a14 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.base (.fin S.N_recv)) :: Γ) R)
-    (hq : qE.cost ≤ 2) (h1 : a1.cost ≤ M) (h2 : a2.cost ≤ M) (h3 : a3.cost ≤ M) (h4 : a4.cost ≤ M)
-    (h5 : a5.cost ≤ M) (h6 : a6.cost ≤ M) (h7 : a7.cost ≤ M) (h8 : a8.cost ≤ M)
-    (h9 : a9.cost ≤ M) (h10 : a10.cost ≤ M) (h11 : a11.cost ≤ M) (h12 : a12.cost ≤ M)
-    (h13 : a13.cost ≤ M) (h14 : a14.cost ≤ M) :
-    (dispatchKeyIndQ S qE a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14).cost ≤ M + 28 := by
-  dsimp only [dispatchKeyIndQ]
-  refine caseSum_cost_step _ _ _ hq (M := M + 24) (by omega) ?_ (by omega)
-  refine caseSum_cost_step _ _ _ (ce := 1) (M := M + 22) (by simp [Expr.v0, Expr.cost]) (by simp only [compRename_cost]; omega) ?_ (by omega)
-  refine caseSum_cost_step _ _ _ (ce := 1) (M := M + 20) (by simp [Expr.v0, Expr.cost]) (by simp only [compRename_cost]; omega) ?_ (by omega)
-  refine caseSum_cost_step _ _ _ (ce := 1) (M := M + 18) (by simp [Expr.v0, Expr.cost]) (by simp only [compRename_cost]; omega) ?_ (by omega)
-  refine caseSum_cost_step _ _ _ (ce := 1) (M := M + 16) (by simp [Expr.v0, Expr.cost]) (by simp only [compRename_cost]; omega) ?_ (by omega)
-  refine caseSum_cost_step _ _ _ (ce := 1) (M := M + 14) (by simp [Expr.v0, Expr.cost]) (by simp only [compRename_cost]; omega) ?_ (by omega)
-  refine caseSum_cost_step _ _ _ (ce := 1) (M := M + 12) (by simp [Expr.v0, Expr.cost]) (by simp only [compRename_cost]; omega) ?_ (by omega)
-  refine caseSum_cost_step _ _ _ (ce := 1) (M := M + 10) (by simp [Expr.v0, Expr.cost]) (by simp only [compRename_cost]; omega) ?_ (by omega)
-  refine caseSum_cost_step _ _ _ (ce := 1) (M := M + 8)  (by simp [Expr.v0, Expr.cost]) (by simp only [compRename_cost]; omega) ?_ (by omega)
-  refine caseSum_cost_step _ _ _ (ce := 1) (M := M + 6)  (by simp [Expr.v0, Expr.cost]) (by simp only [compRename_cost]; omega) ?_ (by omega)
-  refine caseSum_cost_step _ _ _ (ce := 1) (M := M + 4)  (by simp [Expr.v0, Expr.cost]) (by simp only [compRename_cost]; omega) ?_ (by omega)
-  refine caseSum_cost_step _ _ _ (ce := 1) (M := M + 2)  (by simp [Expr.v0, Expr.cost]) (by simp only [compRename_cost]; omega) ?_ (by omega)
-  exact caseSum_cost_step _ _ _ (ce := 1) (M := M) (by simp [Expr.v0, Expr.cost])
-    (by simp only [compRename_cost]; omega) (by simp only [compRename_cost]; omega) (by omega)
-
-private theorem runAt2_cost {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {Γ : List (Ty pqAtomicSig)} {A B R : Ty pqAtomicSig}
-    (aE : Expr pqAtomicOps Γ A) (bE : Expr pqAtomicOps Γ B) (c : Comp pqAtomicOps I [A, B] R) :
-    (runAt2 aE bE c).cost = c.cost + aE.cost + bE.cost + 4 := by
-  simp only [runAt2, Comp.cost, exprRename_cost, compRename_cost]; omega
-
-private theorem runAt4_cost {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {Γ : List (Ty pqAtomicSig)} {A B C D R : Ty pqAtomicSig}
-    (aE : Expr pqAtomicOps Γ A) (bE : Expr pqAtomicOps Γ B) (cE : Expr pqAtomicOps Γ C)
-    (dE : Expr pqAtomicOps Γ D) (m : Comp pqAtomicOps I [A, B, C, D] R) :
-    (runAt4 aE bE cE dE m).cost = m.cost + aE.cost + bE.cost + cE.cost + dE.cost + 8 := by
-  simp only [runAt4, Comp.cost, exprRename_cost, compRename_cost]; omega
-
-private theorem runAt5_cost {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {Γ : List (Ty pqAtomicSig)} {A B C D E R : Ty pqAtomicSig}
-    (aE : Expr pqAtomicOps Γ A) (bE : Expr pqAtomicOps Γ B) (cE : Expr pqAtomicOps Γ C)
-    (dE : Expr pqAtomicOps Γ D) (eE : Expr pqAtomicOps Γ E) (m : Comp pqAtomicOps I [A, B, C, D, E] R) :
-    (runAt5 aE bE cE dE eE m).cost = m.cost + aE.cost + bE.cost + cE.cost + dE.cost + eE.cost + 10 := by
-  simp only [runAt5, Comp.cost, exprRename_cost, compRename_cost]; omega
-
-private theorem wrapInl_cost {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {Γ : List (Ty pqAtomicSig)} {A B : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ A) :
-    (Comp.bind c (.ret (.inl .v0 : Expr pqAtomicOps (A :: Γ) (.sum A B)))).cost = c.cost + 4 := by
-  simp only [Comp.cost, Expr.cost, Expr.v0]
-
-private theorem shcrRoListAtomicE_cost_le {Γ : List (Ty pqAtomicSig)} (sE : Expr pqAtomicOps Γ (embedTy shcrStTy)) :
-    (shcrRoListAtomicE sE).cost ≤ sE.cost + 20 := by
-  simp only [shcrRoListAtomicE, shcrGetRoE, stRo, scBase, exprRename_cost, mapExpr, Expr.cost]; omega
-
-private theorem shcrLiftLegArmK_cost_le_of (S : Setup) (K_on : ℕ) {A : Ty pqAtomicSig} {P : Ty pqSig}
-    (payE : Expr pqAtomicOps [A, shcrKindStTy, (pqKeyIndCodec S).Q] (embedTy P))
-    (leg : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface [shcrStTy, P] SCS)
-    (hPay : payE.cost ≤ 40) (hLeg : leg.cost ≤ 8900 + 350 * K_on) :
-    (shcrLiftLegArmK S payE leg).cost ≤ 19000 + 750 * K_on := by
-  have hMap := mapComp_cost_eleven_mul_le tlPrimKeyInd leg
-  simp only [shcrLiftLegArmK, runAt2_cost, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2]; omega
-
-private theorem finSidToNatExpr_v0_cost_le (S : Setup) {Γ : List (Ty pqAtomicSig)} :
-    (finSidToNatExpr S (.v0 : Expr pqAtomicOps (_root_.ReductionDsl.sidT S :: Γ) _)).cost ≤ 40 := by
-  simp only [finSidToNatExpr, Expr.cost, Expr.v0, pqAtomicOps, _root_.ReductionDsl.atomicPureOps,
-    _root_.ReductionDsl.AtomicPureOp.cost]; norm_num [Nat.max_def]
+open _root_.SignalPqxdh.Security.ReductionDsl.KeyInd (
+  Ext PT accQTy initQTy shcrStTy pauseTy keyIndStateTy SCS letV bindV caseOptV caseSumV findMV anyMV v eLet
+  eLet2 eCaseOpt eCaseSum eFind eAny eMap stSecb stPrin stSpks stOpks stSess stResps stUsedO stUsedN stKyb
+  stRo stAdv stMk stUpd peSecIKA0 peIkAPk peSecIKAsign peIkSignPk peCorrupted peMk peUpd sbSpkSk sbSpkPk
+  sbSpkSig sbPqspkSk sbPqspkPk sbPqspkSig sbRevealed sbMk sbUpd oeOpkSk oeOpkPk oeConsumed oeMk oeUpd seSid
+  seHonestPeer sePeerIk sePeerSpk sePeerOpk sePeerPqspk seSpkHon seOpkHon sePqspkHon seEkASk seFresh seDrReal
+  seDrRand seHdr seTested seRevealed seMk seUpd reSid reRespIk reSpk reOpk rePqspk reHdr reSenderHonest
+  reDrReal reDrRand reTested reRevealed reMk reUpd buIkB buSpkId buSpkB buSpkSig buOpkB buPqspkId buPqspkB
+  buPqspkSig buMk hdIkAPk hdEkAPk hdSpkId hdOpkId hdPqspkId hdKemCt hdMk rNone rInitPrin rPk rCorr rBundle
+  rHdr rInitUnfresh rAccFresh rDrKey rSpkSk rs scBase scTB scTPk scTSk scCnt scIR scRR scSIdx scChosen scMk
+  scUpd emptyStE initGuardE initSidE shcrFinE isNoneRespE isSomeE getDBytes optFst optSnd orE natEq nat2Eq
+  nat3Eq optBytesEq optU32Eq sidEq kyberEq kyberCheckE buildSecretsE guardE nonZero32 qK qJ qO qHdr qKJO
+  aiIkSk aiSpkSk aiOpkSk aiPqSk aiReplay aiHdr litB catB consB widenB lenB eqB u32OfNat eqU32 encEC encKEM
+  sBool sBytes32 sRandom64 sDrKey96 sIndex qX25519 qX25519Base qIsCanonical qPow8 qSigPkGen qSigSign
+  qSigVerify qKemKeyGen qKemEncaps qKemDecaps qHkdfDerive96 findHonestC isAdvRegC isGameSpkC isGameOpkC
+  koskBundleOkC koskSenderOkC resolveSigPkC honestPeerC checkProvC partnerC recordRespC acceptKeysC preCheckC
+  checkSigsC tryPauseC shcrExtractC onBase initPrin1KeyB initPrinB corruptB genSpkB shcrGenSpkB genOpkB testB
+  revealB revealDhB registerB revealSpkB primW primWS bits_0 bits_1 bits_32 bits_le_add_one bits_eq_log2_succ
+  cost_v cost_sBool cost_sIndex onBase_cost initPrin1KeyB_cost_le initPrinB_cost corruptB_cost genSpkB_cost
+  shcrGenSpkB_cost genOpkB_cost testB_cost revealB_cost revealDhB_true_cost registerB_cost revealSpkB_cost
+  tryPauseC_true_cost tryPauseC_false_cost queries_sBool queries_sBytes32 queries_sRandom64 queries_sDrKey96
+  queries_sIndex queries_qX25519 queries_qX25519Base queries_qPow8 queries_qSigSign queries_qSigVerify
+  queries_qKemEncaps queries_qKemDecaps findHonestC_queries koskSenderOkC_queries honestPeerC_queries
+  checkProvC_queries partnerC_queries recordRespC_queries acceptKeysC_queries preCheckC_queries
+  checkSigsC_queries onBase_queries initPrinB_queries corruptB_queries genSpkB_queries genOpkB_queries
+  testB_queries revealB_queries revealDhB_queries registerB_queries revealSpkB_queries shcrExtractC_queries)
+open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreK (
+  KeyIndCoreFuels keyIndCoreFuels keyIndSentinel keyIndSentinel_le roAvlTy roListAtomicTy shcrKindStTy
+  emptyRoAvlE roShadowQueryC shcrGetRoE shcrSetRoRespC initFinishPreRoC initFinishPostRoC shcrInitMidTy
+  shcrAccMidTy shcrInitiatePreRoC shcrInitiatePostRoC coreAcceptPreRoC shcrAcceptPreRoC shcrAcceptPostRoC
+  shcrResumePreRoC shcrResumePostRoC shcrInitPrin1KeyLeg shcrInitPrin2KeyLeg shcrCorruptLeg shcrGenSpkLeg
+  shcrActiveGenSpkLeg shcrGenOpkLeg shcrTestLeg shcrRevDhLeg shcrRevSessLeg shcrRegKeyLeg shcrRevSpkLeg
+  shcrChDoneLeg shcrExtractLeg atomicRNoneE finPairToNatE finTripleToNatE initPayToNatE accPayToNatE wkRen1
+  dispatchKeyIndQ ren1 ren2 ren3 ren4 ren5 ren6 wkTop3 runAt2 runAt3 runAt4 runAt5 runAt6 shcrRoListAtomicE
+  shcrLiftLegArmK shcrRoArmK shcrInitArmPostK shcrInitArmPreK shcrAccArmPostK shcrKindHandlePreC
+  shcrKindHandlePostC shcrKindChDoneC shcrKindResumeC shcrKindFinishC)
+open _root_.Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.KeyIndCoreKCost (
+  roShadowQueryC_queries_zero roShadowQueryC_cost_le shcrInitiatePreRoC_cost_le shcrInitiatePostRoC_cost_le
+  shcrAcceptPreRoC_cost_le shcrAcceptPostRoC_cost_le shcrActiveGenSpkLeg_cost_le shcrRoArmK_cost_le
+  shcrKindHandlePreC_costAt_ro_le shcrKindHandlePostC_costAt_ro_le shcrOnlineArmBudget
+  shcrKindHandlePreC_costAt_online_le shcrKindHandlePostC_costAt_online_le shcrKindResumeC_cost_le
+  shcrKindChDoneC_cost_le shcrKindFinishC_cost_le)
+open _root_.Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgs (
+  shcr1KeyKindBaseInit shcr1KeyKindInitC shcr1KeyKindHandlePreC shcr1KeyKindResumeC shcr1KeyKindHandlePostC
+  shcrKeyInd1KeyKindAtomicProg pqxdhKeyInd1KeyKindCostedSims)
+open _root_.Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindBoundsCommon (
+  compRename_queries dispatchKeyIndQ_queries_le dispatchKeyIndQ_cost_le dispatchKeyIndQ_size_eq
+  runAt2_cost runAt4_cost runAt5_cost wrapInl_cost totalCost_join_le
+  shcr1KeyKindInitC_cost_le_split shcr1KeyKindInitC_cost_le_total
+  shcrRoListAtomicE_cost_le shcrNonSessionArmsK_cost_le)
 
 private theorem shcrInitArmPostK_cost_le (S : Setup) (K_on capRo N_s : ℕ) (opk : Bool) :
     (shcrInitArmPostK S K_on capRo N_s opk).cost ≤
-      29800 + 4000 * min K_on S.N_dh + 15400 * min K_on S.N_sess_tot + 7250 * K_on + (4420 * bits capRo + 1400) := by
+      29800 + 4000 * min K_on S.N_dh + 15400 * min K_on S.N_sess_tot + 7250 * K_on + (4420 * bits capRo + 1400) :=
+          by
   have hPre := shcrInitiatePreRoC_cost_le S K_on opk
   have hPreMap := mapComp_cost_eleven_mul_le tlPrimKeyInd (shcrInitiatePreRoC S K_on opk)
   have hPost := shcrInitiatePostRoC_cost_le S K_on
@@ -216,7 +127,8 @@ private theorem shcrInitArmPostK_cost_le (S : Setup) (K_on capRo N_s : ℕ) (opk
   let G0 := embedTy shcrInitMidTy :: embedTy (.sum SCS shcrInitMidTy) ::
     .prod (.base (.fin S.N_id)) (.prod (.base (.fin N_s)) (_root_.ReductionDsl.bundleT (ℓ := 0) (Pt := Empty))) ::
     shcrKindStTy :: (pqKeyIndCodec S).Q :: []
-  have hRo := roShadowQueryC_cost_le tlPrimKeyInd capRo (Γ := G0) (shcrRoListAtomicE (.fst .v3)) (.snd .v3) (.fst .v0)
+  have hRo := roShadowQueryC_cost_le tlPrimKeyInd capRo (Γ := G0) (shcrRoListAtomicE (.fst .v3)) (.snd .v3)
+      (.fst .v0)
   have hRoList := shcrRoListAtomicE_cost_le (Γ := G0) (.fst .v3)
   simp only [shcrInitArmPostK, initPayToNatE, aop, runAt2_cost, runAt4_cost, Comp.cost, Expr.cost,
     Expr.v0, Expr.v1, Expr.v3, Expr.v4, pqAtomicOps, _root_.ReductionDsl.atomicPureOps,
@@ -224,15 +136,20 @@ private theorem shcrInitArmPostK_cost_le (S : Setup) (K_on capRo N_s : ℕ) (opk
 
 private theorem shcrInitArmPreK_cost_le (S : Setup) (K_on capRo N_s : ℕ) (opk : Bool) :
     (shcrInitArmPreK S K_on capRo N_s opk).cost ≤
-      37900 + 5750 * min K_on S.N_dh + 15400 * min K_on S.N_sess_tot + 7800 * K_on + (4420 * bits capRo + 1400) := by
-  let tp := tryPauseC S K_on opk (Γ₁ := [shcrStTy, initQTy]) (Γ₂ := [initQTy]) (Δ := [shcrStTy, initQTy]) .zero .zero
+      37900 + 5750 * min K_on S.N_dh + 15400 * min K_on S.N_sess_tot + 7800 * K_on + (4420 * bits capRo + 1400) :=
+          by
+  let tp := tryPauseC S K_on opk (Γ₁ := [shcrStTy, initQTy]) (Γ₂ := [initQTy]) (Δ := [shcrStTy,
+      initQTy]) .zero .zero
   have hTp : tp.cost = 3843 + min K_on S.N_dh * 824 + K_on * 257 := by
-    cases opk; exact tryPauseC_false_cost S K_on .zero .zero; exact tryPauseC_true_cost S K_on .zero .zero
+    cases opk
+    exact tryPauseC_false_cost S K_on .zero .zero
+    exact tryPauseC_true_cost S K_on .zero .zero
   have hTpMap := mapComp_cost_eleven_mul_le tlPrimKeyInd tp
   have hPost := shcrInitArmPostK_cost_le S K_on capRo N_s opk
   dsimp only [tp] at hTp hTpMap
   simp only [shcrInitArmPreK, initPayToNatE, aop, runAt2_cost, compRename_cost, Comp.cost, Expr.cost,
-    Expr.v0, Expr.v1, Expr.v3, pqAtomicOps, _root_.ReductionDsl.atomicPureOps, _root_.ReductionDsl.AtomicPureOp.cost]; omega
+    Expr.v0, Expr.v1, Expr.v3, pqAtomicOps, _root_.ReductionDsl.atomicPureOps,
+        _root_.ReductionDsl.AtomicPureOp.cost]; omega
 
 private theorem shcrAccArmPostK_cost_le (S : Setup) (K_on capRo N_o : ℕ) (opk : Bool) :
     (shcrAccArmPostK S K_on capRo N_o opk).cost ≤
@@ -242,63 +159,22 @@ private theorem shcrAccArmPostK_cost_le (S : Setup) (K_on capRo N_o : ℕ) (opk 
   have hPost := shcrAcceptPostRoC_cost_le S K_on opk
   have hPostMap := mapComp_cost_eleven_mul_le tlPrimKeyInd (shcrAcceptPostRoC S K_on opk)
   let G0 := embedTy shcrAccMidTy :: embedTy (.opt shcrAccMidTy) ::
-    .prod (.base (.fin S.N_id)) (.prod (.base (.fin S.N_recv)) (.prod (.base (.fin N_o)) (_root_.ReductionDsl.hdrT (ℓ := 0) (Pt := Empty)))) ::
+    .prod (.base (.fin S.N_id)) (.prod (.base (.fin S.N_recv)) (.prod (.base (.fin N_o))
+        (_root_.ReductionDsl.hdrT (ℓ := 0) (Pt := Empty)))) ::
     shcrKindStTy :: (pqKeyIndCodec S).Q :: []
-  have hRo := roShadowQueryC_cost_le tlPrimKeyInd capRo (Γ := G0) (shcrRoListAtomicE (.fst .v3)) (.snd .v3) (.fst .v0)
+  have hRo := roShadowQueryC_cost_le tlPrimKeyInd capRo (Γ := G0) (shcrRoListAtomicE (.fst .v3)) (.snd .v3)
+      (.fst .v0)
   have hRoList := shcrRoListAtomicE_cost_le (Γ := G0) (.fst .v3)
   simp only [shcrAccArmPostK, accPayToNatE, atomicRNoneE, aop, runAt2_cost, runAt5_cost, Comp.cost, Expr.cost,
     Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, pqAtomicOps, _root_.ReductionDsl.atomicPureOps,
     _root_.ReductionDsl.AtomicPureOp.cost] at hRo hRoList ⊢; omega
 
-private theorem nonSessionLegs_1Key_cost_le (S : Setup) (K : ℕ) :
-    (shcrInitPrin1KeyLeg K).cost ≤ 8900 + 350 * K ∧ (shcrCorruptLeg K).cost ≤ 8900 + 350 * K ∧
-    (shcrActiveGenSpkLeg S K).cost ≤ 8900 + 350 * K ∧ (shcrGenOpkLeg K).cost ≤ 8900 + 350 * K ∧
-    (shcrTestLeg K).cost ≤ 8900 + 350 * K ∧ (shcrRevDhLeg K).cost ≤ 8900 + 350 * K ∧
-    (shcrRevSessLeg K).cost ≤ 8900 + 350 * K ∧ shcrRegKeyLeg.cost ≤ 8900 + 350 * K ∧
-    (shcrRevSpkLeg K).cost ≤ 8900 + 350 * K := by
-  have h1k := initPrin1KeyB_cost_le K (Γ₁ := [keyIndStateTy, shcrStTy, .nat])
-    (Γ₂ := [keyIndStateTy, shcrStTy, .nat]) (Δ := [keyIndStateTy, shcrStTy, .nat]) .zero (.succ (.succ .zero))
-  have hGenAct := shcrActiveGenSpkLeg_cost_le S K
-  exact ⟨by simp only [shcrInitPrin1KeyLeg, onBase_cost, initPrinB_cost] at h1k ⊢; omega,
-    by simp only [shcrCorruptLeg, onBase_cost, corruptB_cost]; omega, by omega,
-    by simp only [shcrGenOpkLeg, onBase_cost, genOpkB_cost]; omega,
-    by simp only [shcrTestLeg, onBase_cost, testB_cost]; omega,
-    by simp only [shcrRevDhLeg, onBase_cost, revealDhB_true_cost]; omega,
-    by simp only [shcrRevSessLeg, onBase_cost, revealB_cost]; omega,
-    by simp only [shcrRegKeyLeg, onBase_cost, registerB_cost]; omega,
-    by simp only [shcrRevSpkLeg, onBase_cost, revealSpkB_cost]; omega⟩
-
-private theorem shcrNonSessionArmsK_cost_le (S : Setup) (K : ℕ) :
-    (shcrLiftLegArmK S (P := .nat) (aop (.finVal S.N_id) .v0) (shcrInitPrin1KeyLeg K)).cost ≤ 19000 + 750 * K ∧
-    (shcrLiftLegArmK S (P := .nat) (aop (.finVal S.N_id) .v0) (shcrCorruptLeg K)).cost ≤ 19000 + 750 * K ∧
-    (shcrLiftLegArmK S (P := .prod .nat .nat) (finPairToNatE S.N_id S.N_recv .v0) (shcrActiveGenSpkLeg S K)).cost ≤ 19000 + 750 * K ∧
-    (shcrLiftLegArmK S (P := .prod .nat (.prod .nat .nat)) (finTripleToNatE S.N_id S.N_recv S.N_opk .v0) (shcrGenOpkLeg K)).cost ≤ 19000 + 750 * K ∧
-    (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT) (finSidToNatExpr S .v0) (shcrTestLeg K)).cost ≤ 19000 + 750 * K ∧
-    (shcrLiftLegArmK S (A := .unit) (P := .unit) .unit (shcrRevDhLeg K)).cost ≤ 19000 + 750 * K ∧
-    (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT) (finSidToNatExpr S .v0) (shcrRevSessLeg K)).cost ≤ 19000 + 750 * K ∧
-    (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.B 32) .v0 shcrRegKeyLeg).cost ≤ 19000 + 750 * K ∧
-    (shcrLiftLegArmK S (P := .prod .nat .nat) (finPairToNatE S.N_id S.N_recv .v0) (shcrRevSpkLeg K)).cost ≤ 19000 + 750 * K := by
-  rcases nonSessionLegs_1Key_cost_le S K with ⟨hL1, hL2, hL3, hL4, hL9, hL11, hL12, hL13, hL14⟩
-  have hSid := finSidToNatExpr_v0_cost_le S (Γ := [shcrKindStTy, (pqKeyIndCodec S).Q])
-  have hPayFin1 : (aop (.finVal S.N_id) (.v0 : Expr pqAtomicOps [.base (.fin S.N_id), shcrKindStTy, (pqKeyIndCodec S).Q] _)).cost ≤ 40 := by
-    simp [Expr.cost, Expr.v0, pqAtomicOps, _root_.ReductionDsl.atomicPureOps, _root_.ReductionDsl.AtomicPureOp.cost]
-  have hPayPair : (finPairToNatE S.N_id S.N_recv (.v0 : Expr pqAtomicOps [.prod (.base (.fin S.N_id)) (.base (.fin S.N_recv)), shcrKindStTy, (pqKeyIndCodec S).Q] _)).cost ≤ 40 := by
-    simp [finPairToNatE, aop, Expr.cost, Expr.v0, pqAtomicOps, _root_.ReductionDsl.atomicPureOps, _root_.ReductionDsl.AtomicPureOp.cost]
-  have hPayTriple : (finTripleToNatE S.N_id S.N_recv S.N_opk (.v0 : Expr pqAtomicOps [.prod (.base (.fin S.N_id)) (.prod (.base (.fin S.N_recv)) (.base (.fin S.N_opk))), shcrKindStTy, (pqKeyIndCodec S).Q] _)).cost ≤ 40 := by
-    simp [finTripleToNatE, aop, Expr.cost, Expr.v0, pqAtomicOps, _root_.ReductionDsl.atomicPureOps, _root_.ReductionDsl.AtomicPureOp.cost]
-  have hPayUnit : (.unit : Expr pqAtomicOps [.unit, shcrKindStTy, (pqKeyIndCodec S).Q] .unit).cost ≤ 40 := by simp [Expr.cost]
-  have hPayV0 : (.v0 : Expr pqAtomicOps [PB 32, shcrKindStTy, (pqKeyIndCodec S).Q] (PB 32)).cost ≤ 40 := by simp [Expr.cost, Expr.v0]
-  exact ⟨shcrLiftLegArmK_cost_le_of S K _ _ hPayFin1 hL1, shcrLiftLegArmK_cost_le_of S K _ _ hPayFin1 hL2,
-    shcrLiftLegArmK_cost_le_of S K _ _ hPayPair hL3, shcrLiftLegArmK_cost_le_of S K _ _ hPayTriple hL4,
-    shcrLiftLegArmK_cost_le_of S K _ _ hSid hL9, shcrLiftLegArmK_cost_le_of S K _ _ hPayUnit hL11,
-    shcrLiftLegArmK_cost_le_of S K _ _ hSid hL12, shcrLiftLegArmK_cost_le_of S K _ _ hPayV0 hL13,
-    shcrLiftLegArmK_cost_le_of S K _ _ hPayPair hL14⟩
-
 private theorem shcr1KeyKindHandlePreC_cost_le (S : Setup) (b : QueryBudget) :
     let f := keyIndCoreFuels S b
     (shcr1KeyKindHandlePreC S b).cost + (pqKeyIndCodec S).codecCost ≤ shcrOnlineArmBudget f := by
   intro f
-  have hMdh : min f.M_on S.N_dh = f.M_dh := rfl; have hMsess : min f.M_on S.N_sess_tot = f.M_sess := rfl
+  have hMdh : min f.M_on S.N_dh = f.M_dh := rfl
+  have hMsess : min f.M_on S.N_sess_tot = f.M_sess := rfl
   have hCodec : (pqKeyIndCodec S).codecCost = 64 := rfl
   rcases shcrNonSessionArmsK_cost_le S f.M_on with ⟨hA1, hA2, hA3, hA4, hA9, hA11, hA12, hA13, hA14⟩
   have hA5 := shcrInitArmPreK_cost_le S f.M_on f.roCap S.N_send_opk true
@@ -306,38 +182,26 @@ private theorem shcr1KeyKindHandlePreC_cost_le (S : Setup) (b : QueryBudget) :
   have hA7 := shcrAccArmPostK_cost_le S f.M_on f.roCap S.N_opk true
   have hA8 := shcrAccArmPostK_cost_le S f.M_on f.roCap S.N_no_opk false
   have hA10 := shcrRoArmK_cost_le S f.roCap
-  rw [hMdh] at hA5 hA6 hA7 hA8; rw [hMsess] at hA5 hA6
+  rw [hMdh] at hA5 hA6 hA7 hA8
+  rw [hMsess] at hA5 hA6
   let M := shcrOnlineArmBudget f - 92
-  have hq : (.v1 : Expr pqAtomicOps [shcrKindStTy, (pqKeyIndCodec S).Q] ((pqKeyIndCodec S).Q)).cost ≤ 2 := by simp [Expr.v1, Expr.cost]
-  have hD := dispatchKeyIndQ_cost_le S .v1 M
-    (.bind (shcrLiftLegArmK S (P := .nat) (aop (.finVal S.N_id) .v0) (shcrInitPrin1KeyLeg f.M_on)) (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := .nat) (aop (.finVal S.N_id) .v0) (shcrCorruptLeg f.M_on)) (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := .prod .nat .nat) (finPairToNatE S.N_id S.N_recv .v0) (shcrActiveGenSpkLeg S f.M_on)) (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := .prod .nat (.prod .nat .nat)) (finTripleToNatE S.N_id S.N_recv S.N_opk .v0) (shcrGenOpkLeg f.M_on)) (.ret (.inl .v0)))
-    (shcrInitArmPreK S f.M_on f.roCap S.N_send_opk true) (shcrInitArmPreK S f.M_on f.roCap S.N_send_no_opk false)
-    (.bind (shcrAccArmPostK S f.M_on f.roCap S.N_opk true) (.ret (.inl .v0)))
-    (.bind (shcrAccArmPostK S f.M_on f.roCap S.N_no_opk false) (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT) (finSidToNatExpr S .v0) (shcrTestLeg f.M_on)) (.ret (.inl .v0)))
-    (.bind (shcrRoArmK S f.roCap) (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := .unit) .unit (shcrRevDhLeg f.M_on)) (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT) (finSidToNatExpr S .v0) (shcrRevSessLeg f.M_on)) (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.B 32) .v0 shcrRegKeyLeg) (.ret (.inl .v0)))
-    (.bind (shcrLiftLegArmK S (P := .prod .nat .nat) (finPairToNatE S.N_id S.N_recv .v0) (shcrRevSpkLeg f.M_on)) (.ret (.inl .v0)))
-    hq (by simp only [wrapInl_cost, M, shcrOnlineArmBudget]; omega) (by simp only [wrapInl_cost, M, shcrOnlineArmBudget]; omega)
-    (by simp only [wrapInl_cost, M, shcrOnlineArmBudget]; omega) (by simp only [wrapInl_cost, M, shcrOnlineArmBudget]; omega)
-    (by simp only [M, shcrOnlineArmBudget]; omega) (by simp only [M, shcrOnlineArmBudget]; omega)
-    (by simp only [wrapInl_cost, M, shcrOnlineArmBudget]; omega) (by simp only [wrapInl_cost, M, shcrOnlineArmBudget]; omega)
-    (by simp only [wrapInl_cost, M, shcrOnlineArmBudget]; omega) (by simp only [wrapInl_cost, M, shcrOnlineArmBudget]; omega)
-    (by simp only [wrapInl_cost, M, shcrOnlineArmBudget]; omega) (by simp only [wrapInl_cost, M, shcrOnlineArmBudget]; omega)
-    (by simp only [wrapInl_cost, M, shcrOnlineArmBudget]; omega) (by simp only [wrapInl_cost, M, shcrOnlineArmBudget]; omega)
-  rw [hCodec]; dsimp only [shcr1KeyKindHandlePreC, shcrKindHandlePreC]; dsimp only [f] at hD
-  simp only [↓reduceIte, M, shcrOnlineArmBudget] at hD ⊢; omega
+  have hv1 : (.v1 : Expr pqAtomicOps [shcrKindStTy, (pqKeyIndCodec S).Q] _).cost = 1 := rfl
+  have hD : (shcr1KeyKindHandlePreC S b).cost ≤ (.v1 : Expr pqAtomicOps [shcrKindStTy, (pqKeyIndCodec S).Q] _).cost +
+      M + 26 := by
+    dsimp only [shcr1KeyKindHandlePreC, shcrKindHandlePreC, ↓reduceIte]
+    apply dispatchKeyIndQ_cost_le (B := M) <;>
+      (simp only [ite_true, wrapInl_cost, M, shcrOnlineArmBudget]; dsimp only [f] at *; omega)
+  rw [hCodec]
+  rw [hv1] at hD
+  dsimp only [M, shcrOnlineArmBudget] at hD ⊢
+  omega
 
 private theorem shcr1KeyKindHandlePostC_cost_le (S : Setup) (b : QueryBudget) :
     let f := keyIndCoreFuels S b
     (shcr1KeyKindHandlePostC S b).cost + (pqKeyIndCodec S).codecCost ≤ shcrOnlineArmBudget f := by
   intro f
-  have hMdh : min f.M_on S.N_dh = f.M_dh := rfl; have hMsess : min f.M_on S.N_sess_tot = f.M_sess := rfl
+  have hMdh : min f.M_on S.N_dh = f.M_dh := rfl
+  have hMsess : min f.M_on S.N_sess_tot = f.M_sess := rfl
   have hCodec : (pqKeyIndCodec S).codecCost = 64 := rfl
   rcases shcrNonSessionArmsK_cost_le S f.M_on with ⟨hA1, hA2, hA3, hA4, hA9, hA11, hA12, hA13, hA14⟩
   have hA5 := shcrInitArmPostK_cost_le S f.M_on f.roCap S.N_send_opk true
@@ -345,30 +209,19 @@ private theorem shcr1KeyKindHandlePostC_cost_le (S : Setup) (b : QueryBudget) :
   have hA7 := shcrAccArmPostK_cost_le S f.M_on f.roCap S.N_opk true
   have hA8 := shcrAccArmPostK_cost_le S f.M_on f.roCap S.N_no_opk false
   have hA10 := shcrRoArmK_cost_le S f.roCap
-  rw [hMdh] at hA5 hA6 hA7 hA8; rw [hMsess] at hA5 hA6
+  rw [hMdh] at hA5 hA6 hA7 hA8
+  rw [hMsess] at hA5 hA6
   let M := shcrOnlineArmBudget f - 92
-  have hq : (.v1 : Expr pqAtomicOps [shcrKindStTy, (pqKeyIndCodec S).Q] ((pqKeyIndCodec S).Q)).cost ≤ 2 := by simp [Expr.v1, Expr.cost]
-  have hD := dispatchKeyIndQ_cost_le S .v1 M
-    (shcrLiftLegArmK S (P := .nat) (aop (.finVal S.N_id) .v0) (shcrInitPrin1KeyLeg f.M_on))
-    (shcrLiftLegArmK S (P := .nat) (aop (.finVal S.N_id) .v0) (shcrCorruptLeg f.M_on))
-    (shcrLiftLegArmK S (P := .prod .nat .nat) (finPairToNatE S.N_id S.N_recv .v0) (shcrActiveGenSpkLeg S f.M_on))
-    (shcrLiftLegArmK S (P := .prod .nat (.prod .nat .nat)) (finTripleToNatE S.N_id S.N_recv S.N_opk .v0) (shcrGenOpkLeg f.M_on))
-    (shcrInitArmPostK S f.M_on f.roCap S.N_send_opk true) (shcrInitArmPostK S f.M_on f.roCap S.N_send_no_opk false)
-    (shcrAccArmPostK S f.M_on f.roCap S.N_opk true) (shcrAccArmPostK S f.M_on f.roCap S.N_no_opk false)
-    (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT) (finSidToNatExpr S .v0) (shcrTestLeg f.M_on))
-    (shcrRoArmK S f.roCap) (shcrLiftLegArmK S (P := .unit) .unit (shcrRevDhLeg f.M_on))
-    (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT) (finSidToNatExpr S .v0) (shcrRevSessLeg f.M_on))
-    (shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.B 32) .v0 shcrRegKeyLeg)
-    (shcrLiftLegArmK S (P := .prod .nat .nat) (finPairToNatE S.N_id S.N_recv .v0) (shcrRevSpkLeg f.M_on))
-    hq (by simp only [M, shcrOnlineArmBudget]; omega) (by simp only [M, shcrOnlineArmBudget]; omega)
-    (by simp only [M, shcrOnlineArmBudget]; omega) (by simp only [M, shcrOnlineArmBudget]; omega)
-    (by simp only [M, shcrOnlineArmBudget]; omega) (by simp only [M, shcrOnlineArmBudget]; omega)
-    (by simp only [M, shcrOnlineArmBudget]; omega) (by simp only [M, shcrOnlineArmBudget]; omega)
-    (by simp only [M, shcrOnlineArmBudget]; omega) (by simp only [M, shcrOnlineArmBudget]; omega)
-    (by simp only [M, shcrOnlineArmBudget]; omega) (by simp only [M, shcrOnlineArmBudget]; omega)
-    (by simp only [M, shcrOnlineArmBudget]; omega) (by simp only [M, shcrOnlineArmBudget]; omega)
-  rw [hCodec]; dsimp only [shcr1KeyKindHandlePostC, shcrKindHandlePostC]; dsimp only [f] at hD
-  simp only [↓reduceIte, M, shcrOnlineArmBudget] at hD ⊢; omega
+  have hv1 : (.v1 : Expr pqAtomicOps [shcrKindStTy, (pqKeyIndCodec S).Q] _).cost = 1 := rfl
+  have hD : (shcr1KeyKindHandlePostC S b).cost ≤
+      (.v1 : Expr pqAtomicOps [shcrKindStTy, (pqKeyIndCodec S).Q] _).cost + M + 26 := by
+    dsimp only [shcr1KeyKindHandlePostC, shcrKindHandlePostC, ↓reduceIte]
+    apply dispatchKeyIndQ_cost_le (B := M) <;>
+      (simp only [ite_true, M, shcrOnlineArmBudget]; dsimp only [f] at *; omega)
+  rw [hCodec]
+  rw [hv1] at hD
+  dsimp only [M, shcrOnlineArmBudget] at hD ⊢
+  omega
 
 private theorem costByKind_join_le
     {cInit k0 uC c0 cCod k1 c1 cDone cRes cFin BInit B0 B1 BFin f_Mon f_Moff : ℕ}
@@ -376,39 +229,53 @@ private theorem costByKind_join_le
     (hi : cInit ≤ BInit) (hd : cDone ≤ B0) (hr : cRes ≤ B0) (hf : cFin ≤ BFin) :
     cInit + k0 * max uC (c0 + cCod) + k1 * max uC (c1 + cCod) + max cDone cRes + cFin ≤
       BInit + (f_Mon + 1) * B0 + f_Moff * B1 + BFin := by
-  subst hk0; subst hk1
+  subst hk0
+  subst hk1
   have hmCR : max cDone cRes ≤ B0 := Nat.max_le.mpr ⟨hd, hr⟩
-  have hMul0 := Nat.mul_le_mul_left k0 hMax0; have hMul1 := Nat.mul_le_mul_left k1 hMax1; nlinarith
+  have hMul0 := Nat.mul_le_mul_left k0 hMax0
+  have hMul1 := Nat.mul_le_mul_left k1 hMax1
+  nlinarith
 
 /-- Per-query-kind step-cost bound for `shcrKeyInd1KeyKindAtomicProg`. -/
 theorem shcrKeyInd1KeyKindAtomicProg_costByKind (S : Setup) (b : QueryBudget) :
     (shcrKeyInd1KeyKindAtomicProg S b).CostBoundedByKind keyIndQueryKind (keyIndKindCounts b)
       (stepCostBudgetSplit S b b.q_ro) := by
-  let f := keyIndCoreFuels S b; let c0 := shcrOnlineArmBudget f - 64; let c1 := 4420 * bits f.roCap + 1786
+  let f := keyIndCoreFuels S b
+  let c0 := shcrOnlineArmBudget f - 64
+  let c1 := 4420 * bits f.roCap + 1786
   refine twoStageCostBoundedByKind_fin2_of_armCosts (shcrKeyInd1KeyKindAtomicProg S b)
     keyIndQueryKind (keyIndKindCounts b) (c0 := c0) (c1 := c1)
     (fun st q hq => ?_) (fun st q hq => ?_) (fun st q hq => ?_) (fun st q hq => ?_) ?_
   · have h := shcrKindHandlePreC_costAt_online_le true S b st q hq
-    dsimp only [shcrKeyInd1KeyKindAtomicProg, shcr1KeyKindHandlePreC, c0, f] at h ⊢; omega
+    dsimp only [shcrKeyInd1KeyKindAtomicProg, shcr1KeyKindHandlePreC, c0, f] at h ⊢
+    omega
   · have h := shcrKindHandlePostC_costAt_online_le true S b st q hq
-    dsimp only [shcrKeyInd1KeyKindAtomicProg, shcr1KeyKindHandlePostC, c0, f] at h ⊢; omega
+    dsimp only [shcrKeyInd1KeyKindAtomicProg, shcr1KeyKindHandlePostC, c0, f] at h ⊢
+    omega
   · cases q with
     | roQuery sec =>
       have h := shcrKindHandlePreC_costAt_ro_le true S f.M_on f.roCap st sec
-      dsimp only [shcrKeyInd1KeyKindAtomicProg, shcr1KeyKindHandlePreC, c1, f] at h ⊢; omega
+      dsimp only [shcrKeyInd1KeyKindAtomicProg, shcr1KeyKindHandlePreC, c1, f] at h ⊢
+      omega
     | _ => simp [keyIndQueryKind] at hq
   · cases q with
     | roQuery sec =>
       have h := shcrKindHandlePostC_costAt_ro_le true S f.M_on f.roCap st sec
-      dsimp only [shcrKeyInd1KeyKindAtomicProg, shcr1KeyKindHandlePostC, c1, f] at h ⊢; omega
+      dsimp only [shcrKeyInd1KeyKindAtomicProg, shcr1KeyKindHandlePostC, c1, f] at h ⊢
+      omega
     | _ => simp [keyIndQueryKind] at hq
   · have hMax0 : max pqPrimIface.uCost (c0 + (pqKeyIndCodec S).codecCost) ≤ shcrOnlineArmBudget f := by
-      change max 1 (c0 + 64) ≤ shcrOnlineArmBudget f; simp only [c0, shcrOnlineArmBudget]; omega
+      change max 1 (c0 + 64) ≤ shcrOnlineArmBudget f
+      simp only [c0, shcrOnlineArmBudget]
+      omega
     have hMax1 : max pqPrimIface.uCost (c1 + (pqKeyIndCodec S).codecCost) ≤ 4420 * bits f.roCap + 1850 := by
-      change max 1 (c1 + 64) ≤ 4420 * bits f.roCap + 1850; simp only [c1]; omega
+      change max 1 (c1 + 64) ≤ 4420 * bits f.roCap + 1850
+      simp only [c1]
+      omega
     have hDone : (shcrKeyInd1KeyKindAtomicProg S b).chDone.cost ≤ shcrOnlineArmBudget f := by
       have : (shcrKeyInd1KeyKindAtomicProg S b).chDone.cost ≤ 50 := shcrKindChDoneC_cost_le
-      simp only [shcrOnlineArmBudget]; omega
+      simp only [shcrOnlineArmBudget]
+      omega
     refine Nat.le_trans (costByKind_join_le (f_Mon := f.M_on) (f_Moff := f.M_off)
       (rfl : keyIndKindCounts b 0 = f.M_on) (rfl : keyIndKindCounts b 1 = f.M_off) hMax0 hMax1
       (shcr1KeyKindInitC_cost_le_split S b : (shcrKeyInd1KeyKindAtomicProg S b).init.cost ≤ _) hDone
@@ -419,7 +286,8 @@ theorem shcrKeyInd1KeyKindAtomicProg_costByKind (S : Setup) (b : QueryBudget) :
         (1000 + 22 * Nat.log 2 S.N_dh + 11 * f.M_on) +
           (f.M_on + 1) * (42000 + 8000 * f.M_on + 16700 * f.M_dh + 15400 * f.M_sess) +
           (f.M_off + f.M_on + 1) * (4420 * bits f.roCap + 1850) + (100 + 23400 * f.M_on) := by
-      simp only [shcrOnlineArmBudget]; nlinarith
+      simp only [shcrOnlineArmBudget]
+      nlinarith
     refine Nat.le_trans hLHS ?_
     refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudgetSplit_of_lead_le
       _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _ _)
@@ -433,13 +301,24 @@ theorem shcrKeyInd1KeyKindAtomicProg_costByKind (S : Setup) (b : QueryBudget) :
     by_cases hZero : f.M_off + f.M_on = 0
     · have hOff0 : f.M_off = 0 := by omega
       have hOn0 : f.M_on = 0 := by omega
-      have hDh0 : f.M_dh = 0 := by dsimp [f, keyIndCoreFuels] at hOn0 ⊢; omega
-      have hSess0 : f.M_sess = 0 := by dsimp [f, keyIndCoreFuels] at hOn0 ⊢; omega
-      have hCap1 : f.roCap = 1 := by dsimp [f, keyIndCoreFuels] at hOff0 hOn0 ⊢; omega
-      rw [hOff0, hOn0, hDh0, hSess0, hCap1, bits_1]; omega
+      have hDh0 : f.M_dh = 0 := by
+        dsimp [f, keyIndCoreFuels] at hOn0 ⊢
+        omega
+      have hSess0 : f.M_sess = 0 := by
+        dsimp [f, keyIndCoreFuels] at hOn0 ⊢
+        omega
+      have hCap1 : f.roCap = 1 := by
+        dsimp [f, keyIndCoreFuels] at hOff0 hOn0 ⊢
+        omega
+      rw [hOff0, hOn0, hDh0, hSess0, hCap1, bits_1]
+      omega
     · have hPos : 1 ≤ f.M_off + f.M_on := by omega
-      have hCapLe : f.roCap ≤ 3 * (f.M_off + f.M_on) := by dsimp [f, keyIndCoreFuels] at hPos ⊢; omega
-      have hBitsLe : bits f.roCap ≤ 4 * (f.M_off + f.M_on) := by have := bits_le_add_one f.roCap; omega
+      have hCapLe : f.roCap ≤ 3 * (f.M_off + f.M_on) := by
+        dsimp [f, keyIndCoreFuels] at hPos ⊢
+        omega
+      have hBitsLe : bits f.roCap ≤ 4 * (f.M_off + f.M_on) := by
+        have := bits_le_add_one f.roCap
+        omega
       have hAvl : (f.M_off + f.M_on + 1) * (4420 * bits f.roCap + 1850) ≤
           2 ^ 13 * (f.M_off + f.M_on) * (bits f.roCap + 4) := by nlinarith
       have hQuad : 1100 + 23411 * f.M_on + (f.M_on + 1) * (42000 + 8000 * f.M_on) ≤
@@ -450,36 +329,39 @@ theorem shcrKeyInd1KeyKindAtomicProg_costByKind (S : Setup) (b : QueryBudget) :
           2 ^ 10 * (f.M_on + f.M_off + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) := by nlinarith
       nlinarith
 
-private theorem totalCost_join_le {cInit cPre cPost cCod uC cDone cRes cFin Q BInit BArm BFin : ℕ}
-    (hU : uC ≤ BArm) (hi : cInit ≤ BInit) (hPre : cPre + cCod ≤ BArm) (hPost : cPost + cCod ≤ BArm)
-    (hDone : cDone ≤ BArm) (hRes : cRes ≤ BArm) (hFin : cFin ≤ BFin) :
-    cInit + Q * max uC (max cPre cPost + cCod) + max cDone cRes + cFin ≤ BInit + (Q + 1) * BArm + BFin := by
-  have hm1 : max cPre cPost + cCod ≤ BArm := by omega
-  have hmH : max uC (max cPre cPost + cCod) ≤ BArm := Nat.max_le.mpr ⟨hU, hm1⟩
-  have hmCR : max cDone cRes ≤ BArm := Nat.max_le.mpr ⟨hDone, hRes⟩
-  have hMul := Nat.mul_le_mul_left Q hmH; nlinarith
-
 /-- Total step-cost bound for `shcrKeyInd1KeyKindAtomicProg`. -/
 theorem shcrKeyInd1KeyKindAtomicProg_cost (S : Setup) (b : QueryBudget) :
     (shcrKeyInd1KeyKindAtomicProg S b).totalCost b.q_total ≤ stepCostBudget S b := by
   let f := keyIndCoreFuels S b
   have hU : pqPrimIface.uCost ≤ shcrOnlineArmBudget f := by
-    change 1 ≤ shcrOnlineArmBudget f; simp only [shcrOnlineArmBudget]; omega
+    change 1 ≤ shcrOnlineArmBudget f
+    simp only [shcrOnlineArmBudget]
+    omega
   have hDone : shcrKindChDoneC.cost ≤ shcrOnlineArmBudget f := by
-    have := shcrKindChDoneC_cost_le; simp only [shcrOnlineArmBudget]; omega
+    have := shcrKindChDoneC_cost_le
+    simp only [shcrOnlineArmBudget]
+    omega
   refine Nat.le_trans (totalCost_join_le hU (shcr1KeyKindInitC_cost_le_total S b)
     (shcr1KeyKindHandlePreC_cost_le S b) (shcr1KeyKindHandlePostC_cost_le S b)
     hDone (shcrKindResumeC_cost_le S b) (shcrKindFinishC_cost_le f.M_on)) ?_
   have hMonLe : f.M_on ≤ b.q_total := Nat.min_le_right _ _
   have hMoffLe : f.M_off ≤ b.q_total := Nat.min_le_right _ _
-  have hMdhLe : f.M_dh ≤ min b.q_total S.N_dh := by dsimp [f, keyIndCoreFuels] at hMonLe ⊢; omega
-  have hMsessLe : f.M_sess ≤ min b.q_total S.N_sess_tot := by dsimp [f, keyIndCoreFuels] at hMonLe ⊢; omega
+  have hMdhLe : f.M_dh ≤ min b.q_total S.N_dh := by
+    dsimp [f, keyIndCoreFuels] at hMonLe ⊢
+    omega
+  have hMsessLe : f.M_sess ≤ min b.q_total S.N_sess_tot := by
+    dsimp [f, keyIndCoreFuels] at hMonLe ⊢
+    omega
   have hBitsCap : bits f.roCap ≤ 3 * b.q_total + 2 := by
-    have hCap : f.roCap ≤ 3 * b.q_total + 1 := by dsimp [f, keyIndCoreFuels] at hMonLe hMoffLe ⊢; omega
-    have hb := bits_le_add_one f.roCap; omega
+    have hCap : f.roCap ≤ 3 * b.q_total + 1 := by
+      dsimp [f, keyIndCoreFuels] at hMonLe hMoffLe ⊢
+      omega
+    have hb := bits_le_add_one f.roCap
+    omega
   have hArmLe : shcrOnlineArmBudget f ≤
       52690 + 21260 * b.q_total + 16700 * min b.q_total S.N_dh + 15400 * min b.q_total S.N_sess_tot := by
-    simp only [shcrOnlineArmBudget]; nlinarith
+    simp only [shcrOnlineArmBudget]
+    nlinarith
   have hMul := Nat.mul_le_mul_left (b.q_total + 1) hArmLe
   refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
     _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
@@ -523,55 +405,6 @@ private theorem runAt6_queries {ι : Type} {T : OracleSpec ι} {I : Iface pqAtom
     (m : Comp pqAtomicOps I [A, B, C, D, E, F] R) :
     (runAt6 aE bE cE dE eE fE m).queries w ws = m.queries w ws := by simp [runAt6, Comp.queries]
 
-private theorem caseSum_queries_le {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {w : I.Tag → ℕ} {ws : I.smp.Samp → ℕ} {Γ : List (Ty pqAtomicSig)} {A B R : Ty pqAtomicSig}
-    (e : Expr pqAtomicOps Γ (.sum A B)) (c1 : Comp pqAtomicOps I (A :: Γ) R)
-    (c2 : Comp pqAtomicOps I (B :: Γ) R) {M : ℕ} (h1 : c1.queries w ws ≤ M) (h2 : c2.queries w ws ≤ M) :
-    (Comp.caseSum e c1 c2).queries w ws ≤ M := by
-  simp only [Comp.queries]; exact Nat.max_le.mpr ⟨h1, h2⟩
-
-private theorem compRename_queries_eq {S : _root_.ReductionDsl.Sig} {O : _root_.ReductionDsl.Ops S}
-    {ι : Type} {T : OracleSpec ι} {I : Iface S T} {w : I.Tag → ℕ} {ws : I.smp.Samp → ℕ} :
-    ∀ {Γ Δ : List (Ty S)} {t : Ty S} (ξ : ∀ {a}, Var Γ a → Var Δ a) (c : Comp O I Γ t),
-      (compRename ξ c).queries w ws = c.queries w ws
-  | _, _, _, _, .ret _ | _, _, _, _, .sample _ _ | _, _, _, _, .query _ _ => rfl
-  | _, _, _, ξ, .bind c k => by simp only [compRename, Comp.queries, compRename_queries_eq _ c, compRename_queries_eq _ k]
-  | _, _, _, ξ, .ite b c d | _, _, _, ξ, .caseOpt b c d | _, _, _, ξ, .caseSum b c d => by
-    simp only [compRename, Comp.queries, compRename_queries_eq _ c, compRename_queries_eq _ d]
-  | _, _, _, ξ, .iter _ e body | _, _, _, ξ, .findM _ e body | _, _, _, ξ, .anyM _ e body | _, _, _, ξ, .mapM _ e body => by
-    simp only [compRename, Comp.queries, compRename_queries_eq _ body]
-  | _, _, _, ξ, .consumeFirstM _ l p mk => by simp only [compRename, Comp.queries, compRename_queries_eq _ p]
-  | _, _, _, ξ, .foldM _ l z f => by simp only [compRename, Comp.queries, compRename_queries_eq _ f]
-
-private theorem dispatchKeyIndQ_queries_le {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    {w : I.Tag → ℕ} {ws : I.smp.Samp → ℕ} (S : Setup) {Γ : List (Ty pqAtomicSig)} {R : Ty pqAtomicSig}
-    (qE : Expr pqAtomicOps Γ ((pqKeyIndCodec S).Q)) (M : ℕ)
-    (a1 a2 : Comp pqAtomicOps I (.base (.fin S.N_id) :: Γ) R)
-    (a3 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.base (.fin S.N_recv)) :: Γ) R)
-    (a4 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.prod (.base (.fin S.N_recv)) (.base (.fin S.N_opk))) :: Γ) R)
-    (a5 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.prod (.base (.fin S.N_send_opk)) (_root_.ReductionDsl.bundleT (ℓ := 0) (Pt := Empty))) :: Γ) R)
-    (a6 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.prod (.base (.fin S.N_send_no_opk)) (_root_.ReductionDsl.bundleT (ℓ := 0) (Pt := Empty))) :: Γ) R)
-    (a7 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.prod (.base (.fin S.N_recv)) (.prod (.base (.fin S.N_opk)) (_root_.ReductionDsl.hdrT (ℓ := 0) (Pt := Empty)))) :: Γ) R)
-    (a8 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.prod (.base (.fin S.N_recv)) (.prod (.base (.fin S.N_no_opk)) (_root_.ReductionDsl.hdrT (ℓ := 0) (Pt := Empty)))) :: Γ) R)
-    (a9 : Comp pqAtomicOps I (_root_.ReductionDsl.sidT (ℓ := 0) (Pt := Empty) S :: Γ) R)
-    (a10 : Comp pqAtomicOps I (PB 192 :: Γ) R) (a11 : Comp pqAtomicOps I (.unit :: Γ) R)
-    (a12 : Comp pqAtomicOps I (_root_.ReductionDsl.sidT (ℓ := 0) (Pt := Empty) S :: Γ) R)
-    (a13 : Comp pqAtomicOps I (PB 32 :: Γ) R)
-    (a14 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.base (.fin S.N_recv)) :: Γ) R)
-    (h1 : a1.queries w ws ≤ M) (h2 : a2.queries w ws ≤ M) (h3 : a3.queries w ws ≤ M) (h4 : a4.queries w ws ≤ M)
-    (h5 : a5.queries w ws ≤ M) (h6 : a6.queries w ws ≤ M) (h7 : a7.queries w ws ≤ M) (h8 : a8.queries w ws ≤ M)
-    (h9 : a9.queries w ws ≤ M) (h10 : a10.queries w ws ≤ M) (h11 : a11.queries w ws ≤ M) (h12 : a12.queries w ws ≤ M)
-    (h13 : a13.queries w ws ≤ M) (h14 : a14.queries w ws ≤ M) :
-    (dispatchKeyIndQ S qE a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14).queries w ws ≤ M := by
-  dsimp only [dispatchKeyIndQ]
-  refine caseSum_queries_le _ _ _ h1 <| caseSum_queries_le _ _ _ (by simpa [compRename_queries_eq]) <|
-    caseSum_queries_le _ _ _ (by simpa [compRename_queries_eq]) <| caseSum_queries_le _ _ _ (by simpa [compRename_queries_eq]) <|
-    caseSum_queries_le _ _ _ (by simpa [compRename_queries_eq]) <| caseSum_queries_le _ _ _ (by simpa [compRename_queries_eq]) <|
-    caseSum_queries_le _ _ _ (by simpa [compRename_queries_eq]) <| caseSum_queries_le _ _ _ (by simpa [compRename_queries_eq]) <|
-    caseSum_queries_le _ _ _ (by simpa [compRename_queries_eq]) <| caseSum_queries_le _ _ _ (by simpa [compRename_queries_eq]) <|
-    caseSum_queries_le _ _ _ (by simpa [compRename_queries_eq]) <| caseSum_queries_le _ _ _ (by simpa [compRename_queries_eq]) <|
-    caseSum_queries_le _ _ _ (by simpa [compRename_queries_eq]) (by simpa [compRename_queries_eq])
-
 private theorem shcrNonSessionLegs_queries_le (S : Setup) (K : ℕ) :
     (shcrInitPrin1KeyLeg K).queries primW primWS ≤ 4 ∧ (shcrCorruptLeg K).queries primW primWS ≤ 4 ∧
     (shcrActiveGenSpkLeg S K).queries primW primWS ≤ 4 ∧ (shcrGenOpkLeg K).queries primW primWS ≤ 4 ∧
@@ -583,7 +416,8 @@ private theorem shcrNonSessionLegs_queries_le (S : Setup) (K : ℕ) :
     by simp [shcrActiveGenSpkLeg, caseOptV, bindV, onBase_queries, genSpkB_queries, Comp.queries],
     by simp [shcrGenOpkLeg, onBase_queries, genOpkB_queries], by simp [shcrTestLeg, onBase_queries, testB_queries],
     by simp [shcrRevDhLeg, onBase_queries, revealDhB_queries], by simp [shcrRevSessLeg, onBase_queries, revealB_queries],
-    by simp [shcrRegKeyLeg, onBase_queries, registerB_queries], by simp [shcrRevSpkLeg, onBase_queries, revealSpkB_queries]⟩
+    by simp [shcrRegKeyLeg, onBase_queries, registerB_queries], by simp [shcrRevSpkLeg, onBase_queries,
+                                                                   revealSpkB_queries]⟩
 
 private theorem shcrLiftLegArmK_queries_le (S : Setup) {A : Ty pqAtomicSig} {P : Ty pqSig}
     (payE : Expr pqAtomicOps [A, shcrKindStTy, (pqKeyIndCodec S).Q] (embedTy P))
@@ -591,7 +425,8 @@ private theorem shcrLiftLegArmK_queries_le (S : Setup) {A : Ty pqAtomicSig} {P :
     {Q : ℕ} (hLeg : leg.queries primW primWS ≤ Q) :
     (shcrLiftLegArmK S payE leg).queries primIfacePrimQueryWeight samplerZeroQueryWeight ≤ Q := by
   have hMap := mapPrim_queries_le leg
-  simp only [shcrLiftLegArmK, runAt2_queries, Comp.queries]; omega
+  simp only [shcrLiftLegArmK, runAt2_queries, Comp.queries]
+  omega
 
 private theorem shcrInitArmPostK_queries_le (S : Setup) (K_on capRo N_s : ℕ) (opk : Bool) :
     (shcrInitArmPostK S K_on capRo N_s opk).queries primIfacePrimQueryWeight samplerZeroQueryWeight ≤
@@ -599,34 +434,42 @@ private theorem shcrInitArmPostK_queries_le (S : Setup) (K_on capRo N_s : ℕ) (
   have hPre : (shcrInitiatePreRoC S K_on opk).queries primW primWS ≤ 11 + 8 * S.N_dh := by
     have hM : min K_on S.N_dh ≤ S.N_dh := Nat.min_le_right _ _
     simp only [shcrInitiatePreRoC, initFinishPreRoC, letV, bindV, caseOptV, preCheckC_queries,
-      checkSigsC_queries, queries_sBytes32, queries_qKemEncaps, queries_qX25519Base, queries_qX25519, Comp.queries]; omega
+      checkSigsC_queries, queries_sBytes32, queries_qKemEncaps, queries_qX25519Base, queries_qX25519,
+          Comp.queries]; omega
   have hPost : (shcrInitiatePostRoC S K_on).queries primW primWS ≤ 10 * S.N_dh + 8 * S.N_sess_tot := by
     have hM : min K_on S.N_dh ≤ S.N_dh := Nat.min_le_right _ _
     have hMs : min K_on S.N_sess_tot ≤ S.N_sess_tot := Nat.min_le_right _ _
     simp only [shcrInitiatePostRoC, initFinishPostRoC, letV, bindV, caseOptV, findMV,
-      honestPeerC_queries, checkProvC_queries, partnerC_queries, findHonestC_queries, queries_sDrKey96, Comp.queries]; omega
+      honestPeerC_queries, checkProvC_queries, partnerC_queries, findHonestC_queries, queries_sDrKey96,
+          Comp.queries]; omega
   have hPreM := Nat.le_trans (mapPrim_queries_le (shcrInitiatePreRoC S K_on opk)) hPre
   have hPostM := Nat.le_trans (mapPrim_queries_le (shcrInitiatePostRoC S K_on)) hPost
   have hRo : (roShadowQueryC tlPrimKeyInd capRo
       (Γ := embedTy shcrInitMidTy :: embedTy (.sum SCS shcrInitMidTy) ::
-            .prod (.base (.fin S.N_id)) (.prod (.base (.fin N_s)) (_root_.ReductionDsl.bundleT (ℓ := 0) (Pt := Empty))) ::
+            .prod (.base (.fin S.N_id)) (.prod (.base (.fin N_s)) (_root_.ReductionDsl.bundleT (ℓ := 0)
+                (Pt := Empty))) ::
             shcrKindStTy :: (pqKeyIndCodec S).Q :: [])
       (shcrRoListAtomicE (.fst .v3)) (.snd .v3) (.fst .v0)).queries
       primIfacePrimQueryWeight samplerZeroQueryWeight = 0 :=
     roShadowQueryC_queries_zero tlPrimKeyInd primIfacePrimQueryWeight capRo _ _ _
-  simp only [shcrInitArmPostK, runAt2_queries, runAt4_queries, Comp.queries]; rw [hRo]; omega
+  simp only [shcrInitArmPostK, runAt2_queries, runAt4_queries, Comp.queries]
+  rw [hRo]
+  omega
 
 private theorem shcrInitArmPreK_queries_le (S : Setup) (K_on capRo N_s : ℕ) (opk : Bool) :
     (shcrInitArmPreK S K_on capRo N_s opk).queries primIfacePrimQueryWeight samplerZeroQueryWeight ≤
       80 * S.N_dh + 16 * S.N_sess_tot + 176 := by
-  let tp := tryPauseC S K_on opk (Γ₁ := [shcrStTy, initQTy]) (Γ₂ := [initQTy]) (Δ := [shcrStTy, initQTy]) .zero .zero
+  let tp := tryPauseC S K_on opk (Γ₁ := [shcrStTy, initQTy]) (Γ₂ := [initQTy]) (Δ := [shcrStTy,
+      initQTy]) .zero .zero
   have hTp : tp.queries primW primWS ≤ 5 + 8 * S.N_dh := by
     have hM : min K_on S.N_dh ≤ S.N_dh := Nat.min_le_right _ _
-    dsimp only [tp]; cases opk <;> { simp only [tryPauseC, letV, bindV, caseOptV, preCheckC_queries, checkSigsC_queries, Comp.queries]; omega }
+    dsimp only [tp]; cases opk <;> { simp only [tryPauseC, letV, bindV, caseOptV, preCheckC_queries,
+        checkSigsC_queries, Comp.queries]; omega }
   have hTpM := Nat.le_trans (mapPrim_queries_le tp) hTp
   have hPost := shcrInitArmPostK_queries_le S K_on capRo N_s opk
   dsimp only [tp] at hTpM
-  simp only [shcrInitArmPreK, runAt2_queries, compRename_queries_eq, Comp.queries]; omega
+  simp only [shcrInitArmPreK, runAt2_queries, compRename_queries, Comp.queries]
+  omega
 
 private theorem shcrAccArmPostK_queries_le (S : Setup) (K_on capRo N_o : ℕ) (opk : Bool) :
     (shcrAccArmPostK S K_on capRo N_o opk).queries
@@ -651,7 +494,9 @@ private theorem shcrAccArmPostK_queries_le (S : Setup) (K_on capRo N_o : ℕ) (o
       (shcrRoListAtomicE (.fst .v3)) (.snd .v3) (.fst .v0)).queries
       primIfacePrimQueryWeight samplerZeroQueryWeight = 0 :=
     roShadowQueryC_queries_zero tlPrimKeyInd primIfacePrimQueryWeight capRo _ _ _
-  simp only [shcrAccArmPostK, runAt2_queries, runAt5_queries, Comp.queries]; rw [hRo]; omega
+  simp only [shcrAccArmPostK, runAt2_queries, runAt5_queries, Comp.queries]
+  rw [hRo]
+  omega
 
 private theorem shcrRoArmK_queries_zero (S : Setup) (capRo : ℕ) :
     (shcrRoArmK S capRo).queries primIfacePrimQueryWeight samplerZeroQueryWeight = 0 := by
@@ -661,7 +506,8 @@ private theorem shcrRoArmK_queries_zero (S : Setup) (capRo : ℕ) :
     roShadowQueryC_queries_zero tlPrimKeyInd primIfacePrimQueryWeight capRo _ _ _
   have hSet := mapPrim_queries_le shcrSetRoRespC
   have hSet0 : shcrSetRoRespC.queries primW primWS = 0 := rfl
-  simp only [shcrRoArmK, runAt3_queries, Comp.queries]; omega
+  simp only [shcrRoArmK, runAt3_queries, Comp.queries]
+  omega
 
 /-- Syntactic primitive-query bound for `shcrKeyInd1KeyKindAtomicProg`. -/
 theorem shcrKeyInd1KeyKindAtomicProg_q_prim (S : Setup) (b : QueryBudget) :
@@ -673,24 +519,30 @@ theorem shcrKeyInd1KeyKindAtomicProg_q_prim (S : Setup) (b : QueryBudget) :
     have hB : (shcr1KeyKindBaseInit S b).queries primW primWS = 0 := by
       dsimp only [shcr1KeyKindBaseInit]; split <;> simp [bindV, queries_sBool, queries_sIndex, Comp.queries]
     have hM := mapPrim_queries_le (shcr1KeyKindBaseInit S b)
-    simp only [shcr1KeyKindInitC, Comp.queries]; omega
+    simp only [shcr1KeyKindInitC, Comp.queries]
+    omega
   have hChDone : shcrKindChDoneC.queries primIfacePrimQueryWeight samplerZeroQueryWeight = 0 := by
     have hM := mapPrim_queries_le shcrChDoneLeg
     have h0 : shcrChDoneLeg.queries primW primWS = 0 := rfl
-    simp only [shcrKindChDoneC, runAt2_queries]; omega
+    simp only [shcrKindChDoneC, runAt2_queries]
+    omega
   have hFinish : (shcrKindFinishC f.M_on).queries primIfacePrimQueryWeight samplerZeroQueryWeight ≤ b.q_total := by
     have hM := mapPrim_queries_le (shcrExtractLeg f.M_on)
-    have hE : (shcrExtractLeg f.M_on).queries primW primWS = f.M_on := by simp [shcrExtractLeg, shcrExtractC_queries]
+    have hE : (shcrExtractLeg f.M_on).queries primW primWS = f.M_on := by simp [shcrExtractLeg,
+                                                                          shcrExtractC_queries]
     have hMon : f.M_on ≤ b.q_total := Nat.min_le_right _ _
-    simp only [shcrKindFinishC, runAt3_queries]; omega
+    simp only [shcrKindFinishC, runAt3_queries]
+    omega
   have hResume : (shcr1KeyKindResumeC S b).queries primIfacePrimQueryWeight samplerZeroQueryWeight ≤ Q := by
     have hPre : shcrResumePreRoC.queries primW primWS = 5 := by
-      simp [shcrResumePreRoC, initFinishPreRoC, letV, bindV, queries_sBytes32, queries_qX25519Base, queries_qX25519, Comp.queries]
+      simp [shcrResumePreRoC, initFinishPreRoC, letV, bindV, queries_sBytes32, queries_qX25519Base,
+          queries_qX25519, Comp.queries]
     have hPost : (shcrResumePostRoC S f.M_on).queries primW primWS ≤ 10 * S.N_dh + 8 * S.N_sess_tot := by
       have hM : min f.M_on S.N_dh ≤ S.N_dh := Nat.min_le_right _ _
       have hMs : min f.M_on S.N_sess_tot ≤ S.N_sess_tot := Nat.min_le_right _ _
       simp only [shcrResumePostRoC, initFinishPostRoC, letV, bindV, caseOptV, findMV,
-        honestPeerC_queries, checkProvC_queries, partnerC_queries, findHonestC_queries, queries_sDrKey96, Comp.queries]; omega
+        honestPeerC_queries, checkProvC_queries, partnerC_queries, findHonestC_queries, queries_sDrKey96,
+            Comp.queries]; omega
     have hPreM := mapPrim_queries_le shcrResumePreRoC
     have hPostM := Nat.le_trans (mapPrim_queries_le (shcrResumePostRoC S f.M_on)) hPost
     have hRo : (roShadowQueryC tlPrimKeyInd f.roCap
@@ -701,29 +553,67 @@ theorem shcrKeyInd1KeyKindAtomicProg_q_prim (S : Setup) (b : QueryBudget) :
         primIfacePrimQueryWeight samplerZeroQueryWeight = 0 :=
       roShadowQueryC_queries_zero tlPrimKeyInd primIfacePrimQueryWeight f.roCap _ _ _
     dsimp only [shcr1KeyKindResumeC, shcrKindResumeC, f] at hRo hPostM ⊢
-    simp only [runAt3_queries, runAt6_queries, Comp.queries, Q]; rw [hRo]; omega
+    simp only [runAt3_queries, runAt6_queries, Comp.queries, Q]
+    rw [hRo]
+    omega
   rcases shcrNonSessionLegs_queries_le S f.M_on with ⟨hL1, hL2, hL3, hL4, hL9, hL11, hL12, hL13, hL14⟩
   have hRo0 := shcrRoArmK_queries_zero S f.roCap
-  have hPreQ : (shcrKeyInd1KeyKindAtomicProg S b).handlePre.queries primIfacePrimQueryWeight samplerZeroQueryWeight ≤ Q := by
-    dsimp only [shcrKeyInd1KeyKindAtomicProg, shcr1KeyKindHandlePreC, shcrKindHandlePreC]; simp only [↓reduceIte]
-    refine dispatchKeyIndQ_queries_le S .v1 Q _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-    · have := shcrLiftLegArmK_queries_le S (aop (.finVal S.N_id) .v0) _ hL1; dsimp only [f] at this; simp only [Comp.queries]; omega
-    · have := shcrLiftLegArmK_queries_le S (aop (.finVal S.N_id) .v0) _ hL2; dsimp only [f] at this; simp only [Comp.queries]; omega
-    · have := shcrLiftLegArmK_queries_le S (finPairToNatE S.N_id S.N_recv .v0) _ hL3; dsimp only [f] at this; simp only [Comp.queries]; omega
-    · have := shcrLiftLegArmK_queries_le S (finTripleToNatE S.N_id S.N_recv S.N_opk .v0) _ hL4; dsimp only [f] at this; simp only [Comp.queries]; omega
+  have hPreQ : (shcrKeyInd1KeyKindAtomicProg S b).handlePre.queries primIfacePrimQueryWeight samplerZeroQueryWeight ≤
+      Q := by
+    dsimp only [shcrKeyInd1KeyKindAtomicProg, shcr1KeyKindHandlePreC, shcrKindHandlePreC]
+    simp only [↓reduceIte]
+    apply dispatchKeyIndQ_queries_le (wS := samplerZeroQueryWeight)
+    · have := shcrLiftLegArmK_queries_le S (aop (.finVal S.N_id) .v0) _ hL1
+      dsimp only [f] at this
+      simp only [Comp.queries]
+      omega
+    · have := shcrLiftLegArmK_queries_le S (aop (.finVal S.N_id) .v0) _ hL2
+      dsimp only [f] at this
+      simp only [Comp.queries]
+      omega
+    · have := shcrLiftLegArmK_queries_le S (finPairToNatE S.N_id S.N_recv .v0) _ hL3
+      dsimp only [f] at this
+      simp only [Comp.queries]
+      omega
+    · have := shcrLiftLegArmK_queries_le S (finTripleToNatE S.N_id S.N_recv S.N_opk .v0) _ hL4
+      dsimp only [f] at this
+      simp only [Comp.queries]
+      omega
     · exact shcrInitArmPreK_queries_le S _ _ S.N_send_opk true
     · exact shcrInitArmPreK_queries_le S _ _ S.N_send_no_opk false
-    · have := shcrAccArmPostK_queries_le S (keyIndCoreFuels S b).M_on (keyIndCoreFuels S b).roCap S.N_opk true; simp only [Comp.queries, Q] at this ⊢; omega
-    · have := shcrAccArmPostK_queries_le S (keyIndCoreFuels S b).M_on (keyIndCoreFuels S b).roCap S.N_no_opk false; simp only [Comp.queries, Q] at this ⊢; omega
-    · have := shcrLiftLegArmK_queries_le S (finSidToNatExpr S .v0) _ hL9; dsimp only [f] at this; simp only [Comp.queries]; omega
-    · dsimp only [f] at hRo0; simp only [Comp.queries]; omega
-    · have := shcrLiftLegArmK_queries_le S (A := .unit) .unit _ hL11; dsimp only [f] at this; simp only [Comp.queries]; omega
-    · have := shcrLiftLegArmK_queries_le S (finSidToNatExpr S .v0) _ hL12; dsimp only [f] at this; simp only [Comp.queries]; omega
-    · have := shcrLiftLegArmK_queries_le S .v0 _ hL13; simp only [Comp.queries]; omega
-    · have := shcrLiftLegArmK_queries_le S (finPairToNatE S.N_id S.N_recv .v0) _ hL14; dsimp only [f] at this; simp only [Comp.queries]; omega
-  have hPostQ : (shcrKeyInd1KeyKindAtomicProg S b).handlePost.queries primIfacePrimQueryWeight samplerZeroQueryWeight ≤ Q := by
-    dsimp only [shcrKeyInd1KeyKindAtomicProg, shcr1KeyKindHandlePostC, shcrKindHandlePostC]; simp only [↓reduceIte]
-    refine dispatchKeyIndQ_queries_le S .v1 Q _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    · have := shcrAccArmPostK_queries_le S (keyIndCoreFuels S b).M_on (keyIndCoreFuels S b).roCap S.N_opk true
+      simp only [Comp.queries, Q] at this ⊢
+      omega
+    · have := shcrAccArmPostK_queries_le S (keyIndCoreFuels S b).M_on (keyIndCoreFuels S b).roCap S.N_no_opk false
+      simp only [Comp.queries, Q] at this ⊢
+      omega
+    · have := shcrLiftLegArmK_queries_le S (finSidToNatExpr S .v0) _ hL9
+      dsimp only [f] at this
+      simp only [Comp.queries]
+      omega
+    · dsimp only [f] at hRo0
+      simp only [Comp.queries]
+      omega
+    · have := shcrLiftLegArmK_queries_le S (A := .unit) .unit _ hL11
+      dsimp only [f] at this
+      simp only [Comp.queries]
+      omega
+    · have := shcrLiftLegArmK_queries_le S (finSidToNatExpr S .v0) _ hL12
+      dsimp only [f] at this
+      simp only [Comp.queries]
+      omega
+    · have := shcrLiftLegArmK_queries_le S .v0 _ hL13
+      simp only [Comp.queries]
+      omega
+    · have := shcrLiftLegArmK_queries_le S (finPairToNatE S.N_id S.N_recv .v0) _ hL14
+      dsimp only [f] at this
+      simp only [Comp.queries]
+      omega
+  have hPostQ : (shcrKeyInd1KeyKindAtomicProg S b).handlePost.queries primIfacePrimQueryWeight
+      samplerZeroQueryWeight ≤ Q := by
+    dsimp only [shcrKeyInd1KeyKindAtomicProg, shcr1KeyKindHandlePostC, shcrKindHandlePostC]
+    simp only [↓reduceIte]
+    apply dispatchKeyIndQ_queries_le (wS := samplerZeroQueryWeight)
     · exact Nat.le_trans (shcrLiftLegArmK_queries_le S _ _ hL1) (by omega)
     · exact Nat.le_trans (shcrLiftLegArmK_queries_le S _ _ hL2) (by omega)
     · exact Nat.le_trans (shcrLiftLegArmK_queries_le S _ _ hL3) (by omega)
@@ -733,7 +623,8 @@ theorem shcrKeyInd1KeyKindAtomicProg_q_prim (S : Setup) (b : QueryBudget) :
     · exact shcrAccArmPostK_queries_le S _ _ S.N_opk true
     · exact shcrAccArmPostK_queries_le S _ _ S.N_no_opk false
     · exact Nat.le_trans (shcrLiftLegArmK_queries_le S _ _ hL9) (by omega)
-    · dsimp only [f] at hRo0; omega
+    · dsimp only [f] at hRo0
+      omega
     · exact Nat.le_trans (shcrLiftLegArmK_queries_le S (A := .unit) _ _ hL11) (by omega)
     · exact Nat.le_trans (shcrLiftLegArmK_queries_le S _ _ hL12) (by omega)
     · exact Nat.le_trans (shcrLiftLegArmK_queries_le S _ _ hL13) (by omega)
@@ -744,9 +635,12 @@ theorem shcrKeyInd1KeyKindAtomicProg_q_prim (S : Setup) (b : QueryBudget) :
       qInit + b.q_total * max qPre qPost + max qDone qRes + qFin ≤ (b.q_total + 1) * Q + b.q_total := by
     have hmH : max qPre qPost ≤ Q := Nat.max_le.mpr ⟨hPre, hPost⟩
     have hmCR : max qDone qRes ≤ Q := Nat.max_le.mpr ⟨by omega, hr⟩
-    have hMul := Nat.mul_le_mul_left b.q_total hmH; nlinarith
+    have hMul := Nat.mul_le_mul_left b.q_total hmH
+    nlinarith
   refine Nat.le_trans (hJoinQ hInit hPreQ hPostQ hChDone hResume hFinish) ?_
-  unfold primQueryBudget; dsimp only [Q]; nlinarith
+  unfold primQueryBudget
+  dsimp only [Q]
+  nlinarith
 
 private theorem pqPrimIface_fwdU_qBound (n : ℕ) :
     (pqPrimIface.fwdU n).IsQueryBoundP (fun q => isPrimQuery₀ q = true) 0 :=
@@ -785,8 +679,12 @@ private theorem bits_fuels_le_stepCostBudget (S : Setup) (b : QueryBudget) :
   have hMon : f.M_on ≤ b.q_total := Nat.min_le_right _ _
   have hMoff : f.M_off ≤ b.q_total := Nat.min_le_right _ _
   have hHCap : avlHeightCap f.roCap ≤ stepCostBudget S b := by
-    have hCap : f.roCap ≤ 3 * b.q_total + 1 := by dsimp [f, keyIndCoreFuels] at hMon hMoff ⊢; omega
-    have hb := bits_le_add_one f.roCap; dsimp [avlHeightCap]; omega
+    have hCap : f.roCap ≤ 3 * b.q_total + 1 := by
+      dsimp [f, keyIndCoreFuels] at hMon hMoff ⊢
+      omega
+    have hb := bits_le_add_one f.roCap
+    dsimp [avlHeightCap]
+    omega
   exact ⟨_root_.ReductionDsl.bits_mono hSent,
     _root_.ReductionDsl.bits_mono (Nat.le_trans hMon (by omega)),
     _root_.ReductionDsl.bits_mono (Nat.le_trans (Nat.min_le_left _ _) (Nat.le_trans hMon (by omega))),
@@ -797,28 +695,32 @@ private theorem runAt2_size {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicS
     {Γ : List (Ty pqAtomicSig)} {A B R : Ty pqAtomicSig}
     (aE : Expr pqAtomicOps Γ A) (bE : Expr pqAtomicOps Γ B) (c : Comp pqAtomicOps I [A, B] R) :
     (runAt2 aE bE c).size = c.size + aE.size + bE.size + 4 := by
-  simp only [runAt2, Comp.size, exprRename_size, compRename_size]; omega
+  simp only [runAt2, Comp.size, exprRename_size, compRename_size]
+  omega
 
 private theorem runAt3_size {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {Γ : List (Ty pqAtomicSig)} {A B C R : Ty pqAtomicSig}
     (aE : Expr pqAtomicOps Γ A) (bE : Expr pqAtomicOps Γ B) (cE : Expr pqAtomicOps Γ C)
     (m : Comp pqAtomicOps I [A, B, C] R) :
     (runAt3 aE bE cE m).size = m.size + aE.size + bE.size + cE.size + 6 := by
-  simp only [runAt3, Comp.size, exprRename_size, compRename_size]; omega
+  simp only [runAt3, Comp.size, exprRename_size, compRename_size]
+  omega
 
 private theorem runAt4_size {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {Γ : List (Ty pqAtomicSig)} {A B C D R : Ty pqAtomicSig}
     (aE : Expr pqAtomicOps Γ A) (bE : Expr pqAtomicOps Γ B) (cE : Expr pqAtomicOps Γ C)
     (dE : Expr pqAtomicOps Γ D) (m : Comp pqAtomicOps I [A, B, C, D] R) :
     (runAt4 aE bE cE dE m).size = m.size + aE.size + bE.size + cE.size + dE.size + 8 := by
-  simp only [runAt4, Comp.size, exprRename_size, compRename_size]; omega
+  simp only [runAt4, Comp.size, exprRename_size, compRename_size]
+  omega
 
 private theorem runAt5_size {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {Γ : List (Ty pqAtomicSig)} {A B C D E R : Ty pqAtomicSig}
     (aE : Expr pqAtomicOps Γ A) (bE : Expr pqAtomicOps Γ B) (cE : Expr pqAtomicOps Γ C)
     (dE : Expr pqAtomicOps Γ D) (eE : Expr pqAtomicOps Γ E) (m : Comp pqAtomicOps I [A, B, C, D, E] R) :
     (runAt5 aE bE cE dE eE m).size = m.size + aE.size + bE.size + cE.size + dE.size + eE.size + 10 := by
-  simp only [runAt5, Comp.size, exprRename_size, compRename_size]; omega
+  simp only [runAt5, Comp.size, exprRename_size, compRename_size]
+  omega
 
 private theorem runAt6_size {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {Γ : List (Ty pqAtomicSig)} {A B C D E F R : Ty pqAtomicSig}
@@ -827,7 +729,8 @@ private theorem runAt6_size {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicS
     (m : Comp pqAtomicOps I [A, B, C, D, E, F] R) :
     (runAt6 aE bE cE dE eE fE m).size =
       m.size + aE.size + bE.size + cE.size + dE.size + eE.size + fE.size + 12 := by
-  simp only [runAt6, Comp.size, exprRename_size, compRename_size]; omega
+  simp only [runAt6, Comp.size, exprRename_size, compRename_size]
+  omega
 
 private theorem roShadowQueryC_size_le (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
     (roListE : Expr pqAtomicOps Γ roListAtomicTy) (tblE : Expr pqAtomicOps Γ roAvlTy)
@@ -849,35 +752,18 @@ private theorem roShadowQueryC_size_le (cap : ℕ) {Γ : List (Ty pqAtomicSig)}
     _root_.ReductionDsl.AtomicPureOp.opSize] at hSrch hIns ⊢
   omega
 
-private theorem dispatchKeyIndQ_size_le {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
-    (S : Setup) {Γ : List (Ty pqAtomicSig)} {R : Ty pqAtomicSig} (qE : Expr pqAtomicOps Γ ((pqKeyIndCodec S).Q))
-    (a1 a2 : Comp pqAtomicOps I (.base (.fin S.N_id) :: Γ) R)
-    (a3 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.base (.fin S.N_recv)) :: Γ) R)
-    (a4 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.prod (.base (.fin S.N_recv)) (.base (.fin S.N_opk))) :: Γ) R)
-    (a5 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.prod (.base (.fin S.N_send_opk)) (_root_.ReductionDsl.bundleT (ℓ := 0) (Pt := Empty))) :: Γ) R)
-    (a6 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.prod (.base (.fin S.N_send_no_opk)) (_root_.ReductionDsl.bundleT (ℓ := 0) (Pt := Empty))) :: Γ) R)
-    (a7 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.prod (.base (.fin S.N_recv)) (.prod (.base (.fin S.N_opk)) (_root_.ReductionDsl.hdrT (ℓ := 0) (Pt := Empty)))) :: Γ) R)
-    (a8 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.prod (.base (.fin S.N_recv)) (.prod (.base (.fin S.N_no_opk)) (_root_.ReductionDsl.hdrT (ℓ := 0) (Pt := Empty)))) :: Γ) R)
-    (a9 : Comp pqAtomicOps I (_root_.ReductionDsl.sidT (ℓ := 0) (Pt := Empty) S :: Γ) R)
-    (a10 : Comp pqAtomicOps I (PB 192 :: Γ) R) (a11 : Comp pqAtomicOps I (.unit :: Γ) R)
-    (a12 : Comp pqAtomicOps I (_root_.ReductionDsl.sidT (ℓ := 0) (Pt := Empty) S :: Γ) R)
-    (a13 : Comp pqAtomicOps I (PB 32 :: Γ) R)
-    (a14 : Comp pqAtomicOps I (.prod (.base (.fin S.N_id)) (.base (.fin S.N_recv)) :: Γ) R) :
-    (dispatchKeyIndQ S qE a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14).size ≤
-      qE.size + a1.size + a2.size + a3.size + a4.size + a5.size + a6.size + a7.size +
-        a8.size + a9.size + a10.size + a11.size + a12.size + a13.size + a14.size + 30 := by
-  dsimp only [dispatchKeyIndQ]; simp only [Comp.size, compRename_size, Expr.v0, Expr.size]; omega
-
 private theorem shcrRoListAtomicE_size_le {Γ : List (Ty pqAtomicSig)}
     (sE : Expr pqAtomicOps Γ (embedTy shcrStTy)) : (shcrRoListAtomicE sE).size ≤ sE.size + 25 := by
-  simp only [shcrRoListAtomicE, shcrGetRoE, scBase, stRo, mapExpr, exprRename_size, Expr.size]; omega
+  simp only [shcrRoListAtomicE, shcrGetRoE, scBase, stRo, mapExpr, exprRename_size, Expr.size]
+  omega
 
 private theorem shcrLiftLegArmK_size_le (S : Setup) {A : Ty pqAtomicSig} {P : Ty pqSig}
     (payE : Expr pqAtomicOps [A, shcrKindStTy, (pqKeyIndCodec S).Q] (embedTy P))
     (leg : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface [shcrStTy, P] SCS) :
     (shcrLiftLegArmK S payE leg).size ≤ 10 * leg.size + compLitSize leg + payE.size + 20 := by
   have hM := mapComp_size_le tlPrimKeyInd tlPrimKeyInd_sizeLe leg
-  simp only [shcrLiftLegArmK, runAt2_size, Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2]; omega
+  simp only [shcrLiftLegArmK, runAt2_size, Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2]
+  omega
 
 private theorem shcrRoArmK_size_le (S : Setup) (capRo : ℕ) :
     (shcrRoArmK S capRo).size ≤ 4500 + 2 * bits (avlHeightCap capRo) := by
@@ -906,11 +792,13 @@ private theorem shcr1KeyKindInitC_size_le (S : Setup) (b : QueryBudget) :
   have hEmp : (emptyRoAvlE (Γ := [embedTy (.prod .unit shcrStTy), .prod (PB 1568) (PB 3168)])).size ≤ 60 := by
     simp [emptyRoAvlE, avlEmptyE, dfltB192E, dfltDrKeyE, aop, Expr.size, bits_0,
       pqAtomicOps, _root_.ReductionDsl.atomicPureOps, _root_.ReductionDsl.AtomicPureOp.opSize]
-  simp only [shcr1KeyKindInitC, Comp.size, Expr.size]; omega
+  simp only [shcr1KeyKindInitC, Comp.size, Expr.size]
+  omega
 
 set_option linter.unusedSimpArgs false in
 private theorem shcrNonSessionLegs_size_le (S : Setup) (K : ℕ) :
-    let bK := bits K; let bD := bits (min K S.N_dh)
+    let bK := bits K
+    let bD := bits (min K S.N_dh)
     10 * (shcrInitPrin1KeyLeg K).size + compLitSize (shcrInitPrin1KeyLeg K) ≤ 3500 + 30 * bK ∧
     10 * (shcrCorruptLeg K).size + compLitSize (shcrCorruptLeg K) ≤ 4000 + 40 * bK ∧
     10 * (shcrActiveGenSpkLeg S K).size + compLitSize (shcrActiveGenSpkLeg S K) ≤ 18000 + 100 * bK ∧
@@ -920,7 +808,8 @@ private theorem shcrNonSessionLegs_size_le (S : Setup) (K : ℕ) :
     10 * (shcrRevSessLeg K).size + compLitSize (shcrRevSessLeg K) ≤ 13000 + 90 * bK ∧
     10 * shcrRegKeyLeg.size + compLitSize shcrRegKeyLeg ≤ 4000 ∧
     10 * (shcrRevSpkLeg K).size + compLitSize (shcrRevSpkLeg K) ≤ 4500 + 40 * bK + 20 * bD := by
-  intro bK bD; have hMin : K.min S.N_dh = min K S.N_dh := rfl
+  intro bK bD
+  have hMin : K.min S.N_dh = min K S.N_dh := rfl
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> {
     simp (config := { maxSteps := 1000000 }) only [
       shcrInitPrin1KeyLeg, shcrCorruptLeg, shcrActiveGenSpkLeg, shcrGenOpkLeg, shcrTestLeg, shcrRevDhLeg,
@@ -951,16 +840,25 @@ private theorem shcrNonSessionLegs_size_le (S : Setup) (K : ℕ) :
 
 set_option linter.unusedSimpArgs false in
 private theorem shcrSessionAndStages_size_le (S : Setup) (K : ℕ) :
-    let bK := bits K; let bD := bits (min K S.N_dh); let bS := bits (min K S.N_sess_tot)
-    (∀ opk, 10 * (shcrInitiatePreRoC S K opk).size + compLitSize (shcrInitiatePreRoC S K opk) ≤ 18000 + 100 * bK + 40 * bD) ∧
-    10 * (shcrInitiatePostRoC S K).size + compLitSize (shcrInitiatePostRoC S K) ≤ 18000 + 100 * bK + 50 * bD + 20 * bS ∧
-    (∀ opk, 10 * (tryPauseC S K opk (Γ₁ := [shcrStTy, initQTy]) (Γ₂ := [initQTy]) (Δ := [shcrStTy, initQTy]) .zero .zero).size +
-      compLitSize (tryPauseC S K opk (Γ₁ := [shcrStTy, initQTy]) (Γ₂ := [initQTy]) (Δ := [shcrStTy, initQTy]) .zero .zero) ≤ 15000 + 100 * bK + 40 * bD) ∧
-    (∀ opk, 10 * (shcrAcceptPreRoC S K opk).size + compLitSize (shcrAcceptPreRoC S K opk) ≤ 27000 + 110 * bK + 40 * bD) ∧
-    (∀ opk, 10 * (shcrAcceptPostRoC S K opk).size + compLitSize (shcrAcceptPostRoC S K opk) ≤ 20000 + 80 * bK + 40 * bD) ∧
+    let bK := bits K
+    let bD := bits (min K S.N_dh)
+    let bS := bits (min K S.N_sess_tot)
+    (∀ opk, 10 * (shcrInitiatePreRoC S K opk).size + compLitSize (shcrInitiatePreRoC S K opk) ≤ 18000 + 100 * bK +
+        40 * bD) ∧
+    10 * (shcrInitiatePostRoC S K).size + compLitSize (shcrInitiatePostRoC S K) ≤ 18000 + 100 * bK + 50 * bD + 20 *
+        bS ∧
+    (∀ opk, 10 * (tryPauseC S K opk (Γ₁ := [shcrStTy, initQTy]) (Γ₂ := [initQTy])
+        (Δ := [shcrStTy, initQTy]) .zero .zero).size +
+      compLitSize (tryPauseC S K opk (Γ₁ := [shcrStTy, initQTy]) (Γ₂ := [initQTy]) (Δ :=
+          [shcrStTy, initQTy]) .zero .zero) ≤ 15000 + 100 * bK + 40 * bD) ∧
+    (∀ opk, 10 * (shcrAcceptPreRoC S K opk).size + compLitSize (shcrAcceptPreRoC S K opk) ≤ 27000 + 110 * bK + 40 *
+        bD) ∧
+    (∀ opk, 10 * (shcrAcceptPostRoC S K opk).size + compLitSize (shcrAcceptPostRoC S K opk) ≤ 20000 + 80 * bK + 40 *
+        bD) ∧
     10 * shcrChDoneLeg.size + compLitSize shcrChDoneLeg ≤ 600 ∧
     10 * shcrResumePreRoC.size + compLitSize shcrResumePreRoC ≤ 6000 ∧
-    10 * (shcrResumePostRoC S K).size + compLitSize (shcrResumePostRoC S K) ≤ 20000 + 100 * bK + 50 * bD + 20 * bS ∧
+    10 * (shcrResumePostRoC S K).size + compLitSize (shcrResumePostRoC S K) ≤ 20000 + 100 * bK + 50 * bD + 20 *
+        bS ∧
     10 * (shcrExtractLeg K).size + compLitSize (shcrExtractLeg K) ≤ 12000 + 70 * bK := by
   intro bK bD bS
   have hMin1 : K.min S.N_dh = min K S.N_dh := rfl
@@ -1003,7 +901,8 @@ private theorem shcrSessionAndStages_size_le (S : Setup) (K : ℕ) :
   }
 
 private theorem shcrSessionArmsK_size_le (S : Setup) (b : QueryBudget) :
-    let f := keyIndCoreFuels S b; let bs := bits (stepCostBudget S b)
+    let f := keyIndCoreFuels S b
+    let bs := bits (stepCostBudget S b)
     (∀ N_s opk, (shcrInitArmPostK S f.M_on f.roCap N_s opk).size ≤ 39000 + 320 * bs) ∧
     (∀ N_s opk, (shcrInitArmPreK S f.M_on f.roCap N_s opk).size ≤ 55000 + 460 * bs) ∧
     (∀ N_o opk, (shcrAccArmPostK S f.M_on f.roCap N_o opk).size ≤ 50000 + 280 * bs) := by
@@ -1014,26 +913,30 @@ private theorem shcrSessionArmsK_size_le (S : Setup) (b : QueryBudget) :
   · have hM1 := Nat.le_trans (mapComp_size_le tlPrimKeyInd tlPrimKeyInd_sizeLe _) (hIPre opk)
     have hM2 := Nat.le_trans (mapComp_size_le tlPrimKeyInd tlPrimKeyInd_sizeLe _) hIPost
     let Γi : List (Ty pqAtomicSig) := embedTy shcrInitMidTy :: embedTy (.sum SCS shcrInitMidTy) ::
-      .prod (.base (.fin S.N_id)) (.prod (.base (.fin N_s)) (_root_.ReductionDsl.bundleT (ℓ := 0) (Pt := Empty))) ::
+      .prod (.base (.fin S.N_id)) (.prod (.base (.fin N_s)) (_root_.ReductionDsl.bundleT (ℓ := 0) (Pt := Empty)))
+          ::
       shcrKindStTy :: (pqKeyIndCodec S).Q :: []
     have hRo := roShadowQueryC_size_le f.roCap (Γ := Γi) (shcrRoListAtomicE (.fst .v3)) (.snd .v3) (.fst .v0)
     have hRL := shcrRoListAtomicE_size_le (Γ := Γi) (.fst .v3)
     simp only [shcrInitArmPostK, initPayToNatE, aop, pqAtomicOps, _root_.ReductionDsl.atomicPureOps,
       _root_.ReductionDsl.AtomicPureOp.opSize, runAt2_size, runAt4_size, Comp.size, Expr.size,
       Expr.v0, Expr.v1, Expr.v3, Expr.v4] at hRo hRL ⊢
-    dsimp only [f, bs, Γi] at hbK hbD hbS hbA hM1 hM2 hRo hRL ⊢; omega
+    dsimp only [f, bs, Γi] at hbK hbD hbS hbA hM1 hM2 hRo hRL ⊢
+    omega
   · have hM := Nat.le_trans (mapComp_size_le tlPrimKeyInd tlPrimKeyInd_sizeLe _) (hTp opk)
     have hM1 := Nat.le_trans (mapComp_size_le tlPrimKeyInd tlPrimKeyInd_sizeLe _) (hIPre opk)
     have hM2 := Nat.le_trans (mapComp_size_le tlPrimKeyInd tlPrimKeyInd_sizeLe _) hIPost
     let Γi : List (Ty pqAtomicSig) := embedTy shcrInitMidTy :: embedTy (.sum SCS shcrInitMidTy) ::
-      .prod (.base (.fin S.N_id)) (.prod (.base (.fin N_s)) (_root_.ReductionDsl.bundleT (ℓ := 0) (Pt := Empty))) ::
+      .prod (.base (.fin S.N_id)) (.prod (.base (.fin N_s)) (_root_.ReductionDsl.bundleT (ℓ := 0) (Pt := Empty)))
+          ::
       shcrKindStTy :: (pqKeyIndCodec S).Q :: []
     have hRo := roShadowQueryC_size_le f.roCap (Γ := Γi) (shcrRoListAtomicE (.fst .v3)) (.snd .v3) (.fst .v0)
     have hRL := shcrRoListAtomicE_size_le (Γ := Γi) (.fst .v3)
     simp only [shcrInitArmPreK, shcrInitArmPostK, initPayToNatE, aop, pqAtomicOps,
       _root_.ReductionDsl.atomicPureOps, _root_.ReductionDsl.AtomicPureOp.opSize, runAt2_size, runAt4_size,
       compRename_size, Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v3, Expr.v4] at hRo hRL ⊢
-    dsimp only [f, bs, Γi] at hbK hbD hbS hbA hM hM1 hM2 hRo hRL ⊢; omega
+    dsimp only [f, bs, Γi] at hbK hbD hbS hbA hM hM1 hM2 hRo hRL ⊢
+    omega
   · have hM1 := Nat.le_trans (mapComp_size_le tlPrimKeyInd tlPrimKeyInd_sizeLe _) (hAPre opk)
     have hM2 := Nat.le_trans (mapComp_size_le tlPrimKeyInd tlPrimKeyInd_sizeLe _) (hAPost opk)
     let Γa : List (Ty pqAtomicSig) := embedTy shcrAccMidTy :: embedTy (.opt shcrAccMidTy) ::
@@ -1045,7 +948,8 @@ private theorem shcrSessionArmsK_size_le (S : Setup) (b : QueryBudget) :
     simp only [shcrAccArmPostK, accPayToNatE, atomicRNoneE, aop, pqAtomicOps,
       _root_.ReductionDsl.atomicPureOps, _root_.ReductionDsl.AtomicPureOp.opSize, runAt2_size, runAt5_size,
       Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4] at hRo hRL ⊢
-    dsimp only [f, bs, Γa] at hbK hbD hbS hbA hM1 hM2 hRo hRL ⊢; omega
+    dsimp only [f, bs, Γa] at hbK hbD hbS hbA hM1 hM2 hRo hRL ⊢
+    omega
 
 private theorem twoStageSize_join_le {sInit sPre sDone sRes sPost sFin bs : ℕ}
     (h1 : sInit ≤ 1200 + 10 * bs) (h2 : sPre ≤ 289000 + 2000 * bs)
@@ -1056,84 +960,101 @@ private theorem twoStageSize_join_le {sInit sPre sDone sRes sPost sFin bs : ℕ}
 private theorem shcrKeyInd1KeyKindAtomicProg_size_le (S : Setup) (b : QueryBudget) :
     (shcrKeyInd1KeyKindAtomicProg S b).size ≤
       reductionSizeBudget + 2 ^ 12 * bits (stepCostBudget S b) := by
-  let f := keyIndCoreFuels S b; let bs := bits (stepCostBudget S b)
+  let f := keyIndCoreFuels S b
+  let bs := bits (stepCostBudget S b)
   obtain ⟨_, hbK, hbD, hbS, hbA⟩ := bits_fuels_le_stepCostBudget S b
   obtain ⟨hNS1, hNS2, hNS3, hNS4, hNS5, hNS6, hNS7, hNS8, hNS9⟩ := shcrNonSessionLegs_size_le S f.M_on
   obtain ⟨hIPostA, hIPreA, hAccA⟩ := shcrSessionArmsK_size_le S b
   obtain ⟨_, _, _, _, _, hDoneL, hResPreL, hResPostL, hExtL⟩ := shcrSessionAndStages_size_le S f.M_on
   have hSidSz {Γ : List (Ty pqAtomicSig)} :
-      (finSidToNatExpr S (.v0 : Expr pqAtomicOps (_root_.ReductionDsl.sidT (ℓ := 0) (Pt := Empty) S :: Γ) _)).size ≤ 60 := by
+      (finSidToNatExpr S (.v0 : Expr pqAtomicOps (_root_.ReductionDsl.sidT (ℓ := 0) (Pt := Empty) S :: Γ) _)).size ≤
+          60 := by
     simp [finSidToNatExpr, _root_.Computational.Proofs.SignalPqxdh.AtomicLift.aop,
       pqAtomicOps, _root_.ReductionDsl.atomicPureOps, _root_.ReductionDsl.AtomicPureOp.opSize, Expr.size, Expr.v0]
   let a1 := shcrLiftLegArmK S (P := .nat) (aop (.finVal S.N_id) .v0) (shcrInitPrin1KeyLeg f.M_on)
   let a2 := shcrLiftLegArmK S (P := .nat) (aop (.finVal S.N_id) .v0) (shcrCorruptLeg f.M_on)
-  let a3 := shcrLiftLegArmK S (P := .prod .nat .nat) (finPairToNatE S.N_id S.N_recv .v0) (shcrActiveGenSpkLeg S f.M_on)
-  let a4 := shcrLiftLegArmK S (P := .prod .nat (.prod .nat .nat)) (finTripleToNatE S.N_id S.N_recv S.N_opk .v0) (shcrGenOpkLeg f.M_on)
-  let a9 := shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT) (finSidToNatExpr S .v0) (shcrTestLeg f.M_on)
+  let a3 := shcrLiftLegArmK S (P := .prod .nat .nat) (finPairToNatE S.N_id S.N_recv .v0) (shcrActiveGenSpkLeg S
+      f.M_on)
+  let a4 := shcrLiftLegArmK S (P := .prod .nat (.prod .nat .nat)) (finTripleToNatE S.N_id S.N_recv S.N_opk .v0)
+      (shcrGenOpkLeg f.M_on)
+  let a9 := shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT) (finSidToNatExpr S .v0) (shcrTestLeg
+      f.M_on)
   let a11 := shcrLiftLegArmK S (A := .unit) (P := .unit) .unit (shcrRevDhLeg f.M_on)
-  let a12 := shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT) (finSidToNatExpr S .v0) (shcrRevSessLeg f.M_on)
+  let a12 := shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT) (finSidToNatExpr S .v0) (shcrRevSessLeg
+      f.M_on)
   let a13 := shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.B 32) .v0 shcrRegKeyLeg
   let a14 := shcrLiftLegArmK S (P := .prod .nat .nat) (finPairToNatE S.N_id S.N_recv .v0) (shcrRevSpkLeg f.M_on)
-  have hNS_sum : a1.size + a2.size + a3.size + a4.size + a9.size + a11.size + a12.size + a13.size + a14.size ≤ 73000 + 500 * bs := by
+  have hNS_sum : a1.size + a2.size + a3.size + a4.size + a9.size + a11.size + a12.size + a13.size + a14.size ≤
+      73000 + 500 * bs := by
     have hs := hSidSz (Γ := [shcrKindStTy, (pqKeyIndCodec S).Q])
-    have hp1 : (aop (.finVal S.N_id) (.v0 : Expr pqAtomicOps [.base (.fin S.N_id), shcrKindStTy, (pqKeyIndCodec S).Q] _)).size ≤ 10 := by
-      simp [pqAtomicOps, _root_.ReductionDsl.atomicPureOps, _root_.ReductionDsl.AtomicPureOp.opSize, Expr.size, Expr.v0]
-    have hp2 : (finPairToNatE S.N_id S.N_recv (.v0 : Expr pqAtomicOps [.prod (.base (.fin S.N_id)) (.base (.fin S.N_recv)), shcrKindStTy, (pqKeyIndCodec S).Q] _)).size ≤ 20 := by
-      simp [finPairToNatE, aop, pqAtomicOps, _root_.ReductionDsl.atomicPureOps, _root_.ReductionDsl.AtomicPureOp.opSize, Expr.size, Expr.v0]
-    have hp3 : (finTripleToNatE S.N_id S.N_recv S.N_opk (.v0 : Expr pqAtomicOps [.prod (.base (.fin S.N_id)) (.prod (.base (.fin S.N_recv)) (.base (.fin S.N_opk))), shcrKindStTy, (pqKeyIndCodec S).Q] _)).size ≤ 30 := by
-      simp [finTripleToNatE, aop, pqAtomicOps, _root_.ReductionDsl.atomicPureOps, _root_.ReductionDsl.AtomicPureOp.opSize, Expr.size, Expr.v0]
+    have hp1 : (aop (.finVal S.N_id) (.v0 : Expr pqAtomicOps
+        [.base (.fin S.N_id), shcrKindStTy, (pqKeyIndCodec S).Q] _)).size ≤ 10 := by
+      simp [pqAtomicOps, _root_.ReductionDsl.atomicPureOps, _root_.ReductionDsl.AtomicPureOp.opSize, Expr.size,
+          Expr.v0]
+    have hp2 : (finPairToNatE S.N_id S.N_recv (.v0 : Expr pqAtomicOps
+        [.prod (.base (.fin S.N_id)) (.base (.fin S.N_recv)), shcrKindStTy, (pqKeyIndCodec S).Q] _)).size ≤ 20 :=
+            by
+      simp [finPairToNatE, aop, pqAtomicOps, _root_.ReductionDsl.atomicPureOps,
+          _root_.ReductionDsl.AtomicPureOp.opSize, Expr.size, Expr.v0]
+    have hp3 : (finTripleToNatE S.N_id S.N_recv S.N_opk (.v0 : Expr pqAtomicOps
+        [.prod (.base (.fin S.N_id)) (.prod (.base (.fin S.N_recv)) (.base (.fin S.N_opk))), shcrKindStTy,
+            (pqKeyIndCodec S).Q] _)).size ≤ 30 := by
+      simp [finTripleToNatE, aop, pqAtomicOps, _root_.ReductionDsl.atomicPureOps,
+          _root_.ReductionDsl.AtomicPureOp.opSize, Expr.size, Expr.v0]
     have hpu : (.unit : Expr pqAtomicOps [.unit, shcrKindStTy, (pqKeyIndCodec S).Q] .unit).size = 1 := rfl
     have hpv : (.v0 : Expr pqAtomicOps [PB 32, shcrKindStTy, (pqKeyIndCodec S).Q] (PB 32)).size = 1 := rfl
     have l1 := shcrLiftLegArmK_size_le S (P := .nat) (aop (.finVal S.N_id) .v0) (shcrInitPrin1KeyLeg f.M_on)
     have l2 := shcrLiftLegArmK_size_le S (P := .nat) (aop (.finVal S.N_id) .v0) (shcrCorruptLeg f.M_on)
-    have l3 := shcrLiftLegArmK_size_le S (P := .prod .nat .nat) (finPairToNatE S.N_id S.N_recv .v0) (shcrActiveGenSpkLeg S f.M_on)
-    have l4 := shcrLiftLegArmK_size_le S (P := .prod .nat (.prod .nat .nat)) (finTripleToNatE S.N_id S.N_recv S.N_opk .v0) (shcrGenOpkLeg f.M_on)
-    have l5 := shcrLiftLegArmK_size_le S (P := _root_.SignalPqxdh.LegacyCosted.sidT) (finSidToNatExpr S .v0) (shcrTestLeg f.M_on)
+    have l3 := shcrLiftLegArmK_size_le S (P := .prod .nat .nat) (finPairToNatE S.N_id S.N_recv .v0)
+        (shcrActiveGenSpkLeg S f.M_on)
+    have l4 := shcrLiftLegArmK_size_le S (P := .prod .nat (.prod .nat .nat)) (finTripleToNatE S.N_id S.N_recv
+        S.N_opk .v0) (shcrGenOpkLeg f.M_on)
+    have l5 := shcrLiftLegArmK_size_le S (P := _root_.SignalPqxdh.LegacyCosted.sidT) (finSidToNatExpr S .v0)
+        (shcrTestLeg f.M_on)
     have l6 := shcrLiftLegArmK_size_le S (A := .unit) (P := .unit) .unit (shcrRevDhLeg f.M_on)
-    have l7 := shcrLiftLegArmK_size_le S (P := _root_.SignalPqxdh.LegacyCosted.sidT) (finSidToNatExpr S .v0) (shcrRevSessLeg f.M_on)
+    have l7 := shcrLiftLegArmK_size_le S (P := _root_.SignalPqxdh.LegacyCosted.sidT) (finSidToNatExpr S .v0)
+        (shcrRevSessLeg f.M_on)
     have l8 := shcrLiftLegArmK_size_le S (P := _root_.SignalPqxdh.LegacyCosted.B 32) .v0 shcrRegKeyLeg
-    have l9 := shcrLiftLegArmK_size_le S (P := .prod .nat .nat) (finPairToNatE S.N_id S.N_recv .v0) (shcrRevSpkLeg f.M_on)
-    dsimp only [a1, a2, a3, a4, a9, a11, a12, a13, a14, f, bs] at hbK hbD hNS1 hNS2 hNS3 hNS4 hNS5 hNS6 hNS7 hNS8 hNS9 hs hp1 hp2 hp3 hpu hpv l1 l2 l3 l4 l5 l6 l7 l8 l9 ⊢
+    have l9 := shcrLiftLegArmK_size_le S (P := .prod .nat .nat) (finPairToNatE S.N_id S.N_recv .v0) (shcrRevSpkLeg
+        f.M_on)
+    dsimp only [a1, a2, a3, a4, a9, a11, a12, a13, a14, f, bs]
+      at hbK hbD hNS1 hNS2 hNS3 hNS4 hNS5 hNS6 hNS7 hNS8 hNS9 hs hp1 hp2 hp3 hpu hpv
+        l1 l2 l3 l4 l5 l6 l7 l8 l9 ⊢
     omega
   have hRoA := shcrRoArmK_size_le S f.roCap
   have hPostSz : (shcrKeyInd1KeyKindAtomicProg S b).handlePost.size ≤ 257000 + 1720 * bs := by
-    have hD := dispatchKeyIndQ_size_le S (Γ := [shcrKindStTy, (pqKeyIndCodec S).Q]) .v1
-      a1 a2 a3 a4 (shcrInitArmPostK S f.M_on f.roCap S.N_send_opk true)
-      (shcrInitArmPostK S f.M_on f.roCap S.N_send_no_opk false)
-      (shcrAccArmPostK S f.M_on f.roCap S.N_opk true) (shcrAccArmPostK S f.M_on f.roCap S.N_no_opk false)
-      a9 (shcrRoArmK S f.roCap) a11 a12 a13 a14
-    have hi1 := hIPostA S.N_send_opk true; have hi2 := hIPostA S.N_send_no_opk false
-    have ha1 := hAccA S.N_opk true; have ha2 := hAccA S.N_no_opk false
+    have hi1 := hIPostA S.N_send_opk true
+    have hi2 := hIPostA S.N_send_no_opk false
+    have ha1 := hAccA S.N_opk true
+    have ha2 := hAccA S.N_no_opk false
     change (shcrKindHandlePostC true S f.M_on f.roCap).size ≤ _
-    dsimp only [shcrKindHandlePostC]; simp only [↓reduceIte, Expr.v1, Expr.size] at hD ⊢
-    dsimp only [a1, a2, a3, a4, a9, a11, a12, a13, a14, f, bs] at hbA hRoA hNS_sum hD hi1 hi2 ha1 ha2 ⊢
+    dsimp only [shcrKindHandlePostC]
+    rw [dispatchKeyIndQ_size_eq]
+    simp only [↓reduceIte, Expr.v1, Expr.size]
+    dsimp only [a1, a2, a3, a4, a9, a11, a12, a13, a14, f, bs] at hbA hRoA hNS_sum hi1 hi2 ha1 ha2 ⊢
     omega
   have hPreSz : (shcrKeyInd1KeyKindAtomicProg S b).handlePre.size ≤ 289000 + 2000 * bs := by
-    let wrapInl {A} (c : Comp pqAtomicOps pqPrimIface [A, shcrKindStTy, (pqKeyIndCodec S).Q]
-        (.prod ((pqKeyIndCodec S).R) shcrKindStTy)) :
-        Comp pqAtomicOps pqPrimIface [A, shcrKindStTy, (pqKeyIndCodec S).Q]
+    have hWrap : ∀ {A} (c : Comp pqAtomicOps pqPrimIface [A, shcrKindStTy, (pqKeyIndCodec S).Q]
+        (.prod ((pqKeyIndCodec S).R) shcrKindStTy)),
+        (Comp.bind c (.ret (.inl .v0 : Expr pqAtomicOps _
           (.sum (.prod ((pqKeyIndCodec S).R) shcrKindStTy)
-                (.prod (PB 1568) (.prod (embedTy pauseTy) shcrKindStTy))) := .bind c (.ret (.inl .v0))
-    have hWrap {A} (c : Comp pqAtomicOps pqPrimIface [A, shcrKindStTy, (pqKeyIndCodec S).Q]
-        (.prod ((pqKeyIndCodec S).R) shcrKindStTy)) : (wrapInl c).size = c.size + 4 := by
-      simp [wrapInl, Comp.size, Expr.size, Expr.v0]
-    have hD := dispatchKeyIndQ_size_le S (Γ := [shcrKindStTy, (pqKeyIndCodec S).Q]) .v1
-      (wrapInl a1) (wrapInl a2) (wrapInl a3) (wrapInl a4)
-      (shcrInitArmPreK S f.M_on f.roCap S.N_send_opk true)
-      (shcrInitArmPreK S f.M_on f.roCap S.N_send_no_opk false)
-      (wrapInl (shcrAccArmPostK S f.M_on f.roCap S.N_opk true))
-      (wrapInl (shcrAccArmPostK S f.M_on f.roCap S.N_no_opk false))
-      (wrapInl a9) (wrapInl (shcrRoArmK S f.roCap)) (wrapInl a11) (wrapInl a12) (wrapInl a13) (wrapInl a14)
-    have hi1 := hIPreA S.N_send_opk true; have hi2 := hIPreA S.N_send_no_opk false
-    have ha1 := hAccA S.N_opk true; have ha2 := hAccA S.N_no_opk false
+                (.prod (PB 1568) (.prod (embedTy pauseTy) shcrKindStTy)))))).size = c.size + 4 :=
+      fun c => by simp [Comp.size, Expr.size, Expr.v0]
+    have hi1 := hIPreA S.N_send_opk true
+    have hi2 := hIPreA S.N_send_no_opk false
+    have ha1 := hAccA S.N_opk true
+    have ha2 := hAccA S.N_no_opk false
     change (shcrKindHandlePreC true S f.M_on f.roCap).size ≤ _
-    dsimp only [shcrKindHandlePreC]; simp only [hWrap, Expr.v1, Expr.size] at hD
-    dsimp only [wrapInl] at hD; simp only [↓reduceIte, Expr.v1]
-    dsimp only [a1, a2, a3, a4, a9, a11, a12, a13, a14, f, bs] at hbA hRoA hNS_sum hD hi1 hi2 ha1 ha2 ⊢
+    dsimp only [shcrKindHandlePreC]
+    rw [dispatchKeyIndQ_size_eq]
+    simp only [hWrap, ↓reduceIte, Expr.v1, Expr.size]
+    dsimp only [a1, a2, a3, a4, a9, a11, a12, a13, a14, f, bs] at hbA hRoA hNS_sum hi1 hi2 ha1 ha2 ⊢
     omega
   have hDoneSz : (shcrKeyInd1KeyKindAtomicProg S b).chDone.size ≤ 700 := by
     have hM := Nat.le_trans (mapComp_size_le tlPrimKeyInd tlPrimKeyInd_sizeLe _) hDoneL
-    change shcrKindChDoneC.size ≤ 700; simp only [shcrKindChDoneC, runAt2_size, Expr.size, Expr.v0, Expr.v1]; omega
+    change shcrKindChDoneC.size ≤ 700
+    simp only [shcrKindChDoneC, runAt2_size, Expr.size, Expr.v0, Expr.v1]
+    omega
   have hResSz : (shcrKeyInd1KeyKindAtomicProg S b).resume.size ≤ 28500 + 180 * bs := by
     have hM1 := Nat.le_trans (mapComp_size_le tlPrimKeyInd tlPrimKeyInd_sizeLe _) hResPreL
     have hM2 := Nat.le_trans (mapComp_size_le tlPrimKeyInd tlPrimKeyInd_sizeLe _) hResPostL
@@ -1144,12 +1065,16 @@ private theorem shcrKeyInd1KeyKindAtomicProg_size_le (S : Setup) (b : QueryBudge
     have hRo := roShadowQueryC_size_le f.roCap (Γ := Γr) (shcrRoListAtomicE (.fst .v1)) (.snd .v1) (.fst .v0)
     have hRL := shcrRoListAtomicE_size_le (Γ := Γr) (.fst .v1)
     change (shcrKindResumeC S f.M_on f.roCap).size ≤ _
-    simp only [shcrKindResumeC, runAt3_size, runAt6_size, Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4] at hRo hRL ⊢
-    dsimp only [f, bs, Γr] at hbK hbD hbS hbA hM1 hM2 hRo hRL ⊢; omega
+    simp only [shcrKindResumeC, runAt3_size, runAt6_size, Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2,
+        Expr.v3, Expr.v4] at hRo hRL ⊢
+    dsimp only [f, bs, Γr] at hbK hbD hbS hbA hM1 hM2 hRo hRL ⊢
+    omega
   have hFinSz : (shcrKeyInd1KeyKindAtomicProg S b).finish.size ≤ 12200 + 70 * bs := by
     have hM := Nat.le_trans (mapComp_size_le tlPrimKeyInd tlPrimKeyInd_sizeLe _) hExtL
-    change (shcrKindFinishC f.M_on).size ≤ _; simp only [shcrKindFinishC, runAt3_size, Expr.size, Expr.v0, Expr.v1, Expr.v2]
-    dsimp only [f, bs] at hbK hM ⊢; omega
+    change (shcrKindFinishC f.M_on).size ≤ _
+    simp only [shcrKindFinishC, runAt3_size, Expr.size, Expr.v0, Expr.v1, Expr.v2]
+    dsimp only [f, bs] at hbK hM ⊢
+    omega
   have hTot := twoStageSize_join_le (shcr1KeyKindInitC_size_le S b) hPreSz hDoneSz hResSz hPostSz hFinSz
   have h0 : 588600 ≤ reductionSizeBudget := by decide
   have h1 : 3980 * bs ≤ 2 ^ 12 * bs := Nat.mul_le_mul_right bs (by decide)

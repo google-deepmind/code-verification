@@ -54,283 +54,119 @@ theorem preStepPreserves1KeyAux_of_eq {S : Setup} {hst hst' : KeyIndFgCutoffStat
     PreStepPreserves1KeyAux hst hst' :=
   ⟨fun h kv hkv => h kv (hPrin ▸ hkv), fun _ => hSpk ▸ Nat.le_refl _⟩
 
+private theorem preStepPreserves1KeyAux_of_pure_base {S : Setup} {hst : KeyIndFgCutoffState S}
+    {x : KeyIndResponse × KeyIndFgCutoffState S} {r : KeyIndResponse} {b' : KeyIndState S}
+    (h : (x.1, x.2.base) = (r, b'))
+    (hPrin : b'.principals = hst.base.principals := by rfl)
+    (hSpk : b'.spkBundles = hst.base.spkBundles := by rfl) :
+    PreStepPreserves1KeyAux hst x.2 :=
+  preStepPreserves1KeyAux_of_eq ((Prod.mk.inj h).2 ▸ hPrin) ((Prod.mk.inj h).2 ▸ hSpk)
+
 theorem pqxdhKeyIndFgPreImpl_preserves_1KeyAux_of_ne_initPrin {S : Setup}
     (useDh1 : Bool) (targetIdx targetSpkIdx : ℕ) (optU optV : Option Bytes) (P : Primitives)
     (q : KeyIndQuery S) (hq : ∀ u, q ≠ .initPrin u) (hst : KeyIndFgCutoffState S) :
     ∀ x ∈ support ((pqxdhKeyIndFgPreImpl useDh1 targetIdx targetSpkIdx optU optV S P q).run hst),
       PreStepPreserves1KeyAux hst x.2 := by
   intro x hx
+  have hPure : ∀ {r : KeyIndResponse} {b' : KeyIndState S},
+      (x.1, x.2.base) ∈ support (pure (r, b') : ProbComp _) →
+      b'.principals = hst.base.principals → b'.spkBundles = hst.base.spkBundles →
+      PreStepPreserves1KeyAux hst x.2 := fun hb hP hS =>
+    preStepPreserves1KeyAux_of_pure_base ((mem_support_pure_iff _ _).mp hb) hP hS
   cases q with
   | initPrin u => exact absurd rfl (hq u)
   | corruptIK u =>
     unfold pqxdhKeyIndFgPreImpl pqxdhKeyIndFgImpl pqxdhKeyIndImpl at hx
     rcases mem_support_liftFgBase _ hst x hx with ⟨hb, _⟩; clear hx
-    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb
-    revert hb
+    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb; revert hb
     cases hst.base.principals.find? (fun (idx, _) => idx == u.val) with
-    | none =>
-      simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-      intro hEq; have hB := (Prod.mk.inj hEq).2
-      exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-    | some pu =>
-      rcases pu with ⟨_, _⟩
-      simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-        support_pure, Set.mem_singleton_iff]
+    | none => intro hb; exact hPure hb rfl rfl
+    | some _ =>
+      simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, mem_support_pure_iff]
       intro hEq; have hB := (Prod.mk.inj hEq).2
       refine ⟨fun hSec kv hkv => ?_, fun _ => by rw [hB]⟩
-      rw [hB] at hkv
-      rcases List.mem_map.mp hkv with ⟨⟨idx, e⟩, heMem, hMapEq⟩
+      rw [hB] at hkv; rcases List.mem_map.mp hkv with ⟨⟨idx, e⟩, heMem, hMapEq⟩
       have h0 := hSec (idx, e) heMem
       by_cases hIdx : (idx == u.val) = true <;>
-        simp only [hIdx, ↓reduceIte, Bool.false_eq_true] at hMapEq <;>
-        (subst hMapEq; exact h0)
+        simp only [hIdx, ↓reduceIte, Bool.false_eq_true] at hMapEq <;> (subst hMapEq; exact h0)
   | genSPK u j =>
     unfold pqxdhKeyIndFgPreImpl fgPreGenSPK at hx
     rcases mem_support_liftFgBase _ hst x hx with ⟨hb, _⟩; clear hx
-    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb
-    revert hb
+    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb; revert hb
     cases hst.base.spkBundles.any (fun (k, _) => k == (u.val, j.val))
     · simp only [Bool.false_eq_true, ↓reduceIte]
       cases hst.base.principals.find? (fun (idx, _) => idx == u.val) with
-      | none =>
-        simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-        intro hEq; have hB := (Prod.mk.inj hEq).2
-        exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-      | some p =>
-        rcases p with ⟨_, _⟩
+      | none => intro hb; exact hPure hb rfl rfl
+      | some _ =>
         simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
-          StateT.run_pure, bind_assoc, pure_bind, MonadAttach.mem_support_bind,
-          support_pure, Set.mem_singleton_iff]
-        rintro ⟨_, _, _, _, _, _, _, _, hEq⟩
-        have hB := (Prod.mk.inj hEq).2
+          StateT.run_pure, bind_assoc, pure_bind, MonadAttach.mem_support_bind, mem_support_pure_iff]
+        rintro ⟨_, _, _, _, _, _, _, _, hEq⟩; have hB := (Prod.mk.inj hEq).2
         refine ⟨fun hSec kv hkv => hSec kv (by rw [hB] at hkv; exact hkv), fun k => ?_⟩
         rw [hB]
         by_cases hku : u.val = k
-        · subst hku
-          rw [bundleSignedMessages_cons_eq, List.length_cons, List.length_cons]
-          omega
+        · subst hku; rw [bundleSignedMessages_cons_eq, List.length_cons, List.length_cons]; omega
         · rw [bundleSignedMessages_cons_of_ne k u.val j.val _ _ (beq_eq_false_iff_ne.mpr hku)]
-    · simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff]
-      intro hEq; have hB := (Prod.mk.inj hEq).2
-      exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
+    · simp only [↓reduceIte]; intro hb; exact hPure hb rfl rfl
   | genOPK u j o =>
     unfold pqxdhKeyIndFgPreImpl pqxdhKeyIndFgImpl pqxdhKeyIndImpl at hx
     rcases mem_support_liftFgBase _ hst x hx with ⟨hb, _⟩; clear hx
-    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb
-    revert hb
+    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb; revert hb
     cases hst.base.opkEntries.any (fun (k, _) => k == (u.val, j.val, o.val))
     · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
         monadLift_self, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind,
-        MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff]
-      rintro ⟨_, _, hEq⟩; have hB := (Prod.mk.inj hEq).2
-      exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-    · simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff]
-      intro hEq; have hB := (Prod.mk.inj hEq).2
-      exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-  | initiateOPK u i bundle =>
+        MonadAttach.mem_support_bind, mem_support_pure_iff]
+      rintro ⟨_, _, hEq⟩; exact preStepPreserves1KeyAux_of_pure_base hEq
+    · simp only [↓reduceIte]; intro hb; exact hPure hb rfl rfl
+  | initiateOPK u i bundle | initiateNoOPK u i bundle =>
     unfold pqxdhKeyIndFgPreImpl fgPreInitiate at hx
     rcases mem_support_liftFgBase _ hst x hx with ⟨hb, _⟩; clear hx
-    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb
-    revert hb
-    cases bundle.opkB?.isNone
-    · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind]
-      cases hst.base.sessions.any (fun e => e.sid == .sendOPK u i)
-      · simp only [Bool.false_eq_true, ↓reduceIte]
-        cases hst.base.principals.find? (fun (idx, _) => idx == u.val) with
-        | none =>
-          simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-          intro hEq; have hB := (Prod.mk.inj hEq).2
-          exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-        | some p =>
-          rcases p with ⟨_, _⟩; dsimp only
-          cases koskBundleOk P hst.base.principals hst.base.spkBundles hst.base.opkEntries
-            hst.base.advKeys bundle
-          · simp only [Bool.not_false, ↓reduceIte, StateT.run_pure, support_pure,
-              Set.mem_singleton_iff]
-            intro hEq; have hB := (Prod.mk.inj hEq).2
-            exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-          · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-              StateT.run_bind, StateT.run_monadLift, monadLift_self, bind_assoc, pure_bind,
-              MonadAttach.mem_support_bind]
-            rintro ⟨_, _, kemCoins, _, hb⟩; revert hb
-            split_ifs
-            · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-              intro hEq; have hB := (Prod.mk.inj hEq).2
-              exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-            · cases P.kemEncaps bundle.pqspkB kemCoins with
-              | none =>
-                simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-                intro hEq; have hB := (Prod.mk.inj hEq).2
-                exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-              | some sc =>
-                rcases sc with ⟨_, _⟩; dsimp only
-                simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
-                  bind_assoc, pure_bind, MonadAttach.mem_support_bind]
-                rintro ⟨⟨_, _⟩, _, _, _, hb⟩; revert hb
-                cases findHonestPrincipal P hst.base.principals bundle.ikB <;>
-                · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-                  intro hEq; have hB := (Prod.mk.inj hEq).2
-                  exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-      · simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff]
-        intro hEq; have hB := (Prod.mk.inj hEq).2
-        exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-    · simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff]
-      intro hEq; have hB := (Prod.mk.inj hEq).2
-      exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-  | initiateNoOPK u i bundle =>
-    unfold pqxdhKeyIndFgPreImpl fgPreInitiate at hx
-    rcases mem_support_liftFgBase _ hst x hx with ⟨hb, _⟩; clear hx
-    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb
-    revert hb
-    cases bundle.opkB?.isSome
-    · simp only [Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get, pure_bind]
-      cases hst.base.sessions.any (fun e => e.sid == .sendNoOPK u i)
-      · simp only [Bool.false_eq_true, ↓reduceIte]
-        cases hst.base.principals.find? (fun (idx, _) => idx == u.val) with
-        | none =>
-          simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-          intro hEq; have hB := (Prod.mk.inj hEq).2
-          exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-        | some p =>
-          rcases p with ⟨_, _⟩; dsimp only
-          cases koskBundleOk P hst.base.principals hst.base.spkBundles hst.base.opkEntries
-            hst.base.advKeys bundle
-          · simp only [Bool.not_false, ↓reduceIte, StateT.run_pure, support_pure,
-              Set.mem_singleton_iff]
-            intro hEq; have hB := (Prod.mk.inj hEq).2
-            exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-          · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-              StateT.run_bind, StateT.run_monadLift, monadLift_self, bind_assoc, pure_bind,
-              MonadAttach.mem_support_bind]
-            rintro ⟨_, _, kemCoins, _, hb⟩; revert hb
-            split_ifs
-            · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-              intro hEq; have hB := (Prod.mk.inj hEq).2
-              exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-            · cases P.kemEncaps bundle.pqspkB kemCoins with
-              | none =>
-                simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-                intro hEq; have hB := (Prod.mk.inj hEq).2
-                exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-              | some sc =>
-                rcases sc with ⟨_, _⟩; dsimp only
-                simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
-                  bind_assoc, pure_bind, MonadAttach.mem_support_bind]
-                rintro ⟨⟨_, _⟩, _, _, _, hb⟩; revert hb
-                cases findHonestPrincipal P hst.base.principals bundle.ikB <;>
-                · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-                  intro hEq; have hB := (Prod.mk.inj hEq).2
-                  exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-      · simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff]
-        intro hEq; have hB := (Prod.mk.inj hEq).2
-        exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-    · simp only [↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff]
-      intro hEq; have hB := (Prod.mk.inj hEq).2
-      exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
+    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb; revert hb
+    split
+    · intro hb; exact hPure hb rfl rfl
+    · simp only [StateT.run_bind, StateT.run_get, pure_bind]
+      split; · intro hb; exact hPure hb rfl rfl
+      cases hst.base.principals.find? (fun (idx, _) => idx == u.val) with
+      | none => intro hb; exact hPure hb rfl rfl
+      | some _ =>
+        dsimp only
+        split; · intro hb; exact hPure hb rfl rfl
+        simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, bind_assoc, pure_bind,
+          MonadAttach.mem_support_bind]
+        rintro ⟨_, _, kemCoins, _, hb⟩; revert hb
+        split_ifs
+        · intro hb; exact hPure hb rfl rfl
+        · cases P.kemEncaps bundle.pqspkB kemCoins with
+          | none => intro hb; exact hPure hb rfl rfl
+          | some _ =>
+            dsimp only
+            simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
+              bind_assoc, pure_bind, MonadAttach.mem_support_bind]
+            rintro ⟨⟨_, _⟩, _, _, _, hb⟩; revert hb
+            cases findHonestPrincipal P hst.base.principals bundle.ikB <;>
+              (intro hb; exact hPure hb rfl rfl)
   | acceptOPK k j o hdr =>
     unfold pqxdhKeyIndFgPreImpl pqxdhKeyIndFgImpl pqxdhKeyIndImpl at hx
     rcases mem_support_liftFgBase _ hst x hx with ⟨hb, _⟩; clear hx
-    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb
-    revert hb
-    split_ifs with h1 h2 h2b
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-      intro hEq; have hB := (Prod.mk.inj hEq).2
-      exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-      intro hEq; have hB := (Prod.mk.inj hEq).2
-      exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-      intro hEq; have hB := (Prod.mk.inj hEq).2
-      exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-    · cases hst.base.principals.find? (fun (idx, _) => idx == k.val) with
-      | none =>
-        simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-        intro hEq; have hB := (Prod.mk.inj hEq).2
-        exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-      | some kp =>
-        rcases kp with ⟨_, _⟩; dsimp only
-        cases hst.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-        | none =>
-          simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-          intro hEq; have hB := (Prod.mk.inj hEq).2
-          exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-        | some bp =>
-          rcases bp with ⟨_, bEntry⟩; dsimp only
-          cases hst.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with
-          | none =>
-            simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-            intro hEq; have hB := (Prod.mk.inj hEq).2
-            exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-          | some op =>
-            rcases op with ⟨_, _⟩; dsimp only
-            split_ifs with h3
-            · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-              intro hEq; have hB := (Prod.mk.inj hEq).2
-              exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-            · cases Model.acceptKeys P _ with
-              | none =>
-                simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-                intro hEq; have hB := (Prod.mk.inj hEq).2
-                exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-              | some _ =>
-                dsimp only
-                cases P.kemDecaps bEntry.pqspkSk hdr.kemCt with
-                | none =>
-                  simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-                  intro hEq; have hB := (Prod.mk.inj hEq).2
-                  exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-                | some _ =>
-                  dsimp only
-                  simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
-                    bind_assoc, pure_bind, MonadAttach.mem_support_bind]
-                  rintro ⟨⟨_, _⟩, _, y, hy, hb⟩
-                  rcases mem_support_recordKeyIndResp P _ _ y hy with ⟨hP, hS, _⟩
-                  revert hb
-                  cases findHonestPrincipal P hst.base.principals hdr.ikAPk <;>
-                  · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-                    intro hEq; have hB := (Prod.mk.inj hEq).2
-                    exact preStepPreserves1KeyAux_of_eq (by rw [hB, hP]) (by rw [hB, hS])
-  | acceptNoOPK k j l hdr =>
-    unfold pqxdhKeyIndFgPreImpl pqxdhKeyIndFgImpl pqxdhKeyIndImpl at hx
-    rcases mem_support_liftFgBase _ hst x hx with ⟨hb, _⟩; clear hx
-    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb
-    revert hb
-    split_ifs with h1 h2 h2b
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-      intro hEq; have hB := (Prod.mk.inj hEq).2
-      exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-      intro hEq; have hB := (Prod.mk.inj hEq).2
-      exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-      intro hEq; have hB := (Prod.mk.inj hEq).2
-      exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-    · cases hst.base.principals.find? (fun (idx, _) => idx == k.val) with
-      | none =>
-        simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-        intro hEq; have hB := (Prod.mk.inj hEq).2
-        exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-      | some kp =>
-        rcases kp with ⟨_, _⟩; dsimp only
-        cases hst.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
-        | none =>
-          simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-          intro hEq; have hB := (Prod.mk.inj hEq).2
-          exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-        | some bp =>
-          rcases bp with ⟨_, bEntry⟩; dsimp only
+    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb; revert hb
+    split_ifs <;> try (intro hb; exact hPure hb rfl rfl)
+    cases hst.base.principals.find? (fun (idx, _) => idx == k.val) with
+    | none => intro hb; exact hPure hb rfl rfl
+    | some _ =>
+      dsimp only
+      cases hst.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
+      | none => intro hb; exact hPure hb rfl rfl
+      | some bp =>
+        rcases bp with ⟨_, bEntry⟩; dsimp only
+        cases hst.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with
+        | none => intro hb; exact hPure hb rfl rfl
+        | some _ =>
+          dsimp only; split_ifs; · intro hb; exact hPure hb rfl rfl
           cases Model.acceptKeys P _ with
-          | none =>
-            simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-            intro hEq; have hB := (Prod.mk.inj hEq).2
-            exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
+          | none => intro hb; exact hPure hb rfl rfl
           | some _ =>
             dsimp only
             cases P.kemDecaps bEntry.pqspkSk hdr.kemCt with
-            | none =>
-              simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-              intro hEq; have hB := (Prod.mk.inj hEq).2
-              exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
+            | none => intro hb; exact hPure hb rfl rfl
             | some _ =>
               dsimp only
               simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
@@ -339,111 +175,93 @@ theorem pqxdhKeyIndFgPreImpl_preserves_1KeyAux_of_ne_initPrin {S : Setup}
               rcases mem_support_recordKeyIndResp P _ _ y hy with ⟨hP, hS, _⟩
               revert hb
               cases findHonestPrincipal P hst.base.principals hdr.ikAPk <;>
-              · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-                intro hEq; have hB := (Prod.mk.inj hEq).2
-                exact preStepPreserves1KeyAux_of_eq (by rw [hB, hP]) (by rw [hB, hS])
+                (intro hb; exact hPure hb hP hS)
+  | acceptNoOPK k j l hdr =>
+    unfold pqxdhKeyIndFgPreImpl pqxdhKeyIndFgImpl pqxdhKeyIndImpl at hx
+    rcases mem_support_liftFgBase _ hst x hx with ⟨hb, _⟩; clear hx
+    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb; revert hb
+    split_ifs <;> try (intro hb; exact hPure hb rfl rfl)
+    cases hst.base.principals.find? (fun (idx, _) => idx == k.val) with
+    | none => intro hb; exact hPure hb rfl rfl
+    | some _ =>
+      dsimp only
+      cases hst.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with
+      | none => intro hb; exact hPure hb rfl rfl
+      | some bp =>
+        rcases bp with ⟨_, bEntry⟩; dsimp only
+        cases Model.acceptKeys P _ with
+        | none => intro hb; exact hPure hb rfl rfl
+        | some _ =>
+          dsimp only
+          cases P.kemDecaps bEntry.pqspkSk hdr.kemCt with
+          | none => intro hb; exact hPure hb rfl rfl
+          | some _ =>
+            dsimp only
+            simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
+              bind_assoc, pure_bind, MonadAttach.mem_support_bind]
+            rintro ⟨⟨_, _⟩, _, y, hy, hb⟩
+            rcases mem_support_recordKeyIndResp P _ _ y hy with ⟨hP, hS, _⟩
+            revert hb
+            cases findHonestPrincipal P hst.base.principals hdr.ikAPk <;>
+              (intro hb; exact hPure hb hP hS)
   | testSession sid =>
     unfold pqxdhKeyIndFgPreImpl pqxdhKeyIndFgImpl pqxdhKeyIndImpl at hx
     rcases mem_support_liftFgBase _ hst x hx with ⟨hb, _⟩; clear hx
-    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb
-    revert hb
-    cases isKeyIndSessionTestable hst.base sid
-    · simp only [Bool.not_false, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff]
-      intro hEq; have hB := (Prod.mk.inj hEq).2
-      exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-    · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-      cases hst.base.sessions.find? (fun e => e.sid == sid) with
-      | some _ =>
-        simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-          support_pure, Set.mem_singleton_iff]
-        intro hEq; have hB := (Prod.mk.inj hEq).2
-        exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-      | none =>
-        cases hst.base.respSessions.find? (fun r => r.sid == sid) with
-        | none =>
-          simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-          intro hEq; have hB := (Prod.mk.inj hEq).2
-          exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-        | some _ =>
-          simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-            support_pure, Set.mem_singleton_iff]
-          intro hEq; have hB := (Prod.mk.inj hEq).2
-          exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
+    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb; revert hb
+    split; · intro hb; exact hPure hb rfl rfl
+    cases hst.base.sessions.find? (fun e => e.sid == sid) with
+    | some _ =>
+      simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind]; intro hb; exact hPure hb rfl rfl
+    | none =>
+      cases hst.base.respSessions.find? (fun r => r.sid == sid) <;>
+        (simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind]; intro hb; exact hPure hb rfl rfl)
   | revealSessionKey sid =>
     unfold pqxdhKeyIndFgPreImpl pqxdhKeyIndFgImpl pqxdhKeyIndImpl at hx
     rcases mem_support_liftFgBase _ hst x hx with ⟨hb, _⟩; clear hx
-    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb
-    revert hb
+    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb; revert hb
     cases hst.base.sessions.find? (fun e => e.sid == sid) with
     | some e =>
       by_cases he : e.tested = true
-      · simp only [he, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff]
-        intro hEq; have hB := (Prod.mk.inj hEq).2
-        exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-      · simp only [he, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_set,
-          StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff]
-        intro hEq; have hB := (Prod.mk.inj hEq).2
-        exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
+      · simp only [he, ↓reduceIte, StateT.run_pure]; intro hb; exact hPure hb rfl rfl
+      · simp only [he, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind]
+        intro hb; exact hPure hb rfl rfl
     | none =>
       cases hst.base.respSessions.find? (fun r => r.sid == sid) with
-      | none =>
-        simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-        intro hEq; have hB := (Prod.mk.inj hEq).2
-        exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
+      | none => intro hb; exact hPure hb rfl rfl
       | some r =>
         by_cases hr : r.tested = true
-        · simp only [hr, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff]
-          intro hEq; have hB := (Prod.mk.inj hEq).2
-          exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-        · simp only [hr, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_set,
-            StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff]
-          intro hEq; have hB := (Prod.mk.inj hEq).2
-          exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-  | roQuery secrets =>
+        · simp only [hr, ↓reduceIte, StateT.run_pure]; intro hb; exact hPure hb rfl rfl
+        · simp only [hr, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind]
+          intro hb; exact hPure hb rfl rfl
+  | roQuery _ =>
     unfold pqxdhKeyIndFgPreImpl pqxdhKeyIndFgImpl pqxdhKeyIndImpl at hx
     simp only [StateT_run_mk, StateT.run_bind, StateT.run_get, Bool.not_true,
       Bool.false_eq_true, ↓reduceIte, StateT.run_monadLift, monadLift_self, StateT.run_set,
-      StateT.run_pure, bind_assoc, pure_bind, MonadAttach.mem_support_bind,
-      support_pure, Set.mem_singleton_iff] at hx
+      StateT.run_pure, bind_assoc, pure_bind, MonadAttach.mem_support_bind, mem_support_pure_iff] at hx
     rcases hx with ⟨⟨_, _⟩, _, hEq⟩
-    have hB := (Prod.mk.inj hEq).2
-    exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
+    have hB := (Prod.mk.inj hEq).2; exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
   | revealDhSecrets =>
     unfold pqxdhKeyIndFgPreImpl pqxdhKeyIndFgImpl pqxdhKeyIndImpl at hx
     rcases mem_support_liftFgBase _ hst x hx with ⟨hb, _⟩; clear hx
-    simp only [StateT.run_bind, StateT.run_get, pure_bind, ↓reduceIte,
-      StateT.run_pure, support_pure, Set.mem_singleton_iff] at hb
-    have hB := (Prod.mk.inj hb).2
-    exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-  | registerKey sk =>
+    simp only [StateT.run_bind, StateT.run_get, pure_bind, ↓reduceIte, StateT.run_pure] at hb
+    exact hPure hb rfl rfl
+  | registerKey _ =>
     unfold pqxdhKeyIndFgPreImpl pqxdhKeyIndFgImpl pqxdhKeyIndImpl registerAdvKey at hx
     rcases mem_support_liftFgBase _ hst x hx with ⟨hb, _⟩; clear hx
-    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb
-    revert hb
-    split_ifs
-    · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-      intro hEq; have hB := (Prod.mk.inj hEq).2
-      exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
-    · simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-        support_pure, Set.mem_singleton_iff]
-      intro hEq; have hB := (Prod.mk.inj hEq).2
-      exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
+    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb; revert hb
+    split_ifs <;> (simp only [StateT.run_bind, StateT.run_set, StateT.run_pure,
+        pure_bind]; intro hb; exact hPure hb rfl rfl)
   | revealSpkSk u j =>
     unfold pqxdhKeyIndFgPreImpl pqxdhKeyIndFgImpl pqxdhKeyIndImpl at hx
     rcases mem_support_liftFgBase _ hst x hx with ⟨hb, _⟩; clear hx
-    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb
-    revert hb
+    simp only [StateT.run_bind, StateT.run_get, pure_bind] at hb; revert hb
     cases hst.base.spkBundles.find? (fun (idx, _) => idx == (u.val, j.val)) with
-    | none =>
-      simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff]
-      intro hEq; have hB := (Prod.mk.inj hEq).2
-      exact preStepPreserves1KeyAux_of_eq (by rw [hB]) (by rw [hB])
+    | none => intro hb; exact hPure hb rfl rfl
     | some _ =>
-      simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-        support_pure, Set.mem_singleton_iff]
+      simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, mem_support_pure_iff]
       intro hEq; have hB := (Prod.mk.inj hEq).2
-      exact ⟨fun h kv hkv => h kv (by rw [hB] at hkv; exact hkv), fun k => by
-        rw [hB, bundleSignedMessages_map_revealed]⟩
+      exact ⟨fun h kv hkv => h kv (by rw [hB] at hkv; exact hkv),
+          fun k => by rw [hB, bundleSignedMessages_map_revealed]⟩
 
 theorem any_idx_map_clearTargetPrinSecSign (tIdx uVal : ℕ)
     (L : List (Nat × PrincipalEntry)) :
@@ -683,94 +501,58 @@ theorem fgStepCoupling_dh1_initPrin_1Key (S : Setup) (b : QueryBudget) (P : Prim
     hPrinAnyEq, bind_assoc, pure_bind]
   cases hAny : hst.base.principals.any (fun (idx, _) => idx == u.val)
   · simp only [Bool.false_eq_true, ↓reduceIte]
-    by_cases hTgt : (u.val == uIdx) = true
-    · simp only [hTgt, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
-        monadLift_self, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind,
-        evalDist_sampleScalar32_const]
-      let entry1 : PrincipalEntry := {
-        secIKA0 := uSk, ikAPk := P.x25519Base uSk,
-        secIKAsign := uSk, ikSignPk := P.x25519Base uSk, corrupted := false }
-      let entryGhost : PrincipalEntry := {
-        secIKA0 := [], ikAPk := P.x25519Base uSk,
-        secIKAsign := uSk, ikSignPk := P.x25519Base uSk, corrupted := false }
+    have hFinish : ∀ (sk simSec : Bytes) (hLen : sk.length = 32)
+        (hTgtSk : (u.val == uIdx) = true → sk = uSk)
+        (hSimSec : simSec = if (u.val == uIdx) = true then [] else sk),
+        let entry1 : PrincipalEntry := {
+          secIKA0 := sk, ikAPk := P.x25519Base sk,
+          secIKAsign := sk, ikSignPk := P.x25519Base sk, corrupted := false }
+        let entrySim : PrincipalEntry := {
+          secIKA0 := simSec, ikAPk := P.x25519Base sk,
+          secIKAsign := simSec, ikSignPk := P.x25519Base sk, corrupted := false }
+        𝒟[k1 (.initPrinResp (P.x25519Base sk) (P.x25519Base sk),
+          { hst with base := { hst.base with principals := (u.val, entry1) :: hst.base.principals } })] {true} ≤
+        𝒟[k2 (.initPrinResp (P.x25519Base sk) (P.x25519Base sk),
+          { st with sim := { st.sim with base := { st.sim.base with principals := (u.val, entrySim) :: st.sim.base.principals } } })] {true} := by
+      intro sk simSec hLen hTgtSk hSimSec entry1 entrySim
+      let entryGhost : PrincipalEntry := { entry1 with secIKA0 := simSec }
       let stGhost' : FgKeyIndSimState S :=
-        { stGhost with base :=
-          { stGhost.base with principals := (u.val, entryGhost) :: stGhost.base.principals } }
-      apply hContFull (.initPrinResp (P.x25519Base uSk) (P.x25519Base uSk))
+        { stGhost with base := { stGhost.base with principals := (u.val, entryGhost) :: stGhost.base.principals } }
+      apply hContFull (.initPrinResp (P.x25519Base sk) (P.x25519Base sk))
       · unfold deadDh1Full
-        have hD1 : deadDh1 uIdx { hst with base :=
-            { hst.base with principals := (u.val, entry1) :: hst.base.principals } } = false := by
-          unfold deadDh1; dsimp only [List.find?]; rw [hTgt]
-        have hR1 : spkTargetRevealed bIdx { hst with base :=
-            { hst.base with principals := (u.val, entry1) :: hst.base.principals } } = false :=
+        have hD1 : deadDh1 uIdx { hst with base := { hst.base with principals := (u.val, entry1) :: hst.base.principals } } = false := by
+          unfold deadDh1 at hDead ⊢; dsimp only [List.find?]
+          by_cases hT : (u.val == uIdx) = true <;> simp [hT, entry1, hDead]
+        have hR1 : spkTargetRevealed bIdx { hst with base := { hst.base with principals := (u.val, entry1) :: hst.base.principals } } = false :=
           Eq.trans (spkTargetRevealed_eq_of_spkBundles_eq bIdx (hst2 := hst) rfl) hRevF
         rw [hD1, hR1]; rfl
       · refine ⟨stGhost', ?_, ?_, hBudget, ?_⟩
         · rw [hSimEq]
-          dsimp only [stGhost', clearTargetSecIKAsign, clearTargetSecIKAsignBase,
-            clearTargetPrinSecSign, entryGhost, List.map]
-          rw [hTgt]
-          rfl
-        · refine ⟨?_, hAdvEq, hCache, by dsimp [stGhost']; omega, by dsimp; omega, ?_, hSpkV, ?_,
-            hSpks, hOpks, hSess⟩
-          · dsimp only [stGhost', entryGhost]
-            rw [hBaseEq]
+          dsimp only [stGhost', clearTargetSecIKAsign, clearTargetSecIKAsignBase, clearTargetPrinSecSign, entryGhost,
+              entrySim, entry1, List.map]
+          by_cases hT : (u.val == uIdx) = true <;> simp [hT, hSimSec]
+        · refine ⟨?_, hAdvEq, hCache, by dsimp [stGhost']; omega, by dsimp; omega,
+            ⟨(validPrincipals_cons S u entry1 hst.base.principals hValidEc.1 hAny).1,
+              hValidEc.2.1, hValidEc.2.2.1, hValidEc.2.2.2⟩, hSpkV, ?_, hSpks, hOpks, hSess⟩
+          · dsimp only [stGhost', entryGhost]; rw [hBaseEq]
             dsimp only [eraseStateFg, erasePrincipalsFg, erasePrincipalEntryFg, List.map]
-            rw [hTgt]
-            rfl
-          · exact ⟨(validPrincipals_cons S u entry1 hst.base.principals hValidEc.1 hAny).1,
-              hValidEc.2.1, hValidEc.2.2.1, hValidEc.2.2.2⟩
-          · intro kv hkv
-            rcases List.mem_cons.mp hkv with rfl | hMem
-            · exact ⟨huSk, rfl, fun _ => rfl⟩
+            by_cases hT : (u.val == uIdx) = true <;> simp [hT, hSimSec, entry1]
+          · intro kv hkv; rcases List.mem_cons.mp hkv with rfl | hMem
+            · exact ⟨hLen, rfl, hTgtSk⟩
             · exact hPrins kv hMem
-        · intro kv hkv
-          rcases List.mem_cons.mp hkv with rfl | hMem
+        · intro kv hkv; rcases List.mem_cons.mp hkv with rfl | hMem
           · rfl
           · exact hSecEq kv hMem
+    by_cases hTgt : (u.val == uIdx) = true
+    · simp only [hTgt, ↓reduceIte, StateT.run_bind, StateT.run_monadLift, monadLift_self,
+        StateT.run_set, StateT.run_pure, bind_assoc, pure_bind, evalDist_sampleScalar32_const]
+      exact hFinish uSk [] huSk (fun _ => rfl) (by simp [hTgt])
     · have hTgtF : (u.val == uIdx) = false := Bool.eq_false_iff.mpr hTgt
       simp only [hTgtF, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
         monadLift_self, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind]
-      refine evalDist_bind_true_mono_of_support sampleScalar32 _ _ (fun sk hSk => ?_)
-      have hLen0 : sk.length = 32 := length_of_mem_support_sampleScalar32 hSk
-      let entry1 : PrincipalEntry := {
-        secIKA0 := sk, ikAPk := P.x25519Base sk,
-        secIKAsign := sk, ikSignPk := P.x25519Base sk, corrupted := false }
-      let stGhost' : FgKeyIndSimState S :=
-        { stGhost with base :=
-          { stGhost.base with principals := (u.val, entry1) :: stGhost.base.principals } }
-      apply hContFull (.initPrinResp (P.x25519Base sk) (P.x25519Base sk))
-      · unfold deadDh1Full
-        have hD1 : deadDh1 uIdx { hst with base :=
-            { hst.base with principals := (u.val, entry1) :: hst.base.principals } } = false := by
-          unfold deadDh1 at hDead ⊢; dsimp only [List.find?]; rw [hTgtF]; exact hDead
-        have hR1 : spkTargetRevealed bIdx { hst with base :=
-            { hst.base with principals := (u.val, entry1) :: hst.base.principals } } = false :=
-          Eq.trans (spkTargetRevealed_eq_of_spkBundles_eq bIdx (hst2 := hst) rfl) hRevF
-        rw [hD1, hR1]; rfl
-      · refine ⟨stGhost', ?_, ?_, hBudget, ?_⟩
-        · rw [hSimEq]
-          dsimp only [stGhost', clearTargetSecIKAsign, clearTargetSecIKAsignBase,
-            clearTargetPrinSecSign, entry1, List.map]
-          rw [hTgtF]
-          rfl
-        · refine ⟨?_, hAdvEq, hCache, by dsimp [stGhost']; omega, by dsimp; omega, ?_, hSpkV, ?_,
-            hSpks, hOpks, hSess⟩
-          · dsimp only [stGhost', entry1]
-            rw [hBaseEq]
-            dsimp only [eraseStateFg, erasePrincipalsFg, erasePrincipalEntryFg, List.map]
-            rw [hTgtF]
-            rfl
-          · exact ⟨(validPrincipals_cons S u entry1 hst.base.principals hValidEc.1 hAny).1,
-              hValidEc.2.1, hValidEc.2.2.1, hValidEc.2.2.2⟩
-          · intro kv hkv
-            rcases List.mem_cons.mp hkv with rfl | hMem
-            · exact ⟨hLen0, rfl, fun h => by rw [hTgtF] at h; cases h⟩
-            · exact hPrins kv hMem
-        · intro kv hkv
-          rcases List.mem_cons.mp hkv with rfl | hMem
-          · rfl
-          · exact hSecEq kv hMem
+      refine evalDist_bind_true_mono_of_support sampleScalar32 _ _ (fun sk hSk =>
+        hFinish sk sk (length_of_mem_support_sampleScalar32 hSk)
+          (fun h => by rw [hTgtF] at h; cases h) (by simp [hTgtF]))
   · simp only [↓reduceIte, StateT.run_pure, pure_bind]
     exact hContFull .noneResp hst st hDeadFull
       ⟨stGhost, hSimEq, ⟨hBaseEq, hAdvEq, hCache, by omega, by omega, hValidEc, hSpkV, hPrins,
@@ -899,123 +681,93 @@ theorem fgStepCoupling_dh1_genSPK_tgt_1Key (S : Setup) (b : QueryBudget) (P : Pr
       have hSignEq : uEntry.secIKAsign = uSk := by
         rw [hSecEq (u0, uEntry) huMem, (hPrins (u0, uEntry) huMem).2.2 hu0Tgt]
       simp only [hBudZeroF, Bool.false_eq_true, ↓reduceIte, hSignEq]
+      have hFinish : ∀ (spkSk simSk : Bytes) (hSpkLen : spkSk.length = 32)
+          (hTgtSk : (FgGapDh.spkBundleFlatIdxVal S (u.val, j.val) == bIdx) = true → spkSk = vSk)
+          (hSimSk : simSk = if (FgGapDh.spkBundleFlatIdxVal S (u.val, j.val) == bIdx) = true then [] else spkSk),
+          𝒟[do
+            let rSpk ← sampleRandom64
+            let seedKem ← sampleRandom64
+            let rPq ← sampleRandom64
+            let spkPk := P.x25519Base spkSk
+            let (pqspkPk, pqspkSk) := P.kemKeyGen seedKem
+            let bEntry1 : SpkBundleEntry := {
+              spkSk := spkSk, spkPk := spkPk,
+              spkSig := P.sigSign uSk (encodeEC spkPk) rSpk,
+              pqspkSk := pqspkSk, pqspkPk := pqspkPk,
+              pqspkSig := P.sigSign uSk (encodeKEM pqspkPk) rPq }
+            let bundleOut : PreKeyBundleInput := {
+              ikB := uEntry.ikAPk, spkId := UInt32.ofNat j.val, spkB := spkPk,
+              spkSig := bEntry1.spkSig, opkB? := none, pqspkId := UInt32.ofNat j.val,
+              pqspkB := pqspkPk, pqspkSig := bEntry1.pqspkSig }
+            k1 (.bundleResp bundleOut,
+              { hst with base := { hst.base with spkBundles := ((u.val, j.val), bEntry1) :: hst.base.spkBundles } })] {true} ≤
+          𝒟[do
+            let rSpk ← sampleRandom64
+            let seedKem ← sampleRandom64
+            let rPq ← sampleRandom64
+            let spkPk := P.x25519Base spkSk
+            let (pqspkPk, pqspkSk) := P.kemKeyGen seedKem
+            let bEntrySim : SpkBundleEntry := {
+              spkSk := simSk, spkPk := spkPk,
+              spkSig := P.sigSign uSk (encodeEC spkPk) rSpk,
+              pqspkSk := pqspkSk, pqspkPk := pqspkPk,
+              pqspkSig := P.sigSign uSk (encodeKEM pqspkPk) rPq }
+            let bundleOut : PreKeyBundleInput := {
+              ikB := uEntry.ikAPk, spkId := UInt32.ofNat j.val, spkB := spkPk,
+              spkSig := bEntrySim.spkSig, opkB? := none, pqspkId := UInt32.ofNat j.val,
+              pqspkB := pqspkPk, pqspkSig := bEntrySim.pqspkSig }
+            k2 (.bundleResp bundleOut,
+              { sim := { st.sim with base := { st.sim.base with spkBundles := ((u.val, j.val), bEntrySim) :: st.sim.base.spkBundles } },
+                sigBudget := st.sigBudget - 1 })] {true} := by
+        intro spkSk simSk hSpkLen hTgtSk hSimSk
+        refine evalDist_bind_true_mono_of_support sampleRandom64 _ _ (fun rSpk _ =>
+          evalDist_bind_true_mono_of_support sampleRandom64 _ _ (fun seedKem _ =>
+          evalDist_bind_true_mono_of_support sampleRandom64 _ _ (fun rPq _ => ?_)))
+        let spkPk := P.x25519Base spkSk
+        let (pqspkPk, pqspkSk) := P.kemKeyGen seedKem
+        let bEntry1 : SpkBundleEntry := {
+          spkSk := spkSk, spkPk := spkPk, spkSig := P.sigSign uSk (encodeEC spkPk) rSpk,
+          pqspkSk := pqspkSk, pqspkPk := pqspkPk, pqspkSig := P.sigSign uSk (encodeKEM pqspkPk) rPq }
+        let bEntrySim : SpkBundleEntry := { bEntry1 with spkSk := simSk }
+        let bundleOut : PreKeyBundleInput := {
+          ikB := uEntry.ikAPk, spkId := UInt32.ofNat j.val, spkB := spkPk,
+          spkSig := bEntry1.spkSig, opkB? := none, pqspkId := UInt32.ofNat j.val,
+          pqspkB := pqspkPk, pqspkSig := bEntry1.pqspkSig }
+        let hst' : KeyIndFgCutoffState S :=
+          { hst with base := { hst.base with spkBundles := ((u.val, j.val), bEntry1) :: hst.base.spkBundles } }
+        let stGhost' : FgKeyIndSimState S :=
+          { stGhost with base := { stGhost.base with spkBundles := ((u.val, j.val), bEntrySim) :: stGhost.base.spkBundles } }
+        have hSpkV' : spkTargetIsV bIdx (P.x25519Base vSk) hst' = true := by
+          unfold spkTargetIsV at hSpkV ⊢
+          by_cases hB : (FgGapDh.spkBundleFlatIdxVal S (u.val, j.val) == bIdx) = true
+          · simp [hst', List.all_cons, bEntry1, spkPk, hTgtSk hB, hSpkV]
+          · simp [hst', List.all_cons, Bool.eq_false_iff.mpr hB, hSpkV]
+        have hInvGhost' : FgSimInvDh1 S b P R uIdx bIdx uSk vSk rem hst' stGhost' := by
+          refine ⟨?_, hAdvEq, hCache, by dsimp [stGhost']; omega, by dsimp [hst']; omega,
+            ⟨hValidEc.1, (validSpkBundles_cons S u j bEntry1 hst.base.spkBundles hValidEc.2.1 hAny).1,
+              hValidEc.2.2.1, hValidEc.2.2.2⟩, hSpkV', hPrins, ?_, hOpks, hSess⟩
+          · dsimp only [stGhost', hst', bEntrySim, bEntry1]; rw [hBaseEq]
+            dsimp only [eraseStateFg, eraseSpkBundlesFg, eraseSpkBundleEntryFg, List.map]
+            by_cases hB : (FgGapDh.spkBundleFlatIdxVal S (u.val, j.val) == bIdx) = true <;> simp [hB, hSimSk]
+          · intro kv hkv; rcases List.mem_cons.mp hkv with rfl | hMem
+            · exact ⟨hSpkLen, rfl, hTgtSk⟩
+            · exact hSpks kv hMem
+        by_cases hRev' : spkTargetRevealed bIdx hst' = true
+        · rw [hDeadContFull (.bundleResp bundleOut) hst' (Bool.or_eq_true_iff.mpr (Or.inr hRev'))]; exact zero_le
+        · refine hContFull (.bundleResp bundleOut) hst' _ ?_ ⟨stGhost', by rw [hSimEq]; rfl, hInvGhost', ?_, hSecEq⟩
+          · unfold deadDh1Full; simp [show deadDh1 uIdx hst' = false from hDead, Bool.eq_false_iff.mpr hRev']
+          · dsimp only [hst']; rw [huEq, bundleSignedMessages_cons_eq, List.length_cons, List.length_cons]; omega
       by_cases hTgt : (FgGapDh.spkBundleFlatIdx S u j == bIdx) = true
       · simp only [hTgt, ↓reduceIte, StateT.run_bind, StateT.run_monadLift, monadLift_self,
-          StateT.run_set, StateT.run_pure, sampleKemKeyGen, bind_assoc, pure_bind,
-          evalDist_sampleScalar32_const]
-        refine evalDist_bind_true_mono_of_support sampleRandom64 _ _ (fun rSpk _ => ?_)
-        refine evalDist_bind_true_mono_of_support sampleRandom64 _ _ (fun seedKem _ => ?_)
-        refine evalDist_bind_true_mono_of_support sampleRandom64 _ _ (fun rPq _ => ?_)
-        let spkPk := P.x25519Base vSk
-        let pqspkPk := (P.kemKeyGen seedKem).1
-        let pqspkSk := (P.kemKeyGen seedKem).2
-        let bEntry1 : SpkBundleEntry := {
-          spkSk := vSk, spkPk := spkPk,
-          spkSig := P.sigSign uSk (encodeEC spkPk) rSpk,
-          pqspkSk := pqspkSk, pqspkPk := pqspkPk,
-          pqspkSig := P.sigSign uSk (encodeKEM pqspkPk) rPq }
-        let bEntrySim : SpkBundleEntry := { bEntry1 with spkSk := [] }
-        let bundleOut : PreKeyBundleInput := {
-          ikB := uEntry.ikAPk, spkId := UInt32.ofNat j.val, spkB := spkPk,
-          spkSig := bEntry1.spkSig, opkB? := none, pqspkId := UInt32.ofNat j.val,
-          pqspkB := pqspkPk, pqspkSig := bEntry1.pqspkSig }
-        let hst' : KeyIndFgCutoffState S :=
-          { hst with base :=
-            { hst.base with spkBundles := ((u.val, j.val), bEntry1) :: hst.base.spkBundles } }
-        let stGhost' : FgKeyIndSimState S :=
-          { stGhost with base :=
-            { stGhost.base with
-              spkBundles := ((u.val, j.val), bEntrySim) :: stGhost.base.spkBundles } }
-        have hTgtVal : (FgGapDh.spkBundleFlatIdxVal S (u.val, j.val) == bIdx) = true := hTgt
-        have hSpkV' : spkTargetIsV bIdx (P.x25519Base vSk) hst' = true := by
-          unfold spkTargetIsV at hSpkV ⊢
-          simp [hst', List.all_cons, bEntry1, spkPk, hSpkV]
-        have hD1' : deadDh1 uIdx hst' = false := by
-          unfold deadDh1 at hDead ⊢; exact hDead
-        have hInvGhost' : FgSimInvDh1 S b P R uIdx bIdx uSk vSk rem hst' stGhost' := by
-          refine ⟨?_, hAdvEq, hCache, by dsimp [stGhost']; omega, by dsimp [hst']; omega,
-            ⟨hValidEc.1,
-              (validSpkBundles_cons S u j bEntry1 hst.base.spkBundles hValidEc.2.1 hAny).1,
-              hValidEc.2.2.1, hValidEc.2.2.2⟩,
-            hSpkV', hPrins, ?_, hOpks, hSess⟩
-          · dsimp only [stGhost', hst', bEntrySim, bEntry1]
-            rw [hBaseEq]
-            dsimp only [eraseStateFg, eraseSpkBundlesFg, eraseSpkBundleEntryFg, List.map]
-            rw [hTgtVal]
-            rfl
-          · intro kv hkv
-            rcases List.mem_cons.mp hkv with rfl | hMem
-            · exact ⟨hvSk, rfl, fun _ => rfl⟩
-            · exact hSpks kv hMem
-        by_cases hRev' : spkTargetRevealed bIdx hst' = true
-        · rw [hDeadContFull (.bundleResp bundleOut) hst' (Bool.or_eq_true_iff.mpr (Or.inr hRev'))]
-          exact zero_le
-        · refine hContFull (.bundleResp bundleOut) hst' _ ?_
-            ⟨stGhost', ?_, hInvGhost', ?_, hSecEq⟩
-          · unfold deadDh1Full; simp [hD1', Bool.eq_false_iff.mpr hRev']
-          · rw [hSimEq]; rfl
-          · dsimp only [hst']
-            rw [huEq, bundleSignedMessages_cons_eq, List.length_cons, List.length_cons]
-            omega
-      · have hTgtF : (FgGapDh.spkBundleFlatIdx S u j == bIdx) = false :=
-          Bool.eq_false_iff.mpr hTgt
-        have hTgtValF : (FgGapDh.spkBundleFlatIdxVal S (u.val, j.val) == bIdx) = false := hTgtF
+          StateT.run_set, StateT.run_pure, sampleKemKeyGen, bind_assoc, pure_bind, evalDist_sampleScalar32_const]
+        exact hFinish vSk [] hvSk (fun _ => rfl) (by simp [show (FgGapDh.spkBundleFlatIdxVal S (u.val, j.val) == bIdx) = true from hTgt])
+      · have hTgtF : (FgGapDh.spkBundleFlatIdx S u j == bIdx) = false := Bool.eq_false_iff.mpr hTgt
         simp only [hTgtF, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
-          StateT.run_monadLift, monadLift_self, StateT.run_set, StateT.run_pure, sampleKemKeyGen,
-          bind_assoc, pure_bind]
-        refine evalDist_bind_true_mono_of_support sampleScalar32 _ _ (fun spkSk hSpk => ?_)
-        have hSpkLen : spkSk.length = 32 := length_of_mem_support_sampleScalar32 hSpk
-        refine evalDist_bind_true_mono_of_support sampleRandom64 _ _ (fun rSpk _ => ?_)
-        refine evalDist_bind_true_mono_of_support sampleRandom64 _ _ (fun seedKem _ => ?_)
-        refine evalDist_bind_true_mono_of_support sampleRandom64 _ _ (fun rPq _ => ?_)
-        let spkPk := P.x25519Base spkSk
-        let pqspkPk := (P.kemKeyGen seedKem).1
-        let pqspkSk := (P.kemKeyGen seedKem).2
-        let bEntry1 : SpkBundleEntry := {
-          spkSk := spkSk, spkPk := spkPk,
-          spkSig := P.sigSign uSk (encodeEC spkPk) rSpk,
-          pqspkSk := pqspkSk, pqspkPk := pqspkPk,
-          pqspkSig := P.sigSign uSk (encodeKEM pqspkPk) rPq }
-        let bundleOut : PreKeyBundleInput := {
-          ikB := uEntry.ikAPk, spkId := UInt32.ofNat j.val, spkB := spkPk,
-          spkSig := bEntry1.spkSig, opkB? := none, pqspkId := UInt32.ofNat j.val,
-          pqspkB := pqspkPk, pqspkSig := bEntry1.pqspkSig }
-        let hst' : KeyIndFgCutoffState S :=
-          { hst with base :=
-            { hst.base with spkBundles := ((u.val, j.val), bEntry1) :: hst.base.spkBundles } }
-        let stGhost' : FgKeyIndSimState S :=
-          { stGhost with base :=
-            { stGhost.base with spkBundles := ((u.val, j.val), bEntry1) :: stGhost.base.spkBundles } }
-        have hSpkV' : spkTargetIsV bIdx (P.x25519Base vSk) hst' = true := by
-          unfold spkTargetIsV at hSpkV ⊢
-          simp [hst', List.all_cons, hTgtValF, hSpkV]
-        have hD1' : deadDh1 uIdx hst' = false := by
-          unfold deadDh1 at hDead ⊢; exact hDead
-        have hInvGhost' : FgSimInvDh1 S b P R uIdx bIdx uSk vSk rem hst' stGhost' := by
-          refine ⟨?_, hAdvEq, hCache, by dsimp [stGhost']; omega, by dsimp [hst']; omega,
-            ⟨hValidEc.1,
-              (validSpkBundles_cons S u j bEntry1 hst.base.spkBundles hValidEc.2.1 hAny).1,
-              hValidEc.2.2.1, hValidEc.2.2.2⟩,
-            hSpkV', hPrins, ?_, hOpks, hSess⟩
-          · dsimp only [stGhost', hst', bEntry1]
-            rw [hBaseEq]
-            dsimp only [eraseStateFg, eraseSpkBundlesFg, eraseSpkBundleEntryFg, List.map]
-            rw [hTgtValF]
-            rfl
-          · intro kv hkv
-            rcases List.mem_cons.mp hkv with rfl | hMem
-            · exact ⟨hSpkLen, rfl, fun h => by rw [hTgtValF] at h; cases h⟩
-            · exact hSpks kv hMem
-        by_cases hRev' : spkTargetRevealed bIdx hst' = true
-        · rw [hDeadContFull (.bundleResp bundleOut) hst' (Bool.or_eq_true_iff.mpr (Or.inr hRev'))]
-          exact zero_le
-        · refine hContFull (.bundleResp bundleOut) hst' _ ?_
-            ⟨stGhost', ?_, hInvGhost', ?_, hSecEq⟩
-          · unfold deadDh1Full; simp [hD1', Bool.eq_false_iff.mpr hRev']
-          · rw [hSimEq]; rfl
-          · dsimp only [hst']
-            rw [huEq, bundleSignedMessages_cons_eq, List.length_cons, List.length_cons]
-            omega
+          StateT.run_monadLift, monadLift_self, StateT.run_set, StateT.run_pure, sampleKemKeyGen, bind_assoc, pure_bind]
+        refine evalDist_bind_true_mono_of_support sampleScalar32 _ _ (fun spkSk hSpk =>
+          hFinish spkSk spkSk (length_of_mem_support_sampleScalar32 hSpk)
+            (fun h => by rw [show (FgGapDh.spkBundleFlatIdxVal S (u.val, j.val) == bIdx) = false from hTgtF] at h; cases h)
+            (by simp [show (FgGapDh.spkBundleFlatIdxVal S (u.val, j.val) == bIdx) = false from hTgtF]))
   · simp only [↓reduceIte, StateT.run_pure, pure_bind]
     exact hContFull .noneResp hst st hDeadFull
       ⟨stGhost, hSimEq, ⟨hBaseEq, hAdvEq, hCache, by omega, by omega, hValidEc, hSpkV, hPrins,

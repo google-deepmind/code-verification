@@ -36,7 +36,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd.Testing.GenericsIterSmoke
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
   VerifiedLibraries.RustStd VerifiedLibraries.RustStd.Pure VerifiedLibraries.RustStd.Collections
 
 /-! ## 1. Nested `ContainerFocus.compose` (`map.get_mut(k).get_mut(i)`) -/

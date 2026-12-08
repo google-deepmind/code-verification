@@ -9,26 +9,17 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.SignalPqxdh.Delta.AuthDefs
 import Computational.Proofs.SignalPqxdh.Delta.KeyInd.CorrAt
-import VCVio.EvalDist.Monad.Basic
 
 /-!
-# PQXDH δ Authentication: Per-Index KEM Correctness Reduction
+# PQXDH δ Authentication: Legacy Placeholder (`Delta/Auth/CorrAt`)
 
-**Checked by Lean.** Proves `authCorrAt` (`AuthCorrAtStmt`, DEV-PQ21) by instantiating
-`badKemCorrProbGenericAt_le_kemCorr` with `shcrChoosePkAuthAt`.
+The 1-key δ authentication proof lives in `Computational/Proofs/SignalPqxdh/Delta/Auth1KeyCorrAt.lean`.
 -/
 
 public section
 
 set_option autoImplicit false
-
-open scoped ENNReal
-open MeasureTheory
-open OracleSpec OracleComp
-open SignalPqxdh SignalPqxdh.Security
-open Proofs.SignalPqxdh.Security
 
 namespace Proofs.SignalPqxdh.Security.PqxdhDelta
 

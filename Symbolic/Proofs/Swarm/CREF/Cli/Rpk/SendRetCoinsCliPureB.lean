@@ -17,6 +17,7 @@ import DY.Bytes.Basic
 import DY.ALaCarte.Basic
 import DyLeanLemmas.DY.Bytes.Basic
 import Symbolic.Proofs.Refinement.ExecBridgeSendCtOS
+public import Symbolic.Proofs.Swarm.CREF.GammaBridge -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma
 import Symbolic.Proofs.Refinement.LemmasPure -- shake: keep
@@ -25,7 +26,7 @@ import Symbolic.Proofs.Swarm.TRREF.B3DefsPure -- shake: keep
 public import Symbolic.Proofs.Refinement.RecordBytesBridge -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.TR.GhostsPure -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.TR.PureCanon
-import Symbolic.Proofs.Swarm.CREF.TR.SendRetCoinsCliPureB
+public import Symbolic.Proofs.Swarm.CREF.TR.SendRetCoinsCliPureB -- proof-setup: allow-public-import
 
 public section
 
@@ -55,146 +56,37 @@ open Symbolic.Swarm.TRREF.SpqrSemOf (saltToBytes spqrKeyBytes_saltToBytes)
 section EvalSendWireBridge
 open Swarm.Phase0WholeFunctionBridge (sessionToRecordRec sessionToSessionRec senderChainToChainRec receiverChainToChainRec)
 
-unseal DY.Bytes in
-instance (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-
 section FoldInstances
 variable (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction concretizeLit (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction concretizeConcat (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, concatFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction (concretizeSym interpretation) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, symFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction (concretizeKdf interpretation) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction (concretizeDhPk interpretation) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction concretizeTrunc (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, truncFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction (concretizeSpqrInit S) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction (concretizeSpqrSendState S) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction (concretizeSpqrSendKey S) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction (concretizeSpqrSendMsg S) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction (concretizeSpqrChainKey S) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, trWireFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+instance : DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction concretizeLit (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction concretizeConcat (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeSym interpretation) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeKdf interpretation) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeDhPk interpretation) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction concretizeTrunc (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeSpqrInit S) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeSpqrSendState S) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeSpqrSendKey S) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeSpqrSendMsg S) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeSpqrChainKey S) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll interpretation S g) := inferInstance
 end FoldInstances
 
-theorem gamma_litOf (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (bs : HwBytes) :
-    gamma interpretation S g (litOf bs) = bs :=
-  Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_litOf interpretation S g bs
-
-theorem gamma_concat_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (a b : DY.Bytes) :
-    gamma interpretation S g (DY.Concat.concat a b) = gamma interpretation S g a ++ gamma interpretation S g b :=
-  Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_concat_tr interpretation S g a b
-
-theorem gamma_symEnc_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (k iv m : DY.Bytes) :
-    gamma interpretation S g (DY.SymEnc.symEnc k iv m) =
-      (interpretation aesCbcEncryptSymbol [gamma interpretation S g m, gamma interpretation S g k, (gamma interpretation S g iv).take 16]).getD [] :=
-  Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_symEnc_tr interpretation S g k iv m
-
-theorem gamma_kdfExtract_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (k m : DY.Bytes) :
-    gamma interpretation S g (DY.KdfExtract.kdfExtract k m) =
-      ByteSpecs.hmacWith (sha256CompressFunction interpretation) (gamma interpretation S g k) (gamma interpretation S g m) :=
-  Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_kdfExtract_tr interpretation S g k m
-
-theorem gamma_trunc8_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (m : DY.Bytes) :
-    gamma interpretation S g (DY.Trunc.trunc8 m) = (gamma interpretation S g m).take 8 :=
-  Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_trunc8_tr interpretation S g m
-
-theorem gamma_litByte_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (b : UInt8) :
-    gamma interpretation S g (DY.Libsignal.TripleRatchet.litByte b) = [b.toBitVec] :=
-  Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_litByte_tr interpretation S g b
-
-theorem gamma_whisperMessageKeys_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
-    gamma interpretation S g (DY.Libsignal.TripleRatchet.lit "WhisperMessageKeys") = whisperMessageKeys :=
-  Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_whisperMessageKeys_tr interpretation S g
-
-theorem gamma_hkdfBlock1_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (prk info : DY.Bytes) :
-    gamma interpretation S g (DY.Libsignal.TripleRatchet.hkdfBlock1 prk info) =
-      ByteSpecs.hmacWith (sha256CompressFunction interpretation) (gamma interpretation S g prk) (gamma interpretation S g info ++ [1#8]) :=
-  Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_hkdfBlock1_tr interpretation S g prk info
-
-theorem gamma_hkdfBlock2_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (prk info : DY.Bytes) :
-    gamma interpretation S g (DY.Libsignal.TripleRatchet.hkdfBlock2 prk info) =
-      ByteSpecs.hmacWith (sha256CompressFunction interpretation) (gamma interpretation S g prk)
-        (gamma interpretation S g (DY.Libsignal.TripleRatchet.hkdfBlock1 prk info) ++ gamma interpretation S g info ++ [2#8]) :=
-  Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_hkdfBlock2_tr interpretation S g prk info
-
-theorem gamma_hkdfBlock3_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (prk info : DY.Bytes) :
-    gamma interpretation S g (DY.Libsignal.TripleRatchet.hkdfBlock3 prk info) =
-      ByteSpecs.hmacWith (sha256CompressFunction interpretation) (gamma interpretation S g prk)
-        (gamma interpretation S g (DY.Libsignal.TripleRatchet.hkdfBlock2 prk info) ++ gamma interpretation S g info ++ [3#8]) :=
-  Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_hkdfBlock3_tr interpretation S g prk info
-
-theorem gamma_hmac_pqSalt_eq_hkdfExtract (interpretation : ExternInterpretation) (S : SpqrSem)
-    (g : Ghost) (pqSalt seed : DY.Bytes) (salt? : Salt) (hsalt : gamma interpretation S g pqSalt = spqrKeyBytes (saltToBytes salt?)) :
-    gamma interpretation S g (DY.Libsignal.TripleRatchet.hmac pqSalt seed) =
-      hkdfExtract (sha256CompressFunction interpretation) salt? (gamma interpretation S g seed) :=
-  Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_hmac_pqSalt_eq_hkdfExtract interpretation S g pqSalt seed salt? hsalt
-
-theorem gamma_trMsgKeys_append_eq_hkdfExpand (interpretation : ExternInterpretation) (S : SpqrSem)
-    (g : Ghost) (pqSalt seed : DY.Bytes) (salt? : Salt) (hsalt : gamma interpretation S g pqSalt = spqrKeyBytes (saltToBytes salt?)) :
-    let F := sha256CompressFunction interpretation; let keys := trMsgKeys pqSalt seed
-    gamma interpretation S g keys.cipherKey ++ gamma interpretation S g keys.macKey ++ (gamma interpretation S g keys.iv).take 16 =
-      hkdfExpand F (hkdfExtract F salt? (gamma interpretation S g seed)) whisperMessageKeys 80 :=
-  Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_trMsgKeys_append_eq_hkdfExpand interpretation S g pqSalt seed salt? hsalt
-
-theorem gamma_trMsgKeys_eq_generateKeys (interpretation : ExternInterpretation) (S : SpqrSem)
-    (g : Ghost) (pqSalt seed : DY.Bytes) (idx : BitVec 32) (salt? : Salt)
-    (hsalt : gamma interpretation S g pqSalt = spqrKeyBytes (saltToBytes salt?)) :
-    let F := sha256CompressFunction interpretation; let keys := trMsgKeys pqSalt seed
-    let mk := MessageKeyGenerator.generateKeys F ⟨gamma interpretation S g seed, idx⟩ salt?
-    keyToBytes32 mk.cipherKey = gamma interpretation S g keys.cipherKey ∧
-    keyToBytes32 mk.macKey = gamma interpretation S g keys.macKey ∧
-    CryptoGames.CBC.blockToBytesLE mk.iv = (gamma interpretation S g keys.iv).take 16 ∧ mk.counter = idx :=
-  Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_trMsgKeys_eq_generateKeys interpretation S g pqSalt seed idx salt? hsalt
-
-theorem eraseSkipped_eraseUnmodelled_sessionToSessionRec_TR (s : Session (List (BitVec 8))) :
-    eraseSkipped (eraseUnmodelled (sessionToSessionRec s)) =
-      { sessionVersion := s.state.sessionVersion, localIdentityPublic := s.state.localIdentity.serialize,
-        remoteIdentityPublic := (s.state.remoteIdentity.map IdentityKey.serialize).getD [],
-        rootKey := CryptoGames.HMAC.keyToBytes32 s.state.rootKey, previousCounter := s.state.previousCounter,
-        senderChain := s.state.senderChain.map senderChainToChainRec,
-        receiverChains := s.state.receiverChains.map fun rc =>
-          { senderRatchetKey := rc.senderRatchetKey.serialize, senderRatchetKeyPrivate := [],
-            chainKey := rc.chainKey.map fun ck => (ck.index, CryptoGames.HMAC.keyToBytes32 ck.key), messageKeys := [] },
-        pendingPreKey := none, remoteRegistrationId := 0, localRegistrationId := 0,
-        aliceBaseKey := [], pendingKyberPreKey := none, pqRatchetState := s.state.pqRatchetState } :=
-  Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.eraseSkipped_eraseUnmodelled_sessionToSessionRec_TR s
+abbrev gamma_litOf := @Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_litOf
+abbrev gamma_concat_tr := @Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_concat_tr
+abbrev gamma_symEnc_tr := @Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_symEnc_tr
+abbrev gamma_kdfExtract_tr := @Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_kdfExtract_tr
+abbrev gamma_trunc8_tr := @Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_trunc8_tr
+abbrev gamma_litByte_tr := @Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_litByte_tr
+abbrev gamma_whisperMessageKeys_tr := @Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_whisperMessageKeys_tr
+abbrev gamma_hkdfBlock1_tr := @Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_hkdfBlock1_tr
+abbrev gamma_hkdfBlock2_tr := @Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_hkdfBlock2_tr
+abbrev gamma_hkdfBlock3_tr := @Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_hkdfBlock3_tr
+abbrev gamma_hmac_pqSalt_eq_hkdfExtract := @Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_hmac_pqSalt_eq_hkdfExtract
+abbrev gamma_trMsgKeys_append_eq_hkdfExpand := @Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_trMsgKeys_append_eq_hkdfExpand
+abbrev gamma_trMsgKeys_eq_generateKeys := @Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.gamma_trMsgKeys_eq_generateKeys
+abbrev eraseSkipped_eraseUnmodelled_sessionToSessionRec_TR := @Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.eraseSkipped_eraseUnmodelled_sessionToSessionRec_TR
 
 theorem stateRel_sessionToRecordRec_extract_TR
     (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (st : TRState)

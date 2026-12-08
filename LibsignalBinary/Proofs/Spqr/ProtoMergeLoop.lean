@@ -36,7 +36,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.ProtoMergeLoop
 
 open Arm64
-open Carbon (SepProp Dfrac Entails ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
+open AtomSep (SepProp Dfrac Entails ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   sepExists_intro pure_sepConj_intro_left sepConj_mono_left sepConj_mono_right
   ptsTo_append length_leBytes64)
 open CryptoVerification.LibsignalSpqrV1 (PolynomialEncoder PolynomialDecoder
@@ -54,21 +54,6 @@ open LibsignalBinary.Proofs.Spqr.ProtoMergeFrame (subs_hs_iff_le join_pts_8_8 jo
 /-! ## 1. Pure Field-Codec Reduction Lemmas -/
 
 theorem checkWireType_varint_ok : checkWireType .varint .varint = .ok () := rfl
-theorem checkWireType_ld_ok : checkWireType .lengthDelimited .lengthDelimited = .ok () := rfl
-
-theorem mergeUint32_ne {wt : WireType} (bs : List (BitVec 8)) (h : wt ≠ .varint) :
-    mergeUint32 wt bs = .error (.unexpectedWireType .varint wt) := by
-  cases wt <;> first | exact absurd rfl h | rfl
-
-theorem mergeUint32_err {bs : List (BitVec 8)} {e : DecodeErr} (h : decodeVarint bs = .error e) :
-    mergeUint32 .varint bs = .error e := by
-  simp only [mergeUint32, checkWireType_varint_ok, Bind.bind, Except.bind, h]
-
-theorem mergeUint32_ok {bs rest' : List (BitVec 8)} {v : BitVec 64}
-    (h : decodeVarint bs = .ok (v, rest')) :
-    mergeUint32 .varint bs = .ok (v.truncate 32, rest') := by
-  simp only [mergeUint32, checkWireType_varint_ok, Bind.bind, Except.bind, h]
-
 theorem mergeUint64_ne {wt : WireType} (bs : List (BitVec 8)) (h : wt ≠ .varint) :
     mergeUint64 wt bs = .error (.unexpectedWireType .varint wt) := by
   cases wt <;> first | exact absurd rfl h | rfl
@@ -141,17 +126,6 @@ theorem mergeOptMessage_ok {M : Type} [Inhabited M]
     mergeOptMessage mf wt opt bs d = .ok (some m', rest') := by
   simp only [mergeOptMessage, h, Bind.bind, Except.bind]
 
-theorem need_ge_err {M : Type}
-    {mf : M → BitVec 32 → WireType → List (BitVec 8) → Nat → Except DecodeErr (M × List (BitVec 8))}
-    {C E k depth avail : Nat} {m : M} {bs : List (BitVec 8)} (hEC : E ≤ C)
-    (h : mergePhysNeed mf C E k .lengthDelimited m bs depth ≤ avail) : E ≤ avail := by
-  unfold mergePhysNeed at h
-  rcases hm : mergeMessage mf .lengthDelimited m bs depth with _ | ⟨_, bs'⟩ <;>
-    rw [hm] at h <;> dsimp only at h
-  · rw [Nat.add_mul, Nat.one_mul] at h; omega
-  · have ⟨hlt, _⟩ := mergeMessage_suffix hm
-    have := Nat.mul_le_mul_left C (show 1 ≤ bs.length - bs'.length by omega); omega
-
 theorem sub_len_bv {n : Nat} {len : BitVec 64} (hn : n < 2 ^ 64) (hle : len.toNat ≤ n) :
     BitVec.ofNat 64 n - len = BitVec.ofNat 64 (n - len.toNat) := by
   apply BitVec.eq_of_toNat_eq
@@ -175,88 +149,5 @@ theorem spFrame_errOff (frame errOff : Nat) {sp : BitVec 64}
   have hadd : ((sp - BitVec.ofNat 64 frame) + BitVec.ofNat 64 errOff).toNat = sp.toNat - frame + errOff := by
     rw [BitVec.toNat_add, hsub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
   exact ⟨by omega, by omega, by omega, by omega⟩
-
-/-! ## 3. Empty `SpqrNestedByteVecOwn` & Default `PolynomialDecoder` / `PolynomialEncoder` -/
-
-theorem spqrNestedByteVecOwn_empty_of_hdr (block : BitVec 64 → Nat → SepProp)
-    (hdrPtr : BitVec 64) (dq : Dfrac) (hb : hdrPtr.toNat + 24 ≤ 2 ^ 64) :
-    (ptsToU64 hdrPtr dq 0#64 ∗ ptsToU64 (hdrPtr + 8#64) dq 8#64 ∗ ptsToU64 (hdrPtr + 16#64) dq 0#64) ⊢
-      SpqrNestedByteVecOwn block hdrPtr dq [] := by
-  unfold SpqrNestedByteVecOwn
-  refine Entails.trans ?_ (sepExists_intro _ (0 : Nat))
-  refine Entails.trans ?_ (sepExists_intro _ 8#64)
-  dsimp only [List.length_nil]
-  have hp : hdrPtr.toNat + 24 ≤ 2 ^ 64 ∧ 0 ≤ 0 ∧ 0 * 24 < 2 ^ 63 ∧
-      8#64 ≠ 0#64 ∧ (8#64 : BitVec 64).toNat % 8 = 0 ∧ (8#64 : BitVec 64).toNat + 0 * 24 ≤ 2 ^ 64 :=
-    ⟨hb, Nat.le_refl _, by decide, by decide, by decide, by decide⟩
-  simp only [↓reduceIte]
-  refine pure_sepConj_intro_left hp ?_
-  sep_perm
-
-/-- Initializes `PolynomialDecoderPBOwn block ptr .full default` (`40` B) after overwriting an
-`OptPolyDecoderPBOwn` `None` slot via `stp xzr, #8, [ptr]; stp xzr, xzr, [ptr + 16]; sturb wzr, [ptr + 32]`
-(preserving the 7-byte padding slice `[ptr + 33 .. ptr + 40]`). -/
-theorem polyDecoderPBOwn_default_of_stps (block : BitVec 64 → Nat → SepProp)
-    (ptr : BitVec 64) (pad7 : List (BitVec 8))
-    (hb : ptr.toNat + 0x28 ≤ 2 ^ 64) (hpad : pad7.length = 7) :
-    (ptsTo ptr .full (leBytes64 0#64 ++ leBytes64 8#64) ∗
-     ptsTo (ptr + 16#64) .full (leBytes64 0#64 ++ leBytes64 0#64) ∗
-     ptsTo (ptr + 32#64) .full [0#8] ∗ ptsTo (ptr + 33#64) .full pad7) ⊢
-      PolynomialDecoderPBOwn block ptr .full default := by
-  have h1 := ptsTo_append (addr := ptr) (dq := .full) (bs1 := leBytes64 0#64) (bs2 := leBytes64 8#64) (by decide)
-  rw [length_leBytes64] at h1
-  have h2 := ptsTo_append (addr := ptr + 16#64) (dq := .full) (bs1 := leBytes64 0#64) (bs2 := leBytes64 0#64) (by decide)
-  rw [length_leBytes64, show ptr + 16#64 + 8#64 = ptr + 24#64 by rw [BitVec.add_assoc]; rfl] at h2
-  have h0_64 : leBytes64 0#64 = leBytes32 0#32 ++ leBytes32 0#32 := by decide
-  have h3 := ptsTo_append (addr := ptr + 24#64) (dq := .full)
-    (bs1 := leBytes32 0#32) (bs2 := leBytes32 0#32) (by decide)
-  have h28 : (ptr + 24#64) + BitVec.ofNat 64 (leBytes32 0#32).length = ptr + 28#64 := by
-    change (ptr + 24#64) + 4#64 = ptr + 28#64; rw [BitVec.add_assoc]; rfl
-  rw [h28] at h3
-  rw [h1, h2, h0_64, h3]
-  unfold PolynomialDecoderPBOwn ProtoPolyDecoderOwn
-  refine Entails.trans ?_ (sepExists_intro _ pad7)
-  refine pure_sepConj_intro_left ⟨hb, hpad⟩ ?_
-  have hvec := spqrNestedByteVecOwn_empty_of_hdr block ptr .full (by omega)
-  dsimp only [pbToProtoPolyDecoder, default, Inhabited.default]
-  refine Entails.trans (by sep_perm : _ ⊢
-    (ptsToU64 ptr .full 0#64 ∗ ptsToU64 (ptr + 8#64) .full 8#64 ∗ ptsToU64 (ptr + 16#64) .full 0#64) ∗
-    ptsToU32 (ptr + 24#64) .full 0#32 ∗ ptsToU32 (ptr + 28#64) .full 0#32 ∗
-    ptsToU8 (ptr + 32#64) .full 0#8 ∗ ptsTo (ptr + 33#64) .full pad7) ?_
-  exact sepConj_mono_left _ hvec
-
-/-- Initializes `PolynomialEncoderPBOwn block ptr .full default` (`56` B) after overwriting an
-`OptPolyEncoderPBOwn` `None` slot via
-`stp xzr, #8, [ptr]; stp xzr, xzr, [ptr + 16]; stp #8, xzr, [ptr + 32]; str wzr, [ptr + 48]`
-(preserving the 4-byte padding slice `[ptr + 52 .. ptr + 56]`). -/
-theorem polyEncoderPBOwn_default_of_stps (block : BitVec 64 → Nat → SepProp)
-    (ptr : BitVec 64) (pad4 : List (BitVec 8))
-    (hb : ptr.toNat + 0x38 ≤ 2 ^ 64) (hpad : pad4.length = 4) :
-    (ptsTo ptr .full (leBytes64 0#64 ++ leBytes64 8#64) ∗
-     ptsTo (ptr + 16#64) .full (leBytes64 0#64 ++ leBytes64 0#64) ∗
-     ptsTo (ptr + 32#64) .full (leBytes64 8#64 ++ leBytes64 0#64) ∗
-     ptsToU32 (ptr + 48#64) .full 0#32 ∗ ptsTo (ptr + 52#64) .full pad4) ⊢
-      PolynomialEncoderPBOwn block ptr .full default := by
-  have h1 := ptsTo_append (addr := ptr) (dq := .full) (bs1 := leBytes64 0#64) (bs2 := leBytes64 8#64) (by decide)
-  rw [length_leBytes64] at h1
-  have h2 := ptsTo_append (addr := ptr + 16#64) (dq := .full) (bs1 := leBytes64 0#64) (bs2 := leBytes64 0#64) (by decide)
-  rw [length_leBytes64, show ptr + 16#64 + 8#64 = ptr + 24#64 by rw [BitVec.add_assoc]; rfl] at h2
-  have h3 := ptsTo_append (addr := ptr + 32#64) (dq := .full) (bs1 := leBytes64 8#64) (bs2 := leBytes64 0#64) (by decide)
-  rw [length_leBytes64, show ptr + 32#64 + 8#64 = ptr + 40#64 by rw [BitVec.add_assoc]; rfl] at h3
-  rw [h1, h2, h3]
-  unfold PolynomialEncoderPBOwn ProtoPolyEncoderOwn
-  refine Entails.trans ?_ (sepExists_intro _ pad4)
-  refine pure_sepConj_intro_left ⟨hb, hpad⟩ ?_
-  have hv1 := spqrNestedByteVecOwn_empty_of_hdr block ptr .full (by omega)
-  have hv2 := spqrNestedByteVecOwn_empty_of_hdr block (ptr + 24#64) .full
-    (by rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega)
-  rw [show (ptr + 24#64) + 8#64 = ptr + 32#64 by rw [BitVec.add_assoc]; rfl,
-      show (ptr + 24#64) + 16#64 = ptr + 40#64 by rw [BitVec.add_assoc]; rfl] at hv2
-  dsimp only [pbToProtoPolyEncoder, default, Inhabited.default]
-  refine Entails.trans (by sep_perm : _ ⊢
-    (ptsToU64 ptr .full 0#64 ∗ ptsToU64 (ptr + 8#64) .full 8#64 ∗ ptsToU64 (ptr + 16#64) .full 0#64) ∗
-    (ptsToU64 (ptr + 24#64) .full 0#64 ∗ ptsToU64 (ptr + 32#64) .full 8#64 ∗ ptsToU64 (ptr + 40#64) .full 0#64) ∗
-    ptsToU32 (ptr + 48#64) .full 0#32 ∗ ptsTo (ptr + 52#64) .full pad4) ?_
-  exact Entails.trans (sepConj_mono_left _ hv1) (sepConj_mono_right _ (sepConj_mono_left _ hv2))
 
 end LibsignalBinary.Proofs.Spqr.ProtoMergeLoop

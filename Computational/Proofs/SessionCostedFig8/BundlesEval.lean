@@ -91,357 +91,220 @@ variable (ℓ : ℕ) (Pt : Type) [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
   (C : Crypto) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
   (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt)
 
+local notation "Fig8Msg" => LibsignalMsgPublicPart × Plain ℓ
+local notation "Fig8Ct" => ℕ × LibsignalCiphertextWithSalt32
+local notation "Fig8DDH" => CryptoGames.CKA.DDH.State (BitVec 256) Pt
+local notation "Fig8SS" => RatchetSenderState (BitVec 256)
+local notation "Fig8RS" => RatchetReceiverState (BitVec 256) (BitVec 256)
+local notation "Fig8Spec" => CryptoGames.SM.spec (Fig8St Pt) Fig8Msg (BitVec 256) (Fig8C Pt)
+local notation "Fig8SpecDF" => CryptoGames.SM.specDF (Fig8St Pt) Fig8Msg (BitVec 256) (Fig8C Pt)
+local notation "Fig8Adv" => OracleComp (unifSpec + Fig8Spec) Bool
+local notation "Fig8AdvDF" => OracleComp (unifSpec + Fig8SpecDF) Bool
+local notation "Fig8CkaIface" => ckaIface (BitVec 256) Fig8DDH (BitVec 256) Pt Pt
+  (BitVec 256) (BitVec 256) (BitVec 256) Fig8SS Fig8RS Fig8Msg Fig8Ct
+  ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))
+local notation "Fig8PrngIface" => prngIface (BitVec 256) Fig8DDH (BitVec 256) Pt Pt
+  (BitVec 256) (BitVec 256) (BitVec 256) Fig8SS Fig8RS Fig8Msg Fig8Ct
+  ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))
+local notation "Fig8FsIface" => fsaeadHeaderAdIface (BitVec 256) Fig8DDH (BitVec 256) Pt Pt
+  (BitVec 256) (BitVec 256) (BitVec 256) Fig8SS Fig8RS Fig8Msg Fig8Ct
+  ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))
+local notation "Fig8CkaCodec" => ckaSMCodec (BitVec 256) Fig8DDH (BitVec 256) Pt Pt
+  (BitVec 256) (BitVec 256) (BitVec 256) Fig8SS Fig8RS Fig8Msg Fig8Ct
+local notation "Fig8CkaCodecDF" => ckaSMCodecDF (BitVec 256) Fig8DDH (BitVec 256) Pt Pt
+  (BitVec 256) (BitVec 256) (BitVec 256) Fig8SS Fig8RS Fig8Msg Fig8Ct
+local notation "Fig8PrngCodec" => prngSMCodec (BitVec 256) Fig8DDH (BitVec 256) Pt Pt
+  (BitVec 256) (BitVec 256) (BitVec 256) Fig8SS Fig8RS Fig8Msg Fig8Ct
+local notation "Fig8PrngCodecDF" => prngSMCodecDF (BitVec 256) Fig8DDH (BitVec 256) Pt Pt
+  (BitVec 256) (BitVec 256) (BitVec 256) Fig8SS Fig8RS Fig8Msg Fig8Ct
+
 theorem compileSmAtomic_eval (hℓ : ℓ < 10 ^ 6)
     (R : CostedReduction (fig8SmOpsShallow ℓ Pt)
-      (smIface Unit (Fig8St Pt) Unit (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) Unit (Fig8C Pt))
-      (CryptoGames.SM.spec (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-      (smCodec Unit (Fig8St Pt) Unit (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) Unit (Fig8C Pt))
-      .unit .unit .bool .bool)
-    (A : OracleComp (unifSpec + CryptoGames.SM.spec (Fig8St Pt)
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)) Bool) :
+      (smIface Unit (Fig8St Pt) Unit Fig8Msg (BitVec 256) Unit (Fig8C Pt)) Fig8Spec
+      (smCodec Unit (Fig8St Pt) Unit Fig8Msg (BitVec 256) Unit (Fig8C Pt)) .unit .unit .bool .bool)
+    (A : Fig8Adv) :
     (compileSmAtomic ℓ Pt C Dh encPt encT idOf lam R).eval (fun _ => A) () =
       R.eval (fun _ => A) () := by
-  unfold compileSmAtomic
-  rw [guardRed_pos hℓ]
-  have h := compilePureAuxRed_eval
-    (smPureAuxBundle ℓ Pt C Dh encPt encT lam)
-    (smToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
-    R (toDenSM ℓ Pt) () () (idOf .A, idOf .B)
-    (fig8SplitIn_eval ℓ Pt C Dh encPt encT idOf lam)
-    (fun _ => rfl)
+  unfold compileSmAtomic; rw [guardRed_pos hℓ]
+  have h := compilePureAuxRed_eval (smPureAuxBundle ℓ Pt C Dh encPt encT lam)
+    (smToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R (toDenSM ℓ Pt) () () (idOf .A, idOf .B)
+    (fig8SplitIn_eval ℓ Pt C Dh encPt encT idOf lam) (fun _ => rfl)
     (smOpMacro_eval ℓ Pt C Dh encPt encT idOf lam)
     (smPureAuxBundle_samp_eval ℓ Pt C Dh encPt encT idOf lam)
     (smPureAuxBundle_query_eval ℓ Pt C Dh encPt encT idOf lam)
-    (fig8AdaptQ_eval_sm ℓ Pt C Dh encPt encT lam)
-    (fig8AdaptR_eval_sm ℓ Pt C Dh encPt encT lam)
-    (fun _ => A) (fun _ => A) id
-    (fun _ => (id_map A).symm)
-    (fun _ => rfl)
-    (outEq := id) (fun _ => rfl)
+    (fig8AdaptQ_eval_sm ℓ Pt C Dh encPt encT lam) (fig8AdaptR_eval_sm ℓ Pt C Dh encPt encT lam)
+    (fun _ => A) (fun _ => A) id (fun _ => (id_map A).symm) (fun _ => rfl) (outEq := id) (fun _ => rfl)
   rwa [id_map] at h
 
 theorem compileSmDFAtomic_eval (hℓ : ℓ < 10 ^ 6)
     (R : CostedReduction (fig8SmOpsShallow ℓ Pt)
-      (smIfaceDF Unit (Fig8St Pt) Unit (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) Unit (Fig8C Pt))
-      (CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-      (smCodecDF Unit (Fig8St Pt) Unit (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) Unit (Fig8C Pt))
-      .unit .unit .bool .bool)
-    (A : OracleComp (unifSpec + CryptoGames.SM.specDF (Fig8St Pt)
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)) Bool) :
+      (smIfaceDF Unit (Fig8St Pt) Unit Fig8Msg (BitVec 256) Unit (Fig8C Pt)) Fig8SpecDF
+      (smCodecDF Unit (Fig8St Pt) Unit Fig8Msg (BitVec 256) Unit (Fig8C Pt)) .unit .unit .bool .bool)
+    (A : Fig8AdvDF) :
     (compileSmDFAtomic ℓ Pt C Dh encPt encT idOf lam R).eval (fun _ => A) () =
       R.eval (fun _ => A) () := by
-  unfold compileSmDFAtomic
-  rw [guardRed_pos hℓ]
-  have h := compilePureAuxRed_eval
-    (smDFPureAuxBundle ℓ Pt C Dh encPt encT lam)
-    (smDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
-    R (toDenSM ℓ Pt) () () (idOf .A, idOf .B)
-    (fig8SplitIn_eval ℓ Pt C Dh encPt encT idOf lam)
-    (fun _ => rfl)
+  unfold compileSmDFAtomic; rw [guardRed_pos hℓ]
+  have h := compilePureAuxRed_eval (smDFPureAuxBundle ℓ Pt C Dh encPt encT lam)
+    (smDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R (toDenSM ℓ Pt) () () (idOf .A, idOf .B)
+    (fig8SplitIn_eval ℓ Pt C Dh encPt encT idOf lam) (fun _ => rfl)
     (smOpMacro_eval ℓ Pt C Dh encPt encT idOf lam)
     (smDFPureAuxBundle_samp_eval ℓ Pt C Dh encPt encT idOf lam)
     (smDFPureAuxBundle_query_eval ℓ Pt C Dh encPt encT idOf lam)
-    (fig8AdaptQDF_eval_sm ℓ Pt C Dh encPt encT lam)
-    (fig8AdaptRDF_eval_sm ℓ Pt C Dh encPt encT lam)
-    (fun _ => A) (fun _ => A) id
-    (fun _ => (id_map A).symm)
-    (fun _ => rfl)
-    (outEq := id) (fun _ => rfl)
+    (fig8AdaptQDF_eval_sm ℓ Pt C Dh encPt encT lam) (fig8AdaptRDF_eval_sm ℓ Pt C Dh encPt encT lam)
+    (fun _ => A) (fun _ => A) id (fun _ => (id_map A).symm) (fun _ => rfl) (outEq := id) (fun _ => rfl)
   rwa [id_map] at h
 
 theorem compileCkaAtomic_coinSimEquiv (hℓ : ℓ < 10 ^ 6) (B0 : ℕ)
     (R : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (ckaIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
-        (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (CryptoGames.SM.spec (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-      (ckaSMCodec (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
-        (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool)
-    (A : OracleComp (unifSpec + CryptoGames.SM.spec (Fig8St Pt)
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)) Bool) :
+      Fig8CkaIface Fig8Spec Fig8CkaCodec .unit .unit .bool .bool) (A : Fig8Adv) :
     CoinSimEquiv (ckaTargetIface ℓ Pt).fwdU
       ((compileCkaAtomic ℓ Pt C Dh encPt encT idOf lam B0 R).eval (fun _ => A) ())
       (R.eval (fun _ => A) ()) := by
-  unfold compileCkaAtomic
-  rw [guardRed_pos hℓ]
+  unfold compileCkaAtomic; rw [guardRed_pos hℓ]
   have h := compilePureAuxRed_coinSimEquiv
     (ckaPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-    (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
-    R (toDenCKA ℓ Pt) () () (idOf .A, idOf .B)
-    (fig8SplitIn_eval ℓ Pt C Dh encPt encT idOf lam)
-    (fun _ => rfl)
+    (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R (toDenCKA ℓ Pt) () () (idOf .A, idOf .B)
+    (fig8SplitIn_eval ℓ Pt C Dh encPt encT idOf lam) (fun _ => rfl)
     (ckaOpMacro_eval ℓ Pt C Dh encPt encT idOf lam B0)
     (ckaPureAuxBundle_samp_coinSimEquiv ℓ Pt C Dh encPt encT idOf lam B0)
     (fun g z => .of_eq (ckaPureAuxBundle_query_eval ℓ Pt C Dh encPt encT idOf lam B0 _ g z))
-    (fig8AdaptQ_eval_cka ℓ Pt C Dh encPt encT lam)
-    (fig8AdaptR_eval_cka ℓ Pt C Dh encPt encT lam)
-    (fun _ => A) (fun _ => A) id
-    (fun _ => .of_eq (id_map A).symm)
-    (fun _ => rfl)
+    (fig8AdaptQ_eval_cka ℓ Pt C Dh encPt encT lam) (fig8AdaptR_eval_cka ℓ Pt C Dh encPt encT lam)
+    (fun _ => A) (fun _ => A) id (fun _ => .of_eq (id_map A).symm) (fun _ => rfl)
     (outEq := id) (fun _ => rfl)
   rwa [id_map] at h
 
 theorem compileCkaDFAtomic_coinSimEquiv (hℓ : ℓ < 10 ^ 6) (B0 : ℕ)
     (R : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (ckaIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
-        (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-      (ckaSMCodecDF (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
-        (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool)
-    (A : OracleComp (unifSpec + CryptoGames.SM.specDF (Fig8St Pt)
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)) Bool) :
+      Fig8CkaIface Fig8SpecDF Fig8CkaCodecDF .unit .unit .bool .bool) (A : Fig8AdvDF) :
     CoinSimEquiv (ckaTargetIface ℓ Pt).fwdU
       ((compileCkaDFAtomic ℓ Pt C Dh encPt encT idOf lam B0 R).eval (fun _ => A) ())
       (R.eval (fun _ => A) ()) := by
-  unfold compileCkaDFAtomic
-  rw [guardRed_pos hℓ]
+  unfold compileCkaDFAtomic; rw [guardRed_pos hℓ]
   have h := compilePureAuxRed_coinSimEquiv
     (ckaPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-    (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
-    R (toDenCKA ℓ Pt) () () (idOf .A, idOf .B)
-    (fig8SplitIn_eval ℓ Pt C Dh encPt encT idOf lam)
-    (fun _ => rfl)
+    (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R (toDenCKA ℓ Pt) () () (idOf .A, idOf .B)
+    (fig8SplitIn_eval ℓ Pt C Dh encPt encT idOf lam) (fun _ => rfl)
     (ckaOpMacro_eval ℓ Pt C Dh encPt encT idOf lam B0)
     (ckaPureAuxBundle_samp_coinSimEquiv ℓ Pt C Dh encPt encT idOf lam B0)
     (fun g z => .of_eq (ckaPureAuxBundle_query_eval ℓ Pt C Dh encPt encT idOf lam B0 _ g z))
-    (fig8AdaptQDF_eval_cka ℓ Pt C Dh encPt encT lam)
-    (fig8AdaptRDF_eval_cka ℓ Pt C Dh encPt encT lam)
-    (fun _ => A) (fun _ => A) id
-    (fun _ => .of_eq (id_map A).symm)
-    (fun _ => rfl)
+    (fig8AdaptQDF_eval_cka ℓ Pt C Dh encPt encT lam) (fig8AdaptRDF_eval_cka ℓ Pt C Dh encPt encT lam)
+    (fun _ => A) (fun _ => A) id (fun _ => .of_eq (id_map A).symm) (fun _ => rfl)
     (outEq := id) (fun _ => rfl)
   rwa [id_map] at h
 
 theorem compilePrngAtomic_coinSimEquiv (hℓ : ℓ < 10 ^ 6) (B0 : ℕ)
     (R : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (prngIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
-        (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (CryptoGames.SM.spec (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-      (prngSMCodec (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool)
-    (A : OracleComp (unifSpec + CryptoGames.SM.spec (Fig8St Pt)
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)) Bool) :
+      Fig8PrngIface Fig8Spec Fig8PrngCodec .unit .unit .bool .bool) (A : Fig8Adv) :
     CoinSimEquiv (prngTargetIface ℓ Pt).fwdU
       ((compilePrngAtomic ℓ Pt C Dh encPt encT idOf lam B0 R).eval (fun _ => A) ())
       (R.eval (fun _ => A) ()) := by
-  unfold compilePrngAtomic
-  rw [guardRed_pos hℓ]
+  unfold compilePrngAtomic; rw [guardRed_pos hℓ]
   have h := compilePureAuxRed_coinSimEquiv
     (prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-    (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
-    R (toDenCKA ℓ Pt) () () (idOf .A, idOf .B)
-    (fig8SplitIn_eval ℓ Pt C Dh encPt encT idOf lam)
-    (fun _ => rfl)
+    (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R (toDenCKA ℓ Pt) () () (idOf .A, idOf .B)
+    (fig8SplitIn_eval ℓ Pt C Dh encPt encT idOf lam) (fun _ => rfl)
     (ckaOpMacro_eval ℓ Pt C Dh encPt encT idOf lam B0)
     (prngPureAuxBundle_samp_coinSimEquiv ℓ Pt C Dh encPt encT idOf lam B0)
     (fun g z => .of_eq (prngPureAuxBundle_query_eval ℓ Pt C Dh encPt encT idOf lam B0 _ g z))
-    (fig8AdaptQ_eval_cka ℓ Pt C Dh encPt encT lam)
-    (fig8AdaptR_eval_cka ℓ Pt C Dh encPt encT lam)
-    (fun _ => A) (fun _ => A) id
-    (fun _ => .of_eq (id_map A).symm)
-    (fun _ => rfl)
+    (fig8AdaptQ_eval_cka ℓ Pt C Dh encPt encT lam) (fig8AdaptR_eval_cka ℓ Pt C Dh encPt encT lam)
+    (fun _ => A) (fun _ => A) id (fun _ => .of_eq (id_map A).symm) (fun _ => rfl)
     (outEq := id) (fun _ => rfl)
   rwa [id_map] at h
 
 theorem compilePrngDFAtomic_coinSimEquiv (hℓ : ℓ < 10 ^ 6) (B0 : ℕ)
     (R : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (prngIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
-        (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-      (prngSMCodecDF (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool)
-    (A : OracleComp (unifSpec + CryptoGames.SM.specDF (Fig8St Pt)
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)) Bool) :
+      Fig8PrngIface Fig8SpecDF Fig8PrngCodecDF .unit .unit .bool .bool) (A : Fig8AdvDF) :
     CoinSimEquiv (prngTargetIface ℓ Pt).fwdU
       ((compilePrngDFAtomic ℓ Pt C Dh encPt encT idOf lam B0 R).eval (fun _ => A) ())
       (R.eval (fun _ => A) ()) := by
-  unfold compilePrngDFAtomic
-  rw [guardRed_pos hℓ]
+  unfold compilePrngDFAtomic; rw [guardRed_pos hℓ]
   have h := compilePureAuxRed_coinSimEquiv
     (prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-    (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
-    R (toDenCKA ℓ Pt) () () (idOf .A, idOf .B)
-    (fig8SplitIn_eval ℓ Pt C Dh encPt encT idOf lam)
-    (fun _ => rfl)
+    (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R (toDenCKA ℓ Pt) () () (idOf .A, idOf .B)
+    (fig8SplitIn_eval ℓ Pt C Dh encPt encT idOf lam) (fun _ => rfl)
     (ckaOpMacro_eval ℓ Pt C Dh encPt encT idOf lam B0)
     (prngPureAuxBundle_samp_coinSimEquiv ℓ Pt C Dh encPt encT idOf lam B0)
     (fun g z => .of_eq (prngPureAuxBundle_query_eval ℓ Pt C Dh encPt encT idOf lam B0 _ g z))
-    (fig8AdaptQDF_eval_cka ℓ Pt C Dh encPt encT lam)
-    (fig8AdaptRDF_eval_cka ℓ Pt C Dh encPt encT lam)
-    (fun _ => A) (fun _ => A) id
-    (fun _ => .of_eq (id_map A).symm)
-    (fun _ => rfl)
+    (fig8AdaptQDF_eval_cka ℓ Pt C Dh encPt encT lam) (fig8AdaptRDF_eval_cka ℓ Pt C Dh encPt encT lam)
+    (fun _ => A) (fun _ => A) id (fun _ => .of_eq (id_map A).symm) (fun _ => rfl)
     (outEq := id) (fun _ => rfl)
   rwa [id_map] at h
 
 theorem compileFsAtomic_coinSimEquiv (hℓ : ℓ < 10 ^ 6) (B0 : ℕ)
     (R : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
-        (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (CryptoGames.SM.spec (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-      (prngSMCodec (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool)
-    (A : OracleComp (unifSpec + CryptoGames.SM.spec (Fig8St Pt)
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)) Bool) :
+      Fig8FsIface Fig8Spec Fig8PrngCodec .unit .unit .bool .bool) (A : Fig8Adv) :
     CoinSimEquiv (fsaeadHeaderIface ℓ Pt).fwdU
       ((compileFsAtomic ℓ Pt C Dh encPt encT idOf lam B0 R).eval (fun _ => A) ())
       (R.eval (fun _ => A) ()) := by
-  unfold compileFsAtomic
-  rw [guardRed_pos hℓ]
+  unfold compileFsAtomic; rw [guardRed_pos hℓ]
   have h := compilePureAuxRed_coinSimEquiv
     (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-    (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
-    R (toDenCKA ℓ Pt) () () (idOf .A, idOf .B)
-    (fig8SplitIn_eval ℓ Pt C Dh encPt encT idOf lam)
-    (fun _ => rfl)
+    (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R (toDenCKA ℓ Pt) () () (idOf .A, idOf .B)
+    (fig8SplitIn_eval ℓ Pt C Dh encPt encT idOf lam) (fun _ => rfl)
     (ckaOpMacro_eval ℓ Pt C Dh encPt encT idOf lam B0)
     (fsPureAuxBundle_samp_coinSimEquiv ℓ Pt C Dh encPt encT idOf lam B0)
     (fun g z => .of_eq (fsPureAuxBundle_query_eval ℓ Pt C Dh encPt encT idOf lam B0 _ g z))
-    (fig8AdaptQ_eval_cka ℓ Pt C Dh encPt encT lam)
-    (fig8AdaptR_eval_cka ℓ Pt C Dh encPt encT lam)
-    (fun _ => A) (fun _ => A) id
-    (fun _ => .of_eq (id_map A).symm)
-    (fun _ => rfl)
+    (fig8AdaptQ_eval_cka ℓ Pt C Dh encPt encT lam) (fig8AdaptR_eval_cka ℓ Pt C Dh encPt encT lam)
+    (fun _ => A) (fun _ => A) id (fun _ => .of_eq (id_map A).symm) (fun _ => rfl)
     (outEq := id) (fun _ => rfl)
   rwa [id_map] at h
 
 theorem compileFsDFAtomic_coinSimEquiv (hℓ : ℓ < 10 ^ 6) (B0 : ℕ)
     (R : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
-        (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-      (prngSMCodecDF (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool)
-    (A : OracleComp (unifSpec + CryptoGames.SM.specDF (Fig8St Pt)
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)) Bool) :
+      Fig8FsIface Fig8SpecDF Fig8PrngCodecDF .unit .unit .bool .bool) (A : Fig8AdvDF) :
     CoinSimEquiv (fsaeadHeaderIface ℓ Pt).fwdU
       ((compileFsDFAtomic ℓ Pt C Dh encPt encT idOf lam B0 R).eval (fun _ => A) ())
       (R.eval (fun _ => A) ()) := by
-  unfold compileFsDFAtomic
-  rw [guardRed_pos hℓ]
+  unfold compileFsDFAtomic; rw [guardRed_pos hℓ]
   have h := compilePureAuxRed_coinSimEquiv
     (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-    (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
-    R (toDenCKA ℓ Pt) () () (idOf .A, idOf .B)
-    (fig8SplitIn_eval ℓ Pt C Dh encPt encT idOf lam)
-    (fun _ => rfl)
+    (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R (toDenCKA ℓ Pt) () () (idOf .A, idOf .B)
+    (fig8SplitIn_eval ℓ Pt C Dh encPt encT idOf lam) (fun _ => rfl)
     (ckaOpMacro_eval ℓ Pt C Dh encPt encT idOf lam B0)
     (fsPureAuxBundle_samp_coinSimEquiv ℓ Pt C Dh encPt encT idOf lam B0)
     (fun g z => .of_eq (fsPureAuxBundle_query_eval ℓ Pt C Dh encPt encT idOf lam B0 _ g z))
-    (fig8AdaptQDF_eval_cka ℓ Pt C Dh encPt encT lam)
-    (fig8AdaptRDF_eval_cka ℓ Pt C Dh encPt encT lam)
-    (fun _ => A) (fun _ => A) id
-    (fun _ => .of_eq (id_map A).symm)
-    (fun _ => rfl)
+    (fig8AdaptQDF_eval_cka ℓ Pt C Dh encPt encT lam) (fig8AdaptRDF_eval_cka ℓ Pt C Dh encPt encT lam)
+    (fun _ => A) (fun _ => A) id (fun _ => .of_eq (id_map A).symm) (fun _ => rfl)
     (outEq := id) (fun _ => rfl)
   rwa [id_map] at h
 
 theorem compileFsAtomic_querySubsumes (hℓ : ℓ < 10 ^ 6) (B0 : ℕ)
     (R : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
-        (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (CryptoGames.SM.spec (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-      (prngSMCodec (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool)
-    (A : OracleComp (unifSpec + CryptoGames.SM.spec (Fig8St Pt)
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)) Bool) :
+      Fig8FsIface Fig8Spec Fig8PrngCodec .unit .unit .bool .bool) (A : Fig8Adv) :
     QuerySubsumes
       ((compileFsAtomic ℓ Pt C Dh encPt encT idOf lam B0 R).eval (fun _ => A) ())
       (R.eval (fun _ => A) ()) := by
-  unfold compileFsAtomic
-  rw [guardRed_pos hℓ]
+  unfold compileFsAtomic; rw [guardRed_pos hℓ]
   have h := QuerySubsumes.compilePureAuxRed_querySubsumes
     (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-    (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
-    R (toDenCKA ℓ Pt) () () (idOf .A, idOf .B)
+    (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R (toDenCKA ℓ Pt) () () (idOf .A, idOf .B)
     (fig8SplitIn_eval ℓ Pt C Dh encPt encT idOf lam)
     (ckaOpMacro_eval ℓ Pt C Dh encPt encT idOf lam B0)
     (fsPureAuxBundle_samp_querySubsumes ℓ Pt C Dh encPt encT idOf lam B0)
     (fun g z => .of_eq (fsPureAuxBundle_query_eval ℓ Pt C Dh encPt encT idOf lam B0 _ g z))
     (fun _ => rfl) (fun _ => rfl)
-    (fig8AdaptQ_eval_cka ℓ Pt C Dh encPt encT lam)
-    (fig8AdaptR_eval_cka ℓ Pt C Dh encPt encT lam)
-    (fun _ => A) (fun _ => A) id
-    (fun _ => .of_eq (id_map A).symm)
-    (fun _ => rfl)
+    (fig8AdaptQ_eval_cka ℓ Pt C Dh encPt encT lam) (fig8AdaptR_eval_cka ℓ Pt C Dh encPt encT lam)
+    (fun _ => A) (fun _ => A) id (fun _ => .of_eq (id_map A).symm) (fun _ => rfl)
     (outEq := id) (fun _ => rfl)
   rwa [id_map] at h
 
 theorem compileFsDFAtomic_querySubsumes (hℓ : ℓ < 10 ^ 6) (B0 : ℕ)
     (R : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-      (fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
-        (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-        ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-      (CryptoGames.SM.specDF (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt))
-      (prngSMCodecDF (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-        (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-        (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-        (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32))
-      .unit .unit .bool .bool)
-    (A : OracleComp (unifSpec + CryptoGames.SM.specDF (Fig8St Pt)
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)) Bool) :
+      Fig8FsIface Fig8SpecDF Fig8PrngCodecDF .unit .unit .bool .bool) (A : Fig8AdvDF) :
     QuerySubsumes
       ((compileFsDFAtomic ℓ Pt C Dh encPt encT idOf lam B0 R).eval (fun _ => A) ())
       (R.eval (fun _ => A) ()) := by
-  unfold compileFsDFAtomic
-  rw [guardRed_pos hℓ]
+  unfold compileFsDFAtomic; rw [guardRed_pos hℓ]
   have h := QuerySubsumes.compilePureAuxRed_querySubsumes
     (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-    (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
-    R (toDenCKA ℓ Pt) () () (idOf .A, idOf .B)
+    (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R (toDenCKA ℓ Pt) () () (idOf .A, idOf .B)
     (fig8SplitIn_eval ℓ Pt C Dh encPt encT idOf lam)
     (ckaOpMacro_eval ℓ Pt C Dh encPt encT idOf lam B0)
     (fsPureAuxBundle_samp_querySubsumes ℓ Pt C Dh encPt encT idOf lam B0)
     (fun g z => .of_eq (fsPureAuxBundle_query_eval ℓ Pt C Dh encPt encT idOf lam B0 _ g z))
     (fun _ => rfl) (fun _ => rfl)
-    (fig8AdaptQDF_eval_cka ℓ Pt C Dh encPt encT lam)
-    (fig8AdaptRDF_eval_cka ℓ Pt C Dh encPt encT lam)
-    (fun _ => A) (fun _ => A) id
-    (fun _ => .of_eq (id_map A).symm)
-    (fun _ => rfl)
+    (fig8AdaptQDF_eval_cka ℓ Pt C Dh encPt encT lam) (fig8AdaptRDF_eval_cka ℓ Pt C Dh encPt encT lam)
+    (fun _ => A) (fun _ => A) id (fun _ => .of_eq (id_map A).symm) (fun _ => rfl)
     (outEq := id) (fun _ => rfl)
   rwa [id_map] at h
 
@@ -598,66 +461,63 @@ variable {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
 
 local instance : Inhabited Pt := ⟨0⟩
 
+local notation "Fig8Msg" ℓ => LibsignalMsgPublicPart × Plain ℓ
+local notation "Fig8Ct" => ℕ × LibsignalCiphertextWithSalt32
+local notation "Fig8DDH" => CryptoGames.CKA.DDH.State (BitVec 256) Pt
+local notation "Fig8SS" => RatchetSenderState (BitVec 256)
+local notation "Fig8RS" => RatchetReceiverState (BitVec 256) (BitVec 256)
+local notation "Fig8Adv" ℓ => OracleComp (unifSpec +
+  CryptoGames.SM.spec (Fig8St Pt) (Fig8Msg ℓ) (BitVec 256) (Fig8C Pt)) Bool
+local notation "Fig8SchAdv" ℓ =>
+  SchemeAdversary Fig8DDH Pt (BitVec 256) Fig8SS Fig8RS (Fig8Msg ℓ) (BitVec 256) Fig8Ct
+local notation "Fig8CkaIface" ℓ => ckaIface (BitVec 256) Fig8DDH (BitVec 256) Pt Pt
+  (BitVec 256) (BitVec 256) (BitVec 256) Fig8SS Fig8RS (Fig8Msg ℓ) Fig8Ct
+  ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))
+local notation "Fig8PrngIface" ℓ => prngIface (BitVec 256) Fig8DDH (BitVec 256) Pt Pt
+  (BitVec 256) (BitVec 256) (BitVec 256) Fig8SS Fig8RS (Fig8Msg ℓ) Fig8Ct
+  ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))
+local notation "Fig8FsIface" ℓ => fsaeadHeaderAdIface (BitVec 256) Fig8DDH (BitVec 256) Pt Pt
+  (BitVec 256) (BitVec 256) (BitVec 256) Fig8SS Fig8RS (Fig8Msg ℓ) Fig8Ct
+  ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))
+
 theorem fig8RedsInst_challSim_eval (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (C : Crypto) (codec : SignalMessageProtoCodec) (ℓ : ℕ) (hℓ : ℓ < 10 ^ 6)
     (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) (qep q : ℕ)
-    (A : OracleComp (unifSpec + CryptoGames.SM.spec (Fig8St Pt)
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)) Bool)
-    (hqA : MakesAtMostQueries A q) :
+    (A : Fig8Adv ℓ) (hqA : MakesAtMostQueries A q) :
     ((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).challSim.eval (fun _ => A) ()) =
       CryptoGames.SM.Thm1.challSim (2 + 1) qep A := by
-  dsimp only [fig8RedsInst]
-  rw [compileSmAtomic_eval ℓ Pt C Dh encPt encT idOf lam hℓ]
-  refine challSimProg_eval q (2 + 1) qep rfl _ q ?_ (Nat.le_refl q)
-  exact hqA
+  dsimp only [fig8RedsInst]; rw [compileSmAtomic_eval ℓ Pt C Dh encPt encT idOf lam hℓ]
+  exact challSimProg_eval q (2 + 1) qep rfl _ q hqA (Nat.le_refl q)
 
 theorem fig8RedsInst_privRedB_eval (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → List (BitVec 8))
     (C : Crypto) (codec : SignalMessageProtoCodec) (ℓ : ℕ) (hℓ : ℓ < 10 ^ 6)
     (encT : Pt → PublicKey) (idOf : Party → IdentityKey) (lam : Pt) (qep q i : ℕ)
-    (A : OracleComp (unifSpec + CryptoGames.SM.spec (Fig8St Pt)
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)) Bool)
-    (hqA : MakesAtMostQueries A q) :
+    (A : Fig8Adv ℓ) (hqA : MakesAtMostQueries A q) :
     (((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).privRedB i).eval (fun _ => A) ()) =
       CryptoGames.SM.ThmB.privRedB (2 + 1) qep i (lBlank ℓ) A := by
-  dsimp only [fig8RedsInst]
-  rw [compileSmAtomic_eval ℓ Pt C Dh encPt encT idOf lam hℓ]
-  refine privRedBProg_eval q (2 + 1) qep i rfl _ q ?_ (Nat.le_refl q)
-  exact hqA
+  dsimp only [fig8RedsInst]; rw [compileSmAtomic_eval ℓ Pt C Dh encPt encT idOf lam hℓ]
+  exact privRedBProg_eval q (2 + 1) qep i rfl _ q hqA (Nat.le_refl q)
 
 theorem fig8RedsInst_redCKAAuth_coinSimEquiv (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → List (BitVec 8)) (C : Crypto) (codec : SignalMessageProtoCodec)
     (ℓ : ℕ) (hℓ : ℓ < 10 ^ 6) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (lam : Pt) (qep q : ℕ) (tL : Option ℕ)
-    (A : SchemeAdversary (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt (BitVec 256)
-      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (ℕ × LibsignalCiphertextWithSalt32)) :
+    (lam : Pt) (qep q : ℕ) (tL : Option ℕ) (A : Fig8SchAdv ℓ) :
     let B0 := (q + 1) * (maxForwardJumps + 1)
     CoinSimEquiv (ckaTargetIface ℓ Pt).fwdU
-      (((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redCKAAuth tL).eval
-        (fun _ => A) ())
+      (((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redCKAAuth tL).eval (fun _ => A) ())
       ((redCKAAuthBucketProg (q + 1) B0 1 qep maxForwardJumps tL :
         CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-          (ckaIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
-            (BitVec 256) (BitVec 256) (BitVec 256)
-            (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-            (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-            ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-          _ _ .unit .unit .bool .bool).eval (fun _ => A) ()) := by
-  intro B0
-  dsimp only [fig8RedsInst]
+          (Fig8CkaIface ℓ) _ _ .unit .unit .bool .bool).eval (fun _ => A) ()) := by
+  intro B0; dsimp only [fig8RedsInst]
   exact compileCkaAtomic_coinSimEquiv ℓ Pt C Dh encPt encT idOf lam hℓ B0 _ A
 
 theorem fig8RedsInst_redCKAPriv_coinSimEquiv (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → List (BitVec 8)) (C : Crypto) (codec : SignalMessageProtoCodec)
     (ℓ : ℕ) (hℓ : ℓ < 10 ^ 6) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
     (lam : Pt) (qep q : ℕ) (tL : Option ℕ) (i : ℕ)
-    (A : SchemeAdversary (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt (BitVec 256)
-      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (ℕ × LibsignalCiphertextWithSalt32))
-    (hqA : MakesAtMostQueries A q) :
+    (A : Fig8SchAdv ℓ) (hqA : MakesAtMostQueries A q) :
     CoinSimEquiv (ckaTargetIface ℓ Pt).fwdU
-      (((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redCKAPriv tL i).eval
-        (fun _ => A) ())
+      (((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redCKAPriv tL i).eval (fun _ => A) ())
       (redCKAPriv (dhSchemeFb Dh) (rootPRNG C.F encPt)
         (fsAtomicB C ℓ encT idOf ((q + 1) * (maxForwardJumps + 1))) lam 1 qep tL i A) := by
   dsimp only [fig8RedsInst]
@@ -667,140 +527,79 @@ theorem fig8RedsInst_redCKAPriv_coinSimEquiv (Dh : DHFun (BitVec 256) Pt)
 theorem fig8RedsInst_redCKAPrivU_coinSimEquiv (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → List (BitVec 8)) (C : Crypto) (codec : SignalMessageProtoCodec)
     (ℓ : ℕ) (hℓ : ℓ < 10 ^ 6) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (lam : Pt) (qep q : ℕ) (tL : Option ℕ) (i : ℕ)
-    (A : SchemeAdversary (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt (BitVec 256)
-      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (ℕ × LibsignalCiphertextWithSalt32)) :
+    (lam : Pt) (qep q : ℕ) (tL : Option ℕ) (i : ℕ) (A : Fig8SchAdv ℓ) :
     let B0 := (q + 1) * (maxForwardJumps + 1)
     CoinSimEquiv (ckaTargetIface ℓ Pt).fwdU
-      (((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redCKAPrivU tL i).eval
-        (fun _ => A) ())
+      (((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redCKAPrivU tL i).eval (fun _ => A) ())
       ((redCKAPrivUProg (q + 1) B0 1 qep maxForwardJumps tL i :
         CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-          (ckaIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
-            (BitVec 256) (BitVec 256) (BitVec 256)
-            (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-            (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-            ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-          _ _ .unit .unit .bool .bool).eval (fun _ => A) ()) := by
-  intro B0
-  dsimp only [fig8RedsInst]
+          (Fig8CkaIface ℓ) _ _ .unit .unit .bool .bool).eval (fun _ => A) ()) := by
+  intro B0; dsimp only [fig8RedsInst]
   exact compileCkaAtomic_coinSimEquiv ℓ Pt C Dh encPt encT idOf lam hℓ B0 _ A
 
 theorem fig8RedsInst_redPRNGPriv_prog_coinSimEquiv (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → List (BitVec 8)) (C : Crypto) (codec : SignalMessageProtoCodec)
     (ℓ : ℕ) (hℓ : ℓ < 10 ^ 6) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (lam : Pt) (qep q : ℕ) (tL : Option ℕ) (i : ℕ)
-    (A : SchemeAdversary (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt (BitVec 256)
-      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (ℕ × LibsignalCiphertextWithSalt32)) :
+    (lam : Pt) (qep q : ℕ) (tL : Option ℕ) (i : ℕ) (A : Fig8SchAdv ℓ) :
     let B0 := (q + 1) * (maxForwardJumps + 1)
     CoinSimEquiv (prngTargetIface ℓ Pt).fwdU
-      (((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redPRNGPriv tL i).eval
-        (fun _ => A) ())
+      (((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redPRNGPriv tL i).eval (fun _ => A) ())
       ((redPRNGPrivProg (q + 1) B0 1 qep maxForwardJumps tL i :
         CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-          (prngIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt) (BitVec 256) Pt Pt
-            (BitVec 256) (BitVec 256) (BitVec 256)
-            (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-            (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-            ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-          _ _ .unit .unit .bool .bool).eval (fun _ => A) ()) := by
-  intro B0
-  dsimp only [fig8RedsInst]
+          (Fig8PrngIface ℓ) _ _ .unit .unit .bool .bool).eval (fun _ => A) ()) := by
+  intro B0; dsimp only [fig8RedsInst]
   exact compilePrngAtomic_coinSimEquiv ℓ Pt C Dh encPt encT idOf lam hℓ B0 _ A
-
 
 theorem fig8RedsInst_redFSPriv_coinSimEquiv (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → List (BitVec 8)) (C : Crypto) (codec : SignalMessageProtoCodec)
     (ℓ : ℕ) (hℓ : ℓ < 10 ^ 6) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (lam : Pt) (qep q : ℕ) (i : ℕ)
-    (A : SchemeAdversary (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt (BitVec 256)
-      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (ℕ × LibsignalCiphertextWithSalt32)) :
+    (lam : Pt) (qep q : ℕ) (i : ℕ) (A : Fig8SchAdv ℓ) :
     let B0 := (q + 1) * (maxForwardJumps + 1)
     CoinSimEquiv (fsaeadHeaderIface ℓ Pt).fwdU
-      (((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redFSPriv i).eval
-        (fun _ => A) ())
+      (((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redFSPriv i).eval (fun _ => A) ())
       ((redFSPrivUniProg (q + 1) B0 1 qep maxForwardJumps i :
         CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-          (fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-            (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-            (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-            (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-            ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-          _ _ .unit .unit .bool .bool).eval (fun _ => A) ()) := by
-  intro B0
-  dsimp only [fig8RedsInst]
+          (Fig8FsIface ℓ) _ _ .unit .unit .bool .bool).eval (fun _ => A) ()) := by
+  intro B0; dsimp only [fig8RedsInst]
   exact compileFsAtomic_coinSimEquiv ℓ Pt C Dh encPt encT idOf lam hℓ B0 _ A
 
 theorem fig8RedsInst_redFSPrivCoin_coinSimEquiv (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → List (BitVec 8)) (C : Crypto) (codec : SignalMessageProtoCodec)
     (ℓ : ℕ) (hℓ : ℓ < 10 ^ 6) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (lam : Pt) (qep q : ℕ) (i : ℕ)
-    (A : SchemeAdversary (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt (BitVec 256)
-      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (ℕ × LibsignalCiphertextWithSalt32)) :
+    (lam : Pt) (qep q : ℕ) (i : ℕ) (A : Fig8SchAdv ℓ) :
     let B0 := (q + 1) * (maxForwardJumps + 1)
     CoinSimEquiv (fsaeadHeaderIface ℓ Pt).fwdU
-      (((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redFSPrivCoin i).eval
-        (fun _ => A) ())
+      (((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redFSPrivCoin i).eval (fun _ => A) ())
       ((redFSPrivUniCoinProg (q + 1) B0 1 qep maxForwardJumps i :
         CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-          (fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-            (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-            (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-            (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-            ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-          _ _ .unit .unit .bool .bool).eval (fun _ => A) ()) := by
-  intro B0
-  dsimp only [fig8RedsInst]
+          (Fig8FsIface ℓ) _ _ .unit .unit .bool .bool).eval (fun _ => A) ()) := by
+  intro B0; dsimp only [fig8RedsInst]
   exact compileFsAtomic_coinSimEquiv ℓ Pt C Dh encPt encT idOf lam hℓ B0 _ A
 
 theorem fig8RedsInst_redFSPriv_querySubsumes (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → List (BitVec 8)) (C : Crypto) (codec : SignalMessageProtoCodec)
     (ℓ : ℕ) (hℓ : ℓ < 10 ^ 6) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (lam : Pt) (qep q : ℕ) (i : ℕ)
-    (A : SchemeAdversary (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt (BitVec 256)
-      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (ℕ × LibsignalCiphertextWithSalt32)) :
+    (lam : Pt) (qep q : ℕ) (i : ℕ) (A : Fig8SchAdv ℓ) :
     let B0 := (q + 1) * (maxForwardJumps + 1)
     QuerySubsumes
-      (((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redFSPriv i).eval
-        (fun _ => A) ())
+      (((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redFSPriv i).eval (fun _ => A) ())
       ((redFSPrivUniProg (q + 1) B0 1 qep maxForwardJumps i :
         CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-          (fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-            (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-            (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-            (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-            ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-          _ _ .unit .unit .bool .bool).eval (fun _ => A) ()) := by
-  intro B0
-  dsimp only [fig8RedsInst]
+          (Fig8FsIface ℓ) _ _ .unit .unit .bool .bool).eval (fun _ => A) ()) := by
+  intro B0; dsimp only [fig8RedsInst]
   exact compileFsAtomic_querySubsumes ℓ Pt C Dh encPt encT idOf lam hℓ B0 _ A
 
 theorem fig8RedsInst_redFSPrivCoin_querySubsumes (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → List (BitVec 8)) (C : Crypto) (codec : SignalMessageProtoCodec)
     (ℓ : ℕ) (hℓ : ℓ < 10 ^ 6) (encT : Pt → PublicKey) (idOf : Party → IdentityKey)
-    (lam : Pt) (qep q : ℕ) (i : ℕ)
-    (A : SchemeAdversary (CryptoGames.CKA.DDH.State (BitVec 256) Pt) Pt (BitVec 256)
-      (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-      (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (ℕ × LibsignalCiphertextWithSalt32)) :
+    (lam : Pt) (qep q : ℕ) (i : ℕ) (A : Fig8SchAdv ℓ) :
     let B0 := (q + 1) * (maxForwardJumps + 1)
     QuerySubsumes
-      (((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redFSPrivCoin i).eval
-        (fun _ => A) ())
+      (((fig8RedsInst Dh encPt C codec ℓ encT idOf lam qep q).redFSPrivCoin i).eval (fun _ => A) ())
       ((redFSPrivUniCoinProg (q + 1) B0 1 qep maxForwardJumps i :
         CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
-          (fsaeadHeaderAdIface (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-            (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-            (RatchetSenderState (BitVec 256)) (RatchetReceiverState (BitVec 256) (BitVec 256))
-            (LibsignalMsgPublicPart × Plain ℓ) (ℕ × LibsignalCiphertextWithSalt32)
-            ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256)))
-          _ _ .unit .unit .bool .bool).eval (fun _ => A) ()) := by
-  intro B0
-  dsimp only [fig8RedsInst]
+          (Fig8FsIface ℓ) _ _ .unit .unit .bool .bool).eval (fun _ => A) ()) := by
+  intro B0; dsimp only [fig8RedsInst]
   exact compileFsAtomic_querySubsumes ℓ Pt C Dh encPt encT idOf lam hℓ B0 _ A
 
 end ConcreteInstEval

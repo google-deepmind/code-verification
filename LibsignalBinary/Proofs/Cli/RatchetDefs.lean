@@ -44,10 +44,10 @@ public section
 namespace LibsignalBinary.Proofs.Cli.RatchetDefs
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails ptsToU8
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (memcpyAtom memmoveAtom)
 open CryptoGames.AES256 (aes256Dec)
@@ -79,9 +79,12 @@ open LibsignalBinary.Generated.Cli (
   rNCINvNtCsaH01afIOROt_18libsignal_protocol18session_management23try_decrypt_from_recordNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsE0B1pAtom
   rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainECsc0EQJte0mPO_21libsignal_cli_ratchetAtom
   libsignal_cli_ratchet_rNvCsc0EQJte0mPO_21libsignal_cli_ratchet14decrypt_signalAtom
+  lanon_0e93aae8a0e82aa84a1b3de7af9ca450_8Atom
+  lanon_0e93aae8a0e82aa84a1b3de7af9ca450_43Atom
   lanon_0e93aae8a0e82aa84a1b3de7af9ca450_79Atom
   lanon_0e93aae8a0e82aa84a1b3de7af9ca450_113Atom
   lanon_0e93aae8a0e82aa84a1b3de7af9ca450_161Atom
+  libsignal_cli_handshake_cst16_off40Atom
 )
 open LibsignalBinary.Proofs.Crypto.Aes.CpuFeatures (
   AesHwStorageInv featuresAesStorageSym AesHwStorageInv_of_ff AesHwStorageInv_of_one
@@ -91,11 +94,12 @@ open LibsignalBinary.Proofs.Protocol.DefsLayout (
   ProtoMessageKeyData ProtoChainKeyData ProtoChainData
   ProtoPendingPreKeyData ProtoPendingKyberData ProtoSessionData
 )
+open LibsignalBinary.Proofs.Cli.Base (CliIoCodeCtx)
 open LibsignalBinary.Proofs.Cli.Coins (CoinsCodeCtx)
 open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (
-  CliRatchetCodeCtx CliRatchetDataCtx
+  CliTryDecryptCodeCtx CliRatchetCodeCtx CliRatchetDataCtx
   CliRatchetDataCtxPart1 CliRatchetDataCtxPart2 CliRatchetDataCtxPart3
-  CliHrmLoadedCtx
+  CliMainCoreLoadedCtx CliRatchetDecryptLoadedCtx CliHrmLoadedCtx
 )
 open LibsignalBinary.Proofs.Cli.ExtDepsTypes (
   addressTextBytes CiphertextMessageVal
@@ -191,8 +195,8 @@ theorem ctx_chain_clone_code {pl : LinkPlacement} {ctx : SepProp}
   Entails.trans (ctx_ratchet_code hctx) (by unfold CliRatchetCodeCtx; sep_cancel)
 
 theorem ctx_try_decrypt_code {pl : LinkPlacement} {ctx : SepProp}
-    (hctx : ctx ⊢ CliHrmLoadedCtx pl) : ctx ⊢ CodeAtomLoaded tryDecryptWithStateAtom pl :=
-  Entails.trans (ctx_ratchet_code hctx) (by unfold CliRatchetCodeCtx; sep_cancel)
+    (htry : ctx ⊢ CliTryDecryptCodeCtx pl) : ctx ⊢ CodeAtomLoaded tryDecryptWithStateAtom pl :=
+  Entails.trans htry (by unfold CliTryDecryptCodeCtx; sep_cancel)
 
 theorem ctx_closure0_code {pl : LinkPlacement} {ctx : SepProp}
     (hctx : ctx ⊢ CliHrmLoadedCtx pl) : ctx ⊢ CodeAtomLoaded closure0Atom pl :=
@@ -224,6 +228,61 @@ theorem ctx_fmt_write_vt {pl : LinkPlacement} {ctx : SepProp}
     ctx ⊢ RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_161Atom pl :=
   Entails.trans (ctx_ratchet_data hctx)
     (by unfold CliRatchetDataCtx CliRatchetDataCtxPart2; sep_cancel)
+
+theorem rd_ctx_memcpy_code {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl) : ctx ⊢ CodeAtomLoaded memcpyAtom pl :=
+  Entails.trans hctx (by unfold CliRatchetDecryptLoadedCtx CliMainCoreLoadedCtx; sep_cancel)
+
+theorem rd_ctx_cli_io_code {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl) : ctx ⊢ CliIoCodeCtx pl :=
+  Entails.trans hctx (by unfold CliRatchetDecryptLoadedCtx CliMainCoreLoadedCtx; sep_cancel)
+
+theorem rd_ctx_decrypt_signal_code {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl) : ctx ⊢ CodeAtomLoaded decryptSignalAtom pl :=
+  Entails.trans hctx (by unfold CliRatchetDecryptLoadedCtx; sep_cancel)
+
+theorem rd_ctx_drop_ss_code {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl) : ctx ⊢ CodeAtomLoaded dropSessionStructureAtom pl :=
+  Entails.trans hctx (by unfold CliRatchetDecryptLoadedCtx; sep_cancel)
+
+theorem rd_ctx_chain_clone_code {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl) : ctx ⊢ CodeAtomLoaded chainCloneAtom pl :=
+  Entails.trans hctx (by unfold CliRatchetDecryptLoadedCtx; sep_cancel)
+
+theorem rd_ctx_closure0_code {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl) : ctx ⊢ CodeAtomLoaded closure0Atom pl :=
+  Entails.trans hctx (by unfold CliRatchetDecryptLoadedCtx; sep_cancel)
+
+theorem rd_ctx_drop_chain_code {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl) : ctx ⊢ CodeAtomLoaded dropChainAtom pl :=
+  Entails.trans hctx (by unfold CliRatchetDecryptLoadedCtx; sep_cancel)
+
+theorem rd_ctx_opt_map_kyber_code {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl) : ctx ⊢ CodeAtomLoaded optMapKyberAtom pl :=
+  Entails.trans hctx (by unfold CliRatchetDecryptLoadedCtx; sep_cancel)
+
+theorem rd_ctx_drop_ciphertext_code {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl) : ctx ⊢ CodeAtomLoaded dropCiphertextAtom pl :=
+  Entails.trans hctx (by unfold CliRatchetDecryptLoadedCtx; sep_cancel)
+
+theorem rd_ctx_decrypt_signal_jt {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl) : ctx ⊢ RODataAtomLoaded decryptSignalJtAtom pl :=
+  Entails.trans hctx (by unfold CliRatchetDecryptLoadedCtx; sep_cancel)
+
+theorem rd_ctx_lanon_43 {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl) :
+    ctx ⊢ RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_43Atom pl :=
+  Entails.trans hctx (by unfold CliRatchetDecryptLoadedCtx; sep_cancel)
+
+theorem rd_ctx_cst16_off40 {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl) :
+    ctx ⊢ RODataAtomLoaded libsignal_cli_handshake_cst16_off40Atom pl :=
+  Entails.trans hctx (by unfold CliRatchetDecryptLoadedCtx; sep_cancel)
+
+theorem rd_ctx_lanon_8 {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl) :
+    ctx ⊢ RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_8Atom pl :=
+  Entails.trans hctx (by unfold CliRatchetDecryptLoadedCtx; sep_cancel)
 
 theorem aesHwStorageInv_of_ptsTo {pl : LinkPlacement} {b : BitVec 8}
     (hb : b = 0xff#8 ∨ b = 1#8) :
@@ -451,7 +510,7 @@ and `libsignal_cli_ratchet::decrypt_signal` (`n = sm.serialized.length`). -/
     (pops : CliProtocolModelOps) (sops : CliStoresSpqrOps)
     (entries : FsPath → Option FsEntry) (ptext : List (BitVec 8))
     (rName : List (BitVec 8)) (rDev : BitVec 8)
-    (lName : List (BitVec 8)) (_lDev : BitVec 8)
+    (lName : List (BitVec 8)) (lDev : BitVec 8)
     (_chIdOwn chIdPeers chSess : DirChanges) (tape : List (BitVec 8)) : Prop :=
   rName.length ≤ 8180 ∧
   lName.length ≤ 8180 ∧
@@ -472,8 +531,15 @@ and `libsignal_cli_ratchet::decrypt_signal` (`n = sm.serialized.length`). -/
         (∀ otr, pops.otrExtract sd = .ok otr →
           ¬ sd.remoteIdentityPublic.isEmpty ∧
           otr.pqrState.length ≤ 300000 ∧
+          (pops.unackEval sd = some none →
+            sops.otrSendPre otr ptext none (coinsTapePad tape)) ∧
+          ((∃ opkId kpkId tvSec tvNsec bk kyberCtOpt spkId,
+              pops.unackEval sd = some (some (opkId, kpkId, tvSec, tvNsec, bk, kyberCtOpt, spkId))) →
+            sops.otrSendPre otr ptext
+              (serializeProtocolAddresses uuidTryParse lName (lDev.zeroExtend 32) rName (rDev.zeroExtend 32))
+              (coinsTapePad tape)) ∧
           (∀ serAddrs sm otr',
-            otrEncryptPure F K otr ptext serAddrs (coinsTapePad tape) = .ok (sm, otr') →
+            sops.otrEncryptEval F K otr ptext serAddrs (coinsTapePad tape) = .ok (sm, otr') →
             sops.sessSerBounded prev (some (applyOtrProto otr' (pops.otrSessionAfter sd))) ∧
             sops.sessSerBounded prev (some (applyOtrProto otr' sd)) ∧
             ∀ opkId kpkId tvSec tvNsec bk kyberCtOpt spkId,
@@ -517,11 +583,11 @@ and `libsignal_cli_ratchet::decrypt_signal` (`n = sm.serialized.length`). -/
               sendPanicsB (spqrDeps F K) (spqrHkdfWith F) otr.pqrState padded then
             .panic
           else
-            match otrEncryptPure F K otr ptext none padded with
+            match sops.otrEncryptEval F K otr ptext none padded with
             | .error _ => .err
             | .ok (sm, otr') =>
               ratchetEncFinish sops entries rName rDev chIdOwn chIdPeers chSess
-                prev sd (.signal sm none) remoteIk otr'
+                prev sd (.signal sm sm.addresses) remoteIk otr'
         | some (some (opkId, kpkId, tvSec, _tvNsec, bk, kyberCtOpt, spkId)) =>
           if (tvSec + 2592000#64).slt 0#64 then .err
           else
@@ -536,7 +602,7 @@ and `libsignal_cli_ratchet::decrypt_signal` (`n = sm.serialized.length`). -/
                 sendPanicsB (spqrDeps F K) (spqrHkdfWith F) otr.pqrState padded then
               .panic
             else
-              match otrEncryptPure F K otr ptext serAddrs padded with
+              match sops.otrEncryptEval F K otr ptext serAddrs padded with
               | .error _ => .err
               | .ok (sm, otr') =>
                 match pops.pksmBuild otr'.sessionVersion sd.localRegistrationId
@@ -544,7 +610,7 @@ and `libsignal_cli_ratchet::decrypt_signal` (`n = sm.serialized.length`). -/
                 | .error _ => .err
                 | .ok pm =>
                   ratchetEncFinish sops entries rName rDev chIdOwn chIdPeers chSess
-                    prev sd (.preKey pm serAddrs) remoteIk otr'
+                    prev sd (.preKey pm sm.addresses) remoteIk otr'
 
 /-! ## 5. Pure Domain & Evaluator for `try_decrypt_with_state` & `decrypt_signal` -/
 
@@ -573,7 +639,7 @@ over `pops.createChainEval` and taking the first 32 bytes of `tape`. -/
           let prevCtr : BitVec 32 :=
             if oldSc.chainKey.index == 0#32 then 0#32 else oldSc.chainKey.index - 1#32
           let appended := rs.receiverChains ++ [⟨theirEk, some recvCk, []⟩]
-          let trimmed := appended.drop (appended.length - 5)
+          let trimmed := if pops.dhRatchetEvict then appended.drop (appended.length - 5) else appended
           let rs' : RatchetState :=
             { rs with
               rootKey := bytesToKey32 rk2Bs
@@ -611,7 +677,7 @@ returning `.panic`, `.err`, or `.ok (pt, sd'', remoteIk)`. -/
     | none => .err
     | some (rs1, ck) =>
       let (mkRes, rs2) :=
-        RatchetState.consumeMessageKey F sm.senderRatchetKey ck sm.counter .whisper rs1
+        pops.consumeMkEval F sm.senderRatchetKey ck sm.counter .whisper rs1
       match mkRes with
       | .error .panic => .panic
       | .error _ => .err
@@ -628,7 +694,7 @@ returning `.panic`, `.err`, or `.ok (pt, sd'', remoteIk)`. -/
               serializeProtocolAddresses uuidTryParse
                 senderName (senderDev.zeroExtend 32)
                 recipientName (recipientDev.zeroExtend 32)
-            if !sm.verifyMacWithAddresses F serAddrs tr.remoteIdentityKey tr.localIdentityKey mks.macKey then
+            if !pops.verifyMacEval F sm serAddrs tr.remoteIdentityKey tr.localIdentityKey mks.macKey then
               .err
             else
               match aesCbcDecrypt aes256Dec
@@ -638,7 +704,9 @@ returning `.panic`, `.err`, or `.ok (pt, sd'', remoteIk)`. -/
               | none => .err
               | some pt =>
                 let tr' : TripleRatchet (List (BitVec 8)) :=
-                  { tr with ratchet := rs2, pqrState := spqrOut.state }
+                  { tr with
+                    ratchet := rs2
+                    pqrState := if pops.commitSpqrState then spqrOut.state else tr.pqrState }
                 let sd'' : ProtoSessionData :=
                   { applyTrProto tr' sd with
                     pendingPreKey := none
@@ -688,6 +756,8 @@ returning `.panic`, `.err`, or `.ok (pt, sd'', remoteIk)`. -/
         SessionStructureCloneBounded sd ∧
         amortizedSessionClonePhysCost sd ≤ 33554432 ∧
         amortizedSessionCloneSlotsCost sd ≤ 16384 ∧
+        pops.tryDecryptPred sd sm .whisper rName rDev lName lDev tape ∧
+        pops.allowSetSessionState ∧
         (∀ pt sd'' rik,
           evalTryDecryptWithState F K pops sd sm rName rDev lName lDev tape = .ok (pt, sd'', rik) →
           sops.sessSerBounded prev (some sd'')) ∧
@@ -704,7 +774,16 @@ returning `.panic`, `.err`, or `.ok (pt, sd'', remoteIk)`. -/
           tr.ratchet.receiverChains.length ≤ 999 ∧
           (∀ rc ∈ tr.ratchet.receiverChains, ∀ g ∈ rc.messageKeys, g.seed.length < 2 ^ 61) ∧
           ((tr.ratchet.findReceiverChainKey sm.senderRatchetKey).toOption = some none →
-            32 ≤ tape.length))
+            32 ≤ tape.length) ∧
+          (pops.allowSampleNttExcuse ∨ pops.spqrRecvTerminates tr.pqrState sm.pqRatchet) ∧
+          pops.allowSignalMsgVerifyMac ∧
+          pops.allowAllocFormat ∧
+          pops.allowConsumeMk ∧
+          (∀ ck mt, (tr.ratchet.findReceiverChainKey sm.senderRatchetKey).toOption = some (some ck) →
+            pops.consumeMkDom sm.senderRatchetKey ck sm.counter mt tr.ratchet) ∧
+          ((tr.ratchet.findReceiverChainKey sm.senderRatchetKey).toOption = some none →
+            ∀ rs1 ck mt, evalDhRatchetStep pops tr.ratchet sm.senderRatchetKey tape = some (rs1, ck) →
+              pops.consumeMkDom sm.senderRatchetKey ck sm.counter mt rs1))
 
 /-- Concrete pure evaluator `ratchetDecSignalEval` for `libsignal_cli_ratchet::decrypt_signal`. -/
 @[expose] def ratchetDecSignalEval

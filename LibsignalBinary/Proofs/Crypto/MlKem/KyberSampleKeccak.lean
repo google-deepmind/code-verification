@@ -12,14 +12,8 @@ module
 public import ProofLib
 public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak0a -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak0 -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak1 -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak2 -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak3 -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak4 -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak5 -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak6 -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak7 -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak8 -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccakEnc -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccakDec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Crypto.MlKem.SimdEval

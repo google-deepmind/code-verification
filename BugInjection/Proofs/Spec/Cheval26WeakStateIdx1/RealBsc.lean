@@ -810,8 +810,7 @@ theorem noBscCliAt_8_sub_real {interp : ExternInterpretation} {W : CliHooks}
   obtain ⟨_, _, _, _, _, _, _, _, rfl, rfl, _⟩ :=
     WsIdx1Prefix81Enum.aliceDone_tr_bob_pin hNe htr₁ hpre₀ (hm₀ ▸ htr₂) (hm₀ ▸ hmid₁)
       hm₁' htr₃ hmid₂' hm₂' rfl hpost' hEv₂
-  obtain ⟨hek_mem, hct_mem⟩ := WsIdx1Split40MemoNewSub.ek_ct_mem_prefixTerms_of_links40Own w40.links
-  rw [WsIdx1Prefix40Enum.census_iniAliceOut_eq] at hek_mem hct_mem
+  obtain ⟨hek_mem, hct_mem⟩ := ek_ct_mem_prefixTerms_of_links40Own w40.links
   have hm₁_mem : CompPrefixInvEnc.encOut tr₂ stA₁ cl₁ (tr₂.length + 2) ∈
       prefixTerms r (runTraceMoves r ms') (runVis r ms') :=
     mem_prefixTerms_of_mem_send_filter (by rw [hvis_ms']; simp)

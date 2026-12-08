@@ -49,6 +49,11 @@ open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.NfeParse
 
 attribute [local irreducible] Symbolic.BugInjection.hexBytes
 
+local macro "rw_hex_fast " e:term : tactic =>
+  `(tactic| rw [show $e = hexBytes (nfe_str_of_hex $e) from rfl,
+    show (nfe_str_of_hex $e) = String.ofList (nfe_chars_of_hex $e) from rfl,
+    hexBytes_ofList])
+
 theorem trace0_eq_cliTrace : trace0 = NfeParse.cliTrace := rfl
 
 theorem trace0_getElem?_eq_ev {k : Nat} (hk : k < 25) :
@@ -99,19 +104,15 @@ theorem split_recv_trace0 {evs₁ : List CliEvent} {evCur : RunEvent} {evs₂ : 
   injection hget with hev
   injection hev with hev'
   subst hev'
-  have htake : trace0.take k = evs₁ := by
-    rw [hsplit, List.take_left]
-  exact ⟨(ev_is_recv_iff hk25).mp hrecv, htake.symm, rfl⟩
+  exact ⟨(ev_is_recv_iff hk25).mp hrecv, by symm; rw [hsplit, List.take_left], rfl⟩
 
 theorem mem_whisperOrReplayIndices_of_recv {k : Nat}
     (hk : k ∈ recvCallIndices) (hne3 : k ≠ 3) :
     k ∈ whisperOrReplayIndices := by
-  revert k
-  decide +kernel
+  revert k; decide +kernel
 
 theorem lt_25_of_mem_recvCallIndices {k : Nat} (hk : k ∈ recvCallIndices) : k < 25 := by
-  revert k
-  decide +kernel
+  revert k; decide +kernel
 
 theorem ev1_to_ev24 : (ev 1).exit = some (0, (ev 24).input) := rfl
 theorem ev2_to_ev3 : (ev 2).exit = some (0, (ev 3).input) := rfl
@@ -134,19 +135,11 @@ theorem whisper_wire_eq {k : Nat} (hk : k ∈ whisperOrReplayIndices) (hne24 : k
   · exact ⟨rfl, rfl⟩
   · exact absurd rfl hne24
 
-private def ev0InChars : List Char := nfe_chars_of_hex (ev 0).input
-private def ev0InFast : HwBytes := hexBytes.go hexDigit ev0InChars
-private theorem ev0In_eq : (ev 0).input = ev0InFast := by
-  have h1 : (ev 0).input = hexBytes (nfe_str_of_hex (ev 0).input) := rfl
-  have h2 : (nfe_str_of_hex (ev 0).input) = String.ofList ev0InChars := rfl
-  rw [h1, h2, hexBytes_ofList]; rfl
+private def ev0InFast : HwBytes := hexBytes.go hexDigit (nfe_chars_of_hex (ev 0).input)
+private theorem ev0In_eq : (ev 0).input = ev0InFast := by rw_hex_fast (ev 0).input; rfl
 
-private def ev0CoinsChars : List Char := nfe_chars_of_hex (ev 0).coins
-private def ev0CoinsFast : HwBytes := hexBytes.go hexDigit ev0CoinsChars
-private theorem ev0Coins_eq : (ev 0).coins = ev0CoinsFast := by
-  have h1 : (ev 0).coins = hexBytes (nfe_str_of_hex (ev 0).coins) := rfl
-  have h2 : (nfe_str_of_hex (ev 0).coins) = String.ofList ev0CoinsChars := rfl
-  rw [h1, h2, hexBytes_ofList]; rfl
+private def ev0CoinsFast : HwBytes := hexBytes.go hexDigit (nfe_chars_of_hex (ev 0).coins)
+private theorem ev0Coins_eq : (ev 0).coins = ev0CoinsFast := by rw_hex_fast (ev 0).coins; rfl
 
 /-- The 32 Kyber randomness bytes drawn in 4-byte chunks at offsets `32 + 4 * j` of `(ev 0).coins`. -/
 def ev0KyberEnt : HwBytes :=
@@ -156,8 +149,7 @@ private def ev0KyberEntFast : HwBytes :=
   (List.range 32).map fun j => (ev0CoinsFast.drop (32 + 4 * j)).headD 0#8
 
 private theorem ev0KyberEnt_eq : ev0KyberEnt = ev0KyberEntFast := by
-  unfold ev0KyberEnt ev0KyberEntFast
-  rw [ev0Coins_eq]
+  unfold ev0KyberEnt ev0KyberEntFast; rw [ev0Coins_eq]
 
 theorem ev0_cmd_and_exit :
     (ev 0).party = "alice" ∧
@@ -166,12 +158,10 @@ theorem ev0_cmd_and_exit :
     runWrapped (ev 0) = true := by
   refine ⟨rfl, rfl, ?_, ?_⟩
   · change some (0, hexBytes "") = some (0, [])
-    rw [show ("" : String) = String.ofList [] from rfl, hexBytes_ofList]
-    rfl
+    rw [show ("" : String) = String.ofList [] from rfl, hexBytes_ofList]; rfl
   · unfold runWrapped
     have hcmd : (ev 0).cmd = .init ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩ "bundle" := rfl
-    rw [hcmd, ev0In_eq]
-    decide +kernel
+    rw [hcmd, ev0In_eq]; decide +kernel
 
 theorem ev0_bundle_slices :
     (ev 0).input.length = preKeyBundleByteLength ∧
@@ -183,15 +173,11 @@ theorem ev0_bundle_slices :
     slice (ev 0).input 1716 64 = w0.kyberPkSig ∧
     slice (ev 0).input 1780 33 = ecKey (evictedPubOfIdx ⟨1, by decide⟩) := by
   have hcmd : (ev 0).cmd = .init ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩ "bundle" := rfl
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [ev0In_eq]; decide +kernel
-  · rw [ev0In_eq]; decide +kernel
-  · unfold nextBundleIds; rw [hcmd, ev0In_eq]; decide +kernel
-  · rw [ev0In_eq]; decide +kernel
-  · rw [ev0In_eq]; decide +kernel
-  · rw [ev0In_eq]; decide +kernel
-  · rw [ev0In_eq]; decide +kernel
-  · rw [ev0In_eq]; decide +kernel
+  refine ⟨by rw [ev0In_eq]; decide +kernel, by rw [ev0In_eq]; decide +kernel,
+    by unfold nextBundleIds; rw [hcmd, ev0In_eq]; decide +kernel,
+    by rw [ev0In_eq]; decide +kernel, by rw [ev0In_eq]; decide +kernel,
+    by rw [ev0In_eq]; decide +kernel, by rw [ev0In_eq]; decide +kernel,
+    by rw [ev0In_eq]; decide +kernel⟩
 
 theorem ev0_coins_facts :
     (ev 0).coins.length = 192 ∧
@@ -200,20 +186,15 @@ theorem ev0_coins_facts :
     ev0KyberEnt.length = 32 ∧
     (compKyberEncaps ev0KyberEnt).take 1568 = w0.kyberCts.headD [] ∧
     (∀ j < 32, ev0KyberEnt[j]? = ((ev 0).coins.drop (32 + 4 * j)).head?) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [ev0Coins_eq]; decide +kernel
-  · rw [ev0Coins_eq]; decide +kernel
-  · rw [ev0Coins_eq]; decide +kernel
-  · rw [ev0KyberEnt_eq]; decide +kernel
-  · rw [ev0KyberEnt_eq]; decide +kernel
-  · intro j hj
-    rw [ev0KyberEnt_eq, ev0Coins_eq]
-    revert hj
-    match j with
-    | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-    | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 =>
-      intro _; decide +kernel
-    | n + 32 => intro h; omega
+  refine ⟨by rw [ev0Coins_eq]; decide +kernel, by rw [ev0Coins_eq]; decide +kernel,
+    by rw [ev0Coins_eq]; decide +kernel, by rw [ev0KyberEnt_eq]; decide +kernel,
+    by rw [ev0KyberEnt_eq]; decide +kernel, ?_⟩
+  intro j hj; rw [ev0KyberEnt_eq, ev0Coins_eq]; revert hj
+  match j with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15
+  | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 =>
+    intro _; decide +kernel
+  | n + 32 => intro h; omega
 
 /-- Maps send index `s ∈ 0..11` to its call index in `trace0` (`1, 2, 4, 6, ..., 22`). -/
 def sendCallOf (s : Nat) : Nat :=
@@ -223,136 +204,63 @@ private theorem hexBytes_go_length :
     ∀ cs : List Char, (hexBytes.go hexDigit cs).length = cs.length / 2
   | [] => by simp [hexBytes.go]
   | [_] => by simp [hexBytes.go]
-  | a :: b :: rest => by
-    simp only [hexBytes.go, List.length_cons, hexBytes_go_length rest]
-    omega
+  | _ :: _ :: rest => by simp only [hexBytes.go, List.length_cons, hexBytes_go_length rest]; omega
 
 theorem send_coins_ge_64 {s : Nat} (hs : s < 12) :
     64 ≤ (ev (sendCallOf s)).coins.length := by
   have h1 : ∀ k ∈ ([1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22] : List Nat),
       64 ≤ (ev k).coins.length := by
-    intro k hk
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
+    intro k hk; simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     rcases hk with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · rw [show (ev 1).coins = hexBytes (nfe_str_of_hex (ev 1).coins) from rfl,
-          show (nfe_str_of_hex (ev 1).coins) = String.ofList (nfe_chars_of_hex (ev 1).coins) from rfl,
-          hexBytes_ofList, hexBytes_go_length]; decide
-    · rw [show (ev 2).coins = hexBytes (nfe_str_of_hex (ev 2).coins) from rfl,
-          show (nfe_str_of_hex (ev 2).coins) = String.ofList (nfe_chars_of_hex (ev 2).coins) from rfl,
-          hexBytes_ofList, hexBytes_go_length]; decide
-    · rw [show (ev 4).coins = hexBytes (nfe_str_of_hex (ev 4).coins) from rfl,
-          show (nfe_str_of_hex (ev 4).coins) = String.ofList (nfe_chars_of_hex (ev 4).coins) from rfl,
-          hexBytes_ofList, hexBytes_go_length]; decide
-    · rw [show (ev 6).coins = hexBytes (nfe_str_of_hex (ev 6).coins) from rfl,
-          show (nfe_str_of_hex (ev 6).coins) = String.ofList (nfe_chars_of_hex (ev 6).coins) from rfl,
-          hexBytes_ofList, hexBytes_go_length]; decide
-    · rw [show (ev 8).coins = hexBytes (nfe_str_of_hex (ev 8).coins) from rfl,
-          show (nfe_str_of_hex (ev 8).coins) = String.ofList (nfe_chars_of_hex (ev 8).coins) from rfl,
-          hexBytes_ofList, hexBytes_go_length]; decide
-    · rw [show (ev 10).coins = hexBytes (nfe_str_of_hex (ev 10).coins) from rfl,
-          show (nfe_str_of_hex (ev 10).coins) = String.ofList (nfe_chars_of_hex (ev 10).coins) from rfl,
-          hexBytes_ofList, hexBytes_go_length]; decide
-    · rw [show (ev 12).coins = hexBytes (nfe_str_of_hex (ev 12).coins) from rfl,
-          show (nfe_str_of_hex (ev 12).coins) = String.ofList (nfe_chars_of_hex (ev 12).coins) from rfl,
-          hexBytes_ofList, hexBytes_go_length]; decide
-    · rw [show (ev 14).coins = hexBytes (nfe_str_of_hex (ev 14).coins) from rfl,
-          show (nfe_str_of_hex (ev 14).coins) = String.ofList (nfe_chars_of_hex (ev 14).coins) from rfl,
-          hexBytes_ofList, hexBytes_go_length]; decide
-    · rw [show (ev 16).coins = hexBytes (nfe_str_of_hex (ev 16).coins) from rfl,
-          show (nfe_str_of_hex (ev 16).coins) = String.ofList (nfe_chars_of_hex (ev 16).coins) from rfl,
-          hexBytes_ofList, hexBytes_go_length]; decide
-    · rw [show (ev 18).coins = hexBytes (nfe_str_of_hex (ev 18).coins) from rfl,
-          show (nfe_str_of_hex (ev 18).coins) = String.ofList (nfe_chars_of_hex (ev 18).coins) from rfl,
-          hexBytes_ofList, hexBytes_go_length]; decide
-    · rw [show (ev 20).coins = hexBytes (nfe_str_of_hex (ev 20).coins) from rfl,
-          show (nfe_str_of_hex (ev 20).coins) = String.ofList (nfe_chars_of_hex (ev 20).coins) from rfl,
-          hexBytes_ofList, hexBytes_go_length]; decide
-    · rw [show (ev 22).coins = hexBytes (nfe_str_of_hex (ev 22).coins) from rfl,
-          show (nfe_str_of_hex (ev 22).coins) = String.ofList (nfe_chars_of_hex (ev 22).coins) from rfl,
-          hexBytes_ofList, hexBytes_go_length]; decide
-  apply h1
-  revert hs
+    · rw_hex_fast (ev 1).coins; rw [hexBytes_go_length]; decide
+    · rw_hex_fast (ev 2).coins; rw [hexBytes_go_length]; decide
+    · rw_hex_fast (ev 4).coins; rw [hexBytes_go_length]; decide
+    · rw_hex_fast (ev 6).coins; rw [hexBytes_go_length]; decide
+    · rw_hex_fast (ev 8).coins; rw [hexBytes_go_length]; decide
+    · rw_hex_fast (ev 10).coins; rw [hexBytes_go_length]; decide
+    · rw_hex_fast (ev 12).coins; rw [hexBytes_go_length]; decide
+    · rw_hex_fast (ev 14).coins; rw [hexBytes_go_length]; decide
+    · rw_hex_fast (ev 16).coins; rw [hexBytes_go_length]; decide
+    · rw_hex_fast (ev 18).coins; rw [hexBytes_go_length]; decide
+    · rw_hex_fast (ev 20).coins; rw [hexBytes_go_length]; decide
+    · rw_hex_fast (ev 22).coins; rw [hexBytes_go_length]; decide
+  apply h1; revert hs
   match s with
   | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 => intro _; decide
   | n + 12 => intro h; omega
 
+local macro "prove_runWrapped " k:term "," peer:term "," inp:term : tactic =>
+  `(tactic| (
+    unfold runWrapped
+    have hcmd : (ev $k).cmd = .send $peer := rfl
+    have hex : (ev $k).exit = some (0, hexBytes (nfe_str_of_hex $inp)) := rfl
+    rw [hcmd, hex, show (nfe_str_of_hex $inp) = String.ofList (nfe_chars_of_hex $inp) from rfl,
+      hexBytes_ofList]
+    decide +kernel))
+
 theorem send_runWrapped_prekey :
     runWrapped (ev 1) = true ∧ runWrapped (ev 2) = true := by
   constructor
-  · unfold runWrapped
-    have hcmd : (ev 1).cmd = .send ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩ := rfl
-    have hex : (ev 1).exit = some (0, hexBytes (nfe_str_of_hex (ev 24).input)) := rfl
-    rw [hcmd, hex,
-        show (nfe_str_of_hex (ev 24).input) = String.ofList (nfe_chars_of_hex (ev 24).input) from rfl,
-        hexBytes_ofList]
-    decide +kernel
-  · unfold runWrapped
-    have hcmd : (ev 2).cmd = .send ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩ := rfl
-    have hex : (ev 2).exit = some (0, hexBytes (nfe_str_of_hex (ev 3).input)) := rfl
-    rw [hcmd, hex,
-        show (nfe_str_of_hex (ev 3).input) = String.ofList (nfe_chars_of_hex (ev 3).input) from rfl,
-        hexBytes_ofList]
-    decide +kernel
+  · prove_runWrapped 1, ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩, (ev 24).input
+  · prove_runWrapped 2, ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩, (ev 3).input
 
 theorem send_runWrapped_whisper {s : Nat} (hs2 : 2 ≤ s) (hs12 : s < 12) :
     runWrapped (ev (sendCallOf s)) = false := by
   have h1 : ∀ k ∈ ([4, 6, 8, 10, 12, 14, 16, 18, 20, 22] : List Nat),
       runWrapped (ev k) = false := by
-    intro k hk
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
+    intro k hk; simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     rcases hk with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · unfold runWrapped
-      have hcmd : (ev 4).cmd = .send ⟨"8a6f1c2e-3b4d-4e5f-9a0b-1c2d3e4f5a6b", 1⟩ := rfl
-      have hex : (ev 4).exit = some (0, hexBytes (nfe_str_of_hex (ev 5).input)) := rfl
-      rw [hcmd, hex, show (nfe_str_of_hex (ev 5).input) = String.ofList (nfe_chars_of_hex (ev 5).input) from rfl, hexBytes_ofList]
-      decide +kernel
-    · unfold runWrapped
-      have hcmd : (ev 6).cmd = .send ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩ := rfl
-      have hex : (ev 6).exit = some (0, hexBytes (nfe_str_of_hex (ev 7).input)) := rfl
-      rw [hcmd, hex, show (nfe_str_of_hex (ev 7).input) = String.ofList (nfe_chars_of_hex (ev 7).input) from rfl, hexBytes_ofList]
-      decide +kernel
-    · unfold runWrapped
-      have hcmd : (ev 8).cmd = .send ⟨"8a6f1c2e-3b4d-4e5f-9a0b-1c2d3e4f5a6b", 1⟩ := rfl
-      have hex : (ev 8).exit = some (0, hexBytes (nfe_str_of_hex (ev 9).input)) := rfl
-      rw [hcmd, hex, show (nfe_str_of_hex (ev 9).input) = String.ofList (nfe_chars_of_hex (ev 9).input) from rfl, hexBytes_ofList]
-      decide +kernel
-    · unfold runWrapped
-      have hcmd : (ev 10).cmd = .send ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩ := rfl
-      have hex : (ev 10).exit = some (0, hexBytes (nfe_str_of_hex (ev 11).input)) := rfl
-      rw [hcmd, hex, show (nfe_str_of_hex (ev 11).input) = String.ofList (nfe_chars_of_hex (ev 11).input) from rfl, hexBytes_ofList]
-      decide +kernel
-    · unfold runWrapped
-      have hcmd : (ev 12).cmd = .send ⟨"8a6f1c2e-3b4d-4e5f-9a0b-1c2d3e4f5a6b", 1⟩ := rfl
-      have hex : (ev 12).exit = some (0, hexBytes (nfe_str_of_hex (ev 13).input)) := rfl
-      rw [hcmd, hex, show (nfe_str_of_hex (ev 13).input) = String.ofList (nfe_chars_of_hex (ev 13).input) from rfl, hexBytes_ofList]
-      decide +kernel
-    · unfold runWrapped
-      have hcmd : (ev 14).cmd = .send ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩ := rfl
-      have hex : (ev 14).exit = some (0, hexBytes (nfe_str_of_hex (ev 15).input)) := rfl
-      rw [hcmd, hex, show (nfe_str_of_hex (ev 15).input) = String.ofList (nfe_chars_of_hex (ev 15).input) from rfl, hexBytes_ofList]
-      decide +kernel
-    · unfold runWrapped
-      have hcmd : (ev 16).cmd = .send ⟨"8a6f1c2e-3b4d-4e5f-9a0b-1c2d3e4f5a6b", 1⟩ := rfl
-      have hex : (ev 16).exit = some (0, hexBytes (nfe_str_of_hex (ev 17).input)) := rfl
-      rw [hcmd, hex, show (nfe_str_of_hex (ev 17).input) = String.ofList (nfe_chars_of_hex (ev 17).input) from rfl, hexBytes_ofList]
-      decide +kernel
-    · unfold runWrapped
-      have hcmd : (ev 18).cmd = .send ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩ := rfl
-      have hex : (ev 18).exit = some (0, hexBytes (nfe_str_of_hex (ev 19).input)) := rfl
-      rw [hcmd, hex, show (nfe_str_of_hex (ev 19).input) = String.ofList (nfe_chars_of_hex (ev 19).input) from rfl, hexBytes_ofList]
-      decide +kernel
-    · unfold runWrapped
-      have hcmd : (ev 20).cmd = .send ⟨"8a6f1c2e-3b4d-4e5f-9a0b-1c2d3e4f5a6b", 1⟩ := rfl
-      have hex : (ev 20).exit = some (0, hexBytes (nfe_str_of_hex (ev 21).input)) := rfl
-      rw [hcmd, hex, show (nfe_str_of_hex (ev 21).input) = String.ofList (nfe_chars_of_hex (ev 21).input) from rfl, hexBytes_ofList]
-      decide +kernel
-    · unfold runWrapped
-      have hcmd : (ev 22).cmd = .send ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩ := rfl
-      have hex : (ev 22).exit = some (0, hexBytes (nfe_str_of_hex (ev 23).input)) := rfl
-      rw [hcmd, hex, show (nfe_str_of_hex (ev 23).input) = String.ofList (nfe_chars_of_hex (ev 23).input) from rfl, hexBytes_ofList]
-      decide +kernel
-  apply h1
-  revert hs2 hs12
+    · prove_runWrapped 4, ⟨"8a6f1c2e-3b4d-4e5f-9a0b-1c2d3e4f5a6b", 1⟩, (ev 5).input
+    · prove_runWrapped 6, ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩, (ev 7).input
+    · prove_runWrapped 8, ⟨"8a6f1c2e-3b4d-4e5f-9a0b-1c2d3e4f5a6b", 1⟩, (ev 9).input
+    · prove_runWrapped 10, ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩, (ev 11).input
+    · prove_runWrapped 12, ⟨"8a6f1c2e-3b4d-4e5f-9a0b-1c2d3e4f5a6b", 1⟩, (ev 13).input
+    · prove_runWrapped 14, ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩, (ev 15).input
+    · prove_runWrapped 16, ⟨"8a6f1c2e-3b4d-4e5f-9a0b-1c2d3e4f5a6b", 1⟩, (ev 17).input
+    · prove_runWrapped 18, ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩, (ev 19).input
+    · prove_runWrapped 20, ⟨"8a6f1c2e-3b4d-4e5f-9a0b-1c2d3e4f5a6b", 1⟩, (ev 21).input
+    · prove_runWrapped 22, ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩, (ev 23).input
+  apply h1; revert hs2 hs12
   match s with
   | 0 | 1 => intro h _; omega
   | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 => intro _ _; decide
@@ -368,41 +276,6 @@ theorem nextBundleIds_non_init {k : Nat} (hk0 : k ≠ 0) (hk25 : k < 25)
   | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 => rfl
   | n + 25 => omega
 
-private def ev5InFast : HwBytes := hexBytes.go hexDigit (nfe_chars_of_hex (ev 5).input)
-private theorem ev5In_eq : (ev 5).input = ev5InFast := by
-  rw [show (ev 5).input = hexBytes (nfe_str_of_hex (ev 5).input) from rfl,
-      show (nfe_str_of_hex (ev 5).input) = String.ofList (nfe_chars_of_hex (ev 5).input) from rfl,
-      hexBytes_ofList]
-  rfl
-
-private def ev9InFast : HwBytes := hexBytes.go hexDigit (nfe_chars_of_hex (ev 9).input)
-private theorem ev9In_eq : (ev 9).input = ev9InFast := by
-  rw [show (ev 9).input = hexBytes (nfe_str_of_hex (ev 9).input) from rfl,
-      show (nfe_str_of_hex (ev 9).input) = String.ofList (nfe_chars_of_hex (ev 9).input) from rfl,
-      hexBytes_ofList]
-  rfl
-
-private def ev13InFast : HwBytes := hexBytes.go hexDigit (nfe_chars_of_hex (ev 13).input)
-private theorem ev13In_eq : (ev 13).input = ev13InFast := by
-  rw [show (ev 13).input = hexBytes (nfe_str_of_hex (ev 13).input) from rfl,
-      show (nfe_str_of_hex (ev 13).input) = String.ofList (nfe_chars_of_hex (ev 13).input) from rfl,
-      hexBytes_ofList]
-  rfl
-
-private def ev17InFast : HwBytes := hexBytes.go hexDigit (nfe_chars_of_hex (ev 17).input)
-private theorem ev17In_eq : (ev 17).input = ev17InFast := by
-  rw [show (ev 17).input = hexBytes (nfe_str_of_hex (ev 17).input) from rfl,
-      show (nfe_str_of_hex (ev 17).input) = String.ofList (nfe_chars_of_hex (ev 17).input) from rfl,
-      hexBytes_ofList]
-  rfl
-
-private def ev21InFast : HwBytes := hexBytes.go hexDigit (nfe_chars_of_hex (ev 21).input)
-private theorem ev21In_eq : (ev 21).input = ev21InFast := by
-  rw [show (ev 21).input = hexBytes (nfe_str_of_hex (ev 21).input) from rfl,
-      show (nfe_str_of_hex (ev 21).input) = String.ofList (nfe_chars_of_hex (ev 21).input) from rfl,
-      hexBytes_ofList]
-  rfl
-
 private def checkWhisperFast' (b : HwBytes) (pkIdx : Fin 16) : Bool :=
   match b with
   | tag :: body =>
@@ -413,124 +286,66 @@ private def checkWhisperFast' (b : HwBytes) (pkIdx : Fin 16) : Bool :=
   | [] => false
 
 private theorem whisperInputSpec_of_check' {e : RunEvent} {fast : HwBytes} {pkIdx : Fin 16}
-    (hcmd : ∃ peer, e.cmd = .recv peer)
-    (heq : e.input = fast)
+    (hcmd : ∃ peer, e.cmd = .recv peer) (heq : e.input = fast)
     (hc : checkWhisperFast' fast pkIdx = true) :
     WhisperInputSpec e pkIdx := by
   unfold checkWhisperFast' at hc
   cases fast with
   | nil => cases hc
   | cons tag body =>
-    dsimp only at hc
-    simp only [Bool.and_eq_true, beq_iff_eq] at hc
-    rcases hc with ⟨htag, hrest⟩
-    subst htag
+    dsimp only at hc; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+    rcases hc with ⟨rfl, hrest⟩
     cases htr : CryptoGames.LibsignalSession.SignalMessage.tryFrom protoSignalCodec body with
     | error _ => rw [htr] at hrest; cases hrest
     | ok m =>
-      rw [htr] at hrest
-      simp only [Bool.and_eq_true, beq_iff_eq] at hrest
+      rw [htr] at hrest; simp only [Bool.and_eq_true, beq_iff_eq] at hrest
       obtain ⟨peer, hp⟩ := hcmd
       refine ⟨?_, ?_, body, m, heq, htr, hrest.1, hrest.2⟩
       · unfold runWrapped; rw [hp, heq]; simp
       · rw [heq]; unfold parsePreKeyWire; simp [wireWhisperTag, wirePrekeyTag]
 
 theorem ev5_whisper : WhisperInputSpec (ev 5) ⟨5, by decide⟩ :=
-  whisperInputSpec_of_check' ⟨_, rfl⟩ ev5In_eq (by decide +kernel)
-
+  whisperInputSpec_of_check' ⟨_, rfl⟩ (by rw_hex_fast (ev 5).input) (by decide +kernel)
 theorem ev9_whisper : WhisperInputSpec (ev 9) ⟨7, by decide⟩ :=
-  whisperInputSpec_of_check' ⟨_, rfl⟩ ev9In_eq (by decide +kernel)
-
+  whisperInputSpec_of_check' ⟨_, rfl⟩ (by rw_hex_fast (ev 9).input) (by decide +kernel)
 theorem ev13_whisper : WhisperInputSpec (ev 13) ⟨9, by decide⟩ :=
-  whisperInputSpec_of_check' ⟨_, rfl⟩ ev13In_eq (by decide +kernel)
-
+  whisperInputSpec_of_check' ⟨_, rfl⟩ (by rw_hex_fast (ev 13).input) (by decide +kernel)
 theorem ev17_whisper : WhisperInputSpec (ev 17) ⟨11, by decide⟩ :=
-  whisperInputSpec_of_check' ⟨_, rfl⟩ ev17In_eq (by decide +kernel)
-
+  whisperInputSpec_of_check' ⟨_, rfl⟩ (by rw_hex_fast (ev 17).input) (by decide +kernel)
 theorem ev21_whisper : WhisperInputSpec (ev 21) ⟨13, by decide⟩ :=
-  whisperInputSpec_of_check' ⟨_, rfl⟩ ev21In_eq (by decide +kernel)
+  whisperInputSpec_of_check' ⟨_, rfl⟩ (by rw_hex_fast (ev 21).input) (by decide +kernel)
 
-theorem ev5_coins_idx :
-    evictedSecretIdx (clamp (((ev 5).coins).take 32)) = some ⟨6, by decide⟩ := by
-  rw [show (ev 5).coins = hexBytes (nfe_str_of_hex (ev 5).coins) from rfl,
-      show (nfe_str_of_hex (ev 5).coins) = String.ofList (nfe_chars_of_hex (ev 5).coins) from rfl,
-      hexBytes_ofList]
-  decide +kernel
-
-theorem ev9_coins_idx :
-    evictedSecretIdx (clamp (((ev 9).coins).take 32)) = some ⟨8, by decide⟩ := by
-  rw [show (ev 9).coins = hexBytes (nfe_str_of_hex (ev 9).coins) from rfl,
-      show (nfe_str_of_hex (ev 9).coins) = String.ofList (nfe_chars_of_hex (ev 9).coins) from rfl,
-      hexBytes_ofList]
-  decide +kernel
-
-theorem ev13_coins_idx :
-    evictedSecretIdx (clamp (((ev 13).coins).take 32)) = some ⟨10, by decide⟩ := by
-  rw [show (ev 13).coins = hexBytes (nfe_str_of_hex (ev 13).coins) from rfl,
-      show (nfe_str_of_hex (ev 13).coins) = String.ofList (nfe_chars_of_hex (ev 13).coins) from rfl,
-      hexBytes_ofList]
-  decide +kernel
-
-theorem ev17_coins_idx :
-    evictedSecretIdx (clamp (((ev 17).coins).take 32)) = some ⟨12, by decide⟩ := by
-  rw [show (ev 17).coins = hexBytes (nfe_str_of_hex (ev 17).coins) from rfl,
-      show (nfe_str_of_hex (ev 17).coins) = String.ofList (nfe_chars_of_hex (ev 17).coins) from rfl,
-      hexBytes_ofList]
-  decide +kernel
-
-theorem ev21_coins_idx :
-    evictedSecretIdx (clamp (((ev 21).coins).take 32)) = some ⟨14, by decide⟩ := by
-  rw [show (ev 21).coins = hexBytes (nfe_str_of_hex (ev 21).coins) from rfl,
-      show (nfe_str_of_hex (ev 21).coins) = String.ofList (nfe_chars_of_hex (ev 21).coins) from rfl,
-      hexBytes_ofList]
-  decide +kernel
+theorem ev5_coins_idx : evictedSecretIdx (clamp (((ev 5).coins).take 32)) = some ⟨6, by decide⟩ := by
+  rw_hex_fast (ev 5).coins; decide +kernel
+theorem ev9_coins_idx : evictedSecretIdx (clamp (((ev 9).coins).take 32)) = some ⟨8, by decide⟩ := by
+  rw_hex_fast (ev 9).coins; decide +kernel
+theorem ev13_coins_idx : evictedSecretIdx (clamp (((ev 13).coins).take 32)) = some ⟨10, by decide⟩ := by
+  rw_hex_fast (ev 13).coins; decide +kernel
+theorem ev17_coins_idx : evictedSecretIdx (clamp (((ev 17).coins).take 32)) = some ⟨12, by decide⟩ := by
+  rw_hex_fast (ev 17).coins; decide +kernel
+theorem ev21_coins_idx : evictedSecretIdx (clamp (((ev 21).coins).take 32)) = some ⟨14, by decide⟩ := by
+  rw_hex_fast (ev 21).coins; decide +kernel
 
 theorem active_recv_coins_ge_32 {k : Nat}
     (hk : k ∈ recvCallIndices) (hne24 : k ≠ 24) :
     32 ≤ (ev k).coins.length := by
   simp only [recvCallIndices, List.mem_cons, List.not_mem_nil, or_false] at hk
   rcases hk with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · rw [show (ev 3).coins = hexBytes (nfe_str_of_hex (ev 3).coins) from rfl,
-        show (nfe_str_of_hex (ev 3).coins) = String.ofList (nfe_chars_of_hex (ev 3).coins) from rfl,
-        hexBytes_ofList, hexBytes_go_length]; decide
-  · rw [show (ev 5).coins = hexBytes (nfe_str_of_hex (ev 5).coins) from rfl,
-        show (nfe_str_of_hex (ev 5).coins) = String.ofList (nfe_chars_of_hex (ev 5).coins) from rfl,
-        hexBytes_ofList, hexBytes_go_length]; decide
-  · rw [show (ev 7).coins = hexBytes (nfe_str_of_hex (ev 7).coins) from rfl,
-        show (nfe_str_of_hex (ev 7).coins) = String.ofList (nfe_chars_of_hex (ev 7).coins) from rfl,
-        hexBytes_ofList, hexBytes_go_length]; decide
-  · rw [show (ev 9).coins = hexBytes (nfe_str_of_hex (ev 9).coins) from rfl,
-        show (nfe_str_of_hex (ev 9).coins) = String.ofList (nfe_chars_of_hex (ev 9).coins) from rfl,
-        hexBytes_ofList, hexBytes_go_length]; decide
-  · rw [show (ev 11).coins = hexBytes (nfe_str_of_hex (ev 11).coins) from rfl,
-        show (nfe_str_of_hex (ev 11).coins) = String.ofList (nfe_chars_of_hex (ev 11).coins) from rfl,
-        hexBytes_ofList, hexBytes_go_length]; decide
-  · rw [show (ev 13).coins = hexBytes (nfe_str_of_hex (ev 13).coins) from rfl,
-        show (nfe_str_of_hex (ev 13).coins) = String.ofList (nfe_chars_of_hex (ev 13).coins) from rfl,
-        hexBytes_ofList, hexBytes_go_length]; decide
-  · rw [show (ev 15).coins = hexBytes (nfe_str_of_hex (ev 15).coins) from rfl,
-        show (nfe_str_of_hex (ev 15).coins) = String.ofList (nfe_chars_of_hex (ev 15).coins) from rfl,
-        hexBytes_ofList, hexBytes_go_length]; decide
-  · rw [show (ev 17).coins = hexBytes (nfe_str_of_hex (ev 17).coins) from rfl,
-        show (nfe_str_of_hex (ev 17).coins) = String.ofList (nfe_chars_of_hex (ev 17).coins) from rfl,
-        hexBytes_ofList, hexBytes_go_length]; decide
-  · rw [show (ev 19).coins = hexBytes (nfe_str_of_hex (ev 19).coins) from rfl,
-        show (nfe_str_of_hex (ev 19).coins) = String.ofList (nfe_chars_of_hex (ev 19).coins) from rfl,
-        hexBytes_ofList, hexBytes_go_length]; decide
-  · rw [show (ev 21).coins = hexBytes (nfe_str_of_hex (ev 21).coins) from rfl,
-        show (nfe_str_of_hex (ev 21).coins) = String.ofList (nfe_chars_of_hex (ev 21).coins) from rfl,
-        hexBytes_ofList, hexBytes_go_length]; decide
-  · rw [show (ev 23).coins = hexBytes (nfe_str_of_hex (ev 23).coins) from rfl,
-        show (nfe_str_of_hex (ev 23).coins) = String.ofList (nfe_chars_of_hex (ev 23).coins) from rfl,
-        hexBytes_ofList, hexBytes_go_length]; decide
+  · rw_hex_fast (ev 3).coins; rw [hexBytes_go_length]; decide
+  · rw_hex_fast (ev 5).coins; rw [hexBytes_go_length]; decide
+  · rw_hex_fast (ev 7).coins; rw [hexBytes_go_length]; decide
+  · rw_hex_fast (ev 9).coins; rw [hexBytes_go_length]; decide
+  · rw_hex_fast (ev 11).coins; rw [hexBytes_go_length]; decide
+  · rw_hex_fast (ev 13).coins; rw [hexBytes_go_length]; decide
+  · rw_hex_fast (ev 15).coins; rw [hexBytes_go_length]; decide
+  · rw_hex_fast (ev 17).coins; rw [hexBytes_go_length]; decide
+  · rw_hex_fast (ev 19).coins; rw [hexBytes_go_length]; decide
+  · rw_hex_fast (ev 21).coins; rw [hexBytes_go_length]; decide
+  · rw_hex_fast (ev 23).coins; rw [hexBytes_go_length]; decide
   · exact absurd rfl hne24
 
 private def ev3InFast' : HwBytes := hexBytes.go hexDigit (nfe_chars_of_hex (ev 3).input)
-private theorem ev3In_eq' : (ev 3).input = ev3InFast' := by
-  rw [show (ev 3).input = hexBytes (nfe_str_of_hex (ev 3).input) from rfl,
-      show (nfe_str_of_hex (ev 3).input) = String.ofList (nfe_chars_of_hex (ev 3).input) from rfl,
-      hexBytes_ofList]
-  rfl
+private theorem ev3In_eq' : (ev 3).input = ev3InFast' := by rw_hex_fast (ev 3).input; rfl
 
 private theorem ev3_full_check :
     ((parsePreKeyWire ev3InFast').map fun p =>
@@ -576,8 +391,7 @@ theorem not_kyberMismatch_ev3 {r : ProtocolSetup} {p : PreKeyFields}
   rw [hct] at hpct
   injection hpct with hkk
   have hct_eq : ct = w0.kyberCts.headD [] := by
-    unfold kyberKey at hkk
-    exact (List.cons.inj hkk).2.symm
+    unfold kyberKey at hkk; exact (List.cons.inj hkk).2.symm
   subst hct_eq
   have hmem : w0.kyberCts.headD [] ∈ w0.kyberCts := List.mem_of_getElem? (rfl : w0.kyberCts[0]? = _)
   exact hndec (hkyber _ hmem e ss helen henc)

@@ -38,16 +38,14 @@ open CryptoProofLib.Refinement (ExternInterpretation)
 
 /-! ## List helpers -/
 
-theorem b5_mem_tail_append {α : Type} {l₁ l₂ : List α} {v : α} (h : v ∈ (l₁ ++ l₂).tail) :
-    v ∈ l₁.tail ∨ v ∈ l₂ := by
+theorem b5_mem_tail_append {α : Type} {l₁ l₂ : List α} {v : α} (h : v ∈ (l₁ ++ l₂).tail) : v ∈ l₁.tail ∨ v ∈ l₂ := by
   cases l₁ with
   | nil => exact Or.inr (List.mem_of_mem_tail h)
   | cons x t =>
     simp only [List.cons_append, List.tail_cons, List.mem_append] at h
     exact h
 
-theorem b5_mem_tail_take {α : Type} {l : List α} {n : Nat} {v : α} (h : v ∈ (l.take n).tail) :
-    v ∈ l.tail := by
+theorem b5_mem_tail_take {α : Type} {l : List α} {n : Nat} {v : α} (h : v ∈ (l.take n).tail) : v ∈ l.tail := by
   cases l with
   | nil => simp at h
   | cons x t =>
@@ -69,16 +67,14 @@ theorem b5_mem_tail_of_getElem? {α : Type} {l : List α} {k : Nat} {b : α} (hk
     simp only [List.getElem?_cons_succ] at h
     exact List.mem_of_getElem? h
 
-theorem b5_getElem?_append_length {α : Type} (l₁ l₂ : List α) :
-    (l₁ ++ l₂)[l₁.length]? = l₂.head? := by
+theorem b5_getElem?_append_length {α : Type} (l₁ l₂ : List α) : (l₁ ++ l₂)[l₁.length]? = l₂.head? := by
   induction l₁ with
   | nil => cases l₂ <;> rfl
   | cons x t ih =>
     simp only [List.cons_append, List.length_cons, List.getElem?_cons_succ]
     exact ih
 
-theorem b5_forall₂_getElem? {α β : Type} {R : α → β → Prop} {xs : List α} {ys : List β}
-    (h : List.Forall₂ R xs ys) :
+theorem b5_forall₂_getElem? {α β : Type} {R : α → β → Prop} {xs : List α} {ys : List β} (h : List.Forall₂ R xs ys) :
     ∀ {i : Nat} {y : β}, ys[i]? = some y → ∃ x, xs[i]? = some x ∧ R x y := by
   induction h with
   | nil => intro i y hy; simp at hy
@@ -116,8 +112,7 @@ def b5_ownVis (m : Move) (tr : ExecTrace) : List VisEntry :=
     ⟨.recv, [], .unconstrained, none⟩ :: draws.map fun n => ⟨.rng, [], .fresh n, none⟩
   | _ => []
 
-theorem b5_vis_eq (m : Move) (tr : ExecTrace) :
-    m.vis tr = b5_ownVis m tr ++ exposures tr (m.next tr) := by
+theorem b5_vis_eq (m : Move) (tr : ExecTrace) : m.vis tr = b5_ownVis m tr ++ exposures tr (m.next tr) := by
   cases m <;> rfl
 
 theorem b5_pqExposureAt_kind {tr' : ExecTrace} {j : Nat} {v : VisEntry}
@@ -133,24 +128,21 @@ theorem b5_trExposureAt_kind {tr' : ExecTrace} {j : Nat} {v : VisEntry}
     first | rfl | cases h
 
 /-- Every exposure entry is a `leak`. -/
-theorem b5_exposures_kind {tr tr' : ExecTrace} {v : VisEntry} (h : v ∈ exposures tr tr') :
-    v.kind = .leak := by
+theorem b5_exposures_kind {tr tr' : ExecTrace} {v : VisEntry} (h : v ∈ exposures tr tr') : v.kind = .leak := by
   simp only [exposures, List.mem_append, List.mem_filterMap] at h
   rcases h with ⟨j, _, hj⟩ | ⟨j, _, hj⟩
   · exact b5_pqExposureAt_kind hj
   · exact b5_trExposureAt_kind hj
 
 /-- The setup's entries are all `leak`s (it has no own entries). -/
-theorem b5_setup_vis_leak (r : ProtocolSetup) (tr : ExecTrace) :
-    ∀ v ∈ r.setupMove.vis tr, v.kind = .leak := by
+theorem b5_setup_vis_leak (r : ProtocolSetup) (tr : ExecTrace) : ∀ v ∈ r.setupMove.vis tr, v.kind = .leak := by
   intro v hv
   rw [b5_vis_eq] at hv
   have h0 : b5_ownVis r.setupMove tr = [] := rfl
   rw [h0, List.nil_append] at hv
   exact b5_exposures_kind hv
 
-theorem b5_aliceDraws_kind (d : Option Nat) :
-    ∀ (l : List DY.Bytes), ∀ v ∈ aliceDraws d l, v.kind = .rng
+theorem b5_aliceDraws_kind (d : Option Nat) : ∀ (l : List DY.Bytes), ∀ v ∈ aliceDraws d l, v.kind = .rng
   | [] => by simp [aliceDraws]
   | [ek] => by simp [aliceDraws, rngEntry]
   | ek :: entropy :: rest => by
@@ -184,8 +176,7 @@ theorem b5_bobVis_tail {tr tr' : ExecTrace} {mh : PQXDH.PreKeyMsgHandles}
       subst hv
       exact ⟨by simp, by simp⟩
 
-theorem b5_encDraws_tail : ∀ (l : List (DY.Bytes × Nat)),
-    ∀ v ∈ (encDraws l).tail, v.kind ≠ .recv ∧ v.kind ≠ .pt
+theorem b5_encDraws_tail : ∀ (l : List (DY.Bytes × Nat)), ∀ v ∈ (encDraws l).tail, v.kind ≠ .recv ∧ v.kind ≠ .pt
   | [] => by simp [encDraws]
   | (m, c) :: rest => by
     intro v hv
@@ -226,8 +217,7 @@ theorem b5_decVis_tail {tr tr' : ExecTrace} {si i : Nat} {w : Bool} {v : VisEntr
       subst hv
       exact ⟨by simp, by simp⟩
 
-theorem b5_reject_tail {draws : List Nat} {v : VisEntry}
-    (hv : v ∈ ((⟨.recv, [], .unconstrained, none⟩ : VisEntry) ::
+theorem b5_reject_tail {draws : List Nat} {v : VisEntry} (hv : v ∈ ((⟨.recv, [], .unconstrained, none⟩ : VisEntry) ::
       draws.map fun n => (⟨.rng, [], .fresh n, none⟩ : VisEntry)).tail) :
     v.kind ≠ .recv ∧ v.kind ≠ .pt := by
   simp only [List.tail_cons, List.mem_map] at hv
@@ -279,8 +269,7 @@ theorem b5_ownVis_tail (m : Move) (tr : ExecTrace) {v : VisEntry}
     exact (b5_not_mem_tail_nil hv).elim
 
 /-- `.recv` and `.pt` entries appear only as the first visible entry of a move. -/
-theorem vis_tail_not_recv_pt (m : Move) (tr : ExecTrace) :
-    ∀ v ∈ (m.vis tr).tail, v.kind ≠ .recv ∧ v.kind ≠ .pt := by
+theorem vis_tail_not_recv_pt (m : Move) (tr : ExecTrace) : ∀ v ∈ (m.vis tr).tail, v.kind ≠ .recv ∧ v.kind ≠ .pt := by
   intro v hv
   rw [b5_vis_eq] at hv
   rcases b5_mem_tail_append hv with hv | hv
@@ -300,19 +289,15 @@ theorem vis_tail_not_recv_pt (m : Move) (tr : ExecTrace) :
   | m :: ms, tr => b5_NoCutMove B (m.vis tr) ∧ b5_NoCutFrom B ms (m.next tr)
 
 theorem b5_noCutFrom_of_mem (B : VisEntry → VisEntry → Prop) :
-    ∀ (L : List Move), (∀ m ∈ L, ∀ tr, b5_NoCutMove B (m.vis tr)) →
-      ∀ tr, b5_NoCutFrom B L tr
+    ∀ (L : List Move), (∀ m ∈ L, ∀ tr, b5_NoCutMove B (m.vis tr)) → ∀ tr, b5_NoCutFrom B L tr
   | [], _, _ => trivial
   | m :: L, h, tr =>
-    ⟨h m (List.mem_cons_self ..) tr,
-      b5_noCutFrom_of_mem B L (fun m' hm' => h m' (List.mem_cons_of_mem _ hm')) _⟩
+    ⟨h m (List.mem_cons_self ..) tr, b5_noCutFrom_of_mem B L (fun m' hm' => h m' (List.mem_cons_of_mem _ hm')) _⟩
 
 /-- An admissible cut at position `n` of a run's visible entries occurs at a move boundary. -/
 theorem b5_split_core (B : VisEntry → VisEntry → Prop) :
-    ∀ (L : List Move) (tr : ExecTrace) (n : Nat), b5_NoCutFrom B L tr →
-      n ≤ (runMoves L tr).2.length →
-      (∀ a b, 0 < n → (runMoves L tr).2[n - 1]? = some a → (runMoves L tr).2[n]? = some b →
-        B a b) →
+    ∀ (L : List Move) (tr : ExecTrace) (n : Nat), b5_NoCutFrom B L tr → n ≤ (runMoves L tr).2.length →
+      (∀ a b, 0 < n → (runMoves L tr).2[n - 1]? = some a → (runMoves L tr).2[n]? = some b → B a b) →
       ∃ L₀ L₁, L = L₀ ++ L₁ ∧ (runMoves L₀ tr).2.length = n
   | [], tr, n, _, hn, _ => by
     refine ⟨[], [], rfl, ?_⟩
@@ -347,15 +332,12 @@ theorem b5_split_core (B : VisEntry → VisEntry → Prop) :
         exact ⟨[], m :: L, rfl, rfl⟩
       · exfalso
         have hlt : n < (m.vis tr).length := by omega
-        have ea : (m.vis tr)[n - 1]? = some (m.vis tr)[n - 1] :=
-          List.getElem?_eq_getElem (by omega)
+        have ea : (m.vis tr)[n - 1]? = some (m.vis tr)[n - 1] := List.getElem?_eq_getElem (by omega)
         have eb : (m.vis tr)[n]? = some (m.vis tr)[n] := List.getElem?_eq_getElem hlt
         have e1 : (m.vis tr ++ (runMoves L (m.next tr)).2)[n - 1]? = (m.vis tr)[n - 1]? :=
           List.getElem?_append_left (by omega)
-        have e2 : (m.vis tr ++ (runMoves L (m.next tr)).2)[n]? = (m.vis tr)[n]? :=
-          List.getElem?_append_left hlt
-        exact hnc1 n _ _ (by omega) ea eb
-          (hcut _ _ (by omega) (e1.trans ea) (e2.trans eb))
+        have e2 : (m.vis tr ++ (runMoves L (m.next tr)).2)[n]? = (m.vis tr)[n]? := List.getElem?_append_left hlt
+        exact hnc1 n _ _ (by omega) ea eb (hcut _ _ (by omega) (e1.trans ea) (e2.trans eb))
 
 theorem modelRun_prefix_of_reachable {r : ProtocolSetup} {ms₀ δ : List Move}
     (h : ModelRun r (ms₀ ++ δ)) (_hr : (runTraceMoves r ms₀).Reachable reachability) :
@@ -367,10 +349,8 @@ run splits at a move boundary. -/
 theorem matchedPrefix_split_of_noCut
     {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms : List Move}
-    {acc blk : List MachineEvent}
-    (B : VisEntry → VisEntry → Prop)
-    (h : MatchedPrefix interpretation r S who g ms (acc ++ blk))
-    (hnc : b5_NoCutFrom B (r.setupMove :: ms) Trace.nil)
+    {acc blk : List MachineEvent} (B : VisEntry → VisEntry → Prop)
+    (h : MatchedPrefix interpretation r S who g ms (acc ++ blk)) (hnc : b5_NoCutFrom B (r.setupMove :: ms) Trace.nil)
     (hcut : ∀ a b, 0 < acc.length → (runVis r ms)[acc.length - 1]? = some a →
       (runVis r ms)[acc.length]? = some b → B a b)
     (hnil : acc = [] → runVis r [] = [])
@@ -379,8 +359,7 @@ theorem matchedPrefix_split_of_noCut
         have hk := h.2.1.2.2.1.2.2 ms₀.length
         rwa [he, List.take_left] at hk) :
     ∃ ms₀ δ, ms = ms₀ ++ δ ∧ MatchedPrefix interpretation r S who g ms₀ acc ∧
-      List.Forall₂ (EventMatchesEntry interpretation r S g) blk
-        (runMoves δ (runTraceMoves r ms₀)).2 := by
+      List.Forall₂ (EventMatchesEntry interpretation r S g) blk (runMoves δ (runTraceMoves r ms₀)).2 := by
   obtain ⟨hc, hrun, hrole, hpath, hread, hfor⟩ := h
   have hlen : (acc ++ blk).length = (runVis r ms).length := b5_forall₂_length hfor
   have hV : runVis r ms = (runMoves (r.setupMove :: ms) Trace.nil).2 := rfl
@@ -393,9 +372,7 @@ theorem matchedPrefix_split_of_noCut
     have h0 := hnil rfl
     have hsplit := runVis_append r [] ms
     rw [List.nil_append, h0, List.nil_append] at hsplit
-    refine ⟨[], ms, rfl,
-      ⟨hc, modelRun_prefix (ms₀ := []) (δ := ms) hrun,
-        roleFaithful_nil r who,
+    refine ⟨[], ms, rfl, ⟨hc, modelRun_prefix (ms₀ := []) (δ := ms) hrun, roleFaithful_nil r who,
         pathFaithful_nil interpretation r S g [],
         fun _ hev => by simp at hev,
         ?_⟩,
@@ -411,10 +388,7 @@ theorem matchedPrefix_split_of_noCut
     obtain ⟨h1, h2⟩ := eventsMatch_append_split hfor
     rw [hlen₀, List.take_left] at h1
     rw [hlen₀, List.drop_left] at h2
-    exact ⟨L₀, L₁, rfl,
-      ⟨hc, modelRun_prefix hrun,
-        roleFaithful_prefix hrole,
-        pathFaithful_prefix hpath,
+    exact ⟨L₀, L₁, rfl, ⟨hc, modelRun_prefix hrun, roleFaithful_prefix hrole, pathFaithful_prefix hpath,
         readFaithful_prefix hlen₀.symm hread,
         h1⟩,
       h2⟩
@@ -425,18 +399,15 @@ theorem matchedPrefix_split_of_noCut
 `.pt` event (or is empty). -/
 theorem matchedPrefix_split {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms : List Move}
-    {acc blk : List MachineEvent}
-    (h : MatchedPrefix interpretation r S who g ms (acc ++ blk))
+    {acc blk : List MachineEvent} (h : MatchedPrefix interpretation r S who g ms (acc ++ blk))
     (hblk : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
     (hreach : ∀ ms₀ δ, ms = ms₀ ++ δ → (runTraceMoves r ms₀).Reachable reachability :=
       fun ms₀ δ he => by
         have hk := h.2.1.2.2.1.2.2 ms₀.length
         rwa [he, List.take_left] at hk) :
     ∃ ms₀ δ, ms = ms₀ ++ δ ∧ MatchedPrefix interpretation r S who g ms₀ acc ∧
-      List.Forall₂ (EventMatchesEntry interpretation r S g) blk
-        (runMoves δ (runTraceMoves r ms₀)).2 := by
-  have hfor : List.Forall₂ (EventMatchesEntry interpretation r S g) (acc ++ blk) (runVis r ms) :=
-    h.2.2.2.2.2
+      List.Forall₂ (EventMatchesEntry interpretation r S g) blk (runMoves δ (runTraceMoves r ms₀)).2 := by
+  have hfor : List.Forall₂ (EventMatchesEntry interpretation r S g) (acc ++ blk) (runVis r ms) := h.2.2.2.2.2
   refine matchedPrefix_split_of_noCut (fun _ b => b.kind = .recv ∨ b.kind = .pt) h
     (b5_noCutFrom_of_mem _ _ (fun m _ tr k a b hk _ hb hB => by
       have := vis_tail_not_recv_pt m tr b (b5_mem_tail_of_getElem? hk hb)

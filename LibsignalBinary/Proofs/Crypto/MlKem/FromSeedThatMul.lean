@@ -37,8 +37,8 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedThatMul
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp MachineRegs Reaches regsOwn ptsTo)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (SepProp MachineRegs Reaches regsOwn ptsTo)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSubBase (poly32Bytes)
 open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedMulBase (
   polyQ3Bytes ptsTo_poly32Bytes_quarters polyQ3Bytes_eq
@@ -154,16 +154,16 @@ theorem step_ntt_mul_all {onExit : ProcessOutcome → Prop}
   have hs2 : (sp + 0x2730#64) + 0x100#64 = sp + 0x2830#64 := by rw [BitVec.add_assoc]; rfl
   have hs3 : (sp + 0x2730#64) + 0x180#64 = sp + 0x28b0#64 := by rw [BitVec.add_assoc]; rfl
   rw [hs1, hs2, hs3]
-  refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+  refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
     (step_mul_q0 (a := a) (b := b) hc hx1 hx2 hx3 hx4 hx5 hx6 hx7 hx8 hx9 hx10 hx19
       fun rb1 hc1 h1_1 h2_1 h3_1 h4_1 h5_1 h6_1 h7_1 h8_1 h9_1 h10_1 h19_1 _ => ?_)
-  refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+  refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
     (step_mul_q1 (a := a) (b := b) hc1 h1_1 h2_1 h3_1 h4_1 h5_1 h6_1 h7_1 h8_1 h9_1 h10_1 h19_1
       fun rb2 hc2 h1_2 h2_2 h3_2 h4_2 h5_2 h6_2 h7_2 h8_2 h9_2 h10_2 h19_2 _ => ?_)
-  refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+  refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
     (step_mul_q2 (a := a) (b := b) hc2 h1_2 h2_2 h3_2 h4_2 h5_2 h6_2 h7_2 h8_2 h9_2 h10_2 h19_2
       fun rb3 hc3 h1_3 h2_3 h3_3 h4_3 h5_3 h6_3 h7_3 h8_3 h9_3 h10_3 h19_3 _ => ?_)
-  refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+  refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
     (step_mul_q3 (a := a) (b := b) hc3 h1_3 h2_3 h3_3 h4_3 h5_3 h6_3 h7_3 h8_3 h9_3 h10_3 h19_3
       fun rb4 hc4 h1_4 h2_4 h3_4 h4_4 hv3_4 h8_4 h9_4 h10_4 => ?_)
   have hgoal := hcont rb4 hc4 h1_4 h2_4 h3_4 h4_4 hv3_4 h8_4 h9_4 h10_4

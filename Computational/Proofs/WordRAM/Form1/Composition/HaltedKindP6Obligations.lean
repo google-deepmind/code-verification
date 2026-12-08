@@ -14,30 +14,13 @@ public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachInst
 public import Computational.Proofs.E2E.Dsl.CompositionHaltedReds  -- proof-setup: allow-public-import (redsHalted)
 public import Computational.Proofs.E2E.Dsl.M4ReductionsIface  -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.Dsl.PrefixRedHaltedByKind  -- proof-setup: allow-public-import (onlineClampedBudget)
-public import Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedKindReachSem  -- proof-setup: allow-public-import (KindAnsSemH)
+public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindV2Base  -- proof-setup: allow-public-import (KindAnsSemH)
 
 /-!
 # #66 P6 Obligations (`HaltedKindP6Obligations`)
 
 Untrusted, proofs only. Named standalone `Prop`s for the `HaltedKindRedCodeResidualWide`
-conjuncts that the P6 skeleton (`HaltedKindP6Close`) takes as hypotheses and that the
-owners target. Each `Prop` is the verbatim residual conjunct at the P6 instance
-`rc := kindNatRC`, `InvN := kindInvN`, `Reach := kindReach`, `f0/f1 := kindF0/kindF1`,
-`cInit/wInit/cFin/wFin/cStepK/wStepK := cInitK/wInitK/cFinK/wFinK/cStepKK/wStepKK`,
-generic in the query codec spec `qcs` (P6 uses `compKindQueryCodecSpec17`).
-
-* H8 (`phases_sim`): `KindInitDesSerOK`, `KindFinDesSerOKG`.
-* H9 (`phases_halt`): `KindPhasesHaltInit` (closed at Spec17), `KindPhasesHaltStep`,
-  `KindPhasesHaltFin` (closed at Spec17).
-* H1/H2 (`reach_ok`): `KindReachInitOK`, `KindReachStepOK`. H2 splits along
-  `HaltedKindReachSplit.kindReach_iff` into `KindReachStepShp` (shape half, NF) and
-  `KindReachStepSem` (semantic half, = `kindHandleSemNF`'s conclusion at `Qh := kindQh`).
-* H3/H4 (`compFitsW`): `KindFitsInit`, `KindFitsStep`, `KindFitsFin`.
-* H6 (handle `DesSerOKG`): `KindStepDesSerOKG` (closed at Spec17); H7 (handle fuel): `KindStepFuel`.
-* H2 residuals (wired in `HaltedKindP6Close` via `kindHandleShpNF`/`kindHandleSemNF` at
-  `smStep := p6SmStep`, `cap := 2 ^ 17`): `KindFinShp` (closed), `KindStepShp` (closed),
-  `KindFinSem` (closed), `KindStepSem` (closed), `KindStepAnsSem` (closed).
-* `KindP6Obligations`: the bundle of the open obligations above.
+conjuncts that `HaltedKindP6Close` takes as hypotheses, plus `KindP6Obligations`.
 -/
 
 public section
@@ -46,163 +29,48 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.Composition.HaltedKindP6Obligations
 
-open scoped BigOperators ENNReal
-open OracleComp OracleSpec
-open _root_.MainSecurity (AllGameQueriesFit BitCodec Fits LawfulBitCodec OracleRAMTransducer
-  OracleRangeCodec RAMCfg RAMMacros RAMPhaseCanonQueriesWhere RAMPhaseHaltsStepAt RAMProgram
-  RAMSnapshot RAMWidthOK RAMWordWindow ShortAnsAt TwoStageRAMTransducer ansBudgetSum ramRunHaltsAt
-  ramTime restrictAnsAt runnerIOK specAnsAt stepFuel)
-open _root_.MainSecurity.RAMBound (RAMKindBudget RAMKindBudget2 ramKindIO ramQueryIOK ramTime0
-  ramTimeK)
-open _root_.ReductionDsl (AtomicPureOp AtomicSort Comp CostedReduction Env Expr GameCodec Iface Ops
-  Sig TwoStageCostedReduction Ty atomicPureOps atomicSig bits consumeFirstML e2eKeyIndTargetIface
-  findML anyML foldML iterM mapML prefixCtxT keyIndRdec)
-open _root_.SignalPqxdh (CryptoWellFormedPrimitivesδ KeyIndQuery Primitives QueryBudget Setup
-  keyIndSpec)
-open _root_.SignalPqxdh.Security.Abstract (SetupFits32 SpqrOutBounded keyIndAnsBudget)
-open _root_.CryptoGames.CKA (DHFun)
-open _root_.CryptoGames.LibsignalSession (Crypto PublicKey)
-open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open CryptoVerification.E2E (Bytes bhClassifyTarget bhE2ECostBudget bhE2ECostBudgetByKindN
-  bhKindCounts bhQueryKind e2eTargetGameCodec)
-open CryptoVerification.E2E.Abstract (BhGA MPrimGA ModelPrimBundle SessionGroupAndKemOK
-  modelAdviceBudget modelStepCostMin mprimAnsBudget sessionGameAnsBound sessionIOBound simMPrimAdv)
-open CryptoVerification.E2E.RAM (BhG MPrimG ModelPrimArgs SessG bhGame kindWire modelRAMTime
-  modelRAMTimeByKind modelWireMin prefixWire)
-open Computational.Proofs.E2E.Dsl.CompositionHaltedReds (haltedDrStepOps redsHalted
-  redsHalted_familyBounded)
-open Computational.Proofs.E2E.Dsl.M4ReductionsIface (BhTargetAdvPerInstanceBounded)
+open scoped BigOperators
+open _root_.MainSecurity (BitCodec OracleRAMTransducer RAMMacros RAMPhaseCanonQueriesWhere
+  RAMPhaseHaltsStepAt RAMSnapshot RAMWordWindow ansBudgetSum stepFuel)
+open _root_.ReductionDsl (Env Ty atomicSig e2eKeyIndTargetIface keyIndRdec)
+open _root_.SignalPqxdh (KeyIndQuery QueryBudget Setup keyIndSpec)
+open CryptoVerification.E2E (bhQueryKind e2eTargetGameCodec)
+open CryptoVerification.E2E.Abstract (BhGA MPrimGA ModelPrimBundle mprimAnsBudget sessionIOBound)
+open CryptoVerification.E2E.RAM (BhG bhGame kindWire modelRAMTime modelRAMTimeByKind)
+open Computational.Proofs.E2E.Dsl.CompositionHaltedReds (haltedDrStepOps redsHalted)
 open Computational.Proofs.E2E.Dsl.PrefixRedHaltedByKind (onlineClampedBudget)
-open Computational.Proofs.ReductionDsl.CostAlg.CompSites (SiteW compSum)
-open Computational.Proofs.ReductionDsl.CostAlg.IoWork (ExprCalls foldrAll)
-open Computational.Proofs.ReductionDsl.CostAlg.Work (exprWork)
-open Computational.Proofs.ReductionDsl.OpQuery (WireBij)
-open Computational.Proofs.WordRAM.Compile.CodeSizeAssemble (PCCaps)
-open Computational.Proofs.WordRAM.Compile.CodeSizeCompile (GenW)
-open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (RedOps)
-open Computational.Proofs.WordRAM.Compile.CodeSizeFuel (Red2Ops)
-open Computational.Proofs.WordRAM.Compile.CompCompile (CompXB ExtCodeC compLen compReq)
-open Computational.Proofs.WordRAM.Compile.CompCompileOn (QueriesIn QueryCodeOKOn)
-open Computational.Proofs.WordRAM.Compile.CompMFTable (compMFTbl compMFTbl_bnd compSz)
-open Computational.Proofs.WordRAM.Compile.CompXBExact (SitesOK compXB_exactX exactX)
-open Computational.Proofs.WordRAM.Compile.CompileRed (DesSerOK RedCode compilePhase phaseFuel
-  phaseOK_of_genOKC)
-open Computational.Proofs.WordRAM.Compile.CompileRed2 (RedCode2)
-open Computational.Proofs.WordRAM.Compile.CompileSim (AllGameQueries DesSerOKG PhaseOKG compileRedB
-  compileRedB_tFin compileRedB_tInit phaseOKG_of_genOKC phaseOverhead)
-open Computational.Proofs.WordRAM.Compile.CompileSim2 (answersInOpt_liftImpl compileRed2B
-  compileRed2B_tCD compileRed2B_tFin compileRed2B_tInit compileRed2B_tRes)
-open Computational.Proofs.WordRAM.Compile.CompileSim2On (RedQueriesIn2)
-open Computational.Proofs.WordRAM.Compile.CompileSimOn (RedQueriesIn)
-open Computational.Proofs.WordRAM.Compile.DynSites (OpTableOKSize SiteD dynX exactX_le_dynX_size)
-open Computational.Proofs.WordRAM.Compile.ExprCompile (ExtCode exprExtra)
-open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode QueryR QueryW SampL SampR SampW
-  concreteExtCodeC)
-open Computational.Proofs.WordRAM.Compile.Guard (AnswersIn)
-open Computational.Proofs.WordRAM.Compile.GsuppFiniteA (GsuppFiniteAll gsupp_finite_of_ansFinite)
-open Computational.Proofs.WordRAM.Compile.GsuppFits (gsupp_coins_subset gsupp_query_inr_subset
-  mem_gsupp_pure)
-open Computational.Proofs.WordRAM.Compile.InlineBlobEq (inlineE)
-open Computational.Proofs.WordRAM.Compile.InlineEncodeSessionRecord (atomicEncodeSessionRecordTbl
-  atomicEncodeSessionRecordTbl_bnd0)
-open Computational.Proofs.WordRAM.Compile.InlineLitOps (atomicLitTbl atomicLitTbl_tblBnd)
-open Computational.Proofs.WordRAM.Compile.InlineOps (InlineTbl)
-open Computational.Proofs.WordRAM.Compile.InlineSpqrStateSplit (atomicSpqrStateSplitTbl
-  atomicSpqrStateSplitTbl_bnd0 spqrStateSplitOp spqrStateSplitOp_OK spqrStateSplitOp_genW_193
-  spqrStateSplitOp_len_le spqrStateSplitOp_req_le)
-open Computational.Proofs.WordRAM.Compile.InlineTblBnd (TblBnd withInlineE_opTableOKSize)
-open Computational.Proofs.WordRAM.Compile.Interface (AnsPred ValFitsW ansGuard gsupp numRegs
-  opFitsK wireCoins wireEval wireSpec)
-open Computational.Proofs.WordRAM.Compile.LoopBaseExt (loopBase)
+open Computational.Proofs.WordRAM.Compile.CompCompile (compLen)
+open Computational.Proofs.WordRAM.Compile.CompXBExact (exactX)
+open Computational.Proofs.WordRAM.Compile.CompileRed (DesSerOK compilePhase)
+open Computational.Proofs.WordRAM.Compile.CompileSim (DesSerOKG compileRedB)
+open Computational.Proofs.WordRAM.Compile.ExtAssembleC (concreteExtCodeC)
+open Computational.Proofs.WordRAM.Compile.Interface (gsupp numRegs wireEval)
 open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (sEnc)
-open Computational.Proofs.WordRAM.Compile.NatRange (AEnv EnvSat OpHooks Sat Shp aExpr aExpr_sound)
-open Computational.Proofs.WordRAM.Compile.ReSamp (reSampR)
-open Computational.Proofs.WordRAM.Compile.Simulation (Coup liftImpl wireRedR)
+open Computational.Proofs.WordRAM.Compile.NatRange (Sat)
 open Computational.Proofs.WordRAM.Compile.Spec (compFitsW)
-open Computational.Proofs.WordRAM.Compile.StatefulChal (answersIn_implA implA)
-open Computational.Proofs.WordRAM.Compile.Transducer (PhaseOK)
-open Computational.Proofs.WordRAM.Compile.TwoStage (wireEval1 wireEval2)
-open Computational.Proofs.WordRAM.Compile.UnifSamp (wordCap)
-open Computational.Proofs.WordRAM.Compile.UnifSampRand (unifSampCodeR_XS)
-open Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic (atomicBaseRand atomicSampCodeR
-  atomicSampCodeR_L atomicSampCodeR_R atomicSampCodeR_W atomicSampCodeR_ok35')
-open Computational.Proofs.WordRAM.Form1.BlobLenLe (CallLe bigW dynX_le_compSum_opCharge
-  ioW_le_opCapL opCapL)
-open Computational.Proofs.WordRAM.Form1.ByteRange (RX aExpr_calls)
 open Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge (BhAnsWordWFSat
-  RAMPhaseMPrimWordsAt bhAnsBudgetTight restrictAnsPred)
-open Computational.Proofs.WordRAM.Form1.Composition.CompQuerySer (compKindAnsPred e2eOpGuardCap
-  prefixLiftAnsPred)
-open Computational.Proofs.WordRAM.Form1.Composition.CompiledHaltedAssembly
-  (CompiledHaltedKindForNative)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedCompBounds (ExtLSize QueryLOn compCostAtL
-  compFullEMF_extBounds_193 concreteCompileComp_okAtL_on gen2_of_concreteOn_ops
-  gen_of_concreteOn_ops haltedPureKindRedCd_perKind_cost_le haltedPureKindRedCd_size_and_nodes_le
-  haltedPureKindRedCd_time_le_modelRAMTime_sessionIO haltedPurePrefixRed2Cd_perKind_cost_le
-  haltedPurePrefixRed2Cd_size_and_nodes_le haltedPurePrefixRed2Cd_time_le_modelRAMTime_sessionIO
-  five12_le_sessionIOBound nine_ell_le_of_ramWidthOK)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedCompNativeChain (KindChainWithin
-  KindLoopWithin KindObsChain KindObsLoop KindStepRelCanon PreRelCanon PreRelPaused
-  RAMPhaseMPrimCountAt answersIn_restrictHonest_comp haltedPureKindRedSat_eq_cd
-  haltedPurePrefixRed2Sat_eq_cd mpArgsOfBundle phaseOKG_mono_rel phaseOKG_support_of_answersIn
-  phaseOK_support_of_answersIn ramPhaseHaltsAt_mono ramPhaseHaltsAt_of_stepAt
-  ramPhaseHaltsStepAt_mono redsHalted_kindRed_unlifted_costs_le)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedCompiledInst (haltedKindKernel_eqOnAnsAt
-  haltedKindResamp_spec haltedPrefixKernel_qb_and_joint haltedPurePrefixRed2Sat_stateDflt
-  simMPrimAdv_eq_sim)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedModelBound
-  (targetAdvPerInstanceBounded_of_bh)
+  RAMPhaseMPrimWordsAt bhAnsBudgetTight)
+open Computational.Proofs.WordRAM.Form1.Composition.CompQuerySer (compKindAnsPred)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedCompBounds (compCostAtL)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedCompNativeChain (KindStepRelCanon
+  RAMPhaseMPrimCountAt mpArgsOfBundle)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedInst (e2eTargetGameCodecSat
-  haltedPureKindRedSat haltedPureKindRedSat_opSize_le_cap haltedPureKindRedSat_queriesIn_active
-  haltedPurePrefixRed2Sat haltedPurePrefixRed2Sat_opSize_le_cap
-  haltedPurePrefixRed2Sat_queriesIn_active haltedPurePrefixRed2Sat_totalCost_le
-  nInst_succ_le_two_pow_of_ramWidthOK)
+  haltedPureKindRedSat)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedNativeHolesInst (CompKindQueryCodecSpec
-  PrefixLiftQueryCodecSpec SpqrSplitInlineOp TwoUncoveredInlineOps
-  eight_ell_add_1024_le_sessionIOBound extraTblOfTwoOps extraTblOfTwoOps_len extraTblOfTwoOps_ok
-  extraTblOfTwoOps_req extraTblOfTwoOps_w fits_and_succ_le_193_of_ramWidthOK
-  nine_ell_add_23_le_sessionIOBound queryLOn_of_queryL twoUncoveredOfSpqrSplit)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedPCCapsChain (MidRelQPausedT
-  eval1Kernel_coup_phases_kind_pausedT eval2Kernel_eq_phases_kind_pausedT
-  pccaps1_descBits_le_two_pow_50 pccaps2_descBits_le_two_pow_50)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedQueryCodecInst
-  (compKindQueryCodecSpecInst prefixLiftQueryCodecSpecInst ptWidth_eq_and_le)
-open Computational.Proofs.WordRAM.Form1.Composition.Inst1 (compKindBij compKindIface compKindIso
-  compKindSampCode e2eActiveTag hwPos isNonHmacE2EOp zeroStepAtZero zeroStepAtZero_kindBudget
-  zeroStepAtZero_total)
-open Computational.Proofs.WordRAM.Form1.Composition.Inst2 (ExtraPureMFTblOK prefixLiftIface
-  prefixSampCode prefixWireBij)
-open Computational.Proofs.WordRAM.Form1.Composition.ModelSessLeafLink (CompiledHaltedPrefixForNative
-  MPrimSessHonest RAMStage1ChainHaltsOrAbortByKind RAMStage1ChainHonestRespPred
-  RAMStage1LoopHaltsOrAbortByKind RAMStage1LoopHonestRespPred RAMStage2PostLoopHaltsOrAbortByKind
-  RAMStage2PostLoopHonestRespPred)
-open Computational.Proofs.WordRAM.Form1.Composition.PureifyOps (compBaseMFTbl compFullEMF
-  compFullEMF_extOKOn_cap compFullTbl compOpSizeCap)
-open Computational.Proofs.WordRAM.Form1.CompositionCodecsLawful (lawful_kindWire_sigma
-  lawful_prefixWire_sigma)
-open Computational.Proofs.WordRAM.Form1.KindBudgetRAM (hio_of_scaled)
-open Computational.Proofs.WordRAM.Form1.KindFuel (phaseOKG_mono ramKindBudget2_two
-  ramKindBudget_two stepFuel_cons stepFuel_le' withKindFuels withKindFuels2)
-open Computational.Proofs.WordRAM.Form1.KindHandle (phaseOKG_of_genOKCF)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly (restrictHonest)
-open Computational.Proofs.WordRAM.Form1.ReSampModelLink (atomicSampFn)
-open Computational.Proofs.WordRAM.Form1.SokD (SOKD)
-open Computational.Proofs.WordRAM.Form1.TruncKindTransfer (withKindFuels_compileRedB_kernel_eq_of_phases)
+  TwoUncoveredInlineOps extraTblOfTwoOps)
+open Computational.Proofs.WordRAM.Form1.Composition.Inst1 (compKindIface compKindSampCode hwPos)
+open Computational.Proofs.WordRAM.Form1.Composition.PureifyOps (compFullEMF)
+open Computational.Proofs.WordRAM.Form1.KindFuel (withKindFuels)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
-open Computational.Proofs.WordRAM.Session.LiftCompile (wireBridgeT)
-open Computational.Proofs.WordRAM.Session.SessLiftSOK (aEnc_bytes_length aEnc_pbytes_length
-  sessExc sessExcB sessLeaf sessLeafCap sessLeafLe_of_sat sessLeaf_io_le sessPureHooks)
-open Computational.Proofs.WordRAM.Session.WireBijIso (WireIso.ofBij)
-open Computational.Proofs.WordRAM.Session.WireTransport (WireIso)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindCostInst (kindNatRC kindF0 kindF1
   cInitK wInitK cFinK wFinK cStepKK wStepKK)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachInst (kindQTot kindReach kindInvN
-  kindFS)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachInst (kindQTot kindReach
+  kindInvN kindFS)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimExpr (KindReach)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachSplit (KindAnsSemSm KindReachSem
-  kindReachShp)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachSplit (KindAnsSemSm
+  KindReachSem kindReachShp)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSupp (KESuppNF KSuppNF)
-open Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedKindReachSem (KindAnsSemH fsCtx stCtx)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindV2Base (KindAnsSemH fsCtx stCtx)
 open Computational.Proofs.E2E.Dsl.HaltedStartSessionSim (drvBitE finishStartSpkHaltedClampedE)
 open Computational.Proofs.E2E.Dsl.KindRedHaltedInst (HaltedLocalSmKindStepInst)
 open Computational.Proofs.E2E.Dsl.HaltedDrSessionSim (haltedStepLocalSmGenC
@@ -249,8 +117,7 @@ variable {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt
     DesSerOKG J w RAMMacros.none (@sEnc (atomicSig ℓ Pt) _) qcs.A rc.fin
       (compilePhase w E EC rc.fin Rk.finish) (compLen E EC Rk.finish)
       (35 * Rk.finish.cost + rc.fin.xMax) snap (ws.cAOut.encode bOut) Rk.finish
-      (.cons s (.cons bOut .nil)) id
-      (fun p o => ws.cOut.decodeOut p.1 = o)
+      (.cons s (.cons bOut .nil)) id (fun p o => ws.cOut.decodeOut p.1 = o)
 
 /-- Common `phases_halt` context: the base transducer `R_base` at the P6 instance. -/
 @[expose] def kindRBase : OracleRAMTransducer :=
@@ -273,8 +140,7 @@ variable {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt
   | false :: _ => True
   | _ => ∃ kq : KeyIndQuery S, qbs = true :: BitCodec.encode kq
 
-/-- **H9a** (`phases_halt` init conjunct) at the P6 instance. CLOSED at Spec17 / `compTwoOpsInst`
-in `HaltedKindP6Close` by SC5's `kindPhasesHaltInit` (not a field of `KindP6Obligations`). -/
+/-- **H9a** (`phases_halt` init conjunct) at the P6 instance. -/
 @[expose] def KindPhasesHaltInit : Prop :=
   let W_chal := MPrimGA ℓ Pt + keyIndSpec S
   let ansChal := ansBudgetSum (mprimAnsBudget ℓ) (fun _ : KeyIndQuery S => 2 ^ 20)
@@ -327,8 +193,7 @@ in `HaltedKindP6Close` by SC5's `kindPhasesHaltInit` (not a field of `KindP6Obli
     RAMPhaseMPrimWordsAt W_chal w R_base.handleP tH (wStepKK S ℓ MP qep n b qStart qs ki) ansChal
       snap (BitCodec.encode gq)
 
-/-- **H9c** (`phases_halt` finish conjunct) at the P6 instance. CLOSED at Spec17 / `compTwoOpsInst`
-in `HaltedKindP6Close` by SC5's `kindPhasesHaltFin` (not a field of `KindP6Obligations`). -/
+/-- **H9c** (`phases_halt` finish conjunct) at the P6 instance. -/
 @[expose] def KindPhasesHaltFin : Prop :=
   let W_chal := MPrimGA ℓ Pt + keyIndSpec S
   let ansChal := ansBudgetSum (mprimAnsBudget ℓ) (fun _ : KeyIndQuery S => 2 ^ 20)
@@ -351,8 +216,7 @@ in `HaltedKindP6Close` by SC5's `kindPhasesHaltFin` (not a field of `KindP6Oblig
 
 /-! ## Remaining `reach_ok` / `phases_sim` field obligations (H1, H2, H3/H4, H6/H7) -/
 
-/-- **H1** (`reach_ok` init conjunct) at the P6 instance. CLOSED by D1's
-`HaltedKindReachInst.kindReach_init` (not a field of `KindP6Obligations`). -/
+/-- **H1** (`reach_ok` init conjunct) at the P6 instance. -/
 @[expose] def KindReachInitOK : Prop :=
   let qDR := ∑ i ∈ Finset.range qStart, qs i
   let qInst := Finset.sup (Finset.range qStart) qs
@@ -361,8 +225,7 @@ in `HaltedKindP6Close` by SC5's `kindPhasesHaltFin` (not a field of `KindP6Oblig
   ∀ v ∈ gsupp J qcs.A (wireEval Rk.init (.cons () .nil)),
     kindReach S ℓ MP qep w n hWin b qStart qs (kindQTot b qStart qs) v.2
 
-/-- **H2** (`reach_ok` handle conjunct) at the P6 instance. Derived in `HaltedKindP6Close` from
-`KindReachStepShp` + `KindReachStepSem` (not a field of `KindP6Obligations`). -/
+/-- **H2** (`reach_ok` handle conjunct) at the P6 instance. -/
 @[expose] def KindReachStepOK : Prop :=
   let nIO := sessionIOBound ℓ qep n
   let qDR := ∑ i ∈ Finset.range qStart, qs i
@@ -394,8 +257,7 @@ in `HaltedKindP6Close` by SC5's `kindPhasesHaltFin` (not a field of `KindP6Oblig
       b qStart qDR qInst).kindRed.handle
     (fun _ y => Sat (aEnc ℓ Pt) _ (kindReachShp S ℓ nIO (qTot - m)) y.2)
 
-/-- **H2-sem** (semantic half of `reach_ok` handle): exactly `kindHandleSemNF`'s conclusion
-(`Qh := kindQh`, `qTot := kindQTot`) on the source handle. -/
+/-- **H2-sem** (semantic half of `reach_ok` handle) on the source handle. -/
 @[expose] def KindReachStepSem : Prop :=
   let qDR := ∑ i ∈ Finset.range qStart, qs i
   let qInst := Finset.sup (Finset.range qStart) qs
@@ -438,8 +300,7 @@ in `HaltedKindP6Close` by SC5's `kindPhasesHaltFin` (not a field of `KindP6Oblig
   ∀ m snap s bOut, m ≤ kindQTot b qStart qs → InvN m snap s → Reach m s →
     compFitsW w (@sEnc (atomicSig ℓ Pt) _) qcs.A Rk.finish (.cons s (.cons bOut .nil))
 
-/-- **H7** (`phases_sim` handle fuel conjunct) at the P6 instance, with
-`fS := kindFS` and `XS := exactX qcs.A E EC Rk.handle`. -/
+/-- **H7** (`phases_sim` handle fuel conjunct) at the P6 instance. -/
 @[expose] def KindStepFuel : Prop :=
   let nIO := sessionIOBound ℓ qep n
   let qDR := ∑ i ∈ Finset.range qStart, qs i
@@ -458,9 +319,7 @@ in `HaltedKindP6Close` by SC5's `kindPhasesHaltFin` (not a field of `KindP6Oblig
         XS (.cons s (.cons (Cd.qenc t) .nil))) + rc.step.tSuf + 1 ≤
       kindFS S ℓ MP qep w n hWin b qStart qs twoOps qcs t
 
-/-- **H6** (`phases_sim` handle `DesSerOKG` conjunct) at the P6 instance, with
-`XS := exactX qcs.A E EC Rk.handle`. CLOSED at Spec17 in `HaltedKindP6Close` by M4's
-`kindStepDS_closed` (not a field of `KindP6Obligations`). -/
+/-- **H6** (`phases_sim` handle `DesSerOKG` conjunct) at the P6 instance. -/
 @[expose] def KindStepDesSerOKG : Prop :=
   let nIO := sessionIOBound ℓ qep n
   let qDR := ∑ i ∈ Finset.range qStart, qs i
@@ -484,9 +343,7 @@ in `HaltedKindP6Close` by SC5's `kindPhasesHaltFin` (not a field of `KindP6Oblig
       snap (ws.game.encQ t) Rk.handle (.cons s (.cons (Cd.qenc t) .nil)) id
       (KindStepRelCanon S ℓ (mpArgsOfBundle MP) w (hwPos hWin) Rk t (InvN m))
 
-/-- The concrete `HaltedLocalSmKindStepInst` inlined in `redsHalted` (verbatim copy), so the source
-handle `(redsHalted …).kindRed.handle` is `kindHandleHalted (mkKindSubprogramsHaltedClamped
-(p6SmStep S ℓ MP) (onlineClampedBudget b)) (onlineClampedBudget b) qStart qInst qep` by `rfl`. -/
+/-- The concrete `HaltedLocalSmKindStepInst` inlined in `redsHalted` (verbatim copy). -/
 @[expose] def p6SmStep :
     HaltedLocalSmKindStepInst S ℓ Pt (mpArgsOfBundle MP).P (mpArgsOfBundle MP).sp.C
       (mpArgsOfBundle MP).sp.K (mpArgsOfBundle MP).sp.decT (mpArgsOfBundle MP).sp.encT
@@ -517,9 +374,7 @@ handle `(redsHalted …).kindRed.handle` is `kindHandleHalted (mkKindSubprograms
         (fun st hst =>
           ⟨(hTrInv st hst).1, (hTrInv st hst).2, (hTrInv st hst).3, (hTrInv st hst).4⟩) }
 
-/-- **H2-shp-fs**: `kindHandleShpNF`'s `hFinShp` at the P6 instance
-(`bOn := onlineClampedBudget b`, `cap := 2 ^ 17`, `qTot := kindQTot`), for every `m`. CLOSED in
-`HaltedKindP6Close` by P3b-1's `finishStart_shp_le_closed` (not a field of `KindP6Obligations`). -/
+/-- **H2-shp-fs**: `kindHandleShpNF`'s `hFinShp` at the P6 instance. -/
 @[expose] def KindFinShp : Prop :=
   let nIO := sessionIOBound ℓ qep n
   let qTot := kindQTot b qStart qs
@@ -528,20 +383,15 @@ handle `(redsHalted …).kindRed.handle` is `kindHandleHalted (mkKindSubprograms
     KESuppNF S ℓ MPa w (hwPos hWin) (compKindAnsPred S ℓ Pt MPa w (hwPos hWin) (2 ^ 17))
       (Γ := fsCtx S ℓ Pt Γ')
       (fun ρ => m < qTot ∧
-        KindReach S ℓ nIO b qStart qTot (m + 1)
-          (ρ.get (.succ (.succ (.succ (.succ .zero))))).1 ∧
-        (BitCodec.encode (keyIndRdec (ℓ := ℓ) (Pt := Pt) (ρ.get (.succ .zero)))).length ≤
-          2 ^ 17 ∧
-        (BitCodec.encode (keyIndRdec (ℓ := ℓ) (Pt := Pt)
-          (ρ.get (.succ (.succ .zero))))).length ≤ 2 ^ 17)
+        KindReach S ℓ nIO b qStart qTot (m + 1) (ρ.get (.succ (.succ (.succ (.succ .zero))))).1 ∧
+        (BitCodec.encode (keyIndRdec (ℓ := ℓ) (Pt := Pt) (ρ.get (.succ .zero)))).length ≤ 2 ^ 17 ∧
+        (BitCodec.encode (keyIndRdec (ℓ := ℓ) (Pt := Pt) (ρ.get (.succ (.succ .zero))))).length ≤ 2 ^ 17)
       (finishStartSpkHaltedClampedE (S := S) (ℓ := ℓ) (Pt := Pt) (P := MPa.P) (C := MPa.sp.C)
         (K := MPa.sp.K) (decT := MPa.sp.decT) (encT := MPa.sp.encT) (onlineClampedBudget b) qStart
         (.some (drvBitE (.fst (.fst .v4)))) (.fst .v4) (.snd .v4) .v2 .v1 .v0)
       (fun _ y => Sat (aEnc ℓ Pt) _ (kindReachShp S ℓ nIO (qTot - m)) y.2)
 
-/-- **H2-shp-sm**: `kindHandleShpNF`'s `hStepShp` at the P6 instance
-(`smStep := p6SmStep`, `bH := onlineClampedBudget b`, `qDR := qInst`, `Qh := kindQh`). CLOSED in
-`HaltedKindP6Close` by P4a's `kindStepShp_of_parts` (not a field of `KindP6Obligations`). -/
+/-- **H2-shp-sm**: `kindHandleShpNF`'s `hStepShp` at the P6 instance. -/
 @[expose] def KindStepShp : Prop :=
   let nIO := sessionIOBound ℓ qep n
   let qInst := Finset.sup (Finset.range qStart) qs
@@ -555,9 +405,7 @@ handle `(redsHalted …).kindRed.handle` is `kindHandleHalted (mkKindSubprograms
       ((p6SmStep S ℓ MP).stepC (onlineClampedBudget b) qStart qInst qep .v1 (.fst .v0) (.snd .v0))
       (fun _ y => Sat (aEnc ℓ Pt) _ (kindReachShp S ℓ nIO (qTot - m)) y.2)
 
-/-- **H2-sem-fs**: `kindHandleSemNF`'s `hFin` at the P6 instance
-(`bOn := onlineClampedBudget b`, `cap := 2 ^ 17`, `qTot := kindQTot`), for every `m`. CLOSED in
-`HaltedKindP6Close` by P3a's `finishStart_sem` (not a field of `KindP6Obligations`). -/
+/-- **H2-sem-fs**: `kindHandleSemNF`'s `hFin` at the P6 instance. -/
 @[expose] def KindFinSem : Prop :=
   let qTot := kindQTot b qStart qs
   let MPa := mpArgsOfBundle MP
@@ -567,17 +415,14 @@ handle `(redsHalted …).kindRed.handle` is `kindHandleHalted (mkKindSubprograms
       (Γ := fsCtx S ℓ Pt Γ')
       (fun ρ => m < qTot ∧
         KindReachSem S ℓ b qStart qTot (m + 1) (ρ.get (.succ (.succ (.succ (.succ .zero))))).1 ∧
-        (BitCodec.encode (keyIndRdec (ℓ := ℓ) (Pt := Pt) (ρ.get (.succ .zero)))).length ≤
-          2 ^ 17 ∧
-        (BitCodec.encode (keyIndRdec (ℓ := ℓ) (Pt := Pt)
-          (ρ.get (.succ (.succ .zero))))).length ≤ 2 ^ 17)
+        (BitCodec.encode (keyIndRdec (ℓ := ℓ) (Pt := Pt) (ρ.get (.succ .zero)))).length ≤ 2 ^ 17 ∧
+        (BitCodec.encode (keyIndRdec (ℓ := ℓ) (Pt := Pt) (ρ.get (.succ (.succ .zero))))).length ≤ 2 ^ 17)
       (finishStartSpkHaltedClampedE (S := S) (ℓ := ℓ) (Pt := Pt) (P := MPa.P) (C := MPa.sp.C)
         (K := MPa.sp.K) (decT := MPa.sp.decT) (encT := MPa.sp.encT) (onlineClampedBudget b) qStart
         (.some (drvBitE (.fst (.fst .v4)))) (.fst .v4) (.snd .v4) .v2 .v1 .v0)
       (fun _ y => KindReachSem S ℓ b qStart qTot m y.2)
 
-/-- **H2-sem-sm**: `kindHandleSemNF`'s `hStep` at the P6 instance. CLOSED in `HaltedKindP6Close` via
-D1's `kindStepAnsReachSem` (not a field of `KindP6Obligations`). -/
+/-- **H2-sem-sm**: `kindHandleSemNF`'s `hStep` at the P6 instance. -/
 @[expose] def KindStepSem : Prop :=
   let qInst := Finset.sup (Finset.range qStart) qs
   let qTot := kindQTot b qStart qs
@@ -590,8 +435,7 @@ D1's `kindStepAnsReachSem` (not a field of `KindP6Obligations`). -/
       ((p6SmStep S ℓ MP).stepC (onlineClampedBudget b) qStart qInst qep .v1 (.fst .v0) (.snd .v0))
       (fun _ y => KindReachSem S ℓ b qStart qTot m y.2)
 
-/-- **H2-sem-ans**: `kindHandleSemNF`'s `hStepAns` at the P6 instance. CLOSED in `HaltedKindP6Close`
-via D1's `kindStepAnsReachSem` (not a field of `KindP6Obligations`). -/
+/-- **H2-sem-ans**: `kindHandleSemNF`'s `hStepAns` at the P6 instance. -/
 @[expose] def KindStepAnsSem : Prop :=
   let qInst := Finset.sup (Finset.range qStart) qs
   let qTot := kindQTot b qStart qs
@@ -604,9 +448,7 @@ via D1's `kindStepAnsReachSem` (not a field of `KindP6Obligations`). -/
       ((p6SmStep S ℓ MP).stepC (onlineClampedBudget b) qStart qInst qep .v1 (.fst .v0) (.snd .v0))
       (fun _ y => KindAnsSemSm ℓ qTot m y.1)
 
-/-- **All open P6 obligations** at one instance. Each field is one named owner target.
-`reach_ok`'s handle conjunct is wired through `kindHandleShpNF`/`kindHandleSemNF` in
-`HaltedKindP6Close`; none of their premises remain as fields. -/
+/-- **All open P6 obligations** at one instance. -/
 structure KindP6Obligations : Prop where
   fitsInit : KindFitsInit S ℓ MP qep w n hWin b qStart qs qcs
   fitsStep : KindFitsStep S ℓ MP qep w n hWin b qStart qs twoOps qcs

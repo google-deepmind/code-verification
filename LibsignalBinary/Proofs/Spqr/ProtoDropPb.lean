@@ -39,11 +39,11 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoDropPb
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk SepProp SepPersistent Entails MachineRegs Dfrac CalleeSavedPreserved
+open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Entails MachineRegs Dfrac CalleeSavedPreserved
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches ReachesAt emp_sepConj
   sepConj_assoc sepConj_mono_left pure_sepConj_intro_left sepExists_intro sepExists_sepConj_left
   bupd_frame_r ptsTo_append ptsTo_uninit_of_full ptsToUninit_add ptsToUninit_zero pure_intro assert_pure_left)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (rustDeallocSym)
 open CryptoVerification.LibsignalSpqrV1 (ChainEpochPB ChainParamsPB ChainPB ProtoAuthenticator
@@ -266,12 +266,12 @@ theorem uninit_of_optChainParamsPb (p : BitVec 64) (opt : Option ChainParamsPB) 
     OptChainParamsPBOwn p .full opt ⊢ |==> ptsToUninit p 12 := by
   cases opt with
   | none =>
-    dsimp only [OptChainParamsPBOwn]; apply Carbon.sepExists_elim; intro tail; apply Carbon.pure_sepConj_elim_left; rintro ⟨_, htail⟩
+    dsimp only [OptChainParamsPBOwn]; apply AtomSep.sepExists_elim; intro tail; apply AtomSep.pure_sepConj_elim_left; rintro ⟨_, htail⟩
     have heq : (ptsToU32 p .full 0#32 ∗ ptsTo (p + 4#64) .full tail) = ptsTo p .full (leBytes32 0#32 ++ tail) := by
       rw [ptsTo_append (by simp [htail])]; rfl
     rw [heq]; exact (by simp [htail] : (leBytes32 0#32 ++ tail).length = 12) ▸ ptsTo_uninit_of_full p _
   | some params =>
-    dsimp only [OptChainParamsPBOwn]; apply Carbon.pure_sepConj_elim_left; intro _
+    dsimp only [OptChainParamsPBOwn]; apply AtomSep.pure_sepConj_elim_left; intro _
     have heq : (ptsToU32 p .full 1#32 ∗ ptsToU32 (p + 4#64) .full params.maxJump ∗ ptsToU32 (p + 8#64) .full params.maxOooKeys) =
         ptsTo p .full (leBytes32 1#32 ++ leBytes32 params.maxJump ++ leBytes32 params.maxOooKeys) := by
       rw [List.append_assoc, ptsTo_append (by simp), show BitVec.ofNat 64 (leBytes32 1#32).length = 4#64 from rfl,
@@ -560,10 +560,7 @@ theorem drop_glue_slice_epoch_pb_ok (m : MallocngIface onExit pl) (basePtr : Bit
   stackNeed := 32 + deallocSN
   pre := fun rb => ⌜rb.x0 = basePtr ∧ rb.x1 = 0#64⌝ ∗ heap physAvail slotsAvail
   post := fun _ _ => heap physAvail slotsAvail
-@[simp] theorem dropSliceEpochPbEmptySpec_frameX16 (heap : Nat → Nat → SepProp) (p : BitVec 64)
-    (pa sa sn : Nat) : (dropSliceEpochPbEmptySpec heap p pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem dropSliceEpochPbEmptySpec_frameX30 (heap : Nat → Nat → SepProp) (p : BitVec 64)
-    (pa sa sn : Nat) : (dropSliceEpochPbEmptySpec heap p pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropSliceEpochPbEmptySpec
 theorem drop_glue_slice_epoch_pb_empty_fixed_ok (m : MallocngIface onExit pl) (basePtr : BitVec 64)
     (physAvail slotsAvail deallocSN : Nat) (hpl : ProtoDropPlacement pl)
     (hctx : ctx ⊢ ProtoDropCodeCtx pl) (hdealloc : DeallocOk pl ctx m deallocSN) :

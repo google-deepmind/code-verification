@@ -660,9 +660,9 @@ private theorem op_fits_u32BeBytes {ℓ w : ℕ} (hwWin : RAMWordWindow w)
     {a : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ U32}
     {ρ : Env Γ} (ha : exprFitsW w (e2eEnc ℓ) a ρ) :
     exprFitsW w (e2eEnc ℓ) (adapterPureOp .u32BeBytes a) ρ := by
-  have hlen : (_root_.CryptoGames.HMAC.toBEBytes 4 (a.eval ρ)).length = 4 := by
-    simp [_root_.CryptoGames.HMAC.toBEBytes]
-  have hval : ValFitsW w (e2eEnc ℓ) (B 4) (_root_.CryptoGames.HMAC.toBEBytes 4 (a.eval ρ)) := by
+  have hlen : (_root_.ByteSpecs.toBEBytes 4 (a.eval ρ)).length = 4 := by
+    simp [_root_.ByteSpecs.toBEBytes]
+  have hval : ValFitsW w (e2eEnc ℓ) (B 4) (_root_.ByteSpecs.toBEBytes 4 (a.eval ρ)) := by
     change Fits w (e2eEnc ℓ (.bytes 4) _).length
     rw [e2eEnc_bytes_length, hlen]
     exact fits_of_lt_64 hwWin (by norm_num)
@@ -914,18 +914,18 @@ private theorem exprFitsW_natToByte1Expr {ℓ w : ℕ} (hwWin : RAMWordWindow w)
   let eBe : Expr (e2eAdapterOps ℓ x25519DecT x25519EncT) Γ (B 4) := adapterPureOp .u32BeBytes eU
   have hBe : exprFitsW w (e2eEnc ℓ) eBe ρ := op_fits_u32BeBytes hwWin hU
   have hBeLen : (eBe.eval ρ).length ≤ 32 := by
-    change (_root_.CryptoGames.HMAC.toBEBytes 4 (BitVec.ofNat 32 (n.eval ρ))).length ≤ 32
-    simp [_root_.CryptoGames.HMAC.toBEBytes]
+    change (_root_.ByteSpecs.toBEBytes 4 (BitVec.ofNat 32 (n.eval ρ))).length ≤ 32
+    simp [_root_.ByteSpecs.toBEBytes]
   have hDrop := op_fits_bytesDrop_small hwWin 4 (a := .pair (.nat 3) eBe) (ρ := ρ)
     ⟨f3, hBe⟩ (show (3 : ℕ) ≤ 32 by decide) hBeLen
   have hDropLen : ((adapterPureOp (decT := x25519DecT) (encT := x25519EncT) (.bytesDrop 4)
       (.pair (.nat 3) eBe)).eval ρ).length ≤ 32 := by
-    change ((_root_.CryptoGames.HMAC.toBEBytes 4 (BitVec.ofNat 32 (n.eval ρ))).drop 3).length ≤ 32
-    simp [_root_.CryptoGames.HMAC.toBEBytes]
+    change ((_root_.ByteSpecs.toBEBytes 4 (BitVec.ofNat 32 (n.eval ρ))).drop 3).length ≤ 32
+    simp [_root_.ByteSpecs.toBEBytes]
   have hTake := op_fits_bytesTakeK_small hwWin 4 1 hDrop hDropLen
   unfold natToByte1Expr
   refine ⟨hTake, ?_⟩
-  change (((_root_.CryptoGames.HMAC.toBEBytes 4 (BitVec.ofNat 32 (n.eval ρ))).drop 3).take 1).length ≤ 1
+  change (((_root_.ByteSpecs.toBEBytes 4 (BitVec.ofNat 32 (n.eval ρ))).drop 3).take 1).length ≤ 1
   exact List.length_take_le _ _
 
 private theorem exprFitsW_clampScalar25519Expr {ℓ w : ℕ} (hwWin : RAMWordWindow w)

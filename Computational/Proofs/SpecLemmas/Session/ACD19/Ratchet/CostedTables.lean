@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSMInstance
+public import LibsignalBinary.Specifications.CryptoGames.AEAD.EffSalt
 public import Computational.Proofs.SpecLemmas.Session.ACD19.SM.CostedTables -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Init
 public import Computational.Proofs.IntermediateSpecs.ReductionDsl.Samplers

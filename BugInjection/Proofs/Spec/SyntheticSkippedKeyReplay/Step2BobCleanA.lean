@@ -354,7 +354,7 @@ theorem skippedKeyUsedB_tr4Clean_false (cl1 cl2 : Nat) :
   rw [setupTrace_r0_eq]
   unfold setupTr0 genPQPrekeyTr setupTr3 genSignedPrekeyTr setupTr2 setupTr1 registerIdentityTr
   dsimp only
-  repeat refine anyEventOnTrace_append_false _ _ _ ?_ (by first | trivial | rfl)
+  repeat refine anyEventOnTrace_append_false _ _ _ ?_ (by trivial)
   unfold DY.Libsignal.TripleRatchet.anyEventOnTrace
   rw [DY.Trace.length_eq_1]
   rfl

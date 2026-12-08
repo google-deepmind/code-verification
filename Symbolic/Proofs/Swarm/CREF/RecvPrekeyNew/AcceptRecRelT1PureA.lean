@@ -55,6 +55,12 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.CliPure
 
+open CryptoGames.LibsignalSession (maxForwardJumps)
+open CryptoVerification.E2E.Record (encSession)
+open DY.Libsignal.Refinement (sha256CompressFunction)
+open DY.Libsignal.TripleRatchet (chainKeyAt)
+open DY.Libsignal.TripleRatchet.Refinement (vec32)
+
 cref_open
 open CryptoGames CryptoGames.LibsignalSession
 open CryptoProofLib.Refinement (ExternInterpretation)
@@ -70,8 +76,7 @@ theorem rpkT1_trDh_bobInitSt (a : Participant) (ikB ikA : DY.Bytes)
 
 private theorem rpkT1_flatten_map_lenField_length_ge {α : Type} (tag : Nat)
     (f : α → List (BitVec 8)) (l : List α) (x : α) (hx : x ∈ l) :
-    (f x).length ≤
-      ((l.map fun c => CryptoVerification.E2E.Record.lenField tag (f c)).flatten).length := by
+    (f x).length ≤ ((l.map fun c => CryptoVerification.E2E.Record.lenField tag (f c)).flatten).length := by
   induction l with
   | nil => cases hx
   | cons y ys ih =>
@@ -83,25 +88,21 @@ private theorem rpkT1_flatten_map_lenField_length_ge {α : Type} (tag : Nat)
 private theorem rpkT1_encReceiverChain_length_le_encSession
     (s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8)))
     (rc : CryptoGames.LibsignalSession.ReceiverChain) (hrc : rc ∈ s.state.receiverChains) :
-    (CryptoVerification.E2E.Record.encReceiverChain rc).length ≤
-      (CryptoVerification.E2E.Record.encSession s).length := by
+    (CryptoVerification.E2E.Record.encReceiverChain rc).length ≤ (encSession s).length := by
   have h1 := rpkT1_flatten_map_lenField_length_ge 7 CryptoVerification.E2E.Record.encReceiverChain
     s.state.receiverChains rc hrc
-  unfold CryptoVerification.E2E.Record.encSession; simp only [List.length_append]; omega
+  unfold encSession; simp only [List.length_append]; omega
 
 theorem rpkT1_recordBytes_of_binSessionInv
     {st' : CryptoGames.LibsignalSession.SessionState HwBytes}
-    {aliceBaseBytes : HwBytes} {f248 regIdB : BitVec 32} {smState : HwBytes}
-    (hbin : TR.Pure.BinSessionInv
+    {aliceBaseBytes : HwBytes} {f248 regIdB : BitVec 32} {smState : HwBytes} (hbin : TR.Pure.BinSessionInv
       (bobNewSession st' aliceBaseBytes f248 regIdB))
     (hsm : smState = CryptoVerification.E2E.Record.encodeRecord
       ⟨some (bobNewSession st' aliceBaseBytes f248 regIdB)⟩) :
     smState = recordBytes (sessionToRecordRec (bobNewSession st' aliceBaseBytes f248 regIdB)) := by
   obtain ⟨_hwf, _hrc_len, hrc_mk, halice_lt, _hkyb, hpq_lt, henc_lt⟩ := hbin
-  have hsess_lt : (CryptoVerification.E2E.Record.encSession
-      (bobNewSession st' aliceBaseBytes f248 regIdB)).length < 2 ^ 64 := by
-    have h62 : (CryptoVerification.E2E.Record.encSession
-        (bobNewSession st' aliceBaseBytes f248 regIdB)).length < 2 ^ 62 := henc_lt
+  have hsess_lt : (encSession (bobNewSession st' aliceBaseBytes f248 regIdB)).length < 2 ^ 64 := by
+    have h62 : (encSession (bobNewSession st' aliceBaseBytes f248 regIdB)).length < 2 ^ 62 := henc_lt
     omega
   have hseeds : ∀ rc ∈ (bobNewSession st' aliceBaseBytes f248 regIdB).state.receiverChains,
       ∀ mk ∈ rc.messageKeys, mk.seed.length < 2 ^ 63 := by
@@ -119,8 +120,7 @@ theorem rpkT1_recordBytes_of_binSessionInv
 `StateRel` on `bobInitSt`, and pre-start skipped-key freshness. -/
 theorem rpkT1_core {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     (hEq : DY.Libsignal.Refinement.ExternCryptoLawsHold interpretation)
-    {p : PreKeyFields} {d pt : HwBytes} {sm : StateAndMessage}
-    (hD : AcceptD.AcceptTieD interpretation r p d pt sm)
+    {p : PreKeyFields} {d pt : HwBytes} {sm : StateAndMessage} (hD : AcceptD.AcceptTieD interpretation r p d pt sm)
     (_hsmLen : sm.state.length < 2 ^ 64)
     {ms : List Move} {a : Participant} {kh : PQXDH.BobKeyHandles} {regA : Nat}
     {mh : PQXDH.PreKeyMsgHandles} {pqIdx : Nat} {spqrMsgIdx : UInt32} (shown : Nat)
@@ -128,82 +128,69 @@ theorem rpkT1_core {interpretation : ExternInterpretation} {r : ProtocolSetup} {
     (hreach : (runTraceMoves r ms).Reachable reachability)
     (hrel0 : ∀ s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8)),
       AcceptSt0ModelInvs interpretation r p s.state →
-      TR.StateRel interpretation S g
-        (bobInitSt a w.out.ikB w.out.ikA w.out.keys w.out.spkSk w.msg.ratchetKey)
+      TR.StateRel interpretation S g (bobInitSt a w.out.ikB w.out.ikA w.out.keys w.out.spkSk w.msg.ratchetKey)
         (sessionToRecordRec (RpkDHa.rpkSessionNorm (rpkSpkPub interpretation r) s)))
     (hRkLen : (gamma interpretation S g w.keys.rk).length = 32)
-    (hDhsLen : (gamma interpretation S g w.spk).length = 32)
-    (hTheir : p.inner.senderRatchetKey =
-      ⟨DY.Libsignal.TripleRatchet.Refinement.vec32 (gamma interpretation S g w.msg.ratchetKey)⟩)
+    (hDhsLen : (gamma interpretation S g w.spk).length = 32) (hTheir : p.inner.senderRatchetKey =
+      ⟨vec32 (gamma interpretation S g w.msg.ratchetKey)⟩)
     (hPkLen : (gamma interpretation S g w.msg.ratchetKey).length = 32)
     (hRng : g.σ (runTraceMoves r ms).length 32 = d) (hdLen : d.length = 32)
     (hCtr : UInt32.ofBitVec p.inner.counter = w.msg.counter)
     (hSpqr : ∀ (st0 : CryptoGames.LibsignalSession.SessionState HwBytes) (newPqr : HwBytes)
       (key : CryptoGames.HKDF.Salt),
       AcceptSt0ModelInvs interpretation r p st0 →
-      (pureSpqrEmptyAsNone
-          (DY.Libsignal.Refinement.sha256CompressFunction interpretation)
+      (pureSpqrEmptyAsNone (sha256CompressFunction interpretation)
           (Symbolic.Swarm.SHARED.HookAuth.mlkemOf interpretation)
           (Symbolic.Swarm.SHARED.HookAuth.hmacFnOf interpretation)).recv
         st0.pqRatchetState p.inner.pqRatchet = Except.ok (newPqr, key) →
       gamma interpretation S g w.spqr' = newPqr)
-    (hfresh : ∀ j < w.msg.counter.toNat,
-      DY.Libsignal.TripleRatchet.receiverKeyUsedB (runTraceMoves r ms)
+    (hfresh : ∀ j < w.msg.counter.toNat, DY.Libsignal.TripleRatchet.receiverKeyUsedB (runTraceMoves r ms)
         ((rpkR_finalSt w).sessionInfo r.bob)
-        (DY.Libsignal.TripleRatchet.kdfCk (DY.Libsignal.TripleRatchet.chainKeyAt
+        (DY.Libsignal.TripleRatchet.kdfCk (chainKeyAt
           (bobRatchetedChain w.out.keys w.msg.ratchetKey w.out.spkSk).chainKey j)).2
         (UInt32.ofNat j) 2 = false) :
-    RpkRecRel interpretation S g
-      (runTraceMoves r (ms ++ [.bobStart r.bob a kh regA mh pqIdx spqrMsgIdx shown]))
+    RpkRecRel interpretation S g (runTraceMoves r (ms ++ [.bobStart r.bob a kh regA mh pqIdx spqrMsgIdx shown]))
       r.bob (rpkR_finalSt w) sm.state := by
   obtain ⟨st0, st', _expected, ⟨_, f248, _hscope, hbin, hsm⟩, hinv, _hsk, hdec⟩ := hD
   have hrc0 : st0.receiverChains = [] := by
     obtain ⟨_, _, h, -⟩ := hinv; exact h
-  obtain ⟨_remIk, tr_out, _hRem, hTr, hSt2⟩ :=
-    Proofs.libsignal.RngG.R3.tryDecryptWithStateW_ok_inv hdec
-  obtain ⟨ck0, r1_0, r2, mkGen, newPqrState, pqrKey,
-      hEnsure, hConsume, hspqr, hMac, _hDec, hTrOut⟩ :=
+  obtain ⟨_remIk, tr_out, _hRem, hTr, hSt2⟩ := Proofs.libsignal.RngG.R3.tryDecryptWithStateW_ok_inv hdec
+  obtain ⟨ck0, r1_0, r2, mkGen, newPqrState, pqrKey, hEnsure, hConsume, hspqr, hMac, _hDec, hTrOut⟩ :=
     Proofs.libsignal.RngG.R3.tripleRatchet_decryptW_ok_inv hTr
   have hst' : st' = { st0 with
       rootKey := r2.rootKey, previousCounter := r2.previousCounter,
       senderChain := r2.senderChain, receiverChains := r2.receiverChains,
       pqRatchetState := newPqrState, pendingPreKey := false } := by
     rw [hSt2, hTrOut]
-  have ⟨ck, ck_adv, ck_next, r1, r_adv, hFind, hDh, hNotLt, hJump, hAdv, hNext, hSet⟩ :
-      ∃ ck ck_adv ck_next r1 r_adv,
-        (Proofs.libsignal.RngG.R3.ratchetStateOf st0).findReceiverChainKey
-          p.inner.senderRatchetKey = .ok none ∧
+  have ⟨ck, ck_adv, ck_next, r1, r_adv, hFind, hDh, hNotLt, hJump, hAdv, hNext, hSet⟩ : ∃ ck ck_adv ck_next r1 r_adv,
+        (Proofs.libsignal.RngG.R3.ratchetStateOf st0).findReceiverChainKey p.inner.senderRatchetKey = .ok none ∧
         Mut.exec (CryptoGames.LibsignalSession.RatchetState.dhRatchetStep
           (Proofs.libsignal.Hooks2.cryptoOf' interpretation)
           p.inner.senderRatchetKey
           (RpkCli.pureCoinsOf d))
           (Proofs.libsignal.RngG.R3.ratchetStateOf st0) = (.ok ck, r1) ∧
         ¬ (p.inner.counter < ck.index) ∧
-        (p.inner.counter - ck.index).toNat ≤ CryptoGames.LibsignalSession.maxForwardJumps ∧
-        Mut.exec (CryptoGames.LibsignalSession.RatchetState.advanceChain
-          (DY.Libsignal.Refinement.sha256CompressFunction interpretation)
+        (p.inner.counter - ck.index).toNat ≤ maxForwardJumps ∧
+        Mut.exec (CryptoGames.LibsignalSession.RatchetState.advanceChain (sha256CompressFunction interpretation)
           p.inner.senderRatchetKey p.inner.counter
           (p.inner.counter - ck.index).toNat ck) r1 = (.ok ck_adv, r_adv) ∧
-        ck_adv.nextChainKey (DY.Libsignal.Refinement.sha256CompressFunction interpretation) =
-          .ok ck_next ∧
+        ck_adv.nextChainKey (sha256CompressFunction interpretation) = .ok ck_next ∧
         Mut.exec (CryptoGames.LibsignalSession.RatchetState.setReceiverChainKey
           p.inner.senderRatchetKey ck_next) r_adv = (.ok (), r2) := by
     cases Proofs.libsignal.RngG.R3.decryptOkBranch_of_ensure_consume hEnsure hConsume hMac with
     | skipped ck' hFind _ _ _ =>
-      obtain ⟨_, rc', _, hrc', _, _⟩ :=
-        Proofs.libsignal.RngG.CliPure.R3.findReceiverChainKey_ok_some _ _ _ hFind
+      obtain ⟨_, rc', _, hrc', _, _⟩ := Proofs.libsignal.RngG.CliPure.R3.findReceiverChainKey_ok_some _ _ _ hFind
       have hmem : rc' ∈ st0.receiverChains := List.mem_of_getElem? hrc'
       rw [hrc0] at hmem; cases hmem
     | existing ck' _ _ _ hFind _ _ _ _ _ _ _ =>
-      obtain ⟨_, rc', _, hrc', _, _⟩ :=
-        Proofs.libsignal.RngG.CliPure.R3.findReceiverChainKey_ok_some _ _ _ hFind
+      obtain ⟨_, rc', _, hrc', _, _⟩ := Proofs.libsignal.RngG.CliPure.R3.findReceiverChainKey_ok_some _ _ _ hFind
       have hmem : rc' ∈ st0.receiverChains := List.mem_of_getElem? hrc'
       rw [hrc0] at hmem; cases hmem
     | ratchet ck ck_adv ck_next r1 r_adv hFind hDh hNotLt hJump hAdv hNext hSet _ _ =>
       obtain ⟨_, _, _, _, _, _, _, hr1_eq⟩ := Proofs.libsignal.RngG.R3.dhRatchetStep_ok_inv hDh
       have hJump' : (p.inner.counter - ck.index).toNat ≤
-          CryptoGames.LibsignalSession.maxForwardJumps := by
-        have hmfj : r1.maxForwardJumps = CryptoGames.LibsignalSession.maxForwardJumps := by
+          maxForwardJumps := by
+        have hmfj : r1.maxForwardJumps = maxForwardJumps := by
           rw [hr1_eq]
         omega
       exact ⟨ck, ck_adv, ck_next, r1, r_adv, hFind, hDh, hNotLt, hJump', hAdv, hNext, hSet⟩
@@ -234,10 +221,8 @@ theorem rpkT1_core {interpretation : ExternInterpretation} {r : ProtocolSetup} {
       pendingPreKey := none, pendingKyberPreKey := none } := by
     dsimp only [s1, bobNewSession, s0]
     rw [hst']
-  have hbytes : sm.state = recordBytes (sessionToRecordRec s1) :=
-    rpkT1_recordBytes_of_binSessionInv hbin hsm
-  have hRc1 : ∀ rc ∈ s1.state.receiverChains,
-      rc = ⟨p.inner.senderRatchetKey, some ck_next, mks'⟩ := by
+  have hbytes : sm.state = recordBytes (sessionToRecordRec s1) := rpkT1_recordBytes_of_binSessionInv hbin hsm
+  have hRc1 : ∀ rc ∈ s1.state.receiverChains, rc = ⟨p.inner.senderRatchetKey, some ck_next, mks'⟩ := by
     intro rc hrc
     rw [hs1_eq] at hrc
     rcases hRcMem rc hrc with h | h
@@ -247,8 +232,7 @@ theorem rpkT1_core {interpretation : ExternInterpretation} {r : ProtocolSetup} {
   have hidx : (bobRatchetedChain w.out.keys w.msg.ratchetKey w.out.spkSk).index = 0 := rfl
   refine ⟨sessionToRecordRec s1, hbytes, by rw [hs1_eq]; exact hRel, ?_, ?_⟩
   · intro c hc k hk
-    change c ∈ s1.state.receiverChains.map Swarm.Phase0WholeFunctionBridge.receiverChainToChainRec
-      at hc
+    change c ∈ s1.state.receiverChains.map Swarm.Phase0WholeFunctionBridge.receiverChainToChainRec at hc
     obtain ⟨rc, hrc, rfl⟩ := List.mem_map.1 hc
     obtain rfl := hRc1 rc hrc
     change k ∈ mks'.map (fun mk => (mk.counter, mk.seed)) at hk
@@ -258,10 +242,8 @@ theorem rpkT1_core {interpretation : ExternInterpretation} {r : ProtocolSetup} {
       rw [hctr, hidx]; simp
     have hj' : j < w.msg.counter.toNat := by
       rw [hCtr, hidx] at hj; simpa using hj
-    obtain ⟨skIdx, srcIdx, hlog, hsk, hrk⟩ :=
-      rpkRR_skipped_T3_run shown w hreach hj' (hfresh j hj')
-    refine ⟨w.msg.ratchetKey, 2, srcIdx, skIdx,
-      (DY.Libsignal.TripleRatchet.kdfCk (DY.Libsignal.TripleRatchet.chainKeyAt
+    obtain ⟨skIdx, srcIdx, hlog, hsk, hrk⟩ := rpkRR_skipped_T3_run shown w hreach hj' (hfresh j hj')
+    refine ⟨w.msg.ratchetKey, 2, srcIdx, skIdx, (DY.Libsignal.TripleRatchet.kdfCk (chainKeyAt
         (bobRatchetedChain w.out.keys w.msg.ratchetKey w.out.spkSk).chainKey j)).2,
       ?_, ?_, ?_, ?_, ?_, ?_⟩
     · simpa only [hctr'] using hlog
@@ -294,57 +276,47 @@ structure RpkT1Glue (interpretation : ExternInterpretation) (r : ProtocolSetup) 
   reach : (runTraceMoves r ms).Reachable reachability
   rel0 : ∀ s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8)),
     AcceptSt0ModelInvs interpretation r p s.state →
-    TR.StateRel interpretation S g
-      (bobInitSt a w.out.ikB w.out.ikA w.out.keys w.out.spkSk w.msg.ratchetKey)
+    TR.StateRel interpretation S g (bobInitSt a w.out.ikB w.out.ikA w.out.keys w.out.spkSk w.msg.ratchetKey)
       (sessionToRecordRec (RpkDHa.rpkSessionNorm (rpkSpkPub interpretation r) s))
   rkLen : (gamma interpretation S g w.keys.rk).length = 32
   dhsLen : (gamma interpretation S g w.spk).length = 32
-  their : p.inner.senderRatchetKey =
-    ⟨DY.Libsignal.TripleRatchet.Refinement.vec32 (gamma interpretation S g w.msg.ratchetKey)⟩
+  their : p.inner.senderRatchetKey = ⟨vec32 (gamma interpretation S g w.msg.ratchetKey)⟩
   pkLen : (gamma interpretation S g w.msg.ratchetKey).length = 32
   rng : g.σ (runTraceMoves r ms).length 32 = d
   dLen : d.length = 32
   ctr : UInt32.ofBitVec p.inner.counter = w.msg.counter
-  spqr : ∀ (st0 : CryptoGames.LibsignalSession.SessionState HwBytes) (newPqr : HwBytes)
-      (key : CryptoGames.HKDF.Salt),
+  spqr : ∀ (st0 : CryptoGames.LibsignalSession.SessionState HwBytes) (newPqr : HwBytes) (key : CryptoGames.HKDF.Salt),
     AcceptSt0ModelInvs interpretation r p st0 →
-    (pureSpqrEmptyAsNone
-        (DY.Libsignal.Refinement.sha256CompressFunction interpretation)
+    (pureSpqrEmptyAsNone (sha256CompressFunction interpretation)
         (Symbolic.Swarm.SHARED.HookAuth.mlkemOf interpretation)
         (Symbolic.Swarm.SHARED.HookAuth.hmacFnOf interpretation)).recv
       st0.pqRatchetState p.inner.pqRatchet = Except.ok (newPqr, key) →
     gamma interpretation S g w.spqr' = newPqr
-  fresh : ∀ j < w.msg.counter.toNat,
-    DY.Libsignal.TripleRatchet.receiverKeyUsedB (runTraceMoves r ms)
+  fresh : ∀ j < w.msg.counter.toNat, DY.Libsignal.TripleRatchet.receiverKeyUsedB (runTraceMoves r ms)
       ((rpkR_finalSt w).sessionInfo r.bob)
-      (DY.Libsignal.TripleRatchet.kdfCk (DY.Libsignal.TripleRatchet.chainKeyAt
+      (DY.Libsignal.TripleRatchet.kdfCk (chainKeyAt
         (bobRatchetedChain w.out.keys w.msg.ratchetKey w.out.spkSk).chainKey j)).2
       (UInt32.ofNat j) 2 = false
 
 theorem rpkT1_of_glue {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     (hEq : DY.Libsignal.Refinement.ExternCryptoLawsHold interpretation)
-    {p : PreKeyFields} {d pt : HwBytes} {sm : StateAndMessage}
-    (hD : AcceptD.AcceptTieD interpretation r p d pt sm)
+    {p : PreKeyFields} {d pt : HwBytes} {sm : StateAndMessage} (hD : AcceptD.AcceptTieD interpretation r p d pt sm)
     (hsmLen : sm.state.length < 2 ^ 64)
     {ms : List Move} {a : Participant} {kh : PQXDH.BobKeyHandles} {regA : Nat}
     {mh : PQXDH.PreKeyMsgHandles} {pqIdx : Nat} {spqrMsgIdx : UInt32} (shown : Nat)
     {w : BobStartOk (runTraceMoves r ms) r.bob a kh regA mh pqIdx spqrMsgIdx}
     (G : RpkT1Glue interpretation r S g p d ms a kh regA mh pqIdx spqrMsgIdx w) :
-    RpkRecRel interpretation S g
-      (runTraceMoves r (ms ++ [.bobStart r.bob a kh regA mh pqIdx spqrMsgIdx shown]))
+    RpkRecRel interpretation S g (runTraceMoves r (ms ++ [.bobStart r.bob a kh regA mh pqIdx spqrMsgIdx shown]))
       r.bob (rpkR_finalSt w) sm.state :=
-  rpkT1_core hEq hD hsmLen shown w G.reach G.rel0 G.rkLen G.dhsLen G.their G.pkLen G.rng G.dLen
-    G.ctr G.spqr G.fresh
+  rpkT1_core hEq hD hsmLen shown w G.reach G.rel0 G.rkLen G.dhsLen G.their G.pkLen G.rng G.dLen G.ctr G.spqr G.fresh
 
 /-- Relates `p.inner.senderRatchetKey` and `p.inner.counter` to the `gamma` image and counter of a
 parsed `TRSignalMsg` satisfying `FaithfulInner`. -/
 theorem rpkT1_msgTie_of_faithfulInner {interpretation : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {t : DY.Bytes} {msg : DY.Libsignal.TripleRatchet.TRSignalMsg} {p : PreKeyFields}
-    (hparse : DY.Libsignal.TripleRatchet.parseTrSignalMsg t = some msg)
-    (hF : FaithfulInner interpretation S g t p) :
-    gamma interpretation S g msg.ratchetKey = p.inner.senderRatchetKey.bytes.toList ∧
-      p.inner.senderRatchetKey =
-        ⟨DY.Libsignal.TripleRatchet.Refinement.vec32 (gamma interpretation S g msg.ratchetKey)⟩ ∧
+    (hparse : DY.Libsignal.TripleRatchet.parseTrSignalMsg t = some msg) (hF : FaithfulInner interpretation S g t p) :
+    gamma interpretation S g msg.ratchetKey = p.inner.senderRatchetKey.bytes.toList ∧ p.inner.senderRatchetKey =
+        ⟨vec32 (gamma interpretation S g msg.ratchetKey)⟩ ∧
       (gamma interpretation S g msg.ratchetKey).length = 32 ∧
       UInt32.ofBitVec p.inner.counter = msg.counter := by
   obtain ⟨msg', hp', _, _, _, _, hrk, _, hctr, _⟩ := hF
@@ -355,19 +327,15 @@ theorem rpkT1_msgTie_of_faithfulInner {interpretation : ExternInterpretation} {S
   refine ⟨hrk, ?_, hlen, ?_⟩
   · cases hmk : p.inner.senderRatchetKey with
     | mk b =>
-      have hb : b.toList =
-          (DY.Libsignal.TripleRatchet.Refinement.vec32
-            (gamma interpretation S g msg.ratchetKey)).toList := by
+      have hb : b.toList = (vec32 (gamma interpretation S g msg.ratchetKey)).toList := by
         rw [hmk] at hrk
-        exact hrk.symm.trans
-          (Proofs.libsignal.RngG.CliPure.DecCrypto.vec32_toList_of_length_eq_32 _ hlen).symm
+        exact hrk.symm.trans (Proofs.libsignal.RngG.CliPure.DecCrypto.vec32_toList_of_length_eq_32 _ hlen).symm
       exact congrArg _ (Subtype.ext hb)
   · apply UInt32.toNat_inj.mp
     rw [UInt32.toNat_ofBitVec]
     exact hctr.symm
 
-private theorem rpkT1_newIndices_trans {tr₀ tr₁ tr₂ : ExecTrace} (h01 : tr₀ ≤ tr₁)
-    (h12 : tr₁ ≤ tr₂) :
+private theorem rpkT1_newIndices_trans {tr₀ tr₁ tr₂ : ExecTrace} (h01 : tr₀ ≤ tr₁) (h12 : tr₁ ≤ tr₂) :
     newIndices tr₀ tr₂ = newIndices tr₀ tr₁ ++ newIndices tr₁ tr₂ := by
   unfold newIndices
   have hlen01 := DY.Trace.length_le tr₀ tr₁ h01
@@ -394,8 +362,7 @@ private theorem rpkT1_at?_append_self_proj {E1 E2 : Type}
   have hlt : tr.length < (tr.snoc (DY.TraceEntryHas.inj e)).length := by simp [DY.Trace.length_eq_2]
   simp only [DY.Trace.at?, DY.Trace.append_eq_1, hlt, ↓reduceDIte, DY.Trace.at_eq_2]
 
-theorem rpkT1_newRandoms_trans {tr₀ tr₁ tr₂ : ExecTrace} (h01 : tr₀ ≤ tr₁)
-    (h12 : tr₁ ≤ tr₂) :
+theorem rpkT1_newRandoms_trans {tr₀ tr₁ tr₂ : ExecTrace} (h01 : tr₀ ≤ tr₁) (h12 : tr₁ ≤ tr₂) :
     newRandoms tr₀ tr₂ = newRandoms tr₀ tr₁ ++ newRandoms tr₁ tr₂ := by
   unfold newRandoms; rw [rpkT1_newIndices_trans h01 h12, List.filterMap_append]; congr 1
   exact List.filterMap_congr fun i hi => by rw [at?_of_le h12 (rpkT1_mem_newIndices_lt hi)]
@@ -406,8 +373,7 @@ theorem rpkT1_newRandoms_append_rnd_self (tr : ExecTrace) (n : Nat) :
   rw [rpkT1_newIndices_append_singleton, List.filterMap_cons, List.filterMap_nil,
     rpkT1_at?_append_self_proj, Symbolic.Swarm.COMPOSED.CompTrace.proj_inj_eq]; rfl
 
-theorem rpkT1_newRandoms_append_other {E : Type} [ExecTraceTypes.Has E]
-    (tr : ExecTrace) (e : E)
+theorem rpkT1_newRandoms_append_other {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
     (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
       Option DY.Random.ExecEntryT) = none := by rfl) :
     newRandoms tr (tr.append e) = [] := by

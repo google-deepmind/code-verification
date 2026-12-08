@@ -35,9 +35,9 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendMsgEncode
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
+open AtomSep (AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   ptsToU64 StackBelow regsOwn Reaches pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoVerification.LibsignalSpqrV1 (ProtoAuthenticator V1State)
 open CryptoVerification.LibsignalSpqrV1.Proto (encodeVarint encodeKey encodeUint64Field
   encodeBytesField encodeMessage encodeOptMessage)
@@ -164,7 +164,7 @@ private theorem ct1_sent_tail_at_174
   · have hctnil : u.ct1 = [] := List.eq_nil_of_length_eq_zero
       ((bv64_ofNat_eq_zero_iff (by omega : u.ct1.length < 2 ^ 64)).mp (by simpa using hcbz_v))
     sym_steps; have hcs_fields := hs4.2; cases hcs_fields; sym_stack_free; sym_ret
-    refine Entails.trans ?_ (Carbon.bupd_intro _); rw [← hoff38, ← hoff40]
+    refine Entails.trans ?_ (AtomSep.bupd_intro _); rw [← hoff38, ← hoff40]
     sep_rw [pack_vec_elem block (msgPtr + 0x30#64) ctPtr dq ctCap u.ct1 hct24 hct_le hct63 hctNe hctBd]
     sep_rw [close_ct1_pb block msgPtr dq u hmsg128]
     rw [show bs4 = bs ++ encodeMessage V1State.Unchunked.Ct1Sent.encodeRaw 1#32 u by
@@ -172,7 +172,7 @@ private theorem ct1_sent_tail_at_174
     sep_frame
   · step_ct1_bytes_nonzero_prefix 5#32, 42#8, u.ct1, bs4, hbs4_le, hs4, ctPtr, ctCap, midCt, hs_mct
     sym_steps; have hcs_fields := hs_mct.2; cases hcs_fields; sym_stack_free; sym_ret
-    refine Entails.trans ?_ (Carbon.bupd_intro _)
+    refine Entails.trans ?_ (AtomSep.bupd_intro _)
     sep_rw [uc_bytes_append_cap_close vecPtr bufPtr cap midCt u.ct1 hpos_cap hvec24 hmid_fit hcap63 hbufNe hbufBd]
     rw [show midCt ++ u.ct1 = bs ++ encodeMessage V1State.Unchunked.Ct1Sent.encodeRaw 1#32 u by
       have : midCt ++ u.ct1 = bs4 ++ encodeBytesField 5#32 u.ct1 := by simp [← hmid_def, hfield_eq, List.append_assoc]
@@ -341,7 +341,7 @@ theorem msg_enc_ct1_sent_cap_atom_ok
         x0 := msgPtr, x1 := BitVec.ofNat 64 bs.length, x8 := bufPtr,
         x9 := BitVec.zeroExtend 64 (BitVec.truncate 32 10#64), x10 := BitVec.ofNat 64 (bs.length + 1),
         x19 := vecPtr, x20 := msgPtr, x29 := rb.sp - 64#64, sp := rb.sp - 64#64,
-        pstate := Carbon.subPState (BitVec.ofNat 64 cap) (BitVec.ofNat 64 bs.length) } := ⟨rfl, {}⟩
+        pstate := AtomSep.subPState (BitVec.ofNat 64 cap) (BitVec.ofNat 64 bs.length) } := ⟨rfl, {}⟩
     have hpure_len : msgPtr = msgPtr ∧ V1State.Unchunked.Ct1Sent.encodedLen u < 2 ^ 63 := ⟨rfl, by omega⟩
     sym_call henc_len112; have hs_len := msgCSavedRegs_after_call hs0 ‹CalleeSavedPreserved _ _›
     sym_open_inv as ⟨hx0_len⟩; sym_steps

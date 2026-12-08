@@ -35,7 +35,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
 
 /-- Mangled symbol name for `std::env::args_os`. -/
@@ -71,19 +71,7 @@ def rustAllocStateSpec {State : Type}
     block ptr req ∗
     pool (stepAlloc req st)
 
-theorem rustAllocStateSpec_frameX16 {State : Type}
-    (pool : State → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (stepAlloc : Nat → State → State) (validAlloc : Nat → Nat → State → Prop)
-    (st : State) (stackNeed : Nat) :
-    (rustAllocStateSpec pool block stepAlloc validAlloc st stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rustAllocStateSpec_frameX30 {State : Type}
-    (pool : State → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (stepAlloc : Nat → State → State) (validAlloc : Nat → Nat → State → Prop)
-    (st : State) (stackNeed : Nat) :
-    (rustAllocStateSpec pool block stepAlloc validAlloc st stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rustAllocStateSpec
 
 /-- Standard `(physAvail, slotsAvail)` validity predicate matching `rdlAllocSpec`. -/
 def argsOsHeapValid (req align : Nat) (ps : Nat × Nat) : Prop :=

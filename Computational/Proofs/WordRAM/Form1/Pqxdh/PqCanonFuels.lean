@@ -186,11 +186,7 @@ open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonSimHoles (AuthCanonKernelSi
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonRes (AuthCanonPhaseHyps CanonArm1PhaseOK
   CanonArm2PhaseOK KeyIndBudgetClamped KeyIndCanonPhaseHyps authPqMFReds authPqMFReds_of_ge64
   keyIndPqMFReds keyIndPqMFReds_of_ge64 pqCanonQFix pqCanonQKind pqCanonTSplit pqCanonTUnif
-  pqxdhAbstractδAt_35_38_of_canonPhaseHyps pqxdhAbstractδ_of_canonPhaseHyps
-  pqxdhAuth1KeyAbstractδAt_38_of_canonPhaseHyps pqxdhAuth1KeyAbstractδ_of_canonPhaseHyps
-  pqxdhCorrectAndSecureAbstractδAt_35_38_of_canonPhaseHyps
-  pqxdhCorrectAndSecureAbstractδ_of_canonPhaseHyps pqxdhKeyIndAbstractδAt_35_of_canonPhaseHyps
-  pqxdhKeyIndAbstractδ_of_canonPhaseHyps)
+  pqxdhKeyIndAbstractδAt_35_of_canonPhaseHyps pqxdhKeyIndAbstractδ_of_canonPhaseHyps)
 
 /-! ## 1. Exact `stepCostBudgetRAM` & `stepCostBudgetSplitRAM` Decompositions -/
 
@@ -2754,30 +2750,6 @@ def AuthCanonExecHyps.toPhaseHyps {S : Setup} (H : AuthCanonExecHyps S) :
   kernel_sim b w n hs A hFit := by
     have hK := H.sim_holes.ok b w n hs A hFit
     rwa [authPqMFReds_of_ge64 _ _ _ hs.1.1] at hK
-
-/-- Legacy top-level PQXDH correctness + Abstract Word-RAM Security (Lemma 1) at `(2 ^ 35, 2 ^ 38)`. -/
-theorem pqxdhCorrectAndSecureAbstractδ_of_canonExecHyps
-    (HK : ∀ S : Setup, KeyIndCanonExecHyps S)
-    (HTLKi : ∀ S : Setup, KeyIndTransducerLinks S (2 ^ 35))
-    (HA : ∀ S : Setup, AuthCanonExecHyps S)
-    (HTLAu : ∀ S : Setup, AuthTransducerLinks S (2 ^ 38)) :
-    PqxdhCorrectAndSecureAbstractδAt (2 ^ 35) (2 ^ 38) :=
-  pqxdhCorrectAndSecureAbstractδ_of_canonPhaseHyps
-    (fun S => (HK S).toPhaseHyps) HTLKi
-    (fun S => (HA S).toPhaseHyps) HTLAu
-
-/-- **Top-level PQXDH correctness + Abstract Word-RAM Security (Lemma 1) at tight
-`(2 ^ 35, 2 ^ 38)`** from `KeyIndCanonExecHyps`, `AuthCanonExecHyps`, and SC1/SC7p transducer-linker
-witnesses. -/
-theorem pqxdhCorrectAndSecureAbstractδAt_35_38_of_canonExecHyps
-    (HK : ∀ S : Setup, KeyIndCanonExecHyps S)
-    (HTLKi : ∀ S : Setup, KeyIndTransducerLinks S (2 ^ 35))
-    (HA : ∀ S : Setup, AuthCanonExecHyps S)
-    (HTLAu : ∀ S : Setup, AuthTransducerLinks S (2 ^ 38)) :
-    PqxdhCorrectAndSecureAbstractδAt (2 ^ 35) (2 ^ 38) :=
-  pqxdhCorrectAndSecureAbstractδAt_35_38_of_canonPhaseHyps
-    (fun S => (HK S).toPhaseHyps) HTLKi
-    (fun S => (HA S).toPhaseHyps) HTLAu
 
 /-! ## 6. Machine-Checked SIM Fuel & Regime A / Regime B Witnesses -/
 

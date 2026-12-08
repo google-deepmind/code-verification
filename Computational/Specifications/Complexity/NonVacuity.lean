@@ -132,6 +132,7 @@ def smallBudget64 : AdmissibleBudget smallReq64 where
   hWidthOK := ramWidthOK_scaled_pow (m := 7) (by omega) (by omega) (by omega) (by decide) (by omega)
   hAdviceFits := fits_linked_pow (k := 31) (by omega) (by omega) (by omega)
 
+/-- Non-vacuity witness showing `AdmissibleBudget smallReq64` is inhabited. -/
 theorem smallBudget64_nonempty : Nonempty (AdmissibleBudget smallReq64) :=
   ⟨smallBudget64⟩
 
@@ -160,6 +161,7 @@ def moderateBudget130 : AdmissibleBudget moderateReq130 where
   hWidthOK := ramWidthOK_scaled_pow (m := 8) (by omega) (by omega) (by omega) (by decide) (by omega)
   hAdviceFits := fits_linked_pow (k := 51) (by omega) (by omega) (by omega)
 
+/-- Non-vacuity witness showing `AdmissibleBudget moderateReq130` is inhabited. -/
 theorem moderateBudget130_nonempty : Nonempty (AdmissibleBudget moderateReq130) :=
   ⟨moderateBudget130⟩
 
@@ -189,6 +191,7 @@ def deployRoBudget178 : AdmissibleBudget deployRoReq178 where
   hWidthOK := ramWidthOK_scaled_pow (m := 8) (by omega) (by omega) (by omega) (by decide) (by omega)
   hAdviceFits := fits_linked_pow (k := 75) (by omega) (by omega) (by omega)
 
+/-- Non-vacuity witness showing `AdmissibleBudget deployRoReq178` is inhabited. -/
 theorem deployRoBudget178_nonempty : Nonempty (AdmissibleBudget deployRoReq178) :=
   ⟨deployRoBudget178⟩
 
@@ -219,15 +222,14 @@ noncomputable def toyBrokenDhClaim : HardnessClaim.{0} where
   eps := (1 : ℝ≥0∞) / 32
 
 private theorem toySigClaim_holds : toySigClaim.Holds := by
-  rw [HardnessClaim.holds_iff_forall_le]
-  intro b _
+  refine iSup₂_le fun b _ => ?_
   cases b
   · exact ENNReal.div_le_div_left (by exact_mod_cast (by decide : 16 ≤ 32)) 1
   · exact le_rfl
 
 private theorem toyDhClaim_holds : toyDhClaim.Holds := by
-  rw [HardnessClaim.holds_iff_forall_le]
-  rintro b rfl
+  refine iSup₂_le fun b hb => ?_
+  subst hb
   exact le_rfl
 
 private theorem toy_eps_budget :
@@ -283,21 +285,25 @@ theorem toy_attack_refutes_dh {adv : ℝ≥0∞}
   · exact ((HardnessClaim.holds_iff_not_broken toySigClaim).mp toySigClaim_holds hBreak).elim
   · exact hBreak
 
-/-- End-to-end standard-model two-clause concrete bound via `concrete_twoClause_standardModel`. -/
+/-- End-to-end standard-model two-clause concrete bound on the toy claims. -/
 theorem toy_twoClause_standardModel_example {adv realTerm roPrim common : ℝ≥0∞}
     {roSound : ℝ≥0∞ → Prop} {wireBits : ℕ}
     (hTC : TwoClauseSecurity adv common realTerm roPrim roSound wireBits)
     (hReal : realTerm ≤ inSecOf toySigClaim.admissible toySigClaim.advantage)
     (hCommon : common ≤ weightedInSecSum [⟨1, toyDhClaim⟩] + 0) :
     adv ≤ (1 : ℝ≥0∞) / 2 := by
-  refine concrete_twoClause_standardModel hTC hReal hCommon toySigClaim_holds ?_ ?_
-  · intro t ht
-    simp only [List.mem_singleton] at ht
-    subst ht
-    exact toyDhClaim_holds
-  · simpa [weightedEpsSum, toySigClaim, toyDhClaim] using toy_twoClause_budget
+  have h1 : 2 * realTerm ≤ 2 * toySigClaim.eps :=
+    mul_le_mul_right (hReal.trans toySigClaim_holds) 2
+  have hDh : weightedInSecSum [⟨1, toyDhClaim⟩] ≤ weightedEpsSum [⟨1, toyDhClaim⟩] :=
+    weightedInSecSum_le_weightedEpsSum fun t ht => by
+      simp only [List.mem_singleton] at ht; subst ht; exact toyDhClaim_holds
+  have h2 : common ≤ weightedEpsSum [⟨1, toyDhClaim⟩] + 0 :=
+    hCommon.trans (add_le_add_left hDh 0)
+  have hBudget : 2 * toySigClaim.eps + (weightedEpsSum [⟨1, toyDhClaim⟩] + 0) ≤ (1 : ℝ≥0∞) / 2 := by
+    simpa [weightedEpsSum, toySigClaim, toyDhClaim] using toy_twoClause_budget
+  exact hTC.standardModel.trans ((add_le_add h1 h2).trans hBudget)
 
-/-- End-to-end two-clause contrapositive witness via `attack_breaks_sharedRo_or_term`:
+/-- End-to-end two-clause contrapositive witness:
 at `wireBits = 2 ^ 16 ≤ ramWireMax`, an attack beating `1/2` when both primitive claims hold
 provably refutes the shared-RO soundness assumption `roSound 0`. -/
 theorem toy_twoClause_attack_refutes_sharedRo {adv realTerm roPrim common : ℝ≥0∞}
@@ -307,19 +313,23 @@ theorem toy_twoClause_attack_refutes_sharedRo {adv realTerm roPrim common : ℝ�
     (hCommon : common ≤ weightedInSecSum [⟨1, toyDhClaim⟩] + 0)
     (hAttack : (1 : ℝ≥0∞) / 2 < adv) :
     ¬ roSound 0 := by
+  intro hRoSound
   have hWire : 2 ^ 16 ≤ ramWireMax := by dsimp [ramWireMax]; decide
+  have hSig : weightedInSecSum [⟨1, toySigClaim⟩] ≤ weightedEpsSum [⟨1, toySigClaim⟩] :=
+    weightedInSecSum_le_weightedEpsSum fun t ht => by
+      simp only [List.mem_singleton] at ht; subst ht; exact toySigClaim_holds
+  have hDh : weightedInSecSum [⟨1, toyDhClaim⟩] ≤ weightedEpsSum [⟨1, toyDhClaim⟩] :=
+    weightedInSecSum_le_weightedEpsSum fun t ht => by
+      simp only [List.mem_singleton] at ht; subst ht; exact toyDhClaim_holds
+  have h1 : 2 * (roPrim + 0) ≤ 2 * (weightedEpsSum [⟨1, toySigClaim⟩] + 0 + 0) :=
+    mul_le_mul_right (add_le_add_left (hRoPrim.trans (add_le_add_left hSig 0)) 0) 2
+  have h2 : common ≤ weightedEpsSum [⟨1, toyDhClaim⟩] + 0 :=
+    hCommon.trans (add_le_add_left hDh 0)
   have hBudget :
       2 * (weightedEpsSum [⟨1, toySigClaim⟩] + 0 + 0) +
         (weightedEpsSum [⟨1, toyDhClaim⟩] + 0) ≤ (1 : ℝ≥0∞) / 2 := by
     simpa [weightedEpsSum, toySigClaim, toyDhClaim] using toy_twoClause_budget
-  rcases attack_breaks_sharedRo_or_term hTC hWire hRoPrim hCommon hBudget hAttack with
-    hNotRo | ⟨t, ht, hB⟩ | ⟨t, ht, hB⟩
-  · exact hNotRo
-  · simp only [List.mem_singleton] at ht
-    subst ht
-    exact ((HardnessClaim.holds_iff_not_broken toySigClaim).mp toySigClaim_holds hB).elim
-  · simp only [List.mem_singleton] at ht
-    subst ht
-    exact ((HardnessClaim.holds_iff_not_broken toyDhClaim).mp toyDhClaim_holds hB).elim
+  exact not_lt_of_ge ((hTC.underSharedRo hWire 0 hRoSound).trans ((add_le_add h1 h2).trans hBudget))
+    hAttack
 
 end MainSecurity.Complexity.NonVacuity

@@ -29,7 +29,7 @@ set_option autoImplicit false
 
 namespace VDec.Extract
 
-open Arm64 Carbon VDec.IR
+open Arm64 AtomSep VDec.IR
 
 /-! ## Typed Direct-Call Smart Constructors -/
 
@@ -106,6 +106,9 @@ inductive MProgTypedRefines {α : Type} : MProg α → MProg α → Prop where
   | callIndirect {target : BitVec 64} {args : List Val} {rc : Nat} {k1 k2 : List Val → MProg α} :
       (∀ rv, WellTypedRetVals rc rv → MProgTypedRefines (k1 rv) (k2 rv)) →
       MProgTypedRefines (.callIndirect target args rc k1) (.callIndirect target args rc k2)
+  | callIndirectSret {target : BitVec 64} {args : List Val} {rc : Nat} {k1 k2 : List Val → MProg α} :
+      (∀ rv, WellTypedRetVals rc rv → MProgTypedRefines (k1 rv) (k2 rv)) →
+      MProgTypedRefines (.callIndirectSret target args rc k1) (.callIndirectSret target args rc k2)
 
 theorem MProgTypedRefines.bind_congr {α β : Type} {p1 p2 : MProg α}
     {f1 f2 : α → MProg β}
@@ -130,6 +133,7 @@ theorem MProgTypedRefines.bind_congr {α β : Type} {p1 p2 : MProg α}
       | stxrOp w a patch k ih => exact .stxrOp fun st => ih st
       | call sym args rc k ih => exact .call fun rv _ => ih rv
       | callIndirect tgt args rc k ih => exact .callIndirect fun rv _ => ih rv
+      | callIndirectSret tgt args rc k ih => exact .callIndirectSret fun rv _ => ih rv
       | tailCall sym args => exact .refl _
       | tailCallIndirect tgt args => exact .refl _
       | callNoRet sym args => exact .refl _
@@ -149,6 +153,7 @@ theorem MProgTypedRefines.bind_congr {α β : Type} {p1 p2 : MProg α}
   | stxrOp _ ih => exact .stxrOp fun st => ih st hf
   | call _ ih => exact .call fun rv hrv => ih rv hrv hf
   | callIndirect _ ih => exact .callIndirect fun rv hrv => ih rv hrv hf
+  | callIndirectSret _ ih => exact .callIndirectSret fun rv hrv => ih rv hrv hf
 
 theorem MProgTypedRefines.of_eq {α : Type} {p q : MProg α} (h : p = q) :
     MProgTypedRefines p q :=
@@ -325,6 +330,7 @@ theorem MProgOk.of_typedRefines {callees : CalleeEnv} {ro : List SepRegion}
       generalize hp : MProg.readMem32 _ _ = p0 at hok
       induction hok with
       | readMem32 hr hk _ => cases hp; exact .readMem32 hr (ih _ hk)
+      | readMem32PtsTo hlen hpre hk _ => cases hp; exact .readMem32PtsTo hlen hpre (ih _ hk)
       | bupd h _ ihb => exact .bupd h (ihb hp)
       | pure_left _ ihp => exact .pure_left fun hφ => ihp hφ hp
       | exists_left _ ihe => exact .exists_left fun x => ihe x hp
@@ -335,6 +341,7 @@ theorem MProgOk.of_typedRefines {callees : CalleeEnv} {ro : List SepRegion}
       generalize hp : MProg.readMemN _ _ _ = p0 at hok
       induction hok with
       | readMemN hr hk _ => cases hp; exact .readMemN hr (ih _ hk)
+      | readMemNPtsTo hlen hpre hk _ => cases hp; exact .readMemNPtsTo hlen hpre (ih _ hk)
       | bupd h _ ihb => exact .bupd h (ihb hp)
       | pure_left _ ihp => exact .pure_left fun hφ => ihp hφ hp
       | exists_left _ ihe => exact .exists_left fun x => ihe x hp
@@ -418,10 +425,23 @@ theorem MProgOk.of_typedRefines {callees : CalleeEnv} {ro : List SepRegion}
   | callIndirect _ ih =>
       generalize hp : MProg.callIndirect _ _ _ _ = p0 at hok
       induction hok with
-      | callIndirect hc hpre hpost hk _ =>
+      | callIndirect hc hsret hpre hpost hk _ =>
           cases hp
           exact .callIndirect hc hpre hpost
-            (fun rv hlen hall => ih rv ⟨hlen, hall⟩ (hk rv hlen hall))
+            (fun rv hlen hall => ih rv ⟨hlen, hall⟩ (hk rv hlen hall)) hsret
+      | bupd h _ ihb => exact .bupd h (ihb hp)
+      | pure_left _ ihp => exact .pure_left fun hφ => ihp hφ hp
+      | exists_left _ ihe => exact .exists_left fun x => ihe x hp
+      | materialize_uninit addr len _ ihm =>
+          exact .materialize_uninit addr len fun bs hbs => ihm bs hbs hp
+      | _ => cases hp
+  | callIndirectSret _ ih =>
+      generalize hp : MProg.callIndirectSret _ _ _ _ = p0 at hok
+      induction hok with
+      | callIndirectSret hc hsret hpre hpost hk _ =>
+          cases hp
+          exact .callIndirectSret hc hpre hpost
+            (fun rv hlen hall => ih rv ⟨hlen, hall⟩ (hk rv hlen hall)) hsret
       | bupd h _ ihb => exact .bupd h (ihb hp)
       | pure_left _ ihp => exact .pure_left fun hφ => ihp hφ hp
       | exists_left _ ihe => exact .exists_left fun x => ihe x hp

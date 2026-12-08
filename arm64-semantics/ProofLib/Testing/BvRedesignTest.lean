@@ -21,7 +21,7 @@ public import ProofLib.BV.SmtOracle
   individual tiers (`bv_norm`, `bv_bits`, `bv_arith`, `bv_kernel`), AArch64 flag and alignment
   characterizations (`ConditionHolds`, `subPState`, `addPState`, `logicalPState`, `pageOf`,
   `lo12Of`), strict axiom-cone regression guards (`#print axioms`), and hermetic negative
-  failure checks (including nonexistent `carbon.bvOracle.z3Path` diagnostics for `bv_smt_check`
+  failure checks (including nonexistent `atomsep.bvOracle.z3Path` diagnostics for `bv_smt_check`
   and `bv_oracle`).
 -/
 
@@ -29,9 +29,9 @@ set_option autoImplicit false
 
 public section
 
-namespace Carbon.Testing.BvRedesign
+namespace AtomSep.Testing.BvRedesign
 
-open Arm64 Carbon
+open Arm64 AtomSep
 
 /-! ## 1. Benchmark Positive Suite (25 Goals Across Families F1–F9, One-Line `bv_solve`) -/
 
@@ -281,51 +281,51 @@ theorem flags_sub64_slt_via_bv_solve (x y : BitVec 64) :
 /-! ## 4. Axiom Soundness Regression Guards (Every Tier: Zero `ofReduceBool` / `sorryAx`) -/
 
 -- Tier 0 (ground)
-/-- info: 'Carbon.Testing.BvRedesign.tier_ground_eq' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'AtomSep.Testing.BvRedesign.tier_ground_eq' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms tier_ground_eq
 
 -- Tier 1 (`bv_norm`)
 /--
-info: 'Carbon.Testing.BvRedesign.tier_bv_norm_and_add_or' depends on axioms: [propext, Quot.sound]
+info: 'AtomSep.Testing.BvRedesign.tier_bv_norm_and_add_or' depends on axioms: [propext, Quot.sound]
 -/
 #guard_msgs in
 #print axioms tier_bv_norm_and_add_or
 
 -- Tier 2 (`bv_bits`)
 /--
-info: 'Carbon.Testing.BvRedesign.tier_bv_bits_bsl_128' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'AtomSep.Testing.BvRedesign.tier_bv_bits_bsl_128' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms tier_bv_bits_bsl_128
 
 -- Tier 3 (`grind` / `bv_arith`)
 /--
-info: 'Carbon.Testing.BvRedesign.f1_sub_add_offset_lt' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'AtomSep.Testing.BvRedesign.f1_sub_add_offset_lt' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms f1_sub_add_offset_lt
 
 -- Tier 4 (hybrid)
-/-- info: 'Carbon.Testing.BvRedesign.f5_orr_add_aligned' depends on axioms: [propext, Quot.sound] -/
+/-- info: 'AtomSep.Testing.BvRedesign.f5_orr_add_aligned' depends on axioms: [propext, Quot.sound] -/
 #guard_msgs in
 #print axioms f5_orr_add_aligned
 
 -- Tier 5 (`bv_kernel` 64-bit, direct proof-term AIG + trimmed LRAT)
 /--
-info: 'Carbon.Testing.BvRedesign.kernel_and_add_or_64' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'AtomSep.Testing.BvRedesign.kernel_and_add_or_64' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms kernel_and_add_or_64
 
 /--
-info: 'Carbon.Testing.BvRedesign.kernel_mycroft_zero_byte_64' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'AtomSep.Testing.BvRedesign.kernel_mycroft_zero_byte_64' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms kernel_mycroft_zero_byte_64
 
 /--
-info: 'Carbon.Testing.BvRedesign.kernel_mul_const10_64' depends on axioms: [propext, Classical.choice, Quot.sound]
+info: 'AtomSep.Testing.BvRedesign.kernel_mul_const10_64' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in
 #print axioms kernel_mul_const10_64
@@ -360,17 +360,17 @@ example (x y : BitVec 64) :
     (x &&& y) + (x ||| y) = x ^^^ y := by
   bv_kernel
 
--- `bv_smt_check` fails cleanly when `carbon.bvOracle.z3Path` points to a nonexistent binary
+-- `bv_smt_check` fails cleanly when `atomsep.bvOracle.z3Path` points to a nonexistent binary
 /-- error: [bv_smt_check] Z3 error -/
 #guard_msgs (substring := true) in
-set_option carbon.bvOracle.z3Path "/nonexistent/z3-missing-binary" in
+set_option atomsep.bvOracle.z3Path "/nonexistent/z3-missing-binary" in
 example (x : BitVec 64) : x + 0#64 = x := by
   bv_smt_check
 
--- `bv_oracle` fails cleanly when `carbon.bvOracle.z3Path` points to a nonexistent binary
+-- `bv_oracle` fails cleanly when `atomsep.bvOracle.z3Path` points to a nonexistent binary
 /-- error: [bv_oracle] Z3 error -/
 #guard_msgs (substring := true) in
-set_option carbon.bvOracle.z3Path "/nonexistent/z3-missing-binary" in
+set_option atomsep.bvOracle.z3Path "/nonexistent/z3-missing-binary" in
 example (x : BitVec 64) : x + 0#64 = x := by
   bv_oracle
 
@@ -385,6 +385,6 @@ theorem binder_bv_arith_safe (k : Nat) (_hk : ∀ i : Nat, i * 2 < k ∧ 2 ^ i �
     x + 0#64 = x := by
   bv_arith
 
-end Carbon.Testing.BvRedesign
+end AtomSep.Testing.BvRedesign
 
 end

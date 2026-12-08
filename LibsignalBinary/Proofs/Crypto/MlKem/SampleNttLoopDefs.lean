@@ -45,8 +45,8 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopDefs
 
 open Arm64 (BitfieldOp leBytes16 leBytes64 leBytes128 word64OfBytesLE)
-open Carbon (Dfrac SepProp Entails SimdRegs ptsTo)
-open Carbon.ObjLink (LinkPlacement RODataAtomLoaded)
+open AtomSep (Dfrac SepProp Entails SimdRegs ptsTo)
+open AtomSep.ObjLink (LinkPlacement RODataAtomLoaded)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak (
   KeccakState keccakRoundConstants keccakRhoOffset laneGet
   keccakF1600Round keccakF1600 keccakZeroState packLane64 unpackLane64
@@ -342,18 +342,18 @@ theorem keccakRoundFrom_step {r : Nat} (hr : r < 24) (s : KeccakState) :
 theorem keccakRcAtom_slice_eq_leBytes64 {r : Nat} (hr : r < 24) :
     (keccakRcAtom.bytes.drop (8 * r)).take 8 = leBytes64 (keccakRoundConstants.getD r 0#64) := by
   have hlen : keccakRcAtom.bytes.length = 192 := rfl
-  rw [← Carbon.Pure.leBytes64_word64OfBytesLE (by omega), keccakRcAtom_word64 hr]
+  rw [← AtomSep.Pure.leBytes64_word64OfBytesLE (by omega), keccakRcAtom_word64 hr]
 
 theorem roData_keccakRc_ptsTo (pl : LinkPlacement) {r : Nat} (hr : r < 24) :
     RODataAtomLoaded keccakRcAtom pl ⊢
       RODataAtomLoaded keccakRcAtom pl ∗
         ptsTo (pl.atomAddr keccakRcAtom.id + BitVec.ofNat 64 (8 * r)) .discarded
           (leBytes64 (keccakRoundConstants.getD r 0#64)) := by
-  conv => lhs; rw [Carbon.pers_dup (RODataAtomLoaded keccakRcAtom pl)]
+  conv => lhs; rw [AtomSep.pers_dup (RODataAtomLoaded keccakRcAtom pl)]
   rw [← keccakRcAtom_slice_eq_leBytes64 hr]
   have hsize : keccakRcAtom.size = 192 := rfl
-  exact Carbon.sepConj_mono_right _
-    (Carbon.ObjLink.roDataAtomLoaded_extract_slice (atom := keccakRcAtom) (pl := pl)
+  exact AtomSep.sepConj_mono_right _
+    (AtomSep.ObjLink.roDataAtomLoaded_extract_slice (atom := keccakRcAtom) (pl := pl)
       (off := 8 * r) (len := 8) (by omega) rfl rfl)
 
 theorem bv64_eight_mul_succ (r : Nat) :
@@ -618,7 +618,7 @@ theorem lsr4_orr_lsl4_eq_rej12D2W32 (b1 b2 : BitVec 8) :
 /-- Writing `leBytes16 val` at byte offset `2 * pos` of `packHalfwordsLE hws` updates `hws[pos]`. -/
 theorem writeSlice_packHalfwordsLE (hws : List (BitVec 16)) {pos : Nat} (val : BitVec 16)
     (hpos : pos < hws.length) :
-    Carbon.Pure.writeSlice (packHalfwordsLE hws) (2 * pos) (leBytes16 val) =
+    AtomSep.Pure.writeSlice (packHalfwordsLE hws) (2 * pos) (leBytes16 val) =
       packHalfwordsLE (hws.set pos val) := by
   induction hws generalizing pos with
   | nil => simp at hpos
@@ -626,11 +626,11 @@ theorem writeSlice_packHalfwordsLE (hws : List (BitVec 16)) {pos : Nat} (val : B
     cases pos with
     | zero =>
       rw [Nat.mul_zero, List.set_cons_zero, packHalfwordsLE_cons, packHalfwordsLE_cons]
-      exact Carbon.writeSlice_append_left_exact rfl
+      exact AtomSep.writeSlice_append_left_exact rfl
     | succ p =>
       have hp : p < tl.length := by simp at hpos; omega
       rw [List.set_cons_succ, packHalfwordsLE_cons, packHalfwordsLE_cons,
-        Carbon.Pure.writeSlice_append_right (by simp)]
+        AtomSep.Pure.writeSlice_append_right (by simp)]
       simp only [List.length_cons, List.length_nil, show 2 * (p + 1) - 2 = 2 * p by omega]
       exact congrArg _ (ih hp)
 

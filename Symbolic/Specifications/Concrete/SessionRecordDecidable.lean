@@ -14,6 +14,12 @@ public import Symbolic.Specifications.Concrete.SessionRecord
 /-!
 # Decidability of `EligibleForSessionPromotion`
 
+**Checked by Lean.** Computable `Decidable (EligibleForSessionPromotion rec b)` instance and
+canonical protobuf decoder (`DecodeRecord.*`, `decodeRecordBytes?`), used by symbolic proofs and
+BugInjection witness checkers outside every promoted headline's trusted base (`Statement.lean`
+decides `PreKeyNoMatchKg` classically via `Classical.propDecidable`). See
+`Computational/docs/TRUSTED_BASE.md`.
+
 Provides `instDecidableEligibleForSessionPromotion : Decidable (EligibleForSessionPromotion rec b)`
 via a canonical protobuf wire-type-0 / wire-type-2 parser (`DecodeRecord.*`, `decodeRecordBytes?`).
 

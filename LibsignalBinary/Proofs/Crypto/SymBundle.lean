@@ -61,11 +61,11 @@ namespace LibsignalBinary.Proofs.Crypto.SymBundle
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiCallOk emp ptsTo ptsToU64 pers_dup sepConj_mono
   sepConj_mono_right
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.MuslRust (
   MuslRustLeavesPlacement MuslRustLeavesCtx MuslRustLeavesCtx_allocDeps MuslAllocDepsCtx
   encodeAuxvPairs lookupAuxvFirst memcpyAtom memcpyUninitSpec memcpy_uninit_sym_ok

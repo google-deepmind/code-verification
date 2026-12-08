@@ -12,7 +12,7 @@ use super::frame::is_frame_base_reg;
 use super::simd::{
     FmovGprVecKind, SimdInsDupKind, classify_fmov_gpr_vec, classify_simd_ins_dup,
     eval_simd_movi_imm, is_callee_saved_vreg_idx, simd_imm_shift_is_rmw, simd_ld_st1_single_info,
-    simd_three_diff_is_rmw, simd_three_same_is_rmw, simd_two_reg_misc_is_rmw,
+    simd_ld_st_single_info, simd_three_diff_is_rmw, simd_three_same_is_rmw, simd_two_reg_misc_is_rmw,
     valid_simd_across_lanes, valid_simd_dup_scalar, valid_simd_ext, valid_simd_imm_shift,
     valid_simd_mod_imm_rmw, valid_simd_permute, valid_simd_three_same, valid_simd_two_reg_misc,
 };
@@ -127,6 +127,51 @@ impl AbsState {
         None
     }
 
+    pub(super) fn resolve_direct_stack_arg(
+        &self,
+        lay: &FrameLayout,
+        rn: Reg,
+        imm: u64,
+        width: usize,
+    ) -> Option<(usize, usize)> {
+        if !is_frame_base_reg(rn) {
+            return None;
+        }
+        if let Some(SymVal::EntrySp(base_off)) = self.read_reg_sym(rn) {
+            let eff_off = base_off.wrapping_add(imm as i64);
+            if eff_off >= 0 {
+                let off = eff_off as usize;
+                let slot_idx = off / 8;
+                let byte_off = off % 8;
+                if slot_idx < lay.num_stack_args() && byte_off + width <= 8 {
+                    return Some((slot_idx, byte_off));
+                }
+            }
+        }
+        None
+    }
+
+    pub(super) fn resolve_direct_stack_arg_pair(
+        &self,
+        lay: &FrameLayout,
+        rn: Reg,
+        imm: u64,
+    ) -> Option<(usize, usize)> {
+        if !is_frame_base_reg(rn) {
+            return None;
+        }
+        if let Some(SymVal::EntrySp(base_off)) = self.read_reg_sym(rn) {
+            let eff_off = base_off.wrapping_add(imm as i64);
+            if eff_off >= 0 && eff_off % 8 == 0 {
+                let slot_idx = (eff_off as usize) / 8;
+                if slot_idx + 1 < lay.num_stack_args() {
+                    return Some((slot_idx, slot_idx + 1));
+                }
+            }
+        }
+        None
+    }
+
     pub(super) fn join_with(&mut self, other: &AbsState, lay: &FrameLayout) -> Result<bool> {
         if self.sp_off != other.sp_off {
             bail!("conflicting sp_off across merge: {} vs {}", self.sp_off, other.sp_off);
@@ -235,16 +280,22 @@ impl AbsState {
             RelocExpect::Call26 {
                 arg_count,
                 ret_count,
+                varg_count,
+                vret_count,
                 ..
             }
             | RelocExpect::Call26Sret {
                 arg_count,
                 ret_count,
+                varg_count,
+                vret_count,
                 ..
             }
             | RelocExpect::SelfCall {
                 arg_count,
                 ret_count,
+                varg_count,
+                vret_count,
                 ..
             } => {
                 if matches!(
@@ -255,6 +306,11 @@ impl AbsState {
                 }
                 for i in 0..*arg_count {
                     add_gpr_use_if_def(&mut uses, &self.gpr, Reg::Gpr(i as u8));
+                }
+                for i in 0..*varg_count {
+                    if i < 8 && self.vreg[i] != AbsVal::Undef {
+                        uses.push(Loc::Vreg(i as u8));
+                    }
                 }
                 for i in 0..=18 {
                     defs.insert(Loc::Gpr(i));
@@ -276,11 +332,26 @@ impl AbsState {
                 if *ret_count >= 2 {
                     self.gpr[1] = AbsVal::Ssa;
                 }
+                for i in 0..(*vret_count).min(8) {
+                    self.vreg[i] = AbsVal::Ssa;
+                }
                 return Ok((uses, defs, use_fl, def_fl));
             }
-            RelocExpect::Jump26 { arg_count, .. }
-            | RelocExpect::Jump26Sret { arg_count, .. }
-            | RelocExpect::SelfTailCall { arg_count, .. } => {
+            RelocExpect::Jump26 {
+                arg_count,
+                varg_count,
+                ..
+            }
+            | RelocExpect::Jump26Sret {
+                arg_count,
+                varg_count,
+                ..
+            }
+            | RelocExpect::SelfTailCall {
+                arg_count,
+                varg_count,
+                ..
+            } => {
                 if matches!(
                     mi.reloc,
                     RelocExpect::Jump26Sret { .. } | RelocExpect::SelfTailCall { is_sret: true, .. }
@@ -289,6 +360,11 @@ impl AbsState {
                 }
                 for i in 0..*arg_count {
                     add_gpr_use_if_def(&mut uses, &self.gpr, Reg::Gpr(i as u8));
+                }
+                for i in 0..*varg_count {
+                    if i < 8 && self.vreg[i] != AbsVal::Undef {
+                        uses.push(Loc::Vreg(i as u8));
+                    }
                 }
                 return Ok((uses, defs, use_fl, def_fl));
             }
@@ -378,13 +454,24 @@ impl AbsState {
             RelocExpect::Blr {
                 arg_count,
                 ret_count,
+                is_sret,
+                varg_count,
+                vret_count,
                 ..
             } => {
                 if let Instr::Blr(rn) = mi.inst {
                     add_gpr_use(&mut uses, rn);
                 }
+                if *is_sret {
+                    uses.push(Loc::Gpr(8));
+                }
                 for i in 0..*arg_count {
                     add_gpr_use_if_def(&mut uses, &self.gpr, Reg::Gpr(i as u8));
+                }
+                for i in 0..*varg_count {
+                    if i < 8 && self.vreg[i] != AbsVal::Undef {
+                        uses.push(Loc::Vreg(i as u8));
+                    }
                 }
                 for i in 0..=18 {
                     defs.insert(Loc::Gpr(i));
@@ -406,14 +493,25 @@ impl AbsState {
                 if *ret_count >= 2 {
                     self.gpr[1] = AbsVal::Ssa;
                 }
+                for i in 0..(*vret_count).min(8) {
+                    self.vreg[i] = AbsVal::Ssa;
+                }
                 return Ok((uses, defs, use_fl, def_fl));
             }
-            RelocExpect::TailBr { arg_count } => {
+            RelocExpect::TailBr {
+                arg_count,
+                varg_count,
+            } => {
                 if let Instr::Br(rn) = mi.inst {
                     add_gpr_use(&mut uses, rn);
                 }
                 for i in 0..*arg_count {
                     add_gpr_use_if_def(&mut uses, &self.gpr, Reg::Gpr(i as u8));
+                }
+                for i in 0..*varg_count {
+                    if i < 8 && self.vreg[i] != AbsVal::Undef {
+                        uses.push(Loc::Vreg(i as u8));
+                    }
                 }
                 return Ok((uses, defs, use_fl, def_fl));
             }
@@ -735,6 +833,17 @@ impl AbsState {
                         return Ok((uses, defs, use_fl, def_fl));
                     }
                 }
+                if let AddrMode::Offset(rn, imm) | AddrMode::UnscaledOffset(rn, imm) = addr {
+                    if let Some((slot_idx, _)) =
+                        self.resolve_direct_stack_arg(lay, rn, imm, mw.bytes())
+                    {
+                        add_gpr_use(&mut uses, rn);
+                        uses.push(Loc::StackArg(slot_idx));
+                        add_gpr_def(&mut defs, rt);
+                        self.write_gpr(rt, AbsVal::Ssa);
+                        return Ok((uses, defs, use_fl, def_fl));
+                    }
+                }
                 match addr {
                     AddrMode::Offset(rn, _) | AddrMode::UnscaledOffset(rn, _) => {
                         add_gpr_use(&mut uses, rn);
@@ -910,6 +1019,14 @@ impl AbsState {
                     let v2 = self.slots[s2].clone();
                     self.write_gpr(rt1, v1);
                     self.write_gpr(rt2, v2);
+                } else if let Some((s1, s2)) = self.resolve_direct_stack_arg_pair(lay, rn, imm) {
+                    add_gpr_use(&mut uses, rn);
+                    uses.push(Loc::StackArg(s1));
+                    uses.push(Loc::StackArg(s2));
+                    add_gpr_def(&mut defs, rt1);
+                    add_gpr_def(&mut defs, rt2);
+                    self.write_gpr(rt1, AbsVal::Ssa);
+                    self.write_gpr(rt2, AbsVal::Ssa);
                 } else {
                     add_gpr_use(&mut uses, rn);
                     add_gpr_def(&mut defs, rt1);
@@ -945,6 +1062,17 @@ impl AbsState {
                 rt2,
                 addr,
             } if !signed || matches!(mi.inst, Instr::Ldp { w: RegWidth::W64, signed: true, .. }) => {
+                if let AddrMode::Offset(rn, imm) = addr {
+                    if let Some((slot_idx, 0)) = self.resolve_direct_stack_arg(lay, rn, imm, 8) {
+                        add_gpr_use(&mut uses, rn);
+                        uses.push(Loc::StackArg(slot_idx));
+                        add_gpr_def(&mut defs, rt1);
+                        add_gpr_def(&mut defs, rt2);
+                        self.write_gpr(rt1, AbsVal::Ssa);
+                        self.write_gpr(rt2, AbsVal::Ssa);
+                        return Ok((uses, defs, use_fl, def_fl));
+                    }
+                }
                 match addr {
                     AddrMode::Offset(rn, _) | AddrMode::UnscaledOffset(rn, _) => {
                         add_gpr_use(&mut uses, rn);
@@ -1024,6 +1152,29 @@ impl AbsState {
                         } else {
                             self.clear_d_saved(vt);
                         }
+                        return Ok((uses, defs, use_fl, def_fl));
+                    }
+                    if let Some((slot_idx, 0)) = self.resolve_direct_stack_arg(lay, rn, imm, 8) {
+                        add_gpr_use(&mut uses, rn);
+                        uses.push(Loc::StackArg(slot_idx));
+                        defs.insert(Loc::Vreg(vt));
+                        self.clear_d_saved(vt);
+                        self.vreg[vt as usize] = AbsVal::Ssa;
+                        return Ok((uses, defs, use_fl, def_fl));
+                    }
+                }
+                if let (
+                    SimdMemSize::Q128,
+                    AddrMode::Offset(rn, imm) | AddrMode::UnscaledOffset(rn, imm),
+                ) = (sz, addr)
+                {
+                    if let Some((s1, s2)) = self.resolve_direct_stack_arg_pair(lay, rn, imm) {
+                        add_gpr_use(&mut uses, rn);
+                        uses.push(Loc::StackArg(s1));
+                        uses.push(Loc::StackArg(s2));
+                        defs.insert(Loc::Vreg(vt));
+                        self.clear_d_saved(vt);
+                        self.vreg[vt as usize] = AbsVal::Ssa;
                         return Ok((uses, defs, use_fl, def_fl));
                     }
                 }
@@ -1551,6 +1702,46 @@ impl AbsState {
                     defs.insert(Loc::Vreg(vt));
                     self.clear_d_saved(vt);
                     self.vreg[vt as usize] = AbsVal::Ssa;
+                }
+            }
+            Instr::SimdLdStSingle {
+                is_load,
+                q,
+                post_idx,
+                selem,
+                rm,
+                scale,
+                s_bit,
+                size,
+                rn,
+                vt,
+            } => {
+                if !(selem == 2 || selem == 4)
+                    || simd_ld_st_single_info(q, scale, s_bit, size).is_none()
+                {
+                    bail!("unsupported simdLdStSingle");
+                }
+                if post_idx && rn == Reg::Sp {
+                    bail!("simdLdStSingle post-index cannot write back SP");
+                }
+                add_gpr_use(&mut uses, rn);
+                if post_idx && rm != 31 {
+                    add_gpr_use(&mut uses, Reg::from_zr(rm as u32));
+                }
+                for k in 0..selem {
+                    uses.push(Loc::Vreg((vt + k as u8) & 31));
+                }
+                if post_idx {
+                    add_gpr_def(&mut defs, rn);
+                    self.write_gpr(rn, AbsVal::Ssa);
+                }
+                if is_load {
+                    for k in 0..selem {
+                        let vr = (vt + k as u8) & 31;
+                        defs.insert(Loc::Vreg(vr));
+                        self.clear_d_saved(vr);
+                        self.vreg[vr as usize] = AbsVal::Ssa;
+                    }
                 }
             }
             Instr::SimdLdSt1Multi {

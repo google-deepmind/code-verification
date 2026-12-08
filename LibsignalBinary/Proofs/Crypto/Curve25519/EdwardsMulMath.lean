@@ -37,12 +37,12 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulMath
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Reaches Entails emp
   ptsTo ptsToU64 ptsToU128 sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
   sepExists_elim pure_sepConj_intro_left pure_sepConj_elim_left pers_dup
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   LinkPlacement ObjDataAtom RODataAtomLoaded
   roDataAtomLoaded_noRelocs dataAtomRealizesSlice_bounds
 )
@@ -460,8 +460,8 @@ theorem ptsTo_proj51_fields (ptr : BitVec 64) (dq : Dfrac) (p : Proj51Point) :
        ptsTo (ptr + 80#64) dq (fe51Bytes p.Z)) := by
   dsimp only [proj51Bytes]
   simp only [List.append_assoc]
-  rw [Carbon.ptsTo_append (by simp)]
-  rw [Carbon.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
   simp only [Field51Base.length_fe51Bytes, BitVec.add_assoc]
   rfl
 
@@ -473,9 +473,9 @@ theorem ptsTo_ed51_fields (ptr : BitVec 64) (dq : Dfrac) (p : Ed51Point) :
        ptsTo (ptr + 120#64) dq (fe51Bytes p.T)) := by
   dsimp only [ed51Bytes]
   simp only [List.append_assoc]
-  rw [Carbon.ptsTo_append (by simp)]
-  rw [Carbon.ptsTo_append (by simp)]
-  rw [Carbon.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
   simp only [Field51Base.length_fe51Bytes, BitVec.add_assoc]
   rfl
 
@@ -487,9 +487,9 @@ theorem ptsTo_completed51_fields (ptr : BitVec 64) (dq : Dfrac) (p : Completed51
        ptsTo (ptr + 120#64) dq (fe51Bytes p.T)) := by
   dsimp only [completed51Bytes]
   simp only [List.append_assoc]
-  rw [Carbon.ptsTo_append (by simp)]
-  rw [Carbon.ptsTo_append (by simp)]
-  rw [Carbon.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
+  rw [AtomSep.ptsTo_append (by simp)]
   simp only [Field51Base.length_fe51Bytes, BitVec.add_assoc]
   rfl
 
@@ -511,7 +511,7 @@ theorem fe51Bytes_ptsToU128_eq (ptr : BitVec 64) (dq : Dfrac) (fe : Fe51) :
       (ptsToU128 ptr dq (fe.l1 ++ fe.l0) ∗
        ptsToU128 (ptr + 16#64) dq (fe.l3 ++ fe.l2) ∗
        ptsToU64 (ptr + 32#64) dq fe.l4) := by
-  rw [ptsTo_fe51Bytes_eq, Carbon.ptsToU128_split64 ptr, Carbon.ptsToU128_split64 (ptr + 16#64),
+  rw [ptsTo_fe51Bytes_eq, AtomSep.ptsToU128_split64 ptr, AtomSep.ptsToU128_split64 (ptr + 16#64),
       bv128_extract_lo, bv128_extract_hi, bv128_extract_lo, bv128_extract_hi]
   dsimp only [fe51PtsTo]; simp only [BitVec.add_assoc]; sep_perm
 
@@ -526,10 +526,10 @@ theorem proj51Bytes_ptsToSimd_eq (ptr : BitVec 64) (dq : Dfrac) (p : Proj51Point
        ptsToU128 (ptr + 96#64) dq (p.Z.l3 ++ p.Z.l2) ∗
        ptsToU64 (ptr + 112#64) dq p.Z.l4) := by
   rw [ptsTo_proj51_fields, ptsTo_fe51Bytes_eq, ptsTo_fe51Bytes_eq, ptsTo_fe51Bytes_eq,
-      Carbon.ptsToU128_split64 ptr, Carbon.ptsToU128_split64 (ptr + 16#64),
-      Carbon.ptsToU128_split64 (ptr + 32#64), Carbon.ptsToU128_split64 (ptr + 48#64),
-      Carbon.ptsToU128_split64 (ptr + 64#64), Carbon.ptsToU128_split64 (ptr + 80#64),
-      Carbon.ptsToU128_split64 (ptr + 96#64)]
+      AtomSep.ptsToU128_split64 ptr, AtomSep.ptsToU128_split64 (ptr + 16#64),
+      AtomSep.ptsToU128_split64 (ptr + 32#64), AtomSep.ptsToU128_split64 (ptr + 48#64),
+      AtomSep.ptsToU128_split64 (ptr + 64#64), AtomSep.ptsToU128_split64 (ptr + 80#64),
+      AtomSep.ptsToU128_split64 (ptr + 96#64)]
   dsimp only [fe51PtsTo]
   simp only [bv128_extract_lo, bv128_extract_hi, BitVec.add_assoc]
   sep_perm
@@ -548,11 +548,11 @@ theorem ed51Bytes_ptsToSimd_eq (ptr : BitVec 64) (dq : Dfrac) (p : Ed51Point) :
        ptsToU128 (ptr + 144#64) dq (p.T.l4 ++ p.T.l3)) := by
   rw [ptsTo_ed51_fields, ptsTo_fe51Bytes_eq, ptsTo_fe51Bytes_eq, ptsTo_fe51Bytes_eq,
       ptsTo_fe51Bytes_eq,
-      Carbon.ptsToU128_split64 ptr, Carbon.ptsToU128_split64 (ptr + 16#64),
-      Carbon.ptsToU128_split64 (ptr + 32#64), Carbon.ptsToU128_split64 (ptr + 48#64),
-      Carbon.ptsToU128_split64 (ptr + 64#64), Carbon.ptsToU128_split64 (ptr + 80#64),
-      Carbon.ptsToU128_split64 (ptr + 96#64), Carbon.ptsToU128_split64 (ptr + 112#64),
-      Carbon.ptsToU128_split64 (ptr + 128#64), Carbon.ptsToU128_split64 (ptr + 144#64)]
+      AtomSep.ptsToU128_split64 ptr, AtomSep.ptsToU128_split64 (ptr + 16#64),
+      AtomSep.ptsToU128_split64 (ptr + 32#64), AtomSep.ptsToU128_split64 (ptr + 48#64),
+      AtomSep.ptsToU128_split64 (ptr + 64#64), AtomSep.ptsToU128_split64 (ptr + 80#64),
+      AtomSep.ptsToU128_split64 (ptr + 96#64), AtomSep.ptsToU128_split64 (ptr + 112#64),
+      AtomSep.ptsToU128_split64 (ptr + 128#64), AtomSep.ptsToU128_split64 (ptr + 144#64)]
   dsimp only [fe51PtsTo]
   simp only [bv128_extract_lo, bv128_extract_hi, BitVec.add_assoc]
   sep_perm
@@ -600,8 +600,8 @@ theorem ptsTo_flatMap_split_at {α : Type} (base : BitVec 64) (dq : Dfrac)
       _ = (i + 1 + (xs.length - (i + 1))) * sz := by
           rw [Nat.add_mul, Nat.add_mul, Nat.one_mul, Nat.add_assoc]
       _ = xs.length * sz := by rw [h1]
-  rw [hflat, Carbon.ptsTo_append (by rw [hlen_take, List.length_append, hlen_i, hlen_drop]; omega),
-      Carbon.ptsTo_append (by rw [hlen_take, hlen_i, hlen_drop] at *; omega)]
+  rw [hflat, AtomSep.ptsTo_append (by rw [hlen_take, List.length_append, hlen_i, hlen_drop]; omega),
+      AtomSep.ptsTo_append (by rw [hlen_take, hlen_i, hlen_drop] at *; omega)]
   rw [hlen_take, hlen_i]
   have haddr : base + BitVec.ofNat 64 (i * sz) + BitVec.ofNat 64 sz =
       base + BitVec.ofNat 64 ((i + 1) * sz) := by
@@ -666,12 +666,12 @@ theorem reaches_forget_head {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {addr : BitVec 64} {bs : List (BitVec 8)} {len : Nat} {R : SepProp}
     {post : BitVec 64 → SepProp}
     (hlen : bs.length = len)
-    (h : Reaches onExit pc (Carbon.ptsToUninit addr len ∗ R) post) :
+    (h : Reaches onExit pc (AtomSep.ptsToUninit addr len ∗ R) post) :
     Reaches onExit pc (ptsTo addr .full bs ∗ R) post := by
   subst hlen
   exact Reaches.bupd_left
-    (Entails.trans (sepConj_mono (Carbon.ptsTo_uninit_of_full addr bs) Entails.rfl)
-      (Carbon.bupd_frame_r (Carbon.ptsToUninit addr bs.length) R))
+    (Entails.trans (sepConj_mono (AtomSep.ptsTo_uninit_of_full addr bs) Entails.rfl)
+      (AtomSep.bupd_frame_r (AtomSep.ptsToUninit addr bs.length) R))
     h
 
 theorem lanon_0Atom_bytes_eq :

@@ -951,12 +951,12 @@ private theorem eval_byteAt32ToNatExpr {ℓ : ℕ} {Pt : Type}
   rw [hv, List.take_one_drop_eq_of_lt_length hk, List.get_eq_getElem]
 
 private theorem toBEBytes4_drop3_take1_bv (x : BitVec 8) :
-    ((_root_.CryptoGames.HMAC.toBEBytes 4 (BitVec.ofNat 32 x.toNat)).drop 3).take 1 = [x] := by
+    ((_root_.ByteSpecs.toBEBytes 4 (BitVec.ofNat 32 x.toNat)).drop 3).take 1 = [x] := by
   revert x
   decide
 
 private theorem toBEBytes4_drop3_take1_of_lt (n : Fin 256) :
-    ((_root_.CryptoGames.HMAC.toBEBytes 4 (BitVec.ofNat 32 n.val)).drop 3).take 1 =
+    ((_root_.ByteSpecs.toBEBytes 4 (BitVec.ofNat 32 n.val)).drop 3).take 1 =
       [BitVec.ofNat 8 n.val] := by
   have h := toBEBytes4_drop3_take1_bv (BitVec.ofNat 8 n.val)
   simpa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt n.isLt] using h
@@ -973,7 +973,7 @@ private theorem eval_natToByte1Expr {ℓ : ℕ} {Pt : Type}
     Expr.eval,
     Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp,
     Computational.Proofs.E2E.Dsl.TablesHonest.eval_adapterPureOp]
-  change ((_root_.CryptoGames.HMAC.toBEBytes 4 (BitVec.ofNat 32 (e.eval ρ))).drop 3).take 1 =
+  change ((_root_.ByteSpecs.toBEBytes 4 (BitVec.ofNat 32 (e.eval ρ))).drop 3).take 1 =
     [BitVec.ofNat 8 (e.eval ρ)]
   exact toBEBytes4_drop3_take1_of_lt ⟨e.eval ρ, hlt⟩
 
@@ -1769,5 +1769,269 @@ theorem cliDslBA_hop1Keygen_perInstanceQueryBounds (S : Setup) (ℓ : ℕ)
         intro q; rcases q with ((_ | _) | _) | ⟨i, _⟩ <;>
           simp [CryptoVerification.E2E.bhClassifyComposed,
             CryptoVerification.E2E.bhIsInstQueryWithSpqr])
+
+/-! ### Preservation of `CliHonestSendCoins` through `cliDslBA_hop1Keygen` -/
+
+private def bhGameChoosesCoinsOnlyKeygen {S : Setup} {ℓ : ℕ} :
+    (CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512)).Domain → Bool
+  | .inr ⟨_, sq⟩ => CryptoVerification.E2E.smSpecChoosesCoins sq
+  | _ => false
+
+private def bhGameChoosesCoinsKeygen {S : Setup} {ℓ : ℕ} :
+    (unifSpec + CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512)).Domain → Bool
+  | .inr t => bhGameChoosesCoinsOnlyKeygen t
+  | .inl _ => false
+
+private theorem bhGameChoosesCoinsKeygen_cliGameAdversaryReassoc {S : Setup} {ℓ : ℕ}
+    (A : CliGameAdversary S ℓ (BitVec 512)) (hHC : CryptoVerification.E2E.CliHonestSendCoins A) :
+    (cliGameAdversaryReassoc A).IsQueryBoundP (fun q => bhGameChoosesCoinsKeygen q = true) 0 := by
+  have haux : ∀ {α : Type} (oa : OracleComp (CryptoVerification.E2E.cliGameSpec S ℓ (BitVec 512)) α),
+      oa.IsQueryBoundP (fun q => CryptoVerification.E2E.composedChoosesCoins q = true) 0 →
+      (simulateQ (CryptoVerification.E2E.bhAdvToGameImpl S ℓ (BitVec 512)) oa).IsQueryBoundP
+        (fun q => bhGameChoosesCoinsKeygen q = true) 0 := by
+    intro α oa h
+    induction oa using OracleComp.inductionOn with
+    | pure a => simp [simulateQ_pure]
+    | query_bind q mx ih =>
+      rw [isQueryBoundP_query_bind_iff] at h
+      have h0 : ¬ CryptoVerification.E2E.composedChoosesCoins q = true := by simpa using h.1
+      have hcont : ∀ u, (mx u).IsQueryBoundP
+          (fun q => CryptoVerification.E2E.composedChoosesCoins q = true) 0 := fun u => by
+        simpa [h0] using h.2 u
+      rw [simulateQ_query_bind]
+      refine isQueryBoundP_bind (n := 0) (m := 0) ?_ (fun u _ => ih u (hcont u))
+      rcases q with ((n | kq) | cq) | ⟨i, sq⟩
+      · exact (isQueryBoundP_query_iff (spec := unifSpec + CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512))
+          (fun q => bhGameChoosesCoinsKeygen q = true) (.inl n) 0).2 (by simp [bhGameChoosesCoinsKeygen])
+      · exact (isQueryBoundP_query_iff (spec := unifSpec + CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512))
+          (fun q => bhGameChoosesCoinsKeygen q = true) (.inr (.inl (.inl kq))) 0).2
+          (by simp [bhGameChoosesCoinsKeygen, bhGameChoosesCoinsOnlyKeygen])
+      · exact (isQueryBoundP_query_iff (spec := unifSpec + CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512))
+          (fun q => bhGameChoosesCoinsKeygen q = true) (.inr (.inl (.inr cq))) 0).2
+          (by simp [bhGameChoosesCoinsKeygen, bhGameChoosesCoinsOnlyKeygen])
+      · exact (isQueryBoundP_query_iff (spec := unifSpec + CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512))
+          (fun q => bhGameChoosesCoinsKeygen q = true) (.inr (.inr ⟨i, sq⟩)) 0).2
+          (by
+            rcases sq with (((⟨_, _, r⟩ | ⟨_, _, _, r⟩) | _) | _) | _
+            · simpa [CryptoVerification.E2E.composedChoosesCoins, bhGameChoosesCoinsKeygen,
+                bhGameChoosesCoinsOnlyKeygen, CryptoVerification.E2E.smSpecChoosesCoins] using h0
+            · simpa [CryptoVerification.E2E.composedChoosesCoins, bhGameChoosesCoinsKeygen,
+                bhGameChoosesCoinsOnlyKeygen, CryptoVerification.E2E.smSpecChoosesCoins] using h0
+            · simp [bhGameChoosesCoinsKeygen, bhGameChoosesCoinsOnlyKeygen,
+                CryptoVerification.E2E.smSpecChoosesCoins]
+            · simp [bhGameChoosesCoinsKeygen, bhGameChoosesCoinsOnlyKeygen,
+                CryptoVerification.E2E.smSpecChoosesCoins]
+            · simp [bhGameChoosesCoinsKeygen, bhGameChoosesCoinsOnlyKeygen,
+                CryptoVerification.E2E.smSpecChoosesCoins])
+  exact haux A.run hHC
+
+set_option linter.unusedSimpArgs false in
+private theorem isQueryBoundP_cliAdapterHop1KeygenHandle_eval_honestCoins_ij_cr {S : Setup} {ℓ : ℕ}
+    (b : QueryBudget) (qStart : ℕ) {Pt : Type}
+    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+    (s : (cliAdapterKeygenStateTy S ℓ).denote) (i : ℕ)
+    (rest : (_root_.CryptoGames.Party × CryptoVerification.E2E.Bytes) ⊕ _root_.CryptoGames.Party) :
+    ((cliAdapterHop1KeygenHandle S ℓ b qStart decT encT).eval
+      (.cons s (.cons ((e2eBhAdapterCodec S ℓ).qenc
+        (.inr ⟨i, match rest with | .inl pc => .inl (.inr pc) | .inr p => .inr p⟩)) .nil))).IsQueryBoundP
+      (fun q => Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins q = true)
+      0 := by
+  let P_tgt : (unifSpec + CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512)).Domain → Prop :=
+    fun q => Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins q = true
+  rcases rest with ⟨p, c⟩ | p
+  · unfold cliAdapterHop1KeygenHandle
+    refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
+    unfold cliAdapterSmDispatchKeygen
+    refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl
+      (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inl P_tgt rfl ?_)))
+    unfold cliAdapterIjArmKeygen cliQuery
+    cases p <;>
+    · repeat' first
+        | with_reducible exact qb0_ret P_tgt
+        | with_reducible apply qb0_ite P_tgt
+        | (with_reducible apply qb0_caseOpt P_tgt) <;> try intro _
+        | with_reducible apply qb0_bind_ret P_tgt
+        | refine qb0_bind P_tgt
+            (qb0_query P_tgt (by
+              simp only [P_tgt, e2eBhAdapterIface,
+                Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface,
+                Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins,
+                CryptoVerification.E2E.smSpecChoosesCoins, Expr.eval, Expr.v0, Expr.v1, Expr.v2,
+                Expr.v3, Expr.v4, Expr.v5, Expr.v6, _root_.ReductionDsl.Env.get,
+                Bool.false_eq_true, not_false_eq_true]))
+            (fun _ => ?_)
+  · unfold cliAdapterHop1KeygenHandle
+    refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
+    unfold cliAdapterSmDispatchKeygen
+    refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl
+      (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl ?_)))
+    unfold adapterCrArm
+    refine qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ =>
+      qb0_bind P_tgt (qb0_query P_tgt ?_) (fun _ =>
+        qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ => qb0_ret P_tgt)))
+    simp only [P_tgt, e2eBhAdapterIface,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface,
+      e2eBhAdapterCodec,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterCodec,
+      Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.smQenc,
+      Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins,
+      CryptoVerification.E2E.smSpecChoosesCoins, Expr.eval, Expr.v0, Expr.v1, Expr.v5,
+      _root_.ReductionDsl.Env.get, Bool.false_eq_true, not_false_eq_true]
+
+set_option linter.unusedSimpArgs false in
+private theorem isQueryBoundP_cliAdapterHop1KeygenHandle_eval_honestCoins {S : Setup} {ℓ : ℕ}
+    (b : QueryBudget) (qStart : ℕ) {Pt : Type}
+    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+    (s : (cliAdapterKeygenStateTy S ℓ).denote)
+    (t : (CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512)).Domain) :
+    ((cliAdapterHop1KeygenHandle S ℓ b qStart decT encT).eval
+      (.cons s (.cons ((e2eBhAdapterCodec S ℓ).qenc t) .nil))).IsQueryBoundP
+      (fun q => Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins q = true)
+      (if bhGameChoosesCoinsOnlyKeygen t then 1 else 0) := by
+  let P_tgt : (unifSpec + CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512)).Domain → Prop :=
+    fun q => Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins q = true
+  have hU0 : ∀ m, ((e2eBhAdapterIface S ℓ).fwdU m).IsQueryBoundP P_tgt 0 := fun m =>
+    (isQueryBoundP_query_iff (spec := unifSpec + CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512))
+      P_tgt (Sum.inl m) 0).2 (by
+        simp [P_tgt, Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins])
+  by_cases hp : bhGameChoosesCoinsOnlyKeygen t = true
+  · rw [ite_eq_left_iff.mpr (fun h => False.elim (h hp))]
+    rw [← cliAdapterHop1KeygenHandle_queries_eq_one b qStart decT encT]
+    exact Comp.queryBound_eval P_tgt (fun _ => 1) (fun _ => 0) (fun _ _ _ => le_rfl) hU0
+      (cliAdapterHop1KeygenHandle S ℓ b qStart decT encT)
+      (.cons s (.cons ((e2eBhAdapterCodec S ℓ).qenc t) .nil))
+  · rw [ite_eq_right_iff.mpr (fun h => False.elim (hp h))]
+    have hpFalse : bhGameChoosesCoinsOnlyKeygen t = false := Bool.eq_false_iff.mpr hp
+    rcases t with (kq | cq) | ⟨i, (((⟨p, m, r⟩ | ⟨p, m0, m1, r⟩) | ⟨p, c⟩) | ⟨p, c⟩) | p⟩
+    · unfold cliAdapterHop1KeygenHandle
+      refine qb0_caseSum_inl P_tgt rfl ?_
+      unfold cliAdapterKiOrCtlArmHop1Keygen cliQuery
+      refine qb0_caseSum_inl P_tgt rfl ?_
+      refine qb0_ite P_tgt
+        (qb0_bind P_tgt (qb0_query P_tgt (by exact Bool.false_ne_true)) (fun _ => qb0_ret P_tgt))
+        (qb0_ite P_tgt (qb0_ret P_tgt)
+          (qb0_caseSum P_tgt
+            (fun _ =>
+              qb0_bind P_tgt (qb0_query P_tgt (by exact Bool.false_ne_true)) (fun _ =>
+                qb0_caseSum P_tgt (fun _ => qb0_ret P_tgt) (fun _ =>
+                  qb0_caseSum P_tgt
+                    (fun _ => qb0_bind P_tgt (qb0_sample P_tgt _ _ _ hU0) (fun _ => qb0_ret P_tgt))
+                    (fun _ => qb0_ret P_tgt))))
+            (fun _ =>
+              qb0_bind P_tgt (qb0_query P_tgt (by exact Bool.false_ne_true)) (fun _ => qb0_ret P_tgt))))
+    · cases cq with | startDR sid =>
+      unfold cliAdapterHop1KeygenHandle
+      refine qb0_caseSum_inl P_tgt rfl ?_
+      unfold cliAdapterKiOrCtlArmHop1Keygen cliQuery
+      refine qb0_caseSum_inr P_tgt rfl ?_
+      refine qb0_bind P_tgt (qb0_query P_tgt (by exact Bool.false_ne_true)) (fun _ =>
+        qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ =>
+          qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ => qb0_ret P_tgt)))
+    · have hr : r = none := by
+        cases r with
+        | none => rfl
+        | some _ => simp [bhGameChoosesCoinsOnlyKeygen, CryptoVerification.E2E.smSpecChoosesCoins] at hpFalse
+      subst hr
+      unfold cliAdapterHop1KeygenHandle
+      refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
+      unfold cliAdapterSmDispatchKeygen
+      refine qb0_caseSum_inl P_tgt rfl ?_
+      unfold cliAdapterTrArmKeygen cliQuery
+      refine qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ =>
+        qb0_bind P_tgt (qb0_query P_tgt ?_) (fun _ =>
+          qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ => qb0_ret P_tgt)))
+      simp only [P_tgt, e2eBhAdapterIface,
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface,
+        e2eBhAdapterCodec,
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterCodec,
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.smQenc,
+        Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins,
+        CryptoVerification.E2E.smSpecChoosesCoins, Option.isSome_none, Expr.eval, Expr.v1, Expr.v2,
+        _root_.ReductionDsl.Env.get, Bool.false_eq_true, not_false_eq_true]
+    · have hr : r = none := by
+        cases r with
+        | none => rfl
+        | some _ => simp [bhGameChoosesCoinsOnlyKeygen, CryptoVerification.E2E.smSpecChoosesCoins] at hpFalse
+      subst hr
+      unfold cliAdapterHop1KeygenHandle
+      refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
+      unfold cliAdapterSmDispatchKeygen
+      refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inl P_tgt rfl ?_)
+      unfold cliAdapterChArmKeygen cliQuery
+      refine qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ =>
+        qb0_bind P_tgt (qb0_query P_tgt ?_) (fun _ =>
+          qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ => qb0_ret P_tgt)))
+      simp only [P_tgt, e2eBhAdapterIface,
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface,
+        e2eBhAdapterCodec,
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterCodec,
+        Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.smQenc,
+        Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins,
+        CryptoVerification.E2E.smSpecChoosesCoins, Option.isSome_none, Expr.eval, Expr.v1, Expr.v3,
+        _root_.ReductionDsl.Env.get, Bool.false_eq_true, not_false_eq_true]
+    · unfold cliAdapterHop1KeygenHandle
+      refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
+      unfold cliAdapterSmDispatchKeygen
+      refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inl P_tgt rfl ?_))
+      unfold cliAdapterDlArmKeygen cliQuery
+      cases p <;>
+      · repeat' first
+          | with_reducible exact qb0_ret P_tgt
+          | with_reducible apply qb0_ite P_tgt
+          | (with_reducible apply qb0_caseOpt P_tgt) <;> try intro _
+          | with_reducible apply qb0_bind_ret P_tgt
+          | refine qb0_bind P_tgt
+              (qb0_query P_tgt (by
+                simp only [P_tgt, e2eBhAdapterIface,
+                  Computational.Proofs.SpecLemmas.Reductions.E2E.CompositionCostedTables.e2eAdapterIface,
+                  Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins,
+                  CryptoVerification.E2E.smSpecChoosesCoins, Expr.eval, Expr.v0, Expr.v1, Expr.v3,
+                  Expr.v4, Expr.v5, Expr.v6, _root_.ReductionDsl.Env.get,
+                  Bool.false_eq_true, not_false_eq_true]))
+              (fun _ => ?_)
+    · exact isQueryBoundP_cliAdapterHop1KeygenHandle_eval_honestCoins_ij_cr b qStart decT encT s i
+        (.inl (p, c))
+    · exact isQueryBoundP_cliAdapterHop1KeygenHandle_eval_honestCoins_ij_cr b qStart decT encT s i
+        (.inr p)
+
+/-- Honest-send-coin preservation through the `keygen` Hop-1 CLI adapter (`cliDslBA_hop1Keygen`):
+if `A` never supplies SPQR V1 send coins (`CliHonestSendCoins A`), then
+`cliDslBA_hop1Keygen S ℓ b qStart A` never supplies SPQR V1 send coins to the target multi-session
+game (`TargetHonestSendCoins`). -/
+theorem targetHonestSendCoins_cliDslBA_hop1Keygen (S : Setup) (ℓ : ℕ) (b : QueryBudget)
+    (qStart : ℕ) (A : CliGameAdversary S ℓ (BitVec 512))
+    (hHC : CryptoVerification.E2E.CliHonestSendCoins A) :
+    Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.TargetHonestSendCoins
+      (cliDslBA_hop1Keygen S ℓ b qStart A) := by
+  unfold cliDslBA_hop1Keygen
+  rw [cliAdapterHop1KeygenAtomic_eval_eq]
+  unfold Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.TargetHonestSendCoins
+  let P_src : (unifSpec + CryptoVerification.E2E.bhGameSpec S ℓ (BitVec 512)).Domain → Prop :=
+    fun q => bhGameChoosesCoinsKeygen q = true
+  let P_tgt : (unifSpec + CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512)).Domain → Prop :=
+    fun q => Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins q = true
+  have hReassoc : (cliGameAdversaryReassoc A).IsQueryBoundP P_src 0 :=
+    bhGameChoosesCoinsKeygen_cliGameAdversaryReassoc A hHC
+  unfold _root_.ReductionDsl.CostedReduction.eval
+  dsimp only [cliAdapterHop1KeygenProg, Comp.eval]
+  rw [pure_bind]
+  refine isQueryBoundP_bind (m := 0)
+    (simulateQ_run_stateT_of_step_le_keygen ?_ hReassoc _)
+    (fun _ _ => isQueryBoundP_pure P_tgt _ 0)
+  intro q s
+  cases q with
+  | inl u =>
+    have hnc : ¬ P_src (.inl u) := by simp [P_src, bhGameChoosesCoinsKeygen]
+    rw [ite_eq_right_iff.mpr (fun h => False.elim (hnc h))]
+    exact isQueryBoundP_bind (n := 0) (m := 0)
+      ((isQueryBoundP_query_iff (spec := unifSpec + CryptoVerification.E2E.bhTargetGameSpec S ℓ (BitVec 512))
+        P_tgt (Sum.inl u) 0).2 (by
+          simp [P_tgt, Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins]))
+      (fun a _ => isQueryBoundP_pure P_tgt (a, s) 0)
+  | inr t =>
+    rw [← Nat.add_zero (if P_src (.inr t) then 1 else 0)]
+    exact isQueryBoundP_bind
+      (isQueryBoundP_cliAdapterHop1KeygenHandle_eval_honestCoins b qStart x25519DecT x25519EncT s t)
+      (fun p _ => isQueryBoundP_pure P_tgt _ 0)
 
 end Computational.Proofs.LibsignalCli.Keygen.Hop1FixA

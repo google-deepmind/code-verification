@@ -38,10 +38,10 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendMsgEncodePoly
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
+open AtomSep (AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit StackBelow regsOwn Reaches
   sepConj_mono_right sepExists_intro pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoVerification.LibsignalSpqrV1 (PolynomialEncoder ProtoPolynomialEncoder
   pbToProtoPolyEncoder protoPolyEncoderToPb)
 open CryptoVerification.LibsignalSpqrV1.Proto (encodeVarint encodeKey encodeUint32Field
@@ -117,7 +117,7 @@ theorem msg_enc_poly_encoder_cap_atom_ok {onExit : ProcessOutcome → Prop}
         x9 := BitVec.zeroExtend 64 (BitVec.truncate 32 18#64),
         x10 := BitVec.ofNat 64 (bs.length + 1), x19 := vecPtr, x20 := msgPtr,
         x29 := rb.sp - 48#64, sp := rb.sp - 48#64,
-        pstate := Carbon.subPState (BitVec.ofNat 64 cap) (BitVec.ofNat 64 bs.length) } := ⟨rfl, {}⟩
+        pstate := AtomSep.subPState (BitVec.ofNat 64 cap) (BitVec.ofNat 64 bs.length) } := ⟨rfl, {}⟩
     have hpure_len : msgPtr = msgPtr ∧ PolynomialEncoder.encodedLen pb < 2 ^ 63 := ⟨rfl, by omega⟩
     sym_call henc_len128; have hs_len := msgBSavedRegs_after_call hs0 ‹CalleeSavedPreserved _ _›
     sym_open_inv as ⟨hx0_len⟩; sym_steps
@@ -217,7 +217,7 @@ theorem msg_enc_poly_encoder_cap_atom_ok {onExit : ProcessOutcome → Prop}
           SpqrNestedByteVecOwn block msgPtr dq pb.pts ∗
           ptsToU32 (msgPtr + 0x30#64) dq pb.idx ∗ ptsTo (msgPtr + 0x34#64) dq pad)) ?_ ?_
     · intro pc'
-      apply sepConj_mono_right; apply Carbon.sepExists_mono; intro rb'
+      apply sepConj_mono_right; apply AtomSep.sepExists_mono; intro rb'
       apply sepConj_mono_right; apply sepConj_mono_right; apply sepConj_mono_right
       rw [← hoff32, ← hoff40, show bs2 ++ encodeRepeatedBytes 3#32 pb.polys =
         bs ++ encodeMessage PolynomialEncoder.encodeRaw 2#32 pb from hbs3_eq]

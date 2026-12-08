@@ -738,11 +738,11 @@ private theorem spkCrArmHaltedTier2C_rel (s : BitVec 256) (m : ℕ) (Q : Party)
       exact e2eSessionCodec_rdec_tier2SmRenc (Pt := Pt) sq (some (gs.st Q))
     · rw [pair_ev, haca]
 
-private def uncurryStateT {S₁ S₂ : Type} {M : Type → Type} [Monad M] {α : Type}
+@[expose] def uncurryStateT {S₁ S₂ : Type} {M : Type → Type} [Monad M] {α : Type}
     (m : StateT S₁ (StateT S₂ M) α) : StateT (S₁ × S₂) M α :=
   StateT.mk fun st => (fun z => (z.1.1, (z.1.2, z.2))) <$> ((m.run st.1).run st.2)
 
-private theorem simulateQ_uncurryStateT_run {ι₁ ι₂ : Type}
+theorem simulateQ_uncurryStateT_run {ι₁ ι₂ : Type}
     {spec₁ : OracleSpec.{0, 0} ι₁} {spec₂ : OracleSpec.{0, 0} ι₂}
     {S₁ S₂ α : Type}
     (impl : QueryImpl spec₁ (StateT S₁ (StateT S₂ (OracleComp spec₂))))
@@ -789,7 +789,7 @@ private theorem spkOracleImplTrackHalted_run_inr (qep : ℕ) (s : BitVec 256)
   · unfold spkOracleImplTrackHalted liftSpkNoTrackM spkStepTrackRef; simp; rfl
   · unfold spkOracleImplTrackHalted liftSpkNoTrackM spkStepTrackRef; simp; rfl
 
-private theorem spkOracleImplTrackHalted_preserves_b (qep : ℕ) (s : BitVec 256)
+theorem spkOracleImplTrackHalted_preserves_b (qep : ℕ) (s : BitVec 256)
     (qy : (unifSpec + CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Domain)
     (st : GameState (GhostState Bytes) (Plain ℓ) Bytes)
     (trk : KemFailSessionTrack C.F Bytes)
@@ -998,6 +998,33 @@ private theorem spkStepHaltedTier2C_rel (hℓ : ℓ < 10 ^ 6) (qep : ℕ) (s : B
         s m Q d gs hrel hinv) fun r₁ r₂ ⟨hans, d', hd', hrel', hinv'⟩ => .pureP ⟨hans, ?_⟩
     exact ⟨⟨d', hd', hrel'⟩, hinv', rfl, hkem, hhw⟩
 
+theorem simulateQ_spkOracleImplTrackHalted_preserves_b {α : Type} (qep : ℕ) (s : BitVec 256)
+    (oa : OracleComp (unifSpec +
+      CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes) α)
+    (gs : GameState (GhostState Bytes) (Plain ℓ) Bytes)
+    (trk : KemFailSessionTrack C.F Bytes)
+    (z : (α × GameState (GhostState Bytes) (Plain ℓ) Bytes) × KemFailSessionTrack C.F Bytes)
+    (hz0 : z ∈ support (((simulateQ (spkOracleImplTrackHalted
+      (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB)
+      K ℓ Dh encT decT qep s) oa).run gs).run trk)) :
+    z.1.2.b = gs.b := by
+  let spkImpl : QueryImpl (unifSpec +
+      CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
+      (SpkTrackHaltedM C.F Pt ℓ) :=
+    spkOracleImplTrackHalted (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB)
+      K ℓ Dh encT decT qep s
+  change z ∈ support (((simulateQ spkImpl oa).run gs).run trk) at hz0
+  induction oa using OracleComp.inductionOn generalizing gs trk with
+  | pure a =>
+    simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz0
+    subst hz0; rfl
+  | query_bind qy mx ih =>
+    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
+      id_map, StateT.run_bind, mem_support_bind_iff] at hz0
+    obtain ⟨⟨⟨u, s'⟩, trk'⟩, hst, hz0⟩ := hz0
+    exact (ih u s' trk' hz0).trans
+      (spkOracleImplTrackHalted_preserves_b C K Dh encT decT idA idB qep s qy gs trk hst)
+
 theorem spkLeakRedHaltedTier2_eval (ℓ q qep : ℕ) (s : BitVec 256)
     (A : CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
     (hA : MakesAtMostQueries A q) (hℓ : ℓ < 10 ^ 6) :
@@ -1082,29 +1109,9 @@ theorem spkLeakRedHaltedTier2_eval (ℓ q qep : ℕ) (s : BitVec 256)
   simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
   refine bind_congr_of_mem_support' (((simulateQ spkImpl A).run initSt).run tr₀) ?_
   intro ⟨⟨b', finalSt⟩, finalTr⟩ hr
-  have hb_pres : ∀ {α : Type}
-      {oa : OracleComp (unifSpec +
-        CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes) α}
-      (gs : GameState (GhostState Bytes) (Plain ℓ) Bytes)
-      (trk : KemFailSessionTrack C.F Bytes)
-      (z : (α × GameState (GhostState Bytes) (Plain ℓ) Bytes) × KemFailSessionTrack C.F Bytes),
-      z ∈ support (((simulateQ spkImpl oa).run gs).run trk) →
-      z.1.2.b = gs.b := by
-    intro α oa
-    induction oa using OracleComp.inductionOn with
-    | pure a =>
-      intro gs trk z hz0
-      simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz0
-      subst hz0; rfl
-    | query_bind qy mx ih =>
-      intro gs trk z hz0
-      simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-        id_map, StateT.run_bind, mem_support_bind_iff] at hz0
-      obtain ⟨⟨⟨u, s'⟩, trk'⟩, hst, hz0⟩ := hz0
-      have hs' : s'.b = gs.b :=
-        spkOracleImplTrackHalted_preserves_b C K Dh encT decT idA idB qep s qy gs trk hst
-      exact (ih u s' trk' z hz0).trans hs'
-  have hbEq : finalSt.b = b := hb_pres initSt tr₀ ((b', finalSt), finalTr) hr
+  have hbEq : finalSt.b = b :=
+    simulateQ_spkOracleImplTrackHalted_preserves_b C K Dh encT decT idA idB qep s A initSt tr₀
+      ((b', finalSt), finalTr) hr
   dsimp only [initSt] at hbEq ⊢
   rw [hbEq]
 

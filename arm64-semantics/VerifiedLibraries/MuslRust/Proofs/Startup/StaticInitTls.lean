@@ -45,8 +45,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open StaticInitTlsInternal
 
 
@@ -120,7 +120,7 @@ private theorem phdr_scan_latch_at_0x54
         ptsTo rb0.x0 auxDq auxBytes ∗
         (ptsTo phdrAddr phdrDq (phdrBytes.take (56 * idx)) ∗
           ptsTo (phdrAddr + BitVec.ofNat 64 (56 * idx)) phdrDq
-            (Carbon.Pure.readSlice phdrBytes (56 * idx) 56) ∗
+            (AtomSep.Pure.readSlice phdrBytes (56 * idx) 56) ∗
           ptsTo (phdrAddr + BitVec.ofNat 64 (56 * idx + 56)) phdrDq
             (phdrBytes.drop (56 * idx + 56))) ∗
         ptsTo tdataVaddr tdataDq tdataBytes ∗
@@ -227,7 +227,7 @@ private theorem phdr_scan_at_0x88
         ptsTo rb0.x0 auxDq auxBytes ∗
         (ptsTo phdrAddr phdrDq (phdrBytes.take (56 * idx)) ∗
           ptsTo (phdrAddr + BitVec.ofNat 64 (56 * idx)) phdrDq
-            (Carbon.Pure.readSlice phdrBytes (56 * idx) 56) ∗
+            (AtomSep.Pure.readSlice phdrBytes (56 * idx) 56) ∗
           ptsTo (phdrAddr + BitVec.ofNat 64 (56 * idx + 56)) phdrDq
             (phdrBytes.drop (56 * idx + 56))) ∗
         ptsTo tdataVaddr tdataDq tdataBytes ∗
@@ -244,8 +244,8 @@ private theorem phdr_scan_at_0x88
             auxDq auxBytes phdrDq phdrBytes tdataDq tdataBytes
             stackSzBs libcBs sysinfoDq sysinfoBs).post rb0 rb') := by
   have _ := hcode
-  have hcur_len : (Carbon.Pure.readSlice phdrBytes (56 * idx) 56).length = 56 :=
-    Carbon.Pure.readSlice_length (by omega)
+  have hcur_len : (AtomSep.Pure.readSlice phdrBytes (56 * idx) 56).length = 56 :=
+    AtomSep.Pure.readSlice_length (by omega)
   have hstack_len4 : stackSzCur.length = 4 := hstack_len
   generalize hcur_eq : phdrAddr + BitVec.ofNat 64 (56 * idx) = curPhdr at hx1 ⊢
   have hregs :
@@ -397,8 +397,8 @@ private theorem phdr_scan_loop_at_0x60
     have _ := hcode
     have hphnum_lt : phnum.toNat < 2 ^ 64 := phnum.isLt
     have hrem_ne : BitVec.ofNat 64 (rem' + 1) ≠ 0#64 := ofNat64_succ_ne_zero (by omega)
-    have hcur_len : (Carbon.Pure.readSlice phdrBytes (56 * idx) 56).length = 56 :=
-      Carbon.Pure.readSlice_length (by omega)
+    have hcur_len : (AtomSep.Pure.readSlice phdrBytes (56 * idx) 56).length = 56 :=
+      AtomSep.Pure.readSlice_length (by omega)
     have ih_step := ih (idx + 1) (by omega)
     have hx6_keep (hne : idx ≠ tlsIdx) :
         (if tlsIdx < idx then phdrAddr + BitVec.ofNat 64 (56 * tlsIdx) else 0#64) =
@@ -574,7 +574,7 @@ theorem static_init_tls_rust_ok_of_ctx (onExit : ProcessOutcome → Prop) (pl : 
       word64OfBytesLE_leBytes64, haux24]
   sym_steps 3
   simp only [show ∀ x : BitVec 64, Add.add (Arm64.Obj.pageOf x) (Arm64.Obj.lo12Of x) = x from
-    Carbon.Pure.pageOf_add_lo12Of]
+    AtomSep.Pure.pageOf_add_lo12Of]
   -- `0x20 .. 0x38` (7 instructions: `mov x1`, `mov x3`, `mov x6`, `movk w10`, `mov x11`, `ldr phnum`, `b 0x60`)
   sym_steps 6
   rw [readSlice8_eq_leBytes64_word64 (bs := auxBytes) (off := 0x28) (by omega),

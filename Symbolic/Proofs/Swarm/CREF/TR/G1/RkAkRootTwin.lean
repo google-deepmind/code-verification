@@ -88,8 +88,7 @@ theorem rootTwin {T : ExecTrace} (hT : ReachableTrace T) (hKem32 : AliceKemLen32
     · exact sibling_twin i S g hRkTwin hst' (pk := pk) (x := (createChain st₀.rk pk st₀.dhs).1)
         (Or.inl ⟨p₀, st₀, i₀, hst₀, rfl⟩) (hrk.trans (createChain_fst_eq _ _ _))
         (createChain_fst_eq _ _ _) hm₁ hm₂ hsh
-    · exact sibling_twin i S g hRkTwin hst' (pk := pk)
-        (x := (createChain keys.rk pk (randTerm t 32)).1)
+    · exact sibling_twin i S g hRkTwin hst' (pk := pk) (x := (createChain keys.rk pk (randTerm t 32)).1)
         (Or.inr ⟨keys, t, b, idx, hB, hspk, rfl⟩) (hrk.trans (createChain_fst_eq _ _ _))
         (createChain_fst_eq _ _ _) hm₁ hm₂ hsh
     · obtain ⟨ikm, rfl⟩ := aliceDoneKeys_pqxdh hT hk

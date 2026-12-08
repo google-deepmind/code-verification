@@ -24,7 +24,7 @@ and provides `#fn_specs` inspection plus `#check_fn_specs` completeness checking
 
 @[expose] public section
 
-namespace Carbon
+namespace AtomSep
 
 /-- Extract all external symbol names referenced by `.call26` or `.jump26` relocations in `atom`
     (`TargetRef.sym name _`). Intra-atom or section-local `TargetRef.atom` branches are excluded. -/
@@ -39,13 +39,13 @@ def externalCallSymbolsOfAtom (atom : ObjLink.CodeAtom) : List String :=
 def externalCallSymbolsOfAtoms (atoms : List ObjLink.CodeAtom) : List String :=
   (atoms.flatMap externalCallSymbolsOfAtom).eraseDups
 
-end Carbon
+end AtomSep
 
 end
 
 @[expose] public meta section
 
-namespace Carbon
+namespace AtomSep
 
 open Lean Elab Command Term Meta
 
@@ -213,7 +213,7 @@ where
     return none
 
 /-- `#check_fn_specs <atoms> [ignoring [<str>, ...]]` checks at elaboration time that every
-    external `.call26` / `.jump26` symbol target in `<atoms> : List Carbon.ObjLink.CodeAtom` has at
+    external `.call26` / `.jump26` symbol target in `<atoms> : List AtomSep.ObjLink.CodeAtom` has at
     least one registered `@[fn_spec]` theorem in scope (excluding symbols in `ignoring [...]`).
     Use in `Link.lean` before whole-binary linking to catch missing `@[fn_spec]` / `#derive_fn_specs`
     registrations early. -/
@@ -263,6 +263,6 @@ initialize atomWordTreeDataCache :
 initialize atomWordTreeDeclCache :
     IO.Ref (Std.HashMap Name (Array (Name × Name))) ← IO.mkRef {}
 
-end Carbon
+end AtomSep
 
 end

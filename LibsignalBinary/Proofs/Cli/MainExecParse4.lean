@@ -37,12 +37,12 @@ namespace LibsignalBinary.Proofs.Cli.MainExecParse4
 
 open Arm64 ProofLib
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Entails AbiCallOk CodeAtomLoaded MachineRegs StackBelow Reaches
   ptsTo ptsToU64 ptsToUninit regsOwn
   pure_sepConj_intro_left sepConj_mono_left sepConj_elim_left pers_dup
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost
@@ -54,9 +54,8 @@ open VerifiedLibraries.RustStd (
 open LibsignalBinary.Proofs.Runtime.Defs (
   utf8Validate FromUtf8ResultOwn fromUtf8Spec_frameX16 fromUtf8Spec_frameX30
 )
-open LibsignalBinary.Proofs.Cli.Base (CliLoadedCtx)
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmLoadedCtx)
-open LibsignalBinary.Proofs.Cli.HrmSpecs (cliAllLoadedCtx_to_hrm)
+open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliMainCoreLoadedCtx)
+open LibsignalBinary.Proofs.Cli.HrmSpecs (cliAllLoadedCtx_to_mainCore)
 open LibsignalBinary.Proofs.Cli.IoDefs (
   FILE_CAP IO_STEP_PHYS IO_STEP_SLOTS file_cap_le_max_malloc_req
   mallocPhysCost_le_io_step mallocSlotsCost_le_io_step
@@ -92,36 +91,36 @@ private theorem step_main_ccmp_44 {onExit : ProcessOutcome → Prop} {pl : LinkP
     (hcode : ctx ⊢ CodeAtomLoaded mainAtom pl)
     (hcont : Reaches onExit (pl.atomAddr mainAtom.id + 0x48#64)
       (ctx ∗ regsOwn { rb with pstate :=
-        (Carbon.evalCondComparePure (pl.atomAddr mainAtom.id + 0x44#64)
+        (AtomSep.evalCondComparePure (pl.atomAddr mainAtom.id + 0x44#64)
           .W64 true false (.gpr 20#5) 0#64 (.gpr 8#5) 2#4 .EQ rb).2.pstate } ∗ R) post) :
     Reaches onExit (pl.atomAddr mainAtom.id + 0x44#64) (ctx ∗ regsOwn rb ∗ R) post := by
   let pc := pl.atomAddr mainAtom.id + 0x44#64
   have hw := Entails.trans hcode
-    (Carbon.ObjLink.codeAtomLoaded_word_noReloc (off := 0x44)
+    (AtomSep.ObjLink.codeAtomLoaded_word_noReloc (off := 0x44)
       (by atom_decide) (by atom_decide) (by atom_decide) (by atom_decide))
   have hpure : (ctx ∗ regsOwn rb ∗ R) ⊢ ⌜pc.toNat % 4 = 0⌝ :=
-    Entails.trans (Carbon.sepConj_elim_left ctx _)
-      (Entails.trans hw (Carbon.sepConj_elim_left _ _))
-  have hcode_at : ctx ⊢ Carbon.codeAt pc (Arm64.leBytes32 0xfa480282#32) := by
-    have h := Entails.trans hw (Carbon.sepConj_elim_right _ _)
+    Entails.trans (AtomSep.sepConj_elim_left ctx _)
+      (Entails.trans hw (AtomSep.sepConj_elim_left _ _))
+  have hcode_at : ctx ⊢ AtomSep.codeAt pc (Arm64.leBytes32 0xfa480282#32) := by
+    have h := Entails.trans hw (AtomSep.sepConj_elim_right _ _)
     rwa [show Arm64.word32OfBytesLE mainAtom.bytes 0x44 = 0xfa480282#32 by atom_decide] at h
   refine Reaches.assert_pure hpure fun halign => ?_
   have hrb_eq :
-      (Carbon.evalCondComparePure pc .W64 true false (.gpr 20#5) 0#64 (.gpr 8#5) 2#4 .EQ rb).2 =
+      (AtomSep.evalCondComparePure pc .W64 true false (.gpr 20#5) 0#64 (.gpr 8#5) 2#4 .EQ rb).2 =
       { rb with pstate :=
-        (Carbon.evalCondComparePure pc .W64 true false (.gpr 20#5) 0#64 (.gpr 8#5) 2#4 .EQ rb).2.pstate } := by
-    dsimp only [Carbon.evalCondComparePure, Carbon.evalAddSubNoCarry,
-      Carbon.applyOptPState, MachineRegs.setPState]
+        (AtomSep.evalCondComparePure pc .W64 true false (.gpr 20#5) 0#64 (.gpr 8#5) 2#4 .EQ rb).2.pstate } := by
+    dsimp only [AtomSep.evalCondComparePure, AtomSep.evalAddSubNoCarry,
+      AtomSep.applyOptPState, MachineRegs.setPState]
     split <;> cases rb <;> rfl
   have hdec : Arm64.decode 0xfa480282#32 =
       some (.condCompareReg .W64 true (.gpr 20#5) (.gpr 8#5) 2#4 .EQ) := by decide
   have hpc_eq :
-      (Carbon.evalCondComparePure (pl.atomAddr mainAtom.id + 0x44#64)
+      (AtomSep.evalCondComparePure (pl.atomAddr mainAtom.id + 0x44#64)
         .W64 true false (.gpr 20#5) 0#64 (.gpr 8#5) 2#4 .EQ rb).1 =
       pl.atomAddr mainAtom.id + 0x48#64 := by
-    dsimp only [Carbon.evalCondComparePure]; split <;> (rw [BitVec.add_assoc]; rfl)
+    dsimp only [AtomSep.evalCondComparePure]; split <;> (rw [BitVec.add_assoc]; rfl)
   refine Reaches.step_pure_in_ctx hcode_at halign hdec
-    (by dsimp only [Carbon.evalPureInstr?]) ?_
+    (by dsimp only [AtomSep.evalPureInstr?]) ?_
   dsimp only [pc] at hrb_eq
   rw [hpc_eq, hrb_eq]
   exact hcont
@@ -176,9 +175,7 @@ theorem main_collect_args_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     Reaches onExit (pl.atomAddr mainAtom.id)
       (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp (mainStackNeed m rstk) ∗
         m.Heap physAvail slotsAvail ∗ rest) post := by
-  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl :=
-    Entails.trans (cliAllLoadedCtx_to_hrm deps.loadedCtx)
-      (by unfold CliHrmLoadedCtx CliLoadedCtx; sep_cancel)
+  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl := deps.mainCode
   have hven_68 := deps.placement.hrm.no_veneers mainAtom.id 0x68
   have hven_78 := deps.placement.hrm.no_veneers mainAtom.id 0x78
   have hven_c8 := deps.placement.hrm.no_veneers mainAtom.id 0xc8
@@ -250,8 +247,8 @@ theorem main_collect_args_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   simp only [decide_true, Bool.and_self, ↓reduceIte]
   rw [hsub1, hlsr60, hlsl4]
   refine step_main_ccmp_44 hcode ?_
-  dsimp only [Carbon.evalCondComparePure, Arm64.ConditionHolds,
-    Carbon.evalAddSubNoCarry, Carbon.applyOptPState, MachineRegs.setPState,
+  dsimp only [AtomSep.evalCondComparePure, Arm64.ConditionHolds,
+    AtomSep.evalAddSubNoCarry, AtomSep.applyOptPState, MachineRegs.setPState,
     MachineRegs.readReg, MachineRegs.readReg64, MachineRegs.readGpr, Arm64.Reg.fromZRBits]
   sym_branch hbr_ls
   · sym_branch hbr_empty
@@ -275,7 +272,7 @@ theorem main_collect_args_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
           rw [split_frame_1152 spF hspF_bnd]
           unfold MainCstrBufOwn MainStrVecOwn readSavedFrame
           simp only [List.isEmpty_nil, ↓reduceIte, and_self,
-            Carbon.pure_true, Carbon.emp_sepConj]
+            AtomSep.pure_true, AtomSep.emp_sepConj]
           sep_perm) ?_
       simpa using hk 8#64 8#64 0 physAvail slotsAvail rbC
         (Nat.sub_le _ _) (Nat.sub_le _ _)
@@ -342,7 +339,7 @@ theorem main_collect_args_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
             ⌜mainStackRem m rstk ≤ spF.toNat⌝ ∗
               ptsToUninit (spF - BitVec.ofNat 64 (mainStackRem m rstk)) (mainStackRem m rstk - 64)
           have hsb64 : StackBelow spF (mainStackRem m rstk) = (StackBelow spF 64 ∗ stkRem64) :=
-            Carbon.stackBelow_split_bottom hstk64
+            AtomSep.stackBelow_split_bottom hstk64
           refine Reaches.mono_pre
             (P' := ctx ∗ regsOwn rbLoop0 ∗ StackBelow spF 64 ∗
               ptsTo cstrBufPtr .full (sliceDescsBytes (pairs.take 0)) ∗
@@ -355,7 +352,7 @@ theorem main_collect_args_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
             (by
               rw [hsb64]
               dsimp only [readSavedFrame]
-              simp only [List.take_zero, sliceDescsBytes_nil, Carbon.ptsTo_nil,
+              simp only [List.take_zero, sliceDescsBytes_nil, AtomSep.ptsTo_nil,
                 Nat.mul_zero, Nat.sub_zero, BitVec.add_zero]
               sep_perm) ?_
           exact main_strlen_loop deps hspF_al hn_le hargv_bnd hcstr_bnd hctx_argv 0 rbLoop0 hn_pos
@@ -379,7 +376,7 @@ theorem main_collect_args_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
                 (by
                   dsimp only [preU0]
                   rw [hsb64]
-                  conv_lhs => rw [pers_dup ctx, Carbon.sepConj_assoc]
+                  conv_lhs => rw [pers_dup ctx, AtomSep.sepConj_assoc]
                   exact Entails.trans (sepConj_mono_left _ hslice0) (by sep_perm)) ?_
               refine Reaches.pure_left fun ⟨hp0_nz, _, hp0_bnd⟩ => ?_
               have hx29C0 : rbC0.x29 = rb0.sp - 96#64 := by rw [h29C0, hrbLoop0]
@@ -426,7 +423,7 @@ theorem main_collect_args_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
                 have ha2 : (spF + 0x1b8#64) + 16#64 = (spF + 0x1c0#64) + 8#64 := by
                   rw [BitVec.add_assoc, BitVec.add_assoc]; rfl
                 rw [ha1, ha2, ← ptsTo_leBytes64_pair]
-              rw [Carbon.sepConj_assoc, hsret_pair0]
+              rw [AtomSep.sepConj_assoc, hsret_pair0]
               unfold ptsToU64 at *
               sym_steps 2
               sym_branch hbr_u0
@@ -485,12 +482,12 @@ theorem main_collect_args_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
               · exact absurd (beq_iff_eq.mp hbr_oom2) hstr0_nz
               · have hstr64_split : ptsToUninit strBuf0 64 =
                     (ptsToUninit strBuf0 16 ∗ ptsToUninit (strBuf0 + 16#64) 48) :=
-                  Carbon.ptsToUninit_add (m := 16) (n := 48) (by decide)
+                  AtomSep.ptsToUninit_add (m := 16) (n := 48) (by decide)
                 have hsp310_split : ptsToUninit (spF + 0x310#64) 24 =
                     (ptsToUninit (spF + 0x310#64) 8 ∗
                       ptsToUninit (spF + 0x318#64) 8 ∗ ptsToUninit (spF + 0x320#64) 8) := by
-                  have u1 := Carbon.ptsToUninit_add (addr := spF + 0x310#64) (m := 8) (n := 16) (by decide)
-                  have u2 := Carbon.ptsToUninit_add (addr := spF + 0x318#64) (m := 8) (n := 8) (by decide)
+                  have u1 := AtomSep.ptsToUninit_add (addr := spF + 0x310#64) (m := 8) (n := 16) (by decide)
+                  have u2 := AtomSep.ptsToUninit_add (addr := spF + 0x318#64) (m := 8) (n := 8) (by decide)
                   have a1 : (spF + 0x310#64) + BitVec.ofNat 64 8 = spF + 0x318#64 := by rw [BitVec.add_assoc]; rfl
                   have a2 : (spF + 0x318#64) + BitVec.ofNat 64 8 = spF + 0x320#64 := by rw [BitVec.add_assoc]; rfl
                   rw [u1, a1, u2, a2]
@@ -541,7 +538,7 @@ theorem main_collect_args_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
                       simp only [hne_empty, Bool.false_eq_true, ↓reduceIte]
                       rw [hlen1] at hp_cstr ⊢
                       rw [eq_true hp_cstr, eq_true hp_str]
-                      simp only [Carbon.pure_true, Carbon.emp_sepConj]
+                      simp only [AtomSep.pure_true, AtomSep.emp_sepConj]
                       sep_perm) ?_
                   have hne2 : pairs.length ≠ 2 := by omega
                   simp only [hne2, ↓reduceIte] at hk
@@ -570,7 +567,7 @@ theorem main_collect_args_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
                         (mainStackRem m rstk - (112 + Nat.max 64 m.reallocStackNeed))
                   have hsb_dr : StackBelow spF (mainStackRem m rstk) =
                       (StackBelow spF (112 + Nat.max 64 m.reallocStackNeed) ∗ stkRemDr) :=
-                    Carbon.stackBelow_split_bottom hstk_dr
+                    AtomSep.stackBelow_split_bottom hstk_dr
                   have hpa2_rem : remArgvGrowSteps pairs.length 4 * IO_STEP_PHYS ≤ pa2 := by
                     have := Nat.add_mul 2 (remArgvGrowSteps pairs.length 4) IO_STEP_PHYS
                     dsimp [pa2, pa1]; omega
@@ -673,7 +670,7 @@ theorem main_collect_args_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
                           unfold MainCstrBufOwn MainStrVecOwn
                           simp only [hne_empty, Bool.false_eq_true, ↓reduceIte]
                           rw [eq_true hp_cstr, eq_true hp_str]
-                          simp only [Carbon.pure_true, Carbon.emp_sepConj]
+                          simp only [AtomSep.pure_true, AtomSep.emp_sepConj]
                           dsimp only [spF]
                           sep_perm
                         sym_branch hbr_ne2

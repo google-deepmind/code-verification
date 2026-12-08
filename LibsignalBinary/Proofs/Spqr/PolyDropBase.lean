@@ -33,7 +33,7 @@ namespace LibsignalBinary.Proofs.Spqr.PolyDropBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn Reaches
   sepConj_assoc sepConj_mono_left sepConj_mono_right
@@ -42,7 +42,7 @@ open Carbon (
   bupd_intro bupd_mono bupd_frame_r bupd_frame_l bupd_sepConj
   ptsTo_uninit_of_full ptsToUninit_add
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (rustDeallocSym)
 open CryptoVerification.LibsignalSpqrV1 (Poly Point SortedSetPt)

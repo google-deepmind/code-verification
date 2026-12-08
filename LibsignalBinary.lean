@@ -78,8 +78,14 @@ public import LibsignalBinary.Proofs.SpecLemmas.HKDFProofDefs
 public import LibsignalBinary.Proofs.SpecLemmas.LibsignalE2E.PqxdhCorrectModelProofDefs
 public import LibsignalBinary.Proofs.SpecLemmas.LibsignalE2E.PqxdhModelLink
 public import LibsignalBinary.Proofs.SpecLemmas.LibsignalE2E.StateXModelProofDefs
+public import LibsignalBinary.Proofs.SpecLemmas.MathSpec.Curve25519
+public import LibsignalBinary.Proofs.SpecLemmas.MathSpec.MlKem
+public import LibsignalBinary.Proofs.SpecLemmas.MathSpec.Poly
+public import LibsignalBinary.Proofs.SpecLemmas.MathSpec.WireCodec
+public import LibsignalBinary.Proofs.SpecLemmas.MathSpec.XEdDSA
 public import LibsignalBinary.Proofs.SpecLemmas.SignalPqxdh.Model
 public import LibsignalBinary.Proofs.SpecLemmas.SignalSession.KeygenBundleEquiv
+public import LibsignalBinary.Proofs.Spqr.AutoProtoV1BranchEngine
 public import LibsignalBinary.Proofs.SpqrV1.InitFacts
 public import LibsignalBinary.Proofs.SpqrV1.Kdf.ChainBridge
 public import LibsignalBinary.Proofs.SpqrV1.Kdf.Defs

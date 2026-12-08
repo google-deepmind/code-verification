@@ -57,8 +57,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSampleNttLoop
 
 open Arm64 (leBytes64 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac MachineRegs SepProp StackBelow Reaches regsOwn ptsTo ptsToUninit ptsTo_append)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (Dfrac MachineRegs SepProp StackBelow Reaches regsOwn ptsTo ptsToUninit ptsTo_append)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.SHA3 (sha3_512List)
 open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedDefs (
   generateKeypairAtom FromSeedPlacement FromSeedLoadedCtx ctx_genKp
@@ -107,7 +107,7 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.MlKem (Shake128Matrix
 /-! ## 1. Slot-Expansion & Separation-Logic Demotion Bridges -/
 
 @[expose] def spSlots16 (sp : BitVec 64) (vecs : Fin 32 → BitVec 128) (off k : Nat) : Nat → SepProp
-  | 0 => Carbon.emp
+  | 0 => AtomSep.emp
   | n + 1 =>
     ptsTo (sp + BitVec.ofNat 64 off) .full (leBytes128 (vecs ⟨k % 32, Nat.mod_lt _ (by decide)⟩)) ∗
       spSlots16 sp vecs (off + 16) (k + 1) n
@@ -154,7 +154,7 @@ private theorem ptsTo_packHalfwordsLE_eq_slots34 (sp : BitVec 64) (baseOff : Nat
   change (spSlots16 sp (PolyVec128 p16) baseOff 0 32 ∗
       ptsTo (sp + BitVec.ofNat 64 (baseOff + 512)) .full tail) = _
   conv_lhs =>
-    rw [← leBytes128_pair_32 h32, ptsTo_append (by simp), Carbon.length_leBytes128,
+    rw [← leBytes128_pair_32 h32, ptsTo_append (by simp), AtomSep.length_leBytes128,
         show (sp + BitVec.ofNat 64 (baseOff + 512)) + BitVec.ofNat 64 16 =
           sp + BitVec.ofNat 64 (baseOff + 528) by rw [BitVec.add_assoc, ← BitVec.ofNat_add]]
 
@@ -164,13 +164,13 @@ private theorem reaches_demote_ptsTo {onExit : ProcessOutcome → Prop} {pc addr
     (h : Reaches onExit pc (ptsToUninit addr n ∗ P) post) :
     Reaches onExit pc (ptsTo addr .full bs ∗ P) post :=
   Reaches.bupd_left
-    ((Carbon.sepConj_mono_left P (ptsTo_uninit_len hlen)).trans (Carbon.bupd_frame_r _ _)) h
+    ((AtomSep.sepConj_mono_left P (ptsTo_uninit_len hlen)).trans (AtomSep.bupd_frame_r _ _)) h
 
 private theorem reaches_bupd_head {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {A B P : SepProp} {post : BitVec 64 → SepProp}
     (hAB : A ⊢ |==> B) (h : Reaches onExit pc (B ∗ P) post) :
     Reaches onExit pc (A ∗ P) post :=
-  Reaches.bupd_left ((Carbon.sepConj_mono_left P hAB).trans (Carbon.bupd_frame_r _ _)) h
+  Reaches.bupd_left ((AtomSep.sepConj_mono_left P hAB).trans (AtomSep.bupd_frame_r _ _)) h
 
 section KpLoopMeta
 open Lean Meta Elab Tactic
@@ -180,14 +180,14 @@ meta def matchAtomLoop (s t : Expr) : MetaM Bool := do
   let tc := t.cleanupAnnotations
   if sc == tc then return true
   if sc.getAppFn != tc.getAppFn || sc.getAppNumArgs != tc.getAppNumArgs then return false
-  if sc.isAppOfArity ``Carbon.ptsTo 3 || sc.isAppOfArity ``Carbon.ptsToUninit 2 then
+  if sc.isAppOfArity ``AtomSep.ptsTo 3 || sc.isAppOfArity ``AtomSep.ptsToUninit 2 then
     if !(sc.getArg! 0).hasExprMVar && !(tc.getArg! 0).hasExprMVar then
       unless (← sameAddr64Fast (sc.getArg! 0) (tc.getArg! 0)) do return false
   isDefEq s t
 
 meta partial def permRightChainsLoop (src : Array Expr) (srcChain : Expr)
     (tgt : Array Expr) (tgtChain : Expr) : MetaM Expr := do
-  if tgt.isEmpty then return mkApp (mkConst ``Carbon.Entails.refl) srcChain
+  if tgt.isEmpty then return mkApp (mkConst ``AtomSep.Entails.refl) srcChain
   let t0 := getExprAt tgt 0
   let t0c := t0.cleanupAnnotations
   let mut foundIdx? : Option Nat := none
@@ -205,51 +205,51 @@ meta partial def permRightChainsLoop (src : Array Expr) (srcChain : Expr)
   let hasInSrc ← if !mayPers then Pure.pure false else srcRest0.anyM fun s => matchAtomLoop s t0
   let needDup ← if !mayPers || hasInSrc then Pure.pure false else tgtRest.anyM fun t => matchAtomLoop p0 t
   let (pulledChain, srcRest, srcRestChain, hPull) ← if needDup then
-      let inst ← synthInstance (mkApp (mkConst ``Carbon.SepPersistent) p0)
+      let inst ← synthInstance (mkApp (mkConst ``AtomSep.SepPersistent) p0)
       if srcRest0.isEmpty then
-        let outChain := mkApp2 (mkConst ``Carbon.sepConj) p0 p0
+        let outChain := mkApp2 (mkConst ``AtomSep.sepConj) p0 p0
         let hDup := mkApp2 (mkConst ``kp_sep_dup_single) p0 inst
-        Pure.pure (outChain, #[p0], p0, mkAppN (mkConst ``Carbon.Entails.trans)
+        Pure.pure (outChain, #[p0], p0, mkAppN (mkConst ``AtomSep.Entails.trans)
           #[srcChain, p0, outChain, hPull0, hDup])
       else
         let rChain := pulledChain0.getArg! 1
-        let outChain := mkApp2 (mkConst ``Carbon.sepConj) p0 pulledChain0
+        let outChain := mkApp2 (mkConst ``AtomSep.sepConj) p0 pulledChain0
         let hDup := mkApp3 (mkConst ``kp_sep_dup_head) p0 rChain inst
-        Pure.pure (outChain, #[p0] ++ srcRest0, pulledChain0, mkAppN (mkConst ``Carbon.Entails.trans)
+        Pure.pure (outChain, #[p0] ++ srcRest0, pulledChain0, mkAppN (mkConst ``AtomSep.Entails.trans)
           #[srcChain, pulledChain0, outChain, hPull0, hDup])
     else
-      let rChain := if srcRest0.isEmpty then mkConst ``Carbon.emp else pulledChain0.getArg! 1
+      let rChain := if srcRest0.isEmpty then mkConst ``AtomSep.emp else pulledChain0.getArg! 1
       Pure.pure (pulledChain0, srcRest0, rChain, hPull0)
   if tgtRest.isEmpty then
     let hToP0 := if srcRest.isEmpty then hPull else
-      let hDrop := mkApp2 (mkConst ``Carbon.sepConj_elim_left) p0 srcRestChain
-      mkAppN (mkConst ``Carbon.Entails.trans) #[srcChain, pulledChain, p0, hPull, hDrop]
+      let hDrop := mkApp2 (mkConst ``AtomSep.sepConj_elim_left) p0 srcRestChain
+      mkAppN (mkConst ``AtomSep.Entails.trans) #[srcChain, pulledChain, p0, hPull, hDrop]
     return if p0 == t0 then hToP0 else mkApp3 (mkConst ``kp_cast_entails) srcChain t0 hToP0
   if srcRest.isEmpty then
     throwError m!"proveSepPermLoop: unmatched RHS atom:\n  {getExprAt tgtRest 0}"
   let tgtRestChain := tgtChain.getArg! 1
   let hRest ← permRightChainsLoop srcRest srcRestChain tgtRest tgtRestChain
   if p0 == t0 then
-    let hMono := mkAppN (mkConst ``Carbon.sepConj_mono_right) #[p0, srcRestChain, tgtRestChain, hRest]
-    return mkAppN (mkConst ``Carbon.Entails.trans) #[srcChain, pulledChain, tgtChain, hPull, hMono]
+    let hMono := mkAppN (mkConst ``AtomSep.sepConj_mono_right) #[p0, srcRestChain, tgtRestChain, hRest]
+    return mkAppN (mkConst ``AtomSep.Entails.trans) #[srcChain, pulledChain, tgtChain, hPull, hMono]
   else
-    let hHead := mkApp3 (mkConst ``kp_cast_entails) p0 t0 (mkApp (mkConst ``Carbon.Entails.refl) p0)
-    let hMono := mkAppN (mkConst ``Carbon.sepConj_mono) #[p0, t0, srcRestChain, tgtRestChain, hHead, hRest]
-    return mkAppN (mkConst ``Carbon.Entails.trans) #[srcChain, pulledChain, tgtChain, hPull, hMono]
+    let hHead := mkApp3 (mkConst ``kp_cast_entails) p0 t0 (mkApp (mkConst ``AtomSep.Entails.refl) p0)
+    let hMono := mkAppN (mkConst ``AtomSep.sepConj_mono) #[p0, t0, srcRestChain, tgtRestChain, hHead, hRest]
+    return mkAppN (mkConst ``AtomSep.Entails.trans) #[srcChain, pulledChain, tgtChain, hPull, hMono]
 
 meta def proveSepPermLoop (lhs rhs : Expr) : MetaM Expr :=
-  Carbon.SepTacImpl.withSepRecDepth do
+  AtomSep.SepTacImpl.withSepRecDepth do
     let (srcAtoms, srcChain, hTo) := reassocToRightKp lhs
     let (tgtAtoms, tgtChain, hFrom) := reassocFromRightKp rhs
     let hPerm ← permRightChainsLoop srcAtoms srcChain tgtAtoms tgtChain
-    return mkAppN (mkConst ``Carbon.Entails.trans) #[lhs, srcChain, rhs, hTo,
-      mkAppN (mkConst ``Carbon.Entails.trans) #[srcChain, tgtChain, rhs, hPerm, hFrom]]
+    return mkAppN (mkConst ``AtomSep.Entails.trans) #[lhs, srcChain, rhs, hTo,
+      mkAppN (mkConst ``AtomSep.Entails.trans) #[srcChain, tgtChain, rhs, hPerm, hFrom]]
 
 elab "kp_perm_loop" : tactic => withMainContext do
   let g ← getMainGoal
   g.withContext do
     let tgt := (← instantiateMVars (← g.getType)).cleanupAnnotations
-    unless tgt.isAppOfArity ``Carbon.Entails 2 do
+    unless tgt.isAppOfArity ``AtomSep.Entails 2 do
       throwError m!"kp_perm_loop: expected Entails, got:\n  {tgt}"
     g.assign (← proveSepPermLoop (tgt.getArg! 0) (tgt.getArg! 1))
     replaceMainGoal []
@@ -258,7 +258,7 @@ elab "kp_perm_infer" : tactic => withMainContext do
   let g ← getMainGoal
   g.withContext do
     let tgt := (← instantiateMVars (← g.getType)).cleanupAnnotations
-    unless tgt.isAppOfArity ``Carbon.Entails 2 do
+    unless tgt.isAppOfArity ``AtomSep.Entails 2 do
       throwError m!"kp_perm_infer: expected Entails, got:\n  {tgt}"
     let lhs := tgt.getArg! 0; let rhs0 := tgt.getArg! 1
     let srcAtoms := collectSepAtomsKp 4096 lhs
@@ -335,19 +335,19 @@ theorem step_kp_shift_vecs {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   dsimp only [Nat.reduceAdd, BitVec.ofNat_eq_ofNat] at hs0 hs1 hs2
   rw [hs0, hs1, hs2]; unfold kpConstLowSlots
   dsimp only [spSlots16, Nat.reduceAdd, Nat.reduceMod, BitVec.ofNat_eq_ofNat]
-  simp only [Carbon.sepConj_emp]
+  simp only [AtomSep.sepConj_emp]
   kp_with_sub (cal_sh0 pl)
   rw [show pl.atomAddr generateKeypairAtom.id + 0x3068#64 =
     (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x3068#64)).atomAddr (subAtom 384 sh0Bytes).id from rfl]
   kp_focus_offs_ext sp [0x4420, 0x4430, 0x4440, 0x4450, 0x4460, 0x4470, 0x4480, 0x4490, 0x44a0, 0x44b0, 0x44c0, 0x44d0, 0x44e0, 0x44f0, 0x4500, 0x4510, 0x4520, 0x4530, 0x4540, 0x4550, 0x4560, 0x4570, 0x4580, 0x4590, 0x45a0, 0x45b0, 0x45c0, 0x45d0, 0x45e0, 0x45f0, 0x4600, 0x4630, 0x4640, 0x4800]
   intro R_sh0 hR_sh0; ntt768_chunk_steps (latch := false) to 0x100
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_; sponge_unfocus hR_sh0
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_unfocus hR_sh0
   rw [shift_end pl 384 0x3068 0x100 0x3168 sh0Bytes rfl]; kp_with_sub (cal_sh1 pl)
   rw [show pl.atomAddr generateKeypairAtom.id + 0x3168#64 =
     (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x3168#64)).atomAddr (subAtom 385 sh1Bytes).id from rfl]
   kp_focus_offs_ext sp [0x50, 0x4410, 0x4610, 0x4620, 0x4630, 0x4640, 0x4650, 0x4660, 0x4670, 0x4680, 0x4690, 0x46a0, 0x46b0, 0x46c0, 0x46d0, 0x46e0, 0x46f0, 0x4700, 0x4710, 0x4720, 0x4730, 0x4740, 0x4750, 0x4760, 0x4770, 0x4780, 0x4790, 0x47a0, 0x47b0, 0x47c0, 0x47d0, 0x47e0, 0x47f0, 0x4810, 0x4820]
   intro R_sh1 hR_sh1; ntt768_chunk_steps (latch := false) to 0xf8
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_; sponge_unfocus hR_sh1
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_unfocus hR_sh1
   rw [shift_end pl 385 0x3168 0xf8 0x3260 sh1Bytes rfl]
   kp_pull_fast (ptsTo (sp + 0x4410#64) .full _)
   rw [cstC10_ptsTo_split8 (sp + 0x4410#64),
@@ -359,7 +359,7 @@ theorem step_kp_shift_vecs {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   intro R_sh2 hR_sh2; ntt768_chunk_steps (latch := false) to 0x118
   sym_branch hbr
   · exfalso; change (0#64 == 3#64) = true at hbr; exact absurd hbr (by decide)
-  · refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_; sponge_unfocus hR_sh2
+  · refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_unfocus hR_sh2
     rw [shift_end pl 386 0x3260 0x11c 0x337c sh2Bytes rfl]
     kp_free_range sp 0x4410 0x4420; kp_free_range sp 0x4a20 0x4a70
     grab_regs_own rbS
@@ -371,7 +371,7 @@ theorem step_kp_shift_vecs {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         ← spSlots16_eq_ptsTo_poly32Bytes sp 0x4820] at hcS
     unfold kpConstLowSlots at hcS
     dsimp only [spSlots16, Nat.reduceAdd, Nat.reduceMod, BitVec.ofNat_eq_ofNat] at hcS
-    simp only [Carbon.sepConj_emp] at hcS
+    simp only [AtomSep.sepConj_emp] at hcS
     exact Reaches.mono_pre (by subst rbS; kp_perm_fast) hcS
 
 /-! ## 3. 9-`memcpy` Column Write-Back & Outer Loop Edge (`+0x337c .. +0x3498 -> +0x02bc`) -/
@@ -444,7 +444,7 @@ theorem step_kp_col_memcpy {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   have hm38 : (ptsTo (sp + 0x0038#64) .full (leBytes64 (sp + 0x0ed0#64)) ∗
       ptsTo (sp + 0x0040#64) .full (leBytes64 (sp + 0x4420#64))) =
       ptsTo (sp + 0x0038#64) .full (leBytes64 (sp + 0x0ed0#64) ++ leBytes64 (sp + 0x4420#64)) := by
-    simpa [Carbon.Pure.leBytes64_length] using
+    simpa [AtomSep.Pure.leBytes64_length] using
       ptsTo_merge_at (base := sp) (off := 0x0038) (dq := .full)
         (bs1 := leBytes64 (sp + 0x0ed0#64)) (bs2 := leBytes64 (sp + 0x4420#64)) (by simp)
   unfold kpConstLowSlots
@@ -537,7 +537,7 @@ theorem step_kp_col_memcpy {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     kp_pull_fast (ptsTo (sp + 0x6cf0#64) .full (h8 ++ bs2)); refine reaches_demote_ptsTo hlen_h8_2 ?_
     kp_pull_fast (ptsTo (sp + 0x4a20#64) .full _); refine reaches_demote_ptsTo (n := 8) rfl ?_
     kp_sub_steps to 0x02bc
-    kp_pull_fast (FromSeedLoadedCtx pl ∗ regsOwn _); rw [Carbon.sepConj_assoc]
+    kp_pull_fast (FromSeedLoadedCtx pl ∗ regsOwn _); rw [AtomSep.sepConj_assoc]
     refine bind_regs fun rbB hrbB => ?_
     have hcB := hcont rbB (by rw [hrbB]) (by rw [hrbB]) (by rw [hrbB]) (by rw [hrbB])
       (by rw [hrbB]) (by rw [hrbB]) (by rw [hrbB]) (by rw [hrbB]) (by rw [hrbB])
@@ -579,7 +579,7 @@ theorem step_kp_backedge {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   rcases (by omega : c = 0 ∨ c = 1 ∨ c = 2) with rfl | rfl | rfl
   · sym_branch hbr
     · exfalso; change (1#64 == 3#64) = true at hbr; exact absurd hbr (by decide)
-    · refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_; sponge_unfocus hR_be
+    · refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_unfocus hR_be
       rw [shift_end pl 387 0x02bc 0x14 0x02d0 backEdgeBytes rfl]; grab_regs_own rbN
       have hcN := hnext (by decide) rbN; unfold kpConstLowSlots at hcN
       have hreg : rbN = kpOuterRegs rbN pl sp 1#64 := by
@@ -587,14 +587,14 @@ theorem step_kp_backedge {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       rw [← hreg] at hcN; exact Reaches.mono_pre (by kp_perm_fast) hcN
   · sym_branch hbr
     · exfalso; change (2#64 == 3#64) = true at hbr; exact absurd hbr (by decide)
-    · refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_; sponge_unfocus hR_be
+    · refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_unfocus hR_be
       rw [shift_end pl 387 0x02bc 0x14 0x02d0 backEdgeBytes rfl]; grab_regs_own rbN
       have hcN := hnext (by decide) rbN; unfold kpConstLowSlots at hcN
       have hreg : rbN = kpOuterRegs rbN pl sp 2#64 := by
         subst rbN; dsimp only [kpOuterRegs]; simp only [BitVec.add_assoc]; rfl
       rw [← hreg] at hcN; exact Reaches.mono_pre (by kp_perm_fast) hcN
   · sym_branch hbr
-    · refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_; sponge_unfocus hR_be
+    · refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_; sponge_unfocus hR_be
       rw [shift_end pl 387 0x02bc 0x31e0 0x349c backEdgeBytes rfl]; grab_regs_own rbE
       have hcE := hexit rfl rbE (by subst rbE; rfl) (by subst rbE; rfl) (by subst rbE; rfl)
       unfold kpConstLowSlots at hcE; exact Reaches.mono_pre (by kp_perm_fast) hcE

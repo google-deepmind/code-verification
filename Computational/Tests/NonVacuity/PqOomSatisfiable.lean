@@ -69,12 +69,13 @@ private theorem cliSpecPqUpTo_of_cliSpecPq (exc : Inputs → Prop) {run : CliRun
     {X : UnreachedPqxdhPrimitives} {W : PEParams} (h : CliSpecPqxdh run X W) :
     CliSpecPqxdhOrExcusedAbort exc run X W := by
   intro st hst
-  obtain ⟨hInit, hSend, hWhisper, hPrekey, hBad⟩ := h st hst
+  obtain ⟨hInit, hSend, hWhisper, hPrekey, hBad, hPksm⟩ := h st hst
   exact ⟨fun b t hnone => outcomeUpTo_of_eq (hInit b t hnone),
     fun m r hm => outcomeUpTo_of_eq ((hSend m r hm).trans (some_ite2_eq _ _ _ _ _)),
     fun c rc hc => outcomeUpTo_of_eq ((hWhisper c rc hc).trans (some_ite_eq _ _ _)),
     fun m rc h1 h2 => outcomeUpTo_of_eq ((hPrekey m rc h1 h2).trans (some_ite_eq _ _ _)),
-    fun c rc h1 h2 h3 => outcomeUpTo_of_eq ((hBad c rc h1 h2 h3).trans (some_ite_eq _ _ _))⟩
+    fun c rc h1 h2 h3 => outcomeUpTo_of_eq ((hBad c rc h1 h2 h3).trans (some_ite_eq _ _ _)),
+    fun body rc h1 h2 => outcomeUpTo_of_eq ((hPksm body rc h1 h2).trans (some_ite_eq _ _ _))⟩
 
 /-- Joint satisfiability of all universal hypotheses of `CliPqxdhRunSecureUpToExcusedAbortTest` with
 `0 < qStart` and `0 < qs 0`, for every `S` and `ℓ < 10 ^ 6`. -/

@@ -47,13 +47,13 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1d
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn Reaches
   sepConj_assoc sepConj_mono_left sepConj_mono_right
   sepExists_intro pure_sepConj_intro_left pure_sepConj_elim_left ptsTo_append
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (rustAllocSym)
@@ -201,7 +201,7 @@ private theorem ck_step_u32_at_368 {onExit : ProcessOutcome → Prop} {pl : Link
     simp only [encodeProto3U32, ↓reduceIte, List.nil_append, List.length_nil,
       BitVec.add_zero] at hk ⊢
     exact Reaches.mono_pre
-      (by rw [Carbon.ptsTo_nil curPtr dq]; sep_frame)
+      (by rw [AtomSep.ptsTo_nil curPtr dq]; sep_frame)
       (hk r hs hx19 hx20 rfl rfl rfl rfl hx25)
   · have hseg_eq : encodeProto3U32 0x08#8 idx = [0x08#8] ++ encodeVarint (idx.zeroExtend 64) := by
       simp [encodeProto3U32, hidx0]
@@ -352,7 +352,7 @@ private theorem ck_step_bytes_at_368 {onExit : ProcessOutcome → Prop} {pl : Li
                show (chainPtr + 72#64) + 16#64 = chainPtr + 88#64 by bv_omega] at hempty
     sep_rw [hempty]
     exact Reaches.mono_pre
-      (by rw [Carbon.ptsTo_nil curPtr dq]; sep_frame)
+      (by rw [AtomSep.ptsTo_nil curPtr dq]; sep_frame)
       (hk r hs hx19 hx20 rfl rfl rfl rfl hx25)
   · have hpos : 1 ≤ keyBs.length := by omega
     let vBs := encodeVarint (BitVec.ofNat 64 keyBs.length)
@@ -480,7 +480,7 @@ theorem chain_opt_ck_at_a8 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     simp only [encodeOptChainKey, optChainKeyDecodePhys, optChainKeyDecodeSlots,
       List.nil_append, List.length_nil, BitVec.add_zero, Nat.sub_zero] at hk ⊢
     exact Reaches.mono_pre
-      (by rw [Carbon.ptsTo_nil curPtr dq]; sep_frame)
+      (by rw [AtomSep.ptsTo_nil curPtr dq]; sep_frame)
       (hk r hs hx19 hx20 hx21 rfl hx23 rfl)
   | some ck =>
     have hsp0_al := sp_sub240_aligned hsp hsp240

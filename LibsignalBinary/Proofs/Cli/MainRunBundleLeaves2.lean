@@ -38,7 +38,7 @@ namespace LibsignalBinary.Proofs.Cli.MainRunBundleLeaves2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk Reaches MachineRegs
   regsOwn StackBelow
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit ptsTo_nil ptsTo_append ptsToUninit_zero ptsToUninit_add
@@ -47,7 +47,7 @@ open Carbon (
   sepConj_assoc sepConj_mono_left sepConj_mono_right
   pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (
@@ -121,7 +121,7 @@ private theorem le128_w128_quad (a b c d : BitVec 64) :
     leBytes128 (word128OfBytesLE
       (leBytes64 a ++ (leBytes64 b ++ (leBytes64 c ++ leBytes64 d))) 16) =
       leBytes64 c ++ leBytes64 d := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE
     (xs := leBytes64 a ++ (leBytes64 b ++ (leBytes64 c ++ leBytes64 d))) (off := 16)
     (by change 16 + 16 ≤ 32; decide)]
   rfl
@@ -250,15 +250,7 @@ private theorem reaches_forget_splitId_ok48 {onExit : ProcessOutcome → Prop} {
     ptsTo filePtr dqFile fileBs ∗
     m.Heap (physAvail - 2 * mallocPhysCost 14) (slotsAvail - 2 * mallocSlotsCost 14)
 
-@[simp] theorem splitSignedSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr filePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa : Nat) :
-    (splitSignedSpec m sretPtr filePtr dq bs pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem splitSignedSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr filePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa : Nat) :
-    (splitSignedSpec m sretPtr filePtr dq bs pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames splitSignedSpec
 
 set_option maxHeartbeats 400000 in
 theorem split_signed_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -517,19 +509,7 @@ theorem split_signed_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
       ptsTo dirPtr dqDir dirBytes ∗ ptsTo namePtr dqName nameBytes ∗
       fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa' sa'
 
-@[simp] theorem readBundleClosureSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr dirPtr namePtr : BitVec 64)
-    (dqD dqN dqFs : Dfrac) (ent : FsPath → Option FsEntry)
-    (d n : List (BitVec 8)) (pa sa : Nat) :
-    (readBundleClosureSpec m sretPtr dirPtr namePtr dqD dqN dqFs ent d n pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem readBundleClosureSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr dirPtr namePtr : BitVec 64)
-    (dqD dqN dqFs : Dfrac) (ent : FsPath → Option FsEntry)
-    (d n : List (BitVec 8)) (pa sa : Nat) :
-    (readBundleClosureSpec m sretPtr dirPtr namePtr dqD dqN dqFs ent d n pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames readBundleClosureSpec
 
 set_option maxHeartbeats 400000 in
 theorem read_bundle_closure_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

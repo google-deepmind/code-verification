@@ -65,23 +65,19 @@ variable (P : Primitives) (S : _root_.SignalPqxdh.Setup) (K : Nat) {Δ Δ' : Lis
 
 theorem stPrin_lift (e : Expr pqxdhOps Δ keyIndStateTy) (e' : Expr pqxdhOps Δ' keyIndStateTy)
     (env : Env Δ) (env' : Env Δ') (h : e'.eval env' = liftSt P (e.eval env)) :
-    (stPrin e).eval env = (stPrin e').eval env' := by
-  simp only [Expr.eval, h, liftSt]
+    (stPrin e).eval env = (stPrin e').eval env' := by simp only [Expr.eval, h, liftSt]
 
 theorem stSpks_lift (e : Expr pqxdhOps Δ keyIndStateTy) (e' : Expr pqxdhOps Δ' keyIndStateTy)
     (env : Env Δ) (env' : Env Δ') (h : e'.eval env' = liftSt P (e.eval env)) :
-    (stSpks e).eval env = (stSpks e').eval env' := by
-  simp only [Expr.eval, h, liftSt]
+    (stSpks e).eval env = (stSpks e').eval env' := by simp only [Expr.eval, h, liftSt]
 
 theorem stOpks_lift (e : Expr pqxdhOps Δ keyIndStateTy) (e' : Expr pqxdhOps Δ' keyIndStateTy)
     (env : Env Δ) (env' : Env Δ') (h : e'.eval env' = liftSt P (e.eval env)) :
-    (stOpks e).eval env = (stOpks e').eval env' := by
-  simp only [Expr.eval, h, liftSt]
+    (stOpks e).eval env = (stOpks e').eval env' := by simp only [Expr.eval, h, liftSt]
 
 theorem stAdv_lift (e : Expr pqxdhOps Δ keyIndStateTy) (e' : Expr pqxdhOps Δ' keyIndStateTy)
     (env : Env Δ) (env' : Env Δ') (h : e'.eval env' = liftSt P (e.eval env)) :
-    (stAdv e).eval env = (stAdv e').eval env' := by
-  simp only [Expr.eval, h, liftSt]
+    (stAdv e).eval env = (stAdv e').eval env' := by simp only [Expr.eval, h, liftSt]
 
 /-! ## KOSK checks -/
 
@@ -154,29 +150,14 @@ theorem checkSigs_refine {Γ₁ Γ₂ Γ₁' Γ₂' Γ₃ : List PT}
     simulateQ (primElim0 P) ((checkSigsC S K st bu).eval env) =
       simulateQ (primElim0 P) ((checkSigsHC S K st' bu' ikP8).eval env') := by
   simp only [checkSigsC, checkSigsHC, bindV, Comp.eval, simulateQ_bind]
-  refine congr (congrArg (· >>= ·)
-    (resolveSigPk_refine P S K st st' ikP8 _ _ _ _ hPrin ?hEq (by exact hIk)))
-    (funext fun spk => ?_)
-  case hEq => simp only [Expr.eval, hbu]
-  have hs1 : ∀ a : (B 32).denote, (buSpkB (v bu')).eval (Env.cons a env') =
-      (buSpkB (v bu)).eval (Env.cons a env) := fun _ => by
-    change (Expr.eval (v bu') env').2.2.1 = (Expr.eval (v bu) env).2.2.1
-    rw [hbu]
-  have hs2 : ∀ (a : (B 32).denote) (b : Ty.bool.denote),
-      (buPqspkB (v bu')).eval (Env.cons b (Env.cons a env')) =
-        (buPqspkB (v bu)).eval (Env.cons b (Env.cons a env)) := fun _ _ => by
-    change (Expr.eval (v bu') env').2.2.2.2.2.2.1 = (Expr.eval (v bu) env).2.2.2.2.2.2.1
-    rw [hbu]
-  have hb1 : ∀ a : (B 32).denote,
-      (v bu').eval (Env.cons a env') = (v bu).eval (Env.cons a env) := fun _ => hbu
+  refine congr (congrArg (· >>= ·) (resolveSigPk_refine P S K st st' ikP8 _ _ _ _ hPrin
+    (by simp only [Expr.eval, hbu]) hIk)) (funext fun spk => ?_)
+  have hb1 : ∀ a : (B 32).denote, (v bu').eval (Env.cons a env') = (v bu).eval (Env.cons a env) := fun _ => hbu
   have hb2 : ∀ (a : (B 32).denote) (b : Ty.bool.denote),
-      (v bu').eval (Env.cons b (Env.cons a env')) = (v bu).eval (Env.cons b (Env.cons a env)) :=
-    fun _ _ => hbu
-  simp only [Expr.eval] at hs1 hs2
-  simp only [qSigVerify, Comp.eval, Expr.eval, encEC, encKEM, consB]
-  refine congr (congrArg (· >>= ·) ?a) (funext fun x => congr (congrArg (· >>= ·) ?b) rfl)
-  case a => erw [hs1 spk, hb1 spk]; rfl
-  case b => erw [hs2 spk x, hb2 spk x]; rfl
+      (v bu').eval (Env.cons b (Env.cons a env')) = (v bu).eval (Env.cons b (Env.cons a env)) := fun _ _ => hbu
+  simp only [qSigVerify, Comp.eval, Expr.eval, encEC, encKEM, consB, buSpkB, buPqspkB]
+  refine congr (congrArg (· >>= ·) (by erw [hb1 spk]; rfl))
+    (funext fun x => congr (congrArg (· >>= ·) (by erw [hb2 spk x]; rfl)) rfl)
 
 theorem preCheck_refine {Γ₁ Γ₂ Γ₃ Γ₄ Γ₁' Γ₂' Γ₃' Γ₄' Γ₅ Γ₆ Γ₇ : List PT}
     (st : Var Γ₁ keyIndStateTy) (sid : Var Γ₂ sidT) (u : Var Γ₃ .nat) (bu : Var Γ₄ bundleT)
@@ -263,58 +244,30 @@ theorem tryPause_refine (opk : Bool) {Γ₁ Γ₂ Γ₁' Γ₂' : List PT}
     simulateQ (primElim0 P) ((tryPauseC S K opk s x).eval env) =
       simulateQ (primElim0 P) ((tryPauseHC S K opk s' x').eval env') := by
   have hG : (initGuardE opk (v x)).eval env = (initGuardE opk (v x')).eval env' := by
-    cases opk
-    · simp only [initGuardE, Bool.false_eq_true, ↓reduceIte, isSomeE, Expr.eval, hx]
-    · simp only [initGuardE, ↓reduceIte, isSomeE, Expr.eval, hx]
+    cases opk <;> simp only [initGuardE, Bool.false_eq_true, ↓reduceIte, isSomeE, Expr.eval, hx]
   have hSid : (initSidE opk (v x')).eval env' = (initSidE opk (v x)).eval env := by
-    cases opk
-    · simp only [initSidE, Bool.false_eq_true, ↓reduceIte, Expr.eval, hx]
-    · simp only [initSidE, ↓reduceIte, Expr.eval, hx]
+    cases opk <;> simp only [initSidE, Bool.false_eq_true, ↓reduceIte, Expr.eval, hx]
   simp only [tryPauseC, tryPauseHC, letV, bindV, caseOptV, Comp.eval]
-  rw [hG]
-  split
-  · rfl
-  · simp only [simulateQ_bind, pure_bind]
-    rw [bundleP8_elim, pure_bind]
+  rw [hG]; split; · rfl
+  simp only [simulateQ_bind, pure_bind]; rw [bundleP8_elim, pure_bind]
+  refine congr (congrArg (· >>= ·)
+    (preCheck_refine P S K _ _ _ _ _ _ _ _ _ _ _ _ _
+      (by cases opk <;> exact sessSidAny_lift P K _ _ _ _ _ _ hst hSid)
+      (prinFind_congr K _ _ _ _ _ _ (stPrin_lift P _ _ _ _ hst) (congrArg Prod.fst hx))
+      (stPrin_lift P _ _ _ _ hst) (stSpks_lift P _ _ _ _ hst) (stOpks_lift P _ _ _ _ hst)
+      (stAdv_lift P _ _ _ _ hst)
+      (by simp only [Expr.eval, v_zero_eval', v_eval_cons', hx]) (by simp only [Expr.eval, v_zero_eval', v_eval_cons', hx])
+      (by simp only [Expr.eval, v_zero_eval', v_eval_cons', hx]))) (funext fun pc => ?_)
+  cases pc with
+  | none => rfl
+  | some uE =>
+    simp only [v_zero_eval', simulateQ_bind]
     refine congr (congrArg (· >>= ·)
-      (preCheck_refine P S K _ _ _ _ _ _ _ _ _ _ _ _ _ ?hSid ?hU ?hPrin ?hSpks ?hOpks ?hAdv
-        ?hIk ?hSpk ?hOpk)) (funext fun pc => ?_)
-    case hSid =>
-      cases opk <;> exact sessSidAny_lift P K _ _ _ _ _ _ (by exact hst) (by exact hSid)
-    case hU =>
-      refine prinFind_congr K _ _ _ _ _ _ (stPrin_lift P _ _ _ _ hst) ?_
-      show ((v x').eval env').1 = ((v x).eval env).1
-      rw [hx]
-    case hPrin => exact stPrin_lift P _ _ _ _ hst
-    case hSpks => exact stSpks_lift P _ _ _ _ hst
-    case hOpks => exact stOpks_lift P _ _ _ _ hst
-    case hAdv => exact stAdv_lift P _ _ _ _ hst
-    case hIk =>
-      show P.pow8 (((v x').eval env').2.2).1 = P.pow8 (((v x).eval env).2.2).1
-      rw [hx]
-    case hSpk =>
-      show P.pow8 (((v x').eval env').2.2).2.2.1 = P.pow8 (((v x).eval env).2.2).2.2.1
-      rw [hx]
-    case hOpk =>
-      show (((v x').eval env').2.2).2.2.2.2.1.map (fun o => P.pow8 o.2) =
-        (((v x).eval env).2.2).2.2.2.2.1.map (fun o => P.pow8 o.2)
-      rw [hx]
-    cases pc with
-    | none => rfl
-    | some uE =>
-      simp only [v_zero_eval', simulateQ_bind]
-      refine congr (congrArg (· >>= ·)
-        (checkSigs_refine P S K _ _ _ _ _ _ _ ?hPrin2 ?hbu ?hIk2)) (funext fun ok => ?_)
-      case hPrin2 => exact stPrin_lift P _ _ _ _ hst
-      case hbu =>
-        show ((v x').eval env').2.2 = ((v x).eval env).2.2
-        rw [hx]
-      case hIk2 =>
-        show P.pow8 (((v x').eval env').2.2).1 = P.pow8 (((v x).eval env).2.2).1
-        rw [hx]
-      simp only [Expr.eval] at hCnt hSIdx
-      cases opk <;> simp only [initSidE, Bool.false_eq_true, ↓reduceIte, natEq, Expr.eval,
-        v_eval_cons', v_zero_eval', hx, hCnt, hSIdx] <;> rfl
+      (checkSigs_refine P S K _ _ _ _ _ _ _ (stPrin_lift P _ _ _ _ hst) (congrArg (·.2.2) hx)
+        (by simp only [Expr.eval, v_zero_eval', v_eval_cons', hx]))) (funext fun ok => ?_)
+    simp only [Expr.eval] at hCnt hSIdx
+    cases opk <;> simp only [initSidE, Bool.false_eq_true, ↓reduceIte, natEq, Expr.eval,
+      v_eval_cons', v_zero_eval', hx, hCnt, hSIdx] <;> rfl
 
 end Helpers
 
@@ -354,96 +307,46 @@ theorem shcrInitiatePreRo_refine (opk : Bool) (env env' : Env [shcrStTy, initQTy
     Sum.map (liftScs P) id <$> simulateQ (primElim0 P) ((shcrInitiatePreRoC S K opk).eval env) =
       simulateQ (primElim0 P) ((shcrInitiatePreRoCH S K opk).eval env') := by
   have hG : (initGuardE opk (v preXV)).eval env = (initGuardE opk (v preXV)).eval env' := by
-    cases opk
-    · simp only [initGuardE, Bool.false_eq_true, ↓reduceIte, isSomeE, Expr.eval]
-      erw [hx]
-    · simp only [initGuardE, ↓reduceIte, isSomeE, Expr.eval]
-      erw [hx]
+    cases opk <;> (simp only [initGuardE, Bool.false_eq_true, ↓reduceIte, isSomeE, Expr.eval]; erw [hx])
   have hSid : (initSidE opk (v preXV)).eval env' = (initSidE opk (v preXV)).eval env := by
-    cases opk
-    · simp only [initSidE, Bool.false_eq_true, ↓reduceIte, Expr.eval]
-      erw [hx]
-    · simp only [initSidE, ↓reduceIte, Expr.eval]
-      erw [hx]
+    cases opk <;> (simp only [initSidE, Bool.false_eq_true, ↓reduceIte, Expr.eval]; erw [hx])
   have hst : (scBase (v preSV)).eval env' = liftSt P ((scBase (v preSV)).eval env) := by
-    simp only [Expr.eval]
-    erw [hs]
-    rfl
+    simp only [Expr.eval]; erw [hs]; rfl
   simp only [shcrInitiatePreRoC, shcrInitiatePreRoCH, letV, bindV, caseOptV, Comp.eval]
-  rw [hG]
-  split
-  · simp only [simulateQ_pure, map_pure, Expr.eval]
-    erw [hs]
-    rfl
-  · simp only [simulateQ_bind, pure_bind, map_bind]
-    rw [bundleP8_elim, pure_bind]
+  rw [hG]; split
+  · simp only [simulateQ_pure, map_pure, Expr.eval]; erw [hs]; rfl
+  simp only [simulateQ_bind, pure_bind, map_bind]; rw [bundleP8_elim, pure_bind]
+  refine congr (congrArg (· >>= ·)
+    (preCheck_refine P S K _ _ _ _ _ _ _ _ _ _ _ _ _
+      (by cases opk <;> exact sessSidAny_lift P K _ _ _ _ _ _ hst hSid)
+      (prinFind_congr K _ _ _ _ _ _ (stPrin_lift P _ _ _ _ hst) (congrArg Prod.fst hx))
+      (stPrin_lift P _ _ _ _ hst) (stSpks_lift P _ _ _ _ hst) (stOpks_lift P _ _ _ _ hst)
+      (stAdv_lift P _ _ _ _ hst)
+      (by simp only [Expr.eval, v_zero_eval', v_eval_cons', hx]) (by simp only [Expr.eval, v_zero_eval', v_eval_cons', hx])
+      (by simp only [Expr.eval, v_zero_eval', v_eval_cons', hx]))) (funext fun pc => ?_)
+  cases pc with
+  | none => simp only [v_zero_eval', simulateQ_pure, map_pure, Expr.eval]; erw [hs]; rfl
+  | some uE =>
+    simp only [v_zero_eval', simulateQ_bind, map_bind]
+    refine congr (congrArg (· >>= ·) rfl) (funext fun ekSk => congr (congrArg (· >>= ·) rfl) (funext fun coins =>
+      congr (congrArg (· >>= ·) (checkSigs_refine P S K _ _ _ _ _ _ _ (stPrin_lift P _ _ _ _ hst)
+        (congrArg (·.2.2) hx) (by simp only [Expr.eval, v_zero_eval', v_eval_cons', hx]))) (funext fun ok => ?_)))
+    cases ok
+    · simp only [Expr.eval, v_zero_eval', Bool.not_false, ↓reduceIte, simulateQ_pure, map_pure, v_eval_cons']
+      erw [hs]; rfl
+    simp only [Expr.eval, v_zero_eval', Bool.not_true, Bool.false_eq_true, ↓reduceIte, simulateQ_bind, map_bind]
     refine congr (congrArg (· >>= ·)
-      (preCheck_refine P S K _ _ _ _ _ _ _ _ _ _ _ _ _ ?hSid ?hU ?hPrin ?hSpks ?hOpks ?hAdv
-        ?hIk ?hSpk ?hOpk)) (funext fun pc => ?_)
-    case hSid =>
-      cases opk <;> exact sessSidAny_lift P K _ _ _ _ _ _ (by exact hst) (by exact hSid)
-    case hU =>
-      refine prinFind_congr K _ _ _ _ _ _ (stPrin_lift P _ _ _ _ hst) ?_
-      show ((v preXV).eval env').1 = ((v preXV).eval env).1
-      rw [hx]
-    case hPrin => exact stPrin_lift P _ _ _ _ hst
-    case hSpks => exact stSpks_lift P _ _ _ _ hst
-    case hOpks => exact stOpks_lift P _ _ _ _ hst
-    case hAdv => exact stAdv_lift P _ _ _ _ hst
-    case hIk =>
-      show P.pow8 (((v preXV).eval env').2.2).1 = P.pow8 (((v preXV).eval env).2.2).1
-      rw [hx]
-    case hSpk =>
-      show P.pow8 (((v preXV).eval env').2.2).2.2.1 = P.pow8 (((v preXV).eval env).2.2).2.2.1
-      rw [hx]
-    case hOpk =>
-      show (((v preXV).eval env').2.2).2.2.2.2.1.map (fun o => P.pow8 o.2) =
-        (((v preXV).eval env).2.2).2.2.2.2.1.map (fun o => P.pow8 o.2)
-      rw [hx]
-    cases pc with
-    | none =>
-      simp only [v_zero_eval', simulateQ_pure, map_pure, Expr.eval]
-      erw [hs]
-      rfl
-    | some uE =>
-      simp only [v_zero_eval', simulateQ_bind, map_bind]
-      refine congr (congrArg (· >>= ·) rfl) (funext fun ekSk => ?_)
-      refine congr (congrArg (· >>= ·) rfl) (funext fun coins => ?_)
-      refine congr (congrArg (· >>= ·)
-        (checkSigs_refine P S K _ _ _ _ _ _ _ ?hPrin2 ?hbu ?hIk2)) (funext fun ok => ?_)
-      case hPrin2 => exact stPrin_lift P _ _ _ _ hst
-      case hbu =>
-        show ((v preXV).eval env').2.2 = ((v preXV).eval env).2.2
-        rw [hx]
-      case hIk2 =>
-        show P.pow8 (((v preXV).eval env').2.2).1 = P.pow8 (((v preXV).eval env).2.2).1
-        rw [hx]
-      cases ok
-      · simp only [Expr.eval, v_zero_eval', Bool.not_false, ↓reduceIte, simulateQ_pure, map_pure,
-          v_eval_cons']
-        erw [hs]
-        rfl
-      · simp only [Expr.eval, v_zero_eval', Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-          simulateQ_bind, map_bind]
-        refine congr (congrArg (· >>= ·) ?_) (funext fun enc => ?_)
-        · simp only [qKemEncaps, Comp.eval, Expr.eval, v_eval_cons', v_zero_eval']
-          erw [hx]
-        cases enc with
-        | none =>
-          simp only [v_zero_eval', simulateQ_pure, map_pure, v_eval_cons']
-          erw [hs]
-          rfl
-        | some sc =>
-          simp only [simulateQ_bind, map_bind]
-          refine congr (congrArg (· >>= ·) (congrArg (simulateQ (primElim0 P))
-            (initFinishPreRo_congr _ _ _ _ _ _ _ _ _ _ ?a rfl rfl rfl)))
-            (funext fun sp => ?_)
-          case a =>
-            show ((v preXV).eval env').2.2 = ((v preXV).eval env).2.2
-            rw [hx]
-          simp only [simulateQ_pure, map_pure, Sum.map_inr, id]
-          cases opk <;> simp only [initSidE, ↓reduceIte, Bool.false_eq_true, Expr.eval,
-            v_eval_cons', v_zero_eval'] <;> erw [hx]
+        (by simp only [qKemEncaps, Comp.eval, Expr.eval, v_eval_cons', v_zero_eval']; erw [hx]))
+      (funext fun enc => ?_)
+    cases enc with
+    | none => simp only [v_zero_eval', simulateQ_pure, map_pure, v_eval_cons']; erw [hs]; rfl
+    | some sc =>
+      simp only [simulateQ_bind, map_bind]
+      refine congr (congrArg (· >>= ·) (congrArg (simulateQ (primElim0 P))
+        (initFinishPreRo_congr _ _ _ _ _ _ _ _ _ _ (congrArg (·.2.2) hx) rfl rfl rfl))) (funext fun sp => ?_)
+      simp only [simulateQ_pure, map_pure, Sum.map_inr, id]
+      cases opk <;> simp only [initSidE, ↓reduceIte, Bool.false_eq_true, Expr.eval, v_eval_cons',
+          v_zero_eval'] <;> erw [hx]
 
 theorem initFinishPostRo_refine
     {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Γ₆ Γ₇ Γ₈ Γ₉ Δ : List PT}
@@ -466,48 +369,26 @@ theorem initFinishPostRo_refine
     simulateQ_bind, simulateQ_pure, pure_bind, map_bind]
   rw [bundleP8_elim, pure_bind]
   refine congr (congrArg (· >>= ·) (honestPeer_refine P S K st st _ _ _ _
-    (stPrin_lift P _ _ _ _ (by exact hst)) ?hIk)) (funext fun hp => ?_)
-  case hIk =>
-    show P.pow8 ((v bu).eval env').1 = P.pow8 ((v bu).eval env).1
-    rw [hbu]
+    (stPrin_lift P _ _ _ _ hst) (by simp only [Expr.eval, v_zero_eval', v_eval_cons', hbu]))) (funext fun hp => ?_)
   refine congr (congrArg (· >>= ·) (checkProv_refine P S K st bu st bu _ _ _ _ _
-    (stPrin_lift P _ _ _ _ (by exact hst)) (stSpks_lift P _ _ _ _ (by exact hst))
-    (stOpks_lift P _ _ _ _ (by exact hst)) (by exact hbu) ?hIk2 ?hSpk2 ?hOpk2))
-    (funext fun prov => ?_)
-  case hIk2 =>
-    show P.pow8 ((v bu).eval env').1 = P.pow8 ((v bu).eval env).1
-    rw [hbu]
-  case hSpk2 =>
-    show P.pow8 ((v bu).eval env').2.2.1 = P.pow8 ((v bu).eval env).2.2.1
-    rw [hbu]
-  case hOpk2 =>
-    show ((v bu).eval env').2.2.2.2.1.map (fun o => P.pow8 o.2) =
-      ((v bu).eval env).2.2.2.2.1.map (fun o => P.pow8 o.2)
-    rw [hbu]
-  refine congr (congrArg (· >>= ·) ?find) (funext fun found => ?_)
-  case find =>
+    (stPrin_lift P _ _ _ _ hst) (stSpks_lift P _ _ _ _ hst) (stOpks_lift P _ _ _ _ hst) hbu
+    (by simp only [Expr.eval, v_zero_eval', v_eval_cons', hbu]) (by simp only [Expr.eval, v_zero_eval', v_eval_cons', hbu])
+    (by simp only [Expr.eval, v_zero_eval', v_eval_cons', hbu]))) (funext fun prov => ?_)
+  refine congr (congrArg (· >>= ·) (by
     simp only [simulateQ_findML]
-    refine congr (congrArg _ (funext fun r => ?_)) (congrArg (List.take _) ?_)
-    · refine partner_refine P _ _ _ _ _ _ ?hs rfl
-      simp only [Expr.eval, v_eval_cons', v_zero_eval', liftSe, hsid, hbu, hek, hdk, huE, hekPk,
-        hsc, optSnd, optFst, eCaseOpt, isSomeE]
-      cases ((v bu).eval env).2.2.2.2.1 <;> rfl
-    · exact (congrArg (fun s => s.2.2.2.2.2.1) hst).symm
-  refine congr (congrArg (· >>= ·) ?drr) (funext fun drr => ?_)
-  case drr => cases found <;> rfl
+    refine congr (congrArg _ (funext fun r => partner_refine P _ _ _ _ _ _ ?_ rfl))
+      (congrArg (List.take _) (congrArg (fun s => s.2.2.2.2.2.1) hst).symm)
+    simp only [Expr.eval, v_eval_cons', v_zero_eval', liftSe, hsid, hbu, hek, hdk, huE, hekPk,
+      hsc, optSnd, optFst, eCaseOpt, isSomeE]
+    cases ((v bu).eval env).2.2.2.2.1 <;> rfl)) (funext fun found => ?_)
+  refine congr (congrArg (· >>= ·) (by cases found <;> rfl)) (funext fun drr => ?_)
   refine congr (congrArg (· >>= ·) (findHonest_refine P S K st st _ _ _ _
-    (stPrin_lift P _ _ _ _ (by exact hst)) ?hIk3)) (funext fun fh => ?_)
-  case hIk3 =>
-    show P.pow8 ((v bu).eval env').1 = P.pow8 ((v bu).eval env).1
-    rw [hbu]
-  simp only [map_pure]
-  refine congrArg pure ?_
+    (stPrin_lift P _ _ _ _ hst) (by simp only [Expr.eval, v_zero_eval', v_eval_cons', hbu]))) (funext fun fh => ?_)
+  simp only [map_pure]; refine congrArg pure ?_
   simp only [rs, Expr.eval, v_eval_cons', v_zero_eval', liftSt, liftSe, hsid, hbu, hek, hdk, huE,
     hekPk, hsc, hro, hst, optSnd, optFst, eCaseOpt, isSomeE, List.map_cons]
-  cases fh
-  · simp only [rInitUnfresh, Expr.eval, v_eval_cons', v_zero_eval', hdk]
+  cases fh <;> simp only [rInitUnfresh, Expr.eval, v_eval_cons', v_zero_eval', hdk] <;>
     cases ((v bu).eval env).2.2.2.2.1 <;> rfl
-  · cases ((v bu).eval env).2.2.2.2.1 <;> rfl
 
 /-- Bind form of `initFinishPostRo_refine`, for use under a continuation. -/
 theorem initFinishPostRo_refine_bind
@@ -555,36 +436,18 @@ theorem shcrInitiatePostRo_refine
   simp only [shcrInitiatePostRoC, shcrInitiatePostRoCH, letV, bindV, Comp.eval, simulateQ_bind,
     simulateQ_pure, pure_bind, map_bind]
   refine initFinishPostRo_refine_bind P S K _ _ _ _ _ _ _ _ _ _ _
-    ?hst ?hsid ?hbu ?huE ?hek ?hsc ?hekPk ?hdk ?hro _ _ (fun r => ?_)
-  case hst =>
-    show ((v postSV).eval env').1 = liftSt P ((v postSV).eval env).1
-    rw [hs]
-    rfl
-  case hsid =>
-    show ((v postMidV).eval env').2.1 = ((v postMidV).eval env).2.1
-    rw [hmid]
-  case hbu =>
-    show ((v postMidV).eval env').2.2.1 = ((v postMidV).eval env).2.2.1
-    rw [hmid]
-  case huE =>
-    show ((v postMidV).eval env').2.2.2.1 = ((v postMidV).eval env).2.2.2.1
-    rw [hmid]
-  case hek =>
-    show ((v postMidV).eval env').2.2.2.2.1 = ((v postMidV).eval env).2.2.2.2.1
-    rw [hmid]
-  case hsc =>
-    show ((v postMidV).eval env').2.2.2.2.2.1 = ((v postMidV).eval env).2.2.2.2.2.1
-    rw [hmid]
-  case hekPk =>
-    show ((v postMidV).eval env').2.2.2.2.2.2 = ((v postMidV).eval env).2.2.2.2.2.2
-    rw [hmid]
-  case hdk => exact hdk
-  case hro => exact hro
-  rw [map_pure]
-  refine congrArg pure ?_
-  simp only [shcrFinE, liftScs, liftSc, Expr.eval, v_eval_cons', v_zero_eval']
-  erw [hs, hmid]
-  rfl
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ _ fun r => ?_
+  · show ((v postSV).eval env').1 = liftSt P ((v postSV).eval env).1; rw [hs]; rfl
+  · exact congrArg (·.2.1) hmid
+  · exact congrArg (·.2.2.1) hmid
+  · exact congrArg (·.2.2.2.1) hmid
+  · exact congrArg (·.2.2.2.2.1) hmid
+  · exact congrArg (·.2.2.2.2.2.1) hmid
+  · exact congrArg (·.2.2.2.2.2.2) hmid
+  · exact hdk
+  · exact hro
+  · rw [map_pure]; refine congrArg pure ?_
+    simp only [shcrFinE, liftScs, liftSc, Expr.eval, v_eval_cons', v_zero_eval']; erw [hs, hmid]; rfl
 
 abbrev ResCtx : List PT :=
   [_root_.SignalPqxdh.LegacyCosted.drKeyT, roListLegacyTy, .prod (B 32) (B 32), shcrStTy, pauseTy,
@@ -608,34 +471,18 @@ theorem shcrResumePostRo_refine (env env' : Env ResCtx)
   simp only [shcrResumePostRoC, shcrResumePostRoCH, letV, bindV, Comp.eval, simulateQ_bind,
     simulateQ_pure, pure_bind, map_bind]
   refine initFinishPostRo_refine_bind P S K _ _ _ _ _ _ _ _ _ _ _
-    ?hst ?hsid ?hbu ?huE ?hek ?hsc ?hekPk ?hdk ?hro _ _ (fun r => ?_)
-  case hst =>
-    show ((v resSV).eval env').1 = liftSt P ((v resSV).eval env).1
-    rw [hs]
-    rfl
-  case hsid =>
-    show ((v resDV).eval env').1 = ((v resDV).eval env).1
-    rw [hd]
-  case hbu =>
-    show ((v resDV).eval env').2.1 = ((v resDV).eval env).2.1
-    rw [hd]
-  case huE =>
-    show ((v resDV).eval env').2.2 = ((v resDV).eval env).2.2
-    rw [hd]
-  case hek =>
-    show ((v resEpV).eval env').1 = ((v resEpV).eval env).1
-    rw [hep]
-  case hsc => exact hsc
-  case hekPk =>
-    show ((v resEpV).eval env').2 = ((v resEpV).eval env).2
-    rw [hep]
-  case hdk => exact hdk
-  case hro => exact hro
-  rw [map_pure]
-  refine congrArg pure ?_
-  simp only [shcrFinE, liftScs, liftSc, Expr.eval, v_eval_cons', v_zero_eval']
-  erw [hs, hd, hsc]
-  rfl
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ _ _ fun r => ?_
+  · show ((v resSV).eval env').1 = liftSt P ((v resSV).eval env).1; rw [hs]; rfl
+  · exact congrArg Prod.fst hd
+  · exact congrArg (·.2.1) hd
+  · exact congrArg (·.2.2) hd
+  · exact congrArg Prod.fst hep
+  · exact hsc
+  · exact congrArg Prod.snd hep
+  · exact hdk
+  · exact hro
+  · rw [map_pure]; refine congrArg pure ?_
+    simp only [shcrFinE, liftScs, liftSc, Expr.eval, v_eval_cons', v_zero_eval']; erw [hs, hd, hsc]; rfl
 
 /-- `acceptKeysC` depends on its environment only through its input value. -/
 theorem acceptKeys_congr {Δ Δ' : List PT} (e : Expr pqxdhOps Δ accInpTy)
@@ -657,8 +504,8 @@ theorem coreAcceptPreRo_refine (opk : Bool) {Γ₁ Γ₂ Δ : List PT} [Ext Γ�
       simulateQ (primElim0 P) ((coreAcceptPreRoCH S K opk st x).eval env') := by
   have hst' : env'.get (Ext.wk st) = liftSt P (env.get (Ext.wk st)) := hst
   have hx' : env'.get (Ext.wk x) = env.get (Ext.wk x) := hx
-  cases opk
-  · simp only [coreAcceptPreRoC, coreAcceptPreRoCH, Bool.false_eq_true, ↓reduceIte, Comp.eval,
+  cases opk <;> (
+    simp only [coreAcceptPreRoC, coreAcceptPreRoCH, Bool.false_eq_true, ↓reduceIte, Comp.eval,
       bindV, apply_ite (simulateQ (primElim0 P)), simulateQ_bind]
     rw [qPow8_eval_elim, pure_bind]
     rw [← koskSenderOk_refine P S K st st (Var.zero : Var (B 32 :: Δ) (B 32)) (hdIkAPk (qHdr (v x))) env
@@ -666,70 +513,26 @@ theorem coreAcceptPreRo_refine (opk : Bool) {Γ₁ Γ₂ Δ : List PT} [Ext Γ�
       (stPrin_lift P _ _ _ _ (by exact hst)) (stAdv_lift P _ _ _ _ (by exact hst))
       (by simp only [v_zero_eval', Expr.eval, qHdr, hx])]
     core_simp [hst', hx', liftSt, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.acceptKeysC_eval]
-    erw [hx']
-    split_ifs
+    erw [hx']; split_ifs
     all_goals try (simp only [simulateQ_pure, map_pure, Option.map]; done)
-    all_goals
-      rw [map_bind]
-      refine bind_congr fun ok => ?_
-      split_ifs
-      · simp
-      generalize List.find? (fun a => a.1 == (env.get (Ext.wk x)).1)
-        (List.take K (env.get (Ext.wk st)).2.1) = A
-      rcases A with _ | a
-      · simp
+    all_goals (
+      rw [map_bind]; refine bind_congr fun ok => ?_; split_ifs; · simp
+      generalize List.find? (fun a => a.1 == (env.get (Ext.wk x)).1) (List.take K (env.get (Ext.wk st)).2.1) = A
+      rcases A with _ | a; · simp
       generalize List.find? (fun b => b.1.1 == (env.get (Ext.wk x)).1 && b.1.2 == (env.get (Ext.wk x)).2.1)
         (List.take K (env.get (Ext.wk st)).2.2.1) = B
-      rcases B with _ | b
-      · simp
-      simp only [simulateQ_bind, map_bind]
-      refine bind_congr fun r => ?_
-      rcases r with _ | r
-      · simp
-      simp only [simulateQ_bind, map_bind]
-      refine bind_congr fun r2 => ?_
-      rcases r2 with _ | r2
-      · simp
-      simp [map_bind, liftMid, liftSt]
-  · simp only [coreAcceptPreRoC, coreAcceptPreRoCH, ↓reduceIte, Comp.eval,
-      bindV, apply_ite (simulateQ (primElim0 P)), simulateQ_bind]
-    rw [qPow8_eval_elim, pure_bind]
-    rw [← koskSenderOk_refine P S K st st (Var.zero : Var (B 32 :: Δ) (B 32)) (hdIkAPk (qHdr (v x))) env
-      (Env.cons (t := B 32) (P.pow8 ((hdIkAPk (qHdr (v x))).eval env')) env')
-      (stPrin_lift P _ _ _ _ (by exact hst)) (stAdv_lift P _ _ _ _ (by exact hst))
-      (by simp only [v_zero_eval', Expr.eval, qHdr, hx])]
-    core_simp [hst', hx', liftSt, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.acceptKeysC_eval]
-    erw [hx']
-    split_ifs
-    all_goals try (simp only [simulateQ_pure, map_pure, Option.map]; done)
-    all_goals
-      rw [map_bind]
-      refine bind_congr fun ok => ?_
-      split_ifs
-      · simp
-      generalize List.find? (fun a => a.1 == (env.get (Ext.wk x)).1)
-        (List.take K (env.get (Ext.wk st)).2.1) = A
-      rcases A with _ | a
-      · simp
-      generalize List.find? (fun b => b.1.1 == (env.get (Ext.wk x)).1 && b.1.2 == (env.get (Ext.wk x)).2.1)
-        (List.take K (env.get (Ext.wk st)).2.2.1) = B
-      rcases B with _ | b
-      · simp
-      generalize List.find? _ (List.take K (env.get (Ext.wk st)).2.2.2.1) = C
-      rcases C with _ | c
-      · simp
-      dsimp only
-      split_ifs
-      · simp
-      simp only [simulateQ_bind, map_bind]
-      refine bind_congr fun r => ?_
-      rcases r with _ | r
-      · simp
-      simp only [simulateQ_bind, map_bind]
-      refine bind_congr fun r2 => ?_
-      rcases r2 with _ | r2
-      · simp
-      simp [map_bind, liftMid, liftSt]
+      rcases B with _ | b; · simp))
+  all_goals
+    first
+    | (simp only [simulateQ_bind, map_bind]; refine bind_congr fun r => ?_; rcases r with _ | r; · simp
+       simp only [simulateQ_bind, map_bind]; refine bind_congr fun r2 => ?_; rcases r2 with _ | r2; · simp
+       simp [map_bind, liftMid, liftSt])
+    | (generalize List.find? _ (List.take K (env.get (Ext.wk st)).2.2.2.1) = C
+       rcases C with _ | c; · simp
+       dsimp only; split_ifs; · simp
+       simp only [simulateQ_bind, map_bind]; refine bind_congr fun r => ?_; rcases r with _ | r; · simp
+       simp only [simulateQ_bind, map_bind]; refine bind_congr fun r2 => ?_; rcases r2 with _ | r2; · simp
+       simp [map_bind, liftMid, liftSt])
 
 abbrev accSV : Var [shcrStTy, accQTy] shcrStTy := .zero
 abbrev accXV : Var [shcrStTy, accQTy] accQTy := .succ .zero

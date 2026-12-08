@@ -57,6 +57,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF
 
+open DY.Libsignal.TripleRatchet (messageDecrypt_eq_inline)
+
 cref_open
 
 open DY
@@ -65,8 +67,7 @@ open Symbolic.Proofs.Swarm.SharedLowHelpers (TRStEntry StoresChildOf at?_le_some
   run_bind_some_decomp storesChildOf_bind_right storesChildOf_bind_left
   storesChildOf_logMessageKeyAndStore ensureReceiverChain_initiator_eq getLocalState_some_at?)
 
-private theorem sf_runMoves_le (ms : List Move) (tr : ExecTrace) :
-    tr ≤ (runMoves ms tr).1 := by
+private theorem sf_runMoves_le (ms : List Move) (tr : ExecTrace) : tr ≤ (runMoves ms tr).1 := by
   induction ms generalizing tr with
   | nil => exact Trace.le_refl tr
   | cons m ms ih =>
@@ -81,13 +82,10 @@ private theorem sf_runMoves_append_fst (ms₁ ms₂ : List Move) (tr : ExecTrace
 /-- Once `mi` loads snapshot `k` with `stateLoad? = some (p, k, true)` and succeeds on `tr₀`,
 snapshot `k` is not current on any trace extending `mi.next tr₀`. -/
 theorem not_isCurrentSnapshot_of_stateLoad_true_ok {mi : Move} {p : Participant}
-    {k : Nat} {tr₀ tr₁ : ExecTrace}
-    (hmi : mi.stateLoad? = some (p, k, true))
-    (hok : (mi.act.run tr₀).1.isSome = true)
+    {k : Nat} {tr₀ tr₁ : ExecTrace} (hmi : mi.stateLoad? = some (p, k, true)) (hok : (mi.act.run tr₀).1.isSome = true)
     (hle : mi.next tr₀ ≤ tr₁) :
     TripleRatchet.isCurrentSnapshot tr₁ k = false := by
-  suffices h : ∃ (st₀ : TRState) (j : Nat) (st' : TRState),
-      (tr₀.at? k : Option TRStEntry) = some ⟨⟨p, st₀⟩⟩ ∧
+  suffices h : ∃ (st₀ : TRState) (j : Nat) (st' : TRState), (tr₀.at? k : Option TRStEntry) = some ⟨⟨p, st₀⟩⟩ ∧
       tr₀.length ≤ j ∧ j < (mi.next tr₀).length ∧
       st'.initiator = st₀.initiator ∧
       ((mi.next tr₀).at? j : Option TRStEntry) = some ⟨⟨p, st'⟩⟩ by
@@ -98,10 +96,8 @@ theorem not_isCurrentSnapshot_of_stateLoad_true_ok {mi : Move} {p : Participant}
       exact hk
     have hat_k₁ : (tr₁.at? k : Option TRStEntry) = some ⟨⟨p, st₀⟩⟩ :=
       at?_le_some (Trace.le_trans _ _ _ (mi.act.run tr₀).2.property hle) hat_k₀
-    have hat_j₁ : (tr₁.at? j : Option TRStEntry) = some ⟨⟨p, st'⟩⟩ :=
-      at?_le_some hle hat_j₀
-    have hj_lt₁ : j < tr₁.length :=
-      Nat.lt_of_lt_of_le hj_lt₀ (Trace.length_le _ _ hle)
+    have hat_j₁ : (tr₁.at? j : Option TRStEntry) = some ⟨⟨p, st'⟩⟩ := at?_le_some hle hat_j₀
+    have hj_lt₁ : j < tr₁.length := Nat.lt_of_lt_of_le hj_lt₀ (Trace.length_le _ _ hle)
     sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]
     rw [hat_k₁]
     dsimp only
@@ -117,10 +113,8 @@ theorem not_isCurrentSnapshot_of_stateLoad_true_ok {mi : Move} {p : Participant}
     simp only [Move.stateLoad?, Option.some.injEq, Prod.mk.injEq] at hmi
     rcases hmi with ⟨rfl, rfl, -⟩
     obtain ⟨_, henc, _, hval⟩ :=
-      run_bind_some_decomp
-        (TripleRatchet.messageEncrypt me stateIdx coinsLen pqIdx) (fun _ => pure ()) tr₀ hok
-    have henc_ok :
-        ((TripleRatchet.messageEncrypt me stateIdx coinsLen pqIdx).run tr₀).1.isSome = true := by
+      run_bind_some_decomp (TripleRatchet.messageEncrypt me stateIdx coinsLen pqIdx) (fun _ => pure ()) tr₀ hok
+    have henc_ok : ((TripleRatchet.messageEncrypt me stateIdx coinsLen pqIdx).run tr₀).1.isSome = true := by
       rw [henc]; rfl
     unfold TripleRatchet.messageEncrypt at henc_ok
     obtain ⟨st₀, hget, hrest_ok, hrest_val⟩ := run_bind_some_decomp _ _ tr₀ henc_ok
@@ -128,8 +122,7 @@ theorem not_isCurrentSnapshot_of_stateLoad_true_ok {mi : Move} {p : Participant}
     rw [hget_val] at hrest_ok hrest_val
     have hsc_apply : ∀ {α : Type} {x : Traceful α} {tr : ExecTrace},
         (x.run tr).1.isSome = true → StoresChildOf me st₀.initiator x →
-        ∃ j : Nat, tr.length ≤ j ∧ j < (x.run tr).2.val.length ∧
-          ∃ st' : TRState, st'.initiator = st₀.initiator ∧
+        ∃ j : Nat, tr.length ≤ j ∧ j < (x.run tr).2.val.length ∧ ∃ st' : TRState, st'.initiator = st₀.initiator ∧
             ((x.run tr).2.val.at? j : Option TRStEntry) = some ⟨⟨me, st'⟩⟩ :=
       fun hok' h => h _ hok'
     obtain ⟨j, hj1, hj2, st', hinit, hat_j⟩ := hsc_apply hrest_ok <|
@@ -139,31 +132,25 @@ theorem not_isCurrentSnapshot_of_stateLoad_true_ok {mi : Move} {p : Participant}
       storesChildOf_bind_right _ fun _ =>
       storesChildOf_bind_right _ fun _ =>
       storesChildOf_bind_right _ fun _ =>
-        storesChildOf_bind_left _
-          (storesChildOf_logMessageKeyAndStore me _ _ _ _ _ _ _ rfl)
-    have hpure_val :
-        ((Move.act (.encrypt me stateIdx coinsLen pqIdx wrap)).run tr₀).2.val =
+        storesChildOf_bind_left _ (storesChildOf_logMessageKeyAndStore me _ _ _ _ _ _ _ rfl)
+    have hpure_val : ((Move.act (.encrypt me stateIdx coinsLen pqIdx wrap)).run tr₀).2.val =
         ((TripleRatchet.messageEncrypt me stateIdx coinsLen pqIdx).run tr₀).2.val := by
-      change ((TripleRatchet.messageEncrypt me stateIdx coinsLen pqIdx >>=
-        fun _ => pure ()).run tr₀).2.val = _
+      change ((TripleRatchet.messageEncrypt me stateIdx coinsLen pqIdx >>= fun _ => pure ()).run tr₀).2.val = _
       rw [hval, Traceful.run_pure]
     refine ⟨st₀, j, st', hat_k, hj1, ?_, hinit, ?_⟩
     · change j < ((Move.act (.encrypt me stateIdx coinsLen pqIdx wrap)).run tr₀).2.val.length
       rw [hpure_val]; unfold TripleRatchet.messageEncrypt; rw [hrest_val]; exact hj2
-    · change (((Move.act (.encrypt me stateIdx coinsLen pqIdx wrap)).run tr₀).2.val.at? j :
-        Option TRStEntry) = _
+    · change (((Move.act (.encrypt me stateIdx coinsLen pqIdx wrap)).run tr₀).2.val.at? j : Option TRStEntry) = _
       rw [hpure_val]; unfold TripleRatchet.messageEncrypt; rw [hrest_val]; exact hat_j
   | decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped =>
     simp only [Move.stateLoad?, Option.some.injEq, Prod.mk.injEq] at hmi
     rcases hmi with ⟨rfl, rfl, -⟩
     obtain ⟨_, hdec, _, hval⟩ :=
-      run_bind_some_decomp
-        (TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx)
+      run_bind_some_decomp (TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx)
         (fun _ => pure ()) tr₀ hok
-    have hdec_ok :
-        ((TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr₀).1.isSome = true := by
+    have hdec_ok : ((TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr₀).1.isSome = true := by
       rw [hdec]; rfl
-    sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline] at hdec_ok
+    sym_zeta_simp [messageDecrypt_eq_inline] at hdec_ok
     obtain ⟨st₀, hget, hrest_ok, hrest_val⟩ := run_bind_some_decomp _ _ tr₀ hdec_ok
     obtain ⟨hat_k, hget_val⟩ := getLocalState_some_at? hget
     rw [hget_val] at hrest_ok hrest_val
@@ -173,8 +160,7 @@ theorem not_isCurrentSnapshot_of_stateLoad_true_ok {mi : Move} {p : Participant}
     have hinit₁ : st₁.initiator = st₀.initiator := ensureReceiverChain_initiator_eq hens
     have hsc_apply : ∀ {α : Type} {x : Traceful α} {tr : ExecTrace},
         (x.run tr).1.isSome = true → StoresChildOf me st₀.initiator x →
-        ∃ j : Nat, tr.length ≤ j ∧ j < (x.run tr).2.val.length ∧
-          ∃ st' : TRState, st'.initiator = st₀.initiator ∧
+        ∃ j : Nat, tr.length ≤ j ∧ j < (x.run tr).2.val.length ∧ ∃ st' : TRState, st'.initiator = st₀.initiator ∧
             ((x.run tr).2.val.at? j : Option TRStEntry) = some ⟨⟨me, st'⟩⟩ :=
       fun hok' h => h _ hok'
     obtain ⟨j, hj1, hj2, st', hinit, hat_j⟩ := hsc_apply hrest3_ok (by
@@ -183,19 +169,16 @@ theorem not_isCurrentSnapshot_of_stateLoad_true_ok {mi : Move} {p : Participant}
       · intro tr hfail; dsimp only at hfail; rw [Traceful.run_failure] at hfail; cases hfail
       · rcases DY.Spqr.spqrRecv st₁.spqr msg.pqRatchet spqrMsgIdx with _ | ⟨spqr', key⟩
         · intro tr hfail; dsimp only at hfail; rw [Traceful.run_failure] at hfail; cases hfail
-        · refine
-            storesChildOf_bind_right _ fun _ =>
+        · refine storesChildOf_bind_right _ fun _ =>
             storesChildOf_bind_right _ fun _ =>
             storesChildOf_bind_right _ fun _ => ?_
           split
-          · exact
-              storesChildOf_bind_right _ fun _ =>
+          · exact storesChildOf_bind_right _ fun _ =>
               storesChildOf_bind_right _ fun _ =>
               storesChildOf_bind_right _ fun _ =>
               storesChildOf_bind_right _ fun _ =>
                 storesChildOf_logMessageKeyAndStore me _ _ _ _ _ _ _ hinit₁
-          · exact
-              storesChildOf_bind_right _ fun _ =>
+          · exact storesChildOf_bind_right _ fun _ =>
               storesChildOf_bind_right _ fun _ =>
                 storesChildOf_logMessageKeyAndStore me _ _ _ _ _ _ _ hinit₁)
     let tr₂ := ((TripleRatchet.receiveSignalMsg msgIdx).run tr₀).2.val
@@ -204,26 +187,24 @@ theorem not_isCurrentSnapshot_of_stateLoad_true_ok {mi : Move} {p : Participant}
       Trace.length_le _ _ ((TripleRatchet.receiveSignalMsg msgIdx).run tr₀).2.property
     have hle23 : tr₂.length ≤ tr₃.length :=
       Trace.length_le _ _ ((TripleRatchet.ensureReceiverChain st₀ msg.ratchetKey).run tr₂).2.property
-    have hpure_val :
-        ((Move.act (.decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped)).run tr₀).2.val =
+    have hpure_val : ((Move.act (.decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped)).run tr₀).2.val =
         ((TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx).run tr₀).2.val := by
       change ((TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx >>=
         fun _ => pure ()).run tr₀).2.val = _
       rw [hval, Traceful.run_pure]
     refine ⟨st₀, j, st', hat_k, Nat.le_trans hle02 (Nat.le_trans hle23 hj1), ?_, hinit, ?_⟩
     · change j < ((Move.act (.decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped)).run tr₀).2.val.length
-      rw [hpure_val]; sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+      rw [hpure_val]; sym_zeta_simp [messageDecrypt_eq_inline]
       rw [hrest_val, hrest2_val, hrest3_val]; exact hj2
     · change (((Move.act (.decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped)).run tr₀).2.val.at? j :
         Option TRStEntry) = _
-      rw [hpure_val]; sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
+      rw [hpure_val]; sym_zeta_simp [messageDecrypt_eq_inline]
       rw [hrest_val, hrest2_val, hrest3_val]; exact hat_j
   | decryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped =>
     simp only [Move.stateLoad?, Option.some.injEq, Prod.mk.injEq] at hmi
     rcases hmi with ⟨rfl, rfl, -⟩
     obtain ⟨_, hdec, _, hval⟩ :=
-      run_bind_some_decomp
-        (TripleRatchet.messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx)
+      run_bind_some_decomp (TripleRatchet.messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx)
         (fun _ => pure ()) tr₀ hok
     have hdec_ok :
         ((TripleRatchet.messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx).run tr₀).1.isSome = true := by
@@ -236,21 +217,18 @@ theorem not_isCurrentSnapshot_of_stateLoad_true_ok {mi : Move} {p : Participant}
     obtain ⟨e, _, hrest3_ok, hrest3_val⟩ := run_bind_some_decomp _ _ _ hrest2_ok
     have hsc_apply : ∀ {α : Type} {x : Traceful α} {tr : ExecTrace},
         (x.run tr).1.isSome = true → StoresChildOf me st₀.initiator x →
-        ∃ j : Nat, tr.length ≤ j ∧ j < (x.run tr).2.val.length ∧
-          ∃ st' : TRState, st'.initiator = st₀.initiator ∧
+        ∃ j : Nat, tr.length ≤ j ∧ j < (x.run tr).2.val.length ∧ ∃ st' : TRState, st'.initiator = st₀.initiator ∧
             ((x.run tr).2.val.at? j : Option TRStEntry) = some ⟨⟨me, st'⟩⟩ :=
       fun hok' h => h _ hok'
     obtain ⟨j, hj1, hj2, st', hinit, hat_j⟩ := hsc_apply hrest3_ok (by
       rcases e.ev with _ | _ | _ | _ | _ | _ | ⟨s, pk, n, seed, rIdx, srcIdx⟩ | _ | _ | _ | _
       all_goals try (intro tr hfail; dsimp only at hfail; rw [Traceful.run_failure] at hfail; cases hfail)
-      exact
-        storesChildOf_bind_right _ fun _ =>
+      exact storesChildOf_bind_right _ fun _ =>
         storesChildOf_bind_right _ fun _ =>
         (by
           rcases DY.Spqr.spqrRecv st₀.spqr msg.pqRatchet spqrMsgIdx with _ | ⟨spqr', key⟩
           · intro tr hfail; dsimp only at hfail; rw [Traceful.run_failure] at hfail; cases hfail
-          · exact
-              storesChildOf_bind_right _ fun _ =>
+          · exact storesChildOf_bind_right _ fun _ =>
               storesChildOf_bind_right _ fun _ =>
               storesChildOf_bind_right _ fun _ =>
               storesChildOf_bind_right _ fun _ =>
@@ -261,10 +239,8 @@ theorem not_isCurrentSnapshot_of_stateLoad_true_ok {mi : Move} {p : Participant}
     have hle02 : tr₀.length ≤ tr₂.length :=
       Trace.length_le _ _ ((TripleRatchet.receiveSignalMsg msgIdx).run tr₀).2.property
     have hle23 : tr₂.length ≤ tr₃.length :=
-      Trace.length_le _ _
-        ((DY.getEntry skIdx : Traceful (ProtocolEvent.ExecEntryT TREvent)).run tr₂).2.property
-    have hpure_val :
-        ((Move.act (.decryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped)).run tr₀).2.val =
+      Trace.length_le _ _ ((DY.getEntry skIdx : Traceful (ProtocolEvent.ExecEntryT TREvent)).run tr₂).2.property
+    have hpure_val : ((Move.act (.decryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped)).run tr₀).2.val =
         ((TripleRatchet.messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx).run tr₀).2.val := by
       change ((TripleRatchet.messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx >>=
         fun _ => pure ()).run tr₀).2.val = _
@@ -282,8 +258,7 @@ theorem not_isCurrentSnapshot_of_stateLoad_true_ok {mi : Move} {p : Participant}
 /-- Appending any move `m` whose loaded snapshot (if any) satisfies
 `isCurrentSnapshot (runTraceMoves r ms) k = true` preserves `StateFaithful r`. -/
 theorem stateFaithful_snoc_of_isCurrentSnapshot {r : ProtocolSetup} {ms : List Move} {m : Move}
-    (hsf : StateFaithful r ms)
-    (hcur : ∀ p k b, m.stateLoad? = some (p, k, b) →
+    (hsf : StateFaithful r ms) (hcur : ∀ p k b, m.stateLoad? = some (p, k, b) →
       TripleRatchet.isCurrentSnapshot (runTraceMoves r ms) k = true) :
     StateFaithful r (ms ++ [m]) := by
   refine stateFaithful_snoc hsf fun i mi p k b hi hmi hok hm => ?_
@@ -362,8 +337,7 @@ private theorem runSteps_le : ∀ (ss : List Step) (tr : ExecTrace), tr ≤ runS
 /-- Appending a step `s` whose loaded snapshot is current on `runTrace r ss` preserves
 `StepsStateFaithful` for any step prefix `ss`. -/
 theorem stepsStateFaithful_snoc_of_isCurrentSnapshot_gen {r : ProtocolSetup} {ss : List Step} {s : Step}
-    (hsf : DY.Libsignal.Composed.Refinement.StepsStateFaithful r ss)
-    (hcur : ∀ p k b, s.stateLoad? = some (p, k, b) →
+    (hsf : DY.Libsignal.Composed.Refinement.StepsStateFaithful r ss) (hcur : ∀ p k b, s.stateLoad? = some (p, k, b) →
       TripleRatchet.isCurrentSnapshot (runTrace r ss) k = true) :
     DY.Libsignal.Composed.Refinement.StepsStateFaithful r (ss ++ [s]) := by
   intro i j si sj p k b hij hi hj hli hok hlj
@@ -395,8 +369,7 @@ theorem stepsStateFaithful_snoc_of_isCurrentSnapshot_gen {r : ProtocolSetup} {ss
       exact h1
     obtain ⟨hml, hmn, hmo⟩ := loadMove_spec hli (runTrace r (ss.take i))
     have hle : (loadMove si).next (runTrace r (ss.take i)) ≤ runTrace r ss := by
-      have htr : runTrace r ss =
-          runSteps (ss.drop (i + 1)) (si.next (runTrace r (ss.take i))) := by
+      have htr : runTrace r ss = runSteps (ss.drop (i + 1)) (si.next (runTrace r (ss.take i))) := by
         conv_lhs => rw [hsplit]
         unfold runTrace
         rw [runSteps_append']

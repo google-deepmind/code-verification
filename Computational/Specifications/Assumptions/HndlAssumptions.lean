@@ -14,11 +14,12 @@ public import Computational.Specifications.Pqxdh.Security.AbstractInSec
 /-!
 # Post-Quantum HNDL Standard-Model Primitive Assumptions and Handshake Game (`HndlAssumptions`)
 
-**Trusted: the statement.** Defines the DSL-free, standard-model (zero random oracle) post-quantum
+**Checked by Lean.** Staged DSL-free, standard-model (zero random oracle) post-quantum
 harvest-now-decrypt-later (HNDL) cryptographic primitive games, native word-RAM insecurity suprema,
 and one-key real-HKDF HNDL handshake game companion to `Assumptions.lean` and
-`Pqxdh/Security/HeadlineAbstract.lean`. Its import closure contains nothing from
-`Reductions/ReductionDsl/` (checked by `scripts/check_dsl_free_closure.py`).
+`Pqxdh/Security/HeadlineClean.lean` (pending side-by-side promotion in `Computational/Theorems/`;
+not yet unfolded by any promoted headline). Its import closure contains nothing from
+`Proofs/ReductionDsl/` (checked by `scripts/check_dsl_free_closure.py`).
 
 * **Kyber-1024 IND-CCA2 (`KemIndCca`, `InSecKemIndCca`):** single-challenge concrete IND-CCA2 game
   over `P.kemKeyGen`, `P.kemEncaps`, and `P.kemDecaps` with a decapsulation oracle rejecting the

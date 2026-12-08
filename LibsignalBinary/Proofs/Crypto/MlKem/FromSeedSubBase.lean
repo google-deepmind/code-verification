@@ -31,13 +31,13 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSubBase
 
 open Arm64 (leBytes64 leBytes128 word32OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   MachineRegs SepProp SepPersistent Dfrac AbiSpec AbiCallOk CalleeSavedPreserved
   CalleeSavedAt StackBelow Entails Reaches regsOwn ptsTo ptsToUninit
   ptsTo_uninit_of_full sepConj_mono sepConj_mono_left sepConj_mono_right
   sepConj_elim_right bupd_frame_r pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   CodeAtom LinkPlacement RelocSite CodeAtomLoaded RODataAtomLoaded relocSiteAt
   step_atom_call26_frameX30
 )
@@ -119,7 +119,7 @@ theorem step_call26_fast {onExit : ProcessOutcome → Prop}
   refine Reaches.mono_pre hpre' ?_
   refine step_atom_call26_frameX30 hx30 hctx hrel hkind hadd hndef hw0 halign_atom hsp hcap
     (hct.symm ▸ hok) fun rb' hcs => ?_
-  rw [Carbon.atomAddr_add_off_add4]
+  rw [AtomSep.atomAddr_add_off_add4]
   exact hcont rb' hcs
 
 /-- Non-`@[expose]` link relation keeping `pl'` abstract inside `subAtom` proofs. -/

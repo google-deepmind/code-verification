@@ -66,8 +66,7 @@ theorem acceptCollision_pick
     {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool} {g : Ghost}
     {ms : List Move} {τ₁ : List MachineEvent} {e : MachineEvent} {τ₂ : List MachineEvent}
-    {b : HwBytes} {t_m : DY.Bytes}
-    (hnoAC : ¬ AcceptCollision interpretation r S who ok g ms τ₁ e τ₂ b)
+    {b : HwBytes} {t_m : DY.Bytes} (hnoAC : ¬ AcceptCollision interpretation r S who ok g ms τ₁ e τ₂ b)
     (ht_m : t_m ∈ recvRepresentations interpretation r S g ms b)
     (hacc_m : ModelAcceptsTermAfterCoinSplit interpretation r S who ok g ms τ₁ e τ₂ t_m) :
     ∃ t_star ∈ recvRepresentations interpretation r S g ms b,
@@ -78,8 +77,7 @@ theorem acceptCollision_pick
 
 theorem not_recvCollision_append_map_attackerSend
     {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g₁ : Ghost}
-    {ms : List Move} {t : DY.Bytes} (ext : List DY.Bytes)
-    (hext : ∀ u ∈ ext, u.AttackerKnows (runTraceMoves r ms))
+    {ms : List Move} {t : DY.Bytes} (ext : List DY.Bytes) (hext : ∀ u ∈ ext, u.AttackerKnows (runTraceMoves r ms))
     (hnc : ¬ RecvCollision interpretation r S g₁ ms t) :
     ¬ RecvCollision interpretation r S g₁ (ms ++ ext.map .attackerSend) t := by
   induction ext generalizing ms with
@@ -110,8 +108,7 @@ theorem isReadMove_false_of_mem_map_attackerSend {ext : List DY.Bytes} {m' : Mov
   rfl
 
 theorem rcvMoveTerm_of_decryptMsgIdx_some {tr : ExecTrace} {m : Move} {msgIdx : Nat} {t : DY.Bytes}
-    (hm : m.decryptMsgIdx? = some msgIdx)
-    (hget : tr.getMessageSentAt msgIdx = some t) :
+    (hm : m.decryptMsgIdx? = some msgIdx) (hget : tr.getMessageSentAt msgIdx = some t) :
     rcvMoveTerm tr m = some t := by
   unfold rcvMoveTerm; rw [hm]; exact hget
 
@@ -134,23 +131,17 @@ theorem cBadBridgeHyp_of_acceptsBy
     {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool}
     {g : Ghost} {ms : List Move} {acc mid : List MachineEvent}
-    {tag : BitVec 8} {body b pt : HwBytes} {t_star : DY.Bytes}
-    (hc : CleanBy interpretation r S who ok g ms acc)
-    (hmid : mid = [] ∨ ∃ d, mid = [.rng d])
-    (hrb : RecvBody (.recv (tag :: body)) b)
+    {tag : BitVec 8} {body b pt : HwBytes} {t_star : DY.Bytes} (hc : CleanBy interpretation r S who ok g ms acc)
+    (hmid : mid = [] ∨ ∃ d, mid = [.rng d]) (hrb : RecvBody (.recv (tag :: body)) b)
     (ht_star : t_star ∈ recvRepresentations interpretation r S g ms b)
     (hacc_star : ModelAcceptsTermAfterCoinSplit interpretation r S who ok g ms acc
       (.recv (tag :: body)) (mid ++ [.accept pt]) t_star)
     (hnc_star : ¬ RecvCollision interpretation r S g ms t_star) :
-    ∃ g₁,
-      CBadSigmaFrame g g₁ (runTraceMoves r ms).length ∧
-      CleanBy interpretation r S who ok g₁ ms acc ∧
+    ∃ g₁, CBadSigmaFrame g g₁ (runTraceMoves r ms).length ∧ CleanBy interpretation r S who ok g₁ ms acc ∧
       CBadBridgeHyp interpretation r S who ok g₁ ms acc (tag :: body) b (mid ++ [.accept pt]) := by
   obtain ⟨ext, m, msgIdx, k, _pt', g₁, hext_kn, hm_idx, haddr, hσ, hget, hk, _hrng, hExpl⟩ := hacc_star
-  have hfr : CBadSigmaFrame g g₁ (runTraceMoves r ms).length :=
-    ⟨fun ts hts len => congrFun (hσ ts hts) len, haddr⟩
-  have hc₁ : CleanBy interpretation r S who ok g₁ ms acc :=
-    cbadG2_cleanBy_transfer hfr hc
+  have hfr : CBadSigmaFrame g g₁ (runTraceMoves r ms).length := ⟨fun ts hts len => congrFun (hσ ts hts) len, haddr⟩
+  have hc₁ : CleanBy interpretation r S who ok g₁ ms acc := cbadG2_cleanBy_transfer hfr hc
   have ht_star₁ : t_star ∈ recvRepresentations interpretation r S g₁ ms b :=
     cbadG2_recvRep_of_sigmaFrame hfr hc.matched ht_star
   have hnc_star₁ : ¬ RecvCollision interpretation r S g₁ ms t_star :=
@@ -160,11 +151,9 @@ theorem cBadBridgeHyp_of_acceptsBy
   rw [htake, List.append_assoc] at hExpl
   have hnc_pre : ¬ RecvCollision interpretation r S g₁ (ms ++ ext.map .attackerSend) t_star :=
     not_recvCollision_append_map_attackerSend ext hext_kn hnc_star₁
-  have hrep_pre : t_star ∈ recvRepresentations interpretation r S g₁
-      (ms ++ ext.map .attackerSend) b :=
+  have hrep_pre : t_star ∈ recvRepresentations interpretation r S g₁ (ms ++ ext.map .attackerSend) b :=
     ⟨DY.Bytes.AttackerKnows_le t_star _ _ (runTrace_le_append r ms _) ht_star₁.1, ht_star₁.2⟩
-  refine ⟨g₁, hfr, hc₁, ext.map .attackerSend, [], m, t_star,
-    hExpl,
+  refine ⟨g₁, hfr, hc₁, ext.map .attackerSend, [], m, t_star, hExpl,
     runMoves_map_attackerSend_snd ext (runTraceMoves r ms),
     fun _ hm' => isReadMove_false_of_mem_map_attackerSend hm',
     fun _ hm' => False.elim (List.not_mem_nil hm'),
@@ -177,33 +166,24 @@ theorem acceptsVia_of_rawWitness
     {ms : List Move} {acc mid : List MachineEvent}
     {p : Participant} {stateIdx : Nat} {spqrMsgIdx : UInt32}
     {pqSalt t_m : DY.Bytes} {tag : BitVec 8} {body b pt : HwBytes} {m : Move}
-    (hc : CleanBy interpretation r S who ok g ms acc)
-    (hfr : CBadSigmaFrame g g₁ (runTraceMoves r ms).length)
-    (ht_m : t_m ∈ recvRepresentations interpretation r S g ms b)
-    (hpq_kn : pqSalt.AttackerKnows (runTraceMoves r ms))
-    (hwho : who[(callStarts acc).length]? = some p)
-    (hok : ok (callStarts acc).length = true)
+    (hc : CleanBy interpretation r S who ok g ms acc) (hfr : CBadSigmaFrame g g₁ (runTraceMoves r ms).length)
+    (ht_m : t_m ∈ recvRepresentations interpretation r S g ms b) (hpq_kn : pqSalt.AttackerKnows (runTraceMoves r ms))
+    (hwho : who[(callStarts acc).length]? = some p) (hok : ok (callStarts acc).length = true)
     (hm : m = Move.decrypt p stateIdx ((runTraceMoves r ms).length + 1) (runTraceMoves r ms).length
             spqrMsgIdx (decide (tag ≠ wireWhisperTag)) ∨
           ∃ skIdx, m = Move.decryptSkipped p stateIdx ((runTraceMoves r ms).length + 1) skIdx
             (runTraceMoves r ms).length spqrMsgIdx (decide (tag ≠ wireWhisperTag)))
-    (hmid : mid = [] ∨ ∃ d, mid = [.rng d])
-    (hrb : (tag = wireWhisperTag ∧ b = body ∧
+    (hmid : mid = [] ∨ ∃ d, mid = [.rng d]) (hrb : (tag = wireWhisperTag ∧ b = body ∧
         parsePreKeyWire (wireWhisperTag :: body) = none) ∨
-      (tag ≠ wireWhisperTag ∧ ∃ pf, parsePreKeyWire (tag :: body) = some pf ∧
-        b = pf.message ∧
-        (∃ ek ∈ bobDoneBaseKeys (runTraceMoves r ms),
-          ecKey (gamma interpretation S g₁ ek) = pf.baseKey.take 33)))
-    (hraw : RawDecryptMatched interpretation r S g₁
-      (ms ++ ([.attackerSend pqSalt, .attackerSend t_m] ++ [m]))
+      (tag ≠ wireWhisperTag ∧ ∃ pf, parsePreKeyWire (tag :: body) = some pf ∧ b = pf.message ∧
+        (∃ ek ∈ bobDoneBaseKeys (runTraceMoves r ms), ecKey (gamma interpretation S g₁ ek) = pf.baseKey.take 33)))
+    (hraw : RawDecryptMatched interpretation r S g₁ (ms ++ ([.attackerSend pqSalt, .attackerSend t_m] ++ [m]))
       (acc ++ .recv (tag :: body) :: (mid ++ [.accept pt]))) :
     ModelAcceptsTermAfterCoinSplit interpretation r S who ok g ms acc (.recv (tag :: body))
       (mid ++ [.accept pt]) t_m := by
   have hc₁ := cbadG2_cleanBy_transfer hfr hc
-  have ht₁ : t_m ∈ recvRepresentations interpretation r S g₁ ms b :=
-    cbadG2_recvRep_of_sigmaFrame hfr hc.matched ht_m
-  have hExpl : ExplainsMoves interpretation r S who ok g₁
-      (ms ++ ([.attackerSend pqSalt, .attackerSend t_m] ++ [m]))
+  have ht₁ : t_m ∈ recvRepresentations interpretation r S g₁ ms b := cbadG2_recvRep_of_sigmaFrame hfr hc.matched ht_m
+  have hExpl : ExplainsMoves interpretation r S who ok g₁ (ms ++ ([.attackerSend pqSalt, .attackerSend t_m] ++ [m]))
       (acc ++ .recv (tag :: body) :: (mid ++ [.accept pt])) :=
     explains_append_decrypt_step hc₁.explains ht₁ hwho hok hm hmid hrb hraw
   have hmap : [pqSalt, t_m].map Move.attackerSend = [.attackerSend pqSalt, .attackerSend t_m] :=
@@ -223,8 +203,7 @@ theorem acceptsVia_of_rawWitness
     rw [hlen, DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
   · simp
   · rcases hmid with rfl | ⟨d, rfl⟩ <;> rfl
-  · have htake : (mid ++ [MachineEvent.accept pt]).take (mid.length + 1) =
-        mid ++ [MachineEvent.accept pt] := by simp
+  · have htake : (mid ++ [MachineEvent.accept pt]).take (mid.length + 1) = mid ++ [MachineEvent.accept pt] := by simp
     rw [htake, hmap, List.append_assoc]
     exact hExpl
 
@@ -236,31 +215,22 @@ theorem cBadG2_of_rawWitness
     {ms : List Move} {acc mid : List MachineEvent}
     {p : Participant} {stateIdx : Nat} {spqrMsgIdx : UInt32}
     {pqSalt t_m : DY.Bytes} {tag : BitVec 8} {body b pt : HwBytes} {m : Move}
-    (hc : CleanBy interpretation r S who ok g ms acc)
-    (hnoAC : ¬ AcceptCollisionBy interpretation r S who ok g ms acc
+    (hc : CleanBy interpretation r S who ok g ms acc) (hnoAC : ¬ AcceptCollisionBy interpretation r S who ok g ms acc
       (.recv (tag :: body)) (mid ++ [.accept pt]) b)
     (hfr : CBadSigmaFrame g g₁ (runTraceMoves r ms).length)
-    (ht_m : t_m ∈ recvRepresentations interpretation r S g ms b)
-    (hpq_kn : pqSalt.AttackerKnows (runTraceMoves r ms))
-    (hwho : who[(callStarts acc).length]? = some p)
-    (hok : ok (callStarts acc).length = true)
+    (ht_m : t_m ∈ recvRepresentations interpretation r S g ms b) (hpq_kn : pqSalt.AttackerKnows (runTraceMoves r ms))
+    (hwho : who[(callStarts acc).length]? = some p) (hok : ok (callStarts acc).length = true)
     (hm : m = Move.decrypt p stateIdx ((runTraceMoves r ms).length + 1) (runTraceMoves r ms).length
             spqrMsgIdx (decide (tag ≠ wireWhisperTag)) ∨
           ∃ skIdx, m = Move.decryptSkipped p stateIdx ((runTraceMoves r ms).length + 1) skIdx
             (runTraceMoves r ms).length spqrMsgIdx (decide (tag ≠ wireWhisperTag)))
-    (hmid : mid = [] ∨ ∃ d, mid = [.rng d])
-    (hrb : (tag = wireWhisperTag ∧ b = body ∧
+    (hmid : mid = [] ∨ ∃ d, mid = [.rng d]) (hrb : (tag = wireWhisperTag ∧ b = body ∧
         parsePreKeyWire (wireWhisperTag :: body) = none) ∨
-      (tag ≠ wireWhisperTag ∧ ∃ pf, parsePreKeyWire (tag :: body) = some pf ∧
-        b = pf.message ∧
-        (∃ ek ∈ bobDoneBaseKeys (runTraceMoves r ms),
-          ecKey (gamma interpretation S g₁ ek) = pf.baseKey.take 33)))
-    (hraw : RawDecryptMatched interpretation r S g₁
-      (ms ++ ([.attackerSend pqSalt, .attackerSend t_m] ++ [m]))
+      (tag ≠ wireWhisperTag ∧ ∃ pf, parsePreKeyWire (tag :: body) = some pf ∧ b = pf.message ∧
+        (∃ ek ∈ bobDoneBaseKeys (runTraceMoves r ms), ecKey (gamma interpretation S g₁ ek) = pf.baseKey.take 33)))
+    (hraw : RawDecryptMatched interpretation r S g₁ (ms ++ ([.attackerSend pqSalt, .attackerSend t_m] ++ [m]))
       (acc ++ .recv (tag :: body) :: (mid ++ [.accept pt]))) :
-    ∃ g₁',
-      CBadSigmaFrame g g₁' (runTraceMoves r ms).length ∧
-      CleanBy interpretation r S who ok g₁' ms acc ∧
+    ∃ g₁', CBadSigmaFrame g g₁' (runTraceMoves r ms).length ∧ CleanBy interpretation r S who ok g₁' ms acc ∧
       CBadBridgeHyp interpretation r S who ok g₁' ms acc (tag :: body) b (mid ++ [.accept pt]) := by
   have hacc_m := acceptsVia_of_rawWitness hc hfr ht_m hpq_kn hwho hok hm hmid hrb hraw
   obtain ⟨t_star, ht_star, hacc_star, hnc_star⟩ := acceptCollision_pick hnoAC ht_m hacc_m

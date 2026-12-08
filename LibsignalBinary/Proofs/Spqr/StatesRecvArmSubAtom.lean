@@ -28,12 +28,12 @@ namespace LibsignalBinary.Proofs.Spqr.StatesRecvArmSubAtom
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Entails Reaches AbiSpec AbiCallOk codeAt
   pers_dup sepConj_elim_left sepConj_elim_right sepConj_mono_left
   sepExists_elim sepExists_intro pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   AtomId TargetRef RelocSite CodeAtom LinkPlacement CodeAtomLoaded
   codeAt_subslice codeAtomRealizesSlice codeAtomRealizesWords
   relocSiteAt relaxableAdrpAddAt relaxableGotPairAt relaxableTlsIePairAt singleRelocRealizesWord

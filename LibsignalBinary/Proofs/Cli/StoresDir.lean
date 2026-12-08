@@ -40,12 +40,12 @@ export LibsignalBinary.Proofs.Cli.StoresDir3 (dir_put_str_atom_ok dir_put_str_ok
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent
+open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent
   Entails Reaches ReachesAt regsOwn emp ptsTo ptsToU64 ptsToUninit ptsTo_nil ptsTo_append
   ptsToUninit_zero ptsToUninit_add fdCredit fsEntries cStringOfBytes ValidRelFilePath
   sepExists_intro sepExists_elim pure_sepConj_elim_left
   pure_sepConj_intro_left emp_sepConj sepConj_assoc sepConj_mono sepConj_mono_right sepExists_mono pers_dup)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (memcpyAtom memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30 memcpy_uninit_sym_ok)
@@ -72,7 +72,7 @@ open LibsignalBinary.Proofs.Cli.StoresDefs (dirLookup dirEffectivePath DirValidR
 open LibsignalBinary.Proofs.Cli.StoresDirPath (DIR_PATH_PHYS dirPath4096Spec_frameX16
   dirPath4096Spec_frameX30 mallocPhysCost_small stores_path_4096_ok)
 open LibsignalBinary.Proofs.Cli.StoresSpecs (CliStoresPlacement CliStoresCodeCtxPart1 CliStoresDataCtxPart1
-  CliStoresLoadedCtx CliStoresExtDeps CliStoresIntraDeps)
+  CliStoresDirPutCtx CliStoresLoadedCtx CliStoresExtDeps CliStoresIntraDeps)
 open LibsignalBinary.Proofs.Cli.StoresDir1 (dropPl_of_stores VecU8Tail rustVecU8Own_open_slice
   reaches_forget_vec_tail mul48_shift_eq)
 open LibsignalBinary.Proofs.Cli.StoresDir2 (readSlice_leBytes64_pair leBytes128_word128_pair leBytes128_append64
@@ -138,17 +138,17 @@ private theorem roDataAtomLoaded_cst16_off10 {pl : LinkPlacement}
     (hshf : pl.atomAddr cst16_off10Atom.id = pl.atomAddr cst16_off0Atom.id) :
     RODataAtomLoaded cst16_off0Atom pl ⊢ RODataAtomLoaded cst16_off10Atom pl := by
   unfold RODataAtomLoaded; apply sepExists_elim; intro slice; apply pure_sepConj_elim_left; intro hreal
-  have hreal' : Carbon.ObjLink.dataAtomRealizesSlice cst16_off10Atom pl slice = true := by
-    unfold Carbon.ObjLink.dataAtomRealizesSlice at hreal ⊢; rw [hshf]; exact hreal
+  have hreal' : AtomSep.ObjLink.dataAtomRealizesSlice cst16_off10Atom pl slice = true := by
+    unfold AtomSep.ObjLink.dataAtomRealizesSlice at hreal ⊢; rw [hshf]; exact hreal
   rw [← hshf]
   exact Entails.trans (pure_sepConj_intro_left hreal' Entails.rfl)
-    (sepExists_intro (fun s => ⌜Carbon.ObjLink.dataAtomRealizesSlice cst16_off10Atom pl s = true⌝ ∗
+    (sepExists_intro (fun s => ⌜AtomSep.ObjLink.dataAtomRealizesSlice cst16_off10Atom pl s = true⌝ ∗
       ptsTo (pl.atomAddr cst16_off10Atom.id) .discarded s) slice)
 
 private theorem writeSlice_errReadMsg :
-    Carbon.Pure.writeSlice (Arm64.leBytes128 (Arm64.word128OfBytesLE (List.take 16 errReadMsgAtom.bytes) 0)) 14
-      (Carbon.Pure.readSlice (Arm64.leBytes64 (Arm64.word64OfBytesLE (List.drop 14 errReadMsgAtom.bytes) 0)) 0 2) ++
-      Carbon.Pure.readSlice (Arm64.leBytes64 (Arm64.word64OfBytesLE (List.drop 14 errReadMsgAtom.bytes) 0)) 2 6 =
+    AtomSep.Pure.writeSlice (Arm64.leBytes128 (Arm64.word128OfBytesLE (List.take 16 errReadMsgAtom.bytes) 0)) 14
+      (AtomSep.Pure.readSlice (Arm64.leBytes64 (Arm64.word64OfBytesLE (List.drop 14 errReadMsgAtom.bytes) 0)) 0 2) ++
+      AtomSep.Pure.readSlice (Arm64.leBytes64 (Arm64.word64OfBytesLE (List.drop 14 errReadMsgAtom.bytes) 0)) 2 6 =
     errReadMsgAtom.bytes := rfl
 
 private theorem cst16_bytes_eq :
@@ -162,7 +162,7 @@ private theorem rustVecU8Buf_to_tail (block : BitVec 64 → Nat → SepProp) (ca
   unfold RustVecU8Buf VecU8Tail
   by_cases hc : cap = 0
   · subst hc; simp only [↓reduceIte]
-    apply Carbon.pure_elim; rintro ⟨hbs, hne⟩; subst hbs
+    apply AtomSep.pure_elim; rintro ⟨hbs, hne⟩; subst hbs
     simp only [ptsTo_nil, emp_sepConj]
     exact pure_sepConj_intro_left ⟨by decide, by decide, hne, by simp [Nat.le_of_lt ptr.isLt]⟩ Entails.rfl
   · simp only [hc, ↓reduceIte]; apply pure_sepConj_elim_left; intro ⟨hle, hc63, hne, _, _, hbnd⟩
@@ -722,16 +722,16 @@ theorem dir_get_atom_ok
             rw [hsplit22, hsret_split]
             refine reaches_mat_uninit (msgBuf + 16#64) 6 (by sep_frame; exact Entails.rfl) fun pad6 hpad6 => ?_
             sym_steps to 0x1b0
-            have hm_app : (ptsTo msgBuf .full (Arm64.leBytes128 (Arm64.word128OfBytesLE (Carbon.Pure.readSlice errReadMsgAtom.bytes 0 16) 0)) ∗
+            have hm_app : (ptsTo msgBuf .full (Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice errReadMsgAtom.bytes 0 16) 0)) ∗
                 ptsTo (msgBuf + 16#64) .full pad6) =
                 ptsTo msgBuf .full (Arm64.leBytes128 (Arm64.word128OfBytesLE (errReadMsgAtom.bytes.take 16) 0) ++ pad6) := by
-              have htake : Carbon.Pure.readSlice errReadMsgAtom.bytes 0 16 = errReadMsgAtom.bytes.take 16 := rfl; rw [htake]
+              have htake : AtomSep.Pure.readSlice errReadMsgAtom.bytes 0 16 = errReadMsgAtom.bytes.take 16 := rfl; rw [htake]
               simpa [show BitVec.ofNat 64 (Arm64.leBytes128 (Arm64.word128OfBytesLE (errReadMsgAtom.bytes.take 16) 0)).length = 16#64 from rfl] using
                 (ptsTo_append (addr := msgBuf) (dq := .full)
                   (bs1 := Arm64.leBytes128 (Arm64.word128OfBytesLE (errReadMsgAtom.bytes.take 16) 0))
                   (bs2 := pad6) (by simp [hpad6])).symm
             sep_rw [Entails.of_eq hm_app]; sym_steps to 0x1d0
-            have hdrop14 : Carbon.Pure.readSlice errReadMsgAtom.bytes 14 8 = errReadMsgAtom.bytes.drop 14 := rfl
+            have hdrop14 : AtomSep.Pure.readSlice errReadMsgAtom.bytes 14 8 = errReadMsgAtom.bytes.drop 14 := rfl
             rw [hdrop14, writeSlice_errReadMsg, cst16_bytes_eq]
             sep_rw [pack_err_read_sret m.Block pl hsret48 hmsg_ne hmsg_bnd]
             sep_rw [m.Heap_mono hp_m hs_m]
@@ -773,13 +773,16 @@ theorem dir_get_ok
 /-- Assemble `CliStoresIntraDeps` from the four `Parse` contracts (`decimal_ok`, `path_ok`,
 `address_text_ok`, `decode_kyber_pre_key_ok`) plus `dir_get_ok`, `dir_put_string_ok`, `dir_put_str_ok`. -/
 theorem cliStoresIntraDeps_of_parse (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
+    (hdirPut : ctx ⊢ CliStoresDirPutCtx pl)
     (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots)
     (hdec : ∀ s id pa sa, AbiCallOk onExit (pl.atomAddr rNvNtCs1I412x8Eqqt_13libsignal_cli6stores7decimalAtom.id) ctx (decimalSpec m s id pa sa))
     (hpath : ∀ s dP nP dqD dqN d n pa sa, AbiCallOk onExit (pl.atomAddr rNvNtCs1I412x8Eqqt_13libsignal_cli6stores4pathAtom.id) ctx (pathSpec m s dP nP dqD dqN d n pa sa))
     (haddr : ∀ s aP dq nm dev pa sa, AbiCallOk onExit (pl.atomAddr rNvNtCs1I412x8Eqqt_13libsignal_cli6stores12address_textAtom.id) ctx (addressTextSpec m s aP dq nm dev pa sa))
     (hkpk : ∀ s sP dq bs pa sa, bs ≠ [] → AbiCallOk onExit (pl.atomAddr rNvNtCs1I412x8Eqqt_13libsignal_cli6stores20decode_kyber_pre_keyAtom.id) ctx (decodeKyberPreKeySpec m s sP dq bs pa sa)) :
     CliStoresIntraDeps onExit pl ctx m :=
-  ⟨hdec, hpath, haddr, hkpk, dir_get_ok hpl hctx hext hpath, dir_put_string_ok hpl hctx hext, dir_put_str_ok hpl hctx hext⟩
+  ⟨hdec, hpath, haddr, hkpk, dir_get_ok hpl hctx hext hpath,
+    fun _ => dir_put_string_ok hpl hctx hdirPut hext,
+    fun _ => dir_put_str_ok hpl hctx hdirPut hext⟩
 
 end
 end LibsignalBinary.Proofs.Cli.StoresDir

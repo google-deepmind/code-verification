@@ -13,6 +13,7 @@ public import ProofLib
 public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.RustStd
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Crypto.Curve25519.Edwards -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.PlacementExtra -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
@@ -37,8 +38,8 @@ namespace LibsignalBinary.Proofs.Protocol.DefsSpecsCrypto
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk sepExists ptsTo ptsToU64 ptsToUninit)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk sepExists ptsTo ptsToU64 ptsToUninit)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Common (
   p25519 edOrderL leBytesToNat natToLeBytes
@@ -49,6 +50,9 @@ open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoGames.SHA512 (sha512CompressState)
 open CryptoGames.RFC7748 (x25519 x25519Pubkey)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx RuntimeSatisfiesModule)
+open LibsignalBinary.Proofs.Crypto.Curve25519.Edwards (
+  EdwardsTorsionFreePlacement EdwardsTorsionFreeCtx
+)
 open LibsignalBinary.Proofs.Protocol.Placement (
   sha256CompressSym sha512CompressSym
   x25519DiffieHellmanSym x25519SharedSecretDropSym x25519StaticSecretDropSym
@@ -102,17 +106,7 @@ open LibsignalBinary.Proofs.Protocol.DefsSpecsWire (
     ptsTo stPtr .full (shaStateBytes ((chunks64 bs).foldl F st)) ∗
     ptsTo blkPtr dqBlk bs
 
-theorem sha256CompressBlocksCallSpec_frameX16 (F : ShaCompress) (stackNeed : Nat)
-    (sha256Inv : SepProp) (stPtr blkPtr : BitVec 64) (dqBlk : Dfrac)
-    (st : ShaState) (n : Nat) (bs : List (BitVec 8)) :
-    (sha256CompressBlocksCallSpec F stackNeed sha256Inv stPtr blkPtr dqBlk st n bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem sha256CompressBlocksCallSpec_frameX30 (F : ShaCompress) (stackNeed : Nat)
-    (sha256Inv : SepProp) (stPtr blkPtr : BitVec 64) (dqBlk : Dfrac)
-    (st : ShaState) (n : Nat) (bs : List (BitVec 8)) :
-    (sha256CompressBlocksCallSpec F stackNeed sha256Inv stPtr blkPtr dqBlk st n bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sha256CompressBlocksCallSpec
 
 @[expose] def sha512CompressBlocksCallSpec (stackNeed : Nat)
     (sha512Inv : SepProp) (stPtr blkPtr : BitVec 64) (dqBlk : Dfrac)
@@ -128,17 +122,7 @@ theorem sha256CompressBlocksCallSpec_frameX30 (F : ShaCompress) (stackNeed : Nat
     ptsTo stPtr .full (sha512StateBytes ((chunks128 n bs).foldl sha512CompressState st)) ∗
     ptsTo blkPtr dqBlk bs
 
-theorem sha512CompressBlocksCallSpec_frameX16 (stackNeed : Nat)
-    (sha512Inv : SepProp) (stPtr blkPtr : BitVec 64) (dqBlk : Dfrac)
-    (st : List.Vector (BitVec 64) 8) (n : Nat) (bs : List (BitVec 8)) :
-    (sha512CompressBlocksCallSpec stackNeed sha512Inv stPtr blkPtr dqBlk st n bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem sha512CompressBlocksCallSpec_frameX30 (stackNeed : Nat)
-    (sha512Inv : SepProp) (stPtr blkPtr : BitVec 64) (dqBlk : Dfrac)
-    (st : List.Vector (BitVec 64) 8) (n : Nat) (bs : List (BitVec 8)) :
-    (sha512CompressBlocksCallSpec stackNeed sha512Inv stPtr blkPtr dqBlk st n bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sha512CompressBlocksCallSpec
 
 @[expose] def x25519DhCallSpec (stackNeed : Nat)
     (skPtr pkPtr sretPtr : BitVec 64) (dqSk dqPk : Dfrac) (sk pk : List (BitVec 8)) : AbiSpec where
@@ -150,15 +134,7 @@ theorem sha512CompressBlocksCallSpec_frameX30 (stackNeed : Nat)
   post := fun _ _ =>
     ptsTo skPtr dqSk sk ∗ ptsTo pkPtr dqPk pk ∗ ptsTo sretPtr .full (x25519 sk pk)
 
-theorem x25519DhCallSpec_frameX16 (stackNeed : Nat)
-    (skPtr pkPtr sretPtr : BitVec 64) (dqSk dqPk : Dfrac) (sk pk : List (BitVec 8)) :
-    (x25519DhCallSpec stackNeed skPtr pkPtr sretPtr dqSk dqPk sk pk).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem x25519DhCallSpec_frameX30 (stackNeed : Nat)
-    (skPtr pkPtr sretPtr : BitVec 64) (dqSk dqPk : Dfrac) (sk pk : List (BitVec 8)) :
-    (x25519DhCallSpec stackNeed skPtr pkPtr sretPtr dqSk dqPk sk pk).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames x25519DhCallSpec
 
 /-- `<x25519_dalek::PublicKey as From<&StaticSecret>>::from` / `PrivateKey::derive_public_key_bytes`
 (`rfl`-identical to `Cli.ExtDepsProtocol1.privateKeyDerivePubBytesSpec`). -/
@@ -172,15 +148,7 @@ theorem x25519DhCallSpec_frameX30 (stackNeed : Nat)
   post := fun _ _ =>
     ptsTo sretPtr .full (x25519Pubkey skBs) ∗ ptsTo skPtr dqSk skBs
 
-@[simp] theorem x25519PublicFromStaticCallSpec_frameX16 (sretPtr skPtr : BitVec 64) (dqSk : Dfrac)
-    (skBs : List (BitVec 8)) (stackNeed : Nat) :
-    (x25519PublicFromStaticCallSpec sretPtr skPtr dqSk skBs stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem x25519PublicFromStaticCallSpec_frameX30 (sretPtr skPtr : BitVec 64) (dqSk : Dfrac)
-    (skBs : List (BitVec 8)) (stackNeed : Nat) :
-    (x25519PublicFromStaticCallSpec sretPtr skPtr dqSk skBs stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames x25519PublicFromStaticCallSpec
 
 @[expose] def x25519Drop32CallSpec (stackNeed : Nat) (ptr : BitVec 64) (bs : List (BitVec 8)) :
     AbiSpec where
@@ -189,13 +157,7 @@ theorem x25519DhCallSpec_frameX30 (stackNeed : Nat)
     ⌜rb.x0 = ptr ∧ bs.length = 32 ∧ ptr.toNat + 32 ≤ 2 ^ 64⌝ ∗ ptsTo ptr .full bs
   post := fun _ _ => ptsToUninit ptr 32
 
-theorem x25519Drop32CallSpec_frameX16 (stackNeed : Nat) (ptr : BitVec 64) (bs : List (BitVec 8)) :
-    (x25519Drop32CallSpec stackNeed ptr bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem x25519Drop32CallSpec_frameX30 (stackNeed : Nat) (ptr : BitVec 64) (bs : List (BitVec 8)) :
-    (x25519Drop32CallSpec stackNeed ptr bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames x25519Drop32CallSpec
 
 @[expose] def MontToEdRelOutOwn (Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop)
     (sretPtr : BitVec 64) : Option EdPoint → SepProp
@@ -212,13 +174,7 @@ theorem x25519Drop32CallSpec_frameX30 (stackNeed : Nat) (ptr : BitVec 64) (bs : 
       ptsTo uPtr dq u.toList ∗ ptsToUninit sretPtr 168
     post := fun _ _ => ptsTo uPtr dq u.toList ∗ MontToEdRelOutOwn Rep sretPtr (montLiftEd u sign) }
 
-@[simp] theorem montToEdRelCallSpec_frameX16 (Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop)
-    (sn : Nat) (uPtr sretPtr : BitVec 64) (dq : Dfrac) (u : List.Vector (BitVec 8) 32) (sign : BitVec 8) :
-    (montToEdRelCallSpec Rep sn uPtr sretPtr dq u sign).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem montToEdRelCallSpec_frameX30 (Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop)
-    (sn : Nat) (uPtr sretPtr : BitVec 64) (dq : Dfrac) (u : List.Vector (BitVec 8) 32) (sign : BitVec 8) :
-    (montToEdRelCallSpec Rep sn uPtr sretPtr dq u sign).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames montToEdRelCallSpec
 
 @[expose] def edIsTorsionFreeRelCallSpec (Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop)
     (stackNeed : Nat) (ptPtr : BitVec 64) (dq : Dfrac) (pt : List.Vector (BitVec 8) 160) (P : EdPoint) : AbiSpec :=
@@ -226,13 +182,7 @@ theorem x25519Drop32CallSpec_frameX30 (stackNeed : Nat) (ptr : BitVec 64) (bs : 
     pre := fun rb => ⌜rb.x0 = ptPtr ∧ Rep pt P ∧ ptPtr.toNat % 8 = 0 ∧ ptPtr.toNat + 160 ≤ 2 ^ 64⌝ ∗ ptsTo ptPtr dq pt.toList
     post := fun _ rb' => ⌜rb'.x0.truncate 32 = (if edSmul edOrderL P == edZero then 1#32 else 0#32)⌝ ∗ ptsTo ptPtr dq pt.toList }
 
-@[simp] theorem edIsTorsionFreeRelCallSpec_frameX16 (Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop)
-    (sn : Nat) (ptPtr : BitVec 64) (dq : Dfrac) (pt : List.Vector (BitVec 8) 160) (P : EdPoint) :
-    (edIsTorsionFreeRelCallSpec Rep sn ptPtr dq pt P).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem edIsTorsionFreeRelCallSpec_frameX30 (Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop)
-    (sn : Nat) (ptPtr : BitVec 64) (dq : Dfrac) (pt : List.Vector (BitVec 8) 160) (P : EdPoint) :
-    (edIsTorsionFreeRelCallSpec Rep sn ptPtr dq pt P).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames edIsTorsionFreeRelCallSpec
 
 @[expose] def edCompressRelCallSpec (Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop)
     (stackNeed : Nat) (ptPtr sretPtr : BitVec 64) (dq : Dfrac) (pt : List.Vector (BitVec 8) 160) (P : EdPoint) : AbiSpec :=
@@ -242,13 +192,7 @@ theorem x25519Drop32CallSpec_frameX30 (stackNeed : Nat) (ptr : BitVec 64) (bs : 
       ptsTo ptPtr dq pt.toList ∗ ptsToUninit sretPtr 32
     post := fun _ _ => ptsTo ptPtr dq pt.toList ∗ ptsTo sretPtr .full (encodeEd P) }
 
-@[simp] theorem edCompressRelCallSpec_frameX16 (Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop)
-    (sn : Nat) (ptPtr sretPtr : BitVec 64) (dq : Dfrac) (pt : List.Vector (BitVec 8) 160) (P : EdPoint) :
-    (edCompressRelCallSpec Rep sn ptPtr sretPtr dq pt P).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem edCompressRelCallSpec_frameX30 (Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop)
-    (sn : Nat) (ptPtr sretPtr : BitVec 64) (dq : Dfrac) (pt : List.Vector (BitVec 8) 160) (P : EdPoint) :
-    (edCompressRelCallSpec Rep sn ptPtr sretPtr dq pt P).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames edCompressRelCallSpec
 
 @[expose] def edNegRelCallSpec (Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop)
     (stackNeed : Nat) (ptPtr sretPtr : BitVec 64) (pt : List.Vector (BitVec 8) 160) (P : EdPoint) : AbiSpec :=
@@ -259,13 +203,7 @@ theorem x25519Drop32CallSpec_frameX30 (stackNeed : Nat) (ptr : BitVec 64) (bs : 
     post := fun _ _ => ptsToUninit ptPtr 160 ∗
       sepExists fun out : List.Vector (BitVec 8) 160 => ⌜Rep out (edNeg P)⌝ ∗ ptsTo sretPtr .full out.toList }
 
-@[simp] theorem edNegRelCallSpec_frameX16 (Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop)
-    (sn : Nat) (ptPtr sretPtr : BitVec 64) (pt : List.Vector (BitVec 8) 160) (P : EdPoint) :
-    (edNegRelCallSpec Rep sn ptPtr sretPtr pt P).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem edNegRelCallSpec_frameX30 (Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop)
-    (sn : Nat) (ptPtr sretPtr : BitVec 64) (pt : List.Vector (BitVec 8) 160) (P : EdPoint) :
-    (edNegRelCallSpec Rep sn ptPtr sretPtr pt P).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames edNegRelCallSpec
 
 @[expose] def edDsmbRelCallSpec (Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop)
     (stackNeed : Nat) (aPtr ptPtr bPtr sretPtr : BitVec 64) (dqA dqPt dqB : Dfrac)
@@ -282,17 +220,7 @@ theorem x25519Drop32CallSpec_frameX30 (stackNeed : Nat) (ptr : BitVec 64) (bs : 
         ⌜Rep out (edAdd (edSmul (leBytesToNat a.toList) P) (edSmul (leBytesToNat b.toList) edBasepoint))⌝ ∗
         ptsTo sretPtr .full out.toList }
 
-@[simp] theorem edDsmbRelCallSpec_frameX16 (Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop)
-    (sn : Nat) (aPtr ptPtr bPtr sretPtr : BitVec 64) (dqA dqPt dqB : Dfrac)
-    (a : List.Vector (BitVec 8) 32) (pt : List.Vector (BitVec 8) 160) (P : EdPoint) (b : List.Vector (BitVec 8) 32) :
-    (edDsmbRelCallSpec Rep sn aPtr ptPtr bPtr sretPtr dqA dqPt dqB a pt P b).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem edDsmbRelCallSpec_frameX30 (Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop)
-    (sn : Nat) (aPtr ptPtr bPtr sretPtr : BitVec 64) (dqA dqPt dqB : Dfrac)
-    (a : List.Vector (BitVec 8) 32) (pt : List.Vector (BitVec 8) 160) (P : EdPoint) (b : List.Vector (BitVec 8) 32) :
-    (edDsmbRelCallSpec Rep sn aPtr ptPtr bPtr sretPtr dqA dqPt dqB a pt P b).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames edDsmbRelCallSpec
 
 @[expose] def scalarModVecCallSpec (stackNeed : Nat) (inPtr sretPtr : BitVec 64)
     (a : List.Vector (BitVec 8) 32) : AbiSpec where
@@ -303,13 +231,7 @@ theorem x25519Drop32CallSpec_frameX30 (stackNeed : Nat) (ptr : BitVec 64) (bs : 
   post := fun _ _ =>
     ptsToUninit inPtr 32 ∗ ptsTo sretPtr .full (natToLeBytes 32 (leBytesToNat a.toList % edOrderL))
 
-@[simp] theorem scalarModVecCallSpec_frameX16 (sn : Nat) (inPtr sretPtr : BitVec 64)
-    (a : List.Vector (BitVec 8) 32) :
-    (scalarModVecCallSpec sn inPtr sretPtr a).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem scalarModVecCallSpec_frameX30 (sn : Nat) (inPtr sretPtr : BitVec 64)
-    (a : List.Vector (BitVec 8) 32) :
-    (scalarModVecCallSpec sn inPtr sretPtr a).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames scalarModVecCallSpec
 
 @[expose] def scalarWideVecCallSpec (stackNeed : Nat) (inPtr sretPtr : BitVec 64) (dq : Dfrac)
     (a : List.Vector (BitVec 8) 64) : AbiSpec where
@@ -320,13 +242,7 @@ theorem x25519Drop32CallSpec_frameX30 (stackNeed : Nat) (ptr : BitVec 64) (bs : 
   post := fun _ _ =>
     ptsTo inPtr dq a.toList ∗ ptsTo sretPtr .full (natToLeBytes 32 (leBytesToNat a.toList % edOrderL))
 
-@[simp] theorem scalarWideVecCallSpec_frameX16 (sn : Nat) (inPtr sretPtr : BitVec 64) (dq : Dfrac)
-    (a : List.Vector (BitVec 8) 64) :
-    (scalarWideVecCallSpec sn inPtr sretPtr dq a).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem scalarWideVecCallSpec_frameX30 (sn : Nat) (inPtr sretPtr : BitVec 64) (dq : Dfrac)
-    (a : List.Vector (BitVec 8) 64) :
-    (scalarWideVecCallSpec sn inPtr sretPtr dq a).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames scalarWideVecCallSpec
 
 @[expose] def kyberDecapsCallSpec
     (kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8))
@@ -339,20 +255,6 @@ theorem x25519Drop32CallSpec_frameX30 (stackNeed : Nat) (ptr : BitVec 64) (bs : 
     ptsTo dkPtr dqDk dk ∗ ptsTo ctPtr dqCt ct ∗ ptsToUninit sretPtr 32
   post := fun _ _ =>
     ptsTo dkPtr dqDk dk ∗ ptsTo ctPtr dqCt ct ∗ ptsTo sretPtr .full (kyberDecaps dk ct)
-
-theorem kyberDecapsCallSpec_frameX16
-    (kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8))
-    (stackNeed : Nat) (dkPtr ctPtr sretPtr : BitVec 64) (dqDk dqCt : Dfrac)
-    (dk ct : List (BitVec 8)) :
-    (kyberDecapsCallSpec kyberDecaps stackNeed dkPtr ctPtr sretPtr dqDk dqCt dk ct).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem kyberDecapsCallSpec_frameX30
-    (kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8))
-    (stackNeed : Nat) (dkPtr ctPtr sretPtr : BitVec 64) (dqDk dqCt : Dfrac)
-    (dk ct : List (BitVec 8)) :
-    (kyberDecapsCallSpec kyberDecaps stackNeed dkPtr ctPtr sretPtr dqDk dqCt dk ct).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 abbrev EdPointRep : Type := List.Vector (BitVec 8) 160 → EdPoint → Prop
 
@@ -384,6 +286,7 @@ structure ProtocolExtCrypto (onExit : ProcessOutcome → Prop) (pl : LinkPlaceme
     AbiCallOk onExit (pl.symAddr montgomeryToEdwardsSym) ctx
       (montToEdRelCallSpec Rep 4096 uPtr sretPtr dq u sign)
   ed_torsion_free_ok : ∀ ptPtr dq pt P,
+    EdwardsTorsionFreePlacement pl → (ctx ⊢ EdwardsTorsionFreeCtx pl) →
     AbiCallOk onExit (pl.symAddr edwardsIsTorsionFreeSym) ctx
       (edIsTorsionFreeRelCallSpec Rep 8192 ptPtr dq pt P)
   ed_compress_ok : ∀ ptPtr sretPtr dq pt P,
@@ -401,9 +304,6 @@ structure ProtocolExtCrypto (onExit : ProcessOutcome → Prop) (pl : LinkPlaceme
   scalar_wide_ok : ∀ inPtr sretPtr dq a,
     AbiCallOk onExit (pl.symAddr scalarFromBytesModOrderWideSym) ctx
       (scalarWideVecCallSpec 4096 inPtr sretPtr dq a)
-  kyber_decaps_ok : ∀ dkPtr ctPtr sretPtr dqDk dqCt dk ct,
-    AbiCallOk onExit (pl.symAddr kyber1024DecapsulateSym) ctx
-      (kyberDecapsCallSpec kyberDecaps 65536 dkPtr ctPtr sretPtr dqDk dqCt dk ct)
 
 /-- Discharges `PrivateKey::derive_public_key_bytes` (`P010`) directly from `ProtocolExtCrypto`. -/
 theorem derive_public_key_bytes_crypto_ok {onExit : ProcessOutcome → Prop}

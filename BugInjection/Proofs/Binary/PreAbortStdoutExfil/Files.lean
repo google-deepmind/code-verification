@@ -12,6 +12,8 @@ module
 meta import LibsignalBinary.Proofs.Common.RflKernel
 public import LibsignalBinary.Specifications.CryptoGames.KEM.MlKem
 public import BugInjection.Proofs.Spec.SyntheticPreAbortStdoutExfil.ImplTrace
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.PreAbortStdoutExfil.FastInputs
 import BugInjection.Proofs.Spec.CliExec.CompHooks0RealMlkemLits
 
@@ -28,19 +30,24 @@ public section
 set_option autoImplicit false
 
 open scoped LibsignalBinary.Proofs.Common.RflKernel
+open CryptoVerification.SignalSession (Inputs)
 open CryptoGames.MLKEM (Mlkem768FromSeedTerminates)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
 open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealMlkemLits (mlkemSeed0 mlkemSeed0_length)
 open Symbolic.BugInjection.Proofs.SyntheticPreAbortStdoutExfil.ImplTrace
   (mlkem768FromSeedTerminates_mlkemSeed0)
 open Symbolic.BugInjection.Disproofs.Impl.PreAbortStdoutExfil.FastInputs (
-  paFastKgInpA paKgFilesA paFastKgInpB paKgFilesB
-  paFastInp0 paFiles0 paFastInp1 paSampleNttAddrs paAllowedMlkemSeed
+  paFastKgInpARaw paFastKgInpBRaw paFastInp0Raw paFastInp1Raw paAllowedMlkemSeed
 )
 
 export Symbolic.BugInjection.Disproofs.Impl.PreAbortStdoutExfil.FastInputs (
-  paFastKgInpA paKgFilesA paFastKgInpB paKgFilesB
-  paFastInp0 paFiles0 paFastInp1 paSampleNttAddrs paAllowedMlkemSeed
+  paKgFilesA paKgFilesB paFiles0 paSampleNttAddrs paAllowedMlkemSeed
 )
+
+@[expose] def paFastKgInpA : Inputs := toCliInputs paFastKgInpARaw
+@[expose] def paFastKgInpB : Inputs := toCliInputs paFastKgInpBRaw
+@[expose] def paFastInp0 : Inputs := toCliInputs paFastInp0Raw
+@[expose] def paFastInp1 : Inputs := toCliInputs paFastInp1Raw
 
 theorem paAllowedMlkemSeed_eq : paAllowedMlkemSeed = mlkemSeed0 := by rfl_kernel
 

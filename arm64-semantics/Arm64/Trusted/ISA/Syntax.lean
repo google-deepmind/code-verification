@@ -411,6 +411,104 @@ def ofBits (b : BitVec 2) : AesOp :=
 
 end AesOp
 
+/-- Integer AdvSIMD by-element operations (`MUL`/`MLA`/`MLS`, `SMLAL`/`UMLAL`/`SMLSL`/`UMLSL`/`SMULL`/`UMULL`,
+    `SQDMULH`/`SQRDMULH`/`SQRDMLAH`/`SQRDMLSH`, `SQDMLAL`/`SQDMLSL`/`SQDMULL`). -/
+inductive SimdElemIntOp where
+  /-- `MUL` (by element), vector only. -/
+  | mul
+  /-- `MLA` (by element), vector only. -/
+  | mla
+  /-- `MLS` (by element), vector only. -/
+  | mls
+  /-- `SQDMULH` (by element). -/
+  | sqdmulh
+  /-- `SQRDMULH` (by element). -/
+  | sqrdmulh
+  /-- `SQRDMLAH` (by element, `FEAT_RDM`). -/
+  | sqrdmlah
+  /-- `SQRDMLSH` (by element, `FEAT_RDM`). -/
+  | sqrdmlsh
+  /-- `SMLAL{2}` (`unsigned = false`) / `UMLAL{2}` (`unsigned = true`), vector only. -/
+  | mlal (unsigned : Bool)
+  /-- `SMLSL{2}` / `UMLSL{2}`, vector only. -/
+  | mlsl (unsigned : Bool)
+  /-- `SMULL{2}` / `UMULL{2}`, vector only. -/
+  | mull (unsigned : Bool)
+  /-- `SQDMLAL{2}` (by element). -/
+  | sqdmlal
+  /-- `SQDMLSL{2}` (by element). -/
+  | sqdmlsl
+  /-- `SQDMULL{2}` (by element). -/
+  | sqdmull
+  deriving DecidableEq, Repr, Inhabited, BEq
+
+/-- True when the integer by-element operation also has a scalar encoding. -/
+def SimdElemIntOp.supportsScalar : SimdElemIntOp → Bool
+  | .sqdmulh | .sqrdmulh | .sqrdmlah | .sqrdmlsh | .sqdmlal | .sqdmlsl | .sqdmull => true
+  | _ => false
+
+/-- Floating-point AdvSIMD by-element operations (`FMLA`, `FMLS`, `FMUL`, `FMULX`). -/
+inductive SimdElemFpOp where
+  | fmla
+  | fmls
+  | fmul
+  | fmulx
+  deriving DecidableEq, Repr, Inhabited, BEq
+
+/-- Floating-point element precision (`H` = half / `FEAT_FP16`, `S` = single, `D` = double). -/
+inductive SimdElemPrec where
+  | h
+  | s
+  | d
+  deriving DecidableEq, Repr, Inhabited, BEq
+
+/-- Decoded AdvSIMD vector/scalar by-indexed-element instruction. -/
+inductive SimdElemInstr where
+  /-- Integer by-element forms (`is32 = false` for 16-bit `H`, `true` for 32-bit `S`). -/
+  | int (scalar q : Bool) (op : SimdElemIntOp) (is32 : Bool) (index : BitVec 3) (rm rn rd : VReg)
+  /-- `SDOT` (`unsigned = false`) / `UDOT` (`unsigned = true`) by element (`FEAT_DotProd`). -/
+  | dot (q unsigned : Bool) (index : BitVec 2) (rm rn rd : VReg)
+  /-- Floating-point by-element forms (`FMLA`/`FMLS`/`FMUL`/`FMULX`). -/
+  | fp (scalar q : Bool) (op : SimdElemFpOp) (prec : SimdElemPrec) (index : BitVec 3) (rm rn rd : VReg)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Register tuple `(Vm, Vn, Vd)` of a by-element instruction. -/
+def SimdElemInstr.regs : SimdElemInstr → VReg × VReg × VReg
+  | .int _ _ _ _ _ rm rn rd => (rm, rn, rd)
+  | .dot _ _ _ rm rn rd => (rm, rn, rd)
+  | .fp _ _ _ _ _ rm rn rd => (rm, rn, rd)
+
+/-- Decoded AdvSIMD scalar instruction across the scalar shift-by-immediate, three-same,
+    three-different, two-register miscellaneous, and pairwise encoding classes. -/
+inductive SimdScalarInstr where
+  /-- Scalar shift by immediate (`SSHR`, `USHR`, `SSRA`, `USRA`, `SRSHR`, `URSHR`, `SRSRA`, `URSRA`,
+      `SRI`, `SLI`, `SQSHL`, `UQSHL`, `SQSHLU`, `SQSHRN`, `SQRSHRN`, `UQSHRN`, `UQRSHRN`,
+      `SQSHRUN`, `SQRSHRUN`, fixed-point `SCVTF`/`UCVTF`/`FCVTZS`/`FCVTZU`). -/
+  | shiftImm (u : Bool) (immh : BitVec 4) (immb : BitVec 3) (opcode : BitVec 5) (rn rd : VReg)
+  /-- Scalar three same (`SQADD`, `UQADD`, `SQSUB`, `UQSUB`, `CMGT`, `CMHI`, `CMGE`, `CMHS`,
+      `SSHL`, `USHL`, `SQSHL`, `UQSHL`, `SRSHL`, `URSHL`, `SQRSHL`, `UQRSHL`, `ADD`, `SUB`,
+      `CMTST`, `CMEQ`, `SQDMULH`, `SQRDMULH`, `FMULX`, `FCMEQ`, `FRECPS`, `FRSQRTS`,
+      `FCMGE`, `FACGE`, `FCMGT`, `FACGT`). -/
+  | threeSame (u : Bool) (size : BitVec 2) (rm : VReg) (opcode : BitVec 5) (rn rd : VReg)
+  /-- Scalar three different (`SQDMLAL`, `SQDMLSL`, `SQDMULL`; `U = 0`). -/
+  | threeDiff (size : BitVec 2) (rm : VReg) (opcode : BitVec 4) (rn rd : VReg)
+  /-- Scalar two-register miscellaneous (`SUQADD`, `USQADD`, `SQABS`, `SQNEG`, `CMGT`/`CMGE`/`CMEQ`/
+      `CMLE`/`CMLT #0`, `ABS`, `NEG`, `SQXTN`, `UQXTN`, `SQXTUN`, `FCVTXN`,
+      `FCVT{N,M,A,P}{S,U}`, `FCMGT`/`FCMGE`/`FCMEQ`/`FCMLE`/`FCMLT #0.0`,
+      `FRECPE`, `FRSQRTE`, `FRECPX`). -/
+  | twoRegMisc (u : Bool) (size : BitVec 2) (opcode : BitVec 5) (rn rd : VReg)
+  /-- Scalar pairwise FP (`U = 1`: `FMAXNMP`, `FMINNMP`, `FMAXP`, `FMINP`). -/
+  | pairwise (size : BitVec 2) (opcode : BitVec 5) (rn rd : VReg)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Register tuple `(Vm, Vn, Vd)` of a scalar AdvSIMD instruction (`Vm = 0` when unused). -/
+def SimdScalarInstr.regs : SimdScalarInstr → VReg × VReg × VReg
+  | .shiftImm _ _ _ _ rn rd => (0#5, rn, rd)
+  | .threeSame _ _ rm _ rn rd => (rm, rn, rd)
+  | .threeDiff _ rm _ rn rd => (rm, rn, rd)
+  | .twoRegMisc _ _ _ rn rd => (0#5, rn, rd)
+  | .pairwise _ _ rn rd => (0#5, rn, rd)
+
 /-! ## Decoded AArch64 instruction AST (`Instr`) -/
 
 /-- Decoded AArch64 A64 instruction, structured by ARM ARM / ASL encoding classes. -/
@@ -548,12 +646,18 @@ inductive Instr : Type where
   | st1SinglePost (q : Bool) (rm : VReg) (opcode : BitVec 3) (sBit : Bool) (size : BitVec 2) (rn : Reg) (vt : VReg)
   /-- AdvSIMD `LD1` single structure (no-offset or post-indexed) and `ST1` single structure (no-offset). -/
   | simdLdSt1Single (isLoad q postIdx : Bool) (rm : VReg) (opcode : BitVec 3) (sBit : Bool) (size : BitVec 2) (rn : Reg) (vt : VReg)
+  /-- AdvSIMD `LD2`/`LD3`/`LD4` and `ST2`/`ST3`/`ST4` single structure (`selem ∈ {2, 3, 4}`, no-offset or post-indexed). -/
+  | simdLdStSingle (isLoad q postIdx : Bool) (selem : Nat) (rm : VReg) (scale : BitVec 2) (sBit : Bool) (size : BitVec 2) (rn : Reg) (vt : VReg)
   /-- AdvSIMD `LD1`/`ST1` multiple structures (`1..4` consecutive registers, offset or post-indexed). -/
   | simdLdSt1Multi (isLoad q : Bool) (size : BitVec 2) (nregs : Nat) (rn : Reg) (postIdx : Bool) (rm vt : VReg)
   /-- AdvSIMD `LD2`/`LD3`/`LD4` and `ST2`/`ST3`/`ST4` multiple structures (`selem ∈ {2, 3, 4}` interleaved registers, offset or post-indexed). -/
   | simdLdStMulti (isLoad q : Bool) (size : BitVec 2) (selem : Nat) (rn : Reg) (postIdx : Bool) (rm vt : VReg)
   /-- AdvSIMD `LD1R` single structure replicate to all lanes (offset or post-indexed). -/
   | simdLd1r (q : Bool) (size : BitVec 2) (rn : Reg) (postIdx : Bool) (rm vt : VReg)
+  /-- AdvSIMD `LD2R` single 2-element structure replicate to all lanes of two consecutive registers (offset or post-indexed). -/
+  | simdLd2r (q : Bool) (size : BitVec 2) (rn : Reg) (postIdx : Bool) (rm vt : VReg)
+  /-- AdvSIMD `LD3R` single 3-element structure replicate to all lanes of three consecutive registers (offset or post-indexed). -/
+  | simdLd3r (q : Bool) (size : BitVec 2) (rn : Reg) (postIdx : Bool) (rm vt : VReg)
   /-- AdvSIMD `LD4R` single 4-element structure replicate to all lanes of four consecutive registers (offset or post-indexed). -/
   | simdLd4r (q : Bool) (size : BitVec 2) (rn : Reg) (postIdx : Bool) (rm vt : VReg)
 
@@ -628,7 +732,22 @@ inductive Instr : Type where
   | simdFmulElem2s (idx : BitVec 2) (rm rn rd : VReg)
   /-- AdvSIMD scalar floating-point pairwise add (`FADDP <Sd>, <Vn>.2S` / `<Dd>, <Vn>.2D`). -/
   | simdFaddpScalar (is64 : Bool) (rn rd : VReg)
+  /-- AdvSIMD vector and scalar by-indexed-element operations (excluding `simdFmulElem2s`). -/
+  | simdElem (op : SimdElemInstr)
+  /-- AdvSIMD scalar shift-imm, three-same, three-different, two-register misc, and pairwise FP
+      operations (excluding dedicated constructors `simdAddpScalar`, `simdDupScalar`, `simdShlScalar`,
+      `simdFabdScalar`, `simdIntToFpScalar`, `simdFpToIntScalar`, and `simdFaddpScalar`). -/
+  | simdScalar (op : SimdScalarInstr)
   deriving DecidableEq, Repr, Inhabited
+
+/-- True when `(scale, sBit, size)` (with `scale = opcode[2:1]`) encodes a valid AdvSIMD
+    `LD1`–`LD4` / `ST1`–`ST4` single-structure lane transfer (`8-bit B` when `scale = 00`,
+    `16-bit H` when `scale = 01 && size[0] = 0`, `32-bit S` when `scale = 10 && size = 00`,
+    or `64-bit D` when `scale = 10 && size = 01 && !sBit`). -/
+@[inline] def validSimdLdStSingle (scale : BitVec 2) (sBit : Bool) (size : BitVec 2) : Bool :=
+  scale == 0b00#2 ||
+  (scale == 0b01#2 && size.extractLsb' 0 1 == 0#1) ||
+  (scale == 0b10#2 && (size == 0b00#2 || (size == 0b01#2 && !sBit)))
 
 /-- True when `(opcode, sBit, size)` encodes a valid AdvSIMD `LD1`/`ST1` single-structure
     lane transfer (`8-bit B` when `opcode = 000`, `16-bit H` when `opcode = 010 && size[0] = 0`,
@@ -643,5 +762,88 @@ inductive Instr : Type where
 @[inline] def validSimdThreeDiff (size : BitVec 2) (opcode : BitVec 4) : Bool :=
   size != 3#2 &&
   (opcode <= 8#4 || opcode == 10#4 || opcode == 12#4)
+
+/-- True when a `SimdElemInstr` has canonical, allocated field values (and is not the dedicated
+    `simdFmulElem2s` constructor). -/
+def validSimdElem : SimdElemInstr → Bool
+  | .int scalar q op is32 index rm _ _ =>
+    (!scalar || (q && op.supportsScalar)) &&
+    (if is32 then !index.getLsbD 2 else !rm.getLsbD 4)
+  | .dot .. => true
+  | .fp scalar q op prec index rm _ _ =>
+    (!scalar || q) &&
+    !(!scalar && !q && op == .fmul && prec == .s) &&
+    match prec with
+    | .h => !rm.getLsbD 4
+    | .s => !index.getLsbD 2
+    | .d => index.extractLsb' 1 2 == 0#2 && (scalar || q)
+
+/-- True when `(u, immh, opcode)` encodes a modeled AdvSIMD scalar shift-by-immediate instruction
+    (excluding `SHL Dd, Dn, #shift`, which uses `.simdShlScalar`, and half-precision fixed-point
+    conversions `immh = 001x`). -/
+def validSimdScalarShiftImm (u : Bool) (immh : BitVec 4) (opcode : BitVec 5) : Bool :=
+  let d64 := immh.getLsbD 3
+  immh != 0#4 &&
+  match u, opcode.toNat with
+  | _, 0b00000 | _, 0b00010 | _, 0b00100 | _, 0b00110 => d64
+  | true, 0b01000 | true, 0b01010 => d64
+  | true, 0b01100 => true
+  | _, 0b01110 => true
+  | true, 0b10000 | true, 0b10001 => !d64
+  | _, 0b10010 | _, 0b10011 => !d64
+  | _, 0b11100 | _, 0b11111 => immh.getLsbD 3 || immh.getLsbD 2
+  | _, _ => false
+
+/-- True when `(u, size, opcode)` encodes a modeled AdvSIMD scalar three-same instruction
+    (excluding `FABD`, which uses `.simdFabdScalar`). -/
+def validSimdScalarThreeSame (u : Bool) (size : BitVec 2) (opcode : BitVec 5) : Bool :=
+  let d := size == 3#2
+  let sz0x := !size.getLsbD 1
+  match u, opcode.toNat with
+  | _, 0b00001 | _, 0b00101 | _, 0b01001 | _, 0b01011 => true
+  | _, 0b00110 | _, 0b00111 | _, 0b01000 | _, 0b01010 | _, 0b10000 | _, 0b10001 => d
+  | _, 0b10110 => size == 1#2 || size == 2#2
+  | false, 0b11011 | false, 0b11100 => sz0x
+  | false, 0b11111 => true
+  | true, 0b11100 | true, 0b11101 => true
+  | _, _ => false
+
+/-- True when `(size, opcode)` encodes a modeled AdvSIMD scalar three-different instruction
+    (`SQDMLAL`, `SQDMLSL`, `SQDMULL`; `U = 0`). -/
+def validSimdScalarThreeDiff (size : BitVec 2) (opcode : BitVec 4) : Bool :=
+  (size == 1#2 || size == 2#2) && (opcode == 9#4 || opcode == 11#4 || opcode == 13#4)
+
+/-- True when `(u, size, opcode)` encodes a modeled AdvSIMD scalar two-register miscellaneous
+    instruction (excluding `SCVTF`/`UCVTF` integer via `.simdIntToFpScalar` and `FCVTZS`/`FCVTZU`
+    via `.simdFpToIntScalar`). -/
+def validSimdScalarTwoRegMisc (u : Bool) (size : BitVec 2) (opcode : BitVec 5) : Bool :=
+  let d := size == 3#2
+  let sz0x := !size.getLsbD 1
+  match u, opcode.toNat with
+  | _, 0b00011 | _, 0b00111 => true
+  | _, 0b01000 | _, 0b01001 | _, 0b01011 => d
+  | false, 0b01010 => d
+  | true, 0b10010 | _, 0b10100 => !d
+  | true, 0b10110 => size == 1#2
+  | _, 0b11010 => true
+  | _, 0b11011 => sz0x
+  | _, 0b11100 => sz0x
+  | _, 0b11101 => !sz0x
+  | _, 0b01100 | _, 0b01101 => !sz0x
+  | false, 0b01110 | false, 0b11111 => !sz0x
+  | _, _ => false
+
+/-- True when `(size, opcode)` encodes a modeled AdvSIMD scalar pairwise FP instruction
+    (`U = 1`: `FMAXNMP`, `FMINNMP`, `FMAXP`, `FMINP`; `FADDP` uses `.simdFaddpScalar`). -/
+def validSimdScalarPairwise (_size : BitVec 2) (opcode : BitVec 5) : Bool :=
+  opcode == 0b01100#5 || opcode == 0b01111#5
+
+/-- True when a `SimdScalarInstr` has allocated, non-overlapping field values. -/
+def validSimdScalar : SimdScalarInstr → Bool
+  | .shiftImm u immh _ opcode _ _ => validSimdScalarShiftImm u immh opcode
+  | .threeSame u size _ opcode _ _ => validSimdScalarThreeSame u size opcode
+  | .threeDiff size _ opcode _ _ => validSimdScalarThreeDiff size opcode
+  | .twoRegMisc u size opcode _ _ => validSimdScalarTwoRegMisc u size opcode
+  | .pairwise size opcode _ _ => validSimdScalarPairwise size opcode
 
 end Arm64

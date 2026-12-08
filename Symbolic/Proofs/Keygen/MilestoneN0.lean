@@ -305,28 +305,4 @@ theorem comp_refines_cli_keygen_of_slots
 
 /-! ## 3. Staged `nA = 0, nB = 0` Milestone (`S03`) -/
 
-/-- Staged `nA = 0, nB = 0` directory-opaque refinement theorem over `R` satisfying
-`KeygenRunMatchesModel` and the five post-boot slot contracts (`CliKeygenSlotContracts`). -/
-theorem comp_refines_cli_keygen_n0
-    (R : Inputs → Option Outcome → Prop)
-    (hmod : KeygenRunMatchesModel R)
-    (interp : ExternInterpretation)
-    (hcontracts : ExternContractsHoldKeygen interp)
-    (hmatch : RealPrimsMatchKg interp)
-    (ks : KeygenSetup) (hwf : KeygenSetupWF ks)
-    (hnA : ks.nA = 0) (hnB : ks.nB = 0)
-    (kb : KeygenBoot R ks)
-    (hslots : CliKeygenSlotContracts interp ks kb)
-    (evs : List CliEventKg)
-    (htr : CliTracesKeygen R kyber1024KeyPair ks kb.rawDirB
-      (CliTurnKg.init kb.initDirs) evs)
-    (hinv : InvertsGuardedKeygen interp kyber1024KeyPair ks evs) :
-    (∃ g ss vis, ExplainsKeygen interp kyber1024KeyPair ks kb
-      (realOpaqueSem interp) g ss vis evs) ∨
-      CollisionAfterExplainedPrefixKeygen interp kyber1024KeyPair ks kb
-        (realOpaqueSem interp) evs := by
-  have _ := hnA
-  have _ := hnB
-  exact comp_refines_cli_keygen_of_slots hmod interp hcontracts hmatch ks hwf kb hslots evs htr hinv
-
 end Symbolic.Proofs.Keygen.MilestoneN0

@@ -1,6 +1,6 @@
 # Natural Bug-Injection Mutants
 
-Alongside the two historical `libsignal` bugs ([`../../Historical/README.md`](../../Historical/README.md))
+Alongside the four historical `libsignal` bugs ([`../../Historical/README.md`](../../Historical/README.md))
 and the 17 white-box specification-audit mutants ([`../Synthetic/README.md`](../Synthetic/README.md)),
 this directory tracks **46 spec-blind natural mutants** registered in [`bugs.toml`](bugs.toml)
 (with AGPL-3.0-only Rust diffs in
@@ -33,7 +33,7 @@ corpus into three categories:
 | Category / Scope Justification | Count | % of All 46 | % of 25 CLI-Reachable | Mutant Numbers (`nsb-syn-XX`) |
 |---|---:|---:|---:|---|
 | **1. In-Scope `Symbolic` Disproofs (`¬ SignalSessionSecure`, 12/12 proved)** | **12** | **26.1%** | **48.0%** | `02, 03, 05, 08, 18, 19, 20, 22, 25, 31, 33, 39` |
-| **2. Specification Revision Exposed (`spec_revision_needed`)** | **1** | **2.2%** | **4.0%** | `26` *(hardcoded `device = 1` in [`CliSetup.lean`](../../../Symbolic/Specifications/Refinement/CliSetup.lean) & [`SmDir.lean`](../../../LibsignalBinary/Specifications/SignalSession/SmDir.lean))* |
+| **2. Specification Revision Exposed (`spec_revision_needed`)** | **1** | **2.2%** | **4.0%** | `26` *(exposed hardcoded `device = 1`; `Symbolic` later parameterized `DeviceId ∈ 1..=127` in [`CliAddresses.lean`](../../../Symbolic/Specifications/Refinement/CliAddresses.lean) / [`Statement.lean`](../../../Symbolic/Specifications/Refinement/Statement.lean), while `Computational` still fixes `device = 1` in [`SmDir.lean`](../../../LibsignalBinary/Specifications/SignalSession/SmDir.lean))* |
 | **3a. Out of `Symbolic` Scope — Caught by `Computational` (`CliPqxdhElfCorrect`)** | **9** | **19.6%** | **36.0%** | `01, 16, 17, 38` *(SPQR)*; `21, 37` *(`SIGABRT` totality)*; `06, 34, 35` *(preconditions)* |
 | **3b. Out of `Symbolic` Scope — Single-Session Boundary (`DEV-C-PREV` / `BobCallAllowed`)** | **1** | **2.2%** | **4.0%** | `30` *(requires `previous_sessions ≠ []`)* |
 | **3c. Out of `Symbolic` Scope — Timing Side-Channels (`DEV-SM18`)** | **2** | **4.3%** | **8.0%** | `23, 24` *(identical process exit/stdio; timing only)* |

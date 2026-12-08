@@ -32,12 +32,12 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoVarintBytes
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   emp ptsTo ptsToU64 ptsToUninit Reaches StackBelow regsOwn
   sepExists_intro pure_sepConj_intro_left pure_sepConj_elim_left sepConj_mono_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoVerification.LibsignalSpqrV1.Proto (
   WireType encodeVarint encodeKey encodeBytesUncond encodeRepeatedBytes
 )
@@ -195,7 +195,7 @@ theorem reaches_perm_after_2 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     Reaches onExit pc (A ∗ B ∗ ctx ∗ regsOwn r ∗ rest) post :=
   Reaches.mono_pre (Entails.trans (by sep_perm :
       A ∗ B ∗ ctx ∗ regsOwn r ∗ rest ⊢ ctx ∗ regsOwn r ∗ (A ∗ B ∗ rest))
-    (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _ hperm))) hk
+    (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ hperm))) hk
 
 /-! ## 2. Stack Frame, Callee-Saved Invariant, & Element Ownership Helpers -/
 
@@ -568,7 +568,7 @@ private theorem enc_rep_cap_loop {onExit : ProcessOutcome → Prop} {pl : LinkPl
         SpqrByteVecSliceOwn block slicePtr dq vssFull :=
       Entails.trans (by dsimp [SpqrByteVecSliceOwn]; sep_perm) hclose
     sym_ret
-    refine Entails.trans ?_ (Carbon.bupd_intro _)
+    refine Entails.trans ?_ (AtomSep.bupd_intro _)
     sep_rw [hsl]
     sep_frame
   | cons vNext vsRest ih =>

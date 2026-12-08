@@ -17,12 +17,12 @@ public import BugInjection.Proofs.Binary.WrongSenderUks.NodesPlaced
 /-!
 # Directory-Opaque `keygen` Disproof Carrier for `cv2fstar26-wrong-sender-uks`
 
-Assembles `¬ SignalSessionSecure mutantCliElfBytes` (and `disproof_secureFor`) for the
+Proves `¬ SignalSessionSecure mutantCliElfBytes` (and `disproof_secureFor`) for the
 `cv2fstar26-wrong-sender-uks` mutant from the `cv2fstar26-wrong-sender-uks-cli` witness
-(`keygenSetup` and `traceKg`), combining `mutantCliElf_eq_of_parse`, the open `#1613` specification
-half (`WrongSenderUks.Nodes.spec_half_keygen`, left as `sorry`), the open `#1613` 0-hook
-direct-ELF implementation half (`WrongSenderUks.NodesPlaced.impl_half_elf`, left as `sorry`), and
-kernel-checked dual-list coin freshness (`CoinsFreshKeygen`).
+(`keygenSetup` and `traceKg`), combining `mutantCliElf_eq_of_parse`, the specification half
+(`WrongSenderUks.Nodes.spec_half_keygen`), the 0-hook direct-ELF implementation half
+(`WrongSenderUks.NodesPlaced.impl_half_elf`), and kernel-checked dual-list coin freshness
+(`CoinsFreshKeygen`).
 -/
 
 public section
@@ -44,8 +44,7 @@ set_option maxRecDepth 200000 in
 private theorem coinsFresh_keygen : CoinsFreshKeygen keygenSetup traceKg := by
   decide +kernel
 
-/-- Refutes `SignalSessionSecureFor` on the `cv2fstar26-wrong-sender-uks` mutant ELF image
-(pending open `#1613` proofs of `Nodes.spec_half_keygen` and `NodesPlaced.impl_half_elf`). -/
+/-- Refutes `SignalSessionSecureFor` on the `cv2fstar26-wrong-sender-uks` mutant ELF image. -/
 theorem disproof_secureFor :
     ¬ SignalSessionSecureFor (elfRelKg mutantCliElfImage) := by
   obtain ⟨rawDirA, rawDirB, hi⟩ := WrongSenderUks.NodesPlaced.impl_half_elf
@@ -56,8 +55,7 @@ theorem disproof_secureFor :
       rw [hf.2.1]
       exact coinsFresh_keygen)
 
-/-- Refutes `SignalSessionSecure` on the `cv2fstar26-wrong-sender-uks` mutant ELF bytes
-(pending open `#1613` proofs of `Nodes.spec_half_keygen` and `NodesPlaced.impl_half_elf`). -/
+/-- Refutes `SignalSessionSecure` on the `cv2fstar26-wrong-sender-uks` mutant ELF bytes. -/
 theorem disproof : ¬ SignalSessionSecure mutantCliElfBytes :=
   not_signalSessionSecureKeygen_of_witness fun elf hparse => by
     have he := MutantParse.mutantCliElf_eq_of_parse hparse

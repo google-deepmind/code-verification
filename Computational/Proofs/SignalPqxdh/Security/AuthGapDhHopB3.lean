@@ -72,13 +72,13 @@ theorem evalAuthHybridRecvSchedule_g3 {S : Setup} (useRo : Bool) (P : Primitives
         evalRootKdfOrRo useRo P hst.base.rootRoCache drKey.rootKey dhRatchet
       let (mkSeed, ck1_1) := (P.chainKdfSeed ck1_0, P.chainKdfNext ck1_0)
       match P.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg with
-      | none => return none
+      | none => return (none, roCache', rootRoCache')
       | some (_pqrStB, spqrSalt?) =>
         let deriveMessageKeys := P.deriveMsgKeys mkSeed spqrSalt?
         let ad := firstMsgAD msg.hdr.ikAPk kEntry.ikAPk msg.ephAPk msg.pqRatchetMsg
         match P.aeadDec deriveMessageKeys ad msg.aeadCt with
-        | none => return none
-        | some pt => return some (drKey, rk1, ck1_1, pt, roCache', rootRoCache')) := by
+        | none => return (none, roCache', rootRoCache')
+        | some pt => return (some (drKey, rk1, ck1_1, pt), roCache', rootRoCache')) := by
   unfold evalAuthHybridRecvSchedule
   dsimp only [AuthHybridStage.idealDrKey, AuthHybridStage.idealRk,
     AuthHybridStage.idealCk, AuthHybridStage.idealMsgKeys, AuthHybridStage.idealFreshAead,
@@ -116,8 +116,9 @@ theorem runAuthHybridSendKosk_g3_commutes_base (S : Setup) (P : Primitives)
       rcases kemPair with ⟨ss, kemCt⟩; dsimp only
       apply CommutesProj.liftM_bind; rintro ⟨drKey, roCache'⟩
       apply CommutesProj.liftM_bind; rintro ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩; dsimp only
+      apply CommutesProj.set_bind; · rfl
       cases P.spqrInitSend drKey.pqrKey spqrCoins with
-      | none => exact CommutesProj.pure _ hst _
+      | none => exact CommutesProj.pure _ _ _
       | some spqrTriple =>
         rcases spqrTriple with ⟨_pqrStA, spqrSalt?, pqRatchetMsg⟩; dsimp only
         cases (findHonestPrincipal P hst.base.principals bundle.ikB).isSome <;>
@@ -521,6 +522,7 @@ theorem pqxdhAuthHybridKoskImpl_g3_eq_freeze (S : Setup) (P : Primitives)
       (pqxdhAuthHybridKoskUnfrozenImpl S P (.recvNoOPK k j l msg)) k j msg.hdr
   | q_other => liftShCrBase (pqxdhAuthHybridKoskUnfrozenImpl S P q_other)
 theorem map_base_runAuthHybridShCrSend (S : Setup) (P : Primitives)
+    (hP : CryptoWellFormedPrimitivesδ P)
     (sid : SessionId S) (u : Fin S.N_id) (bundle : PreKeyBundleInput) (m0 m1 : Bytes)
     (hst : AuthHybridShCrState S) : Prod.map id ShCrState.base <$>
       (runShCrInitiate4 P (fun h : AuthHybridState S => h.base.principals) AuthResponse.noneResp
@@ -572,13 +574,16 @@ theorem map_base_runAuthHybridShCrSend (S : Setup) (P : Primitives)
         bind_assoc, pure_bind]
       apply bind_congr; rintro ⟨drKey, roCache'⟩
       apply bind_congr; rintro ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩; dsimp only
-      cases P.spqrInitSend drKey.pqrKey spqrCoins with
-      | none => simp [StateT.run_pure, Prod.map]
+      cases hSpqr : P.spqrInitSend drKey.pqrKey spqrCoins with
+      | none =>
+        have hSome := hP.spqrInitSend_some drKey.pqrKey spqrCoins
+        rw [hSpqr] at hSome; cases hSome
       | some spqrTriple =>
         rcases spqrTriple with ⟨_pqrStA, spqrSalt?, pqRatchetMsg⟩; dsimp only
         cases (findHonestPrincipal P hst.base.base.principals bundle.ikB).isSome <;>
           (simp only [StateT.run_bind, StateT.run_set, Prod.map, map_pure, pure_bind]; rfl)
 theorem map_base_pqxdhAuthHybridShCrImpl (S : Setup) (P : Primitives)
+    (hP : CryptoWellFormedPrimitivesδ P)
     (q : AuthQuery S) (hst : AuthHybridShCrState S) : Prod.map id ShCrState.base <$>
       (pqxdhAuthHybridShCrImpl S P q).run hst =
     (pqxdhAuthHybridKoskUnfrozenImpl S P q).run hst.base := by
@@ -587,13 +592,13 @@ theorem map_base_pqxdhAuthHybridShCrImpl (S : Setup) (P : Primitives)
     unfold pqxdhAuthHybridShCrImpl pqxdhAuthHybridKoskUnfrozenImpl; dsimp only
     cases bundle.opkB?.isNone
     · simp only [Bool.false_eq_true, ↓reduceIte]
-      exact map_base_runAuthHybridShCrSend S P (.sendOPK u i) u bundle m0 m1 hst
+      exact map_base_runAuthHybridShCrSend S P hP (.sendOPK u i) u bundle m0 m1 hst
     · simp [StateT.run_pure, Prod.map]
   | sendNoOPK u i bundle m0 m1 =>
     unfold pqxdhAuthHybridShCrImpl pqxdhAuthHybridKoskUnfrozenImpl; dsimp only
     cases bundle.opkB?.isSome
     · simp only [Bool.false_eq_true, ↓reduceIte]
-      exact map_base_runAuthHybridShCrSend S P (.sendNoOPK u i) u bundle m0 m1 hst
+      exact map_base_runAuthHybridShCrSend S P hP (.sendNoOPK u i) u bundle m0 m1 hst
     · simp [StateT.run_pure, Prod.map]
   | recvOPK k j o msg =>
     exact map_base_runShCrAcceptGeneric P (fun h : AuthHybridState S => h.base.spkBundles)
@@ -606,6 +611,7 @@ theorem map_base_pqxdhAuthHybridShCrImpl (S : Setup) (P : Primitives)
   | revealDhSecrets | registerKey _ =>
     exact map_base_liftShCrBase (pqxdhAuthHybridKoskUnfrozenImpl S P _) hst
 theorem map_base_fullAuthHybridShCrImpl (S : Setup) (P : Primitives)
+    (hP : CryptoWellFormedPrimitivesδ P)
     (q : (unifSpec + authSpec S).Domain) (hst : AuthHybridShCrState S) :
     Prod.map id ShCrState.base <$>
       (((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthHybridShCrState S) ProbComp) +
@@ -614,7 +620,7 @@ theorem map_base_fullAuthHybridShCrImpl (S : Setup) (P : Primitives)
       pqxdhAuthHybridKoskUnfrozenImpl S P) q).run hst.base := by
   cases q with
   | inl uq => simp [QueryImpl.liftTarget, StateT.run_monadLift, Prod.map]
-  | inr kq => exact map_base_pqxdhAuthHybridShCrImpl S P kq hst
+  | inr kq => exact map_base_pqxdhAuthHybridShCrImpl S P hP kq hst
 @[expose] def eraseOpkAuthSessions {S : Setup} : AuthState S → AuthState S := mapAuthSessions (fun s =>
     let (s', o', p') := eraseOpkTriples (s.spkHonest, s.opkHonest, s.pqspkHonest)
     { s with spkHonest := s', opkHonest := o', pqspkHonest := p' })
@@ -766,7 +772,8 @@ theorem mapShCrBase_fullAuthHybridShCrImpl (S : Setup) (P : Primitives)
     (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthHybridShCrState S) ProbComp) +
     pqxdhAuthHybridShCrImpl S P
   let (b', finalHst) ← (simulateQ impl A.run).run initSt; return (secb, b', finalHst)
-theorem runAuthHybridShCr_map_base (S : Setup) (P : Primitives) (A : AuthAdversary S) :
+theorem runAuthHybridShCr_map_base (S : Setup) (P : Primitives)
+    (hP : CryptoWellFormedPrimitivesδ P) (A : AuthAdversary S) :
     (fun (secb, b', finalHst) => (secb, b', finalHst.base)) <$> runAuthHybridShCr S P A =
       runAuthKoskG3Unfrozen S P A := by
   unfold runAuthHybridShCr runAuthKoskG3Unfrozen; simp only [map_bind, map_pure]
@@ -776,7 +783,7 @@ theorem runAuthHybridShCr_map_base (S : Setup) (P : Primitives) (A : AuthAdversa
       pqxdhAuthHybridShCrImpl S P)
     ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthHybridState S) ProbComp) +
       pqxdhAuthHybridKoskUnfrozenImpl S P)
-    (map_base_fullAuthHybridShCrImpl S P) A.run ({ base := AuthHybridState.empty S secb })
+    (map_base_fullAuthHybridShCrImpl S P hP) A.run ({ base := AuthHybridState.empty S secb })
   rw [← hsim, bind_map_left]; rfl
 theorem runAuthHybridShCr_map_shcr (S : Setup) (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (A : AuthAdversary S) :
@@ -875,12 +882,13 @@ theorem pqxdhAuthHybridKoskImpl_recvOPK_step (S : Setup) (P : Primitives)
         cases hdec : P.kemDecaps bEntry.pqspkSk msg.hdr.kemCt with
         | none => exact SatisfiesAt.pure _ _ _ h0
         | some ss =>
-          dsimp only; apply SatisfiesAt.set_bind; apply SatisfiesAt.liftM_bind; intro schedOut
-          cases schedOut with
+          dsimp only; apply SatisfiesAt.set_bind; apply SatisfiesAt.liftM_bind
+          rintro ⟨res?, roCache', rootRoCache'⟩; dsimp only; apply SatisfiesAt.set_bind
+          cases res? with
           | none =>
             exact SatisfiesAt.pure _ _ _ ⟨rfl, rfl, Or.inr ⟨idxPair, bEntry, ss, hfind, hdec, rfl⟩⟩
           | some tup =>
-            rcases tup with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩; dsimp only
+            rcases tup with ⟨drKey, rk1, ck1_1, pt⟩; dsimp only
             cases findHonestPrincipal P h.base.principals msg.hdr.ikAPk with
             | none =>
               apply SatisfiesAt.set_bind
@@ -914,12 +922,13 @@ theorem pqxdhAuthHybridKoskImpl_recvNoOPK_step (S : Setup) (P : Primitives)
       cases hdec : P.kemDecaps bEntry.pqspkSk msg.hdr.kemCt with
       | none => exact SatisfiesAt.pure _ _ _ h0
       | some ss =>
-        dsimp only; apply SatisfiesAt.set_bind; apply SatisfiesAt.liftM_bind; intro schedOut
-        cases schedOut with
+        dsimp only; apply SatisfiesAt.set_bind; apply SatisfiesAt.liftM_bind
+        rintro ⟨res?, roCache', rootRoCache'⟩; dsimp only; apply SatisfiesAt.set_bind
+        cases res? with
         | none =>
           exact SatisfiesAt.pure _ _ _ ⟨rfl, rfl, Or.inr ⟨idxPair, bEntry, ss, hfind, hdec, rfl⟩⟩
         | some tup =>
-          rcases tup with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩; dsimp only
+          rcases tup with ⟨drKey, rk1, ck1_1, pt⟩; dsimp only
           cases findHonestPrincipal P h.base.principals msg.hdr.ikAPk with
           | none =>
             apply SatisfiesAt.set_bind
@@ -1142,7 +1151,7 @@ theorem badKemShCrProbAuth_g3_unfrozen_le (S : Setup) (P : Primitives)
         pure (_root_.SignalPqxdh.Security.hasBadKemShCrAuth P finalSt)) =
       (runAuthHybridShCr S P A.val >>= fun (_, _, finalHst) =>
         pure (_root_.SignalPqxdh.Security.hasBadKemShCrAuth P finalHst.base)) := by
-    rw [← runAuthHybridShCr_map_base S P A.val, bind_map_left]
+    rw [← runAuthHybridShCr_map_base S P hP A.val, bind_map_left]
   have hRHS : badKemShCrProbAuth S P A.val =
       (𝒟[runAuthHybridShCr S P A.val >>= fun (_, _, finalHst) =>
         pure (_root_.Proofs.SignalPqxdh.Security.hasBadKemShCrRecords S P
@@ -1920,6 +1929,7 @@ theorem runAuthHybridSendKosk_g3_sub (S : Setup) (P : Primitives)
     | some kp =>
       rcases kp with ⟨ss, kemCt⟩; dsimp only; apply SatisfiesAt.liftM_bind; rintro ⟨drKey, roCache'⟩
       apply SatisfiesAt.liftM_bind; rintro ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩; dsimp only
+      apply SatisfiesAt.set_bind
       cases P.spqrInitSend drKey.pqrKey spqrCoins with
       | none => exact SatisfiesAt.pure _ _ _ h0
       | some spqrTriple =>

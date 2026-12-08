@@ -29,7 +29,7 @@ set_option autoImplicit false
 
 namespace VDec.Extract
 
-open Arm64 Carbon VDec.IR
+open Arm64 AtomSep VDec.IR
 
 /-- A read-only memory region: base address paired with its byte contents. -/
 abbrev ReadRegion := BitVec 64 × List (BitVec 8)
@@ -49,7 +49,7 @@ abbrev SepRegion := BitVec 64 × Dfrac × List (BitVec 8)
   | (base, bs) :: rest =>
       let off := (addr - base).toNat
       if decide (off + w.bytes ≤ bs.length) then
-        some (Carbon.Pure.readSlice bs off w.bytes)
+        some (AtomSep.Pure.readSlice bs off w.bytes)
       else
         readMemRegions rest addr w
 
@@ -61,7 +61,7 @@ abbrev SepRegion := BitVec 64 × Dfrac × List (BitVec 8)
   | (base, bs) :: rest =>
       let off := (addr - base).toNat
       if decide (off + 16 ≤ bs.length) then
-        some (Carbon.Pure.readSlice bs off 16)
+        some (AtomSep.Pure.readSlice bs off 16)
       else
         readMemRegions16 rest addr
 
@@ -73,7 +73,7 @@ abbrev SepRegion := BitVec 64 × Dfrac × List (BitVec 8)
   | (base, bs) :: rest =>
       let off := (addr - base).toNat
       if decide (off + 32 ≤ bs.length) then
-        some (Carbon.Pure.readSlice bs off 32)
+        some (AtomSep.Pure.readSlice bs off 32)
       else
         readMemRegions32 rest addr
 
@@ -85,7 +85,7 @@ abbrev SepRegion := BitVec 64 × Dfrac × List (BitVec 8)
   | (base, bs) :: rest =>
       let off := (addr - base).toNat
       if decide (off + len ≤ bs.length) then
-        some (Carbon.Pure.readSlice bs off len)
+        some (AtomSep.Pure.readSlice bs off len)
       else
         readMemRegionsN rest addr len
 
@@ -201,7 +201,7 @@ theorem evalPureFuel_mono {fn : IRFn} {symAddr : SymId → BitVec 64} {mem : Lis
                       | some arm =>
                           simp only [hsw] at heval ⊢
                           exact ih hf heval
-                  | tailCall _ _ | callNoRet _ _ | tailCallIndirect _ _ | unreachable =>
+                  | tailCall _ _ | callNoRet _ _ | tailCallIndirect _ _ _ _ | unreachable =>
                       simp [hterm] at heval
 
 /-- Evaluating any non-`allocaAddr` `PureOp` is independent of the `allocaBase` map. -/

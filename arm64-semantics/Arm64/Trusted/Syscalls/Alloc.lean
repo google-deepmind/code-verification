@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Syscalls.Common
+public import Arm64.Trusted.Syscalls.Include.Uapi
 public import Arm64.Trusted.Syscalls.Mm.Mmap
 public import Arm64.Trusted.Syscalls.Mm.Mprotect
 public import Arm64.Trusted.Syscalls.Mm.Mremap
@@ -34,16 +34,16 @@ namespace Syscall
 
 /-- Dispatch table for the virtual-memory allocator family (`brk`, `munmap`, `mremap`, `mmap`,
     `mprotect`, `madvise`). -/
-def allocTable : List (BitVec 64 × (State → State)) :=
-  [(SYS_BRK, execBrk),
-   (SYS_MUNMAP, execMunmap),
-   (SYS_MREMAP, execMremap),
-   (SYS_MMAP, execMmap),
-   (SYS_MPROTECT, execMprotect),
-   (SYS_MADVISE, execMadvise)]
+def allocTable : List (BitVec 64 × SyscallRel) :=
+  [(SYS_BRK, SvcRel.ofFn execBrk),
+   (SYS_MUNMAP, SvcRel.ofFn execMunmap),
+   (SYS_MREMAP, execMremapRel),
+   (SYS_MMAP, execMmapRel),
+   (SYS_MPROTECT, SvcRel.ofFn execMprotect),
+   (SYS_MADVISE, SvcRel.ofFn execMadvise)]
 
 /-- Bundle permitting virtual-memory allocator syscalls (`6` syscalls). -/
-def alloc : State → State := dispatch allocTable
+def alloc : SyscallRel := dispatch allocTable
 
 end Syscall
 

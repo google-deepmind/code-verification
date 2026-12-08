@@ -34,10 +34,10 @@ namespace LibsignalBinary.Proofs.Runtime.AllocShims
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Entails Dfrac MachineRegs AbiCallOk Reaches
+open AtomSep (SepProp SepPersistent Entails Dfrac MachineRegs AbiCallOk Reaches
   CodeAtomLoaded StackBelow regsOwn ptsTo ptsToU64 ptsToUninit emp false_elim
   pure_sepConj_elim_left pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (memcpyAtom memcpyUninitSpec memcpy_uninit_sym_ok)
 open VerifiedLibraries.Mallocng (MallocngIface freeBudgetSpec freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (
@@ -759,14 +759,14 @@ theorem grow_one_string_realloc_in_runtime_ctx {onExit : ProcessOutcome → Prop
 
 @[local simp]
 private theorem readSlice_zero_leBytes64_pair (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice leBytes64
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice leBytes64
   rfl
 
 @[local simp]
 private theorem readSlice_zero_leBytes64_pair_append (a b : BitVec 64) (rest : List (BitVec 8)) :
-    Carbon.Pure.readSlice (leBytes64 a ++ (leBytes64 b ++ rest)) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice leBytes64
+    AtomSep.Pure.readSlice (leBytes64 a ++ (leBytes64 b ++ rest)) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice leBytes64
   rfl
 
 private theorem ptsTo_leBytes64_pair (addr a b : BitVec 64) :
@@ -776,7 +776,7 @@ private theorem ptsTo_leBytes64_pair (addr a b : BitVec 64) :
   have hbnd : (leBytes64 a).length + (leBytes64 b).length ≤ 2 ^ 64 := by
     have h2 : (leBytes64 b).length = 8 := rfl
     omega
-  rw [Carbon.ptsTo_append hbnd, hlen]
+  rw [AtomSep.ptsTo_append hbnd, hlen]
   rfl
 
 theorem string_clone_empty_in_runtime_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

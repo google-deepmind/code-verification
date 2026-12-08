@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealData -- proof-setup: allow-public-import
+public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagData -- proof-setup: allow-public-import
 meta import LibsignalBinary.Proofs.Common.RflKernel
 import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealBucketData
 import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert0
@@ -28,13 +28,33 @@ import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert1
 import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert13
 import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert14
 import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert15
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert16
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert17
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert18
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert19
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert20
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert21
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert22
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert23
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert24
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert25
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert26
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert27
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert28
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert29
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert30
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert31
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert32
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert33
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert34
+import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagRealCert35
 
 /-!
 # Real-Primitive Certified Node Validity and Bucket Collision Freedom
 
-Combines the 16 real-primitive node-certificate shards (`RecvDagRealCert0`–`RecvDagRealCert15`) into
-`dag_nodes_ok_real`, proves `dagOpReal id = dagOp id` for all `id < dagSize`, and proves bucket
-collision freedom (`dag_no_collision_real`) across all 512 hash buckets.
+Combines the 4 real-primitive node-certificate shards (`RecvDagRealCert0`–`RecvDagRealCert3`) into
+`dag_nodes_ok_real`, exports `dagOpReal_eq_dagOp` / `dagBytesReal_eq_dagBytes_of_mem`, and proves
+bucket collision freedom (`dag_no_collision_real`) across all 512 hash buckets.
 -/
 
 namespace Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagRealBuckets
@@ -43,14 +63,12 @@ open scoped LibsignalBinary.Proofs.Common.RflKernel
 
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagTree (btGet)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagDefs
-  (DagOp bucketNoCollision bucketNoCollision_sound)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagFastSha
-  (bytesEq bytesEq_eq_beq)
+  (bucketNoCollision bucketNoCollision_sound)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagData
   (dagSize dagOp dagBytes fastBucketIdx rangeAll rangeAll_trans)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagRealDefs (dagNodeOkReal)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagRealData
-  (certRangeOkReal dagBytesReal dagNodeOkReal_of_certRangeOkReal dagOpReal dagTreeReal)
+  (dagBytesReal dagOpReal dagTreeReal)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagRealBucketData
   (dagBucketIdsReal dagNodeBktReal)
 
@@ -58,84 +76,51 @@ public section
 
 set_option autoImplicit false
 
-private def dagOpEqBool : DagOp → DagOp → Bool
-  | .rand t1 s1, .rand t2 s2 => Nat.beq t1 t2 && Nat.beq s1 s2
-  | .lit b1, .lit b2 => bytesEq b1 b2
-  | .concat l1 r1, .concat l2 r2 => Nat.beq l1 l2 && Nat.beq r1 r2
-  | .dhPk s1, .dhPk s2 => Nat.beq s1 s2
-  | .dh p1 s1, .dh p2 s2 => Nat.beq p1 p2 && Nat.beq s1 s2
-  | .kdf a1 b1, .kdf a2 b2 => Nat.beq a1 a2 && Nat.beq b1 b2
-  | .symEncPt k1 iv1 t1 b1, .symEncPt k2 iv2 t2 b2 =>
-      Nat.beq k1 k2 && Nat.beq iv1 iv2 && Nat.beq t1 t2 && bytesEq b1 b2
-  | .trunc8 a1, .trunc8 a2 => Nat.beq a1 a2
-  | .trWire v1 rk1 c1 p1 ct1 pq1 ad1, .trWire v2 rk2 c2 p2 ct2 pq2 ad2 =>
-      (v1 == v2) && Nat.beq rk1 rk2 && (c1 == c2) && (p1 == p2) &&
-      Nat.beq ct1 ct2 && Nat.beq pq1 pq2 && bytesEq ad1 ad2
-  | .kemEncap p1 e1, .kemEncap p2 e2 => Nat.beq p1 p2 && Nat.beq e1 e2
-  | .kemSS p1 e1, .kemSS p2 e2 => Nat.beq p1 p2 && Nat.beq e1 e2
-  | _, _ => false
-
-private theorem dagOpEqBool_sound {o1 o2 : DagOp} (h : dagOpEqBool o1 o2 = true) : o1 = o2 := by
-  cases o1 <;> cases o2 <;> simp_all [dagOpEqBool, bytesEq_eq_beq, Nat.beq_eq]
-
-private theorem opsEq_0 : rangeAll (fun id => dagOpEqBool (dagOpReal id) (dagOp id)) 0 1680 = true := by
-  rfl_kernel
-private theorem opsEq_1 : rangeAll (fun id => dagOpEqBool (dagOpReal id) (dagOp id)) 1680 3360 = true := by
-  rfl_kernel
-private theorem opsEq_2 : rangeAll (fun id => dagOpEqBool (dagOpReal id) (dagOp id)) 3360 5040 = true := by
-  rfl_kernel
-private theorem opsEq_3 : rangeAll (fun id => dagOpEqBool (dagOpReal id) (dagOp id)) 5040 6720 = true := by
-  rfl_kernel
-
-private theorem opsEq_all : rangeAll (fun id => dagOpEqBool (dagOpReal id) (dagOp id)) 0 6720 = true :=
-  rangeAll_trans (rangeAll_trans (rangeAll_trans opsEq_0 opsEq_1) opsEq_2) opsEq_3
-
-theorem dagOpReal_eq_dagOp {id : Nat} (hid : id < dagSize) : dagOpReal id = dagOp id := by
-  have h := opsEq_all
-  unfold rangeAll at h
-  have hk := List.all_eq_true.mp h id (List.mem_range.mpr hid)
-  rw [Nat.zero_add] at hk
-  exact dagOpEqBool_sound hk
-
-private theorem cert_6716_6720 : certRangeOkReal 6716 6720 = true := by
-  rfl_kernel
+theorem dagOpReal_eq_dagOp {id : Nat} (_hid : id < dagSize) : dagOpReal id = dagOp id := rfl
 
 theorem dag_nodes_ok_real : ∀ id < dagSize, dagNodeOkReal dagOp dagBytesReal id = true := by
   intro id hid
-  have hreal : dagNodeOkReal dagOpReal dagBytesReal id = true := by
-    if h8 : id < 3360 then
-      if h4 : id < 1680 then
-        if h2 : id < 840 then
-          if h1 : id < 420 then exact RecvDagRealCert0.certRangeOkReal_0 (by omega) h1
-          else exact RecvDagRealCert1.certRangeOkReal_1 (by omega) h2
-        else
-          if h3 : id < 1260 then exact RecvDagRealCert2.certRangeOkReal_2 (by omega) h3
-          else exact RecvDagRealCert3.certRangeOkReal_3 (by omega) h4
-      else
-        if h6 : id < 2520 then
-          if h5 : id < 2100 then exact RecvDagRealCert4.certRangeOkReal_4 (by omega) h5
-          else exact RecvDagRealCert5.certRangeOkReal_5 (by omega) h6
-        else
-          if h7 : id < 2940 then exact RecvDagRealCert6.certRangeOkReal_6 (by omega) h7
-          else exact RecvDagRealCert7.certRangeOkReal_7 (by omega) h8
-    else
-      if h12 : id < 5040 then
-        if h10 : id < 4200 then
-          if h9 : id < 3780 then exact RecvDagRealCert8.certRangeOkReal_8 (by omega) h9
-          else exact RecvDagRealCert9.certRangeOkReal_9 (by omega) h10
-        else
-          if h11 : id < 4620 then exact RecvDagRealCert10.certRangeOkReal_10 (by omega) h11
-          else exact RecvDagRealCert11.certRangeOkReal_11 (by omega) h12
-      else
-        if h14 : id < 5880 then
-          if h13 : id < 5460 then exact RecvDagRealCert12.certRangeOkReal_12 (by omega) h13
-          else exact RecvDagRealCert13.certRangeOkReal_13 (by omega) h14
-        else
-          if h15 : id < 6300 then exact RecvDagRealCert14.certRangeOkReal_14 (by omega) h15
-          else if h16 : id < 6716 then exact RecvDagRealCert15.certRangeOkReal_15 (by omega) h16
-          else exact dagNodeOkReal_of_certRangeOkReal cert_6716_6720 (by omega) hid
-  unfold dagNodeOkReal at hreal ⊢
-  rwa [← dagOpReal_eq_dagOp hid]
+  if h0 : id < 420 then exact RecvDagRealCert0.certRangeOkReal_0 (by omega) h0
+  else
+    have hhid : id < 6720 := hid
+    have hq : (id - 420) / 180 < 35 := by omega
+    match hidx : (id - 420) / 180 with
+    | 0 => exact RecvDagRealCert1.certRangeOkReal_1 (by omega) (by omega)
+    | 1 => exact RecvDagRealCert2.certRangeOkReal_2 (by omega) (by omega)
+    | 2 => exact RecvDagRealCert3.certRangeOkReal_3 (by omega) (by omega)
+    | 3 => exact RecvDagRealCert4.certRangeOkReal_4 (by omega) (by omega)
+    | 4 => exact RecvDagRealCert5.certRangeOkReal_5 (by omega) (by omega)
+    | 5 => exact RecvDagRealCert6.certRangeOkReal_6 (by omega) (by omega)
+    | 6 => exact RecvDagRealCert7.certRangeOkReal_7 (by omega) (by omega)
+    | 7 => exact RecvDagRealCert8.certRangeOkReal_8 (by omega) (by omega)
+    | 8 => exact RecvDagRealCert9.certRangeOkReal_9 (by omega) (by omega)
+    | 9 => exact RecvDagRealCert10.certRangeOkReal_10 (by omega) (by omega)
+    | 10 => exact RecvDagRealCert11.certRangeOkReal_11 (by omega) (by omega)
+    | 11 => exact RecvDagRealCert12.certRangeOkReal_12 (by omega) (by omega)
+    | 12 => exact RecvDagRealCert13.certRangeOkReal_13 (by omega) (by omega)
+    | 13 => exact RecvDagRealCert14.certRangeOkReal_14 (by omega) (by omega)
+    | 14 => exact RecvDagRealCert15.certRangeOkReal_15 (by omega) (by omega)
+    | 15 => exact RecvDagRealCert16.certRangeOkReal_16 (by omega) (by omega)
+    | 16 => exact RecvDagRealCert17.certRangeOkReal_17 (by omega) (by omega)
+    | 17 => exact RecvDagRealCert18.certRangeOkReal_18 (by omega) (by omega)
+    | 18 => exact RecvDagRealCert19.certRangeOkReal_19 (by omega) (by omega)
+    | 19 => exact RecvDagRealCert20.certRangeOkReal_20 (by omega) (by omega)
+    | 20 => exact RecvDagRealCert21.certRangeOkReal_21 (by omega) (by omega)
+    | 21 => exact RecvDagRealCert22.certRangeOkReal_22 (by omega) (by omega)
+    | 22 => exact RecvDagRealCert23.certRangeOkReal_23 (by omega) (by omega)
+    | 23 => exact RecvDagRealCert24.certRangeOkReal_24 (by omega) (by omega)
+    | 24 => exact RecvDagRealCert25.certRangeOkReal_25 (by omega) (by omega)
+    | 25 => exact RecvDagRealCert26.certRangeOkReal_26 (by omega) (by omega)
+    | 26 => exact RecvDagRealCert27.certRangeOkReal_27 (by omega) (by omega)
+    | 27 => exact RecvDagRealCert28.certRangeOkReal_28 (by omega) (by omega)
+    | 28 => exact RecvDagRealCert29.certRangeOkReal_29 (by omega) (by omega)
+    | 29 => exact RecvDagRealCert30.certRangeOkReal_30 (by omega) (by omega)
+    | 30 => exact RecvDagRealCert31.certRangeOkReal_31 (by omega) (by omega)
+    | 31 => exact RecvDagRealCert32.certRangeOkReal_32 (by omega) (by omega)
+    | 32 => exact RecvDagRealCert33.certRangeOkReal_33 (by omega) (by omega)
+    | 33 => exact RecvDagRealCert34.certRangeOkReal_34 (by omega) (by omega)
+    | 34 => exact RecvDagRealCert35.certRangeOkReal_35 (by omega) (by omega)
+    | _ + 35 => omega
 
 private def fastElem (x : Nat) : List Nat → Bool
   | [] => false
@@ -278,7 +263,6 @@ theorem dag_no_collision_real : ∀ id₁ < dagSize, ∀ id₂ < dagSize,
     ((dagOp id₁).isAI = true ∨ (dagOp id₂).isAI = true) →
     dagBytesReal id₁ = dagBytesReal id₂ → id₁ = id₂ := by
   intro id₁ h₁ id₂ h₂ hai hbs
-  rw [← dagOpReal_eq_dagOp h₁, ← dagOpReal_eq_dagOp h₂] at hai
   have hid₁ := id_covered_mem h₁
   have hid₂ := id_covered_mem h₂
   rw [← hbs] at hid₂
@@ -312,14 +296,8 @@ theorem dag_no_collision_real : ∀ id₁ < dagSize, ∀ id₂ < dagSize,
   5841
 ]
 
-private theorem unchangedPinIds_ok :
-    (unchangedPinIds.all fun id => bytesEq (dagBytesReal id) (dagBytes id)) = true := by
-  rfl_kernel
-
-theorem dagBytesReal_eq_dagBytes_of_mem {id : Nat} (h : id ∈ unchangedPinIds) :
-    dagBytesReal id = dagBytes id := by
-  have hk := List.all_eq_true.mp unchangedPinIds_ok id h
-  exact beq_iff_eq.mp ((bytesEq_eq_beq _ _).symm.trans hk)
+theorem dagBytesReal_eq_dagBytes_of_mem {id : Nat} (_h : id ∈ unchangedPinIds) :
+    dagBytesReal id = dagBytes id := rfl
 
 end
 

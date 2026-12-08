@@ -38,7 +38,7 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.CodecsPksm1
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails AbiSpec emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   ptsTo_append ptsToUninit_add sepExists
   emp_sepConj pure_sepConj_intro_left pure_sepConj_elim_left
@@ -183,17 +183,7 @@ abbrev pksmNewAtom :=
        | .error err => SignalMessageResultOwn block sretPtr .full (.error err)) ∗
       ptsTo slicePtr dqSlice bs ∗ heap pa sa
 
-@[simp] theorem signalMessageTryFromSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (signalMessageTryFromSpec heap block sretPtr slicePtr dq bs pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem signalMessageTryFromSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (signalMessageTryFromSpec heap block sretPtr slicePtr dq bs pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames signalMessageTryFromSpec
 
 /-- `PreKeySignalMessage::try_from(slice @ x0/x1, sret @ x8 : 248 B)` (`rfl`-identical to
 `Cli.ExtDepsProtocol1.pksmTryFromSpec`). -/
@@ -213,17 +203,7 @@ abbrev pksmNewAtom :=
       PreKeySignalMessageOptOwn block sretPtr (pksmParse bs) ∗
       ptsTo slicePtr dqSlice bs ∗ heap pa sa
 
-@[simp] theorem pksmTryFromSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (pksmTryFromSpec heap block sretPtr slicePtr dq bs pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem pksmTryFromSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (pksmTryFromSpec heap block sretPtr slicePtr dq bs pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames pksmTryFromSpec
 
 /-- Concrete `PreKeySignalMessage::new` model (`protocol.rs:341-379`, infallible `Ok`). -/
 @[expose] def pksmBuild (ver : BitVec 8) (regId : BitVec 32) (opkId : Option (BitVec 32))
@@ -285,33 +265,7 @@ kyberOptPtr @ x5, baseKeyPtr @ x6, ikPtr @ x7, [sp] = smPtr, sret @ x8 : 248 B)`
       ptsToUninit smPtr 120 ∗
       heap pa sa
 
-@[simp] theorem pksmNewSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (pksmBuildFn : BitVec 8 → BitVec 32 → Option (BitVec 32) → BitVec 32 →
-      Option KyberPayload → PublicKey → IdentityKey → SignalMessage →
-      Except SignalProtocolError PreKeySignalMessage)
-    (sretPtr kyberOptPtr baseKeyPtr ikPtr smPtr : BitVec 64) (dqBk dqIk : Dfrac)
-    (ver : BitVec 8) (regId : BitVec 32) (opkId : Option (BitVec 32)) (spkId : BitVec 32)
-    (kyberOpt : Option KyberPayload) (baseKey : PublicKey) (ik : IdentityKey)
-    (sm : SignalMessage) (innerAddrs : Option (List (BitVec 8)))
-    (pa sa pn sln sn : Nat) :
-    (pksmNewSpec heap block pksmBuildFn sretPtr kyberOptPtr baseKeyPtr ikPtr smPtr dqBk dqIk
-      ver regId opkId spkId kyberOpt baseKey ik sm innerAddrs pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem pksmNewSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (pksmBuildFn : BitVec 8 → BitVec 32 → Option (BitVec 32) → BitVec 32 →
-      Option KyberPayload → PublicKey → IdentityKey → SignalMessage →
-      Except SignalProtocolError PreKeySignalMessage)
-    (sretPtr kyberOptPtr baseKeyPtr ikPtr smPtr : BitVec 64) (dqBk dqIk : Dfrac)
-    (ver : BitVec 8) (regId : BitVec 32) (opkId : Option (BitVec 32)) (spkId : BitVec 32)
-    (kyberOpt : Option KyberPayload) (baseKey : PublicKey) (ik : IdentityKey)
-    (sm : SignalMessage) (innerAddrs : Option (List (BitVec 8)))
-    (pa sa pn sln sn : Nat) :
-    (pksmNewSpec heap block pksmBuildFn sretPtr kyberOptPtr baseKeyPtr ikPtr smPtr dqBk dqIk
-      ver regId opkId spkId kyberOpt baseKey ik sm innerAddrs pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames pksmNewSpec
 
 /-! ## 3. Pure `encodeVarint`, `encoded_len`, & `VecU8CapOwn` Helpers for `PreKeySignalMessage::new` -/
 

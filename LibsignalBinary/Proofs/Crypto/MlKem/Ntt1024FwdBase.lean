@@ -26,7 +26,7 @@ public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Rodata -- proof-setup: 
 
 Provides:
 1. `poly32Bytes`: a balanced depth-5 binary `List.append` tree of 32 `leBytes128` vectors (`512` B)
-   tailored to `Carbon.SymExecImpl.withDeepSliceMode` (`O(log 32)` `readSlice`/`writeSlice` per
+   tailored to `AtomSep.SymExecImpl.withDeepSliceMode` (`O(log 32)` `readSlice`/`writeSlice` per
    `ldr`/`ldp`/`str`/`stp` on a single `ptsTo` spatial atom), with exact round-trip bridges to
    `bytesToPoly16`, `PolyVec128`, and `vec128ToPoly16`.
 2. Vector-level forward NTT stage combinators (`vecBinomLayer7`, `vecStage8h`, `vecStage4`,

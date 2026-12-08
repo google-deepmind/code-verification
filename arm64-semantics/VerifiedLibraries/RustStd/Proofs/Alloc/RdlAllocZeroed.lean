@@ -40,7 +40,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
 
 /-! ## 1. Standard Symbol Abbreviations & Zeroed-Allocation `AbiSpec`s -/
@@ -83,15 +83,7 @@ def callocCustomSpec (stackNeed : Nat)
   pre := fun rb => heapPre rb.x0.toNat rb.x1.toNat
   post := fun rb rb' => heapPost rb.x0.toNat rb.x1.toNat rb'.x0
 
-theorem callocCustomSpec_frameX16 (stackNeed : Nat)
-    (heapPre : Nat → Nat → SepProp) (heapPost : Nat → Nat → BitVec 64 → SepProp) :
-    (callocCustomSpec stackNeed heapPre heapPost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem callocCustomSpec_frameX30 (stackNeed : Nat)
-    (heapPre : Nat → Nat → SepProp) (heapPost : Nat → Nat → BitVec 64 → SepProp) :
-    (callocCustomSpec stackNeed heapPre heapPost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames callocCustomSpec
 
 /-- Non-OOM AAPCS64 `calloc(nmemb, sz)` contract returning a 16-byte-aligned zero-filled buffer
     of `total := nmemb * sz` bytes (`1 ≤ total ≤ maxReq`). -/
@@ -117,15 +109,7 @@ def callocNonOomSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat
     heap (physAvail - Mallocng.Pure.mallocPhysCost total)
       (slotsAvail - Mallocng.Pure.mallocSlotsCost total)
 
-theorem callocNonOomSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (maxReq physAvail slotsAvail stackNeed : Nat) :
-    (callocNonOomSpec heap block maxReq physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem callocNonOomSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (maxReq physAvail slotsAvail stackNeed : Nat) :
-    (callocNonOomSpec heap block maxReq physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames callocNonOomSpec
 
 /-- Custom non-OOM `posix_memalign(memptr, align, req)` contract writing a non-null pointer `ptr`
     (`ptr.toNat + req ≤ 2 ^ 64`) into `*memptr` (`rb.x0`) and returning `0#32` in `w0`. -/
@@ -146,15 +130,7 @@ def posixMemalignCustomSpec (stackNeed : Nat)
       ptsToUninit ptr req ∗
       heapPost align req ptr
 
-theorem posixMemalignCustomSpec_frameX16 (stackNeed : Nat)
-    (heapPre : Nat → Nat → SepProp) (heapPost : Nat → Nat → BitVec 64 → SepProp) :
-    (posixMemalignCustomSpec stackNeed heapPre heapPost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem posixMemalignCustomSpec_frameX30 (stackNeed : Nat)
-    (heapPre : Nat → Nat → SepProp) (heapPost : Nat → Nat → BitVec 64 → SepProp) :
-    (posixMemalignCustomSpec stackNeed heapPre heapPost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames posixMemalignCustomSpec
 
 /-- Non-OOM AAPCS64 `posix_memalign(memptr, align, req)` contract for `align ∈ {8, 16}`, writing a
     16-byte-aligned fresh buffer of `req` uninitialized bytes into `*memptr` and returning `0`. -/
@@ -174,15 +150,7 @@ def posixMemalignNonOomSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 
       heap (physAvail - Mallocng.Pure.mallocPhysCost req)
         (slotsAvail - Mallocng.Pure.mallocSlotsCost req))
 
-theorem posixMemalignNonOomSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (maxReq physAvail slotsAvail stackNeed : Nat) :
-    (posixMemalignNonOomSpec heap block maxReq physAvail slotsAvail stackNeed).FrameX16 :=
-  posixMemalignCustomSpec_frameX16 _ _ _
-
-theorem posixMemalignNonOomSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (maxReq physAvail slotsAvail stackNeed : Nat) :
-    (posixMemalignNonOomSpec heap block maxReq physAvail slotsAvail stackNeed).FrameX30 :=
-  posixMemalignCustomSpec_frameX30 _ _ _
+#derive_abi_frames posixMemalignNonOomSpec
 
 /-- Non-OOM contract for `__rdl_alloc_zeroed(size, align)` / `__rust_alloc_zeroed(size, align)`
     on the `align ≤ 16 ∧ align ≤ size` fast path delegating to `calloc(size, 1)`. -/
@@ -211,15 +179,7 @@ def rdlAllocZeroedSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → N
     heap (physAvail - Mallocng.Pure.mallocPhysCost req)
       (slotsAvail - Mallocng.Pure.mallocSlotsCost req)
 
-theorem rdlAllocZeroedSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (maxReq physAvail slotsAvail stackNeed : Nat) :
-    (rdlAllocZeroedSpec heap block maxReq physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rdlAllocZeroedSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (maxReq physAvail slotsAvail stackNeed : Nat) :
-    (rdlAllocZeroedSpec heap block maxReq physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rdlAllocZeroedSpec
 
 /-- Non-OOM contract for `__rdl_alloc_zeroed(size, align)` / `__rust_alloc_zeroed(size, align)`
     across all power-of-two alignments `align ∈ {1, 2, 4, 8, 16}`, covering both `align ≤ size`
@@ -248,15 +208,7 @@ def rdlAllocZeroedAnyAlign16Spec (heap : Nat → Nat → SepProp) (block : BitVe
     heap (physAvail - Mallocng.Pure.mallocPhysCost req)
       (slotsAvail - Mallocng.Pure.mallocSlotsCost req)
 
-theorem rdlAllocZeroedAnyAlign16Spec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (maxReq physAvail slotsAvail stackNeed : Nat) :
-    (rdlAllocZeroedAnyAlign16Spec heap block maxReq physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rdlAllocZeroedAnyAlign16Spec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (maxReq physAvail slotsAvail stackNeed : Nat) :
-    (rdlAllocZeroedAnyAlign16Spec heap block maxReq physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rdlAllocZeroedAnyAlign16Spec
 
 /-! ## 2. `_RNvCs1njKG4L9aB3_7___rustc18___rdl_alloc_zeroed` Verification -/
 

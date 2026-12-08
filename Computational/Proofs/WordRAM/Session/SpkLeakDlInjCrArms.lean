@@ -90,16 +90,15 @@ open Computational.Proofs.WordRAM.Session.SpkDrSimCombinators (CtxOK GhostSnapTi
   ok_caseOptE ok_caseSum ok_ite ok_iteE ok_letE ok_monoB ok_noOpE ok_op_sat ok_pairE ok_postQ
   ok_pureE ok_scalarOp ok_sndE ok_trivE ok_unitE sat_capShp_of_encode_le shpEncCap)
 open Computational.Proofs.WordRAM.Session.SpkDrSimDrRecv (ok_receiveSpkAtomicC)
-open Computational.Proofs.WordRAM.Session.SpkEpoch0CorrArm (eval_afterCorrA eval_corrRespA
-  eval_liftExpr_pair exprConstMax exprFitsW_of_shapeOK fw_afterCorrA maxOpt_le)
+open Computational.Proofs.WordRAM.Session.SpkEpoch0CorrArm (e0CrAccept_ok eval_afterCorrA
+  eval_corrRespA eval_liftExpr_pair fw_afterCorrA maxOpt_le)
 open Computational.Proofs.WordRAM.Session.SpkEpoch0DlArm (e0FindStepB e0KemTrFit_of_trackFit
   e0TrackFit_blob e0TrackFit_post e0_bytesEq32_ioFit e0_bytesEq32_wf e0_inTransit_mem e0_iteSome_lt
   e0_iteTT fw_foldrB_mem)
 open Computational.Proofs.WordRAM.Session.SpkEpoch0GsBookkeeping (fw_e2eAcceptE)
-open Computational.Proofs.WordRAM.Session.SpkEpoch0InjArm (fw_e2eTrivialA ijConstMax
-  ijFitsW_of_shapeOK)
+open Computational.Proofs.WordRAM.Session.SpkEpoch0InjArm (fw_e2eTrivialA)
 open Computational.Proofs.WordRAM.Session.SpkEpoch0InjRefuse (e0IjRefuseB e0IjRefuse_ok e0IjScanB
-  e0IjScanB_le fw_inTransitScan)
+  e0IjScanB_le exprConstMax exprFitsW_of_shapeOK fw_inTransitScan)
 open Computational.Proofs.WordRAM.Session.SpkEpoch0KemDl (brOutT len_le_96_of_sat ok_andE
   ok_b64Take48 ok_bytesEq32 ok_caseSumE ok_eNext ok_listNthOptB sat_u64 vf_u64)
 open Computational.Proofs.WordRAM.Session.SpkEpoch0SimReach (E0GsFit E0KemTrFit E0RecFit E0RespFit
@@ -158,52 +157,7 @@ theorem spkLeakCrArm_cert {q : ℕ} (hq : q < 2 ^ 40) :
     rcases ρ with _ | ⟨⟨g, p⟩, _⟩
     exact ⟨fun t => smRBits_length_le_spkSessRespCap hw192 t _ ⟨trivial, trivial, trivial⟩
       (by intro _ h; cases h) (by intro _ h; cases h), hP.1.2.mono (by omega) (by omega)⟩
-  · refine ok_noOpE ctx _ rfl fun ρ hP hEnv => ?_
-    rcases ρ with _ | ⟨⟨g, p⟩, ρ0⟩
-    have hG : E0GsFit ℓ Pt e N g := hP.1.2
-    obtain ⟨hA, hB, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16,
-      h17⟩ := hG
-    refine ⟨⟨exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by cr_cmax)) _,
-      fw_afterCorrA ρ0 g p (fits_le40 hw64 (by omega)) (fits_le40 hw64 (by omega))⟩, ?_⟩
-    rw [eval_liftExpr_pair, eval_corrRespA, eval_afterCorrA]
-    refine ⟨?_, ?_⟩
-    · intro t
-      refine smRBits_length_le_spkSessRespCap hw192 t _ ⟨trivial, trivial, ?_⟩
-        (by intro _ h; cases h) ?_
-      · cases p
-        · exact hEnv.1.1.1.1
-        · exact hEnv.1.1.1.2
-      · intro g' hg'
-        cases hg'
-        cases p
-        · exact hA.1.2.2.2.2
-        · exact hB.1.2.2.2.2
-    · have hmx : CryptoGames.SM.maxOpt g.2.2.2.2.2.1 (max g.2.2.2.1.1 g.2.2.2.1.2) ≤ N :=
-        maxOpt_le h5 (max_le h1 h2)
-      dsimp only [E0GsFit, e0Grow]
-      refine ⟨hA.mono (by omega), hB.mono (by omega),
-        Nat.le_trans h1 (by omega), Nat.le_trans h2 (by omega), Nat.le_trans h3 (by omega),
-        Nat.le_trans h4 (by omega),
-        fun t ht => ?_, by omega, fun r hr => ?_, by omega,
-        fun p' hp' => ⟨Nat.le_trans (h9 p' hp').1 (by omega),
-          Nat.le_trans (h9 p' hp').2 (by omega)⟩,
-        by omega, fun p' hp' => ⟨Nat.le_trans (h11 p' hp').1 (by omega),
-          Nat.le_trans (h11 p' hp').2 (by omega)⟩,
-        fun i => Nat.le_trans (h12 i) (Nat.add_le_add_right (Nat.le_add_right N 4) _),
-        fun i => Nat.le_trans (h13 i) (Nat.add_le_add_right (Nat.le_add_right N 4) _),
-        by simp only [List.length_cons]; omega, fun n hn => ?_,
-        by simp only [List.length_cons]; omega, fun pe hpe => ?_⟩
-      · cases ht; exact Nat.le_trans hmx (by omega)
-      · obtain ⟨r1, r2, r3, r4⟩ := h7 r hr
-        exact ⟨Nat.le_trans r1 (by omega), Nat.le_trans r2 (by omega), r3, r4⟩
-      · rcases List.mem_cons.mp hn with rfl | hn
-        · exact Nat.le_trans hmx (by omega)
-        · exact Nat.le_trans (h15 n hn) (by omega)
-      · rcases List.mem_cons.mp hpe with rfl | hpe
-        · cases p
-          · exact Nat.le_trans h1 (by omega)
-          · exact Nat.le_trans h2 (by omega)
-        · exact Nat.le_trans (h17 pe hpe) (by omega)
+  · exact e0CrAccept_ok ctx hN fun ρ hP => hP.1.2
 
 end CorrArm
 
@@ -880,7 +834,7 @@ local notation "LE" => liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt :
   (encT := encT) (decT := decT) (lam := lam)
 
 local macro "ij_cmax" : tactic => `(tactic| (
-  simp only [ijConstMax, liftExpr, Expr.v0, Expr.v1, smRRecvE, recvResultRejE, recvResultAccE,
+  simp only [exprConstMax, liftExpr, Expr.v0, Expr.v1, smRRecvE, recvResultRejE, recvResultAccE,
     e2eGsWin, e2eGsSt, e2eGsSetWin, e2eGsMk, e2eGsB, e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans,
     e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, e2eCompContainsE, e2eRecPos,
     posEq, posEpoch, pGet, orE, otherE, boolEq, posSender, posIdx, max_le_iff, Nat.zero_le,
@@ -955,13 +909,13 @@ private theorem ok_ijPreE2EE (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT l
       hq hℓ hnW hN (by norm_num) fun _ h => h)
     (ok_noOpE ctx _ rfl fun ρ hP _ => by
       rcases ρ with _ | ⟨⟨g, p, c⟩, _⟩
-      exact ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by ij_cmax)) _,
+      exact ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by ij_cmax)) _,
         fun t => smRBits_length_le_spkSessRespCap hw192 t _ ⟨trivial, trivial, trivial⟩
           (by intro _ h; cases h) (by intro _ h; cases h),
         hP.1.mono (Nat.le_succ e) (Nat.le_add_right N e0Grow)⟩)
     (ok_noOpE ctx _ rfl fun ρ hP _ => by
       rcases ρ with _ | ⟨⟨g, p, c⟩, _⟩
-      refine ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by ij_cmax)) _, ?_⟩
+      refine ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by ij_cmax)) _, ?_⟩
       cases p
       · exact hP.1.1
       · exact hP.1.2.1))
@@ -1024,17 +978,17 @@ private theorem ok_ijPostE2EE (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT 
     | some v => exact hP.2 v ho
   · refine ok_noOpE ctx _ rfl fun ρ hP _ => ?_
     rcases ρ with _ | ⟨⟨⟨g, p, c⟩, out⟩, _⟩
-    exact ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by ij_cmax)) _,
+    exact ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by ij_cmax)) _,
       fun t => smRBits_length_le_spkSessRespCap hw192 t _ ⟨trivial, trivial, trivial⟩
         (by intro _ h; cases h) (by intro _ h; cases h),
       hP.1.1.mono (Nat.le_succ e) (Nat.le_add_right N e0Grow)⟩
   · refine ok_monoB ctx (B := 0 + 0) (ok_iteE ctx _ _ _
       (Bb := 0) (Bbody := 0)
       (ok_noOpE ctx _ rfl fun _ _ _ =>
-        ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by ij_cmax)) _, trivial⟩)
+        ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by ij_cmax)) _, trivial⟩)
       (ok_noOpE ctx _ rfl fun ρ' hP _ => by
         rcases ρ' with _ | ⟨_, _ | ⟨⟨⟨g, p, c⟩, out⟩, _⟩⟩
-        exact ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by ij_cmax)) _,
+        exact ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by ij_cmax)) _,
           fun t => smRBits_length_le_spkSessRespCap hw192 t _ ⟨trivial, trivial, trivial⟩
             (by intro _ h; cases h) (by intro _ h; cases h),
           hP.1.1.mono (Nat.le_succ e) (Nat.le_add_right N e0Grow)⟩)
@@ -1046,7 +1000,7 @@ private theorem ok_ijPostE2EE (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT 
         (by norm_num) (.fst (.fst .v1))
         (.pair (otherE (.fst (.snd (.fst .v1)))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
         (.cons v (.cons u ρ0)) trivial
-        (ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by ij_cmax)) _)
+        (exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by ij_cmax)) _)
         (fun t ht => (hP.1.1.2.2.2.2.2.2.1 t ht).trans (Nat.le_of_lt hN))
     · refine ok_noOpE ctx _ rfl fun ρ' hP hEnv => ?_
       rcases ρ' with _ | ⟨⟨st', t', i', m'⟩, _ | ⟨u, ρ0⟩⟩
@@ -1055,17 +1009,17 @@ private theorem ok_ijPostE2EE (ctx : SpkLiftCtx ℓ w Pt C K Dh encPt encT decT 
         (.fst (.fst .v1)) (.fst (.snd (.fst .v1))) (.fst .v0)
         (.pair (otherE (.fst (.snd (.fst .v1)))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
         (.cons (st', t', i', m') (.cons u ρ0)) trivial trivial trivial
-        (ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by ij_cmax)) _) (Nat.le_succ e) hG1 hP.2.1
+        (exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by ij_cmax)) _) (Nat.le_succ e) hG1 hP.2.1
         (hP.2.2.1.trans (Nat.add_le_add_right he 1))
         (hP.2.2.2.trans (Nat.le_add_left _ _))
-      refine ⟨⟨ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by ij_cmax)) _, hAcc.1⟩, ?_, ?_⟩
+      refine ⟨⟨exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by ij_cmax)) _, hAcc.1⟩, ?_, ?_⟩
       · intro t
         exact smRBits_length_le_spkSessRespCap hw192 t _
           ⟨trivial, ⟨hEnv.1.2.1, hEnv.1.2.2.1, hEnv.1.2.2.2⟩, trivial⟩
           (by intro _ h; cases h) (by intro _ h; cases h)
       · exact hAcc.2.mono le_rfl (by simp only [e0Grow]; omega)
     · refine ok_noOpE ctx _ rfl fun ρ' hP _ =>
-        ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by ij_cmax)) _, ?_⟩
+        ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le40 hw64 (by ij_cmax)) _, ?_⟩
       rcases ρ' with _ | ⟨v, _ | ⟨u, ρ0⟩⟩
       have hG' : E0GsFit ℓ Pt (e + 1) (N + e0Grow) u.1.1 :=
         hP.1.1.mono (Nat.le_succ e) (Nat.le_add_right N e0Grow)

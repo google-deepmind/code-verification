@@ -32,11 +32,11 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulTorsion
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac MachineRegs AbiCallOk Reaches CalleeSavedPreserved
   regsOwn StackBelow ptsTo ptsToUninit ptsToU64 ptsToU128 sepExists
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Common (EdPoint edZero edOrderL edSmul)
 open LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base (
   fe51Zero fe51One fe51MulSym
@@ -94,7 +94,7 @@ private theorem step_edwardsCtEq {onExit : ProcessOutcome → Prop}
     (ptrA ptrB : BitVec 64) (dqA dqB : Dfrac)
     (ptA ptB : Ed51Point) (P Q : EdPoint)
     (hctx : ctx ⊢ CodeAtomLoaded atom pl)
-    (hrel : Carbon.ObjLink.relocSiteAt atom.relocs off =
+    (hrel : AtomSep.ObjLink.relocSiteAt atom.relocs off =
       some { offset := off, kind := .call26, target := .sym edwardsCtEqSym false, addend := 0 })
     (hw0 : (Arm64.word32OfBytesLE atom.bytes off) &&& 0xfc000000#32 = 0x94000000#32)
     (halign_atom : Nat.max atom.align 4 % 4 = 0)
@@ -129,21 +129,21 @@ private theorem step_edwardsCtEq {onExit : ProcessOutcome → Prop}
       (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗
        (edwardsCtEqSpec ptrA ptrB dqA dqB ptA ptB P Q).pre rb ∗ R) := by
     dsimp only [edwardsCtEqSpec]
-    refine Carbon.sepConj_mono_right ctx (Carbon.sepConj_mono_right (regsOwn rb)
-      (Carbon.sepConj_mono_right (StackBelow rb.sp cap) ?_))
+    refine AtomSep.sepConj_mono_right ctx (AtomSep.sepConj_mono_right (regsOwn rb)
+      (AtomSep.sepConj_mono_right (StackBelow rb.sp cap) ?_))
     have hlhs :
         (ptsTo ptrA dqA (ed51Bytes ptA) ∗
          ptsTo ptrB dqB (ed51Bytes ptB) ∗ R) =
         ((ptsTo ptrA dqA (ed51Bytes ptA) ∗
           ptsTo ptrB dqB (ed51Bytes ptB)) ∗ R) := by
-      simp only [Carbon.sepConj_assoc]
+      simp only [AtomSep.sepConj_assoc]
     rw [hlhs]
-    refine Carbon.sepConj_mono_left R ?_
-    simpa only [Carbon.sepConj_assoc] using
-      Carbon.pure_sepConj_intro_left ⟨hx0, hx1, hptA, hptB, hb_A, hb_B⟩
-        Carbon.Entails.rfl
+    refine AtomSep.sepConj_mono_left R ?_
+    simpa only [AtomSep.sepConj_assoc] using
+      AtomSep.pure_sepConj_intro_left ⟨hx0, hx1, hptA, hptB, hb_A, hb_B⟩
+        AtomSep.Entails.rfl
   refine Reaches.mono_pre hpre ?_
-  refine Carbon.ObjLink.step_atom_call26_frameX30
+  refine AtomSep.ObjLink.step_atom_call26_frameX30
     (edwardsCtEqSpec_frameX30 ptrA ptrB dqA dqB ptA ptB P Q)
     hctx hrel rfl rfl rfl hw0 halign_atom hsp hcap hok
     (fun rb' hcs => ?_)
@@ -171,7 +171,7 @@ private theorem ptsTo_pair128_eq (ptr : BitVec 64) (dq : Dfrac) (q0 q1 : BitVec 
       (ptsToU128 ptr dq q0 ∗ ptsToU128 (ptr + 16#64) dq q1) := by
   have hl : ∀ v : BitVec 128, (Arm64.leBytes128 v).length = 16 := fun _ => by simp [Arm64.leBytes128]
   dsimp only [ptsToU128]
-  rw [Carbon.ptsTo_append (by simp [hl]), hl]
+  rw [AtomSep.ptsTo_append (by simp [hl]), hl]
 
 private theorem ptsToUninit_352_prologue_split (b : BitVec 64) :
     ptsToUninit b 352 =
@@ -180,28 +180,28 @@ private theorem ptsToUninit_352_prologue_split (b : BitVec 64) :
        ptsToUninit (b + 240#64) 32 ∗ ptsToUninit (b + 272#64) 8 ∗ ptsToUninit (b + 280#64) 16 ∗
        ptsToUninit (b + 296#64) 16 ∗ ptsToUninit (b + 312#64) 8 ∗
        ptsToUninit (b + 320#64) 16 ∗ ptsToUninit (b + 336#64) 16) := by
-  rw [Carbon.ptsToUninit_add (addr := b) (m := 336) (n := 16) (by decide),
-      Carbon.ptsToUninit_add (addr := b) (m := 320) (n := 16) (by decide),
-      Carbon.ptsToUninit_add (addr := b) (m := 312) (n := 8) (by decide),
-      Carbon.ptsToUninit_add (addr := b) (m := 296) (n := 16) (by decide),
-      Carbon.ptsToUninit_add (addr := b) (m := 280) (n := 16) (by decide),
-      Carbon.ptsToUninit_add (addr := b) (m := 272) (n := 8) (by decide),
-      Carbon.ptsToUninit_add (addr := b) (m := 240) (n := 32) (by decide),
-      Carbon.ptsToUninit_add (addr := b) (m := 232) (n := 8) (by decide),
-      Carbon.ptsToUninit_add (addr := b) (m := 216) (n := 16) (by decide),
-      Carbon.ptsToUninit_add (addr := b) (m := 200) (n := 16) (by decide),
-      Carbon.ptsToUninit_add (addr := b) (m := 192) (n := 8) (by decide),
-      Carbon.ptsToUninit_add (addr := b) (m := 160) (n := 32) (by decide)]
-  simp only [Carbon.sepConj_assoc]
+  rw [AtomSep.ptsToUninit_add (addr := b) (m := 336) (n := 16) (by decide),
+      AtomSep.ptsToUninit_add (addr := b) (m := 320) (n := 16) (by decide),
+      AtomSep.ptsToUninit_add (addr := b) (m := 312) (n := 8) (by decide),
+      AtomSep.ptsToUninit_add (addr := b) (m := 296) (n := 16) (by decide),
+      AtomSep.ptsToUninit_add (addr := b) (m := 280) (n := 16) (by decide),
+      AtomSep.ptsToUninit_add (addr := b) (m := 272) (n := 8) (by decide),
+      AtomSep.ptsToUninit_add (addr := b) (m := 240) (n := 32) (by decide),
+      AtomSep.ptsToUninit_add (addr := b) (m := 232) (n := 8) (by decide),
+      AtomSep.ptsToUninit_add (addr := b) (m := 216) (n := 16) (by decide),
+      AtomSep.ptsToUninit_add (addr := b) (m := 200) (n := 16) (by decide),
+      AtomSep.ptsToUninit_add (addr := b) (m := 192) (n := 8) (by decide),
+      AtomSep.ptsToUninit_add (addr := b) (m := 160) (n := 32) (by decide)]
+  simp only [AtomSep.sepConj_assoc]
 
 private theorem ptsToUninit_352_frame (b : BitVec 64) :
     ptsToUninit b 352 =
       (ptsToUninit b 160 ∗ ptsToUninit (b + 160#64) 160 ∗
        ptsToUninit (b + 320#64) 16 ∗ ptsToUninit (b + 336#64) 16) := by
-  rw [Carbon.ptsToUninit_add (addr := b) (m := 336) (n := 16) (by decide),
-      Carbon.ptsToUninit_add (addr := b) (m := 320) (n := 16) (by decide),
-      Carbon.ptsToUninit_add (addr := b) (m := 160) (n := 160) (by decide)]
-  simp only [Carbon.sepConj_assoc]
+  rw [AtomSep.ptsToUninit_add (addr := b) (m := 336) (n := 16) (by decide),
+      AtomSep.ptsToUninit_add (addr := b) (m := 320) (n := 16) (by decide),
+      AtomSep.ptsToUninit_add (addr := b) (m := 160) (n := 160) (by decide)]
+  simp only [AtomSep.sepConj_assoc]
 
 set_option maxHeartbeats 400000 in
 set_option maxRecDepth 16384 in
@@ -288,13 +288,13 @@ theorem edwards_is_torsion_free_atom_ok {onExit : ProcessOutcome → Prop} {pl :
   have hcst_bnd64 : (pl.atomAddr cst32Atom.id).toNat + 32 ≤ 2 ^ 64 := by
     dsimp only [cst32Atom] at hcst_bnd ⊢; omega
   have hctx_cst : (ctx ∗ ptsTo (pl.atomAddr cst32Atom.id) .discarded cst32Atom.bytes) ⊢ ctx :=
-    Carbon.sepConj_elim_left _ _
-  have hcode_cst := Carbon.Entails.trans hctx_cst hcode
+    AtomSep.sepConj_elim_left _ _
+  have hcode_cst := AtomSep.Entails.trans hctx_cst hcode
   sym_call (AbiCallOk.mono_ctx hctx_cst
     (hmul_scalar_site (sp - 352#64) selfPtr (pl.atomAddr cst32Atom.id) dqSelf .discarded pt P cst32Atom.bytes))
   clear hcode_cst hctx_cst
   sym_open_inv as ⟨mulOut, hmulOut_raw⟩
-  refine Reaches.mono_pre (Carbon.sepConj_mono_right ctx (Carbon.sepConj_elim_right _ _)) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_right ctx (AtomSep.sepConj_elim_right _ _)) ?_
   have hmulOut : Ed51Valid mulOut (edSmul edOrderL P) := by rwa [hcst_eval] at hmulOut_raw
   refine with_roData_ptsTo lanon_77ec82538d828664b8f09b792e1c0ea0_0Atom hro_one rfl (by decide) fun _hal_one _hone_bnd => ?_
   conv =>
@@ -325,11 +325,11 @@ theorem edwards_is_torsion_free_atom_ok {onExit : ProcessOutcome → Prop} {pl :
         fe51Bytes_ptsToU128_eq (sp - 352#64 + 160#64 + 40#64) .full fe51One,
         fe51Bytes_ptsToU128_eq (sp - 352#64 + 160#64 + 80#64) .full fe51One,
         fe51Bytes_ptsToU128_eq (sp - 352#64 + 160#64 + 120#64) .full fe51Zero]
-    simp only [BitVec.add_assoc, Carbon.sepConj_assoc]; rfl
+    simp only [BitVec.add_assoc, AtomSep.sepConj_assoc]; rfl
   have hjoin_ro1 :=
     (fe51Bytes_ptsToU128_eq (pl.atomAddr lanon_77ec82538d828664b8f09b792e1c0ea0_0Atom.id) .discarded fe51One).symm
   sep_rw [hjoin_ro1]
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   apply reaches_bind_regs; intro rbCt hrbCt
   sep_rw [hjoin_zero]
   refine Reaches.mono_pre
@@ -382,7 +382,7 @@ theorem edwards_is_torsion_free_atom_ok {onExit : ProcessOutcome → Prop} {pl :
     (by
       rw [ptsToUninit_352_frame (sp - 352#64)]
       sep_frame <;> simp [EdwardsDefs.length_ed51Bytes, Arm64.leBytes64])
-    (Carbon.Reaches.free_stack_frame_uninit_eq hsp_bound (by rfl : 4496 + 352 = 4848) ?_)
+    (AtomSep.Reaches.free_stack_frame_uninit_eq hsp_bound (by rfl : 4496 + 352 = 4848) ?_)
   rw [hrbExit] at hx20 hx21 hx22 hx23 hx24 hx25 hx26 hx27 hv8 hv9 hv10 hv11 hv12 hv13 hv14 hv15 ⊢
   refine Reaches.mono_post
     (post' := fun pc' =>
@@ -403,10 +403,10 @@ theorem edwards_is_torsion_free_atom_ok {onExit : ProcessOutcome → Prop} {pl :
     sym_ret
   case hpost =>
     intro pc'
-    refine Carbon.sepConj_mono_right _ (Carbon.sepExists_mono fun rb' => ?_)
-    refine Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _ ?_))
-    refine Carbon.sepConj_mono_left _ ?_
+    refine AtomSep.sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' => ?_)
+    refine AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ ?_))
+    refine AtomSep.sepConj_mono_left _ ?_
     rw [hx0_exit]
-    exact Carbon.Entails.rfl
+    exact AtomSep.Entails.rfl
 
 end LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulTorsion

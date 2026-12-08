@@ -45,10 +45,10 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2b
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved
+open AtomSep (Dfrac SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved
   Reaches ReachesAt StackBelow regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit
   ptsTo_append ptsToUninit_add emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_right)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSessionApi (PreKeySignalMessage)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
@@ -130,7 +130,7 @@ theorem mdp_err_from_1774 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
         split_ptsTo_word128 (a.futPtr + 0x250#64) (n := 32) (by simp [ht40]),
         split_ptsTo_word128 ((a.futPtr + 0x250#64) + 16#64) (n := 16) (by simp [ht40]),
         split_ptsTo_word128 (((a.futPtr + 0x250#64) + 16#64) + 16#64) (n := 0) (by simp [ht40]),
-        show List.drop 16 (List.drop 16 (List.drop 16 (leBytes64 w0 ++ tail40))) = [] by simp [ht40], Carbon.ptsTo_nil, sepConj_emp,
+        show List.drop 16 (List.drop 16 (List.drop 16 (leBytes64 w0 ++ tail40))) = [] by simp [ht40], AtomSep.ptsTo_nil, sepConj_emp,
         ← sepConj_assoc, ← ptsToU128_pair_eq (a.futPtr + 0x250#64)]
     simp only [List.drop_drop, Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
   sep_rw [hsrc48]
@@ -161,7 +161,7 @@ theorem mdp_err_from_1774 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       rw [split_ptsTo_word128 (spF + 0xaa0#64) (n := 32) (by simp [ht40]),
           split_ptsTo_word128 ((spF + 0xaa0#64) + 16#64) (n := 16) (by simp [ht40]),
           split_ptsTo_word128 (((spF + 0xaa0#64) + 16#64) + 16#64) (n := 0) (by simp [ht40]),
-          show List.drop 16 (List.drop 16 (List.drop 16 (leBytes64 w0 ++ tail40))) = [] by simp [ht40], Carbon.ptsTo_nil, sepConj_emp,
+          show List.drop 16 (List.drop 16 (List.drop 16 (leBytes64 w0 ++ tail40))) = [] by simp [ht40], AtomSep.ptsTo_nil, sepConj_emp,
           ← sepConj_assoc, ← ptsToU128_pair_eq (spF + 0xaa0#64)]
       dsimp only [ptsToU128]; simp only [List.drop_drop, Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
     rw [hq3, show (spF + 0xaa0#64) + BitVec.ofNat 64 (leBytes64 w0).length = spF + 0xaa8#64 by
@@ -233,14 +233,14 @@ theorem mdp_setup_16b4_to_1738 {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         ptsToU32 (a.futPtr + 0x268#64) .full (word32OfBytesLE (pko20.drop 16) 0)) := by
     rw [split_ptsTo_word128 (a.futPtr + 0x258#64) (n := 4) hpko,
         split_ptsTo_word32 ((a.futPtr + 0x258#64) + 16#64) (n := 0) (by simp [hpko]),
-        show (pko20.drop 16).drop 4 = [] by simp [hpko], Carbon.ptsTo_nil, sepConj_emp]
+        show (pko20.drop 16).drop 4 = [] by simp [hpko], AtomSep.ptsTo_nil, sepConj_emp]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
   have hpko_dst : (ptsToU128 (a.futPtr + 0x298#64) .full (word128OfBytesLE pko20 0) ∗
       ptsToU32 (a.futPtr + 0x2a8#64) .full (word32OfBytesLE (pko20.drop 16) 0)) =
       ptsTo (a.futPtr + 0x298#64) .full pko20 := by
     rw [split_ptsTo_word128 (a.futPtr + 0x298#64) (n := 4) hpko,
         split_ptsTo_word32 ((a.futPtr + 0x298#64) + 16#64) (n := 0) (by simp [hpko]),
-        show (pko20.drop 16).drop 4 = [] by simp [hpko], Carbon.ptsTo_nil, sepConj_emp]
+        show (pko20.drop 16).drop 4 = [] by simp [hpko], AtomSep.ptsTo_nil, sepConj_emp]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
   sep_rw [hpko_sp, ← uninit_merge (a.futPtr + 0x298#64) 16 4 20,
     ← uninit_merge spF 0x58 0x58 0xb0, ← uninit_merge (spF + 0x58#64) 16 0x48 0x58,

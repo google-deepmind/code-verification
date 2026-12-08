@@ -34,19 +34,19 @@ namespace LibsignalBinary.Proofs.Protocol.CoreVerify1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs AbiSpec AbiCallOk Reaches
   regsOwn ptsTo ptsToU64 ptsToUninit CodeAtomLoaded
   ptsTo_append ptsToUninit_add ptsTo_uninit_of_full
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Common (
   p25519 edOrderL leBytesToNat natToLeBytes
   EdPoint edZero edBasepoint edAdd edNeg edSmul encodeEd fpInv recoverXEven
 )
 open CryptoGames.LibsignalSession (PublicKey)
 open LibsignalBinary.Proofs.Protocol.Placement (
-  ProtocolPlacementCore ProtocolCoreCtx
+  ProtocolPlacementCore ProtocolPqxdhCanonPlacement ProtocolPqxdhCanonCtx
   montgomeryToEdwardsSym edwardsIsTorsionFreeSym
 )
 open LibsignalBinary.Proofs.Protocol.DefsLayout (PublicKeyAt)
@@ -90,13 +90,7 @@ attribute [local irreducible] fpInv recoverXEven edSmul
 /-- Alias for `DefsSpecsHkdf.publicKeyIsCanonicalSpec` (`stackNeed := 400 + 8192`). -/
 abbrev publicKeyIsCanonicalSpec8k := publicKeyIsCanonicalSpec
 
-@[simp] theorem publicKeyIsCanonicalSpec8k_frameX16 (pkPtr : BitVec 64) (dq : Dfrac) (pk : PublicKey) :
-    (publicKeyIsCanonicalSpec8k pkPtr dq pk).FrameX16 :=
-  publicKeyIsCanonicalSpec_frameX16 pkPtr dq pk
-
-@[simp] theorem publicKeyIsCanonicalSpec8k_frameX30 (pkPtr : BitVec 64) (dq : Dfrac) (pk : PublicKey) :
-    (publicKeyIsCanonicalSpec8k pkPtr dq pk).FrameX30 :=
-  publicKeyIsCanonicalSpec_frameX30 pkPtr dq pk
+#derive_abi_frames publicKeyIsCanonicalSpec8k
 
 /-! ## 2. Pure Byte & Canonicality Arithmetic (`< p25519`) -/
 
@@ -187,12 +181,12 @@ private theorem bv8_zext32_lt_237 (b : BitVec 8) :
 
 private theorem bs32_val_decomp {bs : List (BitVec 8)} (hbs : bs.length = 32) :
     leBytesToNat bs =
-      ((Carbon.Pure.readSlice bs 0 1).getD 0 0#8).toNat +
+      ((AtomSep.Pure.readSlice bs 0 1).getD 0 0#8).toNat +
       256 * leBytesToNat ((bs.drop 1).take 30) +
-      256 ^ 31 * ((Carbon.Pure.readSlice bs 31 1).getD 0 0#8).toNat := by
-  set b0 := (Carbon.Pure.readSlice bs 0 1).getD 0 0#8
+      256 ^ 31 * ((AtomSep.Pure.readSlice bs 31 1).getD 0 0#8).toNat := by
+  set b0 := (AtomSep.Pure.readSlice bs 0 1).getD 0 0#8
   set mid := (bs.drop 1).take 30
-  set b31 := (Carbon.Pure.readSlice bs 31 1).getD 0 0#8
+  set b31 := (AtomSep.Pure.readSlice bs 31 1).getD 0 0#8
   have hmid_len : mid.length = 30 := by simp [mid, hbs]
   have hbs_eq : bs = [b0] ++ mid ++ [b31] := by
     refine List.ext_getElem (by simp [hmid_len, hbs]) fun i hi1 hi2 => ?_
@@ -200,14 +194,14 @@ private theorem bs32_val_decomp {bs : List (BitVec 8)} (hbs : bs.length = 32) :
     · subst h0
       have h0r : ([b0] ++ mid ++ [b31])[0]'hi2 = b0 := rfl
       rw [h0r]
-      simp [b0, Carbon.Pure.readSlice, List.getD_eq_getElem?_getD,
+      simp [b0, AtomSep.Pure.readSlice, List.getD_eq_getElem?_getD,
             List.getElem?_eq_getElem (by simp [hbs] : 0 < (bs.take 1).length)]
     · by_cases h31 : i = 31
       · subst h31
         have hm : ([b0] ++ mid ++ [b31])[31]'(by simp [hmid_len]) = b31 := by
           rw [List.getElem_append_right (by simp [hmid_len])]; simp [hmid_len]
         rw [hm]
-        simp [b31, Carbon.Pure.readSlice, List.getD_eq_getElem?_getD,
+        simp [b31, AtomSep.Pure.readSlice, List.getD_eq_getElem?_getD,
               List.getElem?_eq_getElem (by simp [hbs] : 0 < ((bs.drop 31).take 1).length)]
       · have him : i - 1 < mid.length := by omega
         have hstep : ([b0] ++ (mid ++ [b31]))[i]'(by simp [hmid_len]; omega) =
@@ -222,14 +216,14 @@ private theorem bs32_val_decomp {bs : List (BitVec 8)} (hbs : bs.length = 32) :
     show leBytesToNat [] = 0 from rfl]; omega
 
 private theorem canonical_ge_of_msb {bs : List (BitVec 8)} (hbs : bs.length = 32)
-    (hmsb : ((Carbon.Pure.readSlice bs 31 1).getD 0 0#8).getLsbD 7 = true) :
+    (hmsb : ((AtomSep.Pure.readSlice bs 31 1).getD 0 0#8).getLsbD 7 = true) :
     p25519 ≤ leBytesToNat bs := by
   rw [bv8_getLsbD7_iff, decide_eq_true_eq] at hmsb
   rw [bs32_val_decomp hbs, p25519_decomp]; omega
 
 private theorem canonical_lt_of_lo {bs : List (BitVec 8)} (hbs : bs.length = 32)
-    (hmsb : ((Carbon.Pure.readSlice bs 31 1).getD 0 0#8).getLsbD 7 = false)
-    (hlo : decide (BitVec.zeroExtend 32 ((Carbon.Pure.readSlice bs 0 1).getD 0 0#8) <
+    (hmsb : ((AtomSep.Pure.readSlice bs 31 1).getD 0 0#8).getLsbD 7 = false)
+    (hlo : decide (BitVec.zeroExtend 32 ((AtomSep.Pure.readSlice bs 0 1).getD 0 0#8) <
       BitVec.truncate 32 237#64) = true) :
     leBytesToNat bs < p25519 := by
   rw [bv8_getLsbD7_iff, decide_eq_false_iff_not] at hmsb
@@ -243,7 +237,7 @@ private theorem word64_all_ff_iff {xs : List (BitVec 8)} (h : xs.length = 8) :
   constructor
   · intro hw
     have h1 := congrArg Arm64.leBytes64 hw
-    rw [Carbon.Pure.leBytes64_word64OfBytesLE (xs := xs) (off := 0) (by omega),
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE (xs := xs) (off := 0) (by omega),
         List.drop_zero, List.take_of_length_le (by omega)] at h1; exact h1
   · rintro rfl; rfl
 
@@ -261,15 +255,15 @@ private theorem bv64_and_allOnes {a b : BitVec 64} (h : a &&& b = 0xffffffffffff
     rw [allOnes64_getLsbD ⟨i, hi⟩]; exact h1.2
 
 private theorem mid30_all_ff_iff {bs : List (BitVec 8)} (hbs : bs.length = 32) :
-    (Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 1 8) 0 &&&
-     Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 9 8) 0 &&&
-     (Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 17 8) 0 &&&
-      Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 23 8) 0) = 0xffffffffffffffff#64) ↔
+    (Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 1 8) 0 &&&
+     Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 9 8) 0 &&&
+     (Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 17 8) 0 &&&
+      Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 23 8) 0) = 0xffffffffffffffff#64) ↔
     (bs.drop 1).take 30 = List.replicate 30 0xff#8 := by
-  set w1 := Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 1 8) 0
-  set w2 := Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 9 8) 0
-  set w3 := Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 17 8) 0
-  set w4 := Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 23 8) 0
+  set w1 := Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 1 8) 0
+  set w2 := Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 9 8) 0
+  set w3 := Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 17 8) 0
+  set w4 := Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 23 8) 0
   have hand : (w1 &&& w2 &&& (w3 &&& w4) = 0xffffffffffffffff#64) ↔
       (w1 = 0xffffffffffffffff#64 ∧ w2 = 0xffffffffffffffff#64 ∧
        w3 = 0xffffffffffffffff#64 ∧ w4 = 0xffffffffffffffff#64) := by
@@ -281,10 +275,10 @@ private theorem mid30_all_ff_iff {bs : List (BitVec 8)} (hbs : bs.length = 32) :
       exact ⟨h1, h2, h3, h4⟩
     · rintro ⟨h1, h2, h3, h4⟩; rw [h1, h2, h3, h4]; rfl
   rw [hand]
-  have hl1 : (Carbon.Pure.readSlice bs 1 8).length = 8 := by simp [Carbon.Pure.readSlice, hbs]
-  have hl2 : (Carbon.Pure.readSlice bs 9 8).length = 8 := by simp [Carbon.Pure.readSlice, hbs]
-  have hl3 : (Carbon.Pure.readSlice bs 17 8).length = 8 := by simp [Carbon.Pure.readSlice, hbs]
-  have hl4 : (Carbon.Pure.readSlice bs 23 8).length = 8 := by simp [Carbon.Pure.readSlice, hbs]
+  have hl1 : (AtomSep.Pure.readSlice bs 1 8).length = 8 := by simp [AtomSep.Pure.readSlice, hbs]
+  have hl2 : (AtomSep.Pure.readSlice bs 9 8).length = 8 := by simp [AtomSep.Pure.readSlice, hbs]
+  have hl3 : (AtomSep.Pure.readSlice bs 17 8).length = 8 := by simp [AtomSep.Pure.readSlice, hbs]
+  have hl4 : (AtomSep.Pure.readSlice bs 23 8).length = 8 := by simp [AtomSep.Pure.readSlice, hbs]
   rw [word64_all_ff_iff hl1, word64_all_ff_iff hl2, word64_all_ff_iff hl3, word64_all_ff_iff hl4]
   constructor
   · rintro ⟨h1, h2, h3, h4⟩
@@ -293,13 +287,13 @@ private theorem mid30_all_ff_iff {bs : List (BitVec 8)} (hbs : bs.length = 32) :
     have hi30 : i < 30 := by rw [hi_len] at hi1; exact hi1
     simp only [List.getElem_replicate, List.getElem_take, List.getElem_drop]
     have get_slice (off : Nat) (ho : off + 8 ≤ 32)
-        (hs : Carbon.Pure.readSlice bs off 8 = List.replicate 8 0xff#8)
+        (hs : AtomSep.Pure.readSlice bs off 8 = List.replicate 8 0xff#8)
         (k : Nat) (hk : k < 8) : bs[off + k]'(by omega) = 0xff#8 := by
-      have hlen_s : (Carbon.Pure.readSlice bs off 8).length = 8 := by
-        simp [Carbon.Pure.readSlice, hbs]; omega
+      have hlen_s : (AtomSep.Pure.readSlice bs off 8).length = 8 := by
+        simp [AtomSep.Pure.readSlice, hbs]; omega
       have h := List.getElem_of_eq hs (hk.trans_eq hlen_s.symm)
       rw [List.getElem_replicate] at h
-      simpa [Carbon.Pure.readSlice] using h
+      simpa [AtomSep.Pure.readSlice] using h
     by_cases hc1 : i < 8
     · exact get_slice 1 (by decide) h1 i hc1
     · by_cases hc2 : i < 16
@@ -311,35 +305,35 @@ private theorem mid30_all_ff_iff {bs : List (BitVec 8)} (hbs : bs.length = 32) :
             get_slice 23 (by decide) h4 (i - 22) (by omega)
   · intro hmid
     have slice_of_mid (off : Nat) (ho1 : 1 ≤ off) (ho2 : off + 8 ≤ 31) :
-        Carbon.Pure.readSlice bs off 8 = List.replicate 8 0xff#8 := by
-      have hlen_s : (Carbon.Pure.readSlice bs off 8).length = 8 := by
-        simp [Carbon.Pure.readSlice, hbs]; omega
+        AtomSep.Pure.readSlice bs off 8 = List.replicate 8 0xff#8 := by
+      have hlen_s : (AtomSep.Pure.readSlice bs off 8).length = 8 := by
+        simp [AtomSep.Pure.readSlice, hbs]; omega
       refine List.ext_getElem (by simp [hlen_s]) fun k hk1 hk2 => ?_
       have hk8 : k < 8 := by rw [hlen_s] at hk1; exact hk1
       have hlen_m : ((bs.drop 1).take 30).length = 30 := by simp [hbs]
       have hm := List.getElem_of_eq hmid (show off - 1 + k < ((bs.drop 1).take 30).length by omega)
       rw [List.getElem_replicate] at hm
       simp only [List.getElem_take, List.getElem_drop] at hm
-      simp only [Carbon.Pure.readSlice, List.getElem_take, List.getElem_drop,
+      simp only [AtomSep.Pure.readSlice, List.getElem_take, List.getElem_drop,
         List.getElem_replicate]
       simpa [show 1 + (off - 1 + k) = off + k by omega] using hm
     exact ⟨slice_of_mid 1 (by decide) (by decide), slice_of_mid 9 (by decide) (by decide),
            slice_of_mid 17 (by decide) (by decide), slice_of_mid 23 (by decide) (by decide)⟩
 
 private theorem canonical_iff_not_top {bs : List (BitVec 8)} (hbs : bs.length = 32)
-    (hmsb : ((Carbon.Pure.readSlice bs 31 1).getD 0 0#8).getLsbD 7 = false)
-    (hlo : decide (BitVec.zeroExtend 32 ((Carbon.Pure.readSlice bs 0 1).getD 0 0#8) <
+    (hmsb : ((AtomSep.Pure.readSlice bs 31 1).getD 0 0#8).getLsbD 7 = false)
+    (hlo : decide (BitVec.zeroExtend 32 ((AtomSep.Pure.readSlice bs 0 1).getD 0 0#8) <
       BitVec.truncate 32 237#64) = false) :
     (leBytesToNat bs < p25519) ↔
-      ¬(((Carbon.Pure.readSlice bs 31 1).getD 0 0#8).toNat = 127 ∧
-        (Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 1 8) 0 &&&
-         Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 9 8) 0 &&&
-         (Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 17 8) 0 &&&
-          Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 23 8) 0) = 0xffffffffffffffff#64)) := by
+      ¬(((AtomSep.Pure.readSlice bs 31 1).getD 0 0#8).toNat = 127 ∧
+        (Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 1 8) 0 &&&
+         Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 9 8) 0 &&&
+         (Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 17 8) 0 &&&
+          Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 23 8) 0) = 0xffffffffffffffff#64)) := by
   rw [bv8_getLsbD7_iff, decide_eq_false_iff_not] at hmsb
   rw [bv8_zext32_lt_237, decide_eq_false_iff_not] at hlo
-  have hb0_lt : ((Carbon.Pure.readSlice bs 0 1).getD 0 0#8).toNat < 256 :=
-    ((Carbon.Pure.readSlice bs 0 1).getD 0 0#8).isLt
+  have hb0_lt : ((AtomSep.Pure.readSlice bs 0 1).getD 0 0#8).toNat < 256 :=
+    ((AtomSep.Pure.readSlice bs 0 1).getD 0 0#8).isLt
   have hmid_len : ((bs.drop 1).take 30).length = 30 := by simp [hbs]
   have hmid_lt : leBytesToNat ((bs.drop 1).take 30) < 256 ^ 30 := by
     simpa [hbs] using leBytesToNat_lt_pow ((bs.drop 1).take 30)
@@ -352,23 +346,23 @@ theorem leBytes128_pair32 {bs : List (BitVec 8)} (h : bs.length = 32) :
     Arm64.leBytes128 (Arm64.word128OfBytesLE bs 0) ++
       Arm64.leBytes128 (Arm64.word128OfBytesLE bs 16) = bs := by
   have h0 : Arm64.leBytes128 (Arm64.word128OfBytesLE bs 0) = bs.take 16 := by
-    rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega)]; simp
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)]; simp
   have h1 : Arm64.leBytes128 (Arm64.word128OfBytesLE bs 16) = bs.drop 16 := by
-    rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.take_of_length_le (by simp [h])]
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.take_of_length_le (by simp [h])]
   rw [h0, h1, List.take_append_drop]
 
 theorem readSlice_pair32 {bs : List (BitVec 8)} (off : Nat) (h : off + 32 ≤ bs.length) :
-    Arm64.leBytes128 (Arm64.word128OfBytesLE (Carbon.Pure.readSlice bs off 32) 0) ++
-      Arm64.leBytes128 (Arm64.word128OfBytesLE (Carbon.Pure.readSlice bs off 32) 16) =
+    Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs off 32) 0) ++
+      Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs off 32) 16) =
     (bs.drop off).take 32 := by
-  unfold Carbon.Pure.readSlice; exact leBytes128_pair32 (by simp; omega)
+  unfold AtomSep.Pure.readSlice; exact leBytes128_pair32 (by simp; omega)
 
 theorem readSlice_16 {bs : List (BitVec 8)} (off : Nat) (h : off + 16 ≤ bs.length) :
-    Arm64.leBytes128 (Arm64.word128OfBytesLE (Carbon.Pure.readSlice bs off 16) 0) =
+    Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs off 16) 0) =
     (bs.drop off).take 16 := by
-  unfold Carbon.Pure.readSlice
+  unfold AtomSep.Pure.readSlice
   have hlen : ((bs.drop off).take 16).length = 16 := by simp; omega
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero,
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero,
       List.take_of_length_le (by omega)]
 
 theorem ptsTo_merge_at (p : BitVec 64) (dq : Dfrac) (bs1 bs2 : List (BitVec 8)) (n : Nat)
@@ -380,20 +374,20 @@ theorem ptsTo_merge_at (p : BitVec 64) (dq : Dfrac) (bs1 bs2 : List (BitVec 8)) 
 private theorem merge_160_readSlice (base : BitVec 64) {bs : List (BitVec 8)}
     (hbnd : (base + 208#64).toNat + 160 ≤ 2 ^ 64) (hlen : bs.length = 160) :
     (ptsTo (base + 208#64) .full
-        (Arm64.leBytes128 (Arm64.word128OfBytesLE (Carbon.Pure.readSlice bs 0 32) 0) ++
-         Arm64.leBytes128 (Arm64.word128OfBytesLE (Carbon.Pure.readSlice bs 0 32) 16)) ∗
+        (Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs 0 32) 0) ++
+         Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs 0 32) 16)) ∗
      ptsTo (base + 240#64) .full
-        (Arm64.leBytes128 (Arm64.word128OfBytesLE (Carbon.Pure.readSlice bs 32 32) 0) ++
-         Arm64.leBytes128 (Arm64.word128OfBytesLE (Carbon.Pure.readSlice bs 32 32) 16)) ∗
+        (Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs 32 32) 0) ++
+         Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs 32 32) 16)) ∗
      ptsTo (base + 272#64) .full
-        (Arm64.leBytes128 (Arm64.word128OfBytesLE (Carbon.Pure.readSlice bs 64 16) 0) ++
-         Arm64.leBytes128 (Arm64.word128OfBytesLE (Carbon.Pure.readSlice bs 80 16) 0)) ∗
+        (Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs 64 16) 0) ++
+         Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs 80 16) 0)) ∗
      ptsTo (base + 304#64) .full
-        (Arm64.leBytes128 (Arm64.word128OfBytesLE (Carbon.Pure.readSlice bs 96 16) 0) ++
-         Arm64.leBytes128 (Arm64.word128OfBytesLE (Carbon.Pure.readSlice bs 112 16) 0)) ∗
+        (Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs 96 16) 0) ++
+         Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs 112 16) 0)) ∗
      ptsTo (base + 336#64) .full
-        (Arm64.leBytes128 (Arm64.word128OfBytesLE (Carbon.Pure.readSlice bs 128 16) 0) ++
-         Arm64.leBytes128 (Arm64.word128OfBytesLE (Carbon.Pure.readSlice bs 144 16) 0))) =
+        (Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs 128 16) 0) ++
+         Arm64.leBytes128 (Arm64.word128OfBytesLE (AtomSep.Pure.readSlice bs 144 16) 0))) =
     ptsTo (base + 208#64) .full bs := by
   rw [readSlice_pair32 0 (by omega), readSlice_pair32 32 (by omega),
       readSlice_16 64 (by omega), readSlice_16 80 (by omega),
@@ -453,18 +447,18 @@ private theorem merge_160_readSlice (base : BitVec 64) {bs : List (BitVec 8)}
       have hrem : (bs.drop 128).take 32 = bs.drop 128 := List.take_of_length_le (by simp [hlen])
       rw [hrem, List.take_append_drop]
     rw [hcat1, hcat2, hcat3, hcat4]
-  rw [← Carbon.sepConj_assoc, ← Carbon.sepConj_assoc, ← Carbon.sepConj_assoc,
+  rw [← AtomSep.sepConj_assoc, ← AtomSep.sepConj_assoc, ← AtomSep.sepConj_assoc,
       hm1, hm2, hm3, hm4, hbs_cat]
 
 private theorem eval_ccmn_x9_1 (pc : BitVec 64) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.condCompareImm .W64 false (.gpr 9#5) 1#5 0#4 .EQ) rb =
+    AtomSep.evalPureInstr? pc (.condCompareImm .W64 false (.gpr 9#5) 1#5 0#4 .EQ) rb =
       some (pc + 4#64, { rb with pstate :=
         (if ConditionHolds .EQ rb.pstate = true then
-          Carbon.addPState rb.x9 1#64
+          AtomSep.addPState rb.x9 1#64
         else PState.ofBits4 0#4) }) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalCondComparePure]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalCondComparePure]
   cases ConditionHolds .EQ rb.pstate <;>
-    simp [Carbon.evalAddSubNoCarry, Carbon.applyOptPState,
+    simp [AtomSep.evalAddSubNoCarry, AtomSep.applyOptPState,
           MachineRegs.readReg, MachineRegs.readReg64, MachineRegs.readGpr, MachineRegs.setPState]
 
 set_option maxRecDepth 20000 in
@@ -475,13 +469,13 @@ private theorem step_is_canonical_ccmn {onExit : ProcessOutcome → Prop} {pl : 
     (hcont : Reaches onExit (pl.atomAddr publicKeyIsCanonicalAtom.id + 176#64)
       (ctx ∗ regsOwn { rb with pstate :=
         (if ConditionHolds .EQ rb.pstate = true then
-          Carbon.addPState rb.x9 1#64
+          AtomSep.addPState rb.x9 1#64
         else PState.ofBits4 0#4) } ∗ R)
       post) :
     Reaches onExit (pl.atomAddr publicKeyIsCanonicalAtom.id + 172#64) P post := by
   have hw : Arm64.word32OfBytesLE publicKeyIsCanonicalAtom.bytes 172 = 0xba410920#32 := rfl
   refine Reaches.mono_pre hperm
-    (Carbon.step_atom_pure_noReloc (off := 172)
+    (AtomSep.step_atom_pure_noReloc (off := 172)
       (inst := .condCompareImm .W64 false (.gpr 9#5) 1#5 0#4 .EQ)
       hcode rfl (Nat.le_of_ble_eq_true rfl) rfl rfl (hw ▸ (by decide))
       (eval_ccmn_x9_1 _ _) ?_)
@@ -491,35 +485,35 @@ private theorem step_is_canonical_ccmn {onExit : ProcessOutcome → Prop} {pl : 
   rwa [hpc]
 
 private theorem ccmn_cset_eq_canonical {bs : List (BitVec 8)} (hbs : bs.length = 32)
-    (hmsb : ((Carbon.Pure.readSlice bs 31 1).getD 0 0#8).getLsbD 7 = false)
-    (hlo : decide (BitVec.zeroExtend 32 ((Carbon.Pure.readSlice bs 0 1).getD 0 0#8) <
+    (hmsb : ((AtomSep.Pure.readSlice bs 31 1).getD 0 0#8).getLsbD 7 = false)
+    (hlo : decide (BitVec.zeroExtend 32 ((AtomSep.Pure.readSlice bs 0 1).getD 0 0#8) <
       BitVec.truncate 32 237#64) = false) :
     BitVec.setWidth 32
       (if ConditionHolds .EQ
-            (if BitVec.signExtend 32 ((Carbon.Pure.readSlice bs 31 1)[0]?.getD 0#8) = 127#32 then
-              Carbon.addPState
-                (Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 1 8) 0 &&&
-                 Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 9 8) 0 &&&
-                 (Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 17 8) 0 &&&
-                  Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 23 8) 0))
+            (if BitVec.signExtend 32 ((AtomSep.Pure.readSlice bs 31 1)[0]?.getD 0#8) = 127#32 then
+              AtomSep.addPState
+                (Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 1 8) 0 &&&
+                 Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 9 8) 0 &&&
+                 (Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 17 8) 0 &&&
+                  Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 23 8) 0))
                 1#64
             else PState.ofBits4 0#4) = true then
         0#64
       else 1#64) =
     (if leBytesToNat bs < p25519 then 1#32 else 0#32) := by
-  have hb31_eq : (Carbon.Pure.readSlice bs 31 1)[0]?.getD 0#8 =
-      (Carbon.Pure.readSlice bs 31 1).getD 0 0#8 := List.getD_eq_getElem?_getD.symm
+  have hb31_eq : (AtomSep.Pure.readSlice bs 31 1)[0]?.getD 0#8 =
+      (AtomSep.Pure.readSlice bs 31 1).getD 0 0#8 := List.getD_eq_getElem?_getD.symm
   rw [hb31_eq]
-  set b31 := (Carbon.Pure.readSlice bs 31 1).getD 0 0#8
+  set b31 := (AtomSep.Pure.readSlice bs 31 1).getD 0 0#8
   have hb31_lt : b31.toNat < 128 := by
     rw [bv8_getLsbD7_iff, decide_eq_false_iff_not] at hmsb; omega
-  set m := Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 1 8) 0 &&&
-           Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 9 8) 0 &&&
-           (Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 17 8) 0 &&&
-            Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs 23 8) 0)
-  have hm_add : ConditionHolds .EQ (Carbon.addPState m 1#64) =
+  set m := Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 1 8) 0 &&&
+           Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 9 8) 0 &&&
+           (Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 17 8) 0 &&&
+            Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs 23 8) 0)
+  have hm_add : ConditionHolds .EQ (AtomSep.addPState m 1#64) =
       decide (m = 0xffffffffffffffff#64) := by
-    rw [Carbon.conditionHolds_EQ_addPState]
+    rw [AtomSep.conditionHolds_EQ_addPState]
     by_cases hm : m = 0xffffffffffffffff#64
     · rw [hm]; rfl
     · simp only [hm, decide_false, beq_eq_false_iff_ne]
@@ -659,7 +653,7 @@ theorem public_key_is_canonical_atom_ok {onExit : ProcessOutcome → Prop} {pl :
           sym_ret
           exact ⟨hed_t, canonical_lt_of_lo hpk_len hbr_msb hbr_lo⟩
         · sym_steps
-          refine step_is_canonical_ccmn hcode (by sep_cancel; exact Entails.rfl) ?_; rw [Carbon.conditionHolds_EQ_subPState]
+          refine step_is_canonical_ccmn hcode (by sep_cancel; exact Entails.rfl) ?_; rw [AtomSep.conditionHolds_EQ_subPState]
           sym_steps
           sep_rw [hu0]; sep_rw [hu40]; sep_rw [hu48]; sep_rw [hu208]
           sep_rw [Entails.of_eq hm168]
@@ -670,12 +664,13 @@ theorem public_key_is_canonical_atom_ok {onExit : ProcessOutcome → Prop} {pl :
           exact ccmn_cset_eq_canonical hpk_len hbr_msb hbr_lo
 
 /-- Symbol-addressed wrapper for `PublicKey::is_canonical` at `pl.symAddr publicKeyIsCanonicalSym`
-(`hpl.sym_22`). -/
+(`hplCanon.sym_22`). -/
 theorem public_key_is_canonical_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {Rep : List.Vector (BitVec 8) 160 → EdPoint → Prop}
     (pkPtr : BitVec 64) (dq : Dfrac) (pk : PublicKey)
     (hpl : ProtocolPlacementCore pl)
-    (hcore : ctx ⊢ ProtocolCoreCtx pl)
+    (hplCanon : ProtocolPqxdhCanonPlacement pl)
+    (hcanon : ctx ⊢ ProtocolPqxdhCanonCtx pl)
     (hmont : ∀ uPtr sretPtr dqU u sign,
       AbiCallOk onExit (pl.symAddr montgomeryToEdwardsSym) ctx
         (montToEdRelCallSpec Rep 4096 uPtr sretPtr dqU u sign))
@@ -685,8 +680,8 @@ theorem public_key_is_canonical_sym_ok {onExit : ProcessOutcome → Prop} {pl : 
     AbiCallOk onExit (pl.symAddr publicKeyIsCanonicalSym) ctx
       (publicKeyIsCanonicalSpec8k pkPtr dq pk) := by
   have hcode : ctx ⊢ CodeAtomLoaded publicKeyIsCanonicalAtom pl :=
-    Entails.trans hcore (by unfold ProtocolCoreCtx; sep_cancel)
-  rw [show pl.symAddr publicKeyIsCanonicalSym = _ from hpl.sym_22]
+    Entails.trans hcanon (by unfold ProtocolPqxdhCanonCtx; sep_cancel)
+  rw [show pl.symAddr publicKeyIsCanonicalSym = _ from hplCanon.sym_22]
   exact public_key_is_canonical_atom_ok pkPtr dq pk hpl hcode hmont htf
 
 end LibsignalBinary.Proofs.Protocol.CoreVerify1

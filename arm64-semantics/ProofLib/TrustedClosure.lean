@@ -21,11 +21,11 @@ public meta import Lean
   definitions restricted to `Arm64.Trusted.*` modules (following definition and inductive bodies,
   while inspecting only the **types** of theorems rather than their untrusted proof bodies).
   Under `--strict` (`!` suffix), fails closed if:
-  1. Any built-in non-allocator syscall table or bundle (`noSyscalls`, `Syscall.none`,
+  1. Any built-in non-allocator syscall table or bundle (`Syscall.none`,
      `Syscall.stdioWrite`, `Syscall.stdioCli`, `Syscall.fileIo`, `Syscall.poll`, `Syscall.signals`,
      `Syscall.time`, `Syscall.random`, `Syscall.misc`, `Program.noSyscalls`, `Program.stdioWrite`,
      `Program.stdioCli`, `Program.fileIo`) reaches `Arm64.Trusted.Syscalls.Alloc` (or the virtual-memory
-     allocator handlers `execBrk`, `execMunmap`, `execMremap`, `execMmap`, `execMprotect`,
+     allocator handlers `execBrk`, `execMunmap`, `execMremapRel`, `execMmapRel`, `execMprotect`,
      `execMadvise`), or
   2. Any audited theorem or specification definition parameterized by a non-allocator syscall bundle
      leaks into `Arm64.Trusted.Syscalls.Alloc` / allocator handlers.
@@ -55,16 +55,16 @@ def allocModuleName : Name := `Arm64.Trusted.Syscalls.Alloc
 def allocHandlerConsts : Array Name := #[
   `Arm64.execBrk,
   `Arm64.execMunmap,
-  `Arm64.execMremap,
-  `Arm64.execMmap,
+  `Arm64.execMremapRel,
+  `Arm64.execMmapRel,
   `Arm64.execMprotect,
   `Arm64.execMadvise
 ]
 
 /-- Non-allocator `Program` / `Syscall` bundles (none of these appear inside `Syscall.standardTable`,
-    which concatenates raw `*Table` lists directly). -/
+    which concatenates raw `*Table` lists directly). No-syscall specifications are tracked via
+    `Arm64.Program.noSyscalls` and `Arm64.Syscall.none`. -/
 def nonAllocBundleConsts : Array Name := #[
-  `Arm64.noSyscalls,
   `Arm64.Program.noSyscalls,
   `Arm64.Syscall.none,
   `Arm64.Syscall.stdioWrite,

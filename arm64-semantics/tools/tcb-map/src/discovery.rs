@@ -64,6 +64,7 @@ pub const SKIP_DIRS: &[&str] = &[
     "Implementation",
     "docs",
     "scripts",
+    "evals",
     "build",
 ];
 
@@ -119,7 +120,10 @@ pub fn is_vendored_lean_proof_lib_dir(dir_name: &str) -> bool {
 /// If `rel_path` lies inside a vendored Lean proof library (`third_party/<pkg>/<inner>`), returns
 /// `<inner>` (the path relative to that library's Lake `srcDir`).
 pub fn strip_vendored_lean_lib_src_dir(rel_path: &str) -> Option<&str> {
-    let rest = rel_path.trim_matches('/').strip_prefix("third_party/")?;
+    let trimmed = rel_path.trim_matches('/');
+    let rest = trimmed
+        .strip_prefix("third_party/")
+        .or_else(|| trimmed.strip_prefix("../third_party/"))?;
     let (pkg, inner) = rest.split_once('/')?;
     if is_vendored_lean_proof_lib_dir(pkg) && !inner.is_empty() {
         Some(inner)
@@ -186,6 +190,40 @@ pub fn walk_lean_files(root: &Path) -> Result<Vec<String>> {
             && !SKIP_FILES.contains(&&*name)
         {
             out.extend(rel_path(root, entry.path()));
+        }
+    }
+    if !root.join("third_party").is_dir() {
+        let canon_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        if let Some(parent) = canon_root.parent() {
+            let parent_tp = parent.join("third_party");
+            if parent_tp.is_dir() {
+                let tp_walker = WalkDir::new(&parent_tp)
+                    .sort_by_file_name()
+                    .into_iter()
+                    .filter_entry(|e| {
+                        let name = e.file_name().to_string_lossy();
+                        e.depth() == 0
+                            || (e.depth() == 1
+                                && e.file_type().is_dir()
+                                && is_vendored_lean_proof_lib_dir(&name))
+                            || (e.depth() > 1
+                                && !(e.file_type().is_dir()
+                                    && (name.starts_with('.') || SKIP_DIRS.contains(&&*name))))
+                    });
+                for entry in tp_walker {
+                    let entry = entry?;
+                    let name = entry.file_name().to_string_lossy();
+                    if entry.file_type().is_file()
+                        && name.ends_with(".lean")
+                        && !name.starts_with('.')
+                        && !SKIP_FILES.contains(&&*name)
+                    {
+                        if let Some(rel) = rel_path(parent, entry.path()) {
+                            out.push(format!("../{rel}"));
+                        }
+                    }
+                }
+            }
         }
     }
     out.sort();
@@ -464,8 +502,7 @@ pub const STDLIB_ROOTS: &[&str] = &["Init", "Std", "Lean", "Lake"];
 /// `Testing`), and nothing outside `Theorems` may import it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Lib {
-    /// Trusted ISA semantics, program model, and specification vocabulary (`Arm64.Trusted.*`:
-    /// `c_spec` / `rust_spec` / `c_type_spec` DSLs and hook definitions).
+    /// Trusted ISA semantics, program model, and specification vocabulary (`Arm64.Trusted.*`).
     Arm64,
     /// Shared cross-campaign specification vocabulary (`Specs.Codec[.*]`, `Role::Spec`,
     /// `TrustCategory::CaseStudiesTcb`), sitting above `Arm64` and below `ProofLib`.

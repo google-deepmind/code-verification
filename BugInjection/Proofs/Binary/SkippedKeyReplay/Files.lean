@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.SkippedKeyReplay.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `SkippedKeyReplay`. -/
@@ -19,11 +21,25 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.SkippedKeyReplay.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.SkippedKeyReplay.FastInputs (
-  skrFastKgInpA skrKgFilesA skrFastKgInpB skrKgFilesB skrFastInp0 skrFiles0
-  skrFastInp1 skrFiles1 skrFastOut1 skrFastInp2 skrFiles2 skrFastOut2
-  skrFastInp3 skrFiles3 skrFastOut3 skrFastInp4 skrFiles4 skrFastOut4
-  skrFastInp5 skrFiles5 skrFastOut5
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.SkippedKeyReplay.FastInputs (
+  skrFastKgInpARaw skrFastKgInpBRaw skrFastInp0Raw skrFastInp1Raw skrFastInp2Raw
+  skrFastInp3Raw skrFastInp4Raw skrFastInp5Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.SkippedKeyReplay.FastInputs (
+  skrKgFilesA skrKgFilesB skrFiles0 skrFiles1 skrFastOut1 skrFiles2 skrFastOut2 skrFiles3
+  skrFastOut3 skrFiles4 skrFastOut4 skrFiles5 skrFastOut5
+)
+
+def skrFastKgInpA : Inputs := toCliInputs skrFastKgInpARaw
+def skrFastKgInpB : Inputs := toCliInputs skrFastKgInpBRaw
+def skrFastInp0 : Inputs := toCliInputs skrFastInp0Raw
+def skrFastInp1 : Inputs := toCliInputs skrFastInp1Raw
+def skrFastInp2 : Inputs := toCliInputs skrFastInp2Raw
+def skrFastInp3 : Inputs := toCliInputs skrFastInp3Raw
+def skrFastInp4 : Inputs := toCliInputs skrFastInp4Raw
+def skrFastInp5 : Inputs := toCliInputs skrFastInp5Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.SkippedKeyReplay.Files

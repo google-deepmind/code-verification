@@ -9,21 +9,17 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.Pqxdh.Security.HeadlineClean
-public import Computational.Specifications.Session.HeadlineClean
-public import Computational.Specifications.Composition.HeadlineClean
+public import Computational.Specifications.Pqxdh.Security.ReadableHeadline
+public import Computational.Specifications.Session.ReadableHeadline
+public import Computational.Specifications.Composition.ReadableHeadline
 public import Computational.Specifications.LibsignalCli.Kyber1024Delta
 
 /-!
-# Comparator challenge: Lemmas 1–3 and Kyber-1024 `δ_kem` (`Computational/Theorems/Lemmas.lean`)
+# Comparator challenge: protocol lemmas (`Computational/Theorems/Lemmas.lean`)
 
-**Trusted: the statements.** Amended under Option 1 canonical switchover (backed by the 20
-kernel-checked `old ↔ new` `std3`-only equivalences in
-`Computational/Proofs/IntermediateSpecs/LegacyHeadlines/HeadlineEquiv.lean`; see
-`comparator/README.md`). Each theorem below (`headlineδ`, `session_secure`,
-`model_secure_abstract`, `kyber1024_kem_delta_correct`, paired with
-`Computational/Theorems/Lemmas.lean` and `comparator/computational.json`) has the exact target
-statement with `sorry` as its proof and imports only specification modules (no proof module).
+**Trusted: the statements.** Each theorem below has the same name and statement as in
+`Computational/Theorems/Lemmas.lean`, with `sorry` as its proof, importing only specification
+modules. See `comparator/README.md`.
 -/
 
 @[expose] public section
@@ -32,9 +28,9 @@ set_option autoImplicit false
 
 namespace SignalPqxdh.Security
 
-open SignalPqxdh.Security.Abstract (PqxdhCorrectAndSecure)
+open SignalPqxdh.Security.Readable (PqxdhAuthReadable PqxdhCorrectReadable PqxdhKeyIndReadable)
 
-theorem headlineδ : PqxdhCorrectAndSecure :=
+theorem headlineδ : PqxdhCorrectReadable ∧ PqxdhKeyIndReadable ∧ PqxdhAuthReadable :=
   sorry
 
 end SignalPqxdh.Security
@@ -42,16 +38,18 @@ end SignalPqxdh.Security
 namespace CryptoVerification.E2E
 
 open MainSecurity (BitCodec)
-open CryptoVerification.E2E.Abstract (SessionSecure ModelSecure)
+open CryptoVerification.E2E.Readable (ModelSecureRandomOracleReadable
+  ModelSecureStandardModelReadable SessionSecureReadable)
 
 theorem session_secure {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     [BitCodec Pt] [Inhabited Pt] (ℓ : ℕ) :
-    SessionSecure (Pt := Pt) ℓ :=
+    SessionSecureReadable (Pt := Pt) ℓ :=
   sorry
 
 theorem model_secure_abstract {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     [BitCodec Pt] [Inhabited Pt] (S : SignalPqxdh.Setup) (ℓ : ℕ) :
-    ModelSecure (Pt := Pt) S ℓ :=
+    ModelSecureStandardModelReadable (Pt := Pt) S ℓ ∧
+      ModelSecureRandomOracleReadable (Pt := Pt) S ℓ :=
   sorry
 
 theorem kyber1024_kem_delta_correct : Kyber1024KemDeltaCorrect :=

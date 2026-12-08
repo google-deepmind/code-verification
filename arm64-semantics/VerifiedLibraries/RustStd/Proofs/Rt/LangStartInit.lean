@@ -24,7 +24,7 @@ public import VerifiedLibraries.RustStd.Proofs.Rt.Cleanup
 set_option autoImplicit false
 @[expose] public section
 namespace VerifiedLibraries.RustStd
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 attribute [local simp] aarch64Cas8RelaxSpec_frameX16 aarch64Cas8RelaxSpec_frameX30
   pollStdioSpec_frameX16 pollStdioSpec_frameX30
@@ -103,14 +103,7 @@ private def sigactionQueryOldOwnUninitFlatSpec (acts : BitVec 32 → SigAction) 
         leBytes64 (acts (rb.x0.truncate 32)).mask) ∗
       ptsTo (rb.x2 + 0x88#64) .full (leBytes32 ((acts (rb.x0.truncate 32)).flags.truncate 32)))
 
-@[simp] private theorem sigactionQueryOldOwnUninitFlatSpec_frameX16
-    (acts : BitVec 32 → SigAction) :
-    (sigactionQueryOldOwnUninitFlatSpec acts).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] private theorem sigactionQueryOldOwnUninitFlatSpec_frameX30
-    (acts : BitVec 32 → SigAction) :
-    (sigactionQueryOldOwnUninitFlatSpec acts).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames sigactionQueryOldOwnUninitFlatSpec
 
 private def sigactionSetNullFlatSpec (pl : LinkPlacement) (dqThr dqAct : Dfrac)
     (thrByte : BitVec 8) (acts : BitVec 32 → SigAction) (actBs : List (BitVec 8)) : AbiSpec where
@@ -125,12 +118,7 @@ private def sigactionSetNullFlatSpec (pl : LinkPlacement) (dqThr dqAct : Dfrac)
       sigMaskOwn 0#64 ∗
       MuslSigactionGlobals pl ∗ ptsTo (pl.symAddr "__libc" + 1#64) dqThr [thrByte] ∗ ptsTo rb.x1 dqAct actBs)
 
-@[simp] private theorem sigactionSetNullFlatSpec_frameX16 (pl : LinkPlacement)
-    (d1 d2 : Dfrac) (b : BitVec 8) (acts : BitVec 32 → SigAction) (bs : List (BitVec 8)) :
-    (sigactionSetNullFlatSpec pl d1 d2 b acts bs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] private theorem sigactionSetNullFlatSpec_frameX30 (pl : LinkPlacement)
-    (d1 d2 : Dfrac) (b : BitVec 8) (acts : BitVec 32 → SigAction) (bs : List (BitVec 8)) :
-    (sigactionSetNullFlatSpec pl d1 d2 b acts bs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames sigactionSetNullFlatSpec
 
 def stdioUfdsBs : List (BitVec 8) := leBytes64 0#64 ++ leBytes64 1#64 ++ leBytes64 2#64
 def zeroBytes120 : List (BitVec 8) := List.replicate 120 0#8

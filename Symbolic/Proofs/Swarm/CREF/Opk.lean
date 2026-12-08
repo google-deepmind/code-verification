@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Symbolic.Proofs.Swarm.COMPOSED.CompTrace -- proof-setup: allow-public-import
+import Symbolic.Proofs.DyWP.CompStepWP
 import DY.ALaCarte.Basic
 import DY.Trace.Basic
 import DY.Trace.Monad
@@ -87,8 +88,7 @@ theorem someEventB_eq_false_iff (p : PQXDHEvent → Bool) (tr : ExecTrace) :
     · simp [h i e hi]
 
 theorem noMatchingEvent_append_nonEvent {p : PQXDHEvent → Bool}
-    {T : Type} [ExecTraceTypes.Has T] {x : T}
-    (hnone : (TraceEntryHas.proj (TraceEntryHas.inj x : ExecTrace.Entry) :
+    {T : Type} [ExecTraceTypes.Has T] {x : T} (hnone : (TraceEntryHas.proj (TraceEntryHas.inj x : ExecTrace.Entry) :
       Option PQXDHEntry) = none)
     {tr : ExecTrace} (htr : NoMatchingEvent p tr) : NoMatchingEvent p (tr.append x) := by
   intro j e h
@@ -148,327 +148,148 @@ variable (b0 : Participant) (opk0 : DY.Bytes)
 
 abbrev InvOpk := NoMatchingEvent (isOpkUsedPred b0 opk0)
 
-private theorem invOpk_sendMessage (m : DY.Bytes) :
-    Preserves (InvOpk b0 opk0) (Network.sendMessage m) := by
-  intro tr h
-  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.run_mk]
-  exact noMatchingEvent_append_nonEvent rfl h
+private theorem invOpk_sendMessage (m : DY.Bytes) : Preserves (InvOpk b0 opk0) (Network.sendMessage m) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_sendMessage (fun _ _ h => noMatchingEvent_append_nonEvent rfl h) m
 
-private theorem invOpk_genRand (n : Nat) :
-    Preserves (InvOpk b0 opk0) (Random.genRand n) := by
-  intro tr h
-  simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
-  exact noMatchingEvent_append_nonEvent rfl h
+private theorem invOpk_logEvent_tr (ev : TREvent) : Preserves (InvOpk b0 opk0) (ProtocolEvent.logEvent ev) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_logEvent_tr (fun _ h => noMatchingEvent_append_nonEvent rfl h)
 
-private theorem invOpk_logEvent_tr (ev : TREvent) :
-    Preserves (InvOpk b0 opk0) (ProtocolEvent.logEvent ev) := by
-  intro tr h
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
-  exact noMatchingEvent_append_nonEvent rfl h
+private theorem invOpk_logEvent_c (ev : ComposedEvent) : Preserves (InvOpk b0 opk0) (ProtocolEvent.logEvent ev) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_logEvent_c (fun _ h => noMatchingEvent_append_nonEvent rfl h)
 
-private theorem invOpk_logEvent_c (ev : ComposedEvent) :
-    Preserves (InvOpk b0 opk0) (ProtocolEvent.logEvent ev) := by
-  intro tr h
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
-  exact noMatchingEvent_append_nonEvent rfl h
-
-private theorem invOpk_logEvent_pq (ev : PQXDHEvent)
-    (hev : isOpkUsedPred b0 opk0 ev = false) :
-    Preserves (InvOpk b0 opk0) (ProtocolEvent.logEvent ev) := by
-  intro tr h
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
-  exact noMatchingEvent_append_event h hev
-
-private theorem invOpk_storeLocalState_tr (me : Participant) (st : TRState) :
-    Preserves (InvOpk b0 opk0) (PersistentLocalState.storeLocalState me st) := by
-  intro tr h
-  rw [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_mk]
-  exact noMatchingEvent_append_nonEvent rfl h
-
-private theorem invOpk_storeLocalState_pq (me : Participant) (st : PQXDHState) :
-    Preserves (InvOpk b0 opk0) (PersistentLocalState.storeLocalState me st) := by
-  intro tr h
-  rw [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_mk]
-  exact noMatchingEvent_append_nonEvent rfl h
-
-private theorem invOpk_getKey (p : Participant) (stateIdx : Nat) (kind : KeyKind) :
-    Preserves (InvOpk b0 opk0) (getKey p stateIdx kind) := by
-  unfold DY.Libsignal.PQXDH.getKey
-  exact Preserves.bind (Preserves.getLocalState_pq p stateIdx) fun _ =>
-    Preserves.bind (Preserves.guardP _) fun _ => Preserves.pure _
+private theorem invOpk_logEvent_pq (ev : PQXDHEvent) (hev : isOpkUsedPred b0 opk0 ev = false) :
+    Preserves (InvOpk b0 opk0) (ProtocolEvent.logEvent ev) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_logEvent_pq (fun _ h => noMatchingEvent_append_event h hev)
 
 theorem preserves_noMatchingEvent_registerIdentity (p : Participant) :
-    Preserves (InvOpk b0 opk0) (registerIdentity p) := by
-  unfold DY.Libsignal.PQXDH.registerIdentity
-  refine Preserves.bind (Preserves.requireTracePredicate _) fun _ => ?_
-  refine Preserves.bind (invOpk_genRand b0 opk0 32) fun _ => ?_
-  refine Preserves.bind (invOpk_logEvent_pq b0 opk0 _ rfl) fun _ => ?_
-  refine Preserves.bind (invOpk_sendMessage b0 opk0 _) fun _ => ?_
-  refine Preserves.bind (invOpk_sendMessage b0 opk0 _) fun _ => ?_
-  exact invOpk_storeLocalState_pq b0 opk0 p _
+    Preserves (InvOpk b0 opk0) (registerIdentity p) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_registerIdentity (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ h => noMatchingEvent_append_nonEvent rfl h) (fun _ _ _ _ h => noMatchingEvent_append_event h rfl)
+    (fun _ _ _ h => noMatchingEvent_append_nonEvent rfl h) p
 
 theorem preserves_noMatchingEvent_genSignedPrekey (b : Participant) (idStateIdx : Nat) :
-    Preserves (InvOpk b0 opk0) (genSignedPrekey b idStateIdx) := by
-  unfold DY.Libsignal.PQXDH.genSignedPrekey
-  refine Preserves.bind (invOpk_getKey b0 opk0 b idStateIdx .identity) fun _ => ?_
-  refine Preserves.bind (invOpk_genRand b0 opk0 32) fun _ => ?_
-  refine Preserves.bind (invOpk_genRand b0 opk0 64) fun _ => ?_
-  refine Preserves.bind (invOpk_logEvent_pq b0 opk0 _ rfl) fun _ => ?_
-  refine Preserves.bind (invOpk_storeLocalState_pq b0 opk0 b _) fun _ => ?_
-  refine Preserves.bind (invOpk_sendMessage b0 opk0 _) fun _ => ?_
-  refine Preserves.bind (invOpk_sendMessage b0 opk0 _) fun _ => ?_
-  exact Preserves.pure _
+    Preserves (InvOpk b0 opk0) (genSignedPrekey b idStateIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_genSignedPrekey (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ h => noMatchingEvent_append_nonEvent rfl h) (fun _ _ _ h => noMatchingEvent_append_event h rfl)
+    (fun _ _ _ h => noMatchingEvent_append_nonEvent rfl h) b idStateIdx
 
 theorem preserves_noMatchingEvent_genPQPrekey (b : Participant) (idStateIdx : Nat) :
-    Preserves (InvOpk b0 opk0) (genPQPrekey b idStateIdx) := by
-  unfold DY.Libsignal.PQXDH.genPQPrekey
-  refine Preserves.bind (invOpk_getKey b0 opk0 b idStateIdx .identity) fun _ => ?_
-  refine Preserves.bind (invOpk_genRand b0 opk0 64) fun _ => ?_
-  refine Preserves.bind (invOpk_genRand b0 opk0 64) fun _ => ?_
-  refine Preserves.bind (invOpk_logEvent_pq b0 opk0 _ rfl) fun _ => ?_
-  refine Preserves.bind (invOpk_storeLocalState_pq b0 opk0 b _) fun _ => ?_
-  refine Preserves.bind (invOpk_sendMessage b0 opk0 _) fun _ => ?_
-  refine Preserves.bind (invOpk_sendMessage b0 opk0 _) fun _ => ?_
-  exact Preserves.pure _
+    Preserves (InvOpk b0 opk0) (genPQPrekey b idStateIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_genPQPrekey (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ h => noMatchingEvent_append_nonEvent rfl h) (fun _ _ _ h => noMatchingEvent_append_event h rfl)
+    (fun _ _ _ h => noMatchingEvent_append_nonEvent rfl h) b idStateIdx
 
 theorem preserves_noMatchingEvent_genOneTimePrekey (b : Participant) :
-    Preserves (InvOpk b0 opk0) (genOneTimePrekey b) := by
-  unfold DY.Libsignal.PQXDH.genOneTimePrekey
-  refine Preserves.bind (invOpk_genRand b0 opk0 32) fun _ => ?_
-  refine Preserves.bind (invOpk_logEvent_pq b0 opk0 _ rfl) fun _ => ?_
-  refine Preserves.bind (invOpk_storeLocalState_pq b0 opk0 b _) fun _ => ?_
-  refine Preserves.bind (invOpk_sendMessage b0 opk0 _) fun _ => ?_
-  exact Preserves.pure _
+    Preserves (InvOpk b0 opk0) (genOneTimePrekey b) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_genOneTimePrekey (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ h => noMatchingEvent_append_nonEvent rfl h) (fun _ _ _ h => noMatchingEvent_append_event h rfl)
+    (fun _ _ _ h => noMatchingEvent_append_nonEvent rfl h) b
 
 theorem preserves_noMatchingEvent_setupAct (a b : Participant) (withOpk : Bool) :
     Preserves (InvOpk b0 opk0) (setupAct a b withOpk) := by
   unfold setupAct
-  refine Preserves.bind (preserves_noMatchingEvent_registerIdentity b0 opk0 a) fun _ => ?_
-  refine Preserves.bind (preserves_noMatchingEvent_registerIdentity b0 opk0 b) fun idB => ?_
-  refine Preserves.bind (preserves_noMatchingEvent_genSignedPrekey b0 opk0 b idB) fun _ => ?_
-  refine Preserves.bind (preserves_noMatchingEvent_genPQPrekey b0 opk0 b idB) fun _ => ?_
+  refine Preserves.bind (preserves_noMatchingEvent_registerIdentity b0 opk0 a) fun _ =>
+    Preserves.bind (preserves_noMatchingEvent_registerIdentity b0 opk0 b) fun idB =>
+    Preserves.bind (preserves_noMatchingEvent_genSignedPrekey b0 opk0 b idB) fun _ =>
+    Preserves.bind (preserves_noMatchingEvent_genPQPrekey b0 opk0 b idB) fun _ => ?_
   cases withOpk
   · exact Preserves.pure _
-  · exact Preserves.bind (preserves_noMatchingEvent_genOneTimePrekey b0 opk0 b) fun _ =>
-      Preserves.pure _
+  · exact Preserves.bind (preserves_noMatchingEvent_genOneTimePrekey b0 opk0 b) fun _ => Preserves.pure _
 
-theorem preserves_noMatchingEvent_aliceStart
-    (a b : Participant) (idStateIdx regIdxB : Nat) (bh : BundleHandles) :
-    Preserves (InvOpk b0 opk0) (aliceStart a b idStateIdx regIdxB bh) := by
-  intro tr htr
-  sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
-  refine bind_aliceHandshake_at a b idStateIdx regIdxB bh tr htr
-    (noMatchingEvent_append_nonEvent rfl htr) ?_
-  intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-  have h1 : InvOpk b0 opk0 ((tr.append (RndE 32)).append (RndE 32)) :=
-    noMatchingEvent_append_nonEvent rfl (noMatchingEvent_append_nonEvent rfl htr)
-  refine (show Preserves (InvOpk b0 opk0) _ by
-    refine Preserves.bind (invOpk_genRand b0 opk0 32) fun _ => ?_
-    refine Preserves.bind (invOpk_sendMessage b0 opk0 _) fun _ => ?_
-    refine Preserves.bind (invOpk_sendMessage b0 opk0 _) fun _ => ?_
-    refine Preserves.bind Preserves.traceLength fun _ => ?_
-    refine Preserves.bind (invOpk_logEvent_pq b0 opk0 _ rfl) fun _ => ?_
-    refine Preserves.bind (invOpk_logEvent_tr b0 opk0 _) fun _ => ?_
-    refine Preserves.bind (invOpk_logEvent_c b0 opk0 _) fun _ => ?_
-    exact invOpk_storeLocalState_tr b0 opk0 a _) _ h1
+theorem preserves_noMatchingEvent_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat) (bh : BundleHandles) :
+    Preserves (InvOpk b0 opk0) (aliceStart a b idStateIdx regIdxB bh) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_aliceStart (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ _ _ _ _ _ _ _ _ _ h => noMatchingEvent_append_event h rfl)
+    (fun _ _ h => noMatchingEvent_append_nonEvent rfl h) (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ _ h => noMatchingEvent_append_nonEvent rfl h) a b idStateIdx regIdxB bh
 
-theorem preserves_noMatchingEvent_dhRatchetStep
-    (st : TRState) (peerRatchetKey : DY.Bytes) :
-    Preserves (InvOpk b0 opk0) (DY.Libsignal.TripleRatchet.dhRatchetStep st peerRatchetKey) := by
-  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
-  refine Preserves.bind (Preserves.guardP _) fun _ => ?_
-  refine Preserves.bind (invOpk_genRand b0 opk0 32) fun _ => ?_
-  exact Preserves.pure _
+theorem preserves_noMatchingEvent_dhRatchetStep (st : TRState) (peerRatchetKey : DY.Bytes) :
+    Preserves (InvOpk b0 opk0) (DY.Libsignal.TripleRatchet.dhRatchetStep st peerRatchetKey) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_dhRatchetStep
+    (fun _ _ h => noMatchingEvent_append_nonEvent rfl h) st peerRatchetKey
 
-theorem preserves_noMatchingEvent_ensureReceiverChain
-    (st : TRState) (peerRatchetKey : DY.Bytes) :
-    Preserves (InvOpk b0 opk0) (DY.Libsignal.TripleRatchet.ensureReceiverChain st peerRatchetKey) := by
-  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
-  split
-  · exact Preserves.pure _
-  · refine Preserves.bind (preserves_noMatchingEvent_dhRatchetStep b0 opk0 st peerRatchetKey)
-      fun ⟨_, _⟩ => ?_
-    exact Preserves.pure _
-  · exact Preserves.failure
+theorem preserves_noMatchingEvent_ensureReceiverChain (st : TRState) (peerRatchetKey : DY.Bytes) :
+    Preserves (InvOpk b0 opk0) (DY.Libsignal.TripleRatchet.ensureReceiverChain st peerRatchetKey) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_ensureReceiverChain
+    (fun _ _ h => noMatchingEvent_append_nonEvent rfl h) st peerRatchetKey
 
-theorem preserves_noMatchingEvent_logSkippedKeys
-    (sinfo : SessionInfo) (rk : DY.Bytes) (rIdx srcIdx : Nat) :
-    ∀ (n : Nat) (ck : DY.Bytes) (idx : UInt32),
-      Preserves (InvOpk b0 opk0)
-        (DY.Libsignal.TripleRatchet.logSkippedKeys sinfo rk rIdx srcIdx ck idx n)
-  | 0, _, _ => by
-    unfold DY.Libsignal.TripleRatchet.logSkippedKeys
-    exact Preserves.pure ()
-  | n + 1, ck, idx => by
-    unfold DY.Libsignal.TripleRatchet.logSkippedKeys
-    refine Preserves.bind (invOpk_logEvent_tr b0 opk0 _) fun _ => ?_
-    exact preserves_noMatchingEvent_logSkippedKeys sinfo rk rIdx srcIdx n (DY.Libsignal.TripleRatchet.kdfCk ck).1 (idx + 1)
+theorem preserves_noMatchingEvent_logSkippedKeys (sinfo : SessionInfo) (rk : DY.Bytes) (rIdx srcIdx : Nat)
+    (n : Nat) (ck : DY.Bytes) (idx : UInt32) :
+    Preserves (InvOpk b0 opk0) (DY.Libsignal.TripleRatchet.logSkippedKeys sinfo rk rIdx srcIdx ck idx n) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_logSkippedKeys
+    (fun _ _ h => noMatchingEvent_append_nonEvent rfl h) sinfo rk rIdx srcIdx n ck idx
 
 theorem preserves_noMatchingEvent_logMessageKeyAndStore
     (me : Participant) (sinfo : SessionInfo) (dir : KeyDir) (seed pqSalt : DY.Bytes)
     (ctr : UInt32) (rIdx parIdx : Nat) (st : TRState) :
-    Preserves (InvOpk b0 opk0)
-      (DY.Libsignal.TripleRatchet.logMessageKeyAndStore me sinfo dir seed pqSalt ctr
-        rIdx parIdx st) := by
-  unfold DY.Libsignal.TripleRatchet.logMessageKeyAndStore
-  refine Preserves.bind (invOpk_logEvent_tr b0 opk0 _) fun _ => ?_
-  exact invOpk_storeLocalState_tr b0 opk0 me st
+    Preserves (InvOpk b0 opk0) (DY.Libsignal.TripleRatchet.logMessageKeyAndStore me sinfo dir seed pqSalt ctr
+        rIdx parIdx st) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_logMessageKeyAndStore (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ _ h => noMatchingEvent_append_nonEvent rfl h) me sinfo dir seed pqSalt ctr rIdx parIdx st
 
-theorem preserves_noMatchingEvent_messageEncrypt
-    (me : Participant) (stateIdx coinsLen pqIdx : Nat) :
-    Preserves (InvOpk b0 opk0)
-      (DY.Libsignal.TripleRatchet.messageEncrypt me stateIdx coinsLen pqIdx) := by
-  unfold DY.Libsignal.TripleRatchet.messageEncrypt
-  refine Preserves.bind (Preserves.getLocalState_tr me stateIdx) fun _ => ?_
-  refine Preserves.bind (Preserves.guardP _) fun _ => ?_
-  refine Preserves.bind (invOpk_genRand b0 opk0 32) fun _ => ?_
-  refine Preserves.bind (invOpk_genRand b0 opk0 coinsLen) fun _ => ?_
-  refine Preserves.bind (invOpk_sendMessage b0 opk0 _) fun _ => ?_
-  refine Preserves.bind (Preserves.receiveMessage pqIdx) fun _ => ?_
-  refine Preserves.bind (invOpk_logEvent_tr b0 opk0 _) fun _ => ?_
-  refine Preserves.bind
-    (preserves_noMatchingEvent_logMessageKeyAndStore b0 opk0 me _ .sender _ _ _ _ _ _)
-    fun _ => ?_
-  exact invOpk_sendMessage b0 opk0 _
+theorem preserves_noMatchingEvent_messageEncrypt (me : Participant) (stateIdx coinsLen pqIdx : Nat) :
+    Preserves (InvOpk b0 opk0) (DY.Libsignal.TripleRatchet.messageEncrypt me stateIdx coinsLen pqIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_messageEncrypt (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ h => noMatchingEvent_append_nonEvent rfl h) (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ _ h => noMatchingEvent_append_nonEvent rfl h) me stateIdx coinsLen pqIdx
 
-theorem preserves_noMatchingEvent_messageEncryptAbort
-    (me : Participant) (stateIdx : Nat) :
-    Preserves (InvOpk b0 opk0)
-      (DY.Libsignal.TripleRatchet.messageEncryptAbort me stateIdx) := by
-  unfold DY.Libsignal.TripleRatchet.messageEncryptAbort
-  refine Preserves.bind (Preserves.getLocalState_tr me stateIdx) fun _ => ?_
-  refine Preserves.bind (invOpk_genRand b0 opk0 32) fun _ => ?_
-  exact Preserves.failure
+theorem preserves_noMatchingEvent_messageEncryptAbort (me : Participant) (stateIdx : Nat) : Preserves (InvOpk b0 opk0)
+      (DY.Libsignal.TripleRatchet.messageEncryptAbort me stateIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_messageEncryptAbort
+    (fun _ _ h => noMatchingEvent_append_nonEvent rfl h) me stateIdx
 
 theorem preserves_noMatchingEvent_messageDecrypt
     (me : Participant) (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    Preserves (InvOpk b0 opk0)
-      (DY.Libsignal.TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx) := by
-  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
-  refine Preserves.bind (Preserves.getLocalState_tr me stateIdx) fun st0 => ?_
-  refine Preserves.bind (Preserves.receiveSignalMsg msgIdx) fun msg => ?_
-  refine Preserves.bind (preserves_noMatchingEvent_ensureReceiverChain b0 opk0 st0 msg.ratchetKey)
-    fun ⟨st, c, ratcheted⟩ => ?_
-  dsimp only
-  split
-  · split
-    · refine Preserves.bind (invOpk_sendMessage b0 opk0 _) fun _ => ?_
-      refine Preserves.bind (Preserves.receiveMessage pqIdx) fun pqSalt => ?_
-      refine Preserves.bind (Preserves.verifyMacAndDecrypt st msg pqSalt _) fun _ => ?_
-      split
-      · refine Preserves.bind (invOpk_logEvent_tr b0 opk0 _) fun _ => ?_
-        refine Preserves.bind (invOpk_logEvent_tr b0 opk0 _) fun _ => ?_
-        refine Preserves.bind (preserves_noMatchingEvent_logSkippedKeys b0 opk0 _ _ _ _ _ _ _)
-          fun _ => ?_
-        refine Preserves.bind (invOpk_logEvent_tr b0 opk0 _) fun _ => ?_
-        exact preserves_noMatchingEvent_logMessageKeyAndStore b0 opk0 me _ .receiver _ _ _ _ _ _
-      · refine Preserves.bind (preserves_noMatchingEvent_logSkippedKeys b0 opk0 _ _ _ _ _ _ _)
-          fun _ => ?_
-        refine Preserves.bind (invOpk_logEvent_tr b0 opk0 _) fun _ => ?_
-        exact preserves_noMatchingEvent_logMessageKeyAndStore b0 opk0 me _ .receiver _ _ _ _ _ _
-    · exact Preserves.failure
-  · exact Preserves.failure
+    Preserves (InvOpk b0 opk0) (DY.Libsignal.TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_messageDecrypt (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ h => noMatchingEvent_append_nonEvent rfl h) (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ _ h => noMatchingEvent_append_nonEvent rfl h) me stateIdx msgIdx pqIdx spqrMsgIdx
 
 theorem preserves_noMatchingEvent_messageDecryptSkipped
     (me : Participant) (stateIdx msgIdx skIdx pqIdx : Nat) (spqrMsgIdx : UInt32) :
     Preserves (InvOpk b0 opk0)
-      (DY.Libsignal.TripleRatchet.messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx) := by
-  unfold DY.Libsignal.TripleRatchet.messageDecryptSkipped
-  refine Preserves.bind (Preserves.getLocalState_tr me stateIdx) fun st => ?_
-  refine Preserves.bind (Preserves.receiveSignalMsg msgIdx) fun msg => ?_
-  refine Preserves.bind (Preserves.getEntry skIdx) fun ⟨ev⟩ => ?_
-  cases ev with
-  | SkippedKeyStored _ _ _ _ _ _ =>
-    dsimp only
-    refine Preserves.bind (Preserves.guardP _) fun _ => ?_
-    refine Preserves.bind (Preserves.guardTrace _) fun _ => ?_
-    split
-    · refine Preserves.bind (invOpk_sendMessage b0 opk0 _) fun _ => ?_
-      refine Preserves.bind (Preserves.receiveMessage pqIdx) fun pqSalt => ?_
-      refine Preserves.bind (Preserves.verifyMacAndDecrypt st msg pqSalt _) fun _ => ?_
-      refine Preserves.bind (invOpk_logEvent_tr b0 opk0 _) fun _ => ?_
-      refine Preserves.bind (invOpk_logEvent_tr b0 opk0 _) fun _ => ?_
-      exact preserves_noMatchingEvent_logMessageKeyAndStore b0 opk0 me _ .receiver _ _ _ _ _ _
-    · exact Preserves.failure
-  | _ => exact Preserves.failure
+      (DY.Libsignal.TripleRatchet.messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_messageDecryptSkipped (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ _ h => noMatchingEvent_append_nonEvent rfl h) me stateIdx msgIdx skIdx pqIdx spqrMsgIdx
 
-theorem preserves_noMatchingEvent_exposeKey
-    (me : Participant) (stateIdx : Nat) (k : KeyComponent) :
-    Preserves (InvOpk b0 opk0) (DY.Libsignal.TripleRatchet.exposeKey me stateIdx k) := by
-  unfold DY.Libsignal.TripleRatchet.exposeKey
-  refine Preserves.bind (Preserves.getLocalState_tr me stateIdx) fun st => ?_
-  cases k with
-  | ckr idx =>
-    dsimp only
-    split
-    · exact Preserves.bind (invOpk_logEvent_tr b0 opk0 _) fun _ =>
-        invOpk_sendMessage b0 opk0 _
-    · exact Preserves.failure
-  | _ =>
-    exact Preserves.bind (invOpk_logEvent_tr b0 opk0 _) fun _ =>
-      invOpk_sendMessage b0 opk0 _
+theorem preserves_noMatchingEvent_exposeKey (me : Participant) (stateIdx : Nat) (k : KeyComponent) :
+    Preserves (InvOpk b0 opk0) (DY.Libsignal.TripleRatchet.exposeKey me stateIdx k) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_exposeKey (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ h => noMatchingEvent_append_nonEvent rfl h) me stateIdx k
 
-theorem preserves_noMatchingEvent_exposeSpqr
-    (me : Participant) (stateIdx : Nat) :
-    Preserves (InvOpk b0 opk0) (DY.Libsignal.TripleRatchet.exposeSpqr me stateIdx) := by
-  unfold DY.Libsignal.TripleRatchet.exposeSpqr
-  refine Preserves.bind (Preserves.getLocalState_tr me stateIdx) fun _ => ?_
-  refine Preserves.bind (invOpk_logEvent_tr b0 opk0 _) fun _ =>
-    invOpk_sendMessage b0 opk0 _
+theorem preserves_noMatchingEvent_exposeSpqr (me : Participant) (stateIdx : Nat) :
+    Preserves (InvOpk b0 opk0) (DY.Libsignal.TripleRatchet.exposeSpqr me stateIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_exposeSpqr (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ h => noMatchingEvent_append_nonEvent rfl h) me stateIdx
 
 theorem preserves_noMatchingEvent_exposeSkipped (evIdx : Nat) :
-    Preserves (InvOpk b0 opk0) (DY.Libsignal.TripleRatchet.exposeSkipped evIdx) := by
-  unfold DY.Libsignal.TripleRatchet.exposeSkipped
-  refine Preserves.bind (Preserves.getEntry evIdx) fun ⟨ev⟩ => ?_
-  cases ev with
-  | SkippedKeyStored _ _ _ _ _ _ =>
-    dsimp only
-    refine Preserves.bind (Preserves.guardTrace _) fun _ => ?_
-    refine Preserves.bind (invOpk_logEvent_tr b0 opk0 _) fun _ =>
-      invOpk_sendMessage b0 opk0 _
-  | _ => exact Preserves.failure
+    Preserves (InvOpk b0 opk0) (DY.Libsignal.TripleRatchet.exposeSkipped evIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_exposeSkipped (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ h => noMatchingEvent_append_nonEvent rfl h) evIdx
 
 theorem preserves_noMatchingEvent_compromiseIK (p : Participant) (stateIdx : Nat) :
-    Preserves (InvOpk b0 opk0) (compromiseIK p stateIdx) := by
-  unfold DY.Libsignal.PQXDH.compromiseIK
-  refine Preserves.bind (invOpk_getKey b0 opk0 p stateIdx .identity) fun _ => ?_
-  refine Preserves.bind (invOpk_logEvent_pq b0 opk0 _ rfl) fun _ => ?_
-  exact invOpk_sendMessage b0 opk0 _
+    Preserves (InvOpk b0 opk0) (compromiseIK p stateIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_compromiseIK (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ _ h => noMatchingEvent_append_event h rfl) p stateIdx
 
 theorem preserves_noMatchingEvent_compromiseSPK (b : Participant) (stateIdx : Nat) :
-    Preserves (InvOpk b0 opk0) (compromiseSPK b stateIdx) := by
-  unfold DY.Libsignal.PQXDH.compromiseSPK
-  refine Preserves.bind (invOpk_getKey b0 opk0 b stateIdx .signedPrekey) fun _ => ?_
-  refine Preserves.bind (invOpk_logEvent_pq b0 opk0 _ rfl) fun _ => ?_
-  exact invOpk_sendMessage b0 opk0 _
+    Preserves (InvOpk b0 opk0) (compromiseSPK b stateIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_compromiseSPK (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ _ h => noMatchingEvent_append_event h rfl) b stateIdx
 
 theorem preserves_noMatchingEvent_compromisePQSPK (b : Participant) (stateIdx : Nat) :
-    Preserves (InvOpk b0 opk0) (compromisePQSPK b stateIdx) := by
-  unfold DY.Libsignal.PQXDH.compromisePQSPK
-  refine Preserves.bind (invOpk_getKey b0 opk0 b stateIdx .pqPrekey) fun _ => ?_
-  refine Preserves.bind (invOpk_logEvent_pq b0 opk0 _ rfl) fun _ => ?_
-  exact invOpk_sendMessage b0 opk0 _
+    Preserves (InvOpk b0 opk0) (compromisePQSPK b stateIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_compromisePQSPK (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ _ h => noMatchingEvent_append_event h rfl) b stateIdx
 
 theorem preserves_noMatchingEvent_compromiseOPK (b : Participant) (stateIdx : Nat) :
-    Preserves (InvOpk b0 opk0) (compromiseOPK b stateIdx) := by
-  unfold DY.Libsignal.PQXDH.compromiseOPK
-  refine Preserves.bind (invOpk_getKey b0 opk0 b stateIdx .oneTimePrekey) fun _ => ?_
-  refine Preserves.bind (Preserves.requireTracePredicate _) fun _ => ?_
-  refine Preserves.bind (invOpk_logEvent_pq b0 opk0 _ rfl) fun _ => ?_
-  exact invOpk_sendMessage b0 opk0 _
+    Preserves (InvOpk b0 opk0) (compromiseOPK b stateIdx) :=
+  Symbolic.Proofs.DyWP.CompStepWP.preserves_compromiseOPK (fun _ _ h => noMatchingEvent_append_nonEvent rfl h)
+    (fun _ _ _ h => noMatchingEvent_append_event h rfl) b stateIdx
 
-theorem preserves_noMatchingEvent_move_of_not_bobStart
-    (m : Move)
-    (hnot : ∀ b a kh regIdxA mh pqIdx spqrMsgIdx shown,
+theorem preserves_noMatchingEvent_move_of_not_bobStart (m : Move) (hnot : ∀ b a kh regIdxA mh pqIdx spqrMsgIdx shown,
       m ≠ .bobStart b a kh regIdxA mh pqIdx spqrMsgIdx shown) :
     Preserves (InvOpk b0 opk0) (Move.act m) := by
   cases m with
@@ -482,8 +303,7 @@ theorem preserves_noMatchingEvent_move_of_not_bobStart
     exact Preserves.bind (preserves_noMatchingEvent_messageEncrypt b0 opk0 me stateIdx coinsLen pqIdx)
       fun _ => Preserves.pure _
   | encryptAbort me stateIdx =>
-    exact Preserves.bind (preserves_noMatchingEvent_messageEncryptAbort b0 opk0 me stateIdx)
-      fun _ => Preserves.pure _
+    exact Preserves.bind (preserves_noMatchingEvent_messageEncryptAbort b0 opk0 me stateIdx) fun _ => Preserves.pure _
   | encryptFail me stateIdx coinsLen =>
     unfold Move.act
     refine Preserves.bind Preserves.traceLength fun n => ?_
@@ -497,38 +317,28 @@ theorem preserves_noMatchingEvent_move_of_not_bobStart
       fun _ => Preserves.pure _
   | reject _ => exact Preserves.pure _
   | compromiseIK p stateIdx =>
-    exact Preserves.bind (preserves_noMatchingEvent_compromiseIK b0 opk0 p stateIdx)
-      fun _ => Preserves.pure _
+    exact Preserves.bind (preserves_noMatchingEvent_compromiseIK b0 opk0 p stateIdx) fun _ => Preserves.pure _
   | compromiseSPK b stateIdx =>
-    exact Preserves.bind (preserves_noMatchingEvent_compromiseSPK b0 opk0 b stateIdx)
-      fun _ => Preserves.pure _
+    exact Preserves.bind (preserves_noMatchingEvent_compromiseSPK b0 opk0 b stateIdx) fun _ => Preserves.pure _
   | compromisePQSPK b stateIdx =>
-    exact Preserves.bind (preserves_noMatchingEvent_compromisePQSPK b0 opk0 b stateIdx)
-      fun _ => Preserves.pure _
+    exact Preserves.bind (preserves_noMatchingEvent_compromisePQSPK b0 opk0 b stateIdx) fun _ => Preserves.pure _
   | compromiseOPK b stateIdx =>
-    exact Preserves.bind (preserves_noMatchingEvent_compromiseOPK b0 opk0 b stateIdx)
-      fun _ => Preserves.pure _
+    exact Preserves.bind (preserves_noMatchingEvent_compromiseOPK b0 opk0 b stateIdx) fun _ => Preserves.pure _
   | exposeKey me stateIdx k =>
-    exact Preserves.bind (preserves_noMatchingEvent_exposeKey b0 opk0 me stateIdx k)
-      fun _ => Preserves.pure _
+    exact Preserves.bind (preserves_noMatchingEvent_exposeKey b0 opk0 me stateIdx k) fun _ => Preserves.pure _
   | exposeSpqr me stateIdx =>
-    exact Preserves.bind (preserves_noMatchingEvent_exposeSpqr b0 opk0 me stateIdx)
-      fun _ => Preserves.pure _
+    exact Preserves.bind (preserves_noMatchingEvent_exposeSpqr b0 opk0 me stateIdx) fun _ => Preserves.pure _
   | exposeSkipped evIdx =>
-    exact Preserves.bind (preserves_noMatchingEvent_exposeSkipped b0 opk0 evIdx)
-      fun _ => Preserves.pure _
+    exact Preserves.bind (preserves_noMatchingEvent_exposeSkipped b0 opk0 evIdx) fun _ => Preserves.pure _
   | attackerSend msg =>
-    exact Preserves.bind (invOpk_sendMessage b0 opk0 msg)
-      fun _ => Preserves.pure _
+    exact Preserves.bind (invOpk_sendMessage b0 opk0 msg) fun _ => Preserves.pure _
   | brkDH =>
     exact invOpk_logEvent_pq b0 opk0 .BrokenDH rfl
   | brkKEM =>
     exact invOpk_logEvent_pq b0 opk0 .BrokenKEM rfl
 
-theorem preserves_noMatchingEvent_bobStart_of_opk_isNone
-    (b a : Participant) (kh : BobKeyHandles) (regIdxA : Nat)
-    (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32)
-    (hnone : kh.opk = none) :
+theorem preserves_noMatchingEvent_bobStart_of_opk_isNone (b a : Participant) (kh : BobKeyHandles) (regIdxA : Nat)
+    (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) (hnone : kh.opk = none) :
     Preserves (InvOpk b0 opk0) (bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
   intro tr htr
   sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
@@ -557,40 +367,33 @@ theorem preserves_noMatchingEvent_bobStart_of_opk_isNone
           refine Preserves.bind (invOpk_logEvent_tr b0 opk0 _) fun _ => ?_
           refine Preserves.bind (invOpk_logEvent_c b0 opk0 _) fun _ => ?_
           refine Preserves.bind Preserves.traceLength fun _ => ?_
-          refine Preserves.bind (preserves_noMatchingEvent_logSkippedKeys b0 opk0 _ _ _ _ _ _ _)
-            fun _ => ?_
+          refine Preserves.bind (preserves_noMatchingEvent_logSkippedKeys b0 opk0 _ _ _ _ _ _ _) fun _ => ?_
           refine Preserves.bind (invOpk_logEvent_tr b0 opk0 _) fun _ => ?_
           exact preserves_noMatchingEvent_logMessageKeyAndStore b0 opk0 b _ .receiver _ _ _ _ _ _
         · refine Preserves.bind (invOpk_logEvent_c b0 opk0 _) fun _ => ?_
           refine Preserves.bind Preserves.traceLength fun _ => ?_
-          refine Preserves.bind (preserves_noMatchingEvent_logSkippedKeys b0 opk0 _ _ _ _ _ _ _)
-            fun _ => ?_
+          refine Preserves.bind (preserves_noMatchingEvent_logSkippedKeys b0 opk0 _ _ _ _ _ _ _) fun _ => ?_
           refine Preserves.bind (invOpk_logEvent_tr b0 opk0 _) fun _ => ?_
           exact preserves_noMatchingEvent_logMessageKeyAndStore b0 opk0 b _ .receiver _ _ _ _ _ _
       · exact Preserves.failure
     · exact Preserves.failure) tr htr
 
-theorem preserves_noMatchingEvent_move_bobStart_of_opk_isNone
-    (b a : Participant) (kh : BobKeyHandles) (regIdxA : Nat)
-    (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) (shown : Nat)
-    (hnone : kh.opk = none) :
+theorem preserves_noMatchingEvent_move_bobStart_of_opk_isNone (b a : Participant) (kh : BobKeyHandles) (regIdxA : Nat)
+    (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) (shown : Nat) (hnone : kh.opk = none) :
     Preserves (InvOpk b0 opk0) (Move.act (.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx shown)) := by
   exact Preserves.bind (preserves_noMatchingEvent_bobStart_of_opk_isNone b0 opk0 b a kh regIdxA mh pqIdx spqrMsgIdx hnone)
     fun _ => Preserves.pure _
 
-theorem preserves_noMatchingEvent_bobStart_or_terms4
-    (b a : Participant) (kh : BobKeyHandles) (regIdxA : Nat)
+theorem preserves_noMatchingEvent_bobStart_or_terms4 (b a : Participant) (kh : BobKeyHandles) (regIdxA : Nat)
     (mh : PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) (shown : Nat)
     (tr : ExecTrace) (htr : InvOpk b0 opk0 tr) :
-    InvOpk b0 opk0 ((Move.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx shown).next tr) ∨
-      ∃ ek ct raw opkPk,
+    InvOpk b0 opk0 ((Move.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx shown).next tr) ∨ ∃ ek ct raw opkPk,
         received tr [mh.ek, mh.ct, mh.msg] ++ (bobOpkPk b kh tr).toList = [ek, ct, raw, opkPk] := by
   rcases hopk : kh.opk with _ | opkIdx
   · exact Or.inl (preserves_noMatchingEvent_move_bobStart_of_opk_isNone b0 opk0 b a kh regIdxA mh pqIdx spqrMsgIdx shown hopk tr htr)
   · unfold Move.next Move.act; sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
     rw [run_bind_assoc_snd]
-    refine bind_bobHandshake_at (Inv := fun t => InvOpk b0 opk0 t ∨
-        ∃ ek ct raw opkPk,
+    refine bind_bobHandshake_at (Inv := fun t => InvOpk b0 opk0 t ∨ ∃ ek ct raw opkPk,
           received tr [mh.ek, mh.ct, mh.msg] ++ (bobOpkPk b kh tr).toList = [ek, ct, raw, opkPk])
       b a kh regIdxA mh.ek mh.ct tr (Or.inl htr) ?_
     intro ikB spkSk pqsk opkSk ikA vkA ek ct honest keys _ _ _ hopkSt _ hek hct _ _
@@ -598,9 +401,7 @@ theorem preserves_noMatchingEvent_bobStart_or_terms4
     · rw [hopk] at hnone; cases hnone
     · unfold DY.Libsignal.TripleRatchet.receiveSignalMsg
       rw [run_bind_assoc_snd, run_bind_assoc_snd]
-      refine bind_receiveMessage_at
-        (Inv := fun t => InvOpk b0 opk0 t ∨
-          ∃ ek ct raw opkPk,
+      refine bind_receiveMessage_at (Inv := fun t => InvOpk b0 opk0 t ∨ ∃ ek ct raw opkPk,
             received tr [mh.ek, mh.ct, mh.msg] ++ (bobOpkPk b kh tr).toList = [ek, ct, raw, opkPk])
         mh.msg tr (Or.inl htr) fun raw hraw _ => ?_
       refine Or.inr ⟨ek, ct, raw, DY.DiffieHellman.dhPk o, ?_⟩
@@ -622,22 +423,18 @@ theorem preserves_noMatchingEvent_bobStart_or_terms4
 
 end NoMatchingPreserves
 
-theorem opkUsedB_next_of_not_bobStart (tr : ExecTrace) (b0 : Participant) (opk0 : DY.Bytes)
-    (m : Move)
-    (hnot : ∀ b a kh regIdxA mh pqIdx spqrMsgIdx shown,
-      m ≠ .bobStart b a kh regIdxA mh pqIdx spqrMsgIdx shown) :
+theorem opkUsedB_next_of_not_bobStart (tr : ExecTrace) (b0 : Participant) (opk0 : DY.Bytes) (m : Move)
+    (hnot : ∀ b a kh regIdxA mh pqIdx spqrMsgIdx shown, m ≠ .bobStart b a kh regIdxA mh pqIdx spqrMsgIdx shown) :
     opkUsedB (m.next tr) b0 opk0 = opkUsedB tr b0 opk0 := by
   rcases h : opkUsedB tr b0 opk0 with _ | _
   · exact (opkUsedB_eq_false_iff (m.next tr) b0 opk0).mpr
-      (preserves_noMatchingEvent_move_of_not_bobStart b0 opk0 m hnot tr
-        ((opkUsedB_eq_false_iff tr b0 opk0).mp h))
+      (preserves_noMatchingEvent_move_of_not_bobStart b0 opk0 m hnot tr ((opkUsedB_eq_false_iff tr b0 opk0).mp h))
   · exact opkUsedB_mono ((Move.act m).run tr).2.property h
 
 theorem opkUsedB_setupTrace (r : ProtocolSetup) (b0 : Participant) (opk0 : DY.Bytes) :
     opkUsedB (setupTrace r) b0 opk0 = false := by
   change opkUsedB (r.setupMove.next Trace.nil) b0 opk0 = false
-  rw [opkUsedB_next_of_not_bobStart Trace.nil b0 opk0 r.setupMove
-    (fun _ _ _ _ _ _ _ _ h => nomatch h)]
+  rw [opkUsedB_next_of_not_bobStart Trace.nil b0 opk0 r.setupMove (fun _ _ _ _ _ _ _ _ h => nomatch h)]
   unfold opkUsedB; rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
   simp [DY.Trace.length_eq_1]
 
@@ -676,29 +473,24 @@ theorem not_opkNamed_true_of_parsePreKeyWire_none {r : ProtocolSetup} {b : HwByt
   rw [h] at hp; cases hp
 
 theorem not_opkNamed_true_of_preKeyId_ne {r : ProtocolSetup} {b : HwBytes}
-    {pf : PreKeyFields}
-    (hp : parsePreKeyWire b = some pf) (hne : pf.preKeyId ≠ some r.opkId) :
+    {pf : PreKeyFields} (hp : parsePreKeyWire b = some pf) (hne : pf.preKeyId ≠ some r.opkId) :
     ¬ OpkNamed r b true := by
   rintro ⟨p, hp', hsome, _⟩
   cases hp.symm.trans hp'
   exact hne hsome
 
 theorem not_opkNamed_true_of_preKeyId_isNone {r : ProtocolSetup} {b : HwBytes}
-    {pf : PreKeyFields}
-    (hp : parsePreKeyWire b = some pf) (hnone : pf.preKeyId = none) :
+    {pf : PreKeyFields} (hp : parsePreKeyWire b = some pf) (hnone : pf.preKeyId = none) :
     ¬ OpkNamed r b true :=
   not_opkNamed_true_of_preKeyId_ne hp (by rw [hnone]; simp)
 
 theorem opkUsedB_next_eq_of_forall₂ {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {b0 : Participant} {opk0 : DY.Bytes} {tr : ExecTrace} {m : Move}
-    {blk : List MachineEvent}
-    (hs : m.isSetup = false) (ha : m.LogsSessionCompletion tr)
+    {blk : List MachineEvent} (hs : m.isSetup = false) (ha : m.LogsSessionCompletion tr)
     (hm : List.Forall₂ (EventMatchesEntry interpretation r S g) blk (m.vis tr))
-    (hcond : (∀ e ∈ blk, eventKind e ≠ .accept) ∨
-      (∀ b, MachineEvent.recv b ∈ blk → ¬ OpkNamed r b true)) :
+    (hcond : (∀ e ∈ blk, eventKind e ≠ .accept) ∨ (∀ b, MachineEvent.recv b ∈ blk → ¬ OpkNamed r b true)) :
     opkUsedB (m.next tr) b0 opk0 = opkUsedB tr b0 opk0 := by
-  by_cases hbob : ∃ b a kh regIdxA mh pqIdx spqrMsgIdx shown,
-      m = .bobStart b a kh regIdxA mh pqIdx spqrMsgIdx shown
+  by_cases hbob : ∃ b a kh regIdxA mh pqIdx spqrMsgIdx shown, m = .bobStart b a kh regIdxA mh pqIdx spqrMsgIdx shown
   · rcases hbob with ⟨b, a, kh, regIdxA, mh, pqIdx, spqrMsgIdx, shown, rfl⟩
     rcases hcond with hnoacc | hnoopk
     · refine opkUsedB_of_noSessionEffect
@@ -721,8 +513,7 @@ theorem opkUsedB_next_eq_of_forall₂ {interpretation : ExternInterpretation} {r
               hinv | ⟨ek, ct, raw, opkPk, h4⟩
             · exact hinv
             · exfalso
-              have hvis : ∃ rest,
-                  (Move.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx (n + 1)).vis tr =
+              have hvis : ∃ rest, (Move.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx (n + 1)).vis tr =
                     ⟨.recv, [ek, ct, raw, opkPk], .preKeyRecv, none⟩ :: rest := by
                 rw [xpl_vis_eq, exposures_nil_of_not_leakKind hs (by rintro ⟨⟩), List.append_nil]
                 dsimp only [xpl_ownVis, bobVis]
@@ -746,8 +537,7 @@ theorem opkUsedB_next_eq_of_forall₂ {interpretation : ExternInterpretation} {r
                   | accept _ => cases hk
                   | leak _ => cases hk
           · exact opkUsedB_mono ((Move.act _).run tr).2.property h0
-  · refine opkUsedB_next_of_not_bobStart tr b0 opk0 m
-      fun b a kh regIdxA mh pqIdx spqrMsgIdx shown hm' =>
+  · refine opkUsedB_next_of_not_bobStart tr b0 opk0 m fun b a kh regIdxA mh pqIdx spqrMsgIdx shown hm' =>
         hbob ⟨b, a, kh, regIdxA, mh, pqIdx, spqrMsgIdx, shown, hm'⟩
 
 theorem opkUsedB_runMoves_eq_of_forall₂ {interpretation : ExternInterpretation} {r : ProtocolSetup}
@@ -755,8 +545,7 @@ theorem opkUsedB_runMoves_eq_of_forall₂ {interpretation : ExternInterpretation
     ∀ (δ : List Move) (tr : ExecTrace) (blk : List MachineEvent),
       MovesFrom (fun tr m => m.isSetup = false ∧ m.LogsSessionCompletion tr) tr δ →
       List.Forall₂ (EventMatchesEntry interpretation r S g) blk (runMoves δ tr).2 →
-      ((∀ e ∈ blk, eventKind e ≠ .accept) ∨
-        (∀ b, MachineEvent.recv b ∈ blk → ¬ OpkNamed r b true)) →
+      ((∀ e ∈ blk, eventKind e ≠ .accept) ∨ (∀ b, MachineEvent.recv b ∈ blk → ¬ OpkNamed r b true)) →
       opkUsedB (runMoves δ tr).1 b0 opk0 = opkUsedB tr b0 opk0
   | [], tr, _, _, _, _ => rfl
   | m :: δ, tr, blk, ⟨⟨hs, ha⟩, hδ⟩, hm, hcond => by
@@ -764,8 +553,7 @@ theorem opkUsedB_runMoves_eq_of_forall₂ {interpretation : ExternInterpretation
     rw [hcons] at hm
     have hlen : (m.vis tr).length ≤ blk.length := by
       rw [xpl_forall₂_length hm, List.length_append]; omega
-    have hsplit : blk = blk.take (m.vis tr).length ++ blk.drop (m.vis tr).length :=
-      (List.take_append_drop _ _).symm
+    have hsplit : blk = blk.take (m.vis tr).length ++ blk.drop (m.vis tr).length := (List.take_append_drop _ _).symm
     rw [hsplit] at hm
     obtain ⟨hm₁, hm₂⟩ := xpl_forall₂_append_split (by simp; omega) hm
     have hcond₁ : (∀ e ∈ blk.take (m.vis tr).length, eventKind e ≠ .accept) ∨
@@ -777,16 +565,13 @@ theorem opkUsedB_runMoves_eq_of_forall₂ {interpretation : ExternInterpretation
       hcond.elim (fun h => Or.inl fun e he => h e (List.mem_of_mem_drop he))
         (fun h => Or.inr fun b hb => h b (List.mem_of_mem_drop hb))
     have hfst : (runMoves (m :: δ) tr).1 = (runMoves δ (m.next tr)).1 := rfl
-    rw [hfst,
-      opkUsedB_runMoves_eq_of_forall₂ b0 opk0 δ (m.next tr) _ hδ hm₂ hcond₂,
+    rw [hfst, opkUsedB_runMoves_eq_of_forall₂ b0 opk0 δ (m.next tr) _ hδ hm₂ hcond₂,
       opkUsedB_next_eq_of_forall₂ hs ha hm₁ hcond₁]
 
 theorem opkUsedB_xplBlock_eq {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {g : Ghost} {ms₀ δ : List Move} {acc blk : List MachineEvent}
-    (b0 : Participant) (opk0 : DY.Bytes)
-    (hB : XplBlock interpretation r S who g ms₀ δ acc blk)
-    (hcond : (∀ e ∈ blk, eventKind e ≠ .accept) ∨
-      (∀ b, MachineEvent.recv b ∈ blk → ¬ OpkNamed r b true)) :
+    (b0 : Participant) (opk0 : DY.Bytes) (hB : XplBlock interpretation r S who g ms₀ δ acc blk)
+    (hcond : (∀ e ∈ blk, eventKind e ≠ .accept) ∨ (∀ b, MachineEvent.recv b ∈ blk → ¬ OpkNamed r b true)) :
     opkUsedB (runTraceMoves r (ms₀ ++ δ)) b0 opk0 = opkUsedB (runTraceMoves r ms₀) b0 opk0 := by
   have hs := hB.run.2.1
   have hanc := hB.run.2.2.1.2.1
@@ -808,8 +593,7 @@ private theorem opk_at?_of_le_lt {EntryT α : Type} [TraceEntryHas EntryT α] {t
 /-- A move with `NoSessionEffect` leaves `opkUsedB` unchanged. -/
 theorem rpk_opkUsedB_quiet {tr : ExecTrace} {m : Move} (h : NoSessionEffect tr m)
     (b0 : Participant) (opk0 : DY.Bytes) :
-    DY.Libsignal.PQXDH.opkUsedB (m.next tr) b0 opk0 =
-      DY.Libsignal.PQXDH.opkUsedB tr b0 opk0 := by
+    DY.Libsignal.PQXDH.opkUsedB (m.next tr) b0 opk0 = DY.Libsignal.PQXDH.opkUsedB tr b0 opk0 := by
   have hle : tr ≤ m.next tr := ((Move.act m).run tr).2.property
   rcases h0 : DY.Libsignal.PQXDH.opkUsedB tr b0 opk0 with _ | _
   · refine (opkUsedB_eq_false_iff _ b0 opk0).2 fun j e hj => ?_
@@ -828,8 +612,7 @@ theorem rpk_opkUsedB_quiet {tr : ExecTrace} {m : Move} (h : NoSessionEffect tr m
 
 theorem rpk_opkUsedB_movesFrom_quiet (b0 : Participant) (opk0 : DY.Bytes) :
     ∀ (tr : ExecTrace) (δ : List Move), MovesFrom (fun tr m => NoSessionEffect tr m) tr δ →
-      DY.Libsignal.PQXDH.opkUsedB (runMoves δ tr).1 b0 opk0 =
-        DY.Libsignal.PQXDH.opkUsedB tr b0 opk0
+      DY.Libsignal.PQXDH.opkUsedB (runMoves δ tr).1 b0 opk0 = DY.Libsignal.PQXDH.opkUsedB tr b0 opk0
   | _, [], _ => by simp [runMoves]
   | tr, m :: δ, ⟨h, hδ⟩ => by
     simp only [runMoves]

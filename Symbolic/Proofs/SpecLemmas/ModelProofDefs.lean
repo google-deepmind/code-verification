@@ -42,8 +42,7 @@ low-order. -/
       let (_rk1, ckr) := createChain st.rk theirPk st.dhs
       some ({ ratchetKey := theirPk, chainKey := ckr, index := 0, rIdx := st.rIdx + 2 }, true)
 
-theorem recvChainFor_eq_find_recvHalfStep (st : DRState) (theirPk : Bytes) :
-    recvChainFor st theirPk =
+theorem recvChainFor_eq_find_recvHalfStep (st : DRState) (theirPk : Bytes) : recvChainFor st theirPk =
       match findRecvChain st.recv theirPk with
       | some c => some (c, false)
       | none => (recvHalfStep st theirPk).map (fun (_, c) => (c, true)) := by
@@ -82,8 +81,7 @@ theorem traceful_ext [ExecTraceTypes] {α : Type} {x y : Traceful α}
     dsimp only at h1 h2
     subst h1 h2
     rfl
-  exact (DY.Traceful.run_eq_1 x tr).symm.trans
-    (heq.trans (DY.Traceful.run_eq_1 y tr))
+  exact (DY.Traceful.run_eq_1 x tr).symm.trans (heq.trans (DY.Traceful.run_eq_1 y tr))
 
 theorem traceful_pure_bind [ExecTraceTypes] {α β : Type} (a : α) (f : α → Traceful β) :
     (Pure.pure a >>= f) = f a := by
@@ -113,11 +111,9 @@ theorem traceful_bind_assoc [ExecTraceTypes] {α β γ : Type}
     · exact ⟨rfl, rfl⟩
     · exact ⟨rfl, rfl⟩
 
-theorem anyEventOnTrace_eq_at? (EventT : Type) [ExecTraceTypes]
-    [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT EventT)]
+theorem anyEventOnTrace_eq_at? (EventT : Type) [ExecTraceTypes] [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT EventT)]
     (tr : ExecTrace) (p : EventT → Bool) :
-    anyEventOnTrace EventT tr p =
-      (List.range tr.length).any fun i =>
+    anyEventOnTrace EventT tr p = (List.range tr.length).any fun i =>
         match (tr.at? i : Option (ProtocolEvent.ExecEntryT EventT)) with
         | some e => p e.ev
         | none => false := by
@@ -139,8 +135,7 @@ open Network (sendMessage receiveMessage)
 open Random (genRand)
 open ProtocolEvent (logEvent)
 
-theorem dhRatchetStep_eq_guard (st : TRState) (theirPk : Bytes) :
-    dhRatchetStep st theirPk = (do
+theorem dhRatchetStep_eq_guard (st : TRState) (theirPk : Bytes) : dhRatchetStep st theirPk = (do
       guard (!x25519LowOrder theirPk)
       let (rk1, ckr) := createChain st.rk theirPk st.dhs
       let dhs ← genRand 32
@@ -154,8 +149,7 @@ theorem dhRatchetStep_eq_guard (st : TRState) (theirPk : Bytes) :
   · simp only [Bool.false_eq_true, Bool.not_false, ↓reduceIte, traceful_pure_bind]
   · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, traceful_failure_bind]
 
-theorem ensureReceiverChain_eq_recvChainFor (st : TRState) (theirPk : Bytes) :
-    ensureReceiverChain st theirPk = (do
+theorem ensureReceiverChain_eq_recvChainFor (st : TRState) (theirPk : Bytes) : ensureReceiverChain st theirPk = (do
       match recvChainFor st.toDRState theirPk with
       | some (c, false) => pure (st, c, false)
       | some (_, true) =>
@@ -171,8 +165,7 @@ theorem ensureReceiverChain_eq_recvChainFor (st : TRState) (theirPk : Bytes) :
     · rfl
     · simp only [↓reduceIte, traceful_failure_bind]
 
-theorem messageDecrypt_eq_inline (me : Participant) (stateIdx msgIdx pqIdx : Nat)
-    (spqrMsgIdx : UInt32) :
+theorem messageDecrypt_eq_inline (me : Participant) (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) :
     messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx = (do
       let st : TRState ← getLocalState me stateIdx
       let msg ← receiveSignalMsg msgIdx
@@ -207,8 +200,7 @@ theorem messageDecrypt_eq_inline (me : Participant) (stateIdx msgIdx pqIdx : Nat
       cases ratcheted <;>
         simp only [Bool.false_eq_true, ↓reduceIte, traceful_bind_assoc, traceful_pure_bind]
 
-theorem isCurrentSnapshot_eq_at? (tr : ExecTrace) (stateIdx : Nat) :
-    isCurrentSnapshot tr stateIdx =
+theorem isCurrentSnapshot_eq_at? (tr : ExecTrace) (stateIdx : Nat) : isCurrentSnapshot tr stateIdx =
       match (tr.at? stateIdx : Option (PersistentGlobalState.State.ExecEntryT
           (PersistentLocalState.LocalState TRState))) with
       | some e =>
@@ -252,8 +244,7 @@ open Network (sendMessage receiveMessage)
 open Random (genRand)
 open ProtocolEvent (logEvent)
 
-theorem aliceStart_eq_inline (a b : Participant) (idStateIdx regIdxB : Nat)
-    (h : PQXDH.BundleHandles) :
+theorem aliceStart_eq_inline (a b : Participant) (idStateIdx regIdxB : Nat) (h : PQXDH.BundleHandles) :
     aliceStart a b idStateIdx regIdxB h = (do
       let o ← PQXDH.aliceHandshake a b idStateIdx regIdxB h
       let dhsA ← genRand 32
@@ -303,11 +294,9 @@ theorem bobStart_eq_inline (b a : Participant) (kh : PQXDH.BobKeyHandles) (regId
       logEvent (ComposedEvent.HandshakeSession (st.sessionInfo b) doneIdx)
       let skipped := msg.counter.toNat - c.index.toNat
       let childIdx := (← TripleRatchet.traceLength) + skipped + 2
-      TripleRatchet.logSkippedKeys (st.sessionInfo b) msg.ratchetKey c.rIdx childIdx c.chainKey
-        c.index skipped
+      TripleRatchet.logSkippedKeys (st.sessionInfo b) msg.ratchetKey c.rIdx childIdx c.chainKey c.index skipped
       logEvent (TripleRatchet.TREvent.Received b st.peer msg.ratchetKey msg.counter m)
-      TripleRatchet.logMessageKeyAndStore b (st.sessionInfo b) .receiver seed pqSalt
-        msg.counter c.rIdx childIdx
+      TripleRatchet.logMessageKeyAndStore b (st.sessionInfo b) .receiver seed pqSalt msg.counter c.rIdx childIdx
         { st with recv := TripleRatchet.setRecvChain st.recv c', spqr := spqr' }) := by
   unfold bobStart TripleRatchet.initBobState TripleRatchet.decryptInMemory
     TripleRatchet.PendingDecrypt.logRatchet TripleRatchet.PendingDecrypt.commit

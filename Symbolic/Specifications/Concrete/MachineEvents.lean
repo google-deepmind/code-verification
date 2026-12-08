@@ -15,6 +15,10 @@ public import LibsignalBinary.Specifications.SignalSession.Run
 /-!
 # Concrete Byte Strings and CLI Trace Events
 
+**Trusted in part.** See `Computational/docs/TRUSTED_BASE.md`. `HwBytes` and its byte helpers are
+used by the symbolic refinement and binary-security statements; `CliEvent` is retained for internal
+trace helpers and is checked by Lean.
+
 Concrete byte strings (`HwBytes`) and the event alphabet (`CliEvent`) for `signal-session` CLI
 execution traces.
 -/

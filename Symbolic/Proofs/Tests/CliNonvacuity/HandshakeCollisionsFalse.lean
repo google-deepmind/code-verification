@@ -63,6 +63,12 @@ set_option autoImplicit false
 
 namespace Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse
 
+open DY.Libsignal.Composed.Refinement (ProtocolSetup assumedInjective ofByteArray randTerm)
+open DY.Libsignal.PQXDH (PQXDHState)
+open DY.Libsignal.TripleRatchet (RecvChain TREvent spqrA2B)
+open DY.PersistentLocalState (LocalState storeLocalState)
+open Symbolic.Swarm.CREF (b1_setupTrace_eq)
+
 set_option maxRecDepth 200000
 
 open scoped DY.Libsignal.Composed
@@ -70,8 +76,7 @@ open DY.DiffieHellman (dhPk)
 open DY.PQKem (kemPk)
 open DY.Libsignal.PQXDH (errToOption agree pqxdhIkm pqxdhKdf serializedIk)
 open DY.Libsignal.TripleRatchet
-  (TRState parseTrSignalMsg trMsgKeys computeMac createChain kdfCk consumeMessageKey skippedSeeds
-   spqrB2A)
+  (TRState parseTrSignalMsg trMsgKeys computeMac createChain kdfCk consumeMessageKey skippedSeeds spqrB2A)
 open DY.Libsignal.Composed.Refinement
   (setupPublic setupSecret setupSent setupRandoms
    TrialCtx storedStates storedSecrets plaintextTerms bobTrials trialTerms
@@ -84,18 +89,15 @@ open Symbolic.Proofs.Tests.CliNonvacuity.Witness (myInterp mkRecords mySem)
 open Symbolic.Proofs.Tests.CliNonvacuity.RecvNoCollision
   (noBobStartCollisionBool not_bobSessionStartCollidesOrImplicitRejectsOn_check)
 open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeSteps
-  (msPrefix2 mySemComp mySem_eq_comp ghostOf visPrefix2Comp
-   setupTrace_false_eq runTrace_msPrefix2_false)
+  (msPrefix2 mySemComp mySem_eq_comp ghostOf visPrefix2Comp setupTrace_false_eq runTrace_msPrefix2_false)
 open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeEval
-  (p0Fields honestPreKeyRep p0_pkId_false p0_spqrIdx_false
-   honestSalts_msPrefix2_false
+  (p0Fields honestPreKeyRep p0_pkId_false p0_spqrIdx_false honestSalts_msPrefix2_false
    zeroKey_ne_spqrSendKey symDec_ne_salt)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.HsTables (hsFalseTable)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.HsCertFalse
   (hsFalse_sound hsFalseGamma gamma_comp_eq_hsFalseGamma)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.Checkers
-  (noMemoCollisionHsTableBool noMemoCollisionBool_of_hsTableBool
-   noMacForgeryTableBool noMacForgeryBool_of_tableBool)
+  (noMemoCollisionHsTableBool noMemoCollisionBool_of_hsTableBool noMacForgeryTableBool noMacForgeryBool_of_tableBool)
 
 private def bobCtxFalse : TrialCtx :=
   { peerIk := serializedIk (dhPk ikA)
@@ -105,12 +107,10 @@ private def bobCtxFalse : TrialCtx :=
     seed? := some (kdfCk stA0.cks).2 }
 
 private theorem bobTrials_false_or_nil (tr : DY.ExecTrace) :
-    bobTrials (mkRecords false) tr (p0Fields false) (honestPreKeyRep false)
-      (encSig stA0 coins0 key0 m0) = [] ∨
+    bobTrials (mkRecords false) tr (p0Fields false) (honestPreKeyRep false) (encSig stA0 coins0 key0 m0) = [] ∨
     bobTrials (mkRecords false) tr (p0Fields false) (honestPreKeyRep false)
       (encSig stA0 coins0 key0 m0) = [bobCtxFalse] := by
-  unfold bobTrials
-    DY.Libsignal.Composed.Refinement.ProtocolSetup.ikAPubTerm
+  unfold bobTrials DY.Libsignal.Composed.Refinement.ProtocolSetup.ikAPubTerm
     DY.Libsignal.Composed.Refinement.ProtocolSetup.ikBPubTerm
     DY.Libsignal.Composed.Refinement.ProtocolSetup.ikBSecTerm
     DY.Libsignal.Composed.Refinement.ProtocolSetup.spkSecTerm
@@ -162,8 +162,7 @@ private def bobTrialTermsFalse : List DY.Bytes :=
   let wire := (encSig stA0 coins0 key0 m0).wire
   let mk0 := trMsgKeys DY.Spqr.zeroKey seed
   let mk1 := trMsgKeys key0 seed
-  [keys1.rk, keys1.ck, keys1.pqr, stA0.cks, (kdfCk stA0.cks).1,
-   mk0.cipherKey, mk0.macKey, mk0.iv,
+  [keys1.rk, keys1.ck, keys1.pqr, stA0.cks, (kdfCk stA0.cks).1, mk0.cipherKey, mk0.macKey, mk0.iv,
    computeMac mk0.macKey (serializedIk (dhPk ikA)) (serializedIk (dhPk ikB)) wire,
    mk1.cipherKey, mk1.macKey, mk1.iv,
    computeMac mk1.macKey (serializedIk (dhPk ikA)) (serializedIk (dhPk ikB)) wire,
@@ -174,58 +173,51 @@ private theorem bobTrialTerms_false_eq :
       bobTrialTermsFalse := by
   unfold bobCtxFalse trialTerms bobTrialTermsFalse
   simp only [List.flatMap_cons, List.flatMap_nil]
-  rw [symDec_ne_salt (show DY.Spqr.zeroKey ≠ key0 from zeroKey_ne_spqrSendKey stA0.spqr coins0),
-    dec_ok rfl]
+  rw [symDec_ne_salt (show DY.Spqr.zeroKey ≠ key0 from zeroKey_ne_spqrSendKey stA0.spqr coins0), dec_ok rfl]
   rfl
 
-private def storedStatesFalse : List (DY.PersistentLocalState.LocalState TRState) :=
+private def storedStatesFalse : List (LocalState TRState) :=
   [{ participant := "alice", state := stA0 },
    { participant := "alice", state := stA1 }]
 
-private theorem storedStates_false_eq :
-    storedStates (mkRecords false) t6 = storedStatesFalse := by
+private theorem storedStates_false_eq : storedStates (mkRecords false) t6 = storedStatesFalse := by
   unfold storedStates storedStatesFalse; rw [setupTrace_false_eq]; rfl
 
 private def storedSecretsFalse : List DY.Bytes :=
   [DY.Comparse.serialize ({ participant := "alice", state := { kind := .identity, sk := ikA } } :
-     DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState),
+     LocalState PQXDHState),
    DY.Comparse.serialize ({ participant := "bob", state := { kind := .identity, sk := ikB } } :
-     DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState),
+     LocalState PQXDHState),
    DY.Comparse.serialize ({ participant := "bob", state := { kind := .signedPrekey, sk := spkB } } :
-     DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState),
+     LocalState PQXDHState),
    DY.Comparse.serialize ({ participant := "bob", state := { kind := .pqPrekey, sk := pqskB } } :
-     DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState)]
+     LocalState PQXDHState)]
 
 private theorem storedSecrets_false_eq : storedSecrets t6 = storedSecretsFalse := rfl
 
-private def sendTermsFalse : List DY.Bytes :=
-  [o1.ek, o1.ct, encMsg stA0 coins0 key0 m0]
+private def sendTermsFalse : List DY.Bytes := [o1.ek, o1.ct, encMsg stA0 coins0 key0 m0]
 
 private theorem sendTerms_false_eq :
     (((visPrefix2Comp false).filter (·.kind == .send)).flatMap (·.terms)) = sendTermsFalse := rfl
 
 private theorem ptTerms_false_eq : plaintextTerms (visPrefix2Comp false) = [m0] := rfl
 
-private theorem hmemo_false_nil :
-    noMemoCollisionHsTableBool hsFalseTable hsFalseGamma
+private theorem hmemo_false_nil : noMemoCollisionHsTableBool hsFalseTable hsFalseGamma
       storedStatesFalse sendTermsFalse storedSecretsFalse [m0]
       [(honestPreKeyRep false).ek, (honestPreKeyRep false).ct, (honestPreKeyRep false).msg] = true := by
   decide +kernel
 
-private theorem hmac_false_nil :
-    noMacForgeryTableBool hsFalseGamma [DY.Spqr.zeroKey, key0]
+private theorem hmac_false_nil : noMacForgeryTableBool hsFalseGamma [DY.Spqr.zeroKey, key0]
       (encSig stA0 coins0 key0 m0) [] = true := by
   decide +kernel
 
-private theorem hmemo_false :
-    noMemoCollisionHsTableBool hsFalseTable hsFalseGamma
+private theorem hmemo_false : noMemoCollisionHsTableBool hsFalseTable hsFalseGamma
       storedStatesFalse sendTermsFalse storedSecretsFalse [m0]
       ([(honestPreKeyRep false).ek, (honestPreKeyRep false).ct, (honestPreKeyRep false).msg] ++
         bobTrialTermsFalse) = true := by
   decide +kernel
 
-private theorem hmac_false :
-    noMacForgeryTableBool hsFalseGamma [DY.Spqr.zeroKey, key0]
+private theorem hmac_false : noMacForgeryTableBool hsFalseGamma [DY.Spqr.zeroKey, key0]
       (encSig stA0 coins0 key0 m0) [bobCtxFalse] = true := by
   decide +kernel
 
@@ -308,18 +300,14 @@ instance : SubBytesTag DY.PQKem.RejKey.SubF := ⟨23, fun _ => by rfl⟩
     [SubBytesTag F] (x : DY.BytesView F) : bytesTag x.pack = SubBytesTag.tag F :=
   SubBytesTag.tag_pack x
 
-theorem pack_ne_pack {F₁ F₂ : Type → Type}
-    [DY.SubBytesFunctor F₁] [DY.BytesFunctor.Has F₁] [SubBytesTag F₁]
-    [DY.SubBytesFunctor F₂] [DY.BytesFunctor.Has F₂] [SubBytesTag F₂]
-    (x : DY.BytesView F₁) (y : DY.BytesView F₂)
+theorem pack_ne_pack {F₁ F₂ : Type → Type} [DY.SubBytesFunctor F₁] [DY.BytesFunctor.Has F₁] [SubBytesTag F₁]
+    [DY.SubBytesFunctor F₂] [DY.BytesFunctor.Has F₂] [SubBytesTag F₂] (x : DY.BytesView F₁) (y : DY.BytesView F₂)
     (hne : SubBytesTag.tag F₁ ≠ SubBytesTag.tag F₂ := by decide) :
     x.pack ≠ y.pack :=
   fun h => hne (by rw [← bytesTag_pack x, ← bytesTag_pack y, h])
 
-theorem view_pack_none {F₁ F₂ : Type → Type}
-    [DY.SubBytesFunctor F₁] [DY.BytesFunctor.Has F₁] [SubBytesTag F₁]
-    [DY.SubBytesFunctor F₂] [DY.BytesFunctor.Has F₂] [SubBytesTag F₂]
-    (x : DY.BytesView F₁)
+theorem view_pack_none {F₁ F₂ : Type → Type} [DY.SubBytesFunctor F₁] [DY.BytesFunctor.Has F₁] [SubBytesTag F₁]
+    [DY.SubBytesFunctor F₂] [DY.BytesFunctor.Has F₂] [SubBytesTag F₂] (x : DY.BytesView F₁)
     (hne : SubBytesTag.tag F₁ ≠ SubBytesTag.tag F₂ := by decide) :
     (x.pack).view? F₂ = none := by
   have hp := DY.Bytes.pack_view? F₂ x.pack
@@ -327,7 +315,7 @@ theorem view_pack_none {F₁ F₂ : Type → Type}
   | none => rfl
   | some y => rw [hv] at hp; exact absurd hp.symm (pack_ne_pack x y hne)
 
-@[simp] theorem bytesTag_randTerm (idx sz : Nat) : bytesTag (DY.Libsignal.Composed.Refinement.randTerm idx sz) = 0 := by rfl
+@[simp] theorem bytesTag_randTerm (idx sz : Nat) : bytesTag (randTerm idx sz) = 0 := by rfl
 @[simp] theorem bytesTag_lit (bs : ByteArray) : bytesTag (DY.Literal.literalToBytes bs) = 1 := by rfl
 @[simp] theorem bytesTag_concat (a b : DY.Bytes) : bytesTag (DY.Concat.concat a b) = 2 := by rfl
 @[simp] theorem bytesTag_dhPk (sk : DY.Bytes) : bytesTag (DY.DiffieHellman.dhPk sk) = 3 := by rfl
@@ -348,29 +336,24 @@ theorem view_pack_none {F₁ F₂ : Type → Type}
     bytesTag (DY.TrWire.trWireMsg v rk c pc ct pq ev) = 22 := by rfl
 @[simp] theorem bytesTag_kemRejKey (sk ct : DY.Bytes) : bytesTag (DY.PQKem.kemRejKey sk ct) = 23 := by rfl
 
-theorem ai_lit_eq (bs : ByteArray) :
-    DY.Libsignal.Composed.Refinement.assumedInjective (DY.Literal.literalToBytes bs) = false := by rfl
+theorem ai_lit_eq (bs : ByteArray) : assumedInjective (DY.Literal.literalToBytes bs) = false := by rfl
 theorem ai_lit_pack_eq (b : ByteArray) :
-    DY.Libsignal.Composed.Refinement.assumedInjective (({ lit := b } : DY.Literal.Literal.SubF DY.Bytes).pack) = false := by rfl
-theorem ai_concat_eq (a c : DY.Bytes) : DY.Libsignal.Composed.Refinement.assumedInjective (DY.Concat.concat a c) = false := by rfl
+    assumedInjective (({ lit := b } : DY.Literal.Literal.SubF DY.Bytes).pack) = false := by rfl
+theorem ai_concat_eq (a c : DY.Bytes) : assumedInjective (DY.Concat.concat a c) = false := by rfl
 theorem ai_trWire_eq (ver : UInt8) (rk : DY.Bytes) (c pc : UInt32) (ct pq : DY.Bytes)
     (ev : DY.TrWire.EncodingVariation) :
-    DY.Libsignal.Composed.Refinement.assumedInjective (DY.TrWire.trWireMsg ver rk c pc ct pq ev) = false := by rfl
-theorem ai_trWire_pack_eq (w : DY.TrWire.TrWireMsg.SubF DY.Bytes) :
-    DY.Libsignal.Composed.Refinement.assumedInjective w.pack = false := by rfl
-theorem ai_kdfExtract_eq (k m : DY.Bytes) :
-    DY.Libsignal.Composed.Refinement.assumedInjective (DY.KdfExtract.kdfExtract k m) = true := by rfl
+    assumedInjective (DY.TrWire.trWireMsg ver rk c pc ct pq ev) = false := by rfl
+theorem ai_trWire_pack_eq (w : DY.TrWire.TrWireMsg.SubF DY.Bytes) : assumedInjective w.pack = false := by rfl
+theorem ai_kdfExtract_eq (k m : DY.Bytes) : assumedInjective (DY.KdfExtract.kdfExtract k m) = true := by rfl
 theorem x25519Key_dhPk_eq (sk : DY.Bytes) :
     DY.X25519.normalizeX25519Key (DY.DiffieHellman.dhPk sk) = DY.DiffieHellman.dhPk sk := by rfl
-theorem length_hmac_symbolic_bridge (k m : DY.Bytes) :
-    (DY.Libsignal.TripleRatchet.hmac k m).length = 32 := by
+theorem length_hmac_symbolic_bridge (k m : DY.Bytes) : (DY.Libsignal.TripleRatchet.hmac k m).length = 32 := by
   simp only [DY.Libsignal.TripleRatchet.hmac, DY.KdfExtract.kdfExtract]
   simp [DY.Bytes.length.eq, DY.KdfExtract.KdfExtract.SubF.length]
 theorem trunc8Length_eq_8 : DY.Trunc.trunc8Length = 8 := by rfl
 theorem spqrHeaded_computeMac_bridge (mk ikS ikR wire : DY.Bytes) :
     DY.Libsignal.Composed.Refinement.spqrHeaded (DY.Libsignal.TripleRatchet.computeMac mk ikS ikR wire) = false := by rfl
-theorem canonicalVariation_eq :
-    DY.TrWire.canonicalVariation =
+theorem canonicalVariation_eq : DY.TrWire.canonicalVariation =
       ⟨4, [], 0, 0, [.known 1 0 0, .known 2 0 0, .known 3 0 0, .known 4 0 0]⟩ := by rfl
 
 @[simp] theorem concatPrefixes_nil (s : DY.Bytes) : _root_.Comparse.concatPrefixes [] s = s := by rfl
@@ -381,8 +364,7 @@ theorem concatPrefixes_append_eq : ∀ (ps₁ ps₂ : List DY.Bytes) (s : DY.Byt
   | [], _, _ => by rfl
   | p :: ps₁, ps₂, s => congrArg (DY.Concat.concat p) (concatPrefixes_append_eq ps₁ ps₂ s)
 
-theorem bool_serialize_singleton (b : Bool) :
-    ∃ ba : ByteArray, ba.size = 1 ∧
+theorem bool_serialize_singleton (b : Bool) : ∃ ba : ByteArray, ba.size = 1 ∧
       (_root_.Comparse.NonExtensibleMessageFormat.bool (Bytes := DY.Bytes)).serialize b =
         [DY.Literal.literalToBytes ba] := by
   unfold _root_.Comparse.NonExtensibleMessageFormat.bool
@@ -402,43 +384,34 @@ theorem slowString_serialize_eq (s : String) :
     (_root_.Comparse.NonExtensibleMessageFormat.slowString (Bytes := DY.Bytes)).serialize s =
       (_root_.Comparse.NonExtensibleMessageFormat.slowNat (Bytes := DY.Bytes)).serialize s.utf8ByteSize ++
         [DY.Literal.literalToBytes s.toUTF8] := by rfl
-theorem uint32_serialize_singleton (x : UInt32) :
-    ∃ b : ByteArray, b.size = 4 ∧
+theorem uint32_serialize_singleton (x : UInt32) : ∃ b : ByteArray, b.size = 4 ∧
       (_root_.Comparse.NonExtensibleMessageFormat.uint32 (Bytes := DY.Bytes)).serialize x =
         [DY.Literal.literalToBytes b] := by
   unfold _root_.Comparse.NonExtensibleMessageFormat.uint32
   exact ⟨_, @Subtype.prop ByteArray (fun a => a.size = 4) _, rfl⟩
-theorem recvChain_serialize_eq (c : DY.Libsignal.TripleRatchet.RecvChain) :
-    (DY.Comparse.ParseableSerializeableNE.mf (a := DY.Libsignal.TripleRatchet.RecvChain)).serialize c =
+theorem recvChain_serialize_eq (c : RecvChain) :
+    (DY.Comparse.ParseableSerializeableNE.mf (a := RecvChain)).serialize c =
       _root_.Comparse.NonExtensibleMessageFormat.slowBytes.serialize c.ratchetKey ++
         (_root_.Comparse.NonExtensibleMessageFormat.slowBytes.serialize c.chainKey ++
           (_root_.Comparse.NonExtensibleMessageFormat.uint32.serialize c.index ++
             _root_.Comparse.NonExtensibleMessageFormat.slowNat.serialize c.rIdx)) := by rfl
-theorem recvList_serialize_nil :
-    (_root_.Comparse.ExtensibleMessageFormat.list
-      (DY.Comparse.ParseableSerializeableNE.mf (a := DY.Libsignal.TripleRatchet.RecvChain))).serialize [] =
+theorem recvList_serialize_nil : (_root_.Comparse.ExtensibleMessageFormat.list
+      (DY.Comparse.ParseableSerializeableNE.mf (a := RecvChain))).serialize [] =
       DY.Literal.literalToBytes .empty := by rfl
-theorem recvList_serialize_cons (d : DY.Libsignal.TripleRatchet.RecvChain)
-    (cs : List DY.Libsignal.TripleRatchet.RecvChain) :
-    (_root_.Comparse.ExtensibleMessageFormat.list
-      (DY.Comparse.ParseableSerializeableNE.mf (a := DY.Libsignal.TripleRatchet.RecvChain))).serialize (d :: cs) =
-      _root_.Comparse.concatPrefixes
-        ((DY.Comparse.ParseableSerializeableNE.mf (a := DY.Libsignal.TripleRatchet.RecvChain)).serialize d)
+theorem recvList_serialize_cons (d : RecvChain) (cs : List RecvChain) : (_root_.Comparse.ExtensibleMessageFormat.list
+      (DY.Comparse.ParseableSerializeableNE.mf (a := RecvChain))).serialize (d :: cs) =
+      _root_.Comparse.concatPrefixes ((DY.Comparse.ParseableSerializeableNE.mf (a := RecvChain)).serialize d)
         ((_root_.Comparse.ExtensibleMessageFormat.list
-          (DY.Comparse.ParseableSerializeableNE.mf (a := DY.Libsignal.TripleRatchet.RecvChain))).serialize cs) := by rfl
-theorem serialize_local_pqxdh_eq_bridge
-    (ls : DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState) :
-    (DY.Comparse.serialize ls : DY.Bytes) =
+          (DY.Comparse.ParseableSerializeableNE.mf (a := RecvChain))).serialize cs) := by rfl
+theorem serialize_local_pqxdh_eq_bridge (ls : LocalState PQXDHState) : (DY.Comparse.serialize ls : DY.Bytes) =
       _root_.Comparse.concatPrefixes
         (_root_.Comparse.NonExtensibleMessageFormat.slowString.serialize ls.participant ++
           (_root_.Comparse.NonExtensibleMessageFormat.bool.serialize ls.state.kind.toBits.1 ++
             _root_.Comparse.NonExtensibleMessageFormat.bool.serialize ls.state.kind.toBits.2))
         ls.state.sk := by
   simp only [← concatPrefixes_append_eq]; rfl
-theorem serialize_local_tr_eq_bridge
-    (ls : DY.PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState) :
-    (DY.Comparse.serialize ls : DY.Bytes) =
-      _root_.Comparse.concatPrefixes
+theorem serialize_local_tr_eq_bridge (ls : LocalState DY.Libsignal.TripleRatchet.TRState) :
+    (DY.Comparse.serialize ls : DY.Bytes) = _root_.Comparse.concatPrefixes
         (_root_.Comparse.NonExtensibleMessageFormat.slowString.serialize ls.participant ++
           (_root_.Comparse.NonExtensibleMessageFormat.slowString.serialize ls.state.peer ++
             (_root_.Comparse.NonExtensibleMessageFormat.slowBytes.serialize ls.state.myIk ++
@@ -453,7 +426,7 @@ theorem serialize_local_tr_eq_bridge
                               (_root_.Comparse.NonExtensibleMessageFormat.slowNat.serialize ls.state.rIdx ++
                                 _root_.Comparse.NonExtensibleMessageFormat.slowBytes.serialize ls.state.spqr))))))))))))
         ((_root_.Comparse.ExtensibleMessageFormat.list
-          (DY.Comparse.ParseableSerializeableNE.mf (a := DY.Libsignal.TripleRatchet.RecvChain))).serialize
+          (DY.Comparse.ParseableSerializeableNE.mf (a := RecvChain))).serialize
           ls.state.recv) := by
   simp only [← concatPrefixes_append_eq]; rfl
 
@@ -461,91 +434,78 @@ theorem alice_utf8_sizes : "alice".utf8ByteSize = 5 ∧ "alice".toUTF8.size = 5 
 theorem bob_utf8_sizes : "bob".utf8ByteSize = 3 ∧ "bob".toUTF8.size = 3 := by decide
 
 theorem ofByteArray_pqxdhLabel_props :
-    (DY.Libsignal.Composed.Refinement.ofByteArray "WhisperText_X25519_SHA-256_CRYSTALS-KYBER-1024".toUTF8).head? = some 0x57#8 ∧
-    (DY.Libsignal.Composed.Refinement.ofByteArray "WhisperText_X25519_SHA-256_CRYSTALS-KYBER-1024".toUTF8).length ≠ 64 :=
+    (ofByteArray "WhisperText_X25519_SHA-256_CRYSTALS-KYBER-1024".toUTF8).head? = some 0x57#8 ∧
+    (ofByteArray "WhisperText_X25519_SHA-256_CRYSTALS-KYBER-1024".toUTF8).length ≠ 64 :=
   ⟨by decide +kernel, by decide +kernel⟩
 
 theorem ofByteArray_whisperRatchet_props :
-    (DY.Libsignal.Composed.Refinement.ofByteArray "WhisperRatchet".toUTF8).head? = some 0x57#8 ∧
-    (DY.Libsignal.Composed.Refinement.ofByteArray "WhisperRatchet".toUTF8).length ≠ 64 :=
+    (ofByteArray "WhisperRatchet".toUTF8).head? = some 0x57#8 ∧
+    (ofByteArray "WhisperRatchet".toUTF8).length ≠ 64 :=
   ⟨by decide +kernel, by decide +kernel⟩
 
 theorem ofByteArray_whisperMessageKeys_props :
-    (DY.Libsignal.Composed.Refinement.ofByteArray "WhisperMessageKeys".toUTF8).head? = some 0x57#8 ∧
-    (DY.Libsignal.Composed.Refinement.ofByteArray "WhisperMessageKeys".toUTF8).length ≠ 64 :=
+    (ofByteArray "WhisperMessageKeys".toUTF8).head? = some 0x57#8 ∧
+    (ofByteArray "WhisperMessageKeys".toUTF8).length ≠ 64 :=
   ⟨by decide +kernel, by decide +kernel⟩
 
-theorem setupPublic_0_bridge (r : DY.Libsignal.Composed.Refinement.ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    DY.Libsignal.Composed.Refinement.setupPublic r 0 =
-      DY.DiffieHellman.dhPk (DY.Libsignal.Composed.Refinement.randTerm 0 32) := by
+theorem setupPublic_0_bridge (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
+    DY.Libsignal.Composed.Refinement.setupPublic r 0 = DY.DiffieHellman.dhPk (randTerm 0 32) := by
   rw [DY.Libsignal.Composed.Refinement.setupPublic, DY.Libsignal.Composed.Refinement.setupSent,
-    Symbolic.Swarm.CREF.b1_setupTrace_eq r hNe]
+    b1_setupTrace_eq r hNe]
   cases r.withOpk <;> rfl
 
-theorem setupPublic_1_bridge (r : DY.Libsignal.Composed.Refinement.ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    DY.Libsignal.Composed.Refinement.setupPublic r 1 =
-      DY.Signature.vk (DY.Libsignal.Composed.Refinement.randTerm 0 32) := by
+theorem setupPublic_1_bridge (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
+    DY.Libsignal.Composed.Refinement.setupPublic r 1 = DY.Signature.vk (randTerm 0 32) := by
   rw [DY.Libsignal.Composed.Refinement.setupPublic, DY.Libsignal.Composed.Refinement.setupSent,
-    Symbolic.Swarm.CREF.b1_setupTrace_eq r hNe]
+    b1_setupTrace_eq r hNe]
   cases r.withOpk <;> rfl
 
-theorem setupPublic_2_bridge (r : DY.Libsignal.Composed.Refinement.ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    DY.Libsignal.Composed.Refinement.setupPublic r 2 =
-      DY.DiffieHellman.dhPk (DY.Libsignal.Composed.Refinement.randTerm 5 32) := by
+theorem setupPublic_2_bridge (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
+    DY.Libsignal.Composed.Refinement.setupPublic r 2 = DY.DiffieHellman.dhPk (randTerm 5 32) := by
   rw [DY.Libsignal.Composed.Refinement.setupPublic, DY.Libsignal.Composed.Refinement.setupSent,
-    Symbolic.Swarm.CREF.b1_setupTrace_eq r hNe]
+    b1_setupTrace_eq r hNe]
   cases r.withOpk <;> rfl
 
-theorem setupPublic_3_bridge (r : DY.Libsignal.Composed.Refinement.ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    DY.Libsignal.Composed.Refinement.setupPublic r 3 =
-      DY.Signature.vk (DY.Libsignal.Composed.Refinement.randTerm 5 32) := by
+theorem setupPublic_3_bridge (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
+    DY.Libsignal.Composed.Refinement.setupPublic r 3 = DY.Signature.vk (randTerm 5 32) := by
   rw [DY.Libsignal.Composed.Refinement.setupPublic, DY.Libsignal.Composed.Refinement.setupSent,
-    Symbolic.Swarm.CREF.b1_setupTrace_eq r hNe]
+    b1_setupTrace_eq r hNe]
   cases r.withOpk <;> rfl
 
-theorem setupPublic_4_bridge (r : DY.Libsignal.Composed.Refinement.ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    DY.Libsignal.Composed.Refinement.setupPublic r 4 =
-      DY.DiffieHellman.dhPk (DY.Libsignal.Composed.Refinement.randTerm 10 32) := by
+theorem setupPublic_4_bridge (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
+    DY.Libsignal.Composed.Refinement.setupPublic r 4 = DY.DiffieHellman.dhPk (randTerm 10 32) := by
   rw [DY.Libsignal.Composed.Refinement.setupPublic, DY.Libsignal.Composed.Refinement.setupSent,
-    Symbolic.Swarm.CREF.b1_setupTrace_eq r hNe]
+    b1_setupTrace_eq r hNe]
   cases r.withOpk <;> rfl
 
-theorem setupPublic_5_bridge (r : DY.Libsignal.Composed.Refinement.ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    DY.Libsignal.Composed.Refinement.setupPublic r 5 =
-      DY.Signature.sign (DY.Libsignal.Composed.Refinement.randTerm 5 32)
-        (DY.Libsignal.Composed.Refinement.randTerm 11 64)
-        (DY.Libsignal.PQXDH.encodeEC (DY.DiffieHellman.dhPk (DY.Libsignal.Composed.Refinement.randTerm 10 32))) := by
+theorem setupPublic_5_bridge (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
+    DY.Libsignal.Composed.Refinement.setupPublic r 5 = DY.Signature.sign (randTerm 5 32) (randTerm 11 64)
+        (DY.Libsignal.PQXDH.encodeEC (DY.DiffieHellman.dhPk (randTerm 10 32))) := by
   rw [DY.Libsignal.Composed.Refinement.setupPublic, DY.Libsignal.Composed.Refinement.setupSent,
-    Symbolic.Swarm.CREF.b1_setupTrace_eq r hNe]
+    b1_setupTrace_eq r hNe]
   cases r.withOpk <;> rfl
 
-theorem setupPublic_6_bridge (r : DY.Libsignal.Composed.Refinement.ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    DY.Libsignal.Composed.Refinement.setupPublic r 6 =
-      DY.PQKem.kemPk (DY.Libsignal.Composed.Refinement.randTerm 16 64) :=
+theorem setupPublic_6_bridge (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
+    DY.Libsignal.Composed.Refinement.setupPublic r 6 = DY.PQKem.kemPk (randTerm 16 64) :=
   Symbolic.Swarm.CREF.b1_setupPublic_6 r hNe
 
-theorem setupPublic_7_bridge (r : DY.Libsignal.Composed.Refinement.ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    DY.Libsignal.Composed.Refinement.setupPublic r 7 =
-      DY.Signature.sign (DY.Libsignal.Composed.Refinement.randTerm 5 32)
-        (DY.Libsignal.Composed.Refinement.randTerm 17 64)
-        (DY.Libsignal.PQXDH.encodeKEM (DY.PQKem.kemPk (DY.Libsignal.Composed.Refinement.randTerm 16 64))) := by
+theorem setupPublic_7_bridge (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
+    DY.Libsignal.Composed.Refinement.setupPublic r 7 = DY.Signature.sign (randTerm 5 32) (randTerm 17 64)
+        (DY.Libsignal.PQXDH.encodeKEM (DY.PQKem.kemPk (randTerm 16 64))) := by
   rw [DY.Libsignal.Composed.Refinement.setupPublic, DY.Libsignal.Composed.Refinement.setupSent,
-    Symbolic.Swarm.CREF.b1_setupTrace_eq r hNe]
+    b1_setupTrace_eq r hNe]
   cases r.withOpk <;> rfl
 
-theorem spqrSend_spqrInit_key_eq (a p coins : DY.Bytes) :
-    (DY.Spqr.spqrSend (DY.Spqr.spqrInit a p) coins).2.1 =
+theorem spqrSend_spqrInit_key_eq (a p coins : DY.Bytes) : (DY.Spqr.spqrSend (DY.Spqr.spqrInit a p) coins).2.1 =
       DY.Spqr.spqrChainKey a p (DY.Spqr.encodeSpqrIndexTerm 1) := by
   simp [DY.Spqr.spqrSend, DY.Spqr.spqrInit, DY.BytesView.view_pack]
-theorem spqrSend_after_send_key_eq (st c c' : DY.Bytes) :
-    (DY.Spqr.spqrSend (DY.Spqr.spqrSend st c).1 c').2.1 =
+theorem spqrSend_after_send_key_eq (st c c' : DY.Bytes) : (DY.Spqr.spqrSend (DY.Spqr.spqrSend st c).1 c').2.1 =
       ({ st := (DY.Spqr.spqrSend st c).1, coins := c' } : DY.Spqr.SendKey.SubF DY.Bytes).pack := by
   rfl
 theorem spqrRecv_spqrInit_spqrB2A_eq_bridge {pqr pq st' own : DY.Bytes} {idx : UInt32}
-    (h : DY.Spqr.spqrRecv (DY.Spqr.spqrInit pqr DY.Libsignal.TripleRatchet.spqrB2A) pq idx =
-      some (st', own)) :
+    (h : DY.Spqr.spqrRecv (DY.Spqr.spqrInit pqr DY.Libsignal.TripleRatchet.spqrB2A) pq idx = some (st', own)) :
     own = if idx = 0 then DY.Spqr.zeroKey
-      else DY.Spqr.spqrChainKey pqr DY.Libsignal.TripleRatchet.spqrA2B (DY.Spqr.encodeSpqrIndexTerm idx) := by
+      else DY.Spqr.spqrChainKey pqr spqrA2B (DY.Spqr.encodeSpqrIndexTerm idx) := by
   have hdir : DY.Spqr.spqrParamsDir? DY.Libsignal.TripleRatchet.spqrB2A = some .b2a := by rfl
   simp only [DY.Spqr.spqrRecv, DY.Spqr.spqrInit, DY.BytesView.view_pack, hdir] at h
   split at h
@@ -558,8 +518,7 @@ theorem spqrRecv_spqrInit_spqrB2A_eq_bridge {pqr pq st' own : DY.Bytes} {idx : U
 theorem not_eventLoggedAt_nil {E : Type} [DY.ExecTraceTypes.Has (DY.ProtocolEvent.ExecEntryT E)]
     {ev : E} {j : Nat} (h : (DY.Trace.nil : DY.ExecTrace).EventLoggedAt ev j) : False := by
   cases h
-theorem getMessageSentAt_eq_at? (tr : DY.ExecTrace) (i : Nat) :
-    tr.getMessageSentAt i =
+theorem getMessageSentAt_eq_at? (tr : DY.ExecTrace) (i : Nat) : tr.getMessageSentAt i =
       match (tr.at? i : Option DY.Network.ExecEntryT) with
       | some ⟨m⟩ => some m
       | none => none := by
@@ -581,8 +540,7 @@ theorem getEventAt_eq_at? (E : Type) [DY.ExecTraceTypes.Has (DY.ProtocolEvent.Ex
       | none => none := by
   unfold DY.Trace.getEventAt
   rcases (tr.at? j : Option (DY.ProtocolEvent.ExecEntryT E)) with _ | ⟨ev⟩ <;> rfl
-theorem traceful_run_bind_snd {α β : Type} (x : DY.Traceful α)
-    (f : α → DY.Traceful β) (tr : DY.ExecTrace) :
+theorem traceful_run_bind_snd {α β : Type} (x : DY.Traceful α) (f : α → DY.Traceful β) (tr : DY.ExecTrace) :
     ((x >>= f).run tr).2.val =
       match (x.run tr).1 with
       | some a => ((f a).run (x.run tr).2.val).2.val
@@ -605,17 +563,14 @@ theorem traceful_run_bind_snd {α β : Type} (x : DY.Traceful α)
 @[simp] theorem monadLift_err_snd_eq {α : Type} (x : DY.Err α) (tr : DY.ExecTrace) :
     ((liftM x : DY.Traceful α).run tr).2.val = tr := by
   cases x <;> rfl
-theorem storeLocalState_tr_snd_eq (p : DY.Participant) (st : DY.Libsignal.TripleRatchet.TRState)
-    (tr : DY.ExecTrace) :
-    ((DY.PersistentLocalState.storeLocalState p st).run tr).2.val =
-      tr.append (⟨({ participant := p, state := st } : DY.PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState)⟩ :
-        DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState)) := by
+theorem storeLocalState_tr_snd_eq (p : DY.Participant) (st : DY.Libsignal.TripleRatchet.TRState) (tr : DY.ExecTrace) :
+    ((storeLocalState p st).run tr).2.val =
+      tr.append (⟨({ participant := p, state := st } : LocalState DY.Libsignal.TripleRatchet.TRState)⟩ :
+        DY.PersistentGlobalState.State.ExecEntryT (LocalState DY.Libsignal.TripleRatchet.TRState)) := by
   rfl
-theorem storeLocalState_pq_snd_eq (p : DY.Participant) (st : DY.Libsignal.PQXDH.PQXDHState)
-    (tr : DY.ExecTrace) :
-    ((DY.PersistentLocalState.storeLocalState p st).run tr).2.val =
-      tr.append (⟨({ participant := p, state := st } : DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState)⟩ :
-        DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState)) := by
+theorem storeLocalState_pq_snd_eq (p : DY.Participant) (st : PQXDHState) (tr : DY.ExecTrace) :
+    ((storeLocalState p st).run tr).2.val = tr.append (⟨({ participant := p, state := st } : LocalState PQXDHState)⟩ :
+        DY.PersistentGlobalState.State.ExecEntryT (LocalState PQXDHState)) := by
   rfl
 theorem aliceStart_cont_run_snd_eq (tr : DY.ExecTrace) (a b : DY.Participant)
     (o : DY.Libsignal.PQXDH.AliceHandshakeOut) :
@@ -629,7 +584,7 @@ theorem aliceStart_cont_run_snd_eq (tr : DY.ExecTrace) (a b : DY.Participant)
         sid := DY.Concat.concat (DY.DiffieHellman.dhPk dhsA) o.keys.rk,
         initiator := true, rIdx := 1,
         recv := [{ ratchetKey := o.spk, chainKey := o.keys.ck, index := 0, rIdx := 1 }],
-        spqr := DY.Spqr.spqrInit o.keys.pqr DY.Libsignal.TripleRatchet.spqrA2B }
+        spqr := DY.Spqr.spqrInit o.keys.pqr spqrA2B }
       let _ ← DY.Network.sendMessage o.ek
       let _ ← DY.Network.sendMessage o.ct
       let doneIdx ← DY.Libsignal.TripleRatchet.traceLength
@@ -638,9 +593,9 @@ theorem aliceStart_cont_run_snd_eq (tr : DY.ExecTrace) (a b : DY.Participant)
       DY.ProtocolEvent.logEvent
         (DY.Libsignal.TripleRatchet.TREvent.InitSession a b (DY.DiffieHellman.dhPk dhsA) o.spk)
       DY.ProtocolEvent.logEvent (DY.Libsignal.Composed.ComposedEvent.HandshakeSession (stA.sessionInfo a) doneIdx)
-      DY.PersistentLocalState.storeLocalState a stA).run
+      storeLocalState a stA).run
       ((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨32⟩ : DY.Random.ExecEntryT))).2.val =
-    let dhsA := DY.Libsignal.Composed.Refinement.randTerm (tr.length + 2) 32
+    let dhsA := randTerm (tr.length + 2) 32
     let (rkA, cksA) := DY.Libsignal.TripleRatchet.createChain o.keys.rk o.spk dhsA
     let stA : DY.Libsignal.TripleRatchet.TRState := {
       peer := b, myIk := DY.Libsignal.PQXDH.serializedIk o.ikA,
@@ -649,23 +604,21 @@ theorem aliceStart_cont_run_snd_eq (tr : DY.ExecTrace) (a b : DY.Participant)
       sid := DY.Concat.concat (DY.DiffieHellman.dhPk dhsA) o.keys.rk,
       initiator := true, rIdx := 1,
       recv := [{ ratchetKey := o.spk, chainKey := o.keys.ck, index := 0, rIdx := 1 }],
-      spqr := DY.Spqr.spqrInit o.keys.pqr DY.Libsignal.TripleRatchet.spqrA2B }
+      spqr := DY.Spqr.spqrInit o.keys.pqr spqrA2B }
     ((((((((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨32⟩ : DY.Random.ExecEntryT)).append
       (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨o.ek⟩ : DY.Network.ExecEntryT)).append
       (⟨o.ct⟩ : DY.Network.ExecEntryT)).append
       (⟨DY.Libsignal.PQXDH.PQXDHEvent.AliceDone a b o.ikA o.ikB o.spk o.pqpk o.opk o.ek o.ct o.keys⟩ :
         DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent)).append
       (⟨DY.Libsignal.TripleRatchet.TREvent.InitSession a b (DY.DiffieHellman.dhPk dhsA) o.spk⟩ :
-        DY.ProtocolEvent.ExecEntryT DY.Libsignal.TripleRatchet.TREvent)).append
+        DY.ProtocolEvent.ExecEntryT TREvent)).append
       (⟨DY.Libsignal.Composed.ComposedEvent.HandshakeSession (stA.sessionInfo a) (tr.length + 5)⟩ :
         DY.ProtocolEvent.ExecEntryT DY.Libsignal.Composed.ComposedEvent)).append
-      (⟨{ participant := a, state := stA }⟩ :
-        DY.PersistentGlobalState.State.ExecEntryT
-          (DY.PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState)) := by rfl
+      (⟨{ participant := a, state := stA }⟩ : DY.PersistentGlobalState.State.ExecEntryT
+          (LocalState DY.Libsignal.TripleRatchet.TRState)) := by rfl
 theorem logEvent_snd_eq {E : Type} [DY.ExecTraceTypes.Has (DY.ProtocolEvent.ExecEntryT E)]
     (ev : E) (tr : DY.ExecTrace) :
-    ((DY.ProtocolEvent.logEvent ev).run tr).2.val =
-      tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT E) := by
+    ((DY.ProtocolEvent.logEvent ev).run tr).2.val = tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT E) := by
   rfl
 theorem getEntry_run_eq (E : Type) [DY.ExecTraceTypes.Has E] (idx : Nat) (tr : DY.ExecTrace) :
     ((DY.getEntry idx : DY.Traceful E).run tr).1 = (tr.at? idx : Option E) ∧
@@ -682,14 +635,12 @@ theorem requireTracePredicate_run_eq (P : DY.ExecTrace → Bool) (tr : DY.ExecTr
     ((DY.Libsignal.PQXDH.guardTrace P).run tr).2.val = tr := by
   exact ⟨rfl, rfl⟩
 theorem getGlobalState_snd_eq {StateT : Type}
-    [DY.ExecTraceTypes.Has (DY.PersistentGlobalState.State.ExecEntryT StateT)]
-    (i : Nat) (tr : DY.ExecTrace) :
+    [DY.ExecTraceTypes.Has (DY.PersistentGlobalState.State.ExecEntryT StateT)] (i : Nat) (tr : DY.ExecTrace) :
     (((DY.PersistentGlobalState.getGlobalState i : DY.Traceful StateT)).run tr).2.val = tr := by
   unfold DY.PersistentGlobalState.getGlobalState
   rw [traceful_run_bind_snd, (getEntry_run_eq (DY.PersistentGlobalState.State.ExecEntryT StateT) i tr).2]
   split <;> rfl
-theorem getLocalState_snd_eq {StateT : Type}
-    [DY.ExecTraceTypes.Has (DY.PersistentLocalState.State.ExecEntryT StateT)]
+theorem getLocalState_snd_eq {StateT : Type} [DY.ExecTraceTypes.Has (DY.PersistentLocalState.State.ExecEntryT StateT)]
     (me : DY.Participant) (i : Nat) (tr : DY.ExecTrace) :
     (((DY.PersistentLocalState.getLocalState me i : DY.Traceful StateT)).run tr).2.val = tr := by
   unfold DY.PersistentLocalState.getLocalState
@@ -701,19 +652,17 @@ theorem getLocalState_snd_eq {StateT : Type}
     · rw [DY.Traceful.run_pure]; dsimp only; split <;> rfl
     · split <;> rfl
   · rfl
-theorem genRand_snd_eq (n : Nat) (tr : DY.ExecTrace) :
-    ((DY.Random.genRand n : DY.Traceful DY.Bytes).run tr).2.val =
+theorem genRand_snd_eq (n : Nat) (tr : DY.ExecTrace) : ((DY.Random.genRand n : DY.Traceful DY.Bytes).run tr).2.val =
       tr.append (⟨n⟩ : DY.Random.ExecEntryT) := by rfl
 
-theorem run_sendMessage_bind_snd {α : Type} (msg : DY.Bytes) (f : Nat → DY.Traceful α)
-    (tr : DY.ExecTrace) :
+theorem run_sendMessage_bind_snd {α : Type} (msg : DY.Bytes) (f : Nat → DY.Traceful α) (tr : DY.ExecTrace) :
     ((DY.Network.sendMessage msg >>= f).run tr).2.val =
       ((f tr.length).run (tr.append (⟨msg⟩ : DY.Network.ExecEntryT))).2.val := by rfl
 
 theorem messageEncrypt_cont_run_snd_eq (tr₂ : DY.ExecTrace) (me : DY.Participant)
     (sIdx : Nat) (stA : DY.Libsignal.TripleRatchet.TRState) (cl : Nat) (pqSalt : DY.Bytes) :
-    let m := DY.Libsignal.Composed.Refinement.randTerm tr₂.length 32
-    let coins := DY.Libsignal.Composed.Refinement.randTerm (tr₂.length + 1) cl
+    let m := randTerm tr₂.length 32
+    let coins := randTerm (tr₂.length + 1) cl
     let spqr' := (DY.Spqr.spqrSend stA.spqr coins).1
     let key := (DY.Spqr.spqrSend stA.spqr coins).2.1
     let pqMsg := (DY.Spqr.spqrSend stA.spqr coins).2.2
@@ -723,8 +672,7 @@ theorem messageEncrypt_cont_run_snd_eq (tr₂ : DY.ExecTrace) (me : DY.Participa
     let seed := (DY.Libsignal.TripleRatchet.kdfCk stA.cks).2
     let keys := DY.Libsignal.TripleRatchet.trMsgKeys pqSalt seed
     let ct := DY.SymEnc.symEnc keys.cipherKey keys.iv m
-    let wire := DY.Libsignal.TripleRatchet.trHonestWireMsg
-      (DY.DiffieHellman.dhPk stA.dhs) stA.ns stA.pn ct pqMsg
+    let wire := DY.Libsignal.TripleRatchet.trHonestWireMsg (DY.DiffieHellman.dhPk stA.dhs) stA.ns stA.pn ct pqMsg
     let mac := DY.Libsignal.TripleRatchet.computeMac keys.macKey stA.myIk stA.peerIk wire
     let out := DY.Concat.concat wire mac
     let stA' : DY.Libsignal.TripleRatchet.TRState :=
@@ -732,19 +680,15 @@ theorem messageEncrypt_cont_run_snd_eq (tr₂ : DY.ExecTrace) (me : DY.Participa
     ((do
       DY.ProtocolEvent.logEvent
         (DY.Libsignal.TripleRatchet.TREvent.Sent me stA.peer (DY.DiffieHellman.dhPk stA.dhs) stA.ns m)
-      let _ ← DY.Libsignal.TripleRatchet.logMessageKeyAndStore
-        me (stA.sessionInfo me) .sender
+      let _ ← DY.Libsignal.TripleRatchet.logMessageKeyAndStore me (stA.sessionInfo me) .sender
         seed pqSalt stA.ns stA.rIdx sIdx stA'
       DY.Network.sendMessage (DY.Concat.concat wire mac)).run trPre).2.val =
-    (((trPre.append
-      (⟨DY.Libsignal.TripleRatchet.TREvent.Sent me stA.peer (DY.DiffieHellman.dhPk stA.dhs) stA.ns m⟩ :
-        DY.ProtocolEvent.ExecEntryT DY.Libsignal.TripleRatchet.TREvent)).append
-      (⟨DY.Libsignal.TripleRatchet.TREvent.MessageKey (stA.sessionInfo me) .sender
-        seed pqSalt stA.ns stA.rIdx sIdx⟩ :
-        DY.ProtocolEvent.ExecEntryT DY.Libsignal.TripleRatchet.TREvent)).append
-      (⟨{ participant := me, state := stA' }⟩ :
-        DY.PersistentGlobalState.State.ExecEntryT
-          (DY.PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState))).append
+    (((trPre.append (⟨DY.Libsignal.TripleRatchet.TREvent.Sent me stA.peer (DY.DiffieHellman.dhPk stA.dhs) stA.ns m⟩ :
+        DY.ProtocolEvent.ExecEntryT TREvent)).append
+      (⟨DY.Libsignal.TripleRatchet.TREvent.MessageKey (stA.sessionInfo me) .sender seed pqSalt stA.ns stA.rIdx sIdx⟩ :
+        DY.ProtocolEvent.ExecEntryT TREvent)).append
+      (⟨{ participant := me, state := stA' }⟩ : DY.PersistentGlobalState.State.ExecEntryT
+          (LocalState DY.Libsignal.TripleRatchet.TRState))).append
       (⟨out⟩ : DY.Network.ExecEntryT) := by rfl
 
 end Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse

@@ -33,11 +33,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedTrackSpecs
 
 open Arm64 (leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac SepProp MachineRegs StackBelow Entails Reaches regsOwn ptsTo ptsToUninit ptsToUninit_add
   ptsTo_uninit_of_full sepConj_mono sepConj_mono_left bupd_frame_r bupd_frame_l bupd_trans
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.SHA3 (sha3_512List)
 open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedDefs (
   generateKeypairAtom FromSeedPlacement FromSeedLoadedCtx
@@ -101,7 +101,7 @@ theorem polyVec3Sep_to_uninit (base : BitVec 64) (v : Fin 3 → Poly16) :
       |==> (ptsToUninit base 512 ∗ ptsToUninit (base + 0x0200#64) 512 ∗
        ptsTo (base + 0x0400#64) .full (poly32Bytes (PolyVec128 (v 2)))) :=
     Entails.trans
-      (Carbon.sepConj_mono_right _ (Entails.trans (sepConj_mono_left _ h1) (bupd_frame_r _ _)))
+      (AtomSep.sepConj_mono_right _ (Entails.trans (sepConj_mono_left _ h1) (bupd_frame_r _ _)))
       (bupd_frame_l _ _)
   have hstep3 :
       (ptsToUninit base 512 ∗ ptsToUninit (base + 0x0200#64) 512 ∗
@@ -109,7 +109,7 @@ theorem polyVec3Sep_to_uninit (base : BitVec 64) (v : Fin 3 → Poly16) :
       |==> (ptsToUninit base 512 ∗ ptsToUninit (base + 0x0200#64) 512 ∗
        ptsToUninit (base + 0x0400#64) 512) :=
     Entails.trans
-      (Carbon.sepConj_mono_right _ (Entails.trans (Carbon.sepConj_mono_right _ h2) (bupd_frame_l _ _)))
+      (AtomSep.sepConj_mono_right _ (Entails.trans (AtomSep.sepConj_mono_right _ h2) (bupd_frame_l _ _)))
       (bupd_frame_l _ _)
   have hmerge :
       (ptsToUninit base 512 ∗ ptsToUninit (base + 0x0200#64) 512 ∗
@@ -118,9 +118,9 @@ theorem polyVec3Sep_to_uninit (base : BitVec 64) (v : Fin 3 → Poly16) :
         ptsToUninit_add (by decide), ptsToUninit_add (by decide)]
     simp only [BitVec.add_assoc]; rfl
   rw [← hmerge]
-  have h12 := Entails.trans hstep1 (Carbon.bupd_mono hstep2)
+  have h12 := Entails.trans hstep1 (AtomSep.bupd_mono hstep2)
   rw [bupd_trans] at h12
-  have h123 := Entails.trans h12 (Carbon.bupd_mono hstep3)
+  have h123 := Entails.trans h12 (AtomSep.bupd_mono hstep3)
   rw [bupd_trans] at h123
   exact h123
 

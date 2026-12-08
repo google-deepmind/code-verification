@@ -10,7 +10,7 @@ limitations under the License.
 module
 
 public import Arm64.Trusted.ISA.Decode
-public import Arm64.Trusted.Object.Reloc
+public import ProofLib.Object.Reloc
 public import ProofLib.Object.Types
 public import ProofLib.BV.EvalPure
 
@@ -19,14 +19,14 @@ public import ProofLib.BV.EvalPure
 
 - **Layer / Role**: Untrusted proof infrastructure (`ProofLib:Proof`, `Init`-only).
 - **Purpose**: Symbolic decode (`Arm64.decode`) and pure single-step evaluation
-  (`Carbon.evalPureInstr?`) theorems for relocated 32-bit AArch64 instruction words
+  (`AtomSep.evalPureInstr?`) theorems for relocated 32-bit AArch64 instruction words
   (`adrpWord`, `adrWord`, `lo12Word`, `ldrToAddWord`, `branchWord`, `imm19Word`, `tstbr14Word`)
   over symbolic 64-bit addresses `pc`, `target`, and `dest`.
 -/
 
 @[expose] public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 open Arm64.Obj
@@ -1653,4 +1653,4 @@ theorem decode_tlsieMovkWord_eval (w : BitVec 32) (pc target : BitVec 64) (rb : 
   ⟨_, decode_tlsieMovkWord w target,
     evalPureInstr?_tlsieMovk pc target (Reg.fromZRBits (w.extractLsb' 0 5)) rb⟩
 
-end Carbon
+end AtomSep

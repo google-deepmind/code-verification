@@ -27,6 +27,7 @@ import LibsignalBinary.Proofs.Cli.StoresDefs
 import LibsignalBinary.Proofs.Cli.StoresDrop1
 import LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom
 import LibsignalBinary.Proofs.Cli.MainRunInit1
+import LibsignalBinary.Proofs.Common.RflKernel
 import GeneratedLean.CliAtoms
 
 /-!
@@ -48,13 +49,13 @@ namespace LibsignalBinary.Proofs.Cli.MainRunKeygenLoopOpk
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent CalleeSavedPreserved Dfrac Entails Reaches ReachesAt
   GName MachineRegs CodeAtomLoaded regsOwn StackBelow
   emp ptsTo ptsToU64 ptsToUninit ptsTo_append ptsToUninit_add
   sepExists_elim sepExists_intro sepConj_assoc pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement)
+open AtomSep.ObjLink (CodeAtom LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngBlock)
 open CryptoGames.LibsignalSession (PublicKey KeyPair)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
@@ -73,8 +74,9 @@ open LibsignalBinary.Proofs.Cli.ExtDepsTypes (DirOwn StoresState StoresOwn)
 open LibsignalBinary.Proofs.Cli.StoresDefs (oneTimePreKeysDirBytes dirUpsert_length_le)
 open LibsignalBinary.Proofs.Cli.StoresDrop1 (reaches_forget_ptsTo reaches_merge_uninit)
 open LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom (
-  checkSubCodeAtom shiftAtomPl shiftAtomPl_no_veneers
+  carveSubAtom checkSubCodeAtom shiftAtomPl shiftAtomPl_no_veneers
 )
+open scoped LibsignalBinary.Proofs.Common.RflKernel
 open LibsignalBinary.Proofs.Cli.HrmSpecs (CliAllPlacement CliAllLoadedCtx cliRunAtom)
 open LibsignalBinary.Proofs.Cli.MainRunInit1 (
   reaches_enter_cliRunSub reaches_exit_cliRunSub liftRunSymOk liftRunAtomOk
@@ -97,7 +99,7 @@ open LibsignalBinary.Proofs.Cli.MainRunKeygenBase (
   cliOneTimePreKeyFilesSaveDeserSpec_frameX16 cliOneTimePreKeyFilesSaveDeserSpec_frameX30
   cliPublicFilesOneTimePreKeyDeserSpec_frameX16 cliPublicFilesOneTimePreKeyDeserSpec_frameX30
   KeygenRunDeps KeygenEpilogueFrame KeygenLoopScratch KeygenPreludeLiveFrame
-  KeygenLoopInv KeygenMidLoopInv
+  KeygenLoopInv KeygenMidLoopInv reaches_open_resUnit reaches_forget_resUnit
 )
 open LibsignalBinary.Generated.Cli (
   cst8Atom
@@ -121,32 +123,10 @@ attribute [local simp]
 
 /-- Carved 104-byte (`0x68` B) sub-atom for `cliRunAtom + 0x1c70..+0x1cd8` (`C13`). -/
 private def cliRunSub1c70Atom : CodeAtom :=
-  { id := { unit := "__cli_run_sub", idx := 0x1c70 }, align := 4,
-    bytes := [
-      0xdf#8, 0x02#8, 0x08#8, 0x6b#8, 0xe0#8, 0x43#8, 0x13#8, 0x91#8,
-      0xa1#8, 0x47#8, 0x00#8, 0xd1#8, 0xd5#8, 0x26#8, 0x96#8, 0x1a#8,
-      0x00#8, 0x00#8, 0x00#8, 0x94#8, 0xe8#8, 0x03#8, 0x0e#8, 0x91#8,
-      0xe1#8, 0x43#8, 0x13#8, 0x91#8, 0xe0#8, 0x03#8, 0x16#8, 0x2a#8,
-      0x00#8, 0x00#8, 0x00#8, 0x94#8, 0xe0#8, 0x07#8, 0x40#8, 0x91#8,
-      0x61#8, 0x22#8, 0x03#8, 0x91#8, 0xe3#8, 0x03#8, 0x0e#8, 0x91#8,
-      0x00#8, 0x40#8, 0x1d#8, 0x91#8, 0xe2#8, 0x03#8, 0x16#8, 0x2a#8,
-      0x00#8, 0x00#8, 0x00#8, 0x94#8, 0xe8#8, 0xab#8, 0x4b#8, 0xf9#8,
-      0x1f#8, 0x09#8, 0x00#8, 0xb1#8, 0x41#8, 0x6c#8, 0x00#8, 0x54#8,
-      0xe0#8, 0x07#8, 0x40#8, 0x91#8, 0x61#8, 0x62#8, 0x04#8, 0x91#8,
-      0xe2#8, 0x03#8, 0x0e#8, 0x91#8, 0x00#8, 0x40#8, 0x1d#8, 0x91#8,
-      0x00#8, 0x00#8, 0x00#8, 0x94#8, 0xe8#8, 0xab#8, 0x4b#8, 0xf9#8,
-      0x1f#8, 0x09#8, 0x00#8, 0xb1#8, 0x41#8, 0x6b#8, 0x00#8, 0x54#8
-    ],
-    relocs := [
-      { offset := 0x10, kind := .call26, target := .atom keyPairGenerateCoinsAtom.id 0, addend := 0 },
-      { offset := 0x20, kind := .call26, target := .sym preKeyRecordNewSym false, addend := 0 },
-      { offset := 0x38, kind := .call26, target := .atom cliOneTimePreKeyFilesSaveAtom.id 0, addend := 0 },
-      { offset := 0x58, kind := .call26, target := .atom cliPublicFilesOneTimePreKeyAtom.id 0, addend := 0 }
-    ] }
+  carveSubAtom cliRunAtom "__cli_run_sub" 0x1c70 0x68
 
-set_option maxRecDepth 100000 in
 private theorem cliRunSub1c70Atom_ok :
-    checkSubCodeAtom cliRunAtom cliRunSub1c70Atom 0x1c70 = true := by decide
+    checkSubCodeAtom cliRunAtom cliRunSub1c70Atom 0x1c70 = true := by rfl_kernel
 
 private theorem keygenCurveKeyPair_drop (tape : List (BitVec 8)) (off : Nat) :
     keygenCurveKeyPair (tape.drop off) 0 = keygenCurveKeyPair tape off := by
@@ -156,17 +136,7 @@ private theorem tape_take_min_append (tape : List (BitVec 8)) (off : Nat) :
     tape.take (Nat.min off tape.length) ++
       (tape.drop off).take (Nat.min (tape.drop off).length 32) =
       tape.take (Nat.min (off + 32) tape.length) := by
-  have h1 : tape.take (Nat.min off tape.length) = tape.take off := by
-    rw [List.take_eq_take_iff]; simp
-  have h2 : (tape.drop off).take (Nat.min (tape.drop off).length 32) = (tape.drop off).take 32 := by
-    rw [List.take_eq_take_iff]; simp [Nat.min_comm]
-  have h3 : tape.take (Nat.min (off + 32) tape.length) = tape.take (off + 32) := by
-    rw [List.take_eq_take_iff]; simp
-  rw [h1, h2, h3]
-  have hsplit : tape.take (off + 32) = (tape.take (off + 32)).take off ++ (tape.take (off + 32)).drop off :=
-    (List.take_append_drop off (tape.take (off + 32))).symm
-  rw [hsplit, List.take_take, Nat.min_eq_left (by omega), List.drop_take,
-    show off + 32 - off = 32 by omega]
+  simpa [Nat.min_comm] using LibsignalBinary.Proofs.Cli.Coins.tape_take_min_append tape off 32
 
 private theorem tape_drop_min_32 (tape : List (BitVec 8)) (off : Nat) :
     (tape.drop off).drop (Nat.min (tape.drop off).length 32) = tape.drop (off + 32) := by
@@ -223,34 +193,6 @@ private theorem reaches_forget_keyPairAt {onExit : ProcessOutcome → Prop} {pc 
   refine reaches_forget_ptsTo ptr 32 (by sep_frame; exact Entails.rfl) (by simp) ?_
   refine reaches_forget_ptsTo (ptr + 32#64) 32 (by sep_frame; exact Entails.rfl) (by simp) ?_
   exact reaches_merge_uninit ptr 32 32 (by decide) (by sep_frame; exact Entails.rfl)
-    (Reaches.mono_pre (by sep_perm) hk)
-
-private theorem reaches_open_resUnit {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P R : SepProp} {post : BitVec 64 → SepProp}
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64)
-    (hperm : P ⊢ ResultNeg2AnyErrOwn block 0 (fun _ _ _ => emp) ptr .full (some ()) ∗ R)
-    (hk : ∀ pad : List (BitVec 8), pad.length = 40 →
-      Reaches onExit pc (ptsToU64 ptr .full resultOkNeg2Word ∗ ptsTo (ptr + 8#64) .full pad ∗ R) post) :
-    Reaches onExit pc P post := by
-  refine Reaches.mono_pre hperm ?_
-  dsimp only [ResultNeg2AnyErrOwn]
-  rw [Carbon.sepExists_sepConj_left]
-  apply Reaches.exists_left; intro pad
-  rw [sepConj_assoc]
-  apply Reaches.pure_left; rintro ⟨_, _, hpad⟩
-  exact Reaches.mono_pre (by sep_cancel) (hk pad hpad)
-
-private theorem reaches_forget_resUnit {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {P R : SepProp} {post : BitVec 64 → SepProp}
-    (ptr : BitVec 64) {pad : List (BitVec 8)} (hpad : pad.length = 40)
-    (hperm : P ⊢ (ptsToU64 ptr .full resultOkNeg2Word ∗ ptsTo (ptr + 8#64) .full pad) ∗ R)
-    (hk : Reaches onExit pc (ptsToUninit ptr 48 ∗ R) post) :
-    Reaches onExit pc P post := by
-  refine Reaches.mono_pre hperm ?_
-  dsimp only [ptsToU64]
-  refine reaches_forget_ptsTo ptr 8 (by sep_frame; exact Entails.rfl) rfl ?_
-  refine reaches_forget_ptsTo (ptr + 8#64) 40 (by sep_frame; exact Entails.rfl) hpad ?_
-  exact reaches_merge_uninit ptr 8 40 (by decide) (by sep_frame; exact Entails.rfl)
     (Reaches.mono_pre (by sep_perm) hk)
 
 private theorem dirPutStringPoolPhys_le (len : Nat) :
@@ -387,7 +329,7 @@ theorem run_keygen_loop_opk_at
     have := inv.hk_lt; have := inv.hn_le
     dsimp only [st]; exact ⟨by omega, by omega⟩
   have h_kp_atom : ∀ sretPtr rngPtr nextPtr dqTape tape,
-      Carbon.AbiCallOk onExit (pl.atomAddr keyPairGenerateCoinsAtom.id) ctx
+      AtomSep.AbiCallOk onExit (pl.atomAddr keyPairGenerateCoinsAtom.id) ctx
         (LibsignalBinary.Proofs.Cli.MainRunKeygenBase.keyPairGenerateSpec pl sretPtr rngPtr nextPtr dqTape tape) := by
     intro sretPtr rngPtr nextPtr dqTape tape
     rw [← deps.crypto.sym_keypair_generate]
@@ -559,7 +501,7 @@ theorem run_keygen_loop_opk_at
   have hsimd4 : RunSimdSaved rb0 _ :=
     runSimdSaved_step hcs4 (runSimdSaved_step hcs3 (runSimdSaved_step hcs2 (runSimdSaved_step hcs1 hsimd)))
   sym_bind_regs rb1
-  refine Reaches.mono_pre ?_ (Carbon.Reaches.refl_post onExit _ _)
+  refine Reaches.mono_pre ?_ (AtomSep.Reaches.refl_post onExit _ _)
   refine pure_sepConj_intro_left rfl ?_
   refine Entails.trans ?_ (sepExists_intro _ rb1)
   refine Entails.trans ?_ (sepExists_intro _ mid)

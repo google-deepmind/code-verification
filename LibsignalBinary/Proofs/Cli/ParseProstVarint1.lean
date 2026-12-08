@@ -35,13 +35,13 @@ namespace LibsignalBinary.Proofs.Cli.ParseProstVarint1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec SepProp Dfrac Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU64 ptsToUninit regsOwn StackBelow Reaches
   sepExists sepExists_intro sepExists_elim sepExists_mono
   pure_sepConj_intro_left pure_sepConj_elim_left sepConj_mono_left sepConj_mono_right ptsTo_append
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   AtomId TargetRef RelocSite CodeAtom LinkPlacement CodeAtomLoaded
   relocSiteAt relaxableAdrpAddAt relaxableGotPairAt relaxableTlsIePairAt
   singleRelocRealizesWord codeAtomRealizesWords codeAtomRealizesSlice
@@ -142,19 +142,7 @@ directly over `CryptoVerification.LibsignalProtoCodec.decodeVarint`. -/
       CliProstDecodeErr0Own block rb'.x1 ∗
       heap (physAvail - mallocPhysCost 72) (slotsAvail - mallocSlotsCost 72)
 
-theorem cliProstDecodeVarintSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (bs : List (BitVec 8)) (pa sa sn : Nat) :
-    (cliProstDecodeVarintSpec heap block bufPtrPtr slicePtr dataPtr dq bs pa sa sn).FrameX16 := by
-  refine ⟨fun _ _ => rfl, fun _ _ _ => ?_⟩
-  cases decodeVarint bs <;> rfl
-
-theorem cliProstDecodeVarintSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (bs : List (BitVec 8)) (pa sa sn : Nat) :
-    (cliProstDecodeVarintSpec heap block bufPtrPtr slicePtr dataPtr dq bs pa sa sn).FrameX30 := by
-  refine ⟨fun _ _ => rfl, fun _ _ _ => ?_⟩
-  cases decodeVarint bs <;> rfl
+#derive_abi_frames cliProstDecodeVarintSpec
 
 /-! ## 2. Framing, Cursor, Callee-Saved, & Non-Owning Kind Helpers -/
 
@@ -703,7 +691,7 @@ theorem codeAtomLoaded_rebindAtoms (a1 a2 : CodeAtom) (pl : LinkPlacement)
         ← hbytes]
       exact hwords
   refine pure_sepConj_intro_left hreal2 ?_
-  show Carbon.codeAt (pl.atomAddr a1.id) slice ⊢ Carbon.codeAt ((rebindPlAtoms pl pairs).atomAddr a2.id) slice
+  show AtomSep.codeAt (pl.atomAddr a1.id) slice ⊢ AtomSep.codeAt ((rebindPlAtoms pl pairs).atomAddr a2.id) slice
   simp only [rebindPlAtoms_atomAddr, hself]
   exact Entails.rfl
 

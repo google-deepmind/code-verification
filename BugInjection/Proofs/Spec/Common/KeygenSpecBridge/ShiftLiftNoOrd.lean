@@ -157,10 +157,6 @@ open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftNoCol
 @[expose] def ShiftTermOk (t : DY.Bytes) : Prop :=
   DhNormalized t ∧ NoOpaqueInDh t ∧ StrictShiftSafe t ∧ NoRand11_17 t
 
-theorem shiftTermOk_of_shiftMemoTermOk {L₀ Δ : Nat} {t : DY.Bytes}
-    (h : ShiftMemoTermOk L₀ Δ t) : ShiftTermOk t :=
-  ⟨h.1, h.2.1, h.2.2.2.1, h.2.2.2.2⟩
-
 theorem shiftTermOk_randTerm_of_ok {ts sz : Nat}
     (h : ¬ ((ts = 11 ∨ ts = 16 ∨ ts = 17) ∧ sz = 64)) :
     ShiftTermOk (randTerm ts sz) := by
@@ -171,9 +167,6 @@ theorem shiftTermOk_randTerm_of_ok {ts sz : Nat}
 
 theorem shiftTermOk_randTerm_of_ge18 {ts sz : Nat} (hge : 18 ≤ ts) :
     ShiftTermOk (randTerm ts sz) :=
-  shiftTermOk_randTerm_of_ok (by omega)
-
-theorem shiftTermOk_randTerm_zero (ts : Nat) : ShiftTermOk (randTerm ts 0) :=
   shiftTermOk_randTerm_of_ok (by omega)
 
 theorem shiftTermOk_lit (b : ByteArray) : ShiftTermOk (DY.Literal.literalToBytes b) :=
@@ -206,16 +199,6 @@ theorem shiftTermOk_dhPk_iff {s : DY.Bytes} :
 theorem shiftTermOk_dhPk {s : DY.Bytes} (hs : ShiftTermOk s) :
     ShiftTermOk (DY.DiffieHellman.dhPk s) :=
   shiftTermOk_dhPk_iff.mpr hs
-
-theorem shiftTermOk_dh_pack {x : DY.DiffieHellman.Dh.SubF DY.Bytes}
-    (hord : ∀ s, x.pk = DY.DiffieHellman.dhPk s → x.sk ≤ s)
-    (htr : ∀ a, x.pk = DY.DiffieHellman.dhPk a → Transparent a ∧ Transparent x.sk)
-    (hpk : ShiftTermOk x.pk) (hsk : ShiftTermOk x.sk) :
-    ShiftTermOk x.pack :=
-  ⟨dhNormalized_dh_pack.mpr ⟨hord, hpk.1, hsk.1⟩,
-   noOpaqueInDh_dh_pack.mpr ⟨htr, hpk.2.1, hsk.2.1⟩,
-   fun i ks g => (shiftSafe_dh_pack i ks g).mpr ⟨hpk.2.2.1 i ks g, hsk.2.2.1 i ks g⟩,
-   noRand11_17_dh_pack.mpr ⟨hpk.2.2.2, hsk.2.2.2⟩⟩
 
 /-- Zero-`Ord` `ShiftTermOk` constructor for `DY.DiffieHellman.dh pk sk`. -/
 theorem shiftTermOk_dh {pk sk : DY.Bytes}
@@ -314,13 +297,6 @@ theorem shiftTermOk_trunc {a : DY.Bytes} (ha : ShiftTermOk a) :
    strictShiftSafe_trunc.mpr ha.2.2.1,
    noRand11_17_trunc.mpr ha.2.2.2⟩
 
-theorem shiftTermOk_var {x : DY.X25519.Variant.SubF DY.Bytes} (hk : ShiftTermOk x.key) :
-    ShiftTermOk x.pack :=
-  ⟨dhNormalized_var.mpr hk.1,
-   noOpaqueInDh_var.mpr hk.2.1,
-   fun i ks g => (shiftSafe_var i ks g).mpr (hk.2.2.1 i ks g),
-   noRand11_17_var.mpr hk.2.2.2⟩
-
 theorem shiftTermOk_kemPk_16 : ShiftTermOk (DY.PQKem.kemPk (randTerm 16 64)) :=
   ⟨dhNormalized_kemPk.mpr (dhNormalized_randTerm 16 64),
    noOpaqueInDh_kemPk.mpr (noOpaqueInDh_randTerm 16 64),
@@ -340,64 +316,6 @@ theorem shiftTermOk_kemSS {pk e : DY.Bytes} (hpk : ShiftTermOk pk) (he : ShiftTe
    (noOpaqueInDh_kemSS (x := { pk, entropy := e })).mpr ⟨hpk.2.1, he.2.1⟩,
    strictShiftSafe_kemSS hpk.2.2.1 he.2.2.1,
    (noRand11_17_kemSS (x := { pk, entropy := e })).mpr ⟨hpk.2.2.2, he.2.2.2⟩⟩
-
-theorem shiftTermOk_kemRej_16 {ct : DY.Bytes} (hct : ShiftTermOk ct) :
-    ShiftTermOk (DY.PQKem.kemRejKey (randTerm 16 64) ct) :=
-  ⟨(dhNormalized_kemRej (x := { sk := randTerm 16 64, cipher := ct })).mpr
-     ⟨dhNormalized_randTerm 16 64, hct.1⟩,
-   (noOpaqueInDh_kemRej (x := { sk := randTerm 16 64, cipher := ct })).mpr
-     ⟨noOpaqueInDh_randTerm 16 64, hct.2.1⟩,
-   strictShiftSafe_kemRej_16 hct.2.2.1,
-   (noRand11_17_kemRej (x := { sk := randTerm 16 64, cipher := ct })).mpr
-     ⟨(noRand11_17_randTerm 16 64).mpr (by omega), hct.2.2.2⟩⟩
-
-theorem shiftTermOk_kemDecap {sk ct ss : DY.Bytes}
-    (hdec : DY.PQKem.kemDecap sk ct = some ss) (hct : ShiftTermOk ct) :
-    ShiftTermOk ss := by
-  have hss_s : StrictShiftSafe ss := strictShiftSafe_kemDecap hdec hct.2.2.1
-  dsimp only [DY.PQKem.kemDecap, DY.PQKem.instCanPQKemBytes] at hdec
-  cases hv : ct.view? DY.PQKem.Encap.SubF with
-  | none => rw [hv] at hdec; cases hdec
-  | some x =>
-    rw [hv] at hdec; dsimp only at hdec
-    have hp := DY.Bytes.pack_view? DY.PQKem.Encap.SubF ct
-    rw [hv] at hp
-    cases hv2 : x.pk.view? DY.PQKem.Pk.SubF with
-    | none => rw [hv2] at hdec; cases hdec
-    | some p =>
-      rw [hv2] at hdec; dsimp only at hdec
-      split at hdec
-      · injection hdec with hss; subst hss
-        have hct' := hct
-        rw [← hp] at hct'
-        exact ⟨(dhNormalized_kemSS (x := { pk := x.pk, entropy := x.entropy })).mpr
-                 (dhNormalized_kemEncap.mp hct'.1),
-               (noOpaqueInDh_kemSS (x := { pk := x.pk, entropy := x.entropy })).mpr
-                 (noOpaqueInDh_kemEncap.mp hct'.2.1),
-               hss_s,
-               (noRand11_17_kemSS (x := { pk := x.pk, entropy := x.entropy })).mpr
-                 (noRand11_17_kemEncap.mp hct'.2.2.2)⟩
-      · cases hdec
-
-theorem shiftTermOk_vk {s : DY.Bytes} (hs : ShiftTermOk s) :
-    ShiftTermOk (DY.Signature.vk s) :=
-  ⟨dhNormalized_vk.mpr hs.1,
-   noOpaqueInDh_vk.mpr hs.2.1,
-   strictShiftSafe_vk hs.2.2.1,
-   noRand11_17_vk.mpr hs.2.2.2⟩
-
-theorem shiftTermOk_sign {sk nonce msg : DY.Bytes}
-    (hsk : ShiftTermOk sk) (hn : ShiftTermOk nonce) (hm : ShiftTermOk msg)
-    (hne : ∀ i ks g,
-      gamma i (bridgeSem i ks) g nonce ≠ fillFresh 11 64 ∧
-      gamma i (bridgeSem i ks) g nonce ≠ fillFresh 17 64) :
-    ShiftTermOk (DY.Signature.sign sk nonce msg) :=
-  ⟨(dhNormalized_sign (x := { sk, nonce, msg })).mpr ⟨hsk.1, hn.1, hm.1⟩,
-   (noOpaqueInDh_sign (x := { sk, nonce, msg })).mpr ⟨hsk.2.1, hn.2.1, hm.2.1⟩,
-   fun i ks g => (shiftSafe_sign i ks g (x := { sk, nonce, msg })).mpr
-     ⟨hsk.2.2.1 i ks g, Or.inr (Or.inr ⟨hn.2.2.1 i ks g, (hne i ks g).1, (hne i ks g).2⟩),
-      hm.2.2.1 i ks g⟩,
-   (noRand11_17_sign (x := { sk, nonce, msg })).mpr ⟨hsk.2.2.2, hn.2.2.2, hm.2.2.2⟩⟩
 
 theorem shiftTermOk_spqrInit {a p : DY.Bytes} (ha : ShiftTermOk a) (hp : ShiftTermOk p) :
     ShiftTermOk (DY.Spqr.spqrInit a p) :=
@@ -535,9 +453,6 @@ theorem shiftTermOk_trWireMsg (v : UInt8) {rk : DY.Bytes} (c pc : UInt32) {ct pq
 theorem shiftTermOk_encodeEC {k : DY.Bytes} (hk : ShiftTermOk k) : ShiftTermOk (encodeEC k) :=
   shiftTermOk_concat (shiftTermOk_litByte _) hk
 
-theorem shiftTermOk_encodeKEM {k : DY.Bytes} (hk : ShiftTermOk k) : ShiftTermOk (encodeKEM k) :=
-  shiftTermOk_concat (shiftTermOk_litByte _) hk
-
 theorem shiftTermOk_serializedIk {k : DY.Bytes} (hk : ShiftTermOk k) :
     ShiftTermOk (serializedIk k) :=
   shiftTermOk_encodeEC hk
@@ -597,30 +512,6 @@ theorem shiftTermOk_chainKeyAt {ck : DY.Bytes} (h : ShiftTermOk ck) :
     ∀ n, ShiftTermOk (chainKeyAt ck n)
   | 0 => h
   | n + 1 => shiftTermOk_chainKeyAt (shiftTermOk_kdfCk h).1 n
-
-theorem shiftTermOk_consumeMessageKey {c c' : RecvChain} {counter : UInt32} {seed : DY.Bytes}
-    (hcons : consumeMessageKey c counter = some (seed, c'))
-    (hck : ShiftTermOk c.chainKey) :
-    ShiftTermOk seed ∧ ShiftTermOk c'.chainKey := by
-  unfold consumeMessageKey at hcons
-  split at hcons; · cases hcons
-  split at hcons; · cases hcons
-  split at hcons; · cases hcons
-  injection hcons with hp
-  have hsd := (congrArg Prod.fst hp).symm
-  have hc' := (congrArg (fun p : DY.Bytes × RecvChain => p.2.chainKey) hp).symm
-  dsimp only at hsd hc'
-  rw [hsd, hc']
-  have hkd := shiftTermOk_kdfCk (shiftTermOk_chainKeyAt hck (counter.toNat - c.index.toNat))
-  exact ⟨hkd.2, hkd.1⟩
-
-theorem shiftTermOk_skippedSeeds {c : RecvChain} (counter : UInt32)
-    (hck : ShiftTermOk c.chainKey) :
-    ∀ s ∈ skippedSeeds c counter, ShiftTermOk s := by
-  intro s hs
-  unfold skippedSeeds at hs
-  obtain ⟨j, _, rfl⟩ := List.mem_map.mp hs
-  exact (shiftTermOk_kdfCk (shiftTermOk_chainKeyAt hck j)).2
 
 theorem shiftTermOk_createChain {rk theirPk ourSk : DY.Bytes}
     (hrk : ShiftTermOk rk) (hpk : ShiftTermOk theirPk) (hsk : ShiftTermOk ourSk)
@@ -1168,30 +1059,6 @@ theorem dhFlipKeysOk_dh {P : DY.Bytes → Prop} {pk sk : DY.Bytes}
         exact dhFlipKeysOk_dhPk.mpr hsk
       · rw [hpk_eq, dhFlipKeysOk_dhPk] at hpk; exact hpk
 
-/-- Variant of `dhFlipKeysOk_dh` only requiring `P sk` when `pk` is a `dhPk _`. -/
-theorem dhFlipKeysOk_dh_of_imp {P : DY.Bytes → Prop} {pk sk : DY.Bytes}
-    (hpk : DhFlipKeysOk P pk) (hsk : DhFlipKeysOk P sk)
-    (hsk_in : (∃ a, pk = DY.DiffieHellman.dhPk a) → P sk)
-    (hpk_in : ∀ a, pk = DY.DiffieHellman.dhPk a → P a) :
-    DhFlipKeysOk P (DY.DiffieHellman.dh pk sk) := by
-  simp only [DY.DiffieHellman.dh]
-  cases hv : pk.view? DY.DiffieHellman.DhPk.SubF with
-  | none =>
-    refine dhFlipKeysOk_dh_pack.mpr ⟨fun a ha => ?_, hpk, hsk⟩
-    exact hsk_in ⟨a, ha⟩
-  | some p =>
-    have hpk_eq : pk = DY.DiffieHellman.dhPk p.sk := by
-      have hp := DY.Bytes.pack_view? DY.DiffieHellman.DhPk.SubF pk
-      rw [hv] at hp; exact hp.symm
-    dsimp only; split
-    · refine dhFlipKeysOk_dh_pack.mpr ⟨fun _ _ => hsk_in ⟨p.sk, hpk_eq⟩, ?_, hsk⟩
-      change DhFlipKeysOk P (DY.DiffieHellman.dhPk p.sk)
-      rw [← hpk_eq]; exact hpk
-    · refine dhFlipKeysOk_dh_pack.mpr ⟨fun _ _ => hpk_in p.sk hpk_eq, ?_, ?_⟩
-      · change DhFlipKeysOk P (DY.DiffieHellman.dhPk sk)
-        exact dhFlipKeysOk_dhPk.mpr hsk
-      · rw [hpk_eq, dhFlipKeysOk_dhPk] at hpk; exact hpk
-
 theorem dhFlipKeysOk_normalizeX25519Key {P : DY.Bytes → Prop} {t : DY.Bytes}
     (ht : DhFlipKeysOk P t) : DhFlipKeysOk P (DY.X25519.normalizeX25519Key t) := by
   unfold DY.X25519.normalizeX25519Key
@@ -1222,25 +1089,6 @@ theorem dhFlipKeysOk_symDec {P : DY.Bytes → Prop} {k iv ct pt : DY.Bytes}
   have heq := DY.SymEnc.symDec_eq_some k iv ct pt hdec
   rw [heq, dhFlipKeysOk_sym] at hct
   exact hct.2.2
-
-theorem dhFlipKeysOk_kemDecap {P : DY.Bytes → Prop} {sk ct ss : DY.Bytes}
-    (hdec : DY.PQKem.kemDecap sk ct = some ss) (hct : DhFlipKeysOk P ct) :
-    DhFlipKeysOk P ss := by
-  dsimp only [DY.PQKem.kemDecap, DY.PQKem.instCanPQKemBytes] at hdec
-  cases hv : ct.view? DY.PQKem.Encap.SubF with
-  | none => rw [hv] at hdec; cases hdec
-  | some x =>
-    rw [hv] at hdec; dsimp only at hdec
-    have hp := DY.Bytes.pack_view? DY.PQKem.Encap.SubF ct
-    rw [hv] at hp; rw [← hp, dhFlipKeysOk_kemEncap] at hct
-    cases hv2 : x.pk.view? DY.PQKem.Pk.SubF with
-    | none => rw [hv2] at hdec; cases hdec
-    | some p =>
-      rw [hv2] at hdec; dsimp only at hdec
-      split at hdec
-      · injection hdec with hss; subst hss
-        exact (dhFlipKeysOk_kemSS (x := { pk := x.pk, entropy := x.entropy })).mpr hct
-      · cases hdec
 
 theorem dhFlipKeysOk_spqrSend {P : DY.Bytes → Prop} {st coins : DY.Bytes}
     (h1 : DhFlipKeysOk P st) (h2 : DhFlipKeysOk P coins) :
@@ -1287,10 +1135,6 @@ theorem dhFlipKeysOk_spqrRecv {P : DY.Bytes → Prop} {st msg : DY.Bytes} {idx :
 
 theorem dhFlipKeysOk_encodeEC {P : DY.Bytes → Prop} {k : DY.Bytes} (hk : DhFlipKeysOk P k) :
     DhFlipKeysOk P (encodeEC k) :=
-  dhFlipKeysOk_concat.mpr ⟨dhFlipKeysOk_litByte P _, hk⟩
-
-theorem dhFlipKeysOk_encodeKEM {P : DY.Bytes → Prop} {k : DY.Bytes} (hk : DhFlipKeysOk P k) :
-    DhFlipKeysOk P (encodeKEM k) :=
   dhFlipKeysOk_concat.mpr ⟨dhFlipKeysOk_litByte P _, hk⟩
 
 theorem dhFlipKeysOk_serializedIk {P : DY.Bytes → Prop} {k : DY.Bytes} (hk : DhFlipKeysOk P k) :
@@ -1354,31 +1198,6 @@ theorem dhFlipKeysOk_chainKeyAt {P : DY.Bytes → Prop} {ck : DY.Bytes} (h : DhF
     ∀ n, DhFlipKeysOk P (chainKeyAt ck n)
   | 0 => h
   | n + 1 => dhFlipKeysOk_chainKeyAt (dhFlipKeysOk_kdfCk h).1 n
-
-theorem dhFlipKeysOk_consumeMessageKey {P : DY.Bytes → Prop} {c c' : RecvChain}
-    {counter : UInt32} {seed : DY.Bytes}
-    (hcons : consumeMessageKey c counter = some (seed, c'))
-    (hck : DhFlipKeysOk P c.chainKey) :
-    DhFlipKeysOk P seed ∧ DhFlipKeysOk P c'.chainKey := by
-  unfold consumeMessageKey at hcons
-  split at hcons; · cases hcons
-  split at hcons; · cases hcons
-  split at hcons; · cases hcons
-  injection hcons with hp
-  have hsd := (congrArg Prod.fst hp).symm
-  have hc' := (congrArg (fun p : DY.Bytes × RecvChain => p.2.chainKey) hp).symm
-  dsimp only at hsd hc'
-  rw [hsd, hc']
-  have hkd := dhFlipKeysOk_kdfCk (dhFlipKeysOk_chainKeyAt hck (counter.toNat - c.index.toNat))
-  exact ⟨hkd.2, hkd.1⟩
-
-theorem dhFlipKeysOk_skippedSeeds {P : DY.Bytes → Prop} {c : RecvChain} (counter : UInt32)
-    (hck : DhFlipKeysOk P c.chainKey) :
-    ∀ s ∈ skippedSeeds c counter, DhFlipKeysOk P s := by
-  intro s hs
-  unfold skippedSeeds at hs
-  obtain ⟨j, _, rfl⟩ := List.mem_map.mp hs
-  exact (dhFlipKeysOk_kdfCk (dhFlipKeysOk_chainKeyAt hck j)).2
 
 theorem dhFlipKeysOk_createChain {P : DY.Bytes → Prop} {rk theirPk ourSk : DY.Bytes}
     (hrk : DhFlipKeysOk P rk) (hpk : DhFlipKeysOk P theirPk) (hsk : DhFlipKeysOk P ourSk)
@@ -1665,373 +1484,6 @@ literals. -/
     (gamma interp' S0 g0 (DY.DiffieHellman.dhPk s)).length ≠ 1 ∧
     (∀ lb ∈ shiftPqxdhSerNameBytes,
       gamma interp' S0 g0 (DY.DiffieHellman.dhPk s) ≠ lb))
-
-/-- `SafeEntryReal`-style memo entry coverage allowing short `< 8`-byte entries or non-injective
-`[0x01#8, 0x00#8]`-suffix entries outside `allCs`. -/
-@[expose] def SafeCandEntry (pts : List DY.Bytes) (shapeFn : Nat → DY.Bytes)
-    (allCs : List CandEntry) (y : DY.Bytes × DY.Bytes × HwBytes) : Prop :=
-  (y.1 ∈ pts ∧ y.2.2.length < 8) ∨
-  (assumedInjective y.1 = false ∧
-    (y.2.2.length < 8 ∨ List.IsSuffix [0x01#8, 0x00#8] y.2.2)) ∨
-  (∃ c ∈ allCs, EntryCovered pts shapeFn c y)
-
-private theorem shape_eq_of_candPairSafe_ai_notPt
-    {pts : List DY.Bytes} {shapeFn : Nat → DY.Bytes} {c₁ c₂ : CandEntry}
-    {x₁ x₂ : DY.Bytes × DY.Bytes × HwBytes}
-    (hai₁ : c₁.ai = true) (hnpt₁ : c₁.isPt = false)
-    (hc₁ : EntryCovered pts shapeFn c₁ x₁) (hc₂ : EntryCovered pts shapeFn c₂ x₂)
-    (hbytes : x₁.2.2 = x₂.2.2) (hsafe : candPairSafe c₁ c₂ = true) :
-    x₁.2.1 = x₂.2.1 := by
-  unfold candPairSafe at hsafe
-  simp only [hai₁, hnpt₁, Bool.not_true, Bool.false_and, Bool.and_false,
-    Bool.or_false, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true',
-    beq_eq_false_iff_ne, Nat.beq_eq, decide_eq_true_eq] at hsafe
-  rcases hsafe with hb_ne | ⟨hnz, htag_eq⟩
-  · exact absurd (hc₁.1.trans (hbytes.trans hc₂.1.symm)) hb_ne
-  · exact (hc₁.2.2.1 hnz).trans (htag_eq ▸ (hc₂.2.2.1 (htag_eq ▸ hnz)).symm)
-
-private theorem candPairSafe_of_noCandCollisionHsBool
-    {allCs : List CandEntry} {sfxs : List HwBytes}
-    (hNoCol : noCandCollisionHsBool allCs allCs sfxs = true)
-    {c₁ c₂ : CandEntry} (hc₁ : c₁ ∈ allCs) (hc₂ : c₂ ∈ allCs) (hbytes : c₁.bytes = c₂.bytes) :
-    candPairSafe c₁ c₂ = true := by
-  unfold noCandCollisionHsBool at hNoCol
-  rw [withForcedList_eq, List.reverse_nil, List.nil_append,
-      withForcedList_eq, List.reverse_nil, List.nil_append,
-      forceTrieOnce_eq, Bool.and_eq_true] at hNoCol
-  have hbuck : c₂ ∈ trieBucket
-      ((allCs ++ allCs).foldl
-        (fun mt m => trieInsert mt (firstTwoBytesKey m.bytes) m) (emptyTrie 8))
-      (firstTwoBytesKey c₁.bytes) := by
-    rw [hbytes]
-    exact foldl_memoTrie_mem (fun m => firstTwoBytesKey m.bytes) _ (emptyTrie 8) c₂
-      (Or.inl (List.mem_append_left _ hc₂))
-  exact List.all_eq_true.mp (List.all_eq_true.mp hNoCol.2 c₁ hc₁) c₂ hbuck
-
-private theorem no_suffix_of_noCandCollisionHsBool
-    {allCs : List CandEntry} {sfxs : List HwBytes}
-    (hNoCol : noCandCollisionHsBool allCs allCs sfxs = true)
-    {c : CandEntry} (hc : c ∈ allCs) (hai : c.ai = true)
-    {sfx : HwBytes} (hsfx : sfx ∈ sfxs) :
-    ¬ List.IsSuffix sfx c.bytes := by
-  unfold noCandCollisionHsBool at hNoCol
-  rw [withForcedList_eq, List.reverse_nil, List.nil_append,
-      withForcedList_eq, List.reverse_nil, List.nil_append,
-      forceTrieOnce_eq, Bool.and_eq_true] at hNoCol
-  have h1 := List.all_eq_true.mp hNoCol.1 c hc
-  simp only [hai, Bool.not_true, Bool.false_or] at h1
-  have h2 := List.all_eq_true.mp h1 sfx hsfx
-  intro hsub
-  obtain ⟨hlen, hdrop⟩ := suffix_drop_eq hsub
-  rw [decide_eq_true hlen, Bool.true_and, Bool.not_eq_true', beq_eq_false_iff_ne] at h2
-  exact h2 hdrop
-
-private theorem cand_ai_disjoint_of_shiftExtraLeavesDisjointBool
-    {allCs : List CandEntry} {anchorSfxs : List HwBytes}
-    {extraLeaves : List (Nat × Nat × HwBytes)}
-    (hb : shiftExtraLeavesDisjointBool allCs anchorSfxs extraLeaves = true)
-    {c : CandEntry} (hc : c ∈ allCs) (hai : c.ai = true) :
-    (∀ e ∈ extraLeaves, ¬ List.IsSuffix e.2.2 c.bytes) ∧
-    (∀ sfx ∈ anchorSfxs, ¬ List.IsSuffix sfx c.bytes) ∧
-    c.bytes.length ≠ 1 ∧
-    (∀ lb ∈ shiftPqxdhSerNameBytes, c.bytes ≠ lb) := by
-  unfold shiftExtraLeavesDisjointBool at hb
-  simp only [Bool.and_eq_true] at hb
-  have h1 := List.all_eq_true.mp hb.2 c hc
-  simp only [hai, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h1
-  refine ⟨fun e he hsub => ?_, fun sfx hsfx hsub => ?_,
-    bne_iff_ne.mp h1.1.2, fun lb hlb => bne_iff_ne.mp (List.all_eq_true.mp h1.2 lb hlb)⟩
-  · have h2 := List.all_eq_true.mp h1.1.1.1 e he
-    obtain ⟨hlen, hdrop⟩ := suffix_drop_eq hsub
-    rw [decide_eq_true hlen, Bool.true_and, Bool.not_eq_true', beq_eq_false_iff_ne] at h2
-    exact h2 hdrop
-  · have h2 := List.all_eq_true.mp h1.1.1.2 sfx hsfx
-    obtain ⟨hlen, hdrop⟩ := suffix_drop_eq hsub
-    rw [decide_eq_true hlen, Bool.true_and, Bool.not_eq_true', beq_eq_false_iff_ne] at h2
-    exact h2 hdrop
-
-/-- **Turnkey `ListCovers` `DhKeysDisjoint` Builder:**
-Discharges `DhKeysDisjoint` directly from `ListCovers` (`hNew` + `hProxy`), `hDhCov`,
-`noCandCollisionHsBool allCs allCs sfxs = true`, `hAnchors`, and
-`shiftExtraLeavesDisjointBool allCs anchorSfxs extraLeaves = true` — ZERO new certificates! -/
-theorem dhKeysDisjoint_of_listCovers
-    {interp' : ExternInterpretation} {r0 : ProtocolSetup} {S0 : OpaqueSymbolSemantics} {g0 : Ghost}
-    {tr0 : ExecTrace} {vis0 : List VisEntry} {newTerms0 pts dhKeys : List DY.Bytes}
-    {shapeFn : Nat → DY.Bytes} {allCs : List CandEntry} {sfxs anchorSfxs : List HwBytes}
-    {extraLeaves : List (Nat × Nat × HwBytes)}
-    (hNew : ListCovers pts shapeFn allCs
-      (newTerms0.flatMap fun t => (gamma' interp' S0 g0 t).memo))
-    (hProxy : ListCovers pts shapeFn allCs
-      ((((vis0.filter (·.kind == .send)).flatMap (·.terms)) ++
-        (storedStates r0 tr0).flatMap trStateProxyRoots ++
-        storedSecrets tr0 ++
-        plaintextTerms vis0).flatMap fun t => (gamma' interp' S0 g0 t).memo))
-    (hDhCov : ∀ s ∈ dhKeys, ∃ c ∈ allCs, c.ai = true ∧ c.isPt = false ∧
-      EntryCovered pts shapeFn c
-        (DY.DiffieHellman.dhPk s,
-         (gamma' interp' S0 g0 (DY.DiffieHellman.dhPk s)).shape,
-         gamma interp' S0 g0 (DY.DiffieHellman.dhPk s)))
-    (hNoCol : noCandCollisionHsBool allCs allCs sfxs = true)
-    (hAnchors : ∀ ls ∈ storedStates r0 tr0,
-      (gamma interp' S0 g0 (stateAnchorPair ls).1 ++
-       gamma interp' S0 g0 (stateAnchorPair ls).2) ∈ anchorSfxs)
-    (hb : shiftExtraLeavesDisjointBool allCs anchorSfxs extraLeaves = true) :
-    DhKeysDisjoint interp' r0 S0 g0 tr0 vis0 newTerms0 extraLeaves dhKeys := by
-  have hcheck : ∀ {s : DY.Bytes} {c₁ : CandEntry} {y : DY.Bytes × DY.Bytes × HwBytes},
-      c₁ ∈ allCs → c₁.ai = true → c₁.isPt = false →
-      EntryCovered pts shapeFn c₁
-        (DY.DiffieHellman.dhPk s,
-         (gamma' interp' S0 g0 (DY.DiffieHellman.dhPk s)).shape,
-         gamma interp' S0 g0 (DY.DiffieHellman.dhPk s)) →
-      gamma interp' S0 g0 (DY.DiffieHellman.dhPk s) = y.2.2 →
-      (∃ c₂ ∈ allCs, EntryCovered pts shapeFn c₂ y) →
-      (gamma' interp' S0 g0 (DY.DiffieHellman.dhPk s)).shape = y.2.1 := by
-    intro s c₁ y hc₁ hai₁ hnpt₁ hcov₁ hbytes ⟨c₂, hc₂, hcov₂⟩
-    have hcb : c₁.bytes = c₂.bytes := hcov₁.1.trans (hbytes.trans hcov₂.1.symm)
-    exact shape_eq_of_candPairSafe_ai_notPt hai₁ hnpt₁ hcov₁ hcov₂ hbytes
-      (candPairSafe_of_noCandCollisionHsBool hNoCol hc₁ hc₂ hcb)
-  refine ⟨?_, ?_, ?_⟩
-  · intro s hs y hy hbytes
-    obtain ⟨c₁, hc₁, hai₁, hnpt₁, hcov₁⟩ := hDhCov s hs
-    rw [List.flatMap_append] at hy
-    rcases List.mem_append.mp hy with hy_pref | hy_new
-    · obtain ⟨t, ht, hmy⟩ := List.mem_flatMap.mp hy_pref
-      dsimp only [prefixTerms, principalTerms] at ht
-      simp only [List.mem_append, List.mem_map] at ht
-      rcases ht with ((hsend | ⟨ls, hls, rfl⟩) | hsec) | hpt
-      · exact hcheck hc₁ hai₁ hnpt₁ hcov₁ hbytes
-          (hProxy y (List.mem_flatMap.mpr ⟨t, by simp [hsend], hmy⟩))
-      · rcases serialize_localTR_memo interp' S0 g0 ls hmy with ⟨p, hp, hmp⟩ | ⟨_, hsfx⟩
-        · exact hcheck hc₁ hai₁ hnpt₁ hcov₁ hbytes (hProxy y (List.mem_flatMap.mpr ⟨p, by
-            simp only [List.mem_append, List.mem_flatMap]
-            exact Or.inl (Or.inl (Or.inr ⟨ls, hls, hp⟩)), hmp⟩))
-        · exfalso
-          have hdisj := (cand_ai_disjoint_of_shiftExtraLeavesDisjointBool hb hc₁ hai₁).2.1
-            _ (hAnchors ls hls)
-          rw [hcov₁.1, hbytes] at hdisj
-          exact hdisj hsfx
-      · exact hcheck hc₁ hai₁ hnpt₁ hcov₁ hbytes
-          (hProxy y (List.mem_flatMap.mpr ⟨t, by simp [hsec], hmy⟩))
-      · exact hcheck hc₁ hai₁ hnpt₁ hcov₁ hbytes
-          (hProxy y (List.mem_flatMap.mpr ⟨t, by simp [hpt], hmy⟩))
-    · exact hcheck hc₁ hai₁ hnpt₁ hcov₁ hbytes (hNew y hy_new)
-  · intro s₁ hs₁ s₂ hs₂ hbytes
-    obtain ⟨c₁, hc₁, hai₁, hnpt₁, hcov₁⟩ := hDhCov s₁ hs₁
-    obtain ⟨c₂, hc₂, _, _, hcov₂⟩ := hDhCov s₂ hs₂
-    exact hcheck hc₁ hai₁ hnpt₁ hcov₁ hbytes ⟨c₂, hc₂, hcov₂⟩
-  · intro s hs
-    obtain ⟨c₁, hc₁, hai₁, _, hcov₁⟩ := hDhCov s hs
-    obtain ⟨h1, h2, h3, h4⟩ := cand_ai_disjoint_of_shiftExtraLeavesDisjointBool hb hc₁ hai₁
-    rw [hcov₁.1] at h1 h2 h3 h4
-    exact ⟨h1, fun ls hls => h2 _ (hAnchors ls hls), h3, h4⟩
-
-/-- **Turnkey `SafeCandEntry` `DhKeysDisjoint` Builder:**
-For `SafeEntryReal`-style callers (`RealStep2` / `N20` / `SkippedKeyReplay` / `N39`) where every
-entry in `(prefixTerms ++ newTerms0).flatMap memo` satisfies `SafeCandEntry pts shapeFn allCs`
-and every `dhPk s` (`s ∈ dhKeys`) is covered by a `c ∈ allCs` with `8 ≤ c.bytes.length`. -/
-theorem dhKeysDisjoint_of_safeEntry
-    {interp' : ExternInterpretation} {r0 : ProtocolSetup} {S0 : OpaqueSymbolSemantics} {g0 : Ghost}
-    {tr0 : ExecTrace} {vis0 : List VisEntry} {newTerms0 pts dhKeys : List DY.Bytes}
-    {shapeFn : Nat → DY.Bytes} {allCs : List CandEntry} {sfxs anchorSfxs : List HwBytes}
-    {extraLeaves : List (Nat × Nat × HwBytes)}
-    (hSafe : ∀ y ∈ (prefixTerms r0 tr0 vis0 ++ newTerms0).flatMap
-      (fun t => (gamma' interp' S0 g0 t).memo), SafeCandEntry pts shapeFn allCs y)
-    (hDhCov : ∀ s ∈ dhKeys, ∃ c ∈ allCs, c.ai = true ∧ c.isPt = false ∧ 8 ≤ c.bytes.length ∧
-      EntryCovered pts shapeFn c
-        (DY.DiffieHellman.dhPk s,
-         (gamma' interp' S0 g0 (DY.DiffieHellman.dhPk s)).shape,
-         gamma interp' S0 g0 (DY.DiffieHellman.dhPk s)))
-    (hNoCol : noCandCollisionHsBool allCs allCs sfxs = true)
-    (h0100 : [0x01#8, 0x00#8] ∈ sfxs)
-    (hAnchors : ∀ ls ∈ storedStates r0 tr0,
-      (gamma interp' S0 g0 (stateAnchorPair ls).1 ++
-       gamma interp' S0 g0 (stateAnchorPair ls).2) ∈ anchorSfxs)
-    (hb : shiftExtraLeavesDisjointBool allCs anchorSfxs extraLeaves = true) :
-    DhKeysDisjoint interp' r0 S0 g0 tr0 vis0 newTerms0 extraLeaves dhKeys := by
-  refine ⟨?_, ?_, ?_⟩
-  · intro s hs y hy hbytes
-    obtain ⟨c₁, hc₁, hai₁, hnpt₁, hlen8, hcov₁⟩ := hDhCov s hs
-    have hcb₁ : c₁.bytes = gamma interp' S0 g0 (DY.DiffieHellman.dhPk s) := hcov₁.1
-    rcases hSafe y hy with ⟨_, hlt8⟩ | ⟨_, hlt8 | hsuf0100⟩ | ⟨c₂, hc₂, hcov₂⟩
-    · rw [← hbytes, ← hcb₁] at hlt8; omega
-    · rw [← hbytes, ← hcb₁] at hlt8; omega
-    · exfalso
-      rw [← hbytes, ← hcb₁] at hsuf0100
-      exact no_suffix_of_noCandCollisionHsBool hNoCol hc₁ hai₁ h0100 hsuf0100
-    · have hcb : c₁.bytes = c₂.bytes := hcb₁.trans (hbytes.trans hcov₂.1.symm)
-      exact shape_eq_of_candPairSafe_ai_notPt hai₁ hnpt₁ hcov₁ hcov₂ hbytes
-        (candPairSafe_of_noCandCollisionHsBool hNoCol hc₁ hc₂ hcb)
-  · intro s₁ hs₁ s₂ hs₂ hbytes
-    obtain ⟨c₁, hc₁, hai₁, hnpt₁, _, hcov₁⟩ := hDhCov s₁ hs₁
-    obtain ⟨c₂, hc₂, _, _, _, hcov₂⟩ := hDhCov s₂ hs₂
-    have hcb : c₁.bytes = c₂.bytes := hcov₁.1.trans (hbytes.trans hcov₂.1.symm)
-    exact shape_eq_of_candPairSafe_ai_notPt hai₁ hnpt₁ hcov₁ hcov₂ hbytes
-      (candPairSafe_of_noCandCollisionHsBool hNoCol hc₁ hc₂ hcb)
-  · intro s hs
-    obtain ⟨c₁, hc₁, hai₁, _, _, hcov₁⟩ := hDhCov s hs
-    obtain ⟨h1, h2, h3, h4⟩ := cand_ai_disjoint_of_shiftExtraLeavesDisjointBool hb hc₁ hai₁
-    rw [hcov₁.1] at h1 h2 h3 h4
-    exact ⟨h1, fun ls hls => h2 _ (hAnchors ls hls), h3, h4⟩
-
-/-- Variant of `dhKeysDisjoint_of_safeEntry` taking separate `hNew` and `hProxy` (splitting
-`storedStates` via `serialize_localTR_memo` automatically). -/
-theorem dhKeysDisjoint_of_safeEntry_proxy
-    {interp' : ExternInterpretation} {r0 : ProtocolSetup} {S0 : OpaqueSymbolSemantics} {g0 : Ghost}
-    {tr0 : ExecTrace} {vis0 : List VisEntry} {newTerms0 pts dhKeys : List DY.Bytes}
-    {shapeFn : Nat → DY.Bytes} {allCs : List CandEntry} {sfxs anchorSfxs : List HwBytes}
-    {extraLeaves : List (Nat × Nat × HwBytes)}
-    (hNew : ∀ y ∈ newTerms0.flatMap (fun t => (gamma' interp' S0 g0 t).memo),
-      SafeCandEntry pts shapeFn allCs y)
-    (hProxy : ∀ y ∈ ((((vis0.filter (·.kind == .send)).flatMap (·.terms)) ++
-        (storedStates r0 tr0).flatMap trStateProxyRoots ++
-        storedSecrets tr0 ++
-        plaintextTerms vis0).flatMap fun t => (gamma' interp' S0 g0 t).memo),
-      SafeCandEntry pts shapeFn allCs y)
-    (hDhCov : ∀ s ∈ dhKeys, ∃ c ∈ allCs, c.ai = true ∧ c.isPt = false ∧ 8 ≤ c.bytes.length ∧
-      EntryCovered pts shapeFn c
-        (DY.DiffieHellman.dhPk s,
-         (gamma' interp' S0 g0 (DY.DiffieHellman.dhPk s)).shape,
-         gamma interp' S0 g0 (DY.DiffieHellman.dhPk s)))
-    (hNoCol : noCandCollisionHsBool allCs allCs sfxs = true)
-    (h0100 : [0x01#8, 0x00#8] ∈ sfxs)
-    (hAnchors : ∀ ls ∈ storedStates r0 tr0,
-      (gamma interp' S0 g0 (stateAnchorPair ls).1 ++
-       gamma interp' S0 g0 (stateAnchorPair ls).2) ∈ anchorSfxs)
-    (hb : shiftExtraLeavesDisjointBool allCs anchorSfxs extraLeaves = true) :
-    DhKeysDisjoint interp' r0 S0 g0 tr0 vis0 newTerms0 extraLeaves dhKeys := by
-  have hcheck : ∀ {s : DY.Bytes} {c₁ : CandEntry} {y : DY.Bytes × DY.Bytes × HwBytes},
-      c₁ ∈ allCs → c₁.ai = true → c₁.isPt = false → 8 ≤ c₁.bytes.length →
-      EntryCovered pts shapeFn c₁
-        (DY.DiffieHellman.dhPk s,
-         (gamma' interp' S0 g0 (DY.DiffieHellman.dhPk s)).shape,
-         gamma interp' S0 g0 (DY.DiffieHellman.dhPk s)) →
-      gamma interp' S0 g0 (DY.DiffieHellman.dhPk s) = y.2.2 →
-      SafeCandEntry pts shapeFn allCs y →
-      (gamma' interp' S0 g0 (DY.DiffieHellman.dhPk s)).shape = y.2.1 := by
-    intro s c₁ y hc₁ hai₁ hnpt₁ hlen8 hcov₁ hbytes hse
-    have hcb₁ : c₁.bytes = gamma interp' S0 g0 (DY.DiffieHellman.dhPk s) := hcov₁.1
-    rcases hse with ⟨_, hlt8⟩ | ⟨_, hlt8 | hsuf0100⟩ | ⟨c₂, hc₂, hcov₂⟩
-    · rw [← hbytes, ← hcb₁] at hlt8; omega
-    · rw [← hbytes, ← hcb₁] at hlt8; omega
-    · exfalso
-      rw [← hbytes, ← hcb₁] at hsuf0100
-      exact no_suffix_of_noCandCollisionHsBool hNoCol hc₁ hai₁ h0100 hsuf0100
-    · have hcb : c₁.bytes = c₂.bytes := hcb₁.trans (hbytes.trans hcov₂.1.symm)
-      exact shape_eq_of_candPairSafe_ai_notPt hai₁ hnpt₁ hcov₁ hcov₂ hbytes
-        (candPairSafe_of_noCandCollisionHsBool hNoCol hc₁ hc₂ hcb)
-  refine ⟨?_, ?_, ?_⟩
-  · intro s hs y hy hbytes
-    obtain ⟨c₁, hc₁, hai₁, hnpt₁, hlen8, hcov₁⟩ := hDhCov s hs
-    rw [List.flatMap_append] at hy
-    rcases List.mem_append.mp hy with hy_pref | hy_new
-    · obtain ⟨t, ht, hmy⟩ := List.mem_flatMap.mp hy_pref
-      dsimp only [prefixTerms, principalTerms] at ht
-      simp only [List.mem_append, List.mem_map] at ht
-      rcases ht with ((hsend | ⟨ls, hls, rfl⟩) | hsec) | hpt
-      · exact hcheck hc₁ hai₁ hnpt₁ hlen8 hcov₁ hbytes
-          (hProxy y (List.mem_flatMap.mpr ⟨t, by simp [hsend], hmy⟩))
-      · rcases serialize_localTR_memo interp' S0 g0 ls hmy with ⟨p, hp, hmp⟩ | ⟨_, hsfx⟩
-        · exact hcheck hc₁ hai₁ hnpt₁ hlen8 hcov₁ hbytes (hProxy y (List.mem_flatMap.mpr ⟨p, by
-            simp only [List.mem_append, List.mem_flatMap]
-            exact Or.inl (Or.inl (Or.inr ⟨ls, hls, hp⟩)), hmp⟩))
-        · exfalso
-          have hdisj := (cand_ai_disjoint_of_shiftExtraLeavesDisjointBool hb hc₁ hai₁).2.1
-            _ (hAnchors ls hls)
-          rw [hcov₁.1, hbytes] at hdisj
-          exact hdisj hsfx
-      · exact hcheck hc₁ hai₁ hnpt₁ hlen8 hcov₁ hbytes
-          (hProxy y (List.mem_flatMap.mpr ⟨t, by simp [hsec], hmy⟩))
-      · exact hcheck hc₁ hai₁ hnpt₁ hlen8 hcov₁ hbytes
-          (hProxy y (List.mem_flatMap.mpr ⟨t, by simp [hpt], hmy⟩))
-    · exact hcheck hc₁ hai₁ hnpt₁ hlen8 hcov₁ hbytes (hNew y hy_new)
-  · intro s₁ hs₁ s₂ hs₂ hbytes
-    obtain ⟨c₁, hc₁, hai₁, hnpt₁, hlen8, hcov₁⟩ := hDhCov s₁ hs₁
-    obtain ⟨c₂, hc₂, _, _, _, hcov₂⟩ := hDhCov s₂ hs₂
-    exact hcheck hc₁ hai₁ hnpt₁ hlen8 hcov₁ hbytes (Or.inr (Or.inr ⟨c₂, hc₂, hcov₂⟩))
-  · intro s hs
-    obtain ⟨c₁, hc₁, hai₁, _, _, hcov₁⟩ := hDhCov s hs
-    obtain ⟨h1, h2, h3, h4⟩ := cand_ai_disjoint_of_shiftExtraLeavesDisjointBool hb hc₁ hai₁
-    rw [hcov₁.1] at h1 h2 h3 h4
-    exact ⟨h1, fun ls hls => h2 _ (hAnchors ls hls), h3, h4⟩
-
-/-- **Turnkey `SafeCandEntry` `ExtraLeavesDisjoint` Builder:**
-For `SafeEntryReal`-style callers (`RealStep2` / `N20` / `SkippedKeyReplay` / `N39`) where every
-entry in `(prefixTerms ++ newTerms0).flatMap memo` satisfies `SafeCandEntry pts shapeFn allCs`,
-every extra leaf has length `≥ 8`, and `[0x01#8, 0x00#8] ∈ anchorSfxs`. -/
-theorem extraLeavesDisjoint_of_safeEntry
-    {interp' : ExternInterpretation} {r0 : ProtocolSetup} {S0 : OpaqueSymbolSemantics} {g0 : Ghost}
-    {tr0 : ExecTrace} {vis0 : List VisEntry} {newTerms0 pts : List DY.Bytes}
-    {shapeFn : Nat → DY.Bytes} {allCs : List CandEntry} {anchorSfxs : List HwBytes}
-    {extraLeaves : List (Nat × Nat × HwBytes)}
-    (hSafe : ∀ y ∈ (prefixTerms r0 tr0 vis0 ++ newTerms0).flatMap
-      (fun t => (gamma' interp' S0 g0 t).memo), SafeCandEntry pts shapeFn allCs y)
-    (hPtShort : ∀ y ∈ newTerms0.flatMap (fun t => (gamma' interp' S0 g0 t).memo),
-      assumedInjective y.1 = true → y.1 ∈ pts → y.2.2.length < 8 →
-      (∀ ls ∈ storedStates r0 tr0,
-        ¬ List.IsSuffix (gamma interp' S0 g0 (stateAnchorPair ls).1 ++
-          gamma interp' S0 g0 (stateAnchorPair ls).2) y.2.2) ∧
-      y.2.2.length ≠ 1 ∧
-      (∀ lb ∈ shiftPqxdhSerNameBytes, y.2.2 ≠ lb))
-    (hExLen8 : ∀ e ∈ extraLeaves, 8 ≤ e.2.2.length)
-    (h0100 : [0x01#8, 0x00#8] ∈ anchorSfxs)
-    (hAnchors : ∀ ls ∈ storedStates r0 tr0,
-      (gamma interp' S0 g0 (stateAnchorPair ls).1 ++
-       gamma interp' S0 g0 (stateAnchorPair ls).2) ∈ anchorSfxs)
-    (hb : shiftExtraLeavesDisjointBool allCs anchorSfxs extraLeaves = true) :
-    ExtraLeavesDisjoint interp' r0 S0 g0 tr0 vis0 newTerms0 extraLeaves := by
-  have hb' := hb
-  unfold shiftExtraLeavesDisjointBool at hb'
-  simp only [Bool.and_eq_true] at hb'
-  obtain ⟨⟨⟨⟨hExAll, hExAnc⟩, hExPair⟩, hExLit⟩, _⟩ := hb'
-  have h_ex_ne_c : ∀ e ∈ extraLeaves, ∀ c ∈ allCs, e.2.2 ≠ c.bytes := fun e he c hc =>
-    bne_iff_ne.mp (List.all_eq_true.mp (List.all_eq_true.mp hExAll e he) c hc)
-  have h_ex_no_anc : ∀ e ∈ extraLeaves, ∀ sfx ∈ anchorSfxs, ¬ List.IsSuffix sfx e.2.2 := by
-    intro e he sfx hsfx hsub
-    have h1 := List.all_eq_true.mp (List.all_eq_true.mp hExAnc e he) sfx hsfx
-    obtain ⟨hlen, hdrop⟩ := suffix_drop_eq hsub
-    rw [decide_eq_true hlen, Bool.true_and, Bool.not_eq_true', beq_eq_false_iff_ne] at h1
-    exact h1 hdrop
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
-  · intro e he y hy heq
-    have hy' : y ∈ (prefixTerms r0 tr0 vis0 ++ newTerms0).flatMap
-        (fun t => (gamma' interp' S0 g0 t).memo) := by
-      rw [List.flatMap_append]; exact hy
-    have hlen8 := hExLen8 e he
-    rcases hSafe y hy' with ⟨_, hlt8⟩ | ⟨_, hlt8 | hsuf0100⟩ | ⟨c, hc, hcov⟩
-    · rw [← heq] at hlt8; omega
-    · rw [← heq] at hlt8; omega
-    · rw [← heq] at hsuf0100; exact h_ex_no_anc e he _ h0100 hsuf0100
-    · exact h_ex_ne_c e he c hc (heq.trans hcov.1.symm)
-  · intro e he ls hls
-    exact h_ex_no_anc e he _ (hAnchors ls hls)
-  · intro e₁ he₁ e₂ he₂ hsub
-    have h1 := List.all_eq_true.mp (List.all_eq_true.mp hExPair e₁ he₁) e₂ he₂
-    simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq,
-      Bool.not_eq_true'] at h1
-    rcases h1 with ⟨⟨h1a, h1b⟩, h1c⟩ | h
-    · exact ⟨h1a, h1b, h1c⟩
-    · obtain ⟨hlen, hdrop⟩ := suffix_drop_eq hsub
-      rw [decide_eq_true hlen, Bool.true_and, beq_eq_false_iff_ne] at h
-      exact absurd hdrop h
-  · intro e he
-    have h1 := List.all_eq_true.mp hExLit e he
-    simp only [Bool.and_eq_true] at h1
-    exact ⟨bne_iff_ne.mp h1.1, fun lb hlb => bne_iff_ne.mp (List.all_eq_true.mp h1.2 lb hlb)⟩
-  · intro y hy hinj
-    have hy' : y ∈ (prefixTerms r0 tr0 vis0 ++ newTerms0).flatMap
-        (fun t => (gamma' interp' S0 g0 t).memo) := by
-      rw [List.flatMap_append]; exact List.mem_append_right _ hy
-    rcases hSafe y hy' with ⟨hpt, hlt8⟩ | ⟨hf, _⟩ | ⟨c, hc, hcov⟩
-    · obtain ⟨hno_anc, hne1, hne_name⟩ := hPtShort y hy hinj hpt hlt8
-      refine ⟨fun e he hsub => ?_, hno_anc, hne1, hne_name⟩
-      have hlen_le := hsub.length_le
-      have hlen8 := hExLen8 e he
-      omega
-    · rw [hinj] at hf; cases hf
-    · obtain ⟨h1, h2, h3, h4⟩ :=
-        cand_ai_disjoint_of_shiftExtraLeavesDisjointBool hb hc (hcov.2.1 hinj)
-      rw [hcov.1] at h1 h2 h3 h4
-      exact ⟨h1, fun ls hls => h2 _ (hAnchors ls hls), h3, h4⟩
 
 /-- **Turnkey `RealDag` / `SafeMemo` `DhKeysDisjoint` Builder:**
 Discharges `DhKeysDisjoint` directly from `shiftExtraLeavesBytesDisjointBool = true` together
@@ -3173,194 +2625,5 @@ theorem not_bobStartCollidesOrImplicitRejectsOnKeygen_of_shift_noOrd
   · rw [show bobTrialsKeygen ks trN pKg ⟨shiftTerm L₀ Δ x0.ek, shiftTerm L₀ Δ x0.ct, shiftTerm L₀ Δ x0.msg⟩ _ = _ from hbt] at hMacKg
     exact not_macTagForgeryOrCollisionKg_of_shift hc hgs0 hr hm_dh.1 hm_s.1 hm_dh.2.1 hm_s.2.1
       hsalts_ok hctxs_ok (fun h => hNoBob0 (Or.inr (Or.inr h))) hMacKg
-
-/-- One-shot `NoDhFlip`-free `.bobStart` helper for `not_readCollisionKeygen_of_recvSplits`:
-combines `not_stepReadsCollision_bobStart_of_shift` with `not_kyberMismatchOnKeygen_of_shift`. -/
-theorem not_stepReadsCollision_bobStart_of_shift_noOrd
-    {Rel : Inputs → Option Outcome → Prop}
-    {interp : ExternInterpretation} {ks : KeygenSetup} {w : PQXDHSpqrSetup}
-    {kb : KeygenBoot Rel ks} {g0 : Ghost} {tr0 trN : ExecTrace}
-    {vis₁N : List VisEntry} {saltsN : List DY.Bytes} {input : HwBytes}
-    {b a : Participant} {kh : DY.Libsignal.PQXDH.BobKeyHandles}
-    {regA : Nat} {mh : DY.Libsignal.PQXDH.PreKeyMsgHandles} {pqIdx : Nat} {spqrIdx : UInt32}
-    {pKg p0 : PreKeyFields} {x0 : PreKeyRep}
-    (hc : ExternContractsHoldKeygen interp)
-    (hreal : RealPrimsMatchKg interp)
-    (hPub : KeygenPublicMatches interp ks (realOpaqueSem interp) kb)
-    (hcompat : KeygenCompatLegacy ks w kb.rawDirA kb.rawDirB)
-    (hgs0 : GhostAndSemMatchSetup
-      (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB))
-      (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
-      (bridgeSem interp ks) g0)
-    (hr : ShiftTraceRel (baseLen w.withOpk) (extraDelta w.withOpk) tr0 trN)
-    (hpKg : parsePreKeyWire input = some pKg)
-    (hkpk : pKg.kyberPreKeyId = some 1#32)
-    (hct_eq : pKg.kyberCiphertext = p0.kyberCiphertext)
-    (hek : tr0.getMessageSentAt mh.ek = some x0.ek)
-    (hct : tr0.getMessageSentAt mh.ct = some x0.ct)
-    (hmsg : tr0.getMessageSentAt mh.msg = some x0.msg)
-    (hdh_ct : DhNormalized x0.ct) (hs_ct : StrictShiftSafe x0.ct)
-    (hNoKyber0 : ¬ KyberMismatchOn
-      (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB))
-      (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
-      (bridgeSem interp ks) g0 p0 x0) :
-    ¬ StepReadsCollisionOnKeygen interp CryptoGames.MLKEM.kyber1024KeyPair ks
-        (realOpaqueSem interp)
-        (shiftGhost ks (baseLen w.withOpk) (extraDelta w.withOpk) g0)
-        trN vis₁N saltsN input
-        (shiftStep (baseLen w.withOpk) (extraDelta w.withOpk)
-          (.bobStart b a kh regA mh pqIdx spqrIdx)) :=
-  not_stepReadsCollision_bobStart_of_shift hr hpKg hek hct hmsg
-    (not_kyberMismatchOnKeygen_of_shift hc hreal hPub hcompat hgs0 hkpk hct_eq hdh_ct hs_ct
-      hNoKyber0)
-
-/-- One-shot `NoDhFlip`-free `.messageDecrypt` helper for `not_readCollisionKeygen_of_recvSplits`:
-combines `not_stepReadsCollision_decrypt_of_shift` with `not_recvCollisionOnKeygen_of_shift_noOrd`. -/
-theorem not_stepReadsCollision_decrypt_of_shift_noOrd
-    {interp : ExternInterpretation} {kemKeyGen : HwBytes → HwBytes × HwBytes}
-    {ks : KeygenSetup} {w : PQXDHSpqrSetup}
-    {rawDirA rawDirB : DirectorySnapshot} {g0 : Ghost} {tr0 trN : ExecTrace}
-    {vis0 : List VisEntry} {salts0 dhKeys : List DY.Bytes} {input : HwBytes}
-    {me : Participant} {stateIdx msgIdx pqIdx : Nat} {spqrIdx : UInt32}
-    {t0 : DY.Bytes} {msg0 : TRSignalMsg}
-    (hc : ExternContractsHoldKeygen interp)
-    (hcompat : KeygenCompatLegacy ks w rawDirA rawDirB)
-    (hgs0 : GhostAndSemMatchSetup
-      (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB))
-      (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
-      (bridgeSem interp ks) g0)
-    (hpref0 : setupTrace (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w) ≤ tr0)
-    (hprefN : setupTraceN ks ≤ trN)
-    (hr : ShiftTraceRel (baseLen w.withOpk) (extraDelta w.withOpk) tr0 trN)
-    (hts : TraceShiftSafe (baseLen w.withOpk) tr0)
-    (hNoPost : ∀ i, baseLen w.withOpk ≤ i → tr0.getLocalStateAt PQXDHState i = none)
-    (hmsg : tr0.getMessageSentAt msgIdx = some t0)
-    (hsalts_ok : ∀ s ∈ salts0, DhNormalized s ∧ StrictShiftSafe s)
-    (hp0 : parseTrSignalMsg t0 = some msg0)
-    (hmac : MacLenOk msg0.mac)
-    (hOkNew : ∀ u ∈ t0 :: (whisperTrials (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB))
-        (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
-        (bridgeSem interp ks) g0 tr0 msg0).flatMap (trialTerms salts0 msg0),
-      ShiftTermOk u)
-    (hDkNew : ∀ u ∈ t0 :: (whisperTrials (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB))
-        (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
-        (bridgeSem interp ks) g0 tr0 msg0).flatMap (trialTerms salts0 msg0),
-      DhFlipKeysOk (· ∈ dhKeys) u)
-    (hOkSends : ∀ u ∈ (vis0.filter (·.kind == .send)).flatMap (·.terms), ShiftTermOk u)
-    (hDkSends : ∀ u ∈ (vis0.filter (·.kind == .send)).flatMap (·.terms),
-      DhFlipKeysOk (· ∈ dhKeys) u)
-    (hOkSts : ∀ ls ∈ storedStates
-      (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w) tr0,
-      ∀ r ∈ trStateProxyRoots ls, ShiftTermOk r)
-    (hDkSts : ∀ ls ∈ storedStates
-      (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w) tr0,
-      ∀ r ∈ trStateProxyRoots ls, DhFlipKeysOk (· ∈ dhKeys) r)
-    (hOkPts : ∀ u ∈ plaintextTerms vis0, ShiftTermOk u)
-    (hDkPts : ∀ u ∈ plaintextTerms vis0, DhFlipKeysOk (· ∈ dhKeys) u)
-    (hNoRecv0 : ¬ RecvCollisionOn
-      (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB))
-      (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
-      (bridgeSem interp ks) g0 tr0 vis0 salts0 t0)
-    (hExDisj : ExtraLeavesDisjoint
-      (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB))
-      (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
-      (bridgeSem interp ks) g0 tr0 vis0
-      (t0 :: (whisperTrials (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB))
-        (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
-        (bridgeSem interp ks) g0 tr0 msg0).flatMap (trialTerms salts0 msg0))
-      (shiftExtraLeavesKg ks w.withOpk))
-    (hDhDisj : DhKeysDisjoint
-      (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB))
-      (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
-      (bridgeSem interp ks) g0 tr0 vis0
-      (t0 :: (whisperTrials (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB))
-        (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
-        (bridgeSem interp ks) g0 tr0 msg0).flatMap (trialTerms salts0 msg0))
-      (shiftExtraLeavesKg ks w.withOpk) dhKeys) :
-    ¬ StepReadsCollisionOnKeygen interp kemKeyGen ks (realOpaqueSem interp)
-        (shiftGhost ks (baseLen w.withOpk) (extraDelta w.withOpk) g0) trN
-        (vis0.map (shiftVisEntry (baseLen w.withOpk) (extraDelta w.withOpk)))
-        (salts0.map (shiftTerm (baseLen w.withOpk) (extraDelta w.withOpk))) input
-        (shiftStep (baseLen w.withOpk) (extraDelta w.withOpk)
-          (.messageDecrypt me stateIdx msgIdx pqIdx spqrIdx)) :=
-  not_stepReadsCollision_decrypt_of_shift hr hmsg
-    (not_recvCollisionOnKeygen_of_shift_noOrd hc hcompat hgs0 hpref0 hprefN hr hts hNoPost
-      hsalts_ok hp0 hmac hOkNew hDkNew hOkSends hDkSends hOkSts hDkSts hOkPts hDkPts
-      hNoRecv0 hExDisj hDhDisj)
-
-/-- One-shot `NoDhFlip`-free `.messageDecryptSkipped` helper for
-`not_readCollisionKeygen_of_recvSplits`: combines `not_stepReadsCollision_decryptSkipped_of_shift`
-with `not_recvCollisionOnKeygen_of_shift_noOrd`. -/
-theorem not_stepReadsCollision_decryptSkipped_of_shift_noOrd
-    {interp : ExternInterpretation} {kemKeyGen : HwBytes → HwBytes × HwBytes}
-    {ks : KeygenSetup} {w : PQXDHSpqrSetup}
-    {rawDirA rawDirB : DirectorySnapshot} {g0 : Ghost} {tr0 trN : ExecTrace}
-    {vis0 : List VisEntry} {salts0 dhKeys : List DY.Bytes} {input : HwBytes}
-    {me : Participant} {stateIdx msgIdx skIdx pqIdx : Nat} {spqrIdx : UInt32}
-    {t0 : DY.Bytes} {msg0 : TRSignalMsg}
-    (hc : ExternContractsHoldKeygen interp)
-    (hcompat : KeygenCompatLegacy ks w rawDirA rawDirB)
-    (hgs0 : GhostAndSemMatchSetup
-      (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB))
-      (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
-      (bridgeSem interp ks) g0)
-    (hpref0 : setupTrace (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w) ≤ tr0)
-    (hprefN : setupTraceN ks ≤ trN)
-    (hr : ShiftTraceRel (baseLen w.withOpk) (extraDelta w.withOpk) tr0 trN)
-    (hts : TraceShiftSafe (baseLen w.withOpk) tr0)
-    (hNoPost : ∀ i, baseLen w.withOpk ≤ i → tr0.getLocalStateAt PQXDHState i = none)
-    (hmsg : tr0.getMessageSentAt msgIdx = some t0)
-    (hsalts_ok : ∀ s ∈ salts0, DhNormalized s ∧ StrictShiftSafe s)
-    (hp0 : parseTrSignalMsg t0 = some msg0)
-    (hmac : MacLenOk msg0.mac)
-    (hOkNew : ∀ u ∈ t0 :: (whisperTrials (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB))
-        (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
-        (bridgeSem interp ks) g0 tr0 msg0).flatMap (trialTerms salts0 msg0),
-      ShiftTermOk u)
-    (hDkNew : ∀ u ∈ t0 :: (whisperTrials (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB))
-        (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
-        (bridgeSem interp ks) g0 tr0 msg0).flatMap (trialTerms salts0 msg0),
-      DhFlipKeysOk (· ∈ dhKeys) u)
-    (hOkSends : ∀ u ∈ (vis0.filter (·.kind == .send)).flatMap (·.terms), ShiftTermOk u)
-    (hDkSends : ∀ u ∈ (vis0.filter (·.kind == .send)).flatMap (·.terms),
-      DhFlipKeysOk (· ∈ dhKeys) u)
-    (hOkSts : ∀ ls ∈ storedStates
-      (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w) tr0,
-      ∀ r ∈ trStateProxyRoots ls, ShiftTermOk r)
-    (hDkSts : ∀ ls ∈ storedStates
-      (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w) tr0,
-      ∀ r ∈ trStateProxyRoots ls, DhFlipKeysOk (· ∈ dhKeys) r)
-    (hOkPts : ∀ u ∈ plaintextTerms vis0, ShiftTermOk u)
-    (hDkPts : ∀ u ∈ plaintextTerms vis0, DhFlipKeysOk (· ∈ dhKeys) u)
-    (hNoRecv0 : ¬ RecvCollisionOn
-      (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB))
-      (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
-      (bridgeSem interp ks) g0 tr0 vis0 salts0 t0)
-    (hExDisj : ExtraLeavesDisjoint
-      (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB))
-      (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
-      (bridgeSem interp ks) g0 tr0 vis0
-      (t0 :: (whisperTrials (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB))
-        (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
-        (bridgeSem interp ks) g0 tr0 msg0).flatMap (trialTerms salts0 msg0))
-      (shiftExtraLeavesKg ks w.withOpk))
-    (hDhDisj : DhKeysDisjoint
-      (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB))
-      (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
-      (bridgeSem interp ks) g0 tr0 vis0
-      (t0 :: (whisperTrials (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB))
-        (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
-        (bridgeSem interp ks) g0 tr0 msg0).flatMap (trialTerms salts0 msg0))
-      (shiftExtraLeavesKg ks w.withOpk) dhKeys) :
-    ¬ StepReadsCollisionOnKeygen interp kemKeyGen ks (realOpaqueSem interp)
-        (shiftGhost ks (baseLen w.withOpk) (extraDelta w.withOpk) g0) trN
-        (vis0.map (shiftVisEntry (baseLen w.withOpk) (extraDelta w.withOpk)))
-        (salts0.map (shiftTerm (baseLen w.withOpk) (extraDelta w.withOpk))) input
-        (shiftStep (baseLen w.withOpk) (extraDelta w.withOpk)
-          (.messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx spqrIdx)) :=
-  not_stepReadsCollision_decryptSkipped_of_shift hr hmsg
-    (not_recvCollisionOnKeygen_of_shift_noOrd hc hcompat hgs0 hpref0 hprefN hr hts hNoPost
-      hsalts_ok hp0 hmac hOkNew hDkNew hOkSends hDkSends hOkSts hDkSts hOkPts hDkPts
-      hNoRecv0 hExDisj hDhDisj)
 
 end BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftNoOrd

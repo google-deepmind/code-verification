@@ -25,8 +25,8 @@ namespace VerifiedLibraries.Musl
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-! ## 1. `sccp` / `__syscall_cp` Specifications (`SYS_read` & `SYS_write`) -/
 
@@ -46,11 +46,7 @@ def sccpReadSpec (rem : List (BitVec 8)) : AbiSpec where
     ptsToUninit (rb.x2 + BitVec.ofNat 64 chunk.length) (rb.x3.toNat - chunk.length) ∗
     stdinStream (rem.drop n)
 
-theorem sccpReadSpec_frameX16 (rem : List (BitVec 8)) : (sccpReadSpec rem).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem sccpReadSpec_frameX30 (rem : List (BitVec 8)) : (sccpReadSpec rem).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sccpReadSpec
 
 /-- Contract for `__syscall_cp(SYS_write, 1, buf, count, ...)` writing `ptsTo buf dq bs`
     (`count = bs.length`) to `stdoutStream outBytes`, clamped to `MAX_RW_COUNT`. -/
@@ -67,13 +63,7 @@ def sccpWriteSpec (dq : Dfrac) (bs outBytes : List (BitVec 8)) : AbiSpec where
     ptsTo rb.x2 dq bs ∗
     stdoutStream (outBytes ++ bs.take n)
 
-theorem sccpWriteSpec_frameX16 (dq : Dfrac) (bs outBytes : List (BitVec 8)) :
-    (sccpWriteSpec dq bs outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem sccpWriteSpec_frameX30 (dq : Dfrac) (bs outBytes : List (BitVec 8)) :
-    (sccpWriteSpec dq bs outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sccpWriteSpec
 
 /-! ## 2. `syscall_cp_cAtom` (`sccp`) Proofs -/
 

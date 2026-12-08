@@ -36,7 +36,7 @@ set_option autoImplicit false
 
 public section
 
-namespace Carbon
+namespace AtomSep
 
 /-! ## 1. Kernel Coalescing, Tree-Pulling, & Carving Combinators -/
 
@@ -312,13 +312,13 @@ theorem spatial_readSlice_congr {bs : List (BitVec 8)} {o1 o2 l1 l2 : Nat}
     (bs.drop o1).take l1 = (bs.drop o2).take l2 := by
   subst ho; subst hl; rfl
 
-end Carbon
+end AtomSep
 
 end
 
 public meta section
 
-namespace Carbon.SpatialPlanner
+namespace AtomSep.SpatialPlanner
 
 open Lean Meta Elab Tactic
 
@@ -593,7 +593,7 @@ private partial def encByteListLen (bs : Expr) : SpEncM String := do
     match k.toNat?, l.toNat? with
     | some nk, some nl => return toString (nl - nk)
     | _, _ => return s!"(ite (<= {k} {l}) (- {l} {k}) 0)"
-  if c.isAppOfArity ``Carbon.Pure.readSlice 3 then
+  if c.isAppOfArity ``AtomSep.Pure.readSlice 3 then
     let l ← encByteListLen (c.getArg! 0)
     let off ← encNat (c.getArg! 1)
     let len ← encNat (c.getArg! 2)
@@ -1153,9 +1153,9 @@ private def lightLenSimpLemmas : Array Name := #[
   ``List.length_append, ``List.length_take, ``List.length_drop,
   ``List.length_replicate, ``List.length_cons, ``List.length_nil,
   ``byteLen_leBytes16, ``byteLen_leBytes32, ``byteLen_leBytes64, ``byteLen_leBytes128,
-  ``Carbon.Pure.leBytes16_length, ``Carbon.Pure.leBytes32_length,
-  ``Carbon.Pure.leBytes64_length, ``Carbon.Pure.leBytes128_length,
-  ``Carbon.Pure.readSlice_length,
+  ``AtomSep.Pure.leBytes16_length, ``AtomSep.Pure.leBytes32_length,
+  ``AtomSep.Pure.leBytes64_length, ``AtomSep.Pure.leBytes128_length,
+  ``AtomSep.Pure.readSlice_length,
   ``Nat.add_zero, ``Nat.zero_add, ``Nat.sub_zero,
   ``BitVec.add_zero, ``BitVec.zero_add
 ]
@@ -1216,20 +1216,25 @@ def proveSpatialBvProp? (prop : Expr) : MetaM (Option Expr) := do
     restoreState sEq
   if (← tryAssumptionClose g0) then
     return some (← instantiateMVars m)
-  if !prop.hasFVar then
-    if (← tryTacticClose g0 5000 (evalTactic (← `(tactic| decide +kernel)))) then
-      return some (← instantiateMVars m)
-  -- Light byte-length normalization (non-destructive if it makes no progress)
+  -- Light byte-length normalization first so closed `List.replicate` / `List.append` lengths
+  -- reduce symbolically instead of expanding byte lists inside `decide +kernel`.
   let g ← match (← runWithHeartbeats? 4000 do Pure.pure (some (← runLightLenSimp g0))) with
     | some none => return some (← instantiateMVars m)
     | some (some g') => Pure.pure g'
     | none => Pure.pure g0
+  let gTy ← g.withContext do instantiateMVars (← g.getType)
+  if (← AtomSep.BV.Addr.tryCloseBvAffineEq? g) then
+    return some (← instantiateMVars m)
+  if !gTy.hasFVar && (gTy.find? fun s =>
+      s.isConstOf ``List.replicate || s.isConstOf ``List.range || s.isConstOf ``List.range').isNone then
+    if (← tryTacticClose g 5000 (evalTactic (← `(tactic| decide +kernel)))) then
+      return some (← instantiateMVars m)
   -- Tier 1: `omega`
   if (← tryTacticClose g 15000 (evalTactic (← `(tactic| omega)))) then
     return some (← instantiateMVars m)
   -- Tier 2: `bv_solve_fast` (Tiers 0–4, purely in Lean)
   if (← hasHeartbeatHeadroom 25000) then
-    if (← tryTacticClose g 20000 (Carbon.BV.bvSolveCore (useSat := false))) then
+    if (← tryTacticClose g 20000 (AtomSep.BV.bvSolveCore (useSat := false))) then
       return some (← instantiateMVars m)
   -- Tier 3: bounded `bvSmtGoal` (≤ 1000 ms)
   if (← hasHeartbeatHeadroom 35000) then
@@ -1314,10 +1319,10 @@ def tryCloseSpatialArithGoal (g : MVarId) : MetaM Bool := do
       return true
     return false
 
-/-- Unwrap `Carbon.Pure.readSlice bs off len` or `(bs.drop off).take len` into `(bs, off, len)`. -/
+/-- Unwrap `AtomSep.Pure.readSlice bs off len` or `(bs.drop off).take len` into `(bs, off, len)`. -/
 private def asByteSliceWindow? (e : Expr) : Option (Expr × Expr × Expr) :=
   let c := e.cleanupAnnotations
-  if c.isAppOfArity ``Carbon.Pure.readSlice 3 then
+  if c.isAppOfArity ``AtomSep.Pure.readSlice 3 then
     some (c.getArg! 0, c.getArg! 1, c.getArg! 2)
   else if c.isAppOfArity ``List.take 3 then
     let len := c.getArg! 1
@@ -1328,10 +1333,10 @@ private def asByteSliceWindow? (e : Expr) : Option (Expr × Expr × Expr) :=
   else none
 
 /-- Extract a user-written offset hint from a target byte-slice expression (e.g.
-    `Carbon.Pure.readSlice bs off len` or `(bs.drop off).take len` or `bs.drop off`). -/
+    `AtomSep.Pure.readSlice bs off len` or `(bs.drop off).take len` or `bs.drop off`). -/
 def extractSliceOffsetHint? (bsR : Expr) : Option Expr :=
   let c := bsR.cleanupAnnotations
-  if c.isAppOfArity ``Carbon.Pure.readSlice 3 then
+  if c.isAppOfArity ``AtomSep.Pure.readSlice 3 then
     some (c.getArg! 1)
   else if c.isAppOfArity ``List.take 3 then
     let inner := (c.getArg! 2).cleanupAnnotations
@@ -1343,10 +1348,10 @@ def extractSliceOffsetHint? (bsR : Expr) : Option Expr :=
   else none
 
 /-- Extract a user-written length hint from a target byte-slice expression (e.g.
-    `Carbon.Pure.readSlice bs off len` or `List.take len _`). -/
+    `AtomSep.Pure.readSlice bs off len` or `List.take len _`). -/
 def extractSliceLenHint? (bsR : Expr) : Option Expr :=
   let c := bsR.cleanupAnnotations
-  if c.isAppOfArity ``Carbon.Pure.readSlice 3 then
+  if c.isAppOfArity ``AtomSep.Pure.readSlice 3 then
     some (c.getArg! 2)
   else if c.isAppOfArity ``List.take 3 then
     let l := c.getArg! 1
@@ -1380,7 +1385,7 @@ def proveSpatialByteListEq? (lhsBs rhsBs : Expr) : MetaM (Option Expr) := do
     restoreState sW
   -- Bounded `simp` over append/take/drop/readSlice with fast-only `proveSpatialBvPropFast?` discharger.
   let sSimp ← saveState
-  let res? ← runWithHeartbeats? 25000 do
+  let res? ← runWithHeartbeats? 12000 do
     let m ← mkFreshExprSyntheticOpaqueMVar eqTy
     let env ← getEnv
     let mut st : SimpTheorems := {}
@@ -1395,13 +1400,13 @@ def proveSpatialByteListEq? (lhsBs rhsBs : Expr) : MetaM (Option Expr) := do
       ``List.length_append, ``List.length_take, ``List.length_drop,
       ``List.length_replicate, ``List.length_cons, ``List.length_nil,
       ``byteLen_leBytes16, ``byteLen_leBytes32, ``byteLen_leBytes64, ``byteLen_leBytes128,
-      ``Carbon.Pure.leBytes16_length, ``Carbon.Pure.leBytes32_length,
-      ``Carbon.Pure.leBytes64_length, ``Carbon.Pure.leBytes128_length
+      ``AtomSep.Pure.leBytes16_length, ``AtomSep.Pure.leBytes32_length,
+      ``AtomSep.Pure.leBytes64_length, ``AtomSep.Pure.leBytes128_length
     ] do
       if env.contains nm then
         try st ← st.addConst nm catch _ => Pure.pure ()
-    try st ← st.addDeclToUnfold ``Carbon.Pure.readSlice catch _ => Pure.pure ()
-    let ctx ← Simp.mkContext { maxSteps := 4000, failIfUnchanged := false }
+    try st ← st.addDeclToUnfold ``AtomSep.Pure.readSlice catch _ => Pure.pure ()
+    let ctx ← Simp.mkContext { maxSteps := 1500, failIfUnchanged := false, decide := false }
       (simpTheorems := #[st]) (congrTheorems := ← getSimpCongrTheorems)
     let discharger : Simp.Discharge := fun prop => do
       proveSpatialBvPropFast? prop
@@ -1704,12 +1709,10 @@ def carvePtsToWithPlan? (isBupd : Bool)
           return some (bsRI, #[r1, r2], h0)
     return none
 
-  if plan.exactMatch then
-    carved? ← tryWhole
-  if carved?.isNone && isZeroOff then
+  if isZeroOff then
     carved? ← tryWhole
     if carved?.isNone then carved? ← tryPrefix
-  else if carved?.isNone then
+  else
     if plan.suffixZero then
       carved? ← trySuffix
     if carved?.isNone then
@@ -1946,6 +1949,48 @@ def carvePtsToUninitFromFullWithPlan?
       #[pChain, qInst, remExpr, dstAddr, midBs, dstLen, hChain, hLen, heqQ]
     return some (qInst, leftovers, bprf)
 
-end Carbon.SpatialPlanner
+/-! ## 8. Cached Base `Simp.Context` & `Simp.Simprocs` for Side Obligations -/
+
+structure SideObligMaxMinCache where
+  auxDeps : Array Name := #[]
+  thms? : Option SimpTheorems := none
+  deriving Nonempty
+
+initialize sideObligMaxMinCache : IO.Ref SideObligMaxMinCache ← IO.mkRef {}
+
+/-- Return the cached 2-lemma `SimpTheorems` (`Nat.max_eq_max`, `Nat.min_eq_min`). Tracks any
+    auxiliary `_simp_*` lemmas created by `mkSimpTheoremFromConst` and checks `env.contains` on
+    hit so cached entries are always safe under parallel elaboration and `saveState` backtracking. -/
+def getCachedSideObligMaxMinThms : MetaM SimpTheorems := do
+  let env0 ← getEnv
+  let cur ← sideObligMaxMinCache.get
+  if cur.auxDeps.all (fun nm => env0.contains nm) then
+    if let some thms := cur.thms? then
+      return thms
+  let mut thms : SimpTheorems := {}
+  let mut auxDeps : Array Name := #[]
+  for nm in #[``Nat.max_eq_max, ``Nat.min_eq_min] do
+    let entries ← Lean.Meta.mkSimpTheoremFromConst nm (post := true) (inv := false) (prio := eval_prio default)
+    for st in entries do
+      for c in st.proof.getUsedConstants do
+        if !env0.contains c && !auxDeps.contains c then
+          auxDeps := auxDeps.push c
+      thms := thms.addSimpTheorem st
+  sideObligMaxMinCache.set { auxDeps := auxDeps, thms? := some thms }
+  return thms
+
+/-- Build `(Simp.Context, Simp.Simprocs)` for side-obligation simplification using the current
+    environment's O(1) scoped simp/congr/simproc tables paired with the cached
+    `Nat.max_eq_max`/`Nat.min_eq_min` table (zero `addConst` work per call, never leaking
+    thread-local or backtracked private `_simp_*` lemmas across environments). -/
+def getCachedSideObligSimp : MetaM (Simp.Context × Simp.Simprocs) := do
+  let baseThms ← Lean.Meta.getSimpTheorems
+  let maxMinThms ← getCachedSideObligMaxMinThms
+  let congrThms ← Lean.Meta.getSimpCongrTheorems
+  let simprocs ← Lean.Meta.Simp.getSimprocs
+  let ctx ← Lean.Meta.Simp.mkContext {} #[baseThms, maxMinThms] congrThms
+  return (ctx, simprocs)
+
+end AtomSep.SpatialPlanner
 
 end

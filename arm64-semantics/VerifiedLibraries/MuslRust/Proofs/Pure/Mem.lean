@@ -92,7 +92,7 @@ theorem take_len_lt_syscallErrThreshold (rem : List (BitVec 8)) {cnt : BitVec 64
 theorem toNat_and_neg_pageSize (y : BitVec 64) :
     (y &&& (-4096#64)).toNat = (y.toNat / 4096) * 4096 := by
   have hm : (-4096#64 : BitVec 64) = BitVec.allOnes 64 <<< 12 := by decide
-  rw [hm, ← Carbon.Pure.ushiftRight_shiftLeft_eq_and_allOnes y 12]
+  rw [hm, ← AtomSep.Pure.ushiftRight_shiftLeft_eq_and_allOnes y 12]
   have hy : y.toNat < 2 ^ 64 := y.isLt
   have h12 : (2 : Nat) ^ 12 = 4096 := by decide
   rw [BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
@@ -118,7 +118,7 @@ theorem mprotect_aligned_len_eq {addr len : BitVec 64}
     ((addr + (4095#64 + len)) &&& (-4096#64)) - (addr &&& (-4096#64)) =
       BitVec.ofNat 64 (Arm64.Process.pageAlignUp len.toNat) := by
   have hle_pg : len.toNat ≤ Arm64.Process.pageAlignUp len.toNat :=
-    Carbon.Pure.le_pageAlignUp len.toNat
+    AtomSep.Pure.le_pageAlignUp len.toNat
   have hpow48 : (2 : Nat) ^ 48 + 4095 < 2 ^ 64 := by decide
   have h4095 : (4095#64 : BitVec 64).toNat = 4095 := by decide
   have hadd1 : (4095#64 + len).toNat = 4095 + len.toNat := by
@@ -241,7 +241,7 @@ theorem and_63_toNat_eq_mod (x : BitVec 64) : (x &&& 63#64).toNat = x.toNat % 64
 theorem toNat_and_not15 (y : BitVec 64) :
     (y &&& 0xfffffffffffffff0#64).toNat = (y.toNat / 16) * 16 := by
   have hm : (0xfffffffffffffff0#64 : BitVec 64) = BitVec.allOnes 64 <<< 4 := by decide
-  rw [hm, ← Carbon.Pure.ushiftRight_shiftLeft_eq_and_allOnes y 4]
+  rw [hm, ← AtomSep.Pure.ushiftRight_shiftLeft_eq_and_allOnes y 4]
   have hy : y.toNat < 2 ^ 64 := y.isLt
   have h4 : (2 : Nat) ^ 4 = 16 := by decide
   rw [BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
@@ -267,7 +267,7 @@ theorem and_not15_eq_sub_and15 (x : BitVec 64) :
 theorem toNat_and_not63 (y : BitVec 64) :
     (y &&& 0xffffffffffffffc0#64).toNat = (y.toNat / 64) * 64 := by
   have hm : (0xffffffffffffffc0#64 : BitVec 64) = BitVec.allOnes 64 <<< 6 := by decide
-  rw [hm, ← Carbon.Pure.ushiftRight_shiftLeft_eq_and_allOnes y 6]
+  rw [hm, ← AtomSep.Pure.ushiftRight_shiftLeft_eq_and_allOnes y 6]
   have hy : y.toNat < 2 ^ 64 := y.isLt
   have h6 : (2 : Nat) ^ 6 = 64 := by decide
   rw [BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
@@ -542,8 +542,8 @@ theorem encode_fill_dc_zva {b : BitVec 8} (hb : b = 0#8) :
   decide
 
 theorem writeSlice_replicate_eq (b : BitVec 8) {k off w : Nat} (hkw : off + w ≤ k) :
-    Carbon.Pure.writeSlice (List.replicate k b) off (List.replicate w b) = List.replicate k b := by
-  unfold Carbon.Pure.writeSlice
+    AtomSep.Pure.writeSlice (List.replicate k b) off (List.replicate w b) = List.replicate k b := by
+  unfold AtomSep.Pure.writeSlice
   simp only [List.length_replicate, List.take_replicate, List.drop_replicate,
     Nat.min_eq_left (show off ≤ k by omega)]
   rw [List.replicate_append_replicate, List.replicate_append_replicate]
@@ -613,40 +613,40 @@ theorem cbz_false_ge1 {n : Nat} (hn : n ≤ 3)
 /-! ## `memmove` Pure Slice & Modular Arithmetic Lemmas -/
 
 theorem readSlice_zero (bs : List (BitVec 8)) (off : Nat) :
-    Carbon.Pure.readSlice bs off 0 = [] := by
-  simp [Carbon.Pure.readSlice]
+    AtomSep.Pure.readSlice bs off 0 = [] := by
+  simp [AtomSep.Pure.readSlice]
 
 theorem writeSlice_nil (bs : List (BitVec 8)) (off : Nat) :
-    Carbon.Pure.writeSlice bs off [] = bs := by
-  simp [Carbon.Pure.writeSlice, List.take_append_drop]
+    AtomSep.Pure.writeSlice bs off [] = bs := by
+  simp [AtomSep.Pure.writeSlice, List.take_append_drop]
 
 theorem writeSlice_readSlice_self {bs : List (BitVec 8)} {off len : Nat}
     (h : off + len ≤ bs.length) :
-    Carbon.Pure.writeSlice bs off (Carbon.Pure.readSlice bs off len) = bs := by
-  unfold Carbon.Pure.writeSlice
-  rw [Carbon.Pure.readSlice_length h]
-  exact (Carbon.Pure.split_slice_three h).symm
+    AtomSep.Pure.writeSlice bs off (AtomSep.Pure.readSlice bs off len) = bs := by
+  unfold AtomSep.Pure.writeSlice
+  rw [AtomSep.Pure.readSlice_length h]
+  exact (AtomSep.Pure.split_slice_three h).symm
 
 theorem readSlice_append_step (bs : List (BitVec 8)) (off k w : Nat) :
-    Carbon.Pure.readSlice bs off k ++ Carbon.Pure.readSlice bs (off + k) w =
-      Carbon.Pure.readSlice bs off (k + w) := by
-  unfold Carbon.Pure.readSlice
+    AtomSep.Pure.readSlice bs off k ++ AtomSep.Pure.readSlice bs (off + k) w =
+      AtomSep.Pure.readSlice bs off (k + w) := by
+  unfold AtomSep.Pure.readSlice
   have hd : bs.drop (off + k) = (bs.drop off).drop k := by rw [List.drop_drop]
   rw [hd]
   exact (List.take_add (l := bs.drop off) (i := k) (j := w)).symm
 
 theorem readSlice_append_drop (bs : List (BitVec 8)) {rem w : Nat} (hw : w ≤ rem) :
-    Carbon.Pure.readSlice bs (rem - w) w ++ bs.drop rem = bs.drop (rem - w) := by
-  unfold Carbon.Pure.readSlice
+    AtomSep.Pure.readSlice bs (rem - w) w ++ bs.drop rem = bs.drop (rem - w) := by
+  unfold AtomSep.Pure.readSlice
   have hd : bs.drop rem = (bs.drop (rem - w)).drop w := by
     rw [List.drop_drop, show (rem - w) + w = rem by omega]
   rw [hd, List.take_append_drop]
 
 theorem writeSlice_append_right {bs p1 p2 : List (BitVec 8)} {off : Nat}
     (hb : off + p1.length + p2.length ≤ bs.length) :
-    Carbon.Pure.writeSlice (Carbon.Pure.writeSlice bs off p1) (off + p1.length) p2 =
-      Carbon.Pure.writeSlice bs off (p1 ++ p2) := by
-  unfold Carbon.Pure.writeSlice
+    AtomSep.Pure.writeSlice (AtomSep.Pure.writeSlice bs off p1) (off + p1.length) p2 =
+      AtomSep.Pure.writeSlice bs off (p1 ++ p2) := by
+  unfold AtomSep.Pure.writeSlice
   have hpref : (bs.take off ++ p1).length = off + p1.length := by simp; omega
   have htake : (bs.take off ++ p1 ++ bs.drop (off + p1.length)).take (off + p1.length) =
       bs.take off ++ p1 := by
@@ -664,9 +664,9 @@ theorem writeSlice_append_right {bs p1 p2 : List (BitVec 8)} {off : Nat}
 
 theorem writeSlice_append_left {bs p1 p2 : List (BitVec 8)} {off : Nat}
     (hb : off + p1.length + p2.length ≤ bs.length) :
-    Carbon.Pure.writeSlice (Carbon.Pure.writeSlice bs (off + p1.length) p2) off p1 =
-      Carbon.Pure.writeSlice bs off (p1 ++ p2) := by
-  unfold Carbon.Pure.writeSlice
+    AtomSep.Pure.writeSlice (AtomSep.Pure.writeSlice bs (off + p1.length) p2) off p1 =
+      AtomSep.Pure.writeSlice bs off (p1 ++ p2) := by
+  unfold AtomSep.Pure.writeSlice
   have htake1_len : (bs.take (off + p1.length)).length = off + p1.length := by simp; omega
   have htake : (bs.take (off + p1.length) ++ p2 ++ bs.drop (off + p1.length + p2.length)).take off =
       bs.take off := by
@@ -685,54 +685,54 @@ theorem writeSlice_append_left {bs p1 p2 : List (BitVec 8)} {off : Nat}
 theorem fwd_read_eq {bufBs : List (BitVec 8)} {dstOff srcOff k w n : Nat}
     (hle : dstOff ≤ srcOff) (hdst : dstOff + n ≤ bufBs.length)
     (hsrc : srcOff + n ≤ bufBs.length) (hkw : k + w ≤ n) :
-    Carbon.Pure.readSlice
-        (Carbon.Pure.writeSlice bufBs dstOff (Carbon.Pure.readSlice bufBs srcOff k))
+    AtomSep.Pure.readSlice
+        (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff k))
         (srcOff + k) w =
-      Carbon.Pure.readSlice bufBs (srcOff + k) w := by
-  have hk_len : (Carbon.Pure.readSlice bufBs srcOff k).length = k :=
-    Carbon.Pure.readSlice_length (by omega)
-  exact Carbon.Pure.readSlice_writeSlice_disjoint (by rw [hk_len]; omega) (Or.inr (by rw [hk_len]; omega))
+      AtomSep.Pure.readSlice bufBs (srcOff + k) w := by
+  have hk_len : (AtomSep.Pure.readSlice bufBs srcOff k).length = k :=
+    AtomSep.Pure.readSlice_length (by omega)
+  exact AtomSep.Pure.readSlice_writeSlice_disjoint (by rw [hk_len]; omega) (Or.inr (by rw [hk_len]; omega))
 
 theorem fwd_write_step {bufBs : List (BitVec 8)} {dstOff srcOff k w n : Nat}
     (hdst : dstOff + n ≤ bufBs.length) (hsrc : srcOff + n ≤ bufBs.length) (hkw : k + w ≤ n) :
-    Carbon.Pure.writeSlice
-        (Carbon.Pure.writeSlice bufBs dstOff (Carbon.Pure.readSlice bufBs srcOff k))
-        (dstOff + k) (Carbon.Pure.readSlice bufBs (srcOff + k) w) =
-      Carbon.Pure.writeSlice bufBs dstOff (Carbon.Pure.readSlice bufBs srcOff (k + w)) := by
-  have hk_len : (Carbon.Pure.readSlice bufBs srcOff k).length = k :=
-    Carbon.Pure.readSlice_length (by omega)
-  have hw_len : (Carbon.Pure.readSlice bufBs (srcOff + k) w).length = w :=
-    Carbon.Pure.readSlice_length (by omega)
+    AtomSep.Pure.writeSlice
+        (AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff k))
+        (dstOff + k) (AtomSep.Pure.readSlice bufBs (srcOff + k) w) =
+      AtomSep.Pure.writeSlice bufBs dstOff (AtomSep.Pure.readSlice bufBs srcOff (k + w)) := by
+  have hk_len : (AtomSep.Pure.readSlice bufBs srcOff k).length = k :=
+    AtomSep.Pure.readSlice_length (by omega)
+  have hw_len : (AtomSep.Pure.readSlice bufBs (srcOff + k) w).length = w :=
+    AtomSep.Pure.readSlice_length (by omega)
   conv => lhs; arg 2; rw [← hk_len]
   rw [writeSlice_append_right (by rw [hk_len, hw_len]; omega), readSlice_append_step]
 
 theorem bwd_read_eq {bufBs : List (BitVec 8)} {dstOff srcOff rem w n : Nat}
     (hle : srcOff ≤ dstOff) (hdst : dstOff + n ≤ bufBs.length)
     (hsrc : srcOff + n ≤ bufBs.length) (hrem : rem ≤ n) (hw : w ≤ rem) :
-    Carbon.Pure.readSlice
-        (Carbon.Pure.writeSlice bufBs (dstOff + rem)
-          (Carbon.Pure.readSlice bufBs (srcOff + rem) (n - rem)))
+    AtomSep.Pure.readSlice
+        (AtomSep.Pure.writeSlice bufBs (dstOff + rem)
+          (AtomSep.Pure.readSlice bufBs (srcOff + rem) (n - rem)))
         (srcOff + (rem - w)) w =
-      Carbon.Pure.readSlice bufBs (srcOff + (rem - w)) w := by
-  have hr_len : (Carbon.Pure.readSlice bufBs (srcOff + rem) (n - rem)).length = n - rem :=
-    Carbon.Pure.readSlice_length (by omega)
-  exact Carbon.Pure.readSlice_writeSlice_disjoint (by rw [hr_len]; omega) (Or.inl (by omega))
+      AtomSep.Pure.readSlice bufBs (srcOff + (rem - w)) w := by
+  have hr_len : (AtomSep.Pure.readSlice bufBs (srcOff + rem) (n - rem)).length = n - rem :=
+    AtomSep.Pure.readSlice_length (by omega)
+  exact AtomSep.Pure.readSlice_writeSlice_disjoint (by rw [hr_len]; omega) (Or.inl (by omega))
 
 theorem bwd_write_step {bufBs : List (BitVec 8)} {dstOff srcOff rem w n : Nat}
     (hdst : dstOff + n ≤ bufBs.length) (hsrc : srcOff + n ≤ bufBs.length)
     (hrem : rem ≤ n) (hw : w ≤ rem) :
-    Carbon.Pure.writeSlice
-        (Carbon.Pure.writeSlice bufBs (dstOff + rem)
-          (Carbon.Pure.readSlice bufBs (srcOff + rem) (n - rem)))
-        (dstOff + (rem - w)) (Carbon.Pure.readSlice bufBs (srcOff + (rem - w)) w) =
-      Carbon.Pure.writeSlice bufBs (dstOff + (rem - w))
-        (Carbon.Pure.readSlice bufBs (srcOff + (rem - w)) (n - (rem - w))) := by
-  have hw_len : (Carbon.Pure.readSlice bufBs (srcOff + (rem - w)) w).length = w :=
-    Carbon.Pure.readSlice_length (by omega)
-  have hr_len : (Carbon.Pure.readSlice bufBs (srcOff + rem) (n - rem)).length = n - rem :=
-    Carbon.Pure.readSlice_length (by omega)
+    AtomSep.Pure.writeSlice
+        (AtomSep.Pure.writeSlice bufBs (dstOff + rem)
+          (AtomSep.Pure.readSlice bufBs (srcOff + rem) (n - rem)))
+        (dstOff + (rem - w)) (AtomSep.Pure.readSlice bufBs (srcOff + (rem - w)) w) =
+      AtomSep.Pure.writeSlice bufBs (dstOff + (rem - w))
+        (AtomSep.Pure.readSlice bufBs (srcOff + (rem - w)) (n - (rem - w))) := by
+  have hw_len : (AtomSep.Pure.readSlice bufBs (srcOff + (rem - w)) w).length = w :=
+    AtomSep.Pure.readSlice_length (by omega)
+  have hr_len : (AtomSep.Pure.readSlice bufBs (srcOff + rem) (n - rem)).length = n - rem :=
+    AtomSep.Pure.readSlice_length (by omega)
   have hoff_eq : dstOff + rem = (dstOff + (rem - w)) +
-      (Carbon.Pure.readSlice bufBs (srcOff + (rem - w)) w).length := by rw [hw_len]; omega
+      (AtomSep.Pure.readSlice bufBs (srcOff + (rem - w)) w).length := by rw [hw_len]; omega
   conv => lhs; arg 1; arg 2; rw [hoff_eq]
   rw [writeSlice_append_left (by rw [hw_len, hr_len]; omega)]
   have hsrc_eq : srcOff + rem = (srcOff + (rem - w)) + w := by omega
@@ -740,9 +740,9 @@ theorem bwd_write_step {bufBs : List (BitVec 8)} {dstOff srcOff rem w n : Nat}
 
 theorem drop_split_slice {bs : List (BitVec 8)} {a b : Nat} (len : Nat)
     (hab : a ≤ b) :
-    bs.drop a = Carbon.Pure.readSlice bs a (b - a) ++
-      Carbon.Pure.readSlice bs b len ++ bs.drop (b + len) := by
-  unfold Carbon.Pure.readSlice
+    bs.drop a = AtomSep.Pure.readSlice bs a (b - a) ++
+      AtomSep.Pure.readSlice bs b len ++ bs.drop (b + len) := by
+  unfold AtomSep.Pure.readSlice
   have h1 : bs.drop b = (bs.drop a).drop (b - a) := by
     rw [List.drop_drop, show a + (b - a) = b by omega]
   have h2 : bs.drop (b + len) = ((bs.drop a).drop (b - a)).drop len := by
@@ -751,10 +751,10 @@ theorem drop_split_slice {bs : List (BitVec 8)} {a b : Nat} (len : Nat)
 
 theorem take_split_slice {bs : List (BitVec 8)} {a len b : Nat}
     (hab : a + len ≤ b) (hb : b ≤ bs.length) :
-    bs.take b = bs.take a ++ Carbon.Pure.readSlice bs a len ++
-      Carbon.Pure.readSlice bs (a + len) (b - (a + len)) := by
+    bs.take b = bs.take a ++ AtomSep.Pure.readSlice bs a len ++
+      AtomSep.Pure.readSlice bs (a + len) (b - (a + len)) := by
   have _ := hb
-  unfold Carbon.Pure.readSlice
+  unfold AtomSep.Pure.readSlice
   have h1 := List.take_add (l := bs) (i := a) (j := len)
   have h2 := List.take_add (l := bs) (i := a + len) (j := b - (a + len))
   rw [show a + len + (b - (a + len)) = b by omega] at h2
@@ -866,7 +866,7 @@ theorem and_not7_ofNat_eq {rem : Nat} (hrem : rem < 2 ^ 64) :
     (BitVec.ofNat 64 rem) &&& 0xfffffffffffffff8#64 = BitVec.ofNat 64 ((rem / 8) * 8) := by
   apply BitVec.eq_of_toNat_eq
   have hm : (0xfffffffffffffff8#64 : BitVec 64) = BitVec.allOnes 64 <<< 3 := by decide
-  rw [hm, ← Carbon.Pure.ushiftRight_shiftLeft_eq_and_allOnes (BitVec.ofNat 64 rem) 3]
+  rw [hm, ← AtomSep.Pure.ushiftRight_shiftLeft_eq_and_allOnes (BitVec.ofNat 64 rem) 3]
   have h3 : (2 : Nat) ^ 3 = 8 := by decide
   have hlt : (rem / 8) * 8 < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.div_mul_le_self rem 8) hrem
   rw [BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight, BitVec.toNat_ofNat,

@@ -47,12 +47,12 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Top
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk Dfrac Entails MachineRegs Reaches SepPersistent SepProp
   pers_dup ptsTo pure_sepConj_elim_left pure_sepConj_intro_left regsOwn
   sepConj_mono sepExists_elim sepExists_intro
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   AtomId LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
   dataAtomRealizesBytes dataAtomRealizesSlice
 )

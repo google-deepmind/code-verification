@@ -38,11 +38,11 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Aes.CbcDefs
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac MachineRegs AbiSpec
   CodeAtomLoaded RODataAtomLoaded ptsTo ptsToUninit ptsToU8 ptsToU64
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open CryptoGames.AES256 (aes256Enc aes256Dec)
 open CryptoGames.CBC (
@@ -89,19 +89,19 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoAes.Armv8.Defs (
   "_RNvNtCs9gJywVhUl3q_13signal_crypto7aes_cbc19aes_256_cbc_decrypt"
 
 /-- Short alias for `signal_crypto::aes_cbc::aes_256_cbc_encrypt` code atom. -/
-abbrev aes256CbcEncryptAtom : Carbon.ObjLink.CodeAtom :=
+abbrev aes256CbcEncryptAtom : AtomSep.ObjLink.CodeAtom :=
   rNvNtCs9gJywVhUl3q_13signal_crypto7aes_cbc19aes_256_cbc_encryptAtom
 
 /-- Short alias for `signal_crypto::aes_cbc::aes_256_cbc_decrypt` code atom. -/
-abbrev aes256CbcDecryptAtom : Carbon.ObjLink.CodeAtom :=
+abbrev aes256CbcDecryptAtom : AtomSep.ObjLink.CodeAtom :=
   rNvNtCs9gJywVhUl3q_13signal_crypto7aes_cbc19aes_256_cbc_decryptAtom
 
 /-- `.rodata` `"failed to decrypt"` (`17` bytes) returned on PKCS#7 unpadding failure. -/
-abbrev aesDecFailedErrAtom : Carbon.ObjLink.ObjDataAtom :=
+abbrev aesDecFailedErrAtom : AtomSep.ObjLink.ObjDataAtom :=
   lanon_b2e906ae7460179022d5dd0225b3d3a2_77Atom
 
 /-- `.rodata` `"ciphertext length must be a non-zero multiple of 16"` (`51` bytes). -/
-abbrev aesDecBadLenErrAtom : Carbon.ObjLink.ObjDataAtom :=
+abbrev aesDecBadLenErrAtom : AtomSep.ObjLink.ObjDataAtom :=
   lanon_b2e906ae7460179022d5dd0225b3d3a2_78Atom
 
 /-- Static symbol-to-atom placement equalities for hardware AES-256-CBC. -/
@@ -128,38 +128,8 @@ structure AesCbcPlacement (pl : LinkPlacement) : Prop where
   ven_getauxval_hwcap :
     pl.veneerAt rNvNtCs9WMq6Y82iGR_11cpufeatures7aarch6415getauxval_hwcapAtom.id 0x04 =
       none := by decide
-  ven_enc_88 : pl.veneerAt aes256CbcEncryptAtom.id 0x88 = none := by decide
-  ven_enc_a0 : pl.veneerAt aes256CbcEncryptAtom.id 0xa0 = none := by decide
-  ven_enc_b0 : pl.veneerAt aes256CbcEncryptAtom.id 0xb0 = none := by decide
-  ven_enc_c0 : pl.veneerAt aes256CbcEncryptAtom.id 0xc0 = none := by decide
-  ven_enc_e4 : pl.veneerAt aes256CbcEncryptAtom.id 0xe4 = none := by decide
-  ven_enc_108 : pl.veneerAt aes256CbcEncryptAtom.id 0x108 = none := by decide
-  ven_enc_120 : pl.veneerAt aes256CbcEncryptAtom.id 0x120 = none := by decide
-  ven_enc_16c : pl.veneerAt aes256CbcEncryptAtom.id 0x16c = none := by decide
-  ven_enc_1fc : pl.veneerAt aes256CbcEncryptAtom.id 0x1fc = none := by decide
-  ven_enc_300 : pl.veneerAt aes256CbcEncryptAtom.id 0x300 = none := by decide
-  ven_enc_314 : pl.veneerAt aes256CbcEncryptAtom.id 0x314 = none := by decide
-  ven_enc_328 : pl.veneerAt aes256CbcEncryptAtom.id 0x328 = none := by decide
-  ven_enc_338 : pl.veneerAt aes256CbcEncryptAtom.id 0x338 = none := by decide
-  ven_enc_3c0 : pl.veneerAt aes256CbcEncryptAtom.id 0x3c0 = none := by decide
-  ven_enc_3d0 : pl.veneerAt aes256CbcEncryptAtom.id 0x3d0 = none := by decide
-  ven_dec_98 : pl.veneerAt aes256CbcDecryptAtom.id 0x98 = none := by decide
-  ven_dec_ac : pl.veneerAt aes256CbcDecryptAtom.id 0xac = none := by decide
-  ven_dec_bc : pl.veneerAt aes256CbcDecryptAtom.id 0xbc = none := by decide
-  ven_dec_13c : pl.veneerAt aes256CbcDecryptAtom.id 0x13c = none := by decide
-  ven_dec_154 : pl.veneerAt aes256CbcDecryptAtom.id 0x154 = none := by decide
-  ven_dec_170 : pl.veneerAt aes256CbcDecryptAtom.id 0x170 = none := by decide
-  ven_dec_18c : pl.veneerAt aes256CbcDecryptAtom.id 0x18c = none := by decide
-  ven_dec_190 : pl.veneerAt aes256CbcDecryptAtom.id 0x190 = none := by decide
-  ven_dec_19c : pl.veneerAt aes256CbcDecryptAtom.id 0x19c = none := by decide
-  ven_dec_1bc : pl.veneerAt aes256CbcDecryptAtom.id 0x1bc = none := by decide
-  ven_dec_254 : pl.veneerAt aes256CbcDecryptAtom.id 0x254 = none := by decide
-  ven_dec_264 : pl.veneerAt aes256CbcDecryptAtom.id 0x264 = none := by decide
-  ven_dec_328 : pl.veneerAt aes256CbcDecryptAtom.id 0x328 = none := by decide
-  ven_dec_380 : pl.veneerAt aes256CbcDecryptAtom.id 0x380 = none := by decide
-  ven_dec_610 : pl.veneerAt aes256CbcDecryptAtom.id 0x610 = none := by decide
-  ven_dec_620 : pl.veneerAt aes256CbcDecryptAtom.id 0x620 = none := by decide
-  ven_dec_654 : pl.veneerAt aes256CbcDecryptAtom.id 0x654 = none := by decide
+  no_veneer_enc : ∀ off, pl.veneerAt aes256CbcEncryptAtom.id off = none := by intro _; rfl
+  no_veneer_dec : ∀ off, pl.veneerAt aes256CbcDecryptAtom.id off = none := by intro _; rfl
 
 /-- Persistent code + `.rodata` context for hardware ARMv8 AES-256-CBC. -/
 @[expose] def AesCbcHwCtx (pl : LinkPlacement) : SepProp :=
@@ -632,24 +602,6 @@ theorem pkcs7Unpad_length_lt {bs pt : List (BitVec 8)} (h : pkcs7Unpad bs = some
       ptsToU8 storageAddr dqSt 1#8 ∗
       heap (physAvail - mallocPhysCost outLen) (slotsAvail - mallocSlotsCost outLen)
 
-theorem aes256CbcEncryptHw1Spec_frameX16
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (storageAddr sretPtr ptPtr keyPtr ivPtr : BitVec 64)
-    (dqSt dqPt dqKey dqIv : Dfrac) (pt keyBytes ivBytes : List (BitVec 8))
-    (maxReq physAvail slotsAvail allocStack : Nat) :
-    (aes256CbcEncryptHw1Spec heap block storageAddr sretPtr ptPtr keyPtr ivPtr
-      dqSt dqPt dqKey dqIv pt keyBytes ivBytes maxReq physAvail slotsAvail allocStack).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem aes256CbcEncryptHw1Spec_frameX30
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (storageAddr sretPtr ptPtr keyPtr ivPtr : BitVec 64)
-    (dqSt dqPt dqKey dqIv : Dfrac) (pt keyBytes ivBytes : List (BitVec 8))
-    (maxReq physAvail slotsAvail allocStack : Nat) :
-    (aes256CbcEncryptHw1Spec heap block storageAddr sretPtr ptPtr keyPtr ivPtr
-      dqSt dqPt dqKey dqIv pt keyBytes ivBytes maxReq physAvail slotsAvail allocStack).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- Lazy-init AAPCS64 contract for `signal_crypto::aes_cbc::aes_256_cbc_encrypt` under
     `AesHwStorageInv pl` (`0xff#8` or `1#8`, transitioning `STORAGE` to `1#8`). -/
 @[expose] def aes256CbcEncryptSpec (pl : LinkPlacement)
@@ -685,25 +637,7 @@ theorem aes256CbcEncryptHw1Spec_frameX30
       ptsToU8 (pl.symAddr featuresAesStorageSym) .full 1#8 ∗
       heap (physAvail - mallocPhysCost outLen) (slotsAvail - mallocSlotsCost outLen)
 
-theorem aes256CbcEncryptSpec_frameX16 (pl : LinkPlacement)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr ptPtr keyPtr ivPtr : BitVec 64)
-    (dqPt dqKey dqIv : Dfrac) (pt keyBytes ivBytes : List (BitVec 8))
-    (maxReq physAvail slotsAvail allocStack initStack : Nat) :
-    (aes256CbcEncryptSpec pl heap block sretPtr ptPtr keyPtr ivPtr
-      dqPt dqKey dqIv pt keyBytes ivBytes maxReq physAvail slotsAvail
-      allocStack initStack).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem aes256CbcEncryptSpec_frameX30 (pl : LinkPlacement)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr ptPtr keyPtr ivPtr : BitVec 64)
-    (dqPt dqKey dqIv : Dfrac) (pt keyBytes ivBytes : List (BitVec 8))
-    (maxReq physAvail slotsAvail allocStack initStack : Nat) :
-    (aes256CbcEncryptSpec pl heap block sretPtr ptPtr keyPtr ivPtr
-      dqPt dqKey dqIv pt keyBytes ivBytes maxReq physAvail slotsAvail
-      allocStack initStack).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames aes256CbcEncryptSpec
 
 /-- Output `Result<Vec<u8>, DecryptionError>` ownership at `sretPtr` for `aes_256_cbc_decrypt`. -/
 @[expose] def AesCbcDecResultOwn (pl : LinkPlacement) (block : BitVec 64 → Nat → SepProp)
@@ -763,26 +697,6 @@ theorem aes256CbcEncryptSpec_frameX30 (pl : LinkPlacement)
         ptsToU8 storageAddr dqSt 1#8 ∗
         heap physAvail' slotsAvail')
 
-theorem aes256CbcDecryptHw1Spec_frameX16 (pl : LinkPlacement)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (storageAddr sretPtr ctPtr keyPtr ivPtr : BitVec 64)
-    (dqSt dqCt dqKey dqIv : Dfrac) (ct keyBytes ivBytes : List (BitVec 8))
-    (maxReq physAvail slotsAvail allocStack deallocStack : Nat) :
-    (aes256CbcDecryptHw1Spec pl heap block storageAddr sretPtr ctPtr keyPtr ivPtr
-      dqSt dqCt dqKey dqIv ct keyBytes ivBytes maxReq physAvail slotsAvail
-      allocStack deallocStack).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem aes256CbcDecryptHw1Spec_frameX30 (pl : LinkPlacement)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (storageAddr sretPtr ctPtr keyPtr ivPtr : BitVec 64)
-    (dqSt dqCt dqKey dqIv : Dfrac) (ct keyBytes ivBytes : List (BitVec 8))
-    (maxReq physAvail slotsAvail allocStack deallocStack : Nat) :
-    (aes256CbcDecryptHw1Spec pl heap block storageAddr sretPtr ctPtr keyPtr ivPtr
-      dqSt dqCt dqKey dqIv ct keyBytes ivBytes maxReq physAvail slotsAvail
-      allocStack deallocStack).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- Lazy-init AAPCS64 contract for `signal_crypto::aes_cbc::aes_256_cbc_decrypt` under
     `AesHwStorageInv pl` (`0xff#8` or `1#8`, preserving `AesHwStorageInv pl`). -/
 @[expose] def aes256CbcDecryptSpec (pl : LinkPlacement)
@@ -819,24 +733,6 @@ theorem aes256CbcDecryptHw1Spec_frameX30 (pl : LinkPlacement)
         AesHwStorageInv pl ∗
         heap physAvail' slotsAvail')
 
-theorem aes256CbcDecryptSpec_frameX16 (pl : LinkPlacement)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr ctPtr keyPtr ivPtr : BitVec 64)
-    (dqCt dqKey dqIv : Dfrac) (ct keyBytes ivBytes : List (BitVec 8))
-    (maxReq physAvail slotsAvail allocStack deallocStack initStack : Nat) :
-    (aes256CbcDecryptSpec pl heap block sretPtr ctPtr keyPtr ivPtr
-      dqCt dqKey dqIv ct keyBytes ivBytes maxReq physAvail slotsAvail
-      allocStack deallocStack initStack).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem aes256CbcDecryptSpec_frameX30 (pl : LinkPlacement)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr ctPtr keyPtr ivPtr : BitVec 64)
-    (dqCt dqKey dqIv : Dfrac) (ct keyBytes ivBytes : List (BitVec 8))
-    (maxReq physAvail slotsAvail allocStack deallocStack initStack : Nat) :
-    (aes256CbcDecryptSpec pl heap block sretPtr ctPtr keyPtr ivPtr
-      dqCt dqKey dqIv ct keyBytes ivBytes maxReq physAvail slotsAvail
-      allocStack deallocStack initStack).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames aes256CbcDecryptSpec
 
 end LibsignalBinary.Proofs.Crypto.Aes.CbcDefs

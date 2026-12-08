@@ -52,6 +52,9 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.CliPure
 
+open DY.Libsignal.TripleRatchet (RecvChain SessionInfo TRSignalMsg chainKeyAt)
+open DY.Libsignal.TripleRatchet.TREvent (SkippedKeyStored)
+
 cref_open
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.TripleRatchet (skippedKeyUsedB receiverKeyUsedB)
@@ -60,16 +63,13 @@ open Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep (decTailTr)
 /-- Reduces `PureTRRecordStateInv` for Bob's singleton record after a `bobStart` move to
 `RpkRecRel` and `TRKeyShape` on `rpkR_finalSt`. -/
 theorem rpkR_pureTieRec_reduce {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {Z : TR.PureTRSlots} {g : Ghost} {ms : List Move} {m : Move} {bytes : HwBytes}
-    (hbs : BobStartBy r.bob m)
-    (hcanon : bytes.length < 2 ^ 32 - 2 ^ 20 → Z.canon r.bob bytes)
-    (hcore : ∀ a kh regA mh pqIdx spqrMsgIdx shown,
+    {Z : TR.PureTRSlots} {g : Ghost} {ms : List Move} {m : Move} {bytes : HwBytes} (hbs : BobStartBy r.bob m)
+    (hcanon : bytes.length < 2 ^ 32 - 2 ^ 20 → Z.canon r.bob bytes) (hcore : ∀ a kh regA mh pqIdx spqrMsgIdx shown,
       m = .bobStart r.bob a kh regA mh pqIdx spqrMsgIdx shown →
       ∃ w : BobStartOk (runTraceMoves r ms) r.bob a kh regA mh pqIdx spqrMsgIdx,
         RpkRecRel interpretation S g (runTraceMoves r (ms ++ [m])) r.bob (rpkR_finalSt w) bytes ∧
         TR.TRKeyShape interpretation S g (rpkR_finalSt w)) :
-    TR.PureTRRecordStateInv interpretation r S Z g (ms ++ [m])
-      (fun q => if q = r.bob then some bytes else none) := by
+    TR.PureTRRecordStateInv interpretation r S Z g (ms ++ [m]) (fun q => if q = r.bob then some bytes else none) := by
   cases m with
   | bobStart p a kh regA mh pqIdx spqrMsgIdx shown =>
     have hp : p = r.bob := hbs; subst hp
@@ -82,7 +82,7 @@ theorem rpkR_pureTieRec_reduce {interpretation : ExternInterpretation} {r : Prot
     · simp only [hqb, ite_false] at hq; cases hq
   | _ => exact False.elim hbs
 
-private theorem rpkRR_logSkippedKeysTr_eq (s : DY.Libsignal.TripleRatchet.SessionInfo) (pk : DY.Bytes)
+private theorem rpkRR_logSkippedKeysTr_eq (s : SessionInfo) (pk : DY.Bytes)
     (rIdx sourceStateIdx : Nat) (ck : DY.Bytes) (n : UInt32) (k : Nat) (tr : ExecTrace) :
     TR.RecvDec.logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr =
       TR.RecvDecStep.logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr := by
@@ -94,8 +94,7 @@ private theorem rpkRR_logSkippedKeysTr_eq (s : DY.Libsignal.TripleRatchet.Sessio
 /-- Rewrites `bobStartTr` as `decTailTr` applied to `bobStartPreSkipTr` and Bob's ratcheted
 session state. -/
 theorem rpkRR_bobStartTr_eq (tr : ExecTrace) (b a : Participant) (o : PQXDH.BobHandshakeOut)
-    (msg : DY.Libsignal.TripleRatchet.TRSignalMsg) (c' : DY.Libsignal.TripleRatchet.RecvChain)
-    (spqr' key seed pqSalt m : DY.Bytes) :
+    (msg : TRSignalMsg) (c' : RecvChain) (spqr' key seed pqSalt m : DY.Bytes) :
     let st := bobRatchetedSt a o.ikB o.ikA o.keys o.spkSk msg.ratchetKey (randTerm tr.length 32)
     let c := bobRatchetedChain o.keys msg.ratchetKey o.spkSk
     let tr_hs := bobStartPreSkipTr tr b a o msg key
@@ -109,13 +108,11 @@ theorem rpkRR_bobStartTr_eq (tr : ExecTrace) (b a : Participant) (o : PQXDH.BobH
 
 open Symbolic.Swarm.CREF.TR.RecvDecStep Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep in
 theorem rpkRR_skippedKeyUsedB_preSkip (tr : ExecTrace) (b a : Participant)
-    (o : PQXDH.BobHandshakeOut) (msg : DY.Libsignal.TripleRatchet.TRSignalMsg)
-    (key : DY.Bytes) (k : Nat) :
+    (o : PQXDH.BobHandshakeOut) (msg : TRSignalMsg) (key : DY.Bytes) (k : Nat) :
     skippedKeyUsedB (bobStartPreSkipTr tr b a o msg key) k = skippedKeyUsedB tr k := by
   unfold bobStartPreSkipTr
   dsimp only
-  rw [skippedKeyUsedB_append_non_tr_a2 _ _ rfl,
-    skippedKeyUsedB_append_trEntry_other_a2 _ _ (fun _ _ h => by cases h),
+  rw [skippedKeyUsedB_append_non_tr_a2 _ _ rfl, skippedKeyUsedB_append_trEntry_other_a2 _ _ (fun _ _ h => by cases h),
     skippedKeyUsedB_append_trEntry_other_a2 _ _ (fun _ _ h => by cases h),
     skippedKeyUsedB_append_non_tr_a2 _ _ rfl]
   cases o.opk with
@@ -129,11 +126,9 @@ theorem rpkRR_skippedKeyUsedB_preSkip (tr : ExecTrace) (b a : Participant)
 
 open Symbolic.Swarm.CREF.TR.RecvDecStep Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep in
 theorem rpkRR_receiverKeyUsedB_preSkip (tr : ExecTrace) (b a : Participant)
-    (o : PQXDH.BobHandshakeOut) (msg : DY.Libsignal.TripleRatchet.TRSignalMsg)
-    (key : DY.Bytes) (s : DY.Libsignal.TripleRatchet.SessionInfo) (seed : DY.Bytes) (n : UInt32)
+    (o : PQXDH.BobHandshakeOut) (msg : TRSignalMsg) (key : DY.Bytes) (s : SessionInfo) (seed : DY.Bytes) (n : UInt32)
     (rIdx : Nat) :
-    receiverKeyUsedB (bobStartPreSkipTr tr b a o msg key) s seed n rIdx =
-      receiverKeyUsedB tr s seed n rIdx := by
+    receiverKeyUsedB (bobStartPreSkipTr tr b a o msg key) s seed n rIdx = receiverKeyUsedB tr s seed n rIdx := by
   unfold bobStartPreSkipTr
   dsimp only
   rw [receiverKeyUsedB_append_non_tr_a2 _ _ rfl,
@@ -149,8 +144,7 @@ theorem rpkRR_receiverKeyUsedB_preSkip (tr : ExecTrace) (b a : Participant)
     rw [receiverKeyUsedB_append_non_tr_a2 _ _ rfl, receiverKeyUsedB_append_non_tr_a2 _ _ rfl,
       receiverKeyUsedB_append_non_tr_a2 _ _ rfl]
 
-theorem rpkRR_length_preSkip (tr : ExecTrace) (b a : Participant)
-    (o : PQXDH.BobHandshakeOut) (msg : DY.Libsignal.TripleRatchet.TRSignalMsg)
+theorem rpkRR_length_preSkip (tr : ExecTrace) (b a : Participant) (o : PQXDH.BobHandshakeOut) (msg : TRSignalMsg)
     (key : DY.Bytes) :
     tr.length ≤ (bobStartPreSkipTr tr b a o msg key).length := by
   unfold bobStartPreSkipTr
@@ -165,17 +159,14 @@ theorem rpkRR_length_preSkip (tr : ExecTrace) (b a : Participant)
 
 open Symbolic.Swarm.CREF.TR.RecvDecStep Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep in
 theorem rpkRR_skippedKeyUsedB_bobStartTr (tr : ExecTrace) (b a : Participant)
-    (o : PQXDH.BobHandshakeOut) (msg : DY.Libsignal.TripleRatchet.TRSignalMsg)
-    (c' : DY.Libsignal.TripleRatchet.RecvChain) (spqr' key seed pqSalt m : DY.Bytes) (k : Nat) :
-    skippedKeyUsedB (bobStartTr tr b a o msg c' spqr' key seed pqSalt m) k =
-      skippedKeyUsedB tr k := by
+    (o : PQXDH.BobHandshakeOut) (msg : TRSignalMsg) (c' : RecvChain) (spqr' key seed pqSalt m : DY.Bytes) (k : Nat) :
+    skippedKeyUsedB (bobStartTr tr b a o msg c' spqr' key seed pqSalt m) k = skippedKeyUsedB tr k := by
   rw [rpkRR_bobStartTr_eq, skippedKeyUsedB_decTailTr, rpkRR_skippedKeyUsedB_preSkip]
 
 open Symbolic.Swarm.CREF.TR.RecvDecStep Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep in
 theorem rpkRR_receiverKeyUsedB_bobStartTr (tr : ExecTrace) (b a : Participant)
-    (o : PQXDH.BobHandshakeOut) (msg : DY.Libsignal.TripleRatchet.TRSignalMsg)
-    (c' : DY.Libsignal.TripleRatchet.RecvChain) (spqr' key seed pqSalt m : DY.Bytes)
-    (s : DY.Libsignal.TripleRatchet.SessionInfo) (seed' : DY.Bytes) (n : UInt32) (rIdx : Nat) :
+    (o : PQXDH.BobHandshakeOut) (msg : TRSignalMsg) (c' : RecvChain) (spqr' key seed pqSalt m : DY.Bytes)
+    (s : SessionInfo) (seed' : DY.Bytes) (n : UInt32) (rIdx : Nat) :
     receiverKeyUsedB (bobStartTr tr b a o msg c' spqr' key seed pqSalt m) s seed' n rIdx =
       (receiverKeyUsedB tr s seed' n rIdx ||
         decide ((bobRatchetedSt a o.ikB o.ikA o.keys o.spkSk msg.ratchetKey
@@ -185,17 +176,15 @@ theorem rpkRR_receiverKeyUsedB_bobStartTr (tr : ExecTrace) (b a : Participant)
   rfl
 
 open Symbolic.Swarm.CREF.TR.RecvDecStep Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep in
-theorem rpkRR_skipped_logged (tr : ExecTrace) (b a : Participant)
-    (o : PQXDH.BobHandshakeOut) (msg : DY.Libsignal.TripleRatchet.TRSignalMsg)
-    (c' : DY.Libsignal.TripleRatchet.RecvChain) (spqr' key seed pqSalt m : DY.Bytes)
+theorem rpkRR_skipped_logged (tr : ExecTrace) (b a : Participant) (o : PQXDH.BobHandshakeOut) (msg : TRSignalMsg)
+    (c' : RecvChain) (spqr' key seed pqSalt m : DY.Bytes)
     {j : Nat} (hj : j < msg.counter.toNat) :
     let st := bobRatchetedSt a o.ikB o.ikA o.keys o.spkSk msg.ratchetKey (randTerm tr.length 32)
     let c := bobRatchetedChain o.keys msg.ratchetKey o.spkSk
     let tr_hs := bobStartPreSkipTr tr b a o msg key
     (bobStartTr tr b a o msg c' spqr' key seed pqSalt m).EventLoggedAt
-      (DY.Libsignal.TripleRatchet.TREvent.SkippedKeyStored (st.sessionInfo b) msg.ratchetKey
-        (UInt32.ofNat j) (DY.Libsignal.TripleRatchet.kdfCk
-          (DY.Libsignal.TripleRatchet.chainKeyAt c.chainKey j)).2 2
+      (SkippedKeyStored (st.sessionInfo b) msg.ratchetKey (UInt32.ofNat j) (DY.Libsignal.TripleRatchet.kdfCk
+          (chainKeyAt c.chainKey j)).2 2
         (tr_hs.length + msg.counter.toNat + 2))
       (tr_hs.length + j) := by
   intro st c tr_hs
@@ -207,19 +196,16 @@ theorem rpkRR_skipped_logged (tr : ExecTrace) (b a : Participant)
 
 open Symbolic.Swarm.CREF.TR.RecvDecStep Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep in
 theorem rpkRR_skipped_T3 (tr : ExecTrace) (hreach : tr.Reachable reachability)
-    (b a : Participant) (o : PQXDH.BobHandshakeOut)
-    (msg : DY.Libsignal.TripleRatchet.TRSignalMsg)
-    (c' : DY.Libsignal.TripleRatchet.RecvChain) (spqr' key seed pqSalt m : DY.Bytes)
+    (b a : Participant) (o : PQXDH.BobHandshakeOut) (msg : TRSignalMsg)
+    (c' : RecvChain) (spqr' key seed pqSalt m : DY.Bytes)
     {j : Nat} (hj : j < msg.counter.toNat) :
     let st := bobRatchetedSt a o.ikB o.ikA o.keys o.spkSk msg.ratchetKey (randTerm tr.length 32)
     let c := bobRatchetedChain o.keys msg.ratchetKey o.spkSk
     let tr_hs := bobStartPreSkipTr tr b a o msg key
-    let seedj := (DY.Libsignal.TripleRatchet.kdfCk
-      (DY.Libsignal.TripleRatchet.chainKeyAt c.chainKey j)).2
+    let seedj := (DY.Libsignal.TripleRatchet.kdfCk (chainKeyAt c.chainKey j)).2
     let trF := bobStartTr tr b a o msg c' spqr' key seed pqSalt m
     receiverKeyUsedB tr (st.sessionInfo b) seedj (UInt32.ofNat j) 2 = false →
-    trF.EventLoggedAt
-        (DY.Libsignal.TripleRatchet.TREvent.SkippedKeyStored (st.sessionInfo b) msg.ratchetKey
+    trF.EventLoggedAt (SkippedKeyStored (st.sessionInfo b) msg.ratchetKey
           (UInt32.ofNat j) seedj 2 (tr_hs.length + msg.counter.toNat + 2))
         (tr_hs.length + j) ∧
       skippedKeyUsedB trF (tr_hs.length + j) = false ∧
@@ -240,24 +226,20 @@ theorem rpkRR_skipped_T3 (tr : ExecTrace) (hreach : tr.Reachable reachability)
 
 theorem rpkRR_skipped_T3_run {r : ProtocolSetup} {ms : List Move} {b a : Participant}
     {kh : PQXDH.BobKeyHandles} {regA : Nat} {mh : PQXDH.PreKeyMsgHandles} {pqIdx : Nat}
-    {spqrMsgIdx : UInt32} (shown : Nat)
-    (w : BobStartOk (runTraceMoves r ms) b a kh regA mh pqIdx spqrMsgIdx)
+    {spqrMsgIdx : UInt32} (shown : Nat) (w : BobStartOk (runTraceMoves r ms) b a kh regA mh pqIdx spqrMsgIdx)
     (hreach : (runTraceMoves r ms).Reachable reachability) {j : Nat} (hj : j < w.msg.counter.toNat) :
-    let seedj := (DY.Libsignal.TripleRatchet.kdfCk (DY.Libsignal.TripleRatchet.chainKeyAt
+    let seedj := (DY.Libsignal.TripleRatchet.kdfCk (chainKeyAt
       (bobRatchetedChain w.out.keys w.msg.ratchetKey w.out.spkSk).chainKey j)).2
     let trF := runTraceMoves r (ms ++ [.bobStart b a kh regA mh pqIdx spqrMsgIdx shown])
     receiverKeyUsedB (runTraceMoves r ms) ((rpkR_finalSt w).sessionInfo b) seedj (UInt32.ofNat j) 2 = false →
-    ∃ skIdx srcIdx,
-      trF.EventLoggedAt
-          (DY.Libsignal.TripleRatchet.TREvent.SkippedKeyStored ((rpkR_finalSt w).sessionInfo b)
+    ∃ skIdx srcIdx, trF.EventLoggedAt (SkippedKeyStored ((rpkR_finalSt w).sessionInfo b)
             w.msg.ratchetKey (UInt32.ofNat j) seedj 2 srcIdx) skIdx ∧
         skippedKeyUsedB trF skIdx = false ∧
         receiverKeyUsedB trF ((rpkR_finalSt w).sessionInfo b) seedj (UInt32.ofNat j) 2 = false := by
   intro seedj trF hfresh
   have h := rpkRR_skipped_T3 (runTraceMoves r ms) hreach b a w.out w.msg w.c' w.spqr' w.key w.seed
     w.pqSalt w.m hj hfresh
-  have htr : trF = bobStartTr (runTraceMoves r ms) b a w.out w.msg w.c' w.spqr' w.key w.seed
-      w.pqSalt w.m := by
+  have htr : trF = bobStartTr (runTraceMoves r ms) b a w.out w.msg w.c' w.spqr' w.key w.seed w.pqSalt w.m := by
     show runTraceMoves r (ms ++ [_]) = _
     rw [TR.runTrace_snoc, w.next_eq]
   rw [htr]

@@ -37,13 +37,13 @@ namespace LibsignalBinary.Proofs.Cli.ParseProstSkip
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Dfrac Entails
   ptsTo ptsToU64 sepExists sepExists_intro sepExists_elim
   pure_sepConj_intro_left pure_sepConj_elim_left
   sepConj_mono sepConj_mono_right
 )
-open Carbon.ObjLink (AtomId LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (AtomId LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open CryptoVerification.LibsignalProtoCodec (

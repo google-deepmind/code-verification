@@ -32,13 +32,14 @@ open CryptoGames.HMAC (toBEBytes)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification.LibsignalSpqrV1
 
+open CryptoGames.HMAC (ShaState)
+
 theorem except_bind_eq_ok {ε α β : Type} {m : Except ε α} {f : α → Except ε β} {b : β}
     (h : (m >>= f) = Except.ok b) : ∃ a, m = Except.ok a ∧ f a = Except.ok b := by
   cases m with
   | error _ => contradiction
   | ok a => exact ⟨a, rfl, h⟩
-theorem toBEBytes_length {w : Nat} (n : Nat) (x : BitVec w) :
-    (toBEBytes n x).length = n := by
+theorem toBEBytes_length {w : Nat} (n : Nat) (x : BitVec w) : (toBEBytes n x).length = n := by
   unfold toBEBytes; simp
 theorem KeyHistory.add_length_le (kh : KeyHistory) (k : BitVec 32 × Bytes) (params : ChainParamsPB)
     (hk : k.2.length ≤ 32) :
@@ -171,7 +172,7 @@ theorem sum_map_set_le {α : Type} (f : α → Nat) (l : List α) (i : Nat) (x y
       have := ih i hi; omega
 @[simp] theorem Authenticator.rawAuth_intoPb_fromPb (pb : ProtoAuthenticator) :
     rawAuth (Authenticator.fromPb pb).intoPb = rawAuth pb := rfl
-theorem Authenticator.update_rawAuth_le (F : CryptoGames.HMAC.ShaState → List (BitVec 8) → CryptoGames.HMAC.ShaState)
+theorem Authenticator.update_rawAuth_le (F : ShaState → List (BitVec 8) → ShaState)
     (self : Authenticator) (ep : Epoch) (k : Bytes) :
     rawAuth (self.update F ep k).intoPb ≤ 64 := by
   unfold Authenticator.update Authenticator.intoPb rawAuth; dsimp only []
@@ -181,12 +182,10 @@ theorem Authenticator.update_rawAuth_le (F : CryptoGames.HMAC.ShaState → List 
       (Authenticator.updateLabel ++ toBEBytes 8 ep) 64 = kdfOut at h2 ⊢
   have h1 : (kdfOut.take 32).length ≤ 32 := List.length_take_le _ _
   simp only [List.length_drop]; omega
-theorem Authenticator.new_rawAuth_le (F : CryptoGames.HMAC.ShaState → List (BitVec 8) → CryptoGames.HMAC.ShaState)
-    (rootKey : Bytes) (ep : Epoch) :
+theorem Authenticator.new_rawAuth_le (F : ShaState → List (BitVec 8) → ShaState) (rootKey : Bytes) (ep : Epoch) :
     rawAuth (Authenticator.new F rootKey ep).intoPb ≤ 64 :=
   Authenticator.update_rawAuth_le F _ ep rootKey
-theorem flatMap_ptSerialize_length (l : List Pt) :
-    (l.flatMap Pt.serialize).length = 4 * l.length := by
+theorem flatMap_ptSerialize_length (l : List Pt) : (l.flatMap Pt.serialize).length = 4 * l.length := by
   induction l with
   | nil => rfl
   | cons p ps ih =>
@@ -205,8 +204,7 @@ theorem SortedSetPt.replace_length_le (s : SortedSetPt) (el : Pt) :
   unfold SortedSetPt.replace; split
   · simp
   · simp only [List.length_append, List.length_cons, List.length_take, List.length_drop]; omega
-theorem SortedSetPt.push_length_le (s : SortedSetPt) (el : Pt) :
-    (s.push el).1.vec.length ≤ s.vec.length + 1 := by
+theorem SortedSetPt.push_length_le (s : SortedSetPt) (el : Pt) : (s.push el).1.vec.length ≤ s.vec.length + 1 := by
   unfold SortedSetPt.push; split
   · split
     · simp
@@ -216,8 +214,7 @@ theorem SortedSetPt.push_length_le (s : SortedSetPt) (el : Pt) :
 theorem PolyDecoder.pushChunksExact4_length_le (bs : List (BitVec 8)) (v : SortedSetPt)
     {v' : SortedSetPt} (h : PolyDecoder.pushChunksExact4 bs v = .ok v') :
     4 * v'.vec.length ≤ 4 * v.vec.length + bs.length := by
-  suffices ∀ n (bs : List (BitVec 8)) (v : SortedSetPt), bs.length ≤ n →
-      PolyDecoder.pushChunksExact4 bs v = .ok v' →
+  suffices ∀ n (bs : List (BitVec 8)) (v : SortedSetPt), bs.length ≤ n → PolyDecoder.pushChunksExact4 bs v = .ok v' →
       4 * v'.vec.length ≤ 4 * v.vec.length + bs.length from
     this bs.length bs v (Nat.le_refl _) h
   intro n; induction n with
@@ -239,8 +236,7 @@ theorem PolyDecoder.pushChunksExact4_length_le (bs : List (BitVec 8)) (v : Sorte
       have hih := ih rest _ (by simp only [List.length_cons] at hn; omega) h
       simp only [List.length_cons]; omega
 theorem PolyDecoder.decodeDecoderPbPts_sum_le {pbs : List (List (BitVec 8))}
-    {outPts : List SortedSetPt}
-    (h : PolyDecoder.decodeDecoderPbPts pbs = .ok (.ok outPts)) :
+    {outPts : List SortedSetPt} (h : PolyDecoder.decodeDecoderPbPts pbs = .ok (.ok outPts)) :
     (outPts.map ptSetRaw).sum ≤ (pbs.map (fun b => b.length + 22)).sum := by
   induction pbs generalizing outPts with
   | nil => unfold PolyDecoder.decodeDecoderPbPts at h; simp only [Except.ok.injEq] at h; subst h; rfl
@@ -276,16 +272,14 @@ theorem PolyDecoder.fromPb_raw_le {pb : PolynomialDecoder} {dec : PolyDecoder}
         have hsum := PolyDecoder.decodeDecoderPbPts_sum_le hpts
         simp only [PolyDecoder.intoPb, protoPolyDecoderToPb, rawPolyDec, map_intoPb_decoder_pts]
         exact hsum
-theorem PolyDecoder.new_raw_le {lenBytes : Nat} {dec : PolyDecoder}
-    (h : PolyDecoder.new lenBytes = .ok (.ok dec)) :
+theorem PolyDecoder.new_raw_le {lenBytes : Nat} {dec : PolyDecoder} (h : PolyDecoder.new lenBytes = .ok (.ok dec)) :
     rawPolyDec (protoPolyDecoderToPb dec.intoPb) ≤ 352 := by
   unfold PolyDecoder.new PolyDecoder.newWithPolyCount at h; split at h
   · simp [pure, Except.pure] at h
   · simp only [pure, Except.pure, Except.ok.injEq] at h; subst h
     have : rawPolyDec (protoPolyDecoderToPb ({ ptsNeeded := lenBytes / 2, pts := List.replicate 16 SortedSetPt.new, isComplete := false } : PolyDecoder).intoPb) = 352 := rfl
     omega
-theorem ptSetRaw_push_le (s : SortedSetPt) (el : Pt) :
-    ptSetRaw (s.push el).1 ≤ ptSetRaw s + 4 := by
+theorem ptSetRaw_push_le (s : SortedSetPt) (el : Pt) : ptSetRaw (s.push el).1 ≤ ptSetRaw s + 4 := by
   have := SortedSetPt.push_length_le s el; simp only [ptSetRaw]; omega
 theorem PolyDecoder.addChunkLoop_sum_le (chunk : Chunk) (i rem : Nat) (self : PolyDecoder)
     {self' : PolyDecoder} (h : PolyDecoder.addChunkLoop chunk i rem self = .ok self') :
@@ -302,8 +296,7 @@ theorem PolyDecoder.addChunkLoop_sum_le (chunk : Chunk) (i rem : Nat) (self : Po
         omega
       · omega
     · contradiction
-theorem PolyDecoder.addChunk_raw_le {dec dec' : PolyDecoder} {chunk : Chunk}
-    (h : dec.addChunk chunk = .ok dec') :
+theorem PolyDecoder.addChunk_raw_le {dec dec' : PolyDecoder} {chunk : Chunk} (h : dec.addChunk chunk = .ok dec') :
     rawPolyDec (protoPolyDecoderToPb dec'.intoPb) ≤ rawPolyDec (protoPolyDecoderToPb dec.intoPb) + 64 := by
   have hsum := PolyDecoder.addChunkLoop_sum_le chunk 0 16 dec h
   simp only [PolyDecoder.intoPb, protoPolyDecoderToPb, rawPolyDec, map_intoPb_decoder_pts]; omega
@@ -314,8 +307,7 @@ theorem flatMap_u16ToBeBytes_length (l : List GF16) :
   | cons g gs ih =>
     simp only [List.flatMap_cons, List.length_append, ih, List.length_cons]
     have : (u16ToBeBytes g.value).length = 2 := rfl; omega
-theorem Poly.serialize_length (p : Poly) :
-    p.serialize.length = 2 * p.coefficients.length :=
+theorem Poly.serialize_length (p : Poly) : p.serialize.length = 2 * p.coefficients.length :=
   flatMap_u16ToBeBytes_length p.coefficients
 @[expose] def pointRaw (pt : Point) : Nat := 2 * pt.value.length + 22
 @[expose] def polyRaw (p : Poly) : Nat := 2 * p.coefficients.length + 22
@@ -326,8 +318,7 @@ theorem map_intoPb_encoder_pts (pts : List Point) :
   | nil => rfl
   | cons pt ps ih =>
     rw [List.map_cons, List.map_cons, List.map_cons, ih]; simp only [pointRaw, flatMap_u16ToBeBytes_length]
-theorem map_intoPb_encoder_polys (polys : List Poly) :
-    ((polys.map Poly.serialize).map (fun b => b.length + 22)) =
+theorem map_intoPb_encoder_polys (polys : List Poly) : ((polys.map Poly.serialize).map (fun b => b.length + 22)) =
     polys.map polyRaw := by
   induction polys with
   | nil => rfl
@@ -433,8 +424,7 @@ theorem PolyEncoder.fromPb_raw_le {pb : PolynomialEncoder} {enc : PolyEncoder}
           simp only [PolyEncoder.intoPb, protoPolyEncoderToPb, pbToProtoPolyEncoder, rawPolyEnc,
             map_intoPb_encoder_polys, List.map_nil, List.sum_nil] at hsum ⊢; omega
     · simp [pure, Except.pure] at h
-theorem parallelMult_length (a : GF16) (l : List GF16) :
-    (parallelMult a l).length = l.length := by
+theorem parallelMult_length (a : GF16) (l : List GF16) : (parallelMult a l).length = l.length := by
   fun_induction parallelMult a l with
   | case1 => rfl
   | case2 _ => rfl
@@ -445,8 +435,7 @@ theorem addAssignCoeffs_length (l1 l2 : List GF16) :
   | case1 _ => simp
   | case2 _ _ => simp
   | case3 _ _ _ _ ih => simp only [List.length_cons, ih]; omega
-theorem mem_zip_snd {α β : Type} {xs : List α} {ys : List β} {p : α × β}
-    (h : p ∈ xs.zip ys) : p.2 ∈ ys := by
+theorem mem_zip_snd {α β : Type} {xs : List α} {ys : List β} {p : α × β} (h : p ∈ xs.zip ys) : p.2 ∈ ys := by
   induction xs generalizing ys with
   | nil => simp at h
   | cons x rest ih =>
@@ -458,8 +447,7 @@ theorem mem_zip_snd {α β : Type} {xs : List α} {ys : List β} {p : α × β}
       · exact List.Mem.head _
       · exact List.Mem.tail _ (ih h)
 theorem lagrangeSum_foldl_length_le (pairs : List (Pt × Poly)) (acc : Poly) (n : Nat)
-    (hacc : acc.coefficients.length ≤ n)
-    (hpairs : ∀ pair ∈ pairs, pair.2.coefficients.length ≤ n) :
+    (hacc : acc.coefficients.length ≤ n) (hpairs : ∀ pair ∈ pairs, pair.2.coefficients.length ≤ n) :
     (pairs.foldl (fun out (pt, poly) =>
       let p := poly.multAssign pt.y
       out.addAssign p) acc).coefficients.length ≤ n := by
@@ -489,8 +477,7 @@ theorem PolyConst.multXdiff_length_le {n : Nat} {self p' : PolyConst n} {diff : 
         simp only [List.length_map, List.length_zip, List.length_cons, List.length_take]; omega
     · contradiction
 theorem PolyConst.lagrangeInterpolatePtLoop_length_le (n : Nat) (pts : List Pt) (pix : GF16)
-    (j rem : Nat) (p : PolyConst n) (denom : GF16) {p' : PolyConst n} {denom' : GF16}
-    (hp : p.coefficients.length ≤ n)
+    (j rem : Nat) (p : PolyConst n) (denom : GF16) {p' : PolyConst n} {denom' : GF16} (hp : p.coefficients.length ≤ n)
     (h : PolyConst.lagrangeInterpolatePtLoop n pts pix j rem p denom = .ok (p', denom')) :
     p'.coefficients.length ≤ n := by
   induction rem generalizing j p denom with
@@ -611,9 +598,7 @@ theorem Poly.lagrangeInterpolatePt_length_le (pts : List Pt) (i : Nat) {p : Poly
   | cons c rest =>
     simp only [hc, pure, Except.pure, Except.ok.injEq] at h; subst h
     simp only [hc, List.length_cons] at hlen2; dsimp only; omega
-theorem fromCompletePoints_const_branch {pts : List Pt} {m : Nat} {p : Poly}
-    (hm : pts.length = m)
-    (h : ((do
+theorem fromCompletePoints_const_branch {pts : List Pt} {m : Nat} {p : Poly} (hm : pts.length = m) (h : ((do
       let cps ← lagrangePolysForCompletePoints m
       let polys ← pure (constPolysToPolys cps)
       pure (Except.ok (Poly.lagrangeSum pts polys))) : Except PolyPanic (Except Unit Poly)) = Except.ok (Except.ok p)) :
@@ -622,8 +607,7 @@ theorem fromCompletePoints_const_branch {pts : List Pt} {m : Nat} {p : Poly}
   simp only [Bind.bind, Except.bind, pure, Except.pure, Except.ok.injEq] at h
   subst h; rw [hm]
   exact Poly.lagrangeSum_length_le pts _ m (lagrangePolysForCompletePoints_length_le m hcps)
-theorem Poly.fromCompletePoints_length_le (pts : List Pt) {p : Poly}
-    (h : Poly.fromCompletePoints pts = .ok (.ok p)) :
+theorem Poly.fromCompletePoints_length_le (pts : List Pt) {p : Poly} (h : Poly.fromCompletePoints pts = .ok (.ok p)) :
     p.coefficients.length ≤ pts.length := by
   unfold Poly.fromCompletePoints at h; split at h
   · simp [pure, Except.pure] at h
@@ -647,13 +631,11 @@ theorem Poly.fromCompletePoints_length_le (pts : List Pt) {p : Poly}
                   apply Poly.lagrangeSum_length_le
                   have hall := forall_mem_of_mapM_ok hpolys (fun i q hq => Poly.lagrangeInterpolatePt_length_le _ i hq)
                   simpa using hall
-theorem enumeratePts_length (x : Nat) (l : List GF16) :
-    (PolyEncoder.enumeratePts x l).length = l.length := by
+theorem enumeratePts_length (x : Nat) (l : List GF16) : (PolyEncoder.enumeratePts x l).length = l.length := by
   induction l generalizing x with
   | nil => rfl
   | cons _ rest ih => simp [PolyEncoder.enumeratePts, ih]
-theorem sum_map_drop_of_getElem? {α : Type} (f : α → Nat) (xs : List α) (i : Nat) (x : α)
-    (h : xs[i]? = some x) :
+theorem sum_map_drop_of_getElem? {α : Type} (f : α → Nat) (xs : List α) (i : Nat) (x : α) (h : xs[i]? = some x) :
     ((xs.drop i).map f).sum = f x + ((xs.drop (i + 1)).map f).sum := by
   induction xs generalizing i with
   | nil => simp at h
@@ -731,10 +713,8 @@ theorem PolyEncoder.nextChunk_raw_le (self : PolyEncoder) {self' : PolyEncoder} 
   rcases hchunk with ⟨rfl, _⟩; rcases h with ⟨rfl, _⟩
   have hle := PolyEncoder.chunkAtLoop_raw_le (self.idx.setWidth 16) 0 16 self hloop
   cases hs : self2.s <;> simpa [PolyEncoder.intoPb, hs, protoPolyEncoderToPb, rawPolyEnc] using hle
-@[simp] private theorem pure_bind_except {ε α β : Type} (x : α) (f : α → Except ε β) :
-    (pure x >>= f) = f x := rfl
-@[simp] private theorem ok_bind_except {ε α β : Type} (x : α) (f : α → Except ε β) :
-    (Except.ok x >>= f) = f x := rfl
+@[simp] private theorem pure_bind_except {ε α β : Type} (x : α) (f : α → Except ε β) : (pure x >>= f) = f x := rfl
+@[simp] private theorem ok_bind_except {ε α β : Type} (x : α) (f : α → Except ε β) : (Except.ok x >>= f) = f x := rfl
 @[simp] private theorem except_mapError_eq_ok_iff {ε ε' α : Type} {f : ε → ε'}
     {m : Except ε α} {a : α} : m.mapError f = .ok a ↔ m = .ok a := by cases m <;> simp [Except.mapError]
 @[simp] private theorem liftSpqrPanic_eq_ok {α : Type} {r : Except SpqrPanic α} {v : α} :
@@ -759,8 +739,7 @@ theorem PolyDecoder.newWithPolyCount_ptsNeeded {lenBytes polys : Nat} {dec : Pol
 theorem PolyDecoder.new_ptsNeeded {lenBytes : Nat} {dec : PolyDecoder}
     (h : PolyDecoder.new lenBytes = .ok (.ok dec)) : dec.ptsNeeded = lenBytes / 2 :=
   PolyDecoder.newWithPolyCount_ptsNeeded h
-theorem PolyDecoder.addChunkLoop_ptsNeeded (chunk : Chunk) :
-    ∀ (i rem : Nat) (self self' : PolyDecoder),
+theorem PolyDecoder.addChunkLoop_ptsNeeded (chunk : Chunk) : ∀ (i rem : Nat) (self self' : PolyDecoder),
       PolyDecoder.addChunkLoop chunk i rem self = .ok self' → self'.ptsNeeded = self.ptsNeeded
   | _, 0, self, self', h => by rw [PolyDecoder.addChunkLoop] at h; exact (Except.ok.inj h) ▸ rfl
   | i, rem + 1, self, self', h => by
@@ -809,8 +788,7 @@ theorem PolyDecoder.decodedMessage_length {self : PolyDecoder} {out : Bytes}
       simpa using PolyDecoder.decodedMessageLoop_length self pointsVecs 0 self.ptsNeeded
         (List.replicate 16 none) polys' [] out1 hloop
 private theorem poly_decoderNew_liftM_eq_ok {lenBytes : Nat}
-    {res : Except spqrPolyApi.EncodingError spqrPolyApi.PolyDecoder}
-    (h : (liftM (spqrPolyApi.decoder_new lenBytes) :
+    {res : Except spqrPolyApi.EncodingError spqrPolyApi.PolyDecoder} (h : (liftM (spqrPolyApi.decoder_new lenBytes) :
       Except StatesPanic (Except spqrPolyApi.EncodingError spqrPolyApi.PolyDecoder)) = .ok res) :
     PolyDecoder.new lenBytes = .ok res := by
   unfold spqrPolyApi at h; dsimp only [liftM, monadLift, MonadLift.monadLift] at h
@@ -843,8 +821,7 @@ theorem decoderFromPbStateDecode_raw_le {pb? : Option PolynomialDecoder} {dec : 
     have h1' := except_mapError_eq_ok_iff.mp (statesResult_ofPanic_eq_ok.mp h1); cases res with
     | error _ => contradiction
     | ok dec' => have hinj := Except.ok.inj h2; subst hinj; exact ⟨PolyDecoder.fromPb_raw_le h1', pb, rfl, PolyDecoder.fromPb_ptsNeeded h1'⟩
-theorem generate_lengths {K : MlKem} {tape tape' : Bytes} {keys : Keys}
-    (h : generate K tape = .ok (keys, tape')) :
+theorem generate_lengths {K : MlKem} {tape tape' : Bytes} {keys : Keys} (h : generate K tape = .ok (keys, tape')) :
     keys.ek.length = 1152 ∧ keys.dk.length = 2400 ∧ keys.hdr.length = 64 := by
   unfold generate at h; dsimp only [] at h; split at h <;> [contradiction; skip]
   have hinj := (Prod.mk.inj (Except.ok.inj h)).1; subst hinj
@@ -881,15 +858,13 @@ attribute [local simp]
   | .headerSent s => s.receiving_ct1.ptsNeeded ≤ 480
   | _ => True
 theorem States.init_a_raw_le {F : ShaCompress} {authKey : Bytes}
-    {st : States spqrPolyApi (spqrAuthApi F)}
-    (h : States.init_a spqrPolyApi (spqrAuthApi F) authKey = .ok st) :
+    {st : States spqrPolyApi (spqrAuthApi F)} (h : States.init_a spqrPolyApi (spqrAuthApi F) authKey = .ok st) :
     rawV1State st.into_pb ≤ 72 ∧ StatesPtsNeededBound st := by
   unfold States.init_a Chunked.SendEk.KeysUnsampled.new Unchunked.SendEk.KeysUnsampled.new spqrAuthApi at h
   dsimp only [Bind.bind, Except.bind] at h; have hinj := Except.ok.inj h; subst hinj
   have hauth := Authenticator.new_rawAuth_le F authKey 1#64; refine ⟨?_, trivial⟩; simp; omega
 theorem States.init_b_raw_le {F : ShaCompress} {authKey : Bytes}
-    {st : States spqrPolyApi (spqrAuthApi F)}
-    (h : States.init_b spqrPolyApi (spqrAuthApi F) authKey = .ok st) :
+    {st : States spqrPolyApi (spqrAuthApi F)} (h : States.init_b spqrPolyApi (spqrAuthApi F) authKey = .ok st) :
     rawV1State st.into_pb ≤ 424 ∧ StatesPtsNeededBound st := by
   unfold States.init_b at h; rcases except_bind_eq_ok h with ⟨s, hs, hst⟩
   have hst_eq := Except.ok.inj hst; subst hst_eq
@@ -923,8 +898,7 @@ theorem initInner_spqrDeps_raw_le {F : ShaCompress} {K : MlKem}
     dsimp only [Functor.map, Except.map] at h; split at h <;> try contradiction
     rename_i v1pb hv1; have hinj := Except.ok.inj h; subst hinj
     simpa only [Option.map, optRaw_some, rawPqInner] using spqrDeps_initV1Inner_raw_le hv1
-theorem encodeState_length_lt_of_rawPqState_le {st : PqRatchetState}
-    (h : rawPqState st ≤ 356 * 2 ^ 32 + 2000000) :
+theorem encodeState_length_lt_of_rawPqState_le {st : PqRatchetState} (h : rawPqState st ≤ 356 * 2 ^ 32 + 2000000) :
     (Proto.encodeState st).length < 2 ^ 61 ∧ (Proto.encodeState st).length < 2 ^ 62 - 10 ∧
       (Proto.encodeState st).length < 2 ^ 63 ∧ (Proto.encodeState st).length < 2 ^ 64 := by
   have h1 := encodeState_length_le_rawPqState st; omega

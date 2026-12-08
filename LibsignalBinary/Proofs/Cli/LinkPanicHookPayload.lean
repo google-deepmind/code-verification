@@ -17,6 +17,7 @@ public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Cli.LinkPanicHookFmt3
 import LibsignalBinary.Proofs.Runtime.AllocShims
 import VerifiedLibraries.MuslRust.Proofs.Leaves.Memcpy
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Panic Payload Materialization (`Cli.LinkPanicHookPayload`)
@@ -34,13 +35,13 @@ namespace LibsignalBinary.Proofs.Cli.LinkPanicHookPayload
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk CodeAtomLoaded Dfrac Entails MachineRegs
+open AtomSep (AbiSpec AbiCallOk CodeAtomLoaded Dfrac Entails MachineRegs
   RODataAtomLoaded Reaches SepPersistent SepProp StackBelow bupd_frame_l bupd_frame_r emp
   ptsTo ptsToU64 ptsToUninit ptsTo_append ptsTo_nil ptsTo_uninit_of_full ptsToUninit_add
   pure_intro pure_sepConj_elim_left pure_sepConj_intro_left regsOwn roDataAtomLoaded_bounds
   sepConj_elim_right sepConj_mono_left sepConj_mono_right sepExists_elim sepExists_intro
   sepExists_mono sepExists_sepConj_left)
-open Carbon.ObjLink (LinkPlacement ObjDataAtom TargetRef relocSiteAt)
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom TargetRef relocSiteAt)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30
@@ -78,11 +79,11 @@ attribute [local simp] doReserveFreshSpec_frameX16 doReserveFreshSpec_frameX30
 
 @[simp]
 theorem readSlice_zero_leBytes64_pair (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := rfl
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := rfl
 @[simp]
 theorem readSlice_zero_leBytes64_pair_append (a b : BitVec 64) (rest : List (BitVec 8)) :
-    Carbon.Pure.readSlice (leBytes64 a ++ (leBytes64 b ++ rest)) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice leBytes64; rfl
+    AtomSep.Pure.readSlice (leBytes64 a ++ (leBytes64 b ++ rest)) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice leBytes64; rfl
 @[simp]
 theorem word64_pair_0 (a b : BitVec 64) : word64OfBytesLE (leBytes64 a ++ leBytes64 b) 0 = a := by simp
 @[simp]
@@ -122,8 +123,8 @@ theorem reaches_pull_exists_raw {onExit : ProcessOutcome → Prop} {pc : BitVec 
     Reaches onExit pc (C ∗ Regs ∗ Tail) post := by
   refine Reaches.mono_pre (sepConj_mono_right C (sepConj_mono_right Regs hperm)) ?_
   have heq : (C ∗ Regs ∗ ((∃ₛ x : α, F x) ∗ Rest)) = (∃ₛ x : α, C ∗ Regs ∗ (F x ∗ Rest)) := by
-    rw [sepExists_sepConj_left, Carbon.sepConj_comm Regs (∃ₛ x, _), sepExists_sepConj_left,
-        Carbon.sepConj_comm C (∃ₛ x, _), sepExists_sepConj_left]
+    rw [sepExists_sepConj_left, AtomSep.sepConj_comm Regs (∃ₛ x, _), sepExists_sepConj_left,
+        AtomSep.sepConj_comm C (∃ₛ x, _), sepExists_sepConj_left]
     congr 1; funext x; sep_perm
   rw [heq]; exact Reaches.exists_left hk
 
@@ -152,8 +153,8 @@ theorem rodata_slot_both {atom : ObjDataAtom} {pl : LinkPlacement} {off : Nat} {
     RODataAtomLoaded atom pl ⊢
       ⌜(pl.atomAddr atom.id + BitVec.ofNat 64 off).toNat % 8 = 0⌝ ∗
       ptsToU64 (pl.atomAddr atom.id + BitVec.ofNat 64 off) .discarded (pl.targetBase tgt) := by
-  refine Entails.trans (Entails.of_eq (Carbon.pers_dup _)) (Carbon.sepConj_mono ?_ ?_)
-  · refine Entails.trans (roDataAtomLoaded_bounds atom pl) (Carbon.pure_elim fun ⟨hal, hb⟩ => pure_intro ?_)
+  refine Entails.trans (Entails.of_eq (AtomSep.pers_dup _)) (AtomSep.sepConj_mono ?_ ?_)
+  · refine Entails.trans (roDataAtomLoaded_bounds atom pl) (AtomSep.pure_elim fun ⟨hal, hb⟩ => pure_intro ?_)
     have hal8 : (pl.atomAddr atom.id).toNat % 8 = 0 := Nat.dvd_iff_mod_eq_zero.mp
       (Nat.dvd_trans (Nat.dvd_iff_mod_eq_zero.mpr halign8) (Nat.dvd_iff_mod_eq_zero.mpr hal))
     exact align8_add _ off hal8 hoff_m8 (by omega)
@@ -190,12 +191,7 @@ private theorem cap_ne_neg1 {n : Nat} (hn : n ≤ MAX_MALLOC_REQ) :
   post := fun _ rb' =>
     ptsTo strPtr sdq bs ∗ ⌜rb'.x0.truncate 32 = 0#32⌝ ∗ FreshStringWritten m selfPtr bs pa sa
 
-@[local simp] theorem stringWriteStrFreshSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (s sp : BitVec 64) (d : Dfrac) (bs : List (BitVec 8)) (pa sa : Nat) :
-    (stringWriteStrFreshSpec m s sp d bs pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem stringWriteStrFreshSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (s sp : BitVec 64) (d : Dfrac) (bs : List (BitVec 8)) (pa sa : Nat) :
-    (stringWriteStrFreshSpec m s sp d bs pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stringWriteStrFreshSpec
 
 abbrev stringWriteStrAtom :=
   rNvXsZ_NtCshlmZ2E5RoO1_5alloc6stringNtB5_6StringNtNtCs2kXltWtc1W_4core3fmt5Write9write_strAtom
@@ -374,7 +370,7 @@ private theorem pad_fresh_string_sym_ok {onExit : ProcessOutcome → Prop} {pl :
     Entails.trans hctxEx (by unfold PanicHookExtraCtx; sep_cancel)
   have hslot_both : ctx ⊢ ⌜(vtPtr + 24#64).toNat % 8 = 0⌝ ∗
       ptsTo (vtPtr + 24#64) .discarded (leBytes64 (pl.atomAddr stringWriteStrAtom.id)) := by
-    simpa [vtPtr, ptsToU64, Carbon.ObjLink.LinkPlacement.targetBase] using Entails.trans
+    simpa [vtPtr, ptsToU64, AtomSep.ObjLink.LinkPlacement.targetBase] using Entails.trans
       (Entails.trans hctxPh (by unfold PanicHookLoadedCtx PanicHookChunk3; sep_cancel))
       (rodata_slot_both (atom := lanon_1699e6c0cf99637dfdb5a66151c647f0_101Atom) (off := 24)
         (tgt := .atom stringWriteStrAtom.id 0))
@@ -382,8 +378,8 @@ private theorem pad_fresh_string_sym_ok {onExit : ProcessOutcome → Prop} {pl :
   rw [hplEx.sym_fmt_pad]; apply AbiCallOk.of_exact_stack; intro rb hsp
   dsimp only [padFreshStringSpec, formatterBytes]
   refine Reaches.mono_pre (P' := ⌜(vtPtr + 24#64).toNat % 8 = 0⌝ ∗ _)
-    (Entails.trans (Carbon.assert_pure_left (Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢ ctx ∗ _)
-      (Entails.trans (Carbon.sepConj_elim_left _ _) (Entails.trans hslot_both (Carbon.sepConj_elim_left _ _))))) Entails.rfl)
+    (Entails.trans (AtomSep.assert_pure_left (Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢ ctx ∗ _)
+      (Entails.trans (AtomSep.sepConj_elim_left _ _) (Entails.trans hslot_both (AtomSep.sepConj_elim_left _ _))))) Entails.rfl)
     (Reaches.pure_left fun _hvt_al => ?_)
   refine Reaches.mono_pre (P' :=
     ⌜rb.x0 = fmtPtr ∧ rb.x1 = strPtr ∧ rb.x2 = BitVec.ofNat 64 bs.length ∧
@@ -511,16 +507,7 @@ theorem ref_str_display_fresh_string_ok {onExit : ProcessOutcome → Prop} {pl :
       ptsTo (payPtr + 8#64) .full (leBytes64 ptrVal ++ leBytes64 (BitVec.ofNat 64 bs.length)) ∗
       ptsTo ptrVal .full bs ∗ m.Heap pa' sa' ∗ extra
 
-@[local simp] theorem formatStringPayloadGetSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (pp cp ap tp fap rp sp : BitVec 64) (c1 c2 c3 c4 c5 c6 : Dfrac)
-    (bs : List (BitVec 8)) (pa sa : Nat) :
-    (formatStringPayloadGetSpec m pp cp ap tp fap rp sp c1 c2 c3 c4 c5 c6 bs pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem formatStringPayloadGetSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (pp cp ap tp fap rp sp : BitVec 64) (c1 c2 c3 c4 c5 c6 : Dfrac)
-    (bs : List (BitVec 8)) (pa sa : Nat) :
-    (formatStringPayloadGetSpec m pp cp ap tp fap rp sp c1 c2 c3 c4 c5 c6 bs pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames formatStringPayloadGetSpec
 
 set_option maxRecDepth 4000 in
 /-- `AbiCallOk` for `<FormatStringPayload as PanicPayload>::get` (`sym_ph_21`). -/
@@ -543,7 +530,7 @@ theorem format_string_payload_get_sym_ok {onExit : ProcessOutcome → Prop} {pl 
       ⌜(pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_101Atom.id + 24#64).toNat % 8 = 0⌝ ∗
       ptsTo (pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_101Atom.id + 24#64) .discarded
         (leBytes64 (pl.atomAddr stringWriteStrAtom.id)) := by
-    simpa [ptsToU64, Carbon.ObjLink.LinkPlacement.targetBase] using Entails.trans
+    simpa [ptsToU64, AtomSep.ObjLink.LinkPlacement.targetBase] using Entails.trans
       (Entails.trans hctxPh (by unfold PanicHookLoadedCtx PanicHookChunk3; sep_cancel))
       (rodata_slot_both (atom := lanon_1699e6c0cf99637dfdb5a66151c647f0_101Atom) (off := 24)
         (tgt := .atom stringWriteStrAtom.id 0))
@@ -554,8 +541,8 @@ theorem format_string_payload_get_sym_ok {onExit : ProcessOutcome → Prop} {pl 
   apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [formatStringPayloadGetSpec]
   refine Reaches.mono_pre (P' :=
     ⌜(pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_101Atom.id + 24#64).toNat % 8 = 0⌝ ∗ _)
-    (Entails.trans (Carbon.assert_pure_left (Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢ ctx ∗ _)
-      (Entails.trans (Carbon.sepConj_elim_left _ _) (Entails.trans hslot_both (Carbon.sepConj_elim_left _ _))))) Entails.rfl)
+    (Entails.trans (AtomSep.assert_pure_left (Entails.trans (by sep_cancel; exact Entails.rfl : _ ⊢ ctx ∗ _)
+      (Entails.trans (AtomSep.sepConj_elim_left _ _) (Entails.trans hslot_both (AtomSep.sepConj_elim_left _ _))))) Entails.rfl)
     (Reaches.pure_left fun hvt_al => ?_)
   refine Reaches.mono_pre (P' :=
     ⌜rb.x0 = payPtr ∧ payPtr.toNat % 8 = 0 ∧ payPtr.toNat + 32 ≤ 2 ^ 64 ∧
@@ -657,7 +644,7 @@ theorem format_string_payload_get_sym_ok {onExit : ProcessOutcome → Prop} {pl 
         (ptsTo selfPtr .full (leBytes64 capVal) ∗ ptsTo (selfPtr + 8#64) .full (leBytes64 ptrVal)) ∗ _) ?_
       rw [hmerge_sp]
       exact Entails.trans (sepConj_mono_left _ hpay_u24)
-        (Entails.trans (bupd_frame_r _ _) (Carbon.bupd_mono (by sep_perm)))) ?_
+        (Entails.trans (bupd_frame_r _ _) (AtomSep.bupd_mono (by sep_perm)))) ?_
   refine reaches_mat_uninit rb.x0 16 (by sep_cancel; exact Entails.rfl) fun padP16 hpadP16 => ?_
   refine reaches_mat_uninit (rb.x0 + 16#64) 8 (by sep_cancel; exact Entails.rfl) fun padP8 hpadP8 => ?_
   refine reaches_mat_uninit (rb.sp - 80#64) 16 (by sep_cancel; exact Entails.rfl) fun padS16 hpadS16 => ?_
@@ -724,10 +711,7 @@ theorem format_string_payload_get_sym_ok {onExit : ProcessOutcome → Prop} {pl 
   post := fun _ rb' => ⌜rb'.x0 = payPtr ∧
     rb'.x1 = pl.atomAddr lanon_1699e6c0cf99637dfdb5a66151c647f0_567Atom.id⌝
 
-@[simp] theorem staticStrPayloadGetSpec_frameX16 (pl : LinkPlacement) (p : BitVec 64) :
-    (staticStrPayloadGetSpec pl p).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem staticStrPayloadGetSpec_frameX30 (pl : LinkPlacement) (p : BitVec 64) :
-    (staticStrPayloadGetSpec pl p).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames staticStrPayloadGetSpec
 
 /-- `AbiCallOk` for `<StaticStrPayload as PanicPayload>::get`. -/
 theorem static_str_payload_get_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

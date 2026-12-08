@@ -55,12 +55,12 @@ namespace LibsignalBinary.Proofs.Cli.MainRunKeygenTop
 
 open Arm64 (FsPath FsEntry normalizePath ancestorWalkErrno?)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails GName MachineRegs AbiSpec AbiCallOk Reaches ReachesAt
   CodeAtomLoaded regsOwn StackBelow fdCredit fsEntries emp ptsTo ptsToU64 ptsToUninit
   ptsTo_nil ptsToUninit_add bupd_intro ValidRelFilePath cStringOfBytes
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (
   ErrnoOwn memcpyAtom memcpyUninitSpec memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30
   memcpy_uninit_sym_ok
@@ -103,7 +103,7 @@ open LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom (
 )
 open LibsignalBinary.Proofs.Cli.HrmSpecs (
   CliAllPlacement CliAllLoadedCtx cliRunAtom
-  cliAllLoadedCtx_to_parse cliAllLoadedCtx_to_stores cliAllLoadedCtx_to_hrm
+  cliAllLoadedCtx_to_parse cliAllLoadedCtx_to_stores cliAllLoadedCtx_to_mainCore
 )
 open LibsignalBinary.Proofs.Cli.MainRunDefs (addressFileBytes)
 open LibsignalBinary.Proofs.Cli.MainRunBundleLeaves (pers_pair reaches_drop_ro)
@@ -158,11 +158,7 @@ private def cliAddressEmptySpec (sretPtr strPtr : BitVec 64) : AbiSpec where
   post := fun _ _ =>
     ptsToU64 sretPtr .full vecNoneNicheWord ∗ ptsToUninit (sretPtr + 8#64) 24
 
-@[local simp] private theorem cliAddressEmptySpec_frameX16 (sretPtr strPtr : BitVec 64) :
-    (cliAddressEmptySpec sretPtr strPtr).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[local simp] private theorem cliAddressEmptySpec_frameX30 (sretPtr strPtr : BitVec 64) :
-    (cliAddressEmptySpec sretPtr strPtr).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames cliAddressEmptySpec
 
 private theorem cli_address_empty_atom_ok
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -188,12 +184,12 @@ private theorem cli_address_empty_atom_ok
   have hpure_mr : rb.x1 = rb.x1 ∧ (0#64 : BitVec 64) = BitVec.ofNat 64 ([] : List (BitVec 8)).length ∧
       rb.x1.toNat + ([] : List (BitVec 8)).length ≤ 2 ^ 64 ∧ ([] : List (BitVec 8)).length < 2 ^ 64 :=
     ⟨rfl, rfl, by simp; exact Nat.le_of_lt rb.x1.isLt, by decide⟩
-  rw [← Carbon.sepConj_emp (ptsToUninit rb.x0 32), ← ptsTo_nil rb.x1 .full]
+  rw [← AtomSep.sepConj_emp (ptsToUninit rb.x0 32), ← ptsTo_nil rb.x1 .full]
   sym_call hmemrchr
   sym_open_inv as ⟨hmr_post⟩
   have hfind : findLastByte [] (BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 46#64))) = none := rfl
   rw [hfind] at hmr_post
-  rw [ptsTo_nil rb.x1 .full, Carbon.emp_sepConj]
+  rw [ptsTo_nil rb.x1 .full, AtomSep.emp_sepConj]
   rw [ptsToUninit_add (addr := rb.x0) (m := 8) (n := 24) (by decide)]
   sym_steps; rw [hmr_post]; sym_steps
   sym_stack_free
@@ -227,17 +223,7 @@ private def dirGetMissingEmptyDeserSpec (γ : GName) (pl : LinkPlacement)
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - poolAllocPhys 7) (remSlots6400 - poolAllocSlots6400 7)
 
-@[local simp] private theorem dirGetMissingEmptyDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr dirPtr namePtr : BitVec 64) (dqD dqN dqF : Dfrac)
-    (entries : FsPath → Option FsEntry) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (dirGetMissingEmptyDeserSpec γ pl sretPtr dirPtr namePtr dqD dqN dqF entries
-      gid0 ma0 m0 paF saF rp rs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[local simp] private theorem dirGetMissingEmptyDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr dirPtr namePtr : BitVec 64) (dqD dqN dqF : Dfrac)
-    (entries : FsPath → Option FsEntry) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (dirGetMissingEmptyDeserSpec γ pl sretPtr dirPtr namePtr dqD dqN dqF entries
-      gid0 ma0 m0 paF saF rp rs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames dirGetMissingEmptyDeserSpec
 
 private theorem dir_get_missing_empty_deser_atom_ok
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -260,7 +246,7 @@ private theorem dir_get_missing_empty_deser_atom_ok
   have hmc_ctx : ctx ⊢ CodeAtomLoaded memcpyAtom pl :=
     Entails.trans (cliAllLoadedCtx_to_parse hctx) (by unfold Cli.ParseDefs.CliParseLoadedCtx; sep_cancel)
   have hio_ctx : ctx ⊢ Cli.IoBase.IoLoadedCtx pl :=
-    Entails.trans (cliAllLoadedCtx_to_hrm hctx) (by unfold Cli.ExtDepsPlacement.CliHrmLoadedCtx; sep_cancel)
+    Entails.trans (cliAllLoadedCtx_to_mainCore hctx) (by unfold Cli.ExtDepsPlacement.CliMainCoreLoadedCtx; sep_cancel)
   have v_e0 := hpl.hrm.no_veneers rNvMs_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB4_3Dir3getAtom.id 0xe0
   have v_f0 := hpl.hrm.no_veneers rNvMs_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB4_3Dir3getAtom.id 0xf0
   have v_104 := hpl.hrm.no_veneers rNvMs_NtCs1I412x8Eqqt_13libsignal_cli6storesNtB4_3Dir3getAtom.id 0x104
@@ -317,9 +303,9 @@ private theorem dir_get_missing_empty_deser_atom_ok
            MallocngBlock γ bufPtr (48 * cap) else emp)) ⊢
       DirOwn (MallocngBlock γ) rb.x1 1#64 0 dqDir [] := by
     unfold DirOwn
-    refine Entails.trans ?_ (Carbon.sepExists_intro _ cap)
-    refine Entails.trans ?_ (Carbon.sepExists_intro _ bufPtr)
-    exact Carbon.pure_sepConj_intro_left ⟨hdir40, hchLe, hcap63, h48cap63, hbufNe, hbufAl8, hbufBnd⟩ (by sep_cancel)
+    refine Entails.trans ?_ (AtomSep.sepExists_intro _ cap)
+    refine Entails.trans ?_ (AtomSep.sepExists_intro _ bufPtr)
+    exact AtomSep.pure_sepConj_intro_left ⟨hdir40, hchLe, hcap63, h48cap63, hbufNe, hbufAl8, hbufBnd⟩ (by sep_cancel)
   sym_steps to 0xc8
   rw [hx3]
   sym_steps to 0xe0
@@ -635,30 +621,16 @@ theorem run_keygen_0220_at
       (remPhys - poolAllocPhys 7 - PRELUDE_POOL_PHYS - n * ITER_POOL_PHYS)
       (remSlots6400 - poolAllocSlots6400 7 - PRELUDE_POOL_SLOTS6400 - n * ITER_POOL_SLOTS6400)
 
-@[simp] theorem cliRunKeygenDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr callPtr storesPtr inputPtr nextPtr : BitVec 64) (dqIn dqFs dqTape : Dfrac)
-    (entries : FsPath → Option FsEntry) (meName : List (BitVec 8)) (meDev : BitVec 8)
-    (n : Nat) (input tape : List (BitVec 8)) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (cliRunKeygenDeserSpec γ pl sretPtr callPtr storesPtr inputPtr nextPtr dqIn dqFs dqTape
-      entries meName meDev n input tape gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cliRunKeygenDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr callPtr storesPtr inputPtr nextPtr : BitVec 64) (dqIn dqFs dqTape : Dfrac)
-    (entries : FsPath → Option FsEntry) (meName : List (BitVec 8)) (meDev : BitVec 8)
-    (n : Nat) (input tape : List (BitVec 8)) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (cliRunKeygenDeserSpec γ pl sretPtr callPtr storesPtr inputPtr nextPtr dqIn dqFs dqTape
-      entries meName meDev n input tape gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cliRunKeygenDeserSpec
 
 private theorem reaches_exit_cliRunSub_any {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
     {P rest : SepProp} {post : BitVec 64 → SepProp}
-    (subAtom : Carbon.ObjLink.CodeAtom) (startOff : Nat) {pc : BitVec 64} (targetOff : BitVec 64)
+    (subAtom : AtomSep.ObjLink.CodeAtom) (startOff : Nat) {pc : BitVec 64} (targetOff : BitVec 64)
     (hpc : pc = pl.atomAddr cliRunAtom.id + targetOff)
     (hperm : P ⊢ CodeAtomLoaded subAtom (shiftAtomPl pl cliRunAtom.id subAtom.id startOff) ∗ rest)
     (hk : Reaches onExit (pl.atomAddr cliRunAtom.id + targetOff) rest post) :
     Reaches onExit pc P post := by
-  rw [hpc]; exact Reaches.mono_pre (Entails.trans hperm (Carbon.sepConj_elim_right _ _)) hk
+  rw [hpc]; exact Reaches.mono_pre (Entails.trans hperm (AtomSep.sepConj_elim_right _ _)) hk
 
 /-- Whole-function `cliRunAtom` `AbiCallOk` contract for `Call::Keygen` on `DeserHeap0` (`C15`). -/
 theorem cli_run_keygen_deser_atom_ok
@@ -695,7 +667,7 @@ theorem cli_run_keygen_deser_atom_ok
   rw [hstk_eq, show pl.atomAddr cliRunAtom.id = pl.atomAddr cliRunAtom.id + 0#64 from (BitVec.add_zero _).symm]
   refine Reaches.mono_pre
     (Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ctx ∗ _)
-      (Carbon.sepConj_mono_left _ (pers_pair Entails.rfl hcode))) ?_
+      (AtomSep.sepConj_mono_left _ (pers_pair Entails.rfl hcode))) ?_
   refine reaches_enter_cliRunSub cliRunSub0000Atom 0x0000 0x000 cliRunSub0000Atom_ok (by decide)
     (by sep_frame; exact Entails.rfl) ?_
   have hrb0 : rb0 = { rb0 with x0 := sretPtr, x1 := callPtr, x2 := storesPtr, x3 := inputPtr,
@@ -746,7 +718,7 @@ theorem cli_run_keygen_deser_atom_ok
   have hro54 := extract_ro_pts_bnd (hrm_ro_54 hctx)
   refine Reaches.mono_pre
     (Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ctx ∗ _)
-      (Carbon.sepConj_mono_left _ (pers_pair Entails.rfl hro54))) ?_
+      (AtomSep.sepConj_mono_left _ (pers_pair Entails.rfl hro54))) ?_
   sym_open_inv as ⟨h54_bnd⟩
   rw [show lanon_003f00a79e91920624d59726495b7b90_54Atom.bytes = addressFileBytes from rfl] at h54_bnd ⊢
   rw [ptsToUninit_add (addr := spF) (m := 0x4d0) (n := 10736 - 0x4d0) (by decide),
@@ -765,7 +737,7 @@ theorem cli_run_keygen_deser_atom_ok
     (dir_get_missing_empty_deser_atom_ok deps (spF + 0x4d0#64) storesPtr
       (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_54Atom.id)
       .full .discarded dqFs entries gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 hpl hctx hrt))
-  have hcs_dg := ‹Carbon.CalleeSavedPreserved _ _›
+  have hcs_dg := ‹AtomSep.CalleeSavedPreserved _ _›
   have hsimd_dg := runSimdSaved_step hcs_dg (runSimdSaved_refl rb0)
   refine reaches_drop_ro (ptsTo (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_54Atom.id) .discarded addressFileBytes)
     (by sep_frame; exact Entails.rfl) ?_
@@ -778,7 +750,7 @@ theorem cli_run_keygen_deser_atom_ok
       DirOwn (MallocngBlock γ) (storesPtr + 240#64) (pl.atomAddr Generated.Cli.cst8Atom.id) 8 .full [] ∗
       DirOwn (MallocngBlock γ) (storesPtr + 280#64) (pl.atomAddr Generated.Cli.lanon_003f00a79e91920624d59726495b7b90_53Atom.id) 6 .full []) ⊢
       StoresOwn pl (MallocngBlock γ) storesPtr .full {} :=
-    Carbon.pure_sepConj_intro_left hstores (by sep_cancel)
+    AtomSep.pure_sepConj_intro_left hstores (by sep_cancel)
   sep_rw [hfold_st]
   simp only [show resultOkNeg2Word = 0xfffffffffffffffe#64 from rfl]
   sym_steps to 0x0074; sym_branch _hbr_ok; sym_steps to 0x0084
@@ -791,12 +763,12 @@ theorem cli_run_keygen_deser_atom_ok
   refine reaches_merge_uninit ((spF + 0x4d0#64) + 24#64) 8 16 (by decide)
     (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
-  rw [← Carbon.emp_sepConj (ptsToUninit (spF + 0x4d0#64) 24), ← ptsTo_nil 1#64 .full]
+  rw [← AtomSep.emp_sepConj (ptsToUninit (spF + 0x4d0#64) 24), ← ptsTo_nil 1#64 .full]
   sym_call (liftRunSymOk cliRunSub0000Atom 0x0000
     (from_utf8_sym_ok 1#64 (spF + 0x4d0#64) .full [] hpl.hrm.runtime hrt))
-  have hcs_u8 := ‹Carbon.CalleeSavedPreserved _ _›
+  have hcs_u8 := ‹AtomSep.CalleeSavedPreserved _ _›
   have hsimd_u8 := runSimdSaved_step hcs_u8 hsimd_dg
-  rw [ptsTo_nil 1#64 .full, Carbon.emp_sepConj,
+  rw [ptsTo_nil 1#64 .full, AtomSep.emp_sepConj,
     show LibsignalBinary.Proofs.Runtime.Defs.utf8Validate [] = none by
       simp [LibsignalBinary.Proofs.Runtime.Defs.utf8Validate,
         LibsignalBinary.Proofs.Runtime.Defs.utf8ValidateAux]]
@@ -823,7 +795,7 @@ theorem cli_run_keygen_deser_atom_ok
   sym_steps to 0x01c8
   sym_call (liftRunAtomOk cliRunSub0000Atom 0x0000
     (cli_address_empty_atom_ok (spF + 0x1750#64) 1#64 hpl hctx))
-  have hcs_ca := ‹Carbon.CalleeSavedPreserved _ _›
+  have hcs_ca := ‹AtomSep.CalleeSavedPreserved _ _›
   have hsimd_ca := runSimdSaved_step hcs_ca hsimd_u8
   simp only [show vecNoneNicheWord = 0xffffffffffffffff#64 from rfl]
   sym_steps to 0x01d4; sym_branch _hcmn_none
@@ -851,12 +823,12 @@ theorem cli_run_keygen_deser_atom_ok
   have hrepack_kg :
       (ptsToU64 callPtr .full 0x8000000000000000#64 ∗
         Cli.ExtDepsTypes.CliAddressOwn (MallocngBlock γ) (callPtr + 8#64) .full meName meDev ∗
-        Carbon.ptsToU32 (callPtr + 40#64) .full (BitVec.ofNat 32 n) ∗
+        AtomSep.ptsToU32 (callPtr + 40#64) .full (BitVec.ofNat 32 n) ∗
         ptsTo (callPtr + 44#64) .full tail12) ⊢
       CliCallOwn (MallocngBlock γ) callPtr .full (.keygen meName meDev (BitVec.ofNat 32 n)) := by
     unfold CliCallOwn
-    refine Entails.trans ?_ (Carbon.sepExists_intro _ tail12)
-    exact Carbon.pure_sepConj_intro_left ⟨hcall56, htail12⟩ (by sep_cancel)
+    refine Entails.trans ?_ (AtomSep.sepExists_intro _ tail12)
+    exact AtomSep.pure_sepConj_intro_left ⟨hcall56, htail12⟩ (by sep_cancel)
   sep_rw [hrepack_kg]
   sym_bind_regs rbD
   dsimp only [Nat.reduceSub, Nat.reduceAdd]
@@ -895,8 +867,8 @@ theorem cli_run_keygen_deser_atom_ok
           (remSlots6400 - poolAllocSlots6400 7 - PRELUDE_POOL_SLOTS6400 - n * ITER_POOL_SLOTS6400))) := by
     refine ReachesAt.conseq (by sep_perm) ?_
       (ReachesAt.frame_left (ptsTo inputPtr dqIn input ∗ CliHwStorageInv pl ∗ fdCredit 1 ∗ fsEntries dqFs entries) hrun)
-    rw [Carbon.sepExists_sepConj_right]
-    exact Carbon.sepExists_mono fun _ => by sep_perm
+    rw [AtomSep.sepExists_sepConj_right]
+    exact AtomSep.sepExists_mono fun _ => by sep_perm
   exact Reaches.mono_pre (by sep_cancel)
     (run_finish_2c84 rb0 remCap hsp0 hsp96 hsp10736 hrun_f)
 

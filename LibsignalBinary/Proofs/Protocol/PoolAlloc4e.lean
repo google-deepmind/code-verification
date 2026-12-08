@@ -37,7 +37,7 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.PoolAlloc4e
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails emp ptsTo ptsToU64 ptsToUninit
   sepExists sepExists_intro pure_sepConj_intro_left sepConj_elim_right
 )
@@ -116,7 +116,7 @@ theorem empty_vec_cap_pack_from_cleared (block : BitVec 64 → Nat → SepProp)
   dsimp only [ptsToU64, List.length]
   by_cases hc0 : oldCap = 0
   · subst hc0; simp only [↓reduceIte]; sep_perm
-  · simp only [hc0, ↓reduceIte, Carbon.ptsTo_nil, Carbon.emp_sepConj, Nat.sub_zero]
+  · simp only [hc0, ↓reduceIte, AtomSep.ptsTo_nil, AtomSep.emp_sepConj, Nat.sub_zero]
     have hz : oldPtr + BitVec.ofNat 64 0 = oldPtr := by simp
     rw [hz]; sep_perm
 

@@ -150,14 +150,12 @@ theorem pqxdhAuthFgPreImpl_preserves_1KeyAux_of_ne_initPrin {S : Setup} (P : Pri
     · have hRunEq : (liftAuthFgHybrid (do
           let hst ← get; let _ := hst.base
           if bundle.opkB?.isNone then return .noneResp
-          fgPreAuthSendHybrid .g3 true true uIdx (some uSk) S P (.sendOPK u i) u bundle m0 m1)).run
-            hst =
-        (liftAuthFgHybrid (fgPreAuthSendHybrid .g3 true true uIdx (some uSk) S P (.sendOPK u i) u
-            bundle m0 m1)).run hst := by
+          fgPreAuthSendHybrid .g3 true true uIdx (some uSk) S P (.sendOPK u i) u bundle m0 m1)).run hst =
+        (liftAuthFgHybrid (fgPreAuthSendHybrid .g3 true true uIdx (some uSk) S P
+            (.sendOPK u i) u bundle m0 m1)).run hst := by
         unfold liftAuthFgHybrid; simp [hOpt]
       rw [hRunEq] at hx
-      rcases fgPreAuthSendHybrid_support true uIdx (some uSk) P (.sendOPK u i) u bundle m0 m1 hst x
-        hx with ⟨hP, hS, _⟩
+      obtain ⟨hP, hS, _⟩ := fgPreAuthSendHybrid_support true uIdx (some uSk) P (.sendOPK u i) u bundle m0 m1 hst x hx
       exact hUnchanged x hP hS
   | sendNoOPK u i bundle m0 m1 =>
     unfold pqxdhAuthFgPreImpl at hx
@@ -169,14 +167,12 @@ theorem pqxdhAuthFgPreImpl_preserves_1KeyAux_of_ne_initPrin {S : Setup} (P : Pri
     · have hRunEq : (liftAuthFgHybrid (do
           let hst ← get; let _ := hst.base
           if bundle.opkB?.isSome then return .noneResp
-          fgPreAuthSendHybrid .g3 true true uIdx (some uSk) S P (.sendNoOPK u i) u bundle m0
-            m1)).run hst =
-        (liftAuthFgHybrid (fgPreAuthSendHybrid .g3 true true uIdx (some uSk) S P (.sendNoOPK u i) u
-            bundle m0 m1)).run hst := by
+          fgPreAuthSendHybrid .g3 true true uIdx (some uSk) S P (.sendNoOPK u i) u bundle m0 m1)).run hst =
+        (liftAuthFgHybrid (fgPreAuthSendHybrid .g3 true true uIdx (some uSk) S P
+            (.sendNoOPK u i) u bundle m0 m1)).run hst := by
         unfold liftAuthFgHybrid; simp [hOpt]
       rw [hRunEq] at hx
-      rcases fgPreAuthSendHybrid_support true uIdx (some uSk) P (.sendNoOPK u i) u bundle m0 m1 hst
-        x hx with ⟨hP, hS, _⟩
+      obtain ⟨hP, hS, _⟩ := fgPreAuthSendHybrid_support true uIdx (some uSk) P (.sendNoOPK u i) u bundle m0 m1 hst x hx
       exact hUnchanged x hP hS
   | _ =>
     rcases pqxdhAuthFgImpl_preserves_prin_spk_sess P _ (fun _ h => by cases h)
@@ -485,6 +481,18 @@ theorem fgAuth1KeySimImpl_true_run_delegated {S : Setup} (P : Primitives) (uSk :
 
 /-! ## Step coupling -/
 
+theorem evalDist_latchedPre1Key_filter_aux {S : Setup} (P : Primitives)
+    (uIdx bIdx : ℕ) (uSk vSk : Bytes) (q : AuthQuery S) (hq : ∀ u, q ≠ .initPrin u)
+    (hst : AuthFgCutoffState S) (k1 : AuthResponse × AuthFgCutoffState S → ProbComp Bool) :
+    𝒟[(pqxdhAuthFgLatchedPreImpl1Key true uIdx bIdx (some uSk) (some vSk) S P q).run hst >>= k1] =
+      𝒟[(pqxdhAuthFgLatchedPreImpl true uIdx bIdx (some uSk) (some vSk) S P q).run hst >>=
+        open scoped Classical in
+        fun p => if PreStepPreservesAuth1KeyAux hst p.2 then k1 p else pure false] := by
+  rw [← pqxdhAuthFgLatchedPreImpl1Key_of_not_initPrin true uIdx bIdx (some uSk) (some vSk) P q hq]
+  exact OracleComp.evalDist_bind_congr_of_support _ _ _ fun x hx => by
+    simp only [pqxdhAuthFgLatchedPreImpl1Key_preserves_1KeyAux_of_ne_initPrin P uIdx bIdx uSk vSk q hq hst x hx,
+      ↓reduceIte]
+
 theorem fgAuthStepCoupling_dh1_delegated_1Key (S : Setup) (b : QueryBudget) (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (uIdx bIdx : ℕ) (uSk vSk : Bytes)
     (huSk : uSk.length = 32) (hvSk : vSk.length = 32) (q : AuthQuery S)
@@ -505,41 +513,24 @@ theorem fgAuthStepCoupling_dh1_delegated_1Key (S : Setup) (b : QueryBudget) (P :
         {true} ≤
       𝒟[(fgAuth1KeySimImpl P uSk P.isValidDhTriple true uIdx bIdx S b.q_total
           (P.x25519Base uSk) (P.x25519Base vSk) q).run st >>= k2] {true} := by
-  have hNeInit : ∀ u, q ≠ .initPrin u := by
-    intro u h; subst h; cases hDel
+  have hNeInit : ∀ u, q ≠ .initPrin u := fun u h => by subst h; cases hDel
   rcases hInv with ⟨stGhost, hSimEq, hInvL, hBudget, hSecEq⟩
-  let k1' : AuthResponse × AuthFgCutoffState S → ProbComp Bool :=
-    open scoped Classical in
-    fun p => if PreStepPreservesAuth1KeyAux hst p.2 then k1 p else pure false
-  have hLhsEq :
-      𝒟[(pqxdhAuthFgLatchedPreImpl1Key true uIdx bIdx (some uSk) (some vSk) S P q).run hst >>= k1] =
-      𝒟[(pqxdhAuthFgLatchedPreImpl1Key true uIdx bIdx (some uSk) (some vSk) S P q).run hst >>=
-        k1'] := by
-    refine OracleComp.evalDist_bind_congr_of_support _ _ _ (fun x hx => ?_)
-    have hAux := pqxdhAuthFgLatchedPreImpl1Key_preserves_1KeyAux_of_ne_initPrin P uIdx bIdx uSk vSk
-      q hNeInit hst x hx
-    simp only [k1', hAux, ↓reduceIte]
-  rw [hLhsEq, pqxdhAuthFgLatchedPreImpl1Key_of_not_initPrin true uIdx bIdx (some uSk) (some vSk) P
-    q hNeInit, fgAuth1KeySimImpl_true_run_delegated P uSk P.isValidDhTriple uIdx bIdx b.q_total
-    (P.x25519Base uSk) (P.x25519Base vSk) q hDel st stGhost hSimEq]
+  rw [evalDist_latchedPre1Key_filter_aux P uIdx bIdx uSk vSk q hNeInit hst k1,
+    fgAuth1KeySimImpl_true_run_delegated P uSk P.isValidDhTriple uIdx bIdx b.q_total
+      (P.x25519Base uSk) (P.x25519Base vSk) q hDel st stGhost hSimEq]
   simp only [bind_assoc, pure_bind]
   refine fgAuthStepCoupling_dh1_latched S b P hP uIdx bIdx uSk vSk huSk hvSk q rem hst stGhost hDF
-    hInvL k1' (fun p => k2 (p.1, { st with sim := clearAuthSecSign uIdx p.2 }))
+    hInvL _ (fun p => k2 (p.1, { st with sim := clearAuthSecSign uIdx p.2 }))
     (fun r hst' stGhost' hDF' hGInv' => ?_) (fun r hst' hDF' => ?_) (fun r stGhost' hC' => ?_)
-  · dsimp only [k1']
-    split_ifs with hAux
+  · dsimp only; split_ifs with hAux
     · exact hCont r hst' { st with sim := clearAuthSecSign uIdx stGhost' } hDF'
         ⟨stGhost', rfl, hGInv', by dsimp only; have := hAux.2.1 uIdx; omega, hAux.1 hSecEq⟩
     · simp
-  · dsimp only [k1']
-    split_ifs with hAux
-    · exact hDeadCont r hst' hDF'
-    · simp
+  · dsimp only; split_ifs with hAux <;> [exact hDeadCont r hst' hDF'; simp]
   · dsimp only
     rw [hHaltCont r { st with sim := clearAuthSecSign uIdx stGhost' }
-      (by dsimp only; rw [isTargetPrinCorrupted_clearAuthSecSign]; exact hC')]
-    dsimp only
-    rw [pureExtractCdhFromAuthSimState_clearAuthSecSign]
+        (by dsimp only; rw [isTargetPrinCorrupted_clearAuthSecSign]; exact hC'),
+      pureExtractCdhFromAuthSimState_clearAuthSecSign]
 
 theorem isTargetPrinCorrupted_eq_false_of_invDh1Latched (S : Setup) (b : QueryBudget)
     (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P) (uIdx bIdx : ℕ) (uSk vSk : Bytes)
@@ -631,42 +622,23 @@ theorem fgAuthStepCoupling_dh1_corruptIK_tgt_1Key (S : Setup) (b : QueryBudget) 
         hst >>= k1] {true} ≤
       𝒟[(fgAuth1KeySimImpl P uSk P.isValidDhTriple true uIdx bIdx S b.q_total
           (P.x25519Base uSk) (P.x25519Base vSk) (.corruptIK u)).run st >>= k2] {true} := by
-  have hNeInit : ∀ u', (AuthQuery.corruptIK u : AuthQuery S) ≠ .initPrin u' := by
-    intro u' h; cases h
   rcases hInv with ⟨stGhost, hSimEq, hInvL, hBudget, hSecEq⟩
   have hNC := isTargetPrinCorrupted_eq_false_of_invDh1Latched S b P hP uIdx bIdx uSk vSk huSk hvSk
     (rem + 1) hst stGhost hDF hInvL
-  let k1' : AuthResponse × AuthFgCutoffState S → ProbComp Bool :=
-    open scoped Classical in
-    fun p => if PreStepPreservesAuth1KeyAux hst p.2 then k1 p else pure false
-  have hLhsEq :
-      𝒟[(pqxdhAuthFgLatchedPreImpl1Key true uIdx bIdx (some uSk) (some vSk) S P (.corruptIK u)).run
-        hst >>= k1] =
-      𝒟[(pqxdhAuthFgLatchedPreImpl1Key true uIdx bIdx (some uSk) (some vSk) S P (.corruptIK u)).run
-        hst >>= k1'] := by
-    refine OracleComp.evalDist_bind_congr_of_support _ _ _ (fun x hx => ?_)
-    have hAux := pqxdhAuthFgLatchedPreImpl1Key_preserves_1KeyAux_of_ne_initPrin P uIdx bIdx uSk vSk
-      _ hNeInit hst x hx
-    simp only [k1', hAux, ↓reduceIte]
-  rw [hLhsEq, pqxdhAuthFgLatchedPreImpl1Key_of_not_initPrin true uIdx bIdx (some uSk) (some vSk) P
-    _ hNeInit, evalDist_fgAuth1KeySimImpl_corruptIK_tgt_bind_eq S b P uSk uIdx bIdx
-    (P.x25519Base uSk) (P.x25519Base vSk) _ u hTgt st stGhost hSimEq hNC k2 hHaltCont]
+  rw [evalDist_latchedPre1Key_filter_aux P uIdx bIdx uSk vSk _ (fun _ h => by cases h) hst k1,
+    evalDist_fgAuth1KeySimImpl_corruptIK_tgt_bind_eq S b P uSk uIdx bIdx
+      (P.x25519Base uSk) (P.x25519Base vSk) _ u hTgt st stGhost hSimEq hNC k2 hHaltCont]
   refine fgAuthStepCoupling_dh1_latched S b P hP uIdx bIdx uSk vSk huSk hvSk _ rem hst stGhost hDF
-    hInvL k1' _ (fun r hst' stGhost' hDF' hGInv' => ?_) (fun r hst' hDF' => ?_)
-    (fun r stGhost' hC' => ?_)
+    hInvL _ _ (fun r hst' stGhost' hDF' hGInv' => ?_) (fun r hst' hDF' => ?_)
+    (fun r stGhost' hC' => by dsimp only; rw [ite_eq_left hC'])
   · have hNC' := isTargetPrinCorrupted_eq_false_of_invDh1Latched S b P hP uIdx bIdx uSk vSk huSk
       hvSk rem hst' stGhost' hDF' hGInv'
-    dsimp only [k1']
-    rw [hNC']; simp only [Bool.false_eq_true, ↓reduceIte]
+    dsimp only; rw [hNC']; simp only [Bool.false_eq_true, ↓reduceIte]
     split_ifs with hAux
     · exact hCont r hst' { st with sim := clearAuthSecSign uIdx stGhost' } hDF'
         ⟨stGhost', rfl, hGInv', by dsimp only; have := hAux.2.1 uIdx; omega, hAux.1 hSecEq⟩
     · simp
-  · dsimp only [k1']
-    split_ifs with hAux
-    · exact hDeadCont r hst' hDF'
-    · simp
-  · dsimp only; rw [ite_eq_left hC']
+  · dsimp only; split_ifs with hAux <;> [exact hDeadCont r hst' hDF'; simp]
 
 theorem fgAuth1KeySimImpl_genSPK_tgt_run_eq {S : Setup} (P : Primitives) (uSk : Bytes)
     (ddh : Bytes → Bytes → Bytes → Bool) (uIdx bIdx maxLen : ℕ) (U V : Bytes)
@@ -716,6 +688,51 @@ theorem fgAuth1KeySimImpl_genSPK_tgt_run_eq {S : Setup} (P : Primitives) (uSk : 
   · have hAny' : (stGhost.base.spkBundles.any fun x => x.1 == (u.val, j.val)) = true := hAny
     simp [hAny']
 
+theorem fgAuth1KeySimImpl_genSPK_tgt_of_inv (S : Setup) (b : QueryBudget) (P : Primitives)
+    (hP : CryptoWellFormedPrimitivesδ P) (uIdx bIdx : ℕ) (uSk vSk : Bytes)
+    (huSk : uSk.length = 32) (hvSk : vSk.length = 32) (u : Fin S.N_id) (j : Fin S.N_recv)
+    (hTgt : (u.val == uIdx) = true) (rem : ℕ) (hst : AuthFgCutoffState S)
+    (st : FgAuth1KeySimState S) (stGhost : FgAuthSimState S)
+    (hSimEq : st.sim = clearAuthSecSign uIdx stGhost)
+    (hDF : deadAndUnlatchedDh1 uIdx bIdx hst = false)
+    (hInvL : FgAuthSimInvDh1Latched S b P hP uIdx bIdx uSk vSk huSk hvSk (rem + 1) hst stGhost)
+    (hBudget : 2 * min S.N_spk_tot S.N_recv ≤
+      (bundleSignedMessages uIdx hst.base.spkBundles).length + 2 * st.sigBudget)
+    (hSecEq : ∀ kv ∈ hst.base.principals, kv.2.secIKAsign = kv.2.secIKA0) :
+    (fgAuth1KeySimImpl P uSk P.isValidDhTriple true uIdx bIdx S b.q_total
+        (P.x25519Base uSk) (P.x25519Base vSk) (.genSPK u j)).run st =
+      ((fgAuthSimImpl P P.isValidDhTriple true uIdx bIdx S b.q_total
+          (P.x25519Base uSk) (P.x25519Base vSk) (.genSPK u j)).run stGhost >>=
+        fun p => pure (p.1, FgAuth1KeySimState.mk (clearAuthSecSign uIdx p.2)
+          (st.sigBudget -
+            (if stGhost.base.spkBundles.any (fun x => x.1 == (u.val, j.val)) then 0
+             else if p.2.base.spkBundles.any (fun x => x.1 == (u.val, j.val)) then 1 else 0)))) := by
+  have huEq : u.val = uIdx := beq_iff_eq.mp hTgt
+  have hNC := isTargetPrinCorrupted_eq_false_of_invDh1Latched S b P hP uIdx bIdx uSk vSk huSk hvSk
+    (rem + 1) hst stGhost hDF hInvL
+  rcases hInvL.1 with ⟨hBR, -, -, -, -, -, -, -, hValid, hPrins, -⟩
+  have hA0 : stGhost.base.spkBundles.any (fun x => x.1 == (u.val, j.val)) =
+      hst.base.spkBundles.any (fun (k, _) => k == (u.val, j.val)) := by
+    rw [hBR.spkBundles_eq]; exact any_idx_eraseSpkBundlesFg S bIdx _ _
+  refine fgAuth1KeySimImpl_genSPK_tgt_run_eq P uSk P.isValidDhTriple uIdx bIdx b.q_total
+    (P.x25519Base uSk) (P.x25519Base vSk) u j hTgt st stGhost hSimEq hNC (fun u0 e hF => ?_)
+    (fun hF => ?_)
+  · rw [hBR.principals_eq] at hF
+    simp only [erasePrincipalsOptFg, ↓reduceIte, find?_idx_erasePrincipalsFg] at hF
+    cases hFP : hst.base.principals.find? (fun (idx, _) => idx == u.val) with
+    | none => rw [hFP] at hF; cases hF
+    | some q =>
+      rcases q with ⟨u1, e1⟩; rw [hFP] at hF
+      simp only [Option.map, Option.some.injEq, Prod.mk.injEq] at hF; rcases hF with ⟨rfl, rfl⟩
+      have hMem := List.mem_of_find?_eq_some hFP
+      have hu1 : u1 = u.val := beq_iff_eq.mp (List.find?_some (p := fun x : Nat × PrincipalEntry => x.1 == u.val) hFP)
+      rw [erasePrincipalEntryFg_secIKAsign, hSecEq _ hMem]
+      exact (hPrins _ hMem).2.2 (by dsimp only; rw [hu1]; exact hTgt)
+  · have hLen := bundleSignedMessages_length_add_two_le S u j
+      { spkSk := [], spkPk := [], spkSig := [], pqspkSk := [], pqspkPk := [], pqspkSig := [] }
+      hst.base.spkBundles hValid.2.1 (hA0 ▸ hF)
+    rw [huEq] at hLen; omega
+
 theorem fgAuthStepCoupling_dh1_genSPK_tgt_1Key (S : Setup) (b : QueryBudget) (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (uIdx bIdx : ℕ) (uSk vSk : Bytes)
     (huSk : uSk.length = 32) (hvSk : vSk.length = 32) (u : Fin S.N_id) (j : Fin S.N_recv)
@@ -736,91 +753,36 @@ theorem fgAuthStepCoupling_dh1_genSPK_tgt_1Key (S : Setup) (b : QueryBudget) (P 
         hst >>= k1] {true} ≤
       𝒟[(fgAuth1KeySimImpl P uSk P.isValidDhTriple true uIdx bIdx S b.q_total
           (P.x25519Base uSk) (P.x25519Base vSk) (.genSPK u j)).run st >>= k2] {true} := by
-  have hNeInit : ∀ u', (AuthQuery.genSPK u j : AuthQuery S) ≠ .initPrin u' := by
-    intro u' h; cases h
   have huEq : u.val = uIdx := beq_iff_eq.mp hTgt
   rcases hInv with ⟨stGhost, hSimEq, hInvL, hBudget, hSecEq⟩
-  have hNC := isTargetPrinCorrupted_eq_false_of_invDh1Latched S b P hP uIdx bIdx uSk vSk huSk hvSk
-    (rem + 1) hst stGhost hDF hInvL
-  rcases hInvL.1 with ⟨hBR, -, -, -, -, -, -, -, hValid, hPrins, -⟩
-  have hAnyG : ∀ (stG : FgAuthSimState S) (h : AuthFgCutoffState S),
-      FgAuthBaseRel true uIdx bIdx stG.base h.base →
-      stG.base.spkBundles.any (fun x => x.1 == (u.val, j.val)) =
-        h.base.spkBundles.any (fun (k, _) => k == (u.val, j.val)) := by
-    intro stG h hR; rw [hR.spkBundles_eq]; exact any_idx_eraseSpkBundlesFg S bIdx _ _
-  have hA0 := hAnyG stGhost hst hBR
-  have hSign : ∀ u0 e, stGhost.base.principals.find? (fun (idx, _) => idx == u.val) =
-      some (u0, e) → e.secIKAsign = uSk := by
-    intro u0 e hF
-    have hPrinFind : stGhost.base.principals.find? (fun (idx, _) => idx == u.val) =
-        (hst.base.principals.find? (fun (idx, _) => idx == u.val)).map
-          (fun (idx, e) => (idx, erasePrincipalEntryFg uIdx idx e)) := by
-      rw [hBR.principals_eq]; exact find?_idx_erasePrincipalsFg uIdx u.val _
-    rw [hPrinFind] at hF
-    cases hFP : hst.base.principals.find? (fun (idx, _) => idx == u.val) with
-    | none => rw [hFP] at hF; cases hF
-    | some q =>
-      rcases q with ⟨u1, e1⟩
-      rw [hFP] at hF
-      simp only [Option.map, Option.some.injEq, Prod.mk.injEq] at hF
-      rcases hF with ⟨rfl, rfl⟩
-      have hMem := List.mem_of_find?_eq_some hFP
-      have hu1 : u1 = u.val := beq_iff_eq.mp
-        (List.find?_some (p := fun (x : Nat × PrincipalEntry) => x.1 == u.val) hFP)
-      rw [erasePrincipalEntryFg_secIKAsign, hSecEq _ hMem]
-      exact (hPrins _ hMem).2.2 (by dsimp only; rw [hu1]; exact hTgt)
-  have hBudgetPos : stGhost.base.spkBundles.any (fun x => x.1 == (u.val, j.val)) = false →
-      0 < st.sigBudget := by
-    intro hF
-    rw [hA0] at hF
-    let dummyB : SpkBundleEntry :=
-      { spkSk := [], spkPk := [], spkSig := [], pqspkSk := [], pqspkPk := [], pqspkSig := [] }
-    have hLen := bundleSignedMessages_length_add_two_le S u j dummyB hst.base.spkBundles
-      hValid.2.1 hF
-    rw [huEq] at hLen
-    omega
-  let k1' : AuthResponse × AuthFgCutoffState S → ProbComp Bool :=
-    open scoped Classical in
-    fun p => if PreStepPreservesAuth1KeyAux hst p.2 then k1 p else pure false
-  have hLhsEq :
-      𝒟[(pqxdhAuthFgLatchedPreImpl1Key true uIdx bIdx (some uSk) (some vSk) S P (.genSPK u j)).run
-        hst >>= k1] =
-      𝒟[(pqxdhAuthFgLatchedPreImpl1Key true uIdx bIdx (some uSk) (some vSk) S P (.genSPK u j)).run
-        hst >>= k1'] := by
-    refine OracleComp.evalDist_bind_congr_of_support _ _ _ (fun x hx => ?_)
-    have hAux := pqxdhAuthFgLatchedPreImpl1Key_preserves_1KeyAux_of_ne_initPrin P uIdx bIdx uSk vSk
-      _ hNeInit hst x hx
-    simp only [k1', hAux, ↓reduceIte]
-  rw [hLhsEq, pqxdhAuthFgLatchedPreImpl1Key_of_not_initPrin true uIdx bIdx (some uSk) (some vSk) P
-    _ hNeInit, fgAuth1KeySimImpl_genSPK_tgt_run_eq P uSk P.isValidDhTriple uIdx bIdx b.q_total
-    (P.x25519Base uSk) (P.x25519Base vSk) u j hTgt st stGhost hSimEq hNC hSign hBudgetPos]
+  have hA0 : stGhost.base.spkBundles.any (fun x => x.1 == (u.val, j.val)) =
+      hst.base.spkBundles.any (fun (k, _) => k == (u.val, j.val)) := by
+    rw [hInvL.1.1.spkBundles_eq]; exact any_idx_eraseSpkBundlesFg S bIdx _ _
+  rw [evalDist_latchedPre1Key_filter_aux P uIdx bIdx uSk vSk _ (fun _ h => by cases h) hst k1,
+    fgAuth1KeySimImpl_genSPK_tgt_of_inv S b P hP uIdx bIdx uSk vSk huSk hvSk u j hTgt rem hst st
+      stGhost hSimEq hDF hInvL hBudget hSecEq]
   simp only [bind_assoc, pure_bind]
   refine fgAuthStepCoupling_dh1_latched S b P hP uIdx bIdx uSk vSk huSk hvSk _ rem hst stGhost hDF
-    hInvL k1' _ (fun r hst' stGhost' hDF' hGInv' => ?_) (fun r hst' hDF' => ?_)
-    (fun r stGhost' hC' => ?_)
-  · dsimp only [k1']
+    hInvL _ _ (fun r hst' stGhost' hDF' hGInv' => ?_) (fun r hst' hDF' => ?_) (fun r stGhost' hC' => ?_)
+  · dsimp only
     by_cases hAux : PreStepPreservesAuth1KeyAux hst hst'
     · rw [ite_eq_left hAux]
       refine hCont r hst' _ hDF' ⟨stGhost', rfl, hGInv', ?_, hAux.1 hSecEq⟩
       dsimp only
-      have hA1 := hAnyG stGhost' hst' hGInv'.1.1
+      have hA1 : stGhost'.base.spkBundles.any (fun x => x.1 == (u.val, j.val)) =
+          hst'.base.spkBundles.any (fun (k, _) => k == (u.val, j.val)) := by
+        rw [hGInv'.1.1.spkBundles_eq]; exact any_idx_eraseSpkBundlesFg S bIdx _ _
       have hMono := hAux.2.1 uIdx
       split_ifs with h1 h2
       · omega
-      · rw [hA0] at h1; rw [hA1] at h2
-        have h2' := hAux.2.2 u.val j.val (Bool.eq_false_iff.mpr h1) h2
-        rw [huEq] at h2'
-        omega
+      · have h2' := hAux.2.2 u.val j.val (Bool.eq_false_iff.mpr (hA0 ▸ h1)) (hA1 ▸ h2)
+        rw [huEq] at h2'; omega
       · omega
     · rw [ite_eq_right hAux]; simp
-  · dsimp only [k1']
-    split_ifs with hAux
-    · exact hDeadCont r hst' hDF'
-    · simp
+  · dsimp only; split_ifs with hAux <;> [exact hDeadCont r hst' hDF'; simp]
   · dsimp only
-    rw [hHaltCont r _ (by dsimp only; rw [isTargetPrinCorrupted_clearAuthSecSign]; exact hC')]
-    dsimp only
-    rw [pureExtractCdhFromAuthSimState_clearAuthSecSign]
+    rw [hHaltCont r _ (by dsimp only; rw [isTargetPrinCorrupted_clearAuthSecSign]; exact hC'),
+      pureExtractCdhFromAuthSimState_clearAuthSecSign]
 
 theorem any_idx_map_clearTargetPrinSecSign_auth (tIdx uVal : ℕ)
     (L : List (Nat × PrincipalEntry)) :
@@ -868,71 +830,64 @@ theorem fgAuthStepCoupling_dh1_initPrin_1Key (S : Setup) (b : QueryBudget) (P : 
     Bool.false_eq_true, ↓reduceIte, hPrinAnyEq, bind_assoc, pure_bind]
   cases hAny : hst.base.principals.any (fun (idx, _) => idx == u.val)
   · simp only [Bool.false_eq_true, ↓reduceIte]
-    by_cases hTgt : (u.val == uIdx) = true
-    · have huEq : u.val = uIdx := beq_iff_eq.mp hTgt
-      simp only [hTgt, ↓reduceIte, StateT.run_bind, StateT.run_monadLift, monadLift_self,
-        StateT.run_set, StateT.run_pure, bind_assoc, pure_bind, evalDist_sampleScalar32_const]
-      let entry1 : PrincipalEntry := {
-        secIKA0 := uSk, ikAPk := P.x25519Base uSk,
-        secIKAsign := uSk, ikSignPk := P.x25519Base uSk, corrupted := false }
-      let entryG : PrincipalEntry := {
-        secIKA0 := [], ikAPk := P.x25519Base uSk,
-        secIKAsign := uSk, ikSignPk := P.x25519Base uSk, corrupted := false }
+    have hConsStep : ∀ (sk : Bytes) (hSkLen : sk.length = 32)
+        (hTgtSk : (u.val == uIdx) = true → sk = uSk),
+        let entry1 : PrincipalEntry :=
+          { secIKA0 := sk, ikAPk := P.x25519Base sk,
+            secIKAsign := sk, ikSignPk := P.x25519Base sk, corrupted := false }
+        let entrySim : PrincipalEntry :=
+          if u.val == uIdx then
+            { secIKA0 := [], ikAPk := P.x25519Base uSk,
+              secIKAsign := [], ikSignPk := P.x25519Base uSk, corrupted := false }
+          else entry1
+        𝒟[k1 (.initPrinResp (P.x25519Base sk) (P.x25519Base sk),
+          { hst with base := { hst.base with principals := (u.val, entry1) :: hst.base.principals } })] {true} ≤
+        𝒟[k2 (.initPrinResp (P.x25519Base sk) (P.x25519Base sk),
+          ⟨{ clearAuthSecSign uIdx stGhost with base :=
+            { (clearAuthSecSign uIdx stGhost).base with
+              principals := (u.val, entrySim) :: (clearAuthSecSign uIdx stGhost).base.principals } }, sb⟩)] {true} := by
+      intro sk hSkLen hTgtSk entry1 entrySim
+      let entryG : PrincipalEntry :=
+        if u.val == uIdx then { entry1 with secIKA0 := [] } else entry1
       let stGhost' : FgAuthSimState S :=
-        { stGhost with base := { stGhost.base with
-            principals := (u.val, entryG) :: stGhost.base.principals } }
+        { stGhost with base := { stGhost.base with principals := (u.val, entryG) :: stGhost.base.principals } }
       refine hCont _ _ _ ?_ ⟨stGhost', ?_, ⟨⟨⟨hBaseRel.secb_eq, ?_, hBaseRel.spkBundles_eq,
         hBaseRel.opkEntries_eq, hBaseRel.sessions_eq, hBaseRel.usedSendSessions_eq,
         hBaseRel.usedRecvOPK_eq, hBaseRel.usedRecvNoOPK_eq, hBaseRel.usedKyberTriples_eq⟩, hRespEq,
         hAdvEq, hCache, hRootCache, by dsimp only [stGhost']; omega, by dsimp only [stGhost']; omega,
         by dsimp only; omega,
         ⟨(validPrincipals_cons S u entry1 hst.base.principals hValidEc.1 hAny).1, hValidEc.2.1,
-          hValidEc.2.2.1, hValidEc.2.2.2⟩, ?_, hSpks, hOpks, hSess⟩, hLatch⟩, ?_, ?_⟩
-      · unfold deadAndUnlatchedDh1 deadAuthDh1; dsimp only [List.find?]; rw [hTgt]; rfl
-      · simp only [stGhost', entryG, clearAuthSecSign, clearAuthSecSignBase, List.map_cons,
-          clearTargetPrinSecSign, hTgt, ↓reduceIte]
-        try rfl
-      · dsimp only [stGhost']; rw [hBaseRel.principals_eq]; unfold erasePrincipalsOptFg
-        simp [erasePrincipalsFg, erasePrincipalEntryFg, entryG, huEq]
-      · intro kv hkv; rcases List.mem_cons.mp hkv with rfl | hMem
-        · exact ⟨huSk, rfl, fun _ => rfl⟩
-        · exact hPrins kv hMem
-      · dsimp only; exact hBudget
-      · intro kv hkv; rcases List.mem_cons.mp hkv with rfl | hMem
-        · rfl
-        · exact hSecEq kv hMem
+          hValidEc.2.2.1, hValidEc.2.2.2⟩,
+        fun kv hkv => by
+          rcases List.mem_cons.mp hkv with rfl | hMem
+          · exact ⟨hSkLen, rfl, hTgtSk⟩
+          · exact hPrins kv hMem,
+        hSpks, hOpks, hSess⟩, hLatch⟩, hBudget,
+        fun kv hkv => by rcases List.mem_cons.mp hkv with rfl | hMem <;> [rfl; exact hSecEq kv hMem]⟩
+      · unfold deadAndUnlatchedDh1 deadAuthDh1 at hDF ⊢; dsimp only [List.find?]
+        by_cases hT : (u.val == uIdx) = true
+        · rw [hT]; rfl
+        · rw [Bool.eq_false_iff.mpr hT]; exact hDF
+      · dsimp only [stGhost', entrySim, entryG, entry1]
+        by_cases hT : (u.val == uIdx) = true
+        · simp [clearAuthSecSign, clearAuthSecSignBase, clearTargetPrinSecSign, beq_iff_eq.mp hT, hTgtSk hT]
+        · have hF := Bool.eq_false_iff.mpr hT
+          simp [clearAuthSecSign, clearAuthSecSignBase, clearTargetPrinSecSign, beq_eq_false_iff_ne.mp hF]
+      · dsimp only [stGhost', entryG, entry1]; rw [hBaseRel.principals_eq]; unfold erasePrincipalsOptFg
+        by_cases hT : (u.val == uIdx) = true
+        · simp [erasePrincipalsFg, erasePrincipalEntryFg, beq_iff_eq.mp hT]
+        · have hF := Bool.eq_false_iff.mpr hT
+          simp [erasePrincipalsFg, erasePrincipalEntryFg, hF, beq_eq_false_iff_ne.mp hF]
+    by_cases hTgt : (u.val == uIdx) = true
+    · simp only [hTgt, ↓reduceIte, StateT.run_bind, StateT.run_monadLift, monadLift_self,
+        StateT.run_set, StateT.run_pure, bind_assoc, pure_bind, evalDist_sampleScalar32_const]
+      simpa [hTgt] using hConsStep uSk huSk (fun _ => rfl)
     · have hTgtF : (u.val == uIdx) = false := Bool.eq_false_iff.mpr hTgt
       simp only [hTgtF, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
         monadLift_self, StateT.run_set, StateT.run_pure, bind_assoc, pure_bind]
-      refine evalDist_bind_true_mono_of_support sampleScalar32 _ _ (fun sk0 hSk0 => ?_)
-      have hLen0 : sk0.length = 32 := length_of_mem_support_sampleScalar32 hSk0
-      let entry1 : PrincipalEntry := {
-        secIKA0 := sk0, ikAPk := P.x25519Base sk0,
-        secIKAsign := sk0, ikSignPk := P.x25519Base sk0, corrupted := false }
-      let stGhost' : FgAuthSimState S :=
-        { stGhost with base := { stGhost.base with
-            principals := (u.val, entry1) :: stGhost.base.principals } }
-      refine hCont _ _ _ ?_ ⟨stGhost', ?_, ⟨⟨⟨hBaseRel.secb_eq, ?_, hBaseRel.spkBundles_eq,
-        hBaseRel.opkEntries_eq, hBaseRel.sessions_eq, hBaseRel.usedSendSessions_eq,
-        hBaseRel.usedRecvOPK_eq, hBaseRel.usedRecvNoOPK_eq, hBaseRel.usedKyberTriples_eq⟩, hRespEq,
-        hAdvEq, hCache, hRootCache, by dsimp only [stGhost']; omega, by dsimp only [stGhost']; omega,
-        by dsimp only; omega,
-        ⟨(validPrincipals_cons S u entry1 hst.base.principals hValidEc.1 hAny).1, hValidEc.2.1,
-          hValidEc.2.2.1, hValidEc.2.2.2⟩, ?_, hSpks, hOpks, hSess⟩, hLatch⟩, ?_, ?_⟩
-      · unfold deadAndUnlatchedDh1 at hDF ⊢; unfold deadAuthDh1 at hDF ⊢
-        dsimp only [List.find?]; rw [hTgtF]; exact hDF
-      · simp only [stGhost', entry1, clearAuthSecSign, clearAuthSecSignBase, List.map_cons,
-          clearTargetPrinSecSign, hTgtF, Bool.false_eq_true, ↓reduceIte]
-        try rfl
-      · dsimp only [stGhost']; rw [hBaseRel.principals_eq]; unfold erasePrincipalsOptFg
-        simp [erasePrincipalsFg, erasePrincipalEntryFg, beq_eq_false_iff_ne.mp hTgtF, entry1]
-      · intro kv hkv; rcases List.mem_cons.mp hkv with rfl | hMem
-        · exact ⟨hLen0, rfl, fun h => by rw [hTgtF] at h; cases h⟩
-        · exact hPrins kv hMem
-      · dsimp only; exact hBudget
-      · intro kv hkv; rcases List.mem_cons.mp hkv with rfl | hMem
-        · rfl
-        · exact hSecEq kv hMem
+      refine evalDist_bind_true_mono_of_support sampleScalar32 _ _ fun sk0 hSk0 => ?_
+      simpa [hTgtF] using hConsStep sk0 (length_of_mem_support_sampleScalar32 hSk0)
+        (fun h => by rw [hTgtF] at h; cases h)
   · simp only [↓reduceIte, StateT.run_pure, pure_bind]
     exact hCont _ hst _ hDF ⟨stGhost, rfl, ⟨⟨hBaseRel, hRespEq, hAdvEq, hCache, hRootCache,
       by omega, by omega, by omega, hValidEc, hPrins, hSpks, hOpks, hSess⟩, hLatch⟩, hBudget,

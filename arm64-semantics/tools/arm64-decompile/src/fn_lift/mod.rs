@@ -21,11 +21,16 @@ mod state;
 
 pub use frame::{infer_frame_layout, infer_frame_layout_with_dwarf};
 pub use lift::lift_fn;
-pub use liveness::{compute_fn_hints, compute_fn_hints_with_masks};
+pub(crate) use liveness::simd_vreg_effects;
+pub use liveness::{
+    compute_fn_hints, compute_fn_hints_with_masks, compute_fn_hints_with_masks_and_vregs,
+    compute_fn_hints_with_vregs,
+};
 pub(crate) use mach_cfg::build_succs;
 pub use mach_cfg::{
     build_fn_mach_cfg, build_fn_mach_cfg_ex, build_fn_mach_cfg_with_max_block,
-    build_fn_mach_cfg_with_options, build_fn_mach_cfg_with_rodata, build_fn_mach_cfg_with_self,
+    build_fn_mach_cfg_with_options, build_fn_mach_cfg_with_overrides,
+    build_fn_mach_cfg_with_rodata, build_fn_mach_cfg_with_self,
 };
 
 use crate::atoms::{RelocKind, TargetRef};
@@ -36,9 +41,15 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct IndirectSigs {
     pub blr_by_off: BTreeMap<usize, (usize, usize)>,
+    pub blr_sret_by_off: BTreeMap<usize, bool>,
+    pub blr_v_by_off: BTreeMap<usize, (usize, usize)>,
     pub blr_default: Option<(usize, usize)>,
+    pub blr_default_sret: Option<bool>,
+    pub blr_v_default: Option<(usize, usize)>,
     pub tail_br_by_off: BTreeMap<usize, usize>,
+    pub tail_br_v_by_off: BTreeMap<usize, usize>,
     pub tail_br_default: Option<usize>,
+    pub tail_br_v_default: Option<usize>,
 }
 
 impl IndirectSigs {
@@ -46,11 +57,41 @@ impl IndirectSigs {
         self.blr_by_off.get(&off).copied().or(self.blr_default)
     }
 
+    pub fn lookup_blr_sret(&self, off: usize) -> Option<bool> {
+        if let Some(&sret) = self.blr_sret_by_off.get(&off) {
+            Some(sret)
+        } else if self.blr_by_off.contains_key(&off) {
+            None
+        } else {
+            self.blr_default_sret
+        }
+    }
+
+    pub fn lookup_blr_v(&self, off: usize) -> (usize, usize) {
+        if let Some(&v) = self.blr_v_by_off.get(&off) {
+            v
+        } else if self.blr_by_off.contains_key(&off) {
+            (0, 0)
+        } else {
+            self.blr_v_default.unwrap_or((0, 0))
+        }
+    }
+
     pub fn lookup_tail_br(&self, off: usize) -> Option<usize> {
         self.tail_br_by_off
             .get(&off)
             .copied()
             .or(self.tail_br_default)
+    }
+
+    pub fn lookup_tail_br_v(&self, off: usize) -> usize {
+        if let Some(&v) = self.tail_br_v_by_off.get(&off) {
+            v
+        } else if self.tail_br_by_off.contains_key(&off) {
+            0
+        } else {
+            self.tail_br_v_default.unwrap_or(0)
+        }
     }
 }
 
@@ -60,6 +101,8 @@ pub struct CallSig {
     pub target: TargetRef,
     pub arg_count: usize,
     pub ret_count: usize,
+    pub varg_count: usize,
+    pub vret_count: usize,
     pub uses_sret: bool,
     /// Explicit CLI/TOML override for `uses_sret`:
     /// `Some(true)` (`:sret`), `Some(false)` (`:nosret`), or `None` (preserve inferred `uses_sret`).
@@ -95,6 +138,8 @@ pub enum RelocExpect {
         ret_count: usize,
         preserve_d_mask: u8,
         addend: i64,
+        varg_count: usize,
+        vret_count: usize,
     },
     Call26Sret {
         sym_id: usize,
@@ -103,18 +148,22 @@ pub enum RelocExpect {
         ret_count: usize,
         preserve_d_mask: u8,
         addend: i64,
+        varg_count: usize,
+        vret_count: usize,
     },
     Jump26 {
         sym_id: usize,
         target: TargetRef,
         arg_count: usize,
         addend: i64,
+        varg_count: usize,
     },
     Jump26Sret {
         sym_id: usize,
         target: TargetRef,
         arg_count: usize,
         addend: i64,
+        varg_count: usize,
     },
     AdrpAdd {
         sym_id: usize,
@@ -161,9 +210,13 @@ pub enum RelocExpect {
         arg_count: usize,
         ret_count: usize,
         preserve_d_mask: u8,
+        is_sret: bool,
+        varg_count: usize,
+        vret_count: usize,
     },
     TailBr {
         arg_count: usize,
+        varg_count: usize,
     },
     AdrAnchor {
         anchor_off: usize,
@@ -177,11 +230,14 @@ pub enum RelocExpect {
         ret_count: usize,
         is_sret: bool,
         preserve_d_mask: u8,
+        varg_count: usize,
+        vret_count: usize,
     },
     SelfTailCall {
         sym_id: usize,
         arg_count: usize,
         is_sret: bool,
+        varg_count: usize,
     },
     StackProbeLoop {
         lim_reg: u8,
@@ -238,13 +294,15 @@ pub fn is_noreturn_symbol(name: &str) -> bool {
         "panic", "slice_index_fail", "slice_error_fail", "len_mismatch_fail",
         "unwrap_failed", "expect_failed", "assert_failed", "raw_vec12handle_error",
         "handle_alloc_error", "capacity_overflow", "alloc_err", "handle_oom",
-        "abort_oom", "abort", "__assert_fail", "stack_chk_fail", "unreachable",
+        "abort_oom", "abort_with_zero_code", "abort", "__assert_fail",
+        "__stack_chk_fail", "stack_chk_fail", "unreachable",
         "longjmp", "__cxa_throw", "_unwind_resume", "throw_length_error",
         "throw_bad_array_new_length", "throw_out_of_range", "throw_bad_variant_access",
         "throw_bad_function_call", "__libc_start_main", "7process4exit",
         "__throw_", "__cxa_rethrow", "__cxa_pure_virtual", "__cxa_bad_cast",
         "__cxa_bad_typeid", "9terminatev", "rust_begin_unwind", "core9panicking",
-        "begin_panic", "abort_internal", "alloc_error_handler", "rust_oom",
+        "panicking::", "rt::begin_panic", "begin_panic", "core::result::unwrap",
+        "llvm.trap", "abort_internal", "alloc_error_handler", "rust_oom",
         "outlined_function", "something_went_wrong",
     ];
     SUBSTRS.iter().any(|p| lower.contains(p))
@@ -405,6 +463,8 @@ pub enum Loc {
     Gpr(u8),
     Vreg(u8),
     Slot(usize),
+    /// Read-only 8-byte incoming caller stack argument slot at `[entry_sp + 8 * idx, entry_sp + 8 * idx + 8)`.
+    StackArg(usize),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -419,9 +479,15 @@ pub struct FrameLayout {
     pub frame_size: usize,
     pub max_callee_stack: usize,
     pub regions: Vec<FrameRegion>,
+    /// Byte size (multiple of 8) of read-only incoming caller stack arg region `[entry_sp + 0 .. stack_args_bytes)`.
+    pub stack_args_bytes: usize,
 }
 
 impl FrameLayout {
+    pub fn num_stack_args(&self) -> usize {
+        self.stack_args_bytes / 8
+    }
+
     pub fn alloca_sizes(&self) -> Vec<usize> {
         self.regions
             .iter()
@@ -522,4 +588,5 @@ pub struct FnHints {
     pub layout: FrameLayout,
     pub block_ins: Vec<FnBlockInHint>,
     pub ret_regs: Vec<(Reg, IrTy)>,
+    pub ret_vregs: Vec<u8>,
 }

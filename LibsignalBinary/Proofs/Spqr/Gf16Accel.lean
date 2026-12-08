@@ -35,14 +35,14 @@ namespace LibsignalBinary.Proofs.Spqr.Gf16Accel
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU8 ptsToU32 ptsToU64 regsOwn StackBelow Reaches ReachesAt
   sepExists_intro sepExists_sepConj_left
   sepConj_elim_left sepConj_elim_right sepConj_mono_right
   pure_sepConj_intro_left pers_dup roDataAtomLoaded_extract_abs64
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open CryptoVerification.LibsignalSpqrV1 (GF16)
 open CryptoVerification.LibsignalSpqrV1.reduce (polyReduce reduceByteEntry)
 open CryptoVerification.LibsignalSpqrV1.unaccelerated (polyMulLoop)
@@ -197,17 +197,7 @@ theorem exec_abi_call_norm {onExit : ProcessOutcome → Prop} {entry : BitVec 64
     SpqrCpuStorageReadyAt pl (accelFlagByte hwcapVal) ∗
     hwcapPost
 
-theorem spqrOnceCallUnpackedSpec_frameX16 (pl : LinkPlacement)
-    (closurePtr optSlotPtr lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (hwcapVal : BitVec 64) (hwcapStackNeed : Nat) (hwcapPre hwcapPost : SepProp) :
-    (spqrOnceCallUnpackedSpec pl closurePtr optSlotPtr lseAddr dqLse lseFlag
-      hwcapVal hwcapStackNeed hwcapPre hwcapPost).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem spqrOnceCallUnpackedSpec_frameX30 (pl : LinkPlacement)
-    (closurePtr optSlotPtr lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (hwcapVal : BitVec 64) (hwcapStackNeed : Nat) (hwcapPre hwcapPost : SepProp) :
-    (spqrOnceCallUnpackedSpec pl closurePtr optSlotPtr lseAddr dqLse lseFlag
-      hwcapVal hwcapStackNeed hwcapPre hwcapPost).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames spqrOnceCallUnpackedSpec
 
 @[fn_spec "_RNvMs0_NtNtNtNtCsiKaSbYLw9fL_3std3sys4sync4once5futexNtB5_4Once4call"]
 theorem spqr_once_call_unpacked_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -350,11 +340,7 @@ high 32 bits = `polyMul b1 a`, low 32 bits = `polyMul b2 a` (upper 64 bits `x1 =
     ⌜rb'.x0 = mul2UnreducedOut (rb.x0.truncate 16) (rb.x1.truncate 16) (rb.x2.truncate 16) ∧
       rb'.x1 = 0#64⌝
 
-theorem gf16Mul2UnreducedSpec_frameX16 : gf16Mul2UnreducedSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem gf16Mul2UnreducedSpec_frameX30 : gf16Mul2UnreducedSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames gf16Mul2UnreducedSpec
 
 private def clFold32 (a : BitVec 16) (me : BitVec 32) : Nat → BitVec 32
   | 0 => 0#32

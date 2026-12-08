@@ -31,12 +31,12 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Zero-Slack Parent `enframe` (`0x7b8 .. 0x8a0`) -/
 
 theorem step_7b8_to_82c {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
-    {ctx F : SepProp} [SepPersistent ctx] {pl : LinkPlacement} (deps : MallocngDepsIfaceAt vg onExit pl)
+    {ctx F : SepProp} [SepPersistent ctx] {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     {rb0 rb_in rb : MachineRegs} {pg : Pure.GroupDesc} {pIdx c0 : Nat} {post : BitVec 64 → SepProp}
     (hcode : ctx ⊢ CodeAtomLoaded alloc_slotAtom pl)
     (hf : Post7b8Frame rb0 rb_in rb) (hc0 : c0 < 256)
@@ -64,7 +64,7 @@ theorem step_7b8_to_82c {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
       Reaches onExit (pl.atomAddr alloc_slotAtom.id + 0x7cc#64)
         (ctx ∗ regsOwn rb_c ∗ ptsTo (slot - 4#64) .full [0#8] ∗ R7cc) post := by
     intro rb_c c hfc hc_lt h0 h1 h2 h3 h4 h5 h8 h9
-    conv => lhs; rw [Carbon.MachineRegs.eta_eq rb_c, h0, h2, h3, h9]
+    conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb_c, h0, h2, h3, h9]
     sym_steps 3
     have hsx_c : BitVec.signExtend 64 (BitVec.truncate 32 (BitVec.ofNat 64 c)) = BitVec.ofNat 64 c := by
       have hmsb : (BitVec.truncate 32 (BitVec.ofNat 64 c)).msb = false := by
@@ -97,9 +97,9 @@ theorem step_7b8_to_82c {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
   have hdec7b8 : Arm64.decode (word32OfBytesLE alloc_slotAtom.bytes 0x7b8) = some inst7b8 := by
     have hw : word32OfBytesLE alloc_slotAtom.bytes 0x7b8 = 0x385fd006#32 := by decide +kernel
     rw [hw]; decide
-  have had7b8 : Carbon.evalMemReadAddr? (pl.atomAddr alloc_slotAtom.id + BitVec.ofNat 64 0x7b8)
+  have had7b8 : AtomSep.evalMemReadAddr? (pl.atomAddr alloc_slotAtom.id + BitVec.ofNat 64 0x7b8)
       inst7b8 rb = some (slot - 3#64, 1) := by
-    dsimp only [inst7b8, Carbon.evalMemReadAddr?, Carbon.evalAddrModePure, MemWidth.bytes]
+    dsimp only [inst7b8, AtomSep.evalMemReadAddr?, AtomSep.evalAddrModePure, MemWidth.bytes]
     change some (rb.x0 + (-3#64), 1) = _; rw [hx0, ← BitVec.sub_eq_add_neg]
   refine step_noReloc_read_uninit deps hcode (off := 0x7b8) (inst := inst7b8)
     (by decide) (by decide +kernel) (by decide +kernel) (by decide) hdec7b8 rfl had7b8 ?_
@@ -108,7 +108,7 @@ theorem step_7b8_to_82c {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
   | [b3], _ =>
     refine ⟨_, rfl, ?_⟩
     rw [BitVec.add_assoc]
-    dsimp only [Carbon.evalAddrModePure, Carbon.applyAddrWritebackPure, MachineRegs.writeReg, MachineRegs.writeGpr]
+    dsimp only [AtomSep.evalAddrModePure, AtomSep.applyAddrWritebackPure, MachineRegs.writeReg, MachineRegs.writeGpr]
     sym_branch hb3_z
     · refine reaches_bind_regs_nested fun rb_c hrb_c => Reaches.mono_pre (by dsimp only [R7cc]; sep_frame)
         (hgo7cc rb_c c0 (by rw [hrb_c]; exact ⟨⟨hf.simd.sp_eq, hf.simd.d8_eq, hf.simd.d9_eq, hf.simd.d10_eq, hf.simd.d11_eq, hf.simd.d12_eq, hf.simd.d13_eq, hf.simd.d14_eq, hf.simd.d15_eq⟩, hf.x19_eq, hf.x20_eq, hf.x21_eq, hf.x22_eq, hf.x23_eq, hf.x24_eq, hf.x28_eq⟩)
@@ -121,9 +121,9 @@ theorem step_7b8_to_82c {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
       have hdec7c0 : Arm64.decode (word32OfBytesLE alloc_slotAtom.bytes 0x7c0) = some inst7c0 := by
         have hw : word32OfBytesLE alloc_slotAtom.bytes 0x7c0 = 0x785fe002#32 := by decide +kernel
         rw [hw]; decide
-      have had7c0 : Carbon.evalMemReadAddr? (pl.atomAddr alloc_slotAtom.id + BitVec.ofNat 64 0x7c0)
+      have had7c0 : AtomSep.evalMemReadAddr? (pl.atomAddr alloc_slotAtom.id + BitVec.ofNat 64 0x7c0)
           inst7c0 rb_7c0 = some (slot - 2#64, 2) := by
-        dsimp only [inst7c0, Carbon.evalMemReadAddr?, Carbon.evalAddrModePure, MemWidth.bytes]
+        dsimp only [inst7c0, AtomSep.evalMemReadAddr?, AtomSep.evalAddrModePure, MemWidth.bytes]
         change some (rb_7c0.x0 + (-2#64), 2) = _; rw [hrb_7c0, hx0, ← BitVec.sub_eq_add_neg]
       refine step_noReloc_read_uninit deps hcode (off := 0x7c0) (inst := inst7c0)
         (by decide) (by decide +kernel) (by decide +kernel) (by decide) hdec7c0 rfl had7c0 ?_
@@ -132,7 +132,7 @@ theorem step_7b8_to_82c {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
       | [lo, hi], _ =>
         refine ⟨_, rfl, ?_⟩
         rw [BitVec.add_assoc]
-        dsimp only [Carbon.evalAddrModePure, Carbon.applyAddrWritebackPure, MachineRegs.writeReg, MachineRegs.writeGpr]
+        dsimp only [AtomSep.evalAddrModePure, AtomSep.applyAddrWritebackPure, MachineRegs.writeReg, MachineRegs.writeGpr]
         sym_steps 2
         refine reaches_bind_regs_nested fun rb_c hrb_c => ?_
         have hc_lt : rb_c.x2.toNat < 256 := by
@@ -149,7 +149,7 @@ theorem step_7b8_to_82c {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
             (by rw [hrb_c, hrb_7c0]) (by rw [hrb_c, hrb_7c0]) (by rw [hrb_c, hrb_7c0]) (by rw [hrb_c, hrb_7c0, hx9]))
 
 theorem step_82c_to_8a0 {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
-    {ctx F : SepProp} [SepPersistent ctx] {pl : LinkPlacement} (deps : MallocngDepsIfaceAt vg onExit pl)
+    {ctx F : SepProp} [SepPersistent ctx] {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     {rb0 rb_in rb : MachineRegs} {pg : Pure.GroupDesc} {m : BitVec 64}
     {gid pSc pIdx cnt : Nat} {post : BitVec 64 → SepProp}
     (hcode : ctx ⊢ CodeAtomLoaded alloc_slotAtom pl)
@@ -217,7 +217,7 @@ theorem step_82c_to_8a0 {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
   have _hubfm : (BitfieldOp.UBFM == BitfieldOp.UBFM) = true := rfl
   have hx19_rb : rb.x19 = m := hf.x19_eq.trans hx19
   have hx20_rb : rb.x20 = BitVec.ofNat 64 cnt := hf.x20_eq.trans hx20
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb, hx0, hx1, hx4, hx5, hx6, hx8, hx19_rb, hx20_rb]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb, hx0, hx1, hx4, hx5, hx6, hx8, hx19_rb, hx20_rb]
   sym_steps 4
   rw [hsub_sl, hsub_end]
   sym_steps 10
@@ -249,23 +249,23 @@ theorem step_82c_to_8a0 {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
   have hdec884 : Arm64.decode (word32OfBytesLE alloc_slotAtom.bytes 0x884) = some inst884 := by
     have hw : word32OfBytesLE alloc_slotAtom.bytes 0x884 = 0xf9401264#32 := by decide +kernel
     rw [hw]; decide
-  have had884 : Carbon.evalMemReadAddr? (pl.atomAddr alloc_slotAtom.id + BitVec.ofNat 64 0x884)
+  have had884 : AtomSep.evalMemReadAddr? (pl.atomAddr alloc_slotAtom.id + BitVec.ofNat 64 0x884)
       inst884 rb_884 = some (m + 32#64, 8) := by
-    dsimp only [inst884, Carbon.evalMemReadAddr?, Carbon.evalAddrModePure, MemWidth.bytes]
+    dsimp only [inst884, AtomSep.evalMemReadAddr?, AtomSep.evalAddrModePure, MemWidth.bytes]
     change some (rb_884.x19 + 32#64, 8) = _; rw [hrb_884]
   refine step_noReloc_read_uninit deps hcode (off := 0x884) (inst := inst884)
     (by decide) (by decide +kernel) (by decide +kernel) (by decide) hdec884 rfl had884 ?_
   intro bs8 _hbs8; refine ⟨_, rfl, ?_⟩
   rw [BitVec.add_assoc]
-  dsimp only [Carbon.evalAddrModePure, Carbon.applyAddrWritebackPure, MachineRegs.writeReg, MachineRegs.writeGpr]
+  dsimp only [AtomSep.evalAddrModePure, AtomSep.applyAddrWritebackPure, MachineRegs.writeReg, MachineRegs.writeGpr]
   refine reaches_bind_regs_nested fun rb_888 hrb_888 => ?_
   have hx0_888 : rb_888.x0 = slot := by rw [hrb_888, hrb_884]; rfl
-  have hx4_888 : rb_888.x4 = Carbon.decodeMemSizedPure .X64 false bs8 0 := by rw [hrb_888]; rfl
+  have hx4_888 : rb_888.x4 = AtomSep.decodeMemSizedPure .X64 false bs8 0 := by rw [hrb_888]; rfl
   have hx19_888 : rb_888.x19 = m := by rw [hrb_888, hrb_884]; rfl
-  conv => lhs; rw [Carbon.MachineRegs.eta_eq rb_888, hx0_888, hx4_888, hx19_888]
+  conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb_888, hx0_888, hx4_888, hx19_888]
   sym_steps 6
   refine reaches_bind_regs_nested fun rb' hrb' => ?_
-  let w_flags0 := (Carbon.decodeMemSizedPure .X64 false bs8 0) &&& 0xfff#64
+  let w_flags0 := (AtomSep.decodeMemSizedPure .X64 false bs8 0) &&& 0xfff#64
   have hw_hi : (w_flags0 &&& 0xfffffffffffff000#64) = 0#64 := by
     dsimp only [w_flags0]; rw [BitVec.and_assoc]; simp
   have hb3_eq : BitVec.truncate 8
@@ -326,14 +326,14 @@ private theorem newGroupBodyTailSep_nested_lt {vg : VaGranularity} (childG : Pur
       ptsToUninit (endAll + 1#64) (childG.nestedBytes - (13 + cnt * childG.stride))) =
     newGroupBodyTailSepAt vg childG := by
   unfold newGroupBodyTailSepAt
-  simp [hmp0, hlt]
+  simp [isTrimmedSingleMmapGroup, hmp0, hlt]
 
 private theorem newGroupBodyTailSep_nested_ge {vg : VaGranularity} (childG : Pure.GroupDesc)
     (hmp0 : childG.mapPages = 0)
     (hnlt : ¬(12 + (childG.lastIdx + 1) * childG.stride < childG.nestedBytes)) :
     sepList (slotSep childG) childG.slots.zipIdx = newGroupBodyTailSepAt vg childG := by
   unfold newGroupBodyTailSepAt
-  simp [hmp0, hnlt]
+  simp [isTrimmedSingleMmapGroup, hmp0, hnlt]
 
 theorem step_8a0_to_4a4_nested {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
     {ctx F : SepProp} [SepPersistent ctx] {pl : LinkPlacement} {rb0 rb_in rb : MachineRegs}
@@ -477,7 +477,7 @@ theorem step_8a0_to_4a4_nested {vg : VaGranularity} {onExit : ProcessOutcome →
         1 + ((pg.stride - 4) - (13 + cnt * childG.stride)) by omega]
       exact ptsToUninit_add (by omega)
     rw [hsp_tail]
-    conv => lhs; rw [Carbon.MachineRegs.eta_eq rb1, hx1_1]
+    conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb1, hx1_1]
     sym_steps 1
     refine reaches_bind_regs_nested fun rb2 hrb2 => ?_
     have hf2 : CanaryLoopFrame rb0 rb rb2 := by
@@ -507,7 +507,7 @@ theorem step_8a0_to_4a4_nested {vg : VaGranularity} {onExit : ProcessOutcome →
           slotSep pg (.nestedGroup st3.nextGroupId (pg.stride - 4) 0, pIdx) ∗
           groupMetaOnlySep pg_pop ∗ groupHdrOnlySep pg ∗ Rest ∗ F))
       (by rw [hzero_tail, hRestF, hend_slot]; sep_frame) ?_
-    conv => lhs; rw [Carbon.MachineRegs.eta_eq rb1, hx1_1]
+    conv => lhs; rw [AtomSep.MachineRegs.eta_eq rb1, hx1_1]
     sym_steps 1
     refine reaches_bind_regs_nested fun rb2 hrb2 => ?_
     have hf2 : CanaryLoopFrame rb0 rb rb2 := by

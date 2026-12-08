@@ -12,10 +12,12 @@ module
 public import ProofLib.BV.BitExt
 public import ProofLib.BV.KernelSat
 public import ProofLib.BV.BvSmt
+public import ProofLib.BV.Addr
 public meta import Lean
 public meta import ProofLib.BV.BitExt
 public meta import ProofLib.BV.KernelSat
 public meta import ProofLib.BV.BvSmt
+public meta import ProofLib.BV.Addr
 
 /-!
 # Tiered Kernel `BitVec` Solver (`ProofLib.BV.Solve`)
@@ -36,7 +38,7 @@ set_option autoImplicit false
 
 public meta section
 
-namespace Carbon.BV
+namespace AtomSep.BV
 
 open Lean Meta Elab Tactic
 
@@ -305,7 +307,7 @@ def bvArithCore : TacticM Unit := do
         BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, BitVec.toNat_shiftLeft,
         BitVec.toNat_not, BitVec.toInt_ofNat, BitVec.toInt_eq_toNat_cond,
         Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq,
-        Carbon.BV.nat_div_mod_eq_mod_div] at *))
+        AtomSep.BV.nat_div_mod_eq_mod_div] at *))
     if (← getGoals).isEmpty then return
     evalTactic (← `(tactic|
       first
@@ -416,12 +418,27 @@ private def tryTier (tierName : String) (maxHB : Nat) (tac : TacticM Unit) : Tac
     Core.setMessageLog msgs
     return false
 
+/-- Prune the main goal's local context to FVars reachable from the goal and relevant compact
+    non-spatial `Prop` hypotheses, recording whether any `Prop` hypothesis was dropped. -/
+private def pruneMainGoalForBvSolve (didPruneRef : IO.Ref Bool) (maxHyps : Nat := 32) :
+    TacticM Unit := do
+  let g ← getMainGoal
+  let (g', didDropProp) ← Addr.pruneRelevantBvContext g (maxHyps := maxHyps)
+  if didDropProp then
+    didPruneRef.set true
+  if g' != g then
+    replaceMainGoal [g']
+
 /-- Tiered purely-kernel `BitVec` solver (`[propext, Classical.choice, Quot.sound]` only):
     - **Tier 0** (10k hb): closed ground (`rfl` / `decide +kernel`).
-    - **Tier 1** (30k hb): domain normalizer (`bv_norm`).
+    - **Tier 1** (30k hb): domain normalizer (`bv_norm`) on pruned context.
     - **Tier 2** (80k hb): width-independent bitwise extensionality (`bv_bits`, skips arithmetic).
-    - **Tier 3** (60k hb): `grind` / `bv_omega` (skipping `bv_omega` on raw bitwise goals).
-    - **Tier 4** (80k hb): hybrid `bv_norm` + `bv_disjoint_or` + `bv_arith` / `bv_normalize` / `grind`.
+    - **Tier 3a** (20k hb): context-pruned `bv_addr` (skipping raw bitwise goals; isolated so
+      exhausting its local cap always falls through cleanly to Tier 3b).
+    - **Tier 3b** (60k hb): context-pruned `bv_omega` / `grind` (skipping `bv_omega` on raw
+      bitwise goals), with full-context fallback only when pruning dropped hypotheses.
+    - **Tier 4** (80k hb): context-pruned hybrid `bv_norm` + `bv_disjoint_or` + `bv_arith` /
+      `bv_normalize` / `grind`, with full-context fallback only when pruning dropped hypotheses.
     - **Tier 5** (250k hb, when `useSat := true` and `proofLib.bv.useKernelSat := true`):
       direct proof-term AIG + trimmed-LRAT kernel reconstructor (`bv_kernel`). -/
 def bvSolveCore (useSat : Bool := true) : TacticM Unit := do
@@ -434,9 +451,12 @@ def bvSolveCore (useSat : Bool := true) : TacticM Unit := do
       else
         evalTactic (← `(tactic| rfl))) then
     return
-  -- Tier 1: curated domain normalization
+  let didPruneRef ← IO.mkRef false
+  -- Tier 1: curated domain normalization on context-pruned goal
   if ← tryTier "Tier 1 (bv_norm)" 30000 (do
       evalTactic (← `(tactic| intros))
+      if (← getGoals).isEmpty then return
+      pruneMainGoalForBvSolve didPruneRef
       evalTactic (← `(tactic| simp only [bv_norm] at *))
       if (← getGoals).isEmpty then return
       evalTactic (← `(tactic| first | rfl | trivial | assumption))) then
@@ -444,18 +464,31 @@ def bvSolveCore (useSat : Bool := true) : TacticM Unit := do
   -- Tier 2: width-independent bitwise extensionality & small-width kernel decide
   if ← tryTier "Tier 2 (bv_bits)" 80000 bvBitsCore then
     return
-  -- Tier 3: Lean 4.35 grind / bv_omega
-  if ← tryTier "Tier 3 (grind/bv_omega)" 60000 (do
+  -- Tier 3a: context-pruned `bv_addr` (isolated cap so local cap hit falls through to Tier 3b)
+  if ← tryTier "Tier 3a (bv_addr)" 20000 (do
       evalTactic (← `(tactic| intros))
+      let tgt ← (← getMainGoal).withContext do instantiateMVars (← (← getMainGoal).getType)
+      if hasNonLinearBitwiseOp tgt then
+        throwError "skip bv_addr on bitwise goal"
+      else
+        evalTactic (← `(tactic| bv_addr))) then
+    return
+  -- Tier 3b (pruned): fast `bv_omega` / `grind` over context-pruned goal
+  if ← tryTier "Tier 3b (pruned bv_omega/grind)" 60000 (do
+      evalTactic (← `(tactic| intros))
+      if (← getGoals).isEmpty then return
+      pruneMainGoalForBvSolve didPruneRef
       let tgt ← (← getMainGoal).withContext do instantiateMVars (← (← getMainGoal).getType)
       if hasNonLinearBitwiseOp tgt then
         evalTactic (← `(tactic| grind))
       else
-        evalTactic (← `(tactic| first | grind | bv_omega))) then
+        evalTactic (← `(tactic| first | bv_omega | grind))) then
     return
-  -- Tier 4a: hybrid normalization + disjoint-OR + bv_arith / grind / bv_bits
-  if ← tryTier "Tier 4 (hybrid)" 80000 (do
+  -- Tier 4a (pruned): hybrid normalization + disjoint-OR + bv_arith / grind / bv_bits
+  if ← tryTier "Tier 4 (pruned hybrid)" 80000 (do
       evalTactic (← `(tactic| intros))
+      if (← getGoals).isEmpty then return
+      pruneMainGoalForBvSolve didPruneRef
       evalTactic (← `(tactic| try simp only [bv_norm] at *))
       if (← getGoals).isEmpty then return
       let disjChanged ← bvDisjointOrCore
@@ -466,13 +499,43 @@ def bvSolveCore (useSat : Bool := true) : TacticM Unit := do
       else
         evalTactic (← `(tactic| first | rfl | bv_arith | grind | bv_bits))) then
     return
-  -- Tier 4b: fallback with built-in `bv_normalize` pre-pass (purely kernel, zero `ofReduceBool`)
-  if ← tryTier "Tier 4b (bv_normalize+hybrid)" 40000 (do
+  -- Tier 4b (pruned): fallback with built-in `bv_normalize` pre-pass (purely kernel, zero `ofReduceBool`)
+  if ← tryTier "Tier 4b (pruned bv_normalize+hybrid)" 40000 (do
       evalTactic (← `(tactic| intros))
+      if (← getGoals).isEmpty then return
+      pruneMainGoalForBvSolve didPruneRef
       evalTactic (← `(tactic| try bv_normalize))
       if (← getGoals).isEmpty then return
       evalTactic (← `(tactic| first | rfl | bv_arith | grind | bv_bits))) then
     return
+  -- Full-context fallbacks when pruning dropped at least one `Prop` hypothesis
+  if ← didPruneRef.get then
+    if ← tryTier "Tier 3b (full grind/bv_omega)" 60000 (do
+        evalTactic (← `(tactic| intros))
+        let tgt ← (← getMainGoal).withContext do instantiateMVars (← (← getMainGoal).getType)
+        if hasNonLinearBitwiseOp tgt then
+          evalTactic (← `(tactic| grind))
+        else
+          evalTactic (← `(tactic| first | grind | bv_omega))) then
+      return
+    if ← tryTier "Tier 4 (full hybrid)" 80000 (do
+        evalTactic (← `(tactic| intros))
+        evalTactic (← `(tactic| try simp only [bv_norm] at *))
+        if (← getGoals).isEmpty then return
+        let disjChanged ← bvDisjointOrCore
+        evalTactic (← `(tactic| try simp only [bv_norm] at *))
+        if (← getGoals).isEmpty then return
+        if disjChanged then
+          evalTactic (← `(tactic| first | rfl | trivial | assumption | (with_reducible bv_omega) | bv_arith | grind | bv_bits))
+        else
+          evalTactic (← `(tactic| first | rfl | trivial | assumption | bv_arith | grind | bv_bits))) then
+      return
+    if ← tryTier "Tier 4b (full bv_normalize+hybrid)" 40000 (do
+        evalTactic (← `(tactic| intros))
+        evalTactic (← `(tactic| try bv_normalize))
+        if (← getGoals).isEmpty then return
+        evalTactic (← `(tactic| first | rfl | bv_arith | grind | bv_bits))) then
+      return
   -- Tier 5: direct proof-term AIG + trimmed-LRAT kernel reconstructor (`bv_kernel`)
   if useSat && proofLib.bv.useKernelSat.get (← getOptions) then
     if ← tryTier "Tier 5 (bv_kernel)" 250000 (do
@@ -496,6 +559,6 @@ elab "bv_solve" : tactic => bvSolveCore (useSat := true)
 /-- Fast purely-in-Lean variant of `bv_solve` (Tiers 0–4 only, never invokes `bv_kernel`). -/
 elab "bv_solve_fast" : tactic => bvSolveCore (useSat := false)
 
-end Carbon.BV
+end AtomSep.BV
 
 end

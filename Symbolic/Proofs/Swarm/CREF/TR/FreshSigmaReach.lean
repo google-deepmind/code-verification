@@ -55,6 +55,9 @@ set_option autoImplicit false
 
 namespace Symbolic.Swarm.CREF.TR.FreshSigma
 
+open DY.ProtocolEvent (logEvent_eq_1)
+open DY.SubBaseAttackerKnowledge (combine_attackerKnows)
+
 cref_open
 open Symbolic.Swarm.CREF.TR
 open CryptoProofLib.Refinement (ExternInterpretation)
@@ -165,19 +168,16 @@ theorem TracefulLt.getLocalState {i : ExternInterpretation} {S : OpaqueSymbolSem
     (p : Participant) (j : Nat) :
     TracefulLt i S g ts (StateStampsLt i S g ts) (PersistentLocalState.getLocalState p j) := by
   simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
-  refine TracefulLt.bind
-    (TracefulLt.bind (TracefulLt.getEntry_st j) fun _ he =>
+  refine TracefulLt.bind (TracefulLt.bind (TracefulLt.getEntry_st j) fun _ he =>
       TracefulLt.pure (Q := fun ls : PersistentLocalState.LocalState TRState => StateStampsLt i S g ts ls.state) he)
     fun _ hst => ?_
   exact TracefulLt.bind (TracefulLt.guardP _) fun _ _ => TracefulLt.pure hst
 
 theorem TracefulLt.getPQLocalState {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {ts : Nat}
     (p : Participant) (j : Nat) :
-    TracefulLt i S g ts (fun s : PQXDHState => StampsLt i S g ts s.sk)
-      (PersistentLocalState.getLocalState p j) := by
+    TracefulLt i S g ts (fun s : PQXDHState => StampsLt i S g ts s.sk) (PersistentLocalState.getLocalState p j) := by
   simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
-  refine TracefulLt.bind
-    (TracefulLt.bind (TracefulLt.getEntry_pqst j) fun _ he =>
+  refine TracefulLt.bind (TracefulLt.bind (TracefulLt.getEntry_pqst j) fun _ he =>
       TracefulLt.pure (Q := fun ls : PersistentLocalState.LocalState PQXDHState =>
         StampsLt i S g ts ls.state.sk) he)
     fun _ hst => TracefulLt.bind (TracefulLt.guardP _) fun _ _ => TracefulLt.pure hst
@@ -191,8 +191,7 @@ theorem TracefulLt.getKey {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
 
 theorem TracefulLt.lookupIdentity {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {ts : Nat}
     (p : Participant) (regIdx : Nat) :
-    TracefulLt i S g ts
-      (fun kv : DY.Bytes × DY.Bytes => StampsLt i S g ts kv.1 ∧ StampsLt i S g ts kv.2)
+    TracefulLt i S g ts (fun kv : DY.Bytes × DY.Bytes => StampsLt i S g ts kv.1 ∧ StampsLt i S g ts kv.2)
       (DY.Libsignal.PQXDH.lookupIdentity p regIdx) := by
   unfold DY.Libsignal.PQXDH.lookupIdentity
   refine TracefulLt.bind (TracefulLt.getEntry_pqev regIdx) fun e he => ?_
@@ -207,43 +206,36 @@ theorem baseAttackerKnows_append_network (tr : ExecTrace) (msg b : DY.Bytes) :
       b = msg ∨ DY.Trace.BaseAttackerKnows tr b := by
   let e' : ExecTrace.Entry := TraceEntryHas.inj (Network.ExecEntryT.mk msg)
   have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e' b = (b = msg) :=
-    (DY.SubBaseAttackerKnowledge.combine_attackerKnows
-      DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e' b).trans
+    (combine_attackerKnows DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e' b).trans
       (DY.Network.baseAttackerKnowledge_attackerKnows tr (Network.ExecEntryT.mk msg) b)
   rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
 
 theorem baseAttackerKnows_append_random (tr : ExecTrace) (n : Nat) (b : DY.Bytes) :
-    DY.Trace.BaseAttackerKnows (tr.append (DY.Random.ExecEntryT.mk n)) b ↔
-      DY.Trace.BaseAttackerKnows tr b := by
+    DY.Trace.BaseAttackerKnows (tr.append (DY.Random.ExecEntryT.mk n)) b ↔ DY.Trace.BaseAttackerKnows tr b := by
   let e' : ExecTrace.Entry := TraceEntryHas.inj (DY.Random.ExecEntryT.mk n)
   have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e' b = False :=
-    (DY.SubBaseAttackerKnowledge.combine_attackerKnows
-      DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e' b).trans
+    (combine_attackerKnows DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e' b).trans
       (DY.Random.baseAttackerKnowledge_attackerKnows tr (DY.Random.ExecEntryT.mk n) b)
   rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
   exact iff_of_eq (false_or _)
 
 theorem baseAttackerKnows_append_tr (tr : ExecTrace) (ev : TREvent) (b : DY.Bytes) :
-    DY.Trace.BaseAttackerKnows (tr.append (⟨ev⟩ : TREntry)) b ↔
-      DY.Trace.BaseAttackerKnows tr b := by
+    DY.Trace.BaseAttackerKnows (tr.append (⟨ev⟩ : TREntry)) b ↔ DY.Trace.BaseAttackerKnows tr b := by
   let e' : ExecTrace.Entry := TraceEntryHas.inj (⟨ev⟩ : TREntry)
   have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e' b = False :=
-    (DY.SubBaseAttackerKnowledge.combine_attackerKnows
-      DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e' b).trans
+    (combine_attackerKnows DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e' b).trans
       (DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows TREvent tr (⟨ev⟩ : TREntry) b)
   rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
   exact iff_of_eq (false_or _)
 
 theorem baseAttackerKnows_append_st (tr : ExecTrace) (e : StEntry) (b : DY.Bytes) :
-    DY.Trace.BaseAttackerKnows (tr.append e) b ↔
-      DY.Trace.BaseAttackerKnows tr b := by
+    DY.Trace.BaseAttackerKnows (tr.append e) b ↔ DY.Trace.BaseAttackerKnows tr b := by
   let e' : ExecTrace.Entry := TraceEntryHas.inj e
   have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e' b = False :=
-    (((DY.SubBaseAttackerKnowledge.combine_attackerKnows
-        DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e' b).trans
-      (DY.SubBaseAttackerKnowledge.combine_attackerKnows
+    (((combine_attackerKnows DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e' b).trans
+      (combine_attackerKnows
         (PersistentLocalState.CompromisableState.baseAttackerKnowledge.internal TRState) tr e'.entry b)).trans
-      (DY.SubBaseAttackerKnowledge.combine_attackerKnows
+      (combine_attackerKnows
         (PersistentLocalState.State.baseAttackerKnowledge.internal TRState) tr e'.entry.entry b)).trans
       (DY.PersistentGlobalState.State.baseAttackerKnowledge_attackerKnows
         (PersistentLocalState.LocalState TRState) tr e b)
@@ -251,15 +243,13 @@ theorem baseAttackerKnows_append_st (tr : ExecTrace) (e : StEntry) (b : DY.Bytes
   exact iff_of_eq (false_or _)
 
 theorem baseAttackerKnows_append_pqst (tr : ExecTrace) (e : PQStEntry) (b : DY.Bytes) :
-    DY.Trace.BaseAttackerKnows (tr.append e) b ↔
-      DY.Trace.BaseAttackerKnows tr b := by
+    DY.Trace.BaseAttackerKnows (tr.append e) b ↔ DY.Trace.BaseAttackerKnows tr b := by
   let e' : ExecTrace.Entry := TraceEntryHas.inj e
   have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e' b = False :=
-    (((DY.SubBaseAttackerKnowledge.combine_attackerKnows
-        DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e' b).trans
-      (DY.SubBaseAttackerKnowledge.combine_attackerKnows
+    (((combine_attackerKnows DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e' b).trans
+      (combine_attackerKnows
         (PersistentLocalState.CompromisableState.baseAttackerKnowledge.internal PQXDHState) tr e'.entry b)).trans
-      (DY.SubBaseAttackerKnowledge.combine_attackerKnows
+      (combine_attackerKnows
         (PersistentLocalState.State.baseAttackerKnowledge.internal PQXDHState) tr e'.entry.entry b)).trans
       (DY.PersistentGlobalState.State.baseAttackerKnowledge_attackerKnows
         (PersistentLocalState.LocalState PQXDHState) tr e b)
@@ -267,23 +257,19 @@ theorem baseAttackerKnows_append_pqst (tr : ExecTrace) (e : PQStEntry) (b : DY.B
   exact iff_of_eq (false_or _)
 
 theorem baseAttackerKnows_append_pqev (tr : ExecTrace) (ev : PQXDHEvent) (b : DY.Bytes) :
-    DY.Trace.BaseAttackerKnows (tr.append (⟨ev⟩ : PQEvEntry)) b ↔
-      DY.Trace.BaseAttackerKnows tr b := by
+    DY.Trace.BaseAttackerKnows (tr.append (⟨ev⟩ : PQEvEntry)) b ↔ DY.Trace.BaseAttackerKnows tr b := by
   let e' : ExecTrace.Entry := TraceEntryHas.inj (⟨ev⟩ : PQEvEntry)
   have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e' b = False :=
-    (DY.SubBaseAttackerKnowledge.combine_attackerKnows
-      DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e' b).trans
+    (combine_attackerKnows DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e' b).trans
       (DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows PQXDHEvent tr (⟨ev⟩ : PQEvEntry) b)
   rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
   exact iff_of_eq (false_or _)
 
 theorem baseAttackerKnows_append_cev (tr : ExecTrace) (ev : ComposedEvent) (b : DY.Bytes) :
-    DY.Trace.BaseAttackerKnows (tr.append (⟨ev⟩ : CEvEntry)) b ↔
-      DY.Trace.BaseAttackerKnows tr b := by
+    DY.Trace.BaseAttackerKnows (tr.append (⟨ev⟩ : CEvEntry)) b ↔ DY.Trace.BaseAttackerKnows tr b := by
   let e' : ExecTrace.Entry := TraceEntryHas.inj (⟨ev⟩ : CEvEntry)
   have h0 : BaseAttackerKnowledge.attackerKnows.attackerKnows tr e' b = False :=
-    (DY.SubBaseAttackerKnowledge.combine_attackerKnows
-      DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e' b).trans
+    (combine_attackerKnows DY.Libsignal.Composed.baseAttackerKnowledge.internal tr e' b).trans
       (DY.ProtocolEvent.baseAttackerKnowledge_attackerKnows ComposedEvent tr (⟨ev⟩ : CEvEntry) b)
   rw [DY.Trace.append_eq_1, DY.Trace.BaseAttackerKnows_eq_2, h0]
   exact iff_of_eq (false_or _)
@@ -293,18 +279,15 @@ theorem TracefulLt.genRand {i : ExternInterpretation} {S : OpaqueSymbolSemantics
   unfold TracefulLt
   intro tr hlen htr
   have hg1 : ((DY.Random.genRand n).run tr).1 = some (randTerm tr.length n) := by
-    rw [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
-      run_bind_fst, Traceful.run_mk]
+    rw [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, run_bind_fst, Traceful.run_mk]
     dsimp only; rw [Traceful.run_pure]; rfl
   have hg2 : ((DY.Random.genRand n).run tr).2.val = tr.append (DY.Random.ExecEntryT.mk n) := by
-    rw [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
-      run_bind_snd, Traceful.run_mk]
+    rw [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, run_bind_snd, Traceful.run_mk]
     dsimp only; rw [Traceful.run_pure]
   rw [hg2] at hlen ⊢; rw [hg1]
   have hlt : tr.length < ts := by
     simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hlen; omega
-  refine ⟨traceEntriesLt_append
-    (fun b hb => htr.1 b ((baseAttackerKnows_append_random tr n b).mp hb))
+  refine ⟨traceEntriesLt_append (fun b hb => htr.1 b ((baseAttackerKnows_append_random tr n b).mp hb))
     ⟨(fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h),
      (fun _ h => by cases h), (fun _ h => by cases h)⟩ htr, ?_⟩
   intro a ha; injection ha with ha; subst ha
@@ -319,10 +302,8 @@ theorem TracefulLt.sendMessage {i : ExternInterpretation} {S : OpaqueSymbolSeman
     TracefulLt i S g ts (fun _ => True) (Network.sendMessage msg) := by
   unfold TracefulLt
   intro tr _ htr
-  simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
-    Traceful.run_mk]
-  refine ⟨traceEntriesLt_append
-    (fun b hb => ?_)
+  simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
+  refine ⟨traceEntriesLt_append (fun b hb => ?_)
     ⟨(fun e h => by rw [proj_inj] at h; injection h with h; subst h; exact hm),
      (fun _ h => by cases h), (fun _ h => by cases h),
      (fun _ h => by cases h), (fun _ h => by cases h)⟩ htr, fun _ _ => trivial⟩
@@ -335,11 +316,9 @@ theorem TracefulLt.storeLocalState {i : ExternInterpretation} {S : OpaqueSymbolS
     TracefulLt i S g ts (fun _ => True) (PersistentLocalState.storeLocalState p st) := by
   unfold TracefulLt
   intro tr _ htr
-  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
     DY.appendEntry_eq_1, Traceful.run_mk]
-  refine ⟨traceEntriesLt_append
-    (fun b hb => htr.1 b ((baseAttackerKnows_append_st tr ⟨⟨p, st⟩⟩ b).mp hb))
+  refine ⟨traceEntriesLt_append (fun b hb => htr.1 b ((baseAttackerKnows_append_st tr ⟨⟨p, st⟩⟩ b).mp hb))
     ⟨(fun _ h => by cases h),
      (fun e h => by rw [proj_inj] at h; injection h with h; subst h; exact hst),
      (fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h)⟩ htr,
@@ -350,11 +329,9 @@ theorem TracefulLt.storePQLocalState {i : ExternInterpretation} {S : OpaqueSymbo
     TracefulLt i S g ts (fun _ => True) (PersistentLocalState.storeLocalState p st) := by
   unfold TracefulLt
   intro tr _ htr
-  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
+  simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
     DY.appendEntry_eq_1, Traceful.run_mk]
-  refine ⟨traceEntriesLt_append
-    (fun b hb => htr.1 b ((baseAttackerKnows_append_pqst tr ⟨⟨p, st⟩⟩ b).mp hb))
+  refine ⟨traceEntriesLt_append (fun b hb => htr.1 b ((baseAttackerKnows_append_pqst tr ⟨⟨p, st⟩⟩ b).mp hb))
     ⟨(fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h),
      (fun e h => by rw [proj_inj] at h; injection h with h; subst h; exact hsk),
      (fun _ h => by cases h)⟩ htr,
@@ -365,10 +342,8 @@ theorem TracefulLt.logEvent {i : ExternInterpretation} {S : OpaqueSymbolSemantic
     TracefulLt i S g ts (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   unfold TracefulLt
   intro tr _ htr
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
-  refine ⟨traceEntriesLt_append
-    (fun b hb => htr.1 b ((baseAttackerKnows_append_tr tr ev b).mp hb))
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
+  refine ⟨traceEntriesLt_append (fun b hb => htr.1 b ((baseAttackerKnows_append_tr tr ev b).mp hb))
     ⟨(fun _ h => by cases h), (fun _ h => by cases h),
      (fun e h => by rw [proj_inj] at h; injection h with h; subst h; exact hev),
      (fun _ h => by cases h), (fun _ h => by cases h)⟩ htr,
@@ -379,10 +354,8 @@ theorem TracefulLt.logPQEvent {i : ExternInterpretation} {S : OpaqueSymbolSemant
     TracefulLt i S g ts (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   unfold TracefulLt
   intro tr _ htr
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
-  refine ⟨traceEntriesLt_append
-    (fun b hb => htr.1 b ((baseAttackerKnows_append_pqev tr ev b).mp hb))
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
+  refine ⟨traceEntriesLt_append (fun b hb => htr.1 b ((baseAttackerKnows_append_pqev tr ev b).mp hb))
     ⟨(fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h),
      (fun _ h => by cases h),
      (fun e h => by rw [proj_inj] at h; injection h with h; subst h; exact hev)⟩ htr,
@@ -393,10 +366,8 @@ theorem TracefulLt.logCEvent {i : ExternInterpretation} {S : OpaqueSymbolSemanti
     TracefulLt i S g ts (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   unfold TracefulLt
   intro tr _ htr
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
-  refine ⟨traceEntriesLt_append
-    (fun b hb => htr.1 b ((baseAttackerKnows_append_cev tr ev b).mp hb))
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
+  refine ⟨traceEntriesLt_append (fun b hb => htr.1 b ((baseAttackerKnows_append_cev tr ev b).mp hb))
     ⟨(fun _ h => by cases h), (fun _ h => by cases h), (fun _ h => by cases h),
      (fun _ h => by cases h), (fun _ h => by cases h)⟩ htr,
     fun _ _ => trivial⟩
@@ -432,8 +403,7 @@ theorem stampsLt_parseTrSignalMsg {i : ExternInterpretation} {S : OpaqueSymbolSe
 
 theorem TracefulLt.receiveSignalMsg {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {ts : Nat}
     (msgIdx : Nat) :
-    TracefulLt i S g ts (TRSignalMsgStampsLt i S g ts)
-      (DY.Libsignal.TripleRatchet.receiveSignalMsg msgIdx) := by
+    TracefulLt i S g ts (TRSignalMsgStampsLt i S g ts) (DY.Libsignal.TripleRatchet.receiveSignalMsg msgIdx) := by
   unfold DY.Libsignal.TripleRatchet.receiveSignalMsg
   refine TracefulLt.bind (TracefulLt.receiveMessage msgIdx) fun t ht => ?_
   split
@@ -505,8 +475,7 @@ theorem stampsLt_consumeMessageKey {i : ExternInterpretation} {S : OpaqueSymbolS
 
 theorem stateStampsLt_setRecvChain {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {ts : Nat}
     {st : TRState} {c' : RecvChain} {spqr' : DY.Bytes}
-    (hst : StateStampsLt i S g ts st) (hc' : ChainStampsLt i S g ts c')
-    (hspqr' : StampsLt i S g ts spqr') :
+    (hst : StateStampsLt i S g ts st) (hc' : ChainStampsLt i S g ts c') (hspqr' : StampsLt i S g ts spqr') :
     StateStampsLt i S g ts { st with recv := setRecvChain st.recv c', spqr := spqr' } := by
   refine ⟨hst.1, hst.2.1, hst.2.2.1, hst.2.2.2.1, hst.2.2.2.2.1, hspqr', fun c hc => ?_⟩
   unfold setRecvChain at hc
@@ -516,10 +485,8 @@ theorem stateStampsLt_setRecvChain {i : ExternInterpretation} {S : OpaqueSymbolS
   · exact hst.2.2.2.2.2.2 c₀ hc₀
 
 theorem TracefulLt.verifyMacAndDecrypt {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {ts : Nat}
-    {st : TRState} {msg : TRSignalMsg} {pqSalt seed : DY.Bytes}
-    (hmsg : TRSignalMsgStampsLt i S g ts msg) :
-    TracefulLt i S g ts (StampsLt i S g ts)
-      (DY.Libsignal.TripleRatchet.verifyMacAndDecrypt st msg pqSalt seed) := by
+    {st : TRState} {msg : TRSignalMsg} {pqSalt seed : DY.Bytes} (hmsg : TRSignalMsgStampsLt i S g ts msg) :
+    TracefulLt i S g ts (StampsLt i S g ts) (DY.Libsignal.TripleRatchet.verifyMacAndDecrypt st msg pqSalt seed) := by
   unfold DY.Libsignal.TripleRatchet.verifyMacAndDecrypt
   refine TracefulLt.bind (TracefulLt.guardP _) fun _ _ => ?_
   unfold TracefulLt
@@ -530,9 +497,7 @@ theorem TracefulLt.verifyMacAndDecrypt {i : ExternInterpretation} {S : OpaqueSym
 
 theorem TracefulLt.logSkippedKeys {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {ts : Nat}
     (s : SessionInfo) (pk : DY.Bytes) (rIdx src : Nat) (hpk : StampsLt i S g ts pk) :
-    ∀ (ck : DY.Bytes) (n : UInt32) (k : Nat),
-      StampsLt i S g ts ck →
-      TracefulLt i S g ts (fun _ => True)
+    ∀ (ck : DY.Bytes) (n : UInt32) (k : Nat), StampsLt i S g ts ck → TracefulLt i S g ts (fun _ => True)
         (DY.Libsignal.TripleRatchet.logSkippedKeys s pk rIdx src ck n k)
   | _, _, 0, _ => by unfold DY.Libsignal.TripleRatchet.logSkippedKeys; exact TracefulLt.pure trivial
   | ck, n, k + 1, hck => by
@@ -551,8 +516,7 @@ theorem TracefulLt.logMessageKeyAndStore {i : ExternInterpretation} {S : OpaqueS
 
 theorem TracefulLt.messageEncrypt {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {ts : Nat}
     (me : Participant) (stateIdx coinsLen pqIdx : Nat) :
-    TracefulLt i S g ts (fun _ => True)
-      (DY.Libsignal.TripleRatchet.messageEncrypt me stateIdx coinsLen pqIdx) := by
+    TracefulLt i S g ts (fun _ => True) (DY.Libsignal.TripleRatchet.messageEncrypt me stateIdx coinsLen pqIdx) := by
   unfold DY.Libsignal.TripleRatchet.messageEncrypt
   refine TracefulLt.bind (TracefulLt.getLocalState me stateIdx) fun st hst =>
     TracefulLt.bind (TracefulLt.guardP _) fun _ _ =>
@@ -567,15 +531,13 @@ theorem TracefulLt.messageEncrypt {i : ExternInterpretation} {S : OpaqueSymbolSe
   have hwire := stampsLt_trHonestWireMsg (stampsLt_dhPk hst.2.2.2.1) st.ns st.pn
     (stampsLt_symEnc hkeys.1 hkeys.2.2 hm) hspqr.2.2
   have hmac := stampsLt_computeMac hkeys.2.1 hst.1 hst.2.1 hwire
-  exact TracefulLt.bind
-    (TracefulLt.logMessageKeyAndStore me _ .sender _ _ _ _ _
+  exact TracefulLt.bind (TracefulLt.logMessageKeyAndStore me _ .sender _ _ _ _ _
       ⟨hst.1, hst.2.1, hst.2.2.1, hst.2.2.2.1, hck.1, hspqr.1, hst.2.2.2.2.2.2⟩)
     fun _ _ => TracefulLt.sendMessage (stampsLt_concat hwire hmac)
 
 theorem TracefulLt.messageEncryptAbort {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {ts : Nat}
     (me : Participant) (stateIdx : Nat) :
-    TracefulLt i S g ts (fun _ => True)
-      (DY.Libsignal.TripleRatchet.messageEncryptAbort me stateIdx) := by
+    TracefulLt i S g ts (fun _ => True) (DY.Libsignal.TripleRatchet.messageEncryptAbort me stateIdx) := by
   unfold DY.Libsignal.TripleRatchet.messageEncryptAbort
   exact TracefulLt.bind (TracefulLt.getLocalState me stateIdx) fun _ _ =>
     TracefulLt.bind (TracefulLt.genRand 32) fun _ _ => TracefulLt.failure
@@ -587,8 +549,7 @@ theorem TracefulLt.messageDecrypt {i : ExternInterpretation} {S : OpaqueSymbolSe
   sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine TracefulLt.bind (TracefulLt.getLocalState me stateIdx) fun st₀ hst₀ =>
     TracefulLt.bind (TracefulLt.receiveSignalMsg msgIdx) fun msg hmsg =>
-    TracefulLt.bind (TracefulLt.ensureReceiverChain hst₀ hmsg.2.2.1)
-      fun ⟨st, c, ratcheted⟩ ⟨hst, hc⟩ => ?_
+    TracefulLt.bind (TracefulLt.ensureReceiverChain hst₀ hmsg.2.2.1) fun ⟨st, c, ratcheted⟩ ⟨hst, hc⟩ => ?_
   dsimp only
   split
   · next seed c' hcm =>
@@ -606,8 +567,7 @@ theorem TracefulLt.messageDecrypt {i : ExternInterpretation} {S : OpaqueSymbolSe
               DY.Libsignal.TripleRatchet.logMessageKeyAndStore me (st.sessionInfo me) .receiver seed pqSalt msg.counter c.rIdx stateIdx { st with recv := setRecvChain st.recv c', spqr := spqr' }) :=
         TracefulLt.bind (TracefulLt.logSkippedKeys _ _ _ _ hmsg.2.2.1 _ _ _ hc.2) fun _ _ =>
           TracefulLt.bind (TracefulLt.logEvent hm) fun _ _ =>
-            TracefulLt.logMessageKeyAndStore me _ .receiver _ _ _ _ _
-              (stateStampsLt_setRecvChain hst hc' hspqr')
+            TracefulLt.logMessageKeyAndStore me _ .receiver _ _ _ _ _ (stateStampsLt_setRecvChain hst hc' hspqr')
       split
       · exact TracefulLt.bind (TracefulLt.logEvent trivial) fun _ _ =>
           TracefulLt.bind (TracefulLt.logEvent trivial) fun _ _ => hrest
@@ -709,9 +669,7 @@ theorem TracefulLt.genSignedPrekey {i : ExternInterpretation} {S : OpaqueSymbolS
     TracefulLt.bind (TracefulLt.logPQEvent trivial) fun _ _ =>
     TracefulLt.bind (TracefulLt.storePQLocalState b hspk) fun _ _ =>
     TracefulLt.bind (TracefulLt.sendMessage (stampsLt_dhPk hspk)) fun _ _ =>
-    TracefulLt.bind
-      (TracefulLt.sendMessage
-        (stampsLt_sign hik hnonce
+    TracefulLt.bind (TracefulLt.sendMessage (stampsLt_sign hik hnonce
           (stampsLt_concat (stampsLt_literalToBytes i S g ts _) (stampsLt_dhPk hspk))))
       fun _ _ => TracefulLt.pure trivial
 
@@ -725,9 +683,7 @@ theorem TracefulLt.genPQPrekey {i : ExternInterpretation} {S : OpaqueSymbolSeman
     TracefulLt.bind (TracefulLt.logPQEvent trivial) fun _ _ =>
     TracefulLt.bind (TracefulLt.storePQLocalState b hpqsk) fun _ _ =>
     TracefulLt.bind (TracefulLt.sendMessage (stampsLt_kemPk hpqsk)) fun _ _ =>
-    TracefulLt.bind
-      (TracefulLt.sendMessage
-        (stampsLt_sign hik hnonce
+    TracefulLt.bind (TracefulLt.sendMessage (stampsLt_sign hik hnonce
           (stampsLt_concat (stampsLt_literalToBytes i S g ts _) (stampsLt_kemPk hpqsk))))
       fun _ _ => TracefulLt.pure trivial
 
@@ -768,12 +724,9 @@ theorem stampsLt_pqxdhKdf {i : ExternInterpretation} {S : OpaqueSymbolSemantics}
     StampsLt i S g ts (pqxdhKdf ikm).rk ∧
     StampsLt i S g ts (pqxdhKdf ikm).ck ∧
     StampsLt i S g ts (pqxdhKdf ikm).pqr := by
-  have hprk : StampsLt i S g ts (hmac zeroSalt ikm) :=
-    stampsLt_hmac (stampsLt_literalToBytes i S g ts _) hikm
+  have hprk : StampsLt i S g ts (hmac zeroSalt ikm) := stampsLt_hmac (stampsLt_literalToBytes i S g ts _) hikm
   have hinfo : StampsLt i S g ts pqxdhLabel := stampsLt_literalToBytes i S g ts _
-  exact ⟨stampsLt_hkdfBlock1 hprk hinfo,
-    stampsLt_hkdfBlock2 hprk hinfo,
-    stampsLt_hkdfBlock3 hprk hinfo⟩
+  exact ⟨stampsLt_hkdfBlock1 hprk hinfo, stampsLt_hkdfBlock2 hprk hinfo, stampsLt_hkdfBlock3 hprk hinfo⟩
 
 theorem stampsLt_aliceAgreement {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {ts : Nat}
     {ikA ek ikBPk spk pqpk : DY.Bytes} {opk : Option DY.Bytes} {entropy : DY.Bytes}
@@ -787,11 +740,9 @@ theorem stampsLt_aliceAgreement {i : ExternInterpretation} {S : OpaqueSymbolSema
     StampsLt i S g ts (aliceAgreement ikA ek ikBPk spk pqpk opk entropy).2.pqr := by
   unfold aliceAgreement
   obtain ⟨hct, hss⟩ := stampsLt_kemEncap hpqpk hent
-  have hikm : StampsLt i S g ts
-      (pqxdhIkm (agree spk ikA) (agree ikBPk ek) (agree spk ek)
+  have hikm : StampsLt i S g ts (pqxdhIkm (agree spk ikA) (agree ikBPk ek) (agree spk ek)
         (opk.map (agree · ek)) (DY.PQKem.kemEncap pqpk entropy).2) := by
-    refine stampsLt_pqxdhIkm (stampsLt_agree hspk hikA) (stampsLt_agree hikB hek)
-      (stampsLt_agree hspk hek) ?_ hss
+    refine stampsLt_pqxdhIkm (stampsLt_agree hspk hikA) (stampsLt_agree hikB hek) (stampsLt_agree hspk hek) ?_ hss
     intro d hd
     cases opk with
     | none => cases hd
@@ -842,8 +793,7 @@ theorem stampsLt_bobAgreement {i : ExternInterpretation} {S : OpaqueSymbolSemant
 
 theorem TracefulLt.aliceHandshake {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {ts : Nat}
     (a b : Participant) (idStateIdx regIdxB : Nat) (h : BundleHandles) :
-    TracefulLt i S g ts (AliceHandshakeOk i S g ts)
-      (DY.Libsignal.PQXDH.aliceHandshake a b idStateIdx regIdxB h) := by
+    TracefulLt i S g ts (AliceHandshakeOk i S g ts) (DY.Libsignal.PQXDH.aliceHandshake a b idStateIdx regIdxB h) := by
   unfold DY.Libsignal.PQXDH.aliceHandshake
   apply TracefulLt.bind (TracefulLt.getKey a idStateIdx .identity); intro ikA hikA
   apply TracefulLt.bind (TracefulLt.lookupIdentity b regIdxB); intro p hkv
@@ -861,10 +811,8 @@ theorem TracefulLt.aliceHandshake {i : ExternInterpretation} {S : OpaqueSymbolSe
     apply TracefulLt.bind (TracefulLt.guardP _); intro _ _
     apply TracefulLt.bind (TracefulLt.guardP _); intro _ _
     apply TracefulLt.bind (TracefulLt.genRand 32); intro entropy hent
-    obtain ⟨hct, hrk, hck, hpqr⟩ :=
-      stampsLt_aliceAgreement hikA hek hkv.1 hspk hpqpk hopk hent
-    exact TracefulLt.pure ⟨stampsLt_dhPk hikA, hkv.1, hspk, hpqpk, hopk,
-      stampsLt_dhPk hek, hct, hrk, hck, hpqr⟩
+    obtain ⟨hct, hrk, hck, hpqr⟩ := stampsLt_aliceAgreement hikA hek hkv.1 hspk hpqpk hopk hent
+    exact TracefulLt.pure ⟨stampsLt_dhPk hikA, hkv.1, hspk, hpqpk, hopk, stampsLt_dhPk hek, hct, hrk, hck, hpqr⟩
   · apply TracefulLt.bind (TracefulLt.receiveMessage _); intro o ho
     apply TracefulLt.bind (TracefulLt.pure (Q := fun opk : Option DY.Bytes =>
         ∀ o', opk = some o' → StampsLt i S g ts o') (fun _ h => Option.some.inj h ▸ ho)); intro opk hopk
@@ -872,15 +820,12 @@ theorem TracefulLt.aliceHandshake {i : ExternInterpretation} {S : OpaqueSymbolSe
     apply TracefulLt.bind (TracefulLt.guardP _); intro _ _
     apply TracefulLt.bind (TracefulLt.guardP _); intro _ _
     apply TracefulLt.bind (TracefulLt.genRand 32); intro entropy hent
-    obtain ⟨hct, hrk, hck, hpqr⟩ :=
-      stampsLt_aliceAgreement hikA hek hkv.1 hspk hpqpk hopk hent
-    exact TracefulLt.pure ⟨stampsLt_dhPk hikA, hkv.1, hspk, hpqpk, hopk,
-      stampsLt_dhPk hek, hct, hrk, hck, hpqr⟩
+    obtain ⟨hct, hrk, hck, hpqr⟩ := stampsLt_aliceAgreement hikA hek hkv.1 hspk hpqpk hopk hent
+    exact TracefulLt.pure ⟨stampsLt_dhPk hikA, hkv.1, hspk, hpqpk, hopk, stampsLt_dhPk hek, hct, hrk, hck, hpqr⟩
 
 theorem TracefulLt.aliceStart {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {ts : Nat}
     (a b : Participant) (idStateIdx regIdxB : Nat) (h : BundleHandles) :
-    TracefulLt i S g ts (fun _ => True)
-      (DY.Libsignal.Composed.aliceStart a b idStateIdx regIdxB h) := by
+    TracefulLt i S g ts (fun _ => True) (DY.Libsignal.Composed.aliceStart a b idStateIdx regIdxB h) := by
   sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine TracefulLt.bind (TracefulLt.aliceHandshake a b idStateIdx regIdxB h) fun o ho =>
     TracefulLt.bind (TracefulLt.genRand 32) fun dhsA hdhsA =>
@@ -894,8 +839,7 @@ theorem TracefulLt.aliceStart {i : ExternInterpretation} {S : OpaqueSymbolSemant
   have hc := stampsLt_createChain hrk hspk hdhsA
   have hspqrA := stampsLt_spqrInit hpqr (stampsLt_spqrParams i S g ts .a2b)
   refine TracefulLt.storeLocalState a
-    ⟨stampsLt_serializedIk hikA, stampsLt_serializedIk hikB, hc.1, hdhsA, hc.2, hspqrA,
-     fun c hmem => ?_⟩
+    ⟨stampsLt_serializedIk hikA, stampsLt_serializedIk hikB, hc.1, hdhsA, hc.2, hspqrA, fun c hmem => ?_⟩
   rcases List.mem_singleton.mp hmem with rfl
   exact ⟨hspk, hck⟩
 
@@ -911,8 +855,7 @@ theorem TracefulLt.aliceStart {i : ExternInterpretation} {S : OpaqueSymbolSemant
 
 theorem TracefulLt.bobHandshake {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {ts : Nat}
     (b a : Participant) (h : BobKeyHandles) (regIdxA ekIdx ctIdx : Nat) :
-    TracefulLt i S g ts (BobHandshakeOk i S g ts)
-      (DY.Libsignal.PQXDH.bobHandshake b a h regIdxA ekIdx ctIdx) := by
+    TracefulLt i S g ts (BobHandshakeOk i S g ts) (DY.Libsignal.PQXDH.bobHandshake b a h regIdxA ekIdx ctIdx) := by
   unfold DY.Libsignal.PQXDH.bobHandshake
   refine TracefulLt.bind (TracefulLt.getKey b h.ik .identity) fun ikB hikB =>
     TracefulLt.bind (TracefulLt.getKey b h.spk .signedPrekey) fun spkSk hspkSk =>
@@ -947,8 +890,7 @@ theorem TracefulLt.bobHandshake {i : ExternInterpretation} {S : OpaqueSymbolSema
 theorem TracefulLt.bobStart {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {ts : Nat}
     (b a : Participant) (kh : BobKeyHandles) (regIdxA : Nat) (mh : PreKeyMsgHandles)
     (pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    TracefulLt i S g ts (fun _ => True)
-      (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
+    TracefulLt i S g ts (fun _ => True) (DY.Libsignal.Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
   sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine TracefulLt.bind (TracefulLt.bobHandshake b a kh regIdxA mh.ek mh.ct) fun o ho =>
     TracefulLt.bind (TracefulLt.receiveSignalMsg mh.msg) fun msg hmsg => ?_
@@ -962,8 +904,7 @@ theorem TracefulLt.bobStart {i : ExternInterpretation} {S : OpaqueSymbolSemantic
     ⟨stampsLt_serializedIk hikB, stampsLt_serializedIk hikA, hrk, hspkSk, hck,
      stampsLt_spqrInit hpqr (stampsLt_spqrParams i S g ts .b2a),
      fun _ hmem => nomatch hmem⟩
-  refine TracefulLt.bind (TracefulLt.ensureReceiverChain hst0 hmsg.2.2.1)
-    fun r ⟨hst, hc⟩ => ?_
+  refine TracefulLt.bind (TracefulLt.ensureReceiverChain hst0 hmsg.2.2.1) fun r ⟨hst, hc⟩ => ?_
   rcases r with ⟨st, c, ratcheted⟩
   dsimp only
   split
@@ -985,14 +926,12 @@ theorem TracefulLt.bobStart {i : ExternInterpretation} {S : OpaqueSymbolSemantic
             TracefulLt.bind TracefulLt.traceLength fun _ _ =>
             TracefulLt.bind (TracefulLt.logSkippedKeys _ _ _ _ hmsg.2.2.1 _ _ _ hc.2) fun _ _ =>
             TracefulLt.bind (TracefulLt.logEvent hm) fun _ _ =>
-            TracefulLt.logMessageKeyAndStore b _ .receiver _ _ _ _ _
-              (stateStampsLt_setRecvChain hst hc' hspqr')
+            TracefulLt.logMessageKeyAndStore b _ .receiver _ _ _ _ _ (stateStampsLt_setRecvChain hst hc' hspqr')
         · exact TracefulLt.bind (TracefulLt.logCEvent _) fun _ _ =>
             TracefulLt.bind TracefulLt.traceLength fun _ _ =>
             TracefulLt.bind (TracefulLt.logSkippedKeys _ _ _ _ hmsg.2.2.1 _ _ _ hc.2) fun _ _ =>
             TracefulLt.bind (TracefulLt.logEvent hm) fun _ _ =>
-            TracefulLt.logMessageKeyAndStore b _ .receiver _ _ _ _ _
-              (stateStampsLt_setRecvChain hst hc' hspqr')
+            TracefulLt.logMessageKeyAndStore b _ .receiver _ _ _ _ _ (stateStampsLt_setRecvChain hst hc' hspqr')
       · refine TracefulLt.bind (TracefulLt.requireTracePredicate _) fun _ _ =>
           TracefulLt.bind (TracefulLt.logPQEvent trivial) fun _ _ =>
           TracefulLt.bind TracefulLt.traceLength fun doneIdx _ =>
@@ -1004,14 +943,12 @@ theorem TracefulLt.bobStart {i : ExternInterpretation} {S : OpaqueSymbolSemantic
             TracefulLt.bind TracefulLt.traceLength fun _ _ =>
             TracefulLt.bind (TracefulLt.logSkippedKeys _ _ _ _ hmsg.2.2.1 _ _ _ hc.2) fun _ _ =>
             TracefulLt.bind (TracefulLt.logEvent hm) fun _ _ =>
-            TracefulLt.logMessageKeyAndStore b _ .receiver _ _ _ _ _
-              (stateStampsLt_setRecvChain hst hc' hspqr')
+            TracefulLt.logMessageKeyAndStore b _ .receiver _ _ _ _ _ (stateStampsLt_setRecvChain hst hc' hspqr')
         · exact TracefulLt.bind (TracefulLt.logCEvent _) fun _ _ =>
             TracefulLt.bind TracefulLt.traceLength fun _ _ =>
             TracefulLt.bind (TracefulLt.logSkippedKeys _ _ _ _ hmsg.2.2.1 _ _ _ hc.2) fun _ _ =>
             TracefulLt.bind (TracefulLt.logEvent hm) fun _ _ =>
-            TracefulLt.logMessageKeyAndStore b _ .receiver _ _ _ _ _
-              (stateStampsLt_setRecvChain hst hc' hspqr')
+            TracefulLt.logMessageKeyAndStore b _ .receiver _ _ _ _ _ (stateStampsLt_setRecvChain hst hc' hspqr')
     · exact TracefulLt.failure
   · exact TracefulLt.failure
 
@@ -1112,8 +1049,7 @@ theorem TracefulLt.invertKEM {i : ExternInterpretation} {S : OpaqueSymbolSemanti
 
 theorem traceEntriesLt_step {i : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {ts : Nat}
     (input : reachability.Input) (tr : ExecTrace) (hpre : reachability.PreCond input tr)
-    (hlen : (((reachability.step input).snd).run tr).2.val.length ≤ ts)
-    (htr : TraceEntriesLt i S g ts tr) :
+    (hlen : (((reachability.step input).snd).run tr).2.val.length ≤ ts) (htr : TraceEntriesLt i S g ts tr) :
     TraceEntriesLt i S g ts (((reachability.step input).snd).run tr).2.val := by
   rcases input with ⟨⟨k, hk⟩, inp⟩
   rcases k with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | k'

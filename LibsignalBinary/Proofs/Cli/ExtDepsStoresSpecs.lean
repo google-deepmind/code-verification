@@ -34,10 +34,10 @@ namespace LibsignalBinary.Proofs.Cli.ExtDepsStoresSpecs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac AbiSpec ptsToUninit fdCredit fsEntries
 )
-open Carbon.ObjLink (LinkPlacement ObjDataAtom)
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open CryptoGames.LibsignalSession (PublicKey IdentityKey)
@@ -176,42 +176,7 @@ abbrev removePreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
 abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) := boxed16IdTraitSpec m getKyberPreKeyFutVtAtom
 
-@[simp] theorem boxed16SelfTraitSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (vt : ObjDataAtom) (s : BitVec 64) (pa sa : Nat) :
-    (boxed16SelfTraitSpec m vt s pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem boxed16SelfTraitSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (vt : ObjDataAtom) (s : BitVec 64) (pa sa : Nat) :
-    (boxed16SelfTraitSpec m vt s pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem boxed16IdTraitSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (vt : ObjDataAtom) (s : BitVec 64) (id : BitVec 32) (pa sa : Nat) :
-    (boxed16IdTraitSpec m vt s id pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem boxed16IdTraitSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (vt : ObjDataAtom) (s : BitVec 64) (id : BitVec 32) (pa sa : Nat) :
-    (boxed16IdTraitSpec m vt s id pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem boxed24AddrTraitSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (vt : ObjDataAtom) (s a : BitVec 64) (pa sa : Nat) :
-    (boxed24AddrTraitSpec m vt s a pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem boxed24AddrTraitSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (vt : ObjDataAtom) (s a : BitVec 64) (pa sa : Nat) :
-    (boxed24AddrTraitSpec m vt s a pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem boxed32Ptr3TraitSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (vt : ObjDataAtom) (s a b : BitVec 64) (pa sa : Nat) :
-    (boxed32Ptr3TraitSpec m vt s a b pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem boxed32Ptr3TraitSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (vt : ObjDataAtom) (s a b : BitVec 64) (pa sa : Nat) :
-    (boxed32Ptr3TraitSpec m vt s a b pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem isTrustedIdentitySpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (s a k : BitVec 64) (d : BitVec 8) (pa sa : Nat) :
-    (isTrustedIdentitySpec m s a k d pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem isTrustedIdentitySpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (s a k : BitVec 64) (d : BitVec 8) (pa sa : Nat) :
-    (isTrustedIdentitySpec m s a k d pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem markKyberPreKeyUsedSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (s bk : BitVec 64) (id sid : BitVec 32) (pa sa : Nat) :
-    (markKyberPreKeyUsedSpec m s bk id sid pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem markKyberPreKeyUsedSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (s bk : BitVec 64) (id sid : BitVec 32) (pa sa : Nat) :
-    (markKyberPreKeyUsedSpec m s bk id sid pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames boxed16SelfTraitSpec boxed16IdTraitSpec boxed24AddrTraitSpec boxed32Ptr3TraitSpec isTrustedIdentitySpec markKyberPreKeyUsedSpec
 
 /-! ## 2. Synchronous `{closure#0}` `Future::poll` `AbiSpec`s -/
 
@@ -595,176 +560,6 @@ abbrev getKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       PublicKeyAt baseKeyPtr dqBk baseKey ∗
       fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap pa sa
 
-@[simp] theorem loadSessionPollSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl)
-    (sd : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData))
-    (sdb : List (BitVec 8) → Prop)
-    (sr fp sp ap : BitVec 64) (d1 d2 d3 : Dfrac) (e : FsPath → Option FsEntry)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (nm : List (BitVec 8)) (dv : BitVec 8)
-    (pa sa pn sln sn : Nat) :
-    (loadSessionPollSpec m sd sdb sr fp sp ap d1 d2 d3 e ch nm dv pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem loadSessionPollSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl)
-    (sd : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData))
-    (sdb : List (BitVec 8) → Prop)
-    (sr fp sp ap : BitVec 64) (d1 d2 d3 : Dfrac) (e : FsPath → Option FsEntry)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (nm : List (BitVec 8)) (dv : BitVec 8)
-    (pa sa pn sln sn : Nat) :
-    (loadSessionPollSpec m sd sdb sr fp sp ap d1 d2 d3 e ch nm dv pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem storeSessionPollSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl)
-    (se : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8)))
-    (ssb : List (List (BitVec 8)) → Option ProtoSessionData → Prop)
-    (sr fp sp ap rp : BitVec 64) (d1 d2 : Dfrac)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (nm : List (BitVec 8)) (dv : BitVec 8)
-    (pr : List (List (BitVec 8))) (cu : Option ProtoSessionData) (pa sa pn sln sn : Nat) :
-    (storeSessionPollSpec m se ssb sr fp sp ap rp d1 d2 ch nm dv pr cu pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem storeSessionPollSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl)
-    (se : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8)))
-    (ssb : List (List (BitVec 8)) → Option ProtoSessionData → Prop)
-    (sr fp sp ap rp : BitVec 64) (d1 d2 : Dfrac)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (nm : List (BitVec 8)) (dv : BitVec 8)
-    (pr : List (List (BitVec 8))) (cu : Option ProtoSessionData) (pa sa pn sln sn : Nat) :
-    (storeSessionPollSpec m se ssb sr fp sp ap rp d1 d2 ch nm dv pr cu pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem getIdentityKeyPairPollSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr fp sp : BitVec 64) (d1 d2 : Dfrac)
-    (e : FsPath → Option FsEntry) (ch : List (List (BitVec 8) × List (BitVec 8)))
-    (pa sa pn sln sn : Nat) :
-    (getIdentityKeyPairPollSpec m sr fp sp d1 d2 e ch pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem getIdentityKeyPairPollSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr fp sp : BitVec 64) (d1 d2 : Dfrac)
-    (e : FsPath → Option FsEntry) (ch : List (List (BitVec 8) × List (BitVec 8)))
-    (pa sa pn sln sn : Nat) :
-    (getIdentityKeyPairPollSpec m sr fp sp d1 d2 e ch pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem getLocalRegistrationIdPollSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr fp sp : BitVec 64) (d1 d2 : Dfrac)
-    (e : FsPath → Option FsEntry) (ch : List (List (BitVec 8) × List (BitVec 8)))
-    (pa sa pn sln sn : Nat) :
-    (getLocalRegistrationIdPollSpec m sr fp sp d1 d2 e ch pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem getLocalRegistrationIdPollSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr fp sp : BitVec 64) (d1 d2 : Dfrac)
-    (e : FsPath → Option FsEntry) (ch : List (List (BitVec 8) × List (BitVec 8)))
-    (pa sa pn sln sn : Nat) :
-    (getLocalRegistrationIdPollSpec m sr fp sp d1 d2 e ch pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem saveIdentityPollSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr fp sp ap kp : BitVec 64) (d1 d2 d3 : Dfrac)
-    (e : FsPath → Option FsEntry) (ch : List (List (BitVec 8) × List (BitVec 8)))
-    (nm : List (BitVec 8)) (dv : BitVec 8) (ik : IdentityKey) (pa sa pn sln sn : Nat) :
-    (saveIdentityPollSpec m sr fp sp ap kp d1 d2 d3 e ch nm dv ik pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem saveIdentityPollSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr fp sp ap kp : BitVec 64) (d1 d2 d3 : Dfrac)
-    (e : FsPath → Option FsEntry) (ch : List (List (BitVec 8) × List (BitVec 8)))
-    (nm : List (BitVec 8)) (dv : BitVec 8) (ik : IdentityKey) (pa sa pn sln sn : Nat) :
-    (saveIdentityPollSpec m sr fp sp ap kp d1 d2 d3 e ch nm dv ik pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem isTrustedIdentityPollSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr fp sp ap kp : BitVec 64) (dr : BitVec 8)
-    (d1 d2 d3 d4 : Dfrac) (e : FsPath → Option FsEntry)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (nm : List (BitVec 8)) (dv : BitVec 8)
-    (ik : IdentityKey) (pa sa pn sln sn : Nat) :
-    (isTrustedIdentityPollSpec m sr fp sp ap kp dr d1 d2 d3 d4 e ch nm dv ik pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem isTrustedIdentityPollSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr fp sp ap kp : BitVec 64) (dr : BitVec 8)
-    (d1 d2 d3 d4 : Dfrac) (e : FsPath → Option FsEntry)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (nm : List (BitVec 8)) (dv : BitVec 8)
-    (ik : IdentityKey) (pa sa pn sln sn : Nat) :
-    (isTrustedIdentityPollSpec m sr fp sp ap kp dr d1 d2 d3 d4 e ch nm dv ik pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem getIdentityPollSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr fp sp ap : BitVec 64) (d1 d2 d3 : Dfrac)
-    (e : FsPath → Option FsEntry) (ch : List (List (BitVec 8) × List (BitVec 8)))
-    (nm : List (BitVec 8)) (dv : BitVec 8) (pa sa pn sln sn : Nat) :
-    (getIdentityPollSpec m sr fp sp ap d1 d2 d3 e ch nm dv pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem getIdentityPollSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr fp sp ap : BitVec 64) (d1 d2 d3 : Dfrac)
-    (e : FsPath → Option FsEntry) (ch : List (List (BitVec 8) × List (BitVec 8)))
-    (nm : List (BitVec 8)) (dv : BitVec 8) (pa sa pn sln sn : Nat) :
-    (getIdentityPollSpec m sr fp sp ap d1 d2 d3 e ch nm dv pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem getSignedPreKeyPollSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr fp sp : BitVec 64) (id : BitVec 32) (d1 d2 : Dfrac)
-    (e : FsPath → Option FsEntry) (ch : List (List (BitVec 8) × List (BitVec 8)))
-    (pa sa pn sln sn : Nat) :
-    (getSignedPreKeyPollSpec m sr fp sp id d1 d2 e ch pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem getSignedPreKeyPollSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr fp sp : BitVec 64) (id : BitVec 32) (d1 d2 : Dfrac)
-    (e : FsPath → Option FsEntry) (ch : List (List (BitVec 8) × List (BitVec 8)))
-    (pa sa pn sln sn : Nat) :
-    (getSignedPreKeyPollSpec m sr fp sp id d1 d2 e ch pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem getPreKeyPollSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr fp sp : BitVec 64) (id : BitVec 32) (d1 d2 : Dfrac)
-    (e : FsPath → Option FsEntry) (ch : List (List (BitVec 8) × List (BitVec 8)))
-    (pa sa pn sln sn : Nat) :
-    (getPreKeyPollSpec m sr fp sp id d1 d2 e ch pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem getPreKeyPollSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr fp sp : BitVec 64) (id : BitVec 32) (d1 d2 : Dfrac)
-    (e : FsPath → Option FsEntry) (ch : List (List (BitVec 8) × List (BitVec 8)))
-    (pa sa pn sln sn : Nat) :
-    (getPreKeyPollSpec m sr fp sp id d1 d2 e ch pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem removePreKeyPollSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr fp sp : BitVec 64) (id : BitVec 32) (d1 : Dfrac)
-    (e : FsPath → Option FsEntry) (ch : List (List (BitVec 8) × List (BitVec 8)))
-    (pa sa pn sln sn : Nat) :
-    (removePreKeyPollSpec m sr fp sp id d1 e ch pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem removePreKeyPollSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr fp sp : BitVec 64) (id : BitVec 32) (d1 : Dfrac)
-    (e : FsPath → Option FsEntry) (ch : List (List (BitVec 8) × List (BitVec 8)))
-    (pa sa pn sln sn : Nat) :
-    (removePreKeyPollSpec m sr fp sp id d1 e ch pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem getKyberPreKeyPollSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr fp sp : BitVec 64) (id : BitVec 32) (d1 d2 d3 : Dfrac)
-    (e : FsPath → Option FsEntry) (c1 c2 : List (List (BitVec 8) × List (BitVec 8)))
-    (pa sa pn sln sn : Nat) :
-    (getKyberPreKeyPollSpec m sr fp sp id d1 d2 d3 e c1 c2 pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem getKyberPreKeyPollSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr fp sp : BitVec 64) (id : BitVec 32) (d1 d2 d3 : Dfrac)
-    (e : FsPath → Option FsEntry) (c1 c2 : List (List (BitVec 8) × List (BitVec 8)))
-    (pa sa pn sln sn : Nat) :
-    (getKyberPreKeyPollSpec m sr fp sp id d1 d2 d3 e c1 c2 pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem markKyberPreKeyUsedPollSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr fp sp bp : BitVec 64) (id sid : BitVec 32)
-    (d1 d2 : Dfrac) (e : FsPath → Option FsEntry)
-    (c1 c2 : List (List (BitVec 8) × List (BitVec 8))) (bk : PublicKey)
-    (pa sa pn sln sn : Nat) :
-    (markKyberPreKeyUsedPollSpec m sr fp sp bp id sid d1 d2 e c1 c2 bk pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem markKyberPreKeyUsedPollSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr fp sp bp : BitVec 64) (id sid : BitVec 32)
-    (d1 d2 : Dfrac) (e : FsPath → Option FsEntry)
-    (c1 c2 : List (List (BitVec 8) × List (BitVec 8))) (bk : PublicKey)
-    (pa sa pn sln sn : Nat) :
-    (markKyberPreKeyUsedPollSpec m sr fp sp bp id sid d1 d2 e c1 c2 bk pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames loadSessionPollSpec storeSessionPollSpec getIdentityKeyPairPollSpec getLocalRegistrationIdPollSpec saveIdentityPollSpec isTrustedIdentityPollSpec getIdentityPollSpec getSignedPreKeyPollSpec getPreKeyPollSpec removePreKeyPollSpec getKyberPreKeyPollSpec markKyberPreKeyUsedPollSpec
 
 end LibsignalBinary.Proofs.Cli.ExtDepsStoresSpecs

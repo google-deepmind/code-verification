@@ -22,12 +22,11 @@ import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768SubReloc
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Rodata
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024DotCommon
-import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot2
+import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvLoopsDecU
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvU
 import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleBridge1
 import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej0
-import LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsUV0a
 meta import ProofLib
 meta import GeneratedLean.CryptoAtoms
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
@@ -39,7 +38,7 @@ meta import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
 /-!
 # 4-Row `u' = NTT⁻¹(Âᵀ ∘ r̂') + e₁` Loop (`+0xa1dc .. +0xbc58`) (`KyberDecapsUV0`)
 
-Chains `KyberDecapsUV0a.kyber_decaps_dot_u_full_ok` (`+0xa1dc..+0xa528`),
+Chains `Ntt1024Dot.kyber_decaps_dot_u_full_ok` (`+0xa1dc..+0xa528`),
 `Ntt1024InvLoopsDecU.decUL2_spec` (`+0xa538..+0xa5a0`), `Ntt1024InvLoopsDecU.decUL4_spec`
 (`+0xa5ac..+0xa604`), and `Ntt1024InvU.decUInvNttPost_spec` (`+0xa604..+0xbc3c`) across rows
 `0..3`, establishing `u0..u3` at `spF + 0x7770 .. 0x7f70` while preserving the hoisted SIMD
@@ -55,11 +54,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsUV0
 
 open Arm64 (leBytes128 word32OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac Entails MachineRegs Reaches SepProp regsOwn ptsTo ptsToU128 ptsToUninit subPState
   bv64_aligned16_iff_mod16 sepConj_mono_left sepConj_elim_right
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   CodeAtom CodeAtomLoaded LinkPlacement RODataAtomLoaded relocSiteAt step_atom_pure_noReloc
 )
 open CryptoGames.MLKEM (
@@ -86,7 +85,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvBase (
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024DotCommon (
   reaches_enter_named_subAtom reaches_exit_named_subAtom
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot2 (DotDecUPost)
+open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot (DotDecUPost)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvLoopsDecU (
   InvDecUL2RegsPreserved InvDecUL4RegsPreserved decUL2_spec decUL4_spec
 )
@@ -98,7 +97,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleBridge1 (
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej0 (bind_regs_code)
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsCtx (Kyber1024LoadedCtx)
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsCbdE (DecapsULoopInitRegs)
-open LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsUV0a (kyber_decaps_dot_u_full_ok)
+open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot (kyber_decaps_dot_u_full_ok)
 
 /-! ## 1. Persistent Context & Bounds Helpers -/
 
@@ -121,8 +120,8 @@ attribute [local irreducible]
 
 private theorem extract_u_ctx (pl : LinkPlacement) :
     Kyber1024LoadedCtx pl ⊢ uCodeCtx pl ∗ Kyber1024LoadedCtx pl := by
-  refine Entails.trans (Carbon.extract_pers (ctx_decNeon pl)) ?_
-  refine Entails.trans (Carbon.sepConj_mono_right _ (Carbon.extract_pers (ctx_zeta pl))) ?_
+  refine Entails.trans (AtomSep.extract_pers (ctx_decNeon pl)) ?_
+  refine Entails.trans (AtomSep.sepConj_mono_right _ (AtomSep.extract_pers (ctx_zeta pl))) ?_
   dsimp only [uCodeCtx]; exact Entails.of_eq (by sep_perm)
 end ExtractCtx
 
@@ -177,7 +176,7 @@ private theorem step_dec_u_l2_prep {onExit : ProcessOutcome → Prop} {pl : Link
     codeAtomLoaded_subAtom decUL2PrepAtom_ok
   rw [hpc_in]
   refine Reaches.mono_pre
-    (Carbon.extract_pers ((by sep_cancel : _ ⊢ CodeAtomLoaded kyberDecapsNeonAtom pl).trans hsub)) ?_
+    (AtomSep.extract_pers ((by sep_cancel : _ ⊢ CodeAtomLoaded kyberDecapsNeonAtom pl).trans hsub)) ?_
   ntt768_chunk_steps to 0x10
   refine bind_regs_code fun rb' hrb' => ?_
   have hpc_out : plSub.atomAddr decUL2PrepAtom.id + 0x10#64 =

@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Syscalls.Common
+public import Arm64.Trusted.Syscalls.Include.Uapi
 
 /-!
 # Standard-Descriptor `ppoll` Probe
@@ -149,5 +149,18 @@ def execPpoll (s : State) : State :=
             s.setStatus (.Exception "unmodeled ppoll partial revents fault")
         else
           ((s.setMem m').writeReg64 Reg.x0 (BitVec.ofNat 64 count)).advancePC
+
+namespace Syscall
+
+/-- Single-entry dispatch table for `ppoll` (`73`). -/
+def pollTable : List (BitVec 64 × SyscallRel) :=
+  [(SYS_PPOLL, SvcRel.ofFn execPpoll)]
+
+/-- Bundle permitting `ppoll` (`73`) for startup `POLLNVAL` probing on `fd ∈ {0, 1, 2}`
+    (always reports `revents = 0` on open `.stdio`/`.localFile` fds; `POLLHUP`/`POLLERR` are not
+    modeled). -/
+def poll : SyscallRel := dispatch pollTable
+
+end Syscall
 
 end Arm64

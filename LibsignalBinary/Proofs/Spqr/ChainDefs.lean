@@ -35,13 +35,13 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.ChainDefs
 
 open Arm64
-open Carbon (
+open AtomSep (
   AbiSpec SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit
   sepExists_elim sepConj_mono sepConj_assoc
   pure_sepConj_elim_left pure_sepConj_intro_left pers_dup
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
   dataAtomRealizesSlice_bounds roDataAtomLoaded_noRelocs
 )
@@ -439,19 +439,7 @@ theorem leBytes32_rev32_64_eq_toBEBytes4 (v : BitVec 64) :
     ptsTo infoPtr dqInfo info ∗
     ptsTo outPtr .full (spqrHkdfWith F salt ikm info okmLen)
 
-theorem hkdfToSliceCallSpec_frameX16 (F : ShaState → List (BitVec 8) → ShaState)
-    (shaInv : SepProp) (dqSalt dqIkm dqInfo : Dfrac) (saltPtr ikmPtr infoPtr outPtr : BitVec 64)
-    (salt ikm info : List (BitVec 8)) (okmLen hkdfStackNeed : Nat) :
-    (hkdfToSliceCallSpec F shaInv dqSalt dqIkm dqInfo saltPtr ikmPtr infoPtr outPtr
-      salt ikm info okmLen hkdfStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem hkdfToSliceCallSpec_frameX30 (F : ShaState → List (BitVec 8) → ShaState)
-    (shaInv : SepProp) (dqSalt dqIkm dqInfo : Dfrac) (saltPtr ikmPtr infoPtr outPtr : BitVec 64)
-    (salt ikm info : List (BitVec 8)) (okmLen hkdfStackNeed : Nat) :
-    (hkdfToSliceCallSpec F shaInv dqSalt dqIkm dqInfo saltPtr ikmPtr infoPtr outPtr
-      salt ikm info okmLen hkdfStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames hkdfToSliceCallSpec
 
 /-- Parameterized AAPCS64 contract for `<[&[u8]]>::concat` (`sliceConcatAtom`) on a 2-element
 slice `[bs0, bs1]`: `concat(outVecPtr @ x0, slicesPtr @ x1, 2 @ x2)` writes
@@ -493,21 +481,7 @@ slice `[bs0, bs1]`: `concat(outVecPtr @ x0, slicesPtr @ x1, 2 @ x2)` writes
     ptsTo p1 dq1 bs1 ∗
     heap (physAvail - costP) (slotsAvail - costS)
 
-theorem sliceConcat2CallSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (dq0 dq1 : Dfrac)
-    (outVecPtr slicesPtr p0 p1 : BitVec 64) (bs0 bs1 : List (BitVec 8))
-    (physAvail slotsAvail concatStackNeed : Nat) :
-    (sliceConcat2CallSpec heap block dq0 dq1 outVecPtr slicesPtr p0 p1 bs0 bs1
-      physAvail slotsAvail concatStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem sliceConcat2CallSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (dq0 dq1 : Dfrac)
-    (outVecPtr slicesPtr p0 p1 : BitVec 64) (bs0 bs1 : List (BitVec 8))
-    (physAvail slotsAvail concatStackNeed : Nat) :
-    (sliceConcat2CallSpec heap block dq0 dq1 outVecPtr slicesPtr p0 p1 bs0 bs1
-      physAvail slotsAvail concatStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sliceConcat2CallSpec
 
 /-! ## 6. `EpochSecretOwn`, `SendKeyResultOwn`, & `VecDequeChainEpochWithCapOwn` -/
 

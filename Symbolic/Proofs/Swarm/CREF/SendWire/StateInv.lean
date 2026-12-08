@@ -77,8 +77,7 @@ theorem getLocalState_fst_append_non_st {E : Type} [ExecTraceTypes.Has E] (tr : 
         simp [Trace.at?, DY.Trace.append_eq_1, DY.Trace.at_eq_2, DY.Trace.length_eq_2, hnone]
       rw [h1, at?_eq_none_of_not_lt tr hlt]
     · have hge : ¬ idx < (tr.append e).length := by
-        simp only [DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2]; omega
+        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
       rw [at?_eq_none_of_not_lt _ hge, at?_eq_none_of_not_lt tr hlt]
 
 private theorem list_all_eq_of_mem {α : Type} {l : List α} {f g : α → Bool}
@@ -86,23 +85,20 @@ private theorem list_all_eq_of_mem {α : Type} {l : List α} {f g : α → Bool}
   induction l with
   | nil => rfl
   | cons a t ih =>
-    simp only [List.all_cons, h a List.mem_cons_self,
-      ih (fun x hx => h x (List.mem_cons_of_mem a hx))]
+    simp only [List.all_cons, h a List.mem_cons_self, ih (fun x hx => h x (List.mem_cons_of_mem a hx))]
 
 unseal DY.Bytes in
 private instance subFunction_gKdf0 (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKdf interpretation) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kdfFuns,
-      DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 theorem gamma_hmac_eq (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (s m : DY.Bytes) :
     gamma interpretation S g (DY.Libsignal.TripleRatchet.hmac s m) =
       ByteSpecs.hmacWith (DY.Libsignal.Refinement.sha256CompressFunction interpretation)
         (gamma interpretation S g s) (gamma interpretation S g m) := by
-  show (gamma' interpretation S g
-    (({salt := s, ikm := m} : DY.KdfExtract.KdfExtract.SubF DY.Bytes).pack)).bytes = _
+  show (gamma' interpretation S g (({salt := s, ikm := m} : DY.KdfExtract.KdfExtract.SubF DY.Bytes).pack)).bytes = _
   unfold gamma'
   rw [DY.Bytes.rec_eq (concretizeKdf interpretation) (concretizeAll interpretation S g)]
   rfl
@@ -132,10 +128,8 @@ private theorem mem_newIndices_loc {tr0 tr : ExecTrace} {i : Nat} :
     i ∈ newIndices tr0 tr ↔ tr0.length ≤ i ∧ i < tr.length := by
   simp only [newIndices, List.mem_range'_1]; omega
 
-private theorem newRandoms_append_rnd_loc {tr0 tr : ExecTrace}
-    (h : tr0.length ≤ tr.length) (n : Nat) :
-    newRandoms tr0 (tr.append (DY.Random.ExecEntryT.mk n)) =
-      newRandoms tr0 tr ++ [(randTerm tr.length n, n)] :=
+private theorem newRandoms_append_rnd_loc {tr0 tr : ExecTrace} (h : tr0.length ≤ tr.length) (n : Nat) :
+    newRandoms tr0 (tr.append (DY.Random.ExecEntryT.mk n)) = newRandoms tr0 tr ++ [(randTerm tr.length n, n)] :=
   _root_.Symbolic.Swarm.CREF.newRandoms_append_rnd h n
 
 private theorem exposures_eq_nil_loc {tr tr' : ExecTrace}
@@ -143,32 +137,26 @@ private theorem exposures_eq_nil_loc {tr tr' : ExecTrace}
     exposures tr tr' = [] :=
   _root_.Symbolic.Swarm.CREF.exposures_eq_nil h
 
-private theorem getEventAt_append_non_pq {E : Type} [ExecTraceTypes.Has E]
-    (tr : ExecTrace) (e : E)
+private theorem getEventAt_append_non_pq {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
     (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
       Option (ProtocolEvent.ExecEntryT PQXDH.PQXDHEvent)) = none)
     (j : Nat) :
     (tr.append e).getEventAt PQXDH.PQXDHEvent j = tr.getEventAt PQXDH.PQXDHEvent j := by
   simp only [DY.Trace.getEventAt_eq_1, at?_append_non_entry tr e hnone]
 
-private theorem getEventAt_append_non_tr_ev {E : Type} [ExecTraceTypes.Has E]
-    (tr : ExecTrace) (e : E)
-    (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
-      Option TREntry) = none)
-    (j : Nat) :
+private theorem getEventAt_append_non_tr_ev {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
+    (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none) (j : Nat) :
     (tr.append e).getEventAt TREvent j = tr.getEventAt TREvent j := by
   simp only [DY.Trace.getEventAt_eq_1, at?_append_non_entry tr e hnone]
 
 theorem visOf_encryptAbort_of_some {me : Participant} {stateIdx : Nat} {tr : ExecTrace}
-    {st : TRState}
-    (hst : ((PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run tr).1 = some st) :
+    {st : TRState} (hst : ((PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run tr).1 = some st) :
     (Move.encryptAbort me stateIdx).vis tr = [trEntry .pt (randTerm tr.length 32)] := by
   have hnext := encryptAbort_next_of_some hst
   rw [vis_encryptAbort hnext, newRandoms_append_rnd_loc (Nat.le_refl _) 32]
   have hself : newRandoms tr tr = [] := by simp [newRandoms, newIndices]
   rw [hself, List.nil_append]
-  change (trEntry .pt (randTerm tr.length 32) :: []) ++
-    exposures tr (tr.append (⟨32⟩ : DY.Random.ExecEntryT)) = _
+  change (trEntry .pt (randTerm tr.length 32) :: []) ++ exposures tr (tr.append (⟨32⟩ : DY.Random.ExecEntryT)) = _
   have hexp : exposures tr (tr.append (⟨32⟩ : DY.Random.ExecEntryT)) = [] := by
     apply exposures_eq_nil_loc
     intro j hj
@@ -190,32 +178,26 @@ theorem eventLoggedAt_encTr_of_lt (tr : ExecTrace) (me : Participant) (stateIdx 
 
 theorem getLocalState_fst_encTr_of_lt (tr : ExecTrace) (me q : Participant)
     (stateIdx coinsLen : Nat) (st : TRState) {i : Nat} (hi : i < tr.length) :
-    ((PersistentLocalState.getLocalState q i : Traceful TRState).run
-        (encTr tr me stateIdx coinsLen st)).1 =
+    ((PersistentLocalState.getLocalState q i : Traceful TRState).run (encTr tr me stateIdx coinsLen st)).1 =
       ((PersistentLocalState.getLocalState q i : Traceful TRState).run tr).1 := by
   rw [getLocalState_fst, getLocalState_fst, at?_encTr_of_lt _ _ _ _ _ hi]
 
-theorem getLocalState_fst_encTr_new (tr : ExecTrace) (me : Participant)
-    (stateIdx coinsLen : Nat) (st : TRState) :
+theorem getLocalState_fst_encTr_new (tr : ExecTrace) (me : Participant) (stateIdx coinsLen : Nat) (st : TRState) :
     ((PersistentLocalState.getLocalState me (tr.length + 5) : Traceful TRState).run
         (encTr tr me stateIdx coinsLen st)).1 =
       some (encSt st coinsLen tr.length) := by
   rw [getLocalState_fst]
   unfold encTr; dsimp only
   rw [at?_append_of_lt _ _ (by
-        simp only [DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2]; omega),
+        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
       at?_append_eq_some _ _ (by
-        simp only [DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2])]
+        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2])]
   simp
 
-theorem getLocalState_fst_append_st_cases (tr : ExecTrace) (me q : Participant)
-    (st st_q : TRState) (i : Nat)
+theorem getLocalState_fst_append_st_cases (tr : ExecTrace) (me q : Participant) (st st_q : TRState) (i : Nat)
     (h : ((PersistentLocalState.getLocalState q i : Traceful TRState).run
       (tr.append (⟨⟨me, st⟩⟩ : StEntry))).1 = some st_q) :
-    ((PersistentLocalState.getLocalState q i : Traceful TRState).run tr).1 = some st_q ∨
-      st_q = st := by
+    ((PersistentLocalState.getLocalState q i : Traceful TRState).run tr).1 = some st_q ∨ st_q = st := by
   rw [getLocalState_fst] at h
   by_cases hlt : i < tr.length
   · rw [at?_append_of_lt _ _ hlt, ← getLocalState_fst] at h; exact Or.inl h
@@ -226,8 +208,7 @@ theorem getLocalState_fst_append_st_cases (tr : ExecTrace) (me q : Participant)
         exact Or.inr (Option.some.inj h).symm
       · rw [ite_eq_right_iff.mpr fun hc => absurd hc hq] at h; cases h
     · have hge : ¬ i < (tr.append (⟨⟨me, st⟩⟩ : StEntry)).length := by
-        simp only [DY.Trace.append_eq_1,
-          DY.Trace.length_eq_2]; omega
+        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
       rw [at?_eq_none_of_not_lt _ hge] at h; cases h
 
 theorem getLocalState_fst_encTr_cases (tr : ExecTrace) (me q : Participant)
@@ -238,8 +219,7 @@ theorem getLocalState_fst_encTr_cases (tr : ExecTrace) (me q : Participant)
       st_q = encSt st coinsLen tr.length := by
   unfold encTr at h; dsimp only at h
   rw [getLocalState_fst_append_non_st _ _ rfl] at h
-  rcases getLocalState_fst_append_st_cases _ me q
-      (encSt st coinsLen tr.length) st_q i h with h1 | h2
+  rcases getLocalState_fst_append_st_cases _ me q (encSt st coinsLen tr.length) st_q i h with h1 | h2
   · rw [getLocalState_fst_append_non_st _ _ rfl, getLocalState_fst_append_non_st _ _ rfl,
         getLocalState_fst_append_non_st _ _ rfl, getLocalState_fst_append_non_st _ _ rfl,
         getLocalState_fst_append_non_st _ _ rfl] at h1
@@ -251,13 +231,11 @@ theorem isCurrentSnapshot_append_st_self (tr : ExecTrace) (me : Participant) (st
   sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]
   rw [at?_append_eq_some _ _ rfl]; dsimp only
   have hlen : (tr.append (⟨⟨me, st⟩⟩ : StEntry)).length - (tr.length + 1) = 0 := by
-    simp only [DY.Trace.append_eq_1,
-      DY.Trace.length_eq_2]; omega
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
   rw [hlen]; rfl
 
 theorem isCurrentSnapshot_append_st_of_ne (tr : ExecTrace) (me q : Participant)
-    (st st_q : TRState) (stateIdx : Nat) (hq : q ≠ me)
-    (ht : (tr.at? stateIdx : Option StEntry) = some ⟨⟨q, st_q⟩⟩)
+    (st st_q : TRState) (stateIdx : Nat) (hq : q ≠ me) (ht : (tr.at? stateIdx : Option StEntry) = some ⟨⟨q, st_q⟩⟩)
     (hcur : isCurrentSnapshot tr stateIdx = true) :
     isCurrentSnapshot (tr.append (⟨⟨me, st⟩⟩ : StEntry)) stateIdx = true := by
   have hlt : stateIdx < tr.length := by
@@ -265,10 +243,8 @@ theorem isCurrentSnapshot_append_st_of_ne (tr : ExecTrace) (me q : Participant)
     rw [ht] at this; exact this
   sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?] at hcur ⊢
   rw [at?_append_of_lt _ _ hlt]; rw [ht] at hcur ⊢; dsimp only at hcur ⊢
-  have hlen : (tr.append (⟨⟨me, st⟩⟩ : StEntry)).length - (stateIdx + 1) =
-      (tr.length - (stateIdx + 1)) + 1 := by
-    simp only [DY.Trace.append_eq_1,
-      DY.Trace.length_eq_2]; omega
+  have hlen : (tr.append (⟨⟨me, st⟩⟩ : StEntry)).length - (stateIdx + 1) = (tr.length - (stateIdx + 1)) + 1 := by
+    simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega
   have hsum : (stateIdx + 1) + 1 * (tr.length - (stateIdx + 1)) = tr.length := by omega
   rw [hlen, List.range'_concat, hsum, List.all_append, List.all_cons, List.all_nil,
       at?_append_eq_some _ _ rfl]; dsimp only
@@ -277,8 +253,7 @@ theorem isCurrentSnapshot_append_st_of_ne (tr : ExecTrace) (me q : Participant)
   have hj_lt : j < tr.length := by rw [List.mem_range'_1] at hj; omega
   rw [at?_append_of_lt _ _ hj_lt]
 
-theorem isCurrentSnapshot_encTr_new (tr : ExecTrace) (me : Participant)
-    (stateIdx coinsLen : Nat) (st : TRState) :
+theorem isCurrentSnapshot_encTr_new (tr : ExecTrace) (me : Participant) (stateIdx coinsLen : Nat) (st : TRState) :
     isCurrentSnapshot (encTr tr me stateIdx coinsLen st) (tr.length + 5) = true := by
   unfold encTr; dsimp only
   rw [isCurrentSnapshot_append_non_st _ _ rfl]
@@ -287,8 +262,7 @@ theorem isCurrentSnapshot_encTr_new (tr : ExecTrace) (me : Participant)
 
 theorem isCurrentSnapshot_encTr_of_ne (tr : ExecTrace) (me q : Participant)
     (stateIdx coinsLen : Nat) (st st_q : TRState) (idx : Nat) (hq : q ≠ me)
-    (ht : (tr.at? idx : Option StEntry) = some ⟨⟨q, st_q⟩⟩)
-    (hcur : isCurrentSnapshot tr idx = true) :
+    (ht : (tr.at? idx : Option StEntry) = some ⟨⟨q, st_q⟩⟩) (hcur : isCurrentSnapshot tr idx = true) :
     isCurrentSnapshot (encTr tr me stateIdx coinsLen st) idx = true := by
   have hlt : idx < tr.length := by
     have := Trace.at?_eq_some_implies_length_le (EntryT := StEntry) tr idx
@@ -297,17 +271,13 @@ theorem isCurrentSnapshot_encTr_of_ne (tr : ExecTrace) (me q : Participant)
   rw [isCurrentSnapshot_append_non_st _ _ rfl]
   refine isCurrentSnapshot_append_st_of_ne _ me q _ st_q idx hq ?_ ?_
   · rw [at?_append_of_lt _ _ (by
-          simp only [DY.Trace.append_eq_1,
-            DY.Trace.length_eq_2]; omega),
+          simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
         at?_append_of_lt _ _ (by
-          simp only [DY.Trace.append_eq_1,
-            DY.Trace.length_eq_2]; omega),
+          simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
         at?_append_of_lt _ _ (by
-          simp only [DY.Trace.append_eq_1,
-            DY.Trace.length_eq_2]; omega),
+          simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
         at?_append_of_lt _ _ (by
-          simp only [DY.Trace.append_eq_1,
-            DY.Trace.length_eq_2]; omega),
+          simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
         at?_append_of_lt _ _ hlt, ht]
   · rw [isCurrentSnapshot_append_non_st _ _ rfl, isCurrentSnapshot_append_non_st _ _ rfl,
         isCurrentSnapshot_append_non_st _ _ rfl, isCurrentSnapshot_append_non_st _ _ rfl,
@@ -316,17 +286,13 @@ theorem isCurrentSnapshot_encTr_of_ne (tr : ExecTrace) (me q : Participant)
 
 /-- `TRNsBound` step for `Move.encrypt` with optional prekey wrapping `wrap`. -/
 theorem trNsBound_snoc_encrypt_wrap {r₀ : ProtocolSetup} {ms₁ : List Move} {sent : List HwBytes}
-    {p : Participant} {stateIdx coinsLen : Nat} {wrap : Option (Nat × Nat)} {st : TRState}
-    (body : HwBytes)
-    (hnsBound : TRNsBound r₀ ms₁ sent)
-    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run
+    {p : Participant} {stateIdx coinsLen : Nat} {wrap : Option (Nat × Nat)} {st : TRState} (body : HwBytes)
+    (hnsBound : TRNsBound r₀ ms₁ sent) (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run
       (runTraceMoves r₀ ms₁)).1 = some st)
     (hns : st.ns ≠ TripleRatchet.u32Max) :
-    TRNsBound r₀
-      (ms₁ ++ [Move.encrypt p stateIdx coinsLen ((runTraceMoves r₀ ms₁).length + 2) wrap])
+    TRNsBound r₀ (ms₁ ++ [Move.encrypt p stateIdx coinsLen ((runTraceMoves r₀ ms₁).length + 2) wrap])
       (sent ++ [body]) := by
-  have htr : runTraceMoves r₀
-      (ms₁ ++ [Move.encrypt p stateIdx coinsLen ((runTraceMoves r₀ ms₁).length + 2) wrap]) =
+  have htr : runTraceMoves r₀ (ms₁ ++ [Move.encrypt p stateIdx coinsLen ((runTraceMoves r₀ ms₁).length + 2) wrap]) =
       encTr (runTraceMoves r₀ ms₁) p stateIdx coinsLen st := by
     rw [runTrace_snoc, encrypt_wrap_next_of_some (wrap := wrap) hst hns]
   intro q idx st_q hst_q
@@ -344,8 +310,7 @@ theorem trNsBound_snoc_encrypt_wrap {r₀ : ProtocolSetup} {ms₁ : List Move} {
     dsimp only [encSt]
     omega
 
-theorem bobDoneBaseKeys_append_non_pq {E : Type} [ExecTraceTypes.Has E]
-    (tr : ExecTrace) (e : E)
+theorem bobDoneBaseKeys_append_non_pq {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
     (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
       Option (ProtocolEvent.ExecEntryT PQXDH.PQXDHEvent)) = none) :
     bobDoneBaseKeys (tr.append e) = bobDoneBaseKeys tr := by
@@ -360,12 +325,10 @@ theorem bobDoneBaseKeys_append_non_pq {E : Type} [ExecTraceTypes.Has E]
   refine List.filterMap_congr fun i _ => ?_
   rw [getEventAt_append_non_pq tr e hnone]
 
-theorem bobDoneBaseKeys_encTr (tr : ExecTrace) (me : Participant) (stateIdx coinsLen : Nat)
-    (st : TRState) :
+theorem bobDoneBaseKeys_encTr (tr : ExecTrace) (me : Participant) (stateIdx coinsLen : Nat) (st : TRState) :
     bobDoneBaseKeys (encTr tr me stateIdx coinsLen st) = bobDoneBaseKeys tr := by
   unfold encTr; dsimp only
-  rw [bobDoneBaseKeys_append_non_pq _ _ rfl,
-      bobDoneBaseKeys_append_non_pq _ _ rfl,
+  rw [bobDoneBaseKeys_append_non_pq _ _ rfl, bobDoneBaseKeys_append_non_pq _ _ rfl,
       bobDoneBaseKeys_append_non_pq _ _ rfl,
       bobDoneBaseKeys_append_non_pq _ _ rfl,
       bobDoneBaseKeys_append_non_pq _ _ rfl,
@@ -374,8 +337,7 @@ theorem bobDoneBaseKeys_encTr (tr : ExecTrace) (me : Participant) (stateIdx coin
 
 theorem bobDoneBaseKeys_snoc_encrypt_wrap {r₀ : ProtocolSetup} {ms : List Move}
     {p : Participant} {stateIdx coinsLen : Nat} {wrap : Option (Nat × Nat)} {st : TRState}
-    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run
-      (runTraceMoves r₀ ms)).1 = some st)
+    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run (runTraceMoves r₀ ms)).1 = some st)
     (hns : st.ns ≠ TripleRatchet.u32Max) :
     bobDoneBaseKeys (runTraceMoves r₀
       (ms ++ [Move.encrypt p stateIdx coinsLen ((runTraceMoves r₀ ms).length + 2) wrap])) =

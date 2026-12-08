@@ -50,15 +50,12 @@ theorem macKdfSafe_c_trunc8_inv_strong (r₀ : ProtocolSetup) (ms : List Move) (
     (hreach : (runTraceMoves r₀ ms).Reachable reachability)
     (hknows : (Trunc.trunc8 inp₀).AttackerKnows (runTraceMoves r₀ ms)) :
     inp₀.AttackerKnows (runTraceMoves r₀ ms) ∨
-    ∃ (pqSalt seed myIk peerIk a : DY.Bytes) (ns pn : UInt32) (m pqMsg : DY.Bytes)
-      (t_s : Nat) (st_s : TRState),
-      inp₀ = hmac (trMsgKeys pqSalt seed).macKey
-        (Concat.concat myIk (Concat.concat peerIk
+    ∃ (pqSalt seed myIk peerIk a : DY.Bytes) (ns pn : UInt32) (m pqMsg : DY.Bytes) (t_s : Nat) (st_s : TRState),
+      inp₀ = hmac (trMsgKeys pqSalt seed).macKey (Concat.concat myIk (Concat.concat peerIk
           (trHonestWireMsg (dhPk a) ns pn
             (SymEnc.symEnc (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv m) pqMsg))) ∧
       pqSalt.AttackerKnows (runTraceMoves r₀ ms) ∧
-      (Concat.concat
-        (trHonestWireMsg (dhPk a) ns pn
+      (Concat.concat (trHonestWireMsg (dhPk a) ns pn
           (SymEnc.symEnc (trMsgKeys pqSalt seed).cipherKey (trMsgKeys pqSalt seed).iv m) pqMsg)
         (Trunc.trunc8 inp₀)).AttackerKnows (runTraceMoves r₀ ms) ∧
       a = randTerm t_s 32 ∧
@@ -84,29 +81,19 @@ then either `inp₀` is attacker-known or `AuthenticDecryptRep` holds. -/
 theorem g1b_honest_send_branch_strong
     (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
-    (b ptext : HwBytes) (parsed : SignalMessage)
-    (hSkel : HonestSkelUniq interpretation r₀ S g ms)
-    (hIk : AvailableIkShapeId r₀ ms)
-    (hreach : (runTraceMoves r₀ ms).Reachable reachability)
-    (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed)
-    (t₀ : DY.Bytes) (msg₀ : TRSignalMsg)
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
+    (b ptext : HwBytes) (parsed : SignalMessage) (hSkel : HonestSkelUniq interpretation r₀ S g ms)
+    (hIk : AvailableIkShapeId r₀ ms) (hreach : (runTraceMoves r₀ ms).Reachable reachability)
+    (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed) (t₀ : DY.Bytes) (msg₀ : TRSignalMsg)
+    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
     (st₀ : TRState) (hst₀ : st₀ ∈ availableStates r₀ (runTraceMoves r₀ ms))
-    (mkSeed : DY.Bytes) (hseed : recvSeed st₀ msg₀ = some mkSeed)
-    (k_own : DY.Bytes)
-    (hDecOk : interpretation aesCbcDecryptSymbol
-      [parsed.ciphertext,
+    (mkSeed : DY.Bytes) (hseed : recvSeed st₀ msg₀ = some mkSeed) (k_own : DY.Bytes)
+    (hDecOk : interpretation aesCbcDecryptSymbol [parsed.ciphertext,
        gamma interpretation S g (trMsgKeys k_own mkSeed).cipherKey,
        (gamma interpretation S g (trMsgKeys k_own mkSeed).iv).take 16] = some ptext)
-    (salt₁ inp₀ : DY.Bytes)
-    (hsalt_gamma : gamma interpretation S g salt₁ = gamma interpretation S g k_own)
-    (hmac_eq : msg₀.mac = Trunc.trunc8 inp₀)
-    (htrunc_ak : (Trunc.trunc8 inp₀).AttackerKnows (runTraceMoves r₀ ms))
-    (hsh_inp : (gamma' interpretation S g inp₀).shape =
-      (gamma' interpretation S g
-        (hmac (trMsgKeys salt₁ mkSeed).macKey
-          (Concat.concat st₀.peerIk (Concat.concat st₀.myIk msg₀.wire)))).shape) :
+    (salt₁ inp₀ : DY.Bytes) (hsalt_gamma : gamma interpretation S g salt₁ = gamma interpretation S g k_own)
+    (hmac_eq : msg₀.mac = Trunc.trunc8 inp₀) (htrunc_ak : (Trunc.trunc8 inp₀).AttackerKnows (runTraceMoves r₀ ms))
+    (hsh_inp : (gamma' interpretation S g inp₀).shape = (gamma' interpretation S g
+        (hmac (trMsgKeys salt₁ mkSeed).macKey (Concat.concat st₀.peerIk (Concat.concat st₀.myIk msg₀.wire)))).shape) :
     inp₀.AttackerKnows (runTraceMoves r₀ ms) ∨
     AuthenticDecryptRep interpretation r₀ S g ms b ptext msg₀ st₀ mkSeed k_own := by
   rcases macKdfSafe_c_trunc8_inv_strong r₀ ms inp₀ hreach htrunc_ak with
@@ -114,41 +101,30 @@ theorem g1b_honest_send_branch_strong
       hinp_eq, hpq_ak, ht'_ak, ha_eq, hst_s, hmyIk_s, hpeerIk_s, hseed_s⟩
   · exact Or.inl hinp_ak
   · right
-    have hmac_eq' : msg₀.mac =
-        computeMac (trMsgKeys pqSalt' seed').macKey myIk' peerIk'
+    have hmac_eq' : msg₀.mac = computeMac (trMsgKeys pqSalt' seed').macKey myIk' peerIk'
           (trHonestWireMsg (dhPk a') ns' pn'
             (SymEnc.symEnc (trMsgKeys pqSalt' seed').cipherKey (trMsgKeys pqSalt' seed').iv m')
             pqMsg') := by
       unfold computeMac
       rw [← hinp_eq]
       exact hmac_eq
-    have hsh_inp' :
-        (gamma' interpretation S g
-          (hmac (trMsgKeys pqSalt' seed').macKey
-            (Concat.concat myIk' (Concat.concat peerIk'
-              (trHonestWireMsg (dhPk a') ns' pn'
+    have hsh_inp' : (gamma' interpretation S g (hmac (trMsgKeys pqSalt' seed').macKey
+            (Concat.concat myIk' (Concat.concat peerIk' (trHonestWireMsg (dhPk a') ns' pn'
                 (SymEnc.symEnc (trMsgKeys pqSalt' seed').cipherKey (trMsgKeys pqSalt' seed').iv m')
                 pqMsg'))))).shape =
-        (gamma' interpretation S g
-          (hmac (trMsgKeys salt₁ mkSeed).macKey
+        (gamma' interpretation S g (hmac (trMsgKeys salt₁ mkSeed).macKey
             (Concat.concat st₀.peerIk (Concat.concat st₀.myIk msg₀.wire)))).shape := by
       rw [← hinp_eq]
       exact hsh_inp
-    have ht'_kn' :
-        (Concat.concat
-          (trHonestWireMsg (dhPk a') ns' pn'
+    have ht'_kn' : (Concat.concat (trHonestWireMsg (dhPk a') ns' pn'
             (SymEnc.symEnc (trMsgKeys pqSalt' seed').cipherKey (trMsgKeys pqSalt' seed').iv m')
             pqMsg')
           msg₀.mac).AttackerKnows (runTraceMoves r₀ ms) := by
       rw [hmac_eq]
       exact ht'_ak
-    obtain ⟨_, hseed_sh, hmyIk_sh, hpeerIk_sh, hwire_sh⟩ :=
-      shape_inp_honest_inj interpretation S g hsh_inp'
-    obtain ⟨v₀, pc₀, ev₀, hwire₀_eq, _⟩ :=
-      parseTrSignalMsg_eq_some_inv hparse₀
-    have hwire_sh' :
-        (gamma' interpretation S g
-          (DY.TrWire.trWireMsg messageVersion (dhPk a') ns' pn'
+    obtain ⟨_, hseed_sh, hmyIk_sh, hpeerIk_sh, hwire_sh⟩ := shape_inp_honest_inj interpretation S g hsh_inp'
+    obtain ⟨v₀, pc₀, ev₀, hwire₀_eq, _⟩ := parseTrSignalMsg_eq_some_inv hparse₀
+    have hwire_sh' : (gamma' interpretation S g (DY.TrWire.trWireMsg messageVersion (dhPk a') ns' pn'
             (SymEnc.symEnc (trMsgKeys pqSalt' seed').cipherKey (trMsgKeys pqSalt' seed').iv m')
             pqMsg' DY.TrWire.canonicalVariation)).shape =
         (gamma' interpretation S g
@@ -156,8 +132,7 @@ theorem g1b_honest_send_branch_strong
       rw [← hwire₀_eq]
       exact hwire_sh
     obtain ⟨_, _, hrk_sh, _, _, _, _, _⟩ :=
-      trWire_shape_eq_imp_addr_eq interpretation interpretation S S g g
-        messageVersion (dhPk a') ns' pn'
+      trWire_shape_eq_imp_addr_eq interpretation interpretation S S g g messageVersion (dhPk a') ns' pn'
         (SymEnc.symEnc (trMsgKeys pqSalt' seed').cipherKey (trMsgKeys pqSalt' seed').iv m')
         pqMsg' DY.TrWire.canonicalVariation
         v₀ msg₀.ratchetKey msg₀.counter pc₀ msg₀.ciphertext msg₀.pqRatchet ev₀

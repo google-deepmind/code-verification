@@ -39,8 +39,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768InvNttLoops
 
 open Arm64 (leBytes128 word32OfBytesLE word64OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac SepProp Entails MachineRegs Reaches subPState regsOwn ptsTo)
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep (Dfrac SepProp Entails MachineRegs Reaches subPState regsOwn ptsTo)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom
   libcrux_ml_kem_cst16_off3f0Atom libcrux_ml_kem_cst16_off400Atom
@@ -118,31 +118,31 @@ private theorem roData_zetas_slice (pl0 : LinkPlacement) {off len : Nat}
     RODataAtomLoaded zetasAtom pl0 ⊢
       RODataAtomLoaded zetasAtom pl0 ∗
         ptsTo (pl0.atomAddr zetasAtom.id + BitVec.ofNat 64 off) .discarded
-          (Carbon.Pure.readSlice zetasAtom.bytes off len) := by
-  conv => lhs; rw [Carbon.pers_dup (RODataAtomLoaded zetasAtom pl0)]
+          (AtomSep.Pure.readSlice zetasAtom.bytes off len) := by
+  conv => lhs; rw [AtomSep.pers_dup (RODataAtomLoaded zetasAtom pl0)]
   have hsize : zetasAtom.size = 256 := rfl
-  exact Carbon.sepConj_mono_right _
-    (Carbon.ObjLink.roDataAtomLoaded_extract_slice (atom := zetasAtom) (pl := pl0)
+  exact AtomSep.sepConj_mono_right _
+    (AtomSep.ObjLink.roDataAtomLoaded_extract_slice (atom := zetasAtom) (pl := pl0)
       (off := off) (len := len) (by omega) rfl rfl)
 
 @[simp] private theorem word128OfBytesLE_pair_0 (a b : BitVec 128) :
     word128OfBytesLE (leBytes128 a ++ leBytes128 b) 0 = a := by
   have hlen : 0 + 16 ≤ (leBytes128 a ++ leBytes128 b).length := by
-    rw [List.length_append, Carbon.length_leBytes128, Carbon.length_leBytes128]; omega
-  have h := congrArg (fun l => word128OfBytesLE l 0) (Carbon.Pure.leBytes128_word128OfBytesLE hlen)
-  rw [Carbon.Pure.word128OfBytesLE_leBytes128, List.drop_zero,
-    List.take_left' (Carbon.length_leBytes128 a), Carbon.Pure.word128OfBytesLE_leBytes128] at h
+    rw [List.length_append, AtomSep.length_leBytes128, AtomSep.length_leBytes128]; omega
+  have h := congrArg (fun l => word128OfBytesLE l 0) (AtomSep.Pure.leBytes128_word128OfBytesLE hlen)
+  rw [AtomSep.Pure.word128OfBytesLE_leBytes128, List.drop_zero,
+    List.take_left' (AtomSep.length_leBytes128 a), AtomSep.Pure.word128OfBytesLE_leBytes128] at h
   exact h
 
 @[simp] private theorem word128OfBytesLE_pair_16 (a b : BitVec 128) :
     word128OfBytesLE (leBytes128 a ++ leBytes128 b) 16 = b := by
   have hlen : 16 + 16 ≤ (leBytes128 a ++ leBytes128 b).length := by
-    rw [List.length_append, Carbon.length_leBytes128, Carbon.length_leBytes128]
-  have h := congrArg (fun l => word128OfBytesLE l 0) (Carbon.Pure.leBytes128_word128OfBytesLE hlen)
+    rw [List.length_append, AtomSep.length_leBytes128, AtomSep.length_leBytes128]
+  have h := congrArg (fun l => word128OfBytesLE l 0) (AtomSep.Pure.leBytes128_word128OfBytesLE hlen)
   have hdr : ((leBytes128 a ++ leBytes128 b).drop 16).take 16 = leBytes128 b := by
-    rw [List.drop_left' (Carbon.length_leBytes128 a)]
-    exact List.take_of_length_le (by rw [Carbon.length_leBytes128])
-  rw [Carbon.Pure.word128OfBytesLE_leBytes128, hdr, Carbon.Pure.word128OfBytesLE_leBytes128] at h
+    rw [List.drop_left' (AtomSep.length_leBytes128 a)]
+    exact List.take_of_length_le (by rw [AtomSep.length_leBytes128])
+  rw [AtomSep.Pure.word128OfBytesLE_leBytes128, hdr, AtomSep.Pure.word128OfBytesLE_leBytes128] at h
   exact h
 
 private theorem bind_regs_after_code {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -153,7 +153,7 @@ private theorem bind_regs_after_code {onExit : ProcessOutcome → Prop} {pc : Bi
 
 @[simp] private theorem vec16PairsFrom_zero (base : BitVec 64) (dq : Dfrac)
     (vecs : Fin 32 → BitVec 128) (s : Nat) :
-    vec16PairsFrom base dq vecs s 0 = Carbon.emp := rfl
+    vec16PairsFrom base dq vecs s 0 = AtomSep.emp := rfl
 
 private theorem vec16PairsFrom_succ (base : BitVec 64) (dq : Dfrac)
     (vecs : Fin 32 → BitVec 128) (s n : Nat) :
@@ -175,7 +175,7 @@ private theorem vec16PairsFrom_append1 (base : BitVec 64) (dq : Dfrac)
   | succ m ih =>
     rw [vec16PairsFrom_succ base dq vecs s m, vec16PairsFrom_succ base dq vecs s (m + 1)]
     have hadd : s + (m + 1) = (s + 1) + m := by omega
-    rw [Carbon.sepConj_assoc, hadd, ih (s + 1)]
+    rw [AtomSep.sepConj_assoc, hadd, ih (s + 1)]
 
 private theorem bv64_32_mul_succ (c : Nat) :
     BitVec.ofNat 64 (32 * c) + 32#64 = BitVec.ofNat 64 (32 * (c + 1)) := by
@@ -260,12 +260,12 @@ private theorem step_stage1_iter {onExit : ProcessOutcome → Prop} {plSub pl0 :
   have hsl : (RODataAtomLoaded zetasAtom pl0) ⊢
       RODataAtomLoaded zetasAtom pl0 ∗
         ptsTo (pl0.atomAddr zetasAtom.id + BitVec.ofNat 64 (248 - 8 * c)) .discarded
-          (Carbon.Pure.readSlice zetasAtom.bytes (248 - 8 * c) 8) :=
+          (AtomSep.Pure.readSlice zetasAtom.bytes (248 - 8 * c) 8) :=
     roData_zetas_slice pl0 (by omega)
   refine Reaches.mono_pre
-    (Carbon.sepConj_mono (Entails.refl _) (Carbon.sepConj_mono hsl (Entails.refl _))) ?_
-  have hlen8 : (Carbon.Pure.readSlice zetasAtom.bytes (248 - 8 * c) 8).length = 8 :=
-    Carbon.Pure.readSlice_length (by rw [zetas_len]; omega)
+    (AtomSep.sepConj_mono (Entails.refl _) (AtomSep.sepConj_mono hsl (Entails.refl _))) ?_
+  have hlen8 : (AtomSep.Pure.readSlice zetasAtom.bytes (248 - 8 * c) 8).length = 8 :=
+    AtomSep.Pure.readSlice_length (by rw [zetas_len]; omega)
   unfold stage1Regs
   ntt768_chunk_steps (chunk := 32, latch := false) to 0x6c
   apply bind_regs_after_code; intro rbS' hrb
@@ -513,12 +513,12 @@ private theorem step_stage2_iter {onExit : ProcessOutcome → Prop} {plSub pl0 :
   have hsl : (RODataAtomLoaded zetasAtom pl0) ⊢
       RODataAtomLoaded zetasAtom pl0 ∗
         ptsTo (pl0.atomAddr zetasAtom.id + BitVec.ofNat 64 (124 - 4 * c)) .discarded
-          (Carbon.Pure.readSlice zetasAtom.bytes (124 - 4 * c) 4) :=
+          (AtomSep.Pure.readSlice zetasAtom.bytes (124 - 4 * c) 4) :=
     roData_zetas_slice pl0 (by omega)
   refine Reaches.mono_pre
-    (Carbon.sepConj_mono (Entails.refl _) (Carbon.sepConj_mono hsl (Entails.refl _))) ?_
-  have hlen4 : (Carbon.Pure.readSlice zetasAtom.bytes (124 - 4 * c) 4).length = 4 :=
-    Carbon.Pure.readSlice_length (by rw [zetas_len]; omega)
+    (AtomSep.sepConj_mono (Entails.refl _) (AtomSep.sepConj_mono hsl (Entails.refl _))) ?_
+  have hlen4 : (AtomSep.Pure.readSlice zetasAtom.bytes (124 - 4 * c) 4).length = 4 :=
+    AtomSep.Pure.readSlice_length (by rw [zetas_len]; omega)
   unfold stage2Regs
   ntt768_chunk_steps (chunk := 32, latch := false) to 0x54
   apply bind_regs_after_code; intro rbS' hrb

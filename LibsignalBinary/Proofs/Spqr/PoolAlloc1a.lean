@@ -49,12 +49,12 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.PoolAlloc1a
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails GName AbiSpec AbiCallOk
   ptsTo sepConj_mono_right sepExists_intro sepExists_elim
   pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (
   MallocngPlacement MallocngIface Gib2IfacePred MallocngBlock MallocngHeapPAt
@@ -442,21 +442,7 @@ private theorem prostDecodeVarintOkPoolSpec_stackNeed (γ : GName) (pl : LinkPla
     (prostDecodeVarintOkPoolSpec γ pl bufPtrPtr slicePtr dataPtr dq bs bs' val
       gid0 ma0 m0 paFloor saFloor remP remS).stackNeed = 160 + 4880 := rfl
 
-@[simp] theorem prostDecodeVarintOkPoolSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (bs bs' : List (BitVec 8)) (val : BitVec 64)
-    (gid0 ma0 m0 paFloor saFloor remP remS : Nat) :
-    (prostDecodeVarintOkPoolSpec γ pl bufPtrPtr slicePtr dataPtr dq bs bs' val
-      gid0 ma0 m0 paFloor saFloor remP remS).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem prostDecodeVarintOkPoolSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (bs bs' : List (BitVec 8)) (val : BitVec 64)
-    (gid0 ma0 m0 paFloor saFloor remP remS : Nat) :
-    (prostDecodeVarintOkPoolSpec γ pl bufPtrPtr slicePtr dataPtr dq bs bs' val
-      gid0 ma0 m0 paFloor saFloor remP remS).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostDecodeVarintOkPoolSpec
 
 /-- Known-`.ok` `decode_varint` runs on `DeserHeap0` at `0` marginal cost by lending and absorbing
 `DeserPoolPred`'s `9.5 MiB / 200`-slot cushion. -/

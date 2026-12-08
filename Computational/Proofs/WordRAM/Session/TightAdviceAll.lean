@@ -272,7 +272,7 @@ Closes `SessionSecureAbstractAt (Pt := Pt) (2 ^ 33) ℓ` with `0` open hypothese
 theorem sessionSecureAbstractAt_tight33_closed {Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] (ℓ : ℕ) :
     SessionSecureAbstractAt (Pt := Pt) (2 ^ 33) ℓ := by
-  intro hLaw hPtFixed C K Dh encPt encT decT idA idB s δ_dh hOK
+  intro hLaw hPtFixed C K Dh encPt encT decT idA idB s δ_dh δ_spqr hOK
   obtain ⟨WF, Kc, hLink⟩ :=
     Computational.Proofs.WordRAM.Session.DynSessionLinkClosed.exists_tightSessionRAMLinkWAbs
       (Pt := Pt) (ℓ := ℓ) hOK.plain_bound hLaw hPtFixed
@@ -308,7 +308,7 @@ theorem sessionSecureAbstractAt_tight33_closed {Pt : Type} [DecidableEq Pt] [Zer
       hWin hOK'.plain_bound hq32 hnMin hW hFitsDA hAq hARAM hSpecs hEntry hCaps.1 hCaps.2
   exact (Computational.Proofs.WordRAM.Session.TightAdviceChainWire.sessionSecureAbstractAt_of_tightLink_and_dynChain
     (2 ^ 33) WF Kc (hLink := fun _ _ _ => hLink) (hDyn := fun _ => hDyn))
-    hLaw hPtFixed C K Dh encPt encT decT idA idB s δ_dh hOK
+    hLaw hPtFixed C K Dh encPt encT decT idA idB s δ_dh δ_spqr hOK
 
 /-- **Complete `34 / 34` concrete `FlatSessRelocCaps` bundle** for `dynSessionRAMRedsTight`
 feeding both `FlatSessionPrologue` (Model) and `FlatSessionPrologueCli` (CLI) at

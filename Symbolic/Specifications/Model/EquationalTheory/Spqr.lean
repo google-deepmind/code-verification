@@ -16,6 +16,8 @@ import DY.Meta.CombineMacro
 /-!
 # SPQR V1 Post-Quantum Ratchet Equational Theory
 
+**Trusted: definitions used by the statement.**
+
 DyLean term algebra, send/receive operations, and attacker deduction rules for the SPQR V1 ratchet.
 On fresh initial states (`InitState`), keys come from the epoch-0 chain (`ChainKey`) so honest
 first-message send and receive agree definitionally; subsequent transitions use opaque constructors
@@ -31,10 +33,12 @@ inductive Direction where
   | a2b
   | b2a
 
+/-- Wire byte encoding of `Direction` (`a2b ↦ 0`, `b2a ↦ 1`). -/
 def Direction.toByte: Direction → UInt8
   | .a2b => 0
   | .b2a => 1
 
+/-- Reverses the session direction (`a2b ↔ b2a`). -/
 def Direction.flip: Direction → Direction
   | .a2b => .b2a
   | .b2a => .a2b
@@ -75,66 +79,80 @@ def spqrEmptyMsg (msg: Bytes): Bool :=
 end Literals
 
 namespace InitState
+/-- Symbolic initial SPQR state functor carrying `(authKey, params)`. -/
 public structure SubF (Bytes: Type) where
   authKey: Bytes
   params: Bytes
 public instance: ALaCarte.FunctorSizeOf SubF := .binary SubF.authKey SubF.params
 public instance: SubBytesFunctor SubF := .binary SubF.authKey SubF.params SubF.mk
+/-- Symbolic byte length of an `InitState.SubF` term. -/
 public def SubF.length [BytesFunctor]: Bytes.PartialLength SubF := fun ⟨a, b⟩ rec => rec a + rec b
 end InitState
 
 namespace ChainKey
+/-- Symbolic epoch-0 SPQR chain-key functor carrying `(authKey, params, idx)`. -/
 public structure SubF (Bytes: Type) where
   authKey: Bytes
   params: Bytes
   idx: Bytes
 public instance: ALaCarte.FunctorSizeOf SubF := .ternary SubF.authKey SubF.params SubF.idx
 public instance: SubBytesFunctor SubF := .ternary SubF.authKey SubF.params SubF.idx SubF.mk
+/-- Constant 32-byte length of a `ChainKey.SubF` term. -/
 public def SubF.length [BytesFunctor]: Bytes.PartialLength SubF := fun _ _ => 32
 end ChainKey
 
 namespace SendState
+/-- Symbolic post-send SPQR state functor carrying `(st, coins)`. -/
 public structure SubF (Bytes: Type) where
   st: Bytes
   coins: Bytes
 public instance: ALaCarte.FunctorSizeOf SubF := .binary SubF.st SubF.coins
 public instance: SubBytesFunctor SubF := .binary SubF.st SubF.coins SubF.mk
+/-- Symbolic byte length of a `SendState.SubF` term. -/
 public def SubF.length [BytesFunctor]: Bytes.PartialLength SubF := fun ⟨a, b⟩ rec => rec a + rec b
 end SendState
 
 namespace SendKey
+/-- Symbolic post-send SPQR message-key functor carrying `(st, coins)`. -/
 public structure SubF (Bytes: Type) where
   st: Bytes
   coins: Bytes
 public instance: ALaCarte.FunctorSizeOf SubF := .binary SubF.st SubF.coins
 public instance: SubBytesFunctor SubF := .binary SubF.st SubF.coins SubF.mk
+/-- Constant 32-byte length of a `SendKey.SubF` term. -/
 public def SubF.length [BytesFunctor]: Bytes.PartialLength SubF := fun _ _ => 32
 end SendKey
 
 namespace SendMsg
+/-- Symbolic SPQR wire-message functor carrying `(st, coins)`. -/
 public structure SubF (Bytes: Type) where
   st: Bytes
   coins: Bytes
 public instance: ALaCarte.FunctorSizeOf SubF := .binary SubF.st SubF.coins
 public instance: SubBytesFunctor SubF := .binary SubF.st SubF.coins SubF.mk
+/-- Symbolic byte length of a `SendMsg.SubF` term. -/
 public def SubF.length [BytesFunctor]: Bytes.PartialLength SubF := fun ⟨a, b⟩ rec => rec a + rec b
 end SendMsg
 
 namespace RecvState
+/-- Symbolic post-receive SPQR state functor carrying `(st, msg)`. -/
 public structure SubF (Bytes: Type) where
   st: Bytes
   msg: Bytes
 public instance: ALaCarte.FunctorSizeOf SubF := .binary SubF.st SubF.msg
 public instance: SubBytesFunctor SubF := .binary SubF.st SubF.msg SubF.mk
+/-- Symbolic byte length of a `RecvState.SubF` term. -/
 public def SubF.length [BytesFunctor]: Bytes.PartialLength SubF := fun ⟨a, b⟩ rec => rec a + rec b
 end RecvState
 
 namespace RecvKey
+/-- Symbolic post-receive SPQR message-key functor carrying `(st, msg)`. -/
 public structure SubF (Bytes: Type) where
   st: Bytes
   msg: Bytes
 public instance: ALaCarte.FunctorSizeOf SubF := .binary SubF.st SubF.msg
 public instance: SubBytesFunctor SubF := .binary SubF.st SubF.msg SubF.mk
+/-- Constant 32-byte length of a `RecvKey.SubF` term. -/
 public def SubF.length [BytesFunctor]: Bytes.PartialLength SubF := fun _ _ => 32
 end RecvKey
 
@@ -151,12 +169,19 @@ end RecvKey
 
 variable [BytesFunctor] [BytesFunctor.Has SubF]
 
+/-- Packs an `InitState.SubF` term into `Bytes`. -/
 abbrev InitState.SubF.pack (x: InitState.SubF Bytes) := BytesView.pack x
+/-- Packs a `ChainKey.SubF` term into `Bytes`. -/
 abbrev ChainKey.SubF.pack (x: ChainKey.SubF Bytes) := BytesView.pack x
+/-- Packs a `SendState.SubF` term into `Bytes`. -/
 abbrev SendState.SubF.pack (x: SendState.SubF Bytes) := BytesView.pack x
+/-- Packs a `SendKey.SubF` term into `Bytes`. -/
 abbrev SendKey.SubF.pack (x: SendKey.SubF Bytes) := BytesView.pack x
+/-- Packs a `SendMsg.SubF` term into `Bytes`. -/
 abbrev SendMsg.SubF.pack (x: SendMsg.SubF Bytes) := BytesView.pack x
+/-- Packs a `RecvState.SubF` term into `Bytes`. -/
 abbrev RecvState.SubF.pack (x: RecvState.SubF Bytes) := BytesView.pack x
+/-- Packs a `RecvKey.SubF` term into `Bytes`. -/
 abbrev RecvKey.SubF.pack (x: RecvKey.SubF Bytes) := BytesView.pack x
 
 /-- Initial SPQR state `InitState{authKey, params}`. -/
@@ -202,10 +227,12 @@ section AttackerKnowledgeBuild
 
 variable [BytesFunctor] [BytesFunctor.Has SubF]
 
+/-- Attacker deduction rule: construct `spqrInit authKey params` from known inputs. -/
 @[expose] public
 def spqrInit.attackerKnowledge: SubAttackerKnowledge SubF where
   pred p out := ∃ authKey params, out = spqrInit authKey params ∧ p authKey ∧ p params
 
+/-- Attacker deduction rule: construct `spqrChainKey authKey params idx` from known inputs. -/
 @[expose] public
 def spqrChainKey.attackerKnowledge: SubAttackerKnowledge SubF where
   pred p out :=
@@ -226,22 +253,27 @@ section AttackerKnowledgeRun
 
 variable [BytesFunctor] [BytesFunctor.Has SubF] [BytesFunctor.Has Literal.SubF]
 
+/-- Attacker deduction rule: derive the post-send SPQR state `(spqrSend st coins).1`. -/
 @[expose] public
 def spqrSendState.attackerKnowledge: SubAttackerKnowledge SubF where
   pred p out := ∃ st coins, out = (spqrSend st coins).1 ∧ p st ∧ p coins
 
+/-- Attacker deduction rule: derive the send message key `(spqrSend st coins).2.1`. -/
 @[expose] public
 def spqrSendKey.attackerKnowledge: SubAttackerKnowledge SubF where
   pred p out := ∃ st coins, out = (spqrSend st coins).2.1 ∧ p st ∧ p coins
 
+/-- Attacker deduction rule: derive the SPQR wire message `(spqrSend st coins).2.2`. -/
 @[expose] public
 def spqrSendMsg.attackerKnowledge: SubAttackerKnowledge SubF where
   pred p out := ∃ st coins, out = (spqrSend st coins).2.2 ∧ p st ∧ p coins
 
+/-- Attacker deduction rule: derive the post-receive SPQR state `(spqrRecv st msg idx).1`. -/
 @[expose] public
 def spqrRecvState.attackerKnowledge: SubAttackerKnowledge SubF where
   pred p out := ∃ st msg idx r, spqrRecv st msg idx = some r ∧ out = r.1 ∧ p st ∧ p msg
 
+/-- Attacker deduction rule: derive the received SPQR message key `(spqrRecv st msg idx).2`. -/
 @[expose] public
 def spqrRecvKey.attackerKnowledge: SubAttackerKnowledge SubF where
   pred p out := ∃ st msg idx r, spqrRecv st msg idx = some r ∧ out = r.2 ∧ p st ∧ p msg

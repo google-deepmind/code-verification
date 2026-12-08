@@ -46,8 +46,8 @@ namespace LibsignalBinary.Proofs.Cli.StoresKyber4
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches ReachesAt regsOwn emp fdCredit fsEntries ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsToUninit_zero ptsToUninit_add sepExists_intro pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches ReachesAt regsOwn emp fdCredit fsEntries ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsToUninit_zero ptsToUninit_add sepExists_intro pure_sepConj_intro_left)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.LibsignalSession (PublicKey)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost)
@@ -279,7 +279,7 @@ theorem mark_poll_ot_some_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
           sep_rw [hev]; exact Entails.rfl) ?_
         have hput_p : Nat.max (mallocPhysCost 192) (reallocPhysCost grow0) ≤ p3 := by dsimp +zetaDelta only [Nat.max, p3, p2, putPhys, MARK_KYBER_AUX_PHYS] at *; omega
         have hput_s : Nat.max (mallocSlotsCost 192) (reallocSlotsCost grow0) ≤ s3 := by dsimp +zetaDelta only [Nat.max, p3, s3, s2, putSlots, MARK_KYBER_AUX_SLOTS] at *; omega
-        sym_call (hintra.dir_put_string_ok selfPtr pathPtr0 (spF + 112#64) (spF + 64#64) dirBytes0.length ch0 nm [] p3 s3)
+        sym_call (hintra.dir_put_string_ok trivial selfPtr pathPtr0 (spF + 112#64) (spF + 64#64) dirBytes0.length ch0 nm [] p3 s3)
         sym_steps to 0x330; sym_bind_regs rb330
         refine reaches_bind_framed (by sep_frame; exact Entails.rfl) (reaches_mark_330_to_35c hctx rb330 spF rb.x0 rb.x8 _ ⟨rfl, rfl, rfl⟩ hspF_al hsret) ?_
         sym_open_inv as ⟨r35c, hcs35c⟩; rw [eq_restore_gpr_cs hcs35c]; dsimp +zetaDelta only [rb330] at hcs35c ⊢; clear rb330
@@ -610,7 +610,7 @@ private theorem reaches_mark_lr_37c_to_0b8 {onExit : ProcessOutcome → Prop} {p
           have hcap37 : rawVecGrowCapGen 1 0 37 = 37 := rfl
           rw [Nat.one_mul, hcap37] at hnew_bnd ⊢; sym_steps to 0x390
           refine Reaches.mono_pre (by
-            have hn : emp ⊢ ptsTo newPtr .full ([] : List (BitVec 8)) := Entails.of_eq (Carbon.ptsTo_nil newPtr .full).symm
+            have hn : emp ⊢ ptsTo newPtr .full ([] : List (BitVec 8)) := Entails.of_eq (AtomSep.ptsTo_nil newPtr .full).symm
             have hm := m.Heap_mono (phys := p5 - mallocPhysCost 37) (slots := s5 - mallocSlotsCost 37) (phys' := p5 - 2 * IO_STEP_PHYS) (slots' := s5 - IO_STEP_SLOTS)
               (by have := mallocPhysCost_le_two_io_step (req := 37) (by dsimp [FILE_CAP]; decide); omega) (by have := mallocSlotsCost_le_io_step 37; omega)
             sep_rw [hn]; sep_rw [hm]; exact Entails.rfl) ?_
@@ -757,7 +757,7 @@ theorem mark_poll_lr_append_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     let p6 := p5 - 2 * IO_STEP_PHYS; let s6 := s5 - IO_STEP_SLOTS
     have hput1_p : Nat.max (mallocPhysCost 192) (reallocPhysCost grow1) ≤ p6 := by dsimp +zetaDelta only [Nat.max, p6, p5, p4, p2, putPhys, MARK_KYBER_AUX_PHYS] at *; omega
     have hput1_s : Nat.max (mallocSlotsCost 192) (reallocSlotsCost grow1) ≤ s6 := by dsimp +zetaDelta only [Nat.max, s6, s5, s4, s2, putSlots, MARK_KYBER_AUX_SLOTS] at *; omega
-    sym_call (hintra.dir_put_string_ok (selfPtr + 40#64) pathPtr1 (spF + 64#64) (spF + 40#64) dirBytes1.length ch1 bkFile (seen ++ used) p6 s6)
+    sym_call (hintra.dir_put_string_ok trivial (selfPtr + 40#64) pathPtr1 (spF + 64#64) (spF + 40#64) dirBytes1.length ch1 bkFile (seen ++ used) p6 s6)
     sym_steps to 0x330; sym_bind_regs rb330
     refine reaches_bind_framed (by sep_frame; exact Entails.rfl) (reaches_mark_330_to_35c hctx rb330 spF rb.x0 rb.x8 _ ⟨rfl, rfl, rfl⟩ hspF_al hsret) ?_
     sym_open_inv as ⟨r35c, hcs35c⟩; rw [eq_restore_gpr_cs hcs35c]; dsimp +zetaDelta only [rb330] at hcs35c ⊢; clear rb330

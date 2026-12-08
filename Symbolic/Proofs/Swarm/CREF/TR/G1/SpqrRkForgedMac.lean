@@ -12,6 +12,7 @@ module
 public import Symbolic.Proofs.Swarm.CREF.TR.G1.MacKdfSafeTRStrong -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.TR.G1.MacKdfSafeTR -- proof-setup: allow-public-import
 public import Symbolic.Proofs.Swarm.CREF.TR.G1.WireShapeInj -- proof-setup: allow-public-import
+public import Symbolic.Proofs.Swarm.CREF.GammaBridge -- proof-setup: allow-public-import
 import DY.ALaCarte.Basic
 import DY.Bytes.Basic
 import DY.Bytes.AttackerKnowledge
@@ -49,7 +50,9 @@ import Symbolic.Proofs.Swarm.COMPOSED.CompPresPQXDH
 import Symbolic.Proofs.Swarm.COMPOSED.CompPresTRExp
 import Symbolic.Proofs.Swarm.COMPOSED.CompTermAlgebra
 import Symbolic.Proofs.Swarm.CREF.Prelude
+import Symbolic.Proofs.Swarm.CREF.TR.G1.OneSidedPeelDefs
 import Symbolic.Proofs.Swarm.CREF.TR.G1.RkInvCons
+import Symbolic.Proofs.Swarm.CREF.TR.G1.SafeCoreBase
 import Symbolic.Proofs.Swarm.CREF.TR.G1.ShapeIdInv
 import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.X25519 -- shake: keep
 import DyLeanLemmas.DY.ALaCarte.Basic
@@ -100,76 +103,6 @@ open Symbolic.Swarm.COMPOSED.CompInv (SpqrInv spqrInv_of_reachable EvE)
 
 attribute [local instance 2000] DY.Libsignal.Composed.instHasExecBytes DY.Libsignal.Composed.instHasExecTrace
 
-unseal DY.Bytes in
-instance subRandomSRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subLit0SRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction concretizeLit (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subConcat0SRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction concretizeConcat (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, concatFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subDhPkSRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeDhPk i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subDhSRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeDh i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subKdf0SRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeKdf i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subSym0SRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeSym i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, symFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subTrunc0SRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction concretizeTrunc (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, truncFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subVariant0SRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeVariant i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subSpqrInitSRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeSpqrInit S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subSpqrSendStateSRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeSpqrSendState S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subSpqrSendKeySRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeSpqrSendKey S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subSpqrSendMsgSRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeSpqrSendMsg S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subSpqrRecvStateSRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeSpqrRecvState S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subSpqrRecvKeySRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeSpqrRecvKey S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subSpqrChainKeySRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeSpqrChainKey S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subTrWire0SRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, trWireFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subKemPkSRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeKemPk S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subKemEncapSRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeKemEncap i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subKemSSSRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeKemSS i S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subKemRejSRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeKemRej S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subVkSRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeVk S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, sigFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance subSignSRK (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) : DY.Bytes.SubFunction (concretizeSign S) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, sigFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-
 theorem recvSeed_eq_of_findRecvChain_some {st₀ : TRState} {msg₀ : TRSignalMsg} {c : RecvChain} {mkSeed : DY.Bytes}
     (hfind : findRecvChain st₀.recv msg₀.ratchetKey = some c) (hseed : recvSeed st₀ msg₀ = some mkSeed) :
     c ∈ st₀.recv ∧ c.ratchetKey = msg₀.ratchetKey ∧ mkSeed = (kdfCk (chainKeyAt c.chainKey (msg₀.counter.toNat - c.index.toNat))).2 := by
@@ -192,76 +125,31 @@ theorem recvSeed_eq_of_findRecvChain_none {st₀ : TRState} {msg₀ : TRSignalMs
   split at hcmk <;> [cases hcmk; (split at hcmk <;> [cases hcmk; (split at hcmk <;> [cases hcmk; skip])])]
   injection hcmk with hcmk; injection hcmk with h1 _
   change (kdfCk (chainKeyAt (createChain st₀.rk msg₀.ratchetKey st₀.dhs).2 (msg₀.counter.toNat - 0))).2 = s at h1; rw [Nat.sub_zero] at h1; exact h1.symm
-private theorem srk_lift_partialFunDep {f g : Type → Type} [DY.ALaCarte.FunctorSizeOf f] [DY.ALaCarte.FunctorSizeOf g]
-    [DY.ALaCarte.SubFunctorTC f g] [DY.ALaCarte.Representable g] {motive : DY.ALaCarte.ContainerFor g → Prop}
-    (h : DY.ALaCarte.Container.PartialFunDep f (g := g) motive) (x : f (DY.ALaCarte.ContainerFor g))
-    (rec : ∀ y : DY.ALaCarte.ContainerFor g, sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf (DY.ALaCarte.SubFunctorTC.inj (g := g) x) → motive y) :
-    motive (DY.ALaCarte.Container.pack g (DY.ALaCarte.SubFunctorTC.inj (g := g) x)) :=
-  _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.lift_partialFunDep h x rec
-
-unseal DY.Bytes in
-theorem partialFunDep_not_dh {SubF : Type → Type} [SubBytesFunctor SubF] [BytesFunctor.Has SubF]
-    (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (sh_pk sh_sk : DY.Bytes) (gF : DY.Bytes.PartialFunction SubF ConcretizedTerm) [DY.Bytes.SubFunction gF (concretizeAll i S g)]
-    (hg : ∀ (x : SubF DY.Bytes) (rec : ∀ y : DY.Bytes, sizeOf y ≤ DY.ALaCarte.FunctorSizeOf.sizeOf x → ConcretizedTerm), DY.Bytes.view? (gF x rec).shape DY.DiffieHellman.Dh.SubF = none) :
-    DY.ALaCarte.Container.PartialFunDep SubF (g := DY.BytesF) (fun u : DY.Bytes => DY.Bytes.view? (gamma' i S g u).shape DY.DiffieHellman.Dh.SubF = some { pk := sh_pk, sk := sh_sk } →
-      ∃ pk₀ sk₀ : DY.Bytes, u = ({ pk := pk₀, sk := sk₀ } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack ∧ (gamma' i S g pk₀).shape = sh_pk ∧ (gamma' i S g sk₀).shape = sh_sk) := by
-  intro x _ hview; rw [← DY.BytesView.pack_eq_container_pack x] at hview
-  change DY.Bytes.view? ((BytesView.pack x).rec (concretizeAll i S g)).shape DY.DiffieHellman.Dh.SubF = _ at hview
-  rw [DY.Bytes.rec_eq gF (concretizeAll i S g) x, hg x _] at hview; contradiction
-unseal DY.Bytes in
-theorem partialFunDep_dh (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (sh_pk sh_sk : DY.Bytes) :
-    DY.ALaCarte.Container.PartialFunDep DY.DiffieHellman.Dh.SubF (g := DY.BytesF) (fun u : DY.Bytes => DY.Bytes.view? (gamma' i S g u).shape DY.DiffieHellman.Dh.SubF = some { pk := sh_pk, sk := sh_sk } →
-      ∃ pk₀ sk₀ : DY.Bytes, u = ({ pk := pk₀, sk := sk₀ } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack ∧ (gamma' i S g pk₀).shape = sh_pk ∧ (gamma' i S g sk₀).shape = sh_sk) := by
-  intro x _ hview; rw [← DY.BytesView.pack_eq_container_pack x] at hview ⊢
-  change DY.Bytes.view? ((BytesView.pack x).rec (concretizeAll i S g)).shape DY.DiffieHellman.Dh.SubF = _ at hview
-  rw [DY.Bytes.rec_eq (concretizeDh i) (concretizeAll i S g) x] at hview; dsimp only [concretizeDh, node] at hview
-  rw [DY.BytesView.view_pack (SubF := DY.DiffieHellman.Dh.SubF)] at hview; injection hview with h1; cases h1; exact ⟨x.pk, x.sk, rfl, rfl, rfl⟩
-unseal DY.Bytes in
 theorem view?_dh_shape_eq_some_inv (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (u sh_pk sh_sk : DY.Bytes)
     (h : DY.Bytes.view? (gamma' i S g u).shape DY.DiffieHellman.Dh.SubF = some { pk := sh_pk, sk := sh_sk }) :
-    ∃ pk₀ sk₀ : DY.Bytes, u = ({ pk := pk₀, sk := sk₀ } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack ∧ (gamma' i S g pk₀).shape = sh_pk ∧ (gamma' i S g sk₀).shape = sh_sk := by
-  refine DY.ALaCarte.Container.rec (f := DY.BytesF) (motive := fun u : DY.Bytes => DY.Bytes.view? (gamma' i S g u).shape DY.DiffieHellman.Dh.SubF = some { pk := sh_pk, sk := sh_sk } →
-    ∃ pk₀ sk₀ : DY.Bytes, u = ({ pk := pk₀, sk := sk₀ } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack ∧ (gamma' i S g pk₀).shape = sh_pk ∧ (gamma' i S g sk₀).shape = sh_sk) ?_ u h
-  rintro ⟨⟨id, hid⟩, val⟩ rec; match id with
-  | 0 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk (concretizeRandom g) (fun _ _ => by dsimp only [concretizeRandom]; split <;> exact DY.BytesView.view?_pack_eq_none _ _)) val rec
-  | 1 => rcases val with ⟨⟨sid, h⟩, v⟩; match sid with | 0 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk concretizeLit (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec | n + 1 => omega
-  | 2 => rcases val with ⟨⟨sid, h⟩, v⟩; match sid with | 0 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk concretizeConcat (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec | n + 1 => omega
-  | 3 => rcases val with ⟨⟨sid, h⟩, v⟩; match sid with | 0 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk (concretizeDhPk i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec | 1 => exact srk_lift_partialFunDep (partialFunDep_dh i S g sh_pk sh_sk) v rec | n + 2 => omega
-  | 4 => rcases val with ⟨⟨sid, h⟩, v⟩; match sid with | 0 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk (concretizeKdf i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec | n + 1 => omega
-  | 5 => rcases val with ⟨⟨sid, h⟩, v⟩; match sid with | 0 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk (concretizeSym i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec | n + 1 => omega
-  | 6 => rcases val with ⟨⟨sid, h⟩, v⟩; match sid with | 0 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk concretizeTrunc (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec | n + 1 => omega
-  | 7 => rcases val with ⟨⟨sid, h⟩, v⟩; match sid with | 0 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk (concretizeVariant i) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec | n + 1 => omega
-  | 8 => rcases val with ⟨⟨sid, h⟩, v⟩; match sid with | 0 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk (concretizeKemPk S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec | 1 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk (concretizeKemEncap i) (fun _ _ => by dsimp only [concretizeKemEncap]; split <;> exact DY.BytesView.view?_pack_eq_none _ _)) v rec | 2 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk (concretizeKemSS i S) (fun _ _ => by dsimp only [concretizeKemSS]; split <;> exact DY.BytesView.view?_pack_eq_none _ _)) v rec | 3 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk (concretizeKemRej S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec | n + 4 => omega
-  | 9 => rcases val with ⟨⟨sid, h⟩, v⟩; match sid with | 0 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk (concretizeVk S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec | 1 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk (concretizeSign S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec | n + 2 => omega
-  | 10 => rcases val with ⟨⟨sid, h⟩, v⟩; match sid with | 0 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk (concretizeSpqrInit S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec | 1 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk (concretizeSpqrSendState S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec | 2 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk (concretizeSpqrSendKey S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec | 3 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk (concretizeSpqrSendMsg S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec | 4 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk (concretizeSpqrRecvState S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec | 5 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk (concretizeSpqrRecvKey S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec | 6 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk (concretizeSpqrChainKey S) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec | n + 7 => omega
-  | 11 => rcases val with ⟨⟨sid, h⟩, v⟩; match sid with | 0 => exact srk_lift_partialFunDep (partialFunDep_not_dh i S g sh_pk sh_sk (concretizeTrWire g) (fun _ _ => DY.BytesView.view?_pack_eq_none _ _)) v rec | n + 1 => omega
-  | n + 12 => omega
-section UnsealedRkHelpers
-unseal DY.Bytes
-theorem pack_inj_rk {SubF : Type → Type} [SubBytesFunctor SubF] [BytesFunctor.Has SubF] {x₁ x₂ : SubF DY.Bytes} (h : BytesView.pack x₁ = BytesView.pack x₂) : x₁ = x₂ := by
-  have h1 : DY.Bytes.view? (BytesView.pack x₁) SubF = some x₁ := DY.BytesView.view_pack (SubF := SubF) x₁
-  have h2 : DY.Bytes.view? (BytesView.pack x₂) SubF = some x₂ := DY.BytesView.view_pack (SubF := SubF) x₂
-  rw [h, h2] at h1; injection h1 with h1; exact h1.symm
-theorem symEnc_inj_rk {k₁ iv₁ m₁ k₂ iv₂ m₂ : DY.Bytes} (h : SymEnc.symEnc k₁ iv₁ m₁ = SymEnc.symEnc k₂ iv₂ m₂) : k₁ = k₂ ∧ iv₁ = iv₂ ∧ m₁ = m₂ := by
-  have hinj : ({ key := k₁, iv := iv₁, msg := m₁ } : DY.SymEnc.Enc.SubF DY.Bytes) = { key := k₂, iv := iv₂, msg := m₂ } := pack_inj_rk h; injection hinj with h1 h2 h3; exact ⟨h1, h2, h3⟩
-theorem concat_inj_rk {l₁ r₁ l₂ r₂ : DY.Bytes} (h : Concat.concat l₁ r₁ = Concat.concat l₂ r₂) : l₁ = l₂ ∧ r₁ = r₂ := by
-  have hinj : ({ lhs := l₁, rhs := r₁ } : DY.Concat.Concat.SubF DY.Bytes) = { lhs := l₂, rhs := r₂ } := pack_inj_rk h; injection hinj with h1 h2; exact ⟨h1, h2⟩
-theorem kdfExtract_inj_rk {s₁ i₁ s₂ i₂ : DY.Bytes} (h : KdfExtract.kdfExtract s₁ i₁ = KdfExtract.kdfExtract s₂ i₂) : s₁ = s₂ ∧ i₁ = i₂ := by
-  have hinj : ({ salt := s₁, ikm := i₁ } : DY.KdfExtract.KdfExtract.SubF DY.Bytes) = { salt := s₂, ikm := i₂ } := pack_inj_rk h; injection hinj with h1 h2; exact ⟨h1, h2⟩
-theorem dhPk_inj_rk {sk₁ sk₂ : DY.Bytes} (h : DiffieHellman.dhPk sk₁ = DiffieHellman.dhPk sk₂) : sk₁ = sk₂ := by
-  have hinj : ({ sk := sk₁ } : DY.DiffieHellman.DhPk.SubF DY.Bytes) = { sk := sk₂ } := pack_inj_rk h; injection hinj
-theorem dh_eq_pack_rk (p s : DY.Bytes) : ∃ pk' sk', DiffieHellman.dh p s = ({ pk := pk', sk := sk' } : DiffieHellman.Dh.SubF DY.Bytes).pack := by
-  dsimp [DiffieHellman.dh, DiffieHellman.CanDH.dh]; split <;> [split <;> exact ⟨_, _, rfl⟩; exact ⟨_, _, rfl⟩]
+    ∃ pk₀ sk₀ : DY.Bytes, u = ({ pk := pk₀, sk := sk₀ } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack ∧ (gamma' i S g pk₀).shape = sh_pk ∧ (gamma' i S g sk₀).shape = sh_sk :=
+  Spine.view?_dhPack_shape_eq_some_inv_c i S g u sh_pk sh_sk h
+
+theorem pack_inj_rk {SubF : Type → Type} [SubBytesFunctor SubF] [BytesFunctor.Has SubF] {x₁ x₂ : SubF DY.Bytes} (h : BytesView.pack x₁ = BytesView.pack x₂) : x₁ = x₂ :=
+  Symbolic.Proofs.Swarm.CREF.TR.G1.SafeCoreBase.pack_inj h
+theorem symEnc_inj_rk {k₁ iv₁ m₁ k₂ iv₂ m₂ : DY.Bytes} (h : SymEnc.symEnc k₁ iv₁ m₁ = SymEnc.symEnc k₂ iv₂ m₂) : k₁ = k₂ ∧ iv₁ = iv₂ ∧ m₁ = m₂ :=
+  Symbolic.Proofs.Swarm.CREF.TR.G1.SafeCoreBase.symEnc_inj h
+theorem concat_inj_rk {l₁ r₁ l₂ r₂ : DY.Bytes} (h : Concat.concat l₁ r₁ = Concat.concat l₂ r₂) : l₁ = l₂ ∧ r₁ = r₂ :=
+  Symbolic.Proofs.Swarm.CREF.TR.G1.SafeCoreBase.concat_inj h
+theorem kdfExtract_inj_rk {s₁ i₁ s₂ i₂ : DY.Bytes} (h : KdfExtract.kdfExtract s₁ i₁ = KdfExtract.kdfExtract s₂ i₂) : s₁ = s₂ ∧ i₁ = i₂ :=
+  Symbolic.Proofs.Swarm.CREF.TR.G1.SafeCoreBase.kdfExtract_inj h
+theorem dhPk_inj_rk {sk₁ sk₂ : DY.Bytes} (h : DiffieHellman.dhPk sk₁ = DiffieHellman.dhPk sk₂) : sk₁ = sk₂ :=
+  Symbolic.Proofs.Swarm.CREF.TR.G1.SafeCoreBase.dhPk_inj h
+theorem dh_eq_pack_rk (p s : DY.Bytes) : ∃ pk' sk', DiffieHellman.dh p s = ({ pk := pk', sk := sk' } : DiffieHellman.Dh.SubF DY.Bytes).pack :=
+  Symbolic.Proofs.Swarm.CREF.TR.G1.SafeCoreBase.dh_eq_pack p s
 theorem spqrSend_snd_fst_eq_rk (st coins : DY.Bytes) :
-    (∃ k p i, (Spqr.spqrSend st coins).2.1 = Spqr.spqrChainKey k p i) ∨ (∃ x : Spqr.SendKey.SubF DY.Bytes, (Spqr.spqrSend st coins).2.1 = x.pack) := by
-  dsimp only [Spqr.spqrSend]; split <;> [exact .inl ⟨_, _, _, rfl⟩; exact .inr ⟨_, rfl⟩]
+    (∃ k p i, (Spqr.spqrSend st coins).2.1 = Spqr.spqrChainKey k p i) ∨ (∃ x : Spqr.SendKey.SubF DY.Bytes, (Spqr.spqrSend st coins).2.1 = x.pack) :=
+  Symbolic.Proofs.Swarm.CREF.TR.G1.SafeCoreBase.spqrSend_snd_fst_eq st coins
 theorem spqrRecv_snd_eq_rk {st msg : DY.Bytes} {idx : UInt32} {r : DY.Bytes × DY.Bytes} (hrecv : Spqr.spqrRecv st msg idx = some r) :
-    r.2 = Spqr.zeroKey ∨ (∃ k p i, r.2 = Spqr.spqrChainKey k p i) ∨ (∃ x : Spqr.RecvKey.SubF DY.Bytes, r.2 = x.pack) := by
-  unfold Spqr.spqrRecv at hrecv; split at hrecv; · cases hrecv
-  split at hrecv <;> [(split at hrecv <;> [skip; cases hrecv]; injection hrecv with hr; rw [← hr]; dsimp only; split <;> [exact .inl rfl; exact .inr (.inl ⟨_, _, _, rfl⟩)]); (injection hrecv with hr; rw [← hr]; exact .inr (.inr ⟨_, rfl⟩))]
-theorem kemPk_inj_rk {sk₁ sk₂ : DY.Bytes} (h : PQKem.kemPk sk₁ = PQKem.kemPk sk₂) : sk₁ = sk₂ := by
-  have hinj : ({ sk := sk₁ } : DY.PQKem.Pk.SubF DY.Bytes) = { sk := sk₂ } := pack_inj_rk h; injection hinj
-end UnsealedRkHelpers
+    r.2 = Spqr.zeroKey ∨ (∃ k p i, r.2 = Spqr.spqrChainKey k p i) ∨ (∃ x : Spqr.RecvKey.SubF DY.Bytes, r.2 = x.pack) :=
+  Symbolic.Proofs.Swarm.CREF.TR.G1.SafeCoreBase.spqrRecv_snd_eq hrecv
+theorem kemPk_inj_rk {sk₁ sk₂ : DY.Bytes} (h : PQKem.kemPk sk₁ = PQKem.kemPk sk₂) : sk₁ = sk₂ :=
+  Symbolic.Proofs.Swarm.CREF.TR.G1.SafeCoreBase.kemPk_inj h
 inductive KdfRkSafe (T : ExecTrace) : DY.Bytes → Prop
   | atom {b : DY.Bytes} : DY.Bytes.view? b DY.DiffieHellman.DhPk.SubF = none → DY.Bytes.view? b DY.DiffieHellman.Dh.SubF = none →
       DY.Bytes.view? b DY.Concat.Concat.SubF = none → DY.Bytes.view? b DY.KdfExtract.KdfExtract.SubF = none →
@@ -292,38 +180,30 @@ inductive KdfRkSafe (T : ExecTrace) : DY.Bytes → Prop
   | spqrRecvState (x : Spqr.RecvState.SubF DY.Bytes) : KdfRkSafe T x.st → KdfRkSafe T x.msg → KdfRkSafe T x.pack
 section UnsealedKdfRkLemmas
 unseal DY.Bytes
-theorem kdfRkSafe_random (T : ExecTrace) (r : DY.Random.SubF DY.Bytes) : KdfRkSafe T (DY.Random.Random.pack r) := by
-  refine KdfRkSafe.atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> exact DY.BytesView.view?_pack_eq_none _ _
-theorem kdfRkSafe_literal (T : ExecTrace) (b : ByteArray) : KdfRkSafe T (Literal.literalToBytes b) := by
-  refine KdfRkSafe.atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> exact DY.BytesView.view?_pack_eq_none _ _
-theorem kdfRkSafe_trunc8 (T : ExecTrace) (inp : DY.Bytes) : KdfRkSafe T (Trunc.trunc8 inp) := by
-  refine KdfRkSafe.atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> exact DY.BytesView.view?_pack_eq_none _ _
-theorem kdfRkSafe_kemEncap_fst (T : ExecTrace) (pk e : DY.Bytes) : KdfRkSafe T (PQKem.kemEncap pk e).1 := by
-  refine KdfRkSafe.atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> exact DY.BytesView.view?_pack_eq_none _ _
-theorem kdfRkSafe_kemEncap_snd (T : ExecTrace) (pk e : DY.Bytes) : KdfRkSafe T (PQKem.kemEncap pk e).2 := by
-  refine KdfRkSafe.atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> exact DY.BytesView.view?_pack_eq_none _ _
-private theorem kdfRkSafe_kemRejKey (T : ExecTrace) (sk ct : DY.Bytes) : KdfRkSafe T (PQKem.kemRejKey sk ct) := by
-  refine KdfRkSafe.atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> exact DY.BytesView.view?_pack_eq_none _ _
-theorem kdfRkSafe_vk (T : ExecTrace) (sk : DY.Bytes) : KdfRkSafe T (Signature.vk sk) := by
-  refine KdfRkSafe.atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> exact DY.BytesView.view?_pack_eq_none _ _
-theorem kdfRkSafe_sign (T : ExecTrace) (sk m r : DY.Bytes) : KdfRkSafe T (Signature.sign sk m r) := by
-  refine KdfRkSafe.atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> exact DY.BytesView.view?_pack_eq_none _ _
-theorem kdfRkSafe_spqrChainKey (T : ExecTrace) (k p i : DY.Bytes) : KdfRkSafe T (Spqr.spqrChainKey k p i) := by
-  refine KdfRkSafe.atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> exact DY.BytesView.view?_pack_eq_none _ _
+local macro "atom_rk" : tactic =>
+  `(tactic| (refine KdfRkSafe.atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> exact DY.BytesView.view?_pack_eq_none _ _))
+theorem kdfRkSafe_random (T : ExecTrace) (r : DY.Random.SubF DY.Bytes) : KdfRkSafe T (DY.Random.Random.pack r) := by atom_rk
+theorem kdfRkSafe_literal (T : ExecTrace) (b : ByteArray) : KdfRkSafe T (Literal.literalToBytes b) := by atom_rk
+theorem kdfRkSafe_trunc8 (T : ExecTrace) (inp : DY.Bytes) : KdfRkSafe T (Trunc.trunc8 inp) := by atom_rk
+theorem kdfRkSafe_kemEncap_fst (T : ExecTrace) (pk e : DY.Bytes) : KdfRkSafe T (PQKem.kemEncap pk e).1 := by atom_rk
+theorem kdfRkSafe_kemEncap_snd (T : ExecTrace) (pk e : DY.Bytes) : KdfRkSafe T (PQKem.kemEncap pk e).2 := by atom_rk
+private theorem kdfRkSafe_kemRejKey (T : ExecTrace) (sk ct : DY.Bytes) : KdfRkSafe T (PQKem.kemRejKey sk ct) := by atom_rk
+theorem kdfRkSafe_vk (T : ExecTrace) (sk : DY.Bytes) : KdfRkSafe T (Signature.vk sk) := by atom_rk
+theorem kdfRkSafe_sign (T : ExecTrace) (sk m r : DY.Bytes) : KdfRkSafe T (Signature.sign sk m r) := by atom_rk
+theorem kdfRkSafe_spqrChainKey (T : ExecTrace) (k p i : DY.Bytes) : KdfRkSafe T (Spqr.spqrChainKey k p i) := by atom_rk
 theorem kdfRkSafe_spqrSend_state {T : ExecTrace} {st coins : DY.Bytes} (hst : KdfRkSafe T st) (hc : KdfRkSafe T coins) : KdfRkSafe T (Spqr.spqrSend st coins).1 := KdfRkSafe.spqrSendState { st := st, coins := coins } hst hc
 theorem kdfRkSafe_spqrSend_key (T : ExecTrace) (st coins : DY.Bytes) : KdfRkSafe T (Spqr.spqrSend st coins).2.1 := by
   rcases spqrSend_snd_fst_eq_rk st coins with ⟨k, p, i, heq⟩ | ⟨x, heq⟩ <;> rw [heq]
   · exact kdfRkSafe_spqrChainKey T k p i
-  · refine KdfRkSafe.atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> exact DY.BytesView.view?_pack_eq_none _ _
-theorem kdfRkSafe_spqrSend_msg (T : ExecTrace) (st coins : DY.Bytes) : KdfRkSafe T (Spqr.spqrSend st coins).2.2 := by
-  refine KdfRkSafe.atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> exact DY.BytesView.view?_pack_eq_none _ _
+  · atom_rk
+theorem kdfRkSafe_spqrSend_msg (T : ExecTrace) (st coins : DY.Bytes) : KdfRkSafe T (Spqr.spqrSend st coins).2.2 := by atom_rk
 theorem kdfRkSafe_spqrRecv_state {T : ExecTrace} {st msg : DY.Bytes} {idx : UInt32} {r : DY.Bytes × DY.Bytes} (hrecv : Spqr.spqrRecv st msg idx = some r) (hst : KdfRkSafe T st) (hmsg : KdfRkSafe T msg) : KdfRkSafe T r.1 := by
   rw [Spqr.spqrRecv_state st msg idx r hrecv]; exact KdfRkSafe.spqrRecvState { st := st, msg := msg } hst hmsg
 theorem kdfRkSafe_spqrRecv_key {T : ExecTrace} {st msg : DY.Bytes} {idx : UInt32} {r : DY.Bytes × DY.Bytes} (hrecv : Spqr.spqrRecv st msg idx = some r) : KdfRkSafe T r.2 := by
   rcases spqrRecv_snd_eq_rk hrecv with heq | ⟨k, p, i, heq⟩ | ⟨x, heq⟩ <;> rw [heq]
   · exact kdfRkSafe_literal T _
   · exact kdfRkSafe_spqrChainKey T k p i
-  · refine KdfRkSafe.atom ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ <;> exact DY.BytesView.view?_pack_eq_none _ _
+  · atom_rk
 theorem kdfRkSafe_dhPk_iff {T : ExecTrace} (sk : DY.Bytes) : KdfRkSafe T (DiffieHellman.dhPk sk) ↔ KdfRkSafe T sk ∧ ((∃ t, sk = randTerm t 32) ∨ sk.AttackerKnows T) := by
   refine ⟨fun hs => ?_, fun ⟨hsk, h⟩ => KdfRkSafe.dhPk hsk h⟩; generalize hx : DiffieHellman.dhPk sk = x at hs
   have hview : DY.Bytes.view? x DY.DiffieHellman.DhPk.SubF = some { sk := sk } := by rw [← hx]; exact DY.BytesView.view_pack _
@@ -515,93 +395,45 @@ theorem parseTrSignalMsg_fields_rk {T tr : ExecTrace} {t : DY.Bytes} {msg : TRSi
   have hwire : KdfRkSafe T msg.wire := ((kdfRkSafe_concat_iff msg.wire msg.mac).mp ht).1; rw [hpack] at hwire; have hwire_ak := hsp_ak.1; rw [hpack] at hwire_ak
   have hrk_ak : x.senderRatchetKey.AttackerKnows tr := DY.Bytes.AttackerKnows.prove TrWire.trWireMsgArg.attackerKnowledge x.senderRatchetKey tr ⟨x, hwire_ak, Or.inl rfl⟩
   exact ⟨hpq_eq ▸ ((kdfRkSafe_trWireMsg_iff x).mp hwire).2.2, hrk_eq ▸ hrk_ak⟩
-set_option maxHeartbeats 400000 in
-theorem attackerKnows_imp_kdfRkSafe {tr T : ExecTrace} (hle : tr ≤ T) (h_base : ∀ msg, Trace.BaseAttackerKnows tr msg → KdfRkSafe T msg) {b : DY.Bytes} (hak : b.AttackerKnows tr) : KdfRkSafe T b := by
-  suffices h : b.AttackerKnows tr ∧ KdfRkSafe T b from h.2
-  refine DY.Bytes.AttackerKnows.is_least_fixpoint (fun x => x.AttackerKnows tr ∧ KdfRkSafe T x) b tr ?_ ?_ hak
-  · change SubAttackerKnowledge.Implies DY.Libsignal.Composed.attackerKnowledge (fun x => x.AttackerKnows tr ∧ KdfRkSafe T x)
-    dsimp [DY.Libsignal.Composed.attackerKnowledge]; apply SubAttackerKnowledge.combine.implies
-    rintro ⟨_ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n, _⟩
-    · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, Random.attackerKnowledge]
-      intro x hx; rw [DY.Random.attKnowsRand_pred] at hx; exact hx.elim
-    · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, Literal.attackerKnowledge]; apply SubAttackerKnowledge.combine'.implies
-      rintro ⟨_ | n, _⟩ <;> [skip; omega]
-      intro x hx; dsimp [Literal.attackerKnowledge.internal] at hx
-      rw [DY.Literal.literalToBytes.attackerKnowledge_pred] at hx
-      rcases hx with ⟨bs, rfl⟩; exact ⟨Literal.attacker_knows_literalToBytes bs tr, kdfRkSafe_literal T bs⟩
-    · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, Concat.attackerKnowledge]; apply SubAttackerKnowledge.combine'.implies; rintro ⟨_ | _ | _ | n, _⟩ <;> try omega
-      · intro x hx; dsimp [Concat.attackerKnowledge.internal] at hx
-        rw [DY.Concat.concat.attackerKnowledge_pred] at hx
-        rcases hx with ⟨lhs, rhs, rfl, ⟨hl_ak, hl_s⟩, ⟨hr_ak, hr_s⟩⟩; exact ⟨Concat.attacker_knows_concat lhs rhs tr hl_ak hr_ak, KdfRkSafe.concat hl_s hr_s⟩
-      · intro x hx; dsimp [Concat.attackerKnowledge.internal] at hx
-        rw [DY.Concat.splitLeft.attackerKnowledge_pred] at hx
-        rcases hx with ⟨inp, rhs, i, hsplit, ⟨hinp_ak, hinp_s⟩⟩
-        exact ⟨DY.Bytes.AttackerKnows.prove Concat.splitLeft.attackerKnowledge x tr (by rw [DY.Concat.splitLeft.attackerKnowledge_pred]; exact ⟨inp, rhs, i, hsplit, hinp_ak⟩), ((kdfRkSafe_concat_iff x rhs).mp (Concat.concat_split inp i x rhs hsplit.symm ▸ hinp_s)).1⟩
-      · intro x hx; dsimp [Concat.attackerKnowledge.internal] at hx
-        rw [DY.Concat.splitRight.attackerKnowledge_pred] at hx
-        rcases hx with ⟨inp, lhs, i, hsplit, ⟨hinp_ak, hinp_s⟩⟩
-        exact ⟨DY.Bytes.AttackerKnows.prove Concat.splitRight.attackerKnowledge x tr (by rw [DY.Concat.splitRight.attackerKnowledge_pred]; exact ⟨inp, lhs, i, hsplit, hinp_ak⟩), ((kdfRkSafe_concat_iff lhs x).mp (Concat.concat_split inp i lhs x hsplit.symm ▸ hinp_s)).2⟩
-    · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, DiffieHellman.attackerKnowledge]; apply SubAttackerKnowledge.combine'.implies; rintro ⟨_ | _ | n, _⟩ <;> try omega
-      · intro x hx; dsimp [DiffieHellman.attackerKnowledge.internal] at hx
-        rw [DY.DiffieHellman.dhPk.attackerKnowledge_pred] at hx
-        rcases hx with ⟨sk, rfl, ⟨hsk_ak, hsk_s⟩⟩; exact ⟨DiffieHellman.attacker_knows_dhPk sk tr hsk_ak, KdfRkSafe.dhPk hsk_s (.inr (DY.Bytes.AttackerKnows_le sk tr T hle hsk_ak))⟩
-      · intro x hx; dsimp [DiffieHellman.attackerKnowledge.internal] at hx
-        rw [DY.DiffieHellman.dh.attackerKnowledge_pred] at hx
-        rcases hx with ⟨pk, sk, rfl, ⟨hpk_ak, _⟩, ⟨hsk_ak, _⟩⟩; obtain ⟨p₀, s₀, hdheq⟩ := dh_eq_pack_rk pk sk
-        refine ⟨DiffieHellman.attacker_knows_dh pk sk tr hpk_ak hsk_ak, ?_⟩; rw [hdheq]
+theorem attackerKnows_imp_kdfRkSafe {tr T : ExecTrace} (hle : tr ≤ T) (h_base : ∀ msg, Trace.BaseAttackerKnows tr msg → KdfRkSafe T msg) {b : DY.Bytes} (hak : b.AttackerKnows tr) : KdfRkSafe T b :=
+  Symbolic.Proofs.Swarm.CREF.TR.G1.SafeCoreBase.attackerKnows_imp_of_safeAGOps
+    { lit := kdfRkSafe_literal T
+      concat := KdfRkSafe.concat
+      concat_inv := fun {l r} h => (kdfRkSafe_concat_iff l r).mp h
+      dhPk := fun {sk} hsk_ak hsk_s => KdfRkSafe.dhPk hsk_s (.inr (DY.Bytes.AttackerKnows_le sk tr T hle hsk_ak))
+      dh := fun {pk sk} hpk_ak hsk_ak => by
+        obtain ⟨p₀, s₀, hdheq⟩ := dh_eq_pack_rk pk sk
+        rw [hdheq]
         exact KdfRkSafe.dh { pk := p₀, sk := s₀ } ⟨pk, sk, hdheq.symm, DY.Bytes.AttackerKnows_le pk tr T hle hpk_ak, DY.Bytes.AttackerKnows_le sk tr T hle hsk_ak⟩
-    · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, KdfExtract.attackerKnowledge]; apply SubAttackerKnowledge.combine'.implies
-      rintro ⟨_ | n, _⟩ <;> [skip; omega]
-      intro x hx; dsimp [KdfExtract.attackerKnowledge.internal] at hx
-      rw [DY.KdfExtract.kdfExtract.attackerKnowledge_pred] at hx
-      rcases hx with ⟨salt, ikm, rfl, ⟨hs_ak, hs_s⟩, ⟨hi_ak, hi_s⟩⟩
-      exact ⟨KdfExtract.attacker_knows_kdfExtract salt ikm tr hs_ak hi_ak, KdfRkSafe.kdfExtract_ak (DY.Bytes.AttackerKnows_le salt tr T hle hs_ak) (DY.Bytes.AttackerKnows_le ikm tr T hle hi_ak) hs_s hi_s⟩
-    · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, SymEnc.attackerKnowledge]; apply SubAttackerKnowledge.combine'.implies; rintro ⟨_ | _ | n, _⟩ <;> try omega
-      · rintro x ⟨k, iv, msg, rfl, ⟨hk_ak, _⟩, ⟨hiv_ak, _⟩, ⟨hm_ak, hm_s⟩⟩; exact ⟨SymEnc.attacker_knows_symEnc k iv msg tr hk_ak hiv_ak hm_ak, KdfRkSafe.symEnc hm_s⟩
-      · rintro x ⟨key, iv, ct, hdec, ⟨hk_ak, _⟩, ⟨hiv_ak, _⟩, ⟨hct_ak, hct_s⟩⟩; have heq := SymEnc.symDec_eq_some key iv ct x hdec.symm; rw [heq] at hct_s
-        exact ⟨SymEnc.attacker_knows_symDec key iv ct x tr hk_ak hiv_ak hct_ak hdec.symm, (kdfRkSafe_symEnc_iff key iv x).mp hct_s⟩
-    · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, Trunc.attackerKnowledge]; apply SubAttackerKnowledge.combine'.implies
-      rintro ⟨_ | n, _⟩ <;> [skip; omega]; rintro x ⟨m, rfl, ⟨hm_ak, _⟩⟩; exact ⟨Trunc.attacker_knows_trunc8 m tr hm_ak, kdfRkSafe_trunc8 T m⟩
-    · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, X25519.attackerKnowledge]; apply SubAttackerKnowledge.combine'.implies; rintro ⟨_ | _ | n, _⟩ <;> try omega
-      · rintro x ⟨key, v, t, rfl, ⟨hk_ak, hk_s⟩⟩; exact ⟨DY.Bytes.AttackerKnows.prove X25519.x25519Variant.attackerKnowledge _ tr ⟨key, v, t, rfl, hk_ak⟩, kdfRkSafe_x25519TorsionVariant v t hk_s⟩
-      · rintro x ⟨v, ⟨hv_ak, hv_s⟩, rfl⟩; exact ⟨DY.Bytes.AttackerKnows.prove X25519.normalizeX25519Key.attackerKnowledge _ tr ⟨v, hv_ak, rfl⟩, ((kdfRkSafe_variant_iff v).mp hv_s).2.2⟩
-    · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, PQKem.attackerKnowledge]; apply SubAttackerKnowledge.combine'.implies; rintro ⟨_ | _ | _ | _ | _ | n, _⟩ <;> try omega
-      · rintro x ⟨sk, rfl, ⟨hsk_ak, hsk_s⟩⟩; exact ⟨DY.Bytes.AttackerKnows.prove PQKem.kemPk.attackerKnowledge _ tr ⟨sk, rfl, hsk_ak⟩, KdfRkSafe.kemPk hsk_s⟩
-      · rintro x ⟨pk, e, rhs, heq, ⟨hpk_ak, _⟩, ⟨he_ak, _⟩⟩; refine ⟨DY.Bytes.AttackerKnows.prove PQKem.kemEncapCipher.attackerKnowledge x tr ⟨pk, e, rhs, heq, hpk_ak, he_ak⟩, ?_⟩
-        have h1 : x = (PQKem.kemEncap pk e).1 := congrArg Prod.fst heq; rw [h1]; exact kdfRkSafe_kemEncap_fst T pk e
-      · rintro x ⟨pk, e, lhs, heq, ⟨hpk_ak, _⟩, ⟨he_ak, _⟩⟩; refine ⟨DY.Bytes.AttackerKnows.prove PQKem.kemEncapSS.attackerKnowledge x tr ⟨pk, e, lhs, heq, hpk_ak, he_ak⟩, ?_⟩
-        have h2 : x = (PQKem.kemEncap pk e).2 := congrArg Prod.snd heq; rw [h2]; exact kdfRkSafe_kemEncap_snd T pk e
-      · rintro x ⟨sk, ct, hdec, ⟨hsk_ak, _⟩, ⟨hct_ak, _⟩⟩; refine ⟨DY.Bytes.AttackerKnows.prove PQKem.kemDecap.attackerKnowledge x tr ⟨sk, ct, hdec, hsk_ak, hct_ak⟩, ?_⟩
-        obtain ⟨e, _, rfl⟩ := Symbolic.Swarm.COMPOSED.CompTermAlgebra.kemDecap_eq_some_iff.mp hdec.symm; exact kdfRkSafe_kemEncap_snd T (PQKem.kemPk sk) e
-      · rintro x ⟨sk, ct, rfl, ⟨hsk_ak, _⟩, ⟨hct_ak, _⟩⟩
-        exact ⟨DY.Bytes.AttackerKnows.prove PQKem.kemRejKey.attackerKnowledge _ tr ⟨sk, ct, rfl, hsk_ak, hct_ak⟩, kdfRkSafe_kemRejKey T sk ct⟩
-    · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, Signature.attackerKnowledge]; apply SubAttackerKnowledge.combine'.implies; rintro ⟨_ | _ | n, _⟩ <;> try omega
-      · intro x hx; dsimp [Signature.attackerKnowledge.internal] at hx
-        rw [DY.Signature.vk.attackerKnowledge_pred] at hx
-        rcases hx with ⟨sk, rfl, ⟨hsk_ak, _⟩⟩; exact ⟨Signature.attacker_knows_vk sk tr hsk_ak, kdfRkSafe_vk T sk⟩
-      · intro x hx; dsimp [Signature.attackerKnowledge.internal] at hx
-        rw [DY.Signature.sign.attackerKnowledge_pred] at hx
-        rcases hx with ⟨sk, nonce, msg, rfl, ⟨hsk_ak, _⟩, ⟨hnonce_ak, _⟩, ⟨hmsg_ak, _⟩⟩; exact ⟨Signature.attacker_knows_sign sk nonce msg tr hsk_ak hnonce_ak hmsg_ak, kdfRkSafe_sign T sk nonce msg⟩
-    · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, Spqr.attackerKnowledge]; apply SubAttackerKnowledge.combine'.implies; rintro ⟨_ | _ | _ | _ | _ | _ | _ | _ | n, _⟩ <;> try omega
-      · rintro x ⟨authKey, params, rfl, ⟨hk_ak, hk_s⟩, ⟨hp_ak, hp_s⟩⟩; exact ⟨DY.Bytes.AttackerKnows.prove Spqr.spqrInit.attackerKnowledge _ tr ⟨authKey, params, rfl, hk_ak, hp_ak⟩, KdfRkSafe.spqrInit { authKey := authKey, params := params } hk_s hp_s⟩
-      · rintro x ⟨authKey, params, idx, rfl, ⟨hk_ak, _⟩, ⟨hp_ak, _⟩, ⟨hi_ak, _⟩⟩; exact ⟨DY.Bytes.AttackerKnows.prove Spqr.spqrChainKey.attackerKnowledge _ tr ⟨authKey, params, idx, rfl, hk_ak, hp_ak, hi_ak⟩, kdfRkSafe_spqrChainKey T authKey params idx⟩
-      · rintro x ⟨st, coins, rfl, ⟨hst_ak, hst_s⟩, ⟨hc_ak, hc_s⟩⟩; exact ⟨DY.Bytes.AttackerKnows.prove Spqr.spqrSendState.attackerKnowledge _ tr ⟨st, coins, rfl, hst_ak, hc_ak⟩, kdfRkSafe_spqrSend_state hst_s hc_s⟩
-      · rintro x ⟨st, coins, rfl, ⟨hst_ak, _⟩, ⟨hc_ak, _⟩⟩; exact ⟨DY.Bytes.AttackerKnows.prove Spqr.spqrSendKey.attackerKnowledge _ tr ⟨st, coins, rfl, hst_ak, hc_ak⟩, kdfRkSafe_spqrSend_key T st coins⟩
-      · rintro x ⟨st, coins, rfl, ⟨hst_ak, _⟩, ⟨hc_ak, _⟩⟩; exact ⟨DY.Bytes.AttackerKnows.prove Spqr.spqrSendMsg.attackerKnowledge _ tr ⟨st, coins, rfl, hst_ak, hc_ak⟩, kdfRkSafe_spqrSend_msg T st coins⟩
-      · rintro x ⟨st, msg, idx, r, hrecv, rfl, ⟨hst_ak, hst_s⟩, ⟨hm_ak, hm_s⟩⟩; exact ⟨DY.Bytes.AttackerKnows.prove Spqr.spqrRecvState.attackerKnowledge _ tr ⟨st, msg, idx, r, hrecv, rfl, hst_ak, hm_ak⟩, kdfRkSafe_spqrRecv_state hrecv hst_s hm_s⟩
-      · rintro x ⟨st, msg, idx, r, hrecv, rfl, ⟨hst_ak, _⟩, ⟨hm_ak, _⟩⟩; exact ⟨DY.Bytes.AttackerKnows.prove Spqr.spqrRecvKey.attackerKnowledge _ tr ⟨st, msg, idx, r, hrecv, rfl, hst_ak, hm_ak⟩, kdfRkSafe_spqrRecv_key hrecv⟩
-      · rintro x (⟨s, ⟨hs_ak, hs_s⟩, harg⟩ | ⟨s, ⟨hs_ak, hs_s⟩, harg⟩ | ⟨s, ⟨hs_ak, hs_s⟩, harg⟩)
-        · have hargs := (kdfRkSafe_spqrInit_iff s).mp hs_s; refine ⟨DY.Bytes.AttackerKnows.prove Spqr.spqrStateArg.attackerKnowledge x tr (.inl ⟨s, hs_ak, harg⟩), ?_⟩; rcases harg with rfl | rfl <;> [exact hargs.1; exact hargs.2]
-        · have hargs := (kdfRkSafe_spqrSendState_iff s).mp hs_s; refine ⟨DY.Bytes.AttackerKnows.prove Spqr.spqrStateArg.attackerKnowledge x tr (.inr (.inl ⟨s, hs_ak, harg⟩)), ?_⟩; rcases harg with rfl | rfl <;> [exact hargs.1; exact hargs.2]
-        · have hargs := (kdfRkSafe_spqrRecvState_iff s).mp hs_s; refine ⟨DY.Bytes.AttackerKnows.prove Spqr.spqrStateArg.attackerKnowledge x tr (.inr (.inr ⟨s, hs_ak, harg⟩)), ?_⟩; rcases harg with rfl | rfl <;> [exact hargs.1; exact hargs.2]
-    · dsimp [DY.Libsignal.Composed.attackerKnowledge.internal, TrWire.attackerKnowledge]; apply SubAttackerKnowledge.combine'.implies; rintro ⟨_ | _ | n, _⟩ <;> try omega
-      · rintro x ⟨w, rfl, ⟨h1_ak, h1_s⟩, ⟨h2_ak, h2_s⟩, ⟨h3_ak, h3_s⟩⟩
-        exact ⟨DY.Bytes.AttackerKnows.prove TrWire.trWireMsg.attackerKnowledge _ tr ⟨w, rfl, h1_ak, h2_ak, h3_ak⟩, KdfRkSafe.trWireMsg w h1_s h2_s h3_s⟩
-      · rintro x ⟨w, ⟨hw_ak, hw_s⟩, hmem⟩; have hargs_s := (kdfRkSafe_trWireMsg_iff w).mp hw_s
-        refine ⟨DY.Bytes.AttackerKnows.prove TrWire.trWireMsgArg.attackerKnowledge x tr ⟨w, hw_ak, hmem⟩, ?_⟩
-        rcases hmem with rfl | rfl | rfl; exacts [hargs_s.1, hargs_s.2.1, hargs_s.2.2]
-    · omega
-  · intro x hx; simp only [DY.Bytes.AttackerKnows.baseKnowledge_eq_1, SubAttackerKnowledge.fromPred] at hx; exact ⟨DY.Bytes.AttackerKnows.prove_from_base x tr hx, h_base x hx⟩
+      kdfExtract := fun {s i} hs_ak hi_ak hs_s hi_s =>
+        KdfRkSafe.kdfExtract_ak (DY.Bytes.AttackerKnows_le s tr T hle hs_ak) (DY.Bytes.AttackerKnows_le i tr T hle hi_ak) hs_s hi_s
+      symEnc := KdfRkSafe.symEnc
+      symEnc_inv := fun {k iv m} h => (kdfRkSafe_symEnc_iff k iv m).mp h
+      trunc8 := fun {m} _ => kdfRkSafe_trunc8 T m
+      x25519Variant := fun v t hk_s => kdfRkSafe_x25519TorsionVariant v t hk_s
+      variant_inv := fun v hv_s => ((kdfRkSafe_variant_iff v).mp hv_s).2.2
+      kemPk := KdfRkSafe.kemPk
+      kemEncap_fst := fun pk e _ _ => kdfRkSafe_kemEncap_fst T pk e
+      kemEncap_snd := fun pk e _ _ => kdfRkSafe_kemEncap_snd T pk e
+      kemDecap := fun sk _ _ _ _ _ _ hdec => by
+        obtain ⟨e, _, rfl⟩ := Symbolic.Swarm.COMPOSED.CompTermAlgebra.kemDecap_eq_some_iff.mp hdec
+        exact kdfRkSafe_kemEncap_snd T (PQKem.kemPk sk) e
+      kemRejKey := fun sk ct _ _ => kdfRkSafe_kemRejKey T sk ct
+      vk := kdfRkSafe_vk T
+      sign := kdfRkSafe_sign T
+      spqrInit := KdfRkSafe.spqrInit
+      spqrChainKey := kdfRkSafe_spqrChainKey T
+      spqrSend_state := kdfRkSafe_spqrSend_state
+      spqrSend_key := kdfRkSafe_spqrSend_key T
+      spqrSend_msg := kdfRkSafe_spqrSend_msg T
+      spqrRecv_state := kdfRkSafe_spqrRecv_state
+      spqrRecv_key := kdfRkSafe_spqrRecv_key
+      spqrInit_inv := fun s h => (kdfRkSafe_spqrInit_iff s).mp h
+      spqrSendState_inv := fun s h => (kdfRkSafe_spqrSendState_iff s).mp h
+      spqrRecvState_inv := fun s h => (kdfRkSafe_spqrRecvState_iff s).mp h
+      trWireMsg := KdfRkSafe.trWireMsg
+      trWireMsg_inv := fun w h => (kdfRkSafe_trWireMsg_iff w).mp h }
+    h_base hak
 theorem kdfRkSafe_pqxdhKdf_ck (T : ExecTrace) (ikm : DY.Bytes) : KdfRkSafe T (pqxdhKdf ikm).ck := KdfRkSafe.kdfExtract_pqxdh23 ⟨_, .inl rfl⟩
 theorem kdfRkSafe_pqxdhKdf_pqr (T : ExecTrace) (ikm : DY.Bytes) : KdfRkSafe T (pqxdhKdf ikm).pqr := KdfRkSafe.kdfExtract_pqxdh23 ⟨_, .inr rfl⟩
 theorem kdfRkSafe_alice_cks (T : ExecTrace) (ikm spk dhsA : DY.Bytes) :
@@ -1080,10 +912,9 @@ theorem kdfRkSafe_of_attackerKnows_reachable {T : ExecTrace} (hT : ReachableTrac
   attackerKnows_imp_kdfRkSafe (Trace.le_refl T) (JRk_reachable hT (Trace.le_refl T)).1 hAK
 
 /-! ## Shape-Equality and Attacker-Knowledge Helpers -/
-unseal DY.Bytes in
 theorem shape_dh_pack_hsb (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (x : DY.DiffieHellman.Dh.SubF DY.Bytes) :
-    (gamma' i S g x.pack).shape = ({ pk := (gamma' i S g x.pk).shape, sk := (gamma' i S g x.sk).shape } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack := by
-  unfold gamma'; rw [DY.Bytes.rec_eq (concretizeDh i) (concretizeAll i S g)]; rfl
+    (gamma' i S g x.pack).shape = ({ pk := (gamma' i S g x.pk).shape, sk := (gamma' i S g x.sk).shape } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack :=
+  Spine.shape_dhPack_c i S g x.pk x.sk
 private theorem attackerKnows_hkdfBlock1_srk {tr : ExecTrace} {prk info : DY.Bytes} (hp : prk.AttackerKnows tr) (hi : info.AttackerKnows tr) : (hkdfBlock1 prk info).AttackerKnows tr :=
   KdfExtract.attacker_knows_kdfExtract prk _ tr hp (Concat.attacker_knows_concat info (litByte 1) tr hi (Literal.attacker_knows_literalToBytes _ tr))
 private theorem attackerKnows_hkdfBlock2_srk {tr : ExecTrace} {prk info : DY.Bytes} (hp : prk.AttackerKnows tr) (hi : info.AttackerKnows tr) : (hkdfBlock2 prk info).AttackerKnows tr :=

@@ -12,8 +12,8 @@ module
 public import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModel -- proof-setup: allow-public-import FlatModelSpec, FlatModelCtx, FlatModelMid, flatModelInitP0, flatModelMinCost, flatModelPrologue_adv, flatModelPrologue_coin appear in public signatures
 public import Computational.Proofs.WordRAM.Link.BankedChainLinkers -- proof-setup: allow-public-import SubSkel, SubMatchesSkel, capInrChal appear in public signatures
 public import Computational.Proofs.WordRAM.Link.BankedChainStages -- proof-setup: allow-public-import AdvSubWhere, AllGameQueriesShortWhere appear in public signatures
-public import Computational.Proofs.WordRAM.Session.PrefixChainEnvGuardCore -- proof-setup: allow-public-import HybS0, hybAmbEnv_adv, hybCoinTopEnv, liftMPrimToHybS0 appear in public signatures
-import Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkSessExec
+public import Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat -- proof-setup: allow-public-import HybS0, hybAmbEnv_adv, hybCoinTopEnv, liftMPrimToHybS0 appear in public signatures
+import Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkAdvLoop
 import Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkStep
 import Computational.Proofs.WordRAM.Link.BankedChainExec
 import Computational.Proofs.WordRAM.Link.BankedChainLink
@@ -101,22 +101,21 @@ open Computational.Proofs.WordRAM.Link.BankedChainStep (AmbEnv CoupPureQB IsSave
   IsSavedMemBelow foldSub_bind foldSub_pure isSavedBelow_ne_sys upGQSlot)
 open Computational.Proofs.WordRAM.Link.BankedChainStages (AdvSubWhere AllGameQueriesShortWhere
   shortAnsAt_of_pair_encode_append)
-open Computational.Proofs.WordRAM.Link.BankedChainLinkers (SubMatchesSkel SubSkel capInrChal
-  capInrChal_eq_self_of_isQueryBoundP)
-open Computational.Proofs.WordRAM.Session.PrefixChainEnvGuardCore (HybS0 hybAmbEnv_adv
+open Computational.Proofs.WordRAM.Link.BankedChainLinkers (SubMatchesSkel SubSkel capInrChal)
+open Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat (HybS0 hybAmbEnv_adv
   hybCoinTopEnv hybLiftMP_adv hybLiftMP_coin hybS0CapBudget liftMPrimToHybS0
   shortAnsAt_hybAdv_inl_inl_iff shortAnsAt_hybCoin_inl_iff)
 open Computational.Proofs.WordRAM.Form1.FlatLink.RelocTight (compileAdvUnit_instrSum_le_shifted
   fAShift natFieldBits_add_le_small relocPhaseBitsTight relocTransducer2BitsTight)
 open Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkStep (capReg_val fA_val fR_val
   reg_ne_of_val reg_not_mem_of_val sysReg_val)
-open Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkSessExec (embFlatR1_val embFlatR2_val
+open Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkAdvLoop (embFlatR1_val embFlatR2_val
   fAAdv_val flatCtrl_val fsp_abortSub_exec fsp_bank_outEnd_le fsp_bank_outGe fsp_bank_writeWords_mem
   fsp_bank_writeWords_mem_eq fsp_bit0Router_exec fsp_bit0_of_unpack_cons fsp_capDec_succ_exec
   fsp_capDec_zero_exec fsp_copyRetJumpIdx_exec fsp_isSavedAbove0_ne_fA_or_sys
   fsp_isSavedMemAbove0_not_lt4 fsp_isSavedMemAbove0_not_upGQ0 fsp_mkGInv_bank fsp_mkGInv_frame
   fsp_notMem5_abv fsp_notMem5_cap fsp_notMem5_fA fsp_notMem5_sys fsp_ramRunHaltsFlat_with_qG_le
-  fsp_unpackWords_zero_len regHubCaller_val)
+  regHubCaller_val)
 open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCore (FlatHybMPrimEnv
   RAMPhaseHaltsFlat embFlatR2 embFlatR2_injective embFlatR2_ne_fAAdv embFlatR2_ne_flatCtrl
   embFlatR2_ne_sys fAAdv fAAdv_injective fcAdvSaveOut fcAdvSaveQLen fcAdvSaveRet fcBank2 fcBit2
@@ -127,16 +126,16 @@ open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCore (FlatHy
   flatLoadBoolPairCode_progAllowed flatLoadBoolPairCode_progSmallC flatLoadFlipCode
   flatLoadFlipCode_exec flatLoadFlipCode_length flatLoadFlipCode_progAllowed
   flatLoadFlipCode_progSmallC flatRShift flatRShift_off_lt flatSlot flatSlot_end_le_four_bank
-  flatSlot_ge_three_bank isHubSavedReg_flatCtrl isSavedAbove_ne_embFlatR2 isSavedAbove_ne_flatCtrl
+  flatSlot_ge_three_bank isHubSavedReg_flatCtrl isSavedAbove_ne_flatCtrl
   not_isProtectedCapReg_embFlatR2 not_isProtectedCapReg_flatCtrl ramRunHaltsFlat
   ramRunHaltsFlat_counters_le ramRunHaltsFlat_mono regSmall_embFlatR2 regSmall_flatCtrl
   relocCallUnit2A
   relocCallUnit2ALen relocCallUnit2A_exec_foldQB relocCallUnit2A_instrSum_le_sites_immCapC
   relocCallUnit2A_length)
 open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueGadgets (flatAdvQBridgeCode
-  flatAdvQBridgeCode_exec_pos flatAdvQBridgeCode_exec_zero flatAdvQBridgeCode_length
+  flatAdvQBridgeCode_exec_zero flatAdvQBridgeCode_length
   flatAdvQBridgeCode_progAllowed flatAdvQBridgeCode_progSmallC flatAdvQRetCode
-  flatAdvQRetCode_exec flatAdvQRetCode_length flatAdvQRetCode_progAllowed
+  flatAdvQRetCode_length flatAdvQRetCode_progAllowed
   flatAdvQRetCode_progSmallC flatR2SessBridgeCode flatR2SessBridgeCode_exec_mprim
   flatR2SessBridgeCode_exec_sess flatR2SessBridgeCode_length flatR2SessBridgeCode_progAllowed
   flatR2SessBridgeCode_progSmallC flatR2SessRetCode flatR2SessRetCode_exec
@@ -149,12 +148,16 @@ open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModel (FlatM
   flatModelInitP0 flatModelMinCost flatModelMinCost_done_spec flatModelMinCost_paused_spec
   flatModelPrimStepCost flatModelProlLen flatModelPrologue flatModelPrologue_adv
   flatModelPrologue_coin flatModelRemTime flatModelSessStepCost flatModelStage1Loop
-  flatModelStage1Raw flatR2QBufOK ramRunHaltsFlat_with_dataFits ramStepWithin_det_spec_change
+  flatModelStage1Raw flatR2QBufOK isSavedAbove_ne_embFlatR2 ramRunHaltsFlat_with_dataFits ramStepWithin_det_spec_change
   ramStepWithin_halt_spec_change ramStepWithin_rand_spec_change relocCallUnit2A_progAllowed_bounded)
 
 /-! ## §1. Stage-2 Computation & `foldSub` / `capInrChal` / `liftMPrimToHybS0` Algebra -/
 
 section Stage2CompAndAlgebra
+
+private theorem fsp_unpackWords_zero_len {w addr : ℕ} {mem : ℕ → ℕ} (hw : 0 < w) :
+    unpackWords w mem addr 0 = [] :=
+  List.eq_nil_of_length_eq_zero (unpackWords_length hw mem addr 0)
 
 /-- Stage-2 adversary loop over `MPrimGA ℓ Pt + SessGA ℓ`, supporting Catch-C `respBits = []`
 early-abort (returning `false`) and running `R.finishP` on `[b, flip]` at halt or fuel-zero. -/
@@ -1857,12 +1860,13 @@ theorem flatR2Phase2_exec_gen {ιOut : Type} {spec_out : OracleSpec ιOut}
         (fun a ha => by rw [htcQ] at ha; exact hTc a ha) (fun cls => by rw [hFrQ _ (fsp_notMem5_cap cls)]; exact hCF cls)
       obtain ⟨a0, ha0⟩ := hShortNEMPrim pq; obtain ⟨_, _, _, f0, hH0⟩ := hAnsAll ⟨a0, ha0⟩
       obtain ⟨htLe0, hqPLe0, _, hwPLe0⟩ := ramRunHaltsFlat_counters_le hNE hPostB4 hH0
+      dsimp only [FlatSessionPrologueCore.relocQNextCfg] at htLe0 hwPLe0
       have hMulP0 : primStepCost * (qP + 1) ≤ primStepCost * qPRem := Nat.mul_le_mul_left _ hqPLe0
       rw [Nat.mul_succ] at hMulP0
       have hLenEqPQ : c₀.data.regs len = (BitCodec.encode (.inl pq : (MPrimGA ℓ Pt + SessGA ℓ).Domain)).length := by
         have h1 := unpackWords_length hw0 c_q.data.mem (c_q.data.regs regAPtr) (c_q.data.regs regALen)
         rw [hUnpPQ, hALQ] at h1; simpa using h1.symm
-      have hM0 := hMPrimFit pq (by dsimp only at hwPLe0; rw [← hLenEqPQ]; omega)
+      have hM0 := hMPrimFit pq (by rw [← hLenEqPQ]; omega)
       have hAPtrLt : c_q.data.regs regAPtr < 15 * bankSz w := by
         have : 1 ≤ wordsFor w (c_q.data.regs regALen) := by
           rw [hALQ, hLenEqPQ]; change 1 ≤ wordsFor w ((BitCodec.encode pq).length + 1)
@@ -1871,15 +1875,15 @@ theorem flatR2Phase2_exec_gen {ιOut : Type} {spec_out : OracleSpec ιOut}
       obtain ⟨s3, eR, hGs3, hpcS3, htS3, hmemS3, hqS3, htcS3, hFrS3⟩ :=
         fsp_bit0Router_exec (spec := spec_out) (maxTime := maxTime) hw1
           (by simpa using hProgRouter 0 (by simp)) (hProgRouter 1 (by simp)) (hProgRouter 2 (by simp))
-          c_q hG_q hpcQ false (fsp_bit0_of_unpack_cons hw0 hUnpPQ) hAPtrLt (by dsimp at htLe0 hwPLe0; omega)
+          c_q hG_q hpcQ false (fsp_bit0_of_unpack_cons hw0 hUnpPQ) hAPtrLt (by omega)
       obtain ⟨c_br, eBr, hGBr, hpcBr, _, _, hmemBr, hqBr, htBr, hFrBr⟩ :=
         flatR2SessBridgeCode_exec_mprim (spec := spec_out) (maxTime := maxTime) G_geom hProgBridge
           (BitCodec.encode pq) s3 hGs3 hpcS3
           (by rw [hmemS3, hFrS3 _ (reg_ne_of_val (by fspm2_val)), hFrS3 _ (reg_ne_of_val (by fspm2_val))]; exact hUnpPQ)
-          (by rw [hFrS3 _ (reg_ne_of_val (by fspm2_val))]; exact hAPtrLt) (by dsimp at htLe0 hwPLe0; omega)
+          (by rw [hFrS3 _ (reg_ne_of_val (by fspm2_val))]; exact hAPtrLt) (by omega)
       obtain ⟨c_q1, eSetC, hpcQ1, hmemQ1, hqQ1, htcQ1, htQ1, hHCQ1, hOwQ1, hFrQ1⟩ :=
         PL.exec_prefix (spec := spec_out) (maxTime := maxTime) hw1 (Nat.two_pow_pos w) c_br hpcBr
-          (by rw [htBr, htS3]; dsimp at htLe0 hwPLe0; split_ifs at hPrimCostGe ⊢ <;> omega)
+          (by rw [htBr, htS3]; split_ifs at hPrimCostGe ⊢ <;> omega)
       have hFrQ1_sys : ∀ (j : ℕ) (hj : j < 22), j ≠ 16 → c_q1.data.regs (sysReg j hj) = c_q.data.regs (sysReg j hj) :=
         fun j hj h16 => by
           rw [hFrQ1 _ (reg_ne_of_val (by fspm2_val)) (fun _ => reg_ne_of_val (by fspm2_val)),
@@ -1906,19 +1910,21 @@ theorem flatR2Phase2_exec_gen {ιOut : Type} {spec_out : OracleSpec ιOut}
         (fun a ha => by
           obtain ⟨hF1, hF2⟩ := hM0.2.2 a ha; obtain ⟨_, _, hIcoA, _, hHA⟩ := hAnsAll ⟨a, ha⟩
           obtain ⟨htLeA, hqPLeA, _, hwPLeA⟩ := ramRunHaltsFlat_counters_le hNE hPostB4 hHA
+          dsimp only [FlatSessionPrologueCore.relocQNextCfg] at htLeA hwPLeA
           have hMulPA := Nat.mul_le_mul_left primStepCost hqPLeA; rw [Nat.mul_succ] at hMulPA
           have hOutEnd : c_q1.data.regs regAOut +
               (packBits w (BitCodec.encode (⟨.inl pq, a⟩ : Σ q', (MPrimGA ℓ Pt + SessGA ℓ).Range q'))).length ≤ 4 * bankSz w := by
             rw [hAO_q1, hAOQ]; have := fsp_bank_outEnd_le (bankBase := 2 * bankSz w) hIcoA; omega
           refine ⟨hF1, hF2, hOutEnd, ?_⟩
-          rw [hAL_q1, hALQ, htQ1, htBr, htS3]; dsimp at htLeA hwPLeA; split_ifs at hPrimCostGe ⊢ <;> omega)
-        (by rw [hAL_q1, hALQ, htQ1, htBr, htS3]; dsimp at htLe0 hwPLe0; split_ifs at hPrimCostGe ⊢ <;> omega)
+          rw [hAL_q1, hALQ, htQ1, htBr, htS3]; split_ifs at hPrimCostGe ⊢ <;> omega)
+        (by rw [hAL_q1, hALQ, htQ1, htBr, htS3]; split_ifs at hPrimCostGe ⊢ <;> omega)
       rw [eR, eBr, eSetC, eHyb]
       refine CoupPure.bind (CoupPure.refl (HE.simMPrim pq)) fun ans _ hEqAns => ?_
       subst hEqAns
       obtain ⟨hGN, hpcN, hOLN, _, _, hC0N, hFrN, hMemInN, hMemOutN, _, htN⟩ := hNextProps ans
       obtain ⟨_, _, hOutIco, _, hHA⟩ := hAnsAll ans
       obtain ⟨htLeA, hqPLeA, _, hwPLeA⟩ := ramRunHaltsFlat_counters_le hNE hPostB4 hHA
+      dsimp only [FlatSessionPrologueCore.relocQNextCfg] at htLeA
       have hMulPA := Nat.mul_le_mul_left primStepCost hqPLeA; rw [Nat.mul_succ] at hMulPA
       have hFrFA_q1 : ∀ k : Fin (flatRShift + r_A),
           fA (r_R := rChain) k ≠ fcR2SaveRet → fA (r_R := rChain) k ≠ fcR2SaveOut →
@@ -1936,10 +1942,10 @@ theorem flatR2Phase2_exec_gen {ιOut : Type} {spec_out : OracleSpec ιOut}
         (hFrN fcHybOwner (isHubSavedReg_flatCtrl 0 1 (by decide)) (reg_ne_of_val (by fspm2_val))).trans (hOwQ1 hOw)
       obtain ⟨c_d, eIdx, hpcD, hFrD, hmemD, hqD, htcD, htD⟩ :=
         PL.exec_suffix (spec := spec_out) (maxTime := maxTime) G_geom.hw_lo hPhLt hPhLe3 (nextC ans) hpcN hGN.hZero hPhN hOwN
-          (by rw [hAL_q1, hALQ, htQ1, htBr, htS3] at htN; dsimp at htLeA hwPLeA; split_ifs at hPrimCostGe htN ⊢ <;> omega)
+          (by rw [hAL_q1, hALQ, htQ1, htBr, htS3] at htN; split_ifs at hPrimCostGe htN ⊢ <;> omega)
       rw [eIdx]
       have hDispTime : c_d.time + (2 * advDispFuel (advQuerySitesAux 0 p₀).length + 2) ≤ maxTime := by
-        rw [hAL_q1, hALQ, htQ1, htBr, htS3] at htN; dsimp at htLeA hwPLeA; split_ifs at hPrimCostGe htN htD <;> omega
+        rw [hAL_q1, hALQ, htQ1, htBr, htS3] at htN; split_ifs at hPrimCostGe htN htD <;> omega
       have hRegOutN : ∀ rg : Fin (linkRegs rChain (flatRShift + r_A)),
           IsHubSavedReg hrChain 0 rg → rg ≠ fcHybSaveOut → rg ≠ regTmp1 → c_d.data.regs rg = c_q1.data.regs rg :=
         fun rg hH hSO hT1 => (hFrD rg hT1).trans (hFrN rg hH hSO)
@@ -2027,6 +2033,7 @@ theorem flatR2Phase2_exec_gen {ιOut : Type} {spec_out : OracleSpec ιOut}
         (fun a ha => by rw [htcQ] at ha; exact hTc a ha) (fun cls => by rw [hFrQ _ (fsp_notMem5_cap cls)]; exact hCF cls)
       obtain ⟨a0, ha0⟩ := hShortNESess sq; obtain ⟨_, _, _, f0, hH0⟩ := hAnsAll ⟨a0, ha0⟩
       obtain ⟨htLe0, hqPLe0, _, hwPLe0⟩ := ramRunHaltsFlat_counters_le hNE hPostB4 hH0
+      dsimp only [FlatSessionPrologueCore.relocQNextCfg] at htLe0 hwPLe0
       have hMulP0 := Nat.mul_le_mul_left primStepCost hqPLe0
       have hMulPEq0 : primStepCost * qP + primStepCost * (qPRem - qP) = primStepCost * qPRem := by rw [← Nat.mul_add, Nat.add_sub_cancel' hqPLe0]
       have hAPtrLt : c_q.data.regs regAPtr < 15 * bankSz w := by
@@ -2035,17 +2042,17 @@ theorem flatR2Phase2_exec_gen {ιOut : Type} {spec_out : OracleSpec ιOut}
       obtain ⟨s3, eR, hGs3, hpcS3, htS3, hmemS3, hqS3, htcS3, hFrS3⟩ :=
         fsp_bit0Router_exec (spec := spec_out) (maxTime := maxTime) hw1
           (by simpa using hProgRouter 0 (by simp)) (hProgRouter 1 (by simp)) (hProgRouter 2 (by simp))
-          c_q hG_q hpcQ true (fsp_bit0_of_unpack_cons hw0 hUnpSQ) hAPtrLt (by dsimp at htLe0 hwPLe0; omega)
+          c_q hG_q hpcQ true (fsp_bit0_of_unpack_cons hw0 hUnpSQ) hAPtrLt (by omega)
       have hSCS3 : s3.data.regs fcSessCap = sessRem :=
         (hFrS3 fcSessCap (reg_ne_of_val (by fspm2_val))).trans ((hFrQ fcSessCap (fsp_notMem5_fA _)).trans hSC)
       cases sessRem with
       | zero =>
           obtain ⟨s4, eR3, hGs4, hpcS4, hDataS4, _, _, htS4⟩ :=
             fsp_capDec_zero_exec (spec := spec_out) (maxTime := maxTime) (hProgRouter 3 (by simp))
-              s3 hGs3 hpcS3 hSCS3 (by dsimp at htLe0 hwPLe0; omega)
+              s3 hGs3 hpcS3 hSCS3 (by omega)
           obtain ⟨c_done, eAb, hGDone, hpcDone, hAPD, hALD, hMemD, _, _, htD, hFrD⟩ :=
             fsp_abortSub_exec (spec := spec_out) (maxTime := maxTime) hProgAbort (by unfold Fits; omega)
-              s4 hGs4 hpcS4 (by dsimp at htLe0 hwPLe0; omega)
+              s4 hGs4 hpcS4 (by omega)
           rw [eR, eR3, eAb]
           have hFrDone : ∀ rg, rg ≠ regAPtr → rg ≠ regALen → rg ≠ regTmp1 → c_done.data.regs rg = c_q.data.regs rg :=
             fun rg n1 n2 n3 => by rw [hFrD rg n1 n2, hDataS4]; exact hFrS3 rg n3
@@ -2057,7 +2064,7 @@ theorem flatR2Phase2_exec_gen {ιOut : Type} {spec_out : OracleSpec ιOut}
             ((hFrDone _ (reg_ne_of_val (by fspm2_val)) (reg_ne_of_val (by fspm2_val)) (reg_ne_of_val (by fspm2_val))).trans ((hFrQ _ (fsp_notMem5_cap 1)).trans hC1))
             hpcDone (by rw [hAPD, hALD, wordsFor_zero]; unfold Fits; omega)
             (fun x hx => by rw [hAPD, hALD, wordsFor_zero, Nat.add_zero] at hx; simp at hx)
-            (by rw [hALD]; simp [unpackWords, wordsFor_zero]; rfl) (by dsimp at htLe0 hwPLe0; omega) (Nat.zero_le _)
+            (by rw [hALD]; simp [unpackWords, wordsFor_zero]; rfl) (by omega) (Nat.zero_le _)
       | succ sessRem' =>
           have hSessMul : sessStepCost * (sessRem' + 1) = sessStepCost * sessRem' + sessStepCost := Nat.mul_succ _ _
           obtain ⟨s5, eR34, hGs5, hpcS5, hSCS5, hmemS5, hqS5, _, htS5, hFrS5'⟩ :=
@@ -2065,7 +2072,7 @@ theorem flatR2Phase2_exec_gen {ιOut : Type} {spec_out : OracleSpec ιOut}
               (reg_ne_of_val (by fspm2_val)) (reg_ne_of_val (by fspm2_val)) (reg_ne_of_val (by fspm2_val))
               (fun cls => reg_ne_of_val (by fspm2_val))
               (hProgRouter 3 (by simp)) (hProgRouter 4 (by simp)) (by omega)
-              (by unfold Fits at hCapFit ⊢; omega) s3 hGs3 hpcS3 hSCS3 (by dsimp at htLe0 hwPLe0; omega)
+              (by unfold Fits at hCapFit ⊢; omega) s3 hGs3 hpcS3 hSCS3 (by omega)
           have hFrS5 : ∀ rg, rg ≠ fcSessCap → rg ≠ regTmp1 → s5.data.regs rg = c_q.data.regs rg :=
             fun rg n1 n2 => (hFrS5' rg n1).trans (hFrS3 rg n2)
           have hSQDiv : (BitCodec.encode sq).length / w ≤ n_sess := le_trans (Nat.div_le_self _ _) hSQLenLe
@@ -2080,7 +2087,7 @@ theorem flatR2Phase2_exec_gen {ιOut : Type} {spec_out : OracleSpec ιOut}
                   exact le_trans (wordsFor_mono w (by omega)) hSlotSess)
               (by rw [hFrS5 _ (reg_ne_of_val (by fspm2_val)) (reg_ne_of_val (by fspm2_val)), hALQ, hRawLenEq]
                   unfold Fits at hFitSess ⊢; omega)
-              (by dsimp at htLe0 hwPLe0; rw [hSessMul] at hT; omega)
+              (by rw [hSessMul] at hT; omega)
           rw [eR, eR34, eBr]
           have hParUp : parentInv stP c_up := hParentPres hPar
             (fun rg hAbv => by
@@ -2113,7 +2120,7 @@ theorem flatR2Phase2_exec_gen {ιOut : Type} {spec_out : OracleSpec ιOut}
             tReserve + 25 + (21 * (n_sess + 1 + nAns_sess) + 11 + 2 + 6 + (2 * dispBound + 2))
           refine hStepGame sq stP cap0' cap1' bRem 0 c_up (fun ans s' => K_after ans (s', sessRem'))
             hPredSQ hSQLenLe hGUp hParUp hC0Up hC1Up hpcUp hOPUp hOLUp hUnpUp
-            (by dsimp only [bRem] at htUp ⊢; have : tU ≤ tRem := by dsimp at htLe0; rw [hC0t] at htLe0; omega
+            (by dsimp only [bRem] at htUp ⊢; have : tU ≤ tRem := by rw [hC0t] at htLe0; omega
                 rw [hSessMul] at hT; omega)
             (Nat.zero_le _)
             (fun ans ansBits st' cap0'' cap1'' _ cRet hPairEnc hAnsLen hGRet hParRet hC0Ret hC1Ret

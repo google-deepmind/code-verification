@@ -42,8 +42,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-! ## Shared Private Helpers -/
 
@@ -118,8 +118,8 @@ private theorem mono_ret_post {onExit : ProcessOutcome → Prop} {pc : BitVec 64
   exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (hq rb')))
 
 private theorem readSlice_zero_leBytes64_pair (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice; rw [List.drop_zero, List.take_of_length_le (by simp)]
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice; rw [List.drop_zero, List.take_of_length_le (by simp)]
 
 private theorem extract_pre_pure {ctx : SepProp} {rb : MachineRegs} {cap : Nat} {φ : Prop}
     {rest : SepProp} :
@@ -149,13 +149,18 @@ private theorem step_mmap_ccmn_eq {onExit : ProcessOutcome → Prop} {pl : LinkP
 private theorem slotBytes_le_2_36 (vg : VaGranularity) : vg.slotBytes ≤ 2 ^ 36 := by
   cases vg <;> decide
 
-private theorem not_gt_off_max_of_maxVmaBytes {vg : VaGranularity} {len : BitVec 64}
-    (hsize : Arm64.pageAlignUp len.toNat ≤ vg.maxVmaBytes) :
+private theorem not_gt_off_max_of_maxLargeVmaBytes {vg : VaGranularity} {len : BitVec 64}
+    (hsize : Arm64.pageAlignUp len.toNat ≤ vg.maxLargeVmaBytes) :
     ¬ (0x7ffffffffffffffe#64 < len) := by
-  have hle_pg : len.toNat ≤ Arm64.pageAlignUp len.toNat := Carbon.Pure.le_pageAlignUp len.toNat
-  have hslot := vg.maxVmaBytes_le_2_36; have hpow : (2 : Nat) ^ 36 ≤ 2 ^ 48 := by decide
+  have hle_pg : len.toNat ≤ Arm64.pageAlignUp len.toNat := AtomSep.Pure.le_pageAlignUp len.toNat
+  have hslot := vg.maxLargeVmaBytes_le_2_36; have hpow : (2 : Nat) ^ 36 ≤ 2 ^ 48 := by decide
   have hle := Pure.le_off_max_of_le_user_va (len := len) (by omega)
   rw [BitVec.lt_def]; omega
+
+private theorem not_gt_off_max_of_maxVmaBytes {vg : VaGranularity} {len : BitVec 64}
+    (hsize : Arm64.pageAlignUp len.toNat ≤ vg.maxVmaBytes) :
+    ¬ (0x7ffffffffffffffe#64 < len) :=
+  not_gt_off_max_of_maxLargeVmaBytes (Nat.le_trans hsize vg.maxVmaBytes_le_maxLargeVmaBytes)
 
 private theorem not_gt_off_max_of_slotBytes {vg : VaGranularity} {len : BitVec 64}
     (hsize : Arm64.pageAlignUp len.toNat ≤ vg.slotBytes) :
@@ -474,6 +479,122 @@ theorem mmap_anon_rw_zero_at_sym_ok (vg : VaGranularity) {onExit : ProcessOutcom
   rw [hsym]
   exact mmap_anon_rw_zero_at_atom_ok vg onExit pl hsym_ret hven_ret
 
+private theorem mmap_anon_vma_large_at_post_of_eq (vg : VaGranularity) (k : Nat) (φ : BitVec 64 → Prop)
+    (S : BitVec 64 → SepProp) {base : BitVec 64} {pgLen : Nat} (hφ : φ base)
+    (rb' : MachineRegs) :
+    ((⌜rb'.x0 = base⌝ ∗ (S base ∗ vmaTokenAt vg base pgLen ∗ vaSlotsAt vg k)) ∗ anonRange base pgLen) ⊢
+      (⌜φ rb'.x0⌝ ∗ S rb'.x0 ∗ anonRange rb'.x0 pgLen ∗ vmaTokenAt vg rb'.x0 pgLen ∗ vaSlotsAt vg k) := by
+  rw [sepConj_assoc]
+  exact pure_sepConj_elim_left fun heq => by
+    rw [heq]
+    refine pure_sepConj_intro_left hφ ?_
+    sep_perm
+
+private theorem mmap_anon_rw_zero_vma_large_at_aux (vg : VaGranularity) (onExit : ProcessOutcome → Prop)
+    (pl : LinkPlacement) (k : Nat) {calleeCtx : SepProp} [SepPersistent calleeCtx]
+    (hret : AbiCallOk onExit (pl.symAddr "__syscall_ret")
+      (CodeAtomLoaded mmapAtom pl ∗ calleeCtx) syscallRetOkSpec)
+    (hven_ret : pl.veneerAt mmapAtom.id 0x78 = none) :
+    AbiCallOk onExit (pl.atomAddr mmapAtom.id)
+      (CodeAtomLoaded mmapAtom pl ∗ calleeCtx) (mmapAnonRwZeroVmaLargeSpecAt vg k) := by
+  apply AbiCallOk.of_exact_stack
+  intro rb hsp
+  refine Reaches.mono_pre extract_pre_pure ?_
+  apply Reaches.pure_left
+  rintro ⟨hx0_0, hlen_pos, hsize_large, hk_res, hprot32, hflags32, hfd32, hoff0⟩
+  let pgLen := Arm64.pageAlignUp rb.x1.toNat
+  change Reaches onExit (pl.atomAddr mmapAtom.id)
+      ((CodeAtomLoaded mmapAtom pl ∗ calleeCtx) ∗
+        regsOwn rb ∗ StackBelow rb.sp 64 ∗
+        (physMem pgLen ∗ vaSlotsAt vg (k + vmaTokenSlotCost vg pgLen)))
+      (fun pc' => ⌜pc' = rb.x30⌝ ∗
+        ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
+          regsOwn rb' ∗ StackBelow rb.sp 64 ∗ (mmapAnonRwZeroVmaLargeSpecAt vg k).post rb rb')
+  dsimp only [mmapAnonRwZeroVmaLargeSpecAt]
+  sym_stack_alloc 64; sym_steps 3; rw [hoff0]; sym_steps 5
+  sym_branch hcond
+  · exfalso; simp only [decide_eq_true_eq] at hcond; exact not_gt_off_max_of_maxLargeVmaBytes hsize_large hcond
+  rcases hflags32 with hf | hf
+  · sym_steps 4; rw [hx0_0, hprot32, hf, hfd32]; sym_steps
+    refine with_atom_svc_word mmapAtom 0x4c fun hcode halign => ?_
+    refine reaches_frame_svc2 (P1 := physMem pgLen)
+      (P2 := vaSlotsAt vg (k + vmaTokenSlotCost vg pgLen)) (by sep_frame; exact Entails.refl _) ?_
+    apply Reaches.step_sys_mmap_anon_rw_zero_vma_large_at_in_ctx vg hcode halign
+    · rfl
+    · exact hlen_pos
+    · exact hsize_large
+    · dsimp only; decide
+    · left; dsimp only; decide
+    · rfl
+    · exact hk_res
+    intro base hmin hpg hlim; dsimp only; rw [atomAddr_add_off_add4]
+    have ⟨hlt_err, _, hne_neg1⟩ := Pure.user_va_mmap_facts hmin (Nat.le_trans (Nat.le_add_right _ _) hlim)
+    sym_step; apply step_mmap_ccmn_eq rfl; sym_branch hcond2
+    · sym_steps 3; sym_stack_free
+      simp only [readSlice_zero_leBytes64_pair, word64OfBytesLE_append_leBytes64_zero,
+        word64OfBytesLE_append_leBytes64_eight, word64OfBytesLE_leBytes64]
+      refine reaches_keep_pers_ret_post (anonRange base pgLen)
+        (fun rb' => ⌜rb'.x0 = base⌝ ∗
+          (ptsTo base .full (List.replicate pgLen 0#8) ∗
+            vmaTokenAt vg base pgLen ∗ vaSlotsAt vg k)) (by sep_cancel)
+        (mmap_anon_vma_large_at_post_of_eq vg k (fun x => MMAP_MIN_ADDR ≤ x.toNat ∧ x.toNat % PAGE_SIZE = 0 ∧
+          x.toNat + pgLen ≤ USER_VA_LIMIT)
+          (fun x => ptsTo x .full (List.replicate pgLen 0#8)) ⟨hmin, hpg, hlim⟩) ?_
+      sym_call hret
+    · exfalso; simp only [bne_eq_false_iff_eq] at hcond2; exact hne_neg1 hcond2
+  · sym_steps 4; rw [hx0_0, hprot32, hf, hfd32]; sym_steps
+    refine with_atom_svc_word mmapAtom 0x4c fun hcode halign => ?_
+    refine reaches_frame_svc2 (P1 := physMem pgLen)
+      (P2 := vaSlotsAt vg (k + vmaTokenSlotCost vg pgLen)) (by sep_frame; exact Entails.refl _) ?_
+    apply Reaches.step_sys_mmap_anon_rw_zero_vma_large_at_in_ctx vg hcode halign
+    · rfl
+    · exact hlen_pos
+    · exact hsize_large
+    · dsimp only; decide
+    · right; dsimp only; decide
+    · rfl
+    · exact hk_res
+    intro base hmin hpg hlim; dsimp only; rw [atomAddr_add_off_add4]
+    have ⟨hlt_err, _, hne_neg1⟩ := Pure.user_va_mmap_facts hmin (Nat.le_trans (Nat.le_add_right _ _) hlim)
+    sym_step; apply step_mmap_ccmn_eq rfl; sym_branch hcond2
+    · sym_steps 3; sym_stack_free
+      simp only [readSlice_zero_leBytes64_pair, word64OfBytesLE_append_leBytes64_zero,
+        word64OfBytesLE_append_leBytes64_eight, word64OfBytesLE_leBytes64]
+      refine reaches_keep_pers_ret_post (anonRange base pgLen)
+        (fun rb' => ⌜rb'.x0 = base⌝ ∗
+          (ptsTo base .full (List.replicate pgLen 0#8) ∗
+            vmaTokenAt vg base pgLen ∗ vaSlotsAt vg k)) (by sep_cancel)
+        (mmap_anon_vma_large_at_post_of_eq vg k (fun x => MMAP_MIN_ADDR ≤ x.toNat ∧ x.toNat % PAGE_SIZE = 0 ∧
+          x.toNat + pgLen ≤ USER_VA_LIMIT)
+          (fun x => ptsTo x .full (List.replicate pgLen 0#8)) ⟨hmin, hpg, hlim⟩) ?_
+      sym_call hret
+    · exfalso; simp only [bne_eq_false_iff_eq] at hcond2; exact hne_neg1 hcond2
+
+theorem mmap_anon_rw_zero_vma_large_at_atom_ok (vg : VaGranularity) (onExit : ProcessOutcome → Prop)
+    (pl : LinkPlacement) (k : Nat)
+    (hsym_ret : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id)
+    (hven_ret : pl.veneerAt mmapAtom.id 0x78 = none) :
+    AbiCallOk onExit (pl.atomAddr mmapAtom.id)
+      (CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
+      (mmapAnonRwZeroVmaLargeSpecAt vg k) := by
+  have hret0 := syscall_ret_sym_fast_ok (onExit := onExit) (pl := pl) hsym_ret
+  have hret := AbiCallOk.mono_ctx
+    (ctx' := CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
+    (sepConj_elim_right _ _) hret0
+  exact mmap_anon_rw_zero_vma_large_at_aux vg onExit pl k hret hven_ret
+
+@[fn_spec "mmap"]
+theorem mmap_anon_rw_zero_vma_large_at_sym_ok (vg : VaGranularity) {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (k : Nat)
+    (hsym : pl.symAddr "mmap" = pl.atomAddr mmapAtom.id)
+    (hsym_ret : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id)
+    (hven_ret : pl.veneerAt mmapAtom.id 0x78 = none) :
+    AbiCallOk onExit (pl.symAddr "mmap")
+      (CodeAtomLoaded mmapAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
+      (mmapAnonRwZeroVmaLargeSpecAt vg k) := by
+  rw [hsym]
+  exact mmap_anon_rw_zero_vma_large_at_atom_ok vg onExit pl k hsym_ret hven_ret
+
 /-! ## 3. `mmapAnonProtNoneSpecAt` -/
 
 private theorem mmap_anon_protNone_at_aux (vg : VaGranularity) (onExit : ProcessOutcome → Prop)
@@ -677,6 +798,94 @@ theorem munmap_vma_at_sym_ok (vg : VaGranularity) {onExit : ProcessOutcome → P
   rw [hsym]
   exact munmap_vma_at_atom_ok vg onExit pl P_mem refund hsym_vw hndef_vw hsym_ret hven_vw hven_ret
 
+private theorem munmap_vma_exact_at_atom_ok_aux (vg : VaGranularity) (onExit : ProcessOutcome → Prop)
+    (pl : LinkPlacement) (P_mem : SepProp) (refund : Nat)
+    (calleeCtx : SepProp) [SepPersistent calleeCtx]
+    (hvw : AbiCallOk onExit (pl.symAddr "__vm_wait")
+      (CodeAtomLoaded munmapAtom pl ∗ calleeCtx) dummyNoopSpec)
+    (hret : AbiCallOk onExit (pl.symAddr "__syscall_ret")
+      (CodeAtomLoaded munmapAtom pl ∗ calleeCtx) syscallRetOkSpec)
+    (hndef_vw : pl.undefWeak "__vm_wait" = false)
+    (hven_vw : pl.veneerAt munmapAtom.id 0x14 = none)
+    (hven_ret : pl.veneerAt munmapAtom.id 0x28 = none)
+    (rb : MachineRegs) (hsp : rb.sp.toNat % 16 = 0)
+    (hpg : rb.x0.toNat % PAGE_SIZE = 0)
+    (hlen_pos : 0 < rb.x1.toNat)
+    (hlim : rb.x0.toNat + Arm64.pageAlignUp rb.x1.toNat ≤ USER_VA_LIMIT)
+    (hreg : MunmapRegion P_mem rb.x0 (Arm64.pageAlignUp rb.x1.toNat) refund) :
+    Reaches onExit (pl.atomAddr munmapAtom.id)
+      ((CodeAtomLoaded munmapAtom pl ∗ calleeCtx) ∗
+        regsOwn rb ∗ StackBelow rb.sp 64 ∗
+        (P_mem ∗ vmaTokenAt vg rb.x0 (Arm64.pageAlignUp rb.x1.toNat)))
+      (fun pc' => ⌜pc' = rb.x30⌝ ∗
+        ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
+          regsOwn rb' ∗ StackBelow rb.sp 64 ∗ (munmapVmaExactSpecAt vg P_mem refund).post rb rb') := by
+  dsimp only [munmapVmaExactSpecAt]
+  sym_stack_alloc 32
+  sym_steps
+  sym_call hvw
+  sym_steps
+  refine with_atom_svc_word munmapAtom 0x24 fun hcode halign => ?_
+  refine reaches_perm_svc2 (P := P_mem) (V := vmaTokenAt vg rb.x0 (Arm64.pageAlignUp rb.x1.toNat))
+    (R := calleeCtx ∗ StackBelow (rb.sp - 32#64) 32 ∗
+      ptsTo (rb.sp - 32#64 + 16#64) .full (leBytes64 rb.x19 ++ leBytes64 rb.x20) ∗
+      ptsTo (rb.sp - 32#64) .full (leBytes64 rb.x29 ++ leBytes64 rb.x30))
+    (by sep_perm) ?_
+  apply Reaches.step_sys_munmap_vma_exact_at_in_ctx vg (P := P_mem) (refund := refund) hcode halign
+  · rfl
+  · exact hpg
+  · exact hlen_pos
+  · exact hlim
+  · exact hreg
+  rw [atomAddr_add_off_add4]
+  have h0_lt : (0#64 : BitVec 64) < syscallErrThreshold := by decide
+  sym_call hret
+  apply Reaches.assert_pure (φ := rb_ret.x0 = 0#64) (by sep_frame)
+  intro hx0
+  rw [hx0]
+  sym_steps
+  sym_stack_free
+  sym_ret
+
+theorem munmap_vma_exact_at_atom_ok (vg : VaGranularity) (onExit : ProcessOutcome → Prop)
+    (pl : LinkPlacement) (P_mem : SepProp) (refund : Nat)
+    (hsym_vw : pl.symAddr "__vm_wait" = pl.atomAddr vm_waitAtom.id)
+    (hndef_vw : pl.undefWeak "__vm_wait" = false)
+    (hsym_ret : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id)
+    (hven_vw : pl.veneerAt munmapAtom.id 0x14 = none)
+    (hven_ret : pl.veneerAt munmapAtom.id 0x28 = none) :
+    AbiCallOk onExit (pl.atomAddr munmapAtom.id)
+      (CodeAtomLoaded munmapAtom pl ∗ CodeAtomLoaded vm_waitAtom pl ∗
+        CodeAtomLoaded syscall_retAtom pl)
+      (munmapVmaExactSpecAt vg P_mem refund) := by
+  apply AbiCallOk.of_exact_stack
+  intro rb hsp
+  dsimp only [munmapVmaExactSpecAt]
+  apply Reaches.mono_pre extract_pre_pure
+  apply Reaches.pure_left
+  rintro ⟨hpg, hlen_pos, hlim, hreg⟩
+  exact munmap_vma_exact_at_atom_ok_aux vg onExit pl P_mem refund
+    (CodeAtomLoaded vm_waitAtom pl ∗ CodeAtomLoaded syscall_retAtom pl)
+    (AbiCallOk.mono_ctx (munmapCtx_entails_vm_wait pl) (vm_wait_sym_ok hsym_vw))
+    (AbiCallOk.mono_ctx (munmapCtx_entails_ret pl) (syscall_ret_sym_fast_ok hsym_ret))
+    hndef_vw hven_vw hven_ret rb hsp hpg hlen_pos hlim hreg
+
+@[fn_spec "munmap"]
+theorem munmap_vma_exact_at_sym_ok (vg : VaGranularity) {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (P_mem : SepProp) (refund : Nat)
+    (hsym : pl.symAddr "munmap" = pl.atomAddr munmapAtom.id)
+    (hsym_vw : pl.symAddr "__vm_wait" = pl.atomAddr vm_waitAtom.id)
+    (hndef_vw : pl.undefWeak "__vm_wait" = false)
+    (hsym_ret : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id)
+    (hven_vw : pl.veneerAt munmapAtom.id 0x14 = none)
+    (hven_ret : pl.veneerAt munmapAtom.id 0x28 = none) :
+    AbiCallOk onExit (pl.symAddr "munmap")
+      (CodeAtomLoaded munmapAtom pl ∗ CodeAtomLoaded vm_waitAtom pl ∗
+        CodeAtomLoaded syscall_retAtom pl)
+      (munmapVmaExactSpecAt vg P_mem refund) := by
+  rw [hsym]
+  exact munmap_vma_exact_at_atom_ok vg onExit pl P_mem refund hsym_vw hndef_vw hsym_ret hven_vw hven_ret
+
 /-! ## 5. `mremapMaymoveSpecAt` & `mremapMaymoveVmaSpecAt` -/
 
 private theorem mremap_maymove_at_aux (vg : VaGranularity) (onExit : ProcessOutcome → Prop)
@@ -860,6 +1069,100 @@ theorem mremap_maymove_vma_at_sym_ok (vg : VaGranularity) {onExit : ProcessOutco
   rw [hsym]
   exact mremap_maymove_vma_at_atom_ok vg onExit pl bs hsym_ret hsym_errno hven_ret hven_errno
 
+private theorem mremap_maymove_vma_large_at_aux (vg : VaGranularity) (onExit : ProcessOutcome → Prop)
+    (pl : LinkPlacement) (bs : List (BitVec 8)) (k : Nat) {calleeCtx : SepProp} [SepPersistent calleeCtx]
+    (hret : AbiCallOk onExit (pl.symAddr "__syscall_ret")
+      (CodeAtomLoaded mremapAtom pl ∗ calleeCtx) syscallRetSpec)
+    (hven_ret : pl.veneerAt mremapAtom.id 0x34 = none) :
+    AbiCallOk onExit (pl.atomAddr mremapAtom.id)
+      (CodeAtomLoaded mremapAtom pl ∗ calleeCtx) (mremapMaymoveVmaLargeSpecAt vg bs k) := by
+  apply AbiCallOk.of_exact_stack; intro rb hsp
+  refine Reaches.mono_pre extract_pre_pure (Reaches.pure_left ?_)
+  rintro ⟨hpg, hold_pos, hnew_pos, hgrow, hnew_large, hk_pos, hk_res, hold_lim, hbs_le, hflags32⟩
+  let oldPg := Arm64.pageAlignUp rb.x1.toNat
+  let newPg := Arm64.pageAlignUp rb.x2.toNat
+  let delta := vmaTokenSlotCost vg newPg - vmaTokenSlotCost vg oldPg
+  change Reaches onExit (pl.atomAddr mremapAtom.id)
+      ((CodeAtomLoaded mremapAtom pl ∗ calleeCtx) ∗ regsOwn rb ∗ StackBelow rb.sp 144 ∗
+        (ptsTo rb.x0 .full bs ∗
+          ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length) ∗
+          anonRange rb.x0 oldPg ∗ vmaTokenAt vg rb.x0 oldPg ∗
+          physMem (newPg - oldPg) ∗ vaSlotsAt vg (k + delta) ∗ ErrnoOwn))
+      (fun pc' => ⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
+        regsOwn rb' ∗ StackBelow rb.sp 144 ∗ (mremapMaymoveVmaLargeSpecAt vg bs k).post rb rb')
+  dsimp only [mremapMaymoveVmaLargeSpecAt]
+  sym_stack_alloc 112; sym_steps 4; rw [hflags32]; sym_steps 3
+  sym_branch hcond
+  · exfalso; simp only [decide_eq_true_eq] at hcond; exact not_gt_off_max_of_maxLargeVmaBytes hnew_large hcond
+  sym_steps
+  refine with_atom_svc_word mremapAtom 0x30 fun hcode halign => ?_
+  refine reaches_frame_svc6 (P1 := ptsTo rb.x0 .full bs)
+    (P2 := ptsToUninit (rb.x0 + BitVec.ofNat 64 bs.length) (oldPg - bs.length))
+    (P3 := anonRange rb.x0 oldPg)
+    (P4 := vmaTokenAt vg rb.x0 oldPg)
+    (P5 := physMem (newPg - oldPg))
+    (P6 := vaSlotsAt vg (k + delta))
+    (by sep_frame; exact Entails.refl _) ?_
+  apply Reaches.step_sys_mremap_maymove_vma_large_at_in_ctx vg (bs := bs) (k := k) hcode halign
+  · rfl
+  · dsimp only; decide
+  · exact hpg
+  · exact hold_pos
+  · exact hnew_pos
+  · exact hgrow
+  · exact hnew_large
+  · exact Nat.lt_of_lt_of_le (by decide : 0 < 2) hk_pos
+  · exact hk_res
+  · exact hold_lim
+  · exact hbs_le
+  · intro newBase hmin hnew_pg hnew_lim; dsimp only; rw [atomAddr_add_off_add4]
+    have ⟨hlt_err0, _, hne_neg1⟩ := Pure.user_va_mmap_facts hmin (Nat.le_trans (Nat.le_add_right _ _) hnew_lim)
+    have hlt_err : newBase < syscallErrThreshold := hlt_err0
+    have hne_m1 : newBase ≠ -1#64 := ne_neg1_of_add_one_ne_zero hne_neg1; sym_call hret
+    apply Reaches.assert_pure
+      (φ := rb_ret.x0 = if newBase < syscallErrThreshold then newBase else -1#64) (by sep_frame)
+    intro hx0_ret; simp only [hlt_err, ↓reduceIte] at hx0_ret; rw [hx0_ret]
+    sym_steps; sym_stack_free
+    refine mono_ret_post (fun _ => sepConj_mono_right ErrnoOwn (sepOr_intro_left _ _)) ?_; sym_ret
+  · intro errRet herr; dsimp only; rw [atomAddr_add_off_add4]
+    have hnot_lt : ¬ (errRet < syscallErrThreshold) := by rcases herr with rfl | rfl <;> decide
+    sym_call hret
+    apply Reaches.assert_pure
+      (φ := rb_ret.x0 = if errRet < syscallErrThreshold then errRet else -1#64) (by sep_frame)
+    intro hx0_ret; simp only [hnot_lt, ↓reduceIte] at hx0_ret; rw [hx0_ret]
+    sym_steps; sym_stack_free
+    refine mono_ret_post (fun _ => sepConj_mono_right ErrnoOwn (sepOr_intro_right _ _)) ?_; sym_ret
+
+theorem mremap_maymove_vma_large_at_atom_ok (vg : VaGranularity) (onExit : ProcessOutcome → Prop)
+    (pl : LinkPlacement) (bs : List (BitVec 8)) (k : Nat)
+    (hsym_ret : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id)
+    (hsym_errno : pl.symAddr "___errno_location" = pl.atomAddr errno_locationAtom.id)
+    (hven_ret : pl.veneerAt mremapAtom.id 0x34 = none)
+    (hven_errno : pl.veneerAt syscall_retAtom.id 0x24 = none) :
+    AbiCallOk onExit (pl.atomAddr mremapAtom.id)
+      (CodeAtomLoaded mremapAtom pl ∗
+        (CodeAtomLoaded syscall_retAtom pl ∗ CodeAtomLoaded errno_locationAtom pl))
+      (mremapMaymoveVmaLargeSpecAt vg bs k) :=
+  mremap_maymove_vma_large_at_aux vg onExit pl bs k
+    (AbiCallOk.mono_ctx (sepConj_elim_right _ _)
+      (syscall_ret_sym_full_ok (onExit := onExit) (pl := pl) hsym_ret hsym_errno hven_errno))
+    hven_ret
+
+@[fn_spec "mremap"]
+theorem mremap_maymove_vma_large_at_sym_ok (vg : VaGranularity) {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} (bs : List (BitVec 8)) (k : Nat)
+    (hsym : pl.symAddr "mremap" = pl.atomAddr mremapAtom.id)
+    (hsym_ret : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id)
+    (hsym_errno : pl.symAddr "___errno_location" = pl.atomAddr errno_locationAtom.id)
+    (hven_ret : pl.veneerAt mremapAtom.id 0x34 = none)
+    (hven_errno : pl.veneerAt syscall_retAtom.id 0x24 = none) :
+    AbiCallOk onExit (pl.symAddr "mremap")
+      (CodeAtomLoaded mremapAtom pl ∗
+        (CodeAtomLoaded syscall_retAtom pl ∗ CodeAtomLoaded errno_locationAtom pl))
+      (mremapMaymoveVmaLargeSpecAt vg bs k) := by
+  rw [hsym]
+  exact mremap_maymove_vma_large_at_atom_ok vg onExit pl bs k hsym_ret hsym_errno hven_ret hven_errno
+
 /-! ## 6. `MuslAllocDepsIfaceAt` & `MuslAllocVmaDepsIfaceAt` Instantiations -/
 
 /-- Instantiate `MuslAllocDepsIfaceAt vg onExit pl` over `MuslAllocDepsCtx pl`. -/
@@ -973,6 +1276,12 @@ def muslAllocVmaDepsIfaceAt (vg : VaGranularity) (onExit : ProcessOutcome → Pr
     (munmap_vma_at_sym_ok vg P_mem refund hsym_munmap hsym_vw hndef_vw hsym_ret hven_munmap_vw hven_munmap_ret)
   mremap_maymove_vma_ok bs := AbiCallOk.mono_ctx (by rw [muslAllocDepsIfaceAt_ctx]; unfold MuslAllocDepsCtx; sep_cancel)
     (mremap_maymove_vma_at_sym_ok vg bs hsym_mremap hsym_ret hsym_errno_alias hven_mremap_ret hven_syscall_ret_errno)
+  mmap_anon_rw_zero_vma_large_ok k := AbiCallOk.mono_ctx (by rw [muslAllocDepsIfaceAt_ctx]; unfold MuslAllocDepsCtx; sep_cancel)
+    (mmap_anon_rw_zero_vma_large_at_sym_ok vg k hsym_mmap hsym_ret hven_mmap_ret)
+  munmap_vma_exact_ok P_mem refund := AbiCallOk.mono_ctx (by rw [muslAllocDepsIfaceAt_ctx]; unfold MuslAllocDepsCtx; sep_cancel)
+    (munmap_vma_exact_at_sym_ok vg P_mem refund hsym_munmap hsym_vw hndef_vw hsym_ret hven_munmap_vw hven_munmap_ret)
+  mremap_maymove_vma_large_ok bs k := AbiCallOk.mono_ctx (by rw [muslAllocDepsIfaceAt_ctx]; unfold MuslAllocDepsCtx; sep_cancel)
+    (mremap_maymove_vma_large_at_sym_ok vg bs k hsym_mremap hsym_ret hsym_errno_alias hven_mremap_ret hven_syscall_ret_errno)
 
 @[simp] theorem muslAllocVmaDepsIfaceAt_ctx (vg : VaGranularity) (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     {e1 e2 lk ul mc vw nvw rt mm mp mu mr v1 v2 v3 v4 v5 v6 v7} :
@@ -1006,5 +1315,157 @@ def mkMuslAllocVmaDepsAt (vg : VaGranularity) (onExit : ProcessOutcome → Prop)
     {e1 e2 lk ul mc vw nvw rt mm mp mu mr v1 v2 v3 v4 v5 v6 v7} :
     (mkMuslAllocVmaDepsAt vg onExit pl e1 e2 lk ul mc vw nvw rt mm mp mu mr v1 v2 v3 v4 v5 v6 v7).Ctx =
       MuslAllocDepsCtx pl := by unfold mkMuslAllocVmaDepsAt muslAllocVmaDepsIfaceAt muslAllocDepsIfaceAt; rfl
+
+/-! ## 7. Non-`mremap` Core `MuslAllocCoreDepsCtx` & `mkMuslAllocCoreVmaDepsAt` -/
+
+/-- Persistent code-loading context for the non-`mremap` core `MuslRust` leaf atoms required by
+    `MuslAllocCoreDepsIfaceAt` / `MuslAllocCoreVmaDepsIfaceAt`. -/
+@[expose] def MuslAllocCoreDepsCtx (pl : LinkPlacement) : SepProp :=
+  CodeAtomLoaded errno_locationAtom pl ∗
+  CodeAtomLoaded lockAtom pl ∗
+  CodeAtomLoaded unlockAtom pl ∗
+  CodeAtomLoaded memcpyAtom pl ∗
+  CodeAtomLoaded vm_waitAtom pl ∗
+  CodeAtomLoaded syscall_retAtom pl ∗
+  CodeAtomLoaded mmapAtom pl ∗
+  CodeAtomLoaded mprotectAtom pl ∗
+  CodeAtomLoaded munmapAtom pl
+
+instance instSepPersistentMuslAllocCoreDepsCtx (pl : LinkPlacement) :
+    SepPersistent (MuslAllocCoreDepsCtx pl) := by
+  unfold MuslAllocCoreDepsCtx
+  infer_instance
+
+theorem MuslAllocDepsCtx_to_core (pl : LinkPlacement) :
+    MuslAllocDepsCtx pl ⊢ MuslAllocCoreDepsCtx pl := by
+  unfold MuslAllocDepsCtx MuslAllocCoreDepsCtx
+  sep_cancel
+
+/-- Instantiate `MuslAllocCoreDepsIfaceAt vg onExit pl` over `MuslAllocCoreDepsCtx pl`. -/
+def muslAllocCoreDepsIfaceAt (vg : VaGranularity) (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (hsym_errno : pl.symAddr "__errno_location" = pl.atomAddr errno_locationAtom.id := by rfl)
+    (hsym_errno_alias : pl.symAddr "___errno_location" = pl.atomAddr errno_locationAtom.id := by rfl)
+    (hsym_lock : pl.symAddr "__lock" = pl.atomAddr lockAtom.id := by rfl)
+    (hsym_unlock : pl.symAddr "__unlock" = pl.atomAddr unlockAtom.id := by rfl)
+    (hsym_memcpy : pl.symAddr "memcpy" = pl.atomAddr memcpyAtom.id := by rfl)
+    (hsym_vw : pl.symAddr "__vm_wait" = pl.atomAddr vm_waitAtom.id := by rfl)
+    (hndef_vw : pl.undefWeak "__vm_wait" = false := by rfl)
+    (hsym_ret : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id := by rfl)
+    (hsym_mmap : pl.symAddr "mmap" = pl.atomAddr mmapAtom.id := by rfl)
+    (hsym_mprotect : pl.symAddr "mprotect" = pl.atomAddr mprotectAtom.id := by rfl)
+    (hsym_munmap : pl.symAddr "munmap" = pl.atomAddr munmapAtom.id := by rfl)
+    (hven_mmap_ret : pl.veneerAt mmapAtom.id 0x78 = none := by rfl)
+    (hven_mmap_vw : pl.veneerAt mmapAtom.id 0xac = none := by rfl)
+    (hven_mprotect_ret : pl.veneerAt mprotectAtom.id 0x3c = none := by rfl)
+    (hven_munmap_vw : pl.veneerAt munmapAtom.id 0x14 = none := by rfl)
+    (hven_munmap_ret : pl.veneerAt munmapAtom.id 0x28 = none := by rfl)
+    (hven_syscall_ret_errno : pl.veneerAt syscall_retAtom.id 0x24 = none := by rfl) :
+    MuslAllocCoreDepsIfaceAt vg onExit pl :=
+  let _ : True := by
+    have _ := hsym_errno_alias
+    have _ := hven_syscall_ret_errno
+    trivial
+  { Ctx := MuslAllocCoreDepsCtx pl
+    errno_location_ok := fun tp =>
+      AbiCallOk.mono_ctx (by unfold MuslAllocCoreDepsCtx; sep_cancel) (errno_location_sym_ok tp hsym_errno)
+    lock_ok := fun dqLibc =>
+      AbiCallOk.mono_ctx (by unfold MuslAllocCoreDepsCtx; sep_cancel) (lock_sym_ok dqLibc hsym_lock)
+    unlock_ok := fun dqLock =>
+      AbiCallOk.mono_ctx (by unfold MuslAllocCoreDepsCtx; sep_cancel) (unlock_sym_ok dqLock hsym_unlock)
+    memcpy_uninit_ok := fun dq srcBs =>
+      AbiCallOk.mono_ctx (by unfold MuslAllocCoreDepsCtx; sep_cancel) (memcpy_uninit_sym_ok dq srcBs hsym_memcpy)
+    memcpy_ok := fun dq dstBs srcBs =>
+      AbiCallOk.mono_ctx (by unfold MuslAllocCoreDepsCtx; sep_cancel) (memcpy_sym_ok dq dstBs srcBs hsym_memcpy)
+    mmap_anon_rw_ok :=
+      AbiCallOk.mono_ctx (by unfold MuslAllocCoreDepsCtx; sep_cancel) (mmap_anon_rw_at_sym_ok vg hsym_mmap hsym_ret hven_mmap_ret)
+    mmap_anon_rw_zero_ok :=
+      AbiCallOk.mono_ctx (by unfold MuslAllocCoreDepsCtx; sep_cancel) (mmap_anon_rw_zero_at_sym_ok vg hsym_mmap hsym_ret hven_mmap_ret)
+    mmap_anon_protNone_ok :=
+      AbiCallOk.mono_ctx (by unfold MuslAllocCoreDepsCtx; sep_cancel) (mmap_anon_protNone_at_sym_ok vg hsym_mmap hsym_ret hven_mmap_ret)
+    mmap_fixed_protNone_ok := fun P refund =>
+      AbiCallOk.mono_ctx (by unfold MuslAllocCoreDepsCtx; sep_cancel)
+        (mmap_fixed_protNone_sym_ok P refund hsym_mmap hsym_vw hndef_vw hsym_ret hven_mmap_vw hven_mmap_ret)
+    mprotect_uninit_to_protNone_ok := fun dqLibc =>
+      AbiCallOk.mono_ctx (by unfold MuslAllocCoreDepsCtx; sep_cancel)
+        (mprotect_uninit_to_protNone_sym_ok dqLibc hsym_mprotect hsym_ret hven_mprotect_ret)
+    mprotect_protNone_to_uninit_ok := fun dqLibc =>
+      AbiCallOk.mono_ctx (by unfold MuslAllocCoreDepsCtx; sep_cancel)
+        (mprotect_protNone_to_uninit_sym_ok dqLibc hsym_mprotect hsym_ret hven_mprotect_ret)
+    munmap_ok := fun P refund =>
+      AbiCallOk.mono_ctx (by unfold MuslAllocCoreDepsCtx; sep_cancel)
+        (munmap_sym_ok P refund hsym_munmap hsym_vw hndef_vw hsym_ret hven_munmap_vw hven_munmap_ret) }
+
+@[simp] theorem muslAllocCoreDepsIfaceAt_ctx (vg : VaGranularity) (onExit : ProcessOutcome → Prop)
+    (pl : LinkPlacement) {e1 e2 lk ul mc vw nvw rt mm mp mu v1 v2 v3 v4 v5 v7} :
+    (muslAllocCoreDepsIfaceAt vg onExit pl e1 e2 lk ul mc vw nvw rt mm mp mu v1 v2 v3 v4 v5 v7).Ctx =
+      MuslAllocCoreDepsCtx pl := by unfold muslAllocCoreDepsIfaceAt; rfl
+
+/-- Instantiate `MuslAllocCoreVmaDepsIfaceAt vg onExit pl` over `MuslAllocCoreDepsCtx pl`. -/
+def muslAllocCoreVmaDepsIfaceAt (vg : VaGranularity) (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (hsym_errno : pl.symAddr "__errno_location" = pl.atomAddr errno_locationAtom.id := by rfl)
+    (hsym_errno_alias : pl.symAddr "___errno_location" = pl.atomAddr errno_locationAtom.id := by rfl)
+    (hsym_lock : pl.symAddr "__lock" = pl.atomAddr lockAtom.id := by rfl)
+    (hsym_unlock : pl.symAddr "__unlock" = pl.atomAddr unlockAtom.id := by rfl)
+    (hsym_memcpy : pl.symAddr "memcpy" = pl.atomAddr memcpyAtom.id := by rfl)
+    (hsym_vw : pl.symAddr "__vm_wait" = pl.atomAddr vm_waitAtom.id := by rfl)
+    (hndef_vw : pl.undefWeak "__vm_wait" = false := by rfl)
+    (hsym_ret : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id := by rfl)
+    (hsym_mmap : pl.symAddr "mmap" = pl.atomAddr mmapAtom.id := by rfl)
+    (hsym_mprotect : pl.symAddr "mprotect" = pl.atomAddr mprotectAtom.id := by rfl)
+    (hsym_munmap : pl.symAddr "munmap" = pl.atomAddr munmapAtom.id := by rfl)
+    (hven_mmap_ret : pl.veneerAt mmapAtom.id 0x78 = none := by rfl)
+    (hven_mmap_vw : pl.veneerAt mmapAtom.id 0xac = none := by rfl)
+    (hven_mprotect_ret : pl.veneerAt mprotectAtom.id 0x3c = none := by rfl)
+    (hven_munmap_vw : pl.veneerAt munmapAtom.id 0x14 = none := by rfl)
+    (hven_munmap_ret : pl.veneerAt munmapAtom.id 0x28 = none := by rfl)
+    (hven_syscall_ret_errno : pl.veneerAt syscall_retAtom.id 0x24 = none := by rfl) :
+    MuslAllocCoreVmaDepsIfaceAt vg onExit pl where
+  toMuslAllocCoreDepsIfaceAt := muslAllocCoreDepsIfaceAt vg onExit pl hsym_errno hsym_errno_alias hsym_lock
+    hsym_unlock hsym_memcpy hsym_vw hndef_vw hsym_ret hsym_mmap hsym_mprotect hsym_munmap
+    hven_mmap_ret hven_mmap_vw hven_mprotect_ret hven_munmap_vw hven_munmap_ret hven_syscall_ret_errno
+  mmap_anon_rw_vma_ok := AbiCallOk.mono_ctx (by rw [muslAllocCoreDepsIfaceAt_ctx]; unfold MuslAllocCoreDepsCtx; sep_cancel)
+    (mmap_anon_rw_vma_at_sym_ok vg hsym_mmap hsym_ret hven_mmap_ret)
+  mmap_anon_rw_zero_vma_ok := AbiCallOk.mono_ctx (by rw [muslAllocCoreDepsIfaceAt_ctx]; unfold MuslAllocCoreDepsCtx; sep_cancel)
+    (mmap_anon_rw_zero_vma_at_sym_ok vg hsym_mmap hsym_ret hven_mmap_ret)
+  munmap_vma_ok P_mem refund := AbiCallOk.mono_ctx (by rw [muslAllocCoreDepsIfaceAt_ctx]; unfold MuslAllocCoreDepsCtx; sep_cancel)
+    (munmap_vma_at_sym_ok vg P_mem refund hsym_munmap hsym_vw hndef_vw hsym_ret hven_munmap_vw hven_munmap_ret)
+  mmap_anon_rw_zero_vma_large_ok k := AbiCallOk.mono_ctx (by rw [muslAllocCoreDepsIfaceAt_ctx]; unfold MuslAllocCoreDepsCtx; sep_cancel)
+    (mmap_anon_rw_zero_vma_large_at_sym_ok vg k hsym_mmap hsym_ret hven_mmap_ret)
+  munmap_vma_exact_ok P_mem refund := AbiCallOk.mono_ctx (by rw [muslAllocCoreDepsIfaceAt_ctx]; unfold MuslAllocCoreDepsCtx; sep_cancel)
+    (munmap_vma_exact_at_sym_ok vg P_mem refund hsym_munmap hsym_vw hndef_vw hsym_ret hven_munmap_vw hven_munmap_ret)
+
+@[simp] theorem muslAllocCoreVmaDepsIfaceAt_ctx (vg : VaGranularity) (onExit : ProcessOutcome → Prop)
+    (pl : LinkPlacement) {e1 e2 lk ul mc vw nvw rt mm mp mu v1 v2 v3 v4 v5 v7} :
+    (muslAllocCoreVmaDepsIfaceAt vg onExit pl e1 e2 lk ul mc vw nvw rt mm mp mu v1 v2 v3 v4 v5 v7).Ctx =
+      MuslAllocCoreDepsCtx pl := by unfold muslAllocCoreVmaDepsIfaceAt muslAllocCoreDepsIfaceAt; rfl
+
+/-- Alias of `muslAllocCoreVmaDepsIfaceAt` matching `mkMuslAllocVmaDepsAt` naming. -/
+def mkMuslAllocCoreVmaDepsAt (vg : VaGranularity) (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
+    (hsym_errno : pl.symAddr "__errno_location" = pl.atomAddr errno_locationAtom.id := by rfl)
+    (hsym_errno_alias : pl.symAddr "___errno_location" = pl.atomAddr errno_locationAtom.id := by rfl)
+    (hsym_lock : pl.symAddr "__lock" = pl.atomAddr lockAtom.id := by rfl)
+    (hsym_unlock : pl.symAddr "__unlock" = pl.atomAddr unlockAtom.id := by rfl)
+    (hsym_memcpy : pl.symAddr "memcpy" = pl.atomAddr memcpyAtom.id := by rfl)
+    (hsym_vw : pl.symAddr "__vm_wait" = pl.atomAddr vm_waitAtom.id := by rfl)
+    (hndef_vw : pl.undefWeak "__vm_wait" = false := by rfl)
+    (hsym_ret : pl.symAddr "__syscall_ret" = pl.atomAddr syscall_retAtom.id := by rfl)
+    (hsym_mmap : pl.symAddr "mmap" = pl.atomAddr mmapAtom.id := by rfl)
+    (hsym_mprotect : pl.symAddr "mprotect" = pl.atomAddr mprotectAtom.id := by rfl)
+    (hsym_munmap : pl.symAddr "munmap" = pl.atomAddr munmapAtom.id := by rfl)
+    (hven_mmap_ret : pl.veneerAt mmapAtom.id 0x78 = none := by rfl)
+    (hven_mmap_vw : pl.veneerAt mmapAtom.id 0xac = none := by rfl)
+    (hven_mprotect_ret : pl.veneerAt mprotectAtom.id 0x3c = none := by rfl)
+    (hven_munmap_vw : pl.veneerAt munmapAtom.id 0x14 = none := by rfl)
+    (hven_munmap_ret : pl.veneerAt munmapAtom.id 0x28 = none := by rfl)
+    (hven_syscall_ret_errno : pl.veneerAt syscall_retAtom.id 0x24 = none := by rfl) :
+    MuslAllocCoreVmaDepsIfaceAt vg onExit pl :=
+  muslAllocCoreVmaDepsIfaceAt vg onExit pl hsym_errno hsym_errno_alias hsym_lock hsym_unlock hsym_memcpy
+    hsym_vw hndef_vw hsym_ret hsym_mmap hsym_mprotect hsym_munmap hven_mmap_ret
+    hven_mmap_vw hven_mprotect_ret hven_munmap_vw hven_munmap_ret hven_syscall_ret_errno
+
+@[simp] theorem mkMuslAllocCoreVmaDepsAt_ctx (vg : VaGranularity) (onExit : ProcessOutcome → Prop)
+    (pl : LinkPlacement) {e1 e2 lk ul mc vw nvw rt mm mp mu v1 v2 v3 v4 v5 v7} :
+    (mkMuslAllocCoreVmaDepsAt vg onExit pl e1 e2 lk ul mc vw nvw rt mm mp mu v1 v2 v3 v4 v5 v7).Ctx =
+      MuslAllocCoreDepsCtx pl := by unfold mkMuslAllocCoreVmaDepsAt muslAllocCoreVmaDepsIfaceAt muslAllocCoreDepsIfaceAt; rfl
 end VerifiedLibraries.MuslRust
 end

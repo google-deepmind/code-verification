@@ -25,7 +25,7 @@ public import ProofLib.BV.EvalPure
 
 public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 open Arm64.Process
@@ -51,7 +51,7 @@ theorem Reaches.branch_bool (c : Bool) {onExit : ProcessOutcome → Prop} {pc : 
   · exact hf rfl
   · exact ht rfl
 
-/-- Single-step `Reaches` rule driven directly by `Carbon.evalPureInstr?` for any pure or
+/-- Single-step `Reaches` rule driven directly by `AtomSep.evalPureInstr?` for any pure or
     branching register-only AArch64 instruction (`ADD`, `SUB`, `MOV`, `ADR`, `ADRP`, `CMP`, `B`,
     `B.cond`, `CBZ`, `CBNZ`, `TBZ`, `TBNZ`, `BL`, `BLR`, `BR`, `RET`, SIMD ALU, etc.). -/
 theorem Reaches.step_evalPureInstr {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64}
@@ -62,8 +62,9 @@ theorem Reaches.step_evalPureInstr {onExit : ProcessOutcome → Prop} {pc nextPc
     Reaches onExit pc
       (codeAt pc (leBytes32 word) ∗ regsOwn rb)
       (fun pc' => ⌜pc' = nextPc⌝ ∗ regsOwn rb') := by
-  refine Reaches.step_pure_instr halign hdec (fun s hrun hpc hrb => ?_)
-  have heq := evalPureInstr?_sound (prog := Program.pureMem) hpc (by simpa only [hrb] using heval)
+  refine Reaches.step_pure_instr halign hdec (fun s hrun hpc hrb => ?_) (by
+    intro h; subst h; cases heval)
+  have heq := evalPureInstr?_sound hpc (by simpa only [hrb] using heval)
   dsimp only
   rw [heq]
   simp [hrun, CpuState.brkStart, CpuState.brk, CpuState.physMemAvail, CpuState.fs,
@@ -209,7 +210,7 @@ theorem step_mem_read_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : Bit
       s.mem.canRead addr bs.length = true →
       s.mem.readBytes addr bs.length = bs →
       (∀ (i : Nat) (hi : i < bs.length), s.mem.read8 (addr + BitVec.ofNat 64 i) = bs[i]'hi) →
-      let s' := Program.pureMem.evalInst inst s
+      let s' := execInstPure inst s
       s'.status = .Running ∧
       s'.pc = nextPc ∧
       MachineRegs.ofState s' = rb' ∧
@@ -225,7 +226,8 @@ theorem step_mem_read_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : Bit
       s'.sigMask = s.sigMask ∧
       s'.sigPending = s.sigPending ∧
       s'.exclFails = s.exclFails)
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr dq bs ∗ R) post) :
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr dq bs ∗ R) post)
+    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo addr dq bs ∗ R) post := by
   have hpre :
       (ctx ∗ regsOwn rb ∗ ptsTo addr dq bs ∗ R) =
@@ -235,7 +237,7 @@ theorem step_mem_read_in_ctx {onExit : ProcessOutcome → Prop} {pc nextPc : Bit
     rw [sepConj_left_comm ctx (regsOwn rb),
         sepConj_left_comm ctx (ptsTo addr dq bs)]
   rw [hpre]
-  refine ReachesAt.to_reaches (ReachesAt.frame (ctx ∗ R) (step_mem_read halign hdec heval)) ?_
+  refine ReachesAt.to_reaches (ReachesAt.frame (ctx ∗ R) (step_mem_read halign hdec heval h_not_svc)) ?_
   have hpost :
       ((regsOwn rb' ∗ ptsTo addr dq bs) ∗ (ctx ∗ R)) =
         (ctx ∗ regsOwn rb' ∗ ptsTo addr dq bs ∗ R) := by ac_rfl
@@ -263,7 +265,7 @@ theorem step_mem_read_uninit_in_ctx {onExit : ProcessOutcome → Prop} {pc nextP
           s.mem.readBytes addr len = bs →
           (∀ (i : Nat) (hi : i < bs.length),
             s.mem.read8 (addr + BitVec.ofNat 64 i) = bs[i]'hi) →
-          let s' := Program.pureMem.evalInst inst s
+          let s' := execInstPure inst s
           s'.status = .Running ∧
           s'.pc = nextPc ∧
           MachineRegs.ofState s' = rb' ∧
@@ -279,7 +281,8 @@ theorem step_mem_read_uninit_in_ctx {onExit : ProcessOutcome → Prop} {pc nextP
           s'.sigMask = s.sigMask ∧
           s'.sigPending = s.sigPending ∧
           s'.exclFails = s.exclFails) ∧
-        Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsToUninit addr len ∗ R) post) :
+        Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsToUninit addr len ∗ R) post)
+    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit addr len ∗ R) post := by
   have hpre_eq :
       (ctx ∗ regsOwn rb ∗ ptsToUninit addr len ∗ R) =
@@ -292,7 +295,7 @@ theorem step_mem_read_uninit_in_ctx {onExit : ProcessOutcome → Prop} {pc nextP
         (ctx ∗ regsOwn rb ∗ ptsTo addr .full bs ∗ R) := by ac_rfl
   rw [hpre_bs]
   refine step_mem_read_in_ctx (nextPc := nextPc) (rb' := rb') hcode halign hdec
-    (fun s hst hpc hrb hcr hrd hr8 => ?_) ?_
+    (fun s hst hpc hrb hcr hrd hr8 => ?_) ?_ h_not_svc
   · rw [hbs] at hcr hrd
     exact heval s hst hpc hrb hcr hrd hr8
   · rw [← hbs] at hcont
@@ -320,7 +323,7 @@ theorem step_mem_write_uninit_in_ctx {onExit : ProcessOutcome → Prop} {pc next
       s.pc = pc →
       MachineRegs.ofState s = rb →
       s.mem.canWrite addr newBs.length = true →
-      let s' := Program.pureMem.evalInst inst s
+      let s' := execInstPure inst s
       s'.status = .Running ∧
       s'.pc = nextPc ∧
       MachineRegs.ofState s' = rb' ∧
@@ -336,7 +339,8 @@ theorem step_mem_write_uninit_in_ctx {onExit : ProcessOutcome → Prop} {pc next
       s'.sigMask = s.sigMask ∧
       s'.sigPending = s.sigPending ∧
       s'.exclFails = s.exclFails)
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post) :
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post)
+    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit addr newBs.length ∗ R) post := by
   have hpre :
       (ctx ∗ regsOwn rb ∗ ptsToUninit addr newBs.length ∗ R) =
@@ -346,7 +350,7 @@ theorem step_mem_write_uninit_in_ctx {onExit : ProcessOutcome → Prop} {pc next
     rw [sepConj_left_comm ctx (regsOwn rb),
         sepConj_left_comm ctx (ptsToUninit addr newBs.length)]
   rw [hpre]
-  refine ReachesAt.to_reaches (ReachesAt.frame (ctx ∗ R) (step_mem_write_uninit halign hdec heval)) ?_
+  refine ReachesAt.to_reaches (ReachesAt.frame (ctx ∗ R) (step_mem_write_uninit halign hdec heval h_not_svc)) ?_
   have hpost :
       ((regsOwn rb' ∗ ptsTo addr .full newBs) ∗ (ctx ∗ R)) =
         (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) := by ac_rfl
@@ -369,7 +373,7 @@ theorem step_mem_write_ptsTo_in_ctx {onExit : ProcessOutcome → Prop} {pc nextP
       s.pc = pc →
       MachineRegs.ofState s = rb →
       s.mem.canWrite addr newBs.length = true →
-      let s' := Program.pureMem.evalInst inst s
+      let s' := execInstPure inst s
       s'.status = .Running ∧
       s'.pc = nextPc ∧
       MachineRegs.ofState s' = rb' ∧
@@ -385,10 +389,11 @@ theorem step_mem_write_ptsTo_in_ctx {onExit : ProcessOutcome → Prop} {pc nextP
       s'.sigMask = s.sigMask ∧
       s'.sigPending = s.sigPending ∧
       s'.exclFails = s.exclFails)
-    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post) :
+    (hcont : Reaches onExit nextPc (ctx ∗ regsOwn rb' ∗ ptsTo addr .full newBs ∗ R) post)
+    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
     Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsTo addr .full oldBs ∗ R) post := by
   have hstep : Reaches onExit pc (ctx ∗ regsOwn rb ∗ ptsToUninit addr newBs.length ∗ R) post :=
-    step_mem_write_uninit_in_ctx hcode halign hdec heval hcont
+    step_mem_write_uninit_in_ctx hcode halign hdec heval hcont h_not_svc
   rw [← hlen] at hstep
   refine bupd_left ?_ hstep
   have h1 : (ptsTo addr .full oldBs ∗ R) ⊢ |==> (ptsToUninit addr oldBs.length ∗ R) :=
@@ -449,6 +454,14 @@ theorem step_msr_tpidr_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64
   rw [hpost]
   exact hcont
 
+/-- Name the current register bank `rb` inside a `Reaches` goal (`apply Reaches.with_cur_regs;
+    intro r`) without rewriting or duplicating the register-update expression. -/
+theorem with_cur_regs {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {ctx rest : SepProp} {rb : MachineRegs} {post : BitVec 64 → SepProp}
+    (h : let r := rb; Reaches onExit pc (ctx ∗ regsOwn r ∗ rest) post) :
+    Reaches onExit pc (ctx ∗ regsOwn rb ∗ rest) post :=
+  h
+
 end Reaches
 
-end Carbon
+end AtomSep

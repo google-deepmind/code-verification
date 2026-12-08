@@ -11,7 +11,6 @@ module
 
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.ProtoPB
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.HKDFDefs
-import all Init.Data.Range.Basic
 
 /-!
 # SPQR V1: symmetric key chain (`Chain`, `src/chain.rs` and `src/lib.rs`)
@@ -560,11 +559,5 @@ def chainFrom (hkdf : HkdfFn) (pb : Option ChainPB) (vn : Option VersionNegotiat
     match vn with
     | none => .error .chainNotAvailable
     | some vn => chainFromVersionNegotiation hkdf vn
-
-/-! ## Executable guards (`src/chain.rs:465–728`) -/
-
-section Guards
-
-end Guards
 
 end CryptoVerification.LibsignalSpqrV1

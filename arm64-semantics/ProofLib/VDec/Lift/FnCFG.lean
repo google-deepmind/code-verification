@@ -21,7 +21,7 @@ public import ProofLib.VDec.IR.Syntax
     relocated tail calls (`.jump26`), relaxable 2-word `ADRP+ADD` symbol-address pairs (`.adrpAdd`),
     and fallthrough basic blocks (`term : Option FnMachInst`).
   - Provides a fast, purely structural, `decide +kernel`-friendly checker `checkFnMachAtom`
-    certifying every instruction and relocation site against a `Carbon.ObjLink.CodeAtom`.
+    certifying every instruction and relocation site against a `AtomSep.ObjLink.CodeAtom`.
 -/
 
 public section
@@ -30,15 +30,15 @@ set_option autoImplicit false
 
 namespace VDec.Lift
 
-open Arm64 Carbon Carbon.ObjLink VDec.IR
+open Arm64 AtomSep AtomSep.ObjLink VDec.IR
 
 /-- Expected relocation at a machine instruction site inside a `CodeAtom`. -/
 inductive RelocExpect where
   | none
-  | call26 (symId : SymId) (target : TargetRef) (argCount : Nat) (retCount : Nat) (preserveDMask : BitVec 8 := 0#8) (addend : Int := 0)
-  | call26Sret (symId : SymId) (target : TargetRef) (argCount : Nat) (retCount : Nat) (preserveDMask : BitVec 8 := 0#8) (addend : Int := 0)
-  | jump26 (symId : SymId) (target : TargetRef) (argCount : Nat) (addend : Int := 0)
-  | jump26Sret (symId : SymId) (target : TargetRef) (argCount : Nat) (addend : Int := 0)
+  | call26 (symId : SymId) (target : TargetRef) (argCount : Nat) (retCount : Nat) (preserveDMask : BitVec 8 := 0#8) (addend : Int := 0) (vargCount : Nat := 0) (vretCount : Nat := 0)
+  | call26Sret (symId : SymId) (target : TargetRef) (argCount : Nat) (retCount : Nat) (preserveDMask : BitVec 8 := 0#8) (addend : Int := 0) (vargCount : Nat := 0) (vretCount : Nat := 0)
+  | jump26 (symId : SymId) (target : TargetRef) (argCount : Nat) (addend : Int := 0) (vargCount : Nat := 0)
+  | jump26Sret (symId : SymId) (target : TargetRef) (argCount : Nat) (addend : Int := 0) (vargCount : Nat := 0)
   | adrpAdd (symId : SymId) (target : TargetRef) (addend : Int) (rd : Reg)
   | adrpPage (symId : SymId) (target : TargetRef) (addend : Int) (rd : Reg)
   | addLo12 (symId : SymId) (target : TargetRef) (addend : Int) (rd : Reg) (rn : Reg)
@@ -46,12 +46,12 @@ inductive RelocExpect where
   | adrGotPage (symId : SymId) (target : TargetRef) (rd : Reg)
   | ld64GotLo12 (symId : SymId) (target : TargetRef) (rt : Reg) (rn : Reg)
   | ldstLo12 (symId : SymId) (target : TargetRef) (addend : Int) (kind : Arm64.Obj.RelocKind)
-  | blr (argCount : Nat) (retCount : Nat) (preserveDMask : BitVec 8 := 0#8)
-  | tailBr (argCount : Nat)
+  | blr (argCount : Nat) (retCount : Nat) (preserveDMask : BitVec 8 := 0#8) (isSret : Bool := false) (vargCount : Nat := 0) (vretCount : Nat := 0)
+  | tailBr (argCount : Nat) (vargCount : Nat := 0)
   | adrAnchor (anchorOff : Nat)
   | jumpTable (cases : List (BitVec 64 × Nat))
-  | selfCall (symId : SymId) (argCount : Nat) (retCount : Nat) (isSret : Bool := false) (preserveDMask : BitVec 8 := 0#8)
-  | selfTailCall (symId : SymId) (argCount : Nat) (isSret : Bool := false)
+  | selfCall (symId : SymId) (argCount : Nat) (retCount : Nat) (isSret : Bool := false) (preserveDMask : BitVec 8 := 0#8) (vargCount : Nat := 0) (vretCount : Nat := 0)
+  | selfTailCall (symId : SymId) (argCount : Nat) (isSret : Bool := false) (vargCount : Nat := 0)
   | stackProbeLoop (limReg : BitVec 5) (stepPages : BitVec 12) (strBeforeCmp : Bool := false)
   deriving Repr
 
@@ -92,7 +92,17 @@ structure FnMachCFG where
   blocks : List FnMachBlock
   sretSyms : List SymId := []
   entryOff : Nat := 0
+  symSimdSigs : List (SymId × Nat × Nat) := []
   deriving Repr
+
+/-- Look up `(vargCount, vretCount)` for `symId` in `symSimdSigs`, defaulting to `(0, 0)`.
+    Reduces definitionally to `(0, 0)` when `symSimdSigs = []`. -/
+@[expose] def symSimdSigOf (symSimdSigs : List (SymId × Nat × Nat)) (symId : SymId) : Nat × Nat :=
+  match symSimdSigs with
+  | [] => (0, 0)
+  | (s, vac, vrc) :: rest => if s == symId then (vac, vrc) else symSimdSigOf rest symId
+
+@[simp] theorem symSimdSigOf_nil (symId : SymId) : symSimdSigOf [] symId = (0, 0) := rfl
 
 @[expose] section
 deriving instance DecidableEq for RelocExpect, FnMachInst, FnMachBlock, FnMachCFG
@@ -168,24 +178,31 @@ theorem resolveTarget_eq_targetBase_effectiveCallTarget (pl : LinkPlacement)
     congr 1
     rw [← hcast, BitVec.ofInt_natCast, Int.toNat_natCast, BitVec.ofNat_add]
 
-/-- Check that a single `FnMachInst`'s relocation symbol ID agrees with `symSigs` and `sretSyms`. -/
+/-- Check that a single `FnMachInst`'s relocation symbol ID agrees with `symSigs`, `sretSyms`, and `symSimdSigs`. -/
 @[expose] def checkFnMachInstSym (symSigs : List (TargetRef × Nat × Nat)) (mi : FnMachInst)
-    (sretSyms : List SymId := []) (selfAtomId? : Option AtomId := none) : Bool :=
+    (sretSyms : List SymId := []) (selfAtomId? : Option AtomId := none)
+    (symSimdSigs : List (SymId × Nat × Nat) := []) : Bool :=
   match mi.reloc with
   | .none => true
-  | .call26 symId target argCount retCount _ addend =>
+  | .call26 symId target argCount retCount _ addend vargCount vretCount =>
       !sretSyms.contains symId &&
-      symSigs[symId]? == some (effectiveCallTarget target addend, argCount, retCount)
-  | .call26Sret symId target argCount retCount _ addend =>
+      symSigs[symId]? == some (effectiveCallTarget target addend, argCount, retCount) &&
+      symSimdSigOf symSimdSigs symId == (vargCount, vretCount)
+  | .call26Sret symId target argCount retCount _ addend vargCount vretCount =>
       sretSyms.contains symId &&
-      symSigs[symId]? == some (effectiveCallTarget target addend, argCount, retCount)
-  | .jump26 symId target argCount addend =>
+      symSigs[symId]? == some (effectiveCallTarget target addend, argCount, retCount) &&
+      symSimdSigOf symSimdSigs symId == (vargCount, vretCount)
+  | .jump26 symId target argCount addend vargCount =>
       !sretSyms.contains symId &&
+      (let (vac, vrc) := symSimdSigOf symSimdSigs symId
+       (vac == vargCount) && decide (vrc ≤ 8)) &&
       match symSigs[symId]? with
       | some (t, a, r) => (t == effectiveCallTarget target addend) && (a == argCount) && decide (r ≤ 2)
       | none => false
-  | .jump26Sret symId target argCount addend =>
+  | .jump26Sret symId target argCount addend vargCount =>
       sretSyms.contains symId &&
+      (let (vac, vrc) := symSimdSigOf symSimdSigs symId
+       (vac == vargCount) && decide (vrc ≤ 8)) &&
       match symSigs[symId]? with
       | some (t, a, r) => (t == effectiveCallTarget target addend) && (a == argCount) && decide (r ≤ 2)
       | none => false
@@ -203,17 +220,20 @@ theorem resolveTarget_eq_targetBase_effectiveCallTarget (pl : LinkPlacement)
       | none => false
   | .ldstLo12 symId target _ _ =>
       symSigs[symId]? == some (target, 0, 0)
-  | .blr _ _ _ => true
-  | .tailBr _ => true
+  | .blr _ _ _ _ _ _ => true
+  | .tailBr _ _ => true
   | .adrAnchor _ => true
   | .jumpTable _ => true
-  | .selfCall symId argCount retCount isSret _ =>
+  | .selfCall symId argCount retCount isSret _ vargCount vretCount =>
       (sretSyms.contains symId == isSret) &&
+      (symSimdSigOf symSimdSigs symId == (vargCount, vretCount)) &&
       match selfAtomId? with
       | some atomId => symSigs[symId]? == some (.atom atomId 0, argCount, retCount)
       | none => false
-  | .selfTailCall symId argCount isSret =>
+  | .selfTailCall symId argCount isSret vargCount =>
       (sretSyms.contains symId == isSret) &&
+      (let (vac, vrc) := symSimdSigOf symSimdSigs symId
+       (vac == vargCount) && decide (vrc ≤ 8)) &&
       match selfAtomId? with
       | some atomId =>
           match symSigs[symId]? with
@@ -224,22 +244,24 @@ theorem resolveTarget_eq_targetBase_effectiveCallTarget (pl : LinkPlacement)
 
 @[expose] def checkFnMachInstsSym (symSigs : List (TargetRef × Nat × Nat))
     (insts : List FnMachInst) (sretSyms : List SymId := [])
-    (selfAtomId? : Option AtomId := none) : Bool :=
+    (selfAtomId? : Option AtomId := none)
+    (symSimdSigs : List (SymId × Nat × Nat) := []) : Bool :=
   match insts with
   | [] => true
   | mi :: rest =>
-      checkFnMachInstSym symSigs mi sretSyms selfAtomId? &&
-      checkFnMachInstsSym symSigs rest sretSyms selfAtomId?
+      checkFnMachInstSym symSigs mi sretSyms selfAtomId? symSimdSigs &&
+      checkFnMachInstsSym symSigs rest sretSyms selfAtomId? symSimdSigs
 
 @[expose] def checkFnMachBlocksSym (symSigs : List (TargetRef × Nat × Nat))
     (blocks : List FnMachBlock) (sretSyms : List SymId := [])
-    (selfAtomId? : Option AtomId := none) : Bool :=
+    (selfAtomId? : Option AtomId := none)
+    (symSimdSigs : List (SymId × Nat × Nat) := []) : Bool :=
   match blocks with
   | [] => true
   | b :: rest =>
-      checkFnMachInstsSym symSigs b.insts sretSyms selfAtomId? &&
-      (match b.term with | none => true | some t => checkFnMachInstSym symSigs t sretSyms selfAtomId?) &&
-      checkFnMachBlocksSym symSigs rest sretSyms selfAtomId?
+      checkFnMachInstsSym symSigs b.insts sretSyms selfAtomId? symSimdSigs &&
+      (match b.term with | none => true | some t => checkFnMachInstSym symSigs t sretSyms selfAtomId? symSimdSigs) &&
+      checkFnMachBlocksSym symSigs rest sretSyms selfAtomId? symSimdSigs
 
 /-- Check the 4 decoded instruction words of an inline stack-probe loop:
     `sub sp, sp, #stepPages, lsl #12; cmp sp, x_lim; str xzr, [sp]; b.ne #-12`
@@ -271,7 +293,8 @@ theorem resolveTarget_eq_targetBase_effectiveCallTarget (pl : LinkPlacement)
     | .none =>
         (relocSiteAt atom.relocs off).isNone &&
         (Arm64.decode (word32OfBytesLE atom.bytes off) == some mi.inst)
-    | .call26 _ target argCount retCount _ addend | .call26Sret _ target argCount retCount _ addend =>
+    | .call26 _ target argCount retCount _ addend vargCount vretCount
+    | .call26Sret _ target argCount retCount _ addend vargCount vretCount =>
         match relocSiteAt atom.relocs off with
         | some r =>
             (r.kind == .call26) &&
@@ -280,9 +303,12 @@ theorem resolveTarget_eq_targetBase_effectiveCallTarget (pl : LinkPlacement)
             (r.target == target) &&
             ((word32OfBytesLE atom.bytes off &&& 0xfc000000#32) == 0x94000000#32) &&
             decide (argCount ≤ 8) &&
-            decide (retCount ≤ 2)
+            decide (retCount ≤ 2) &&
+            decide (vargCount ≤ 8) &&
+            decide (vretCount ≤ 8)
         | none => false
-    | .jump26 _ target argCount addend | .jump26Sret _ target argCount addend =>
+    | .jump26 _ target argCount addend vargCount
+    | .jump26Sret _ target argCount addend vargCount =>
         match relocSiteAt atom.relocs off with
         | some r =>
             (r.kind == .jump26) &&
@@ -290,7 +316,8 @@ theorem resolveTarget_eq_targetBase_effectiveCallTarget (pl : LinkPlacement)
             validCallAddend target addend &&
             (r.target == target) &&
             ((word32OfBytesLE atom.bytes off &&& 0xfc000000#32) == 0x14000000#32) &&
-            decide (argCount ≤ 8)
+            decide (argCount ≤ 8) &&
+            decide (vargCount ≤ 8)
         | none => false
     | .adrpAdd _ target addend rd =>
         match relaxableAdrpAddAt atom off with
@@ -369,24 +396,27 @@ theorem resolveTarget_eq_targetBase_effectiveCallTarget (pl : LinkPlacement)
               (w.extractLsb' 5 5 != 31#5)
           | none => false
     | .ldstLo12 _ target addend kind =>
-        match isLdstLo12Kind kind, Carbon.lo12RelocScale? kind, relocSiteAt atom.relocs off with
+        match isLdstLo12Kind kind, AtomSep.lo12RelocScale? kind, relocSiteAt atom.relocs off with
         | true, some scale, some r =>
             let w := word32OfBytesLE atom.bytes off
             (r.kind == kind) &&
             (r.target == target) &&
             (r.addend == addend) &&
             (Arm64.decode w == some mi.inst) &&
-            (Carbon.decodeLo12MemWord? scale w 0#64 == some mi.inst)
+            (AtomSep.decodeLo12MemWord? scale w 0#64 == some mi.inst)
         | _, _, _ => false
-    | .blr argCount retCount _ =>
+    | .blr argCount retCount _ _ vargCount vretCount =>
         (relocSiteAt atom.relocs off).isNone &&
         (Arm64.decode (word32OfBytesLE atom.bytes off) == some mi.inst) &&
         decide (argCount ≤ 8) &&
-        decide (retCount ≤ 2)
-    | .tailBr argCount =>
+        decide (retCount ≤ 2) &&
+        decide (vargCount ≤ 8) &&
+        decide (vretCount ≤ 8)
+    | .tailBr argCount vargCount =>
         (relocSiteAt atom.relocs off).isNone &&
         (Arm64.decode (word32OfBytesLE atom.bytes off) == some mi.inst) &&
-        decide (argCount ≤ 8)
+        decide (argCount ≤ 8) &&
+        decide (vargCount ≤ 8)
     | .adrAnchor anchorOff =>
         (relocSiteAt atom.relocs off).isNone &&
         (Arm64.decode (word32OfBytesLE atom.bytes off) == some mi.inst) &&
@@ -403,18 +433,21 @@ theorem resolveTarget_eq_targetBase_effectiveCallTarget (pl : LinkPlacement)
          | .br rn => (rn != .sp) && (rn != .xzr)
          | _ => false) &&
         !cases.isEmpty
-    | .selfCall _ argCount retCount _ _ =>
+    | .selfCall _ argCount retCount _ _ vargCount vretCount =>
         (relocSiteAt atom.relocs off).isNone &&
         (Arm64.decode (word32OfBytesLE atom.bytes off) == some mi.inst) &&
         decide (argCount ≤ 8) &&
         decide (retCount ≤ 2) &&
+        decide (vargCount ≤ 8) &&
+        decide (vretCount ≤ 8) &&
         match mi.inst with
         | .bl imm => BitVec.ofNat 64 off + imm == 0#64
         | _ => false
-    | .selfTailCall _ argCount _ =>
+    | .selfTailCall _ argCount _ vargCount =>
         (relocSiteAt atom.relocs off).isNone &&
         (Arm64.decode (word32OfBytesLE atom.bytes off) == some mi.inst) &&
         decide (argCount ≤ 8) &&
+        decide (vargCount ≤ 8) &&
         match mi.inst with
         | .b imm => BitVec.ofNat 64 off + imm == 0#64
         | _ => false
@@ -454,7 +487,7 @@ theorem resolveTarget_eq_targetBase_effectiveCallTarget (pl : LinkPlacement)
 @[expose] def checkFnMachAtom (atom : CodeAtom) (m : FnMachCFG) (allowGot : Bool := false) : Bool :=
   decide (Nat.max atom.align 4 % 4 = 0) &&
   checkFnMachBlocks atom m.blocks allowGot &&
-  checkFnMachBlocksSym m.symSigs m.blocks m.sretSyms (some atom.id)
+  checkFnMachBlocksSym m.symSigs m.blocks m.sretSyms (some atom.id) m.symSimdSigs
 
 /-- Find the `BlockId` in `blocks` whose `startOff` equals `targetOff`. -/
 @[expose] def findFnBlockByOffAux (targetOff : Nat) : Nat → List FnMachBlock → Option Nat
@@ -529,12 +562,14 @@ theorem checkFnMachInst_none_spec {atom : CodeAtom} {off : Nat} {inst : Instr} {
 
 theorem checkFnMachInst_call26_spec {atom : CodeAtom} {off : Nat} {inst : Instr}
     {symId : SymId} {target : TargetRef} {argCount retCount : Nat} {preserveDMask : BitVec 8}
-    {addend : Int} {allowGot : Bool}
-    (h : checkFnMachInst atom off { inst := inst, reloc := .call26 symId target argCount retCount preserveDMask addend } allowGot = true) :
+    {addend : Int} {vargCount vretCount : Nat} {allowGot : Bool}
+    (h : checkFnMachInst atom off { inst := inst, reloc := .call26 symId target argCount retCount preserveDMask addend vargCount vretCount } allowGot = true) :
     off % 4 = 0 ∧
     off + 4 ≤ atom.bytes.length ∧
     argCount ≤ 8 ∧
     retCount ≤ 2 ∧
+    vargCount ≤ 8 ∧
+    vretCount ≤ 8 ∧
     ∃ r : RelocSite,
       relocSiteAt atom.relocs off = some r ∧
       r.kind = .call26 ∧
@@ -551,17 +586,19 @@ theorem checkFnMachInst_call26_spec {atom : CodeAtom} {off : Nat} {inst : Instr}
     | none => simp [hr] at h
     | some r =>
       simp only [hr, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
-      exact ⟨of_not_decide_false hnb.1, of_not_decide_false hnb.2, h.1.2, h.2, r, rfl,
-        h.1.1.1.1.1.1, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2⟩
+      exact ⟨of_not_decide_false hnb.1, of_not_decide_false hnb.2, h.1.1.1.2, h.1.1.2, h.1.2, h.2,
+        r, rfl, h.1.1.1.1.1.1.1.1, h.1.1.1.1.1.1.1.2, h.1.1.1.1.1.1.2, h.1.1.1.1.1.2, h.1.1.1.1.2⟩
 
 theorem checkFnMachInst_call26Sret_spec {atom : CodeAtom} {off : Nat} {inst : Instr}
     {symId : SymId} {target : TargetRef} {argCount retCount : Nat} {preserveDMask : BitVec 8}
-    {addend : Int} {allowGot : Bool}
-    (h : checkFnMachInst atom off { inst := inst, reloc := .call26Sret symId target argCount retCount preserveDMask addend } allowGot = true) :
+    {addend : Int} {vargCount vretCount : Nat} {allowGot : Bool}
+    (h : checkFnMachInst atom off { inst := inst, reloc := .call26Sret symId target argCount retCount preserveDMask addend vargCount vretCount } allowGot = true) :
     off % 4 = 0 ∧
     off + 4 ≤ atom.bytes.length ∧
     argCount ≤ 8 ∧
     retCount ≤ 2 ∧
+    vargCount ≤ 8 ∧
+    vretCount ≤ 8 ∧
     ∃ r : RelocSite,
       relocSiteAt atom.relocs off = some r ∧
       r.kind = .call26 ∧
@@ -578,40 +615,42 @@ theorem checkFnMachInst_call26Sret_spec {atom : CodeAtom} {off : Nat} {inst : In
     | none => simp [hr] at h
     | some r =>
       simp only [hr, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+      exact ⟨of_not_decide_false hnb.1, of_not_decide_false hnb.2, h.1.1.1.2, h.1.1.2, h.1.2, h.2,
+        r, rfl, h.1.1.1.1.1.1.1.1, h.1.1.1.1.1.1.1.2, h.1.1.1.1.1.1.2, h.1.1.1.1.1.2, h.1.1.1.1.2⟩
+
+theorem checkFnMachInst_jump26_spec {atom : CodeAtom} {off : Nat} {inst : Instr}
+    {symId : SymId} {target : TargetRef} {argCount : Nat} {addend : Int} {vargCount : Nat} {allowGot : Bool}
+    (h : checkFnMachInst atom off { inst := inst, reloc := .jump26 symId target argCount addend vargCount } allowGot = true) :
+    off % 4 = 0 ∧
+    off + 4 ≤ atom.bytes.length ∧
+    argCount ≤ 8 ∧
+    vargCount ≤ 8 ∧
+    ∃ r : RelocSite,
+      relocSiteAt atom.relocs off = some r ∧
+      r.kind = .jump26 ∧
+      r.addend = addend ∧
+      validCallAddend target addend = true ∧
+      r.target = target ∧
+      (word32OfBytesLE atom.bytes off &&& 0xfc000000#32) = 0x14000000#32 := by
+  simp only [checkFnMachInst, FnMachInst.byteSize] at h
+  split at h
+  · cases h
+  · rename_i hnb
+    simp only [Bool.not_eq_true', Bool.and_eq_false_iff, not_or] at hnb
+    cases hr : relocSiteAt atom.relocs off with
+    | none => simp [hr] at h
+    | some r =>
+      simp only [hr, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
       exact ⟨of_not_decide_false hnb.1, of_not_decide_false hnb.2, h.1.2, h.2, r, rfl,
         h.1.1.1.1.1.1, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2⟩
 
-theorem checkFnMachInst_jump26_spec {atom : CodeAtom} {off : Nat} {inst : Instr}
-    {symId : SymId} {target : TargetRef} {argCount : Nat} {addend : Int} {allowGot : Bool}
-    (h : checkFnMachInst atom off { inst := inst, reloc := .jump26 symId target argCount addend } allowGot = true) :
-    off % 4 = 0 ∧
-    off + 4 ≤ atom.bytes.length ∧
-    argCount ≤ 8 ∧
-    ∃ r : RelocSite,
-      relocSiteAt atom.relocs off = some r ∧
-      r.kind = .jump26 ∧
-      r.addend = addend ∧
-      validCallAddend target addend = true ∧
-      r.target = target ∧
-      (word32OfBytesLE atom.bytes off &&& 0xfc000000#32) = 0x14000000#32 := by
-  simp only [checkFnMachInst, FnMachInst.byteSize] at h
-  split at h
-  · cases h
-  · rename_i hnb
-    simp only [Bool.not_eq_true', Bool.and_eq_false_iff, not_or] at hnb
-    cases hr : relocSiteAt atom.relocs off with
-    | none => simp [hr] at h
-    | some r =>
-      simp only [hr, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
-      exact ⟨of_not_decide_false hnb.1, of_not_decide_false hnb.2, h.2, r, rfl,
-        h.1.1.1.1.1, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2, h.1.2⟩
-
 theorem checkFnMachInst_jump26Sret_spec {atom : CodeAtom} {off : Nat} {inst : Instr}
-    {symId : SymId} {target : TargetRef} {argCount : Nat} {addend : Int} {allowGot : Bool}
-    (h : checkFnMachInst atom off { inst := inst, reloc := .jump26Sret symId target argCount addend } allowGot = true) :
+    {symId : SymId} {target : TargetRef} {argCount : Nat} {addend : Int} {vargCount : Nat} {allowGot : Bool}
+    (h : checkFnMachInst atom off { inst := inst, reloc := .jump26Sret symId target argCount addend vargCount } allowGot = true) :
     off % 4 = 0 ∧
     off + 4 ≤ atom.bytes.length ∧
     argCount ≤ 8 ∧
+    vargCount ≤ 8 ∧
     ∃ r : RelocSite,
       relocSiteAt atom.relocs off = some r ∧
       r.kind = .jump26 ∧
@@ -628,8 +667,8 @@ theorem checkFnMachInst_jump26Sret_spec {atom : CodeAtom} {off : Nat} {inst : In
     | none => simp [hr] at h
     | some r =>
       simp only [hr, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
-      exact ⟨of_not_decide_false hnb.1, of_not_decide_false hnb.2, h.2, r, rfl,
-        h.1.1.1.1.1, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2, h.1.2⟩
+      exact ⟨of_not_decide_false hnb.1, of_not_decide_false hnb.2, h.1.2, h.2, r, rfl,
+        h.1.1.1.1.1.1, h.1.1.1.1.1.2, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2⟩
 
 theorem checkFnMachInst_adrpAdd_spec {atom : CodeAtom} {off : Nat} {inst : Instr}
     {symId : SymId} {target : TargetRef} {addend : Int} {rd : Reg} {allowGot : Bool}
@@ -1092,14 +1131,14 @@ theorem checkFnMachInst_ldstLo12_spec {atom : CodeAtom} {off : Nat} {inst : Inst
     off + 4 ≤ atom.bytes.length ∧
     isLdstLo12Kind kind = true ∧
     ∃ (scale : Nat) (r : RelocSite),
-      Carbon.lo12RelocScale? kind = some scale ∧
+      AtomSep.lo12RelocScale? kind = some scale ∧
       relocSiteAt atom.relocs off = some r ∧
       r.kind = kind ∧
       r.target = target ∧
       r.addend = addend ∧
       isStandaloneRelocOffset atom off = true ∧
       Arm64.decode (word32OfBytesLE atom.bytes off) = some inst ∧
-      Carbon.decodeLo12MemWord? scale (word32OfBytesLE atom.bytes off) 0#64 = some inst := by
+      AtomSep.decodeLo12MemWord? scale (word32OfBytesLE atom.bytes off) 0#64 = some inst := by
   simp only [checkFnMachInst, FnMachInst.byteSize] at h
   split at h
   · cases h
@@ -1108,7 +1147,7 @@ theorem checkFnMachInst_ldstLo12_spec {atom : CodeAtom} {off : Nat} {inst : Inst
     cases hk : isLdstLo12Kind kind with
     | false => simp [hk] at h
     | true =>
-      cases hsc : Carbon.lo12RelocScale? kind with
+      cases hsc : AtomSep.lo12RelocScale? kind with
       | none => simp [hk, hsc] at h
       | some scale =>
         cases hr : relocSiteAt atom.relocs off with
@@ -1121,14 +1160,35 @@ theorem checkFnMachInst_ldstLo12_spec {atom : CodeAtom} {off : Nat} {inst : Inst
             hdec, hlo12⟩
 
 theorem checkFnMachInst_blr_spec {atom : CodeAtom} {off : Nat} {inst : Instr}
-    {argCount retCount : Nat} {preserveDMask : BitVec 8} {allowGot : Bool}
-    (h : checkFnMachInst atom off { inst := inst, reloc := .blr argCount retCount preserveDMask } allowGot = true) :
+    {argCount retCount : Nat} {preserveDMask : BitVec 8} {isSret : Bool}
+    {vargCount vretCount : Nat} {allowGot : Bool}
+    (h : checkFnMachInst atom off { inst := inst, reloc := .blr argCount retCount preserveDMask isSret vargCount vretCount } allowGot = true) :
     off % 4 = 0 ∧
     off + 4 ≤ atom.bytes.length ∧
     relocSiteAt atom.relocs off = none ∧
     Arm64.decode (word32OfBytesLE atom.bytes off) = some inst ∧
     argCount ≤ 8 ∧
-    retCount ≤ 2 := by
+    retCount ≤ 2 ∧
+    vargCount ≤ 8 ∧
+    vretCount ≤ 8 := by
+  simp only [checkFnMachInst, FnMachInst.byteSize] at h
+  split at h
+  · cases h
+  · rename_i hnb
+    simp only [Bool.not_eq_true', Bool.and_eq_false_iff, not_or] at hnb
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, beq_iff_eq, decide_eq_true_eq] at h
+    exact ⟨of_not_decide_false hnb.1, of_not_decide_false hnb.2,
+      h.1.1.1.1.1, h.1.1.1.1.2, h.1.1.1.2, h.1.1.2, h.1.2, h.2⟩
+
+theorem checkFnMachInst_tailBr_spec {atom : CodeAtom} {off : Nat} {inst : Instr}
+    {argCount vargCount : Nat} {allowGot : Bool}
+    (h : checkFnMachInst atom off { inst := inst, reloc := .tailBr argCount vargCount } allowGot = true) :
+    off % 4 = 0 ∧
+    off + 4 ≤ atom.bytes.length ∧
+    relocSiteAt atom.relocs off = none ∧
+    Arm64.decode (word32OfBytesLE atom.bytes off) = some inst ∧
+    argCount ≤ 8 ∧
+    vargCount ≤ 8 := by
   simp only [checkFnMachInst, FnMachInst.byteSize] at h
   split at h
   · cases h
@@ -1136,22 +1196,6 @@ theorem checkFnMachInst_blr_spec {atom : CodeAtom} {off : Nat} {inst : Instr}
     simp only [Bool.not_eq_true', Bool.and_eq_false_iff, not_or] at hnb
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, beq_iff_eq, decide_eq_true_eq] at h
     exact ⟨of_not_decide_false hnb.1, of_not_decide_false hnb.2, h.1.1.1, h.1.1.2, h.1.2, h.2⟩
-
-theorem checkFnMachInst_tailBr_spec {atom : CodeAtom} {off : Nat} {inst : Instr}
-    {argCount : Nat} {allowGot : Bool}
-    (h : checkFnMachInst atom off { inst := inst, reloc := .tailBr argCount } allowGot = true) :
-    off % 4 = 0 ∧
-    off + 4 ≤ atom.bytes.length ∧
-    relocSiteAt atom.relocs off = none ∧
-    Arm64.decode (word32OfBytesLE atom.bytes off) = some inst ∧
-    argCount ≤ 8 := by
-  simp only [checkFnMachInst, FnMachInst.byteSize] at h
-  split at h
-  · cases h
-  · rename_i hnb
-    simp only [Bool.not_eq_true', Bool.and_eq_false_iff, not_or] at hnb
-    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, beq_iff_eq, decide_eq_true_eq] at h
-    exact ⟨of_not_decide_false hnb.1, of_not_decide_false hnb.2, h.1.1, h.1.2, h.2⟩
 
 theorem checkFnMachInst_adrAnchor_spec {atom : CodeAtom} {off : Nat} {inst : Instr}
     {anchorOff : Nat} {allowGot : Bool}
@@ -1211,14 +1255,16 @@ theorem checkFnMachInst_jumpTable_spec {atom : CodeAtom} {off : Nat} {inst : Ins
 
 theorem checkFnMachInst_selfCall_spec {atom : CodeAtom} {off : Nat} {inst : Instr}
     {symId : SymId} {argCount retCount : Nat} {isSret : Bool} {preserveDMask : BitVec 8}
-    {allowGot : Bool}
-    (h : checkFnMachInst atom off { inst := inst, reloc := .selfCall symId argCount retCount isSret preserveDMask } allowGot = true) :
+    {vargCount vretCount : Nat} {allowGot : Bool}
+    (h : checkFnMachInst atom off { inst := inst, reloc := .selfCall symId argCount retCount isSret preserveDMask vargCount vretCount } allowGot = true) :
     off % 4 = 0 ∧
     off + 4 ≤ atom.bytes.length ∧
     relocSiteAt atom.relocs off = none ∧
     Arm64.decode (word32OfBytesLE atom.bytes off) = some inst ∧
     argCount ≤ 8 ∧
     retCount ≤ 2 ∧
+    vargCount ≤ 8 ∧
+    vretCount ≤ 8 ∧
     ∃ imm, inst = .bl imm ∧ BitVec.ofNat 64 off + imm = 0#64 := by
   simp only [checkFnMachInst, FnMachInst.byteSize] at h
   split at h
@@ -1226,21 +1272,22 @@ theorem checkFnMachInst_selfCall_spec {atom : CodeAtom} {off : Nat} {inst : Inst
   · rename_i hnb
     simp only [Bool.not_eq_true', Bool.and_eq_false_iff, not_or] at hnb
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, beq_iff_eq, decide_eq_true_eq] at h
-    obtain ⟨⟨⟨⟨hnone, hdec⟩, harg⟩, hret⟩, hinst⟩ := h
+    obtain ⟨⟨⟨⟨⟨⟨hnone, hdec⟩, harg⟩, hret⟩, hvarg⟩, hvret⟩, hinst⟩ := h
     cases inst with
     | bl imm =>
       exact ⟨of_not_decide_false hnb.1, of_not_decide_false hnb.2, hnone, hdec, harg, hret,
-        imm, rfl, beq_iff_eq.mp hinst⟩
+        hvarg, hvret, imm, rfl, beq_iff_eq.mp hinst⟩
     | _ => simp at hinst
 
 theorem checkFnMachInst_selfTailCall_spec {atom : CodeAtom} {off : Nat} {inst : Instr}
-    {symId : SymId} {argCount : Nat} {isSret : Bool} {allowGot : Bool}
-    (h : checkFnMachInst atom off { inst := inst, reloc := .selfTailCall symId argCount isSret } allowGot = true) :
+    {symId : SymId} {argCount : Nat} {isSret : Bool} {vargCount : Nat} {allowGot : Bool}
+    (h : checkFnMachInst atom off { inst := inst, reloc := .selfTailCall symId argCount isSret vargCount } allowGot = true) :
     off % 4 = 0 ∧
     off + 4 ≤ atom.bytes.length ∧
     relocSiteAt atom.relocs off = none ∧
     Arm64.decode (word32OfBytesLE atom.bytes off) = some inst ∧
     argCount ≤ 8 ∧
+    vargCount ≤ 8 ∧
     ∃ imm, inst = .b imm ∧ BitVec.ofNat 64 off + imm = 0#64 := by
   simp only [checkFnMachInst, FnMachInst.byteSize] at h
   split at h
@@ -1248,10 +1295,10 @@ theorem checkFnMachInst_selfTailCall_spec {atom : CodeAtom} {off : Nat} {inst : 
   · rename_i hnb
     simp only [Bool.not_eq_true', Bool.and_eq_false_iff, not_or] at hnb
     simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, beq_iff_eq, decide_eq_true_eq] at h
-    obtain ⟨⟨⟨hnone, hdec⟩, harg⟩, hinst⟩ := h
+    obtain ⟨⟨⟨⟨hnone, hdec⟩, harg⟩, hvarg⟩, hinst⟩ := h
     cases inst with
     | b imm =>
-      exact ⟨of_not_decide_false hnb.1, of_not_decide_false hnb.2, hnone, hdec, harg,
+      exact ⟨of_not_decide_false hnb.1, of_not_decide_false hnb.2, hnone, hdec, harg, hvarg,
         imm, rfl, beq_iff_eq.mp hinst⟩
     | _ => simp at hinst
 
@@ -1271,12 +1318,13 @@ theorem checkFnMachBlocks_getElem? {atom : CodeAtom} {allowGot : Bool} :
       exact checkFnMachBlocks_getElem? (Bool.and_eq_true _ _ |>.mp hchk).2 hget
 
 theorem checkFnMachBlocksSym_getElem? {symSigs : List (TargetRef × Nat × Nat)}
-    {sretSyms : List SymId} {selfAtomId? : Option AtomId} :
+    {sretSyms : List SymId} {selfAtomId? : Option AtomId}
+    {symSimdSigs : List (SymId × Nat × Nat)} :
     ∀ {bs : List FnMachBlock} {bid : Nat} {b : FnMachBlock},
-      checkFnMachBlocksSym symSigs bs sretSyms selfAtomId? = true →
+      checkFnMachBlocksSym symSigs bs sretSyms selfAtomId? symSimdSigs = true →
       bs[bid]? = some b →
-      checkFnMachInstsSym symSigs b.insts sretSyms selfAtomId? = true ∧
-      (match b.term with | none => true | some t => checkFnMachInstSym symSigs t sretSyms selfAtomId?) = true
+      checkFnMachInstsSym symSigs b.insts sretSyms selfAtomId? symSimdSigs = true ∧
+      (match b.term with | none => true | some t => checkFnMachInstSym symSigs t sretSyms selfAtomId? symSimdSigs) = true
   | [], _, _, _, hget => by simp at hget
   | b0 :: rest, 0, b, hchk, hget => by
       simp only [List.getElem?_cons_zero, Option.some.injEq] at hget
@@ -1294,7 +1342,7 @@ theorem checkFnMachAtom_block {atom : CodeAtom} {m : FnMachCFG} {bid : Nat} {b :
     (h : checkFnMachAtom atom m allowGot = true) (hb : m.blocks[bid]? = some b) :
     Nat.max atom.align 4 % 4 = 0 ∧
     checkFnMachBlock atom b allowGot = true ∧
-    checkFnMachInstsSym m.symSigs b.insts m.sretSyms (some atom.id) = true := by
+    checkFnMachInstsSym m.symSigs b.insts m.sretSyms (some atom.id) m.symSimdSigs = true := by
   unfold checkFnMachAtom at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1.1, checkFnMachBlocks_getElem? h.1.2 hb, (checkFnMachBlocksSym_getElem? h.2 hb).1⟩
@@ -1302,7 +1350,7 @@ theorem checkFnMachAtom_block {atom : CodeAtom} {m : FnMachCFG} {bid : Nat} {b :
 theorem checkFnMachAtom_block_term_sym {atom : CodeAtom} {m : FnMachCFG} {bid : Nat} {b : FnMachBlock}
     {allowGot : Bool}
     (h : checkFnMachAtom atom m allowGot = true) (hb : m.blocks[bid]? = some b) :
-    (match b.term with | none => true | some t => checkFnMachInstSym m.symSigs t m.sretSyms (some atom.id)) = true := by
+    (match b.term with | none => true | some t => checkFnMachInstSym m.symSigs t m.sretSyms (some atom.id) m.symSimdSigs) = true := by
   unfold checkFnMachAtom at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
   exact (checkFnMachBlocksSym_getElem? h.2 hb).2
@@ -1500,5 +1548,194 @@ theorem FnMachCFG.findBlockByOff_spec {m : FnMachCFG} {targetOff res : Nat}
     ∃ b, m.blocks[res]? = some b ∧ b.startOff = targetOff := by
   obtain ⟨_, b, hb, hoff⟩ := findFnBlockByOffAux_spec targetOff 0 m.blocks res h
   simpa using ⟨b, hb, hoff⟩
+
+/-! ## Live Call/Jump Relocation Offsets & Dead-Block Marking -/
+
+/-- Whether a `RelocExpect` is a direct relocated call (`.call26` / `.call26Sret`). -/
+@[expose] def RelocExpect.isCall26 : RelocExpect → Bool
+  | .call26 _ _ _ _ _ _ _ _ | .call26Sret _ _ _ _ _ _ _ _ => true
+  | _ => false
+
+/-- Whether a `RelocExpect` is a direct relocated call or tail jump
+    (`.call26` / `.call26Sret` / `.jump26` / `.jump26Sret`). -/
+@[expose] def RelocExpect.isCallOrJump26 : RelocExpect → Bool
+  | .call26 _ _ _ _ _ _ _ _ | .call26Sret _ _ _ _ _ _ _ _
+  | .jump26 _ _ _ _ _ | .jump26Sret _ _ _ _ _ => true
+  | _ => false
+
+/-- Byte offsets of all `.call26` / `.call26Sret` instructions in a straight-line list
+    starting at byte offset `off`. -/
+@[expose] def fnMachInstsCallRelocOffsets (off : Nat) : List FnMachInst → List Nat
+  | [] => []
+  | mi :: rest =>
+      if mi.reloc.isCall26 then
+        off :: fnMachInstsCallRelocOffsets (off + mi.byteSize) rest
+      else
+        fnMachInstsCallRelocOffsets (off + mi.byteSize) rest
+
+/-- Byte offsets of all live `.call26` / `.call26Sret` / `.jump26` / `.jump26Sret` sites in a
+    `FnMachBlock` (`[]` when `b.isUnreachable = true`). -/
+@[expose] def FnMachBlock.callRelocOffsets (b : FnMachBlock) : List Nat :=
+  if b.isUnreachable then []
+  else
+    fnMachInstsCallRelocOffsets b.startOff b.insts ++
+      match b.term with
+      | some mi =>
+          if mi.reloc.isCallOrJump26 then [b.startOff + fnMachInstsByteLen b.insts]
+          else []
+      | none => []
+
+/-- Byte offsets of all live `.call26` / `.call26Sret` / `.jump26` / `.jump26Sret` sites across
+    all reachable (`isUnreachable = false`) blocks of `m`. -/
+@[expose] def FnMachCFG.liveCallOffsets (m : FnMachCFG) : List Nat :=
+  m.blocks.flatMap FnMachBlock.callRelocOffsets
+
+theorem mem_liveCallOffsets_of_inst_off {m : FnMachCFG} {mb : FnMachBlock} {off : Nat}
+    (hmb : mb ∈ m.blocks)
+    (hreach : mb.isUnreachable = false)
+    (hoff : off ∈ fnMachInstsCallRelocOffsets mb.startOff mb.insts) :
+    off ∈ m.liveCallOffsets := by
+  unfold FnMachCFG.liveCallOffsets
+  refine List.mem_flatMap.mpr ⟨mb, hmb, ?_⟩
+  unfold FnMachBlock.callRelocOffsets
+  rw [hreach]
+  exact List.mem_append_left _ hoff
+
+theorem mem_liveCallOffsets_of_term {m : FnMachCFG} {mb : FnMachBlock} {mi : FnMachInst}
+    (hmb : mb ∈ m.blocks)
+    (hreach : mb.isUnreachable = false)
+    (hterm : mb.term = some mi)
+    (hcall : mi.reloc.isCallOrJump26 = true) :
+    mb.startOff + fnMachInstsByteLen mb.insts ∈ m.liveCallOffsets := by
+  unfold FnMachCFG.liveCallOffsets
+  refine List.mem_flatMap.mpr ⟨mb, hmb, ?_⟩
+  unfold FnMachBlock.callRelocOffsets
+  rw [hreach, hterm]
+  simp [hcall]
+
+/-- Auxiliary helper marking blocks whose index is in `deadBids` as `isUnreachable := true`. -/
+@[expose] def markDeadFnMachBlocksAux (deadBids : List BlockId) :
+    Nat → List FnMachBlock → List FnMachBlock
+  | _, [] => []
+  | idx, b :: rest =>
+      (if deadBids.contains idx then { b with isUnreachable := true } else b) ::
+        markDeadFnMachBlocksAux deadBids (idx + 1) rest
+
+/-- Mark every block of `m` whose `BlockId` is in `deadBids` as `isUnreachable := true`,
+    leaving all other fields identical. -/
+@[expose] def FnMachCFG.markDeadBlocks (m : FnMachCFG) (deadBids : List BlockId) : FnMachCFG :=
+  { m with blocks := markDeadFnMachBlocksAux deadBids 0 m.blocks }
+
+/-- Auxiliary helper replacing IR blocks whose index is in `deadBids` with empty `.unreachable`
+    blocks preserving `params`. -/
+@[expose] def markDeadIRBlocksAux (deadBids : List BlockId) :
+    Nat → List BasicBlock → List BasicBlock
+  | _, [] => []
+  | idx, b :: rest =>
+      (if deadBids.contains idx then { params := b.params, ops := [], term := .unreachable } else b) ::
+        markDeadIRBlocksAux deadBids (idx + 1) rest
+
+/-- Replace every block of `fn` whose `BlockId` is in `deadBids` with
+    `{ params := b.params, ops := [], term := .unreachable }`, leaving all other fields identical. -/
+@[expose] def _root_.VDec.IR.IRFn.markDeadBlocks (fn : IRFn) (deadBids : List BlockId) : IRFn :=
+  { fn with blocks := markDeadIRBlocksAux deadBids 0 fn.blocks }
+
+theorem length_markDeadFnMachBlocksAux (deadBids : List BlockId) :
+    ∀ (idx : Nat) (bs : List FnMachBlock),
+      (markDeadFnMachBlocksAux deadBids idx bs).length = bs.length
+  | _, [] => rfl
+  | idx, _ :: rest => by
+      simp [markDeadFnMachBlocksAux, length_markDeadFnMachBlocksAux deadBids (idx + 1) rest]
+
+theorem length_markDeadIRBlocksAux (deadBids : List BlockId) :
+    ∀ (idx : Nat) (bs : List BasicBlock),
+      (markDeadIRBlocksAux deadBids idx bs).length = bs.length
+  | _, [] => rfl
+  | idx, _ :: rest => by
+      simp [markDeadIRBlocksAux, length_markDeadIRBlocksAux deadBids (idx + 1) rest]
+
+theorem markDeadFnMachBlocksAux_getElem? (deadBids : List BlockId) :
+    ∀ (idx k : Nat) (bs : List FnMachBlock),
+      (markDeadFnMachBlocksAux deadBids idx bs)[k]? =
+        bs[k]?.map (fun b => if deadBids.contains (idx + k) then { b with isUnreachable := true } else b)
+  | _, _, [] => rfl
+  | idx, 0, b :: _ => by simp [markDeadFnMachBlocksAux]
+  | idx, k + 1, _ :: rest => by
+      simp only [markDeadFnMachBlocksAux, List.getElem?_cons_succ]
+      rw [markDeadFnMachBlocksAux_getElem? deadBids (idx + 1) k rest]
+      have h : idx + 1 + k = idx + (k + 1) := by omega
+      rw [h]
+
+theorem findFnBlockByOffAux_markDeadFnMachBlocksAux (targetOff : Nat) (deadBids : List BlockId) :
+    ∀ (idx idx0 : Nat) (bs : List FnMachBlock),
+      findFnBlockByOffAux targetOff idx (markDeadFnMachBlocksAux deadBids idx0 bs) =
+        findFnBlockByOffAux targetOff idx bs
+  | _, _, [] => rfl
+  | idx, idx0, b :: rest => by
+      unfold markDeadFnMachBlocksAux findFnBlockByOffAux
+      cases h : deadBids.contains idx0 <;>
+        simp [findFnBlockByOffAux_markDeadFnMachBlocksAux targetOff deadBids (idx + 1) (idx0 + 1) rest]
+
+theorem FnMachCFG.findBlockByOff_markDeadBlocks (m : FnMachCFG) (deadBids : List BlockId)
+    (targetOff : Nat) :
+    (m.markDeadBlocks deadBids).findBlockByOff targetOff = m.findBlockByOff targetOff :=
+  findFnBlockByOffAux_markDeadFnMachBlocksAux targetOff deadBids 0 0 m.blocks
+
+private theorem flatMap_gotTargets_markDeadFnMachBlocksAux (deadBids : List BlockId) :
+    ∀ (idx : Nat) (bs : List FnMachBlock),
+      (markDeadFnMachBlocksAux deadBids idx bs).flatMap FnMachBlock.gotTargets =
+        bs.flatMap FnMachBlock.gotTargets
+  | _, [] => rfl
+  | idx, b :: rest => by
+      unfold markDeadFnMachBlocksAux
+      rw [List.flatMap_cons, List.flatMap_cons,
+          flatMap_gotTargets_markDeadFnMachBlocksAux deadBids (idx + 1) rest]
+      cases deadBids.contains idx <;> rfl
+
+theorem FnMachCFG.gotTargets_markDeadBlocks (m : FnMachCFG) (deadBids : List BlockId) :
+    (m.markDeadBlocks deadBids).gotTargets = m.gotTargets :=
+  flatMap_gotTargets_markDeadFnMachBlocksAux deadBids 0 m.blocks
+
+theorem FnMachCFG.hasGotRelocs_markDeadBlocks (m : FnMachCFG) (deadBids : List BlockId) :
+    (m.markDeadBlocks deadBids).hasGotRelocs = m.hasGotRelocs := by
+  unfold FnMachCFG.hasGotRelocs
+  rw [FnMachCFG.gotTargets_markDeadBlocks]
+
+private theorem checkFnMachBlocks_markDeadFnMachBlocksAux (atom : CodeAtom) (allowGot : Bool)
+    (deadBids : List BlockId) :
+    ∀ (idx : Nat) (bs : List FnMachBlock),
+      checkFnMachBlocks atom (markDeadFnMachBlocksAux deadBids idx bs) allowGot =
+        checkFnMachBlocks atom bs allowGot
+  | _, [] => rfl
+  | idx, b :: rest => by
+      unfold markDeadFnMachBlocksAux checkFnMachBlocks
+      rw [checkFnMachBlocks_markDeadFnMachBlocksAux atom allowGot deadBids (idx + 1) rest]
+      cases deadBids.contains idx <;> rfl
+
+private theorem checkFnMachBlocksSym_markDeadFnMachBlocksAux
+    (symSigs : List (TargetRef × Nat × Nat)) (sretSyms : List SymId) (selfAtomId? : Option AtomId)
+    (symSimdSigs : List (SymId × Nat × Nat)) (deadBids : List BlockId) :
+    ∀ (idx : Nat) (bs : List FnMachBlock),
+      checkFnMachBlocksSym symSigs (markDeadFnMachBlocksAux deadBids idx bs) sretSyms selfAtomId? symSimdSigs =
+        checkFnMachBlocksSym symSigs bs sretSyms selfAtomId? symSimdSigs
+  | _, [] => rfl
+  | idx, b :: rest => by
+      unfold markDeadFnMachBlocksAux checkFnMachBlocksSym
+      rw [checkFnMachBlocksSym_markDeadFnMachBlocksAux symSigs sretSyms selfAtomId? symSimdSigs deadBids (idx + 1) rest]
+      cases deadBids.contains idx <;> rfl
+
+theorem checkFnMachAtom_markDeadBlocks_eq (atom : CodeAtom) (m : FnMachCFG)
+    (deadBids : List BlockId) (allowGot : Bool) :
+    checkFnMachAtom atom (m.markDeadBlocks deadBids) allowGot =
+      checkFnMachAtom atom m allowGot := by
+  unfold checkFnMachAtom FnMachCFG.markDeadBlocks
+  dsimp only
+  rw [checkFnMachBlocks_markDeadFnMachBlocksAux, checkFnMachBlocksSym_markDeadFnMachBlocksAux]
+
+theorem checkFnMachAtom_markDeadBlocks {atom : CodeAtom} {m : FnMachCFG}
+    {allowGot : Bool} (deadBids : List BlockId)
+    (h : checkFnMachAtom atom m allowGot = true) :
+    checkFnMachAtom atom (m.markDeadBlocks deadBids) allowGot = true := by
+  rw [checkFnMachAtom_markDeadBlocks_eq atom m deadBids allowGot]; exact h
 
 end VDec.Lift

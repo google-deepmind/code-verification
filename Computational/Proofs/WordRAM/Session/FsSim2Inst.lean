@@ -11,64 +11,10 @@ module
 
 public import Computational.Proofs.WordRAM.Session.FsCongrClose  -- proof-setup: allow-public-import FsCoin2PhaseSimRW, FsAdv2PhaseSimRW, FsPhaseSimResidual, and FsSlice appear in public signatures
 public import Computational.Proofs.WordRAM.Session.FsSim2Ops  -- proof-setup: allow-public-import shared FsSim2 definitions appear in public theorem signatures
-import Computational.Proofs.MainSecurity.BitCodecProofs
-import Computational.Proofs.ReductionDsl.FSAEAD.HybridCosted
 import Computational.Proofs.ReductionDsl.FsAtomicBounds
-import Computational.Proofs.ReductionDsl.FsAtomicBundles
-import Computational.Proofs.ReductionDsl.FsAtomicMacrosBase
-import Computational.Proofs.ReductionDsl.FsAtomicOps
-import Computational.Proofs.ReductionDsl.MacroLift
-import Computational.Proofs.ReductionDsl.OpQuery
-import Computational.Proofs.ReductionDsl.OpQueryPad
-import Computational.Proofs.ReductionDsl.OpQuerySess
-import Computational.Proofs.WordRAM.Compile.CodeSizeDepth
-import Computational.Proofs.WordRAM.Compile.CodeSizeFuel
-import Computational.Proofs.WordRAM.Compile.CompCompileOpsOn
-import Computational.Proofs.WordRAM.Compile.CompFitsVal
-import Computational.Proofs.WordRAM.Compile.CompIter
-import Computational.Proofs.WordRAM.Compile.CompMFTable
-import Computational.Proofs.WordRAM.Compile.CompileSim
-import Computational.Proofs.WordRAM.Compile.DynSites
-import Computational.Proofs.WordRAM.Compile.ExprCompile
-import Computational.Proofs.WordRAM.Compile.ExtAssembleC
-import Computational.Proofs.WordRAM.Compile.Fits
-import Computational.Proofs.WordRAM.Compile.GsuppFiniteA
-import Computational.Proofs.WordRAM.Compile.GsuppFits
-import Computational.Proofs.WordRAM.Compile.InlineSignalMsgParse
-import Computational.Proofs.WordRAM.Compile.Interface
+import Computational.Proofs.WordRAM.Compile.AutoAbsInt.SessionWalker
 import Computational.Proofs.WordRAM.Compile.LiftOpsOn
-import Computational.Proofs.WordRAM.Compile.MacroWord.Nav
-import Computational.Proofs.WordRAM.Compile.Phase
-import Computational.Proofs.WordRAM.Compile.ReSamp
-import Computational.Proofs.WordRAM.Compile.Spec
-import Computational.Proofs.WordRAM.DslBitCodecProofs
-import Computational.Proofs.WordRAM.Native.Layout
-import Computational.Proofs.WordRAM.Native.PqLay
-import Computational.Proofs.WordRAM.Native.SessAnsBridge
-import Computational.Proofs.WordRAM.Native.SessLay
-import Computational.Proofs.WordRAM.Native.SessLayPt
-import Computational.Proofs.WordRAM.Native.SessQuerySer
-import Computational.Proofs.WordRAM.Session.DslMaps
-import Computational.Proofs.WordRAM.Session.Fig8LiftSOK
-import Computational.Proofs.WordRAM.Session.FsAssembly
-import Computational.Proofs.WordRAM.Session.FsCodeDefs
-import Computational.Proofs.WordRAM.Session.FsExtCode
-import Computational.Proofs.WordRAM.Session.FsIterSum
-import Computational.Proofs.WordRAM.Session.FsLiftCost
-import Computational.Proofs.WordRAM.Session.FsPhaseCodec
-import Computational.Proofs.WordRAM.Session.FsReSamp
-import Computational.Proofs.WordRAM.Session.FsSim2Base
-import Computational.Proofs.WordRAM.Session.FsSimBase
 import Computational.Proofs.WordRAM.Session.FsSimPubInst
-import Computational.Proofs.WordRAM.Session.FsSimW
-import Computational.Proofs.WordRAM.Session.FsSliceInst
-import Computational.Proofs.WordRAM.Session.FsWireSurj
-import Computational.Proofs.WordRAM.Session.LiftCompile
-import Computational.Proofs.WordRAM.Session.LinkInst
-import Computational.Proofs.WordRAM.Session.LinkSlices
-import Computational.Proofs.WordRAM.Session.MapsCongr
-import Computational.Proofs.WordRAM.Session.NatFieldsFit
-import Mathlib.Data.Nat.Log
 
 /-!
 # Concrete 2-Stage Simulation Instances (`SESS-FS-6..9`) & Unconditional `congr_fs` (`SESS-FS-10`) (`Session/FsSim2Inst`, SC2)
@@ -100,53 +46,26 @@ set_option autoImplicit false
 open OracleComp OracleSpec
 open CryptoGames (Party)
 open CryptoGames.CBC (Plain nBlocks)
-open CryptoGames.CKA (DHFun)
 open CryptoGames.FSAEAD.Costed (FSort fsSig fsStateSampleSort ratchetCodec ratchetQ ratchetR)
 open CryptoGames.FSAEAD.Thm5 (isLookaheadHop slotToHybridHopIndex)
-open CryptoGames.FSAEAD.Thm5.Costed (anyInTransitBody anyInTransitE anyUncompInTransitBody
-  anyUncompInTransitE appendKcE beqBoolE callC callE challengeBody challsContainsBody
-  challsContainsE chainFromBody chainFromC chainTy corruptReceiverDBody corruptReceiverResumeBody
-  corruptSenderBody decIdxBody deliverBody encIdxBody findInTransitBody findInTransitE flagsTy
-  genStepKcBody genUpToBody genUpToC hsB hsChalls hsCorrAt hsCorrKey hsEnded hsInTransit hsKeysT
-  hsLastSent hsLf hsNKeys hsRecvIdx hsSkipped hsTy hsWin hybChDoneC hybFinishAuthC hybFinishC
-  hybHandlePostC hybHandlePreC hybResumeC initHSE injectBody isCompromisedBody isCompromisedE
-  isSomeE kcTy maxNatE metaTy mkHS multiRedAuthProg multiRedProg orE otSpecialDecC otSpecialEncC
-  prependNewSkippedBody prgRedAuthProg prgRedZeroProg recAd recCt recIdx recMatchesE recMsg recTy
-  receiveBody removeFromTransitBody removeFromTransitE revealBody senderKeyBody skippedContainsE
-  skippedRemoveBody skippedRemoveE slotTy stTy transmitBody transTy withKcE withSkippedE)
+open CryptoGames.FSAEAD.Thm5.Costed (anyInTransitBody anyInTransitE anyUncompInTransitE beqBoolE callC callE challengeBody challsContainsBody challsContainsE chainFromBody chainFromC corruptReceiverDBody corruptReceiverResumeBody corruptSenderBody decIdxBody deliverBody encIdxBody findInTransitBody findInTransitE genStepKcBody genUpToBody genUpToC hsB hsChalls hsCorrAt hsCorrKey hsEnded hsInTransit hsKeysT hsLastSent hsLf hsNKeys hsRecvIdx hsSkipped hsTy hsWin hybChDoneC hybFinishAuthC hybFinishC hybHandlePostC hybHandlePreC hybResumeC initHSE injectBody isCompromisedE isSomeE kcTy maxNatE mkHS multiRedProg orE otSpecialDecC otSpecialEncC prependNewSkippedBody prgRedZeroProg recAd recCt recIdx recMatchesE recMsg recTy receiveBody removeFromTransitBody removeFromTransitE revealBody senderKeyBody skippedContainsE skippedRemoveBody skippedRemoveE slotTy stTy transmitBody withKcE withSkippedE)
 open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey maxForwardJumps)
-open CryptoGames.OTCCA.Costed (OtccaOp idealSamplers otccaIface otccaOps)
+open CryptoGames.OTCCA.Costed (idealSamplers otccaIface otccaOps)
 open CryptoGames.PRG.Costed (prgIface prgOps)
-open CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart lAeadR lChainPRG lIdeal lWire)
+open CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart lAeadR lChainPRG lIdeal)
 open CryptoGames.SM.Construction (Header)
-open CryptoVerification.E2E (Bytes FsPubAdv SlotAdv idsOf v1SessionRedsHaltedClamped)
-open CryptoVerification.E2E.RAM (Fig8DFG Fig8G FsG FsPubG SaltPrfG SessPrimArgs SlotG WireG
-  advDflt advWire2 coinDflt coinWire2 fsQ gameOf sessionRAMTimeMax sessionWireMin)
+open CryptoVerification.E2E (SlotAdv idsOf)
+open CryptoVerification.E2E.RAM (FsPubG SessPrimArgs SlotG fsQ gameOf sessionRAMTimeMax)
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
-open CryptoVerification.LibsignalSession (FsAdv LCt fsSlotCount)
-open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open MainSecurity (BitCodec Fits LawfulBitCodec RAMMacros RAMWidthOK RAMWordWindow nativeWire)
-open ReductionDsl (AtomicBaseUnif AtomicPureOp B BV256 Comp Env Expr Iface OTCCATag Ops PlainT Sig
-  TwoStageCostedReduction Ty UniformSamplerTag Var atomicFsOps atomicSig coinOnlyBaseIface
-  fig8PubAdOfV fig8PubAdT fig8PubAdV fsaeadRatchetCodec lctT lctV liftRen slotAdT
-  slotOtccaTargetIface unifSamplers wireSaltCtT)
-open Computational.Proofs.MainSecurity.BitCodecProofs (encode_bitVec_length lawfulBitCodec_bitVec
-  lawfulBitCodec_bool lawfulBitCodec_list lawfulBitCodec_nat lawfulBitCodec_option
-  lawfulBitCodec_prod lawfulBitCodec_unit lawfulBitCodec_vector)
+open CryptoVerification.LibsignalSession (LCt fsSlotCount)
+open MainSecurity (BitCodec Fits RAMWidthOK RAMWordWindow)
+open ReductionDsl (AtomicBaseUnif B BV256 Comp Env Expr Iface OTCCATag Ops PlainT Sig TwoStageCostedReduction Ty UniformSamplerTag Var atomicFsOps atomicSig coinOnlyBaseIface fig8PubAdOfV fig8PubAdT fig8PubAdV fsaeadRatchetCodec lctT lctV liftRen slotAdT slotOtccaTargetIface unifSamplers wireSaltCtT)
 open Computational.Proofs.ReductionDsl.CostAlg.Work (exprWork)
-open Computational.Proofs.ReductionDsl.FsAtomicBundles (fsCostedRedsInst fsMultiRedAtomic
-  fsMultiRedAuthAtomic fsPrgRedAuthAtomic fsPrgRedZeroAtomic hybBaseTy hybOpMacro hybToDen
-  multiMacroBundle prgZeroMacroBundle)
-open Computational.Proofs.ReductionDsl.FsAtomicMacros (PureMacroBundle compWkTop1 compilePureComp
-  compilePureExpr compilePureTwoStageRed mapPureCtx mapPureVar)
-open Computational.Proofs.ReductionDsl.FsAtomicOps (aeadKDecExpr aeadKEncExpr aeadRDecExpr
-  aeadREncExpr chainGenExpr clampedProtoSignalCodec eqFig8PubAdExpr eqLpubExpr eqPlainExpr
-  eqSlotAdExpr eqWireSaltCtExpr eqWireSignalHdrExpr idKeyLitExpr lHeaderExpr opPtEncPk opPure opSym
-  optBytesEqExpr optPtEqExpr pkLitExpr saltOfSlotAdExpr sampleIdealComp sampleU64Comp
-  signalEncodeSerOnlyExpr)
+open Computational.Proofs.ReductionDsl.FsAtomicBundles (fsCostedRedsInst fsMultiRedAtomic fsMultiRedAuthAtomic fsPrgRedAuthAtomic fsPrgRedZeroAtomic hybBaseTy hybOpMacro hybToDen multiMacroBundle prgZeroMacroBundle)
+open Computational.Proofs.ReductionDsl.FsAtomicMacros (PureMacroBundle compWkTop1 compilePureComp compilePureExpr compilePureTwoStageRed mapPureCtx mapPureVar)
+open Computational.Proofs.ReductionDsl.FsAtomicOps (aeadKDecExpr aeadKEncExpr aeadRDecExpr aeadREncExpr chainGenExpr clampedProtoSignalCodec eqFig8PubAdExpr eqLpubExpr eqWireSaltCtExpr eqWireSignalHdrExpr idKeyLitExpr lHeaderExpr opPtEncPk opPure opSym optBytesEqExpr optPtEqExpr pkLitExpr saltOfSlotAdExpr sampleIdealComp sampleU64Comp signalEncodeSerOnlyExpr)
 open Computational.Proofs.ReductionDsl.MacroLift (guardTwoStageRed_pos mapTy)
 open Computational.Proofs.ReductionDsl.OpQuery (Comp.inlR guardQ qFree)
-open Computational.Proofs.ReductionDsl.OpQueryPad (padRestC padRestL)
 open Computational.Proofs.ReductionDsl.OpQuerySess (noStbl)
 open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (CompOps ExprOps)
 open Computational.Proofs.WordRAM.Compile.CodeSizeFuel (Red2Ops)
@@ -154,78 +73,40 @@ open Computational.Proofs.WordRAM.Compile.CompCompile (ExtCodeC)
 open Computational.Proofs.WordRAM.Compile.CompCompileOpsOn (ExprOps.mono)
 open Computational.Proofs.WordRAM.Compile.CompFitsVal (compFitsW_val)
 open Computational.Proofs.WordRAM.Compile.CompMFTable (compLitK compMFOpB)
-open Computational.Proofs.WordRAM.Compile.CompileSim (AllGameQueries compQFit)
 open Computational.Proofs.WordRAM.Compile.DynSites (dynX)
 open Computational.Proofs.WordRAM.Compile.ExprCompile (ExtCode exprExtra)
 open Computational.Proofs.WordRAM.Compile.ExtAssembleC (asmExtCodeC concreteCompMapCfmCode)
 open Computational.Proofs.WordRAM.Compile.Fits (exprFitsW_val)
 open Computational.Proofs.WordRAM.Compile.GsuppFiniteA (GsuppFiniteAll)
-open Computational.Proofs.WordRAM.Compile.GsuppFits (mem_gsupp_bind mem_gsupp_pure)
+open Computational.Proofs.WordRAM.Compile.GsuppFits (mem_gsupp_pure)
 open Computational.Proofs.WordRAM.Compile.InlineSignalMsgParse (atomicSignalMsgParseTbl)
-open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW ValFitsW exprFitsW gsupp
-  wireEval wireSpec)
-open Computational.Proofs.WordRAM.Compile.LiftOpsOn (CompOps.mono TblPostOps compOps_inlR
-  compOps_liftC compOps_renameM exprOps_renameM)
+open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW ValFitsW exprFitsW gsupp wireEval)
+open Computational.Proofs.WordRAM.Compile.LiftOpsOn (CompOps.mono TblPostOps compOps_inlR compOps_liftC exprOps_renameM)
 open Computational.Proofs.WordRAM.Compile.MacroWord.Nav (fits_mono)
 open Computational.Proofs.WordRAM.Compile.ReSamp (reSampC reSampR reSampR2)
 open Computational.Proofs.WordRAM.Compile.Spec (compFitsW)
-open Computational.Proofs.WordRAM.DslBitCodecProofs (lawfulBitCodec_bytes lawfulBitCodec_via)
 open Computational.Proofs.WordRAM.Native.Layout (layEnc)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
 open Computational.Proofs.WordRAM.Native.SessAnsBridge (adm_noTbl)
-open Computational.Proofs.WordRAM.Native.SessLay (adm)
-open Computational.Proofs.WordRAM.Native.SessLayPt (sLayPt sLayPt_layEnc)
+open Computational.Proofs.WordRAM.Native.SessLayPt (sLayPt)
 open Computational.Proofs.WordRAM.Native.SessQuerySer (tyFlat)
-open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (SessOK envHd envTl exprFitsW_renameM)
-open Computational.Proofs.WordRAM.Session.FsAssembly (FsAdv2Code fsLiftRest2 fsPadIface fsPadSurj)
-open Computational.Proofs.WordRAM.Session.FsCodeDefs (fsCoinQC fsCompileCodeInst fsOtherXMax
-  fsRatchet2StageRC fsSlotAnsCap fsWF_pub fsWF_slot slotOtccaQC)
-open Computational.Proofs.WordRAM.Session.FsCongrClose (FsAdv2PhaseSimRW FsCoin2PhaseSimRW
-  FsPhaseSimRW FsPhaseSimResidual FsRemainingSimRW FsRemainingSimResidual fs_slice_congrW_of_phaseSim
-  fsSliceOfPhaseSim fsSliceOfRemainingSim)
-open Computational.Proofs.WordRAM.Session.FsExtCode (compOps_compilePureComp compOps_reSampC
-  fsAdvSampCode fsCoinSampCode fsEMF fsOpB fsPreOpB fsPreOpB0 fsPureOpB multiRedAuthR_ops
-  multiRedR_ops prgRedAuthR_ops prgRedZeroR_ops)
-open Computational.Proofs.WordRAM.Session.FsIterSum (CompXBSum RedGenOKSum
-  multiRedAuth_gen_sum_session multiRed_gen_sum_session prgRedAuth_gen_sum_session
-  prgRedZero_gen_sum_session)
+open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (SessOK envHd envTl)
+open Computational.Proofs.WordRAM.Session.FsAssembly (fsLiftRest2 fsPadIface)
+open Computational.Proofs.WordRAM.Session.FsCodeDefs (fsCoinQC fsCompileCodeInst fsOtherXMax fsSlotAnsCap slotOtccaQC)
+open Computational.Proofs.WordRAM.Session.FsExtCode (compOps_compilePureComp compOps_reSampC fsAdvSampCode fsCoinSampCode fsEMF fsOpB fsPreOpB fsPreOpB0 fsPureOpB multiRedAuthR_ops multiRedR_ops prgRedAuthR_ops prgRedZeroR_ops)
+open Computational.Proofs.WordRAM.Session.FsIterSum (CompXBSum)
 open Computational.Proofs.WordRAM.Session.FsLiftCost (noOpE)
-open Computational.Proofs.WordRAM.Session.FsPhaseCodec (assoc6Val assoc6Val_fsRatchetQLOfQ
-  fsRatchetQL fsRatchetQLOfQ fsRatchetQL_adm fsRatchetQL_layEnc)
-open Computational.Proofs.WordRAM.Session.FsReSamp (FsCoin2CodeR FsCompileCodeR coinOnlyBaseIfaceR
-  fsCoinBijR fsCoinPadIfaceR fsLiftCoin2R fsSampFn fsaeadPubWireSurjR saltPrfWireSurjR
-  slotOtccaTargetIfaceR slotOtccaWireSurjR wireOtccaSurjR)
-open Computational.Proofs.WordRAM.Session.FsSim2Base (PubQIn RatchetSizeOK RatchetTagMatch
-  allGameQueries_pubQIn allTargetQueries_fsLiftCoin2R_isLeft allTargetQueries_fsLiftRest2_isLeft
-  compQFit_inlR_isLeft compXBSum_le_dynX_of_fsOpB exprWork_of_noOpE fits_of_lt_2pow64
-  fsCoinPadA_coinDflt fsCoinPadA_simCoin fsQ_lt_pow31 fsSlotPadA_advDflt fsSlotPadA_chal
-  fsSlotPadA_simAdv gsuppFiniteAll_fsCoinPadA gsuppFiniteAll_fsSlotPadA inOK_fsHB_of_le
-  liftE_of_qFree multiRedAuth_phase_costs multiRedAuth_phase_req multiRed_phase_costs
-  multiRed_phase_req prgRedAuth_phase_costs prgRedAuth_phase_req prgRedZero_phase_costs
-  prgRedZero_phase_req pubQueryFit_encode_le qFree_of_noOpE redHoles2NYBT_fsRatchet
-  slotOtccaQC_enc_le slotToHybridHopIndex_le_bound)
-open Computational.Proofs.WordRAM.Session.FsSim2Ops (Fig8PubAdBound Fs2LiftKit SlotAdBound
-  WireSaltCtBound bindSumBound coinLiftKit compXBSum_bind_of_finite eqWireSaltCtExpr_ok
-  fig8PubAdBound_mono fig8PubAdBound_of_enc_len fits_bytes_of_len fsSiteOpX inlR_renameM
-  pubQIn_challenge pubQIn_deliver pubQIn_inject pubQIn_transmit qFree_renameM sessOK_caseOpt_max
-  sessOK_caseSum_max sessOK_drop2_top sessOK_ite_max sessOK_wk1 sessOK_wkTop1
-  slotAdBound_of_pub_enc_len slotLiftKit slotLiftKit_queryDec_ok slotLiftKit_queryEnc_ok
-  valFitsW_bv256 valFitsW_plain wireSaltCtBound_24_imp_slotEnc wireSaltCtBound_mono
-  wireSaltCtBound_slotEnc_ser_le wkTop1Ren)
-open Computational.Proofs.WordRAM.Session.FsSimBase (coinDomCodecR coinPairCodecR flatDesConst
-  fsCoinPadA fsSlotPadA padDomCodec padPairCodec)
-open Computational.Proofs.WordRAM.Session.FsSimPubInst (pubRed_instSimRW)
-open Computational.Proofs.WordRAM.Session.FsSimW (FsInstAdv1SimRW FsInstAdv2SimRW FsInstCoin2SimRW
-  FsInstSimRW ReachOK2QYT)
-open Computational.Proofs.WordRAM.Session.FsSliceInst (FsCongrResidual FsSimResidual
-  fsSliceOfResidual)
-open Computational.Proofs.WordRAM.Session.FsWireSurj (slotOtccaTargetIface_fwdU)
-open Computational.Proofs.WordRAM.Session.LiftCompile (wireBridgeT)
+open Computational.Proofs.WordRAM.Session.FsPhaseCodec (fsRatchetQL fsRatchetQLOfQ fsRatchetQL_adm fsRatchetQL_layEnc)
+open Computational.Proofs.WordRAM.Session.FsReSamp (FsCompileCodeR fsLiftCoin2R fsSampFn saltPrfWireSurjR slotOtccaTargetIfaceR slotOtccaWireSurjR wireOtccaSurjR)
+open Computational.Proofs.WordRAM.Session.FsSim2Base (PubQIn RatchetSizeOK RatchetTagMatch compXBSum_le_dynX_of_fsOpB exprWork_of_noOpE fits_of_lt_2pow64 fsQ_lt_pow31 gsuppFiniteAll_fsSlotPadA inOK_fsHB_of_le liftE_of_qFree pubQueryFit_encode_le qFree_of_noOpE)
+open Computational.Proofs.WordRAM.Session.FsSim2Ops (Fig8PubAdBound Fs2LiftKit SlotAdBound WireSaltCtBound coinLiftKit compXBSum_bind_of_finite eqWireSaltCtExpr_ok fig8PubAdBound_mono fig8PubAdBound_of_enc_len fsSiteOpX inlR_renameM pubQIn_challenge pubQIn_deliver pubQIn_inject pubQIn_transmit qFree_renameM sessOK_caseOpt_max sessOK_caseSum_max sessOK_drop2_top sessOK_ite_max sessOK_wk1 sessOK_wkTop1 slotAdBound_of_pub_enc_len slotLiftKit slotLiftKit_queryDec_ok slotLiftKit_queryEnc_ok valFitsW_bv256 wireSaltCtBound_24_imp_slotEnc wireSaltCtBound_mono wireSaltCtBound_slotEnc_ser_le wkTop1Ren)
+open Computational.Proofs.WordRAM.Session.FsSimBase (fsCoinPadA fsSlotPadA)
+open Computational.Proofs.WordRAM.Session.FsSimW (FsInstAdv1SimRW ReachOK2QYT)
+open Computational.Proofs.WordRAM.Session.FsSliceInst (FsCongrResidual FsSimResidual)
 open Computational.Proofs.WordRAM.Session.LinkInst (pos_of_ramWordWindow)
-open Computational.Proofs.WordRAM.Session.LinkSlices (FsSlice sessQueryMaxPub sessQueryMaxSlot
-  sessSendMaxPub sessSendMaxSlot sessionClassesAbs sharedWF_fs)
-open Computational.Proofs.WordRAM.Session.MapsCongr (WFits wireGameFit)
-open Computational.Proofs.WordRAM.Session.NatFieldsFit (Ty.NatLeavesFit natFieldsFit)
+open Computational.Proofs.WordRAM.Session.LinkSlices (FsSlice sessQueryMaxPub sessQueryMaxSlot sessSendMaxPub sessSendMaxSlot)
+open Computational.Proofs.WordRAM.Session.MapsCongr (WFits)
+open Computational.Proofs.WordRAM.Session.NatFieldsFit (Ty.NatLeavesFit)
 
 namespace Computational.Proofs.WordRAM.Session.FsSim2Inst
 
@@ -253,94 +134,30 @@ theorem noOpE_compilePureExpr {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S�
     (M : PureMacroBundle O₁ O₂ I₁ I₂) :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} {e : Expr O₁ Γ t},
       noOpE e = true → noOpE (compilePureExpr M e) = true := by
-  intro Γ t e
-  induction e with
-  | var _ | unit | bool _ | nat _ | none | nil => intro _; rfl
-  | op _ _ _ => intro h; exact Bool.noConfusion h
-  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
-  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => intro h; exact ih h
-  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb
-  | and _ _ iha ihb | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb
-  | appendL _ _ _ iha ihb | findB _ _ _ iha ihb | anyB _ _ _ iha ihb
-  | mapB _ _ _ iha ihb | letE _ _ iha ihb | tget _ _ iha ihb =>
-    intro h
-    simp only [noOpE, Bool.and_eq_true] at h
-    simp only [compilePureExpr, noOpE, iha h.1, ihb h.2, Bool.and_self]
-  | ite _ _ _ ih1 ih2 ih3 | caseOpt _ _ _ ih1 ih2 ih3 | caseSum _ _ _ ih1 ih2 ih3
-  | foldrB _ _ _ _ ih1 ih2 ih3 | tset _ _ _ ih1 ih2 ih3 =>
-    intro h
-    simp only [noOpE, Bool.and_eq_true] at h
-    simp only [compilePureExpr, noOpE, ih1 h.1.1, ih2 h.1.2, ih3 h.2, Bool.and_self]
+  intro Γ t e; induction e <;> simp_all [noOpE, compilePureExpr]
 
 theorem exprExtra_of_noOpE {S : Sig} {O : Ops S} (E : ExtCode O) :
     ∀ {Γ : List (Ty S)} {t : Ty S} {e : Expr O Γ t} (ρ : Env Γ),
       noOpE e = true → exprExtra E e ρ = 0 := by
+  have hfold : ∀ {α β : Type} (step : α → β → β) (xs : List α) (acc : β),
+      Computational.Proofs.WordRAM.Compile.ExprCompile.foldrX step (fun _ _ => 0) xs acc = 0 := by
+    intro α β step xs; induction xs with
+    | nil => intro _; rfl
+    | cons _ _ ih => intro acc; simp [Computational.Proofs.WordRAM.Compile.ExprCompile.foldrX, ih]
+  have hloop : ∀ {α : Type} (k : ℕ) (xs : List α),
+      Computational.Proofs.WordRAM.Compile.ExprCompile.loopX k xs (fun _ => 0) = 0 := by
+    intro α k; induction k <;> intro xs <;> cases xs <;>
+      simp [Computational.Proofs.WordRAM.Compile.ExprCompile.loopX, *]
+  have hopt : ∀ {α : Type} (o : Option α), Option.elim o 0 (fun _ => 0) = 0 := fun o => by cases o <;> rfl
+  have hsum : ∀ {α β : Type} (s : α ⊕ β), Sum.elim (fun _ => 0) (fun _ => 0) s = 0 := fun s => by cases s <;> rfl
   intro Γ t e
-  induction e with
-  | var _ | unit | bool _ | nat _ | none | nil => intro _ _; rfl
-  | op _ _ _ => intro _ h; exact Bool.noConfusion h
-  | mulK _ _ ih | divK _ _ ih | modK _ _ ih | not _ ih | fst _ ih | snd _ ih
-  | inl _ ih | inr _ ih | some _ ih | len _ ih | tconst _ ih => intro ρ h; exact ih ρ h
-  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb
-  | and _ _ iha ihb | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb
-  | appendL _ _ _ iha ihb | tget _ _ iha ihb =>
-    intro ρ h
-    simp only [noOpE, Bool.and_eq_true] at h
-    simp only [exprExtra, iha ρ h.1, ihb ρ h.2]
-  | letE _ _ iha ihb =>
-    intro ρ h
-    simp only [noOpE, Bool.and_eq_true] at h
-    simp only [exprExtra, iha ρ h.1, ihb _ h.2]
-  | ite _ _ _ ihc iha ihb =>
-    intro ρ h
-    simp only [noOpE, Bool.and_eq_true] at h
-    simp only [exprExtra, ihc ρ h.1.1, iha ρ h.1.2, ihb ρ h.2, max_self]
-  | caseOpt e _ _ ihe ihn ihs =>
-    intro ρ h
-    simp only [noOpE, Bool.and_eq_true] at h
-    dsimp only [exprExtra]
-    rw [ihe ρ h.1.1, Nat.zero_add]
-    cases e.eval ρ <;> [exact ihn ρ h.1.2; exact ihs _ h.2]
-  | caseSum e _ _ ihe ihl ihr =>
-    intro ρ h
-    simp only [noOpE, Bool.and_eq_true] at h
-    dsimp only [exprExtra]
-    rw [ihe ρ h.1.1, Nat.zero_add]
-    cases e.eval ρ <;> [exact ihl _ h.1.2; exact ihr _ h.2]
-  | findB K l _ ihl ihp | anyB K l _ ihl ihp | mapB K l _ ihl ihp =>
-    intro ρ h
-    simp only [noOpE, Bool.and_eq_true] at h
-    dsimp only [exprExtra]
-    rw [ihl ρ h.1, Nat.zero_add]
-    have hfn : (fun x => exprExtra E _ (.cons x ρ)) = fun _ => 0 :=
-      funext fun x => ihp (.cons x ρ) h.2
-    rw [hfn]
-    dsimp only [Computational.Proofs.WordRAM.Compile.ExprCompile.loopX]
-    simp
-  | foldrB K l z f ihl ihz ihf =>
-    intro ρ h
-    simp only [noOpE, Bool.and_eq_true] at h
-    dsimp only [exprExtra]
-    rw [ihl ρ h.1.1, ihz ρ h.1.2]
-    simp only [Nat.add_zero, Nat.zero_add]
-    have hfn : (fun x acc => exprExtra E f (.cons x (.cons acc ρ))) = fun _ _ => 0 :=
-      funext fun x => funext fun acc => ihf (.cons x (.cons acc ρ)) h.2
-    rw [hfn]
-    have h0 : ∀ xs (acc : _),
-        Computational.Proofs.WordRAM.Compile.ExprCompile.foldrX
-          (fun x acc => f.eval (.cons x (.cons acc ρ))) (fun _ _ => 0) xs acc = 0 := by
-      intro xs
-      induction xs with
-      | nil => intro _; rfl
-      | cons _ _ ihxs =>
-        intro acc
-        dsimp only [Computational.Proofs.WordRAM.Compile.ExprCompile.foldrX]
-        rw [ihxs, Nat.add_zero]
-    exact h0 _ _
-  | tset _ _ _ ihm ihi iha =>
-    intro ρ h
-    simp only [noOpE, Bool.and_eq_true] at h
-    simp only [exprExtra, ihm ρ h.1.1, ihi ρ h.1.2, iha ρ h.2]
+  induction e <;> intro ρ h <;> simp only [noOpE, Bool.and_eq_true] at h
+  all_goals first
+    | rfl
+    | exact Bool.noConfusion h
+    | (simp only [exprExtra, *, max_self, Nat.add_zero]
+       try rw [Nat.zero_add]
+       try first | exact hopt _ | exact hsum _ | exact hfold _ _ _ | exact hloop _ _)
 
 theorem compXBSum_ret_noOpE {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
     {J : Iface S T} {A : AnsPred J} {E : ExtCode O} {EC : ExtCodeC O J}
@@ -413,6 +230,11 @@ theorem liftE_noOpE_ok {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig �
   K.liftE_ret_of_qFree (qFree_of_noOpE K.tbl hno) hfits hpost fun ρ _ _ => by
     rw [exprWork_of_noOpE _ ρ hno]
 
+private theorem liftE_eq_ret_of_qFree {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
+    {e : Expr (atomicFsOps ℓ Pt C encT) Γ t} (hq : qFree K.tbl e = true) :
+    K.liftE e = .ret e := by
+  dsimp only [Fs2LiftKit.liftE]; rw [liftE_of_qFree K.I₀R K.Emb K.tbl hq]; rfl
+
 theorem liftE_letE_ok {Γ : List (Ty (atomicSig ℓ Pt))} {a b : Ty (atomicSig ℓ Pt)}
     {e : Expr (atomicFsOps ℓ Pt C encT) Γ a}
     {body : Expr (atomicFsOps ℓ Pt C encT) (a :: Γ) b}
@@ -423,31 +245,19 @@ theorem liftE_letE_ok {Γ : List (Ty (atomicSig ℓ Pt))} {a b : Ty (atomicSig �
       (fun ρ' y => Q (envTl ρ') y) Bb) :
     K.ok P (K.liftE (.letE e body)) Q (Be + Bb) := by
   cases hq : qFree K.tbl (.letE e body)
-  · rw [K.liftE_letE_eq e body hq]
-    exact SessOK.bind he hb
+  · rw [K.liftE_letE_eq e body hq]; exact SessOK.bind he hb
   · have hq' := Bool.and_eq_true_iff.mp (show (qFree K.tbl e && qFree K.tbl body) = true from hq)
-    have he_eq : K.liftE e = .ret e := by
-      dsimp only [Fs2LiftKit.liftE]; rw [liftE_of_qFree K.I₀R K.Emb K.tbl hq'.1]; rfl
-    have hb_eq : K.liftE body = .ret body := by
-      dsimp only [Fs2LiftKit.liftE]; rw [liftE_of_qFree K.I₀R K.Emb K.tbl hq'.2]; rfl
-    rw [he_eq] at he; rw [hb_eq] at hb
-    refine K.liftE_ret_of_qFree hq (fun ρ hp hρ => ?_) (fun ρ hp hρ => ?_) (fun ρ hp hρ => ?_)
-    · have hef : exprFitsW w (aEnc ℓ Pt) e ρ := he.fits ρ hp hρ
-      have hev := exprFitsW_val w (aEnc ℓ Pt) e ρ hρ hef
-      have hqa := he.post ρ hp hρ (e.eval ρ) (mem_gsupp_ret_self K e ρ)
-      exact ⟨hef, hb.fits (.cons (e.eval ρ) ρ) ⟨hp, hqa⟩ ⟨hev, hρ⟩⟩
-    · have hef : exprFitsW w (aEnc ℓ Pt) e ρ := he.fits ρ hp hρ
-      have hev := exprFitsW_val w (aEnc ℓ Pt) e ρ hρ hef
-      have hqa := he.post ρ hp hρ (e.eval ρ) (mem_gsupp_ret_self K e ρ)
-      exact hb.post (.cons (e.eval ρ) ρ) ⟨hp, hqa⟩ ⟨hev, hρ⟩ _
-        (mem_gsupp_ret_self K body (.cons (e.eval ρ) ρ))
-    · have hef : exprFitsW w (aEnc ℓ Pt) e ρ := he.fits ρ hp hρ
-      have hev := exprFitsW_val w (aEnc ℓ Pt) e ρ hρ hef
-      have hqa := he.post ρ hp hρ (e.eval ρ) (mem_gsupp_ret_self K e ρ)
-      have hw1 : exprWork (fsSiteOpX ℓ Pt C encT w) e ρ ≤ Be := he.dyn ρ hp hρ
-      have hw2 : exprWork (fsSiteOpX ℓ Pt C encT w) body (.cons (e.eval ρ) ρ) ≤ Bb :=
-        hb.dyn (.cons (e.eval ρ) ρ) ⟨hp, hqa⟩ ⟨hev, hρ⟩
-      exact Nat.add_le_add hw1 hw2
+    rw [liftE_eq_ret_of_qFree K hq'.1] at he; rw [liftE_eq_ret_of_qFree K hq'.2] at hb
+    have hE : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
+        exprFitsW w (aEnc ℓ Pt) e ρ ∧ EnvFitsW w (aEnc ℓ Pt) (.cons (e.eval ρ) ρ) ∧
+        (P ρ ∧ Qa ρ (e.eval ρ)) := fun ρ hp hρ =>
+      let hef := he.fits ρ hp hρ
+      ⟨hef, ⟨exprFitsW_val w (aEnc ℓ Pt) e ρ hρ hef, hρ⟩,
+        hp, he.post ρ hp hρ _ (mem_gsupp_ret_self K e ρ)⟩
+    refine K.liftE_ret_of_qFree hq
+      (fun ρ hp hρ => let ⟨hef, hρ', hP'⟩ := hE ρ hp hρ; ⟨hef, hb.fits (.cons (e.eval ρ) ρ) hP' hρ'⟩)
+      (fun ρ hp hρ => let ⟨_, hρ', hP'⟩ := hE ρ hp hρ; hb.post (.cons (e.eval ρ) ρ) hP' hρ' _ (mem_gsupp_ret_self K body _))
+      (fun ρ hp hρ => let ⟨_, hρ', hP'⟩ := hE ρ hp hρ; Nat.add_le_add (he.dyn ρ hp hρ) (hb.dyn (.cons (e.eval ρ) ρ) hP' hρ'))
 
 theorem liftC_ite_ok {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
     {b : Expr (atomicFsOps ℓ Pt C encT) Γ .bool}
@@ -462,44 +272,26 @@ theorem liftC_ite_ok {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ 
       else .bind (K.liftE b) (.ite (.var .zero) (K.liftC c).wk1 (K.liftC d).wk1) := by
     dsimp only [Fs2LiftKit.liftC, Fs2LiftKit.liftE, reSampC,
       Computational.Proofs.ReductionDsl.OpQuery.liftC]
-    cases qFree K.tbl b <;>
-      simp only [Bool.false_eq_true, ↓reduceIte, Comp.inlR, Comp.wk1, inlR_renameM]
-  rw [heq]
-  cases hq : qFree K.tbl b
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    refine (SessOK.bind hb
-      (sessOK_ite_max
-        (b := (Expr.var .zero : Expr _ (.bool :: Γ) .bool)) (Bb := 0)
+    cases qFree K.tbl b <;> simp only [Bool.false_eq_true, ↓reduceIte, Comp.inlR, Comp.wk1, inlR_renameM]
+  rw [heq]; cases hq : qFree K.tbl b <;> simp only [Bool.false_eq_true, ↓reduceIte]
+  · refine (SessOK.bind hb (sessOK_ite_max (b := (Expr.var .zero : Expr _ (.bool :: Γ) .bool)) (Bb := 0)
         (fun _ _ _ => ⟨trivial, le_refl 0⟩)
-        ((sessOK_wk1 hc).conseq
-          (fun ρ' ⟨⟨hP, htf⟩, htrue⟩ => ⟨hP, htf.1 (by cases ρ' with | cons v _ => exact htrue)⟩)
-          (fun _ _ _ hy => hy) le_rfl)
-        ((sessOK_wk1 hd).conseq
-          (fun ρ' ⟨⟨hP, htf⟩, hfalse⟩ => ⟨hP, htf.2 (by cases ρ' with | cons v _ => exact hfalse)⟩)
-          (fun _ _ _ hy => hy) le_rfl))).conseq
+        ((sessOK_wk1 hc).conseq (fun ρ' ⟨⟨hP, htf⟩, h⟩ => ⟨hP, htf.1 (by cases ρ'; exact h)⟩) (fun _ _ _ hy => hy) le_rfl)
+        ((sessOK_wk1 hd).conseq (fun ρ' ⟨⟨hP, htf⟩, h⟩ => ⟨hP, htf.2 (by cases ρ'; exact h)⟩) (fun _ _ _ hy => hy) le_rfl))).conseq
       (fun _ h => h) (fun _ _ _ hy => hy) (by omega)
-  · simp only [↓reduceIte]
-    have hb_eq : K.liftE b = .ret b := by
-      dsimp only [Fs2LiftKit.liftE]; rw [liftE_of_qFree K.I₀R K.Emb K.tbl hq]; rfl
-    rw [hb_eq] at hb
-    refine
-      { fits := fun ρ hp hρ => by
-          have htf := hb.post ρ hp hρ (b.eval ρ) (mem_gsupp_ret_self K b ρ)
-          refine ⟨hb.fits ρ hp hρ, ?_⟩
-          cases hbe : b.eval ρ <;>
-            [exact hd.fits ρ ⟨hp, htf.2 hbe⟩ hρ; exact hc.fits ρ ⟨hp, htf.1 hbe⟩ hρ]
-        post := fun ρ hp hρ y hy => by
-          have htf := hb.post ρ hp hρ (b.eval ρ) (mem_gsupp_ret_self K b ρ)
-          dsimp only [wireEval] at hy
-          cases hbe : b.eval ρ <;> rw [hbe] at hy <;>
-            [exact hd.post ρ ⟨hp, htf.2 hbe⟩ hρ y hy; exact hc.post ρ ⟨hp, htf.1 hbe⟩ hρ y hy]
-        dyn := fun ρ hp hρ => by
-          have hbw : exprWork (fsSiteOpX ℓ Pt C encT w) b ρ ≤ Bb := hb.dyn ρ hp hρ
-          have htf := hb.post ρ hp hρ (b.eval ρ) (mem_gsupp_ret_self K b ρ)
-          dsimp only [dynX]
-          cases hbe : b.eval ρ <;>
-            [exact Nat.add_le_add hbw ((hd.dyn ρ ⟨hp, htf.2 hbe⟩ hρ).trans (le_max_right Bt Bf));
-             exact Nat.add_le_add hbw ((hc.dyn ρ ⟨hp, htf.1 hbe⟩ hρ).trans (le_max_left Bt Bf))] }
+  · rw [liftE_eq_ret_of_qFree K hq] at hb
+    refine ⟨fun ρ hp hρ => ⟨hb.fits ρ hp hρ, ?_⟩, fun ρ hp hρ y hy => ?_, fun ρ hp hρ => ?_⟩
+    · have htf := hb.post ρ hp hρ _ (mem_gsupp_ret_self K b ρ)
+      cases hbe : b.eval ρ <;> [exact hd.fits ρ ⟨hp, htf.2 hbe⟩ hρ; exact hc.fits ρ ⟨hp, htf.1 hbe⟩ hρ]
+    · have htf := hb.post ρ hp hρ _ (mem_gsupp_ret_self K b ρ)
+      dsimp only [wireEval] at hy
+      cases hbe : b.eval ρ <;> rw [hbe] at hy <;>
+        [exact hd.post ρ ⟨hp, htf.2 hbe⟩ hρ y hy; exact hc.post ρ ⟨hp, htf.1 hbe⟩ hρ y hy]
+    · have htf := hb.post ρ hp hρ _ (mem_gsupp_ret_self K b ρ)
+      dsimp only [dynX]
+      cases hbe : b.eval ρ <;>
+        [exact Nat.add_le_add (hb.dyn ρ hp hρ) ((hd.dyn ρ ⟨hp, htf.2 hbe⟩ hρ).trans (le_max_right Bt Bf));
+         exact Nat.add_le_add (hb.dyn ρ hp hρ) ((hc.dyn ρ ⟨hp, htf.1 hbe⟩ hρ).trans (le_max_left Bt Bf))]
 
 theorem liftC_caseOpt_ok {Γ : List (Ty (atomicSig ℓ Pt))} {a t : Ty (atomicSig ℓ Pt)}
     {e : Expr (atomicFsOps ℓ Pt C encT) Γ (.opt a)}
@@ -514,65 +306,36 @@ theorem liftC_caseOpt_ok {Γ : List (Ty (atomicSig ℓ Pt))} {a t : Ty (atomicSi
     K.ok P (K.liftC (.caseOpt e nC sC)) Q (Be + max Bn Bs) := by
   have heq : K.liftC (.caseOpt e nC sC) =
       if qFree K.tbl e then .caseOpt e (K.liftC nC) (K.liftC sC)
-      else .bind (K.liftE e)
-        (.caseOpt (.var .zero) (K.liftC nC).wk1
-          ((K.liftC sC).renameM (liftRen (fun ⦃_⦄ v => .succ v)))) := by
+      else .bind (K.liftE e) (.caseOpt (.var .zero) (K.liftC nC).wk1
+        ((K.liftC sC).renameM (liftRen (fun ⦃_⦄ v => .succ v)))) := by
     dsimp only [Fs2LiftKit.liftC, Fs2LiftKit.liftE, reSampC,
       Computational.Proofs.ReductionDsl.OpQuery.liftC]
-    cases qFree K.tbl e <;>
-      simp only [Bool.false_eq_true, ↓reduceIte, Comp.inlR, Comp.wk1, inlR_renameM]
-  rw [heq]
-  cases hq : qFree K.tbl e
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    refine (SessOK.bind he
-      (sessOK_caseOpt_max
-        (e := (Expr.var .zero : Expr _ (.opt a :: Γ) (.opt a)))
+    cases qFree K.tbl e <;> simp only [Bool.false_eq_true, ↓reduceIte, Comp.inlR, Comp.wk1, inlR_renameM]
+  rw [heq]; cases hq : qFree K.tbl e <;> simp only [Bool.false_eq_true, ↓reduceIte]
+  · refine (SessOK.bind he (sessOK_caseOpt_max (e := (Expr.var .zero : Expr _ (.opt a :: Γ) (.opt a)))
         (Qa := fun ρ' x => Ps (envTl ρ') x) (Be := 0)
-        (fun ρ' hp' _ => ⟨trivial, le_refl 0, fun x hx => by
-          cases ρ' with | cons v _ => exact hp'.2.2 x hx⟩)
-        ((sessOK_wk1 hn).conseq
-          (fun ρ' ⟨⟨hP, hns⟩, hnone⟩ => ⟨hP, hns.1 (by cases ρ' with | cons v _ => exact hnone)⟩)
-          (fun _ _ _ hy => hy) le_rfl)
-        ((sessOK_drop2_top hs).conseq
-          (fun ρ'' ⟨⟨hP, _⟩, hsome⟩ => by
-            cases ρ'' with | cons x ρ1 => cases ρ1 with | cons v _ =>
-              exact ⟨hP, hsome⟩)
-          (fun _ _ _ hy => hy) le_rfl))).conseq
+        (fun ρ' hp' _ => ⟨trivial, le_refl 0, fun x hx => by cases ρ'; exact hp'.2.2 x hx⟩)
+        ((sessOK_wk1 hn).conseq (fun ρ' ⟨⟨hP, hns⟩, h⟩ => ⟨hP, hns.1 (by cases ρ'; exact h)⟩) (fun _ _ _ hy => hy) le_rfl)
+        ((sessOK_drop2_top hs).conseq (fun ρ'' ⟨⟨hP, _⟩, h⟩ => by cases ρ'' with | cons _ ρ1 => cases ρ1; exact ⟨hP, h⟩) (fun _ _ _ hy => hy) le_rfl))).conseq
       (fun _ h => h) (fun _ _ _ hy => hy) (by omega)
-  · simp only [↓reduceIte]
-    have he_eq : K.liftE e = .ret e := by
-      dsimp only [Fs2LiftKit.liftE]; rw [liftE_of_qFree K.I₀R K.Emb K.tbl hq]; rfl
-    rw [he_eq] at he
-    refine
-      { fits := fun ρ hp hρ => by
-          have hef : exprFitsW w (aEnc ℓ Pt) e ρ := he.fits ρ hp hρ
-          have hev := exprFitsW_val w (aEnc ℓ Pt) e ρ hρ hef
-          have hns := he.post ρ hp hρ (e.eval ρ) (mem_gsupp_ret_self K e ρ)
-          refine ⟨hef, ?_⟩
-          rcases h : e.eval ρ with _ | x
-          · exact hn.fits ρ ⟨hp, hns.1 h⟩ hρ
-          · rw [h] at hev
-            exact hs.fits (.cons x ρ) ⟨hp, hns.2 x h⟩ ⟨hev, hρ⟩
-        post := fun ρ hp hρ y hy => by
-          have hef : exprFitsW w (aEnc ℓ Pt) e ρ := he.fits ρ hp hρ
-          have hev := exprFitsW_val w (aEnc ℓ Pt) e ρ hρ hef
-          have hns := he.post ρ hp hρ (e.eval ρ) (mem_gsupp_ret_self K e ρ)
-          dsimp only [wireEval] at hy
-          rcases h : e.eval ρ with _ | x <;> rw [h] at hy
-          · exact hn.post ρ ⟨hp, hns.1 h⟩ hρ y hy
-          · rw [h] at hev
-            exact hs.post (.cons x ρ) ⟨hp, hns.2 x h⟩ ⟨hev, hρ⟩ y hy
-        dyn := fun ρ hp hρ => by
-          have hef : exprFitsW w (aEnc ℓ Pt) e ρ := he.fits ρ hp hρ
-          have hev := exprFitsW_val w (aEnc ℓ Pt) e ρ hρ hef
-          have hew : exprWork (fsSiteOpX ℓ Pt C encT w) e ρ ≤ Be := he.dyn ρ hp hρ
-          have hns := he.post ρ hp hρ (e.eval ρ) (mem_gsupp_ret_self K e ρ)
-          dsimp only [dynX]
-          rcases h : e.eval ρ with _ | x <;> dsimp only [Option.elim]
-          · exact Nat.add_le_add hew ((hn.dyn ρ ⟨hp, hns.1 h⟩ hρ).trans (le_max_left Bn Bs))
-          · rw [h] at hev
-            exact Nat.add_le_add hew
-              ((hs.dyn (.cons x ρ) ⟨hp, hns.2 x h⟩ ⟨hev, hρ⟩).trans (le_max_right Bn Bs)) }
+  · rw [liftE_eq_ret_of_qFree K hq] at he
+    have hE : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
+        exprFitsW w (aEnc ℓ Pt) e ρ ∧ ValFitsW w (aEnc ℓ Pt) (.opt a) (e.eval ρ) ∧
+        ((e.eval ρ = none → Pn ρ) ∧ ∀ x, e.eval ρ = some x → Ps ρ x) := fun ρ hp hρ =>
+      let hef := he.fits ρ hp hρ
+      ⟨hef, exprFitsW_val w (aEnc ℓ Pt) e ρ hρ hef, he.post ρ hp hρ _ (mem_gsupp_ret_self K e ρ)⟩
+    refine ⟨fun ρ hp hρ => ?_, fun ρ hp hρ y hy => ?_, fun ρ hp hρ => ?_⟩
+    · obtain ⟨hef, hev, hns⟩ := hE ρ hp hρ; refine ⟨hef, ?_⟩
+      rcases h : e.eval ρ with _ | x; · exact hn.fits ρ ⟨hp, hns.1 h⟩ hρ
+      · rw [h] at hev; exact hs.fits (.cons x ρ) ⟨hp, hns.2 x h⟩ ⟨hev, hρ⟩
+    · obtain ⟨_, hev, hns⟩ := hE ρ hp hρ; dsimp only [wireEval] at hy
+      rcases h : e.eval ρ with _ | x <;> rw [h] at hy
+      · exact hn.post ρ ⟨hp, hns.1 h⟩ hρ y hy
+      · rw [h] at hev; exact hs.post (.cons x ρ) ⟨hp, hns.2 x h⟩ ⟨hev, hρ⟩ y hy
+    · obtain ⟨_, hev, hns⟩ := hE ρ hp hρ; dsimp only [dynX]
+      rcases h : e.eval ρ with _ | x <;> dsimp only [Option.elim]
+      · exact Nat.add_le_add (he.dyn ρ hp hρ) ((hn.dyn ρ ⟨hp, hns.1 h⟩ hρ).trans (le_max_left Bn Bs))
+      · rw [h] at hev; exact Nat.add_le_add (he.dyn ρ hp hρ) ((hs.dyn (.cons x ρ) ⟨hp, hns.2 x h⟩ ⟨hev, hρ⟩).trans (le_max_right Bn Bs))
 
 theorem liftC_caseSum_ok {Γ : List (Ty (atomicSig ℓ Pt))} {a b t : Ty (atomicSig ℓ Pt)}
     {e : Expr (atomicFsOps ℓ Pt C encT) Γ (.sum a b)}
@@ -589,67 +352,38 @@ theorem liftC_caseSum_ok {Γ : List (Ty (atomicSig ℓ Pt))} {a b t : Ty (atomic
     K.ok P (K.liftC (.caseSum e lC rC)) Q (Be + max Bl Br) := by
   have heq : K.liftC (.caseSum e lC rC) =
       if qFree K.tbl e then .caseSum e (K.liftC lC) (K.liftC rC)
-      else .bind (K.liftE e)
-        (.caseSum (.var .zero)
-          ((K.liftC lC).renameM (liftRen (fun ⦃_⦄ v => .succ v)))
-          ((K.liftC rC).renameM (liftRen (fun ⦃_⦄ v => .succ v)))) := by
+      else .bind (K.liftE e) (.caseSum (.var .zero)
+        ((K.liftC lC).renameM (liftRen (fun ⦃_⦄ v => .succ v)))
+        ((K.liftC rC).renameM (liftRen (fun ⦃_⦄ v => .succ v)))) := by
     dsimp only [Fs2LiftKit.liftC, Fs2LiftKit.liftE, reSampC,
       Computational.Proofs.ReductionDsl.OpQuery.liftC]
-    cases qFree K.tbl e <;>
-      simp only [Bool.false_eq_true, ↓reduceIte, Comp.inlR, inlR_renameM]
-  rw [heq]
-  cases hq : qFree K.tbl e
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    refine (SessOK.bind he
-      (sessOK_caseSum_max
-        (e := (Expr.var .zero : Expr _ (.sum a b :: Γ) (.sum a b)))
+    cases qFree K.tbl e <;> simp only [Bool.false_eq_true, ↓reduceIte, Comp.inlR, inlR_renameM]
+  rw [heq]; cases hq : qFree K.tbl e <;> simp only [Bool.false_eq_true, ↓reduceIte]
+  · refine (SessOK.bind he (sessOK_caseSum_max (e := (Expr.var .zero : Expr _ (.sum a b :: Γ) (.sum a b)))
         (Qa := fun ρ' x => Pl (envTl ρ') x) (Qb := fun ρ' y => Pr (envTl ρ') y) (Be := 0)
-        (fun ρ' hp' _ => ⟨trivial, le_refl 0,
-          fun x hx => by cases ρ' with | cons v _ => exact hp'.2.1 x hx,
-          fun y hy => by cases ρ' with | cons v _ => exact hp'.2.2 y hy⟩)
-        ((sessOK_drop2_top hl).conseq
-          (fun ρ'' ⟨⟨hP, _⟩, hinl⟩ => by
-            cases ρ'' with | cons x ρ1 => cases ρ1 with | cons v _ =>
-              exact ⟨hP, hinl⟩)
-          (fun _ _ _ hy => hy) le_rfl)
-        ((sessOK_drop2_top hr).conseq
-          (fun ρ'' ⟨⟨hP, _⟩, hinr⟩ => by
-            cases ρ'' with | cons y ρ1 => cases ρ1 with | cons v _ =>
-              exact ⟨hP, hinr⟩)
-          (fun _ _ _ hy => hy) le_rfl))).conseq
+        (fun ρ' hp' _ => ⟨trivial, le_refl 0, fun x hx => by cases ρ'; exact hp'.2.1 x hx, fun y hy => by cases ρ'; exact hp'.2.2 y hy⟩)
+        ((sessOK_drop2_top hl).conseq (fun ρ'' ⟨⟨hP, _⟩, h⟩ => by cases ρ'' with | cons _ ρ1 => cases ρ1; exact ⟨hP, h⟩) (fun _ _ _ hy => hy) le_rfl)
+        ((sessOK_drop2_top hr).conseq (fun ρ'' ⟨⟨hP, _⟩, h⟩ => by cases ρ'' with | cons _ ρ1 => cases ρ1; exact ⟨hP, h⟩) (fun _ _ _ hy => hy) le_rfl))).conseq
       (fun _ h => h) (fun _ _ _ hy => hy) (by omega)
-  · simp only [↓reduceIte]
-    have he_eq : K.liftE e = .ret e := by
-      dsimp only [Fs2LiftKit.liftE]; rw [liftE_of_qFree K.I₀R K.Emb K.tbl hq]; rfl
-    rw [he_eq] at he
-    refine
-      { fits := fun ρ hp hρ => by
-          have hef : exprFitsW w (aEnc ℓ Pt) e ρ := he.fits ρ hp hρ
-          have hev := exprFitsW_val w (aEnc ℓ Pt) e ρ hρ hef
-          have hlr := he.post ρ hp hρ (e.eval ρ) (mem_gsupp_ret_self K e ρ)
-          refine ⟨hef, ?_⟩
-          rcases h : e.eval ρ with x | y <;> rw [h] at hev
-          · exact hl.fits (.cons x ρ) ⟨hp, hlr.1 x h⟩ ⟨hev, hρ⟩
-          · exact hr.fits (.cons y ρ) ⟨hp, hlr.2 y h⟩ ⟨hev, hρ⟩
-        post := fun ρ hp hρ z hz => by
-          have hef : exprFitsW w (aEnc ℓ Pt) e ρ := he.fits ρ hp hρ
-          have hev := exprFitsW_val w (aEnc ℓ Pt) e ρ hρ hef
-          have hlr := he.post ρ hp hρ (e.eval ρ) (mem_gsupp_ret_self K e ρ)
-          dsimp only [wireEval] at hz
-          rcases h : e.eval ρ with x | y <;> rw [h] at hz hev
-          · exact hl.post (.cons x ρ) ⟨hp, hlr.1 x h⟩ ⟨hev, hρ⟩ z hz
-          · exact hr.post (.cons y ρ) ⟨hp, hlr.2 y h⟩ ⟨hev, hρ⟩ z hz
-        dyn := fun ρ hp hρ => by
-          have hef : exprFitsW w (aEnc ℓ Pt) e ρ := he.fits ρ hp hρ
-          have hev := exprFitsW_val w (aEnc ℓ Pt) e ρ hρ hef
-          have hew : exprWork (fsSiteOpX ℓ Pt C encT w) e ρ ≤ Be := he.dyn ρ hp hρ
-          have hlr := he.post ρ hp hρ (e.eval ρ) (mem_gsupp_ret_self K e ρ)
-          dsimp only [dynX]
-          rcases h : e.eval ρ with x | y <;> rw [h] at hev <;> dsimp only [Sum.elim]
-          · exact Nat.add_le_add hew
-              ((hl.dyn (.cons x ρ) ⟨hp, hlr.1 x h⟩ ⟨hev, hρ⟩).trans (le_max_left Bl Br))
-          · exact Nat.add_le_add hew
-              ((hr.dyn (.cons y ρ) ⟨hp, hlr.2 y h⟩ ⟨hev, hρ⟩).trans (le_max_right Bl Br)) }
+  · rw [liftE_eq_ret_of_qFree K hq] at he
+    have hE : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
+        exprFitsW w (aEnc ℓ Pt) e ρ ∧ ValFitsW w (aEnc ℓ Pt) (.sum a b) (e.eval ρ) ∧
+        ((∀ x, e.eval ρ = .inl x → Pl ρ x) ∧ ∀ y, e.eval ρ = .inr y → Pr ρ y) := fun ρ hp hρ =>
+      let hef := he.fits ρ hp hρ
+      ⟨hef, exprFitsW_val w (aEnc ℓ Pt) e ρ hρ hef, he.post ρ hp hρ _ (mem_gsupp_ret_self K e ρ)⟩
+    refine ⟨fun ρ hp hρ => ?_, fun ρ hp hρ z hz => ?_, fun ρ hp hρ => ?_⟩
+    · obtain ⟨hef, hev, hlr⟩ := hE ρ hp hρ; refine ⟨hef, ?_⟩
+      rcases h : e.eval ρ with x | y <;> rw [h] at hev
+      · exact hl.fits (.cons x ρ) ⟨hp, hlr.1 x h⟩ ⟨hev, hρ⟩
+      · exact hr.fits (.cons y ρ) ⟨hp, hlr.2 y h⟩ ⟨hev, hρ⟩
+    · obtain ⟨_, hev, hlr⟩ := hE ρ hp hρ; dsimp only [wireEval] at hz
+      rcases h : e.eval ρ with x | y <;> rw [h] at hz hev
+      · exact hl.post (.cons x ρ) ⟨hp, hlr.1 x h⟩ ⟨hev, hρ⟩ z hz
+      · exact hr.post (.cons y ρ) ⟨hp, hlr.2 y h⟩ ⟨hev, hρ⟩ z hz
+    · obtain ⟨_, hev, hlr⟩ := hE ρ hp hρ; dsimp only [dynX]
+      rcases h : e.eval ρ with x | y <;> rw [h] at hev <;> dsimp only [Sum.elim]
+      · exact Nat.add_le_add (he.dyn ρ hp hρ) ((hl.dyn (.cons x ρ) ⟨hp, hlr.1 x h⟩ ⟨hev, hρ⟩).trans (le_max_left Bl Br))
+      · exact Nat.add_le_add (he.dyn ρ hp hρ) ((hr.dyn (.cons y ρ) ⟨hp, hlr.2 y h⟩ ⟨hev, hρ⟩).trans (le_max_right Bl Br))
 
 theorem liftC_iter_of_noOpE_ok {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
     (fuel : ℕ) {e : Expr (atomicFsOps ℓ Pt C encT) Γ t} (hno : noOpE e = true)
@@ -662,10 +396,9 @@ theorem liftC_iter_of_noOpE_ok {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atom
       K.ok (fun ρ' => P (envTl ρ') ∧ Inv (envTl ρ') j (envHd ρ')) (K.liftC body)
         (fun ρ' y => Inv (envTl ρ') (j + 1) y) Bb) :
     K.ok P (K.liftC (.iter fuel e body)) (fun ρ y => Inv ρ fuel y) (0 + fuel * Bb) := by
-  have hq : qFree K.tbl e = true := qFree_of_noOpE K.tbl hno
   have heq : K.liftC (.iter fuel e body) = .iter fuel e (K.liftC body) := by
     dsimp only [Fs2LiftKit.liftC, reSampC, Computational.Proofs.ReductionDsl.OpQuery.liftC]
-    rw [hq]; rfl
+    rw [qFree_of_noOpE K.tbl hno]; rfl
   rw [heq]
   exact SessOK.iter fuel e (K.liftC body) Inv hfuel
     (fun ρ hp hρ => ⟨(he ρ hp hρ).1, by rw [exprWork_of_noOpE _ ρ hno], (he ρ hp hρ).2⟩) hb
@@ -682,31 +415,19 @@ theorem liftE_findB_ok {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig �
       (fun _ _ => True) Bp) :
     K.ok P (K.liftE (.findB cap l p))
       (fun ρ y => ∀ x, y = some x → ElemOK ρ x) (0 + (0 + M * Bp)) := by
-  have hl_q : qFree K.tbl l = true := qFree_of_noOpE K.tbl hl_no
   have hqF : qFree K.tbl (.findB cap l p) = false := by
-    dsimp only [qFree]; rw [hl_q, hp_q]; rfl
+    dsimp only [qFree]; rw [qFree_of_noOpE K.tbl hl_no, hp_q]; rfl
   have heq : K.liftE (.findB cap l p) =
-      .bind (K.liftE l)
-        (.findM cap (.var .zero) ((K.liftE p).renameM (liftRen (fun ⦃_⦄ v => .succ v)))) := by
+      .bind (K.liftE l) (.findM cap (.var .zero) ((K.liftE p).renameM (liftRen (fun ⦃_⦄ v => .succ v)))) := by
     dsimp only [Fs2LiftKit.liftE, Computational.Proofs.ReductionDsl.OpQuery.liftE, guardQ]
     change Comp.inlR _ _ (if qFree K.tbl (.findB cap l p) = true then _ else _) = _
     rw [hqF]; simp only [Bool.false_eq_true, ↓reduceIte, Comp.inlR, inlR_renameM]
   rw [heq]
-  have hL : K.ok P (K.liftE l)
-      (fun ρ xs => (xs.take cap).length ≤ M ∧ ∀ x ∈ xs.take cap, ElemOK ρ x) 0 :=
-    liftE_noOpE_ok K hl_no (fun ρ hp' hρ => (hl ρ hp' hρ).1) (fun ρ hp' hρ => (hl ρ hp' hρ).2)
-  have hF : K.ok
-      (fun ρ1 : Env (.list a :: Γ) =>
-        P (envTl ρ1) ∧ ((envHd ρ1).take cap).length ≤ M ∧ ∀ x ∈ (envHd ρ1).take cap, ElemOK (envTl ρ1) x)
-      (.findM cap (.var .zero) ((K.liftE p).renameM (liftRen (fun ⦃_⦄ v => .succ v))))
-      (fun ρ1 y => ∀ x, y = some x → ElemOK (envTl ρ1) x) (0 + M * Bp) :=
-    SessOK.findM cap M (.var .zero) _ (ElemOK := fun ρ1 x => ElemOK (envTl ρ1) x) hcap
-      (fun ρ1 hp1 _ => by cases ρ1 with | cons _ _ => exact ⟨trivial, le_refl 0, hp1.2.1, hp1.2.2⟩)
-      ((sessOK_drop2_top hp).conseq
-        (fun ρ2 ⟨⟨hp0, _⟩, hx⟩ => by
-          cases ρ2 with | cons x ρ1 => cases ρ1 with | cons _ _ => exact ⟨hp0, hx⟩)
-        (fun _ _ _ _ => trivial) le_rfl)
-  exact SessOK.bind hL hF
+  exact SessOK.bind (Qa := fun ρ (xs : List a.denote) => (xs.take cap).length ≤ M ∧ ∀ x ∈ xs.take cap, ElemOK ρ x)
+    (liftE_noOpE_ok K hl_no (fun ρ hp' hρ => (hl ρ hp' hρ).1) (fun ρ hp' hρ => (hl ρ hp' hρ).2))
+    (SessOK.findM cap M (.var .zero) _ (ElemOK := fun ρ1 x => ElemOK (envTl ρ1) x) hcap
+      (fun ρ1 hp1 _ => by cases ρ1; exact ⟨trivial, le_refl 0, hp1.2.1, hp1.2.2⟩)
+      ((sessOK_drop2_top hp).conseq (fun ρ2 ⟨⟨hp0, _⟩, hx⟩ => by cases ρ2 with | cons _ ρ1 => cases ρ1; exact ⟨hp0, hx⟩) (fun _ _ _ _ => trivial) le_rfl))
 
 theorem liftE_anyB_ok {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ Pt)}
     (cap M : ℕ) {l : Expr (atomicFsOps ℓ Pt C encT) Γ (.list a)} (hl_no : noOpE l = true)
@@ -719,31 +440,19 @@ theorem liftE_anyB_ok {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ
     (hp : K.ok (fun ρ' => P (envTl ρ') ∧ ElemOK (envTl ρ') (envHd ρ')) (K.liftE p)
       (fun _ _ => True) Bp) :
     K.ok P (K.liftE (.anyB cap l p)) (fun _ _ => True) (0 + (0 + M * Bp)) := by
-  have hl_q : qFree K.tbl l = true := qFree_of_noOpE K.tbl hl_no
   have hqF : qFree K.tbl (.anyB cap l p) = false := by
-    dsimp only [qFree]; rw [hl_q, hp_q]; rfl
+    dsimp only [qFree]; rw [qFree_of_noOpE K.tbl hl_no, hp_q]; rfl
   have heq : K.liftE (.anyB cap l p) =
-      .bind (K.liftE l)
-        (.anyM cap (.var .zero) ((K.liftE p).renameM (liftRen (fun ⦃_⦄ v => .succ v)))) := by
+      .bind (K.liftE l) (.anyM cap (.var .zero) ((K.liftE p).renameM (liftRen (fun ⦃_⦄ v => .succ v)))) := by
     dsimp only [Fs2LiftKit.liftE, Computational.Proofs.ReductionDsl.OpQuery.liftE, guardQ]
     change Comp.inlR _ _ (if qFree K.tbl (.anyB cap l p) = true then _ else _) = _
     rw [hqF]; simp only [Bool.false_eq_true, ↓reduceIte, Comp.inlR, inlR_renameM]
   rw [heq]
-  have hL : K.ok P (K.liftE l)
-      (fun ρ xs => (xs.take cap).length ≤ M ∧ ∀ x ∈ xs.take cap, ElemOK ρ x) 0 :=
-    liftE_noOpE_ok K hl_no (fun ρ hp' hρ => (hl ρ hp' hρ).1) (fun ρ hp' hρ => (hl ρ hp' hρ).2)
-  have hA : K.ok
-      (fun ρ1 : Env (.list a :: Γ) =>
-        P (envTl ρ1) ∧ ((envHd ρ1).take cap).length ≤ M ∧ ∀ x ∈ (envHd ρ1).take cap, ElemOK (envTl ρ1) x)
-      (.anyM cap (.var .zero) ((K.liftE p).renameM (liftRen (fun ⦃_⦄ v => .succ v))))
-      (fun _ _ => True) (0 + M * Bp) :=
-    SessOK.anyM cap M (.var .zero) _ (ElemOK := fun ρ1 x => ElemOK (envTl ρ1) x) hcap
-      (fun ρ1 hp1 _ => by cases ρ1 with | cons _ _ => exact ⟨trivial, le_refl 0, hp1.2.1, hp1.2.2⟩)
-      ((sessOK_drop2_top hp).conseq
-        (fun ρ2 ⟨⟨hp0, _⟩, hx⟩ => by
-          cases ρ2 with | cons x ρ1 => cases ρ1 with | cons _ _ => exact ⟨hp0, hx⟩)
-        (fun _ _ _ _ => trivial) le_rfl)
-  exact SessOK.bind hL hA
+  exact SessOK.bind (Qa := fun ρ (xs : List a.denote) => (xs.take cap).length ≤ M ∧ ∀ x ∈ xs.take cap, ElemOK ρ x)
+    (liftE_noOpE_ok K hl_no (fun ρ hp' hρ => (hl ρ hp' hρ).1) (fun ρ hp' hρ => (hl ρ hp' hρ).2))
+    (SessOK.anyM cap M (.var .zero) _ (ElemOK := fun ρ1 x => ElemOK (envTl ρ1) x) hcap
+      (fun ρ1 hp1 _ => by cases ρ1; exact ⟨trivial, le_refl 0, hp1.2.1, hp1.2.2⟩)
+      ((sessOK_drop2_top hp).conseq (fun ρ2 ⟨⟨hp0, _⟩, hx⟩ => by cases ρ2 with | cons _ ρ1 => cases ρ1; exact ⟨hp0, hx⟩) (fun _ _ _ _ => trivial) le_rfl))
 
 end KitCombinators
 
@@ -1031,163 +740,77 @@ variable {ℓ : ℕ} {Pt : Type} (C : Crypto) (encT : Pt → PublicKey)
 
 private theorem fsPreOpB0_imp_fsPreOpB_local (o : (atomicFsOps ℓ Pt C encT).Op)
     (h : fsPreOpB0 C encT o) : fsPreOpB C encT o := by
-  rcases o with o₁ | _
-  · cases o₁ <;> first | rfl | exact h
+  rcases o with o₁ | _; · cases o₁ <;> first | rfl | exact h
   · trivial
 
 private theorem exprOps_pkLit_local {Γ : List (Ty (atomicSig ℓ Pt))} (pk : PublicKey) :
     ExprOps (fsPreOpB0 C encT) (pkLitExpr ℓ Pt C encT (Γ := Γ) pk) := by
-  refine ⟨rfl, ?_, trivial⟩
-  show compMFOpB (.pbytesLit 32 _) = true
-  simp [compMFOpB, compLitK, CryptoVerification.E2E.vecU8, CryptoVerification.E2E.toU8,
-    pk.bytes.toList_length]
+  refine ⟨rfl, ?_, trivial⟩; show compMFOpB (.pbytesLit 32 _) = true
+  simp [compMFOpB, compLitK, CryptoVerification.E2E.vecU8, CryptoVerification.E2E.toU8, pk.bytes.toList_length]
 
 private theorem exprOps_idKeyLit_local {Γ : List (Ty (atomicSig ℓ Pt))} (ik : IdentityKey) :
     ExprOps (fsPreOpB0 C encT) (idKeyLitExpr ℓ Pt C encT (Γ := Γ) ik) := by
-  refine ⟨rfl, ?_, trivial⟩
-  show compMFOpB (.pbytesLit 32 _) = true
-  simp [compMFOpB, compLitK, CryptoVerification.E2E.vecU8, CryptoVerification.E2E.toU8,
-    ik.publicKey.bytes.toList_length]
-
-private theorem exprOps_optBytesEq_local {P : (atomicFsOps ℓ Pt C encT).Op → Prop}
-    (hp : P (.inl (.bytesEq 32 32))) {Γ : List (Ty (atomicSig ℓ Pt))}
-    (x y : Expr (atomicFsOps ℓ Pt C encT) Γ (.opt (.base (.bytes 32))))
-    (hx : ExprOps P x) (hy : ExprOps P y) :
-    ExprOps P (optBytesEqExpr ℓ Pt C encT x y) :=
-  ⟨hx, ⟨hy, trivial, trivial⟩, ⟨(exprOps_renameM y _).2 hy, trivial, ⟨hp, trivial, trivial⟩⟩⟩
-
-private theorem exprOps_optPtEq_local {Γ : List (Ty (atomicSig ℓ Pt))}
-    (x y : Expr (atomicFsOps ℓ Pt C encT) Γ (.opt (.base .pt)))
-    (hx : ExprOps (fsPreOpB0 C encT) x) (hy : ExprOps (fsPreOpB0 C encT) y) :
-    ExprOps (fsPreOpB0 C encT) (optPtEqExpr ℓ Pt C encT x y) :=
-  ⟨hx, ⟨hy, trivial, trivial⟩,
-    ⟨(exprOps_renameM y _).2 hy, trivial, ⟨rfl, ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩⟩⟩⟩
-
-private theorem exprOps_eqLpub_local {Γ : List (Ty (atomicSig ℓ Pt))}
-    (x y : Expr (atomicFsOps ℓ Pt C encT) Γ ReductionDsl.lpubT)
-    (hx : ExprOps (fsPreOpB0 C encT) x) (hy : ExprOps (fsPreOpB0 C encT) y) :
-    ExprOps (fsPreOpB0 C encT) (eqLpubExpr ℓ Pt C encT x y) :=
-  ⟨⟨hx, hy⟩, ⟨rfl, trivial, trivial⟩, ⟨rfl, trivial, trivial⟩, ⟨rfl, trivial, trivial⟩,
-    exprOps_optBytesEq_local C encT (P := fsPreOpB0 C encT) rfl _ _ trivial trivial⟩
-
-private theorem exprOps_eqFig8PubAd_local {Γ : List (Ty (atomicSig ℓ Pt))}
-    (x y : Expr (atomicFsOps ℓ Pt C encT) Γ fig8PubAdT)
-    (hx : ExprOps (fsPreOpB0 C encT) x) (hy : ExprOps (fsPreOpB0 C encT) y) :
-    ExprOps (fsPreOpB0 C encT) (eqFig8PubAdExpr ℓ Pt C encT x y) :=
-  ⟨⟨hx, hy⟩, ⟨trivial, trivial⟩, exprOps_optPtEq_local C encT _ _ trivial trivial,
-    exprOps_eqLpub_local C encT _ _ trivial trivial⟩
-
-private theorem exprOps_eqWireSaltCt_local {Γ : List (Ty (atomicSig ℓ Pt))}
-    (x y : Expr (atomicFsOps ℓ Pt C encT) Γ wireSaltCtT)
-    (hx : ExprOps (fsPreOpB0 C encT) x) (hy : ExprOps (fsPreOpB0 C encT) y) :
-    ExprOps (fsPreOpB0 C encT) (eqWireSaltCtExpr ℓ Pt C encT x y) :=
-  ⟨⟨hx, hy⟩, ⟨rfl, trivial, trivial⟩, ⟨rfl, trivial, trivial⟩, ⟨rfl, trivial, trivial⟩⟩
-
-private theorem exprOps_chainGen_local {Γ : List (Ty (atomicSig ℓ Pt))}
-    (ck : Expr (atomicFsOps ℓ Pt C encT) Γ BV256)
-    (hck : ExprOps (fsPreOpB0 C encT) ck) :
-    ExprOps (fsPreOpB0 C encT) (chainGenExpr ℓ Pt C encT ck) := by
-  dsimp only [chainGenExpr, opPure, opSym, ExprOps]
-  refine ⟨hck, ?_⟩
-  repeat' first | refine ⟨?_, ?_⟩ | rfl | trivial
+  refine ⟨rfl, ?_, trivial⟩; show compMFOpB (.pbytesLit 32 _) = true
+  simp [compMFOpB, compLitK, CryptoVerification.E2E.vecU8, CryptoVerification.E2E.toU8, ik.publicKey.bytes.toList_length]
 
 private theorem exprOps_lHeader_local {Γ : List (Ty (atomicSig ℓ Pt))}
-    (aE : Expr (atomicFsOps ℓ Pt C encT) Γ slotAdT)
-    (ha : ExprOps (fsPreOpB0 C encT) aE) :
+    (aE : Expr (atomicFsOps ℓ Pt C encT) Γ slotAdT) (ha : ExprOps (fsPreOpB0 C encT) aE) :
     ExprOps (fsPreOpB0 C encT) (lHeaderExpr ℓ Pt C encT aE) := by
-  dsimp only [lHeaderExpr, opPure, opPtEncPk, ExprOps]
-  refine ⟨ha, ?_⟩
+  dsimp only [lHeaderExpr, opPure, opPtEncPk, ExprOps]; refine ⟨ha, ?_⟩
   repeat' first | exact exprOps_pkLit_local C encT _ | refine ⟨?_, ?_⟩ | rfl | trivial
-
-private theorem exprOps_eqWireSignalHdr_local {Γ : List (Ty (atomicSig ℓ Pt))}
-    (x y : Expr (atomicFsOps ℓ Pt C encT) Γ ReductionDsl.wireSignalHdrT)
-    (hx : ExprOps (fsPreOpB0 C encT) x) (hy : ExprOps (fsPreOpB0 C encT) y) :
-    ExprOps (fsPreOpB0 C encT) (eqWireSignalHdrExpr ℓ Pt C encT x y) :=
-  ⟨⟨hx, hy⟩, ⟨rfl, trivial, trivial⟩, ⟨rfl, trivial, trivial⟩, ⟨rfl, trivial, trivial⟩,
-    ⟨rfl, trivial, trivial⟩, ⟨rfl, trivial, trivial⟩,
-    exprOps_optBytesEq_local C encT (P := fsPreOpB0 C encT) rfl _ _ trivial trivial⟩
 
 private theorem exprOps_aeadKEnc_local (idOf : Party → IdentityKey) :
     ExprOps (fsPreOpB0 C encT) (aeadKEncExpr ℓ Pt C encT idOf) := by
   dsimp only [aeadKEncExpr, saltOfSlotAdExpr, opPure, opSym, opPtEncPk, ExprOps]
-  repeat' first
-    | exact exprOps_pkLit_local C encT _
-    | exact exprOps_idKeyLit_local C encT _
-    | refine ⟨?_, ?_⟩
-    | rfl
-    | trivial
+  repeat' first | exact exprOps_pkLit_local C encT _ | exact exprOps_idKeyLit_local C encT _ | refine ⟨?_, ?_⟩ | rfl | trivial
 
 private theorem exprOps_aeadKDec_local (idOf : Party → IdentityKey) :
     ExprOps (fsPreOpB C encT) (aeadKDecExpr ℓ Pt C encT idOf) := by
+  have hHdr : ∀ {Γ} (x y : Expr (atomicFsOps ℓ Pt C encT) Γ ReductionDsl.wireSignalHdrT),
+      ExprOps (fsPreOpB0 C encT) x → ExprOps (fsPreOpB0 C encT) y →
+      ExprOps (fsPreOpB0 C encT) (eqWireSignalHdrExpr ℓ Pt C encT x y) := by
+    intro Γ x y hx hy
+    dsimp only [eqWireSignalHdrExpr, optBytesEqExpr, ExprOps]
+    refine ⟨⟨hx, hy⟩, ?_⟩
+    repeat' first | exact (exprOps_renameM _ _).2 trivial | refine ⟨?_, ?_⟩ | rfl | trivial
   dsimp only [aeadKDecExpr, opPure, opSym, ExprOps]
   repeat' first
     | exact ExprOps.mono (fsPreOpB0_imp_fsPreOpB_local C encT) _ (exprOps_idKeyLit_local C encT _)
-    | exact ExprOps.mono (fsPreOpB0_imp_fsPreOpB_local C encT) _
-        (exprOps_eqWireSignalHdr_local C encT _ _ trivial (exprOps_lHeader_local C encT _ trivial))
-    | refine ⟨?_, ?_⟩
-    | rfl
-    | trivial
-
-private theorem exprOps_aeadREnc_local (idOf : Party → IdentityKey) :
-    ExprOps (fsPreOpB0 C encT) (aeadREncExpr ℓ Pt C encT idOf) := by
-  dsimp only [aeadREncExpr, opPure, opSym, ExprOps]
-  repeat' first
-    | exact (exprOps_renameM (aeadKEncExpr ℓ Pt C encT idOf) _).2
-        (exprOps_aeadKEnc_local C encT idOf)
-    | refine ⟨?_, ?_⟩
-    | rfl
-    | trivial
-
-private theorem exprOps_aeadRDec_local (idOf : Party → IdentityKey) :
-    ExprOps (fsPreOpB C encT) (aeadRDecExpr ℓ Pt C encT idOf) := by
-  dsimp only [aeadRDecExpr, opPure, opSym, ExprOps]
-  repeat' first
-    | exact (exprOps_renameM (aeadKDecExpr ℓ Pt C encT idOf) _).2
-        (exprOps_aeadKDec_local C encT idOf)
-    | refine ⟨?_, ?_⟩
-    | rfl
-    | trivial
-
-private theorem exprOps_signalEncodeSerOnly_local :
-    ExprOps (fsPreOpB0 C encT) (signalEncodeSerOnlyExpr ℓ Pt C encT) := by
-  dsimp only [signalEncodeSerOnlyExpr, opPure, opSym, ExprOps]
-  repeat' first
-    | exact exprOps_idKeyLit_local C encT _
-    | refine ⟨?_, ?_⟩
-    | rfl
-    | trivial
+    | exact ExprOps.mono (fsPreOpB0_imp_fsPreOpB_local C encT) _ (hHdr _ _ trivial (exprOps_lHeader_local C encT _ trivial))
+    | refine ⟨?_, ?_⟩ | rfl | trivial
 
 private theorem compOps_sampleIdeal_local {ι : Type} {T : OracleSpec ι}
     {I : Iface (atomicSig ℓ Pt) T}
-    (sampU : ∀ {Γ : List (Ty (atomicSig ℓ Pt))} (b : AtomicBaseUnif),
-      Comp (atomicFsOps ℓ Pt C encT) I Γ (.base b.sort))
-    (hU : ∀ {Γ : List (Ty (atomicSig ℓ Pt))} (b : AtomicBaseUnif),
-      CompOps (fsPreOpB0 C encT) (sampU (Γ := Γ) b)) :
+    (sampU : ∀ {Γ : List (Ty (atomicSig ℓ Pt))} (b : AtomicBaseUnif), Comp (atomicFsOps ℓ Pt C encT) I Γ (.base b.sort))
+    (hU : ∀ {Γ : List (Ty (atomicSig ℓ Pt))} (b : AtomicBaseUnif), CompOps (fsPreOpB0 C encT) (sampU (Γ := Γ) b)) :
     CompOps (fsPreOpB0 C encT) (sampleIdealComp ℓ Pt C encT sampU) := by
+  have hSer : ExprOps (fsPreOpB0 C encT) (signalEncodeSerOnlyExpr ℓ Pt C encT) := by
+    dsimp only [signalEncodeSerOnlyExpr, opPure, opSym, ExprOps]
+    repeat' first | exact exprOps_idKeyLit_local C encT _ | refine ⟨?_, ?_⟩ | rfl | trivial
   dsimp only [sampleIdealComp, sampleU64Comp, saltOfSlotAdExpr, opPure, CompOps, ExprOps]
   repeat' first
     | exact hU _
     | exact exprOps_lHeader_local C encT _ trivial
-    | exact (exprOps_renameM (signalEncodeSerOnlyExpr ℓ Pt C encT) _).2
-        (exprOps_signalEncodeSerOnly_local C encT)
-    | refine ⟨?_, ?_⟩
-    | rfl
-    | trivial
+    | exact (exprOps_renameM (signalEncodeSerOnlyExpr ℓ Pt C encT) _).2 hSer
+    | refine ⟨?_, ?_⟩ | rfl | trivial
 
 private theorem exprOps_hybOpMacro_local [DecidableEq Pt] (idOf : Party → IdentityKey) (o) :
     ExprOps (fsPreOpB C encT) (hybOpMacro (Pt := Pt) C ℓ encT idOf o) := by
   rcases o with ⟨⟩ | (_ | _ | _ | _ | _ | _ | _)
-  · exact ExprOps.mono (fsPreOpB0_imp_fsPreOpB_local C encT) _
-      (exprOps_chainGen_local C encT _ trivial)
-  · exact ExprOps.mono (fsPreOpB0_imp_fsPreOpB_local C encT) _
-      (exprOps_aeadREnc_local C encT idOf)
-  · exact exprOps_aeadRDec_local C encT idOf
+  · refine ExprOps.mono (fsPreOpB0_imp_fsPreOpB_local C encT) _ ?_
+    dsimp only [hybOpMacro, chainGenExpr, opPure, opSym, ExprOps]; repeat' first | refine ⟨?_, ?_⟩ | rfl | trivial
+  · refine ExprOps.mono (fsPreOpB0_imp_fsPreOpB_local C encT) _ ?_
+    dsimp only [hybOpMacro, aeadREncExpr, opPure, opSym, ExprOps]
+    repeat' first | exact (exprOps_renameM (aeadKEncExpr ℓ Pt C encT idOf) _).2 (exprOps_aeadKEnc_local C encT idOf) | refine ⟨?_, ?_⟩ | rfl | trivial
+  · dsimp only [hybOpMacro, aeadRDecExpr, opPure, opSym, ExprOps]
+    repeat' first | exact (exprOps_renameM (aeadKDecExpr ℓ Pt C encT idOf) _).2 (exprOps_aeadKDec_local C encT idOf) | refine ⟨?_, ?_⟩ | rfl | trivial
   · trivial
-  · exact ExprOps.mono (fsPreOpB0_imp_fsPreOpB_local C encT) _
-      (exprOps_eqFig8PubAd_local C encT _ _ trivial trivial)
+  · refine ExprOps.mono (fsPreOpB0_imp_fsPreOpB_local C encT) _ ?_
+    dsimp only [hybOpMacro, eqFig8PubAdExpr, optPtEqExpr, eqLpubExpr, optBytesEqExpr, ExprOps]
+    repeat' first | exact (exprOps_renameM _ _).2 trivial | refine ⟨?_, ?_⟩ | rfl | trivial
   · exact ⟨by show fsPureOpB .plainEq = true; rfl, trivial, trivial⟩
-  · exact ExprOps.mono (fsPreOpB0_imp_fsPreOpB_local C encT) _
-      (exprOps_eqWireSaltCt_local C encT _ _ trivial trivial)
+  · refine ExprOps.mono (fsPreOpB0_imp_fsPreOpB_local C encT) _ ?_
+    dsimp only [hybOpMacro, eqWireSaltCtExpr, ExprOps]; repeat' first | refine ⟨?_, ?_⟩ | rfl | trivial
   · trivial
 
 end HybOps
@@ -1664,172 +1287,137 @@ theorem op_eqC_ok (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
       (K.liftE (hybOpMacro (Pt := Pt) C ℓ encT idOf (.inr .eqC)))
       (fun _ _ => True) (132 * ℓ + 2 ^ 25) := by
   dsimp only [hybOpMacro]
-  refine K.liftE_ret_of_qFree rfl (fun ρ hp _ => ?_) (fun _ _ _ => trivial) (fun ρ hp _ => ?_)
-  · cases ρ with
-    | cons xy ρe =>
-      cases ρe
-      change WireSaltCtBound (fsSlotAnsCap ℓ .enc) xy.1 ∧
-        WireSaltCtBound (sessQueryMaxSlot ℓ n) xy.2 at hp
+  have hEq : ∀ (ρ : Env [.prod wireSaltCtT wireSaltCtT]),
+      (WireSaltCtBound (fsSlotAnsCap ℓ .enc) (envHd ρ).1 ∧ WireSaltCtBound (sessQueryMaxSlot ℓ n) (envHd ρ).2) →
+      exprFitsW w (aEnc ℓ Pt) (eqWireSaltCtExpr ℓ Pt C encT (.fst (.var .zero)) (.snd (.var .zero))) ρ ∧
+      exprWork (fsSiteOpX ℓ Pt C encT w) (eqWireSaltCtExpr ℓ Pt C encT (.fst (.var .zero)) (.snd (.var .zero))) ρ ≤ 132 * ℓ + 2 ^ 25 := by
+    intro ρ ⟨h1, h2⟩; cases ρ with | cons xy ρ0 => cases ρ0 with | nil =>
+      change WireSaltCtBound (fsSlotAnsCap ℓ .enc) xy.1 at h1; change WireSaltCtBound (sessQueryMaxSlot ℓ n) xy.2 at h2
       have hx1 : 9 * xy.1.1.1.length + 1 ≤ sessQueryMaxSlot ℓ n + 48 * ℓ + 2 ^ 25 + 2 ^ 16 := by
-        have := hp.1; dsimp only [WireSaltCtBound, fsSlotAnsCap] at this; unfold sessQueryMaxSlot; omega
+        dsimp only [WireSaltCtBound, fsSlotAnsCap] at h1; unfold sessQueryMaxSlot; omega
       have hy1 : 9 * xy.2.1.1.length + 1 ≤ sessQueryMaxSlot ℓ n + 48 * ℓ + 2 ^ 25 + 2 ^ 16 := by
-        have := hp.2; dsimp only [WireSaltCtBound] at this; omega
-      have hmin : min xy.1.1.1.length xy.2.1.1.length ≤ 6 * ℓ + 2 ^ 20 :=
-        (Nat.min_le_left _ _).trans (wireSaltCtBound_slotEnc_ser_le hp.1)
-      exact (eqWireSaltCtExpr_ok hWin hℓ hW C encT (.fst (.var .zero)) (.snd (.var .zero))
-        (.cons xy .nil) (6 * ℓ + 2 ^ 20) trivial trivial hx1 hy1 hmin).1
-  · cases ρ with
-    | cons xy ρe =>
-      cases ρe
-      change WireSaltCtBound (fsSlotAnsCap ℓ .enc) xy.1 ∧
-        WireSaltCtBound (sessQueryMaxSlot ℓ n) xy.2 at hp
-      have hx1 : 9 * xy.1.1.1.length + 1 ≤ sessQueryMaxSlot ℓ n + 48 * ℓ + 2 ^ 25 + 2 ^ 16 := by
-        have := hp.1; dsimp only [WireSaltCtBound, fsSlotAnsCap] at this; unfold sessQueryMaxSlot; omega
-      have hy1 : 9 * xy.2.1.1.length + 1 ≤ sessQueryMaxSlot ℓ n + 48 * ℓ + 2 ^ 25 + 2 ^ 16 := by
-        have := hp.2; dsimp only [WireSaltCtBound] at this; omega
-      have hmin : min xy.1.1.1.length xy.2.1.1.length ≤ 6 * ℓ + 2 ^ 20 :=
-        (Nat.min_le_left _ _).trans (wireSaltCtBound_slotEnc_ser_le hp.1)
-      have hw0 := (eqWireSaltCtExpr_ok hWin hℓ hW C encT (.fst (.var .zero)) (.snd (.var .zero))
-        (.cons xy .nil) (6 * ℓ + 2 ^ 20) trivial trivial hx1 hy1 hmin).2
-      exact hw0.trans (by change 0 + 0 + _ ≤ _; omega)
+        dsimp only [WireSaltCtBound] at h2; omega
+      have h0 := eqWireSaltCtExpr_ok hWin hℓ hW C encT (.fst (.var .zero)) (.snd (.var .zero))
+        (.cons xy .nil) (6 * ℓ + 2 ^ 20) trivial trivial hx1 hy1 ((Nat.min_le_left _ _).trans (wireSaltCtBound_slotEnc_ser_le h1))
+      exact ⟨h0.1, h0.2.trans (by change 0 + 0 + _ ≤ _; omega)⟩
+  exact K.liftE_ret_of_qFree rfl (fun ρ hp _ => (hEq ρ hp).1) (fun _ _ _ => trivial) (fun ρ hp _ => (hEq ρ hp).2)
 
 /-! ## 3. Parametric `SessOK` & `CompXBSum` Across All `HybridCosted` Subroutines and Phases -/
+
+local macro "triv_t" : tactic => `(tactic| repeat' first | exact trivial | refine ⟨?_, ?_⟩)
+
+private theorem hRetT {Γ : List (Ty (HSig0 Pt ℓ))} {t : Ty (HSig0 Pt ℓ)}
+    {e : HExpr Γ t} (hno : noOpE e = true) {P : EnvH Γ → Prop}
+    (hfits : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB e) ρ) :
+    HOK P (.ret e) (fun _ _ => True) 0 :=
+  liftC_ret_noOpE_hyb_ok idOf K sampL queryM hno hfits (fun _ _ _ => trivial)
+
+private theorem hIteT {Γ : List (Ty (HSig0 Pt ℓ))} {t : Ty (HSig0 Pt ℓ)}
+    {b : HExpr Γ .bool} {c d : HComp Γ t} {P : EnvH Γ → Prop} {Q : EnvH Γ → _ → Prop} {Bt Bf : ℕ}
+    (hno : noOpE b = true)
+    (hb : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB b) ρ)
+    (hc : HOK (fun ρ => P ρ ∧ True) c Q Bt) (hd : HOK (fun ρ => P ρ ∧ True) d Q Bf) :
+    HOK P (.ite b c d) Q (0 + max Bt Bf) :=
+  liftC_ite_hyb_ok idOf K sampL queryM (Pt_t := fun _ => True) (Pt_f := fun _ => True)
+    (liftE_noOpE_hyb_ok idOf K sampL queryM hno hb (fun _ _ _ => ⟨fun _ => trivial, fun _ => trivial⟩)) hc hd
+
+private theorem hOptT {Γ : List (Ty (HSig0 Pt ℓ))} {a t : Ty (HSig0 Pt ℓ)}
+    {e : HExpr Γ (.opt a)} {nC : HComp Γ t} {sC : HComp (a :: Γ) t}
+    {P : EnvH Γ → Prop} {Q : EnvH Γ → _ → Prop} {Bn Bs : ℕ}
+    (hno : noOpE e = true)
+    (he : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB e) ρ)
+    (hn : HOK (fun ρ => P ρ ∧ True) nC Q Bn)
+    (hs : HOK (fun ρ' : EnvH (a :: Γ) => P (envTl ρ') ∧ True) sC (fun ρ' y => Q (envTl ρ') y) Bs) :
+    HOK P (.caseOpt e nC sC) Q (0 + max Bn Bs) :=
+  liftC_caseOpt_hyb_ok idOf K sampL queryM (Pn := fun _ => True) (Ps := fun _ _ => True)
+    (liftE_noOpE_hyb_ok idOf K sampL queryM hno he (fun _ _ _ => ⟨fun _ => trivial, fun _ _ => trivial⟩)) hn hs
+
+private theorem hSumT {Γ : List (Ty (HSig0 Pt ℓ))} {a b t : Ty (HSig0 Pt ℓ)}
+    {e : HExpr Γ (.sum a b)} {lC : HComp (a :: Γ) t} {rC : HComp (b :: Γ) t}
+    {P : EnvH Γ → Prop} {Q : EnvH Γ → _ → Prop} {Bl Br : ℕ}
+    (hno : noOpE e = true)
+    (he : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB e) ρ)
+    (hl : HOK (fun ρ' : EnvH (a :: Γ) => P (envTl ρ') ∧ True) lC (fun ρ' y => Q (envTl ρ') y) Bl)
+    (hr : HOK (fun ρ' : EnvH (b :: Γ) => P (envTl ρ') ∧ True) rC (fun ρ' y => Q (envTl ρ') y) Br) :
+    HOK P (.caseSum e lC rC) Q (0 + max Bl Br) :=
+  liftC_caseSum_hyb_ok idOf K sampL queryM (Pl := fun _ _ => True) (Pr := fun _ _ => True)
+    (liftE_noOpE_hyb_ok idOf K sampL queryM hno he (fun _ _ _ => ⟨fun _ _ => trivial, fun _ _ => trivial⟩)) hl hr
 
 /-! ### Pure `noOpE` Helpers (`isCompromisedE`, `removeFromTransitE`, `challsContainsE`, etc.) -/
 
 private theorem exprFitsW_isCompromisedE {Γ : List (Ty (HSig0 Pt ℓ))}
-    {st : Expr (HOps0 C ℓ encT idOf) Γ hsTy} {i : Expr (HOps0 C ℓ encT idOf) Γ .nat}
-    {ρ : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) Γ)}
+    {st : HExpr Γ hsTy} {i : HExpr Γ .nat} {ρ : EnvH Γ}
     (hst : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB st) ρ)
     (hi : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB i) ρ) :
     exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB (isCompromisedE st i)) ρ := by
-  have heq : compilePureExpr MB (isCompromisedE st i) =
-      .letE (.pair (compilePureExpr MB st) (compilePureExpr MB i))
-        (.caseOpt (.fst (.snd (.fst (.fst (.fst (.var .zero))))))
-          (.bool false) (.lt (.var .zero) (.snd (.var (.succ .zero))))) := rfl
-  rw [heq]
-  dsimp only [exprFitsW]
+  change exprFitsW w (aEnc ℓ Pt) (.letE (.pair (compilePureExpr MB st) (compilePureExpr MB i))
+    (.caseOpt (.fst (.snd (.fst (.fst (.fst (.var .zero)))))) (.bool false) (.lt (.var .zero) (.snd (.var (.succ .zero)))))) ρ
   refine ⟨⟨hst, hi⟩, trivial, ?_⟩
-  generalize ((Expr.fst (Expr.snd (Expr.fst (Expr.fst (Expr.fst (.var .zero)))))).eval _) = o
-  cases o
-  · exact trivial
-  · exact ⟨trivial, trivial⟩
+  cases ((Expr.fst (Expr.snd (Expr.fst (Expr.fst (Expr.fst (.var .zero)))))).eval _) <;> [exact trivial; exact ⟨trivial, trivial⟩]
+
+private theorem foldr_filter_fits {α : Type} (hWin : RAMWordWindow w) (qR : ℕ) (hqR : qR < 2 ^ 64)
+    (p : α → Bool) (xs : List α) {j : ℕ} {x : α} (hjx : (xs.take qR)[j]? = some x) :
+    Fits w ((List.foldr (fun r acc => if p r = true then r :: acc else acc) [] ((xs.take qR).drop (j + 1))).length + 1) := by
+  have hj : j < (xs.take qR).length := (List.getElem?_eq_some_iff.mp hjx).1
+  have htk : (xs.take qR).length ≤ qR := List.length_take_le qR xs
+  have hsub := (foldr_filter_sub p ((xs.take qR).drop (j + 1))).1
+  rw [List.length_drop] at hsub
+  exact fits_of_lt_2pow64 hWin (by omega)
 
 private theorem exprFitsW_removeFromTransitE (hWin : RAMWordWindow w) (qR : ℕ) (hqR : qR < 2 ^ 64)
-    {Γ : List (Ty (HSig0 Pt ℓ))}
-    {st : Expr (HOps0 C ℓ encT idOf) Γ hsTy} {i : Expr (HOps0 C ℓ encT idOf) Γ .nat}
-    {ρ : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) Γ)}
+    {Γ : List (Ty (HSig0 Pt ℓ))} {st : HExpr Γ hsTy} {i : HExpr Γ .nat} {ρ : EnvH Γ}
     (hst : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB st) ρ)
     (hi : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB i) ρ) :
     exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB (removeFromTransitE qR st i)) ρ ∧
-    ((compilePureExpr MB (removeFromTransitE qR st i)).eval ρ).1 =
-      ((compilePureExpr MB st).eval ρ).1 ∧
-    ((compilePureExpr MB (removeFromTransitE qR st i)).eval ρ).2.2 =
-      ((compilePureExpr MB st).eval ρ).2.2 ∧
-    ((compilePureExpr MB (removeFromTransitE qR st i)).eval ρ).2.1.1.length ≤
-      ((compilePureExpr MB st).eval ρ).2.1.1.length ∧
-    (∀ r ∈ ((compilePureExpr MB (removeFromTransitE qR st i)).eval ρ).2.1.1,
-      r ∈ ((compilePureExpr MB st).eval ρ).2.1.1) ∧
-    ((compilePureExpr MB (removeFromTransitE qR st i)).eval ρ).2.1.2.length ≤
-      ((compilePureExpr MB st).eval ρ).2.1.2.length ∧
-    (∀ idx ∈ ((compilePureExpr MB (removeFromTransitE qR st i)).eval ρ).2.1.2,
-      idx ∈ ((compilePureExpr MB st).eval ρ).2.1.2) := by
+    ((compilePureExpr MB (removeFromTransitE qR st i)).eval ρ).1 = ((compilePureExpr MB st).eval ρ).1 ∧
+    ((compilePureExpr MB (removeFromTransitE qR st i)).eval ρ).2.2 = ((compilePureExpr MB st).eval ρ).2.2 ∧
+    ((compilePureExpr MB (removeFromTransitE qR st i)).eval ρ).2.1.1.length ≤ ((compilePureExpr MB st).eval ρ).2.1.1.length ∧
+    (∀ r ∈ ((compilePureExpr MB (removeFromTransitE qR st i)).eval ρ).2.1.1, r ∈ ((compilePureExpr MB st).eval ρ).2.1.1) ∧
+    ((compilePureExpr MB (removeFromTransitE qR st i)).eval ρ).2.1.2.length ≤ ((compilePureExpr MB st).eval ρ).2.1.2.length ∧
+    (∀ idx ∈ ((compilePureExpr MB (removeFromTransitE qR st i)).eval ρ).2.1.2, idx ∈ ((compilePureExpr MB st).eval ρ).2.1.2) := by
   have hfitQ : Fits w qR := fits_of_lt_2pow64 hWin hqR
   let stV : (HybHsT ℓ Pt).denote := (compilePureExpr MB st).eval ρ
   let iV : ℕ := (compilePureExpr MB i).eval ρ
-  let ρ0 : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (.prod hsTy .nat :: Γ)) :=
-    Env.cons (t := mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (.prod hsTy .nat)) (stV, iV) ρ
-  have hfT : exprFitsW w (aEnc ℓ Pt)
-      (compilePureExpr MB (removeFromTransitBody (O := HOps0 C ℓ encT idOf) (Γ := Γ) qR)) ρ0 := by
-    dsimp only [removeFromTransitBody, mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded,
-      hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, recIdx,
-      Expr.v0, Expr.v1, Expr.v2, compilePureExpr, mapPureCtx, mapTy, exprFitsW, Expr.eval,
-      mapPureVar]
-    refine
-      ⟨⟨⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩, ⟨trivial, ⟨trivial, trivial⟩⟩⟩,
-        ⟨⟨⟨hfitQ, trivial, trivial, ?_⟩, ⟨hfitQ, trivial, trivial, ?_⟩⟩,
-          ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩⟩⟩
-    · intro j x hjx
-      dsimp only [ρ0] at hjx; simp only [env_get_cons_zero] at hjx
-      have hj : j < (stV.2.1.1.take qR).length := (List.getElem?_eq_some_iff.mp hjx).1
-      have htk : (stV.2.1.1.take qR).length ≤ qR := List.length_take_le qR stV.2.1.1
-      refine ⟨⟨trivial, trivial⟩, ite_true_right fun _ => ⟨trivial, trivial, ?_⟩⟩
-      let accL :=
-        List.foldr (fun r : (HybRecT ℓ Pt).denote => fun acc =>
-          if (!decide (r.1 = iV)) = true then r :: acc else acc) []
-          ((stV.2.1.1.take qR).drop (j + 1))
-      change Fits w (accL.length + 1)
-      have hsub := (foldr_filter_sub (fun r : (HybRecT ℓ Pt).denote => !decide (r.1 = iV))
-        ((stV.2.1.1.take qR).drop (j + 1))).1
-      rw [List.length_drop] at hsub
-      exact fits_of_lt_2pow64 hWin (by dsimp only [accL]; omega)
-    · intro j x hjx
-      dsimp only [ρ0] at hjx; simp only [env_get_cons_zero] at hjx
-      have hj : j < (stV.2.1.2.take qR).length := (List.getElem?_eq_some_iff.mp hjx).1
-      have htk : (stV.2.1.2.take qR).length ≤ qR := List.length_take_le qR stV.2.1.2
-      refine ⟨⟨trivial, trivial⟩, ite_true_right fun _ => ⟨trivial, trivial, ?_⟩⟩
-      let accL :=
-        List.foldr (fun c : ℕ => fun acc =>
-          if (!decide (c = iV)) = true then c :: acc else acc) []
-          ((stV.2.1.2.take qR).drop (j + 1))
-      change Fits w (accL.length + 1)
-      have hsub := (foldr_filter_sub (fun c : ℕ => !decide (c = iV))
-        ((stV.2.1.2.take qR).drop (j + 1))).1
-      rw [List.length_drop] at hsub
-      exact fits_of_lt_2pow64 hWin (by dsimp only [accL]; omega)
-  have hsubT := foldr_filter_sub (fun r : (HybRecT ℓ Pt).denote => !decide (r.1 = iV))
-    (stV.2.1.1.take qR)
+  have hfT : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB (removeFromTransitBody (O := HOps0 C ℓ encT idOf) (Γ := Γ) qR))
+      (Env.cons (t := mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (.prod hsTy .nat)) (stV, iV) ρ) := by
+    dsimp only [removeFromTransitBody, mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf,
+      hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, recIdx, Expr.v0, Expr.v1, Expr.v2,
+      compilePureExpr, mapPureCtx, mapTy, exprFitsW, Expr.eval, mapPureVar]
+    refine ⟨⟨⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩, ⟨trivial, ⟨trivial, trivial⟩⟩⟩,
+      ⟨⟨⟨hfitQ, trivial, trivial, fun j x hjx => ⟨⟨trivial, trivial⟩, ite_true_right fun _ => ⟨trivial, trivial, foldr_filter_fits hWin qR hqR (fun r : (HybRecT ℓ Pt).denote => !decide (r.1 = iV)) stV.2.1.1 hjx⟩⟩⟩,
+        ⟨hfitQ, trivial, trivial, fun j x hjx => ⟨⟨trivial, trivial⟩, ite_true_right fun _ => ⟨trivial, trivial, foldr_filter_fits hWin qR hqR (fun c : ℕ => !decide (c = iV)) stV.2.1.2 hjx⟩⟩⟩⟩,
+        ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩⟩⟩
+  have hsubT := foldr_filter_sub (fun r : (HybRecT ℓ Pt).denote => !decide (r.1 = iV)) (stV.2.1.1.take qR)
   have hsubC := foldr_filter_sub (fun c : ℕ => !decide (c = iV)) (stV.2.1.2.take qR)
-  refine ⟨⟨⟨hst, hi⟩, hfT⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · dsimp only [removeFromTransitE, callE, removeFromTransitBody, mkHS, hsB, hsLastSent,
-      hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf, Expr.v0, compilePureExpr, mapPureCtx, mapTy,
-      Expr.eval, mapPureVar]
-    simp only [env_get_cons_zero]
-  · dsimp only [removeFromTransitE, callE, removeFromTransitBody, mkHS, hsNKeys, hsKeysT,
-      hsCorrKey, hsSkipped, Expr.v0, compilePureExpr, mapPureCtx, mapTy, Expr.eval,
-      mapPureVar]
-    simp only [env_get_cons_zero]
-  · dsimp only [removeFromTransitE, callE, removeFromTransitBody, mkHS, hsInTransit, recIdx,
-      Expr.v0, Expr.v1, Expr.v2, compilePureExpr, mapPureCtx, mapTy, Expr.eval,
-      mapPureVar]
-    simp only [env_get_cons_zero, env_get_cons_succ]
-    exact hsubT.1.trans (by rw [List.length_take]; exact Nat.min_le_right _ _)
-  · dsimp only [removeFromTransitE, callE, removeFromTransitBody, mkHS, hsInTransit, recIdx,
-      Expr.v0, Expr.v1, Expr.v2, compilePureExpr, mapPureCtx, mapTy, Expr.eval,
-      mapPureVar]
-    simp only [env_get_cons_zero, env_get_cons_succ]
-    exact fun r hr => List.mem_of_mem_take (hsubT.2 r hr)
-  · dsimp only [removeFromTransitE, callE, removeFromTransitBody, mkHS, hsChalls,
-      Expr.v0, Expr.v1, Expr.v2, compilePureExpr, mapPureCtx, mapTy, Expr.eval,
-      mapPureVar]
-    simp only [env_get_cons_zero, env_get_cons_succ]
-    exact hsubC.1.trans (by rw [List.length_take]; exact Nat.min_le_right _ _)
-  · dsimp only [removeFromTransitE, callE, removeFromTransitBody, mkHS, hsChalls,
-      Expr.v0, Expr.v1, Expr.v2, compilePureExpr, mapPureCtx, mapTy, Expr.eval,
-      mapPureVar]
-    simp only [env_get_cons_zero, env_get_cons_succ]
-    exact fun idx hidx => List.mem_of_mem_take (hsubC.2 idx hidx)
+  refine ⟨⟨⟨hst, hi⟩, hfT⟩, rfl, rfl,
+    hsubT.1.trans (by rw [List.length_take]; exact Nat.min_le_right _ _),
+    fun r hr => List.mem_of_mem_take (hsubT.2 r hr),
+    hsubC.1.trans (by rw [List.length_take]; exact Nat.min_le_right _ _),
+    fun idx hidx => List.mem_of_mem_take (hsubC.2 idx hidx)⟩
 
 private theorem exprFitsW_anyUncompInTransitE (hWin : RAMWordWindow w) (qR : ℕ) (hqR : qR < 2 ^ 64)
-    {Γ : List (Ty (HSig0 Pt ℓ))}
-    {st : Expr (HOps0 C ℓ encT idOf) Γ hsTy}
-    {ρ : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) Γ)}
+    {Γ : List (Ty (HSig0 Pt ℓ))} {st : HExpr Γ hsTy} {ρ : EnvH Γ}
     (hst : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB st) ρ) :
-    exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB (anyUncompInTransitE qR st)) ρ := by
-  refine ⟨hst, fits_of_lt_2pow64 hWin hqR, trivial, fun _ _ => ?_⟩
-  exact exprFitsW_isCompromisedE idOf K sampL queryM
-    (st := .var (.succ .zero)) (i := recIdx (.var .zero)) trivial trivial
+    exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB (anyUncompInTransitE qR st)) ρ :=
+  ⟨hst, fits_of_lt_2pow64 hWin hqR, trivial, fun _ _ =>
+    exprFitsW_isCompromisedE idOf K sampL queryM (st := .var (.succ .zero)) (i := recIdx (.var .zero)) trivial trivial⟩
 
 private theorem exprFitsW_challsContainsE (hWin : RAMWordWindow w) (qR : ℕ) (hqR : qR < 2 ^ 64)
-    {Γ : List (Ty (HSig0 Pt ℓ))}
-    {st : Expr (HOps0 C ℓ encT idOf) Γ hsTy} {i : Expr (HOps0 C ℓ encT idOf) Γ .nat}
-    {ρ : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) Γ)}
+    {Γ : List (Ty (HSig0 Pt ℓ))} {st : HExpr Γ hsTy} {i : HExpr Γ .nat} {ρ : EnvH Γ}
     (hst : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB st) ρ)
     (hi : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB i) ρ) :
     exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB (challsContainsE qR st i)) ρ :=
   ⟨⟨hst, hi⟩, fits_of_lt_2pow64 hWin hqR, trivial, fun _ _ => ⟨trivial, trivial⟩⟩
 
 /-! ### Transit Lookup Expressions (`recMatchesE`, `findInTransitE`, `anyInTransitE`) -/
+
+private theorem qFree_recMatchesE {Γ : List (Ty (HSig0 Pt ℓ))} :
+    qFree K.tbl (compilePureExpr MB (recMatchesE (CK := BitVec 256) (MK := BitVec 256)
+      (AD := Header Pt × LibsignalMsgPublicPart) (M := Plain ℓ) (C := LCt) aeadR (lChainPRG C.F) 1 1 (Γ := Γ))) = false := by
+  dsimp only [recMatchesE, CryptoGames.FSAEAD.Thm5.Costed.eqAdE, CryptoGames.FSAEAD.Thm5.Costed.eqCE,
+    HOps0, Ops.sum, prgOps, otccaOps, Sum.elim, recAd, recCt, Expr.v0, Expr.v1, compilePureExpr,
+    mkHybMacroBundle, hybOpMacro, qFree, Expr.wkTop1, mapPureVar]
+  rw [qFree_renameM]; rfl
 
 theorem recMatchesE_ok (hWin : RAMWordWindow w)
     (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
@@ -1848,113 +1436,80 @@ theorem recMatchesE_ok (hWin : RAMWordWindow w)
       (fun _ _ => True)
       ((0 + (500 * ℓ + 2 ^ 24)) + (0 + (0 + (132 * ℓ + 2 ^ 25)))) := by
   intro qryT e
-  let P0 : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (recTy :: qryT :: Γ)) → Prop :=
-    fun ρ => HybRecOK ℓ qR (envHd ρ) ∧
-      Fig8PubAdBound (sessQueryMaxSlot ℓ n) (envHd (envTl ρ)).1 ∧
-      WireSaltCtBound (sessQueryMaxSlot ℓ n) (envHd (envTl ρ)).2.2
-  have hAd : K.ok P0
-      (K.liftE (compilePureExpr MB
-        (CryptoGames.FSAEAD.Thm5.Costed.eqAdE
-          (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-          (.pair (recAd .v0) (.fst .v1)) :
-          Expr (HOps0 C ℓ encT idOf) (recTy :: qryT :: Γ) .bool)))
-      (fun _ _ => True) (0 + (500 * ℓ + 2 ^ 24)) :=
-    liftE_compileOp_ok (Γ := recTy :: qryT :: Γ) (P := P0)
-      (Pa := fun xy =>
-        Fig8PubAdBound (sessSendMaxSlot ℓ) xy.1 ∧ Fig8PubAdBound (sessQueryMaxSlot ℓ n) xy.2)
+  let P0 : EnvH (recTy :: qryT :: Γ) → Prop := fun ρ =>
+    HybRecOK ℓ qR (envHd ρ) ∧ Fig8PubAdBound (sessQueryMaxSlot ℓ n) (envHd (envTl ρ)).1 ∧ WireSaltCtBound (sessQueryMaxSlot ℓ n) (envHd (envTl ρ)).2.2
+  have hAd : K.ok P0 (K.liftE (compilePureExpr MB (CryptoGames.FSAEAD.Thm5.Costed.eqAdE aeadR (lChainPRG C.F) 1 1
+      (.pair (recAd .v0) (.fst .v1)) : HExpr (recTy :: qryT :: Γ) .bool))) (fun _ _ => True) (0 + (500 * ℓ + 2 ^ 24)) :=
+    liftE_compileOp_ok (P := P0) (Pa := fun xy => Fig8PubAdBound (sessSendMaxSlot ℓ) xy.1 ∧ Fig8PubAdBound (sessQueryMaxSlot ℓ n) xy.2)
       idOf K sampL queryM (.inr .eqAD) (.pair (recAd .v0) (.fst .v1))
-      (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-        (fun ρ hp _ => by
-          cases ρ with | cons r ρ1 => cases ρ1 with | cons qy _ => exact ⟨hp.1.2.1, hp.2.1⟩))
+      (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, trivial⟩) (fun ρ hp _ => by cases ρ with | cons _ ρ1 => cases ρ1; exact ⟨hp.1.2.1, hp.2.1⟩))
       (op_eqAD_ok idOf K hWin hPtF hℓ hW)
-  have hEqC : K.ok P0
-      (K.liftE (compilePureExpr MB
-        (CryptoGames.FSAEAD.Thm5.Costed.eqCE
-          (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-          (.pair (.snd (recCt .v0)) (.snd (.snd .v1))) :
-          Expr (HOps0 C ℓ encT idOf) (recTy :: qryT :: Γ) .bool)))
-      (fun _ _ => True) (0 + (132 * ℓ + 2 ^ 25)) :=
-    liftE_compileOp_ok (Γ := recTy :: qryT :: Γ) (P := P0)
-      (Pa := fun xy =>
-        WireSaltCtBound (fsSlotAnsCap ℓ .enc) xy.1 ∧ WireSaltCtBound (sessQueryMaxSlot ℓ n) xy.2)
+  have hEqC : K.ok P0 (K.liftE (compilePureExpr MB (CryptoGames.FSAEAD.Thm5.Costed.eqCE aeadR (lChainPRG C.F) 1 1
+      (.pair (.snd (recCt .v0)) (.snd (.snd .v1))) : HExpr (recTy :: qryT :: Γ) .bool))) (fun _ _ => True) (0 + (132 * ℓ + 2 ^ 25)) :=
+    liftE_compileOp_ok (P := P0) (Pa := fun xy => WireSaltCtBound (fsSlotAnsCap ℓ .enc) xy.1 ∧ WireSaltCtBound (sessQueryMaxSlot ℓ n) xy.2)
       idOf K sampL queryM (.inr .eqC) (.pair (.snd (recCt .v0)) (.snd (.snd .v1)))
-      (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-        (fun ρ hp _ => by
-          cases ρ with | cons r ρ1 => cases ρ1 with | cons qy _ => exact ⟨hp.1.2.2.2, hp.2.2⟩))
+      (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, trivial⟩) (fun ρ hp _ => by cases ρ with | cons _ ρ1 => cases ρ1; exact ⟨hp.1.2.2.2, hp.2.2⟩))
       (op_eqC_ok idOf K hWin hℓ hW)
-  have hqAd : qFree K.tbl
-      (compilePureExpr MB
-        (CryptoGames.FSAEAD.Thm5.Costed.eqAdE
-          (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-          (.pair (recAd .v0) (.fst .v1)) :
-          Expr (HOps0 C ℓ encT idOf) (recTy :: qryT :: Γ) .bool)) = false := by
-    dsimp only [CryptoGames.FSAEAD.Thm5.Costed.eqAdE, HOps0, Ops.sum, prgOps, otccaOps, Sum.elim,
-      recAd, Expr.v0, Expr.v1, compilePureExpr, mkHybMacroBundle, hybOpMacro, qFree,
-      Expr.wkTop1, mapPureVar]
-    rw [qFree_renameM]
-    rfl
-  have hInner : K.ok P0
-      (K.liftE (compilePureExpr MB
-        (.and (.eqN (.fst (recCt .v0)) (.fst (.snd .v1)))
-          (CryptoGames.FSAEAD.Thm5.Costed.eqCE
-            (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-            (.pair (.snd (recCt .v0)) (.snd (.snd .v1)))) :
-          Expr (HOps0 C ℓ encT idOf) (recTy :: qryT :: Γ) .bool)))
-      (fun _ _ => True) (0 + (0 + (132 * ℓ + 2 ^ 25))) := by
-    have hqInner : qFree K.tbl
-        (compilePureExpr MB
-          (.and (.eqN (.fst (recCt .v0)) (.fst (.snd .v1)))
-            (CryptoGames.FSAEAD.Thm5.Costed.eqCE
-              (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-              (.pair (.snd (recCt .v0)) (.snd (.snd .v1)))) :
-            Expr (HOps0 C ℓ encT idOf) (recTy :: qryT :: Γ) .bool)) = true := by
-      dsimp only [CryptoGames.FSAEAD.Thm5.Costed.eqCE, HOps0, Ops.sum, prgOps, otccaOps, Sum.elim,
-        recCt, Expr.v0, Expr.v1, compilePureExpr, mkHybMacroBundle, hybOpMacro, qFree,
-        Expr.wkTop1, mapPureVar]
-      rw [qFree_renameM]
-      rfl
-    have hEqC_ret : K.liftE (compilePureExpr MB
-        (CryptoGames.FSAEAD.Thm5.Costed.eqCE
-          (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-          (.pair (.snd (recCt .v0)) (.snd (.snd .v1))) :
-          Expr (HOps0 C ℓ encT idOf) (recTy :: qryT :: Γ) .bool)) =
-        .ret (compilePureExpr MB
-          (CryptoGames.FSAEAD.Thm5.Costed.eqCE
-            (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-            (.pair (.snd (recCt .v0)) (.snd (.snd .v1))))) := by
-      dsimp only [Fs2LiftKit.liftE]
-      rw [liftE_of_qFree K.I₀R K.Emb K.tbl (by
-        dsimp only [CryptoGames.FSAEAD.Thm5.Costed.eqCE, HOps0, Ops.sum, prgOps, otccaOps,
-          Sum.elim, recCt, Expr.v0, Expr.v1, compilePureExpr, mkHybMacroBundle, hybOpMacro, qFree,
-          Expr.wkTop1, mapPureVar]
-        rw [qFree_renameM]; rfl)]; rfl
-    rw [hEqC_ret] at hEqC
-    exact K.liftE_ret_of_qFree hqInner
-      (fun ρ hp hρ => ⟨⟨trivial, trivial⟩, hEqC.fits ρ hp hρ⟩)
-      (fun _ _ _ => trivial)
-      (fun ρ hp hρ => by
-        have hwC : exprWork (fsSiteOpX ℓ Pt C encT w) _ ρ ≤ 0 + (132 * ℓ + 2 ^ 25) :=
-          hEqC.dyn ρ hp hρ
-        exact Nat.add_le_add (le_refl 0) hwC)
-  have hqRec0 : qFree K.tbl (compilePureExpr MB e) = false := by
-    dsimp only [e, recMatchesE, CryptoGames.FSAEAD.Thm5.Costed.eqAdE,
-      CryptoGames.FSAEAD.Thm5.Costed.eqCE, HOps0, Ops.sum, prgOps, otccaOps, Sum.elim, recAd,
-      recCt, Expr.v0, Expr.v1, compilePureExpr, mkHybMacroBundle, hybOpMacro, qFree, Expr.wkTop1,
-      mapPureVar]
-    rw [qFree_renameM]; rfl
-  exact K.liftE_and hqRec0 hAd hInner
+  have hqC : qFree K.tbl (compilePureExpr MB (CryptoGames.FSAEAD.Thm5.Costed.eqCE aeadR (lChainPRG C.F) 1 1
+      (.pair (.snd (recCt .v0)) (.snd (.snd .v1))) : HExpr (recTy :: qryT :: Γ) .bool)) = true := by
+    dsimp only [CryptoGames.FSAEAD.Thm5.Costed.eqCE, HOps0, Ops.sum, prgOps, otccaOps, Sum.elim, recCt, Expr.v0, Expr.v1,
+      compilePureExpr, mkHybMacroBundle, hybOpMacro, qFree, Expr.wkTop1, mapPureVar]; rw [qFree_renameM]; rfl
+  rw [liftE_eq_ret_of_qFree K hqC] at hEqC
+  dsimp only [e, recMatchesE]
+  exact K.liftE_and (qFree_recMatchesE idOf K sampL queryM (Γ := Γ)) hAd
+    (K.liftE_ret_of_qFree (by dsimp only [CryptoGames.FSAEAD.Thm5.Costed.eqCE, HOps0, Ops.sum, prgOps, otccaOps, Sum.elim, recCt, Expr.v0, Expr.v1, compilePureExpr, mkHybMacroBundle, hybOpMacro, qFree, Expr.wkTop1, mapPureVar]; rw [qFree_renameM]; rfl)
+      (fun ρ hp hρ => ⟨⟨trivial, trivial⟩, hEqC.fits ρ hp hρ⟩) (fun _ _ _ => trivial)
+      (fun ρ hp hρ => Nat.add_le_add (le_refl 0) (hEqC.dyn ρ hp hρ)))
 
-private theorem qFree_recMatchesE {Γ : List (Ty (HSig0 Pt ℓ))} :
-    qFree K.tbl
-      (compilePureExpr MB
-        (recMatchesE (CK := BitVec 256) (MK := BitVec 256)
-          (AD := Header Pt × LibsignalMsgPublicPart) (M := Plain ℓ) (C := LCt)
-          (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-          (Γ := Γ))) = false := by
-  dsimp only [recMatchesE, CryptoGames.FSAEAD.Thm5.Costed.eqAdE, CryptoGames.FSAEAD.Thm5.Costed.eqCE,
-    HOps0, Ops.sum, prgOps, otccaOps, Sum.elim, recAd, recCt, Expr.v0, Expr.v1, compilePureExpr,
-    mkHybMacroBundle, hybOpMacro, qFree, Expr.wkTop1, mapPureVar]
-  rw [qFree_renameM]; rfl
+private theorem inTransit_ok (isAny : Bool) (hWin : RAMWordWindow w)
+    (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (qR : ℕ) (hqR : qR < 2 ^ 64) {Γ : List (Ty (HSig0 Pt ℓ))}
+    (st : HExpr Γ hsTy) (qry : HExpr Γ (.prod (.base .ad) (.prod .nat (.base .ct))))
+    (hst_no : noOpE st = true) (hqry_no : noOpE qry = true)
+    {P : EnvH Γ → Prop}
+    (hP : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
+      exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB st) ρ ∧ exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB qry) ρ ∧
+      (∀ r ∈ ((compilePureExpr MB st).eval ρ).2.1.1, HybRecOK ℓ qR r) ∧
+      Fig8PubAdBound (sessQueryMaxSlot ℓ n) ((compilePureExpr MB qry).eval ρ).1 ∧
+      WireSaltCtBound (sessQueryMaxSlot ℓ n) ((compilePureExpr MB qry).eval ρ).2.2) :
+    match isAny with
+    | false => hybExprOK idOf K sampL queryM P (findInTransitE aeadR (lChainPRG C.F) 1 1 qR st qry) (fun _ y => ∀ r, y = some r → HybRecOK ℓ qR r) (qR * 2 ^ 30)
+    | true => hybExprOK idOf K sampL queryM P (anyInTransitE aeadR (lChainPRG C.F) 1 1 qR st qry) (fun _ _ => True) (qR * 2 ^ 30) := by
+  have hqRec := qFree_recMatchesE idOf K sampL queryM (Γ := .prod hsTy (.prod (.base .ad) (.prod .nat (.base .ct))) :: Γ)
+  have hRec := (recMatchesE_ok idOf K sampL queryM hWin hPtF hℓ hW qR (Γ := .prod hsTy (.prod (.base .ad) (.prod .nat (.base .ct))) :: Γ)).conseq
+    (B' := 2 ^ 30) (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
+  cases isAny
+  · dsimp only [findInTransitE, callE, findInTransitBody]
+    apply hybExprOK.weaken_B
+    · exact liftE_letE_hyb_ok idOf K sampL queryM
+        (Qa := fun _ (p : (HybHsT ℓ Pt).denote × fig8PubAdT.denote × ℕ × wireSaltCtT.denote) =>
+          (∀ r ∈ p.1.2.1.1, HybRecOK ℓ qR r) ∧ Fig8PubAdBound (sessQueryMaxSlot ℓ n) p.2.1 ∧ WireSaltCtBound (sessQueryMaxSlot ℓ n) p.2.2.2)
+        (liftE_noOpE_hyb_ok idOf K sampL queryM (by simp only [noOpE, hst_no, hqry_no, Bool.and_self])
+          (fun ρ hp hρ => ⟨(hP ρ hp hρ).1, (hP ρ hp hρ).2.1⟩) (fun ρ hp hρ => (hP ρ hp hρ).2.2))
+        (liftE_letE_hyb_ok idOf K sampL queryM
+          (Qa := fun _ (qy : fig8PubAdT.denote × ℕ × wireSaltCtT.denote) =>
+            Fig8PubAdBound (sessQueryMaxSlot ℓ n) qy.1 ∧ WireSaltCtBound (sessQueryMaxSlot ℓ n) qy.2.2)
+          (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial) (fun ρ1 hp1 _ => by cases ρ1; exact hp1.2.2))
+          (liftE_findB_ok K qR qR rfl hqRec (fits_of_lt_2pow64 hWin hqR) (ElemOK := fun _ r => HybRecOK ℓ qR r)
+            (fun ρ2 hp2 _ => by cases ρ2 with | cons _ ρ1 => cases ρ1 with | cons p _ => exact ⟨trivial, List.length_take_le qR p.1.2.1.1, fun r hr => hp2.1.2.1 r (List.mem_of_mem_take hr)⟩)
+            (hRec.conseq (fun ρ3 ⟨hp2, hr⟩ => by cases ρ3 with | cons _ ρ2 => cases ρ2; exact ⟨hr, hp2.2.1, hp2.2.2⟩) (fun _ _ _ _ => trivial) le_rfl)))
+    · omega
+  · dsimp only [anyInTransitE, callE, anyInTransitBody]
+    apply hybExprOK.weaken_B
+    · exact liftE_letE_hyb_ok idOf K sampL queryM
+        (Qa := fun _ (p : (HybHsT ℓ Pt).denote × fig8PubAdT.denote × ℕ × wireSaltCtT.denote) =>
+          (∀ r ∈ p.1.2.1.1, HybRecOK ℓ qR r) ∧ Fig8PubAdBound (sessQueryMaxSlot ℓ n) p.2.1 ∧ WireSaltCtBound (sessQueryMaxSlot ℓ n) p.2.2.2)
+        (liftE_noOpE_hyb_ok idOf K sampL queryM (by simp only [noOpE, hst_no, hqry_no, Bool.and_self])
+          (fun ρ hp hρ => ⟨(hP ρ hp hρ).1, (hP ρ hp hρ).2.1⟩) (fun ρ hp hρ => (hP ρ hp hρ).2.2))
+        (liftE_letE_hyb_ok idOf K sampL queryM
+          (Qa := fun _ (qy : fig8PubAdT.denote × ℕ × wireSaltCtT.denote) =>
+            Fig8PubAdBound (sessQueryMaxSlot ℓ n) qy.1 ∧ WireSaltCtBound (sessQueryMaxSlot ℓ n) qy.2.2)
+          (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial) (fun ρ1 hp1 _ => by cases ρ1; exact hp1.2.2))
+          (liftE_anyB_ok K qR qR rfl hqRec (fits_of_lt_2pow64 hWin hqR) (ElemOK := fun _ r => HybRecOK ℓ qR r)
+            (fun ρ2 hp2 _ => by cases ρ2 with | cons _ ρ1 => cases ρ1 with | cons p _ => exact ⟨trivial, List.length_take_le qR p.1.2.1.1, fun r hr => hp2.1.2.1 r (List.mem_of_mem_take hr)⟩)
+            (hRec.conseq (fun ρ3 ⟨hp2, hr⟩ => by cases ρ3 with | cons _ ρ2 => cases ρ2; exact ⟨hr, hp2.2.1, hp2.2.2⟩) (fun _ _ _ _ => trivial) le_rfl)))
+    · omega
 
 theorem findInTransitE_ok (hWin : RAMWordWindow w)
     (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
@@ -1974,41 +1529,8 @@ theorem findInTransitE_ok (hWin : RAMWordWindow w)
       (findInTransitE (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
         qR st qry)
       (fun _ y => ∀ r, y = some r → HybRecOK ℓ qR r)
-      (qR * 2 ^ 30) := by
-  have hqRec := qFree_recMatchesE idOf K sampL queryM
-    (Γ := .prod hsTy (.prod (.base .ad) (.prod .nat (.base .ct))) :: Γ)
-  have hRec := (recMatchesE_ok idOf K sampL queryM hWin hPtF hℓ hW qR
-    (Γ := .prod hsTy (.prod (.base .ad) (.prod .nat (.base .ct))) :: Γ)).conseq
-    (B' := 2 ^ 30) (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
-  dsimp only [findInTransitE, callE, findInTransitBody]
-  apply hybExprOK.weaken_B
-  · exact liftE_letE_hyb_ok idOf K sampL queryM
-      (Qa := fun _ (p : (HybHsT ℓ Pt).denote × fig8PubAdT.denote × ℕ × wireSaltCtT.denote) =>
-        (∀ r ∈ p.1.2.1.1, HybRecOK ℓ qR r) ∧
-        Fig8PubAdBound (sessQueryMaxSlot ℓ n) p.2.1 ∧
-        WireSaltCtBound (sessQueryMaxSlot ℓ n) p.2.2.2)
-      (liftE_noOpE_hyb_ok idOf K sampL queryM
-        (by simp only [noOpE, hst_no, hqry_no, Bool.and_self])
-        (fun ρ hp hρ => ⟨(hP ρ hp hρ).1, (hP ρ hp hρ).2.1⟩)
-        (fun ρ hp hρ => (hP ρ hp hρ).2.2))
-      (liftE_letE_hyb_ok idOf K sampL queryM
-        (Qa := fun _ (qy : fig8PubAdT.denote × ℕ × wireSaltCtT.denote) =>
-          Fig8PubAdBound (sessQueryMaxSlot ℓ n) qy.1 ∧
-          WireSaltCtBound (sessQueryMaxSlot ℓ n) qy.2.2)
-        (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-          (fun ρ1 hp1 _ => by cases ρ1 with | cons p _ => exact hp1.2.2))
-        (liftE_findB_ok K qR qR rfl hqRec (fits_of_lt_2pow64 hWin hqR)
-          (ElemOK := fun _ r => HybRecOK ℓ qR r)
-          (fun ρ2 hp2 _ => by
-            cases ρ2 with | cons qy ρ1 => cases ρ1 with | cons p _ =>
-              exact ⟨trivial, List.length_take_le qR p.1.2.1.1,
-                fun r hr => hp2.1.2.1 r (List.mem_of_mem_take hr)⟩)
-          (hRec.conseq
-            (fun ρ3 ⟨hp2, hr⟩ => by
-              cases ρ3 with | cons r ρ2 => cases ρ2 with | cons qy _ =>
-                exact ⟨hr, hp2.2.1, hp2.2.2⟩)
-            (fun _ _ _ _ => trivial) le_rfl)))
-  · omega
+      (qR * 2 ^ 30) :=
+  inTransit_ok idOf K sampL queryM false hWin hPtF hℓ hW qR hqR st qry hst_no hqry_no hP
 
 theorem anyInTransitE_ok (hWin : RAMWordWindow w)
     (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
@@ -2028,49 +1550,8 @@ theorem anyInTransitE_ok (hWin : RAMWordWindow w)
       (anyInTransitE (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
         qR st qry)
       (fun _ _ => True)
-      (qR * 2 ^ 30) := by
-  have hqRec : qFree K.tbl
-      (compilePureExpr MB
-        (recMatchesE (CK := BitVec 256) (MK := BitVec 256)
-          (AD := Header Pt × LibsignalMsgPublicPart) (M := Plain ℓ) (C := LCt)
-          (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-          (Γ := .prod hsTy (.prod (.base .ad) (.prod .nat (.base .ct))) :: Γ))) = false := by
-    dsimp only [recMatchesE, CryptoGames.FSAEAD.Thm5.Costed.eqAdE, CryptoGames.FSAEAD.Thm5.Costed.eqCE,
-      HOps0, Ops.sum, prgOps, otccaOps, Sum.elim, recAd, recCt, Expr.v0, Expr.v1, compilePureExpr,
-      mkHybMacroBundle, hybOpMacro, qFree, Expr.wkTop1, mapPureVar]
-    rw [qFree_renameM]; rfl
-  have hRec := (recMatchesE_ok idOf K sampL queryM hWin hPtF hℓ hW qR
-    (Γ := .prod hsTy (.prod (.base .ad) (.prod .nat (.base .ct))) :: Γ)).conseq
-    (B' := 2 ^ 30) (fun _ h => h) (fun _ _ _ _ => trivial) (by omega)
-  dsimp only [anyInTransitE, callE, anyInTransitBody]
-  apply hybExprOK.weaken_B
-  · exact liftE_letE_hyb_ok idOf K sampL queryM
-      (Qa := fun _ (p : (HybHsT ℓ Pt).denote × fig8PubAdT.denote × ℕ × wireSaltCtT.denote) =>
-        (∀ r ∈ p.1.2.1.1, HybRecOK ℓ qR r) ∧
-        Fig8PubAdBound (sessQueryMaxSlot ℓ n) p.2.1 ∧
-        WireSaltCtBound (sessQueryMaxSlot ℓ n) p.2.2.2)
-      (liftE_noOpE_hyb_ok idOf K sampL queryM
-        (by simp only [noOpE, hst_no, hqry_no, Bool.and_self])
-        (fun ρ hp hρ => ⟨(hP ρ hp hρ).1, (hP ρ hp hρ).2.1⟩)
-        (fun ρ hp hρ => (hP ρ hp hρ).2.2))
-      (liftE_letE_hyb_ok idOf K sampL queryM
-        (Qa := fun _ (qy : fig8PubAdT.denote × ℕ × wireSaltCtT.denote) =>
-          Fig8PubAdBound (sessQueryMaxSlot ℓ n) qy.1 ∧
-          WireSaltCtBound (sessQueryMaxSlot ℓ n) qy.2.2)
-        (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-          (fun ρ1 hp1 _ => by cases ρ1 with | cons p _ => exact hp1.2.2))
-        (liftE_anyB_ok K qR qR rfl hqRec (fits_of_lt_2pow64 hWin hqR)
-          (ElemOK := fun _ r => HybRecOK ℓ qR r)
-          (fun ρ2 hp2 _ => by
-            cases ρ2 with | cons qy ρ1 => cases ρ1 with | cons p _ =>
-              exact ⟨trivial, List.length_take_le qR p.1.2.1.1,
-                fun r hr => hp2.1.2.1 r (List.mem_of_mem_take hr)⟩)
-          (hRec.conseq
-            (fun ρ3 ⟨hp2, hr⟩ => by
-              cases ρ3 with | cons r ρ2 => cases ρ2 with | cons qy _ =>
-                exact ⟨hr, hp2.2.1, hp2.2.2⟩)
-            (fun _ _ _ _ => trivial) le_rfl)))
-  · omega
+      (qR * 2 ^ 30) :=
+  inTransit_ok idOf K sampL queryM true hWin hPtF hℓ hW qR hqR st qry hst_no hqry_no hP
 
 /-! ### Key-Chain & Skipped-Key Subroutines (`genStepKcBody`, `genUpToC`, `revealBody`, `chainFromC`, `senderKeyBody`, `prependNewSkippedBody`, `corruptReceiverDBody`) -/
 
@@ -2087,141 +1568,44 @@ theorem genStepKcBody_ok (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
         y.1.1 ≤ N + 1 ∧ HybSlotOK y.2)
       1300000 := by
   have h1 : Fits w 1 := fits_of_lt_2pow64 hWin (by decide)
-  have hAddFits : ∀ k : ℕ, k ≤ N → Fits w (k + 1) :=
-    fun k hk => fits_of_lt_2pow64 hWin (by omega)
+  have hAddFits : ∀ k : ℕ, k ≤ N → Fits w (k + 1) := fun k hk => fits_of_lt_2pow64 hWin (by omega)
   dsimp only [genStepKcBody]
   apply hybCompOK.weaken_B
-  · apply liftC_caseSum_hyb_ok idOf K sampL queryM
-      (Pl := fun _ _ => True)
-      (Pr := fun _ (s2 : BitVec 256 ⊕ (ℕ × BitVec 256 × BitVec 256)) =>
-        ∀ pm, s2 = Sum.inr pm → pm.1 < 2 ^ 60)
-    · exact liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-        (fun ρ hp _ => ⟨fun _ _ => trivial,
-          fun s2 hs2 pm hpm => by
-            cases ρ with | cons ks _ =>
-              dsimp only [Expr.v0, compilePureExpr, Expr.eval, mapPureVar] at hs2
-              simp only [env_get_cons_zero] at hs2
-              simp only [envHd_cons] at hp
-              exact hp.2 pm (by rw [hs2, hpm])⟩)
-    · exact liftC_ite_hyb_ok idOf K sampL queryM (Pt_t := fun _ => True) (Pt_f := fun _ => True)
-        (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-          (fun _ _ _ => ⟨fun _ => trivial, fun _ => trivial⟩))
-        (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True)
-          (liftC_sampleBv256_hyb_ok idOf K sampL queryM hWin false _)
+  · exact liftC_caseSum_hyb_ok idOf K sampL queryM (Pl := fun _ _ => True)
+      (Pr := fun _ (s2 : BitVec 256 ⊕ (ℕ × BitVec 256 × BitVec 256)) => ∀ pm, s2 = Sum.inr pm → pm.1 < 2 ^ 60)
+      (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
+        (fun ρ hp _ => ⟨fun _ _ => trivial, fun s2 hs2 pm hpm => by cases ρ; exact hp.2 pm (hs2.trans (congrArg Sum.inr hpm))⟩))
+      (hIteT idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, trivial⟩)
+        (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True) (liftC_sampleBv256_hyb_ok idOf K sampL queryM hWin false _)
           (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
-            (fun ρ2 hp2 _ => by
-              cases ρ2 with | cons _ ρ1 => cases ρ1 with | cons _ ρ0 => cases ρ0 with | cons ks _ =>
-                simp only [envHd_cons, envTl_cons] at hp2
-                dsimp only [appendKcE, Expr.v2, compilePureExpr, exprFitsW, Expr.eval, mapPureVar]
-                simp only [env_get_cons_zero, env_get_cons_succ]
-                exact ⟨⟨⟨trivial, h1, hAddFits ks.1.1 hp2.1.1.1.1⟩, ⟨trivial, trivial, trivial⟩⟩,
-                  trivial⟩)
-            (fun ρ2 hp2 _ => by
-              cases ρ2 with | cons _ ρ1 => cases ρ1 with | cons _ ρ0 => cases ρ0 with | cons ks _ =>
-                simp only [envHd_cons, envTl_cons] at hp2
-                dsimp only [appendKcE, Expr.v0, Expr.v2, compilePureExpr, Expr.eval, mapPureVar]
-                simp only [env_get_cons_zero, env_get_cons_succ]
-                exact ⟨Nat.succ_le_succ hp2.1.1.1.1, fun _ h => nomatch h⟩)))
-        (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True)
-          (liftC_sampleBv256_hyb_ok idOf K sampL queryM hWin true _)
-          (liftC_ret_hyb_ok idOf K sampL queryM
-            (liftE_letE_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True)
-              (liftE_compileOp_ok (Pa := fun _ => True) idOf K sampL queryM (.inl ()) _
-                (liftE_noOpE_hyb_ok idOf K sampL queryM rfl
-                  (fun _ _ _ => ⟨trivial, trivial⟩) (fun _ _ _ => trivial))
-                (op_prgGen_ok idOf K hWin hℓ hW))
-              (liftE_noOpE_hyb_ok idOf K sampL queryM rfl
-                (fun ρ3 hp3 _ => by
-                  cases ρ3 with | cons _ ρ2 => cases ρ2 with | cons _ ρ1 =>
-                    cases ρ1 with | cons _ ρ0 => cases ρ0 with | cons ks _ =>
-                      simp only [envHd_cons, envTl_cons] at hp3
-                      dsimp only [appendKcE, Expr.v0, Expr.v3, compilePureExpr, exprFitsW,
-                        Expr.eval, mapPureVar]
-                      simp only [env_get_cons_zero, env_get_cons_succ]
-                      exact ⟨⟨⟨trivial, h1, hAddFits ks.1.1 hp3.1.1.1.1.1⟩,
-                        ⟨trivial, trivial, trivial⟩⟩, trivial⟩)
-                (fun ρ3 hp3 _ => by
-                  cases ρ3 with | cons _ ρ2 => cases ρ2 with | cons _ ρ1 =>
-                    cases ρ1 with | cons _ ρ0 => cases ρ0 with | cons ks _ =>
-                      simp only [envHd_cons, envTl_cons] at hp3
-                      dsimp only [appendKcE, Expr.v0, Expr.v3, compilePureExpr, Expr.eval,
-                        mapPureVar]
-                      simp only [env_get_cons_zero, env_get_cons_succ]
-                      exact ⟨Nat.succ_le_succ hp3.1.1.1.1.1, fun _ h => nomatch h⟩)))))
-    · exact liftC_caseSum_hyb_ok idOf K sampL queryM
-        (Pl := fun _ _ => True)
-        (Pr := fun _ (pm : ℕ × BitVec 256 × BitVec 256) => pm.1 < 2 ^ 60)
-        (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-          (fun ρ1 hp1 _ => by
-            cases ρ1 with | cons s2 _ =>
-              simp only [envHd_cons] at hp1
-              dsimp only [Expr.v0, compilePureExpr, Expr.eval, mapPureVar]
-              simp only [env_get_cons_zero]
-              exact ⟨fun _ _ => trivial, fun pm hpm => hp1.2 pm hpm⟩))
-        (liftC_ret_hyb_ok idOf K sampL queryM
-          (liftE_letE_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True)
+            (fun ρ2 hp2 _ => by cases ρ2 with | cons _ _r0 => cases _r0 with | cons _ _r1 => cases _r1 with | cons ks _ => exact ⟨⟨⟨trivial, h1, hAddFits ks.1.1 hp2.1.1.1.1⟩, ⟨trivial, trivial, trivial⟩⟩, trivial⟩)
+            (fun ρ2 hp2 _ => by cases ρ2 with | cons _ _r0 => cases _r0 with | cons _ _r1 => cases _r1 with | cons ks _ => exact ⟨Nat.succ_le_succ hp2.1.1.1.1, fun _ h => nomatch h⟩)))
+        (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True) (liftC_sampleBv256_hyb_ok idOf K sampL queryM hWin true _)
+          (liftC_ret_hyb_ok idOf K sampL queryM (liftE_letE_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True)
             (liftE_compileOp_ok (Pa := fun _ => True) idOf K sampL queryM (.inl ()) _
-              (liftE_noOpE_hyb_ok idOf K sampL queryM rfl
-                (fun _ _ _ => ⟨trivial, trivial⟩) (fun _ _ _ => trivial))
-              (op_prgGen_ok idOf K hWin hℓ hW))
+              (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, trivial⟩) (fun _ _ _ => trivial)) (op_prgGen_ok idOf K hWin hℓ hW))
             (liftE_noOpE_hyb_ok idOf K sampL queryM rfl
-              (fun ρ3 hp3 _ => by
-                cases ρ3 with | cons _ ρ2 => cases ρ2 with | cons _ ρ1 =>
-                  cases ρ1 with | cons _ ρ0 => cases ρ0 with | cons ks _ =>
-                    simp only [envHd_cons, envTl_cons] at hp3
-                    dsimp only [appendKcE, Expr.v0, Expr.v3, compilePureExpr, exprFitsW, Expr.eval,
-                      mapPureVar]
-                    simp only [env_get_cons_zero, env_get_cons_succ]
-                    exact ⟨⟨⟨trivial, h1, hAddFits ks.1.1 hp3.1.1.1.1⟩,
-                      ⟨trivial, trivial, trivial⟩⟩, trivial⟩)
-              (fun ρ3 hp3 _ => by
-                cases ρ3 with | cons _ ρ2 => cases ρ2 with | cons _ ρ1 =>
-                  cases ρ1 with | cons _ ρ0 => cases ρ0 with | cons ks _ =>
-                    simp only [envHd_cons, envTl_cons] at hp3
-                    dsimp only [appendKcE, Expr.v0, Expr.v3, compilePureExpr, Expr.eval,
-                      mapPureVar]
-                    simp only [env_get_cons_zero, env_get_cons_succ]
-                    exact ⟨Nat.succ_le_succ hp3.1.1.1.1, fun _ h => nomatch h⟩))))
-        (liftC_ite_hyb_ok idOf K sampL queryM (Pt_t := fun _ => True) (Pt_f := fun _ => True)
-          (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-            (fun _ _ _ => ⟨fun _ => trivial, fun _ => trivial⟩))
-          (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True)
-            (liftC_sampleBv256_hyb_ok idOf K sampL queryM hWin false _)
+              (fun ρ3 hp3 _ => by cases ρ3 with | cons _ _r0 => cases _r0 with | cons _ _r1 => cases _r1 with | cons _ _r2 => cases _r2 with | cons ks _ => exact ⟨⟨⟨trivial, h1, hAddFits ks.1.1 hp3.1.1.1.1.1⟩, ⟨trivial, trivial, trivial⟩⟩, trivial⟩)
+              (fun ρ3 hp3 _ => by cases ρ3 with | cons _ _r0 => cases _r0 with | cons _ _r1 => cases _r1 with | cons _ _r2 => cases _r2 with | cons ks _ => exact ⟨Nat.succ_le_succ hp3.1.1.1.1.1, fun _ h => nomatch h⟩))))))
+      (liftC_caseSum_hyb_ok idOf K sampL queryM (Pl := fun _ _ => True) (Pr := fun _ (pm : ℕ × BitVec 256 × BitVec 256) => pm.1 < 2 ^ 60)
+        (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial) (fun ρ1 hp1 _ => by cases ρ1; exact ⟨fun _ _ => trivial, hp1.2⟩))
+        (liftC_ret_hyb_ok idOf K sampL queryM (liftE_letE_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True)
+          (liftE_compileOp_ok (Pa := fun _ => True) idOf K sampL queryM (.inl ()) _
+            (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, trivial⟩) (fun _ _ _ => trivial)) (op_prgGen_ok idOf K hWin hℓ hW))
+          (liftE_noOpE_hyb_ok idOf K sampL queryM rfl
+            (fun ρ3 hp3 _ => by cases ρ3 with | cons _ _r0 => cases _r0 with | cons _ _r1 => cases _r1 with | cons _ _r2 => cases _r2 with | cons ks _ => exact ⟨⟨⟨trivial, h1, hAddFits ks.1.1 hp3.1.1.1.1⟩, ⟨trivial, trivial, trivial⟩⟩, trivial⟩)
+            (fun ρ3 hp3 _ => by cases ρ3 with | cons _ _r0 => cases _r0 with | cons _ _r1 => cases _r1 with | cons _ _r2 => cases _r2 with | cons ks _ => exact ⟨Nat.succ_le_succ hp3.1.1.1.1, fun _ h => nomatch h⟩))))
+        (hIteT idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, trivial⟩)
+          (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True) (liftC_sampleBv256_hyb_ok idOf K sampL queryM hWin false _)
             (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
+              (fun ρ3 hp3 _ => by cases ρ3 with | cons _ _r0 => cases _r0 with | cons _ _r1 => cases _r1 with | cons _ _r2 => cases _r2 with | cons ks _ => exact ⟨⟨⟨trivial, h1, hAddFits ks.1.1 hp3.1.1.1.1.1⟩, ⟨trivial, trivial, trivial⟩⟩, trivial⟩)
               (fun ρ3 hp3 _ => by
-                cases ρ3 with | cons _ ρ2 => cases ρ2 with | cons _ ρ1 =>
-                  cases ρ1 with | cons _ ρ0 => cases ρ0 with | cons ks _ =>
-                    simp only [envHd_cons, envTl_cons] at hp3
-                    dsimp only [appendKcE, Expr.v0, Expr.v3, compilePureExpr, exprFitsW, Expr.eval,
-                      mapPureVar]
-                    simp only [env_get_cons_zero, env_get_cons_succ]
-                    exact ⟨⟨⟨trivial, h1, hAddFits ks.1.1 hp3.1.1.1.1.1⟩,
-                      ⟨trivial, trivial, trivial⟩⟩, trivial⟩)
-              (fun ρ3 hp3 _ => by
-                cases ρ3 with | cons _ ρ2 => cases ρ2 with | cons pm ρ1 =>
-                  cases ρ1 with | cons _ ρ0 => cases ρ0 with | cons ks _ =>
-                    simp only [envHd_cons, envTl_cons] at hp3
-                    dsimp only [appendKcE, Expr.v0, Expr.v1, Expr.v3, compilePureExpr, Expr.eval,
-                      mapPureVar]
-                    simp only [env_get_cons_zero, env_get_cons_succ]
-                    refine ⟨Nat.succ_le_succ hp3.1.1.1.1.1, fun pm' hpm' => ?_⟩
-                    injection hpm' with h1'; injection h1' with h2'; subst h2'
-                    exact hp3.1.1.2)))
+                cases ρ3 with | cons _ _r0 => cases _r0 with | cons pm _r1 => cases _r1 with | cons _ _r2 => cases _r2 with | cons ks _ =>
+                  refine ⟨Nat.succ_le_succ hp3.1.1.1.1.1, fun pm' hpm' => ?_⟩
+                  injection hpm' with h1'; injection h1' with h2'; subst h2'; exact hp3.1.1.2)))
           (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
-            (fun ρ2 hp2 _ => by
-              cases ρ2 with | cons _ ρ1 => cases ρ1 with | cons _ ρ0 => cases ρ0 with | cons ks _ =>
-                simp only [envHd_cons, envTl_cons] at hp2
-                dsimp only [appendKcE, Expr.v0, Expr.v2, compilePureExpr, exprFitsW, Expr.eval,
-                  mapPureVar]
-                simp only [env_get_cons_zero, env_get_cons_succ]
-                exact ⟨⟨⟨trivial, h1, hAddFits ks.1.1 hp2.1.1.1.1⟩, ⟨trivial, trivial, trivial⟩⟩,
-                  trivial⟩)
-            (fun ρ2 hp2 _ => by
-              cases ρ2 with | cons _ ρ1 => cases ρ1 with | cons _ ρ0 => cases ρ0 with | cons ks _ =>
-                simp only [envHd_cons, envTl_cons] at hp2
-                dsimp only [appendKcE, Expr.v0, Expr.v2, compilePureExpr, Expr.eval, mapPureVar]
-                simp only [env_get_cons_zero, env_get_cons_succ]
-                exact ⟨Nat.succ_le_succ hp2.1.1.1.1, fun _ h => nomatch h⟩)))
+            (fun ρ2 hp2 _ => by cases ρ2 with | cons _ _r0 => cases _r0 with | cons _ _r1 => cases _r1 with | cons ks _ => exact ⟨⟨⟨trivial, h1, hAddFits ks.1.1 hp2.1.1.1.1⟩, ⟨trivial, trivial, trivial⟩⟩, trivial⟩)
+            (fun ρ2 hp2 _ => by cases ρ2 with | cons _ _r0 => cases _r0 with | cons _ _r1 => cases _r1 with | cons ks _ => exact ⟨Nat.succ_le_succ hp2.1.1.1.1, fun _ h => nomatch h⟩))))
   · omega
 
 theorem genUpToC_ok (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
@@ -2246,57 +1630,23 @@ theorem genUpToC_ok (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
         s'.1.2.2.1.1 ≤ N + (maxSkip + 1) ∧
         HybSlotOK s'.2)
       ((maxSkip + 1) * 1300000 + 64) := by
-  have hFitIter : Fits w (maxSkip + 1) := fits_of_lt_2pow64 hWin (by omega)
-  have hFitJ : Fits w jPos := fits_of_lt_2pow64 hWin (by omega)
-  dsimp only [genUpToC]
+  dsimp only [genUpToC, genUpToBody]
   apply hybCompOK.weaken_B
-  · apply liftC_callC_noOpE_ok idOf K sampL queryM
-      (by simp only [noOpE, hi_no, hs_no, Bool.and_self])
-      (Qa := fun ρ (is : ℕ × (HybStT ℓ Pt).denote) =>
-        is.2 = (compilePureExpr MB s).eval ρ ∧ is.2.1.2.2.1.1 ≤ N ∧ HybSlotOK is.2.2)
-    · exact fun ρ hp hρ =>
-        ⟨⟨(hP ρ hp hρ).1, (hP ρ hp hρ).2.1⟩, rfl, (hP ρ hp hρ).2.2.1, (hP ρ hp hρ).2.2.2⟩
-    · dsimp only [genUpToBody]
-      exact liftC_bind_hyb_ok idOf K sampL queryM
-        (Qa := fun _ _ => True)
-        (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, hFitJ⟩)
-          (fun _ _ _ => trivial))
-        (liftC_bind_hyb_ok idOf K sampL queryM
-          (Qa := fun _ (ks : (HybKcT ℓ Pt).denote × (HybSlotT ℓ Pt).denote) =>
-            ks.1.1 ≤ N + (maxSkip + 1) ∧ HybSlotOK ks.2)
-          (liftC_iter_hyb_noOpE_ok idOf K sampL queryM rfl
-            (fun _ j (ks : (HybKcT ℓ Pt).denote × (HybSlotT ℓ Pt).denote) =>
-              ks.1.1 ≤ N + j ∧ HybSlotOK ks.2) hFitIter
-            (fun ρ1 hp1 _ => by
-              cases ρ1 with | cons _ ρ0 => cases ρ0 with | cons is _ =>
-                simp only [envHd_cons, envTl_cons] at hp1
-                dsimp only [hsNKeys, hsKeysT, Expr.v1, compilePureExpr, Expr.eval, mapPureVar]
-                simp only [env_get_cons_zero, env_get_cons_succ]
-                exact ⟨⟨⟨trivial, trivial⟩, trivial⟩, hp1.1.2.2.1, hp1.1.2.2.2⟩)
-            (fun j hj => liftC_ite_hyb_ok idOf K sampL queryM
-              (Pt_t := fun _ => True) (Pt_f := fun _ => True)
-              (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-                (fun _ _ _ => ⟨fun _ => trivial, fun _ => trivial⟩))
-              ((genStepKcBody_ok idOf K sampL queryM hWin hℓ hW (N := N + j) (by omega)).conseq
-                (fun _ h => h.1.2)
-                (fun _ _ _ hy => hy) le_rfl)
-              (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-                (fun ρ2 hp2 _ => by
-                  cases ρ2 with | cons ks _ =>
-                    simp only [envHd_cons] at hp2
-                    dsimp only [Expr.v0, compilePureExpr, Expr.eval, mapPureVar]
-                    simp only [env_get_cons_zero]
-                    exact ⟨hp2.1.2.1.trans (Nat.le_succ _), hp2.1.2.2⟩)))
+  · exact liftC_callC_noOpE_ok idOf K sampL queryM (by simp only [noOpE, hi_no, hs_no, Bool.and_self])
+      (Qa := fun ρ (is : ℕ × (HybStT ℓ Pt).denote) => is.2 = (compilePureExpr MB s).eval ρ ∧ is.2.1.2.2.1.1 ≤ N ∧ HybSlotOK is.2.2)
+      (fun ρ hp hρ => ⟨⟨(hP ρ hp hρ).1, (hP ρ hp hρ).2.1⟩, rfl, (hP ρ hp hρ).2.2.1, (hP ρ hp hρ).2.2.2⟩)
+      (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True)
+        (hRetT idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, fits_of_lt_2pow64 hWin (by omega)⟩))
+        (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ (ks : (HybKcT ℓ Pt).denote × (HybSlotT ℓ Pt).denote) => ks.1.1 ≤ N + (maxSkip + 1) ∧ HybSlotOK ks.2)
+          (liftC_iter_hyb_noOpE_ok idOf K sampL queryM rfl (fun _ j (ks : (HybKcT ℓ Pt).denote × (HybSlotT ℓ Pt).denote) => ks.1.1 ≤ N + j ∧ HybSlotOK ks.2)
+            (fits_of_lt_2pow64 hWin (by omega))
+            (fun ρ1 hp1 _ => by cases ρ1 with | cons _ _r0 => cases _r0 with | cons is _ => simp only [envHd_cons, envTl_cons] at hp1; dsimp only [hsNKeys, hsKeysT, Expr.v1, compilePureExpr, Expr.eval, mapPureVar]; simp only [env_get_cons_zero, env_get_cons_succ]; exact ⟨⟨⟨trivial, trivial⟩, trivial⟩, hp1.1.2.2.1, hp1.1.2.2.2⟩)
+            (fun j hj => hIteT idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, trivial⟩)
+              ((genStepKcBody_ok idOf K sampL queryM hWin hℓ hW (N := N + j) (by omega)).conseq (fun _ h => h.1.2) (fun _ _ _ hy => hy) le_rfl)
+              (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial) (fun ρ2 hp2 _ => by cases ρ2; simp only [envHd_cons] at hp2; dsimp only [Expr.v0, compilePureExpr, Expr.eval, mapPureVar]; simp only [env_get_cons_zero]; exact ⟨hp2.1.2.1.trans (Nat.le_succ _), hp2.1.2.2⟩)))
             (fun _ _ _ hy => hy))
-          (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
-            (fun _ _ _ => ⟨⟨trivial, ⟨trivial, ⟨trivial, trivial⟩⟩⟩, trivial⟩)
-            (fun ρ3 hp3 _ => by
-              cases ρ3 with | cons ks ρ2 => cases ρ2 with | cons _ ρ1 => cases ρ1 with | cons is _ =>
-                simp only [envHd_cons, envTl_cons] at hp3 ⊢
-                dsimp only [withKcE, Expr.v0, Expr.v2, compilePureExpr, Expr.eval, mapPureVar]
-                simp only [env_get_cons_zero, env_get_cons_succ]
-                have hs_eq := hp3.1.1.2.1
-                exact ⟨by rw [← hs_eq], by rw [← hs_eq], by rw [← hs_eq], hp3.2.1, hp3.2.2⟩)))
+          (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => by triv_t)
+            (fun ρ3 hp3 _ => by cases ρ3 with | cons _ _r0 => cases _r0 with | cons _ _r1 => cases _r1 with | cons _ _ => simp only [envHd_cons, envTl_cons] at hp3 ⊢; dsimp only [withKcE, Expr.v0, Expr.v2, compilePureExpr, Expr.eval, mapPureVar]; simp only [env_get_cons_zero, env_get_cons_succ]; have h := hp3.1.1.2.1; exact ⟨by rw [← h], by rw [← h], by rw [← h], hp3.2.1, hp3.2.2⟩))))
   · simp only [Nat.max_eq_left (Nat.zero_le _), Nat.zero_add]; omega
 
 theorem revealBody_ok (hWin : RAMWordWindow w) {Γ : List (Ty (HSig0 Pt ℓ))} :
@@ -2310,45 +1660,15 @@ theorem revealBody_ok (hWin : RAMWordWindow w) {Γ : List (Ty (HSig0 Pt ℓ))} :
       64 := by
   dsimp only [revealBody]
   apply hybCompOK.weaken_B
-  · exact liftC_caseSum_hyb_ok idOf K sampL queryM
-      (Pl := fun _ _ => True)
-      (Pr := fun _ (s2 : BitVec 256 ⊕ (ℕ × BitVec 256 × BitVec 256)) =>
-        ∀ pm, s2 = Sum.inr pm → pm.1 < 2 ^ 60)
-      (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-        (fun ρ hp _ => ⟨fun _ _ => trivial, fun s2 hs2 pm hpm => by
-          cases ρ with | cons s _ =>
-            dsimp only [Expr.v0, compilePureExpr, Expr.eval, mapPureVar] at hs2
-            simp only [env_get_cons_zero] at hs2
-            simp only [envHd_cons] at hp
-            exact hp pm (by rw [hs2, hpm])⟩))
-      (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True)
-        (liftC_sampleBv256_hyb_ok idOf K sampL queryM hWin true _)
-        (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
-          (fun _ _ _ => ⟨trivial, ⟨trivial, trivial⟩⟩)
-          (fun ρ2 _ _ => by
-            cases ρ2 with | cons _ ρ1 => cases ρ1 with | cons _ ρ0 => cases ρ0 with | cons s _ =>
-              dsimp only [Expr.v0, Expr.v2, compilePureExpr, Expr.eval, mapPureVar]
-              simp only [env_get_cons_zero, env_get_cons_succ, envHd_cons, envTl_cons]
-              exact ⟨trivial, fun _ h => nomatch h⟩)))
-      (liftC_caseSum_hyb_ok idOf K sampL queryM (Pl := fun _ _ => True) (Pr := fun _ _ => True)
-        (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-          (fun _ _ _ => ⟨fun _ _ => trivial, fun _ _ => trivial⟩))
-        (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => by exact ⟨trivial, trivial⟩)
-          (fun ρ2 hp2 _ => by
-            cases ρ2 with | cons _ ρ1 => cases ρ1 with | cons _ ρ0 => cases ρ0 with | cons s _ =>
-              dsimp only [Expr.v0, Expr.v2, compilePureExpr, Expr.eval, mapPureVar]
-              simp only [env_get_cons_zero, env_get_cons_succ, envHd_cons, envTl_cons] at hp2 ⊢
-              exact ⟨trivial, hp2.1.1⟩))
-        (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True)
-          (liftC_sampleBv256_hyb_ok idOf K sampL queryM hWin true _)
-          (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
-            (fun _ _ _ => ⟨trivial, ⟨trivial, trivial⟩⟩)
-            (fun ρ3 _ _ => by
-              cases ρ3 with | cons _ ρ2 => cases ρ2 with | cons _ ρ1 =>
-                cases ρ1 with | cons _ ρ0 => cases ρ0 with | cons s _ =>
-                  dsimp only [Expr.v0, Expr.v3, compilePureExpr, Expr.eval, mapPureVar]
-                  simp only [env_get_cons_zero, env_get_cons_succ, envHd_cons, envTl_cons]
-                  exact ⟨trivial, fun _ h => nomatch h⟩))))
+  · exact liftC_caseSum_hyb_ok idOf K sampL queryM (Pl := fun _ _ => True)
+      (Pr := fun _ (s2 : BitVec 256 ⊕ (ℕ × BitVec 256 × BitVec 256)) => ∀ pm, s2 = Sum.inr pm → pm.1 < 2 ^ 60)
+      (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial) (fun ρ hp _ => ⟨fun _ _ => trivial, fun s2 hs2 pm hpm => by cases ρ; exact hp pm (hs2.trans (congrArg Sum.inr hpm))⟩))
+      (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True) (liftC_sampleBv256_hyb_ok idOf K sampL queryM hWin true _)
+        (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => by triv_t) (fun ρ2 _ _ => by cases ρ2 with | cons _ _r0 => cases _r0 with | cons _ _r1 => cases _r1 with | cons _ _ => exact ⟨rfl, fun _ h => nomatch h⟩)))
+      (hSumT idOf K sampL queryM rfl (fun _ _ _ => trivial)
+        (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => by triv_t) (fun ρ2 hp2 _ => by cases ρ2 with | cons _ _r0 => cases _r0 with | cons _ _r1 => cases _r1 with | cons _ _ => exact ⟨rfl, hp2.1.1⟩))
+        (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True) (liftC_sampleBv256_hyb_ok idOf K sampL queryM hWin true _)
+          (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => by triv_t) (fun ρ3 _ _ => by cases ρ3 with | cons _ _r0 => cases _r0 with | cons _ _r1 => cases _r1 with | cons _ _r2 => cases _r2 with | cons _ _ => exact ⟨rfl, fun _ h => nomatch h⟩))))
   · omega
 
 theorem chainFromC_ok (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
@@ -2370,84 +1690,38 @@ theorem chainFromC_ok (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
         (Γ := Γ) fuel cE wE mE)
       (fun _ _ => True)
       (fuel * 1300000 + 64) := by
-  have hFitFuel : Fits w fuel := fits_of_lt_2pow64 hWin (by omega)
   have hFit0 : Fits w 0 := fits_of_lt_2pow64 hWin (by decide)
   have hFit1 : Fits w 1 := fits_of_lt_2pow64 hWin (by decide)
-  dsimp only [chainFromC]
+  dsimp only [chainFromC, chainFromBody]
   apply hybCompOK.weaken_B
-  · apply liftC_callC_noOpE_ok idOf K sampL queryM
-      (by simp only [noOpE, hc_no, hw_no, hm_no, Bool.and_self])
+  · exact liftC_callC_noOpE_ok idOf K sampL queryM (by simp only [noOpE, hc_no, hw_no, hm_no, Bool.and_self])
       (Qa := fun _ (cwm : ℕ × BitVec 256 × ℕ) => cwm.1 < 2 ^ 50)
-    · exact fun ρ hp hρ =>
-        ⟨⟨(hP ρ hp hρ).1, ⟨(hP ρ hp hρ).2.1, (hP ρ hp hρ).2.2.1⟩⟩, (hP ρ hp hρ).2.2.2⟩
-    · dsimp only [chainFromBody]
-      exact liftC_bind_hyb_ok idOf K sampL queryM
-        (Qa := fun _ (step : ℕ × BitVec 256) => step.1 ≤ fuel)
-        (liftC_iter_hyb_noOpE_ok idOf K sampL queryM rfl
-          (fun _ j (step : ℕ × BitVec 256) => step.1 ≤ j) hFitFuel
+      (fun ρ hp hρ => ⟨⟨(hP ρ hp hρ).1, ⟨(hP ρ hp hρ).2.1, (hP ρ hp hρ).2.2.1⟩⟩, (hP ρ hp hρ).2.2.2⟩)
+      (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ (step : ℕ × BitVec 256) => step.1 ≤ fuel)
+        (liftC_iter_hyb_noOpE_ok idOf K sampL queryM rfl (fun _ j (step : ℕ × BitVec 256) => step.1 ≤ j) (fits_of_lt_2pow64 hWin (by omega))
           (fun _ _ _ => ⟨⟨hFit0, trivial⟩, le_rfl⟩)
           (fun j hj => by
-            have hqGen : qFree K.tbl
-                (compilePureExpr MB
-                  (CryptoGames.FSAEAD.Thm5.Costed.prgGenE
-                    (CK := BitVec 256) (MK := BitVec 256)
-                    (AD := Header Pt × LibsignalMsgPublicPart) (M := Plain ℓ) (C := LCt)
-                    (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
-                    (.pair (.add (.fst (.var (.succ .zero))) (.fst (.var .zero)))
-                      (.snd (.var .zero))) :
-                    Expr (HOps0 C ℓ encT idOf)
-                      (.prod .nat (.base .ss) :: .prod .nat (.prod (.base .ss) .nat) :: Γ)
-                      (.prod (.base .ss) (.base .rs)))) = false := by
-              dsimp only [CryptoGames.FSAEAD.Thm5.Costed.prgGenE, HOps0, Ops.sum, prgOps, otccaOps,
-                Sum.elim, compilePureExpr, mkHybMacroBundle, hybOpMacro, qFree, Expr.wkTop1,
-                mapPureVar]
-              rw [qFree_renameM]; rfl
-            exact liftC_ret_hyb_ok idOf K sampL queryM
-              (liftE_ite_hyb_ok idOf K sampL queryM
-                (Pt_t := fun _ => True) (Pt_f := fun _ => True)
-                (by dsimp only [qFree, compilePureExpr, CryptoGames.FSAEAD.Thm5.Costed.prgGenE, HOps0, Ops.sum, prgOps, otccaOps, Sum.elim, mkHybMacroBundle, hybOpMacro, Expr.v0, Expr.v1, Expr.wkTop1, mapPureVar]; rw [qFree_renameM]; rfl)
+            have hqGen : qFree K.tbl (compilePureExpr MB (CryptoGames.FSAEAD.Thm5.Costed.prgGenE aeadR (lChainPRG C.F) 1 1
+                (.pair (.add (.fst (.var (.succ .zero))) (.fst (.var .zero))) (.snd (.var .zero))) :
+                HExpr (.prod .nat (.base .ss) :: .prod .nat (.prod (.base .ss) .nat) :: Γ) (.prod (.base .ss) (.base .rs)))) = false := by
+              dsimp only [CryptoGames.FSAEAD.Thm5.Costed.prgGenE, HOps0, Ops.sum, prgOps, otccaOps, Sum.elim, compilePureExpr, mkHybMacroBundle, hybOpMacro, qFree, Expr.wkTop1, mapPureVar]; rw [qFree_renameM]; rfl
+            exact liftC_ret_hyb_ok idOf K sampL queryM (liftE_ite_hyb_ok idOf K sampL queryM (Pt_t := fun _ => True) (Pt_f := fun _ => True)
+              (by dsimp only [CryptoGames.FSAEAD.Thm5.Costed.prgGenE, HOps0, Ops.sum, prgOps, otccaOps, Sum.elim, compilePureExpr, mkHybMacroBundle, hybOpMacro, qFree, Expr.wkTop1, mapPureVar, Expr.v0, Expr.v1]; rw [qFree_renameM]; rfl)
+              (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, trivial⟩) (fun _ _ _ => ⟨fun _ => trivial, fun _ => trivial⟩))
+              (liftE_pair_hyb_ok idOf K sampL queryM (Qx := fun _ n1 => n1 ≤ j + 1) (Qy := fun _ _ => True)
+                (by dsimp only [CryptoGames.FSAEAD.Thm5.Costed.prgGenE, HOps0, Ops.sum, prgOps, otccaOps, Sum.elim, compilePureExpr, mkHybMacroBundle, hybOpMacro, qFree, Expr.wkTop1, mapPureVar, Expr.v0, Expr.v1]; rw [qFree_renameM]; rfl)
                 (liftE_noOpE_hyb_ok idOf K sampL queryM rfl
-                  (fun _ _ _ => ⟨trivial, trivial⟩)
-                  (fun _ _ _ => ⟨fun _ => trivial, fun _ => trivial⟩))
-                (liftE_pair_hyb_ok idOf K sampL queryM
-                  (Qx := fun _ n1 => n1 ≤ j + 1) (Qy := fun _ _ => True)
-                  (by dsimp only [qFree, compilePureExpr, CryptoGames.FSAEAD.Thm5.Costed.prgGenE, HOps0, Ops.sum, prgOps, otccaOps, Sum.elim, mkHybMacroBundle, hybOpMacro, Expr.v0, Expr.v1, Expr.wkTop1, mapPureVar]; rw [qFree_renameM]; rfl)
+                  (fun ρ' hp' _ => by cases ρ' with | cons step _ => simp only [envHd_cons, envTl_cons] at hp'; have hs : step.1 ≤ j := hp'.1.2; have hs1 : Fits w (step.1 + 1) := fits_of_lt_2pow64 hWin (by omega); exact ⟨trivial, hFit1, hs1⟩)
+                  (fun ρ' hp' _ => by cases ρ'; simp only [envHd_cons, envTl_cons] at hp'; exact Nat.succ_le_succ hp'.1.2))
+                (liftE_fst_hyb_ok idOf K sampL queryM hqGen (liftE_compileOp_ok (Pa := fun _ => True) idOf K sampL queryM (.inl ()) _
                   (liftE_noOpE_hyb_ok idOf K sampL queryM rfl
-                    (fun ρ' hp' _ => by
-                      cases ρ' with | cons step _ =>
-                        simp only [envHd_cons] at hp'
-                        let s1 : ℕ := step.1
-                        have hs : s1 ≤ j := hp'.1.2
-                        have hsum : Fits w (s1 + 1) := fits_of_lt_2pow64 hWin (by omega)
-                        exact ⟨trivial, hFit1, hsum⟩)
-                    (fun ρ' hp' _ => by
-                      cases ρ' with | cons step _ =>
-                        simp only [envHd_cons] at hp'
-                        exact Nat.succ_le_succ hp'.1.2))
-                  (liftE_fst_hyb_ok idOf K sampL queryM hqGen
-                    (liftE_compileOp_ok (Pa := fun _ => True) idOf K sampL queryM (.inl ())
-                      (.pair (.add (.fst (.var (.succ .zero))) (.fst (.var .zero))) (.snd (.var .zero)))
-                      (liftE_noOpE_hyb_ok idOf K sampL queryM rfl
-                        (fun ρ' hp' _ => by
-                          cases ρ' with | cons step ρ1 => cases ρ1 with | cons cwm _ =>
-                            simp only [envHd_cons, envTl_cons] at hp'
-                            let c1 : ℕ := cwm.1
-                            let s1 : ℕ := step.1
-                            have hc : c1 < 2 ^ 50 := hp'.1.1.2
-                            have hs : s1 ≤ j := hp'.1.2
-                            have hsum : Fits w (c1 + s1) := fits_of_lt_2pow64 hWin (by omega)
-                            exact ⟨⟨trivial, trivial, hsum⟩, trivial⟩)
-                        (fun _ _ _ => trivial))
-                      (op_prgGen_ok idOf K hWin hℓ hW)))
-                  (fun _ _ _ hx _ => hx))
-                (liftE_noOpE_hyb_ok idOf K sampL queryM rfl
-                  (fun _ _ _ => trivial)
-                  (fun ρ' hp' _ => by
-                    cases ρ' with | cons step _ =>
-                      simp only [envHd_cons] at hp'
-                      exact hp'.1.2.trans (Nat.le_succ _)))))
+                    (fun ρ' hp' _ => by cases ρ' with | cons step _r0 => cases _r0 with | cons cwm _ => simp only [envHd_cons, envTl_cons] at hp'; have hc : cwm.1 < 2 ^ 50 := hp'.1.1.2; have hs : step.1 ≤ j := hp'.1.2; have hcs : Fits w (cwm.1 + step.1) := fits_of_lt_2pow64 hWin (by omega); exact ⟨⟨trivial, trivial, hcs⟩, trivial⟩)
+                    (fun _ _ _ => trivial))
+                  (op_prgGen_ok idOf K hWin hℓ hW)))
+                (fun _ _ _ hx _ => hx))
+              (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial) (fun ρ' hp' _ => by cases ρ'; simp only [envHd_cons, envTl_cons] at hp'; exact hp'.1.2.trans (Nat.le_succ _)))))
           (fun _ _ _ hy => hy))
-        (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial) (fun _ _ _ => trivial))
+        (hRetT idOf K sampL queryM rfl (fun _ _ _ => trivial)))
   · simp only [Nat.max_eq_left (Nat.zero_le _), Nat.zero_add, Nat.add_zero]; omega
 
 theorem senderKeyBody_ok (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
@@ -2463,52 +1737,19 @@ theorem senderKeyBody_ok (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
       (qR * 1300000 + 2 ^ 18) := by
   dsimp only [senderKeyBody]
   apply hybCompOK.weaken_B
-  · exact liftC_caseOpt_hyb_ok idOf K sampL queryM
-      (Pn := fun _ => True) (Ps := fun _ (c : ℕ) => c ≤ qR)
-      (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-        (fun ρ hp _ => ⟨fun _ => trivial, fun c hc => by
-          cases ρ with | cons s _ =>
-            dsimp only [hsCorrAt, Expr.v0, compilePureExpr, Expr.eval, mapPureVar] at hc
-            simp only [env_get_cons_zero] at hc
-            simp only [envHd_cons] at hp
-            exact hp.1 c hc⟩))
+  · exact liftC_caseOpt_hyb_ok idOf K sampL queryM (Pn := fun _ => True) (Ps := fun _ (c : ℕ) => c ≤ qR)
+      (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial) (fun ρ hp _ => ⟨fun _ => trivial, fun c hc => by cases ρ; exact hp.1 c hc⟩))
       ((revealBody_ok idOf K sampL queryM hWin).conseq (fun _ h => h.1.2) (fun _ _ _ hy => hy) le_rfl)
-      (liftC_caseOpt_hyb_ok idOf K sampL queryM (Pn := fun _ => True) (Ps := fun _ _ => True)
-        (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-          (fun _ _ _ => ⟨fun _ => trivial, fun _ _ => trivial⟩))
-        (liftC_callC_noOpE_ok idOf K sampL queryM rfl
-          (Qa := fun (ρ1 : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (.nat :: stTy :: Γ)))
-              (s : (HybStT ℓ Pt).denote) =>
-            s = envHd (envTl ρ1) ∧ HybSlotOK s.2)
-          (fun ρ1 hp1 _ => by
-            cases ρ1 with | cons _ ρ0 => cases ρ0 with | cons s _ =>
-              simp only [envHd_cons, envTl_cons] at hp1 ⊢
-              exact ⟨trivial, rfl, hp1.1.1.2⟩)
-          ((revealBody_ok idOf K sampL queryM hWin).conseq
-            (fun _ h => h.2.2)
-            (fun ρ2 _ hp2 hy => by
-              cases ρ2 with | cons s ρ1 =>
-                simp only [envHd_cons, envTl_cons] at hp2 hy ⊢
-                exact ⟨hy.1.trans (congrArg Prod.fst hp2.2.1), hy.2⟩) le_rfl))
+      (hOptT idOf K sampL queryM rfl (fun _ _ _ => trivial)
+        (liftC_callC_noOpE_ok idOf K sampL queryM rfl (Qa := fun (ρ1 : EnvH (.nat :: stTy :: Γ)) (s : (HybStT ℓ Pt).denote) => s = envHd (envTl ρ1) ∧ HybSlotOK s.2)
+          (fun ρ1 hp1 _ => by cases ρ1 with | cons _ _r0 => cases _r0 with | cons _ _ => exact ⟨trivial, rfl, hp1.1.1.2⟩)
+          ((revealBody_ok idOf K sampL queryM hWin).conseq (fun _ h => h.2.2) (fun ρ2 _ hp2 hy => by cases ρ2; exact ⟨hy.1.trans (congrArg Prod.fst hp2.2.1), hy.2⟩) le_rfl))
         (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True)
-          (chainFromC_ok idOf K sampL queryM hWin hℓ hW qR hqR
-            (.var (.succ .zero)) rfl (.var .zero) rfl
+          (chainFromC_ok idOf K sampL queryM hWin hℓ hW qR hqR (.var (.succ .zero)) rfl (.var .zero) rfl
             (.sub (hsLastSent (.fst (.var (.succ (.succ .zero))))) (.var (.succ .zero))) rfl
-            (fun ρ2 hp2 _ => by
-              cases ρ2 with | cons _ ρ1 => cases ρ1 with | cons c _ =>
-                simp only [envHd_cons, envTl_cons] at hp2
-                have hc : (c : ℕ) ≤ qR := hp2.1.2
-                dsimp only [compilePureExpr, Expr.eval, mapPureVar]
-                simp only [env_get_cons_succ, env_get_cons_zero]
-                refine ⟨trivial, trivial, ⟨trivial, trivial⟩, ?_⟩
-                exact Nat.lt_of_le_of_lt hc hqR))
-          (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => by exact ⟨trivial, trivial⟩)
-            (fun ρ3 hp3 _ => by
-              cases ρ3 with | cons _ ρ2 => cases ρ2 with | cons _ ρ1 =>
-                cases ρ1 with | cons _ ρ0 => cases ρ0 with | cons s _ =>
-                  dsimp only [Expr.v0, Expr.v3, compilePureExpr, Expr.eval, mapPureVar]
-                  simp only [env_get_cons_zero, env_get_cons_succ, envHd_cons, envTl_cons] at hp3 ⊢
-                  exact ⟨trivial, hp3.1.1.1.2⟩))))
+            (fun ρ2 hp2 _ => by cases ρ2 with | cons _ _r0 => cases _r0 with | cons c _ => exact ⟨trivial, trivial, ⟨trivial, trivial⟩, Nat.lt_of_le_of_lt hp2.1.2 hqR⟩))
+          (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => by triv_t)
+            (fun ρ3 hp3 _ => by cases ρ3 with | cons _ _r0 => cases _r0 with | cons _ _r1 => cases _r1 with | cons _ _r2 => cases _r2 with | cons _ _ => exact ⟨rfl, hp3.1.1.1.2⟩))))
   · omega
 
 theorem prependNewSkippedBody_ok (hWin : RAMWordWindow w)
@@ -2523,70 +1764,26 @@ theorem prependNewSkippedBody_ok (hWin : RAMWordWindow w)
         (I := I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1)))
         (Γ := Γ) maxSkip)
       (fun _ (out : ℕ → Bool) => ∀ idx, out idx = true → idx ≤ B + (maxSkip + 1)) 64 := by
-  have hFitSkip : Fits w maxSkip := fits_of_lt_2pow64 hWin (by omega)
   have hFit1 : Fits w 1 := fits_of_lt_2pow64 hWin (by decide)
   dsimp only [prependNewSkippedBody]
   apply hybCompOK.weaken_B
-  · apply liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True)
-    · exact liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
-        (fun _ _ _ => trivial) (fun _ _ _ => trivial)
-    · apply liftC_bind_hyb_ok idOf K sampL queryM
-        (Qa := fun _ (step : ℕ × (ℕ → Bool)) =>
-          step.1 ≤ B + 1 + maxSkip ∧ (∀ idx, step.2 idx = true → idx ≤ B + (maxSkip + 1)))
-      · exact liftC_iter_hyb_noOpE_ok idOf K sampL queryM rfl
-          (fun _ j (step : ℕ × (ℕ → Bool)) =>
-            step.1 ≤ B + 1 + j ∧ (∀ idx, step.2 idx = true → idx ≤ B + (maxSkip + 1))) hFitSkip
-          (fun ρ1 hp1 _ => by
-            cases ρ1 with | cons _ ρ0 => cases ρ0 with | cons x _ =>
-              simp only [envHd_cons, envTl_cons] at hp1
-              let x1 : ℕ := x.1
-              have hx : x1 ≤ B := hp1.1.1
-              have hxlt : x1 + 1 < 2 ^ 64 := by omega
-              have hxle : x1 + 1 ≤ B + 1 + 0 := by omega
-              exact ⟨⟨⟨trivial, hFit1, fits_of_lt_2pow64 hWin hxlt⟩, trivial⟩,
-                hxle, hp1.1.2⟩)
-          (fun j hj =>
-            liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
-              (fun ρ2 hp2 _ => by
-                cases ρ2 with | cons step ρ1 => cases ρ1 with | cons iV ρ0 =>
-                  cases ρ0 with | cons x _ =>
-                    simp only [envHd_cons, envTl_cons] at hp2
-                    let s1 : ℕ := step.1
-                    have hs : s1 ≤ B + 1 + j := hp2.2.1
-                    have hslt : s1 + 1 < 2 ^ 64 := by omega
-                    dsimp only [Expr.v0, Expr.v1, compilePureExpr, exprFitsW, mapPureVar]
-                    exact ⟨⟨trivial, trivial⟩, ite_true_right fun _ =>
-                      ⟨⟨trivial, hFit1, fits_of_lt_2pow64 hWin hslt⟩,
-                        ⟨trivial, trivial, trivial⟩⟩⟩)
-              (fun ρ2 hp2 _ => by
-                cases ρ2 with | cons step ρ1 => cases ρ1 with | cons iV ρ0 =>
-                  cases ρ0 with | cons x _ =>
-                    simp only [envHd_cons, envTl_cons] at hp2
-                    let s1 : ℕ := step.1
-                    let ivN : ℕ := iV
-                    have hs : s1 ≤ B + 1 + j := hp2.2.1
-                    have htbl : ∀ idx, step.2 idx = true → idx ≤ B + (maxSkip + 1) := hp2.2.2
-                    change (if decide (s1 < ivN) = true then
-                        (s1 + 1, fun k => if k = s1 then true else step.2 k)
-                      else step).1 ≤ B + 1 + (j + 1) ∧
-                      ∀ idx, (if decide (s1 < ivN) = true then
-                        (s1 + 1, fun k => if k = s1 then true else step.2 k)
-                      else step).2 idx = true → idx ≤ B + (maxSkip + 1)
-                    split_ifs
-                    · refine ⟨by omega, fun idx hidx => ?_⟩
-                      dsimp only at hidx
-                      split_ifs at hidx with heq
-                      · omega
-                      · exact htbl idx hidx
-                    · exact ⟨by omega, htbl⟩))
-          (fun _ _ _ hy => hy)
-      · exact liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-          (fun ρ2 hp2 _ => by
-            cases ρ2 with | cons step _ =>
-              simp only [envHd_cons] at hp2
-              dsimp only [Expr.v0, compilePureExpr, Expr.eval, mapPureVar]
-              simp only [env_get_cons_zero]
-              exact hp2.2.2)
+  · exact liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True) (hRetT idOf K sampL queryM rfl (fun _ _ _ => trivial))
+      (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ (step : ℕ × (ℕ → Bool)) => step.1 ≤ B + 1 + maxSkip ∧ (∀ idx, step.2 idx = true → idx ≤ B + (maxSkip + 1)))
+        (liftC_iter_hyb_noOpE_ok idOf K sampL queryM rfl (fun _ j (step : ℕ × (ℕ → Bool)) => step.1 ≤ B + 1 + j ∧ (∀ idx, step.2 idx = true → idx ≤ B + (maxSkip + 1)))
+          (fits_of_lt_2pow64 hWin (by omega))
+          (fun ρ1 hp1 _ => by cases ρ1 with | cons _ _r0 => cases _r0 with | cons x _ => simp only [envHd_cons, envTl_cons] at hp1; let x1 : ℕ := x.1; have hx : x1 ≤ B := hp1.1.1; dsimp only [Expr.v1, compilePureExpr, mkHybMacroBundle, exprFitsW, Expr.eval, mapPureVar]; simp only [env_get_cons_zero, env_get_cons_succ]; exact ⟨⟨⟨trivial, hFit1, fits_of_lt_2pow64 hWin (by change x1 + 1 < 2 ^ 64; omega)⟩, trivial⟩, by change x1 + 1 ≤ B + 1 + 0; omega, hp1.1.2⟩)
+          (fun j hj => liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
+            (fun ρ2 hp2 _ => by cases ρ2 with | cons step _r0 => cases _r0 with | cons _ _r1 => cases _r1 with | cons _ _ => simp only [envHd_cons, envTl_cons] at hp2; let s1 : ℕ := step.1; have hs : s1 ≤ B + 1 + j := hp2.2.1; dsimp only [Expr.v0, Expr.v1, compilePureExpr, mkHybMacroBundle, exprFitsW, Expr.eval, mapPureVar]; simp only [env_get_cons_zero, env_get_cons_succ]; exact ⟨⟨trivial, trivial⟩, ite_true_right fun _ => ⟨⟨trivial, hFit1, fits_of_lt_2pow64 hWin (by change s1 + 1 < 2 ^ 64; omega)⟩, ⟨trivial, trivial, trivial⟩⟩⟩)
+            (fun ρ2 hp2 _ => by
+              cases ρ2 with | cons _h0 _r0 => rcases _h0 with ⟨s1, tbl⟩; cases _r0 with | cons ivN _r1 => cases _r1 with | cons _ _ =>
+                simp only [envHd_cons, envTl_cons] at hp2
+                have hs : s1 ≤ B + 1 + j := hp2.2.1; have htbl : ∀ idx, tbl idx = true → idx ≤ B + (maxSkip + 1) := hp2.2.2
+                dsimp only [Expr.v0, Expr.v1, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar]; simp only [env_get_cons_zero, env_get_cons_succ]
+                by_cases hlt : s1 < ivN
+                · simp only [hlt, decide_true, ↓reduceIte]; refine ⟨by omega, fun idx hidx => ?_⟩; by_cases heq : idx = s1 <;> [exact (by omega); exact htbl idx (by simpa [heq] using hidx)]
+                · simp only [hlt, decide_false, Bool.false_eq_true, ↓reduceIte]; exact ⟨by omega, htbl⟩))
+          (fun _ _ _ hy => hy))
+        (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial) (fun ρ2 hp2 _ => by cases ρ2; exact hp2.2.2)))
   · omega
 
 theorem corruptReceiverDBody_ok (hWin : RAMWordWindow w)
@@ -2602,92 +1799,44 @@ theorem corruptReceiverDBody_ok (hWin : RAMWordWindow w)
       (fun _ (D : List (ℕ × BitVec 256)) => D.length ≤ (maxSkip + 1) * qR ∧ ∀ p ∈ D, p.1 < 2 ^ 64)
       64 := by
   let fuelD := (maxSkip + 1) * qR
-  have hFitFD : Fits w fuelD := fits_of_lt_2pow64 hWin (by omega)
   have hFit0 : Fits w 0 := fits_of_lt_2pow64 hWin (by decide)
   have hFit1 : Fits w 1 := fits_of_lt_2pow64 hWin (by decide)
   dsimp only [corruptReceiverDBody]
   apply hybCompOK.weaken_B
-  · apply liftC_caseOpt_hyb_ok idOf K sampL queryM (Pn := fun _ => True) (Ps := fun _ _ => True)
-    · exact liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-        (fun _ _ _ => ⟨fun _ => trivial, fun _ _ => trivial⟩)
-    · exact liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-        (fun _ _ _ => ⟨Nat.zero_le _, fun _ h => nomatch h⟩)
-    · apply liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True)
-      · exact liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
-          (fun _ _ _ => ⟨trivial, ⟨trivial, trivial⟩⟩) (fun _ _ _ => trivial)
-      · apply liftC_bind_hyb_ok idOf K sampL queryM
-          (Qa := fun _ (sa : ℕ × List (ℕ × BitVec 256)) =>
-            sa.1 = fuelD ∧ sa.2.length ≤ fuelD ∧ ∀ p ∈ sa.2, p.1 < 2 ^ 64)
-        · exact liftC_iter_hyb_noOpE_ok idOf K sampL queryM rfl
-            (fun _ j (sa : ℕ × List (ℕ × BitVec 256)) =>
-              sa.1 = j ∧ sa.2.length ≤ j ∧ ∀ p ∈ sa.2, p.1 < 2 ^ 64) hFitFD
+  · exact hOptT idOf K sampL queryM rfl (fun _ _ _ => trivial)
+      (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial) (fun _ _ _ => ⟨Nat.zero_le _, fun _ h => nomatch h⟩))
+      (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True) (hRetT idOf K sampL queryM rfl (fun _ _ _ => by triv_t))
+        (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ (sa : ℕ × List (ℕ × BitVec 256)) => sa.1 = fuelD ∧ sa.2.length ≤ fuelD ∧ ∀ p ∈ sa.2, p.1 < 2 ^ 64)
+          (liftC_iter_hyb_noOpE_ok idOf K sampL queryM rfl (fun _ j (sa : ℕ × List (ℕ × BitVec 256)) => sa.1 = j ∧ sa.2.length ≤ j ∧ ∀ p ∈ sa.2, p.1 < 2 ^ 64)
+            (fits_of_lt_2pow64 hWin (by omega))
             (fun _ _ _ => ⟨⟨hFit0, trivial⟩, rfl, le_rfl, fun _ h => nomatch h⟩)
-            (fun j hj =>
-              liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
-                (fun ρ3 hp3 _ => by
-                  cases ρ3 with | cons sa ρ2 => cases ρ2 with | cons csk _ =>
-                    simp only [envHd_cons] at hp3
-                    have hj_eq : sa.1 = j := hp3.2.1
-                    have hlen : sa.2.length ≤ j := hp3.2.2.1
-                    dsimp only [Expr.v0, Expr.v1, Expr.v2, compilePureExpr, exprFitsW, Expr.eval,
-                      mapPureVar]
-                    refine ⟨⟨trivial, hFit1, by simp only [env_get_cons_zero]; exact fits_of_lt_2pow64 hWin (by omega)⟩,
-                      trivial, ⟨trivial, trivial⟩,
-                      ite_true_right fun _ => ⟨⟨trivial, trivial⟩, ite_true_right fun _ => ?_⟩⟩
-                    refine ⟨⟨trivial, trivial⟩, ?_⟩
-                    simp only [env_get_cons_zero, env_get_cons_succ]
-                    cases (csk.2.2 sa.1)
-                    · exact trivial
-                    · exact ⟨⟨trivial, trivial⟩, trivial, fits_of_lt_2pow64 hWin (by omega)⟩)
-                (fun ρ3 hp3 _ => by
-                  cases ρ3 with | cons sa ρ2 => cases ρ2 with | cons csk ρ1 =>
-                    simp only [envHd_cons] at hp3
-                    rcases sa with ⟨s1, acc⟩
-                    rcases csk with ⟨c1, skV, ktV⟩
-                    have hj_eq : (s1 : ℕ) = j := hp3.2.1
-                    have hlen : acc.length ≤ j := hp3.2.2.1
-                    have hall : ∀ p ∈ acc, p.1 < 2 ^ 64 := hp3.2.2.2
-                    have heval : ((compilePureExpr MB
-                        ((Expr.v0.fst.add (.nat 1)).letE
-                          (Expr.v0.pair
-                            ((Expr.v2.fst.lt Expr.v0).ite
-                              ((Expr.v2.snd.fst.tget Expr.v0).ite
-                                ((Expr.v2.snd.snd.tget Expr.v1.fst).caseOpt Expr.v1.snd
-                                  ((Expr.v1.pair Expr.v0).cons Expr.v2.snd))
-                                Expr.v1.snd)
-                              Expr.v1.snd)))).eval (.cons (s1, acc) (.cons (c1, (skV, ktV)) ρ1))) =
-                        ((s1 : ℕ) + 1,
-                          if decide ((c1 : ℕ) < (s1 : ℕ) + 1) = true then
-                            if skV ((s1 : ℕ) + 1) = true then
-                              match ktV s1 with
-                              | none => acc
-                              | some K => ((s1 : ℕ) + 1, K) :: acc
-                            else acc
-                          else acc) := by
-                      dsimp only [Expr.v0, Expr.v1, Expr.v2, compilePureExpr, mkHybMacroBundle, Expr.eval,
-                        mapPureVar]
-                      simp only [env_get_cons_zero, env_get_cons_succ]
-                      cases ktV s1 <;> rfl
-                    rw [heval]
-                    dsimp only
-                    refine ⟨by omega, ?_⟩
-                    split_ifs
-                    · cases ktV s1 with
+            (fun j hj => liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
+              (fun ρ3 hp3 _ => by
+                cases ρ3 with | cons _h0 _r0 => rcases _h0 with ⟨s1, acc⟩; cases _r0 with | cons csk _ =>
+                  simp only [envHd_cons] at hp3; have h1 : (s1 : ℕ) = j := hp3.2.1; have hlen : acc.length ≤ j := hp3.2.2.1
+                  dsimp only [Expr.v0, Expr.v1, Expr.v2, compilePureExpr, exprFitsW, Expr.eval, mapPureVar]
+                  refine ⟨⟨trivial, hFit1, by simp only [env_get_cons_zero]; exact fits_of_lt_2pow64 hWin (by omega)⟩, trivial, ⟨trivial, trivial⟩,
+                    ite_true_right fun _ => ⟨⟨trivial, trivial⟩, ite_true_right fun _ => ⟨⟨trivial, trivial⟩, ?_⟩⟩⟩
+                  simp only [env_get_cons_zero, env_get_cons_succ]
+                  cases csk.2.2 s1 <;> [exact trivial; exact ⟨⟨trivial, trivial⟩, trivial, fits_of_lt_2pow64 hWin (by omega)⟩])
+              (fun ρ3 hp3 _ => by
+                cases ρ3 with | cons _h0 _r0 => cases _r0 with | cons _h1 ρ1 =>
+                  simp only [envHd_cons] at hp3; rcases _h0 with ⟨s1, acc⟩; rcases _h1 with ⟨c1, skV, ktV⟩
+                  have hj_eq : (s1 : ℕ) = j := hp3.2.1; have hlen : acc.length ≤ j := hp3.2.2.1; have hall := hp3.2.2.2
+                  dsimp only [Expr.v0, Expr.v1, Expr.v2, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar]
+                  simp only [env_get_cons_zero, env_get_cons_succ]
+                  refine ⟨by omega, ?_⟩
+                  by_cases hlt : c1 < s1 + 1
+                  · simp only [hlt, decide_true, ↓reduceIte]
+                    by_cases hsk : skV (s1 + 1) = true
+                    · simp only [hsk, ↓reduceIte]
+                      cases ktV s1 with
                       | none => exact ⟨hlen.trans (Nat.le_succ j), hall⟩
-                      | some _ =>
-                        refine ⟨Nat.succ_le_succ hlen, fun p hp => ?_⟩
-                        rcases List.mem_cons.mp hp with rfl | hp'
-                        · dsimp only; omega
-                        · exact hall p hp'
-                    · exact ⟨hlen.trans (Nat.le_succ j), hall⟩
-                    · exact ⟨hlen.trans (Nat.le_succ j), hall⟩))
-            (fun _ _ _ hy => hy)
-        · exact liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-            (fun ρ3 hp3 _ => by
-              cases ρ3 with | cons sa _ =>
-                dsimp only [Expr.v0, compilePureExpr, Expr.eval, mapPureVar]
-                simp only [env_get_cons_zero]
-                exact ⟨hp3.2.2.1, hp3.2.2.2⟩)
+                      | some _ => refine ⟨Nat.succ_le_succ hlen, fun p hp => ?_⟩; rcases List.mem_cons.mp hp with rfl | hp' <;> [exact (by dsimp only; omega); exact hall p hp']
+                    · simp only [hsk, Bool.false_eq_true, ↓reduceIte]; exact ⟨hlen.trans (Nat.le_succ j), hall⟩
+                  · simp only [hlt, decide_false, Bool.false_eq_true, ↓reduceIte]; exact ⟨hlen.trans (Nat.le_succ j), hall⟩))
+            (fun _ _ _ hy => hy))
+          (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial) (fun ρ3 hp3 _ => by cases ρ3; exact ⟨hp3.2.2.1, hp3.2.2.2⟩))))
   · omega
 
 /-! ### Decryption, Encryption, Receive, Handlers, `CompXBSum`, and 6-Phase Assembly -/
@@ -2835,61 +1984,37 @@ theorem decIdxBody_ok (hWin : RAMWordWindow w)
   have hFitM1 : Fits w (mSlot + 1) := fits_of_lt_2pow64 hWin (by omega)
   have hcap : sessQueryMaxPub ℓ n ≤ sessQueryMaxSlot ℓ n := by dsimp only [sessQueryMaxPub, sessQueryMaxSlot]; omega
   let P0 : EnvH (.prod (.prod (.opt (Ty.base FSort.msg)) (.prod .nat (.prod (Ty.base FSort.ad) (Ty.base FSort.ct)))) hsTy :: Γ) → Prop :=
-    fun ρ => (envHd ρ).1.2.1 < 2 ^ 60 ∧
-      (BitCodec.encode (fig8PubAdOfV (envHd ρ).1.2.2.1)).length ≤ sessQueryMaxPub ℓ n ∧
-      WireSaltCtBound (sessQueryMaxPub ℓ n) (envHd ρ).1.2.2.2
+    fun ρ => (envHd ρ).1.2.1 < 2 ^ 60 ∧ (BitCodec.encode (fig8PubAdOfV (envHd ρ).1.2.2.1)).length ≤ sessQueryMaxPub ℓ n ∧ WireSaltCtBound (sessQueryMaxPub ℓ n) (envHd ρ).1.2.2.2
   have hReal : ∀ {P' : EnvH (.prod (.prod (.opt (Ty.base FSort.msg)) (.prod .nat (.prod (Ty.base FSort.ad) (Ty.base FSort.ct)))) hsTy :: Γ) → Prop}, (∀ ρ, P' ρ → P0 ρ) →
       HOK P' (.ret (.caseOpt (.tget (hsKeysT (.snd (.var .zero))) (.sub (.fst (.snd (.fst (.var .zero)))) (.nat 1)))
         .none (.op (O := HOps0 C ℓ encT idOf) (.inr .dec)
-          (.pair (.var .zero) (.pair (.pair (.fst (.snd (.fst (.var (.succ .zero)))))
-            (.fst (.snd (.snd (.fst (.var (.succ .zero)))))))
-            (.snd (.snd (.snd (.fst (.var (.succ .zero)))))))))))
-        (fun _ _ => True) (350 * sessQueryMaxPub ℓ n + 2000 * ℓ + 2 ^ 27) := by
-    intro P' hP'
+          (.pair (.var .zero) (.pair (.pair (.fst (.snd (.fst (.var (.succ .zero))))) (.fst (.snd (.snd (.fst (.var (.succ .zero))))))) (.snd (.snd (.snd (.fst (.var (.succ .zero)))))))))))
+        (fun _ _ => True) (350 * sessQueryMaxPub ℓ n + 2000 * ℓ + 2 ^ 27) := fun hP' => by
     apply hybCompOK.weaken_B
-    · exact liftC_ret_hyb_ok idOf K sampL queryM
-        (liftE_caseOpt_hyb_ok idOf K sampL queryM (Pn := fun _ => True) (Ps := fun _ _ => True)
-          (by dsimp only [HOps0, Ops.sum, prgOps, otccaOps, Sum.elim, hsKeysT, compilePureExpr,
-                mkHybMacroBundle, hybOpMacro, qFree, Expr.wkTop1, mapPureVar]; rw [qFree_renameM]; rfl)
-          (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, trivial, hFit1⟩) (fun _ _ _ => ⟨fun _ => trivial, fun _ _ => trivial⟩))
-          (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial) (fun _ _ _ => trivial))
-          (liftE_compileOp_ok (Pa := fun x => SlotAdBound (sessQueryMaxPub ℓ n) x.2.1 ∧ WireSaltCtBound (sessQueryMaxPub ℓ n) x.2.2)
-            idOf K sampL queryM (.inr .dec) _
-            (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, ⟨trivial, trivial⟩, trivial⟩)
-              (fun ρ1 hp1 _ => by
-                cases ρ1 with | cons _ ρ0 =>
-                  have hp0 := hP' ρ0 hp1.1; cases ρ0 with | cons x _ =>
-                    dsimp only [P0, envHd, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar] at hp0 ⊢
-                    simp only [env_get_cons_zero, env_get_cons_succ]
-                    exact ⟨fig8PubAdBound_of_enc_len _ hp0.2.1, hp0.2.2⟩))
-            (op_aeadDec_ok idOf K hWin hPtF hℓ hW (sessQueryMaxPub ℓ n) hcap)))
+    · exact liftC_ret_hyb_ok idOf K sampL queryM (liftE_caseOpt_hyb_ok idOf K sampL queryM (Pn := fun _ => True) (Ps := fun _ _ => True)
+        (by dsimp only [HOps0, Ops.sum, prgOps, otccaOps, Sum.elim, hsKeysT, compilePureExpr, mkHybMacroBundle, hybOpMacro, qFree, Expr.wkTop1, mapPureVar]; rw [qFree_renameM]; rfl)
+        (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, trivial, hFit1⟩) (fun _ _ _ => ⟨fun _ => trivial, fun _ _ => trivial⟩))
+        (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial) (fun _ _ _ => trivial))
+        (liftE_compileOp_ok (Pa := fun x => SlotAdBound (sessQueryMaxPub ℓ n) x.2.1 ∧ WireSaltCtBound (sessQueryMaxPub ℓ n) x.2.2) idOf K sampL queryM (.inr .dec) _
+          (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => by triv_t)
+            (fun ρ1 hp1 _ => by cases ρ1 with | cons _ ρ0 => have hp0 := hP' ρ0 hp1.1; cases ρ0; dsimp only [P0, envHd, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar] at hp0 ⊢; simp only [env_get_cons_zero, env_get_cons_succ]; exact ⟨fig8PubAdBound_of_enc_len _ hp0.2.1, hp0.2.2⟩))
+          (op_aeadDec_ok idOf K hWin hPtF hℓ hW (sessQueryMaxPub ℓ n) hcap)))
     · omega
-  dsimp only [decIdxBody, CryptoGames.FSAEAD.Thm5.Costed.aeadDecE, Expr.v0, Expr.v1]
-  change HOK P0 _ _ _
+  dsimp only [decIdxBody, CryptoGames.FSAEAD.Thm5.Costed.aeadDecE, Expr.v0, Expr.v1]; change HOK P0 _ _ _
   apply hybCompOK.weaken_B
-  · apply liftC_caseOpt_hyb_ok idOf K sampL queryM (Pn := fun _ => True) (Ps := fun _ _ => True)
-    · exact liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial) (fun _ _ _ => ⟨fun _ => trivial, fun _ _ => trivial⟩)
-    · apply liftC_ite_hyb_ok idOf K sampL queryM (Pt_t := fun _ => True) (Pt_f := fun _ => True)
-      · exact liftE_noOpE_hyb_ok idOf K sampL queryM rfl
-          (fun _ _ _ => ⟨⟨trivial, hFit0⟩, exprFitsW_isCompromisedE idOf K sampL queryM trivial trivial⟩)
-          (fun _ _ _ => ⟨fun _ => trivial, fun _ => trivial⟩)
-      · exact liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial) (fun _ _ _ => trivial)
-      · cases hSpec : specialDec with
-        | none => exact hReal (fun _ h => h.1.1)
-        | some sDec =>
-          dsimp only
-          apply hybCompOK.weaken_B
-          · exact liftC_ite_hyb_ok idOf K sampL queryM (Pt_t := fun _ => True) (Pt_f := fun _ => True)
-              (liftE_noOpE_hyb_ok idOf K sampL queryM rfl
-                (fun _ _ _ => ⟨⟨trivial, hFitM, hFit1, hFitM1⟩, exprFitsW_isCompromisedE idOf K sampL queryM trivial trivial⟩)
-                (fun _ _ _ => ⟨fun _ => trivial, fun _ => trivial⟩))
-              (hsDec sDec hSpec _ rfl (fun ρ hp _ => by
-                have hp0 := hp.1.1.1; cases ρ with | cons x _ =>
-                  dsimp only [P0, envHd, compilePureExpr, Expr.eval, mapPureVar, Env.get] at hp0 ⊢
-                  exact ⟨⟨⟨trivial, trivial⟩, trivial⟩, hp0.1, hp0.2.1, hp0.2.2⟩))
-              (hReal (fun _ h => h.1.1.1))
-          · omega
-    · exact liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial) (fun _ _ _ => trivial)
+  · refine hOptT idOf K sampL queryM (Bn := 0 + max 0 (350 * sessQueryMaxPub ℓ n + 2000 * ℓ + 2 ^ 27)) (Bs := 0) rfl (fun _ _ _ => trivial)
+      (hIteT idOf K sampL queryM (Bt := 0) (Bf := 350 * sessQueryMaxPub ℓ n + 2000 * ℓ + 2 ^ 27) rfl (fun _ _ _ => ⟨⟨trivial, hFit0⟩, exprFitsW_isCompromisedE idOf K sampL queryM trivial trivial⟩)
+        (hRetT idOf K sampL queryM rfl (fun _ _ _ => trivial)) ?_)
+      (hRetT idOf K sampL queryM rfl (fun _ _ _ => trivial))
+    cases hSpec : specialDec with
+    | none => exact (hReal (fun _ h => h.1.1)).weaken_B (by omega)
+    | some sDec =>
+      dsimp only
+      apply hybCompOK.weaken_B
+      · exact hIteT idOf K sampL queryM rfl (fun _ _ _ => ⟨⟨trivial, hFitM, hFit1, hFitM1⟩, exprFitsW_isCompromisedE idOf K sampL queryM trivial trivial⟩)
+          (hsDec sDec hSpec _ rfl (fun ρ hp _ => by have hp0 := hp.1.1.1; cases ρ; exact ⟨by triv_t, hp0.1, hp0.2.1, hp0.2.2⟩))
+          (hReal (fun _ h => h.1.1.1))
+      · omega
   · omega
 
 theorem encIdxBody_ok (hWin : RAMWordWindow w)
@@ -2914,66 +2039,39 @@ theorem encIdxBody_ok (hWin : RAMWordWindow w)
       HOK P' (.caseOpt (.tget (hsKeysT (.snd (.var .zero))) (.sub (.fst (.fst (.var .zero))) (.nat 1)))
         (sampleIdeal (.pair (.fst (.fst (.var .zero))) (.fst (.snd (.fst (.var .zero))))))
         (.ret (.op (O := HOps0 C ℓ encT idOf) (.inr .enc)
-          (.pair (.var .zero) (.pair (.pair (.fst (.fst (.var (.succ .zero))))
-            (.fst (.snd (.fst (.var (.succ .zero)))))) (.snd (.snd (.fst (.var (.succ .zero))))))))))
-        (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44 + 2 ^ 32) := by
-    intro P' hP'
+          (.pair (.var .zero) (.pair (.pair (.fst (.fst (.var (.succ .zero)))) (.fst (.snd (.fst (.var (.succ .zero)))))) (.snd (.snd (.fst (.var (.succ .zero))))))))))
+        (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44 + 2 ^ 32) := fun hP' => by
     apply hybCompOK.weaken_B
-    · exact liftC_caseOpt_hyb_ok idOf K sampL queryM (Pn := fun _ => True) (Ps := fun _ _ => True)
-        (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, trivial, hFit1⟩) (fun _ _ _ => ⟨fun _ => trivial, fun _ _ => trivial⟩))
-        (hIdeal _ rfl (fun ρ hp _ => by
-          have hp0 := hP' ρ hp.1; cases ρ with | cons x _ =>
-            dsimp only [P0, envHd, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar] at hp0 ⊢
-            simp only [env_get_cons_zero]; exact ⟨⟨trivial, trivial⟩, slotAdBound_of_pub_enc_len _ _ hp0.2⟩))
-        (liftC_ret_hyb_ok idOf K sampL queryM
-          (liftE_compileOp_ok (Pa := fun x => SlotAdBound (sessSendMaxSlot ℓ) x.2.1) idOf K sampL queryM (.inr .enc) _
-            (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, ⟨trivial, trivial⟩, trivial⟩)
-              (fun ρ1 hp1 _ => by
-                cases ρ1 with | cons _ ρ0 =>
-                  have hp0 := hP' ρ0 hp1.1; cases ρ0 with | cons x _ =>
-                    dsimp only [P0, envHd, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar] at hp0 ⊢
-                    simp only [env_get_cons_zero, env_get_cons_succ]; exact slotAdBound_of_pub_enc_len _ _ hp0.2))
-            (op_aeadEnc_ok idOf K hWin hPtF hℓ hW)))
+    · exact hOptT idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, trivial, hFit1⟩)
+        (hIdeal _ rfl (fun ρ hp _ => by have hp0 := hP' ρ hp.1; cases ρ; dsimp only [P0, envHd, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar] at hp0 ⊢; simp only [env_get_cons_zero]; exact ⟨⟨trivial, trivial⟩, slotAdBound_of_pub_enc_len _ _ hp0.2⟩))
+        (liftC_ret_hyb_ok idOf K sampL queryM (liftE_compileOp_ok (Pa := fun x => SlotAdBound (sessSendMaxSlot ℓ) x.2.1) idOf K sampL queryM (.inr .enc) _
+          (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => by triv_t)
+            (fun ρ1 hp1 _ => by cases ρ1 with | cons _ ρ0 => have hp0 := hP' ρ0 hp1.1; cases ρ0; dsimp only [P0, envHd, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar] at hp0 ⊢; simp only [env_get_cons_zero, env_get_cons_succ]; exact slotAdBound_of_pub_enc_len _ _ hp0.2))
+          (op_aeadEnc_ok idOf K hWin hPtF hℓ hW)))
     · omega
-  dsimp only [encIdxBody, CryptoGames.FSAEAD.Thm5.Costed.aeadEncE, Expr.v0, Expr.v1]
-  change HOK P0 _ _ _
+  dsimp only [encIdxBody, CryptoGames.FSAEAD.Thm5.Costed.aeadEncE, Expr.v0, Expr.v1]; change HOK P0 _ _ _
   apply hybCompOK.weaken_B
-  · apply liftC_ite_hyb_ok idOf K sampL queryM (Pt_t := fun _ => True) (Pt_f := fun _ => True)
-    · exact liftE_noOpE_hyb_ok idOf K sampL queryM rfl
-        (fun _ _ _ => ⟨⟨trivial, hFit0⟩, exprFitsW_isCompromisedE idOf K sampL queryM trivial trivial⟩)
-        (fun _ _ _ => ⟨fun _ => trivial, fun _ => trivial⟩)
-    · exact hIdeal _ rfl (fun ρ hp _ => by
-        have hp0 := hp.1; cases ρ with | cons x _ =>
-          dsimp only [P0, envHd, compilePureExpr, Expr.eval, mapPureVar, Env.get] at hp0 ⊢
-          exact ⟨⟨trivial, trivial⟩, slotAdBound_of_pub_enc_len _ _ hp0.2⟩)
-    · cases hSpec : specialEnc with
-      | none => exact hReal (fun _ h => h.1)
-      | some sEnc =>
-        dsimp only
-        apply hybCompOK.weaken_B
-        · exact liftC_ite_hyb_ok idOf K sampL queryM (Pt_t := fun _ => True) (Pt_f := fun _ => True)
-            (liftE_noOpE_hyb_ok idOf K sampL queryM rfl
-              (fun _ _ _ => ⟨⟨trivial, hFitM, hFit1, hFitM1⟩, exprFitsW_isCompromisedE idOf K sampL queryM trivial trivial⟩)
-              (fun _ _ _ => ⟨fun _ => trivial, fun _ => trivial⟩))
-            (hsEnc sEnc hSpec _ rfl (fun ρ hp _ => by
-              have hp0 := hp.1.1; cases ρ with | cons x _ =>
-                dsimp only [P0, envHd, compilePureExpr, Expr.eval, mapPureVar, Env.get] at hp0 ⊢
-                exact ⟨⟨⟨trivial, trivial⟩, trivial⟩, hp0.1, hp0.2⟩))
-            (hReal (fun _ h => h.1.1))
-        · omega
+  · refine hIteT idOf K sampL queryM (Bt := 2 ^ 44) (Bf := 2 ^ 44 + 2 ^ 32) rfl (fun _ _ _ => ⟨⟨trivial, hFit0⟩, exprFitsW_isCompromisedE idOf K sampL queryM trivial trivial⟩)
+      (hIdeal _ rfl (fun ρ hp _ => by have hp0 := hp.1; cases ρ; exact ⟨⟨trivial, trivial⟩, slotAdBound_of_pub_enc_len _ _ hp0.2⟩)) ?_
+    cases hSpec : specialEnc with
+    | none => exact (hReal (fun _ h => h.1)).weaken_B (by omega)
+    | some sEnc =>
+      dsimp only
+      apply hybCompOK.weaken_B
+      · exact hIteT idOf K sampL queryM rfl (fun _ _ _ => ⟨⟨trivial, hFitM, hFit1, hFitM1⟩, exprFitsW_isCompromisedE idOf K sampL queryM trivial trivial⟩)
+          (hsEnc sEnc hSpec _ rfl (fun ρ hp _ => by have hp0 := hp.1.1; cases ρ; exact ⟨by triv_t, hp0.1, hp0.2⟩))
+          (hReal (fun _ h => h.1.1))
+      · omega
   · omega
 
 omit [BitCodec Pt] [DecidableEq Pt] [Zero Pt] in
 private theorem hybHsOK_of_genUpTo {maxSkip qR u : ℕ} {st0 st1 : (HybHsT ℓ Pt).denote}
-    (hst0 : HybHsOK ℓ maxSkip qR u st0)
-    (h1 : st1.1 = st0.1) (h2 : st1.2.1 = st0.2.1)
-    (h3 : st1.2.2.1.1 ≤ (maxSkip + 1) * (u + 1))
-    (hsk : ∀ idx, st1.2.2.2.2 idx = true → idx ≤ (maxSkip + 1) * (u + 1)) :
+    (hst0 : HybHsOK ℓ maxSkip qR u st0) (h1 : st1.1 = st0.1) (h2 : st1.2.1 = st0.2.1)
+    (h3 : st1.2.2.1.1 ≤ (maxSkip + 1) * (u + 1)) (hsk : ∀ idx, st1.2.2.2.2 idx = true → idx ≤ (maxSkip + 1) * (u + 1)) :
     HybHsOK ℓ maxSkip qR (u + 1) st1 := by
   have hmul : (maxSkip + 1) * u ≤ (maxSkip + 1) * (u + 1) := Nat.mul_le_mul_left (maxSkip + 1) (by omega)
-  exact ⟨by rw [h1]; exact hst0.1.trans (Nat.le_succ u), by rw [h1]; exact hst0.2.1,
-    by rw [h1]; exact hst0.2.2.1.trans hmul, by rw [h2]; exact hst0.2.2.2.1.trans (Nat.le_succ u),
-    by rw [h2]; exact hst0.2.2.2.2.1, by rw [h2]; exact hst0.2.2.2.2.2.1.trans (Nat.le_succ u),
+  exact ⟨by rw [h1]; exact hst0.1.trans (Nat.le_succ u), by rw [h1]; exact hst0.2.1, by rw [h1]; exact hst0.2.2.1.trans hmul,
+    by rw [h2]; exact hst0.2.2.2.1.trans (Nat.le_succ u), by rw [h2]; exact hst0.2.2.2.2.1, by rw [h2]; exact hst0.2.2.2.2.2.1.trans (Nat.le_succ u),
     by rw [h2]; exact hst0.2.2.2.2.2.2.1, h3, hsk⟩
 
 theorem receiveBody_ok (hWin : RAMWordWindow w)
@@ -3150,78 +2248,28 @@ theorem corruptSenderBody_ok (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
         HybHsOK ℓ maxSkip qR (u + 1) y.2.1 ∧
         HybSlotOK y.2.2)
       (qR * 1300000 + 2 ^ 20) := by
-  have hqR50 : qR < 2 ^ 50 := by omega
   dsimp only [corruptSenderBody]
   apply hybCompOK.weaken_B
-  · apply liftC_ite_hyb_ok idOf K sampL queryM (Pt_t := fun _ => True) (Pt_f := fun _ => True)
-    · exact liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-        (fun _ _ _ => ⟨fun _ => trivial, fun _ => trivial⟩)
-    · exact liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, trivial⟩)
-        (fun ρ hp _ => by
-          cases ρ with | cons s _ =>
-            simp only [envHd_cons] at hp
-            dsimp only [Expr.v0, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar]
-            simp only [env_get_cons_zero]
-            exact ⟨fun _ h => (by cases h), hp.1.1.mono (by omega), hp.1.2⟩)
-    · apply liftC_ite_hyb_ok idOf K sampL queryM (Pt_t := fun _ => True) (Pt_f := fun _ => True)
-      · exact liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-          (fun _ _ _ => ⟨fun _ => trivial, fun _ => trivial⟩)
-      · exact liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
-          (fun _ _ _ => ⟨trivial,
-            ⟨⟨⟨⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩, ⟨trivial, ⟨trivial, trivial⟩⟩⟩,
-              ⟨⟨trivial, trivial⟩, ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩⟩⟩, trivial⟩⟩)
-          (fun ρ hp _ => by
-            cases ρ with | cons s _ =>
-              simp only [envHd_cons] at hp
-              have hst := hp.1.1.1.mono (u₂ := u + 1) (by omega)
-              dsimp only [mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsWin, hsLf, hsInTransit,
-                hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, Expr.v0, compilePureExpr,
-                mkHybMacroBundle, Expr.eval, mapPureVar]
-              simp only [env_get_cons_zero]
-              exact ⟨fun _ h => (by cases h), hst, hp.1.1.2⟩)
-      · exact liftC_bind_hyb_ok idOf K sampL queryM
-          (Qa := fun (ρ : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (stTy :: Γ)))
-              (ws' : BitVec 256 × (HybStT ℓ Pt).denote) =>
-            ws'.2.1 = (envHd ρ).1 ∧ HybSlotOK ws'.2.2)
-          ((senderKeyBody_ok idOf K sampL queryM hWin hℓ hW qR hqR50).conseq
-            (fun _ h => ⟨h.1.1.1.2.1, h.1.1.2⟩) (fun _ _ _ hy => hy) le_rfl)
+  · exact hIteT idOf K sampL queryM rfl (fun _ _ _ => trivial)
+      (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => by triv_t) (fun ρ hp _ => by cases ρ; exact ⟨(fun _ h => nomatch h), hp.1.1.mono (by omega), hp.1.2⟩))
+      (hIteT idOf K sampL queryM rfl (fun _ _ _ => trivial)
+        (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => by triv_t) (fun ρ hp _ => by cases ρ; exact ⟨(fun _ h => nomatch h), hp.1.1.1.mono (by omega), hp.1.1.2⟩))
+        (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun (ρ : EnvH (stTy :: Γ)) (ws' : BitVec 256 × (HybStT ℓ Pt).denote) => ws'.2.1 = (envHd ρ).1 ∧ HybSlotOK ws'.2.2)
+          ((senderKeyBody_ok idOf K sampL queryM hWin hℓ hW qR (by omega)).conseq (fun _ h => ⟨h.1.1.1.2.1, h.1.1.2⟩) (fun _ _ _ hy => hy) le_rfl)
           (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
-            (fun ρ1 _ _ => by
-              cases ρ1 with | cons ws' ρ0 => cases ρ0 with | cons s _ =>
-                dsimp only [mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf,
-                  hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, Expr.v0, Expr.v1,
-                  compilePureExpr, mkHybMacroBundle, exprFitsW, Expr.eval, mapPureVar]
-                simp only [env_get_cons_zero, env_get_cons_succ]
-                refine ⟨⟨trivial, trivial⟩,
-                  ⟨⟨⟨⟨⟨trivial, trivial⟩, ⟨?_, trivial⟩⟩, ⟨trivial, ⟨trivial, trivial⟩⟩⟩,
-                    ⟨⟨trivial, trivial⟩, ⟨⟨trivial, trivial⟩, ⟨?_, trivial⟩⟩⟩⟩, trivial⟩⟩
-                · exact ⟨trivial, by cases s.1.1.1.2.1 <;> exact trivial⟩
-                · exact ⟨trivial, by cases s.1.2.2.2.1 <;> exact trivial⟩)
+            (fun ρ1 _ _ => by cases ρ1 with | cons _ _r0 => cases _r0 with | cons s _ => dsimp only [mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, Expr.v0, Expr.v1, compilePureExpr, mkHybMacroBundle, exprFitsW, Expr.eval, mapPureVar]; simp only [env_get_cons_zero, env_get_cons_succ]; refine ⟨⟨trivial, trivial⟩, ⟨⟨⟨⟨⟨trivial, trivial⟩, ⟨⟨trivial, ?_⟩, trivial⟩⟩, ⟨trivial, ⟨trivial, trivial⟩⟩⟩, ⟨⟨trivial, trivial⟩, ⟨⟨trivial, trivial⟩, ⟨⟨trivial, ?_⟩, trivial⟩⟩⟩⟩, trivial⟩⟩ <;> [cases s.1.1.1.2.1 <;> exact trivial; cases s.1.2.2.2.1 <;> exact trivial])
             (fun ρ1 hp1 _ => by
-              cases ρ1 with | cons ws' ρ0 => cases ρ0 with | cons s _ =>
+              cases ρ1 with | cons _ _r0 => cases _r0 with | cons s _ =>
                 simp only [envHd_cons, envTl_cons] at hp1
-                have hst := hp1.1.1.1.1.mono (u₂ := u + 1) (by omega)
-                have heq := hp1.2.1
-                let lsN : ℕ := s.1.1.1.1.2
-                have hls : lsN ≤ u + 1 := hst.1
-                dsimp only [mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf,
-                  hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, Expr.v0, Expr.v1,
-                  compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar]
+                have hst := hp1.1.1.1.1.mono (u₂ := u + 1) (by omega); let lsN : ℕ := s.1.1.1.1.2; have hls : lsN ≤ u + 1 := hst.1
+                dsimp only [mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, Expr.v0, Expr.v1, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar]
                 simp only [env_get_cons_zero, env_get_cons_succ]
-                refine ⟨fun ws hws => ?_, ?_, hp1.2.2⟩
-                · injection hws with hws'; subst hws'
-                  change lsN < 2 ^ 64; omega
-                · rw [heq]
-                  refine ⟨hst.1, ?_, hst.2.2.1, hst.2.2.2.1, hst.2.2.2.2.1,
-                    hst.2.2.2.2.2.1, hst.2.2.2.2.2.2.1, hst.2.2.2.2.2.2.2.1,
-                    hst.2.2.2.2.2.2.2.2⟩
-                  cases hcorr : s.1.1.1.2.1 with
-                  | none =>
-                    intro c hc; injection hc with hc'; subst hc'
-                    change lsN ≤ qR; omega
-                  | some c0 =>
-                    intro c hc; injection hc with hc'; subst hc'
-                    exact hst.2.1 c0 (by simp [hcorr])))
+                refine ⟨fun ws hws => by injection hws with hws'; subst hws'; change lsN < 2 ^ 64; omega, ?_, hp1.2.2⟩
+                rw [hp1.2.1]
+                refine ⟨hst.1, ?_, hst.2.2.1, hst.2.2.2.1, hst.2.2.2.2.1, hst.2.2.2.2.2.1, hst.2.2.2.2.2.2.1, hst.2.2.2.2.2.2.2.1, hst.2.2.2.2.2.2.2.2⟩
+                cases hcorr : s.1.1.1.2.1 with
+                | none => intro c hc; injection hc with hc'; subst hc'; change lsN ≤ qR; omega
+                | some c0 => intro c hc; injection hc with hc'; subst hc'; exact hst.2.1 c0 (by simp [hcorr])))))
   · omega
 
 theorem corruptReceiverResumeBody_ok (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
@@ -3239,126 +2287,127 @@ theorem corruptReceiverResumeBody_ok (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^
           o.1.2 < 2 ^ 64 ∧ o.2.2.1 < 2 ^ 64 ∧
           o.2.2.2.length ≤ (maxSkip + 1) * qR ∧ ∀ p ∈ o.2.2.2, p.1 < 2 ^ 64))
       (((maxSkip + 1) * qR + qR) * 1300000 + 2 ^ 20) := by
-  have hqR50 : qR < 2 ^ 50 := by omega
   have hfB : (maxSkip + 1) * qR < 2 ^ 50 := by nlinarith
   dsimp only [corruptReceiverResumeBody]
   apply hybCompOK.weaken_B
-  · apply liftC_ite_hyb_ok idOf K sampL queryM (Pt_t := fun _ => True) (Pt_f := fun _ => True)
-    · exact liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-        (fun _ _ _ => ⟨fun _ => trivial, fun _ => trivial⟩)
-    · exact liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
-        (fun _ _ _ => ⟨trivial,
-          ⟨⟨⟨⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩, ⟨trivial, ⟨trivial, trivial⟩⟩⟩,
-            ⟨⟨trivial, trivial⟩, ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩⟩⟩, trivial⟩⟩)
-        (fun _ _ _ => ⟨⟨none, rfl⟩, fun _ h => (by cases h)⟩)
-    · exact liftC_bind_hyb_ok idOf K sampL queryM
-        (Qa := fun (ρ : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (stTy :: Γ)))
-            (ws' : BitVec 256 × (HybStT ℓ Pt).denote) =>
-          ws'.2.1 = (envHd ρ).1 ∧ HybSlotOK ws'.2.2)
-        ((senderKeyBody_ok idOf K sampL queryM hWin hℓ hW qR hqR50).conseq
-          (fun _ h => ⟨h.1.1.2.1, h.1.2⟩) (fun _ _ _ hy => hy) le_rfl)
+  · exact hIteT idOf K sampL queryM rfl (fun _ _ _ => trivial)
+      (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => by triv_t) (fun _ _ _ => ⟨⟨none, rfl⟩, fun _ h => nomatch h⟩))
+      (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun (ρ : EnvH (stTy :: Γ)) (ws' : BitVec 256 × (HybStT ℓ Pt).denote) => ws'.2.1 = (envHd ρ).1 ∧ HybSlotOK ws'.2.2)
+        ((senderKeyBody_ok idOf K sampL queryM hWin hℓ hW qR (by omega)).conseq (fun _ h => ⟨h.1.1.2.1, h.1.2⟩) (fun _ _ _ hy => hy) le_rfl)
         (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True)
-          (liftC_caseOpt_hyb_ok idOf K sampL queryM
-            (Pn := fun _ => True) (Ps := fun _ (c : ℕ) => c ≤ qR)
-            (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-              (fun ρ1 hp1 _ => ⟨fun _ => trivial, fun c hc => by
-                cases ρ1 with | cons ws' ρ0 => cases ρ0 with | cons s _ =>
-                  simp only [envHd_cons, envTl_cons] at hp1
-                  dsimp only [hsCorrAt, Expr.v0, compilePureExpr, mkHybMacroBundle, Expr.eval,
-                    mapPureVar] at hc
-                  simp only [env_get_cons_zero] at hc
-                  rw [hp1.2.1] at hc
-                  exact hp1.1.1.1.2.1 c hc⟩))
-            (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-              (fun _ _ _ => trivial))
-            (liftC_caseOpt_hyb_ok idOf K sampL queryM
-              (Pn := fun _ => True) (Ps := fun _ _ => True)
-              (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-                (fun _ _ _ => ⟨fun _ => trivial, fun _ _ => trivial⟩))
-              (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-                (fun _ _ _ => trivial))
-              (chainFromC_ok idOf K sampL queryM hWin hℓ hW ((maxSkip + 1) * qR) hfB
-                (.var (.succ .zero)) rfl (.var .zero) rfl
+          (liftC_caseOpt_hyb_ok idOf K sampL queryM (Pn := fun _ => True) (Ps := fun _ (c : ℕ) => c ≤ qR)
+            (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial) (fun ρ1 hp1 _ => ⟨fun _ => trivial, fun c hc => by
+              cases ρ1 with | cons _ _r0 => cases _r0 with | cons _ _ => simp only [envHd_cons, envTl_cons] at hp1; dsimp only [hsCorrAt, Expr.v0, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar] at hc; simp only [env_get_cons_zero] at hc; rw [hp1.2.1] at hc; exact hp1.1.1.1.2.1 c hc⟩))
+            (hRetT idOf K sampL queryM rfl (fun _ _ _ => trivial))
+            (hOptT idOf K sampL queryM rfl (fun _ _ _ => trivial) (hRetT idOf K sampL queryM rfl (fun _ _ _ => trivial))
+              (chainFromC_ok idOf K sampL queryM hWin hℓ hW ((maxSkip + 1) * qR) hfB (.var (.succ .zero)) rfl (.var .zero) rfl
                 (.sub (hsRecvIdx (.fst (.snd (.var (.succ (.succ .zero)))))) (.var (.succ .zero))) rfl
-                (fun ρ3 hp3 _ => by
-                  cases ρ3 with | cons _ ρ2 => cases ρ2 with | cons c _ =>
-                    simp only [envHd_cons, envTl_cons] at hp3
-                    let cN : ℕ := c
-                    have hc : cN ≤ qR := hp3.1.2
-                    dsimp only [compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar]
-                    simp only [env_get_cons_zero, env_get_cons_succ]
-                    exact ⟨trivial, trivial, ⟨trivial, trivial⟩, by change cN < 2 ^ 50; omega⟩))))
-          (liftC_bind_hyb_ok idOf K sampL queryM
-            (Qa := fun _ (D : List (ℕ × BitVec 256)) =>
-              D.length ≤ (maxSkip + 1) * qR ∧ ∀ p ∈ D, p.1 < 2 ^ 64)
-            (liftC_callC_noOpE_ok idOf K sampL queryM rfl (Qa := fun _ _ => True)
-              (fun _ _ _ => ⟨trivial, trivial⟩)
-              ((corruptReceiverDBody_ok idOf K sampL queryM hWin maxSkip qR hfB).conseq
-                (fun _ _ => trivial) (fun _ _ _ hy => hy) le_rfl))
-            (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
-              (fun _ _ _ => ⟨⟨⟨trivial, trivial⟩, ⟨trivial, ⟨trivial, trivial⟩⟩⟩,
-                ⟨⟨⟨⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩, ⟨trivial, ⟨trivial, trivial⟩⟩⟩,
-                  ⟨⟨trivial, trivial⟩, ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩⟩⟩, trivial⟩⟩)
+                (fun ρ3 hp3 _ => by cases ρ3 with | cons _ _r0 => cases _r0 with | cons c _ => simp only [envHd_cons, envTl_cons] at hp3; let cN : ℕ := c; have hc : cN ≤ qR := hp3.1.2; dsimp only [compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar]; simp only [env_get_cons_zero, env_get_cons_succ]; exact ⟨trivial, trivial, ⟨trivial, trivial⟩, by change cN < 2 ^ 50; omega⟩))))
+          (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ (D : List (ℕ × BitVec 256)) => D.length ≤ (maxSkip + 1) * qR ∧ ∀ p ∈ D, p.1 < 2 ^ 64)
+            (liftC_callC_noOpE_ok idOf K sampL queryM rfl (Qa := fun _ _ => True) (fun _ _ _ => ⟨trivial, trivial⟩)
+              ((corruptReceiverDBody_ok idOf K sampL queryM hWin maxSkip qR hfB).conseq (fun _ _ => trivial) (fun _ _ _ hy => hy) le_rfl))
+            (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => by triv_t)
               (fun ρ3 hp3 _ => by
-                cases ρ3 with | cons D ρ2 => cases ρ2 with | cons wB ρ1 =>
-                  cases ρ1 with | cons ws' ρ0 => cases ρ0 with | cons s _ =>
-                    simp only [envHd_cons, envTl_cons] at hp3
-                    have hst := hp3.1.1.1.1.1
-                    have heq := hp3.1.1.2.1
-                    let lsN : ℕ := s.1.1.1.1.2
-                    let rvN : ℕ := s.1.1.1.2.2
-                    have hls : lsN ≤ qR := hst.1
-                    have hrv : rvN ≤ (maxSkip + 1) * qR := hst.2.2.1
-                    dsimp only [mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsWin, hsLf,
-                      hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped,
-                      Expr.v0, Expr.v1, Expr.v2, compilePureExpr, mkHybMacroBundle, Expr.eval,
-                      mapPureVar]
-                    simp only [env_get_cons_zero, env_get_cons_succ]
-                    rw [heq]
-                    refine ⟨⟨some _, rfl⟩, fun o ho => ?_⟩
-                    injection ho with ho'; injection ho' with ho''; injection ho'' with ho'''
-                    injection ho''' with ho4; subst ho4
-                    exact ⟨by change lsN < 2 ^ 64; omega,
-                      by change rvN < 2 ^ 64; omega,
-                      hp3.2.1, hp3.2.2⟩))))
+                cases ρ3 with | cons _ _r0 => cases _r0 with | cons _ _r1 => cases _r1 with | cons _ _r2 => cases _r2 with | cons s _ =>
+                  simp only [envHd_cons, envTl_cons] at hp3
+                  have hst := hp3.1.1.1.1.1; let lsN : ℕ := s.1.1.1.1.2; let rvN : ℕ := s.1.1.1.2.2; have hls : lsN ≤ qR := hst.1; have hrv : rvN ≤ (maxSkip + 1) * qR := hst.2.2.1
+                  dsimp only [mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, Expr.v0, Expr.v1, Expr.v2, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar]
+                  simp only [env_get_cons_zero, env_get_cons_succ]; rw [hp3.1.1.2.1]
+                  refine ⟨⟨some _, rfl⟩, fun o ho => ?_⟩
+                  injection ho with ho'; injection ho' with ho''; injection ho'' with ho3; injection ho3 with ho4; subst ho4
+                  exact ⟨by change lsN < 2 ^ 64; omega, by change rvN < 2 ^ 64; omega, hp3.2.1, hp3.2.2⟩)))))
   · omega
 
 private theorem hybHsOK_removeFromTransit_mkHS (hWin : RAMWordWindow w)
     {maxSkip qR u : ℕ} (hqR64 : qR < 2 ^ 64) {Γ' : List (Ty (HSig0 Pt ℓ))}
-    (stE : Expr (HOps0 C ℓ encT idOf) Γ' hsTy)
-    (endE winE lfE : Expr (HOps0 C ℓ encT idOf) Γ' .bool)
-    (iE idxE : Expr (HOps0 C ℓ encT idOf) Γ' .nat) (ρ : EnvH Γ')
+    (stE : HExpr Γ' hsTy) (endE winE lfE : HExpr Γ' .bool) (iE idxE : HExpr Γ' .nat) (ρ : EnvH Γ')
     (hst : HybHsOK ℓ maxSkip qR (u + 1) ((compilePureExpr MB stE).eval ρ))
-    (hi60 : (compilePureExpr MB iE).eval ρ < 2 ^ 60)
-    (hiLe : (compilePureExpr MB iE).eval ρ ≤ (maxSkip + 1) * (u + 1))
-    (hfSt : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB stE) ρ)
-    (hfI : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB iE) ρ)
-    (hfIdx : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB idxE) ρ)
-    (hfEnd : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB endE) ρ)
-    (hfWin : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB winE) ρ)
-    (hfLf : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB lfE) ρ) :
-    let stUpdE : Expr (HOps0 C ℓ encT idOf) Γ' hsTy :=
-      mkHS (hsB stE) (hsLastSent stE) (hsCorrAt stE) (maxNatE (hsRecvIdx stE) iE)
-        endE winE lfE (hsInTransit stE) (hsChalls stE) (hsNKeys stE) (hsKeysT stE) (hsCorrKey stE) (hsSkipped stE)
+    (hi60 : (compilePureExpr MB iE).eval ρ < 2 ^ 60) (hiLe : (compilePureExpr MB iE).eval ρ ≤ (maxSkip + 1) * (u + 1))
+    (hfSt : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB stE) ρ) (hfI : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB iE) ρ)
+    (hfIdx : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB idxE) ρ) (hfEnd : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB endE) ρ)
+    (hfWin : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB winE) ρ) (hfLf : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB lfE) ρ) :
+    let stUpdE : HExpr Γ' hsTy := mkHS (hsB stE) (hsLastSent stE) (hsCorrAt stE) (maxNatE (hsRecvIdx stE) iE)
+      endE winE lfE (hsInTransit stE) (hsChalls stE) (hsNKeys stE) (hsKeysT stE) (hsCorrKey stE) (hsSkipped stE)
     exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB (removeFromTransitE qR stUpdE idxE)) ρ ∧
     HybHsOK ℓ maxSkip qR (u + 1) ((compilePureExpr MB (removeFromTransitE qR stUpdE idxE)).eval ρ) := by
   intro stUpdE
   have hMax := exprFitsW_maxNatE idOf K sampL queryM hWin (a := hsRecvIdx stE) (b := iE) (ρ := ρ) hfSt hfI hi60
-  have hStUpd : exprFitsW w (aEnc ℓ Pt) (compilePureExpr MB stUpdE) ρ :=
-    ⟨⟨⟨⟨hfSt, hfSt⟩, ⟨hfSt, hMax.1⟩⟩, ⟨hfEnd, ⟨hfWin, hfLf⟩⟩⟩, ⟨⟨hfSt, hfSt⟩, ⟨⟨hfSt, hfSt⟩, ⟨hfSt, hfSt⟩⟩⟩⟩
-  have hRem := exprFitsW_removeFromTransitE idOf K sampL queryM hWin qR hqR64 (st := stUpdE) (i := idxE) (ρ := ρ) hStUpd hfIdx
+  have hRem := exprFitsW_removeFromTransitE idOf K sampL queryM hWin qR hqR64 (st := stUpdE) (i := idxE) (ρ := ρ)
+    ⟨⟨⟨⟨hfSt, hfSt⟩, ⟨hfSt, hMax.1⟩⟩, ⟨hfEnd, ⟨hfWin, hfLf⟩⟩⟩, ⟨⟨hfSt, hfSt⟩, ⟨⟨hfSt, hfSt⟩, ⟨hfSt, hfSt⟩⟩⟩⟩ hfIdx
   have hMeta := (congrArg Prod.fst hRem.2.1).trans (compilePureExpr_mkHS_meta idOf K sampL queryM _ _ _ _ _ _ _ _ _ _ _ _ _ ρ)
   have hKeys := hRem.2.2.1.trans (compilePureExpr_mkHS_keys idOf K sampL queryM _ _ _ _ _ _ _ _ _ _ _ _ _ ρ)
-  exact ⟨hRem.1,
-    by rw [congrArg (fun p => p.1.2) hMeta]; exact hst.1,
-    by rw [congrArg (fun p => p.2.1) hMeta]; exact hst.2.1,
-    by rw [congrArg (fun p => p.2.2) hMeta]; exact hMax.2 _ hst.2.2.1 hiLe,
-    hRem.2.2.2.1.trans hst.2.2.2.1,
-    fun r0 hr0 => hst.2.2.2.2.1 r0 (hRem.2.2.2.2.1 r0 hr0),
-    hRem.2.2.2.2.2.1.trans hst.2.2.2.2.2.1,
+  exact ⟨hRem.1, by rw [congrArg (fun p => p.1.2) hMeta]; exact hst.1, by rw [congrArg (fun p => p.2.1) hMeta]; exact hst.2.1,
+    by rw [congrArg (fun p => p.2.2) hMeta]; exact hMax.2 _ hst.2.2.1 hiLe, hRem.2.2.2.1.trans hst.2.2.2.1,
+    fun r0 hr0 => hst.2.2.2.2.1 r0 (hRem.2.2.2.2.1 r0 hr0), hRem.2.2.2.2.2.1.trans hst.2.2.2.2.2.1,
     fun idx hidx => hst.2.2.2.2.2.2.1 idx (hRem.2.2.2.2.2.2 idx hidx),
-    by rw [congrArg (fun p => p.1.1) hKeys]; exact hst.2.2.2.2.2.2.2.1,
-    by rw [congrArg (fun p => p.2.2) hKeys]; exact hst.2.2.2.2.2.2.2.2⟩
+    by rw [congrArg (fun p => p.1.1) hKeys]; exact hst.2.2.2.2.2.2.2.1, by rw [congrArg (fun p => p.2.2) hKeys]; exact hst.2.2.2.2.2.2.2.2⟩
+
+private theorem trChBody_ok (isCh : Bool) (hWin : RAMWordWindow w)
+    (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (maxSkip qR u jPos mSlot : ℕ) (hSkip : maxSkip ≤ 25000) (hu : u < qR) (hqR : qR < 2 ^ 32)
+    (hjPos : jPos < 2 ^ 60) (hmSlot : mSlot < 2 ^ 60)
+    (sampleIdeal : ∀ {Δ}, HExpr Δ (.prod .nat (.base .ad)) → HComp Δ (.base .ct)) (specialEnc : Option (∀ {Δ}, HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg)) → HComp Δ (.base .ct)))
+    (hIdeal : ∀ {Δ} (ia : HExpr Δ (.prod .nat (.base .ad))), noOpE ia = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAFit ia ρ) → HOK P (sampleIdeal ia) (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44)) (hsEnc : ∀ sEnc, specialEnc = some sEnc → ∀ {Δ} (iam : HExpr Δ (.prod (.prod .nat (.base .ad)) (.base .msg))), noOpE iam = true → ∀ {P : EnvH Δ → Prop}, (∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → IAMFit iam ρ) → HOK P (sEnc iam) (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44))
+    {Γ : List (Ty (HSig0 Pt ℓ))} :
+    match isCh with
+    | false => HOK (fun ρ : EnvH (.prod (.prod (Ty.base FSort.ad) (Ty.base FSort.msg)) stTy :: Γ) => (BitCodec.encode (fig8PubAdOfV (envHd ρ).1.1)).length ≤ sessSendMaxPub ℓ ∧ HybHsOK ℓ maxSkip qR u (envHd ρ).2.1 ∧ HybSlotOK (envHd ρ).2.2)
+        (transmitBody aeadR (lChainPRG C.F) 1 1 (I₀ := I₀_hyb) (Γ := Γ) maxSkip jPos mSlot sampleIdeal specialEnc)
+        (fun _ (y : Option (ℕ × wireSaltCtT.denote) × (HybStT ℓ Pt).denote) => (∀ ic, y.1 = some ic → ic.1 < 2 ^ 64 ∧ ic.2.1.1.length ≤ 6 * ℓ + 2 ^ 20) ∧ HybHsOK ℓ maxSkip qR (u + 1) y.2.1 ∧ HybSlotOK y.2.2) (2 ^ 46)
+    | true => HOK (fun ρ : EnvH (.prod (.prod (Ty.base FSort.ad) (.prod (Ty.base FSort.msg) (Ty.base FSort.msg))) stTy :: Γ) => (BitCodec.encode (fig8PubAdOfV (envHd ρ).1.1)).length ≤ sessSendMaxPub ℓ ∧ HybHsOK ℓ maxSkip qR u (envHd ρ).2.1 ∧ HybSlotOK (envHd ρ).2.2)
+        (challengeBody aeadR (lChainPRG C.F) 1 1 (I₀ := I₀_hyb) (Γ := Γ) maxSkip jPos mSlot sampleIdeal specialEnc)
+        (fun _ (y : Option (ℕ × wireSaltCtT.denote) × (HybStT ℓ Pt).denote) => (∀ ic, y.1 = some ic → ic.1 < 2 ^ 64 ∧ ic.2.1.1.length ≤ 6 * ℓ + 2 ^ 20) ∧ HybHsOK ℓ maxSkip qR (u + 1) y.2.1 ∧ HybSlotOK y.2.2) (2 ^ 46) := by
+  have hFit1 : Fits w 1 := fits_of_lt_2pow64 hWin (by decide)
+  have hNu : (maxSkip + 1) * u + (maxSkip + 1) < 2 ^ 60 := by nlinarith
+  cases isCh <;> (
+    dsimp only [transmitBody, challengeBody]
+    apply hybCompOK.weaken_B
+    · refine hIteT idOf K sampL queryM (Bt := 0) (Bf := ((maxSkip + 1) * 1300000 + 64) + ((0 + 2 ^ 45) + 0)) rfl
+        (fun ρ _ _ => by first | exact trivial | (cases ρ with | cons x _ => dsimp only [isSomeE, hsCorrAt, Expr.v0, compilePureExpr, mkHybMacroBundle, exprFitsW, Expr.eval, mapPureVar]; simp only [env_get_cons_zero]; exact ⟨trivial, ite_true_left fun _ => ⟨trivial, by cases x.2.1.1.1.2.1 <;> exact trivial⟩⟩))
+        (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => by triv_t) (fun ρ hp _ => by cases ρ; simp only [envHd_cons] at hp; dsimp only [Expr.v0, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar]; simp only [env_get_cons_zero]; exact ⟨(fun _ h => nomatch h), hp.1.2.1.mono (by omega), hp.1.2.2⟩))
+        ?_
+      refine liftC_bind_hyb_ok idOf K sampL queryM (Γ := .prod (.prod (Ty.base FSort.ad) _) stTy :: Γ) (Qa := fun ρ (s' : (HybStT ℓ Pt).denote) =>
+          s'.1.1 = (envHd ρ).2.1.1 ∧ s'.1.2.1 = (envHd ρ).2.1.2.1 ∧ s'.1.2.2.2 = (envHd ρ).2.1.2.2.2 ∧ s'.1.2.2.1.1 ≤ (maxSkip + 1) * (u + 1) ∧ HybSlotOK s'.2)
+        ((genUpToC_ok idOf K sampL queryM hWin hℓ hW maxSkip jPos hSkip hjPos (N := (maxSkip + 1) * u) hNu (.add (hsLastSent (.fst (.snd .v0))) (.nat 1)) rfl (.snd .v0) rfl
+          (fun ρ hp _ => by cases ρ with | cons x _ => simp only [envHd_cons] at hp; let lsN : ℕ := x.2.1.1.1.1.2; have hls : lsN ≤ u := hp.1.2.1.1; exact ⟨⟨trivial, hFit1, fits_of_lt_2pow64 hWin (by change lsN + 1 < 2 ^ 64; omega)⟩, trivial, hp.1.2.1.2.2.2.2.2.2.2.1, hp.1.2.2⟩)).conseq
+          (fun _ h => h) (fun ρ _ _ hs' => by cases ρ; simp only [envHd_cons]; dsimp only [Expr.v0, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar] at hs'; simp only [env_get_cons_zero] at hs'; exact ⟨hs'.1, hs'.2.1, hs'.2.2.1, hs'.2.2.2.1.trans (by ring_nf; exact le_rfl), hs'.2.2.2.2⟩) le_rfl)
+        (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ (ct : wireSaltCtT.denote) => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct)
+          (liftC_callC_noOpE_ok idOf K sampL queryM rfl (Qa := fun _ (arg : (ℕ × fig8PubAdT.denote × Plain ℓ) × (HybHsT ℓ Pt).denote) => arg.1.1 < 2 ^ 60 ∧ (BitCodec.encode (fig8PubAdOfV arg.1.2.1)).length ≤ sessSendMaxPub ℓ)
+            (fun ρ1 hp1 _ => by
+              cases ρ1 with | cons _ _r0 => cases _r0 with | cons x _ =>
+                simp only [envHd_cons, envTl_cons] at hp1; let lsN : ℕ := x.2.1.1.1.1.2; have hls : lsN ≤ u := hp1.1.1.2.1.1
+                dsimp only [hsLastSent, hsB, Expr.v0, Expr.v1, compilePureExpr, mkHybMacroBundle, exprFitsW, Expr.eval, mapPureVar]; simp only [env_get_cons_zero, env_get_cons_succ]
+                have hls1 : Fits w (lsN + 1) := fits_of_lt_2pow64 hWin (by omega)
+                exact ⟨by first | exact ⟨⟨⟨trivial, hFit1, hls1⟩, trivial⟩, trivial⟩ | exact ⟨⟨⟨trivial, hFit1, hls1⟩, ⟨trivial, trivial, ite_true_left fun _ => trivial⟩⟩, trivial⟩, by change lsN + 1 < 2 ^ 60; omega, hp1.1.1.1⟩)
+            ((encIdxBody_ok idOf K sampL queryM hWin hPtF hℓ hW mSlot hmSlot sampleIdeal specialEnc hIdeal hsEnc).conseq (fun _ h => h.2) (fun _ _ _ hy => hy) le_rfl))
+          (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
+            (fun ρ2 hp2 _ => by
+              cases ρ2 with | cons _ _r0 => cases _r0 with | cons s' _r1 => cases _r1 with | cons x _ =>
+                simp only [envHd_cons, envTl_cons] at hp2; have hst0 := hp2.1.1.1.2.1; have hs' := hp2.1.2; let lsN : ℕ := x.2.1.1.1.1.2; have hls : lsN ≤ u := hst0.1
+                have hls1 : Fits w (lsN + 1) := fits_of_lt_2pow64 hWin (by omega)
+                have hlenT : s'.1.2.1.1.length ≤ u := by rw [hs'.2.1]; exact hst0.2.2.2.1
+                have hlenT1 : Fits w (s'.1.2.1.1.length + 1) := fits_of_lt_2pow64 hWin (by omega)
+                have hlenC : s'.1.2.1.2.length ≤ u := by rw [hs'.2.1]; exact hst0.2.2.2.2.2.1
+                have hlenC1 : Fits w (s'.1.2.1.2.length + 1) := fits_of_lt_2pow64 hWin (by omega)
+                dsimp only [mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, Expr.v0, Expr.v1, Expr.v2, compilePureExpr, mkHybMacroBundle, exprFitsW, Expr.eval, mapPureVar]; simp only [env_get_cons_zero, env_get_cons_succ]
+                first
+                | exact ⟨⟨⟨trivial, hFit1, hls1⟩, trivial⟩, ⟨⟨⟨⟨⟨trivial, ⟨trivial, hFit1, hls1⟩⟩, ⟨trivial, trivial⟩⟩, ⟨trivial, ⟨trivial, trivial⟩⟩⟩, ⟨⟨⟨⟨⟨trivial, hFit1, hls1⟩, ⟨trivial, ⟨trivial, ⟨trivial, hFit1, hls1⟩, trivial⟩⟩⟩, trivial, hlenT1⟩, trivial⟩, ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩⟩⟩, trivial⟩⟩
+                | exact ⟨⟨⟨trivial, hFit1, hls1⟩, trivial⟩, ⟨⟨⟨⟨⟨trivial, ⟨trivial, hFit1, hls1⟩⟩, ⟨trivial, trivial⟩⟩, ⟨trivial, ⟨trivial, trivial⟩⟩⟩, ⟨⟨⟨⟨⟨trivial, hFit1, hls1⟩, ⟨trivial, ⟨⟨trivial, ite_true_left fun _ => trivial⟩, ⟨trivial, hFit1, hls1⟩, trivial⟩⟩⟩, trivial, hlenT1⟩, ⟨⟨trivial, hFit1, hls1⟩, trivial, hlenC1⟩⟩, ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩⟩⟩, trivial⟩⟩)
+            (fun ρ2 hp2 _ => by
+              cases ρ2 with | cons _ _r0 => cases _r0 with | cons s' _r1 => cases _r1 with | cons x _ =>
+                simp only [envHd_cons, envTl_cons] at hp2; have hst0 := hp2.1.1.1.2.1; have hs' := hp2.1.2; let lsN : ℕ := x.2.1.1.1.1.2; have hls : lsN ≤ u := hst0.1
+                have hmul := Nat.mul_le_mul_left (maxSkip + 1) (Nat.le_succ u); have hlsMu : lsN + 1 ≤ qR := by omega
+                dsimp only [mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, Expr.v0, Expr.v1, Expr.v2, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar]
+                simp only [env_get_cons_zero, env_get_cons_succ]
+                refine ⟨fun ic hic => by injection hic with hic'; subst hic'; exact ⟨by change lsN + 1 < 2 ^ 64; omega, wireSaltCtBound_slotEnc_ser_le hp2.2⟩,
+                  ⟨by change lsN + 1 ≤ u + 1; omega, by rw [hs'.1]; exact hst0.2.1, by rw [hs'.1]; exact hst0.2.2.1.trans hmul,
+                   by rw [List.length_cons, hs'.2.1]; exact Nat.succ_le_succ hst0.2.2.2.1,
+                   fun r hr => by rcases List.mem_cons.mp hr with rfl | hr' <;> [exact ⟨hlsMu, slotAdBound_of_pub_enc_len 0 x.1.1 hp2.1.1.1.1, rfl, hp2.2⟩; (rw [hs'.2.1] at hr'; exact hst0.2.2.2.2.1 r hr')],
+                   ?_, ?_, hs'.2.2.2.1, fun idx hidx => by dsimp only at hidx; rw [congrArg Prod.snd hs'.2.2.1] at hidx; exact (hst0.2.2.2.2.2.2.2.2 idx hidx).trans hmul⟩,
+                  hs'.2.2.2.2⟩
+                · first | (rw [hs'.2.1]; exact hst0.2.2.2.2.2.1.trans (by omega)) | (rw [List.length_cons, hs'.2.1]; exact Nat.succ_le_succ hst0.2.2.2.2.2.1)
+                · first | (rw [hs'.2.1]; exact hst0.2.2.2.2.2.2.1) | (intro idx hidx; rcases List.mem_cons.mp hidx with rfl | hidx' <;> [exact hlsMu; (rw [hs'.2.1] at hidx'; exact hst0.2.2.2.2.2.2.1 idx hidx')]))))
+    · clear * - hSkip; omega)
 
 theorem transmitBody_ok (hWin : RAMWordWindow w)
     (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
@@ -3376,60 +2425,8 @@ theorem transmitBody_ok (hWin : RAMWordWindow w)
       (transmitBody aeadR (lChainPRG C.F) 1 1 (I₀ := I₀_hyb) (Γ := Γ) maxSkip jPos mSlot sampleIdeal specialEnc)
       (fun _ (y : Option (ℕ × wireSaltCtT.denote) × (HybStT ℓ Pt).denote) =>
         (∀ ic, y.1 = some ic → ic.1 < 2 ^ 64 ∧ ic.2.1.1.length ≤ 6 * ℓ + 2 ^ 20) ∧
-        HybHsOK ℓ maxSkip qR (u + 1) y.2.1 ∧ HybSlotOK y.2.2) (2 ^ 46) := by
-  have hFit1 : Fits w 1 := fits_of_lt_2pow64 hWin (by decide)
-  have hNu : (maxSkip + 1) * u + (maxSkip + 1) < 2 ^ 60 := by nlinarith
-  dsimp only [transmitBody]
-  apply hybCompOK.weaken_B
-  · exact liftC_ite_hyb_ok idOf K sampL queryM (Pt_t := fun _ => True) (Pt_f := fun _ => True)
-      (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial) (fun _ _ _ => ⟨fun _ => trivial, fun _ => trivial⟩))
-      (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hp _ => by
-        cases ρ with | cons x _ => simp only [envHd_cons] at hp; dsimp only [Expr.v0, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar]; simp only [env_get_cons_zero]; exact ⟨(fun _ h => by cases h), hp.1.2.1.mono (by omega), hp.1.2.2⟩))
-      (liftC_bind_hyb_ok idOf K sampL queryM
-        (Qa := fun (ρ : EnvH (.prod (.prod (Ty.base FSort.ad) (Ty.base FSort.msg)) stTy :: Γ)) (s' : (HybStT ℓ Pt).denote) =>
-          s'.1.1 = (envHd ρ).2.1.1 ∧ s'.1.2.1 = (envHd ρ).2.1.2.1 ∧ s'.1.2.2.2 = (envHd ρ).2.1.2.2.2 ∧
-          s'.1.2.2.1.1 ≤ (maxSkip + 1) * (u + 1) ∧ HybSlotOK s'.2)
-        ((genUpToC_ok idOf K sampL queryM hWin hℓ hW maxSkip jPos hSkip hjPos (N := (maxSkip + 1) * u) hNu
-          (.add (hsLastSent (.fst (.snd .v0))) (.nat 1)) rfl (.snd .v0) rfl
-          (fun ρ hp _ => by cases ρ with | cons x _ => simp only [envHd_cons] at hp; let lsN : ℕ := x.2.1.1.1.1.2; have hls : lsN ≤ u := hp.1.2.1.1; exact ⟨⟨trivial, hFit1, fits_of_lt_2pow64 hWin (by change lsN + 1 < 2 ^ 64; omega)⟩, trivial, hp.1.2.1.2.2.2.2.2.2.2.1, hp.1.2.2⟩)).conseq
-          (fun _ h => h)
-          (fun ρ s' _ hs' => by cases ρ with | cons x _ => simp only [envHd_cons]; dsimp only [Expr.v0, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar] at hs'; simp only [env_get_cons_zero] at hs'; exact ⟨hs'.1, hs'.2.1, hs'.2.2.1, hs'.2.2.2.1.trans (by ring_nf; exact le_rfl), hs'.2.2.2.2⟩) le_rfl)
-        (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ (ct : wireSaltCtT.denote) => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct)
-          (liftC_callC_noOpE_ok idOf K sampL queryM rfl
-            (Qa := fun _ (arg : (ℕ × fig8PubAdT.denote × Plain ℓ) × (HybHsT ℓ Pt).denote) =>
-              arg.1.1 < 2 ^ 60 ∧ (BitCodec.encode (fig8PubAdOfV arg.1.2.1)).length ≤ sessSendMaxPub ℓ)
-            (fun ρ1 hp1 _ => by
-              cases ρ1 with | cons s' ρ0 => cases ρ0 with | cons x _ =>
-                simp only [envHd_cons, envTl_cons] at hp1; let lsN : ℕ := x.2.1.1.1.1.2; have hls : lsN ≤ u := hp1.1.1.2.1.1
-                dsimp only [hsLastSent, Expr.v0, Expr.v1, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar]; simp only [env_get_cons_zero, env_get_cons_succ]
-                exact ⟨⟨⟨⟨trivial, hFit1, fits_of_lt_2pow64 hWin (by change lsN + 1 < 2 ^ 64; omega)⟩, trivial⟩, trivial⟩, by change lsN + 1 < 2 ^ 60; omega, hp1.1.1.1⟩)
-            ((encIdxBody_ok idOf K sampL queryM hWin hPtF hℓ hW mSlot hmSlot sampleIdeal specialEnc hIdeal hsEnc).conseq (fun _ h => h.2) (fun _ _ _ hy => hy) le_rfl))
-          (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
-            (fun ρ2 hp2 _ => by
-              cases ρ2 with | cons ct ρ1 => cases ρ1 with | cons s' ρ0 => cases ρ0 with | cons x _ =>
-                simp only [envHd_cons, envTl_cons] at hp2; have hst0 := hp2.1.1.1.2.1; have hs' := hp2.1.2
-                let lsN : ℕ := x.2.1.1.1.1.2; have hls : lsN ≤ u := hst0.1; have hls1 : Fits w (lsN + 1) := fits_of_lt_2pow64 hWin (by omega)
-                have hlen : s'.1.2.1.1.length ≤ u := by rw [hs'.2.1]; exact hst0.2.2.2.1
-                have hlen1 : Fits w (s'.1.2.1.1.length + 1) := fits_of_lt_2pow64 hWin (by omega)
-                dsimp only [mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped,
-                  Expr.v0, Expr.v1, Expr.v2, compilePureExpr, mkHybMacroBundle, exprFitsW, Expr.eval, mapPureVar]; simp only [env_get_cons_zero, env_get_cons_succ]
-                exact ⟨⟨⟨trivial, hFit1, hls1⟩, trivial⟩, ⟨⟨⟨⟨⟨trivial, ⟨trivial, hFit1, hls1⟩⟩, ⟨trivial, trivial⟩⟩, ⟨trivial, ⟨trivial, trivial⟩⟩⟩,
-                  ⟨⟨⟨⟨⟨trivial, hFit1, hls1⟩, ⟨trivial, ⟨trivial, ⟨trivial, hFit1, hls1⟩, trivial⟩⟩⟩, trivial, hlen1⟩, trivial⟩, ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩⟩⟩, trivial⟩⟩)
-            (fun ρ2 hp2 _ => by
-              cases ρ2 with | cons ct ρ1 => cases ρ1 with | cons s' ρ0 => cases ρ0 with | cons x _ =>
-                simp only [envHd_cons, envTl_cons] at hp2; have hst0 := hp2.1.1.1.2.1; have hs' := hp2.1.2
-                let lsN : ℕ := x.2.1.1.1.1.2; have hls : lsN ≤ u := hst0.1; have hmul := Nat.mul_le_mul_left (maxSkip + 1) (Nat.le_succ u)
-                have hlsMu : lsN + 1 ≤ qR := by omega
-                dsimp only [mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped,
-                  Expr.v0, Expr.v1, Expr.v2, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar]; simp only [env_get_cons_zero, env_get_cons_succ]
-                refine ⟨fun ic hic => by injection hic with hic'; subst hic'; exact ⟨by change lsN + 1 < 2 ^ 64; omega, wireSaltCtBound_slotEnc_ser_le hp2.2⟩,
-                  ⟨by change lsN + 1 ≤ u + 1; omega, by rw [hs'.1]; exact hst0.2.1, by rw [hs'.1]; exact hst0.2.2.1.trans hmul,
-                   by rw [List.length_cons, hs'.2.1]; exact Nat.succ_le_succ hst0.2.2.2.1,
-                   fun r hr => by rcases List.mem_cons.mp hr with rfl | hr'; exact ⟨hlsMu, slotAdBound_of_pub_enc_len 0 x.1.1 hp2.1.1.1.1, rfl, hp2.2⟩; rw [hs'.2.1] at hr'; exact hst0.2.2.2.2.1 r hr',
-                   by rw [hs'.2.1]; exact hst0.2.2.2.2.2.1.trans (by omega), by rw [hs'.2.1]; exact hst0.2.2.2.2.2.2.1,
-                   hs'.2.2.2.1, fun idx hidx => by dsimp only at hidx; rw [congrArg Prod.snd hs'.2.2.1] at hidx; exact (hst0.2.2.2.2.2.2.2.2 idx hidx).trans hmul⟩,
-                  hs'.2.2.2.2⟩))))
-  · omega
+        HybHsOK ℓ maxSkip qR (u + 1) y.2.1 ∧ HybSlotOK y.2.2) (2 ^ 46) :=
+  trChBody_ok idOf K sampL queryM false hWin hPtF hℓ hW maxSkip qR u jPos mSlot hSkip hu hqR hjPos hmSlot sampleIdeal specialEnc hIdeal hsEnc
 
 theorem challengeBody_ok (hWin : RAMWordWindow w)
     (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
@@ -3447,66 +2444,8 @@ theorem challengeBody_ok (hWin : RAMWordWindow w)
       (challengeBody aeadR (lChainPRG C.F) 1 1 (I₀ := I₀_hyb) (Γ := Γ) maxSkip jPos mSlot sampleIdeal specialEnc)
       (fun _ (y : Option (ℕ × wireSaltCtT.denote) × (HybStT ℓ Pt).denote) =>
         (∀ ic, y.1 = some ic → ic.1 < 2 ^ 64 ∧ ic.2.1.1.length ≤ 6 * ℓ + 2 ^ 20) ∧
-        HybHsOK ℓ maxSkip qR (u + 1) y.2.1 ∧ HybSlotOK y.2.2) (2 ^ 46) := by
-  have hFit1 : Fits w 1 := fits_of_lt_2pow64 hWin (by decide)
-  have hNu : (maxSkip + 1) * u + (maxSkip + 1) < 2 ^ 60 := by nlinarith
-  dsimp only [challengeBody]
-  apply hybCompOK.weaken_B
-  · exact liftC_ite_hyb_ok idOf K sampL queryM (Pt_t := fun _ => True) (Pt_f := fun _ => True)
-      (liftE_noOpE_hyb_ok idOf K sampL queryM rfl (fun ρ _ _ => ⟨trivial, ite_true_left fun _ => by
-        cases ρ with | cons x _ => dsimp only [isSomeE, hsCorrAt, Expr.v0, compilePureExpr, mkHybMacroBundle, exprFitsW, Expr.eval, mapPureVar]; simp only [env_get_cons_zero]; exact ⟨trivial, by cases x.2.1.1.1.2.1 <;> exact trivial⟩⟩)
-        (fun _ _ _ => ⟨fun _ => trivial, fun _ => trivial⟩))
-      (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => by exact ⟨trivial, trivial⟩) (fun ρ hp _ => by
-        cases ρ with | cons x _ => simp only [envHd_cons] at hp; dsimp only [Expr.v0, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar]; simp only [env_get_cons_zero]; exact ⟨(fun _ h => by cases h), hp.1.2.1.mono (by omega), hp.1.2.2⟩))
-      (liftC_bind_hyb_ok idOf K sampL queryM
-        (Qa := fun (ρ : EnvH (.prod (.prod (Ty.base FSort.ad) (.prod (Ty.base FSort.msg) (Ty.base FSort.msg))) stTy :: Γ)) (s' : (HybStT ℓ Pt).denote) =>
-          s'.1.1 = (envHd ρ).2.1.1 ∧ s'.1.2.1 = (envHd ρ).2.1.2.1 ∧ s'.1.2.2.2 = (envHd ρ).2.1.2.2.2 ∧
-          s'.1.2.2.1.1 ≤ (maxSkip + 1) * (u + 1) ∧ HybSlotOK s'.2)
-        ((genUpToC_ok idOf K sampL queryM hWin hℓ hW maxSkip jPos hSkip hjPos (N := (maxSkip + 1) * u) hNu
-          (.add (hsLastSent (.fst (.snd .v0))) (.nat 1)) rfl (.snd .v0) rfl
-          (fun ρ hp _ => by cases ρ with | cons x _ => simp only [envHd_cons] at hp; let lsN : ℕ := x.2.1.1.1.1.2; have hls : lsN ≤ u := hp.1.2.1.1; exact ⟨⟨trivial, hFit1, fits_of_lt_2pow64 hWin (by change lsN + 1 < 2 ^ 64; omega)⟩, trivial, hp.1.2.1.2.2.2.2.2.2.2.1, hp.1.2.2⟩)).conseq
-          (fun _ h => h)
-          (fun ρ s' _ hs' => by cases ρ with | cons x _ => simp only [envHd_cons]; dsimp only [Expr.v0, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar] at hs'; simp only [env_get_cons_zero] at hs'; exact ⟨hs'.1, hs'.2.1, hs'.2.2.1, hs'.2.2.2.1.trans (by ring_nf; exact le_rfl), hs'.2.2.2.2⟩) le_rfl)
-        (liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ (ct : wireSaltCtT.denote) => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct)
-          (liftC_callC_noOpE_ok idOf K sampL queryM rfl
-            (Qa := fun _ (arg : (ℕ × fig8PubAdT.denote × Plain ℓ) × (HybHsT ℓ Pt).denote) =>
-              arg.1.1 < 2 ^ 60 ∧ (BitCodec.encode (fig8PubAdOfV arg.1.2.1)).length ≤ sessSendMaxPub ℓ)
-            (fun ρ1 hp1 _ => by
-              cases ρ1 with | cons s' ρ0 => cases ρ0 with | cons x _ =>
-                simp only [envHd_cons, envTl_cons] at hp1; let lsN : ℕ := x.2.1.1.1.1.2; have hls : lsN ≤ u := hp1.1.1.2.1.1
-                dsimp only [hsLastSent, hsB, Expr.v0, Expr.v1, compilePureExpr, mkHybMacroBundle, exprFitsW, Expr.eval, mapPureVar]; simp only [env_get_cons_zero, env_get_cons_succ]
-                exact ⟨⟨⟨⟨trivial, hFit1, fits_of_lt_2pow64 hWin (by change lsN + 1 < 2 ^ 64; omega)⟩, ⟨trivial, trivial, ite_true_left fun _ => trivial⟩⟩, trivial⟩, by change lsN + 1 < 2 ^ 60; omega, hp1.1.1.1⟩)
-            ((encIdxBody_ok idOf K sampL queryM hWin hPtF hℓ hW mSlot hmSlot sampleIdeal specialEnc hIdeal hsEnc).conseq (fun _ h => h.2) (fun _ _ _ hy => hy) le_rfl))
-          (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
-            (fun ρ2 hp2 _ => by
-              cases ρ2 with | cons ct ρ1 => cases ρ1 with | cons s' ρ0 => cases ρ0 with | cons x _ =>
-                simp only [envHd_cons, envTl_cons] at hp2; have hst0 := hp2.1.1.1.2.1; have hs' := hp2.1.2
-                let lsN : ℕ := x.2.1.1.1.1.2; have hls : lsN ≤ u := hst0.1; have hls1 : Fits w (lsN + 1) := fits_of_lt_2pow64 hWin (by omega)
-                have hlenT : s'.1.2.1.1.length ≤ u := by rw [hs'.2.1]; exact hst0.2.2.2.1
-                have hlenT1 : Fits w (s'.1.2.1.1.length + 1) := fits_of_lt_2pow64 hWin (by omega)
-                have hlenC : s'.1.2.1.2.length ≤ u := by rw [hs'.2.1]; exact hst0.2.2.2.2.2.1
-                have hlenC1 : Fits w (s'.1.2.1.2.length + 1) := fits_of_lt_2pow64 hWin (by omega)
-                dsimp only [mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped,
-                  Expr.v0, Expr.v1, Expr.v2, compilePureExpr, mkHybMacroBundle, exprFitsW, Expr.eval, mapPureVar]; simp only [env_get_cons_zero, env_get_cons_succ]
-                exact ⟨⟨⟨trivial, hFit1, hls1⟩, trivial⟩, ⟨⟨⟨⟨⟨trivial, ⟨trivial, hFit1, hls1⟩⟩, ⟨trivial, trivial⟩⟩, ⟨trivial, ⟨trivial, trivial⟩⟩⟩,
-                  ⟨⟨⟨⟨⟨trivial, hFit1, hls1⟩, ⟨trivial, ⟨⟨trivial, ite_true_left fun _ => trivial⟩, ⟨trivial, hFit1, hls1⟩, trivial⟩⟩⟩, trivial, hlenT1⟩,
-                    ⟨⟨trivial, hFit1, hls1⟩, trivial, hlenC1⟩⟩, ⟨⟨trivial, trivial⟩, ⟨trivial, trivial⟩⟩⟩⟩, trivial⟩⟩)
-            (fun ρ2 hp2 _ => by
-              cases ρ2 with | cons ct ρ1 => cases ρ1 with | cons s' ρ0 => cases ρ0 with | cons x _ =>
-                simp only [envHd_cons, envTl_cons] at hp2; have hst0 := hp2.1.1.1.2.1; have hs' := hp2.1.2
-                let lsN : ℕ := x.2.1.1.1.1.2; have hls : lsN ≤ u := hst0.1; have hmul := Nat.mul_le_mul_left (maxSkip + 1) (Nat.le_succ u)
-                have hlsMu : lsN + 1 ≤ qR := by omega
-                dsimp only [mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped,
-                  Expr.v0, Expr.v1, Expr.v2, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar]; simp only [env_get_cons_zero, env_get_cons_succ]
-                refine ⟨fun ic hic => by injection hic with hic'; subst hic'; exact ⟨by change lsN + 1 < 2 ^ 64; omega, wireSaltCtBound_slotEnc_ser_le hp2.2⟩,
-                  ⟨by change lsN + 1 ≤ u + 1; omega, by rw [hs'.1]; exact hst0.2.1, by rw [hs'.1]; exact hst0.2.2.1.trans hmul,
-                   by rw [List.length_cons, hs'.2.1]; exact Nat.succ_le_succ hst0.2.2.2.1,
-                   fun r hr => by rcases List.mem_cons.mp hr with rfl | hr'; exact ⟨hlsMu, slotAdBound_of_pub_enc_len 0 x.1.1 hp2.1.1.1.1, rfl, hp2.2⟩; rw [hs'.2.1] at hr'; exact hst0.2.2.2.2.1 r hr',
-                   by rw [List.length_cons, hs'.2.1]; exact Nat.succ_le_succ hst0.2.2.2.2.2.1,
-                   fun idx hidx => by rcases List.mem_cons.mp hidx with rfl | hidx'; exact hlsMu; rw [hs'.2.1] at hidx'; exact hst0.2.2.2.2.2.2.1 idx hidx',
-                   hs'.2.2.2.1, fun idx hidx => by dsimp only at hidx; rw [congrArg Prod.snd hs'.2.2.1] at hidx; exact (hst0.2.2.2.2.2.2.2.2 idx hidx).trans hmul⟩,
-                  hs'.2.2.2.2⟩))))
-  · omega
+        HybHsOK ℓ maxSkip qR (u + 1) y.2.1 ∧ HybSlotOK y.2.2) (2 ^ 46) :=
+  trChBody_ok idOf K sampL queryM true hWin hPtF hℓ hW maxSkip qR u jPos mSlot hSkip hu hqR hjPos hmSlot sampleIdeal specialEnc hIdeal hsEnc
 
 private theorem deliverSomeBr_ok (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
     (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
@@ -4232,213 +3171,88 @@ private theorem exists_hybCompXBSum_of_ok_hyb {Γ : List (Ty (HSig0 Pt ℓ))} {t
     (compOps_liftC_hyb idOf K sampL queryM hSampOps hQueryOps c)
 
 private theorem liftC_ret_noOpE_hyb_sum {Γ : List (Ty (HSig0 Pt ℓ))} {t : Ty (HSig0 Pt ℓ)}
-    {e : Expr (HOps0 C ℓ encT idOf) Γ t} (hno : noOpE e = true) :
-    hybCompXBSum idOf K sampL queryM (.ret e) (fun _ => 0) := by
+    {e : HExpr Γ t} (hno : noOpE e = true) : HXBS (.ret e) (fun _ => 0) := by
   have hnoC := noOpE_compilePureExpr MB hno
-  have heq : K.liftC (compilePureComp MB (.ret e)) = .ret (compilePureExpr MB e) := by
-    dsimp only [compilePureComp, Fs2LiftKit.liftC, reSampC,
-      Computational.Proofs.ReductionDsl.OpQuery.liftC]
-    rw [liftE_of_qFree K.I₀R K.Emb K.tbl (qFree_of_noOpE K.tbl hnoC)]; rfl
-  dsimp only [hybCompXBSum]
-  rw [heq]
-  exact compXBSum_ret_noOpE hnoC
+  dsimp only [hybCompXBSum, compilePureComp, Fs2LiftKit.liftC, reSampC, Computational.Proofs.ReductionDsl.OpQuery.liftC]
+  rw [liftE_of_qFree K.I₀R K.Emb K.tbl (qFree_of_noOpE K.tbl hnoC)]; exact compXBSum_ret_noOpE hnoC
 
-private theorem liftC_bind_ret_noOpE_hyb_sum {Γ : List (Ty (HSig0 Pt ℓ))}
-    {a b : Ty (HSig0 Pt ℓ)}
-    {c : Comp (HOps0 C ℓ encT idOf)
-      (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) Γ a}
-    {Xc : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) Γ) → Nat}
-    (hc : hybCompXBSum idOf K sampL queryM c Xc)
-    {e : Expr (HOps0 C ℓ encT idOf) (a :: Γ) b} (hno : noOpE e = true) :
-    hybCompXBSum idOf K sampL queryM (.bind c (.ret e)) Xc :=
+private theorem liftC_bind_ret_noOpE_hyb_sum {Γ : List (Ty (HSig0 Pt ℓ))} {a b : Ty (HSig0 Pt ℓ)}
+    {c : HComp Γ a} {Xc : EnvH Γ → Nat} (hc : HXBS c Xc) {e : HExpr (a :: Γ) b} (hno : noOpE e = true) :
+    HXBS (.bind c (.ret e)) Xc :=
   compXBSum_bind_zero_right hc (liftC_ret_noOpE_hyb_sum idOf K sampL queryM hno)
 
 private theorem liftC_callC_noOpE_hyb_sum {Γ : List (Ty (HSig0 Pt ℓ))} {a b : Ty (HSig0 Pt ℓ)}
-    {arg : Expr (HOps0 C ℓ encT idOf) Γ a} (hno : noOpE arg = true)
-    {body : Comp (HOps0 C ℓ encT idOf)
-      (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1)))
-      (a :: Γ) b}
-    {Xb : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (a :: Γ)) → Nat}
-    (hb : hybCompXBSum idOf K sampL queryM body Xb) :
-    hybCompXBSum idOf K sampL queryM (callC arg body)
-      (fun ρ => Xb (.cons ((compilePureExpr MB arg).eval ρ) ρ)) := by
+    {arg : HExpr Γ a} (hno : noOpE arg = true) {body : HComp (a :: Γ) b} {Xb : EnvH (a :: Γ) → Nat} (hb : HXBS body Xb) :
+    HXBS (callC arg body) (fun ρ => Xb (.cons ((compilePureExpr MB arg).eval ρ) ρ)) := by
   have hnoC := noOpE_compilePureExpr MB hno
-  have heq : K.liftC (compilePureComp MB (callC arg body)) =
-      .bind (.ret (compilePureExpr MB arg)) (K.liftC (compilePureComp MB body)) := by
-    dsimp only [callC, compilePureComp, Fs2LiftKit.liftC, reSampC,
-      Computational.Proofs.ReductionDsl.OpQuery.liftC, Comp.inlR]
-    rw [liftE_of_qFree K.I₀R K.Emb K.tbl (qFree_of_noOpE K.tbl hnoC)]; rfl
-  dsimp only [hybCompXBSum]
-  rw [heq]
-  exact compXBSum_bind_ret_noOpE hnoC hb
+  dsimp only [hybCompXBSum, callC, compilePureComp, Fs2LiftKit.liftC, reSampC, Computational.Proofs.ReductionDsl.OpQuery.liftC, Comp.inlR]
+  rw [liftE_of_qFree K.I₀R K.Emb K.tbl (qFree_of_noOpE K.tbl hnoC)]; exact compXBSum_bind_ret_noOpE hnoC hb
 
 private theorem liftC_ite_noOpE_hyb_sum {Γ : List (Ty (HSig0 Pt ℓ))} {t : Ty (HSig0 Pt ℓ)}
-    {b : Expr (HOps0 C ℓ encT idOf) Γ .bool} (hno : noOpE b = true)
-    {c d : Comp (HOps0 C ℓ encT idOf)
-      (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) Γ t}
-    {Xc Xd : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) Γ) → Nat}
-    (hc : hybCompXBSum idOf K sampL queryM c Xc)
-    (hd : hybCompXBSum idOf K sampL queryM d Xd) :
-    hybCompXBSum idOf K sampL queryM (.ite b c d)
-      (fun ρ => if (compilePureExpr MB b).eval ρ then Xc ρ else Xd ρ) := by
+    {b : HExpr Γ .bool} (hno : noOpE b = true) {c d : HComp Γ t} {Xc Xd : EnvH Γ → Nat} (hc : HXBS c Xc) (hd : HXBS d Xd) :
+    HXBS (.ite b c d) (fun ρ => if (compilePureExpr MB b).eval ρ then Xc ρ else Xd ρ) := by
   have hnoC := noOpE_compilePureExpr MB hno
-  have heq : K.liftC (compilePureComp MB (.ite b c d)) =
-      .ite (compilePureExpr MB b) (K.liftC (compilePureComp MB c))
-        (K.liftC (compilePureComp MB d)) := by
-    dsimp only [compilePureComp, Fs2LiftKit.liftC, reSampC,
-      Computational.Proofs.ReductionDsl.OpQuery.liftC]
-    rw [qFree_of_noOpE K.tbl hnoC]; rfl
-  dsimp only [hybCompXBSum]
-  rw [heq]
-  exact compXBSum_ite_noOpE hnoC hc hd
+  dsimp only [hybCompXBSum, compilePureComp, Fs2LiftKit.liftC, reSampC, Computational.Proofs.ReductionDsl.OpQuery.liftC]
+  rw [qFree_of_noOpE K.tbl hnoC]; exact compXBSum_ite_noOpE hnoC hc hd
 
 private theorem liftC_caseOpt_noOpE_hyb_sum {Γ : List (Ty (HSig0 Pt ℓ))} {a t : Ty (HSig0 Pt ℓ)}
-    {e : Expr (HOps0 C ℓ encT idOf) Γ (.opt a)} (hno : noOpE e = true)
-    {nC : Comp (HOps0 C ℓ encT idOf)
-      (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) Γ t}
-    {sC : Comp (HOps0 C ℓ encT idOf)
-      (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) (a :: Γ) t}
-    {Xn : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) Γ) → Nat}
-    {Xs : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (a :: Γ)) → Nat}
-    (hn : hybCompXBSum idOf K sampL queryM nC Xn)
-    (hs : hybCompXBSum idOf K sampL queryM sC Xs) :
-    hybCompXBSum idOf K sampL queryM (.caseOpt e nC sC)
-      (fun ρ => Option.elim ((compilePureExpr MB e).eval ρ) (Xn ρ) (fun v => Xs (.cons v ρ))) := by
+    {e : HExpr Γ (.opt a)} (hno : noOpE e = true) {nC : HComp Γ t} {sC : HComp (a :: Γ) t}
+    {Xn : EnvH Γ → Nat} {Xs : EnvH (a :: Γ) → Nat} (hn : HXBS nC Xn) (hs : HXBS sC Xs) :
+    HXBS (.caseOpt e nC sC) (fun ρ => Option.elim ((compilePureExpr MB e).eval ρ) (Xn ρ) (fun v => Xs (.cons v ρ))) := by
   have hnoC := noOpE_compilePureExpr MB hno
-  have heq : K.liftC (compilePureComp MB (.caseOpt e nC sC)) =
-      .caseOpt (compilePureExpr MB e) (K.liftC (compilePureComp MB nC))
-        (K.liftC (compilePureComp MB sC)) := by
-    dsimp only [compilePureComp, Fs2LiftKit.liftC, reSampC,
-      Computational.Proofs.ReductionDsl.OpQuery.liftC]
-    rw [qFree_of_noOpE K.tbl hnoC]; rfl
-  dsimp only [hybCompXBSum]
-  rw [heq]
-  exact compXBSum_caseOpt_noOpE hnoC hn hs
+  dsimp only [hybCompXBSum, compilePureComp, Fs2LiftKit.liftC, reSampC, Computational.Proofs.ReductionDsl.OpQuery.liftC]
+  rw [qFree_of_noOpE K.tbl hnoC]; exact compXBSum_caseOpt_noOpE hnoC hn hs
 
 private theorem liftC_caseSum_noOpE_hyb_sum {Γ : List (Ty (HSig0 Pt ℓ))} {a b t : Ty (HSig0 Pt ℓ)}
-    {e : Expr (HOps0 C ℓ encT idOf) Γ (.sum a b)} (hno : noOpE e = true)
-    {lC : Comp (HOps0 C ℓ encT idOf)
-      (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) (a :: Γ) t}
-    {rC : Comp (HOps0 C ℓ encT idOf)
-      (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) (b :: Γ) t}
-    {Xl : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (a :: Γ)) → Nat}
-    {Xr : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (b :: Γ)) → Nat}
-    (hl : hybCompXBSum idOf K sampL queryM lC Xl)
-    (hr : hybCompXBSum idOf K sampL queryM rC Xr) :
-    hybCompXBSum idOf K sampL queryM (.caseSum e lC rC)
-      (fun ρ => Sum.elim (fun x => Xl (.cons x ρ)) (fun y => Xr (.cons y ρ))
-        ((compilePureExpr MB e).eval ρ)) := by
+    {e : HExpr Γ (.sum a b)} (hno : noOpE e = true) {lC : HComp (a :: Γ) t} {rC : HComp (b :: Γ) t}
+    {Xl : EnvH (a :: Γ) → Nat} {Xr : EnvH (b :: Γ) → Nat} (hl : HXBS lC Xl) (hr : HXBS rC Xr) :
+    HXBS (.caseSum e lC rC) (fun ρ => Sum.elim (fun x => Xl (.cons x ρ)) (fun y => Xr (.cons y ρ)) ((compilePureExpr MB e).eval ρ)) := by
   have hnoC := noOpE_compilePureExpr MB hno
-  have heq : K.liftC (compilePureComp MB (.caseSum e lC rC)) =
-      .caseSum (compilePureExpr MB e) (K.liftC (compilePureComp MB lC))
-        (K.liftC (compilePureComp MB rC)) := by
-    dsimp only [compilePureComp, Fs2LiftKit.liftC, reSampC,
-      Computational.Proofs.ReductionDsl.OpQuery.liftC]
-    rw [qFree_of_noOpE K.tbl hnoC]; rfl
-  dsimp only [hybCompXBSum]
-  rw [heq]
-  exact compXBSum_caseSum_noOpE hnoC hl hr
+  dsimp only [hybCompXBSum, compilePureComp, Fs2LiftKit.liftC, reSampC, Computational.Proofs.ReductionDsl.OpQuery.liftC]
+  rw [qFree_of_noOpE K.tbl hnoC]; exact compXBSum_caseSum_noOpE hnoC hl hr
 
 private theorem liftC_callC_noOpE_hyb_sum_eq {Γ : List (Ty (HSig0 Pt ℓ))} {a b : Ty (HSig0 Pt ℓ)}
-    {body : Comp (HOps0 C ℓ encT idOf)
-      (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1)))
-      (a :: Γ) b}
-    {Xb : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (a :: Γ)) → Nat}
-    (hb : hybCompXBSum idOf K sampL queryM body Xb)
-    (arg : Expr (HOps0 C ℓ encT idOf) Γ a) (hno : noOpE arg = true)
-    (ev : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) Γ) →
-      (mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ)) a).denote)
-    (hev : ∀ ρ, (compilePureExpr MB arg).eval ρ = ev ρ) :
-    hybCompXBSum idOf K sampL queryM (callC arg body)
-      (fun ρ => Xb (.cons (ev ρ) ρ)) := by
+    {body : HComp (a :: Γ) b} {Xb : EnvH (a :: Γ) → Nat} (hb : HXBS body Xb)
+    (arg : HExpr Γ a) (hno : noOpE arg = true) (ev : EnvH Γ → _) (hev : ∀ ρ, (compilePureExpr MB arg).eval ρ = ev ρ) :
+    HXBS (callC arg body) (fun ρ => Xb (.cons (ev ρ) ρ)) := by
   have h := liftC_callC_noOpE_hyb_sum idOf K sampL queryM hno hb
-  have heq : (fun ρ => Xb (.cons ((compilePureExpr MB arg).eval ρ) ρ)) =
-      (fun ρ => Xb (.cons (ev ρ) ρ)) :=
-    funext fun ρ => by rw [hev ρ]
-  rwa [heq] at h
+  rwa [show (fun ρ => Xb (.cons ((compilePureExpr MB arg).eval ρ) ρ)) = fun ρ => Xb (.cons (ev ρ) ρ) from funext fun ρ => by rw [hev ρ]] at h
 
 private theorem liftC_ite_zero_hyb_sum {Γ : List (Ty (HSig0 Pt ℓ))} {t : Ty (HSig0 Pt ℓ)}
-    {b : Expr (HOps0 C ℓ encT idOf) Γ .bool} (hno : noOpE b = true)
-    {c d : Comp (HOps0 C ℓ encT idOf)
-      (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) Γ t}
-    (hc : hybCompXBSum idOf K sampL queryM c (fun _ => 0))
-    (hd : hybCompXBSum idOf K sampL queryM d (fun _ => 0)) :
-    hybCompXBSum idOf K sampL queryM (.ite b c d) (fun _ => 0) := by
+    {b : HExpr Γ .bool} (hno : noOpE b = true) {c d : HComp Γ t} (hc : HXBS c (fun _ => 0)) (hd : HXBS d (fun _ => 0)) :
+    HXBS (.ite b c d) (fun _ => 0) := by
   have h := liftC_ite_noOpE_hyb_sum idOf K sampL queryM hno hc hd
-  have heq : (fun ρ : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) Γ) =>
-      if (compilePureExpr MB b).eval ρ then 0 else 0) = fun _ => 0 :=
-    funext fun _ => by split_ifs <;> rfl
-  rwa [heq] at h
+  rwa [show (fun ρ : EnvH Γ => if (compilePureExpr MB b).eval ρ then 0 else 0) = fun _ => 0 from funext fun _ => by split_ifs <;> rfl] at h
 
 private theorem liftC_caseSum_v1_hyb_sum {sT a b t : Ty (HSig0 Pt ℓ)} {Γ : List (Ty (HSig0 Pt ℓ))}
-    {lC : Comp (HOps0 C ℓ encT idOf)
-      (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1)))
-      (a :: sT :: .sum a b :: Γ) t}
-    {rC : Comp (HOps0 C ℓ encT idOf)
-      (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1)))
-      (b :: sT :: .sum a b :: Γ) t}
-    {Xl : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (a :: sT :: .sum a b :: Γ)) → Nat}
-    {Xr : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (b :: sT :: .sum a b :: Γ)) → Nat}
-    (hl : hybCompXBSum idOf K sampL queryM lC Xl)
-    (hr : hybCompXBSum idOf K sampL queryM rC Xr) :
-    hybCompXBSum idOf K sampL queryM (.caseSum .v1 lC rC)
-      (fun ρ => Sum.elim (fun x => Xl (.cons x ρ)) (fun y => Xr (.cons y ρ))
-        (envHd (envTl ρ))) := by
+    {lC : HComp (a :: sT :: .sum a b :: Γ) t} {rC : HComp (b :: sT :: .sum a b :: Γ) t}
+    {Xl : EnvH (a :: sT :: .sum a b :: Γ) → Nat} {Xr : EnvH (b :: sT :: .sum a b :: Γ) → Nat}
+    (hl : HXBS lC Xl) (hr : HXBS rC Xr) :
+    HXBS (.caseSum .v1 lC rC) (fun ρ => Sum.elim (fun x => Xl (.cons x ρ)) (fun y => Xr (.cons y ρ)) (envHd (envTl ρ))) := by
   have h := liftC_caseSum_noOpE_hyb_sum (e := .v1) idOf K sampL queryM rfl hl hr
-  have heq : (fun ρ : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (sT :: .sum a b :: Γ)) =>
-      Sum.elim (fun x => Xl (.cons x ρ)) (fun y => Xr (.cons y ρ))
-        ((compilePureExpr MB (.v1 : Expr _ _ _)).eval ρ)) =
-      (fun ρ => Sum.elim (fun x => Xl (.cons x ρ)) (fun y => Xr (.cons y ρ))
-        (envHd (envTl ρ))) :=
-    funext fun ρ => by cases ρ with | cons _ ρ1 => cases ρ1 with | cons _ _ => rfl
-  rwa [heq] at h
+  rwa [show (fun ρ : EnvH (sT :: .sum a b :: Γ) => Sum.elim (fun x => Xl (.cons x ρ)) (fun y => Xr (.cons y ρ)) ((compilePureExpr MB (.v1 : HExpr _ _)).eval ρ)) =
+      (fun ρ => Sum.elim (fun x => Xl (.cons x ρ)) (fun y => Xr (.cons y ρ)) (envHd (envTl ρ))) from
+    funext fun ρ => by cases ρ with | cons _ _r0 => cases _r0 with | cons _ _ => dsimp only [Expr.v1, compilePureExpr, Expr.eval, mapPureVar, envHd, envTl]; simp only [env_get_cons_zero, env_get_cons_succ]] at h
 
 private theorem liftC_caseSum_v0_hyb_sum {a b t : Ty (HSig0 Pt ℓ)} {Γ : List (Ty (HSig0 Pt ℓ))}
-    {lC : Comp (HOps0 C ℓ encT idOf)
-      (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1)))
-      (a :: .sum a b :: Γ) t}
-    {rC : Comp (HOps0 C ℓ encT idOf)
-      (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1)))
-      (b :: .sum a b :: Γ) t}
-    {Xl : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (a :: .sum a b :: Γ)) → Nat}
-    {Xr : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (b :: .sum a b :: Γ)) → Nat}
-    (hl : hybCompXBSum idOf K sampL queryM lC Xl)
-    (hr : hybCompXBSum idOf K sampL queryM rC Xr) :
-    hybCompXBSum idOf K sampL queryM (.caseSum .v0 lC rC)
-      (fun ρ => Sum.elim (fun x => Xl (.cons x ρ)) (fun y => Xr (.cons y ρ)) (envHd ρ)) := by
+    {lC : HComp (a :: .sum a b :: Γ) t} {rC : HComp (b :: .sum a b :: Γ) t}
+    {Xl : EnvH (a :: .sum a b :: Γ) → Nat} {Xr : EnvH (b :: .sum a b :: Γ) → Nat}
+    (hl : HXBS lC Xl) (hr : HXBS rC Xr) :
+    HXBS (.caseSum .v0 lC rC) (fun ρ => Sum.elim (fun x => Xl (.cons x ρ)) (fun y => Xr (.cons y ρ)) (envHd ρ)) := by
   have h := liftC_caseSum_noOpE_hyb_sum (e := .v0) idOf K sampL queryM rfl hl hr
-  have heq : (fun ρ : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (.sum a b :: Γ)) =>
-      Sum.elim (fun x => Xl (.cons x ρ)) (fun y => Xr (.cons y ρ))
-        ((compilePureExpr MB (.v0 : Expr _ _ _)).eval ρ)) =
-      (fun ρ => Sum.elim (fun x => Xl (.cons x ρ)) (fun y => Xr (.cons y ρ)) (envHd ρ)) :=
-    funext fun ρ => by cases ρ with | cons _ _ => rfl
-  rwa [heq] at h
+  rwa [show (fun ρ : EnvH (.sum a b :: Γ) => Sum.elim (fun x => Xl (.cons x ρ)) (fun y => Xr (.cons y ρ)) ((compilePureExpr MB (.v0 : HExpr _ _)).eval ρ)) =
+      (fun ρ => Sum.elim (fun x => Xl (.cons x ρ)) (fun y => Xr (.cons y ρ)) (envHd ρ)) from
+    funext fun ρ => by cases ρ; dsimp only [Expr.v0, compilePureExpr, Expr.eval, mapPureVar, envHd]; simp only [env_get_cons_zero]] at h
 
 private theorem liftC_callC_pair01_hyb_sum {a sT b : Ty (HSig0 Pt ℓ)} {Γ : List (Ty (HSig0 Pt ℓ))}
-    {body : Comp (HOps0 C ℓ encT idOf)
-      (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1)))
-      (.prod a sT :: a :: sT :: Γ) b}
-    {Xb : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (.prod a sT :: a :: sT :: Γ)) → Nat}
-    (hb : hybCompXBSum idOf K sampL queryM body Xb) :
-    hybCompXBSum idOf K sampL queryM (callC (.pair .v0 .v1) body)
-      (fun ρ => Xb (.cons (envHd ρ, envHd (envTl ρ)) ρ)) :=
-  liftC_callC_noOpE_hyb_sum_eq idOf K sampL queryM hb (.pair .v0 .v1) rfl
-    (fun ρ => (envHd ρ, envHd (envTl ρ)))
-    (fun ρ => by cases ρ with | cons _ ρ1 => cases ρ1 with | cons _ _ => rfl)
+    {body : HComp (.prod a sT :: a :: sT :: Γ) b} {Xb : EnvH (.prod a sT :: a :: sT :: Γ) → Nat} (hb : HXBS body Xb) :
+    HXBS (callC (.pair .v0 .v1) body) (fun ρ => Xb (.cons (envHd ρ, envHd (envTl ρ)) ρ)) :=
+  liftC_callC_noOpE_hyb_sum_eq idOf K sampL queryM hb (.pair .v0 .v1) rfl _ (fun ρ => by cases ρ with | cons _ _r0 => cases _r0 with | cons _ _ => rfl)
 
-private theorem liftC_callC_pair02_hyb_sum {a mT sT b : Ty (HSig0 Pt ℓ)}
-    {Γ : List (Ty (HSig0 Pt ℓ))}
-    {body : Comp (HOps0 C ℓ encT idOf)
-      (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1)))
-      (.prod a sT :: a :: mT :: sT :: Γ) b}
-    {Xb : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (.prod a sT :: a :: mT :: sT :: Γ)) → Nat}
-    (hb : hybCompXBSum idOf K sampL queryM body Xb) :
-    hybCompXBSum idOf K sampL queryM (callC (.pair .v0 .v2) body)
-      (fun ρ => Xb (.cons (envHd ρ, envHd (envTl (envTl ρ))) ρ)) :=
-  liftC_callC_noOpE_hyb_sum_eq idOf K sampL queryM hb (.pair .v0 .v2) rfl
-    (fun ρ => (envHd ρ, envHd (envTl (envTl ρ))))
-    (fun ρ => by
-      cases ρ with | cons _ ρ1 => cases ρ1 with | cons _ ρ2 => cases ρ2 with | cons _ _ => rfl)
+private theorem liftC_callC_pair02_hyb_sum {a mT sT b : Ty (HSig0 Pt ℓ)} {Γ : List (Ty (HSig0 Pt ℓ))}
+    {body : HComp (.prod a sT :: a :: mT :: sT :: Γ) b} {Xb : EnvH (.prod a sT :: a :: mT :: sT :: Γ) → Nat} (hb : HXBS body Xb) :
+    HXBS (callC (.pair .v0 .v2) body) (fun ρ => Xb (.cons (envHd ρ, envHd (envTl (envTl ρ))) ρ)) :=
+  liftC_callC_noOpE_hyb_sum_eq idOf K sampL queryM hb (.pair .v0 .v2) rfl _ (fun ρ => by cases ρ with | cons _ _r0 => cases _r0 with | cons _ _r1 => cases _r1 with | cons _ _ => rfl)
 
 theorem encIdxBody_compXBSum (hWin : RAMWordWindow w)
     (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
@@ -4655,6 +3469,11 @@ end IrredHybSum
 
 /-! #### Remaining 5 Phases (`prgInit_ok`, `multiInit_ok`, `hybChDoneC_ok`, `hybResumeC_ok`, `hybHandlePostC_ok`, `hybFinishC_ok`, `hybFinishAuthC_ok`) & `hyb_reachOK2QYT` -/
 
+omit [BitCodec Pt] [DecidableEq Pt] [Zero Pt] in
+private theorem hybHsOK_init {maxSkip qR : ℕ} (b : Bool) :
+    HybHsOK (Pt := Pt) ℓ maxSkip qR 0 ((((b, 0), (none, 0)), (false, false, false)), (([], []), ((0, fun _ => none), (none, fun _ => false)))) :=
+  ⟨le_rfl, (fun _ h => nomatch h), le_rfl, le_rfl, (fun _ h => nomatch h), le_rfl, (fun _ h => nomatch h), le_rfl, fun _ h => Bool.noConfusion h⟩
+
 theorem prgInit_ok (hWin : RAMWordWindow w) (maxSkip qR j : ℕ) (hj : j / 2 < 2 ^ 60)
     (rc : BitVec 256 × BitVec 256) :
     hybCompOK idOf K sampL queryM
@@ -4670,24 +3489,10 @@ theorem prgInit_ok (hWin : RAMWordWindow w) (maxSkip qR j : ℕ) (hj : j / 2 < 2
   have hFit0 : Fits w 0 := fits_of_lt_2pow64 hWin (by decide)
   have hFitJ : Fits w (j / 2) := fits_of_lt_2pow64 hWin (by omega)
   apply hybCompOK.weaken_B
-  · exact liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True)
-      (liftC_sampleBool_hyb_ok idOf K sampL queryM _)
+  · exact liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True) (liftC_sampleBool_hyb_ok idOf K sampL queryM _)
       (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
-        (fun _ _ _ => ⟨trivial,
-          ⟨⟨⟨⟨⟨trivial, hFit0⟩, ⟨trivial, hFit0⟩⟩, ⟨trivial, ⟨trivial, trivial⟩⟩⟩,
-            ⟨⟨trivial, trivial⟩, ⟨⟨hFit0, trivial⟩, ⟨trivial, trivial⟩⟩⟩⟩,
-            ⟨hFitJ, trivial⟩⟩⟩)
-        (fun ρ1 _ _ => by
-          cases ρ1 with | cons b ρ0 => cases ρ0 with | cons mt _ =>
-            dsimp only [HybHsOK, HybSlotOK, initHSE, mkHS, Expr.v0, Expr.v1, compilePureExpr,
-              mkHybMacroBundle, Expr.eval, mapPureVar]
-            simp only [env_get_cons_zero, env_get_cons_succ]
-            refine ⟨⟨le_rfl, fun _ h => (by cases h), le_rfl, le_rfl,
-                fun _ h => (by cases h), le_rfl, fun _ h => (by cases h),
-                le_rfl, fun _ h => Bool.noConfusion h⟩,
-              fun pm hpm => ?_⟩
-            injection hpm with h1; injection h1 with h2; subst h2
-            exact hj))
+        (fun _ _ _ => ⟨trivial, ⟨⟨⟨⟨⟨trivial, hFit0⟩, ⟨trivial, hFit0⟩⟩, ⟨trivial, ⟨trivial, trivial⟩⟩⟩, ⟨⟨trivial, trivial⟩, ⟨⟨hFit0, trivial⟩, ⟨trivial, trivial⟩⟩⟩⟩, ⟨hFitJ, trivial⟩⟩⟩)
+        (fun ρ1 _ _ => by cases ρ1 with | cons b _r0 => cases _r0 with | cons _ _ => exact ⟨hybHsOK_init b, fun pm hpm => by injection hpm with h1; injection h1 with h2; subst h2; exact hj⟩))
   · dsimp only [fsOtherXMax]; omega
 
 theorem multiInit_ok (hWin : RAMWordWindow w) (maxSkip qR : ℕ) :
@@ -4703,21 +3508,10 @@ theorem multiInit_ok (hWin : RAMWordWindow w) (maxSkip qR : ℕ) :
       (fsOtherXMax ℓ n q) := by
   have hFit0 : Fits w 0 := fits_of_lt_2pow64 hWin (by decide)
   apply hybCompOK.weaken_B
-  · exact liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True)
-      (liftC_sampleBool_hyb_ok idOf K sampL queryM _)
+  · exact liftC_bind_hyb_ok idOf K sampL queryM (Qa := fun _ _ => True) (liftC_sampleBool_hyb_ok idOf K sampL queryM _)
       (liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
-        (fun _ _ _ => ⟨trivial,
-          ⟨⟨⟨⟨⟨trivial, hFit0⟩, ⟨trivial, hFit0⟩⟩, ⟨trivial, ⟨trivial, trivial⟩⟩⟩,
-            ⟨⟨trivial, trivial⟩, ⟨⟨hFit0, trivial⟩, ⟨trivial, trivial⟩⟩⟩⟩,
-            trivial⟩⟩)
-        (fun ρ1 _ _ => by
-          cases ρ1 with | cons b ρ0 =>
-            dsimp only [HybHsOK, HybSlotOK, initHSE, mkHS, Expr.v0, compilePureExpr,
-              mkHybMacroBundle, Expr.eval, mapPureVar]
-            exact ⟨⟨le_rfl, fun _ h => (by cases h), le_rfl, le_rfl,
-                fun _ h => (by cases h), le_rfl, fun _ h => (by cases h),
-                le_rfl, fun _ h => Bool.noConfusion h⟩,
-              fun _ h => (by cases h)⟩))
+        (fun _ _ _ => ⟨trivial, ⟨⟨⟨⟨⟨trivial, hFit0⟩, ⟨trivial, hFit0⟩⟩, ⟨trivial, ⟨trivial, trivial⟩⟩⟩, ⟨⟨trivial, trivial⟩, ⟨⟨hFit0, trivial⟩, ⟨trivial, trivial⟩⟩⟩⟩, trivial⟩⟩)
+        (fun ρ1 _ _ => by cases ρ1 with | cons b _ => exact ⟨hybHsOK_init b, fun _ h => nomatch h⟩))
   · dsimp only [fsOtherXMax]; omega
 
 theorem hybChDoneC_ok (s : (HybStT ℓ Pt).denote) (b : Bool) :
@@ -4727,10 +3521,7 @@ theorem hybChDoneC_ok (s : (HybStT ℓ Pt).denote) (b : Bool) :
       (hybChDoneC (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1)
       (fun _ _ => True)
       (fsOtherXMax ℓ n q) := by
-  dsimp only [hybChDoneC]
-  apply hybCompOK.weaken_B
-  · exact liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => trivial)
-      (fun _ _ _ => trivial)
+  dsimp only [hybChDoneC]; apply hybCompOK.weaken_B; · exact hRetT idOf K sampL queryM rfl (fun _ _ _ => trivial)
   · exact Nat.zero_le _
 
 theorem hybResumeC_ok (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
@@ -4746,24 +3537,12 @@ theorem hybResumeC_ok (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
         (I₀ := I₀_hyb) maxForwardJumps (fsQ q) la)
       (fun _ v => RatchetTagMatch t v.1 ∧ RatchetSizeOK ℓ (fsQ q) v.1)
       (fsOtherXMax ℓ n q) := by
-  have hqR32 : fsQ q < 2 ^ 32 := lt_trans (fsQ_lt_pow31 hq32).1 (by decide)
-  have hSkip : maxForwardJumps ≤ 25000 := le_rfl
   obtain ⟨⟨uCr, rfl⟩, _, hHs, hSl⟩ := hp
   have hHsQ : HybHsOK ℓ maxForwardJumps (fsQ q) (fsQ q) s.1 := by simpa using hHs
-  dsimp only [hybResumeC]
-  exact (corruptReceiverResumeBody_ok idOf K sampL queryM hWin hℓ hW
-    maxForwardJumps (fsQ q) la hSkip hqR32 (Γ := [.unit, .unit])).conseq
+  exact (corruptReceiverResumeBody_ok idOf K sampL queryM hWin hℓ hW maxForwardJumps (fsQ q) la le_rfl (lt_trans (fsQ_lt_pow31 hq32).1 (by decide)) (Γ := [.unit, .unit])).conseq
     (fun ρ hρ => by subst hρ; exact ⟨hHsQ, hSl⟩)
-    (fun _ v _ hv => by
-      obtain ⟨⟨o, ho⟩, hsz⟩ := hv
-      refine ⟨Or.inr ⟨o, ho⟩, ?_⟩
-      rw [ho]
-      rcases h : o with _ | ⟨⟨wA, ls⟩, ⟨wB, ⟨rv, sk⟩⟩⟩
-      · trivial
-      · exact hsz _ (ho.trans (by rw [h])))
-    (by
-      have hSkipEq : maxForwardJumps = 25000 := rfl
-      rw [hSkipEq]; dsimp only [fsOtherXMax]; omega)
+    (fun _ v _ ⟨⟨o, ho⟩, hsz⟩ => ⟨Or.inr ⟨o, ho⟩, by rw [ho]; cases h : o with | none => exact trivial | some _ => exact hsz _ (ho.trans (by rw [h]))⟩)
+    (by have : maxForwardJumps = 25000 := rfl; rw [this]; dsimp only [fsOtherXMax]; omega)
 
 theorem hybHandlePostC_ok (t : (FsPubG Pt ℓ).Domain) (s : (HybStT ℓ Pt).denote) :
     hybCompOK idOf K sampL queryM
@@ -4773,11 +3552,8 @@ theorem hybHandlePostC_ok (t : (FsPubG Pt ℓ).Domain) (s : (HybStT ℓ Pt).deno
       (hybHandlePostC (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1)
       (fun _ v => v.1 = .inl none)
       (fsOtherXMax ℓ n q) := by
-  dsimp only [hybHandlePostC]
-  apply hybCompOK.weaken_B
-  · exact liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
-      (fun _ _ _ => ⟨trivial, trivial⟩)
-      (fun _ _ _ => rfl)
+  dsimp only [hybHandlePostC]; apply hybCompOK.weaken_B
+  · exact liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl (fun _ _ _ => ⟨trivial, trivial⟩) (fun _ _ _ => rfl)
   · exact Nat.zero_le _
 
 theorem hybFinishC_ok (la : Bool) (s : (HybStT ℓ Pt).denote) (b : Bool) (y : Unit) :
@@ -4789,17 +3565,7 @@ theorem hybFinishC_ok (la : Bool) (s : (HybStT ℓ Pt).denote) (b : Bool) (y : U
       (fun _ _ => True)
       (fsOtherXMax ℓ n q) := by
   dsimp only [hybFinishC]
-  apply hybCompOK.weaken_B
-  · exact liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
-      (fun _ _ _ => by
-        dsimp only [orE, beqBoolE, hsLf, hsB, hsWin, Expr.v0, Expr.v1, compilePureExpr,
-          mkHybMacroBundle, exprFitsW]
-        repeat' first
-          | exact trivial
-          | refine ⟨?_, ?_⟩
-          | split)
-      (fun _ _ _ => trivial)
-  · exact Nat.zero_le _
+  exact (hRetT idOf K sampL queryM rfl (fun _ _ _ => by dsimp only [orE, beqBoolE, hsLf, hsB, hsWin, Expr.v0, Expr.v1, compilePureExpr, mkHybMacroBundle, exprFitsW]; repeat' first | exact trivial | refine ⟨?_, ?_⟩ | split)).weaken_B (Nat.zero_le _)
 
 theorem hybFinishAuthC_ok (s : (HybStT ℓ Pt).denote) (b : Bool) (y : Unit) :
     hybCompOK idOf K sampL queryM
@@ -4809,10 +3575,7 @@ theorem hybFinishAuthC_ok (s : (HybStT ℓ Pt).denote) (b : Bool) (y : Unit) :
       (hybFinishAuthC (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1)
       (fun _ _ => True)
       (fsOtherXMax ℓ n q) := by
-  dsimp only [hybFinishAuthC]
-  apply hybCompOK.weaken_B
-  · exact liftC_ret_noOpE_hyb_ok idOf K sampL queryM rfl
-      (fun _ _ _ => trivial) (fun _ _ _ => trivial)
+  dsimp only [hybFinishAuthC]; apply hybCompOK.weaken_B; · exact hRetT idOf K sampL queryM rfl (fun _ _ _ => trivial)
   · exact Nat.zero_le _
 
 omit [DecidableEq Pt] in
@@ -4951,6 +3714,68 @@ variable {ℓ w n qep q : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero 
   | .enc => Comp.query (I := slotOtccaTargetIface ℓ Pt) OTCCATag.enc (.var .zero)
   | .dec => Comp.query (I := slotOtccaTargetIface ℓ Pt) OTCCATag.dec (.var .zero)
 
+private theorem sampleIdeal_ok_gen {K : Fs2LiftKit ℓ Pt C encT w hw n}
+    {I₀_hyb : Iface (HSig0 Pt ℓ) K.T}
+    {sampL : (s : I₀_hyb.smp.Samp) → Comp (atomicFsOps ℓ Pt C encT) K.I₀
+      [mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (I₀_hyb.smp.sDom s)]
+      (mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (I₀_hyb.smp.sTy s))}
+    {queryM : (g : I₀_hyb.Tag) → Comp (atomicFsOps ℓ Pt C encT) K.I₀
+      [mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (I₀_hyb.dom g)]
+      (mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (I₀_hyb.cod g))}
+    (hWin : RAMWordWindow w) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    {Δ : List (Ty (HSig0 Pt ℓ))} (ia : Expr (HOps0 C ℓ encT idOf) Δ (.prod .nat (.base .ad))) (hno : noOpE ia = true)
+    (c : Comp (HOps0 C ℓ encT idOf) (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) Δ (.base .ct))
+    (hc : compilePureComp (mkHybMacroBundle C encT idOf K I₀_hyb sampL queryM) c =
+      .bind (.ret (compilePureExpr (mkHybMacroBundle C encT idOf K I₀_hyb sampL queryM) ia))
+        (compWkTop1 (sampleIdealComp ℓ Pt C encT (fun b => Comp.sample (I := K.I₀) (UniformSamplerTag.base b) .unit))))
+    {P : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) Δ) → Prop} {B : ℕ} (hB : 2 ^ 43 ≤ B)
+    (hia : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
+      exprFitsW w (aEnc ℓ Pt) (compilePureExpr (mkHybMacroBundle C encT idOf K I₀_hyb sampL queryM) ia) ρ ∧
+      SlotAdBound (sessSendMaxSlot ℓ) ((compilePureExpr (mkHybMacroBundle C encT idOf K I₀_hyb sampL queryM) ia).eval ρ)) :
+    hybCompOK idOf K sampL queryM P c (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) B := by
+  let MB := mkHybMacroBundle C encT idOf K I₀_hyb sampL queryM
+  have hnb : nBlocks ℓ ≤ 62501 := by unfold nBlocks; omega
+  dsimp only [hybCompOK]; rw [hc]
+  change K.ok P (.bind (K.liftE (compilePureExpr MB ia))
+    (K.liftC (compWkTop1 (sampleIdealComp ℓ Pt C encT (fun b => Comp.sample (I := K.I₀) (UniformSamplerTag.base b) .unit))))) _ _
+  rw [K.liftC_compWkTop1]
+  refine (SessOK.bind (Qa := fun _ (x : slotAdT.denote) => SlotAdBound (sessSendMaxSlot ℓ) x)
+    (liftE_noOpE_ok K (noOpE_compilePureExpr MB hno) (fun ρ hp hρ => (hia ρ hp hρ).1) (fun ρ hp hρ => (hia ρ hp hρ).2))
+    ((sessOK_wkTop1 (P := SlotAdBound (sessSendMaxSlot ℓ)) (Q := fun _ c => WireSaltCtBound (24 * ℓ + 2 ^ 16) c)
+      (K.liftC_sampleIdealComp_ok hWin hPtF hℓ hW)).conseq (fun _ h => h.2) (fun _ _ _ hc => wireSaltCtBound_24_imp_slotEnc hc) le_rfl)).conseq
+    (fun _ h => h) (fun _ _ _ h => h) (by nlinarith)
+
+private theorem sampleIdeal_sum_gen {K : Fs2LiftKit ℓ Pt C encT w hw n}
+    {I₀_hyb : Iface (HSig0 Pt ℓ) K.T}
+    {sampL : (s : I₀_hyb.smp.Samp) → Comp (atomicFsOps ℓ Pt C encT) K.I₀
+      [mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (I₀_hyb.smp.sDom s)]
+      (mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (I₀_hyb.smp.sTy s))}
+    {queryM : (g : I₀_hyb.Tag) → Comp (atomicFsOps ℓ Pt C encT) K.I₀
+      [mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (I₀_hyb.dom g)]
+      (mapTy (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (I₀_hyb.cod g))}
+    (hWin : RAMWordWindow w) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    {Δ : List (Ty (HSig0 Pt ℓ))} (ia : Expr (HOps0 C ℓ encT idOf) Δ (.prod .nat (.base .ad))) (hno : noOpE ia = true)
+    (c : Comp (HOps0 C ℓ encT idOf) (I₀_hyb.withSamp (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) Δ (.base .ct))
+    (hc : compilePureComp (mkHybMacroBundle C encT idOf K I₀_hyb sampL queryM) c =
+      .bind (.ret (compilePureExpr (mkHybMacroBundle C encT idOf K I₀_hyb sampL queryM) ia))
+        (compWkTop1 (sampleIdealComp ℓ Pt C encT (fun b => Comp.sample (I := K.I₀) (UniformSamplerTag.base b) .unit))))
+    (P : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) Δ) → Prop)
+    (hia : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
+      exprFitsW w (aEnc ℓ Pt) (compilePureExpr (mkHybMacroBundle C encT idOf K I₀_hyb sampL queryM) ia) ρ ∧
+      SlotAdBound (sessSendMaxSlot ℓ) ((compilePureExpr (mkHybMacroBundle C encT idOf K I₀_hyb sampL queryM) ia).eval ρ)) :
+    ∃ X, hybCompXBSum idOf K sampL queryM c X ∧ ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1210000 * ℓ + 2 ^ 30 := by
+  let MB := mkHybMacroBundle C encT idOf K I₀_hyb sampL queryM
+  have hnoC := noOpE_compilePureExpr MB hno
+  obtain ⟨Xwk, hWkSum, hWkLe⟩ := K.compXBSum_compWkTop1_sampleIdealComp (Γ := mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) Δ) hWin hPtF hℓ hW
+  dsimp only [hybCompXBSum]; rw [hc]
+  change ∃ X, CompXBSum K.A _ K.EC (.bind (K.liftE (compilePureExpr MB ia))
+    (K.liftC (compWkTop1 (sampleIdealComp ℓ Pt C encT (fun b => Comp.sample (I := K.I₀) (UniformSamplerTag.base b) .unit))))) X ∧ _
+  rw [liftE_eq_ret_of_qFree K (qFree_of_noOpE K.tbl hnoC)]
+  exact ⟨_, compXBSum_bind_ret_noOpE hnoC hWkSum, fun ρ hp hρ =>
+    let ⟨hfitE, hsa⟩ := hia ρ hp hρ; hWkLe _ hsa (exprFitsW_val w (aEnc ℓ Pt) _ ρ hρ hfitE)⟩
+
 theorem coinSampleIdeal_ok (hWin : RAMWordWindow w)
     (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
     (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
@@ -4969,25 +3794,8 @@ theorem coinSampleIdeal_ok (hWin : RAMWordWindow w)
       (prgSampL (Pt := Pt) hw) (prgQueryM (Pt := Pt) hw) P
       (Comp.sample (O := HOps0 C ℓ encT idOf)
         (Sum.inl (Sum.inr ()) : (Empty ⊕ Unit) ⊕ UniformSamplerTag Bool) ia)
-      (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44) := by
-  let K := coinLiftKit ℓ Pt C encT w hw n
-  let MB := mkHybMacroBundle C encT idOf K _ (prgSampL (Pt := Pt) hw) (prgQueryM (Pt := Pt) hw)
-  have hnb : nBlocks ℓ ≤ 62501 := by unfold nBlocks; omega
-  dsimp only [hybCompOK, compilePureComp, mkHybMacroBundle, prgSampL]
-  change K.ok P (.bind (K.liftE (compilePureExpr MB ia))
-    (K.liftC (compWkTop1 (sampleIdealComp ℓ Pt C encT
-      (fun b => Comp.sample (I := K.I₀) (UniformSamplerTag.base b) .unit))))) _ _
-  rw [K.liftC_compWkTop1]
-  refine (SessOK.bind
-    (Qa := fun _ (x : slotAdT.denote) => SlotAdBound (sessSendMaxSlot ℓ) x)
-    (liftE_noOpE_ok K (noOpE_compilePureExpr MB hno)
-      (fun ρ hp hρ => (hia ρ hp hρ).1) (fun ρ hp hρ => (hia ρ hp hρ).2))
-    ((sessOK_wkTop1 (P := SlotAdBound (sessSendMaxSlot ℓ))
-      (Q := fun _ c => WireSaltCtBound (24 * ℓ + 2 ^ 16) c)
-      (K.liftC_sampleIdealComp_ok hWin hPtF hℓ hW)).conseq
-      (fun _ h => h.2)
-      (fun _ _ _ hc => wireSaltCtBound_24_imp_slotEnc hc) le_rfl)).conseq
-    (fun _ h => h) (fun _ _ _ h => h) (by nlinarith)
+      (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44) :=
+  sampleIdeal_ok_gen idOf hw hWin hPtF hℓ hW ia hno _ rfl (by decide) hia
 
 theorem coinSampleIdeal_sum (hWin : RAMWordWindow w)
     (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
@@ -5007,68 +3815,8 @@ theorem coinSampleIdeal_sum (hWin : RAMWordWindow w)
         (prgSampL (Pt := Pt) hw) (prgQueryM (Pt := Pt) hw)
         (Comp.sample (O := HOps0 C ℓ encT idOf)
           (Sum.inl (Sum.inr ()) : (Empty ⊕ Unit) ⊕ UniformSamplerTag Bool) ia) X ∧
-      ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1210000 * ℓ + 2 ^ 30 := by
-  let K := coinLiftKit ℓ Pt C encT w hw n
-  let MB := mkHybMacroBundle C encT idOf K _ (prgSampL (Pt := Pt) hw) (prgQueryM (Pt := Pt) hw)
-  have hnoC := noOpE_compilePureExpr MB hno
-  obtain ⟨Xwk, hWkSum, hWkLe⟩ := K.compXBSum_compWkTop1_sampleIdealComp
-    (Γ := mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) Δ) hWin hPtF hℓ hW
-  have hE : K.liftE (compilePureExpr MB ia) = .ret (compilePureExpr MB ia) := by
-    dsimp only [Fs2LiftKit.liftE]
-    rw [liftE_of_qFree K.I₀R K.Emb K.tbl (qFree_of_noOpE K.tbl hnoC)]; rfl
-  have heq : K.liftC (compilePureComp MB
-      (Comp.sample (O := HOps0 C ℓ encT idOf)
-        (Sum.inl (Sum.inr ()) : (Empty ⊕ Unit) ⊕ UniformSamplerTag Bool) ia)) =
-      .bind (.ret (compilePureExpr MB ia))
-        (K.liftC (compWkTop1 (sampleIdealComp ℓ Pt C encT
-          (fun b => Comp.sample (I := K.I₀) (UniformSamplerTag.base b) .unit)))) := by
-    change Comp.bind (K.liftE (compilePureExpr MB ia))
-      (K.liftC (compWkTop1 (sampleIdealComp ℓ Pt C encT
-        (fun b => Comp.sample (I := K.I₀) (UniformSamplerTag.base b) .unit)))) = _
-    rw [hE]; rfl
-  dsimp only [hybCompXBSum]
-  rw [heq]
-  refine ⟨_, compXBSum_bind_ret_noOpE hnoC hWkSum, fun ρ hp hρ => ?_⟩
-  obtain ⟨hfitE, hsa⟩ := hia ρ hp hρ
-  exact hWkLe _ hsa (exprFitsW_val w (aEnc ℓ Pt) _ ρ hρ hfitE)
-
-private theorem slotSampleIdeal_ok_43 (hWin : RAMWordWindow w)
-    (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
-    (hℓ : ℓ < 10 ^ 6) (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    {Δ : List (Ty (HSig0 Pt ℓ))}
-    (ia : Expr (HOps0 C ℓ encT idOf) Δ (.prod .nat (.base .ad)))
-    (hno : noOpE ia = true)
-    {P : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) Δ) → Prop}
-    (hia : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ →
-      exprFitsW w (aEnc ℓ Pt)
-        (compilePureExpr (mkHybMacroBundle C encT idOf (slotLiftKit ℓ Pt C encT w hw n) _
-          (slotSampL (Pt := Pt) hw) (slotQueryM (Pt := Pt) hw)) ia) ρ ∧
-      SlotAdBound (sessSendMaxSlot ℓ)
-        ((compilePureExpr (mkHybMacroBundle C encT idOf (slotLiftKit ℓ Pt C encT w hw n) _
-          (slotSampL (Pt := Pt) hw) (slotQueryM (Pt := Pt) hw)) ia).eval ρ)) :
-    hybCompOK idOf (slotLiftKit ℓ Pt C encT w hw n)
-      (slotSampL (Pt := Pt) hw) (slotQueryM (Pt := Pt) hw) P
-      (Comp.sample (O := HOps0 C ℓ encT idOf)
-        (Sum.inl () : Unit ⊕ UniformSamplerTag Bool) ia)
-      (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 43) := by
-  let K := slotLiftKit ℓ Pt C encT w hw n
-  let MB := mkHybMacroBundle C encT idOf K _ (slotSampL (Pt := Pt) hw) (slotQueryM (Pt := Pt) hw)
-  have hnb : nBlocks ℓ ≤ 62501 := by unfold nBlocks; omega
-  dsimp only [hybCompOK, compilePureComp, mkHybMacroBundle, slotSampL]
-  change K.ok P (.bind (K.liftE (compilePureExpr MB ia))
-    (K.liftC (compWkTop1 (sampleIdealComp ℓ Pt C encT
-      (fun b => Comp.sample (I := K.I₀) (UniformSamplerTag.base b) .unit))))) _ _
-  rw [K.liftC_compWkTop1]
-  refine (SessOK.bind
-    (Qa := fun _ (x : slotAdT.denote) => SlotAdBound (sessSendMaxSlot ℓ) x)
-    (liftE_noOpE_ok K (noOpE_compilePureExpr MB hno)
-      (fun ρ hp hρ => (hia ρ hp hρ).1) (fun ρ hp hρ => (hia ρ hp hρ).2))
-    ((sessOK_wkTop1 (P := SlotAdBound (sessSendMaxSlot ℓ))
-      (Q := fun _ c => WireSaltCtBound (24 * ℓ + 2 ^ 16) c)
-      (K.liftC_sampleIdealComp_ok hWin hPtF hℓ hW)).conseq
-      (fun _ h => h.2)
-      (fun _ _ _ hc => wireSaltCtBound_24_imp_slotEnc hc) le_rfl)).conseq
-    (fun _ h => h) (fun _ _ _ h => h) (by nlinarith)
+      ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1210000 * ℓ + 2 ^ 30 :=
+  sampleIdeal_sum_gen idOf hw hWin hPtF hℓ hW ia hno _ rfl P hia
 
 theorem slotSampleIdeal_ok (hWin : RAMWordWindow w)
     (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
@@ -5089,7 +3837,7 @@ theorem slotSampleIdeal_ok (hWin : RAMWordWindow w)
       (Comp.sample (O := HOps0 C ℓ encT idOf)
         (Sum.inl () : Unit ⊕ UniformSamplerTag Bool) ia)
       (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44) :=
-  (slotSampleIdeal_ok_43 idOf hw hWin hPtF hℓ hW ia hno hia).weaken_B (by omega)
+  sampleIdeal_ok_gen idOf hw hWin hPtF hℓ hW ia hno _ rfl (by decide) hia
 
 theorem slotSampleIdeal_sum (hWin : RAMWordWindow w)
     (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
@@ -5109,30 +3857,33 @@ theorem slotSampleIdeal_sum (hWin : RAMWordWindow w)
         (slotSampL (Pt := Pt) hw) (slotQueryM (Pt := Pt) hw)
         (Comp.sample (O := HOps0 C ℓ encT idOf)
           (Sum.inl () : Unit ⊕ UniformSamplerTag Bool) ia) X ∧
-      ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1210000 * ℓ + 2 ^ 30 := by
-  let K := slotLiftKit ℓ Pt C encT w hw n
-  let MB := mkHybMacroBundle C encT idOf K _ (slotSampL (Pt := Pt) hw) (slotQueryM (Pt := Pt) hw)
-  have hnoC := noOpE_compilePureExpr MB hno
-  obtain ⟨Xwk, hWkSum, hWkLe⟩ := K.compXBSum_compWkTop1_sampleIdealComp
-    (Γ := mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) Δ) hWin hPtF hℓ hW
-  have hE : K.liftE (compilePureExpr MB ia) = .ret (compilePureExpr MB ia) := by
-    dsimp only [Fs2LiftKit.liftE]
-    rw [liftE_of_qFree K.I₀R K.Emb K.tbl (qFree_of_noOpE K.tbl hnoC)]; rfl
-  have heq : K.liftC (compilePureComp MB
-      (Comp.sample (O := HOps0 C ℓ encT idOf)
-        (Sum.inl () : Unit ⊕ UniformSamplerTag Bool) ia)) =
-      .bind (.ret (compilePureExpr MB ia))
-        (K.liftC (compWkTop1 (sampleIdealComp ℓ Pt C encT
-          (fun b => Comp.sample (I := K.I₀) (UniformSamplerTag.base b) .unit)))) := by
-    change Comp.bind (K.liftE (compilePureExpr MB ia))
-      (K.liftC (compWkTop1 (sampleIdealComp ℓ Pt C encT
-        (fun b => Comp.sample (I := K.I₀) (UniformSamplerTag.base b) .unit)))) = _
-    rw [hE]; rfl
-  dsimp only [hybCompXBSum]
-  rw [heq]
-  refine ⟨_, compXBSum_bind_ret_noOpE hnoC hWkSum, fun ρ hp hρ => ?_⟩
-  obtain ⟨hfitE, hsa⟩ := hia ρ hp hρ
-  exact hWkLe _ hsa (exprFitsW_val w (aEnc ℓ Pt) _ ρ hρ hfitE)
+      ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1210000 * ℓ + 2 ^ 30 :=
+  sampleIdeal_sum_gen idOf hw hWin hPtF hℓ hW ia hno _ rfl P hia
+
+private theorem otQueryEnc_ok_aux (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) {Δ : List (Ty (HSig0 Pt ℓ))}
+    {P : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) Δ) → Prop} :
+    let K := slotLiftKit ℓ Pt C encT w hw n
+    let reqT : Ty (HSig0 Pt ℓ) := .prod (.prod .nat (.base .ad)) (.base .msg)
+    hybCompOK idOf K (slotSampL (Pt := Pt) hw) (slotQueryM (Pt := Pt) hw)
+      (fun ρ1 : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (reqT :: Δ)) =>
+        P (envTl ρ1) ∧ (envHd ρ1).1.1 < 2 ^ 60 ∧ (BitCodec.encode (fig8PubAdOfV (envHd ρ1).1.2)).length ≤ sessSendMaxPub ℓ)
+      (Comp.query (O := HOps0 C ℓ encT idOf)
+        (I := Iface.withSamp (otccaIface (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .msg) (.base .ct)
+          (lIdeal C clampedProtoSignalCodec ℓ encT) 1)
+          (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1)))
+        CryptoGames.OTCCA.Costed.OtccaTag.enc .v0)
+      (fun _ oc => ∀ c, oc = some c → WireSaltCtBound (fsSlotAnsCap ℓ .enc) c)
+      (0 + (8000 * ℓ + 2 ^ 31)) := by
+  intro K reqT
+  dsimp only [hybCompOK, compilePureComp, mkHybMacroBundle, slotQueryM]
+  change K.ok _ (.bind (K.liftE (.var .zero))
+    (K.liftC (compWkTop1 (Comp.query (I := slotOtccaTargetIface ℓ Pt) OTCCATag.enc (.var .zero))))) _ _
+  rw [K.liftC_compWkTop1]
+  exact slotLiftKit_queryEnc_ok hWin hℓ hW C encT hw
+    (e := (.var .zero : Expr (atomicFsOps ℓ Pt C encT) (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (reqT :: Δ)) (.prod slotAdT PlainT)))
+    (liftE_noOpE_ok K rfl (fun _ _ _ => trivial) (fun ρ1 hp1 _ => by
+      cases ρ1; exact ⟨lt_trans hp1.2.1 (by omega : (2 : ℕ) ^ 60 < 2 ^ 64), hp1.2.2⟩))
 
 theorem otSpecialEncC_ok (hWin : RAMWordWindow w)
     (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
@@ -5157,60 +3908,20 @@ theorem otSpecialEncC_ok (hWin : RAMWordWindow w)
         (lIdeal C clampedProtoSignalCodec ℓ encT) 1 iam)
       (fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct) (2 ^ 44) := by
   let K := slotLiftKit ℓ Pt C encT w hw n
-  let MB := mkHybMacroBundle C encT idOf K _ (slotSampL (Pt := Pt) hw) (slotQueryM (Pt := Pt) hw)
-  let reqT : Ty (HSig0 Pt ℓ) := .prod (.prod .nat (.base .ad)) (.base .msg)
-  let Preq : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (reqT :: Δ)) → Prop :=
-    fun ρ1 => P (envTl ρ1) ∧
-      (envHd ρ1).1.1 < 2 ^ 60 ∧
-      (BitCodec.encode (fig8PubAdOfV (envHd ρ1).1.2)).length ≤ sessSendMaxPub ℓ
-  have hQueryOK : hybCompOK idOf K (slotSampL (Pt := Pt) hw) (slotQueryM (Pt := Pt) hw)
-      Preq
-      (Comp.query (O := HOps0 C ℓ encT idOf)
-        (I := Iface.withSamp
-          (otccaIface (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .msg) (.base .ct)
-            (lIdeal C clampedProtoSignalCodec ℓ encT) 1)
-          (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1)))
-        CryptoGames.OTCCA.Costed.OtccaTag.enc .v0)
-      (fun _ oc => ∀ c, oc = some c → WireSaltCtBound (fsSlotAnsCap ℓ .enc) c)
-      (0 + (8000 * ℓ + 2 ^ 31)) := by
-    dsimp only [hybCompOK, compilePureComp, mkHybMacroBundle, slotQueryM]
-    change K.ok Preq (.bind (K.liftE (.var .zero))
-      (K.liftC (compWkTop1 (Comp.query (I := slotOtccaTargetIface ℓ Pt) OTCCATag.enc (.var .zero))))) _ _
-    rw [K.liftC_compWkTop1]
-    exact slotLiftKit_queryEnc_ok hWin hℓ hW C encT hw
-      (e := (.var .zero : Expr (atomicFsOps ℓ Pt C encT)
-        (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (reqT :: Δ)) (.prod slotAdT PlainT)))
-      (liftE_noOpE_ok K rfl (fun _ _ _ => trivial)
-        (fun ρ1 hp1 _ => by
-          cases ρ1 with | cons x _ =>
-            simp only [Preq, envHd_cons, Expr.eval, env_get_cons_zero] at hp1 ⊢
-            exact ⟨lt_trans hp1.2.1 (by omega : (2 : ℕ) ^ 60 < 2 ^ 64), hp1.2.2⟩))
   dsimp only [otSpecialEncC]
   apply hybCompOK.weaken_B
   · exact liftC_callC_noOpE_ok idOf K (slotSampL (Pt := Pt) hw) (slotQueryM (Pt := Pt) hw) hno
       (Qa := fun _ (x : (ℕ × fig8PubAdT.denote) × Plain ℓ) =>
         x.1.1 < 2 ^ 60 ∧ (BitCodec.encode (fig8PubAdOfV x.1.2)).length ≤ sessSendMaxPub ℓ)
       (fun ρ hp hρ => ⟨(hiam ρ hp hρ).1, (hiam ρ hp hρ).2⟩)
-      (liftC_bind_hyb_ok idOf K (slotSampL (Pt := Pt) hw) (slotQueryM (Pt := Pt) hw)
-        hQueryOK
-        (liftC_caseOpt_hyb_ok idOf K (slotSampL (Pt := Pt) hw) (slotQueryM (Pt := Pt) hw)
-          (Pn := fun _ => True)
+      (liftC_bind_hyb_ok idOf K _ _ (otQueryEnc_ok_aux idOf hw hWin hℓ hW (P := P))
+        (liftC_caseOpt_hyb_ok idOf K _ _ (Pn := fun _ => True)
           (Ps := fun _ ct => WireSaltCtBound (fsSlotAnsCap ℓ .enc) ct)
           (liftE_noOpE_hyb_ok idOf K _ _ rfl (fun _ _ _ => trivial)
-            (fun ρ2 hp2 _ => ⟨fun _ => trivial, fun ct hct => by
-              cases ρ2 with | cons oc _ => exact hp2.2 ct hct⟩))
-          ((slotSampleIdeal_ok_43 idOf hw hWin hPtF hℓ hW (.fst .v1) rfl
-            (fun ρ2 hp2 _ => by
-              cases ρ2 with | cons oc ρ1 => cases ρ1 with | cons req _ =>
-                have had : (BitCodec.encode (fig8PubAdOfV req.1.2)).length ≤ sessSendMaxPub ℓ :=
-                  hp2.1.1.2.2
-                dsimp only [Expr.v1, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar,
-                  Env.get]
-                exact ⟨trivial, slotAdBound_of_pub_enc_len _ _ had⟩)).conseq
-            (fun _ h => h) (fun _ _ _ h => h) le_rfl)
-          (liftC_ret_noOpE_hyb_ok idOf K _ _ rfl (fun _ _ _ => trivial)
-            (fun ρ3 hp3 _ => by
-              cases ρ3 with | cons ct _ => exact hp3.2))))
+            (fun ρ2 hp2 _ => ⟨fun _ => trivial, fun ct hct => by cases ρ2; exact hp2.2 ct hct⟩))
+          (sampleIdeal_ok_gen idOf hw hWin hPtF hℓ hW (.fst .v1) rfl _ rfl (B := 2 ^ 43) le_rfl
+            (fun ρ2 hp2 _ => by cases ρ2 with | cons _ ρ1 => cases ρ1; simp only [envHd_cons, envTl_cons] at hp2; exact ⟨trivial, slotAdBound_of_pub_enc_len _ _ hp2.1.1.2.2⟩))
+          (liftC_ret_noOpE_hyb_ok idOf K _ _ rfl (fun _ _ _ => trivial) (fun ρ3 hp3 _ => by cases ρ3; exact hp3.2))))
   · omega
 
 theorem otSpecialEncC_sum (hWin : RAMWordWindow w)
@@ -5236,93 +3947,30 @@ theorem otSpecialEncC_sum (hWin : RAMWordWindow w)
           (lIdeal C clampedProtoSignalCodec ℓ encT) 1 iam) X ∧
       ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → X ρ ≤ 1218000 * ℓ + 2 ^ 32 := by
   let K := slotLiftKit ℓ Pt C encT w hw n
-  let MB := mkHybMacroBundle C encT idOf K _
-    (slotSampL (Pt := Pt) (C := C) (encT := encT) hw)
-    (slotQueryM (Pt := Pt) (C := C) (encT := encT) hw)
+  let sL := slotSampL (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n) hw
+  let qM := slotQueryM (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n) hw
   let reqT : Ty (HSig0 Pt ℓ) := .prod (.prod .nat (.base .ad)) (.base .msg)
-  let Preq : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (reqT :: Δ)) → Prop :=
-    fun ρ1 => P (envTl ρ1) ∧
-      (envHd ρ1).1.1 < 2 ^ 60 ∧
-      (BitCodec.encode (fig8PubAdOfV (envHd ρ1).1.2)).length ≤ sessSendMaxPub ℓ
-  let qComp : Comp (HOps0 C ℓ encT idOf)
-      (Iface.withSamp
-        (otccaIface (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .msg) (.base .ct)
-          (lIdeal C clampedProtoSignalCodec ℓ encT) 1)
-        (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1)))
-      (reqT :: Δ) (.opt (.base .ct)) :=
-    Comp.query (O := HOps0 C ℓ encT idOf)
-      (I := Iface.withSamp
-        (otccaIface (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .msg) (.base .ct)
-          (lIdeal C clampedProtoSignalCodec ℓ encT) 1)
-        (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1)))
-      CryptoGames.OTCCA.Costed.OtccaTag.enc .v0
-  have hQueryOK : hybCompOK idOf K
-      (slotSampL (Pt := Pt) (C := C) (encT := encT) hw)
-      (slotQueryM (Pt := Pt) (C := C) (encT := encT) hw)
-      Preq qComp (fun _ _ => True) (0 + (8000 * ℓ + 2 ^ 31)) := by
-    dsimp only [qComp, hybCompOK, compilePureComp, mkHybMacroBundle, slotQueryM]
-    change K.ok Preq (.bind (K.liftE
-        (.var .zero : Expr (atomicFsOps ℓ Pt C encT)
-          (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (reqT :: Δ)) (.prod slotAdT PlainT)))
-      (K.liftC (compWkTop1 (Comp.query (I := slotOtccaTargetIface ℓ Pt) OTCCATag.enc (.var .zero))))) _ _
-    rw [K.liftC_compWkTop1]
-    exact (slotLiftKit_queryEnc_ok hWin hℓ hW C encT hw
-      (e := (.var .zero : Expr (atomicFsOps ℓ Pt C encT)
-        (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (reqT :: Δ)) (.prod slotAdT PlainT)))
-      (liftE_noOpE_ok K rfl (fun _ _ _ => trivial)
-        (fun ρ1 hp1 _ => by
-          cases ρ1 with | cons x _ =>
-            simp only [Preq, envHd_cons, Expr.eval, env_get_cons_zero] at hp1 ⊢
-            exact ⟨lt_trans hp1.2.1 (by omega : (2 : ℕ) ^ 60 < 2 ^ 64), hp1.2.2⟩))).conseq
-      (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl
-  have hQueryOps : CompOps fsOpB (K.liftC (compilePureComp MB qComp)) :=
-    ⟨trivial, trivial⟩
-  obtain ⟨Xq, hQuerySum, hQueryLe⟩ :=
-    exists_hybCompXBSum_of_ok idOf K
-      (slotSampL (Pt := Pt) (C := C) (encT := encT) hw)
-      (slotQueryM (Pt := Pt) (C := C) (encT := encT) hw)
-      hWin.1 hQueryOK hQueryOps
+  let Preq : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (reqT :: Δ)) → Prop := fun ρ1 =>
+    P (envTl ρ1) ∧ (envHd ρ1).1.1 < 2 ^ 60 ∧ (BitCodec.encode (fig8PubAdOfV (envHd ρ1).1.2)).length ≤ sessSendMaxPub ℓ
+  have hQueryOK := (otQueryEnc_ok_aux (C := C) (encT := encT) idOf hw hWin hℓ hW (P := P)).conseq (fun _ h => h) (fun _ _ _ _ => trivial) le_rfl
+  obtain ⟨Xq, hQuerySum, hQueryLe⟩ := exists_hybCompXBSum_of_ok idOf K sL qM hWin.1 hQueryOK ⟨trivial, trivial⟩
   obtain ⟨Xid, hIdSum, hIdLe⟩ := slotSampleIdeal_sum (C := C) (encT := encT) idOf hw hWin hPtF hℓ hW
-    (Δ := .opt (.base .ct) :: reqT :: Δ) (.fst .v1) rfl
-    (fun ρ2 => Preq (envTl ρ2))
-    (fun ρ2 hp2 _ => by
-      cases ρ2 with | cons oc ρ1 => cases ρ1 with | cons req _ =>
-        have had : (BitCodec.encode (fig8PubAdOfV req.1.2)).length ≤ sessSendMaxPub ℓ := hp2.2.2
-        dsimp only [Expr.v1, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar, Env.get]
-        exact ⟨trivial, slotAdBound_of_pub_enc_len _ _ had⟩)
-  have hCaseSum := liftC_caseOpt_noOpE_hyb_sum idOf K
-    (slotSampL (Pt := Pt) (C := C) (encT := encT) hw)
-    (slotQueryM (Pt := Pt) (C := C) (encT := encT) hw)
+    (Δ := .opt (.base .ct) :: reqT :: Δ) (.fst .v1) rfl (fun ρ2 => Preq (envTl ρ2))
+    (fun ρ2 hp2 _ => by cases ρ2 with | cons _ ρ1 => cases ρ1; exact ⟨trivial, slotAdBound_of_pub_enc_len _ _ hp2.2.2⟩)
+  have hCaseSum := liftC_caseOpt_noOpE_hyb_sum idOf K sL qM
     (e := (.v0 : Expr (HOps0 C ℓ encT idOf) (.opt (.base .ct) :: reqT :: Δ) (.opt (.base .ct))))
-    rfl hIdSum
-    (liftC_ret_noOpE_hyb_sum idOf K
-      (slotSampL (Pt := Pt) (C := C) (encT := encT) hw)
-      (slotQueryM (Pt := Pt) (C := C) (encT := encT) hw)
-      (e := (.v0 : Expr (HOps0 C ℓ encT idOf) (.base .ct :: .opt (.base .ct) :: reqT :: Δ) (.base .ct)))
-      rfl)
-  let PG : Env (mapPureCtx (hybBaseTy (Pt := Pt) (ℓ := ℓ)) (reqT :: Δ)) → Prop :=
-    fun ρ1 => Preq ρ1 ∧ EnvFitsW w (aEnc ℓ Pt) ρ1
-  have hComb := compXBSum_bind_of_finite K.hfin hQuerySum hCaseSum PG
-    (fun _ oc => ValFitsW w (aEnc ℓ Pt) (.opt wireSaltCtT) oc)
-    (fun _ => 1210000 * ℓ + 2 ^ 30)
-    (fun ρ1 hp1 oc hoc => compFitsW_val w (aEnc ℓ Pt) K.A _ ρ1 hp1.2
-      (hQueryOK.fits ρ1 hp1.1 hp1.2) oc hoc)
-      (fun ρ1 hp1 oc hocF => by
-        rcases oc with _ | ct
-        · exact hIdLe (.cons none ρ1) hp1.1 ⟨trivial, hp1.2⟩
-        · simp only [Expr.v0, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar,
-            env_get_cons_zero, Option.elim]
-          exact Nat.zero_le _)
+    rfl hIdSum (liftC_ret_noOpE_hyb_sum idOf K sL qM (e := (.v0 : Expr (HOps0 C ℓ encT idOf) (.base .ct :: .opt (.base .ct) :: reqT :: Δ) (.base .ct))) rfl)
+  have hComb := compXBSum_bind_of_finite K.hfin hQuerySum hCaseSum (fun ρ1 => Preq ρ1 ∧ EnvFitsW w (aEnc ℓ Pt) ρ1)
+    (fun _ oc => ValFitsW w (aEnc ℓ Pt) (.opt wireSaltCtT) oc) (fun _ => 1210000 * ℓ + 2 ^ 30)
+    (fun ρ1 hp1 oc hoc => compFitsW_val w (aEnc ℓ Pt) K.A _ ρ1 hp1.2 (hQueryOK.fits ρ1 hp1.1 hp1.2) oc hoc)
+    (fun ρ1 hp1 oc _ => by rcases oc with _ | ct; · exact hIdLe (.cons none ρ1) hp1.1 ⟨trivial, hp1.2⟩
+                           · simp only [Expr.v0, compilePureExpr, mkHybMacroBundle, Expr.eval, mapPureVar, Option.elim]; exact Nat.zero_le _)
   dsimp only [otSpecialEncC]
-  refine ⟨_, liftC_callC_noOpE_hyb_sum idOf K
-      (slotSampL (Pt := Pt) (C := C) (encT := encT) hw)
-      (slotQueryM (Pt := Pt) (C := C) (encT := encT) hw) hno hComb.1,
-    fun ρ hp hρ => ?_⟩
+  refine ⟨_, liftC_callC_noOpE_hyb_sum idOf K sL qM hno hComb.1, fun ρ hp hρ => ?_⟩
   obtain ⟨hfitE, hi, had⟩ := hiam ρ hp hρ
-  have hv := exprFitsW_val w (aEnc ℓ Pt) _ ρ hρ hfitE
-  let ρ1 := Env.cons ((compilePureExpr MB iam).eval ρ) ρ
+  let ρ1 := Env.cons ((compilePureExpr (mkHybMacroBundle C encT idOf K _ sL qM) iam).eval ρ) ρ
   have hp1 : Preq ρ1 := ⟨hp, hi, had⟩
-  have hρ1 : EnvFitsW w (aEnc ℓ Pt) ρ1 := ⟨hv, hρ⟩
+  have hρ1 : EnvFitsW w (aEnc ℓ Pt) ρ1 := ⟨exprFitsW_val w (aEnc ℓ Pt) _ ρ hρ hfitE, hρ⟩
   rw [hComb.2 ρ1 ⟨hp1, hρ1⟩]
   exact (Nat.add_le_add_right (hQueryLe ρ1 hp1 hρ1) _).trans (by clear * -; omega)
 
@@ -5357,28 +4005,14 @@ theorem otSpecialDecC_ok (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
   change K.ok P (.bind (K.liftE (compilePureExpr MB iae))
     (K.liftC (compWkTop1 (Comp.query (I := slotOtccaTargetIface ℓ Pt) OTCCATag.dec (.var .zero))))) _ _
   rw [K.liftC_compWkTop1]
-  exact (slotLiftKit_queryDec_ok (Lad := sessQueryMaxPub ℓ n) (Lser := sessQueryMaxPub ℓ n / 9)
-    hWin hℓ hW C encT hw
-    (liftE_noOpE_ok K (noOpE_compilePureExpr MB hno)
-      (fun ρ hp hρ => (hiae ρ hp hρ).1)
-      (fun ρ hp hρ => by
-        obtain ⟨_, hi0, had, hct0⟩ := hiae ρ hp hρ
-        rcases h : (compilePureExpr MB iae).eval ρ with ⟨⟨idx, ad⟩, ct⟩
-        rw [h] at hi0 had hct0
-        have hi : (idx : ℕ) < 2 ^ 60 := hi0
-        have hct : 9 * ct.1.1.length + 1 ≤ sessQueryMaxPub ℓ n := hct0
-        dsimp only at had ⊢
-        have hi64 : (idx : ℕ) < 2 ^ 64 := lt_trans hi (by omega : (2 : ℕ) ^ 60 < 2 ^ 64)
-        have hser : ct.1.1.length ≤ sessQueryMaxPub ℓ n / 9 :=
-          (Nat.le_div_iff_mul_le (by omega : 0 < 9)).mpr (by omega)
-        exact ⟨hi64, had, hser⟩))).conseq
-    (fun _ h => h) (fun _ _ _ _ => trivial)
-    (by
-      have hdiv : 9 * (sessQueryMaxPub ℓ n / 9) ≤ sessQueryMaxPub ℓ n :=
-        Nat.mul_div_le _ 9
-      generalize sessQueryMaxPub ℓ n / 9 = D at hdiv ⊢
-      generalize sessQueryMaxPub ℓ n = M at hdiv ⊢
-      omega)
+  refine (slotLiftKit_queryDec_ok (Lad := sessQueryMaxPub ℓ n) (Lser := sessQueryMaxPub ℓ n / 9) hWin hℓ hW C encT hw
+    (liftE_noOpE_ok K (noOpE_compilePureExpr MB hno) (fun ρ hp hρ => (hiae ρ hp hρ).1) fun ρ hp hρ => by
+      obtain ⟨_, hi0, had, hct0⟩ := hiae ρ hp hρ
+      rcases h : (compilePureExpr MB iae).eval ρ with ⟨⟨idx, ad⟩, ct⟩; rw [h] at hi0 had hct0
+      dsimp only at hi0 had hct0 ⊢
+      have hi : (idx : ℕ) < 2 ^ 60 := hi0; have hct : 9 * ct.1.1.length + 1 ≤ sessQueryMaxPub ℓ n := hct0
+      exact ⟨lt_trans hi (by decide : (2 : ℕ) ^ 60 < 2 ^ 64), had, (Nat.le_div_iff_mul_le (by decide : 0 < 9)).mpr (by omega)⟩)).conseq
+    (fun _ h => h) (fun _ _ _ _ => trivial) (by have := Nat.mul_div_le (sessQueryMaxPub ℓ n) 9; sess_work_arith)
 
 omit [DecidableEq Pt] in
 theorem prgSampOps (s) :
@@ -5794,285 +4428,190 @@ shape, and `ReachOK2QYT`) for a static 2-stage FS reduction `RL`, exported for d
     ReachOK2QYT RL A (PubQIn Pt ℓ w n) (fun _ : Unit => True)
       Reach1 Reach2 ReachP (fsQ q) (fsQ q) x
 
+private theorem fs2StepRuntime_of_phases {Pt : Type} [BitCodec Pt] [Zero Pt]
+    {ℓ w n qep q : ℕ} {C : Crypto} {encT : Pt → PublicKey}
+    {ι : Type} {T : OracleSpec ι} {J : Iface (atomicSig ℓ Pt) T}
+    {A : AnsPred J} {EC : ExtCodeC (atomicFsOps ℓ Pt C encT) J}
+    (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
+    (hfin : GsuppFiniteAll J A)
+    {rIn : Ty (atomicSig ℓ Pt)} {x : rIn.denote} (hx_fit : ValFitsW w (aEnc ℓ Pt) rIn x)
+    (cI : Comp (atomicFsOps ℓ Pt C encT) J [rIn] (.prod .unit (HybStT ℓ Pt)))
+    (cP : Comp (atomicFsOps ℓ Pt C encT) J [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q] (.sum (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)) (.prod .unit (.prod .unit (HybStT ℓ Pt)))))
+    (cC : Comp (atomicFsOps ℓ Pt C encT) J [HybStT ℓ Pt, .bool] .unit)
+    (cR : Comp (atomicFsOps ℓ Pt C encT) J [HybStT ℓ Pt, .unit, .unit] (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
+    (cO : Comp (atomicFsOps ℓ Pt C encT) J [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q] (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
+    (cF : Comp (atomicFsOps ℓ Pt C encT) J [HybStT ℓ Pt, .bool, .unit] .bool)
+    (hOps : Red2Ops (fsOpB (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
+      (⟨HybStT ℓ Pt, .unit, cI, cP, cC, cR, cO, cF⟩ : TwoStageCostedReduction (atomicFsOps ℓ Pt C encT) J (FsPubG Pt ℓ) (fsaeadRatchetCodec ℓ Pt) rIn .unit .bool .unit .unit .bool)) :
+    let RL : TwoStageCostedReduction (atomicFsOps ℓ Pt C encT) J (FsPubG Pt ℓ) (fsaeadRatchetCodec ℓ Pt) rIn .unit .bool .unit .unit .bool := ⟨HybStT ℓ Pt, .unit, cI, cP, cC, cR, cO, cF⟩
+    let SD := Computational.Proofs.WordRAM.Session.FsSim2Base.fsSiteD (w := w) EC
+    SessOK w (aEnc ℓ Pt) A SD (fun ρ => ρ = .cons x .nil) cI (fun _ y => HybHsOK ℓ maxForwardJumps (fsQ q) 0 y.2.1 ∧ HybSlotOK y.2.2) (fsOtherXMax ℓ n q) →
+    (∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q → HybReach1 ℓ w maxForwardJumps (fsQ q) Pt (k + 1) s →
+      SessOK w (aEnc ℓ Pt) A SD (fun ρ => ρ = .cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) cP
+        (fun _ y => HybPrePost maxForwardJumps (fsQ q) k t y) (fsQ q * 2 ^ 30 + (360 * sessQueryMaxPub ℓ n + 5000 * ℓ + 2 ^ 47))) →
+    (∀ s b, SessOK w (aEnc ℓ Pt) A SD (fun ρ => ρ = .cons s (.cons b .nil)) cC (fun _ _ => True) (fsOtherXMax ℓ n q)) →
+    (∀ t pv s y, PubQIn Pt ℓ w n t → HybReachP ℓ w maxForwardJumps (fsQ q) Pt t pv s →
+      SessOK w (aEnc ℓ Pt) A SD (fun ρ => ρ = .cons s (.cons pv (.cons y .nil))) cR (fun _ v => RatchetTagMatch t v.1 ∧ RatchetSizeOK ℓ (fsQ q) v.1) (fsOtherXMax ℓ n q)) →
+    (∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q → HybReach2 ℓ w Pt (k + 1) s →
+      SessOK w (aEnc ℓ Pt) A SD (fun ρ => ρ = .cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) cO (fun _ v => v.1 = .inl none) (fsOtherXMax ℓ n q)) →
+    (∀ s b y, SessOK w (aEnc ℓ Pt) A SD (fun ρ => ρ = .cons s (.cons b (.cons y .nil))) cF (fun _ _ => True) (fsOtherXMax ℓ n q)) →
+    (∃ XP, CompXBSum A (fsEMF ℓ Pt C encT w (atomicSignalMsgParseTbl ℓ Pt w)) EC cP XP ∧
+      ∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q → HybReach1 ℓ w maxForwardJumps (fsQ q) Pt (k + 1) s →
+        XP (.cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) ≤ fsOtherXMax ℓ n q) →
+    ReachOK2QYT RL A (PubQIn Pt ℓ w n) (fun _ : Unit => True)
+      (HybReach1 ℓ w maxForwardJumps (fsQ q) Pt) (HybReach2 ℓ w Pt) (HybReachP ℓ w maxForwardJumps (fsQ q) Pt) (fsQ q) (fsQ q) x →
+    Fs2StepRuntime w n q A EC x RL := by
+  intro RL SD hI hP hC hR hO hF ⟨XP, hXP, hXPLe⟩ hReach
+  exact ⟨HybReach1 ℓ w maxForwardJumps (fsQ q) Pt, HybReach2 ℓ w Pt, HybReachP ℓ w maxForwardJumps (fsQ q) Pt,
+    ⟨_, compXBSum_le_dynX_of_fsOpB hWin.1 A hfin EC cI hOps.1, hI.dyn _ rfl ⟨hx_fit, trivial⟩⟩,
+    ⟨XP, hXP, hXPLe⟩,
+    ⟨_, compXBSum_le_dynX_of_fsOpB hWin.1 A hfin EC cC hOps.2.2.1, fun _ s b _ hs => (hC s b).dyn _ rfl ⟨hs.1, trivial, trivial⟩⟩,
+    ⟨_, compXBSum_le_dynX_of_fsOpB hWin.1 A hfin EC cR hOps.2.2.2.1, fun t pv s y ht hs => (hR t pv s y ht hs).dyn _ rfl ⟨hs.2.1, trivial, trivial, trivial⟩⟩,
+    ⟨_, compXBSum_le_dynX_of_fsOpB hWin.1 A hfin EC cO hOps.2.2.2.2.1, fun k t s ht hk hs => (hO k t s ht hk hs).dyn _ rfl ⟨hs, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩⟩,
+    ⟨_, compXBSum_le_dynX_of_fsOpB hWin.1 A hfin EC cF hOps.2.2.2.2.2, fun _ s b y _ hs => (hF s b y).dyn _ rfl ⟨hs, trivial, trivial, trivial⟩⟩,
+    hI.fits _ rfl ⟨hx_fit, trivial⟩,
+    fun k t s ht hk hs => (hP k t s ht hk hs).fits _ rfl ⟨hs.1, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩,
+    fun _ s b _ hs => (hC s b).fits _ rfl ⟨hs.1, trivial, trivial⟩,
+    fun t pv s y ht hs => (hR t pv s y ht hs).fits _ rfl ⟨hs.2.1, trivial, trivial, trivial⟩,
+    fun k t s ht hk hs => (hO k t s ht hk hs).fits _ rfl ⟨hs, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩,
+    fun _ s b y _ hs => (hF s b y).fits _ rfl ⟨hs, trivial, trivial, trivial⟩,
+    fun k t s r s' ht hk hs hv => ((hP k t s ht hk hs).post _ rfl ⟨hs.1, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩ (.inl (r, s')) hv).1,
+    fun t pv s y v ht hs hv => (hR t pv s y ht hs).post _ rfl ⟨hs.2.1, trivial, trivial, trivial⟩ v hv,
+    fun k t s v ht hk hs hv => (hO k t s ht hk hs).post _ rfl ⟨hs, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩ v hv,
+    hReach⟩
+
 private theorem coin2_step_runtime_of_prog {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
     [Zero Pt] [SampleableType Pt] {ℓ w n qep q m : ℕ}
-    (hWin : RAMWordWindow w)
-    (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (hWin : RAMWordWindow w) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
     (C : Crypto) (idA idB : IdentityKey) (encT : Pt → PublicKey)
     (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
     (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
     (hm : m ≤ 2 * (fsQ q + maxForwardJumps + 1))
     (pFin : Comp (HOps0 C ℓ encT (idsOf idA idB))
-      (Iface.withSamp
-        (Iface.withSamp (prgIface (HSig0 Pt ℓ))
-          (idealSamplers (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct)
-            (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
-        (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1)))
-      [stTy, .bool, .unit] .bool)
-    (hFinOK : ∀ s b y,
+      (Iface.withSamp (Iface.withSamp (prgIface (HSig0 Pt ℓ))
+        (idealSamplers (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct) (lIdeal C clampedProtoSignalCodec ℓ encT) 1))
+        (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) [stTy, .bool, .unit] .bool)
+    (hFinOK : ∀ (s : (HybStT ℓ Pt).denote) (b : Bool) (y : Unit),
       hybCompOK (idsOf idA idB) (coinLiftKit ℓ Pt C encT w (pos_of_ramWordWindow hWin) n)
-        (prgSampL (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n)
-          (pos_of_ramWordWindow hWin))
-        (prgQueryM (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n)
-          (pos_of_ramWordWindow hWin))
-        (fun ρ : Env (mapPureCtx (S₁ := HSig0 Pt ℓ) (hybBaseTy (Pt := Pt) (ℓ := ℓ))
-            [stTy, .bool, .unit]) =>
-          ρ = .cons s (.cons b (.cons y .nil)))
-        pFin (fun _ _ => True) (fsOtherXMax ℓ n q))
-    (rInit : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt)
-      [.prod BV256 BV256] (.prod .unit (HybStT ℓ Pt)))
-    (rPre : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt)
-      [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q]
-      (.sum (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt))
-        (.prod .unit (.prod .unit (HybStT ℓ Pt)))))
+        (prgSampL (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n) (pos_of_ramWordWindow hWin))
+        (prgQueryM (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n) (pos_of_ramWordWindow hWin))
+        (fun ρ : Env (mapPureCtx (S₁ := HSig0 Pt ℓ) (hybBaseTy (Pt := Pt) (ℓ := ℓ)) [stTy, .bool, .unit]) =>
+          ρ = .cons s (.cons b (.cons y .nil))) pFin (fun _ _ => True) (fsOtherXMax ℓ n q))
+    (rInit : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt) [.prod BV256 BV256] (.prod .unit (HybStT ℓ Pt)))
+    (rPre : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt) [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q]
+      (.sum (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)) (.prod .unit (.prod .unit (HybStT ℓ Pt)))))
     (rCD : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt) [HybStT ℓ Pt, .bool] .unit)
-    (rRes : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt) [HybStT ℓ Pt, .unit, .unit]
-      (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
-    (rPost : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt)
-      [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q]
-      (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
-    (rFin : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt)
-      [HybStT ℓ Pt, .bool, .unit] .bool)
+    (rRes : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt) [HybStT ℓ Pt, .unit, .unit] (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
+    (rPost : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt) [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q] (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
+    (rFin : Comp (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt) [HybStT ℓ Pt, .bool, .unit] .bool)
     (hr_eq :
-      let P0 := prgRedZeroProg (lAeadR C clampedProtoSignalCodec ℓ encT (idsOf idA idB))
-        (lChainPRG C.F) 1 1 (lIdeal C clampedProtoSignalCodec ℓ encT) 1
-        (fsQ q) maxForwardJumps m
-      let R_src := compilePureTwoStageRed (fsaeadRatchetCodec ℓ Pt)
-        (prgZeroMacroBundle (Pt := Pt) C ℓ encT (idsOf idA idB))
-        { P0 with finish := pFin }
-      rInit = R_src.init ∧ rPre = R_src.handlePre ∧ rCD = R_src.chDone ∧
-      rRes = R_src.resume ∧ rPost = R_src.handlePost ∧ rFin = R_src.finish)
+      let P0 := prgRedZeroProg (lAeadR C clampedProtoSignalCodec ℓ encT (idsOf idA idB)) (lChainPRG C.F) 1 1
+        (lIdeal C clampedProtoSignalCodec ℓ encT) 1 (fsQ q) maxForwardJumps m
+      let R_src := compilePureTwoStageRed (fsaeadRatchetCodec ℓ Pt) (prgZeroMacroBundle (Pt := Pt) C ℓ encT (idsOf idA idB)) { P0 with finish := pFin }
+      rInit = R_src.init ∧ rPre = R_src.handlePre ∧ rCD = R_src.chDone ∧ rRes = R_src.resume ∧ rPost = R_src.handlePost ∧ rFin = R_src.finish)
     (hOps :
-      let R_atom : TwoStageCostedReduction (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt)
-        (FsPubG Pt ℓ) (fsaeadRatchetCodec ℓ Pt) (.prod BV256 BV256) .unit .bool .unit .unit .bool :=
-        ⟨HybStT ℓ Pt, .unit, rInit, rPre, rCD, rRes, rPost, rFin⟩
-      Computational.Proofs.WordRAM.Compile.CodeSizeFuel.Red2Ops
-        (fsOpB (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-        (fsLiftCoin2R ℓ Pt C encT w (pos_of_ramWordWindow hWin)
-          (reSampR2 (fsSampFn ℓ Pt w (pos_of_ramWordWindow hWin)) R_atom)))
+      let R_atom : TwoStageCostedReduction (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt) (FsPubG Pt ℓ)
+        (fsaeadRatchetCodec ℓ Pt) (.prod BV256 BV256) .unit .bool .unit .unit .bool := ⟨HybStT ℓ Pt, .unit, rInit, rPre, rCD, rRes, rPost, rFin⟩
+      Red2Ops (fsOpB (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
+        (fsLiftCoin2R ℓ Pt C encT w (pos_of_ramWordWindow hWin) (reSampR2 (fsSampFn ℓ Pt w (pos_of_ramWordWindow hWin)) R_atom)))
     (rc : BitVec 256 × BitVec 256) :
     let hw0 := pos_of_ramWordWindow hWin
-    let R_atom : TwoStageCostedReduction (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt)
-      (FsPubG Pt ℓ) (fsaeadRatchetCodec ℓ Pt) (.prod BV256 BV256) .unit .bool .unit .unit .bool :=
-      ⟨HybStT ℓ Pt, .unit, rInit, rPre, rCD, rRes, rPost, rFin⟩
+    let R_atom : TwoStageCostedReduction (atomicFsOps ℓ Pt C encT) (coinOnlyBaseIface ℓ Pt) (FsPubG Pt ℓ)
+      (fsaeadRatchetCodec ℓ Pt) (.prod BV256 BV256) .unit .bool .unit .unit .bool := ⟨HybStT ℓ Pt, .unit, rInit, rPre, rCD, rRes, rPost, rFin⟩
     let K := coinLiftKit ℓ Pt C encT w hw0 n
-    Fs2StepRuntime w n q K.A K.EC rc
-      (fsLiftCoin2R ℓ Pt C encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) R_atom)) := by
-  dsimp only at hr_eq
-  intro hw0 R_atom K
-  have hw64 : 64 ≤ w := hWin.1
+    Fs2StepRuntime w n q K.A K.EC rc (fsLiftCoin2R ℓ Pt C encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) R_atom)) := by
+  dsimp only at hr_eq; intro hw0 R_atom K
   have hqR32 : fsQ q < 2 ^ 32 := lt_trans (fsQ_lt_pow31 hq32).1 (by decide)
   have hm60 : m / 2 < 2 ^ 60 := by have : maxForwardJumps = 25000 := rfl; omega
   let idOf := idsOf idA idB
   let sampL := prgSampL (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n) hw0
   let queryM := prgQueryM (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n) hw0
-  let P0 := prgRedZeroProg (lAeadR C clampedProtoSignalCodec ℓ encT idOf)
-    (lChainPRG C.F) 1 1 (lIdeal C clampedProtoSignalCodec ℓ encT) 1 (fsQ q) maxForwardJumps m
+  let P0 := prgRedZeroProg (lAeadR C clampedProtoSignalCodec ℓ encT idOf) (lChainPRG C.F) 1 1
+    (lIdeal C clampedProtoSignalCodec ℓ encT) 1 (fsQ q) maxForwardJumps m
   let RL := fsLiftCoin2R ℓ Pt C encT w hw0 (reSampR2 (fsSampFn ℓ Pt w hw0) R_atom)
-  let MB := mkHybMacroBundle C encT idOf K _ sampL queryM
   let I_prg := (Iface.withSamp (prgIface (HSig0 Pt ℓ))
-      (idealSamplers (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct)
-        (lIdeal C clampedProtoSignalCodec ℓ encT) 1)).withSamp
+    (idealSamplers (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .ct) (lIdeal C clampedProtoSignalCodec ℓ encT) 1)).withSamp
     (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))
-  have ok_eq : ∀ {Γ t P Q B} {c₁ c₂ : Comp (atomicFsOps ℓ Pt C encT) K.padI Γ t},
-      c₁ = c₂ → K.ok P c₂ Q B → K.ok P c₁ Q B := fun hc h => hc ▸ h
-  have sum_eq : ∀ {Γ t XP} {c₁ c₂ : Comp (atomicFsOps ℓ Pt C encT) K.padI Γ t},
-      c₁ = c₂ →
-      CompXBSum K.A (fsEMF ℓ Pt C encT w (atomicSignalMsgParseTbl ℓ Pt w)) K.EC c₂ XP →
-      CompXBSum K.A (fsEMF ℓ Pt C encT w (atomicSignalMsgParseTbl ℓ Pt w)) K.EC c₁ XP :=
-    fun hc h => hc ▸ h
-  have hPh0 := coin2_lift_phases (w := w) (n := n) C encT idOf hw0
-    P0.init P0.handlePre P0.chDone P0.resume P0.handlePost pFin
-  have hPh :
-      RL.init = K.liftC (compilePureComp MB P0.init) ∧
-      RL.handlePre = K.liftC (compilePureComp MB P0.handlePre) ∧
-      RL.chDone = K.liftC (compilePureComp MB P0.chDone) ∧
-      RL.resume = K.liftC (compilePureComp MB P0.resume) ∧
-      RL.handlePost = K.liftC (compilePureComp MB P0.handlePost) ∧
-      RL.finish = K.liftC (compilePureComp MB pFin) :=
-    ⟨(congrArg K.liftC hr_eq.1).trans hPh0.1,
-     (congrArg K.liftC hr_eq.2.1).trans hPh0.2.1,
-     (congrArg K.liftC hr_eq.2.2.1).trans hPh0.2.2.1,
-     (congrArg K.liftC hr_eq.2.2.2.1).trans hPh0.2.2.2.1,
-     (congrArg K.liftC hr_eq.2.2.2.2.1).trans hPh0.2.2.2.2.1,
-     (congrArg K.liftC hr_eq.2.2.2.2.2).trans hPh0.2.2.2.2.2⟩
-  have hrc_fit : ValFitsW w (aEnc ℓ Pt) (.prod BV256 BV256) rc :=
-    ⟨valFitsW_bv256 hWin rc.1, valFitsW_bv256 hWin rc.2⟩
-  have hInitOK := ok_eq hPh.1
-    (prgInit_ok (n := n) (q := q) idOf K sampL queryM hWin maxForwardJumps (fsQ q) m hm60 rc)
-  have hPreOK : ∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q →
-      HybReach1 ℓ w maxForwardJumps (fsQ q) Pt (k + 1) s →
+  have hPh0 := coin2_lift_phases (w := w) (n := n) C encT idOf hw0 P0.init P0.handlePre P0.chDone P0.resume P0.handlePost pFin
+  have hPh : RL.init = _ ∧ RL.handlePre = _ ∧ RL.chDone = _ ∧ RL.resume = _ ∧ RL.handlePost = _ ∧ RL.finish = _ :=
+    ⟨(congrArg K.liftC hr_eq.1).trans hPh0.1, (congrArg K.liftC hr_eq.2.1).trans hPh0.2.1,
+     (congrArg K.liftC hr_eq.2.2.1).trans hPh0.2.2.1, (congrArg K.liftC hr_eq.2.2.2.1).trans hPh0.2.2.2.1,
+     (congrArg K.liftC hr_eq.2.2.2.2.1).trans hPh0.2.2.2.2.1, (congrArg K.liftC hr_eq.2.2.2.2.2).trans hPh0.2.2.2.2.2⟩
+  have hrc_fit : ValFitsW w (aEnc ℓ Pt) (.prod BV256 BV256) rc := ⟨valFitsW_bv256 hWin rc.1, valFitsW_bv256 hWin rc.2⟩
+  have hInitOK : K.ok (fun ρ => ρ = .cons rc .nil) RL.init (fun _ y => HybHsOK ℓ maxForwardJumps (fsQ q) 0 y.2.1 ∧ HybSlotOK y.2.2) (fsOtherXMax ℓ n q) := by
+    rw [hPh.1]; exact prgInit_ok (n := n) (q := q) idOf K sampL queryM hWin maxForwardJumps (fsQ q) m hm60 rc
+  have hPreOK : ∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q → HybReach1 ℓ w maxForwardJumps (fsQ q) Pt (k + 1) s →
       K.ok (fun ρ => ρ = .cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) RL.handlePre
-        (fun _ y => HybPrePost maxForwardJumps (fsQ q) k t y)
-        (fsQ q * 2 ^ 30 + (360 * sessQueryMaxPub ℓ n + 5000 * ℓ + 2 ^ 47)) :=
-    fun k t s ht hk hs => ok_eq hPh.2.1
-      (hybHandlePreC_ok (qep := qep) (q := q) idOf K sampL queryM hWin hPtF hℓ hW
+        (fun _ y => HybPrePost maxForwardJumps (fsQ q) k t y) (fsQ q * 2 ^ 30 + (360 * sessQueryMaxPub ℓ n + 5000 * ℓ + 2 ^ 47)) :=
+    fun k t s ht hk hs => by
+      rw [hPh.2.1]; exact hybHandlePreC_ok (qep := qep) (q := q) idOf K sampL queryM hWin hPtF hℓ hW
         maxForwardJumps (fsQ q) k (m / 2) 0 (isLookaheadHop m) le_rfl hk hqR32 hm60 (by decide)
-        (fun ia => Comp.sample (O := HOps0 C ℓ encT idOf) (I := I_prg)
-          (Sum.inl (Sum.inr ()) : (Empty ⊕ Unit) ⊕ UniformSamplerTag Bool) ia)
-        none none
-        (fun ia hno _ hia => coinSampleIdeal_ok idOf hw0 hWin hPtF hℓ hW ia hno hia)
-        (fun _ h => by cases h) (fun _ h => by cases h) t ht s ⟨hs.2.1, hs.2.2⟩)
-  have hCDOK := fun s b => ok_eq hPh.2.2.1
-    (hybChDoneC_ok (n := n) (q := q) idOf K sampL queryM s b)
-  have hResOK := fun (t : (FsPubG Pt ℓ).Domain) pv s y (_ : PubQIn Pt ℓ w n t)
-      (hp : HybReachP ℓ w maxForwardJumps (fsQ q) Pt t pv s) =>
-    ok_eq hPh.2.2.2.1 (hybResumeC_ok idOf K sampL queryM hWin hℓ hq32 hW (isLookaheadHop m) t pv y s hp)
+        (fun ia => Comp.sample (O := HOps0 C ℓ encT idOf) (I := I_prg) (Sum.inl (Sum.inr ()) : (Empty ⊕ Unit) ⊕ UniformSamplerTag Bool) ia)
+        none none (fun ia hno _ hia => coinSampleIdeal_ok idOf hw0 hWin hPtF hℓ hW ia hno hia)
+        (fun _ h => nomatch h) (fun _ h => nomatch h) t ht s ⟨hs.2.1, hs.2.2⟩
+  have hResOK : ∀ t pv s y, PubQIn Pt ℓ w n t → HybReachP ℓ w maxForwardJumps (fsQ q) Pt t pv s →
+      K.ok (fun ρ => ρ = .cons s (.cons pv (.cons y .nil))) RL.resume (fun _ v => RatchetTagMatch t v.1 ∧ RatchetSizeOK ℓ (fsQ q) v.1) (fsOtherXMax ℓ n q) :=
+    fun t pv s y _ hp => by rw [hPh.2.2.2.1]; exact hybResumeC_ok idOf K sampL queryM hWin hℓ hq32 hW (isLookaheadHop m) t pv y s hp
   have hPostOK : ∀ k t s, PubQIn Pt ℓ w n t → k < fsQ q → HybReach2 ℓ w Pt (k + 1) s →
-      K.ok (fun ρ => ρ = .cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) RL.handlePost
-        (fun _ v => v.1 = .inl none) (fsOtherXMax ℓ n q) := fun _ t s _ _ _ =>
-    ok_eq hPh.2.2.2.2.1 (hybHandlePostC_ok (n := n) (q := q) idOf K sampL queryM t s)
-  have hFinOK' := fun s b y => ok_eq hPh.2.2.2.2.2 (hFinOK s b y)
+      K.ok (fun ρ => ρ = .cons s (.cons ((fsaeadRatchetCodec ℓ Pt).qenc t) .nil)) RL.handlePost (fun _ v => v.1 = .inl none) (fsOtherXMax ℓ n q) :=
+    fun _ t s _ _ _ => by rw [hPh.2.2.2.2.1]; exact hybHandlePostC_ok (n := n) (q := q) idOf K sampL queryM t s
   obtain ⟨XP, hSum, hLe⟩ := hybHandlePreC_compXBSum idOf K sampL queryM hWin hPtF hℓ hq32 hW
     (prgSampOps hw0) (prgQueryOps hw0) (m / 2) 0 (isLookaheadHop m) hm60 (by decide)
-    (fun ia => Comp.sample (O := HOps0 C ℓ encT idOf) (I := I_prg)
-      (Sum.inl (Sum.inr ()) : (Empty ⊕ Unit) ⊕ UniformSamplerTag Bool) ia)
-    none none
-    (fun ia hno P hia => coinSampleIdeal_sum idOf hw0 hWin hPtF hℓ hW ia hno P hia)
-    (fun _ h => by cases h) (fun _ h => by cases h)
-  exact ⟨HybReach1 ℓ w maxForwardJumps (fsQ q) Pt,
-    HybReach2 ℓ w Pt,
-    HybReachP ℓ w maxForwardJumps (fsQ q) Pt,
-    ⟨_, compXBSum_le_dynX_of_fsOpB hw64 K.A K.hfin K.EC RL.init hOps.1,
-      hInitOK.dyn (.cons rc .nil) rfl ⟨hrc_fit, trivial⟩⟩,
-    ⟨XP, sum_eq hPh.2.1 hSum, hLe⟩,
-    ⟨_, compXBSum_le_dynX_of_fsOpB hw64 K.A K.hfin K.EC RL.chDone hOps.2.2.1,
-      fun _ s b _ hs => (hCDOK s b).dyn _ rfl ⟨hs.1, trivial, trivial⟩⟩,
-    ⟨_, compXBSum_le_dynX_of_fsOpB hw64 K.A K.hfin K.EC RL.resume hOps.2.2.2.1,
-      fun t pv s y ht hs => (hResOK t pv s y ht hs).dyn _ rfl ⟨hs.2.1, trivial, trivial, trivial⟩⟩,
-    ⟨_, compXBSum_le_dynX_of_fsOpB hw64 K.A K.hfin K.EC RL.handlePost hOps.2.2.2.2.1,
-      fun k t s ht hk hs => (hPostOK k t s ht hk hs).dyn _ rfl
-        ⟨hs, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩⟩,
-    ⟨_, compXBSum_le_dynX_of_fsOpB hw64 K.A K.hfin K.EC RL.finish hOps.2.2.2.2.2,
-      fun _ s b y _ hs => (hFinOK' s b y).dyn _ rfl ⟨hs, trivial, trivial, trivial⟩⟩,
-    hInitOK.fits (.cons rc .nil) rfl ⟨hrc_fit, trivial⟩,
-    fun k t s ht hk hs => (hPreOK k t s ht hk hs).fits _ rfl
-      ⟨hs.1, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩,
-    fun _ s b _ hs => (hCDOK s b).fits _ rfl ⟨hs.1, trivial, trivial⟩,
-    fun t pv s y ht hs => (hResOK t pv s y ht hs).fits _ rfl ⟨hs.2.1, trivial, trivial, trivial⟩,
-    fun k t s ht hk hs => (hPostOK k t s ht hk hs).fits _ rfl
-      ⟨hs, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩,
-    fun _ s b y _ hs => (hFinOK' s b y).fits _ rfl ⟨hs, trivial, trivial, trivial⟩,
-    fun k t s r s' ht hk hs hv =>
-      ((hPreOK k t s ht hk hs).post _ rfl
-        ⟨hs.1, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩ (.inl (r, s')) hv).1,
-    fun t pv s y v ht hs hv =>
-      (hResOK t pv s y ht hs).post _ rfl ⟨hs.2.1, trivial, trivial, trivial⟩ v hv,
-    fun k t s v ht hk hs hv =>
-      (hPostOK k t s ht hk hs).post _ rfl
-        ⟨hs, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩ v hv,
-    hyb_reachOK2QYT K hWin hℓ hW hrc_fit RL.init RL.handlePre RL.chDone RL.resume
-      RL.handlePost RL.finish _ hInitOK hPreOK hResOK hPostOK⟩
+    (fun ia => Comp.sample (O := HOps0 C ℓ encT idOf) (I := I_prg) (Sum.inl (Sum.inr ()) : (Empty ⊕ Unit) ⊕ UniformSamplerTag Bool) ia)
+    none none (fun ia hno P hia => coinSampleIdeal_sum idOf hw0 hWin hPtF hℓ hW ia hno P hia)
+    (fun _ h => nomatch h) (fun _ h => nomatch h)
+  exact fs2StepRuntime_of_phases hWin hℓ hW K.hfin hrc_fit RL.init RL.handlePre RL.chDone RL.resume RL.handlePost RL.finish hOps hInitOK hPreOK
+    (fun s b => by rw [hPh.2.2.1]; exact hybChDoneC_ok (n := n) (q := q) idOf K sampL queryM s b) hResOK hPostOK
+    (fun s b y => by rw [hPh.2.2.2.2.2]; exact hFinOK s b y) ⟨XP, by rw [hPh.2.1]; exact hSum, hLe⟩
+    (hyb_reachOK2QYT K hWin hℓ hW hrc_fit RL.init RL.handlePre RL.chDone RL.resume RL.handlePost RL.finish _ hInitOK hPreOK hResOK hPostOK)
 
 private theorem adv2_step_runtime_of_prog {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]
     [Zero Pt] [SampleableType Pt] {ℓ w n qep q : ℕ}
-    (hWin : RAMWordWindow w)
-    (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
+    (hWin : RAMWordWindow w) (hPtF : ∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k)
     (C : Crypto) (idA idB : IdentityKey) (encT : Pt → PublicKey)
     (hℓ : ℓ < 10 ^ 6) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
-    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n)
-    (la : Bool)
+    (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) (la : Bool)
     (pFin : Comp (HOps0 C ℓ encT (idsOf idA idB))
-      (Iface.withSamp
-        (otccaIface (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .msg) (.base .ct)
-          (lIdeal C clampedProtoSignalCodec ℓ encT) 1)
-        (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1)))
-      [stTy, .bool, .unit] .bool)
-    (hFinOK : ∀ s b y,
+      (Iface.withSamp (otccaIface (S := HSig0 Pt ℓ) (.prod .nat (.base .ad)) (.base .msg) (.base .ct)
+        (lIdeal C clampedProtoSignalCodec ℓ encT) 1)
+        (unifSamplers (S := HSig0 Pt ℓ) fsStateSampleSort (fun _ => 1))) [stTy, .bool, .unit] .bool)
+    (hFinOK : ∀ (s : (HybStT ℓ Pt).denote) (b : Bool) (y : Unit),
       hybCompOK (idsOf idA idB) (slotLiftKit ℓ Pt C encT w (pos_of_ramWordWindow hWin) n)
-        (slotSampL (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n)
-          (pos_of_ramWordWindow hWin))
-        (slotQueryM (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n)
-          (pos_of_ramWordWindow hWin))
-        (fun ρ : Env (mapPureCtx (S₁ := HSig0 Pt ℓ) (hybBaseTy (Pt := Pt) (ℓ := ℓ))
-            [stTy, .bool, .unit]) =>
-          ρ = .cons s (.cons b (.cons y .nil)))
-        pFin (fun _ _ => True) (fsOtherXMax ℓ n q))
-    (rInit : Comp (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt)
-      [.unit] (.prod .unit (HybStT ℓ Pt)))
-    (rPre : Comp (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt)
-      [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q]
-      (.sum (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt))
-        (.prod .unit (.prod .unit (HybStT ℓ Pt)))))
+        (slotSampL (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n) (pos_of_ramWordWindow hWin))
+        (slotQueryM (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT) (n := n) (pos_of_ramWordWindow hWin))
+        (fun ρ : Env (mapPureCtx (S₁ := HSig0 Pt ℓ) (hybBaseTy (Pt := Pt) (ℓ := ℓ)) [stTy, .bool, .unit]) =>
+          ρ = .cons s (.cons b (.cons y .nil))) pFin (fun _ _ => True) (fsOtherXMax ℓ n q))
+    (rInit : Comp (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt) [.unit] (.prod .unit (HybStT ℓ Pt)))
+    (rPre : Comp (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt) [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q]
+      (.sum (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)) (.prod .unit (.prod .unit (HybStT ℓ Pt)))))
     (rCD : Comp (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt) [HybStT ℓ Pt, .bool] .unit)
-    (rRes : Comp (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt) [HybStT ℓ Pt, .unit, .unit]
-      (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
-    (rPost : Comp (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt)
-      [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q]
-      (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
-    (rFin : Comp (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt)
-      [HybStT ℓ Pt, .bool, .unit] .bool)
+    (rRes : Comp (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt) [HybStT ℓ Pt, .unit, .unit] (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
+    (rPost : Comp (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt) [HybStT ℓ Pt, (fsaeadRatchetCodec ℓ Pt).Q] (.prod (fsaeadRatchetCodec ℓ Pt).R (HybStT ℓ Pt)))
+    (rFin : Comp (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt) [HybStT ℓ Pt, .bool, .unit] .bool)
     (hr_eq :
       let N := if la then fsQ q + (maxForwardJumps + 1) else fsQ q
-      let P0 := multiRedProg (lAeadR C clampedProtoSignalCodec ℓ encT (idsOf idA idB))
-        (lChainPRG C.F) 1 1 (lIdeal C clampedProtoSignalCodec ℓ encT) 1
-        (fsQ q) maxForwardJumps N la
-      let R_src := compilePureTwoStageRed (fsaeadRatchetCodec ℓ Pt)
-        (multiMacroBundle (Pt := Pt) C ℓ encT (idsOf idA idB))
-        { P0 with finish := pFin }
-      rInit = R_src.init ∧ rPre = R_src.handlePre ∧ rCD = R_src.chDone ∧
-      rRes = R_src.resume ∧ rPost = R_src.handlePost ∧ rFin = R_src.finish)
+      let P0 := multiRedProg (lAeadR C clampedProtoSignalCodec ℓ encT (idsOf idA idB)) (lChainPRG C.F) 1 1
+        (lIdeal C clampedProtoSignalCodec ℓ encT) 1 (fsQ q) maxForwardJumps N la
+      let R_src := compilePureTwoStageRed (fsaeadRatchetCodec ℓ Pt) (multiMacroBundle (Pt := Pt) C ℓ encT (idsOf idA idB)) { P0 with finish := pFin }
+      rInit = R_src.init ∧ rPre = R_src.handlePre ∧ rCD = R_src.chDone ∧ rRes = R_src.resume ∧ rPost = R_src.handlePost ∧ rFin = R_src.finish)
     (hOps :
-      let R_atom : TwoStageCostedReduction (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt)
-        (FsPubG Pt ℓ) (fsaeadRatchetCodec ℓ Pt) .unit .unit .bool .unit .unit .bool :=
-        ⟨HybStT ℓ Pt, .unit, rInit, rPre, rCD, rRes, rPost, rFin⟩
-      Computational.Proofs.WordRAM.Compile.CodeSizeFuel.Red2Ops
-        (fsOpB (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
-        (fsLiftRest2 ℓ Pt C encT (SlotG Pt ℓ)
-          (slotOtccaTargetIfaceR ℓ Pt w (pos_of_ramWordWindow hWin))
+      let R_atom : TwoStageCostedReduction (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt) (FsPubG Pt ℓ)
+        (fsaeadRatchetCodec ℓ Pt) .unit .unit .bool .unit .unit .bool := ⟨HybStT ℓ Pt, .unit, rInit, rPre, rCD, rRes, rPost, rFin⟩
+      Red2Ops (fsOpB (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
+        (fsLiftRest2 ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w (pos_of_ramWordWindow hWin))
           (reSampR2 (fsSampFn ℓ Pt w (pos_of_ramWordWindow hWin)) R_atom))) :
     let hw0 := pos_of_ramWordWindow hWin
-    let R_atom : TwoStageCostedReduction (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt)
-      (FsPubG Pt ℓ) (fsaeadRatchetCodec ℓ Pt) .unit .unit .bool .unit .unit .bool :=
-      ⟨HybStT ℓ Pt, .unit, rInit, rPre, rCD, rRes, rPost, rFin⟩
+    let R_atom : TwoStageCostedReduction (atomicFsOps ℓ Pt C encT) (slotOtccaTargetIface ℓ Pt) (FsPubG Pt ℓ)
+      (fsaeadRatchetCodec ℓ Pt) .unit .unit .bool .unit .unit .bool := ⟨HybStT ℓ Pt, .unit, rInit, rPre, rCD, rRes, rPost, rFin⟩
     let A := fsSlotPadA ℓ Pt C encT w hw0 n
-    let EC : Computational.Proofs.WordRAM.Compile.CompCompile.ExtCodeC (atomicFsOps ℓ Pt C encT)
-        (fsPadIface ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0)) :=
-      asmExtCodeC (fsAdvSampCode ℓ Pt C encT (SlotG Pt ℓ) w hw0)
-        (slotOtccaQC ℓ Pt C encT w hw0 n) concreteCompMapCfmCode
-    Fs2StepRuntime w n q A EC ()
-      (fsLiftRest2 ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0)
-        (reSampR2 (fsSampFn ℓ Pt w hw0) R_atom)) := by
+    let EC : ExtCodeC (atomicFsOps ℓ Pt C encT) (fsPadIface ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0)) :=
+      asmExtCodeC (fsAdvSampCode ℓ Pt C encT (SlotG Pt ℓ) w hw0) (slotOtccaQC ℓ Pt C encT w hw0 n) concreteCompMapCfmCode
+    Fs2StepRuntime w n q A EC () (fsLiftRest2 ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0) (reSampR2 (fsSampFn ℓ Pt w hw0) R_atom)) := by
   intro hw0 R_atom A EC
-  have hw64 : 64 ≤ w := hWin.1
-  have hfin := @gsuppFiniteAll_fsSlotPadA ℓ w n Pt _ ⟨0⟩ _ C encT hw0
-  obtain ⟨hInitOK, hPreOK, hCDOK, hResOK, hPostOK, hFinOK', ⟨XP, hXP, hXPLe⟩, hReach⟩ :=
-    adv2_phases_ok (qep := qep) hWin hPtF C idA idB encT hℓ hq32 hW la pFin hFinOK
-      rInit rPre rCD rRes rPost rFin hr_eq
-  let RL := fsLiftRest2 ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0)
-    (reSampR2 (fsSampFn ℓ Pt w hw0) R_atom)
-  exact ⟨HybReach1 ℓ w maxForwardJumps (fsQ q) Pt,
-    HybReach2 ℓ w Pt,
-    HybReachP ℓ w maxForwardJumps (fsQ q) Pt,
-    ⟨_, compXBSum_le_dynX_of_fsOpB hw64 A hfin EC RL.init hOps.1,
-      hInitOK.dyn (.cons () .nil) rfl ⟨trivial, trivial⟩⟩,
-    ⟨XP, hXP, hXPLe⟩,
-    ⟨_, compXBSum_le_dynX_of_fsOpB hw64 A hfin EC RL.chDone hOps.2.2.1,
-      fun _ s b _ hs => (hCDOK s b).dyn _ rfl ⟨hs.1, trivial, trivial⟩⟩,
-    ⟨_, compXBSum_le_dynX_of_fsOpB hw64 A hfin EC RL.resume hOps.2.2.2.1,
-      fun t pv s y ht hs => (hResOK t pv s y ht hs).dyn _ rfl ⟨hs.2.1, trivial, trivial, trivial⟩⟩,
-    ⟨_, compXBSum_le_dynX_of_fsOpB hw64 A hfin EC RL.handlePost hOps.2.2.2.2.1,
-      fun k t s ht hk hs => (hPostOK k t s ht hk hs).dyn _ rfl
-        ⟨hs, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩⟩,
-    ⟨_, compXBSum_le_dynX_of_fsOpB hw64 A hfin EC RL.finish hOps.2.2.2.2.2,
-      fun _ s b y _ hs => (hFinOK' s b y).dyn _ rfl ⟨hs, trivial, trivial, trivial⟩⟩,
-    hInitOK.fits (.cons () .nil) rfl ⟨trivial, trivial⟩,
-    fun k t s ht hk hs => (hPreOK k t s ht hk hs).fits _ rfl
-      ⟨hs.1, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩,
-    fun _ s b _ hs => (hCDOK s b).fits _ rfl ⟨hs.1, trivial, trivial⟩,
-    fun t pv s y ht hs => (hResOK t pv s y ht hs).fits _ rfl ⟨hs.2.1, trivial, trivial, trivial⟩,
-    fun k t s ht hk hs => (hPostOK k t s ht hk hs).fits _ rfl
-      ⟨hs, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩,
-    fun _ s b y _ hs => (hFinOK' s b y).fits _ rfl ⟨hs, trivial, trivial, trivial⟩,
-    fun k t s r s' ht hk hs hv =>
-      ((hPreOK k t s ht hk hs).post _ rfl
-        ⟨hs.1, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩ (.inl (r, s')) hv).1,
-    fun t pv s y v ht hs hv =>
-      (hResOK t pv s y ht hs).post _ rfl ⟨hs.2.1, trivial, trivial, trivial⟩ v hv,
-    fun k t s v ht hk hs hv =>
-      (hPostOK k t s ht hk hs).post _ rfl
-        ⟨hs, valFitsW_qenc_of_pubQIn hWin hℓ hW ht, trivial⟩ v hv,
-    hReach⟩
+  obtain ⟨hI, hP, hC, hR, hO, hF, hXP, hReach⟩ :=
+    adv2_phases_ok (qep := qep) hWin hPtF C idA idB encT hℓ hq32 hW la pFin hFinOK rInit rPre rCD rRes rPost rFin hr_eq
+  exact fs2StepRuntime_of_phases hWin hℓ hW (@gsuppFiniteAll_fsSlotPadA ℓ w n Pt _ ⟨0⟩ _ C encT hw0) (show ValFitsW w (aEnc ℓ Pt) .unit () from trivial) _ _ _ _ _ _ hOps hI hP hC hR hO hF hXP hReach
 
 /-- **Pure runtime projection (`Fs2StepRuntime`) for `prgRedZero` (`#35`)**. -/
 public theorem prgRedZero_step_runtime {Pt : Type} [BitCodec Pt] [Inhabited Pt] [DecidableEq Pt]

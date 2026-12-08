@@ -30,6 +30,8 @@ set_option autoImplicit false
 
 namespace Symbolic.Swarm.CREF
 
+open DY.Bytes.PartialProof2 (combine)
+
 cref_open
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.TripleRatchet (parseTrSignalMsg)
@@ -40,8 +42,7 @@ open Symbolic.Swarm.CREF.TR.FreshSigma (updateFreshAt StampsLt MemoRel StateStam
 @[expose] def CBadSigmaFrame (g g₁ : Ghost) (n : Nat) : Prop :=
   (∀ ts < n, ∀ len, g₁.σ ts len = g.σ ts len) ∧ g₁.addr = g.addr
 
-theorem cBadSigmaFrame_refl (g : Ghost) (n : Nat) : CBadSigmaFrame g g n :=
-  ⟨fun _ _ _ => rfl, rfl⟩
+theorem cBadSigmaFrame_refl (g : Ghost) (n : Nat) : CBadSigmaFrame g g n := ⟨fun _ _ _ => rfl, rfl⟩
 
 theorem cBadSigmaFrame_updateFreshAt (g : Ghost) {n ts : Nat} (hn : n ≤ ts) (k : Nat)
     (m : HwBytes) : CBadSigmaFrame g { g with σ := updateFreshAt g.σ ts k m } n := by
@@ -67,44 +68,43 @@ theorem cbadG2_allFuns_pp2 (i : ExternInterpretation) (S : OpaqueSymbolSemantics
     · rfl
     · next hsz =>
       simp only [hsz, ↓reduceIte] at h
-      have hlt := h x.pack x.pack (g.σ x.timestamp x.size) x (List.mem_cons_self ..)
-        (BytesView.view_pack x)
+      have hlt := h x.pack x.pack (g.σ x.timestamp x.size) x (List.mem_cons_self ..) (BytesView.view_pack x)
       rw [hσ x.timestamp hlt x.size]
-  | ⟨1, _⟩ => dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro ⟨0, _⟩ _ _ _; rfl
+  | ⟨1, _⟩ => dsimp only [allFuns]; apply combine; intro ⟨0, _⟩ _ _ _; rfl
   | ⟨2, _⟩ =>
-    dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro ⟨0, _⟩
+    dsimp only [allFuns]; apply combine; intro ⟨0, _⟩
     exact gConcat0_pp2 n rec1 rec2
   | ⟨3, _⟩ =>
-    dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro id2
+    dsimp only [allFuns]; apply combine; intro id2
     match id2 with
     | ⟨0, _⟩ => exact gDhPk_pp2 i n rec1 rec2
     | ⟨1, _⟩ => exact gDh_pp2 i n rec1 rec2
   | ⟨4, _⟩ =>
-    dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro ⟨0, _⟩
+    dsimp only [allFuns]; apply combine; intro ⟨0, _⟩
     exact gKdf0_pp2 i n rec1 rec2
   | ⟨5, _⟩ =>
-    dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro ⟨0, _⟩
+    dsimp only [allFuns]; apply combine; intro ⟨0, _⟩
     exact gSym0_pp2 i n rec1 rec2
   | ⟨6, _⟩ =>
-    dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro ⟨0, _⟩
+    dsimp only [allFuns]; apply combine; intro ⟨0, _⟩
     exact gTrunc0_pp2 n rec1 rec2
   | ⟨7, _⟩ =>
-    dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro ⟨0, _⟩
+    dsimp only [allFuns]; apply combine; intro ⟨0, _⟩
     exact gVariant0_pp2 n rec1 rec2
   | ⟨8, _⟩ =>
-    dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro id2
+    dsimp only [allFuns]; apply combine; intro id2
     match id2 with
     | ⟨0, _⟩ => exact gKemPk_pp2 S n rec1 rec2
     | ⟨1, _⟩ => exact gKemEncap_pp2 i n rec1 rec2
     | ⟨2, _⟩ => exact gKemSS_pp2 i S n rec1 rec2
     | ⟨3, _⟩ => exact gKemRej_pp2 S n rec1 rec2
   | ⟨9, _⟩ =>
-    dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro id2
+    dsimp only [allFuns]; apply combine; intro id2
     match id2 with
     | ⟨0, _⟩ => exact gVk_pp2 S n rec1 rec2
     | ⟨1, _⟩ => exact gSign_pp2 S n rec1 rec2
   | ⟨10, _⟩ =>
-    dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro id2
+    dsimp only [allFuns]; apply combine; intro id2
     match id2 with
     | ⟨0, _⟩ => exact gSpqrInit_pp2 S n rec1 rec2
     | ⟨1, _⟩ => exact gSpqrSendState_pp2 S n rec1 rec2
@@ -114,7 +114,7 @@ theorem cbadG2_allFuns_pp2 (i : ExternInterpretation) (S : OpaqueSymbolSemantics
     | ⟨5, _⟩ => exact gSpqrRecvKey_pp2 S n rec1 rec2
     | ⟨6, _⟩ => exact gSpqrChainKey_pp2 S n rec1 rec2
   | ⟨11, _⟩ =>
-    dsimp only [allFuns]; apply DY.Bytes.PartialProof2.combine; intro ⟨0, _⟩
+    dsimp only [allFuns]; apply combine; intro ⟨0, _⟩
     rcases g₁ with ⟨σ₁, addr₁⟩
     dsimp only at haddr; subst haddr
     exact gTrWire0_pp2 g n 0 [] rec1 rec2
@@ -124,12 +124,11 @@ theorem cbadG2_gammaAgree_of_sigmaFrame (interpretation : ExternInterpretation) 
     CBadGammaAgree interpretation S g g₁ n := by
   intro b hb
   have hpf : DY.Bytes.Proof2 (concretizeAll interpretation S g) (concretizeAll interpretation S g₁) (MemoRel n) :=
-    DY.Bytes.PartialProof2.combine (cbadG2_allFuns_pp2 interpretation S g g₁ n hfr _ _)
+    combine (cbadG2_allFuns_pp2 interpretation S g g₁ n hfr _ _)
   exact hpf.prove b hb
 
 theorem cbadG2_gamma_eq {interpretation : ExternInterpretation} {S : OpaqueSymbolSemantics} {g g₁ : Ghost} {n : Nat}
-    (hga : CBadGammaAgree interpretation S g g₁ n) {b : DY.Bytes}
-    (hb : StampsLt interpretation S g n b) :
+    (hga : CBadGammaAgree interpretation S g g₁ n) {b : DY.Bytes} (hb : StampsLt interpretation S g n b) :
     gamma interpretation S g₁ b = gamma interpretation S g b :=
   congrArg ConcretizedTerm.bytes (hga b hb)
 
@@ -143,22 +142,19 @@ structure CBadStamps (interpretation : ExternInterpretation) (r : ProtocolSetup)
   bobBaseKeys : ∀ ek ∈ bobDoneBaseKeys (runTraceMoves r ms), StampsLt interpretation S g n ek
   states : ∀ st ∈ availableStates r (runTraceMoves r ms), StateStampsLt interpretation S g n st
   salts : ∀ s ∈ honestSalts r ms, StampsLt interpretation S g n s
-  skippedLogged : ∀ i s pk ctr seed rIdx src,
-    i < (runTraceMoves r ms).length →
+  skippedLogged : ∀ i s pk ctr seed rIdx src, i < (runTraceMoves r ms).length →
     (runTraceMoves r ms).getEventAt DY.Libsignal.TripleRatchet.TREvent i =
       some (.SkippedKeyStored s pk ctr seed rIdx src) →
     StampsLt interpretation S g n seed ∧ StampsLt interpretation S g n pk
   own : ∀ st msg, TRSignalMsgStampsLt interpretation S g n msg →
     ∀ k ∈ ownKeys r (runTraceMoves r ms) st msg, StampsLt interpretation S g n k
   trials : ∀ msg, TRSignalMsgStampsLt interpretation S g n msg →
-    ∀ ctx ∈ whisperTrials interpretation r S g (runTraceMoves r ms) msg,
-      StampsLt interpretation S g n ctx.peerIk ∧
+    ∀ ctx ∈ whisperTrials interpretation r S g (runTraceMoves r ms) msg, StampsLt interpretation S g n ctx.peerIk ∧
       StampsLt interpretation S g n ctx.myIk ∧
       (∀ u ∈ ctx.extra, StampsLt interpretation S g n u) ∧
       (∀ k ∈ ctx.ownSalts, StampsLt interpretation S g n k) ∧
       (∀ seed, ctx.seed? = some seed → StampsLt interpretation S g n seed)
-  recvTerms : ∀ t msg, StampsLt interpretation S g n t →
-    parseTrSignalMsg t = some msg →
+  recvTerms : ∀ t msg, StampsLt interpretation S g n t → parseTrSignalMsg t = some msg →
     ∀ u ∈ t :: (whisperTrials interpretation r S g (runTraceMoves r ms) msg).flatMap
       (trialTerms (honestSalts r ms) msg),
     StampsLt interpretation S g n u
@@ -173,8 +169,7 @@ stamped below `n`. -/
 theorem cbadG2_memoCollisionOn_iff {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g g₁ : Ghost} {n : Nat} (hga : CBadGammaAgree interpretation S g g₁ n)
     {known : DY.Bytes → Prop} {tr : ExecTrace} {vis : List VisEntry}
-    {newTerms newPts : List DY.Bytes}
-    (hpre : ∀ t ∈ prefixTerms r tr vis, StampsLt interpretation S g n t)
+    {newTerms newPts : List DY.Bytes} (hpre : ∀ t ∈ prefixTerms r tr vis, StampsLt interpretation S g n t)
     (hnew : ∀ t ∈ newTerms, StampsLt interpretation S g n t) :
     MemoCollisionOn interpretation r S g₁ known tr vis newTerms newPts ↔
       MemoCollisionOn interpretation r S g known tr vis newTerms newPts := by
@@ -185,8 +180,7 @@ theorem cbadG2_memoCollisionOn_iff {interpretation : ExternInterpretation} {r : 
     induction L with
     | nil => rfl
     | cons a L ih =>
-      simp only [List.flatMap_cons, hga a (hL a List.mem_cons_self),
-        ih fun t ht => hL t (List.mem_cons_of_mem _ ht)]
+      simp only [List.flatMap_cons, hga a (hL a List.mem_cons_self), ih fun t ht => hL t (List.mem_cons_of_mem _ ht)]
   unfold MemoCollisionOn
   simp only [hm _ hnew, hm _ hpre]
 

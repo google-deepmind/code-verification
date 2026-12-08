@@ -22,15 +22,7 @@ import Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase
 /-!
 # Skeleton proof of `FinishSendKCOK` (`HaltedKindFinishSendKCOKProof`, #67 Tr / Ch)
 
-Untrusted. `finishHaltedSendBodyC` is a `caseOpt` / `bind` / `ite` skeleton around
-`stepKemFailSendAtomicC` = `stepKemFailSendPairC` + a `ret ite`. All of its `ret`s are
-wire-only (projections / pairs / literals, `exprWork = 0`, trivially fitting), except
-`prependHonestWireAtomicE`, which has one `cons` (needs `Fits w (hw.length + 1)`, from the
-`kindSessHShp` list cap `k`). The two non-trivial pieces are the premises `NextCandKCOK BCand`
-and `PostKemKEOK BPost` (`HaltedKindFinishSendSlots`).
-
-Result: `finishSend_kcok : FinishSendKCOK … Wct (finB BCand BPost)` for every `Wct`, with
-`finB BCand BPost ℓ q _ = BCand ℓ q + BPost ℓ q` (the ct cap is not needed by the tail).
+Untrusted, proofs only.
 -/
 
 public section
@@ -39,84 +31,31 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.Composition.HaltedKindFinishSendKCOKProof
 
-open _root_.MainSecurity (BitCodec Fits RAMWordWindow)
+open _root_.MainSecurity (BitCodec RAMWordWindow)
 open _root_.SignalPqxdh (Setup)
 open CryptoVerification.E2E.RAM (ModelPrimArgs)
-open _root_.ReductionDsl (Env Expr Ty atomicSig atomicPureOps atomicE2EOps e2eKeyIndTargetIface BV512)
+open _root_.ReductionDsl (Env Expr Ty atomicSig atomicPureOps atomicE2EOps e2eKeyIndTargetIface
+  BV512)
 open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode)
 open Computational.Proofs.WordRAM.Compile.Interface (EnvFitsW exprFitsW)
 open Computational.Proofs.WordRAM.Compile.NatRange (Sat)
 open Computational.Proofs.WordRAM.Form1.Composition.Inst1 (compKindIface hwPos)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimExpr (KCOK KEOK KCOK.ite
-  KCOK.caseOpt)
+  KCOK.caseOpt KEOK.pair KEOK.pure)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrSimSOKD (KCOK.ret KCOK.bind
   KCOK.conseq)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepShp (ArmShpIn)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimExpr (kindSessHShp KEOK.pair)
-open Computational.Proofs.E2E.Dsl.HaltedDrTrackerDsl (sessHTy)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindFinishSendKCOK (FinishPre
-  FinishSendKCOK)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindFinishSendKCOK (FinishSendKCOK)
 open Computational.Proofs.Game.PromotedCostedReds.KemFailTrackDslBase (kemTrackT e2eEmbed
   nextKemCandC stepPostKemSendE stepKemFailSendC stepKemFailSendPairC)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindFinishSendSlots (trInT candT NextCandKCOK
-  PostKemKEOK trShpLoose)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindFinishSendSlots (trInT candT
+  NextCandKCOK PostKemKEOK trShpLoose)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepShpTrSh (trShpK)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindWalkC (pureE? pureE?_spec)
 open Computational.Proofs.WordRAM.Session.RedFSAuthBody (isWireOnly noOpExpr
   exprFitsW_of_isWireOnly exprWork_of_noOpExpr)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
 open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (envHd envTl)
-open Computational.Proofs.E2E.Dsl.HaltedDrSessionSimSteps (sendJoinedTy finishHaltedSendBodyC)
-
-section Pure
-
-variable {S : Setup} {ℓ w cap : ℕ} {Pt : Type} [BitCodec Pt] {MP : ModelPrimArgs ℓ Pt}
-  {hWin : RAMWordWindow w} {qc : QueryCode (compKindIface S ℓ Pt MP w (hwPos hWin))}
-  {Q_dom : ∀ g : (compKindIface S ℓ Pt MP w (hwPos hWin)).Tag,
-    ((compKindIface S ℓ Pt MP w (hwPos hWin)).dom g).denote → Prop}
-  {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-
-/-- `KEOK` of an op-free pure expression (`pureE?` succeeds, `noOpExpr`): work `0`, only the
-fits obligation of the projected expression remains. -/
-private theorem KEOK.noOp {P : Env Γ → Prop}
-    (e : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ t)
-    (e' : Expr (atomicPureOps ℓ Pt) Γ t) (he : pureE? e = some e') (hn : noOpExpr e' = true)
-    {Q : Env Γ → t.denote → Prop} (B : ℕ)
-    (hfits : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → exprFitsW w (aEnc ℓ Pt) e' ρ)
-    (hq : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → Q ρ (e.eval ρ)) :
-    KEOK S ℓ w cap MP hWin qc Q_dom P e Q B := by
-  obtain ⟨hp, rfl⟩ := pureE?_spec e e' he
-  exact Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimExpr.KEOK.pure e hp hfits hq
-    (fun ρ _ _ => by rw [exprWork_of_noOpExpr _ _ hn ρ]; exact Nat.zero_le _)
-
-/-- `KEOK` of a wire-only pure expression: work `0`, fits trivially. -/
-private theorem KEOK.wire {P : Env Γ → Prop}
-    (e : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ t)
-    (e' : Expr (atomicPureOps ℓ Pt) Γ t) (he : pureE? e = some e') (hw : isWireOnly e' = true)
-    (hn : noOpExpr e' = true)
-    {Q : Env Γ → t.denote → Prop} (B : ℕ)
-    (hq : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → Q ρ (e.eval ρ)) :
-    KEOK S ℓ w cap MP hWin qc Q_dom P e Q B :=
-  KEOK.noOp e e' he hn B (fun ρ _ _ => exprFitsW_of_isWireOnly w _ e' hw ρ) hq
-
-private theorem sessH_len {k : ℕ} (sh : (sessHTy ℓ Pt).denote)
-    (h : Sat (aEnc ℓ Pt) _ (kindSessHShp ℓ k) sh) : sh.2.length ≤ k := h.2.1
-
-end Pure
-
-section Eval
-
-variable {S' : _root_.ReductionDsl.Sig} {O' : _root_.ReductionDsl.Ops S'}
-
-private theorem eval_v1_env {Γ : List (Ty S')} {a b : Ty S'} (ρ : Env (a :: b :: Γ)) :
-    (Expr.v1 (O := O')).eval ρ = envHd (envTl ρ) := by
-  rcases ρ with _ | ⟨y, _ | ⟨x, ρ⟩⟩; rfl
-
-private theorem get2_env {Γ : List (Ty S')} {a b c : Ty S'} (ρ : Env (a :: b :: c :: Γ)) :
-    ρ.get (.succ (.succ .zero)) = envHd (envTl (envTl ρ)) := by
-  rcases ρ with _ | ⟨y, _ | ⟨x, _ | ⟨z, ρ⟩⟩⟩; rfl
-
-end Eval
+open Computational.Proofs.E2E.Dsl.HaltedDrSessionSimSteps (finishHaltedSendBodyC)
 
 section Skeleton
 
@@ -125,17 +64,32 @@ variable (S : Setup) (ℓ : ℕ) (Pt : Type) [BitCodec Pt] (MP : ModelPrimArgs �
   (Q_dom : ∀ g : (compKindIface S ℓ Pt MP w (hwPos hWin)).Tag,
     ((compKindIface S ℓ Pt MP w (hwPos hWin)).dom g).denote → Prop)
 
-/-- Closed bound of the send tail: `BCand ℓ q + BPost ℓ q` (independent of the ct cap). -/
+set_option hygiene false in
+local notation "KO" => atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT
+
+private theorem KEOK.noOp {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
+    {P : Env Γ → Prop} (e : Expr KO Γ t) (e' : Expr (atomicPureOps ℓ Pt) Γ t)
+    (he : pureE? e = some e') (hn : noOpExpr e' = true) {Q : Env Γ → t.denote → Prop} (B : ℕ)
+    (hfits : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → exprFitsW w (aEnc ℓ Pt) e' ρ)
+    (hq : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → Q ρ (e.eval ρ)) :
+    KEOK S ℓ w cap MP hWin qc Q_dom P e Q B := by
+  obtain ⟨hp, rfl⟩ := pureE?_spec e e' he
+  exact KEOK.pure e hp hfits hq fun ρ _ _ => by
+    rw [exprWork_of_noOpExpr _ _ hn ρ]; exact Nat.zero_le _
+
+private theorem KEOK.wire {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
+    {P : Env Γ → Prop} (e : Expr KO Γ t) (e' : Expr (atomicPureOps ℓ Pt) Γ t)
+    (he : pureE? e = some e') (hw : isWireOnly e' = true) (hn : noOpExpr e' = true)
+    {Q : Env Γ → t.denote → Prop} (B : ℕ)
+    (hq : ∀ ρ, P ρ → EnvFitsW w (aEnc ℓ Pt) ρ → Q ρ (e.eval ρ)) :
+    KEOK S ℓ w cap MP hWin qc Q_dom P e Q B :=
+  KEOK.noOp S ℓ Pt MP w hWin cap qc Q_dom e e' he hn B
+    (fun ρ _ _ => exprFitsW_of_isWireOnly w _ e' hw ρ) hq
+
 @[expose] def finB (BCand BPost : ℕ → ℕ → ℕ) (ℓ q _W : ℕ) : ℕ := BCand ℓ q + BPost ℓ q
 
-
-/-- The `stepKemFailSendC` step for arbitrary argument expressions, from leaf certificates of the
-three arguments plus the two slot premises at that context (no unfolding of the concrete
-`finishHaltedSendBodyC` frame). -/
 private theorem sendC_kcok {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop} (q k : ℕ)
-    (trE : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ (kemTrackT ℓ Pt))
-    (qBE : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ .bool)
-    (rqE : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ BV512)
+    (trE : Expr KO Γ (kemTrackT ℓ Pt)) (qBE : Expr KO Γ .bool) (rqE : Expr KO Γ BV512)
     {BC BP : ℕ}
     (hTrE : KEOK S ℓ w cap MP hWin qc Q_dom P trE
       (fun _ v => Sat (aEnc ℓ Pt) _ (trShpK ℓ Pt k) v) 0)
@@ -165,52 +119,43 @@ private theorem sendC_kcok {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → P
   · refine KCOK.bind (Qa := fun _ (x : (trInT ℓ Pt).denote) =>
         Sat (aEnc ℓ Pt) _ (trShpK ℓ Pt k) x.1 ∧ (True ∧ True))
       (KCOK.ret (KEOK.pair hTrE (KEOK.pair hQB hRQ))) ?_
-    refine KCOK.bind (Qa := fun _ _ => True) (hC _ (fun _ h => h.2.1)) ?_
-    exact KCOK.ret (hPo _ (fun _ h => h.1.2.1))
-  · refine KCOK.ret (KEOK.wire _ _ rfl rfl rfl 0 ?_)
-    intro ρ hρ _
-    rcases ρ with _ | ⟨y, ρ⟩
-    obtain ⟨_, h1, h2⟩ := hρ
-    dsimp only [Expr.eval]
-    split
-    · exact h2
-    · exact h1
+    exact KCOK.bind (Qa := fun _ _ => True) (hC _ fun _ h => h.2.1)
+      (KCOK.ret (hPo _ fun _ h => h.1.2.1))
+  · refine KCOK.ret (KEOK.wire S ℓ Pt MP w hWin cap qc Q_dom _ _ rfl rfl rfl 0 fun ρ hρ _ => ?_)
+    match ρ, hρ with
+    | .cons _ _, ⟨_, h1, h2⟩ => dsimp only [Expr.eval]; split <;> [exact h2; exact h1]
 
-/-- **Skeleton of `FinishSendKCOK`.** -/
 theorem finishSend_kcok [Inhabited Pt] [Zero Pt] (hℓ : ℓ < 10 ^ 6) {BCand BPost : ℕ → ℕ → ℕ}
     (hCand : NextCandKCOK S ℓ Pt MP w hWin cap qc Q_dom BCand)
     (hPost : PostKemKEOK S ℓ Pt MP w hWin cap qc Q_dom BPost) (Wct : ℕ → ℕ) :
     FinishSendKCOK S ℓ Pt MP w hWin cap qc Q_dom Wct (finB BCand BPost) := by
   intro k q hcap hk hq Δ P hP
-  have hTr : ∀ ρ, P ρ → Sat (aEnc ℓ Pt) _ (trShpK ℓ Pt k) (envHd ρ).2.2.1.1 :=
-    fun ρ h => (hP ρ h).1.2.1.1
   refine KCOK.conseq (B := 0 + (((0 + (BCand ℓ q + BPost ℓ q)) + 0) + (0 + 0))) ?_
     (fun _ h _ => h) (fun _ _ _ _ h => h) (by simp [finB])
   unfold finishHaltedSendBodyC
   refine KCOK.caseOpt (Qe := fun _ _ => True) (Be := 0)
-    (KEOK.wire _ _ rfl rfl rfl 0 (fun _ _ _ => trivial))
-    (KCOK.ret (KEOK.wire _ _ rfl rfl rfl _ (fun _ _ _ => trivial))) ?_
+    (KEOK.wire S ℓ Pt MP w hWin cap qc Q_dom _ _ rfl rfl rfl 0 fun _ _ _ => trivial)
+    (KCOK.ret (KEOK.wire S ℓ Pt MP w hWin cap qc Q_dom _ _ rfl rfl rfl _ fun _ _ _ => trivial)) ?_
   refine KCOK.bind (Qa := fun _ (y : (Ty.prod .bool (kemTrackT ℓ Pt) : Ty (atomicSig ℓ Pt)).denote) =>
     Sat (aEnc ℓ Pt) _ (trShpLoose ℓ Pt k) y.2) ?_ ?_
   · refine sendC_kcok S ℓ Pt MP w hWin cap qc Q_dom q k _ _ _ ?_ ?_ ?_
       (hCand k q hℓ hcap hk hq _) (hPost k q hℓ hcap hk hq _)
-    · refine KEOK.wire _ (.fst (.fst (.snd (.snd .v1)))) ?_ rfl rfl 0 ?_
-      · simp only [Expr.v1, pureE?, Option.map_some]
-      · intro ρ hρ _
-        simp only [Expr.eval, eval_v1_env]
-        exact hTr _ hρ.1
-    · refine KEOK.wire _ (.snd (.snd (.snd .v1))) ?_ rfl rfl 0 (fun _ _ _ => trivial)
-      simp only [Expr.v1, pureE?, Option.map_some]
-    · refine KEOK.wire _ (.fst .v0) ?_ rfl rfl 0 (fun _ _ _ => trivial)
-      simp only [Expr.v0, pureE?, Option.map_some]
+    · exact KEOK.wire S ℓ Pt MP w hWin cap qc Q_dom _ (.fst (.fst (.snd (.snd .v1))))
+        (by simp only [Expr.v1, pureE?, Option.map_some]) rfl rfl 0 fun | .cons _ (.cons _ _), hρ, _ => (hP _ hρ.1).1.2.1.1
+    · exact KEOK.wire S ℓ Pt MP w hWin cap qc Q_dom _ (.snd (.snd (.snd .v1)))
+        (by simp only [Expr.v1, pureE?, Option.map_some]) rfl rfl 0 fun _ _ _ => trivial
+    · exact KEOK.wire S ℓ Pt MP w hWin cap qc Q_dom _ (.fst .v0)
+        (by simp only [Expr.v0, pureE?, Option.map_some]) rfl rfl 0 fun _ _ _ => trivial
   · refine KCOK.ite (Qb := fun _ _ => True) (Bb := 0) (Bbody := 0)
-      (KEOK.wire _ _ rfl rfl rfl 0 (fun _ _ _ => trivial))
-      (KCOK.ret (KEOK.wire _ _ rfl rfl rfl 0 (fun _ _ _ => trivial)))
-      (KCOK.ret (KEOK.noOp _ _ rfl rfl 0 ?_ (fun _ _ _ => trivial)))
+      (KEOK.wire S ℓ Pt MP w hWin cap qc Q_dom _ _ rfl rfl rfl 0 fun _ _ _ => trivial)
+      (KCOK.ret (KEOK.wire S ℓ Pt MP w hWin cap qc Q_dom _ _ rfl rfl rfl 0 fun _ _ _ => trivial))
+      (KCOK.ret (KEOK.noOp S ℓ Pt MP w hWin cap qc Q_dom _ _ rfl rfl 0 ?_ fun _ _ _ => trivial))
     intro ρ hρ _
-    have hl := sessH_len _ (hP _ hρ.1.1.1).1.2.1
-    simp only [exprFitsW, Expr.eval, get2_env, true_and, and_true]
-    exact lt_of_le_of_lt ((Nat.succ_le_succ hl).trans (by omega : k + 1 ≤ q + k + 2 ^ 33)) hq
+    match ρ, hρ with
+    | .cons _ (.cons _ (.cons x _)), hρ =>
+      have hl : x.2.2.1.2.length ≤ k := (hP _ hρ.1.1.1).1.2.1.2.1
+      simp only [exprFitsW, Expr.eval, Env.get, true_and, and_true]
+      exact lt_of_le_of_lt ((Nat.succ_le_succ hl).trans (by omega : k + 1 ≤ q + k + 2 ^ 33)) hq
 
 end Skeleton
 

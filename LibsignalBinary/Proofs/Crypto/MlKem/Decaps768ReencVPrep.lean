@@ -45,8 +45,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencVPrep
 
 open Arm64 (leBytes32 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp Dfrac Entails MachineRegs Reaches regsOwn ptsTo ptsToUninit)
-open Carbon.ObjLink (
+open AtomSep (SepProp Dfrac Entails MachineRegs Reaches regsOwn ptsTo ptsToUninit)
+open AtomSep.ObjLink (
   AtomId CodeAtom RelocSite LinkPlacement CodeAtomLoaded RODataAtomLoaded roDataAtomLoaded_noRelocs
 )
 open LibsignalBinary.Generated.Crypto (
@@ -126,7 +126,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencVPure (
 
 private theorem mSpillSlots_split (sp : BitVec 64) (m' : List (BitVec 8)) :
     mSpillSlots sp m' = (mSpillSlotsA sp m' ∗ mSpillSlotsB sp m') := by
-  simp [mSpillSlots, mSpillSlotsA, mSpillSlotsB, Carbon.sepConj_assoc]
+  simp [mSpillSlots, mSpillSlotsA, mSpillSlotsB, AtomSep.sepConj_assoc]
 
 /-! ## 2. Pure `.rodata` Shift-Mask & `Decompress_1` Normalization Lemmas -/
 
@@ -171,7 +171,7 @@ private theorem vec32SlotsFrom_add (base : BitVec 64) (dq : Dfrac)
     rw [hk]
     dsimp only [vec32SlotsFrom]
     have hs : s + (k + 1) = (s + 1) + k := by omega
-    rw [hs, ih (s + 1), Carbon.sepConj_assoc]
+    rw [hs, ih (s + 1), AtomSep.sepConj_assoc]
 
 /-! ## 3. Two-Half Sub-Atom Split (`+0xb814 .. +0xba70` & `+0xba70 .. +0xbc84`) -/
 
@@ -314,7 +314,7 @@ private theorem step_reencV_prep_partA {onExit : ProcessOutcome → Prop} {pl : 
     intro off1 off2; rw [BitVec.add_assoc, ← BitVec.ofNat_add]
   simp only [Nat.reduceMul, ha, Nat.reduceAdd, Nat.reduceMod]
   refine Entails.trans ?_
-    (Carbon.sepConj_elim_right
+    (AtomSep.sepConj_elim_right
       (ptsTo (plSub.atomAddr libcrux_ml_kem_cst16_off5c0Atom.id) .discarded
         libcrux_ml_kem_cst16_off5c0Atom.bytes) _)
   sep_perm
@@ -443,7 +443,7 @@ private theorem step_reencV_prep_partB {onExit : ProcessOutcome → Prop} {pl : 
     intro off1 off2; rw [BitVec.add_assoc, ← BitVec.ofNat_add]
   simp only [Nat.reduceMul, ha, Nat.reduceAdd, Nat.reduceMod]
   refine Entails.trans ?_
-    (Carbon.sepConj_elim_right
+    (AtomSep.sepConj_elim_right
       (ptsTo (plSub.atomAddr zetasAtom.id) .discarded zetasAtom.bytes) _)
   sep_perm
 
@@ -511,12 +511,12 @@ theorem step_reencV_prep {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   have h4b60 : ptsToUninit (sp + 0x4b60#64) 0x1c0 =
       (ptsToUninit (sp + 0x4b60#64) 0x80 ∗ ptsToUninit (sp + 0x4be0#64) 0x140) := by
     rw [show (0x1c0 : Nat) = 0x80 + 0x140 from rfl,
-        Carbon.ptsToUninit_add (addr := sp + 0x4b60#64) (by decide),
+        AtomSep.ptsToUninit_add (addr := sp + 0x4b60#64) (by decide),
         show (sp + 0x4b60#64) + 0x80#64 = sp + 0x4be0#64 by rw [BitVec.add_assoc]; rfl]
   have h6000 : ptsToUninit (sp + 0x6000#64) 0x200 =
       (ptsToUninit (sp + 0x6000#64) 0x1e0 ∗ ptsToUninit (sp + 0x61e0#64) 0x20) := by
     rw [show (0x200 : Nat) = 0x1e0 + 0x20 from rfl,
-        Carbon.ptsToUninit_add (addr := sp + 0x6000#64) (by decide),
+        AtomSep.ptsToUninit_add (addr := sp + 0x6000#64) (by decide),
         show (sp + 0x6000#64) + 0x1e0#64 = sp + 0x61e0#64 by rw [BitVec.add_assoc]; rfl]
   rw [hsplit, h4b60, h6000]
   refine Reaches.mono_pre (by sep_cancel; exact Entails.refl _)
@@ -545,8 +545,8 @@ theorem step_reencV_prep {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       (b27.trans a27) (b28.trans a28) (b29.trans a29) (b30.trans a30)
       hv3_1 hv4_1 hv1_1 hv2_1)
   rw [hsplit, ← hmMerge, ← he2Merge]
-  refine Entails.trans ?_ (Carbon.sepConj_elim_right (Decaps768LoadedCtx pl) _)
-  refine Entails.trans ?_ (Carbon.sepConj_elim_right (Decaps768LoadedCtx pl) _)
+  refine Entails.trans ?_ (AtomSep.sepConj_elim_right (Decaps768LoadedCtx pl) _)
+  refine Entails.trans ?_ (AtomSep.sepConj_elim_right (Decaps768LoadedCtx pl) _)
   sep_perm
 
 end TopIrred

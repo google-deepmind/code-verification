@@ -20,7 +20,7 @@ import ProofLib.Sep.Tactics
   For ANY `CodeAtom`, `MachCFG`, `LeafHints`, and `IRFn` satisfying
   `checkLeafDecompiled atom mach hints fn = true` (certified per function by `by decide +kernel`),
   any `LowIR` proof `IRFnOk fn emptyCalleeEnv irSpec` directly yields a standard
-  `Carbon.AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec` over abstract `pl : LinkPlacement`
+  `AtomSep.AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec` over abstract `pl : LinkPlacement`
   with **zero per-function assembly stepping or simulation proofs**.
 -/
 
@@ -30,7 +30,7 @@ set_option autoImplicit false
 
 namespace VDec.Lift
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR
 
 /-! ## 1. Straight-Line Sequence Soundness -/
 
@@ -830,12 +830,28 @@ private theorem wpTerm_frame {callees : CalleeEnv}
     exact ⟨sp, R ∗ F, hcall,
       Entails.trans (sepConj_mono_left F hent) (Entails.of_eq (sepConj_assoc _ _ _)),
       hfalse⟩
-  | tailCallIndirect target args =>
-    rcases h with ⟨sp, R, hcall, hent, hnext⟩
-    refine ⟨sp, R ∗ F, hcall,
-      Entails.trans (sepConj_mono_left F hent) (Entails.of_eq (sepConj_assoc _ _ _)),
-      fun rv => ⟨sp.post (envGetList env args) rv ∗ R,
-        Entails.of_eq (sepConj_assoc _ _ _).symm, hnext rv⟩⟩
+  | tailCallIndirect target args vac vrc =>
+    cases vac with
+    | zero =>
+      cases vrc with
+      | zero =>
+        rcases h with ⟨sp, R, hcall, hsret, hent, hnext⟩
+        refine ⟨sp, R ∗ F, hcall, hsret,
+          Entails.trans (sepConj_mono_left F hent) (Entails.of_eq (sepConj_assoc _ _ _)),
+          fun rv => ⟨sp.post (envGetList env args) rv ∗ R,
+            Entails.of_eq (sepConj_assoc _ _ _).symm, hnext rv⟩⟩
+      | succ _ =>
+        rcases h with ⟨sp, R, hcall, hsret, hvarg, hvret, hent, hnext⟩
+        refine ⟨sp, R ∗ F, hcall, hsret, hvarg, hvret,
+          Entails.trans (sepConj_mono_left F hent) (Entails.of_eq (sepConj_assoc _ _ _)),
+          fun rv => ⟨sp.post (envGetList env args) rv ∗ R,
+            Entails.of_eq (sepConj_assoc _ _ _).symm, hnext rv⟩⟩
+    | succ _ =>
+      rcases h with ⟨sp, R, hcall, hsret, hvarg, hvret, hent, hnext⟩
+      refine ⟨sp, R ∗ F, hcall, hsret, hvarg, hvret,
+        Entails.trans (sepConj_mono_left F hent) (Entails.of_eq (sepConj_assoc _ _ _)),
+        fun rv => ⟨sp.post (envGetList env args) rv ∗ R,
+          Entails.of_eq (sepConj_assoc _ _ _).symm, hnext rv⟩⟩
   | switch scrut cases =>
     exact wpSwitch_map (fun _ _ h0 => ⟨P, Entails.rfl, h0⟩) h
   | unreachable => exact h
@@ -854,7 +870,7 @@ structure LeafAbiBridge (hints : LeafHints) (entryBin : BlockInHint)
 
 /-- **Main Once-and-for-All Soundness Theorem (`liftLeafAtom_sound`)**:
     Any frameless leaf function whose `MachCFG` + `LeafHints` lifts to `fn` and matches `atom`
-    (certified per function by `by decide +kernel`) inherits a standard `Carbon.AbiCallOk`
+    (certified per function by `by decide +kernel`) inherits a standard `AtomSep.AbiCallOk`
     from its pure `LowIR` proof `IRFnOk fn emptyCalleeEnv irSpec`. -/
 theorem liftLeafAtom_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]

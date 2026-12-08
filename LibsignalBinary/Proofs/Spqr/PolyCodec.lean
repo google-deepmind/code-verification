@@ -43,8 +43,8 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.PolyCodec
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp SepPersistent Entails)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep (AbiCallOk SepProp SepPersistent Entails)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoVerification.LibsignalSpqrV1 (
   PolyEncoder PolyDecoder ProtoPolynomialEncoder ProtoPolynomialDecoder PolynomialError

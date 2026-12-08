@@ -102,17 +102,6 @@ theorem dnq_const {r w maxTime : ℕ} {p : RAMProgram r} (c : RAMCfg r) {d : Fin
     (fun {ι} {spec} _ _ => ?_) (.refl _)
   unfold ramStepWithin ramStep; simp [hp, ramInstrPreCost, hF, hT]
 
-theorem dnq_const_ex {r : ℕ} (w maxTime : ℕ) {p : RAMProgram r} (c : RAMCfg r)
-    {d : Fin r} {v : ℕ}
-    (hp : p[c.pc]? = some (.const d v)) (hF : Fits w v) (hT : c.time + 1 ≤ maxTime) :
-    ∃ c' : RAMCfg r,
-      DetNonQuery w p maxTime c c' ∧
-      c'.pc = c.pc + 1 ∧ c'.data.mem = c.data.mem ∧ c'.time = c.time + 1 ∧
-      c'.queries = c.queries ∧ c'.touched = c.touched ∧ c'.data.regs d = v ∧
-      ∀ rg : Fin r, rg ≠ d → c'.data.regs rg = c.data.regs rg :=
-  ⟨_, dnq_const c hp hF hT, rfl, rfl, rfl, rfl, rfl,
-    by simp [RAMData.set], fun rg hne => by simp [RAMData.set, Function.update_of_ne hne]⟩
-
 theorem dnq_copy {r w maxTime : ℕ} {p : RAMProgram r} (c : RAMCfg r) {d s : Fin r} {v : ℕ}
     (hp : p[c.pc]? = some (.copy d s)) (hv : c.data.regs s = v) (hT : c.time + 1 ≤ maxTime) :
     DetNonQuery w p maxTime c ⟨c.pc + 1, c.data.set d v, c.time + 1, c.queries, c.touched⟩ := by
@@ -467,13 +456,6 @@ theorem straightCfgRun_reg_frame {r : ℕ} (code : List (RAMInstr r)) (c : RAMCf
             rfl
       rw [straightCfgRun, ih _ hNotW.2, hr']
 
-/-- Helper to simplify `RAMData.set` register reads. -/
-theorem ramData_set_regs_self {r : ℕ} (d : RAMData r) (rg : Fin r) (v : ℕ) :
-    (d.set rg v).regs rg = v := by simp [RAMData.set]
-
-theorem ramData_set_regs_ne {r : ℕ} (d : RAMData r) {rg₁ rg₂ : Fin r} (v : ℕ) (hne : rg₁ ≠ rg₂) :
-    (d.set rg₂ v).regs rg₁ = d.regs rg₁ := by simp [RAMData.set, Function.update_of_ne hne]
-
 theorem straightCfgRun_append {r : ℕ} (c₁ c₂ : List (RAMInstr r)) (c : RAMCfg r) :
     straightCfgRun (c₁ ++ c₂) c = straightCfgRun c₂ (straightCfgRun c₁ c) := by
   induction c₁ generalizing c with
@@ -600,14 +582,6 @@ theorem ramData_set_regs_ite {n : ℕ} (d : RAMData n) (a b : Fin n) (v : ℕ) :
     (d.set a v).regs b = if b.val = a.val then v else d.regs b :=
   reg_update_apply d.regs a b v
 
-theorem ramData_set_regs_val_eq {n : ℕ} (d : RAMData n) (a b : Fin n) (v : ℕ)
-    (h : b.val = a.val) : (d.set a v).regs b = v := by
-  simp [ramData_set_regs_ite, h]
-
-theorem ramData_set_regs_val_ne {n : ℕ} (d : RAMData n) (a b : Fin n) (v : ℕ)
-    (h : b.val ≠ a.val) : (d.set a v).regs b = d.regs b := by
-  simp [ramData_set_regs_ite, h]
-
 theorem reg_ne_of_val {r : ℕ} {a b : Fin r} (h : a.val ≠ b.val) : a ≠ b :=
   fun heq => h (congrArg Fin.val heq)
 
@@ -628,176 +602,7 @@ theorem fR_val {r_R r_A : ℕ} (i : Fin r_R) :
 theorem fA_val {r_R r_A : ℕ} (j : Fin r_A) :
     (fA (r_R := r_R) (r_A := r_A) j).val = 22 + r_R + j.val := rfl
 
-/-! ## §4. Generic 4×-Unrolled Ping-Pong Loop Combinator -/
-
-/-- Executes a 4×-unrolled ping-pong loop
-`[.branch (.eq idxR endR) remPC] ++ stepA ++ stepB ++ stepA ++ stepB ++ [.jump loopPC]`
-from `k` to `q4 = k + 4 * iters` in `≤ (4 * stepLen + 2) * iters + 1` steps. -/
-theorem unroll4_loop_dnq {r w maxTime loopPC remPC stepLen q4 : ℕ} {p : RAMProgram r}
-    (idxR endR : Fin r) (stepA stepB : RAMProgram r)
-    (hLenA : stepA.length = stepLen) (hLenB : stepB.length = stepLen)
-    (hProg : ProgAt p loopPC
-      ([.branch (.eq idxR endR) remPC] ++ stepA ++ stepB ++ stepA ++ stepB ++ [.jump loopPC]))
-    (Inv : ℕ → RAMData r → ℕ → Finset ℕ → Prop)
-    (hEqEnd : ∀ k d qs tc, Inv k d qs tc → (d.regs idxR = d.regs endR ↔ k = q4))
-    (hStepA : ∀ pc k (c : RAMCfg r), k < q4 → k % 2 = 0 → ProgAt p pc stepA → c.pc = pc →
-      Inv k c.data c.queries c.touched → c.time + stepLen ≤ maxTime →
-      ∃ c', DetNonQuery w p maxTime c c' ∧ c'.pc = pc + stepLen ∧ c'.time ≤ c.time + stepLen ∧
-        Inv (k + 1) c'.data c'.queries c'.touched)
-    (hStepB : ∀ pc k (c : RAMCfg r), k < q4 → k % 2 = 1 → ProgAt p pc stepB → c.pc = pc →
-      Inv k c.data c.queries c.touched → c.time + stepLen ≤ maxTime →
-      ∃ c', DetNonQuery w p maxTime c c' ∧ c'.pc = pc + stepLen ∧ c'.time ≤ c.time + stepLen ∧
-        Inv (k + 1) c'.data c'.queries c'.touched) :
-    ∀ (iters k : ℕ) (c : RAMCfg r),
-      k + 4 * iters = q4 → k % 2 = 0 → c.pc = loopPC →
-      Inv k c.data c.queries c.touched →
-      c.time + ((4 * stepLen + 2) * iters + 1) ≤ maxTime →
-      ∃ c' : RAMCfg r,
-        DetNonQuery w p maxTime c c' ∧
-        c'.pc = remPC ∧
-        c'.time ≤ c.time + ((4 * stepLen + 2) * iters + 1) ∧
-        Inv q4 c'.data c'.queries c'.touched := by
-  obtain ⟨h04, hJmp0⟩ := ProgAt.split_append hProg
-  obtain ⟨h03, hS4_0⟩ := ProgAt.split_append h04
-  obtain ⟨h02, hS3_0⟩ := ProgAt.split_append h03
-  obtain ⟨h01, hS2_0⟩ := ProgAt.split_append h02
-  obtain ⟨hBr, hS1_0⟩ := ProgAt.split_append h01
-  have hS1 : ProgAt p (loopPC + 1) stepA := by simpa [Nat.add_assoc] using hS1_0
-  have hS2 : ProgAt p (loopPC + 1 + stepLen) stepB := by
-    rw [show loopPC + 1 + stepLen = loopPC + ([RAMInstr.branch (.eq idxR endR) remPC] ++ stepA).length by
-      simp [hLenA]; omega]; exact hS2_0
-  have hS3 : ProgAt p (loopPC + 1 + 2 * stepLen) stepA := by
-    rw [show loopPC + 1 + 2 * stepLen = loopPC + ([RAMInstr.branch (.eq idxR endR) remPC] ++ stepA ++ stepB).length by
-      simp [hLenA, hLenB]; omega]; exact hS3_0
-  have hS4 : ProgAt p (loopPC + 1 + 3 * stepLen) stepB := by
-    rw [show loopPC + 1 + 3 * stepLen = loopPC + ([RAMInstr.branch (.eq idxR endR) remPC] ++ stepA ++ stepB ++ stepA).length by
-      simp [hLenA, hLenB]; omega]; exact hS4_0
-  have hJmp : ProgAt p (loopPC + 1 + 4 * stepLen) [.jump loopPC] := by
-    rw [show loopPC + 1 + 4 * stepLen = loopPC + ([RAMInstr.branch (.eq idxR endR) remPC] ++ stepA ++ stepB ++ stepA ++ stepB).length by
-      simp [hLenA, hLenB]; omega]; exact hJmp0
-  intro iters
-  induction iters with
-  | zero =>
-      intro k c hk _ hpc hInv hTime
-      have hkEq : k = q4 := by omega
-      subst hkEq
-      refine ⟨⟨remPC, c.data, c.time + 1, c.queries, c.touched⟩,
-        dnq_branch_eq_true c (by rw [hpc]; exact ProgAt.head hBr) ((hEqEnd k _ _ _ hInv).2 rfl) (by omega),
-        rfl, by dsimp only; omega, hInv⟩
-  | succ it' ih =>
-      intro k c hk hEven hpc hInv hTime
-      have hMul : (4 * stepLen + 2) * (it' + 1) = (4 * stepLen + 2) * it' + (4 * stepLen + 2) := Nat.mul_succ _ _
-      have d0 := dnq_branch_eq_false (w := w) (maxTime := maxTime) c
-        (by rw [hpc]; exact ProgAt.head hBr)
-        (fun h => by have := (hEqEnd k _ _ _ hInv).1 h; omega) (by omega)
-      let c₀ : RAMCfg r := ⟨loopPC + 1, c.data, c.time + 1, c.queries, c.touched⟩
-      have d0' : DetNonQuery w p maxTime c c₀ := by simpa [c₀, hpc] using d0
-      obtain ⟨c₁, d1, hpc1, ht1, hInv1⟩ := hStepA (loopPC + 1) k c₀ (by omega) hEven hS1 rfl hInv (by dsimp [c₀]; omega)
-      obtain ⟨c₂, d2, hpc2, ht2, hInv2⟩ := hStepB (loopPC + 1 + stepLen) (k + 1) c₁ (by omega) (by omega) hS2 hpc1 hInv1 (by dsimp [c₀] at ht1; omega)
-      obtain ⟨c₃, d3, hpc3, ht3, hInv3⟩ := hStepA (loopPC + 1 + 2 * stepLen) (k + 2) c₂ (by omega) (by omega) hS3 (by omega) hInv2 (by dsimp [c₀] at ht1; omega)
-      obtain ⟨c₄, d4, hpc4, ht4, hInv4⟩ := hStepB (loopPC + 1 + 3 * stepLen) (k + 3) c₃ (by omega) (by omega) hS4 (by omega) hInv3 (by dsimp [c₀] at ht1; omega)
-      let c₅ : RAMCfg r := ⟨loopPC, c₄.data, c₄.time + 1, c₄.queries, c₄.touched⟩
-      have d5 : DetNonQuery w p maxTime c₄ c₅ :=
-        dnq_jump c₄ (by rw [show c₄.pc = loopPC + 1 + 4 * stepLen by omega]; exact ProgAt.head hJmp) (by dsimp [c₀] at ht1; omega)
-      obtain ⟨c', dRest, hpc', ht', hInv'⟩ := ih (k + 4) c₅ (by omega) (by omega) rfl hInv4 (by dsimp [c₅, c₀] at ht1 ⊢; omega)
-      exact ⟨c', d0'.trans (d1.trans (d2.trans (d3.trans (d4.trans (d5.trans dRest))))),
-        hpc', by dsimp [c₅, c₀] at ht1 ht' ⊢; omega, hInv'⟩
-
-/-- Executes the 0..3 remainder chain after a 4×-unrolled ping-pong loop:
-`[.branch (.eq remR zR) tailPC] ++ stepA ++ [.branch (.eq remR oneR) oddPC] ++ stepB ++ [.branch (.lt remR r3) tailPC] ++ stepA`,
-with an optional odd-remainder fixup (`oddPC → tailPC` in `≤ oddCost` steps) converting `Inv` to `InvEnd`. -/
-theorem unroll4_rem_dnq {r w maxTime remPC oddPC tailPC stepLen q4 rem oddCost : ℕ} {p : RAMProgram r}
-    (remR zR oneR r3 : Fin r) (stepA stepB : RAMProgram r)
-    (hB0 : ProgAt p remPC [.branch (.eq remR zR) tailPC])
-    (hS1 : ProgAt p (remPC + 1) stepA)
-    (hB1 : ProgAt p (remPC + stepLen + 1) [.branch (.eq remR oneR) oddPC])
-    (hS2 : ProgAt p (remPC + stepLen + 2) stepB)
-    (hB2 : ProgAt p (remPC + 2 * stepLen + 2) [.branch (.lt remR r3) tailPC])
-    (hS3 : ProgAt p (remPC + 2 * stepLen + 3) stepA)
-    (Inv InvEnd : ℕ → RAMData r → ℕ → Finset ℕ → Prop)
-    (hEvenEnd : ∀ k d qs tc, k % 2 = 0 → Inv k d qs tc → InvEnd k d qs tc)
-    (hRegs : ∀ k d qs tc, Inv k d qs tc →
-      d.regs remR = rem ∧ d.regs zR = 0 ∧ d.regs oneR = 1 ∧ d.regs r3 = 3)
-    (hStepA : ∀ pc k (c : RAMCfg r), k < q4 + rem → k % 2 = 0 → ProgAt p pc stepA → c.pc = pc →
-      Inv k c.data c.queries c.touched → c.time + stepLen ≤ maxTime →
-      ∃ c', DetNonQuery w p maxTime c c' ∧ c'.pc = pc + stepLen ∧ c'.time ≤ c.time + stepLen ∧
-        Inv (k + 1) c'.data c'.queries c'.touched)
-    (hStepB : ∀ pc k (c : RAMCfg r), k < q4 + rem → k % 2 = 1 → ProgAt p pc stepB → c.pc = pc →
-      Inv k c.data c.queries c.touched → c.time + stepLen ≤ maxTime →
-      ∃ c', DetNonQuery w p maxTime c c' ∧ c'.pc = pc + stepLen ∧ c'.time ≤ c.time + stepLen ∧
-        Inv (k + 1) c'.data c'.queries c'.touched)
-    (hOddFix : ∀ k (c : RAMCfg r), k % 2 = 1 → (c.pc = oddPC ∨ c.pc = remPC + 3 * stepLen + 3) →
-      Inv k c.data c.queries c.touched → c.time + oddCost ≤ maxTime →
-      ∃ c', DetNonQuery w p maxTime c c' ∧ c'.pc = tailPC ∧ c'.time ≤ c.time + oddCost ∧
-        InvEnd k c'.data c'.queries c'.touched)
-    (hQ4Even : q4 % 2 = 0) (hRemLt : rem < 4) (c : RAMCfg r)
-    (hpc : c.pc = remPC) (hInv : Inv q4 c.data c.queries c.touched)
-    (hTime : c.time + (stepLen * rem + min (rem + 1) 3 + if rem % 2 = 1 then oddCost else 0) ≤ maxTime) :
-    ∃ c' : RAMCfg r,
-      DetNonQuery w p maxTime c c' ∧
-      c'.pc = tailPC ∧
-      c'.time ≤ c.time + (stepLen * rem + min (rem + 1) 3 + if rem % 2 = 1 then oddCost else 0) ∧
-      InvEnd (q4 + rem) c'.data c'.queries c'.touched := by
-  have ⟨hR0, hZ0, hO0, _⟩ := hRegs q4 _ _ _ hInv
-  by_cases hr0 : rem = 0
-  · subst hr0
-    refine ⟨⟨tailPC, c.data, c.time + 1, c.queries, c.touched⟩,
-      dnq_branch_eq_true c (by rw [hpc]; exact ProgAt.head hB0) (by rw [hR0, hZ0]) (by simp at hTime; omega),
-      rfl, by simp, hEvenEnd q4 _ _ _ hQ4Even hInv⟩
-  · let r0 : RAMCfg r := ⟨remPC + 1, c.data, c.time + 1, c.queries, c.touched⟩
-    have d0 : DetNonQuery w p maxTime c r0 := by
-      simpa [r0, hpc] using dnq_branch_eq_false (w := w) (maxTime := maxTime) c
-        (by rw [hpc]; exact ProgAt.head hB0) (by rw [hR0, hZ0]; exact hr0) (by omega)
-    obtain ⟨r1, d1, hpc1, ht1, hInv1⟩ := hStepA (remPC + 1) q4 r0 (by omega) hQ4Even hS1 rfl hInv
-      (by dsimp [r0]; have : stepLen ≤ stepLen * rem := Nat.le_mul_of_pos_right _ (by omega); omega)
-    have ⟨hR1, _, hO1, _⟩ := hRegs (q4 + 1) _ _ _ hInv1
-    by_cases hr1 : rem = 1
-    · subst hr1
-      let r1b : RAMCfg r := ⟨oddPC, r1.data, r1.time + 1, r1.queries, r1.touched⟩
-      have d1b : DetNonQuery w p maxTime r1 r1b :=
-        dnq_branch_eq_true r1 (by rw [show r1.pc = remPC + stepLen + 1 by omega]; exact ProgAt.head hB1)
-          (by rw [hR1, hO1]) (by dsimp [r0] at ht1; simp at hTime; omega)
-      obtain ⟨c', dFix, hpc', ht', hEnd⟩ := hOddFix (q4 + 1) r1b (by omega) (Or.inl rfl) hInv1
-        (by dsimp [r1b, r0] at ht1 ⊢; simp at hTime; omega)
-      exact ⟨c', d0.trans (d1.trans (d1b.trans dFix)), hpc', by dsimp [r1b, r0] at ht1 ht' ⊢; simp; omega, hEnd⟩
-    · let r1b : RAMCfg r := ⟨remPC + stepLen + 2, r1.data, r1.time + 1, r1.queries, r1.touched⟩
-      have d1b : DetNonQuery w p maxTime r1 r1b := by
-        simpa [r1b, show r1.pc + 1 = remPC + stepLen + 2 by omega] using
-          dnq_branch_eq_false (w := w) (maxTime := maxTime) r1
-            (by rw [show r1.pc = remPC + stepLen + 1 by omega]; exact ProgAt.head hB1)
-            (by rw [hR1, hO1]; exact hr1)
-            (by dsimp [r0] at ht1; have : 2 * stepLen ≤ stepLen * rem := by
-                  rw [Nat.mul_comm]; exact Nat.mul_le_mul_left _ (by omega)
-                omega)
-      obtain ⟨r2, d2, hpc2, ht2, hInv2⟩ := hStepB (remPC + stepLen + 2) (q4 + 1) r1b (by omega) (by omega) hS2 rfl hInv1
-        (by dsimp [r1b, r0] at ht1 ⊢; have : 2 * stepLen ≤ stepLen * rem := by
-              rw [Nat.mul_comm]; exact Nat.mul_le_mul_left _ (by omega)
-            omega)
-      have ⟨hR2, _, _, h3_2⟩ := hRegs (q4 + 2) _ _ _ hInv2
-      by_cases hr2 : rem = 2
-      · subst hr2
-        let c' : RAMCfg r := ⟨tailPC, r2.data, r2.time + 1, r2.queries, r2.touched⟩
-        have d2b : DetNonQuery w p maxTime r2 c' :=
-          dnq_branch_lt_true r2 (by rw [show r2.pc = remPC + 2 * stepLen + 2 by omega]; exact ProgAt.head hB2)
-            (by rw [hR2, h3_2]; decide) (by dsimp [r1b, r0] at ht1 ht2; simp at hTime; omega)
-        exact ⟨c', d0.trans (d1.trans (d1b.trans (d2.trans d2b))), rfl,
-          by dsimp [c', r1b, r0] at ht1 ht2 ⊢; simp; omega, hEvenEnd (q4 + 2) _ _ _ (by omega) hInv2⟩
-      · have hr3 : rem = 3 := by omega
-        subst hr3
-        let r2b : RAMCfg r := ⟨remPC + 2 * stepLen + 3, r2.data, r2.time + 1, r2.queries, r2.touched⟩
-        have d2b : DetNonQuery w p maxTime r2 r2b := by
-          simpa [r2b, show r2.pc + 1 = remPC + 2 * stepLen + 3 by omega] using
-            dnq_branch_lt_false (w := w) (maxTime := maxTime) r2
-              (by rw [show r2.pc = remPC + 2 * stepLen + 2 by omega]; exact ProgAt.head hB2)
-              (by rw [hR2, h3_2]; omega) (by dsimp [r1b, r0] at ht1 ht2; simp at hTime; omega)
-        obtain ⟨r3c, d3, hpc3, ht3, hInv3⟩ := hStepA (remPC + 2 * stepLen + 3) (q4 + 2) r2b (by omega) (by omega) hS3 rfl hInv2
-          (by dsimp [r2b, r1b, r0] at ht1 ht2 ⊢; simp at hTime; omega)
-        obtain ⟨c', dFix, hpc', ht', hEnd⟩ := hOddFix (q4 + 3) r3c (by omega)
-          (Or.inr (by omega)) hInv3 (by dsimp [r2b, r1b, r0] at ht1 ht2 ht3 ⊢; simp at hTime; omega)
-        exact ⟨c', d0.trans (d1.trans (d1b.trans (d2.trans (d2b.trans (d3.trans dFix))))), hpc',
-          by dsimp [r2b, r1b, r0] at ht1 ht2 ht3 ht' ⊢; simp; omega, hEnd⟩
-
-/-! ## §5. Lightweight Register Inequality Macro -/
+/-! ## §4. Lightweight Register Inequality Macro -/
 
 /-- Discharges `r₁ ≠ r₂` for concrete `sysReg` / `fR` / `fA` / `capReg` registers (with optional
 extra unfolding lemmas passed in `[...]`). -/

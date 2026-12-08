@@ -47,8 +47,8 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.Spec
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk Dfrac SepProp SepPersistent)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (AbiCallOk Dfrac SepProp SepPersistent)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (ShaCompress)
 open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPlacementCore maxLogLevelFilterSym)

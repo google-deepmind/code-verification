@@ -75,9 +75,7 @@ private theorem rpkSF_at?_tr_step {tr : ExecTrace} {m : Move} (h : NoSessionEffe
     · exact (h i (by simp only [newIndices, List.mem_range'_1]; omega)).2.2.1
     · simp only [DY.Trace.at?, hi', dite_false]
 
-private theorem rpkSF_at?_tr_of_quiet :
-    ∀ {tr : ExecTrace} {pre : List Move},
-      MovesFrom InvisibleNoEffect tr pre →
+private theorem rpkSF_at?_tr_of_quiet : ∀ {tr : ExecTrace} {pre : List Move}, MovesFrom InvisibleNoEffect tr pre →
       ∀ i, (((runMoves pre tr).1).at? i : Option (DY.ProtocolEvent.ExecEntryT TREvent)) =
         (tr.at? i : Option (DY.ProtocolEvent.ExecEntryT TREvent))
   | _, [], _, _ => rfl
@@ -88,8 +86,7 @@ private theorem rpkSF_at?_tr_of_quiet :
 an `InvisibleNoEffect` prefix `pre`. -/
 theorem rpkSF_eventLoggedAt_tr_of_quietPre {r : ProtocolSetup} {ms₀ pre : List Move}
     (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
-    {ev : TREvent} {i : Nat}
-    (hev : (runTraceMoves r (ms₀ ++ pre)).EventLoggedAt ev i) :
+    {ev : TREvent} {i : Nat} (hev : (runTraceMoves r (ms₀ ++ pre)).EventLoggedAt ev i) :
     (runTraceMoves r ms₀).EventLoggedAt ev i := by
   simp only [DY.Trace.EventLoggedAt_eq_1] at hev ⊢
   rw [runTrace_append, rpkSF_at?_tr_of_quiet hpre i] at hev
@@ -99,8 +96,7 @@ theorem rpkSF_eventLoggedAt_tr_of_quietPre {r : ProtocolSetup} {ms₀ pre : List
 `ek ∈ bobDoneBaseKeys tr`. -/
 theorem rpkSF_mem_bobDoneBaseKeys_of_eventLoggedAt {tr : ExecTrace}
     {b' a' : Participant} {ikB ikA spkSk pqsk : DY.Bytes} {opk : Option DY.Bytes}
-    {ek ct : DY.Bytes} {keys : PQXDH.HandshakeKeys} {doneIdx : Nat}
-    (hev : tr.EventLoggedAt
+    {ek ct : DY.Bytes} {keys : PQXDH.HandshakeKeys} {doneIdx : Nat} (hev : tr.EventLoggedAt
       (PQXDHEvent.BobDone b' a' ikB ikA spkSk pqsk opk ek ct keys) doneIdx) :
     ek ∈ bobDoneBaseKeys tr := by
   have hlt : doneIdx < tr.length := DY.Trace.EventLoggedAt_implies_i_le_length _ _ _ hev
@@ -117,13 +113,9 @@ theorem rpkSF_mem_bobDoneBaseKeys_of_eventLoggedAt {tr : ExecTrace}
 derivation from `w`'s PQXDH IKM at step `1`. -/
 theorem rpkSF_bobRatchetedChain_root {tr : ExecTrace} {b a : Participant}
     {kh : PQXDH.BobKeyHandles} {regA : Nat} {mh : PQXDH.PreKeyMsgHandles}
-    {pqIdx : Nat} {spqrMsgIdx : UInt32}
-    (w : BobStartOk tr b a kh regA mh pqIdx spqrMsgIdx) :
-    ∃ ikm_w e_w,
-      e_w = (PQXDH.errToOption (DY.PQKem.kemDecap w.pqsk w.ct)).getD
-        (DY.PQKem.kemRejKey w.pqsk w.ct) ∧
-      ikm_w = pqxdhIkm (agree w.ikAPk w.spk) (agree w.ek w.ikB) (agree w.ek w.spk)
-        (w.opk.map (agree w.ek ·)) e_w ∧
+    {pqIdx : Nat} {spqrMsgIdx : UInt32} (w : BobStartOk tr b a kh regA mh pqIdx spqrMsgIdx) :
+    ∃ ikm_w e_w, e_w = (PQXDH.errToOption (DY.PQKem.kemDecap w.pqsk w.ct)).getD (DY.PQKem.kemRejKey w.pqsk w.ct) ∧
+      ikm_w = pqxdhIkm (agree w.ikAPk w.spk) (agree w.ek w.ikB) (agree w.ek w.spk) (w.opk.map (agree w.ek ·)) e_w ∧
       w.keys = pqxdhKdf ikm_w ∧
       CompChainRootFrom1 (DY.DiffieHellman.dh (DY.X25519.normalizeX25519Key w.msg.ratchetKey) w.spk)
         ikm_w 1 (bobRatchetedChain w.out.keys w.msg.ratchetKey w.out.spkSk).chainKey := by
@@ -138,24 +130,20 @@ theorem rpkSF_bobRatchetedChain_root {tr : ExecTrace} {b a : Participant}
 
 /-- If a responder `CompSessionAt tr₀ s doneIdx ikm dh₁` has `ikm` equal to `w`'s PQXDH IKM,
 then its `BobDone` event at `doneIdx` has base key `w.ek`, so `w.ek ∈ bobDoneBaseKeys tr₀`. -/
-theorem rpkSF_mem_bobDoneBaseKeys_of_sessionAt_ikm_eq {tr₀ tr : ExecTrace}
-    (hreach : tr₀.Reachable reachability)
+theorem rpkSF_mem_bobDoneBaseKeys_of_sessionAt_ikm_eq {tr₀ tr : ExecTrace} (hreach : tr₀.Reachable reachability)
     {b a : Participant} {kh : PQXDH.BobKeyHandles} {regA : Nat}
     {mh : PQXDH.PreKeyMsgHandles} {pqIdx : Nat} {spqrMsgIdx : UInt32}
     (w : BobStartOk tr b a kh regA mh pqIdx spqrMsgIdx)
     {s : SessionInfo} (hs_resp : s.initiator = false)
-    {doneIdx : Nat} {ikm dh₁ : DY.Bytes}
-    (hs : CompSessionAt tr₀ s doneIdx ikm dh₁)
-    {e_w : DY.Bytes}
-    (hikm_w : ikm = pqxdhIkm (agree w.ikAPk w.spk) (agree w.ek w.ikB) (agree w.ek w.spk)
+    {doneIdx : Nat} {ikm dh₁ : DY.Bytes} (hs : CompSessionAt tr₀ s doneIdx ikm dh₁)
+    {e_w : DY.Bytes} (hikm_w : ikm = pqxdhIkm (agree w.ikAPk w.spk) (agree w.ek w.ikB) (agree w.ek w.spk)
       (w.opk.map (agree w.ek ·)) e_w) :
     w.ek ∈ bobDoneBaseKeys tr₀ := by
   obtain ⟨_, _, hrole⟩ := hs
   simp only [hs_resp, Bool.false_eq_true, ↓reduceIte] at hrole
   obtain ⟨b', a', t_spk, ikB', ikA', spkSk', pqsk', opk', ek', ct', dh4', e',
     _, _, hne_ik_spk, hevB, _, _, hikm', _⟩ := hrole
-  have hikm_eq :
-      pqxdhIkm (DY.DiffieHellman.dh (DY.X25519.normalizeX25519Key ikA') spkSk')
+  have hikm_eq : pqxdhIkm (DY.DiffieHellman.dh (DY.X25519.normalizeX25519Key ikA') spkSk')
         (DY.DiffieHellman.dh (DY.X25519.normalizeX25519Key ek') ikB')
         (DY.DiffieHellman.dh (DY.X25519.normalizeX25519Key ek') spkSk')
         dh4' e' =
@@ -174,11 +162,9 @@ theorem rpkSF_mem_bobDoneBaseKeys_of_sessionAt_ikm_eq {tr₀ tr : ExecTrace}
     · exact hne_spk (dhPk_inj h1).symm
     · exact hne_ik_spk h2
   subst hspk_eq
-  have hx_eq : DY.X25519.normalizeX25519Key ek' = DY.X25519.normalizeX25519Key w.ek :=
-    dh_right_inj hdh3_eq
+  have hx_eq : DY.X25519.normalizeX25519Key ek' = DY.X25519.normalizeX25519Key w.ek := dh_right_inj hdh3_eq
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hcan', -⟩ :=
-    (_root_.Symbolic.Swarm.COMPOSED.CompInv.spqrInv_of_reachable tr₀ hreach).bobDone
-      _ _ _ _ _ _ _ _ _ _ doneIdx hevB
+    (_root_.Symbolic.Swarm.COMPOSED.CompInv.spqrInv_of_reachable tr₀ hreach).bobDone _ _ _ _ _ _ _ _ _ _ doneIdx hevB
   have hek_eq : ek' = w.ek := by
     rw [← x25519Key_of_isCanonicalKey hcan', ← x25519Key_of_isCanonicalKey w.hcan, hx_eq]
   subst hek_eq
@@ -191,34 +177,26 @@ theorem rpk_skipped_fresh {interpretation : ExternInterpretation} {r : ProtocolS
     {who : List Participant} {g : Ghost} {ms₀ pre post : List Move} {acc : List MachineEvent}
     {b d pt : HwBytes} {kh : PQXDH.BobKeyHandles} {regA : Nat}
     {mh : PQXDH.PreKeyMsgHandles} {pqIdx : Nat} {spqrMsgIdx : UInt32} {shown : Nat}
-    {accepted : List HwBytes} {q : PreKeyFields}
-    (hB : XplBlock interpretation r S who g ms₀
+    {accepted : List HwBytes} {q : PreKeyFields} (hB : XplBlock interpretation r S who g ms₀
       (pre ++ Move.bobStart r.bob r.alice kh regA mh pqIdx spqrMsgIdx shown :: post)
       acc [.recv b, .rng d, .accept pt])
     (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
     (w : BobStartOk (runTraceMoves r (ms₀ ++ pre)) r.bob r.alice kh regA mh pqIdx spqrMsgIdx)
     (ha2₀ : ∀ ek ∈ bobDoneBaseKeys (runTraceMoves r ms₀), ecKey (gamma interpretation S g ek) ∈ accepted)
-    (hq : parsePreKeyWire b = some q)
-    (hfresh : q.baseKey.take 33 ∉ accepted) :
-    ∀ j < w.msg.counter.toNat,
-      receiverKeyUsedB (runTraceMoves r (ms₀ ++ pre))
-        ((rpkR_finalSt w).sessionInfo r.bob)
-        (kdfCk (chainKeyAt
-          (bobRatchetedChain w.out.keys w.msg.ratchetKey w.out.spkSk).chainKey j)).2
+    (hq : parsePreKeyWire b = some q) (hfresh : q.baseKey.take 33 ∉ accepted) :
+    ∀ j < w.msg.counter.toNat, receiverKeyUsedB (runTraceMoves r (ms₀ ++ pre)) ((rpkR_finalSt w).sessionInfo r.bob)
+        (kdfCk (chainKeyAt (bobRatchetedChain w.out.keys w.msg.ratchetKey w.out.spkSk).chainKey j)).2
         (UInt32.ofNat j) 2 = false := by
   intro j _
   apply TR.receiverKeyUsedB_false_of_no_messageKey_tr
   intro pqSalt n rIdx pIdx i hev
-  have hev₀ : (runTraceMoves r ms₀).EventLoggedAt
-      (TREvent.MessageKey ((rpkR_finalSt w).sessionInfo r.bob) .receiver
-        (kdfCk (chainKeyAt
-          (bobRatchetedChain w.out.keys w.msg.ratchetKey w.out.spkSk).chainKey j)).2
+  have hev₀ : (runTraceMoves r ms₀).EventLoggedAt (TREvent.MessageKey ((rpkR_finalSt w).sessionInfo r.bob) .receiver
+        (kdfCk (chainKeyAt (bobRatchetedChain w.out.keys w.msg.ratchetKey w.out.spkSk).chainKey j)).2
         pqSalt n rIdx pIdx) i :=
     rpkSF_eventLoggedAt_tr_of_quietPre hpre hev
   have hreach₀ : (runTraceMoves r ms₀).Reachable reachability :=
     matchedPrefix_prefix_reachable hB.pre ms₀ [] (List.append_nil _).symm
-  obtain ⟨_, _, doneIdx, ikm, dh₁, ck₀, hs, hroot, hseed⟩ :=
-    (compScheduleInv_reachable hreach₀).eventOK _ ⟨i, hev₀⟩
+  obtain ⟨_, _, doneIdx, ikm, dh₁, ck₀, hs, hroot, hseed⟩ := (compScheduleInv_reachable hreach₀).eventOK _ ⟨i, hev₀⟩
   obtain ⟨ikm_w, e_w, _, hikm_w_def, _, hroot_w⟩ := rpkSF_bobRatchetedChain_root w
   have hck_eq : chainKeyAt (bobRatchetedChain w.out.keys w.msg.ratchetKey w.out.spkSk).chainKey j =
       chainKeyAt ck₀ n.toNat :=
@@ -233,11 +211,9 @@ theorem rpk_skipped_fresh {interpretation : ExternInterpretation} {r : ProtocolS
   have hshown : 1 ≤ shown := rpkT_bobStart_shown_pos hB
   obtain ⟨k, rfl⟩ : ∃ k, shown = k + 1 := ⟨shown - 1, (Nat.sub_add_cancel hshown).symm⟩
   have hF : List.Forall₂ (EventMatchesEntry interpretation r S g) [.recv b, .rng d, .accept pt]
-      ((Move.bobStart r.bob r.alice kh regA mh pqIdx spqrMsgIdx (k + 1)).vis
-        (runTraceMoves r (ms₀ ++ pre))) :=
+      ((Move.bobStart r.bob r.alice kh regA mh pqIdx spqrMsgIdx (k + 1)).vis (runTraceMoves r (ms₀ ++ pre))) :=
     (rpkT_bobStart_block hB hpre).1
-  have hγ : ecKey (gamma interpretation S g w.ek) = q.baseKey.take 33 :=
-    rpkT_bobStart_gamma w hF hq
+  have hγ : ecKey (gamma interpretation S g w.ek) = q.baseKey.take 33 := rpkT_bobStart_gamma w hF hq
   have hmem_acc : q.baseKey.take 33 ∈ accepted := hγ ▸ ha2₀ w.ek hek_mem
   exact hfresh hmem_acc
 

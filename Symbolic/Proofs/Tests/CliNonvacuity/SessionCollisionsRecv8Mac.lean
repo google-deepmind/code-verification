@@ -95,16 +95,13 @@ open Symbolic.Proofs.Tests.CliNonvacuity.RecvNoCollision (extractMacSeed? noMacF
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionDefs (r0 S0 myGhost)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux (trAt saltsAt)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionSteps
-  (msg2Sig
-   kemDecap_eq_fast symDec_eq_fast
-   ite_sessionInfo_eq_fast ite_bytes_composed_eq_fast ite_bytes_tr_eq_fast)
+  (msg2Sig kemDecap_eq_fast symDec_eq_fast ite_sessionInfo_eq_fast ite_bytes_composed_eq_fast ite_bytes_tr_eq_fast)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsAux
   (decide_bytes_composed_eq_fast decide_bytes_tr_eq_fast decide_bytes_pq_eq_fast
    saltsAt_10_eq pqSecretsList storedStates_trAt_10
    whisperTrialsNoSkipped whisperTrials_trAt_10)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.Checkers
-  (noMemoCollisionHsTableBool noMemoCollisionTableBool noMacForgeryTableBool
-   noMacForgeryBool_of_tableBool)
+  (noMemoCollisionHsTableBool noMemoCollisionTableBool noMacForgeryTableBool noMacForgeryBool_of_tableBool)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.Cli
   (gamma_comp_eq_cliGamma)
 
@@ -134,13 +131,11 @@ local macro "close_eval_table" : tactic =>
       decide_nvVec3168_self, decide_nvEk1152_self, decide_nvDk2400_self,
       decide_nvEk1152_nvDk2400, decide_nvDk2400_nvEk1152]))
 
-theorem noRecvMac_call8 :
-    noMacForgeryBool myInterp S0 myGhost (saltsAt 10) msg2Sig
+theorem noRecvMac_call8 : noMacForgeryBool myInterp S0 myGhost (saltsAt 10) msg2Sig
       (whisperTrials myInterp r0 S0 myGhost (trAt 10) msg2Sig) = true := by
   rw [r0_eq_comp, S0_eq_comp, myGhost_eq_comp]
   refine noMacForgeryBool_of_tableBool gamma_comp_eq_cliGamma ?_
-  simp (config := { zeta := false }) only [
-    whisperTrials_trAt_10, whisperTrialsNoSkipped, ownKeys, availableStates,
+  simp (config := { zeta := false }) only [ whisperTrials_trAt_10, whisperTrialsNoSkipped, ownKeys, availableStates,
     storedStates_trAt_10, saltsAt_10_eq]
   close_eval_table; decide +kernel
 

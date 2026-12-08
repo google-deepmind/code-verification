@@ -9,19 +9,17 @@ limitations under the License.
 
 module
 
-public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagBuckets
+public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagData
 public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagTree
-public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvMemoTermAt
 public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvMemoTrialsData0
-public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvMemoTrialsData1
 
 /-!
-# Receiver Trial `SafeMemo` Witness Bridge
+# Receiver Trial DAG Tables and Checkers
 
-Assembles `trialRowTree` from `trialSubTree0` and `trialSubTree1` and verifies by kernel
-computation (`all_seed_entries_ok`) that each `(nSalts, seed, pIk, mIk, wire)` tuple in
-`allSeedEntries` maps its `trMsgKeys` and `computeMac` nodes into the DAG. Lifts a matching tuple
-to `SafeMemo` across `trialTerms salts msg ctx` (`safeMemo_of_seedTrialOk`).
+Assembles `trialRowTree` from `trialSubTree0` and `trialSubTree1`, defines `DagOp` predicates
+(`isKdfOp`, `isConcatOp`, `isTrunc8Op`, `isLitOp`), and verifies by kernel computation
+(`all_seed_entries_ok`) that every `(nSalts, seed, pIk, mIk, wire)` tuple in `allSeedEntries` maps
+its `trMsgKeys` and `computeMac` nodes into the DAG.
 -/
 
 @[expose] public section
@@ -30,24 +28,12 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoTrials
 
-open DY (Bytes)
-open DY.Libsignal.TripleRatchet (TRSignalMsg trMsgKeys computeMac)
-open DY.Libsignal.Composed.Refinement (OpaqueSymbolSemantics Ghost TrialCtx trialTerms)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagDefs (DagOp)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagTree (BinTree btGet)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagData
-  (dagSize dagOp dagBytes wmkInfo1Id wmkInfo2Id wmkInfo3Id honestSaltIds)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagBuckets (dag_nodes_ok)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoCombinators
-  (SafeMemo TermAt)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoTermAt
-  (termAt_lit termAt_concat termAt_trMsgKeys termAt_computeMac safeMemo_trialTerms)
+  (dagSize dagOp wmkInfo1Id wmkInfo2Id wmkInfo3Id honestSaltIds)
 open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoTrialsData0
-  (TrialRow defaultTrialRow trialSubTree0)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoTrialsData1
-  (trialSubTree1)
-
-def trialRowTree : BinTree TrialRow := .branch trialSubTree0 trialSubTree1
+  (TrialRow defaultTrialRow trialRowTree)
 
 def getTrialRow (ri : Nat) : TrialRow :=
   (btGet 10 trialRowTree ri).getD defaultTrialRow
@@ -194,116 +180,5 @@ theorem all_seed_entries_ok : ∀ e ∈ allSeedEntries, seedEntryOk e = true := 
     exact seedEntryOk_of_slice seedSlice_1 (by omega) hs1 heq
   else
     exact seedEntryOk_of_slice seedSlice_2 (by omega) hlt heq
-
-private theorem kdf_of_isKdfOp {op : DagOp} {a b : Nat} (h : isKdfOp op a b = true) :
-    op = .kdf a b := by
-  cases op <;> simp [isKdfOp] at h; obtain ⟨rfl, rfl⟩ := h; rfl
-
-private theorem concat_of_isConcatOp {op : DagOp} {l r : Nat} (h : isConcatOp op l r = true) :
-    op = .concat l r := by
-  cases op <;> simp [isConcatOp] at h; obtain ⟨rfl, rfl⟩ := h; rfl
-
-private theorem trunc8_of_isTrunc8Op {op : DagOp} {a : Nat} (h : isTrunc8Op op a = true) :
-    op = .trunc8 a := by
-  cases op <;> simp [isTrunc8Op] at h; subst h; rfl
-
-private theorem lit_of_isLitOp {op : DagOp} {v : DY.Libsignal.HwBytes} (h : isLitOp op v = true) :
-    op = .lit v := by
-  cases op <;> simp [isLitOp] at h; subst h; rfl
-
-theorem termAt_strLit {S : OpaqueSymbolSemantics} {g : Ghost} {pts : List Bytes}
-    {s : String} {id : Nat} (hid : id < dagSize)
-    (hop : isLitOp (dagOp id) (DY.Libsignal.Composed.Refinement.ofByteArray s.toList.utf8Encode) = true) :
-    TermAt dagSize dagOp dagBytes S g pts (DY.Libsignal.TripleRatchet.lit s) id := by
-  have hs : s.toUTF8 = s.toList.utf8Encode := by
-    conv_lhs => rw [← String.ofList_toList (s := s)]
-    rw [String.toUTF8_eq_toByteArray, String.toByteArray_ofList]
-  exact termAt_lit dag_nodes_ok hid (by rw [hs]; exact lit_of_isLitOp hop)
-
-theorem wmkInfo_termAt (S : OpaqueSymbolSemantics) (g : Ghost) (pts : List Bytes) :
-    TermAt dagSize dagOp dagBytes S g pts
-      (DY.Concat.concat (DY.Libsignal.TripleRatchet.lit "WhisperMessageKeys")
-        (DY.Libsignal.TripleRatchet.litByte 1)) wmkInfo1Id ∧
-    TermAt dagSize dagOp dagBytes S g pts
-      (DY.Concat.concat (DY.Libsignal.TripleRatchet.lit "WhisperMessageKeys")
-        (DY.Libsignal.TripleRatchet.litByte 2)) wmkInfo2Id ∧
-    TermAt dagSize dagOp dagBytes S g pts
-      (DY.Concat.concat (DY.Libsignal.TripleRatchet.lit "WhisperMessageKeys")
-        (DY.Libsignal.TripleRatchet.litByte 3)) wmkInfo3Id := by
-  have hl : TermAt dagSize dagOp dagBytes S g pts
-      (DY.Libsignal.TripleRatchet.lit "WhisperMessageKeys") 11 :=
-    termAt_strLit (by decide) (by decide +kernel)
-  have hb1 : TermAt dagSize dagOp dagBytes S g pts
-      (DY.Libsignal.TripleRatchet.litByte 1) 2 :=
-    termAt_lit dag_nodes_ok (by decide) (lit_of_isLitOp (by decide +kernel))
-  have hb2 : TermAt dagSize dagOp dagBytes S g pts
-      (DY.Libsignal.TripleRatchet.litByte 2) 3 :=
-    termAt_lit dag_nodes_ok (by decide) (lit_of_isLitOp (by decide +kernel))
-  have hb3 : TermAt dagSize dagOp dagBytes S g pts
-      (DY.Libsignal.TripleRatchet.litByte 3) 4 :=
-    termAt_lit dag_nodes_ok (by decide) (lit_of_isLitOp (by decide +kernel))
-  exact ⟨termAt_concat dag_nodes_ok (by decide) (concat_of_isConcatOp (by decide +kernel)) hl hb1,
-         termAt_concat dag_nodes_ok (by decide) (concat_of_isConcatOp (by decide +kernel)) hl hb2,
-         termAt_concat dag_nodes_ok (by decide) (concat_of_isConcatOp (by decide +kernel)) hl hb3⟩
-
-theorem safeMemo_of_trialRowMatches {S : OpaqueSymbolSemantics} {g : Ghost} {pts : List Bytes}
-    {salt seed pIk mIk wire : Bytes} {salt_id seed_id pIk_id mIk_id wire_id : Nat}
-    {row : TrialRow}
-    (hrow : trialRowMatches salt_id seed_id pIk_id mIk_id wire_id row = true)
-    (hsalt : TermAt dagSize dagOp dagBytes S g pts salt salt_id)
-    (hseed : TermAt dagSize dagOp dagBytes S g pts seed seed_id)
-    (hpIk : TermAt dagSize dagOp dagBytes S g pts pIk pIk_id)
-    (hmIk : TermAt dagSize dagOp dagBytes S g pts mIk mIk_id)
-    (hwire : TermAt dagSize dagOp dagBytes S g pts wire wire_id) :
-    SafeMemo dagSize dagOp dagBytes S g pts (trMsgKeys salt seed).cipherKey ∧
-    SafeMemo dagSize dagOp dagBytes S g pts (trMsgKeys salt seed).macKey ∧
-    SafeMemo dagSize dagOp dagBytes S g pts (trMsgKeys salt seed).iv ∧
-    SafeMemo dagSize dagOp dagBytes S g pts
-      (computeMac (trMsgKeys salt seed).macKey pIk mIk wire) := by
-  unfold trialRowMatches at hrow
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hrow
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, _⟩, _⟩,
-    hprk_lt⟩, hprk_op⟩, hck_lt⟩, hck_op⟩, hc2_lt⟩, hc2_op⟩, hmk_lt⟩, hmk_op⟩,
-    hc3_lt⟩, hc3_op⟩, hiv_lt⟩, hiv_op⟩, hmiR_lt⟩, hmiR_op⟩, hmi_lt⟩, hmi_op⟩,
-    hfmac_lt⟩, hfmac_op⟩, hmac_lt⟩, hmac_op⟩ := hrow
-  obtain ⟨hi1, hi2, hi3⟩ := wmkInfo_termAt S g pts
-  obtain ⟨tck, tmk, tiv⟩ := termAt_trMsgKeys dag_nodes_ok hi1 hi2 hi3
-    ⟨hprk_lt, kdf_of_isKdfOp hprk_op⟩ ⟨hck_lt, kdf_of_isKdfOp hck_op⟩
-    ⟨hc2_lt, concat_of_isConcatOp hc2_op⟩ ⟨hmk_lt, kdf_of_isKdfOp hmk_op⟩
-    ⟨hc3_lt, concat_of_isConcatOp hc3_op⟩ ⟨hiv_lt, kdf_of_isKdfOp hiv_op⟩ hsalt hseed
-  have tmac := termAt_computeMac dag_nodes_ok
-    ⟨hmiR_lt, concat_of_isConcatOp hmiR_op⟩ ⟨hmi_lt, concat_of_isConcatOp hmi_op⟩
-    ⟨hfmac_lt, kdf_of_isKdfOp hfmac_op⟩ ⟨hmac_lt, trunc8_of_isTrunc8Op hmac_op⟩
-    tmk hpIk hmIk hwire
-  exact ⟨tck.safeMemo, tmk.safeMemo, tiv.safeMemo, tmac.safeMemo⟩
-
-theorem safeMemo_of_seedTrialOk {S : OpaqueSymbolSemantics} {g : Ghost} {pts : List Bytes}
-    {salts : List Bytes} {msg : TRSignalMsg} {ctx : TrialCtx}
-    {nSalts seed_id pIk_id mIk_id wire_id : Nat}
-    (htup : (nSalts, seed_id, pIk_id, mIk_id, wire_id) ∈ allSeedTuples)
-    (hsalts : ∀ salt ∈ salts, ∃ s_id ∈ honestSaltIds.take nSalts,
-      TermAt dagSize dagOp dagBytes S g pts salt s_id)
-    (hextra : ∀ t ∈ ctx.extra, SafeMemo dagSize dagOp dagBytes S g pts t)
-    (hct : SafeMemo dagSize dagOp dagBytes S g pts msg.ciphertext)
-    (hpIk : TermAt dagSize dagOp dagBytes S g pts ctx.peerIk pIk_id)
-    (hmIk : TermAt dagSize dagOp dagBytes S g pts ctx.myIk mIk_id)
-    (hwire : TermAt dagSize dagOp dagBytes S g pts msg.wire wire_id)
-    (hseed : ∀ seed, ctx.seed? = some seed →
-      TermAt dagSize dagOp dagBytes S g pts seed seed_id) :
-    ∀ t ∈ trialTerms salts msg ctx, SafeMemo dagSize dagOp dagBytes S g pts t := by
-  unfold allSeedTuples at htup
-  obtain ⟨⟨n', sd', p', m', w', ris⟩, hent, heq⟩ := List.mem_map.mp htup
-  simp only [Prod.mk.injEq] at heq
-  obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := heq
-  have hok := all_seed_entries_ok _ hent
-  unfold seedEntryOk at hok
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
-  obtain ⟨hmap, hall⟩ := hok
-  refine safeMemo_trialTerms hextra hct (fun seed hs salt hsalt_mem => ?_)
-  obtain ⟨s_id, hs_mem, tsalt⟩ := hsalts salt hsalt_mem
-  rw [← hmap] at hs_mem
-  obtain ⟨ri, hri_mem, rfl⟩ := List.mem_map.mp hs_mem
-  have hrow := List.all_eq_true.mp hall ri hri_mem
-  exact safeMemo_of_trialRowMatches hrow tsalt (hseed seed hs) hpIk hmIk hwire
 
 end Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoTrials

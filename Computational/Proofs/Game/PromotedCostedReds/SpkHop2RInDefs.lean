@@ -28,6 +28,8 @@ import Computational.Proofs.ReductionDsl.Bridge
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.ReductionDsl.SM.GameCosted
+import Computational.Proofs.Game.PromotedCostedReds.SpkLeakRedRInDefs
+import Computational.Proofs.Tactics.RdslBoundTactic
 
 /-!
 # Promoted `CostedReduction` Witnesses for `hop2PrgRedK` and `hop2PrfRedK`
@@ -559,21 +561,8 @@ theorem eval_hop2InitAliceE2EE {Γ : List (Ty ESig)}
       let sess := ((SessionState.new currentVersion idA idB rk1
         (spqrV1Init C.F K .a2b pqr)).addReceiverChain spk ⟨ck0, 0⟩).setSenderChain
         sendingRatchetKey ⟨ck1, 0⟩
-      (⟨.A, sess.setUnacknowledgedPreKeyMessage, 0, [0]⟩ : GhostState Bytes) := by
-  rcases hids : idsE.eval ρ with ⟨idA, idB⟩
-  rcases hkeys : keysE.eval ρ with ⟨x, ⟨⟨rk1, ck1⟩, ⟨ck0, ⟨alice, pqr⟩⟩⟩⟩
-  simp only [hop2InitAliceE2EE, Expr.eval, Expr.v0, Env.get, hids, hkeys,
-    eval_e2eCryptoOp, eval_e2ePureOp, E2EPureOp.eval]
-  have hspqr : E2ECryptoOp.eval ℓ zeroPqxdhPrims C K .spqrV1InitOp (true, pqr) =
-      spqrV1Init C.F K .a2b pqr :=
-    spqrV1InitOp_eval_lossless ℓ zeroPqxdhPrims C K true pqr
-  rw [hspqr]
-  dsimp only [E2ECryptoOp.eval, CryptoVerification.E2E.Costed.ghostJoinEval,
-    CryptoVerification.E2E.Costed.boolToParty, Option.map, List.take, List.map,
-    SessionState.new, SessionState.addReceiverChain, SessionState.setSenderChain,
-    SessionState.setUnacknowledgedPreKeyMessage]
-  have h5 : ¬ (maxReceiverChains < 1) := by decide
-  simp [h5]
+      (⟨.A, sess.setUnacknowledgedPreKeyMessage, 0, [0]⟩ : GhostState Bytes) :=
+  SpkLeakRedRInDefs.eval_spkInitAliceE2EE (Pt := Pt) (C := C) (K := K) (decT := decT) (encT := encT) idsE keysE ρ
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem cost_hop2InitAliceE2EE {Γ : List (Ty ESig)}
@@ -585,10 +574,8 @@ theorem cost_hop2InitAliceE2EE {Γ : List (Ty ESig)}
           (.prod CryptoVerification.E2E.Costed.BV256
             (.prod CryptoVerification.E2E.Costed.BV256 CryptoVerification.E2E.Costed.BV256))))) :
     (hop2InitAliceE2EE (C := C) (K := K) (decT := decT) (encT := encT) idsE keysE).cost ≤
-      idsE.cost + keysE.cost + 31500 := by
-  simp only [hop2InitAliceE2EE, Expr.cost, Expr.v0, cost_e2eCryptoOp, E2ECryptoOp.cost,
-    cost_e2ePureOp, E2EPureOp.cost, bits, show Nat.log 2 0 = 0 from rfl]
-  omega
+      idsE.cost + keysE.cost + 31500 :=
+  SpkLeakRedRInDefs.cost_spkInitAliceE2EE (Pt := Pt) (C := C) (K := K) (decT := decT) (encT := encT) idsE keysE
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem size_hop2InitAliceE2EE {Γ : List (Ty ESig)}
@@ -600,10 +587,8 @@ theorem size_hop2InitAliceE2EE {Γ : List (Ty ESig)}
           (.prod CryptoVerification.E2E.Costed.BV256
             (.prod CryptoVerification.E2E.Costed.BV256 CryptoVerification.E2E.Costed.BV256))))) :
     (hop2InitAliceE2EE (C := C) (K := K) (decT := decT) (encT := encT) idsE keysE).size ≤
-      idsE.size + keysE.size + 150 := by
-  simp only [hop2InitAliceE2EE, Expr.size, Expr.v0, size_e2eCryptoOp, size_e2ePureOp,
-    E2EPureOp.opSize, show bits 0 = 1 from rfl]
-  omega
+      idsE.size + keysE.size + 150 :=
+  SpkLeakRedRInDefs.size_spkInitAliceE2EE (Pt := Pt) (C := C) (K := K) (decT := decT) (encT := encT) idsE keysE
 
 @[expose] def hop2InitGsE2EE (idA idB : IdentityKey) :
     Expr EOps [hop2InitArgT ℓ] (e2eGsTy ℓ) :=
@@ -654,70 +639,21 @@ theorem eval_hop2InitGsE2EE (idA idB : IdentityKey)
       let stA : GhostState Bytes := ⟨.A, sess.setUnacknowledgedPreKeyMessage, 0, [0]⟩
       let stB : GhostState Bytes := P.initB ⟨0, ck0, x, alice, pqr⟩
       e2eGsEnc ({ st := fun Q => match Q with | .A => stA | .B => stB, b := b } :
-        GameState (GhostState Bytes) (Plain ℓ) Bytes) := by
-  let ρ : Env [hop2InitArgT ℓ] := .cons (b, (x, ((rk1, ck1), (ck0, (alice, pqr))))) .nil
-  have ha := eval_hop2InitAliceE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-    (idKeyPairLitE idA idB) (.snd .v0) ρ
-  have hb := eval_initFixedSpkBobE (ℓ := ℓ) (P := zeroPqxdhPrims) (C := C) (K := K)
-    (decT := decT) (encT := encT) (idKeyPairLitE idA idB)
-    (.pair (.fst (.snd .v0))
-      (.pair (.pair (e2ePureOp (.bv256Lit 0) .unit) (.fst (.snd (.snd (.snd .v0)))))
-        (.snd (.snd (.snd (.snd (.snd .v0))))))) ρ alice
-  simp only [ρ, Expr.eval, Expr.v0, Env.get, eval_idKeyPairLitE, eval_e2ePureOp,
-    E2EPureOp.eval] at ha hb
-  dsimp only [hop2InitGsE2EE]
-  simp only [Expr.eval, Expr.v0, Env.get, ha, hb]
-  rfl
+        GameState (GhostState Bytes) (Plain ℓ) Bytes) :=
+  SpkLeakRedRInDefs.eval_spkInitGsE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
+    idA idB b x rk1 ck1 ck0 alice pqr
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem cost_hop2InitGsE2EE (idA idB : IdentityKey) :
     (hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB).cost ≤
-      63800 := by
-  have hids := cost_idKeyPairLitE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-    (Γ := [hop2InitArgT ℓ]) idA idB
-  have ha := cost_hop2InitAliceE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-    (Γ := [hop2InitArgT ℓ]) (idKeyPairLitE idA idB) (.snd .v0)
-  have hb := cost_initFixedSpkBobE (ℓ := ℓ) (P := zeroPqxdhPrims) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := [hop2InitArgT ℓ]) (idKeyPairLitE idA idB)
-    (.pair (.fst (.snd .v0))
-      (.pair (.pair (e2ePureOp (.bv256Lit 0) .unit) (.fst (.snd (.snd (.snd .v0)))))
-        (.snd (.snd (.snd (.snd (.snd .v0)))))))
-  simp only [hop2InitGsE2EE, Expr.cost, Expr.v0, cost_e2ePureOp, E2EPureOp.cost, bits,
-    show Nat.log 2 0 = 0 from rfl] at ha hb ⊢
-  omega
-
-open Computational.Proofs.E2E.Dsl.PqxdhSimTypes (Ext v eLet) in
-omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
-private theorem size_initFixedSpkBobE_le {Γ : List (Ty ESig)}
-    (idsE : Expr EOps Γ (.prod CryptoVerification.E2E.Costed.IdKey
-      CryptoVerification.E2E.Costed.IdKey))
-    (keysE : Expr EOps Γ
-      (.prod CryptoVerification.E2E.Costed.BV256
-        (.prod (.prod CryptoVerification.E2E.Costed.BV256 CryptoVerification.E2E.Costed.BV256)
-          CryptoVerification.E2E.Costed.BV256))) :
-    (initFixedSpkBobE (ℓ := ℓ) (P := zeroPqxdhPrims) (C := C) (K := K)
-      (decT := decT) (encT := encT) idsE keysE).size ≤
-      idsE.size + keysE.size + 130 := by
-  unfold initFixedSpkBobE
-  dsimp only [v, Ext.wk]
-  simp only [eLet, size_e2eCryptoOp, size_e2ePureOp, E2EPureOp.opSize, Expr.size,
-    show bits 0 = 1 from rfl]
-  omega
+      63800 :=
+  SpkLeakRedRInDefs.cost_spkInitGsE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem size_hop2InitGsE2EE (idA idB : IdentityKey) :
     (hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB).size ≤
-      550 := by
-  have ha := size_hop2InitAliceE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-    (Γ := [hop2InitArgT ℓ]) (idKeyPairLitE idA idB) (.snd .v0)
-  have hb := size_initFixedSpkBobE_le (ℓ := ℓ) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := [hop2InitArgT ℓ]) (idKeyPairLitE idA idB)
-    (.pair (.fst (.snd .v0))
-      (.pair (.pair (e2ePureOp (.bv256Lit 0) .unit) (.fst (.snd (.snd (.snd .v0)))))
-        (.snd (.snd (.snd (.snd (.snd .v0)))))))
-  simp only [hop2InitGsE2EE, Expr.size, Expr.v0, size_idKeyPairLitE, size_e2ePureOp,
-    E2EPureOp.opSize, show bits 0 = 1 from rfl] at ha hb ⊢
-  omega
+      550 :=
+  SpkLeakRedRInDefs.size_spkInitGsE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB
 
 @[expose] def dlPreE2EE (q : ℕ) :
     Expr EOps [.prod (e2eGsTy ℓ) (.prod .bool (CryptoVerification.E2E.Costed.B 32))]
@@ -734,28 +670,14 @@ theorem size_hop2InitGsE2EE (idA idB : IdentityKey) :
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem cost_dlPreE2EE (q : ℕ) :
     (dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q).cost ≤
-      300 + 215 * q := by
-  let t0 : Ty ESig := .prod (e2eGsTy ℓ) (.prod .bool (CryptoVerification.E2E.Costed.B 32))
-  have htr := cost_e2eInTransitE_le (ℓ := ℓ) (P := zeroPqxdhPrims) (C := C) (K := K)
-    (decT := decT) (encT := encT) q
-    (.fst .v0 : Expr EOps [t0] (e2eGsTy ℓ)) (otherE (.fst (.snd .v0))) (.snd (.snd .v0))
-  simp only [dlPreE2EE, otherE, pGet, e2eGsSt, e2eGsWin, e2eRecPos, cost_smRRecvE,
-    Expr.cost, Expr.v0, Expr.v1] at htr ⊢
-  omega
+      300 + 215 * q :=
+  SpkLeakRedRInDefs.cost_dlPreE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem size_dlPreE2EE (q : ℕ) :
     (dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q).size ≤
-      bits q + 200 := by
-  let t0 : Ty ESig := .prod (e2eGsTy ℓ) (.prod .bool (CryptoVerification.E2E.Costed.B 32))
-  have htr := size_e2eInTransitE_le (ℓ := ℓ) (P := zeroPqxdhPrims) (C := C) (K := K)
-    (decT := decT) (encT := encT) q
-    (.fst .v0 : Expr EOps [t0] (e2eGsTy ℓ)) (otherE (.fst (.snd .v0))) (.snd (.snd .v0))
-  have hsm := size_smRRecvE_le (ℓ := ℓ) (O' := EOps)
-    (stT := CryptoVerification.E2E.Costed.GhostStT) (.none : Expr EOps [t0] _)
-  simp only [dlPreE2EE, otherE, pGet, e2eGsSt, e2eGsWin, e2eRecPos,
-    Expr.size, Expr.v0, Expr.v1] at htr hsm ⊢
-  omega
+      bits q + 200 :=
+  (SpkLeakRedRInDefs.size_dlPreE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q).trans (by omega)
 
 @[expose] def dlPostE2EE (q : ℕ) :
     Expr EOps
@@ -780,52 +702,15 @@ theorem size_dlPreE2EE (q : ℕ) :
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem cost_dlPostE2EE (q : ℕ) :
     (dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q).cost ≤
-      900 + 250 * q := by
-  let tIn : Ty ESig :=
-    .prod (.prod (e2eGsTy ℓ) (.prod .bool (CryptoVerification.E2E.Costed.B 32)))
-      (.prod posTy (drRecvOutT ℓ))
-  let tQuad : Ty ESig :=
-    .prod CryptoVerification.E2E.Costed.GhostStT
-      (.prod .nat (.prod .nat CryptoVerification.E2E.Costed.PlainT))
-  have hch := cost_e2eChallContainsE_le (ℓ := ℓ) (O' := EOps) q
-    (.fst (.fst .v1) : Expr EOps [tQuad, tIn] (e2eGsTy ℓ)) (.fst (.snd .v1))
-  have hacc := cost_e2eAcceptE_le (ℓ := ℓ) (O' := EOps) q
-    (.fst (.fst .v1) : Expr EOps [tQuad, tIn] (e2eGsTy ℓ))
-    (.fst (.snd (.fst .v1))) (.fst .v0) (.fst (.snd .v1))
-  simp only [dlPostE2EE, cost_smRRecvE, cost_recvResultRejE, cost_recvResultAccE,
-    Expr.cost, Expr.v0, Expr.v1] at hch hacc ⊢
-  omega
+      900 + 250 * q :=
+  SpkLeakRedRInDefs.cost_dlPostE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem size_dlPostE2EE (q : ℕ) :
     (dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q).size ≤
       4 * bits q + 900 := by
-  let tIn : Ty ESig :=
-    .prod (.prod (e2eGsTy ℓ) (.prod .bool (CryptoVerification.E2E.Costed.B 32)))
-      (.prod posTy (drRecvOutT ℓ))
-  let tQuad : Ty ESig :=
-    .prod CryptoVerification.E2E.Costed.GhostStT
-      (.prod .nat (.prod .nat CryptoVerification.E2E.Costed.PlainT))
-  have hsm0 := size_smRRecvE_le (ℓ := ℓ) (O' := EOps)
-    (stT := CryptoVerification.E2E.Costed.GhostStT)
-    (.some (recvResultRejE (ℓ := ℓ) (O' := EOps) (Γ := [tIn])))
-  have hch := size_e2eChallContainsE_le (ℓ := ℓ) (O' := EOps) q
-    (.fst (.fst .v1) : Expr EOps [tQuad, tIn] (e2eGsTy ℓ)) (.fst (.snd .v1))
-  have hrr := size_recvResultAccE_le (ℓ := ℓ) (O' := EOps)
-    (.fst (.snd .v0) : Expr EOps [tQuad, tIn] .nat) (.fst (.snd (.snd .v0)))
-    (.ite (e2eChallContainsE q (.fst (.fst .v1)) (.fst (.snd .v1))) .none
-      (.some (.snd (.snd (.snd .v0)))))
-  have hsm1 := size_smRRecvE_le (ℓ := ℓ) (O' := EOps)
-    (stT := CryptoVerification.E2E.Costed.GhostStT)
-    (.some (recvResultAccE (.fst (.snd .v0) : Expr EOps [tQuad, tIn] .nat)
-      (.fst (.snd (.snd .v0)))
-      (.ite (e2eChallContainsE q (.fst (.fst .v1)) (.fst (.snd .v1))) .none
-        (.some (.snd (.snd (.snd .v0)))))))
-  have hacc := size_e2eAcceptE_le (ℓ := ℓ) (O' := EOps) q
-    (.fst (.fst .v1) : Expr EOps [tQuad, tIn] (e2eGsTy ℓ))
-    (.fst (.snd (.fst .v1))) (.fst .v0) (.fst (.snd .v1))
-  simp only [dlPostE2EE, size_recvResultRejE, Expr.size, Expr.v0, Expr.v1] at hsm0 hch hrr hsm1 hacc ⊢
-  omega
+  rdsl_ub! using [size_e2eChallContainsE_le (ℓ := ℓ) (O' := EOps) q,
+    size_e2eAcceptE_le (ℓ := ℓ) (O' := EOps) q, size_recvResultRejE (ℓ := ℓ) (O' := EOps)]
 
 @[expose] def ijPreE2EE (q Δ : ℕ) :
     Expr EOps [.prod (e2eGsTy ℓ) (.prod .bool (CryptoVerification.E2E.Costed.B 32))]
@@ -847,32 +732,14 @@ theorem size_dlPostE2EE (q : ℕ) :
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem cost_ijPreE2EE (q Δ : ℕ) :
     (ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q Δ).cost ≤
-      400 + (ℓ / 32 + 1) + 215 * q + bits Δ := by
-  let t0 : Ty ESig := .prod (e2eGsTy ℓ) (.prod .bool (CryptoVerification.E2E.Costed.B 32))
-  have htr := cost_e2eInTransitE_le (ℓ := ℓ) (P := zeroPqxdhPrims) (C := C) (K := K)
-    (decT := decT) (encT := encT) q
-    (.fst .v0 : Expr EOps [t0] (e2eGsTy ℓ)) (otherE (.fst (.snd .v0))) (.snd (.snd .v0))
-  have hsinj := cost_e2eSafeInjE_le (ℓ := ℓ) (O' := EOps) Δ
-    (.fst .v0 : Expr EOps [t0] (e2eGsTy ℓ))
-  simp only [ijPreE2EE, orE, isSomeE, otherE, pGet, e2eGsSt, e2eGsWin,
-    cost_ratchetKeyAdmissibleE, cost_smRRecvE, Expr.cost, Expr.v0] at htr hsinj ⊢
-  omega
+      400 + (ℓ / 32 + 1) + 215 * q + bits Δ :=
+  SpkLeakRedRInDefs.cost_ijPreE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q Δ
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem size_ijPreE2EE (q Δ : ℕ) :
     (ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q Δ).size ≤
-      bits q + bits Δ + 260 := by
-  let t0 : Ty ESig := .prod (e2eGsTy ℓ) (.prod .bool (CryptoVerification.E2E.Costed.B 32))
-  have htr := size_e2eInTransitE_le (ℓ := ℓ) (P := zeroPqxdhPrims) (C := C) (K := K)
-    (decT := decT) (encT := encT) q
-    (.fst .v0 : Expr EOps [t0] (e2eGsTy ℓ)) (otherE (.fst (.snd .v0))) (.snd (.snd .v0))
-  have hsinj := size_e2eSafeInjE_le (ℓ := ℓ) (O' := EOps) Δ
-    (.fst .v0 : Expr EOps [t0] (e2eGsTy ℓ))
-  have hsm := size_smRRecvE_le (ℓ := ℓ) (O' := EOps)
-    (stT := CryptoVerification.E2E.Costed.GhostStT) (.none : Expr EOps [t0] _)
-  simp only [ijPreE2EE, orE, isSomeE, otherE, pGet, e2eGsSt, e2eGsWin,
-    size_ratchetKeyAdmissibleE, Expr.size, Expr.v0] at htr hsinj hsm ⊢
-  omega
+      bits q + bits Δ + 260 :=
+  (SpkLeakRedRInDefs.size_ijPreE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q Δ).trans (by omega)
 
 @[expose] def ijPostHop2E2EE (q Δ qep : ℕ) :
     Expr EOps
@@ -901,58 +768,16 @@ omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem cost_ijPostHop2E2EE (q Δ qep : ℕ) :
     (ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q Δ qep).cost ≤
       1020 + 300 * q + bits Δ + bits (qep + 1) := by
-  let tIn : Ty ESig :=
-    .prod (.prod (e2eGsTy ℓ) (.prod .bool (CryptoVerification.E2E.Costed.B 32))) (drRecvOutT ℓ)
-  let tQuad : Ty ESig :=
-    .prod CryptoVerification.E2E.Costed.GhostStT
-      (.prod .nat (.prod .nat CryptoVerification.E2E.Costed.PlainT))
-  have htriv := cost_e2eTrivialE_le (ℓ := ℓ) (O' := EOps) q Δ
-    (.fst (.fst .v1) : Expr EOps [tQuad, tIn] (e2eGsTy ℓ))
-    (.pair (otherE (.fst (.snd (.fst .v1)))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-  have hacc := cost_e2eAcceptE_le (ℓ := ℓ) (O' := EOps) q
-    (.fst (.fst .v1) : Expr EOps [tQuad, tIn] (e2eGsTy ℓ))
-    (.fst (.snd (.fst .v1))) (.fst .v0)
-    (.pair (otherE (.fst (.snd (.fst .v1)))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-  have hwin := cost_e2eGsSetWin_le (ℓ := ℓ) (O' := EOps)
-    (.fst (.fst .v1) : Expr EOps [tQuad, tIn] (e2eGsTy ℓ)) (.bool true)
-  simp only [ijPostHop2E2EE, otherE, cost_smRRecvE, cost_recvResultRejE, cost_recvResultAccE,
-    Expr.cost, Expr.v0, Expr.v1] at htriv hacc hwin ⊢
-  omega
+  rdsl_ub! using [cost_e2eTrivialE_le (ℓ := ℓ) (O' := EOps) q Δ,
+    cost_e2eAcceptE_le (ℓ := ℓ) (O' := EOps) q, cost_e2eGsSetWin_le (ℓ := ℓ) (O' := EOps)]
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem size_ijPostHop2E2EE (q Δ qep : ℕ) :
     (ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q Δ qep).size ≤
       5 * bits q + bits Δ + bits (qep + 1) + 1300 := by
-  let tIn : Ty ESig :=
-    .prod (.prod (e2eGsTy ℓ) (.prod .bool (CryptoVerification.E2E.Costed.B 32))) (drRecvOutT ℓ)
-  let tQuad : Ty ESig :=
-    .prod CryptoVerification.E2E.Costed.GhostStT
-      (.prod .nat (.prod .nat CryptoVerification.E2E.Costed.PlainT))
-  have hsm0 := size_smRRecvE_le (ℓ := ℓ) (O' := EOps)
-    (stT := CryptoVerification.E2E.Costed.GhostStT)
-    (.some (recvResultRejE (ℓ := ℓ) (O' := EOps) (Γ := [tIn])))
-  have hsm_rej := size_smRRecvE_le (ℓ := ℓ) (O' := EOps)
-    (stT := CryptoVerification.E2E.Costed.GhostStT)
-    (.some (recvResultRejE (ℓ := ℓ) (O' := EOps) (Γ := [tQuad, tIn])))
-  have hrr := size_recvResultAccE_le (ℓ := ℓ) (O' := EOps)
-    (.fst (.snd .v0) : Expr EOps [tQuad, tIn] .nat) (.fst (.snd (.snd .v0)))
-    (.some (.snd (.snd (.snd .v0))))
-  have hsm_acc := size_smRRecvE_le (ℓ := ℓ) (O' := EOps)
-    (stT := CryptoVerification.E2E.Costed.GhostStT)
-    (.some (recvResultAccE (.fst (.snd .v0) : Expr EOps [tQuad, tIn] .nat)
-      (.fst (.snd (.snd .v0))) (.some (.snd (.snd (.snd .v0))))))
-  have htriv := size_e2eTrivialE_le (ℓ := ℓ) (O' := EOps) q Δ
-    (.fst (.fst .v1) : Expr EOps [tQuad, tIn] (e2eGsTy ℓ))
-    (.pair (otherE (.fst (.snd (.fst .v1)))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-  have hacc := size_e2eAcceptE_le (ℓ := ℓ) (O' := EOps) q
-    (.fst (.fst .v1) : Expr EOps [tQuad, tIn] (e2eGsTy ℓ))
-    (.fst (.snd (.fst .v1))) (.fst .v0)
-    (.pair (otherE (.fst (.snd (.fst .v1)))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-  have hwin := size_e2eGsSetWin_le (ℓ := ℓ) (O' := EOps)
-    (.fst (.fst .v1) : Expr EOps [tQuad, tIn] (e2eGsTy ℓ)) (.bool true)
-  simp only [ijPostHop2E2EE, otherE, size_recvResultRejE,
-    Expr.size, Expr.v0, Expr.v1] at hsm0 hsm_rej hrr hsm_acc htriv hacc hwin ⊢
-  omega
+  rdsl_ub! using [size_e2eTrivialE_le (ℓ := ℓ) (O' := EOps) q Δ,
+    size_e2eAcceptE_le (ℓ := ℓ) (O' := EOps) q, size_e2eGsSetWin_le (ℓ := ℓ) (O' := EOps),
+    size_recvResultRejE (ℓ := ℓ) (O' := EOps)]
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem not_partyEnc (p : Party) : Bool.not (partyEnc p) = partyEnc p.other := by
@@ -969,34 +794,9 @@ theorem eval_dlPreE2EE (q : ℕ)
       else
         match st.inTransit party.other c with
         | none => .inl ((none, (none, none)), e2eGsEnc st)
-        | some rec_ => .inr (st.st party, posEnc rec_.pos) := by
-  let t0 : Ty ESig := .prod (e2eGsTy ℓ) (.prod .bool (CryptoVerification.E2E.Costed.B 32))
-  let ρ₁ : Env [t0] := .cons (e2eGsEnc st, (partyEnc party, c)) .nil
-  dsimp only [dlPreE2EE]
-  have hWin : (e2eGsWin (.fst (Expr.v0 (O := EOps)))).eval ρ₁ = st.win := rfl
-  rw [ite_eval, hWin]
-  by_cases hwin : st.win
-  · simp [hwin, Expr.eval, Expr.v0, eval_smRRecvE]
-  · simp only [hwin, Bool.false_eq_true, ↓reduceIte]
-    have hOther : (otherE (.fst (.snd (Expr.v0 (O := EOps))))).eval ρ₁ = partyEnc party.other := by
-      rw [otherE_eval]; exact not_partyEnc party
-    have hInTr := eval_e2eInTransitE (P := zeroPqxdhPrims) (C := C) (K := K)
-      (decT := decT) (encT := encT) q
-      (.fst .v0) (otherE (.fst (.snd .v0))) (.snd (.snd .v0)) ρ₁ st party.other htr rfl hOther
-    have hc1 : (Expr.snd (.snd (Expr.v0 (O := EOps)))).eval ρ₁ = c := rfl
-    rw [hc1] at hInTr
-    dsimp only [Expr.eval]
-    rw [hInTr]
-    cases st.inTransit party.other c with
-    | none => rfl
-    | some rec_ =>
-      let ρ₂ : Env [e2eRecTy ℓ, t0] := .cons (e2eRecEncWith st.comp rec_) ρ₁
-      have hpGet := pGet_eval (e2eGsSt (.fst (Expr.v1 (O := EOps)))) (.fst (.snd .v1))
-        ρ₂ st.st party rfl rfl
-      change Sum.inr ((pGet (e2eGsSt (.fst .v1)) (.fst (.snd .v1))).eval ρ₂,
-          (e2eRecPos .v0).eval ρ₂) = _
-      rw [hpGet]
-      rfl
+        | some rec_ => .inr (st.st party, posEnc rec_.pos) :=
+  SpkLeakRedRInDefs.eval_dlPreE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
+    q st party c htr
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem eval_dlPostE2EE (q : ℕ)
@@ -1011,29 +811,9 @@ theorem eval_dlPostE2EE (q : ℕ)
       | some (st', (t', (i', m'))) =>
         let mOut := if st.chall.contains rpos then none else some m'
         ((none, (some (recvResultEnc (.accepted t' i' mOut)), none)),
-          e2eGsEnc (st.accept party st' rpos)) := by
-  let tIn : Ty ESig :=
-    .prod (.prod (e2eGsTy ℓ) (.prod .bool (CryptoVerification.E2E.Costed.B 32)))
-      (.prod posTy (drRecvOutT ℓ))
-  let ρ₁ : Env [tIn] := .cons ((e2eGsEnc st, (partyEnc party, c)), (posEnc rpos, out)) .nil
-  dsimp only [dlPostE2EE]
-  rcases out with _ | ⟨st', t', i', m'⟩
-  · rfl
-  · let tQuad : Ty ESig :=
-      .prod CryptoVerification.E2E.Costed.GhostStT
-        (.prod .nat (.prod .nat CryptoVerification.E2E.Costed.PlainT))
-    let ρ₂ : Env [tQuad, tIn] := .cons (st', (t', (i', m'))) ρ₁
-    have hChall := eval_e2eChallContainsE (O' := EOps) q (.fst (.fst .v1)) (.fst (.snd .v1))
-      ρ₂ st rpos h.chall_le rfl rfl
-    have hAcc := eval_e2eAcceptE (O' := EOps) q (.fst (.fst .v1)) (.fst (.snd (.fst .v1)))
-      (.fst .v0) (.fst (.snd .v1)) ρ₂ st party rpos h rfl rfl rfl
-    change ((smRRecvE (.some (recvResultAccE (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))
-          (.ite (e2eChallContainsE q (.fst (.fst .v1)) (.fst (.snd .v1)))
-            .none (.some (.snd (.snd (.snd .v0)))))))).eval ρ₂,
-        (e2eAcceptE q (.fst (.fst .v1)) (.fst (.snd (.fst .v1)))
-          (.fst .v0) (.fst (.snd .v1))).eval ρ₂) = _
-    simp only [eval_smRRecvE, some_eval, eval_recvResultAccE, ite_eval, hChall, hAcc]
-    cases st.chall.contains rpos <;> rfl
+          e2eGsEnc (st.accept party st' rpos)) :=
+  SpkLeakRedRInDefs.eval_dlPostE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
+    q st party c rpos out h
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem eval_ijPreE2EE (q Δ : ℕ)
@@ -1045,42 +825,9 @@ theorem eval_ijPreE2EE (q Δ : ℕ)
           Bool.not (ratchetKeyAdmissible protoSignalCodec decT encT c) then
         .inl ((none, (none, none)), e2eGsEnc st)
       else
-        .inr (st.st party) := by
-  let t0 : Ty ESig := .prod (e2eGsTy ℓ) (.prod .bool (CryptoVerification.E2E.Costed.B 32))
-  let ρ₁ : Env [t0] := .cons (e2eGsEnc st, (partyEnc party, c)) .nil
-  dsimp only [ijPreE2EE]
-  have hOther : (otherE (.fst (.snd (Expr.v0 (O := EOps))))).eval ρ₁ = partyEnc party.other := by
-    rw [otherE_eval]; exact not_partyEnc party
-  have hInTr := eval_e2eInTransitE (P := zeroPqxdhPrims) (C := C) (K := K)
-    (decT := decT) (encT := encT) q
-    (.fst .v0) (otherE (.fst (.snd .v0))) (.snd (.snd .v0)) ρ₁ st party.other htr rfl hOther
-  have hc1 : (Expr.snd (.snd (Expr.v0 (O := EOps)))).eval ρ₁ = c := rfl
-  rw [hc1] at hInTr
-  have hSafeInj : (e2eSafeInjE Δ (.fst (Expr.v0 (O := EOps)))).eval ρ₁ = st.safeInj Δ :=
-    eval_e2eSafeInjE Δ (.fst .v0) ρ₁ st rfl
-  have hAdm :
-      (ratchetKeyAdmissibleE (P := zeroPqxdhPrims) (C := C) (K := K) (decT := decT) (encT := encT)
-        (.snd (.snd .v0))).eval ρ₁ =
-      ratchetKeyAdmissible protoSignalCodec decT encT c := by
-    rw [eval_ratchetKeyAdmissibleE, hc1]
-  have hRefuse :
-      (orE (e2eGsWin (.fst (Expr.v0 (O := EOps))))
-        (orE (isSomeE (e2eInTransitE q (.fst .v0) (otherE (.fst (.snd .v0))) (.snd (.snd .v0))))
-          (orE (.not (e2eSafeInjE Δ (.fst .v0)))
-            (.not (ratchetKeyAdmissibleE (.snd (.snd .v0))))))).eval ρ₁ =
-      (st.win || (st.inTransit party.other c).isSome || Bool.not (st.safeInj Δ) ||
-        Bool.not (ratchetKeyAdmissible protoSignalCodec decT encT c)) := by
-    simp only [orE_eval, isSomeE_eval, Expr.eval, hInTr, hSafeInj, hAdm, Option.isSome_map]
-    simp [ρ₁, e2eGsWin, e2eGsEnc, Expr.eval, Expr.v0, Bool.or_assoc]
-  rw [ite_eval, hRefuse]
-  by_cases href :
-      st.win || (st.inTransit party.other c).isSome || Bool.not (st.safeInj Δ) ||
-        Bool.not (ratchetKeyAdmissible protoSignalCodec decT encT c)
-  · simp [href, Expr.eval, Expr.v0, eval_smRRecvE]
-  · simp only [href, Bool.false_eq_true, ↓reduceIte]
-    have hpGet := pGet_eval (e2eGsSt (.fst (Expr.v0 (O := EOps)))) (.fst (.snd .v0))
-      ρ₁ st.st party rfl rfl
-    exact congrArg Sum.inr hpGet
+        .inr (st.st party) :=
+  SpkLeakRedRInDefs.eval_ijPreE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
+    q Δ st party c htr
 
 omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 theorem eval_ijPostHop2E2EE (q Δ qep : ℕ)
@@ -2264,38 +2011,23 @@ theorem cost_finishHop2DHAtomicC {ι : Type} {T : OracleSpec ι} {I : Iface ASig
     (finishHop2DHAtomicC M gE srkE cE rcE rk2E ckRE ckSE updE).cost ≤
       gE.cost + srkE.cost + cE.cost + 2 * rcE.cost + rk2E.cost + ckRE.cost + ckSE.cost +
         updE.cost + 32 * 5104010 + 256 * (ℓ / 32 + 1) + 19600 := by
-  have hprep1 := liftExpr_cost (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (prepHop2DHStateE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hprep2 := cost_prepHop2DHStateE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-  let tOuter : Ty ASig := .prod (.opt GhostStT) (.prod (B 32) (.prod BV256 (hop2UpdTy ℓ Pt)))
-  have hdr := drReceiveAtomicC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (coinOnlyIface ℓ Pt)
-    (Γ := [GhostStT, tOuter] ++ Γ)
-    (.pair .v0 (.pair (.fst (.snd .v1)) (.fst (.snd (.snd .v1)))))
-  simp only [finishHop2DHAtomicC, Comp.cost, M.embedCoin_cost, wk1Expr_cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v3] at hdr ⊢
-  omega
+  have hprep := Nat.le_trans (liftExpr_cost (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+    (prepHop2DHStateE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+    (Nat.mul_le_mul_left 32 (cost_prepHop2DHStateE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+  have hmc := @M.embedCoin_cost
+  rdsl_ub! keeping [liftExpr, drReceiveAtomicC]
+    using [hprep, hmc, wk1Expr_cost,
+    drReceiveAtomicC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (coinOnlyIface ℓ Pt)]
 
 private theorem drReceiveAtomicC_size_le {ι : Type} {T : OracleSpec ι} (I' : Iface ASig T)
     {Γ : List (Ty ASig)} (inpE : Expr AOps Γ (.prod GhostStT (.prod (B 32) BV256))) :
     (drReceiveAtomicC (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
       (decT := decT) (lam := lam) I' inpE).size ≤
       inpE.size + 700000 := by
-  let tInp : Ty (e2eSig ℓ) :=
-    .prod CryptoVerification.E2E.Costed.GhostStT
-      (.prod (CryptoVerification.E2E.Costed.B 32) CryptoVerification.E2E.Costed.BV256)
-  let cE2E := drReceiveC (spqrDslHooks ℓ zeroPqxdhPrims C K decT encT)
-    (emptyE2EIface I') (Γ := [tInp]) .v0
-  have h1 := liftCompEmpty_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I' := I') cE2E
-  have h2 := drReceiveC_spqr_size_le (ℓ := ℓ) (P := zeroPqxdhPrims) (C := C) (K := K)
-    (decT := decT) (encT := encT) (emptyE2EIface I')
-    (.v0 : Expr (e2eOps ℓ zeroPqxdhPrims C K decT encT) [tInp] tInp)
-  dsimp only [cE2E] at h1
-  simp only [Expr.size, Expr.v0] at h2
-  simp only [drReceiveAtomicC, Comp.size, wk1Comp_size, Expr.v0] at h1 h2 ⊢
-  omega
+  rdsl_ub! keeping [liftCompEmpty, drReceiveC]
+    using [liftCompEmpty_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I' := I'),
+    drReceiveC_spqr_size_le (ℓ := ℓ) (P := zeroPqxdhPrims) (C := C) (K := K) (decT := decT) (encT := encT) (emptyE2EIface I'),
+    wk1Comp_size]
 
 theorem size_finishHop2DHAtomicC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -2307,19 +2039,13 @@ theorem size_finishHop2DHAtomicC {ι : Type} {T : OracleSpec ι} {I : Iface ASig
     (finishHop2DHAtomicC M gE srkE cE rcE rk2E ckRE ckSE updE).size ≤
       gE.size + srkE.size + cE.size + 2 * rcE.size + rk2E.size + ckRE.size + ckSE.size +
         updE.size + 704000 := by
-  have hprep1 := liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (prepHop2DHStateE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hprep2 := size_prepHop2DHStateE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-  let tOuter : Ty ASig := .prod (.opt GhostStT) (.prod (B 32) (.prod BV256 (hop2UpdTy ℓ Pt)))
-  have hdr := drReceiveAtomicC_size_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (coinOnlyIface ℓ Pt)
-    (Γ := [GhostStT, tOuter] ++ Γ)
-    (.pair .v0 (.pair (.fst (.snd .v1)) (.fst (.snd (.snd .v1)))))
-  simp only [finishHop2DHAtomicC, Comp.size, M.embedCoin_size, wk1Expr_size,
-    Expr.size, Expr.v0, Expr.v1, Expr.v3] at hdr ⊢
-  omega
+  have hprep := Nat.le_trans (liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+    (prepHop2DHStateE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+    (Nat.mul_le_mul_left 9 (size_prepHop2DHStateE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+  have hms := @M.embedCoin_size
+  rdsl_ub! keeping [liftExpr, drReceiveAtomicC]
+    using [hprep, hms, wk1Expr_size,
+    drReceiveAtomicC_size_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (coinOnlyIface ℓ Pt)]
 
 @[expose] def hop2FinishNoneC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -2368,21 +2094,11 @@ theorem cost_hop2FinishNoneC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (hop2FinishNoneC M gE srkE cE rcE rkME ckRE auxE).cost ≤
       gE.cost + 2 * srkE.cost + cE.cost + 2 * rcE.cost + rkME.cost + ckRE.cost + auxE.cost +
         32 * 5104010 + 256 * (ℓ / 32 + 1) + 21800 := by
-  have hs1 := liftExpr_cost (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (sendHalfRealE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hs2 := cost_sendHalfRealE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-  let tOuter : Ty ASig :=
-    .prod (.opt (.prod BV256 BV256))
-      (.prod GhostStT (.prod PK (.prod (B 32) (.prod BV256 (.prod BV256 (hop2AuxTy ℓ Pt))))))
-  have hf := cost_finishHop2DHAtomicC M
-    (Γ := [.prod BV256 BV256, tOuter] ++ Γ)
-    (.fst (.snd .v1)) (.fst (.snd (.snd .v1))) (.fst (.snd (.snd (.snd .v1))))
-    (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst .v0)
-    (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))) (.snd .v0)
-    (.pair .none (.pair (.fst (.snd (.snd (.snd (.snd .v1))))) .none))
-  simp only [hop2FinishNoneC, Comp.cost, wk1Expr_cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2] at hf ⊢
-  omega
+  have hs := Nat.le_trans (liftExpr_cost (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+    (sendHalfRealE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+    (Nat.mul_le_mul_left 32 (cost_sendHalfRealE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+  rdsl_ub! keeping [liftExpr, finishHop2DHAtomicC]
+    using [hs, wk1Expr_cost, cost_finishHop2DHAtomicC M]
 
 theorem size_hop2FinishNoneC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -2394,22 +2110,11 @@ theorem size_hop2FinishNoneC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (hop2FinishNoneC M gE srkE cE rcE rkME ckRE auxE).size ≤
       gE.size + 2 * srkE.size + cE.size + 2 * rcE.size + rkME.size + ckRE.size + auxE.size +
         704500 := by
-  have hs1 := liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (sendHalfRealE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hs2 := size_sendHalfRealE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-  let tOuter : Ty ASig :=
-    .prod (.opt (.prod BV256 BV256))
-      (.prod GhostStT (.prod PK (.prod (B 32) (.prod BV256 (.prod BV256 (hop2AuxTy ℓ Pt))))))
-  have hf := size_finishHop2DHAtomicC M
-    (Γ := [.prod BV256 BV256, tOuter] ++ Γ)
-    (.fst (.snd .v1)) (.fst (.snd (.snd .v1))) (.fst (.snd (.snd (.snd .v1))))
-    (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst .v0)
-    (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))) (.snd .v0)
-    (.pair .none (.pair (.fst (.snd (.snd (.snd (.snd .v1))))) .none))
-  simp only [hop2FinishNoneC, Comp.size, wk1Expr_size, Expr.size, Expr.v0, Expr.v1, Expr.v2] at hf ⊢
-  omega
+  have hs := Nat.le_trans (liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+    (sendHalfRealE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+    (Nat.mul_le_mul_left 9 (size_sendHalfRealE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+  rdsl_ub! keeping [liftExpr, finishHop2DHAtomicC]
+    using [hs, wk1Expr_size, size_finishHop2DHAtomicC M]
 
 @[expose] def hop2LazyC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -2656,76 +2361,6 @@ theorem queries_hop2DHC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     queries_finishHop2DHAtomicC]
   omega
 
-theorem cost_hop2DHC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
-    (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) I)
-    (q k : ℕ) {Γ : List (Ty ASig)}
-    (challE : Expr AOps Γ (hop2ChallTy ℓ Pt))
-    (auxE : Expr AOps Γ (hop2AuxTy ℓ Pt))
-    (tE : Expr AOps Γ .nat) (coinsE : Expr AOps Γ BV256)
-    (gE : Expr AOps Γ GhostStT) (srkE : Expr AOps Γ PK)
-    (cE : Expr AOps Γ (B 32)) (rcE : Expr AOps Γ BV256) :
-    (hop2DHC M q k challE auxE tE coinsE gE srkE cE rcE).cost ≤
-      challE.cost + auxE.cost + tE.cost + coinsE.cost + 2 * gE.cost + 2 * srkE.cost +
-        cE.cost + rcE.cost + 32 * 5104010 + 256 * (ℓ / 32 + 1) + 80 * q + 3 * bits k + 35000 := by
-  have hsc1 := liftExpr_cost (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (hasSenderChainE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hsc2 := cost_hasSenderChainE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-  have hdt := cost_dhTargetPtAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) srkE
-  have hbkp1 : bits (k + 1) ≤ bits k + 1 := bits_succ_le k
-  have hb1 : bits 1 = 1 := by decide
-  let t0 : Ty ASig :=
-    .prod (.opt PtT)
-      (.prod .bool
-        (.prod (hop2ChallTy ℓ Pt)
-          (.prod (hop2AuxTy ℓ Pt)
-            (.prod .nat (.prod BV256 (.prod GhostStT (.prod PK (.prod (B 32) BV256))))))))
-  let p1 : Expr AOps ([PtT, t0] ++ Γ) _ := .snd (.snd .v1)
-  let qPt : Expr AOps ([PtT, t0] ++ Γ) PtT :=
-    sGroupOp .ptDh (.pair (.fst (.snd (.snd (.snd p1)))) .v0)
-  have hlk := cost_hop2LookupE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (q + 1)
-    (auxMade (.fst (.snd p1))) (.fst (.snd (.snd p1))) qPt
-  have hlz := cost_hop2LazyC M q (.fst (.snd p1)) (.fst (.snd (.snd p1))) qPt
-  let p3a : Expr AOps ([.prod BV256 BV256, .prod BV256 (hop2AuxTy ℓ Pt), PtT, t0] ++ Γ) _ :=
-    .snd (.snd .v3)
-  have hfn1 := cost_hop2FinishNoneC M
-    (.fst (.snd (.snd (.snd (.snd p3a)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd p3a))))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd p3a)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd p3a)))))))
-    (.fst .v0) (.snd .v0) (.snd .v1)
-  let p2 : Expr AOps ([BV256, PtT, t0] ++ Γ) _ := .snd (.snd .v2)
-  have hsh := cost_hop2SendHalfSomeC M k
-    (.fst p2) (.add (.fst (.snd (.snd p2))) (.nat 1))
-    (sGroupOp .ptDh (.pair (.snd (.snd (.snd (.snd (.snd (.snd (.snd p2))))))) .v1))
-  let tShInner : Ty ASig :=
-    .prod (.opt .nat) (.prod BV256 (.prod BV256 (.opt (hop2EntryTy ℓ Pt))))
-  let p4 : Expr AOps ([tShInner, hop2SendHalfResTy ℓ Pt, BV256, PtT, t0] ++ Γ) _ := .snd (.snd .v4)
-  have hfd := cost_finishHop2DHAtomicC M
-    (.fst (.snd (.snd (.snd (.snd p4)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd p4))))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd p4)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd p4)))))))
-    (.fst (.snd .v0)) .v2 (.fst (.snd (.snd .v0)))
-    (.pair (.fst .v0) (.pair (.snd (.snd (.snd (.snd (.snd (.snd (.snd p4)))))))
-      (.snd (.snd (.snd .v0)))))
-  have hst := M.stepC_cost (.fst (.fst p1)) qPt
-  let p3b : Expr AOps ([.prod BV256 BV256, BV256, PtT, t0] ++ Γ) _ := .snd (.snd .v3)
-  have hfn2 := cost_hop2FinishNoneC M
-    (.fst (.snd (.snd (.snd (.snd p3b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd p3b))))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd p3b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd p3b)))))))
-    (.fst .v0) (.snd .v0) (.fst (.snd p3b))
-  simp only [hop2DHC, p1, qPt, p3a, p2, p4, p3b, auxMade,
-    Comp.cost, wk1Expr_cost, cost_sGroupOp, ReductionDsl.AtomicGroupOp.cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, hb1]
-    at hdt hlk hlz hfn1 hsh hfd hst hfn2 ⊢
-  omega
-
 theorem size_hop2DHC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) I)
@@ -2738,65 +2373,18 @@ theorem size_hop2DHC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (hop2DHC M q k challE auxE tE coinsE gE srkE cE rcE).size ≤
       challE.size + auxE.size + tE.size + coinsE.size + 2 * gE.size + 2 * srkE.size +
         cE.size + rcE.size + 2 * bits q + 3 * bits k + 2115000 := by
-  have hsc1 := liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (hasSenderChainE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hsc2 := size_hasSenderChainE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-  have hdt := size_dhTargetPtAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) srkE
-  have hbqp1 : bits (q + 1) ≤ bits q + 1 := bits_succ_le q
-  have hbkp1 : bits (k + 1) ≤ bits k + 1 := bits_succ_le k
-  have hb1 : bits 1 = 1 := by decide
-  let t0 : Ty ASig :=
-    .prod (.opt PtT)
-      (.prod .bool
-        (.prod (hop2ChallTy ℓ Pt)
-          (.prod (hop2AuxTy ℓ Pt)
-            (.prod .nat (.prod BV256 (.prod GhostStT (.prod PK (.prod (B 32) BV256))))))))
-  let p1 : Expr AOps ([PtT, t0] ++ Γ) _ := .snd (.snd .v1)
-  let qPt : Expr AOps ([PtT, t0] ++ Γ) PtT :=
-    sGroupOp .ptDh (.pair (.fst (.snd (.snd (.snd p1)))) .v0)
-  have hlk := size_hop2LookupE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (q + 1)
-    (auxMade (.fst (.snd p1))) (.fst (.snd (.snd p1))) qPt
-  have hlz := size_hop2LazyC M q (.fst (.snd p1)) (.fst (.snd (.snd p1))) qPt
-  let p3a : Expr AOps ([.prod BV256 BV256, .prod BV256 (hop2AuxTy ℓ Pt), PtT, t0] ++ Γ) _ :=
-    .snd (.snd .v3)
-  have hfn1 := size_hop2FinishNoneC M
-    (.fst (.snd (.snd (.snd (.snd p3a)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd p3a))))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd p3a)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd p3a)))))))
-    (.fst .v0) (.snd .v0) (.snd .v1)
-  let p2 : Expr AOps ([BV256, PtT, t0] ++ Γ) _ := .snd (.snd .v2)
-  have hsh := size_hop2SendHalfSomeC M k
-    (.fst p2) (.add (.fst (.snd (.snd p2))) (.nat 1))
-    (sGroupOp .ptDh (.pair (.snd (.snd (.snd (.snd (.snd (.snd (.snd p2))))))) .v1))
-  let tShInner : Ty ASig :=
-    .prod (.opt .nat) (.prod BV256 (.prod BV256 (.opt (hop2EntryTy ℓ Pt))))
-  let p4 : Expr AOps ([tShInner, hop2SendHalfResTy ℓ Pt, BV256, PtT, t0] ++ Γ) _ := .snd (.snd .v4)
-  have hfd := size_finishHop2DHAtomicC M
-    (.fst (.snd (.snd (.snd (.snd p4)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd p4))))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd p4)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd p4)))))))
-    (.fst (.snd .v0)) .v2 (.fst (.snd (.snd .v0)))
-    (.pair (.fst .v0) (.pair (.snd (.snd (.snd (.snd (.snd (.snd (.snd p4)))))))
-      (.snd (.snd (.snd .v0)))))
-  have hst := M.stepC_size (.fst (.fst p1)) qPt
-  let p3b : Expr AOps ([.prod BV256 BV256, BV256, PtT, t0] ++ Γ) _ := .snd (.snd .v3)
-  have hfn2 := size_hop2FinishNoneC M
-    (.fst (.snd (.snd (.snd (.snd p3b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd p3b))))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd p3b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd p3b)))))))
-    (.fst .v0) (.snd .v0) (.fst (.snd p3b))
-  simp only [hop2DHC, p1, qPt, p3a, p2, p4, p3b, auxMade,
-    Comp.size, wk1Expr_size, size_sGroupOp,
-    Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, hb1]
-    at hdt hlk hlz hfn1 hsh hfd hst hfn2 ⊢
-  omega
+  have hsc := Nat.le_trans (liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+    (hasSenderChainE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+    (Nat.mul_le_mul_left 9 (size_hasSenderChainE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+  have hbqp1 := bits_succ_le q
+  have hbkp1 := bits_succ_le k
+  have hst := @M.stepC_size
+  rdsl_ub! keeping [liftExpr, dhTargetPtAtomicE, hop2LookupE, hop2LazyC, hop2FinishNoneC, hop2SendHalfSomeC, finishHop2DHAtomicC]
+    using [hsc, hbqp1, hbkp1, hst, wk1Expr_size,
+    size_dhTargetPtAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam),
+    size_hop2LookupE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (q + 1),
+    size_hop2LazyC M q, size_hop2FinishNoneC M, size_hop2SendHalfSomeC M k, size_finishHop2DHAtomicC M,
+    size_sGroupOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)]
 
 /-- Hooked receive `hop2Recv` computation over `atomicSessionOps`. -/
 @[expose] def hop2RecvC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
@@ -2880,37 +2468,14 @@ theorem size_hop2RecvC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (hop2RecvC M q k challE auxE gE cE rcE).size ≤
       challE.size + auxE.size + gE.size + cE.size + rcE.size +
         2 * bits q + 3 * bits k + 3520000 := by
-  have hnd1 := liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (needsDHE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hnd2 := size_needsDHE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-  let t0 : Ty ASig :=
-    .prod (hop2ChallTy ℓ Pt)
-      (.prod (hop2AuxTy ℓ Pt) (.prod GhostStT (.prod (B 32) BV256)))
-  let tAuxU : Ty ASig := .prod (hop2AuxTy ℓ Pt) .unit
-  have hdr1 := drReceiveAtomicC_size_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (coinOnlyIface ℓ Pt)
-    (Γ := [tAuxU, ReductionDsl.signalParsedT, t0] ++ Γ)
-    (.pair (renExpr Var.succ (.fst (.snd (.snd .v1))))
-      (.pair (renExpr Var.succ (.fst (.snd (.snd (.snd .v1)))))
-        (renExpr Var.succ (.snd (.snd (.snd (.snd .v1)))))))
-  have hdr2 := drReceiveAtomicC_size_le (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (coinOnlyIface ℓ Pt)
-    (Γ := [tAuxU, .nat, ReductionDsl.signalParsedT, t0] ++ Γ)
-    (.pair (renExpr Var.succ (.fst (.snd (.snd .v2))))
-      (.pair (renExpr Var.succ (.fst (.snd (.snd (.snd .v2)))))
-        (renExpr Var.succ (.snd (.snd (.snd (.snd .v2)))))))
-  have hdh := size_hop2DHC M q k
-    (Γ := [.nat, ReductionDsl.signalParsedT, t0] ++ Γ)
-    (.fst .v2) (.fst (.snd .v2)) .v0
-    (pGet (auxCoins (.fst (.snd .v2))) (.fst (sPureOp .ghostStateSplit (.fst (.snd (.snd .v2))))))
-    (.fst (.snd (.snd .v2))) (.fst (.snd (.fst .v1)))
-    (.fst (.snd (.snd (.snd .v2)))) (.snd (.snd (.snd (.snd .v2))))
-  simp only [hop2RecvC, auxIdx, auxCoins, pGet,
-    Comp.size, M.embedCoin_size, wk1Expr_size, renExpr_size, size_sPureOp,
-    ReductionDsl.AtomicPureOp.opSize, Expr.size, Expr.v0, Expr.v1, Expr.v2] at hdr1 hdr2 hdh ⊢
-  omega
+  have hnd := Nat.le_trans (liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+    (needsDHE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+    (Nat.mul_le_mul_left 9 (size_needsDHE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+  have hms := @M.embedCoin_size
+  rdsl_ub! keeping [liftExpr, drReceiveAtomicC, hop2DHC, AtomicSessionBridge.renExpr]
+    using [hnd, hms, wk1Expr_size, renExpr_size, size_hop2DHC M q k,
+    drReceiveAtomicC_size_le (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (coinOnlyIface ℓ Pt),
+    size_sPureOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)]
 
 /-! ### Evaluation and invariant preservation -/
 
@@ -3476,23 +3041,8 @@ omit [DecidableEq Pt] [Zero Pt] [SampleableType Pt] in
 private theorem cost_ijPostHop2E2EE_tight (q Δ qep : ℕ) :
     (ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q Δ qep).cost ≤
       1020 + 290 * q + bits Δ + bits (qep + 1) := by
-  let tIn : Ty ESig :=
-    .prod (.prod (e2eGsTy ℓ) (.prod .bool (CryptoVerification.E2E.Costed.B 32))) (drRecvOutT ℓ)
-  let tQuad : Ty ESig :=
-    .prod CryptoVerification.E2E.Costed.GhostStT
-      (.prod .nat (.prod .nat CryptoVerification.E2E.Costed.PlainT))
-  have htriv := cost_e2eTrivialE_le (ℓ := ℓ) (O' := EOps) q Δ
-    (.fst (.fst .v1) : Expr EOps [tQuad, tIn] (e2eGsTy ℓ))
-    (.pair (otherE (.fst (.snd (.fst .v1)))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-  have hacc := cost_e2eAcceptE_le (ℓ := ℓ) (O' := EOps) q
-    (.fst (.fst .v1) : Expr EOps [tQuad, tIn] (e2eGsTy ℓ))
-    (.fst (.snd (.fst .v1))) (.fst .v0)
-    (.pair (otherE (.fst (.snd (.fst .v1)))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-  have hwin := cost_e2eGsSetWin_le (ℓ := ℓ) (O' := EOps)
-    (.fst (.fst .v1) : Expr EOps [tQuad, tIn] (e2eGsTy ℓ)) (.bool true)
-  simp only [ijPostHop2E2EE, otherE, cost_smRRecvE, cost_recvResultRejE, cost_recvResultAccE,
-    Expr.cost, Expr.v0, Expr.v1] at htriv hacc hwin ⊢
-  omega
+  rdsl_ub! using [cost_e2eTrivialE_le (ℓ := ℓ) (O' := EOps) q Δ,
+    cost_e2eAcceptE_le (ℓ := ℓ) (O' := EOps) q, cost_e2eGsSetWin_le (ℓ := ℓ) (O' := EOps)]
 
 end TightE2EHelpers
 
@@ -3528,19 +3078,14 @@ theorem cost_finishHop2DHAtomicC_tight {ι : Type} {T : OracleSpec ι} {I : Ifac
     (finishHop2DHAtomicC M gE srkE cE rcE rk2E ckRE ckSE updE).cost ≤
       gE.cost + srkE.cost + cE.cost + 2 * rcE.cost + rk2E.cost + ckRE.cost + ckSE.cost +
         updE.cost + 5104015 + 8 * (ℓ / 32 + 1) + 750 := by
-  have hprep1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
+  have hprep := Nat.le_trans (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
     (prepHop2DHStateE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-    (noKemKeyGenExpr_prepHop2DHStateE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hprep2 := cost_prepHop2DHStateE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-  let tOuter : Ty ASig := .prod (.opt GhostStT) (.prod (B 32) (.prod BV256 (hop2UpdTy ℓ Pt)))
-  have hdr := drReceiveAtomicC_cost_exact (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (coinOnlyIface ℓ Pt)
-    (Γ := [GhostStT, tOuter] ++ Γ)
-    (.pair .v0 (.pair (.fst (.snd .v1)) (.fst (.snd (.snd .v1)))))
-  simp only [finishHop2DHAtomicC, Comp.cost, M.embedCoin_cost, wk1Expr_cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v3] at hdr ⊢
-  omega
+    (noKemKeyGenExpr_prepHop2DHStateE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+    (cost_prepHop2DHStateE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
+  have hmc := @M.embedCoin_cost
+  rdsl_ub! keeping [liftExpr, drReceiveAtomicC]
+    using [hprep, hmc, wk1Expr_cost,
+    drReceiveAtomicC_cost_exact (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (coinOnlyIface ℓ Pt)]
 
 private theorem cost_hop2FinishNoneC_tight {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -3552,22 +3097,12 @@ private theorem cost_hop2FinishNoneC_tight {ι : Type} {T : OracleSpec ι} {I : 
     (hop2FinishNoneC M gE srkE cE rcE rkME ckRE auxE).cost ≤
       gE.cost + 2 * srkE.cost + cE.cost + 2 * rcE.cost + rkME.cost + ckRE.cost + auxE.cost +
         5104015 + 8 * (ℓ / 32 + 1) + 950 := by
-  have hs1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
+  have hs := Nat.le_trans (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
     (sendHalfRealE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-    (noKemKeyGenExpr_sendHalfRealE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hs2 := cost_sendHalfRealE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-  let tOuter : Ty ASig :=
-    .prod (.opt (.prod BV256 BV256))
-      (.prod GhostStT (.prod PK (.prod (B 32) (.prod BV256 (.prod BV256 (hop2AuxTy ℓ Pt))))))
-  have hf := cost_finishHop2DHAtomicC_tight M
-    (Γ := [.prod BV256 BV256, tOuter] ++ Γ)
-    (.fst (.snd .v1)) (.fst (.snd (.snd .v1))) (.fst (.snd (.snd (.snd .v1))))
-    (.fst (.snd (.snd (.snd (.snd .v1))))) (.fst .v0)
-    (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))) (.snd .v0)
-    (.pair .none (.pair (.fst (.snd (.snd (.snd (.snd .v1))))) .none))
-  simp only [hop2FinishNoneC, Comp.cost, wk1Expr_cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2] at hf ⊢
-  omega
+    (noKemKeyGenExpr_sendHalfRealE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+    (cost_sendHalfRealE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
+  rdsl_ub! keeping [liftExpr, finishHop2DHAtomicC]
+    using [hs, wk1Expr_cost, cost_finishHop2DHAtomicC_tight M]
 
 private theorem cost_hop2LazyC_tight {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -3575,17 +3110,11 @@ private theorem cost_hop2LazyC_tight {ι : Type} {T : OracleSpec ι} {I : Iface 
     (L : ℕ) {Γ : List (Ty ASig)}
     (auxE : Expr AOps Γ (hop2AuxTy ℓ Pt)) (tE : Expr AOps Γ .nat) (qE : Expr AOps Γ PtT) :
     (hop2LazyC M L auxE tE qE).cost ≤ auxE.cost + tE.cost + qE.cost + 26 * L + 100 := by
-  let tOuter : Ty ASig := .prod (hop2AuxTy ℓ Pt) (.prod .nat PtT)
-  have hlk := cost_hop2LookupE_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) L
-    (Γ := [tOuter] ++ Γ) (auxLazy (.fst .v0)) (.fst (.snd .v0)) (.snd (.snd .v0))
-  have hcl := cost_auxConsLazy (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
-    (Γ := [BV256, tOuter] ++ Γ)
-    (.fst .v1) (.pair (.pair (.fst (.snd .v1)) (.snd (.snd .v1))) .v0)
-  simp only [hop2LazyC, auxLazy, Comp.cost, M.embedCoin_cost, draw256Coin_cost,
-    Expr.cost, Expr.v0, Expr.v1] at hlk hcl ⊢
-  omega
+  have hmc := @M.embedCoin_cost
+  rdsl_ub! keeping [hop2LookupE, auxConsLazy]
+    using [hmc, draw256Coin_cost,
+    cost_hop2LookupE_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) L,
+    cost_auxConsLazy (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)]
 
 private theorem cost_hop2DHC_tight {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -3599,64 +3128,32 @@ private theorem cost_hop2DHC_tight {ι : Type} {T : OracleSpec ι} {I : Iface AS
     (hop2DHC M q k challE auxE tE coinsE gE srkE cE rcE).cost ≤
       challE.cost + auxE.cost + tE.cost + coinsE.cost + 2 * gE.cost + 2 * srkE.cost +
         cE.cost + rcE.cost + 5104015 + 8 * (ℓ / 32 + 1) + 52 * q + 3 * bits k + 3000 := by
-  have hsc1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
+  have hsc := Nat.le_trans (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
     (hasSenderChainE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-    (noKemKeyGenExpr_hasSenderChainE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hsc2 := cost_hasSenderChainE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-  have hdt := cost_dhTargetPtAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) srkE
-  have hbkp1 : bits (k + 1) ≤ bits k + 1 := bits_succ_le k
-  have hb1 : bits 1 = 1 := by decide
-  let t0 : Ty ASig :=
-    .prod (.opt PtT)
-      (.prod .bool
-        (.prod (hop2ChallTy ℓ Pt)
-          (.prod (hop2AuxTy ℓ Pt)
-            (.prod .nat (.prod BV256 (.prod GhostStT (.prod PK (.prod (B 32) BV256))))))))
-  let p1 : Expr AOps ([PtT, t0] ++ Γ) _ := .snd (.snd .v1)
-  let qPt : Expr AOps ([PtT, t0] ++ Γ) PtT :=
-    sGroupOp .ptDh (.pair (.fst (.snd (.snd (.snd p1)))) .v0)
-  have hlk := cost_hop2LookupE_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (q + 1)
-    (auxMade (.fst (.snd p1))) (.fst (.snd (.snd p1))) qPt
-  have hlz := cost_hop2LazyC_tight M q (.fst (.snd p1)) (.fst (.snd (.snd p1))) qPt
-  let p3a : Expr AOps ([.prod BV256 BV256, .prod BV256 (hop2AuxTy ℓ Pt), PtT, t0] ++ Γ) _ :=
-    .snd (.snd .v3)
-  have hfn1 := cost_hop2FinishNoneC_tight M
-    (.fst (.snd (.snd (.snd (.snd p3a)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd p3a))))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd p3a)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd p3a)))))))
-    (.fst .v0) (.snd .v0) (.snd .v1)
-  let p2 : Expr AOps ([BV256, PtT, t0] ++ Γ) _ := .snd (.snd .v2)
-  have hsh := cost_hop2SendHalfSomeC M k
-    (.fst p2) (.add (.fst (.snd (.snd p2))) (.nat 1))
-    (sGroupOp .ptDh (.pair (.snd (.snd (.snd (.snd (.snd (.snd (.snd p2))))))) .v1))
-  let tShInner : Ty ASig :=
-    .prod (.opt .nat) (.prod BV256 (.prod BV256 (.opt (hop2EntryTy ℓ Pt))))
-  let p4 : Expr AOps ([tShInner, hop2SendHalfResTy ℓ Pt, BV256, PtT, t0] ++ Γ) _ := .snd (.snd .v4)
-  have hfd := cost_finishHop2DHAtomicC_tight M
-    (.fst (.snd (.snd (.snd (.snd p4)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd p4))))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd p4)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd p4)))))))
-    (.fst (.snd .v0)) .v2 (.fst (.snd (.snd .v0)))
-    (.pair (.fst .v0) (.pair (.snd (.snd (.snd (.snd (.snd (.snd (.snd p4)))))))
-      (.snd (.snd (.snd .v0)))))
-  have hst := M.stepC_cost (.fst (.fst p1)) qPt
-  let p3b : Expr AOps ([.prod BV256 BV256, BV256, PtT, t0] ++ Γ) _ := .snd (.snd .v3)
-  have hfn2 := cost_hop2FinishNoneC_tight M
-    (.fst (.snd (.snd (.snd (.snd p3b)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd p3b))))))
-    (.fst (.snd (.snd (.snd (.snd (.snd (.snd p3b)))))))
-    (.snd (.snd (.snd (.snd (.snd (.snd (.snd p3b)))))))
-    (.fst .v0) (.snd .v0) (.fst (.snd p3b))
-  simp only [hop2DHC, p1, qPt, p3a, p2, p4, p3b, auxMade,
-    Comp.cost, wk1Expr_cost, cost_sGroupOp, ReductionDsl.AtomicGroupOp.cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, hb1]
-    at hdt hlk hlz hfn1 hsh hfd hst hfn2 ⊢
-  omega
+    (noKemKeyGenExpr_hasSenderChainE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+    (cost_hasSenderChainE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
+  have hbkp1 := bits_succ_le k
+  have hst := @M.stepC_cost
+  rdsl_ub! keeping [liftExpr, dhTargetPtAtomicE, hop2LookupE, hop2LazyC, hop2FinishNoneC, hop2SendHalfSomeC, finishHop2DHAtomicC]
+    using [hsc, hbkp1, hst, wk1Expr_cost,
+    cost_dhTargetPtAtomicE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam),
+    cost_hop2LookupE_tight (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (q + 1),
+    cost_hop2LazyC_tight M q, cost_hop2FinishNoneC_tight M, cost_hop2SendHalfSomeC M k, cost_finishHop2DHAtomicC_tight M,
+    cost_sGroupOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)]
+
+theorem cost_hop2DHC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
+    (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) I)
+    (q k : ℕ) {Γ : List (Ty ASig)}
+    (challE : Expr AOps Γ (hop2ChallTy ℓ Pt))
+    (auxE : Expr AOps Γ (hop2AuxTy ℓ Pt))
+    (tE : Expr AOps Γ .nat) (coinsE : Expr AOps Γ BV256)
+    (gE : Expr AOps Γ GhostStT) (srkE : Expr AOps Γ PK)
+    (cE : Expr AOps Γ (B 32)) (rcE : Expr AOps Γ BV256) :
+    (hop2DHC M q k challE auxE tE coinsE gE srkE cE rcE).cost ≤
+      challE.cost + auxE.cost + tE.cost + coinsE.cost + 2 * gE.cost + 2 * srkE.cost +
+        cE.cost + rcE.cost + 32 * 5104010 + 256 * (ℓ / 32 + 1) + 80 * q + 3 * bits k + 35000 :=
+  (cost_hop2DHC_tight M q k challE auxE tE coinsE gE srkE cE rcE).trans (by omega)
 
 private theorem cost_hop2RecvC_tight {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -3668,45 +3165,15 @@ private theorem cost_hop2RecvC_tight {ι : Type} {T : OracleSpec ι} {I : Iface 
     (hop2RecvC M q k challE auxE gE cE rcE).cost ≤
       challE.cost + auxE.cost + gE.cost + cE.cost + rcE.cost +
         5104015 + 10 * (ℓ / 32 + 1) + 52 * q + 3 * bits k + 3500 := by
-  have hnd1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
+  have hnd := Nat.le_trans (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
     (needsDHE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-    (noKemKeyGenExpr_needsDHE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hnd2 := cost_needsDHE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-  let t0 : Ty ASig :=
-    .prod (hop2ChallTy ℓ Pt)
-      (.prod (hop2AuxTy ℓ Pt) (.prod GhostStT (.prod (B 32) BV256)))
-  let tAuxU : Ty ASig := .prod (hop2AuxTy ℓ Pt) .unit
-  have hdr1 := drReceiveAtomicC_cost_exact (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (coinOnlyIface ℓ Pt)
-    (Γ := [tAuxU, ReductionDsl.signalParsedT, t0] ++ Γ)
-    (.pair (renExpr Var.succ (.fst (.snd (.snd .v1))))
-      (.pair (renExpr Var.succ (.fst (.snd (.snd (.snd .v1)))))
-        (renExpr Var.succ (.snd (.snd (.snd (.snd .v1)))))))
-  have hdr2 := drReceiveAtomicC_cost_exact (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (coinOnlyIface ℓ Pt)
-    (Γ := [tAuxU, .nat, ReductionDsl.signalParsedT, t0] ++ Γ)
-    (.pair (renExpr Var.succ (.fst (.snd (.snd .v2))))
-      (.pair (renExpr Var.succ (.fst (.snd (.snd (.snd .v2)))))
-        (renExpr Var.succ (.snd (.snd (.snd (.snd .v2)))))))
-  have hdh := cost_hop2DHC_tight M q k
-    (Γ := [.nat, ReductionDsl.signalParsedT, t0] ++ Γ)
-    (.fst .v2) (.fst (.snd .v2)) .v0
-    (pGet (auxCoins (.fst (.snd .v2))) (.fst (sPureOp .ghostStateSplit (.fst (.snd (.snd .v2))))))
-    (.fst (.snd (.snd .v2))) (.fst (.snd (.fst .v1)))
-    (.fst (.snd (.snd (.snd .v2)))) (.snd (.snd (.snd (.snd .v2))))
-  obtain ⟨nNd, ⟨eNd⟩, hnd⟩ := box_le (hnd1.trans hnd2)
-  obtain ⟨nDr1, ⟨eDr1⟩, hdr1'⟩ := box_le hdr1
-  obtain ⟨nDr2, ⟨eDr2⟩, hdr2'⟩ := box_le hdr2
-  obtain ⟨nDh, ⟨eDh⟩, hdh'⟩ := box_le hdh
-  clear hnd1 hnd2 hdr1 hdr2 hdh
-  dsimp only [hop2RecvC]
-  simp only [Comp.cost, M.embedCoin_cost, eDr1, eDr2, eDh]
-  simp only [eNd, auxIdx, auxCoins, pGet,
-    wk1Expr_cost, renExpr_cost,
-    cost_sPureOp, ReductionDsl.AtomicPureOp.cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2] at hdr1' hdr2' hdh' ⊢
-  omega
+    (noKemKeyGenExpr_needsDHE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+    (cost_needsDHE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
+  have hmc := @M.embedCoin_cost
+  rdsl_ub! keeping [liftExpr, drReceiveAtomicC, hop2DHC, AtomicSessionBridge.renExpr]
+    using [hnd, hmc, wk1Expr_cost, renExpr_cost, cost_hop2DHC_tight M q k,
+    drReceiveAtomicC_cost_exact (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (coinOnlyIface ℓ Pt),
+    cost_sPureOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)]
 
 theorem cost_hop2RecvC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -3783,23 +3250,8 @@ theorem smReachBounded_accept {q : ℕ}
     {gs : GameState (GhostState Bytes) (Plain ℓ) Bytes}
     (h : SmReachBounded C K q gs)
     (party : Party) {st' : GhostState Bytes} (hst' : PartyReachInv C K st') (pos : Pos) :
-    SmReachBounded C K (q + 1) (gs.accept party st' pos) := by
-  have hreach' : GameReachInv C K (gs.accept party st' pos) := by
-    cases party <;> exact ⟨by simp [GameState.accept, GameState.delete, Function.update,
-      h.reach.alice, hst'], by simp [GameState.accept, GameState.delete, Function.update,
-      h.reach.bob, hst']⟩
-  refine ⟨hreach', ⟨?_, ?_, ?_, ?_, ?_, ?_⟩⟩
-  · simp only [GameState.accept, GameState.delete]
-    exact List.length_filter_le _ _ |>.trans (h.lists.trans_le.trans (Nat.le_succ q))
-  · simp only [GameState.accept, GameState.delete]
-    exact List.length_filter_le _ _ |>.trans (h.lists.chall_le.trans (Nat.le_succ q))
-  · simp only [GameState.accept, GameState.delete, dedupComp_filter]
-    exact List.length_filter_le _ _ |>.trans (h.lists.dedupComp_le.trans (Nat.le_succ q))
-  · simp only [GameState.accept, GameState.delete]
-    exact List.length_filter_le _ _ |>.trans
-      (h.lists.comp_le.trans (Nat.mul_le_mul (Nat.le_succ q) (Nat.le_succ q)))
-  · exact h.lists.leaks_le.trans (Nat.le_succ q)
-  · exact h.lists.corrs_le.trans (Nat.le_succ q)
+    SmReachBounded C K (q + 1) (gs.accept party st' pos) :=
+  SpkLeakRedRInDefs.smReachBounded_accept C K h party hst' pos
 
 @[expose] def hop2DlArmC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -3892,49 +3344,20 @@ theorem size_hop2DlArmC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (q k : ℕ) :
     (hop2DlArmC C K Dh encPt encT decT lam M q k).size ≤
       155 * bits q + 3 * bits k + 3560000 := by
-  let t0 : Ty ASig := .prod (hop2FullStTy ℓ Pt) (.prod .bool (B 32))
-  let tInr : Ty ASig := .prod GhostStT (liftTy (Pt := Pt) posTy)
-  let tQuad : Ty ASig :=
-    .prod (.prod GhostStT (.prod .nat (.prod .nat PlainT))) (.opt (hop2UpdTy ℓ Pt))
-  have hpre1 := liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
-  have hpre2 := size_dlPreE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K)
-    (decT := decT) (encT := encT) q
-  have hpost1 := liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
-  have hpost2 := size_dlPostE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K)
-    (decT := decT) (encT := encT) q
-  have hbad1 := liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hbad2 := size_hop2BadAtE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-  have hrecv := size_hop2RecvC M q k
-    (Γ := [BV256, tInr, t0])
-    (stChall C K Dh encPt encT decT lam (.fst .v2))
-    (stAux C K Dh encPt encT decT lam (.fst .v2))
-    (.fst .v1) (.snd (.snd .v2)) .v0
-  have hcomm := size_hop2CommitE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := [tQuad, hop2RecvResTy ℓ Pt, BV256, tInr, t0])
-    (.snd .v1) (.fst (.snd .v4)) (.snd .v0)
-  have hsbad := size_auxSetBad (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := [tQuad, hop2RecvResTy ℓ Pt, BV256, tInr, t0])
-    (hop2CommitE (.snd .v1) (.fst (.snd .v4)) (.snd .v0))
-    (orE (auxBad (.snd .v1))
-      (.letE (.pair (stS C K Dh encPt encT decT lam (.fst .v4))
-          (.pair (.fst .v3) (.snd (.snd .v4))))
-        (wk1Expr
-          (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-            (encT := encT) (decT := decT) (lam := lam)
-            (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))))))
-  simp only [hop2DlArmC, stS, stGs, stAux, stChall, stMk, auxBad, orE,
-    Comp.size, M.embedCoin_size, draw256Coin_size, wk1Expr_size,
-    Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4] at hrecv hcomm hsbad ⊢
-  omega
+  have hpre := Nat.le_trans (liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+    (dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q))
+    (Nat.mul_le_mul_left 9 (size_dlPreE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q))
+  have hpost := Nat.le_trans (liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+    (dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q))
+    (Nat.mul_le_mul_left 9 (size_dlPostE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q))
+  have hbad := Nat.le_trans (liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+    (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+    (Nat.mul_le_mul_left 9 (size_hop2BadAtE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+  have hms := @M.embedCoin_size
+  rdsl_ub! keeping [liftExpr, hop2RecvC, hop2CommitE, auxSetBad]
+    using [hpre, hpost, hbad, hms, draw256Coin_size, wk1Expr_size, size_hop2RecvC M q k,
+    size_hop2CommitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam),
+    size_auxSetBad (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)]
 
 theorem compCoinToPrf_hop2DlArmC (q k : ℕ) :
     compCoinToPrf
@@ -4035,50 +3458,20 @@ theorem size_hop2IjArmC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (q qep k : ℕ) :
     (hop2IjArmC C K Dh encPt encT decT lam M q qep k).size ≤
       236 * bits q + 45 * bits (qep + 1) + 3 * bits k + 3590000 := by
-  let t0 : Ty ASig := .prod (hop2FullStTy ℓ Pt) (.prod .bool (B 32))
-  let tQuad : Ty ASig :=
-    .prod (.prod GhostStT (.prod .nat (.prod .nat PlainT))) (.opt (hop2UpdTy ℓ Pt))
-  have hpre1 := liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1))
-  have hpre2 := size_ijPreE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K)
-    (decT := decT) (encT := encT) q (2 + 1)
-  have hpost1 := liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1) qep)
-  have hpost2 := size_ijPostHop2E2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K)
-    (decT := decT) (encT := encT) q (2 + 1) qep
-  have hbad1 := liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hbad2 := size_hop2BadAtE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K)
-    (decT := decT) (encT := encT)
-  have hrecv := size_hop2RecvC M q k
-    (Γ := [BV256, GhostStT, t0])
-    (stChall C K Dh encPt encT decT lam (.fst .v2))
-    (stAux C K Dh encPt encT decT lam (.fst .v2))
-    .v1 (.snd (.snd .v2)) .v0
-  let badAtB : Expr AOps [tQuad, hop2RecvResTy ℓ Pt, BV256, GhostStT, t0] .bool :=
-    .letE (.pair (stS C K Dh encPt encT decT lam (.fst .v4)) (.pair .v3 (.snd (.snd .v4))))
-      (wk1Expr
-        (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam)
-          (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))))
-  let aux1E := auxSetBad (.snd .v1) (orE (auxBad (.snd .v1)) badAtB)
-  have hsbad := size_auxSetBad (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := [tQuad, hop2RecvResTy ℓ Pt, BV256, GhostStT, t0])
-    (.snd .v1) (orE (auxBad (.snd .v1)) badAtB)
-  have hcomm := size_hop2CommitE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := [tQuad, hop2RecvResTy ℓ Pt, BV256, GhostStT, t0])
-    aux1E (.fst (.snd .v4)) (.snd .v0)
-  have hb3 : bits (2 + 1) = 2 := by decide
-  dsimp only [aux1E, badAtB] at hsbad hcomm
-  simp only [hop2IjArmC, stS, stGs, stAux, stChall, stMk, auxBad, orE, hb3,
-    Comp.size, M.embedCoin_size, draw256Coin_size, wk1Expr_size,
-    Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4] at hpre2 hpost2 hrecv hsbad hcomm ⊢
-  omega
+  have hpre := Nat.le_trans (liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+    (ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1)))
+    (Nat.mul_le_mul_left 9 (size_ijPreE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1)))
+  have hpost := Nat.le_trans (liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+    (ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1) qep))
+    (Nat.mul_le_mul_left 9 (size_ijPostHop2E2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1) qep))
+  have hbad := Nat.le_trans (liftExpr_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+    (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+    (Nat.mul_le_mul_left 9 (size_hop2BadAtE2EE (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+  have hms := @M.embedCoin_size
+  rdsl_ub! keeping [liftExpr, hop2RecvC, hop2CommitE, auxSetBad]
+    using [hpre, hpost, hbad, hms, draw256Coin_size, wk1Expr_size, size_hop2RecvC M q k,
+    size_hop2CommitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam),
+    size_auxSetBad (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)]
 
 theorem compCoinToPrf_hop2IjArmC (q qep k : ℕ) :
     compCoinToPrf
@@ -4180,42 +3573,25 @@ theorem size_hop2StepC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
   let CoinI := coinOnlyIface ℓ Pt
   let hooks := spqrDslHooks ℓ zeroPqxdhPrims C K decT encT
   let coins := coinE2ESamplers (C := C) (K := K) (decT := decT) (encT := encT) CoinI
-  let tTr : Ty ESig :=
-    .prod (e2eGsTy ℓ) (.prod .bool (.prod CryptoVerification.E2E.Costed.PlainT
-      (.opt CryptoVerification.E2E.Costed.BV512)))
-  let tCh : Ty ESig :=
-    .prod (e2eGsTy ℓ) (.prod .bool (.prod CryptoVerification.E2E.Costed.PlainT
-      (.prod CryptoVerification.E2E.Costed.PlainT (.opt CryptoVerification.E2E.Costed.BV512))))
+  let tTr : Ty ESig := .prod (e2eGsTy ℓ) (.prod .bool (.prod CryptoVerification.E2E.Costed.PlainT (.opt CryptoVerification.E2E.Costed.BV512)))
+  let tCh : Ty ESig := .prod (e2eGsTy ℓ) (.prod .bool (.prod CryptoVerification.E2E.Costed.PlainT (.prod CryptoVerification.E2E.Costed.PlainT (.opt CryptoVerification.E2E.Costed.BV512))))
   let tCr : Ty ESig := .prod (e2eGsTy ℓ) .bool
-  have htr1 := liftCompCoins_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I' := CoinI) rfl
-    (drTrArmC hooks coins q (2 + 1) qep (.fst .v0 : Expr EOps [tTr] (e2eGsTy ℓ)) (.snd .v0))
-  have htr2 := drTrArmC_spqr_size_le coins (fun {_} => by change 2 ≤ 4; decide) q (2 + 1) qep
-    (.fst .v0 : Expr EOps [tTr] (e2eGsTy ℓ)) (.snd .v0)
-  have hch1 := liftCompCoins_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I' := CoinI) rfl
-    (drChArmC hooks coins q (2 + 1) qep (.fst .v0 : Expr EOps [tCh] (e2eGsTy ℓ)) (.snd .v0))
-  have hch2 := drChArmC_spqr_size_le coins (fun {_} => by change 2 ≤ 4; decide) q (2 + 1) qep
-    (.fst .v0 : Expr EOps [tCh] (e2eGsTy ℓ)) (.snd .v0)
-  have hcr1 := liftCompCoins_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I' := CoinI) rfl
-    (drCrArmC (I := coinE2EIface CoinI) (P := zeroPqxdhPrims) (C := C) (K := K)
-      (decT := decT) (encT := encT) q (.fst .v0 : Expr EOps [tCr] (e2eGsTy ℓ)) (.snd .v0))
-  have hcr2 := drCrArmC_size_le (I := coinE2EIface CoinI) (P := zeroPqxdhPrims) (C := C) (K := K)
-    (decT := decT) (encT := encT) q (.fst .v0 : Expr EOps [tCr] (e2eGsTy ℓ)) (.snd .v0)
+  have h512 : ∀ {Γ'}, (coins.draw512 (Γ := Γ')).size ≤ 4 := fun {_} => by change 2 ≤ 4; decide
+  have htr := (liftCompCoins_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I' := CoinI) rfl
+      (drTrArmC hooks coins q (2 + 1) qep (.fst .v0 : Expr EOps [tTr] (e2eGsTy ℓ)) (.snd .v0))).trans
+    (Nat.mul_le_mul_left 9 (drTrArmC_spqr_size_le coins h512 q (2 + 1) qep (.fst .v0 : Expr EOps [tTr] (e2eGsTy ℓ)) (.snd .v0)))
+  have hch := (liftCompCoins_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I' := CoinI) rfl
+      (drChArmC hooks coins q (2 + 1) qep (.fst .v0 : Expr EOps [tCh] (e2eGsTy ℓ)) (.snd .v0))).trans
+    (Nat.mul_le_mul_left 9 (drChArmC_spqr_size_le coins h512 q (2 + 1) qep (.fst .v0 : Expr EOps [tCh] (e2eGsTy ℓ)) (.snd .v0)))
+  have hcr := (liftCompCoins_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I' := CoinI) rfl
+      (drCrArmC (I := coinE2EIface CoinI) (P := zeroPqxdhPrims) (C := C) (K := K) (decT := decT) (encT := encT) q (.fst .v0 : Expr EOps [tCr] (e2eGsTy ℓ)) (.snd .v0))).trans
+    (Nat.mul_le_mul_left 9 (drCrArmC_size_le (I := coinE2EIface CoinI) (ℓ := ℓ) (P := zeroPqxdhPrims) (C := C) (K := K) (decT := decT) (encT := encT) q (.fst .v0 : Expr EOps [tCr] (e2eGsTy ℓ)) (.snd .v0)))
   have hdl := size_hop2DlArmC C K Dh encPt encT decT lam M q k
   have hij := size_hop2IjArmC C K Dh encPt encT decT lam M q qep k
   have hb3 : bits (2 + 1) = 2 := by decide
-  simp only [Expr.size, Expr.v0, hb3] at htr2 hch2 hcr2
-  have htr := htr1.trans (Nat.mul_le_mul_left 9 htr2)
-  have hch := hch1.trans (Nat.mul_le_mul_left 9 hch2)
-  have hcr := hcr1.trans (Nat.mul_le_mul_left 9 hcr2)
-  clear htr1 htr2 hch1 hch2 hcr1 hcr2
-  dsimp only [hooks, coins, tTr, tCh, tCr, CoinI] at htr hch hcr
-  simp only [Expr.v0] at htr hch hcr
-  dsimp only [hop2StepC]
-  simp only [stS, stGs, stAux, stChall, stMk, M.embedCoin_size, wk1Comp_size, Comp.size,
-    Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v6]
+  dsimp only [hooks, coins, CoinI] at htr hch hcr
+  simp only [hop2StepC, Comp.size, M.embedCoin_size, wk1Comp_size, stMk, stS, stGs, stAux, stChall,
+    Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v6, hb3] at htr hch hcr ⊢
   omega
 
 theorem compCoinToPrf_hop2StepC (q qep k : ℕ) :
@@ -4509,49 +3885,23 @@ private theorem cost_hop2DlArmC_tight {ι : Type} {T : OracleSpec ι} {I : Iface
     (q k : ℕ) :
     (hop2DlArmC C K Dh encPt encT decT lam M q k).cost ≤
       5112000 + 12 * (ℓ / 32 + 1) + 790 * q + 3 * bits k := by
-  let t0 : Ty ASig := .prod (hop2FullStTy ℓ Pt) (.prod .bool (B 32))
-  let tInr : Ty ASig := .prod GhostStT (liftTy (Pt := Pt) posTy)
-  let tQuad : Ty ASig :=
-    .prod (.prod GhostStT (.prod .nat (.prod .nat PlainT))) (.opt (hop2UpdTy ℓ Pt))
-  have hpre1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
+  have hpre := Nat.le_trans (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
     (dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
-    (noKemKeyGenExpr_dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
-  have hpre2 := cost_dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q
-  have hpost1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
+    (noKemKeyGenExpr_dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q))
+    (cost_dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
+  have hpost := Nat.le_trans (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
     (dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
-    (noKemKeyGenExpr_dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
-  have hpost2 := cost_dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q
-  have hbad1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
+    (noKemKeyGenExpr_dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q))
+    (cost_dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
+  have hbad := Nat.le_trans (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
     (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-    (noKemKeyGenExpr_hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hbad2 := cost_hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-  have hrecv := cost_hop2RecvC_tight M q k
-    (Γ := [BV256, tInr, t0])
-    (stChall C K Dh encPt encT decT lam (.fst .v2))
-    (stAux C K Dh encPt encT decT lam (.fst .v2))
-    (.fst .v1) (.snd (.snd .v2)) .v0
-  have hcomm := cost_hop2CommitE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := [tQuad, hop2RecvResTy ℓ Pt, BV256, tInr, t0])
-    (.snd .v1) (.fst (.snd .v4)) (.snd .v0)
-  have hsbad := cost_auxSetBad (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := [tQuad, hop2RecvResTy ℓ Pt, BV256, tInr, t0])
-    (hop2CommitE (.snd .v1) (.fst (.snd .v4)) (.snd .v0))
-    (orE (auxBad (.snd .v1))
-      (.letE (.pair (stS C K Dh encPt encT decT lam (.fst .v4))
-          (.pair (.fst .v3) (.snd (.snd .v4))))
-        (wk1Expr
-          (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-            (encT := encT) (decT := decT) (lam := lam)
-            (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))))))
-  simp only [hop2DlArmC, stS, stGs, stAux, stChall, stMk, auxBad, orE,
-    Comp.cost, M.embedCoin_cost, draw256Coin_cost, wk1Expr_cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4] at hrecv hcomm hsbad ⊢
-  omega
+    (noKemKeyGenExpr_hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+    (cost_hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
+  have hmc := @M.embedCoin_cost
+  rdsl_ub! keeping [liftExpr, hop2RecvC, hop2CommitE, auxSetBad]
+    using [hpre, hpost, hbad, hmc, draw256Coin_cost, wk1Expr_cost, cost_hop2RecvC_tight M q k,
+    cost_hop2CommitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam),
+    cost_auxSetBad (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)]
 
 private theorem cost_hop2IjArmC_tight {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -4559,53 +3909,23 @@ private theorem cost_hop2IjArmC_tight {ι : Type} {T : OracleSpec ι} {I : Iface
     (q qep k : ℕ) :
     (hop2IjArmC C K Dh encPt encT decT lam M q qep k).cost ≤
       5113000 + 14 * (ℓ / 32 + 1) + 1010 * q + 3 * bits (qep + 1) + 3 * bits k := by
-  let t0 : Ty ASig := .prod (hop2FullStTy ℓ Pt) (.prod .bool (B 32))
-  let tQuad : Ty ASig :=
-    .prod (.prod GhostStT (.prod .nat (.prod .nat PlainT))) (.opt (hop2UpdTy ℓ Pt))
-  have hpre1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
+  have hpre := Nat.le_trans (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
     (ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1))
-    (noKemKeyGenExpr_ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1))
-  have hpre2 := cost_ijPreE2EE_tight (Pt := Pt) (ℓ := ℓ) (C := C) (K := K)
-    (decT := decT) (encT := encT) q (2 + 1)
-  have hpost1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
+    (noKemKeyGenExpr_ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1)))
+    (cost_ijPreE2EE_tight (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1))
+  have hpost := Nat.le_trans (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
     (ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1) qep)
-    (noKemKeyGenExpr_ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-      q (2 + 1) qep)
-  have hpost2 := cost_ijPostHop2E2EE_tight (Pt := Pt) (ℓ := ℓ) (C := C) (K := K)
-    (decT := decT) (encT := encT) q (2 + 1) qep
-  have hbad1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
+    (noKemKeyGenExpr_ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1) qep))
+    (cost_ijPostHop2E2EE_tight (Pt := Pt) (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1) qep)
+  have hbad := Nat.le_trans (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
     (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-    (noKemKeyGenExpr_hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-  have hbad2 := cost_hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-  have hrecv := cost_hop2RecvC_tight M q k
-    (Γ := [BV256, GhostStT, t0])
-    (stChall C K Dh encPt encT decT lam (.fst .v2))
-    (stAux C K Dh encPt encT decT lam (.fst .v2))
-    .v1 (.snd (.snd .v2)) .v0
-  let badAtB : Expr AOps [tQuad, hop2RecvResTy ℓ Pt, BV256, GhostStT, t0] .bool :=
-    .letE (.pair (stS C K Dh encPt encT decT lam (.fst .v4)) (.pair .v3 (.snd (.snd .v4))))
-      (wk1Expr
-        (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam)
-          (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))))
-  let aux1E := auxSetBad (.snd .v1) (orE (auxBad (.snd .v1)) badAtB)
-  have hsbad := cost_auxSetBad (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := [tQuad, hop2RecvResTy ℓ Pt, BV256, GhostStT, t0])
-    (.snd .v1) (orE (auxBad (.snd .v1)) badAtB)
-  have hcomm := cost_hop2CommitE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := [tQuad, hop2RecvResTy ℓ Pt, BV256, GhostStT, t0])
-    aux1E (.fst (.snd .v4)) (.snd .v0)
-  have hb3 : bits (2 + 1) = 2 := by decide
-  dsimp only [aux1E, badAtB] at hsbad hcomm
-  simp only [hop2IjArmC, stS, stGs, stAux, stChall, stMk, auxBad, orE, hb3,
-    Comp.cost, M.embedCoin_cost, draw256Coin_cost, wk1Expr_cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4] at hpre2 hpost2 hrecv hsbad hcomm ⊢
-  omega
+    (noKemKeyGenExpr_hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))
+    (cost_hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
+  have hmc := @M.embedCoin_cost
+  rdsl_ub! keeping [liftExpr, hop2RecvC, hop2CommitE, auxSetBad]
+    using [hpre, hpost, hbad, hmc, draw256Coin_cost, wk1Expr_cost, cost_hop2RecvC_tight M q k,
+    cost_hop2CommitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam),
+    cost_auxSetBad (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)]
 
 private theorem cost_hop2StepC_tight {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -4617,51 +3937,27 @@ private theorem cost_hop2StepC_tight {ι : Type} {T : OracleSpec ι} {I : Iface 
   let CoinI := coinOnlyIface ℓ Pt
   let hooks := spqrDslHooks ℓ zeroPqxdhPrims C K decT encT
   let coins := coinE2ESamplers (C := C) (K := K) (decT := decT) (encT := encT) CoinI
-  let tTr : Ty ESig :=
-    .prod (e2eGsTy ℓ) (.prod .bool (.prod CryptoVerification.E2E.Costed.PlainT
-      (.opt CryptoVerification.E2E.Costed.BV512)))
-  let tCh : Ty ESig :=
-    .prod (e2eGsTy ℓ) (.prod .bool (.prod CryptoVerification.E2E.Costed.PlainT
-      (.prod CryptoVerification.E2E.Costed.PlainT (.opt CryptoVerification.E2E.Costed.BV512))))
+  let tTr : Ty ESig := .prod (e2eGsTy ℓ) (.prod .bool (.prod CryptoVerification.E2E.Costed.PlainT (.opt CryptoVerification.E2E.Costed.BV512)))
+  let tCh : Ty ESig := .prod (e2eGsTy ℓ) (.prod .bool (.prod CryptoVerification.E2E.Costed.PlainT (.prod CryptoVerification.E2E.Costed.PlainT (.opt CryptoVerification.E2E.Costed.BV512))))
   let tCr : Ty ESig := .prod (e2eGsTy ℓ) .bool
-  have htr1 := liftCompCoins_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I' := CoinI) rfl
-    (drTrArmC hooks coins q (2 + 1) qep (.fst .v0 : Expr EOps [tTr] (e2eGsTy ℓ)) (.snd .v0))
-    (by dsimp only [hooks, coins]; rw [noKemKeyGenComp_drTrArmC]; rfl)
-  have htr2 := drTrArmC_cost hooks coins q (2 + 1) qep
-    (.fst .v0 : Expr EOps [tTr] (e2eGsTy ℓ)) (.snd .v0)
-  have hch1 := liftCompCoins_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I' := CoinI) rfl
-    (drChArmC hooks coins q (2 + 1) qep (.fst .v0 : Expr EOps [tCh] (e2eGsTy ℓ)) (.snd .v0))
-    (by dsimp only [hooks, coins]; rw [noKemKeyGenComp_drChArmC]; rfl)
-  have hch2 := drChArmC_cost hooks coins q (2 + 1) qep
-    (.fst .v0 : Expr EOps [tCh] (e2eGsTy ℓ)) (.snd .v0)
-  have hcr1 := liftCompCoins_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (I' := CoinI) rfl
-    (drCrArmC (I := coinE2EIface CoinI) (P := zeroPqxdhPrims) (C := C) (K := K)
-      (decT := decT) (encT := encT) q (.fst .v0 : Expr EOps [tCr] (e2eGsTy ℓ)) (.snd .v0))
-    (by rw [noKemKeyGenComp_drCrArmC]; rfl)
-  have hcr2 := drCrArmC_cost (I := coinE2EIface CoinI) (P := zeroPqxdhPrims) (C := C) (K := K)
-    (decT := decT) (encT := encT) q (.fst .v0 : Expr EOps [tCr] (e2eGsTy ℓ)) (.snd .v0)
+  have htr := Nat.le_trans (liftCompCoins_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I' := CoinI) rfl
+      (drTrArmC hooks coins q (2 + 1) qep (.fst .v0 : Expr EOps [tTr] (e2eGsTy ℓ)) (.snd .v0))
+      (by dsimp only [hooks, coins]; rw [noKemKeyGenComp_drTrArmC]; rfl))
+    (drTrArmC_cost hooks coins q (2 + 1) qep (.fst .v0 : Expr EOps [tTr] (e2eGsTy ℓ)) (.snd .v0))
+  have hch := Nat.le_trans (liftCompCoins_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I' := CoinI) rfl
+      (drChArmC hooks coins q (2 + 1) qep (.fst .v0 : Expr EOps [tCh] (e2eGsTy ℓ)) (.snd .v0))
+      (by dsimp only [hooks, coins]; rw [noKemKeyGenComp_drChArmC]; rfl))
+    (drChArmC_cost hooks coins q (2 + 1) qep (.fst .v0 : Expr EOps [tCh] (e2eGsTy ℓ)) (.snd .v0))
+  have hcr := Nat.le_trans (liftCompCoins_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (I' := CoinI) rfl
+      (drCrArmC (I := coinE2EIface CoinI) (P := zeroPqxdhPrims) (C := C) (K := K) (decT := decT) (encT := encT) q (.fst .v0 : Expr EOps [tCr] (e2eGsTy ℓ)) (.snd .v0))
+      (by rw [noKemKeyGenComp_drCrArmC]; rfl))
+    (drCrArmC_cost (I := coinE2EIface CoinI) (P := zeroPqxdhPrims) (C := C) (K := K) (decT := decT) (encT := encT) q (.fst .v0 : Expr EOps [tCr] (e2eGsTy ℓ)) (.snd .v0))
   have hdl := cost_hop2DlArmC_tight C K Dh encPt encT decT lam M q k
   have hij := cost_hop2IjArmC_tight C K Dh encPt encT decT lam M q qep k
   have hb3 : bits (2 + 1) = 2 := by decide
-  simp only [Expr.cost, Expr.v0, hb3] at htr2 hch2 hcr2
-  have htr := htr1.trans htr2
-  have hch := hch1.trans hch2
-  have hcr := hcr1.trans hcr2
-  clear htr1 htr2 hch1 hch2 hcr1 hcr2
-  dsimp only [hooks, coins, tTr, tCh, tCr, CoinI] at htr hch hcr
-  obtain ⟨nTr, ⟨eTr⟩, htr'⟩ := box_le htr
-  obtain ⟨nCh, ⟨eCh⟩, hch'⟩ := box_le hch
-  obtain ⟨nCr, ⟨eCr⟩, hcr'⟩ := box_le hcr
-  obtain ⟨nDl, ⟨eDl⟩, hdl'⟩ := box_le hdl
-  obtain ⟨nIj, ⟨eIj⟩, hij'⟩ := box_le hij
-  clear htr hch hcr hdl hij
-  dsimp only [hop2StepC]
-  simp only [Comp.cost, M.embedCoin_cost, wk1Comp_cost, eTr, eCh, eCr, eDl, eIj]
-  simp only [stS, stGs, stAux, stChall, stMk,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v6]
+  dsimp only [hooks, coins, CoinI] at htr hch hcr
+  simp only [hop2StepC, Comp.cost, M.embedCoin_cost, wk1Comp_cost, stMk, stS, stGs, stAux, stChall,
+    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v6, hb3] at htr hch hcr ⊢
   omega
 
 theorem cost_hop2DlArmC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
@@ -4669,18 +3965,16 @@ theorem cost_hop2DlArmC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) I)
     (q k : ℕ) :
     (hop2DlArmC C K Dh encPt encT decT lam M q k).cost ≤
-      163500000 + 290 * (ℓ / 32 + 1) + 24000 * q + 3 * bits k := by
-  have h := cost_hop2DlArmC_tight C K Dh encPt encT decT lam M q k
-  omega
+      163500000 + 290 * (ℓ / 32 + 1) + 24000 * q + 3 * bits k :=
+  (cost_hop2DlArmC_tight C K Dh encPt encT decT lam M q k).trans (by omega)
 
 theorem cost_hop2IjArmC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) I)
     (q qep k : ℕ) :
     (hop2IjArmC C K Dh encPt encT decT lam M q qep k).cost ≤
-      163550000 + 360 * (ℓ / 32 + 1) + 36000 * q + 96 * bits (qep + 1) + 3 * bits k := by
-  have h := cost_hop2IjArmC_tight C K Dh encPt encT decT lam M q qep k
-  omega
+      163550000 + 360 * (ℓ / 32 + 1) + 36000 * q + 96 * bits (qep + 1) + 3 * bits k :=
+  (cost_hop2IjArmC_tight C K Dh encPt encT decT lam M q qep k).trans (by omega)
 
 theorem cost_hop2StepC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -4688,26 +3982,115 @@ theorem cost_hop2StepC {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (q qep k : ℕ) :
     (hop2StepC C K Dh encPt encT decT lam M q qep k).cost ≤
       163600000 + 360 * (ℓ / 32 + 1) + 36000 * q +
-        32 * bits qep + 96 * bits (qep + 1) + 3 * bits k := by
-  have h := cost_hop2StepC_tight C K Dh encPt encT decT lam M q qep k
-  omega
+        32 * bits qep + 96 * bits (qep + 1) + 3 * bits k :=
+  (cost_hop2StepC_tight C K Dh encPt encT decT lam M q qep k).trans (by omega)
 
+private theorem cost_hop2InitBodyC_tight (k : ℕ) :
+    (hop2InitBodyC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).cost ≤ 65000 := by
+  have hgs := Nat.le_trans (liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+    (hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB)
+    (noKemKeyGenExpr_hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB))
+    (cost_hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB)
+  rdsl_ub! keeping [liftExpr]
+    using [hgs, drawBoolCoin_cost, draw256Coin_cost, wk1Expr_cost,
+    cost_sGroupOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam),
+    cost_sPureOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)]
 
-private theorem max_hop2StepC_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
+private theorem cost_hop2InitPrfC_tight (k : ℕ) :
+    (hop2InitPrfC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).cost ≤ 65100 := by
+  have hb := cost_hop2InitBodyC_tight (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k
+  dsimp only [hop2InitPrfC]; rw [cost_compCoinToPrf]
+  simp only [Comp.cost, draw256Coin_cost, wk1Comp_cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2]; omega
+
+private theorem max_hop2StepC_cost_le_tier1 {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) I)
     (q qep k : ℕ) {qep' : ℕ} (hqep : qep ≤ qep') (hℓ : ℓ < 10 ^ 6) (hk : k < 16) :
     max 1 ((hop2StepC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam M q qep k).cost + 16) ≤
-      175000000 + 36000 * q + 128 * bits qep' := by
-  have hstep := cost_hop2StepC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam M q qep k
-  have hbQep1 : bits qep ≤ bits qep' := bits_mono hqep
-  have hbQep2 : bits (qep + 1) ≤ bits qep' + 1 :=
-    (bits_succ_le qep).trans (Nat.add_le_add_right (bits_mono hqep) 1)
+      5560000 + 1015 * q + 4 * bits qep' := by
+  have hstep := cost_hop2StepC_tight (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam M q qep k
+  have hb1 : bits qep ≤ bits qep' := bits_mono hqep
+  have hb2 : bits (qep + 1) ≤ bits qep' + 1 := (bits_succ_le qep).trans (Nat.add_le_add_right hb1 1)
   have hbk : bits k ≤ 4 := (bits_mono (by omega : k ≤ 15)).trans (by decide : bits 15 ≤ 4)
-  have hdiv : ℓ / 32 + 1 ≤ 31251 := by omega
-  generalize (hop2StepC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam M q qep k).cost = cStep
-    at hstep ⊢
   omega
+
+private theorem q_add_eleven_le_spkTier1Budget (q' qep' : ℕ) :
+    q' + 11 ≤ spkTier1Budget q' qep' := by
+  have h := SpkLeakRedRInDefs.session_cost_le_spkTier1Budget q' qep' 11 0 1 0 0
+    (by omega) (by omega) (by omega) (by omega) (by omega)
+  omega
+
+private theorem q_add_eleven_le_ratchetCostBudget (q' qep' : ℕ) :
+    q' + 11 ≤ ratchetCostBudget q' qep' :=
+  (q_add_eleven_le_spkTier1Budget q' qep').trans (SpkLeakRedRInDefs.spkTier1Budget_le_ratchetCostBudget q' qep')
+
+private theorem hop2_size_le_budget {Rsz q qep B : ℕ}
+    (hraw : Rsz ≤ 7542000 + 445 * bits q + 36 * bits qep + 45 * bits (qep + 1))
+    (hqB : q + 11 ≤ B) (hqep_B : qep + 1 ≤ B) :
+    Rsz ≤ reductionSizeBudget + 2 ^ 12 * bits B := by
+  have hbq : bits q ≤ bits B := bits_mono (by omega)
+  have hbqep : bits qep ≤ bits B := bits_mono (by omega)
+  have hbqep1 : bits (qep + 1) ≤ bits B := bits_mono hqep_B
+  have h0 : 7542000 ≤ reductionSizeBudget := by decide
+  have h1 : 526 * bits B ≤ 2 ^ 12 * bits B := Nat.mul_le_mul_right _ (by decide)
+  omega
+
+private theorem hop2_finish_cost_le :
+    (Comp.ret (auxBad (stAux C K Dh encPt encT decT lam .v0) :
+      Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+        [hop2FullStTy ℓ Pt, .bool] .bool) : Comp AOps (coinOnlyIface ℓ Pt) _ _).cost ≤ 100 := by
+  dsimp only [auxBad, stAux, Comp.cost, Expr.cost, Expr.v0]; decide
+
+private theorem hop2_finish_size_le :
+    (Comp.ret (auxBad (stAux C K Dh encPt encT decT lam .v0) :
+      Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+        [hop2FullStTy ℓ Pt, .bool] .bool) : Comp AOps (coinOnlyIface ℓ Pt) _ _).size ≤ 100 := by
+  dsimp only [auxBad, stAux, Comp.size, Expr.size, Expr.v0]; decide
+
+private theorem hop2_totalCost_le_tier1 {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
+    {inT : Ty ASig} (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) I)
+    (q qep k : ℕ) {qep' : ℕ} (hqep : qep ≤ qep')
+    (Rreal : CostedReduction AOps I (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
+      (e2eSessionCodec ℓ Pt) inT .unit .bool .bool)
+    (hinit : Rreal.init.cost ≤ 65100)
+    (hhandle_eq : Rreal.handle.cost = (hop2StepC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam M q qep k).cost)
+    (hfin : Rreal.finish.cost ≤ 100)
+    (hdum : (dummyBoolSessionRed (O := AOps) I inT).totalCost q = 6 + q * 24)
+    (htot_eq : ∀ ci ch cf, Rreal.init.cost = ci → Rreal.handle.cost = ch → Rreal.finish.cost = cf →
+      Rreal.totalCost q ≤ ci + q * max 1 (ch + 16) + cf) :
+    (if ℓ < 10 ^ 6 ∧ k < 16 then Rreal else dummyBoolSessionRed (O := AOps) I inT).totalCost q ≤
+      spkTier1Budget q qep' := by
+  split_ifs with hguard
+  · rcases hguard with ⟨hℓ, hk⟩
+    have hh : max 1 (Rreal.handle.cost + 16) ≤ 5560000 + 1015 * q + 4 * bits qep' := by
+      rw [hhandle_eq]; exact max_hop2StepC_cost_le_tier1 C K Dh encPt encT decT lam M q qep k hqep hℓ hk
+    have hmul := Nat.mul_le_mul_left q hh
+    have htot := (htot_eq _ _ _ rfl rfl rfl).trans (by omega : _ ≤ 65100 + q * (5560000 + 1015 * q + 4 * bits qep') + 100)
+    exact htot.trans (SpkLeakRedRInDefs.session_cost_le_spkTier1Budget q qep' 65100 100 5560000 1015 4
+      (by omega) (by omega) (by omega) (by omega) (by omega))
+  · rw [hdum]
+    simpa using SpkLeakRedRInDefs.session_cost_le_spkTier1Budget q qep' 6 0 24 0 0
+      (by omega) (by omega) (by omega) (by omega) (by omega)
+
+private theorem hop2_size_raw_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
+    {inT : Ty ASig} (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) I)
+    (q qep k : ℕ)
+    (Rreal : CostedReduction AOps I (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
+      (e2eSessionCodec ℓ Pt) inT .unit .bool .bool)
+    (hinit : Rreal.init.size ≤ 6100)
+    (hhandle_eq : Rreal.handle.size = (hop2StepC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam M q qep k).size)
+    (hfin : Rreal.finish.size ≤ 100) :
+    (if ℓ < 10 ^ 6 ∧ k < 16 then Rreal else dummyBoolSessionRed (O := AOps) I inT).size ≤
+      7542000 + 445 * bits q + 36 * bits qep + 45 * bits (qep + 1) := by
+  split_ifs with hguard
+  · rcases hguard with ⟨_, hk⟩
+    have hstep := size_hop2StepC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam M q qep k
+    have hbk : bits k ≤ 4 := (bits_mono (by omega : k ≤ 15)).trans (by decide : bits 15 ≤ 4)
+    dsimp only [CostedReduction.size]; rw [hhandle_eq]; omega
+  · have hd : (dummyBoolSessionRed (O := AOps) I inT).size ≤ 7542000 := by change 14 ≤ 7542000; decide
+    omega
 
 @[expose] def hop2PrgRedKReal (ℓ q qep k : ℕ) :
     SpkSwapPrgHybridProg Pt ℓ C K Dh encPt encT decT lam :=
@@ -4726,125 +4109,46 @@ private theorem max_hop2StepC_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface
 theorem hop2PrgRedK_totalQueries_zero (ℓ q qep k : ℕ) :
     (hop2PrgRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).totalQueries
       Empty.elim (fun _ => 0) q = 0 := by
-  unfold hop2PrgRedK
-  split_ifs with hguard
+  unfold hop2PrgRedK; split_ifs with hguard
   · simp [hop2PrgRedKReal, hop2GameRed, CostedReduction.totalQueries, queries_coinOnly_zero]
   · exact dummyBoolSessionRed_totalQueries _ _ _ _ _
 
+private theorem hop2PrgRedK_totalCost_le_tier1 (ℓ q qep k : ℕ) {qep' : ℕ} (hqep : qep ≤ qep') :
+    (hop2PrgRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).totalCost q ≤
+      spkTier1Budget q qep' :=
+  hop2_totalCost_le_tier1 (ℓ := ℓ) C K Dh encPt encT decT lam prgCoinMode q qep k hqep
+    (hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
+    ((cost_hop2InitBodyC_tight (ℓ := ℓ) C K Dh encPt encT decT idA idB lam k).trans (by omega))
+    rfl (hop2_finish_cost_le (ℓ := ℓ) C K Dh encPt encT decT lam)
+    (by simp [dummyBoolSessionRed, CostedReduction.totalCost, coinOnlyIface, e2eSessionCodec, Comp.cost, Expr.cost]; omega)
+    (fun ci ch cf hi hh hf => by dsimp only [CostedReduction.totalCost, coinOnlyIface, e2eSessionCodec]; rw [hi, hh, hf])
+
 theorem hop2PrgRedK_totalCost_le (ℓ q qep k : ℕ) {qep' : ℕ} (hqep : qep ≤ qep') :
     (hop2PrgRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).totalCost q ≤
-      ratchetCostBudget q qep' := by
-  unfold hop2PrgRedK
-  split_ifs with hguard
-  · rcases hguard with ⟨hℓ, hk⟩
-    have hinit_le :
-        (hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).init.cost ≤
-          2100000 :=
-      cost_hop2InitBodyC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k
-    have hhandle :
-        max 1
-          ((hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).handle.cost +
-            16) ≤ 175000000 + 36000 * q + 128 * bits qep' :=
-      max_hop2StepC_cost_le (ℓ := ℓ) C K Dh encPt encT decT lam prgCoinMode q qep k hqep hℓ hk
-    have hmul := Nat.mul_le_mul_left q hhandle
-    have hfin_le :
-        (hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).finish.cost ≤
-          100 := by
-      change (Comp.ret (auxBad (stAux C K Dh encPt encT decT lam .v0) :
-        Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-          [hop2FullStTy ℓ Pt, .bool] .bool)).cost ≤ 100
-      dsimp only [auxBad, stAux, Comp.cost, Expr.cost, Expr.v0]
-      decide
-    have htot :
-        (hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).totalCost q ≤
-          2100000 + q * (175000000 + 36000 * q + 128 * bits qep') + 100 := by
-      dsimp only [CostedReduction.totalCost, coinOnlyIface, e2eSessionCodec]
-      generalize
-        (hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).init.cost = ci
-        at hinit_le ⊢
-      generalize
-        (hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).handle.cost = ch
-        at hhandle hmul ⊢
-      generalize
-        (hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).finish.cost = cf
-        at hfin_le ⊢
-      omega
-    exact htot.trans (session_cost_le_ratchetCostBudget q qep' 2100000 100 175000000 36000 128
-      (by omega) (by omega) (by omega) (by omega) (by omega))
-  · exact dummyBoolSessionRed_totalCost_le _ rfl _ q qep'
-
-private theorem q_add_eleven_le_ratchetCostBudget (q' qep' : ℕ) :
-    q' + 11 ≤ ratchetCostBudget q' qep' := by
-  have h := session_cost_le_ratchetCostBudget q' qep' 100 (400 * q') 0 0 0
-    (by omega) (by omega) (by omega) (by omega) (by omega)
-  omega
+      ratchetCostBudget q qep' :=
+  (hop2PrgRedK_totalCost_le_tier1 C K Dh encPt encT decT idA idB lam ℓ q qep k hqep).trans
+    (SpkLeakRedRInDefs.spkTier1Budget_le_ratchetCostBudget q qep')
 
 theorem hop2PrgRedK_size_raw_le (ℓ q qep k : ℕ) :
     (hop2PrgRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
-      7542000 + 445 * bits q + 36 * bits qep + 45 * bits (qep + 1) := by
-  unfold hop2PrgRedK
-  split_ifs with hguard
-  · rcases hguard with ⟨_, hk⟩
-    have hinit_le :
-        (hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).init.size ≤
-          6000 :=
-      size_hop2InitBodyC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k
-    have hstep := size_hop2StepC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam prgCoinMode q qep k
-    have hbk : bits k ≤ 4 := (bits_mono (by omega : k ≤ 15)).trans (by decide : bits 15 ≤ 4)
-    have hhandle_le :
-        (hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).handle.size ≤
-          7535024 + 445 * bits q + 36 * bits qep + 45 * bits (qep + 1) := by
-      change (hop2StepC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam prgCoinMode q qep k).size ≤ _
-      omega
-    have hfin_le :
-        (hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).finish.size ≤
-          100 := by
-      change (Comp.ret (auxBad (stAux C K Dh encPt encT decT lam .v0) :
-        Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-          [hop2FullStTy ℓ Pt, .bool] .bool)).size ≤ 100
-      dsimp only [auxBad, stAux, Comp.size, Expr.size, Expr.v0]
-      decide
-    dsimp only [CostedReduction.size]
-    generalize
-      (hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).init.size = si
-      at hinit_le ⊢
-    generalize
-      (hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).handle.size = sh
-      at hhandle_le ⊢
-    generalize
-      (hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).finish.size = sf
-      at hfin_le ⊢
-    omega
-  · have hd :
-        (dummyBoolSessionRed (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-          (coinOnlyIface ℓ Pt) (.prod BV256 (hop2ChallTy ℓ Pt))).size ≤ 7542000 := by
-      change 14 ≤ 7542000
-      decide
-    omega
+      7542000 + 445 * bits q + 36 * bits qep + 45 * bits (qep + 1) :=
+  hop2_size_raw_le (ℓ := ℓ) C K Dh encPt encT decT lam prgCoinMode q qep k
+    (hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
+    ((size_hop2InitBodyC (ℓ := ℓ) C K Dh encPt encT decT idA idB lam k).trans (by omega))
+    rfl (hop2_finish_size_le (ℓ := ℓ) C K Dh encPt encT decT lam)
 
 theorem hop2PrgRedK_size_le_of_clamp (ℓ q qep k : ℕ) {qep' : ℕ}
     (hqep_B : qep + 1 ≤ ratchetCostBudget q qep') :
     (hop2PrgRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
-      reductionSizeBudget + 2 ^ 12 * bits (ratchetCostBudget q qep') := by
-  have hraw := hop2PrgRedK_size_raw_le (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k
-  have hqB : q + 11 ≤ ratchetCostBudget q qep' := q_add_eleven_le_ratchetCostBudget q qep'
-  have hbq : bits q ≤ bits (ratchetCostBudget q qep') := bits_mono (by omega)
-  have hbqep : bits qep ≤ bits (ratchetCostBudget q qep') := bits_mono (by omega)
-  have hbqep1 : bits (qep + 1) ≤ bits (ratchetCostBudget q qep') := bits_mono hqep_B
-  have hsz :
-      (hop2PrgRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
-        7542000 + 526 * bits (ratchetCostBudget q qep') := by
-    omega
-  have h0 : 7542000 ≤ reductionSizeBudget := by decide
-  have h1 : 526 * bits (ratchetCostBudget q qep') ≤ 2 ^ 12 * bits (ratchetCostBudget q qep') :=
-    Nat.mul_le_mul_right _ (by decide)
-  omega
+      reductionSizeBudget + 2 ^ 12 * bits (ratchetCostBudget q qep') :=
+  hop2_size_le_budget (hop2PrgRedK_size_raw_le C K Dh encPt encT decT idA idB lam ℓ q qep k)
+    (q_add_eleven_le_ratchetCostBudget q qep') hqep_B
 
 theorem hop2PrgRedK_size_le (ℓ q qep k : ℕ) {qep' : ℕ} (hqep_q : qep ≤ q + 10) :
     (hop2PrgRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
-      reductionSizeBudget + 2 ^ 12 * bits (ratchetCostBudget q qep') := by
-  have hqB := q_add_eleven_le_ratchetCostBudget q qep'
-  exact hop2PrgRedK_size_le_of_clamp C K Dh encPt encT decT idA idB lam ℓ q qep k (by omega)
+      reductionSizeBudget + 2 ^ 12 * bits (ratchetCostBudget q qep') :=
+  hop2PrgRedK_size_le_of_clamp C K Dh encPt encT decT idA idB lam ℓ q qep k
+    (le_trans (by omega) (q_add_eleven_le_ratchetCostBudget q qep'))
 
 theorem hop2PrgRedK_gRedBounded_of_clamp (ℓ q qep k : ℕ) {qep' : ℕ}
     (hqep : qep ≤ qep') (hqep_B : qep + 1 ≤ ratchetCostBudget q qep') :
@@ -4864,15 +4168,8 @@ theorem hop2PrgRedK_gRedBounded_of_le (ℓ q qep k : ℕ) {qep' : ℕ}
     (hqep_q : qep ≤ q + 10) (hqep : qep ≤ qep') :
     GRedBounded (hop2PrgRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
       Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q qep') :=
-  gRedBounded_of_bounds _ Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q qep')
-    (hop2PrgRedK_totalCost_le C K Dh encPt encT decT idA idB lam ℓ q qep k hqep)
-    (hop2PrgRedK_size_le C K Dh encPt encT decT idA idB lam ℓ q qep k hqep_q)
-    (Nat.le_of_eq (hop2PrgRedK_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep k))
-    (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
-    (atomicSamplers_sizeHonest ℓ Pt)
-    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
-    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
-    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
+  hop2PrgRedK_gRedBounded_of_clamp C K Dh encPt encT decT idA idB lam ℓ q qep k hqep
+    (le_trans (by omega) (q_add_eleven_le_ratchetCostBudget q qep'))
 
 /-- `GRedBounded` for `hop2PrgRedK` at `ratchetCostBudget q qep` under `qep ≤ q + 10`. -/
 theorem hop2PrgRedK_gRedBounded (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10) :
@@ -4885,171 +4182,20 @@ theorem hop2PrgRedK_gRedBounded_succ (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10)
       Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q (qep + 1)) :=
   hop2PrgRedK_gRedBounded_of_le C K Dh encPt encT decT idA idB lam ℓ q qep k hqep (Nat.le_succ qep)
 
-
-private theorem cost_hop2InitBodyC_tight (k : ℕ) :
-    (hop2InitBodyC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).cost ≤ 65000 := by
-  have hgs1 := liftExpr_cost_exact (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) idA idB)
-    (noKemKeyGenExpr_hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT)
-      (encT := encT) idA idB)
-  have hgs2 := cost_hop2InitGsE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT)
-    (encT := encT) idA idB
-  let Γ6 : List (Ty ASig) :=
-    [BV256, BV256, BV256, BV256, BV256, .bool, .prod BV256 (hop2ChallTy ℓ Pt)]
-  have hck1 :
-      ((if k = 0 then .snd (.snd .v6) else .v0) : Expr AOps Γ6 BV256).cost ≤ 3 := by
-    split_ifs <;> simp [Expr.cost, Expr.v0, Expr.v6]
-  have hb0 : bits 0 = 1 := by decide
-  have hb1 : bits 1 = 1 := by decide
-  dsimp only [hop2InitBodyC]
-  simp only [stMk, auxMk, Comp.cost, drawBoolCoin_cost, draw256Coin_cost, wk1Expr_cost,
-    cost_sGroupOp, ReductionDsl.AtomicGroupOp.cost,
-    cost_sPureOp, ReductionDsl.AtomicPureOp.cost,
-    Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, hb0, hb1] at hck1 ⊢
-  omega
-
-private theorem cost_hop2InitPrfC_tight (k : ℕ) :
-    (hop2InitPrfC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k).cost ≤ 65100 := by
-  have hb := cost_hop2InitBodyC_tight (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k
-  dsimp only [hop2InitPrfC]
-  rw [cost_compCoinToPrf]
-  simp only [Comp.cost, draw256Coin_cost, wk1Comp_cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2]
-  omega
-
-private theorem max_hop2StepC_cost_le_tier1 {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
-    (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) I)
-    (q qep k : ℕ) {qep' : ℕ} (hqep : qep ≤ qep') (hℓ : ℓ < 10 ^ 6) (hk : k < 16) :
-    max 1 ((hop2StepC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam M q qep k).cost + 16) ≤
-      5560000 + 1015 * q + 4 * bits qep' := by
-  have hstep := cost_hop2StepC_tight (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam M q qep k
-  have hbQep1 : bits qep ≤ bits qep' := bits_mono hqep
-  have hbQep2 : bits (qep + 1) ≤ bits qep' + 1 :=
-    (bits_succ_le qep).trans (Nat.add_le_add_right (bits_mono hqep) 1)
-  have hbk : bits k ≤ 4 := (bits_mono (by omega : k ≤ 15)).trans (by decide : bits 15 ≤ 4)
-  have hdiv : ℓ / 32 + 1 ≤ 31251 := by omega
-  generalize (hop2StepC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam M q qep k).cost = cStep
-    at hstep ⊢
-  omega
-
-private theorem session_cost_le_spkTier1Budget
-    (q qep cInit cFin cStepBase cStepQ cStepQep : ℕ)
-    (hInit : cInit ≤ 1000000)
-    (hFin : cFin ≤ 1000000)
-    (hBase : cStepBase ≤ 12800000)
-    (hQ : cStepQ ≤ 1024)
-    (hQep : cStepQep ≤ 256) :
-    cInit + q * (cStepBase + cStepQ * q + cStepQep * bits qep) + cFin ≤
-      spkTier1Budget q qep := by
-  have h1 : q * cStepBase ≤ q * 12800000 := Nat.mul_le_mul_left q hBase
-  have h2 : q * (cStepQ * q) ≤ q * (1024 * q) :=
-    Nat.mul_le_mul_left q (Nat.mul_le_mul_right q hQ)
-  have h3 : q * (cStepQep * bits qep) ≤ q * (256 * bits qep) :=
-    Nat.mul_le_mul_left q (Nat.mul_le_mul_right (bits qep) hQep)
-  have hlhs : q * (cStepBase + cStepQ * q + cStepQep * bits qep) =
-      q * cStepBase + q * (cStepQ * q) + q * (cStepQep * bits qep) := by ring
-  have hmfj : CryptoGames.LibsignalSession.maxForwardJumps = 25000 := rfl
-  simp only [spkTier1Budget, hmfj]
-  have hrhs : 2 ^ 10 * (q + 1) ^ 2 + 2 ^ 9 * 25000 * (q + 1) + 2 ^ 8 * (q + 1) * bits qep =
-      12801024 + 12802048 * q + 1024 * (q * q) + 256 * bits qep + 256 * (q * bits qep) := by ring
-  have hm1 : q * 12800000 = 12800000 * q := by ring
-  have hm2 : q * (1024 * q) = 1024 * (q * q) := by ring
-  have hm3 : q * (256 * bits qep) = 256 * (q * bits qep) := by ring
-  rw [hlhs, hrhs]
-  rw [hm1] at h1
-  rw [hm2] at h2
-  rw [hm3] at h3
-  omega
-
-private theorem q_add_eleven_le_spkTier1Budget (q' qep' : ℕ) :
-    q' + 11 ≤ spkTier1Budget q' qep' := by
-  have h := session_cost_le_spkTier1Budget q' qep' 11 0 1 0 0
-    (by omega) (by omega) (by omega) (by omega) (by omega)
-  omega
-
-private theorem hop2PrgRedK_size_le_tier1 (ℓ q qep k : ℕ) {qep' : ℕ} (hqep_q : qep ≤ q + 10) :
-    (hop2PrgRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
-      reductionSizeBudget + 2 ^ 12 * bits (spkTier1Budget q qep') := by
-  have hraw := hop2PrgRedK_size_raw_le (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k
-  have hqB : q + 11 ≤ spkTier1Budget q qep' := q_add_eleven_le_spkTier1Budget q qep'
-  have hbq : bits q ≤ bits (spkTier1Budget q qep') := bits_mono (by omega)
-  have hbqep : bits qep ≤ bits (spkTier1Budget q qep') := bits_mono (by omega)
-  have hbqep1 : bits (qep + 1) ≤ bits (spkTier1Budget q qep') := bits_mono (by omega)
-  have hsz :
-      (hop2PrgRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
-        7542000 + 526 * bits (spkTier1Budget q qep') := by
-    omega
-  have h0 : 7542000 ≤ reductionSizeBudget := by decide
-  have h1 : 526 * bits (spkTier1Budget q qep') ≤ 2 ^ 12 * bits (spkTier1Budget q qep') :=
-    Nat.mul_le_mul_right _ (by decide)
-  omega
-
-private theorem hop2PrgRedK_totalCost_le_tier1 (ℓ q qep k : ℕ) {qep' : ℕ} (hqep : qep ≤ qep') :
-    (hop2PrgRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).totalCost q ≤
-      spkTier1Budget q qep' := by
-  unfold hop2PrgRedK
-  split_ifs with hguard
-  · rcases hguard with ⟨hℓ, hk⟩
-    have hinit_le :
-        (hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).init.cost ≤
-          65000 :=
-      cost_hop2InitBodyC_tight (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k
-    have hhandle :
-        max 1
-          ((hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).handle.cost +
-            16) ≤ 5560000 + 1015 * q + 4 * bits qep' :=
-      max_hop2StepC_cost_le_tier1 (ℓ := ℓ) C K Dh encPt encT decT lam prgCoinMode q qep k hqep hℓ hk
-    have hmul := Nat.mul_le_mul_left q hhandle
-    have hfin_le :
-        (hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).finish.cost ≤
-          100 := by
-      change (Comp.ret (auxBad (stAux C K Dh encPt encT decT lam .v0) :
-        Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-          [hop2FullStTy ℓ Pt, .bool] .bool)).cost ≤ 100
-      dsimp only [auxBad, stAux, Comp.cost, Expr.cost, Expr.v0]
-      decide
-    have htot :
-        (hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).totalCost q ≤
-          65000 + q * (5560000 + 1015 * q + 4 * bits qep') + 100 := by
-      dsimp only [CostedReduction.totalCost, coinOnlyIface, e2eSessionCodec]
-      generalize
-        (hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).init.cost = ci
-        at hinit_le ⊢
-      generalize
-        (hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).handle.cost = ch
-        at hhandle hmul ⊢
-      generalize
-        (hop2PrgRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).finish.cost = cf
-        at hfin_le ⊢
-      omega
-    exact htot.trans (session_cost_le_spkTier1Budget q qep' 65000 100 5560000 1015 4
-      (by omega) (by omega) (by omega) (by omega) (by omega))
-  · have hcost :
-        (dummyBoolSessionRed
-          (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-          (coinOnlyIface ℓ Pt) (.prod BV256 (hop2ChallTy ℓ Pt))).totalCost q = 6 + q * 24 := by
-      simp [dummyBoolSessionRed, CostedReduction.totalCost, coinOnlyIface, e2eSessionCodec,
-        Comp.cost, Expr.cost]
-      omega
-    rw [hcost]
-    simpa using session_cost_le_spkTier1Budget q qep' 6 0 24 0 0
-      (by omega) (by omega) (by omega) (by omega) (by omega)
-
 /-- `GRedBounded` for `hop2PrgRedK` at `spkTier1Budget q qep` under `qep ≤ q + 10`. -/
 theorem hop2PrgRedK_gRedBounded_tier1 (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10) :
     GRedBounded (hop2PrgRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
       Empty.elim (fun _ => 0) q 0 (spkTier1Budget q qep) :=
   gRedBounded_of_bounds _ Empty.elim (fun _ => 0) q 0 (spkTier1Budget q qep)
     (hop2PrgRedK_totalCost_le_tier1 C K Dh encPt encT decT idA idB lam ℓ q qep k (Nat.le_refl qep))
-    (hop2PrgRedK_size_le_tier1 C K Dh encPt encT decT idA idB lam ℓ q qep k hqep)
+    (hop2_size_le_budget (hop2PrgRedK_size_raw_le C K Dh encPt encT decT idA idB lam ℓ q qep k)
+      (q_add_eleven_le_spkTier1Budget q qep) (le_trans (by omega) (q_add_eleven_le_spkTier1Budget q qep)))
     (Nat.le_of_eq (hop2PrgRedK_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep k))
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)
     (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
     (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
     (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
-
 
 @[expose] def hop2PrfRedKReal (ℓ q qep k : ℕ) :
     SpkSwapPrfHybridProg Pt ℓ C K Dh encPt encT decT lam where
@@ -5071,130 +4217,53 @@ theorem hop2PrgRedK_gRedBounded_tier1 (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10
 theorem hop2PrfRedK_totalQueries_le (ℓ q qep k : ℕ) :
     (hop2PrfRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).totalQueries
       (fun _ => 1) (fun _ => 0) q ≤ q := by
-  unfold hop2PrfRedK
-  split_ifs with hguard
+  unfold hop2PrfRedK; split_ifs with hguard
   · have hstep := queries_hop2StepC (ℓ := ℓ) C K Dh encPt encT decT lam
       (prfOracleMode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
         (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)) q qep k
     dsimp only [prfOracleMode] at hstep
     have hmul : q * (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).handle.queries
-        (fun _ => 1) (fun _ => 0) ≤ q * 1 :=
-      Nat.mul_le_mul_left q hstep
-    simp only [hop2PrfRedKReal, CostedReduction.totalQueries, queries_hop2InitPrfC,
-      Comp.queries] at hmul ⊢
+        (fun _ => 1) (fun _ => 0) ≤ q * 1 := Nat.mul_le_mul_left q hstep
+    simp only [hop2PrfRedKReal, CostedReduction.totalQueries, queries_hop2InitPrfC, Comp.queries] at hmul ⊢
     omega
-  · rw [dummyBoolSessionRed_totalQueries]
-    omega
+  · rw [dummyBoolSessionRed_totalQueries]; omega
+
+private theorem hop2PrfRedK_totalCost_le_tier1 (ℓ q qep k : ℕ) {qep' : ℕ} (hqep : qep ≤ qep') :
+    (hop2PrfRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).totalCost q ≤
+      spkTier1Budget q qep' :=
+  hop2_totalCost_le_tier1 (ℓ := ℓ) C K Dh encPt encT decT lam prfOracleMode q qep k hqep
+    (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
+    (cost_hop2InitPrfC_tight (ℓ := ℓ) C K Dh encPt encT decT idA idB lam k)
+    rfl (hop2_finish_cost_le (ℓ := ℓ) C K Dh encPt encT decT lam)
+    (by simp [dummyBoolSessionRed, CostedReduction.totalCost, extractPtPrfIface, atomicPrfIface, e2eSessionCodec, Comp.cost, Expr.cost]; omega)
+    (fun ci ch cf hi hh hf => by dsimp only [CostedReduction.totalCost, extractPtPrfIface, atomicPrfIface, e2eSessionCodec]; rw [hi, hh, hf])
 
 theorem hop2PrfRedK_totalCost_le (ℓ q qep k : ℕ) {qep' : ℕ} (hqep : qep ≤ qep') :
     (hop2PrfRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).totalCost q ≤
-      ratchetCostBudget q qep' := by
-  unfold hop2PrfRedK
-  split_ifs with hguard
-  · rcases hguard with ⟨hℓ, hk⟩
-    have hinit_le :
-        (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).init.cost ≤
-          2100100 :=
-      cost_hop2InitPrfC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k
-    have hhandle :
-        max 1
-          ((hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).handle.cost +
-            16) ≤ 175000000 + 36000 * q + 128 * bits qep' :=
-      max_hop2StepC_cost_le (ℓ := ℓ) C K Dh encPt encT decT lam prfOracleMode q qep k hqep hℓ hk
-    have hmul := Nat.mul_le_mul_left q hhandle
-    have hfin_le :
-        (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).finish.cost ≤
-          100 := by
-      change (Comp.ret (auxBad (stAux C K Dh encPt encT decT lam .v0) :
-        Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-          [hop2FullStTy ℓ Pt, .bool] .bool)).cost ≤ 100
-      dsimp only [auxBad, stAux, Comp.cost, Expr.cost, Expr.v0]
-      decide
-    have htot :
-        (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).totalCost q ≤
-          2100100 + q * (175000000 + 36000 * q + 128 * bits qep') + 100 := by
-      dsimp only [CostedReduction.totalCost, extractPtPrfIface, atomicPrfIface, e2eSessionCodec]
-      generalize
-        (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).init.cost = ci
-        at hinit_le ⊢
-      generalize
-        (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).handle.cost = ch
-        at hhandle hmul ⊢
-      generalize
-        (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).finish.cost = cf
-        at hfin_le ⊢
-      omega
-    exact htot.trans (session_cost_le_ratchetCostBudget q qep' 2100100 100 175000000 36000 128
-      (by omega) (by omega) (by omega) (by omega) (by omega))
-  · exact dummyBoolSessionRed_totalCost_le _ rfl _ q qep'
+      ratchetCostBudget q qep' :=
+  (hop2PrfRedK_totalCost_le_tier1 C K Dh encPt encT decT idA idB lam ℓ q qep k hqep).trans
+    (SpkLeakRedRInDefs.spkTier1Budget_le_ratchetCostBudget q qep')
 
 theorem hop2PrfRedK_size_raw_le (ℓ q qep k : ℕ) :
     (hop2PrfRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
-      7542000 + 445 * bits q + 36 * bits qep + 45 * bits (qep + 1) := by
-  unfold hop2PrfRedK
-  split_ifs with hguard
-  · rcases hguard with ⟨_, hk⟩
-    have hinit_le :
-        (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).init.size ≤
-          6100 :=
-      size_hop2InitPrfC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k
-    have hstep := size_hop2StepC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam
-      prfOracleMode q qep k
-    have hbk : bits k ≤ 4 := (bits_mono (by omega : k ≤ 15)).trans (by decide : bits 15 ≤ 4)
-    have hhandle_le :
-        (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).handle.size ≤
-          7535024 + 445 * bits q + 36 * bits qep + 45 * bits (qep + 1) := by
-      change (hop2StepC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam prfOracleMode q qep k).size ≤ _
-      omega
-    have hfin_le :
-        (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).finish.size ≤
-          100 := by
-      change (Comp.ret (auxBad (stAux C K Dh encPt encT decT lam .v0) :
-        Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-          [hop2FullStTy ℓ Pt, .bool] .bool)).size ≤ 100
-      dsimp only [auxBad, stAux, Comp.size, Expr.size, Expr.v0]
-      decide
-    dsimp only [CostedReduction.size]
-    generalize
-      (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).init.size = si
-      at hinit_le ⊢
-    generalize
-      (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).handle.size = sh
-      at hhandle_le ⊢
-    generalize
-      (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).finish.size = sf
-      at hfin_le ⊢
-    omega
-  · have hd :
-        (dummyBoolSessionRed (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-          (extractPtPrfIface ℓ Pt) BV256).size ≤ 7542000 := by
-      change 14 ≤ 7542000
-      decide
-    omega
+      7542000 + 445 * bits q + 36 * bits qep + 45 * bits (qep + 1) :=
+  hop2_size_raw_le (ℓ := ℓ) C K Dh encPt encT decT lam prfOracleMode q qep k
+    (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
+    (size_hop2InitPrfC (ℓ := ℓ) C K Dh encPt encT decT idA idB lam k)
+    rfl (hop2_finish_size_le (ℓ := ℓ) C K Dh encPt encT decT lam)
 
 theorem hop2PrfRedK_size_le_of_clamp (ℓ q qep k : ℕ) {qep' : ℕ}
     (hqep_B : qep + 1 ≤ ratchetCostBudget q qep') :
     (hop2PrfRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
-      reductionSizeBudget + 2 ^ 12 * bits (ratchetCostBudget q qep') := by
-  have hraw := hop2PrfRedK_size_raw_le (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k
-  have hqB : q + 11 ≤ ratchetCostBudget q qep' := q_add_eleven_le_ratchetCostBudget q qep'
-  have hbq : bits q ≤ bits (ratchetCostBudget q qep') := bits_mono (by omega)
-  have hbqep : bits qep ≤ bits (ratchetCostBudget q qep') := bits_mono (by omega)
-  have hbqep1 : bits (qep + 1) ≤ bits (ratchetCostBudget q qep') := bits_mono hqep_B
-  have hsz :
-      (hop2PrfRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
-        7542000 + 526 * bits (ratchetCostBudget q qep') := by
-    omega
-  have h0 : 7542000 ≤ reductionSizeBudget := by decide
-  have h1 : 526 * bits (ratchetCostBudget q qep') ≤ 2 ^ 12 * bits (ratchetCostBudget q qep') :=
-    Nat.mul_le_mul_right _ (by decide)
-  omega
+      reductionSizeBudget + 2 ^ 12 * bits (ratchetCostBudget q qep') :=
+  hop2_size_le_budget (hop2PrfRedK_size_raw_le C K Dh encPt encT decT idA idB lam ℓ q qep k)
+    (q_add_eleven_le_ratchetCostBudget q qep') hqep_B
 
 theorem hop2PrfRedK_size_le (ℓ q qep k : ℕ) {qep' : ℕ} (hqep_q : qep ≤ q + 10) :
     (hop2PrfRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
-      reductionSizeBudget + 2 ^ 12 * bits (ratchetCostBudget q qep') := by
-  have hqB := q_add_eleven_le_ratchetCostBudget q qep'
-  exact hop2PrfRedK_size_le_of_clamp C K Dh encPt encT decT idA idB lam ℓ q qep k (by omega)
+      reductionSizeBudget + 2 ^ 12 * bits (ratchetCostBudget q qep') :=
+  hop2PrfRedK_size_le_of_clamp C K Dh encPt encT decT idA idB lam ℓ q qep k
+    (le_trans (by omega) (q_add_eleven_le_ratchetCostBudget q qep'))
 
 theorem hop2PrfRedK_gRedBounded_of_clamp (ℓ q qep k : ℕ) {qep' : ℕ}
     (hqep : qep ≤ qep') (hqep_B : qep + 1 ≤ ratchetCostBudget q qep') :
@@ -5214,15 +4283,8 @@ theorem hop2PrfRedK_gRedBounded_of_le (ℓ q qep k : ℕ) {qep' : ℕ}
     (hqep_q : qep ≤ q + 10) (hqep : qep ≤ qep') :
     GRedBounded (hop2PrfRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
       (fun _ => 1) (fun _ => 0) q q (ratchetCostBudget q qep') :=
-  gRedBounded_of_bounds _ (fun _ => 1) (fun _ => 0) q q (ratchetCostBudget q qep')
-    (hop2PrfRedK_totalCost_le C K Dh encPt encT decT idA idB lam ℓ q qep k hqep)
-    (hop2PrfRedK_size_le C K Dh encPt encT decT idA idB lam ℓ q qep k hqep_q)
-    (hop2PrfRedK_totalQueries_le C K Dh encPt encT decT idA idB lam ℓ q qep k)
-    (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
-    (atomicSamplers_sizeHonest ℓ Pt)
-    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
-    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
-    (ReductionDsl.extractPtPrfIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
+  hop2PrfRedK_gRedBounded_of_clamp C K Dh encPt encT decT idA idB lam ℓ q qep k hqep
+    (le_trans (by omega) (q_add_eleven_le_ratchetCostBudget q qep'))
 
 /-- `GRedBounded` for `hop2PrfRedK` at `ratchetCostBudget q qep` under `qep ≤ q + 10`. -/
 theorem hop2PrfRedK_gRedBounded (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10) :
@@ -5235,81 +4297,14 @@ theorem hop2PrfRedK_gRedBounded_succ (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10)
       (fun _ => 1) (fun _ => 0) q q (ratchetCostBudget q (qep + 1)) :=
   hop2PrfRedK_gRedBounded_of_le C K Dh encPt encT decT idA idB lam ℓ q qep k hqep (Nat.le_succ qep)
 
-private theorem hop2PrfRedK_totalCost_le_tier1 (ℓ q qep k : ℕ) {qep' : ℕ} (hqep : qep ≤ qep') :
-    (hop2PrfRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).totalCost q ≤
-      spkTier1Budget q qep' := by
-  unfold hop2PrfRedK
-  split_ifs with hguard
-  · rcases hguard with ⟨hℓ, hk⟩
-    have hinit_le :
-        (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).init.cost ≤
-          65100 :=
-      cost_hop2InitPrfC_tight (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT idA idB lam k
-    have hhandle :
-        max 1
-          ((hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).handle.cost +
-            16) ≤ 5560000 + 1015 * q + 4 * bits qep' :=
-      max_hop2StepC_cost_le_tier1 (ℓ := ℓ) C K Dh encPt encT decT lam prfOracleMode q qep k hqep hℓ hk
-    have hmul := Nat.mul_le_mul_left q hhandle
-    have hfin_le :
-        (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).finish.cost ≤
-          100 := by
-      change (Comp.ret (auxBad (stAux C K Dh encPt encT decT lam .v0) :
-        Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-          [hop2FullStTy ℓ Pt, .bool] .bool)).cost ≤ 100
-      dsimp only [auxBad, stAux, Comp.cost, Expr.cost, Expr.v0]
-      decide
-    have htot :
-        (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).totalCost q ≤
-          65100 + q * (5560000 + 1015 * q + 4 * bits qep') + 100 := by
-      dsimp only [CostedReduction.totalCost, extractPtPrfIface, atomicPrfIface, e2eSessionCodec]
-      generalize
-        (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).init.cost = ci
-        at hinit_le ⊢
-      generalize
-        (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).handle.cost = ch
-        at hhandle hmul ⊢
-      generalize
-        (hop2PrfRedKReal (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).finish.cost = cf
-        at hfin_le ⊢
-      omega
-    exact htot.trans (session_cost_le_spkTier1Budget q qep' 65100 100 5560000 1015 4
-      (by omega) (by omega) (by omega) (by omega) (by omega))
-  · have hcost :
-        (dummyBoolSessionRed
-          (O := atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-          (extractPtPrfIface ℓ Pt) BV256).totalCost q = 6 + q * 24 := by
-      simp [dummyBoolSessionRed, CostedReduction.totalCost, extractPtPrfIface, atomicPrfIface,
-        e2eSessionCodec, Comp.cost, Expr.cost]
-      omega
-    rw [hcost]
-    simpa using session_cost_le_spkTier1Budget q qep' 6 0 24 0 0
-      (by omega) (by omega) (by omega) (by omega) (by omega)
-
-private theorem hop2PrfRedK_size_le_tier1 (ℓ q qep k : ℕ) {qep' : ℕ} (hqep_q : qep ≤ q + 10) :
-    (hop2PrfRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
-      reductionSizeBudget + 2 ^ 12 * bits (spkTier1Budget q qep') := by
-  have hraw := hop2PrfRedK_size_raw_le (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k
-  have hqB : q + 11 ≤ spkTier1Budget q qep' := q_add_eleven_le_spkTier1Budget q qep'
-  have hbq : bits q ≤ bits (spkTier1Budget q qep') := bits_mono (by omega)
-  have hbqep : bits qep ≤ bits (spkTier1Budget q qep') := bits_mono (by omega)
-  have hbqep1 : bits (qep + 1) ≤ bits (spkTier1Budget q qep') := bits_mono (by omega)
-  have hsz :
-      (hop2PrfRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k).size ≤
-        7542000 + 526 * bits (spkTier1Budget q qep') := by
-    omega
-  have h0 : 7542000 ≤ reductionSizeBudget := by decide
-  have h1 : 526 * bits (spkTier1Budget q qep') ≤ 2 ^ 12 * bits (spkTier1Budget q qep') :=
-    Nat.mul_le_mul_right _ (by decide)
-  omega
-
 /-- `GRedBounded` for `hop2PrfRedK` at `spkTier1Budget q qep` under `qep ≤ q + 10`. -/
 theorem hop2PrfRedK_gRedBounded_tier1 (ℓ q qep k : ℕ) (hqep : qep ≤ q + 10) :
     GRedBounded (hop2PrfRedK (Pt := Pt) C K Dh encPt encT decT idA idB lam ℓ q qep k)
       (fun _ => 1) (fun _ => 0) q q (spkTier1Budget q qep) :=
   gRedBounded_of_bounds _ (fun _ => 1) (fun _ => 0) q q (spkTier1Budget q qep)
     (hop2PrfRedK_totalCost_le_tier1 C K Dh encPt encT decT idA idB lam ℓ q qep k (Nat.le_refl qep))
-    (hop2PrfRedK_size_le_tier1 C K Dh encPt encT decT idA idB lam ℓ q qep k hqep)
+    (hop2_size_le_budget (hop2PrfRedK_size_raw_le C K Dh encPt encT decT idA idB lam ℓ q qep k)
+      (q_add_eleven_le_spkTier1Budget q qep) (le_trans (by omega) (q_add_eleven_le_spkTier1Budget q qep)))
     (hop2PrfRedK_totalQueries_le C K Dh encPt encT decT idA idB lam ℓ q qep k)
     (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
     (atomicSamplers_sizeHonest ℓ Pt)

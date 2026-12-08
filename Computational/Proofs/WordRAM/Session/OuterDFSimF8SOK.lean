@@ -10,32 +10,8 @@ limitations under the License.
 module
 
 public import Computational.Proofs.WordRAM.Session.OuterDFSimBridge  -- proof-setup: allow-public-import OuterSimPkg, RAMWordWindow, SessAdvUnliftSimHoles, outerDFParams, and v1SessionRedsHaltedClamped appear in exported signatures
-import Computational.Proofs.WordRAM.Compile.ExtAssembleC
-import Computational.Proofs.WordRAM.Compile.InlineSpqrStateSplit
-import Computational.Proofs.WordRAM.Compile.Interface
-import Computational.Proofs.WordRAM.Compile.NatRange
-import Computational.Proofs.WordRAM.Compile.Phase
-import Computational.Proofs.WordRAM.Compile.ReSamp
-import Computational.Proofs.WordRAM.Native.PqLay
-import Computational.Proofs.WordRAM.Session.Fig8ChallCodecs
-import Computational.Proofs.WordRAM.Session.Fig8Compile
-import Computational.Proofs.WordRAM.Session.Fig8LiftCostsClamped
-import Computational.Proofs.WordRAM.Session.Fig8LiftSOK
-import Computational.Proofs.WordRAM.Session.Fig8WireBij
-import Computational.Proofs.WordRAM.Session.LinkInst
-import Computational.Proofs.WordRAM.Session.LinkSlices
-import Computational.Proofs.WordRAM.Session.OuterDFPhaseCap
-import Computational.Proofs.WordRAM.Session.OuterDFReachWFOps
-import Computational.Proofs.WordRAM.Session.OuterDFSimCryptoSOK
-import Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKBase
-import Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKLift
-import Computational.Proofs.WordRAM.Session.OuterDFSimF8SOKBase
 import Computational.Proofs.WordRAM.Session.OuterDFSimF8SOKRecvNew
-import Computational.Proofs.WordRAM.Session.OuterDFSimF8SOKRecvSame
 import Computational.Proofs.WordRAM.Session.OuterDFSimF8SOKSendCorr
-import Computational.Proofs.WordRAM.Session.OuterDFSliceInst
-import Computational.Proofs.WordRAM.Session.SessLiftSOK
-import Computational.Proofs.WordRAM.Session.SessOpAnsCap
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
 
@@ -57,19 +33,17 @@ public section
 set_option autoImplicit false
 
 open CryptoGames.CKA (DHFun)
-open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey maxForwardJumps)
+open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey)
 open CryptoVerification.E2E (Bytes ratchetCostBudgetN v1SessionRedsHaltedClamped)
 open CryptoVerification.E2E.RAM (Fig8G SessG gameOf sessionRAMTimeMax)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open MainSecurity (BitCodec Fits LawfulBitCodec RAMWidthOK RAMWordWindow ramQueryIOK ramTime
-  ramTime0 ramTimeK)
-open ReductionDsl (B Env SMTag Ty atomicSessionOps atomicSig e2eSessionCodec fig8SmIface smQT smRT)
-open Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted (extractHaltedRecvOptE
-  simFig8HaltedRawStepC simFig8RedProgHalted simFig8RedProgHaltedReal simHaltedT)
+open MainSecurity (BitCodec Fits LawfulBitCodec RAMWidthOK RAMWordWindow ramTime)
+open ReductionDsl (Env e2eSessionCodec fig8SmIface smQT)
+open Computational.Proofs.Game.PromotedCostedReds.SimFig8Halted (simFig8HaltedRawStepC
+  simFig8RedProgHalted simFig8RedProgHaltedReal simHaltedT)
 open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode)
 open Computational.Proofs.WordRAM.Compile.InlineSpqrStateSplit (atomicSpqrStateSplitTbl)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred)
-open Computational.Proofs.WordRAM.Compile.NatRange (Sat)
 open Computational.Proofs.WordRAM.Compile.Phase (fits_mono)
 open Computational.Proofs.WordRAM.Compile.ReSamp (reSampI)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
@@ -85,12 +59,11 @@ open Computational.Proofs.WordRAM.Session.OuterDFReachWFOps (v1SessionRedsHalted
 open Computational.Proofs.WordRAM.Session.OuterDFSimBridge (OuterSimPkg Q_sess
   simFig8_sessAdvSimHoles_of_pkg valFitsW_smQenc)
 open Computational.Proofs.WordRAM.Session.OuterDFSimCryptoSOK (CryptoQuerySuite
-  f8CryptoQuerySuite_opCap mkPubAtomicC_sessOK regimeB_ramWidthOK_w192_n2pow130)
-open Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKBase (L_inj outerPrimCap skCap
-  spqrSiteD1600)
+  f8CryptoQuerySuite_opCap mkPubAtomicC_sessOK)
+open Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKBase (outerPrimCap skCap spqrSiteD1600)
 open Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKLift (liftSessReC)
-open Computational.Proofs.WordRAM.Session.OuterDFSimF8SOKBase (F8QuerySuite F8Reach
-  f8Reach_valFitsW f8SessQueryCodeAll_opCap_suite simFig8Clamped_cost_le simFig8Clamped_size_le
+open Computational.Proofs.WordRAM.Session.OuterDFSimF8SOKBase (F8Reach f8Reach_valFitsW
+  f8SessQueryCodeAll_opCap_suite simFig8Clamped_cost_le simFig8Clamped_size_le
   simFig8FinishHaltedC_sessOK simFig8InitHaltedC_sessOK)
 open Computational.Proofs.WordRAM.Session.OuterDFSimF8SOKRecvNew (extractHaltedRecvOptE_sessOK
   simHaltedStepDispatchC_recv_opCap_sessOK)
@@ -149,7 +122,8 @@ private theorem mkPubF8_sessOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Decidabl
     [Zero Pt] [SampleableType Pt] (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
     (hPt : ∀ p : Pt, (BitCodec.encode p).length ≤ 512) (hℓ : ℓ < 10 ^ 6)
     {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt} (idA idB : IdentityKey)
+    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+    (idA idB : IdentityKey)
     (A : AnsPred (reSampI (sessBaseIface ℓ Pt (Fig8G Pt ℓ) C K Dh encPt encT decT lam (fig8SmIface ℓ Pt))
       (sessReSampFn ℓ Pt (Fig8G Pt ℓ) C K Dh encPt encT decT lam (fig8SmIface ℓ Pt) w (by omega))))
     (qc : QueryCode (sessBaseIface ℓ Pt (Fig8G Pt ℓ) C K Dh encPt encT decT lam (fig8SmIface ℓ Pt)))

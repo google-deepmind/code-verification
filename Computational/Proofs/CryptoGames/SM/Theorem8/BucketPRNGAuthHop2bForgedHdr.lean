@@ -59,7 +59,7 @@ private theorem leComp_of_support_left {α β : Type} {R : α → β → Prop}
     rw [MonadAttach.mem_support_bind]
     exact ⟨u, by simp, ha⟩
 
-private theorem resolveCorrRoot_of_none {h : PRNGBucketAuthState T Sig K I}
+theorem resolveCorrRoot_of_none {h : PRNGBucketAuthState T Sig K I}
     (hcr : h.corrRoot = none) (ep : ℕ) (σv : Option Sig) :
     resolveCorrRoot h ep σv = σv := by
   cases σv <;> simp [resolveCorrRoot, hcr]
@@ -88,7 +88,7 @@ private theorem healedBy_some_le {cur Δ ep : ℕ}
   simp only [healedBy, decide_eq_true_eq] at h
   exact h
 
-private theorem leComp_lookupBucketAuthF_step
+theorem leComp_lookupBucketAuthF_step
     [DecidableEq I] [SampleableType KR] [SampleableType I] [SampleableType K]
     (prng : PRFPRNG KR Sig I K) (t t0 : ℕ) (ik : I)
     (hL hR : PRNGBucketAuthState T Sig K I) (spL spR : CryptoGames.PRFPRNG.GameState Sig I K)
@@ -125,7 +125,7 @@ private theorem leComp_lookupBucketAuthF_step
       · simp [heq, hft t' ht']
     · simp [hne.symm]
 
-private theorem leComp_challPrf_lookupAuthF
+theorem leComp_challPrf_lookupAuthF
     [DecidableEq I] [SampleableType KR] [SampleableType I] [SampleableType K]
     (prng : PRFPRNG KR Sig I K) (t : ℕ) (ik : I)
     (hR : PRNGBucketAuthState T Sig K I) (spL spR : CryptoGames.PRFPRNG.GameState Sig I K)
@@ -165,13 +165,13 @@ private theorem leComp_challPrf_lookupAuthF
 
 /-! ### 2. Root, Cache, Virtual-Party Relations, `DoomedForgedHdr`, and `SyncStepAuth` -/
 
-private def RelStepRoot (tH t : ℕ) (σR_sp : Sig) (e : ℕ) (rL rR : Option Sig) : Prop :=
+@[expose] def RelStepRoot (tH t : ℕ) (σR_sp : Sig) (e : ℕ) (rL rR : Option Sig) : Prop :=
   (e < tH ∧ ∃ σ, rL = some σ ∧ rR = some σ) ∨
   (tH ≤ e ∧ e < t ∧ rL = none ∧ rR = none) ∨
   (e = t ∧ rL = some σR_sp ∧ rR = none) ∨
   (t < e ∧ ∃ σ, rL = some σ ∧ rR = some σ)
 
-private theorem RelStepRoot.change_σ {tH t : ℕ} {σ₁ σ₂ : Sig} {e : ℕ} {rL rR : Option Sig}
+theorem RelStepRoot.change_σ {tH t : ℕ} {σ₁ σ₂ : Sig} {e : ℕ} {rL rR : Option Sig}
     (hne : e ≠ t) (h : RelStepRoot tH t σ₁ e rL rR) : RelStepRoot tH t σ₂ e rL rR := by
   rcases h with h1 | h2 | ⟨heq, _⟩ | h4
   · exact Or.inl h1
@@ -179,12 +179,12 @@ private theorem RelStepRoot.change_σ {tH t : ℕ} {σ₁ σ₂ : Sig} {e : ℕ}
   · exact False.elim (hne heq)
   · exact Or.inr (Or.inr (Or.inr h4))
 
-private def RelCacheStep (tH t : ℕ) (σR_sp : Sig) (e : ℕ)
+@[expose] def RelCacheStep (tH t : ℕ) (σR_sp : Sig) (e : ℕ)
     (cL cR : Option (T × Option Sig × K)) : Prop :=
   (cL = none ∧ cR = none) ∨
   ∃ Tc rL rR k, cL = some (Tc, rL, k) ∧ cR = some (Tc, rR, k) ∧ RelStepRoot tH t σR_sp e rL rR
 
-private theorem RelCacheStep.change_σ {tH t : ℕ} {σ₁ σ₂ : Sig} {e : ℕ}
+theorem RelCacheStep.change_σ {tH t : ℕ} {σ₁ σ₂ : Sig} {e : ℕ}
     {cL cR : Option (T × Option Sig × K)}
     (hcond : e ≠ t ∨ (cL = none ∧ cR = none))
     (h : RelCacheStep tH t σ₁ e cL cR) : RelCacheStep tH t σ₂ e cL cR := by
@@ -301,7 +301,7 @@ private structure SyncStepAuth
 
 /-! ### 3. Initial & Send `rootPRNGBucketAuthHybrid` Coupling (`pl = false`, `corrRoot = none`) -/
 
-private theorem leComp_rootInit_step
+theorem leComp_rootInit_step
     [DecidableEq I] [SampleableType KR] [SampleableType I] [SampleableType K]
     (prng : PRFPRNG KR Sig I K) (tL : Option ℕ) (t : ℕ) (lam : I) (σ0 : Sig)
     (htH : healEpoch tL ≤ t) :
@@ -320,7 +320,8 @@ private theorem leComp_rootInit_step
           r1.2.table = r2.1.2.fTable t ∧
           r1.2.b = true ∧ r2.2.b = false ∧
           (0 < t → r1.2.σ = r2.2.σ) ∧
-          (0 < t → r2.2.prf = false) ∧
+          (0 < t → r1.2.prf = false) ∧
+          r2.2.prf = false ∧
           r2.2.prng = false ∧
           (healEpoch tL ≤ 0 → r2.2.corr = false))
       ((simulateQ (CryptoGames.SM.Construction.AuthL11.pImpl prng)
@@ -366,7 +367,7 @@ private theorem leComp_rootInit_step
         exact CryptoGames.SM.Construction.AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σ0 lam).1, none, kOut, rfl, rfl,
           Or.inr (Or.inr (Or.inl ⟨rfl, rfl, rfl⟩)), rfl, hcR1, rfl, hcrR1,
           fun t0 ht0 => (hft1 t0 ht0).symm, htab1,
-          hbL1, rfl, False.elim, False.elim, rfl, fun _ => rfl⟩)
+          hbL1, rfl, False.elim, False.elim, rfl, rfl, fun _ => rfl⟩)
     · have h0_lt_t : 0 < t := by omega
       simp only [h0_eq_t, healEpoch, Nat.lt_irrefl, decide_false, Bool.not_false, ↓reduceIte,
         Option.isSome_none, Bool.false_and, Bool.false_eq_true,
@@ -382,7 +383,7 @@ private theorem leComp_rootInit_step
       simp only [StateT.run_pure, simulateQ_pure]
       exact CryptoGames.SM.Construction.AuthL11.LeComp.pure (Or.inr ⟨none, none, kL, rfl, rfl,
         Or.inr (Or.inl ⟨by simp, h0_lt_t, rfl, rfl⟩), hcL1, hcR1, hcrL1, hcrR1, hft1,
-        htab1.symm, rfl, rfl, fun _ => rfl, fun _ => rfl, rfl, fun _ => rfl⟩)
+        htab1.symm, rfl, rfl, fun _ => rfl, fun _ => rfl, rfl, rfl, fun _ => rfl⟩)
   · have h0_lt_tH : 0 < healEpoch tL := by
       by_contra hle; exact hge_tH (by simp [hle])
     have h0_ne_t : ¬ (0 = t) := by omega
@@ -393,10 +394,10 @@ private theorem leComp_rootInit_step
       StateT.run_pure, simulateQ_pure]
     exact CryptoGames.SM.Construction.AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σ0 lam).1, some (prng.up σ0 lam).1,
       (prng.up σ0 lam).2, rfl, rfl, Or.inl ⟨h0_lt_tH, (prng.up σ0 lam).1, rfl, rfl⟩,
-      rfl, rfl, rfl, rfl, fun _ _ => rfl, rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, rfl,
+      rfl, rfl, rfl, rfl, fun _ _ => rfl, rfl, rfl, rfl, fun _ => rfl, fun _ => rfl, rfl, rfl,
       fun hle => by omega⟩)
 
-private theorem leComp_rootSend_step
+theorem leComp_rootSend_step
     [DecidableEq I] [SampleableType KR] [SampleableType I] [SampleableType K]
     (prng : PRFPRNG KR Sig I K) (tL : Option ℕ) (t eMax : ℕ) (ik0 : I)
     (rL0 rR0 : Option Sig)
@@ -427,7 +428,8 @@ private theorem leComp_rootSend_step
           r1.2.table = r2.1.2.fTable t ∧
           r1.2.b = true ∧ r2.2.b = false ∧
           (eMax + 1 < t → r1.2.σ = r2.2.σ) ∧
-          (eMax + 1 < t → r2.2.prf = false) ∧
+          (eMax + 1 < t → r1.2.prf = false) ∧
+          (eMax + 1 ≤ t → r2.2.prf = false) ∧
           r2.2.prng = false ∧
           (healEpoch tL ≤ eMax + 1 → r2.2.corr = false))
       ((simulateQ (CryptoGames.SM.Construction.AuthL11.pImpl prng)
@@ -467,7 +469,7 @@ private theorem leComp_rootSend_step
         (prng.up σR ik0).2, rfl, rfl,
         Or.inr (Or.inr (Or.inr ⟨by omega, (prng.up σR ik0).1, rfl, rfl⟩)),
         fun _ => rfl, rfl, rfl, hcrL, hcrR, hft, rfl, rfl, rfl,
-        fun h => by omega, fun h => by omega, rfl, fun _ => rfl⟩)
+        fun h => by omega, fun h => by omega, fun h => by omega, rfl, fun _ => rfl⟩)
     · have ht1_lt : t + 1 < eMax + 1 := by omega
       obtain ⟨σ0, hrL0_eq, hrR0_eq⟩ : ∃ σ0, rL0 = some σ0 ∧ rR0 = some σ0 := by
         rcases hr0 with ⟨h, _⟩ | ⟨_, h, _⟩ | ⟨h, _⟩ | ⟨_, h⟩
@@ -484,7 +486,7 @@ private theorem leComp_rootSend_step
         (prng.up σ0 ik0).2, rfl, rfl,
         Or.inr (Or.inr (Or.inr ⟨ht_lt, (prng.up σ0 ik0).1, rfl, rfl⟩)),
         fun _ => rfl, rfl, rfl, hcrL, hcrR, hft, rfl, rfl, rfl,
-        fun h => by omega, fun h => by omega, rfl,
+        fun h => by omega, fun h => by omega, fun h => by omega, rfl,
         fun _ => hcorrR (by omega)⟩)
   · have heMax_lt_t : eMax < t := by omega
     have hprfR := hprfR_lt heMax_lt_t
@@ -523,7 +525,7 @@ private theorem leComp_rootSend_step
           exact CryptoGames.SM.Construction.AuthL11.LeComp.pure (Or.inr ⟨some (prng.up σL Ir).1, none, kRand, rfl, rfl,
             Or.inr (Or.inr (Or.inl ⟨rfl, rfl, rfl⟩)),
             fun h => by omega, rfl, rfl, hcrL, hcrR, hft, rfl, rfl, rfl,
-            fun h => by omega, fun h => by omega, rfl, fun _ => rfl⟩)
+            fun h => by omega, fun h => by omega, fun _ => rfl, rfl, fun _ => rfl⟩)
         · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
           exact CryptoGames.SM.Construction.AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
       · have his_t_false : (tL.isSome && decide (t = healEpoch tL)) = false :=
@@ -556,7 +558,7 @@ private theorem leComp_rootSend_step
             Or.inr (Or.inr (Or.inl ⟨rfl, rfl, rfl⟩)),
             fun h => by omega, rfl, hcR1, hcrL, hcrR1.trans hcrR,
             fun t0 ht0 => (hft t0 ht0).trans (hft1 t0 ht0).symm, htab1, hbL1, rfl,
-            fun h => by omega, fun h => by omega, rfl, fun _ => hcorrR0⟩)
+            fun h => by omega, fun h => by omega, fun _ => rfl, rfl, fun _ => hcorrR0⟩)
     · have heMax1_lt_t : eMax + 1 < t := by omega
       simp only [heq_t, ↓reduceIte]
       by_cases hge_tH : (!(eMax + 1 < healEpoch tL)) = true
@@ -578,7 +580,7 @@ private theorem leComp_rootSend_step
             exact CryptoGames.SM.Construction.AuthL11.LeComp.pure (Or.inr ⟨none, none, kRand, rfl, rfl,
               Or.inr (Or.inl ⟨hge_tH_prop, heMax1_lt_t, rfl, rfl⟩),
               fun h => by omega, rfl, rfl, hcrL, hcrR, hft, rfl, rfl, rfl,
-              fun _ => rfl, fun _ => rfl, rfl, fun _ => rfl⟩)
+              fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, fun _ => rfl⟩)
           · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
             exact CryptoGames.SM.Construction.AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
         · simp only [his_tH, Bool.false_eq_true, ↓reduceIte,
@@ -611,7 +613,7 @@ private theorem leComp_rootSend_step
               Or.inr (Or.inl ⟨hge_tH_prop, heMax1_lt_t, rfl, rfl⟩),
               fun h => by omega, hcL1, hcR1, hcrL1.trans hcrL, hcrR1.trans hcrR,
               hft1, htab1.symm, rfl, rfl,
-              fun _ => rfl, fun _ => rfl, rfl, fun _ => hcorrR0⟩)
+              fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, fun _ => hcorrR0⟩)
           · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
             exact CryptoGames.SM.Construction.AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
       · have hlt_tH : eMax + 1 < healEpoch tL := by
@@ -629,7 +631,7 @@ private theorem leComp_rootSend_step
             (prng.up σL ik0).2, rfl, rfl,
             Or.inl ⟨hlt_tH, (prng.up σL ik0).1, rfl, rfl⟩,
             fun h => by omega, rfl, rfl, hcrL, hcrR, hft, rfl, rfl, rfl,
-            fun _ => rfl, fun _ => rfl, rfl, fun h => by omega⟩)
+            fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, fun h => by omega⟩)
         · simp only [↓reduceIte, pure_bind, StateT.run_pure, simulateQ_pure]
           exact CryptoGames.SM.Construction.AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
 
@@ -649,7 +651,7 @@ private theorem run_commitE_forgedHdr
   simp [commitE, hooksPRNGBucketAuthForgedHdr, hooksPRNGBucketAuthHybrid,
     CryptoGames.SM.Construction.AuthL11.run_liftH, _root_.CryptoGames.SM.GameState.accept]
 
-private theorem eraseSt_postLeak {St₁ St₂ Msg C : Type}
+theorem eraseSt_postLeak {St₁ St₂ Msg C : Type}
     {g₁ : _root_.CryptoGames.SM.GameState St₁ Msg C}
     {g₂ : _root_.CryptoGames.SM.GameState St₂ Msg C}
     (he : CryptoGames.SM.Construction.AuthL11.eraseSt g₁ = CryptoGames.SM.Construction.AuthL11.eraseSt g₂) (tL : Option ℕ) :
@@ -933,7 +935,7 @@ private theorem leComp_startSend_step
     rintro ⟨⟨resL, hL1⟩, spL1⟩ ⟨⟨resR, hR1⟩, spR1⟩ hroot
     rcases hroot with hnone |
       ⟨rL', rR', kVal, hresL, hresR, hr', hσR_ge, hcL1, hcR1, hcrL1, hcrR1,
-        hft1, htab1, hbL1, hbR1, hσ1, hprf1, hprng1, hcorr1⟩
+        hft1, htab1, hbL1, hbR1, hσ1, _hprfL1, hprf1, hprng1, hcorr1⟩
     · dsimp only at hnone; subst hnone
       simp only [StateT.run_pure, simulateQ_pure]
       exact CryptoGames.SM.Construction.AuthL11.LeComp.pure_left _ _ fun _ _ => Or.inl rfl
@@ -942,7 +944,7 @@ private theorem leComp_startSend_step
       simp only [StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure, simulateQ_pure]
       refine CryptoGames.SM.Construction.AuthL11.LeComp.pure (Or.inr ⟨(cka.send vpR.γ coins).1, (cka.send vpR.γ coins).2.1,
         rL', rR', kVal, rfl, rfl, hr', hσR_ge, ?_, ?_, ?_, ?_, hcrL1, hcrR1, hft1, htab1,
-        hbL1, hbR1, hσ1, hprf1, hprng1, hcorr1⟩)
+        hbL1, hbR1, hσ1, fun h => hprf1 (Nat.le_of_lt h), hprng1, hcorr1⟩)
       · intro e'
         dsimp only
         by_cases he' : e' = eMax + 1
@@ -2925,7 +2927,7 @@ theorem prng_branch_true_redPRNGAuthBucketHybridForgedHdr_le_succ_false_impl
   rintro ⟨⟨resL, hL0⟩, spL0⟩ ⟨⟨resR, hR0⟩, spR0⟩ hrel0
   rcases hrel0 with hnone |
     ⟨rL0, rR0, kVal, hresL, hresR, hr0, hcL0, hcR0, hcrL0, hcrR0, hft0, htab0,
-      hbL0, hbR0, hσ0, hprf0, hprng0, hcorr0⟩
+      hbL0, hbR0, hσ0, _hprfL0, hprf0, hprng0, hcorr0⟩
   · dsimp only at hnone; subst hnone
     simp
   · dsimp only at hresL hresR
@@ -2957,7 +2959,7 @@ theorem prng_branch_true_redPRNGAuthBucketHybridForgedHdr_le_succ_false_impl
       · intro e'; rw [hcL0, hcR0]; exact Or.inl ⟨rfl, rfl⟩
       · intro e' _; rw [hcL0, hcR0]; exact ⟨rfl, rfl⟩
       · simpa using hσ0
-      · simpa using hprf0
+      · exact fun _ => hprf0
       · simpa using hcorr0
       · intro pos hpos; cases hpos
       · intro r hr; cases hr

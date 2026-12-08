@@ -14,7 +14,6 @@ public import Computational.Proofs.Game.PromotedCostedReds.SessionCostExactDefs 
 public import Computational.Proofs.Game.PromotedCostedReds.SpkLeakRedRInDefs
 import Computational.Proofs.E2E.Dsl.DrSessionSim
 public import Computational.Proofs.E2E.SpkLeakRedModel -- proof-setup: allow-public-import
-import Computational.Proofs.Game.PromotedCostedReds.UniformStartDistinguisherProg
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
 import Computational.Proofs.E2E.ComposedPrefixHelpers
 public import Computational.Proofs.E2E.Dsl.DrSessionSimBookkeeping -- proof-setup: allow-public-import
@@ -121,12 +120,6 @@ open Computational.Proofs.Game.PromotedCostedReds.SessionProgCommon (letE_eval c
   dummyBoolSessionRed dummyBoolSessionRed_totalQueries dummyBoolSessionRed_totalCost_le
   dummyBoolSessionRed_size_le)
 open Computational.Proofs.ReductionDsl.SizeBudgetBridge (size_le_budget_of_log_cost)
-open Computational.Proofs.Game.PromotedCostedReds.UniformStartDistinguisherProg (size_drReceiveC_le
-  size_recvResultRejE size_recvResultAccE size_smRRecvE size_smRCorrE
-  size_e2eGsSetWin_le size_e2eSafeInjE_le size_e2eChallContainsE_le
-  size_e2eAcceptE_le size_e2eTrivialE_le
-  size_e2eCorrAllowedE_le size_e2eAfterCorrAllowedE_le size_e2eInWindowE_le size_e2eCorrOKE_le
-  size_e2eInTransitE_le size_drTrArmC_le size_drChArmC_le)
 
 /-! ## Coin-lifting and pair-sampling helpers -/
 

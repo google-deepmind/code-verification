@@ -21,7 +21,7 @@ import ProofLib.Sep.Tactics
 # VDec Wave 7.3 ISA Coverage End-to-End Tests (`ProofLib.Testing.VDec.Wave7Tests`)
 
 End-to-end verification tests covering Wave 7.3 AArch64 ISA additions directly from encoded
-`CodeAtom` bytes through `checkFnDecompiled_of_perBlock` to closed `Carbon.AbiCallOk` theorems
+`CodeAtom` bytes through `checkFnDecompiled_of_perBlock` to closed `AtomSep.AbiCallOk` theorems
 with strict `[propext, Classical.choice, Quot.sound]` axiom pins:
 1. **`BFM` (`BFI`) + `BICS` + `PRFM` (`bfiBicsPrfmAtom`)**:
    `prfm pldl1keep, [x0]; bfi x0, x1, #8, #8; bics x2, x0, x1; csel x0, x2, x0, eq; ret`.
@@ -35,7 +35,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.Wave7
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract
 
 private def emptyLay : FrameLayout := { frameSize := 0, maxCalleeStack := 0, regions := [] }
 private def entryBin2 : FnBlockInHint :=
@@ -44,7 +44,7 @@ private def entryBin2 : FnBlockInHint :=
     ssaLocs := [(.gpr 0#5, .i64), (.gpr 1#5, .i64)]
     hasFlags := false }
 
-/-! ## 1. `BFM` (`BFI`) + `BICS` + `PRFM` End-to-End `Carbon.AbiCallOk` -/
+/-! ## 1. `BFM` (`BFI`) + `BICS` + `PRFM` End-to-End `AtomSep.AbiCallOk` -/
 
 /-- Encoded AArch64 `bfi_bics_prfm(x0, x1)`:
     `prfm pldl1keep, [x0]; bfi x0, x1, #8, #8; bics x2, x0, x1; csel x0, x2, x0, eq; ret`. -/
@@ -106,7 +106,7 @@ public theorem bfiBicsPrfm_abiCallOk {onExit : ProcessOutcome → Prop} {pl : Li
       · simp [beq_iff_eq.mp h]
       · simp [h])
 
-/-! ## 2. Non-SP `PostIndex` `LDPSW` + `PreIndex` `STP` End-to-End `Carbon.AbiCallOk` -/
+/-! ## 2. Non-SP `PostIndex` `LDPSW` + `PreIndex` `STP` End-to-End `AtomSep.AbiCallOk` -/
 
 /-- Encoded AArch64 `ldpsw_stp_wb(x0 = src, x1 = dst)`:
     `ldpsw x8, x9, [x0], #8; stp x8, x9, [x1, #16]!; add x0, x0, x1; ret`. -/
@@ -211,15 +211,15 @@ public theorem ldpswStpWb_abiCallOk {onExit : ProcessOutcome → Prop} {pl : Lin
       have hsrc : Arm64.leBytes32 w0 ++ Arm64.leBytes32 w1 = Arm64.leBytes64 (pack32 w0 w1) :=
         (leBytes64_pack32 w0 w1).symm
       have hlenSrc : (Arm64.leBytes32 w0 ++ Arm64.leBytes32 w1).length = 8 := by
-        rw [hsrc]; exact Carbon.Pure.leBytes64_length _
+        rw [hsrc]; exact AtomSep.Pure.leBytes64_length _
       have hlenDst : (Arm64.leBytes64 (w0.signExtend 64) ++ Arm64.leBytes64 (w1.signExtend 64)).length = 16 := by
-        simp [Carbon.Pure.leBytes64_length]
+        simp [AtomSep.Pure.leBytes64_length]
       have htake8 : (Arm64.leBytes64 (pack32 w0 w1)).take 8 = Arm64.leBytes64 (pack32 w0 w1) :=
-        List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])
+        List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])
       have hread : readStateMem [] [RWRegion.init rb.x0 (Arm64.leBytes32 w0 ++ Arm64.leBytes32 w1),
             RWRegion.uninit (rb.x1 + 16#64) 16] rb.x0 .X64 = some (Arm64.leBytes64 (pack32 w0 w1)) := by
         simp only [readStateMem, readRWRegions, RWRegion.init, List.length_map, hsrc,
-          Carbon.Pure.leBytes64_length, BitVec.sub_self, BitVec.toNat_zero, MemWidth.bytes,
+          AtomSep.Pure.leBytes64_length, BitVec.sub_self, BitVec.toNat_zero, MemWidth.bytes,
           Nat.zero_add, Nat.le_refl, decide_true, ↓reduceIte, readOptSlice, List.drop_zero,
           ← List.map_take, htake8, readOptBytes_map_some]
       have hwrite : writeRWRegions [RWRegion.init rb.x0 (Arm64.leBytes32 w0 ++ Arm64.leBytes32 w1),
@@ -239,7 +239,7 @@ public theorem ldpswStpWb_abiCallOk {onExit : ProcessOutcome → Prop} {pl : Lin
       simp only [evalState, evalStateFuel, evalStateOps, evalPureOp, envGet, envGetList,
         Val.as64, Val.as32, decodeLoadVal, sepRegionsToMem, List.map_nil, List.reverse_cons,
         List.reverse_nil, List.nil_append, List.cons_append, List.getElem?_cons_zero, bind,
-        Option.bind, hread, show 32 % 64 = 32 from rfl, Carbon.Pure.word64OfBytesLE_leBytes64,
+        Option.bind, hread, show 32 % 64 = 32 from rfl, AtomSep.Pure.word64OfBytesLE_leBytes64,
         pack32_truncate_lo, pack32_lsr32_truncate, hwrite])
 
 /-! ## 3. `LDP Q128` + `STP Q128` (`memcpy32`) via `MProg` (`MProg.load32` + `MProg.writeMem`) -/
@@ -287,7 +287,7 @@ private theorem leBytes128_pair_roundtrip (bs : List (BitVec 8)) (hlen : bs.leng
       Arm64.leBytes128 (Arm64.word128OfBytesLE (bs.drop 16) 0) = bs := by
   have h1 : 0 + 16 ≤ (bs.take 16).length := by simp [hlen]
   have h2 : 0 + 16 ≤ (bs.drop 16).length := by simp [hlen]
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE h1, Carbon.Pure.leBytes128_word128OfBytesLE h2]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE h1, AtomSep.Pure.leBytes128_word128OfBytesLE h2]
   simp only [List.drop_zero, List.take_take, Nat.min_self]
   have htake : (bs.drop 16).take 16 = bs.drop 16 := List.take_of_length_le (by simp [hlen])
   rw [htake, List.take_append_drop]
@@ -327,7 +327,7 @@ public theorem memcpy32_abiCallOk {onExit : ProcessOutcome → Prop} {pl : LinkP
       simp only [readStateMem32, readRWRegions32, RWRegion.uninit, List.length_replicate, hnot,
         decide_false, Bool.false_eq_true, ↓reduceIte, sepRegionsToMem, List.map_cons, List.map_nil,
         readMemRegions32, BitVec.sub_self, BitVec.toNat_zero, hlen, Nat.zero_add, Nat.le_refl,
-        decide_true, Carbon.Pure.readSlice, List.drop_zero, htake32]
+        decide_true, AtomSep.Pure.readSlice, List.drop_zero, htake32]
     refine .readMem32 hread ?_; rw [leBytes128_pair_roundtrip bs hlen]
     have hwrite : writeRWRegions [RWRegion.uninit rb.x0 32] rb.x0 bs = some [RWRegion.init rb.x0 bs] := by
       simp only [writeRWRegions, RWRegion.uninit, RWRegion.init, BitVec.sub_self, BitVec.toNat_zero,
@@ -431,7 +431,7 @@ theorem transient_ptsTo_load_store_test
   refine mprog_store_ptsToUninit h4 (by sep_perm) ?_
   refine mprog_store_u64 (oldV := old64) (by sep_perm) ?_
   dsimp only [MProg.bind]
-  rw [Carbon.Pure.word64OfBytesLE_leBytes64]
+  rw [AtomSep.Pure.word64OfBytesLE_leBytes64]
   refine mprog_store_u64_uninit (by sep_perm) ?_
   refine MProgOk.ret (Entails.trans ?_ (bupd_intro _))
   simp only [rwRegionsOwn, regionsOwn, emp_sepConj]

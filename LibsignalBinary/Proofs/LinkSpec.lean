@@ -15,7 +15,7 @@ public import LibsignalBinary.Proofs.Spqr.BundleSpec -- proof-setup: allow-publi
 public import LibsignalBinary.Proofs.Cli.Spec
 
 /-!
-# Whole-Binary `Carbon.ObjLink` Link Contract (`LibsignalBinary.Proofs.LinkSpec`)
+# Whole-Binary `AtomSep.ObjLink` Link Contract (`LibsignalBinary.Proofs.LinkSpec`)
 
 Defines `LibsignalCliLinkedContract pl entryAddr` over `LibsignalCliFullPlacement` and the six
 subsystem `SatisfiesModule` contracts (`Runtime`, `Wire`, `Crypto`, `Protocol`, `Spqr`, `Cli`) for
@@ -28,7 +28,7 @@ public section
 
 namespace LibsignalBinary.Proofs.LinkSpec
 
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeSatisfiesModule)
 open LibsignalBinary.Proofs.Wire.Spec (WireSatisfiesModule)
 open LibsignalBinary.Proofs.Crypto.Spec (CryptoSatisfiesModule)
@@ -39,7 +39,7 @@ open LibsignalBinary.Proofs.Spqr.BundleSpec (SpqrFullContracts)
 open LibsignalBinary.Proofs.Cli.Spec (CliSatisfiesModule)
 open LibsignalBinary.Proofs.LinkBase (LibsignalCliFullPlacement)
 
-/-- Composed multi-module `Carbon.ObjLink` contract across all six `libsignal-cli` subsystems. -/
+/-- Composed multi-module `AtomSep.ObjLink` contract across all six `libsignal-cli` subsystems. -/
 structure LibsignalCliLinkedContract (pl : LinkPlacement) (entryAddr : BitVec 64) : Prop where
   fullPlacement : LibsignalCliFullPlacement pl entryAddr
   runtime : RuntimeSatisfiesModule pl

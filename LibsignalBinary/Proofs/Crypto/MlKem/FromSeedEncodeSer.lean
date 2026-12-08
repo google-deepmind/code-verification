@@ -33,8 +33,6 @@ Proves the 7 unique `16`-iteration NEON `serialize_12` sub-atom loops (`tHat0`, 
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
-set_option maxRecDepth 200000
 
 public section
 
@@ -42,10 +40,10 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedEncodeSer
 
 open Arm64 (leBytes16 leBytes32 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac SepProp emp MachineRegs Reaches regsOwn ptsTo ptsTo_append ptsToUninit
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom
 )
@@ -244,13 +242,13 @@ theorem step_ser12_16_iters {onExit : ProcessOutcome → Prop}
           (ser12InSlicesFrom src dq g (c + 1) m ∗
            ser12OutSlicesFrom dst (List.replicate 384 0#8) (c + 1) m ∗ Pref)
           hinv ⟨fun hlt rb' hinv' => ?_, fun heq rb' hexit => ?_⟩)
-      · have hser : ser12PairBytes v0 v1 = Carbon.Pure.readSlice (byteEncode 12 f) (24 * c) 24 :=
+      · have hser : ser12PairBytes v0 v1 = AtomSep.Pure.readSlice (byteEncode 12 f) (24 * c) 24 :=
           ser12Signed_eq_slice hb hB hr hcanon hc16
         rw [hser]
         refine Reaches.mono_pre (by sep_perm)
           (ih (c + 1) (by omega) (by omega) rb'
             (ptsTo srcCur dq (leBytes128 v0 ++ leBytes128 v1) ∗
-             ptsTo dstCur .full (Carbon.Pure.readSlice (byteEncode 12 f) (24 * c) 24) ∗ Pref)
+             ptsTo dstCur .full (AtomSep.Pure.readSlice (byteEncode 12 f) (24 * c) 24) ∗ Pref)
             hinv' fun rbF hexF => ?_)
         have hgoal := hdone rbF hexF
         dsimp only [ser12InSlicesFrom, ser12OutSlicesFrom] at hgoal
@@ -259,7 +257,7 @@ theorem step_ser12_16_iters {onExit : ProcessOutcome → Prop}
           (CodeAtomLoaded sub pl' ∗ regsOwn rbF ∗
            (ptsTo srcCur dq (leBytes128 v0 ++ leBytes128 v1) ∗
             ser12InSlicesFrom src dq g (c + 1) m) ∗
-           (ptsTo dstCur .full (Carbon.Pure.readSlice (byteEncode 12 f) (24 * c) 24) ∗
+           (ptsTo dstCur .full (AtomSep.Pure.readSlice (byteEncode 12 f) (24 * c) 24) ∗
             ser12OutSlicesFrom dst (byteEncode 12 f) (c + 1) m) ∗ Pref) post at hgoal
         exact Reaches.mono_pre (by sep_perm) hgoal
       · subst heq; have hm0 : m = 0 := by omega
@@ -270,7 +268,7 @@ theorem step_ser12_16_iters {onExit : ProcessOutcome → Prop}
         change Reaches onExit (pl'.atomAddr sub.id + stopOff)
           (CodeAtomLoaded sub pl' ∗ regsOwn rb' ∗
            (ptsTo srcCur dq (leBytes128 v0 ++ leBytes128 v1) ∗ emp) ∗
-           (ptsTo dstCur .full (Carbon.Pure.readSlice (byteEncode 12 f) (24 * 15) 24) ∗ emp) ∗
+           (ptsTo dstCur .full (AtomSep.Pure.readSlice (byteEncode 12 f) (24 * 15) 24) ∗ emp) ∗
            Pref) post at hgoal
         exact Reaches.mono_pre (by sep_perm) hgoal
   exact hgen 0 16 (by decide) rfl rb0 R h0 fun rb' hexit => by
@@ -327,352 +325,247 @@ private theorem srcCur_0x10_advance (src srcCur : BitVec 64) (c : Nat)
       show (0x10#64 : BitVec 64) + 0x20#64 = 0x20#64 + 0x10#64 from rfl,
       ← BitVec.add_assoc (src + _), BitVec.add_assoc src, bv_mul32_succ]
 
-/-! ## 4. Loop 1: `tHat0SubAtom` (`+0x6bd8 .. +0x6c70`) -/
+/-! ## 4. Shared Branch Finisher & All 7 `serialize_12` Loop Proofs -/
 
 @[expose] def CalleeKeep (sp x19v x20v x21v x22v : BitVec 64) (rb : MachineRegs) : Prop :=
   rb.sp = sp ∧ rb.x29 = sp + 0x7550#64 ∧
   rb.x19 = x19v ∧ rb.x20 = x20v ∧ rb.x21 = x21v ∧ rb.x22 = x22v
 
+local macro "ser12_finish_bne" srcCur:ident dstCur:ident v0:ident v1:ident R':ident
+    c:ident hnext:ident hexit:ident readReg:ident nextInv:term : tactic =>
+  `(tactic| (
+    by_cases hc15 : $c < 15
+    · sym_branch hbr
+      · refine finish_ser12_iter (srcCur := $srcCur) (dstCur := $dstCur)
+          (v0 := $v0) (v1 := $v1) (R' := $R') ?_ ?_
+        · subst_detached_lets; simp only [truncate16_zext128]; rfl
+        · exact $hnext hc15 _ $nextInv
+      · exfalso; try simp only [$readReg:term] at hbr
+        clear *- hc15 hbr
+        rcases (by omega : $c = 0 ∨ $c = 1 ∨ $c = 2 ∨ $c = 3 ∨ $c = 4 ∨ $c = 5 ∨ $c = 6 ∨ $c = 7 ∨
+              $c = 8 ∨ $c = 9 ∨ $c = 10 ∨ $c = 11 ∨ $c = 12 ∨ $c = 13 ∨ $c = 14) with
+            h | h | h | h | h | h | h | h | h | h | h | h | h | h | h <;>
+          (subst h; exact absurd hbr (by decide))
+    · have hc_eq : $c = 15 := by omega
+      subst hc_eq; sym_branch hbr
+      · try simp only [$readReg:term] at hbr
+        exact absurd hbr (by decide)
+      · refine finish_ser12_iter (srcCur := $srcCur) (dstCur := $dstCur)
+          (v0 := $v0) (v1 := $v1) (R' := $R') ?_ ?_
+        · subst_detached_lets; simp only [truncate16_zext128]; rfl
+        · exact $hexit rfl _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩))
+
+set_option maxHeartbeats 800000 in
+set_option maxRecDepth 200000 in
 theorem step_tHat0_loop {onExit : ProcessOutcome → Prop}
     {pl' : LinkPlacement} {sp src dst x19v x21v x22v : BitVec 64} {dq : Dfrac}
-    {p16 : Poly16} {f : Poly} {B : Int} {rb0 : MachineRegs} {R : SepProp}
-    {post : BitVec 64 → SepProp}
+    {p16 : Poly16} {f : Poly} {B : Int} {rb0 : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp}
     (hb : PolyBounded16 B p16) (hB : B < 3329) (hr : PolyRepresents p16 f)
     (hcanon : ∀ idx < 256, f.getD idx 0 < mlkemQ)
     (hkeep : CalleeKeep sp x19v src x21v x22v rb0)
-    (hx8 : rb0.x8 = 0#64) (hx9 : rb0.x9 = dst + 0xc#64)
-    (hv0 : rb0.simd.v0 = dup8x16 0x0d01#16)
+    (hx8 : rb0.x8 = 0#64) (hx9 : rb0.x9 = dst + 0xc#64) (hv0 : rb0.simd.v0 = dup8x16 0x0d01#16)
     (hcont : ∀ rb' : MachineRegs, CalleeKeep sp x19v src x21v x22v rb' →
       Reaches onExit (pl'.atomAddr tHat0SubAtom.id + 0x98#64)
-        (CodeAtomLoaded tHat0SubAtom pl' ∗ regsOwn rb' ∗
-         ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
+        (CodeAtomLoaded tHat0SubAtom pl' ∗ regsOwn rb' ∗ ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
          ptsTo dst .full (byteEncode 12 f) ∗ R) post) :
     Reaches onExit (pl'.atomAddr tHat0SubAtom.id + 0#64)
-      (CodeAtomLoaded tHat0SubAtom pl' ∗ regsOwn rb0 ∗
-       ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
+      (CodeAtomLoaded tHat0SubAtom pl' ∗ regsOwn rb0 ∗ ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
        ptsTo dst .full (List.replicate 384 0#8) ∗ R) post := by
   refine step_ser12_16_iters (stopOff := 0x98#64)
-    (fun c rb => CalleeKeep sp x19v src x21v x22v rb ∧
-      rb.x8 = BitVec.ofNat 64 (32 * c) ∧
-      rb.x9 = dst + BitVec.ofNat 64 (24 * c) + 0xc#64 ∧
-      rb.simd.v0 = dup8x16 0x0d01#16)
-    (CalleeKeep sp x19v src x21v x22v)
-    hb hB hr hcanon ?_
-    ⟨hkeep, hx8, by simpa using hx9, hv0⟩ hcont
-  intro c hc srcCur dstCur hsrc hdst v0 v1 rb R'
-    ⟨⟨hsp, hfp, h19, h20, h21, h22⟩, hx8c, hx9c, hv0c⟩ ⟨hnext, hexit⟩
-  rw [← hdst] at hx9c
-  have hptr_in : Add.add src (BitVec.ofNat 64 (32 * c)) = srcCur := hsrc.symm
-  dsimp only [dstUninit24]
-  cases rb; rename_i simd; cases simd
+    (fun c rb => CalleeKeep sp x19v src x21v x22v rb ∧ rb.x8 = BitVec.ofNat 64 (32 * c) ∧
+      rb.x9 = dst + BitVec.ofNat 64 (24 * c) + 0xc#64 ∧ rb.simd.v0 = dup8x16 0x0d01#16)
+    (CalleeKeep sp x19v src x21v x22v) hb hB hr hcanon ?_ ⟨hkeep, hx8, by simpa using hx9, hv0⟩ hcont
+  intro c _hc srcCur dstCur hsrc hdst v0 v1 rb R' ⟨⟨hsp, hfp, h19, h20, h21, h22⟩, hx8c, hx9c, hv0c⟩ ⟨hnext, hexit⟩
+  rw [← hdst] at hx9c; have hptr_in : Add.add src (BitVec.ofNat 64 (32 * c)) = srcCur := hsrc.symm
+  dsimp only [dstUninit24]; cases rb; rename_i simd; cases simd
   dsimp only at hsp hfp h19 h20 h21 h22 hx8c hx9c hv0c ⊢
   cases hsp.symm; subst hfp h19 h20 h21 h22 hx8c hx9c hv0c
-  ntt768_step
-  rw [hptr_in]
-  ntt768_chunk_steps (chunk := 12, latch := true) to 0x58
-  detach_let_vals
-  ntt768_chunk_steps (chunk := 16, latch := true) to 0x94
-  detach_let_vals
+  ntt768_step; rw [hptr_in]
+  ntt768_chunk_steps (chunk := 12, latch := true) to 0x58; detach_let_vals
+  ntt768_chunk_steps (chunk := 16, latch := true) to 0x94; detach_let_vals
+  ser12_finish_bne srcCur dstCur v0 v1 R' c hnext hexit readReg64_gpr8
+    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, bv_mul32_succ c, dstCur_0xc_advance dst dstCur c hdst, rfl⟩
 
-  by_cases hc15 : c < 15
-  · sym_branch hbr
-    · refine finish_ser12_iter (sub := tHat0SubAtom) (srcCur := srcCur) (dstCur := dstCur)
-        (v0 := v0) (v1 := v1) (R' := R') ?_ ?_
-      · subst_detached_lets; simp only [truncate16_zext128]; rfl
-      · exact hnext hc15 _ ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩,
-          bv_mul32_succ c, dstCur_0xc_advance dst dstCur c hdst, rfl⟩
-    · exfalso; simp only [readReg64_gpr8] at hbr; clear *- hc15 hbr
-      rcases (by omega : c = 0 ∨ c = 1 ∨ c = 2 ∨ c = 3 ∨ c = 4 ∨ c = 5 ∨ c = 6 ∨ c = 7 ∨
-            c = 8 ∨ c = 9 ∨ c = 10 ∨ c = 11 ∨ c = 12 ∨ c = 13 ∨ c = 14) with
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-        exact absurd hbr (by decide)
-  · have hc_eq : c = 15 := by omega
-    subst hc_eq
-    sym_branch hbr
-    · simp only [readReg64_gpr8] at hbr; exact absurd hbr (by decide)
-    · refine finish_ser12_iter (sub := tHat0SubAtom) (srcCur := srcCur) (dstCur := dstCur)
-        (v0 := v0) (v1 := v1) (R' := R') ?_ ?_
-      · subst_detached_lets; simp only [truncate16_zext128]; rfl
-      · exact hexit rfl _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-/-! ## 5. Loops 2 & 3: `tHat1SubAtom` (`+0x6d20..+0x6db8`) & `tHat2SubAtom` (`+0x6e44..+0x6edc`) -/
-
-theorem step_tHat1_loop {onExit : ProcessOutcome → Prop}
+set_option maxHeartbeats 800000 in
+set_option maxRecDepth 200000 in
+private theorem step_tHat12_loop_core {onExit : ProcessOutcome → Prop}
     {pl' : LinkPlacement} {sp src dst x19v x20v x21v x22v : BitVec 64} {dq : Dfrac}
-    {p16 : Poly16} {f : Poly} {B : Int} {rb0 : MachineRegs} {R : SepProp}
-    {post : BitVec 64 → SepProp}
+    {p16 : Poly16} {f : Poly} {B : Int} {rb0 : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp}
+    (isT2 : Bool)
     (hb : PolyBounded16 B p16) (hB : B < 3329) (hr : PolyRepresents p16 f)
     (hcanon : ∀ idx < 256, f.getD idx 0 < mlkemQ)
     (hkeep : CalleeKeep sp x19v x20v x21v x22v rb0)
+    (hx10 : rb0.x10 = src - (if isT2 then 0x400#64 else 0x200#64))
+    (hx9 : rb0.x9 = (if isT2 then 0x400#64 else 0x200#64)) (hx8 : rb0.x8 = dst + 0xc#64)
+    (hv0 : rb0.simd.v0 = dup8x16 0x0d01#16)
+    (hcont : ∀ rb' : MachineRegs, CalleeKeep sp x19v x20v x21v x22v rb' →
+      Reaches onExit (pl'.atomAddr (if isT2 then tHat2SubAtom else tHat1SubAtom).id + 0x98#64)
+        (CodeAtomLoaded (if isT2 then tHat2SubAtom else tHat1SubAtom) pl' ∗ regsOwn rb' ∗
+         ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗ ptsTo dst .full (byteEncode 12 f) ∗ R) post) :
+    Reaches onExit (pl'.atomAddr (if isT2 then tHat2SubAtom else tHat1SubAtom).id + 0#64)
+      (CodeAtomLoaded (if isT2 then tHat2SubAtom else tHat1SubAtom) pl' ∗ regsOwn rb0 ∗
+       ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗ ptsTo dst .full (List.replicate 384 0#8) ∗ R) post := by
+  rcases isT2 with rfl | rfl <;> (
+    simp only [Bool.false_eq_true, ↓reduceIte] at hx10 hx9 hcont ⊢
+    refine step_ser12_16_iters (stopOff := 0x98#64)
+      (fun c rb => CalleeKeep sp x19v x20v x21v x22v rb ∧ rb.x10 = src - _ ∧
+        rb.x9 = _ + BitVec.ofNat 64 (32 * c) ∧
+        rb.x8 = dst + BitVec.ofNat 64 (24 * c) + 0xc#64 ∧ rb.simd.v0 = dup8x16 0x0d01#16)
+      (CalleeKeep sp x19v x20v x21v x22v) hb hB hr hcanon ?_
+      ⟨hkeep, hx10, by simpa using hx9, by simpa using hx8, hv0⟩ hcont
+    intro c _hc srcCur dstCur hsrc hdst v0 v1 rb R' ⟨⟨hsp, hfp, h19, h20, h21, h22⟩, hx10c, hx9c, hx8c, hv0c⟩ ⟨hnext, hexit⟩
+    rw [← hdst] at hx8c
+    have hptr_in : Add.add rb.x10 rb.x9 = srcCur := by
+      rw [hx10c, hx9c]
+      change (src - _) + (_ + BitVec.ofNat 64 (32 * c)) = _
+      rw [← BitVec.add_assoc, BitVec.sub_add_cancel, ← hsrc]
+    rw [hx10c, hx9c] at hptr_in
+    dsimp only [dstUninit24]; cases rb; rename_i simd; cases simd
+    dsimp only at hsp hfp h19 h20 h21 h22 hx10c hx9c hx8c hv0c ⊢
+    cases hsp.symm; subst hfp h19 h20 h21 h22 hx10c hx9c hx8c hv0c
+    ntt768_step; ntt768_step; rw [hptr_in]
+    ntt768_chunk_steps (chunk := 12, latch := true) to 0x58; detach_let_vals
+    ntt768_chunk_steps (chunk := 16, latch := true) to 0x94; detach_let_vals
+    ser12_finish_bne srcCur dstCur v0 v1 R' c hnext hexit readReg64_gpr9
+      ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, by dsimp only; exact (BitVec.add_assoc _ _ _).trans (congrArg _ (bv_mul32_succ c)), dstCur_0xc_advance dst dstCur c hdst, rfl⟩)
+
+theorem step_tHat1_loop {onExit : ProcessOutcome → Prop}
+    {pl' : LinkPlacement} {sp src dst x19v x20v x21v x22v : BitVec 64} {dq : Dfrac}
+    {p16 : Poly16} {f : Poly} {B : Int} {rb0 : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp}
+    (hb : PolyBounded16 B p16) (hB : B < 3329) (hr : PolyRepresents p16 f)
+    (hcanon : ∀ idx < 256, f.getD idx 0 < mlkemQ) (hkeep : CalleeKeep sp x19v x20v x21v x22v rb0)
     (hx10 : rb0.x10 = src - 0x200#64) (hx9 : rb0.x9 = 0x200#64) (hx8 : rb0.x8 = dst + 0xc#64)
     (hv0 : rb0.simd.v0 = dup8x16 0x0d01#16)
     (hcont : ∀ rb' : MachineRegs, CalleeKeep sp x19v x20v x21v x22v rb' →
       Reaches onExit (pl'.atomAddr tHat1SubAtom.id + 0x98#64)
-        (CodeAtomLoaded tHat1SubAtom pl' ∗ regsOwn rb' ∗
-         ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
+        (CodeAtomLoaded tHat1SubAtom pl' ∗ regsOwn rb' ∗ ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
          ptsTo dst .full (byteEncode 12 f) ∗ R) post) :
     Reaches onExit (pl'.atomAddr tHat1SubAtom.id + 0#64)
-      (CodeAtomLoaded tHat1SubAtom pl' ∗ regsOwn rb0 ∗
-       ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
-       ptsTo dst .full (List.replicate 384 0#8) ∗ R) post := by
-  refine step_ser12_16_iters (stopOff := 0x98#64)
-    (fun c rb => CalleeKeep sp x19v x20v x21v x22v rb ∧
-      rb.x10 = src - 0x200#64 ∧
-      rb.x9 = 0x200#64 + BitVec.ofNat 64 (32 * c) ∧
-      rb.x8 = dst + BitVec.ofNat 64 (24 * c) + 0xc#64 ∧
-      rb.simd.v0 = dup8x16 0x0d01#16)
-    (CalleeKeep sp x19v x20v x21v x22v)
-    hb hB hr hcanon ?_
-    ⟨hkeep, hx10, by simpa using hx9, by simpa using hx8, hv0⟩ hcont
-  intro c _hc srcCur dstCur hsrc hdst v0 v1 rb R'
-    ⟨⟨hsp, hfp, h19, h20, h21, h22⟩, hx10c, hx9c, hx8c, hv0c⟩ ⟨hnext, hexit⟩
-  rw [← hdst] at hx8c
-  have hptr_in : Add.add (src - 0x200#64) (0x200#64 + BitVec.ofNat 64 (32 * c)) = srcCur := by
-    change (src - 0x200#64) + (0x200#64 + BitVec.ofNat 64 (32 * c)) = _
-    rw [← BitVec.add_assoc, BitVec.sub_add_cancel, ← hsrc]
-  dsimp only [dstUninit24]
-  cases rb; rename_i simd; cases simd
-  dsimp only at hsp hfp h19 h20 h21 h22 hx10c hx9c hx8c hv0c ⊢
-  cases hsp.symm; subst hfp h19 h20 h21 h22 hx10c hx9c hx8c hv0c
-  ntt768_step; ntt768_step
-  rw [hptr_in]
-  ntt768_chunk_steps (chunk := 12, latch := true) to 0x58
-  detach_let_vals
-  ntt768_chunk_steps (chunk := 16, latch := true) to 0x94
-  detach_let_vals
-
-  by_cases hc15 : c < 15
-  · sym_branch hbr
-    · have hadv9 : (0x200#64 + BitVec.ofNat 64 (32 * c)) + 0x20#64 =
-          0x200#64 + BitVec.ofNat 64 (32 * (c + 1)) := by
-        rw [BitVec.add_assoc, bv_mul32_succ]
-      refine finish_ser12_iter (sub := tHat1SubAtom) (srcCur := srcCur) (dstCur := dstCur)
-        (v0 := v0) (v1 := v1) (R' := R') ?_ ?_
-      · subst_detached_lets; simp only [truncate16_zext128]; rfl
-      · exact hnext hc15 _ ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl,
-          hadv9, dstCur_0xc_advance dst dstCur c hdst, rfl⟩
-    · exfalso; simp only [readReg64_gpr9] at hbr; clear *- hc15 hbr
-      rcases (by omega : c = 0 ∨ c = 1 ∨ c = 2 ∨ c = 3 ∨ c = 4 ∨ c = 5 ∨ c = 6 ∨ c = 7 ∨
-            c = 8 ∨ c = 9 ∨ c = 10 ∨ c = 11 ∨ c = 12 ∨ c = 13 ∨ c = 14) with
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-        exact absurd hbr (by decide)
-  · have hc_eq : c = 15 := by omega
-    subst hc_eq
-    sym_branch hbr
-    · simp only [readReg64_gpr9] at hbr; exact absurd hbr (by decide)
-    · refine finish_ser12_iter (sub := tHat1SubAtom) (srcCur := srcCur) (dstCur := dstCur)
-        (v0 := v0) (v1 := v1) (R' := R') ?_ ?_
-      · subst_detached_lets; simp only [truncate16_zext128]; rfl
-      · exact hexit rfl _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+      (CodeAtomLoaded tHat1SubAtom pl' ∗ regsOwn rb0 ∗ ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
+       ptsTo dst .full (List.replicate 384 0#8) ∗ R) post :=
+  step_tHat12_loop_core false hb hB hr hcanon hkeep hx10 hx9 hx8 hv0 hcont
 
 theorem step_tHat2_loop {onExit : ProcessOutcome → Prop}
     {pl' : LinkPlacement} {sp src dst x19v x20v x21v x22v : BitVec 64} {dq : Dfrac}
-    {p16 : Poly16} {f : Poly} {B : Int} {rb0 : MachineRegs} {R : SepProp}
-    {post : BitVec 64 → SepProp}
+    {p16 : Poly16} {f : Poly} {B : Int} {rb0 : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp}
     (hb : PolyBounded16 B p16) (hB : B < 3329) (hr : PolyRepresents p16 f)
-    (hcanon : ∀ idx < 256, f.getD idx 0 < mlkemQ)
-    (hkeep : CalleeKeep sp x19v x20v x21v x22v rb0)
+    (hcanon : ∀ idx < 256, f.getD idx 0 < mlkemQ) (hkeep : CalleeKeep sp x19v x20v x21v x22v rb0)
     (hx10 : rb0.x10 = src - 0x400#64) (hx9 : rb0.x9 = 0x400#64) (hx8 : rb0.x8 = dst + 0xc#64)
     (hv0 : rb0.simd.v0 = dup8x16 0x0d01#16)
     (hcont : ∀ rb' : MachineRegs, CalleeKeep sp x19v x20v x21v x22v rb' →
       Reaches onExit (pl'.atomAddr tHat2SubAtom.id + 0x98#64)
-        (CodeAtomLoaded tHat2SubAtom pl' ∗ regsOwn rb' ∗
-         ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
+        (CodeAtomLoaded tHat2SubAtom pl' ∗ regsOwn rb' ∗ ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
          ptsTo dst .full (byteEncode 12 f) ∗ R) post) :
     Reaches onExit (pl'.atomAddr tHat2SubAtom.id + 0#64)
-      (CodeAtomLoaded tHat2SubAtom pl' ∗ regsOwn rb0 ∗
-       ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
-       ptsTo dst .full (List.replicate 384 0#8) ∗ R) post := by
-  refine step_ser12_16_iters (stopOff := 0x98#64)
-    (fun c rb => CalleeKeep sp x19v x20v x21v x22v rb ∧
-      rb.x10 = src - 0x400#64 ∧
-      rb.x9 = 0x400#64 + BitVec.ofNat 64 (32 * c) ∧
-      rb.x8 = dst + BitVec.ofNat 64 (24 * c) + 0xc#64 ∧
-      rb.simd.v0 = dup8x16 0x0d01#16)
-    (CalleeKeep sp x19v x20v x21v x22v)
-    hb hB hr hcanon ?_
-    ⟨hkeep, hx10, by simpa using hx9, by simpa using hx8, hv0⟩ hcont
-  intro c _hc srcCur dstCur hsrc hdst v0 v1 rb R'
-    ⟨⟨hsp, hfp, h19, h20, h21, h22⟩, hx10c, hx9c, hx8c, hv0c⟩ ⟨hnext, hexit⟩
-  rw [← hdst] at hx8c
-  have hptr_in : Add.add (src - 0x400#64) (0x400#64 + BitVec.ofNat 64 (32 * c)) = srcCur := by
-    change (src - 0x400#64) + (0x400#64 + BitVec.ofNat 64 (32 * c)) = _
-    rw [← BitVec.add_assoc, BitVec.sub_add_cancel, ← hsrc]
-  dsimp only [dstUninit24]
-  cases rb; rename_i simd; cases simd
-  dsimp only at hsp hfp h19 h20 h21 h22 hx10c hx9c hx8c hv0c ⊢
-  cases hsp.symm; subst hfp h19 h20 h21 h22 hx10c hx9c hx8c hv0c
-  ntt768_step; ntt768_step
-  rw [hptr_in]
-  ntt768_chunk_steps (chunk := 12, latch := true) to 0x58
-  detach_let_vals
-  ntt768_chunk_steps (chunk := 16, latch := true) to 0x94
-  detach_let_vals
+      (CodeAtomLoaded tHat2SubAtom pl' ∗ regsOwn rb0 ∗ ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
+       ptsTo dst .full (List.replicate 384 0#8) ∗ R) post :=
+  step_tHat12_loop_core true hb hB hr hcanon hkeep hx10 hx9 hx8 hv0 hcont
 
-  by_cases hc15 : c < 15
-  · sym_branch hbr
-    · have hadv9 : (0x400#64 + BitVec.ofNat 64 (32 * c)) + 0x20#64 =
-          0x400#64 + BitVec.ofNat 64 (32 * (c + 1)) := by
-        rw [BitVec.add_assoc, bv_mul32_succ]
-      refine finish_ser12_iter (sub := tHat2SubAtom) (srcCur := srcCur) (dstCur := dstCur)
-        (v0 := v0) (v1 := v1) (R' := R') ?_ ?_
-      · subst_detached_lets; simp only [truncate16_zext128]; rfl
-      · exact hnext hc15 _ ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl,
-          hadv9, dstCur_0xc_advance dst dstCur c hdst, rfl⟩
-    · exfalso; simp only [readReg64_gpr9] at hbr; clear *- hc15 hbr
-      rcases (by omega : c = 0 ∨ c = 1 ∨ c = 2 ∨ c = 3 ∨ c = 4 ∨ c = 5 ∨ c = 6 ∨ c = 7 ∨
-            c = 8 ∨ c = 9 ∨ c = 10 ∨ c = 11 ∨ c = 12 ∨ c = 13 ∨ c = 14) with
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-        exact absurd hbr (by decide)
-  · have hc_eq : c = 15 := by omega
-    subst hc_eq
-    sym_branch hbr
-    · simp only [readReg64_gpr9] at hbr; exact absurd hbr (by decide)
-    · refine finish_ser12_iter (sub := tHat2SubAtom) (srcCur := srcCur) (dstCur := dstCur)
-        (v0 := v0) (v1 := v1) (R' := R') ?_ ?_
-      · subst_detached_lets; simp only [truncate16_zext128]; rfl
-      · exact hexit rfl _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-/-! ## 6. Loop 4: `serA0SubAtom` (`+0x7054 .. +0x70f0`, `0x9c` B) -/
-
+set_option maxHeartbeats 800000 in
+set_option maxRecDepth 200000 in
 theorem step_serA0_loop {onExit : ProcessOutcome → Prop}
     {pl' : LinkPlacement} {sp src dst x19v x21v x22v : BitVec 64} {dq : Dfrac}
-    {p16 : Poly16} {f : Poly} {B : Int} {rb0 : MachineRegs} {R : SepProp}
-    {post : BitVec 64 → SepProp}
+    {p16 : Poly16} {f : Poly} {B : Int} {rb0 : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp}
     (hb : PolyBounded16 B p16) (hB : B < 3329) (hr : PolyRepresents p16 f)
     (hcanon : ∀ idx < 256, f.getD idx 0 < mlkemQ)
     (hkeep : CalleeKeep sp x19v dst x21v x22v rb0)
-    (hx8 : rb0.x8 = src + 0x10#64) (hx9 : rb0.x9 = 0xfffffffffffffe80#64)
-    (hv0 : rb0.simd.v0 = dup8x16 0x0d01#16)
+    (hx8 : rb0.x8 = src + 0x10#64) (hx9 : rb0.x9 = 0xfffffffffffffe80#64) (hv0 : rb0.simd.v0 = dup8x16 0x0d01#16)
     (hcont : ∀ rb' : MachineRegs, CalleeKeep sp x19v dst x21v x22v rb' →
       Reaches onExit (pl'.atomAddr serA0SubAtom.id + 0x9c#64)
-        (CodeAtomLoaded serA0SubAtom pl' ∗ regsOwn rb' ∗
-         ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
+        (CodeAtomLoaded serA0SubAtom pl' ∗ regsOwn rb' ∗ ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
          ptsTo dst .full (byteEncode 12 f) ∗ R) post) :
     Reaches onExit (pl'.atomAddr serA0SubAtom.id + 0#64)
-      (CodeAtomLoaded serA0SubAtom pl' ∗ regsOwn rb0 ∗
-       ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
+      (CodeAtomLoaded serA0SubAtom pl' ∗ regsOwn rb0 ∗ ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
        ptsTo dst .full (List.replicate 384 0#8) ∗ R) post := by
   refine step_ser12_16_iters (stopOff := 0x9c#64)
-    (fun c rb => CalleeKeep sp x19v dst x21v x22v rb ∧
-      rb.x8 = src + BitVec.ofNat 64 (32 * c) + 0x10#64 ∧
-      rb.x9 = BitVec.ofNat 64 (24 * c) + 0xfffffffffffffe80#64 ∧
-      rb.simd.v0 = dup8x16 0x0d01#16)
-    (CalleeKeep sp x19v dst x21v x22v)
-    hb hB hr hcanon ?_
-    ⟨hkeep, by simpa using hx8, by simpa using hx9, hv0⟩ hcont
-  intro c _hc srcCur dstCur hsrc hdst v0 v1 rb R'
-    ⟨⟨hsp, hfp, h19, h20, h21, h22⟩, hx8c, hx9c, hv0c⟩ ⟨hnext, hexit⟩
+    (fun c rb => CalleeKeep sp x19v dst x21v x22v rb ∧ rb.x8 = src + BitVec.ofNat 64 (32 * c) + 0x10#64 ∧
+      rb.x9 = BitVec.ofNat 64 (24 * c) + 0xfffffffffffffe80#64 ∧ rb.simd.v0 = dup8x16 0x0d01#16)
+    (CalleeKeep sp x19v dst x21v x22v) hb hB hr hcanon ?_ ⟨hkeep, by simpa using hx8, by simpa using hx9, hv0⟩ hcont
+  intro c _hc srcCur dstCur hsrc hdst v0 v1 rb R' ⟨⟨hsp, hfp, h19, h20, h21, h22⟩, hx8c, hx9c, hv0c⟩ ⟨hnext, hexit⟩
   rw [← hsrc] at hx8c
   generalize hoff9 : BitVec.ofNat 64 (24 * c) + 0xfffffffffffffe80#64 = off9 at hx9c
   have hx10_eq : Add.add dst off9 = dstCur + 0xfffffffffffffe80#64 := by
-    subst hoff9
-    change dst + (BitVec.ofNat 64 (24 * c) + 0xfffffffffffffe80#64) = _
-    rw [← BitVec.add_assoc, ← hdst]
-  dsimp only [dstUninit24]
-  cases rb; rename_i simd; cases simd
+    subst hoff9; change dst + (BitVec.ofNat 64 (24 * c) + 0xfffffffffffffe80#64) = _; rw [← BitVec.add_assoc, ← hdst]
+  dsimp only [dstUninit24]; cases rb; rename_i simd; cases simd
   dsimp only at hsp hfp h19 h20 h21 h22 hx8c hx9c hv0c ⊢
   cases hsp.symm; cases hx9c.symm; subst hfp h19 h20 h21 h22 hx8c hv0c
-  ntt768_step; ntt768_step
-  rw [hx10_eq]
-  ntt768_chunk_steps (chunk := 12, latch := true) to 0x5c
-  detach_let_vals
-  ntt768_chunk_steps (chunk := 16, latch := true) to 0x98
-  detach_let_vals
-
+  ntt768_step; ntt768_step; rw [hx10_eq]
+  ntt768_chunk_steps (chunk := 12, latch := true) to 0x5c; detach_let_vals
+  ntt768_chunk_steps (chunk := 16, latch := true) to 0x98; detach_let_vals
   by_cases hc15 : c < 15
   · sym_branch hbr
-    · have hadv9 : off9 + 0x18#64 =
-          BitVec.ofNat 64 (24 * (c + 1)) + 0xfffffffffffffe80#64 := by
-        subst hoff9
-        rw [BitVec.add_assoc, show (0xfffffffffffffe80#64 : BitVec 64) + 0x18#64 =
-          0x18#64 + 0xfffffffffffffe80#64 from rfl, ← BitVec.add_assoc, bv_mul24_succ]
-      refine finish_ser12_iter (sub := serA0SubAtom) (srcCur := srcCur) (dstCur := dstCur)
-        (v0 := v0) (v1 := v1) (R' := R') ?_ ?_
+    · refine finish_ser12_iter (sub := serA0SubAtom) (srcCur := srcCur) (dstCur := dstCur) (v0 := v0) (v1 := v1) (R' := R') ?_ ?_
       · subst_detached_lets; simp only [truncate16_zext128]; rfl
-      · exact hnext hc15 _ ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩,
-          srcCur_0x10_advance src srcCur c hsrc, hadv9, rfl⟩
+      · exact hnext hc15 _ ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, srcCur_0x10_advance src srcCur c hsrc, by
+          subst hoff9; rw [BitVec.add_assoc, show (0xfffffffffffffe80#64 : BitVec 64) + 0x18#64 = 0x18#64 + 0xfffffffffffffe80#64 from rfl,
+            ← BitVec.add_assoc, bv_mul24_succ], rfl⟩
     · exfalso; subst hoff9; clear *- hc15 hbr
       rcases (by omega : c = 0 ∨ c = 1 ∨ c = 2 ∨ c = 3 ∨ c = 4 ∨ c = 5 ∨ c = 6 ∨ c = 7 ∨
             c = 8 ∨ c = 9 ∨ c = 10 ∨ c = 11 ∨ c = 12 ∨ c = 13 ∨ c = 14) with
           rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
         exact absurd hbr (by decide)
   · have hc_eq : c = 15 := by omega
-    subst hc_eq; subst hoff9
-    sym_branch hbr
-    · refine finish_ser12_iter (sub := serA0SubAtom) (srcCur := srcCur) (dstCur := dstCur)
-        (v0 := v0) (v1 := v1) (R' := R') ?_ ?_
+    subst hc_eq hoff9; sym_branch hbr
+    · refine finish_ser12_iter (sub := serA0SubAtom) (srcCur := srcCur) (dstCur := dstCur) (v0 := v0) (v1 := v1) (R' := R') ?_ ?_
       · subst_detached_lets; simp only [truncate16_zext128]; rfl
       · exact hexit rfl _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-! ## 7. Loops 5–9: `serA12SubAtom`, `serB0SubAtom`, `serB12SubAtom` -/
+set_option maxHeartbeats 800000 in
+set_option maxRecDepth 200000 in
+private theorem step_serAB12_loop_core {onExit : ProcessOutcome → Prop}
+    {pl' : LinkPlacement} {sp src dst xAux x21v x22v : BitVec 64} {dq : Dfrac}
+    {p16 : Poly16} {f : Poly} {B : Int} {rb0 : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp}
+    (isB12 : Bool)
+    (hb : PolyBounded16 B p16) (hB : B < 3329) (hr : PolyRepresents p16 f)
+    (hcanon : ∀ idx < 256, f.getD idx 0 < mlkemQ)
+    (hkeep : CalleeKeep sp (if isB12 then xAux else dst) (if isB12 then dst else xAux) x21v x22v rb0)
+    (hx9 : rb0.x9 = src + 0x10#64) (hx8 : rb0.x8 = 0#64) (hv0 : rb0.simd.v0 = dup8x16 0x0d01#16)
+    (hcont : ∀ rb' : MachineRegs,
+      CalleeKeep sp (if isB12 then xAux else dst) (if isB12 then dst else xAux) x21v x22v rb' →
+      Reaches onExit (pl'.atomAddr (if isB12 then serB12SubAtom else serA12SubAtom).id + 0x98#64)
+        (CodeAtomLoaded (if isB12 then serB12SubAtom else serA12SubAtom) pl' ∗ regsOwn rb' ∗
+         ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗ ptsTo dst .full (byteEncode 12 f) ∗ R) post) :
+    Reaches onExit (pl'.atomAddr (if isB12 then serB12SubAtom else serA12SubAtom).id + 0#64)
+      (CodeAtomLoaded (if isB12 then serB12SubAtom else serA12SubAtom) pl' ∗ regsOwn rb0 ∗
+       ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗ ptsTo dst .full (List.replicate 384 0#8) ∗ R) post := by
+  rcases isB12 with rfl | rfl <;> (
+    simp only [Bool.false_eq_true, ↓reduceIte] at hkeep hcont ⊢
+    refine step_ser12_16_iters (stopOff := 0x98#64)
+      (fun c rb => CalleeKeep sp _ _ x21v x22v rb ∧ rb.x9 = src + BitVec.ofNat 64 (32 * c) + 0x10#64 ∧
+        rb.x8 = BitVec.ofNat 64 (24 * c) ∧ rb.simd.v0 = dup8x16 0x0d01#16)
+      (CalleeKeep sp _ _ x21v x22v) hb hB hr hcanon ?_ ⟨hkeep, by simpa using hx9, hx8, hv0⟩ hcont
+    intro c _hc srcCur dstCur hsrc hdst v0 v1 rb R' ⟨⟨hsp, hfp, h19, h20, h21, h22⟩, hx9c, hx8c, hv0c⟩ ⟨hnext, hexit⟩
+    rw [← hsrc] at hx9c; have hptr_out : Add.add dst (BitVec.ofNat 64 (24 * c)) = dstCur := hdst.symm
+    dsimp only [dstUninit24]; cases rb; rename_i simd; cases simd
+    dsimp only at hsp hfp h19 h20 h21 h22 hx9c hx8c hv0c ⊢
+    cases hsp.symm; subst hfp h19 h20 h21 h22 hx9c hx8c hv0c
+    ntt768_step; ntt768_step; rw [hptr_out]
+    ntt768_chunk_steps (chunk := 12, latch := true) to 0x5c; detach_let_vals
+    ntt768_chunk_steps (chunk := 16, latch := true) to 0x94; detach_let_vals
+    ser12_finish_bne srcCur dstCur v0 v1 R' c hnext hexit readReg64_gpr8
+      ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, srcCur_0x10_advance src srcCur c hsrc, bv_mul24_succ c, rfl⟩)
 
 theorem step_serA12_loop {onExit : ProcessOutcome → Prop}
     {pl' : LinkPlacement} {sp src dst x20v x21v x22v : BitVec 64} {dq : Dfrac}
-    {p16 : Poly16} {f : Poly} {B : Int} {rb0 : MachineRegs} {R : SepProp}
-    {post : BitVec 64 → SepProp}
+    {p16 : Poly16} {f : Poly} {B : Int} {rb0 : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp}
     (hb : PolyBounded16 B p16) (hB : B < 3329) (hr : PolyRepresents p16 f)
     (hcanon : ∀ idx < 256, f.getD idx 0 < mlkemQ)
     (hkeep : CalleeKeep sp dst x20v x21v x22v rb0)
-    (hx9 : rb0.x9 = src + 0x10#64) (hx8 : rb0.x8 = 0#64)
-    (hv0 : rb0.simd.v0 = dup8x16 0x0d01#16)
+    (hx9 : rb0.x9 = src + 0x10#64) (hx8 : rb0.x8 = 0#64) (hv0 : rb0.simd.v0 = dup8x16 0x0d01#16)
     (hcont : ∀ rb' : MachineRegs, CalleeKeep sp dst x20v x21v x22v rb' →
       Reaches onExit (pl'.atomAddr serA12SubAtom.id + 0x98#64)
-        (CodeAtomLoaded serA12SubAtom pl' ∗ regsOwn rb' ∗
-         ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
+        (CodeAtomLoaded serA12SubAtom pl' ∗ regsOwn rb' ∗ ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
          ptsTo dst .full (byteEncode 12 f) ∗ R) post) :
     Reaches onExit (pl'.atomAddr serA12SubAtom.id + 0#64)
-      (CodeAtomLoaded serA12SubAtom pl' ∗ regsOwn rb0 ∗
-       ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
-       ptsTo dst .full (List.replicate 384 0#8) ∗ R) post := by
-  refine step_ser12_16_iters (stopOff := 0x98#64)
-    (fun c rb => CalleeKeep sp dst x20v x21v x22v rb ∧
-      rb.x9 = src + BitVec.ofNat 64 (32 * c) + 0x10#64 ∧
-      rb.x8 = BitVec.ofNat 64 (24 * c) ∧
-      rb.simd.v0 = dup8x16 0x0d01#16)
-    (CalleeKeep sp dst x20v x21v x22v)
-    hb hB hr hcanon ?_
-    ⟨hkeep, by simpa using hx9, hx8, hv0⟩ hcont
-  intro c _hc srcCur dstCur hsrc hdst v0 v1 rb R'
-    ⟨⟨hsp, hfp, h19, h20, h21, h22⟩, hx9c, hx8c, hv0c⟩ ⟨hnext, hexit⟩
-  rw [← hsrc] at hx9c
-  have hptr_out : Add.add dst (BitVec.ofNat 64 (24 * c)) = dstCur := hdst.symm
-  dsimp only [dstUninit24]
-  cases rb; rename_i simd; cases simd
-  dsimp only at hsp hfp h19 h20 h21 h22 hx9c hx8c hv0c ⊢
-  cases hsp.symm; subst hfp h19 h20 h21 h22 hx9c hx8c hv0c
-  ntt768_step; ntt768_step
-  rw [hptr_out]
-  ntt768_chunk_steps (chunk := 12, latch := true) to 0x5c
-  detach_let_vals
-  ntt768_chunk_steps (chunk := 16, latch := true) to 0x94
-  detach_let_vals
+      (CodeAtomLoaded serA12SubAtom pl' ∗ regsOwn rb0 ∗ ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
+       ptsTo dst .full (List.replicate 384 0#8) ∗ R) post :=
+  step_serAB12_loop_core false hb hB hr hcanon hkeep hx9 hx8 hv0 hcont
 
-  by_cases hc15 : c < 15
-  · sym_branch hbr
-    · refine finish_ser12_iter (sub := serA12SubAtom) (srcCur := srcCur) (dstCur := dstCur)
-        (v0 := v0) (v1 := v1) (R' := R') ?_ ?_
-      · subst_detached_lets; simp only [truncate16_zext128]; rfl
-      · exact hnext hc15 _ ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩,
-          srcCur_0x10_advance src srcCur c hsrc, bv_mul24_succ c, rfl⟩
-    · exfalso; simp only [readReg64_gpr8] at hbr; clear *- hc15 hbr
-      rcases (by omega : c = 0 ∨ c = 1 ∨ c = 2 ∨ c = 3 ∨ c = 4 ∨ c = 5 ∨ c = 6 ∨ c = 7 ∨
-            c = 8 ∨ c = 9 ∨ c = 10 ∨ c = 11 ∨ c = 12 ∨ c = 13 ∨ c = 14) with
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-        exact absurd hbr (by decide)
-  · have hc_eq : c = 15 := by omega
-    subst hc_eq
-    sym_branch hbr
-    · simp only [readReg64_gpr8] at hbr; exact absurd hbr (by decide)
-    · refine finish_ser12_iter (sub := serA12SubAtom) (srcCur := srcCur) (dstCur := dstCur)
-        (v0 := v0) (v1 := v1) (R' := R') ?_ ?_
-      · subst_detached_lets; simp only [truncate16_zext128]; rfl
-      · exact hexit rfl _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-
+set_option maxHeartbeats 800000 in
+set_option maxRecDepth 200000 in
 theorem step_serB0_loop {onExit : ProcessOutcome → Prop}
     {pl' : LinkPlacement} {sp src dst x19v x20v x21v x22v : BitVec 64} {dq : Dfrac}
-    {p16 : Poly16} {f : Poly} {B : Int} {rb0 : MachineRegs} {R : SepProp}
-    {post : BitVec 64 → SepProp}
+    {p16 : Poly16} {f : Poly} {B : Int} {rb0 : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp}
     (hb : PolyBounded16 B p16) (hB : B < 3329) (hr : PolyRepresents p16 f)
     (hcanon : ∀ idx < 256, f.getD idx 0 < mlkemQ)
     (hkeep : CalleeKeep sp x19v x20v x21v x22v rb0)
@@ -680,118 +573,41 @@ theorem step_serB0_loop {onExit : ProcessOutcome → Prop}
     (hv0 : rb0.simd.v0 = dup8x16 0x0d01#16)
     (hcont : ∀ rb' : MachineRegs, CalleeKeep sp x19v x20v x21v x22v rb' →
       Reaches onExit (pl'.atomAddr serB0SubAtom.id + 0x98#64)
-        (CodeAtomLoaded serB0SubAtom pl' ∗ regsOwn rb' ∗
-         ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
+        (CodeAtomLoaded serB0SubAtom pl' ∗ regsOwn rb' ∗ ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
          ptsTo dst .full (byteEncode 12 f) ∗ R) post) :
     Reaches onExit (pl'.atomAddr serB0SubAtom.id + 0#64)
-      (CodeAtomLoaded serB0SubAtom pl' ∗ regsOwn rb0 ∗
-       ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
+      (CodeAtomLoaded serB0SubAtom pl' ∗ regsOwn rb0 ∗ ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
        ptsTo dst .full (List.replicate 384 0#8) ∗ R) post := by
   refine step_ser12_16_iters (stopOff := 0x98#64)
-    (fun c rb => CalleeKeep sp x19v x20v x21v x22v rb ∧
-      rb.x10 = dst ∧
-      rb.x9 = src + BitVec.ofNat 64 (32 * c) + 0x10#64 ∧
-      rb.x8 = BitVec.ofNat 64 (24 * c) ∧
+    (fun c rb => CalleeKeep sp x19v x20v x21v x22v rb ∧ rb.x10 = dst ∧
+      rb.x9 = src + BitVec.ofNat 64 (32 * c) + 0x10#64 ∧ rb.x8 = BitVec.ofNat 64 (24 * c) ∧
       rb.simd.v0 = dup8x16 0x0d01#16)
-    (CalleeKeep sp x19v x20v x21v x22v)
-    hb hB hr hcanon ?_
-    ⟨hkeep, hx10, by simpa using hx9, hx8, hv0⟩ hcont
-  intro c _hc srcCur dstCur hsrc hdst v0 v1 rb R'
-    ⟨⟨hsp, hfp, h19, h20, h21, h22⟩, hx10c, hx9c, hx8c, hv0c⟩ ⟨hnext, hexit⟩
-  rw [← hsrc] at hx9c
-  have hptr_out : Add.add dst (BitVec.ofNat 64 (24 * c)) = dstCur := hdst.symm
-  dsimp only [dstUninit24]
-  cases rb; rename_i simd; cases simd
+    (CalleeKeep sp x19v x20v x21v x22v) hb hB hr hcanon ?_ ⟨hkeep, hx10, by simpa using hx9, hx8, hv0⟩ hcont
+  intro c _hc srcCur dstCur hsrc hdst v0 v1 rb R' ⟨⟨hsp, hfp, h19, h20, h21, h22⟩, hx10c, hx9c, hx8c, hv0c⟩ ⟨hnext, hexit⟩
+  rw [← hsrc] at hx9c; have hptr_out : Add.add dst (BitVec.ofNat 64 (24 * c)) = dstCur := hdst.symm
+  dsimp only [dstUninit24]; cases rb; rename_i simd; cases simd
   dsimp only at hsp hfp h19 h20 h21 h22 hx10c hx9c hx8c hv0c ⊢
   cases hsp.symm; subst hfp h19 h20 h21 h22 hx10c hx9c hx8c hv0c
-  ntt768_step; ntt768_step
-  rw [hptr_out]
-  ntt768_chunk_steps (chunk := 12, latch := true) to 0x5c
-  detach_let_vals
-  ntt768_chunk_steps (chunk := 16, latch := true) to 0x94
-  detach_let_vals
-
-  by_cases hc15 : c < 15
-  · sym_branch hbr
-    · refine finish_ser12_iter (sub := serB0SubAtom) (srcCur := srcCur) (dstCur := dstCur)
-        (v0 := v0) (v1 := v1) (R' := R') ?_ ?_
-      · subst_detached_lets; simp only [truncate16_zext128]; rfl
-      · exact hnext hc15 _ ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl,
-          srcCur_0x10_advance src srcCur c hsrc, bv_mul24_succ c, rfl⟩
-    · exfalso; simp only [readReg64_gpr8] at hbr; clear *- hc15 hbr
-      rcases (by omega : c = 0 ∨ c = 1 ∨ c = 2 ∨ c = 3 ∨ c = 4 ∨ c = 5 ∨ c = 6 ∨ c = 7 ∨
-            c = 8 ∨ c = 9 ∨ c = 10 ∨ c = 11 ∨ c = 12 ∨ c = 13 ∨ c = 14) with
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-        exact absurd hbr (by decide)
-  · have hc_eq : c = 15 := by omega
-    subst hc_eq
-    sym_branch hbr
-    · simp only [readReg64_gpr8] at hbr; exact absurd hbr (by decide)
-    · refine finish_ser12_iter (sub := serB0SubAtom) (srcCur := srcCur) (dstCur := dstCur)
-        (v0 := v0) (v1 := v1) (R' := R') ?_ ?_
-      · subst_detached_lets; simp only [truncate16_zext128]; rfl
-      · exact hexit rfl _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ntt768_step; ntt768_step; rw [hptr_out]
+  ntt768_chunk_steps (chunk := 12, latch := true) to 0x5c; detach_let_vals
+  ntt768_chunk_steps (chunk := 16, latch := true) to 0x94; detach_let_vals
+  ser12_finish_bne srcCur dstCur v0 v1 R' c hnext hexit readReg64_gpr8
+    ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, srcCur_0x10_advance src srcCur c hsrc, bv_mul24_succ c, rfl⟩
 
 theorem step_serB12_loop {onExit : ProcessOutcome → Prop}
     {pl' : LinkPlacement} {sp src dst x19v x21v x22v : BitVec 64} {dq : Dfrac}
-    {p16 : Poly16} {f : Poly} {B : Int} {rb0 : MachineRegs} {R : SepProp}
-    {post : BitVec 64 → SepProp}
+    {p16 : Poly16} {f : Poly} {B : Int} {rb0 : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp}
     (hb : PolyBounded16 B p16) (hB : B < 3329) (hr : PolyRepresents p16 f)
     (hcanon : ∀ idx < 256, f.getD idx 0 < mlkemQ)
     (hkeep : CalleeKeep sp x19v dst x21v x22v rb0)
-    (hx9 : rb0.x9 = src + 0x10#64) (hx8 : rb0.x8 = 0#64)
-    (hv0 : rb0.simd.v0 = dup8x16 0x0d01#16)
+    (hx9 : rb0.x9 = src + 0x10#64) (hx8 : rb0.x8 = 0#64) (hv0 : rb0.simd.v0 = dup8x16 0x0d01#16)
     (hcont : ∀ rb' : MachineRegs, CalleeKeep sp x19v dst x21v x22v rb' →
       Reaches onExit (pl'.atomAddr serB12SubAtom.id + 0x98#64)
-        (CodeAtomLoaded serB12SubAtom pl' ∗ regsOwn rb' ∗
-         ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
+        (CodeAtomLoaded serB12SubAtom pl' ∗ regsOwn rb' ∗ ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
          ptsTo dst .full (byteEncode 12 f) ∗ R) post) :
     Reaches onExit (pl'.atomAddr serB12SubAtom.id + 0#64)
-      (CodeAtomLoaded serB12SubAtom pl' ∗ regsOwn rb0 ∗
-       ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
-       ptsTo dst .full (List.replicate 384 0#8) ∗ R) post := by
-  refine step_ser12_16_iters (stopOff := 0x98#64)
-    (fun c rb => CalleeKeep sp x19v dst x21v x22v rb ∧
-      rb.x9 = src + BitVec.ofNat 64 (32 * c) + 0x10#64 ∧
-      rb.x8 = BitVec.ofNat 64 (24 * c) ∧
-      rb.simd.v0 = dup8x16 0x0d01#16)
-    (CalleeKeep sp x19v dst x21v x22v)
-    hb hB hr hcanon ?_
-    ⟨hkeep, by simpa using hx9, hx8, hv0⟩ hcont
-  intro c _hc srcCur dstCur hsrc hdst v0 v1 rb R'
-    ⟨⟨hsp, hfp, h19, h20, h21, h22⟩, hx9c, hx8c, hv0c⟩ ⟨hnext, hexit⟩
-  rw [← hsrc] at hx9c
-  have hptr_out : Add.add dst (BitVec.ofNat 64 (24 * c)) = dstCur := hdst.symm
-  dsimp only [dstUninit24]
-  cases rb; rename_i simd; cases simd
-  dsimp only at hsp hfp h19 h20 h21 h22 hx9c hx8c hv0c ⊢
-  cases hsp.symm; subst hfp h19 h20 h21 h22 hx9c hx8c hv0c
-  ntt768_step; ntt768_step
-  rw [hptr_out]
-  ntt768_chunk_steps (chunk := 12, latch := true) to 0x5c
-  detach_let_vals
-  ntt768_chunk_steps (chunk := 16, latch := true) to 0x94
-  detach_let_vals
-
-  by_cases hc15 : c < 15
-  · sym_branch hbr
-    · refine finish_ser12_iter (sub := serB12SubAtom) (srcCur := srcCur) (dstCur := dstCur)
-        (v0 := v0) (v1 := v1) (R' := R') ?_ ?_
-      · subst_detached_lets; simp only [truncate16_zext128]; rfl
-      · exact hnext hc15 _ ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩,
-          srcCur_0x10_advance src srcCur c hsrc, bv_mul24_succ c, rfl⟩
-    · exfalso; simp only [readReg64_gpr8] at hbr; clear *- hc15 hbr
-      rcases (by omega : c = 0 ∨ c = 1 ∨ c = 2 ∨ c = 3 ∨ c = 4 ∨ c = 5 ∨ c = 6 ∨ c = 7 ∨
-            c = 8 ∨ c = 9 ∨ c = 10 ∨ c = 11 ∨ c = 12 ∨ c = 13 ∨ c = 14) with
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-        exact absurd hbr (by decide)
-  · have hc_eq : c = 15 := by omega
-    subst hc_eq
-    sym_branch hbr
-    · simp only [readReg64_gpr8] at hbr; exact absurd hbr (by decide)
-    · refine finish_ser12_iter (sub := serB12SubAtom) (srcCur := srcCur) (dstCur := dstCur)
-        (v0 := v0) (v1 := v1) (R' := R') ?_ ?_
-      · subst_detached_lets; simp only [truncate16_zext128]; rfl
-      · exact hexit rfl _ ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+      (CodeAtomLoaded serB12SubAtom pl' ∗ regsOwn rb0 ∗ ptsTo src dq (poly32Bytes (PolyVec128 p16)) ∗
+       ptsTo dst .full (List.replicate 384 0#8) ∗ R) post :=
+  step_serAB12_loop_core true hb hB hr hcanon hkeep hx9 hx8 hv0 hcont
 
 end LibsignalBinary.Proofs.Crypto.MlKem.FromSeedEncodeSer

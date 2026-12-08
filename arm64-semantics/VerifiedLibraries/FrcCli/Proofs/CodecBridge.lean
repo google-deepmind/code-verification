@@ -39,10 +39,10 @@ namespace VerifiedLibraries.FrcCli
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.Pure
-open Carbon.ObjLink
-open Carbon.Process
+open AtomSep
+open AtomSep.Pure
+open AtomSep.ObjLink
+open AtomSep.Process
 open VerifiedLibraries.Mallocng
 
 /-! ## 1. Whole-Binary Placement & Extracted Context/Writable Bundles -/

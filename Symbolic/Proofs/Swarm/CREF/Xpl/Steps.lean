@@ -70,8 +70,7 @@ cref_open
     ⟨.recv, [], .unconstrained, none⟩ :: draws.map fun n => ⟨.rng, [], .fresh n, none⟩
   | _ => []
 
-theorem xpl_vis_eq (m : Move) (tr : ExecTrace) :
-    m.vis tr = xpl_ownVis m tr ++ exposures tr (m.next tr) := by
+theorem xpl_vis_eq (m : Move) (tr : ExecTrace) : m.vis tr = xpl_ownVis m tr ++ exposures tr (m.next tr) := by
   cases m <;> rfl
 
 theorem xpl_pqExposureAt_kind {tr' : ExecTrace} {j : Nat} {v : VisEntry}
@@ -86,8 +85,7 @@ theorem xpl_trExposureAt_kind {tr' : ExecTrace} {j : Nat} {v : VisEntry}
   split at h <;> (try simp only [Option.some.injEq] at h) <;> (try subst h) <;>
     first | rfl | cases h
 
-theorem xpl_exposures_kind {tr tr' : ExecTrace} {v : VisEntry} (h : v ∈ exposures tr tr') :
-    v.kind = .leak := by
+theorem xpl_exposures_kind {tr tr' : ExecTrace} {v : VisEntry} (h : v ∈ exposures tr tr') : v.kind = .leak := by
   simp only [exposures, List.mem_append, List.mem_filterMap] at h
   rcases h with ⟨j, _, hj⟩ | ⟨j, _, hj⟩
   · exact xpl_pqExposureAt_kind hj
@@ -98,8 +96,7 @@ namespace XplSteps
 open TripleRatchet (TREvent)
 open PQXDH (PQXDHEvent)
 
-theorem xrun_bind_snd {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
-    ((x >>= f).run tr).2.val =
+theorem xrun_bind_snd {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) : ((x >>= f).run tr).2.val =
       match (x.run tr).1 with
       | some a => ((f a).run (x.run tr).2.val).2.val
       | none => (x.run tr).2.val := by
@@ -109,8 +106,7 @@ theorem xrun_bind_snd {α β : Type} (x : Traceful α) (f : α → Traceful β) 
   · rcases (f a).run tr1.val with ⟨_, _⟩
     rfl
 
-theorem xrun_le {α : Type} (x : Traceful α) (tr : ExecTrace) : tr ≤ (x.run tr).2.val :=
-  (x.run tr).2.property
+theorem xrun_le {α : Type} (x : Traceful α) (tr : ExecTrace) : tr ≤ (x.run tr).2.val := (x.run tr).2.property
 
 theorem xat?_le_some {E : Type} [ExecTraceTypes.Has E] {tr tr' : ExecTrace} (hle : tr ≤ tr')
     {i : Nat} {x : E} (h : (tr.at? i : Option E) = some x) :
@@ -154,8 +150,7 @@ theorem xfix_pure {α : Type} (a : α) : XFix (pure a : Traceful α) :=
   fun _ => by simp only [DY.Traceful.run_pure]
 theorem xfix_failure {α : Type} : XFix (failure : Traceful α) :=
   fun _ => by simp only [DY.Traceful.run_failure]
-theorem xfix_getEntry {E : Type} [ExecTraceTypes.Has E] (i : Nat) :
-    XFix (getEntry i : Traceful E) :=
+theorem xfix_getEntry {E : Type} [ExecTraceTypes.Has E] (i : Nat) : XFix (getEntry i : Traceful E) :=
   fun _ => by simp only [DY.getEntry_eq_1, DY.Traceful.run_mk]
 theorem xfix_guard (p : Prop) [Decidable p] : XFix (_root_.guard p : Traceful Unit) := by
   intro tr; unfold _root_.guard; split <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
@@ -182,20 +177,17 @@ theorem xrandAt_mono (tr : ExecTrace) : ∀ t t', t ≤ t' → XRandAt tr t → 
 
 theorem xrandAt_genRand (n : Nat) (tr : ExecTrace) :
     XRandAt tr ((DY.Random.genRand n : Traceful DY.Bytes).run tr).2.val := by
-  have h : ((DY.Random.genRand n : Traceful DY.Bytes).run tr).2.val =
-      tr.append (⟨n⟩ : DY.Random.ExecEntryT) := by
+  have h : ((DY.Random.genRand n : Traceful DY.Bytes).run tr).2.val = tr.append (⟨n⟩ : DY.Random.ExecEntryT) := by
     simp only [DY.Random.genRand_eq_1, DY.Traceful.run_bind,
       DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure]
   rw [h]
   exact ⟨⟨n⟩, Trace.at?_append tr (⟨n⟩ : DY.Random.ExecEntryT)⟩
 
-theorem xpl_messageEncrypt_shape (me : Participant) (stateIdx coinsLen pqIdx : Nat)
-    (tr : ExecTrace) :
+theorem xpl_messageEncrypt_shape (me : Participant) (stateIdx coinsLen pqIdx : Nat) (tr : ExecTrace) :
     ((TripleRatchet.messageEncrypt me stateIdx coinsLen pqIdx).run tr).2.val = tr ∨
       XRandAt tr ((TripleRatchet.messageEncrypt me stateIdx coinsLen pqIdx).run tr).2.val := by
   unfold TripleRatchet.messageEncrypt
-  refine xbind_fix (fun t => t = tr ∨ XRandAt tr t) (xfix_getLocalState _ _ tr) (Or.inl rfl)
-    fun st => ?_
+  refine xbind_fix (fun t => t = tr ∨ XRandAt tr t) (xfix_getLocalState _ _ tr) (Or.inl rfl) fun st => ?_
   refine xbind_fix (fun t => t = tr ∨ XRandAt tr t) (xfix_guard _ tr) (Or.inl rfl) fun _ => ?_
   exact Or.inr (xbind_mono (XRandAt tr) (xrandAt_mono tr) (xrandAt_genRand 32 tr))
 
@@ -254,8 +246,7 @@ theorem xpl_messageDecryptSkipped_stuck {me : Participant} {stateIdx msgIdx k pq
 
 /-- A compromise or exposure event sits at index `tr.length` of `t`. -/
 @[expose] def XLeakAt (tr t : ExecTrace) : Prop :=
-  (∃ e : ProtocolEvent.ExecEntryT PQXDH.PQXDHEvent,
-      (t.at? tr.length : Option _) = some e ∧ xplPqLeakEv e.ev = true) ∨
+  (∃ e : ProtocolEvent.ExecEntryT PQXDH.PQXDHEvent, (t.at? tr.length : Option _) = some e ∧ xplPqLeakEv e.ev = true) ∨
     (∃ e : ProtocolEvent.ExecEntryT TripleRatchet.TREvent,
       (t.at? tr.length : Option _) = some e ∧ xplTrLeakEv e.ev = true)
 
@@ -283,8 +274,7 @@ theorem xpl_exposures_ne_nil {tr t : ExecTrace} (h : XLeakAt tr t) : exposures t
     intro hnil
     have : v ∈ exposures tr t := by
       unfold exposures
-      exact List.mem_append_left _
-        (List.mem_filterMap.2 ⟨_, hmem (Nat.le_refl _) (xlt_of_at?_some he), hv⟩)
+      exact List.mem_append_left _ (List.mem_filterMap.2 ⟨_, hmem (Nat.le_refl _) (xlt_of_at?_some he), hv⟩)
     rw [hnil] at this; cases this
   · have hev : t.getEventAt TripleRatchet.TREvent tr.length = some e.ev := by
       simp only [DY.Trace.getEventAt_eq_1]; rw [he]
@@ -294,8 +284,7 @@ theorem xpl_exposures_ne_nil {tr t : ExecTrace} (h : XLeakAt tr t) : exposures t
     intro hnil
     have : v ∈ exposures tr t := by
       unfold exposures
-      exact List.mem_append_right _
-        (List.mem_filterMap.2 ⟨_, hmem (Nat.le_refl _) (xlt_of_at?_some he), hv⟩)
+      exact List.mem_append_right _ (List.mem_filterMap.2 ⟨_, hmem (Nat.le_refl _) (xlt_of_at?_some he), hv⟩)
     rw [hnil] at this; cases this
 
 theorem xleakAt_logEvent_pq (ev : PQXDH.PQXDHEvent) (hl : xplPqLeakEv ev = true)
@@ -316,13 +305,11 @@ theorem xleakAt_logEvent_tr (ev : TripleRatchet.TREvent) (hl : xplTrLeakEv ev = 
   rw [h]
   exact Or.inr ⟨⟨ev⟩, Trace.at?_append tr (⟨ev⟩ : ProtocolEvent.ExecEntryT TripleRatchet.TREvent), hl⟩
 
-theorem xfix_getKey (p : Participant) (i : Nat) (k : PQXDH.KeyKind) :
-    XFix (PQXDH.getKey p i k) := by
+theorem xfix_getKey (p : Participant) (i : Nat) (k : PQXDH.KeyKind) : XFix (PQXDH.getKey p i k) := by
   unfold PQXDH.getKey
   exact xfix_bind (xfix_getLocalState _ _) fun _ => xfix_bind (xfix_guard _) fun _ => xfix_pure _
 
-theorem xpl_leak_shape {m : Move} (hk : LeakKind m) (tr : ExecTrace) :
-    m.next tr = tr ∨ XLeakAt tr (m.next tr) := by
+theorem xpl_leak_shape {m : Move} (hk : LeakKind m) (tr : ExecTrace) : m.next tr = tr ∨ XLeakAt tr (m.next tr) := by
   have hP := xleakAt_mono tr
   cases m <;> simp only [LeakKind] at hk <;> unfold Move.next Move.act <;> rw [xrun_bind_unit]
   case compromiseIK =>
@@ -346,8 +333,7 @@ theorem xpl_leak_shape {m : Move} (hk : LeakKind m) (tr : ExecTrace) :
       Or.inr (xbind_mono _ hP (xleakAt_logEvent_pq _ rfl tr))
   case exposeKey me stateIdx k =>
     unfold TripleRatchet.exposeKey
-    refine xbind_fix (fun t => t = tr ∨ XLeakAt tr t) (xfix_getLocalState _ _ tr) (Or.inl rfl)
-      fun st => ?_
+    refine xbind_fix (fun t => t = tr ∨ XLeakAt tr t) (xfix_getLocalState _ _ tr) (Or.inl rfl) fun st => ?_
     cases k with
     | ckr pk =>
       dsimp only
@@ -390,21 +376,18 @@ theorem xpl_receivedPlaintext_self (tr : ExecTrace) : receivedPlaintext tr tr = 
 theorem xpl_encSend_self (tr : ExecTrace) (w : Option (Nat × Nat)) : encSend tr tr w = [] := by
   simp [encSend, lastSent]
 
-theorem xpl_encVis_self (tr : ExecTrace) (w : Option (Nat × Nat)) (b : Bool) :
-    encVis tr tr w b = [] := by
+theorem xpl_encVis_self (tr : ExecTrace) (w : Option (Nat × Nat)) (b : Bool) : encVis tr tr w b = [] := by
   cases b <;> simp [encVis, xpl_newRandoms_self, xpl_encSend_self, encDraws]
 
 theorem xpl_decVis_self_none {tr : ExecTrace} {i : Nat} (h : tr.getMessageSentAt i = none)
     (si : Nat) (w : Bool) : decVis tr tr si i w = [] := by
   simp [decVis, h, xpl_newRandoms_self, xpl_receivedPlaintext_self]
 
-theorem xpl_newRandoms_cons {tr t : ExecTrace} (h : XRandAt tr t) :
-    ∃ x rest, newRandoms tr t = x :: rest := by
+theorem xpl_newRandoms_cons {tr t : ExecTrace} (h : XRandAt tr t) : ∃ x rest, newRandoms tr t = x :: rest := by
   obtain ⟨e, he⟩ := h
   have hlt := xlt_of_at?_some he
   obtain ⟨k, hk⟩ : ∃ k, t.length - tr.length = k + 1 := ⟨t.length - tr.length - 1, by omega⟩
-  refine ⟨(randTerm tr.length e.length, e.length),
-    (List.range' (tr.length + 1) k).filterMap fun i =>
+  refine ⟨(randTerm tr.length e.length, e.length), (List.range' (tr.length + 1) k).filterMap fun i =>
       (t.at? i : Option DY.Random.ExecEntryT).map fun e => (randTerm i e.length, e.length), ?_⟩
   unfold newRandoms newIndices
   rw [hk, List.range'_succ, List.filterMap_cons, he]
@@ -421,13 +404,11 @@ theorem xpl_encrypt_next {me : Participant} {stateIdx coinsLen pqIdx : Nat}
   exact xpl_messageEncrypt_shape _ _ _ _ tr
 
 theorem xpl_encryptAbort_next {me : Participant} {stateIdx : Nat} (tr : ExecTrace) :
-    (Move.encryptAbort me stateIdx).next tr = tr ∨
-      XRandAt tr ((Move.encryptAbort me stateIdx).next tr) := by
+    (Move.encryptAbort me stateIdx).next tr = tr ∨ XRandAt tr ((Move.encryptAbort me stateIdx).next tr) := by
   unfold Move.next Move.act
   rw [xrun_bind_unit]
   unfold TripleRatchet.messageEncryptAbort
-  refine xbind_fix (fun t => t = tr ∨ XRandAt tr t) (xfix_getLocalState _ _ tr) (Or.inl rfl)
-    fun _ => ?_
+  refine xbind_fix (fun t => t = tr ∨ XRandAt tr t) (xfix_getLocalState _ _ tr) (Or.inl rfl) fun _ => ?_
   exact Or.inr (xbind_mono (XRandAt tr) (xrandAt_mono tr) (xrandAt_genRand _ tr))
 
 theorem xpl_encryptFail_next {me : Participant} {stateIdx coinsLen : Nat} (tr : ExecTrace) :
@@ -454,8 +435,7 @@ theorem xpl_decryptSkipped_next {me : Participant} {stateIdx msgIdx k pqIdx : Na
 
 /-! ## Head of the own entries -/
 
-theorem xpl_ownVis_head_kind {m : Move} {tr : ExecTrace} (hs : m.isSetup = false)
-    (ha : m.LogsSessionCompletion tr) :
+theorem xpl_ownVis_head_kind {m : Move} {tr : ExecTrace} (hs : m.isSetup = false) (ha : m.LogsSessionCompletion tr) :
     ∀ v ∈ (xpl_ownVis m tr).head?, v.kind = .recv ∨ v.kind = .pt := by
   intro v hv
   cases m
@@ -471,8 +451,7 @@ theorem xpl_ownVis_head_kind {m : Move} {tr : ExecTrace} (hs : m.isSetup = false
     simp [xpl_ownVis, bobVis] at hv
     subst hv; exact Or.inl rfl
   case encrypt me si cl pq w =>
-    rcases xpl_encrypt_next (me := me) (stateIdx := si) (coinsLen := cl) (pqIdx := pq) (w := w) tr
-      with h | h
+    rcases xpl_encrypt_next (me := me) (stateIdx := si) (coinsLen := cl) (pqIdx := pq) (w := w) tr with h | h
     · simp [xpl_ownVis, h, xpl_encVis_self] at hv
     · obtain ⟨⟨m0, n0⟩, rest, hx⟩ := xpl_newRandoms_cons h
       simp [xpl_ownVis, encVis, hx, encDraws] at hv
@@ -504,8 +483,7 @@ theorem xpl_ownVis_head_kind {m : Move} {tr : ExecTrace} (hs : m.isSetup = false
     subst hv; exact Or.inl rfl
   all_goals simp [xpl_ownVis] at hv
 
-theorem xpl_vis_head_kind' {m : Move} {tr : ExecTrace} (hs : m.isSetup = false)
-    (ha : m.LogsSessionCompletion tr) :
+theorem xpl_vis_head_kind' {m : Move} {tr : ExecTrace} (hs : m.isSetup = false) (ha : m.LogsSessionCompletion tr) :
     ∀ v ∈ (m.vis tr).head?, v.kind = .recv ∨ v.kind = .pt ∨ v.kind = .leak := by
   intro v hv
   rw [xpl_vis_eq] at hv
@@ -526,19 +504,16 @@ theorem xpl_vis_head_kind' {m : Move} {tr : ExecTrace} (hs : m.isSetup = false)
 
 /-! ## No session effect of an invisible move -/
 
-theorem xpl_noEff_of_next_eq {m : Move} {tr : ExecTrace} (h : m.next tr = tr) :
-    NoSessionEffect tr m := by
+theorem xpl_noEff_of_next_eq {m : Move} {tr : ExecTrace} (h : m.next tr = tr) : NoSessionEffect tr m := by
   intro i hi
   rw [h, xpl_newIndices_self] at hi
   cases hi
 
-theorem xpl_noEff_attackerSend (t : DY.Bytes) (tr : ExecTrace) :
-    NoSessionEffect tr (.attackerSend t) := by
+theorem xpl_noEff_attackerSend (t : DY.Bytes) (tr : ExecTrace) : NoSessionEffect tr (.attackerSend t) := by
   have hn : (Move.attackerSend t).next tr = tr.append (⟨t⟩ : Network.ExecEntryT) := by
     unfold Move.next Move.act
     rw [xrun_bind_unit]
-    simp only [DY.Network.sendMessage_eq_1,
-      DY.appendEntry_eq_1, DY.Traceful.run_mk]
+    simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk]
   intro i hi
   rw [hn] at hi ⊢
   have hlen : (tr.append (⟨t⟩ : Network.ExecEntryT)).length = tr.length + 1 := by
@@ -577,8 +552,7 @@ theorem noSessionEffect_of_vis_nil' {m : Move} {tr : ExecTrace} (hs : m.isSetup 
     obtain ⟨k, rfl⟩ : ∃ k, shown = k + 1 := ⟨shown - 1, by omega⟩
     simp [xpl_ownVis, bobVis] at hown
   case encrypt me si cl pq w =>
-    rcases xpl_encrypt_next (me := me) (stateIdx := si) (coinsLen := cl) (pqIdx := pq) (w := w) tr
-      with h | h
+    rcases xpl_encrypt_next (me := me) (stateIdx := si) (coinsLen := cl) (pqIdx := pq) (w := w) tr with h | h
     · exact xpl_noEff_of_next_eq h
     · obtain ⟨⟨m0, n0⟩, rest, hx⟩ := xpl_newRandoms_cons h
       simp [xpl_ownVis, encVis, hx, encDraws] at hown

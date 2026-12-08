@@ -12,17 +12,20 @@ module
 public import Lean
 public import Specs.Dsl.Linux
 public import Specs.Dsl.RustAbi
+public import Specs.Dsl.Types
 
 /-!
-# Declarative Function Specification DSL (`Specs.Dsl.Abi`)
+# Unified Functional Specification DSL (`Specs.Dsl.Abi`)
 
 - **Role:** Opt-in library specification macro surface (`Lib::Specs`, `Role::Spec`, in
   `LIBRARY_SPEC_MODULES` and `SPEC_MACRO_SYNTAX_ALLOWLIST`, `0` `ProofLib` / `Iris` imports,
   `0` theorems).
-- **Purpose:** Provides `c_spec` and `rust_spec` commands elaborating AAPCS64 and Rust ABI
-  parameter binders, return encoders (`RustAbi.*`, `decodeNiche64`), and separation-logic clauses
-  into plain `Specs.Dsl.Spec α` (or `Specs.Dsl.BaseSpec α`) definitions over register reads and
-  ground `Specs.Dsl.SepProp`.
+- **Purpose:** Provides the single unified `c_spec` and `rust_spec` commands elaborating outer
+  Lean `def` binders, `fn% (...)` AAPCS64/Rust ABI signatures (including stack-spilled arguments
+  past `x7`), `∀ (...)` ghost quantifiers, return encoders (`RustAbi.*`, `decodeNiche64`),
+  opt-in `SemType` refinement clauses (`arg`, `ret`, `env`, `exists`), and general separation-logic
+  Hoare clauses into plain `Specs.Dsl.Spec α` (or `Specs.Dsl.BaseSpec α`) definitions over ground
+  `Specs.Dsl.SepProp`.
 -/
 
 set_option autoImplicit false
@@ -44,42 +47,48 @@ meta section SpecDSL
 
 open Lean
 
-/-- Parameter binder in `c_spec` / `rust_spec`:
-    - `{α : Type}` (implicit outer context parameter)
-    - `(ctx heapEnv : State → SepProp)` / `(context b : BitVec 64)` (explicit outer context parameters)
-    - `[a : StructType]` (struct-backed `Spec StructType` binder)
-    - `(x : u64)` / `(p : ptr)` / `(n : usize)` / `(x : u32)` / `(x : u16)` / `(x : u8)`
-    - `(x : bool)` / `(x : rust_bool)` / `(x : bool32)` / `(x : bool64)`
-    - `(x : sret)` (binds `Reg.x8` without advancing `x0..x7`)
-    - `(x : sp)` (binds `s0.sp` without advancing `x0..x7`)
-    - `(p : slice8 bs)` / `(p : slice64 ws)` (fat pointer across 2 GP registers)
-    - `(x : u64 @ .x1)` (explicit register binding without advancing `x0..x7`)
-    - `(_ : u64 := expr)` / `(_ : u64 @ .x1 := expr)` (constant/expression register precondition)
-    - `(_ : u64)` (skips the next GP register `x0..x7`)
-    - `(ghost g : T)` / `(ghost x y : T)` (ghost parameters in the `Spec` tuple)
-    - `(load_addr base)` (binds the loaded image base address) -/
-declare_syntax_cat abiParamBinder
-syntax "(" "load_addr " ident ")" : abiParamBinder
-syntax "{" ident+ ":" term "}" : abiParamBinder
-syntax "[" ident ":" term "]" : abiParamBinder
-syntax "(" "ghost" ident+ ":" term ")" : abiParamBinder
-syntax "(" ident ident+ ":" term ")" : abiParamBinder
-syntax "(" "_" ":" term "@" term ":=" term ")" : abiParamBinder
-syntax "(" "_" ":" term ":=" term ")" : abiParamBinder
-syntax "(" "_" ":" term ")" : abiParamBinder
-syntax "(" ident ":" term ("@" term)? ")" : abiParamBinder
+/-- One ABI parameter inside `fn% (...)` of a `c_spec` / `rust_spec`:
+    - `x : u64` / `p : ptr` / `n : usize` / `x : u32` / `x : u16` / `x : u8`
+      (arguments `0..7` bind `x0..x7`; arguments `≥ 8` spill to 8-byte outgoing AAPCS64 stack
+      slots `[sp + (i - 8) * 8, sp + (i - 7) * 8)` with value points-to in `pre` and `memRegion 8`
+      ownership returned in `post`)
+    - `x : bool` / `x : rust_bool` / `x : bool32` / `x : bool64`
+    - `x : sret` (binds `Reg.x8` without advancing argument slot index)
+    - `x : sp` (binds `s0.sp` without advancing argument slot index)
+    - `p : slice8 bs` / `p : slice64 ws` (fat pointer across 2 argument slots)
+    - `x : u64 @ .x1` (explicit register binding without advancing argument slot index)
+    - `_ : u64 := expr` / `_ : u64 @ .x1 := expr` (pinned argument precondition)
+    - `_ : u64` (skips the next argument slot) -/
+declare_syntax_cat abiArg
+syntax "_" ":" term "@" term ":=" term : abiArg
+syntax "_" ":" term ":=" term : abiArg
+syntax "_" ":" term : abiArg
+syntax ident+ ":" term ("@" term)? : abiArg
+
+/-- One parenthesized ghost binder inside `∀ (...)` / `forall (...)`. -/
+declare_syntax_cat ghostBinder
+syntax "(" ident+ ":" term ")" : ghostBinder
+
+/-- Ghost quantifier group (`∀ (x y : T) (z : U)` or `forall (x : T)`). -/
+declare_syntax_cat ghostQuant
+syntax "∀" ghostBinder+ : ghostQuant
+syntax "forall" ghostBinder+ : ghostQuant
 
 /-- Return specification on a `c_spec` / `rust_spec` header (`: u64`, `: (ret : u64)`, `: bool64`,
     `: option_u64`, `: pair_u64`, `: RustAbi.optionU64`, `: u64 @ .x3`, etc.). -/
 declare_syntax_cat abiRetSpec
 syntax ":" "(" ident ":" term ("@" term)? ")" : abiRetSpec
-syntax ":" term ("@" term)? : abiRetSpec
+syntax ":" term:max ("@" term:max)? : abiRetSpec
 
-/-- Clause in a `c_spec` or `rust_spec` body. -/
+/-- Clause in a `c_spec` or `rust_spec` body: freely mixes opt-in `SemType` refinement clauses
+    (`arg`, `ret`, `env`, `exists`, `caveat`) with general Hoare-logic clauses (`requires`,
+    `preserves`, `ensures`, `requires_cond`, `ensures_pure`, `returns`, `stack`, `on_panic`,
+    `on_exit`, `on_oom`, `let`). -/
 declare_syntax_cat specClause
 syntax "load_addr " ident : specClause
 syntax "guard " term : specClause
 syntax "requires_pure " term : specClause
+syntax "requires_cond " str " : " term : specClause
 syntax "requires_cond " term : specClause
 syntax "requires " term : specClause
 syntax "preserves " term : specClause
@@ -96,6 +105,17 @@ syntax "on_exit " ident " => " term : specClause
 syntax "on_exit " term : specClause
 syntax "oom_when " term : specClause
 syntax "on_oom " term : specClause
+syntax "exists " "(" ident+ " : " term ")" : specClause
+syntax "caveat " "[" ident "] " str " : " term : specClause
+-- Non-reserved leading-ident clauses (`arg`, `ret`, `env`) so common C/Lean identifiers
+-- like `arg`, `ret`, and `env` remain usable as parameter and variable names.
+syntax withPosition(ident colGt ident " : " colGt ident (colGt term:max)* " ⇝ " (colGt term:max)+) : specClause
+syntax withPosition(ident colGt ident " : " colGt ident (colGt term:max)* " ~> " (colGt term:max)+) : specClause
+syntax withPosition(ident colGt ident " : " colGt ident (colGt term:max)*) : specClause
+syntax withPosition(ident " : " colGt ident (colGt term:max)*) : specClause
+syntax withPosition(ident colGt term " ⇝ " colGt term) : specClause
+syntax withPosition(ident colGt term " ~> " colGt term) : specClause
+syntax withPosition(ident colGt term) : specClause
 
 private def gpRegDotTerm (idx : Nat) : MacroM Term := do
   match idx with
@@ -108,6 +128,30 @@ private def gpRegDotTerm (idx : Nat) : MacroM Term := do
   | 6 => `(.x6)
   | 7 => `(.x7)
   | _ => Macro.throwError s!"ABI argument index {idx} exceeds register arguments x0..x7"
+
+/-- Address term for an AAPCS64 stack-spilled argument slot at byte offset `off` above `s.sp`. -/
+private def stackSlotAddr (s : Ident) (off : Nat) : MacroM Term := do
+  if off == 0 then
+    `(Arm64.CpuState.sp $s)
+  else
+    let offLit := Syntax.mkNumLit (toString off)
+    `(Arm64.CpuState.sp $s + BitVec.ofNat 64 $offLit)
+
+/-- Place one scalar AAPCS64 argument in `regOverride?`, GP register `x0..x7` (`regIdx < 8`),
+    or an 8-byte outgoing stack slot at `sp + (regIdx - 8) * 8` (`regIdx ≥ 8`). -/
+private def expandSingleArgSlot (regOverride? : Option Term) (regIdx : Nat)
+    (mkReg : Term → MacroM Term) (mkStack : Nat → MacroM (Array Term × Array Term)) :
+    MacroM (Array Term × Array Term × Array Term × Nat) := do
+  match regOverride? with
+  | some r => return (#[← mkReg r], #[], #[], regIdx)
+  | none =>
+    if regIdx < 8 then
+      let r ← gpRegDotTerm regIdx
+      return (#[← mkReg r], #[], #[], regIdx + 1)
+    else
+      let off := (regIdx - 8) * 8
+      let (preSp, postSp) ← mkStack off
+      return (#[], preSp, postSp, regIdx + 1)
 
 private def resolveAbiLeanType (ty : Term) : MacroM Term := do
   match ty with
@@ -126,62 +170,83 @@ private def resolveAbiLeanType (ty : Term) : MacroM Term := do
     | _ => pure ty
   | _ => pure ty
 
-private def expandAbiParam (s0 : Ident) (x : Term) (ty : Term) (regOverride? : Option Term)
-    (regIdx : Nat) : MacroM (Option Term × Array Term × Nat) := do
-  let getReg : MacroM (Term × Nat) := do
-    match regOverride? with
-    | some r => pure (r, regIdx)
-    | none =>
-      let r ← gpRegDotTerm regIdx
-      pure (r, regIdx + 1)
+private def expandAbiParam (s0 sf : Ident) (x : Term) (ty : Term) (regOverride? : Option Term)
+    (regIdx : Nat) : MacroM (Option Term × Array Term × Array Term × Array Term × Nat) := do
+  let mkStack64 (val : Term) (off : Nat) : MacroM (Array Term × Array Term) := do
+    let a0 ← stackSlotAddr s0 off
+    let af ← stackSlotAddr sf off
+    return (#[← `(Specs.Dsl.pointsTo64 $a0 $val)], #[← `(Specs.Dsl.memRegion $af 8)])
+  let mkStack32 (val : Term) (off : Nat) : MacroM (Array Term × Array Term) := do
+    let a0 ← stackSlotAddr s0 off
+    let a0Pad ← stackSlotAddr s0 (off + 4)
+    let af ← stackSlotAddr sf off
+    return (#[← `(Specs.Dsl.pointsTo32 $a0 $val), ← `(Specs.Dsl.memRegion $a0Pad 4)],
+            #[← `(Specs.Dsl.memRegion $af 8)])
+  let mkStack16 (val : Term) (off : Nat) : MacroM (Array Term × Array Term) := do
+    let a0 ← stackSlotAddr s0 off
+    let a0Pad ← stackSlotAddr s0 (off + 2)
+    let af ← stackSlotAddr sf off
+    return (#[← `(Specs.Dsl.pointsTo16 $a0 $val), ← `(Specs.Dsl.memRegion $a0Pad 6)],
+            #[← `(Specs.Dsl.memRegion $af 8)])
+  let mkStack8 (val : Term) (off : Nat) : MacroM (Array Term × Array Term) := do
+    let a0 ← stackSlotAddr s0 off
+    let a0Pad ← stackSlotAddr s0 (off + 1)
+    let af ← stackSlotAddr sf off
+    return (#[← `(Specs.Dsl.pointsTo8 $a0 $val), ← `(Specs.Dsl.memRegion $a0Pad 7)],
+            #[← `(Specs.Dsl.memRegion $af 8)])
   match ty with
   | `($id:ident) =>
     match id.getId.toString with
     | "u64" | "i64" | "usize" | "isize" | "ptr" =>
-      let (r, nextIdx) ← getReg
-      let eq ← `(Arm64.CpuState.readReg64 $s0 $r = $x)
-      return (some (← `(BitVec 64)), #[eq], nextIdx)
+      let (eqs, preSp, postSp, nextIdx) ← expandSingleArgSlot regOverride? regIdx
+        (fun r => `(Arm64.CpuState.readReg64 $s0 $r = $x)) (mkStack64 x)
+      return (some (← `(BitVec 64)), eqs, preSp, postSp, nextIdx)
     | "u32" | "i32" =>
-      let (r, nextIdx) ← getReg
-      let eq ← `(Arm64.CpuState.readReg32 $s0 $r = $x)
-      return (some (← `(BitVec 32)), #[eq], nextIdx)
+      let (eqs, preSp, postSp, nextIdx) ← expandSingleArgSlot regOverride? regIdx
+        (fun r => `(Arm64.CpuState.readReg32 $s0 $r = $x)) (mkStack32 x)
+      return (some (← `(BitVec 32)), eqs, preSp, postSp, nextIdx)
     | "u16" | "i16" =>
-      let (r, nextIdx) ← getReg
-      let eq ← `((Arm64.CpuState.readReg32 $s0 $r).truncate 16 = $x)
-      return (some (← `(BitVec 16)), #[eq], nextIdx)
+      let (eqs, preSp, postSp, nextIdx) ← expandSingleArgSlot regOverride? regIdx
+        (fun r => `((Arm64.CpuState.readReg32 $s0 $r).truncate 16 = $x)) (mkStack16 x)
+      return (some (← `(BitVec 16)), eqs, preSp, postSp, nextIdx)
     | "u8" | "i8" =>
-      let (r, nextIdx) ← getReg
-      let eq ← `((Arm64.CpuState.readReg32 $s0 $r).truncate 8 = $x)
-      return (some (← `(BitVec 8)), #[eq], nextIdx)
+      let (eqs, preSp, postSp, nextIdx) ← expandSingleArgSlot regOverride? regIdx
+        (fun r => `((Arm64.CpuState.readReg32 $s0 $r).truncate 8 = $x)) (mkStack8 x)
+      return (some (← `(BitVec 8)), eqs, preSp, postSp, nextIdx)
     | "bool" =>
-      let (r, nextIdx) ← getReg
-      let eq ← `((Arm64.CpuState.readReg32 $s0 $r).truncate 8 = if $x then 1#8 else 0#8)
-      return (some (← `(Bool)), #[eq], nextIdx)
+      let b8 ← `(if $x then 1#8 else 0#8)
+      let (eqs, preSp, postSp, nextIdx) ← expandSingleArgSlot regOverride? regIdx
+        (fun r => `((Arm64.CpuState.readReg32 $s0 $r).truncate 8 = $b8)) (mkStack8 b8)
+      return (some (← `(Bool)), eqs, preSp, postSp, nextIdx)
     | "bool32" | "rust_bool" =>
-      let (r, nextIdx) ← getReg
-      let eq ← `(Arm64.CpuState.readReg32 $s0 $r = if $x then 1#32 else 0#32)
-      return (some (← `(Bool)), #[eq], nextIdx)
+      let b32 ← `(if $x then 1#32 else 0#32)
+      let (eqs, preSp, postSp, nextIdx) ← expandSingleArgSlot regOverride? regIdx
+        (fun r => `(Arm64.CpuState.readReg32 $s0 $r = $b32)) (mkStack32 b32)
+      return (some (← `(Bool)), eqs, preSp, postSp, nextIdx)
     | "bool64" =>
-      let (r, nextIdx) ← getReg
-      let eq ← `(Arm64.CpuState.readReg64 $s0 $r = if $x then 1 else 0)
-      return (some (← `(Bool)), #[eq], nextIdx)
+      let b64 ← `(if $x then 1#64 else 0#64)
+      let (eqs, preSp, postSp, nextIdx) ← expandSingleArgSlot regOverride? regIdx
+        (fun r => `(Arm64.CpuState.readReg64 $s0 $r = if $x then 1 else 0)) (mkStack64 b64)
+      return (some (← `(Bool)), eqs, preSp, postSp, nextIdx)
     | "sret" =>
       let r ← match regOverride? with | some r => pure r | none => `(.x8)
       let eq ← `(Arm64.CpuState.readReg64 $s0 $r = $x)
-      return (some (← `(BitVec 64)), #[eq], regIdx)
+      return (some (← `(BitVec 64)), #[eq], #[], #[], regIdx)
     | "sp" =>
       if regOverride?.isSome then
         Macro.throwError "Explicit register override is not supported for 'sp' binders"
       let eq ← `(Arm64.State.sp $s0 = $x)
-      return (some (← `(BitVec 64)), #[eq], regIdx)
+      return (some (← `(BitVec 64)), #[eq], #[], #[], regIdx)
     | "slice8" | "slice64" =>
       if regOverride?.isSome then
         Macro.throwError s!"Explicit register override is not supported for fat-pointer slice binders '{ty}'"
-      let r0 ← gpRegDotTerm regIdx
-      let r1 ← gpRegDotTerm (regIdx + 1)
-      let eq0 ← `(Arm64.CpuState.readReg64 $s0 $r0 = ($x).1)
-      let eq1 ← `(Arm64.CpuState.readReg64 $s0 $r1 = ($x).2)
-      return (some (← `(BitVec 64 × BitVec 64)), #[eq0, eq1], regIdx + 2)
+      let p0 ← `(($x).1)
+      let p1 ← `(($x).2)
+      let (eq0, pre0, post0, idx1) ← expandSingleArgSlot none regIdx
+        (fun r => `(Arm64.CpuState.readReg64 $s0 $r = $p0)) (mkStack64 p0)
+      let (eq1, pre1, post1, idx2) ← expandSingleArgSlot none idx1
+        (fun r => `(Arm64.CpuState.readReg64 $s0 $r = $p1)) (mkStack64 p1)
+      return (some (← `(BitVec 64 × BitVec 64)), eq0 ++ eq1, pre0 ++ pre1, post0 ++ post1, idx2)
     | other =>
       Macro.throwErrorAt id
         s!"unknown ABI parameter type '{other}'; expected u8, i8, u16, i16, u32, i32, u64, i64, \
@@ -192,19 +257,20 @@ private def expandAbiParam (s0 : Ident) (x : Term) (ty : Term) (regOverride? : O
     | "slice8" | "slice64" | "slice_ptr" =>
       if regOverride?.isSome then
         Macro.throwError s!"Explicit register override is not supported for fat-pointer slice binders '{ty}'"
-      let r0 ← gpRegDotTerm regIdx
-      let r1 ← gpRegDotTerm (regIdx + 1)
-      let eq0 ← `(Arm64.CpuState.readReg64 $s0 $r0 = $x)
-      let eq1 ← `(Arm64.CpuState.readReg64 $s0 $r1 = BitVec.ofNat 64 ($listArg).length)
-      return (some (← `(BitVec 64)), #[eq0, eq1], regIdx + 2)
+      let lenBv ← `(BitVec.ofNat 64 ($listArg).length)
+      let (eq0, pre0, post0, idx1) ← expandSingleArgSlot none regIdx
+        (fun r => `(Arm64.CpuState.readReg64 $s0 $r = $x)) (mkStack64 x)
+      let (eq1, pre1, post1, idx2) ← expandSingleArgSlot none idx1
+        (fun r => `(Arm64.CpuState.readReg64 $s0 $r = $lenBv)) (mkStack64 lenBv)
+      return (some (← `(BitVec 64)), eq0 ++ eq1, pre0 ++ pre1, post0 ++ post1, idx2)
     | _ =>
-      let (r, nextIdx) ← getReg
-      let eq ← `(Arm64.CpuState.readReg64 $s0 $r = $x)
-      return (some ty, #[eq], nextIdx)
+      let (eqs, preSp, postSp, nextIdx) ← expandSingleArgSlot regOverride? regIdx
+        (fun r => `(Arm64.CpuState.readReg64 $s0 $r = $x)) (mkStack64 x)
+      return (some ty, eqs, preSp, postSp, nextIdx)
   | _ =>
-    let (r, nextIdx) ← getReg
-    let eq ← `(Arm64.CpuState.readReg64 $s0 $r = $x)
-    return (some ty, #[eq], nextIdx)
+    let (eqs, preSp, postSp, nextIdx) ← expandSingleArgSlot regOverride? regIdx
+      (fun r => `(Arm64.CpuState.readReg64 $s0 $r = $x)) (mkStack64 x)
+    return (some ty, eqs, preSp, postSp, nextIdx)
 
 private def expandAbiReturn (sf : Ident) (retSpec? : Option (Term × Option Term))
     (retExpr : Term) : MacroM (Array Term) := do
@@ -430,16 +496,95 @@ private def parseRetSpec? (retOpt? : Option (TSyntax `abiRetSpec)) :
     | `(abiRetSpec| : $ty:term) => pure (some (none, ty, none))
     | _ => Macro.throwUnsupported
 
-private def expandSpecClauses (s0 sf : Ident) (regEqs : Array Term)
+private structure LoweredRefinement where
+  preWf  : Array Term := #[]
+  pre    : Array Term := #[]
+  postWf : Array Term := #[]
+  post   : Array Term := #[]
+
+private def foldAppTerms (stx : Syntax) (ts : Array Term) : MacroM Term := do
+  if ts.isEmpty then
+    Macro.throwErrorAt stx "expected at least one term"
+  let mut acc := ts[0]!
+  for i in [1:ts.size] do
+    acc ← `($acc $(ts[i]!))
+  return acc
+
+private def splitTypeAndModel (stx : Syntax) (mode : String) (args : Array Term) :
+    MacroM (Term × Term) := do
+  if args.size < 2 then
+    Macro.throwErrorAt stx s!"'{mode}' expects a semantic type `T` followed by a model term `m`"
+  let ty ← foldAppTerms stx (args.extract 0 (args.size - 1))
+  return (ty, args.back!)
+
+private def lowerRefinementClause (x : Term) (mode : Ident) (args posts : Array Term)
+    (isRet : Bool) : MacroM LoweredRefinement := do
+  let m := mode.getId.toString
+  if isRet then
+    if !posts.isEmpty then
+      Macro.throwErrorAt mode s!"'ret' does not accept `⇝` transitions (got '{m}')"
+    match m with
+    | "Own" =>
+      let (ty, mv) ← splitTypeAndModel mode m args
+      return { postWf := #[← `(Specs.Dsl.SemType.pureWf $ty $x $mv)],
+               post   := #[← `(Specs.Dsl.SemType.interp $ty $x $mv)] }
+    | "ShrRef" | "MutRef" =>
+      let (ty, mv) ← splitTypeAndModel mode m args
+      return { postWf := #[← `(Specs.Dsl.SemType.pureWf $ty $x $mv)] }
+    | _ =>
+      Macro.throwErrorAt mode
+        s!"unsupported `ret` mode '{m}'; expected `Own T m`, `ShrRef T m`, or `MutRef T m` \
+          (use `returns <expr>` for scalar return values)"
+  match m, posts.isEmpty with
+  | "Own", true =>
+    let (ty, mv) ← splitTypeAndModel mode m args
+    return { preWf := #[← `(Specs.Dsl.SemType.pureWf $ty $x $mv)],
+             pre   := #[← `(Specs.Dsl.SemType.interp $ty $x $mv)] }
+  | "ShrRef", true =>
+    let (ty, mv) ← splitTypeAndModel mode m args
+    let sp ← `(Specs.Dsl.SemType.interp $ty $x $mv)
+    return { preWf := #[← `(Specs.Dsl.SemType.pureWf $ty $x $mv)], pre := #[sp], post := #[sp] }
+  | "MutRef", false =>
+    let (ty, mv) ← splitTypeAndModel mode m args
+    let mv' ← foldAppTerms mode posts
+    return { preWf  := #[← `(Specs.Dsl.SemType.pureWf $ty $x $mv)],
+             pre    := #[← `(Specs.Dsl.SemType.interp $ty $x $mv)],
+             postWf := #[← `(Specs.Dsl.SemType.pureWf $ty $x $mv')],
+             post   := #[← `(Specs.Dsl.SemType.interp $ty $x $mv')] }
+  | "Uninit", false | "UninitSlot", false =>
+    let n ← foldAppTerms mode args
+    let (ty, mv') ← splitTypeAndModel mode m posts
+    return { pre    := #[← `(Specs.Dsl.memRegion $x $n)],
+             postWf := #[← `(Specs.Dsl.SemType.pureWf $ty $x $mv')],
+             post   := #[← `(Specs.Dsl.SemType.interp $ty $x $mv')] }
+  | "OutPtr", true =>
+    let (ty, mv) ← splitTypeAndModel mode m args
+    return { pre  := #[← `(Specs.Dsl.memRegion $x 8)],
+             post := #[← `(Specs.Dsl.outPtrPost $ty $x $mv)] }
+  | _, _ =>
+    Macro.throwErrorAt mode
+      s!"unsupported `arg` mode '{m}'; expected `Own T m`, `ShrRef T m`, `MutRef T m ⇝ m'`, \
+        `Uninit n ⇝ T m'`, or `OutPtr T m`"
+
+private def expandSpecClauses (s0 sf : Ident) (abiArgNames : Array Name) (regEqs : Array Term)
+    (abiPreSpatial abiPostSpatial : Array Term)
     (retSpec? : Option (Option Ident × Term × Option Term))
     (clauses : Array (TSyntax `specClause)) :
     MacroM (Term × Term × Option Term × Option (Ident × Term) × Option Term) := do
   let retTypeAndReg? := retSpec?.map fun (_, ty, r?) => (ty, r?)
+  let retId? := retSpec?.bind fun (id?, _, _) => id?
   let mut preGuards : Array Term := #[]
+  let mut preArgWf : Array Term := #[]
   let mut preConds : Array Term := #[]
-  let mut preSpatial : Array Term := #[]
-  let mut postPure : Array Term := #[]
-  let mut postSpatial : Array Term := #[]
+  let mut preArgSpatial : Array Term := #[]
+  let mut preUserSpatial : Array Term := #[]
+  let mut postArgWf : Array Term := #[]
+  let mut postUserPure : Array Term := #[]
+  let mut postArgSpatial : Array Term := #[]
+  let mut postUserSpatial : Array Term := #[]
+  let mut typedArgs : Array Name := #[]
+  let mut hasRetClause : Bool := false
+  let mut postExists : Array (Ident × Term) := #[]
   let mut specLets : Array (Ident × Option Term × Term) := #[]
   let mut onPanic? : Option Term := none
   let mut onExit? : Option (Ident × Term) := none
@@ -451,30 +596,84 @@ private def expandSpecClauses (s0 sf : Ident) (regEqs : Array Term)
       preGuards := preGuards ++ collectAndAtoms 32 p
     | `(specClause| requires_pure $p:term) =>
       preGuards := preGuards ++ collectAndAtoms 32 p
-    | `(specClause| requires_cond $p:term) =>
+    | `(specClause| requires_cond $_:str : $p:term)
+    | `(specClause| requires_cond $p:term)
+    | `(specClause| caveat [$_:ident] $_:str : $p:term) =>
       preConds := preConds ++ collectAndAtoms 32 p
     | `(specClause| requires $sp:term) =>
-      preSpatial := preSpatial ++ collectSepConjAtoms 32 sp
+      preUserSpatial := preUserSpatial ++ collectSepConjAtoms 32 sp
     | `(specClause| preserves $sp:term) =>
       let atoms := collectSepConjAtoms 32 sp
-      preSpatial := preSpatial ++ atoms
-      postSpatial := postSpatial ++ atoms
+      preUserSpatial := preUserSpatial ++ atoms
+      postUserSpatial := postUserSpatial ++ atoms
     | `(specClause| ensures $sp:term) =>
-      postSpatial := postSpatial ++ collectSepConjAtoms 32 sp
+      postUserSpatial := postUserSpatial ++ collectSepConjAtoms 32 sp
     | `(specClause| ensures_pure $p:term) =>
-      postPure := postPure ++ collectAndAtoms 32 p
+      postUserPure := postUserPure ++ collectAndAtoms 32 p
     | `(specClause| returns $r:term) =>
       let rEqs ← expandAbiReturn sf retTypeAndReg? r
-      postPure := postPure ++ rEqs
+      postUserPure := postUserPure ++ rEqs
+    | `(specClause| $kw:ident $x:ident : $mode:ident $args:term* ⇝ $posts:term*)
+    | `(specClause| $kw:ident $x:ident : $mode:ident $args:term* ~> $posts:term*) =>
+      if kw.getId != `arg then
+        Macro.throwErrorAt kw s!"unknown spec clause '{kw.getId}'; expected 'arg'"
+      if !abiArgNames.contains x.getId then
+        Macro.throwErrorAt x s!"`arg {x.getId}` does not name an ABI parameter of `fn% (...)`"
+      if typedArgs.contains x.getId then
+        Macro.throwErrorAt x s!"duplicate `arg` clause for '{x.getId}'"
+      typedArgs := typedArgs.push x.getId
+      let l ← lowerRefinementClause x mode args posts false
+      preArgWf := preArgWf ++ l.preWf
+      preArgSpatial := preArgSpatial ++ l.pre
+      postArgWf := postArgWf ++ l.postWf
+      postArgSpatial := postArgSpatial ++ l.post
+    | `(specClause| $kw:ident $x:ident : $mode:ident $args:term*) =>
+      if kw.getId != `arg then
+        Macro.throwErrorAt kw s!"unknown spec clause '{kw.getId}'; expected 'arg'"
+      if !abiArgNames.contains x.getId then
+        Macro.throwErrorAt x s!"`arg {x.getId}` does not name an ABI parameter of `fn% (...)`"
+      if typedArgs.contains x.getId then
+        Macro.throwErrorAt x s!"duplicate `arg` clause for '{x.getId}'"
+      typedArgs := typedArgs.push x.getId
+      let l ← lowerRefinementClause x mode args #[] false
+      preArgWf := preArgWf ++ l.preWf
+      preArgSpatial := preArgSpatial ++ l.pre
+      postArgWf := postArgWf ++ l.postWf
+      postArgSpatial := postArgSpatial ++ l.post
+    | `(specClause| $kw:ident : $mode:ident $args:term*) =>
+      if kw.getId != `ret then
+        Macro.throwErrorAt kw s!"unknown spec clause '{kw.getId}'; expected 'ret'"
+      let some rid := retId?
+        | Macro.throwErrorAt c "`ret` clause requires a named return in the header, e.g. `: (ret : ptr)`"
+      if hasRetClause then
+        Macro.throwErrorAt c "duplicate `ret` clause"
+      hasRetClause := true
+      let l ← lowerRefinementClause rid mode args #[] true
+      postArgWf := postArgWf ++ l.postWf
+      postArgSpatial := postArgSpatial ++ l.post
+    | `(specClause| $kw:ident $r:term ⇝ $r':term)
+    | `(specClause| $kw:ident $r:term ~> $r':term) =>
+      if kw.getId != `env then
+        Macro.throwErrorAt kw s!"unknown spec clause '{kw.getId}'; expected 'env'"
+      preUserSpatial := preUserSpatial ++ collectSepConjAtoms 32 r
+      postUserSpatial := postUserSpatial ++ collectSepConjAtoms 32 r'
+    | `(specClause| $kw:ident $sp:term) =>
+      if kw.getId != `env then
+        Macro.throwErrorAt kw s!"unknown spec clause '{kw.getId}'; expected 'env'"
+      let atoms := collectSepConjAtoms 32 sp
+      preUserSpatial := preUserSpatial ++ atoms
+      postUserSpatial := postUserSpatial ++ atoms
+    | `(specClause| exists ($xs:ident* : $ty:term)) =>
+      for x in xs do postExists := postExists.push (x, ty)
     | `(specClause| stack $len:term) =>
-      preSpatial := preSpatial.push (← `(Specs.Dsl.stackFrame $s0 $len))
-      postSpatial := postSpatial.push (← `(Specs.Dsl.stackFrame $sf $len))
+      preUserSpatial := preUserSpatial.push (← `(Specs.Dsl.stackFrame $s0 $len))
+      postUserSpatial := postUserSpatial.push (← `(Specs.Dsl.stackFrame $sf $len))
     | `(specClause| stack16) =>
-      preSpatial := preSpatial.push (← `(Specs.Dsl.stackFrame16 $s0))
-      postSpatial := postSpatial.push (← `(Specs.Dsl.stackFrame16 $sf))
+      preUserSpatial := preUserSpatial.push (← `(Specs.Dsl.stackFrame16 $s0))
+      postUserSpatial := postUserSpatial.push (← `(Specs.Dsl.stackFrame16 $sf))
     | `(specClause| stack32) =>
-      preSpatial := preSpatial.push (← `(Specs.Dsl.stackFrame32 $s0))
-      postSpatial := postSpatial.push (← `(Specs.Dsl.stackFrame32 $sf))
+      preUserSpatial := preUserSpatial.push (← `(Specs.Dsl.stackFrame32 $s0))
+      postUserSpatial := postUserSpatial.push (← `(Specs.Dsl.stackFrame32 $sf))
     | `(specClause| let $id:ident : $ty:term := $val:term) =>
       specLets := specLets.push (id, some ty, val)
     | `(specClause| let $id:ident := $val:term) =>
@@ -504,7 +703,8 @@ private def expandSpecClauses (s0 sf : Ident) (regEqs : Array Term)
         Macro.throwError "duplicate 'oom_when' or 'on_oom' clause"
       onOom? := some sp
     | _ => Macro.throwUnsupported
-  let prePure := preGuards ++ regEqs ++ preConds
+  let prePure := preGuards ++ regEqs ++ preArgWf ++ preConds
+  let preSpatial := abiPreSpatial ++ preArgSpatial ++ preUserSpatial
   let preInner ← mkSepBody prePure preSpatial
   let preBody ← wrapUsedLets specLets preInner
   let (retAccess?, retCanon) ← match retSpec? with
@@ -512,8 +712,11 @@ private def expandSpecClauses (s0 sf : Ident) (regEqs : Array Term)
       let (retAccess, canon) ← expandAbiReturnAccess sf retTy regOverride?
       pure (some (retId, retAccess), canon)
     | _ => pure (none, #[])
-  postPure := retCanon ++ postPure
-  let postInner ← mkSepBody postPure postSpatial
+  let postPure := retCanon ++ postArgWf ++ postUserPure
+  let postSpatial := abiPostSpatial ++ postArgSpatial ++ postUserSpatial
+  let mut postInner ← mkSepBody postPure postSpatial
+  for (x, ty) in postExists.reverse do
+    postInner ← `(Specs.Dsl.SepProp.sepExists (fun ($x:ident : $ty) => $postInner))
   let postWithLets ← wrapUsedLets specLets postInner
   let postBody := match retAccess? with
     | some (retId, retAccess) => replaceIdentInTerm retId.getId retAccess postWithLets
@@ -642,110 +845,103 @@ private def mkSpecDeclCmd (isAbbrev : Bool) (doc? : Option (TSyntax `Lean.Parser
         onExit  := fun $binderPat $exitId $s0 $sf => $exitBody
         onOom   := fun $binderPat $s0 $sf => $oomBody)
 
-/-- Expand a `c_spec` or `rust_spec` declaration into a `def` or `abbrev` of type `Specs.Dsl.Spec α`. -/
+private def collectIdents : Nat → Syntax → Array Name
+  | 0, _ => #[]
+  | _ + 1, Syntax.ident _ _ val _ => #[val]
+  | fuel + 1, Syntax.node _ _ args => args.foldl (fun acc s => acc ++ collectIdents fuel s) #[]
+  | _ + 1, _ => #[]
+
+private def collectBracketedBinderNames (b : TSyntax ``Lean.Parser.Term.bracketedBinder) : Array Name := Id.run do
+  let inner := if b.raw.getNumArgs == 1 then b.raw[0]! else b.raw
+  let mut out : Array Name := #[]
+  for child in inner.getArgs do
+    if child.isAtom && child.getAtomVal == ":" then break
+    out := out ++ collectIdents 8 child
+  return out
+
+/-- Expand a unified `c_spec` or `rust_spec` declaration (`outerBinders fn% (abiArgs) (: ret)? (∀ ...)* where ...`)
+    into a `def` or `abbrev` of type `Specs.Dsl.Spec α`. -/
 def expandSpecDecl (isAbbrev : Bool) (doc? : Option (TSyntax `Lean.Parser.Command.docComment))
-    (name : Ident) (binders : Array (TSyntax `abiParamBinder))
+    (name : Ident)
+    (outerBinders : Array (TSyntax ``Lean.Parser.Term.bracketedBinder))
+    (abiArgs : Array (TSyntax `abiArg))
     (retOpt? : Option (TSyntax `abiRetSpec))
+    (ghostQuants : Array (TSyntax `ghostQuant))
     (clauses : Array (TSyntax `specClause)) : MacroM Command := do
   let s0 := mkIdent `s0
   let sf := mkIdent `sf
-  let mut ctxBinders : Array (TSyntax ``Lean.Parser.Term.bracketedBinder) := #[]
-  let mut structSpec? : Option (Ident × Term) := none
+  let mut ctxBinders : Array (TSyntax ``Lean.Parser.Term.bracketedBinder) := outerBinders
   let mut binderIds : Array Ident := #[]
   let mut binderTypes : Array Term := #[]
+  let mut abiArgNames : Array Name := #[]
   let mut regEqs : Array Term := #[]
+  let mut abiPreSpatial : Array Term := #[]
+  let mut abiPostSpatial : Array Term := #[]
   let mut regIdx : Nat := 0
   let mut loadAddr? : Option Ident := none
   let mut userNames : Array Name := #[]
+  for ob in outerBinders do
+    userNames := userNames ++ collectBracketedBinderNames ob
   for c in clauses do
     if let `(specClause| load_addr $b:ident) := c then
       if loadAddr?.isSome then
         Macro.throwErrorAt b "duplicate 'load_addr' declaration"
       loadAddr? := some b
-  for b in binders do
-    match b with
-    | `(abiParamBinder| (load_addr $bId:ident)) =>
-      if loadAddr?.isSome then
-        Macro.throwErrorAt bId "duplicate 'load_addr' declaration"
-      loadAddr? := some bId
-    | `(abiParamBinder| { $[$xs:ident]* : $ty:term }) =>
-      let leanTy ← resolveAbiLeanType ty
-      for x in xs do userNames := userNames.push x.getId
-      let bb ← `(bracketedBinder| { $[$xs]* : $leanTy })
-      ctxBinders := ctxBinders.push bb
-    | `(abiParamBinder| [ $sv:ident : $st:term ]) =>
-      if structSpec?.isSome then
-        Macro.throwErrorAt sv "duplicate struct-backed specification binder '[a : T]'"
-      structSpec? := some (sv, st)
-      userNames := userNames.push sv.getId
-    | `(abiParamBinder| (ghost $[$xs:ident]* : $ty:term)) =>
-      let leanTy ← resolveAbiLeanType ty
+  for a in abiArgs do
+    match a with
+    | `(abiArg| _ : $ty:term @ $reg:term := $val:term) =>
+      let (_, eqs, preSp, postSp, nextIdx) ← expandAbiParam s0 sf val ty (some reg) regIdx
+      regEqs := regEqs ++ eqs
+      abiPreSpatial := abiPreSpatial ++ preSp
+      abiPostSpatial := abiPostSpatial ++ postSp
+      regIdx := nextIdx
+    | `(abiArg| _ : $ty:term := $val:term) =>
+      let (_, eqs, preSp, postSp, nextIdx) ← expandAbiParam s0 sf val ty none regIdx
+      regEqs := regEqs ++ eqs
+      abiPreSpatial := abiPreSpatial ++ preSp
+      abiPostSpatial := abiPostSpatial ++ postSp
+      regIdx := nextIdx
+    | `(abiArg| _ : $ty:term) =>
+      let (_, _, _, _, nextIdx) ← expandAbiParam s0 sf (← `(0#64)) ty none regIdx
+      regIdx := nextIdx
+    | `(abiArg| $[$xs:ident]* : $ty:term $[@ $reg?:term]?) =>
       for x in xs do
+        let (some leanTy, eqs, preSp, postSp, nextIdx) ← expandAbiParam s0 sf x ty reg? regIdx
+          | Macro.throwUnsupported
         binderIds := binderIds.push x
         binderTypes := binderTypes.push leanTy
+        abiArgNames := abiArgNames.push x.getId
         userNames := userNames.push x.getId
-    | `(abiParamBinder| ($tag:ident $[$xs:ident]* : $ty:term)) =>
-      if (tag.getId == `ctx || tag.getId == `context) && !xs.isEmpty then
+        regEqs := regEqs ++ eqs
+        abiPreSpatial := abiPreSpatial ++ preSp
+        abiPostSpatial := abiPostSpatial ++ postSp
+        regIdx := nextIdx
+    | _ => Macro.throwUnsupported
+  for q in ghostQuants do
+    let gbs : Array (TSyntax `ghostBinder) ← match q with
+      | `(ghostQuant| ∀ $[$gbs:ghostBinder]*) => pure gbs
+      | `(ghostQuant| forall $[$gbs:ghostBinder]*) => pure gbs
+      | _ => Macro.throwUnsupported
+    for gb in gbs do
+      match gb with
+      | `(ghostBinder| ( $[$xs:ident]* : $ty:term )) =>
         let leanTy ← resolveAbiLeanType ty
-        for x in xs do userNames := userNames.push x.getId
-        let bb ← `(bracketedBinder| ( $[$xs]* : $leanTy ))
-        ctxBinders := ctxBinders.push bb
-      else
-        let allXs := #[tag] ++ xs
-        for x in allXs do
-          let (some leanTy, eqs, nextIdx) ← expandAbiParam s0 x ty none regIdx
-            | Macro.throwUnsupported
+        for x in xs do
           binderIds := binderIds.push x
           binderTypes := binderTypes.push leanTy
           userNames := userNames.push x.getId
-          regEqs := regEqs ++ eqs
-          regIdx := nextIdx
-    | `(abiParamBinder| (_ : $ty:term @ $reg:term := $val:term)) =>
-      let (_, eqs, nextIdx) ← expandAbiParam s0 val ty (some reg) regIdx
-      regEqs := regEqs ++ eqs
-      regIdx := nextIdx
-    | `(abiParamBinder| (_ : $ty:term := $val:term)) =>
-      let (_, eqs, nextIdx) ← expandAbiParam s0 val ty none regIdx
-      regEqs := regEqs ++ eqs
-      regIdx := nextIdx
-    | `(abiParamBinder| (_ : $ty:term)) =>
-      let (_, _, nextIdx) ← expandAbiParam s0 (← `(0#64)) ty none regIdx
-      regIdx := nextIdx
-    | `(abiParamBinder| ($x:ident : $ty:term @ $reg:term)) =>
-      let (some leanTy, eqs, nextIdx) ← expandAbiParam s0 x ty (some reg) regIdx
-        | Macro.throwUnsupported
-      binderIds := binderIds.push x
-      binderTypes := binderTypes.push leanTy
-      userNames := userNames.push x.getId
-      regEqs := regEqs ++ eqs
-      regIdx := nextIdx
-    | `(abiParamBinder| ($x:ident : $ty:term)) =>
-      let (some leanTy, eqs, nextIdx) ← expandAbiParam s0 x ty none regIdx
-        | Macro.throwUnsupported
-      binderIds := binderIds.push x
-      binderTypes := binderTypes.push leanTy
-      userNames := userNames.push x.getId
-      regEqs := regEqs ++ eqs
-      regIdx := nextIdx
-    | _ => Macro.throwUnsupported
-  let (specType, binderPat) ← match structSpec? with
-    | some (sv, st) =>
-      for x in binderIds do
-        if !x.getId.toString.startsWith s!"{sv.getId}." then
-          Macro.throwError s!"In struct-backed specifications '[{sv.getId} : {st}]', declare ghost variable '{x.getId}' as a field of '{st}' instead of a tuple binder"
-      pure (st, ← `($sv))
-    | none =>
-      let gTy : Term ← match binderTypes.toList.reverse with
-        | [] => `(Unit)
-        | last :: revInit => revInit.foldlM (fun acc ty => `($ty × $acc)) last
-      let bPat : Term ← match binderIds.toList.reverse with
-        | [] => `(_)
-        | [single] => `($single)
-        | last :: revInit =>
-          revInit.foldlM (fun acc (id : Ident) => `(($id, $acc))) (← `($last))
-      pure (gTy, bPat)
+      | _ => Macro.throwUnsupported
+  let gTy : Term ← match binderTypes.toList.reverse with
+    | [] => `(Unit)
+    | last :: revInit => revInit.foldlM (fun acc ty => `($ty × $acc)) last
+  let bPat : Term ← match binderIds.toList.reverse with
+    | [] => `(_)
+    | [single] => `($single)
+    | last :: revInit =>
+      revInit.foldlM (fun acc (id : Ident) => `(($id, $acc))) (← `($last))
   let retSpec? ← parseRetSpec? retOpt?
-  let (preRaw, postRaw, onPanicRaw?, onExitRaw?, onOomRaw?) ← expandSpecClauses s0 sf regEqs retSpec? clauses
+  let (preRaw, postRaw, onPanicRaw?, onExitRaw?, onOomRaw?) ←
+    expandSpecClauses s0 sf abiArgNames regEqs abiPreSpatial abiPostSpatial retSpec? clauses
   let usesFreeBase := loadAddr?.isNone && !userNames.contains `base &&
     (stxMentionsFreeIdent `base 64 preRaw.raw ||
      stxMentionsFreeIdent `base 64 postRaw.raw ||
@@ -769,17 +965,23 @@ def expandSpecDecl (isAbbrev : Bool) (doc? : Option (TSyntax `Lean.Parser.Comman
   let onPanic? := onPanicRaw?.map substStates
   let onExit? := onExitRaw?.map fun (cId, eBody) => (cId, substStates eBody)
   let onOom? := onOomRaw?.map substStates
-  mkSpecDeclCmd isAbbrev doc? name ctxBinders specType binderPat s0 sf preBody postBody onPanic? onExit? onOom?
+  mkSpecDeclCmd isAbbrev doc? name ctxBinders gTy bPat s0 sf preBody postBody onPanic? onExit? onOom?
 
-/-- Declarative C/AAPCS64 function specification command (`def` or `abbrev`). -/
+/-- Unified C/AAPCS64 functional specification command (`def` or `abbrev`):
+    `c_spec name (outerParams)* fn% (abiArgs,...) (: ret)? (∀ (ghosts : T))* where ...` -/
 syntax (docComment)? ("abbrev ")? "c_spec " ident
-    (abiParamBinder)* (abiRetSpec)? ("where")? (specClause)* : command
+    (bracketedBinder)*
+    "fn%" "(" sepBy(abiArg, ",", ",", allowTrailingSep) ")"
+    (abiRetSpec)?
+    (ghostQuant)*
+    ("where")?
+    manyIndent(specClause) : command
 
 macro_rules
-  | `($[$doc?:docComment]? c_spec $name:ident $[$bs:abiParamBinder]* $[$ret?:abiRetSpec]? $[where]? $[$cs:specClause]*) =>
-    expandSpecDecl false doc? name bs ret? cs
-  | `($[$doc?:docComment]? abbrev c_spec $name:ident $[$bs:abiParamBinder]* $[$ret?:abiRetSpec]? $[where]? $[$cs:specClause]*) =>
-    expandSpecDecl true doc? name bs ret? cs
+  | `($[$doc?:docComment]? c_spec $name:ident $[$obs:bracketedBinder]* fn% ($args,*) $[$ret?:abiRetSpec]? $[$qs:ghostQuant]* $[where]? $[$cs:specClause]*) =>
+    expandSpecDecl false doc? name obs args.getElems ret? qs cs
+  | `($[$doc?:docComment]? abbrev c_spec $name:ident $[$obs:bracketedBinder]* fn% ($args,*) $[$ret?:abiRetSpec]? $[$qs:ghostQuant]* $[where]? $[$cs:specClause]*) =>
+    expandSpecDecl true doc? name obs args.getElems ret? qs cs
 
 end SpecDSL
 
@@ -787,16 +989,21 @@ meta section RustSpecDSL
 
 open Lean
 
-/-- Declarative Rust function specification command (`def` or `abbrev`); same DSL and expansion
+/-- Unified Rust functional specification command (`def` or `abbrev`); same DSL and expansion
     as `c_spec`. -/
 syntax (docComment)? ("abbrev ")? "rust_spec " ident
-    (abiParamBinder)* (abiRetSpec)? ("where")? (specClause)* : command
+    (bracketedBinder)*
+    "fn%" "(" sepBy(abiArg, ",", ",", allowTrailingSep) ")"
+    (abiRetSpec)?
+    (ghostQuant)*
+    ("where")?
+    manyIndent(specClause) : command
 
 macro_rules
-  | `($[$doc?:docComment]? rust_spec $name:ident $[$bs:abiParamBinder]* $[$ret?:abiRetSpec]? $[where]? $[$cs:specClause]*) =>
-    expandSpecDecl false doc? name bs ret? cs
-  | `($[$doc?:docComment]? abbrev rust_spec $name:ident $[$bs:abiParamBinder]* $[$ret?:abiRetSpec]? $[where]? $[$cs:specClause]*) =>
-    expandSpecDecl true doc? name bs ret? cs
+  | `($[$doc?:docComment]? rust_spec $name:ident $[$obs:bracketedBinder]* fn% ($args,*) $[$ret?:abiRetSpec]? $[$qs:ghostQuant]* $[where]? $[$cs:specClause]*) =>
+    expandSpecDecl false doc? name obs args.getElems ret? qs cs
+  | `($[$doc?:docComment]? abbrev rust_spec $name:ident $[$obs:bracketedBinder]* fn% ($args,*) $[$ret?:abiRetSpec]? $[$qs:ghostQuant]* $[where]? $[$cs:specClause]*) =>
+    expandSpecDecl true doc? name obs args.getElems ret? qs cs
 
 end RustSpecDSL
 

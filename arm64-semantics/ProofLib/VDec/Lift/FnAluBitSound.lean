@@ -30,7 +30,7 @@ set_option autoImplicit false
 
 namespace VDec.Lift
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR
 
 theorem liftFnInst_dataProc1_sound {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx F : SepProp} [SepPersistent ctx] {atom : CodeAtom}

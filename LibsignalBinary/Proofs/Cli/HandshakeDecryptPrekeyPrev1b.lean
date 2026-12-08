@@ -45,10 +45,10 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1b
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
+open AtomSep (AbiSpec AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   ptsTo ptsToU64 ptsToUninit StackBelow regsOwn Reaches sepConj_assoc sepConj_mono_left
   sepConj_mono_right pure_sepConj_intro_left pure_sepConj_elim_left ptsTo_append bupd_intro)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost freePhysRefund)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30)
@@ -171,12 +171,7 @@ into an initially empty `Vec<u8>` header (`cap = 0`, `oldPtr`, `len = 0`) at `ve
     CliProstBufCursorOwn bufPtrPtr slicePtr (dataPtr + BitVec.ofNat 64 (vBs.length + payload.length)) rest ∗
     ptsTo dataPtr dq bs ∗ m.Heap (physAvail - bytesMergeFreshPhys payload.length) (slotsAvail - bytesMergeFreshSlots payload.length)
 
-@[simp] theorem handshakeBytesMergeFreshSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (vp op bp sp dp : BitVec 64) (dq : Dfrac) (pld rst : List (BitVec 8)) (pa sa : Nat) :
-    (handshakeBytesMergeFreshSpec m vp op bp sp dp dq pld rst pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem handshakeBytesMergeFreshSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (vp op bp sp dp : BitVec 64) (dq : Dfrac) (pld rst : List (BitVec 8)) (pa sa : Nat) :
-    (handshakeBytesMergeFreshSpec m vp op bp sp dp dq pld rst pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames handshakeBytesMergeFreshSpec
 
 @[expose] def handshakeBytesMergeSmall64Spec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (vecPtr oldPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
@@ -201,19 +196,7 @@ into an initially empty `Vec<u8>` header (`cap = 0`, `oldPtr`, `len = 0`) at `ve
       (dataPtr + BitVec.ofNat 64 (vBs.length + payload.length)) rest ∗
     ptsTo dataPtr dq bs ∗ m.Heap (physAvail - 4424) (slotsAvail - 4)
 
-@[simp] theorem handshakeBytesMergeSmall64Spec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl)
-    (vecPtr oldPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (payload rest : List (BitVec 8)) (pa sa : Nat) :
-    (handshakeBytesMergeSmall64Spec m vecPtr oldPtr bufPtrPtr slicePtr dataPtr dq payload rest pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem handshakeBytesMergeSmall64Spec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl)
-    (vecPtr oldPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (payload rest : List (BitVec 8)) (pa sa : Nat) :
-    (handshakeBytesMergeSmall64Spec m vecPtr oldPtr bufPtrPtr slicePtr dataPtr dq payload rest pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames handshakeBytesMergeSmall64Spec
 
 private def bmAllocSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (targetReq pa sa : Nat) (c1P c1S : Nat → Nat) : AbiSpec where
@@ -224,12 +207,7 @@ private def bmAllocSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     ⌜ptr ≠ 0#64 ∧ ptr.toNat % 16 = 0 ∧ ptr.toNat + req ≤ USER_VA_LIMIT ∧ ptr.toNat + req ≤ 2 ^ 64⌝ ∗
     ptsToUninit ptr req ∗ m.Block ptr req ∗ m.Heap (pa - c1P req) (sa - c1S req)
 
-@[simp] private theorem bmAllocSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (req pa sa : Nat) (c1P c1S : Nat → Nat) :
-    (bmAllocSpec m req pa sa c1P c1S).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] private theorem bmAllocSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (req pa sa : Nat) (c1P c1S : Nat → Nat) :
-    (bmAllocSpec m req pa sa c1P c1S).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames bmAllocSpec
 
 private def bmReserveSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (selfPtr oldPtr : BitVec 64)
@@ -246,12 +224,7 @@ private def bmReserveSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       ptsToU64 selfPtr .full (BitVec.ofNat 64 newCap) ∗ ptsToU64 (selfPtr + 8#64) .full newPtr ∗
       ptsToUninit newPtr newCap ∗ m.Block newPtr newCap ∗ m.Heap (pa1 - c2P newCap) (sa1 - c2S newCap)
 
-@[simp] private theorem bmReserveSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (selfPtr oldPtr : BitVec 64) (req pa1 sa1 : Nat) (c2P c2S : Nat → Nat) :
-    (bmReserveSpec m selfPtr oldPtr req pa1 sa1 c2P c2S).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] private theorem bmReserveSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (selfPtr oldPtr : BitVec 64) (req pa1 sa1 : Nat) (c2P c2S : Nat → Nat) :
-    (bmReserveSpec m selfPtr oldPtr req pa1 sa1 c2P c2S).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames bmReserveSpec
 
 attribute [local simp] bmAllocSpec_frameX16 bmAllocSpec_frameX30 bmReserveSpec_frameX16 bmReserveSpec_frameX30
 
@@ -410,7 +383,7 @@ private theorem hs_bytes_merge_out_at_1f4 {onExit : ProcessOutcome → Prop}
             (by dsimp [ptsToU64]; sep_frame; exact Entails.rfl) ?_
           sym_stack_free
           sym_bind_regs rEnd
-          refine Carbon.Reaches.ret (Q := fun rb' =>
+          refine AtomSep.Reaches.ret (Q := fun rb' =>
             StackBelow rb.sp (224 + cliBytesMergeSubStack m) ∗
             (⌜rb'.x0 = 0#64⌝ ∗ RustVecU8Own m.Block vecPtr .full payload ∗
               CliProstBufCursorOwn bufPtrPtr slicePtr

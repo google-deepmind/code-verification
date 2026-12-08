@@ -25,7 +25,7 @@ public import ProofLib.VDec.Lift.LeafCore
   - `FnStateRel`: connects `FnLiftState`, `env : List Val`, `rb : MachineRegs`, and `rb0`.
   - `FnPureRun`: composable execution relation for pure lifting helpers (including `.entrySp`
     materialization via `PureOp.allocaAddr` and `clobberForCall`).
-  - `CalleeAbiEnv`: bridges `CalleeEnv.hasCall` to `Carbon.AbiCallOk` (`step_atom_call26_frameX30`).
+  - `CalleeAbiEnv`: bridges `CalleeEnv.hasCall` to `AtomSep.AbiCallOk` (`step_atom_call26_frameX30`).
 -/
 
 public section
@@ -34,7 +34,7 @@ set_option autoImplicit false
 
 namespace VDec.Lift
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR
 
 /-! ## 1. Callee-Saved Register Helpers -/
 
@@ -783,7 +783,7 @@ theorem allocaBaseOf_nonNull_and_align8 {lay : FrameLayout} {sp0 : BitVec 64} {i
     0 < sz ∧ allocaBaseOf lay sp0 i ≠ 0#64 ∧ (allocaBaseOf lay sp0 i).toNat % 8 = 0 := by
   unfold FrameLayout.checkValid at hvalid
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hvalid
-  obtain ⟨⟨hfs_align, _⟩, hpart⟩ := hvalid
+  obtain ⟨⟨⟨⟨hfs_align, _⟩, _⟩, _⟩, hpart⟩ := hvalid
   obtain ⟨pre, post, off, hregs, hpos, hle⟩ := allocaSizesAux_getElem?_region hpart hi
   simp only [Nat.zero_add] at hregs
   have hbase := allocaBaseOf_eq_of_region (sp0 := sp0) hregs hpart
@@ -823,7 +823,7 @@ private theorem allocasUninit_va_bounds_all_from {ab : AllocaId → BitVec 64} :
       have h0 : 0 < sz0 := hpos 0 sz0 rfl
       have hrest : ∀ (i sz : Nat), rest[i]? = some sz → 0 < sz := fun i sz hi => hpos (i + 1) sz hi
       have ih := allocasUninit_va_bounds_all_from (ab := ab) rest (idx + 1) hrest
-      have h1 := Carbon.ptsToUninit_va_bound (addr := ab idx) h0
+      have h1 := AtomSep.ptsToUninit_va_bound (addr := ab idx) h0
       refine Entails.trans (sepConj_mono h1 ih) ?_
       refine pure_sepConj_elim_left fun hb0 => pure_elim fun hbrest => pure_intro ?_
       intro i sz hi
@@ -1048,6 +1048,88 @@ structure FnStateRel (pl : LinkPlacement) (lay : FrameLayout) (rb0 : MachineRegs
   | 2 => [.i64 rb'.x0, .i64 rb'.x1]
   | _ => []
 
+/-- Agreement between `v(i) .. v(i+n-1)` and a list of `.v128` `Val`s at a call site. -/
+@[expose] def valsMatchCallVArgs (rb : MachineRegs) : Nat → Nat → List Val → Prop
+  | _, 0, [] => True
+  | i, n + 1, .v128 q :: rest =>
+      rb.readVReg128 (BitVec.ofNat 5 i) = q ∧ valsMatchCallVArgs rb (i + 1) n rest
+  | _, _, _ => False
+
+/-- Agreement between AAPCS64 call argument registers `[x8?] ++ x0..x(ac-1) ++ v0..v(vac-1)`
+    and `argVals`. Reduces definitionally to `valsMatchCallArgsBy isSret rb argCount argVals`
+    when `vargCount = 0`. -/
+@[expose] def valsMatchCallArgsAll (isSret : Bool) (rb : MachineRegs)
+    (argCount vargCount : Nat) (argVals : List Val) : Prop :=
+  match vargCount with
+  | 0 => valsMatchCallArgsBy isSret rb argCount argVals
+  | _ + 1 =>
+      ∃ gprVals vVals,
+        argVals = gprVals ++ vVals ∧
+        valsMatchCallArgsBy isSret rb argCount gprVals ∧
+        valsMatchCallVArgs rb 0 vargCount vVals
+
+/-- Read `n` consecutive SIMD return values `v(i) .. v(i+n-1)` from `rb'` as `.v128` `Val`s. -/
+@[expose] def readCallVRetValsAux (rb' : MachineRegs) : Nat → Nat → List Val
+  | _, 0 => []
+  | i, n + 1 => .v128 (rb'.readVReg128 (BitVec.ofNat 5 i)) :: readCallVRetValsAux rb' (i + 1) n
+
+/-- Read AAPCS64 return values `x0..x(rc-1) ++ v0..v(vrc-1)` from `rb'`.
+    Reduces definitionally to `readCallRetVals rb' retCount` when `vretCount = 0`. -/
+@[expose] def readCallRetValsAll (rb' : MachineRegs) (retCount vretCount : Nat) : List Val :=
+  match vretCount with
+  | 0 => readCallRetVals rb' retCount
+  | _ + 1 => readCallRetVals rb' retCount ++ readCallVRetValsAux rb' 0 vretCount
+
+theorem length_readCallVRetValsAux (rb' : MachineRegs) :
+    ∀ i n, (readCallVRetValsAux rb' i n).length = n
+  | _, 0 => rfl
+  | i, n + 1 => congrArg Nat.succ (length_readCallVRetValsAux rb' (i + 1) n)
+
+theorem readCallVRetValsAux_all_v128 (rb' : MachineRegs) :
+    ∀ i n v, v ∈ readCallVRetValsAux rb' i n → ∃ q : BitVec 128, v = .v128 q
+  | _, 0, _, h => by cases h
+  | i, n + 1, v, h => by
+      simp only [readCallVRetValsAux, List.mem_cons] at h
+      rcases h with rfl | hrest
+      · exact ⟨_, rfl⟩
+      · exact readCallVRetValsAux_all_v128 rb' (i + 1) n v hrest
+
+theorem readCallRetVals_length {rb' : MachineRegs} {rc : Nat} (hrc : rc ≤ 2) :
+    (readCallRetVals rb' rc).length = rc := by
+  match rc with
+  | 0 => rfl
+  | 1 => rfl
+  | 2 => rfl
+  | _ + 3 => omega
+
+theorem readCallRetVals_all_i64 {rb' : MachineRegs} {rc : Nat} (hrc : rc ≤ 2) :
+    ∀ v ∈ readCallRetVals rb' rc, ∃ x : BitVec 64, v = .i64 x := by
+  match rc with
+  | 0 => intro _ h; cases h
+  | 1 => intro v h; simp [readCallRetVals] at h; exact ⟨_, h⟩
+  | 2 =>
+      intro v h; simp [readCallRetVals] at h
+      rcases h with rfl | rfl <;> exact ⟨_, rfl⟩
+  | _ + 3 => omega
+
+theorem readCallRetValsAll_retValsValid {rb' : MachineRegs} {rc vrc : Nat} (hrc : rc ≤ 2) :
+    retValsValid rc vrc (readCallRetValsAll rb' rc vrc) := by
+  cases vrc with
+  | zero =>
+      exact ⟨readCallRetVals_length hrc, readCallRetVals_all_i64 hrc⟩
+  | succ k =>
+      have hlenG : (readCallRetVals rb' rc).length = rc := readCallRetVals_length hrc
+      have hlenV : (readCallVRetValsAux rb' 0 (k + 1)).length = k + 1 :=
+        length_readCallVRetValsAux rb' 0 (k + 1)
+      refine ⟨?_, ?_, ?_⟩
+      · simp [readCallRetValsAll, hlenG, hlenV]
+      · simp only [readCallRetValsAll, List.take_append_of_le_length (Nat.le_of_eq hlenG.symm),
+          List.take_of_length_le (Nat.le_of_eq hlenG)]
+        exact readCallRetVals_all_i64 hrc
+      · simp only [readCallRetValsAll, List.drop_append_of_le_length (Nat.le_of_eq hlenG.symm),
+          List.drop_of_length_le (Nat.le_of_eq hlenG), List.nil_append]
+        exact readCallVRetValsAux_all_v128 rb' 0 (k + 1)
+
 theorem valsMatchCallArgs_0 {rb : MachineRegs} {args : List Val}
     (h : valsMatchCallArgs rb 0 0 args) : args = [] := by
   cases args with
@@ -1143,10 +1225,11 @@ theorem valsMatchCallArgs_4 {rb : MachineRegs} {args : List Val}
                   · cases h4
 
 /-- Callee and symbol-address bridge tying `LowIR` `CalleeEnv.hasCall` / `CalleeEnv.symAddr`
-    to `Carbon.AbiCallOk` and `LinkPlacement.targetBase` for every relocated site in `atom`. -/
+    to `AtomSep.AbiCallOk` and `LinkPlacement.targetBase` for every relocated site in `atom`. -/
 structure CalleeAbiEnv (onExit : ProcessOutcome → Prop) (atom : CodeAtom) (pl : LinkPlacement)
     (ctx : SepProp) (maxCalleeStack : Nat) (symSigs : List (TargetRef × Nat × Nat))
-    (callees : CalleeEnv) (sretSyms : List SymId := []) (flavor : AbiFlavor := .sysv) : Prop where
+    (callees : CalleeEnv) (sretSyms : List SymId := []) (flavor : AbiFlavor := .sysv)
+    (symSimdSigs : List (SymId × Nat × Nat) := []) : Prop where
   call26_ok : ∀ (off : Nat) (symId : SymId) (sigTarget target : TargetRef) (addend : Int)
       (argCount retCount : Nat) (irSpec : IRCallSpec),
       callees.hasCall symId irSpec →
@@ -1161,11 +1244,11 @@ structure CalleeAbiEnv (onExit : ProcessOutcome → Prop) (atom : CodeAtom) (pl 
         abiSpec.FrameX30 ∧
         abiSpec.stackNeed ≤ maxCalleeStack ∧
         AbiCallOk onExit (pl.callTargetAddend atom.id off target addend) ctx abiSpec flavor ∧
-        (∀ rb argVals, valsMatchCallArgsBy (sretSyms.contains symId) rb argCount argVals →
+        (∀ rb argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
           irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
-        (∀ rb rb' argVals, valsMatchCallArgsBy (sretSyms.contains symId) rb argCount argVals →
+        (∀ rb rb' argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
           CalleeSavedPreservedFor flavor rb rb' →
-          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetVals rb' retCount))
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount (symSimdSigOf symSimdSigs symId).2))
   symAddr_ok : ∀ (symId : SymId) (target : TargetRef) (argCount retCount : Nat),
       symSigs[symId]? = some (target, argCount, retCount) →
       callees.symAddr symId = pl.targetBase target
@@ -1179,11 +1262,13 @@ structure CalleeAbiEnv (onExit : ProcessOutcome → Prop) (atom : CodeAtom) (pl 
         abiSpec.FrameX30 ∧
         abiSpec.stackNeed ≤ maxCalleeStack ∧
         AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec flavor ∧
-        (∀ rb argVals, valsMatchCallArgsBy (sretSyms.contains symId) rb argCount argVals →
+        (∀ rb argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
           irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
-        (∀ rb rb' argVals, valsMatchCallArgsBy (sretSyms.contains symId) rb argCount argVals →
+        (∀ rb rb' argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
           CalleeSavedPreservedFor flavor rb rb' →
-          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetVals rb' retCount))
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount (symSimdSigOf symSimdSigs symId).2))
+  tail_subset : ∀ symId irSpec,
+      callees.hasTailCall symId irSpec → callees.hasCall symId irSpec := by exact fun _ _ h => h
 
 /-- Tail-call-aware variant of `CalleeAbiEnv`: non-tail `.call26` / `.selfCall` sites require
     `abiSpec.stackNeed ≤ maxCalleeStack` (caller's frame is still allocated), while `.jump26` tail
@@ -1192,7 +1277,8 @@ structure CalleeAbiEnv (onExit : ProcessOutcome → Prop) (atom : CodeAtom) (pl 
 structure CalleeAbiEnvTail (onExit : ProcessOutcome → Prop) (atom : CodeAtom) (pl : LinkPlacement)
     (ctx : SepProp) (maxCalleeStack tailMaxCalleeStack : Nat)
     (symSigs : List (TargetRef × Nat × Nat))
-    (callees : CalleeEnv) (sretSyms : List SymId := []) (flavor : AbiFlavor := .sysv) : Prop where
+    (callees : CalleeEnv) (sretSyms : List SymId := []) (flavor : AbiFlavor := .sysv)
+    (symSimdSigs : List (SymId × Nat × Nat) := []) : Prop where
   call26_ok : ∀ (off : Nat) (symId : SymId) (sigTarget target : TargetRef) (addend : Int)
       (argCount retCount : Nat) (irSpec : IRCallSpec),
       callees.hasCall symId irSpec →
@@ -1207,14 +1293,14 @@ structure CalleeAbiEnvTail (onExit : ProcessOutcome → Prop) (atom : CodeAtom) 
         abiSpec.FrameX30 ∧
         abiSpec.stackNeed ≤ maxCalleeStack ∧
         AbiCallOk onExit (pl.callTargetAddend atom.id off target addend) ctx abiSpec flavor ∧
-        (∀ rb argVals, valsMatchCallArgsBy (sretSyms.contains symId) rb argCount argVals →
+        (∀ rb argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
           irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
-        (∀ rb rb' argVals, valsMatchCallArgsBy (sretSyms.contains symId) rb argCount argVals →
+        (∀ rb rb' argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
           CalleeSavedPreservedFor flavor rb rb' →
-          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetVals rb' retCount))
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount (symSimdSigOf symSimdSigs symId).2))
   jump26_ok : ∀ (off : Nat) (symId : SymId) (sigTarget target : TargetRef) (addend : Int)
       (argCount retCount : Nat) (irSpec : IRCallSpec),
-      callees.hasCall symId irSpec →
+      callees.hasTailCall symId irSpec →
       symSigs[symId]? = some (sigTarget, argCount, retCount) →
       effectiveCallTarget target addend = sigTarget →
       validCallAddend target addend = true →
@@ -1226,11 +1312,11 @@ structure CalleeAbiEnvTail (onExit : ProcessOutcome → Prop) (atom : CodeAtom) 
         abiSpec.FrameX30 ∧
         abiSpec.stackNeed ≤ tailMaxCalleeStack ∧
         AbiCallOk onExit (pl.callTargetAddend atom.id off target addend) ctx abiSpec flavor ∧
-        (∀ rb argVals, valsMatchCallArgsBy (sretSyms.contains symId) rb argCount argVals →
+        (∀ rb argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
           irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
-        (∀ rb rb' argVals, valsMatchCallArgsBy (sretSyms.contains symId) rb argCount argVals →
+        (∀ rb rb' argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
           CalleeSavedPreservedFor flavor rb rb' →
-          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetVals rb' retCount))
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount (symSimdSigOf symSimdSigs symId).2))
   symAddr_ok : ∀ (symId : SymId) (target : TargetRef) (argCount retCount : Nat),
       symSigs[symId]? = some (target, argCount, retCount) →
       callees.symAddr symId = pl.targetBase target
@@ -1246,14 +1332,14 @@ structure CalleeAbiEnvTail (onExit : ProcessOutcome → Prop) (atom : CodeAtom) 
         abiSpec.FrameX30 ∧
         abiSpec.stackNeed ≤ maxCalleeStack ∧
         AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec flavor ∧
-        (∀ rb argVals, valsMatchCallArgsBy (sretSyms.contains symId) rb argCount argVals →
+        (∀ rb argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
           irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
-        (∀ rb rb' argVals, valsMatchCallArgsBy (sretSyms.contains symId) rb argCount argVals →
+        (∀ rb rb' argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
           CalleeSavedPreservedFor flavor rb rb' →
-          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetVals rb' retCount))
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount (symSimdSigOf symSimdSigs symId).2))
   selfTailCall_ok : ∀ (off : Nat) (symId : SymId) (argCount retCount : Nat)
       (irSpec : IRCallSpec),
-      callees.hasCall symId irSpec →
+      callees.hasTailCall symId irSpec →
       symSigs[symId]? = some (.atom atom.id 0, argCount, retCount) →
       relocSiteAt atom.relocs off = none →
       argCount ≤ 8 → retCount ≤ 2 →
@@ -1261,37 +1347,628 @@ structure CalleeAbiEnvTail (onExit : ProcessOutcome → Prop) (atom : CodeAtom) 
         abiSpec.FrameX30 ∧
         abiSpec.stackNeed ≤ tailMaxCalleeStack ∧
         AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec flavor ∧
-        (∀ rb argVals, valsMatchCallArgsBy (sretSyms.contains symId) rb argCount argVals →
+        (∀ rb argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
           irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
-        (∀ rb rb' argVals, valsMatchCallArgsBy (sretSyms.contains symId) rb argCount argVals →
+        (∀ rb rb' argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
           CalleeSavedPreservedFor flavor rb rb' →
-          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetVals rb' retCount))
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount (symSimdSigOf symSimdSigs symId).2))
 
 /-- Lift a uniform `CalleeAbiEnv` into `CalleeAbiEnvTail` whenever `maxCalleeStack ≤ tailMaxCalleeStack`. -/
 theorem CalleeAbiEnv.toTail {onExit : ProcessOutcome → Prop} {atom : CodeAtom}
     {pl : LinkPlacement} {ctx : SepProp} {maxCalleeStack tailMaxCalleeStack : Nat}
     {symSigs : List (TargetRef × Nat × Nat)} {callees : CalleeEnv}
     {sretSyms : List SymId} {flavor : AbiFlavor}
+    {symSimdSigs : List (SymId × Nat × Nat)}
     (hle : maxCalleeStack ≤ tailMaxCalleeStack)
-    (h : CalleeAbiEnv onExit atom pl ctx maxCalleeStack symSigs callees sretSyms flavor) :
-    CalleeAbiEnvTail onExit atom pl ctx maxCalleeStack tailMaxCalleeStack symSigs callees sretSyms flavor :=
+    (h : CalleeAbiEnv onExit atom pl ctx maxCalleeStack symSigs callees sretSyms flavor symSimdSigs) :
+    CalleeAbiEnvTail onExit atom pl ctx maxCalleeStack tailMaxCalleeStack symSigs callees sretSyms flavor symSimdSigs :=
   { call26_ok := fun off symId sigTarget target addend argCount retCount irSpec hcall hsig heff hv hrel harg hret => by
       rcases hrel with ⟨r, hr, hk, ha, ht⟩
       exact h.call26_ok off symId sigTarget target addend argCount retCount irSpec hcall hsig heff hv ⟨r, hr, Or.inl hk, ha, ht⟩ harg hret
     jump26_ok := fun off symId sigTarget target addend argCount retCount irSpec hcall hsig heff hv hrel harg hret => by
       rcases hrel with ⟨r, hr, hk, ha, ht⟩
       obtain ⟨hndef, abiSpec, hx30, hneed, hok, hpre, hpost⟩ :=
-        h.call26_ok off symId sigTarget target addend argCount retCount irSpec hcall hsig heff hv ⟨r, hr, Or.inr hk, ha, ht⟩ harg hret
+        h.call26_ok off symId sigTarget target addend argCount retCount irSpec (h.tail_subset _ _ hcall) hsig heff hv ⟨r, hr, Or.inr hk, ha, ht⟩ harg hret
       exact ⟨hndef, abiSpec, hx30, Nat.le_trans hneed hle, hok, hpre, hpost⟩
     symAddr_ok := h.symAddr_ok
     selfCall_ok := fun off symId argCount retCount irSpec hcall hsig hnone _ _ _ harg hret =>
       h.selfCall_ok off symId argCount retCount irSpec hcall hsig hnone harg hret
     selfTailCall_ok := fun off symId argCount retCount irSpec hcall hsig hnone harg hret => by
       obtain ⟨abiSpec, hx30, hneed, hok, hpre, hpost⟩ :=
-        h.selfCall_ok off symId argCount retCount irSpec hcall hsig hnone harg hret
+        h.selfCall_ok off symId argCount retCount irSpec (h.tail_subset _ _ hcall) hsig hnone harg hret
       exact ⟨abiSpec, hx30, Nat.le_trans hneed hle, hok, hpre, hpost⟩ }
 
-/-- Indirect-callee bridge tying `CalleeEnv.hasCallAddr` to `Carbon.AbiCallOk`
+/-- Call-site-SP-aware variant of `CalleeAbiEnvTail`: non-tail `.call26` / `.selfCall` bridges
+    additionally receive `rb.sp = callSp` (instantiated at `rb0.sp - frameSize`), and tail
+    `.jump26` / `.selfTailCall` bridges additionally receive `rb.sp = tailSp` (instantiated at
+    `rb0.sp`). This lets callers relate outgoing/incoming AAPCS64 stack-passed arguments
+    (e.g. 9th+ arguments at `[sp + off]`) directly to the caller's entry `sp0` and allocas. -/
+structure CalleeAbiEnvTailSp (onExit : ProcessOutcome → Prop) (atom : CodeAtom) (pl : LinkPlacement)
+    (ctx : SepProp) (maxCalleeStack tailMaxCalleeStack : Nat) (callSp tailSp : BitVec 64)
+    (symSigs : List (TargetRef × Nat × Nat))
+    (callees : CalleeEnv) (sretSyms : List SymId := []) (flavor : AbiFlavor := .sysv)
+    (symSimdSigs : List (SymId × Nat × Nat) := []) : Prop where
+  call26_ok : ∀ (off : Nat) (symId : SymId) (sigTarget target : TargetRef) (addend : Int)
+      (argCount retCount : Nat) (irSpec : IRCallSpec),
+      callees.hasCall symId irSpec →
+      symSigs[symId]? = some (sigTarget, argCount, retCount) →
+      effectiveCallTarget target addend = sigTarget →
+      validCallAddend target addend = true →
+      (∃ r, relocSiteAt atom.relocs off = some r ∧
+        r.kind = .call26 ∧ r.addend = addend ∧ r.target = target) →
+      argCount ≤ 8 → retCount ≤ 2 →
+      pl.isUndefWeakTarget target = false ∧
+      ∃ abiSpec : AbiSpec,
+        abiSpec.FrameX30 ∧
+        abiSpec.stackNeed ≤ maxCalleeStack ∧
+        AbiCallOk onExit (pl.callTargetAddend atom.id off target addend) ctx abiSpec flavor ∧
+        (∀ rb argVals, rb.sp = callSp →
+          valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
+        (∀ rb rb' argVals, rb.sp = callSp →
+          valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          CalleeSavedPreservedFor flavor rb rb' →
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount (symSimdSigOf symSimdSigs symId).2))
+  jump26_ok : ∀ (off : Nat) (symId : SymId) (sigTarget target : TargetRef) (addend : Int)
+      (argCount retCount : Nat) (irSpec : IRCallSpec),
+      callees.hasTailCall symId irSpec →
+      symSigs[symId]? = some (sigTarget, argCount, retCount) →
+      effectiveCallTarget target addend = sigTarget →
+      validCallAddend target addend = true →
+      (∃ r, relocSiteAt atom.relocs off = some r ∧
+        r.kind = .jump26 ∧ r.addend = addend ∧ r.target = target) →
+      argCount ≤ 8 → retCount ≤ 2 →
+      pl.isUndefWeakTarget target = false ∧
+      ∃ abiSpec : AbiSpec,
+        abiSpec.FrameX30 ∧
+        abiSpec.stackNeed ≤ tailMaxCalleeStack ∧
+        AbiCallOk onExit (pl.callTargetAddend atom.id off target addend) ctx abiSpec flavor ∧
+        (∀ rb argVals, rb.sp = tailSp →
+          valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
+        (∀ rb rb' argVals, rb.sp = tailSp →
+          valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          CalleeSavedPreservedFor flavor rb rb' →
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount (symSimdSigOf symSimdSigs symId).2))
+  symAddr_ok : ∀ (symId : SymId) (target : TargetRef) (argCount retCount : Nat),
+      symSigs[symId]? = some (target, argCount, retCount) →
+      callees.symAddr symId = pl.targetBase target
+  selfCall_ok : ∀ (off : Nat) (symId : SymId) (argCount retCount : Nat)
+      (irSpec : IRCallSpec),
+      callees.hasCall symId irSpec →
+      symSigs[symId]? = some (.atom atom.id 0, argCount, retCount) →
+      relocSiteAt atom.relocs off = none →
+      off % 4 = 0 → off + 4 ≤ atom.bytes.length →
+      (∃ imm, Arm64.decode (word32OfBytesLE atom.bytes off) = some (.bl imm)) →
+      argCount ≤ 8 → retCount ≤ 2 →
+      ∃ abiSpec : AbiSpec,
+        abiSpec.FrameX30 ∧
+        abiSpec.stackNeed ≤ maxCalleeStack ∧
+        AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec flavor ∧
+        (∀ rb argVals, rb.sp = callSp →
+          valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
+        (∀ rb rb' argVals, rb.sp = callSp →
+          valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          CalleeSavedPreservedFor flavor rb rb' →
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount (symSimdSigOf symSimdSigs symId).2))
+  selfTailCall_ok : ∀ (off : Nat) (symId : SymId) (argCount retCount : Nat)
+      (irSpec : IRCallSpec),
+      callees.hasTailCall symId irSpec →
+      symSigs[symId]? = some (.atom atom.id 0, argCount, retCount) →
+      relocSiteAt atom.relocs off = none →
+      argCount ≤ 8 → retCount ≤ 2 →
+      ∃ abiSpec : AbiSpec,
+        abiSpec.FrameX30 ∧
+        abiSpec.stackNeed ≤ tailMaxCalleeStack ∧
+        AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec flavor ∧
+        (∀ rb argVals, rb.sp = tailSp →
+          valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
+        (∀ rb rb' argVals, rb.sp = tailSp →
+          valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          CalleeSavedPreservedFor flavor rb rb' →
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount (symSimdSigOf symSimdSigs symId).2))
+
+/-- Uniform-stack-bound specialization of `CalleeAbiEnvTailSp` (`tailMaxCalleeStack = maxCalleeStack`),
+    still distinguishing non-tail `callSp` (`rb0.sp - frameSize`) from post-epilogue `tailSp` (`rb0.sp`). -/
+abbrev CalleeAbiEnvSp (onExit : ProcessOutcome → Prop) (atom : CodeAtom) (pl : LinkPlacement)
+    (ctx : SepProp) (maxCalleeStack : Nat) (callSp tailSp : BitVec 64)
+    (symSigs : List (TargetRef × Nat × Nat))
+    (callees : CalleeEnv) (sretSyms : List SymId := []) (flavor : AbiFlavor := .sysv)
+    (symSimdSigs : List (SymId × Nat × Nat) := []) : Prop :=
+  CalleeAbiEnvTailSp onExit atom pl ctx maxCalleeStack maxCalleeStack callSp tailSp
+    symSigs callees sretSyms flavor symSimdSigs
+
+/-- Weaken `tailMaxCalleeStack` on a `CalleeAbiEnvTailSp`. -/
+theorem CalleeAbiEnvTailSp.mono_tailStack {onExit : ProcessOutcome → Prop} {atom : CodeAtom}
+    {pl : LinkPlacement} {ctx : SepProp} {maxCalleeStack tail1 tail2 : Nat}
+    {callSp tailSp : BitVec 64}
+    {symSigs : List (TargetRef × Nat × Nat)} {callees : CalleeEnv}
+    {sretSyms : List SymId} {flavor : AbiFlavor}
+    {symSimdSigs : List (SymId × Nat × Nat)}
+    (hle : tail1 ≤ tail2)
+    (h : CalleeAbiEnvTailSp onExit atom pl ctx maxCalleeStack tail1 callSp tailSp symSigs callees sretSyms flavor symSimdSigs) :
+    CalleeAbiEnvTailSp onExit atom pl ctx maxCalleeStack tail2 callSp tailSp symSigs callees sretSyms flavor symSimdSigs :=
+  { call26_ok := h.call26_ok
+    jump26_ok := fun off symId sigTarget target addend argCount retCount irSpec hcall hsig heff hv hrel harg hret => by
+      obtain ⟨hndef, abiSpec, hx30, hneed, hok, hpre, hpost⟩ :=
+        h.jump26_ok off symId sigTarget target addend argCount retCount irSpec hcall hsig heff hv hrel harg hret
+      exact ⟨hndef, abiSpec, hx30, Nat.le_trans hneed hle, hok, hpre, hpost⟩
+    symAddr_ok := h.symAddr_ok
+    selfCall_ok := h.selfCall_ok
+    selfTailCall_ok := fun off symId argCount retCount irSpec hcall hsig hnone harg hret => by
+      obtain ⟨abiSpec, hx30, hneed, hok, hpre, hpost⟩ :=
+        h.selfTailCall_ok off symId argCount retCount irSpec hcall hsig hnone harg hret
+      exact ⟨abiSpec, hx30, Nat.le_trans hneed hle, hok, hpre, hpost⟩ }
+
+/-- Lift an SP-agnostic `CalleeAbiEnvTail` into `CalleeAbiEnvTailSp`. -/
+theorem CalleeAbiEnvTail.toSp {onExit : ProcessOutcome → Prop} {atom : CodeAtom}
+    {pl : LinkPlacement} {ctx : SepProp} {maxCalleeStack tailMaxCalleeStack : Nat}
+    {symSigs : List (TargetRef × Nat × Nat)} {callees : CalleeEnv}
+    {sretSyms : List SymId} {flavor : AbiFlavor}
+    {symSimdSigs : List (SymId × Nat × Nat)}
+    (callSp tailSp : BitVec 64)
+    (h : CalleeAbiEnvTail onExit atom pl ctx maxCalleeStack tailMaxCalleeStack symSigs callees sretSyms flavor symSimdSigs) :
+    CalleeAbiEnvTailSp onExit atom pl ctx maxCalleeStack tailMaxCalleeStack callSp tailSp symSigs callees sretSyms flavor symSimdSigs :=
+  { call26_ok := fun off symId sigTarget target addend argCount retCount irSpec hcall hsig heff hv hrel harg hret => by
+      obtain ⟨hndef, abiSpec, hx30, hneed, hok, hpre, hpost⟩ :=
+        h.call26_ok off symId sigTarget target addend argCount retCount irSpec hcall hsig heff hv hrel harg hret
+      exact ⟨hndef, abiSpec, hx30, hneed, hok, fun rb av _ hvm => hpre rb av hvm,
+        fun rb rb' av _ hvm hcs => hpost rb rb' av hvm hcs⟩
+    jump26_ok := fun off symId sigTarget target addend argCount retCount irSpec hcall hsig heff hv hrel harg hret => by
+      obtain ⟨hndef, abiSpec, hx30, hneed, hok, hpre, hpost⟩ :=
+        h.jump26_ok off symId sigTarget target addend argCount retCount irSpec hcall hsig heff hv hrel harg hret
+      exact ⟨hndef, abiSpec, hx30, hneed, hok, fun rb av _ hvm => hpre rb av hvm,
+        fun rb rb' av _ hvm hcs => hpost rb rb' av hvm hcs⟩
+    symAddr_ok := h.symAddr_ok
+    selfCall_ok := fun off symId argCount retCount irSpec hcall hsig hnone ha hb hdec harg hret => by
+      obtain ⟨abiSpec, hx30, hneed, hok, hpre, hpost⟩ :=
+        h.selfCall_ok off symId argCount retCount irSpec hcall hsig hnone ha hb hdec harg hret
+      exact ⟨abiSpec, hx30, hneed, hok, fun rb av _ hvm => hpre rb av hvm,
+        fun rb rb' av _ hvm hcs => hpost rb rb' av hvm hcs⟩
+    selfTailCall_ok := fun off symId argCount retCount irSpec hcall hsig hnone harg hret => by
+      obtain ⟨abiSpec, hx30, hneed, hok, hpre, hpost⟩ :=
+        h.selfTailCall_ok off symId argCount retCount irSpec hcall hsig hnone harg hret
+      exact ⟨abiSpec, hx30, hneed, hok, fun rb av _ hvm => hpre rb av hvm,
+        fun rb rb' av _ hvm hcs => hpost rb rb' av hvm hcs⟩ }
+
+/-- Lift an SP-agnostic `CalleeAbiEnv` into `CalleeAbiEnvSp`. -/
+theorem CalleeAbiEnv.toSp {onExit : ProcessOutcome → Prop} {atom : CodeAtom}
+    {pl : LinkPlacement} {ctx : SepProp} {maxCalleeStack : Nat}
+    {symSigs : List (TargetRef × Nat × Nat)} {callees : CalleeEnv}
+    {sretSyms : List SymId} {flavor : AbiFlavor}
+    {symSimdSigs : List (SymId × Nat × Nat)}
+    (callSp tailSp : BitVec 64)
+    (h : CalleeAbiEnv onExit atom pl ctx maxCalleeStack symSigs callees sretSyms flavor symSimdSigs) :
+    CalleeAbiEnvSp onExit atom pl ctx maxCalleeStack callSp tailSp symSigs callees sretSyms flavor symSimdSigs :=
+  (h.toTail (Nat.le_refl _)).toSp callSp tailSp
+
+/-- Live-site-gated variant of `CalleeAbiEnv`: `.call26` / `.jump26` obligations are only required
+    at offsets satisfying `liveOff off` (exempting dead/unreachable blocks). -/
+structure CalleeAbiEnvOn (onExit : ProcessOutcome → Prop) (atom : CodeAtom) (pl : LinkPlacement)
+    (ctx : SepProp) (maxCalleeStack : Nat)
+    (symSigs : List (TargetRef × Nat × Nat))
+    (callees : CalleeEnv) (liveOff : Nat → Prop)
+    (sretSyms : List SymId := []) (flavor : AbiFlavor := .sysv)
+    (symSimdSigs : List (SymId × Nat × Nat) := []) : Prop where
+  call26_ok : ∀ (off : Nat) (symId : SymId) (sigTarget target : TargetRef) (addend : Int)
+      (argCount retCount : Nat) (irSpec : IRCallSpec),
+      liveOff off →
+      callees.hasCall symId irSpec →
+      symSigs[symId]? = some (sigTarget, argCount, retCount) →
+      effectiveCallTarget target addend = sigTarget →
+      validCallAddend target addend = true →
+      (∃ r, relocSiteAt atom.relocs off = some r ∧
+        (r.kind = .call26 ∨ r.kind = .jump26) ∧ r.addend = addend ∧ r.target = target) →
+      argCount ≤ 8 → retCount ≤ 2 →
+      pl.isUndefWeakTarget target = false ∧
+      ∃ abiSpec : AbiSpec,
+        abiSpec.FrameX30 ∧
+        abiSpec.stackNeed ≤ maxCalleeStack ∧
+        AbiCallOk onExit (pl.callTargetAddend atom.id off target addend) ctx abiSpec flavor ∧
+        (∀ rb argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
+        (∀ rb rb' argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          CalleeSavedPreservedFor flavor rb rb' →
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount (symSimdSigOf symSimdSigs symId).2))
+  symAddr_ok : ∀ (symId : SymId) (target : TargetRef) (argCount retCount : Nat),
+      symSigs[symId]? = some (target, argCount, retCount) →
+      callees.symAddr symId = pl.targetBase target
+  selfCall_ok : ∀ (off : Nat) (symId : SymId) (argCount retCount : Nat)
+      (irSpec : IRCallSpec),
+      callees.hasCall symId irSpec →
+      symSigs[symId]? = some (.atom atom.id 0, argCount, retCount) →
+      relocSiteAt atom.relocs off = none →
+      argCount ≤ 8 → retCount ≤ 2 →
+      ∃ abiSpec : AbiSpec,
+        abiSpec.FrameX30 ∧
+        abiSpec.stackNeed ≤ maxCalleeStack ∧
+        AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec flavor ∧
+        (∀ rb argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
+        (∀ rb rb' argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          CalleeSavedPreservedFor flavor rb rb' →
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount (symSimdSigOf symSimdSigs symId).2))
+  tail_subset : ∀ symId irSpec,
+      callees.hasTailCall symId irSpec → callees.hasCall symId irSpec := by exact fun _ _ h => h
+
+/-- Live-site-gated variant of `CalleeAbiEnvTail`: `.call26` and `.jump26` obligations are only
+    required at offsets satisfying `liveOff off`. -/
+structure CalleeAbiEnvTailOn (onExit : ProcessOutcome → Prop) (atom : CodeAtom) (pl : LinkPlacement)
+    (ctx : SepProp) (maxCalleeStack tailMaxCalleeStack : Nat)
+    (symSigs : List (TargetRef × Nat × Nat))
+    (callees : CalleeEnv) (liveOff : Nat → Prop)
+    (sretSyms : List SymId := []) (flavor : AbiFlavor := .sysv)
+    (symSimdSigs : List (SymId × Nat × Nat) := []) : Prop where
+  call26_ok : ∀ (off : Nat) (symId : SymId) (sigTarget target : TargetRef) (addend : Int)
+      (argCount retCount : Nat) (irSpec : IRCallSpec),
+      liveOff off →
+      callees.hasCall symId irSpec →
+      symSigs[symId]? = some (sigTarget, argCount, retCount) →
+      effectiveCallTarget target addend = sigTarget →
+      validCallAddend target addend = true →
+      (∃ r, relocSiteAt atom.relocs off = some r ∧
+        r.kind = .call26 ∧ r.addend = addend ∧ r.target = target) →
+      argCount ≤ 8 → retCount ≤ 2 →
+      pl.isUndefWeakTarget target = false ∧
+      ∃ abiSpec : AbiSpec,
+        abiSpec.FrameX30 ∧
+        abiSpec.stackNeed ≤ maxCalleeStack ∧
+        AbiCallOk onExit (pl.callTargetAddend atom.id off target addend) ctx abiSpec flavor ∧
+        (∀ rb argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
+        (∀ rb rb' argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          CalleeSavedPreservedFor flavor rb rb' →
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount (symSimdSigOf symSimdSigs symId).2))
+  jump26_ok : ∀ (off : Nat) (symId : SymId) (sigTarget target : TargetRef) (addend : Int)
+      (argCount retCount : Nat) (irSpec : IRCallSpec),
+      liveOff off →
+      callees.hasTailCall symId irSpec →
+      symSigs[symId]? = some (sigTarget, argCount, retCount) →
+      effectiveCallTarget target addend = sigTarget →
+      validCallAddend target addend = true →
+      (∃ r, relocSiteAt atom.relocs off = some r ∧
+        r.kind = .jump26 ∧ r.addend = addend ∧ r.target = target) →
+      argCount ≤ 8 → retCount ≤ 2 →
+      pl.isUndefWeakTarget target = false ∧
+      ∃ abiSpec : AbiSpec,
+        abiSpec.FrameX30 ∧
+        abiSpec.stackNeed ≤ tailMaxCalleeStack ∧
+        AbiCallOk onExit (pl.callTargetAddend atom.id off target addend) ctx abiSpec flavor ∧
+        (∀ rb argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
+        (∀ rb rb' argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          CalleeSavedPreservedFor flavor rb rb' →
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount (symSimdSigOf symSimdSigs symId).2))
+  symAddr_ok : ∀ (symId : SymId) (target : TargetRef) (argCount retCount : Nat),
+      symSigs[symId]? = some (target, argCount, retCount) →
+      callees.symAddr symId = pl.targetBase target
+  selfCall_ok : ∀ (off : Nat) (symId : SymId) (argCount retCount : Nat)
+      (irSpec : IRCallSpec),
+      callees.hasCall symId irSpec →
+      symSigs[symId]? = some (.atom atom.id 0, argCount, retCount) →
+      relocSiteAt atom.relocs off = none →
+      off % 4 = 0 → off + 4 ≤ atom.bytes.length →
+      (∃ imm, Arm64.decode (word32OfBytesLE atom.bytes off) = some (.bl imm)) →
+      argCount ≤ 8 → retCount ≤ 2 →
+      ∃ abiSpec : AbiSpec,
+        abiSpec.FrameX30 ∧
+        abiSpec.stackNeed ≤ maxCalleeStack ∧
+        AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec flavor ∧
+        (∀ rb argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
+        (∀ rb rb' argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          CalleeSavedPreservedFor flavor rb rb' →
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount (symSimdSigOf symSimdSigs symId).2))
+  selfTailCall_ok : ∀ (off : Nat) (symId : SymId) (argCount retCount : Nat)
+      (irSpec : IRCallSpec),
+      callees.hasTailCall symId irSpec →
+      symSigs[symId]? = some (.atom atom.id 0, argCount, retCount) →
+      relocSiteAt atom.relocs off = none →
+      argCount ≤ 8 → retCount ≤ 2 →
+      ∃ abiSpec : AbiSpec,
+        abiSpec.FrameX30 ∧
+        abiSpec.stackNeed ≤ tailMaxCalleeStack ∧
+        AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec flavor ∧
+        (∀ rb argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
+        (∀ rb rb' argVals, valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          CalleeSavedPreservedFor flavor rb rb' →
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount (symSimdSigOf symSimdSigs symId).2))
+
+/-- Live-site-gated variant of `CalleeAbiEnvTailSp`: `.call26` and `.jump26` obligations are only
+    required at offsets satisfying `liveOff off`. -/
+structure CalleeAbiEnvTailSpOn (onExit : ProcessOutcome → Prop) (atom : CodeAtom) (pl : LinkPlacement)
+    (ctx : SepProp) (maxCalleeStack tailMaxCalleeStack : Nat) (callSp tailSp : BitVec 64)
+    (symSigs : List (TargetRef × Nat × Nat))
+    (callees : CalleeEnv) (liveOff : Nat → Prop)
+    (sretSyms : List SymId := []) (flavor : AbiFlavor := .sysv)
+    (symSimdSigs : List (SymId × Nat × Nat) := []) : Prop where
+  call26_ok : ∀ (off : Nat) (symId : SymId) (sigTarget target : TargetRef) (addend : Int)
+      (argCount retCount : Nat) (irSpec : IRCallSpec),
+      liveOff off →
+      callees.hasCall symId irSpec →
+      symSigs[symId]? = some (sigTarget, argCount, retCount) →
+      effectiveCallTarget target addend = sigTarget →
+      validCallAddend target addend = true →
+      (∃ r, relocSiteAt atom.relocs off = some r ∧
+        r.kind = .call26 ∧ r.addend = addend ∧ r.target = target) →
+      argCount ≤ 8 → retCount ≤ 2 →
+      pl.isUndefWeakTarget target = false ∧
+      ∃ abiSpec : AbiSpec,
+        abiSpec.FrameX30 ∧
+        abiSpec.stackNeed ≤ maxCalleeStack ∧
+        AbiCallOk onExit (pl.callTargetAddend atom.id off target addend) ctx abiSpec flavor ∧
+        (∀ rb argVals, rb.sp = callSp →
+          valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
+        (∀ rb rb' argVals, rb.sp = callSp →
+          valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          CalleeSavedPreservedFor flavor rb rb' →
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount (symSimdSigOf symSimdSigs symId).2))
+  jump26_ok : ∀ (off : Nat) (symId : SymId) (sigTarget target : TargetRef) (addend : Int)
+      (argCount retCount : Nat) (irSpec : IRCallSpec),
+      liveOff off →
+      callees.hasTailCall symId irSpec →
+      symSigs[symId]? = some (sigTarget, argCount, retCount) →
+      effectiveCallTarget target addend = sigTarget →
+      validCallAddend target addend = true →
+      (∃ r, relocSiteAt atom.relocs off = some r ∧
+        r.kind = .jump26 ∧ r.addend = addend ∧ r.target = target) →
+      argCount ≤ 8 → retCount ≤ 2 →
+      pl.isUndefWeakTarget target = false ∧
+      ∃ abiSpec : AbiSpec,
+        abiSpec.FrameX30 ∧
+        abiSpec.stackNeed ≤ tailMaxCalleeStack ∧
+        AbiCallOk onExit (pl.callTargetAddend atom.id off target addend) ctx abiSpec flavor ∧
+        (∀ rb argVals, rb.sp = tailSp →
+          valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
+        (∀ rb rb' argVals, rb.sp = tailSp →
+          valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          CalleeSavedPreservedFor flavor rb rb' →
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount (symSimdSigOf symSimdSigs symId).2))
+  symAddr_ok : ∀ (symId : SymId) (target : TargetRef) (argCount retCount : Nat),
+      symSigs[symId]? = some (target, argCount, retCount) →
+      callees.symAddr symId = pl.targetBase target
+  selfCall_ok : ∀ (off : Nat) (symId : SymId) (argCount retCount : Nat)
+      (irSpec : IRCallSpec),
+      callees.hasCall symId irSpec →
+      symSigs[symId]? = some (.atom atom.id 0, argCount, retCount) →
+      relocSiteAt atom.relocs off = none →
+      off % 4 = 0 → off + 4 ≤ atom.bytes.length →
+      (∃ imm, Arm64.decode (word32OfBytesLE atom.bytes off) = some (.bl imm)) →
+      argCount ≤ 8 → retCount ≤ 2 →
+      ∃ abiSpec : AbiSpec,
+        abiSpec.FrameX30 ∧
+        abiSpec.stackNeed ≤ maxCalleeStack ∧
+        AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec flavor ∧
+        (∀ rb argVals, rb.sp = callSp →
+          valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
+        (∀ rb rb' argVals, rb.sp = callSp →
+          valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          CalleeSavedPreservedFor flavor rb rb' →
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount (symSimdSigOf symSimdSigs symId).2))
+  selfTailCall_ok : ∀ (off : Nat) (symId : SymId) (argCount retCount : Nat)
+      (irSpec : IRCallSpec),
+      callees.hasTailCall symId irSpec →
+      symSigs[symId]? = some (.atom atom.id 0, argCount, retCount) →
+      relocSiteAt atom.relocs off = none →
+      argCount ≤ 8 → retCount ≤ 2 →
+      ∃ abiSpec : AbiSpec,
+        abiSpec.FrameX30 ∧
+        abiSpec.stackNeed ≤ tailMaxCalleeStack ∧
+        AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec flavor ∧
+        (∀ rb argVals, rb.sp = tailSp →
+          valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
+        (∀ rb rb' argVals, rb.sp = tailSp →
+          valsMatchCallArgsAll (sretSyms.contains symId) rb argCount (symSimdSigOf symSimdSigs symId).1 argVals →
+          CalleeSavedPreservedFor flavor rb rb' →
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount (symSimdSigOf symSimdSigs symId).2))
+
+/-- Uniform-stack-bound specialization of `CalleeAbiEnvTailSpOn`. -/
+abbrev CalleeAbiEnvSpOn (onExit : ProcessOutcome → Prop) (atom : CodeAtom) (pl : LinkPlacement)
+    (ctx : SepProp) (maxCalleeStack : Nat) (callSp tailSp : BitVec 64)
+    (symSigs : List (TargetRef × Nat × Nat))
+    (callees : CalleeEnv) (liveOff : Nat → Prop)
+    (sretSyms : List SymId := []) (flavor : AbiFlavor := .sysv)
+    (symSimdSigs : List (SymId × Nat × Nat) := []) : Prop :=
+  CalleeAbiEnvTailSpOn onExit atom pl ctx maxCalleeStack maxCalleeStack callSp tailSp
+    symSigs callees liveOff sretSyms flavor symSimdSigs
+
+/-- Restrict `CalleeAbiEnv` to live call/jump offsets `liveOff`. -/
+theorem CalleeAbiEnv.toOn {onExit : ProcessOutcome → Prop} {atom : CodeAtom}
+    {pl : LinkPlacement} {ctx : SepProp} {maxCalleeStack : Nat}
+    {symSigs : List (TargetRef × Nat × Nat)} {callees : CalleeEnv}
+    {sretSyms : List SymId} {flavor : AbiFlavor}
+    {symSimdSigs : List (SymId × Nat × Nat)}
+    (liveOff : Nat → Prop)
+    (h : CalleeAbiEnv onExit atom pl ctx maxCalleeStack symSigs callees sretSyms flavor symSimdSigs) :
+    CalleeAbiEnvOn onExit atom pl ctx maxCalleeStack symSigs callees liveOff sretSyms flavor symSimdSigs :=
+  { call26_ok := fun off symId sigTarget target addend argCount retCount irSpec _ =>
+      h.call26_ok off symId sigTarget target addend argCount retCount irSpec
+    symAddr_ok := h.symAddr_ok
+    selfCall_ok := h.selfCall_ok
+    tail_subset := h.tail_subset }
+
+/-- Restrict `CalleeAbiEnvTail` to live call/jump offsets `liveOff`. -/
+theorem CalleeAbiEnvTail.toOn {onExit : ProcessOutcome → Prop} {atom : CodeAtom}
+    {pl : LinkPlacement} {ctx : SepProp} {maxCalleeStack tailMaxCalleeStack : Nat}
+    {symSigs : List (TargetRef × Nat × Nat)} {callees : CalleeEnv}
+    {sretSyms : List SymId} {flavor : AbiFlavor}
+    {symSimdSigs : List (SymId × Nat × Nat)}
+    (liveOff : Nat → Prop)
+    (h : CalleeAbiEnvTail onExit atom pl ctx maxCalleeStack tailMaxCalleeStack symSigs callees sretSyms flavor symSimdSigs) :
+    CalleeAbiEnvTailOn onExit atom pl ctx maxCalleeStack tailMaxCalleeStack symSigs callees liveOff sretSyms flavor symSimdSigs :=
+  { call26_ok := fun off symId sigTarget target addend argCount retCount irSpec _ =>
+      h.call26_ok off symId sigTarget target addend argCount retCount irSpec
+    jump26_ok := fun off symId sigTarget target addend argCount retCount irSpec _ =>
+      h.jump26_ok off symId sigTarget target addend argCount retCount irSpec
+    symAddr_ok := h.symAddr_ok
+    selfCall_ok := h.selfCall_ok
+    selfTailCall_ok := h.selfTailCall_ok }
+
+/-- Restrict `CalleeAbiEnvTailSp` to live call/jump offsets `liveOff`. -/
+theorem CalleeAbiEnvTailSp.toOn {onExit : ProcessOutcome → Prop} {atom : CodeAtom}
+    {pl : LinkPlacement} {ctx : SepProp} {maxCalleeStack tailMaxCalleeStack : Nat}
+    {callSp tailSp : BitVec 64}
+    {symSigs : List (TargetRef × Nat × Nat)} {callees : CalleeEnv}
+    {sretSyms : List SymId} {flavor : AbiFlavor}
+    {symSimdSigs : List (SymId × Nat × Nat)}
+    (liveOff : Nat → Prop)
+    (h : CalleeAbiEnvTailSp onExit atom pl ctx maxCalleeStack tailMaxCalleeStack callSp tailSp symSigs callees sretSyms flavor symSimdSigs) :
+    CalleeAbiEnvTailSpOn onExit atom pl ctx maxCalleeStack tailMaxCalleeStack callSp tailSp symSigs callees liveOff sretSyms flavor symSimdSigs :=
+  { call26_ok := fun off symId sigTarget target addend argCount retCount irSpec _ =>
+      h.call26_ok off symId sigTarget target addend argCount retCount irSpec
+    jump26_ok := fun off symId sigTarget target addend argCount retCount irSpec _ =>
+      h.jump26_ok off symId sigTarget target addend argCount retCount irSpec
+    symAddr_ok := h.symAddr_ok
+    selfCall_ok := h.selfCall_ok
+    selfTailCall_ok := h.selfTailCall_ok }
+
+/-- Lift `CalleeAbiEnvOn` into `CalleeAbiEnvTailOn` whenever `maxCalleeStack ≤ tailMaxCalleeStack`. -/
+theorem CalleeAbiEnvOn.toTail {onExit : ProcessOutcome → Prop} {atom : CodeAtom}
+    {pl : LinkPlacement} {ctx : SepProp} {maxCalleeStack tailMaxCalleeStack : Nat}
+    {symSigs : List (TargetRef × Nat × Nat)} {callees : CalleeEnv}
+    {liveOff : Nat → Prop} {sretSyms : List SymId} {flavor : AbiFlavor}
+    {symSimdSigs : List (SymId × Nat × Nat)}
+    (hle : maxCalleeStack ≤ tailMaxCalleeStack)
+    (h : CalleeAbiEnvOn onExit atom pl ctx maxCalleeStack symSigs callees liveOff sretSyms flavor symSimdSigs) :
+    CalleeAbiEnvTailOn onExit atom pl ctx maxCalleeStack tailMaxCalleeStack symSigs callees liveOff sretSyms flavor symSimdSigs :=
+  { call26_ok := fun off symId sigTarget target addend argCount retCount irSpec hlive hcall hsig heff hv hrel harg hret => by
+      rcases hrel with ⟨r, hr, hk, ha, ht⟩
+      exact h.call26_ok off symId sigTarget target addend argCount retCount irSpec hlive hcall hsig heff hv ⟨r, hr, Or.inl hk, ha, ht⟩ harg hret
+    jump26_ok := fun off symId sigTarget target addend argCount retCount irSpec hlive hcall hsig heff hv hrel harg hret => by
+      rcases hrel with ⟨r, hr, hk, ha, ht⟩
+      obtain ⟨hndef, abiSpec, hx30, hneed, hok, hpre, hpost⟩ :=
+        h.call26_ok off symId sigTarget target addend argCount retCount irSpec hlive (h.tail_subset _ _ hcall) hsig heff hv ⟨r, hr, Or.inr hk, ha, ht⟩ harg hret
+      exact ⟨hndef, abiSpec, hx30, Nat.le_trans hneed hle, hok, hpre, hpost⟩
+    symAddr_ok := h.symAddr_ok
+    selfCall_ok := fun off symId argCount retCount irSpec hcall hsig hnone _ _ _ harg hret =>
+      h.selfCall_ok off symId argCount retCount irSpec hcall hsig hnone harg hret
+    selfTailCall_ok := fun off symId argCount retCount irSpec hcall hsig hnone harg hret => by
+      obtain ⟨abiSpec, hx30, hneed, hok, hpre, hpost⟩ :=
+        h.selfCall_ok off symId argCount retCount irSpec (h.tail_subset _ _ hcall) hsig hnone harg hret
+      exact ⟨abiSpec, hx30, Nat.le_trans hneed hle, hok, hpre, hpost⟩ }
+
+/-- Lift `CalleeAbiEnvTailOn` into `CalleeAbiEnvTailSpOn`. -/
+theorem CalleeAbiEnvTailOn.toSp {onExit : ProcessOutcome → Prop} {atom : CodeAtom}
+    {pl : LinkPlacement} {ctx : SepProp} {maxCalleeStack tailMaxCalleeStack : Nat}
+    {symSigs : List (TargetRef × Nat × Nat)} {callees : CalleeEnv}
+    {liveOff : Nat → Prop} {sretSyms : List SymId} {flavor : AbiFlavor}
+    {symSimdSigs : List (SymId × Nat × Nat)}
+    (callSp tailSp : BitVec 64)
+    (h : CalleeAbiEnvTailOn onExit atom pl ctx maxCalleeStack tailMaxCalleeStack symSigs callees liveOff sretSyms flavor symSimdSigs) :
+    CalleeAbiEnvTailSpOn onExit atom pl ctx maxCalleeStack tailMaxCalleeStack callSp tailSp symSigs callees liveOff sretSyms flavor symSimdSigs :=
+  { call26_ok := fun off symId sigTarget target addend argCount retCount irSpec hlive hcall hsig heff hv hrel harg hret => by
+      obtain ⟨hndef, abiSpec, hx30, hneed, hok, hpre, hpost⟩ :=
+        h.call26_ok off symId sigTarget target addend argCount retCount irSpec hlive hcall hsig heff hv hrel harg hret
+      exact ⟨hndef, abiSpec, hx30, hneed, hok, fun rb av _ hvm => hpre rb av hvm,
+        fun rb rb' av _ hvm hcs => hpost rb rb' av hvm hcs⟩
+    jump26_ok := fun off symId sigTarget target addend argCount retCount irSpec hlive hcall hsig heff hv hrel harg hret => by
+      obtain ⟨hndef, abiSpec, hx30, hneed, hok, hpre, hpost⟩ :=
+        h.jump26_ok off symId sigTarget target addend argCount retCount irSpec hlive hcall hsig heff hv hrel harg hret
+      exact ⟨hndef, abiSpec, hx30, hneed, hok, fun rb av _ hvm => hpre rb av hvm,
+        fun rb rb' av _ hvm hcs => hpost rb rb' av hvm hcs⟩
+    symAddr_ok := h.symAddr_ok
+    selfCall_ok := fun off symId argCount retCount irSpec hcall hsig hnone ha hb hdec harg hret => by
+      obtain ⟨abiSpec, hx30, hneed, hok, hpre, hpost⟩ :=
+        h.selfCall_ok off symId argCount retCount irSpec hcall hsig hnone ha hb hdec harg hret
+      exact ⟨abiSpec, hx30, hneed, hok, fun rb av _ hvm => hpre rb av hvm,
+        fun rb rb' av _ hvm hcs => hpost rb rb' av hvm hcs⟩
+    selfTailCall_ok := fun off symId argCount retCount irSpec hcall hsig hnone harg hret => by
+      obtain ⟨abiSpec, hx30, hneed, hok, hpre, hpost⟩ :=
+        h.selfTailCall_ok off symId argCount retCount irSpec hcall hsig hnone harg hret
+      exact ⟨abiSpec, hx30, hneed, hok, fun rb av _ hvm => hpre rb av hvm,
+        fun rb rb' av _ hvm hcs => hpost rb rb' av hvm hcs⟩ }
+
+/-- Lift `CalleeAbiEnvOn` into `CalleeAbiEnvSpOn`. -/
+theorem CalleeAbiEnvOn.toSp {onExit : ProcessOutcome → Prop} {atom : CodeAtom}
+    {pl : LinkPlacement} {ctx : SepProp} {maxCalleeStack : Nat}
+    {symSigs : List (TargetRef × Nat × Nat)} {callees : CalleeEnv}
+    {liveOff : Nat → Prop} {sretSyms : List SymId} {flavor : AbiFlavor}
+    {symSimdSigs : List (SymId × Nat × Nat)}
+    (callSp tailSp : BitVec 64)
+    (h : CalleeAbiEnvOn onExit atom pl ctx maxCalleeStack symSigs callees liveOff sretSyms flavor symSimdSigs) :
+    CalleeAbiEnvSpOn onExit atom pl ctx maxCalleeStack callSp tailSp symSigs callees liveOff sretSyms flavor symSimdSigs :=
+  (h.toTail (Nat.le_refl _)).toSp callSp tailSp
+
+/-- Weaken `tailMaxCalleeStack` on a `CalleeAbiEnvTailSpOn`. -/
+theorem CalleeAbiEnvTailSpOn.mono_tailStack {onExit : ProcessOutcome → Prop} {atom : CodeAtom}
+    {pl : LinkPlacement} {ctx : SepProp} {maxCalleeStack tail1 tail2 : Nat}
+    {callSp tailSp : BitVec 64}
+    {symSigs : List (TargetRef × Nat × Nat)} {callees : CalleeEnv}
+    {liveOff : Nat → Prop} {sretSyms : List SymId} {flavor : AbiFlavor}
+    {symSimdSigs : List (SymId × Nat × Nat)}
+    (hle : tail1 ≤ tail2)
+    (h : CalleeAbiEnvTailSpOn onExit atom pl ctx maxCalleeStack tail1 callSp tailSp symSigs callees liveOff sretSyms flavor symSimdSigs) :
+    CalleeAbiEnvTailSpOn onExit atom pl ctx maxCalleeStack tail2 callSp tailSp symSigs callees liveOff sretSyms flavor symSimdSigs :=
+  { call26_ok := h.call26_ok
+    jump26_ok := fun off symId sigTarget target addend argCount retCount irSpec hlive hcall hsig heff hv hrel harg hret => by
+      obtain ⟨hndef, abiSpec, hx30, hneed, hok, hpre, hpost⟩ :=
+        h.jump26_ok off symId sigTarget target addend argCount retCount irSpec hlive hcall hsig heff hv hrel harg hret
+      exact ⟨hndef, abiSpec, hx30, Nat.le_trans hneed hle, hok, hpre, hpost⟩
+    symAddr_ok := h.symAddr_ok
+    selfCall_ok := h.selfCall_ok
+    selfTailCall_ok := fun off symId argCount retCount irSpec hcall hsig hnone harg hret => by
+      obtain ⟨abiSpec, hx30, hneed, hok, hpre, hpost⟩ :=
+        h.selfTailCall_ok off symId argCount retCount irSpec hcall hsig hnone harg hret
+      exact ⟨abiSpec, hx30, Nat.le_trans hneed hle, hok, hpre, hpost⟩ }
+
+/-- Restrict `liveOff` on a `CalleeAbiEnvOn`. -/
+theorem CalleeAbiEnvOn.mono_liveOff {onExit : ProcessOutcome → Prop} {atom : CodeAtom}
+    {pl : LinkPlacement} {ctx : SepProp} {maxCalleeStack : Nat}
+    {symSigs : List (TargetRef × Nat × Nat)} {callees : CalleeEnv}
+    {liveOff1 liveOff2 : Nat → Prop} {sretSyms : List SymId} {flavor : AbiFlavor}
+    {symSimdSigs : List (SymId × Nat × Nat)}
+    (hsub : ∀ off, liveOff2 off → liveOff1 off)
+    (h : CalleeAbiEnvOn onExit atom pl ctx maxCalleeStack symSigs callees liveOff1 sretSyms flavor symSimdSigs) :
+    CalleeAbiEnvOn onExit atom pl ctx maxCalleeStack symSigs callees liveOff2 sretSyms flavor symSimdSigs :=
+  { call26_ok := fun off symId sigTarget target addend argCount retCount irSpec hlive =>
+      h.call26_ok off symId sigTarget target addend argCount retCount irSpec (hsub off hlive)
+    symAddr_ok := h.symAddr_ok
+    selfCall_ok := h.selfCall_ok
+    tail_subset := h.tail_subset }
+
+/-- Restrict `liveOff` on a `CalleeAbiEnvTailOn`. -/
+theorem CalleeAbiEnvTailOn.mono_liveOff {onExit : ProcessOutcome → Prop} {atom : CodeAtom}
+    {pl : LinkPlacement} {ctx : SepProp} {maxCalleeStack tailMaxCalleeStack : Nat}
+    {symSigs : List (TargetRef × Nat × Nat)} {callees : CalleeEnv}
+    {liveOff1 liveOff2 : Nat → Prop} {sretSyms : List SymId} {flavor : AbiFlavor}
+    {symSimdSigs : List (SymId × Nat × Nat)}
+    (hsub : ∀ off, liveOff2 off → liveOff1 off)
+    (h : CalleeAbiEnvTailOn onExit atom pl ctx maxCalleeStack tailMaxCalleeStack symSigs callees liveOff1 sretSyms flavor symSimdSigs) :
+    CalleeAbiEnvTailOn onExit atom pl ctx maxCalleeStack tailMaxCalleeStack symSigs callees liveOff2 sretSyms flavor symSimdSigs :=
+  { call26_ok := fun off symId sigTarget target addend argCount retCount irSpec hlive =>
+      h.call26_ok off symId sigTarget target addend argCount retCount irSpec (hsub off hlive)
+    jump26_ok := fun off symId sigTarget target addend argCount retCount irSpec hlive =>
+      h.jump26_ok off symId sigTarget target addend argCount retCount irSpec (hsub off hlive)
+    symAddr_ok := h.symAddr_ok
+    selfCall_ok := h.selfCall_ok
+    selfTailCall_ok := h.selfTailCall_ok }
+
+/-- Restrict `liveOff` on a `CalleeAbiEnvTailSpOn`. -/
+theorem CalleeAbiEnvTailSpOn.mono_liveOff {onExit : ProcessOutcome → Prop} {atom : CodeAtom}
+    {pl : LinkPlacement} {ctx : SepProp} {maxCalleeStack tailMaxCalleeStack : Nat}
+    {callSp tailSp : BitVec 64}
+    {symSigs : List (TargetRef × Nat × Nat)} {callees : CalleeEnv}
+    {liveOff1 liveOff2 : Nat → Prop} {sretSyms : List SymId} {flavor : AbiFlavor}
+    {symSimdSigs : List (SymId × Nat × Nat)}
+    (hsub : ∀ off, liveOff2 off → liveOff1 off)
+    (h : CalleeAbiEnvTailSpOn onExit atom pl ctx maxCalleeStack tailMaxCalleeStack callSp tailSp symSigs callees liveOff1 sretSyms flavor symSimdSigs) :
+    CalleeAbiEnvTailSpOn onExit atom pl ctx maxCalleeStack tailMaxCalleeStack callSp tailSp symSigs callees liveOff2 sretSyms flavor symSimdSigs :=
+  { call26_ok := fun off symId sigTarget target addend argCount retCount irSpec hlive =>
+      h.call26_ok off symId sigTarget target addend argCount retCount irSpec (hsub off hlive)
+    jump26_ok := fun off symId sigTarget target addend argCount retCount irSpec hlive =>
+      h.jump26_ok off symId sigTarget target addend argCount retCount irSpec (hsub off hlive)
+    symAddr_ok := h.symAddr_ok
+    selfCall_ok := h.selfCall_ok
+    selfTailCall_ok := h.selfTailCall_ok }
+
+/-- Indirect-callee bridge tying `CalleeEnv.hasCallAddr` to `AtomSep.AbiCallOk`
     for `BLR` (`Op.callIndirect`) and indirect tail `BR` (`Term.tailCallIndirect`) sites. -/
 @[expose] def CalleeAddrOk (onExit : ProcessOutcome → Prop) (ctx : SepProp)
     (maxCalleeStack : Nat) (hasCallAddr : BitVec 64 → IRCallSpec → Prop)
@@ -1303,11 +1980,48 @@ theorem CalleeAbiEnv.toTail {onExit : ProcessOutcome → Prop} {atom : CodeAtom}
       abiSpec.FrameX30 ∧
       abiSpec.stackNeed ≤ maxCalleeStack ∧
       AbiCallOk onExit target ctx abiSpec flavor ∧
-      (∀ rb argVals, valsMatchCallArgs rb 0 argCount argVals →
+      (∀ rb argVals, valsMatchCallArgsAll irSpec.isSret rb argCount irSpec.vargCount argVals →
         irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
-      (∀ rb rb' argVals, valsMatchCallArgs rb 0 argCount argVals →
+      (∀ rb rb' argVals, valsMatchCallArgsAll irSpec.isSret rb argCount irSpec.vargCount argVals →
         CalleeSavedPreservedFor flavor rb rb' →
-        abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetVals rb' retCount))
+        abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetValsAll rb' retCount irSpec.vretCount)) ∧
+      (irSpec.vargCount ≠ 0 ∨ irSpec.vretCount ≠ 0 →
+        (∀ rb argVals, valsMatchCallArgsBy irSpec.isSret rb argCount argVals →
+          irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
+        (∀ rb rb' argVals, valsMatchCallArgsBy irSpec.isSret rb argCount argVals →
+          CalleeSavedPreservedFor flavor rb rb' →
+          abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetVals rb' retCount)))
+
+/-- Extract GPR-only `(0, 0)` bridge from `CalleeAddrOk` regardless of `irSpec.{vargCount,vretCount}`. -/
+theorem CalleeAddrOk.apply_zero {onExit : ProcessOutcome → Prop} {ctx : SepProp}
+    {maxCalleeStack : Nat} {hasCallAddr : BitVec 64 → IRCallSpec → Prop} {flavor : AbiFlavor}
+    (h : CalleeAddrOk onExit ctx maxCalleeStack hasCallAddr flavor)
+    {target : BitVec 64} {argCount retCount : Nat} {irSpec : IRCallSpec}
+    (hhas : hasCallAddr target irSpec) (harg : argCount ≤ 8) (hret : retCount ≤ 2) :
+    ∃ abiSpec : AbiSpec,
+      abiSpec.FrameX30 ∧
+      abiSpec.stackNeed ≤ maxCalleeStack ∧
+      AbiCallOk onExit target ctx abiSpec flavor ∧
+      (∀ rb argVals, valsMatchCallArgsBy irSpec.isSret rb argCount argVals →
+        irSpec.pre argVals ⊢ abiSpec.pre rb) ∧
+      (∀ rb rb' argVals, valsMatchCallArgsBy irSpec.isSret rb argCount argVals →
+        CalleeSavedPreservedFor flavor rb rb' →
+        abiSpec.post rb rb' ⊢ irSpec.post argVals (readCallRetVals rb' retCount)) := by
+  obtain ⟨abiSpec, hx30, hneed, hok, hpre, hpost, hfb⟩ := h target argCount retCount irSpec hhas harg hret
+  by_cases h0 : irSpec.vargCount = 0 ∧ irSpec.vretCount = 0
+  · obtain ⟨hva, hvr⟩ := h0
+    refine ⟨abiSpec, hx30, hneed, hok, ?_, ?_⟩
+    · intro rb av hvm
+      exact hpre rb av (by simpa [hva, valsMatchCallArgsAll] using hvm)
+    · intro rb rb' av hvm hcs
+      have hp := hpost rb rb' av (by simpa [hva, valsMatchCallArgsAll] using hvm) hcs
+      simpa [hvr, readCallRetValsAll] using hp
+  · have hne : irSpec.vargCount ≠ 0 ∨ irSpec.vretCount ≠ 0 := by
+      by_cases hva : irSpec.vargCount = 0
+      · exact Or.inr (fun hvr => h0 ⟨hva, hvr⟩)
+      · exact Or.inl hva
+    obtain ⟨hpre0, hpost0⟩ := hfb hne
+    exact ⟨abiSpec, hx30, hneed, hok, hpre0, hpost0⟩
 
 /-- Frozen-GOT precondition for functions using GOT-slot relocations: `ctx` entails
     `GotSlotFrozen pl t` for every GOT target referenced in `m`. -/
@@ -1347,5 +2061,175 @@ theorem gotSlotsOk_of_mem_block_inst {m : FnMachCFG} {pl : LinkPlacement} {ctx :
   refine List.mem_flatMap.mpr ⟨mb, hmb, ?_⟩
   unfold FnMachBlock.gotTargets
   exact List.mem_append_left _ (mem_fnMachInstsGotTargets_of_mem hmi ht)
+
+theorem GotSlotsOk.markDeadBlocks {m : FnMachCFG} {pl : LinkPlacement} {ctx : SepProp}
+    (deadBids : List BlockId) (h : GotSlotsOk m pl ctx) :
+    GotSlotsOk (m.markDeadBlocks deadBids) pl ctx := by
+  intro t ht
+  rw [FnMachCFG.gotTargets_markDeadBlocks] at ht
+  exact h t ht
+
+/-! ## 5. Read-Only Incoming Caller Stack Argument Ownership & Relation -/
+
+/-- Read-only ownership of incoming caller stack argument slots
+    `[sp0 + off, sp0 + off + 8 * stackVals.length)` under uniform fractional share `dq`. -/
+@[expose] def stackArgsOwnAux (sp0 : BitVec 64) (dq : Dfrac) : Nat → List (BitVec 64) → SepProp
+  | _, [] => emp
+  | off, v :: rest =>
+      ptsToU64 (sp0 + BitVec.ofNat 64 off) dq v ∗ stackArgsOwnAux sp0 dq (off + 8) rest
+
+/-- Read-only ownership of incoming caller stack argument slots `[sp0 + 0, sp0 + 8 * stackVals.length)`. -/
+@[expose] def stackArgsOwn (sp0 : BitVec 64) (dq : Dfrac) (stackVals : List (BitVec 64)) : SepProp :=
+  stackArgsOwnAux sp0 dq 0 stackVals
+
+theorem stackArgsOwn_nil (sp0 : BitVec 64) (dq : Dfrac) :
+    stackArgsOwn sp0 dq [] = emp := rfl
+
+theorem stackArgsOwn_1 (sp0 : BitVec 64) (dq : Dfrac) (v0 : BitVec 64) :
+    stackArgsOwn sp0 dq [v0] = ptsToU64 sp0 dq v0 := by
+  simp [stackArgsOwn, stackArgsOwnAux, sepConj_emp]
+
+theorem stackArgsOwn_2 (sp0 : BitVec 64) (dq : Dfrac) (v0 v1 : BitVec 64) :
+    stackArgsOwn sp0 dq [v0, v1] = ptsToU64 sp0 dq v0 ∗ ptsToU64 (sp0 + 8#64) dq v1 := by
+  simp [stackArgsOwn, stackArgsOwnAux, sepConj_emp]
+
+private theorem stackArgsOwnAux_focus (sp0 : BitVec 64) (dq : Dfrac) :
+    ∀ (baseOff idx : Nat) (vs : List (BitVec 64)) (v : BitVec 64),
+      vs[idx]? = some v →
+      ∃ Hole : SepProp,
+        stackArgsOwnAux sp0 dq baseOff vs =
+          (ptsTo (sp0 + BitVec.ofNat 64 (baseOff + 8 * idx)) dq (leBytes64 v) ∗ Hole)
+  | _, _, [], _, hget => by simp at hget
+  | baseOff, 0, v0 :: rest, v, hget => by
+      simp only [List.getElem?_cons_zero, Option.some.injEq] at hget
+      subst hget
+      refine ⟨stackArgsOwnAux sp0 dq (baseOff + 8) rest, ?_⟩
+      simp [stackArgsOwnAux, ptsToU64]
+  | baseOff, idx + 1, v0 :: rest, v, hget => by
+      simp only [List.getElem?_cons_succ] at hget
+      obtain ⟨Hole, hfo⟩ := stackArgsOwnAux_focus sp0 dq (baseOff + 8) idx rest v hget
+      have hoff : baseOff + 8 + 8 * idx = baseOff + 8 * (idx + 1) := by omega
+      rw [hoff] at hfo
+      refine ⟨ptsToU64 (sp0 + BitVec.ofNat 64 baseOff) dq v0 ∗ Hole, ?_⟩
+      dsimp only [stackArgsOwnAux]; rw [hfo]; sep_perm
+
+theorem stackArgsOwn_focus {sp0 : BitVec 64} {dq : Dfrac} {vs : List (BitVec 64)}
+    {idx : Nat} {v : BitVec 64} (hget : vs[idx]? = some v) :
+    ∃ Hole : SepProp,
+      stackArgsOwn sp0 dq vs =
+        (ptsTo (sp0 + BitVec.ofNat 64 (8 * idx)) dq (leBytes64 v) ∗ Hole) := by
+  simpa [stackArgsOwn] using stackArgsOwnAux_focus sp0 dq 0 idx vs v hget
+
+private theorem stackArgsOwnAux_focus_pair (sp0 : BitVec 64) (dq : Dfrac) :
+    ∀ (baseOff idx : Nat) (vs : List (BitVec 64)) (v1 v2 : BitVec 64),
+      vs[idx]? = some v1 →
+      vs[idx + 1]? = some v2 →
+      ∃ Hole : SepProp,
+        stackArgsOwnAux sp0 dq baseOff vs =
+          (ptsTo (sp0 + BitVec.ofNat 64 (baseOff + 8 * idx)) dq (leBytes64 v1 ++ leBytes64 v2) ∗ Hole)
+  | _, _, [], _, _, h1, _ => by simp at h1
+  | _, 0, [_], _, _, _, h2 => by simp at h2
+  | baseOff, 0, a1 :: a2 :: rest, v1, v2, h1, h2 => by
+      simp only [List.getElem?_cons_zero, List.getElem?_cons_succ, Option.some.injEq] at h1 h2
+      subst h1; subst h2
+      refine ⟨stackArgsOwnAux sp0 dq (baseOff + 8 + 8) rest, ?_⟩
+      have hjoin : ptsTo (sp0 + BitVec.ofNat 64 baseOff) dq (leBytes64 a1 ++ leBytes64 a2) =
+          ptsTo (sp0 + BitVec.ofNat 64 baseOff) dq (leBytes64 a1) ∗
+          ptsTo ((sp0 + BitVec.ofNat 64 baseOff) + 8#64) dq (leBytes64 a2) := by
+        simpa [length_leBytes64] using ptsTo_append (addr := sp0 + BitVec.ofNat 64 baseOff) (dq := dq)
+          (bs1 := leBytes64 a1) (bs2 := leBytes64 a2) (by simp)
+      have haddr : (sp0 + BitVec.ofNat 64 baseOff) + 8#64 = sp0 + BitVec.ofNat 64 (baseOff + 8) := by
+        rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+      rw [Nat.mul_zero, Nat.add_zero, hjoin, haddr]
+      dsimp only [stackArgsOwnAux, ptsToU64]; sep_perm
+  | baseOff, idx + 1, a0 :: rest, v1, v2, h1, h2 => by
+      simp only [List.getElem?_cons_succ] at h1 h2
+      obtain ⟨Hole, hfo⟩ := stackArgsOwnAux_focus_pair sp0 dq (baseOff + 8) idx rest v1 v2 h1 h2
+      have hoff : baseOff + 8 + 8 * idx = baseOff + 8 * (idx + 1) := by omega
+      rw [hoff] at hfo
+      refine ⟨ptsToU64 (sp0 + BitVec.ofNat 64 baseOff) dq a0 ∗ Hole, ?_⟩
+      dsimp only [stackArgsOwnAux]; rw [hfo]; sep_perm
+
+theorem stackArgsOwn_focus_pair {sp0 : BitVec 64} {dq : Dfrac} {vs : List (BitVec 64)}
+    {idx : Nat} {v1 v2 : BitVec 64}
+    (h1 : vs[idx]? = some v1) (h2 : vs[idx + 1]? = some v2) :
+    ∃ Hole : SepProp,
+      stackArgsOwn sp0 dq vs =
+        (ptsTo (sp0 + BitVec.ofNat 64 (8 * idx)) dq (leBytes64 v1 ++ leBytes64 v2) ∗ Hole) := by
+  simpa [stackArgsOwn] using stackArgsOwnAux_focus_pair sp0 dq 0 idx vs v1 v2 h1 h2
+
+private theorem length_flatMap_leBytes64 :
+    ∀ vs : List (BitVec 64), (vs.flatMap leBytes64).length = 8 * vs.length
+  | [] => rfl
+  | _ :: xs => by
+      rw [List.flatMap_cons, List.length_append, length_leBytes64, length_flatMap_leBytes64 xs]
+      simp; omega
+
+private theorem stackArgsOwnAux_eq_ptsTo (sp0 : BitVec 64) (dq : Dfrac) :
+    ∀ (baseOff : Nat) (vs : List (BitVec 64)),
+      8 * vs.length ≤ 2 ^ 64 →
+      stackArgsOwnAux sp0 dq baseOff vs =
+        ptsTo (sp0 + BitVec.ofNat 64 baseOff) dq (vs.flatMap leBytes64)
+  | baseOff, [], _ => by simp [stackArgsOwnAux, ptsTo_nil]
+  | baseOff, v :: rest, hbound => by
+      have hrest : 8 * rest.length ≤ 2 ^ 64 := by simp at hbound; omega
+      have hsum : (leBytes64 v).length + (rest.flatMap leBytes64).length ≤ 2 ^ 64 := by
+        rw [length_leBytes64, length_flatMap_leBytes64]; simp at hbound; omega
+      have haddr : (sp0 + BitVec.ofNat 64 baseOff) + BitVec.ofNat 64 (leBytes64 v).length =
+          sp0 + BitVec.ofNat 64 (baseOff + 8) := by
+        rw [length_leBytes64, BitVec.add_assoc, ← BitVec.ofNat_add]
+      dsimp only [stackArgsOwnAux, ptsToU64]
+      rw [stackArgsOwnAux_eq_ptsTo sp0 dq (baseOff + 8) rest hrest, List.flatMap_cons,
+          ptsTo_append hsum, haddr]
+
+theorem stackArgsOwn_eq_ptsTo {sp0 : BitVec 64} {dq : Dfrac} {vs : List (BitVec 64)}
+    (hbound : 8 * vs.length ≤ 2 ^ 64) :
+    stackArgsOwn sp0 dq vs = ptsTo sp0 dq (vs.flatMap leBytes64) := by
+  simpa [stackArgsOwn] using stackArgsOwnAux_eq_ptsTo sp0 dq 0 vs hbound
+
+private theorem envGet_append_right :
+    ∀ (pref env : List Val) (i : Nat), envGet (pref ++ env) (pref.length + i) = envGet env i
+  | [], env, i => by simp
+  | _ :: rest, env, i => by
+      have h : (rest.length + 1) + i = (rest.length + i) + 1 := by omega
+      simp only [List.cons_append, List.length_cons, h, envGet]
+      exact envGet_append_right rest env i
+
+/-- Agreement between live incoming caller stack-arg SSA IDs in `stackArgs` and concrete entry
+    caller-stack values `stackVals`. -/
+structure StackArgsRel (lay : FrameLayout) (stackVals : List (BitVec 64))
+    (stackArgs : List (Option Nat)) (nextId : Nat) (env : List Val) : Prop where
+  len : stackArgs.length = lay.numStackArgs
+  ok : ∀ (idx id : Nat), (stackArgs[idx]?).join = some id →
+    id < nextId ∧ ∃ v : BitVec 64, stackVals[idx]? = some v ∧
+      envGet env (toDeBruijn nextId id) = .i64 v
+
+theorem StackArgsRel.preserve {lay : FrameLayout} {stackVals : List (BitVec 64)}
+    {stackArgs : List (Option Nat)} {nextId nextId' : Nat} {env env' : List Val}
+    (hsa : StackArgsRel lay stackVals stackArgs nextId env)
+    (hlen : env.length = nextId)
+    (hlen' : env'.length = nextId')
+    (hsuf : ∃ pref : List Val, env' = pref ++ env) :
+    StackArgsRel lay stackVals stackArgs nextId' env' := by
+  rcases hsuf with ⟨pref, rfl⟩
+  have hlen_add : nextId' = pref.length + nextId := by
+    rw [← hlen', List.length_append, hlen]
+  refine ⟨hsa.len, fun idx id hget => ?_⟩
+  obtain ⟨hid_lt, v, hv_get, henv⟩ := hsa.ok idx id hget
+  refine ⟨by omega, v, hv_get, ?_⟩
+  have hdb : toDeBruijn nextId' id = pref.length + toDeBruijn nextId id := by
+    unfold toDeBruijn; omega
+  rw [hdb, envGet_append_right]
+  exact henv
+
+theorem StackArgsRel.mono_env {lay : FrameLayout} {stackVals : List (BitVec 64)}
+    {stackArgs : List (Option Nat)} {nextId nextId' : Nat} {env env' : List Val}
+    (hsa : StackArgsRel lay stackVals stackArgs nextId env)
+    (hle : nextId ≤ nextId')
+    (hpres : ∀ id, id < nextId → envGet env' (toDeBruijn nextId' id) = envGet env (toDeBruijn nextId id)) :
+    StackArgsRel lay stackVals stackArgs nextId' env' :=
+  ⟨hsa.len, fun idx id hget =>
+    let ⟨hid_lt, v, hv, henv⟩ := hsa.ok idx id hget
+    ⟨Nat.lt_of_lt_of_le hid_lt hle, v, hv, (hpres id hid_lt).trans henv⟩⟩
 
 end VDec.Lift

@@ -73,20 +73,40 @@ theorem cliRunElf_eq_none_of_unmatched {elf : ElfImage} {addrs : CliElfAddrs}
   unfold cliRunElf CryptoVerification.SignalSession.cliRun
   split
   · next h =>
-    obtain ⟨o, s0', hload', _hterm, hpart⟩ := h
+    obtain ⟨o, s0', hload', hruns⟩ := h
     rw [hload] at hload'
     injection hload' with hs0
     subst hs0
     obtain ⟨sf, hsteps, htermOut⟩ := hexit
-    rcases hpart sf hsteps with ⟨out', htermOut', hmatch⟩ | ⟨_, hfalse⟩ | ⟨hrun, _⟩
-    · have hout_eq : out = out' := by
-        rcases htermOut with ⟨c1, hs1, rfl⟩ | ⟨g1, hs1, rfl⟩ <;>
-          rcases htermOut' with ⟨c2, hs2, rfl⟩ | ⟨g2, hs2, rfl⟩ <;>
-          rw [hs1] at hs2 <;> cases hs2 <;> rfl
-      subst hout_eq
-      exact False.elim (hunmatched o hmatch)
-    · exact False.elim hfalse
-    · rcases htermOut with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> rw [hrun] at hs <;> cases hs
+    have haux : ∀ {s : Arm64.State} {tr : List Arm64.Effect},
+        Arm64.StepReachesTrace Arm64.Program.pureMem (fun s' _ =>
+          (∃ out', Arm64.Process.ProcessTerminatedOutcome s' out' ∧ OutcomeMatchesProcess o out' ∧ True) ∨
+          (s'.status = .OutOfMemory ∧ False)) s tr →
+        Arm64.Steps Arm64.Program.pureMem s sf → OutcomeMatchesProcess o out := by
+      intro s tr hreach
+      induction hreach with
+      | @here s _ hdone =>
+        intro hst
+        rcases hdone with ⟨out', htermOut', hmatch, _⟩ | ⟨_, hfalse⟩
+        · cases hst with
+          | refl =>
+            have hout_eq : out = out' := by
+              rcases htermOut with ⟨c1, hs1, rfl⟩ | ⟨g1, hs1, rfl⟩ <;>
+                rcases htermOut' with ⟨c2, hs2, rfl⟩ | ⟨g2, hs2, rfl⟩ <;>
+                rw [hs1] at hs2 <;> cases hs2 <;> rfl
+            exact hout_eq ▸ hmatch
+          | step h1 _ =>
+            have hrun : s.status = .Running := by cases h1 <;> assumption
+            rcases htermOut' with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> rw [hrun] at hs <;> cases hs
+        · exact False.elim hfalse
+      | step hrun _ _ ih =>
+        intro hst
+        cases hst with
+        | refl =>
+          rcases htermOut with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> rw [hrun] at hs <;> cases hs
+        | step h1 hrest =>
+          exact ih _ h1 hrest
+    exact False.elim (hunmatched o (haux hruns hsteps))
   · rfl
 
 /-- Generic 2-call (`init` + unmatched `send`) refutation of `CliElfProgressLegacy` with zero

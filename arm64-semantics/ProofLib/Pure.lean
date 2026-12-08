@@ -12,9 +12,11 @@ module
 public import Arm64.Trusted.Pure
 public import ProofLib.Pure.Align
 public import ProofLib.Pure.Bytes
+public import ProofLib.Pure.BitOps
 public import ProofLib.Pure.Slice
 public import ProofLib.Pure.Ascii
 public import ProofLib.Pure.SimdLanes
+public import ProofLib.Pure.Limbs
 public import ProofLib.Pure.Protobuf
 
 /-!
@@ -22,9 +24,10 @@ public import ProofLib.Pure.Protobuf
 
 - **Layer / Role**: Untrusted pure proof library barrel (`ProofLib.Pure`, `Init` +
   `Arm64.Trusted.Pure` only, enforced by `pure-import-boundary`).
-- **Purpose**: Re-exports `Arm64.Trusted.Pure` together with `ProofLib.Pure.{Align, Bytes, Slice,
-  Ascii}` (`namespace Carbon.Pure`) for use by pure functional models (`**/Proofs/Pure/**`) and
-  higher-level `ProofLib` layers without importing AArch64 ISA/Process state or separation logic.
+- **Purpose**: Re-exports `Arm64.Trusted.Pure` together with `ProofLib.Pure.{Align, Bytes, BitOps,
+  Slice, Ascii, SimdLanes, Limbs, Protobuf}` (`namespace AtomSep.Pure`) for use by pure functional
+  models (`**/Proofs/Pure/**`) and higher-level `ProofLib` layers without importing AArch64
+  ISA/Process state or separation logic.
 -/
 
 @[expose] public section

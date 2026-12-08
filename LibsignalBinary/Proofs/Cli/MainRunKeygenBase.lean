@@ -59,11 +59,11 @@ public section
 namespace LibsignalBinary.Proofs.Cli.MainRunKeygenBase
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac GName AbiSpec AbiCallOk MachineRegs
   emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngBlock)
 open CryptoGames.LibsignalSession (PublicKey PrivateKey IdentityKey KeyPair)
 open CryptoGames.MLKEM (Kyber1024KeyGenTerminates kyber1024KeyPair toByteVec)
@@ -94,7 +94,7 @@ open LibsignalBinary.Proofs.Protocol.PoolAlloc5a (poolAllocPhys)
 open LibsignalBinary.Proofs.Protocol.PoolAlloc5d (poolAllocSlots6400)
 open LibsignalBinary.Proofs.Protocol.PoolAlloc5c1 (DeserHeap0)
 open LibsignalBinary.Proofs.Protocol.KeygenCodecsDefs (ProtocolKeygenContracts)
-open LibsignalBinary.Proofs.Cli.Coins (CoinsState)
+open LibsignalBinary.Proofs.Cli.Coins (CoinsState coinsDraw)
 open LibsignalBinary.Proofs.Cli.ExtDepsTypes (
   decimalBytes pathBytes addressTextBytes
   SignedPreKeyRecordStructureOwn DirOwn StoresState StoresOwn
@@ -369,19 +369,7 @@ without dealloc refund). -/
       (remPhys - spkEncodeToVecPoolPhys rec)
       (remSlots6400 - spkEncodeToVecPoolSlots6400 rec)
 
-@[simp] theorem cliSpkEncodeToVecDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr recPtr : BitVec 64) (dq : Dfrac) (rec : SignedPreKeyRecordStructure)
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (cliSpkEncodeToVecDeserSpec γ pl sretPtr recPtr dq rec
-      gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cliSpkEncodeToVecDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr recPtr : BitVec 64) (dq : Dfrac) (rec : SignedPreKeyRecordStructure)
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (cliSpkEncodeToVecDeserSpec γ pl sretPtr recPtr dq rec
-      gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cliSpkEncodeToVecDeserSpec
 
 /-- `<KyberPreKeyRecord as GenericSignedPreKey>::new(sretPtr @ x0, id @ w1, kpPtr @ x2,
 sigPtr @ x3, sigLen @ x4)` (`88` B `SignedPreKeyRecordStructureOwn` with `timestamp = 0#64`)
@@ -412,21 +400,7 @@ on `DeserHeap0` (`C08`). -/
       (remPhys - kyberPreKeyNewPoolPhys ek.length dk.length sig.length)
       (remSlots6400 - kyberPreKeyNewPoolSlots6400 ek.length dk.length sig.length)
 
-@[simp] theorem cliKyberPreKeyNewDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr kpPtr sigPtr : BitVec 64) (dqK dqS : Dfrac)
-    (id : BitVec 32) (ek dk sig : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (cliKyberPreKeyNewDeserSpec γ pl sretPtr kpPtr sigPtr dqK dqS id ek dk sig
-      gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cliKyberPreKeyNewDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr kpPtr sigPtr : BitVec 64) (dqK dqS : Dfrac)
-    (id : BitVec 32) (ek dk sig : List (BitVec 8))
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (cliKyberPreKeyNewDeserSpec γ pl sretPtr kpPtr sigPtr dqK dqS id ek dk sig
-      gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cliKyberPreKeyNewDeserSpec
 
 /-- `OneTimePreKeyFiles::save(sretPtr @ x0, dirPtr @ x1, id @ w2, recPtr @ x3)` on `DeserHeap0`
 (`C09`). -/
@@ -456,21 +430,7 @@ on `DeserHeap0` (`C08`). -/
       (remPhys - opkSavePoolPhys pubBytes.length privBytes.length changed.length)
       (remSlots6400 - opkSavePoolSlots6400 pubBytes.length privBytes.length changed.length)
 
-@[simp] theorem cliOneTimePreKeyFilesSaveDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr dirPtr pathPtr recPtr : BitVec 64) (pathLen : Nat) (dq : Dfrac)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (id recId : BitVec 32)
-    (pubB privB : List (BitVec 8)) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (cliOneTimePreKeyFilesSaveDeserSpec γ pl sretPtr dirPtr pathPtr recPtr pathLen dq
-      ch id recId pubB privB gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cliOneTimePreKeyFilesSaveDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr dirPtr pathPtr recPtr : BitVec 64) (pathLen : Nat) (dq : Dfrac)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (id recId : BitVec 32)
-    (pubB privB : List (BitVec 8)) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (cliOneTimePreKeyFilesSaveDeserSpec γ pl sretPtr dirPtr pathPtr recPtr pathLen dq
-      ch id recId pubB privB gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cliOneTimePreKeyFilesSaveDeserSpec
 
 /-- `KyberPreKeyFiles::save_one_time(sretPtr @ x0, kyberFilesPtr @ x1, id @ w2, recPtr @ x3)`
 (updates `one_time` `DirOwn` at `kyberFilesPtr + 0`) on `DeserHeap0` (`C09`). -/
@@ -499,21 +459,7 @@ on `DeserHeap0` (`C08`). -/
       (remPhys - kpkSaveOtPoolPhys rec changed.length)
       (remSlots6400 - kpkSaveOtPoolSlots6400 rec changed.length)
 
-@[simp] theorem cliKyberPreKeyFilesSaveOneTimeDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr kfPtr pathPtr recPtr : BitVec 64) (pathLen : Nat) (dq : Dfrac)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (id : BitVec 32)
-    (rec : SignedPreKeyRecordStructure) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (cliKyberPreKeyFilesSaveOneTimeDeserSpec γ pl sretPtr kfPtr pathPtr recPtr pathLen dq
-      ch id rec gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cliKyberPreKeyFilesSaveOneTimeDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr kfPtr pathPtr recPtr : BitVec 64) (pathLen : Nat) (dq : Dfrac)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (id : BitVec 32)
-    (rec : SignedPreKeyRecordStructure) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (cliKyberPreKeyFilesSaveOneTimeDeserSpec γ pl sretPtr kfPtr pathPtr recPtr pathLen dq
-      ch id rec gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cliKyberPreKeyFilesSaveOneTimeDeserSpec
 
 /-- `KyberPreKeyFiles::save_last_resort(sretPtr @ x0, kyberFilesPtr @ x1, recPtr @ x2)`
 (updates `last_resort` `DirOwn` at `kyberFilesPtr + 40#64` under hardcoded filename `"1"`)
@@ -544,21 +490,7 @@ on `DeserHeap0` (`C09`). -/
       (remPhys - kpkSaveLrPoolPhys rec changed.length)
       (remSlots6400 - kpkSaveLrPoolSlots6400 rec changed.length)
 
-@[simp] theorem cliKyberPreKeyFilesSaveLastResortDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr kfPtr pathPtr recPtr : BitVec 64) (pathLen : Nat) (dq : Dfrac)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (rec : SignedPreKeyRecordStructure)
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (cliKyberPreKeyFilesSaveLastResortDeserSpec γ pl sretPtr kfPtr pathPtr recPtr pathLen dq
-      ch rec gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cliKyberPreKeyFilesSaveLastResortDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr kfPtr pathPtr recPtr : BitVec 64) (pathLen : Nat) (dq : Dfrac)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (rec : SignedPreKeyRecordStructure)
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (cliKyberPreKeyFilesSaveLastResortDeserSpec γ pl sretPtr kfPtr pathPtr recPtr pathLen dq
-      ch rec gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cliKyberPreKeyFilesSaveLastResortDeserSpec
 
 /-- `PublicFiles::one_time_pre_key(sretPtr @ x0, pubDirPtr @ x1, recPtr @ x2)` on `DeserHeap0`
 (`C10`). -/
@@ -588,21 +520,7 @@ on `DeserHeap0` (`C09`). -/
       (remPhys - pubOpkPoolPhys changed.length)
       (remSlots6400 - pubOpkPoolSlots6400 changed.length)
 
-@[simp] theorem cliPublicFilesOneTimePreKeyDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr pubDirPtr pathPtr recPtr : BitVec 64) (pathLen : Nat) (dq : Dfrac)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (pk : PublicKey) (privB : List (BitVec 8))
-    (id : BitVec 32) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (cliPublicFilesOneTimePreKeyDeserSpec γ pl sretPtr pubDirPtr pathPtr recPtr pathLen dq
-      ch pk privB id gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cliPublicFilesOneTimePreKeyDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr pubDirPtr pathPtr recPtr : BitVec 64) (pathLen : Nat) (dq : Dfrac)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (pk : PublicKey) (privB : List (BitVec 8))
-    (id : BitVec 32) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (cliPublicFilesOneTimePreKeyDeserSpec γ pl sretPtr pubDirPtr pathPtr recPtr pathLen dq
-      ch pk privB id gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cliPublicFilesOneTimePreKeyDeserSpec
 
 /-- `PublicFiles::kyber_pre_key(sretPtr @ x0, pubDirPtr @ x1, subdirPtr @ x2, subdirLen @ x3,
 recPtr @ x4)` on `DeserHeap0` (`C11`). -/
@@ -639,23 +557,7 @@ recPtr @ x4)` on `DeserHeap0` (`C11`). -/
       (remPhys - pubKyberPoolPhys subdirBytes.length changed.length)
       (remSlots6400 - pubKyberPoolSlots6400 subdirBytes.length changed.length)
 
-@[simp] theorem cliPublicFilesKyberPreKeyDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr pubDirPtr pathPtr subdirPtr recPtr : BitVec 64) (pathLen : Nat)
-    (dqS dqR : Dfrac) (ch : List (List (BitVec 8) × List (BitVec 8)))
-    (sub : List (BitVec 8)) (rec : SignedPreKeyRecordStructure)
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (cliPublicFilesKyberPreKeyDeserSpec γ pl sretPtr pubDirPtr pathPtr subdirPtr recPtr
-      pathLen dqS dqR ch sub rec gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cliPublicFilesKyberPreKeyDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr pubDirPtr pathPtr subdirPtr recPtr : BitVec 64) (pathLen : Nat)
-    (dqS dqR : Dfrac) (ch : List (List (BitVec 8) × List (BitVec 8)))
-    (sub : List (BitVec 8)) (rec : SignedPreKeyRecordStructure)
-    (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (cliPublicFilesKyberPreKeyDeserSpec γ pl sretPtr pubDirPtr pathPtr subdirPtr recPtr
-      pathLen dqS dqR ch sub rec gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cliPublicFilesKyberPreKeyDeserSpec
 
 /-- Named-field contract bundle for all 8 new non-crypto `CliAtoms` (`C07`–`C11`). -/
 structure CliKeygenAtomContracts (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -740,15 +642,7 @@ heap allocations, consumes `32` bytes from `CoinsState`, aligned with `KeygenCry
     ptsTo nextPtr dqTape (tape.take nowLen) ∗
     CoinsState pl dqTape (nextPtr + BitVec.ofNat 64 nowLen) (tape.drop nowLen)
 
-@[simp] theorem keyPairGenerateSpec_frameX16 (pl : LinkPlacement)
-    (sretPtr rngPtr nextPtr : BitVec 64) (dq : Dfrac) (tape : List (BitVec 8)) :
-    (keyPairGenerateSpec pl sretPtr rngPtr nextPtr dq tape).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem keyPairGenerateSpec_frameX30 (pl : LinkPlacement)
-    (sretPtr rngPtr nextPtr : BitVec 64) (dq : Dfrac) (tape : List (BitVec 8)) :
-    (keyPairGenerateSpec pl sretPtr rngPtr nextPtr dq tape).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames keyPairGenerateSpec
 
 /-- `PrivateKey::calculate_signature_for_multipart_message::<Coins>(sretPtr @ x0, skPtr @ x1,
 msgPtr @ x2, msgLen @ x3, rngPtr @ x4)` on `DeserHeap0` (allocates `64` B `Box<[u8]>`, consumes
@@ -780,19 +674,7 @@ msgPtr @ x2, msgLen @ x3, rngPtr @ x4)` on `DeserHeap0` (allocates `64` B `Box<[
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor
       (remPhys - poolAllocPhys 64) (remSlots6400 - poolAllocSlots6400 64)
 
-@[simp] theorem xeddsaSignDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (sretPtr skPtr msgPtr rngPtr nextPtr : BitVec 64) (dqSk dqM dqT : Dfrac)
-    (sk : PrivateKey) (msg tape : List (BitVec 8)) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (xeddsaSignDeserSpec γ pl sretPtr skPtr msgPtr rngPtr nextPtr dqSk dqM dqT sk msg tape
-      gid0 ma0 m0 paF saF rp rs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem xeddsaSignDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (sretPtr skPtr msgPtr rngPtr nextPtr : BitVec 64) (dqSk dqM dqT : Dfrac)
-    (sk : PrivateKey) (msg tape : List (BitVec 8)) (gid0 ma0 m0 paF saF rp rs : Nat) :
-    (xeddsaSignDeserSpec γ pl sretPtr skPtr msgPtr rngPtr nextPtr dqSk dqM dqT sk msg tape
-      gid0 ma0 m0 paF saF rp rs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames xeddsaSignDeserSpec
 
 /-- Unconditional `mlkem1024::kyber::generate_key_pair(outPtr @ x8, seedPtr @ x0)` specification
 under `SampleNttExcuseCtx` (`4,736` B indirect output `[dk(3168) ‖ ek(1568)]` matching
@@ -811,15 +693,8 @@ under `SampleNttExcuseCtx` (`4,736` B indirect output `[dk(3168) ‖ ek(1568)]` 
     ptsTo outPtr .full (dk ++ ek) ∗
     ptsTo seedPtr dqSeed seed.toList
 
-@[simp] theorem kyberGenerateKeyPairUncondSpec_frameX16
-    (outPtr seedPtr : BitVec 64) (dq : Dfrac) (seed : List.Vector (BitVec 8) 64) :
-    (kyberGenerateKeyPairUncondSpec outPtr seedPtr dq seed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem kyberGenerateKeyPairUncondSpec_frameX30
-    (outPtr seedPtr : BitVec 64) (dq : Dfrac) (seed : List.Vector (BitVec 8) 64) :
-    (kyberGenerateKeyPairUncondSpec outPtr seedPtr dq seed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+set_option maxRecDepth 4096 in
+#derive_abi_frames kyberGenerateKeyPairUncondSpec
 
 /-- Named-field crypto callee bundle consumed by `MainRunKeygen*` (populated by `S0-2`
 `KeygenCryptoDefs` and `KyberKeyGenTop`/`KyberKeyGenSampleDiv`). -/
@@ -1059,5 +934,144 @@ structure KeygenMidLoopInv (pl : LinkPlacement) (γ : GName) where
   Sha512HwStorageInv pl ∗
   DeserHeap0 γ pl inv.gid0 inv.ma0 inv.m0 inv.paFloor inv.saFloor
     mid.remPhysMid mid.remSlotsMid
+
+/-! ## 5. Shared Pure Scalar-Clamp & Tape-Slice Helpers -/
+
+theorem clamp_split32 {raw : List (BitVec 8)} (h32 : raw.length = 32) :
+    ∃ b0 mid30 b31, mid30.length = 30 ∧
+      raw = [b0] ++ mid30 ++ [b31] ∧
+      (clampScalar ⟨raw, h32⟩).toList =
+        [b0 &&& 0xf8#8] ++ mid30 ++ [(b31 &&& 0x7f#8) ||| 0x40#8] := by
+  rcases raw with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | ⟨b4, _ | ⟨b5, _ | ⟨b6, _ | ⟨b7,
+    _ | ⟨b8, _ | ⟨b9, _ | ⟨b10, _ | ⟨b11, _ | ⟨b12, _ | ⟨b13, _ | ⟨b14, _ | ⟨b15,
+    _ | ⟨b16, _ | ⟨b17, _ | ⟨b18, _ | ⟨b19, _ | ⟨b20, _ | ⟨b21, _ | ⟨b22, _ | ⟨b23,
+    _ | ⟨b24, _ | ⟨b25, _ | ⟨b26, _ | ⟨b27, _ | ⟨b28, _ | ⟨b29, _ | ⟨b30, _ | ⟨b31,
+    _ | _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;> try (exfalso; simp at h32; done)
+  exact ⟨b0, [b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15,
+    b16, b17, b18, b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30], b31, rfl, rfl, rfl⟩
+
+theorem clampScalar_idem (v : List.Vector (BitVec 8) 32) :
+    clampScalar (clampScalar v) = clampScalar v := by
+  rcases v with ⟨raw, h32⟩
+  rcases clamp_split32 h32 with ⟨b0, mid30, b31, hmid30, _, hcl_eq⟩
+  apply Subtype.ext
+  have hcl32 : (clampScalar ⟨raw, h32⟩).toList.length = 32 := (clampScalar ⟨raw, h32⟩).2
+  rcases clamp_split32 hcl32 with ⟨c0, cmid, c31, hcmid, hceq, hc2⟩
+  change (clampScalar ⟨(clampScalar ⟨raw, h32⟩).toList, hcl32⟩).toList = (clampScalar ⟨raw, h32⟩).toList
+  rw [hc2]
+  have hjoin : [b0 &&& 0xf8#8] ++ mid30 ++ [(b31 &&& 0x7f#8) ||| 0x40#8] =
+      [c0] ++ cmid ++ [c31] := hcl_eq.symm.trans hceq
+  have hc0 : c0 = b0 &&& 0xf8#8 := by
+    have := congrArg (fun l => l.getD 0 0#8) hjoin; simpa [List.getD] using this.symm
+  have hc31 : c31 = (b31 &&& 0x7f#8) ||| 0x40#8 := by
+    have := congrArg (fun l => l.getD 31 0#8) hjoin; simp [List.getD, hmid30, hcmid] at this; exact this.symm
+  have hcm : cmid = mid30 := by
+    have := congrArg (fun l => (l.drop 1).take 30) hjoin; simp [hmid30, hcmid] at this; exact this.symm
+  rw [hc0, hc31, hcm, hcl_eq]
+  have hb0 : (b0 &&& 0xf8#8) &&& 0xf8#8 = b0 &&& 0xf8#8 := by rw [BitVec.and_assoc]; rfl
+  have hb31 : (((b31 &&& 0x7f#8) ||| 0x40#8) &&& 0x7f#8) ||| 0x40#8 = (b31 &&& 0x7f#8) ||| 0x40#8 := by
+    ext i hi; simp only [BitVec.getElem_or, BitVec.getElem_and]
+    match i, hi with | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => simp
+  rw [hb0, hb31]
+
+theorem coinsDraw_eq_tapeSliceVec (tape : List (BitVec 8)) (off len : Nat) :
+    (coinsDraw (tape.drop off) len).1 = (tapeSliceVec tape off len).toList := by
+  dsimp only [coinsDraw, tapeSliceVec, toByteVec, List.Vector.toList]
+  apply List.ext_getElem
+  · simp
+  · intro i h1 h2
+    simp only [List.length_map, List.length_range] at h2
+    simp only [List.getElem_append, List.length_take, List.getElem_take,
+      List.getElem_replicate, List.getElem_map, List.getElem_range, List.getD_eq_getElem?_getD]
+    by_cases hi : i < (tape.drop off).length
+    · simp only [List.length_drop] at hi
+      have htake_len : i < ((tape.drop off).take len).length := by simp; omega
+      rw [List.getElem?_eq_getElem htake_len]; simp [hi, h2]
+    · simp only [List.length_drop] at hi
+      have hge : ((tape.drop off).take len).length ≤ i := by simp; omega
+      rw [List.getElem?_eq_none hge]; simp [hi]
+
+theorem tapeSliceVec_drop (tape : List (BitVec 8)) (off len : Nat) :
+    tapeSliceVec (tape.drop off) 0 len = tapeSliceVec tape off len := by
+  simp only [tapeSliceVec, List.drop_zero]
+
+theorem keygenCurveKeyPair_pub_eq (tape : List (BitVec 8)) (off : Nat) :
+    CryptoGames.RFC7748.x25519Pubkey (clampScalar (tapeSliceVec tape off 32)).toList =
+      (keygenCurveKeyPair tape off).publicKey.bytes.toList := by
+  unfold keygenCurveKeyPair keyPairOf realPEParams CryptoVerification.SignalSession.realCrypto
+    CryptoGames.RFC7748.x25519PubFromSecretRef
+  dsimp only; rw [clampScalar_idem]; rfl
+
+theorem keygenCurveKeyPair_priv_eq (tape : List (BitVec 8)) (off : Nat) :
+    (clampScalar (tapeSliceVec tape off 32)).toList =
+      (keygenCurveKeyPair tape off).privateKey.bytes.toList := by
+  unfold keygenCurveKeyPair keyPairOf; dsimp only; rw [clampScalar_idem]
+
+theorem ptsTo_32_split_u128 (ptr : BitVec 64) (dq : Dfrac) {bs : List (BitVec 8)}
+    (hlen : bs.length = 32) :
+    ptsTo ptr dq bs =
+      (AtomSep.ptsToU128 ptr dq (Arm64.word128OfBytesLE bs 0) ∗
+       AtomSep.ptsToU128 (ptr + 16#64) dq (Arm64.word128OfBytesLE bs 16)) := by
+  have hdrop_len : (bs.drop 16).length ≤ 16 := by simp [hlen]
+  have hbs : bs = (bs.drop 0).take 16 ++ (bs.drop 16).take 16 := by
+    simp only [List.drop_zero]
+    rw [List.take_of_length_le hdrop_len, List.take_append_drop]
+  have h0 := AtomSep.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 0) (by omega)
+  have h16 := AtomSep.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 16) (by omega)
+  have hlen0 : ((bs.drop 0).take 16).length = 16 := by simp [hlen]
+  have happ := AtomSep.ptsTo_append (addr := ptr) (dq := dq)
+    (bs1 := (bs.drop 0).take 16) (bs2 := (bs.drop 16).take 16) (by simp [hlen])
+  rw [← hbs, hlen0, ← h0, ← h16] at happ
+  exact happ
+
+theorem pack_rustVecU8_exact {γ : GName} (hdrPtr bufPtr : BitVec 64) (bs : List (BitVec 8))
+    (hhdr : hdrPtr.toNat + 24 ≤ 2 ^ 64) (hlen_pos : bs.length ≠ 0) (hlen63 : bs.length < 2 ^ 63)
+    (hbuf_ne : bufPtr ≠ 0#64) (hbuf_bnd : bufPtr.toNat + bs.length ≤ 2 ^ 64) :
+    (ptsToU64 hdrPtr .full (BitVec.ofNat 64 bs.length) ∗
+     ptsToU64 (hdrPtr + 8#64) .full bufPtr ∗
+     ptsToU64 (hdrPtr + 16#64) .full (BitVec.ofNat 64 bs.length) ∗
+     ptsTo bufPtr .full bs ∗
+     MallocngBlock γ bufPtr bs.length) ⊢
+      RustVecU8Own (MallocngBlock γ) hdrPtr .full bs := by
+  unfold RustVecU8Own
+  refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ bs.length)
+  refine AtomSep.Entails.trans ?_ (AtomSep.sepExists_intro _ bufPtr)
+  refine AtomSep.pure_sepConj_intro_left ⟨hhdr, Nat.le_refl _, hlen63, hbuf_ne, hbuf_bnd⟩ ?_
+  simp only [hlen_pos, ↓reduceIte, Nat.sub_self, AtomSep.ptsToUninit_zero]
+  sep_cancel
+
+theorem reaches_open_resUnit {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {P R : SepProp} {post : BitVec 64 → SepProp}
+    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64)
+    (hperm : P ⊢ ResultNeg2AnyErrOwn block 0 (fun _ _ _ => emp) ptr .full (some ()) ∗ R)
+    (hk : ∀ pad : List (BitVec 8), pad.length = 40 →
+      AtomSep.Reaches onExit pc
+        (ptsToU64 ptr .full Protocol.DefsLayout.resultOkNeg2Word ∗ ptsTo (ptr + 8#64) .full pad ∗ R) post) :
+    AtomSep.Reaches onExit pc P post := by
+  refine AtomSep.Reaches.mono_pre hperm ?_
+  dsimp only [ResultNeg2AnyErrOwn]
+  rw [AtomSep.sepExists_sepConj_left]
+  apply AtomSep.Reaches.exists_left; intro pad
+  rw [AtomSep.sepConj_assoc]
+  apply AtomSep.Reaches.pure_left; rintro ⟨_, _, hpad⟩
+  exact AtomSep.Reaches.mono_pre (by sep_cancel) (hk pad hpad)
+
+theorem reaches_forget_resUnit {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
+    {P R : SepProp} {post : BitVec 64 → SepProp}
+    (ptr : BitVec 64) {pad : List (BitVec 8)} (hpad : pad.length = 40)
+    (hperm : P ⊢ (ptsToU64 ptr .full Protocol.DefsLayout.resultOkNeg2Word ∗ ptsTo (ptr + 8#64) .full pad) ∗ R)
+    (hk : AtomSep.Reaches onExit pc (ptsToUninit ptr 48 ∗ R) post) :
+    AtomSep.Reaches onExit pc P post := by
+  refine AtomSep.Reaches.mono_pre hperm ?_
+  have h1 : ptsToU64 ptr .full Protocol.DefsLayout.resultOkNeg2Word ⊢ |==> ptsToUninit ptr 8 :=
+    AtomSep.ptsTo_uninit_of_full ptr (Arm64.leBytes64 Protocol.DefsLayout.resultOkNeg2Word)
+  have h2 : ptsTo (ptr + 8#64) .full pad ⊢ |==> ptsToUninit (ptr + 8#64) 40 := by
+    rw [← hpad]; exact AtomSep.ptsTo_uninit_of_full (ptr + 8#64) pad
+  have h12 : (ptsToU64 ptr .full Protocol.DefsLayout.resultOkNeg2Word ∗ ptsTo (ptr + 8#64) .full pad) ⊢
+      |==> ptsToUninit ptr 48 := by
+    have h := AtomSep.Entails.trans (AtomSep.sepConj_mono h1 h2) (AtomSep.bupd_sepConj _ _)
+    rw [(AtomSep.ptsToUninit_add (addr := ptr) (m := 8) (n := 40) (by decide)).symm] at h; exact h
+  exact AtomSep.Reaches.bupd_left
+    (AtomSep.Entails.trans (AtomSep.sepConj_mono h12 (AtomSep.bupd_intro R)) (AtomSep.bupd_sepConj _ _)) hk
 
 end LibsignalBinary.Proofs.Cli.MainRunKeygenBase

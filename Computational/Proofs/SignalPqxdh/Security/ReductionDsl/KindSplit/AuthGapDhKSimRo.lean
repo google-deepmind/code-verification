@@ -170,59 +170,36 @@ private def simConsFgAndLogVal (sim : (embedTy fgSimTy).denote)
   (sim.1, (fgPatchEntryOfPkDk pk dk :: sim.2.1, (sim.2.2.1, (sim.2.2.2.1,
     (sec :: sim.2.2.2.2.1, sim.2.2.2.2.2)))))
 
+private theorem liftExpr2_eval {a b c : Ty pqSig} {Γ : List (Ty pqAtomicSig)}
+    (e : Expr pqxdhOps [a, b] c) (e0 : Expr pqAtomicOps Γ (embedTy a))
+    (e1 : Expr pqAtomicOps Γ (embedTy b)) (ρ : Env Γ) :
+    (liftExpr2 e e0 e1).eval ρ =
+      (mapExpr e).eval (.cons (e0.eval ρ) (.cons (e1.eval ρ) .nil)) := by
+  simp only [liftExpr2, Expr.eval]
+  rw [exprRename_eval _ Var.succ ρ (.cons (e1.eval ρ) ρ) (fun _ => rfl)]
+  exact exprRename_eval _ wk2 (.cons (e0.eval ρ) (.cons (e1.eval ρ) .nil))
+    (.cons (e0.eval ρ) (.cons (e1.eval ρ) ρ))
+    (fun v => by cases v with | zero => rfl | succ v => cases v with | zero => rfl | succ v => nomatch v)
+
 private theorem simPrependLogE_eval {Γ : List (Ty pqAtomicSig)}
-    (simE : Expr pqAtomicOps Γ (embedTy fgSimTy))
-    (secE : Expr pqAtomicOps Γ (PB 192)) (ρ : Env Γ) :
-    (simPrependLogE simE secE).eval ρ = simConsLogVal (simE.eval ρ) (secE.eval ρ) := by
-  simp only [simPrependLogE, liftExpr2, Expr.eval]
-  rw [exprRename_eval _ Var.succ ρ (.cons (secE.eval ρ) ρ) (fun _ => rfl)]
-  rw [exprRename_eval _ wk2 (.cons (simE.eval ρ) (.cons (secE.eval ρ) .nil))
-    (.cons (simE.eval ρ) (.cons (secE.eval ρ) ρ))
-    (fun v => by
-      cases v with
-      | zero => rfl
-      | succ v => cases v with
-        | zero => rfl
-        | succ v => nomatch v)]
-  rfl
+    (simE : Expr pqAtomicOps Γ (embedTy fgSimTy)) (secE : Expr pqAtomicOps Γ (PB 192)) (ρ : Env Γ) :
+    (simPrependLogE simE secE).eval ρ = simConsLogVal (simE.eval ρ) (secE.eval ρ) :=
+  liftExpr2_eval (b := B 192) _ simE secE ρ
 
 private theorem simPrependRawAndLogE_eval {Γ : List (Ty pqAtomicSig)}
     (simE : Expr pqAtomicOps Γ (embedTy fgSimTy))
-    (secDkE : Expr pqAtomicOps Γ (.prod (PB 192) (drKeyT (ℓ := 0) (Pt := Empty))))
-    (ρ : Env Γ) :
+    (secDkE : Expr pqAtomicOps Γ (.prod (PB 192) (drKeyT (ℓ := 0) (Pt := Empty)))) (ρ : Env Γ) :
     (simPrependRawAndLogE simE secDkE).eval ρ =
-      simConsRawAndLogVal (simE.eval ρ) (secDkE.eval ρ).1 (secDkE.eval ρ).2 := by
-  simp only [simPrependRawAndLogE, liftExpr2, Expr.eval]
-  rw [exprRename_eval _ Var.succ ρ (.cons (secDkE.eval ρ) ρ) (fun _ => rfl)]
-  rw [exprRename_eval _ wk2 (.cons (simE.eval ρ) (.cons (secDkE.eval ρ) .nil))
-    (.cons (simE.eval ρ) (.cons (secDkE.eval ρ) ρ))
-    (fun v => by
-      cases v with
-      | zero => rfl
-      | succ v => cases v with
-        | zero => rfl
-        | succ v => nomatch v)]
-  rfl
+      simConsRawAndLogVal (simE.eval ρ) (secDkE.eval ρ).1 (secDkE.eval ρ).2 :=
+  liftExpr2_eval (b := .prod (B 192) drKeyTy) _ simE secDkE ρ
 
 private theorem simPrependFgAndLogE_eval {Γ : List (Ty pqAtomicSig)}
     (simE : Expr pqAtomicOps Γ (embedTy fgSimTy))
-    (pkSecDkE : Expr pqAtomicOps Γ
-      (.prod (embedTy patchKeyTy) (.prod (PB 192) (drKeyT (ℓ := 0) (Pt := Empty)))))
+    (pkSecDkE : Expr pqAtomicOps Γ (.prod (embedTy patchKeyTy) (.prod (PB 192) (drKeyT (ℓ := 0) (Pt := Empty)))))
     (ρ : Env Γ) :
     (simPrependFgAndLogE simE pkSecDkE).eval ρ =
-      simConsFgAndLogVal (simE.eval ρ) (pkSecDkE.eval ρ).1
-        (pkSecDkE.eval ρ).2.1 (pkSecDkE.eval ρ).2.2 := by
-  simp only [simPrependFgAndLogE, liftExpr2, Expr.eval]
-  rw [exprRename_eval _ Var.succ ρ (.cons (pkSecDkE.eval ρ) ρ) (fun _ => rfl)]
-  rw [exprRename_eval _ wk2 (.cons (simE.eval ρ) (.cons (pkSecDkE.eval ρ) .nil))
-    (.cons (simE.eval ρ) (.cons (pkSecDkE.eval ρ) ρ))
-    (fun v => by
-      cases v with
-      | zero => rfl
-      | succ v => cases v with
-        | zero => rfl
-        | succ v => nomatch v)]
-  rfl
+      simConsFgAndLogVal (simE.eval ρ) (pkSecDkE.eval ρ).1 (pkSecDkE.eval ρ).2.1 (pkSecDkE.eval ρ).2.2 :=
+  liftExpr2_eval (b := .prod patchKeyTy (.prod (B 192) drKeyTy)) _ simE pkSecDkE ρ
 
 private def roParsedGuardVal (sec : Bytes) : Bool :=
   (List.take 32 sec == List.take 32 F_X25519) &&
@@ -507,42 +484,38 @@ private theorem legacyCoreArmEval_roQuery_eq (S : Setup) (b : QueryBudget)
     · simp only [h192, ↓reduceIte, bind_assoc, pure_bind]
       refine bind_congr_eq (mkSecretPosC_atomic_eval _ _ (List.take 32 (List.drop 128 sec)) rfl) fun p4v => ?_
       rw [fgStepP4_map_bind_eq b sim sigB sec p1 p2 p3 (some p4v) (List.take 32 (List.drop 160 sec))]
-      refine bind_congr_eq (findML_congr (fun e => ?_) rfl) fun f => ?_
-      · refine entryMatchesC_atomic_eval _ e _
-          (p1, (p2, (p3, (some p4v, List.take 32 (List.drop 160 sec))))) ?_
-        change projVal patchKeyTy (p1, (p2, (p3, (some p4v,
+      refine bind_congr_eq (findML_congr (fun e => entryMatchesC_atomic_eval _ e _
+        (p1, (p2, (p3, (some p4v, List.take 32 (List.drop 160 sec))))) (by
+          change projVal patchKeyTy (p1, (p2, (p3, (some p4v,
             if decide (sec.length = 192) = true then List.take 32 (List.drop 160 sec)
             else List.take 32 (List.drop 128 sec))))) = _
-        simp only [h192, ↓reduceIte]
-      · cases f with
-        | some e => simp only [pure_bind]; rfl
-        | none =>
-          simp only [bind_assoc, pure_bind]
-          refine bind_congr_eq (sampleDrKey96C_atomic_eval _) fun dk => ?_
-          change pure (aDrKeyAtomVal dk,
-              (simConsFgAndLogVal sim (p1, (p2, (p3, (some p4v,
-                if decide (sec.length = 192) = true then List.take 32 (List.drop 160 sec)
-                else List.take 32 (List.drop 128 sec))))) sec dk, sigB)) = _
-          simp only [h192, ↓reduceIte]; rfl
+          simp only [h192, ↓reduceIte])) rfl) fun f => ?_
+      cases f with
+      | some e => simp only [pure_bind]; rfl
+      | none =>
+        simp only [bind_assoc, pure_bind]
+        refine bind_congr_eq (sampleDrKey96C_atomic_eval _) fun dk => ?_
+        change pure (aDrKeyAtomVal dk, (simConsFgAndLogVal sim (p1, (p2, (p3, (some p4v,
+          if decide (sec.length = 192) = true then List.take 32 (List.drop 160 sec)
+          else List.take 32 (List.drop 128 sec))))) sec dk, sigB)) = _
+        simp only [h192, ↓reduceIte]; rfl
     · simp only [h192, Bool.false_eq_true, ↓reduceIte, pure_bind]
       rw [fgStepP4_map_bind_eq b sim sigB sec p1 p2 p3 none (List.take 32 (List.drop 128 sec))]
-      refine bind_congr_eq (findML_congr (fun e => ?_) rfl) fun f => ?_
-      · refine entryMatchesC_atomic_eval _ e _
-          (p1, (p2, (p3, (none, List.take 32 (List.drop 128 sec))))) ?_
-        change projVal patchKeyTy (p1, (p2, (p3, (none,
+      refine bind_congr_eq (findML_congr (fun e => entryMatchesC_atomic_eval _ e _
+        (p1, (p2, (p3, (none, List.take 32 (List.drop 128 sec))))) (by
+          change projVal patchKeyTy (p1, (p2, (p3, (none,
             if decide (sec.length = 192) = true then List.take 32 (List.drop 160 sec)
             else List.take 32 (List.drop 128 sec))))) = _
-        simp only [h192, Bool.false_eq_true, ↓reduceIte]
-      · cases f with
-        | some e => simp only [pure_bind]; rfl
-        | none =>
-          simp only [bind_assoc, pure_bind]
-          refine bind_congr_eq (sampleDrKey96C_atomic_eval _) fun dk => ?_
-          change pure (aDrKeyAtomVal dk,
-              (simConsFgAndLogVal sim (p1, (p2, (p3, (none,
-                if decide (sec.length = 192) = true then List.take 32 (List.drop 160 sec)
-                else List.take 32 (List.drop 128 sec))))) sec dk, sigB)) = _
-          simp only [h192, Bool.false_eq_true, ↓reduceIte]; rfl
+          simp only [h192, Bool.false_eq_true, ↓reduceIte])) rfl) fun f => ?_
+      cases f with
+      | some e => simp only [pure_bind]; rfl
+      | none =>
+        simp only [bind_assoc, pure_bind]
+        refine bind_congr_eq (sampleDrKey96C_atomic_eval _) fun dk => ?_
+        change pure (aDrKeyAtomVal dk, (simConsFgAndLogVal sim (p1, (p2, (p3, (none,
+          if decide (sec.length = 192) = true then List.take 32 (List.drop 160 sec)
+          else List.take 32 (List.drop 128 sec))))) sec dk, sigB)) = _
+        simp only [h192, Bool.false_eq_true, ↓reduceIte]; rfl
   · simp only [hG, Bool.false_eq_true, ↓reduceIte, pure_bind]
     dsimp only [ReductionDsl.AtomicPureOp.eval]
     cases hFind : List.find? (fun p : Bytes × (drKeyT (ℓ := 0) (Pt := Empty)).denote => p.1 == sec)
@@ -818,23 +791,13 @@ theorem fgArmSim_roQuery (S : Setup) (b : QueryBudget) :
         simp only [mem_support_pure_iff] at hout
         rcases hout with ⟨_, rfl, rfl⟩
         obtain ⟨hb0, hb1, hb2, _⟩ := bump_ro_counts (S := S) c sec
-        refine ⟨hInv.counter_inv.bump (.roQuery sec) hroom,
-          hb0.symm ▸ hInv.base_online,
-          hb0.symm ▸ hInv.pows_len,
-          hb0.symm ▸ hInv.resp_len,
-          ?_, ?_,
-          hb0.symm ▸ hb2.symm ▸ hInv.root_shadow,
-          hRawRel', ?_⟩
-        · rw [hb1]
-          have hLog := hInv.log_len
-          simp only [simConsRawAndLogVal, List.length_cons]
-          omega
-        · rw [hb0, hb1]
-          exact ⟨fgTagged, hRel1, hSessLen, by omega, by omega, hValidRo⟩
-        · rw [hb1]
-          have hRaw := hInv.raw_len
-          simp only [simConsRawAndLogVal, List.length_cons]
-          omega
+        have hLog := hInv.log_len; have hRaw := hInv.raw_len
+        exact ⟨hInv.counter_inv.bump (.roQuery sec) hroom, hb0.symm ▸ hInv.base_online,
+          hb0.symm ▸ hInv.pows_len, hb0.symm ▸ hInv.resp_len,
+          by rw [hb1]; simp only [simConsRawAndLogVal, List.length_cons]; omega,
+          by rw [hb0, hb1]; exact ⟨fgTagged, hRel1, hSessLen, by omega, by omega, hValidRo⟩,
+          hb0.symm ▸ hb2.symm ▸ hInv.root_shadow, hRawRel',
+          by rw [hb1]; simp only [simConsRawAndLogVal, List.length_cons]; omega⟩
     | some pk =>
       dsimp only at hout
       obtain ⟨path, hSearch, hInsSpec⟩ :=
@@ -872,37 +835,23 @@ theorem fgArmSim_roQuery (S : Setup) (b : QueryBudget) :
           simp only [mem_support_pure_iff] at hout
           rcases hout with ⟨_, rfl, rfl⟩
           obtain ⟨hb0, hb1, hb2, _⟩ := bump_ro_counts (S := S) c sec
-          refine ⟨hInv.counter_inv.bump (.roQuery sec) hroom,
-            hb0.symm ▸ hInv.base_online,
-            hb0.symm ▸ hInv.pows_len,
-            hb0.symm ▸ hInv.resp_len,
-            ?_, ?_,
-            hb0.symm ▸ hb2.symm ▸ hInv.root_shadow,
-            hInv.raw_rel, ?_⟩
-          · rw [hb1]
-            have hLog := hInv.log_len
-            simp only [simConsFgAndLogVal, List.length_cons]
-            omega
-          · rw [hb0, hb1]
-            refine ⟨⟨auxFgCtr aux, .ro sec, newFE⟩ :: fgTagged,
-              hRelNew, hSessLen, ?_, ?_, ?_⟩
-            · have hRoCons :
-                  (roEntriesOf (fun e : (embedTy fgPatchEntryTy).denote => e.2.2.2.2.2)
-                    (⟨auxFgCtr aux, .ro sec, newFE⟩ :: fgTagged)).length =
-                  (roEntriesOf (fun e : (embedTy fgPatchEntryTy).denote => e.2.2.2.2.2)
-                    fgTagged).length + 1 := rfl
-              rw [hRoCons]
-              omega
-            · simp only [List.length_cons]
-              omega
-            · intro te hte sec' htag
-              rcases List.mem_cons.mp hte with rfl | hmem
-              · cases htag
-                exact roParsedPrePosAtom_some_support hpk dk
-              · exact hValidRo te hmem sec' htag
-          · rw [hb1]
-            have hRaw := hInv.raw_len
-            simp only [simConsFgAndLogVal]
-            omega
+          have hLog := hInv.log_len; have hRaw := hInv.raw_len
+          refine ⟨hInv.counter_inv.bump (.roQuery sec) hroom, hb0.symm ▸ hInv.base_online,
+            hb0.symm ▸ hInv.pows_len, hb0.symm ▸ hInv.resp_len,
+            by rw [hb1]; simp only [simConsFgAndLogVal, List.length_cons]; omega,
+            by rw [hb0, hb1]; exact ⟨⟨auxFgCtr aux, .ro sec, newFE⟩ :: fgTagged, hRelNew, hSessLen,
+              by
+                have hRoCons :
+                    (roEntriesOf (fun e : (embedTy fgPatchEntryTy).denote => e.2.2.2.2.2)
+                      (⟨auxFgCtr aux, .ro sec, newFE⟩ :: fgTagged)).length =
+                    (roEntriesOf (fun e : (embedTy fgPatchEntryTy).denote => e.2.2.2.2.2)
+                      fgTagged).length + 1 := rfl
+                rw [hRoCons]; omega,
+              by simp only [List.length_cons]; omega,
+              fun te hte sec' htag => (List.mem_cons.mp hte).elim
+                (fun h => by subst h; cases htag; exact roParsedPrePosAtom_some_support hpk dk)
+                (fun h => hValidRo te h sec' htag)⟩,
+            hb0.symm ▸ hb2.symm ▸ hInv.root_shadow, hInv.raw_rel,
+            by rw [hb1]; simp only [simConsFgAndLogVal]; omega⟩
 
 end Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKSimRo

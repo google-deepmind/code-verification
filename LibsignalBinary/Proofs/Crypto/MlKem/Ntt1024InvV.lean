@@ -54,10 +54,10 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvV
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac Reaches MachineRegs regsOwn ptsToU128 sepConj sepConj_assoc
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.MLKEM (
   Poly Poly16 polyAdd polySub polyInvNtt vecDotNtt neonInvNttMontgomery16
 )
@@ -138,7 +138,7 @@ private theorem vEncPost_hi_eq (inv e2 mPoly : Poly16) (vIdx : Fin 32) :
 
 /-! ## 1. Shared Encrypt `v` Post-Loop (`subAtom 4230`, `enc +0xa9b4` = `dec +0xe310`) -/
 
-@[expose] def vEncPostAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def vEncPostAtom : AtomSep.ObjLink.CodeAtom :=
   subAtom 4230 (lit_slice_bytes% kyberEncapsNeonAtom 0xa9b4 0x8c)
 theorem vEncPostAtom_len : vEncPostAtom.bytes.length = 0x8c := by decide +kernel
 theorem vEncPostAtom_norel : vEncPostAtom.relocs = [] := rfl
@@ -479,7 +479,7 @@ theorem decVPost_spec
 
 /-! ## 2. Decrypt `w` Post-Loop (`subAtom 4231`, `kyberDecapsNeonAtom +0x3824..+0x38a4`) -/
 
-@[expose] def wDecPostAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def wDecPostAtom : AtomSep.ObjLink.CodeAtom :=
   subAtom 4231 (lit_slice_bytes% kyberDecapsNeonAtom 0x3824 0x80)
 theorem wDecPostAtom_len : wDecPostAtom.bytes.length = 0x80 := by decide +kernel
 theorem wDecPostAtom_norel : wDecPostAtom.relocs = [] := rfl

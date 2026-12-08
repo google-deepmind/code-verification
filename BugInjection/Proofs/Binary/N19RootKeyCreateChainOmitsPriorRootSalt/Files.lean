@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.N19RootKeyCreateChainOmitsPriorRootSalt.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `N19RootKeyCreateChainOmitsPriorRootSalt`. -/
@@ -19,9 +21,19 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.N19RootKeyCreateChainOmitsPriorRootSalt.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.N19RootKeyCreateChainOmitsPriorRootSalt.FastInputs (
-  n19FastKgInpA n19KgFilesA n19FastKgInpB n19KgFilesB n19FastInp0 n19Files0
-  n19FastInp1 n19Files1 n19FastOut1
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.N19RootKeyCreateChainOmitsPriorRootSalt.FastInputs (
+  n19FastKgInpARaw n19FastKgInpBRaw n19FastInp0Raw n19FastInp1Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.N19RootKeyCreateChainOmitsPriorRootSalt.FastInputs (
+  n19KgFilesA n19KgFilesB n19Files0 n19Files1 n19FastOut1
+)
+
+def n19FastKgInpA : Inputs := toCliInputs n19FastKgInpARaw
+def n19FastKgInpB : Inputs := toCliInputs n19FastKgInpBRaw
+def n19FastInp0 : Inputs := toCliInputs n19FastInp0Raw
+def n19FastInp1 : Inputs := toCliInputs n19FastInp1Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.N19RootKeyCreateChainOmitsPriorRootSalt.Files

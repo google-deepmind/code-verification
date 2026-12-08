@@ -18,7 +18,7 @@ public import LibsignalBinary.Proofs.Runtime.StartupCli.Defs
 
 Verifies GCC-compiled `init_tpAtom` (`__init_tp(td)`, `stackNeed := 32`) against `initTpTidSpec`,
 persisting `ptsToU32 (tp - 0xa8#64) .discarded 1#32` (`td->tid = SIM_TID` written after
-`SYS_set_tid_address`) via `Carbon.ptsTo_persist` alongside `tpidrOwn .discarded tp` and `ErrnoOwn`
+`SYS_set_tid_address`) via `AtomSep.ptsTo_persist` alongside `tpidrOwn .discarded tp` and `ErrnoOwn`
 for [LibsignalBinary](../../../../README.md).
 -/
 
@@ -30,12 +30,12 @@ namespace LibsignalBinary.Proofs.Runtime.StartupCli.InitTpTid
 
 open Arm64 ProofLib
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac SepProp SepPersistent Entails AbiCallOk Reaches SimdRegs MachineRegs
+open AtomSep (Dfrac SepProp SepPersistent Entails AbiCallOk Reaches SimdRegs MachineRegs
   ptsTo ptsToU32 ptsToUninit tpidrOwn tpidrOwn_persist ptsTo_persist bupd_mono bupd_frame_r
   bupd_sepConj sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right sepConj_elim_left
   sepConj_elim_right sepExists_intro step_atom_svc_set_tid_address_noReloc)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
-open Carbon.Pure (leBytes32_word32OfBytesLE)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.Pure (leBytes32_word32OfBytesLE)
 open VerifiedLibraries.MuslRust (ErrnoOwn init_tpAtom set_thread_areaAtom libcAtom sysinfoAtom
   setThreadAreaSpec set_thread_area_sym_ok)
 open VerifiedLibraries.MuslRust.Pure (pthreadPrefixBytes tp_sub_0xa4_eq_td_add_0x24)

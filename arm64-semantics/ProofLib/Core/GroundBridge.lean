@@ -36,7 +36,7 @@ set_option autoImplicit false
 
 @[expose] public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64 Arm64.Process
 
@@ -161,7 +161,7 @@ def groundPhysFrag (phys : BitVec 64 → Option GroundCell) : MachineFrag :=
 
 theorem groundPhysFrag_empty : groundPhysFrag (fun _ => none) = Iris.UCMRA.unit :=
   MachineFrag.ext rfl rfl (funext fun _ => rfl) (funext fun _ => rfl) (funext fun _ => rfl)
-    rfl rfl (funext fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl (funext fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
 
 theorem machineRelProp_groundPhysFrag {s : State} {phys : BitVec 64 → Option GroundCell}
     (hm : GroundHeap.PhysMatches phys s.mem) :
@@ -169,7 +169,7 @@ theorem machineRelProp_groundPhysFrag {s : State} {phys : BitVec 64 → Option G
   refine ⟨trivial, trivial, ?_, (fun _ _ h => nomatch h), (fun _ _ h => nomatch h),
     trivial, Nat.zero_le _, (fun _ _ h => nomatch h), Nat.zero_le _,
     trivial, trivial, trivial, trivial, ?_, trivial, trivial,
-    (fun _ h => nomatch h), trivial, trivial, trivial, trivial⟩
+    (fun _ h => nomatch h), trivial, trivial⟩
   · intro a c hc
     dsimp only [groundPhysFrag] at hc
     cases hpa : phys a with
@@ -193,7 +193,7 @@ theorem machineRelProp_groundPhysFrag {s : State} {phys : BitVec 64 → Option G
 theorem groundPhysFrag_op_of_disjoint {h1 h2 : GroundHeap} (hd : h1.Disjoint h2) :
     groundPhysFrag (h1.union h2).phys = groundPhysFrag h1.phys • groundPhysFrag h2.phys := by
   refine MachineFrag.ext rfl rfl ?_ (funext fun _ => rfl) (funext fun _ => rfl)
-    rfl rfl (funext fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl (funext fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   funext a
   change ((h1.union h2).phys a).map groundCellToDataCell =
     ((h1.phys a).map groundCellToDataCell) • ((h2.phys a).map groundCellToDataCell)
@@ -241,7 +241,7 @@ theorem groundNatMapView_validN (h : GroundHeap) (hv : h.GhostValid) (γ : Nat) 
       rw [hfk] at hx; injection hx with heq; subst heq
       exact ⟨Iris.DFrac.valid_own_one, bs, rfl, hv.2.2 γ m k bs ha hfk⟩
 
-/-- Embed a `GroundHeap`'s ghost component into `Carbon.GhostUR` (zero on non-`.authNatMap` schemas). -/
+/-- Embed a `GroundHeap`'s ghost component into `AtomSep.GhostUR` (zero on non-`.authNatMap` schemas). -/
 noncomputable def groundGhostUR (h : GroundHeap) (hv : h.GhostValid) : GhostUR :=
   letI := Classical.propDecidable
   fun s =>
@@ -584,8 +584,8 @@ theorem machineRelProp_op_groundPhys {s : State} {f : MachineFrag}
       ∃ b, physOfDataMem s.mem f.dataMem a = some (.ro b) ∧ phys a = some (.ro b)) :
     MachineRelProp s (f • groundPhysFrag phys) := by
   rcases hrel with ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc,
-    hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, hor, hori, hsm, hsp⟩
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, hsm, hsp⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · simpa [MachineFrag.op_regs, groundPhysFrag, opt_op_none_id] using hregs
   · simpa [MachineFrag.op_tpidr, groundPhysFrag, opt_op_none_id] using htpidr
   · intro a c hc
@@ -668,8 +668,6 @@ theorem machineRelProp_op_groundPhys {s : State} {f : MachineFrag}
     cases hf_b : f.exclBound.bound
     · rw [hf_b] at hk; nomatch hk
     · rw [hf_b] at hk; exact hexcl k (hf_b.trans hk)
-  · simpa [MachineFrag.op_oracle, groundPhysFrag, opt_op_none_id] using hor
-  · simpa [MachineFrag.op_oracleIdx, groundPhysFrag, opt_op_none_id] using hori
   · simpa [MachineFrag.op_sigMask, groundPhysFrag, opt_op_none_id] using hsm
   · simpa [MachineFrag.op_sigPending, groundPhysFrag, opt_op_none_id] using hsp
 
@@ -691,7 +689,7 @@ def frozenPoolFrag (m : Memory) (frozenDom : BitVec 64 → Bool) : MachineFrag w
 theorem frozenPoolFrag_idemp (m : Memory) (frozenDom : BitVec 64 → Bool) :
     frozenPoolFrag m frozenDom • frozenPoolFrag m frozenDom = frozenPoolFrag m frozenDom := by
   refine MachineFrag.ext rfl rfl ?_ ?_ (funext fun _ => rfl)
-    rfl rfl (funext fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl (funext fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   · funext a
     change (frozenPoolFrag m frozenDom).dataMem a • (frozenPoolFrag m frozenDom).dataMem a = _
     dsimp only [frozenPoolFrag]
@@ -714,8 +712,8 @@ theorem machineRelProp_op_frozenPool {s : State} {f : MachineFrag} {frozenDom : 
       (s.mem.perm a = some Perm.rx ∨ s.mem.perm a = some Perm.ro) ∧ s.mem.isLazyFree a = false) :
     MachineRelProp s (frozenPoolFrag s.mem frozenDom • f) := by
   rcases hrel with ⟨hregs, htpidr, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc,
-    hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, hor, hori, hsm, hsp⟩
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, hsm, hsp⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · simpa [MachineFrag.op_regs, frozenPoolFrag, opt_none_op_id] using hregs
   · simpa [MachineFrag.op_tpidr, frozenPoolFrag, opt_none_op_id] using htpidr
   · intro a c hc
@@ -811,8 +809,6 @@ theorem machineRelProp_op_frozenPool {s : State} {f : MachineFrag} {frozenDom : 
   · intro k hk
     change ExclBound.opOpt none f.exclBound.bound = some k at hk
     exact hexcl k hk
-  · simpa [MachineFrag.op_oracle, frozenPoolFrag, opt_none_op_id] using hor
-  · simpa [MachineFrag.op_oracleIdx, frozenPoolFrag, opt_none_op_id] using hori
   · simpa [MachineFrag.op_sigMask, frozenPoolFrag, opt_none_op_id] using hsm
   · simpa [MachineFrag.op_sigPending, frozenPoolFrag, opt_none_op_id] using hsp
 
@@ -820,8 +816,8 @@ theorem machineRelProp_op_regs {s : State} {f : MachineFrag}
     (hregs_none : f.regs = none) (hrel : MachineRelProp s f) :
     MachineRelProp s (fragRegs (MachineRegs.ofState s) • f) := by
   rcases hrel with ⟨_, htpidr, hdata, hcode, hanon, hbrk, hphys, hfds, hfdc,
-    hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, hor, hori, hsm, hsp⟩
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    hstdin, hstdout, hstderr, hfs, hva, hsa, hsas, hexcl, hsm, hsp⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · change ExclOptRel _ (Iris.CMRA.op (some (Iris.Excl.excl ⟨MachineRegs.ofState s⟩)) f.regs)
     rw [hregs_none, opt_op_none_id]; rfl
   · simpa [MachineFrag.op_tpidr, fragRegs, opt_none_op_id] using htpidr
@@ -846,8 +842,6 @@ theorem machineRelProp_op_regs {s : State} {f : MachineFrag}
   · intro k hk
     change ExclBound.opOpt none f.exclBound.bound = some k at hk
     exact hexcl k hk
-  · simpa [MachineFrag.op_oracle, fragRegs, opt_none_op_id] using hor
-  · simpa [MachineFrag.op_oracleIdx, fragRegs, opt_none_op_id] using hori
   · simpa [MachineFrag.op_sigMask, fragRegs, opt_none_op_id] using hsm
   · simpa [MachineFrag.op_sigPending, fragRegs, opt_none_op_id] using hsp
 
@@ -1913,7 +1907,7 @@ theorem tpidrOwn_full_holdsAt {s : State}
       (fun _ _ h => nomatch h), (fun _ _ h => nomatch h),
       (fun _ _ h => nomatch h), trivial, Nat.zero_le _, (fun _ _ h => nomatch h), Nat.zero_le _,
       trivial, trivial, trivial, trivial, ?_, trivial, trivial, (fun _ h => nomatch h),
-      trivial, trivial, trivial, trivial⟩
+      trivial, trivial⟩
     exact ⟨.gib64, fun g' _ => by cases g' <;> exact VaPool.empty_unit, Or.inl VaPool.empty_unit⟩
   refine ⟨fragTpidr (.own 1) s.tpidrEl0, Iris.UCMRA.unit, Iris.UCMRA.unit_valid.validN,
     hva, hsig, rfl, hrel, ?_, ⟨Iris.UCMRA.unit, Iris.OFE.Dist.of_eq ucmra_unit_right_id.symm⟩⟩
@@ -2002,7 +1996,7 @@ theorem groundPhysFrag_fragPtsTo_full (addr : BitVec 64) (bs : List (BitVec 8))
       if h : (a - addr).toNat < bs.length then some (.rw (bs[(a - addr).toNat]'h)) else none) =
       fragPtsTo addr (.own 1) bs := by
   refine MachineFrag.ext rfl rfl ?_ (funext fun _ => rfl) (funext fun _ => rfl)
-    rfl rfl (funext fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl (funext fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   funext a
   dsimp only [groundPhysFrag, fragPtsTo]
   simp only [hlen, ↓reduceIte]
@@ -2014,7 +2008,7 @@ theorem groundPhysFrag_fragPtsTo_discarded (addr : BitVec 64) (bs : List (BitVec
       if h : (a - addr).toNat < bs.length then some (.ro (bs[(a - addr).toNat]'h)) else none) =
       fragPtsTo addr .discard bs := by
   refine MachineFrag.ext rfl rfl ?_ (funext fun _ => rfl) (funext fun _ => rfl)
-    rfl rfl (funext fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl (funext fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   funext a
   dsimp only [groundPhysFrag, fragPtsTo]
   simp only [hlen, ↓reduceIte]
@@ -2024,7 +2018,7 @@ theorem groundPhysFrag_fragProtNone (addr : BitVec 64) (len : Nat) (hlen : len �
     groundPhysFrag (fun a => if (a - addr).toNat < len then some .protNone else none) =
       fragProtNone addr len := by
   refine MachineFrag.ext rfl rfl ?_ (funext fun _ => rfl) (funext fun _ => rfl)
-    rfl rfl (funext fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl (funext fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   funext a
   dsimp only [groundPhysFrag, fragProtNone]
   simp only [hlen, ↓reduceIte]
@@ -2034,7 +2028,7 @@ theorem groundPhysFrag_fragLazyFree (addr : BitVec 64) (len : Nat) (hlen : len �
     groundPhysFrag (fun a => if (a - addr).toNat < len then some .lazy else none) =
       fragLazyFree addr len := by
   refine MachineFrag.ext rfl rfl ?_ (funext fun _ => rfl) (funext fun _ => rfl)
-    rfl rfl (funext fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    rfl rfl (funext fun _ => rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   funext a
   dsimp only [groundPhysFrag, fragLazyFree]
   simp only [hlen, ↓reduceIte]
@@ -2115,7 +2109,8 @@ theorem ground_continuation_extract_raw
     {P_reg : BitVec 64 → MachineRegs → Prop}
     {R_post : BitVec 64 → MachineRegs → Iris.UPred WorldUR}
     (hns : ∀ pc' rb', NoStopUPred (R_post pc' rb'))
-    {pc' : BitVec 64} {box : DiscreteVal StopPred} {tr : List State} {sf : State} :
+    {pc' : BitVec 64} {box : DiscreteVal StopPred} {horizon : Option Nat}
+    {tr : List State} {sf : State} :
     let onStop : State → Prop := fun st =>
       ∃ h_post : GroundHeap,
         P_reg st.pc (MachineRegs.ofState st) ∧
@@ -2125,7 +2120,7 @@ theorem ground_continuation_extract_raw
     iprop((((ownStopAllowed onStop ∗ UPred.ownM (groundWorld h_frame hm_frame_ghost)) ∗
         (∃ rb', ⌜P_reg pc' rb'⌝ ∗ ownFrag (fragRegs rb') ∗ R_post pc' rb')) ∗
         ⌜sf.status = .Running ∧ sf.pc = pc' ∧ tr.getLast? = some sf⌝) ∗
-        (StateInterp sf ∗ StopTraceInterp box.val tr)) ⊢
+        (StateInterp sf ∗ StopTraceInterpH box.val horizon tr)) ⊢
       (⌜sf.status = .Running ∧ box.val tr sf⌝ : Iris.UPred WorldUR) := by
   intro onStop n ⟨w, hw⟩ hsat
   have hw0_valid : ✓{0} w := Iris.CMRA.validN_of_le (Nat.zero_le n) hw
@@ -2133,7 +2128,7 @@ theorem ground_continuation_extract_raw
       iprop((((ownStopAllowed onStop ∗ UPred.ownM (groundWorld h_frame hm_frame_ghost)) ∗
         (∃ rb', ⌜P_reg pc' rb'⌝ ∗ ownFrag (fragRegs rb') ∗ R_post pc' rb')) ∗
         ⌜sf.status = .Running ∧ sf.pc = pc' ∧ tr.getLast? = some sf⌝) ∗
-        (StateInterp sf ∗ StopTraceInterp box.val tr)) 0 ⟨w, hw0_valid⟩ :=
+        (StateInterp sf ∗ StopTraceInterpH box.val horizon tr)) 0 ⟨w, hw0_valid⟩ :=
     Iris.UPred.mono _ hsat
       ⟨Iris.UCMRA.unit, Iris.OFE.Dist.of_eq ucmra_unit_right_id.symm⟩ (Nat.zero_le n)
   rcases hsat0 with ⟨wA, wSI, hdw, hA, hSI⟩
@@ -2149,7 +2144,7 @@ theorem ground_continuation_extract_raw
     Iris.CMRA.op rState (Iris.CMRA.op rTrace (Iris.CMRA.op rStop
       (Iris.CMRA.op rFr (Iris.CMRA.op rRegs (Iris.CMRA.op wPure wPReg)))))
   have hw_eq : w =
-      Iris.CMRA.op (authState sf, (authStopTrace box.val tr, (Iris.UCMRA.unit : GhostUR)))
+      Iris.CMRA.op (authState sf, (authStopTraceH box.val horizon tr, (Iris.UCMRA.unit : GhostUR)))
         (Iris.CMRA.op (Iris.UCMRA.unit, (fragStopAllowed onStop, (Iris.UCMRA.unit : GhostUR)))
           (Iris.CMRA.op (groundWorld h_frame hm_frame_ghost)
             (Iris.CMRA.op (machineFragWorld (fragRegs rb'))
@@ -2167,26 +2162,26 @@ theorem ground_continuation_extract_raw
     have e10 := Iris.OFE.Discrete.discrete_0 hincFr
     have e11 := Iris.OFE.Discrete.discrete_0 hincRegs
     dsimp only at e0 e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11
-    have hsi_eq : (authState sf, (authStopTrace box.val tr, (Iris.UCMRA.unit : GhostUR))) =
+    have hsi_eq : (authState sf, (authStopTraceH box.val horizon tr, (Iris.UCMRA.unit : GhostUR))) =
         Iris.CMRA.op
           (authState sf, ((Iris.UCMRA.unit : StopTraceUR), (Iris.UCMRA.unit : GhostUR)))
-          ((Iris.UCMRA.unit : MachineUR), (authStopTrace box.val tr, (Iris.UCMRA.unit : GhostUR))) :=
+          ((Iris.UCMRA.unit : MachineUR), (authStopTraceH box.val horizon tr, (Iris.UCMRA.unit : GhostUR))) :=
       Prod.ext ucmra_unit_right_id.symm
         (Prod.ext Iris.UCMRA.unit_left_id.symm Iris.UCMRA.unit_left_id.symm)
     rw [e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, hsi_eq]
-    dsimp only [rRest, StateInterp, StopTraceInterp, ownStopAllowed, ownStopTrace, ownFrag,
+    dsimp only [rRest, StateInterp, StopTraceInterpH, ownStopAllowed, ownStopTrace, ownFrag,
       stopTraceWorld, fragStopAllowed]
     ac_rfl
   have hw0 : ✓{0} w := hw0_valid
   rw [hw_eq] at hw0
-  have hstop_v : ✓{0} (Iris.CMRA.op (authStopTrace box.val tr) (fragStopAllowed onStop)) := by
-    have hv_st : ✓{0} (Iris.CMRA.op (authStopTrace box.val tr)
+  have hstop_v : ✓{0} (Iris.CMRA.op (authStopTraceH box.val horizon tr) (fragStopAllowed onStop)) := by
+    have hv_st : ✓{0} (Iris.CMRA.op (authStopTraceH box.val horizon tr)
         (Iris.CMRA.op (fragStopAllowed onStop)
           (Iris.CMRA.op (groundWorld h_frame hm_frame_ghost).2.1
             (Iris.CMRA.op (machineFragWorld (fragRegs rb')).2.1
               (Iris.CMRA.op wRPost.2.1 rRest.2.1))))) := hw0.2.1
     exact Iris.CMRA.validN_op_left
-      (Iris.CMRA.assoc (x := authStopTrace box.val tr) (y := fragStopAllowed onStop) ▸ hv_st)
+      (Iris.CMRA.assoc (x := authStopTraceH box.val horizon tr) (y := fragStopAllowed onStop) ▸ hv_st)
   have hbox_eq : box.val = fun _ st => onStop st := by
     have hrel_st := (View.auth_one_op_frag_validN_iff (R := StopTraceViewRel) (n := 0)).mp hstop_v
     have hag := hrel_st.1 (Iris.toAgree (DiscreteVal.mk (fun (_ : List State) (st : State) => onStop st))) rfl
@@ -2256,13 +2251,13 @@ theorem ground_continuation_extract_raw
   have hg_post : ✓{0} gPost := Iris.CMRA.validN_op_left hg_post_fr
   have hwRPost_v : ✓{0} ((◯V fPost : MachineUR), (stPost, gPost)) := by
     have hperm :
-        Iris.CMRA.op (authState sf, (authStopTrace box.val tr, (Iris.UCMRA.unit : GhostUR)))
+        Iris.CMRA.op (authState sf, (authStopTraceH box.val horizon tr, (Iris.UCMRA.unit : GhostUR)))
           (Iris.CMRA.op (Iris.UCMRA.unit, (fragStopAllowed onStop, (Iris.UCMRA.unit : GhostUR)))
             (Iris.CMRA.op (groundWorld h_frame hm_frame_ghost)
               (Iris.CMRA.op (machineFragWorld (fragRegs rb'))
                 (Iris.CMRA.op ((◯V fPost : MachineUR), (stPost, gPost)) rRest)))) =
         Iris.CMRA.op ((◯V fPost : MachineUR), (stPost, gPost))
-          (Iris.CMRA.op (authState sf, (authStopTrace box.val tr, (Iris.UCMRA.unit : GhostUR)))
+          (Iris.CMRA.op (authState sf, (authStopTraceH box.val horizon tr, (Iris.UCMRA.unit : GhostUR)))
             (Iris.CMRA.op (Iris.UCMRA.unit, (fragStopAllowed onStop, (Iris.UCMRA.unit : GhostUR)))
               (Iris.CMRA.op (groundWorld h_frame hm_frame_ghost)
                 (Iris.CMRA.op (machineFragWorld (fragRegs rb')) rRest)))) := by ac_rfl
@@ -2351,8 +2346,9 @@ theorem ground_initial_sat_raw {s0 : State}
   have hv0 : ✓{0} x0 := by
     refine ⟨?_, ⟨?_, hg0⟩⟩
     · exact (View.auth_one_op_frag_validN_iff (R := MachineViewRel) (n := 0)).mpr ⟨hva, hsig, hrel0⟩
-    · refine (View.auth_one_op_frag_validN_iff (R := StopTraceViewRel) (n := 0)).mpr ⟨?_, ?_⟩
+    · refine (View.auth_one_op_frag_validN_iff (R := StopTraceViewRel) (n := 0)).mpr ⟨?_, ?_, ?_, rfl⟩
       · intro ag hag; injection hag with heq; subst heq; exact .rfl
+      · intro _ h; exact nomatch h
       · intro _ _ h; exact nomatch h
   have hx0_eq : x0 = wSI • ((wPool • (wRegs • wPre)) • (wStop • wFr)) := by
     refine Prod.ext ?_ (Prod.ext ?_ ?_)
@@ -2389,7 +2385,7 @@ theorem ground_initial_sat_raw {s0 : State}
   have hsi_sat : iprop(StateInterp s0 ∗ StopTraceInterp onStopFull [s0]) 0 ⟨wSI,
       Iris.CMRA.validN_op_left (hx0_eq ▸ hv0)⟩ := by
     have hsi_eq : iprop(StateInterp s0 ∗ StopTraceInterp onStopFull [s0]) = UPred.ownM wSI := by
-      unfold StateInterp StopTraceInterp stopTraceWorld
+      unfold StateInterp StopTraceInterp StopTraceInterpH stopTraceWorld
       rw [← (UPred.ownM_op _ _).to_eq]
       exact congrArg UPred.ownM
         (Prod.ext ucmra_unit_right_id (Prod.ext Iris.UCMRA.unit_left_id Iris.UCMRA.unit_left_id))
@@ -2400,4 +2396,4 @@ theorem ground_initial_sat_raw {s0 : State}
     exact ⟨wRegs, wPre, .rfl, hown_self wRegs _, hP_pre⟩
   · exact ⟨wStop, wFr, .rfl, hown_self wStop _, hown_self wFr _⟩
 
-end Carbon
+end AtomSep

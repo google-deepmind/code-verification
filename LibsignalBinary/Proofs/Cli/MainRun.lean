@@ -56,20 +56,21 @@ namespace LibsignalBinary.Proofs.Cli.MainRun
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent CalleeSavedPreserved Dfrac Entails Reaches
   MachineRegs regsOwn StackBelow emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit
   ptsTo_nil ptsTo_append ptsToUninit_add fdCredit fsEntries emp_sepConj sepConj_assoc
   sepConj_mono_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (
   rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
   rdlAllocSpec_frameX16 rdlAllocSpec_frameX30
 )
-open CryptoGames.LibsignalSession (ShaCompress)
+open CryptoGames.LibsignalSession (ShaCompress SignalMessage)
+open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open CryptoVerification.LibsignalTripleRatchetRepr (uuidTryParse)
 open LibsignalBinary.Proofs.Runtime.Defs (
@@ -97,12 +98,16 @@ open LibsignalBinary.Proofs.Cli.ExtDepsTypes (
   parseCliAddress CliAddressOwn CliOptAddressOwn DirEntrySliceOwn DirOwn StoresState StoresOwn
   CliCallVal CliCallOwn CliHwStorageInv
 )
+open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (ratchetEncryptSym)
 open LibsignalBinary.Proofs.Cli.ExtDepsProtocol (CliProtocolModelOps CliExtProtocol)
 open LibsignalBinary.Proofs.Cli.HrmSpecs (
   CliAllPlacement CliAllLoadedCtx CliHrmModelOps CliHrmContracts cliRunSpec cliRunAtom
+  ratchetEncryptSpec
 )
 open LibsignalBinary.Proofs.Cli.MainRunDefs (
-  addressFileBytes resolveOwnAddress? cliRunDom cliRunEval CLI_RUN_FIXED_PHYS CLI_RUN_FIXED_SLOTS
+  addressFileBytes resolveOwnAddress? cliRunDom cliRunEval cliRunDomWith cliRunEvalWith
+  cliRunDom_to_with cliRunEvalWith_eq cliRunEvalWith_of_me_none
+  CLI_RUN_FIXED_PHYS CLI_RUN_FIXED_SLOTS
   cliRunInitPhys cliRunInitSlots cliRunSendPhys cliRunRecvPhys cliRunMsgSlots
   cliRunPhys cliRunSlots cliRunStack optAllocSlotsCost_le_32 optAllocPhysCost_le_bound
   cliAddressAllocLen cliAddressSpec_frameX16 cliAddressSpec_frameX30
@@ -131,7 +136,7 @@ open LibsignalBinary.Proofs.Cli.MainRun1 (
   repack_call_init repack_call_send repack_call_recv
   run_early_err_0104 run_dispatch_01f8_none run_init_some_0654_at
 )
-open LibsignalBinary.Proofs.Cli.MainRunSend (run_send_some_04b8_at)
+open LibsignalBinary.Proofs.Cli.MainRunSend (run_send_some_04b8_at run_send_some_04b8_of_enc_at)
 open LibsignalBinary.Proofs.Cli.MainRunRecv (run_recv_some_07a4_at)
 open LibsignalBinary.Generated.Cli (
   lanon_003f00a79e91920624d59726495b7b90_54Atom lanon_003f00a79e91920624d59726495b7b90_67Atom
@@ -153,7 +158,7 @@ private theorem reaches_exit_cliRunSub_any {onExit : ProcessOutcome → Prop} (p
     (hperm : P ⊢ CodeAtomLoaded subAtom (shiftAtomPl pl cliRunAtom.id subAtom.id startOff) ∗ rest)
     (hk : Reaches onExit (pl.atomAddr cliRunAtom.id + targetOff) rest post) :
     Reaches onExit pc P post := by
-  rw [hpc]; exact Reaches.mono_pre (Entails.trans hperm (Carbon.sepConj_elim_right _ _)) hk
+  rw [hpc]; exact Reaches.mono_pre (Entails.trans hperm (AtomSep.sepConj_elim_right _ _)) hk
 
 private theorem dirEntrySliceOwn_to_drop (block : BitVec 64 → Nat → SepProp) (basePtr : BitVec 64) (dq : Dfrac) :
     ∀ entries, DirEntrySliceOwn block basePtr dq entries = LibsignalBinary.Proofs.Cli.StoresDrop1.DirEntrySliceOwn block basePtr dq entries
@@ -173,6 +178,12 @@ private theorem dirOwn_to_drop (block : BitVec 64 → Nat → SepProp) (ptr path
     (entries : FsPath → Option FsEntry) (call : CliCallVal) (st : StoresState)
     (input tape : List (BitVec 8)) : Prop :=
   input.length ≤ 2097152 ∧ cliRunDom hops entries call st input tape
+
+/-- `cliRunDomWith ops hops` together with the `2 MiB` wire/stdin input cap. -/
+@[expose] def cliRunBoundedDomWith (ops : CliProtocolModelOps) (hops : CliHrmModelOps)
+    (entries : FsPath → Option FsEntry) (call : CliCallVal) (st : StoresState)
+    (input tape : List (BitVec 8)) : Prop :=
+  input.length ≤ 2097152 ∧ cliRunDomWith ops hops entries call st input tape
 
 private theorem init_fixed_phys_le : INIT_READ5_PHYS + (mallocPhysCost 14 + 2 * mallocPhysCost 64 + mallocPhysCost 1568) + DIR_GET_PHYS + 1200040 ≤ CLI_RUN_FIXED_PHYS := by decide
 private theorem init_fixed_slots_le : INIT_READ5_SLOTS + (mallocSlotsCost 14 + 2 * mallocSlotsCost 64 + mallocSlotsCost 1568) + DIR_GET_SLOTS + 32 ≤ CLI_RUN_FIXED_SLOTS := by decide
@@ -241,6 +252,102 @@ private theorem reaches_reclaim_u8_err {onExit : ProcessOutcome → Prop} {pc : 
   · sym_open_inv as ⟨junk17⟩; exact Reaches.mono_pre (by sep_cancel) (hcore idx 0#8 junk17)
   · exact hcore idx 1#8 (BitVec.ofNat 8 k)
 
+private theorem run_dispatch_01f8_send {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx abortEnv : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
+    (ops : CliProtocolModelOps) (hops : CliHrmModelOps)
+    (henc : ∀ sr pp rp lp sp ip np dp dr dl df dt dsp ent pt rn rd ln ld c1 c2 c3 tp pa sa,
+      AbiCallOk onExit (pl.symAddr ratchetEncryptSym) ctx
+        (ratchetEncryptSpec m hops abortEnv sr pp rp lp sp ip np dp dr dl df dt dsp
+          ent pt rn rd ln ld c1 c2 c3 tp pa sa))
+    (rb0 rb : MachineRegs) (sretPtr callPtr storesPtr inputPtr nextPtr lPtr : BitVec 64)
+    (lCap : Nat) (qTail : BitVec 128) (padMe7 : List (BitVec 8))
+    (dqIn dqFs dqTape : Dfrac) (entries : FsPath → Option FsEntry)
+    (rName : List (BitVec 8)) (rDev : BitVec 8) (lName : List (BitVec 8)) (lDev : BitVec 8)
+    (st : StoresState) (input tape : List (BitVec 8))
+    (paCur saCur physAvail slotsAvail remCap : Nat)
+    (hpl : CliAllPlacement pl) (hctx : ctx ⊢ CliAllLoadedCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
+    (hsp0 : rb0.sp.toNat % 16 = 0) (hsp96 : 96 ≤ rb0.sp.toNat)
+    (hsp10736 : 10736 ≤ (rb0.sp - 96#64).toNat)
+    (hspF_nz : (rb0.sp - 96#64) - 10736#64 ≠ 0#64)
+    (hspF_al : ((rb0.sp - 96#64) - 10736#64).toNat % 16 = 0)
+    (hspF_bnd : ((rb0.sp - 96#64) - 10736#64).toNat + 10736 ≤ 2 ^ 64)
+    (hsret_nz : sretPtr ≠ 0#64) (hsret_al : sretPtr.toNat % 8 = 0) (hsret : sretPtr.toNat + 344 ≤ 2 ^ 64)
+    (hstores_nz : storesPtr ≠ 0#64) (hstores_al : storesPtr.toNat % 8 = 0) (hstores : storesPtr.toNat + 320 ≤ 2 ^ 64)
+    (hin_bnd : inputPtr.toNat + input.length ≤ 2 ^ 64) (hin_lt : input.length < 2 ^ 30)
+    (hpadMe7 : padMe7.length = 7) (hl_le : lName.length ≤ lCap) (hl63 : lCap < 2 ^ 63)
+    (hl_ne : lPtr ≠ 0#64) (hl_bnd : lPtr.toNat + lCap ≤ 2 ^ 64)
+    (hqTail : leBytes128 qTail = leBytes64 (BitVec.ofNat 64 lName.length) ++ (lDev :: padMe7))
+    (hstack : 16384 + m.mallocStackNeed + m.reallocStackNeed + m.freeStackNeed + ops.callStack + hops.hrmStack ≤ remCap)
+    (hme : resolveOwnAddress? entries st.identityOwn = some (lName, lDev))
+    (hdom : cliRunDom hops entries (.send rName rDev) st input tape)
+    (hdqFs : (cliRunEval hops entries (.send rName rDev) st input tape).isPanic = true → dqFs = .full)
+    (hphys_req : cliRunPhys ops hops input.length ≤ physAvail)
+    (hslots_req : cliRunSlots ops hops input.length ≤ slotsAvail)
+    (hpa_spent : physAvail - DIR_GET_PHYS - 1200040 ≤ paCur)
+    (hsa_spent : slotsAvail - DIR_GET_SLOTS - 32 ≤ saCur)
+    (hsp : rb.sp = (rb0.sp - 96#64) - 10736#64)
+    (hx19 : rb.x19 = storesPtr) (hx20 : rb.x20 = sretPtr) (hx21 : rb.x21 = BitVec.ofNat 64 lCap)
+    (hx23 : rb.x23 = inputPtr) (hx24 : rb.x24 = BitVec.ofNat 64 input.length)
+    (hx25 : rb.x25 = callPtr) (hx28 : rb.x28 = lPtr) (hsimd : RunSimdSaved rb0 rb) :
+    let spF := (rb0.sp - 96#64) - 10736#64
+    Reaches onExit ((shiftAtomPl pl cliRunAtom.id cliRunSub0000Atom.id 0x0000).atomAddr cliRunSub0000Atom.id + 0x01f8#64)
+      (ctx ∗ CodeAtomLoaded cliRunSub0000Atom (shiftAtomPl pl cliRunAtom.id cliRunSub0000Atom.id 0x0000) ∗
+        CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb ∗ StackBelow spF remCap ∗
+        RunSavedRegs (rb0.sp - 96#64) rb0 ∗
+        ptsToUninit spF 0x1d0 ∗ ptsToU128 (spF + 0x1d0#64) .full qTail ∗
+        ptsToUninit (spF + 0x1e0#64) (10736 - 0x1e0) ∗
+        ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
+        ptsToUninit sretPtr 344 ∗ CliCallOwn m.Block callPtr .full (.send rName rDev) ∗
+        StoresOwn pl m.Block storesPtr .full st ∗ ptsTo inputPtr dqIn input ∗
+        CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗
+        fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur ∗
+        (if (cliRunEval hops entries (.send rName rDev) st input tape).isPanic then abortEnv else emp))
+      (AbiRetPost rb0 ((remCap + 10736) + 96)
+        (RunSpecPost m sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input
+          (physAvail - cliRunPhys ops hops input.length)
+          (slotsAvail - cliRunSlots ops hops input.length)
+          (cliRunEval hops entries (.send rName rDev) st input tape))) := by
+  intro spF
+  have hrb : rb = { rb with sp := spF, x19 := storesPtr, x20 := sretPtr, x21 := BitVec.ofNat 64 lCap,
+                            x23 := inputPtr, x24 := BitVec.ofNat 64 input.length, x25 := callPtr, x28 := lPtr } := by
+    cases rb; dsimp only at *; rw [hsp, hx19, hx20, hx21, hx23, hx24, hx25, hx28]
+  rw [hrb]
+  have hfp := msg_fixed_phys_le; have hfs := msg_fixed_slots_le
+  have hsp_le : cliRunSendPhys hops input.length ≤ cliRunPhys ops hops input.length :=
+    Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_right _ _)
+  have hms_le : cliRunMsgSlots ops hops input.length ≤ cliRunSlots ops hops input.length := Nat.le_max_right _ _
+  have hmax_s : hops.hrmSlots input.length ≤ Nat.max (hops.hrmSlots (input.length - 1)) (hops.hrmSlots input.length) :=
+    Nat.le_max_right _ _
+  have hpa_in := send_phys_in ops hops input.length physAvail paCur hphys_req hpa_spent
+  have hsa_in : hops.hrmSlots input.length + 32 ≤ saCur := by
+    dsimp only [cliRunMsgSlots] at hms_le; clear * - hfs hms_le hmax_s hslots_req hsa_spent
+    generalize DIR_GET_SLOTS = dgs, cliRunSlots ops hops input.length = crs at *; omega
+  have hpa_fl : physAvail - cliRunPhys ops hops input.length ≤
+      paCur - hops.hrmPhys input.length - (1200000 + (input.length + 65537)) := by
+    dsimp only [cliRunSendPhys] at hsp_le; clear * - hfp hsp_le hphys_req hpa_spent
+    generalize DIR_GET_PHYS = dgp, cliRunPhys ops hops input.length = crp at *; omega
+  have hsa_fl : slotsAvail - cliRunSlots ops hops input.length ≤ saCur - hops.hrmSlots input.length - 32 := by
+    dsimp only [cliRunMsgSlots] at hms_le; clear * - hfs hms_le hmax_s hslots_req hsa_spent
+    generalize DIR_GET_SLOTS = dgs, cliRunSlots ops hops input.length = crs at *; omega
+  dsimp only [CliCallOwn]; sym_open_inv as ⟨tail16, hcall56, htail16⟩
+  simp only [show speTagBaseWord + 2#64 = 0x8000000000000002#64 from rfl]
+  sym_steps to 0x0218; sym_branch _hgt
+  refine reaches_exit_cliRunSub_bv cliRunSub0000Atom 0x0000 0x04b0#64 0x04b0#64 rfl (by sep_frame; exact Entails.rfl) ?_
+  refine reaches_enter_cliRunSub cliRunSub04b0Atom 0x04b0 0x000 cliRunSub04b0Atom_ok (by decide) (by sep_frame; exact Entails.rfl) ?_
+  sym_steps to 0x004; sym_branch _hne
+  refine reaches_exit_cliRunSub_bv cliRunSub04b0Atom 0x04b0 0x008#64 0x04b8#64 rfl (by sep_frame; exact Entails.rfl) ?_
+  rw [show (0x8000000000000002#64 : BitVec 64) = speTagBaseWord + 2#64 from rfl]
+  sep_rw [repack_call_send m.Block hcall56 htail16]; sym_bind_regs rbD
+  refine Reaches.mono_pre (by sep_perm)
+    (run_finish_2c84 rb0 remCap hsp0 hsp96 hsp10736
+      (run_send_some_04b8_of_enc_at m ops hops henc rb0 rbD spF sretPtr callPtr storesPtr inputPtr nextPtr lPtr
+        lCap qTail padMe7 dqIn dqFs dqTape entries rName rDev lName lDev st input tape
+        paCur saCur physAvail slotsAvail remCap hpl hctx hrt hm hspF_nz hspF_al hspF_bnd
+        hsret_nz hsret_al hsret hstores_nz hstores_al hstores hin_bnd hin_lt hpadMe7 hl_le hl63 hl_ne hl_bnd hqTail
+        (by clear * - hstack; omega) hme hdom hdqFs hpa_in hsa_in hpa_fl hsa_fl rfl rfl rfl rfl rfl rfl rfl rfl
+        rfl rfl hsimd))
+
 set_option maxHeartbeats 400000 in
 private theorem run_dispatch_01f8_some {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx abortEnv abortPre : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
@@ -268,8 +375,8 @@ private theorem run_dispatch_01f8_some {onExit : ProcessOutcome → Prop} {pl : 
     (hqTail : leBytes128 qTail = leBytes64 (BitVec.ofNat 64 lName.length) ++ (lDev :: padMe7))
     (hstack : 16384 + m.mallocStackNeed + m.reallocStackNeed + m.freeStackNeed + ops.callStack + hops.hrmStack ≤ remCap)
     (hme : resolveOwnAddress? entries st.identityOwn = some (lName, lDev))
-    (hdom : cliRunDom hops entries call st input tape)
-    (hdqFs : (cliRunEval hops entries call st input tape).isPanic = true → dqFs = .full)
+    (hdom : cliRunDomWith ops hops entries call st input tape)
+    (hdqFs : (cliRunEvalWith ops hops entries call st input tape).isPanic = true → dqFs = .full)
     (hphys_req : cliRunPhys ops hops input.length ≤ physAvail)
     (hslots_req : cliRunSlots ops hops input.length ≤ slotsAvail)
     (hpa_spent : physAvail - DIR_GET_PHYS - 1200040 ≤ paCur)
@@ -290,12 +397,12 @@ private theorem run_dispatch_01f8_some {onExit : ProcessOutcome → Prop} {pl : 
         StoresOwn pl m.Block storesPtr .full st ∗ ptsTo inputPtr dqIn input ∗
         CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗
         fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur ∗
-        (if (cliRunEval hops entries call st input tape).isPanic then abortEnv else emp))
+        (if (cliRunEvalWith ops hops entries call st input tape).isPanic then abortEnv else emp))
       (AbiRetPost rb0 ((remCap + 10736) + 96)
         (RunSpecPost m sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input
           (physAvail - cliRunPhys ops hops input.length)
           (slotsAvail - cliRunSlots ops hops input.length)
-          (cliRunEval hops entries call st input tape))) := by
+          (cliRunEvalWith ops hops entries call st input tape))) := by
   intro spF
   have hrb : rb = { rb with sp := spF, x19 := storesPtr, x20 := sretPtr, x21 := BitVec.ofNat 64 lCap,
                             x23 := inputPtr, x24 := BitVec.ofNat 64 input.length, x25 := callPtr, x28 := lPtr } := by
@@ -413,20 +520,58 @@ private theorem run_dispatch_01f8_some {onExit : ProcessOutcome → Prop} {pl : 
 /-! ## 4. Top-Level `libsignal_cli::run` Contracts (`cli_run_ok` & `cli_run_sym_ok`) -/
 
 set_option maxHeartbeats 400000 in
-/-- `libsignal_cli::run` (`0-sorry`, layout-independent over `CliAllPlacement`). -/
-theorem cli_run_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx abortEnv abortPre : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
-    {F : ShaCompress} {K : MlKem} (ops : CliProtocolModelOps) (hops : CliHrmModelOps)
-    (ext : CliExtProtocol onExit pl ctx m F K ops abortPre) (deps : CliMainRunLeafDeps onExit pl ctx m)
-    (hrm : CliHrmContracts onExit pl ctx m hops abortEnv)
+private theorem cli_run_entry_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx abortEnv : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
+    (ops : CliProtocolModelOps) (hops : CliHrmModelOps)
+    (deps : CliMainRunLeafDeps onExit pl ctx m)
     (hpl : CliAllPlacement pl) (hctx : ctx ⊢ CliAllLoadedCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
+    (runDom : (FsPath → Option FsEntry) → CliCallVal → StoresState → List (BitVec 8) → List (BitVec 8) → Prop)
+    (hdom_to : ∀ ent c st inp tp, runDom ent c st inp tp → cliRunBoundedDomWith ops hops ent c st inp tp)
     (sretPtr callPtr storesPtr inputPtr nextPtr : BitVec 64)
     (dqIn dqFs dqTape : Dfrac) (entries : FsPath → Option FsEntry)
     (call : CliCallVal) (st : StoresState) (input tape : List (BitVec 8))
-    (physAvail slotsAvail : Nat) :
+    (physAvail slotsAvail : Nat)
+    (hdisp : ∀ (rb0 rb : MachineRegs) (lPtr : BitVec 64) (lCap : Nat) (qTail : BitVec 128) (padMe7 : List (BitVec 8))
+      (lName : List (BitVec 8)) (lDev : BitVec 8) (paCur saCur : Nat),
+      let remCap := cliRunStack m ops hops - 10832
+      let spF := (rb0.sp - 96#64) - 10736#64
+      rb0.sp.toNat % 16 = 0 → 96 ≤ rb0.sp.toNat → 10736 ≤ (rb0.sp - 96#64).toNat →
+      spF ≠ 0#64 → spF.toNat % 16 = 0 → spF.toNat + 10736 ≤ 2 ^ 64 →
+      sretPtr ≠ 0#64 → sretPtr.toNat % 8 = 0 → sretPtr.toNat + 344 ≤ 2 ^ 64 →
+      storesPtr ≠ 0#64 → storesPtr.toNat % 8 = 0 → storesPtr.toNat + 320 ≤ 2 ^ 64 →
+      inputPtr.toNat + input.length ≤ 2 ^ 64 → input.length < 2 ^ 30 → input.length ≤ 2097152 →
+      padMe7.length = 7 → lName.length ≤ lCap → lCap < 2 ^ 63 →
+      lPtr ≠ 0#64 → lPtr.toNat + lCap ≤ 2 ^ 64 →
+      leBytes128 qTail = leBytes64 (BitVec.ofNat 64 lName.length) ++ (lDev :: padMe7) →
+      16384 + m.mallocStackNeed + m.reallocStackNeed + m.freeStackNeed + ops.callStack + hops.hrmStack ≤ remCap →
+      resolveOwnAddress? entries st.identityOwn = some (lName, lDev) →
+      runDom entries call st input tape →
+      ((cliRunEvalWith ops hops entries call st input tape).isPanic = true → dqFs = .full) →
+      cliRunPhys ops hops input.length ≤ physAvail → cliRunSlots ops hops input.length ≤ slotsAvail →
+      physAvail - DIR_GET_PHYS - 1200040 ≤ paCur → slotsAvail - DIR_GET_SLOTS - 32 ≤ saCur →
+      rb.sp = spF → rb.x19 = storesPtr → rb.x20 = sretPtr → rb.x21 = BitVec.ofNat 64 lCap →
+      rb.x23 = inputPtr → rb.x24 = BitVec.ofNat 64 input.length →
+      rb.x25 = callPtr → rb.x28 = lPtr → RunSimdSaved rb0 rb →
+      Reaches onExit ((shiftAtomPl pl cliRunAtom.id cliRunSub0000Atom.id 0x0000).atomAddr cliRunSub0000Atom.id + 0x01f8#64)
+        (ctx ∗ CodeAtomLoaded cliRunSub0000Atom (shiftAtomPl pl cliRunAtom.id cliRunSub0000Atom.id 0x0000) ∗
+          CodeAtomLoaded cliRunAtom pl ∗ regsOwn rb ∗ StackBelow spF remCap ∗
+          RunSavedRegs (rb0.sp - 96#64) rb0 ∗
+          ptsToUninit spF 0x1d0 ∗ ptsToU128 (spF + 0x1d0#64) .full qTail ∗
+          ptsToUninit (spF + 0x1e0#64) (10736 - 0x1e0) ∗
+          ptsTo lPtr .full lName ∗ VecU8Tail m.Block lCap lPtr .full lName ∗
+          ptsToUninit sretPtr 344 ∗ CliCallOwn m.Block callPtr .full call ∗
+          StoresOwn pl m.Block storesPtr .full st ∗ ptsTo inputPtr dqIn input ∗
+          CoinsState pl dqTape nextPtr tape ∗ CliHwStorageInv pl ∗
+          fdCredit 1 ∗ fsEntries dqFs entries ∗ m.Heap paCur saCur ∗
+          (if (cliRunEvalWith ops hops entries call st input tape).isPanic then abortEnv else emp))
+        (AbiRetPost rb0 ((remCap + 10736) + 96)
+          (RunSpecPost m sretPtr callPtr storesPtr inputPtr dqIn dqFs dqTape entries input
+            (physAvail - cliRunPhys ops hops input.length)
+            (slotsAvail - cliRunSlots ops hops input.length)
+            (cliRunEvalWith ops hops entries call st input tape)))) :
     AbiCallOk onExit (pl.atomAddr cliRunAtom.id) ctx
-      (cliRunSpec m (cliRunBoundedDom hops) (cliRunEval hops) (cliRunPhys ops hops)
+      (cliRunSpec m runDom (cliRunEvalWith ops hops) (cliRunPhys ops hops)
         (cliRunSlots ops hops) (cliRunStack m ops hops) abortEnv
         sretPtr callPtr storesPtr inputPtr nextPtr dqIn dqFs dqTape
         entries call st input tape physAvail slotsAvail) := by
@@ -440,8 +585,8 @@ theorem cli_run_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_54Atom.id :=
     shiftAtomPl_atomAddr_ne pl cliRunAtom.id cliRunSub0000Atom.id lanon_003f00a79e91920624d59726495b7b90_54Atom.id 0x0000
   apply AbiCallOk.of_exact_stack; intro rb0 hsp0; dsimp only [cliRunSpec]
-  sym_open_inv as ⟨hx0, hx1, hx2, hx3, hx4, hsret_nz, hsret_al, hsret, _, _, _, hstores_nz, hstores_al, hstores, hin_bnd, hin_lt, hdqFs, hdom_b, hphys_req, hslots_req⟩
-  rcases hdom_b with ⟨hin_cap, hdom⟩
+  sym_open_inv as ⟨hx0, hx1, hx2, hx3, hx4, hsret_nz, hsret_al, hsret, _, _, _, hstores_nz, hstores_al, hstores, hin_bnd, hin_lt, hdqFs, hdom_raw, hphys_req, hslots_req⟩
+  rcases hdom_to entries call st input tape hdom_raw with ⟨hin_cap, hdom⟩
   have hnot_kg : ∀ a b c, call ≠ .keygen a b c := by rintro a b c rfl; exact hdom.2
   set remCap := cliRunStack m ops hops - 10832
   have hrem_lb : 16384 + m.mallocStackNeed + m.reallocStackNeed + m.freeStackNeed + ops.callStack + hops.hrmStack ≤ remCap := by
@@ -536,8 +681,12 @@ theorem cli_run_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   cases hdg : dirGetOpt entries [] st.identityOwn addressFileBytes with
   | none =>
     have hme : resolveOwnAddress? entries st.identityOwn = none := by simp [resolveOwnAddress?, hdg]
-    have hnp : (cliRunEval hops entries call st input tape).isPanic = false := by rw [cliRunEval_of_me_none hops entries call st input tape hme]; rfl
-    simp only [hnp, Bool.false_eq_true, ↓reduceIte]; dsimp only [ResultNeg2AnyErrOwn]
+    have hev_eq : cliRunEvalWith ops hops entries call st input tape = cliRunEval hops entries call st input tape :=
+      (cliRunEvalWith_of_me_none ops hops entries call st input tape hme).trans
+        (cliRunEval_of_me_none hops entries call st input tape hme).symm
+    have hnp : (cliRunEvalWith ops hops entries call st input tape).isPanic = false := by
+      rw [cliRunEvalWith_of_me_none ops hops entries call st input tape hme]; rfl
+    simp only [hnp, Bool.false_eq_true, ↓reduceIte]; rw [hev_eq]; dsimp only [ResultNeg2AnyErrOwn]
     sep_rw [speAnyOwn_detach6 m.Block (spF + 0x4d0#64)]
     sym_open_inv as ⟨w0, w1, w2, w3, w4, w5, _, hne2, _⟩
     simp only [BitVec.add_assoc, BitVec.reduceAdd]; sym_steps to 0x0074; sym_branch hbr_dg
@@ -577,8 +726,12 @@ theorem cli_run_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     cases hutf : utf8Validate addrBs with
     | some errInfo =>
       have hme : resolveOwnAddress? entries st.identityOwn = none := by simp [resolveOwnAddress?, hdg, hutf]
-      have hnp : (cliRunEval hops entries call st input tape).isPanic = false := by rw [cliRunEval_of_me_none hops entries call st input tape hme]; rfl
-      simp only [hnp, Bool.false_eq_true, ↓reduceIte]
+      have hev_eq : cliRunEvalWith ops hops entries call st input tape = cliRunEval hops entries call st input tape :=
+        (cliRunEvalWith_of_me_none ops hops entries call st input tape hme).trans
+          (cliRunEval_of_me_none hops entries call st input tape hme).symm
+      have hnp : (cliRunEvalWith ops hops entries call st input tape).isPanic = false := by
+        rw [cliRunEvalWith_of_me_none ops hops entries call st input tape hme]; rfl
+      simp only [hnp, Bool.false_eq_true, ↓reduceIte]; rw [hev_eq]
       refine reaches_reclaim_u8_err spF aPtr addrBs.length errInfo (by sep_frame; exact Entails.rfl) ?_
       sym_steps to 0x008c; sym_branch _htbz
       sym_steps to 0x0094; sym_branch hcmn_a
@@ -670,8 +823,12 @@ theorem cli_run_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       cases haddr : parseCliAddress uuidTryParse addrBs with
       | none =>
         have hme : resolveOwnAddress? entries st.identityOwn = none := by simp [resolveOwnAddress?, hdg, hutf, haddr]
-        have hnp : (cliRunEval hops entries call st input tape).isPanic = false := by rw [cliRunEval_of_me_none hops entries call st input tape hme]; rfl
-        simp only [hnp, Bool.false_eq_true, ↓reduceIte]; dsimp only [CliOptAddressOwn]
+        have hev_eq : cliRunEvalWith ops hops entries call st input tape = cliRunEval hops entries call st input tape :=
+          (cliRunEvalWith_of_me_none ops hops entries call st input tape hme).trans
+            (cliRunEval_of_me_none hops entries call st input tape hme).symm
+        have hnp : (cliRunEvalWith ops hops entries call st input tape).isPanic = false := by
+          rw [cliRunEvalWith_of_me_none ops hops entries call st input tape hme]; rfl
+        simp only [hnp, Bool.false_eq_true, ↓reduceIte]; rw [hev_eq]; dsimp only [CliOptAddressOwn]
         sym_open_inv as ⟨tail24, _, htail24⟩
         simp only [BitVec.add_assoc, BitVec.reduceAdd, show vecNoneNicheWord = 0xffffffffffffffff#64 from rfl]
         sym_steps to 0x01d4; sym_branch _hcmn_none
@@ -714,7 +871,7 @@ theorem cli_run_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         have hl16 : (leBytes64 (BitVec.ofNat 64 lName.length) ++ (lDev :: padMe7)).length = 16 := by simp [hpadMe7]
         have hqTail : leBytes128 (word128OfBytesLE (leBytes64 (BitVec.ofNat 64 lName.length) ++ (lDev :: padMe7)) 0) =
             leBytes64 (BitVec.ofNat 64 lName.length) ++ (lDev :: padMe7) := by
-          rw [Carbon.Pure.leBytes128_word128OfBytesLE (by rw [Nat.zero_add, hl16]), List.drop_zero, List.take_of_length_le (Nat.le_of_eq hl16)]
+          rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by rw [Nat.zero_add, hl16]), List.drop_zero, List.take_of_length_le (Nat.le_of_eq hl16)]
         generalize word128OfBytesLE (leBytes64 (BitVec.ofNat 64 lName.length) ++ (lDev :: padMe7)) 0 = qTail at hqTail
         have h1760_eq : ptsToU64 ((spF + 0x1750#64) + 16#64) .full (BitVec.ofNat 64 lName.length) ∗
             ptsToU8 ((spF + 0x1750#64) + 24#64) .full lDev ∗ ptsTo ((spF + 0x1750#64) + 25#64) .full padMe7 =
@@ -722,7 +879,7 @@ theorem cli_run_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
           rw [hqTail]; dsimp only [ptsToU64, ptsToU8]; have hcat : [lDev] ++ padMe7 = lDev :: padMe7 := rfl; symm
           rw [← hcat, ptsTo_append (addr := spF + 0x1760#64) (by simp [hpadMe7]),
               ptsTo_append (addr := (spF + 0x1760#64) + BitVec.ofNat 64 (leBytes64 (BitVec.ofNat 64 lName.length)).length) (by simp [hpadMe7])]
-          simp only [Carbon.length_leBytes64, List.length_singleton, BitVec.add_assoc, BitVec.reduceAdd]
+          simp only [AtomSep.length_leBytes64, List.length_singleton, BitVec.add_assoc, BitVec.reduceAdd]
         sep_rw [Entails.of_eq h1760_eq]
         rw [ptsToUninit_add (addr := spF) (m := 0x1d0) (n := 0x1750 - 0x1d0) (by decide),
             ptsToUninit_add (addr := spF + 0x1d0#64) (m := 16) (n := 0x1750 - 0x1e0) (by decide)]
@@ -733,7 +890,7 @@ theorem cli_run_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         · sym_steps to 0x01e4
           refine reaches_forget_u64_2 (spF + 0x1750#64) (BitVec.ofNat 64 lCap) lPtr
             (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
-          refine reaches_forget_ptsTo (spF + 0x1760#64) 16 (by sep_frame; exact Entails.rfl) (Carbon.length_leBytes128 qTail) ?_
+          refine reaches_forget_ptsTo (spF + 0x1760#64) 16 (by sep_frame; exact Entails.rfl) (AtomSep.length_leBytes128 qTail) ?_
           refine reaches_merge_uninit (spF + 0x1750#64) 16 16 (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
           refine reaches_merge_uninit (spF + 0x1750#64) 32 (10736 - 0x1770) (by decide) (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame; exact Entails.rfl) ?_
           refine reaches_merge_uninit (spF + 0x1e0#64) (0x1750 - 0x1e0) (10736 - 0x1750) (by decide)
@@ -742,11 +899,10 @@ theorem cli_run_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
           · have ha0 : aCap = 0 := (ofNat64_eq_zero_iff ha64).mp hcbzA
             subst ha0; rw [rawHeapBuf_zero, emp_sepConj]; sym_bind_regs rbDisp
             exact Reaches.mono_pre (by dsimp only [ptsToU128]; sep_cancel)
-              (run_dispatch_01f8_some m ops hops ext deps hrm rb0 rbDisp sretPtr callPtr storesPtr inputPtr nextPtr lPtr
-                lCap qTail padMe7 dqIn dqFs dqTape entries call lName lDev st input tape pa2 sa2 physAvail slotsAvail remCap
-                hpl hctx hrt hm hsp0 hsp96 hsp10736 hspF_nz hspF_al hspF_bnd hsret_nz hsret_al hsret
+              (hdisp rb0 rbDisp lPtr lCap qTail padMe7 lName lDev pa2 sa2
+                hsp0 hsp96 hsp10736 hspF_nz hspF_al hspF_bnd hsret_nz hsret_al hsret
                 hstores_nz hstores_al hstores hin_bnd hin_lt hin_cap hpadMe7 hl_le hl63 hl_ne hl_bnd hqTail
-                hrem_lb hme hdom hdqFs hphys_req hslots_req (Nat.sub_le_sub_left hal_p _) (Nat.sub_le_sub_left hal_s _)
+                hrem_lb hme hdom_raw hdqFs hphys_req hslots_req (Nat.sub_le_sub_left hal_p _) (Nat.sub_le_sub_left hal_s _)
                 rfl rfl rfl rfl rfl rfl rfl rfl hsimd_ca)
           · have ha_nz : aCap ≠ 0 := fun h0 => by subst h0; simp at hcbzA
             refine reaches_raw_ne_zero m.Block aPtr ha_nz (by sep_frame; exact Entails.rfl) fun _ => ?_
@@ -754,12 +910,161 @@ theorem cli_run_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
             sym_call (liftRunSymOk cliRunSub0000Atom 0x0000 (dealloc_no_refund_in_runtime_ctx m aPtr aCap pa2 sa2 hpl.storesDrop hrt hm))
             have hcs_da := ‹CalleeSavedPreserved _ _›; sym_bind_regs rbDisp
             exact Reaches.mono_pre (by dsimp only [ptsToU128]; sep_cancel)
-              (run_dispatch_01f8_some m ops hops ext deps hrm rb0 rbDisp sretPtr callPtr storesPtr inputPtr nextPtr lPtr
-                lCap qTail padMe7 dqIn dqFs dqTape entries call lName lDev st input tape pa2 sa2 physAvail slotsAvail remCap
-                hpl hctx hrt hm hsp0 hsp96 hsp10736 hspF_nz hspF_al hspF_bnd hsret_nz hsret_al hsret
+              (hdisp rb0 rbDisp lPtr lCap qTail padMe7 lName lDev pa2 sa2
+                hsp0 hsp96 hsp10736 hspF_nz hspF_al hspF_bnd hsret_nz hsret_al hsret
                 hstores_nz hstores_al hstores hin_bnd hin_lt hin_cap hpadMe7 hl_le hl63 hl_ne hl_bnd hqTail
-                hrem_lb hme hdom hdqFs hphys_req hslots_req (Nat.sub_le_sub_left hal_p _) (Nat.sub_le_sub_left hal_s _)
+                hrem_lb hme hdom_raw hdqFs hphys_req hslots_req (Nat.sub_le_sub_left hal_p _) (Nat.sub_le_sub_left hal_s _)
                 rfl rfl rfl rfl rfl rfl rfl rfl (runSimdSaved_step hcs_da hsimd_ca))
+
+/-- `libsignal_cli::run` (`0-sorry`, layout-independent over `CliAllPlacement`, parameterized by
+`ops.signalMsgTryFromDom` / `ops.signalMsgTryFromEval` / `ops.allowPksmTryFrom`). -/
+theorem cli_run_with_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx abortEnv abortPre : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
+    {F : ShaCompress} {K : MlKem} (ops : CliProtocolModelOps) (hops : CliHrmModelOps)
+    (ext : CliExtProtocol onExit pl ctx m F K ops abortPre) (deps : CliMainRunLeafDeps onExit pl ctx m)
+    (hrm : CliHrmContracts onExit pl ctx m hops abortEnv)
+    (hpl : CliAllPlacement pl) (hctx : ctx ⊢ CliAllLoadedCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
+    (sretPtr callPtr storesPtr inputPtr nextPtr : BitVec 64)
+    (dqIn dqFs dqTape : Dfrac) (entries : FsPath → Option FsEntry)
+    (call : CliCallVal) (st : StoresState) (input tape : List (BitVec 8))
+    (physAvail slotsAvail : Nat) :
+    AbiCallOk onExit (pl.atomAddr cliRunAtom.id) ctx
+      (cliRunSpec m (cliRunBoundedDomWith ops hops) (cliRunEvalWith ops hops) (cliRunPhys ops hops)
+        (cliRunSlots ops hops) (cliRunStack m ops hops) abortEnv
+        sretPtr callPtr storesPtr inputPtr nextPtr dqIn dqFs dqTape
+        entries call st input tape physAvail slotsAvail) :=
+  cli_run_entry_ok m ops hops deps hpl hctx hrt hm (cliRunBoundedDomWith ops hops)
+    (fun _ _ _ _ _ h => h) sretPtr callPtr storesPtr inputPtr nextPtr dqIn dqFs dqTape
+    entries call st input tape physAvail slotsAvail
+    fun rb0 rb lPtr lCap qTail padMe7 lName lDev paCur saCur
+      hsp0 hsp96 hsp10736 hspF_nz hspF_al hspF_bnd hsret_nz hsret_al hsret
+      hstores_nz hstores_al hstores hin_bnd hin_lt hin_cap hpadMe7 hl_le hl63 hl_ne hl_bnd hqTail
+      hrem_lb hme hdom_b hdqFs hphys_req hslots_req hpa_sp hsa_sp
+      hsp hx19 hx20 hx21 hx23 hx24 hx25 hx28 hsimd =>
+      run_dispatch_01f8_some m ops hops ext deps hrm rb0 rb sretPtr callPtr storesPtr inputPtr nextPtr lPtr
+        lCap qTail padMe7 dqIn dqFs dqTape entries call lName lDev st input tape paCur saCur physAvail slotsAvail
+        (cliRunStack m ops hops - 10832) hpl hctx hrt hm hsp0 hsp96 hsp10736 hspF_nz hspF_al hspF_bnd
+        hsret_nz hsret_al hsret hstores_nz hstores_al hstores hin_bnd hin_lt hin_cap hpadMe7 hl_le hl63
+        hl_ne hl_bnd hqTail hrem_lb hme hdom_b.2 hdqFs hphys_req hslots_req hpa_sp hsa_sp
+        hsp hx19 hx20 hx21 hx23 hx24 hx25 hx28 hsimd
+
+/-- Send-only domain for `libsignal_cli::run` (`call = .send rName rDev`). -/
+@[expose] def cliRunSendBoundedDom (hops : CliHrmModelOps)
+    (entries : FsPath → Option FsEntry) (call : CliCallVal) (st : StoresState)
+    (input tape : List (BitVec 8)) : Prop :=
+  (∃ rName rDev, call = .send rName rDev) ∧ cliRunBoundedDom hops entries call st input tape
+
+/-- Send-only `libsignal_cli::run` (`0-sorry`, no `CliExtProtocol`, no `Handshake*`, no
+`RatchetDecrypt*`, no `mainAtom`, no ML-KEM). -/
+theorem cli_run_send_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx abortEnv : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
+    (ops : CliProtocolModelOps) (hops : CliHrmModelOps)
+    (deps : CliMainRunLeafDeps onExit pl ctx m)
+    (henc : ∀ sr pp rp lp sp ip np dp dr dl df dt dsp ent pt rn rd ln ld c1 c2 c3 tp pa sa,
+      AbiCallOk onExit (pl.symAddr ratchetEncryptSym) ctx
+        (ratchetEncryptSpec m hops abortEnv sr pp rp lp sp ip np dp dr dl df dt dsp
+          ent pt rn rd ln ld c1 c2 c3 tp pa sa))
+    (hpl : CliAllPlacement pl) (hctx : ctx ⊢ CliAllLoadedCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
+    (sretPtr callPtr storesPtr inputPtr nextPtr : BitVec 64)
+    (dqIn dqFs dqTape : Dfrac) (entries : FsPath → Option FsEntry)
+    (call : CliCallVal) (st : StoresState) (input tape : List (BitVec 8))
+    (physAvail slotsAvail : Nat) :
+    AbiCallOk onExit (pl.atomAddr cliRunAtom.id) ctx
+      (cliRunSpec m (cliRunSendBoundedDom hops) (cliRunEval hops) (cliRunPhys ops hops)
+        (cliRunSlots ops hops) (cliRunStack m ops hops) abortEnv
+        sretPtr callPtr storesPtr inputPtr nextPtr dqIn dqFs dqTape
+        entries call st input tape physAvail slotsAvail) := by
+  cases call with
+  | send rName rDev =>
+    exact cli_run_entry_ok m ops hops deps hpl hctx hrt hm (cliRunSendBoundedDom hops)
+      (fun _ _ _ _ _ h => by
+        rcases h with ⟨⟨_, _, rfl⟩, hcap, hdom⟩
+        exact ⟨hcap, hdom⟩)
+      sretPtr callPtr storesPtr inputPtr nextPtr dqIn dqFs dqTape
+      entries (.send rName rDev) st input tape physAvail slotsAvail
+      fun rb0 rb lPtr lCap qTail padMe7 lName lDev paCur saCur
+        hsp0 hsp96 hsp10736 hspF_nz hspF_al hspF_bnd hsret_nz hsret_al hsret
+        hstores_nz hstores_al hstores hin_bnd hin_lt _ hpadMe7 hl_le hl63 hl_ne hl_bnd hqTail
+        hrem_lb hme hdom_s hdqFs hphys_req hslots_req hpa_sp hsa_sp
+        hsp hx19 hx20 hx21 hx23 hx24 hx25 hx28 hsimd =>
+        run_dispatch_01f8_send m ops hops henc rb0 rb sretPtr callPtr storesPtr inputPtr nextPtr lPtr
+          lCap qTail padMe7 dqIn dqFs dqTape entries rName rDev lName lDev st input tape paCur saCur physAvail slotsAvail
+          (cliRunStack m ops hops - 10832) hpl hctx hrt hm hsp0 hsp96 hsp10736 hspF_nz hspF_al hspF_bnd
+          hsret_nz hsret_al hsret hstores_nz hstores_al hstores hin_bnd hin_lt hpadMe7 hl_le hl63
+          hl_ne hl_bnd hqTail hrem_lb hme hdom_s.2.2 hdqFs hphys_req hslots_req hpa_sp hsa_sp
+          hsp hx19 hx20 hx21 hx23 hx24 hx25 hx28 hsimd
+  | keygen _ _ _ | init _ _ _ | recv _ _ =>
+    apply AbiCallOk.of_exact_stack; intro _ _
+    dsimp only [cliRunSpec, cliRunSendBoundedDom]
+    refine AtomSep.Reaches.assert_pure (φ := False) ?_ False.elim
+    refine AtomSep.Entails.trans (AtomSep.sepConj_elim_right _ _)
+      (AtomSep.Entails.trans (AtomSep.sepConj_elim_right _ _)
+        (AtomSep.Entails.trans (AtomSep.sepConj_elim_right _ _)
+          (AtomSep.Entails.trans (AtomSep.sepConj_elim_left _ _)
+            (AtomSep.pure_elim fun h => AtomSep.pure_intro (by
+              rcases h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.1 with ⟨_, _, hc⟩; cases hc)))))
+
+/-- `libsignal_cli::run` (`0-sorry`, layout-independent over `CliAllPlacement`) specialized to
+clean `SignalMessage::try_from` / `PreKeySignalMessage::try_from`. -/
+theorem cli_run_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx abortEnv abortPre : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
+    {F : ShaCompress} {K : MlKem} (ops : CliProtocolModelOps) (hops : CliHrmModelOps)
+    (ext : CliExtProtocol onExit pl ctx m F K ops abortPre) (deps : CliMainRunLeafDeps onExit pl ctx m)
+    (hrm : CliHrmContracts onExit pl ctx m hops abortEnv)
+    (hpl : CliAllPlacement pl) (hctx : ctx ⊢ CliAllLoadedCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
+    (sretPtr callPtr storesPtr inputPtr nextPtr : BitVec 64)
+    (dqIn dqFs dqTape : Dfrac) (entries : FsPath → Option FsEntry)
+    (call : CliCallVal) (st : StoresState) (input tape : List (BitVec 8))
+    (physAvail slotsAvail : Nat)
+    (htfDom : ∀ bs, ops.signalMsgTryFromDom bs := by intro _; trivial)
+    (htfEval : ops.signalMsgTryFromEval = SignalMessage.tryFrom protoSignalCodec := by rfl)
+    (hpksm : ops.allowPksmTryFrom := by trivial) :
+    AbiCallOk onExit (pl.atomAddr cliRunAtom.id) ctx
+      (cliRunSpec m (cliRunBoundedDom hops) (cliRunEval hops) (cliRunPhys ops hops)
+        (cliRunSlots ops hops) (cliRunStack m ops hops) abortEnv
+        sretPtr callPtr storesPtr inputPtr nextPtr dqIn dqFs dqTape
+        entries call st input tape physAvail slotsAvail) := by
+  have hev := cliRunEvalWith_eq (ops := ops) (hops := hops) htfEval
+  rw [← hev]
+  refine AbiCallOk.conseq
+    (spec := cliRunSpec m (cliRunBoundedDomWith ops hops) (cliRunEvalWith ops hops)
+      (cliRunPhys ops hops) (cliRunSlots ops hops) (cliRunStack m ops hops) abortEnv
+      sretPtr callPtr storesPtr inputPtr nextPtr dqIn dqFs dqTape
+      entries call st input tape physAvail slotsAvail)
+    (Nat.le_refl _) (fun rb => ?_) (fun _ _ => Entails.rfl)
+    (cli_run_with_ok m ops hops ext deps hrm hpl hctx hrt hm
+      sretPtr callPtr storesPtr inputPtr nextPtr dqIn dqFs dqTape entries call st input tape physAvail slotsAvail)
+  dsimp only [cliRunSpec]
+  exact AtomSep.sepConj_mono_left _ (AtomSep.pure_elim fun
+    ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, ⟨hcap, hdom⟩, h19, h20⟩ =>
+    AtomSep.pure_intro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
+      ⟨hcap, cliRunDom_to_with htfDom htfEval hpksm hdom⟩, h19, h20⟩)
+
+/-- Symbol-addressed `libsignal_cli::run` wrapper (parametric `try_from` hooks). -/
+theorem cli_run_with_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx abortEnv abortPre : SepProp} [SepPersistent ctx] {sym : String}
+    (hsym : pl.symAddr sym = pl.atomAddr cliRunAtom.id)
+    (m : MallocngIface onExit pl) {F : ShaCompress} {K : MlKem}
+    (ops : CliProtocolModelOps) (hops : CliHrmModelOps)
+    (ext : CliExtProtocol onExit pl ctx m F K ops abortPre) (deps : CliMainRunLeafDeps onExit pl ctx m)
+    (hrm : CliHrmContracts onExit pl ctx m hops abortEnv)
+    (hpl : CliAllPlacement pl) (hctx : ctx ⊢ CliAllLoadedCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
+    (sretPtr callPtr storesPtr inputPtr nextPtr : BitVec 64)
+    (dqIn dqFs dqTape : Dfrac) (entries : FsPath → Option FsEntry)
+    (call : CliCallVal) (st : StoresState) (input tape : List (BitVec 8))
+    (physAvail slotsAvail : Nat) :
+    AbiCallOk onExit (pl.symAddr sym) ctx
+      (cliRunSpec m (cliRunBoundedDomWith ops hops) (cliRunEvalWith ops hops) (cliRunPhys ops hops)
+        (cliRunSlots ops hops) (cliRunStack m ops hops) abortEnv
+        sretPtr callPtr storesPtr inputPtr nextPtr dqIn dqFs dqTape
+        entries call st input tape physAvail slotsAvail) := by
+  rw [hsym]
+  exact cli_run_with_ok m ops hops ext deps hrm hpl hctx hrt hm
+    sretPtr callPtr storesPtr inputPtr nextPtr dqIn dqFs dqTape entries call st input tape physAvail slotsAvail
 
 /-- Symbol-addressed `libsignal_cli::run` wrapper. -/
 theorem cli_run_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -774,7 +1079,10 @@ theorem cli_run_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (sretPtr callPtr storesPtr inputPtr nextPtr : BitVec 64)
     (dqIn dqFs dqTape : Dfrac) (entries : FsPath → Option FsEntry)
     (call : CliCallVal) (st : StoresState) (input tape : List (BitVec 8))
-    (physAvail slotsAvail : Nat) :
+    (physAvail slotsAvail : Nat)
+    (htfDom : ∀ bs, ops.signalMsgTryFromDom bs := by intro _; trivial)
+    (htfEval : ops.signalMsgTryFromEval = SignalMessage.tryFrom protoSignalCodec := by rfl)
+    (hpksm : ops.allowPksmTryFrom := by trivial) :
     AbiCallOk onExit (pl.symAddr sym) ctx
       (cliRunSpec m (cliRunBoundedDom hops) (cliRunEval hops) (cliRunPhys ops hops)
         (cliRunSlots ops hops) (cliRunStack m ops hops) abortEnv
@@ -783,5 +1091,6 @@ theorem cli_run_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   rw [hsym]
   exact cli_run_ok m ops hops ext deps hrm hpl hctx hrt hm
     sretPtr callPtr storesPtr inputPtr nextPtr dqIn dqFs dqTape entries call st input tape physAvail slotsAvail
+    htfDom htfEval hpksm
 
 end LibsignalBinary.Proofs.Cli.MainRun

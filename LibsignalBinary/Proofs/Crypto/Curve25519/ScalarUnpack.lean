@@ -36,9 +36,9 @@ theorem cinc_step_fast {hi lo1 c hi' : BitVec 64} {A B : Nat}
     (h1 : pair128 hi lo1 = A) (hc : c.toNat = B) (hb_ovf : A + B < 2 ^ 128)
     (hs : (if decide (lo1.toNat + c.toNat < 18446744073709551616) = true then hi else hi + 1#64) = hi') :
     pair128 hi' (lo1 + c) = A + B := by
-  have hcc : Arm64.ConditionHolds .CC (Carbon.addPState lo1 c) =
+  have hcc : Arm64.ConditionHolds .CC (AtomSep.addPState lo1 c) =
       decide (lo1.toNat + c.toNat < 18446744073709551616) := by
-    rw [Carbon.conditionHolds_CC_addPState]
+    rw [AtomSep.conditionHolds_CC_addPState]
   rw [← hs, ← hcc, pair128_adds_cinc hi lo1 c (by rw [h1, hc]; exact hb_ovf), h1, hc]
 
 theorem div52_lt_of_mul_eq {q rhs bound : Nat} (heq : q * 2 ^ 52 = rhs)

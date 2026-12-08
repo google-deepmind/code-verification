@@ -229,38 +229,6 @@ theorem attackerKnows_ratchetKey_of_parseTrSignalMsg {tr : ExecTrace} {raw : DY.
     · cases hparse
     · injection hparse with hmsg; subst hmsg
       have hsp_ak := Concat.attacker_knows_split raw (raw.length - DY.Trunc.trunc8Length) tr hraw; rw [hsp] at hsp_ak; have hw := hsp_ak.1; rw [DY.TrWire.trWireMsg_of_fields? hfw] at hw; exact (DY.TrWire.attacker_knows_trWireMsg_args x.version x.senderRatchetKey x.counter x.previousCounter x.ciphertext x.pqRatchet x.encodingVariation tr hw).1
-theorem ptAvoidFull_createChain {r : Records} {S : Sem} {g : Ghost} {ms : List Move} {b : HwBytes} {rk pk sk : DY.Bytes} (hb : b.length < 32) (hrk : PtAvoidFull compI0 r S g ms b rk) (hpk : PtAvoidFull compI0 r S g ms b (DY.X25519.x25519Key pk)) (hsk : PtAvoidFull compI0 r S g ms b sk) : PtAvoidFull compI0 r S g ms b (DY.Libsignal.TripleRatchet.createChain rk pk sk).1 ∧ PtAvoidFull compI0 r S g ms b (DY.Libsignal.TripleRatchet.createChain rk pk sk).2 := by
-  have hprk := ptAvoidFull_hmac hb hrk (ptAvoidFull_dh_compI0 hb hpk hsk); have hinfo : PtAvoidFull compI0 r S g ms b (DY.Libsignal.TripleRatchet.lit "WhisperRatchet") := ptAvoidFull_lit _; exact ⟨ptAvoidFull_hkdfBlock1 hb hprk hinfo, ptAvoidFull_hkdfBlock2 hb hprk hinfo⟩
-theorem ptAvoidFull_chainKeyAt
-    {r : Records} {S : Sem} {g : Ghost} {ms : List Move} {b : HwBytes} (hb : b.length < 32) :
-    ∀ (steps : Nat) {ck : DY.Bytes}, PtAvoidFull compI0 r S g ms b ck → PtAvoidFull compI0 r S g ms b (DY.Libsignal.TripleRatchet.chainKeyAt ck steps)
-  | 0, _, hck => hck
-  | steps + 1, _, hck => ptAvoidFull_chainKeyAt hb steps (ptAvoidFull_kdfCk_fst hb hck)
-theorem ptAvoidFull_consumeMessageKey_chainKey {r : Records} {S : Sem} {g : Ghost} {ms : List Move} {b : HwBytes} {c c' : DY.Libsignal.TripleRatchet.RecvChain} {counter : UInt32} {seed : DY.Bytes} (hb : b.length < 32) (hcons : DY.Libsignal.TripleRatchet.consumeMessageKey c counter = some (seed, c')) (hck : PtAvoidFull compI0 r S g ms b c.chainKey) : c'.ratchetKey = c.ratchetKey ∧ PtAvoidFull compI0 r S g ms b c'.chainKey := by
-  unfold DY.Libsignal.TripleRatchet.consumeMessageKey at hcons; split at hcons
-  · cases hcons
-  · split at hcons
-    · cases hcons
-    · split at hcons
-      · cases hcons
-      · injection hcons with hpair; have h2 := congrArg Prod.snd hpair; dsimp only at h2; subst h2
-        exact ⟨rfl, ptAvoidFull_kdfCk_fst hb (ptAvoidFull_chainKeyAt hb _ hck)⟩
-theorem ptAvoidFull_bobHandshakeKeys_and_chain {r : Records} {S : Sem} {g : Ghost} {ms : List Move} {b : HwBytes} {tr : ExecTrace} {p a : Participant} {kh : DY.Libsignal.PQXDH.BobKeyHandles} {regA : Nat} {mh : DY.Libsignal.PQXDH.PreKeyMsgHandles} {pqIdx : Nat} {spqrMsgIdx : UInt32} (w : BobStartOk tr p a kh regA mh pqIdx spqrMsgIdx) (hcompat : Compat compI0 r S g) (hwf : RecordsWF r) (hb32 : b.length < 32) (hmr : ModelRun r ms) (hle : tr ≤ runTraceMoves r ms) (hbase : ∀ u : DY.Bytes, (runTraceMoves r ms).BaseAttackerKnows u → PtAvoidFull compI0 r S g ms b u) : PtAvoidFull compI0 r S g ms b w.ikB ∧ PtAvoidFull compI0 r S g ms b w.spk ∧ PtAvoidFull compI0 r S g ms b w.ikAPk ∧ PtAvoidFull compI0 r S g ms b w.msg.ratchetKey ∧ PtAvoidFull compI0 r S g ms b w.msg.pqRatchet ∧ PtAvoidFull compI0 r S g ms b w.keys.rk ∧ PtAvoidFull compI0 r S g ms b w.keys.ck ∧ PtAvoidFull compI0 r S g ms b w.keys.pqr ∧ PtAvoidFull compI0 r S g ms b (DY.Libsignal.TripleRatchet.createChain w.keys.rk w.msg.ratchetKey w.spk).1 ∧ PtAvoidFull compI0 r S g ms b (DY.Libsignal.TripleRatchet.createChain w.keys.rk w.msg.ratchetKey w.spk).2 := by
-  have hsec := runPQSecretsGood_of_no_setup hcompat hwf hb32 hmr; have hpki := runPKIGood_of_no_setup hcompat hwf hb32 hmr.2.1
-  have hbase_tr : ∀ u : DY.Bytes, tr.BaseAttackerKnows u → PtAvoidFull compI0 r S g ms b u :=
-    fun u hu => hbase u (baseAttackerKnows_le hle hu)
-  have hikB : PtAvoidFull compI0 r S g ms b w.ikB := hsec p _ _ (pqxdhStoredAt_mono hle w.hik); have hspk : PtAvoidFull compI0 r S g ms b w.spk := hsec p _ _ (pqxdhStoredAt_mono hle w.hspk)
-  have hopkG : ∀ o, w.opk = some o → PtAvoidFull compI0 r S g ms b o := by
-    intro o ho; have hst := w.hopk; rw [ho] at hst
-    rcases hkh : kh.opk with _ | idx <;> rw [hkh] at hst
-    · cases hst
-    · exact hsec p _ _ (pqxdhStoredAt_mono hle hst)
-  have hikA := hpki a w.ikAPk w.vkA w.honest regA (CompTrace.eventLoggedAt_mono hle ((DY.Trace.EventLoggedAt_eq_1 ..).mpr w.hreg)); have hekG := ptAvoidFull_of_attackerKnows_le hle hbase_tr (NetMsgAt.attackerKnows w.hek); have hctG := ptAvoidFull_of_attackerKnows_le hle hbase_tr (NetMsgAt.attackerKnows w.hct); have hraw_ak : w.raw.AttackerKnows tr := NetMsgAt.attackerKnows w.hmsg; have hrkG := ptAvoidFull_of_attackerKnows_le hle hbase_tr (attackerKnows_ratchetKey_of_parseTrSignalMsg hraw_ak w.hparse)
-  have hpqG := ptAvoidFull_of_attackerKnows_le hle hbase_tr (attackerKnows_pqRatchet_of_parseTrSignalMsg hraw_ak w.hparse)
-  have hpqsk : PtAvoidFull compI0 r S g ms b w.pqsk := hsec p _ _ (pqxdhStoredAt_mono hle w.hpq)
-  have hkeys : PtAvoidFull compI0 r S g ms b w.keys.rk ∧ PtAvoidFull compI0 r S g ms b w.keys.ck ∧ PtAvoidFull compI0 r S g ms b w.keys.pqr :=
-    ptAvoidFull_bobAgreement_keys hb32 hikB hspk hpqsk hopkG hikA hekG hctG w.hagree
-  have hcc1 := ptAvoidFull_createChain hb32 hkeys.1 (ptAvoidFull_x25519Key hrkG) hspk; exact ⟨hikB, hspk, hikA, hrkG, hpqG, hkeys.1, hkeys.2.1, hkeys.2.2, hcc1.1, hcc1.2⟩
 theorem ptAvoidFull_spqrRecvState_of {i : ExternInterpretation} {r : Records} {S : Sem} {g : Ghost} {ms : List Move} {b : HwBytes} {st m : DY.Bytes} {idx : UInt32} {res : DY.Bytes × DY.Bytes} (hrecv : DY.Spqr.spqrRecv st m idx = some res) (hst : PtAvoidFull i r S g ms b st) (hm : PtAvoidFull i r S g ms b m) : PtAvoidFull i r S g ms b res.1 := by
   unfold DY.Spqr.spqrRecv at hrecv; split at hrecv
   · cases hrecv
@@ -271,15 +239,6 @@ theorem ptAvoidFull_spqrRecvState_of {i : ExternInterpretation} {r : Records} {S
       cases hd : DY.Spqr.spqrParamsDir? params with
       | none => rw [hd] at hrecv; cases hrecv
       | some dir => rw [hd] at hrecv; injection hrecv with hrecv'; subst hrecv'; dsimp only; exact memoOK_spqrRecvState_pack hst hm
-theorem ptAvoidFull_bobFinalSt {r : Records} {S : Sem} {g : Ghost} {ms : List Move} {b : HwBytes} {tr : ExecTrace} {p a : Participant} {kh : DY.Libsignal.PQXDH.BobKeyHandles} {regA : Nat} {mh : DY.Libsignal.PQXDH.PreKeyMsgHandles} {pqIdx : Nat} {spqrMsgIdx : UInt32} (w : BobStartOk tr p a kh regA mh pqIdx spqrMsgIdx) (hcompat : Compat compI0 r S g) (hwf : RecordsWF r) (hb32 : b.length < 32) (hmr : ModelRun r ms) (hle : tr ≤ runTraceMoves r ms) (hbase : ∀ u : DY.Bytes, (runTraceMoves r ms).BaseAttackerKnows u → PtAvoidFull compI0 r S g ms b u) (hdhs : PtAvoidFull compI0 r S g ms b (randTerm tr.length 32)) : PtAvoidFull compI0 r S g ms b (Comparse.serialize (⟨p, bobFinalSt tr a w⟩ : DY.PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState)) := by
-  obtain ⟨hikB, _, hikA, hrkG, hpqG, hrk0, _, hpqr, hcc1_rk, hcc1_ck⟩ := ptAvoidFull_bobHandshakeKeys_and_chain w hcompat hwf hb32 hmr hle hbase; have hmyIk := ptAvoidFull_encodeEC (ptAvoidFull_dhPk_compI0 hb32 hikB); have hpeerIk := ptAvoidFull_encodeEC hikA; have hsid := ptAvoidFull_concat (ptAvoidFull_x25519Key hrkG) hrk0; have hcc2 := ptAvoidFull_createChain hb32 hcc1_rk (ptAvoidFull_x25519Key hrkG) hdhs
-  have hspqr' := ptAvoidFull_spqrRecvState_of w.hspqr (ptAvoidFull_spqrInit hpqr (ptAvoidFull_literalToBytes _)) hpqG; obtain ⟨hc'_rk, hc'_ck⟩ := ptAvoidFull_consumeMessageKey_chainKey hb32 w.hcons hcc1_ck
-  have hc'_ratchet : PtAvoidFull compI0 r S g ms b w.c'.ratchetKey := by rw [hc'_rk]; exact hrkG
-  have hset : DY.Libsignal.TripleRatchet.setRecvChain [bobRatchetedChain w.keys w.msg.ratchetKey w.spk] w.c' = [w.c'] := by unfold DY.Libsignal.TripleRatchet.setRecvChain; simp [hc'_rk]
-  exact ptAvoidFull_serialize_local_tr (ls := (⟨p, bobFinalSt tr a w⟩ : DY.PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState)) hmyIk hpeerIk hcc2.1 hdhs hcc2.2 hsid hspqr'
-    (by intro d hd; change d ∈ DY.Libsignal.TripleRatchet.setRecvChain [bobRatchetedChain w.keys w.msg.ratchetKey w.spk] w.c' at hd
-        rw [hset, List.mem_singleton] at hd; subst hd; exact ⟨hc'_ratchet, hc'_ck⟩)
-attribute [local irreducible] DY.Libsignal.Composed.reachability in
 theorem bundle_pin_of_reachable {r : Records} {ms_pre : List Move} {b : Participant} {ikB vkB spk spkSig pqpk pqpkSig : DY.Bytes} {honest : Bool} {regB : Nat} {hb : DY.Libsignal.PQXDH.BundleHandles} (hNe : r.alice ≠ r.bob) (hns : ∀ m ∈ ms_pre, m.isSetup = false) (hreach : (runTraceMoves r ms_pre).Reachable DY.Libsignal.Composed.reachability) (hnoleak : ∀ v ∈ runVis r ms_pre, v.kind ≠ .leak) (hnb : CompSetupSecrecy.NoBrk r ms_pre) (hregB : (runTraceMoves r ms_pre).EventLoggedAt (DY.Libsignal.PQXDH.PQXDHEvent.IdentityRegistered b ikB vkB honest) regB) (hspkSig : NetMsgAt spkSig hb.spkSig (runTraceMoves r ms_pre)) (hpqSig : NetMsgAt pqpkSig hb.pqpkSig (runTraceMoves r ms_pre)) (hv1 : DY.Signature.verify vkB (DY.Libsignal.PQXDH.encodeEC spk) spkSig = true) (hv2 : DY.Signature.verify vkB (DY.Libsignal.PQXDH.encodeKEM pqpk) pqpkSig = true) : regB = 6 ∧ b = r.bob ∧ ikB = setupPublic r 2 ∧ vkB = setupPublic r 3 ∧ honest = true ∧ spk = setupPublic r 4 ∧ pqpk = setupPublic r 6 := by
   have hinv := Symbolic.Swarm.COMPOSED.CompInv.spqrInv_of_reachable _ hreach; have hbok := Symbolic.Swarm.COMPOSED.CompInv.bundleOK_of_verify hinv hregB hspkSig.attackerKnows hpqSig.attackerKnows hv1 hv2 (Nat.le_refl _); have hnon := CompSetupSecrecy.noNewNonMovePQEv_runTrace r ms_pre hns; have hno := CompSetupSecrecy.not_compromised_or_brokenDH_of_no_leak hNe hns hnoleak hnb
   rcases hbok with ⟨sB, sS, sQ, _, _, hS, rfl, hQ, rfl⟩ | ⟨j, hj, _⟩ | ⟨j, hj, _⟩

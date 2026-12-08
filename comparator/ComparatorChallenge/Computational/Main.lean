@@ -9,24 +9,17 @@ limitations under the License.
 
 module
 
-public import Computational.Specifications.LibsignalCli.HeadlineClean
-public import Computational.Specifications.LibsignalCli.ConcreteProfiles
-public import Computational.Specifications.LibsignalCli.HeadlineKeygenClean
+public import Computational.Specifications.LibsignalCli.ReadableHeadlines
+public import Computational.Specifications.LibsignalCli.ConcreteBenchmark
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 public import LibsignalBinary.Specifications.SignalSession.CliElf
 
 /-!
-# Comparator challenge: Lemma 4, Main Theorem, and Concrete Corollaries (`Computational/Theorems/Main.lean`)
+# Comparator challenge: binary theorems (`Computational/Theorems/Main.lean`)
 
-**Trusted: the statements.** Amended under Option 1 canonical switchover (backed by the 23
-kernel-checked `old ↔ new` `std3`-only equivalences in
-`Computational/Proofs/IntermediateSpecs/LegacyHeadlines/HeadlineEquiv.lean`, including
-`cliBinaryKeygenSecure_iff_abstract` for the clean direct-style `keygen`-backed Main Theorem
-`HeadlineKeygenClean` and the four `keygen`-backed concrete corollaries in `ConcreteProfiles`; see
-`comparator/README.md`). Each theorem below has the same name and statement, byte for byte, as
-`Computational/Theorems/Main.lean` (lake library `CliElfLib`), with `sorry` as its proof, and
-imports only specification modules (`HeadlineClean`, `ConcreteProfiles`, `HeadlineKeygenClean`,
-`CliBinaryPq`, and `CliElf` for `cliElfBytes`, with no proof module).
+**Trusted: the statements.** Each theorem below has the same name and statement as in
+`Computational/Theorems/Main.lean` (lake library `CliElfLib`), with `sorry` as its proof, importing
+only specification modules. See `comparator/README.md`.
 -/
 
 @[expose] public section
@@ -44,33 +37,24 @@ end CryptoVerification.SignalSession
 namespace CryptoVerification.LibsignalCli
 
 open CryptoVerification.SignalSession (cliElfBytes)
-open CryptoVerification.LibsignalCli.Abstract (CliBinaryCorrectAndSecureAnyKem
-  CliBinaryKeygenSecure)
-open CryptoVerification.LibsignalCli.Concrete (CliBinaryConcreteSecureClause1
-  CliBinaryAttackBreaksClause1 CliBinaryConcreteSecureClause2 CliBinaryAttackBreaksClause2)
+open CryptoVerification.LibsignalCli.Readable (CliSecureRandomOracleHkdf CliSecureStandardModel)
+open CryptoVerification.LibsignalCli.Benchmark (CliBinaryBenchmarkClause1
+  CliBinaryBenchmarkClause2)
 
-theorem libsignal_cli_pq_secure_elf_binary_any_kem :
-    CliBinaryCorrectAndSecureAnyKem cliElfBytes :=
+theorem libsignal_cli_pq_secure_standard_model :
+    CliSecureStandardModel cliElfBytes :=
   sorry
 
-theorem libsignal_cli_pq_secure_elf_binary :
-    CliBinaryKeygenSecure cliElfBytes :=
+theorem libsignal_cli_pq_secure_random_oracle_hkdf :
+    CliSecureRandomOracleHkdf cliElfBytes :=
   sorry
 
-theorem libsignal_cli_pq_concrete_secure_clause1 :
-    CliBinaryConcreteSecureClause1 cliElfBytes :=
+theorem libsignal_cli_pq_benchmark_clause1 :
+    CliBinaryBenchmarkClause1 cliElfBytes :=
   sorry
 
-theorem libsignal_cli_pq_attack_breaks_clause1 :
-    CliBinaryAttackBreaksClause1 cliElfBytes :=
-  sorry
-
-theorem libsignal_cli_pq_concrete_secure_clause2 :
-    CliBinaryConcreteSecureClause2 cliElfBytes :=
-  sorry
-
-theorem libsignal_cli_pq_attack_breaks_clause2 :
-    CliBinaryAttackBreaksClause2 cliElfBytes :=
+theorem libsignal_cli_pq_benchmark_clause2 :
+    CliBinaryBenchmarkClause2 cliElfBytes :=
   sorry
 
 end CryptoVerification.LibsignalCli

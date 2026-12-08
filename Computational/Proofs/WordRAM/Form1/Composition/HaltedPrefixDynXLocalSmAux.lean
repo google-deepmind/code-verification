@@ -197,75 +197,9 @@ private theorem lb_fwd_tight {ℓ : ℕ} {Pt : Type} {P : Primitives}
     (atIdx maxOoo : Expr (e2eOps ℓ P C K decT encT) Γ U32)
     (trimSize : Expr (e2eOps ℓ P C K decT encT) Γ .nat) :
     3870000 ≤ (spqrDirKeyFwdComp I ctr0 next0 entriesInit atIdx maxOoo trimSize).cost := by
-  let argsT : Ty (e2eSig ℓ) :=
-    .prod (.prod U32 (CryptoVerification.E2E.Costed.B 32))
-      (.prod (.list spqrPrevEntryT) (.prod U32 (.prod U32 .nat)))
-  let advT : Ty (e2eSig ℓ) :=
-    .prod U32 (.prod (CryptoVerification.E2E.Costed.B 32) (.list spqrPrevEntryT))
-  let Γ0 : List (Ty (e2eSig ℓ)) := argsT :: Γ
-  let Γ2 : List (Ty (e2eSig ℓ)) := advT :: .opt advT :: Γ0
-  have hcAdv := lb_keyAdv_tight (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Γ0) I
-    (.fst (.fst .v0)) (.snd (.fst .v0)) (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))
-    (.fst (.snd (.snd (.snd .v0))))
-  have hcGc := lb_gc_tight (Pt := Pt) (P := P) (C := C) (K := K)
-    (decT := decT) (encT := encT) (Γ := Γ2)
-    (.snd (.snd .v0)) (.fst .v0) (.fst (.snd (.snd (.snd .v2)))) (.snd (.snd (.snd (.snd .v2))))
-  have hp35 : ((35 : ℕ+) : ℕ) = 35 := rfl
-  dsimp only [Γ0, Γ2, argsT, advT] at hcAdv hcGc
-  simp only [Expr.v0, Expr.v2] at hcAdv hcGc
-  simp only [spqrDirKeyFwdComp, Comp.cost, cost_spqrChainNextKeyC, Expr.cost, cost_e2ePureOp,
-    E2EPureOp.cost, hp35, List.length_nil, Expr.v0, Expr.v1, Expr.v2]
-  omega
-
-private theorem le_bind_left {S₀ : Sig} {O₀ : Ops S₀} {ι : Type} {T₀ : OracleSpec ι}
-    {I₀ : Iface S₀ T₀} {Γ : List (Ty S₀)} {t u : Ty S₀}
-    (c : Comp O₀ I₀ Γ t) (k : Comp O₀ I₀ (t :: Γ) u) : c.cost ≤ (Comp.bind c k).cost := by
-  simp only [Comp.cost]; omega
-
-private theorem le_bind_right {S₀ : Sig} {O₀ : Ops S₀} {ι : Type} {T₀ : OracleSpec ι}
-    {I₀ : Iface S₀ T₀} {Γ : List (Ty S₀)} {t u : Ty S₀}
-    (c : Comp O₀ I₀ Γ t) (k : Comp O₀ I₀ (t :: Γ) u) : k.cost ≤ (Comp.bind c k).cost := by
-  simp only [Comp.cost]; omega
-
-private theorem le_bind_sum {S₀ : Sig} {O₀ : Ops S₀} {ι : Type} {T₀ : OracleSpec ι}
-    {I₀ : Iface S₀ T₀} {Γ : List (Ty S₀)} {t u : Ty S₀}
-    (c : Comp O₀ I₀ Γ t) (k : Comp O₀ I₀ (t :: Γ) u) : c.cost + k.cost ≤ (Comp.bind c k).cost := by
-  simp only [Comp.cost]; omega
-
-private theorem le_ite_right {S₀ : Sig} {O₀ : Ops S₀} {ι : Type} {T₀ : OracleSpec ι}
-    {I₀ : Iface S₀ T₀} {Γ : List (Ty S₀)} {t : Ty S₀}
-    (b : Expr O₀ Γ .bool) (c d : Comp O₀ I₀ Γ t) : d.cost ≤ (Comp.ite b c d).cost := by
-  simp only [Comp.cost]; omega
-
-private theorem le_caseOpt_some {S₀ : Sig} {O₀ : Ops S₀} {ι : Type} {T₀ : OracleSpec ι}
-    {I₀ : Iface S₀ T₀} {Γ : List (Ty S₀)} {t u : Ty S₀}
-    (e : Expr O₀ Γ (.opt t)) (n : Comp O₀ I₀ Γ u) (s : Comp O₀ I₀ (t :: Γ) u) :
-    s.cost ≤ (Comp.caseOpt e n s).cost := by
-  simp only [Comp.cost]; omega
-
-private theorem le_caseOpt_sum {S₀ : Sig} {O₀ : Ops S₀} {ι : Type} {T₀ : OracleSpec ι}
-    {I₀ : Iface S₀ T₀} {Γ : List (Ty S₀)} {t u : Ty S₀}
-    (e : Expr O₀ Γ (.opt t)) (n : Comp O₀ I₀ Γ u) (s : Comp O₀ I₀ (t :: Γ) u) :
-    e.cost + s.cost ≤ (Comp.caseOpt e n s).cost := by
-  simp only [Comp.cost]; omega
-
-private theorem le_caseSum_left {S₀ : Sig} {O₀ : Ops S₀} {ι : Type} {T₀ : OracleSpec ι}
-    {I₀ : Iface S₀ T₀} {Γ : List (Ty S₀)} {t u v : Ty S₀}
-    (e : Expr O₀ Γ (.sum t u)) (l : Comp O₀ I₀ (t :: Γ) v) (r : Comp O₀ I₀ (u :: Γ) v) :
-    l.cost ≤ (Comp.caseSum e l r).cost := by
-  simp only [Comp.cost]; omega
-
-private theorem le_caseSum_right {S₀ : Sig} {O₀ : Ops S₀} {ι : Type} {T₀ : OracleSpec ι}
-    {I₀ : Iface S₀ T₀} {Γ : List (Ty S₀)} {t u v : Ty S₀}
-    (e : Expr O₀ Γ (.sum t u)) (l : Comp O₀ I₀ (t :: Γ) v) (r : Comp O₀ I₀ (u :: Γ) v) :
-    r.cost ≤ (Comp.caseSum e l r).cost := by
-  simp only [Comp.cost]; omega
-
-private theorem le_ret {S₀ : Sig} {O₀ : Ops S₀} {ι : Type} {T₀ : OracleSpec ι}
-    {I₀ : Iface S₀ T₀} {Γ : List (Ty S₀)} {t : Ty S₀} (e : Expr O₀ Γ t) :
-    e.cost ≤ (Comp.ret (I := I₀) e).cost := by
-  simp only [Comp.cost]; omega
+  cost_lb_walk unfold [spqrDirKeyFwdComp]
+    [lb_keyAdv_tight (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) I _ _ _ _ _,
+     lb_gc_tight (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) _ _ _ _]
 
 private theorem lb_spqrRecv_tight {ℓ : ℕ} {Pt : Type} {P : Primitives} {C : Crypto}
     {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
@@ -273,46 +207,9 @@ private theorem lb_spqrRecv_tight {ℓ : ℕ} {Pt : Type} {P : Primitives} {C : 
     (e : Expr (e2eOps ℓ P C K decT encT) Γ
       (.prod (CryptoVerification.E2E.Costed.B 32) (CryptoVerification.E2E.Costed.B 32))) :
     3870000 ≤ (spqrRecvComp I e).cost := by
-  unfold spqrRecvComp
-  refine le_trans ?_ (le_bind_right _ _)
-  refine le_trans ?_ (le_caseOpt_some _ _ _)
-  refine le_trans ?_ (le_caseOpt_some _ _ _)
-  refine le_trans ?_ (le_bind_right _ _)
-  refine le_trans ?_ (le_ite_right _ _ _)
-  refine le_trans ?_ (le_ite_right _ _ _)
-  refine le_trans ?_ (le_ite_right _ _ _)
-  refine le_trans ?_ (le_ite_right _ _ _)
-  refine le_trans ?_ (le_bind_right _ _)
-  refine le_trans ?_ (le_caseOpt_some _ _ _)
-  unfold spqrRecvV1BodyComp
-  refine le_trans ?_ (le_bind_right _ _)
-  refine le_trans ?_ (le_caseOpt_some _ _ _)
-  refine le_trans ?_ (le_bind_right _ _)
-  refine le_trans ?_ (le_caseOpt_some _ _ _)
-  refine le_trans ?_ (le_bind_left _ _)
-  unfold spqrRunRecvChainComp
-  refine le_trans ?_ (le_bind_right _ _)
-  refine le_trans ?_ (le_ite_right _ _ _)
-  refine le_trans ?_ (le_bind_right _ _)
-  refine le_trans ?_ (le_caseOpt_some _ _ _)
-  refine le_trans ?_ (le_bind_right _ _)
-  refine le_trans ?_ (le_caseOpt_some _ _ _)
-  unfold spqrChainRecvKeyComp
-  refine le_trans ?_ (le_bind_right _ _)
-  refine le_trans ?_ (le_ite_right _ _ _)
-  refine le_trans ?_ (le_caseOpt_some _ _ _)
-  refine le_trans ?_ (le_caseOpt_some _ _ _)
-  refine le_trans ?_ (le_caseOpt_some _ _ _)
-  refine le_trans ?_ (le_caseOpt_some _ _ _)
-  refine le_trans ?_ (le_bind_right _ _)
-  refine le_trans ?_ (le_bind_left _ _)
-  unfold spqrDirKeyComp
-  refine le_trans ?_ (le_bind_right _ _)
-  refine le_trans ?_ (le_ite_right _ _ _)
-  refine le_trans ?_ (le_ite_right _ _ _)
-  refine le_trans ?_ (le_ite_right _ _ _)
-  refine le_trans ?_ (le_ite_right _ _ _)
-  exact lb_fwd_tight _ _ _ _ _ _ _
+  cost_lb_walk unfold [spqrRecvComp, spqrRecvV1BodyComp, spqrRunRecvChainComp,
+      spqrChainRecvKeyComp, spqrDirKeyComp]
+    [lb_fwd_tight (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) I _ _ _ _ _ _]
 
 private theorem lb_adv_975k {ℓ : ℕ} {Pt : Type} {P : Primitives} {C : Crypto}
     {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
@@ -334,22 +231,9 @@ private theorem lb_drReceive_tight {ℓ : ℕ} {Pt : Type} {P : Primitives} {C :
     (e : Expr (e2eOps ℓ P C K decT encT) Γ
       (.prod GhostStT (.prod (CryptoVerification.E2E.Costed.B 32) BV256))) :
     4870000 ≤ (drReceiveC (spqrDslHooks ℓ P C K decT encT) I e).cost := by
-  unfold drReceiveC
-  refine le_trans ?_ (le_bind_right _ _)
-  refine le_trans ?_ (le_caseOpt_some _ _ _)
-  refine le_trans ?_ (le_caseOpt_some _ _ _)
-  refine le_trans ?_ (le_bind_sum _ _)
-  show 1000000 + 3870000 ≤ _
-  refine Nat.add_le_add ?_ ?_
-  · unfold drRecvConsumeC
-    refine le_trans ?_ (le_bind_right _ _)
-    refine le_trans ?_ (le_ite_right _ _ _)
-    refine le_trans ?_ (le_ite_right _ _ _)
-    refine le_trans ?_ (le_bind_left _ _)
-    exact lb_adv_975k _ _ _ _
-  · refine le_trans ?_ (le_caseOpt_some _ _ _)
-    refine le_trans ?_ (le_bind_left _ _)
-    exact lb_spqrRecv_tight _ _
+  cost_lb_walk unfold [drReceiveC, drRecvConsumeC]
+    [lb_adv_975k (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) I _ _ _,
+     lb_spqrRecv_tight (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) I _]
 
 private theorem lb_inTransit_82 {ℓ : ℕ} {Pt : Type} {P : Primitives} {C : Crypto} {K : MlKem}
     {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
@@ -401,39 +285,22 @@ private theorem lb_findRevG_loc {ℓ : ℕ} {Pt : Type} {C : Crypto} {K : MlKem}
     Expr.v1, Expr.v2]
   omega
 
+private theorem lb_listNthOptB {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
+    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
+    (L : ℕ) (xs : Expr O Γ (.list t)) (idx : Expr O Γ .nat) :
+    20 * L ≤ (listNthOptB L xs idx).cost := by
+  have hb0 : bits 0 = 1 := by decide
+  have hb1 : bits 1 = 1 := by decide
+  simp [listNthOptB, Expr.cost, Expr.v0, Expr.v1, Expr.v2, hb0, hb1]
+  omega
+
 private theorem lb_postG_loc {ℓ : ℕ} {Pt : Type} {C : Crypto} {K : MlKem}
     {O : Ops (atomicSig ℓ Pt)} (emb : KemTrackOpEmbed ℓ Pt C K O) (L : ℕ)
     {Γ : List (Ty (atomicSig ℓ Pt))} (qBE : Expr O Γ .bool) (jOptE : Expr O Γ (.opt .nat))
     (rrOptE : Expr O Γ (.opt (recvResultT (ℓ := ℓ) (Pt := Pt))))
     (trE : Expr O Γ (kemTrackT ℓ Pt)) :
     20 * L ≤ (kemOnDeliverPostE emb L qBE jOptE rrOptE trE).cost := by
-  have hLetB : ∀ {Γ' : List (Ty (atomicSig ℓ Pt))} {t u : Ty (atomicSig ℓ Pt)}
-      (e : Expr O Γ' t) (b : Expr O (t :: Γ') u), b.cost ≤ (Expr.letE e b).cost := by
-    intros; simp only [Expr.cost]; omega
-  have hOptS : ∀ {Γ' : List (Ty (atomicSig ℓ Pt))} {t u : Ty (atomicSig ℓ Pt)}
-      (e : Expr O Γ' (.opt t)) (n : Expr O Γ' u) (s : Expr O (t :: Γ') u),
-      s.cost ≤ (Expr.caseOpt e n s).cost := by
-    intros; simp only [Expr.cost]; omega
-  have hOptScr : ∀ {Γ' : List (Ty (atomicSig ℓ Pt))} {t u : Ty (atomicSig ℓ Pt)}
-      (e : Expr O Γ' (.opt t)) (n : Expr O Γ' u) (s : Expr O (t :: Γ') u),
-      e.cost ≤ (Expr.caseOpt e n s).cost := by
-    intros; simp only [Expr.cost]; omega
-  have hSumR : ∀ {Γ' : List (Ty (atomicSig ℓ Pt))} {t u v : Ty (atomicSig ℓ Pt)}
-      (e : Expr O Γ' (.sum t u)) (l : Expr O (t :: Γ') v) (r : Expr O (u :: Γ') v),
-      r.cost ≤ (Expr.caseSum e l r).cost := by
-    intros; simp only [Expr.cost]; omega
-  unfold kemOnDeliverPostE
-  refine le_trans ?_ (hLetB _ _)
-  refine le_trans ?_ (hOptS _ _ _)
-  refine le_trans ?_ (hSumR _ _ _)
-  refine le_trans ?_ (hOptS _ _ _)
-  unfold stepKemFailDeliverE
-  refine le_trans ?_ (hLetB _ _)
-  refine le_trans ?_ (hOptScr _ _ _)
-  have hb0 : bits 0 = 1 := by decide
-  have hb1 : bits 1 = 1 := by decide
-  simp [listNthOptB, Expr.cost, Expr.v0, Expr.v1, Expr.v2, hb0, hb1]
-  omega
+  cost_lb_walk unfold [kemOnDeliverPostE, stepKemFailDeliverE] [lb_listNthOptB (ℓ := ℓ) (Pt := Pt) (O := O) L _ _]
 
 private theorem lb_haltedDl_tight {ℓ : ℕ} {Pt : Type} {P : Primitives}
     {C : Crypto} {K : MlKem} {decT : PublicKey → Option Pt} {encT : Pt → PublicKey}
@@ -442,48 +309,14 @@ private theorem lb_haltedDl_tight {ℓ : ℕ} {Pt : Type} {P : Primitives}
     {Γ : List (Ty (atomicSig ℓ Pt))} (gsE shE dlArgE) :
     346 * q + 4870000 ≤ (haltedDrDlArmC (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
       I hsmp q (Γ := Γ) gsE shE dlArgE).cost := by
-  unfold haltedDrDlArmC
-  refine le_trans ?_ (le_bind_right _ _)
-  refine le_trans ?_ (le_bind_sum _ _)
-  refine le_trans
-    (le_of_eq (by omega : 346 * q + 4870000 = 92 * q + (234 * q + 4870000 + 20 * q))) ?_
-  refine Nat.add_le_add ?_ ?_
-  · refine le_trans ?_ (le_ret _)
-    exact lb_findRevG_loc _ _ _ _ _
-  refine le_trans ?_ (le_bind_sum _ _)
-  refine Nat.add_le_add ?_ ?_
-  · unfold runLiftedDlCore
-    refine le_trans ?_ (le_bind_right _ _)
-    refine le_trans ?_ (le_bind_right _ _)
-    refine le_trans ?_ (le_bind_right _ _)
-    refine le_trans ?_ (le_bind_right _ _)
-    refine le_trans ?_ (le_bind_right _ _)
-    refine le_trans ?_ (le_bind_right _ _)
-    rw [renComp_cost, liftE2ECoinComp_cost]
-    unfold dlCoreUnlifted drDlArmC
-    refine le_trans ?_ (le_bind_right _ _)
-    refine le_trans ?_ (le_ite_right _ _ _)
-    refine le_trans ?_ (le_caseOpt_sum _ _ _)
-    refine le_trans (le_of_eq (by omega : 234 * q + 4870000 = 82 * q + (4870000 + 152 * q))) ?_
-    refine Nat.add_le_add (lb_inTransit_82 _ _ _ _) ?_
-    refine le_trans ?_ (le_bind_right _ _)
-    refine le_trans ?_ (le_bind_sum _ _)
-    refine Nat.add_le_add (lb_drReceive_tight _ _) ?_
-    refine le_trans ?_ (le_caseOpt_some _ _ _)
-    exact lb_accRet_152 _ _ _ _ _ _ _ _
-  · refine le_trans ?_ (le_ret _)
-    have hPR : ∀ {Γ' : List (Ty (atomicSig ℓ Pt))} {t u : Ty (atomicSig ℓ Pt)}
-        (a : Expr (atomicE2EOps ℓ P C K decT encT) Γ' t)
-        (b : Expr (atomicE2EOps ℓ P C K decT encT) Γ' u), b.cost ≤ (Expr.pair a b).cost := by
-      intros; simp only [Expr.cost]; omega
-    have hPL : ∀ {Γ' : List (Ty (atomicSig ℓ Pt))} {t u : Ty (atomicSig ℓ Pt)}
-        (a : Expr (atomicE2EOps ℓ P C K decT encT) Γ' t)
-        (b : Expr (atomicE2EOps ℓ P C K decT encT) Γ' u), a.cost ≤ (Expr.pair a b).cost := by
-      intros; simp only [Expr.cost]; omega
-    refine le_trans ?_ (hPR _ _)
-    refine le_trans ?_ (hPR _ _)
-    refine le_trans ?_ (hPL _ _)
-    exact lb_postG_loc _ _ _ _ _ _
+  cost_lb_walk unfold [haltedDrDlArmC, runLiftedDlCore, dlCoreUnlifted, drDlArmC,
+      Computational.Proofs.E2E.Dsl.HaltedDrTrackerDsl.findRevHonestWireIdxAtomicE,
+      Computational.Proofs.E2E.Dsl.HaltedDrTrackerDsl.kemOnDeliverPostAtomicE]
+    [lb_findRevG_loc (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) _ q _ _ _,
+     lb_inTransit_82 (ℓ := ℓ) (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) q _ _ _,
+     lb_drReceive_tight (ℓ := ℓ) (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) _ _,
+     lb_accRet_152 (ℓ := ℓ) (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT) q _ _ _ _ _ _ _,
+     lb_postG_loc (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) _ q _ _ _ _]
 
 private theorem lb_stepGenDl_prep_tight {S : Setup} {ℓ : ℕ} {Pt : Type}
     {P : Primitives} {C : Crypto} {K : MlKem}
@@ -498,24 +331,13 @@ private theorem lb_stepGenDl_prep_tight {S : Setup} {ℓ : ℕ} {Pt : Type}
       (haltedStepLocalSmGenC (S := S)
         (haltedDrStepOps (Pt := Pt) ℓ P C K decT encT) I₀ hsmp b qStart
         qInst qep (Γ := Γ) σHE idxE sqE).cost := by
-  unfold haltedStepLocalSmGenC
-  refine le_trans ?_ (le_bind_right _ _)
-  refine le_trans ?_ (le_bind_sum _ _)
-  refine Nat.add_le_add ?_ ?_
-  · refine le_trans ?_ (le_ret _)
-    simp only [haltedDrStepOps, mkHaltedDrStepOps, appLiftE_cost]
-    omega
-  refine le_trans ?_ (le_caseSum_right _ _ _)
-  refine le_trans ?_ (le_bind_right _ _)
-  refine le_trans ?_ (le_bind_left _ _)
-  refine le_trans ?_ (le_caseSum_right _ _ _)
-  refine le_trans ?_ (le_caseSum_right _ _ _)
-  unfold haltedDrStepOps mkHaltedDrStepOps
-  dsimp only
-  unfold haltedDrRecvTailC
-  refine le_trans ?_ (le_bind_right _ _)
-  refine le_trans ?_ (le_caseSum_left _ _ _)
-  exact lb_haltedDl_tight _ _ _ _ _ _
+  have hprep : (prepLocalSmE2EE (S := S) (ℓ := ℓ) (P := P) (C := C) (K := K)
+      (decT := decT) (encT := encT) (min qStart (min b.q_total S.N_send_tot)) b.q_total b.q_total).cost ≤
+      (prepLocalSmE2EE (S := S) (ℓ := ℓ) (P := P) (C := C) (K := K)
+      (decT := decT) (encT := encT) (min qStart (min b.q_total S.N_send_tot)) b.q_total b.q_total).cost := le_rfl
+  cost_lb_walk unfold [haltedStepLocalSmGenC, haltedDrStepOps, mkHaltedDrStepOps, haltedDrRecvTailC]
+    [lb_haltedDl_tight (ℓ := ℓ) (Pt := Pt) (P := P) (C := C) (K := K) (decT := decT) (encT := encT)
+      I₀ hsmp qInst _ _ _]
 
 /-- **Joint Dr-prep + Dl-arm static cost lower bound (`346 * qInst + 4,870,000`)** on both
 `handlePre.cost` and `handlePost.cost` of `(redsHalted ...).prefixRed k`. -/
@@ -531,18 +353,13 @@ theorem redsHalted_prefixRed_min_handle_cost_ge_dl_prep {Pt : Type}
       (346 * qInst + 4870000) ≤
       min ((redsHalted (Pt := Pt) S ℓ P C K qep decT encT b qStart qDR qInst).prefixRed k).handlePre.cost
           ((redsHalted (Pt := Pt) S ℓ P C K qep decT encT b qStart qDR qInst).prefixRed k).handlePost.cost := by
-  refine le_min ?_ ?_
-  · change _ ≤ (prefixHandlePreHalted _ (onlineClampedBudget b) qStart qInst qep _).cost
-    unfold prefixHandlePreHalted
-    refine le_trans ?_ (le_caseSum_right _ _ _)
-    refine le_trans ?_ (le_bind_left _ _)
-    exact lb_stepGenDl_prep_tight _ _ _ _ _ _ _ _ _
-  · change _ ≤ (prefixHandlePostHalted _ (onlineClampedBudget b) qStart qInst qep _).cost
-    unfold prefixHandlePostHalted
-    refine le_trans ?_ (le_caseSum_right _ _ _)
-    refine le_trans ?_ (le_ite_right _ _ _)
-    refine le_trans ?_ (le_bind_left _ _)
-    exact lb_stepGenDl_prep_tight _ _ _ _ _ _ _ _ _
+  cost_lb_walk unfold [redsHalted, Computational.Proofs.E2E.Dsl.PrefixRedHalted.prefixRedHalted,
+      prefixHandlePreHalted, prefixHandlePostHalted,
+      Computational.Proofs.E2E.Dsl.CompositionHaltedReds.prefixSubprogramsHalted]
+    [lb_stepGenDl_prep_tight (S := S) (ℓ := ℓ) (Pt := Pt) (P := P) (C := C) (K := K)
+      (decT := decT) (encT := encT) _ _ (onlineClampedBudget b) qStart qInst qep _ _ _,
+     lb_stepGenDl_prep_tight (S := S) (ℓ := ℓ) (Pt := Pt) (P := P) (C := C) (K := K)
+      (decT := decT) (encT := encT) _ _ (onlineClampedBudget b) qStart qInst qep _ _ _]
 
 end CostLB
 

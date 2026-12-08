@@ -13,17 +13,17 @@ public import Arm64.Trusted.ISA.Syntax
 public import Arm64.Trusted.ISA.Memory
 public import Arm64.Trusted.ISA.State
 public import Arm64.Trusted.ISA.Float
+public import Arm64.Trusted.ISA.SimdFp
 
 /-!
 # ARM64 Instruction Evaluation Semantics (`Arm64.Eval`)
 
 - **Layer / Role**: `Arm64` Trusted Computing Base (`Role::Spec`, definitions only, 0 theorems).
-- **Purpose & Key Exports**: Architectural execution semantics for single AArch64 A64
-  instructions (`execInstWithSvc`, `noSyscalls`; `execInst` re-exported in `Arm64.Trusted.ISA.Semantics`),
-  arithmetic/flag helpers (`AddWithCarry32`, `AddWithCarry64`, `ConditionHolds`), addressing and
-  bitfield evaluators (`evalAddrMode`, `evalBitfield`), and AES round primitives (`aesSBoxTable`,
-  `aesInvSBoxTable`, `evalAesOp`). Modeled Linux `svc #0` syscall families live in
-  `Arm64/Trusted/Syscalls/`.
+- **Purpose & Key Exports**: Architectural execution semantics for single non-`SVC #0` AArch64 A64
+  instructions (`execInstPure`), arithmetic/flag helpers (`AddWithCarry32`, `AddWithCarry64`,
+  `ConditionHolds`), addressing and bitfield evaluators (`evalAddrMode`, `evalBitfield`), and AES
+  round primitives (`aesSBoxTable`, `aesInvSBoxTable`, `evalAesOp`). Modeled Linux `svc #0`
+  relational syscall families live in `Arm64/Trusted/Syscalls/`.
 - **When to read**: Use `lean-sig outline Arm64/Trusted/ISA/Eval.lean` or `ProofLib/Eval.lean` / `WP.lean`
   during proofs (`wp_steps` reduces `execInst` automatically); read specific lines here only
   when auditing or extending instruction execution semantics.
@@ -1057,6 +1057,24 @@ def setSimdLane (v : BitVec 128) (esize : Nat) (idx : Nat) (elem : BitVec 128) :
   let mask : BitVec 128 := ((1#128 <<< esize) - 1#128) <<< (idx * esize)
   (v &&& ~~~mask) ||| ((elem <<< (idx * esize)) &&& mask)
 
+/-- Compute the element width for AdvSIMD `LD1`–`LD4` / `ST1`–`ST4` single-structure lane transfers
+    given `scale = opcode[2:1]`. -/
+def simdLdStSingleWidth (scale : BitVec 2) (size : BitVec 2) : MemWidth :=
+  if scale == 0#2 then .B8
+  else if scale == 1#2 then .H16
+  else if size.extractLsb' 0 1 == 0#1 then .W32
+  else .X64
+
+/-- Compute the lane index for AdvSIMD `LD1`–`LD4` / `ST1`–`ST4` single-structure lane transfers
+    given `scale = opcode[2:1]`. -/
+def simdLdStSingleLaneIdx (q : Bool) (scale : BitVec 2) (sBit : Bool) (size : BitVec 2) : Nat :=
+  let qNat := if q then 1 else 0
+  let sNat := if sBit then 1 else 0
+  if scale == 0#2 then (qNat <<< 3) ||| (sNat <<< 2) ||| size.toNat
+  else if scale == 1#2 then (qNat <<< 2) ||| (sNat <<< 1) ||| (size.extractLsb' 1 1).toNat
+  else if size.extractLsb' 0 1 == 0#1 then (qNat <<< 1) ||| sNat
+  else qNat
+
 /-- Compute the lane index for AdvSIMD `LD1`/`ST1` single-structure lane transfers. -/
 def simdLdSt1SingleLaneIdx (q : Bool) (opcode : BitVec 3) (sBit : Bool) (size : BitVec 2) : Nat :=
   let qNat := if q then 1 else 0
@@ -1735,13 +1753,331 @@ def evalSimdTwoRegMiscExtSatFlags (q u : Bool) (size : BitVec 2) (opcode : BitVe
   else
     none
 
-/-- Supervisor-call handler that fails closed on every `SVC #0` with
-    `.Exception "unmodeled syscall (svc)"`. -/
-def noSyscalls (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
-  s.setStatus (.Exception "unmodeled syscall (svc)")
+/-! ## AdvSIMD vector/scalar by indexed element (`evalSimdElem`) -/
 
-/-- Execute a single AArch64 `Instr` on machine state `s`, delegating `SVC #0` to `svc`. -/
-def execInstWithSvc [VmMeta VmExt] (svc : CpuState OsExt VmExt → CpuState OsExt VmExt)
+/-- Mask of the low `esize` bits in a 128-bit vector. -/
+def simdLowMask (esize : Nat) : BitVec 128 := (1#128 <<< esize) - 1#128
+
+/-- Extract the low `esize` bits (element 0) of a 128-bit vector, zeroing upper bits. -/
+def simdLowBits (esize : Nat) (v : BitVec 128) : BitVec 128 :=
+  v &&& simdLowMask esize
+
+/-- Build a 128-bit vector from `n` lanes of `esize` bits, zeroing bits above lane `n - 1`. -/
+def simdBuildLanes (n esize : Nat) (f : Nat → BitVec 128) : BitVec 128 :=
+  (List.range n).foldl (fun acc e => acc ||| ((f e &&& simdLowMask esize) <<< (e * esize))) 0#128
+
+/-- `FPSR.QC` if any lane `e < n` saturates. -/
+def simdQcOf (n : Nat) (sat : Nat → Bool) : BitVec 32 :=
+  if (List.range n).any sat then fpsrQC else 0#32
+
+/-- IEEE-754 `FpFormat` for a `SimdElemPrec`. -/
+def SimdElemPrec.fmt : SimdElemPrec → FpFormat
+  | .h => fpFormat16
+  | .s => fpFormat32
+  | .d => fpFormat64
+
+/-- Element width in bits for a `SimdElemPrec`. -/
+def SimdElemPrec.esize : SimdElemPrec → Nat
+  | .h => 16
+  | .s => 32
+  | .d => 64
+
+/-- Evaluate one floating-point by-element lane (`FMLA`/`FMLS`/`FMUL`/`FMULX`). -/
+def evalSimdElemFpLane (fmt : FpFormat) (op : SimdElemFpOp) (d a b : BitVec 128) :
+    BitVec 128 × BitVec 32 :=
+  let d' : BitVec fmt.width := d.truncate fmt.width
+  let a' : BitVec fmt.width := a.truncate fmt.width
+  let b' : BitVec fmt.width := b.truncate fmt.width
+  let r : BitVec fmt.width × BitVec 32 :=
+    match op with
+    | .fmla => fpFma fmt .RNE d' a' b'
+    | .fmls => fpFma fmt .RNE d' (fpNeg fmt a') b'
+    | .fmul => fpMul fmt .RNE a' b'
+    | .fmulx => fpMulX fmt a' b'
+  (r.1.zeroExtend 128, r.2)
+
+/-- Integer AdvSIMD by-element evaluator (`MUL`/`MLA`/`MLS`, `SMLAL`/`UMLAL`/`SMLSL`/`UMLSL`/
+    `SMULL`/`UMULL`, `SQDMULH`/`SQRDMULH`/`SQRDMLAH`/`SQRDMLSH`/`SQDMLAL`/`SQDMLSL`/`SQDMULL`). -/
+def evalSimdElemInt (scalar q : Bool) (op : SimdElemIntOp) (is32 : Bool) (index : BitVec 3)
+    (vd vn vm : BitVec 128) : BitVec 128 × Option (BitVec 32) :=
+  let esize := if is32 then 32 else 16
+  let el2 := getSimdLane vm esize index.toNat
+  let s2 := simdLaneSInt esize el2
+  let n := if scalar then 1 else (if q then 128 else 64) / esize
+  let a (e : Nat) : BitVec 128 := getSimdLane vn esize e
+  let dl (e : Nat) : BitVec 128 := getSimdLane vd esize e
+  let nl := if scalar then 1 else 64 / esize
+  let vn1 : BitVec 128 := if !scalar && q then vn >>> 64 else vn
+  let dsz := 2 * esize
+  let el1 (unsigned : Bool) (e : Nat) : Int :=
+    let x := getSimdLane vn1 esize e
+    if unsigned then simdLaneUInt esize x else simdLaneSInt esize x
+  let el2i (unsigned : Bool) : Int := if unsigned then simdLaneUInt esize el2 else s2
+  let wide (e : Nat) : Int := simdLaneSInt dsz (getSimdLane vd dsz e)
+  match op with
+  | .mul => (simdBuildLanes n esize fun e => a e * el2, none)
+  | .mla => (simdBuildLanes n esize fun e => dl e + a e * el2, none)
+  | .mls => (simdBuildLanes n esize fun e => dl e - a e * el2, none)
+  | .sqdmulh | .sqrdmulh =>
+    let r (e : Nat) : Int :=
+      aslRShr (2 * simdLaneSInt esize (a e) * s2) esize (op == .sqrdmulh)
+    (simdBuildLanes n esize (fun e => aslSignedSat esize (r e)),
+     some (simdQcOf n fun e => aslSignedSatFlag esize (r e)))
+  | .sqrdmlah | .sqrdmlsh =>
+    let r (e : Nat) : Int :=
+      let p := 2 * (simdLaneSInt esize (a e) * s2)
+      let e3 := simdLaneSInt esize (dl e) * Int.ofNat (1 <<< esize)
+      aslRShr (if op == .sqrdmlsh then e3 - p else e3 + p) esize true
+    (simdBuildLanes n esize (fun e => aslSignedSat esize (r e)),
+     some (simdQcOf n fun e => aslSignedSatFlag esize (r e)))
+  | .mlal u =>
+    (simdBuildLanes nl dsz fun e => intToSimdLane dsz (wide e + el1 u e * el2i u), none)
+  | .mlsl u =>
+    (simdBuildLanes nl dsz fun e => intToSimdLane dsz (wide e - el1 u e * el2i u), none)
+  | .mull u =>
+    (simdBuildLanes nl dsz fun e => intToSimdLane dsz (el1 u e * el2i u), none)
+  | .sqdmull =>
+    let p (e : Nat) : Int := 2 * el1 false e * s2
+    (simdBuildLanes nl dsz (fun e => aslSignedSat dsz (p e)),
+     some (simdQcOf nl fun e => aslSignedSatFlag dsz (p e)))
+  | .sqdmlal | .sqdmlsl =>
+    let p (e : Nat) : Int := 2 * el1 false e * s2
+    let pSat (e : Nat) : Int := simdLaneSInt dsz (aslSignedSat dsz (p e))
+    let acc (e : Nat) : Int := if op == .sqdmlsl then wide e - pSat e else wide e + pSat e
+    (simdBuildLanes nl dsz (fun e => aslSignedSat dsz (acc e)),
+     some (simdQcOf nl fun e => aslSignedSatFlag dsz (p e) || aslSignedSatFlag dsz (acc e)))
+
+/-- `SDOT`/`UDOT` (by element) evaluator (`FEAT_DotProd`). -/
+def evalSimdElemDot (q unsigned : Bool) (index : BitVec 2) (vd vn vm : BitVec 128) : BitVec 128 :=
+  let n := if q then 4 else 2
+  let byte (v : BitVec 128) (i : Nat) : Int :=
+    let x := getSimdLane v 8 i
+    if unsigned then simdLaneUInt 8 x else simdLaneSInt 8 x
+  simdBuildLanes n 32 fun e =>
+    let dot : Int := (List.range 4).foldl
+      (fun acc i => acc + byte vn (4 * e + i) * byte vm (4 * index.toNat + i)) 0
+    intToSimdLane 32 (simdLaneUInt 32 (getSimdLane vd 32 e) + dot)
+
+/-- Floating-point AdvSIMD by-element evaluator (`FMLA`/`FMLS`/`FMUL`/`FMULX`). -/
+def evalSimdElemFp (scalar q : Bool) (op : SimdElemFpOp) (prec : SimdElemPrec) (index : BitVec 3)
+    (vd vn vm : BitVec 128) : BitVec 128 × BitVec 32 :=
+  let esize := prec.esize
+  let n := if scalar then 1 else (if q then 128 else 64) / esize
+  let el2 := getSimdLane vm esize index.toNat
+  let r (e : Nat) :=
+    evalSimdElemFpLane prec.fmt op (getSimdLane vd esize e) (getSimdLane vn esize e) el2
+  (simdBuildLanes n esize (fun e => (r e).1),
+   (List.range n).foldl (fun acc e => acc ||| (r e).2) 0#32)
+
+/-- Pure evaluator for `.simdElem`: returns `(Except String (BitVec 128), Option (BitVec 32))`. -/
+def evalSimdElem (i : SimdElemInstr) (vd vn vm : BitVec 128) :
+    Except String (BitVec 128) × Option (BitVec 32) :=
+  if !validSimdElem i then
+    (.error "unsupported AdvSIMD: invalid simdElem field combination", none)
+  else
+    match i with
+    | .int scalar q op is32 index _ _ _ =>
+      let (res, flags) := evalSimdElemInt scalar q op is32 index vd vn vm
+      (.ok res, flags)
+    | .dot q unsigned index _ _ _ =>
+      (.ok (evalSimdElemDot q unsigned index vd vn vm), none)
+    | .fp scalar q op prec index _ _ _ =>
+      let (res, flags) := evalSimdElemFp scalar q op prec index vd vn vm
+      (.ok res, some flags)
+
+/-! ## AdvSIMD scalar instructions (`evalSimdScalar`) -/
+
+/-- Pure evaluator for scalar shift by immediate (`SimdScalarInstr.shiftImm`). -/
+def evalSimdScalarShiftImm (u : Bool) (immh : BitVec 4) (immb : BitVec 3) (opcode : BitVec 5)
+    (vd vn : BitVec 128) : Except String (BitVec 128) × Option (BitVec 32) :=
+  let immhb := (immh ++ immb).toNat
+  let esize := if immh.getLsbD 3 then 64 else if immh.getLsbD 2 then 32
+    else if immh.getLsbD 1 then 16 else 8
+  match u, opcode.toNat with
+  | _, 0b00000 | _, 0b00010 | _, 0b00100 | _, 0b00110 =>
+    ((evalSimdImmShiftNonZeroExt true u immh immb opcode (simdLowBits 64 vd) (simdLowBits 64 vn)).map
+      (simdLowBits 64), none)
+  | true, 0b01000 =>
+    let sh := 128 - immhb
+    let mask := simdLowMask 64 >>> sh
+    (.ok (simdLowBits 64 ((vd &&& ~~~mask) ||| (simdLowBits 64 vn >>> sh))), none)
+  | true, 0b01010 =>
+    let sh := immhb - 64
+    let mask := simdLowBits 64 (simdLowMask 64 <<< sh)
+    (.ok (simdLowBits 64 ((vd &&& ~~~mask) ||| (simdLowBits 64 (vn <<< sh) &&& mask))), none)
+  | true, 0b01100 | _, 0b01110 =>
+    let n := simdLowBits esize vn
+    ((evalSimdImmShiftNonZeroExt true u immh immb opcode (simdLowBits esize vd) n).map
+      (simdLowBits esize),
+     evalSimdImmShiftNonZeroExtSatFlags true u immh immb opcode n)
+  | true, 0b10000 | true, 0b10001 | _, 0b10010 | _, 0b10011 =>
+    let n := simdLowBits (2 * esize) vn
+    ((evalSimdImmShiftNonZeroExt false u immh immb opcode 0#128 n).map (simdLowBits esize),
+     evalSimdImmShiftNonZeroExtSatFlags false u immh immb opcode n)
+  | _, 0b11100 =>
+    if esize < 32 then (.error "unsupported AdvSIMD: scalar shift-imm FP16", none)
+    else
+      let fmt := if esize == 64 then fpFormat64 else fpFormat32
+      let (r, flags) := fixedToFp fmt u .RNE (2 * esize - immhb) (BitVec.ofNat esize vn.toNat)
+      (.ok (BitVec.ofNat 128 r.toNat), some flags)
+  | _, 0b11111 =>
+    if esize < 32 then (.error "unsupported AdvSIMD: scalar shift-imm FP16", none)
+    else
+      let fmt := if esize == 64 then fpFormat64 else fpFormat32
+      let (r, flags) := fpToInt fmt esize u .RTZ (2 * esize - immhb) (BitVec.ofNat fmt.width vn.toNat)
+      (.ok (BitVec.ofNat 128 r.toNat), some flags)
+  | _, _ => (.error "unsupported AdvSIMD: unallocated scalar shift-imm fields", none)
+
+/-- Pure evaluator for scalar three same (`SimdScalarInstr.threeSame`). -/
+def evalSimdScalarThreeSame (u : Bool) (size : BitVec 2) (opcode : BitVec 5)
+    (vdFull vnFull vmFull : BitVec 128) : Except String (BitVec 128) × Option (BitVec 32) :=
+  let esize := 8 <<< size.toNat
+  let vn := simdLowBits esize vnFull
+  let vm := simdLowBits esize vmFull
+  let vd := simdLowBits esize vdFull
+  let a := simdLaneSInt 64 vn
+  let b := simdLaneSInt 64 vm
+  let ua := simdLaneUInt 64 vn
+  let ub := simdLaneUInt 64 vm
+  let mask (c : Bool) : BitVec 128 := if c then simdLowMask 64 else 0#128
+  let sz := size.getLsbD 0
+  let fesize := if sz then 64 else 32
+  let fmt := if sz then fpFormat64 else fpFormat32
+  let fa : BitVec fmt.width := BitVec.ofNat fmt.width vnFull.toNat
+  let fb : BitVec fmt.width := BitVec.ofNat fmt.width vmFull.toNat
+  let fpCmp (r : Bool × BitVec 32) : Except String (BitVec 128) × Option (BitVec 32) :=
+    (.ok (if r.1 then simdLowMask fesize else 0#128), some r.2)
+  let fpRes (r : BitVec fmt.width × BitVec 32) : Except String (BitVec 128) × Option (BitVec 32) :=
+    (.ok (BitVec.ofNat 128 r.1.toNat), some r.2)
+  match u, opcode.toNat with
+  | _, 0b00001 | _, 0b00101 | _, 0b01001 | _, 0b01010 | _, 0b01011 | _, 0b10110 =>
+    ((evalSimdThreeSameExt true u size opcode vd vn vm).map (simdLowBits esize),
+     evalSimdThreeSameExtSatFlags true u size opcode vn vm)
+  | false, 0b00110 => (.ok (mask (a > b)), none)
+  | true, 0b00110 => (.ok (mask (ua > ub)), none)
+  | false, 0b00111 => (.ok (mask (a >= b)), none)
+  | true, 0b00111 => (.ok (mask (ua >= ub)), none)
+  | _, 0b01000 =>
+    let shift : Int := (vm.truncate 8).toInt
+    let val : Int := if u then ua else a
+    let r : Int :=
+      if shift ≥ 0 then val * Int.ofNat (1 <<< shift.toNat) else aslRShr val (-shift).toNat false
+    (.ok (intToSimdLane 64 r), none)
+  | false, 0b10000 => (.ok (simdLowBits 64 (vn + vm)), none)
+  | true, 0b10000 => (.ok (simdLowBits 64 (vn - vm)), none)
+  | false, 0b10001 => (.ok (mask ((vn &&& vm) != 0#128)), none)
+  | true, 0b10001 => (.ok (mask (vn == vm)), none)
+  | false, 0b11011 => fpRes (fpMulX fmt fa fb)
+  | false, 0b11100 => fpCmp (fpCompareEQ fmt fa fb)
+  | false, 0b11111 => fpRes (fpStepFused fmt (size.getLsbD 1) fa fb)
+  | true, 0b11100 =>
+    fpCmp (if size.getLsbD 1 then fpCompareGT fmt fa fb else fpCompareGE fmt fa fb)
+  | true, 0b11101 =>
+    let xa := fpAbs fmt fa
+    let xb := fpAbs fmt fb
+    fpCmp (if size.getLsbD 1 then fpCompareGT fmt xa xb else fpCompareGE fmt xa xb)
+  | _, _ => (.error "unsupported AdvSIMD: unallocated scalar three-same fields", none)
+
+/-- Pure evaluator for scalar three different (`SQDMULL`, `SQDMLAL`, `SQDMLSL`). -/
+def evalSimdScalarThreeDiff (size : BitVec 2) (opcode : BitVec 4)
+    (vd vn vm : BitVec 128) : Except String (BitVec 128) × Option (BitVec 32) :=
+  let esize := 8 <<< size.toNat
+  let w := 2 * esize
+  let a := simdLaneSInt esize vn
+  let b := simdLaneSInt esize vm
+  let prod := 2 * a * b
+  let p := aslSignedSat w prod
+  let sat1 := aslSignedSatFlag w prod
+  let qc (sat : Bool) : Option (BitVec 32) := some (if sat then fpsrQC else 0#32)
+  if opcode == 13#4 then
+    (.ok p, qc sat1)
+  else
+    let acc := simdLaneSInt w vd
+    let pv := simdLaneSInt w p
+    let r := if opcode == 11#4 then acc - pv else acc + pv
+    (.ok (aslSignedSat w r), qc (sat1 || aslSignedSatFlag w r))
+
+/-- Pure evaluator for scalar two-register miscellaneous (`SimdScalarInstr.twoRegMisc`). -/
+def evalSimdScalarTwoRegMisc (u : Bool) (size : BitVec 2) (opcode : BitVec 5)
+    (vdFull vnFull : BitVec 128) : Except String (BitVec 128) × Option (BitVec 32) :=
+  let esize := 8 <<< size.toNat
+  let vn := simdLowBits esize vnFull
+  let vd := simdLowBits esize vdFull
+  let a := simdLaneSInt 64 vn
+  let mask (c : Bool) : BitVec 128 := if c then simdLowMask 64 else 0#128
+  let sz := size.getLsbD 0
+  let fesize := if sz then 64 else 32
+  let fmt := if sz then fpFormat64 else fpFormat32
+  let fx : BitVec fmt.width := BitVec.ofNat fmt.width vnFull.toNat
+  let fzero : BitVec fmt.width := 0#(fmt.width)
+  let fpCmp (r : Bool × BitVec 32) : Except String (BitVec 128) × Option (BitVec 32) :=
+    (.ok (if r.1 then simdLowMask fesize else 0#128), some r.2)
+  let fpRes (r : BitVec fmt.width × BitVec 32) : Except String (BitVec 128) × Option (BitVec 32) :=
+    (.ok (BitVec.ofNat 128 r.1.toNat), some r.2)
+  let fcvt (rmode : FpRoundMode) : Except String (BitVec 128) × Option (BitVec 32) :=
+    let (r, flags) := fpToInt fmt fesize u rmode 0 fx
+    (.ok (BitVec.ofNat 128 r.toNat), some flags)
+  match u, opcode.toNat with
+  | _, 0b00011 | _, 0b00111 | _, 0b01011 =>
+    ((evalSimdTwoRegMiscExt true u size opcode vd vn).map (simdLowBits esize),
+     evalSimdTwoRegMiscExtSatFlags true u size opcode vd vn)
+  | true, 0b10010 | _, 0b10100 =>
+    let n := simdLowBits (2 * esize) vnFull
+    ((evalSimdTwoRegMiscExt false u size opcode 0#128 n).map (simdLowBits esize),
+     evalSimdTwoRegMiscExtSatFlags false u size opcode 0#128 n)
+  | false, 0b01000 => (.ok (mask (a > 0)), none)
+  | true, 0b01000 => (.ok (mask (a >= 0)), none)
+  | false, 0b01001 => (.ok (mask (a == 0)), none)
+  | true, 0b01001 => (.ok (mask (a <= 0)), none)
+  | false, 0b01010 => (.ok (mask (a < 0)), none)
+  | true, 0b10110 =>
+    let (r, flags) := fpCvtRoundOdd (vnFull.truncate 64)
+    (.ok (r.zeroExtend 128), some flags)
+  | _, 0b11010 => fcvt (if size.getLsbD 1 then .RTP else .RNE)
+  | _, 0b11011 => fcvt .RTN
+  | _, 0b11100 => fcvt .RNA
+  | _, 0b11101 =>
+    fpRes (if u then fpRSqrtEstimate fmt fx else fpRecipEstimate fmt fx)
+  | false, 0b01100 => fpCmp (fpCompareGT fmt fx fzero)
+  | true, 0b01100 => fpCmp (fpCompareGE fmt fx fzero)
+  | false, 0b01101 => fpCmp (fpCompareEQ fmt fx fzero)
+  | true, 0b01101 => fpCmp (fpCompareGE fmt fzero fx)
+  | false, 0b01110 => fpCmp (fpCompareGT fmt fzero fx)
+  | false, 0b11111 => fpRes (fpRecpX fmt fx)
+  | _, _ => (.error "unsupported AdvSIMD: unallocated scalar two-register misc fields", none)
+
+/-- Pure evaluator for scalar pairwise FP (`FMAXNMP`, `FMINNMP`, `FMAXP`, `FMINP`). -/
+def evalSimdScalarPairwise (size : BitVec 2) (opcode : BitVec 5) (vn : BitVec 128) :
+    Except String (BitVec 128) × Option (BitVec 32) :=
+  let sz := size.getLsbD 0
+  let fesize := if sz then 64 else 32
+  let fmt := if sz then fpFormat64 else fpFormat32
+  let e0 : BitVec fmt.width := BitVec.ofNat fmt.width vn.toNat
+  let e1 : BitVec fmt.width := BitVec.ofNat fmt.width (vn >>> fesize).toNat
+  let isMin := size.getLsbD 1
+  let (r, flags) :=
+    match opcode.toNat with
+    | 0b01100 => fpMinMax fmt (!isMin) true e0 e1
+    | _ => fpMinMax fmt (!isMin) false e0 e1
+  (.ok (BitVec.ofNat 128 r.toNat), some flags)
+
+/-- Pure evaluator for `.simdScalar`: returns `(Except String (BitVec 128), Option (BitVec 32))`. -/
+def evalSimdScalar (i : SimdScalarInstr) (vd vn vm : BitVec 128) :
+    Except String (BitVec 128) × Option (BitVec 32) :=
+  if !validSimdScalar i then
+    (.error "unsupported AdvSIMD: invalid simdScalar field combination", none)
+  else
+    match i with
+    | .shiftImm u immh immb opcode _ _ => evalSimdScalarShiftImm u immh immb opcode vd vn
+    | .threeSame u size _ opcode _ _ => evalSimdScalarThreeSame u size opcode vd vn vm
+    | .threeDiff size _ opcode _ _ => evalSimdScalarThreeDiff size opcode vd vn vm
+    | .twoRegMisc u size opcode _ _ => evalSimdScalarTwoRegMisc u size opcode vd vn
+    | .pairwise size opcode _ _ => evalSimdScalarPairwise size opcode vn
+
+/-- Execute a single non-`SVC #0` AArch64 `Instr` deterministically on machine state `s`.
+    Supervisor calls (`SVC #0`, `.system false 0#16`) are dispatched relationally via
+    `Step.exec_svc`; `execInstPure` traps on all non-halt `.system` instructions. -/
+def execInstPure [VmMeta VmExt]
     (inst : Instr) (s : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
   match inst with
   -- Loads and Stores (GPR)
@@ -1852,8 +2188,6 @@ def execInstWithSvc [VmMeta VmExt] (svc : CpuState OsExt VmExt → CpuState OsEx
         s.setStatus (.Exited 101#64)
       else
         s.setStatus .Halted
-    else if imm == 0#16 then
-      svc s
     else
       s.setStatus (.Exception "unmodeled syscall (svc)")
 
@@ -2032,7 +2366,7 @@ def execInstWithSvc [VmMeta VmExt] (svc : CpuState OsExt VmExt → CpuState OsEx
       (opcode == 0b010#3 && (size.extractLsb' 0 1) == 0#1) ||
       (opcode == 0b100#3 && (size == 0b00#2 || (size == 0b01#2 && !sBit)))
     if !validSt1 then
-      { s with status := .Exception s!"unsupported AdvSIMD: st1SinglePost (q={if q then 1 else 0} opcode={opcode.toNat} S={if sBit then 1 else 0} size={size.toNat}) — multi-register ST2-ST4 single-structure or architecturally UNDEFINED not modeled in Arm64/Trusted/ISA" }
+      { s with status := .Exception s!"unsupported AdvSIMD: st1SinglePost (q={if q then 1 else 0} opcode={opcode.toNat} S={if sBit then 1 else 0} size={size.toNat}) — architecturally UNDEFINED or invalid ST1 single-structure encoding" }
     else if !checkRegSPAligned s rn then
       s.setStatus (.Exception "SP alignment fault")
     else
@@ -2968,6 +3302,59 @@ def execInstWithSvc [VmMeta VmExt] (svc : CpuState OsExt VmExt → CpuState OsEx
           let s1 := s.setMem (s.mem.writeSized msz ea lane)
           if postIdx then (s1.writeReg64 rn (ea + inc)).advancePC else s1.advancePC
 
+  -- `LD2`–`LD4` / `ST2`–`ST4` (single-structure lane transfer, `selem ∈ {2, 3, 4}`, no-offset or post-indexed).
+  | .simdLdStSingle isLoad q postIdx selem rm scale sBit size rn vt =>
+    if !validSimdLdStSingle scale sBit size || !(selem == 2 || selem == 3 || selem == 4) then
+      { s with status := .Exception s!"unsupported AdvSIMD: simdLdStSingle (isLoad={if isLoad then 1 else 0} q={if q then 1 else 0} selem={selem} scale={scale.toNat} S={if sBit then 1 else 0} size={size.toNat}) — architecturally UNDEFINED" }
+    else if !checkRegSPAligned s rn then
+      s.setStatus (.Exception "SP alignment fault")
+    else
+      let msz := simdLdStSingleWidth scale size
+      let idx := simdLdStSingleLaneIdx q scale sBit size
+      let ea := s.readReg64 rn
+      let step := BitVec.ofNat 64 msz.bytes
+      let total := selem * msz.bytes
+      let finish (s' : CpuState OsExt VmExt) : CpuState OsExt VmExt :=
+        if postIdx then
+          let inc := if rm == 31#5 then BitVec.ofNat 64 total else s.readReg64 (Reg.fromZRBits rm)
+          (s'.writeReg64 rn (ea + inc)).advancePC
+        else s'.advancePC
+      if isLoad then
+        if !s.mem.canRead ea total then
+          s.setStatus (.Exception "permission fault")
+        else
+          let esize := msz.bytes * 8
+          let e0 := (s.mem.readSized msz false ea).zeroExtend 128
+          let e1 := (s.mem.readSized msz false (ea + step)).zeroExtend 128
+          let s1 := (s.writeVReg128 vt (setSimdLane (s.readVReg128 vt) esize idx e0)).writeVReg128
+            (vt + 1#5) (setSimdLane (s.readVReg128 (vt + 1#5)) esize idx e1)
+          let s2 := if selem >= 3 then
+            let e2 := (s.mem.readSized msz false (ea + step + step)).zeroExtend 128
+            s1.writeVReg128 (vt + 2#5) (setSimdLane (s.readVReg128 (vt + 2#5)) esize idx e2)
+          else s1
+          let s3 := if selem >= 4 then
+            let e3 := (s.mem.readSized msz false (ea + step + step + step)).zeroExtend 128
+            s2.writeVReg128 (vt + 3#5) (setSimdLane (s.readVReg128 (vt + 3#5)) esize idx e3)
+          else s2
+          finish s3
+      else
+        if !s.mem.canWrite ea total then
+          s.setStatus (.Exception "permission fault")
+        else
+          let esize := msz.bytes * 8
+          let l0 := (getSimdLane (s.readVReg128 vt) esize idx).truncate 64
+          let l1 := (getSimdLane (s.readVReg128 (vt + 1#5)) esize idx).truncate 64
+          let m1 := (s.mem.writeSized msz ea l0).writeSized msz (ea + step) l1
+          let m2 := if selem >= 3 then
+            let l2 := (getSimdLane (s.readVReg128 (vt + 2#5)) esize idx).truncate 64
+            m1.writeSized msz (ea + step + step) l2
+          else m1
+          let m3 := if selem >= 4 then
+            let l3 := (getSimdLane (s.readVReg128 (vt + 3#5)) esize idx).truncate 64
+            m2.writeSized msz (ea + step + step + step) l3
+          else m2
+          finish (s.setMem m3)
+
   -- `LD1` / `ST1` (multiple structures, 1–4 registers): contiguous transfer of `nregs` whole
   -- registers (little-endian element order equals byte order, so `size` does not affect layout).
   | .simdLdSt1Multi isLoad q _size nregs rn postIdx rm vt =>
@@ -3045,6 +3432,47 @@ def execInstWithSvc [VmMeta VmExt] (svc : CpuState OsExt VmExt → CpuState OsEx
         let s1 := s.writeVReg128 vt res
         if postIdx then
           let inc := if rm == 31#5 then BitVec.ofNat 64 msz.bytes else s.readReg64 (Reg.fromZRBits rm)
+          (s1.writeReg64 rn (ea + inc)).advancePC
+        else s1.advancePC
+
+  -- `LD2R`: load two consecutive elements and replicate each across all lanes of `Vt, Vt+1`.
+  | .simdLd2r q size rn postIdx rm vt =>
+    if !checkRegSPAligned s rn then
+      s.setStatus (.Exception "SP alignment fault")
+    else
+      let msz := MemWidth.ofBits size
+      let step := BitVec.ofNat 64 msz.bytes
+      let total := 2 * msz.bytes
+      let ea := s.readReg64 rn
+      if !s.mem.canRead ea total then
+        s.setStatus (.Exception "permission fault")
+      else
+        let rep (off : BitVec 64) : BitVec 128 :=
+          replicateSimdElem q msz (s.mem.readSized msz false (ea + off))
+        let s1 := (s.writeVReg128 vt (rep 0#64)).writeVReg128 (vt + 1#5) (rep step)
+        if postIdx then
+          let inc := if rm == 31#5 then BitVec.ofNat 64 total else s.readReg64 (Reg.fromZRBits rm)
+          (s1.writeReg64 rn (ea + inc)).advancePC
+        else s1.advancePC
+
+  -- `LD3R`: load three consecutive elements and replicate each across all lanes of `Vt..Vt+2`.
+  | .simdLd3r q size rn postIdx rm vt =>
+    if !checkRegSPAligned s rn then
+      s.setStatus (.Exception "SP alignment fault")
+    else
+      let msz := MemWidth.ofBits size
+      let step := BitVec.ofNat 64 msz.bytes
+      let total := 3 * msz.bytes
+      let ea := s.readReg64 rn
+      if !s.mem.canRead ea total then
+        s.setStatus (.Exception "permission fault")
+      else
+        let rep (off : BitVec 64) : BitVec 128 :=
+          replicateSimdElem q msz (s.mem.readSized msz false (ea + off))
+        let s1 := ((s.writeVReg128 vt (rep 0#64)).writeVReg128 (vt + 1#5) (rep step)).writeVReg128
+          (vt + 2#5) (rep (step + step))
+        if postIdx then
+          let inc := if rm == 31#5 then BitVec.ofNat 64 total else s.readReg64 (Reg.fromZRBits rm)
           (s1.writeReg64 rn (ea + inc)).advancePC
         else s1.advancePC
 
@@ -3171,5 +3599,17 @@ def execInstWithSvc [VmMeta VmExt] (svc : CpuState OsExt VmExt → CpuState OsEx
       let e0 := vn.truncate 32
       let e1 := vn.extractLsb' 32 32
       ((s.writeVReg32 rd (fpAdd32 e0 e1)).orFpsr (fpAdd32Flags e0 e1)).advancePC
+
+  -- AdvSIMD vector and scalar by indexed element.
+  | .simdElem op =>
+    let (rm, rn, rd) := op.regs
+    let (res, flags) := evalSimdElem op (s.readVReg128 rd) (s.readVReg128 rn) (s.readVReg128 rm)
+    applySimdSatResult s rd res flags
+
+  -- AdvSIMD scalar shift-imm, three-same, three-different, two-register misc, and pairwise FP.
+  | .simdScalar op =>
+    let (rm, rn, rd) := op.regs
+    let (res, flags) := evalSimdScalar op (s.readVReg128 rd) (s.readVReg128 rn) (s.readVReg128 rm)
+    applySimdSatResult s rd res flags
 
 end Arm64

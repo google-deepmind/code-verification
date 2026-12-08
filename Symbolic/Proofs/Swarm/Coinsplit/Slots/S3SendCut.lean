@@ -67,8 +67,7 @@ private theorem aliceDraws_kind_rng {done : Option Nat} {rs : List DY.Bytes} {v 
     subst hv
     rfl
   | ek :: entropy :: rest =>
-    simp only [aliceDraws, kyberCoinEntries, rngEntry, List.mem_cons, List.mem_append,
-      List.mem_map] at hv
+    simp only [aliceDraws, kyberCoinEntries, rngEntry, List.mem_cons, List.mem_append, List.mem_map] at hv
     rcases hv with (rfl | ⟨_, _, rfl⟩) | ⟨_, _, rfl⟩ <;> rfl
 
 private theorem aliceVis_kind_ne_pt {tr tr' : ExecTrace} {h : PQXDH.BundleHandles} {v : VisEntry}
@@ -79,8 +78,7 @@ private theorem aliceVis_kind_ne_pt {tr tr' : ExecTrace} {h : PQXDH.BundleHandle
   · rw [aliceDraws_kind_rng hv]; decide
 
 private theorem bobVis_kind_ne_pt {tr tr' : ExecTrace} {mh : PQXDH.PreKeyMsgHandles}
-    {opk : Option DY.Bytes} {v : VisEntry}
-    (hv : v ∈ bobVis tr tr' mh opk) : v.kind ≠ .pt := by
+    {opk : Option DY.Bytes} {v : VisEntry} (hv : v ∈ bobVis tr tr' mh opk) : v.kind ≠ .pt := by
   unfold bobVis at hv
   simp only [List.cons_append, List.mem_cons, List.mem_append, List.mem_map,
     Option.mem_toList, Option.map_eq_some_iff] at hv
@@ -92,8 +90,7 @@ private theorem bobVis_kind_ne_pt {tr tr' : ExecTrace} {mh : PQXDH.PreKeyMsgHand
 private theorem decVis_kind_ne_pt {tr tr' : ExecTrace} {stateIdx msgIdx : Nat} {wrapped : Bool}
     {v : VisEntry} (hv : v ∈ decVis tr tr' stateIdx msgIdx wrapped) : v.kind ≠ .pt := by
   unfold decVis at hv
-  simp only [List.append_assoc, List.mem_append, Option.mem_toList, Option.map_eq_some_iff,
-    List.mem_map] at hv
+  simp only [List.append_assoc, List.mem_append, Option.mem_toList, Option.map_eq_some_iff, List.mem_map] at hv
   rcases hv with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩
   · intro hc; cases hc
   · simp [rngEntry]
@@ -101,10 +98,8 @@ private theorem decVis_kind_ne_pt {tr tr' : ExecTrace} {stateIdx msgIdx : Nat} {
 
 /-- Any `Move` whose visible entries contain a `.pt` entry is `encrypt`, `encryptAbort`, or
 `encryptFail`. -/
-theorem move_of_vis_has_pt {m : Move} {tr : ExecTrace} {v : VisEntry}
-    (hv : v ∈ m.vis tr) (hk : v.kind = .pt) :
-    (∃ me sIdx cLen pqIdx wrap, m = .encrypt me sIdx cLen pqIdx wrap) ∨
-      (∃ me sIdx, m = .encryptAbort me sIdx) ∨
+theorem move_of_vis_has_pt {m : Move} {tr : ExecTrace} {v : VisEntry} (hv : v ∈ m.vis tr) (hk : v.kind = .pt) :
+    (∃ me sIdx cLen pqIdx wrap, m = .encrypt me sIdx cLen pqIdx wrap) ∨ (∃ me sIdx, m = .encryptAbort me sIdx) ∨
       (∃ me sIdx cLen, m = .encryptFail me sIdx cLen) := by
   unfold Move.vis at hv
   rw [List.mem_append] at hv
@@ -130,11 +125,9 @@ theorem move_of_vis_has_pt {m : Move} {tr : ExecTrace} {v : VisEntry}
     cases hleak
 
 private abbrev StEntry :=
-  DY.PersistentGlobalState.State.ExecEntryT
-    (DY.PersistentLocalState.LocalState TripleRatchet.TRState)
+  DY.PersistentGlobalState.State.ExecEntryT (DY.PersistentLocalState.LocalState TripleRatchet.TRState)
 
-private theorem run_bind_fst {α β : Type} (x : DY.Traceful α) (f : α → DY.Traceful β)
-    (tr : ExecTrace) :
+private theorem run_bind_fst {α β : Type} (x : DY.Traceful α) (f : α → DY.Traceful β) (tr : ExecTrace) :
     ((x >>= f).run tr).1 =
       match (x.run tr).1 with
       | some a => ((f a).run (x.run tr).2.val).1
@@ -144,8 +137,7 @@ private theorem run_bind_fst {α β : Type} (x : DY.Traceful α) (f : α → DY.
   · rfl
   · rcases (f a).run tr1.val with ⟨_, _⟩; rfl
 
-private theorem run_bind_snd {α β : Type} (x : DY.Traceful α) (f : α → DY.Traceful β)
-    (tr : ExecTrace) :
+private theorem run_bind_snd {α β : Type} (x : DY.Traceful α) (f : α → DY.Traceful β) (tr : ExecTrace) :
     ((x >>= f).run tr).2.val =
       match (x.run tr).1 with
       | some a => ((f a).run (x.run tr).2.val).2.val
@@ -158,8 +150,7 @@ private theorem run_bind_snd {α β : Type} (x : DY.Traceful α) (f : α → DY.
 private theorem getLocalState_run_eq_self (me : Participant) (stH : Nat) (tr : ExecTrace) :
     ((DY.PersistentLocalState.getLocalState me stH : DY.Traceful TripleRatchet.TRState).run tr).2.val =
       tr := by
-  unfold DY.PersistentLocalState.getLocalState DY.PersistentGlobalState.getGlobalState
-    DY.getEntry _root_.guard
+  unfold DY.PersistentLocalState.getLocalState DY.PersistentGlobalState.getGlobalState DY.getEntry _root_.guard
   rw [run_bind_snd, run_bind_fst, run_bind_snd, DY.Traceful.run_mk]
   rcases (tr.at? stH : Option StEntry) with _ | ⟨⟨p, st⟩⟩
   · rfl
@@ -201,18 +192,14 @@ private theorem Fails.guard {p : Prop} [Decidable p] (tr : ExecTrace) (h : ¬ p)
   simp only [_root_.guard, h, ↓reduceIte]; exact ⟨rfl, rfl⟩
 
 private theorem Runs.getLocalState {me : Participant} {stH : Nat} {tr : ExecTrace}
-    {st : TripleRatchet.TRState}
-    (h : ((DY.PersistentLocalState.getLocalState me stH :
+    {st : TripleRatchet.TRState} (h : ((DY.PersistentLocalState.getLocalState me stH :
       DY.Traceful TripleRatchet.TRState).run tr).1 = some st) :
-    Runs (DY.PersistentLocalState.getLocalState me stH : DY.Traceful TripleRatchet.TRState)
-      tr st tr :=
+    Runs (DY.PersistentLocalState.getLocalState me stH : DY.Traceful TripleRatchet.TRState) tr st tr :=
   ⟨h, getLocalState_run_eq_self me stH tr⟩
 
 private theorem Fails.getLocalState {me : Participant} {stH : Nat} {tr : ExecTrace}
-    (h : ((DY.PersistentLocalState.getLocalState me stH :
-      DY.Traceful TripleRatchet.TRState).run tr).1 = none) :
-    Fails (DY.PersistentLocalState.getLocalState me stH : DY.Traceful TripleRatchet.TRState)
-      tr tr :=
+    (h : ((DY.PersistentLocalState.getLocalState me stH : DY.Traceful TripleRatchet.TRState).run tr).1 = none) :
+    Fails (DY.PersistentLocalState.getLocalState me stH : DY.Traceful TripleRatchet.TRState) tr tr :=
   ⟨h, getLocalState_run_eq_self me stH tr⟩
 
 private theorem Runs.genRand (n : Nat) (tr : ExecTrace) :
@@ -234,8 +221,7 @@ private theorem Fails.receiveMessage {idx : Nat} {tr : ExecTrace}
 private abbrev TREntry := DY.ProtocolEvent.ExecEntryT TripleRatchet.TREvent
 
 private theorem Runs.bind {α β : Type} {x : DY.Traceful α} {f : α → DY.Traceful β}
-    {tr tr1 tr2 : ExecTrace} {a : α} {b : β}
-    (h1 : Runs x tr a tr1) (h2 : Runs (f a) tr1 b tr2) :
+    {tr tr1 tr2 : ExecTrace} {a : α} {b : β} (h1 : Runs x tr a tr1) (h2 : Runs (f a) tr1 b tr2) :
     Runs (x >>= f) tr b tr2 := by
   obtain ⟨h1a, h1b⟩ := h1
   obtain ⟨h2a, h2b⟩ := h2
@@ -245,8 +231,7 @@ private theorem Runs.bind {α β : Type} {x : DY.Traceful α} {f : α → DY.Tra
   rw [hf] at h2a h2b; cases h2a; cases h2b
   refine ⟨?_, ?_⟩ <;> rw [DY.Traceful.run_bind, hx] <;> dsimp only <;> rw [hf]
 
-private theorem Runs.pure {α : Type} (a : α) (tr : ExecTrace) :
-    Runs (pure a : DY.Traceful α) tr a tr := ⟨rfl, rfl⟩
+private theorem Runs.pure {α : Type} (a : α) (tr : ExecTrace) : Runs (pure a : DY.Traceful α) tr a tr := ⟨rfl, rfl⟩
 
 private theorem Runs.receiveMessage {idx : Nat} {tr : ExecTrace} {m : DY.Bytes}
     (h : (tr.at? idx : Option DY.Network.ExecEntryT) = some ⟨m⟩) :
@@ -257,20 +242,16 @@ private theorem Runs.receiveMessage {idx : Nat} {tr : ExecTrace} {m : DY.Bytes}
   · rw [run_bind_snd, DY.Traceful.run_mk, h]; rfl
 
 private theorem Runs.logEvent (ev : TripleRatchet.TREvent) (tr : ExecTrace) :
-    Runs (DY.ProtocolEvent.logEvent ev : DY.Traceful Unit) tr ()
-      (tr.append (⟨ev⟩ : TREntry)) := ⟨rfl, rfl⟩
+    Runs (DY.ProtocolEvent.logEvent ev : DY.Traceful Unit) tr () (tr.append (⟨ev⟩ : TREntry)) := ⟨rfl, rfl⟩
 
-private theorem Runs.storeLocalState (me : Participant) (st : TripleRatchet.TRState)
-    (tr : ExecTrace) :
+private theorem Runs.storeLocalState (me : Participant) (st : TripleRatchet.TRState) (tr : ExecTrace) :
     Runs (DY.PersistentLocalState.storeLocalState me st : DY.Traceful Nat) tr tr.length
       (tr.append (⟨⟨me, st⟩⟩ : StEntry)) := ⟨rfl, rfl⟩
 
 private theorem Runs.logMessageKeyAndStore (me : Participant) (s : TripleRatchet.SessionInfo)
     (dir : TripleRatchet.KeyDir) (seed pqSalt : DY.Bytes) (n : UInt32)
     (rIdx parentStateIdx : Nat) (st : TripleRatchet.TRState) (tr : ExecTrace) :
-    Runs (TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n rIdx
-        parentStateIdx st)
-      tr (tr.length + 1)
+    Runs (TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n rIdx parentStateIdx st) tr (tr.length + 1)
       ((tr.append (⟨TripleRatchet.TREvent.MessageKey s dir seed pqSalt n rIdx
         parentStateIdx⟩ : TREntry)).append (⟨⟨me, st⟩⟩ : StEntry)) := by
   unfold TripleRatchet.logMessageKeyAndStore
@@ -286,34 +267,27 @@ private theorem at?_append_of_lt {E1 E2 : Type} [DY.ExecTraceTypes.Has E1]
 
 private theorem at?_append_eq_none {E1 E2 : Type} [DY.ExecTraceTypes.Has E1]
     [DY.ExecTraceTypes.Has E2] (tr : ExecTrace) (e : E1)
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) =
-      none) :
+    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = none) :
     ((tr.append e).at? tr.length : Option E2) = none := by
   simp [DY.Trace.at?, DY.Trace.append, DY.Trace.at, DY.Trace.length, hnone]
 
-private theorem newRandoms_append_rnd (tr0 tr : ExecTrace) (hle : tr0.length ≤ tr.length)
-    (n : Nat) :
-    newRandoms tr0 (tr.append (⟨n⟩ : DY.Random.ExecEntryT)) =
-      newRandoms tr0 tr ++ [(randTerm tr.length n, n)] := by
+private theorem newRandoms_append_rnd (tr0 tr : ExecTrace) (hle : tr0.length ≤ tr.length) (n : Nat) :
+    newRandoms tr0 (tr.append (⟨n⟩ : DY.Random.ExecEntryT)) = newRandoms tr0 tr ++ [(randTerm tr.length n, n)] := by
   unfold newRandoms newIndices
   have hlen : (tr.append (⟨n⟩ : DY.Random.ExecEntryT)).length = tr.length + 1 := rfl
   rw [hlen, show tr.length + 1 - tr0.length = (tr.length - tr0.length) + 1 by omega,
     ← List.range'_append_1, List.filterMap_append]
-  have hcongr :
-      List.filterMap (fun i =>
+  have hcongr : List.filterMap (fun i =>
         (((tr.append (⟨n⟩ : DY.Random.ExecEntryT)).at? i : Option DY.Random.ExecEntryT)).map
           fun e => (randTerm i e.length, e.length))
         (List.range' tr0.length (tr.length - tr0.length)) =
       List.filterMap (fun i =>
-        ((tr.at? i : Option DY.Random.ExecEntryT)).map
-          fun e => (randTerm i e.length, e.length))
+        ((tr.at? i : Option DY.Random.ExecEntryT)).map fun e => (randTerm i e.length, e.length))
         (List.range' tr0.length (tr.length - tr0.length)) := by
     refine List.filterMap_congr fun i hi => ?_
     rw [List.mem_range'_1] at hi
     rw [at?_append_of_lt tr _ (by omega)]
-  have hlast :
-      (((tr.append (⟨n⟩ : DY.Random.ExecEntryT)).at? tr.length :
-        Option DY.Random.ExecEntryT)) = some ⟨n⟩ :=
+  have hlast : (((tr.append (⟨n⟩ : DY.Random.ExecEntryT)).at? tr.length : Option DY.Random.ExecEntryT)) = some ⟨n⟩ :=
     DY.Trace.at?_append tr _
   rw [hcongr, show tr0.length + (tr.length - tr0.length) = tr.length by omega,
     List.range'_one, List.filterMap_cons, List.filterMap_nil, hlast]
@@ -328,22 +302,16 @@ private theorem newRandoms_append_non_rnd {E : Type} [DY.ExecTraceTypes.Has E]
   have hlen : (tr.append e).length = tr.length + 1 := rfl
   rw [hlen, show tr.length + 1 - tr0.length = (tr.length - tr0.length) + 1 by omega,
     ← List.range'_append_1, List.filterMap_append]
-  have hcongr :
-      List.filterMap (fun i =>
-        (((tr.append e).at? i : Option DY.Random.ExecEntryT)).map
-          fun r => (randTerm i r.length, r.length))
+  have hcongr : List.filterMap (fun i =>
+        (((tr.append e).at? i : Option DY.Random.ExecEntryT)).map fun r => (randTerm i r.length, r.length))
         (List.range' tr0.length (tr.length - tr0.length)) =
       List.filterMap (fun i =>
-        ((tr.at? i : Option DY.Random.ExecEntryT)).map
-          fun r => (randTerm i r.length, r.length))
+        ((tr.at? i : Option DY.Random.ExecEntryT)).map fun r => (randTerm i r.length, r.length))
         (List.range' tr0.length (tr.length - tr0.length)) := by
     refine List.filterMap_congr fun i hi => ?_
     rw [List.mem_range'_1] at hi
     rw [at?_append_of_lt tr _ (by omega)]
-  have hlast :
-      (((tr.append e).at? tr.length :
-        Option DY.Random.ExecEntryT)) = none :=
-    at?_append_eq_none tr e hnone
+  have hlast : (((tr.append e).at? tr.length : Option DY.Random.ExecEntryT)) = none := at?_append_eq_none tr e hnone
   rw [hcongr, show tr0.length + (tr.length - tr0.length) = tr.length by omega,
     List.range'_one, List.filterMap_cons, List.filterMap_nil, hlast]
   simp
@@ -353,8 +321,7 @@ private theorem encrypt_next_or_newRandoms (me : Participant) (sIdx cLen pqIdx :
     (Move.encrypt me sIdx cLen pqIdx wrap).next tr = tr ∨
       newRandoms tr ((Move.encrypt me sIdx cLen pqIdx wrap).next tr) =
         [(randTerm tr.length 32, 32), (randTerm (tr.length + 1) cLen, cLen)] := by
-  rcases hst :
-      ((DY.PersistentLocalState.getLocalState me sIdx :
+  rcases hst : ((DY.PersistentLocalState.getLocalState me sIdx :
         DY.Traceful TripleRatchet.TRState).run tr).1 with _ | st
   · have hf : Fails (Move.encrypt me sIdx cLen pqIdx wrap).act tr tr := by
       unfold Move.act TripleRatchet.messageEncrypt
@@ -366,12 +333,9 @@ private theorem encrypt_next_or_newRandoms (me : Participant) (sIdx cLen pqIdx :
         exact Fails.bind_left (Fails.bind_right (Runs.getLocalState hst)
           (Fails.bind_left (Fails.guard _ (fun h => h hns))))
       exact Or.inl hf.2
-    · let tr3 := ((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append
-        (⟨cLen⟩ : DY.Random.ExecEntryT)).append
-        (⟨(DY.Spqr.spqrSend st.spqr (randTerm (tr.length + 1) cLen)).2.1⟩ :
-          DY.Network.ExecEntryT)
-      have hr3 : newRandoms tr tr3 =
-          [(randTerm tr.length 32, 32), (randTerm (tr.length + 1) cLen, cLen)] := by
+    · let tr3 := ((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨cLen⟩ : DY.Random.ExecEntryT)).append
+        (⟨(DY.Spqr.spqrSend st.spqr (randTerm (tr.length + 1) cLen)).2.1⟩ : DY.Network.ExecEntryT)
+      have hr3 : newRandoms tr tr3 = [(randTerm tr.length 32, 32), (randTerm (tr.length + 1) cLen, cLen)] := by
         dsimp only [tr3]
         rw [newRandoms_append_non_rnd tr _ (by change tr.length ≤ tr.length + 2; omega) _ rfl,
           newRandoms_append_rnd tr _ (by change tr.length ≤ tr.length + 1; omega),
@@ -393,8 +357,7 @@ private theorem encrypt_next_or_newRandoms (me : Participant) (sIdx cLen pqIdx :
         exact Or.inr (by rw [Move.next, hf.2, hr3])
       | some pqSaltEnt =>
         rcases pqSaltEnt with ⟨pqSalt⟩
-        have henc : ∃ msgIdx tr7,
-            Runs (TripleRatchet.messageEncrypt me sIdx cLen pqIdx) tr msgIdx tr7 ∧
+        have henc : ∃ msgIdx tr7, Runs (TripleRatchet.messageEncrypt me sIdx cLen pqIdx) tr msgIdx tr7 ∧
             newRandoms tr tr7 = newRandoms tr tr3 := by
           unfold TripleRatchet.messageEncrypt
           apply Exists.intro
@@ -415,15 +378,12 @@ private theorem encrypt_next_or_newRandoms (me : Participant) (sIdx cLen pqIdx :
                 newRandoms_append_non_rnd tr _ (by change tr.length ≤ tr.length + 4; omega) _ rfl,
                 newRandoms_append_non_rnd tr _ (by change tr.length ≤ tr.length + 3; omega) _ rfl]
         obtain ⟨_, tr7, hrun7, hr7⟩ := henc
-        have hact : Runs (Move.encrypt me sIdx cLen pqIdx wrap).act tr () tr7 :=
-          Runs.bind hrun7 (Runs.pure () tr7)
+        have hact : Runs (Move.encrypt me sIdx cLen pqIdx wrap).act tr () tr7 := Runs.bind hrun7 (Runs.pure () tr7)
         exact Or.inr (by rw [Move.next, hact.2, hr7, hr3])
 
 private theorem coinSplit_send_block {stdin coins out : HwBytes} {blk_hw : List MachineEvent}
     (hcs : CoinSplit [.pt stdin, .rng coins, .send out] blk_hw) :
-    ∃ pieces : List HwBytes,
-      (∀ p ∈ pieces, p ≠ []) ∧
-      pieces.flatten <+: coins ∧
+    ∃ pieces : List HwBytes, (∀ p ∈ pieces, p ≠ []) ∧ pieces.flatten <+: coins ∧
       blk_hw = .pt stdin :: pieces.map MachineEvent.rng ++ [.send out] := by
   cases hcs with
   | keep _ hcs1 =>
@@ -456,8 +416,7 @@ private theorem vis_encrypt_eq (me : Participant) (sIdx cLen pqIdx : Nat)
 private theorem forall2_mem_kind {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {es : List MachineEvent} {vs : List VisEntry}
     (h : List.Forall₂ (EventMatchesEntry interp r S g) es vs) :
-    (∀ e ∈ es, ∃ v ∈ vs, eventKind e = v.kind) ∧
-      (∀ v ∈ vs, ∃ e ∈ es, eventKind e = v.kind) := by
+    (∀ e ∈ es, ∃ v ∈ vs, eventKind e = v.kind) ∧ (∀ v ∈ vs, ∃ e ∈ es, eventKind e = v.kind) := by
   induction h with
   | nil => exact ⟨by simp, by simp⟩
   | @cons e v es vs hev _ ih =>
@@ -491,12 +450,9 @@ is `Move.encrypt` with some slice length `n ≤ coins.length` such that
 `blk_hw = sendCutOfLen stdin coins out n`. -/
 theorem send_exit0_cut_eq_of_move {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {tr : ExecTrace} {m : Move} {stdin coins out : HwBytes}
-    {blk_hw : List MachineEvent}
-    (hcs : CoinSplit [.pt stdin, .rng coins, .send out] blk_hw)
+    {blk_hw : List MachineEvent} (hcs : CoinSplit [.pt stdin, .rng coins, .send out] blk_hw)
     (hmatch : List.Forall₂ (EventMatchesEntry interp r S g) blk_hw (m.vis tr)) :
-    ∃ me stateIdx coinsLen pqIdx wrap n,
-      m = .encrypt me stateIdx coinsLen pqIdx wrap ∧
-      n ≤ coins.length ∧
+    ∃ me stateIdx coinsLen pqIdx wrap n, m = .encrypt me stateIdx coinsLen pqIdx wrap ∧ n ≤ coins.length ∧
       (coinsLen = 0 ↔ n = 0) ∧
       (coinsLen ≠ 0 → g.σ (tr.length + 1) coinsLen = coins.take n) ∧
       blk_hw = sendCutOfLen stdin coins out n := by
@@ -539,8 +495,7 @@ theorem send_exit0_cut_eq_of_move {interp : ExternInterpretation} {r : ProtocolS
       simp [newRandoms, newIndices, encDraws, encSend, lastSent, exposures]
     rw [hvis_nil] at hv_pt
     cases hv_pt
-  · have hsend_one : ∃ vsd,
-        encSend tr ((Move.encrypt me sIdx cLen pqIdx wrap).next tr) wrap = [vsd] := by
+  · have hsend_one : ∃ vsd, encSend tr ((Move.encrypt me sIdx cLen pqIdx wrap).next tr) wrap = [vsd] := by
       unfold encSend
       cases hls : lastSent tr ((Move.encrypt me sIdx cLen pqIdx wrap).next tr) with
       | none =>

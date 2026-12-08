@@ -47,6 +47,8 @@ open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure Symbolic.Swarm.CREF.CliPure
 open Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepAtPure
 open DY.Libsignal.Composed.Refinement.Cli (ExternContractsHoldCli)
 
+open Symbolic.Swarm.CREF.TR.RecvDecStep.SkippedVarKnownCk (SkippedVarConcl)
+
 cref_open
 cref_open_tr
 
@@ -116,7 +118,7 @@ theorem slotG2_skipped_provB_dispatch_at {interpretation : ExternInterpretation}
     rw [hsinfo_eq, hctr₀]; exact hlog
   have hfind_src : (TripleRatchet.findRecvChain st_src.toDRState.recv pk).isSome = true :=
     List.find?_isSome.mpr ⟨c₀, hc₀_mem, beq_iff_eq.mpr hc₀_rk⟩
-  have hConcl : TR.RecvDecStep.SkippedVarKnownCk.SkippedVarConcl interpretation r S g ms body ptBytes m st_src pk seed k_own := by
+  have hConcl : SkippedVarConcl interpretation r S g ms body ptBytes m st_src pk seed k_own := by
     by_cases hJunk : TR.G1.JunkTR pk
     · exact skippedVar_of_litJunk' interpretation hEq r S g ms body ptBytes m st_src
         t₀ pk seed k_own msg₀ hreach htry ht₀ hparse₀ hver₀ hctr₀ hlog hJunk hγ_pk hMacBytes hPeerK hMyK
@@ -168,10 +170,8 @@ theorem rcv_honestSkelUniq_of_matchedPrefix
   intro st_s hst_s st₀ hst₀ msg₀ mkSeed _hrk hseed hshape
   have hT : TR.G1.ReachableTrace (runTraceMoves r ms) := hmp.2.1.2.2.1.1
   have hKem32 := TR.G1.Spine.aliceKemLen32_of_matchedPrefix hmp
-  exact TR.G1.SkelLocal.seed_eq_of_holes interpretation r S g ms hst_s hst₀ hseed
-    (fun d₁ d₂ hP hd₁ _ _ =>
-      TR.G1.Spine.hdh_of_spineRk interpretation S g
-        (TR.G1.Spine.ikAt_spkAt_false (runTraceMoves r ms))
+  exact TR.G1.SkelLocal.seed_eq_of_holes interpretation r S g ms hst_s hst₀ hseed (fun d₁ d₂ hP hd₁ _ _ =>
+      TR.G1.Spine.hdh_of_spineRk interpretation S g (TR.G1.Spine.ikAt_spkAt_false (runTraceMoves r ms))
         (TR.G1.Spine.ekAt_ikAt_false (runTraceMoves r ms))
         (TR.G1.Spine.ekAt_spkAt_false (runTraceMoves r ms))
         (TR.G1.Spine.ekAt_opkAt_false (runTraceMoves r ms))
@@ -209,10 +209,9 @@ theorem skippedVar_of_fresh_sameBase_variant_ex
     (hbase : DY.X25519.normalizeX25519Key msg₀.ratchetKey = DY.X25519.normalizeX25519Key pk)
     (hfind : findRecvChain st₀_src.recv msg₀.ratchetKey = none)
     (hVar₀ : msg₀.ratchetKey.view? DY.X25519.Variant.SubF = some y) :
-    TR.RecvDecStep.SkippedVarKnownCk.SkippedVarConcl interpretation r₀ S g' ms₁ body ptext m st₀_src pk seed k_own := by
+    SkippedVarConcl interpretation r₀ S g' ms₁ body ptext m st₀_src pk seed k_own := by
   obtain ⟨hseed₀, ck, hseed_kdf⟩ := recvSeed_eq_some_of_fresh_sameBase' hver₀ hctr₀ hrcf hcons hbase hfind
-  have hDisj₀ := rcv_g1_authentic_or_seed_known
-    interpretation hEq r₀ S g' ms₁ body ptext m hSkel hABS' hreach
+  have hDisj₀ := rcv_g1_authentic_or_seed_known interpretation hEq r₀ S g' ms₁ body ptext m hSkel hABS' hreach
     htry t₀ msg₀ ht₀ hparse₀ hNotCol st₀_src hst₀_src seed hseed₀ k_own hk_own hMacBytes hDecOk
   have hSeedK : seed.AttackerKnows (runTraceMoves r₀ ms₁) := by
     rcases hDisj₀ with hSeedK | ⟨salt₁, _hsalt₁, _hTripleEq, hAuth⟩
@@ -241,12 +240,10 @@ theorem snjf_skippedVarConcl'
     (hst_prov : st_prov ∈ availableStates r (runTraceMoves r ms))
     (hseed_pk : ∀ msg, msg.version = messageVersion → msg.ratchetKey = pk →
       msg.counter = msg₀.counter → recvSeed st_prov msg = some seed)
-    (hk_own : k_own ∈ ownKeys r (runTraceMoves r ms) st_prov msg₀)
-    (hlog : (runTraceMoves r ms).EventLoggedAt
+    (hk_own : k_own ∈ ownKeys r (runTraceMoves r ms) st_prov msg₀) (hlog : (runTraceMoves r ms).EventLoggedAt
       (TREvent.SkippedKeyStored (st₀.sessionInfo p) pk (UInt32.ofBitVec m.counter) seed rIdx srcIdx) skIdx)
     (hHist : TR.G1.RecvHistInvTR interpretation S g r ms) (hIW : TR.G1.InstallWitnessTR r (runTraceMoves r ms))
-    (hγ_pk : gamma interpretation S g pk = m.senderRatchetKey.bytes.toList)
-    (hMacBytes : body.drop (body.length - 8) =
+    (hγ_pk : gamma interpretation S g pk = m.senderRatchetKey.bytes.toList) (hMacBytes : body.drop (body.length - 8) =
       gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st_prov.peerIk st_prov.myIk msg₀.wire))
     (hPeerK : st_prov.peerIk.AttackerKnows (runTraceMoves r ms)) (hMyK : st_prov.myIk.AttackerKnows (runTraceMoves r ms))
     (hDecOk : interpretation aesCbcDecryptSymbol
@@ -256,7 +253,7 @@ theorem snjf_skippedVarConcl'
       findRecvChain st_prov.recv msg₀.ratchetKey = some c_ex → msg₀.ratchetKey ≠ pk → ¬TR.G1.JunkTR pk →
       (∃ x, pk.view? DY.X25519.Variant.SubF = some x) →
       pk.AttackerKnows (runTraceMoves r ms) → ¬seed.AttackerKnows (runTraceMoves r ms) → False) :
-    TR.RecvDecStep.SkippedVarKnownCk.SkippedVarConcl interpretation r S g ms body ptBytes m st_prov pk seed k_own := by
+    SkippedVarConcl interpretation r S g ms body ptBytes m st_prov pk seed k_own := by
   have hEq : ExternCryptoLawsHold interpretation := hext.1
   have hRun : ModelRun r ms := hc.matched.2.1; have hreach : (runTraceMoves r ms).Reachable reachability := hRun.2.2.1.1
   have hSkel := rcv_honestSkelUniq_of_matchedPrefix hc.matched
@@ -352,7 +349,7 @@ theorem skipped_pk_dispatch_atK'
   have hik₀ : IkShapeTR r (runTraceMoves r ms) p st₀ := ikShapeTR_of_trStateStoredAt hRun hst₀_at
   obtain ⟨_hrkK, _hpost, hProvMB⟩ :=
     provEvTR_reachable hreach (st₀.sessionInfo p) pk (UInt32.ofBitVec m.counter) seed rIdx srcIdx skIdx hlog
-  have hConcl : TR.RecvDecStep.SkippedVarKnownCk.SkippedVarConcl interpretation r S g ms body ptBytes m st_prov pk seed k_own := by
+  have hConcl : SkippedVarConcl interpretation r S g ms body ptBytes m st_prov pk seed k_own := by
     rcases hProvMB with
       ⟨p₀, st₀_src, c₀, fresh, c₀', hst₀_src_at, hsinfo_src, hrc₀, hcons₀⟩ |
       ⟨p₀, st₀_src, c_src, hst₀_src_at, hsinfo_src, hinit_false, hc_src, hc_src_rk, hc_src_rIdx, hlt⟩
@@ -371,7 +368,7 @@ theorem skipped_pk_dispatch_atK'
       have hMac_src : body.drop (body.length - 8) = gamma interpretation S g
           (computeMac (trMsgKeys k_own seed).macKey st₀_src.peerIk st₀_src.myIk msg₀.wire) := by
         rw [hpeer, hmy]; exact hMacBytes
-      have hsrc : TR.RecvDecStep.SkippedVarKnownCk.SkippedVarConcl interpretation r S g ms body ptBytes m st₀_src pk seed k_own :=
+      have hsrc : SkippedVarConcl interpretation r S g ms body ptBytes m st₀_src pk seed k_own :=
         snjf_skippedVarConcl' hext hwf hc hNJ hRes p body ptBytes m st₀ st₀_src t₀ pk seed
           k_own msg₀ rIdx srcIdx skIdx htry ht₀ hparse₀ hver₀ hctr₀ hNotCol₀ hNotRS₀ hst₀_src_avail
           hseed_src hk_src hlog hHist hIW hγ_pk hMac_src (hpeer ▸ hPeerK) (hmy ▸ hMyK) hDecOk

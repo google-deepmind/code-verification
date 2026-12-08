@@ -42,7 +42,7 @@ namespace LibsignalBinary.Proofs.Spqr.StatesFromPbBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Qp Dfrac Entails MachineRegs CalleeSavedPreserved
   emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches
   sepConj_assoc sepConj_comm sepConj_emp emp_sepConj
@@ -53,7 +53,7 @@ open Carbon (
   ptsTo_nil ptsTo_append ptsTo_halve ptsTo_agree ptsTo_uninit_of_full
   ptsToUninit_add ptsToUninit_zero
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
   roDataAtomLoaded_bounds roDataAtomLoaded_extract_slice
 )
@@ -316,19 +316,7 @@ structure SpqrStatesFromPbDeps (F : ShaCompress)
   post := fun _ _ =>
     heap physAvail slotsAvail
 
-@[simp]
-theorem freeBlockNoRefundSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64)
-    (req physAvail slotsAvail stackNeed : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem freeBlockNoRefundSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64)
-    (req physAvail slotsAvail stackNeed : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeBlockNoRefundSpec
 
 theorem dealloc_no_refund_ok {F : ShaCompress} {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} {m : MallocngIface onExit pl}
@@ -358,8 +346,8 @@ theorem leBytes64_length (w : BitVec 64) : (leBytes64 w).length = 8 := rfl
 @[simp]
 theorem leBytes128_pair64 (hi lo : BitVec 64) :
     leBytes128 (hi ++ lo) = leBytes64 lo ++ leBytes64 hi := by
-  have h128 := Carbon.word128OfBytesLE_leBytes64_append_leBytes64 lo hi
-  rw [← h128, Carbon.Pure.leBytes128_word128OfBytesLE (by simp)]
+  have h128 := AtomSep.word128OfBytesLE_leBytes64_append_leBytes64 lo hi
+  rw [← h128, AtomSep.Pure.leBytes128_word128OfBytesLE (by simp)]
   simp [List.take_of_length_le (show (leBytes64 lo ++ leBytes64 hi).length ≤ 16 by simp)]
 
 theorem ptsTo_leBytes64_pair (addr : BitVec 64) (dq : Dfrac) (w0 w1 : BitVec 64) :
@@ -573,7 +561,7 @@ theorem dqHalf_ne_full : dqHalf ≠ .full := by
 
 theorem leBytes64_inj {w1 w2 : BitVec 64} (h : leBytes64 w1 = leBytes64 w2) : w1 = w2 := by
   have h1 := congrArg (fun bs => word64OfBytesLE bs 0) h
-  simpa [Carbon.Pure.word64OfBytesLE_leBytes64] using h1
+  simpa [AtomSep.Pure.word64OfBytesLE_leBytes64] using h1
 
 theorem ptsToU64_halve (addr : BitVec 64) (w : BitVec 64) :
     ptsToU64 addr .full w = (ptsToU64 addr dqHalf w ∗ ptsToU64 addr dqHalf w) :=

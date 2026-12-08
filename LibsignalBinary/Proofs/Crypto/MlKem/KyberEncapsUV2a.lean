@@ -49,11 +49,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsUV2a
 
 open Arm64 (leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac Entails MachineRegs Reaches SepProp ptsTo ptsTo_append
   ptsToU128 ptsToUninit regsOwn sepConj_emp sepConj_mono_left sepConj_mono_right
 )
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RODataAtomLoaded)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RODataAtomLoaded)
 open CryptoGames.MLKEM (Poly16 byteDecodeRaw decompressCoeff decodeAndDecompress)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom
@@ -140,7 +140,7 @@ theorem hd1_eq (b : BitVec 8) :
 
 @[expose] def vecSlotsFrom (spF : BitVec 64) (off : Nat) (dq : Dfrac)
     (f : Fin 32 → BitVec 128) : Nat → Nat → SepProp
-  | _, 0 => Carbon.emp
+  | _, 0 => AtomSep.emp
   | s, n + 1 =>
     ptsTo (spF + BitVec.ofNat 64 (off + 16 * s)) dq
       (leBytes128 (f ⟨s % 32, Nat.mod_lt _ (by decide)⟩)) ∗
@@ -154,7 +154,7 @@ theorem vecSlotsFrom_add (spF : BitVec 64) (off : Nat) (dq : Dfrac)
   | zero => simp [vecSlotsFrom]
   | succ k ih =>
     rw [show k + 1 + b = (k + b) + 1 by omega]; dsimp only [vecSlotsFrom]
-    rw [show s + (k + 1) = (s + 1) + k by omega, ih (s + 1), Carbon.sepConj_assoc]
+    rw [show s + (k + 1) = (s + 1) + k by omega, ih (s + 1), AtomSep.sepConj_assoc]
 
 private theorem polyPairRange_eq_vecSlotsFrom (spF : BitVec 64) (off : Nat) (dq : Dfrac)
     (p : Poly16) (i n : Nat) :
@@ -312,8 +312,8 @@ theorem step_enc_decomp_partA {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         ptsToUninit (spF + 0x60c0#64) 0x80 ∗
         ptsToUninit (spF + 0x7ae0#64) 0x1c0 ∗ R) post := by
   let plSub := shiftAtomPl pl kyberEncapsNeonAtom.id encDecompPartAAtom.id 0x8690
-  have hc := Carbon.extract_pers ((ctx_encNeon pl).trans (codeAtomLoaded_subAtom encDecompPartAAtom_ok))
-  have hr := Carbon.extract_pers ((ctx_rodata pl).trans (rodata_cst2740_sub pl))
+  have hc := AtomSep.extract_pers ((ctx_encNeon pl).trans (codeAtomLoaded_subAtom encDecompPartAAtom_ok))
+  have hr := AtomSep.extract_pers ((ctx_rodata pl).trans (rodata_cst2740_sub pl))
   have hpers : Kyber1024LoadedCtx pl ⊢
       CodeAtomLoaded encDecompPartAAtom plSub ∗
       RODataAtomLoaded cst16_off2740Atom plSub ∗ Kyber1024LoadedCtx pl := by
@@ -340,12 +340,12 @@ theorem step_enc_decomp_partA {onExit : ProcessOutcome → Prop} {pl : LinkPlace
   have hpc_out : plSub.atomAddr encDecompPartAAtom.id + 0x21c#64 =
       pl.atomAddr kyberEncapsNeonAtom.id + 0x88ac#64 := by
     dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self]
-    exact Carbon.atomAddr_add_off_add (pl.atomAddr kyberEncapsNeonAtom.id) 0x8690 0x21c
+    exact AtomSep.atomAddr_add_off_add (pl.atomAddr kyberEncapsNeonAtom.id) 0x8690 0x21c
   rw [hpc_out]
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right (CodeAtomLoaded encDecompPartAAtom plSub) _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right (CodeAtomLoaded encDecompPartAAtom plSub) _) ?_
   refine Reaches.mono_pre (P' := RODataAtomLoaded cst16_off2740Atom plSub ∗ _)
     (by sep_cancel; exact Entails.refl _) ?_
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right (RODataAtomLoaded cst16_off2740Atom plSub) _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right (RODataAtomLoaded cst16_off2740Atom plSub) _) ?_
   have hx12M : rbM.x12 = spF + 0x70e0#64 := by
     rw [hrbM]; change (spF + 0x7000#64) + 0xe0#64 = _; rw [BitVec.add_assoc]; rfl
   refine Reaches.mono_pre ?_

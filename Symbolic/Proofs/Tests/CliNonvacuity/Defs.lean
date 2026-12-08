@@ -55,10 +55,8 @@ theorem cliSpecPq_satisfiable_proof (X : UnreachedPqxdhPrimitives) (W : CliHooks
 `Symbolic/Tests/CliNonvacuity.lean` delegates its theorem term definitionally without `by` blocks
 or circular imports. -/
 @[expose] def CliTraceReachableProof (target : ExecTrace) : Prop :=
-  ∃ (interp : ExternInterpretation) (W : CliHooks)
-    (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
-    (evs : List CliEvent)
-    (g : Ghost) (ss : List Step) (vis : List VisEntry),
+  ∃ (interp : ExternInterpretation) (W : CliHooks) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
+    (evs : List CliEvent) (g : Ghost) (ss : List Step) (vis : List VisEntry),
     (∀ (X : UnreachedPqxdhPrimitives) (run : CliRun), CliSpecPqxdh run X ⟨W.C, W.Q⟩ →
       CliTraces (runFnToRelation run) interp r (CliTurn.init (initDirs interp r)) evs) ∧
     (∀ ev : RunEvent, .run ev ∈ evs → ∃ out, ev.exit = some (0, out)) ∧
@@ -88,8 +86,7 @@ theorem not_coinsFresh_two_inits_same_coins_proof (r : ProtocolSetup) (party₁ 
   exact (List.nodup_cons.mp hsub).1 (by simp)
 
 theorem modelRunWF_nil (r : ProtocolSetup) (hwf : ProtocolSetupWF r) : ModelRunWF r [] :=
-  ⟨setupRandoms_length r hwf.1, setupTrace_reachable r, trivial,
-    fun _ _ _ _ _ _ _ _ hi => by simp at hi⟩
+  ⟨setupRandoms_length r hwf.1, setupTrace_reachable r, trivial, fun _ _ _ _ _ _ _ _ hi => by simp at hi⟩
 
 @[expose] def noInvertEvent : CliEvent → Bool
   | .env (.invertDH ..) | .env (.invertKEM ..) => false
@@ -106,8 +103,7 @@ theorem invertsGuarded_of_noInverts {interp : ExternInterpretation} {r : Protoco
 theorem matchesEvents_run1 {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {tr : ExecTrace} {s : Step} {ss : List Step}
     {ev : RunEvent} {evs : List CliEvent} {v vs : List VisEntry}
-    {initIds : Option BundlePreKeyIds}
-    (hrm : RunMatches interp r S g tr s ev v initIds)
+    {initIds : Option BundlePreKeyIds} (hrm : RunMatches interp r S g tr s ev v initIds)
     (hrest : MatchesEventsAt interp r S g (nextBundleIds initIds ev) (s.next tr) ss evs vs) :
     MatchesEventsAt interp r S g initIds tr (s :: ss) (.run ev :: evs) (v ++ vs) :=
   MatchesEventsAt.run1 (pre := []) (fun _ h => nomatch h) hrm hrest
@@ -115,14 +111,12 @@ theorem matchesEvents_run1 {interp : ExternInterpretation} {r : ProtocolSetup}
 theorem matchesEvents_env {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {tr : ExecTrace} {s : Step} {ss : List Step}
     {ev : EnvEvent} {evs : List CliEvent} {v vs : List VisEntry}
-    {initIds : Option BundlePreKeyIds}
-    (hem : EnvMatches interp r S g tr s ev v)
+    {initIds : Option BundlePreKeyIds} (hem : EnvMatches interp r S g tr s ev v)
     (hrest : MatchesEventsAt interp r S g initIds (s.next tr) ss evs vs) :
     MatchesEventsAt interp r S g initIds tr (s :: ss) (.env ev :: evs) (v ++ vs) :=
   MatchesEventsAt.env (pre := []) (fun _ h => nomatch h) hem hrest
 
-theorem stepsWF_of_append : ∀ {a b : List Step} {tr : ExecTrace},
-    StepsWF (a ++ b) tr → StepsWF a tr
+theorem stepsWF_of_append : ∀ {a b : List Step} {tr : ExecTrace}, StepsWF (a ++ b) tr → StepsWF a tr
   | [], _, _, _ => trivial
   | _ :: _, _, _, h => ⟨h.1, h.2.1, stepsWF_of_append h.2.2⟩
 
@@ -136,20 +130,15 @@ theorem stepsStateFaithful_of_append {r : ProtocolSetup} {a b : List Step}
   rw [List.take_append_of_le_length (Nat.le_of_lt hilt)]
   exact hok
 
-theorem modelRunWF_of_append {r : ProtocolSetup} {a b : List Step}
-    (h : ModelRunWF r (a ++ b)) : ModelRunWF r a :=
+theorem modelRunWF_of_append {r : ProtocolSetup} {a b : List Step} (h : ModelRunWF r (a ++ b)) : ModelRunWF r a :=
   ⟨h.1, h.2.1, stepsWF_of_append h.2.2.1, stepsStateFaithful_of_append h.2.2.2⟩
 
-theorem ghostWF_of_append {g : Ghost} {v₁ v₂ : List VisEntry}
-    (h : GhostWF g (v₁ ++ v₂)) : GhostWF g v₁ :=
-  ⟨fun v hv => h.1 v (List.mem_append_left v₂ hv),
-   h.2.1,
-   fun v hv => h.2.2 v (List.mem_append_left v₂ hv)⟩
+theorem ghostWF_of_append {g : Ghost} {v₁ v₂ : List VisEntry} (h : GhostWF g (v₁ ++ v₂)) : GhostWF g v₁ :=
+  ⟨fun v hv => h.1 v (List.mem_append_left v₂ hv), h.2.1, fun v hv => h.2.2 v (List.mem_append_left v₂ hv)⟩
 
 theorem readCollisionCli_append {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ss₁ : List Step} {evs : List CliEvent}
-    (ss₂ : List Step) (more : List CliEvent)
-    (h : ReadCollisionCli interp r S g ss₁ evs) :
+    (ss₂ : List Step) (more : List CliEvent) (h : ReadCollisionCli interp r S g ss₁ evs) :
     ReadCollisionCli interp r S g (ss₁ ++ ss₂) (evs ++ more) := by
   obtain ⟨e₁, ev, e₂, s₁, s₂, m, vis₁, out, rfl, rfl, hrest⟩ := h
   exact ⟨e₁, ev, e₂ ++ more, s₁, s₂ ++ ss₂, m, vis₁, out, by simp, by simp, hrest⟩

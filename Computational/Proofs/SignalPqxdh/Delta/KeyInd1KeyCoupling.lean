@@ -15,7 +15,6 @@ import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyCorrAt
 import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyStop
 public import Computational.Proofs.SignalPqxdh.Delta.KeyInd1KeyAtomic -- proof-setup: allow-public-import
 import Computational.Proofs.SpecLemmas.Pqxdh.Security.HeadlineDelta
-import Computational.Proofs.SignalPqxdh.Headline
 
 /-!
 # Costed `ReductionDsl` Assembly for One-Key PQXDH δ Key Indistinguishability

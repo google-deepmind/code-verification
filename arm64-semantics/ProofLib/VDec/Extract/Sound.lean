@@ -19,7 +19,7 @@ import ProofLib.Sep.Tactics
 
 - **Layer / Role**: Untrusted verification infrastructure (`Role::Proof`, `0` TCB edits).
 - **Purpose**: Connects the pure / read-only `LowIR` evaluator (`evalPureOps`, `evalPureFuel`,
-  `evalPure`) directly to `VDec.IR.wpOps` and `VDec.IR.IRReaches` over `Carbon.SepProp` using
+  `evalPure`) directly to `VDec.IR.wpOps` and `VDec.IR.IRReaches` over `AtomSep.SepProp` using
   `ptsTo_focus_eq_simplified`. Works uniformly for both acyclic DAGs (`extractPure_sound`) and
   fuel-indexed loops (`evalPureFuel_sound`).
 -/
@@ -30,7 +30,7 @@ set_option autoImplicit false
 
 namespace VDec.Extract
 
-open Arm64 Carbon VDec.IR
+open Arm64 AtomSep VDec.IR
 
 /-- Separating conjunction of read-only byte-slice ownership over a list of `SepRegion`s. -/
 @[expose] def regionsOwn : List SepRegion → SepProp
@@ -63,8 +63,8 @@ theorem readMemRegions_sound {regs : List SepRegion} {addr : BitVec 64} {w : Mem
       · simp only [hcond, ↓reduceIte, Option.some.injEq] at hread
         have hbnd : (addr - base).toNat + w.bytes ≤ bs.length := of_decide_eq_true hcond
         subst hread
-        have hlen : (Carbon.Pure.readSlice bs (addr - base).toNat w.bytes).length = w.bytes :=
-          Carbon.Pure.readSlice_length hbnd
+        have hlen : (AtomSep.Pure.readSlice bs (addr - base).toNat w.bytes).length = w.bytes :=
+          AtomSep.Pure.readSlice_length hbnd
         have hfocus := ptsTo_focus_eq_simplified
           (dq := dq) (addr_eq_base_add_sub_toNat base addr) hbnd rfl
         refine ⟨dq, PtsToFocusedRest base dq bs (addr - base).toNat w.bytes ∗ regionsOwn rest,
@@ -106,21 +106,21 @@ theorem readMemRegions16_sound {regs : List SepRegion} {addr : BitVec 64}
       · simp only [hcond, ↓reduceIte, Option.some.injEq] at hread
         have hbnd : (addr - base).toNat + 16 ≤ bs.length := of_decide_eq_true hcond
         subst hread
-        have hlen : (Carbon.Pure.readSlice bs (addr - base).toNat 16).length = 16 :=
-          Carbon.Pure.readSlice_length hbnd
-        have hlen1 : ((Carbon.Pure.readSlice bs (addr - base).toNat 16).take 8).length = 8 := by
+        have hlen : (AtomSep.Pure.readSlice bs (addr - base).toNat 16).length = 16 :=
+          AtomSep.Pure.readSlice_length hbnd
+        have hlen1 : ((AtomSep.Pure.readSlice bs (addr - base).toNat 16).take 8).length = 8 := by
           rw [List.length_take]; omega
-        have hlen2 : ((Carbon.Pure.readSlice bs (addr - base).toNat 16).drop 8).length = 8 := by
+        have hlen2 : ((AtomSep.Pure.readSlice bs (addr - base).toNat 16).drop 8).length = 8 := by
           rw [List.length_drop]; omega
         have hfocus := ptsTo_focus_eq_simplified
           (dq := dq) (addr_eq_base_add_sub_toNat base addr) hbnd rfl
         have hsplit :
-            ptsTo addr dq (Carbon.Pure.readSlice bs (addr - base).toNat 16) =
-              (ptsTo addr dq ((Carbon.Pure.readSlice bs (addr - base).toNat 16).take 8) ∗
-               ptsTo (addr + 8#64) dq ((Carbon.Pure.readSlice bs (addr - base).toNat 16).drop 8)) := by
+            ptsTo addr dq (AtomSep.Pure.readSlice bs (addr - base).toNat 16) =
+              (ptsTo addr dq ((AtomSep.Pure.readSlice bs (addr - base).toNat 16).take 8) ∗
+               ptsTo (addr + 8#64) dq ((AtomSep.Pure.readSlice bs (addr - base).toNat 16).drop 8)) := by
           have happ := ptsTo_append (addr := addr) (dq := dq)
-            (bs1 := (Carbon.Pure.readSlice bs (addr - base).toNat 16).take 8)
-            (bs2 := (Carbon.Pure.readSlice bs (addr - base).toNat 16).drop 8)
+            (bs1 := (AtomSep.Pure.readSlice bs (addr - base).toNat 16).take 8)
+            (bs2 := (AtomSep.Pure.readSlice bs (addr - base).toNat 16).drop 8)
             (by rw [hlen1, hlen2]; decide)
           rw [List.take_append_drop, hlen1] at happ
           exact happ
@@ -163,21 +163,21 @@ theorem readMemRegions32_sound {regs : List SepRegion} {addr : BitVec 64}
       · simp only [hcond, ↓reduceIte, Option.some.injEq] at hread
         have hbnd : (addr - base).toNat + 32 ≤ bs.length := of_decide_eq_true hcond
         subst hread
-        have hlen : (Carbon.Pure.readSlice bs (addr - base).toNat 32).length = 32 :=
-          Carbon.Pure.readSlice_length hbnd
-        have hlen1 : ((Carbon.Pure.readSlice bs (addr - base).toNat 32).take 16).length = 16 := by
+        have hlen : (AtomSep.Pure.readSlice bs (addr - base).toNat 32).length = 32 :=
+          AtomSep.Pure.readSlice_length hbnd
+        have hlen1 : ((AtomSep.Pure.readSlice bs (addr - base).toNat 32).take 16).length = 16 := by
           rw [List.length_take]; omega
-        have hlen2 : ((Carbon.Pure.readSlice bs (addr - base).toNat 32).drop 16).length = 16 := by
+        have hlen2 : ((AtomSep.Pure.readSlice bs (addr - base).toNat 32).drop 16).length = 16 := by
           rw [List.length_drop]; omega
         have hfocus := ptsTo_focus_eq_simplified
           (dq := dq) (addr_eq_base_add_sub_toNat base addr) hbnd rfl
         have hsplit :
-            ptsTo addr dq (Carbon.Pure.readSlice bs (addr - base).toNat 32) =
-              (ptsTo addr dq ((Carbon.Pure.readSlice bs (addr - base).toNat 32).take 16) ∗
-               ptsTo (addr + 16#64) dq ((Carbon.Pure.readSlice bs (addr - base).toNat 32).drop 16)) := by
+            ptsTo addr dq (AtomSep.Pure.readSlice bs (addr - base).toNat 32) =
+              (ptsTo addr dq ((AtomSep.Pure.readSlice bs (addr - base).toNat 32).take 16) ∗
+               ptsTo (addr + 16#64) dq ((AtomSep.Pure.readSlice bs (addr - base).toNat 32).drop 16)) := by
           have happ := ptsTo_append (addr := addr) (dq := dq)
-            (bs1 := (Carbon.Pure.readSlice bs (addr - base).toNat 32).take 16)
-            (bs2 := (Carbon.Pure.readSlice bs (addr - base).toNat 32).drop 16)
+            (bs1 := (AtomSep.Pure.readSlice bs (addr - base).toNat 32).take 16)
+            (bs2 := (AtomSep.Pure.readSlice bs (addr - base).toNat 32).drop 16)
             (by rw [hlen1, hlen2]; decide)
           rw [List.take_append_drop, hlen1] at happ
           exact happ
@@ -218,8 +218,8 @@ theorem readMemRegionsN_sound {regs : List SepRegion} {addr : BitVec 64} {len : 
       · simp only [hcond, ↓reduceIte, Option.some.injEq] at hread
         have hbnd : (addr - base).toNat + len ≤ bs.length := of_decide_eq_true hcond
         subst hread
-        have hlen : (Carbon.Pure.readSlice bs (addr - base).toNat len).length = len :=
-          Carbon.Pure.readSlice_length hbnd
+        have hlen : (AtomSep.Pure.readSlice bs (addr - base).toNat len).length = len :=
+          AtomSep.Pure.readSlice_length hbnd
         have hfocus := ptsTo_focus_eq_simplified
           (dq := dq) (addr_eq_base_add_sub_toNat base addr) hbnd rfl
         refine ⟨dq, PtsToFocusedRest base dq bs (addr - base).toNat len ∗ regionsOwn rest,
@@ -300,7 +300,7 @@ theorem evalPureOps_sound {callees : CalleeEnv} {ab : AllocaId → BitVec 64}
       | undef64 | loadQ _ | loadPairQ _ | loadVecN _ _ _
       | store _ _ _ | storePair64 _ _ _ | storeD _ _ | storeQ _ _ | storePairQ _ _ _ | storeVecN _ _ _
       | loadAtomic _ _ _ | storeAtomic _ _ _ | atomicRmw _ _ _ _ _ | cas _ _ _ _ _ | stxr _ _ _
-      | call _ _ _ | callIndirect _ _ _ =>
+      | call _ _ _ _ | callIndirect _ _ _ _ _ _ =>
           simp [evalPureOps] at heval
 
 /-- Reduce a `wpSwitch` obligation to the unique matching `lookupSwitch` arm. -/
@@ -380,7 +380,7 @@ theorem evalPureFuel_sound {fn : IRFn} {callees : CalleeEnv} {ab : AllocaId → 
                       simp only [hsw] at heval
                       dsimp only [wpTerm]
                       exact wpSwitch_of_lookupSwitch hsw (ih heval)
-              | tailCall _ _ | callNoRet _ _ | tailCallIndirect _ _ | unreachable =>
+              | tailCall _ _ | callNoRet _ _ | tailCallIndirect _ _ _ _ | unreachable =>
                   simp [hterm] at heval
 
 /-- Soundness corollary for acyclic functions certified by `extractPure`. -/

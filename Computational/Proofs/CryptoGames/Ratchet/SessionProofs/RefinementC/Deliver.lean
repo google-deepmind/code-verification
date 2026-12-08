@@ -28,7 +28,7 @@ public import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC
 /-!
 # Refinement without salt binding: the deliver step
 
-Proves `closeByStateC_deliver_step`, closing one `deliver` step of the C coupling across
+Proves `closeByStateCK_deliver_step`, closing one `deliver` step of the C coupling across
 not-in-transit, SPQR error/panic, known-chain, new-epoch, and evicted-epoch cases, including
 salt-steered honest wires under case 3 and evicted salt mismatches (`DEV-LS36`).
 -/
@@ -53,7 +53,7 @@ variable {Pt PQ PQC : Type} [Zero Pt] [DecidableEq Pt] [SampleableType Pt] [Inha
   [SampleableType PQC] {ℓ : ℕ}
 
 /-- Closes one `deliver` step of the C coupling by dispatching across `simRecvStepCGen` cases. -/
-theorem closeByStateC_deliver_step {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+theorem closeByStateCK_deliver_step (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -64,9 +64,8 @@ theorem closeByStateC_deliver_step {α : Type} (P : Params PQ PQC) (Inv : ℕ �
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -76,16 +75,14 @@ theorem closeByStateC_deliver_step {α : Type} (P : Params PQ PQC) (Inv : ℕ �
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inl (.inr (Q, w)))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inl (.inr (Q, w)))) E
       s_R sC s_fig8 false ec winBefore := by
   cases htr_mir : sC.base.mir.inTransit Q.other w with
   | none =>
-    exact closeByStateC_deliver_not_inTransit P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀
-      Q w cont s_R sC s_fig8 ec winBefore epExp hinv htr_mir ih
+    exact closeByStateCK_deliver_not_inTransit P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀
+      Q w E s_R sC s_fig8 ec winBefore epExp hinv htr_mir ih
   | some r_mir =>
     rcases deliver_inTransit_mem hinv.hsim.hmeta
       (fun r hr => ⟨(hinv.hsim.htrans_hon r hr).1, (hinv.hsim.htrans_hon r hr).2.1⟩)
@@ -102,33 +99,33 @@ theorem closeByStateC_deliver_step {α : Type} (P : Params PQ PQC) (Inv : ℕ �
       hinv.hsim.hcoll
     cases hpan : P.spqr.recvPanics (sC.base.pq Q) h.pqRatchet with
     | true =>
-      exact closeByStateC_deliver_spqr_panic P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀
-        Q w cont s_R sC s_fig8 ec winBefore epExp hinv htr_mir hlen hparse haddrs hpan ih
+      exact closeByStateCK_deliver_spqr_panic P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀
+        Q w E s_R sC s_fig8 ec winBefore epExp hinv htr_mir hlen hparse haddrs hpan ih
     | false =>
     cases hspqr : P.spqr.recv (sC.base.pq Q) h.pqRatchet with
     | error e_pq =>
-      exact closeByStateC_deliver_spqr_error P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀
-        Q w cont s_R sC s_fig8 ec winBefore epExp hinv htr_mir hlen hparse haddrs hspqr hpan ih
+      exact closeByStateCK_deliver_spqr_error P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀
+        Q w E s_R sC s_fig8 ec winBefore epExp hinv htr_mir hlen hparse haddrs hspqr hpan ih
     | ok val_pq =>
       rcases val_pq with ⟨pq', salt⟩
       cases hfind : (sC.base.chains Q).findIdx? (fun g => g.key == some h.senderRatchetKey) with
       | some ci =>
         cases hrej : ((sC.base.chains Q).getD ci ⟨none, 0, 0, []⟩).rejects (h.counter.toNat + 1) with
         | true =>
-          exact closeByStateC_deliver_known_rejects P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD
-            hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q w cont x₀ s_R sC s_fig8 ec
+          exact closeByStateCK_deliver_known_rejects P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD
+            hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr Q w E x₀ s_R sC s_fig8 ec
             winBefore epExp hinv htr_mir c hc_mem hc_sender hhonC hlen hparse haddrs hspqr hpan hfind
             hrej ih
         | false =>
           by_cases hsalt : c.2.2.2 = effectiveHkdfSalt32 salt
-          · exact closeByStateC_deliver_known_saltMatch P Inv ℓ Dh hDh encPt encT decT idOf hX hdec
-              hD hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q w cont x₀ s_R sC s_fig8 ec
+          · exact closeByStateCK_deliver_known_saltMatch P Inv ℓ Dh hDh encPt encT decT idOf hX hdec
+              hD hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr Q w E x₀ s_R sC s_fig8 ec
               winBefore epExp hinv htr_mir c hc_mem hc_sender hhonC hlen hparse haddrs hspqr hpan hfind
               hrej hsalt ih
           · cases hsafe : sC.base.mir.safeInj 3 with
             | true =>
-              exact closeByStateC_deliver_known_saltMismatch_safe P Inv ℓ Dh hDh encPt encT decT idOf
-                hX hdec hD hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q w cont x₀ s_R sC
+              exact closeByStateCK_deliver_known_saltMismatch_safe P Inv ℓ Dh hDh encPt encT decT idOf
+                hX hdec hD hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr Q w E x₀ s_R sC
                 s_fig8 ec winBefore epExp hinv htr_mir c hc_mem hc_sender hhonC hlen hparse haddrs
                 hspqr hpan hfind hrej hsalt hsafe ih
             | false =>
@@ -136,32 +133,32 @@ theorem closeByStateC_deliver_step {α : Type} (P : Params PQ PQC) (Inv : ℕ �
                   (fs := lFS P.C P.codec ℓ encT idOf 25000)
                   P sC Q w c (c.1, c.2.1, c.2.2.1, effectiveHkdfSalt32 salt) with
               | some ev =>
-                exact closeByStateC_deliver_known_resync P Inv ℓ Dh hDh encPt encT decT idOf hX hdec
-                  hD hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q w cont x₀ s_R sC s_fig8
+                exact closeByStateCK_deliver_known_resync P Inv ℓ Dh hDh encPt encT decT idOf hX hdec
+                  hD hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr Q w E x₀ s_R sC s_fig8
                   ec winBefore epExp hinv htr_mir c hc_mem hc_sender hhonC hlen hparse haddrs hspqr hpan
                   hfind hrej hsalt hsafe heval ih
               | none =>
-                exact closeByStateC_deliver_known_probe P Inv ℓ Dh hDh encPt encT decT idOf hX hdec
-                  hD hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q w cont x₀ s_R sC s_fig8
+                exact closeByStateCK_deliver_known_probe P Inv ℓ Dh hDh encPt encT decT idOf hX hdec
+                  hD hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr Q w E x₀ s_R sC s_fig8
                   ec winBefore epExp hinv htr_mir c hc_mem hc_sender hhonC hlen hparse haddrs hspqr hpan
                   hfind hrej hsalt hsafe heval ih
       | none =>
         by_cases hepoch : c.1.1 = sC.base.mir.epoch Q + 1
         ·
           by_cases hjump : 25000 < h.counter.toNat + 1 - 1
-          · exact closeByStateC_deliver_newChain_jump P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD
-              hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q w cont x₀ s_R sC s_fig8 ec
+          · exact closeByStateCK_deliver_newChain_jump P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD
+              hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr Q w E x₀ s_R sC s_fig8 ec
               winBefore epExp hinv htr_mir c hc_mem hc_sender hhonC hlen hparse haddrs hspqr hpan hfind
               hepoch hjump ih
           · by_cases hsalt : c.2.2.2 = effectiveHkdfSalt32 salt
-            · exact closeByStateC_deliver_newChain_saltMatch P Inv ℓ Dh hDh encPt encT decT idOf hX
-                hdec hD hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q w cont x₀ s_R sC
+            · exact closeByStateCK_deliver_newChain_saltMatch P Inv ℓ Dh hDh encPt encT decT idOf hX
+                hdec hD hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr Q w E x₀ s_R sC
                 s_fig8 ec winBefore epExp hinv htr_mir c hc_mem hc_sender hhonC hlen hparse haddrs
                 hspqr hpan hfind hepoch hjump hsalt ih
             · cases hsafe : sC.base.mir.safeInj 3 with
               | true =>
-                exact closeByStateC_deliver_newChain_saltMismatch_safe P Inv ℓ Dh hDh encPt encT decT
-                  idOf hX hdec hD hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q w cont x₀
+                exact closeByStateCK_deliver_newChain_saltMismatch_safe P Inv ℓ Dh hDh encPt encT decT
+                  idOf hX hdec hD hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr Q w E x₀
                   s_R sC s_fig8 ec winBefore epExp hinv htr_mir c hc_mem hc_sender hhonC hlen hparse
                   haddrs hspqr hpan hfind hepoch hjump hsalt hsafe ih
               | false =>
@@ -169,23 +166,23 @@ theorem closeByStateC_deliver_step {α : Type} (P : Params PQ PQC) (Inv : ℕ �
                     (fs := lFS P.C P.codec ℓ encT idOf 25000)
                     P sC Q w c (c.1, c.2.1, c.2.2.1, effectiveHkdfSalt32 salt) with
                 | some ev =>
-                  exact closeByStateC_deliver_newChain_resync P Inv ℓ Dh hDh encPt encT decT idOf hX
-                    hdec hD hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q w cont x₀ s_R sC
+                  exact closeByStateCK_deliver_newChain_resync P Inv ℓ Dh hDh encPt encT decT idOf hX
+                    hdec hD hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr Q w E x₀ s_R sC
                     s_fig8 ec winBefore epExp hinv htr_mir c hc_mem hc_sender hhonC hlen hparse
                     haddrs hspqr hpan hfind hepoch hjump hsalt hsafe heval ih
                 | none =>
-                  exact closeByStateC_deliver_newChain_probe P Inv ℓ Dh hDh encPt encT decT idOf hX
-                    hdec hD hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q w cont x₀ s_R sC
+                  exact closeByStateCK_deliver_newChain_probe P Inv ℓ Dh hDh encPt encT decT idOf hX
+                    hdec hD hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr Q w E x₀ s_R sC
                     s_fig8 ec winBefore epExp hinv htr_mir c hc_mem hc_sender hhonC hlen hparse
                     haddrs hspqr hpan hfind hepoch hjump hsalt hsafe heval ih
         ·
           by_cases hsalt : c.2.2.2 = effectiveHkdfSalt32 salt
-          · exact closeByStateC_deliver_evicted_saltMatch P Inv ℓ Dh hDh encPt encT decT idOf hX hdec
-              hD hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q w cont x₀ s_R sC s_fig8 ec
+          · exact closeByStateCK_deliver_evicted_saltMatch P Inv ℓ Dh hDh encPt encT decT idOf hX hdec
+              hD hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr Q w E x₀ s_R sC s_fig8 ec
               winBefore epExp hinv htr_mir c hc_mem hc_sender hhonC hlen hparse haddrs hspqr hpan hfind
               hepoch hsalt ih
-          · exact closeByStateC_deliver_evicted_saltMismatch P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD
-              hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q w cont x₀ s_R sC s_fig8 ec
+          · exact closeByStateCK_deliver_evicted_saltMismatch P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD
+              hrt hinj hdum hz hid lam qep q r hS hq32 δ hδ hr Q w E x₀ s_R sC s_fig8 ec
               winBefore epExp hinv htr_mir c hc_mem hc_sender hhonC hlen hparse haddrs hspqr hpan hfind
               hepoch hsalt ih
 

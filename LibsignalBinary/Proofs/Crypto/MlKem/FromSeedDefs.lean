@@ -44,10 +44,10 @@ open Arm64 (
   leBytes16 leBytes32 leBytes64 leBytes128
   word16OfBytesLE word32OfBytesLE word64OfBytesLE word128OfBytesLE
 )
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac AbiSpec Entails emp ptsTo ptsToUninit ptsTo_append
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   CodeAtom ObjDataAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded
   roDataAtomLoaded_noRelocs roDataAtomLoaded_extract_slice
 )
@@ -311,16 +311,6 @@ instance instSepPersistentFromSeedLoadedCtx (pl : LinkPlacement) :
     ptsTo sretPtr .full (mlkem768Incremental.keyPair seed).toList ∗
     ptsTo seedPtr dqSeed seed.toList
 
-theorem mlkemFromSeedSpec_frameX16 (dqSeed : Dfrac) (sretPtr seedPtr : BitVec 64)
-    (seed : List.Vector (BitVec 8) 64) :
-    (mlkemFromSeedSpec dqSeed sretPtr seedPtr seed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mlkemFromSeedSpec_frameX30 (dqSeed : Dfrac) (sretPtr seedPtr : BitVec 64)
-    (seed : List.Vector (BitVec 8) 64) :
-    (mlkemFromSeedSpec dqSeed sretPtr seedPtr seed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- AAPCS64 contract for `generate_keypair_compressed` (`x0 = seedPtr`, `x1 = outPtr`).
 `stackNeed = 31264` (`30128` B frame + `1136` B max callee headroom in `keccak2_136_1f`). -/
 @[expose] noncomputable def generateKeypairCompressedSpec (dqSeed : Dfrac) (seedPtr outPtr : BitVec 64)
@@ -334,78 +324,70 @@ theorem mlkemFromSeedSpec_frameX30 (dqSeed : Dfrac) (sretPtr seedPtr : BitVec 64
     ptsTo seedPtr dqSeed seed.toList ∗
     ptsTo outPtr .full (mlkem768Incremental.keyPair seed).toList
 
-theorem generateKeypairCompressedSpec_frameX16 (dqSeed : Dfrac) (seedPtr outPtr : BitVec 64)
-    (seed : List.Vector (BitVec 8) 64) :
-    (generateKeypairCompressedSpec dqSeed seedPtr outPtr seed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem generateKeypairCompressedSpec_frameX30 (dqSeed : Dfrac) (seedPtr outPtr : BitVec 64)
-    (seed : List.Vector (BitVec 8) 64) :
-    (generateKeypairCompressedSpec dqSeed seedPtr outPtr seed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames generateKeypairCompressedSpec
 
 /-! ## 3. Context Projections & `.rodata` Extraction Helpers -/
 
 theorem ctx_fromSeed (pl : LinkPlacement) :
     FromSeedLoadedCtx pl ⊢ CodeAtomLoaded fromSeedAtom pl := by
-  unfold FromSeedLoadedCtx; exact Carbon.sepConj_elim_left _ _
+  unfold FromSeedLoadedCtx; exact AtomSep.sepConj_elim_left _ _
 
 theorem ctx_genKp (pl : LinkPlacement) :
     FromSeedLoadedCtx pl ⊢ CodeAtomLoaded generateKeypairAtom pl := by
   unfold FromSeedLoadedCtx
-  exact (Carbon.sepConj_elim_right _ _).trans (Carbon.sepConj_elim_left _ _)
+  exact (AtomSep.sepConj_elim_right _ _).trans (AtomSep.sepConj_elim_left _ _)
 
 theorem ctx_memset (pl : LinkPlacement) :
     FromSeedLoadedCtx pl ⊢ CodeAtomLoaded memsetAtom pl := by
   unfold FromSeedLoadedCtx
-  exact (Carbon.sepConj_elim_right _ _).trans
-    ((Carbon.sepConj_elim_right _ _).trans (Carbon.sepConj_elim_left _ _))
+  exact (AtomSep.sepConj_elim_right _ _).trans
+    ((AtomSep.sepConj_elim_right _ _).trans (AtomSep.sepConj_elim_left _ _))
 
 theorem ctx_keccak (pl : LinkPlacement) :
     FromSeedLoadedCtx pl ⊢ KeccakNeonLoadedCtx pl := by
   unfold FromSeedLoadedCtx
-  exact (Carbon.sepConj_elim_right _ _).trans ((Carbon.sepConj_elim_right _ _).trans
-    ((Carbon.sepConj_elim_right _ _).trans (Carbon.sepConj_elim_left _ _)))
+  exact (AtomSep.sepConj_elim_right _ _).trans ((AtomSep.sepConj_elim_right _ _).trans
+    ((AtomSep.sepConj_elim_right _ _).trans (AtomSep.sepConj_elim_left _ _)))
 
 theorem ctx_memcpy (pl : LinkPlacement) :
     FromSeedLoadedCtx pl ⊢ CodeAtomLoaded memcpyAtom pl := by
   refine (ctx_keccak pl).trans ?_
   unfold KeccakNeonLoadedCtx
-  exact (Carbon.sepConj_elim_right _ _).trans ((Carbon.sepConj_elim_right _ _).trans
-    ((Carbon.sepConj_elim_right _ _).trans ((Carbon.sepConj_elim_right _ _).trans
-      ((Carbon.sepConj_elim_right _ _).trans (Carbon.sepConj_elim_left _ _)))))
+  exact (AtomSep.sepConj_elim_right _ _).trans ((AtomSep.sepConj_elim_right _ _).trans
+    ((AtomSep.sepConj_elim_right _ _).trans ((AtomSep.sepConj_elim_right _ _).trans
+      ((AtomSep.sepConj_elim_right _ _).trans (AtomSep.sepConj_elim_left _ _)))))
 
 theorem ctx_keccakRc (pl : LinkPlacement) :
     FromSeedLoadedCtx pl ⊢ RODataAtomLoaded keccakRcAtom pl := by
   refine (ctx_keccak pl).trans ?_
   unfold KeccakNeonLoadedCtx
-  exact (Carbon.sepConj_elim_right _ _).trans ((Carbon.sepConj_elim_right _ _).trans
-    ((Carbon.sepConj_elim_right _ _).trans ((Carbon.sepConj_elim_right _ _).trans
-      ((Carbon.sepConj_elim_right _ _).trans (Carbon.sepConj_elim_right _ _)))))
+  exact (AtomSep.sepConj_elim_right _ _).trans ((AtomSep.sepConj_elim_right _ _).trans
+    ((AtomSep.sepConj_elim_right _ _).trans ((AtomSep.sepConj_elim_right _ _).trans
+      ((AtomSep.sepConj_elim_right _ _).trans (AtomSep.sepConj_elim_right _ _)))))
 
 theorem ctx_roData (pl : LinkPlacement) :
     FromSeedLoadedCtx pl ⊢ FromSeedRoDataCtx pl := by
   unfold FromSeedLoadedCtx
-  exact (Carbon.sepConj_elim_right _ _).trans ((Carbon.sepConj_elim_right _ _).trans
-    ((Carbon.sepConj_elim_right _ _).trans (Carbon.sepConj_elim_right _ _)))
+  exact (AtomSep.sepConj_elim_right _ _).trans ((AtomSep.sepConj_elim_right _ _).trans
+    ((AtomSep.sepConj_elim_right _ _).trans (AtomSep.sepConj_elim_right _ _)))
 
 theorem ctx_sampleRo (pl : LinkPlacement) :
     FromSeedLoadedCtx pl ⊢ FromSeedSampleRoCtx pl :=
-  (ctx_roData pl).trans (Carbon.sepConj_elim_left _ _)
+  (ctx_roData pl).trans (AtomSep.sepConj_elim_left _ _)
 
 theorem ctx_cbdRoA (pl : LinkPlacement) :
     FromSeedLoadedCtx pl ⊢ FromSeedCbdRoCtxA pl :=
-  (ctx_roData pl).trans ((Carbon.sepConj_elim_right _ _).trans (Carbon.sepConj_elim_left _ _))
+  (ctx_roData pl).trans ((AtomSep.sepConj_elim_right _ _).trans (AtomSep.sepConj_elim_left _ _))
 
 theorem ctx_cbdRoB (pl : LinkPlacement) :
     FromSeedLoadedCtx pl ⊢ FromSeedCbdRoCtxB pl :=
-  (ctx_roData pl).trans ((Carbon.sepConj_elim_right _ _).trans
-    ((Carbon.sepConj_elim_right _ _).trans (Carbon.sepConj_elim_left _ _)))
+  (ctx_roData pl).trans ((AtomSep.sepConj_elim_right _ _).trans
+    ((AtomSep.sepConj_elim_right _ _).trans (AtomSep.sepConj_elim_left _ _)))
 
 theorem ctx_zeta (pl : LinkPlacement) :
     FromSeedLoadedCtx pl ⊢ RODataAtomLoaded zetaAtom pl :=
-  (ctx_roData pl).trans ((Carbon.sepConj_elim_right _ _).trans
-    ((Carbon.sepConj_elim_right _ _).trans (Carbon.sepConj_elim_right _ _)))
+  (ctx_roData pl).trans ((AtomSep.sepConj_elim_right _ _).trans
+    ((AtomSep.sepConj_elim_right _ _).trans (AtomSep.sepConj_elim_right _ _)))
 
 /-- Extract a 16-byte `.rodata` constant as `ptsTo addr .discarded (leBytes128 val)`. -/
 theorem roData_cst16_ptsTo {atom : ObjDataAtom} {pl : LinkPlacement} {val : BitVec 128}
@@ -420,8 +402,8 @@ theorem roData_cst16_ptsTo {atom : ObjDataAtom} {pl : LinkPlacement} {val : BitV
 theorem dup_ctx_roData {ctx ro : SepProp} [SepPersistent ctx]
     (h : ctx ⊢ ro) :
     ctx ⊢ ctx ∗ ro := by
-  conv => lhs; rw [Carbon.pers_dup ctx]
-  exact Carbon.sepConj_mono_right ctx h
+  conv => lhs; rw [AtomSep.pers_dup ctx]
+  exact AtomSep.sepConj_mono_right ctx h
 
 theorem zetaAtom_bytes_len : zetaAtom.bytes.length = 256 := by decide +kernel
 
@@ -549,7 +531,7 @@ theorem roData_zeta_u16 {pl : LinkPlacement} {k : Nat} (hk : k < 128) :
         word16OfBytesLE zetaAtom.bytes (2 * k) := by
       dsimp only [word16OfBytesLE]
       simp only [List.getD_eq_getElem?_getD, List.getElem?_drop, Nat.add_zero]
-    rw [← hw, Carbon.Pure.leBytes16_word16OfBytesLE (by simp only [List.length_drop, hlen]; omega),
+    rw [← hw, AtomSep.Pure.leBytes16_word16OfBytesLE (by simp only [List.length_drop, hlen]; omega),
       List.drop_zero]
   rw [hslice, zetaAtom_word16 hk]
   exact Entails.refl _
@@ -574,7 +556,7 @@ theorem roData_zeta_u16 {pl : LinkPlacement} {k : Nat} (hk : k < 128) :
   induction n generalizing k with
   | zero => rfl
   | succ m ih =>
-    simp only [vecs128BytesFrom, List.length_append, Carbon.length_leBytes128, ih (k + 1)]
+    simp only [vecs128BytesFrom, List.length_append, AtomSep.length_leBytes128, ih (k + 1)]
     omega
 
 @[simp] theorem vecs128Bytes_length (vecs : Fin 32 → BitVec 128) :
@@ -610,8 +592,8 @@ theorem vecSlotsFrom_eq_ptsTo (base : BitVec 64) (dq : Dfrac) (vecs : Fin 32 →
     have hadd : base + BitVec.ofNat 64 (startOff + 16) =
         (base + BitVec.ofNat 64 startOff) +
           BitVec.ofNat 64 (leBytes128 (vecs ⟨k % 32, Nat.mod_lt _ (by decide)⟩)).length := by
-      rw [Carbon.length_leBytes128, BitVec.add_assoc, ← BitVec.ofNat_add]
-    rw [hadd, ← ptsTo_append (by simp only [Carbon.length_leBytes128, vecs128BytesFrom_length]; omega)]
+      rw [AtomSep.length_leBytes128, BitVec.add_assoc, ← BitVec.ofNat_add]
+    rw [hadd, ← ptsTo_append (by simp only [AtomSep.length_leBytes128, vecs128BytesFrom_length]; omega)]
 
 theorem polySlots128_eq_ptsTo (base : BitVec 64) (dq : Dfrac) (vecs : Fin 32 → BitVec 128) :
     polySlots128 base dq vecs = ptsTo base dq (vecs128Bytes vecs) := by
@@ -634,7 +616,7 @@ theorem ptsToUninit_eq_uninitSlots16 (base : BitVec 64) (startOff n : Nat)
   | zero => simp [uninitSlots16]
   | succ m ih =>
     have hmul : 16 * (m + 1) = 16 + 16 * m := by omega
-    rw [hmul, Carbon.ptsToUninit_add (by omega)]
+    rw [hmul, AtomSep.ptsToUninit_add (by omega)]
     have hadd : (base + BitVec.ofNat 64 startOff) + BitVec.ofNat 64 16 =
         base + BitVec.ofNat 64 (startOff + 16) := by
       rw [BitVec.add_assoc, ← BitVec.ofNat_add]
@@ -657,7 +639,7 @@ theorem leBytes128_polyVec128_bytesToPoly16 {bs : List (BitVec 8)} (vIdx : Fin 3
       word128OfBytesLE (bs.drop (16 * vIdx.val)) 0 := by
     dsimp only [word128OfBytesLE, word64OfBytesLE, word32OfBytesLE]
     simp only [List.getD_eq_getElem?_getD, List.getElem?_drop, Nat.add_zero]
-  rw [hw128, Carbon.Pure.leBytes128_word128OfBytesLE (by simp only [List.length_drop]; omega),
+  rw [hw128, AtomSep.Pure.leBytes128_word128OfBytesLE (by simp only [List.length_drop]; omega),
     List.drop_zero]
 
 private theorem vecs128BytesFrom_bytesToPoly16 {bs : List (BitVec 8)} (k n : Nat)

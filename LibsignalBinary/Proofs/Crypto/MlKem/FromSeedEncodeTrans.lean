@@ -49,11 +49,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedEncodeTrans
 
 open Arm64 (leBytes64 leBytes128 word32OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac SepProp MachineRegs StackBelow Entails Reaches regsOwn ptsTo ptsTo_append
   ptsToUninit ptsToUninit_add sepConj_mono_left sepConj_mono_right bupd_frame_r bupd_trans
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement RelocSite CodeAtomLoaded relocSiteAt)
+open AtomSep.ObjLink (CodeAtom LinkPlacement RelocSite CodeAtomLoaded relocSiteAt)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom
 )
@@ -239,22 +239,22 @@ private theorem aMat9Sep_to_uninit (sp : BitVec 64) (aMat16 : Fin 3 → Fin 3 �
       polyVec3Sep (sp + 0x1ad0#64) .full r2) :=
     Entails.trans
       (sepConj_mono_right _ (Entails.trans (sepConj_mono_left _ (polyVec3Sep_to_uninit (sp + 0x14d0#64) r1)) (bupd_frame_r _ _)))
-      (Carbon.bupd_frame_l _ _)
+      (AtomSep.bupd_frame_l _ _)
   have hs2 : (ptsToUninit (sp + 0x0ed0#64) 0x0600 ∗ ptsToUninit (sp + 0x14d0#64) 0x0600 ∗
       polyVec3Sep (sp + 0x1ad0#64) .full r2) ⊢
       |==> (ptsToUninit (sp + 0x0ed0#64) 0x0600 ∗ ptsToUninit (sp + 0x14d0#64) 0x0600 ∗
       ptsToUninit (sp + 0x1ad0#64) 0x0600) :=
     Entails.trans
-      (sepConj_mono_right _ (Entails.trans (sepConj_mono_right _ (polyVec3Sep_to_uninit (sp + 0x1ad0#64) r2)) (Carbon.bupd_frame_l _ _)))
-      (Carbon.bupd_frame_l _ _)
+      (sepConj_mono_right _ (Entails.trans (sepConj_mono_right _ (polyVec3Sep_to_uninit (sp + 0x1ad0#64) r2)) (AtomSep.bupd_frame_l _ _)))
+      (AtomSep.bupd_frame_l _ _)
   have hmerge : (ptsToUninit (sp + 0x0ed0#64) 0x0600 ∗ ptsToUninit (sp + 0x14d0#64) 0x0600 ∗
       ptsToUninit (sp + 0x1ad0#64) 0x0600) = ptsToUninit (sp + 0x0ed0#64) 0x1200 := by
     rw [show (0x1200 : Nat) = 0x0600 + (0x0600 + 0x0600) from rfl,
         ptsToUninit_add (by decide), ptsToUninit_add (by decide)]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
   rw [← hmerge]
-  have h01 := Entails.trans hs0 (Carbon.bupd_mono hs1); rw [bupd_trans] at h01
-  have h012 := Entails.trans h01 (Carbon.bupd_mono hs2); rw [bupd_trans] at h012
+  have h01 := Entails.trans hs0 (AtomSep.bupd_mono hs1); rw [bupd_trans] at h01
+  have h012 := Entails.trans h01 (AtomSep.bupd_mono hs2); rw [bupd_trans] at h012
   exact h012
 
 private theorem merge_9x512 (base : BitVec 64)
@@ -315,7 +315,7 @@ private theorem step_pk_transpose_0_5 {onExit : ProcessOutcome → Prop} {pl : L
        ptsTo (sp + 0x0030#64) .full (leBytes64 outPtr) ∗
        ptsTo (sp + 0x0038#64) .full (leBytes64 (sp + 0x0ed0#64))) := by
     unfold kpHeaderSep
-    rw [hrho_eq, ptsTo_append (by simp), Carbon.length_leBytes128]
+    rw [hrho_eq, ptsTo_append (by simp), AtomSep.length_leBytes128]
     sep_perm
   have hsplit_rho_dst : ptsToUninit (sp + 0x20d0#64) 0x20 =
       (ptsToUninit (sp + 0x20d0#64) 16 ∗ ptsToUninit (sp + 0x20e0#64) 16) := by
@@ -331,7 +331,7 @@ private theorem step_pk_transpose_0_5 {onExit : ProcessOutcome → Prop} {pl : L
   have hmerge_rho_dst :
       (ptsTo (sp + 0x20d0#64) .full (leBytes128 vr0) ∗
        ptsTo (sp + 0x20e0#64) .full (leBytes128 vr1)) = ptsTo (sp + 0x20d0#64) .full rho := by
-    rw [hrho_eq, ptsTo_append (by simp), Carbon.length_leBytes128]
+    rw [hrho_eq, ptsTo_append (by simp), AtomSep.length_leBytes128]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
   refine reaches_exit_kp_subAtom pkTransInitSubAtom rfl hlink (endOff := 0x6aa0)
     (P' := FromSeedLoadedCtx pl ∗ StackBelow sp cap ∗ kpHeaderSep sp seedPtr outPtr rho ∗
@@ -517,7 +517,7 @@ theorem ptsToUninit_384_eq_slots24 (addr : BitVec 64) :
        ptsToUninit (addr + 0x140#64) 16 ∗ ptsToUninit (addr + 0x150#64) 16 ∗ ptsToUninit (addr + 0x160#64) 16 ∗ ptsToUninit (addr + 0x170#64) 16) := by
   have h0 := ptsToUninit_eq_uninitSlots16 addr 0 24 (by decide)
   simp only [BitVec.add_zero] at h0; rw [h0]
-  simp only [uninitSlots16, Nat.reduceAdd, ← BitVec.ofNat_eq_ofNat, Carbon.sepConj_emp]
+  simp only [uninitSlots16, Nat.reduceAdd, ← BitVec.ofNat_eq_ofNat, AtomSep.sepConj_emp]
   rw [show addr + 0 = addr from BitVec.add_zero addr]
 
 theorem slots24_zero_eq_ptsTo_384 (addr : BitVec 64) :
@@ -530,7 +530,7 @@ theorem slots24_zero_eq_ptsTo_384 (addr : BitVec 64) :
     ptsTo addr .full (List.replicate 384 0#8) := by
   have hm := vecSlotsFrom_zero24_eq addr 0
   simp only [BitVec.add_zero] at hm; rw [← hm]
-  simp only [vecSlotsFrom, Nat.reduceAdd, ← BitVec.ofNat_eq_ofNat, Carbon.sepConj_emp]
+  simp only [vecSlotsFrom, Nat.reduceAdd, ← BitVec.ofNat_eq_ofNat, AtomSep.sepConj_emp]
   rw [show addr + 0 = addr from BitVec.add_zero addr]
 
 attribute [local irreducible] List.replicate

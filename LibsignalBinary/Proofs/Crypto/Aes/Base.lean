@@ -33,8 +33,8 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.Aes.Base
 
-open Carbon (SepProp SepPersistent Dfrac MachineRegs AbiSpec ptsTo ptsToUninit ptsToU64 emp sepConj)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep (SepProp SepPersistent Dfrac MachineRegs AbiSpec ptsTo ptsToUninit ptsToU64 emp sepConj)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.MuslRust (encodeAuxvPairs lookupAuxvFirst ErrnoOwn)
 open CryptoGames.CBC (AesKey Block blockToBytesLE)
 open CryptoGames.HMAC (keyToBytes32)
@@ -256,13 +256,13 @@ theorem ptsTo_fsStateBytes_eq (ptr : BitVec 64) (dq : Dfrac) (st : FsState) :
     simp [Arm64.leBytes64]
   dsimp only [fsStateBytes, fsStatePtsTo, ptsToU64]
   simp only [List.append_assoc]
-  rw [Carbon.ptsTo_append (by simp [hlen8]), hlen8]
-  rw [Carbon.ptsTo_append (by simp [hlen8]), hlen8]
-  rw [Carbon.ptsTo_append (by simp [hlen8]), hlen8]
-  rw [Carbon.ptsTo_append (by simp [hlen8]), hlen8]
-  rw [Carbon.ptsTo_append (by simp [hlen8]), hlen8]
-  rw [Carbon.ptsTo_append (by simp [hlen8]), hlen8]
-  rw [Carbon.ptsTo_append (by simp [hlen8]), hlen8]
+  rw [AtomSep.ptsTo_append (by simp [hlen8]), hlen8]
+  rw [AtomSep.ptsTo_append (by simp [hlen8]), hlen8]
+  rw [AtomSep.ptsTo_append (by simp [hlen8]), hlen8]
+  rw [AtomSep.ptsTo_append (by simp [hlen8]), hlen8]
+  rw [AtomSep.ptsTo_append (by simp [hlen8]), hlen8]
+  rw [AtomSep.ptsTo_append (by simp [hlen8]), hlen8]
+  rw [AtomSep.ptsTo_append (by simp [hlen8]), hlen8]
   simp only [BitVec.add_assoc]
   rfl
 
@@ -305,16 +305,6 @@ theorem length_blocks4Bytes {bs : Blocks4} (hwf : Blocks4.Wf bs) :
     ptsTo auxvPtr dqAuxv (encodeAuxvPairs pairs) ∗
     ErrnoOwn
 
-theorem getauxvalHwcapSpec_frameX16 (libcAddr auxvPtr : BitVec 64) (dqLibc dqAuxv : Dfrac)
-    (pairs : List (BitVec 64 × BitVec 64)) :
-    (getauxvalHwcapSpec libcAddr auxvPtr dqLibc dqAuxv pairs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem getauxvalHwcapSpec_frameX30 (libcAddr auxvPtr : BitVec 64) (dqLibc dqAuxv : Dfrac)
-    (pairs : List (BitVec 64 × BitVec 64)) :
-    (getauxvalHwcapSpec libcAddr auxvPtr dqLibc dqAuxv pairs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- `bitslice(out, in, in+16, in+32, in+48)` over a contiguous 64-byte `Blocks4` buffer. -/
 @[expose] def bitsliceBlocks4Spec (outPtr inPtr : BitVec 64) (dqIn : Dfrac)
     (bs : Blocks4) : AbiSpec where
@@ -333,14 +323,6 @@ theorem getauxvalHwcapSpec_frameX30 (libcAddr auxvPtr : BitVec 64) (dqLibc dqAux
   post := fun _ _ =>
     ptsTo outPtr .full (fsStateBytes (bitslice bs)) ∗
     ptsTo inPtr dqIn (blocks4Bytes bs)
-
-theorem bitsliceBlocks4Spec_frameX16 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (bs : Blocks4) :
-    (bitsliceBlocks4Spec outPtr inPtr dqIn bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem bitsliceBlocks4Spec_frameX30 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (bs : Blocks4) :
-    (bitsliceBlocks4Spec outPtr inPtr dqIn bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- `bitslice(out, p, p, p, p)` replicating a single 16-byte round-key slice across all 4 lanes. -/
 @[expose] def bitsliceReplicateSpec (outPtr inPtr : BitVec 64) (dqIn : Dfrac)
@@ -361,16 +343,6 @@ theorem bitsliceBlocks4Spec_frameX30 (outPtr inPtr : BitVec 64) (dqIn : Dfrac) (
     ptsTo outPtr .full (fsStateBytes (bitslice (Blocks4.replicate blk))) ∗
     ptsTo inPtr dqIn blk
 
-theorem bitsliceReplicateSpec_frameX16 (outPtr inPtr : BitVec 64) (dqIn : Dfrac)
-    (blk : List (BitVec 8)) :
-    (bitsliceReplicateSpec outPtr inPtr dqIn blk).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem bitsliceReplicateSpec_frameX30 (outPtr inPtr : BitVec 64) (dqIn : Dfrac)
-    (blk : List (BitVec 8)) :
-    (bitsliceReplicateSpec outPtr inPtr dqIn blk).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- `inv_bitslice(out, st)` unpacking `FsState` into a 64-byte `Blocks4` output buffer. -/
 @[expose] def invBitsliceSpec (outPtr stPtr : BitVec 64) (dqSt : Dfrac)
     (st : FsState) : AbiSpec where
@@ -386,14 +358,6 @@ theorem bitsliceReplicateSpec_frameX30 (outPtr inPtr : BitVec 64) (dqIn : Dfrac)
     ptsTo outPtr .full (blocks4Bytes (invBitslice st)) ∗
     ptsTo stPtr dqSt (fsStateBytes st)
 
-theorem invBitsliceSpec_frameX16 (outPtr stPtr : BitVec 64) (dqSt : Dfrac) (st : FsState) :
-    (invBitsliceSpec outPtr stPtr dqSt st).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem invBitsliceSpec_frameX30 (outPtr stPtr : BitVec 64) (dqSt : Dfrac) (st : FsState) :
-    (invBitsliceSpec outPtr stPtr dqSt st).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- Generic in-place `FsState → FsState` unary transformation contract (`x0 = stPtr`). -/
 @[expose] def unaryFsStateSpec (stackNeed : Nat) (f : FsState → FsState)
     (stPtr : BitVec 64) (st : FsState) : AbiSpec where
@@ -403,16 +367,6 @@ theorem invBitsliceSpec_frameX30 (outPtr stPtr : BitVec 64) (dqSt : Dfrac) (st :
     ptsTo stPtr .full (fsStateBytes st)
   post := fun _ _ =>
     ptsTo stPtr .full (fsStateBytes (f st))
-
-theorem unaryFsStateSpec_frameX16 (stackNeed : Nat) (f : FsState → FsState)
-    (stPtr : BitVec 64) (st : FsState) :
-    (unaryFsStateSpec stackNeed f stPtr st).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem unaryFsStateSpec_frameX30 (stackNeed : Nat) (f : FsState → FsState)
-    (stPtr : BitVec 64) (st : FsState) :
-    (unaryFsStateSpec stackNeed f stPtr st).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 abbrev subBytesSpec := unaryFsStateSpec 80 subBytesFs
 abbrev invSubBytesSpec := unaryFsStateSpec 96 invSubBytesFs
@@ -438,16 +392,6 @@ abbrev invMixColumns3Spec := unaryFsStateSpec 16 invMixColumns3
     ptsTo outPtr .full (fsKeys256Bytes (aes256KeyScheduleFs keyBytes)) ∗
     ptsTo keyPtr dqKey keyBytes
 
-theorem aes256KeyScheduleSpec_frameX16 (outPtr keyPtr : BitVec 64) (dqKey : Dfrac)
-    (keyBytes : List (BitVec 8)) :
-    (aes256KeyScheduleSpec outPtr keyPtr dqKey keyBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem aes256KeyScheduleSpec_frameX30 (outPtr keyPtr : BitVec 64) (dqKey : Dfrac)
-    (keyBytes : List (BitVec 8)) :
-    (aes256KeyScheduleSpec outPtr keyPtr dqKey keyBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- `aes256_encrypt(out_x8, rkeys_x0, blocks_x1)` over arbitrary `FsKeys256` and `Blocks4`. -/
 @[expose] def aes256EncryptFsSpec (outPtr rkeysPtr inPtr : BitVec 64)
     (dqKeys dqIn : Dfrac) (rkeys : FsKeys256) (blocks : Blocks4) : AbiSpec where
@@ -467,16 +411,6 @@ theorem aes256KeyScheduleSpec_frameX30 (outPtr keyPtr : BitVec 64) (dqKey : Dfra
     ptsTo outPtr .full (blocks4Bytes (aes256EncryptFs rkeys blocks)) ∗
     ptsTo rkeysPtr dqKeys (fsKeys256Bytes rkeys) ∗
     ptsTo inPtr dqIn (blocks4Bytes blocks)
-
-theorem aes256EncryptFsSpec_frameX16 (outPtr rkeysPtr inPtr : BitVec 64)
-    (dqKeys dqIn : Dfrac) (rkeys : FsKeys256) (blocks : Blocks4) :
-    (aes256EncryptFsSpec outPtr rkeysPtr inPtr dqKeys dqIn rkeys blocks).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem aes256EncryptFsSpec_frameX30 (outPtr rkeysPtr inPtr : BitVec 64)
-    (dqKeys dqIn : Dfrac) (rkeys : FsKeys256) (blocks : Blocks4) :
-    (aes256EncryptFsSpec outPtr rkeysPtr inPtr dqKeys dqIn rkeys blocks).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- `aes256_encrypt` directly in terms of `CryptoGames.AES256.aes256Enc` over 4 `CBC.Block`s. -/
 @[expose] def aes256EncryptSpec (outPtr rkeysPtr inPtr : BitVec 64)
@@ -503,16 +437,6 @@ theorem aes256EncryptFsSpec_frameX30 (outPtr rkeysPtr inPtr : BitVec 64)
     ptsTo inPtr dqIn
       (blockToBytesLE b0 ++ blockToBytesLE b1 ++ blockToBytesLE b2 ++ blockToBytesLE b3)
 
-theorem aes256EncryptSpec_frameX16 (outPtr rkeysPtr inPtr : BitVec 64)
-    (dqKeys dqIn : Dfrac) (key : AesKey) (b0 b1 b2 b3 : Block) :
-    (aes256EncryptSpec outPtr rkeysPtr inPtr dqKeys dqIn key b0 b1 b2 b3).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem aes256EncryptSpec_frameX30 (outPtr rkeysPtr inPtr : BitVec 64)
-    (dqKeys dqIn : Dfrac) (key : AesKey) (b0 b1 b2 b3 : Block) :
-    (aes256EncryptSpec outPtr rkeysPtr inPtr dqKeys dqIn key b0 b1 b2 b3).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- `aes256_decrypt(out_x8, rkeys_x0, blocks_x1)` over arbitrary `FsKeys256` and `Blocks4`. -/
 @[expose] def aes256DecryptFsSpec (outPtr rkeysPtr inPtr : BitVec 64)
     (dqKeys dqIn : Dfrac) (rkeys : FsKeys256) (blocks : Blocks4) : AbiSpec where
@@ -532,16 +456,6 @@ theorem aes256EncryptSpec_frameX30 (outPtr rkeysPtr inPtr : BitVec 64)
     ptsTo outPtr .full (blocks4Bytes (aes256DecryptFs rkeys blocks)) ∗
     ptsTo rkeysPtr dqKeys (fsKeys256Bytes rkeys) ∗
     ptsTo inPtr dqIn (blocks4Bytes blocks)
-
-theorem aes256DecryptFsSpec_frameX16 (outPtr rkeysPtr inPtr : BitVec 64)
-    (dqKeys dqIn : Dfrac) (rkeys : FsKeys256) (blocks : Blocks4) :
-    (aes256DecryptFsSpec outPtr rkeysPtr inPtr dqKeys dqIn rkeys blocks).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem aes256DecryptFsSpec_frameX30 (outPtr rkeysPtr inPtr : BitVec 64)
-    (dqKeys dqIn : Dfrac) (rkeys : FsKeys256) (blocks : Blocks4) :
-    (aes256DecryptFsSpec outPtr rkeysPtr inPtr dqKeys dqIn rkeys blocks).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- `aes256_decrypt` directly in terms of `CryptoGames.AES256.aes256Dec` over 4 `CBC.Block`s. -/
 @[expose] def aes256DecryptSpec (outPtr rkeysPtr inPtr : BitVec 64)
@@ -567,15 +481,5 @@ theorem aes256DecryptFsSpec_frameX30 (outPtr rkeysPtr inPtr : BitVec 64)
     ptsTo rkeysPtr dqKeys (fsKeys256Bytes (aes256KeyScheduleFs (keyToBytes32 key))) ∗
     ptsTo inPtr dqIn
       (blockToBytesLE b0 ++ blockToBytesLE b1 ++ blockToBytesLE b2 ++ blockToBytesLE b3)
-
-theorem aes256DecryptSpec_frameX16 (outPtr rkeysPtr inPtr : BitVec 64)
-    (dqKeys dqIn : Dfrac) (key : AesKey) (b0 b1 b2 b3 : Block) :
-    (aes256DecryptSpec outPtr rkeysPtr inPtr dqKeys dqIn key b0 b1 b2 b3).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem aes256DecryptSpec_frameX30 (outPtr rkeysPtr inPtr : BitVec 64)
-    (dqKeys dqIn : Dfrac) (key : AesKey) (b0 b1 b2 b3 : Block) :
-    (aes256DecryptSpec outPtr rkeysPtr inPtr dqKeys dqIn key b0 b1 b2 b3).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 end LibsignalBinary.Proofs.Crypto.Aes.Base

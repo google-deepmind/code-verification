@@ -35,11 +35,11 @@ namespace LibsignalBinary.Proofs.Protocol.PoolAlloc4d1
 
 open Arm64 (USER_VA_LIMIT)
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk AbiSpec MachineRegs GName SepProp SepPersistent Entails
+open AtomSep (AbiCallOk AbiSpec MachineRegs GName SepProp SepPersistent Entails
   ptsToUninit ghostNatMap_lookup assert_pure_left pure_intro sepExists_intro sepExists_elim
   sepExists_sepConj_left sepExists_sepConj_right pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_mono_left sepConj_mono_right sepConj_elim_left)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (MallocngPlacement MallocngDepsIfaceAt mkMallocngIfaceGib2
   MallocngBlock MallocngBlockWithId MallocngBlockWithId_to_block MallocngHeapPAt maxHeapPhysInit
@@ -180,19 +180,7 @@ def DeserPairedMid (γ : GName) (pl : LinkPlacement) (ptr : BitVec 64) (req : Na
     DeserPairedMid γ pl ptr req gid0 uCap wCap maxExtra paFloor saFloor
       remW remCnt remSlack liveMp remMp liveMc remMc
 
-@[simp] theorem rdlAllocPairedSlottedSpec_frameX16 (γ : GName) (pl : LinkPlacement) (req : Nat)
-    (gid0 uCap wCap maxExtra paFloor saFloor
-      remW remCnt remSlack liveMp remMp liveMc remMc : Nat) :
-    (rdlAllocPairedSlottedSpec γ pl req gid0 uCap wCap maxExtra paFloor saFloor
-      remW remCnt remSlack liveMp remMp liveMc remMc).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem rdlAllocPairedSlottedSpec_frameX30 (γ : GName) (pl : LinkPlacement) (req : Nat)
-    (gid0 uCap wCap maxExtra paFloor saFloor
-      remW remCnt remSlack liveMp remMp liveMc remMc : Nat) :
-    (rdlAllocPairedSlottedSpec γ pl req gid0 uCap wCap maxExtra paFloor saFloor
-      remW remCnt remSlack liveMp remMp liveMc remMc).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rdlAllocPairedSlottedSpec
 
 private structure OpenPreWitness where
   st0 : MallocngState
@@ -213,7 +201,7 @@ theorem rust_alloc_paired_slotted_ok {onExit : ProcessOutcome → Prop} {pl : Li
       (rdlAllocPairedSlottedSpec γ pl req gid0 uCap wCap maxExtra paFloor saFloor
         remW remCnt remSlack liveMp remMp liveMc remMc) := by
   let deps := MallocngDepsIfaceAt.ofMuslAllocVmaDeps muslDeps
-  have hw_m : ctx ⊢ Carbon.ObjLink.CodeAtomLoaded VerifiedLibraries.Mallocng.mallocAtom pl :=
+  have hw_m : ctx ⊢ AtomSep.ObjLink.CodeAtomLoaded VerifiedLibraries.Mallocng.mallocAtom pl :=
     Entails.trans hm (by unfold mkMallocngIfaceGib2 VerifiedLibraries.Mallocng.MallocngCodeRodataCtx; dsimp only; sep_frame)
   let φ (r : Nat) : Prop := r = req ∧ 1 ≤ req ∧ req < MMAP_THRESHOLD ∧ 1085440 ≤ paFloor ∧ 64 ≤ saFloor
   let heapIn := DeserPoolHeap γ pl gid0 uCap wCap maxExtra paFloor saFloor
@@ -239,7 +227,7 @@ theorem rust_alloc_paired_slotted_ok {onExit : ProcessOutcome → Prop} {pl : Li
         (libc_malloc_impl_slotted_id_open_ok_at (vg := .gib2) (γ := γ) hplM deps hm
           w.st0 w.retiredIds w.pe w.se 4880 false)
       exact abiCallOk_conseq_with_pre himpl (φ := preP w) (Nat.le_refl _)
-        (fun _ => Entails.trans (sepConj_elim_left _ _) (Carbon.pure_elim pure_intro))
+        (fun _ => Entails.trans (sepConj_elim_left _ _) (AtomSep.pure_elim pure_intro))
         (fun r ⟨hxr, h1, hlt, hpfl, hsfl, hi0, hc0, hP0⟩ => by
           dsimp only [preF, mallocImplSlottedOpenIdSpecAt]; rw [hxr]
           obtain ⟨hpe, hse⟩ := deserPoolPred_pe_se_floor hP0
@@ -262,10 +250,10 @@ theorem rust_alloc_paired_slotted_ok {onExit : ProcessOutcome → Prop} {pl : Li
               (Entails.trans (by sep_frame : _ ⊢
                   ⌜rb'.x0 ≠ 0#64 ∧ rb'.x0.toNat % 16 = 0 ∧ rb'.x0.toNat + req ≤ 2 ^ 64 ∧
                     info.ptr = rb'.x0 ∧ info.reqSize = req⌝ ∗
-                  (Carbon.ghostNatMapAuth γ st1.allocTable ∗
-                    Carbon.ghostNatMapFrag γ allocId1 .full (VerifiedLibraries.Mallocng.Pure.encodeBlockInfo info)))
+                  (AtomSep.ghostNatMapAuth γ st1.allocTable ∗
+                    AtomSep.ghostNatMapFrag γ allocId1 .full (VerifiedLibraries.Mallocng.Pure.encodeBlockInfo info)))
                 (pure_sepConj_elim_left fun ⟨_, _, _, hip, hir⟩ =>
-                  Entails.trans ghostNatMap_lookup (Carbon.pure_elim fun htbl => pure_intro ⟨⟨hip, hir⟩, htbl⟩))))
+                  Entails.trans ghostNatMap_lookup (AtomSep.pure_elim fun htbl => pure_intro ⟨⟨hip, hir⟩, htbl⟩))))
             (pure_sepConj_elim_left fun ⟨⟨hip, hir⟩, htbl⟩ => ?_)
           obtain ⟨gPos0, idx0, hgPos0, hidx0, off0, _, hsl0_raw, hp0_raw, _⟩ :=
             lookupUserAlloc hstep1.1 (by rw [hir]; omega) htbl
@@ -276,14 +264,14 @@ theorem rust_alloc_paired_slotted_ok {onExit : ProcessOutcome → Prop} {pl : Li
             (pure_sepConj_elim_left fun huniq => ?_)
           have hblk : (⌜rb'.x0 ≠ 0#64 ∧ rb'.x0.toNat % 16 = 0 ∧ rb'.x0.toNat + req ≤ 2 ^ 64 ∧
                 info.ptr = rb'.x0 ∧ info.reqSize = req⌝ ∗
-              Carbon.ghostNatMapFrag γ allocId1 .full (VerifiedLibraries.Mallocng.Pure.encodeBlockInfo info)) ⊢
+              AtomSep.ghostNatMapFrag γ allocId1 .full (VerifiedLibraries.Mallocng.Pure.encodeBlockInfo info)) ⊢
               MallocngBlock γ rb'.x0 req :=
             Entails.trans (Q := MallocngBlockWithId γ allocId1 rb'.x0 req)
               (by unfold MallocngBlockWithId
                   exact sepExists_intro (fun i =>
                     ⌜rb'.x0 ≠ 0#64 ∧ rb'.x0.toNat % 16 = 0 ∧ rb'.x0.toNat + req ≤ 2 ^ 64 ∧
                       i.ptr = rb'.x0 ∧ i.reqSize = req⌝ ∗
-                    Carbon.ghostNatMapFrag γ allocId1 .full (VerifiedLibraries.Mallocng.Pure.encodeBlockInfo i)) info)
+                    AtomSep.ghostNatMapFrag γ allocId1 .full (VerifiedLibraries.Mallocng.Pure.encodeBlockInfo i)) info)
               MallocngBlockWithId_to_block
           refine pure_sepConj_intro_left ⟨hp_nz, hp_al, hp_va, hp_64⟩ ?_
           refine Entails.trans (sepConj_mono_right _ (sepConj_mono_left _ hblk)) ?_
@@ -348,7 +336,7 @@ theorem promotable_even_drop_paired_ok {onExit : ProcessOutcome → Prop} {pl : 
       (Entails.trans hm hsc) (Entails.trans hm hnl) (Entails.trans hm hdc)
       ptr req w.st1 w.retiredIds w.physRem1 w.slotsRem1
     exact abiCallOk_conseq_with_pre hopen (φ := preP w) (Nat.le_refl _)
-      (fun _ => Entails.trans (sepConj_elim_left _ _) (Carbon.pure_elim pure_intro))
+      (fun _ => Entails.trans (sepConj_elim_left _ _) (AtomSep.pure_elim pure_intro))
       (fun _ ⟨hxr, hnz, _, _, _, hstep1, _, _, _⟩ => by
         dsimp only [preF, freeBlockOpenSpecAt]; unfold mmapOpenHeapSepAt
         exact pure_sepConj_elim_left fun _ => pure_sepConj_intro_left ⟨hxr, hnz, hstep1.1⟩ (by sep_perm))

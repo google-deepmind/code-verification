@@ -64,10 +64,8 @@ abbrev RndEntry : Type := Random.ExecEntryT
 abbrev TREvEntry : Type := ProtocolEvent.ExecEntryT TREvent
 abbrev EvEntry : Type := ProtocolEvent.ExecEntryT PQXDHEvent
 abbrev CEvEntry : Type := ProtocolEvent.ExecEntryT ComposedEvent
-abbrev TRStEntry : Type :=
-  PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState TRState)
-abbrev StEntry : Type :=
-  PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState PQXDHState)
+abbrev TRStEntry : Type := PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState TRState)
+abbrev StEntry : Type := PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState PQXDHState)
 
 abbrev NetE (msg : Bytes) : NetEntry := ⟨msg⟩
 abbrev RndE (n : Nat) : RndEntry := ⟨n⟩
@@ -80,8 +78,7 @@ abbrev StE (me : Participant) (st : PQXDHState) : StEntry :=
   ⟨({ participant := me, state := st } : PersistentLocalState.LocalState PQXDHState)⟩
 
 /-- A `genRand n` entry is at trace index `t`. -/
-@[expose] def RandAt (tr : ExecTrace) (t n : Nat) : Prop :=
-  (tr.at? t : Option RndEntry) = some (RndE n)
+@[expose] def RandAt (tr : ExecTrace) (t n : Nat) : Prop := (tr.at? t : Option RndEntry) = some (RndE n)
 
 /-- `st : PQXDHState` is stored by `me` at trace index `idx`. -/
 @[expose] def StoredAt (tr : ExecTrace) (me : Participant) (st : PQXDHState) (idx : Nat) : Prop :=
@@ -100,8 +97,7 @@ theorem rnd_inj {t t' n n' : Nat} (h : rnd t n = rnd t' n') : t = t' ∧ n = n' 
   simp only [rnd, BytesView.view_pack, Option.some.injEq, Random.Random.mk.injEq] at hv
   exact hv
 
-theorem RandAt.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {t n : Nat} (h : RandAt tr t n) :
-    RandAt tr' t n := by
+theorem RandAt.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {t n : Nat} (h : RandAt tr t n) : RandAt tr' t n := by
   have hat := Trace.at?_le (EntryT := RndEntry) tr tr' t hle
   unfold RandAt at h ⊢
   rw [h] at hat
@@ -137,8 +133,7 @@ theorem evAt_mono {Ev : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT Ev)]
   exact hat
 
 theorem ev_mono {Ev : Type} [ExecTraceTypes.Has (ProtocolEvent.ExecEntryT Ev)]
-    {tr tr' : ExecTrace} (hle : tr ≤ tr') {ev : Ev}
-    (h : tr.EventLogged ev) : tr'.EventLogged ev :=
+    {tr tr' : ExecTrace} (hle : tr ≤ tr') {ev : Ev} (h : tr.EventLogged ev) : tr'.EventLogged ev :=
   Trace.EventLogged_le ev tr tr' hle h
 
 theorem loggedBefore_mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {ev : PQXDHEvent} {i : Nat}
@@ -153,8 +148,7 @@ theorem handshakeKeysAt_mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {j : Nat} {
   · exact ⟨a, b, ikA, ikB, spk, pqpk, opk, .inr ⟨ek, ct, evAt_mono hle hB⟩⟩
 
 theorem sessionStateExposed_mono {tr tr' : ExecTrace} (hle : tr ≤ tr')
-    {keys : HandshakeKeys} {k : Bytes}
-    (h : SessionStateExposed tr keys k) : SessionStateExposed tr' keys k := by
+    {keys : HandshakeKeys} {k : Bytes} (h : SessionStateExposed tr keys k) : SessionStateExposed tr' keys k := by
   obtain ⟨s, j, hhs, hkeys, hcases⟩ := h
   refine ⟨s, j, ev_mono hle hhs, handshakeKeysAt_mono hle hkeys, ?_⟩
   rcases hcases with ⟨rfl, sp, r, hev⟩ | ⟨rfl, n, r, hev⟩ | ⟨rfl, n, r, hev⟩ | ⟨rfl, r, hev⟩
@@ -168,8 +162,7 @@ theorem sessionStateExposed_mono {tr tr' : ExecTrace} (hle : tr ≤ tr')
 /-- `r` is `p`'s honest identity secret: `genRand 32 @t`, then `IdentityRegistered p ... true @t+1`
 (`registerIdentity`). -/
 @[expose] def IKAt (tr : ExecTrace) (p : Participant) (r : Bytes) : Prop :=
-  ∃ t, r = rnd t 32 ∧ RandAt tr t 32 ∧
-    tr.EventLoggedAt
+  ∃ t, r = rnd t 32 ∧ RandAt tr t 32 ∧ tr.EventLoggedAt
       (PQXDHEvent.IdentityRegistered p (DiffieHellman.dhPk r) (Signature.vk r) true) (t + 1)
 
 /-- `r` is a signed prekey secret of `b`: `genRand 32 @t`, nonce `genRand 64 @t+1`,
@@ -193,8 +186,7 @@ theorem sessionStateExposed_mono {tr tr' : ExecTrace} (hle : tr ≤ tr')
 /-- `t` starts an `aliceStart` execution: base key `32 @t`, KEM coins `32 @t+1`, ratchet secret
 `32 @t+2`, `NetE ek @t+3`, `NetE ct @t+4`, `AliceDone @t+5`. -/
 @[expose] def AliceSlot (tr : ExecTrace) (t : Nat) : Prop :=
-  RandAt tr t 32 ∧ RandAt tr (t + 1) 32 ∧ RandAt tr (t + 2) 32 ∧
-    ∃ a b ikA ikB spk pqpk opk ek ct keys,
+  RandAt tr t 32 ∧ RandAt tr (t + 1) 32 ∧ RandAt tr (t + 2) 32 ∧ ∃ a b ikA ikB spk pqpk opk ek ct keys,
       NetAt tr ek (t + 3) ∧ NetAt tr ct (t + 4) ∧
       tr.EventLoggedAt (PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) (t + 5)
 
@@ -242,41 +234,31 @@ plaintexts/coins. -/
 /-- `x` is the HMAC input of a `messageEncrypt` MAC on a session rooted at an honest handshake
 (`HandshakeKeysAt tr j keys` at `j < tr.length`). -/
 @[expose] def HonestMac (tr : ExecTrace) (x : Bytes) : Prop :=
-  ∃ j keys rkChain pk sk counter pqSalt ikA ikB wire,
-    j < tr.length ∧ HandshakeKeysAt tr j keys ∧
+  ∃ j keys rkChain pk sk counter pqSalt ikA ikB wire, j < tr.length ∧ HandshakeKeysAt tr j keys ∧
     (rkChain = keys.rk ∨ ∃ r₀ p₀ s₀, rkChain = (createChain r₀ p₀ s₀).1) ∧
     let seed := (kdfCk (chainKeyAt (createChain rkChain pk sk).2 counter)).2
     let mk := DY.Libsignal.TripleRatchet.trMsgKeys pqSalt seed
-    x = hmac mk.macKey
-      (Concat.concat ikA (Concat.concat ikB wire))
+    x = hmac mk.macKey (Concat.concat ikA (Concat.concat ikB wire))
 
 /-- `(sk, msg)` is an honest prekey signature: `sk` is `b`'s identity secret and `msg` is the
 encoding of one of `b`'s signed prekeys (`genSignedPrekey`) or Kyber prekeys (`genPQPrekey`). -/
 @[expose] def HonestSig (tr : ExecTrace) (sk msg : Bytes) : Prop :=
-  ∃ b, IKAt tr b sk ∧
-    ((∃ s, SPKAt tr b s ∧ msg = encodeEC (DiffieHellman.dhPk s)) ∨
+  ∃ b, IKAt tr b sk ∧ ((∃ s, SPKAt tr b s ∧ msg = encodeEC (DiffieHellman.dhPk s)) ∨
      (∃ q, PQAt tr b q ∧ msg = encodeKEM (PQKem.kemPk q)))
 
 /-- Session-state KDF terms exposed via `exposeSpqr`, `exposeKey` (`.rk`, `.cks`, `.ckr`), or
 `exposeSkipped` on a stored `TRState` / `SkippedKeyStored` rooted at `HandshakeKeysAt tr j keys`. -/
 inductive CompExposure (tr : ExecTrace) : Bytes → Prop where
-  | pqr {keys : HandshakeKeys}
-      (hexp : SessionStateExposed tr keys keys.pqr) :
-      CompExposure tr keys.pqr
-  | ck0 {keys : HandshakeKeys}
-      (hexp : SessionStateExposed tr keys keys.ck) :
-      CompExposure tr keys.ck
-  | ckStep {keys : HandshakeKeys} {j n : Nat}
-      (hj : j < tr.length) (hkeys : HandshakeKeysAt tr j keys) :
+  | pqr {keys : HandshakeKeys} (hexp : SessionStateExposed tr keys keys.pqr) : CompExposure tr keys.pqr
+  | ck0 {keys : HandshakeKeys} (hexp : SessionStateExposed tr keys keys.ck) : CompExposure tr keys.ck
+  | ckStep {keys : HandshakeKeys} {j n : Nat} (hj : j < tr.length) (hkeys : HandshakeKeysAt tr j keys) :
       CompExposure tr (chainKeyAt keys.ck (n + 1))
-  | rkRatchet (rk pk sk : Bytes) :
-      CompExposure tr (createChain rk pk sk).1
+  | rkRatchet (rk pk sk : Bytes) : CompExposure tr (createChain rk pk sk).1
   | chainRatchet {keys : HandshakeKeys} {j n : Nat} {rkChain pk sk : Bytes}
       (hj : j < tr.length) (hkeys : HandshakeKeysAt tr j keys)
       (hrk : rkChain = keys.rk ∨ ∃ r₀ p₀ s₀, rkChain = (createChain r₀ p₀ s₀).1) :
       CompExposure tr (chainKeyAt (createChain rkChain pk sk).2 n)
-  | seedCk {keys : HandshakeKeys} {j n : Nat}
-      (hj : j < tr.length) (hkeys : HandshakeKeysAt tr j keys) :
+  | seedCk {keys : HandshakeKeys} {j n : Nat} (hj : j < tr.length) (hkeys : HandshakeKeysAt tr j keys) :
       CompExposure tr (kdfCk (chainKeyAt keys.ck n)).2
   | seedRatchet {keys : HandshakeKeys} {j n : Nat} {rkChain pk sk : Bytes}
       (hj : j < tr.length) (hkeys : HandshakeKeysAt tr j keys)
@@ -301,8 +283,7 @@ inductive Pub (tr : ExecTrace) : Bytes → Prop where
       Pub tr ((({ key := key, variation := v, torsion := t } : X25519.Variant.SubF Bytes)).pack)
   | dhPub {sk : Bytes} (h : DhClass tr sk) : Pub tr (DiffieHellman.dhPk sk)
   | dhPubK {sk : Bytes} (h : Pub tr sk) : Pub tr (DiffieHellman.dhPk sk)
-  | dhSk (sk pk : Bytes) (h : Pub tr sk) :
-      Pub tr ((({ sk := sk, pk := pk } : DiffieHellman.Dh.SubF Bytes)).pack)
+  | dhSk (sk pk : Bytes) (h : Pub tr sk) : Pub tr ((({ sk := sk, pk := pk } : DiffieHellman.Dh.SubF Bytes)).pack)
   | dhPeer (sk s : Bytes) (h : Pub tr s) :
       Pub tr ((({ sk := sk, pk := DiffieHellman.dhPk s } : DiffieHellman.Dh.SubF Bytes)).pack)
   | kemPub {sk : Bytes} (h : PQClass tr sk) : Pub tr (PQKem.kemPk sk)
@@ -315,22 +296,17 @@ inductive Pub (tr : ExecTrace) : Bytes → Prop where
   | vkPub {p : Participant} {sk : Bytes} (h : IKAt tr p sk) : Pub tr (Signature.vk sk)
   | vkPubK {sk : Bytes} (h : Pub tr sk) : Pub tr (Signature.vk sk)
   | sig {sk : Bytes} (nonce msg : Bytes) (h : Pub tr sk) : Pub tr (Signature.sign sk nonce msg)
-  | sigHonest {sk : Bytes} (nonce msg : Bytes) (h : HonestSig tr sk msg) :
-      Pub tr (Signature.sign sk nonce msg)
+  | sigHonest {sk : Bytes} (nonce msg : Bytes) (h : HonestSig tr sk msg) : Pub tr (Signature.sign sk nonce msg)
   | spqrInit {authKey params : Bytes} (hk : Pub tr authKey) (hp : Pub tr params) :
       Pub tr (Spqr.spqrInit authKey params)
-  | spqrChainKey (authKey params idx : Bytes) :
-      Pub tr (Spqr.spqrChainKey authKey params idx)
+  | spqrChainKey (authKey params idx : Bytes) : Pub tr (Spqr.spqrChainKey authKey params idx)
   | spqrSendState {st coins : Bytes} (hst : Pub tr st) (hc : Pub tr coins) :
       Pub tr ((({ st := st, coins := coins } : Spqr.SendState.SubF Bytes)).pack)
-  | spqrSendKey (st coins : Bytes) :
-      Pub tr ((({ st := st, coins := coins } : Spqr.SendKey.SubF Bytes)).pack)
-  | spqrSendMsg (st coins : Bytes) :
-      Pub tr ((({ st := st, coins := coins } : Spqr.SendMsg.SubF Bytes)).pack)
+  | spqrSendKey (st coins : Bytes) : Pub tr ((({ st := st, coins := coins } : Spqr.SendKey.SubF Bytes)).pack)
+  | spqrSendMsg (st coins : Bytes) : Pub tr ((({ st := st, coins := coins } : Spqr.SendMsg.SubF Bytes)).pack)
   | spqrRecvState {st msg : Bytes} (hst : Pub tr st) (hm : Pub tr msg) :
       Pub tr ((({ st := st, msg := msg } : Spqr.RecvState.SubF Bytes)).pack)
-  | spqrRecvKey (st msg : Bytes) :
-      Pub tr ((({ st := st, msg := msg } : Spqr.RecvKey.SubF Bytes)).pack)
+  | spqrRecvKey (st msg : Bytes) : Pub tr ((({ st := st, msg := msg } : Spqr.RecvKey.SubF Bytes)).pack)
 
 /-! ## Monotonicity -/
 
@@ -354,19 +330,16 @@ theorem OPKAt.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {b : Participant} {r 
   obtain ⟨t, rfl, h1, h2⟩ := h
   exact ⟨t, rfl, h1.mono hle, evAt_mono hle h2⟩
 
-theorem AliceSlot.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {t : Nat}
-    (h : AliceSlot tr t) : AliceSlot tr' t := by
+theorem AliceSlot.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {t : Nat} (h : AliceSlot tr t) : AliceSlot tr' t := by
   obtain ⟨h0, h1, h2, a, b, ikA, ikB, spk, pqpk, opk, ek, ct, keys, h3, h4, h5⟩ := h
   exact ⟨h0.mono hle, h1.mono hle, h2.mono hle,
     a, b, ikA, ikB, spk, pqpk, opk, ek, ct, keys, h3.mono hle, h4.mono hle, evAt_mono hle h5⟩
 
-theorem EKAt.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {r : Bytes} (h : EKAt tr r) :
-    EKAt tr' r := by
+theorem EKAt.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {r : Bytes} (h : EKAt tr r) : EKAt tr' r := by
   obtain ⟨t, rfl, h⟩ := h
   exact ⟨t, rfl, h.mono hle⟩
 
-theorem RatchetAt.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {r : Bytes} (h : RatchetAt tr r) :
-    RatchetAt tr' r := by
+theorem RatchetAt.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {r : Bytes} (h : RatchetAt tr r) : RatchetAt tr' r := by
   obtain ⟨t, rfl, h⟩ := h
   exact ⟨t, rfl, h.mono hle⟩
 
@@ -381,8 +354,7 @@ theorem MsgEncRandAt.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {r : Bytes}
   · exact .inl ⟨t, n, msg, rfl, h1.mono hle, h2.mono hle, h3.mono hle, ev, evAt_mono hle h4⟩
   · exact .inr ⟨t, n, msg, rfl, h1.mono hle, h2.mono hle, h3.mono hle, ev, evAt_mono hle h4⟩
 
-theorem DhClass.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {r : Bytes} (h : DhClass tr r) :
-    DhClass tr' r := by
+theorem DhClass.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {r : Bytes} (h : DhClass tr r) : DhClass tr' r := by
   rcases h with ⟨p, h⟩ | ⟨b, h⟩ | ⟨b, h⟩ | h | h | h
   · exact .inl ⟨p, h.mono hle⟩
   · exact .inr (.inl ⟨b, h.mono hle⟩)
@@ -391,8 +363,7 @@ theorem DhClass.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {r : Bytes} (h : Dh
   · exact .inr (.inr (.inr (.inr (.inl (h.mono hle)))))
   · exact .inr (.inr (.inr (.inr (.inr (h.mono hle)))))
 
-theorem PQClass.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {r : Bytes} (h : PQClass tr r) :
-    PQClass tr' r := by
+theorem PQClass.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {r : Bytes} (h : PQClass tr r) : PQClass tr' r := by
   obtain ⟨b, h⟩ := h
   exact ⟨b, h.mono hle⟩
 
@@ -412,8 +383,7 @@ theorem RandExposed.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {r : Bytes}
     · exact .inr (h.mono hle)
   · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (h.mono hle)))))))
 
-theorem HonestMac.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {x : Bytes} (h : HonestMac tr x) :
-    HonestMac tr' x := by
+theorem HonestMac.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {x : Bytes} (h : HonestMac tr x) : HonestMac tr' x := by
   obtain ⟨j, keys, rkChain, pk, sk, counter, pqSalt, ikA, ikB, wire, hj, hkeys, hrk, hx⟩ := h
   have hlen : tr.length ≤ tr'.length := Trace.length_le tr tr' hle
   exact ⟨j, keys, rkChain, pk, sk, counter, pqSalt, ikA, ikB, wire,
@@ -507,31 +477,26 @@ is `aliceAgreement`, and Bob's bundle is `BundleOK`. -/
 /-- An honest Alice completed, before `i`, the exchange Bob completed. -/
 @[expose] def AliceMatch (tr : ExecTrace) (ikA ikB pqpk ek ct : Bytes) (keys : HandshakeKeys) (i : Nat) :
     Prop :=
-  ∃ j a' b' spk' opk', j < i ∧
-    tr.EventLoggedAt (PQXDHEvent.AliceDone a' b' ikA ikB spk' pqpk opk' ek ct keys) j
+  ∃ j a' b' spk' opk', j < i ∧ tr.EventLoggedAt (PQXDHEvent.AliceDone a' b' ikA ikB spk' pqpk opk' ek ct keys) j
 
 /-- What a `BobDone` at `i` records. -/
 @[expose] def BobDoneFacts (tr : ExecTrace) (b a : Participant) (ikB ikA spk pqpk : Bytes)
     (opk : Option Bytes) (ek ct : Bytes) (keys : HandshakeKeys) (i : Nat) : Prop :=
-  ∃ (sB sS sQ : Bytes) (o : Option Bytes) (e : Bytes),
-    IKAt tr b sB ∧ ikB = DiffieHellman.dhPk sB ∧
+  ∃ (sB sS sQ : Bytes) (o : Option Bytes) (e : Bytes), IKAt tr b sB ∧ ikB = DiffieHellman.dhPk sB ∧
     SPKAt tr b sS ∧ spk = DiffieHellman.dhPk sS ∧
     PQAt tr b sQ ∧ pqpk = PQKem.kemPk sQ ∧
     (∀ x, o = some x → OPKAt tr b x) ∧ opk = o.map DiffieHellman.dhPk ∧
     isCanonicalKey ek = true ∧
     e = (DY.Libsignal.PQXDH.errToOption (PQKem.kemDecap sQ ct)).getD (PQKem.kemRejKey sQ ct) ∧
     keys = pqxdhKdf (pqxdhIkm (agree ikA sS) (agree ek sB) (agree ek sS) (o.map (agree ek ·)) e) ∧
-    (∃ r vkA hon, r < i ∧
-      tr.EventLoggedAt (PQXDHEvent.IdentityRegistered a ikA vkA hon) r) ∧
-    (AliceMatch tr ikA ikB pqpk ek ct keys i ∨
-      LoggedBefore (PQXDHEvent.CompromisedIK a ikA) i tr ∨
+    (∃ r vkA hon, r < i ∧ tr.EventLoggedAt (PQXDHEvent.IdentityRegistered a ikA vkA hon) r) ∧
+    (AliceMatch tr ikA ikB pqpk ek ct keys i ∨ LoggedBefore (PQXDHEvent.CompromisedIK a ikA) i tr ∨
       LoggedBefore (PQXDHEvent.CompromisedSPK b spk) i tr ∨
       LoggedBefore PQXDHEvent.BrokenDH i tr)
 
 /-- SPQR state `spqr` is rooted at `pqr` with `Pub tr`-closed parameters, coins, and messages. -/
 inductive SpqrStateFrom (tr : ExecTrace) (pqr : Bytes) : Bytes → Prop where
-  | init {params : Bytes} (hp : Pub tr params) :
-      SpqrStateFrom tr pqr (Spqr.spqrInit pqr params)
+  | init {params : Bytes} (hp : Pub tr params) : SpqrStateFrom tr pqr (Spqr.spqrInit pqr params)
   | send {st coins : Bytes} (hst : SpqrStateFrom tr pqr st) (hc : Pub tr coins) :
       SpqrStateFrom tr pqr ((({ st := st, coins := coins } : Spqr.SendState.SubF Bytes)).pack)
   | recv {st msg : Bytes} (hst : SpqrStateFrom tr pqr st) (hm : Pub tr msg) :
@@ -546,21 +511,16 @@ theorem SpqrStateFrom.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {pqr spqr : B
 
 /-- Structural invariant for every stored `st : TRState` of participant `me`. -/
 @[expose] def TRStateOK (tr : ExecTrace) (me : Participant) (st : TRState) : Prop :=
-  ∃ j keys,
-    j < tr.length ∧
-    HandshakeKeysAt tr j keys ∧
+  ∃ j keys, j < tr.length ∧ HandshakeKeysAt tr j keys ∧
     tr.EventLogged (ComposedEvent.HandshakeSession (st.sessionInfo me) j) ∧
     (RatchetAt tr st.dhs ∨ TRRatchetAt tr st.dhs) ∧
     SpqrStateFrom tr keys.pqr st.spqr ∧
     (∃ r p s, st.rk = (createChain r p s).1) ∧
-    (∃ rkChain pk sk n,
-      (rkChain = keys.rk ∨ ∃ r₀ p₀ s₀, rkChain = (createChain r₀ p₀ s₀).1) ∧
+    (∃ rkChain pk sk n, (rkChain = keys.rk ∨ ∃ r₀ p₀ s₀, rkChain = (createChain r₀ p₀ s₀).1) ∧
       st.cks = chainKeyAt (createChain rkChain pk sk).2 n) ∧
-    (∀ c ∈ st.recv,
-      (c.index = 0 ∧ c.rIdx = 1 ∧ c.chainKey = keys.ck) ∨
+    (∀ c ∈ st.recv, (c.index = 0 ∧ c.rIdx = 1 ∧ c.chainKey = keys.ck) ∨
       (∃ n, c.index.toNat = n + 1 ∧ c.rIdx = 1 ∧ c.chainKey = chainKeyAt keys.ck (n + 1)) ∨
-      (∃ rkChain pk sk n,
-        (rkChain = keys.rk ∨ ∃ r₀ p₀ s₀, rkChain = (createChain r₀ p₀ s₀).1) ∧
+      (∃ rkChain pk sk n, (rkChain = keys.rk ∨ ∃ r₀ p₀ s₀, rkChain = (createChain r₀ p₀ s₀).1) ∧
         c.chainKey = chainKeyAt (createChain rkChain pk sk).2 n))
 
 theorem TRStateOK.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {me : Participant} {st : TRState}
@@ -575,12 +535,8 @@ theorem TRStateOK.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {me : Participant
 
 /-- Structural invariant for every `TREvent.SkippedKeyStored s rPk ctr seed rIdx src` on `tr`. -/
 @[expose] def SkippedKeyOK (tr : ExecTrace) (seed : Bytes) : Prop :=
-  ∃ j keys,
-    j < tr.length ∧
-    HandshakeKeysAt tr j keys ∧
-    ((∃ n, seed = (kdfCk (chainKeyAt keys.ck n)).2) ∨
-     (∃ rkChain pk sk n,
-       (rkChain = keys.rk ∨ ∃ r₀ p₀ s₀, rkChain = (createChain r₀ p₀ s₀).1) ∧
+  ∃ j keys, j < tr.length ∧ HandshakeKeysAt tr j keys ∧ ((∃ n, seed = (kdfCk (chainKeyAt keys.ck n)).2) ∨
+     (∃ rkChain pk sk n, (rkChain = keys.rk ∨ ∃ r₀ p₀ s₀, rkChain = (createChain r₀ p₀ s₀).1) ∧
        seed = (kdfCk (chainKeyAt (createChain rkChain pk sk).2 n)).2))
 
 theorem SkippedKeyOK.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {seed : Bytes}
@@ -595,9 +551,7 @@ def BobDoneOpkInv (tr : ExecTrace) : Prop :=
   (∀ b a ikB ikA spk pqpk o ek ct keys i,
     tr.EventLoggedAt (PQXDHEvent.BobDone b a ikB ikA spk pqpk (some o) ek ct keys) i →
     LoggedBefore (PQXDHEvent.OPKUsed b o) i tr) ∧
-  (∀ b o k,
-    tr.EventLoggedAt (PQXDHEvent.CompromisedOPK b o) k →
-    ¬ LoggedBefore (PQXDHEvent.OPKUsed b o) k tr)
+  (∀ b o k, tr.EventLoggedAt (PQXDHEvent.CompromisedOPK b o) k → ¬ LoggedBefore (PQXDHEvent.OPKUsed b o) k tr)
 
 /-- Composed secrecy and authentication invariant on an execution trace. -/
 structure SpqrInv (tr : ExecTrace) : Prop where
@@ -608,16 +562,13 @@ structure SpqrInv (tr : ExecTrace) : Prop where
   /-- Every stored `TRState` satisfies `TRStateOK`. -/
   trStOK : ∀ me st idx, TRStoredAt tr me st idx → TRStateOK tr me st
   /-- Every `SkippedKeyStored` event has a seed satisfying `SkippedKeyOK`. -/
-  skipOK : ∀ s rPk ctr seed rIdx src idx,
-    tr.EventLoggedAt (TREvent.SkippedKeyStored s rPk ctr seed rIdx src) idx →
+  skipOK : ∀ s rPk ctr seed rIdx src idx, tr.EventLoggedAt (TREvent.SkippedKeyStored s rPk ctr seed rIdx src) idx →
     SkippedKeyOK tr seed
   /-- Honest PKI entries are `registerIdentity`'s: an honest identity secret. -/
-  irHonest : ∀ p ik vkp r,
-    tr.EventLoggedAt (PQXDHEvent.IdentityRegistered p ik vkp true) r →
+  irHonest : ∀ p ik vkp r, tr.EventLoggedAt (PQXDHEvent.IdentityRegistered p ik vkp true) r →
     ∃ s, IKAt tr p s ∧ ik = DiffieHellman.dhPk s ∧ vkp = Signature.vk s
   /-- Dishonest PKI entries are followed by `CompromisedIK` (`registerCorruptIdentity`). -/
-  irCorrupt : ∀ p ik vkp r,
-    tr.EventLoggedAt (PQXDHEvent.IdentityRegistered p ik vkp false) r →
+  irCorrupt : ∀ p ik vkp r, tr.EventLoggedAt (PQXDHEvent.IdentityRegistered p ik vkp false) r →
     tr.EventLoggedAt (PQXDHEvent.CompromisedIK p ik) (r + 1)
   /-- Facts of every `AliceDone`. -/
   aliceDone : ∀ a b ikA ikB spk pqpk opk ek ct keys i,
@@ -664,8 +615,7 @@ theorem BobDoneFacts.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {b a : Partici
     {ikB ikA spk pqpk : Bytes} {opk : Option Bytes} {ek ct : Bytes} {keys : HandshakeKeys}
     {i : Nat} (h : BobDoneFacts tr b a ikB ikA spk pqpk opk ek ct keys i) :
     BobDoneFacts tr' b a ikB ikA spk pqpk opk ek ct keys i := by
-  obtain ⟨sB, sS, sQ, o, e, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11,
-    ⟨r, vkA, hon, hr, hir⟩, hm⟩ := h
+  obtain ⟨sB, sS, sQ, o, e, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, ⟨r, vkA, hon, hr, hir⟩, hm⟩ := h
   refine ⟨sB, sS, sQ, o, e, h1.mono hle, h2, h3.mono hle, h4, h5.mono hle, h6,
     fun x hx => (h7 x hx).mono hle, h8, h9, h10, h11, ⟨r, vkA, hon, hr, evAt_mono hle hir⟩, ?_⟩
   rcases hm with h | h | h | h
@@ -696,15 +646,12 @@ theorem trStoredAt_nil {me : Participant} {st : TRState} {idx : Nat} :
   simp [DY.Trace.length_eq_1] at h
 
 theorem BobDoneOpkInv.nil : BobDoneOpkInv (Trace.nil : ExecTrace) :=
-  ⟨fun _ _ _ _ _ _ _ _ _ _ _ h => (eventLoggedAt_nil h).elim,
-   fun _ _ _ h => (eventLoggedAt_nil h).elim⟩
+  ⟨fun _ _ _ _ _ _ _ _ _ _ _ h => (eventLoggedAt_nil h).elim, fun _ _ _ h => (eventLoggedAt_nil h).elim⟩
 
 private theorem at?_append_cases_opk {E1 E2 : Type} [ExecTraceTypes.Has E1] [ExecTraceTypes.Has E2]
-    {tr : ExecTrace} {e : E1} {x : E2} {i : Nat}
-    (h : ((tr.append e).at? i : Option E2) = some x) :
+    {tr : ExecTrace} {e : E1} {x : E2} {i : Nat} (h : ((tr.append e).at? i : Option E2) = some x) :
     (i < tr.length ∧ (tr.at? i : Option E2) = some x) ∨
-    (i = tr.length ∧
-      (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = some x) :=
+    (i = tr.length ∧ (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option E2) = some x) :=
   _root_.Symbolic.Swarm.COMPOSED.CompTrace.at?_append_cases h
 
 theorem BobDoneOpkInv.append_other {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {e : E}
@@ -728,12 +675,9 @@ theorem BobDoneOpkInv.append_other {E : Type} [ExecTraceTypes.Has E] {tr : ExecT
     · rw [hnone] at hp; cases hp
 
 theorem BobDoneOpkInv.append_ev {tr : ExecTrace} {ev : PQXDHEvent} (h : BobDoneOpkInv tr)
-    (hbd : ∀ b a ikB ikA spk pqpk o ek ct keys,
-      ev = PQXDHEvent.BobDone b a ikB ikA spk pqpk (some o) ek ct keys →
+    (hbd : ∀ b a ikB ikA spk pqpk o ek ct keys, ev = PQXDHEvent.BobDone b a ikB ikA spk pqpk (some o) ek ct keys →
       LoggedBefore (PQXDHEvent.OPKUsed b o) tr.length tr)
-    (hco : ∀ b o,
-      ev = PQXDHEvent.CompromisedOPK b o →
-      ¬ LoggedBefore (PQXDHEvent.OPKUsed b o) tr.length tr) :
+    (hco : ∀ b o, ev = PQXDHEvent.CompromisedOPK b o → ¬ LoggedBefore (PQXDHEvent.OPKUsed b o) tr.length tr) :
     BobDoneOpkInv (tr.append (EvE ev)) := by
   have hle : tr ≤ tr.append (EvE ev) := Trace.append_le tr (EvE ev)
   refine ⟨?_, ?_⟩
@@ -818,5 +762,146 @@ theorem ikAt_owner_unique {tr : ExecTrace} {p₁ p₂ : Participant} {r : Bytes}
     hev₁.symm.trans hev₂
   cases hEq
   rfl
+
+/-! ## Generic `SpqrInv` Monotonicity and Single-Append Combinators -/
+
+/-- Lift `SpqrInv tr` to any extension `tr ≤ tr'` by discharging each component either from `tr`
+or directly on `tr'`. -/
+theorem SpqrInv.of_le {tr tr' : ExecTrace} (hinv : SpqrInv tr) (hle : tr ≤ tr')
+    (hNet : ∀ x, tr'.BaseAttackerKnows x → tr.BaseAttackerKnows x ∨ Pub tr' x)
+    (hSt : ∀ me st idx, StoredAt tr' me st idx → StoredAt tr me st idx ∨ KindOK tr' me st)
+    (hTRSt : ∀ me st idx, TRStoredAt tr' me st idx → TRStoredAt tr me st idx ∨ TRStateOK tr' me st)
+    (hSkip : ∀ s rPk ctr seed rIdx src idx, tr'.EventLoggedAt (TREvent.SkippedKeyStored s rPk ctr seed rIdx src) idx →
+      tr.EventLoggedAt (TREvent.SkippedKeyStored s rPk ctr seed rIdx src) idx ∨ SkippedKeyOK tr' seed)
+    (hIrH : ∀ p ik vkp r, tr'.EventLoggedAt (PQXDHEvent.IdentityRegistered p ik vkp true) r →
+      tr.EventLoggedAt (PQXDHEvent.IdentityRegistered p ik vkp true) r ∨
+      ∃ s, IKAt tr' p s ∧ ik = DiffieHellman.dhPk s ∧ vkp = Signature.vk s)
+    (hIrC : ∀ p ik vkp r, tr'.EventLoggedAt (PQXDHEvent.IdentityRegistered p ik vkp false) r →
+      tr.EventLoggedAt (PQXDHEvent.IdentityRegistered p ik vkp false) r ∨
+      tr'.EventLoggedAt (PQXDHEvent.CompromisedIK p ik) (r + 1))
+    (hAD : ∀ a b ikA ikB spk pqpk opk ek ct keys i,
+      tr'.EventLoggedAt (PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) i →
+      tr.EventLoggedAt (PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) i ∨
+      AliceDoneFacts tr' a b ikA ikB spk pqpk opk ek ct keys i)
+    (hBD : ∀ b a ikB ikA spk pqpk opk ek ct keys i,
+      tr'.EventLoggedAt (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) i →
+      tr.EventLoggedAt (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) i ∨
+      BobDoneFacts tr' b a ikB ikA spk pqpk opk ek ct keys i)
+    (hOpk : BobDoneOpkInv tr') : SpqrInv tr' where
+  netPub x hx := (hNet x hx).elim (fun h => (hinv.netPub x h).mono hle) id
+  stOK me st idx h := (hSt me st idx h).elim (fun h => (hinv.stOK me st idx h).mono hle) id
+  trStOK me st idx h := (hTRSt me st idx h).elim (fun h => (hinv.trStOK me st idx h).mono hle) id
+  skipOK s rPk ctr seed rIdx src idx h :=
+    (hSkip s rPk ctr seed rIdx src idx h).elim (fun h => (hinv.skipOK s rPk ctr seed rIdx src idx h).mono hle) id
+  irHonest p ik vkp r h := (hIrH p ik vkp r h).elim (fun h =>
+    let ⟨s, hs, h1, h2⟩ := hinv.irHonest p ik vkp r h; ⟨s, hs.mono hle, h1, h2⟩) id
+  irCorrupt p ik vkp r h := (hIrC p ik vkp r h).elim (fun h => evAt_mono hle (hinv.irCorrupt p ik vkp r h)) id
+  aliceDone a b ikA ikB spk pqpk opk ek ct keys i h :=
+    (hAD a b ikA ikB spk pqpk opk ek ct keys i h).elim
+      (fun h => (hinv.aliceDone a b ikA ikB spk pqpk opk ek ct keys i h).mono hle) id
+  bobDone b a ikB ikA spk pqpk opk ek ct keys i h :=
+    (hBD b a ikB ikA spk pqpk opk ek ct keys i h).elim
+      (fun h => (hinv.bobDone b a ikB ikA spk pqpk opk ek ct keys i h).mono hle) id
+  opkOrder := hOpk
+
+theorem SpqrInv.append_net {tr : ExecTrace} (hinv : SpqrInv tr) {msg : Bytes}
+    (hmsg : Pub (tr.append (NetE msg)) msg) : SpqrInv (tr.append (NetE msg)) :=
+  hinv.of_le (Trace.append_le tr _) (fun x hx => ((CompTrace.baseAttackerKnows_append_net tr msg x).mp hx).elim
+      (fun h => .inr (h ▸ hmsg)) .inl)
+    (fun _ _ _ h => .inl (CompTrace.pqxdhStoredAt_append_other rfl h))
+    (fun _ _ _ h => .inl (CompTrace.trStateStoredAt_append_other rfl h))
+    (fun _ _ _ _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ _ _ _ _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ _ _ _ _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (hinv.opkOrder.append_other rfl)
+
+theorem SpqrInv.append_rnd {tr : ExecTrace} (hinv : SpqrInv tr) (n : Nat) : SpqrInv (tr.append (RndE n)) :=
+  hinv.of_le (Trace.append_le tr _) (fun x hx => .inl ((CompTrace.baseAttackerKnows_append_rnd tr n x).mp hx))
+    (fun _ _ _ h => .inl (CompTrace.pqxdhStoredAt_append_other rfl h))
+    (fun _ _ _ h => .inl (CompTrace.trStateStoredAt_append_other rfl h))
+    (fun _ _ _ _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ _ _ _ _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ _ _ _ _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (hinv.opkOrder.append_other rfl)
+
+theorem SpqrInv.append_cEv {tr : ExecTrace} (hinv : SpqrInv tr) (ev : ComposedEvent) :
+    SpqrInv (tr.append (CEvE ev)) :=
+  hinv.of_le (Trace.append_le tr _) (fun x hx => .inl ((CompTrace.baseAttackerKnows_append_cEv tr ev x).mp hx))
+    (fun _ _ _ h => .inl (CompTrace.pqxdhStoredAt_append_other rfl h))
+    (fun _ _ _ h => .inl (CompTrace.trStateStoredAt_append_other rfl h))
+    (fun _ _ _ _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ _ _ _ _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ _ _ _ _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (hinv.opkOrder.append_other rfl)
+
+theorem SpqrInv.append_st {tr : ExecTrace} (hinv : SpqrInv tr) {me : Participant}
+    {st : PQXDHState} (hok : KindOK tr me st) : SpqrInv (tr.append (StE me st)) :=
+  hinv.of_le (Trace.append_le tr _) (fun x hx => .inl ((CompTrace.baseAttackerKnows_append_pqSt tr me st x).mp hx))
+    (fun _ _ _ h => (CompTrace.pqxdhStoredAt_append_same h).elim
+      (fun ⟨_, h'⟩ => .inl h') (fun ⟨_, h1, h2⟩ => h1 ▸ h2 ▸ .inr (hok.mono (Trace.append_le tr _))))
+    (fun _ _ _ h => .inl (CompTrace.trStateStoredAt_append_other rfl h))
+    (fun _ _ _ _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ _ _ _ _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ _ _ _ _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (hinv.opkOrder.append_other rfl)
+
+theorem SpqrInv.append_trSt {tr : ExecTrace} (hinv : SpqrInv tr) {me : Participant}
+    {st : TRState} (hok : TRStateOK tr me st) : SpqrInv (tr.append (TRStE me st)) :=
+  hinv.of_le (Trace.append_le tr _) (fun x hx => .inl ((CompTrace.baseAttackerKnows_append_trSt tr me st x).mp hx))
+    (fun _ _ _ h => .inl (CompTrace.pqxdhStoredAt_append_other rfl h))
+    (fun _ _ _ h => (CompTrace.trStateStoredAt_append_same h).elim
+      (fun ⟨_, h'⟩ => .inl h') (fun ⟨_, h1, h2⟩ => h1 ▸ h2 ▸ .inr (hok.mono (Trace.append_le tr _))))
+    (fun _ _ _ _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ _ _ _ _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ _ _ _ _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (hinv.opkOrder.append_other rfl)
+
+theorem SpqrInv.append_trEv {tr : ExecTrace} {ev : TREvent} (hinv : SpqrInv tr) (hskip : ∀ s rPk ctr seed rIdx src,
+      ev = TREvent.SkippedKeyStored s rPk ctr seed rIdx src → SkippedKeyOK tr seed) :
+    SpqrInv (tr.append (TREvE ev)) :=
+  hinv.of_le (Trace.append_le tr _) (fun x hx => .inl ((CompTrace.baseAttackerKnows_append_trEv tr ev x).mp hx))
+    (fun _ _ _ h => .inl (CompTrace.pqxdhStoredAt_append_other rfl h))
+    (fun _ _ _ h => .inl (CompTrace.trStateStoredAt_append_other rfl h))
+    (fun s rPk ctr seed rIdx src _ h => (CompTrace.eventLoggedAt_append_same h).elim (fun ⟨_, h'⟩ => .inl h')
+      (fun ⟨_, heq⟩ => .inr ((hskip s rPk ctr seed rIdx src heq).mono (Trace.append_le tr _))))
+    (fun _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ _ _ _ _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun _ _ _ _ _ _ _ _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (hinv.opkOrder.append_other rfl)
+
+theorem SpqrInv.append_ev {tr : ExecTrace} {ev : PQXDHEvent} (hinv : SpqrInv tr)
+    (hIrH : ∀ p ik vkp, ev = PQXDHEvent.IdentityRegistered p ik vkp true →
+      ∃ s, IKAt (tr.append (EvE ev)) p s ∧ ik = DiffieHellman.dhPk s ∧ vkp = Signature.vk s)
+    (hIrC : ∀ p ik vkp, ev = PQXDHEvent.IdentityRegistered p ik vkp false → False)
+    (hAD : ∀ a b ikA ikB spk pqpk opk ek ct keys, ev = PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys →
+      AliceDoneFacts (tr.append (EvE ev)) a b ikA ikB spk pqpk opk ek ct keys tr.length)
+    (hBD : ∀ b a ikB ikA spk pqpk opk ek ct keys, ev = PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys →
+      BobDoneFacts (tr.append (EvE ev)) b a ikB ikA spk pqpk opk ek ct keys tr.length)
+    (hOpk : BobDoneOpkInv (tr.append (EvE ev))) :
+    SpqrInv (tr.append (EvE ev)) :=
+  hinv.of_le (Trace.append_le tr _) (fun x hx => .inl ((CompTrace.baseAttackerKnows_append_pqEv tr ev x).mp hx))
+    (fun _ _ _ h => .inl (CompTrace.pqxdhStoredAt_append_other rfl h))
+    (fun _ _ _ h => .inl (CompTrace.trStateStoredAt_append_other rfl h))
+    (fun _ _ _ _ _ _ _ h => .inl (CompTrace.eventLoggedAt_append_other rfl h))
+    (fun p ik vkp _ h => (CompTrace.eventLoggedAt_append_same h).elim
+      (fun ⟨_, h'⟩ => .inl h') (fun ⟨_, heq⟩ => .inr (hIrH p ik vkp heq)))
+    (fun p ik vkp _ h => (CompTrace.eventLoggedAt_append_same h).elim
+      (fun ⟨_, h'⟩ => .inl h') (fun ⟨_, heq⟩ => (hIrC p ik vkp heq).elim))
+    (fun a b ikA ikB spk pqpk opk ek ct keys _i h => (CompTrace.eventLoggedAt_append_same h).elim
+      (fun ⟨_, h'⟩ => .inl h') (fun ⟨hi, heq⟩ => hi ▸ .inr (hAD a b ikA ikB spk pqpk opk ek ct keys heq)))
+    (fun b a ikB ikA spk pqpk opk ek ct keys _i h => (CompTrace.eventLoggedAt_append_same h).elim
+      (fun ⟨_, h'⟩ => .inl h') (fun ⟨hi, heq⟩ => hi ▸ .inr (hBD b a ikB ikA spk pqpk opk ek ct keys heq)))
+    hOpk
 
 end Symbolic.Swarm.COMPOSED.CompInv

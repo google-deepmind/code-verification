@@ -34,9 +34,9 @@ namespace LibsignalBinary.Proofs.Runtime.StartupCli.Defs
 
 open Arm64
 open Arm64.Process (ProcessInputs alignUp16 packCStringList)
-open Carbon (Dfrac SepProp SepPersistent AbiSpec emp ptsTo ptsToU64 ptsToU32 tpidrOwn)
-open Carbon.ObjLink (LinkPlacement BssDataAtomInit)
-open Carbon.Process (platformCStringBytes execveEnvpPtr execveAuxvPtr)
+open AtomSep (Dfrac SepProp SepPersistent AbiSpec emp ptsTo ptsToU64 ptsToU32 tpidrOwn)
+open AtomSep.ObjLink (LinkPlacement BssDataAtomInit)
+open AtomSep.Process (platformCStringBytes execveEnvpPtr execveAuxvPtr)
 open VerifiedLibraries.MuslRust (ErrnoOwn LibcPostInitCtx libcAtom sysinfoAtom
   default_stacksizeAtom main_tlsAtom builtin_tlsAtom
   initLibcRustGlobalsInit initLibcRustGlobalsPost stage2StackNeed)
@@ -238,33 +238,21 @@ instance instSepPersistentTransparentExecveStackLayout (sp : BitVec 64) (inputs 
     tpidrOwn .discarded tp ∗
     ptsToU32 (tp - 0xa8#64) .discarded 1#32 ∗
     ErrnoOwn ∗
-    ptsTo (pl.symAddr "__libc") .full (Carbon.Pure.writeSlice libcBs 0 [1#8]) ∗
+    ptsTo (pl.symAddr "__libc") .full (AtomSep.Pure.writeSlice libcBs 0 [1#8]) ∗
     ptsTo (pl.symAddr "__sysinfo") sysinfoDq sysinfoBs
-
-theorem initTpTidSpec_frameX16 (pl : LinkPlacement) (oldTp : BitVec 64)
-    (tdBs libcBs : List (BitVec 8))
-    (sysinfoDq : Dfrac) (sysinfoBs : List (BitVec 8)) :
-    (initTpTidSpec pl oldTp tdBs libcBs sysinfoDq sysinfoBs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem initTpTidSpec_frameX30 (pl : LinkPlacement) (oldTp : BitVec 64)
-    (tdBs libcBs : List (BitVec 8))
-    (sysinfoDq : Dfrac) (sysinfoBs : List (BitVec 8)) :
-    (initTpTidSpec pl oldTp tdBs libcBs sysinfoDq sysinfoBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- `struct __libc` byte image after `static_init_tls` writes `tls_head = mainTlsAddr` (`+0x10`),
     `tls_cnt = 1` (`+0x28`), and `(tls_size = 0x140, tls_align = 8)` (`+0x18..0x28`). -/
 @[expose] def tlsLibcSetup (mainTlsAddr : BitVec 64) (libcBs : List (BitVec 8)) : List (BitVec 8) :=
-  Carbon.Pure.writeSlice
-    (Carbon.Pure.writeSlice
-      (Carbon.Pure.writeSlice libcBs 0x10 (leBytes64 mainTlsAddr))
+  AtomSep.Pure.writeSlice
+    (AtomSep.Pure.writeSlice
+      (AtomSep.Pure.writeSlice libcBs 0x10 (leBytes64 mainTlsAddr))
       0x28 (leBytes64 1#64))
     0x18 (leBytes64 0x140#64 ++ leBytes64 8#64)
 
 /-- `struct __libc` byte image after `static_init_tls` + `__init_tp` (`can_do_threads = 1` at `+0x0`). -/
 @[expose] def tlsLibcOut (mainTlsAddr : BitVec 64) (libcBs : List (BitVec 8)) : List (BitVec 8) :=
-  Carbon.Pure.writeSlice (tlsLibcSetup mainTlsAddr libcBs) 0 [1#8]
+  AtomSep.Pure.writeSlice (tlsLibcSetup mainTlsAddr libcBs) 0 [1#8]
 
 /-- AAPCS64 contract for `static_init_tls(aux)` (`__init_tls`, `stackNeed := 96`) persisting
     `ptsToU32 (tp - 0xa8#64) .discarded 1#32` (`td->tid = 1#32`). -/
@@ -328,30 +316,6 @@ theorem initTpTidSpec_frameX30 (pl : LinkPlacement) (oldTp : BitVec 64)
       (tlsLibcOut (pl.atomAddr main_tlsAtom.id) libcBs) ∗
     ptsTo (pl.symAddr "__sysinfo") sysinfoDq sysinfoBs
 
-theorem staticInitTlsTidSpec_frameX16 (pl : LinkPlacement)
-    (oldTp phdrAddr phnum tdataVaddr : BitVec 64) (tlsIdx : Nat)
-    (auxDq : Dfrac) (auxBytes : List (BitVec 8))
-    (phdrDq : Dfrac) (phdrBytes : List (BitVec 8))
-    (tdataDq : Dfrac) (tdataBytes : List (BitVec 8))
-    (stackSzBs libcBs : List (BitVec 8))
-    (sysinfoDq : Dfrac) (sysinfoBs : List (BitVec 8)) :
-    (staticInitTlsTidSpec pl oldTp phdrAddr phnum tdataVaddr tlsIdx
-      auxDq auxBytes phdrDq phdrBytes tdataDq tdataBytes
-      stackSzBs libcBs sysinfoDq sysinfoBs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem staticInitTlsTidSpec_frameX30 (pl : LinkPlacement)
-    (oldTp phdrAddr phnum tdataVaddr : BitVec 64) (tlsIdx : Nat)
-    (auxDq : Dfrac) (auxBytes : List (BitVec 8))
-    (phdrDq : Dfrac) (phdrBytes : List (BitVec 8))
-    (tdataDq : Dfrac) (tdataBytes : List (BitVec 8))
-    (stackSzBs libcBs : List (BitVec 8))
-    (sysinfoDq : Dfrac) (sysinfoBs : List (BitVec 8)) :
-    (staticInitTlsTidSpec pl oldTp phdrAddr phnum tdataVaddr tlsIdx
-      auxDq auxBytes phdrDq phdrBytes tdataDq tdataBytes
-      stackSzBs libcBs sysinfoDq sysinfoBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- AAPCS64 contract for `__init_libc(envp, pn)` (`stackNeed = 496`) over
     `TransparentExecveStackLayout`, persisting `ptsToU32 (tp - 0xa8#64) .discarded 1#32`. -/
 @[expose] def initLibcTidSpec (pl : LinkPlacement) (sp0 : BitVec 64) (inputs : ProcessInputs)
@@ -393,20 +357,6 @@ theorem staticInitTlsTidSpec_frameX30 (pl : LinkPlacement)
     ptsTo phdrAddr .discarded phdrBytes ∗
     ptsTo tdataVaddr .discarded tdataBytes ∗
     initLibcRustGlobalsPost pl sp0 inputs
-
-theorem initLibcTidSpec_frameX16 (pl : LinkPlacement) (sp0 : BitVec 64) (inputs : ProcessInputs)
-    (phdrAddr : BitVec 64) (phnum : Nat) (entryAddr tdataVaddr : BitVec 64) (tlsIdx : Nat)
-    (phdrBytes tdataBytes : List (BitVec 8)) (oldTp : BitVec 64) :
-    (initLibcTidSpec pl sp0 inputs phdrAddr phnum entryAddr tdataVaddr tlsIdx
-      phdrBytes tdataBytes oldTp).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem initLibcTidSpec_frameX30 (pl : LinkPlacement) (sp0 : BitVec 64) (inputs : ProcessInputs)
-    (phdrAddr : BitVec 64) (phnum : Nat) (entryAddr tdataVaddr : BitVec 64) (tlsIdx : Nat)
-    (phdrBytes tdataBytes : List (BitVec 8)) (oldTp : BitVec 64) :
-    (initLibcTidSpec pl sp0 inputs phdrAddr phnum entryAddr tdataVaddr tlsIdx
-      phdrBytes tdataBytes oldTp).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Non-returning contract for `_start_c` (`rb.x0 = sp0`, `rb.sp = sp0`) over
     `TransparentExecveStackLayout`. -/

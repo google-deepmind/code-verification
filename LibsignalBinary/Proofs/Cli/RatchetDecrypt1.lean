@@ -48,11 +48,11 @@ namespace LibsignalBinary.Proofs.Cli.RatchetDecrypt1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (GName Dfrac AbiSpec AbiCallOk CalleeSavedPreserved MachineRegs SepProp SepPersistent StackBelow Entails Reaches
+open AtomSep (GName Dfrac AbiSpec AbiCallOk CalleeSavedPreserved MachineRegs SepProp SepPersistent StackBelow Entails Reaches
   emp emp_sepConj sepConj_emp sepConj_assoc sepConj_comm sepConj_mono sepConj_mono_left sepConj_mono_right sepConj_elim_left
   sepConj_elim_right pers_dup pure_sepConj_elim_left sepExists_intro sepExists_elim sepImp sepImp_intro sepImp_mp
   regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsToUninit_zero ptsTo_append)
-open Carbon.ObjLink (AtomId CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (AtomId CodeAtom LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (MallocngIface MallocngPlacement mkMallocngIfaceGib2)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
@@ -62,16 +62,18 @@ open LibsignalBinary.Proofs.Runtime.AllocShims (rust_no_alloc_shim_in_runtime_ct
 open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord RustVecU8Own ProtoChainData ProtoChainOwn
   OptProtoChainOwn ProtoChainSliceOwn VecProtoChainOwn ProtoSessionData)
 open LibsignalBinary.Proofs.Protocol.PoolAllocRatchet2a (mallocngWithFrame abiCallOk_frame_conseq)
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmPlacement CliHrmLoadedCtx)
+open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (
+  CliHrmPlacement CliHrmLoadedCtx CliRatchetDecryptLoadedCtx cliHrmLoadedCtx_to_ratchetDecrypt
+)
 open LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout (sessionStoreVtAtom identityStoreVtAtom)
-open LibsignalBinary.Proofs.Cli.RatchetDefs (decryptSignalAtom chainCloneAtom ctx_decrypt_signal_code
+open LibsignalBinary.Proofs.Cli.RatchetDefs (decryptSignalAtom chainCloneAtom rd_ctx_decrypt_signal_code
   vecU8ClonePhysCost vecU8CloneSlotsCost amortizedProtoChainClonePhys amortizedProtoChainCloneSlots
   amortizedOptChainClonePhys amortizedOptChainCloneSlots amortizedChainSliceClonePhys amortizedChainSliceCloneSlots
   amortizedVecChainClonePhys amortizedVecChainCloneSlots ProtoChainCloneBounded SessionStructureCloneBounded)
 open LibsignalBinary.Proofs.Cli.RatchetClone0 (pure_eq_emp reaches_contradict_false
   reaches_forget_ptsTo ofNat64_toNat ofNat64_eq_zero_iff reaches_strip_alloc_pure
   reloc_protoChain ClonedVecParts max_malloc_req_lt_pow63 clonedVecParts_empty clonedVecParts_nonempty
-  pack_rustVecU8Src alloc_u8_pure memcpy_u8_pure memcpy_in_hrm ite_true_of ite_false_of)
+  pack_rustVecU8Src alloc_u8_pure memcpy_u8_pure memcpy_in_rd ite_true_of ite_false_of)
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt1 (split_ptsTo_word64 split_ptsTo_word128)
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt3 (readSlice_zero_leBytes128_pair word128OfBytesLE_leBytes128_pair_0
   word128OfBytesLE_leBytes128_pair_16 ptsToU128_pair_eq reaches_apply_sub)
@@ -80,7 +82,7 @@ open LibsignalBinary.Proofs.Cli.SpqrSendStateEncodeSubAtom (shiftAtomPl shiftAto
 open LibsignalBinary.Proofs.Cli.SmallClonePool1 (SMALL_POOL_ENTRY_PHYS SMALL_POOL_ENTRY_SLOTS)
 open LibsignalBinary.Proofs.Cli.SmallClonePool2 (amortizedChainCloneSpec)
 open LibsignalBinary.Proofs.Cli.SmallClonePool (SmallClonePoolHeap smallClonePoolHeap_mono enter_smallClonePool
-  exit_smallClonePool rust_alloc_std_small_pool_in_runtime_ctx chain_clone_small_pool_ok)
+  exit_smallClonePool rust_alloc_std_small_pool_in_runtime_ctx chain_clone_small_pool_rd_ok)
 open LibsignalBinary.Generated.Cli (lanon_0e93aae8a0e82aa84a1b3de7af9ca450_8Atom
   lanon_0e93aae8a0e82aa84a1b3de7af9ca450_125AtomId
   libsignal_cli_ratchet_rNvXNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structureNtB2_5ChainNtNtCs2kXltWtc1W_4core5clone5Clone5cloneAtomId
@@ -148,7 +150,7 @@ theorem sepImp_mp_swap (P Q : SepProp) : P ∗ (P -∗ Q) ⊢ Q :=
   Entails.trans (Entails.of_eq (sepConj_comm P (P -∗ Q))) (sepImp_mp P Q)
 
 theorem leBytes32_word32_exact {xs : List (BitVec 8)} (h : xs.length = 4) : leBytes32 (word32OfBytesLE xs 0) = xs := by
-  rw [Carbon.Pure.leBytes32_word32OfBytesLE (by omega)]; simp [h]
+  rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by omega)]; simp [h]
 
 theorem split_ptsTo_word32 (p : BitVec 64) {bs : List (BitVec 8)} {n : Nat}
     (hlen : bs.length = 4 + n) (hbnd : 4 + n ≤ 2 ^ 64 := by decide) :
@@ -159,8 +161,8 @@ theorem split_ptsTo_word32 (p : BitVec 64) {bs : List (BitVec 8)} {n : Nat}
   conv_lhs => rw [htake]; rw [ptsTo_append (by rw [htlen, hdlen]; exact hbnd), htlen]
   have hw : word32OfBytesLE (bs.take 4) 0 = word32OfBytesLE bs 0 := by
     have h1 := leBytes32_word32_exact htlen
-    have h2 : leBytes32 (word32OfBytesLE bs 0) = bs.take 4 := by rw [Carbon.Pure.leBytes32_word32OfBytesLE (by omega), List.drop_zero]
-    simpa [Carbon.Pure.word32OfBytesLE_leBytes32] using congrArg (fun l => word32OfBytesLE l 0) (h1.trans h2.symm)
+    have h2 : leBytes32 (word32OfBytesLE bs 0) = bs.take 4 := by rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by omega), List.drop_zero]
+    simpa [AtomSep.Pure.word32OfBytesLE_leBytes32] using congrArg (fun l => word32OfBytesLE l 0) (h1.trans h2.symm)
   rw [show p + BitVec.ofNat 64 4 = p + 4#64 from rfl, ← leBytes32_word32_exact htlen, hw]; rfl
 
 theorem ptsToU32_pair_u64 (p : BitVec 64) (w : BitVec 64) :
@@ -191,18 +193,18 @@ theorem zext32_or_shift32_hi (a b : BitVec 32) : (((a.zeroExtend 64) ||| ((b.zer
     show 32 + i - 32 = i by omega, decide_true, decide_false, Bool.not_false, Bool.true_and, Bool.false_or]
 
 @[simp] theorem readSlice16_leBytes64_pair (x y : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 x ++ leBytes64 y) 0 16 = leBytes64 x ++ leBytes64 y := by unfold Carbon.Pure.readSlice leBytes64; rfl
+    AtomSep.Pure.readSlice (leBytes64 x ++ leBytes64 y) 0 16 = leBytes64 x ++ leBytes64 y := by unfold AtomSep.Pure.readSlice leBytes64; rfl
 
 @[simp] theorem word64_leBytes64_pair_0 (x y : BitVec 64) : word64OfBytesLE (leBytes64 x ++ leBytes64 y) 0 = x := by
   have h : leBytes64 (word64OfBytesLE (leBytes64 x ++ leBytes64 y) 0) = leBytes64 x := by
-    rw [Carbon.Pure.leBytes64_word64OfBytesLE (by simp), List.drop_zero, List.take_append_of_le_length (by simp), List.take_of_length_le (by simp)]
-  simpa only [Carbon.Pure.word64OfBytesLE_leBytes64] using congrArg (fun bs => word64OfBytesLE bs 0) h
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by simp), List.drop_zero, List.take_append_of_le_length (by simp), List.take_of_length_le (by simp)]
+  simpa only [AtomSep.Pure.word64OfBytesLE_leBytes64] using congrArg (fun bs => word64OfBytesLE bs 0) h
 
 @[simp] theorem word64_leBytes64_pair_8 (x y : BitVec 64) : word64OfBytesLE (leBytes64 x ++ leBytes64 y) 8 = y := by
   have h : leBytes64 (word64OfBytesLE (leBytes64 x ++ leBytes64 y) 8) = leBytes64 y := by
-    rw [Carbon.Pure.leBytes64_word64OfBytesLE (by simp), List.drop_append_of_le_length (by simp)]
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by simp), List.drop_append_of_le_length (by simp)]
     change (List.drop 0 (leBytes64 y)).take 8 = leBytes64 y; rw [List.drop_zero, List.take_of_length_le (by simp)]
-  simpa only [Carbon.Pure.word64OfBytesLE_leBytes64] using congrArg (fun bs => word64OfBytesLE bs 0) h
+  simpa only [AtomSep.Pure.word64OfBytesLE_leBytes64] using congrArg (fun bs => word64OfBytesLE bs 0) h
 
 @[simp] theorem zext128_trunc64 (x : BitVec 64) : (x.zeroExtend 128).truncate 64 = x := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi; simp only [BitVec.getLsbD_setWidth, hi, show i < 128 by omega, decide_true, Bool.true_and]
@@ -243,7 +245,7 @@ instance (priority := 80) dupCtx_right (ctx : SepProp) [SepPersistent ctx] {A B 
 theorem reaches_with_decSub {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx P rest : SepProp} [SepPersistent ctx] {post : BitVec 64 → SepProp}
     (subAtom : CodeAtom) (startOff localOff : Nat) {offBv : BitVec 64}
-    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHrmLoadedCtx pl) (hok : checkSubCodeAtom decryptSignalAtom subAtom startOff = true)
+    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl) (hok : checkSubCodeAtom decryptSignalAtom subAtom startOff = true)
     (hoff : offBv = BitVec.ofNat 64 (startOff + localOff) := by decide)
     [hd : DupCtxFrom ctx P] [hs : StripDecCtx ctx P rest]
     (hk :
@@ -257,7 +259,7 @@ theorem reaches_with_decSub {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   subst hoff
   refine Reaches.mono_pre (Entails.trans hd.dup (sepConj_mono_right ctx hs.entails)) ?_
   let plSub := shiftAtomPl pl decryptSignalAtom.id subAtom.id startOff
-  have hsub : ctx ⊢ CodeAtomLoaded subAtom plSub := Entails.trans (ctx_decrypt_signal_code hctx) (codeAtomLoaded_subAtom hok)
+  have hsub : ctx ⊢ CodeAtomLoaded subAtom plSub := Entails.trans (rd_ctx_decrypt_signal_code hctx) (codeAtomLoaded_subAtom hok)
   have hdup : ctx ⊢ (CodeAtomLoaded subAtom plSub ∗ ctx) := Entails.trans (Entails.of_eq (pers_dup ctx)) (sepConj_mono_left ctx hsub)
   have hpc : pl.atomAddr decryptSignalAtom.id + BitVec.ofNat 64 (startOff + localOff) = plSub.atomAddr subAtom.id + BitVec.ofNat 64 localOff := by
     dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self, BitVec.add_assoc, ← BitVec.ofNat_add]
@@ -294,16 +296,25 @@ structure RatchetSmallPoolFor (PoolHeap : Nat → Nat → SepProp) (onExit : Pro
     (ctx : SepProp) [SepPersistent ctx] (m : MallocngIface onExit pl) : Prop :=
   ∃ PoolHeap : Nat → Nat → SepProp, RatchetSmallPoolFor PoolHeap onExit pl ctx m
 
+theorem ratchetSmallPool_of_ratchetDecrypt {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64)) (randPtr : BitVec 64) (rand16 : List (BitVec 8))
+    (secureByte : BitVec 8) (γ : GName) (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx) :
+    RatchetSmallPool onExit pl ctx (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ) :=
+  ⟨SmallClonePoolHeap γ pl,
+   { mono := smallClonePoolHeap_mono, enter := enter_smallClonePool γ pl, exit := exit_smallClonePool γ pl
+     alloc_std_ok := fun pa sa => rust_alloc_std_small_pool_in_runtime_ctx hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ hpl.runtime hrt hm pa sa
+     chain_clone_ok := fun srcBlock sretPtr srcPtr dq ch pa sa => chain_clone_small_pool_rd_ok hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ srcBlock sretPtr srcPtr dq ch pa sa hpl hctx hrt hm }⟩
+
 theorem ratchetSmallPool_of_mkMallocngIface {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
     (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64)) (randPtr : BitVec 64) (rand16 : List (BitVec 8))
     (secureByte : BitVec 8) (γ : GName) (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHrmLoadedCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx) :
     RatchetSmallPool onExit pl ctx (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ) :=
-  ⟨SmallClonePoolHeap γ pl,
-   { mono := smallClonePoolHeap_mono, enter := enter_smallClonePool γ pl, exit := exit_smallClonePool γ pl
-     alloc_std_ok := fun pa sa => rust_alloc_std_small_pool_in_runtime_ctx hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ hpl.runtime hrt hm pa sa
-     chain_clone_ok := fun srcBlock sretPtr srcPtr dq ch pa sa => chain_clone_small_pool_ok hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ srcBlock sretPtr srcPtr dq ch pa sa hpl hctx hrt hm }⟩
+  ratchetSmallPool_of_ratchetDecrypt hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ hpl
+    (cliHrmLoadedCtx_to_ratchetDecrypt hctx) hrt hm
 
 theorem ratchetSmallPool_withFrame {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
@@ -392,7 +403,7 @@ theorem ptsTo_eq_words96 (p : BitVec 64) {bs : List (BitVec 8)} (hl : bs.length 
       split_ptsTo_word128 (((p + 16#64) + 16#64) + 16#64) (n := 32) (by simp [hl]),
       split_ptsTo_word128 ((((p + 16#64) + 16#64) + 16#64) + 16#64) (n := 16) (by simp [hl]),
       split_ptsTo_word128 (((((p + 16#64) + 16#64) + 16#64) + 16#64) + 16#64) (n := 0) (by simp [hl]),
-      show ((((((bs.drop 16).drop 16).drop 16).drop 16).drop 16).drop 16) = [] by simp [hl], Carbon.ptsTo_nil, sepConj_emp]
+      show ((((((bs.drop 16).drop 16).drop 16).drop 16).drop 16).drop 16) = [] by simp [hl], AtomSep.ptsTo_nil, sepConj_emp]
   simp only [List.drop_drop, Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
 
 @[expose] def Words104At (p : BitVec 64) (bs : List (BitVec 8)) : SepProp :=
@@ -403,7 +414,7 @@ theorem ptsTo_eq_words104 (p : BitVec 64) {bs : List (BitVec 8)} (hl : bs.length
   have happ := ptsTo_append (addr := p) (dq := .full) (bs1 := bs.take 96) (bs2 := bs.drop 96) (by simp [hl])
   rw [← hbs, show BitVec.ofNat 64 (bs.take 96).length = 0x60#64 by simp [hl]] at happ
   rw [happ, ptsTo_eq_words96 p (by simp [hl]), split_ptsTo_word64 (p + 0x60#64) (n := 0) (by simp [hl]),
-      show (bs.drop 96).drop 8 = [] by simp [hl], Carbon.ptsTo_nil, sepConj_emp]; rfl
+      show (bs.drop 96).drop 8 = [] by simp [hl], AtomSep.ptsTo_nil, sepConj_emp]; rfl
 
 theorem peek_rustVecU8_len (block : BitVec 64 → Nat → SepProp) (p : BitVec 64) (bs : List (BitVec 8)) :
     RustVecU8Own block p .full bs ⊢
@@ -457,11 +468,11 @@ theorem protoChain_peek_cap (block : BitVec 64 → Nat → SepProp) (p : BitVec 
   let Tail3 := RustVecU8Own block (p + 24#64) .full ch.senderRatchetKeyPrivate ∗
     Protocol.DefsLayout.VecProtoMessageKeyOwn block (p + 48#64) .full ch.messageKeys ∗ Protocol.DefsLayout.OptProtoChainKeyOwn block (p + 72#64) .full ch.chainKey
   change RustVecU8Own block p .full ch.senderRatchetKey ∗ Tail3 ⊢ _; dsimp only [RustVecU8Own]
-  rw [Carbon.sepExists_sepConj_left]; refine sepExists_elim fun cap => ?_; rw [Carbon.sepExists_sepConj_left]; refine sepExists_elim fun buf => ?_
+  rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun cap => ?_; rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun buf => ?_
   rw [sepConj_assoc]; refine pure_sepConj_elim_left fun hp24 => Entails.trans ?_ (sepExists_intro _ cap); rw [pure_eq_emp hp24.2.2.1, emp_sepConj]
   refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ptsToU64 p .full (BitVec.ofNat 64 cap) ∗ _) (sepConj_mono_right _ (sepImp_intro ?_))
   rw [pure_eq_emp hp104, emp_sepConj]; change _ ⊢ RustVecU8Own block p .full ch.senderRatchetKey ∗ Tail3; dsimp only [RustVecU8Own]
-  rw [Carbon.sepExists_sepConj_left]; refine Entails.trans ?_ (sepExists_intro _ cap); rw [Carbon.sepExists_sepConj_left]; refine Entails.trans ?_ (sepExists_intro _ buf)
+  rw [AtomSep.sepExists_sepConj_left]; refine Entails.trans ?_ (sepExists_intro _ cap); rw [AtomSep.sepExists_sepConj_left]; refine Entails.trans ?_ (sepExists_intro _ buf)
   rw [sepConj_assoc, pure_eq_emp hp24, emp_sepConj]; sep_perm
 
 @[expose] def ppkIdTag (optId : Option (BitVec 32)) : BitVec 32 :=
@@ -487,7 +498,7 @@ theorem ppkIdField_pack (r : BitVec 64) (optId : Option (BitVec 32)) (padId : Li
 theorem dec_clone_receiver_loop {PoolHeap : Nat → Nat → SepProp}
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (m : MallocngIface onExit pl) (hpool : RatchetSmallPoolFor PoolHeap onExit pl ctx m)
-    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHrmLoadedCtx pl)
+    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl)
     (rb0 : MachineRegs) (spF dstBase : BitVec 64) (rem : Nat)
     (hsp_al : spF.toNat % 16 = 0) (hstk : 208 + m.mallocStackNeed ≤ rem) (hsret_bnd : (spF + 0x610#64).toNat + 104 ≤ 2 ^ 64) :
     ∀ (chs : List ProtoChainData) (doneBytes totBytes pa sa : Nat) (srcCur : BitVec 64) (rb : MachineRegs) (Frame : SepProp) (post : BitVec 64 → SepProp),
@@ -516,7 +527,7 @@ theorem dec_clone_receiver_loop {PoolHeap : Nat → Nat → SepProp}
     have hdst_split : ptsToUninit (dstBase + BitVec.ofNat 64 doneBytes) (104 * (ch :: rest).length) =
         (ptsToUninit (dstBase + BitVec.ofNat 64 doneBytes) 104 ∗ ptsToUninit (dstBase + BitVec.ofNat 64 (doneBytes + 104)) (104 * rest.length)) := by
       have hm : 104 * (ch :: rest).length = 104 + 104 * rest.length := by simp [Nat.mul_add]; omega
-      rw [hm, Carbon.ptsToUninit_add (by simp at htot; omega), BitVec.add_assoc, ← BitVec.ofNat_add]
+      rw [hm, AtomSep.ptsToUninit_add (by simp at htot; omega), BitVec.add_assoc, ← BitVec.ofNat_add]
     rw [hdst_split]
     refine reaches_with_decSub decWin0200Atom 0x0200 0x1b0 hpl hctx decWin0200Atom_ok rfl fun hsub hven => ?_
     have _ := hsub; have _ := hven decWin0200Atom.id 0x1c8; have _ := hsp_al; have _ := hstk
@@ -596,7 +607,7 @@ set_option maxHeartbeats 400000 in
 theorem dec_clone_stage1a {PoolHeap : Nat → Nat → SepProp}
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (m : MallocngIface onExit pl) (hpool : RatchetSmallPoolFor PoolHeap onExit pl ctx m)
-    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHrmLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (rb0 rb : MachineRegs) (spF : BitVec 64) (rem pa sa : Nat) (sd : ProtoSessionData)
     (Frame : SepProp) (post : BitVec 64 → SepProp)
     (hsp_al : spF.toNat % 16 = 0) (hstk : 208 + m.mallocStackNeed ≤ rem) (hcl_bnd : SessionStructureCloneBounded sd)
@@ -668,7 +679,7 @@ theorem dec_clone_stage1a {PoolHeap : Nat → Nat → SepProp}
       · let o3 := rb_ret.x0; rw [ofNat64_toNat (by omega)]
         refine reaches_strip_alloc_pure (o := o3) (n := sd.rootKey.length) (by sep_frame; exact Entails.rfl) fun ho3Ne _ ho3Bnd => ?_
         sym_steps 3; obtain ⟨_, _, _⟩ := memcpy_u8_pure hm3 ho3Bnd hbnd_3
-        sym_call (liftDecSymOk decWin0200Atom 0x0200 (memcpy_in_hrm .full sd.rootKey hpl hctx))
+        sym_call (liftDecSymOk decWin0200Atom 0x0200 (memcpy_in_rd .full sd.rootKey hpl hctx))
         have hs2c := simdV10To15Eq_step hs2b ‹CalleeSavedPreserved _ _›
         sym_steps 1; exit_dec_sub pl ctx 0x308#64; sym_bind_regs rb3
         have hp3 : pa2 - mallocPhysCost sd.rootKey.length = pa - stage1aPhys sd := by rw [← hp_end]; simp [vecU8ClonePhysCost, h30]
@@ -726,7 +737,7 @@ theorem dec_clone_stage1a {PoolHeap : Nat → Nat → SepProp}
       · let o2 := rb_ret.x0; rw [ofNat64_toNat (by omega)]
         refine reaches_strip_alloc_pure (o := o2) (n := sd.remoteIdentityPublic.length) (by sep_frame; exact Entails.rfl) fun ho2Ne _ ho2Bnd => ?_
         sym_steps 3; obtain ⟨_, _, _⟩ := memcpy_u8_pure hm2 ho2Bnd hbnd_2
-        sym_call (liftDecSymOk decWin0200Atom 0x0200 (memcpy_in_hrm .full sd.remoteIdentityPublic hpl hctx))
+        sym_call (liftDecSymOk decWin0200Atom 0x0200 (memcpy_in_rd .full sd.remoteIdentityPublic hpl hctx))
         have hs1c := simdV10To15Eq_step hs1b ‹CalleeSavedPreserved _ _›; sym_steps 1
         have hp2 : pa2 = pa1 - mallocPhysCost sd.remoteIdentityPublic.length := by simp [pa2, vecU8ClonePhysCost, h20]
         have hs2_eq : sa2 = sa1 - mallocSlotsCost sd.remoteIdentityPublic.length := by simp [sa2, vecU8CloneSlotsCost, h20]
@@ -790,7 +801,7 @@ theorem dec_clone_stage1a {PoolHeap : Nat → Nat → SepProp}
       · let o1 := rb_ret.x0; rw [ofNat64_toNat (by omega)]
         refine reaches_strip_alloc_pure (o := o1) (n := sd.localIdentityPublic.length) (by sep_frame; exact Entails.rfl) fun ho1Ne _ ho1Bnd => ?_
         sym_steps 3; obtain ⟨_, _, _⟩ := memcpy_u8_pure hm1 ho1Bnd hbnd_1
-        sym_call (liftDecSymOk decWin0200Atom 0x0200 (memcpy_in_hrm .full sd.localIdentityPublic hpl hctx))
+        sym_call (liftDecSymOk decWin0200Atom 0x0200 (memcpy_in_rd .full sd.localIdentityPublic hpl hctx))
         have hs0c := simdV10To15Eq_step hs0b ‹CalleeSavedPreserved _ _›; sym_steps 1
         have hp1 : pa1 = pa - mallocPhysCost sd.localIdentityPublic.length := by simp [pa1, vecU8ClonePhysCost, h10]
         have hs1_eq : sa1 = sa - mallocSlotsCost sd.localIdentityPublic.length := by simp [sa1, vecU8CloneSlotsCost, h10]

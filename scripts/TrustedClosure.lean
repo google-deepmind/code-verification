@@ -41,19 +41,17 @@ structure Headline where
 which lives in `Computational.Theorems.Main`). The first entry is the main headline used for
 per-file report tables. -/
 def defaultHeadlines : Array Headline := #[
-  -- Lemma 1: model-level PQXDH correctness, one-key key indistinguishability, and one-key
-  -- first-message `Auth` under a δ-correct KEM (`PqxdhCorrectAndSecureAbstractδ`)
+  -- Lemma 1: PQXDH correctness, one-key key indistinguishability, and first-message authentication
   ⟨"L1", `SignalPqxdh.Security.headlineδ, `Computational.Theorems.Lemmas⟩,
-  -- Lemma 2: Double Ratchet + SPQR V1 single-session security (`SessionSecureAbstract`)
+  -- Lemma 2: Double Ratchet + SPQR V1 single-session security
   ⟨"L2", `CryptoVerification.E2E.session_secure, `Computational.Theorems.Lemmas⟩,
-  -- Lemma 3: multi-session model composition (`ModelSecureAbstract`)
+  -- Lemma 3: multi-session model composition
   ⟨"L3", `CryptoVerification.E2E.model_secure_abstract, `Computational.Theorems.Lemmas⟩,
-  -- Round-3 CRYSTALS-Kyber-1024 `δ_kem = ε + 1 / 2^112` under `KyberNoiseGap ε`
+  -- Round-3 Kyber-1024 decapsulation-failure correctness
   ⟨"KyberDelta", `CryptoVerification.E2E.kyber1024_kem_delta_correct, `Computational.Theorems.Lemmas⟩
 ]
 
-/-- OPEN headline propositions (empty: all four abstract word-RAM headlines `L1`, `L2`, `L3`, and
-`Main` are now promoted theorems in `Computational/Theorems/{Lemmas,Main}.lean`). -/
+/-- Open headline propositions not yet proved in `Computational/Theorems/` (currently empty). -/
 def openHeadlineDefs : Array Headline := #[]
 
 /-- Statement files forming tier `T` (`Computational/docs/TRUSTED_BASE.md` §1). Files from which
@@ -64,16 +62,17 @@ def defaultStatementFiles : Array String := #[
   "LibsignalBinary/Specifications/LibsignalE2E/PqxdhModelLink.lean",
   "LibsignalBinary/Specifications/LibsignalE2E/PqxdhCorrectModel.lean",
   "Computational/Specifications/Pqxdh/Security/HeadlineClean.lean",
-  "Computational/Specifications/Pqxdh/Security/HeadlineHndlClean.lean",
+  "Computational/Specifications/Pqxdh/Security/ReadableHeadline.lean",
   "Computational/Specifications/Pqxdh/Security/Auth/Game.lean",
   "Computational/Specifications/Pqxdh/Bound.lean",
   "Computational/Specifications/Pqxdh/Game.lean",
   "Computational/Specifications/Assumptions/Assumptions.lean",
-  "Computational/Specifications/Assumptions/HndlAssumptions.lean",
   "LibsignalBinary/Specifications/SignalPqxdh/Model.lean",
   "Computational/Specifications/Session/PrimOracle.lean",
   "Computational/Specifications/Session/HeadlineClean.lean",
+  "Computational/Specifications/Session/ReadableHeadline.lean",
   "Computational/Specifications/Composition/HeadlineClean.lean",
+  "Computational/Specifications/Composition/ReadableHeadline.lean",
   "Computational/Specifications/Game/ModelIface.lean",
   "LibsignalBinary/Specifications/SignalSession/Run.lean",
   "LibsignalBinary/Specifications/SignalSession/PqDir.lean",
@@ -87,6 +86,9 @@ def defaultStatementFiles : Array String := #[
   "Computational/Specifications/LibsignalCli/HeadlineClean.lean",
   "Computational/Specifications/LibsignalCli/ConcreteProfiles.lean",
   "Computational/Specifications/LibsignalCli/HeadlineKeygenClean.lean",
+  "Computational/Specifications/LibsignalCli/ReadableCommon.lean",
+  "Computational/Specifications/LibsignalCli/ReadableHeadlines.lean",
+  "Computational/Specifications/LibsignalCli/ConcreteBenchmark.lean",
   "LibsignalBinary/Specifications/SignalSession/CliBinaryPq.lean",
   "LibsignalBinary/Specifications/SignalSession/CliElf.lean"
 ]
@@ -142,9 +144,8 @@ structure Config where
   /-- Run self-tests for `pinnedPremiseStops`, Rule 5 proof-tree rejection, and
   `checkPinnedPremiseStop`. -/
   selfTestPinnedStop : Bool := false
-  /-- Also audit `openHeadlineDefs` (`L1_OPEN`–`Main_OPEN`) so OPEN word-RAM statement closures
-  retain honest trust banners and Rule 5 proof-tree checks; disabled for `--symbolic` and
-  single-theorem `--headline` runs. -/
+  /-- Also audit `openHeadlineDefs` so any unpromoted statement closures keep accurate trust
+  banners and Rule 5 checks; disabled for `--symbolic` and single-theorem `--headline` runs. -/
   includeOpenHeadlines : Bool := true
 
 def fileToModule (path : String) : Name :=

@@ -39,11 +39,11 @@ namespace LibsignalBinary.Proofs.Cli.StoresDefs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac AbiSpec emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   fdCredit fsEntries ValidRelFilePath cStringOfBytes
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost
@@ -505,13 +505,7 @@ pad + `SPE` at `+8..+56` + `16` B tail on `Err`. -/
     RustVecU8Own m.Block sretPtr .full (decimalBytes id.toNat) ∗
     m.Heap (physAvail - DECIMAL_PHYS) (slotsAvail - DECIMAL_SLOTS)
 
-theorem decimalSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr : BitVec 64) (id : BitVec 32) (pa sa : Nat) :
-    (decimalSpec m sretPtr id pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem decimalSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr : BitVec 64) (id : BitVec 32) (pa sa : Nat) :
-    (decimalSpec m sretPtr id pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames decimalSpec
 
 /-- `libsignal_cli::stores::path(sretPtr @ x0, dirPtr @ x1, dirLen @ x2, namePtr @ x3, nameLen @ x4)`. -/
 @[expose] def pathSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -532,17 +526,7 @@ theorem decimalSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     ptsTo dirPtr dqDir dirBytes ∗ ptsTo namePtr dqName nameBytes ∗
     m.Heap (physAvail - PATH_PHYS) (slotsAvail - PATH_SLOTS)
 
-theorem pathSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr dirPtr namePtr : BitVec 64) (dqD dqN : Dfrac)
-    (d n : List (BitVec 8)) (pa sa : Nat) :
-    (pathSpec m sretPtr dirPtr namePtr dqD dqN d n pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem pathSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr dirPtr namePtr : BitVec 64) (dqD dqN : Dfrac)
-    (d n : List (BitVec 8)) (pa sa : Nat) :
-    (pathSpec m sretPtr dirPtr namePtr dqD dqN d n pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames pathSpec
 
 /-- `libsignal_cli::stores::address_text(sretPtr @ x0, addrPtr @ x1) -> String`. -/
 @[expose] def addressTextSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -559,17 +543,7 @@ theorem pathSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     CliAddressRef m.Block addrPtr dqAddr nameBytes devId ∗
     m.Heap (physAvail - ADDR_TEXT_PHYS) (slotsAvail - ADDR_TEXT_SLOTS)
 
-theorem addressTextSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr addrPtr : BitVec 64) (dq : Dfrac)
-    (nm : List (BitVec 8)) (dev : BitVec 8) (pa sa : Nat) :
-    (addressTextSpec m sretPtr addrPtr dq nm dev pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem addressTextSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr addrPtr : BitVec 64) (dq : Dfrac)
-    (nm : List (BitVec 8)) (dev : BitVec 8) (pa sa : Nat) :
-    (addressTextSpec m sretPtr addrPtr dq nm dev pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames addressTextSpec
 
 /-- `libsignal_cli::stores::decode_kyber_pre_key(sretPtr @ x0, slicePtr @ x1, sliceLen @ x2)` (`88` B). -/
 @[expose] def decodeKyberPreKeySpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -587,17 +561,7 @@ theorem addressTextSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPl
     ptsTo slicePtr dqSlice bs ∗
     m.Heap (physAvail - DECODE_SPK_PHYS) (slotsAvail - DECODE_SPK_SLOTS)
 
-theorem decodeKyberPreKeySpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa : Nat) :
-    (decodeKyberPreKeySpec m sretPtr slicePtr dq bs pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem decodeKyberPreKeySpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) (pa sa : Nat) :
-    (decodeKyberPreKeySpec m sretPtr slicePtr dq bs pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames decodeKyberPreKeySpec
 
 /-- Pure in-memory hit contract for `Dir::get` (requires zero FS / `fdCredit` / `ErrnoOwn`). -/
 @[expose] def dirGetHitSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -620,17 +584,7 @@ theorem decodeKyberPreKeySpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : 
     ptsTo namePtr dqName nameBytes ∗
     m.Heap (physAvail - optAllocPhysCost valBytes.length) (slotsAvail - optAllocSlotsCost valBytes.length)
 
-theorem dirGetHitSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr dirPtr pathPtr namePtr : BitVec 64) (pathLen : Nat)
-    (dqD dqN : Dfrac) (ch : List (List (BitVec 8) × List (BitVec 8))) (nm v : List (BitVec 8)) (pa sa : Nat) :
-    (dirGetHitSpec m sretPtr dirPtr pathPtr namePtr pathLen dqD dqN ch nm v pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dirGetHitSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr dirPtr pathPtr namePtr : BitVec 64) (pathLen : Nat)
-    (dqD dqN : Dfrac) (ch : List (List (BitVec 8) × List (BitVec 8))) (nm v : List (BitVec 8)) (pa sa : Nat) :
-    (dirGetHitSpec m sretPtr dirPtr pathPtr namePtr pathLen dqD dqN ch nm v pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dirGetHitSpec
 
 /-- Unified `Dir::get` contract across in-memory hits, missing disk files, existing disk files
 (`≤ FILE_CAP`), and over-cap disk files (`> FILE_CAP` -> `Err(SPE)`). -/
@@ -661,19 +615,7 @@ theorem dirGetHitSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     fdCredit 1 ∗ fsEntries dqFs entries ∗
     m.Heap (physAvail - DIR_GET_PHYS) (slotsAvail - DIR_GET_SLOTS)
 
-theorem dirGetSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr dirPtr pathPtr namePtr : BitVec 64)
-    (dqD dqP dqN dqF : Dfrac) (ent : FsPath → Option FsEntry) (db : List (BitVec 8))
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (nm : List (BitVec 8)) (pa sa : Nat) :
-    (dirGetSpec m sretPtr dirPtr pathPtr namePtr dqD dqP dqN dqF ent db ch nm pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dirGetSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr dirPtr pathPtr namePtr : BitVec 64)
-    (dqD dqP dqN dqF : Dfrac) (ent : FsPath → Option FsEntry) (db : List (BitVec 8))
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (nm : List (BitVec 8)) (pa sa : Nat) :
-    (dirGetSpec m sretPtr dirPtr pathPtr namePtr dqD dqP dqN dqF ent db ch nm pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dirGetSpec
 
 /-- `Dir::put::<String>(dirPtr @ x0, keyStringPtr @ x1, valVecPtr @ x2)`. -/
 @[expose] def dirPutStringSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -699,17 +641,7 @@ theorem dirGetSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     m.Heap (physAvail - Nat.max (mallocPhysCost 192) (reallocPhysCost growReq))
       (slotsAvail - Nat.max (mallocSlotsCost 192) (reallocSlotsCost growReq))
 
-theorem dirPutStringSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (dirPtr pathPtr kPtr vPtr : BitVec 64) (pl_len : Nat)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (nm v : List (BitVec 8)) (pa sa : Nat) :
-    (dirPutStringSpec m dirPtr pathPtr kPtr vPtr pl_len ch nm v pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dirPutStringSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (dirPtr pathPtr kPtr vPtr : BitVec 64) (pl_len : Nat)
-    (ch : List (List (BitVec 8) × List (BitVec 8))) (nm v : List (BitVec 8)) (pa sa : Nat) :
-    (dirPutStringSpec m dirPtr pathPtr kPtr vPtr pl_len ch nm v pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dirPutStringSpec
 
 /-- `Dir::put::<&str>(dirPtr @ x0, keyPtr @ x1, keyLen @ x2, valVecPtr @ x3)`. -/
 @[expose] def dirPutStrSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -741,16 +673,6 @@ theorem dirPutStringSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkP
     m.Heap (physAvail - (keyCost + Nat.max (mallocPhysCost 192) (reallocPhysCost growReq)))
       (slotsAvail - (keySlots + Nat.max (mallocSlotsCost 192) (reallocSlotsCost growReq)))
 
-theorem dirPutStrSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (dirPtr pathPtr kPtr vPtr : BitVec 64) (pl_len : Nat)
-    (dqK : Dfrac) (ch : List (List (BitVec 8) × List (BitVec 8))) (nm v : List (BitVec 8)) (pa sa : Nat) :
-    (dirPutStrSpec m dirPtr pathPtr kPtr vPtr pl_len dqK ch nm v pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem dirPutStrSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (dirPtr pathPtr kPtr vPtr : BitVec 64) (pl_len : Nat)
-    (dqK : Dfrac) (ch : List (List (BitVec 8) × List (BitVec 8))) (nm v : List (BitVec 8)) (pa sa : Nat) :
-    (dirPutStrSpec m dirPtr pathPtr kPtr vPtr pl_len dqK ch nm v pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dirPutStrSpec
 
 end LibsignalBinary.Proofs.Cli.StoresDefs

@@ -5,7 +5,7 @@
 // Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Parser for `Carbon.ObjLink` `*Atoms.lean` + companion `*Atoms.bin` files.
+//! Parser for `AtomSep.ObjLink` `*Atoms.lean` + companion `*Atoms.bin` files.
 
 use anyhow::{Context, Result, bail};
 use regex::Regex;
@@ -22,7 +22,7 @@ pub enum TargetRef {
 }
 
 impl TargetRef {
-    /// Emit Lean `Carbon.ObjLink.TargetRef` syntax:
+    /// Emit Lean `AtomSep.ObjLink.TargetRef` syntax:
     /// `.sym "<name>" <bool>` or `.atom <id_expr> <sec_off>`.
     pub fn to_lean(&self) -> String {
         match self {
@@ -284,13 +284,13 @@ impl RodataStore {
 
 static CODE_HDR_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^(?:@\[expose\]\s+)?(?:public\s+)?def\s+([A-Za-z0-9_']+)Atom\s*:\s*(?:Carbon\.ObjLink\.)?CodeAtom\s*:=",
+        r"^(?:@\[expose\]\s+)?(?:public\s+)?def\s+([A-Za-z0-9_']+)Atom\s*:\s*(?:AtomSep\.ObjLink\.)?CodeAtom\s*:=",
     )
     .unwrap()
 });
 static DATA_HDR_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^(?:@\[expose\]\s+)?(?:public\s+)?def\s+([A-Za-z0-9_']+)Atom\s*:\s*Carbon\.ObjLink\.ObjDataAtom\s*:=",
+        r"^(?:@\[expose\]\s+)?(?:public\s+)?def\s+([A-Za-z0-9_']+)Atom\s*:\s*AtomSep\.ObjLink\.ObjDataAtom\s*:=",
     )
     .unwrap()
 });
@@ -448,7 +448,7 @@ pub fn parse_atoms_str(src: &str) -> Result<Vec<ParsedCodeAtom>> {
     Ok(out)
 }
 
-/// Parse all `Carbon.ObjLink.ObjDataAtom` definitions from an `*Atoms.lean` source string.
+/// Parse all `AtomSep.ObjLink.ObjDataAtom` definitions from an `*Atoms.lean` source string.
 pub fn parse_data_atoms_str(src: &str) -> Result<Vec<ParsedDataAtom>> {
     let mut out = Vec::new();
     let lines: Vec<&str> = src.lines().collect();
@@ -640,4 +640,45 @@ pub fn find_atom_with_exports<'a>(
 /// Find a code atom by exact identifier (with or without `Atom` suffix) or debugName substring.
 pub fn find_atom<'a>(atoms: &'a [ParsedCodeAtom], query: &str) -> Result<&'a ParsedCodeAtom> {
     find_atom_with_exports(atoms, &BTreeMap::new(), query)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_atomsep_headers() {
+        let src = r#"
+@[expose] def new_fnAtom : AtomSep.ObjLink.CodeAtom := {
+  id := { unit := "u.o", idx := 0 }
+  debugName := ".text.new_fn"
+  align := 4
+  bytes := [0xc0#8, 0x03#8, 0x5f#8, 0xd6#8]
+  relocs := []
+}
+@[expose] def bare_fnAtom : CodeAtom := {
+  id := { unit := "u.o", idx := 1 }
+  debugName := ".text.bare_fn"
+  align := 4
+  bytes := [0xc0#8, 0x03#8, 0x5f#8, 0xd6#8]
+  relocs := []
+}
+@[expose] def new_roAtom : AtomSep.ObjLink.ObjDataAtom := {
+  id := { unit := "u.o", idx := 2 }
+  debugName := ".rodata.new_ro"
+  kind := .rodata
+  align := 4
+  size := 4
+  initBytes := [0x01#8, 0x02#8, 0x03#8, 0x04#8]
+  relocs := []
+}
+"#;
+        let code = parse_atoms_str(src).unwrap();
+        let code_names: Vec<&str> = code.iter().map(|a| a.ident.as_str()).collect();
+        assert_eq!(code_names, vec!["new_fn", "bare_fn"]);
+
+        let data = parse_data_atoms_str(src).unwrap();
+        let data_names: Vec<&str> = data.iter().map(|a| a.ident.as_str()).collect();
+        assert_eq!(data_names, vec!["new_ro"]);
+    }
 }

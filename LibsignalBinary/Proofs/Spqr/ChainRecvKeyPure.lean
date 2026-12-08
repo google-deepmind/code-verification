@@ -32,14 +32,14 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.ChainRecvKeyPure
 
 open Arm64
-open Carbon (
+open AtomSep (
   AbiSpec Dfrac SepProp Entails
   emp ptsTo ptsToU64 ptsToUninit
   sepExists_intro sepConj_mono_left sepConj_mono_right
   pure_sepConj_intro_left
   ptsTo_append ptsTo_nil ptsToUninit_zero
 )
-open Carbon.Pure (
+open AtomSep.Pure (
   writeSlice leBytes32_word32OfBytesLE word32OfBytesLE_leBytes32 leBytes128_word128OfBytesLE
 )
 open VerifiedLibraries.Mallocng.Pure (
@@ -155,20 +155,6 @@ open LibsignalBinary.Proofs.Spqr.ChainDefs (
       ByteVecResultOwn block sretPtr .full (.error err) ∗
       heap (physAvail - chainRecvKeyPhysCost ch epoch idx)
         (slotsAvail - chainRecvKeySlotsCost ch epoch idx)
-
-theorem chainRecvKeySpec_frameX16 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr selfPtr : BitVec 64) (ch : Chain) (epoch : BitVec 64) (idx : BitVec 32)
-    (pa sa cs hs as_ rs fs : Nat) :
-    (chainRecvKeySpec F heap block sretPtr selfPtr ch epoch idx pa sa cs hs as_ rs fs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem chainRecvKeySpec_frameX30 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr selfPtr : BitVec 64) (ch : Chain) (epoch : BitVec 64) (idx : BitVec 32)
-    (pa sa cs hs as_ rs fs : Nat) :
-    (chainRecvKeySpec F heap block sretPtr selfPtr ch epoch idx pa sa cs hs as_ rs fs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-! ## 2. Allocator Cost Bounds & Magic-Constant Division Identities -/
 
@@ -368,9 +354,9 @@ theorem swap_remove_writeSlice_eq (self : KeyHistory) (i : Nat) (params : ChainP
   have hp4 : patch4.length = 4 := by simp [patch4]
   have hp32 : patch32.length = 32 := by simp [patch32]
   have hlen1 : (writeSlice self.data (i + 32) patch4).length = self.data.length :=
-    Carbon.Pure.writeSlice_length (by omega)
+    AtomSep.Pure.writeSlice_length (by omega)
   have hlen2 : updated.length = self.data.length :=
-    (Carbon.Pure.writeSlice_length (by rw [hlen1]; omega)).trans hlen1
+    (AtomSep.Pure.writeSlice_length (by rw [hlen1]; omega)).trans hlen1
   refine ⟨hlen2, ?_⟩
   have hupd_eq :
       updated = self.data.take i ++ (self.data.drop newEnd) ++ self.data.drop (i + 36) := by
@@ -432,7 +418,7 @@ theorem pack_recvKey_ok_empty (block : BitVec 64 → Nat → SepProp)
       (0 : Nat) < 2 ^ 63 ∧ (1#64 : BitVec 64) ≠ 0#64 ∧ (1#64 : BitVec 64).toNat + 0 ≤ 2 ^ 64 :=
     ⟨hvec_bnd, by simp, by decide, by decide, by decide⟩
   refine Entails.trans ?_ (sepConj_mono_right _ (pure_sepConj_intro_left hphi Entails.rfl))
-  simp only [List.length_nil, ite_true, Carbon.sepConj_emp]
+  simp only [List.length_nil, ite_true, AtomSep.sepConj_emp]
   sep_perm
 
 theorem pack_recvKey_ok_32 (block : BitVec 64 → Nat → SepProp)
@@ -466,7 +452,7 @@ theorem pack_recvKey_ok_32 (block : BitVec 64 → Nat → SepProp)
     ⟨hvec_bnd, by omega, by decide, hout_ne, hout_bnd⟩
   refine Entails.trans ?_ (sepConj_mono_right _ (pure_sepConj_intro_left hphi Entails.rfl))
   simp only [hkey_len, show ¬ (32 = 0) by decide, Nat.sub_self, ptsToUninit_zero,
-    ite_false, ite_true, Carbon.emp_sepConj]
+    ite_false, ite_true, AtomSep.emp_sepConj]
   sep_perm
 
 private theorem list_extract_mid {α : Type} {a b c : List α} {s e : Nat}

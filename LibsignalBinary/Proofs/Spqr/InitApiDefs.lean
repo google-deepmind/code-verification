@@ -40,15 +40,15 @@ namespace LibsignalBinary.Proofs.Spqr.InitApiDefs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   emp ptsTo ptsToU8 ptsToU64 ptsToUninit
   ptsTo_append ptsToUninit_zero
   sepConj_assoc sepConj_emp emp_sepConj sepConj_mono sepConj_mono_right
   sepExists_intro pure_sepConj_intro_left
 )
-open Carbon.Pure (leBytes128_word128OfBytesLE)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.Pure (leBytes128_word128OfBytesLE)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ MMAP_THRESHOLD mallocPhysCost mallocSlotsCost
@@ -186,23 +186,7 @@ consuming `SpqrByteVecOwn` at `x1` and writing `AuthenticatorOwn` (`ep = 1`) at 
       ptsToUninit rootKeyVecPtr 24 ∗
       heap physAfter slotsAfter
 
-@[simp]
-theorem authNewSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (outPtr rootKeyVecPtr : BitVec 64) (rootKey : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (authNewSpec F heap block outPtr rootKeyVecPtr rootKey
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem authNewSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (outPtr rootKeyVecPtr : BitVec 64) (rootKey : List (BitVec 8))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (authNewSpec F heap block outPtr rootKeyVecPtr rootKey
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames authNewSpec
 
 /-! ## 2. Budgets & Pure Refinement Bridges -/
 
@@ -468,7 +452,7 @@ theorem ptsTo_48_split_add (b o : BitVec 64) {bs : List (BitVec 8)} (h : bs.leng
        ptsTo (b + (o + 32#64)) .full (leBytes128 (word128OfBytesLE bs 32))) := by
   conv_lhs => rw [bytes_48_eq h]
   rw [ptsTo_append (by simp), ptsTo_append (by simp)]
-  simp only [Carbon.Pure.leBytes128_length, BitVec.add_assoc]
+  simp only [AtomSep.Pure.leBytes128_length, BitVec.add_assoc]
   rfl
 
 private theorem pack_empty_sortedSetPt (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64)
@@ -512,7 +496,7 @@ private theorem sortedSetSliceOwn_append (block : BitVec 64 → Nat → SepProp)
       omega
     rw [hbv] at ih
     dsimp only [List.cons_append, SortedSetSliceOwn, List.length_cons]
-    rw [Carbon.sepConj_assoc, ih]
+    rw [AtomSep.sepConj_assoc, ih]
 
 private theorem pack_sortedSetPt_pair_at (block : BitVec 64 → Nat → SepProp)
     (b o o8 o24 o40 : BitVec 64)

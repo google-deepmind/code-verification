@@ -35,8 +35,8 @@ namespace VerifiedLibraries.FrcCli
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.Mallocng
 
 /-- Stack headroom (`64 + max malloc (max realloc (max read free))`) required by `frc_read_all`. -/
@@ -86,17 +86,7 @@ def frcReadAllSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         stdinStream rest ∗
         m.Heap endPhys endSlots)
 
-theorem frcReadAllSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (stdio : FrcStdioIface onExit pl)
-    (stdin : List (BitVec 8)) (maxIn codecPhys codecSlots physInit slotsInit : Nat) :
-    (frcReadAllSpec m stdio stdin maxIn codecPhys codecSlots physInit slotsInit).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem frcReadAllSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (stdio : FrcStdioIface onExit pl)
-    (stdin : List (BitVec 8)) (maxIn codecPhys codecSlots physInit slotsInit : Nat) :
-    (frcReadAllSpec m stdio stdin maxIn codecPhys codecSlots physInit slotsInit).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames frcReadAllSpec
 
 /-- Pure veneer-absence side conditions for `frc_read_allAtom`. Every field defaults to `by decide`. -/
 structure FrcReadAllPlacement (pl : LinkPlacement) : Prop where
@@ -300,7 +290,7 @@ private theorem readAll_too_long_at_0xa0
       x25 := rb0.x25, x26 := rb0.x26, x27 := rb0.x27, x28 := rb0.x28,
       x29 := sp', sp := sp' }
   have hrb : rb = rb1 := by
-    rw [Carbon.MachineRegs.eta_eq rb, hf.x19_eq, hf.x20_eq, hf.x21_eq, hx22,
+    rw [AtomSep.MachineRegs.eta_eq rb, hf.x19_eq, hf.x20_eq, hf.x21_eq, hx22,
       hf.x25_eq, hf.x26_eq, hf.x27_eq, hf.x28_eq, hf.x29_eq, hf.sp_eq]
   have hf' : ReadAllFramePreserved rb0 rb1 := hrb ▸ hf
   rw [hrb]
@@ -461,7 +451,7 @@ private theorem readAll_at_0x60
       x25 := rb0.x25, x26 := rb0.x26, x27 := rb0.x27, x28 := rb0.x28,
       x29 := sp', sp := sp' }
   have hrb : rb = rb1 := by
-    rw [Carbon.MachineRegs.eta_eq rb, hf.x19_eq, hf.x20_eq, hf.x21_eq, hx22, hx23, hx24,
+    rw [AtomSep.MachineRegs.eta_eq rb, hf.x19_eq, hf.x20_eq, hf.x21_eq, hx22, hx23, hx24,
       hf.x25_eq, hf.x26_eq, hf.x27_eq, hf.x28_eq, hf.x29_eq, hf.sp_eq]
   have hf' : ReadAllFramePreserved rb0 rb1 := hrb ▸ hf
   rw [hrb]
@@ -744,7 +734,7 @@ private theorem readAll_iter_at_0x38
       x23 := BitVec.ofNat 64 (Pure.readAllCap k), x24 := BitVec.ofNat 64 acc.length,
       x29 := sp', sp := sp' }
   have hrb : rb = rb1 := by
-    rw [Carbon.MachineRegs.eta_eq rb, hf.x19_eq, hf.x20_eq, hf.x21_eq.trans hx2_maxIn,
+    rw [AtomSep.MachineRegs.eta_eq rb, hf.x19_eq, hf.x20_eq, hf.x21_eq.trans hx2_maxIn,
       hx22, hx23, hx24, hf.x29_eq, hf.sp_eq]
   have hf' : ReadAllFramePreserved rb0 rb1 := hrb ▸ hf
   rw [hrb]

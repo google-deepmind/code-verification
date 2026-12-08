@@ -107,7 +107,7 @@ pub fn resolve_perturb_layout_bytes(
 
 #[derive(Parser, Debug)]
 #[command(
-    about = "Extract fine-grained relocatable AArch64 section atoms (`Carbon.ObjLink`) and ELF64 placement witnesses to Lean 4.",
+    about = "Extract fine-grained relocatable AArch64 section atoms (`AtomSep.ObjLink`) and ELF64 placement witnesses to Lean 4.",
     after_help = "Additional subcommands (dispatched directly):\n  layout          Print DWARF struct/union layouts (`rust-obj2lean layout --help`)\n\nEnvironment variables:\n  RUST_OBJ2LEAN_PERTURB_BYTES=<BYTES>  Fallback for `--perturb-layout <BYTES>` when not set on the CLI.\n\nExamples:\n  tools/target/release/rust-obj2lean --config CaseStudies/<Campaign>/Implementation/translation.toml\n  tools/target/release/rust-obj2lean --check --only MyTarget\n  tools/target/release/rust-obj2lean print-cflags\n  tools/target/release/rust-obj2lean layout path/to/file.o MyStruct"
 )]
 pub struct Cli {
@@ -117,7 +117,7 @@ pub struct Cli {
     pub config: Vec<PathBuf>,
 
     /// Output base directory for generated `.lean` files (resolves each target's relative `lean_file` under `<DIR>`).
-    #[arg(long = "out-dir", visible_alias = "out-root", value_name = "DIR", global = true)]
+    #[arg(long = "out-dir", alias = "out-root", value_name = "DIR", global = true)]
     pub out_dir: Option<PathBuf>,
 
     /// Explicit output `.lean` file path when exporting a single target.
@@ -166,11 +166,11 @@ pub struct Cli {
     pub check: bool,
 
     /// Print the verification-friendly C compiler flags (`NATIVE_CFLAGS`) and exit.
-    #[arg(long = "print-cflags")]
+    #[arg(long = "print-cflags", hide = true)]
     pub print_cflags: bool,
 
     /// Print the verification-friendly C++ compiler flags (`NATIVE_CFLAGS` + `NATIVE_CXX_EXTRA_FLAGS`) and exit.
-    #[arg(long = "print-cxxflags")]
+    #[arg(long = "print-cxxflags", hide = true)]
     pub print_cxxflags: bool,
 
     /// Only export the named target(s) from the translation config(s).
@@ -183,7 +183,7 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum CommandName {
-    /// Export fine-grained `Carbon.ObjLink` atoms (and optional ELF64 placement witnesses) to Lean 4 (default).
+    /// Export fine-grained `AtomSep.ObjLink` atoms (and optional ELF64 placement witnesses) to Lean 4 (default).
     #[command(
         after_help = "Examples:\n  tools/target/release/rust-obj2lean export --config CaseStudies/<Campaign>/Implementation/translation.toml\n  tools/target/release/rust-obj2lean export --check --only MyTarget"
     )]
@@ -228,6 +228,11 @@ pub enum CommandName {
         #[arg(long = "require-export", value_name = "SYM")]
         require_exports: Vec<String>,
 
+        /// Carve linked read-only unwind tables (`.eh_frame_hdr`, `.eh_frame`, `.gcc_except_table`)
+        /// as `StaticAtomKind.rawRoSlice` entries in the placement witness.
+        #[arg(long = "carve-unwind-tables")]
+        carve_unwind_tables: bool,
+
         /// Do not write: fail if `--placement-out` differs from disk.
         #[arg(long)]
         check: bool,
@@ -235,14 +240,14 @@ pub enum CommandName {
     /// Print the verification-friendly C compiler flags (`NATIVE_CFLAGS`), space-separated.
     #[command(
         name = "print-cflags",
-        visible_alias = "cflags",
+        alias = "cflags",
         after_help = "Examples:\n  tools/target/release/rust-obj2lean print-cflags"
     )]
     PrintCflags,
     /// Print the verification-friendly C++ compiler flags (`NATIVE_CFLAGS` + `NATIVE_CXX_EXTRA_FLAGS`), space-separated.
     #[command(
         name = "print-cxxflags",
-        visible_alias = "cxxflags",
+        alias = "cxxflags",
         after_help = "Examples:\n  tools/target/release/rust-obj2lean print-cxxflags"
     )]
     PrintCxxflags,
@@ -293,6 +298,10 @@ pub struct TranslationConfig {
     /// separate 4 KiB pages (`DataLayout::PageSeparated`; default `false` = `DataLayout::Interleaved`).
     #[serde(default)]
     pub page_separate_data: bool,
+    /// Opt in to skipping `.gcc_except_table*` LSDA sections during per-object atom extraction
+    /// for C++ exception-handling targets (carved at link time via `place-elf --carve-unwind-tables`).
+    #[serde(default)]
+    pub allow_exceptions: bool,
     /// Opt in to deprecated legacy `Arm64.Obj.LinkedImage` (`<ObjName>Obj.lean`) emission when
     /// `[placed] placed_only = true` is not set.
     #[serde(default)]
@@ -356,7 +365,7 @@ pub struct TranslationConfig {
     pub externs: Vec<ExternConfig>,
     #[serde(default)]
     pub targets: Vec<TargetConfig>,
-    /// `[atoms]`: fine-grained `Carbon.ObjLink` atom and ELF64 placement witness outputs.
+    /// `[atoms]`: fine-grained `AtomSep.ObjLink` atom and ELF64 placement witness outputs.
     pub atoms: Option<AtomsTomlConfig>,
     /// `[placed]`: optional placement configuration table kept deserializable for `snapshot-link`
     /// and existing `translation.toml` manifests.
@@ -367,7 +376,7 @@ fn default_true() -> bool {
     true
 }
 
-/// `[atoms]`: fine-grained `Carbon.ObjLink` atom and ELF64 placement witness outputs.
+/// `[atoms]`: fine-grained `AtomSep.ObjLink` atom and ELF64 placement witness outputs.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AtomsTomlConfig {
@@ -996,6 +1005,8 @@ pub struct ExportConfig {
     /// Whether to place non-empty `.rodata`, writable `.data`/`.bss`/extern-data, and the GOT on
     /// separate 4 KiB pages (`DataLayout::PageSeparated`; default `false` = `DataLayout::Interleaved`).
     pub page_separate_data: bool,
+    /// Opt in to skipping `.gcc_except_table*` LSDA sections during per-object atom extraction.
+    pub allow_exceptions: bool,
     /// Opt in to deprecated legacy `Arm64.Obj.LinkedImage` (`<ObjName>Obj.lean`) emission when
     /// `[placed] placed_only = true` is not set.
     pub legacy_linked_image: bool,
@@ -2001,6 +2012,7 @@ pub fn load_config(
         emit_symbol_unique_lemmas: cfg.emit_symbol_unique_lemmas,
         slice_stubs_in_code: cfg.slice_stubs_in_code,
         page_separate_data: cfg.page_separate_data,
+        allow_exceptions: cfg.allow_exceptions,
         legacy_linked_image: cfg.legacy_linked_image,
         perturb_layout_bytes,
         title: cfg.title.unwrap_or_else(|| {
@@ -2222,4 +2234,46 @@ pub fn default_config_paths(repo_root: &Path) -> Vec<PathBuf> {
         .iter()
         .map(|rel| normalize_path(&repo_root.join(rel)))
         .collect()
+}
+
+#[cfg(test)]
+mod cli_alias_tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn cli_aliases_work_but_are_hidden_from_help() {
+        let c1 = Cli::try_parse_from(["rust-obj2lean", "--out-root", "out", "cflags"])
+            .expect("--out-root and cflags aliases should parse");
+        assert_eq!(c1.out_dir, Some(PathBuf::from("out")));
+        assert!(matches!(c1.command, Some(CommandName::PrintCflags)));
+
+        let c2 = Cli::try_parse_from(["rust-obj2lean", "cxxflags"])
+            .expect("cxxflags alias should parse");
+        assert!(matches!(c2.command, Some(CommandName::PrintCxxflags)));
+
+        let c3 = Cli::try_parse_from(["rust-obj2lean", "--print-cflags"])
+            .expect("--print-cflags compat flag should parse");
+        assert!(c3.print_cflags);
+
+        let c4 = Cli::try_parse_from(["rust-obj2lean", "--print-cxxflags"])
+            .expect("--print-cxxflags compat flag should parse");
+        assert!(c4.print_cxxflags);
+
+        let help = Cli::command().render_long_help().to_string();
+        assert!(help.contains("--out-dir"));
+        assert!(help.contains("print-cflags"));
+        assert!(help.contains("print-cxxflags"));
+        for hidden in [
+            "[aliases:",
+            "out-root",
+            "--print-cflags",
+            "--print-cxxflags",
+        ] {
+            assert!(
+                !help.contains(hidden),
+                "rust-obj2lean --help should hide `{hidden}`:\n{help}"
+            );
+        }
+    }
 }

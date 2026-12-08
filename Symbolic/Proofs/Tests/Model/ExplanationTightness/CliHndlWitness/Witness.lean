@@ -25,6 +25,8 @@ import Symbolic.Proofs.Swarm.CREF.Cli.Slots.InitiateDirAux
 import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Phase4SymbolicBridge
 import LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Math.Edwards
 public import Symbolic.Proofs.Refinement.Composed.Cli.Model -- proof-setup: allow-public-import
+import Symbolic.Proofs.Tests.Refinement.Cli.ExternWitness
+import Symbolic.Proofs.Swarm.CREF.GammaBridge
 
 /-!
 # Concrete Machine-Free Witness for `cli_hndl_witness`
@@ -55,227 +57,14 @@ open Symbolic.Proofs.Swarm.WIT.Pure (exampleBasepoint exampleAgreement length_ex
   witnessLength witnessInterpretation witnessInterpretation_cryptoEquationsHold
   witnessInterpretation_pubCanonical)
 
+open CryptoGames.HKDF (bytesToKey32)
+open CryptoGames.Ratchet (clampScalar)
+open DY.Libsignal.Composed.Refinement.ProtocolSetup (pqpkPubTerm)
+
 /-! ## Concrete Machine-Free Interpretation and Model Parameters -/
 
 /-- Identity block cipher for the machine-free CBC witness. -/
-@[expose] def idBlock : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block :=
-  fun _ b => b
-
-private theorem cbcEncrypt_eq (f : ByteSpecs.Block → ByteSpecs.Block) :
-    ∀ (iv : ByteSpecs.Block) {n : Nat} (P : List.Vector ByteSpecs.Block n),
-      CryptoGames.CBC.cbcEncrypt f iv P = ByteSpecs.cbcEncrypt f iv P
-  | _, 0, _ => rfl
-  | iv, _ + 1, P => by
-    simp only [CryptoGames.CBC.cbcEncrypt, ByteSpecs.cbcEncrypt]
-    rw [cbcEncrypt_eq f (f (P.head ^^^ iv)) P.tail]
-
-private theorem cbcDecryptBlocks_eq (g : ByteSpecs.Block → ByteSpecs.Block)
-    (iv : ByteSpecs.Block) :
-    ∀ (cs : List ByteSpecs.Block),
-      CryptoGames.CBC.cbcDecryptBlocks g iv cs = ByteSpecs.cbcDecryptBlocks g iv cs
-  | [] => rfl
-  | c :: cs => by
-    simp only [CryptoGames.CBC.cbcDecryptBlocks, ByteSpecs.cbcDecryptBlocks]
-    rw [cbcDecryptBlocks_eq g c cs]
-
-private theorem aesCbcEncrypt_eq_byteSpecs
-    (E : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block)
-    (k : CryptoGames.CBC.AesKey) (iv : CryptoGames.CBC.Block) (p : List (BitVec 8)) :
-    CryptoGames.LibsignalSession.aesCbcEncrypt E k iv p =
-      (ByteSpecs.cbcEncrypt (E k) iv
-        (ByteSpecs.pkcs7Blocks (⟨p, rfl⟩ : ByteSpecs.Plain p.length))).toList.flatMap
-        ByteSpecs.blockToBytesLE := by
-  let vp : List.Vector (BitVec 8) p.length := ⟨p, rfl⟩
-  change (CryptoGames.CBC.cbcEncrypt (E k) iv (CryptoGames.CBC.pkcs7Blocks vp)).toList.flatMap
-      CryptoGames.CBC.blockToBytesLE =
-    (ByteSpecs.cbcEncrypt (E k) iv (ByteSpecs.pkcs7Blocks vp)).toList.flatMap
-      ByteSpecs.blockToBytesLE
-  have hpk : CryptoGames.CBC.pkcs7Blocks vp = ByteSpecs.pkcs7Blocks vp := rfl
-  have hbl : CryptoGames.CBC.blockToBytesLE = ByteSpecs.blockToBytesLE := rfl
-  rw [hbl]
-  exact congrArg (fun v => v.toList.flatMap ByteSpecs.blockToBytesLE)
-    (hpk ▸ cbcEncrypt_eq (E k) iv (ByteSpecs.pkcs7Blocks vp))
-
-private theorem aesCbcDecrypt_eq_byteSpecs
-    (D : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block)
-    (k : CryptoGames.CBC.AesKey) (iv : CryptoGames.CBC.Block) (c : List (BitVec 8)) :
-    CryptoGames.LibsignalSession.aesCbcDecrypt D k iv c = ByteSpecs.cbcDecRaw D k iv c := by
-  unfold CryptoGames.LibsignalSession.aesCbcDecrypt CryptoGames.CBC.cbcDecRaw ByteSpecs.cbcDecRaw
-  have hch : CryptoGames.CBC.chunks16 c = ByteSpecs.chunks16 c := rfl
-  have hbl : CryptoGames.CBC.blockToBytesLE = ByteSpecs.blockToBytesLE := rfl
-  have hunp : CryptoGames.CBC.pkcs7Unpad = ByteSpecs.pkcs7Unpad := rfl
-  rw [hch, cbcDecryptBlocks_eq, hbl, hunp]
-
-private theorem eq_replicate_of_all_beq :
-    ∀ (l : List (BitVec 8)) (x : BitVec 8),
-      l.all (· == x) = true → l = List.replicate l.length x
-  | [], _, _ => rfl
-  | y :: ys, x, h => by
-    simp only [List.all_cons, Bool.and_eq_true, beq_iff_eq] at h
-    have ih := eq_replicate_of_all_beq ys x h.2
-    simp only [h.1, List.length_cons, List.replicate_succ, List.cons.injEq, true_and]
-    exact ih
-
-private theorem length_cbcDecryptBlocks (g : ByteSpecs.Block → ByteSpecs.Block) :
-    ∀ (iv : ByteSpecs.Block) (cs : List ByteSpecs.Block),
-      (ByteSpecs.cbcDecryptBlocks g iv cs).length = cs.length
-  | _, [] => rfl
-  | iv, c :: cs => by simp [ByteSpecs.cbcDecryptBlocks, length_cbcDecryptBlocks g c cs]
-
-private theorem length_flatMap_blockToBytesLE :
-    ∀ (cs : List ByteSpecs.Block),
-      (cs.flatMap ByteSpecs.blockToBytesLE).length = 16 * cs.length
-  | [] => rfl
-  | c :: cs => by
-    have h16 : (ByteSpecs.blockToBytesLE c).length = 16 := by simp [ByteSpecs.blockToBytesLE]
-    simp only [List.flatMap_cons, List.length_append, h16, length_flatMap_blockToBytesLE cs,
-      List.length_cons]
-    omega
-
-private def cbcEncryptList (iv : ByteSpecs.Block) : List ByteSpecs.Block → List ByteSpecs.Block
-  | [] => []
-  | b :: bs => (b ^^^ iv) :: cbcEncryptList (b ^^^ iv) bs
-
-private theorem toList_cbcEncrypt_id :
-    ∀ (iv : ByteSpecs.Block) {n : Nat} (P : List.Vector ByteSpecs.Block n),
-      (ByteSpecs.cbcEncrypt (fun x => x) iv P).toList = cbcEncryptList iv P.toList
-  | _, 0, P => by
-    cases P with
-    | mk l hl =>
-      cases l with
-      | nil => rfl
-      | cons _ _ => cases hl
-  | iv, _ + 1, P => by
-    simp only [ByteSpecs.cbcEncrypt, List.Vector.toList_cons]
-    rw [toList_cbcEncrypt_id (P.head ^^^ iv) P.tail]
-    cases P with
-    | mk l hl =>
-      cases l with
-      | nil => cases hl
-      | cons _ _ => rfl
-
-private theorem cbcEncryptList_cbcDecryptBlocks_id :
-    ∀ (iv : ByteSpecs.Block) (cs : List ByteSpecs.Block),
-      cbcEncryptList iv (ByteSpecs.cbcDecryptBlocks (fun x => x) iv cs) = cs
-  | _, [] => rfl
-  | iv, c :: cs => by
-    have hxor : (c ^^^ iv) ^^^ iv = c := by
-      rw [BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero]
-    simp only [ByteSpecs.cbcDecryptBlocks, cbcEncryptList, hxor,
-      cbcEncryptList_cbcDecryptBlocks_id c cs]
-
-private theorem flatMap_ofFn_chunks16 (m : Nat) :
-    ∀ (bs : List (BitVec 8)), bs.length = 16 * m →
-      (List.ofFn fun i : Fin m =>
-        ByteSpecs.bytesToBlock ((bs.drop (16 * i.val)).take 16)).flatMap
-          ByteSpecs.blockToBytesLE = bs := by
-  induction m with
-  | zero =>
-    intro bs h
-    simp only [Nat.mul_zero, List.length_eq_zero_iff] at h
-    subst h; rfl
-  | succ m ih =>
-    intro bs h
-    rw [List.ofFn_succ, List.flatMap_cons]
-    simp only [Fin.val_zero, Nat.mul_zero, List.drop_zero, Fin.val_succ]
-    rw [ByteSpecs.blockToBytesLE_bytesToBlock (bs.take 16) (by rw [List.length_take, h]; omega)]
-    have hrest : (List.ofFn fun i : Fin m =>
-        ByteSpecs.bytesToBlock ((bs.drop (16 * (i.val + 1))).take 16)) =
-      List.ofFn fun i : Fin m =>
-        ByteSpecs.bytesToBlock (((bs.drop 16).drop (16 * i.val)).take 16) := by
-      congr 1; ext i; rw [List.drop_drop]
-      have : 16 * (i.val + 1) = 16 + 16 * i.val := by omega
-      rw [this]
-    rw [hrest, ih (bs.drop 16) (by simp [h]; omega), List.take_append_drop]
-
-private theorem flatMap_chunks16 (ct : List (BitVec 8)) (h : ct.length % 16 = 0) :
-    (ByteSpecs.chunks16 ct).flatMap ByteSpecs.blockToBytesLE = ct := by
-  unfold ByteSpecs.chunks16
-  exact flatMap_ofFn_chunks16 (ct.length / 16) ct (by omega)
-
-private theorem chunks16_pkcs7Bytes (p : List (BitVec 8)) :
-    ByteSpecs.chunks16 (ByteSpecs.pkcs7Bytes (⟨p, rfl⟩ : ByteSpecs.Plain p.length)) =
-      (ByteSpecs.pkcs7Blocks (⟨p, rfl⟩ : ByteSpecs.Plain p.length)).toList := by
-  unfold ByteSpecs.chunks16 ByteSpecs.pkcs7Blocks
-  rw [List.Vector.toList_ofFn]
-  have hlen :
-      (ByteSpecs.pkcs7Bytes (⟨p, rfl⟩ : ByteSpecs.Plain p.length)).length / 16 =
-        ByteSpecs.nBlocks p.length := by
-    simp only [ByteSpecs.pkcs7Bytes, List.length_append, List.Vector.toList_mk,
-      List.length_replicate, ByteSpecs.padLen, ByteSpecs.nBlocks]
-    omega
-  refine List.ext_getElem ?_ fun i h1 h2 => ?_
-  · simp [hlen]
-  · simp
-
-private theorem aesCbcEncrypt_of_decrypt_id (c p : List (BitVec 8))
-    (k : CryptoGames.CBC.AesKey) (iv : CryptoGames.CBC.Block)
-    (hdec : CryptoGames.LibsignalSession.aesCbcDecrypt idBlock k iv c = some p) :
-    CryptoGames.LibsignalSession.aesCbcEncrypt idBlock k iv p = c := by
-  rw [aesCbcDecrypt_eq_byteSpecs] at hdec
-  rw [aesCbcEncrypt_eq_byteSpecs]
-  unfold ByteSpecs.cbcDecRaw at hdec
-  split at hdec
-  · cases hdec
-  · rename_i hct
-    push Not at hct
-    obtain ⟨hcne, hmod⟩ := hct
-    have hpos : 0 < c.length := List.length_pos_iff.mpr hcne
-    let m := c.length / 16
-    have hm1 : 1 ≤ m := by dsimp [m]; omega
-    have hclen : c.length = 16 * m := by dsimp [m]; omega
-    set P := ByteSpecs.cbcDecryptBlocks (idBlock k) iv (ByteSpecs.chunks16 c)
-    set bs := P.flatMap ByteSpecs.blockToBytesLE
-    have hPlen : P.length = m := by
-      simp [P, length_cbcDecryptBlocks, ByteSpecs.chunks16, m]
-    have hbslen : bs.length = 16 * m := by
-      rw [show bs = P.flatMap ByteSpecs.blockToBytesLE from rfl,
-        length_flatMap_blockToBytesLE, hPlen]
-    unfold ByteSpecs.pkcs7Unpad at hdec
-    cases hlast : bs.getLast? with
-    | none => simp [hlast] at hdec
-    | some last =>
-      simp only [hlast] at hdec
-      split at hdec
-      · cases hdec
-      · rename_i hbounds
-        push Not at hbounds
-        obtain ⟨hn0, hn16, hnlen⟩ := hbounds
-        split at hdec
-        · rename_i hall
-          injection hdec with hp
-          have hdrop_len : (bs.drop (bs.length - last.toNat)).length = last.toNat := by
-            rw [List.length_drop]; omega
-          have hdrop : bs.drop (bs.length - last.toNat) =
-              List.replicate last.toNat last := by
-            have := eq_replicate_of_all_beq _ _ hall
-            rwa [hdrop_len] at this
-          have hplen : p.length = 16 * m - last.toNat := by
-            rw [← hp, List.length_take, hbslen]; omega
-          have hpad : ByteSpecs.padLen p.length = last.toNat := by
-            unfold ByteSpecs.padLen; rw [hplen]; omega
-          have hlast_eq : BitVec.ofNat 8 (ByteSpecs.padLen p.length) = last := by
-            rw [hpad]; simp
-          have hbs_eq : bs = ByteSpecs.pkcs7Bytes (⟨p, rfl⟩ : ByteSpecs.Plain p.length) := by
-            calc bs = bs.take (bs.length - last.toNat) ++ bs.drop (bs.length - last.toNat) :=
-                  (List.take_append_drop _ _).symm
-              _ = p ++ List.replicate last.toNat last := by rw [hp, hdrop]
-              _ = p ++ List.replicate (ByteSpecs.padLen p.length)
-                    (BitVec.ofNat 8 (ByteSpecs.padLen p.length)) := by rw [← hpad, hlast_eq]
-              _ = ByteSpecs.pkcs7Bytes (⟨p, rfl⟩ : ByteSpecs.Plain p.length) := rfl
-          have hP_eq : P = (ByteSpecs.pkcs7Blocks (⟨p, rfl⟩ : ByteSpecs.Plain p.length)).toList := by
-            have hch := congrArg ByteSpecs.chunks16 hbs_eq
-            simpa [bs, ByteSpecs.chunks16_flatMap, chunks16_pkcs7Bytes] using hch
-          have henc : (ByteSpecs.cbcEncrypt (idBlock k) iv
-              (ByteSpecs.pkcs7Blocks (⟨p, rfl⟩ : ByteSpecs.Plain p.length))).toList =
-              ByteSpecs.chunks16 c := by
-            change (ByteSpecs.cbcEncrypt (fun x => x) iv
-              (ByteSpecs.pkcs7Blocks (⟨p, rfl⟩ : ByteSpecs.Plain p.length))).toList =
-              ByteSpecs.chunks16 c
-            rw [toList_cbcEncrypt_id, ← hP_eq]
-            exact cbcEncryptList_cbcDecryptBlocks_id iv (ByteSpecs.chunks16 c)
-          rw [henc, flatMap_chunks16 c hmod]
-        · cases hdec
+@[expose] def idBlock : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block := fun _ b => b
 
 /-- Concrete machine-free `ExternInterpretation`: `witnessInterpretation` equipped with
 AES-256-CBC-PKCS#7 over `idBlock`. -/
@@ -283,80 +72,27 @@ AES-256-CBC-PKCS#7 over `idBlock`. -/
   if sym = aesCbcEncryptSymbol then
     match args with
     | [p, k, iv] =>
-      some (CryptoGames.LibsignalSession.aesCbcEncrypt idBlock
-        (CryptoGames.HKDF.bytesToKey32 k) (CryptoGames.CBC.bytesToBlock iv) p)
+      some (CryptoGames.LibsignalSession.aesCbcEncrypt idBlock (bytesToKey32 k) (CryptoGames.CBC.bytesToBlock iv) p)
     | _ => none
   else if sym = aesCbcDecryptSymbol then
     match args with
     | [c, k, iv] =>
-      CryptoGames.LibsignalSession.aesCbcDecrypt idBlock
-        (CryptoGames.HKDF.bytesToKey32 k) (CryptoGames.CBC.bytesToBlock iv) c
+      CryptoGames.LibsignalSession.aesCbcDecrypt idBlock (bytesToKey32 k) (CryptoGames.CBC.bytesToBlock iv) c
     | _ => none
   else
     witnessInterpretation sym args
 
-private theorem hndlInterp_other {s : String}
-    (he : s ≠ aesCbcEncryptSymbol) (hd : s ≠ aesCbcDecryptSymbol) :
+private theorem hndlInterp_other {s : String} (he : s ≠ aesCbcEncryptSymbol) (hd : s ≠ aesCbcDecryptSymbol) :
     hndlInterp s = witnessInterpretation s := by
   funext args; simp [hndlInterp, he, hd]
 
-theorem hndlInterp_cryptoEquationsHold : ExternCryptoLawsHold hndlInterp := by
-  have ha : hndlInterp x25519AgreementSymbol = witnessInterpretation x25519AgreementSymbol :=
-    hndlInterp_other (by decide) (by decide)
-  have hp : hndlInterp x25519PublicKeySymbol = witnessInterpretation x25519PublicKeySymbol :=
-    hndlInterp_other (by decide) (by decide)
-  have ht : hndlInterp x25519TorsionSymbol = witnessInterpretation x25519TorsionSymbol :=
-    hndlInterp_other (by decide) (by decide)
-  have hts : ∀ p t, torsionShift hndlInterp p t = torsionShift witnessInterpretation p t :=
-    fun p t => by unfold torsionShift; rw [ht]
-  have hwEq := witnessInterpretation_cryptoEquationsHold
-  refine
-    { x25519_agreement_commutes := fun a b => by
-        simpa only [ha, hp] using hwEq.x25519_agreement_commutes a b
-      x25519_agreement_length := fun a p => by
-        simpa only [ha] using hwEq.x25519_agreement_length a p
-      x25519_public_key_length := fun a => by
-        simpa only [hp] using hwEq.x25519_public_key_length a
-      x25519_agreement_reads_u_coordinate := fun a b b' hb hb' hu => by
-        simpa only [ha] using hwEq.x25519_agreement_reads_u_coordinate a b b' hb hb' hu
-      x25519_agreement_torsion_invariant := fun a p t => by
-        simpa only [ha, hts] using hwEq.x25519_agreement_torsion_invariant a p t
-      x25519_agreement_zero_iff_low_order := fun a b ha32 hb32 => by
-        simpa only [ha] using hwEq.x25519_agreement_zero_iff_low_order a b ha32 hb32
-      x25519_public_key_not_low_order := fun a ha32 => by
-        simpa only [hp] using hwEq.x25519_public_key_not_low_order a ha32
-      aes_cbc_decrypt_inverts_encrypt := fun pt k iv => by
-        have hne : aesCbcDecryptSymbol ≠ aesCbcEncryptSymbol := by decide
-        simp only [hndlInterp, ↓reduceIte, hne, Option.getD_some,
-          aesCbcEncrypt_eq_byteSpecs, aesCbcDecrypt_eq_byteSpecs]
-        exact ByteSpecs.cbcDecRaw_correct (fun _ _ => rfl) _ _ (⟨pt, rfl⟩ : ByteSpecs.Plain pt.length)
-      aes_cbc_encrypt_of_decrypt := fun c k iv p _ _ hdec => by
-        have hne : aesCbcDecryptSymbol ≠ aesCbcEncryptSymbol := by decide
-        simp only [hndlInterp, hne, ↓reduceIte] at hdec ⊢
-        exact congrArg some (aesCbcEncrypt_of_decrypt_id c p _ _ hdec)
-      hmac_tag_length := fun k d tag h => by
-        have hm := hndlInterp_other (s := "libcrux_hmac::hmac") (by decide) (by decide)
-        rw [hm] at h
-        exact hwEq.hmac_tag_length k d tag h }
+theorem hndlInterp_cryptoEquationsHold : ExternCryptoLawsHold hndlInterp :=
+  Symbolic.Proofs.Tests.Refinement.Cli.cliWitnessInterp_cryptoEquationsHold
 
-theorem hndlInterp_torsionShiftsRejected : X25519TorsionShiftsRejected hndlInterp := by
-  intro s t k _hk h1 h2 _htf
-  have hnone : ∀ args, hndlInterp x25519TorsionSymbol args = none := fun _ => rfl
-  have hts : torsionShift hndlInterp
-      ((hndlInterp x25519PublicKeySymbol [s]).getD []) t =
-      (hndlInterp x25519PublicKeySymbol [s]).getD [] := by
-    unfold torsionShift
-    split_ifs
-    · rfl
-    · rw [hnone]
-  rw [hts] at h1
-  exact absurd h1 h2
+theorem hndlInterp_contracts : ExternContractsHoldCli hndlInterp :=
+  Symbolic.Proofs.Tests.Refinement.Cli.cliWitnessInterp_contracts
 
-theorem hndlInterp_contracts : ExternContractsHoldCli hndlInterp := by
-  refine ⟨hndlInterp_cryptoEquationsHold, ?_, hndlInterp_torsionShiftsRejected⟩
-  intro s
-  rw [hndlInterp_other (by decide) (by decide)]
-  exact witnessInterpretation_pubCanonical s
+theorem hndlInterp_torsionShiftsRejected : X25519TorsionShiftsRejected hndlInterp := hndlInterp_contracts.2.2
 
 @[expose] def repVec (n : Nat) (x : BitVec 8) : List.Vector (BitVec 8) n :=
   ⟨List.replicate n x, List.length_replicate⟩
@@ -376,8 +112,7 @@ theorem hndlInterp_contracts : ExternContractsHoldCli hndlInterp := by
       D := idBlock
       X := fun a b => ⟨exampleAgreement a.toList b.toList, length_exampleAgreement a.toList b.toList⟩
       pubKey := fun a =>
-        ⟨exampleAgreement a.toList exampleBasepoint,
-         length_exampleAgreement a.toList exampleBasepoint⟩ }
+        ⟨exampleAgreement a.toList exampleBasepoint, length_exampleAgreement a.toList exampleBasepoint⟩ }
   Q :=
     { F512 := fun _ _ => List.Vector.replicate 8 0#64
       encaps := fun _ _ => (repVec 1568 0#8, repVec 32 0#8)
@@ -468,24 +203,6 @@ theorem hndlFresh_length (t n : Nat) (hn : n ≠ 0) : (hndlFresh t n).length = n
   fresh := hndlFresh
   opaqueBytes := gamma hndlInterp hndlSem hndlGhost
 
-unseal DY.Bytes in
-private instance : DY.Bytes.SubFunction (concretizeRandom hndlGhost) (concretizeAll hndlInterp hndlSem hndlGhost) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
-      DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-
-unseal DY.Bytes in
-private instance : DY.Bytes.SubFunction (concretizeKemPk hndlSem) (concretizeAll hndlInterp hndlSem hndlGhost) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
-      DY.Libsignal.Composed.Refinement.kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-
-unseal DY.Bytes in
-private instance : DY.Bytes.SubFunction (concretizeSign hndlSem) (concretizeAll hndlInterp hndlSem hndlGhost) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
-      DY.Libsignal.Composed.Refinement.sigFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-
 theorem hndl_gamma_randTerm_pos (i n : Nat) (hn : n ≠ 0) :
     gamma hndlInterp hndlSem hndlGhost (randTerm i n) = hndlFresh i n := by
   unfold gamma gamma'
@@ -497,8 +214,7 @@ theorem hndl_gamma_randTerm_pos (i n : Nat) (hn : n ≠ 0) :
 private theorem hndl_gamma_kemPk (sk : DY.Bytes) :
     gamma hndlInterp hndlSem hndlGhost (DY.PQKem.kemPk sk) = List.replicate 1568 0#8 := by
   unfold gamma gamma'
-  show ((({sk} : DY.PQKem.Pk.SubF DY.Bytes).pack).rec
-    (concretizeAll hndlInterp hndlSem hndlGhost)).bytes = _
+  show ((({sk} : DY.PQKem.Pk.SubF DY.Bytes).pack).rec (concretizeAll hndlInterp hndlSem hndlGhost)).bytes = _
   rw [DY.Bytes.rec_eq (concretizeKemPk hndlSem) (concretizeAll hndlInterp hndlSem hndlGhost)]
   rfl
 
@@ -528,8 +244,7 @@ private theorem hndlRecords_opaque_7 :
   exact hndl_gamma_sign _ _ _
 
 theorem hndlRecords_wf : ProtocolSetupWF hndlRecords := by
-  have hR : setupRandomsAt hndlRecords =
-      [(0, 32), (5, 32), (10, 32), (11, 64), (16, 64), (17, 64)] := by
+  have hR : setupRandomsAt hndlRecords = [(0, 32), (5, 32), (10, 32), (11, 64), (16, 64), (17, 64)] := by
     rw [Symbolic.Swarm.CREF.b1_setupRandomsAt_eq hndlRecords hndlRecords_ne]
     rfl
   refine ⟨hndlRecords_ne, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -539,17 +254,16 @@ theorem hndlRecords_wf : ProtocolSetupWF hndlRecords := by
     rcases hp with rfl | rfl | rfl | rfl | rfl | rfl <;>
       (dsimp only [hndlRecords]; exact hndlFresh_length _ _ (by decide))
   · rw [hR]
-    show [hndlFresh 0 32, hndlFresh 5 32, hndlFresh 10 32,
-          hndlFresh 11 64, hndlFresh 16 64, hndlFresh 17 64].Nodup
+    show [hndlFresh 0 32, hndlFresh 5 32, hndlFresh 10 32, hndlFresh 11 64, hndlFresh 16 64, hndlFresh 17 64].Nodup
     decide
   · dsimp only [DY.Libsignal.Composed.Refinement.ProtocolSetup.spkSigTerm]
     rw [hndlRecords_opaque_5]; simp
-  · dsimp only [DY.Libsignal.Composed.Refinement.ProtocolSetup.pqpkPubTerm]
+  · dsimp only [pqpkPubTerm]
     rw [hndlRecords_opaque_6]; exact List.length_replicate
   · dsimp only [DY.Libsignal.Composed.Refinement.ProtocolSetup.pqpkSigTerm]
     rw [hndlRecords_opaque_7]; simp
   · exact List.length_replicate
-  · dsimp only [DY.Libsignal.Composed.Refinement.ProtocolSetup.pqpkPubTerm]
+  · dsimp only [pqpkPubTerm]
     rw [hndlRecords_opaque_6]
     show slice (List.replicate 3169 0#8) 1537 1568 = List.replicate 1568 0#8
     unfold slice
@@ -600,32 +314,26 @@ open Symbolic.Proofs.Tests.Refinement.Cli.NonVacuityHelpers (nvX nvSigZero64 ofU
   kpkSec := repVec 3168 0#8
   opk := none
 
-@[expose] def hndlBundleB : PreKeyBundleFields :=
-  honestBundle hndlP.C hndlMeB hndlKeysB nvSigZero64 nvSigZero64
+@[expose] def hndlBundleB : PreKeyBundleFields := honestBundle hndlP.C hndlMeB hndlKeysB nvSigZero64 nvSigZero64
 
-@[expose] def hndlTape : List.Vector (BitVec 8) initiateTapeLen :=
-  repVec initiateTapeLen 5#8
+@[expose] def hndlTape : List.Vector (BitVec 8) initiateTapeLen := repVec initiateTapeLen 5#8
 
-private theorem hndlBundleB_idPub :
-    hndlBundleB.idPub.toList = pubBytes hndlInterp (secretBytes hndlRecords 1) := by
+private theorem hndlBundleB_idPub : hndlBundleB.idPub.toList = pubBytes hndlInterp (secretBytes hndlRecords 1) := by
   dsimp only [hndlBundleB, honestBundle, hndlMeB]
   rw [← pubBytes_eq_keyPairOf_of_modelAgree hndlP_modelAgree,
     Proofs.libsignal.Hooks2.vec32_toList_of_length_32' _ (secretBytes_1_length hndlRecords_wf)]
 
-private theorem hndlBundleB_spkPub :
-    hndlBundleB.spkPub.toList = pubBytes hndlInterp (secretBytes hndlRecords 2) := by
+private theorem hndlBundleB_spkPub : hndlBundleB.spkPub.toList = pubBytes hndlInterp (secretBytes hndlRecords 2) := by
   dsimp only [hndlBundleB, honestBundle, hndlKeysB]
   rw [← pubBytes_eq_keyPairOf_of_modelAgree hndlP_modelAgree,
     Proofs.libsignal.Hooks2.vec32_toList_of_length_32' _ (secretBytes_2_length hndlRecords_wf)]
 
-private theorem slice_mid {a b c : HwBytes} {off len : Nat}
-    (ha : a.length = off) (hb : b.length = len) :
+private theorem slice_mid {a b c : HwBytes} {off len : Nat} (ha : a.length = off) (hb : b.length = len) :
     slice (a ++ b ++ c) off len = b := by
   unfold slice
   rw [List.append_assoc, List.drop_left' ha, List.take_left' hb]
 
-theorem hndlBundleB_honest :
-    HonestBundle hndlInterp hndlRecords (bundleBlob (publicBundleOf hndlBundleB)) := by
+theorem hndlBundleB_honest : HonestBundle hndlInterp hndlRecords (bundleBlob (publicBundleOf hndlBundleB)) := by
   intro _
   have hEq := hndlInterp_cryptoEquationsHold
   obtain ⟨_, _, _, hs5, hk6, hs7, _, _⟩ := hndlRecords_wf
@@ -650,11 +358,10 @@ theorem hndlBundleB_honest :
     rw [hndlBundleB_spkPub]
   have hkyb : CryptoVerification.E2E.kyberKey hndlBundleB.kpkPub = kk := by
     dsimp only [hndlBundleB, honestBundle, hndlKeysB, CryptoVerification.E2E.kyberKey, repVec,
-      kk, kyberKey, DY.Libsignal.Composed.Refinement.ProtocolSetup.pqpkPubTerm]
+      kk, kyberKey, pqpkPubTerm]
     rw [hndlRecords_opaque_6]; rfl
   have hss_eq : hndlBundleB.spkSig.toList = ss := by
-    dsimp only [hndlBundleB, honestBundle, nvSigZero64, ss,
-      DY.Libsignal.Composed.Refinement.ProtocolSetup.spkSigTerm]
+    dsimp only [hndlBundleB, honestBundle, nvSigZero64, ss, DY.Libsignal.Composed.Refinement.ProtocolSetup.spkSigTerm]
     rw [hndlRecords_opaque_5]; rfl
   have hks_eq : hndlBundleB.kpkSig.toList = ks := by
     dsimp only [hndlBundleB, honestBundle, nvSigZero64, ks,
@@ -669,15 +376,12 @@ theorem hndlBundleB_honest :
     simp only [hndlBundleB, honestBundle, hndlMeB, hndlKeysB, p0, List.append_assoc]
   rw [hblob]
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
-  · simpa only [List.append_assoc] using
-      slice_mid (a := p0) (b := sk)
+  · simpa only [List.append_assoc] using slice_mid (a := p0) (b := sk)
         (c := ss ++ le32 hndlRecords.kpkId ++ kk ++ ks ++ ik) hp0 hspk
-  · simpa only [List.append_assoc] using
-      slice_mid (a := p0 ++ sk) (b := ss)
+  · simpa only [List.append_assoc] using slice_mid (a := p0 ++ sk) (b := ss)
         (c := le32 hndlRecords.kpkId ++ kk ++ ks ++ ik)
         (by rw [List.length_append, hp0, hspk]) hss
-  · simpa only [List.append_assoc] using
-      slice_mid (a := p0 ++ sk ++ ss ++ le32 hndlRecords.kpkId) (b := kk)
+  · simpa only [List.append_assoc] using slice_mid (a := p0 ++ sk ++ ss ++ le32 hndlRecords.kpkId) (b := kk)
         (c := ks ++ ik)
         (by simp only [List.length_append, hp0, hspk, hss, hle4]) hkpk
   · simpa only [List.append_assoc] using
@@ -706,13 +410,11 @@ private theorem hndlP_X (a b : List.Vector (BitVec 8) 32) :
     (hndlP.C.X a b).toList = exampleAgreement a.toList b.toList := rfl
 
 private theorem keyPairOf_hndlP_pub_toList (v : List.Vector (BitVec 8) 32) :
-    (keyPairOf hndlP.C v).publicKey.bytes.toList =
-      exampleAgreement (CryptoGames.Ratchet.clampScalar v).toList exampleBasepoint := rfl
+    (keyPairOf hndlP.C v).publicKey.bytes.toList = exampleAgreement (clampScalar v).toList exampleBasepoint := rfl
 
 private theorem hndlP_X_keyPairOf_pub (a v : List.Vector (BitVec 8) 32) :
-    (hndlP.C.X a (keyPairOf hndlP.C v).publicKey.bytes).toList =
-      exampleAgreement a.toList
-        (exampleAgreement (CryptoGames.Ratchet.clampScalar v).toList exampleBasepoint) := by
+    (hndlP.C.X a (keyPairOf hndlP.C v).publicKey.bytes).toList = exampleAgreement a.toList
+        (exampleAgreement (clampScalar v).toList exampleBasepoint) := by
   rw [hndlP_X, keyPairOf_hndlP_pub_toList]
 
 private theorem hndl_x25519_pub_ne_zero (x : List UInt8) (v : List.Vector (BitVec 8) 32) :
@@ -722,7 +424,7 @@ private theorem hndl_x25519_pub_ne_zero (x : List UInt8) (v : List.Vector (BitVe
   dsimp only [modelPrims, blockLevelPrims]
   rw [u8Vec_vecU8]
   intro h
-  have h' : ((hndlP.C.X (CryptoGames.Ratchet.clampScalar (u8Vec 32 x))
+  have h' : ((hndlP.C.X (clampScalar (u8Vec 32 x))
       (keyPairOf hndlP.C v).publicKey.bytes).toList) = List.replicate 32 0#8 := by
     have h1 := congrArg ofU8 h
     dsimp only [vecU8] at h1
@@ -771,15 +473,13 @@ private theorem hndlBundleB_idPub_closed :
   dsimp only [hndlBundleB, honestBundle, hndlMeB]
   rw [hndl_secretBytes_1]
 
-private theorem hndlBundleB_idPub_montLiftEd :
-    montLiftEd hndlBundleB.idPub 0#8 = some hndlIdPubEd := by
+private theorem hndlBundleB_idPub_montLiftEd : montLiftEd hndlBundleB.idPub 0#8 = some hndlIdPubEd := by
   rw [hndlBundleB_idPub_closed]
   exact (montLiftEd_eq_some_of_witness (uNat := 11) (inv1my := 6) (P := hndlIdPubEd)
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)).1
     _ 0#8 (by decide) (by decide)
 
-private theorem hndl_sha512Pad_len_ge_128 (msg : List UInt8) :
-    128 ≤ (SignalPqxdh.sha512Pad msg).length := by
+private theorem hndl_sha512Pad_len_ge_128 (msg : List UInt8) : 128 ≤ (SignalPqxdh.sha512Pad msg).length := by
   unfold SignalPqxdh.sha512Pad SignalPqxdh.encodeBitLen128BE SignalPqxdh.encodeBitLen64BE
   simp only [List.length_append, List.length_cons, List.length_nil, List.length_replicate]
   set rem := (msg.length + 17) % 128
@@ -789,14 +489,12 @@ private theorem hndl_sha512Pad_len_ge_128 (msg : List UInt8) :
     simp only [h0, ↓reduceIte]; omega
   · simp only [h0, Bool.false_eq_true, ↓reduceIte]; omega
 
-private theorem hndl_foldl_const_aux {α β : Type} (f : α → β → α) (z : α)
-    (hf : ∀ s x, f s x = z) :
+private theorem hndl_foldl_const_aux {α β : Type} (f : α → β → α) (z : α) (hf : ∀ s x, f s x = z) :
     ∀ (l : List β), l.foldl f z = z
   | [] => rfl
   | _ :: rest => by simp only [List.foldl_cons, hf]; exact hndl_foldl_const_aux f z hf rest
 
-private theorem hndl_foldl_const {α β : Type} (f : α → β → α) (z : α)
-    (hf : ∀ s x, f s x = z) :
+private theorem hndl_foldl_const {α β : Type} (f : α → β → α) (z : α) (hf : ∀ s x, f s x = z) :
     ∀ (l : List β) (init : α), l ≠ [] → l.foldl f init = z
   | [], _, hne => absurd rfl hne
   | _ :: rest, _, _ => by
@@ -807,8 +505,7 @@ private theorem hndl_sha512_zero (msg : List UInt8) :
     SignalPqxdh.sha512Ref (blockLevelPrims nvX hndlP) msg = List.replicate 64 0 := by
   unfold SignalPqxdh.sha512Ref SignalPqxdh.chunkBlocks
   dsimp only []
-  have hdiv : 1 ≤ (SignalPqxdh.sha512Pad msg).length / 128 :=
-    Nat.div_pos (hndl_sha512Pad_len_ge_128 msg) (by decide)
+  have hdiv : 1 ≤ (SignalPqxdh.sha512Pad msg).length / 128 := Nat.div_pos (hndl_sha512Pad_len_ge_128 msg) (by decide)
   have hne : ((List.range ((SignalPqxdh.sha512Pad msg).length / 128)).map
       (fun i => ((SignalPqxdh.sha512Pad msg).drop (i * 128)).take 128)) ≠ [] := by
     intro heq
@@ -833,8 +530,7 @@ private theorem sigVerify_hndl_sigZero64 (msg : List UInt8) :
     ({ blockLevelPrims nvX hndlP with sha512 := SignalPqxdh.sha512Ref (blockLevelPrims nvX hndlP) })
     (vecU8 hndlBundleB.idPub) msg hndlSigZeroEd64 = true
   rw [xeddsaVerifyRef_blockLevelPrims_eq]
-  have hcond : ((vecU8 hndlBundleB.idPub).length == 32 &&
-      hndlSigZeroEd64.length == 64 &&
+  have hcond : ((vecU8 hndlBundleB.idPub).length == 32 && hndlSigZeroEd64.length == 64 &&
       ((hndlSigZeroEd64.getD 63 0 &&& 0x60) == 0)) = true := by
     rw [vecU8_length]; decide
   rw [hndl_ite_true hcond]
@@ -848,9 +544,7 @@ private theorem sigVerify_hndl_sigZero64 (msg : List UInt8) :
   have hsNat0 : leBytesToNat (u8Vec 32
       ((hndlSigZeroEd64.drop 32).take 31 ++ [(hndlSigZeroEd64.drop 32).getD 31 0 &&& 0x7F])).toList %
       edOrderL = 0 := by decide
-  rw [hh0, hsNat0,
-    edSmul_eq_edNatSmul (by decide) edOnCurve_edBasepoint,
-    edSmul_eq_edNatSmul (by decide) hP_on]
+  rw [hh0, hsNat0, edSmul_eq_edNatSmul (by decide) edOnCurve_edBasepoint, edSmul_eq_edNatSmul (by decide) hP_on]
   change (toU8 (encodeEd (edSub edZero edZero)) == hndlSigZeroEd64.take 32) = true
   have hsub0 : edSub edZero edZero = edZero := by
     change edAdd edZero (edNeg edZero) = edZero
@@ -861,17 +555,13 @@ private theorem sigVerify_hndl_sigZero64 (msg : List UInt8) :
 end HndlCurveHelpers
 
 set_option maxRecDepth 8192 in
-theorem hndl_pqInitModel_ok :
-    ∃ st1, pqInitModel nvX hndlP hndlStA0 hndlBundleB hndlTape = some (some (st1, [])) := by
+theorem hndl_pqInitModel_ok : ∃ st1, pqInitModel nvX hndlP hndlStA0 hndlBundleB hndlTape = some (some (st1, [])) := by
   have htrust : hndlStA0.trusts ⟨⟨hndlBundleB.idPub⟩⟩ = true :=
     (alicePqParty_trusts_iff (alicePqParty_aliceInitPqParty hndlInterp hndlRecords)
       hndlInterp_cryptoEquationsHold hndlBundleB).mpr hndlBundleB_idPub
-  have hsig1 := sigVerify_hndl_sigZero64
-    (SignalPqxdh.encodeEC (vecU8 hndlBundleB.spkPub))
-  have hsig2 := sigVerify_hndl_sigZero64
-    (SignalPqxdh.encodeKEM (vecU8 (repVec 1568 0#8)))
-  have hkem : (modelPrims nvX hndlP).kemEncaps (vecU8 (repVec 1568 0#8))
-      (vecU8 (initiateKemCoins hndlTape)) =
+  have hsig1 := sigVerify_hndl_sigZero64 (SignalPqxdh.encodeEC (vecU8 hndlBundleB.spkPub))
+  have hsig2 := sigVerify_hndl_sigZero64 (SignalPqxdh.encodeKEM (vecU8 (repVec 1568 0#8)))
+  have hkem : (modelPrims nvX hndlP).kemEncaps (vecU8 (repVec 1568 0#8)) (vecU8 (initiateKemCoins hndlTape)) =
       some (vecU8 (repVec 32 0#8), vecU8 (repVec 1568 0#8)) := rfl
   have hdh1 := hndl_x25519_pub_ne_zero
     (vecU8 (keyPairOf hndlP.C hndlStA0.me.idPriv).privateKey.bytes) hndlKeysB.spkPriv
@@ -898,8 +588,7 @@ theorem hndl_pqInitModel_ok :
   rw [hkeys_eq]
   dsimp only
   unfold initializeInitiatorSession rootCreateChain createChain
-  have hcc : (hndlP.C.X (CryptoGames.Ratchet.clampScalar
-      (KeyPair.generate hndlP.C (CryptoGames.HKDF.bytesToKey32
+  have hcc : (hndlP.C.X (clampScalar (KeyPair.generate hndlP.C (bytesToKey32
         ((hndlTape.toList.drop 160).take 32))).privateKey.bytes) hndlBundleB.spkPub).toList ≠
       List.replicate 32 0#8 := by
     intro h
@@ -916,8 +605,7 @@ theorem hndl_pqInitModel_ok :
   stdin := []
   coins := hndlTape.toList
 
-@[expose] def hndlInputs : Inputs :=
-  pqInitInputs hndlP hndlStA0 hndlBundleB hndlTape
+@[expose] def hndlInputs : Inputs := pqInitInputs hndlP hndlStA0 hndlBundleB hndlTape
 
 theorem hndlCall_runInput : runInput hndlCall = bundleBlob (publicBundleOf hndlBundleB) := by
   unfold runInput hndlCall
@@ -925,13 +613,11 @@ theorem hndlCall_runInput : runInput hndlCall = bundleBlob (publicBundleOf hndlB
   rw [parseBundleFiles_publicBundleOf]
   rfl
 
-theorem hndlCall_next :
-    ValidCall hndlInterp hndlRecords
+theorem hndlCall_next : ValidCall hndlInterp hndlRecords
       (CliTurn.init (initDirs hndlInterp hndlRecords)) hndlCall := by
   have hEq := hndlInterp_cryptoEquationsHold
   have hwf := hndlRecords_wf
-  have henc : encodeDir hndlP hndlStA0 =
-      commonFiles hndlInterp hndlRecords hndlRecords.alice :=
+  have henc : encodeDir hndlP hndlStA0 = commonFiles hndlInterp hndlRecords hndlRecords.alice :=
     encodeDir_aliceInitPqParty hndlP_modelAgree hEq hwf
   have hreg_base : RegularFileList (commonFiles hndlInterp hndlRecords hndlRecords.alice) := by
     rw [← henc]
@@ -941,23 +627,19 @@ theorem hndlCall_next :
     simp [CliTurn.init, initDirs]
   have halice_dir : AliceDirState hndlInterp hndlP hndlRecords
       ((CliTurn.init (initDirs hndlInterp hndlRecords)).dirs hndlRecords.alice) hndlStA0 :=
-    ⟨alicePqParty_aliceInitPqParty hndlInterp hndlRecords,
-     wfPq_aliceInitPqParty hndlP_modelAgree hEq hwf,
+    ⟨alicePqParty_aliceInitPqParty hndlInterp hndlRecords, wfPq_aliceInitPqParty hndlP_modelAgree hEq hwf,
      by rw [hdirs, henc]⟩
-  have hno_sess :
-      (CliTurn.init (initDirs hndlInterp hndlRecords)).records hndlRecords hndlRecords.alice =
+  have hno_sess : (CliTurn.init (initDirs hndlInterp hndlRecords)).records hndlRecords hndlRecords.alice =
         none := by
     rw [AliceDirState.records_eq hndlP_modelAgree hEq hwf halice_dir]
     rfl
-  have hfb : FilesBounded
-      ((CliTurn.init (initDirs hndlInterp hndlRecords)).dirs hndlCall.party) := by
+  have hfb : FilesBounded ((CliTurn.init (initDirs hndlInterp hndlRecords)).dirs hndlCall.party) := by
     dsimp only [hndlCall]
     rw [hdirs]
     intro path b hb
     obtain ⟨f, hf, _, rfl⟩ := mem_of_filesOf_eq_some hreg_base hb
     exact commonFiles_alice_bounded hEq hwf f hf
-  have hflat : BundleFilesFlat hndlCall.bundle :=
-    bundleFilesFlat_publicBundleOf hndlBundleB
+  have hflat : BundleFilesFlat hndlCall.bundle := bundleFilesFlat_publicBundleOf hndlBundleB
   have hhon_files : HonestBundleFiles hndlInterp hndlRecords hndlCall.bundle := by
     intro b hb
     dsimp only [hndlCall] at hb
@@ -969,13 +651,10 @@ theorem hndlCall_next :
     trivial, hfb, (fun h => nomatch h),
     rfl, rfl, rfl, rfl, hno_sess, hflat, hhon_files⟩
 
-theorem hndlInputs_for :
-    InputsFor hndlCall
+theorem hndlInputs_for : InputsFor hndlCall
       ((CliTurn.init (initDirs hndlInterp hndlRecords)).dirs hndlCall.party) hndlInputs := by
-  have henc : encodeDir hndlP hndlStA0 =
-      commonFiles hndlInterp hndlRecords hndlRecords.alice :=
-    encodeDir_aliceInitPqParty hndlP_modelAgree
-      hndlInterp_cryptoEquationsHold hndlRecords_wf
+  have henc : encodeDir hndlP hndlStA0 = commonFiles hndlInterp hndlRecords hndlRecords.alice :=
+    encodeDir_aliceInitPqParty hndlP_modelAgree hndlInterp_cryptoEquationsHold hndlRecords_wf
   have hdirs : (CliTurn.init (initDirs hndlInterp hndlRecords)).dirs hndlCall.party =
       filesOf (encodeDir hndlP hndlStA0) := by
     dsimp only [hndlCall]
@@ -984,13 +663,11 @@ theorem hndlInputs_for :
   have hreg_all := regularFileList_pqInitInputs hndlP hndlStA0 hndlBundleB hndlTape
   have hreg_dir := regularFileList_encodeDir hndlP hndlStA0
   have hreg_ext : RegularFileList hndlCall.extra :=
-    (regularFileList_bundle_files (publicBundleOf hndlBundleB)).append
-      (regularFileList_coins hndlTape.toList)
+    (regularFileList_bundle_files (publicBundleOf hndlBundleB)).append (regularFileList_coins hndlTape.toList)
   refine ⟨?_, rfl, rfl, ?_, fun f hf => ⟨(hreg_all f hf).1, (hreg_all f hf).2.1, ?_⟩⟩
   · dsimp only [hndlInputs, pqInitInputs, CryptoVerification.SignalSession.pqInputs,
       hndlStA0, aliceInitPqParty, hndlCall]
-    rw [Symbolic.Swarm.CREF.Cli.peerOf_eq_addrE_other,
-      Symbolic.Swarm.CREF.Cli.partyOf_alice]
+    rw [Symbolic.Swarm.CREF.Cli.peerOf_eq_addrE_other, Symbolic.Swarm.CREF.Cli.partyOf_alice]
   · intro p _
     rw [hdirs]
     dsimp only [hndlInputs]
@@ -998,12 +675,10 @@ theorem hndlInputs_for :
     exact filesOf_append_of_regular hreg_dir hreg_ext p
   · dsimp only [hndlInputs] at hf
     rw [pqInitInputs_files_eq, henc] at hf
-    have ⟨hl, hsz⟩ : (Arm64.hasLeadingSlash f.1 || Arm64.hasDotDot f.1) = false ∧
-        f.2.length < 2 ^ 31 := by
+    have ⟨hl, hsz⟩ : (Arm64.hasLeadingSlash f.1 || Arm64.hasDotDot f.1) = false ∧ f.2.length < 2 ^ 31 := by
       rcases List.mem_append.mp hf with hfe | hfx
       · refine ⟨?_, commonFiles_alice_bounded hndlInterp_cryptoEquationsHold hndlRecords_wf f hfe⟩
-        have hp : f.1 ∈ (commonFiles hndlInterp hndlRecords hndlRecords.alice).map Prod.fst :=
-          List.mem_map_of_mem hfe
+        have hp : f.1 ∈ (commonFiles hndlInterp hndlRecords hndlRecords.alice).map Prod.fst := List.mem_map_of_mem hfe
         generalize f.1 = p at hp ⊢
         clear f hf hfe
         dsimp only [commonFiles, hndlRecords, List.map] at hp
@@ -1011,8 +686,7 @@ theorem hndlInputs_for :
         decide
       · rcases List.mem_append.mp hfx with hfb | hfc
         · refine ⟨?_, (bundleFilesFlat_publicBundleOf hndlBundleB f hfb).2⟩
-          have hp : f.1 ∈ ((publicBundleOf hndlBundleB).files bundleDir).map Prod.fst :=
-            List.mem_map_of_mem hfb
+          have hp : f.1 ∈ ((publicBundleOf hndlBundleB).files bundleDir).map Prod.fst := List.mem_map_of_mem hfb
           generalize f.1 = p at hp ⊢
           clear f hf hfx hfb
           cases hopk : hndlBundleB.opk <;>
@@ -1030,29 +704,23 @@ theorem hndlInputs_for :
 
 @[expose] def hndlInitEv : RunEvent := runEventOf hndlCall (some (0, []))
 
-@[expose] def hndlEvs : List CliEvent :=
-  [.run hndlInitEv, .env .breakDH, .env (.invertDH hndlPkA hndlSkA)]
+@[expose] def hndlEvs : List CliEvent := [.run hndlInitEv, .env .breakDH, .env (.invertDH hndlPkA hndlSkA)]
 
-theorem hndl_cliTraces :
-    CliTraces (PqModelRel hndlInterp hndlP) hndlInterp hndlRecords
+theorem hndl_cliTraces : CliTraces (PqModelRel hndlInterp hndlP) hndlInterp hndlRecords
       (CliTurn.init (initDirs hndlInterp hndlRecords)) hndlEvs := by
   obtain ⟨st1, hst1⟩ := hndl_pqInitModel_ok
   let files := filesOf (hndlInputs.files ++ encodeDir hndlP st1)
   have hobs : pqxdhExpectedOutcome hndlP hndlInputs
       (pqInitModel nvX hndlP hndlStA0 hndlBundleB hndlTape) = .exited 0 [] files := by
     rw [hst1]; rfl
-  have hwf0 := wfPq_aliceInitPqParty hndlP_modelAgree
-    hndlInterp_cryptoEquationsHold hndlRecords_wf
+  have hwf0 := wfPq_aliceInitPqParty hndlP_modelAgree hndlInterp_cryptoEquationsHold hndlRecords_wf
   have hdraft : DY.Libsignal.Composed.Refinement.Cli.SDet.Draft.PqModelRel
       (fun _ => nvX) (fun _ => hndlP) hndlInterp hndlInputs (.exited 0 [] files) :=
-    ⟨hndlStA0, hndlInputs, hwf0, InputsEquiv.refl hndlInputs,
-      Or.inl ⟨hndlBundleB, hndlTape, rfl, rfl, hobs.symm⟩⟩
+    ⟨hndlStA0, hndlInputs, hwf0, InputsEquiv.refl hndlInputs, Or.inl ⟨hndlBundleB, hndlTape, rfl, rfl, hobs.symm⟩⟩
   have hpost : PqModelPost hndlInterp hndlP hndlInputs (.exited 0 [] files) :=
     sdet (fun _ => nvX) (fun _ => hndlP) hndlInterp hndlInputs (.exited 0 [] files) hdraft
-  have hrel : PqModelRel hndlInterp hndlP hndlInputs (some (.exited 0 [] files)) :=
-    Or.inr ⟨_, rfl, hpost⟩
-  have hleaks : LeaksFrom hndlRecords (CliTurn.init (initDirs hndlInterp hndlRecords)) [] :=
-    fun _ h => nomatch h
+  have hrel : PqModelRel hndlInterp hndlP hndlInputs (some (.exited 0 [] files)) := Or.inr ⟨_, rfl, hpost⟩
+  have hleaks : LeaksFrom hndlRecords (CliTurn.init (initDirs hndlInterp hndlRecords)) [] := fun _ h => nomatch h
   exact CliTraces.step (leaks := []) hleaks hndlCall_next hndlInputs_for hrel
     (CliTraces.breakInvert trivial (CliTraces.breakInvert trivial (CliTraces.done _)))
 
@@ -1071,8 +739,7 @@ theorem hndl_invertsGuarded : InvertsGuarded hndlInterp hndlRecords hndlEvs := b
     obtain ⟨_, _, _, hnil⟩ := heq
     nomatch (List.append_eq_nil_iff.mp hnil.symm).2
 
-theorem hndl_has_invertDH :
-    ∃ pk sk, CliEvent.env (EnvEvent.invertDH pk sk) ∈ hndlEvs :=
+theorem hndl_has_invertDH : ∃ pk sk, CliEvent.env (EnvEvent.invertDH pk sk) ∈ hndlEvs :=
   ⟨hndlPkA, hndlSkA, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl))⟩
 
 end Symbolic.Proofs.Tests.Model.ExplanationTightness.CliHndlWitness.Witness

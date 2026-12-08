@@ -39,22 +39,22 @@ attribute [cond_norm_simp]
   Bool.and_eq_true Bool.or_eq_true Bool.not_eq_true'
   Bool.and_eq_false_iff Bool.or_eq_false_iff Bool.not_eq_false'
   Bool.not_eq_true
-  Carbon.Solvers.bool_true_eq_false_eq Carbon.Solvers.bool_false_eq_true_eq
+  AtomSep.Solvers.bool_true_eq_false_eq AtomSep.Solvers.bool_false_eq_true_eq
   decide_eq_true_eq decide_eq_false_iff_not decide_true decide_false
   beq_iff_eq beq_eq_false_iff_ne beq_self_eq_true
   bne_iff_ne bne_eq_false_iff_eq
   Bool.cond_true Bool.cond_false ite_true ite_false dite_true dite_false
   Option.some.injEq
-  Carbon.Solvers.option_bind_some_eq Carbon.Solvers.option_bind_none_eq
-  Carbon.Solvers.option_some_ne_none_eq Carbon.Solvers.option_none_ne_some_eq
-  Carbon.Solvers.ite_some_none_eq_some_iff Carbon.Solvers.ite_none_some_eq_some_iff
-  Carbon.Solvers.ite_ok_error_eq_ok_iff Carbon.Solvers.ite_error_ok_eq_ok_iff
+  AtomSep.Solvers.option_bind_some_eq AtomSep.Solvers.option_bind_none_eq
+  AtomSep.Solvers.option_some_ne_none_eq AtomSep.Solvers.option_none_ne_some_eq
+  AtomSep.Solvers.ite_some_none_eq_some_iff AtomSep.Solvers.ite_none_some_eq_some_iff
+  AtomSep.Solvers.ite_ok_error_eq_ok_iff AtomSep.Solvers.ite_error_ok_eq_ok_iff
   Option.map_some Option.map_none Option.getD_some Option.getD_none
   Option.isSome_some Option.isSome_none Option.isNone_some Option.isNone_none
-  Carbon.Solvers.except_bind_ok_eq Carbon.Solvers.except_bind_error_eq
-  Carbon.Solvers.except_ok_inj_eq Carbon.Solvers.except_error_inj_eq
-  Carbon.Solvers.except_ok_ne_error_eq Carbon.Solvers.except_error_ne_ok_eq
-  Carbon.Solvers.except_map_ok_eq Carbon.Solvers.except_map_error_eq
+  AtomSep.Solvers.except_bind_ok_eq AtomSep.Solvers.except_bind_error_eq
+  AtomSep.Solvers.except_ok_inj_eq AtomSep.Solvers.except_error_inj_eq
+  AtomSep.Solvers.except_ok_ne_error_eq AtomSep.Solvers.except_error_ne_ok_eq
+  AtomSep.Solvers.except_map_ok_eq AtomSep.Solvers.except_map_error_eq
   Prod.mk.injEq
   and_true true_and or_false false_or
   not_true_eq_false not_false_eq_true eq_self
@@ -63,7 +63,7 @@ end
 
 public meta section
 
-namespace Carbon.Solvers
+namespace AtomSep.Solvers
 
 open Lean Meta Elab Tactic Term
 
@@ -144,9 +144,9 @@ private def invertOneHyp : TacticM Bool := do
           try
             evalTactic (← `(tactic|
               first
-              | rw [Carbon.Solvers.option_bind_eq_some_iff] at $idStx:ident
-              | rw [Carbon.Solvers.option_bind_direct_eq_some_iff] at $idStx:ident
-              | rw [Carbon.Solvers.option_map_eq_some_iff] at $idStx:ident))
+              | rw [AtomSep.Solvers.option_bind_eq_some_iff] at $idStx:ident
+              | rw [AtomSep.Solvers.option_bind_direct_eq_some_iff] at $idStx:ident
+              | rw [AtomSep.Solvers.option_map_eq_some_iff] at $idStx:ident))
             return true
           catch _ => restoreState saved
         if isOkRhs && (lhs.isAppOf ``Bind.bind || lhs.isAppOf ``Except.bind) then
@@ -154,8 +154,8 @@ private def invertOneHyp : TacticM Bool := do
           try
             evalTactic (← `(tactic|
               first
-              | rw [Carbon.Solvers.except_bind_eq_ok_iff] at $idStx:ident
-              | rw [Carbon.Solvers.except_bind_direct_eq_ok_iff] at $idStx:ident))
+              | rw [AtomSep.Solvers.except_bind_eq_ok_iff] at $idStx:ident
+              | rw [AtomSep.Solvers.except_bind_direct_eq_ok_iff] at $idStx:ident))
             return true
           catch _ => restoreState saved
     return false
@@ -217,7 +217,7 @@ private def pruneOneBranch (bvToNats : Array Expr) : TacticM Bool := do
           let (fvar, g'') ← g'.intro1P
           replaceMainGoal [g'']
           let idStx := mkIdent ((← g''.getDecl).lctx.get! fvar).userName
-          evalTactic (← `(tactic| try simp only [Carbon.Solvers.ite_of_pos $idStx:ident, Carbon.Solvers.dite_of_pos $idStx:ident, cond_norm_simp] at *))
+          evalTactic (← `(tactic| try simp only [AtomSep.Solvers.ite_of_pos $idStx:ident, AtomSep.Solvers.dite_of_pos $idStx:ident, cond_norm_simp] at *))
           if ← appWasEliminated app tgt fvar then return true
           restoreState saved
         let notC ← mkAppM ``Not #[c]
@@ -229,7 +229,7 @@ private def pruneOneBranch (bvToNats : Array Expr) : TacticM Bool := do
           let (fvar, g'') ← g'.intro1P
           replaceMainGoal [g'']
           let idStx := mkIdent ((← g''.getDecl).lctx.get! fvar).userName
-          evalTactic (← `(tactic| try simp only [Carbon.Solvers.ite_of_neg $idStx:ident, Carbon.Solvers.dite_of_neg $idStx:ident, cond_norm_simp] at *))
+          evalTactic (← `(tactic| try simp only [AtomSep.Solvers.ite_of_neg $idStx:ident, AtomSep.Solvers.dite_of_neg $idStx:ident, cond_norm_simp] at *))
           if ← appWasEliminated app tgt fvar then return true
           restoreState saved
       else if app.isAppOfArity ``cond 4 then
@@ -244,7 +244,7 @@ private def pruneOneBranch (bvToNats : Array Expr) : TacticM Bool := do
           let (fvar, g'') ← g'.intro1P
           replaceMainGoal [g'']
           let idStx := mkIdent ((← g''.getDecl).lctx.get! fvar).userName
-          evalTactic (← `(tactic| try simp only [Carbon.Solvers.cond_eq_left_of_true $idStx:ident, cond_norm_simp] at *))
+          evalTactic (← `(tactic| try simp only [AtomSep.Solvers.cond_eq_left_of_true $idStx:ident, cond_norm_simp] at *))
           if ← appWasEliminated app tgt fvar then return true
           restoreState saved
         let eqFalse ← mkEq b (mkConst ``Bool.false)
@@ -256,7 +256,7 @@ private def pruneOneBranch (bvToNats : Array Expr) : TacticM Bool := do
           let (fvar, g'') ← g'.intro1P
           replaceMainGoal [g'']
           let idStx := mkIdent ((← g''.getDecl).lctx.get! fvar).userName
-          evalTactic (← `(tactic| try simp only [Carbon.Solvers.cond_eq_right_of_false $idStx:ident, cond_norm_simp] at *))
+          evalTactic (← `(tactic| try simp only [AtomSep.Solvers.cond_eq_right_of_false $idStx:ident, cond_norm_simp] at *))
           if ← appWasEliminated app tgt fvar then return true
           restoreState saved
     return false
@@ -315,7 +315,7 @@ private partial def condSolveClose (splitDepth : Nat) : TacticM Unit := do
             let g ← getMainGoal
             let decInst ← synthInstance (← mkAppM ``Decidable #[c])
             let hName ← mkFreshUserName `hsplit
-            let splitPrf ← mkAppOptM ``Carbon.Solvers.cond_split_decidable #[some c, some tgt, some decInst]
+            let splitPrf ← mkAppOptM ``AtomSep.Solvers.cond_split_decidable #[some c, some tgt, some decInst]
             let [gPos, gNeg] ← g.apply splitPrf | throwError "unexpected split"
             let (fPos, gPos') ← gPos.intro hName
             let (fNeg, gNeg') ← gNeg.intro hName
@@ -324,11 +324,11 @@ private partial def condSolveClose (splitDepth : Nat) : TacticM Unit := do
             pure (gPos', gNeg', idPos, idNeg)
           replaceMainGoal [gPos', gNeg']
           focus do
-            evalTactic (← `(tactic| try simp only [Carbon.Solvers.ite_of_pos $idPos:ident, Carbon.Solvers.dite_of_pos $idPos:ident, cond_norm_simp] at *))
+            evalTactic (← `(tactic| try simp only [AtomSep.Solvers.ite_of_pos $idPos:ident, AtomSep.Solvers.dite_of_pos $idPos:ident, cond_norm_simp] at *))
             if !(← getGoals).isEmpty then
               condSolveClose (splitDepth - 1)
           focus do
-            evalTactic (← `(tactic| try simp only [Carbon.Solvers.ite_of_neg $idNeg:ident, Carbon.Solvers.dite_of_neg $idNeg:ident, cond_norm_simp] at *))
+            evalTactic (← `(tactic| try simp only [AtomSep.Solvers.ite_of_neg $idNeg:ident, AtomSep.Solvers.dite_of_neg $idNeg:ident, cond_norm_simp] at *))
             if !(← getGoals).isEmpty then
               condSolveClose (splitDepth - 1)
           if (← getGoals).isEmpty then return
@@ -350,4 +350,4 @@ elab "cond_solve" : tactic => focus (condSolveClose 0)
     conditions. -/
 elab "cond_solve!" : tactic => focus (condSolveClose 3)
 
-end Carbon.Solvers
+end AtomSep.Solvers

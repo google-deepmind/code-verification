@@ -50,22 +50,23 @@ namespace LibsignalBinary.Proofs.Cli.LinkExtSpqrSend1f
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp SepPersistent Dfrac GName Entails ptsToU8 sepExists_mono)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (AbiCallOk SepProp SepPersistent Dfrac GName Entails ptsToU8 sepExists_mono)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification.LibsignalSpqrV1 (Error ChainEpoch ChainEpochPB Chain ChainPB
   VersionNegotiationPB Message V1State PqRatchetState States StatesResult spqrPolyApi spqrAuthApi)
 open CryptoVerification.SignalSession (Inputs Outcome OutcomeMatchesProcess realCrypto realPqxdhPrims)
 open LibsignalBinary.Proofs.SignalSession.SessionCap.TopStateTight (TopStateTight)
-open LibsignalBinary.Proofs.LinkBase (LibsignalCliFullPlacement LibsignalCliStaticLoaded)
+open LibsignalBinary.Proofs.LinkBase (LibsignalCliFullPlacement)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (RustVecU8SliceOwn)
 open LibsignalBinary.Proofs.Spqr.Defs (spqrDecodeStateSym)
 open LibsignalBinary.Proofs.Spqr.PoolAlloc1a (SPQR_DECODE_POOL_PHYS SPQR_DECODE_POOL_SLOTS)
-open LibsignalBinary.Proofs.Cli.MainExecStartup (cliMkMallocngGib2)
+open LibsignalBinary.Proofs.Cli.MainExecStartup (cliMkMallocngGib2OnExit cliMkMallocngGib2)
 open LibsignalBinary.Proofs.Cli.SpqrSendExtSpqrSpecs (spqrDecodeStateSpec)
 open LibsignalBinary.Proofs.Cli.LinkBudgets (cliSpqrSendBudgets)
-open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (cliStartupPlacement_of_full)
-open LibsignalBinary.Proofs.Cli.LinkExtSpqrPool (cli_spqr_decode_state_pool_ok)
+open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (CliNonProtocolLoaded CliNonProtocolNoMlKemLoaded
+  cliStartupPlacement_of_full nonProtocol_to_noMlKem)
+open LibsignalBinary.Proofs.Cli.LinkExtSpqrPool (cli_spqr_decode_state_pool_of_nonProtocolNoMlKem)
 open LibsignalBinary.Proofs.Cli.LinkExtSpqrSend1b (polyEncoderOwn_eq polyEncoderTag64Own_eq
   polyDecoderOwn_eq)
 
@@ -330,25 +331,26 @@ theorem statesResultOwn_eq {F : ShaCompress} (block : BitVec 64 → Nat → SepP
 
 /-! ## 2. `cli_spqr_send_decode_state_ok` -/
 
-/-- `.gib2` contract matching `CliSpqrSendExtDeps.decode_state_ok`. -/
-theorem cli_spqr_send_decode_state_ok {pl : LinkPlacement}
-    {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat} {phdrBytes tdataBytes : List (BitVec 8)}
+/-- `onExit`-polymorphic `.gib2` contract matching `CliSpqrSendExtDeps.decode_state_ok`
+over `CliNonProtocolNoMlKemLoaded`. -/
+theorem cli_spqr_send_decode_state_of_nonProtocolNoMlKem {onExit : ProcessOutcome → Prop}
+    {pl : LinkPlacement} {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat}
+    {phdrBytes tdataBytes : List (BitVec 8)}
     (hfull : LibsignalCliFullPlacement pl entryAddr)
-    (i : Inputs) (Q : Outcome → Prop) (sp0 : BitVec 64) (γ : GName) (lseFlag : BitVec 8)
+    (i : Inputs) (sp0 : BitVec 64) (γ : GName) (lseFlag : BitVec 8)
     {ctx : SepProp} [SepPersistent ctx]
-    (hstat : ctx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (hstat : ctx ⊢ CliNonProtocolNoMlKemLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
     (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag)
-    (hm : ctx ⊢ (cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ).Ctx)
+    (hm : ctx ⊢ (cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ).Ctx)
     (vecHdrPtr sretPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (pa sa : Nat)
     (hbs : bs.length ≤ 300000) (htight : TopStateTight realCrypto.F realPqxdhPrims.K bs) :
-    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
-    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
     AbiCallOk onExit (pl.symAddr spqrDecodeStateSym) ctx
       (spqrDecodeStateSpec m.Heap m.Block vecHdrPtr sretPtr dq bs pa sa
         (cliSpqrSendBudgets.decodeStatePhys bs.length)
         (cliSpqrSendBudgets.decodeStateSlots bs.length)
         cliSpqrSendBudgets.decodeStateStack) := by
-  intro onExit m
+  intro m
   have hp : cliSpqrSendBudgets.decodeStatePhys bs.length = SPQR_DECODE_POOL_PHYS := by
     dsimp only [cliSpqrSendBudgets, SPQR_DECODE_POOL_PHYS]; simp [hbs]
   have hs : cliSpqrSendBudgets.decodeStateSlots bs.length = SPQR_DECODE_POOL_SLOTS := by
@@ -364,8 +366,29 @@ theorem cli_spqr_send_decode_state_ok {pl : LinkPlacement}
       dsimp only [LibsignalBinary.Proofs.Spqr.ProtoCodecDefs.spqrDecodeStateSpec, spqrDecodeStateSpec]
       refine sepExists_mono fun _ => sepExists_mono fun _ => ?_
       rw [pqRatchetStateResultOwn_eq]; exact Entails.rfl)
-    (cli_spqr_decode_state_pool_ok hfull i Q sp0 γ lseFlag hstat hlse hm
+    (cli_spqr_decode_state_pool_of_nonProtocolNoMlKem hfull i sp0 γ lseFlag hstat hlse hm
       vecHdrPtr sretPtr dq bs pa sa _ _ _ htight (by rw [hp]) (by rw [hs])
       (by dsimp [cliSpqrSendBudgets]; decide))
+
+/-- `.gib2` contract matching `CliSpqrSendExtDeps.decode_state_ok`. -/
+theorem cli_spqr_send_decode_state_ok {pl : LinkPlacement}
+    {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat} {phdrBytes tdataBytes : List (BitVec 8)}
+    (hfull : LibsignalCliFullPlacement pl entryAddr)
+    (i : Inputs) (Q : Outcome → Prop) (sp0 : BitVec 64) (γ : GName) (lseFlag : BitVec 8)
+    {ctx : SepProp} [SepPersistent ctx]
+    (hstat : ctx ⊢ CliNonProtocolLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+    (hlse : ctx ⊢ ptsToU8 (pl.symAddr "__aarch64_have_lse_atomics") .discarded lseFlag)
+    (hm : ctx ⊢ (cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ).Ctx)
+    (vecHdrPtr sretPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (pa sa : Nat)
+    (hbs : bs.length ≤ 300000) (htight : TopStateTight realCrypto.F realPqxdhPrims.K bs) :
+    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
+    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    AbiCallOk onExit (pl.symAddr spqrDecodeStateSym) ctx
+      (spqrDecodeStateSpec m.Heap m.Block vecHdrPtr sretPtr dq bs pa sa
+        (cliSpqrSendBudgets.decodeStatePhys bs.length)
+        (cliSpqrSendBudgets.decodeStateSlots bs.length)
+        cliSpqrSendBudgets.decodeStateStack) :=
+  cli_spqr_send_decode_state_of_nonProtocolNoMlKem hfull i sp0 γ lseFlag
+    (nonProtocol_to_noMlKem hstat) hlse hm vecHdrPtr sretPtr dq bs pa sa hbs htight
 
 end LibsignalBinary.Proofs.Cli.LinkExtSpqrSend1f

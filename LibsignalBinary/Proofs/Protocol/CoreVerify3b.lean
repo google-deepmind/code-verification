@@ -39,12 +39,12 @@ namespace LibsignalBinary.Proofs.Protocol.CoreVerify3b
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   CalleeSavedPreserved Dfrac Entails MachineRegs Reaches SepPersistent SepProp
   emp ptsTo ptsToU64 ptsToUninit regsOwn
   ptsTo_append ptsToUninit_add sepConj_assoc sepConj_mono_right
 )
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoVerification.RecordCodecs (IdentityKeyPairStructure)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
@@ -147,7 +147,7 @@ theorem idkp_drop_err_at_288 {r : MachineRegs} (errPtr : BitVec 64) (paCur saCur
   have h1b : BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 1#64)) = 1#8 := rfl
   have hw2_rt : w2bs = leBytes64 (word64OfBytesLE w2bs 0) := by
     simpa [List.take_of_length_le (Nat.le_of_eq hw2bs)] using
-      (Carbon.Pure.leBytes64_word64OfBytesLE (xs := w2bs) (off := 0) (by omega)).symm
+      (AtomSep.Pure.leBytes64_word64OfBytesLE (xs := w2bs) (off := 0) (by omega)).symm
   rw [hsub7, h1b, hw2_rt]
   have hp8_16 : (ptsTo (rb.x8 + 8#64) .full (leBytes64 (speTagBaseWord + 2#64)) ∗
       ptsTo (rb.x8 + 16#64) .full (leBytes64 (word64OfBytesLE w2bs 0))) =
@@ -156,7 +156,7 @@ theorem idkp_drop_err_at_288 {r : MachineRegs} (errPtr : BitVec 64) (paCur saCur
     have h := ptsTo_append (addr := rb.x8 + 8#64) (dq := .full)
       (bs1 := leBytes64 (speTagBaseWord + 2#64)) (bs2 := leBytes64 (word64OfBytesLE w2bs 0))
       (by simp)
-    rw [Carbon.Pure.leBytes64_length, show (rb.x8 + 8#64) + 8#64 = rb.x8 + 16#64 by bv_omega] at h
+    rw [AtomSep.Pure.leBytes64_length, show (rb.x8 + 8#64) + 8#64 = rb.x8 + 16#64 by bv_omega] at h
     exact h.symm
   have hpack := idkp_spe_copy_pack (block := m.Block) rb.x8 (word64OfBytesLE w2bs 0) 2
     .invalidProtobufEncoding pad7 mid32 tail16 hsret_bd hpad7 hmid32 htail16
@@ -363,7 +363,7 @@ private theorem idkp_from_at_24c {r : MachineRegs} (k : Nat) (pad40 : List (BitV
       ptsTo (rb.sp - 224#64 + 104#64) .full pad40) = ptsTo (rb.sp - 224#64 + 96#64) .full kindBs := by
     have h := ptsTo_append (addr := rb.sp - 224#64 + 96#64) (dq := .full)
       (bs1 := leBytes64 (speTagBaseWord + BitVec.ofNat 64 k)) (bs2 := pad40) (by simp [hpad40])
-    rw [Carbon.Pure.leBytes64_length,
+    rw [AtomSep.Pure.leBytes64_length,
         show (rb.sp - 224#64 + 96#64) + 8#64 = rb.sp - 224#64 + 104#64 by bv_omega] at h
     exact h.symm
   sep_rw [Entails.of_eq hjoin]
@@ -424,7 +424,7 @@ theorem idkp_from_at_230 {r : MachineRegs} (st : IdentityKeyPairStructure) (paCu
       ptsTo (rb.sp - 224#64 + 104#64) .full (leBytes64 r.x20 ++ pad32) := by
     have h := ptsTo_append (addr := rb.sp - 224#64 + 104#64) (dq := .full)
       (bs1 := leBytes64 r.x20) (bs2 := pad32) (by simp [hpad32])
-    rw [Carbon.Pure.leBytes64_length,
+    rw [AtomSep.Pure.leBytes64_length,
         show (rb.sp - 224#64 + 104#64) + 8#64 = rb.sp - 224#64 + 112#64 by bv_omega] at h
     exact h.symm
   apply reaches_perm_from_2nd
@@ -472,7 +472,7 @@ theorem idkp_from_at_23c {r : MachineRegs} (st : IdentityKeyPairStructure) (paCu
       ptsTo (rb.sp - 224#64 + 104#64) .full (leBytes64 r.x0 ++ pad32) := by
     have h := ptsTo_append (addr := rb.sp - 224#64 + 104#64) (dq := .full)
       (bs1 := leBytes64 r.x0) (bs2 := pad32) (by simp [hpad32])
-    rw [Carbon.Pure.leBytes64_length,
+    rw [AtomSep.Pure.leBytes64_length,
         show (rb.sp - 224#64 + 104#64) + 8#64 = rb.sp - 224#64 + 112#64 by bv_omega] at h
     exact h.symm
   apply reaches_perm_from_2nd

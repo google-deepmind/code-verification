@@ -218,24 +218,13 @@ theorem dirReadEquiv_trans {f₁ f₂ f₃ : DirectorySnapshot}
     (h₁₂ : DirReadEquiv f₁ f₂) (h₂₃ : DirReadEquiv f₂ f₃) : DirReadEquiv f₁ f₃ :=
   ⟨fun p hp hb => (h₁₂.1 p hp hb).trans (h₂₃.1 p hp hb), fun i => (h₁₂.2 i).trans (h₂₃.2 i)⟩
 
-theorem partyTagOf_alice (ks : KeygenSetup) : partyTagOf ks ks.alice = .A := by
-  simp [partyTagOf]
-
 theorem partyTagOf_bob {ks : KeygenSetup} (hne : ks.alice ≠ ks.bob) :
     partyTagOf ks ks.bob = .B := by
   simp [partyTagOf, hne.symm]
 
-theorem coinsOfParty_alice (ks : KeygenSetup) :
-    coinsOfParty ks ks.alice = (ks.coinsA, ks.nA) := by
-  simp [coinsOfParty]
-
 theorem coinsOfParty_bob {ks : KeygenSetup} (hne : ks.alice ≠ ks.bob) :
     coinsOfParty ks ks.bob = (ks.coinsB, ks.nB) := by
   simp [coinsOfParty, hne.symm]
-
-theorem peerIkSecOf_alice (ks : KeygenSetup) :
-    peerIkSecOf ks ks.alice = keygenIkSec ks.coinsB := by
-  simp [peerIkSecOf]
 
 theorem peerIkSecOf_bob {ks : KeygenSetup} (hne : ks.alice ≠ ks.bob) :
     peerIkSecOf ks ks.bob = keygenIkSec ks.coinsA := by
@@ -348,12 +337,6 @@ theorem scrubDir_of_isPublicPath (d : DirectorySnapshot) {p : String}
     have h2 : ((Arm64.normalizePath p).head? == some bundleDir) = false :=
       beq_false_of_ne fun heq => by rw [hn] at heq; exact absurd (Option.some.inj heq) (by decide)
     simp [scrubDir, h1, h2]
-
-theorem partyPublicMatches_scrubDir_iff {interp : ExternInterpretation}
-    {S : DY.Libsignal.Composed.Refinement.OpaqueSymbolSemantics}
-    {coins : HwBytes} {n : Nat} (d : DirectorySnapshot) :
-    PartyPublicMatches interp S coins n (scrubDir d) ↔ PartyPublicMatches interp S coins n d :=
-  partyPublicMatches_of_agree_public fun _ hp => scrubDir_of_isPublicPath d hp
 
 private theorem isAciUuid_seg_props {s : String} (h : isAciUuid s = true) :
     '/' ∉ s.toList ∧ s.isEmpty = false ∧ (s != ".") = true ∧ s.toList.length = 36 := by
@@ -734,175 +717,6 @@ theorem encodeDirForAddrs_norm_nodup (W : PEParams) (myAddr : Address) {peerAddr
 private theorem validCliAddress_partyAddress (P : Party) : ValidCliAddress (partyAddress P) := by
   cases P <;> unfold ValidCliAddress partyAddress partyAddressName <;> decide
 
-private theorem encodeDir_norm_nodup_general (W : PEParams) (st : PqParty)
-    (hsig : (st.signed.map Prod.fst).Nodup)
-    (hot : (st.oneTime.map Prod.fst).Nodup)
-    (hkot : (st.kyberOneTime.map Prod.fst).Nodup)
-    (hklr : (st.kyberLastResort.map Prod.fst).Nodup) :
-    ((encodeDir W st).map fun f => Arm64.normalizePath f.1).Nodup := by
-  let nf : String × HwBytes → Arm64.FsPath := fun f => Arm64.normalizePath f.1
-  let l0 : List (String × HwBytes) :=
-    [(addressFile, CryptoVerification.SignalSession.textBytes (partyAddress st.party).text),
-     (identityKeyPairFile, IdentityKeyPairStructure.encode
-        ⟨djbKey (keyPairOf W.C st.me.idPriv).publicKey.bytes, st.me.idPriv.toList⟩),
-     (registrationIdFile, le32 st.me.regId)]
-  let l1 : List (String × HwBytes) :=
-    match st.peerId with
-    | some k => [(identityFile (partyAddressName st.party.other), k.serialize)]
-    | none => []
-  let l2 : List (String × HwBytes) :=
-    match st.session with
-    | some (x, g) => [(sessionFile (partyAddress st.party.other), encodeRecordUnderExtras (fun _ => x) g)]
-    | none => []
-  let l3 : List (String × HwBytes) :=
-    st.signed.map (fun (i, k) => (signedPreKeyFile i, signedRecordBytes W.C i k))
-  let l4 : List (String × HwBytes) :=
-    st.oneTime.map (fun (i, k) =>
-      (oneTimePreKeyFile i, match k with | some sk => oneTimeRecordBytes W.C i sk | none => []))
-  let l5 : List (String × HwBytes) :=
-    st.kyberOneTime.map (fun (i, k) =>
-      (oneTimeKyberPreKeyFile i, match k with | some k => kyberRecordBytes i k | none => []))
-  let l6 : List (String × HwBytes) :=
-    (st.kyberLastResort.map fun (i, k, seen) =>
-      [(lastResortKyberPreKeyFile i, kyberRecordBytes i k), (baseKeysFile i, baseKeysBytes seen)]).flatten
-  have hed : encodeDir W st = l0 ++ l1 ++ l2 ++ l3 ++ l4 ++ l5 ++ l6 := by
-    unfold encodeDir; rfl
-  have hpeer := validCliAddress_partyAddress st.party.other
-  have h0 : (l0.map nf).Nodup ∧ ∀ p ∈ l0.map nf,
-      ∃ t ∈ ["address", "identity-key-pair", "registration-id"], p.head? = some t := by
-    dsimp only [l0, nf, List.map]; decide
-  have h1 : (l1.map nf).Nodup ∧ ∀ p ∈ l1.map nf, ∃ t ∈ ["identities"], p.head? = some t := by
-    dsimp only [l1]; cases st.peerId with
-    | none => simp
-    | some _ =>
-      refine ⟨List.nodup_singleton _, fun p hp => ⟨"identities", by simp, ?_⟩⟩
-      rw [List.mem_singleton.mp hp]
-      dsimp only [nf]
-      have hpa : partyAddressName st.party.other = (partyAddress st.party.other).name := rfl
-      rw [hpa, normalizePath_identityFile_of_valid hpeer]; rfl
-  have h2 : (l2.map nf).Nodup ∧ ∀ p ∈ l2.map nf,
-      ∃ t ∈ (if st.session.isSome then ["sessions"] else []), p.head? = some t := by
-    dsimp only [l2]; cases st.session with
-    | none => simp
-    | some xg =>
-      rcases xg with ⟨_, _⟩
-      refine ⟨List.nodup_singleton _, fun p hp => ⟨"sessions", by simp, ?_⟩⟩
-      rw [List.mem_singleton.mp hp]
-      dsimp only [nf]; rw [normalizePath_sessionFile_of_valid hpeer]; rfl
-  have h3 : (l3.map nf).Nodup ∧ ∀ p ∈ l3.map nf, ∃ t ∈ ["signed-pre-keys"], p.head? = some t := by
-    simpa [l3, nf, signedPreKeyFile] using
-      nodup_dir_nat_map (d := "signed-pre-keys") (by decide) (by decide) (by decide)
-        (fun i k => signedRecordBytes W.C i k) st.signed hsig
-  have h4 : (l4.map nf).Nodup ∧ ∀ p ∈ l4.map nf, ∃ t ∈ ["one-time-pre-keys"], p.head? = some t := by
-    simpa [l4, nf, oneTimePreKeyFile] using
-      nodup_dir_nat_map (d := "one-time-pre-keys") (by decide) (by decide) (by decide)
-        (fun i k => match k with | some sk => oneTimeRecordBytes W.C i sk | none => []) st.oneTime hot
-  have h5 : (l5.map nf).Nodup ∧ ∀ p ∈ l5.map nf,
-      ∃ t ∈ ["one-time-kyber-pre-keys"], p.head? = some t := by
-    simpa [l5, nf, oneTimeKyberPreKeyFile] using
-      nodup_dir_nat_map (d := "one-time-kyber-pre-keys") (by decide) (by decide) (by decide)
-        (fun i k => match k with | some k => kyberRecordBytes i k | none => []) st.kyberOneTime hkot
-  have h6 : (l6.map nf).Nodup ∧ ∀ p ∈ l6.map nf,
-      ∃ t ∈ ["last-resort-kyber-pre-keys"], p.head? = some t := by
-    simpa [l6, nf] using nodup_kyberLastResort_map false st.kyberLastResort hklr
-  have hc1 := nodup_append_of_head_in h0 h1 (by decide)
-  have hc2 := nodup_append_of_head_in hc1 h2 (by cases st.session.isSome <;> decide)
-  have hc3 := nodup_append_of_head_in hc2 h3 (by cases st.session.isSome <;> decide)
-  have hc4 := nodup_append_of_head_in hc3 h4 (by cases st.session.isSome <;> decide)
-  have hc5 := nodup_append_of_head_in hc4 h5 (by cases st.session.isSome <;> decide)
-  have hc6 := nodup_append_of_head_in hc5 h6 (by cases st.session.isSome <;> decide)
-  rw [hed]; simp only [List.map_append, List.append_assoc] at hc6 ⊢
-  exact hc6.1
-
-private theorem optFold_kyberLastResort_eq_of_not_baseKeys
-    (l : List (BitVec 32 × PqKyberKey × List (BitVec 32 × List.Vector (BitVec 8) 32)))
-    (p : String) (hnbk : ¬ isBaseKeysPath p) (init : Option HwBytes) :
-    ((l.map fun (i, k, seen) =>
-      (lastResortKyberPreKeyFile i, kyberRecordBytes i k) ::
-        if seen.isEmpty then [] else [(baseKeysFile i, baseKeysBytes seen)]).flatten).foldl
-      (fun acc f => if Arm64.normalizePath p == Arm64.normalizePath f.1 then some f.2 else acc)
-      init =
-    ((l.map fun (i, k, seen) =>
-      [(lastResortKyberPreKeyFile i, kyberRecordBytes i k),
-       (baseKeysFile i, baseKeysBytes seen)]).flatten).foldl
-      (fun acc f => if Arm64.normalizePath p == Arm64.normalizePath f.1 then some f.2 else acc)
-      init := by
-  induction l generalizing init with
-  | nil => rfl
-  | cons hd tl ih =>
-    rcases hd with ⟨i, k, seen⟩
-    have hne : (Arm64.normalizePath p == Arm64.normalizePath (baseKeysFile i)) = false :=
-      beq_false_of_ne fun h => hnbk ⟨i, h⟩
-    cases hs : seen.isEmpty
-    · simp only [List.map_cons, List.flatten_cons, hs, Bool.false_eq_true, ↓reduceIte,
-        List.cons_append, List.nil_append, List.foldl_cons]
-      exact ih _
-    · simp only [List.map_cons, List.flatten_cons, hs, ↓reduceIte, List.cons_append,
-        List.nil_append, List.foldl_cons, hne, Bool.false_eq_true]
-      exact ih _
-
-private theorem prod_eq_of_nodup_map_fst {α β : Type} {l : List (α × β)}
-    (hnd : (l.map Prod.fst).Nodup) {a : α} {b₁ b₂ : β}
-    (h₁ : (a, b₁) ∈ l) (h₂ : (a, b₂) ∈ l) : b₁ = b₂ := by
-  induction l with
-  | nil => cases h₁
-  | cons hd tl ih =>
-    rw [List.map_cons, List.nodup_cons] at hnd
-    rcases List.mem_cons.mp h₁ with rfl | h₁' <;> rcases List.mem_cons.mp h₂ with h₂_eq | h₂'
-    · exact (Prod.mk.inj h₂_eq).2.symm
-    · exact absurd (List.mem_map_of_mem (f := Prod.fst) h₂') hnd.1
-    · subst h₂_eq
-      exact absurd (List.mem_map_of_mem (f := Prod.fst) h₁') hnd.1
-    · exact ih hnd.2 h₁' h₂'
-
-private theorem mem_encodeDirForAddrs_baseKeys_inv {W : PEParams} {myAddr peerAddr : Address}
-    (hpeer : ValidCliAddress peerAddr) {st : PqParty} {i : BitVec 32} {f : String × HwBytes}
-    (hf : f ∈ encodeDirForAddrs W myAddr peerAddr st)
-    (heq : Arm64.normalizePath (baseKeysFile i) = Arm64.normalizePath f.1) :
-    ∃ k seen, (i, k, seen) ∈ st.kyberLastResort ∧ seen.isEmpty = false ∧
-      f.2 = baseKeysBytes seen := by
-  unfold encodeDirForAddrs at hf
-  simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.mem_map,
-    List.mem_flatten, or_assoc] at hf
-  have hbk_hd : (Arm64.normalizePath (baseKeysFile i)).head? =
-      some "last-resort-kyber-pre-keys" := by
-    simpa [baseKeysFile] using head_norm_dir_nat_suf "last-resort-kyber-pre-keys"
-      ".base-keys" i.toNat (by decide) (by decide) (by decide) (by decide)
-  have hf_hd := congrArg List.head? heq
-  rw [hbk_hd] at hf_hd
-  rcases hf with rfl | rfl | rfl | h | h | ⟨⟨j, _⟩, _, rfl⟩ | ⟨⟨j, _⟩, _, rfl⟩ |
-      ⟨⟨j, _⟩, _, rfl⟩ | ⟨blk, ⟨⟨j, k', seen'⟩, hj, rfl⟩, hblk⟩
-  · dsimp only at hf_hd; exact absurd hf_hd (by decide)
-  · dsimp only at hf_hd; exact absurd hf_hd (by decide)
-  · dsimp only at hf_hd; exact absurd hf_hd (by decide)
-  · cases hp : st.peerId <;> simp [hp] at h; subst h
-    dsimp only at hf_hd; rw [normalizePath_identityFile_of_valid hpeer] at hf_hd; simp at hf_hd
-  · cases hs : st.session <;> simp [hs] at h; subst h
-    dsimp only at hf_hd; rw [normalizePath_sessionFile_of_valid hpeer] at hf_hd; simp at hf_hd
-  · dsimp only at hf_hd
-    have h' : (Arm64.normalizePath (signedPreKeyFile j)).head? = some "signed-pre-keys" := by
-      simpa [signedPreKeyFile] using head_norm_dir_nat_suf "signed-pre-keys" "" j.toNat
-        (by decide) (by decide) (by decide) (by decide)
-    rw [h'] at hf_hd; simp at hf_hd
-  · dsimp only at hf_hd
-    have h' : (Arm64.normalizePath (oneTimePreKeyFile j)).head? = some "one-time-pre-keys" := by
-      simpa [oneTimePreKeyFile] using head_norm_dir_nat_suf "one-time-pre-keys" "" j.toNat
-        (by decide) (by decide) (by decide) (by decide)
-    rw [h'] at hf_hd; simp at hf_hd
-  · dsimp only at hf_hd
-    have h' : (Arm64.normalizePath (oneTimeKyberPreKeyFile j)).head? =
-        some "one-time-kyber-pre-keys" := by
-      simpa [oneTimeKyberPreKeyFile] using head_norm_dir_nat_suf "one-time-kyber-pre-keys" ""
-        j.toNat (by decide) (by decide) (by decide) (by decide)
-    rw [h'] at hf_hd; simp at hf_hd
-  · rcases List.mem_cons.mp hblk with rfl | hblk'
-    · exact absurd heq.symm (baseKeysFile_norm_ne_lr j i)
-    · cases hemp' : seen'.isEmpty
-      · simp only [hemp', Bool.false_eq_true, ↓reduceIte, List.mem_singleton] at hblk'
-        subst hblk'
-        exact ⟨k', seen', baseKeysFile_norm_inj heq ▸ hj, hemp', rfl⟩
-      · simp [hemp'] at hblk'
-
 private theorem mem_encodeDir_baseKeys_inv {W : PEParams} {st : PqParty} {i : BitVec 32}
     {f : String × HwBytes} (hf : f ∈ encodeDir W st)
     (heq : Arm64.normalizePath (baseKeysFile i) = Arm64.normalizePath f.1) :
@@ -949,90 +763,8 @@ private theorem mem_encodeDir_baseKeys_inv {W : PEParams} {st : PqParty} {i : Bi
     · exact absurd heq.symm (baseKeysFile_norm_ne_lr j i)
     · exact ⟨k', seen', baseKeysFile_norm_inj heq ▸ hj, rfl⟩
 
-/-- For the canonical 2-party addresses `(partyAddress st.party, partyAddress st.party.other)`,
-`encodeDirForAddrs` (omitting empty `.base-keys`) is `DirReadEquiv` to `PqDir.encodeDir`. -/
-theorem dirReadEquiv_encodeDirForAddrs_encodeDir (W : PEParams) (st : PqParty)
-    (hsig : (st.signed.map Prod.fst).Nodup)
-    (hot : (st.oneTime.map Prod.fst).Nodup)
-    (hkot : (st.kyberOneTime.map Prod.fst).Nodup)
-    (hklr : (st.kyberLastResort.map Prod.fst).Nodup) :
-    DirReadEquiv
-      (filesOf (encodeDirForAddrs W (partyAddress st.party) (partyAddress st.party.other) st))
-      (filesOf (encodeDir W st)) := by
-  have hpeer := validCliAddress_partyAddress st.party.other
-  have hreg1 := regularFileList_encodeDirForAddrs W (partyAddress st.party) hpeer st
-  have hreg2 := regularFileList_encodeDir W st
-  have hnd1 := encodeDirForAddrs_norm_nodup W (partyAddress st.party) hpeer st hsig hot hkot hklr
-  have hnd2 := encodeDir_norm_nodup_general W st hsig hot hkot hklr
-  constructor
-  · intro p _ hnbk
-    rw [filesOf_eq_optFold hreg1, filesOf_eq_optFold hreg2]
-    unfold encodeDirForAddrs encodeDir
-    rw [cliTextBytes_eq_signalTextBytes]
-    simp only [List.foldl_append]
-    exact optFold_kyberLastResort_eq_of_not_baseKeys st.kyberLastResort p hnbk _
-  · intro i
-    by_cases hmem : ∃ k seen, (i, k, seen) ∈ st.kyberLastResort
-    · rcases hmem with ⟨k, seen, hmem⟩
-      have hmem2 : (baseKeysFile i, baseKeysBytes seen) ∈ encodeDir W st := by
-        unfold encodeDir
-        simp only [List.mem_append, List.mem_flatten, List.mem_map]
-        right
-        exact ⟨[(lastResortKyberPreKeyFile i, kyberRecordBytes i k),
-                (baseKeysFile i, baseKeysBytes seen)],
-          ⟨(i, k, seen), hmem, rfl⟩, by simp⟩
-      rw [filesOf_eq_some_of_mem_nodup hreg2 hnd2 hmem2 rfl, Option.getD_some]
-      cases hseen : seen with
-      | nil =>
-        have hnone1 : filesOf
-            (encodeDirForAddrs W (partyAddress st.party) (partyAddress st.party.other) st)
-            (baseKeysFile i) = none := by
-          apply filesOf_eq_none_of_forall_ne hreg1
-          intro f hf heq
-          obtain ⟨k', seen', hj, hemp', _⟩ := mem_encodeDirForAddrs_baseKeys_inv hpeer hf heq
-          have hseen_eq : seen' = seen := (Prod.mk.inj (prod_eq_of_nodup_map_fst hklr hj hmem)).2
-          rw [hseen_eq, hseen] at hemp'
-          simp at hemp'
-        rw [hnone1]; rfl
-      | cons hd tl =>
-        have hmem1 : (baseKeysFile i, baseKeysBytes (hd :: tl)) ∈
-            encodeDirForAddrs W (partyAddress st.party) (partyAddress st.party.other) st := by
-          unfold encodeDirForAddrs
-          simp only [List.mem_append, List.mem_flatten, List.mem_map]
-          right
-          exact ⟨(lastResortKyberPreKeyFile i, kyberRecordBytes i k) ::
-              [(baseKeysFile i, baseKeysBytes (hd :: tl))],
-            ⟨(i, k, hd :: tl), hseen ▸ hmem, by simp⟩, by simp⟩
-        rw [filesOf_eq_some_of_mem_nodup hreg1 hnd1 hmem1 rfl, Option.getD_some]
-    · have hnone1 : filesOf
-          (encodeDirForAddrs W (partyAddress st.party) (partyAddress st.party.other) st)
-          (baseKeysFile i) = none :=
-        filesOf_eq_none_of_forall_ne hreg1 fun f hf heq => by
-          obtain ⟨k', seen', hj, _, _⟩ := mem_encodeDirForAddrs_baseKeys_inv hpeer hf heq
-          exact hmem ⟨k', seen', hj⟩
-      have hnone2 : filesOf (encodeDir W st) (baseKeysFile i) = none :=
-        filesOf_eq_none_of_forall_ne hreg2 fun f hf heq => by
-          obtain ⟨k', seen', hj, _⟩ := mem_encodeDir_baseKeys_inv hf heq
-          exact hmem ⟨k', seen', hj⟩
-      rw [hnone1, hnone2]
 
-/-! ## 2. `PartyInvN` Projections (`PqxdhPartyInSpecDomain`, `records`, Pre-Key Store Files) -/
-
-theorem partyInvN_alice_accepted_iff {interp : ExternInterpretation} {P : PEParams}
-    {ks : KeygenSetup} (hne : ks.alice ≠ ks.bob) {acc₁ acc₂ : List HwBytes}
-    {st : PqParty} {d : DirectorySnapshot} :
-    PartyInvN interp P ks acc₁ ks.alice st d ↔ PartyInvN interp P ks acc₂ ks.alice st d := by
-  constructor <;> intro h
-  · refine ⟨h.party_eq, h.me_eq, h.peerId_eq, h.signed_eq, h.oneTime_len, h.oneTime_entries,
-      h.kyberOneTime_len, h.kyberOneTime_entries, ?_, h.session_reach, h.dir_read_equiv,
-      h.public_matches⟩
-    obtain ⟨seen, hklr, hspk, _⟩ := h.kyberLastResort_inv
-    exact ⟨seen, hklr, hspk, fun hab => absurd hab hne⟩
-  · refine ⟨h.party_eq, h.me_eq, h.peerId_eq, h.signed_eq, h.oneTime_len, h.oneTime_entries,
-      h.kyberOneTime_len, h.kyberOneTime_entries, ?_, h.session_reach, h.dir_read_equiv,
-      h.public_matches⟩
-    obtain ⟨seen, hklr, hspk, _⟩ := h.kyberLastResort_inv
-    exact ⟨seen, hklr, hspk, fun hab => absurd hab hne⟩
+/-! ## 2. `PartyInvN` Projections (`PqxdhPartyInSpecDomain`) -/
 
 private theorem indexed_keys_map_fst {α : Type} {l : List (BitVec 32 × α)} {base n : Nat}
     (hlen : l.length = n)
@@ -1225,252 +957,8 @@ theorem kyberRecordBytes_ne_nil (id : BitVec 32) (k : PqKyberKey) :
   simp only [hpk, ↓reduceIte] at h2
   exact hpk (List.append_eq_nil_iff.mp h2).2
 
-theorem opkFile_of_partyInvN {interp : ExternInterpretation} {P : PEParams} {ks : KeygenSetup}
-    (hwf : KeygenSetupWF ks) {accepted : List HwBytes} {p : Participant}
-    {st : PqParty} {d : DirectorySnapshot} (h : PartyInvN interp P ks accepted p st d)
-    {k : Nat} (hk : k < (coinsOfParty ks p).2) :
-    d (oneTimePreKeyFile (BitVec.ofNat 32 (k + 1))) =
-      some (match st.oneTime[k]? with
-        | some (_, some sk) => oneTimeRecordBytes P.C (BitVec.ofNat 32 (k + 1)) sk
-        | _ => []) := by
-  have hpeer := validCliAddress_of_peerOfPair hwf p
-  let myAddr := addrOfPair ks.alice ks.aliceAddr ks.bobAddr p
-  obtain ⟨hsig, hot, hkot, hklr⟩ := partyInvN_keys_nodup hwf h
-  have hnd := encodeDirForAddrs_norm_nodup P myAddr hpeer st hsig hot hkot hklr
-  have hreg := regularFileList_encodeDirForAddrs P myAddr hpeer st
-  have hhd : (Arm64.normalizePath (oneTimePreKeyFile (BitVec.ofNat 32 (k + 1)))).head? =
-      some "one-time-pre-keys" := by
-    simpa [oneTimePreKeyFile] using head_norm_dir_nat_suf "one-time-pre-keys" ""
-      (BitVec.ofNat 32 (k + 1)).toNat (by decide) (by decide) (by decide) (by decide)
-  rw [h.dir_read_equiv.1 _ (isPublicPath_false_of_head_ne hhd (by decide))
-    (not_isBaseKeysPath_of_head_ne hhd (by decide))]
-  rcases hc : coinsOfParty ks p with ⟨coins, n⟩
-  rw [hc] at hk
-  have hent := h.oneTime_entries; rw [hc] at hent
-  rcases hent k hk with hsome | hnone
-  · rw [hsome]
-    have hmem_ot : (BitVec.ofNat 32 (k + 1), some (toByteVec 32 (keygenOpkSec coins k))) ∈
-        st.oneTime := List.mem_of_getElem? hsome
-    have hmem : (oneTimePreKeyFile (BitVec.ofNat 32 (k + 1)),
-        oneTimeRecordBytes P.C (BitVec.ofNat 32 (k + 1)) (toByteVec 32 (keygenOpkSec coins k))) ∈
-        encodeDirForAddrs P myAddr (peerOfPair ks.alice ks.aliceAddr ks.bobAddr p) st := by
-      unfold encodeDirForAddrs
-      simp only [List.mem_append, List.mem_map]
-      left; left; right
-      exact ⟨_, hmem_ot, rfl⟩
-    exact filesOf_eq_some_of_mem_nodup hreg hnd hmem rfl
-  · rw [hnone]
-    have hmem_ot : (BitVec.ofNat 32 (k + 1), none) ∈ st.oneTime := List.mem_of_getElem? hnone
-    have hmem : (oneTimePreKeyFile (BitVec.ofNat 32 (k + 1)), []) ∈
-        encodeDirForAddrs P myAddr (peerOfPair ks.alice ks.aliceAddr ks.bobAddr p) st := by
-      unfold encodeDirForAddrs
-      simp only [List.mem_append, List.mem_map]
-      left; left; right
-      exact ⟨_, hmem_ot, rfl⟩
-    exact filesOf_eq_some_of_mem_nodup hreg hnd hmem rfl
 
-theorem opkFile_nonempty_iff_of_partyInvN {interp : ExternInterpretation} {P : PEParams}
-    {ks : KeygenSetup} (hwf : KeygenSetupWF ks) {accepted : List HwBytes} {p : Participant}
-    {st : PqParty} {d : DirectorySnapshot} (h : PartyInvN interp P ks accepted p st d)
-    {k : Nat} (hk : k < (coinsOfParty ks p).2) :
-    ((d (oneTimePreKeyFile (BitVec.ofNat 32 (k + 1)))).getD []).isEmpty = false ↔
-      st.oneTime[k]? =
-        some (BitVec.ofNat 32 (k + 1), some (toByteVec 32 (keygenOpkSec (coinsOfParty ks p).1 k))) := by
-  rw [opkFile_of_partyInvN hwf h hk]
-  rcases hc : coinsOfParty ks p with ⟨coins, n⟩
-  rw [hc] at hk
-  have hent := h.oneTime_entries; rw [hc] at hent
-  rcases hent k hk with hsome | hnone
-  · rw [hsome, Option.getD_some]
-    have hne := oneTimeRecordBytes_ne_nil P.C (BitVec.ofNat 32 (k + 1))
-      (toByteVec 32 (keygenOpkSec coins k))
-    have hne_emp : (oneTimeRecordBytes P.C (BitVec.ofNat 32 (k + 1))
-        (toByteVec 32 (keygenOpkSec coins k))).isEmpty = false := by
-      cases hbytes : oneTimeRecordBytes P.C (BitVec.ofNat 32 (k + 1))
-          (toByteVec 32 (keygenOpkSec coins k)) with
-      | nil => exact absurd hbytes hne
-      | cons _ _ => rfl
-    simp [hne_emp]
-  · rw [hnone]; simp
-
-theorem kyberOneTimeFile_of_partyInvN {interp : ExternInterpretation} {P : PEParams}
-    {ks : KeygenSetup} (hwf : KeygenSetupWF ks) {accepted : List HwBytes} {p : Participant}
-    {st : PqParty} {d : DirectorySnapshot} (h : PartyInvN interp P ks accepted p st d)
-    {k : Nat} (hk : k < (coinsOfParty ks p).2) :
-    d (oneTimeKyberPreKeyFile (BitVec.ofNat 32 (k + 2))) =
-      some (match st.kyberOneTime[k]? with
-        | some (_, some key) => kyberRecordBytes (BitVec.ofNat 32 (k + 2)) key
-        | _ => []) := by
-  have hpeer := validCliAddress_of_peerOfPair hwf p
-  let myAddr := addrOfPair ks.alice ks.aliceAddr ks.bobAddr p
-  obtain ⟨hsig, hot, hkot, hklr⟩ := partyInvN_keys_nodup hwf h
-  have hnd := encodeDirForAddrs_norm_nodup P myAddr hpeer st hsig hot hkot hklr
-  have hreg := regularFileList_encodeDirForAddrs P myAddr hpeer st
-  have hhd : (Arm64.normalizePath (oneTimeKyberPreKeyFile (BitVec.ofNat 32 (k + 2)))).head? =
-      some "one-time-kyber-pre-keys" := by
-    simpa [oneTimeKyberPreKeyFile] using head_norm_dir_nat_suf "one-time-kyber-pre-keys" ""
-      (BitVec.ofNat 32 (k + 2)).toNat (by decide) (by decide) (by decide) (by decide)
-  rw [h.dir_read_equiv.1 _ (isPublicPath_false_of_head_ne hhd (by decide))
-    (not_isBaseKeysPath_of_head_ne hhd (by decide))]
-  rcases hc : coinsOfParty ks p with ⟨coins, n⟩
-  rw [hc] at hk
-  have hent := h.kyberOneTime_entries; rw [hc] at hent
-  rcases hent k hk with hsome | hnone
-  · rw [hsome]
-    have hmem_kot : (BitVec.ofNat 32 (k + 2),
-        some (expectedKyberKey (keygenIkSec coins) (keygenOtKyberSeed coins k)
-          (keygenOtKyberNonce coins k))) ∈ st.kyberOneTime :=
-      List.mem_of_getElem? hsome
-    have hmem : (oneTimeKyberPreKeyFile (BitVec.ofNat 32 (k + 2)),
-        kyberRecordBytes (BitVec.ofNat 32 (k + 2))
-          (expectedKyberKey (keygenIkSec coins) (keygenOtKyberSeed coins k)
-            (keygenOtKyberNonce coins k))) ∈
-        encodeDirForAddrs P myAddr (peerOfPair ks.alice ks.aliceAddr ks.bobAddr p) st := by
-      unfold encodeDirForAddrs
-      simp only [List.mem_append, List.mem_map]
-      left; right
-      exact ⟨_, hmem_kot, rfl⟩
-    exact filesOf_eq_some_of_mem_nodup hreg hnd hmem rfl
-  · rw [hnone]
-    have hmem_kot : (BitVec.ofNat 32 (k + 2), none) ∈ st.kyberOneTime := List.mem_of_getElem? hnone
-    have hmem : (oneTimeKyberPreKeyFile (BitVec.ofNat 32 (k + 2)), []) ∈
-        encodeDirForAddrs P myAddr (peerOfPair ks.alice ks.aliceAddr ks.bobAddr p) st := by
-      unfold encodeDirForAddrs
-      simp only [List.mem_append, List.mem_map]
-      left; right
-      exact ⟨_, hmem_kot, rfl⟩
-    exact filesOf_eq_some_of_mem_nodup hreg hnd hmem rfl
-
-theorem kyberOneTimeFile_nonempty_iff_of_partyInvN {interp : ExternInterpretation} {P : PEParams}
-    {ks : KeygenSetup} (hwf : KeygenSetupWF ks) {accepted : List HwBytes} {p : Participant}
-    {st : PqParty} {d : DirectorySnapshot} (h : PartyInvN interp P ks accepted p st d)
-    {k : Nat} (hk : k < (coinsOfParty ks p).2) :
-    ((d (oneTimeKyberPreKeyFile (BitVec.ofNat 32 (k + 2)))).getD []).isEmpty = false ↔
-      st.kyberOneTime[k]? =
-        some (BitVec.ofNat 32 (k + 2),
-          some (expectedKyberKey (keygenIkSec (coinsOfParty ks p).1)
-            (keygenOtKyberSeed (coinsOfParty ks p).1 k)
-            (keygenOtKyberNonce (coinsOfParty ks p).1 k))) := by
-  rw [kyberOneTimeFile_of_partyInvN hwf h hk]
-  rcases hc : coinsOfParty ks p with ⟨coins, n⟩
-  rw [hc] at hk
-  have hent := h.kyberOneTime_entries; rw [hc] at hent
-  rcases hent k hk with hsome | hnone
-  · rw [hsome, Option.getD_some]
-    have hne := kyberRecordBytes_ne_nil (BitVec.ofNat 32 (k + 2))
-      (expectedKyberKey (keygenIkSec coins) (keygenOtKyberSeed coins k)
-        (keygenOtKyberNonce coins k))
-    have hne_emp : (kyberRecordBytes (BitVec.ofNat 32 (k + 2))
-        (expectedKyberKey (keygenIkSec coins) (keygenOtKyberSeed coins k)
-          (keygenOtKyberNonce coins k))).isEmpty = false := by
-      cases hbytes : kyberRecordBytes (BitVec.ofNat 32 (k + 2))
-          (expectedKyberKey (keygenIkSec coins) (keygenOtKyberSeed coins k)
-            (keygenOtKyberNonce coins k)) with
-      | nil => exact absurd hbytes hne
-      | cons _ _ => rfl
-    simp [hne_emp]
-  · rw [hnone]; simp
-
-private theorem samePath_false_of_head_ne {p q h₁ h₂ : String}
-    (hp : (Arm64.normalizePath p).head? = some h₁)
-    (hq : (Arm64.normalizePath q).head? = some h₂) (hne : h₁ ≠ h₂) :
-    samePath p q = false :=
-  beq_false_of_ne fun heq => by
-    have := congrArg List.head? heq; rw [hp, hq] at this; exact hne (Option.some.inj this)
-
-theorem pqBobInvN_opkFile_eq {interp : ExternInterpretation} {P : PEParams} {ks : KeygenSetup}
-    (hwf : KeygenSetupWF ks) {accepted : List HwBytes} {bobOff : Bool}
-    {stB : PqParty} {d : DirectorySnapshot} (hB : PqBobInvN interp P ks accepted bobOff stB d)
-    {k : Nat} (hk : k < ks.nB) :
-    ((d (oneTimePreKeyFile (BitVec.ofNat 32 (k + 1)))).getD []).isEmpty = false ↔
-      stB.oneTime[k]? =
-        some (BitVec.ofNat 32 (k + 1), some (toByteVec 32 (keygenOpkSec ks.coinsB k))) := by
-  have hpeer := validCliAddress_of_peerOfPair hwf ks.bob
-  have hcb := coinsOfParty_bob hwf.1
-  have hk' : k < (coinsOfParty ks ks.bob).2 := by simpa [hcb] using hk
-  unfold PqBobInvN at hB
-  cases bobOff with
-  | false => simpa [hcb] using opkFile_nonempty_iff_of_partyInvN hwf hB hk'
-  | true =>
-    rcases hB with ⟨d₀, hB₀, hag⟩
-    have h1 : (Arm64.normalizePath (oneTimePreKeyFile (BitVec.ofNat 32 (k + 1)))).head? =
-        some "one-time-pre-keys" := by
-      simpa [oneTimePreKeyFile] using head_norm_dir_nat_suf "one-time-pre-keys" ""
-        (BitVec.ofNat 32 (k + 1)).toNat (by decide) (by decide) (by decide) (by decide)
-    have h2 : (Arm64.normalizePath (sessionPathOfPair ks.alice ks.aliceAddr ks.bobAddr ks.bob)).head? =
-        some "sessions" := by
-      unfold sessionPathOfPair; rw [normalizePath_sessionFile_of_valid hpeer]; rfl
-    rw [hag _ (samePath_false_of_head_ne h1 h2 (by decide))]
-    simpa [hcb] using opkFile_nonempty_iff_of_partyInvN hwf hB₀ hk'
-
-theorem pqBobInvN_kyberOneTimeFile_eq {interp : ExternInterpretation} {P : PEParams}
-    {ks : KeygenSetup} (hwf : KeygenSetupWF ks) {accepted : List HwBytes} {bobOff : Bool}
-    {stB : PqParty} {d : DirectorySnapshot} (hB : PqBobInvN interp P ks accepted bobOff stB d)
-    {k : Nat} (hk : k < ks.nB) :
-    ((d (oneTimeKyberPreKeyFile (BitVec.ofNat 32 (k + 2)))).getD []).isEmpty = false ↔
-      stB.kyberOneTime[k]? =
-        some (BitVec.ofNat 32 (k + 2),
-          some (expectedKyberKey (keygenIkSec ks.coinsB)
-            (keygenOtKyberSeed ks.coinsB k) (keygenOtKyberNonce ks.coinsB k))) := by
-  have hpeer := validCliAddress_of_peerOfPair hwf ks.bob
-  have hcb := coinsOfParty_bob hwf.1
-  have hk' : k < (coinsOfParty ks ks.bob).2 := by simpa [hcb] using hk
-  unfold PqBobInvN at hB
-  cases bobOff with
-  | false => simpa [hcb] using kyberOneTimeFile_nonempty_iff_of_partyInvN hwf hB hk'
-  | true =>
-    rcases hB with ⟨d₀, hB₀, hag⟩
-    have h1 : (Arm64.normalizePath (oneTimeKyberPreKeyFile (BitVec.ofNat 32 (k + 2)))).head? =
-        some "one-time-kyber-pre-keys" := by
-      simpa [oneTimeKyberPreKeyFile] using head_norm_dir_nat_suf "one-time-kyber-pre-keys" ""
-        (BitVec.ofNat 32 (k + 2)).toNat (by decide) (by decide) (by decide) (by decide)
-    have h2 : (Arm64.normalizePath (sessionPathOfPair ks.alice ks.aliceAddr ks.bobAddr ks.bob)).head? =
-        some "sessions" := by
-      unfold sessionPathOfPair; rw [normalizePath_sessionFile_of_valid hpeer]; rfl
-    rw [hag _ (samePath_false_of_head_ne h1 h2 (by decide))]
-    simpa [hcb] using kyberOneTimeFile_nonempty_iff_of_partyInvN hwf hB₀ hk'
-
-/-- Characterizes `PartyPreKeyInDir` directly in terms of live (`some _`) entries in `st.oneTime`
-and `st.kyberOneTime` under `PartyInvN`. -/
-theorem partyPreKeyInDir_iff_of_partyInvN {interp : ExternInterpretation} {P : PEParams}
-    {ks : KeygenSetup} (hwf : KeygenSetupWF ks) {accepted : List HwBytes} {p : Participant}
-    {st : PqParty} {d : DirectorySnapshot} (h : PartyInvN interp P ks accepted p st d)
-    (kemKeyGen : HwBytes → HwBytes × HwBytes) (k : HwBytes) :
-    let (coins, n) := coinsOfParty ks p
-    PartyPreKeyInDir kemKeyGen coins n d k ↔
-      k = keygenIkSec coins ∨
-      k = keygenSpkSec coins ∨
-      k = DY.Libsignal.Composed.Refinement.kyberKey (kemKeyGen (keygenLrKyberSeed coins)).2 ∨
-      (∃ idx, idx < n ∧
-        st.oneTime[idx]? = some (BitVec.ofNat 32 (idx + 1), some (toByteVec 32 (keygenOpkSec coins idx))) ∧
-        k = keygenOpkSec coins idx) ∨
-      (∃ idx, idx < n ∧
-        st.kyberOneTime[idx]? =
-          some (BitVec.ofNat 32 (idx + 2),
-            some (expectedKyberKey (keygenIkSec coins) (keygenOtKyberSeed coins idx)
-              (keygenOtKyberNonce coins idx))) ∧
-        k = DY.Libsignal.Composed.Refinement.kyberKey (kemKeyGen (keygenOtKyberSeed coins idx)).2) := by
-  dsimp only
-  unfold PartyPreKeyInDir
-  constructor
-  · rintro (h1 | h2 | h3 | ⟨idx, hidx, hne, hk⟩ | ⟨idx, hidx, hne, hk⟩)
-    · exact Or.inl h1
-    · exact Or.inr (Or.inl h2)
-    · exact Or.inr (Or.inr (Or.inl h3))
-    · exact Or.inr (Or.inr (Or.inr (Or.inl
-        ⟨idx, hidx, (opkFile_nonempty_iff_of_partyInvN hwf h hidx).mp hne, hk⟩)))
-    · exact Or.inr (Or.inr (Or.inr (Or.inr
-        ⟨idx, hidx, (kyberOneTimeFile_nonempty_iff_of_partyInvN hwf h hidx).mp hne, hk⟩)))
-  · rintro (h1 | h2 | h3 | ⟨idx, hidx, hne, hk⟩ | ⟨idx, hidx, hne, hk⟩)
-    · exact Or.inl h1
-    · exact Or.inr (Or.inl h2)
-    · exact Or.inr (Or.inr (Or.inl h3))
-    · exact Or.inr (Or.inr (Or.inr (Or.inl
-        ⟨idx, hidx, (opkFile_nonempty_iff_of_partyInvN hwf h hidx).mpr hne, hk⟩)))
-    · exact Or.inr (Or.inr (Or.inr (Or.inr
-        ⟨idx, hidx, (kyberOneTimeFile_nonempty_iff_of_partyInvN hwf h hidx).mpr hne, hk⟩)))
-
-/-! ## 3. Multi-Key Store Inversions (`preKeysNamedBy`, `markKyberUsed`, `removeOpk`) -/
+/-! ## 3. Multi-Key Store Inversions (`preKeysNamedBy`, `markKyberUsed`) -/
 
 theorem peerId_eq_of_trusts_partyInvN {interp : ExternInterpretation} {P : PEParams}
     {ks : KeygenSetup} {accepted : List HwBytes} {p : Participant}
@@ -1571,39 +1059,29 @@ theorem preKeysNamedBy_of_partyInvN {interp : ExternInterpretation} {P : PEParam
                   (keygenOtKyberNonce coins idx))) ∧
             kyber = expectedKyberKey (keygenIkSec coins) (keygenOtKyberSeed coins idx)
               (keygenOtKyberNonce coins idx)) := by
-        cases hlk : List.lookup m.kpkId st.kyberOneTime with
-        | some opt =>
-          cases opt with
-          | some ky =>
-            rw [hlk] at hky_eq
-            rcases Option.some.inj hky_eq with rfl
-            obtain ⟨idx, hidx, hkpk_eq, hget⟩ := list_lookup_indexed_some_inv (base := 2) hkot_len
-              (fun i hi => by rcases hkot_ent i hi with h1 | h2 <;> exact ⟨_, by assumption⟩) hlk
-            rcases hkot_ent idx hidx with hsome | hnone
-            · rw [hkpk_eq] at hget
-              rw [hget] at hsome
-              have hky_eq' : ky = expectedKyberKey (keygenIkSec coins) (keygenOtKyberSeed coins idx)
-                  (keygenOtKyberNonce coins idx) :=
-                Option.some.inj (Prod.mk.inj (Option.some.inj hsome)).2
-              exact Or.inr ⟨idx, hidx, hkpk_eq, hky_eq' ▸ hget, hky_eq'⟩
-            · rw [hkpk_eq] at hget; rw [hget] at hnone
-              have := (Prod.mk.inj (Option.some.inj hnone)).2; cases this
-          | none =>
-            rw [hlk, hklr] at hky_eq
-            simp only [List.lookup] at hky_eq
-            cases hkp : m.kpkId == 1#32
-            · simp [hkp] at hky_eq
-            · have hkp_eq : m.kpkId = 1#32 := eq_of_beq hkp
-              simp only [hkp, Option.map_some, Option.some.injEq] at hky_eq
-              exact Or.inl ⟨hkp_eq, hky_eq.symm⟩
-        | none =>
-          rw [hlk, hklr] at hky_eq
-          simp only [List.lookup] at hky_eq
-          cases hkp : m.kpkId == 1#32
-          · simp [hkp] at hky_eq
-          · have hkp_eq : m.kpkId = 1#32 := eq_of_beq hkp
-            simp only [hkp, Option.map_some, Option.some.injEq] at hky_eq
-            exact Or.inl ⟨hkp_eq, hky_eq.symm⟩
+        rcases hlk : List.lookup m.kpkId st.kyberOneTime with _ | (_ | ky)
+        · (rw [hlk, hklr] at hky_eq; simp only [List.lookup] at hky_eq
+           cases hkp : m.kpkId == 1#32
+           · simp [hkp] at hky_eq
+           · simp only [hkp, Option.map_some, Option.some.injEq] at hky_eq
+             exact Or.inl ⟨eq_of_beq hkp, hky_eq.symm⟩)
+        · (rw [hlk, hklr] at hky_eq; simp only [List.lookup] at hky_eq
+           cases hkp : m.kpkId == 1#32
+           · simp [hkp] at hky_eq
+           · simp only [hkp, Option.map_some, Option.some.injEq] at hky_eq
+             exact Or.inl ⟨eq_of_beq hkp, hky_eq.symm⟩)
+        · rw [hlk] at hky_eq
+          rcases Option.some.inj hky_eq with rfl
+          obtain ⟨idx, hidx, hkpk_eq, hget⟩ := list_lookup_indexed_some_inv (base := 2) hkot_len
+            (fun i hi => by rcases hkot_ent i hi with h1 | h2 <;> exact ⟨_, by assumption⟩) hlk
+          rcases hkot_ent idx hidx with hsome | hnone
+          · rw [hkpk_eq] at hget; rw [hget] at hsome
+            have hky_eq' : ky = expectedKyberKey (keygenIkSec coins) (keygenOtKyberSeed coins idx)
+                (keygenOtKyberNonce coins idx) :=
+              Option.some.inj (Prod.mk.inj (Option.some.inj hsome)).2
+            exact Or.inr ⟨idx, hidx, hkpk_eq, hky_eq' ▸ hget, hky_eq'⟩
+          · rw [hkpk_eq] at hget; rw [hget] at hnone
+            have := (Prod.mk.inj (Option.some.inj hnone)).2; cases this
       cases hop : m.opkId with
       | none =>
         rw [hop] at hk
@@ -1684,679 +1162,85 @@ theorem markKyberUsed_of_partyInvN {interp : ExternInterpretation} {P : PEParams
   obtain ⟨seen₀, hklr, hseen_spk, hseen_acc⟩ := hklr_inv
   dsimp only
   unfold markKyberUsed at hmk
-  cases hlk : List.lookup m.kpkId st.kyberOneTime with
-  | some opt =>
-    cases opt with
-    | some ky =>
-      rw [hlk] at hmk
-      rcases Option.some.inj hmk with rfl
-      obtain ⟨idx, hidx, hkpk_eq, hget⟩ := list_lookup_indexed_some_inv (base := 2) hkot_len
-        (fun i hi => by rcases hkot_ent i hi with h1 | h2 <;> exact ⟨_, by assumption⟩) hlk
-      have hget_exp : st.kyberOneTime[idx]? =
-          some (BitVec.ofNat 32 (idx + 2),
-            some (expectedKyberKey (keygenIkSec coins) (keygenOtKyberSeed coins idx)
-              (keygenOtKyberNonce coins idx))) := by
-        rcases hkot_ent idx hidx with hsome | hnone
-        · exact hsome
-        · rw [hkpk_eq] at hget; rw [hget] at hnone
-          have := (Prod.mk.inj (Option.some.inj hnone)).2; cases this
-      refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, by simp [hkot_len], ?_,
-        Or.inl ⟨idx, hidx, hkpk_eq, hget_exp, ?_, ?_, rfl⟩⟩
-      · intro k hk
-        simp only [List.getElem?_map]
-        rcases hkot_ent k hk with h1 | h2
+  rcases hlk : List.lookup m.kpkId st.kyberOneTime with _ | (_ | ky)
+  · (rw [hlk, hklr] at hmk; simp only [List.lookup] at hmk
+     cases hkp : m.kpkId == 1#32
+     · simp [hkp] at hmk
+     · have hkp_eq : m.kpkId = 1#32 := eq_of_beq hkp
+       simp only [hkp, hspk] at hmk; split_ifs at hmk with hover
+       have hmem_seen : (1#32, m.baseKey) ∉ seen₀ := fun hm => hover (Or.inr hm)
+       rcases Option.some.inj hmk with rfl
+       refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hkot_len, hkot_ent,
+         Or.inr ⟨hkp_eq, fun hpb hm => ?_, rfl, seen₀ ++ [(1#32, m.baseKey)], by simp [hkp_eq], ?_, ?_⟩⟩
+       · obtain ⟨v, hv, hvs⟩ := (hseen_acc hpb (djbKey m.baseKey)).mp hm
+         exact hmem_seen (djbKey_inj_n hv ▸ hvs)
+       · intro q hq; rcases List.mem_append.mp hq with h1 | h2
+         · exact hseen_spk q h1
+         · rw [List.mem_singleton.mp h2]
+       · intro hpb bk; rw [List.mem_append, List.mem_singleton, hseen_acc hpb bk]
+         exact ⟨fun h => h.elim (fun ⟨v, heq, hv⟩ => ⟨v, heq, List.mem_append_left _ hv⟩)
+             (fun heq => ⟨m.baseKey, heq, List.mem_append_right _ (List.mem_singleton_self _)⟩),
+           fun ⟨v, heq, hv⟩ => (List.mem_append.mp hv).elim (fun h1 => .inl ⟨v, heq, h1⟩)
+             (fun h2 => .inr (heq.trans (congrArg djbKey (Prod.mk.inj (List.mem_singleton.mp h2)).2)))⟩)
+  · (rw [hlk, hklr] at hmk; simp only [List.lookup] at hmk
+     cases hkp : m.kpkId == 1#32
+     · simp [hkp] at hmk
+     · have hkp_eq : m.kpkId = 1#32 := eq_of_beq hkp
+       simp only [hkp, hspk] at hmk; split_ifs at hmk with hover
+       have hmem_seen : (1#32, m.baseKey) ∉ seen₀ := fun hm => hover (Or.inr hm)
+       rcases Option.some.inj hmk with rfl
+       refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hkot_len, hkot_ent,
+         Or.inr ⟨hkp_eq, fun hpb hm => ?_, rfl, seen₀ ++ [(1#32, m.baseKey)], by simp [hkp_eq], ?_, ?_⟩⟩
+       · obtain ⟨v, hv, hvs⟩ := (hseen_acc hpb (djbKey m.baseKey)).mp hm
+         exact hmem_seen (djbKey_inj_n hv ▸ hvs)
+       · intro q hq; rcases List.mem_append.mp hq with h1 | h2
+         · exact hseen_spk q h1
+         · rw [List.mem_singleton.mp h2]
+       · intro hpb bk; rw [List.mem_append, List.mem_singleton, hseen_acc hpb bk]
+         exact ⟨fun h => h.elim (fun ⟨v, heq, hv⟩ => ⟨v, heq, List.mem_append_left _ hv⟩)
+             (fun heq => ⟨m.baseKey, heq, List.mem_append_right _ (List.mem_singleton_self _)⟩),
+           fun ⟨v, heq, hv⟩ => (List.mem_append.mp hv).elim (fun h1 => .inl ⟨v, heq, h1⟩)
+             (fun h2 => .inr (heq.trans (congrArg djbKey (Prod.mk.inj (List.mem_singleton.mp h2)).2)))⟩)
+  · rw [hlk] at hmk
+    rcases Option.some.inj hmk with rfl
+    obtain ⟨idx, hidx, hkpk_eq, hget⟩ := list_lookup_indexed_some_inv (base := 2) hkot_len
+      (fun i hi => by rcases hkot_ent i hi with h1 | h2 <;> exact ⟨_, by assumption⟩) hlk
+    have hget_exp : st.kyberOneTime[idx]? =
+        some (BitVec.ofNat 32 (idx + 2),
+          some (expectedKyberKey (keygenIkSec coins) (keygenOtKyberSeed coins idx)
+            (keygenOtKyberNonce coins idx))) := by
+      rcases hkot_ent idx hidx with hsome | hnone
+      · exact hsome
+      · rw [hkpk_eq] at hget; rw [hget] at hnone
+        have := (Prod.mk.inj (Option.some.inj hnone)).2; cases this
+    refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, by simp [hkot_len], ?_,
+      Or.inl ⟨idx, hidx, hkpk_eq, hget_exp, ?_, ?_, rfl⟩⟩
+    · intro k hk
+      simp only [List.getElem?_map]
+      rcases hkot_ent k hk with h1 | h2
+      · simp only [h1, Option.map_some]
+        split_ifs
+        · exact Or.inr rfl
+        · exact Or.inl rfl
+      · simp only [h2, Option.map_some]
+        split_ifs <;> exact Or.inr rfl
+    · simp only [List.getElem?_map, hget_exp, Option.map_some, hkpk_eq, ↓reduceIte]
+    · intro j hjne
+      simp only [List.getElem?_map]
+      by_cases hj : j < n
+      · rcases hkot_ent j hj with h1 | h2
         · simp only [h1, Option.map_some]
-          split_ifs
-          · exact Or.inr rfl
-          · exact Or.inl rfl
+          have hne_bv : BitVec.ofNat 32 (j + 2) ≠ m.kpkId := by
+            rw [hkpk_eq]; intro heq
+            have hnat := congrArg BitVec.toNat heq
+            simp only [BitVec.toNat_ofNat] at hnat
+            rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hnat
+            omega
+          simp [hne_bv]
         · simp only [h2, Option.map_some]
-          split_ifs <;> exact Or.inr rfl
-      · simp only [List.getElem?_map, hget_exp, Option.map_some, hkpk_eq, ↓reduceIte]
-      · intro j hjne
-        simp only [List.getElem?_map]
-        by_cases hj : j < n
-        · rcases hkot_ent j hj with h1 | h2
-          · simp only [h1, Option.map_some]
-            have hne_bv : BitVec.ofNat 32 (j + 2) ≠ m.kpkId := by
-              rw [hkpk_eq]; intro heq
-              have hnat := congrArg BitVec.toNat heq
-              simp only [BitVec.toNat_ofNat] at hnat
-              rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hnat
-              omega
-            simp [hne_bv]
-          · simp only [h2, Option.map_some]
-            split_ifs <;> rfl
-        · have hge : st.kyberOneTime.length ≤ j := by omega
-          rw [List.getElem?_eq_none hge]; rfl
-    | none =>
-      rw [hlk, hklr] at hmk
-      simp only [List.lookup] at hmk
-      cases hkp : m.kpkId == 1#32
-      · simp [hkp] at hmk
-      · have hkp_eq : m.kpkId = 1#32 := eq_of_beq hkp
-        simp only [hkp, hspk] at hmk
-        split_ifs at hmk with hover
-        have hmem_seen : (1#32, m.baseKey) ∉ seen₀ := fun hm => hover (Or.inr hm)
-        rcases Option.some.inj hmk with rfl
-        refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hkot_len, hkot_ent,
-          Or.inr ⟨hkp_eq, fun hpb hm => ?_, rfl, seen₀ ++ [(1#32, m.baseKey)],
-            by simp [hkp_eq], ?_, ?_⟩⟩
-        · obtain ⟨v, hv, hvs⟩ := (hseen_acc hpb (djbKey m.baseKey)).mp hm
-          exact hmem_seen (djbKey_inj_n hv ▸ hvs)
-        · intro q hq
-          rcases List.mem_append.mp hq with h1 | h2
-          · exact hseen_spk q h1
-          · rw [List.mem_singleton.mp h2]
-        · intro hpb bk
-          rw [List.mem_append, List.mem_singleton, hseen_acc hpb bk]
-          constructor
-          · rintro (⟨v, rfl, hv⟩ | rfl)
-            · exact ⟨v, rfl, List.mem_append_left _ hv⟩
-            · exact ⟨m.baseKey, rfl, List.mem_append_right _ (List.mem_singleton_self _)⟩
-          · rintro ⟨v, rfl, hv⟩
-            rcases List.mem_append.mp hv with h1 | h2
-            · exact Or.inl ⟨v, rfl, h1⟩
-            · exact Or.inr (congrArg djbKey (Prod.mk.inj (List.mem_singleton.mp h2)).2)
-  | none =>
-    rw [hlk, hklr] at hmk
-    simp only [List.lookup] at hmk
-    cases hkp : m.kpkId == 1#32
-    · simp [hkp] at hmk
-    · have hkp_eq : m.kpkId = 1#32 := eq_of_beq hkp
-      simp only [hkp, hspk] at hmk
-      split_ifs at hmk with hover
-      have hmem_seen : (1#32, m.baseKey) ∉ seen₀ := fun hm => hover (Or.inr hm)
-      rcases Option.some.inj hmk with rfl
-      refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, hkot_len, hkot_ent,
-        Or.inr ⟨hkp_eq, fun hpb hm => ?_, rfl, seen₀ ++ [(1#32, m.baseKey)],
-          by simp [hkp_eq], ?_, ?_⟩⟩
-      · obtain ⟨v, hv, hvs⟩ := (hseen_acc hpb (djbKey m.baseKey)).mp hm
-        exact hmem_seen (djbKey_inj_n hv ▸ hvs)
-      · intro q hq
-        rcases List.mem_append.mp hq with h1 | h2
-        · exact hseen_spk q h1
-        · rw [List.mem_singleton.mp h2]
-      · intro hpb bk
-        rw [List.mem_append, List.mem_singleton, hseen_acc hpb bk]
-        constructor
-        · rintro (⟨v, rfl, hv⟩ | rfl)
-          · exact ⟨v, rfl, List.mem_append_left _ hv⟩
-          · exact ⟨m.baseKey, rfl, List.mem_append_right _ (List.mem_singleton_self _)⟩
-        · rintro ⟨v, rfl, hv⟩
-          rcases List.mem_append.mp hv with h1 | h2
-          · exact Or.inl ⟨v, rfl, h1⟩
-          · exact Or.inr (congrArg djbKey (Prod.mk.inj (List.mem_singleton.mp h2)).2)
+          split_ifs <;> rfl
+      · have hge : st.kyberOneTime.length ≤ j := by omega
+        rw [List.getElem?_eq_none hge]; rfl
 
-private theorem removeOpk_preserves_inv {coins : HwBytes} {n : Nat} {st : PqParty}
-    (hlen : st.oneTime.length = n)
-    (hent : ∀ k, k < n →
-      st.oneTime[k]? = some (BitVec.ofNat 32 (k + 1), some (toByteVec 32 (keygenOpkSec coins k))) ∨
-      st.oneTime[k]? = some (BitVec.ofNat 32 (k + 1), none))
-    (m : PreKeyMessageFields) :
-    (removeOpk st m).party = st.party ∧ (removeOpk st m).me = st.me ∧
-    (removeOpk st m).signed = st.signed ∧ (removeOpk st m).kyberOneTime = st.kyberOneTime ∧
-    (removeOpk st m).kyberLastResort = st.kyberLastResort ∧
-    (removeOpk st m).oneTime.length = n ∧
-    ∀ k, k < n →
-      (removeOpk st m).oneTime[k]? =
-        some (BitVec.ofNat 32 (k + 1), some (toByteVec 32 (keygenOpkSec coins k))) ∨
-      (removeOpk st m).oneTime[k]? = some (BitVec.ofNat 32 (k + 1), none) := by
-  unfold removeOpk
-  cases m.opkId with
-  | none => exact ⟨rfl, rfl, rfl, rfl, rfl, hlen, hent⟩
-  | some j =>
-    refine ⟨rfl, rfl, rfl, rfl, rfl, by simp [hlen], fun k hk => ?_⟩
-    simp only [List.getElem?_map]
-    rcases hent k hk with h1 | h2
-    · rw [h1]; simp only [Option.map_some]; split_ifs
-      · exact Or.inr rfl
-      · exact Or.inl rfl
-    · rw [h2]; simp only [Option.map_some]; split_ifs <;> exact Or.inr rfl
-
-/-! ## 4. Model-Step, Turn-Step, and Clear-Session Preservation of `PartyInvN` / `PqDirInvN` -/
-
-private theorem initiateState_party_n {X : UnreachedPqxdhPrimitives} {P : PEParams} {pty : Party}
-    {me : CryptoVerification.E2E.LocalIdentity} {b : PreKeyBundleFields}
-    {t : List.Vector (BitVec 8) initiateTapeLen} {x : RecordExtras} {g : GhostState HwBytes}
-    (h : initiateState X P pty me b t = some (x, g)) : g.party = pty := by
-  unfold initiateState at h
-  split at h <;> [cases h; (dsimp only at h; split at h <;> [cases h;
-    (rcases Option.some.inj h with ⟨_, rfl⟩; rfl)])]
-
-private theorem recvPrekeyState_party_n {X : UnreachedPqxdhPrimitives} {P : PEParams} {pty : Party}
-    {me : CryptoVerification.E2E.LocalIdentity} {k : ResponderPreKeySecrets}
-    {m : PreKeyMessageFields} {rc : BitVec 256} {x : RecordExtras} {g : GhostState HwBytes}
-    {pt : HwBytes} (h : recvPrekeyState X P pty me k m rc = some (some (x, g, pt))) :
-    g.party = pty := by
-  unfold recvPrekeyState at h
-  split at h
-  · cases h
-  · dsimp only at h; split_ifs at h
-    · cases h
-    · split at h
-      · cases h
-      · split at h
-        · rcases Option.some.inj (Option.some.inj h) with ⟨_, rfl, _⟩; rfl
-        · cases h
-        · cases Option.some.inj h
-
-private theorem partyInvN_update_session {interp : ExternInterpretation} {P : PEParams}
-    {ks : KeygenSetup} {accepted : List HwBytes} {p : Participant}
-    {st : PqParty} {d d' : DirectorySnapshot} {k : IdentityKey} {x : RecordExtras}
-    {g' : GhostState HwBytes}
-    (hinv : PartyInvN interp P ks accepted p st d) (ht : st.trusts k = true)
-    (hreach : (∃ g₀, ReachablePqxdhSession P st.me x g₀ ∧ g₀.party = g'.party ∧ g₀.session = g'.session) ∧
-      g'.party = st.party)
-    (hdeq : DirReadEquiv d' (filesOf (encodeDirForAddrs P
-      (addrOfPair ks.alice ks.aliceAddr ks.bobAddr p)
-      (peerOfPair ks.alice ks.aliceAddr ks.bobAddr p)
-      { st with peerId := some k, session := some (x, g') })))
-    (hpub : ∀ q, isPublicPath q = true → d' q = d q) :
-    PartyInvN interp P ks accepted p { st with peerId := some k, session := some (x, g') } d' := by
-  have hpeer := peerId_eq_of_trusts_partyInvN hinv ht
-  refine ⟨hinv.party_eq, hinv.me_eq, hpeer.trans hinv.peerId_eq, hinv.signed_eq, hinv.oneTime_len,
-    hinv.oneTime_entries, hinv.kyberOneTime_len, hinv.kyberOneTime_entries, hinv.kyberLastResort_inv,
-    ?_, hdeq, ?_⟩
-  · intro x₁ g₁ hs₁; rcases Prod.mk.inj (Option.some.inj hs₁) with ⟨rfl, rfl⟩; exact hreach
-  · rcases hc : coinsOfParty ks p with ⟨coins, n⟩
-    have hpm := hinv.public_matches; rw [hc] at hpm
-    exact (partyPublicMatches_of_agree_public hpub).mpr hpm
-
-theorem partyInvN_of_pqInitModel {interp : ExternInterpretation} {P : PEParams}
-    {ks : KeygenSetup} {accepted : List HwBytes} {p : Participant}
-    {st st' : PqParty} {d d' : DirectorySnapshot} {X : UnreachedPqxdhPrimitives}
-    {b : PreKeyBundleFields} {tape : List.Vector (BitVec 8) initiateTapeLen} {out : HwBytes}
-    (hinv : PartyInvN interp P ks accepted p st d)
-    (hmod : pqInitModel X P st b tape = some (some (st', out)))
-    (hdeq : DirReadEquiv d' (filesOf (encodeDirForAddrs P
-      (addrOfPair ks.alice ks.aliceAddr ks.bobAddr p)
-      (peerOfPair ks.alice ks.aliceAddr ks.bobAddr p) st')))
-    (hpub : ∀ q, isPublicPath q = true → d' q = d q) :
-    out = [] ∧ PartyInvN interp P ks accepted p st' d' := by
-  unfold pqInitModel at hmod
-  cases ht : st.trusts ⟨⟨b.idPub⟩⟩ <;> [simp [ht] at hmod; skip]
-  simp only [ht, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hmod
-  cases hi : initiateState X P st.party st.me b tape with
-  | none => rw [hi] at hmod; cases hmod
-  | some xg =>
-    rcases xg with ⟨x, g⟩; rw [hi] at hmod
-    rcases Option.some.inj (Option.some.inj hmod) with ⟨rfl, rfl⟩
-    exact ⟨rfl, partyInvN_update_session hinv ht
-      ⟨⟨g, ReachablePqxdhSession.initiate X st.party st.me b tape x g hi, rfl, rfl⟩,
-        initiateState_party_n hi⟩ hdeq hpub⟩
-
-theorem partyInvN_of_pqSendModel {interp : ExternInterpretation} {P : PEParams}
-    {ks : KeygenSetup} {accepted : List HwBytes} {p : Participant}
-    {st st' : PqParty} {d d' : DirectorySnapshot} {m coins out : HwBytes}
-    (hinv : PartyInvN interp P ks accepted p st d) (hdom : PqxdhPartyInSpecDomain P st)
-    (hmod : pqSendModel P st m coins = some (some (st', out)))
-    (hdeq : DirReadEquiv d' (filesOf (encodeDirForAddrs P
-      (addrOfPair ks.alice ks.aliceAddr ks.bobAddr p)
-      (peerOfPair ks.alice ks.aliceAddr ks.bobAddr p) st')))
-    (hpub : ∀ q, isPublicPath q = true → d' q = d q) :
-    PartyInvN interp P ks accepted p st' d' := by
-  unfold pqSendModel at hmod
-  cases hsess : st.session with
-  | none => rw [hsess] at hmod; cases hmod
-  | some xg =>
-    rcases xg with ⟨x, g⟩; rw [hsess] at hmod; dsimp only at hmod
-    rcases henc : SessionState.messageEncrypt P.C protoSignalCodec (pqxdhSpqrSession P)
-        ((pqxdhSessionParams P).sendAddrs g.party) m coins g.session with ⟨err | msg, s⟩
-    · rw [henc] at hmod; cases err <;> cases hmod
-    · rw [henc] at hmod; dsimp only at hmod
-      cases hk : g.session.remoteIdentity with
-      | none => rw [hk] at hmod; cases hmod
-      | some k =>
-        rw [hk] at hmod; dsimp only at hmod
-        cases ht : st.trusts k <;> [simp [ht] at hmod; skip]
-        simp only [ht, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hmod
-        rcases Option.some.inj (Option.some.inj hmod) with ⟨rfl, rfl⟩
-        obtain ⟨⟨g₀, hR₀, hp₀, hs₀⟩, hgp, hlen_g⟩ := hdom.1 x g hsess
-        have hlen₀ : (encodeRecordUnderExtras (fun _ => x) g₀).length < 2 ^ 31 := by
-          unfold encodeRecordUnderExtras at hlen_g ⊢; rwa [hs₀]
-        refine partyInvN_update_session hinv ht
-          ⟨⟨((pqxdhSessionParams P).send g₀ m coins).1, ReachablePqxdhSession.send m coins hR₀ hlen₀, ?_⟩,
-            hgp⟩ hdeq hpub
-        unfold Params.send
-        rw [show (pqxdhSessionParams P).C = P.C from rfl,
-            show (pqxdhSessionParams P).codec = protoSignalCodec from rfl,
-            show (pqxdhSessionParams P).spqr = pqxdhSpqrSession P from rfl, hp₀, hs₀, henc]
-        exact ⟨rfl, rfl⟩
-
-theorem partyInvN_of_pqRecvWhisperModel {interp : ExternInterpretation} {P : PEParams}
-    {ks : KeygenSetup} {accepted : List HwBytes} {p : Participant}
-    {st st' : PqParty} {d d' : DirectorySnapshot} {body out : HwBytes} {rc : BitVec 256}
-    (hinv : PartyInvN interp P ks accepted p st d) (hdom : PqxdhPartyInSpecDomain P st)
-    (hmod : pqRecvWhisperModel P st body rc = some (some (st', out)))
-    (hdeq : DirReadEquiv d' (filesOf (encodeDirForAddrs P
-      (addrOfPair ks.alice ks.aliceAddr ks.bobAddr p)
-      (peerOfPair ks.alice ks.aliceAddr ks.bobAddr p) st')))
-    (hpub : ∀ q, isPublicPath q = true → d' q = d q) :
-    PartyInvN interp P ks accepted p st' d' := by
-  unfold pqRecvWhisperModel at hmod
-  cases hsess : st.session with
-  | none => rw [hsess] at hmod; cases hmod
-  | some xg =>
-    rcases xg with ⟨x, g⟩; rw [hsess] at hmod; dsimp only at hmod
-    cases htry : SignalMessage.tryFrom protoSignalCodec body with
-    | error _ => rw [htry] at hmod; cases hmod
-    | ok msg =>
-      rw [htry] at hmod; dsimp only at hmod; unfold pqxdhSessionDecryptModel at hmod
-      rcases hdec : SessionState.tryDecryptFromRecord P.C (pqxdhSpqrSession P)
-          ((pqxdhSessionParams P).expectedAddrs g.party) msg .whisper rc g.session with ⟨err | pt, s⟩
-      · rw [hdec] at hmod; cases err <;> cases hmod
-      · rw [hdec] at hmod; dsimp only at hmod
-        cases hk : s.remoteIdentity with
-        | none => rw [hk] at hmod; cases hmod
-        | some k =>
-          rw [hk] at hmod; dsimp only at hmod
-          cases ht : st.trusts k <;> [simp [ht] at hmod; skip]
-          simp only [ht, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hmod
-          rcases Option.some.inj (Option.some.inj hmod) with ⟨rfl, rfl⟩
-          obtain ⟨⟨g₀, hR₀, hp₀, hs₀⟩, hgp, hlen_g⟩ := hdom.1 x g hsess
-          have hlen₀ : (encodeRecordUnderExtras (fun _ => x) g₀).length < 2 ^ 31 := by
-            unfold encodeRecordUnderExtras at hlen_g ⊢; rwa [hs₀]
-          have hrcv : ∃ g₁ r_out, (pqxdhSessionParams P).receive g₀ body rc = some (g₁, r_out) ∧
-              g₁.party = g.party ∧ g₁.session = s := by
-            unfold Params.receive
-            rw [show (pqxdhSessionParams P).codec = protoSignalCodec from rfl, htry,
-                show (pqxdhSessionParams P).C = P.C from rfl,
-                show (pqxdhSessionParams P).spqr = pqxdhSpqrSession P from rfl, hp₀, hs₀]
-            dsimp only; rw [hdec]; exact ⟨_, _, rfl, rfl, rfl⟩
-          rcases hrcv with ⟨g₁, _, hrcv₁, hp₁, hs₁⟩
-          exact partyInvN_update_session hinv ht
-            ⟨⟨g₁, ReachablePqxdhSession.recv hR₀ hlen₀ hrcv₁, hp₁, hs₁⟩, hgp⟩ hdeq hpub
-
-theorem partyInvN_of_pqRecvPrekeyModel_matching {interp : ExternInterpretation} {P : PEParams}
-    {ks : KeygenSetup} {accepted : List HwBytes} {p : Participant}
-    {st st' : PqParty} {d d' : DirectorySnapshot} {X : UnreachedPqxdhPrimitives}
-    {x : RecordExtras} {g : GhostState HwBytes} {m : PreKeyMessageFields}
-    {rc : BitVec 256} {out : HwBytes}
-    (hinv : PartyInvN interp P ks accepted p st d) (hdom : PqxdhPartyInSpecDomain P st)
-    (hsess : st.session = some (x, g))
-    (hmod : pqRecvPrekeyModel X P st m rc = some (some (st', out)))
-    (hdeq : DirReadEquiv d' (filesOf (encodeDirForAddrs P
-      (addrOfPair ks.alice ks.aliceAddr ks.bobAddr p)
-      (peerOfPair ks.alice ks.aliceAddr ks.bobAddr p) st')))
-    (hpub : ∀ q, isPublicPath q = true → d' q = d q) :
-    PartyInvN interp P ks accepted p st' d' := by
-  unfold pqRecvPrekeyModel at hmod
-  cases htry : SignalMessage.tryFrom protoSignalCodec m.inner with
-  | error _ => rw [htry] at hmod; cases hmod
-  | ok inner =>
-    rw [htry] at hmod; dsimp only at hmod
-    cases ht : st.trusts ⟨⟨m.idPub⟩⟩ <;> [simp [ht] at hmod; skip]
-    simp only [ht, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hsess] at hmod
-    split_ifs at hmod with hmatch hrem
-    · cases hmod
-    · rcases hdec : SessionState.tryDecryptFromRecord P.C (pqxdhSpqrSession P)
-          ((pqxdhSessionParams P).expectedAddrs g.party) inner .preKey rc g.session with ⟨err | pt, s⟩
-      · rw [hdec] at hmod; cases err <;> cases hmod
-      · rw [hdec] at hmod; dsimp only at hmod
-        rcases Option.some.inj (Option.some.inj hmod) with ⟨rfl, rfl⟩
-        obtain ⟨⟨g₀, hR₀, hp₀, hs₀⟩, hgp, hlen_g⟩ := hdom.1 x g hsess
-        have hlen₀ : (encodeRecordUnderExtras (fun _ => x) g₀).length < 2 ^ 31 := by
-          unfold encodeRecordUnderExtras at hlen_g ⊢; rwa [hs₀]
-        have hdec₀ : SessionState.tryDecryptFromRecord P.C (pqxdhSpqrSession P)
-            ((pqxdhSessionParams P).expectedAddrs g₀.party) inner .preKey rc g₀.session =
-            (.ok out, s) := by
-          rwa [hp₀, hs₀]
-        obtain ⟨g₁, hR₁, hp₁, hs₁⟩ :=
-          CryptoVerification.SignalSession.Closure.Promote.reachPq_promote_proof P st.me x g₀
-            m.inner inner rc out s hR₀ hlen₀ htry hdec₀
-        exact partyInvN_update_session hinv ht ⟨⟨g₁, hR₁, hp₁.trans hp₀, hs₁⟩, hgp⟩ hdeq hpub
-    · cases hmod
-
-/-- Preservation of `PartyInvN` across fresh Bob pre-key `recv` (`0 ≤ nB ≤ 100`), handling both
-one-time Kyber consumption (`kpkId ∈ 2..=nB+1`, `accepted' = accepted`) and last-resort replay
-logging (`kpkId = 1`, `djbKey m.baseKey ∉ accepted`, `accepted' = accepted ++ [djbKey m.baseKey]`). -/
-theorem partyInvN_of_pqRecvPrekeyModel_fresh {interp : ExternInterpretation} {P : PEParams}
-    {ks : KeygenSetup} (hwf : KeygenSetupWF ks) {accepted : List HwBytes}
-    {stB st' : PqParty} {d d' : DirectorySnapshot} {X : UnreachedPqxdhPrimitives}
-    {m : PreKeyMessageFields} {rc : BitVec 256} {out : HwBytes}
-    (hB : PartyInvN interp P ks accepted ks.bob stB d)
-    (hmod : pqRecvPrekeyModel X P { stB with session := none } m rc = some (some (st', out)))
-    (hdeq : DirReadEquiv d' (filesOf (encodeDirForAddrs P
-      (addrOfPair ks.alice ks.aliceAddr ks.bobAddr ks.bob)
-      (peerOfPair ks.alice ks.aliceAddr ks.bobAddr ks.bob) st')))
-    (hpub : ∀ q, isPublicPath q = true → d' q = d q) :
-    ∃ accepted',
-      (accepted' = accepted ∨
-        (m.kpkId = 1#32 ∧ djbKey m.baseKey ∉ accepted ∧
-          accepted' = accepted ++ [djbKey m.baseKey])) ∧
-      PartyInvN interp P ks accepted' ks.bob st' d' := by
-  unfold pqRecvPrekeyModel at hmod
-  cases htry : SignalMessage.tryFrom protoSignalCodec m.inner with
-  | error _ => rw [htry] at hmod; cases hmod
-  | ok inner =>
-    rw [htry] at hmod; dsimp only at hmod
-    rw [show ({ stB with session := none } : PqParty).trusts ⟨⟨m.idPub⟩⟩ =
-      stB.trusts ⟨⟨m.idPub⟩⟩ from rfl] at hmod
-    cases ht : stB.trusts ⟨⟨m.idPub⟩⟩ <;> [simp [ht] at hmod; skip]
-    simp only [ht, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hmod
-    rw [show preKeysNamedBy { stB with session := none } m = preKeysNamedBy stB m from rfl] at hmod
-    cases hkf : preKeysNamedBy stB m with
-    | none => rw [hkf] at hmod; cases hmod
-    | some k =>
-      rw [hkf] at hmod; dsimp only at hmod
-      have hspk_id : m.spkId = 1#32 := (preKeysNamedBy_of_partyInvN hwf hB hkf).1
-      rcases hrs : recvPrekeyState X P stB.party stB.me k m rc with _ | (_ | ⟨x', g', pt⟩)
-      · rw [hrs] at hmod; cases hmod
-      · rw [hrs] at hmod; cases hmod
-      · rw [hrs] at hmod; dsimp only at hmod
-        cases hmk : markKyberUsed { stB with session := none } m with
-        | none => rw [hmk] at hmod; cases hmod
-        | some st1 =>
-          rw [hmk] at hmod; dsimp only at hmod
-          rcases Option.some.inj (Option.some.inj hmod) with ⟨rfl, rfl⟩
-          have hmk' : markKyberUsed stB m = some { st1 with session := stB.session } := by
-            unfold markKyberUsed at hmk ⊢
-            cases h1 : List.lookup m.kpkId stB.kyberOneTime with
-            | some opt =>
-              cases opt with
-              | some _ =>
-                rw [h1] at hmk; simp only at hmk; rcases Option.some.inj hmk with rfl; rfl
-              | none =>
-                rw [h1] at hmk; dsimp only at hmk
-                cases h2 : List.lookup m.kpkId stB.kyberLastResort with
-                | none => rw [h2] at hmk; cases hmk
-                | some ps =>
-                  rw [h2] at hmk; dsimp only at hmk; split_ifs at hmk with hover
-                  rcases Option.some.inj hmk with rfl
-                  simp only [hover, ↓reduceIte]
-            | none =>
-              rw [h1] at hmk; dsimp only at hmk
-              cases h2 : List.lookup m.kpkId stB.kyberLastResort with
-              | none => rw [h2] at hmk; cases hmk
-              | some ps =>
-                rw [h2] at hmk; dsimp only at hmk; split_ifs at hmk with hover
-                rcases Option.some.inj hmk with rfl
-                simp only [hover, ↓reduceIte]
-          obtain ⟨mk_pty, mk_me, _, _, mk_sig, mk_ot, mk_kot_len, mk_kot_ent, mk_cases⟩ :=
-            markKyberUsed_of_partyInvN hwf hB hspk_id hmk'
-          have hcb := coinsOfParty_bob hwf.1
-          have hot_len : st1.oneTime.length = ks.nB := by
-            have h1 := hB.oneTime_len; rw [hcb] at h1
-            exact (congrArg List.length mk_ot).trans h1
-          have hot_ent : ∀ idx, idx < ks.nB →
-              st1.oneTime[idx]? =
-                some (BitVec.ofNat 32 (idx + 1), some (toByteVec 32 (keygenOpkSec ks.coinsB idx))) ∨
-              st1.oneTime[idx]? = some (BitVec.ofNat 32 (idx + 1), none) := by
-            have h1 := hB.oneTime_entries; rw [hcb] at h1
-            intro idx hidx; rw [mk_ot]; exact h1 idx hidx
-          obtain ⟨rf_pty, rf_me, rf_sig, rf_kot, rf_klr, rf_ot_len, rf_ot_ent⟩ :=
-            removeOpk_preserves_inv hot_len hot_ent m
-          have hpeer := peerId_eq_of_trusts_partyInvN hB ht
-          have hpm : PartyPublicMatches interp (realOpaqueSem interp) ks.coinsB ks.nB d' := by
-            have h1 := hB.public_matches; rw [hcb] at h1
-            exact (partyPublicMatches_of_agree_public hpub).mpr h1
-          have hreach_fn : ∀ x₀ g₀,
-              ({ removeOpk st1 m with peerId := some ⟨⟨m.idPub⟩⟩, session := some (x', g') } : PqParty).session =
-                some (x₀, g₀) →
-              (∃ g₁, ReachablePqxdhSession P (removeOpk st1 m).me x₀ g₁ ∧
-                g₁.party = g₀.party ∧ g₁.session = g₀.session) ∧
-                g₀.party = (removeOpk st1 m).party := by
-            intro x₀ g₀ hs₀
-            rcases Prod.mk.inj (Option.some.inj hs₀) with ⟨rfl, rfl⟩
-            rw [rf_me, mk_me, rf_pty, mk_pty]
-            exact ⟨⟨g', ReachablePqxdhSession.recvPrekey X stB.party stB.me k m rc x' g' out hrs,
-              rfl, rfl⟩, recvPrekeyState_party_n hrs⟩
-          rcases mk_cases with ⟨_, _, _, _, _, _, mk_klr⟩ | ⟨hkpk1, hfresh, _, seen, mk_klr, hspk_seen, hacc_seen⟩
-          · refine ⟨accepted, Or.inl rfl, ?_⟩
-            refine ⟨rf_pty.trans (mk_pty.trans hB.party_eq),
-              by rw [rf_me, mk_me]; exact hB.me_eq,
-              hpeer.trans hB.peerId_eq,
-              by rw [rf_sig, mk_sig]; exact hB.signed_eq,
-              by rw [hcb]; exact rf_ot_len,
-              by rw [hcb]; exact rf_ot_ent,
-              by rw [rf_kot]; exact mk_kot_len,
-              by rw [rf_kot]; exact mk_kot_ent,
-              by rw [rf_klr, mk_klr]; exact hB.kyberLastResort_inv,
-              hreach_fn, hdeq, by rw [hcb]; exact hpm⟩
-          · refine ⟨accepted ++ [djbKey m.baseKey], Or.inr ⟨hkpk1, hfresh rfl, rfl⟩, ?_⟩
-            refine ⟨rf_pty.trans (mk_pty.trans hB.party_eq),
-              by rw [rf_me, mk_me]; exact hB.me_eq,
-              hpeer.trans hB.peerId_eq,
-              by rw [rf_sig, mk_sig]; exact hB.signed_eq,
-              by rw [hcb]; exact rf_ot_len,
-              by rw [hcb]; exact rf_ot_ent,
-              by rw [rf_kot]; exact mk_kot_len,
-              by rw [rf_kot]; exact mk_kot_ent,
-              ?_, hreach_fn, hdeq, by rw [hcb]; exact hpm⟩
-            exact ⟨seen, by rw [rf_klr]; exact mk_klr, hspk_seen, hacc_seen⟩
-
-theorem caller_partyInvN_of_allowed {interp : ExternInterpretation} {P : PEParams}
-    {ks : KeygenSetup} {accepted : List HwBytes} {t : CliTurnKg} {c : CliCallKg}
-    (hinv : PqDirInvN interp P ks t accepted) (hbca : BobCallAllowedKg ks t c)
-    (hp : c.party = ks.alice ∨ c.party = ks.bob) :
-    (c.party = ks.alice ∨ (c.party = ks.bob ∧ t.bobOff = false)) ∧
-      ∃ st, PartyInvN interp P ks accepted c.party st (t.dirs c.party) := by
-  rcases hp with ha | hb
-  · obtain ⟨stA, hA⟩ := hinv.1; exact ⟨Or.inl ha, stA, ha ▸ hA⟩
-  · have hbo : t.bobOff = false := by cases h : t.bobOff <;> [rfl; exact absurd hb (hbca h)]
-    obtain ⟨stB, hB⟩ := hinv.2.1; unfold PqBobInvN at hB; rw [hbo] at hB
-    exact ⟨Or.inr ⟨hb, hbo⟩, stB, hb ▸ hB⟩
-
-theorem pqDirInvN_after_reject {interp : ExternInterpretation} {P : PEParams}
-    {ks : KeygenSetup} {t : CliTurnKg} {c : CliCallKg} {code : Nat} {out : HwBytes}
-    {files : DirectorySnapshot} {accepted : List HwBytes}
-    (hinv : PqDirInvN interp P ks t accepted) (hcode : code ≠ 0)
-    (hscr : scrubDir files = t.dirs c.party) :
-    PqDirInvN interp P ks (t.after ks c code out files) accepted := by
-  have hdirs : ∀ q, (t.after ks c code out files).dirs q = t.dirs q := fun q => by
-    unfold CliTurnKg.after; dsimp only; split_ifs with hq <;> [rw [hq, hscr]; rfl]
-  have hbo : (t.after ks c code out files).bobOff = t.bobOff := by
-    simp [CliTurnKg.after, hcode]
-  obtain ⟨⟨stA, hA⟩, ⟨stB, hB⟩, hoth⟩ := hinv
-  exact ⟨⟨stA, hdirs ks.alice ▸ hA⟩, ⟨stB, hbo ▸ hdirs ks.bob ▸ hB⟩,
-    fun p ha hb => (hdirs p).trans (hoth p ha hb)⟩
-
-theorem pqDirInvN_after_accept {interp : ExternInterpretation} {P : PEParams}
-    {ks : KeygenSetup} {t : CliTurnKg} {c : CliCallKg} {out : HwBytes}
-    {files : DirectorySnapshot} {accepted accepted' : List HwBytes} {st' : PqParty}
-    (hne : ks.alice ≠ ks.bob) (hinv : PqDirInvN interp P ks t accepted)
-    (hparty : c.party = ks.alice ∨ (c.party = ks.bob ∧ t.bobOff = false))
-    (hnot_nm : ¬ PreKeyNoMatchKg ks t c)
-    (hacc_alice : c.party = ks.alice → accepted' = accepted)
-    (hst' : PartyInvN interp P ks accepted' c.party st' (scrubDir files)) :
-    PqDirInvN interp P ks (t.after ks c 0 out files) accepted' := by
-  have hbo : (t.after ks c 0 out files).bobOff = t.bobOff := by simp [CliTurnKg.after, hnot_nm]
-  refine ⟨?_, ?_, fun p ha hb => ?_⟩
-  · rcases hparty with ha | ⟨hb, _⟩
-    · refine ⟨st', ?_⟩; simp only [CliTurnKg.after, ha, ↓reduceIte]; exact ha ▸ hst'
-    · obtain ⟨stA, hA⟩ := hinv.1; refine ⟨stA, ?_⟩
-      simpa only [CliTurnKg.after, hb, hne, ↓reduceIte] using
-        (partyInvN_alice_accepted_iff hne).mp hA
-  · rcases hparty with ha | ⟨hb, hbo_f⟩
-    · obtain ⟨stB, hB⟩ := hinv.2.1; refine ⟨stB, ?_⟩
-      rw [hbo, hacc_alice ha]
-      simpa only [CliTurnKg.after, ha, hne.symm, ↓reduceIte] using hB
-    · refine ⟨st', ?_⟩; rw [hbo, hbo_f]; unfold PqBobInvN
-      simp only [Bool.false_eq_true, ↓reduceIte, CliTurnKg.after, hb]; exact hb ▸ hst'
-  · have hpc : p ≠ c.party := by
-      rcases hparty with h1 | ⟨h1, _⟩ <;> [exact h1 ▸ ha; exact h1 ▸ hb]
-    simpa only [CliTurnKg.after, hpc, ↓reduceIte] using hinv.2.2 p ha hb
-
-theorem pqDirInvN_after_accept_nomatch {interp : ExternInterpretation} {P : PEParams}
-    {ks : KeygenSetup} {t : CliTurnKg} {c : CliCallKg} {out : HwBytes}
-    {files : DirectorySnapshot} {accepted accepted' : List HwBytes} {st' : PqParty}
-    (hne : ks.alice ≠ ks.bob) (hinv : PqDirInvN interp P ks t accepted)
-    (hbob : c.party = ks.bob) (hnm : PreKeyNoMatchKg ks t c)
-    (hB' : ∃ d₀, PartyInvN interp P ks accepted' ks.bob st' d₀ ∧
-      ∀ q, samePath q (sessionPathOfPair ks.alice ks.aliceAddr ks.bobAddr ks.bob) = false →
-        scrubDir files q = d₀ q) :
-    PqDirInvN interp P ks (t.after ks c 0 out files) accepted' := by
-  have hbo : (t.after ks c 0 out files).bobOff = true := by simp [CliTurnKg.after, hnm]
-  refine ⟨?_, ?_, fun p ha hb => ?_⟩
-  · obtain ⟨stA, hA⟩ := hinv.1; refine ⟨stA, ?_⟩
-    simpa only [CliTurnKg.after, hbob, hne, ↓reduceIte] using
-      (partyInvN_alice_accepted_iff hne).mp hA
-  · refine ⟨st', ?_⟩
-    rw [hbo]; unfold PqBobInvN
-    simpa only [↓reduceIte, CliTurnKg.after, hbob] using hB'
-  · have hpc : p ≠ c.party := hbob ▸ hb
-    simpa only [CliTurnKg.after, hpc, ↓reduceIte] using hinv.2.2 p ha hb
-
-private theorem encodeDirForAddrs_clear_session_foldl (P : PEParams) (myAddr peerAddr : Address)
-    (st : PqParty) (x : RecordExtras) (g : GhostState HwBytes)
-    (hsess : st.session = some (x, g)) (path : String)
-    (hne : (Arm64.normalizePath path == Arm64.normalizePath (sessionFile peerAddr)) = false) :
-    (encodeDirForAddrs P myAddr peerAddr st).foldl
-      (fun acc f => if Arm64.normalizePath path == Arm64.normalizePath f.1 then some f.2 else acc)
-      none =
-    (encodeDirForAddrs P myAddr peerAddr { st with session := none }).foldl
-      (fun acc f => if Arm64.normalizePath path == Arm64.normalizePath f.1 then some f.2 else acc)
-      none := by
-  unfold encodeDirForAddrs
-  simp only [hsess, List.append_assoc, List.foldl_append, List.foldl_cons, List.foldl_nil,
-    hne, Bool.false_eq_true, ↓reduceIte]
-
-theorem partyInvN_clear_same {interp : ExternInterpretation} {P : PEParams}
-    {ks : KeygenSetup} (hwf : KeygenSetupWF ks) {accepted : List HwBytes} {p : Participant}
-    {st : PqParty} {d : DirectorySnapshot} (h : PartyInvN interp P ks accepted p st d) :
-    PartyInvN interp P ks accepted p { st with session := none }
-      (fun path => if samePath path (sessionPathOfPair ks.alice ks.aliceAddr ks.bobAddr p) then none
-        else d path) := by
-  have hpeer := validCliAddress_of_peerOfPair hwf p
-  let myAddr := addrOfPair ks.alice ks.aliceAddr ks.bobAddr p
-  let peerAddr := peerOfPair ks.alice ks.aliceAddr ks.bobAddr p
-  let st₀ : PqParty := { st with session := none }
-  obtain ⟨hsig, hot, hkot, hklr⟩ := partyInvN_keys_nodup hwf h
-  have hreg := regularFileList_encodeDirForAddrs P myAddr hpeer st
-  have hreg₀ := regularFileList_encodeDirForAddrs P myAddr hpeer st₀
-  have hsh : (Arm64.normalizePath (sessionPathOfPair ks.alice ks.aliceAddr ks.bobAddr p)).head? =
-      some "sessions" := by
-    unfold sessionPathOfPair; rw [normalizePath_sessionFile_of_valid hpeer]; rfl
-  have hnone_sess : ∀ path,
-      samePath path (sessionPathOfPair ks.alice ks.aliceAddr ks.bobAddr p) = true →
-      filesOf (encodeDirForAddrs P myAddr peerAddr st₀) path = none := by
-    intro path hsp
-    have hph : (Arm64.normalizePath path).head? = some "sessions" := by
-      rw [beq_iff_eq.mp hsp]; exact hsh
-    obtain ⟨_, hheads⟩ := encodeDirForAddrs_norm_nodup_and_heads P myAddr hpeer st₀
-      hsig hot hkot hklr
-    apply not_mem_encodeDirForAddrs_head_ne myAddr hpeer
-    intro f hf heq
-    obtain ⟨t, ht, hft⟩ := hheads (Arm64.normalizePath f.1)
-      (List.mem_map_of_mem (f := fun x => Arm64.normalizePath x.1) hf)
-    change t ∈ encodeDirForAddrsHeads false at ht
-    rw [hph, hft] at heq
-    injection heq with heq'; subst heq'
-    exact absurd ht (by decide)
-  have hfold_ne : ∀ path,
-      samePath path (sessionPathOfPair ks.alice ks.aliceAddr ks.bobAddr p) = false →
-      filesOf (encodeDirForAddrs P myAddr peerAddr st) path =
-        filesOf (encodeDirForAddrs P myAddr peerAddr st₀) path := by
-    intro path hsp
-    cases hsess : st.session with
-    | none =>
-      have heq : st₀ = st := by cases st; cases hsess; rfl
-      rw [heq]
-    | some xg =>
-      rcases xg with ⟨x, g⟩
-      rw [filesOf_eq_optFold hreg, filesOf_eq_optFold hreg₀]
-      exact encodeDirForAddrs_clear_session_foldl P myAddr peerAddr st x g hsess path hsp
-  refine ⟨h.party_eq, h.me_eq, h.peerId_eq, h.signed_eq, h.oneTime_len, h.oneTime_entries,
-    h.kyberOneTime_len, h.kyberOneTime_entries, h.kyberLastResort_inv,
-    (fun _ _ hs => by cases hs), ?_, ?_⟩
-  · constructor
-    · intro path hpub hnbk
-      cases hsp : samePath path (sessionPathOfPair ks.alice ks.aliceAddr ks.bobAddr p) with
-      | true =>
-        simp only [hsp, ↓reduceIte]
-        exact (hnone_sess path hsp).symm
-      | false =>
-        simp only [hsp, Bool.false_eq_true, ↓reduceIte]
-        exact (h.dir_read_equiv.1 path hpub hnbk).trans (hfold_ne path hsp)
-    · intro i
-      have hbi : (Arm64.normalizePath (baseKeysFile i)).head? = some "last-resort-kyber-pre-keys" := by
-        simpa [baseKeysFile] using head_norm_dir_nat_suf "last-resort-kyber-pre-keys" ".base-keys"
-          i.toNat (by decide) (by decide) (by decide) (by decide)
-      have hsp := samePath_false_of_head_ne hbi hsh (by decide)
-      simp only [hsp, Bool.false_eq_true, ↓reduceIte]
-      rw [h.dir_read_equiv.2 i, hfold_ne (baseKeysFile i) hsp]
-  · rcases hc : coinsOfParty ks p with ⟨coins, n⟩
-    have hpm := h.public_matches; rw [hc] at hpm
-    refine (partyPublicMatches_of_agree_public fun path hpub => ?_).mpr hpm
-    have hph : (Arm64.normalizePath path).head? = some "public" := by
-      unfold isPublicPath at hpub
-      cases hn : Arm64.normalizePath path with
-      | nil => rw [hn] at hpub; cases hpub
-      | cons hd tl =>
-        rw [hn] at hpub
-        by_cases hq : hd = "public"
-        · simp [hq]
-        · split at hpub
-          · rename_i _ heq; exact absurd (List.cons.inj heq).1 hq
-          · cases hpub
-    have hsp := samePath_false_of_head_ne hph hsh (by decide)
-    simp [hsp]
-
-/-- Preservation of `PqDirInvN` across `CliTurnKg.clearSession` (including clearing Bob's
-`bobOff = true` quarantine) for arbitrary `0 ≤ nA, nB ≤ 100` and `ValidAddressPair`. -/
-theorem pqDirInvN_clear {interp : ExternInterpretation} {P : PEParams}
-    {ks : KeygenSetup} (hwf : KeygenSetupWF ks) {accepted : List HwBytes}
-    {t : CliTurnKg} (p : Participant) (hinv : PqDirInvN interp P ks t accepted) :
-    PqDirInvN interp P ks (t.clearSession ks p) accepted := by
-  obtain ⟨⟨stA, hA⟩, ⟨stB, hB⟩, hother⟩ := hinv
-  by_cases hpA : p = ks.alice
-  · subst hpA
-    refine ⟨⟨{ stA with session := none }, ?_⟩, ⟨stB, ?_⟩, fun q hqa hqb => ?_⟩
-    · simpa [CliTurnKg.clearSession] using partyInvN_clear_same hwf hA
-    · simpa [CliTurnKg.clearSession, hwf.1, hwf.1.symm] using hB
-    · simp [CliTurnKg.clearSession, hqa, hother q hqa hqb]
-  · by_cases hpB : p = ks.bob
-    · subst hpB
-      refine ⟨⟨stA, ?_⟩, ⟨{ stB with session := none }, ?_⟩, fun q hqa hqb => ?_⟩
-      · simpa [CliTurnKg.clearSession, hwf.1] using hA
-      · have hbo' : (t.clearSession ks ks.bob).bobOff = false := by simp [CliTurnKg.clearSession]
-        rw [hbo']; unfold PqBobInvN
-        simp only [Bool.false_eq_true, ↓reduceIte, CliTurnKg.clearSession]
-        unfold PqBobInvN at hB
-        cases hbo : t.bobOff
-        · rw [hbo] at hB
-          exact partyInvN_clear_same hwf hB
-        · rw [hbo] at hB
-          rcases hB with ⟨d₀, hB₀, hag⟩
-          have hd_eq :
-              (fun path => if samePath path (sessionPathOfPair ks.alice ks.aliceAddr ks.bobAddr ks.bob)
-                then none else t.dirs ks.bob path) =
-              (fun path => if samePath path (sessionPathOfPair ks.alice ks.aliceAddr ks.bobAddr ks.bob)
-                then none else d₀ path) := by
-            funext path
-            cases hsp : samePath path (sessionPathOfPair ks.alice ks.aliceAddr ks.bobAddr ks.bob)
-            · simp [hag path hsp]
-            · simp
-          rw [hd_eq]
-          exact partyInvN_clear_same hwf hB₀
-      · simp [CliTurnKg.clearSession, hqb, hother q hqa hqb]
-    · refine ⟨⟨stA, ?_⟩, ⟨stB, ?_⟩, fun q hqa hqb => ?_⟩
-      · simpa [CliTurnKg.clearSession, Ne.symm hpA] using hA
-      · simpa [CliTurnKg.clearSession, hpB, Ne.symm hpB] using hB
-      · by_cases hqp : q = p
-        · subst hqp; funext path; simp [CliTurnKg.clearSession, hother q hqa hqb, emptyDir]
-        · simp [CliTurnKg.clearSession, hqp, hother q hqa hqb]
-
-/-- Preservation of `PqDirInvN` across guarded `init` / `send` / `recv` steps and session clears. -/
-theorem pqPartyInvN_step_preserved
-    (Rel : Inputs → Option Outcome → Prop)
-    (interp : ExternInterpretation) (P : PEParams)
-    (ks : KeygenSetup) (hwf : KeygenSetupWF ks)
-    (bobPub : DirectorySnapshot)
-    (t : CliTurnKg) (accepted : List HwBytes)
-    (hinv : PqDirInvN interp P ks t accepted)
-    (c : CliCallKg) (i : Inputs) (code : Nat) (out : HwBytes) (files : DirectorySnapshot)
-    (hvc : ValidCallKeygen ks bobPub t c)
-    (hin : InputsForKg c (t.dirs c.party) i)
-    (hrun : Rel i (some (.exited code out files)))
-    (hspec : ∀ d₀, DirReadEquiv (t.dirs c.party) d₀ →
-      ∃ accepted', PqDirInvN interp P ks (t.after ks c code out files) accepted') :
-    ∃ accepted', PqDirInvN interp P ks (t.after ks c code out files) accepted' := by
-  have _ := hwf
-  have _ := hinv
-  have _ := hvc
-  have _ := hin
-  have _ := hrun
-  exact hspec (t.dirs c.party) (dirReadEquiv_refl (t.dirs c.party))
 
 end Symbolic.Proofs.Keygen.PqPartyInvN

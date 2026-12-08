@@ -42,7 +42,7 @@ public section
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 /-! ## 1. Generic `.call26` `LinkPlacement` Atom Lifting -/
 
@@ -334,21 +334,7 @@ structure RawVecU8GrowOneAtomsOk (fgAtom goAtom : CodeAtom) : Prop where
       RustRawVecAt ops.Block elemSize selfPtr newCap newPtr bs maxReq ∗
       ops.Heap (ops.afterGrow b elemSize oldCap newCap)
 
-theorem rawVecGrowOnePoolSpec_frameX16 {B : Type} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (ops : RawVecPoolOps B onExit pl) (selfPtr oldPtr : BitVec 64)
-    (elemAlign elemSize minCap oldCap : Nat) (bs : List (BitVec 8)) (b : B)
-    (frameStack maxReq : Nat) :
-    (rawVecGrowOnePoolSpec ops selfPtr oldPtr elemAlign elemSize minCap oldCap bs b
-      frameStack maxReq).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rawVecGrowOnePoolSpec_frameX30 {B : Type} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (ops : RawVecPoolOps B onExit pl) (selfPtr oldPtr : BitVec 64)
-    (elemAlign elemSize minCap oldCap : Nat) (bs : List (BitVec 8)) (b : B)
-    (frameStack maxReq : Nat) :
-    (rawVecGrowOnePoolSpec ops selfPtr oldPtr elemAlign elemSize minCap oldCap bs b
-      frameStack maxReq).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rawVecGrowOnePoolSpec
 
 /-- `u8` (`elemAlign = 1, elemSize = 1, minCap = 8, frameStack = 96`) specialization of
     `rawVecGrowOnePoolSpec` for `liballoc`'s `RawVec<u8>::grow_one`. -/
@@ -378,17 +364,7 @@ private def allocFinishGrowU8FreshPoolSpec (heapIn : SepProp) (heapOut : Nat →
       block newPtr newCap ∗
       heapOut newCap
 
-private theorem allocFinishGrowU8FreshPoolSpec_frameX16 (heapIn : SepProp)
-    (heapOut : Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (canAlloc : Nat → Nat → Prop) (outPtr oldPtr : BitVec 64) (newCap allocStackNeed : Nat) :
-    (allocFinishGrowU8FreshPoolSpec heapIn heapOut block canAlloc outPtr oldPtr newCap
-      allocStackNeed).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-private theorem allocFinishGrowU8FreshPoolSpec_frameX30 (heapIn : SepProp)
-    (heapOut : Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (canAlloc : Nat → Nat → Prop) (outPtr oldPtr : BitVec 64) (newCap allocStackNeed : Nat) :
-    (allocFinishGrowU8FreshPoolSpec heapIn heapOut block canAlloc outPtr oldPtr newCap
-      allocStackNeed).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames allocFinishGrowU8FreshPoolSpec
 
 private def allocFinishGrowU8ReallocPoolSpec (heapIn : SepProp) (heapOut : Nat → SepProp)
     (block : BitVec 64 → Nat → SepProp) (canRealloc : Nat → Nat → Prop)
@@ -418,19 +394,7 @@ private def allocFinishGrowU8ReallocPoolSpec (heapIn : SepProp) (heapOut : Nat �
       block newPtr newCap ∗
       heapOut newCap
 
-private theorem allocFinishGrowU8ReallocPoolSpec_frameX16 (heapIn : SepProp)
-    (heapOut : Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (canRealloc : Nat → Nat → Prop) (outPtr oldPtr : BitVec 64) (oldCap newCap : Nat)
-    (bs : List (BitVec 8)) (reallocStackNeed : Nat) :
-    (allocFinishGrowU8ReallocPoolSpec heapIn heapOut block canRealloc outPtr oldPtr
-      oldCap newCap bs reallocStackNeed).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-private theorem allocFinishGrowU8ReallocPoolSpec_frameX30 (heapIn : SepProp)
-    (heapOut : Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (canRealloc : Nat → Nat → Prop) (outPtr oldPtr : BitVec 64) (oldCap newCap : Nat)
-    (bs : List (BitVec 8)) (reallocStackNeed : Nat) :
-    (allocFinishGrowU8ReallocPoolSpec heapIn heapOut block canRealloc outPtr oldPtr
-      oldCap newCap bs reallocStackNeed).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames allocFinishGrowU8ReallocPoolSpec
 
 attribute [local simp]
   rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
@@ -609,7 +573,7 @@ private theorem raw_vec_u8_grow_one_canon_ok {B : Type} {onExit : ProcessOutcome
     sym_steps; sym_stack_free; sym_ret
     have hnew_pos' : 0 < Pure.rawVecGrowOneCap 8 oldCap := hnew_pos
     simp only [RustVecBufOwn.pos_eq hnew_pos', Nat.one_mul]
-    have hnew_lt63 : newPtr.toNat < 2 ^ 63 := Carbon.ABI.Rust.user_va_lt_two_pow_63 ‹_›
+    have hnew_lt63 : newPtr.toNat < 2 ^ 63 := AtomSep.ABI.Rust.user_va_lt_two_pow_63 ‹_›
     sym_pack_post [newPtr]
   · obtain rfl : oldCap = 0 := by omega
     simp only [Nat.lt_irrefl, ↓reduceIte] at hcan ⊢
@@ -650,7 +614,7 @@ private theorem raw_vec_u8_grow_one_canon_ok {B : Type} {onExit : ProcessOutcome
     have hcap8 : Pure.rawVecGrowOneCap 8 0 = 8 := rfl
     simp only [hcap8, RustVecBufOwn.pos_eq (show 0 < 8 by decide),
       Nat.one_mul, List.length_nil, Nat.sub_zero, ptsTo_nil, emp_sepConj, BitVec.add_zero]
-    have hnew_lt63 : newPtr.toNat < 2 ^ 63 := Carbon.ABI.Rust.user_va_lt_two_pow_63 ‹_›
+    have hnew_lt63 : newPtr.toNat < 2 ^ 63 := AtomSep.ABI.Rust.user_va_lt_two_pow_63 ‹_›
     sym_pack_post [newPtr]
 
 private def rawVecU8GrowOneCanonPlacement (pl : LinkPlacement) (fgAtom goAtom : CodeAtom) :
@@ -900,17 +864,7 @@ structure CrateGrowOne32Align8AtomsOk (fgAtom goAtom : CodeAtom) : Prop extends
       RustVecBufOwn ops.Block elemSize newCap newPtr bs maxReq ∗
       ops.Heap (ops.afterGrow b elemSize oldCap newCap)
 
-theorem crateFinishGrowPoolSpec_frameX16 {B : Type} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (ops : RawVecPoolOps B onExit pl) (selfPtr oldPtr : BitVec 64)
-    (elemAlign elemSize oldCap newCap : Nat) (bs : List (BitVec 8)) (b : B) (maxReq : Nat) :
-    (crateFinishGrowPoolSpec ops selfPtr oldPtr elemAlign elemSize oldCap newCap bs b
-      maxReq).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem crateFinishGrowPoolSpec_frameX30 {B : Type} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (ops : RawVecPoolOps B onExit pl) (selfPtr oldPtr : BitVec 64)
-    (elemAlign elemSize oldCap newCap : Nat) (bs : List (BitVec 8)) (b : B) (maxReq : Nat) :
-    (crateFinishGrowPoolSpec ops selfPtr oldPtr elemAlign elemSize oldCap newCap bs b
-      maxReq).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames crateFinishGrowPoolSpec
 
 /-- Unified pool-polymorphic `AbiSpec` for crate-local 128-byte `u8`
     `RawVecInner::do_reserve_and_handle` (`x0 = selfPtr`, `x1 = len`, `x2 = additional`). -/
@@ -932,17 +886,7 @@ theorem crateFinishGrowPoolSpec_frameX30 {B : Type} {onExit : ProcessOutcome →
       RustRawVecAt ops.Block 1 selfPtr newCap newPtr bs maxReq ∗
       ops.Heap (ops.afterGrow b 1 oldCap newCap)
 
-theorem crateDoReserveU8PoolSpec_frameX16 {B : Type} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (ops : RawVecPoolOps B onExit pl) (selfPtr oldPtr : BitVec 64)
-    (oldCap : Nat) (bs : List (BitVec 8)) (b : B) (maxReq : Nat) :
-    (crateDoReserveU8PoolSpec ops selfPtr oldPtr oldCap bs b maxReq).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem crateDoReserveU8PoolSpec_frameX30 {B : Type} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (ops : RawVecPoolOps B onExit pl) (selfPtr oldPtr : BitVec 64)
-    (oldCap : Nat) (bs : List (BitVec 8)) (b : B) (maxReq : Nat) :
-    (crateDoReserveU8PoolSpec ops selfPtr oldPtr oldCap bs b maxReq).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames crateDoReserveU8PoolSpec
 
 /-- `32`-byte, `8`-byte-aligned (`minCap = 4, frameStack = 112`) specialization of
     `rawVecGrowOnePoolSpec` for crate-local 104-byte `RawVec<T>::grow_one`. -/
@@ -984,21 +928,7 @@ private def crateFinishGrowCanonSpec {B : Type} (heap : B → SepProp)
       RustVecBufOwn block elemSize newCap newPtr bs maxReq ∗
       heap b'
 
-private theorem crateFinishGrowCanonSpec_frameX16 {B : Type} (heap : B → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ca : B → Nat → Nat → Prop) (aa : B → Nat → B)
-    (cr : B → Nat → Nat → Nat → Prop) (ar : B → Nat → Nat → B)
-    (sA sR : Nat) (selfPtr oldPtr : BitVec 64) (ea es oc nc : Nat) (bs : List (BitVec 8))
-    (b : B) (m : Nat) :
-    (crateFinishGrowCanonSpec heap block ca aa cr ar sA sR selfPtr oldPtr ea es oc nc bs b
-      m).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-private theorem crateFinishGrowCanonSpec_frameX30 {B : Type} (heap : B → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ca : B → Nat → Nat → Prop) (aa : B → Nat → B)
-    (cr : B → Nat → Nat → Nat → Prop) (ar : B → Nat → Nat → B)
-    (sA sR : Nat) (selfPtr oldPtr : BitVec 64) (ea es oc nc : Nat) (bs : List (BitVec 8))
-    (b : B) (m : Nat) :
-    (crateFinishGrowCanonSpec heap block ca aa cr ar sA sR selfPtr oldPtr ea es oc nc bs b
-      m).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames crateFinishGrowCanonSpec
 
 attribute [local simp]
   crateFinishGrowCanonSpec_frameX16 crateFinishGrowCanonSpec_frameX30
@@ -1116,7 +1046,7 @@ private theorem crate_finish_grow_canon_ok {B : Type} {onExit : ProcessOutcome �
             refine Reaches.pure_left fun ⟨hnp_nz, hnp_al, hnp_va, hnp_bnd⟩ => ?_
             sym_steps; sym_stack_free; sym_ret
             simp only [RustVecBufOwn.pos_eq hnew1]
-            have hnew_lt63 : rb_ret.x0.toNat < 2 ^ 63 := Carbon.ABI.Rust.user_va_lt_two_pow_63 hnp_va
+            have hnew_lt63 : rb_ret.x0.toNat < 2 ^ 63 := AtomSep.ABI.Rust.user_va_lt_two_pow_63 hnp_va
             have hbs_new : bs.length ≤ newReq := Nat.le_trans hbs_le holdReq_le
             sym_pack_post [rb_ret.x0]
           · simp only [bne_eq_false_iff_eq] at hbr_nz
@@ -1159,7 +1089,7 @@ private theorem crate_finish_grow_canon_ok {B : Type} {onExit : ProcessOutcome �
             sym_steps; sym_stack_free; sym_ret
             simp only [RustVecBufOwn.pos_eq hnew1, List.length_nil, Nat.sub_zero, ptsTo_nil,
               emp_sepConj, BitVec.add_zero]
-            have hnew_lt63 : rb_ret.x0.toNat < 2 ^ 63 := Carbon.ABI.Rust.user_va_lt_two_pow_63 hnp_va
+            have hnew_lt63 : rb_ret.x0.toNat < 2 ^ 63 := AtomSep.ABI.Rust.user_va_lt_two_pow_63 hnp_va
             sym_pack_post [rb_ret.x0]
           · simp only [bne_eq_false_iff_eq] at hbr_nz
             simp only [hbr_nz, ne_eq, not_true_eq_false, false_and]

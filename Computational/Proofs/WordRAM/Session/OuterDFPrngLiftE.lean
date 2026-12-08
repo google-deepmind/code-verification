@@ -19,11 +19,11 @@ public import Computational.Proofs.WordRAM.Session.SessKitSOK  -- proof-setup: a
 **Not trusted.** Extends `Fig8LiftReSOK`'s `LiftQFree`-gated combinators with **unconditional**
 (tabled-op-capable) `SessOK` rules for `LiftReC.liftReE` and `LiftReC.liftReC` over `atomicFig8Ops`
 expressions and computations. Each rule splits on `LiftQFree`:
-* when `true`, `guardQ` stays `.ret`, extracted via `qFree_extract`;
+* when `true`, `guardQ` stays `.ret`, delegated directly to `Fig8LiftReSOK.SessOK.liftRe_*` /
+  `qFree_extract`;
 * when `false`, `guardQ` unfolds to the monadic `.bind` chain through `liftReE` / `liftReC`.
 
-Used by `OuterDFPrngOps`, `OuterDFPrngPkg` (`SESS-ODF-5`), and `OuterDFPrngBucketPkg`
-(`SESS-ODF-8`).
+Used by `Fig8CkaLiftE`, `OuterDFPrngOps`, `OuterDFPrngPkg`, and `OuterDFPrngBucketPkg`.
 -/
 
 public section
@@ -51,7 +51,7 @@ open Computational.Proofs.ReductionDsl.PureAuxMacroLift (callPureMacroAux)
 open Computational.Proofs.WordRAM.Compile.DynSites (SiteD)
 open Computational.Proofs.WordRAM.Compile.Fits (envFitsW_get exprFitsW_val)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW ValFitsW exprFitsW gsupp
-  opFitsK wireEval)
+  opFitsK)
 open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn reSampC reSampI)
 open Computational.Proofs.WordRAM.Session.Fig8Compile (dropSamplePtC inlOpsC inlOpsE isSamplePt
   noSamp noSamplePt_liftC ptStbl sessBaseIface sessPtIface sessReSampFn withAtomicSmp)
@@ -63,18 +63,14 @@ open Computational.Proofs.WordRAM.Session.LiftReC (liftReC liftReC_renameM liftR
 local notation:25 h:25 " <~ " hB:26 => (h |> fun _h => SessOK.conseq _h (fun _ hp => hp) (fun _ _ _ hq => hq) hB)
 local notation:25 h:25 " <~T " hB:26 => (h |> fun _h => SessOK.conseq _h (fun _ hp => hp) (fun _ _ _ _ => trivial) hB)
 
-
-
 section AutoVars
 
 variable {ℓ : ℕ} {Pt : Type} [SampleableType Pt] {S : Sig} {ι : Type} {T : OracleSpec ι}
 
 local notation "sSig" => atomicSig ℓ Pt
 
-private theorem dropSamplePtC_renameM'
- {O : Ops (sSig)}
- {J : Iface (sSig) T} :
-    ∀ {Γ Δ : List (Ty (sSig))} {t : Ty (sSig)} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u)
+private theorem dropSamplePtC_renameM' {O : Ops sSig} {J : Iface sSig T} :
+    ∀ {Γ Δ : List (Ty sSig)} {t : Ty sSig} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u)
       (c : Comp O (withAtomicSmp J) Γ t) (h : noSamp isSamplePt c = true)
       (h' : noSamp isSamplePt (c.renameM ξ) = true),
       dropSamplePtC (c.renameM ξ) h' = (dropSamplePtC c h).renameM ξ
@@ -111,8 +107,7 @@ private theorem dropSamplePtC_renameM'
   | _, _, _, ξ, .foldM K l z f, _, _ =>
       congrArg (Comp.foldM K (l.renameM ξ) (z.renameM ξ)) (dropSamplePtC_renameM' (liftRen (liftRen ξ)) f _ _)
 
-private theorem reSampC_renameM' {O : Ops S}
- {I : Iface S T} (f : SampFn I) :
+private theorem reSampC_renameM' {O : Ops S} {I : Iface S T} (f : SampFn I) :
     ∀ {Γ Δ : List (Ty S)} {t : Ty S} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) (c : Comp O I Γ t),
       reSampC f (c.renameM ξ) = (reSampC f c).renameM ξ
   | _, _, _, _, .ret _ | _, _, _, _, .query _ _ | _, _, _, _, .sample _ _ => rfl
@@ -138,45 +133,35 @@ private theorem reSampC_renameM' {O : Ops S}
   | _, _, _, ξ, .foldM K l z g =>
       congrArg (Comp.foldM K (l.renameM ξ) (z.renameM ξ)) (reSampC_renameM' f (liftRen (liftRen ξ)) g)
 
-private theorem dropSamplePtC_eq
- {O : Ops (sSig)}
- {J : Iface (sSig) T} {Γ : List (Ty (sSig))}
- {t : Ty (sSig)} {c₁ c₂ : Comp O (withAtomicSmp J) Γ t}
- (h : c₁ = c₂) (h₁ : noSamp isSamplePt c₁ = true) (h₂ : noSamp isSamplePt c₂ = true) :
+private theorem dropSamplePtC_eq {O : Ops sSig} {J : Iface sSig T} {Γ : List (Ty sSig)}
+    {t : Ty sSig} {c₁ c₂ : Comp O (withAtomicSmp J) Γ t}
+    (h : c₁ = c₂) (h₁ : noSamp isSamplePt c₁ = true) (h₂ : noSamp isSamplePt c₂ = true) :
     dropSamplePtC c₁ h₁ = dropSamplePtC c₂ h₂ := by
   subst h; rfl
 
-private theorem noSamp_rename'
- {O : Ops (sSig)}
- {J : Iface (sSig) T} {Γ Δ : List (Ty (sSig))}
- {t : Ty (sSig)} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u)
- (c : Comp O (withAtomicSmp J) Γ t) (hc : noSamp isSamplePt c = true) :
+private theorem noSamp_rename' {O : Ops sSig} {J : Iface sSig T} {Γ Δ : List (Ty sSig)}
+    {t : Ty sSig} (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u)
+    (c : Comp O (withAtomicSmp J) Γ t) (hc : noSamp isSamplePt c = true) :
     noSamp isSamplePt (c.renameM ξ) = true := by
   induction c generalizing Δ with
   | ret _ | query _ _ => rfl
   | sample s _ => simpa [Comp.renameM, noSamp] using hc
-  | bind _ _ ihc ihk =>
+  | bind _ _ ihc ihk | ite _ _ _ ihc ihk =>
     simp only [Comp.renameM, noSamp, Bool.and_eq_true] at hc ⊢
-    exact ⟨ihc ξ hc.1, ihk (liftRen ξ) hc.2⟩
-  | ite _ _ _ ihc ihd =>
+    exact ⟨ihc _ hc.1, ihk _ hc.2⟩
+  | caseOpt _ _ _ ihc ihk | caseSum _ _ _ ihc ihk =>
     simp only [Comp.renameM, noSamp, Bool.and_eq_true] at hc ⊢
-    exact ⟨ihc ξ hc.1, ihd ξ hc.2⟩
-  | caseOpt _ _ _ ihn ihs =>
-    simp only [Comp.renameM, noSamp, Bool.and_eq_true] at hc ⊢
-    exact ⟨ihn ξ hc.1, ihs (liftRen ξ) hc.2⟩
-  | caseSum _ _ _ ihl ihr =>
-    simp only [Comp.renameM, noSamp, Bool.and_eq_true] at hc ⊢
-    exact ⟨ihl (liftRen ξ) hc.1, ihr (liftRen ξ) hc.2⟩
+    exact ⟨ihc _ hc.1, ihk _ hc.2⟩
   | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih | consumeFirstM _ _ _ _ ih =>
     exact ih (liftRen ξ) hc
   | foldM _ _ _ _ ih => exact ih (liftRen (liftRen ξ)) hc
 
 private theorem env_eval_var0 {O : Ops S} {a : Ty S} {Γ : List (Ty S)}
- (ρ : Env (a :: Γ)) : (Expr.var (O := O) (.zero : Var (a :: Γ) a)).eval ρ = envHd ρ := by
+    (ρ : Env (a :: Γ)) : (Expr.var (O := O) (.zero : Var (a :: Γ) a)).eval ρ = envHd ρ := by
   cases ρ; rfl
 
 private theorem env_eval_var1 {O : Ops S} {a b : Ty S} {Γ : List (Ty S)}
- (ρ : Env (b :: a :: Γ)) :
+    (ρ : Env (b :: a :: Γ)) :
     (Expr.var (O := O) (.succ .zero : Var (b :: a :: Γ) a)).eval ρ = envHd (envTl ρ) := by
   rcases ρ with _ | ⟨_, _ | ⟨_, _⟩⟩; rfl
 
@@ -202,30 +187,30 @@ variable {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [Sampl
 local notation "aFig8Ops" => atomicFig8Ops ℓ Pt C Dh encPt encT lam
 
 private abbrev lE {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (e : Expr (aFig8Ops) Γ t) : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+    (e : Expr aFig8Ops Γ t) : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
       (sessPtIface ℓ Pt W C K Dh encPt encT decT lam I) Γ t :=
   liftE (withAtomicSmp I) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
     (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (ptStbl ℓ Pt W I) (liftReX C K Dh encPt encT decT lam e)
 
 private abbrev lC {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (c : Comp (aFig8Ops) (withAtomicSmp I) Γ t) : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+    (c : Comp aFig8Ops (withAtomicSmp I) Γ t) : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
       (sessPtIface ℓ Pt W C K Dh encPt encT decT lam I) Γ t :=
   liftC (withAtomicSmp I) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
     (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (ptStbl ℓ Pt W I) (inlOpsC (inlOpsC c))
 
 omit [BitCodec Pt] in
-private theorem lE_noSamp {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (e : Expr (aFig8Ops) Γ t) :
+private theorem lE_noSamp {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (e : Expr aFig8Ops Γ t) :
     noSamp isSamplePt (lE (K := K) (decT := decT) (I := I) e) = true :=
   noSamplePt_liftC W I (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (inlOpsC (inlOpsC (.ret e)))
 
 omit [BitCodec Pt] in
 private theorem lC_noSamp {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (c : Comp (aFig8Ops) (withAtomicSmp I) Γ t) :
+    (c : Comp aFig8Ops (withAtomicSmp I) Γ t) :
     noSamp isSamplePt (lC (K := K) (decT := decT) (I := I) c) = true :=
   noSamplePt_liftC W I (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (inlOpsC (inlOpsC c))
 
 omit [BitCodec Pt] in
-private theorem lE_guardQ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (e : Expr (aFig8Ops) Γ t)
+private theorem lE_guardQ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (e : Expr aFig8Ops Γ t)
     (rhs : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
       (sessPtIface ℓ Pt W C K Dh encPt encT decT lam I) Γ t)
     (hdef : lE (K := K) (decT := decT) (I := I) e = guardQ (sessTblL ℓ Pt W C K Dh encPt encT decT lam)
@@ -292,7 +277,7 @@ private theorem reSamp_drop_ren {w : ℕ} (hw0 : 0 < w) {Γ Δ : List (Ty (atomi
     (reSampC_renameM' _ ξ _)
 
 private theorem liftReE_un_eq {w : ℕ} (hw0 : 0 < w) {Γ : List (Ty (atomicSig ℓ Pt))} {a b : Ty (atomicSig ℓ Pt)}
-    (e : Expr (aFig8Ops) Γ a) (e' : Expr (aFig8Ops) Γ b)
+    (e : Expr aFig8Ops Γ a) (e' : Expr aFig8Ops Γ b)
     (retE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (a :: Γ) b)
     (hnq : ¬LiftQFree (W := W) C K Dh encPt encT decT lam e')
     (hdef : lE (K := K) (decT := decT) (I := I) e' = guardQ (sessTblL ℓ Pt W C K Dh encPt encT decT lam)
@@ -306,7 +291,7 @@ private theorem liftReE_un_eq {w : ℕ} (hw0 : 0 < w) {Γ : List (Ty (atomicSig 
   exact reSamp_drop_eq hw0 he _ h1
 
 private theorem liftReE_bin_eq {w : ℕ} (hw0 : 0 < w) {Γ : List (Ty (atomicSig ℓ Pt))} {a b c : Ty (atomicSig ℓ Pt)}
-    (e₁ : Expr (aFig8Ops) Γ a) (e₂ : Expr (aFig8Ops) Γ b) (e' : Expr (aFig8Ops) Γ c)
+    (e₁ : Expr aFig8Ops Γ a) (e₂ : Expr aFig8Ops Γ b) (e' : Expr aFig8Ops Γ c)
     (retE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (b :: a :: Γ) c)
     (hnq : ¬LiftQFree (W := W) C K Dh encPt encT decT lam e')
     (hdef : lE (K := K) (decT := decT) (I := I) e' = guardQ (sessTblL ℓ Pt W C K Dh encPt encT decT lam)
@@ -354,7 +339,7 @@ local notation "LQF" => LiftQFree (W := W) C K Dh encPt encT decT lam
 
 /-- Extract `exprFitsW`, value post `Q`, and pure `exprWork` from `SessOK` on `qFree` `liftReE`. -/
 theorem qFree_extract {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    {P : Env Γ → Prop} {e : Expr (AOp) Γ t} {Q : Env Γ → t.denote → Prop} {B : ℕ} (hq : LQF e)
+    {P : Env Γ → Prop} {e : Expr AOp Γ t} {Q : Env Γ → t.denote → Prop} {B : ℕ} (hq : LQF e)
     (h : SOK P (RE e) Q B) {ρ : Env Γ} (hp : P ρ) (hρ : EnvFitsW w enc ρ) : exprFitsW w enc e ρ ∧ Q ρ (e.eval ρ) ∧
       exprWork (fun o x => Wd.f (Sum.inl (Sum.inl o)) x) e ρ ≤ B := by
   have heq : RE e = .ret (RX e) := liftReC_ret_of_qFree C K Dh encPt encT decT lam I hw0 e hq
@@ -372,21 +357,16 @@ theorem qFree_extract {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ
 
 /-- Build `SessOK` of `liftReE e` on a `qFree` expression directly from pure leaf obligations. -/
 theorem liftReE_of_qFree {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    {P : Env Γ → Prop} (e : Expr (AOp) Γ t) {Q : Env Γ → t.denote → Prop} {B : ℕ} (hq : LQF e)
+    {P : Env Γ → Prop} (e : Expr AOp Γ t) {Q : Env Γ → t.denote → Prop} {B : ℕ} (hq : LQF e)
     (hfits : ∀ ρ, P ρ → EnvFitsW w enc ρ → exprFitsW w enc e ρ)
     (hqPost : ∀ ρ, P ρ → EnvFitsW w enc ρ → Q ρ (e.eval ρ)) (hdyn : ∀ ρ, P ρ → EnvFitsW w enc ρ →
       exprWork (fun o x => Wd.f (Sum.inl (Sum.inl o)) x) e ρ ≤ B) :
-    SOK P (RE e) Q B := by
-  rw [show RE e = .ret (RX e) from liftReC_ret_of_qFree C K Dh encPt encT decT lam I hw0 e hq]
-  exact SessOK.ret A Wd (fun ρ hp hρ => (exprFitsW_liftReX C K Dh encPt encT decT lam enc e ρ).mpr (hfits ρ hp hρ))
-    (fun ρ hp hρ => by
-      rw [liftReX_eval C K Dh encPt encT decT lam e ρ]; exact hqPost ρ hp hρ)
-    (fun ρ hp hρ => by
-      rw [exprWork_liftReX C K Dh encPt encT decT lam Wd.f e ρ]; exact hdyn ρ hp hρ)
+    SOK P (RE e) Q B :=
+  Fig8LiftReSOK.SessOK.liftRe_ret e hq hfits hqPost hdyn
 
 /-- Renaming invariance for `liftReE`. -/
 theorem liftReE_renameM_ok {Γ Δ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {P : Env Γ → Prop} {P' : Env Δ → Prop} {e : Expr (AOp) Γ t}
+    (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {P : Env Γ → Prop} {P' : Env Δ → Prop} {e : Expr AOp Γ t}
     {Q : Env Γ → t.denote → Prop} {Q' : Env Δ → t.denote → Prop} {B : ℕ} (h : SOK P (RE e) Q B)
     (hpull : ∀ ρ', P' ρ' → EnvFitsW w enc ρ' → ∃ ρ, P ρ ∧ EnvFitsW w enc ρ ∧
         (∀ ⦃u⦄ (v : Var Γ u), ρ'.get (ξ v) = ρ.get v) ∧
@@ -397,7 +377,7 @@ theorem liftReE_renameM_ok {Γ Δ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomi
 
 /-- Renaming invariance for `liftReC`. -/
 theorem liftReC_renameM_ok {Γ Δ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
-    (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {P : Env Γ → Prop} {P' : Env Δ → Prop} {c : Comp (AOp) (withAtomicSmp I) Γ t}
+    (ξ : ∀ ⦃u⦄, Var Γ u → Var Δ u) {P : Env Γ → Prop} {P' : Env Δ → Prop} {c : Comp AOp (withAtomicSmp I) Γ t}
     {Q : Env Γ → t.denote → Prop} {Q' : Env Δ → t.denote → Prop} {B : ℕ} (h : SOK P (RC c) Q B)
     (hpull : ∀ ρ', P' ρ' → EnvFitsW w enc ρ' → ∃ ρ, P ρ ∧ EnvFitsW w enc ρ ∧
         (∀ ⦃u⦄ (v : Var Γ u), ρ'.get (ξ v) = ρ.get v) ∧
@@ -407,7 +387,7 @@ theorem liftReC_renameM_ok {Γ Δ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomi
   exact h.renameM ξ hpull
 
 /-- Weakening `Comp.wk1` for `SessOK`. -/
-theorem sessOK_wk1 {Γ : List (Ty (atomicSig ℓ Pt))} {a t : Ty (atomicSig ℓ Pt)} {cm : Comp (SOp)
+theorem sessOK_wk1 {Γ : List (Ty (atomicSig ℓ Pt))} {a t : Ty (atomicSig ℓ Pt)} {cm : Comp SOp
       (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
         (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)) Γ t}
     {P : Env Γ → Prop} {Q : Env Γ → t.denote → Prop} {B : ℕ} (h : SOK P cm Q B) :
@@ -417,7 +397,7 @@ theorem sessOK_wk1 {Γ : List (Ty (atomicSig ℓ Pt))} {a t : Ty (atomicSig ℓ 
     | cons _ ρ => exact ⟨ρ, hp, hρ'.2, fun _ _ => rfl, fun _ hy => hy⟩
 
 /-- Weakening `Comp.wk2` for `SessOK`. -/
-theorem sessOK_wk2 {Γ : List (Ty (atomicSig ℓ Pt))} {a b t : Ty (atomicSig ℓ Pt)} {cm : Comp (SOp)
+theorem sessOK_wk2 {Γ : List (Ty (atomicSig ℓ Pt))} {a b t : Ty (atomicSig ℓ Pt)} {cm : Comp SOp
       (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
         (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)) Γ t}
     {P : Env Γ → Prop} {Q : Env Γ → t.denote → Prop} {B : ℕ} (h : SOK P cm Q B) :
@@ -426,9 +406,21 @@ theorem sessOK_wk2 {Γ : List (Ty (atomicSig ℓ Pt))} {a b t : Ty (atomicSig �
     rcases ρ' with _ | ⟨_, _ | ⟨_, ρ⟩⟩
     exact ⟨ρ, hp, hρ'.2.2, fun _ _ => rfl, fun _ hy => hy⟩
 
+/-- Lifted weakening `liftRen .succ` for `SessOK` (inserting one unused binding below head). -/
+private theorem sessOK_liftWk1 {Γ : List (Ty (atomicSig ℓ Pt))} {a b t : Ty (atomicSig ℓ Pt)}
+    {cm : Comp SOp (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)) (a :: Γ) t}
+    {P : Env (a :: Γ) → Prop} {Q : Env (a :: Γ) → t.denote → Prop} {B : ℕ} (h : SOK P cm Q B) :
+    SOK (fun ρ' : Env (a :: b :: Γ) => P (.cons (envHd ρ') (envTl (envTl ρ'))))
+      (cm.renameM (liftRen (fun ⦃_⦄ v => .succ v)))
+      (fun ρ' y => Q (.cons (envHd ρ') (envTl (envTl ρ'))) y) B :=
+  h.renameM (liftRen (fun _ v => .succ v)) fun ρ' hp hρ' => by
+    rcases ρ' with _ | ⟨x, _ | ⟨_, ρ⟩⟩
+    exact ⟨.cons x ρ, hp, ⟨hρ'.1, hρ'.2.2⟩, fun _ v => by cases v <;> rfl, fun _ hy => hy⟩
+
 /-- Call-site transfer for `callPureMacroAux f auxT Γ mac`. -/
 theorem liftReE_callPureMacroAux {S₁ : Sig} (f : S₁.Base → Ty (atomicSig ℓ Pt))
-    (auxT : Ty (atomicSig ℓ Pt)) (Γ₁ : List (Ty S₁)) {a b : Ty (atomicSig ℓ Pt)} {mac : Expr (AOp) [a, auxT] b}
+    (auxT : Ty (atomicSig ℓ Pt)) (Γ₁ : List (Ty S₁)) {a b : Ty (atomicSig ℓ Pt)} {mac : Expr AOp [a, auxT] b}
     {P : Env [a, auxT] → Prop} {Q : Env [a, auxT] → b.denote → Prop} {B : ℕ} (h : SOK P (RE mac) Q B) : SOK
       (fun ρ : Env (a :: mapCtx f auxT Γ₁) =>
         P (.cons (envHd ρ) (.cons ((envTl ρ).get (auxVar f auxT Γ₁)) .nil)))
@@ -468,7 +460,7 @@ theorem liftReE_nil {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ P
 /-! ### Generic unary / binary lifting combinators (`qFree`-agnostic) -/
 
 private theorem liftReE_un_ret {Γ : List (Ty (atomicSig ℓ Pt))} {a b : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop}
-    {e : Expr (AOp) Γ a} {retE : Expr (SOp) (a :: Γ) b}
+    {e : Expr AOp Γ a} {retE : Expr SOp (a :: Γ) b}
     {Qa : Env Γ → a.denote → Prop} {Q : Env Γ → b.denote → Prop} {B : ℕ} (h : SOK P (RE e) Qa B)
     (hf : ∀ (x : a.denote) (ρ : Env Γ), P ρ → Qa ρ x → exprFitsW w enc retE (.cons x ρ))
     (hp : ∀ (x : a.denote) (ρ : Env Γ), P ρ → Qa ρ x → Q ρ (retE.eval (.cons x ρ)))
@@ -479,7 +471,7 @@ private theorem liftReE_un_ret {Γ : List (Ty (atomicSig ℓ Pt))} {a b : Ty (at
     (fun ρ _ _ => by rcases ρ with _ | ⟨x, ρ⟩; exact (hw x ρ).le))) <~ (Nat.add_zero B).le
 
 private theorem liftReE_bin_ret {Γ : List (Ty (atomicSig ℓ Pt))} {a b c : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop}
-    {e₁ : Expr (AOp) Γ a} {e₂ : Expr (AOp) Γ b} {retE : Expr (SOp) (b :: a :: Γ) c}
+    {e₁ : Expr AOp Γ a} {e₂ : Expr AOp Γ b} {retE : Expr SOp (b :: a :: Γ) c}
     {Qa : Env Γ → a.denote → Prop} {Qb : Env Γ → b.denote → Prop} {Q : Env Γ → c.denote → Prop} {B₁ B₂ : ℕ}
     (h₁ : SOK P (RE e₁) Qa B₁) (h₂ : SOK P (RE e₂) Qb B₂)
     (hf : ∀ x y ρ, P ρ → Qa ρ x → Qb ρ y → exprFitsW w enc retE (.cons y (.cons x ρ)))
@@ -733,15 +725,13 @@ theorem liftReE_tget {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ 
     (fun _ _ _ _ _ _ => ⟨trivial, trivial⟩) (fun m i _ _ hm hi => ⟨m, i, hm, hi, rfl⟩) (fun _ _ _ => rfl)
 
 theorem liftReE_tset {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop}
-    {em : Expr (AOp) Γ (.tbl a)} {ei : Expr (AOp) Γ .nat} {ea : Expr (AOp) Γ a}
+    {em : Expr AOp Γ (.tbl a)} {ei : Expr AOp Γ .nat} {ea : Expr AOp Γ a}
     {Qm : Env Γ → (ℕ → a.denote) → Prop} {Qi : Env Γ → ℕ → Prop} {Qa : Env Γ → a.denote → Prop} {B₁ B₂ B₃ : ℕ}
     (h₁ : SOK P (RE em) Qm B₁) (h₂ : SOK P (RE ei) Qi B₂) (h₃ : SOK P (RE ea) Qa B₃) : SOK P (RE (.tset em ei ea))
       (fun ρ z => ∃ m i v, Qm ρ m ∧ Qi ρ i ∧ Qa ρ v ∧ z = Function.update m i v)
       (B₁ + (B₂ + B₃)) := by
   by_cases hq : LQF (.tset em ei ea)
-  · have hq123 : LQF em ∧
-        LQF ei ∧
-        LQF ea := by
+  · have hq123 : LQF em ∧ LQF ei ∧ LQF ea := by
       simp only [LiftQFree, liftReX, inlOpsE, qFree, Bool.and_eq_true] at hq
       exact ⟨hq.1.1, hq.1.2, hq.2⟩
     exact liftReE_of_qFree (.tset em ei ea) hq
@@ -768,8 +758,7 @@ theorem liftReE_tset {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ 
             (.bind (lE (K := K) (decT := decT) (I := I) ei).wk1 (.bind (lE (K := K) (decT := decT) (I := I) ea).wk2
                 (.ret (.tset (.var (.succ (.succ .zero))) (.var (.succ .zero)) (.var .zero)))))) =
           true := by simp [noSamp, hem, heiw, heaw]
-      refine (reSamp_drop_eq (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) (I := I) hw0 he _ h1).trans ?_
+      refine (reSamp_drop_eq (I := I) hw0 he _ h1).trans ?_
       change Comp.bind _ (Comp.bind _ (Comp.bind _ (.ret _))) = _
       congr 1; congr 1
       · exact reSamp_drop_ren hw0 (Δ := .tbl a :: Γ) (fun _ v => .succ v) _ hei heiw
@@ -790,27 +779,26 @@ theorem liftReE_tset {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ 
 /-! ### Control flow (`letE`, `ite`, `caseOpt`, `caseSum`) -/
 
 theorem liftReE_letE {Γ : List (Ty (atomicSig ℓ Pt))} {a b : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop}
-    {e : Expr (AOp) Γ a} {body : Expr (AOp) (a :: Γ) b}
+    {e : Expr AOp Γ a} {body : Expr AOp (a :: Γ) b}
     {Qa : Env Γ → a.denote → Prop} {Qb : Env Γ → b.denote → Prop} {Be Bb : ℕ} (he : SOK P (RE e) Qa Be)
     (hb : SOK (fun ρ' => P (envTl ρ') ∧ Qa (envTl ρ') (envHd ρ')) (RE body) (fun ρ' y => Qb (envTl ρ') y) Bb) :
     SOK P (RE (.letE e body)) Qb (Be + Bb) := by
   by_cases hq : LQF (.letE e body)
-  · have hq12 : LQF e ∧
-        LQF body := by
+  · have hq12 : LQF e ∧ LQF body := by
       simpa only [LiftQFree, liftReX, inlOpsE, qFree, Bool.and_eq_true] using hq
     refine liftReE_of_qFree (.letE e body) hq ?_ ?_ ?_
     · intro ρ hp hρ
       have re := qFree_extract hq12.1 he hp hρ
-      have hve := exprFitsW_val w enc e ρ hρ re.1
-      exact ⟨re.1, (qFree_extract hq12.2 hb (ρ := .cons (e.eval ρ) ρ) ⟨hp, re.2.1⟩ ⟨hve, hρ⟩).1⟩
+      exact ⟨re.1, (qFree_extract hq12.2 hb (ρ := .cons (e.eval ρ) ρ) ⟨hp, re.2.1⟩
+        ⟨exprFitsW_val w enc e ρ hρ re.1, hρ⟩).1⟩
     · intro ρ hp hρ
       have re := qFree_extract hq12.1 he hp hρ
-      have hve := exprFitsW_val w enc e ρ hρ re.1
-      exact (qFree_extract hq12.2 hb (ρ := .cons (e.eval ρ) ρ) ⟨hp, re.2.1⟩ ⟨hve, hρ⟩).2.1
+      exact (qFree_extract hq12.2 hb (ρ := .cons (e.eval ρ) ρ) ⟨hp, re.2.1⟩
+        ⟨exprFitsW_val w enc e ρ hρ re.1, hρ⟩).2.1
     · intro ρ hp hρ
       have re := qFree_extract hq12.1 he hp hρ
-      have hve := exprFitsW_val w enc e ρ hρ re.1
-      exact Nat.add_le_add re.2.2 (qFree_extract hq12.2 hb (ρ := .cons (e.eval ρ) ρ) ⟨hp, re.2.1⟩ ⟨hve, hρ⟩).2.2
+      exact Nat.add_le_add re.2.2 (qFree_extract hq12.2 hb (ρ := .cons (e.eval ρ) ρ) ⟨hp, re.2.1⟩
+        ⟨exprFitsW_val w enc e ρ hρ re.1, hρ⟩).2.2
   · have h1 : noSamp isSamplePt
         (.bind (lE (K := K) (decT := decT) (I := I) e)
           (lE (K := K) (decT := decT) (I := I) body)) = true := by
@@ -822,8 +810,8 @@ theorem liftReE_letE {Γ : List (Ty (atomicSig ℓ Pt))} {a b : Ty (atomicSig �
     rw [hcomp]
     exact SessOK.bind he hb
 
-private theorem liftReE_ite_eq {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ Pt)} (c : Expr (AOp) Γ .bool)
-    (t f : Expr (AOp) Γ a) (hnq : ¬LQF (.ite c t f)) : RE (.ite c t f) = .bind (RE c) (.ite (.var .zero) (RE t).wk1
+private theorem liftReE_ite_eq {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ Pt)} (c : Expr AOp Γ .bool)
+    (t f : Expr AOp Γ a) (hnq : ¬LQF (.ite c t f)) : RE (.ite c t f) = .bind (RE c) (.ite (.var .zero) (RE t).wk1
           (RE f).wk1) := by
   have hc1 := lE_noSamp (K := K) (decT := decT) (I := I) c
   have ht1 := lE_noSamp (K := K) (decT := decT) (I := I) t
@@ -837,15 +825,89 @@ private theorem liftReE_ite_eq {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atom
   · exact reSamp_drop_ren hw0 (Δ := .bool :: Γ) (fun _ v => .succ v) _ ht1 htw
   · exact reSamp_drop_ren hw0 (Δ := .bool :: Γ) (fun _ v => .succ v) _ hf1 hfw
 
+/-- Shared post-bind `SessOK` step for `.bind (RE c) (.ite (.var .zero) ct.wk1 cf.wk1)`. -/
+private theorem bind_ite_var0 {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop}
+    {c : Expr AOp Γ .bool} {ct cf : Comp SOp (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)) Γ a}
+    {Qc : Env Γ → Bool → Prop} {Q : Env Γ → a.denote → Prop} {Bc Bbody : ℕ}
+    (hc : SOK P (RE c) Qc Bc)
+    (ht : SOK (fun ρ => P ρ ∧ Qc ρ true) ct Q Bbody)
+    (hf : SOK (fun ρ => P ρ ∧ Qc ρ false) cf Q Bbody) :
+    SOK P (.bind (RE c) (.ite (.var .zero) ct.wk1 cf.wk1)) Q (Bc + Bbody) :=
+  SessOK.bind hc
+    ((SessOK.ite (w := w) (enc := enc) (A := A) (W := Wd) (b := .var .zero) (Bb := 0)
+      (fun _ _ _ => ⟨by trivial, le_rfl⟩)
+      ((sessOK_wk1 ht).conseq (fun ρ h => ⟨h.1.1, by
+        have hv : envHd ρ = true := by rw [← env_eval_var0 ρ]; exact h.2
+        simpa [hv] using h.1.2⟩) (fun _ _ _ hy => hy) le_rfl)
+      ((sessOK_wk1 hf).conseq (fun ρ h => ⟨h.1.1, by
+        have hv : envHd ρ = false := by rw [← env_eval_var0 ρ]; exact h.2
+        simpa [hv] using h.1.2⟩) (fun _ _ _ hy => hy) le_rfl)) <~ (Nat.zero_add Bbody).le)
+
+/-- Shared post-bind `SessOK` step for `.bind (RE e) (.caseOpt (.var .zero) cn.wk1 (cs.renameM _))`. -/
+private theorem bind_caseOpt_var0 {Γ : List (Ty (atomicSig ℓ Pt))} {a t : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop}
+    {e : Expr AOp Γ (.opt a)}
+    {cn : Comp SOp (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)) Γ t}
+    {cs : Comp SOp (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)) (a :: Γ) t}
+    {Qe : Env Γ → Option a.denote → Prop} {Qa : Env Γ → a.denote → Prop}
+    {Q : Env Γ → t.denote → Prop} {Be Bbody : ℕ}
+    (he : SOK P (RE e) Qe Be) (hSome : ∀ ρ x, P ρ → Qe ρ (some x) → Qa ρ x)
+    (hn : SOK (fun ρ => P ρ ∧ Qe ρ none) cn Q Bbody)
+    (hs : SOK (fun ρ' => P (envTl ρ') ∧ Qa (envTl ρ') (envHd ρ')) cs (fun ρ' y => Q (envTl ρ') y) Bbody) :
+    SOK P (.bind (RE e) (.caseOpt (.var .zero) cn.wk1 (cs.renameM (liftRen (fun ⦃_⦄ v => .succ v))))) Q
+      (Be + Bbody) :=
+  SessOK.bind he
+    ((SessOK.caseOpt (w := w) (enc := enc) (A := A) (W := Wd) (e := .var .zero) (Be := 0)
+      (Qa := fun ρ' x => Qa (envTl ρ') x)
+      (fun ρ' h _ => ⟨by trivial, le_rfl, fun x hx => by
+        have hv : envHd ρ' = some x := by rw [← env_eval_var0 ρ']; exact hx
+        exact hSome _ x h.1 (by simpa [hv] using h.2)⟩)
+      ((sessOK_wk1 hn).conseq
+        (fun ρ' h => ⟨h.1.1, by
+          have hv : envHd ρ' = none := by rw [← env_eval_var0 ρ']; exact h.2
+          simpa [hv] using h.1.2⟩)
+        (fun _ _ _ hy => hy) le_rfl)
+      ((sessOK_liftWk1 hs).conseq (fun _ h => ⟨h.1.1, h.2⟩) (fun _ _ _ hy => hy) le_rfl))
+      <~ (Nat.zero_add Bbody).le)
+
+/-- Shared post-bind `SessOK` step for `.bind (RE e) (.caseSum (.var .zero) (cl.renameM _) (cr.renameM _))`. -/
+private theorem bind_caseSum_var0 {Γ : List (Ty (atomicSig ℓ Pt))} {a b t : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop}
+    {e : Expr AOp Γ (.sum a b)}
+    {cl : Comp SOp (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)) (a :: Γ) t}
+    {cr : Comp SOp (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)) (b :: Γ) t}
+    {Qe : Env Γ → a.denote ⊕ b.denote → Prop} {Qa : Env Γ → a.denote → Prop} {Qb : Env Γ → b.denote → Prop}
+    {Q : Env Γ → t.denote → Prop} {Be Bbody : ℕ}
+    (he : SOK P (RE e) Qe Be)
+    (hInl : ∀ ρ x, P ρ → Qe ρ (.inl x) → Qa ρ x) (hInr : ∀ ρ y, P ρ → Qe ρ (.inr y) → Qb ρ y)
+    (hl : SOK (fun ρ' => P (envTl ρ') ∧ Qa (envTl ρ') (envHd ρ')) cl (fun ρ' z => Q (envTl ρ') z) Bbody)
+    (hr : SOK (fun ρ' => P (envTl ρ') ∧ Qb (envTl ρ') (envHd ρ')) cr (fun ρ' z => Q (envTl ρ') z) Bbody) :
+    SOK P (.bind (RE e) (.caseSum (.var .zero) (cl.renameM (liftRen (fun ⦃_⦄ v => .succ v)))
+      (cr.renameM (liftRen (fun ⦃_⦄ v => .succ v))))) Q (Be + Bbody) :=
+  SessOK.bind he
+    ((SessOK.caseSum (w := w) (enc := enc) (A := A) (W := Wd) (e := .var .zero) (Be := 0)
+      (Qa := fun ρ' x => Qa (envTl ρ') x) (Qb := fun ρ' y => Qb (envTl ρ') y)
+      (fun ρ' h _ => ⟨by trivial, le_rfl,
+        fun x hx => by
+          have hv : envHd ρ' = Sum.inl x := by rw [← env_eval_var0 ρ']; exact hx
+          exact hInl _ x h.1 (by simpa [hv] using h.2),
+        fun y hy => by
+          have hv : envHd ρ' = Sum.inr y := by rw [← env_eval_var0 ρ']; exact hy
+          exact hInr _ y h.1 (by simpa [hv] using h.2)⟩)
+      ((sessOK_liftWk1 hl).conseq (fun _ h => ⟨h.1.1, h.2⟩) (fun _ _ _ hy => hy) le_rfl)
+      ((sessOK_liftWk1 hr).conseq (fun _ h => ⟨h.1.1, h.2⟩) (fun _ _ _ hy => hy) le_rfl))
+      <~ (Nat.zero_add Bbody).le)
+
 /-- `ite` for `liftReE` when `t` and `f` are bounded unconditionally (`qFree`-agnostic). -/
 theorem liftReE_ite {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop}
-    {c : Expr (AOp) Γ .bool} {t f : Expr (AOp) Γ a}
+    {c : Expr AOp Γ .bool} {t f : Expr AOp Γ a}
     {Qc : Env Γ → Bool → Prop} {Q : Env Γ → a.denote → Prop} {Bc Bbody : ℕ} (hc : SOK P (RE c) Qc Bc)
     (ht : SOK P (RE t) Q Bbody) (hf : SOK P (RE f) Q Bbody) : SOK P (RE (.ite c t f)) Q (Bc + Bbody) := by
   by_cases hq : LQF (.ite c t f)
-  · have hq3 : LQF c ∧
-        LQF t ∧
-        LQF f := by
+  · have hq3 : LQF c ∧ LQF t ∧ LQF f := by
       simp only [LiftQFree, liftReX, inlOpsE, qFree, Bool.and_eq_true] at hq
       exact ⟨hq.1.1, hq.1.2, hq.2⟩
     refine liftReE_of_qFree (.ite c t f) hq ?_ ?_ ?_
@@ -863,50 +925,35 @@ theorem liftReE_ite {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ P
       exact Nat.add_le_add (qFree_extract hq3.1 hc hp hρ).2.2
         (max_le (qFree_extract hq3.2.1 ht hp hρ).2.2 (qFree_extract hq3.2.2 hf hp hρ).2.2)
   · rw [liftReE_ite_eq c t f hq]
-    exact SessOK.bind hc
-      ((SessOK.ite (w := w) (enc := enc) (A := A) (W := Wd) (b := .var .zero) (Bb := 0)
-        (fun _ _ _ => ⟨by trivial, le_rfl⟩)
-        ((sessOK_wk1 ht).conseq (fun _ h => h.1.1) (fun _ _ _ hy => hy) le_rfl)
-        ((sessOK_wk1 hf).conseq (fun _ h => h.1.1) (fun _ _ _ hy => hy) le_rfl)) <~ (Nat.zero_add Bbody).le)
+    exact bind_ite_var0 hc (ht.conseq (fun _ h => h.1) (fun _ _ _ hy => hy) le_rfl)
+      (hf.conseq (fun _ h => h.1) (fun _ _ _ hy => hy) le_rfl)
 
 /-- Guarded `ite` for `liftReE` when `.ite c t f` is NOT `qFree`. -/
 theorem liftReE_ite_notQFree {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop}
-    {c : Expr (AOp) Γ .bool} {t f : Expr (AOp) Γ a}
+    {c : Expr AOp Γ .bool} {t f : Expr AOp Γ a}
     {Qc : Env Γ → Bool → Prop} {Q : Env Γ → a.denote → Prop} {Bc Bbody : ℕ}
     (hnq : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX (.ite c t f)) = false) (hc : SOK P (RE c) Qc Bc)
     (ht : SOK (fun ρ => P ρ ∧ Qc ρ true) (RE t) Q Bbody) (hf : SOK (fun ρ => P ρ ∧ Qc ρ false) (RE f) Q Bbody) :
-    SOK P (RE (.ite c t f)) Q
-      (Bc + Bbody) := by
+    SOK P (RE (.ite c t f)) Q (Bc + Bbody) := by
   rw [liftReE_ite_eq c t f (Bool.eq_false_iff.mp hnq)]
-  exact SessOK.bind hc
-    ((SessOK.ite (w := w) (enc := enc) (A := A) (W := Wd) (b := .var .zero) (Bb := 0)
-      (fun _ _ _ => ⟨by trivial, le_rfl⟩)
-      ((sessOK_wk1 ht).conseq (fun ρ h => ⟨h.1.1, by
-        have hv : envHd ρ = true := by rw [← env_eval_var0 ρ]; exact h.2
-        simpa [hv] using h.1.2⟩) (fun _ _ _ hy => hy) le_rfl)
-      ((sessOK_wk1 hf).conseq (fun ρ h => ⟨h.1.1, by
-        have hv : envHd ρ = false := by rw [← env_eval_var0 ρ]; exact h.2
-        simpa [hv] using h.1.2⟩) (fun _ _ _ hy => hy) le_rfl)) <~ (Nat.zero_add Bbody).le)
+  exact bind_ite_var0 hc ht hf
 
 theorem liftReE_caseOpt {Γ : List (Ty (atomicSig ℓ Pt))} {a t : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop}
-    {e : Expr (AOp) Γ (.opt a)} {n : Expr (AOp) Γ t} {s : Expr (AOp) (a :: Γ) t}
+    {e : Expr AOp Γ (.opt a)} {n : Expr AOp Γ t} {s : Expr AOp (a :: Γ) t}
     {Qe : Env Γ → Option a.denote → Prop} {Qa : Env Γ → a.denote → Prop}
     {Q : Env Γ → t.denote → Prop} {Be Bbody : ℕ} (he : SOK P (RE e) Qe Be)
     (hSome : ∀ ρ x, P ρ → Qe ρ (some x) → Qa ρ x) (hn : SOK (fun ρ => P ρ ∧ Qe ρ none) (RE n) Q Bbody)
     (hs : SOK (fun ρ' => P (envTl ρ') ∧ Qa (envTl ρ') (envHd ρ')) (RE s) (fun ρ' y => Q (envTl ρ') y) Bbody) :
-    SOK P (RE (.caseOpt e n s)) Q
-      (Be + Bbody) := by
+    SOK P (RE (.caseOpt e n s)) Q (Be + Bbody) := by
   by_cases hq : LQF (.caseOpt e n s)
-  · have hq3 : LQF e ∧
-        LQF n ∧
-        LQF s := by
+  · have hq3 : LQF e ∧ LQF n ∧ LQF s := by
       simp only [LiftQFree, liftReX, inlOpsE, qFree, Bool.and_eq_true] at hq
       exact ⟨hq.1.1, hq.1.2, hq.2⟩
     refine liftReE_of_qFree (.caseOpt e n s) hq ?_ ?_ ?_
     · intro ρ hp hρ
       have re := qFree_extract hq3.1 he hp hρ
-      refine ⟨re.1, ?_⟩
       have hve := exprFitsW_val w enc e ρ hρ re.1
+      refine ⟨re.1, ?_⟩
       cases hx : e.eval ρ with
       | none => exact (qFree_extract hq3.2.1 hn ⟨hp, by simpa [hx] using re.2.1⟩ hρ).1
       | some x =>
@@ -948,42 +995,25 @@ theorem liftReE_caseOpt {Γ : List (Ty (atomicSig ℓ Pt))} {a t : Ty (atomicSig
       · exact reSamp_drop_ren hw0 (Δ := .opt a :: Γ) (fun _ v => .succ v) _ hn1 hnw
       · exact reSamp_drop_ren hw0 (Δ := a :: .opt a :: Γ) (liftRen (fun _ v => .succ v)) _ hs1 hsw
     rw [hcomp]
-    refine SessOK.bind he
-      ((SessOK.caseOpt (w := w) (enc := enc) (A := A) (W := Wd) (e := .var .zero) (Be := 0)
-        (Qa := fun ρ' x => Qa (envTl ρ') x)
-        (fun ρ' h _ => ⟨by trivial, le_rfl, fun x hx => by
-          have hv : envHd ρ' = some x := by rw [← env_eval_var0 ρ']; exact hx
-          exact hSome _ x h.1 (by simpa [hv] using h.2)⟩)
-        ((sessOK_wk1 hn).conseq
-          (fun ρ' h => ⟨h.1.1, by
-            have hv : envHd ρ' = none := by rw [← env_eval_var0 ρ']; exact h.2
-            simpa [hv] using h.1.2⟩)
-          (fun _ _ _ hy => hy) le_rfl)
-        (hs.renameM (liftRen (fun ⦃_⦄ v => .succ v)) fun ρ'' h hρ'' => by
-          rcases ρ'' with _ | ⟨x, _ | ⟨_, ρ⟩⟩
-          exact ⟨.cons x ρ, ⟨h.1.1, h.2⟩, ⟨hρ''.1, hρ''.2.2⟩,
-            fun _ v => by cases v <;> rfl, fun _ hy => hy⟩)) <~ (Nat.zero_add Bbody).le)
+    exact bind_caseOpt_var0 he hSome hn hs
 
 theorem liftReE_caseSum {Γ : List (Ty (atomicSig ℓ Pt))} {a b t : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop}
-    {e : Expr (AOp) Γ (.sum a b)} {l : Expr (AOp) (a :: Γ) t} {r : Expr (AOp) (b :: Γ) t}
+    {e : Expr AOp Γ (.sum a b)} {l : Expr AOp (a :: Γ) t} {r : Expr AOp (b :: Γ) t}
     {Qe : Env Γ → a.denote ⊕ b.denote → Prop} {Qa : Env Γ → a.denote → Prop} {Qb : Env Γ → b.denote → Prop}
     {Q : Env Γ → t.denote → Prop} {Be Bbody : ℕ} (he : SOK P (RE e) Qe Be)
     (hInl : ∀ ρ x, P ρ → Qe ρ (Sum.inl x) → Qa ρ x) (hInr : ∀ ρ y, P ρ → Qe ρ (Sum.inr y) → Qb ρ y)
     (hl : SOK (fun ρ' => P (envTl ρ') ∧ Qa (envTl ρ') (envHd ρ')) (RE l) (fun ρ' z => Q (envTl ρ') z) Bbody)
     (hr : SOK (fun ρ' => P (envTl ρ') ∧ Qb (envTl ρ') (envHd ρ')) (RE r) (fun ρ' z => Q (envTl ρ') z) Bbody) :
-    SOK P (RE (.caseSum e l r)) Q
-      (Be + Bbody) := by
+    SOK P (RE (.caseSum e l r)) Q (Be + Bbody) := by
   by_cases hq : LQF (.caseSum e l r)
-  · have hq3 : LQF e ∧
-        LQF l ∧
-        LQF r := by
+  · have hq3 : LQF e ∧ LQF l ∧ LQF r := by
       simp only [LiftQFree, liftReX, inlOpsE, qFree, Bool.and_eq_true] at hq
       exact ⟨hq.1.1, hq.1.2, hq.2⟩
     refine liftReE_of_qFree (.caseSum e l r) hq ?_ ?_ ?_
     · intro ρ hp hρ
       have re := qFree_extract hq3.1 he hp hρ
-      refine ⟨re.1, ?_⟩
       have hve := exprFitsW_val w enc e ρ hρ re.1
+      refine ⟨re.1, ?_⟩
       cases hx : e.eval ρ with
       | inl x =>
         rw [hx] at hve
@@ -1033,59 +1063,48 @@ theorem liftReE_caseSum {Γ : List (Ty (atomicSig ℓ Pt))} {a b t : Ty (atomicS
         (by simp [noSamp, he1, hlw, hrw])).trans ?_
       change Comp.bind _ (Comp.caseSum (.var .zero) _ _) = _
       congr 1; congr 1
-      · exact reSamp_drop_ren hw0 (Δ := a :: .sum a b :: Γ)
-          (liftRen (fun _ v => .succ v)) _ hl1 hlw
-      · exact reSamp_drop_ren hw0 (Δ := b :: .sum a b :: Γ)
-          (liftRen (fun _ v => .succ v)) _ hr1 hrw
+      · exact reSamp_drop_ren hw0 (Δ := a :: .sum a b :: Γ) (liftRen (fun _ v => .succ v)) _ hl1 hlw
+      · exact reSamp_drop_ren hw0 (Δ := b :: .sum a b :: Γ) (liftRen (fun _ v => .succ v)) _ hr1 hrw
     rw [hcomp]
-    refine SessOK.bind he
-      ((SessOK.caseSum (w := w) (enc := enc) (A := A) (W := Wd) (e := .var .zero) (Be := 0)
-        (Qa := fun ρ' x => Qa (envTl ρ') x) (Qb := fun ρ' y => Qb (envTl ρ') y)
-        (fun ρ' h _ => ⟨by trivial, le_rfl,
-          fun x hx => by
-            have hv : envHd ρ' = Sum.inl x := by rw [← env_eval_var0 ρ']; exact hx
-            exact hInl _ x h.1 (by simpa [hv] using h.2),
-          fun y hy => by
-            have hv : envHd ρ' = Sum.inr y := by rw [← env_eval_var0 ρ']; exact hy
-            exact hInr _ y h.1 (by simpa [hv] using h.2)⟩)
-        (hl.renameM (liftRen (fun ⦃_⦄ v => .succ v)) fun ρ'' h hρ'' => by
-          rcases ρ'' with _ | ⟨x, _ | ⟨_, ρ⟩⟩
-          exact ⟨.cons x ρ, ⟨h.1.1, h.2⟩, ⟨hρ''.1, hρ''.2.2⟩, fun _ v => by cases v <;> rfl, fun _ hy => hy⟩)
-        (hr.renameM (liftRen (fun ⦃_⦄ v => .succ v)) fun ρ'' h hρ'' => by
-          rcases ρ'' with _ | ⟨y, _ | ⟨_, ρ⟩⟩
-          exact ⟨.cons y ρ, ⟨h.1.1, h.2⟩, ⟨hρ''.1, hρ''.2.2⟩,
-            fun _ v => by cases v <;> rfl, fun _ hy => hy⟩)) <~ (Nat.zero_add Bbody).le)
+    exact bind_caseSum_var0 he hInl hInr hl hr
 
 /-! ### Bounded list loops (`findB`, `anyB`, `foldrB`) -/
 
+private theorem qFree_listSearch_aux {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ Pt)}
+    {P : Env Γ → Prop} (Kc Mc : ℕ) {el : Expr AOp Γ (.list a)} {p : Expr AOp (a :: Γ) .bool}
+    {ElemOK : Env Γ → a.denote → Prop} {Bl Bp : ℕ}
+    (hq1 : LQF el) (hq2 : LQF p)
+    (hl : SOK P (RE el) (fun ρ v => (v.take Kc).length ≤ Mc ∧ ∀ x ∈ v.take Kc, ElemOK ρ x) Bl)
+    (hp : SOK (fun ρ' => P (envTl ρ') ∧ ElemOK (envTl ρ') (envHd ρ')) (RE p) (fun _ _ => True) Bp)
+    {ρ : Env Γ} (hP : P ρ) (hρ : EnvFitsW w enc ρ) :
+    exprFitsW w enc el ρ ∧
+      (∀ x ∈ (el.eval ρ).take Kc, exprFitsW w enc p (.cons x ρ)) ∧
+      exprWork (fun o x => Wd.f (Sum.inl (Sum.inl o)) x) el ρ +
+        (((el.eval ρ).take Kc).map (fun x => exprWork (fun o y => Wd.f (Sum.inl (Sum.inl o)) y) p (.cons x ρ))).sum ≤
+        Bl + Mc * Bp := by
+  have rl := qFree_extract hq1 hl hP hρ
+  have hvl := exprFitsW_val w enc el ρ hρ rl.1
+  refine ⟨rl.1, fun x hx =>
+    (qFree_extract hq2 hp (ρ := .cons x ρ) ⟨hP, rl.2.1.2 x hx⟩ ⟨hvl.2 x (List.mem_of_mem_take hx), hρ⟩).1,
+    Nat.add_le_add rl.2.2 ?_⟩
+  exact (sum_map_le_const' Bp ((el.eval ρ).take Kc) _ fun x hx =>
+    (qFree_extract hq2 hp (ρ := .cons x ρ) ⟨hP, rl.2.1.2 x hx⟩
+      ⟨hvl.2 x (List.mem_of_mem_take hx), hρ⟩).2.2).trans
+    (Nat.mul_le_mul_right Bp rl.2.1.1)
+
 theorem liftReE_findB {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop} (Kc Mc : ℕ)
-    {el : Expr (AOp) Γ (.list a)} {p : Expr (AOp) (a :: Γ) .bool}
+    {el : Expr AOp Γ (.list a)} {p : Expr AOp (a :: Γ) .bool}
     {ElemOK : Env Γ → a.denote → Prop} {Bl Bp : ℕ} (hKc : Fits w Kc) (hl : SOK P (RE el)
       (fun ρ (v : List a.denote) => (v.take Kc).length ≤ Mc ∧ ∀ x ∈ v.take Kc, ElemOK ρ x) Bl)
     (hp : SOK (fun ρ' => P (envTl ρ') ∧ ElemOK (envTl ρ') (envHd ρ')) (RE p) (fun _ _ => True) Bp) :
-    SOK P (RE (.findB Kc el p))
-      (fun ρ y => ∀ x, y = some x → ElemOK ρ x) (Bl + Mc * Bp) := by
+    SOK P (RE (.findB Kc el p)) (fun ρ y => ∀ x, y = some x → ElemOK ρ x) (Bl + Mc * Bp) := by
   by_cases hq : LQF (.findB Kc el p)
-  · have hq12 : LQF el ∧
-        LQF p := by
+  · have hq12 : LQF el ∧ LQF p := by
       simpa only [LiftQFree, liftReX, inlOpsE, qFree, Bool.and_eq_true] using hq
-    refine liftReE_of_qFree (.findB Kc el p) hq ?_ ?_ ?_
-    · intro ρ hP hρ
-      have rl := qFree_extract hq12.1 hl hP hρ
-      have hvl := exprFitsW_val w enc el ρ hρ rl.1
-      exact ⟨hKc, rl.1, fun x hx =>
-        (qFree_extract hq12.2 hp (ρ := .cons x ρ) ⟨hP, rl.2.1.2 x hx⟩ ⟨hvl.2 x (List.mem_of_mem_take hx), hρ⟩).1⟩
-    · intro ρ hP hρ x hx
-      exact (qFree_extract hq12.1 hl hP hρ).2.1.2 x (List.mem_of_find?_eq_some hx)
-    · intro ρ hP hρ
-      have rl := qFree_extract hq12.1 hl hP hρ
-      have hvl := exprFitsW_val w enc el ρ hρ rl.1
-      refine Nat.add_le_add rl.2.2 ?_
-      change (((el.eval ρ).take Kc).map _).sum ≤ Mc * Bp
-      exact (sum_map_le_const' Bp ((el.eval ρ).take Kc) _ fun x hx =>
-        (qFree_extract hq12.2 hp (ρ := .cons x ρ) ⟨hP, rl.2.1.2 x hx⟩
-          ⟨hvl.2 x (List.mem_of_mem_take hx), hρ⟩).2.2).trans
-        (Nat.mul_le_mul_right Bp rl.2.1.1)
+    exact liftReE_of_qFree (.findB Kc el p) hq
+      (fun ρ hP hρ => let h := qFree_listSearch_aux Kc Mc hq12.1 hq12.2 hl hp hP hρ; ⟨hKc, h.1, h.2.1⟩)
+      (fun ρ hP hρ x hx => (qFree_extract hq12.1 hl hP hρ).2.1.2 x (List.mem_of_find?_eq_some hx))
+      (fun ρ hP hρ => (qFree_listSearch_aux Kc Mc hq12.1 hq12.2 hl hp hP hρ).2.2)
   · have hel := lE_noSamp (K := K) (decT := decT) (I := I) el
     have hp1 := lE_noSamp (K := K) (decT := decT) (I := I) p
     have hpw := noSamp_lift1 (b := .list a) _ hp1
@@ -1097,42 +1116,27 @@ theorem liftReE_findB {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ
       congr 1; congr 1
       exact reSamp_drop_ren hw0 (Δ := a :: .list a :: Γ) (liftRen (fun _ v => .succ v)) _ hp1 hpw
     rw [hcomp]
-    refine SessOK.bind hl
+    exact SessOK.bind hl
       ((SessOK.findM (w := w) (enc := enc) (A := A) (W := Wd) Kc Mc (.var .zero) _
         (Bl := 0) (ElemOK := fun ρ' x => ElemOK (envTl ρ') x) hKc
         (fun ρ' h _ => ⟨by trivial, le_rfl, by rw [env_eval_var0]; exact h.2.1,
           by rw [env_eval_var0]; exact h.2.2⟩)
-        (hp.renameM (liftRen (fun ⦃_⦄ v => .succ v)) fun ρ'' h hρ'' => by
-          rcases ρ'' with _ | ⟨x, _ | ⟨_, ρ⟩⟩
-          exact ⟨.cons x ρ, ⟨h.1.1, h.2⟩, ⟨hρ''.1, hρ''.2.2⟩,
-            fun _ v => by cases v <;> rfl, fun _ _ => trivial⟩)) <~ (Nat.zero_add _).le)
+        ((sessOK_liftWk1 hp).conseq (fun _ h => ⟨h.1.1, h.2⟩) (fun _ _ _ _ => trivial) le_rfl))
+        <~ (Nat.zero_add _).le)
 
 theorem liftReE_anyB {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop} (Kc Mc : ℕ)
-    {el : Expr (AOp) Γ (.list a)} {p : Expr (AOp) (a :: Γ) .bool}
+    {el : Expr AOp Γ (.list a)} {p : Expr AOp (a :: Γ) .bool}
     {ElemOK : Env Γ → a.denote → Prop} {Bl Bp : ℕ} (hKc : Fits w Kc) (hl : SOK P (RE el)
       (fun ρ (v : List a.denote) => (v.take Kc).length ≤ Mc ∧ ∀ x ∈ v.take Kc, ElemOK ρ x) Bl)
     (hp : SOK (fun ρ' => P (envTl ρ') ∧ ElemOK (envTl ρ') (envHd ρ')) (RE p) (fun _ _ => True) Bp) :
-    SOK P (RE (.anyB Kc el p))
-      (fun _ _ => True) (Bl + Mc * Bp) := by
+    SOK P (RE (.anyB Kc el p)) (fun _ _ => True) (Bl + Mc * Bp) := by
   by_cases hq : LQF (.anyB Kc el p)
-  · have hq12 : LQF el ∧
-        LQF p := by
+  · have hq12 : LQF el ∧ LQF p := by
       simpa only [LiftQFree, liftReX, inlOpsE, qFree, Bool.and_eq_true] using hq
-    refine liftReE_of_qFree (.anyB Kc el p) hq ?_ (fun _ _ _ => trivial) ?_
-    · intro ρ hP hρ
-      have rl := qFree_extract hq12.1 hl hP hρ
-      have hvl := exprFitsW_val w enc el ρ hρ rl.1
-      exact ⟨hKc, rl.1, fun x hx =>
-        (qFree_extract hq12.2 hp (ρ := .cons x ρ) ⟨hP, rl.2.1.2 x hx⟩ ⟨hvl.2 x (List.mem_of_mem_take hx), hρ⟩).1⟩
-    · intro ρ hP hρ
-      have rl := qFree_extract hq12.1 hl hP hρ
-      have hvl := exprFitsW_val w enc el ρ hρ rl.1
-      refine Nat.add_le_add rl.2.2 ?_
-      change (((el.eval ρ).take Kc).map _).sum ≤ Mc * Bp
-      exact (sum_map_le_const' Bp ((el.eval ρ).take Kc) _ fun x hx =>
-        (qFree_extract hq12.2 hp (ρ := .cons x ρ) ⟨hP, rl.2.1.2 x hx⟩
-          ⟨hvl.2 x (List.mem_of_mem_take hx), hρ⟩).2.2).trans
-        (Nat.mul_le_mul_right Bp rl.2.1.1)
+    exact liftReE_of_qFree (.anyB Kc el p) hq
+      (fun ρ hP hρ => let h := qFree_listSearch_aux Kc Mc hq12.1 hq12.2 hl hp hP hρ; ⟨hKc, h.1, h.2.1⟩)
+      (fun _ _ _ => trivial)
+      (fun ρ hP hρ => (qFree_listSearch_aux Kc Mc hq12.1 hq12.2 hl hp hP hρ).2.2)
   · have hel := lE_noSamp (K := K) (decT := decT) (I := I) el
     have hp1 := lE_noSamp (K := K) (decT := decT) (I := I) p
     have hpw := noSamp_lift1 (b := .list a) _ hp1
@@ -1144,30 +1148,29 @@ theorem liftReE_anyB {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ 
       congr 1; congr 1
       exact reSamp_drop_ren hw0 (Δ := a :: .list a :: Γ) (liftRen (fun _ v => .succ v)) _ hp1 hpw
     rw [hcomp]
-    refine SessOK.bind hl
+    exact SessOK.bind hl
       ((SessOK.anyM (w := w) (enc := enc) (A := A) (W := Wd) Kc Mc (.var .zero) _
         (Bl := 0) (ElemOK := fun ρ' x => ElemOK (envTl ρ') x) hKc
         (fun ρ' h _ => ⟨by trivial, le_rfl, by rw [env_eval_var0]; exact h.2.1,
           by rw [env_eval_var0]; exact h.2.2⟩)
-        (hp.renameM (liftRen (fun ⦃_⦄ v => .succ v)) fun ρ'' h hρ'' => by
-          rcases ρ'' with _ | ⟨x, _ | ⟨_, ρ⟩⟩
-          exact ⟨.cons x ρ, ⟨h.1.1, h.2⟩, ⟨hρ''.1, hρ''.2.2⟩,
-            fun _ v => by cases v <;> rfl, fun _ _ => trivial⟩)) <~ (Nat.zero_add _).le)
+        ((sessOK_liftWk1 hp).conseq (fun _ h => ⟨h.1.1, h.2⟩) (fun _ _ _ _ => trivial) le_rfl))
+        <~ (Nat.zero_add _).le)
 
-/-- `foldrB` for `liftReE` when the `foldrB` is NOT `qFree` (e.g. `skipFold1` in `fsRecvExpr`). -/
-theorem liftReE_foldrB_notQFree {Γ : List (Ty (atomicSig ℓ Pt))} {a u : Ty (atomicSig ℓ Pt)}
-    {P : Env Γ → Prop} (Kc : ℕ) {el : Expr (AOp) Γ (.list a)} {ez : Expr (AOp) Γ u}
-    {f : Expr (AOp) (a :: u :: Γ) u} {ElemOK : Env Γ → a.denote → Prop} {Inv : Env Γ → ℕ → u.denote → Prop}
+/-- Length-exact `foldrB` for `liftReE` when the `foldrB` is NOT `qFree`: preserves `n ≤ lenCap ρ`. -/
+theorem liftReE_foldrB_notQFree_len {Γ : List (Ty (atomicSig ℓ Pt))} {a u : Ty (atomicSig ℓ Pt)}
+    {P : Env Γ → Prop} (Kc : ℕ) {el : Expr AOp Γ (.list a)} {ez : Expr AOp Γ u}
+    {f : Expr AOp (a :: u :: Γ) u} {lenCap : Env Γ → ℕ}
+    {ElemOK : Env Γ → a.denote → Prop} {Inv : Env Γ → ℕ → u.denote → Prop}
     {Bl Bz Bf : ℕ} (hnq : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX (.foldrB Kc el ez f)) = false)
     (hKc : Fits w Kc) (hKc1 : ∀ j, j ≤ Kc → Fits w j) (hl : SOK P (RE el)
-      (fun ρ (v : List a.denote) => ∀ x ∈ v.take Kc, ElemOK ρ x) Bl)
+      (fun ρ (v : List a.denote) => min Kc v.length ≤ lenCap ρ ∧ ∀ x ∈ v.take Kc, ElemOK ρ x) Bl)
     (hz : SOK P (RE ez) (fun ρ v => Inv ρ 0 v) Bz) (hf : ∀ j < Kc, SOK
         (fun ρ' => P (envTl (envTl ρ')) ∧ ElemOK (envTl (envTl ρ')) (envHd ρ') ∧
           Inv (envTl (envTl ρ')) j (envHd (envTl ρ')))
         (RE f)
         (fun ρ' y => Inv (envTl (envTl ρ')) (j + 1) y) Bf) :
     SOK P (RE (.foldrB Kc el ez f))
-      (fun ρ y => ∃ n ≤ Kc, Inv ρ n y) (Bl + (Bz + Kc * Bf)) := by
+      (fun ρ y => ∃ n, n ≤ Kc ∧ n ≤ lenCap ρ ∧ Inv ρ n y) (Bl + (Bz + Kc * Bf)) := by
   have hel := lE_noSamp (K := K) (decT := decT) (I := I) el
   have hez := lE_noSamp (K := K) (decT := decT) (I := I) ez
   have hf1 := lE_noSamp (K := K) (decT := decT) (I := I) f
@@ -1188,16 +1191,17 @@ theorem liftReE_foldrB_notQFree {Γ : List (Ty (atomicSig ℓ Pt))} {a u : Ty (a
       exact reSamp_drop_ren hw0 (Δ := a :: u :: u :: .list a :: .list a :: Γ)
         (liftRen (liftRen (fun _ v => .succ (.succ (.succ v))))) _ hf1 hfw
   rw [hcomp]
-  have hrev : SOK (fun ρ' : Env (.list a :: Γ) => P (envTl ρ') ∧ ∀ x ∈ (envHd ρ').take Kc, ElemOK (envTl ρ') x)
+  have hrev : SOK (fun ρ' : Env (.list a :: Γ) => P (envTl ρ') ∧
+        min Kc (envHd ρ').length ≤ lenCap (envTl ρ') ∧ ∀ x ∈ (envHd ρ').take Kc, ElemOK (envTl ρ') x)
       (.foldM Kc (.var .zero) .nil (.ret (.cons (.var .zero) (.var (.succ .zero)))))
-      (fun ρ' rev => rev.length ≤ Kc ∧ ∀ x ∈ rev, ElemOK (envTl ρ') x) 0 := by
+      (fun ρ' rev => rev.length ≤ Kc ∧ rev.length ≤ lenCap (envTl ρ') ∧ ∀ x ∈ rev, ElemOK (envTl ρ') x) 0 := by
     refine (SessOK.foldM (w := w) (enc := enc) (A := A) (W := Wd) (Bl := 0) (Bz := 0) (Bf := 0)
       Kc (.var .zero) .nil
       (.ret (.cons (.var .zero) (.var (.succ .zero))))
       (ElemOK := fun ρ' x => ElemOK (envTl ρ') x)
       (Inv := fun ρ' j acc => acc.length = j ∧ ∀ x ∈ acc, ElemOK (envTl ρ') x)
       hKc
-      (fun ρ' h _ => ⟨by trivial, le_rfl, by rw [env_eval_var0]; exact h.2⟩)
+      (fun ρ' h _ => ⟨by trivial, le_rfl, by rw [env_eval_var0]; exact h.2.2⟩)
       (fun _ _ _ => ⟨by trivial, le_rfl, rfl, fun _ hx => (List.not_mem_nil hx).elim⟩)
       (fun j hj => SessOK.ret A Wd (e := .cons (.var .zero) (.var (.succ .zero)))
         (fun ρ'' h _ => ⟨trivial, trivial, by
@@ -1214,64 +1218,88 @@ theorem liftReE_foldrB_notQFree {Γ : List (Ty (atomicSig ℓ Pt))} {a u : Ty (a
             · exact h.2.2.2 z hz⟩)
         (fun _ _ _ => le_rfl))).conseq
       (fun _ h => h)
-      (fun _ y _ hy => ⟨by rw [hy.1]; exact Nat.min_le_left _ _, hy.2⟩)
+      (fun ρ' y h hy => ⟨by rw [hy.1]; exact Nat.min_le_left _ _,
+        by rw [hy.1, env_eval_var0]; exact h.2.1, hy.2⟩)
       (by simp)
   have hstep : SOK
       (fun ρ3 : Env (u :: .list a :: .list a :: Γ) =>
         P (envTl (envTl (envTl ρ3))) ∧
-        ((envHd (envTl ρ3)).length ≤ Kc ∧ ∀ x ∈ envHd (envTl ρ3), ElemOK (envTl (envTl (envTl ρ3))) x) ∧
+        ((envHd (envTl ρ3)).length ≤ Kc ∧ (envHd (envTl ρ3)).length ≤ lenCap (envTl (envTl (envTl ρ3))) ∧
+          ∀ x ∈ envHd (envTl ρ3), ElemOK (envTl (envTl (envTl ρ3))) x) ∧
         Inv (envTl (envTl (envTl ρ3))) 0 (envHd ρ3))
       (.foldM Kc (.var (.succ .zero)) (.var .zero) ((RE f).renameM
           (liftRen (liftRen (fun ⦃_⦄ v => .succ (.succ (.succ v)))))))
-      (fun ρ3 y => ∃ n ≤ Kc, Inv (envTl (envTl (envTl ρ3))) n y) (Kc * Bf) := by
+      (fun ρ3 y => ∃ n, n ≤ Kc ∧ n ≤ lenCap (envTl (envTl (envTl ρ3))) ∧
+        Inv (envTl (envTl (envTl ρ3))) n y) (Kc * Bf) := by
     refine (SessOK.foldM (w := w) (enc := enc) (A := A) (W := Wd) (Bl := 0) (Bz := 0) (Bf := Bf)
       Kc (.var (.succ .zero)) (.var .zero) _
       (ElemOK := fun ρ3 x => ElemOK (envTl (envTl (envTl ρ3))) x)
       (Inv := fun ρ3 j acc => Inv (envTl (envTl (envTl ρ3))) j acc)
       hKc
       (fun ρ3 h _ => ⟨by trivial, le_rfl, fun x hx => by
-        rw [env_eval_var1] at hx; exact h.2.1.2 x (List.mem_of_mem_take hx)⟩)
+        rw [env_eval_var1] at hx; exact h.2.1.2.2 x (List.mem_of_mem_take hx)⟩)
       (fun ρ3 h _ => ⟨by trivial, le_rfl, by rw [env_eval_var0]; exact h.2.2⟩)
       (fun j hj => (hf j hj).renameM _ fun ρ'' h hρ'' => by
         rcases ρ'' with _ | ⟨x, _ | ⟨acc, _ | ⟨z0, _ | ⟨rev, _ | ⟨orig, ρ⟩⟩⟩⟩⟩
         exact ⟨.cons x (.cons acc ρ), ⟨h.1.1, h.2.1, h.2.2⟩, ⟨hρ''.1, hρ''.2.1, hρ''.2.2.2.2.2⟩,
           fun _ v => by rcases v with _ | (_ | v) <;> rfl, fun _ hy => hy⟩)).conseq
       (fun _ h => h)
-      (fun _ y _ hy => ⟨min Kc _, Nat.min_le_left _ _, hy⟩)
+      (fun ρ3 y h hy => ⟨min Kc _, Nat.min_le_left _ _,
+        by rw [env_eval_var1]; exact (Nat.min_le_right _ _).trans h.2.1.2.1, hy⟩)
       (by simp)
   have hinner : SOK
       (fun ρ2 : Env (.list a :: .list a :: Γ) =>
-        (P (envTl (envTl ρ2)) ∧ ∀ x ∈ (envHd (envTl ρ2)).take Kc, ElemOK (envTl (envTl ρ2)) x) ∧
-        (envHd ρ2).length ≤ Kc ∧ ∀ x ∈ envHd ρ2, ElemOK (envTl (envTl ρ2)) x)
+        (P (envTl (envTl ρ2)) ∧ min Kc (envHd (envTl ρ2)).length ≤ lenCap (envTl (envTl ρ2)) ∧
+          ∀ x ∈ (envHd (envTl ρ2)).take Kc, ElemOK (envTl (envTl ρ2)) x) ∧
+        (envHd ρ2).length ≤ Kc ∧ (envHd ρ2).length ≤ lenCap (envTl (envTl ρ2)) ∧
+          ∀ x ∈ envHd ρ2, ElemOK (envTl (envTl ρ2)) x)
       (.bind (RE ez).wk2 (.foldM Kc (.var (.succ .zero)) (.var .zero) ((RE f).renameM
             (liftRen (liftRen (fun ⦃_⦄ v => .succ (.succ (.succ v))))))))
-      (fun ρ2 y => ∃ n ≤ Kc, Inv (envTl (envTl ρ2)) n y) (Bz + Kc * Bf) :=
+      (fun ρ2 y => ∃ n, n ≤ Kc ∧ n ≤ lenCap (envTl (envTl ρ2)) ∧ Inv (envTl (envTl ρ2)) n y)
+      (Bz + Kc * Bf) :=
     SessOK.bind ((sessOK_wk2 hz).conseq (fun _ h => h.1.1) (fun _ _ _ hy => hy) le_rfl)
       (hstep.conseq (fun _ h => ⟨h.1.1.1, h.1.2, h.2⟩) (fun _ _ _ hy => hy) le_rfl)
-  have hmid := SessOK.bind (Qb := fun ρ' y => ∃ n ≤ Kc, Inv (envTl ρ') n y) hrev hinner
-  exact (SessOK.bind hl hmid) <~ (by omega)
+  exact (SessOK.bind hl (SessOK.bind (Qb := fun ρ' y => ∃ n, n ≤ Kc ∧ n ≤ lenCap (envTl ρ') ∧ Inv (envTl ρ') n y)
+    hrev hinner)) <~ (by omega)
 
-/-! ### Operator rules: pure vs tabled (`ptEnc`, `sym`, `grp`) -/
+/-- `foldrB` for `liftReE` when the `foldrB` is NOT `qFree` (e.g. `skipFold1` in `fsRecvExpr`). -/
+theorem liftReE_foldrB_notQFree {Γ : List (Ty (atomicSig ℓ Pt))} {a u : Ty (atomicSig ℓ Pt)}
+    {P : Env Γ → Prop} (Kc : ℕ) {el : Expr AOp Γ (.list a)} {ez : Expr AOp Γ u}
+    {f : Expr AOp (a :: u :: Γ) u} {ElemOK : Env Γ → a.denote → Prop} {Inv : Env Γ → ℕ → u.denote → Prop}
+    {Bl Bz Bf : ℕ} (hnq : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX (.foldrB Kc el ez f)) = false)
+    (hKc : Fits w Kc) (hKc1 : ∀ j, j ≤ Kc → Fits w j) (hl : SOK P (RE el)
+      (fun ρ (v : List a.denote) => ∀ x ∈ v.take Kc, ElemOK ρ x) Bl)
+    (hz : SOK P (RE ez) (fun ρ v => Inv ρ 0 v) Bz) (hf : ∀ j < Kc, SOK
+        (fun ρ' => P (envTl (envTl ρ')) ∧ ElemOK (envTl (envTl ρ')) (envHd ρ') ∧
+          Inv (envTl (envTl ρ')) j (envHd (envTl ρ')))
+        (RE f)
+        (fun ρ' y => Inv (envTl (envTl ρ')) (j + 1) y) Bf) :
+    SOK P (RE (.foldrB Kc el ez f))
+      (fun ρ y => ∃ n ≤ Kc, Inv ρ n y) (Bl + (Bz + Kc * Bf)) :=
+  (liftReE_foldrB_notQFree_len Kc (lenCap := fun _ => Kc) hnq hKc hKc1
+    (hl.conseq (fun _ h => h) (fun _ v _ hv => ⟨Nat.min_le_left Kc v.length, hv⟩) le_rfl) hz hf).conseq
+    (fun _ h => h) (fun _ _ _ ⟨n, hn, _, hinv⟩ => ⟨n, hn, hinv⟩) le_rfl
 
-/-- Pure `AtomicPureOp` node (`Sum.inl (Sum.inl p)`): stays an op (never tabled in `sessTblL`). -/
-theorem liftReE_op_pure {Γ : List (Ty (atomicSig ℓ Pt))} (p : AtomicPureOp) {P : Env Γ → Prop}
-    {a : Expr (AOp) Γ (AtomicPureOp.dom ℓ Pt p)} {Qa : Env Γ → (AtomicPureOp.dom ℓ Pt p).denote → Prop}
-    {Q : Env Γ → (AtomicPureOp.cod ℓ Pt p).denote → Prop} {Ba Bo : ℕ} (ha : SOK P (RE a) Qa Ba)
-    (hfit : ∀ ρ x, P ρ → Qa ρ x → ValFitsW w enc (AtomicPureOp.dom ℓ Pt p) x →
-      ValFitsW w enc (AtomicPureOp.cod ℓ Pt p) ((AOp).eval (Sum.inl (Sum.inl p)) x) ∧
-      Fits w (opFitsK * w * ((AOp).ioW (Sum.inl (Sum.inl p)) x + 1)) ∧
-      Wd.f (Sum.inl (Sum.inl (Sum.inl (Sum.inl p)))) x ≤ Bo ∧
-      Q ρ ((AOp).eval (Sum.inl (Sum.inl p)) x)) :
-    SOK P (RE (Expr.op (O := AOp) (Sum.inl (Sum.inl p)) a))
-      Q (Ba + Bo) := by
-  let op : (AOp).Op := Sum.inl (Sum.inl p)
-  let ops : (SOp).Op := Sum.inl (Sum.inl op)
-  by_cases hq : LQF (.op op a)
+/-! ### Operator rules: untabled (pure) vs tabled (`ptEnc`, `sym`, `grp`) -/
+
+/-- General untabled `atomicFig8Ops` operator rule (`sessTblL (.inl (.inl o)) = none`). -/
+theorem liftReE_op_untbl {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop}
+    (o : (AOp).Op) (hUntbl : (sessTblL ℓ Pt W C K Dh encPt encT decT lam (Sum.inl (Sum.inl o))).isSome = false)
+    {a : Expr AOp Γ ((AOp).dom o)} {Qa : Env Γ → ((AOp).dom o).denote → Prop}
+    {Q : Env Γ → ((AOp).cod o).denote → Prop} {Ba Bo : ℕ} (ha : SOK P (RE a) Qa Ba)
+    (hfit : ∀ ρ x, P ρ → Qa ρ x → ValFitsW w enc ((AOp).dom o) x →
+      ValFitsW w enc ((AOp).cod o) ((AOp).eval o x) ∧
+      Fits w (opFitsK * w * ((AOp).ioW o x + 1)) ∧
+      Wd.f (Sum.inl (Sum.inl o)) x ≤ Bo ∧
+      Q ρ ((AOp).eval o x)) :
+    SOK P (RE (Expr.op (O := AOp) o a)) Q (Ba + Bo) := by
+  let ops : (SOp).Op := Sum.inl (Sum.inl o)
+  by_cases hq : LQF (.op o a)
   · have hqa : LQF a := by
       have hq' := hq
       simp only [LiftQFree, liftReX, inlOpsE, qFree, Bool.and_eq_true] at hq'
       exact hq'.2
-    refine liftReE_of_qFree (.op op a) hq ?_ ?_ ?_
+    refine liftReE_of_qFree (.op o a) hq ?_ ?_ ?_
     · intro ρ hp hρ
       have ra := qFree_extract hqa ha hp hρ
       have hfp := hfit ρ (a.eval ρ) hp ra.2.1 (exprFitsW_val w enc a ρ hρ ra.1)
@@ -1282,15 +1310,11 @@ theorem liftReE_op_pure {Γ : List (Ty (atomicSig ℓ Pt))} (p : AtomicPureOp) {
     · intro ρ hp hρ
       have ra := qFree_extract hqa ha hp hρ
       exact Nat.add_le_add ra.2.2 (hfit ρ (a.eval ρ) hp ra.2.1 (exprFitsW_val w enc a ρ hρ ra.1)).2.2.1
-  · have hcomp : RE (.op op a) =
-        .bind (RE a) (.ret (.op ops (.var .zero))) := by
-      refine liftReE_un_eq hw0 a (.op op a) (.op ops (.var .zero)) hq ?_
-      change liftE _ _ _ _ (.op ops _) = _
-      simp [liftE, ops, op, sessTblL, Computational.Proofs.ReductionDsl.OpQuerySess.sessTbl,
-        Computational.Proofs.ReductionDsl.OpQuerySess.fig8Tbl,
-        Computational.Proofs.ReductionDsl.OpQuerySess.fsTbl,
-        Computational.Proofs.ReductionDsl.OpQuerySess.OpQTbl.sum,
-        Computational.Proofs.ReductionDsl.OpQuerySess.OpQTbl.none']
+  · have hcomp : RE (.op o a) = .bind (RE a) (.ret (.op ops (.var .zero))) := by
+      refine liftReE_un_eq hw0 a (.op o a) (.op ops (.var .zero)) hq ?_
+      show liftE _ _ _ _ (.op (Sum.inl (Sum.inl o)) (RX a)) = _
+      change (if h : (sessTblL ℓ Pt W C K Dh encPt encT decT lam (Sum.inl (Sum.inl o))).isSome = true then _ else _) = _
+      rw [dite_eq_right_iff.mpr (fun h => absurd (hUntbl ▸ h) Bool.false_ne_true)]
       rfl
     rw [hcomp]
     refine SessOK.bind ha (SessOK.ret A Wd (e := .op ops (.var .zero))
@@ -1305,26 +1329,75 @@ theorem liftReE_op_pure {Γ : List (Ty (atomicSig ℓ Pt))} (p : AtomicPureOp) {
         rcases ρ with _ | ⟨x, ρ⟩
         exact (Nat.zero_add _).le.trans (hfit ρ x h.1 h.2 hρ.1).2.2.1))
 
-private theorem liftReE_op_tabled {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop}
-    {domT codT : Ty (atomicSig ℓ Pt)} (g : (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)).Tag)
-    (hdom : (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)).dom g = domT)
-    (hcod : (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)).cod g = codT)
-    {a : Expr AOp Γ domT} {eOp : Expr AOp Γ codT}
-    {Qa : Env Γ → domT.denote → Prop} {Q : Env Γ → codT.denote → Prop} {Ba Bq : ℕ}
-    (hcomp : RE eOp = .bind (RE a) (.bind (.query g (hdom ▸ .var .zero)) (.ret (hcod ▸ .var .zero))))
-    (ha : SOK P (RE a) Qa Ba) (hwq : ∀ ρ x, P ρ → Qa ρ x → ValFitsW w enc domT x → Wd.q g (hdom ▸ x) ≤ Bq)
-    (hans : ∀ ρ x y, P ρ → Qa ρ x → ValFitsW w enc domT x → A g (hdom ▸ x) y →
-      ValFitsW w enc codT (hcod ▸ y) ∧ Q ρ (hcod ▸ y)) : SOK P (RE eOp) Q (Ba + Bq) := by
-  subst hdom; subst hcod; rw [hcomp]
-  exact SessOK.bind ha ((SessOK.bind (SessOK.query (w := w) (enc := enc) (A := A) (W := Wd) (g := g) (.var .zero)
-      (Be := 0) (Bq := Bq) (Q := fun ρ y => Q (envTl ρ) y)
-      (fun ρ h hρ => by rcases ρ with _ | ⟨x, ρ⟩; exact ⟨trivial, le_rfl, hwq ρ x h.1 h.2 hρ.1⟩)
-      (fun ρ h hρ y hy => by rcases ρ with _ | ⟨x, ρ⟩; exact hans ρ x y h.1 h.2 hρ.1 hy))
-    (SessOK.ret A Wd (e := .var .zero) (B := 0) (fun _ _ _ => trivial)
-      (fun ρ h _ => by rcases ρ with _ | ⟨_, _⟩; exact h.2) (fun _ _ _ => le_rfl))) <~ (by simp only [Nat.zero_add, Nat.add_zero, le_rfl]))
+/-- Pure `AtomicPureOp` node (`Sum.inl (Sum.inl p)`): stays an op (never tabled in `sessTblL`). -/
+theorem liftReE_op_pure {Γ : List (Ty (atomicSig ℓ Pt))} (p : AtomicPureOp) {P : Env Γ → Prop}
+    {a : Expr AOp Γ (AtomicPureOp.dom ℓ Pt p)} {Qa : Env Γ → (AtomicPureOp.dom ℓ Pt p).denote → Prop}
+    {Q : Env Γ → (AtomicPureOp.cod ℓ Pt p).denote → Prop} {Ba Bo : ℕ} (ha : SOK P (RE a) Qa Ba)
+    (hfit : ∀ ρ x, P ρ → Qa ρ x → ValFitsW w enc (AtomicPureOp.dom ℓ Pt p) x →
+      ValFitsW w enc (AtomicPureOp.cod ℓ Pt p) ((AOp).eval (Sum.inl (Sum.inl p)) x) ∧
+      Fits w (opFitsK * w * ((AOp).ioW (Sum.inl (Sum.inl p)) x + 1)) ∧
+      Wd.f (Sum.inl (Sum.inl (Sum.inl (Sum.inl p)))) x ≤ Bo ∧
+      Q ρ ((AOp).eval (Sum.inl (Sum.inl p)) x)) :
+    SOK P (RE (Expr.op (O := AOp) (Sum.inl (Sum.inl p)) a)) Q (Ba + Bo) :=
+  liftReE_op_untbl (Sum.inl (Sum.inl p)) rfl ha hfit
+
+/-- Generic tabled `atomicFig8Ops` op node (`sessTblL (.inl (.inl o))` is `some`). -/
+theorem liftReE_op_tbl {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop}
+    (o : (AOp).Op) (htbl : (sessTblL ℓ Pt W C K Dh encPt encT decT lam (Sum.inl (Sum.inl o))).isSome = true)
+    (hpost : ∀ (y : (((sessTblL ℓ Pt W C K Dh encPt encT decT lam (Sum.inl (Sum.inl o))).get htbl).raw).denote)
+      (x : ((AOp).dom o).denote) (ρ : Env Γ),
+      exprFitsW w enc (((sessTblL ℓ Pt W C K Dh encPt encT decT lam (Sum.inl (Sum.inl o))).get htbl).postE Γ)
+        (.cons y (.cons x ρ)) ∧
+      exprWork Wd.f (((sessTblL ℓ Pt W C K Dh encPt encT decT lam (Sum.inl (Sum.inl o))).get htbl).postE Γ)
+        (.cons y (.cons x ρ)) = 0)
+    {Qa : Env Γ → ((AOp).dom o).denote → Prop} {Q : Env Γ → ((AOp).cod o).denote → Prop} {Ba Bq : ℕ}
+    {a : Expr AOp Γ ((AOp).dom o)} (ha : SOK P (RE a) Qa Ba)
+    (hqw : ∀ ρ x, P ρ → Qa ρ x → ValFitsW w enc _ x → Wd.q (Sum.inl ⟨Sum.inl (Sum.inl o), htbl⟩) x ≤ Bq)
+    (hans : ∀ ρ x y, P ρ → Qa ρ x → ValFitsW w enc _ x →
+      A (Sum.inl ⟨Sum.inl (Sum.inl o), htbl⟩) x y →
+      ValFitsW w enc _ y ∧
+      Q ρ ((((sessTblL ℓ Pt W C K Dh encPt encT decT lam (Sum.inl (Sum.inl o))).get htbl).postE Γ).eval
+        (.cons y (.cons x ρ)))) :
+    SOK P (RE (.op o a)) Q (Ba + Bq) := by
+  have heq : RE (.op o a) = .bind (RE a)
+      (.bind (Comp.query (I := reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+          (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))
+          (Sum.inl ⟨Sum.inl (Sum.inl o), htbl⟩) (.var .zero))
+        (.ret (((sessTblL ℓ Pt W C K Dh encPt encT decT lam (Sum.inl (Sum.inl o))).get htbl).postE Γ))) := by
+    have he1 : lE (K := K) (decT := decT) (I := I) (.op o a) =
+        .bind (lE (K := K) (decT := decT) (I := I) a)
+          (.bind (Comp.query (I := withAtomicSmp (sessPtIface ℓ Pt W C K Dh encPt encT decT lam I))
+              (Sum.inl ⟨Sum.inl (Sum.inl o), htbl⟩) (.var .zero))
+            (.ret (((sessTblL ℓ Pt W C K Dh encPt encT decT lam (Sum.inl (Sum.inl o))).get htbl).postE Γ))) := by
+      change (if h : (sessTblL ℓ Pt W C K Dh encPt encT decT lam (Sum.inl (Sum.inl o))).isSome = true then _ else _) = _
+      have hd : ∀ (p : Prop) [Decidable p] {α : Sort _} (t : p → α) (e : ¬p → α) (hp : p),
+          (if h : p then t h else e h) = t hp := fun _ inst _ _ _ hp => by
+        cases inst with
+        | isTrue _ => rfl
+        | isFalse hn => exact absurd hp hn
+      exact hd _ _ _ htbl
+    exact reSamp_drop_eq (I := I) hw0 he1 _ (by simp [noSamp, lE_noSamp])
+  rw [heq]
+  have hqNode : SOK (fun ρ' : Env (((AOp).dom o) :: Γ) => P (envTl ρ') ∧ Qa (envTl ρ') (envHd ρ'))
+      (.query (Sum.inl ⟨Sum.inl (Sum.inl o), htbl⟩) (.var .zero))
+      (fun ρ' y => A (Sum.inl ⟨Sum.inl (Sum.inl o), htbl⟩) (envHd ρ') y) Bq :=
+    (SessOK.query (A := A) (W := Wd) (Be := 0) (Bq := Bq)
+      (Sum.inl ⟨Sum.inl (Sum.inl o), htbl⟩) (.var .zero)
+      (fun ρ' hp hρ' => by rcases ρ' with _ | ⟨x, ρ⟩; exact ⟨trivial, le_rfl, hqw ρ x hp.1 hp.2 hρ'.1⟩)
+      (fun ρ' hp hρ' y hy => by rcases ρ' with _ | ⟨x, ρ⟩; exact ⟨(hans ρ x y hp.1 hp.2 hρ'.1 hy).1, hy⟩))
+      <~ (Nat.zero_add Bq).le
+  have hpostNode := SessOK.ret (w := w) (enc := enc) A Wd (B := 0)
+    (P := fun ρ'' : Env ((((sessTblL ℓ Pt W C K Dh encPt encT decT lam (Sum.inl (Sum.inl o))).get htbl).raw) ::
+        ((AOp).dom o) :: Γ) =>
+      (P (envTl (envTl ρ'')) ∧ Qa (envTl (envTl ρ'')) (envHd (envTl ρ''))) ∧
+      A (Sum.inl ⟨Sum.inl (Sum.inl o), htbl⟩) (envHd (envTl ρ'')) (envHd ρ''))
+    (e := (((sessTblL ℓ Pt W C K Dh encPt encT decT lam (Sum.inl (Sum.inl o))).get htbl).postE Γ))
+    (Q := fun ρ'' z => Q (envTl (envTl ρ'')) z)
+    (fun ρ'' _ _ => by rcases ρ'' with _ | ⟨y, _ | ⟨x, ρ⟩⟩; exact (hpost y x ρ).1)
+    (fun ρ'' hp hρ'' => by rcases ρ'' with _ | ⟨y, _ | ⟨x, ρ⟩⟩; exact (hans ρ x y hp.1.1 hp.1.2 hρ''.2.1 hp.2).2)
+    (fun ρ'' _ _ => by rcases ρ'' with _ | ⟨y, _ | ⟨x, ρ⟩⟩; exact Nat.le_of_eq (hpost y x ρ).2)
+  exact (SessOK.bind ha (SessOK.bind hqNode hpostNode)).conseq
+    (fun _ h => h) (fun _ _ _ h => h) (by change Ba + (Bq + 0) ≤ Ba + Bq; omega)
 
 /-- Tabled `ptEnc` op node. -/
 theorem liftReE_op_ptEnc {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop}
@@ -1335,8 +1408,9 @@ theorem liftReE_op_ptEnc {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Pro
       A (Sum.inl ⟨Sum.inl (Sum.inl (Sum.inl (Sum.inr (Sum.inl .ptEncPk)))), rfl⟩) x y →
         ValFitsW w enc (PK (ℓ := ℓ) (Pt := Pt)) y ∧ Q ρ y) :
     SOK P (RE (Expr.op (O := AOp) (Sum.inl (Sum.inr (Sum.inl .ptEncPk))) a)) Q (Ba + Bq) :=
-  liftReE_op_tabled (Sum.inl ⟨Sum.inl (Sum.inl (Sum.inl (Sum.inr (Sum.inl .ptEncPk)))), rfl⟩)
-    rfl rfl rfl ha hwq hans
+  liftReE_op_tbl (Sum.inl (Sum.inr (Sum.inl .ptEncPk))) rfl
+    (fun _ _ _ => ⟨by change exprFitsW w enc (.var .zero) _; exact trivial,
+      by change exprWork Wd.f (.var .zero) _ = 0; rfl⟩) ha hwq hans
 
 /-- Tabled `AtomicSymOp` node. -/
 theorem liftReE_op_sym {Γ : List (Ty (atomicSig ℓ Pt))} (s : AtomicSymOp) {P : Env Γ → Prop}
@@ -1348,8 +1422,9 @@ theorem liftReE_op_sym {Γ : List (Ty (atomicSig ℓ Pt))} (s : AtomicSymOp) {P 
       A (Sum.inl ⟨Sum.inl (Sum.inl (Sum.inl (Sum.inr (Sum.inr s)))), rfl⟩) x y →
         ValFitsW w enc (AtomicSymOp.cod ℓ Pt s) y ∧ Q ρ y) :
     SOK P (RE (Expr.op (O := AOp) (Sum.inl (Sum.inr (Sum.inr s))) a)) Q (Ba + Bq) :=
-  liftReE_op_tabled (Sum.inl ⟨Sum.inl (Sum.inl (Sum.inl (Sum.inr (Sum.inr s)))), rfl⟩)
-    rfl rfl rfl ha hwq hans
+  liftReE_op_tbl (Sum.inl (Sum.inr (Sum.inr s))) rfl
+    (fun _ _ _ => ⟨by change exprFitsW w enc (.var .zero) _; exact trivial,
+      by change exprWork Wd.f (.var .zero) _ = 0; rfl⟩) ha hwq hans
 
 /-- Tabled `AtomicGroupOp` node. -/
 theorem liftReE_op_grp {Γ : List (Ty (atomicSig ℓ Pt))} (o : AtomicGroupOp) {P : Env Γ → Prop}
@@ -1361,59 +1436,41 @@ theorem liftReE_op_grp {Γ : List (Ty (atomicSig ℓ Pt))} (o : AtomicGroupOp) {
       A (Sum.inl ⟨Sum.inl (Sum.inl (Sum.inr o)), rfl⟩) x y →
         ValFitsW w enc (AtomicGroupOp.cod ℓ Pt o) y ∧ Q ρ y) :
     SOK P (RE (Expr.op (O := AOp) (Sum.inr o) a)) Q (Ba + Bq) :=
-  liftReE_op_tabled (Sum.inl ⟨Sum.inl (Sum.inl (Sum.inr o)), rfl⟩) rfl rfl rfl ha hwq hans
+  liftReE_op_tbl (Sum.inr o) rfl
+    (fun _ _ _ => ⟨by change exprFitsW w enc (.var .zero) _; exact trivial,
+      by change exprWork Wd.f (.var .zero) _ = 0; rfl⟩) ha hwq hans
 
 /-! ### `liftReC` rules (unconditional in `qFree`) -/
 
-theorem liftReC_ret_eq {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (e : Expr (AOp) Γ t) :
+theorem liftReC_ret_eq {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (e : Expr AOp Γ t) :
     RC (.ret e) = RE e := rfl
 
 theorem liftReC_bind_ok {Γ : List (Ty (atomicSig ℓ Pt))} {a b : Ty (atomicSig ℓ Pt)}
     {P : Env Γ → Prop} {Qa : Env Γ → a.denote → Prop} {Qb : Env Γ → b.denote → Prop} {Bc Bk : ℕ}
-    {c : Comp (AOp) (withAtomicSmp I) Γ a} {k : Comp (AOp) (withAtomicSmp I) (a :: Γ) b} (hc : SOK P (RC c) Qa Bc)
+    {c : Comp AOp (withAtomicSmp I) Γ a} {k : Comp AOp (withAtomicSmp I) (a :: Γ) b} (hc : SOK P (RC c) Qa Bc)
     (hk : SOK (fun ρ' => P (envTl ρ') ∧ Qa (envTl ρ') (envHd ρ')) (RC k) (fun ρ' y => Qb (envTl ρ') y) Bk) :
     SOK P (RC (.bind c k)) Qb (Bc + Bk) :=
   SessOK.bind hc hk
 
+private theorem sessOK_conseq_fits {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
+    {P P' : Env Γ → Prop} {cm : Comp SOp (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)) Γ t}
+    {Q : Env Γ → t.denote → Prop} {B : ℕ}
+    (h : SOK P cm Q B) (hP : ∀ ρ, P' ρ → EnvFitsW w enc ρ → P ρ) : SOK P' cm Q B :=
+  ⟨fun ρ hp hρ => h.fits ρ (hP ρ hp hρ) hρ,
+   fun ρ hp hρ y hy => h.post ρ (hP ρ hp hρ) hρ y hy,
+   fun ρ hp hρ => h.dyn ρ (hP ρ hp hρ) hρ⟩
+
 theorem liftReC_ite {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop}
-    {b : Expr (AOp) Γ .bool} {c d : Comp (AOp) (withAtomicSmp I) Γ t}
+    {b : Expr AOp Γ .bool} {c d : Comp AOp (withAtomicSmp I) Γ t}
     {Qb : Env Γ → Bool → Prop} {Q : Env Γ → t.denote → Prop} {Bb Bbody : ℕ} (hb : SOK P (RE b) Qb Bb)
     (hc : SOK (fun ρ => P ρ ∧ Qb ρ true) (RC c) Q Bbody) (hd : SOK (fun ρ => P ρ ∧ Qb ρ false) (RC d) Q Bbody) :
-    SOK P (RC (.ite b c d)) Q
-      (Bb + Bbody) := by
+    SOK P (RC (.ite b c d)) Q (Bb + Bbody) := by
   by_cases hq : LQF b
-  · have he : lC (K := K) (decT := decT) (I := I) (.ite b c d) =
-        .ite (RX b) (lC (K := K) (decT := decT) (I := I) c)
-          (lC (K := K) (decT := decT) (I := I) d) := by
-      have hq' : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX b) = true := hq
-      change (if qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX b) then _ else _) = _
-      simp only [hq', ↓reduceIte]
-    have hns : noSamp isSamplePt (Comp.ite (RX b) (lC (K := K) (decT := decT) (I := I) c)
-          (lC (K := K) (decT := decT) (I := I) d)) = true := by
-      simp [noSamp, lC_noSamp]
-    have hcomp : RC (.ite b c d) = .ite (RX b) (RC c) (RC d) := reSamp_drop_eq (I := I) hw0 he _ hns
-    rw [hcomp]
-    refine { fits := ?_, post := ?_, dyn := ?_ }
-    · intro ρ hp hρ
-      have rb := qFree_extract hq hb hp hρ
-      refine ⟨(exprFitsW_liftReX C K Dh encPt encT decT lam enc b ρ).mpr rb.1, ?_⟩
-      rw [liftReX_eval]
-      cases hx : b.eval ρ
-      · exact hd.fits ρ ⟨hp, by simpa [hx] using rb.2.1⟩ hρ
-      · exact hc.fits ρ ⟨hp, by simpa [hx] using rb.2.1⟩ hρ
-    · intro ρ hp hρ y hy
-      have rb := qFree_extract hq hb hp hρ
-      dsimp only [wireEval] at hy
-      rw [liftReX_eval] at hy
-      cases hx : b.eval ρ
-      · rw [hx] at hy; exact hd.post ρ ⟨hp, by simpa [hx] using rb.2.1⟩ hρ y hy
-      · rw [hx] at hy; exact hc.post ρ ⟨hp, by simpa [hx] using rb.2.1⟩ hρ y hy
-    · intro ρ hp hρ
-      have rb := qFree_extract hq hb hp hρ
-      exact SessLiftSOK.dynX_ite_le A Wd (RX b) _ _ ρ
-        ((exprWork_liftReX C K Dh encPt encT decT lam Wd.f b ρ).trans_le rb.2.2)
-        (fun hx => hc.dyn ρ ⟨hp, by rw [liftReX_eval] at hx; simpa [hx] using rb.2.1⟩ hρ)
-        (fun hx => hd.dyn ρ ⟨hp, by rw [liftReX_eval] at hx; simpa [hx] using rb.2.1⟩ hρ)
+  · exact Fig8LiftReSOK.SessOK.liftRe_ite b hq
+      (fun ρ hp hρ => let rb := qFree_extract hq hb hp hρ; ⟨rb.1, rb.2.2⟩)
+      (sessOK_conseq_fits hc fun ρ h hρ => ⟨h.1, h.2 ▸ (qFree_extract hq hb h.1 hρ).2.1⟩)
+      (sessOK_conseq_fits hd fun ρ h hρ => ⟨h.1, h.2 ▸ (qFree_extract hq hb h.1 hρ).2.1⟩)
   · have hb1 := lE_noSamp (K := K) (decT := decT) (I := I) b
     have hc1 := lC_noSamp (K := K) (decT := decT) (I := I) c
     have hd1 := lC_noSamp (K := K) (decT := decT) (I := I) d
@@ -1427,78 +1484,28 @@ theorem liftReC_ite {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ P
         have hqf : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX b) = false := Bool.eq_false_iff.mpr hq
         change (if qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX b) then _ else _) = _
         simp only [hqf, Bool.false_eq_true, ↓reduceIte]
-      have hns : noSamp isSamplePt (.bind (lE (K := K) (decT := decT) (I := I) b) (.ite (.var .zero)
-              (lC (K := K) (decT := decT) (I := I) c).wk1
-              (lC (K := K) (decT := decT) (I := I) d).wk1)) = true := by
-        simp [noSamp, hb1, hcw, hdw]
-      refine (reSamp_drop_eq (I := I) hw0 he _ hns).trans ?_
+      refine (reSamp_drop_eq (I := I) hw0 he _ (by simp [noSamp, hb1, hcw, hdw])).trans ?_
       change Comp.bind _ (Comp.ite (.var .zero) _ _) = _
       congr 1; congr 1
       · exact reSamp_drop_ren hw0 (Δ := .bool :: Γ) (fun _ v => .succ v) _ hc1 hcw
       · exact reSamp_drop_ren hw0 (Δ := .bool :: Γ) (fun _ v => .succ v) _ hd1 hdw
     rw [hcomp]
-    exact SessOK.bind hb
-      ((SessOK.ite (w := w) (enc := enc) (A := A) (W := Wd) (b := .var .zero) (Bb := 0)
-        (fun _ _ _ => ⟨by trivial, le_rfl⟩)
-        ((sessOK_wk1 hc).conseq (fun ρ h => ⟨h.1.1, by
-          have hv : envHd ρ = true := by rw [← env_eval_var0 ρ]; exact h.2
-          simpa [hv] using h.1.2⟩) (fun _ _ _ hy => hy) le_rfl)
-        ((sessOK_wk1 hd).conseq (fun ρ h => ⟨h.1.1, by
-          have hv : envHd ρ = false := by rw [← env_eval_var0 ρ]; exact h.2
-          simpa [hv] using h.1.2⟩) (fun _ _ _ hy => hy) le_rfl)) <~ (Nat.zero_add Bbody).le)
+    exact bind_ite_var0 hb hc hd
 
 theorem liftReC_caseOpt {Γ : List (Ty (atomicSig ℓ Pt))} {a t : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop}
-    {e : Expr (AOp) Γ (.opt a)} {n : Comp (AOp) (withAtomicSmp I) Γ t}
-    {s : Comp (AOp) (withAtomicSmp I) (a :: Γ) t}
+    {e : Expr AOp Γ (.opt a)} {n : Comp AOp (withAtomicSmp I) Γ t}
+    {s : Comp AOp (withAtomicSmp I) (a :: Γ) t}
     {Qe : Env Γ → Option a.denote → Prop} {Qa : Env Γ → a.denote → Prop}
     {Q : Env Γ → t.denote → Prop} {Be Bbody : ℕ} (he : SOK P (RE e) Qe Be)
     (hSome : ∀ ρ x, P ρ → Qe ρ (some x) → Qa ρ x) (hn : SOK (fun ρ => P ρ ∧ Qe ρ none) (RC n) Q Bbody)
     (hs : SOK (fun ρ' => P (envTl ρ') ∧ Qa (envTl ρ') (envHd ρ')) (RC s) (fun ρ' y => Q (envTl ρ') y) Bbody) :
-    SOK P (RC (.caseOpt e n s)) Q
-      (Be + Bbody) := by
+    SOK P (RC (.caseOpt e n s)) Q (Be + Bbody) := by
   by_cases hq : LQF e
-  · have he0 : lC (K := K) (decT := decT) (I := I) (.caseOpt e n s) =
-        .caseOpt (RX e) (lC (K := K) (decT := decT) (I := I) n)
-          (lC (K := K) (decT := decT) (I := I) s) := by
-      have hq' : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX e) = true := hq
-      change (if qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX e) then _ else _) = _
-      simp only [hq', ↓reduceIte]
-    have hns : noSamp isSamplePt (Comp.caseOpt (RX e) (lC (K := K) (decT := decT) (I := I) n)
-          (lC (K := K) (decT := decT) (I := I) s)) = true := by
-      simp [noSamp, lC_noSamp]
-    have hcomp : RC (.caseOpt e n s) = .caseOpt (RX e) (RC n) (RC s) := reSamp_drop_eq (I := I) hw0 he0 _ hns
-    rw [hcomp]
-    refine { fits := ?_, post := ?_, dyn := ?_ }
-    · intro ρ hp hρ
-      have re := qFree_extract hq he hp hρ
-      have hve := exprFitsW_val w enc e ρ hρ re.1
-      refine ⟨(exprFitsW_liftReX C K Dh encPt encT decT lam enc e ρ).mpr re.1, ?_⟩
-      rw [liftReX_eval]
-      cases hx : e.eval ρ with
-      | none => exact hn.fits ρ ⟨hp, by simpa [hx] using re.2.1⟩ hρ
-      | some x =>
-        rw [hx] at hve
-        exact hs.fits (.cons x ρ) ⟨hp, hSome ρ x hp (by simpa [hx] using re.2.1)⟩ ⟨hve, hρ⟩
-    · intro ρ hp hρ y hy
-      have re := qFree_extract hq he hp hρ
-      have hve := exprFitsW_val w enc e ρ hρ re.1
-      dsimp only [wireEval] at hy
-      rw [liftReX_eval] at hy
-      cases hx : e.eval ρ with
-      | none =>
-        rw [hx] at hy; exact hn.post ρ ⟨hp, by simpa [hx] using re.2.1⟩ hρ y hy
-      | some x =>
-        rw [hx] at hy hve
-        exact hs.post (.cons x ρ) ⟨hp, hSome ρ x hp (by simpa [hx] using re.2.1)⟩ ⟨hve, hρ⟩ y hy
-    · intro ρ hp hρ
-      have re := qFree_extract hq he hp hρ
-      have hve := exprFitsW_val w enc e ρ hρ re.1
-      exact SessLiftSOK.dynX_caseOpt_le A Wd (RX e) _ _ ρ
-        ((exprWork_liftReX C K Dh encPt encT decT lam Wd.f e ρ).trans_le re.2.2)
-        (fun hx => hn.dyn ρ ⟨hp, by rw [liftReX_eval] at hx; simpa [hx] using re.2.1⟩ hρ)
-        (fun x hx => by
-          rw [liftReX_eval] at hx; rw [hx] at hve
-          exact hs.dyn (.cons x ρ) ⟨hp, hSome ρ x hp (by simpa [hx] using re.2.1)⟩ ⟨hve, hρ⟩)
+  · exact Fig8LiftReSOK.SessOK.liftRe_caseOpt e hq
+      (fun ρ hp hρ => let re := qFree_extract hq he hp hρ
+        ⟨re.1, re.2.2, fun x hx => hSome ρ x hp (hx ▸ re.2.1)⟩)
+      (sessOK_conseq_fits hn fun ρ h hρ => ⟨h.1, h.2 ▸ (qFree_extract hq he h.1 hρ).2.1⟩)
+      hs
   · have he1 := lE_noSamp (K := K) (decT := decT) (I := I) e
     have hn1 := lC_noSamp (K := K) (decT := decT) (I := I) n
     have hs1 := lC_noSamp (K := K) (decT := decT) (I := I) s
@@ -1509,96 +1516,32 @@ theorem liftReC_caseOpt {Γ : List (Ty (atomicSig ℓ Pt))} {a t : Ty (atomicSig
       have he0 : lC (K := K) (decT := decT) (I := I) (.caseOpt e n s) =
           .bind (lE (K := K) (decT := decT) (I := I) e)
             (.caseOpt (.var .zero) (lC (K := K) (decT := decT) (I := I) n).wk1
-              ((lC (K := K) (decT := decT) (I := I) s).renameM
-                (liftRen (fun ⦃_⦄ v => .succ v)))) := by
+              ((lC (K := K) (decT := decT) (I := I) s).renameM (liftRen (fun ⦃_⦄ v => .succ v)))) := by
         have hqf : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX e) = false := Bool.eq_false_iff.mpr hq
         change (if qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX e) then _ else _) = _
         simp only [hqf, Bool.false_eq_true, ↓reduceIte]
-      have hns : noSamp isSamplePt (.bind (lE (K := K) (decT := decT) (I := I) e) (.caseOpt (.var .zero)
-              (lC (K := K) (decT := decT) (I := I) n).wk1
-              ((lC (K := K) (decT := decT) (I := I) s).renameM
-                (liftRen (fun ⦃_⦄ v => .succ v))))) = true := by
-        simp [noSamp, he1, hnw, hsw]
-      refine (reSamp_drop_eq (I := I) hw0 he0 _ hns).trans ?_
+      refine (reSamp_drop_eq (I := I) hw0 he0 _ (by simp [noSamp, he1, hnw, hsw])).trans ?_
       change Comp.bind _ (Comp.caseOpt (.var .zero) _ _) = _
       congr 1; congr 1
       · exact reSamp_drop_ren hw0 (Δ := .opt a :: Γ) (fun _ v => .succ v) _ hn1 hnw
       · exact reSamp_drop_ren hw0 (Δ := a :: .opt a :: Γ) (liftRen (fun _ v => .succ v)) _ hs1 hsw
     rw [hcomp]
-    refine SessOK.bind he
-      ((SessOK.caseOpt (w := w) (enc := enc) (A := A) (W := Wd) (e := .var .zero) (Be := 0)
-        (Qa := fun ρ' x => Qa (envTl ρ') x)
-        (fun ρ' h _ => ⟨by trivial, le_rfl, fun x hx => by
-          have hv : envHd ρ' = some x := by rw [← env_eval_var0 ρ']; exact hx
-          exact hSome _ x h.1 (by simpa [hv] using h.2)⟩)
-        ((sessOK_wk1 hn).conseq
-          (fun ρ' h => ⟨h.1.1, by
-            have hv : envHd ρ' = none := by rw [← env_eval_var0 ρ']; exact h.2
-            simpa [hv] using h.1.2⟩)
-          (fun _ _ _ hy => hy) le_rfl)
-        (hs.renameM (liftRen (fun ⦃_⦄ v => .succ v)) fun ρ'' h hρ'' => by
-          rcases ρ'' with _ | ⟨x, _ | ⟨_, ρ⟩⟩
-          exact ⟨.cons x ρ, ⟨h.1.1, h.2⟩, ⟨hρ''.1, hρ''.2.2⟩,
-            fun _ v => by cases v <;> rfl, fun _ hy => hy⟩)) <~ (Nat.zero_add Bbody).le)
+    exact bind_caseOpt_var0 he hSome hn hs
 
 theorem liftReC_caseSum {Γ : List (Ty (atomicSig ℓ Pt))} {a b t : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop}
-    {e : Expr (AOp) Γ (.sum a b)} {l : Comp (AOp) (withAtomicSmp I) (a :: Γ) t}
-    {r : Comp (AOp) (withAtomicSmp I) (b :: Γ) t} {Qe : Env Γ → a.denote ⊕ b.denote → Prop}
+    {e : Expr AOp Γ (.sum a b)} {l : Comp AOp (withAtomicSmp I) (a :: Γ) t}
+    {r : Comp AOp (withAtomicSmp I) (b :: Γ) t} {Qe : Env Γ → a.denote ⊕ b.denote → Prop}
     {Qa : Env Γ → a.denote → Prop} {Qb : Env Γ → b.denote → Prop} {Q : Env Γ → t.denote → Prop} {Be Bbody : ℕ}
     (he : SOK P (RE e) Qe Be) (hInl : ∀ ρ x, P ρ → Qe ρ (Sum.inl x) → Qa ρ x)
     (hInr : ∀ ρ y, P ρ → Qe ρ (Sum.inr y) → Qb ρ y) (hl : SOK (fun ρ' => P (envTl ρ') ∧ Qa (envTl ρ') (envHd ρ'))
       (RC l) (fun ρ' z => Q (envTl ρ') z) Bbody)
     (hr : SOK (fun ρ' => P (envTl ρ') ∧ Qb (envTl ρ') (envHd ρ')) (RC r) (fun ρ' z => Q (envTl ρ') z) Bbody) :
-    SOK P (RC (.caseSum e l r)) Q
-      (Be + Bbody) := by
+    SOK P (RC (.caseSum e l r)) Q (Be + Bbody) := by
   by_cases hq : LQF e
-  · have he0 : lC (K := K) (decT := decT) (I := I) (.caseSum e l r) =
-        .caseSum (RX e) (lC (K := K) (decT := decT) (I := I) l)
-          (lC (K := K) (decT := decT) (I := I) r) := by
-      have hq' : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX e) = true := hq
-      change (if qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX e) then _ else _) = _
-      simp only [hq', ↓reduceIte]
-    have hns : noSamp isSamplePt (Comp.caseSum (RX e) (lC (K := K) (decT := decT) (I := I) l)
-          (lC (K := K) (decT := decT) (I := I) r)) = true := by
-      simp [noSamp, lC_noSamp]
-    have hcomp : RC (.caseSum e l r) = .caseSum (RX e) (RC l) (RC r) := reSamp_drop_eq (I := I) hw0 he0 _ hns
-    rw [hcomp]
-    refine { fits := ?_, post := ?_, dyn := ?_ }
-    · intro ρ hp hρ
-      have re := qFree_extract hq he hp hρ
-      have hve := exprFitsW_val w enc e ρ hρ re.1
-      refine ⟨(exprFitsW_liftReX C K Dh encPt encT decT lam enc e ρ).mpr re.1, ?_⟩
-      rw [liftReX_eval]
-      cases hx : e.eval ρ with
-      | inl x =>
-        rw [hx] at hve
-        exact hl.fits (.cons x ρ) ⟨hp, hInl ρ x hp (by simpa [hx] using re.2.1)⟩ ⟨hve, hρ⟩
-      | inr y =>
-        rw [hx] at hve
-        exact hr.fits (.cons y ρ) ⟨hp, hInr ρ y hp (by simpa [hx] using re.2.1)⟩ ⟨hve, hρ⟩
-    · intro ρ hp hρ z hz
-      have re := qFree_extract hq he hp hρ
-      have hve := exprFitsW_val w enc e ρ hρ re.1
-      dsimp only [wireEval] at hz
-      rw [liftReX_eval] at hz
-      cases hx : e.eval ρ with
-      | inl x =>
-        rw [hx] at hz hve
-        exact hl.post (.cons x ρ) ⟨hp, hInl ρ x hp (by simpa [hx] using re.2.1)⟩ ⟨hve, hρ⟩ z hz
-      | inr y =>
-        rw [hx] at hz hve
-        exact hr.post (.cons y ρ) ⟨hp, hInr ρ y hp (by simpa [hx] using re.2.1)⟩ ⟨hve, hρ⟩ z hz
-    · intro ρ hp hρ
-      have re := qFree_extract hq he hp hρ
-      have hve := exprFitsW_val w enc e ρ hρ re.1
-      exact SessLiftSOK.dynX_caseSum_le A Wd (RX e) _ _ ρ
-        ((exprWork_liftReX C K Dh encPt encT decT lam Wd.f e ρ).trans_le re.2.2)
-        (fun x hx => by
-          rw [liftReX_eval] at hx; rw [hx] at hve
-          exact hl.dyn (.cons x ρ) ⟨hp, hInl ρ x hp (by simpa [hx] using re.2.1)⟩ ⟨hve, hρ⟩)
-        (fun y hy => by
-          rw [liftReX_eval] at hy; rw [hy] at hve
-          exact hr.dyn (.cons y ρ) ⟨hp, hInr ρ y hp (by simpa [hy] using re.2.1)⟩ ⟨hve, hρ⟩)
+  · exact Fig8LiftReSOK.SessOK.liftRe_caseSum e hq
+      (fun ρ hp hρ => let re := qFree_extract hq he hp hρ
+        ⟨re.1, re.2.2, fun x hx => hInl ρ x hp (hx ▸ re.2.1), fun y hy => hInr ρ y hp (hy ▸ re.2.1)⟩)
+      hl hr
   · have he1 := lE_noSamp (K := K) (decT := decT) (I := I) e
     have hl1 := lC_noSamp (K := K) (decT := decT) (I := I) l
     have hr1 := lC_noSamp (K := K) (decT := decT) (I := I) r
@@ -1606,88 +1549,37 @@ theorem liftReC_caseSum {Γ : List (Ty (atomicSig ℓ Pt))} {a b t : Ty (atomicS
     have hrw := noSamp_lift1 (b := .sum a b) _ hr1
     have hcomp : RC (.caseSum e l r) = .bind (RE e) (.caseSum (.var .zero) ((RC l).renameM
               (liftRen (fun ⦃_⦄ v => .succ v)))
-            ((RC r).renameM
-              (liftRen (fun ⦃_⦄ v => .succ v)))) := by
+            ((RC r).renameM (liftRen (fun ⦃_⦄ v => .succ v)))) := by
       have he0 : lC (K := K) (decT := decT) (I := I) (.caseSum e l r) =
           .bind (lE (K := K) (decT := decT) (I := I) e)
-            (.caseSum (.var .zero) ((lC (K := K) (decT := decT) (I := I) l).renameM
-                (liftRen (fun ⦃_⦄ v => .succ v)))
-              ((lC (K := K) (decT := decT) (I := I) r).renameM
-                (liftRen (fun ⦃_⦄ v => .succ v)))) := by
+            (.caseSum (.var .zero) ((lC (K := K) (decT := decT) (I := I) l).renameM (liftRen (fun ⦃_⦄ v => .succ v)))
+              ((lC (K := K) (decT := decT) (I := I) r).renameM (liftRen (fun ⦃_⦄ v => .succ v)))) := by
         have hqf : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX e) = false := Bool.eq_false_iff.mpr hq
         change (if qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX e) then _ else _) = _
         simp only [hqf, Bool.false_eq_true, ↓reduceIte]
-      have hns : noSamp isSamplePt (.bind (lE (K := K) (decT := decT) (I := I) e) (.caseSum (.var .zero)
-              ((lC (K := K) (decT := decT) (I := I) l).renameM (liftRen (fun ⦃_⦄ v => .succ v)))
-              ((lC (K := K) (decT := decT) (I := I) r).renameM
-                (liftRen (fun ⦃_⦄ v => .succ v))))) = true := by
-        simp [noSamp, he1, hlw, hrw]
-      refine (reSamp_drop_eq (I := I) hw0 he0 _ hns).trans ?_
+      refine (reSamp_drop_eq (I := I) hw0 he0 _ (by simp [noSamp, he1, hlw, hrw])).trans ?_
       change Comp.bind _ (Comp.caseSum (.var .zero) _ _) = _
       congr 1; congr 1
-      · exact reSamp_drop_ren hw0 (Δ := a :: .sum a b :: Γ)
-          (liftRen (fun _ v => .succ v)) _ hl1 hlw
-      · exact reSamp_drop_ren hw0 (Δ := b :: .sum a b :: Γ)
-          (liftRen (fun _ v => .succ v)) _ hr1 hrw
+      · exact reSamp_drop_ren hw0 (Δ := a :: .sum a b :: Γ) (liftRen (fun _ v => .succ v)) _ hl1 hlw
+      · exact reSamp_drop_ren hw0 (Δ := b :: .sum a b :: Γ) (liftRen (fun _ v => .succ v)) _ hr1 hrw
     rw [hcomp]
-    refine SessOK.bind he
-      ((SessOK.caseSum (w := w) (enc := enc) (A := A) (W := Wd) (e := .var .zero) (Be := 0)
-        (Qa := fun ρ' x => Qa (envTl ρ') x) (Qb := fun ρ' y => Qb (envTl ρ') y)
-        (fun ρ' h _ => ⟨by trivial, le_rfl,
-          fun x hx => by
-            have hv : envHd ρ' = Sum.inl x := by rw [← env_eval_var0 ρ']; exact hx
-            exact hInl _ x h.1 (by simpa [hv] using h.2),
-          fun y hy => by
-            have hv : envHd ρ' = Sum.inr y := by rw [← env_eval_var0 ρ']; exact hy
-            exact hInr _ y h.1 (by simpa [hv] using h.2)⟩)
-        (hl.renameM (liftRen (fun ⦃_⦄ v => .succ v)) fun ρ'' h hρ'' => by
-          rcases ρ'' with _ | ⟨x, _ | ⟨_, ρ⟩⟩
-          exact ⟨.cons x ρ, ⟨h.1.1, h.2⟩, ⟨hρ''.1, hρ''.2.2⟩, fun _ v => by cases v <;> rfl, fun _ hy => hy⟩)
-        (hr.renameM (liftRen (fun ⦃_⦄ v => .succ v)) fun ρ'' h hρ'' => by
-          rcases ρ'' with _ | ⟨y, _ | ⟨_, ρ⟩⟩
-          exact ⟨.cons y ρ, ⟨h.1.1, h.2⟩, ⟨hρ''.1, hρ''.2.2⟩,
-            fun _ v => by cases v <;> rfl, fun _ hy => hy⟩)) <~ (Nat.zero_add Bbody).le)
+    exact bind_caseSum_var0 he hInl hInr hl hr
 
-theorem liftReC_query {Γ : List (Ty (atomicSig ℓ Pt))} (g : I.Tag) {P : Env Γ → Prop} {e : Expr (AOp) Γ (I.dom g)}
+theorem liftReC_query {Γ : List (Ty (atomicSig ℓ Pt))} (g : I.Tag) {P : Env Γ → Prop} {e : Expr AOp Γ (I.dom g)}
     {Qe : Env Γ → (I.dom g).denote → Prop} {Q : Env Γ → (I.cod g).denote → Prop} {Be Bq : ℕ}
     (he : SOK P (RE e) Qe Be) (hwq : ∀ ρ x, P ρ → Qe ρ x → ValFitsW w enc (I.dom g) x →
       Wd.q (Sum.inr (Sum.inr g)) x ≤ Bq)
     (hans : ∀ ρ x y, P ρ → Qe ρ x → ValFitsW w enc (I.dom g) x →
       A (Sum.inr (Sum.inr g)) x y → ValFitsW w enc (I.cod g) y ∧ Q ρ y) :
-    SOK P
-      (RC
-        (Comp.query (I := withAtomicSmp I) g e)) Q (Be + Bq) := by
-  let gg : (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)).Tag :=
-    Sum.inr (Sum.inr g)
+    SOK P (RC (Comp.query (I := withAtomicSmp I) g e)) Q (Be + Bq) := by
   by_cases hq : LQF e
-  · have he0 : lC (K := K) (decT := decT) (I := I) (Comp.query (I := withAtomicSmp I) g e) =
-        Comp.query (I := sessPtIface ℓ Pt W C K Dh encPt encT decT lam I)
-          (Sum.inr (Sum.inr g)) (RX e) := by
-      have hq' : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX e) = true := hq
-      change (if qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX e) then _ else _) = _
-      simp only [hq', ↓reduceIte]
-      rfl
-    have hcomp : RC (Comp.query (I := withAtomicSmp I) g e) = .query gg (RX e) :=
-      reSamp_drop_eq (I := I) hw0 he0 _ rfl
-    rw [hcomp]
-    refine SessOK.query (w := w) (enc := enc) (A := A) (W := Wd)
-      (g := Sum.inr (Sum.inr g)) (RX e) (Be := Be) (Bq := Bq)
-      (fun ρ hp hρ => by
-        have re := qFree_extract hq he hp hρ
-        have hve := exprFitsW_val w enc e ρ hρ re.1
-        refine ⟨(exprFitsW_liftReX C K Dh encPt encT decT lam enc e ρ).mpr re.1,
-          (exprWork_liftReX C K Dh encPt encT decT lam Wd.f e ρ).trans_le re.2.2, ?_⟩
-        have hev : (RX e).eval ρ = e.eval ρ := liftReX_eval C K Dh encPt encT decT lam e ρ
-        change Wd.q (Sum.inr (Sum.inr g)) _ ≤ Bq
-        erw [hev]
-        exact hwq ρ (e.eval ρ) hp re.2.1 hve)
-      (fun ρ hp hρ y hy => by
-        have re := qFree_extract hq he hp hρ
-        have hve := exprFitsW_val w enc e ρ hρ re.1
-        have hev : (RX e).eval ρ = e.eval ρ := liftReX_eval C K Dh encPt encT decT lam e ρ
-        erw [hev] at hy
-        exact hans ρ (e.eval ρ) y hp re.2.1 hve hy)
+  · exact Fig8LiftReSOK.SessOK.liftRe_query g e hq
+      (fun ρ hp hρ =>
+        let re := qFree_extract hq he hp hρ
+        ⟨re.1, re.2.2, hwq ρ (e.eval ρ) hp re.2.1 (exprFitsW_val w enc e ρ hρ re.1)⟩)
+      (fun ρ hp hρ y hy =>
+        let re := qFree_extract hq he hp hρ
+        hans ρ (e.eval ρ) y hp re.2.1 (exprFitsW_val w enc e ρ hρ re.1) hy)
   · have he1 := lE_noSamp (K := K) (decT := decT) (I := I) e
     have he0 : lC (K := K) (decT := decT) (I := I) (Comp.query (I := withAtomicSmp I) g e) =
         .bind (lE (K := K) (decT := decT) (I := I) e)
@@ -1696,23 +1588,28 @@ theorem liftReC_query {Γ : List (Ty (atomicSig ℓ Pt))} (g : I.Tag) {P : Env �
       have hqf : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX e) = false := Bool.eq_false_iff.mpr hq
       change (if qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX e) then _ else _) = _
       simp only [hqf, Bool.false_eq_true, ↓reduceIte]
+    let gg : (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+        (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0)).Tag := Sum.inr (Sum.inr g)
     have hns : noSamp isSamplePt (.bind (lE (K := K) (decT := decT) (I := I) e)
           (Comp.query (I := sessPtIface ℓ Pt W C K Dh encPt encT decT lam I)
             (Sum.inr (Sum.inr g)) (.var .zero))) = true := by
       simp [noSamp, he1]
-    have hcomp : RC (Comp.query (I := withAtomicSmp I) g e) = .bind (RE e) (.query gg (.var .zero)) :=
+    have hcomp : RC (Comp.query (I := withAtomicSmp I) g e) =
+        .bind (RE e) (.query gg (.var .zero)) :=
       reSamp_drop_eq (I := I) hw0 he0 _ hns
     rw [hcomp]
-    refine SessOK.bind he
+    exact SessOK.bind he
       ((SessOK.query (w := w) (enc := enc) (A := A) (W := Wd) gg (.var .zero) (Be := 0) (Bq := Bq)
-        (fun ρ h hρ => by
-          rcases ρ with _ | ⟨x, ρ⟩; exact ⟨by trivial, le_rfl, hwq ρ x h.1 h.2 hρ.1⟩)
+        (fun ρ h hρ => by rcases ρ with _ | ⟨x, ρ⟩; exact ⟨by trivial, le_rfl, hwq ρ x h.1 h.2 hρ.1⟩)
         (fun ρ h hρ y hy => by rcases ρ with _ | ⟨x, ρ⟩; exact hans ρ x y h.1 h.2 hρ.1 hy)) <~ (Nat.zero_add Bq).le)
 
-theorem liftReC_sample_pt {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop} {e : Expr (AOp) Γ .unit}
-    {Qe : Env Γ → Unit → Prop} {Q : Env Γ → Pt → Prop} {Be Bq : ℕ} (he : SOK P (RE e) Qe Be) (hwq : ∀ ρ, P ρ →
+/-- `sample .pt` rule for `liftReC` preserving the argument postcondition `Qe ρ ()`. -/
+theorem liftReC_sample_pt_qe {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop} {e : Expr AOp Γ .unit}
+    {Qe : Env Γ → Unit → Prop} {Q : Env Γ → Pt → Prop} {Be Bq : ℕ} (he : SOK P (RE e) Qe Be)
+    (hwq : ∀ ρ, P ρ → Qe ρ () →
       Wd.q (Sum.inr (Sum.inl ⟨UniformSamplerTag.base AtomicUnifBase.pt, rfl⟩)) () ≤ Bq)
-    (hans : ∀ ρ y, P ρ → A (Sum.inr (Sum.inl ⟨UniformSamplerTag.base AtomicUnifBase.pt, rfl⟩)) () y →
+    (hans : ∀ ρ y, P ρ → Qe ρ () →
+      A (Sum.inr (Sum.inl ⟨UniformSamplerTag.base AtomicUnifBase.pt, rfl⟩)) () y →
       ValFitsW w enc (.base .pt) y ∧ Q ρ y) :
     SOK P (RC (Comp.sample (I := withAtomicSmp I) (UniformSamplerTag.base AtomicUnifBase.pt) e))
       Q (Be + Bq) := by
@@ -1723,12 +1620,10 @@ theorem liftReC_sample_pt {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Pr
   · have he0 : lC (K := K) (decT := decT) (I := I)
         (Comp.sample (I := withAtomicSmp I) (UniformSamplerTag.base AtomicUnifBase.pt) e) =
         Comp.query (I := sessPtIface ℓ Pt W C K Dh encPt encT decT lam I)
-          (Sum.inr (Sum.inl ⟨UniformSamplerTag.base AtomicUnifBase.pt, rfl⟩))
-          (RX e) := by
+          (Sum.inr (Sum.inl ⟨UniformSamplerTag.base AtomicUnifBase.pt, rfl⟩)) (RX e) := by
       have hq' : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX e) = true := hq
       change (if qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX e) then _ else _) = _
-      simp only [hq', ↓reduceIte]
-      rfl
+      simp only [hq', ↓reduceIte]; rfl
     have hcomp : RC (Comp.sample (I := withAtomicSmp I) (UniformSamplerTag.base AtomicUnifBase.pt) e) =
         .query gg (RX e) :=
       reSamp_drop_eq (I := I) hw0 he0 _ rfl
@@ -1738,8 +1633,8 @@ theorem liftReC_sample_pt {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Pr
         let re := qFree_extract hq he hp hρ
         ⟨(exprFitsW_liftReX C K Dh encPt encT decT lam enc e ρ).mpr re.1,
          (exprWork_liftReX C K Dh encPt encT decT lam Wd.f e ρ).trans_le re.2.2,
-         hwq ρ hp⟩)
-      (fun ρ hp _ y hy => hans ρ y hp hy)
+         hwq ρ hp re.2.1⟩)
+      (fun ρ hp hρ y hy => hans ρ y hp (qFree_extract hq he hp hρ).2.1 hy)
   · have he1 := lE_noSamp (K := K) (decT := decT) (I := I) e
     have he0 : lC (K := K) (decT := decT) (I := I)
         (Comp.sample (I := withAtomicSmp I) (UniformSamplerTag.base AtomicUnifBase.pt) e) =
@@ -1751,8 +1646,7 @@ theorem liftReC_sample_pt {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Pr
       simp only [hqf, Bool.false_eq_true, ↓reduceIte]
     have hns : noSamp isSamplePt (.bind (lE (K := K) (decT := decT) (I := I) e)
           (Comp.query (I := sessPtIface ℓ Pt W C K Dh encPt encT decT lam I)
-            (Sum.inr (Sum.inl ⟨UniformSamplerTag.base AtomicUnifBase.pt, rfl⟩)) (.var .zero))) =
-        true := by
+            (Sum.inr (Sum.inl ⟨UniformSamplerTag.base AtomicUnifBase.pt, rfl⟩)) (.var .zero))) = true := by
       simp [noSamp, he1]
     have hcomp : RC (Comp.sample (I := withAtomicSmp I) (UniformSamplerTag.base AtomicUnifBase.pt) e) =
         .bind (RE e) (.query gg (.var .zero)) :=
@@ -1760,8 +1654,17 @@ theorem liftReC_sample_pt {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Pr
     rw [hcomp]
     exact SessOK.bind he
       ((SessOK.query (w := w) (enc := enc) (A := A) (W := Wd) gg (.var .zero) (Be := 0) (Bq := Bq)
-        (fun ρ h _ => ⟨by trivial, le_rfl, hwq (envTl ρ) h.1⟩)
-        (fun ρ h _ y hy => hans (envTl ρ) y h.1 hy)) <~ (Nat.zero_add Bq).le)
+        (fun ρ h _ => ⟨by trivial, le_rfl, hwq (envTl ρ) h.1 h.2⟩)
+        (fun ρ h _ y hy => hans (envTl ρ) y h.1 h.2 hy)) <~ (Nat.zero_add Bq).le)
+
+theorem liftReC_sample_pt {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop} {e : Expr AOp Γ .unit}
+    {Qe : Env Γ → Unit → Prop} {Q : Env Γ → Pt → Prop} {Be Bq : ℕ} (he : SOK P (RE e) Qe Be) (hwq : ∀ ρ, P ρ →
+      Wd.q (Sum.inr (Sum.inl ⟨UniformSamplerTag.base AtomicUnifBase.pt, rfl⟩)) () ≤ Bq)
+    (hans : ∀ ρ y, P ρ → A (Sum.inr (Sum.inl ⟨UniformSamplerTag.base AtomicUnifBase.pt, rfl⟩)) () y →
+      ValFitsW w enc (.base .pt) y ∧ Q ρ y) :
+    SOK P (RC (Comp.sample (I := withAtomicSmp I) (UniformSamplerTag.base AtomicUnifBase.pt) e))
+      Q (Be + Bq) :=
+  liftReC_sample_pt_qe he (fun ρ hp _ => hwq ρ hp) (fun ρ y hp _ hy => hans ρ y hp hy)
 
 theorem liftReC_sample_bool_unit {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop} {Bs : ℕ}
     (hs : ∀ ρ, P ρ → Wd.s UniformSamplerTag.bool () ≤ Bs) : SOK P (RC
@@ -1784,31 +1687,48 @@ theorem liftReC_sample_bv256_unit {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env �
     (UniformSamplerTag.base AtomicBaseUnif.bv256) .unit (Be := 0) (Bs := Bs)
     (fun ρ hp _ => ⟨by trivial, le_rfl, hs ρ hp⟩) (fun _ _ _ y _ => ⟨hfit y, trivial⟩)) <~ (Nat.zero_add Bs).le
 
+theorem liftReC_iter {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)}
+    {P : Env Γ → Prop} (n : ℕ) (hn : Fits w n) (Inv : Env Γ → ℕ → t.denote → Prop) {Be Bb : ℕ}
+    {e : Expr AOp Γ t} {body : Comp AOp (withAtomicSmp I) (t :: Γ) t}
+    (he : SOK P (RE e) (fun ρ v => Inv ρ 0 v) Be)
+    (hb : ∀ j < n, SOK (fun ρ' => P (envTl ρ') ∧ Inv (envTl ρ') j (envHd ρ')) (RC body)
+      (fun ρ' y => Inv (envTl ρ') (j + 1) y) Bb) :
+    SOK P (RC (.iter n e body)) (fun ρ y => Inv ρ n y) (Be + n * Bb) := by
+  by_cases hq : LQF e
+  · exact Fig8LiftReSOK.SessOK.liftRe_iter n e Inv hn hq
+      (fun ρ hp hρ => let re := qFree_extract hq he hp hρ; ⟨re.1, re.2.2, re.2.1⟩) hb
+  · have he1 := lE_noSamp (K := K) (decT := decT) (I := I) e
+    have hb1 := lC_noSamp (K := K) (decT := decT) (I := I) body
+    have hbw := noSamp_lift1 (b := t) _ hb1
+    have hcomp : RC (.iter n e body) = .bind (RE e)
+        (.iter n (.var .zero) ((RC body).renameM (liftRen (fun ⦃_⦄ v => .succ v)))) := by
+      have he0 : lC (K := K) (decT := decT) (I := I) (.iter n e body) =
+          .bind (lE (K := K) (decT := decT) (I := I) e)
+            (.iter n (.var .zero) ((lC (K := K) (decT := decT) (I := I) body).renameM
+              (liftRen (fun ⦃_⦄ v => .succ v)))) := by
+        have hqf : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX e) = false := Bool.eq_false_iff.mpr hq
+        change (if qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX e) then _ else _) = _
+        simp only [hqf, Bool.false_eq_true, ↓reduceIte]
+      refine (reSamp_drop_eq (I := I) hw0 he0 _ (by simp [noSamp, he1, hbw])).trans ?_
+      change Comp.bind _ (Comp.iter n (.var .zero) _) = _
+      congr 1; congr 1
+      exact reSamp_drop_ren hw0 (Δ := t :: t :: Γ) (liftRen (fun _ v => .succ v)) _ hb1 hbw
+    rw [hcomp]
+    exact (SessOK.bind he (SessOK.iter (Be := 0) (Bb := Bb) n (e := (.var .zero : Expr _ (t :: Γ) t)) _
+      (fun ρ' j v => Inv (envTl ρ') j v) hn
+      (fun ρ' hp _ => by rcases ρ' with _ | ⟨v, ρ⟩; exact ⟨trivial, le_rfl, hp.2⟩)
+      (fun j hj => (sessOK_liftWk1 (hb j hj)).conseq
+        (fun _ h => ⟨h.1.1, h.2⟩) (fun _ _ _ h => h) le_rfl))) <~ (by omega)
+
 theorem liftReC_findM {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop} (Kc Mc : ℕ)
-    {el : Expr (AOp) Γ (.list a)} {p : Comp (AOp) (withAtomicSmp I) (a :: Γ) .bool}
+    {el : Expr AOp Γ (.list a)} {p : Comp AOp (withAtomicSmp I) (a :: Γ) .bool}
     {ElemOK : Env Γ → a.denote → Prop} {Bl Bp : ℕ} (hKc : Fits w Kc) (hl : SOK P (RE el)
       (fun ρ (v : List a.denote) => (v.take Kc).length ≤ Mc ∧ ∀ x ∈ v.take Kc, ElemOK ρ x) Bl)
     (hp : SOK (fun ρ' => P (envTl ρ') ∧ ElemOK (envTl ρ') (envHd ρ')) (RC p) (fun _ _ => True) Bp) :
-    SOK P (RC (.findM Kc el p))
-      (fun ρ y => ∀ x, y = some x → ElemOK ρ x) (Bl + Mc * Bp) := by
+    SOK P (RC (.findM Kc el p)) (fun ρ y => ∀ x, y = some x → ElemOK ρ x) (Bl + Mc * Bp) := by
   by_cases hq : LQF el
-  · have he0 : lC (K := K) (decT := decT) (I := I) (.findM Kc el p) =
-        .findM Kc (RX el)
-          (lC (K := K) (decT := decT) (I := I) p) := by
-      have hq' : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX el) = true := hq
-      change (if qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX el) then _ else _) = _
-      simp only [hq', ↓reduceIte]
-    have hcomp : RC (.findM Kc el p) = .findM Kc (RX el) (RC p) :=
-      reSamp_drop_eq (I := I) hw0 he0 _ (lC_noSamp (I := I) p)
-    rw [hcomp]
-    exact SessOK.findM Kc Mc (RX el) _ hKc
-      (fun ρ hP hρ => by
-        have rl := qFree_extract hq hl hP hρ
-        refine ⟨(exprFitsW_liftReX C K Dh encPt encT decT lam enc el ρ).mpr rl.1,
-          (exprWork_liftReX C K Dh encPt encT decT lam Wd.f el ρ).trans_le rl.2.2, ?_, ?_⟩
-        · rw [liftReX_eval]; exact rl.2.1.1
-        · rw [liftReX_eval]; exact rl.2.1.2)
-      hp
+  · exact Fig8LiftReSOK.SessOK.liftRe_findM Kc Mc el hKc hq
+      (fun ρ hP hρ => let rl := qFree_extract hq hl hP hρ; ⟨rl.1, rl.2.2, rl.2.1.1, rl.2.1.2⟩) hp
   · have hel := lE_noSamp (K := K) (decT := decT) (I := I) el
     have hp1 := lC_noSamp (K := K) (decT := decT) (I := I) p
     have hpw := noSamp_lift1 (b := .list a) _ hp1
@@ -1817,54 +1737,32 @@ theorem liftReC_findM {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ
       have he0 : lC (K := K) (decT := decT) (I := I) (.findM Kc el p) =
           .bind (lE (K := K) (decT := decT) (I := I) el)
             (.findM Kc (.var .zero) ((lC (K := K) (decT := decT) (I := I) p).renameM
-                (liftRen (fun ⦃_⦄ v => .succ v)))) := by
+              (liftRen (fun ⦃_⦄ v => .succ v)))) := by
         have hqf : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX el) = false := Bool.eq_false_iff.mpr hq
         change (if qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX el) then _ else _) = _
         simp only [hqf, Bool.false_eq_true, ↓reduceIte]
-      have hns : noSamp isSamplePt (.bind (lE (K := K) (decT := decT) (I := I) el) (.findM Kc (.var .zero)
-              ((lC (K := K) (decT := decT) (I := I) p).renameM
-                (liftRen (fun ⦃_⦄ v => .succ v))))) = true := by
-        simp [noSamp, hel, hpw]
-      refine (reSamp_drop_eq (I := I) hw0 he0 _ hns).trans ?_
+      refine (reSamp_drop_eq (I := I) hw0 he0 _ (by simp [noSamp, hel, hpw])).trans ?_
       change Comp.bind _ (Comp.findM Kc (.var .zero) _) = _
       congr 1; congr 1
       exact reSamp_drop_ren hw0 (Δ := a :: .list a :: Γ) (liftRen (fun _ v => .succ v)) _ hp1 hpw
     rw [hcomp]
-    refine SessOK.bind hl
+    exact SessOK.bind hl
       ((SessOK.findM (w := w) (enc := enc) (A := A) (W := Wd) Kc Mc (.var .zero) _
         (Bl := 0) (ElemOK := fun ρ' x => ElemOK (envTl ρ') x) hKc
         (fun ρ' h _ => ⟨by trivial, le_rfl, by rw [env_eval_var0]; exact h.2.1,
           by rw [env_eval_var0]; exact h.2.2⟩)
-        (hp.renameM (liftRen (fun ⦃_⦄ v => .succ v)) fun ρ'' h hρ'' => by
-          rcases ρ'' with _ | ⟨x, _ | ⟨_, ρ⟩⟩
-          exact ⟨.cons x ρ, ⟨h.1.1, h.2⟩, ⟨hρ''.1, hρ''.2.2⟩,
-            fun _ v => by cases v <;> rfl, fun _ _ => trivial⟩)) <~ (Nat.zero_add _).le)
+        ((sessOK_liftWk1 hp).conseq (fun _ h => ⟨h.1.1, h.2⟩) (fun _ _ _ _ => trivial) le_rfl))
+        <~ (Nat.zero_add _).le)
 
 theorem liftReC_anyM {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop} (Kc Mc : ℕ)
-    {el : Expr (AOp) Γ (.list a)} {p : Comp (AOp) (withAtomicSmp I) (a :: Γ) .bool}
+    {el : Expr AOp Γ (.list a)} {p : Comp AOp (withAtomicSmp I) (a :: Γ) .bool}
     {ElemOK : Env Γ → a.denote → Prop} {Bl Bp : ℕ} (hKc : Fits w Kc) (hl : SOK P (RE el)
       (fun ρ (v : List a.denote) => (v.take Kc).length ≤ Mc ∧ ∀ x ∈ v.take Kc, ElemOK ρ x) Bl)
     (hp : SOK (fun ρ' => P (envTl ρ') ∧ ElemOK (envTl ρ') (envHd ρ')) (RC p) (fun _ _ => True) Bp) :
-    SOK P (RC (.anyM Kc el p))
-      (fun _ _ => True) (Bl + Mc * Bp) := by
+    SOK P (RC (.anyM Kc el p)) (fun _ _ => True) (Bl + Mc * Bp) := by
   by_cases hq : LQF el
-  · have he0 : lC (K := K) (decT := decT) (I := I) (.anyM Kc el p) =
-        .anyM Kc (RX el)
-          (lC (K := K) (decT := decT) (I := I) p) := by
-      have hq' : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX el) = true := hq
-      change (if qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX el) then _ else _) = _
-      simp only [hq', ↓reduceIte]
-    have hcomp : RC (.anyM Kc el p) = .anyM Kc (RX el) (RC p) :=
-      reSamp_drop_eq (I := I) hw0 he0 _ (lC_noSamp (I := I) p)
-    rw [hcomp]
-    exact SessOK.anyM Kc Mc (RX el) _ hKc
-      (fun ρ hP hρ => by
-        have rl := qFree_extract hq hl hP hρ
-        refine ⟨(exprFitsW_liftReX C K Dh encPt encT decT lam enc el ρ).mpr rl.1,
-          (exprWork_liftReX C K Dh encPt encT decT lam Wd.f el ρ).trans_le rl.2.2, ?_, ?_⟩
-        · rw [liftReX_eval]; exact rl.2.1.1
-        · rw [liftReX_eval]; exact rl.2.1.2)
-      hp
+  · exact Fig8LiftReSOK.SessOK.liftRe_anyM Kc Mc el hKc hq
+      (fun ρ hP hρ => let rl := qFree_extract hq hl hP hρ; ⟨rl.1, rl.2.2, rl.2.1.1, rl.2.1.2⟩) hp
   · have hel := lE_noSamp (K := K) (decT := decT) (I := I) el
     have hp1 := lC_noSamp (K := K) (decT := decT) (I := I) p
     have hpw := noSamp_lift1 (b := .list a) _ hp1
@@ -1873,28 +1771,22 @@ theorem liftReC_anyM {Γ : List (Ty (atomicSig ℓ Pt))} {a : Ty (atomicSig ℓ 
       have he0 : lC (K := K) (decT := decT) (I := I) (.anyM Kc el p) =
           .bind (lE (K := K) (decT := decT) (I := I) el)
             (.anyM Kc (.var .zero) ((lC (K := K) (decT := decT) (I := I) p).renameM
-                (liftRen (fun ⦃_⦄ v => .succ v)))) := by
+              (liftRen (fun ⦃_⦄ v => .succ v)))) := by
         have hqf : qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX el) = false := Bool.eq_false_iff.mpr hq
         change (if qFree (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (RX el) then _ else _) = _
         simp only [hqf, Bool.false_eq_true, ↓reduceIte]
-      have hns : noSamp isSamplePt (.bind (lE (K := K) (decT := decT) (I := I) el) (.anyM Kc (.var .zero)
-              ((lC (K := K) (decT := decT) (I := I) p).renameM
-                (liftRen (fun ⦃_⦄ v => .succ v))))) = true := by
-        simp [noSamp, hel, hpw]
-      refine (reSamp_drop_eq (I := I) hw0 he0 _ hns).trans ?_
+      refine (reSamp_drop_eq (I := I) hw0 he0 _ (by simp [noSamp, hel, hpw])).trans ?_
       change Comp.bind _ (Comp.anyM Kc (.var .zero) _) = _
       congr 1; congr 1
       exact reSamp_drop_ren hw0 (Δ := a :: .list a :: Γ) (liftRen (fun _ v => .succ v)) _ hp1 hpw
     rw [hcomp]
-    refine SessOK.bind hl
+    exact SessOK.bind hl
       ((SessOK.anyM (w := w) (enc := enc) (A := A) (W := Wd) Kc Mc (.var .zero) _
         (Bl := 0) (ElemOK := fun ρ' x => ElemOK (envTl ρ') x) hKc
         (fun ρ' h _ => ⟨by trivial, le_rfl, by rw [env_eval_var0]; exact h.2.1,
           by rw [env_eval_var0]; exact h.2.2⟩)
-        (hp.renameM (liftRen (fun ⦃_⦄ v => .succ v)) fun ρ'' h hρ'' => by
-          rcases ρ'' with _ | ⟨x, _ | ⟨_, ρ⟩⟩
-          exact ⟨.cons x ρ, ⟨h.1.1, h.2⟩, ⟨hρ''.1, hρ''.2.2⟩,
-            fun _ v => by cases v <;> rfl, fun _ _ => trivial⟩)) <~ (Nat.zero_add _).le)
+        ((sessOK_liftWk1 hp).conseq (fun _ h => ⟨h.1.1, h.2⟩) (fun _ _ _ _ => trivial) le_rfl))
+        <~ (Nat.zero_add _).le)
 
 end Core
 

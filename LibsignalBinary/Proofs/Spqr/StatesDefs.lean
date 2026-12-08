@@ -39,7 +39,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.StatesDefs
 
 open Arm64
-open Carbon (
+open AtomSep (
   AbiSpec SepProp Dfrac Entails
   ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   sepExists_elim sepExists_intro sepConj_mono_left sepConj_mono_right
@@ -410,19 +410,7 @@ theorem polyEncoderTag64Own_entails_polyEncoderOwn (block : BitVec 64 → Nat �
       ptsToUninit ptr size ∗
       heap physAfter slotsAvail
 
-@[simp]
-theorem dropGlueSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (ptr : BitVec 64) (size : Nat) (ownPred : SepProp)
-    (physAvail slotsAvail stackNeed : Nat) :
-    (dropGlueSpec heap ptr size ownPred physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem dropGlueSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (ptr : BitVec 64) (size : Nat) (ownPred : SepProp)
-    (physAvail slotsAvail stackNeed : Nat) :
-    (dropGlueSpec heap ptr size ownPred physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropGlueSpec
 
 /-- `PolynomialError` 1-byte discriminant matching `PolyBase.polyErrorByte`. -/
 @[expose] def polyErrTagByte : PolynomialError → BitVec 8
@@ -450,23 +438,7 @@ theorem dropGlueSpec_frameX30 (heap : Nat → Nat → SepProp)
       ptsToUninit selfPtr 0x190 ∗
       heap physAfter slotsAfter
 
-@[simp]
-theorem polyEncoderIntoPbCallSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (outPtr selfPtr : BitVec 64) (enc : PolyEncoder)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (polyEncoderIntoPbCallSpec heap block outPtr selfPtr enc
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem polyEncoderIntoPbCallSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (outPtr selfPtr : BitVec 64) (enc : PolyEncoder)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (polyEncoderIntoPbCallSpec heap block outPtr selfPtr enc
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyEncoderIntoPbCallSpec
 
 /-- Parameterized contract for `PolyDecoder::into_pb(outPtr @ x0, selfPtr @ x1)`. -/
 @[expose] def polyDecoderIntoPbCallSpec (heap : Nat → Nat → SepProp)
@@ -488,23 +460,7 @@ theorem polyEncoderIntoPbCallSpec_frameX30 (heap : Nat → Nat → SepProp)
       ptsToUninit selfPtr 0x190 ∗
       heap physAfter slotsAfter
 
-@[simp]
-theorem polyDecoderIntoPbCallSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (outPtr selfPtr : BitVec 64) (dec : PolyDecoder)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (polyDecoderIntoPbCallSpec heap block outPtr selfPtr dec
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem polyDecoderIntoPbCallSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (outPtr selfPtr : BitVec 64) (dec : PolyDecoder)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (polyDecoderIntoPbCallSpec heap block outPtr selfPtr dec
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyDecoderIntoPbCallSpec
 
 /-- Output predicate for `PolyEncoder::from_pb(outPtr @ x0, pbPtr @ x1)`. -/
 @[expose] def PolyEncoderFromPbOutOwn (block : BitVec 64 → Nat → SepProp)
@@ -539,25 +495,7 @@ theorem polyDecoderIntoPbCallSpec_frameX30 (heap : Nat → Nat → SepProp)
       ptsToUninit pbPtr 0x38 ∗
       heap physAfter slotsAfter
 
-@[simp]
-theorem polyEncoderFromPbCallSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (outPtr pbPtr : BitVec 64) (pb : ProtoPolynomialEncoder)
-    (res : Except PolynomialError PolyEncoder)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (polyEncoderFromPbCallSpec heap block outPtr pbPtr pb res
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem polyEncoderFromPbCallSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (outPtr pbPtr : BitVec 64) (pb : ProtoPolynomialEncoder)
-    (res : Except PolynomialError PolyEncoder)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (polyEncoderFromPbCallSpec heap block outPtr pbPtr pb res
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyEncoderFromPbCallSpec
 
 /-- Output predicate for `PolyDecoder::from_pb(outPtr @ x0, pbPtr @ x1)`. -/
 @[expose] def PolyDecoderFromPbOutOwn (block : BitVec 64 → Nat → SepProp)
@@ -592,25 +530,7 @@ theorem polyEncoderFromPbCallSpec_frameX30 (heap : Nat → Nat → SepProp)
       ptsToUninit pbPtr 0x28 ∗
       heap physAfter slotsAfter
 
-@[simp]
-theorem polyDecoderFromPbCallSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (outPtr pbPtr : BitVec 64) (pb : ProtoPolynomialDecoder)
-    (res : Except PolynomialError PolyDecoder)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (polyDecoderFromPbCallSpec heap block outPtr pbPtr pb res
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem polyDecoderFromPbCallSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (outPtr pbPtr : BitVec 64) (pb : ProtoPolynomialDecoder)
-    (res : Except PolynomialError PolyDecoder)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (polyDecoderFromPbCallSpec heap block outPtr pbPtr pb res
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyDecoderFromPbCallSpec
 
 /-- Parameterized contract for `Authenticator::from_pb(outPtr @ x0, pbPtr @ x1)`:
 borrows `ProtoAuthenticatorOwn` (`pbPtr` at `dq`) and clones both `Vec<u8>` keys into `outPtr`. -/
@@ -633,23 +553,7 @@ borrows `ProtoAuthenticatorOwn` (`pbPtr` at `dq`) and clones both `Vec<u8>` keys
       ProtoAuthenticatorOwn block pbPtr dq pb ∗
       heap physAfter slotsAfter
 
-@[simp]
-theorem authFromPbCallSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (outPtr pbPtr : BitVec 64) (dq : Dfrac) (pb : ProtoAuthenticator)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (authFromPbCallSpec heap block outPtr pbPtr dq pb
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem authFromPbCallSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp)
-    (outPtr pbPtr : BitVec 64) (dq : Dfrac) (pb : ProtoAuthenticator)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (authFromPbCallSpec heap block outPtr pbPtr dq pb
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames authFromPbCallSpec
 
 /-- ABI contract for `States::into_pb(selfPtr @ x0, sretPtr @ x8)` (`spqrStatesIntoPbSym`). -/
 @[expose] def statesIntoPbSpec {F : ShaCompress}
@@ -672,23 +576,7 @@ theorem authFromPbCallSpec_frameX30 (heap : Nat → Nat → SepProp)
       ptsToUninit selfPtr 0x3a0 ∗
       heap physAfter slotsAfter
 
-@[simp]
-theorem statesIntoPbSpec_frameX16 {F : ShaCompress}
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr sretPtr : BitVec 64) (st : States spqrPolyApi (spqrAuthApi F))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (statesIntoPbSpec heap block selfPtr sretPtr st
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem statesIntoPbSpec_frameX30 {F : ShaCompress}
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr sretPtr : BitVec 64) (st : States spqrPolyApi (spqrAuthApi F))
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (statesIntoPbSpec heap block selfPtr sretPtr st
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames statesIntoPbSpec
 
 /-- ABI contract for `States::from_pb(pbPtr @ x0, sretPtr @ x8)` (`spqrStatesFromPbSym`). -/
 @[expose] def statesFromPbSpec (F : ShaCompress)
@@ -712,22 +600,6 @@ theorem statesIntoPbSpec_frameX30 {F : ShaCompress}
       ptsToUninit pbPtr 0xe0 ∗
       heap physAfter slotsAfter
 
-@[simp]
-theorem statesFromPbSpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (pbPtr sretPtr : BitVec 64) (pb : V1State)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (statesFromPbSpec F heap block pbPtr sretPtr pb
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem statesFromPbSpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (pbPtr sretPtr : BitVec 64) (pb : V1State)
-    (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat) :
-    (statesFromPbSpec F heap block pbPtr sretPtr pb
-      physAvail slotsAvail physNeed slotsNeed stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames statesFromPbSpec
 
 end LibsignalBinary.Proofs.Spqr.StatesDefs

@@ -64,10 +64,8 @@ open Symbolic.Swarm.CREF.CliPure.TR.RecvDecStepAt
 open Symbolic.Swarm.CREF.TR.RecvDecStep.SkippedVarKnownCk (SkippedVarConcl)
 
 /-- Skipped-key public-key dispatch supply predicate. -/
-@[expose] def SkippedPkDispatchAtKPure
-    (interpretation : ExternInterpretation)
-    (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics)
-    (g : Ghost) (ms₁ : List Move) (_τ₁ : List MachineEvent) : Prop :=
+@[expose] def SkippedPkDispatchAtKPure (interpretation : ExternInterpretation)
+    (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms₁ : List Move) (_τ₁ : List MachineEvent) : Prop :=
   ∀ (p : Participant) (stateIdx₀ : Nat) (body ptBytes : HwBytes) (m : SignalMessage) (st₀ st_prov : TRState)
     (t₀ pk seed k_own : DY.Bytes) (msg₀ : TRSignalMsg) (rIdx srcIdx skIdx : Nat),
     SignalMessage.tryFrom protoSignalCodec body = .ok m →
@@ -94,8 +92,7 @@ open Symbolic.Swarm.CREF.TR.RecvDecStep.SkippedVarKnownCk (SkippedVarConcl)
       gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st_prov.peerIk st_prov.myIk msg₀.wire) →
     st_prov.peerIk.AttackerKnows (runTraceMoves r₀ ms₁) →
     st_prov.myIk.AttackerKnows (runTraceMoves r₀ ms₁) →
-    interpretation aesCbcDecryptSymbol
-      [m.ciphertext, gamma interpretation S g (trMsgKeys k_own seed).cipherKey,
+    interpretation aesCbcDecryptSymbol [m.ciphertext, gamma interpretation S g (trMsgKeys k_own seed).cipherKey,
        (gamma interpretation S g (trMsgKeys k_own seed).iv).take 16] = some ptBytes →
     ∃ (t₁ : DY.Bytes) (msg₁ : TRSignalMsg),
       t₁ ∈ recvRepresentations interpretation r₀ S g ms₁ body ∧ parseTrSignalMsg t₁ = some msg₁ ∧
@@ -106,8 +103,7 @@ open Symbolic.Swarm.CREF.TR.RecvDecStep.SkippedVarKnownCk (SkippedVarConcl)
         AuthenticDecryptRepB3AtSt interpretation r₀ S g ms₁ body ptBytes t₁ msg₁ st_prov salt seed ∧
         gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st_prov.peerIk st_prov.myIk msg₁.wire) =
           gamma interpretation S g (computeMac (trMsgKeys salt seed).macKey st_prov.peerIk st_prov.myIk msg₁.wire) ∧
-        interpretation aesCbcDecryptSymbol
-          [m.ciphertext, gamma interpretation S g (trMsgKeys salt seed).cipherKey,
+        interpretation aesCbcDecryptSymbol [m.ciphertext, gamma interpretation S g (trMsgKeys salt seed).cipherKey,
            (gamma interpretation S g (trMsgKeys salt seed).iv).take 16] = some ptBytes)
 
 /-- Byte-chain reselection obligation at `(r₀, S, g, ms₁, τ₁)`. -/
@@ -132,8 +128,7 @@ open Symbolic.Swarm.CREF.TR.RecvDecStep.SkippedVarKnownCk (SkippedVarConcl)
     k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms₁) st₀ msg₀ →
     body.drop (body.length - 8) =
       gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st₀.peerIk st₀.myIk msg₀.wire) →
-    ∃ (t₁ : DY.Bytes) (msg₁ : TRSignalMsg),
-      t₁ ∈ recvRepresentations interpretation r₀ S g ms₁ body ∧
+    ∃ (t₁ : DY.Bytes) (msg₁ : TRSignalMsg), t₁ ∈ recvRepresentations interpretation r₀ S g ms₁ body ∧
       parseTrSignalMsg t₁ = some msg₁ ∧ msg₁.version = messageVersion ∧
       msg₁.ratchetKey = c.ratchetKey ∧ msg₁.counter = msg₀.counter ∧
       recvSeed st₀ msg₁ = some seed ∧
@@ -157,8 +152,7 @@ theorem rcv_byteChainReselectAt_of_c16
 @[expose] def RcvSkippedNotJunkSeedProvAt
     (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics)
     (g : Ghost) (ms₁ : List Move) : Prop :=
-  ∀ (p : Participant) (st₀ st_prov : TRState) (m : SignalMessage) (pk seed : DY.Bytes)
-    (rIdx srcIdx skIdx : Nat),
+  ∀ (p : Participant) (st₀ st_prov : TRState) (m : SignalMessage) (pk seed : DY.Bytes) (rIdx srcIdx skIdx : Nat),
     st_prov ∈ availableStates r₀ (runTraceMoves r₀ ms₁) →
     (∀ msg, msg.version = messageVersion → msg.ratchetKey = pk →
       msg.counter = UInt32.ofBitVec m.counter → recvSeed st_prov msg = some seed) →
@@ -167,16 +161,14 @@ theorem rcv_byteChainReselectAt_of_c16
     gamma interpretation S g pk = m.senderRatchetKey.bytes.toList →
     ¬TR.G1.JunkTR pk →
     TR.RkKnownOrInit (runTraceMoves r₀ ms₁) pk ∧
-    (∀ c₀ : RecvChain, recvChainFor st_prov.toDRState pk = some (c₀, true) →
-      ∃ (st₁_post : TRState) (c₁ : RecvChain),
+    (∀ c₀ : RecvChain, recvChainFor st_prov.toDRState pk = some (c₀, true) → ∃ (st₁_post : TRState) (c₁ : RecvChain),
         st₁_post ∈ availableStates r₀ (runTraceMoves r₀ ms₁) ∧
         c₁ ∈ st₁_post.recv ∧ c₁.ratchetKey = pk ∧
         DY.X25519.isLowOrderKey ((gamma interpretation S g pk).map BitVec.toNat) = false)
 
 theorem rcv_skippedNotJunkSeedProvAt_of_notLowAll
     {interpretation : ExternInterpretation} {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ms₁ : List Move}
-    (hreach : (runTraceMoves r₀ ms₁).Reachable reachability)
+    {g : Ghost} {ms₁ : List Move} (hreach : (runTraceMoves r₀ ms₁).Reachable reachability)
     (hlow : TR.RecvRkNotLowAll interpretation S g r₀ ms₁) :
     RcvSkippedNotJunkSeedProvAt interpretation r₀ S g ms₁ := by
   intro p st₀ _st_prov m pk seed rIdx srcIdx skIdx _hst_prov _hseed_m hlog _hγ_pk _hJunk
@@ -193,23 +185,18 @@ theorem rcv_skippedNotJunkSeedProvAt_of_notLowAll
 theorem rcv_g1_authentic_or_seed_known
     (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
-    (b ptext : HwBytes) (parsed : SignalMessage)
-    (hSkel : TR.G1.HonestSkelUniq interpretation r₀ S g ms)
+    (b ptext : HwBytes) (parsed : SignalMessage) (hSkel : TR.G1.HonestSkelUniq interpretation r₀ S g ms)
     (hABS' : TR.G1.G1cAttackerBuiltSeedExcl' interpretation r₀ S g ms)
     (hreach : (runTraceMoves r₀ ms).Reachable reachability)
-    (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed)
-    (t₀ : DY.Bytes) (msg₀ : TRSignalMsg)
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
+    (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed) (t₀ : DY.Bytes) (msg₀ : TRSignalMsg)
+    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
     (hNotCol : ¬RecvCollision interpretation r₀ S g ms t₀)
     (st₀ : TRState) (hst₀ : st₀ ∈ availableStates r₀ (runTraceMoves r₀ ms))
     (mkSeed : DY.Bytes) (hseed : recvSeed st₀ msg₀ = some mkSeed)
     (k_own : DY.Bytes) (hk_own : k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms) st₀ msg₀)
-    (hMacBytes : b.drop (b.length - 8) =
-      gamma interpretation S g
+    (hMacBytes : b.drop (b.length - 8) = gamma interpretation S g
         (computeMac (trMsgKeys k_own mkSeed).macKey st₀.peerIk st₀.myIk msg₀.wire))
-    (hDecOk : interpretation aesCbcDecryptSymbol
-      [parsed.ciphertext,
+    (hDecOk : interpretation aesCbcDecryptSymbol [parsed.ciphertext,
        gamma interpretation S g (trMsgKeys k_own mkSeed).cipherKey,
        (gamma interpretation S g (trMsgKeys k_own mkSeed).iv).take 16] = some ptext) :
     mkSeed.AttackerKnows (runTraceMoves r₀ ms) ∨
@@ -223,10 +210,8 @@ theorem rcv_g1_authentic_or_seed_known
       ns_s, pn_s, hmac_eq, htrunc_ak, hsh_inp⟩ := hCaseB
     let wire_s := trHonestWireMsg (DY.DiffieHellman.dhPk a_s) ns_s pn_s
       (DY.SymEnc.symEnc (trMsgKeys pqSalt_s seed_s).cipherKey (trMsgKeys pqSalt_s seed_s).iv m_s) pqMsg_s
-    let inp₀ := hmac (trMsgKeys pqSalt_s seed_s).macKey
-      (DY.Concat.concat myIk_s (DY.Concat.concat peerIk_s wire_s))
-    have hDecOk_salt₁ : interpretation aesCbcDecryptSymbol
-        [parsed.ciphertext,
+    let inp₀ := hmac (trMsgKeys pqSalt_s seed_s).macKey (DY.Concat.concat myIk_s (DY.Concat.concat peerIk_s wire_s))
+    have hDecOk_salt₁ : interpretation aesCbcDecryptSymbol [parsed.ciphertext,
          gamma interpretation S g (trMsgKeys salt₁ mkSeed).cipherKey,
          (gamma interpretation S g (trMsgKeys salt₁ mkSeed).iv).take 16] = some ptext := by
       rw [hTripleEq.1, hTripleEq.2.2]
@@ -242,25 +227,18 @@ theorem rcv_g1_authentic_or_seed_known
   · exact TR.G1.g1c_own_key_branch' interpretation r₀ S g ms b ptext hABS' hreach
       t₀ msg₀ ht₀ hparse₀ hNotCol st₀ hst₀ mkSeed hseed k_own hCaseC
 
-theorem rcv_skippedVar_of_rk_eq
-    (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
+theorem rcv_skippedVar_of_rk_eq (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
-    (body ptBytes : HwBytes) (m : SignalMessage) (st₀ : TRState)
-    (t₀ pk seed k_own : DY.Bytes) (msg₀ : TRSignalMsg)
+    (body ptBytes : HwBytes) (m : SignalMessage) (st₀ : TRState) (t₀ pk seed k_own : DY.Bytes) (msg₀ : TRSignalMsg)
     (hSkel : TR.G1.HonestSkelUniq interpretation r₀ S g ms)
     (hABS' : TR.G1.G1cAttackerBuiltSeedExcl' interpretation r₀ S g ms)
     (hreach : (runTraceMoves r₀ ms).Reachable reachability)
     (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms body)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (hver₀ : msg₀.version = messageVersion)
-    (hctr₀ : msg₀.counter = UInt32.ofBitVec m.counter)
-    (hNotCol : ¬RecvCollision interpretation r₀ S g ms t₀)
-    (hst₀ : st₀ ∈ availableStates r₀ (runTraceMoves r₀ ms))
-    (hrk₀ : msg₀.ratchetKey = pk)
-    (hseed : recvSeed st₀ msg₀ = some seed)
-    (hk_own : k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms) st₀ msg₀)
-    (hMacBytes : body.drop (body.length - 8) =
+    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms body) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
+    (hver₀ : msg₀.version = messageVersion) (hctr₀ : msg₀.counter = UInt32.ofBitVec m.counter)
+    (hNotCol : ¬RecvCollision interpretation r₀ S g ms t₀) (hst₀ : st₀ ∈ availableStates r₀ (runTraceMoves r₀ ms))
+    (hrk₀ : msg₀.ratchetKey = pk) (hseed : recvSeed st₀ msg₀ = some seed)
+    (hk_own : k_own ∈ ownKeys r₀ (runTraceMoves r₀ ms) st₀ msg₀) (hMacBytes : body.drop (body.length - 8) =
       gamma interpretation S g (computeMac (trMsgKeys k_own seed).macKey st₀.peerIk st₀.myIk msg₀.wire))
     (hDecOk : interpretation aesCbcDecryptSymbol
       [m.ciphertext, gamma interpretation S g (trMsgKeys k_own seed).cipherKey,
@@ -271,12 +249,10 @@ theorem rcv_skippedVar_of_rk_eq
       hreach htry t₀ msg₀ ht₀ hparse₀ hNotCol st₀ hst₀ seed hseed k_own hk_own hMacBytes hDecOk⟩
 
 theorem rcv_hPkDNR_of_reselect
-    {interpretation : ExternInterpretation}
-    (hEq : ExternCryptoLawsHold interpretation)
+    {interpretation : ExternInterpretation} (hEq : ExternCryptoLawsHold interpretation)
     {r₀ : ProtocolSetup} (_hwf : ProtocolSetupWF r₀) {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool}
-    {g' : Ghost} {ms₁ : List Move} {τ₁ : List MachineEvent}
-    (_hc : CleanBy interpretation r₀ S who ok g' ms₁ τ₁)
+    {g' : Ghost} {ms₁ : List Move} {τ₁ : List MachineEvent} (_hc : CleanBy interpretation r₀ S who ok g' ms₁ τ₁)
     (hSkel : TR.G1.HonestSkelUniq interpretation r₀ S g' ms₁)
     (hABS' : TR.G1.G1cAttackerBuiltSeedExcl' interpretation r₀ S g' ms₁)
     (hRes : RcvByteChainReselectAt interpretation r₀ S g' ms₁ τ₁) :
@@ -288,8 +264,7 @@ theorem rcv_hPkDNR_of_reselect
     Symbolic.Swarm.CREF.TR.FreshSigma.at?_eq_some_of_getLocalState_some hst₀_get
   have hst₀ : st₀ ∈ availableStates r₀ (runTraceMoves r₀ ms₁) :=
     TR.G1.mem_availableStates_of_trStateStoredAt r₀ ms₁ hst₀_at
-  have hseed_kdf : ∃ ck, seed = (DY.Libsignal.TripleRatchet.kdfCk ck).2 :=
-    exists_kdfCk_of_consumeMessageKey hcons₀
+  have hseed_kdf : ∃ ck, seed = (DY.Libsignal.TripleRatchet.kdfCk ck).2 := exists_kdfCk_of_consumeMessageKey hcons₀
   have hResel : c.ratchetKey.AttackerKnows (runTraceMoves r₀ ms₁) →
       SkippedVarConcl interpretation r₀ S g' ms₁ body ptBytes m st₀ c.ratchetKey seed k_own := by
     intro hrkK

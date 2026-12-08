@@ -36,9 +36,9 @@ namespace LibsignalBinary.Proofs.Cli.StoresSessionPreKey3
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac SepProp SepPersistent Entails Reaches fdCredit fsEntries
+open AtomSep (AbiSpec AbiCallOk Dfrac SepProp SepPersistent Entails Reaches fdCredit fsEntries
   ptsTo ptsToU64 ptsToU128 ptsToUninit ptsTo_append ptsToUninit_add sepExists_intro pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost)
 open VerifiedLibraries.MuslRust (memcpyAtom memcpyUninitSpec memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30
@@ -75,13 +75,13 @@ attribute [local simp]
 private theorem leBytes64_len (w : BitVec 64) : (leBytes64 w).length = 8 := rfl
 private theorem leBytes128_len (q : BitVec 128) : (leBytes128 q).length = 16 := rfl
 private theorem readSlice_leBytes64_pair (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice Arm64.leBytes64; rfl
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice Arm64.leBytes64; rfl
 private theorem ldp_pair_fst (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
   rw [readSlice_leBytes64_pair]; simp
 private theorem ldp_pair_snd (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
   rw [readSlice_leBytes64_pair]; simp
 
 private theorem ptsTo_append_full (p : BitVec 64) (bs1 bs2 : List (BitVec 8))
@@ -224,15 +224,7 @@ local macro "free_empty_vec_cbz_cont" capV:ident bufV:ident paV:term:max saV:ter
     m.Heap (physAvail - (2 * DECIMAL_PHYS + DIR_GET_PHYS + putPhys))
       (slotsAvail - (2 * DECIMAL_SLOTS + DIR_GET_SLOTS + putSlots))
 
-theorem removePreKeyPollSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64)
-    (dqP dqF : Dfrac) (ent : _) (db : _) (ch : _) (id : BitVec 32) (pa sa : Nat) :
-    (removePreKeyPollSpec m sretPtr pinBoxPtr selfPtr pathPtr dqP dqF ent db ch id pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem removePreKeyPollSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64)
-    (dqP dqF : Dfrac) (ent : _) (db : _) (ch : _) (id : BitVec 32) (pa sa : Nat) :
-    (removePreKeyPollSpec m sretPtr pinBoxPtr selfPtr pathPtr dqP dqF ent db ch id pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames removePreKeyPollSpec
 
 set_option hygiene false in
 local macro "remove_pre_key_prologue" : tactic => `(tactic| (
@@ -381,7 +373,7 @@ private theorem remove_pre_key_poll_nonempty_ok {onExit : ProcessOutcome → Pro
           sep_rw [hev]; exact Entails.rfl) ?_
         have hput_pre : growReq ≤ MAX_MALLOC_REQ ∧ putPhys ≤ p3 ∧ putSlots ≤ s3 :=
           ⟨hgrow, by dsimp +zetaDelta only at *; omega, by dsimp +zetaDelta only at *; omega⟩
-        sym_call (hintra.dir_put_string_ok selfPtr pathPtr ((rb.sp - 192#64) + 72#64) ((rb.sp - 192#64) + 24#64)
+        sym_call (hintra.dir_put_string_ok trivial selfPtr pathPtr ((rb.sp - 192#64) + 72#64) ((rb.sp - 192#64) + 24#64)
           dirBytes.length changed nm [] p3 s3)
         sym_steps; sym_stack_free
         refine Reaches.mono_pre (by
@@ -450,14 +442,7 @@ theorem one_time_pre_key_files_remove_pre_key_poll_atom_ok {onExit : ProcessOutc
     m.Heap (physAvail - (ADDR_TEXT_PHYS + DIR_GET_PHYS + sessCodecPhys))
       (slotsAvail - (ADDR_TEXT_SLOTS + DIR_GET_SLOTS + sessCodecSlots))
 
-theorem loadSessionPollSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sd : _) (sdb : _) (sr pb sf pp ap : BitVec 64) (dD dP dA dF : Dfrac)
-    (ent : _) (db : _) (ch : _) (nm : _) (dev : BitVec 8) (pa sa cp cs : Nat) :
-    (loadSessionPollSpec m sd sdb sr pb sf pp ap dD dP dA dF ent db ch nm dev pa sa cp cs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem loadSessionPollSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sd : _) (sdb : _) (sr pb sf pp ap : BitVec 64) (dD dP dA dF : Dfrac)
-    (ent : _) (db : _) (ch : _) (nm : _) (dev : BitVec 8) (pa sa cp cs : Nat) :
-    (loadSessionPollSpec m sd sdb sr pb sf pp ap dD dP dA dF ent db ch nm dev pa sa cp cs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames loadSessionPollSpec
 
 set_option hygiene false in
 local macro "load_session_prologue" : tactic => `(tactic| (
@@ -525,8 +510,8 @@ private theorem load_session_poll_none_ok {onExit : ProcessOutcome → Prop}
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
     {sessEnc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8))}
     {sessDeserBounded : List (BitVec 8) → Prop} {sessSerBounded : List (List (BitVec 8)) → Option ProtoSessionData → Prop}
-    {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat} (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
-    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) (hintra : CliStoresIntraDeps onExit pl ctx m)
+    {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat} {allowDirPut : Prop} (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
+    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut)
     (sretPtr pinBoxPtr selfPtr pathPtr addrPtr : BitVec 64) (dqDir dqPath dqAddr dqFs : Dfrac)
     (entries : FsPath → Option FsEntry) (dirBytes : List (BitVec 8))
     (changed : List (List (BitVec 8) × List (BitVec 8))) (nameBytes : List (BitVec 8))
@@ -581,8 +566,8 @@ private theorem load_session_poll_empty_ok {onExit : ProcessOutcome → Prop}
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
     {sessEnc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8))}
     {sessDeserBounded : List (BitVec 8) → Prop} {sessSerBounded : List (List (BitVec 8)) → Option ProtoSessionData → Prop}
-    {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat} (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
-    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) (hintra : CliStoresIntraDeps onExit pl ctx m)
+    {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat} {allowDirPut : Prop} (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
+    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut)
     (sretPtr pinBoxPtr selfPtr pathPtr addrPtr : BitVec 64) (dqDir dqPath dqAddr dqFs : Dfrac)
     (entries : FsPath → Option FsEntry) (dirBytes : List (BitVec 8))
     (changed : List (List (BitVec 8) × List (BitVec 8))) (nameBytes : List (BitVec 8))
@@ -654,8 +639,8 @@ private theorem load_session_poll_err_ok {onExit : ProcessOutcome → Prop} {pl 
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
     {sessEnc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8))}
     {sessDeserBounded : List (BitVec 8) → Prop} {sessSerBounded : List (List (BitVec 8)) → Option ProtoSessionData → Prop}
-    {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat} (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
-    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) (hintra : CliStoresIntraDeps onExit pl ctx m)
+    {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat} {allowDirPut : Prop} (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
+    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut)
     (sretPtr pinBoxPtr selfPtr pathPtr addrPtr : BitVec 64) (dqDir dqPath dqAddr dqFs : Dfrac)
     (entries : FsPath → Option FsEntry) (dirBytes : List (BitVec 8))
     (changed : List (List (BitVec 8) × List (BitVec 8))) (nameBytes : List (BitVec 8))
@@ -711,8 +696,8 @@ private theorem load_session_poll_ok_ok {onExit : ProcessOutcome → Prop} {pl :
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
     {sessEnc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8))}
     {sessDeserBounded : List (BitVec 8) → Prop} {sessSerBounded : List (List (BitVec 8)) → Option ProtoSessionData → Prop}
-    {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat} (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
-    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) (hintra : CliStoresIntraDeps onExit pl ctx m)
+    {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat} {allowDirPut : Prop} (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
+    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut)
     (sretPtr pinBoxPtr selfPtr pathPtr addrPtr : BitVec 64) (dqDir dqPath dqAddr dqFs : Dfrac)
     (entries : FsPath → Option FsEntry) (dirBytes : List (BitVec 8))
     (changed : List (List (BitVec 8) × List (BitVec 8))) (nameBytes : List (BitVec 8))
@@ -773,8 +758,8 @@ theorem session_files_load_session_poll_atom_ok {onExit : ProcessOutcome → Pro
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
     {sessEnc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8))}
     {sessDeserBounded : List (BitVec 8) → Prop} {sessSerBounded : List (List (BitVec 8)) → Option ProtoSessionData → Prop}
-    {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat} (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
-    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) (hintra : CliStoresIntraDeps onExit pl ctx m)
+    {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat} {allowDirPut : Prop} (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
+    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut)
     (sretPtr pinBoxPtr selfPtr pathPtr addrPtr : BitVec 64) (dqDir dqPath dqAddr dqFs : Dfrac)
     (entries : FsPath → Option FsEntry) (dirBytes : List (BitVec 8))
     (changed : List (List (BitVec 8) × List (BitVec 8))) (nameBytes : List (BitVec 8))

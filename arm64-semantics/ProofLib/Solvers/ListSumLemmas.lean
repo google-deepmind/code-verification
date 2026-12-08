@@ -30,7 +30,7 @@ register_simp_attr list_sum_simp
 
 public section
 
-namespace Carbon.Solvers
+namespace AtomSep.Solvers
 
 universe u v
 
@@ -181,4 +181,4 @@ theorem mem_map_le_sum {α : Type u} (xs : List α) (f : α → Nat) {x : α} (h
     f x ≤ (xs.map f).sum := by
   exact mem_le_sum (xs.map f) (List.mem_map_of_mem hx)
 
-end Carbon.Solvers
+end AtomSep.Solvers

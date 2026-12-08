@@ -34,12 +34,12 @@ namespace LibsignalBinary.Proofs.Crypto.Curve25519.ScalarPackBase
 
 open Arm64 (mapSimdLanes zipSimdLanes getSimdLane)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Reaches Entails emp
   ptsTo ptsToU128 pure_sepConj_elim_left pure_sepConj_intro_left
   sepExists_elim sepConj_mono sepConj_mono_left sepConj_mono_right pers_dup
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   LinkPlacement ObjDataAtom RODataAtomLoaded
   roDataAtomLoaded_noRelocs dataAtomRealizesSlice_bounds
 )
@@ -86,7 +86,7 @@ theorem with_roData_ptsTo {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     Reaches onExit pc (ctx ∗ R) post := by
   have hdup : (ctx ∗ R) ⊢ (ctx ∗ RODataAtomLoaded atom pl ∗ R) := by
     refine Entails.trans (sepConj_mono_left R (Entails.of_eq (pers_dup ctx))) ?_
-    rw [Carbon.sepConj_assoc]; exact sepConj_mono_right ctx (sepConj_mono_left R hro)
+    rw [AtomSep.sepConj_assoc]; exact sepConj_mono_right ctx (sepConj_mono_left R hro)
   have hb := roDataAtomLoaded_ptsTo_bounds (atom := atom) (pl := pl) hnorel hlen
   refine Reaches.mono_pre hdup ?_
   refine Reaches.mono_pre (sepConj_mono_right ctx (sepConj_mono_left R hb)) ?_
@@ -188,27 +188,27 @@ private theorem mask_hi128 (x y : BitVec 64) :
   · simp [hk128, hk64, BitVec.getLsbD_of_ge x k (by omega)]
 
 theorem lane8_even_eq_lane16 (v : BitVec 128) (j : Nat) :
-    Carbon.Pure.lane8 v (2 * j) = (Carbon.Pure.lane16 v j).truncate 8 := by
+    AtomSep.Pure.lane8 v (2 * j) = (AtomSep.Pure.lane16 v j).truncate 8 := by
   apply BitVec.eq_of_getLsbD_eq; intro k hk
-  rw [Carbon.Pure.getLsbD_lane8 v (2 * j) k hk]
+  rw [AtomSep.Pure.getLsbD_lane8 v (2 * j) k hk]
   simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, hk, decide_true, Bool.true_and]
-  rw [Carbon.Pure.getLsbD_lane16 v j k (by omega)]
+  rw [AtomSep.Pure.getLsbD_lane16 v j k (by omega)]
   congr 1; omega
 
 theorem lane16_even_eq_lane32 (v : BitVec 128) (j : Nat) :
-    Carbon.Pure.lane16 v (2 * j) = (Carbon.Pure.lane32 v j).truncate 16 := by
+    AtomSep.Pure.lane16 v (2 * j) = (AtomSep.Pure.lane32 v j).truncate 16 := by
   apply BitVec.eq_of_getLsbD_eq; intro k hk
-  rw [Carbon.Pure.getLsbD_lane16 v (2 * j) k hk]
+  rw [AtomSep.Pure.getLsbD_lane16 v (2 * j) k hk]
   simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, hk, decide_true, Bool.true_and]
-  rw [Carbon.Pure.getLsbD_lane32 v j k (by omega)]
+  rw [AtomSep.Pure.getLsbD_lane32 v j k (by omega)]
   congr 1; omega
 
 theorem lane32_even_eq_lane64 (v : BitVec 128) (j : Nat) :
-    Carbon.Pure.lane32 v (2 * j) = (Carbon.Pure.lane64 v j).truncate 32 := by
+    AtomSep.Pure.lane32 v (2 * j) = (AtomSep.Pure.lane64 v j).truncate 32 := by
   apply BitVec.eq_of_getLsbD_eq; intro k hk
-  rw [Carbon.Pure.getLsbD_lane32 v (2 * j) k hk]
+  rw [AtomSep.Pure.getLsbD_lane32 v (2 * j) k hk]
   simp only [BitVec.truncate_eq_setWidth, BitVec.getLsbD_setWidth, hk, decide_true, Bool.true_and]
-  rw [Carbon.Pure.getLsbD_lane64 v j k (by omega)]
+  rw [AtomSep.Pure.getLsbD_lane64 v j k (by omega)]
   congr 1; omega
 
 private theorem trunc8_trunc16_trunc32 (x : BitVec 64) :
@@ -220,26 +220,26 @@ private theorem trunc8_trunc16_trunc32 (x : BitVec 64) :
     64-bit lanes across `U0 .. U7` in order. -/
 theorem uzp1_tree_leBytes128 (U0 U1 U2 U3 U4 U5 U6 U7 : BitVec 128) :
     Arm64.leBytes128
-      (Carbon.Pure.simdUzp1_8
-        (Carbon.Pure.simdUzp1_16
-          (Carbon.Pure.simdUzp1_32 U0 U1)
-          (Carbon.Pure.simdUzp1_32 U2 U3))
-        (Carbon.Pure.simdUzp1_16
-          (Carbon.Pure.simdUzp1_32 U4 U5)
-          (Carbon.Pure.simdUzp1_32 U6 U7))) =
-      [(Carbon.Pure.lane64 U0 0).truncate 8, (Carbon.Pure.lane64 U0 1).truncate 8,
-       (Carbon.Pure.lane64 U1 0).truncate 8, (Carbon.Pure.lane64 U1 1).truncate 8,
-       (Carbon.Pure.lane64 U2 0).truncate 8, (Carbon.Pure.lane64 U2 1).truncate 8,
-       (Carbon.Pure.lane64 U3 0).truncate 8, (Carbon.Pure.lane64 U3 1).truncate 8,
-       (Carbon.Pure.lane64 U4 0).truncate 8, (Carbon.Pure.lane64 U4 1).truncate 8,
-       (Carbon.Pure.lane64 U5 0).truncate 8, (Carbon.Pure.lane64 U5 1).truncate 8,
-       (Carbon.Pure.lane64 U6 0).truncate 8, (Carbon.Pure.lane64 U6 1).truncate 8,
-       (Carbon.Pure.lane64 U7 0).truncate 8, (Carbon.Pure.lane64 U7 1).truncate 8] := by
+      (AtomSep.Pure.simdUzp1_8
+        (AtomSep.Pure.simdUzp1_16
+          (AtomSep.Pure.simdUzp1_32 U0 U1)
+          (AtomSep.Pure.simdUzp1_32 U2 U3))
+        (AtomSep.Pure.simdUzp1_16
+          (AtomSep.Pure.simdUzp1_32 U4 U5)
+          (AtomSep.Pure.simdUzp1_32 U6 U7))) =
+      [(AtomSep.Pure.lane64 U0 0).truncate 8, (AtomSep.Pure.lane64 U0 1).truncate 8,
+       (AtomSep.Pure.lane64 U1 0).truncate 8, (AtomSep.Pure.lane64 U1 1).truncate 8,
+       (AtomSep.Pure.lane64 U2 0).truncate 8, (AtomSep.Pure.lane64 U2 1).truncate 8,
+       (AtomSep.Pure.lane64 U3 0).truncate 8, (AtomSep.Pure.lane64 U3 1).truncate 8,
+       (AtomSep.Pure.lane64 U4 0).truncate 8, (AtomSep.Pure.lane64 U4 1).truncate 8,
+       (AtomSep.Pure.lane64 U5 0).truncate 8, (AtomSep.Pure.lane64 U5 1).truncate 8,
+       (AtomSep.Pure.lane64 U6 0).truncate 8, (AtomSep.Pure.lane64 U6 1).truncate 8,
+       (AtomSep.Pure.lane64 U7 0).truncate 8, (AtomSep.Pure.lane64 U7 1).truncate 8] := by
   have hr16 : List.range 16 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15] := rfl
-  rw [Carbon.Pure.leBytes128_eq_lanes8, Carbon.Pure.lanes8, hr16]
+  rw [AtomSep.Pure.leBytes128_eq_lanes8, AtomSep.Pure.lanes8, hr16]
   dsimp only [List.map]
-  simp (config := { decide := true }) only [Carbon.Pure.lane8_uzp1, lane8_even_eq_lane16,
-    Carbon.Pure.lane16_uzp1, lane16_even_eq_lane32, Carbon.Pure.lane32_uzp1,
+  simp (config := { decide := true }) only [AtomSep.Pure.lane8_uzp1, lane8_even_eq_lane16,
+    AtomSep.Pure.lane16_uzp1, lane16_even_eq_lane32, AtomSep.Pure.lane32_uzp1,
     lane32_even_eq_lane64, ↓reduceIte, trunc8_trunc16_trunc32]
 
 @[simp] theorem dup2d_eq_append (x : BitVec 64) :
@@ -310,8 +310,8 @@ theorem uzp1_tree_leBytes128 (U0 U1 U2 U3 U4 U5 U6 U7 : BitVec 128) :
   rw [zext128_eq_append x]; exact ins2d_1_append a1 a0 x
 
 @[simp] theorem zip1_2d_append (a1 a0 b1 b0 : BitVec 64) :
-    Carbon.Pure.simdZip1_64 (a1 ++ a0) (b1 ++ b0) = (b0 ++ a0) := by
-  apply Carbon.Pure.eq_of_lane64_eq; intro i hi
+    AtomSep.Pure.simdZip1_64 (a1 ++ a0) (b1 ++ b0) = (b0 ++ a0) := by
+  apply AtomSep.Pure.eq_of_lane64_eq; intro i hi
   rcases (by omega : i = 0 ∨ i = 1) with rfl | rfl <;> simp
 
 @[simp] theorem ext128_8_append (b1 b0 a1 a0 : BitVec 64) :
@@ -344,7 +344,7 @@ private theorem mask64_or_shift64 (u v : BitVec 128) :
 
 @[simp] theorem lane64_zipSimdLanes_64 (a1 a0 b1 b0 : BitVec 64)
     (f : BitVec 128 → BitVec 128 → BitVec 128) {i : Nat} (hi : i < 2) :
-    Carbon.Pure.lane64 (zipSimdLanes true 64 (a1 ++ a0) (b1 ++ b0) f) i =
+    AtomSep.Pure.lane64 (zipSimdLanes true 64 (a1 ++ a0) (b1 ++ b0) f) i =
       if i = 0 then (f (0#64 ++ a0) (0#64 ++ b0)).truncate 64
       else (f (0#64 ++ a1) (0#64 ++ b1)).truncate 64 := by
   have hzip : zipSimdLanes true 64 (a1 ++ a0) (b1 ++ b0) f =

@@ -45,11 +45,11 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.Top
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac AbiSpec AbiCallOk Reaches Entails ptsTo ptsToU64 ptsToUninit
+open AtomSep (SepProp SepPersistent Dfrac AbiSpec AbiCallOk Reaches Entails ptsTo ptsToU64 ptsToUninit
   ptsTo_uninit_of_full pers_dup sepConj_mono sepConj_mono_left sepConj_mono_right sepExists
   sepExists_intro sepExists_elim sepExists_mono pure_sepConj_elim_left pure_sepConj_intro_left
   bupd_frame_l bupd_frame_r bupd_sepExists)
-open Carbon.ObjLink (LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Common (p25519 edOrderL leBytesToNat natToLeBytes EdPoint edZero edBasepoint
   edAdd edNeg edSmul encodeEd fpAdd fpSub fpMul fpInv fpNeg recoverXEven)
 open VerifiedLibraries.MuslRust (MuslRustLeavesPlacement MuslRustLeavesCtx memcpyUninitSpec)
@@ -80,7 +80,8 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDefs (Ed51Point ed51Bytes l
 open LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsModelsDefs (fe51MulSpec fe51Pow2kSpec fe51Pow22501Spec
   edwardsCompressSym edwardsNegSym edwardsIsTorsionFreeSym edwardsVartimeDoubleScalarMulSym
   edwardsNegSpec edwardsIsTorsionFreeSpec edwardsVartimeDoubleScalarMulSpec)
-open LibsignalBinary.Proofs.Crypto.Curve25519.Edwards (EdwardsPlacement EdwardsLoadedCtx EdwardsContracts
+open LibsignalBinary.Proofs.Crypto.Curve25519.Edwards (EdwardsTorsionFreePlacement
+  EdwardsTorsionFreeCtx EdwardsPlacement EdwardsLoadedCtx EdwardsContracts
   roDataAtomLoaded_of_eq_addr edwards_memcpy_of_leaves edwards_holds)
 open LibsignalBinary.Proofs.Crypto.Curve25519.MontgomeryDefs (MontgomeryPlacement MontgomeryLoadedCtx
   montLadderLoopPure x25519LadderPure x25519Pure montToEdwardsPure montgomeryToEdwardsSym
@@ -105,6 +106,9 @@ open LibsignalBinary.Proofs.Crypto.Curve25519.ScalarMul (
 open LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Phase4RefBridge (DalekPrims dalekPrimsRef DalekPrimsSound dalekPrimsRef_sound)
 export LibsignalBinary.Proofs.HookDischarge.EdwardsPoint.Phase4RefBridge (DalekPrims dalekPrimsRef DalekPrimsSound dalekPrimsRef_sound)
 export LibsignalBinary.Proofs.Crypto.Curve25519.MontgomeryDefs (x25519Drop32CallSpec)
+export LibsignalBinary.Proofs.Crypto.Curve25519.Edwards (
+  EdwardsTorsionFreePlacement EdwardsTorsionFreeCtx
+)
 
 /-! ## 1. Static Placement (`Curve25519Placement`) & Primary Loaded Context (`Curve25519LoadedCtx`) -/
 
@@ -452,7 +456,8 @@ structure Curve25519Contracts (pl : LinkPlacement) : Prop where
     (uPtr sretPtr : BitVec 64) (dq : Dfrac) (u : List.Vector (BitVec 8) 32) (sign : BitVec 8), (ctx ⊢ Curve25519LoadedCtx pl) →
     AbiCallOk onExit (pl.symAddr montgomeryToEdwardsSym) ctx (montToEdRelCallSpec stackNeed uPtr sretPtr dq u sign)
   ed_torsion_free_ok : ∀ {onExit ctx} [SepPersistent ctx] {stackNeed : Nat} (_hstack : 4848 ≤ stackNeed := by decide)
-    (ptPtr : BitVec 64) (dq : Dfrac) (pt : List.Vector (BitVec 8) 160) (P : EdPoint), (ctx ⊢ Curve25519LoadedCtx pl) →
+    (ptPtr : BitVec 64) (dq : Dfrac) (pt : List.Vector (BitVec 8) 160) (P : EdPoint),
+    EdwardsTorsionFreePlacement pl → (ctx ⊢ Curve25519LoadedCtx pl) → (ctx ⊢ EdwardsTorsionFreeCtx pl) →
     (∀ dqM srcBs, AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dqM srcBs)) →
     AbiCallOk onExit (pl.symAddr edwardsIsTorsionFreeSym) ctx (edIsTorsionFreeRelCallSpec stackNeed ptPtr dq pt P)
   ed_compress_ok : ∀ {onExit ctx} [SepPersistent ctx] {stackNeed : Nat} (_hstack : 1552 ≤ stackNeed := by decide)
@@ -548,9 +553,9 @@ theorem curve25519_holds {pl : LinkPlacement} (hpl : Curve25519Placement pl) : C
         | some P =>
           dsimp only [optEd51PtsTo, MontToEdRelOutOwn]
           exact Entails.trans (sepConj_mono_left _ (sepConj_mono_right _ (pack_ed51Rep_out (sretPtr + 8#64) P))) (by sep_cancel)
-    ed_torsion_free_ok := fun hstack ptPtr dq pt P hctx hmc =>
+    ed_torsion_free_ok := fun hstack ptPtr dq pt P hplTf hctx hctxTf hmc =>
       abiCallOk_of_rep (fun rb => by dsimp only [edIsTorsionFreeRelCallSpec]; apply pure_sepConj_elim_left; intro hp; exact pure_entails_of hp.2.1)
-        fun p hbytes hval => (hed.is_torsion_free_ok ptPtr dq p P (Entails.trans hctx (curve25519LoadedCtx_edwards pl)) hmc).conseq hstack
+        fun p hbytes hval => (hed.is_torsion_free_ok ptPtr dq p P hplTf (Entails.trans hctx (curve25519LoadedCtx_edwards pl)) hctxTf hmc).conseq hstack
           (fun rb => by dsimp only [edIsTorsionFreeRelCallSpec, edwardsIsTorsionFreeSpec]; rw [hbytes]
                         apply pure_sepConj_elim_left; rintro ⟨hx0, _, _, hbnd⟩; exact pure_sepConj_intro_left ⟨hx0, hval, hbnd⟩ Entails.rfl)
           (fun _ rb' => by dsimp only [edIsTorsionFreeRelCallSpec, edwardsIsTorsionFreeSpec]; rw [hbytes]
@@ -621,9 +626,11 @@ theorem curve25519_holds {pl : LinkPlacement} (hpl : Curve25519Placement pl) : C
 theorem Curve25519Contracts.ed_torsion_free_leaves_ok {pl : LinkPlacement} (c : Curve25519Contracts pl)
     {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx] {stackNeed : Nat} (hstack : 4848 ≤ stackNeed := by decide)
     (hmusl : MuslRustLeavesPlacement pl) (hleaves : ctx ⊢ MuslRustLeavesCtx pl)
-    (ptPtr : BitVec 64) (dq : Dfrac) (pt : List.Vector (BitVec 8) 160) (P : EdPoint) (hctx : ctx ⊢ Curve25519LoadedCtx pl) :
+    (ptPtr : BitVec 64) (dq : Dfrac) (pt : List.Vector (BitVec 8) 160) (P : EdPoint)
+    (hplTf : EdwardsTorsionFreePlacement pl)
+    (hctx : ctx ⊢ Curve25519LoadedCtx pl) (hctxTf : ctx ⊢ EdwardsTorsionFreeCtx pl) :
     AbiCallOk onExit (pl.symAddr edwardsIsTorsionFreeSym) ctx (edIsTorsionFreeRelCallSpec stackNeed ptPtr dq pt P) :=
-  c.ed_torsion_free_ok hstack ptPtr dq pt P hctx (edwards_memcpy_of_leaves hmusl hleaves)
+  c.ed_torsion_free_ok hstack ptPtr dq pt P hplTf hctx hctxTf (edwards_memcpy_of_leaves hmusl hleaves)
 
 theorem Curve25519Contracts.ed_dsmb_leaves_ok {pl : LinkPlacement} (c : Curve25519Contracts pl)
     {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx] {stackNeed : Nat} (hstack : 5008 ≤ stackNeed := by decide)

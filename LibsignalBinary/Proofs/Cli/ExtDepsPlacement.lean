@@ -36,12 +36,12 @@ namespace LibsignalBinary.Proofs.Cli.ExtDepsPlacement
 
 open Arm64
 open Arm64.Process (ElfImage ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs ExecAt Reaches
   CodeAtomLoaded RODataAtomLoaded
-  fullStateWorldAt regsOwn ptsTo roDataAtomLoaded_noRelocs
+  fullStateWorldAt regsOwn ptsTo roDataAtomLoaded_noRelocs pers_dup sepConj_mono
 )
-open Carbon.ObjLink (LinkPlacement ObjDataAtom)
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom)
 open VerifiedLibraries.MuslRust (memcpyAtom memmoveAtom)
 open CryptoGames.MLKEM (
   Kyber1024EncapsTerminates Kyber1024DecapsTerminates
@@ -55,7 +55,7 @@ open LibsignalBinary.Proofs.Runtime.Spec (RuntimePlacement)
 open LibsignalBinary.Proofs.Crypto.Spec (
   CryptoSampleNttPlacement CryptoSampleNttSymtab
 )
-open LibsignalBinary.Proofs.Cli.Base (CliPlacement CliLoadedCtx)
+open LibsignalBinary.Proofs.Cli.Base (CliPlacement CliIoCodeCtx)
 open LibsignalBinary.Proofs.Cli.Coins (CoinsPlacement CoinsCodeCtx)
 open LibsignalBinary.Proofs.Cli.IoBase (IoPlacement IoLoadedCtx)
 open LibsignalBinary.Generated.Cli (
@@ -115,7 +115,7 @@ open LibsignalBinary.Generated.Cli (
   lanon_f338034f43cf1bed19add95adef97012_49Atom lanon_f338034f43cf1bed19add95adef97012_51Atom
   lanon_f338034f43cf1bed19add95adef97012_52Atom lanon_f338034f43cf1bed19add95adef97012_54Atom
   lanon_f338034f43cf1bed19add95adef97012_56Atom lanon_f338034f43cf1bed19add95adef97012_57Atom
-  lanon_f338034f43cf1bed19add95adef97012_5Atom lanon_f338034f43cf1bed19add95adef97012_64Atom
+  lanon_f338034f43cf1bed19add95adef97012_5Atom
   lanon_f338034f43cf1bed19add95adef97012_65Atom lanon_f338034f43cf1bed19add95adef97012_67Atom
   lanon_f338034f43cf1bed19add95adef97012_68Atom lanon_f338034f43cf1bed19add95adef97012_71Atom
   lanon_f338034f43cf1bed19add95adef97012_72Atom lanon_f338034f43cf1bed19add95adef97012_73Atom
@@ -146,9 +146,7 @@ open LibsignalBinary.Generated.Cli (
   libsignal_cli_ratchet_cst8_off60Atom libsignal_cli_ratchet_cst8_off68Atom
   libsignal_cli_ratchet_rNvCsc0EQJte0mPO_21libsignal_cli_ratchet14decrypt_signalAtom
   libsignal_cli_ratchet_rNvXNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structureNtB2_5ChainNtNtCs2kXltWtc1W_4core5clone5Clone5cloneAtom
-  mainAtom
   rINvMNtCs2kXltWtc1W_4core6optionINtB3_6OptionNtNtNtCsaH01afIOROt_18libsignal_protocol5state6prekey8PreKeyIdE11map_or_elseNtNtCshlmZ2E5RoO1_5alloc6string6StringNCNCINvNtBN_18session_management15message_encryptNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsE0s1_0NCB2z_s2_0EB3mAtom
-  rINvMNtCs2kXltWtc1W_4core6optionINtB3_6OptionNtNtNtCsaH01afIOROt_18libsignal_protocol5state6prekey8PreKeyIdE11map_or_elseNtNtCshlmZ2E5RoO1_5alloc6string6StringNCNCINvNtBN_7session21process_prekey_bundleNtCsluRIhIFoUaA_23libsignal_cli_handshake5CoinsE00NCB2z_s_0EB3gAtom
   rINvMNtCs2kXltWtc1W_4core6optionINtB3_6OptionTNtNtNtCsaH01afIOROt_18libsignal_protocol5state12kyber_prekey13KyberPreKeyIdRShEE3mapNtNtBO_8protocol12KyberPayloadNCNCINvNtBO_18session_management15message_encryptNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsE0s0_0EB3nAtom
   rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNCNvNtCsaH01afIOROt_18libsignal_protocol7session19process_prekey_impl0ECsluRIhIFoUaA_23libsignal_cli_handshakeAtom
   rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCsaH01afIOROt_18libsignal_protocol5error19SignalProtocolErrorECsluRIhIFoUaA_23libsignal_cli_handshakeAtom
@@ -329,7 +327,6 @@ theorem roDataAtomLoaded_shf_bytes {prim sec : ObjDataAtom} {pl : LinkPlacement}
 /-! ## 3. Persistent Carved Code & `.rodata` Bundles (`CliHrmLoadedCtx`) -/
 
 @[expose] def CliMainCodeCtx (pl : LinkPlacement) : SepProp :=
-  CodeAtomLoaded mainAtom pl ∗
   CodeAtomLoaded rNvCs1I412x8Eqqt_13libsignal_cli3runAtom pl
 
 instance instSepPersistentCliMainCodeCtx (pl : LinkPlacement) : SepPersistent (CliMainCodeCtx pl) := by
@@ -381,12 +378,27 @@ instance instSepPersistentCliMainDataCtxPart2 (pl : LinkPlacement) : SepPersiste
 instance instSepPersistentCliMainDataCtx (pl : LinkPlacement) : SepPersistent (CliMainDataCtx pl) := by
   unfold CliMainDataCtx; infer_instance
 
+@[expose] def CliHandshakeInitCodeCtx (pl : LinkPlacement) : SepProp :=
+  CodeAtomLoaded rNvCsluRIhIFoUaA_23libsignal_cli_handshake8initiateAtom pl
+
+instance instSepPersistentCliHandshakeInitCodeCtx (pl : LinkPlacement) :
+    SepPersistent (CliHandshakeInitCodeCtx pl) := by
+  unfold CliHandshakeInitCodeCtx; infer_instance
+
+@[expose] def CliTryDecryptCodeCtx (pl : LinkPlacement) : SepProp :=
+  CodeAtomLoaded rINvNtCsaH01afIOROt_18libsignal_protocol18session_management22try_decrypt_with_stateNtCsluRIhIFoUaA_23libsignal_cli_handshake5CoinsEB1mAtom pl ∗
+  CodeAtomLoaded rINvNtCsaH01afIOROt_18libsignal_protocol18session_management22try_decrypt_with_stateNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsEB1mAtom pl ∗
+  RODataAtomLoaded lanon_f338034f43cf1bed19add95adef97012_8Atom pl ∗
+  RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_25Atom pl
+
+instance instSepPersistentCliTryDecryptCodeCtx (pl : LinkPlacement) :
+    SepPersistent (CliTryDecryptCodeCtx pl) := by
+  unfold CliTryDecryptCodeCtx; infer_instance
+
 @[expose] def CliHandshakeCodeCtx (pl : LinkPlacement) : SepProp :=
-  CodeAtomLoaded rNvCsluRIhIFoUaA_23libsignal_cli_handshake8initiateAtom pl ∗
   CodeAtomLoaded rNvCsluRIhIFoUaA_23libsignal_cli_handshake14decrypt_prekeyAtom pl ∗
   CodeAtomLoaded rNvMsa_NtCsaH01afIOROt_18libsignal_protocol3kemINtB5_3KeyNtB5_6PublicE9serializeCsluRIhIFoUaA_23libsignal_cli_handshakeAtom pl ∗
   CodeAtomLoaded rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage16SessionStructureECsluRIhIFoUaA_23libsignal_cli_handshakeAtom pl ∗
-  CodeAtomLoaded rINvMNtCs2kXltWtc1W_4core6optionINtB3_6OptionNtNtNtCsaH01afIOROt_18libsignal_protocol5state6prekey8PreKeyIdE11map_or_elseNtNtCshlmZ2E5RoO1_5alloc6string6StringNCNCINvNtBN_7session21process_prekey_bundleNtCsluRIhIFoUaA_23libsignal_cli_handshake5CoinsE00NCB2z_s_0EB3gAtom pl ∗
   CodeAtomLoaded rINvNtCsgkHwHkA7nyL_3log13_private_api3loguNtB2_12GlobalLoggerECsluRIhIFoUaA_23libsignal_cli_handshakeAtom pl ∗
   CodeAtomLoaded rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECsluRIhIFoUaA_23libsignal_cli_handshakeAtom pl ∗
   CodeAtomLoaded rNCINvNtCsaH01afIOROt_18libsignal_protocol18session_management22message_decrypt_prekeyNtCsluRIhIFoUaA_23libsignal_cli_handshake5CoinsE0B1oAtom pl ∗
@@ -396,7 +408,6 @@ instance instSepPersistentCliMainDataCtx (pl : LinkPlacement) : SepPersistent (C
   CodeAtomLoaded rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCsaH01afIOROt_18libsignal_protocol5error19SignalProtocolErrorECsluRIhIFoUaA_23libsignal_cli_handshakeAtom pl ∗
   CodeAtomLoaded rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNCNvNtCsaH01afIOROt_18libsignal_protocol7session19process_prekey_impl0ECsluRIhIFoUaA_23libsignal_cli_handshakeAtom pl ∗
   CodeAtomLoaded rNvXNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structureNtB2_5ChainNtNtCs2kXltWtc1W_4core5clone5Clone5cloneAtom pl ∗
-  CodeAtomLoaded rINvNtCsaH01afIOROt_18libsignal_protocol18session_management22try_decrypt_with_stateNtCsluRIhIFoUaA_23libsignal_cli_handshake5CoinsEB1mAtom pl ∗
   CodeAtomLoaded rNCINvNtCsaH01afIOROt_18libsignal_protocol18session_management23try_decrypt_from_recordNtCsluRIhIFoUaA_23libsignal_cli_handshake5CoinsE0B1pAtom pl ∗
   CodeAtomLoaded rINvNtNtCslxaXlBbp2xk_5prost8encoding6varint13decode_varintQRShECsluRIhIFoUaA_23libsignal_cli_handshakeAtom pl ∗
   CodeAtomLoaded rINvNtNtCslxaXlBbp2xk_5prost8encoding5bytes5mergeINtNtCshlmZ2E5RoO1_5alloc3vec3VechEQRShECsluRIhIFoUaA_23libsignal_cli_handshakeAtom pl ∗
@@ -462,7 +473,6 @@ instance instSepPersistentCliHandshakeDataCtxPart1 (pl : LinkPlacement) : SepPer
   RODataAtomLoaded lanon_f338034f43cf1bed19add95adef97012_56Atom pl ∗
   RODataAtomLoaded lanon_f338034f43cf1bed19add95adef97012_57Atom pl ∗
   RODataAtomLoaded lanon_f338034f43cf1bed19add95adef97012_5Atom pl ∗
-  RODataAtomLoaded lanon_f338034f43cf1bed19add95adef97012_64Atom pl ∗
   RODataAtomLoaded lanon_f338034f43cf1bed19add95adef97012_65Atom pl
 
 instance instSepPersistentCliHandshakeDataCtxPart2 (pl : LinkPlacement) : SepPersistent (CliHandshakeDataCtxPart2 pl) := by
@@ -484,7 +494,6 @@ instance instSepPersistentCliHandshakeDataCtxPart2 (pl : LinkPlacement) : SepPer
   RODataAtomLoaded lanon_f338034f43cf1bed19add95adef97012_86Atom pl ∗
   RODataAtomLoaded lanon_f338034f43cf1bed19add95adef97012_88Atom pl ∗
   RODataAtomLoaded lanon_f338034f43cf1bed19add95adef97012_89Atom pl ∗
-  RODataAtomLoaded lanon_f338034f43cf1bed19add95adef97012_8Atom pl ∗
   RODataAtomLoaded lanon_f338034f43cf1bed19add95adef97012_91Atom pl ∗
   RODataAtomLoaded lanon_f338034f43cf1bed19add95adef97012_93Atom pl ∗
   RODataAtomLoaded lanon_f338034f43cf1bed19add95adef97012_9Atom pl ∗
@@ -540,7 +549,6 @@ instance instSepPersistentCliHandshakeDataCtx (pl : LinkPlacement) : SepPersiste
   CodeAtomLoaded rINvMNtCs2kXltWtc1W_4core6optionINtB3_6OptionTNtNtNtCsaH01afIOROt_18libsignal_protocol5state12kyber_prekey13KyberPreKeyIdRShEE3mapNtNtBO_8protocol12KyberPayloadNCNCINvNtBO_18session_management15message_encryptNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsE0s0_0EB3nAtom pl ∗
   CodeAtomLoaded rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCsaH01afIOROt_18libsignal_protocol8protocol17CiphertextMessageECsc0EQJte0mPO_21libsignal_cli_ratchetAtom pl ∗
   CodeAtomLoaded libsignal_cli_ratchet_rNvXNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structureNtB2_5ChainNtNtCs2kXltWtc1W_4core5clone5Clone5cloneAtom pl ∗
-  CodeAtomLoaded rINvNtCsaH01afIOROt_18libsignal_protocol18session_management22try_decrypt_with_stateNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsEB1mAtom pl ∗
   CodeAtomLoaded rNCINvNtCsaH01afIOROt_18libsignal_protocol18session_management23try_decrypt_from_recordNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsE0B1pAtom pl ∗
   CodeAtomLoaded rINvNtNtCslxaXlBbp2xk_5prost8encoding6varint13decode_varintQRShECsc0EQJte0mPO_21libsignal_cli_ratchetAtom pl ∗
   CodeAtomLoaded rINvNtNtCslxaXlBbp2xk_5prost8encoding5bytes5mergeINtNtCshlmZ2E5RoO1_5alloc3vec3VechEQRShECsc0EQJte0mPO_21libsignal_cli_ratchetAtom pl ∗
@@ -596,7 +604,6 @@ instance instSepPersistentCliRatchetDataCtxPart1 (pl : LinkPlacement) : SepPersi
   RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_161Atom pl ∗
   RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_19Atom pl ∗
   RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_22Atom pl ∗
-  RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_25Atom pl ∗
   RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_26Atom pl ∗
   RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_27Atom pl ∗
   RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_39Atom pl ∗
@@ -670,12 +677,66 @@ instance instSepPersistentCliRatchetDataCtxPart4 (pl : LinkPlacement) : SepPersi
 instance instSepPersistentCliRatchetDataCtx (pl : LinkPlacement) : SepPersistent (CliRatchetDataCtx pl) := by
   unfold CliRatchetDataCtx; infer_instance
 
+/-- Core persistent carved code and `.rodata` bundle for `Cli/Main*`, `Cli/Io*`, and `Cli/Coins`
+(excludes `Handshake*` and `Ratchet*` atoms so CLI-mutating disproofs can reuse `MainExec*`/`MainRun*`). -/
+@[expose] def CliMainCoreLoadedCtx (pl : LinkPlacement) : SepProp :=
+  CodeAtomLoaded memcpyAtom pl ∗
+  CodeAtomLoaded memmoveAtom pl ∗
+  CliIoCodeCtx pl ∗
+  IoLoadedCtx pl ∗
+  CoinsCodeCtx pl ∗
+  CliMainCodeCtx pl ∗
+  CliMainDataCtx pl
+
+instance instSepPersistentCliMainCoreLoadedCtx (pl : LinkPlacement) :
+    SepPersistent (CliMainCoreLoadedCtx pl) := by
+  unfold CliMainCoreLoadedCtx; infer_instance
+
+/-- The 11 unchanged `fmt`/`RawVec` helper code and `.rodata` atoms shared by
+`Cli/LinkExtProtocol2.lean` and `Cli/LinkExtProtocol2a.lean`. -/
+@[expose] def CliHrmFmtHelpersCtx (pl : LinkPlacement) : SepProp :=
+  CodeAtomLoaded rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECsc0EQJte0mPO_21libsignal_cli_ratchetAtom pl ∗
+  CodeAtomLoaded rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsc0EQJte0mPO_21libsignal_cli_ratchetAtom pl ∗
+  CodeAtomLoaded rINvNvMs2_NtCshlmZ2E5RoO1_5alloc7raw_vecINtB8_11RawVecInnerpE7reserve21do_reserve_and_handleNtNtBa_5alloc6GlobalECsluRIhIFoUaA_23libsignal_cli_handshakeAtom pl ∗
+  CodeAtomLoaded rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsluRIhIFoUaA_23libsignal_cli_handshakeAtom pl ∗
+  CodeAtomLoaded rNvXs1i_NtCs2kXltWtc1W_4core3fmtReNtB6_7Display3fmtCsluRIhIFoUaA_23libsignal_cli_handshakeAtom pl ∗
+  CodeAtomLoaded rNvXs1i_NtCs2kXltWtc1W_4core3fmtReNtB6_7Display3fmtCsc0EQJte0mPO_21libsignal_cli_ratchetAtom pl ∗
+  RODataAtomLoaded str1_1_off89Atom pl ∗
+  RODataAtomLoaded str1_1_off3d5Atom pl ∗
+  RODataAtomLoaded str1_1_off2faAtom pl ∗
+  RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_161Atom pl ∗
+  RODataAtomLoaded lanon_f338034f43cf1bed19add95adef97012_115Atom pl
+
+instance instSepPersistentCliHrmFmtHelpersCtx (pl : LinkPlacement) :
+    SepPersistent (CliHrmFmtHelpersCtx pl) := by
+  unfold CliHrmFmtHelpersCtx; infer_instance
+
+/-- Persistent carved code and `.rodata` bundle for `RatchetDecrypt*`, `RatchetDrop*`,
+`RatchetClone*`, and `SmallClonePool*` (`CliMainCoreLoadedCtx` plus 7 code and 4 `.rodata` atoms). -/
+@[expose] def CliRatchetDecryptLoadedCtx (pl : LinkPlacement) : SepProp :=
+  CliMainCoreLoadedCtx pl ∗
+  CodeAtomLoaded rNvCsc0EQJte0mPO_21libsignal_cli_ratchet14decrypt_signalAtom pl ∗
+  CodeAtomLoaded rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage16SessionStructureECsc0EQJte0mPO_21libsignal_cli_ratchetAtom pl ∗
+  CodeAtomLoaded libsignal_cli_ratchet_rNvXNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structureNtB2_5ChainNtNtCs2kXltWtc1W_4core5clone5Clone5cloneAtom pl ∗
+  CodeAtomLoaded rNCINvNtCsaH01afIOROt_18libsignal_protocol18session_management23try_decrypt_from_recordNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsE0B1pAtom pl ∗
+  CodeAtomLoaded rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5ChainECsc0EQJte0mPO_21libsignal_cli_ratchetAtom pl ∗
+  CodeAtomLoaded rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCsaH01afIOROt_18libsignal_protocol8protocol17CiphertextMessageECsc0EQJte0mPO_21libsignal_cli_ratchetAtom pl ∗
+  CodeAtomLoaded rINvMNtCs2kXltWtc1W_4core6optionINtB3_6OptionTNtNtNtCsaH01afIOROt_18libsignal_protocol5state12kyber_prekey13KyberPreKeyIdRShEE3mapNtNtBO_8protocol12KyberPayloadNCNCINvNtBO_18session_management15message_encryptNtCsc0EQJte0mPO_21libsignal_cli_ratchet5CoinsE0s0_0EB3nAtom pl ∗
+  RODataAtomLoaded libsignal_cli_ratchet_rNvCsc0EQJte0mPO_21libsignal_cli_ratchet14decrypt_signalAtom pl ∗
+  RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_43Atom pl ∗
+  RODataAtomLoaded libsignal_cli_handshake_cst16_off40Atom pl ∗
+  RODataAtomLoaded lanon_0e93aae8a0e82aa84a1b3de7af9ca450_8Atom pl
+
+instance instSepPersistentCliRatchetDecryptLoadedCtx (pl : LinkPlacement) :
+    SepPersistent (CliRatchetDecryptLoadedCtx pl) := by
+  unfold CliRatchetDecryptLoadedCtx; infer_instance
+
 /-- Combined persistent carved code and `.rodata` context for `Cli/Handshake*`, `Cli/Ratchet*`,
 `Cli/Main*`, `Cli/Io*`, and `Cli/Coins`. -/
 @[expose] def CliHrmLoadedCtx (pl : LinkPlacement) : SepProp :=
   CodeAtomLoaded memcpyAtom pl ∗
   CodeAtomLoaded memmoveAtom pl ∗
-  CliLoadedCtx pl ∗
+  CliIoCodeCtx pl ∗
   IoLoadedCtx pl ∗
   CoinsCodeCtx pl ∗
   CliMainCodeCtx pl ∗
@@ -688,6 +749,62 @@ instance instSepPersistentCliRatchetDataCtx (pl : LinkPlacement) : SepPersistent
 instance instSepPersistentCliHrmLoadedCtx (pl : LinkPlacement) :
     SepPersistent (CliHrmLoadedCtx pl) := by
   unfold CliHrmLoadedCtx; infer_instance
+
+private theorem persPair {ctx A B : SepProp} [SepPersistent ctx]
+    (hA : ctx ⊢ A) (hB : ctx ⊢ B) : ctx ⊢ A ∗ B :=
+  Entails.trans (Entails.of_eq (pers_dup ctx)) (sepConj_mono hA hB)
+
+theorem cliHrmLoadedCtx_to_mainCore {pl : LinkPlacement} {ctx : SepProp}
+    (h : ctx ⊢ CliHrmLoadedCtx pl) : ctx ⊢ CliMainCoreLoadedCtx pl :=
+  Entails.trans h (by unfold CliHrmLoadedCtx CliMainCoreLoadedCtx; sep_cancel)
+
+theorem cliRatchetDecryptLoadedCtx_to_mainCore {pl : LinkPlacement} {ctx : SepProp}
+    (h : ctx ⊢ CliRatchetDecryptLoadedCtx pl) : ctx ⊢ CliMainCoreLoadedCtx pl :=
+  Entails.trans h (by unfold CliRatchetDecryptLoadedCtx; sep_cancel)
+
+theorem cliHrmLoadedCtx_to_fmtHelpers {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (h : ctx ⊢ CliHrmLoadedCtx pl) : ctx ⊢ CliHrmFmtHelpersCtx pl := by
+  have hrc : ctx ⊢ CliRatchetCodeCtx pl := Entails.trans h (by unfold CliHrmLoadedCtx; sep_cancel)
+  have hhc : ctx ⊢ CliHandshakeCodeCtx pl := Entails.trans h (by unfold CliHrmLoadedCtx; sep_cancel)
+  have hhd1 : ctx ⊢ CliHandshakeDataCtxPart1 pl :=
+    Entails.trans h (by unfold CliHrmLoadedCtx CliHandshakeDataCtx; sep_cancel)
+  have hhd4 : ctx ⊢ CliHandshakeDataCtxPart4 pl :=
+    Entails.trans h (by unfold CliHrmLoadedCtx CliHandshakeDataCtx; sep_cancel)
+  have hrd2 : ctx ⊢ CliRatchetDataCtxPart2 pl :=
+    Entails.trans h (by unfold CliHrmLoadedCtx CliRatchetDataCtx; sep_cancel)
+  unfold CliHrmFmtHelpersCtx
+  exact persPair (Entails.trans hrc (by unfold CliRatchetCodeCtx; sep_cancel))
+    (persPair (Entails.trans hrc (by unfold CliRatchetCodeCtx; sep_cancel))
+    (persPair (Entails.trans hhc (by unfold CliHandshakeCodeCtx; sep_cancel))
+    (persPair (Entails.trans hhc (by unfold CliHandshakeCodeCtx; sep_cancel))
+    (persPair (Entails.trans hhc (by unfold CliHandshakeCodeCtx; sep_cancel))
+    (persPair (Entails.trans hrc (by unfold CliRatchetCodeCtx; sep_cancel))
+    (persPair (Entails.trans hhd4 (by unfold CliHandshakeDataCtxPart4; sep_cancel))
+    (persPair (Entails.trans hhd4 (by unfold CliHandshakeDataCtxPart4; sep_cancel))
+    (persPair (Entails.trans hhd4 (by unfold CliHandshakeDataCtxPart4; sep_cancel))
+    (persPair (Entails.trans hrd2 (by unfold CliRatchetDataCtxPart2; sep_cancel))
+      (Entails.trans hhd1 (by unfold CliHandshakeDataCtxPart1; sep_cancel)))))))))))
+
+theorem cliHrmLoadedCtx_to_ratchetDecrypt {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (h : ctx ⊢ CliHrmLoadedCtx pl) : ctx ⊢ CliRatchetDecryptLoadedCtx pl := by
+  have hrc : ctx ⊢ CliRatchetCodeCtx pl := Entails.trans h (by unfold CliHrmLoadedCtx; sep_cancel)
+  have hrd2 : ctx ⊢ CliRatchetDataCtxPart2 pl :=
+    Entails.trans h (by unfold CliHrmLoadedCtx CliRatchetDataCtx; sep_cancel)
+  have hrd3 : ctx ⊢ CliRatchetDataCtxPart3 pl :=
+    Entails.trans h (by unfold CliHrmLoadedCtx CliRatchetDataCtx; sep_cancel)
+  unfold CliRatchetDecryptLoadedCtx
+  exact persPair (cliHrmLoadedCtx_to_mainCore h)
+    (persPair (Entails.trans hrc (by unfold CliRatchetCodeCtx; sep_cancel))
+    (persPair (Entails.trans hrc (by unfold CliRatchetCodeCtx; sep_cancel))
+    (persPair (Entails.trans hrc (by unfold CliRatchetCodeCtx; sep_cancel))
+    (persPair (Entails.trans hrc (by unfold CliRatchetCodeCtx; sep_cancel))
+    (persPair (Entails.trans hrc (by unfold CliRatchetCodeCtx; sep_cancel))
+    (persPair (Entails.trans hrc (by unfold CliRatchetCodeCtx; sep_cancel))
+    (persPair (Entails.trans hrc (by unfold CliRatchetCodeCtx; sep_cancel))
+    (persPair (Entails.trans hrd3 (by unfold CliRatchetDataCtxPart3; sep_cancel))
+    (persPair (Entails.trans hrd2 (by unfold CliRatchetDataCtxPart2; sep_cancel))
+    (persPair (Entails.trans hrd3 (by unfold CliRatchetDataCtxPart3; sep_cancel))
+      (Entails.trans hrd3 (by unfold CliRatchetDataCtxPart3; sep_cancel))))))))))))
 
 /-! ## 4. Persistent `SampleNTT` Stuckness Excuse (`SampleNttExcuseCtx` & `SampleNttStuckAdequacy`) -/
 

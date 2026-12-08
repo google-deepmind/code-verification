@@ -27,48 +27,23 @@ public import Computational.Proofs.WordRAM.Link.TransducerLink2 -- proof-setup: 
 public import Computational.Proofs.WordRAM.Session.BankedSessionChain -- proof-setup: allow-public-import sessionChainSlotWords appear in public signatures
 public import Computational.Proofs.WordRAM.Session.BankedSessionSpecs -- proof-setup: allow-public-import SessionRedsPhaseSpecs appear in public signatures
 public import Computational.Proofs.WordRAM.Session.DynSessionBounded -- proof-setup: allow-public-import dynSessionMapsAt appear in public signatures
-public import Computational.Proofs.WordRAM.Session.PrefixChainEnvGuardCore -- proof-setup: allow-public-import hybImpl appears in public signatures
+public import Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat -- proof-setup: allow-public-import hybImpl appears in public signatures
 public import Computational.Proofs.WordRAM.Session.SessPrimCapDeadBranch -- proof-setup: allow-public-import sessPrimAllCapBudget appear in public signatures
-import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixPrologueSub
 import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologue
-import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueChain2
 import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCli1C
 import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCli2C
-import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCliSem1
 import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCliSem2
+import Computational.Proofs.WordRAM.Form1.FlatLink.HybGuardBase
 import Computational.Proofs.WordRAM.Link.BankedChainLinkers
-import Computational.Proofs.WordRAM.Link.BankedChainStep
 import Computational.Proofs.WordRAM.Link.NativePhaseReloc
 import Computational.Proofs.WordRAM.Link.NativeRelocCap
-import Computational.Proofs.WordRAM.Session.PrefixChainEnvGuardShim
 
 /-!
-# Flat Bank-`0..3` CLI 2-Stage Session Prologue & Tight `8`-Hop Session Chain Facade (`FlatSessionPrologueCli`)
+# Flat Bank-`0..3` CLI 2-Stage Session Prologue & Tight `8`-Hop Session Chain Facade
 
-Untrusted, proofs only (`0` `ReductionDsl` imports, `0` `sorry`, `std3` axioms only).
-Top-level public facade combining:
-* The Bank-`0..3` flat 2-stage CLI prologue & Stage-2 coroutine (`FlatSessionPrologueCli*`,
-  covering `A → R₁ (adapter) → R₂ (prefixRed)` with Catch-C `outBits = []` early-abort, independent
-  per-kind remaining query budgets `Fin K₀ → ℕ` and `Fin K₁ → ℕ`, split-aware amortized time across
-  all three layers, and hardware Stage-2 `SessGA` query cap `Q_G2_tot = q`);
-* The shared tight-relocation `Fin 8` Session chain engine (`FlatSessionPrologueChain{1,2,3}` +
-  `FlatSessionPrologueAssembly`, leaving Banks `4..11` to the existing 8-stage `BankedChainStages`
-  engine without extending `Fin 8` to `Fin 10`).
-
-### Main Exported Theorems
-1. `flatCliSession_baseEnv`: constructs `FlatSessBaseEnv` at description-bit base
-   `D_base = ramLinkFactor * D_A + 2 * c_adaptReloc + c_prefReloc + flatCliProlSubGlue`
-   (exponent **1** on `ramLinkFactor = 2^10`, down from `2^30`).
-2. `flatCliSession_sessMixMapsPurePreds_cap`: parametric in any caps `ramProgramBits p_A ≤ D_A`,
-   `relocTransducer1BitsTight R₁ ≤ c_adaptReloc`, `relocTransducer2BitsTight R₂ ≤ c_prefReloc`,
-   and `C : FlatSessRelocCaps R_sess qep q`, closing all `35` leaves of `SessMixMapsPurePreds` at:
-   `D_sessH = ramLinkFactor * D_A + 2 * c_adaptReloc + c_prefReloc + C.maxPathReloc + flatCliSessGlue`
-   (`flatCliSessGlue = flatCliProlSubGlue + flatSessChainGlue = 506,000 + 4,010,000 = 4,516,000`).
-3. `flatCliSession_sessMixMapsPurePreds`: exact specialization at `D_A = ramProgramBits p_A`,
-   `c_adaptReloc = relocTransducer1BitsTight R₁`, `c_prefReloc = relocTransducer2BitsTight R₂`.
-4. `flatCliSession_sessMixMapsPurePreds_raw`: raw `(bits, length, qSites, hSites)` specialization
-   using `relocTransducer1BitsTightRaw` and `relocTransducer2BitsTightRaw` for one-line integration.
+Combines the flat Bank-`0..3` CLI 2-stage prologue (`FlatSessionPrologueCli*`) with the shared
+tight-relocation `Fin 8` Session chain (`FlatSessionPrologueChain{1,3}` + `Assembly`).
 -/
 
 public section
@@ -86,38 +61,37 @@ open CryptoVerification.E2E.Abstract (MPrimGA ModelPrimBundle SessGA mprimAnsBud
 open CryptoVerification.E2E.RAM (PrefixCtx SessG SessionRAMReds sessionWireMin)
 open _root_.MainSecurity (AllGameQueriesFit BitCodec LawfulBitCodec OracleRAMTransducer RAMMacros
   RAMProgram RAMSnapshot RAMTransducerMid RAMWidthOK RAMWordWindow ShortAnsAt TransducerWireSpec
-  TwoStageRAMTransducer TwoStageWireSpec ansBudgetSum eqOnAnsAt evalOracleRAM natFieldBits
-  ramInstrBits ramLinkFactor ramProgramBits restrictAnsAt wordsFor)
+  TwoStageRAMTransducer TwoStageWireSpec ansBudgetSum eqOnAnsAt evalOracleRAM ramInstrBits
+  ramLinkFactor ramProgramBits restrictAnsAt wordsFor)
 open _root_.SignalPqxdh (CryptoWellFormedPrimitivesδ)
 open SignalPqxdh.Security.Abstract (SpqrOutBounded)
-open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (AnswersFitAt mprim_shortAnsAt)
 open Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge (eqOnAnsPred restrictAnsPred
   sessMPrimLeafPredsEqOn)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixPrologueSub (prefixChainSlot_ext)
 open Computational.Proofs.WordRAM.Form1.Composition.ModelSessLeafLink (SessMixMapsPurePreds)
-open Computational.Proofs.WordRAM.Link.BankedChainExec (BankGeom bankSz immCapC)
-open Computational.Proofs.WordRAM.Link.BankedChainLinkers (capInrChal isQueryBoundP_mono_pred
-  isQueryBoundP_restrictAnsAt)
+open Computational.Proofs.WordRAM.Link.BankedChainExec (BankGeom immCapC)
+open Computational.Proofs.WordRAM.Link.BankedChainLinkers (capInrChal isQueryBoundP_mono_pred)
 open Computational.Proofs.WordRAM.Link.NativePhaseReloc (wordsFor_mono)
 open Computational.Proofs.WordRAM.Link.NativeRelocCap (liftPred)
-open Computational.Proofs.WordRAM.Link.TransducerCompose (shortAnsAt_sum_inl_iff simPrimAdv
-  simPrimCoin)
-open Computational.Proofs.WordRAM.Link.TransducerLink2 (advHaltSitesAux advQuerySitesAux)
+open Computational.Proofs.WordRAM.Link.TransducerCompose (simPrimAdv)
 open Computational.Proofs.WordRAM.Session.BankedSessionChain (sessionChainSlotWords)
 open Computational.Proofs.WordRAM.Session.BankedSessionSpecs (SessionRedsPhaseSpecs
   encode_prefixCtx_length)
 open Computational.Proofs.WordRAM.Session.DynSessionBounded (dynSessionMapsAt)
-open Computational.Proofs.WordRAM.Session.PrefixChainEnvGuardCore (HybS0 hybImpl hybS0CapBudget
-  liftMPrimToHybS0 liftMPrimToHybS0_zero_inr shortAnsAt_hybCoin_inl_iff)
-open Computational.Proofs.WordRAM.Session.PrefixChainEnvGuardShim (hybChainOfId hybChainOfSum)
+open Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat (HybS0 hybImpl hybS0CapBudget
+  liftMPrimToHybS0)
+open Computational.Proofs.WordRAM.Form1.FlatLink.HybGuardBase (hybChainOfId hybChainOfSum)
 open Computational.Proofs.WordRAM.Session.SessPrimCapDeadBranch (sessPrimAllCapBudget)
 open Computational.Proofs.WordRAM.Form1.FlatLink.RelocTight (relocPhaseBitsTight
   relocTransducer1BitsTight relocTransducer2BitsTight)
 open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCore (flatRShift)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologue (
+  isQueryBoundP_capInrChal_left isQueryBoundP_liftMPrimToHybS0_pref
+  isQueryBoundP_stage2Comp_noChain mem_support_restrictAnsAt_of_mem_support_stageOne_zero_inr)
 open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModelSem (
   FlatModelNoAbortPred allGameQueriesFit_flatAbortLongQueries
   eqOnAnsAt_flatAbortLongQueries_of_shortWhere eqOnAnsPred_of_eqOnAnsAt flatAbortLongQueries
-  flatMPrimPred flatPrefPredCoin flatPrefPredSum flatSessPred hybImpl_shortAnsAt
+  flatMPrimPred flatPrefPredCoin flatPrefPredSum hybImpl_shortAnsAt
   isQueryBoundP_flatAbortLongQueries isQueryBoundP_simPrimAdv_capInrChal
   simPrimAdv_hybImpl_flatLiftStage1ToOut_adv_eq_liftM
   simPrimCoin_hybImpl_flatLiftStage1ToOut_coin_eq)
@@ -125,7 +99,7 @@ open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCliSpec (Fla
   FlatCliSpec flatCliDfltCtx flatCliInitP0 flatCliInitP0_pres flatCliMinCost flatCliPrimStepCost1
   flatCliPrimStepCost2 flatCliRemTime flatCliStage1Fixed flatCliTotalTime)
 open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCli1A (flatCliProlLen
-  flatCliStage1Comp flatCliStage1Raw)
+  flatCliStage1Raw)
 open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCli1C (flatCliPrologue_adv
   flatCliPrologue_coin)
 open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCli2A (flatCliProlSubGlue
@@ -133,41 +107,21 @@ open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCli2A (flatC
   flatCli_combined_bits_le)
 open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCli2C (flatCliAdvSub_adv
   flatCliAdvSub_coin subMatchesSkel_flatCli_adv subMatchesSkel_flatCli_coin)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCliSem1 (
-  flatCliProl_noChal_adv flatCliProl_noChain_adv flatCliProl_noChain_coin
-  flatCliProl_prefixQueries_le_adv flatCliProl_prefixQueries_le_coin flatCliStage1Raw_zero_inr)
 open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCliSem2 (
-  flatCli_honest_stage1_probComp_eq_pre flatCli_honest_stage1_support_inv_pre
-  flatCli_honest_stage2_comp_eq_pred)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologue (isQueryBoundP_capInrChal_left
-  isQueryBoundP_liftMPrimToHybS0_pref isQueryBoundP_stage2Comp_noChain
-  mem_support_restrictAnsAt_of_mem_support_stageOne_zero_inr)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueChain1 (
-  relocTransducer1BitsTightRaw relocTransducer1BitsTight_le_raw relocTransducer2BitsTightRaw
-  relocTransducer2BitsTight_le_raw)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueChain2 (flatHybPrefPredCoin
-  flatHybPrefPredSum isQueryBoundP_qbind_c)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueChain3 (FlatSessBaseEnv)
+  flatCliProl_noChal_adv flatCliProl_noChain_adv flatCliProl_noChain_coin
+  flatCliProl_prefixQueries_le_adv flatCliProl_prefixQueries_le_coin flatCliStage1Raw_zero_inr
+  flatCli_honest_stage1_both flatCli_honest_stage2_comp_eq_pred)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueChain3 (FlatSessBaseEnv
+  flatHybPrefPredCoin flatHybPrefPredSum)
 open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueAssembly (FlatSessRelocCaps
   flatSessChainGlue flatSessMixMapsPurePreds)
 
-/-! ## §1. Glue Constant & Monotonicity / Query-Bound Helpers -/
+/-! ## §1. Glue Constant & Monotonicity Helpers -/
 
 section Helpers
 
-/-- Total fixed advice-bit glue for the flat Bank-`0..3` CLI 2-stage Session chain
-(`flatCliProlSubGlue + flatSessChainGlue = 506,000 + 4,010,000 = 4,516,000` bits). -/
+/-- Total fixed advice-bit glue for the flat Bank-`0..3` CLI 2-stage Session chain. -/
 @[expose] def flatCliSessGlue : ℕ := flatCliProlSubGlue + flatSessChainGlue
-
-private theorem flatCliPrimStepCost1_mono {c₁ c₂ : ℕ} (R₁ : OracleRAMTransducer) (h : c₁ ≤ c₂) :
-    flatCliPrimStepCost1 c₁ R₁ ≤ flatCliPrimStepCost1 c₂ R₁ := by
-  unfold flatCliPrimStepCost1
-  omega
-
-private theorem flatCliPrimStepCost2_mono {c₁ c₂ : ℕ} (R₂ : TwoStageRAMTransducer) (h : c₁ ≤ c₂) :
-    flatCliPrimStepCost2 c₁ R₂ ≤ flatCliPrimStepCost2 c₂ R₂ := by
-  unfold flatCliPrimStepCost2
-  omega
 
 private theorem flatCliRemTime_mono_cb {r_A : ℕ}
     {w c₁ c₂ n_A nAns_A n_1 nAns_1 n_sess nAns_sess
@@ -179,8 +133,10 @@ private theorem flatCliRemTime_mono_cb {r_A : ℕ}
     flatCliRemTime w c₂ n_A nAns_A n_1 nAns_1 n_sess nAns_sess p_A R₁ R₂
       tR1Rem qP1Rem qG1Rem wP1Rem tR2Rem qP2Rem qG2Rem wP2Rem tARem qARem := by
   unfold flatCliRemTime
-  have hp1 := Nat.mul_le_mul_right qP1Rem (flatCliPrimStepCost1_mono R₁ h)
-  have hp2 := Nat.mul_le_mul_right qP2Rem (flatCliPrimStepCost2_mono R₂ h)
+  have hp1 := Nat.mul_le_mul_right qP1Rem (show flatCliPrimStepCost1 c₁ R₁ ≤ flatCliPrimStepCost1 c₂ R₁ by
+    unfold flatCliPrimStepCost1; omega)
+  have hp2 := Nat.mul_le_mul_right qP2Rem (show flatCliPrimStepCost2 c₁ R₂ ≤ flatCliPrimStepCost2 c₂ R₂ by
+    unfold flatCliPrimStepCost2; omega)
   omega
 
 private theorem flatCliMinCost_mono_cb {ιG0 ιG1 ιT1 : Type}
@@ -210,129 +166,78 @@ private theorem flatCliMinCost_mono_cb {ιG0 ιG1 ιT1 : Type}
       g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ Q_P2_tot Q_G2_tot n_sess nAns_sess
       InvR1 InvPaused InvDone o := by
   classical
+  have hR := fun tR1 qP1 qG1 wP1 tR2 qP2 wP2 tA qA =>
+    flatCliRemTime_mono_cb (w := w) (n_A := n_A) (nAns_A := nAns_A) (n_1 := n_1)
+      (nAns_1 := nAns_1) (n_sess := n_sess) (nAns_sess := nAns_sess)
+      (tR1Rem := tR1) (qP1Rem := qP1) (qG1Rem := qG1) (wP1Rem := wP1)
+      (tR2Rem := tR2) (qP2Rem := qP2) (qG2Rem := Q_G2_tot) (wP2Rem := wP2)
+      (tARem := tA) (qARem := qA) p_A R₁ R₂ h
   unfold flatCliMinCost
-  cases hm : o.2 with
+  cases o.2 with
   | aborted => exact le_rfl
-  | done b₂ snap₂ =>
-      dsimp only
-      split_ifs with h1 h2
+  | done _ _ =>
+      dsimp only; split_ifs with h1 h2
       · obtain ⟨tR2, qP2, wP2, hV, hC⟩ := Nat.find_spec h2
-        have hle := flatCliRemTime_mono_cb (w := w) (n_A := n_A) (nAns_A := nAns_A)
-          (n_1 := n_1) (nAns_1 := nAns_1) (n_sess := n_sess) (nAns_sess := nAns_sess)
-          (tR1Rem := 0) (qP1Rem := 0) (qG1Rem := 0) (wP1Rem := 0)
-          (tR2Rem := tR2) (qP2Rem := qP2) (qG2Rem := Q_G2_tot) (wP2Rem := wP2)
-          (tARem := 0) (qARem := 0) p_A R₁ R₂ h
-        exact Nat.add_le_add_right
-          (Nat.find_min' h1 ⟨tR2, qP2, wP2, hV, le_trans hle hC⟩) 100
-      · exfalso; apply h2
-        rcases h1 with ⟨_, tR2, qP2, wP2, hV, _⟩
-        exact ⟨_, tR2, qP2, wP2, hV, le_rfl⟩
+        have := Nat.find_min' h1 ⟨tR2, qP2, wP2, hV, le_trans (hR 0 0 0 0 tR2 qP2 wP2 0 0) hC⟩; omega
+      · exact absurd (let ⟨_, tR2, qP2, wP2, hV, _⟩ := h1; ⟨_, tR2, qP2, wP2, hV, le_rfl⟩) h2
       · omega
       · exact le_rfl
-  | pausedInit g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 _ =>
-      dsimp only
-      split_ifs with h1 h2
-      · obtain ⟨rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, hC⟩ := Nat.find_spec h2
-        have hle := flatCliRemTime_mono_cb (w := w) (n_A := n_A) (nAns_A := nAns_A)
-          (n_1 := n_1) (nAns_1 := nAns_1) (n_sess := n_sess) (nAns_sess := nAns_sess)
-          (tR1Rem := tR1) (qP1Rem := qP1) (qG1Rem := qG1) (wP1Rem := wP1)
-          (tR2Rem := tR2) (qP2Rem := qP2) (qG2Rem := Q_G2_tot) (wP2Rem := wP2)
-          (tARem := T_A) (qARem := Q_A) p_A R₁ R₂ h
-        have hMin := Nat.find_min' h1
-          ⟨rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, le_trans hle hC⟩
-        omega
-      · exfalso; apply h2
-        rcases h1 with ⟨_, rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, _⟩
-        exact ⟨_, rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, le_rfl⟩
+  | pausedInit _ _ _ _ _ _ _ _ _ =>
+      dsimp only; split_ifs with h1 h2
+      · obtain ⟨r₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, hC⟩ := Nat.find_spec h2
+        have := Nat.find_min' h1 ⟨r₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV,
+          le_trans (hR tR1 qP1 qG1 wP1 tR2 qP2 wP2 T_A Q_A) hC⟩; omega
+      · exact absurd (let ⟨_, r₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, _⟩ := h1;
+          ⟨_, r₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, le_rfl⟩) h2
       · omega
       · exact le_rfl
-  | pausedHandle g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 _ g0q c_A fuelA qFuelA_rem
-      ptr0 len0 outR0 outLen0 _ =>
-      dsimp only
-      split_ifs with h1 h2
-      · obtain ⟨rem₀, rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, hC⟩ := Nat.find_spec h2
-        have hle := flatCliRemTime_mono_cb (w := w) (n_A := n_A) (nAns_A := nAns_A)
-          (n_1 := n_1) (nAns_1 := nAns_1) (n_sess := n_sess) (nAns_sess := nAns_sess)
-          (tR1Rem := tR1) (qP1Rem := qP1) (qG1Rem := qG1) (wP1Rem := wP1)
-          (tR2Rem := tR2) (qP2Rem := qP2) (qG2Rem := Q_G2_tot) (wP2Rem := wP2)
-          (tARem := T_A - c_A.time) (qARem := Q_A - c_A.queries) p_A R₁ R₂ h
-        have hMin := Nat.find_min' h1
-          ⟨rem₀, rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, le_trans hle hC⟩
-        omega
-      · exfalso; apply h2
-        rcases h1 with ⟨_, rem₀, rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, _⟩
-        exact ⟨_, rem₀, rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, le_rfl⟩
+  | pausedHandle _ _ _ _ _ _ _ _ _ _ c_A _ _ _ _ _ _ _ =>
+      dsimp only; split_ifs with h1 h2
+      · obtain ⟨r₀, r₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, hC⟩ := Nat.find_spec h2
+        have := Nat.find_min' h1 ⟨r₀, r₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV,
+          le_trans (hR tR1 qP1 qG1 wP1 tR2 qP2 wP2 (T_A - c_A.time) (Q_A - c_A.queries)) hC⟩; omega
+      · exact absurd (let ⟨_, r₀, r₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, _⟩ := h1;
+          ⟨_, r₀, r₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, le_rfl⟩) h2
       · omega
       · exact le_rfl
-  | pausedFin g1q snap₂ c_R1 fuelR1 ptr1 len1 outR1 outLen1 _ _ =>
-      dsimp only
-      split_ifs with h1 h2
-      · obtain ⟨rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, hC⟩ := Nat.find_spec h2
-        have hle := flatCliRemTime_mono_cb (w := w) (n_A := n_A) (nAns_A := nAns_A)
-          (n_1 := n_1) (nAns_1 := nAns_1) (n_sess := n_sess) (nAns_sess := nAns_sess)
-          (tR1Rem := tR1) (qP1Rem := qP1) (qG1Rem := qG1) (wP1Rem := wP1)
-          (tR2Rem := tR2) (qP2Rem := qP2) (qG2Rem := Q_G2_tot) (wP2Rem := wP2)
-          (tARem := 0) (qARem := 0) p_A R₁ R₂ h
-        have hMin := Nat.find_min' h1
-          ⟨rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, le_trans hle hC⟩
-        omega
-      · exfalso; apply h2
-        rcases h1 with ⟨_, rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, _⟩
-        exact ⟨_, rem₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, le_rfl⟩
+  | pausedFin _ _ _ _ _ _ _ _ _ _ =>
+      dsimp only; split_ifs with h1 h2
+      · obtain ⟨r₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, hC⟩ := Nat.find_spec h2
+        have := Nat.find_min' h1 ⟨r₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV,
+          le_trans (hR tR1 qP1 qG1 wP1 tR2 qP2 wP2 0 0) hC⟩; omega
+      · exact absurd (let ⟨_, r₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, _⟩ := h1;
+          ⟨_, r₁, tR1, qP1, qG1, wP1, tR2, qP2, wP2, hV, le_rfl⟩) h2
       · omega
       · exact le_rfl
 
-private theorem flatCliTotalTime_le_58_adv {r_A : ℕ}
-    {w callerBase T_A Q_A T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot T_R2_tot Q_P2_tot Q_G2_tot W_P2_tot
-      n_A nAns_A n_1 nAns_1 nChMax n_sess nAns_sess : ℕ}
+private theorem flatCliTotalTime_le_58 {r_A : ℕ}
+    {w callerBase nIn T_A Q_A T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot T_R2_tot Q_P2_tot Q_G2_tot W_P2_tot
+      n_A nAns_A n_1 nAns_1 nChMax n_sess nAns_sess : ℕ} {isCoin : Bool}
     (p_A : RAMProgram r_A) (R₁ : OracleRAMTransducer) (R₂ : TwoStageRAMTransducer)
-    (hCB : callerBase ≤ 58) :
-    flatCliTotalTime w callerBase 0 T_A Q_A T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot
+    (hCB : callerBase ≤ 58) (hnIn : nIn ≤ 512) :
+    flatCliTotalTime w callerBase nIn T_A Q_A T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot
       T_R2_tot Q_P2_tot Q_G2_tot W_P2_tot n_A nAns_A n_1 nAns_1 nChMax n_sess nAns_sess
-      false p_A R₁ R₂ ≤
+      isCoin p_A R₁ R₂ ≤
     flatCliTotalTime w 58 512 T_A Q_A T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot
       T_R2_tot Q_P2_tot Q_G2_tot W_P2_tot n_A nAns_A n_1 nAns_1 nChMax n_sess nAns_sess
       true p_A R₁ R₂ := by
   unfold flatCliTotalTime flatCliStage1Fixed
+  have hW := wordsFor_mono w hnIn
   have hRem := flatCliRemTime_mono_cb (w := w) (n_A := n_A) (nAns_A := nAns_A)
     (n_1 := n_1) (nAns_1 := nAns_1) (n_sess := n_sess) (nAns_sess := nAns_sess)
     (tR1Rem := T_R1_tot) (qP1Rem := Q_P1_tot) (qG1Rem := Q_G1_tot) (wP1Rem := W_P1_tot)
     (tR2Rem := T_R2_tot) (qP2Rem := Q_P2_tot) (qG2Rem := Q_G2_tot) (wP2Rem := W_P2_tot)
     (tARem := T_A) (qARem := Q_A) p_A R₁ R₂ hCB
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  omega
-
-private theorem flatCliTotalTime_le_58_coin {r_A : ℕ}
-    {w callerBase T_A Q_A T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot T_R2_tot Q_P2_tot Q_G2_tot W_P2_tot
-      n_A nAns_A n_1 nAns_1 nChMax n_sess nAns_sess : ℕ}
-    (p_A : RAMProgram r_A) (R₁ : OracleRAMTransducer) (R₂ : TwoStageRAMTransducer)
-    (hCB : callerBase ≤ 58) :
-    flatCliTotalTime w callerBase 512 T_A Q_A T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot
-      T_R2_tot Q_P2_tot Q_G2_tot W_P2_tot n_A nAns_A n_1 nAns_1 nChMax n_sess nAns_sess
-      true p_A R₁ R₂ ≤
-    flatCliTotalTime w 58 512 T_A Q_A T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot
-      T_R2_tot Q_P2_tot Q_G2_tot W_P2_tot n_A nAns_A n_1 nAns_1 nChMax n_sess nAns_sess
-      true p_A R₁ R₂ := by
-  unfold flatCliTotalTime
-  have hRem := flatCliRemTime_mono_cb (w := w) (n_A := n_A) (nAns_A := nAns_A)
-    (n_1 := n_1) (nAns_1 := nAns_1) (n_sess := n_sess) (nAns_sess := nAns_sess)
-    (tR1Rem := T_R1_tot) (qP1Rem := Q_P1_tot) (qG1Rem := Q_G1_tot) (wP1Rem := W_P1_tot)
-    (tR2Rem := T_R2_tot) (qP2Rem := Q_P2_tot) (qG2Rem := Q_G2_tot) (wP2Rem := W_P2_tot)
-    (tARem := T_A) (qARem := Q_A) p_A R₁ R₂ hCB
-  omega
+  cases isCoin <;> simp only [Bool.false_eq_true, ↓reduceIte] <;> omega
 
 end Helpers
 
-/-! ## §2. CLI 2-Stage `FlatSessBaseEnv` & Public Tight-Advice Session Theorems -/
+/-! ## §2. Unconditional Flat-RAM Self-Target `FlatSessBaseEnv` & Predicate-Guarded Honest Coupling -/
 
 section FlatCliSessionPublic
 
-/-! ## §3. Unconditional Flat-RAM Self-Target `FlatSessBaseEnv` & Predicate-Guarded Honest Coupling -/
-
 set_option maxHeartbeats 1000000 in
-/-- Unconditional CLI `FlatSessBaseEnv` targeting the flat RAM's own Stage-1/Stage-2 distribution
-`(oa_ram, flatAbortLongQueries nIO false ∘ simPrimAdv (hybImpl MP) (SessGA ℓ) ∘ flatCliStage2Comp)`:
-requires **zero** `FlatModelNoAbort`, **zero** `hBaseAq`, and **zero** `hBaseFit`! -/
+/-- Unconditional CLI `FlatSessBaseEnv` targeting the flat RAM's own Stage-1/Stage-2 distribution. -/
 noncomputable def flatCliSession_baseEnv_on
     {ιG0 ιG1 ιT1 ιT2 : Type}
     {G₀ : OracleSpec ιG0} {G₁ : OracleSpec ιG1} {T₁ : OracleSpec ιT1} {T₂ : OracleSpec ιT2}
@@ -415,67 +320,72 @@ noncomputable def flatCliSession_baseEnv_on
   have hNw512 : 1 + wordsFor w 512 < immCapC := by
     have hw64 : 64 ≤ w := hWin.1
     have hwf : wordsFor w 512 ≤ 512 := by
-      unfold wordsFor
-      simp only [show ¬ w = 0 by omega, ↓reduceIte]
+      unfold wordsFor; simp only [show ¬ w = 0 by omega, ↓reduceIte]
       exact Nat.div_le_of_le_mul (by omega)
     exact lt_of_le_of_lt (Nat.add_le_add_left hwf 1) (by unfold immCapC; decide)
-  have hCBImm : ∀ callerBase, callerBase ≤ 58 → callerBase < immCapC := fun cb hcb =>
-    lt_of_le_of_lt hcb (by unfold immCapC; decide)
+  have hCBImm : ∀ cb, cb ≤ 58 → cb < immCapC := fun _ h => lt_of_le_of_lt h (by unfold immCapC; decide)
+  let stage2Raw := flatCliStage2Raw w T_A Q_A Sp_A n_A ans_A p_A kindOf0 counts0 R₁ ws₁
+    qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 ansG1 kindOf1 counts1
+    qG_init g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ ws₂ flip Q_P2_tot qFuel₂
+    InvR1 InvPaused InvDone
+  let stage2Comp := flatCliStage2Comp w T_A Q_A Sp_A n_A ans_A p_A kindOf0 counts0 R₁ ws₁
+    qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 ansG1 kindOf1 counts1
+    qG_init g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ ws₂ flip Q_P2_tot q qFuel₂
+    InvR1 InvPaused InvDone
   let oa_ctx : ProbComp (FlatCliCtx G₀ G₁ r_A R₁.r R₂.r) :=
     stageOneAsProbComp (simulateQ (simMPrimAdv ℓ Pt MP (SessGA ℓ))
       (flatCliStage1Raw w T_A qFuelA qFuel₁ p_A R₁ ws₁ R₂ ws₂ dfltCtx))
   let J : ProbComp (FlatCliCtx G₀ G₁ r_A R₁.r R₂.r × FlatCliCtx G₀ G₁ r_A R₁.r R₂.r) :=
     (fun o => (o, o)) <$> oa_ctx
-  have hJ1 : Prod.fst <$> J =ᵈ oa_ctx := by
-    dsimp only [J]; rw [Functor.map_map]; simp
-  have hJ2 : Prod.snd <$> J =ᵈ oa_ctx := by
-    dsimp only [J]; rw [Functor.map_map]; simp
-  have hJMem : ∀ p ∈ support J, p.1 = p.2 := by
-    intro p hp
-    dsimp only [J] at hp
-    rw [support_map, Set.mem_image] at hp
-    rcases hp with ⟨o, _, rfl⟩
-    rfl
+  have hJMem : ∀ p ∈ support J, p.1 = p.2 := fun p hp => by
+    dsimp only [J] at hp; rw [support_map, Set.mem_image] at hp; rcases hp with ⟨_, _, rfl⟩; rfl
   have hStage2Eq_all : ∀ p ∈ support J,
       eqOnAnsAt (spec := SessG ℓ) (fun _ => nAns)
-        (simulateQ (simPrimAdv (hybImpl (w := w) MP) (SessG ℓ))
-          (flatCliStage2Comp w T_A Q_A Sp_A n_A ans_A p_A kindOf0 counts0 R₁ ws₁
-            qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 ansG1 kindOf1 counts1
-            qG_init g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ ws₂ flip
-            Q_P2_tot q qFuel₂ InvR1 InvPaused InvDone p.2))
+        (simulateQ (simPrimAdv (hybImpl (w := w) MP) (SessG ℓ)) (stage2Comp p.2))
         (flatAbortLongQueries nIO false
-          (simulateQ (simPrimAdv (hybImpl (w := w) MP) (SessGA ℓ))
-            (flatCliStage2Comp w T_A Q_A Sp_A n_A ans_A p_A kindOf0 counts0 R₁ ws₁
-              qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 ansG1 kindOf1 counts1
-              qG_init g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ ws₂ flip
-              Q_P2_tot q qFuel₂ InvR1 InvPaused InvDone p.1))) := by
-    intro p hp
-    rw [hJMem p hp]
+          (simulateQ (simPrimAdv (hybImpl (w := w) MP) (SessGA ℓ)) (stage2Comp p.1))) := by
+    intro p hp; rw [hJMem p hp]
     exact eqOnAnsAt_flatAbortLongQueries_of_shortWhere (hybImpl (w := w) MP)
       (hybImpl_shortAnsAt MP hPtLe hP hSpqr) false _ (flatCliStage2Comp_short S p.2)
+  have hBasePref_all : ∀ o q_sub,
+      IsQueryBoundP (simulateQ (restrictAnsAt (spec := MPrimGA ℓ Pt + SessGA ℓ)
+          (ansBudgetSum (mprimAnsBudget ℓ) (fun _ => nAns))) (stage2Raw o)) flatMPrimPred q_sub →
+      IsQueryBoundP (simulateQ (restrictAnsAt (spec := HybS0 w ℓ Pt + SessGA ℓ)
+          (ansBudgetSum (hybS0CapBudget w ℓ) (fun _ => nAns)))
+        (capInrChal q (liftMPrimToHybS0 w ℓ (stage2Raw o))))
+        (flatHybPrefPredSum w ℓ Pt (SessGA ℓ)) q_sub := fun o _ hSub =>
+    isQueryBoundP_capInrChal_left (fun _ h => by simp [flatHybPrefPredSum, liftPred] at h)
+      q _ (isQueryBoundP_mono_pred (isQueryBoundP_liftMPrimToHybS0_pref _ hSub)
+        (by rintro (_ | ((_ | _) | _)) h <;> simp [flatHybPrefPredSum, liftPred] at h ⊢) le_rfl)
+  have hBaseNoChain_all : ∀ o,
+      IsQueryBoundP (simulateQ (restrictAnsAt (spec := HybS0 w ℓ Pt + SessGA ℓ)
+          (ansBudgetSum (hybS0CapBudget w ℓ) (fun _ => nAns)))
+        (capInrChal q (liftMPrimToHybS0 w ℓ (stage2Raw o))))
+        (fun q' => liftPred (fun d : (HybS0 w ℓ Pt + SessGA ℓ).Domain =>
+          match d with | .inl (.inr _) => true | _ => false) q' = true) 0 := fun o =>
+    isQueryBoundP_mono_pred (isQueryBoundP_stage2Comp_noChain q _)
+      (by rintro (_ | ((_ | _) | _)) h <;> simp [liftPred] at h ⊢) le_rfl
+  have hTotB : ∀ cb nIn isCoin chainExtraTime, cb ≤ 58 → nIn ≤ 512 →
+      flatCliTotalTime w cb nIn T_A Q_A T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot
+          T_R2_tot Q_P2_tot q W_P2_tot n_A nAns_A n_1 nAns_1 nChMax nIO nAns isCoin p_A R₁ R₂ +
+        chainExtraTime + 18 * (Q_P1_tot + Q_P2_tot) + 16 ≤
+      T_ki + q * (84 * (nIO + 1) + 1600) + chainExtraTime + 1000 := fun cb nIn isCoin _ hCB hnIn => by
+    have hMono := flatCliTotalTime_le_58 (w := w) (T_A := T_A) (Q_A := Q_A)
+      (T_R1_tot := T_R1_tot) (Q_P1_tot := Q_P1_tot) (Q_G1_tot := Q_G1_tot) (W_P1_tot := W_P1_tot)
+      (T_R2_tot := T_R2_tot) (Q_P2_tot := Q_P2_tot) (Q_G2_tot := q) (W_P2_tot := W_P2_tot)
+      (n_A := n_A) (nAns_A := nAns_A) (n_1 := n_1) (nAns_1 := nAns_1) (nChMax := nChMax)
+      (n_sess := nIO) (nAns_sess := nAns) (isCoin := isCoin) p_A R₁ R₂ hCB hnIn
+    dsimp only [nIO, nAns] at hMono ⊢; omega
   exact
-    { hLawPt := hLawPt
-      kPt := kPt
-      hkPt := hkPt
-      hPtEq := hPtEq
-      hP := hP
-      hSpqr := hSpqr
-      hWin := hWin
-      hℓ := hℓ
-      hqInst := hqInst
-      hq32 := hq32
-      hnMin := hnMin
-      hW := hW
+    { hLawPt := hLawPt, kPt := kPt, hkPt := hkPt, hPtEq := hPtEq, hP := hP, hSpqr := hSpqr
+      hWin := hWin, hℓ := hℓ, hqInst := hqInst, hq32 := hq32, hnMin := hnMin, hW := hW
       hBaseAq := fun o _ =>
-        isQueryBoundP_mono_pred
-          (isQueryBoundP_flatAbortLongQueries nIO false _
-            (isQueryBoundP_simPrimAdv_capInrChal (hybImpl (w := w) MP) q _))
+        isQueryBoundP_mono_pred (isQueryBoundP_flatAbortLongQueries nIO false _
+          (isQueryBoundP_simPrimAdv_capInrChal (hybImpl (w := w) MP) q _))
           (by rintro (_ | _) h <;> simp at h ⊢) le_rfl
       hBaseFit := fun o _ => allGameQueriesFit_flatAbortLongQueries nIO false _
-      r_base := flatRShift + r_A
-      hr_base := hrA
-      Ctx := FlatCliCtx G₀ G₁ r_A R₁.r R₂.r
-      ctxOf := Prod.fst
+      r_base := flatRShift + r_A, hr_base := hrA
+      Ctx := FlatCliCtx G₀ G₁ r_A R₁.r R₂.r, ctxOf := Prod.fst
       dfltCtx := flatCliDfltCtx G₀ G₁ r_A R₁.r R₂.r dfltCtx
       initP0 := flatCliInitP0 (Pt := Pt) (ℓ := ℓ) w slotW T_A Q_A Sp_A n_A ans_A p_A
         kindOf0 counts0 R₁ hr₁ ws₁ qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 ansG1
@@ -485,130 +395,56 @@ noncomputable def flatCliSession_baseEnv_on
         flatCliInitP0_pres G_geom S.hSlot768 S.hSlotQA S.hSlotG1 p_A kindOf0 counts0 R₁ hr₁ ws₁
           ansG1 kindOf1 counts1 g1KindInit qG_step g1KindStep g1KindFin R₂ hr₂
           InvR1 InvPaused InvDone o hInit hMem (funext hReg)
-      hInitP0_ctx := fun o m r hInit => by
-        have h2 := hInit.2
-        rw [encode_prefixCtx_length o.1] at h2
-        exact h2
-      baseSkel_adv := flatCliSkel G_geom false flip p_A R₁ hr₁ R₂ hr₂ S.hQGSessSmall 0
-        (Q_P1_tot + Q_P2_tot)
-      baseSkel_coin := flatCliSkel G_geom true flip p_A R₁ hr₁ R₂ hr₂ S.hQGSessSmall 0
-        (Q_P1_tot + Q_P2_tot)
+      hInitP0_ctx := fun o _ _ hInit => by have h2 := hInit.2; rw [encode_prefixCtx_length o.1] at h2; exact h2
+      baseSkel_adv := flatCliSkel G_geom false flip p_A R₁ hr₁ R₂ hr₂ S.hQGSessSmall 0 (Q_P1_tot + Q_P2_tot)
+      baseSkel_coin := flatCliSkel G_geom true flip p_A R₁ hr₁ R₂ hr₂ S.hQGSessSmall 0 (Q_P1_tot + Q_P2_tot)
       baseCodeLenMax := flatCliSubLen p_A R₁ R₂
       prolCodeLenMax := flatCliProlLen true p_A R₁ R₂
-      baseInstrBits := 512 * (p_A.map ramInstrBits).sum +
-        relocTransducer1BitsTight R₁ +
+      baseInstrBits := 512 * (p_A.map ramInstrBits).sum + relocTransducer1BitsTight R₁ +
         relocPhaseBitsTight R₂.resumeP + relocPhaseBitsTight R₂.handlePostP +
         relocPhaseBitsTight R₂.finishP + 255000
-      prolInstrBits := 512 * (p_A.map ramInstrBits).sum +
-        relocTransducer1BitsTight R₁ +
+      prolInstrBits := 512 * (p_A.map ramInstrBits).sum + relocTransducer1BitsTight R₁ +
         relocPhaseBitsTight R₂.initP + relocPhaseBitsTight R₂.handlePreP +
         relocPhaseBitsTight R₂.chDoneP + 250000
-      hBaseCallers_adv := le_rfl
-      hBaseCallers_coin := le_rfl
-      hBaseCodeLen_adv := le_rfl
-      hBaseCodeLen_coin := le_rfl
-      hCodeLenTotal := hCodeLen
-      hBaseInstr_adv := le_rfl
-      hBaseInstr_coin := le_rfl
+      hBaseCallers_adv := le_rfl, hBaseCallers_coin := le_rfl
+      hBaseCodeLen_adv := le_rfl, hBaseCodeLen_coin := le_rfl, hCodeLenTotal := hCodeLen
+      hBaseInstr_adv := le_rfl, hBaseInstr_coin := le_rfl
       hDescBase := by
         have hComb := flatCli_combined_bits_le p_A R₁ R₂
         have hMul := Nat.mul_le_mul_left ramLinkFactor hDA
-        linarith
-      baseSub_adv := fun W_leaf _ _ bChal o =>
+        omega
+      baseSub_adv := fun _ _ _ _ o =>
         flatCliAdvSub_adv G_geom p_A dOut kindOf0 counts0 R₁ hr₁ ws₁ kindOf1 counts1
           g1KindInit qG_step g1KindStep g1KindFin R₂ hr₂ ws₂ dfltCtx flip S 0 o
       baseSub_coin := fun o =>
         flatCliAdvSub_coin G_geom p_A dOut kindOf0 counts0 R₁ hr₁ ws₁ kindOf1 counts1
           g1KindInit qG_step g1KindStep g1KindFin R₂ hr₂ ws₂ dfltCtx flip S 0 o
-      hBaseMatch_adv := fun W_leaf _ _ bChal o =>
+      hBaseMatch_adv := fun _ _ _ _ o =>
         subMatchesSkel_flatCli_adv G_geom p_A dOut kindOf0 counts0 R₁ hr₁ ws₁ kindOf1 counts1
           g1KindInit qG_step g1KindStep g1KindFin R₂ hr₂ ws₂ dfltCtx flip S 0 0 o
       hBaseMatch_coin := fun o =>
         subMatchesSkel_flatCli_coin G_geom p_A dOut kindOf0 counts0 R₁ hr₁ ws₁ kindOf1 counts1
           g1KindInit qG_step g1KindStep g1KindFin R₂ hr₂ ws₂ dfltCtx flip S 0 0 o
-      hBaseInstrDflt_adv := le_rfl
-      hBaseInstrDflt_coin := le_rfl
-      hBaseAIn_adv := fun _ _ _ _ _ => rfl
-      hBaseAIn_coin := fun _ => rfl
+      hBaseInstrDflt_adv := le_rfl, hBaseInstrDflt_coin := le_rfl
+      hBaseAIn_adv := fun _ _ _ _ _ => rfl, hBaseAIn_coin := fun _ => rfl
       baseTime := fun o =>
         flatCliMinCost (Pt := Pt) (ℓ := ℓ) w 0 T_A Q_A Sp_A n_A nAns_A ans_A p_A kindOf0 counts0 R₁ ws₁
           qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 nAns_1 ansG1 kindOf1 counts1 qG_init
           g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ Q_P2_tot q nIO nAns
           InvR1 InvPaused InvDone o
-      hBaseTime_adv := fun _ _ _ _ _ => le_rfl
-      hBaseTime_coin := fun _ => le_rfl
+      hBaseTime_adv := fun _ _ _ _ _ => le_rfl, hBaseTime_coin := fun _ => le_rfl
       stage2PrefBound := fun o q_sub =>
-        IsQueryBoundP
-          (simulateQ (restrictAnsAt (spec := MPrimGA ℓ Pt + SessGA ℓ)
-            (ansBudgetSum (mprimAnsBudget ℓ) (fun _ => nAns)))
-            (flatCliStage2Raw w T_A Q_A Sp_A n_A ans_A p_A kindOf0 counts0 R₁ ws₁
-              qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 ansG1 kindOf1 counts1
-              qG_init g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ ws₂ flip
-              Q_P2_tot qFuel₂ InvR1 InvPaused InvDone o))
-          flatMPrimPred q_sub
-      hBasePref_adv := fun W_leaf _ _ bChal o q_sub hSub => by
-        change IsQueryBoundP
-          (simulateQ (restrictAnsAt (spec := HybS0 w ℓ Pt + SessGA ℓ)
-            (ansBudgetSum (hybS0CapBudget w ℓ) (fun _ => nAns)))
-            (capInrChal q (liftMPrimToHybS0 w ℓ
-              (flatCliStage2Raw w T_A Q_A Sp_A n_A ans_A p_A kindOf0 counts0 R₁ ws₁
-                qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 ansG1 kindOf1 counts1
-                qG_init g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ ws₂ flip
-                Q_P2_tot qFuel₂ InvR1 InvPaused InvDone o))))
-          (flatHybPrefPredSum w ℓ Pt (SessGA ℓ)) q_sub
-        exact isQueryBoundP_capInrChal_left
-          (fun _ h => by simp [flatHybPrefPredSum, liftPred] at h)
-          q _ (isQueryBoundP_liftMPrimToHybS0_pref _ hSub)
-      hBasePref_coin := fun o q_sub hSub => by
-        change IsQueryBoundP
-          (simulateQ (restrictAnsAt (spec := HybS0 w ℓ Pt + SessGA ℓ)
-            (ansBudgetSum (hybS0CapBudget w ℓ) (fun _ => nAns)))
-            (capInrChal q (liftMPrimToHybS0 w ℓ
-              (flatCliStage2Raw w T_A Q_A Sp_A n_A ans_A p_A kindOf0 counts0 R₁ ws₁
-                qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 ansG1 kindOf1 counts1
-                qG_init g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ ws₂ flip
-                Q_P2_tot qFuel₂ InvR1 InvPaused InvDone o))))
-          (flatHybPrefPredSum w ℓ Pt (SessGA ℓ)) q_sub
-        exact isQueryBoundP_capInrChal_left
-          (fun _ h => by simp [flatHybPrefPredSum, liftPred] at h)
-          q _ (isQueryBoundP_liftMPrimToHybS0_pref _ hSub)
-      hBaseNoChain_adv := fun W_leaf _ _ bChal o => by
-        change IsQueryBoundP
-          (simulateQ (restrictAnsAt (spec := HybS0 w ℓ Pt + SessGA ℓ)
-            (ansBudgetSum (hybS0CapBudget w ℓ) (fun _ => nAns)))
-            (capInrChal q (liftMPrimToHybS0 w ℓ
-              (flatCliStage2Raw w T_A Q_A Sp_A n_A ans_A p_A kindOf0 counts0 R₁ ws₁
-                qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 ansG1 kindOf1 counts1
-                qG_init g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ ws₂ flip
-                Q_P2_tot qFuel₂ InvR1 InvPaused InvDone o))))
-          (fun q' => liftPred (fun d : (HybS0 w ℓ Pt + SessGA ℓ).Domain =>
-            match d with | .inl (.inr _) => true | _ => false) q' = true) 0
-        exact isQueryBoundP_mono_pred (isQueryBoundP_stage2Comp_noChain q _)
-          (by rintro (_ | ((_ | _) | _)) h <;> simp [liftPred] at h ⊢) le_rfl
-      hBaseNoChain_coin := fun o => by
-        change IsQueryBoundP
-          (simulateQ (restrictAnsAt (spec := HybS0 w ℓ Pt + SessGA ℓ)
-            (ansBudgetSum (hybS0CapBudget w ℓ) (fun _ => nAns)))
-            (capInrChal q (liftMPrimToHybS0 w ℓ
-              (flatCliStage2Raw w T_A Q_A Sp_A n_A ans_A p_A kindOf0 counts0 R₁ ws₁
-                qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 ansG1 kindOf1 counts1
-                qG_init g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ ws₂ flip
-                Q_P2_tot qFuel₂ InvR1 InvPaused InvDone o))))
-          (fun q' => liftPred (fun d : (HybS0 w ℓ Pt + SessGA ℓ).Domain =>
-            match d with | .inl (.inr _) => true | _ => false) q' = true) 0
-        exact isQueryBoundP_mono_pred (isQueryBoundP_stage2Comp_noChain q _)
-          (by rintro (_ | ((_ | _) | _)) h <;> simp [liftPred] at h ⊢) le_rfl
-      Q_P_tot := Q_P1_tot + Q_P2_tot
-      hQP_le_cPref := hQP_cPref
-      hQP_le_Tki := hQP_Tki
-      prol_adv := fun W_leaf _ _ bChal d hd callerBase hCB chainExtraTime =>
-        flatCliPrologue_adv G_geom hd p_A dOut kindOf0 counts0 R₁ hr₁ ws₁ kindOf1 counts1
-          g1KindInit qG_step g1KindStep g1KindFin R₂ hr₂ ws₂ dfltCtx flip S
-          callerBase chainExtraTime 0 (hCBImm callerBase hCB)
-      prol_coin := fun d hd callerBase hCB chainExtraTime =>
-        flatCliPrologue_coin G_geom hd hSlot512 hBank512 hNw512
-          p_A dOut kindOf0 counts0 R₁ hr₁ ws₁ kindOf1 counts1
-          g1KindInit qG_step g1KindStep g1KindFin R₂ hr₂ ws₂ dfltCtx flip S
+        IsQueryBoundP (simulateQ (restrictAnsAt (spec := MPrimGA ℓ Pt + SessGA ℓ)
+          (ansBudgetSum (mprimAnsBudget ℓ) (fun _ => nAns))) (stage2Raw o)) flatMPrimPred q_sub
+      hBasePref_adv := fun _ _ _ _ o q_sub hSub => hBasePref_all o q_sub hSub
+      hBasePref_coin := fun o q_sub hSub => hBasePref_all o q_sub hSub
+      hBaseNoChain_adv := fun _ _ _ _ o => hBaseNoChain_all o
+      hBaseNoChain_coin := fun o => hBaseNoChain_all o
+      Q_P_tot := Q_P1_tot + Q_P2_tot, hQP_le_cPref := hQP_cPref, hQP_le_Tki := hQP_Tki
+      prol_adv := fun _ _ _ _ _ hd callerBase hCB chainExtraTime =>
+        flatCliPrologue_adv G_geom hd S callerBase chainExtraTime 0 (hCBImm callerBase hCB)
+      prol_coin := fun _ hd callerBase hCB chainExtraTime =>
+        flatCliPrologue_coin G_geom hd hSlot512 hBank512 hNw512 S
           callerBase chainExtraTime 0 (hCBImm callerBase hCB)
       hProl_adv_numCallers := fun _ _ _ _ _ _ _ _ _ => rfl
       hProl_coin_numCallers := fun _ _ _ _ _ => rfl
@@ -616,47 +452,18 @@ noncomputable def flatCliSession_baseEnv_on
       hProl_coin_callerBase := fun _ _ _ _ _ => rfl
       hProl_adv_codeLen := fun _ _ _ _ _ _ _ _ _ => by
         change flatCliProlLen false p_A R₁ R₂ ≤ flatCliProlLen true p_A R₁ R₂
-        simp only [flatCliProlLen, Bool.false_eq_true, ↓reduceIte]
-        omega
+        simp only [flatCliProlLen, Bool.false_eq_true, ↓reduceIte]; omega
       hProl_coin_codeLen := fun _ _ _ _ _ => le_rfl
       hProl_adv_instrBits := fun _ _ _ _ _ _ _ _ _ => le_rfl
       hProl_coin_instrBits := fun _ _ _ _ _ => le_rfl
       hProl_adv_subTime := fun _ _ _ _ _ _ callerBase _ chainExtraTime o =>
-        Nat.add_le_add_right
-          (flatCliMinCost_mono_cb p_A kindOf0 counts0 R₁ ws₁ ansG1 kindOf1 counts1
-            g1KindInit qG_step g1KindStep g1KindFin R₂ InvR1 InvPaused InvDone o
-            (Nat.zero_le callerBase))
-          chainExtraTime
+        Nat.add_le_add_right (flatCliMinCost_mono_cb p_A kindOf0 counts0 R₁ ws₁ ansG1 kindOf1 counts1
+          g1KindInit qG_step g1KindStep g1KindFin R₂ InvR1 InvPaused InvDone o (Nat.zero_le callerBase)) _
       hProl_coin_subTime := fun _ _ callerBase _ chainExtraTime o =>
-        Nat.add_le_add_right
-          (flatCliMinCost_mono_cb p_A kindOf0 counts0 R₁ ws₁ ansG1 kindOf1 counts1
-            g1KindInit qG_step g1KindStep g1KindFin R₂ InvR1 InvPaused InvDone o
-            (Nat.zero_le callerBase))
-          chainExtraTime
-      hProl_adv_totalBudget := fun _ _ _ _ _ _ callerBase hCB chainExtraTime => by
-        change flatCliTotalTime w callerBase 0 T_A Q_A T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot
-            T_R2_tot Q_P2_tot q W_P2_tot n_A nAns_A n_1 nAns_1 nChMax nIO nAns false p_A R₁ R₂ +
-            chainExtraTime + 18 * (Q_P1_tot + Q_P2_tot) + 16 ≤
-          T_ki + q * (84 * (nIO + 1) + 1600) + chainExtraTime + 1000
-        have hMono := flatCliTotalTime_le_58_adv (w := w) (T_A := T_A) (Q_A := Q_A)
-          (T_R1_tot := T_R1_tot) (Q_P1_tot := Q_P1_tot) (Q_G1_tot := Q_G1_tot) (W_P1_tot := W_P1_tot)
-          (T_R2_tot := T_R2_tot) (Q_P2_tot := Q_P2_tot) (Q_G2_tot := q) (W_P2_tot := W_P2_tot)
-          (n_A := n_A) (nAns_A := nAns_A) (n_1 := n_1) (nAns_1 := nAns_1) (nChMax := nChMax)
-          (n_sess := nIO) (nAns_sess := nAns) p_A R₁ R₂ hCB
-        dsimp only [nIO, nAns] at hMono ⊢
-        omega
-      hProl_coin_totalBudget := fun _ _ callerBase hCB chainExtraTime => by
-        change flatCliTotalTime w callerBase 512 T_A Q_A T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot
-            T_R2_tot Q_P2_tot q W_P2_tot n_A nAns_A n_1 nAns_1 nChMax nIO nAns true p_A R₁ R₂ +
-            chainExtraTime + 18 * (Q_P1_tot + Q_P2_tot) + 16 ≤
-          T_ki + q * (84 * (nIO + 1) + 1600) + chainExtraTime + 1000
-        have hMono := flatCliTotalTime_le_58_coin (w := w) (T_A := T_A) (Q_A := Q_A)
-          (T_R1_tot := T_R1_tot) (Q_P1_tot := Q_P1_tot) (Q_G1_tot := Q_G1_tot) (W_P1_tot := W_P1_tot)
-          (T_R2_tot := T_R2_tot) (Q_P2_tot := Q_P2_tot) (Q_G2_tot := q) (W_P2_tot := W_P2_tot)
-          (n_A := n_A) (nAns_A := nAns_A) (n_1 := n_1) (nAns_1 := nAns_1) (nChMax := nChMax)
-          (n_sess := nIO) (nAns_sess := nAns) p_A R₁ R₂ hCB
-        dsimp only [nIO, nAns] at hMono ⊢
-        omega
+        Nat.add_le_add_right (flatCliMinCost_mono_cb p_A kindOf0 counts0 R₁ ws₁ ansG1 kindOf1 counts1
+          g1KindInit qG_step g1KindStep g1KindFin R₂ InvR1 InvPaused InvDone o (Nat.zero_le callerBase)) _
+      hProl_adv_totalBudget := fun _ _ _ _ _ _ cb hCB extra => hTotB cb 0 false extra hCB (Nat.zero_le _)
+      hProl_coin_totalBudget := fun _ _ cb hCB extra => hTotB cb 512 true extra hCB le_rfl
       hProl_adv_noChal := fun W_leaf _ _ bChal _ _ _ _ _ =>
         flatCliProl_noChal_adv (W_leaf := W_leaf) (ansLeaf := bChal) p_A R₁ ws₁ R₂ ws₂ dfltCtx
       hProl_adv_noChain := fun W_leaf _ _ bChal _ _ _ _ _ =>
@@ -670,24 +477,19 @@ noncomputable def flatCliSession_baseEnv_on
         isQueryBoundP_mono_pred
           (flatCliProl_prefixQueries_le_adv (W_leaf := W_leaf) (bChal := bChal) S K
             (fun o q_sub hSub => isQueryBoundP_mono_pred (hK o q_sub hSub)
-              (by rintro (_ | ((_ | _) | _)) h <;>
-                simp [flatHybPrefPredSum, flatPrefPredSum, liftPred] at h ⊢) le_rfl))
-          (by rintro (_ | ((_ | _) | _)) h <;>
-            simp [flatHybPrefPredSum, flatPrefPredSum, liftPred] at h ⊢) le_rfl
+              (by rintro (_ | ((_ | _) | _)) h <;> simp [flatHybPrefPredSum, flatPrefPredSum, liftPred] at h ⊢) le_rfl))
+          (by rintro (_ | ((_ | _) | _)) h <;> simp [flatHybPrefPredSum, flatPrefPredSum, liftPred] at h ⊢) le_rfl
       hProl_coin_pref := fun _ _ _ _ _ K hK _ =>
         isQueryBoundP_mono_pred
           (flatCliProl_prefixQueries_le_coin S K
             (fun o q_sub hSub => isQueryBoundP_mono_pred (hK o q_sub hSub)
-              (by rintro (_ | (_ | _)) h <;>
-                simp [flatHybPrefPredCoin, flatPrefPredCoin, liftPred] at h ⊢) le_rfl))
-          (by rintro (_ | (_ | _)) h <;>
-            simp [flatHybPrefPredCoin, flatPrefPredCoin, liftPred] at h ⊢) le_rfl
-      oa_ctx := oa_ctx
-      J := J
-      hJ1 := hJ1
-      hJ2 := hJ2
+              (by rintro (_ | (_ | _)) h <;> simp [flatHybPrefPredCoin, flatPrefPredCoin, liftPred] at h ⊢) le_rfl))
+          (by rintro (_ | (_ | _)) h <;> simp [flatHybPrefPredCoin, flatPrefPredCoin, liftPred] at h ⊢) le_rfl
+      oa_ctx := oa_ctx, J := J
+      hJ1 := by dsimp only [J]; rw [Functor.map_map]; simp; rfl
+      hJ2 := by dsimp only [J]; rw [Functor.map_map]; simp
       hJ_ctx := fun p hp => by rw [hJMem p hp]
-      hProlSim_adv := fun W_leaf _ _ bChal _ _ _ _ _ =>
+      hProlSim_adv := fun W_leaf _ _ _ _ _ _ _ _ =>
         simPrimAdv_hybImpl_flatLiftStage1ToOut_adv_eq_liftM MP hPtLe hP hSpqr W_leaf _ _
           (flatCliStage1Raw_zero_inr S)
       hProlSim_coin := fun _ _ _ _ _ _ =>
@@ -696,9 +498,7 @@ noncomputable def flatCliSession_baseEnv_on
       hStage2Eq_adv := fun _ _ _ _ p hp => hStage2Eq_all p hp
       hStage2Eq_coin := fun p hp => hStage2Eq_all p hp }
 
-/-- **Unconditional Flat-RAM Self-Target CLI 2-Stage → Session Theorem (Cap-Parametric):**
-closes all `35` leaves of `SessMixMapsPurePreds` directly on the flat CLI RAM's own Stage-1/Stage-2
-distribution with **zero** `FlatModelNoAbort`, **zero** `hBaseAq`, and **zero** `hBaseFit`. -/
+/-- **Unconditional Flat-RAM Self-Target CLI 2-Stage → Session Theorem (Cap-Parametric).** -/
 theorem flatCliSession_sessMixMapsPurePreds_on_cap
     {ιG0 ιG1 ιT1 ιT2 : Type}
     {G₀ : OracleSpec ιG0} {G₁ : OracleSpec ιG1} {T₁ : OracleSpec ιT1} {T₂ : OracleSpec ιT2}
@@ -785,17 +585,15 @@ theorem flatCliSession_sessMixMapsPurePreds_on_cap
     g1KindFin R₂ hr₂ ws₂ dfltCtx flip S hrA hCodeLen hDA hRelocAdapt hRelocPref
     hQP_cPref hQP_Tki hTimeBudget
   have hMain := flatSessMixMapsPurePreds E C hSpecs
-  have hDEq :
-      (ramLinkFactor * D_A + 2 * c_adaptReloc + c_prefReloc + flatCliProlSubGlue) +
-        C.maxPathReloc + flatSessChainGlue =
+  have hDEq : (ramLinkFactor * D_A + 2 * c_adaptReloc + c_prefReloc + flatCliProlSubGlue) +
+      C.maxPathReloc + flatSessChainGlue =
       ramLinkFactor * D_A + 2 * c_adaptReloc + c_prefReloc + C.maxPathReloc + flatCliSessGlue := by
     unfold flatCliSessGlue; omega
   rw [hDEq] at hMain
   exact ⟨E.hBaseAq, E.hBaseFit, hMain⟩
 
 /-- Predicate-guarded honest coupling between the flat CLI RAM `(oa_ram, A_sm_ram)` and the nested
-two-stage kernel `(R₂.eval1Kernel (R₁.evalKernel ...), R₂.eval2Kernel)` under `eqOnAnsPred ansPred`
-(e.g. `SessHonestAns ℓ`), requiring only `FlatModelNoAbortPred`! -/
+two-stage kernel under `eqOnAnsPred ansPred`. -/
 theorem flatCliSession_honest_coupling_pred
     {ιG0 ιG1 ιT1 ιT2 : Type}
     {G₀ : OracleSpec ιG0} {G₁ : OracleSpec ιG1} {T₁ : OracleSpec ιT1} {T₂ : OracleSpec ιT2}
@@ -881,41 +679,21 @@ theorem flatCliSession_honest_coupling_pred
   intro oa_kernel oa_ram A_sm_ram
   let fMid : FlatCliCtx G₀ G₁ r_A R₁.r R₂.r → PrefixCtx × RAMTransducerMid G₁ Bool R₂.r :=
     Prod.map id (FlatCliMid.toRAMMid (simMPrimAdv ℓ Pt MP G₁) w T_A qFuelA p_A dOut R₁ ws₁)
-  let J : ProbComp ((PrefixCtx × RAMTransducerMid G₁ Bool R₂.r) × FlatCliCtx G₀ G₁ r_A R₁.r R₂.r) :=
-    (fun o => (fMid o, o)) <$> oa_ram
-  have hPush : fMid <$> oa_ram = oa_kernel :=
-    flatCli_honest_stage1_probComp_eq_pre MP hPtLe hP hSpqr S hNoAb.hInitH hNoAb.hPreNoAbort
-  refine ⟨J, ?_, ?_, ?_⟩
-  · dsimp only [J]; rw [Functor.map_map]; change fMid <$> oa_ram =ᵈ _; rw [hPush]
-  · dsimp only [J]; rw [Functor.map_map]; simp
-  · intro p hp
-    dsimp only [J] at hp
-    rw [support_map, Set.mem_image] at hp
-    rcases hp with ⟨o, ho, rfl⟩
-    refine ⟨rfl, ?_⟩
-    have hHoRes : o ∈ support (simulateQ
-        (restrictAnsAt (spec := SessGA ℓ) (fun _ => sessionGameAnsBound ℓ qep n))
-        (simulateQ (simMPrimAdv ℓ Pt MP (SessGA ℓ))
-          (flatCliStage1Raw w T_A qFuelA qFuel₁ p_A R₁ ws₁ R₂ ws₂ dfltCtx))) :=
-      mem_support_restrictAnsAt_of_mem_support_stageOne_zero_inr MP hPtLe hP hSpqr
-        (flatCliStage1Raw w T_A qFuelA qFuel₁ p_A R₁ ws₁ R₂ ws₂ dfltCtx)
-        (flatCliStage1Raw_zero_inr S) o ho
-    have hValid := flatCli_honest_stage1_support_inv_pre MP hPtLe hP hSpqr S
-      hNoAb.hInitH hNoAb.hPreNoAbort o hHoRes
-    have hMemK : fMid o ∈ support oa_kernel := by
-      rw [← hPush, support_map]; exact Set.mem_image_of_mem fMid ho
-    have hDrop : eqOnAnsPred (spec := SessGA ℓ) ansPred (A_sm_ram o)
-        (simulateQ (simPrimAdv (hybImpl (w := w) MP) (SessGA ℓ))
-          (flatCliStage2Comp w T_A Q_A Sp_A n_A ans_A p_A kindOf0 counts0 R₁ ws₁
-            qFuelA T_R1_tot Q_P1_tot Q_G1_tot W_P1_tot n_1 ansG1 kindOf1 counts1
-            qG_init g1KindInit qG_step g1KindStep qG_fin g1KindFin R₂ ws₂ flip
-            Q_P2_tot q qFuel₂ InvR1 InvPaused InvDone o)) :=
-      eqOnAnsPred_of_eqOnAnsAt hPredShort
-        (eqOnAnsAt_flatAbortLongQueries_of_shortWhere (hybImpl (w := w) MP)
-          (hybImpl_shortAnsAt MP hPtLe hP hSpqr) false _ (flatCliStage2Comp_short S o)).symm
-    exact hDrop.trans
-      (flatCli_honest_stage2_comp_eq_pred MP hPtLe hP hSpqr S ansPred hPredShort hNoAb o hValid
-        (hSessQB (fMid o) hMemK))
+  let J := (fun o => (fMid o, o)) <$> oa_ram
+  obtain ⟨hPush, hSupp⟩ := flatCli_honest_stage1_both S MP hPtLe hP hSpqr hNoAb.hInitH hNoAb.hPreNoAbort
+  refine ⟨J, by dsimp only [J]; rw [Functor.map_map]; change fMid <$> oa_ram =ᵈ _; rw [hPush],
+    by dsimp only [J]; rw [Functor.map_map]; simp, fun p hp => ?_⟩
+  dsimp only [J] at hp; rw [support_map, Set.mem_image] at hp; rcases hp with ⟨o, ho, rfl⟩
+  have hHoRes := mem_support_restrictAnsAt_of_mem_support_stageOne_zero_inr MP hPtLe hP hSpqr
+    (flatCliStage1Raw w T_A qFuelA qFuel₁ p_A R₁ ws₁ R₂ ws₂ dfltCtx) (flatCliStage1Raw_zero_inr S) o ho
+  have hValid := hSupp o hHoRes
+  have hMemK : fMid o ∈ support oa_kernel := by
+    dsimp only [oa_kernel]; rw [← hPush, support_map]; exact Set.mem_image_of_mem fMid ho
+  exact ⟨rfl, (eqOnAnsPred_of_eqOnAnsAt hPredShort
+    (eqOnAnsAt_flatAbortLongQueries_of_shortWhere (hybImpl (w := w) MP)
+      (hybImpl_shortAnsAt MP hPtLe hP hSpqr) false _ (flatCliStage2Comp_short S o)).symm).trans
+    (flatCli_honest_stage2_comp_eq_pred S MP hPtLe hP hSpqr ansPred hPredShort hNoAb o hValid
+      (hSessQB (fMid o) hMemK))⟩
 
 end FlatCliSessionPublic
 

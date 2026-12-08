@@ -28,19 +28,19 @@ import ProofLib.Sep.Tactics
 
 Real-binary (`clang --target=aarch64-linux-musl -O2`) and unit regression suite covering:
 1. **`Norm` (`vdec_norm`)**: Real `-O2` `ascii_digit_class` (`InstCombine` unsigned range-shift +
-   `cmn` + 32↔64 cast collapse) lifted verbatim via `arm64-decompile --emit-high` → `Carbon.AbiCallOk`.
+   `cmn` + 32↔64 cast collapse) lifted verbatim via `arm64-decompile --emit-high` → `AtomSep.AbiCallOk`.
 2. **`Rodata` (`vdec_rodata`, `CrateRodata`)**: Real `-O2 -fno-pic` `rodata_lookup` with `.rodata`
    scalar constant + indexed `u8` table (`ObjDataAtom` + `CrateRodata` + `RodataTablesOk` +
    `roTableLookup8` + `crateRodata_to_sepRegions` + `abiCallOk_pure_with_crateRodata` +
    `prel32_roundtrip`).
 3. **`NatLoops`**: Real `-O2` counted loop `counted_mix` (`whileFuel` → `forRange` → `valForLoop` →
-   `Carbon.AbiCallOk`), plus `whileFuel_eq_forRange_affine` (`AffineIvNoWrap`), `valFind` /
+   `AtomSep.AbiCallOk`), plus `whileFuel_eq_forRange_affine` (`AffineIvNoWrap`), `valFind` /
    `whileStepFuel_eq_valFind_nat`, and `MProgOk.forRangeM_nat_inv` / `MProgOk.forRangeM_frame_ro`.
 4. **`Functional`**: Aliased `&T` read-only borrow `RO R P` (`RO.dup` / `RO.dup_sep`), `ValidPtr`,
    `StrRef`, `PartialInit`, `OutSliceRepr`, `AbiRepr` / `LawfulAbiRepr`, and value-passing
    `functionalMutAbiSpec` / `functionalSretAbiSpec` (`StructA → StructB`) `AbiCallOk` bridges.
 5. **`StoreCoalesce` (`vdec_coalesce`)**: Real `-O2` `write_pair_asc` coalesced via
-   `SingleRegionRw` / `vdec_coalesce` → `WordLayout` / `Carbon.AbiCallOk`, plus out-of-order
+   `SingleRegionRw` / `vdec_coalesce` → `WordLayout` / `AtomSep.AbiCallOk`, plus out-of-order
    scalar + SIMD `u128`/`u256` (`stp q,q`) initialization via `tabulateOptWords`,
    `writeOptSlice_words_u256`, and `rwBytesOwn_wordsToOptBytes_entails_wordLayout`.
 6. **`EnumLens`**: All 5 DWARF5 enum codecs (`CEnumCodec`, `FlagEnumCodec`,
@@ -54,7 +54,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.HighLift
 
-open Arm64 Arm64.Process Arm64.Obj Carbon Carbon.ObjLink Carbon.ABI.Rust
+open Arm64 Arm64.Process Arm64.Obj AtomSep AtomSep.ObjLink AtomSep.ABI.Rust
 open VDec.IR VDec.Lift VDec.Extract VDec.Transfer VDec.High
 
 private def calleeSavedSymLocs : List (Loc × SymVal) :=
@@ -726,30 +726,30 @@ private def PairA.codec : StructCodec PairA :=
   StructCodec.ofBytes 16
     (fun bs => some ⟨Arm64.word64OfBytesLE (bs.take 8) 0, Arm64.word64OfBytesLE (bs.drop 8) 0⟩)
     (fun p => Arm64.leBytes64 p.lo ++ Arm64.leBytes64 p.hi)
-    (fun p => by simp [Carbon.Pure.leBytes64_length])
+    (fun p => by simp [AtomSep.Pure.leBytes64_length])
     (fun ⟨lo, hi⟩ => by
-      have hlen : (Arm64.leBytes64 lo).length = 8 := Carbon.Pure.leBytes64_length lo
+      have hlen : (Arm64.leBytes64 lo).length = 8 := AtomSep.Pure.leBytes64_length lo
       rw [List.take_append_of_le_length (Nat.le_of_eq hlen.symm),
         List.drop_append_of_le_length (Nat.le_of_eq hlen.symm),
         List.take_of_length_le (Nat.le_of_eq hlen),
         List.drop_of_length_le (Nat.le_of_eq hlen),
-        List.nil_append, Carbon.Pure.word64OfBytesLE_leBytes64,
-        Carbon.Pure.word64OfBytesLE_leBytes64])
+        List.nil_append, AtomSep.Pure.word64OfBytesLE_leBytes64,
+        AtomSep.Pure.word64OfBytesLE_leBytes64])
 
 @[instance_reducible]
 private def PairA.lawfulAbiRepr : LawfulAbiRepr PairA :=
   StructCodec.toLawfulAbiRepr_ofBytes 16
     (fun bs => some ⟨Arm64.word64OfBytesLE (bs.take 8) 0, Arm64.word64OfBytesLE (bs.drop 8) 0⟩)
     (fun p => Arm64.leBytes64 p.lo ++ Arm64.leBytes64 p.hi)
-    (fun p => by simp [Carbon.Pure.leBytes64_length])
+    (fun p => by simp [AtomSep.Pure.leBytes64_length])
     (fun ⟨lo, hi⟩ => by
-      have hlen : (Arm64.leBytes64 lo).length = 8 := Carbon.Pure.leBytes64_length lo
+      have hlen : (Arm64.leBytes64 lo).length = 8 := AtomSep.Pure.leBytes64_length lo
       rw [List.take_append_of_le_length (Nat.le_of_eq hlen.symm),
         List.drop_append_of_le_length (Nat.le_of_eq hlen.symm),
         List.take_of_length_le (Nat.le_of_eq hlen),
         List.drop_of_length_le (Nat.le_of_eq hlen),
-        List.nil_append, Carbon.Pure.word64OfBytesLE_leBytes64,
-        Carbon.Pure.word64OfBytesLE_leBytes64])
+        List.nil_append, AtomSep.Pure.word64OfBytesLE_leBytes64,
+        AtomSep.Pure.word64OfBytesLE_leBytes64])
 
 /-- Aliased `&T` read-only borrow (`x.eq(&x)`) via `RO.dup` & `RO.dup_sep` with zero `Dfrac` splitting. -/
 private theorem test_ro_aliased_eq_self (R : SepProp) (p : BitVec 64) (a : PairA)
@@ -916,7 +916,7 @@ private theorem write_pair_asc_abi_ok
         ⟨(rb.x0, List.replicate 32 none), rfl, by simp⟩
       rw [← write_pair_ascHigh_eq_pure _ _ _ _ _ _ hsingle]
       simp only [write_pair_ascHigh, writeRWRegions, BitVec.sub_self, BitVec.toNat_zero,
-        Nat.zero_add, List.length_append, Carbon.Pure.leBytes64_length, List.length_replicate,
+        Nat.zero_add, List.length_append, AtomSep.Pure.leBytes64_length, List.length_replicate,
         Nat.le_refl, decide_true, ↓reduceIte, bind, Option.bind_some, Option.map_some,
         writeOptSlice, List.take_zero, List.nil_append, List.length_map, List.drop_replicate,
         Nat.sub_self, List.replicate_zero, List.append_nil, List.map_cons, List.map_nil,
@@ -1050,11 +1050,11 @@ private theorem test_enum_rustRepr_bridges {α : Type} (someRep : BitVec 64 → 
         [nicheErrUnit 16 0 () 1#64] slotAddr (.ok v)) := by
   refine ⟨optNz64Codec.to_nicheOptionOwn rfl (fun _ => rfl) someRep opt w hw, ?_⟩
   refine resExceptCodec.to_nicheResultAt_ok [nicheErrUnit 16 0 () 1#64] slotAddr 0#64 v
-    (by decide) (by simp [resExceptCodec, writeOptPatches, writeOptSlice, FieldPatch.ofLens, FieldLens.u64, Carbon.Pure.leBytes64_length])
+    (by decide) (by simp [resExceptCodec, writeOptPatches, writeOptSlice, FieldPatch.ofLens, FieldLens.u64, AtomSep.Pure.leBytes64_length])
     (by simp [nicheErrUnit]) ?_ (by simp [nicheErrUnit])
   simp only [resExceptCodec, writeOptPatches, FieldPatch.ofLens, FieldLens.u64,
     readOptSlice, writeOptSlice]
-  have hv : (Arm64.leBytes64 v).length = 8 := Carbon.Pure.leBytes64_length v
+  have hv : (Arm64.leBytes64 v).length = 8 := AtomSep.Pure.leBytes64_length v
   simp [hv]
 
 /-- Non-power-of-2 stride `ArrayFieldLens` (stride 103), `StructArrayLens` (stride 24,
@@ -1081,7 +1081,7 @@ private theorem test_non_pow2_lenses_and_fixedArrayRepr
    stride24StructArr.read_write_ne base obs rest a (by decide) (by decide) (by decide)
      (by decide) hobs (by decide),
    FixedArrayRepr_of_bytes 4 8 (fun a dq v => ptsToU64 a dq v) base .full Arm64.leBytes64 xs
-     hxs (fun x _ => Carbon.Pure.leBytes64_length x) (fun _ _ _ => Entails.refl _)⟩
+     hxs (fun x _ => AtomSep.Pure.leBytes64_length x) (fun _ _ _ => Entails.refl _)⟩
 
 end EnumLensTests
 

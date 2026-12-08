@@ -14,7 +14,7 @@
 //!   - `--tree`: print the repository trust classification tree (`[tcb]`, `[case-studies-tcb]`,
 //!     `[proof]`, `[testing]`, `[infra]`, `[doc]`) and per-category code-size totals. Works on an
 //!     unbuilt checkout without `Generated/*Obj.lean`.
-//!   - `--tree-json` (or `--json`): emit the repository trust hierarchy as pretty-printed JSON.
+//!   - `--tree-json`: emit the repository trust hierarchy as pretty-printed JSON.
 //!   - `--check-imports`: check only Lean module/package import layering (`check_imports`) and
 //!     trusted Rust crate/module self-containment (`tcb_rust_import`).
 //!   - `--check` (default when no other mode flag is given): run `--check-imports` +
@@ -45,7 +45,7 @@ struct Cli {
 
     /// Emit the repository trust hierarchy as pretty-printed JSON (`fx`-friendly:
     /// `tcb-map --tree-json | fx`).
-    #[arg(long = "tree-json", visible_alias = "json")]
+    #[arg(long = "tree-json", alias = "json")]
     tree_json: bool,
 
     /// Check only Lean module/package import layering and trusted Rust crate/module imports.
@@ -159,4 +159,23 @@ fn main() -> Result<ExitCode> {
         return Ok(ExitCode::FAILURE);
     }
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn json_alias_works_but_is_hidden_from_help() {
+        let cli = Cli::try_parse_from(["tcb-map", "--json"]).expect("--json alias should parse");
+        assert!(cli.tree_json);
+
+        let help = Cli::command().render_long_help().to_string();
+        assert!(help.contains("--tree-json"));
+        assert!(
+            !help.contains("[aliases:") && !help.contains("--json"),
+            "tcb-map --help should hide --json alias:\n{help}"
+        );
+    }
 }

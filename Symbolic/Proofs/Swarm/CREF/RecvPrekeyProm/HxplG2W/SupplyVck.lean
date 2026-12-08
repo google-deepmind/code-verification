@@ -57,6 +57,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.RecvPrekeyProm.HxplG2W
 
+open DY.Bytes.PartialFunction (combine_eq)
+
 cref_open
 
 open DY DY.Comparse DY.Literal DY.Libsignal DY.DiffieHellman
@@ -75,25 +77,23 @@ local notation "SpqrSem" => OpaqueSymbolSemantics
 unseal DY.Bytes in
 private instance subKdf0PKD (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKdf i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _
-    ⟨fun _ _ => by simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kdfFuns, combine_eq]; rfl⟩
 
 unseal DY.Bytes in
 private instance subTrWire0PKD (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _
-    ⟨fun _ _ => by simp only [concretizeAll, allFuns, trWireFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    ⟨fun _ _ => by simp only [concretizeAll, allFuns, trWireFuns, combine_eq]; rfl⟩
 
 unseal DY.Bytes in
 private instance subDhPkPKD (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeDhPk i) (concretizeAll i S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _
-    ⟨fun _ _ => by simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, dhFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subVariant0PKD (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeVariant i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _
-    ⟨fun _ _ => by simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    ⟨fun _ _ => by simp only [concretizeAll, allFuns, x25519Funs, combine_eq]; rfl⟩
 
 private theorem termShapeId_iff_termShapeId_x25519Key_pkd (pk : DY.Bytes) :
     G1.TermShapeId pk ↔ G1.TermShapeId (DY.X25519.normalizeX25519Key pk) := by
@@ -125,8 +125,7 @@ private theorem gamma_dhPk_ne_nil_pkd (i : ExternInterpretation)
     exact hEq.x25519_public_key_length _
   intro hnil; rw [hnil] at hlen; cases hlen
 
-private theorem not_mem_ptAtoms_of_view_random_none_pkd
-    (r₀ : ProtocolSetup) (ms : List Move) (u : DY.Bytes)
+private theorem not_mem_ptAtoms_of_view_random_none_pkd (r₀ : ProtocolSetup) (ms : List Move) (u : DY.Bytes)
     (h : u.view? DY.Random.Random = none) :
     u ∉ plaintextTerms (runVis r₀ ms) ++ [] := by
   intro hp
@@ -135,15 +134,13 @@ private theorem not_mem_ptAtoms_of_view_random_none_pkd
     (Option.isNone_iff_eq_none.mpr h) (by rwa [List.append_nil])
 
 unseal DY.Bytes in
-private theorem notSpqrHeaded_dhPk_pkd (a : DY.Bytes) :
-    G1.notSpqrHeaded (DY.DiffieHellman.dhPk a) := by
+private theorem notSpqrHeaded_dhPk_pkd (a : DY.Bytes) : G1.notSpqrHeaded (DY.DiffieHellman.dhPk a) := by
   dsimp only [G1.notSpqrHeaded, DY.DiffieHellman.dhPk]
   simp only [DY.Bytes.view?_pack_cross]
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 unseal DY.Bytes in
-private theorem notOpaqueHeaded_dhPk_pkd (a : DY.Bytes) :
-    G1.notOpaqueHeaded (DY.DiffieHellman.dhPk a) := by
+private theorem notOpaqueHeaded_dhPk_pkd (a : DY.Bytes) : G1.notOpaqueHeaded (DY.DiffieHellman.dhPk a) := by
   dsimp only [G1.notOpaqueHeaded, DY.DiffieHellman.dhPk]
   simp only [DY.Bytes.view?_pack_cross]
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
@@ -158,8 +155,7 @@ unseal DY.Bytes in
 private theorem variant_pack_not_mem_ptAtoms_pkd (r₀ : ProtocolSetup) (ms : List Move)
     (x : DY.X25519.Variant.SubF DY.Bytes) :
     x.pack ∉ plaintextTerms (runVis r₀ ms) ++ [] :=
-  not_mem_ptAtoms_of_view_random_none_pkd r₀ ms _
-    (DY.BytesView.view?_pack_eq_none _ _)
+  not_mem_ptAtoms_of_view_random_none_pkd r₀ ms _ (DY.BytesView.view?_pack_eq_none _ _)
 
 theorem false_of_noRatchet_sameBase_dhPk_pkd
     (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
@@ -167,14 +163,10 @@ theorem false_of_noRatchet_sameBase_dhPk_pkd
     (body : HwBytes) (m : SignalMessage) (st₀ : TRState) (c : RecvChain)
     (t₀ : DY.Bytes) (msg₀ : TRSignalMsg) (x : DY.X25519.Variant.SubF DY.Bytes)
     (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g' ms₁ body)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (hNotCol : ¬RecvCollision interpretation r₀ S g' ms₁ t₀)
-    (hst₀ : st₀ ∈ availableStates r₀ (runTraceMoves r₀ ms₁))
-    (hc_mem : c ∈ st₀.recv)
-    (hCaseA' : G1.CaseA' c.ratchetKey)
-    (hVar : c.ratchetKey.view? DY.X25519.Variant.SubF = some x)
-    (hrk_ne : msg₀.ratchetKey ≠ c.ratchetKey)
+    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g' ms₁ body) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
+    (hNotCol : ¬RecvCollision interpretation r₀ S g' ms₁ t₀) (hst₀ : st₀ ∈ availableStates r₀ (runTraceMoves r₀ ms₁))
+    (hc_mem : c ∈ st₀.recv) (hCaseA' : G1.CaseA' c.ratchetKey)
+    (hVar : c.ratchetKey.view? DY.X25519.Variant.SubF = some x) (hrk_ne : msg₀.ratchetKey ≠ c.ratchetKey)
     (hγ_pk : gamma interpretation S g' c.ratchetKey = m.senderRatchetKey.bytes.toList)
     (hbase : DY.X25519.normalizeX25519Key msg₀.ratchetKey = DY.X25519.normalizeX25519Key c.ratchetKey)
     (hPlain₀ : msg₀.ratchetKey.view? DY.X25519.Variant.SubF = none) :
@@ -182,16 +174,13 @@ theorem false_of_noRatchet_sameBase_dhPk_pkd
   have hxk₀ : DY.X25519.normalizeX25519Key msg₀.ratchetKey = msg₀.ratchetKey := by
     unfold DY.X25519.normalizeX25519Key; rw [hPlain₀]
   obtain ⟨a, ha⟩ := hCaseA'.2
-  have hmsg_dhPk : msg₀.ratchetKey = DY.DiffieHellman.dhPk a :=
-    hxk₀.symm.trans (hbase.trans ha)
+  have hmsg_dhPk : msg₀.ratchetKey = DY.DiffieHellman.dhPk a := hxk₀.symm.trans (hbase.trans ha)
   have hsid_c : G1.TermShapeId c.ratchetKey :=
     (termShapeId_iff_termShapeId_x25519Key_pkd c.ratchetKey).mpr hCaseA'.1.1
   have hsid_msg₀ : G1.TermShapeId msg₀.ratchetKey :=
     (termShapeId_iff_termShapeId_x25519Key_pkd msg₀.ratchetKey).mpr (hbase.symm ▸ hCaseA'.1.1)
-  have hns_msg₀ : G1.notSpqrHeaded msg₀.ratchetKey :=
-    hmsg_dhPk ▸ notSpqrHeaded_dhPk_pkd a
-  have hno_msg₀ : G1.notOpaqueHeaded msg₀.ratchetKey :=
-    hmsg_dhPk ▸ notOpaqueHeaded_dhPk_pkd a
+  have hns_msg₀ : G1.notSpqrHeaded msg₀.ratchetKey := hmsg_dhPk ▸ notSpqrHeaded_dhPk_pkd a
+  have hno_msg₀ : G1.notOpaqueHeaded msg₀.ratchetKey := hmsg_dhPk ▸ notOpaqueHeaded_dhPk_pkd a
   have hne_nil : gamma interpretation S g' msg₀.ratchetKey ≠ [] := by
     rw [hmsg_dhPk]
     exact gamma_dhPk_ne_nil_pkd interpretation hEq S g' a
@@ -200,8 +189,7 @@ theorem false_of_noRatchet_sameBase_dhPk_pkd
       (G1.recvNewTerms interpretation r₀ S g' ms₁ t₀ msg₀).flatMap
         (fun u => (gamma' interpretation S g' u).memo) := by
     rw [List.mem_flatMap]
-    exact ⟨t₀, List.mem_cons_self ..,
-      G1.parse_rk_mem_memo_tr interpretation S g' hparse₀ hne_nil hns_msg₀ hno_msg₀⟩
+    exact ⟨t₀, List.mem_cons_self .., G1.parse_rk_mem_memo_tr interpretation S g' hparse₀ hne_nil hns_msg₀ hno_msg₀⟩
   have hx₂ : (c.ratchetKey, c.ratchetKey, gamma interpretation S g' c.ratchetKey) ∈
       (prefixTerms r₀ (runTraceMoves r₀ ms₁) (runVis r₀ ms₁)).flatMap
         (fun u => (gamma' interpretation S g' u).memo) :=
@@ -209,8 +197,7 @@ theorem false_of_noRatchet_sameBase_dhPk_pkd
   have hsh_ne : (gamma' interpretation S g' msg₀.ratchetKey).shape ≠ c.ratchetKey := by
     rw [hsid_msg₀ interpretation S g']
     exact hrk_ne
-  have hinj : assumedInjective msg₀.ratchetKey = true :=
-    hmsg_dhPk ▸ G1.assumedInjective_dhPk_tr a
+  have hinj : assumedInjective msg₀.ratchetKey = true := hmsg_dhPk ▸ G1.assumedInjective_dhPk_tr a
   have hmsg_not_pt : msg₀.ratchetKey ∉ plaintextTerms (runVis r₀ ms₁) ++ [] :=
     hmsg_dhPk ▸ dhPk_not_mem_ptAtoms_pkd r₀ ms₁ a
   have hc_not_pt : c.ratchetKey ∉ plaintextTerms (runVis r₀ ms₁) ++ [] := by
@@ -220,15 +207,13 @@ theorem false_of_noRatchet_sameBase_dhPk_pkd
     rw [← hp]
     exact variant_pack_not_mem_ptAtoms_pkd r₀ ms₁ x
   obtain ⟨_, _, _, htry₀⟩ := ht₀.2.2.2 msg₀ hparse₀
-  have hγ_msg₀ : gamma interpretation S g' msg₀.ratchetKey = m.senderRatchetKey.bytes.toList :=
-    (htry₀ m htry).2.1
+  have hγ_msg₀ : gamma interpretation S g' msg₀.ratchetKey = m.senderRatchetKey.bytes.toList := (htry₀ m htry).2.1
   have hγ_eq : gamma interpretation S g' msg₀.ratchetKey = gamma interpretation S g' c.ratchetKey := by
     rw [hγ_msg₀, hγ_pk]
   apply hNotCol
   unfold RecvCollision; simp only [hparse₀]
   left
-  exact ⟨_, hx₁, _, List.mem_append_left _ hx₂, hsh_ne, Or.inl hinj,
-    fun h1 => False.elim (hmsg_not_pt h1),
+  exact ⟨_, hx₁, _, List.mem_append_left _ hx₂, hsh_ne, Or.inl hinj, fun h1 => False.elim (hmsg_not_pt h1),
     fun h2 => False.elim (hc_not_pt h2),
     hγ_eq⟩
 

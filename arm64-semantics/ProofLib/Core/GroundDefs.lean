@@ -26,7 +26,7 @@ set_option autoImplicit false
 
 @[expose] public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 
@@ -328,4 +328,4 @@ theorem union_matches {h1 h2 : GroundHeap} {m : Memory}
 
 end GroundHeap
 
-end Carbon
+end AtomSep

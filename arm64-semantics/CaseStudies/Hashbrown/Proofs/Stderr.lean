@@ -40,7 +40,7 @@ set_option autoImplicit false
 
 namespace CaseStudies.Hashbrown
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.MuslRust VerifiedLibraries.RustStd
 
 attribute [local simp]
@@ -108,11 +108,7 @@ def sccpWriteStderrSpec (dq : Dfrac) (bs errBytes : List (BitVec 8)) : AbiSpec w
     ptsTo rb.x2 dq bs ∗
     stderrStream (errBytes ++ bs)
 
-theorem sccpWriteStderrSpec_frameX16 (dq : Dfrac) (bs errBytes : List (BitVec 8)) :
-    (sccpWriteStderrSpec dq bs errBytes).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem sccpWriteStderrSpec_frameX30 (dq : Dfrac) (bs errBytes : List (BitVec 8)) :
-    (sccpWriteStderrSpec dq bs errBytes).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sccpWriteStderrSpec
 
 /-- `syscall_cp_cAtom` satisfies `sccpWriteStderrSpec dq bs errBytes`. -/
 theorem syscall_cp_c_write_stderr_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -173,11 +169,7 @@ def muslStderrWriteSpec (dq : Dfrac) (bs errBytes : List (BitVec 8)) : AbiSpec w
     ptsTo rb.x1 dq bs ∗
     stderrStream (errBytes ++ bs)
 
-theorem muslStderrWriteSpec_frameX16 (dq : Dfrac) (bs errBytes : List (BitVec 8)) :
-    (muslStderrWriteSpec dq bs errBytes).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem muslStderrWriteSpec_frameX30 (dq : Dfrac) (bs errBytes : List (BitVec 8)) :
-    (muslStderrWriteSpec dq bs errBytes).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames muslStderrWriteSpec
 
 attribute [local simp]
   sccpWriteStderrSpec_frameX16 sccpWriteStderrSpec_frameX30
@@ -254,13 +246,7 @@ def unixStderrWriteAllSpec (bufPtr : BitVec 64) (dq : Dfrac)
     ptsTo bufPtr dq bs ∗
     stderrStream (errBytes ++ bs)
 
-theorem unixStderrWriteAllSpec_frameX16 (bufPtr : BitVec 64) (dq : Dfrac)
-    (bs errBytes : List (BitVec 8)) :
-    (unixStderrWriteAllSpec bufPtr dq bs errBytes).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem unixStderrWriteAllSpec_frameX30 (bufPtr : BitVec 64) (dq : Dfrac)
-    (bs errBytes : List (BitVec 8)) :
-    (unixStderrWriteAllSpec bufPtr dq bs errBytes).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames unixStderrWriteAllSpec
 
 attribute [local simp]
   unixStderrWriteAllSpec_frameX16 unixStderrWriteAllSpec_frameX30
@@ -447,21 +433,7 @@ def stderrRefWriteAllSpec (pl : LinkPlacement)
     ptsTo bufPtr dqBuf bs ∗
     stderrStream (errBytes ++ bs)
 
-theorem stderrRefWriteAllSpec_frameX16 (pl : LinkPlacement)
-    (selfRefPtr stderrPtr bufPtr tp tid : BitVec 64)
-    (dqRef dqStd dqBuf dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (bs errBytes : List (BitVec 8)) :
-    (stderrRefWriteAllSpec pl selfRefPtr stderrPtr bufPtr tp tid
-      dqRef dqStd dqBuf dqTp dqTid dqLse lseFlag bs errBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stderrRefWriteAllSpec_frameX30 (pl : LinkPlacement)
-    (selfRefPtr stderrPtr bufPtr tp tid : BitVec 64)
-    (dqRef dqStd dqBuf dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (bs errBytes : List (BitVec 8)) :
-    (stderrRefWriteAllSpec pl selfRefPtr stderrPtr bufPtr tp tid
-      dqRef dqStd dqBuf dqTp dqTid dqLse lseFlag bs errBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stderrRefWriteAllSpec
 
 attribute [local simp]
   stderrRefWriteAllSpec_frameX16 stderrRefWriteAllSpec_frameX30
@@ -723,21 +695,7 @@ def stderrWriteAllSpec (pl : LinkPlacement)
     ptsTo bufPtr dqBuf bs ∗
     stderrStream (errBytes ++ bs)
 
-theorem stderrWriteAllSpec_frameX16 (pl : LinkPlacement)
-    (stderrPtr bufPtr tp tid : BitVec 64)
-    (dqStd dqBuf dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (bs errBytes : List (BitVec 8)) :
-    (stderrWriteAllSpec pl stderrPtr bufPtr tp tid
-      dqStd dqBuf dqTp dqTid dqLse lseFlag bs errBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stderrWriteAllSpec_frameX30 (pl : LinkPlacement)
-    (stderrPtr bufPtr tp tid : BitVec 64)
-    (dqStd dqBuf dqTp dqTid dqLse : Dfrac) (lseFlag : BitVec 8)
-    (bs errBytes : List (BitVec 8)) :
-    (stderrWriteAllSpec pl stderrPtr bufPtr tp tid
-      dqStd dqBuf dqTp dqTid dqLse lseFlag bs errBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stderrWriteAllSpec
 
 private theorem uninit_of_ptsTo_u64_left {onExit : ProcessOutcome → Prop} {pc addr val : BitVec 64}
     {P R : SepProp} {post : BitVec 64 → SepProp}

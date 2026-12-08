@@ -29,8 +29,7 @@ open CryptoVerification.LibsignalSpqrV1
 /-- Every chain-parameter block in a decodable SPQR state caps `maxOooKeysOrDefault` at `2000`
 (`DEV-TR-OOO`). -/
 @[expose] def SpqrOooBounded (bs : List (BitVec 8)) : Prop :=
-  ∀ st, PqRatchetState.decode bs = .ok st →
-    (∀ c ∈ st.chain, ∀ p ∈ c.params, p.maxOooKeysOrDefault.toNat ≤ 2000) ∧
+  ∀ st, PqRatchetState.decode bs = .ok st → (∀ c ∈ st.chain, ∀ p ∈ c.params, p.maxOooKeysOrDefault.toNat ≤ 2000) ∧
     (∀ v ∈ st.versionNegotiation, ∀ p ∈ v.chainParams, p.maxOooKeysOrDefault.toNat ≤ 2000)
 
 end Symbolic.Swarm.CREF.Grow

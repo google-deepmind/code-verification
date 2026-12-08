@@ -1493,7 +1493,7 @@ theorem cliPqReceive_A_nonWhisper_eq_none {S : SignalPqxdh.Setup} {ℓ : ℕ}
         · intro h; simp only [List.head?, Option.some.injEq] at h
           exact hno ⟨⟨body, congrArg (· :: body) h⟩, hc32⟩
       set st : PqParty := { cliPqDirA bi with session := some (x, g) }
-      have hrun := (hCli st hAct.1).2.2.2.2 c rc hc32 hne2 hne3
+      have hrun := (hCli st hAct.1).2.2.2.2.1 c rc hc32 hne2 hne3
       have hinp : cliPqInputs W (cliPqDirA bi) (encodeRecordUnderExtras (fun _ => x) g)
           (.recv (partyAddress Party.A.other)) [] (HMAC.keyToBytes32 rc) c =
           pqRecvInputs W st c rc := by
@@ -1714,7 +1714,7 @@ private theorem cliDrvSM_clean_std_run {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt :
     (hq_bob : bhIsBobRecvSMQuery q = false)
     (h_no_pk : match q with
       | .inl (.inl (.inr (.A, c))) => (bhDecodePreKeyMsgE c).isSome = false
-      | .inl (.inr (.A, c)) => (bhDecodePreKeyMsgE c).isSome = false
+      | .inl (.inr (.A, c)) => (c.head? == some wirePrekey) = false
       | _ => True) :
     (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, q⟩).run ds).run st) =
       (((SM.oracleImplR (cliPqScheme run W ℓ bi (cliPqSigsOf st bi) bi.stA0 bi.stB0)
@@ -2864,19 +2864,19 @@ private theorem cliDrvSM_clean_A_ij_run {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt 
     (hClean : bhDrvInstClean ds i = true) (hbi_opt : ds.bhInsts[i]? = some bi)
     (him_opt : ds.instMeta[i]? = some im) (hgs : bi.gs = some gs) :
     (((cliDrvSM S ℓ run W qep decT encT ext ⟨i, .inl (.inr (.A, c))⟩).run ds).run st) =
-      if (bhDecodePreKeyMsgE c).isSome then pure ((none, ds), st)
+      if c.head? == some wirePrekey then pure ((none, ds), st)
       else
         (((SM.oracleImplR (cliPqScheme run W ℓ bi (cliPqSigsOf st bi) bi.stA0 bi.stB0)
             (2 + 1) qep (bhConfigSpkS (Msg := Plain ℓ) decT encT)
             (.inl (.inr (.A, c)))).run gs) >>= fun x =>
           pure ((x.1, { ds with bhInsts := ds.bhInsts.set i { bi with gs := some x.2 },
                                 instMeta := ds.instMeta.set i im }), st)) := by
-  by_cases hpk : (bhDecodePreKeyMsgE c).isSome = true
+  by_cases hpk : (c.head? == some wirePrekey) = true
   · unfold cliDrvSM
     simp only [StateT.run_bind, StateT.run_get, pure_bind, hClean, Bool.not_true,
       Bool.false_eq_true, ↓reduceIte, hbi_opt, him_opt, bhIsBobRecvSMQuery, Bool.and_false,
       Bool.false_and, hgs, cliStepLocalSM, hpk, StateT.run_pure]
-  · have hpkf : (bhDecodePreKeyMsgE c).isSome = false := Bool.eq_false_iff.mpr hpk
+  · have hpkf : (c.head? == some wirePrekey) = false := Bool.eq_false_iff.mpr hpk
     simp only [hpkf, Bool.false_eq_true, ↓reduceIte]
     exact cliDrvSM_clean_std_run run W qep decT encT ext ds st i bi im gs
       (.inl (.inr (.A, c))) hClean hbi_opt him_opt hgs rfl hpkf
@@ -3310,15 +3310,17 @@ theorem cliDrvSM_adapter_couplingRem_ij_A
           rcases c with _ | ⟨t, body⟩
           · have hdec : bhDecodePreKeyMsgE ([] : Bytes) = none := by unfold bhDecodePreKeyMsgE; rfl
             dsimp only
-            simp only [hdec, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+            simp only [List.head?_nil, reduceCtorEq, beq_iff_eq, ↓reduceIte]
             rw [hcli_noop [] (by simp [bhConfigSpkS, bhInjOK, hdec])]
             exact cliAdapterStepCoupledRem_ret _ _ _ _ _ hR hRem
           · by_cases ht : t = wireWhisper
             · subst ht
               have hdc : bhDecodePreKeyMsgE (wireWhisper :: body) = none :=
                 bhDecodePreKeyMsgE_head_ne _ _ (by decide)
+              have hne_pk : ((wireWhisper :: body).head? == some wirePrekey) = false := by
+                simp [wireWhisper, wirePrekey]
               dsimp only
-              simp only [beq_self_eq_true, ↓reduceIte, hdc, Option.isSome_none, Bool.false_eq_true]
+              simp only [beq_self_eq_true, ↓reduceIte, hne_pk, Bool.false_eq_true]
               by_cases hcs : (decide ((wireWhisper :: body).length ≤ stdinCapBytes) &&
                   shortCiphertext (wireWhisper :: body)) = true
               · simp only [hcs, ↓reduceIte]
@@ -3370,7 +3372,7 @@ theorem cliDrvSM_adapter_couplingRem_ij_A
                     have hinj : (bhConfigSpkS (Msg := Plain ℓ) decT encT).injOK (wireWhisper :: b0 :: bs) =
                         (configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg := Plain ℓ) decT encT).injOK (b0 :: bs) := by
                       simp only [bhConfigSpkS, bhInjOK, decide_eq_true hcap, hdc, hshort, Bool.true_and,
-                        beq_self_eq_true, configRefuseEarlyBobCorr, configR1OnCurve]
+                        beq_self_eq_true, ↓reduceIte, configRefuseEarlyBobCorr, configR1OnCurve]
                     have hcond :
                         (gs_cli.win || (gs_cli.inTransit Party.A.other (wireWhisper :: b0 :: bs)).isSome ||
                           !(gs_cli.safeInj (2 + 1)) ||
@@ -3484,7 +3486,7 @@ theorem cliDrvSM_adapter_couplingRem_ij_A
                       exact cliAdapterTrans_find?_m_ww_none h_tr _ _
                     have hi1 : (bhConfigSpkS (Msg := Plain ℓ) decT encT).injOK (wireWhisper :: wirePrekey :: bs) = true := by
                       simp only [bhConfigSpkS, bhInjOK, decide_eq_true hcap, hdc, hshort, Bool.true_and,
-                        beq_self_eq_true, ratchetKeyOnCurve_wirePrekey_cons]
+                        beq_self_eq_true, ↓reduceIte, ratchetKeyOnCurve_wirePrekey_cons]
                     have hi2 : (configRefuseEarlyBobCorr (St := GhostState Bytes) (Msg := Plain ℓ) decT encT).injOK
                         (wireWhisper :: wirePrekey :: bs) = true :=
                       ratchetKeyOnCurve_wireWhisper_cons _ _ _ _
@@ -3509,12 +3511,18 @@ theorem cliDrvSM_adapter_couplingRem_ij_A
             · have htb : (t == wireWhisper) = false := by simpa using ht
               dsimp only
               simp only [htb, Bool.false_eq_true, ↓reduceIte]
-              by_cases hdc : (bhDecodePreKeyMsgE (t :: body)).isSome = true
-              · simp only [hdc, ↓reduceIte]
+              by_cases htp : (t == wirePrekey) = true
+              · have hhd : ((t :: body).head? == some wirePrekey) = true := by
+                  simp [beq_iff_eq.mp htp]
+                simp only [hhd, ↓reduceIte]
                 exact cliAdapterStepCoupledRem_ret _ _ _ _ _ hR hRem
-              · simp only [hdc, Bool.false_eq_true, ↓reduceIte]
-                have hdn : bhDecodePreKeyMsgE (t :: body) = none := by simpa using hdc
-                rw [hcli_noop _ (by simp [bhConfigSpkS, bhInjOK, hdn, htb])]
+              · have htpf : (t == wirePrekey) = false := by simpa using htp
+                have hhd : ((t :: body).head? == some wirePrekey) = false := by
+                  simpa using htpf
+                simp only [hhd, Bool.false_eq_true, ↓reduceIte]
+                have hdn : bhDecodePreKeyMsgE (t :: body) = none :=
+                  bhDecodePreKeyMsgE_head_ne t body (by simpa using htpf)
+                rw [hcli_noop _ (by simp [bhConfigSpkS, bhInjOK, hdn, htb, htpf])]
                 exact cliAdapterStepCoupledRem_ret _ _ _ _ _ hR hRem
 
 theorem cliDrvSM_adapter_coupling_ij_A

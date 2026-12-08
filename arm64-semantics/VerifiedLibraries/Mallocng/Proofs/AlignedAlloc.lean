@@ -23,7 +23,7 @@ set_option autoImplicit false
 @[expose] public section
 
 namespace VerifiedLibraries.Mallocng
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 private theorem stepPullAA {A B P R1 R2 : SepProp}
     (h1 : P ⊢ A ∗ R1) (h2 : R1 ⊢ B ∗ R2) : P ⊢ A ∗ B ∗ R2 :=
@@ -127,7 +127,7 @@ theorem step_aligned_alloc_meta_104_to_1b4 {onExit : ProcessOutcome → Prop}
           .discarded (BitVec.ofNat 16 u) ∗ aaMetaRestSep pl st ma g F)
         (Entails.trans (sepConj_mono_left _ hro_u) (Entails.of_eq (by ac_rfl))) ?_)
       have hregs_s : regsOwn rb_s = regsOwn { rb_s with x5 := BitVec.ofNat 64 g.sc } := by
-        apply congrArg regsOwn; rw [Carbon.MachineRegs.eta_eq rb_s, hx5_s]
+        apply congrArg regsOwn; rw [AtomSep.MachineRegs.eta_eq rb_s, hx5_s]
       rw [hregs_s, ← realloc_sxtw32_lsl1_ofNat hsc48]; sym_steps 3
       have hubfiz_eq :
           ((BitVec.zeroExtend 64 (BitVec.ofNat 16 u) &&& BitVec.ofNat 64 (Nat.shiftLeft 1 16 - 1)) <<< 4) =
@@ -157,7 +157,7 @@ theorem step_aligned_alloc_meta_104_to_1b4 {onExit : ProcessOutcome → Prop}
         x4 := BitVec.ofNat 64 offset16, x5 := BitVec.ofNat 64 g.sc, x6 := g.groupAddr,
         x7 := (flags.extractLsb' 0 8).zeroExtend 64, x19 := 16#64, x20 := BitVec.ofNat 64 req } := by
       apply congrArg regsOwn
-      rw [Carbon.MachineRegs.eta_eq rb_m, hx0_m, hx1_m, hx2_m, hx4_m, hx5_m, hx6_m, hx7_m, hx19_m, hx20_m]
+      rw [AtomSep.MachineRegs.eta_eq rb_m, hx0_m, hx1_m, hx2_m, hx4_m, hx5_m, hx6_m, hx7_m, hx19_m, hx20_m]
     dsimp only [aaMetaRestSep]; rw [hregs_m]; sym_steps 3
     rw [realloc_packMetaFlags_and_hi52 hmp_lt52]
     sym_branch hbeq_mp
@@ -247,7 +247,7 @@ theorem step_aligned_alloc_meta_104_to_1b4 {onExit : ProcessOutcome → Prop}
   have hregs0 : regsOwn rb = regsOwn { rb with
       x0 := ptr, x1 := g.metaAddr, x2 := BitVec.ofNat 64 idx,
       x4 := BitVec.ofNat 64 offset16, x6 := g.groupAddr, x19 := 16#64, x20 := BitVec.ofNat 64 req } := by
-    apply congrArg regsOwn; rw [Carbon.MachineRegs.eta_eq rb, hx0, hx1, hx2, hx4, hx6, hx19, hx20]
+    apply congrArg regsOwn; rw [AtomSep.MachineRegs.eta_eq rb, hx0, hx1, hx2, hx4, hx6, hx19, hx20]
   dsimp only [aaMetaRestSep]
   rw [hregs0, realloc_ptsToU64_eq_u8_rest (g.metaAddr + 32#64) .full flags,
     sepConj_assoc (ptsToU8 _ _ _) (ptsTo _ _ _)]
@@ -345,7 +345,7 @@ theorem step_aligned_alloc_meta_104_to_1b4 {onExit : ProcessOutcome → Prop}
     have hx5_154 : rb_154.x5 = BitVec.ofNat 64 g.sc := by rw [hrb_154]
     have hregs_154 : regsOwn rb_154 = regsOwn { rb_154 with
         x2 := BitVec.ofNat 64 idx, x4 := BitVec.ofNat 64 offset16, x5 := BitVec.ofNat 64 g.sc } := by
-      apply congrArg regsOwn; rw [Carbon.MachineRegs.eta_eq rb_154, hx2_154, hx4_154, hx5_154]
+      apply congrArg regsOwn; rw [AtomSep.MachineRegs.eta_eq rb_154, hx2_154, hx4_154, hx5_154]
     rw [hregs_154, ← realloc_sxtw32_lsl1_ofNat hsc48]
     have hiu1_lt : (idx + 1) * u < 2 ^ 21 :=
       Nat.lt_of_le_of_lt (Nat.mul_le_mul (by omega : idx + 1 ≤ 32) (by omega : u ≤ 65535)) (by decide)
@@ -495,7 +495,7 @@ theorem step_aligned_alloc_slack_1b4_to_ret {onExit : ProcessOutcome → Prop}
     rcases hf2 with ⟨hsp2, hx21_2, hx22_2, hx23_2, hx24_2, hx25_2, hx26_2, hx27_2, hx28_2,
       hd8_2, hd9_2, hd10_2, hd11_2, hd12_2, hd13_2, hd14_2, hd15_2⟩
     have hregs2 : regsOwn rb2 = regsOwn { rb2 with sp := rb0.sp - 32#64, x0 := ptr } := by
-      apply congrArg regsOwn; rw [Carbon.MachineRegs.eta_eq rb2, hsp2, hx0_2]
+      apply congrArg regsOwn; rw [AtomSep.MachineRegs.eta_eq rb2, hsp2, hx0_2]
     dsimp only [Rest2a0, alignedAllocSavedSep]
     rw [show (0x20#64 : BitVec 64) = 32#64 from rfl, hregs2]; sym_steps 4; rw [hw2]
     have hib_join : (ptsTo (ptr - 3#64) .full [Pure.ibHdrByte idx remSlack] ∗
@@ -547,7 +547,7 @@ theorem step_aligned_alloc_slack_1b4_to_ret {onExit : ProcessOutcome → Prop}
   have hregs0 : regsOwn rb = regsOwn { rb with
       x0 := ptr, x2 := BitVec.ofNat 64 idx, x4 := BitVec.ofNat 64 g.stride,
       x6 := g.groupAddr, x19 := 16#64, x20 := BitVec.ofNat 64 req } := by
-    apply congrArg regsOwn; rw [Carbon.MachineRegs.eta_eq rb, hx0, hx2, hx4, hx6, hx19, hx20]
+    apply congrArg regsOwn; rw [AtomSep.MachineRegs.eta_eq rb, hx0, hx2, hx4, hx6, hx19, hx20]
   refine Reaches.mono_pre
     (P' := ctx ∗ regsOwn rb ∗ ptsToU8 (ptr - 3#64) .full (Pure.ibHdrByte idx remSlack) ∗
       ptsToUninit pEnd remSlack ∗ Rest2a0) (by dsimp only [Rest2a0]; sep_frame) ?_
@@ -563,7 +563,7 @@ theorem step_aligned_alloc_slack_1b4_to_ret {onExit : ProcessOutcome → Prop}
   have hx20_26c : rb_26c.x20 = BitVec.ofNat 64 req := by rw [hrb_26c]
   have hregs_26c : regsOwn rb_26c = regsOwn { rb_26c with
       x0 := ptr, x2 := BitVec.ofNat 64 idx, x3 := slotEnd, x20 := BitVec.ofNat 64 req } := by
-    apply congrArg regsOwn; rw [Carbon.MachineRegs.eta_eq rb_26c, hx0_26c, hx2_26c, hx3_26c, hx20_26c]
+    apply congrArg regsOwn; rw [AtomSep.MachineRegs.eta_eq rb_26c, hx0_26c, hx2_26c, hx3_26c, hx20_26c]
   have htr_sum : BitVec.truncate 32 (BitVec.ofNat 64 (req + remSlack)) =
       BitVec.truncate 32 (BitVec.ofNat 64 req) + BitVec.ofNat 32 remSlack := by
     apply BitVec.eq_of_toNat_eq; simp [BitVec.truncate, BitVec.toNat_add, Nat.add_mod]
@@ -826,13 +826,14 @@ theorem step_aligned_alloc_after_malloc_64 {vg : VaGranularity} {onExit : Proces
 
 /-! ## 4. Closed `aligned_alloc` & `posix_memalign` Contracts -/
 
-/-- Closed ID-exposing open-state `AbiCallOk` for `aligned_allocAtom` (`1 ≤ req < MMAP_THRESHOLD`). -/
-theorem aligned_alloc_open_id_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+/-- Core (non-`mremap`, non-`realloc`) closed ID-exposing open-state `AbiCallOk` for
+    `aligned_allocAtom` (`1 ≤ req < MMAP_THRESHOLD`). -/
+theorem aligned_alloc_open_id_core_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {γ : GName} {pl : LinkPlacement}
-    (hpl : MallocngPlacement pl) (deps : MallocngDepsIfaceAt vg onExit pl)
+    (hpl : MallocngPlacement pl) (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
     {randPtr : BitVec 64} {rand16 : List (BitVec 8)} {secureByte : BitVec 8}
-    (hctx : ctx ⊢ MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (hctx : ctx ⊢ MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
     (hcode_aa : ctx ⊢ CodeAtomLoaded aligned_allocAtom pl)
     (hven_aa_malloc : pl.veneerAt aligned_allocAtom.id 0x60 = none)
     (st : Pure.MallocngState) (retiredIds : List Nat)
@@ -847,7 +848,7 @@ theorem aligned_alloc_open_id_atom_ok_at {vg : VaGranularity} {onExit : ProcessO
       (alignedAllocOpenIdSpecAt vg γ pl st retiredIds physBudget slotsBudget stackNeed fastSmall) := by
   apply AbiCallOk.of_exact_stack; intro rb0 hsp0
   have hsc_ro : ctx ⊢ RODataAtomLoaded malloc_size_classesAtom pl :=
-    Entails.trans hctx (by unfold MallocngCodeRodataCtx; sep_frame)
+    Entails.trans hctx (by unfold MallocngCoreCodeRodataCtx; sep_frame)
   dsimp only [alignedAllocOpenIdSpecAt]
   rw [stackBelow_split_bottom (Nat.le_refl stackNeed)]
   refine Reaches.assert_pure (φ := stackNeed ≤ rb0.sp.toNat) (by sep_frame) fun hsp_bound => ?_
@@ -898,7 +899,7 @@ theorem aligned_alloc_open_id_atom_ok_at {vg : VaGranularity} {onExit : ProcessO
       exact pure_sepConj_intro_left ⟨hreq1, hlt, hinv, hmpre.1, hmpre.2, hcap, hmeta_guard rfl⟩ Entails.rfl
     · dsimp only [mallocImplSlottedOpenIdSpecAt, mPre] at hmpre ⊢; rw [hx0_1_tn]
       exact pure_sepConj_intro_left ⟨hreq1, hlt, hinv, hmpre, hcap⟩ Entails.rfl
-  have hmalloc := libc_malloc_impl_slotted_id_open_ok_at (vg := vg) (γ := γ) hpl deps hctx
+  have hmalloc := libc_malloc_impl_slotted_id_open_core_ok_at (vg := vg) (γ := γ) hpl deps hctx
     st retiredIds physBudget slotsBudget (stackNeed - 32) fastSmall (by omega)
   refine Reaches.mono_pre
     (P' := ctx ∗ regsOwn rb1 ∗ StackBelow rb1.sp (stackNeed - 32) ∗
@@ -943,6 +944,61 @@ theorem aligned_alloc_open_id_atom_ok_at {vg : VaGranularity} {onExit : ProcessO
   exact pure_sepConj_intro_left ⟨hptr_nz, hptr_16, mod_align_of_mod16 hptr_16 ha, hptr_va, hptr_64, hstep⟩
     (by sep_frame)
 
+/-- Closed ID-exposing open-state `AbiCallOk` for `aligned_allocAtom` (`1 ≤ req < MMAP_THRESHOLD`). -/
+theorem aligned_alloc_open_id_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {γ : GName} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (deps : MallocngDepsIfaceAt vg onExit pl)
+    {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
+    {randPtr : BitVec 64} {rand16 : List (BitVec 8)} {secureByte : BitVec 8}
+    (hctx : ctx ⊢ MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (hcode_aa : ctx ⊢ CodeAtomLoaded aligned_allocAtom pl)
+    (hven_aa_malloc : pl.veneerAt aligned_allocAtom.id 0x60 = none)
+    (st : Pure.MallocngState) (retiredIds : List Nat)
+    (physBudget slotsBudget : Nat) (stackNeed : Nat := 4912) (fastSmall : Bool := false)
+    (hsp_need : 928 ≤ stackNeed := by decide)
+    (hmeta_guard : fastSmall = false → metaShiftGuardAt vg st 25 := by
+      intros
+      simp only [metaShiftGuardAt_gib64, metaShiftGuardAt_gib2, metaShiftGuardAt_gib1,
+        metaShiftGuardAt_mib512, metaShiftGuardAt_mib256, metaShiftGuardAt_mib64] <;>
+      first | trivial | assumption | omega) :
+    AbiCallOk onExit (pl.atomAddr aligned_allocAtom.id) ctx
+      (alignedAllocOpenIdSpecAt vg γ pl st retiredIds physBudget slotsBudget stackNeed fastSmall) :=
+  aligned_alloc_open_id_core_atom_ok_at hpl deps.toCore
+    (Entails.trans hctx (MallocngCodeRodataCtx_to_core pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte))
+    hcode_aa hven_aa_malloc st retiredIds physBudget slotsBudget stackNeed fastSmall hsp_need hmeta_guard
+
+/-- Core closed open-state `AbiCallOk` for `aligned_allocAtom` (`1 ≤ req < MMAP_THRESHOLD`). -/
+theorem aligned_alloc_open_core_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {γ : GName} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (deps : MallocngCoreDepsIfaceAt vg onExit pl)
+    {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
+    {randPtr : BitVec 64} {rand16 : List (BitVec 8)} {secureByte : BitVec 8}
+    (hctx : ctx ⊢ MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (hcode_aa : ctx ⊢ CodeAtomLoaded aligned_allocAtom pl)
+    (hven_aa_malloc : pl.veneerAt aligned_allocAtom.id 0x60 = none)
+    (st : Pure.MallocngState) (retiredIds : List Nat)
+    (physBudget slotsBudget : Nat) (stackNeed : Nat := 4912) (fastSmall : Bool := false)
+    (hsp_need : 928 ≤ stackNeed := by decide)
+    (hmeta_guard : fastSmall = false → metaShiftGuardAt vg st 25 := by
+      intros
+      simp only [metaShiftGuardAt_gib64, metaShiftGuardAt_gib2, metaShiftGuardAt_gib1,
+        metaShiftGuardAt_mib512, metaShiftGuardAt_mib256, metaShiftGuardAt_mib64] <;>
+      first | trivial | assumption | omega) :
+    AbiCallOk onExit (pl.atomAddr aligned_allocAtom.id) ctx
+      (alignedAllocOpenSpecAt vg γ pl st retiredIds physBudget slotsBudget stackNeed fastSmall) := by
+  apply AbiCallOk.of_exact_stack; intro rb0 hsp0
+  refine Reaches.mono_post (fun retPc => ?_)
+    (aligned_alloc_open_id_core_atom_ok_at hpl deps hctx hcode_aa hven_aa_malloc
+      st retiredIds physBudget slotsBudget stackNeed fastSmall hsp_need hmeta_guard rb0 stackNeed hsp0 (Nat.le_refl _))
+  refine sepConj_mono_right _ (sepExists_mono fun rb' => sepConj_mono_right _
+    (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
+  dsimp only [alignedAllocOpenIdSpecAt, alignedAllocOpenSpecAt]
+  refine sepExists_elim fun allocId => sepExists_mono fun st'' =>
+    sepExists_mono fun physRem => sepExists_mono fun slotsRem => ?_
+  refine pure_sepConj_elim_left fun ⟨h1, h2, h3, h4, h5, hstep⟩ =>
+    pure_sepConj_intro_left ⟨h1, h2, h3, h4, h5, hstep.to_step⟩
+      (sepConj_mono_right _ (sepConj_mono_left _ MallocngBlockWithId_to_block))
+
 /-- Closed open-state `AbiCallOk` for `aligned_allocAtom` (`1 ≤ req < MMAP_THRESHOLD`). -/
 theorem aligned_alloc_open_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {γ : GName} {pl : LinkPlacement}
@@ -961,27 +1017,18 @@ theorem aligned_alloc_open_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutc
         metaShiftGuardAt_mib512, metaShiftGuardAt_mib256, metaShiftGuardAt_mib64] <;>
       first | trivial | assumption | omega) :
     AbiCallOk onExit (pl.atomAddr aligned_allocAtom.id) ctx
-      (alignedAllocOpenSpecAt vg γ pl st retiredIds physBudget slotsBudget stackNeed fastSmall) := by
-  apply AbiCallOk.of_exact_stack; intro rb0 hsp0
-  refine Reaches.mono_post (fun retPc => ?_)
-    (aligned_alloc_open_id_atom_ok_at hpl deps hctx hcode_aa hven_aa_malloc
-      st retiredIds physBudget slotsBudget stackNeed fastSmall hsp_need hmeta_guard rb0 stackNeed hsp0 (Nat.le_refl _))
-  refine sepConj_mono_right _ (sepExists_mono fun rb' => sepConj_mono_right _
-    (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
-  dsimp only [alignedAllocOpenIdSpecAt, alignedAllocOpenSpecAt]
-  refine sepExists_elim fun allocId => sepExists_mono fun st'' =>
-    sepExists_mono fun physRem => sepExists_mono fun slotsRem => ?_
-  refine pure_sepConj_elim_left fun ⟨h1, h2, h3, h4, h5, hstep⟩ =>
-    pure_sepConj_intro_left ⟨h1, h2, h3, h4, h5, hstep.to_step⟩
-      (sepConj_mono_right _ (sepConj_mono_left _ MallocngBlockWithId_to_block))
+      (alignedAllocOpenSpecAt vg γ pl st retiredIds physBudget slotsBudget stackNeed fastSmall) :=
+  aligned_alloc_open_core_atom_ok_at hpl deps.toCore
+    (Entails.trans hctx (MallocngCodeRodataCtx_to_core pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte))
+    hcode_aa hven_aa_malloc st retiredIds physBudget slotsBudget stackNeed fastSmall hsp_need hmeta_guard
 
-/-- Closed `MallocngHeapPAt vg` (`P → Q`) `AbiCallOk` for `aligned_allocAtom` (`stackNeed := 4912`). -/
-theorem aligned_alloc_pq_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+/-- Core closed `MallocngHeapPAt vg` (`P → Q`) `AbiCallOk` for `aligned_allocAtom` (`stackNeed := 4912`). -/
+theorem aligned_alloc_pq_core_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {P Q : HeapStatePred} {γ : GName} {pl : LinkPlacement}
-    (hpl : MallocngPlacement pl) (deps : MallocngDepsIfaceAt vg onExit pl)
+    (hpl : MallocngPlacement pl) (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
     {randPtr : BitVec 64} {rand16 : List (BitVec 8)} {secureByte : BitVec 8}
-    (hctx : ctx ⊢ MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (hctx : ctx ⊢ MallocngCoreCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
     (hcode_aa : ctx ⊢ CodeAtomLoaded aligned_allocAtom pl)
     (hven_aa_malloc : pl.veneerAt aligned_allocAtom.id 0x60 = none)
     (physAvail slotsAvail : Nat)
@@ -1022,7 +1069,7 @@ theorem aligned_alloc_pq_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutcom
       4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum + physAvail + pe ≤ maxHeapPhysInit vg ∧
       P st physAvail pe slotsAvail se)
     (by sep_frame) fun ⟨hinv, hcap, hP⟩ => ?_
-  have hopen := aligned_alloc_open_atom_ok_at (vg := vg) (γ := γ) hpl deps hctx hcode_aa hven_aa_malloc
+  have hopen := aligned_alloc_open_core_atom_ok_at (vg := vg) (γ := γ) hpl deps hctx hcode_aa hven_aa_malloc
     st retiredIds (physAvail + pe) (slotsAvail + se) 4912 false (by decide)
     (fun _ => hmeta_guard st pe se hinv hcap hP) rb0 4912 hsp0 (Nat.le_refl _)
   refine Reaches.mono_pre ?_ (Reaches.mono_post ?_ hopen)
@@ -1053,6 +1100,41 @@ theorem aligned_alloc_pq_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutcom
       exact mmapOpenHeapSepAt_to_heapPAt hinv'' (by rw [Nat.add_assoc _ pa', hp_eq]; exact hcap'') hQ''
     exact pure_sepConj_intro_left ⟨hptr_nz, hptr_16, hptr_al, hptr_va, hptr_64⟩
       (sepConj_mono_right _ (sepConj_mono_right _ hfold))
+
+/-- Closed `MallocngHeapPAt vg` (`P → Q`) `AbiCallOk` for `aligned_allocAtom` (`stackNeed := 4912`). -/
+theorem aligned_alloc_pq_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {P Q : HeapStatePred} {γ : GName} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (deps : MallocngDepsIfaceAt vg onExit pl)
+    {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
+    {randPtr : BitVec 64} {rand16 : List (BitVec 8)} {secureByte : BitVec 8}
+    (hctx : ctx ⊢ MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (hcode_aa : ctx ⊢ CodeAtomLoaded aligned_allocAtom pl)
+    (hven_aa_malloc : pl.veneerAt aligned_allocAtom.id 0x60 = none)
+    (physAvail slotsAvail : Nat)
+    (hslot : ∀ (st st'' : Pure.MallocngState) (pe se req physRem slotsRem : Nat),
+      1 ≤ req → req < Pure.MMAP_THRESHOLD →
+      Pure.mallocPhysCost req ≤ physAvail → Pure.mallocSlotsCost req ≤ slotsAvail →
+      Pure.MallocngStateInv st →
+      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum + physAvail + pe ≤ maxHeapPhysInit vg →
+      P st physAvail pe slotsAvail se →
+      SlottedOpenStepAt vg false req (physAvail + pe) (slotsAvail + se) st st'' physRem slotsRem →
+      Q st'' (physAvail - Pure.mallocPhysCost req) (physRem - (physAvail - Pure.mallocPhysCost req))
+        (slotsAvail - Pure.mallocSlotsCost req) (slotsRem - (slotsAvail - Pure.mallocSlotsCost req)))
+    (hmeta_guard : ∀ (st : Pure.MallocngState) (pe se : Nat),
+      Pure.MallocngStateInv st →
+      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum + physAvail + pe ≤ maxHeapPhysInit vg →
+      P st physAvail pe slotsAvail se →
+      metaShiftGuardAt vg st 25 := by
+        intros
+        simp only [metaShiftGuardAt_gib64, metaShiftGuardAt_gib2, metaShiftGuardAt_gib1,
+          metaShiftGuardAt_mib512, metaShiftGuardAt_mib256, metaShiftGuardAt_mib64] <;>
+        first | trivial | assumption | omega) :
+    AbiCallOk onExit (pl.atomAddr aligned_allocAtom.id) ctx
+      (alignedAllocStepSpec (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg Q γ pl)
+        (MallocngBlock γ) physAvail slotsAvail (Pure.MMAP_THRESHOLD - 1) 4912) :=
+  aligned_alloc_pq_core_atom_ok_at hpl deps.toCore
+    (Entails.trans hctx (MallocngCodeRodataCtx_to_core pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte))
+    hcode_aa hven_aa_malloc physAvail slotsAvail hslot hmeta_guard
 
 /-- Closed `AbiCallOk` for `aligned_allocAtom` over `MallocngHeapAt vg` (`stackNeed := 4912`). -/
 theorem aligned_alloc_atom_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}

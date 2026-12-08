@@ -44,8 +44,7 @@ private theorem bksF_at?_none_of_ge {E : Type} [ExecTraceTypes.Has E] {tr : Exec
     (hj : tr.length ≤ j) : (tr.at? j : Option E) = none := by
   simp only [Trace.at?, show ¬ j < tr.length by omega, ↓reduceDIte]
 
-private theorem bksF_noNewSt_of_noSessionEffect {tr : ExecTrace} {m : Move}
-    (hq : NoSessionEffect tr m) :
+private theorem bksF_noNewSt_of_noSessionEffect {tr : ExecTrace} {m : Move} (hq : NoSessionEffect tr m) :
     ∀ j, tr.length ≤ j → ((m.next tr).at? j : Option TRStEntry) = none := by
   intro j hj
   by_cases hj' : j < (m.next tr).length
@@ -54,14 +53,12 @@ private theorem bksF_noNewSt_of_noSessionEffect {tr : ExecTrace} {m : Move}
     omega
   · exact bksF_at?_none_of_ge (by omega)
 
-theorem bksF_le_runMoves :
-    ∀ (tr : ExecTrace) (δ : List Move), tr ≤ (runMoves δ tr).1
+theorem bksF_le_runMoves : ∀ (tr : ExecTrace) (δ : List Move), tr ≤ (runMoves δ tr).1
   | tr, [] => Trace.le_refl tr
   | tr, m :: δ =>
     Trace.le_trans _ _ _ ((Move.act m).run tr).2.property (bksF_le_runMoves (m.next tr) δ)
 
-theorem bksF_noNewSt_of_movesFrom :
-    ∀ (tr : ExecTrace) (δ : List Move),
+theorem bksF_noNewSt_of_movesFrom : ∀ (tr : ExecTrace) (δ : List Move),
       MovesFrom (fun tr m => NoSessionEffect tr m) tr δ →
       ∀ j, tr.length ≤ j → (((runMoves δ tr).1).at? j : Option TRStEntry) = none
   | tr, [], _ => fun _ hj => bksF_at?_none_of_ge hj
@@ -86,8 +83,7 @@ continues a current one and Bob's post-block record preserves `current.aliceBase
 theorem bks_of_ext {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     {ms₀ δ : List Move} {records records' : Participant → Option HwBytes}
     (hnew : NewBobSinfo r.bob (runTraceMoves r ms₀) (runTraceMoves r (ms₀ ++ δ)))
-    (hrec : ∀ rr', records' r.bob = some (recordBytes rr') →
-      ∃ rr, records r.bob = some (recordBytes rr) ∧
+    (hrec : ∀ rr', records' r.bob = some (recordBytes rr') → ∃ rr, records r.bob = some (recordBytes rr) ∧
         rr'.current.aliceBaseKey = rr.current.aliceBaseKey)
     (h : BobRecordBaseKeyInSession interpretation r S g ms₀ records) :
     BobRecordBaseKeyInSession interpretation r S g (ms₀ ++ δ) records' := by
@@ -99,8 +95,7 @@ theorem bks_of_ext {interpretation : ExternInterpretation} {r : ProtocolSetup} {
 
 theorem bks_rec_of_eq {r : ProtocolSetup} {records records' : Participant → Option HwBytes}
     (h : records' r.bob = records r.bob) :
-    ∀ rr', records' r.bob = some (recordBytes rr') →
-      ∃ rr, records r.bob = some (recordBytes rr) ∧
+    ∀ rr', records' r.bob = some (recordBytes rr') → ∃ rr, records r.bob = some (recordBytes rr) ∧
         rr'.current.aliceBaseKey = rr.current.aliceBaseKey :=
   fun rr' hrr' => ⟨rr', h ▸ hrr', rfl⟩
 
@@ -109,8 +104,7 @@ record unchanged. -/
 theorem bks_frame {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     {ms₀ δ : List Move} {records records' : Participant → Option HwBytes}
     (hq : MovesFrom (fun tr m => NoSessionEffect tr m) (runTraceMoves r ms₀) δ)
-    (hrec : records' r.bob = records r.bob)
-    (h : BobRecordBaseKeyInSession interpretation r S g ms₀ records) :
+    (hrec : records' r.bob = records r.bob) (h : BobRecordBaseKeyInSession interpretation r S g ms₀ records) :
     BobRecordBaseKeyInSession interpretation r S g (ms₀ ++ δ) records' := by
   have hnew : NewBobSinfo r.bob (runTraceMoves r ms₀) (runTraceMoves r (ms₀ ++ δ)) := by
     rw [runTrace_append]

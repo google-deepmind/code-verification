@@ -11,11 +11,15 @@ module
 
 public import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeyGapDhStepEval -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeyGapDhGrow
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthGapDhStepSmall
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthGapDhStepRecv
+import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.AuthGapDhFinish
 import Computational.Proofs.SpecLemmas.SignalPqxdh.Game
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.EvalDist.Measure
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDh
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KeyInd1KeyGapDhEvalEq
+public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyGapDhIdComb -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.AuthGapDhHop
 import Computational.Proofs.SignalPqxdh.Security.AuthGapDhHopA
 import Computational.Proofs.SignalPqxdh.Security.AuthGapDhHopB2
@@ -776,5 +780,539 @@ theorem fgAuth1KeyGapDhProg_eval_eq (S : Setup) (b : QueryBudget)
     refine Finset.sum_congr rfl fun flatIdx _ => ?_
     exact congrArg (· * _)
       (evalDist_sampleSpkPair2Prob_bind S (fun spk => runAt (role2OfFlat S flatIdx) spk) w)
+
+/-! ## Case-C (`DH3`-only) send-mixture program `fgAuth1KeyGapDhSendProg` -/
+
+@[expose] def sampleRoleSend2Prob (S : Setup) : ProbComp a1gRole2Ty.denote :=
+  if S.N_id = 0 then
+    pure (.inr (.inl (0, 0)))
+  else if S.N_send_opk_tot = 0 then
+    if S.N_send_no_opk_tot = 0 then
+      pure (.inr (.inl (0, 0)))
+    else do
+      let uT ← sampleIndexRange S.N_id
+      let iT ← sampleIndexRange S.N_send_no_opk
+      pure (.inr (.inr (uT, iT)))
+  else if S.N_send_no_opk_tot = 0 then do
+    let uT ← sampleIndexRange S.N_id
+    let iT ← sampleIndexRange S.N_send_opk
+    pure (.inr (.inl (uT, iT)))
+  else do
+    let uT ← sampleIndexRange S.N_id
+    let useOpk ← bernoulliRatioProb S.N_send_opk S.N_send_no_opk
+    if useOpk = true then do
+      let iT ← sampleIndexRange S.N_send_opk
+      pure (.inr (.inl (uT, iT)))
+    else do
+      let iT ← sampleIndexRange S.N_send_no_opk
+      pure (.inr (.inr (uT, iT)))
+
+private theorem sampleRoleSend2C_eval (S : Setup) {Δ : List (Ty pqSig)} (env : Env Δ) :
+    (sampleRoleSend2C S).eval env = unifGdh (sampleRoleSend2Prob S) := by
+  unfold sampleRoleSend2C sampleRoleSend2Prob
+  split_ifs
+  · simp [Comp.eval, Expr.eval, unifGdh, FgGapDh.embedUnif]
+  · simp [Comp.eval, Expr.eval, unifGdh, FgGapDh.embedUnif]
+  · simp only [bindV, v, eval_sampleIndexC, fgSampleIndexRange_eq, Comp.eval, Expr.eval,
+      Ext.step_wk, Ext.refl_wk, Env.get_vs, Env.get_vz,
+      unifGdh, FgGapDh.embedUnif, _root_.SignalPqxdh.Security.embedUnif,
+      liftComp_bind, liftComp_pure, agEmbedPrim_eq, embedPrim_bind, embedPrim_pure]
+  · simp only [bindV, v, eval_sampleIndexC, fgSampleIndexRange_eq, Comp.eval, Expr.eval,
+      Ext.step_wk, Ext.refl_wk, Env.get_vs, Env.get_vz,
+      unifGdh, FgGapDh.embedUnif, _root_.SignalPqxdh.Security.embedUnif,
+      liftComp_bind, liftComp_pure, agEmbedPrim_eq, embedPrim_bind, embedPrim_pure]
+  · simp only [bindV, v, eval_sampleIndexC, fgSampleIndexRange_eq, Comp.eval, Expr.eval,
+      Ext.step_wk, Ext.refl_wk, Env.get_vs, Env.get_vz,
+      unifGdh, FgGapDh.embedUnif, _root_.SignalPqxdh.Security.embedUnif,
+      liftComp_bind, agEmbedPrim_eq, embedPrim_bind]
+    refine bind_congr fun uT => ?_
+    simp only [bernoulliRatioC_eval, unifGdh, FgGapDh.embedUnif, agEmbedPrim_eq]
+    refine bind_congr fun useOpk => ?_
+    cases useOpk <;>
+      simp only [Bool.false_eq_true, ↓reduceIte, liftComp_bind, liftComp_pure,
+        embedPrim_bind, embedPrim_pure]
+
+private theorem fgInitSend2Dsl_eval (S : Setup) (U V : Bytes) :
+    (fgInitSend2Dsl S).eval (.cons (U, V) .nil) =
+      (unifGdh (sampleRoleSend2Prob S) >>= fun role =>
+        unifGdh (sampleSpkPair2Prob S) >>= fun spk =>
+          unifGdh ($ᵗ Bool) >>= fun secb =>
+            pure ((), ((U, (V, (role, spk))),
+              fgSimToVal (FgAuthSimState.empty S secb)))) := by
+  simp only [fgInitSend2Dsl, bindV, v, emptySimE, emptyAuthStE, fsMk, stMk,
+    sampleRoleSend2C_eval, sampleSpkPair2C_eval, eval_sampleBoolC, Comp.eval, Expr.eval,
+    Ext.step_wk, Ext.refl_wk, Env.get_vs, Env.get_vz]
+  rfl
+
+theorem a1g2SendInitDsl_eval (S : Setup) (K : Nat) (U V : Bytes) :
+    (a1g2SendInitDsl S K).eval (.cons (U, V) .nil) =
+      (unifGdhSign (sampleRoleSend2Prob S) >>= fun role =>
+        unifGdhSign (sampleSpkPair2Prob S) >>= fun spk =>
+          unifGdhSign ($ᵗ Bool) >>= fun secb =>
+            pure ((), a1g2StToVal S K (U, (V, (role, spk)))
+              (FgAuth1KeySimState.empty S secb))) := by
+  simp only [a1g2SendInitDsl, bindV, v, Comp.eval, liftGdhComp_eval, Expr.eval,
+    Ext.refl_wk, Env.get_vz]
+  rw [fgInitSend2Dsl_eval]
+  simp only [unifGdhSign, liftGdhToSign_bind, liftGdhToSign_pure, bind_assoc, pure_bind,
+    a1g2StToVal, a1gClampedSigB, FgAuth1KeySimState.empty, Nat.sub_self, Nat.sub_zero]
+
+private theorem fgGenSpk2C_eval_pa_congr {Γ₁ Γ₂ Γ₃ Δ₁ Γ₁' Γ₂' Γ₃' Δ₂ : List (Ty pqSig)}
+    [h₁ : Ext Γ₁ Δ₁] [h₂ : Ext Γ₂ Δ₁] [h₃ : Ext Γ₃ Δ₁]
+    [h₁' : Ext Γ₁' Δ₂] [h₂' : Ext Γ₂' Δ₂] [h₃' : Ext Γ₃' Δ₂]
+    (K : Nat)
+    (pa₁ : Var Γ₁ a1gParams2Ty) (sim₁ : Var Γ₂ fgSimTy) (x₁ : Var Γ₃ (.prod .nat .nat))
+    (pa₂ : Var Γ₁' a1gParams2Ty) (sim₂ : Var Γ₂' fgSimTy) (x₂ : Var Γ₃' (.prod .nat .nat))
+    (env₁ : Env Δ₁) (env₂ : Env Δ₂)
+    (hV : (env₁.get (h₁.wk pa₁)).2.1 = (env₂.get (h₁'.wk pa₂)).2.1)
+    (hTS : (env₁.get (h₁.wk pa₁)).2.2.2 = (env₂.get (h₁'.wk pa₂)).2.2.2)
+    (hsim : env₁.get (h₂.wk sim₁) = env₂.get (h₂'.wk sim₂))
+    (hx : env₁.get (h₃.wk x₁) = env₂.get (h₃'.wk x₂)) :
+    (fgGenSpk2C K pa₁ sim₁ x₁).eval env₁ = (fgGenSpk2C K pa₂ sim₂ x₂).eval env₂ := by
+  simp only [fgGenSpk2C, pa2V, pa2TS, fsBase, stSpks, stPrin, peSecIKAsign, peIkAPk, sbMk, buMk,
+    stUpd, fsUpd, aNone, aBundle, nat2Eq, natEq, letV, Comp.letC, Comp.iteC, bindV, caseOptV,
+    eAny, eFind, eCaseOpt, v, Comp.eval, encEC_eval, encKEM_eval, Expr.eval, Ext.step_wk,
+    Ext.refl_wk, Env.get_vz, Env.get_vs, eval_sampleBytes32C, eval_sampleRandom64C,
+    eval_queryPrimC, Expr.eval_litBytes, Expr.eval_u32OfNat, hV, hTS, hsim, hx]
+  rfl
+
+private theorem a1g2HandleDsl_eval_sendZero (S : Setup) (K : Nat) (hSend0 : S.N_send_tot = 0)
+    {k : Nat} (st : FgAuth1KeySimState S) (U V : Bytes) (sIdx : Nat)
+    (hI : AgInv2 K (k + 1) st) (qv : AuthQuery S) :
+    (a1g2HandleDsl S K).eval
+        (.cons (a1g2StToVal S K (U, (V, (.inr (.inl (0, 0)), paSpkOpt S sIdx))) st)
+          (.cons (authQueryToVal qv) .nil)) =
+      (fun r => (authRespToVal r.1,
+          a1g2StToVal S K (U, (V, (.inr (.inl (0, 0)), paSpkOpt S sIdx))) r.2)) <$>
+        fgAuth1KeyStepHalt false 0 sIdx S K U V qv st := by
+  have hOpk0 : S.N_send_opk_tot = 0 := by unfold Setup.N_send_tot at hSend0; omega
+  have hNoOpk0 : S.N_send_no_opk_tot = 0 := by unfold Setup.N_send_tot at hSend0; omega
+  set pa₀ : a1gParams2Ty.denote := (U, (V, (.inr (.inl (0, 0)), paSpkOpt S sIdx)))
+  simp only [a1g2HandleDsl, a1gStep2C, letV, Comp.letC, Comp.iteC, bindV, caseSumV, eCaseSum,
+    pa2Role, v, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs,
+    a1g2StToVal, pa₀, pure_bind, Bool.false_eq_true, ↓reduceIte, fgAuth1KeyStepHalt, fgAuth1KeyStep,
+    Bool.false_and]
+  cases qv with
+  | sendOPK u i _ _ _ =>
+    exfalso
+    have h1 : 0 < S.N_id := Nat.lt_of_le_of_lt (Nat.zero_le _) u.isLt
+    have h2 : 0 < S.N_send_opk := Nat.lt_of_le_of_lt (Nat.zero_le _) i.isLt
+    have := Nat.mul_pos h1 h2
+    change S.N_id * S.N_send_opk = 0 at hOpk0; omega
+  | sendNoOPK u i _ _ _ =>
+    exfalso
+    have h1 : 0 < S.N_id := Nat.lt_of_le_of_lt (Nat.zero_le _) u.isLt
+    have h2 : 0 < S.N_send_no_opk := Nat.lt_of_le_of_lt (Nat.zero_le _) i.isLt
+    have := Nat.mul_pos h1 h2
+    change S.N_id * S.N_send_no_opk = 0 at hNoOpk0; omega
+  | initPrin u =>
+    simp only [a1gPre2C, a1gInitPrin2C, caseSumV, bindV, letV, Comp.letC, Comp.iteC, eCaseSum,
+      eAny, pa2Role, pa2U, fsBase, stPrin, aNone, aInitPrin, peMk, stUpd, fsUpd, v,
+      authQueryToVal, authQenc, Comp.eval, eval_natEq, Expr.eval, Ext.step_wk, Ext.refl_wk,
+      Env.get_vz, Env.get_vs, eval_sampleBytes32C, eval_queryPrimC, Expr.eval_litBytes,
+      Bool.false_eq_true, ↓reduceIte, liftGdhComp_eval, bind_assoc, pure_bind,
+      fgSimToVal, authStateToVal]
+    rw [List.take_of_length_le (by simp [List.length_map]; exact hI.bnd.base.principals_le)]
+    simp only [fgAuthInitPrin1KeyGdh, List.any_map, Function.comp_def, Prod.map_fst, id_eq]
+    cases ha : st.sim.base.principals.any (fun x => x.1 == (u : Nat))
+    · simp only [Bool.false_eq_true, ↓reduceIte, Bool.false_and, liftGdhToSign_bind,
+        liftGdhToSign_pure, map_bind, map_pure, bind_assoc, pure_bind]
+      rfl
+    · simp only [↓reduceIte, liftGdhToSign_pure, map_pure, pure_bind]; rfl
+  | genSPK u j =>
+    have hStep0 := fgStep2C_eval S K
+      (.cons (fgSimToVal st.sim) (.cons (pa2Val S U V false 0 sIdx)
+        (.cons (authQueryToVal (.genSPK u j)) .nil)))
+      U V false 0 sIdx st.sim
+      (.vz : Var [a1gParams2Ty, authQueryTy] a1gParams2Ty)
+      (.vz : Var [fgSimTy, a1gParams2Ty, authQueryTy] fgSimTy)
+      (.vz : Var [authQueryTy] authQueryTy)
+      (.genSPK u j) rfl rfl rfl hI.bnd
+    simp only [fgStep2C, caseSumV, v, authQueryToVal, authQenc, Comp.eval, Expr.eval,
+      Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs] at hStep0
+    simp only [a1gPre2C, fgStep2C, caseSumV, bindV, eCaseSum, pa2Role, v, authQueryToVal, authQenc,
+      Comp.iteC, Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs,
+      Bool.false_eq_true, ↓reduceIte, liftGdhComp_eval, pure_bind]
+    refine Eq.trans (b := liftGdhToSign ((fun r => (authRespToVal r.1, fgSimToVal r.2)) <$>
+        fgAuthStep false 0 sIdx S K U V (.genSPK u j) st.sim) >>= fun x =>
+        pure (x.1, (pa₀, x.2), a1gClampedSigB S K st)) ?_ ?_
+    · refine congrArg (· >>= _) (congrArg liftGdhToSign ?_)
+      refine Eq.trans ?_ hStep0
+      apply fgGenSpk2C_eval_pa_congr <;> rfl
+    · simp only [map_eq_bind_pure_comp, fgAuthGenSPK1KeyGdh, Bool.false_and, Bool.false_eq_true,
+        ↓reduceIte, liftAuthSimStep1Key, liftGdhToSign_bind, liftGdhToSign_pure, bind_assoc,
+        pure_bind, Function.comp_def, a1gClampedSigB]; rfl
+  | corruptIK u =>
+    simp only [a1gPre2C, fgStep2C, caseSumV, bindV, v, authQueryToVal, authQenc,
+      Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk,
+      Env.get_vz, Env.get_vs, liftGdhComp_eval, pure_bind]
+    rw [fgCorruptC_eval (S := S) (K := K) (U := U) (V := V) (useDh1 := false) (t := 0)
+      (sIdx := sIdx) (st := st.sim) (hsim := rfl) (uf := u) (hu := rfl) (hB := hI.bnd)]
+    simp only [map_eq_bind_pure_comp, liftAuthSimStep1Key, liftGdhToSign_bind, liftGdhToSign_pure,
+      bind_assoc, pure_bind, Function.comp_def, a1gClampedSigB, fgAuthStep]
+  | genOPK u j o =>
+    simp only [a1gPre2C, fgStep2C, caseSumV, bindV, v, authQueryToVal, authQenc,
+      Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk,
+      Env.get_vz, Env.get_vs, liftGdhComp_eval, pure_bind]
+    rw [fgGenOpkC_eval (S := S) (K := K) (U := U) (V := V) (useDh1 := false) (t := 0)
+      (sIdx := sIdx) (st := st.sim) (hsim := rfl) (uf := u) (jf := j) (of := o) (hx := rfl)
+      (hB := hI.bnd)]
+    simp only [map_eq_bind_pure_comp, liftAuthSimStep1Key, liftGdhToSign_bind, liftGdhToSign_pure,
+      bind_assoc, pure_bind, Function.comp_def, a1gClampedSigB, fgAuthStep]
+  | recvOPK k j o msg =>
+    simp only [a1gPre2C, fgStep2C, caseSumV, bindV, v, authQueryToVal, authQenc,
+      Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk,
+      Env.get_vz, Env.get_vs, liftGdhComp_eval, pure_bind]
+    rw [fgRecvB_eval_opk (S := S) (K := K) (U := U) (V := V) (useDh1 := false) (t := 0)
+      (sIdx := sIdx) (st := st.sim) (hsim := rfl) (hx := rfl) (hB := hI.bnd)]
+    simp only [map_eq_bind_pure_comp, liftAuthSimStep1Key, liftGdhToSign_bind, liftGdhToSign_pure,
+      bind_assoc, pure_bind, Function.comp_def, a1gClampedSigB, fgAuthStep]
+  | recvNoOPK k j l msg =>
+    simp only [a1gPre2C, fgStep2C, caseSumV, bindV, v, authQueryToVal, authQenc,
+      Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk,
+      Env.get_vz, Env.get_vs, liftGdhComp_eval, pure_bind]
+    rw [fgRecvB_eval_noopk (S := S) (K := K) (U := U) (V := V) (useDh1 := false) (t := 0)
+      (sIdx := sIdx) (st := st.sim) (hsim := rfl) (hx := rfl) (hB := hI.bnd)]
+    simp only [map_eq_bind_pure_comp, liftAuthSimStep1Key, liftGdhToSign_bind, liftGdhToSign_pure,
+      bind_assoc, pure_bind, Function.comp_def, a1gClampedSigB, fgAuthStep]
+  | roQuery sec =>
+    simp only [a1gPre2C, fgStep2C, caseSumV, bindV, v, authQueryToVal, authQenc,
+      Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk,
+      Env.get_vz, Env.get_vs, liftGdhComp_eval, pure_bind]
+    rw [fgRoC_eval (S := S) (K := K) (U := U) (V := V) (useDh1 := false) (t := 0)
+      (sIdx := sIdx) (st := st.sim) (hsim := rfl) (secv := sec) (hsec := rfl) (hB := hI.bnd)]
+    simp only [map_eq_bind_pure_comp, liftAuthSimStep1Key, liftGdhToSign_bind, liftGdhToSign_pure,
+      bind_assoc, pure_bind, Function.comp_def, a1gClampedSigB, fgAuthStep]
+  | roRootQuery rk dh =>
+    simp only [a1gPre2C, fgStep2C, caseSumV, bindV, v, authQueryToVal, authQenc,
+      Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk,
+      Env.get_vz, Env.get_vs, liftGdhComp_eval, pure_bind]
+    rw [fgRoRootC_eval (S := S) (K := K) (U := U) (V := V) (useDh1 := false) (t := 0)
+      (sIdx := sIdx) (st := st.sim) (hsim := rfl) (rk := rk) (dh := dh) (hx := rfl)]
+    simp only [map_eq_bind_pure_comp, liftAuthSimStep1Key, liftGdhToSign_bind, liftGdhToSign_pure,
+      bind_assoc, pure_bind, Function.comp_def, a1gClampedSigB, fgAuthStep]
+  | revealDhSecrets =>
+    simp only [a1gPre2C, fgStep2C, caseSumV, bindV, v, authQueryToVal, authQenc, aNone,
+      Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk,
+      Env.get_vz, Env.get_vs, liftGdhComp_eval, liftAuthSimStep1Key,
+      liftGdhToSign_pure, pure_bind, map_pure, fgAuthStep, authRespToVal, authRenc]
+  | registerKey sk =>
+    simp only [a1gPre2C, fgStep2C, caseSumV, bindV, v, authQueryToVal, authQenc,
+      Comp.eval, Expr.eval, Ext.step_wk, Ext.refl_wk,
+      Env.get_vz, Env.get_vs, liftGdhComp_eval, pure_bind]
+    rw [fgRegisterC_eval (S := S) (K := K) (U := U) (V := V) (useDh1 := false) (t := 0)
+      (sIdx := sIdx) (st := st.sim) (hsim := rfl) (skv := sk) (hsk := rfl)]
+    simp only [map_eq_bind_pure_comp, liftAuthSimStep1Key, liftGdhToSign_bind, liftGdhToSign_pure,
+      bind_assoc, pure_bind, Function.comp_def, a1gClampedSigB, fgAuthStep]
+
+private theorem a1g2FinishDsl_eval_sendZero (S : Setup) (K : Nat) (st : FgAuth1KeySimState S)
+    (U V : Bytes) (sIdx : Nat) (hI : AgInv2 K 0 st) (a : Bool) :
+    (a1g2FinishDsl S K).eval
+        (.cons (a1g2StToVal S K (U, (V, (.inr (.inl (0, 0)), paSpkOpt S sIdx))) st)
+          (.cons a .nil)) =
+      liftGdhToSign (extractCdhFromAuthSimState S false K U V st.sim) := by
+  have hresp : st.sim.respRecs.length ≤ K := by have := hI.2.1; omega
+  have hPaRole : ∃ r, pa2RoleVal S false 0 = .inr r := by
+    unfold pa2RoleVal; simp only [Bool.false_eq_true, ↓reduceIte]; split_ifs <;> exact ⟨_, rfl⟩
+  obtain ⟨r, hr⟩ := hPaRole
+  have hEq : (fgFinish2Dsl S K).eval
+        (.cons ((U, (V, (.inr (.inl (0, 0)), paSpkOpt S sIdx))), fgSimToVal st.sim) (.cons a .nil)) =
+      (fgFinish2Dsl S K).eval
+        (.cons (pa2Val S U V false 0 sIdx, fgSimToVal st.sim) (.cons a .nil)) := by
+    simp only [fgFinish2Dsl, fgExtract2C, letV, Comp.letC, Comp.iteC, bindV, caseOptV,
+      logScan2C, findMap2C, respCand2C, findMV, foldMV, eMap, eCaseOpt, eCaseSum, eFind,
+      pa2Dh1, pa2Role, pa2U, pa2V, fsLog, fsBase, fsResp, stSpks, stSess, sbSpkSk,
+      seEkASk, sePeerSpk, slice32, zero32, bytesEmpty, nat2Eq, natEq, Comp.eval, Expr.eval,
+      Ext.step_wk, Ext.refl_wk, Env.get_vz, Env.get_vs, v, pa2Val, hr,
+      queryPrimC_x25519_eval, eval_queryDdh, Expr.eval_litBytes, Expr.eval_bytesBeq,
+      Expr.eval_bytesTakeK, Expr.eval_bytesDrop, pure_bind, Bool.false_eq_true, ↓reduceIte]
+    rfl
+  simp only [a1g2FinishDsl, letV, Comp.eval_letC, renameComp_eval, pullEnv_twoVarRen,
+    liftGdhComp_eval, Expr.eval, Env.get_vz, Env.get_vs, a1g2StToVal]
+  rw [hEq, fgFinish2Dsl_eval S K st.sim U V false 0 sIdx hI.bnd hresp a]
+
+theorem a1g2Run_eq_sendZero (S : Setup) (K : Nat) (hSend0 : S.N_send_tot = 0)
+    (U V : Bytes) (sIdx : Nat)
+    (A : OracleComp (unifSpec + authSpec S) Bool)
+    (hA : IsQueryBoundP A (fun q : ℕ ⊕ AuthQuery S => q.isRight = true) K) (secb : Bool) :
+    ((simulateQ (handlerImpl (C := authCodec S) (a1g2HandleDsl S K)) A).run
+        (a1g2StToVal S K (U, (V, (.inr (.inl (0, 0)), paSpkOpt S sIdx)))
+          (FgAuth1KeySimState.empty S secb)) >>=
+        fun p => (a1g2FinishDsl S K).eval (.cons p.2 (.cons p.1 .nil))) =
+      (runWithGdhSignStep (fgAuth1KeyStepHalt false 0 sIdx S K U V) A
+          (FgAuth1KeySimState.empty S secb) >>= fun p =>
+        liftGdhToSign (extractCdhFromAuthSimState S false K U V p.2.sim)) := by
+  refine simulateQ_handlerImpl_bind_eq_runWithGdhSignStep_bind
+    (C := authCodec S) (σ := a1g2StTy) (a1g2HandleDsl S K)
+    (fgAuth1KeyStepHalt false 0 sIdx S K U V)
+    (a1g2StToVal S K (U, (V, (.inr (.inl (0, 0)), paSpkOpt S sIdx)))) (fun k st => AgInv2 K k st)
+    (fun k st h => AgInv2.mono K k st h)
+    (fun k q st h => ?_)
+    (fun k q st h x hx => fgAuth1KeyStepHalt_agInv2 false 0 sIdx K k U V q st h x hx)
+    _ _ (fun a st h => ?_) A K hA _ (AgInv2.empty S K secb)
+  · dsimp only [authCodec]
+    rw [a1g2HandleDsl_eval_sendZero S K hSend0 st U V sIdx h q]
+    simp only [map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind,
+      agValToAuthResp_authRespToVal]
+  · exact a1g2FinishDsl_eval_sendZero S K st U V sIdx h a
+
+theorem sampleRoleSend2Prob_mem_support (S : Setup) (hPos : 0 < S.N_send_tot)
+    {role : a1gRole2Ty.denote} (h : role ∈ support (sampleRoleSend2Prob S)) :
+    ∃ t, role = pa2RoleVal S false t := by
+  unfold sampleRoleSend2Prob at h
+  have hId : S.N_id ≠ 0 := by
+    intro h0; simp [Setup.N_send_tot, Setup.N_send_opk_tot, Setup.N_send_no_opk_tot, h0] at hPos
+  have hPosId : 0 < S.N_id := Nat.pos_of_ne_zero hId
+  simp only [hId, ↓reduceIte] at h
+  have mkOpk : ∀ {uT iT : ℕ}, uT < S.N_id → iT < S.N_send_opk →
+      ∃ t, (Sum.inr (Sum.inl (uT, iT)) : a1gRole2Ty.denote) = pa2RoleVal S false t := by
+    intro uT iT hu hi
+    have hlt : uT * S.N_send_opk + iT < S.N_send_opk_tot := by
+      change uT * S.N_send_opk + iT < S.N_id * S.N_send_opk; nlinarith
+    have hdiv : (uT * S.N_send_opk + iT) / S.N_send_opk = uT := by
+      rw [Nat.add_comm, Nat.add_mul_div_right _ _ (by omega), Nat.div_eq_of_lt hi, Nat.zero_add]
+    have hmod : (uT * S.N_send_opk + iT) % S.N_send_opk = iT := by
+      rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hi]
+    exact ⟨uT * S.N_send_opk + iT, by simp [pa2RoleVal, hlt, hdiv, hmod]⟩
+  have mkNoOpk : ∀ {uT iT : ℕ}, uT < S.N_id → iT < S.N_send_no_opk →
+      ∃ t, (Sum.inr (Sum.inr (uT, iT)) : a1gRole2Ty.denote) = pa2RoleVal S false t := by
+    intro uT iT hu hi
+    let r := uT * S.N_send_no_opk + iT
+    have hr : r < S.N_send_no_opk_tot := by
+      change uT * S.N_send_no_opk + iT < S.N_id * S.N_send_no_opk; nlinarith
+    have hge : ¬ (S.N_send_opk_tot + r < S.N_send_opk_tot) := by omega
+    have hlt : S.N_send_opk_tot + r < S.N_send_tot := by unfold Setup.N_send_tot; omega
+    have hdiv : r / S.N_send_no_opk = uT := by
+      change (uT * S.N_send_no_opk + iT) / S.N_send_no_opk = uT
+      rw [Nat.add_comm, Nat.add_mul_div_right _ _ (by omega), Nat.div_eq_of_lt hi, Nat.zero_add]
+    have hmod : r % S.N_send_no_opk = iT := by
+      change (uT * S.N_send_no_opk + iT) % S.N_send_no_opk = iT
+      rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hi]
+    exact ⟨S.N_send_opk_tot + r, by simp [pa2RoleVal, hge, hlt, hdiv, hmod]⟩
+  by_cases hOpk0 : S.N_send_opk_tot = 0
+  · simp only [hOpk0, ↓reduceIte] at h
+    have hNoOpkNe : S.N_send_no_opk_tot ≠ 0 := by unfold Setup.N_send_tot at hPos; omega
+    have hBPos : 0 < S.N_send_no_opk := Nat.pos_of_mul_pos_left (Nat.pos_of_ne_zero hNoOpkNe)
+    simp only [hNoOpkNe, ↓reduceIte, MonadAttach.mem_support_bind, support_pure,
+      Set.mem_singleton_iff] at h
+    rcases h with ⟨uT, huT, iT, hiT, rfl⟩
+    exact mkNoOpk (mem_support_sampleIndexRange_lt hPosId huT)
+      (mem_support_sampleIndexRange_lt hBPos hiT)
+  · simp only [hOpk0, ↓reduceIte] at h
+    have hAPos : 0 < S.N_send_opk := Nat.pos_of_mul_pos_left (Nat.pos_of_ne_zero hOpk0)
+    by_cases hNoOpk0 : S.N_send_no_opk_tot = 0
+    · simp only [hNoOpk0, ↓reduceIte, MonadAttach.mem_support_bind, support_pure,
+        Set.mem_singleton_iff] at h
+      rcases h with ⟨uT, huT, iT, hiT, rfl⟩
+      exact mkOpk (mem_support_sampleIndexRange_lt hPosId huT)
+        (mem_support_sampleIndexRange_lt hAPos hiT)
+    · have hBPos : 0 < S.N_send_no_opk := Nat.pos_of_mul_pos_left (Nat.pos_of_ne_zero hNoOpk0)
+      simp only [hNoOpk0, ↓reduceIte, MonadAttach.mem_support_bind] at h
+      rcases h with ⟨uT, huT, useOpk, _, hRest⟩
+      cases useOpk with
+      | true =>
+        simp only [↓reduceIte, MonadAttach.mem_support_bind, support_pure,
+          Set.mem_singleton_iff] at hRest
+        rcases hRest with ⟨iT, hiT, rfl⟩
+        exact mkOpk (mem_support_sampleIndexRange_lt hPosId huT)
+          (mem_support_sampleIndexRange_lt hAPos hiT)
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte, MonadAttach.mem_support_bind, support_pure,
+          Set.mem_singleton_iff] at hRest
+        rcases hRest with ⟨iT, hiT, rfl⟩
+        exact mkNoOpk (mem_support_sampleIndexRange_lt hPosId huT)
+          (mem_support_sampleIndexRange_lt hBPos hiT)
+
+private theorem evalDist_sampleRoleSend2Prob_bind (S : Setup) (hPos : 0 < S.N_send_tot)
+    (g : a1gRole2Ty.denote → ProbComp Bytes) (z : Bytes) :
+    𝒟[sampleRoleSend2Prob S >>= g] {z} =
+      𝒟[sampleIndexRange S.N_send_tot >>= fun idx => g (pa2RoleVal S false idx)] {z} := by
+  have hId : S.N_id ≠ 0 := by
+    intro h0; simp [Setup.N_send_tot, Setup.N_send_opk_tot, Setup.N_send_no_opk_tot, h0] at hPos
+  have hPosId : 0 < S.N_id := Nat.pos_of_ne_zero hId
+  let A := S.N_send_opk
+  let B := S.N_send_no_opk
+  have hTotEq : S.N_send_tot = S.N_id * A + S.N_id * B := rfl
+  have hTotMul : S.N_send_tot = S.N_id * (A + B) := by rw [hTotEq]; ring
+  have hPosAB : 0 < A + B := by
+    by_contra h0; simp only [not_lt, Nat.le_zero] at h0
+    rw [hTotMul, h0, Nat.mul_zero] at hPos; exact Nat.lt_irrefl 0 hPos
+  have hInv : (S.N_send_tot : ℝ≥0∞)⁻¹ = ((A + B : ℕ) : ℝ≥0∞)⁻¹ * (S.N_id : ℝ≥0∞)⁻¹ := by
+    rw [hTotMul, Nat.cast_mul, ENNReal.mul_inv (.inl (Nat.cast_ne_zero.mpr hId))
+      (.inl (ENNReal.natCast_ne_top S.N_id)), mul_comm]
+  rw [evalDist_sampleIndexRange_bind_bytes hPos]
+  simp_rw [hInv, ← mul_assoc]
+  conv_rhs => rw [hTotEq]
+  rw [Finset.sum_range_add]
+  have hB2 : ∑ t ∈ Finset.range (S.N_id * A),
+      𝒟[g (pa2RoleVal S false t)] {z} * ((A + B : ℕ) : ℝ≥0∞)⁻¹ * (S.N_id : ℝ≥0∞)⁻¹ =
+      ∑ uT ∈ Finset.range S.N_id,
+        (∑ i ∈ Finset.range A, 𝒟[g (.inr (.inl (uT, i)))] {z}) *
+          ((A + B : ℕ) : ℝ≥0∞)⁻¹ * (S.N_id : ℝ≥0∞)⁻¹ := by
+    have hSub : ∑ t ∈ Finset.range (S.N_id * A),
+        𝒟[g (pa2RoleVal S false t)] {z} * ((A + B : ℕ) : ℝ≥0∞)⁻¹ * (S.N_id : ℝ≥0∞)⁻¹ =
+        ∑ t ∈ Finset.range (S.N_id * A),
+          𝒟[g (.inr (.inl (t / A, t % A)))] {z} * ((A + B : ℕ) : ℝ≥0∞)⁻¹ * (S.N_id : ℝ≥0∞)⁻¹ := by
+      refine Finset.sum_congr rfl fun t ht => ?_
+      have hlt : t < S.N_send_opk_tot := Finset.mem_range.mp ht
+      simp [pa2RoleVal, hlt]; rfl
+    rw [hSub, sum_range_mul_div_mod_ennreal' S.N_id A
+      (fun uT i => 𝒟[g (.inr (.inl (uT, i)))] {z} * ((A + B : ℕ) : ℝ≥0∞)⁻¹ * (S.N_id : ℝ≥0∞)⁻¹)]
+    refine Finset.sum_congr rfl fun uT _ => ?_
+    rw [Finset.sum_mul, Finset.sum_mul]
+  have hB3 : ∑ r ∈ Finset.range (S.N_id * B),
+      𝒟[g (pa2RoleVal S false (S.N_id * A + r))] {z} * ((A + B : ℕ) : ℝ≥0∞)⁻¹ * (S.N_id : ℝ≥0∞)⁻¹ =
+      ∑ uT ∈ Finset.range S.N_id,
+        (∑ i ∈ Finset.range B, 𝒟[g (.inr (.inr (uT, i)))] {z}) *
+          ((A + B : ℕ) : ℝ≥0∞)⁻¹ * (S.N_id : ℝ≥0∞)⁻¹ := by
+    have hSub : ∑ r ∈ Finset.range (S.N_id * B),
+        𝒟[g (pa2RoleVal S false (S.N_id * A + r))] {z} * ((A + B : ℕ) : ℝ≥0∞)⁻¹ * (S.N_id : ℝ≥0∞)⁻¹ =
+        ∑ r ∈ Finset.range (S.N_id * B),
+          𝒟[g (.inr (.inr (r / B, r % B)))] {z} * ((A + B : ℕ) : ℝ≥0∞)⁻¹ * (S.N_id : ℝ≥0∞)⁻¹ := by
+      refine Finset.sum_congr rfl fun r hr => ?_
+      have hlt : r < S.N_send_no_opk_tot := Finset.mem_range.mp hr
+      have hge : ¬ (S.N_send_opk_tot + r < S.N_send_opk_tot) := by omega
+      have hlt2 : S.N_send_opk_tot + r < S.N_send_tot := by unfold Setup.N_send_tot; omega
+      change 𝒟[g (pa2RoleVal S false (S.N_send_opk_tot + r))] {z} * _ * _ = _
+      simp [pa2RoleVal, hge, hlt2]; rfl
+    rw [hSub, sum_range_mul_div_mod_ennreal' S.N_id B
+      (fun uT i => 𝒟[g (.inr (.inr (uT, i)))] {z} * ((A + B : ℕ) : ℝ≥0∞)⁻¹ * (S.N_id : ℝ≥0∞)⁻¹)]
+    refine Finset.sum_congr rfl fun uT _ => ?_
+    rw [Finset.sum_mul, Finset.sum_mul]
+  rw [hB2, hB3, ← Finset.sum_add_distrib]
+  unfold sampleRoleSend2Prob
+  simp only [hId, ↓reduceIte]
+  by_cases hOpk0 : S.N_send_opk_tot = 0
+  · have hA0 : A = 0 := (Nat.mul_eq_zero.mp hOpk0).resolve_left hId
+    have hNoOpkNe : S.N_send_no_opk_tot ≠ 0 := by unfold Setup.N_send_tot at hPos; omega
+    have hBPos : 0 < B := Nat.pos_of_mul_pos_left (Nat.pos_of_ne_zero hNoOpkNe)
+    simp only [hOpk0, hNoOpkNe, ↓reduceIte, bind_assoc, pure_bind]
+    rw [evalDist_sampleIndexRange_bind_bytes hPosId]
+    refine Finset.sum_congr rfl fun uT _ => ?_
+    rw [evalDist_sampleIndexRange_bind_bytes hBPos]
+    simp only [hA0, zero_add, Finset.range_zero, Finset.sum_empty, zero_mul, zero_add]
+    rw [← Finset.sum_mul]
+  · have hAPos : 0 < A := Nat.pos_of_mul_pos_left (Nat.pos_of_ne_zero hOpk0)
+    by_cases hNoOpk0 : S.N_send_no_opk_tot = 0
+    · have hB0 : B = 0 := (Nat.mul_eq_zero.mp hNoOpk0).resolve_left hId
+      simp only [hOpk0, hNoOpk0, ↓reduceIte, bind_assoc, pure_bind]
+      rw [evalDist_sampleIndexRange_bind_bytes hPosId]
+      refine Finset.sum_congr rfl fun uT _ => ?_
+      rw [evalDist_sampleIndexRange_bind_bytes hAPos]
+      simp only [hB0, add_zero, Finset.range_zero, Finset.sum_empty, zero_mul, add_zero]
+      rw [← Finset.sum_mul]
+    · have hBPos : 0 < B := Nat.pos_of_mul_pos_left (Nat.pos_of_ne_zero hNoOpk0)
+      simp only [hOpk0, hNoOpk0, ↓reduceIte, bind_assoc]
+      rw [evalDist_sampleIndexRange_bind_bytes hPosId]
+      refine Finset.sum_congr rfl fun uT _ => ?_
+      have hBind : ((bernoulliRatioProb A B >>= fun useOpk =>
+          if useOpk = true then sampleIndexRange A >>= fun iT => pure (.inr (.inl (uT, iT)))
+          else sampleIndexRange B >>= fun iT => pure (.inr (.inr (uT, iT)))) >>= g) =
+          (bernoulliRatioProb A B >>= fun useOpk =>
+            if useOpk = true then sampleIndexRange A >>= fun iT => g (.inr (.inl (uT, iT)))
+            else sampleIndexRange B >>= fun iT => g (.inr (.inr (uT, iT)))) := by
+        rw [bind_assoc]
+        refine bind_congr fun useOpk => ?_
+        cases useOpk <;> simp only [Bool.false_eq_true, ↓reduceIte, bind_assoc, pure_bind]
+      have hBr : ((A + B : ℕ) : ℝ≥0∞) *
+          𝒟[bernoulliRatioProb A B >>= fun useOpk =>
+            if useOpk = true then sampleIndexRange A >>= fun iT => g (.inr (.inl (uT, iT)))
+            else sampleIndexRange B >>= fun iT => g (.inr (.inr (uT, iT)))] {z} =
+          (∑ i ∈ Finset.range A, 𝒟[g (.inr (.inl (uT, i)))] {z}) +
+            (∑ i ∈ Finset.range B, 𝒟[g (.inr (.inr (uT, i)))] {z}) := by
+        rw [evalDist_bernoulliRatioProb_scaled hAPos hBPos,
+          mul_evalDist_sampleIndexRange_bytes hAPos, mul_evalDist_sampleIndexRange_bytes hBPos]
+      have hStep : 𝒟[bernoulliRatioProb A B >>= fun useOpk =>
+            (if useOpk = true then sampleIndexRange A >>= fun iT => pure (.inr (.inl (uT, iT)))
+             else sampleIndexRange B >>= fun iT => pure (.inr (.inr (uT, iT)))) >>= g] {z} =
+          ((∑ i ∈ Finset.range A, 𝒟[g (.inr (.inl (uT, i)))] {z}) +
+           (∑ i ∈ Finset.range B, 𝒟[g (.inr (.inr (uT, i)))] {z})) * ((A + B : ℕ) : ℝ≥0∞)⁻¹ := by
+        have hLHS : (bernoulliRatioProb A B >>= fun useOpk =>
+              (if useOpk = true then sampleIndexRange A >>= fun iT => pure (.inr (.inl (uT, iT)))
+               else sampleIndexRange B >>= fun iT => pure (.inr (.inr (uT, iT)))) >>= g) =
+            ((bernoulliRatioProb A B >>= fun useOpk =>
+              if useOpk = true then sampleIndexRange A >>= fun iT => pure (.inr (.inl (uT, iT)))
+              else sampleIndexRange B >>= fun iT => pure (.inr (.inr (uT, iT)))) >>= g) := by
+          rw [bind_assoc]
+        rw [hLHS, hBind, ← hBr, mul_comm (((A + B : ℕ) : ℝ≥0∞)), mul_assoc,
+          ENNReal.mul_inv_cancel (Nat.cast_ne_zero.mpr (Nat.ne_of_gt hPosAB))
+            (ENNReal.natCast_ne_top _), mul_one]
+      rw [hStep]
+      ring
+
+/-- Evaluating `fgAuth1KeyGapDhSendProg` against a bounded `Auth` adversary induces the same
+    output distribution as `fgAuth1KeyGapDhSendAdv`. -/
+theorem fgAuth1KeyGapDhSendProg_eval_eq (S : Setup) (b : QueryBudget)
+    (A : BoundedAdv (AuthAdversary S) b) (U V : Bytes)
+    (primImpl0 : QueryImpl primSpec ProbComp)
+    (chalImpl : QueryImpl sigAndDdhSpec ProbComp) :
+    𝒟[simulateQ ((QueryImpl.ofLift unifSpec ProbComp + primImpl0) + chalImpl)
+        ((fgAuth1KeyGapDhSendProg S b.q_total).eval (fun _ => A.1.run) (U, V))] =
+      𝒟[simulateQ ((QueryImpl.ofLift unifSpec ProbComp + primImpl0) + chalImpl)
+        ((fgAuth1KeyGapDhSendAdv S b A).run U V)] := by
+  let impl := (QueryImpl.ofLift unifSpec ProbComp + primImpl0) + chalImpl
+  have hA : IsQueryBoundP A.1.run (fun q : ℕ ⊕ AuthQuery S => q.isRight = true) b.q_total := by
+    have h := SignalPqxdh.QueryBounded.auth_total A.2
+    convert h using 1
+    funext q; cases q <;> rfl
+  let runAt (role : a1gRole2Ty.denote) (spk : Option (Nat × Nat)) : ProbComp Bytes :=
+    ($ᵗ Bool) >>= fun secb =>
+      simulateQ impl
+        (((simulateQ (handlerImpl (C := authCodec S) (a1g2HandleDsl S b.q_total)) A.1.run).run
+            (a1g2StToVal S b.q_total (U, (V, (role, spk))) (FgAuth1KeySimState.empty S secb))) >>=
+          fun p => (a1g2FinishDsl S b.q_total).eval (.cons p.2 (.cons p.1 .nil)))
+  have hDsl : simulateQ impl ((fgAuth1KeyGapDhSendProg S b.q_total).eval (fun _ => A.1.run) (U, V)) =
+      (sampleRoleSend2Prob S >>= fun role => sampleSpkPair2Prob S >>= fun spk => runAt role spk) := by
+    unfold CostedReduction.eval CostedReduction.impl
+    dsimp only [fgAuth1KeyGapDhSendProg]
+    rw [a1g2SendInitDsl_eval]
+    simp only [bind_assoc, pure_bind]
+    rw [simulateQ_bind, simulateQ_unifGdhSign]
+    refine bind_congr fun role => ?_
+    rw [simulateQ_bind, simulateQ_unifGdhSign]
+    refine bind_congr fun spk => ?_
+    rw [simulateQ_bind, simulateQ_unifGdhSign]; rfl
+  have hSh : simulateQ impl ((fgAuth1KeyGapDhSendAdv S b A).run U V) =
+      (sampleIndexRange S.N_send_tot >>= fun sIdx =>
+        sampleIndexRange S.N_spk_tot >>= fun bIdx =>
+          runAt (pa2RoleVal S false sIdx) (paSpkOpt S bIdx)) := by
+    dsimp only [fgAuth1KeyGapDhSendAdv]
+    rw [simulateQ_bind, simulateQ_unifGdhSign]
+    simp only [sampleIndexRange2, bind_assoc, pure_bind]
+    refine bind_congr fun sIdx => bind_congr fun bIdx => ?_
+    simp only [fgAuth1KeyGapDhRunAt]
+    rw [simulateQ_bind, simulateQ_unifGdhSign]
+    refine bind_congr fun secb => congrArg (simulateQ impl) ?_
+    exact (a1g2Run_eq S b.q_total U V false sIdx bIdx A.1.run hA secb).symm
+  rw [hDsl, hSh]
+  refine MeasureTheory.Measure.ext_of_singleton fun w => ?_
+  by_cases hSend0 : S.N_send_tot = 0
+  · have hOpk0 : S.N_send_opk_tot = 0 := by unfold Setup.N_send_tot at hSend0; omega
+    have hNoOpk0 : S.N_send_no_opk_tot = 0 := by unfold Setup.N_send_tot at hSend0; omega
+    have hRole0 : sampleRoleSend2Prob S = pure (.inr (.inl (0, 0))) := by
+      unfold sampleRoleSend2Prob
+      by_cases hId : S.N_id = 0 <;> simp [hId, hOpk0, hNoOpk0]
+    rw [hRole0]
+    simp only [hSend0, sampleIndexRange, lt_self_iff_false, ↓reduceDIte, pure_bind]
+    have hRunEq : ∀ spk, spk ∈ support (sampleSpkPair2Prob S) →
+        runAt (.inr (.inl (0, 0))) spk = runAt (pa2RoleVal S false 0) spk := by
+      intro spk hSpk
+      obtain ⟨sIdx, rfl⟩ := sampleSpkPair2Prob_mem_support S hSpk
+      dsimp only [runAt]
+      refine bind_congr fun secb => congrArg (simulateQ impl) ?_
+      rw [a1g2Run_eq_sendZero S b.q_total hSend0 U V sIdx A.1.run hA secb,
+        ← a1g2Run_eq S b.q_total U V false 0 sIdx A.1.run hA secb]; rfl
+    have hBind : (sampleSpkPair2Prob S >>= fun spk => runAt (.inr (.inl (0, 0))) spk) =
+        (sampleSpkPair2Prob S >>= fun spk => runAt (pa2RoleVal S false 0) spk) :=
+      bind_congr_of_support _ _ _ hRunEq
+    rw [hBind]
+    exact evalDist_sampleSpkPair2Prob_bind S (fun spk => runAt (pa2RoleVal S false 0) spk) w
+  · have hPos : 0 < S.N_send_tot := Nat.pos_of_ne_zero hSend0
+    rw [evalDist_sampleRoleSend2Prob_bind S hPos
+      (fun role => sampleSpkPair2Prob S >>= fun spk => runAt role spk) w]
+    rw [evalDist_sampleIndexRange_bind_bytes hPos, evalDist_sampleIndexRange_bind_bytes hPos]
+    refine Finset.sum_congr rfl fun sIdx _ => ?_
+    exact congrArg (· * _)
+      (evalDist_sampleSpkPair2Prob_bind S (fun spk => runAt (pa2RoleVal S false sIdx) spk) w)
 
 end SignalPqxdh.Security.ReductionDsl.AuthHs

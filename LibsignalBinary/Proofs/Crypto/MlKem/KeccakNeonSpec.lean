@@ -29,8 +29,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonSpec
 
 open Arm64 (leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac AbiSpec AbiCallOk ptsTo ptsToUninit)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (Dfrac AbiSpec AbiCallOk ptsTo ptsToUninit)
+open AtomSep.ObjLink (LinkPlacement)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak (
   sha3_256List sha3_512List shake256List
 )
@@ -70,16 +70,6 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs (
     ptsTo rb.x1 .full (sha3_256List msg0) ∗
     ptsTo rb.x2 .full (sha3_256List msg1)
 
-theorem keccak2_136_06Spec_frameX16 (dqDesc dq0 dq1 : Dfrac) (p0 p1 : BitVec 64)
-    (msg0 msg1 : List (BitVec 8)) :
-    (keccak2_136_06Spec dqDesc dq0 dq1 p0 p1 msg0 msg1).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem keccak2_136_06Spec_frameX30 (dqDesc dq0 dq1 : Dfrac) (p0 p1 : BitVec 64)
-    (msg0 msg1 : List (BitVec 8)) :
-    (keccak2_136_06Spec dqDesc dq0 dq1 p0 p1 msg0 msg1).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- Single-buffer (`p0 = p1`) AAPCS64 contract for `keccak2<136, 0x06>` (`SHA3-256`). -/
 @[expose] def keccak2_136_06SingleSpec (dqDesc dq : Dfrac) (p : BitVec 64)
     (msg : List (BitVec 8)) : AbiSpec where
@@ -96,15 +86,7 @@ theorem keccak2_136_06Spec_frameX30 (dqDesc dq0 dq1 : Dfrac) (p0 p1 : BitVec 64)
     ptsTo rb.x1 .full (sha3_256List msg) ∗
     ptsTo rb.x2 .full (sha3_256List msg)
 
-theorem keccak2_136_06SingleSpec_frameX16 (dqDesc dq : Dfrac) (p : BitVec 64)
-    (msg : List (BitVec 8)) :
-    (keccak2_136_06SingleSpec dqDesc dq p msg).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem keccak2_136_06SingleSpec_frameX30 (dqDesc dq : Dfrac) (p : BitVec 64)
-    (msg : List (BitVec 8)) :
-    (keccak2_136_06SingleSpec dqDesc dq p msg).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames keccak2_136_06SingleSpec
 
 /-! ## 2. `keccak2<136, 0x1f>` (`SHAKE-256`, `outLen ∈ {32, 128}`, 2-Buffer & 1-Buffer Contracts) -/
 
@@ -129,15 +111,7 @@ theorem keccak2_136_06SingleSpec_frameX30 (dqDesc dq : Dfrac) (p : BitVec 64)
     ptsTo rb.x1 .full (shake256List outLen msg0) ∗
     ptsTo rb.x3 .full (shake256List outLen msg1)
 
-theorem keccak2_136_1fSpec_frameX16 (outLen : Nat) (dqDesc dq0 dq1 : Dfrac) (p0 p1 : BitVec 64)
-    (msg0 msg1 : List (BitVec 8)) :
-    (keccak2_136_1fSpec outLen dqDesc dq0 dq1 p0 p1 msg0 msg1).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem keccak2_136_1fSpec_frameX30 (outLen : Nat) (dqDesc dq0 dq1 : Dfrac) (p0 p1 : BitVec 64)
-    (msg0 msg1 : List (BitVec 8)) :
-    (keccak2_136_1fSpec outLen dqDesc dq0 dq1 p0 p1 msg0 msg1).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames keccak2_136_1fSpec
 
 /-- Single-buffer (`p0 = p1`) AAPCS64 contract for `keccak2<136, 0x1f>` (`SHAKE-256`). -/
 @[expose] def keccak2_136_1fSingleSpec (outLen : Nat) (dqDesc dq : Dfrac) (p : BitVec 64)
@@ -157,15 +131,7 @@ theorem keccak2_136_1fSpec_frameX30 (outLen : Nat) (dqDesc dq0 dq1 : Dfrac) (p0 
     ptsTo rb.x1 .full (shake256List outLen msg) ∗
     ptsTo rb.x3 .full (shake256List outLen msg)
 
-theorem keccak2_136_1fSingleSpec_frameX16 (outLen : Nat) (dqDesc dq : Dfrac) (p : BitVec 64)
-    (msg : List (BitVec 8)) :
-    (keccak2_136_1fSingleSpec outLen dqDesc dq p msg).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem keccak2_136_1fSingleSpec_frameX30 (outLen : Nat) (dqDesc dq : Dfrac) (p : BitVec 64)
-    (msg : List (BitVec 8)) :
-    (keccak2_136_1fSingleSpec outLen dqDesc dq p msg).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames keccak2_136_1fSingleSpec
 
 /-! ## 3. `keccak2<72, 0x06>` (`SHA3-512` on `< 72`-Byte Inputs, 2-Buffer & 1-Buffer Contracts) -/
 
@@ -188,16 +154,6 @@ theorem keccak2_136_1fSingleSpec_frameX30 (outLen : Nat) (dqDesc dq : Dfrac) (p 
     ptsTo rb.x1 .full (sha3_512List msg0) ∗
     ptsTo rb.x2 .full (sha3_512List msg1)
 
-theorem keccak2_72_06Spec_frameX16 (dqDesc dq0 dq1 : Dfrac) (p0 p1 : BitVec 64)
-    (msg0 msg1 : List (BitVec 8)) :
-    (keccak2_72_06Spec dqDesc dq0 dq1 p0 p1 msg0 msg1).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem keccak2_72_06Spec_frameX30 (dqDesc dq0 dq1 : Dfrac) (p0 p1 : BitVec 64)
-    (msg0 msg1 : List (BitVec 8)) :
-    (keccak2_72_06Spec dqDesc dq0 dq1 p0 p1 msg0 msg1).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- Single-buffer (`p0 = p1`) AAPCS64 contract for `keccak2<72, 0x06>` (`SHA3-512`). -/
 @[expose] def keccak2_72_06SingleSpec (dqDesc dq : Dfrac) (p : BitVec 64)
     (msg : List (BitVec 8)) : AbiSpec where
@@ -214,15 +170,7 @@ theorem keccak2_72_06Spec_frameX30 (dqDesc dq0 dq1 : Dfrac) (p0 p1 : BitVec 64)
     ptsTo rb.x1 .full (sha3_512List msg) ∗
     ptsTo rb.x2 .full (sha3_512List msg)
 
-theorem keccak2_72_06SingleSpec_frameX16 (dqDesc dq : Dfrac) (p : BitVec 64)
-    (msg : List (BitVec 8)) :
-    (keccak2_72_06SingleSpec dqDesc dq p msg).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem keccak2_72_06SingleSpec_frameX30 (dqDesc dq : Dfrac) (p : BitVec 64)
-    (msg : List (BitVec 8)) :
-    (keccak2_72_06SingleSpec dqDesc dq p msg).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames keccak2_72_06SingleSpec
 
 /-! ## 4. Bundled `KeccakNeonContracts` Interface -/
 

@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import Computational.Proofs.LibsignalCli.CliPqAdapterCoupling -- proof-setup: allow-public-import
 public import Computational.Proofs.LibsignalCli.HeadlinePqCliMixEq -- proof-setup: allow-public-import
 public import Computational.Proofs.LibsignalCli.StatementPqSecure -- proof-setup: allow-public-import
 import Computational.Proofs.LibsignalCli.CliPqAdapterSmStep
@@ -37,6 +38,16 @@ theorem cliPqAdapterBoundProp_holds
     (S : SignalPqxdh.Setup) (ℓ : ℕ) :
     CliPqAdapterBoundProp (Pt := Pt) S ℓ :=
   cliPqAdapterBoundProp_of_step_bridges (Pt := Pt) S ℓ
+    (cliKeyIndStepBridgeProp_holds (Pt := Pt) S ℓ)
+    (cliStartStepBridgeProp_holds (Pt := Pt) S ℓ)
+    (cliSmStepBridgeProp_holds (Pt := Pt) S ℓ)
+
+/-- Active-bounded `CliPqAdapterBoundActiveProp' S ℓ` from the `KeyInd`, `startDR`, and SM step bridges. -/
+theorem cliPqAdapterBoundActiveProp_holds
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (S : SignalPqxdh.Setup) (ℓ : ℕ) :
+    CliPqAdapterBoundActiveProp' (Pt := Pt) S ℓ :=
+  cliPqAdapterBoundActiveProp_of_step_bridges (Pt := Pt) S ℓ
     (cliKeyIndStepBridgeProp_holds (Pt := Pt) S ℓ)
     (cliStartStepBridgeProp_holds (Pt := Pt) S ℓ)
     (cliSmStepBridgeProp_holds (Pt := Pt) S ℓ)

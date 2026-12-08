@@ -51,6 +51,8 @@ set_option autoImplicit false
 
 namespace Symbolic.Swarm.CREF.TR
 
+open DY.TraceEntryHas (proj)
+
 cref_open
 
 open DY DY.Libsignal
@@ -63,8 +65,7 @@ open Symbolic.Swarm.COMPOSED.CompTrace (Preserves Preserves.bind Preserves.pure 
 
 /-- `TRRecvFreshAll r₀` stated as a predicate on an arbitrary execution trace. -/
 @[expose] def rfs_RF (r₀ : ProtocolSetup) (tr : ExecTrace) : Prop :=
-  ∀ q stateIdx st,
-    (q = r₀.alice ∨ q = r₀.bob) →
+  ∀ q stateIdx st, (q = r₀.alice ∨ q = r₀.bob) →
     ((PersistentLocalState.getLocalState q stateIdx : Traceful TRState).run tr).1 = some st →
     isCurrentSnapshot tr stateIdx = true →
     TRRecvCountersFresh tr q st ∧ TRSkippedRIdxChainRel tr q st
@@ -72,18 +73,15 @@ open Symbolic.Swarm.COMPOSED.CompTrace (Preserves Preserves.bind Preserves.pure 
 theorem rfs_RF_iff (r₀ : ProtocolSetup) (ms : List Move) :
     TRRecvFreshAll r₀ ms ↔ rfs_RF r₀ (runTraceMoves r₀ ms) := Iff.rfl
 
-private theorem rfs_eventLoggedAt_append_non_tr {E : Type} [ExecTraceTypes.Has E]
-    (tr : ExecTrace) (e : E)
-    (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
-    (ev : TREvent) (i : Nat) :
+private theorem rfs_eventLoggedAt_append_non_tr {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
+    (hnone : (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none) (ev : TREvent) (i : Nat) :
     (tr.append e).EventLoggedAt ev i ↔ tr.EventLoggedAt ev i := by
   simp only [DY.Trace.EventLoggedAt_eq_1]
   rw [at?_append_non_entry tr e hnone i]
 
-theorem rfs_RF_append_non {E : Type} [ExecTraceTypes.Has E] {r₀ : ProtocolSetup} {tr : ExecTrace}
-    (e : E)
-    (hnone_st : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option StEntry) = none)
-    (hnone_tr : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
+theorem rfs_RF_append_non {E : Type} [ExecTraceTypes.Has E] {r₀ : ProtocolSetup} {tr : ExecTrace} (e : E)
+    (hnone_st : (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option StEntry) = none)
+    (hnone_tr : (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
     (h : rfs_RF r₀ tr) : rfs_RF r₀ (tr.append e) := by
   intro q stateIdx st hq hget hcur
   rw [getLocalState_fst, at?_append_non_entry _ e hnone_st, ← getLocalState_fst] at hget
@@ -98,19 +96,14 @@ theorem rfs_RF_append_non {E : Type} [ExecTraceTypes.Has E] {r₀ : ProtocolSetu
 section Prims
 variable {r₀ : ProtocolSetup}
 
-theorem rfs_pres_sendMessage (m : DY.Bytes) :
-    Preserves (rfs_RF r₀) (Network.sendMessage m) := by
+theorem rfs_pres_sendMessage (m : DY.Bytes) : Preserves (rfs_RF r₀) (Network.sendMessage m) := by
   intro _ h
-  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.run_mk]
+  rw [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact rfs_RF_append_non (⟨m⟩ : DY.Network.ExecEntryT) rfl rfl h
 
-theorem rfs_pres_logPQ (ev : PQXDHEvent) :
-    Preserves (rfs_RF r₀) (ProtocolEvent.logEvent ev) := by
+theorem rfs_pres_logPQ (ev : PQXDHEvent) : Preserves (rfs_RF r₀) (ProtocolEvent.logEvent ev) := by
   intro _ h
-  simp only [DY.ProtocolEvent.logEvent_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.mk_eq_1,
-    DY.Traceful.run_eq_1]
+  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]
   exact rfs_RF_append_non (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent) rfl rfl h
 
 theorem rfs_pres_getKey (p : Participant) (h : Nat) (kind : DY.Libsignal.PQXDH.KeyKind) :

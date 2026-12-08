@@ -49,6 +49,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.CliPure.RecvPrekeyProm
 
+open DY.PersistentLocalState (getLocalState)
+
 cref_open
 open CryptoProofLib.Refinement (ExternInterpretation)
 open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure
@@ -64,8 +66,8 @@ private theorem prom_rcv_at?_lt {EntryT : Type} [DY.TraceEntryHas EntryT ExecTra
 
 private theorem promRcvFrame_getLocalState {p : Participant} {tr₀ tr : ExecTrace}
     (h : promRcvFrame p tr₀ tr) {q : Participant} {i : Nat} {st : TRState}
-    (hget : ((DY.PersistentLocalState.getLocalState q i : Traceful TRState).run tr₀).1 = some st) :
-    ((DY.PersistentLocalState.getLocalState q i : Traceful TRState).run tr).1 = some st := by
+    (hget : ((getLocalState q i : Traceful TRState).run tr₀).1 = some st) :
+    ((getLocalState q i : Traceful TRState).run tr).1 = some st := by
   rw [CompTrace.getLocalState_tr_fst] at hget ⊢
   rcases he : (tr₀.at? i : Option CompTrace.TRStEntry) with _ | e
   · rw [he] at hget; cases hget
@@ -75,7 +77,7 @@ private theorem promRcvFrame_getLocalState {p : Participant} {tr₀ tr : ExecTra
 
 private theorem promRcvFrame_isCurrentSnapshot {p : Participant} {tr₀ tr : ExecTrace}
     (h : promRcvFrame p tr₀ tr) {q : Participant} (hq : q ≠ p) {i : Nat} {st : TRState}
-    (hget : ((DY.PersistentLocalState.getLocalState q i : Traceful TRState).run tr₀).1 = some st)
+    (hget : ((getLocalState q i : Traceful TRState).run tr₀).1 = some st)
     (hcur : TripleRatchet.isCurrentSnapshot tr₀ i = true) :
     TripleRatchet.isCurrentSnapshot tr i = true := by
   rw [CompTrace.getLocalState_tr_fst] at hget
@@ -117,8 +119,7 @@ private theorem promRcvFrame_eventLoggedAt {p : Participant} {tr₀ tr : ExecTra
   exact CompTrace.at?_le_some h.1 hl
 
 private theorem promRcvFrame_someEventOnTraceB {p : Participant} {tr₀ tr : ExecTrace}
-    (h : promRcvFrame p tr₀ tr) (P : TREvent → Bool)
-    (hP : ∀ ev, promRcvEv p tr₀ ev → P ev = false)
+    (h : promRcvFrame p tr₀ tr) (P : TREvent → Bool) (hP : ∀ ev, promRcvEv p tr₀ ev → P ev = false)
     (h0 : (TripleRatchet.anyEventOnTrace TripleRatchet.TREvent) tr₀ P = false) :
     (TripleRatchet.anyEventOnTrace TripleRatchet.TREvent) tr P = false := by
   simp only [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?] at h0 ⊢
@@ -193,8 +194,7 @@ private theorem promRcvFrame_getMessageSentAt {p : Participant} {tr₀ tr : Exec
 private theorem promRcvFrame_trRecordStateInv {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {Z : TR.PureTRSlots} {g : Ghost} {ms ms' : List Move}
     {records : Participant → Option HwBytes} {p : Participant}
-    (h : promRcvFrame p (runTraceMoves r ms) (runTraceMoves r ms'))
-    (hrec : ∀ q bs, records q = some bs → q ≠ p)
+    (h : promRcvFrame p (runTraceMoves r ms) (runTraceMoves r ms')) (hrec : ∀ q bs, records q = some bs → q ≠ p)
     (hrsi : TR.PureTRRecordStateInv interpretation r S Z g ms records) :
     TR.PureTRRecordStateInv interpretation r S Z g ms' records := by
   intro q bs hqb
@@ -228,8 +228,7 @@ private theorem promRcvFrame_cRecRel {interpretation : ExternInterpretation} {r 
     · simp [hqq'] at hq'
   · exact Or.inr ⟨hqa, promRcvFrame_aliceInitPending h (fun h' => hpq (hqa.trans h')) hc⟩
 
-theorem promRcvFrame_bobDoneBaseKeys {p : Participant} {tr₀ tr : ExecTrace}
-    (h : promRcvFrame p tr₀ tr) :
+theorem promRcvFrame_bobDoneBaseKeys {p : Participant} {tr₀ tr : ExecTrace} (h : promRcvFrame p tr₀ tr) :
     bobDoneBaseKeys tr = bobDoneBaseKeys tr₀ := by
   exact Symbolic.Proofs.Swarm.CREF.Cli.MoveBrkLemmas.bobDoneBaseKeys_eq_of_nonSessionPQExt h.1
     fun i h1 _ => (h.2 i h1).2.2
@@ -237,8 +236,7 @@ theorem promRcvFrame_bobDoneBaseKeys {p : Participant} {tr₀ tr : ExecTrace}
 /-- For `q ≠ p`, `PureCRecRel` for `q` is preserved across any `OneMove (RecvStep p blk)`. -/
 theorem prom_rcv_frame_other {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {blk : List MachineEvent} {g : Ghost} {ms₀ δ : List Move}
-    {p q : Participant} {bs : HwBytes}
-    (hδ : OneMove (RecvStep p blk) (runTraceMoves r ms₀) δ)
+    {p q : Participant} {bs : HwBytes} (hδ : OneMove (RecvStep p blk) (runTraceMoves r ms₀) δ)
     (hpq : q ≠ p) (hc : PureCRecRel interpretation r S g ms₀ q bs) :
     PureCRecRel interpretation r S g (ms₀ ++ δ) q bs := by
   obtain ⟨pre, m, post, rfl, hpre, ⟨hact, hrk, _⟩, hpost⟩ := hδ

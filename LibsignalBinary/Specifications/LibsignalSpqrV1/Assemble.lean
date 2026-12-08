@@ -44,15 +44,19 @@ instance : Repr Chunk where
 instance : Inhabited Chunk where
   default := { index := 0#16, data := List.Vector.replicate 32 0#8 }
 
+/-- Converts `ProtoPolynomialEncoder` (`Poly.lean`) into `PolynomialEncoder` (`Proto.lean`). -/
 def protoPolyEncoderToPb (pb : ProtoPolynomialEncoder) : PolynomialEncoder :=
   { idx := pb.idx, pts := pb.pts, polys := pb.polys }
 
+/-- Converts `PolynomialEncoder` (`Proto.lean`) into `ProtoPolynomialEncoder` (`Poly.lean`). -/
 def pbToProtoPolyEncoder (pb : PolynomialEncoder) : ProtoPolynomialEncoder :=
   { idx := pb.idx, pts := pb.pts, polys := pb.polys }
 
+/-- Converts `ProtoPolynomialDecoder` (`Poly.lean`) into `PolynomialDecoder` (`Proto.lean`). -/
 def protoPolyDecoderToPb (pb : ProtoPolynomialDecoder) : PolynomialDecoder :=
   { ptsNeeded := pb.ptsNeeded, polys := pb.polys, pts := pb.pts, isComplete := pb.isComplete }
 
+/-- Converts `PolynomialDecoder` (`Proto.lean`) into `ProtoPolynomialDecoder` (`Poly.lean`). -/
 def pbToProtoPolyDecoder (pb : PolynomialDecoder) : ProtoPolynomialDecoder :=
   { ptsNeeded := pb.ptsNeeded, polys := pb.polys, pts := pb.pts, isComplete := pb.isComplete }
 
@@ -100,28 +104,33 @@ def spqrAuthApi (F : ShaCompress) : AuthApi where
 
 /-! ## 2. Concrete `SpqrApiDeps` and Assembled Models (`spqrV1Assembled`, `spqrV1RecvAssembled`) -/
 
+/-- Lifts a `StatesResult α` into `SpqrApiResult α`, tagging any braid panic with `.v1`. -/
 def liftStatesResult {α : Type} (r : StatesResult α) : SpqrApiResult α :=
   match r with
   | .ok v => .ok v
   | .error (.err e) => .error (.err e)
   | .error (.panic _) => .error (.panic .v1)
 
+/-- Converts a protobuf `PqRatchetState` into the generic `PqRatchetStatePB V1State` view. -/
 def pqRatchetStateToPb (st : PqRatchetState) : PqRatchetStatePB V1State :=
   { inner := st.inner.map fun (.v1 v) => v
     versionNegotiation := st.versionNegotiation
     chain := st.chain }
 
+/-- Converts `PqRatchetStatePB V1State` back into `PqRatchetState`. -/
 def pbToPqRatchetState (st : PqRatchetStatePB V1State) : PqRatchetState :=
   { inner := st.inner.map PqRatchetState.Inner.v1
     versionNegotiation := st.versionNegotiation
     chain := st.chain }
 
+/-- Round-trip identity `pqRatchetStateToPb (pbToPqRatchetState st) = st`. -/
 @[simp] theorem pqRatchetStateToPb_pbToPqRatchetState (st : PqRatchetStatePB V1State) :
     pqRatchetStateToPb (pbToPqRatchetState st) = st := by
   cases st with
   | mk inner vn chain =>
     cases inner <;> rfl
 
+/-- Round-trip identity `pbToPqRatchetState (pqRatchetStateToPb st) = st`. -/
 @[simp] theorem pbToPqRatchetState_pqRatchetStateToPb (st : PqRatchetState) :
     pbToPqRatchetState (pqRatchetStateToPb st) = st := by
   cases st with
@@ -191,26 +200,32 @@ private theorem except_bind_eq_ok {ε α β : Type} {m : Except ε α} {f : α �
   | error e => contradiction
   | ok a => exact ⟨a, rfl, h⟩
 
+/-- `ChainResult.ofPanic r = .ok v` iff `r = .ok v`. -/
 @[simp] theorem ChainResult.ofPanic_eq_ok {α : Type} {r : Except ChainPanic α} {v : α} :
     ChainResult.ofPanic r = Except.ok v ↔ r = Except.ok v := by
   cases r <;> simp [ChainResult.ofPanic]
 
+/-- `SpqrApiResult.ofError r = .ok v` iff `r = .ok v`. -/
 @[simp] theorem SpqrApiResult.ofError_eq_ok {α : Type} {r : Except Error α} {v : α} :
     SpqrApiResult.ofError r = Except.ok v ↔ r = Except.ok v := by
   cases r <;> simp [SpqrApiResult.ofError]
 
+/-- `SpqrApiResult.ofPanic r = .ok v` iff `r = .ok v`. -/
 @[simp] theorem SpqrApiResult.ofPanic_eq_ok {α : Type} {r : Except SpqrApiPanic α} {v : α} :
     SpqrApiResult.ofPanic r = Except.ok v ↔ r = Except.ok v := by
   cases r <;> simp [SpqrApiResult.ofPanic]
 
+/-- `SpqrApiResult.ofChainPanic r = .ok v` iff `r = .ok v`. -/
 @[simp] theorem SpqrApiResult.ofChainPanic_eq_ok {α : Type} {r : Except ChainPanic α} {v : α} :
     SpqrApiResult.ofChainPanic r = Except.ok v ↔ r = Except.ok v := by
   cases r <;> simp [SpqrApiResult.ofChainPanic]
 
+/-- `SpqrApiResult.ofChainResult r = .ok v` iff `r = .ok v`. -/
 @[simp] theorem SpqrApiResult.ofChainResult_eq_ok {α : Type} {r : ChainResult α} {v : α} :
     SpqrApiResult.ofChainResult r = Except.ok v ↔ r = Except.ok v := by
   cases r <;> simp [SpqrApiResult.ofChainResult]
 
+/-- Flattening `n` HKDF-SHA256 output blocks produces `32 * n` bytes. -/
 theorem length_flatten_hkdfBlocks (F : ShaCompress) (prk info : Bytes) (n : Nat) :
     (hkdfBlocks F prk info n).flatten.length = 32 * n := by
   induction n with
@@ -219,11 +234,13 @@ theorem length_flatten_hkdfBlocks (F : ShaCompress) (prk info : Bytes) (n : Nat)
     simp [hkdfBlocks, List.flatten_append, ih, length_hmacWith]
     omega
 
+/-- `hkdfExpand F prk info L` produces exactly `L` bytes. -/
 @[simp] theorem length_hkdfExpand (F : ShaCompress) (prk info : Bytes) (L : Nat) :
     (hkdfExpand F prk info L).length = L := by
   simp only [hkdfExpand, List.length_take, length_flatten_hkdfBlocks]
   omega
 
+/-- `spqrHkdfWith F salt ikm info n` produces exactly `n` bytes. -/
 @[simp] theorem length_spqrHkdfWith (F : ShaCompress) (salt ikm info : Bytes) (n : Nat) :
     (spqrHkdfWith F salt ikm info n).length = n := by
   simp [spqrHkdfWith, length_hkdfExpand]
@@ -353,17 +370,11 @@ theorem Chain.recvKey_key_length (F : ShaCompress) (self : Chain) (epoch : Epoch
       rcases hok with ⟨_, rfl⟩
       exact Or.inr (ChainEpochDirection.key_key_length F link.recv index self.params hkey)
 
+/-- If `messageKeyToSalt? mk` is `some`, then `recvKeyToSalt? mk` is also `some`. -/
 theorem recvKeyToSalt?_isSome_of_messageKeyToSalt? {mk : MessageKey}
     (h : (messageKeyToSalt? mk).isSome = true) :
     (recvKeyToSalt? mk).isSome = true := by
   rwa [recvKeyToSalt?_of_isSome h]
-
-/-- If `toSpqrRecvModel` panics on `(stateBytes, msgBytes)`, so does `toSpqrModel`. -/
-theorem toSpqrModel_recvPanics_of_toSpqrRecvModel (D : SpqrApiDeps) (hkdf : HkdfFn)
-    (stateBytes msgBytes : Bytes)
-    (h : (toSpqrRecvModel D hkdf).recvPanics stateBytes msgBytes) :
-    (toSpqrModel D hkdf).recvPanics stateBytes msgBytes := by
-  simpa only [toSpqrRecvModel, toSpqrModel] using h
 
 private theorem recv_v1_tail_key_valid (D : SpqrApiDeps) (F : ShaCompress)
     (pre : MsgPreamble) (statePb : PqRatchetStatePB D.V1StatePB) {r : Recv}
@@ -522,25 +533,6 @@ theorem recv_key_valid_unless_greater_index_zero (D : SpqrApiDeps) (F : ShaCompr
                     rcases except_bind_eq_ok hok with ⟨inner', _, hok⟩
                     rcases except_bind_eq_ok hok with ⟨chain', _, hok⟩
                     exact recv_v1_tail_key_valid D F pre _ hok
-
-/-- Every `some k` key returned by `Top.recv D (spqrHkdfWith F)` outside the `Ordering::Greater` +
-`msg.index == 0` special case (`src/lib.rs:406`, DEV-SPQR2) has `k.length = 32`. -/
-theorem recv_some_key_length_32_unless_greater_index_zero (D : SpqrApiDeps) (F : ShaCompress)
-    (stateBytes : SerializedState) (msgBytes : SerializedMessage) {r : Recv} {k : Bytes}
-    (hok : recv D (spqrHkdfWith F) stateBytes msgBytes = Except.ok r)
-    (hk : r.key = some k)
-    (hnot : ¬ ∃ pre stPb,
-      msgPreamble msgBytes = Except.ok pre ∧
-      decodeState D stateBytes = Except.ok stPb ∧
-      (stateVersion stPb).toU8 ≠ 0#8 ∧
-      pre.version > (stateVersion stPb).toU8 ∧
-      pre.index = 0#32) :
-    k.length = 32 := by
-  have hval := recv_key_valid_unless_greater_index_zero D F stateBytes msgBytes hok hnot
-  simp only [hk, messageKeyToSalt?] at hval
-  split at hval
-  · assumption
-  · contradiction
 
 /-- In `Top.recv D (spqrHkdfWith F)`, every `Ok(r)` has `(recvKeyToSalt? r.key).isSome = true`
 (including the `Ordering::Greater` + `msg.index == 0` path where `r.key = some []`, DEV-SPQR2). -/

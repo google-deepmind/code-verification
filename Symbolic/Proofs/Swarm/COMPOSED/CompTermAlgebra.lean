@@ -40,8 +40,7 @@ open DY.Libsignal.Composed
 
 /-! ## Concat, Literal, and Serialization Injectivity -/
 
-theorem concat_inj {a₁ b₁ a₂ b₂ : Bytes}
-    (h : Concat.concat a₁ b₁ = Concat.concat a₂ b₂) : a₁ = a₂ ∧ b₁ = b₂ := by
+theorem concat_inj {a₁ b₁ a₂ b₂ : Bytes} (h : Concat.concat a₁ b₁ = Concat.concat a₂ b₂) : a₁ = a₂ ∧ b₁ = b₂ := by
   have hv := congrArg (fun x : Bytes => x.view? Concat.Concat.SubF) h
   simp only [Concat.concat, Concat.CanConcat.concat, BytesView.view_pack,
     Option.some.injEq, Concat.Concat.SubF.mk.injEq] at hv
@@ -54,11 +53,9 @@ theorem litByte_inj {b₁ b₂ : UInt8} (h : litByte b₁ = litByte b₂) : b₁
     congrArg (fun a : ByteArray => a.data[0]?) hm
   simpa using hd
 
-theorem encodeEC_inj {pk₁ pk₂ : Bytes} (h : encodeEC pk₁ = encodeEC pk₂) : pk₁ = pk₂ :=
-  (concat_inj h).2
+theorem encodeEC_inj {pk₁ pk₂ : Bytes} (h : encodeEC pk₁ = encodeEC pk₂) : pk₁ = pk₂ := (concat_inj h).2
 
-theorem encodeKEM_inj {pk₁ pk₂ : Bytes} (h : encodeKEM pk₁ = encodeKEM pk₂) : pk₁ = pk₂ :=
-  (concat_inj h).2
+theorem encodeKEM_inj {pk₁ pk₂ : Bytes} (h : encodeKEM pk₁ = encodeKEM pk₂) : pk₁ = pk₂ := (concat_inj h).2
 
 theorem encodeEC_ne_encodeKEM (pk₁ pk₂ : Bytes) : encodeEC pk₁ ≠ encodeKEM pk₂ := by
   intro h
@@ -67,8 +64,7 @@ theorem encodeEC_ne_encodeKEM (pk₁ pk₂ : Bytes) : encodeEC pk₁ ≠ encodeK
 
 /-! ## KDF Extract, HKDF Blocks, and PQXDH KDF -/
 
-theorem kdfExtract_inj {s₁ m₁ s₂ m₂ : Bytes}
-    (h : kdfExtract s₁ m₁ = kdfExtract s₂ m₂) : s₁ = s₂ ∧ m₁ = m₂ := by
+theorem kdfExtract_inj {s₁ m₁ s₂ m₂ : Bytes} (h : kdfExtract s₁ m₁ = kdfExtract s₂ m₂) : s₁ = s₂ ∧ m₁ = m₂ := by
   have hv := congrArg (fun b : Bytes => b.view? KdfExtract.KdfExtract.SubF) h
   dsimp only [KdfExtract.kdfExtract, KdfExtract.CanKdfExtract.kdfExtract] at hv
   rw [BytesView.view_pack, BytesView.view_pack] at hv
@@ -76,56 +72,46 @@ theorem kdfExtract_inj {s₁ m₁ s₂ m₂ : Bytes}
   cases hv'
   exact ⟨rfl, rfl⟩
 
-theorem hmac_inj {k₁ m₁ k₂ m₂ : Bytes} (h : hmac k₁ m₁ = hmac k₂ m₂) : k₁ = k₂ ∧ m₁ = m₂ :=
-  kdfExtract_inj h
+theorem hmac_inj {k₁ m₁ k₂ m₂ : Bytes} (h : hmac k₁ m₁ = hmac k₂ m₂) : k₁ = k₂ ∧ m₁ = m₂ := kdfExtract_inj h
 
-theorem hkdfBlock1_inj {p₁ i₁ p₂ i₂ : Bytes}
-    (h : hkdfBlock1 p₁ i₁ = hkdfBlock1 p₂ i₂) : p₁ = p₂ ∧ i₁ = i₂ := by
+theorem hkdfBlock1_inj {p₁ i₁ p₂ i₂ : Bytes} (h : hkdfBlock1 p₁ i₁ = hkdfBlock1 p₂ i₂) : p₁ = p₂ ∧ i₁ = i₂ := by
   obtain ⟨hp, hi⟩ := hmac_inj h
   exact ⟨hp, (concat_inj hi).1⟩
 
-theorem hkdfBlock2_inj {p₁ i₁ p₂ i₂ : Bytes}
-    (h : hkdfBlock2 p₁ i₁ = hkdfBlock2 p₂ i₂) : p₁ = p₂ ∧ i₁ = i₂ := by
+theorem hkdfBlock2_inj {p₁ i₁ p₂ i₂ : Bytes} (h : hkdfBlock2 p₁ i₁ = hkdfBlock2 p₂ i₂) : p₁ = p₂ ∧ i₁ = i₂ := by
   obtain ⟨hp, hi⟩ := hmac_inj h
   exact ⟨hp, (concat_inj (concat_inj hi).2).1⟩
 
-theorem hkdfBlock3_inj {p₁ i₁ p₂ i₂ : Bytes}
-    (h : hkdfBlock3 p₁ i₁ = hkdfBlock3 p₂ i₂) : p₁ = p₂ ∧ i₁ = i₂ := by
+theorem hkdfBlock3_inj {p₁ i₁ p₂ i₂ : Bytes} (h : hkdfBlock3 p₁ i₁ = hkdfBlock3 p₂ i₂) : p₁ = p₂ ∧ i₁ = i₂ := by
   obtain ⟨hp, hi⟩ := hmac_inj h
   exact ⟨hp, (concat_inj (concat_inj hi).2).1⟩
 
-theorem hkdfBlock1_ne_hkdfBlock2 (p₁ i₁ p₂ i₂ : Bytes) :
-    hkdfBlock1 p₁ i₁ ≠ hkdfBlock2 p₂ i₂ := by
+theorem hkdfBlock1_ne_hkdfBlock2 (p₁ i₁ p₂ i₂ : Bytes) : hkdfBlock1 p₁ i₁ ≠ hkdfBlock2 p₂ i₂ := by
   intro h
   have hr := (concat_inj (hmac_inj h).2).2
   dsimp only [litByte, literalToBytes, Concat.concat, Concat.CanConcat.concat] at hr
   exact DY.BytesView.pack_ne_pack_of_proj_none hr
 
-theorem hkdfBlock1_ne_hkdfBlock3 (p₁ i₁ p₂ i₂ : Bytes) :
-    hkdfBlock1 p₁ i₁ ≠ hkdfBlock3 p₂ i₂ := by
+theorem hkdfBlock1_ne_hkdfBlock3 (p₁ i₁ p₂ i₂ : Bytes) : hkdfBlock1 p₁ i₁ ≠ hkdfBlock3 p₂ i₂ := by
   intro h
   have hr := (concat_inj (hmac_inj h).2).2
   dsimp only [litByte, literalToBytes, Concat.concat, Concat.CanConcat.concat] at hr
   exact DY.BytesView.pack_ne_pack_of_proj_none hr
 
-theorem hkdfBlock2_ne_hkdfBlock3 (p₁ i₁ p₂ i₂ : Bytes) :
-    hkdfBlock2 p₁ i₁ ≠ hkdfBlock3 p₂ i₂ := by
+theorem hkdfBlock2_ne_hkdfBlock3 (p₁ i₁ p₂ i₂ : Bytes) : hkdfBlock2 p₁ i₁ ≠ hkdfBlock3 p₂ i₂ := by
   intro h
   have hcat := (hmac_inj h).2
   have hr := (concat_inj (concat_inj hcat).2).2
   have hb := litByte_inj hr
   revert hb; decide
 
-theorem pqxdhKdf_rk_inj {ikm₁ ikm₂ : Bytes}
-    (h : (pqxdhKdf ikm₁).rk = (pqxdhKdf ikm₂).rk) : ikm₁ = ikm₂ :=
+theorem pqxdhKdf_rk_inj {ikm₁ ikm₂ : Bytes} (h : (pqxdhKdf ikm₁).rk = (pqxdhKdf ikm₂).rk) : ikm₁ = ikm₂ :=
   (hmac_inj (hkdfBlock1_inj h).1).2
 
-theorem pqxdhKdf_ck_inj {ikm₁ ikm₂ : Bytes}
-    (h : (pqxdhKdf ikm₁).ck = (pqxdhKdf ikm₂).ck) : ikm₁ = ikm₂ :=
+theorem pqxdhKdf_ck_inj {ikm₁ ikm₂ : Bytes} (h : (pqxdhKdf ikm₁).ck = (pqxdhKdf ikm₂).ck) : ikm₁ = ikm₂ :=
   (hmac_inj (hkdfBlock2_inj h).1).2
 
-theorem pqxdhKdf_pqr_inj {ikm₁ ikm₂ : Bytes}
-    (h : (pqxdhKdf ikm₁).pqr = (pqxdhKdf ikm₂).pqr) : ikm₁ = ikm₂ :=
+theorem pqxdhKdf_pqr_inj {ikm₁ ikm₂ : Bytes} (h : (pqxdhKdf ikm₁).pqr = (pqxdhKdf ikm₂).pqr) : ikm₁ = ikm₂ :=
   (hmac_inj (hkdfBlock3_inj h).1).2
 
 /-! ## Ratchet Key-Schedule Injectivity and Domain Separation -/
@@ -154,12 +140,10 @@ theorem lit_whisperRatchet_ne_whisperMessageKeys :
     String.toUTF8_eq_toByteArray, String.toByteArray_inj] at hm
   have hl := congrArg String.toList hm; revert hl; decide
 
-theorem kdfRk_fst_inj {rk₁ dh₁ rk₂ dh₂ : Bytes}
-    (h : (kdfRk rk₁ dh₁).1 = (kdfRk rk₂ dh₂).1) : rk₁ = rk₂ ∧ dh₁ = dh₂ :=
+theorem kdfRk_fst_inj {rk₁ dh₁ rk₂ dh₂ : Bytes} (h : (kdfRk rk₁ dh₁).1 = (kdfRk rk₂ dh₂).1) : rk₁ = rk₂ ∧ dh₁ = dh₂ :=
   hmac_inj (hkdfBlock1_inj h).1
 
-theorem kdfRk_snd_inj {rk₁ dh₁ rk₂ dh₂ : Bytes}
-    (h : (kdfRk rk₁ dh₁).2 = (kdfRk rk₂ dh₂).2) : rk₁ = rk₂ ∧ dh₁ = dh₂ :=
+theorem kdfRk_snd_inj {rk₁ dh₁ rk₂ dh₂ : Bytes} (h : (kdfRk rk₁ dh₁).2 = (kdfRk rk₂ dh₂).2) : rk₁ = rk₂ ∧ dh₁ = dh₂ :=
   hmac_inj (hkdfBlock2_inj h).1
 
 theorem createChain_fst_inj {rk₁ pk₁ sk₁ rk₂ pk₂ sk₂ : Bytes}
@@ -172,21 +156,17 @@ theorem createChain_snd_inj {rk₁ pk₁ sk₁ rk₂ pk₂ sk₂ : Bytes}
     rk₁ = rk₂ ∧ agree pk₁ sk₁ = agree pk₂ sk₂ :=
   kdfRk_snd_inj h
 
-theorem pqxdhKdf_rk_ne_createChain_fst (ikm rk pk sk : Bytes) :
-    (pqxdhKdf ikm).rk ≠ (createChain rk pk sk).1 := by
+theorem pqxdhKdf_rk_ne_createChain_fst (ikm rk pk sk : Bytes) : (pqxdhKdf ikm).rk ≠ (createChain rk pk sk).1 := by
   intro h
   exact pqxdhLabel_ne_whisperRatchet (hkdfBlock1_inj h).2
 
-theorem pqxdhKdf_ck_ne_createChain_snd (ikm rk pk sk : Bytes) :
-    (pqxdhKdf ikm).ck ≠ (createChain rk pk sk).2 := by
+theorem pqxdhKdf_ck_ne_createChain_snd (ikm rk pk sk : Bytes) : (pqxdhKdf ikm).ck ≠ (createChain rk pk sk).2 := by
   intro h
   exact pqxdhLabel_ne_whisperRatchet (hkdfBlock2_inj h).2
 
-theorem kdfCk_fst_inj {ck₁ ck₂ : Bytes} (h : (kdfCk ck₁).1 = (kdfCk ck₂).1) : ck₁ = ck₂ :=
-  (hmac_inj h).1
+theorem kdfCk_fst_inj {ck₁ ck₂ : Bytes} (h : (kdfCk ck₁).1 = (kdfCk ck₂).1) : ck₁ = ck₂ := (hmac_inj h).1
 
-theorem kdfCk_snd_inj {ck₁ ck₂ : Bytes} (h : (kdfCk ck₁).2 = (kdfCk ck₂).2) : ck₁ = ck₂ :=
-  (hmac_inj h).1
+theorem kdfCk_snd_inj {ck₁ ck₂ : Bytes} (h : (kdfCk ck₁).2 = (kdfCk ck₂).2) : ck₁ = ck₂ := (hmac_inj h).1
 
 theorem kdfCk_fst_ne_snd (ck₁ ck₂ : Bytes) : (kdfCk ck₁).1 ≠ (kdfCk ck₂).2 := by
   intro h
@@ -229,16 +209,12 @@ theorem hkdfBlock3_ne_kdfCk_snd (p i ck : Bytes) : hkdfBlock3 p i ≠ (kdfCk ck)
   dsimp only [litByte, literalToBytes, Concat.concat, Concat.CanConcat.concat] at hikm
   exact DY.BytesView.pack_ne_pack_of_proj_none hikm
 
-theorem createChain_snd_ne_kdfCk_fst (rk pk sk ck : Bytes) :
-    (createChain rk pk sk).2 ≠ (kdfCk ck).1 :=
+theorem createChain_snd_ne_kdfCk_fst (rk pk sk ck : Bytes) : (createChain rk pk sk).2 ≠ (kdfCk ck).1 :=
   hkdfBlock2_ne_kdfCk_fst _ _ _
 
-theorem pqxdhKdf_ck_ne_kdfCk_fst (ikm ck : Bytes) :
-    (pqxdhKdf ikm).ck ≠ (kdfCk ck).1 :=
-  hkdfBlock2_ne_kdfCk_fst _ _ _
+theorem pqxdhKdf_ck_ne_kdfCk_fst (ikm ck : Bytes) : (pqxdhKdf ikm).ck ≠ (kdfCk ck).1 := hkdfBlock2_ne_kdfCk_fst _ _ _
 
-theorem chainKeyAt_add (ck : Bytes) : ∀ m n : Nat,
-    chainKeyAt ck (m + n) = chainKeyAt (chainKeyAt ck m) n
+theorem chainKeyAt_add (ck : Bytes) : ∀ m n : Nat, chainKeyAt ck (m + n) = chainKeyAt (chainKeyAt ck m) n
   | 0, n => by simp [chainKeyAt]
   | m + 1, n => by rw [Nat.add_right_comm, Nat.add_assoc]; exact chainKeyAt_add (kdfCk ck).1 m n
 
@@ -246,8 +222,7 @@ theorem chainKeyAt_succ_eq_kdfCk_fst (ck : Bytes) (n : Nat) :
     chainKeyAt ck (n + 1) = (kdfCk (chainKeyAt ck n)).1 := by
   rw [chainKeyAt_add ck n 1]; rfl
 
-theorem chainKeyAt_createChain_snd_inj {rk₁ pk₁ sk₁ rk₂ pk₂ sk₂ : Bytes} :
-    ∀ {n₁ n₂ : Nat},
+theorem chainKeyAt_createChain_snd_inj {rk₁ pk₁ sk₁ rk₂ pk₂ sk₂ : Bytes} : ∀ {n₁ n₂ : Nat},
       chainKeyAt (createChain rk₁ pk₁ sk₁).2 n₁ = chainKeyAt (createChain rk₂ pk₂ sk₂).2 n₂ →
       (createChain rk₁ pk₁ sk₁).2 = (createChain rk₂ pk₂ sk₂).2 ∧ n₁ = n₂
   | 0, 0, h => ⟨h, rfl⟩
@@ -262,9 +237,7 @@ theorem chainKeyAt_createChain_snd_inj {rk₁ pk₁ sk₁ rk₂ pk₂ sk₂ : By
     obtain ⟨hck, rfl⟩ := chainKeyAt_createChain_snd_inj (kdfCk_fst_inj h)
     exact ⟨hck, rfl⟩
 
-theorem chainKeyAt_createChain_snd_ne_chainKeyAt_pqxdhKdf_ck
-    (rk pk sk ikm : Bytes) :
-    ∀ (n₁ n₂ : Nat),
+theorem chainKeyAt_createChain_snd_ne_chainKeyAt_pqxdhKdf_ck (rk pk sk ikm : Bytes) : ∀ (n₁ n₂ : Nat),
       chainKeyAt (createChain rk pk sk).2 n₁ ≠ chainKeyAt (pqxdhKdf ikm).ck n₂
   | 0, 0, h => pqxdhKdf_ck_ne_createChain_snd ikm rk pk sk h.symm
   | 0, n₂ + 1, h => by
@@ -285,12 +258,10 @@ theorem trMsgKeys_macKey_inj {s₁ k₁ s₂ k₂ : Bytes}
 
 theorem kemPk_inj {sk₁ sk₂ : Bytes} (h : kemPk sk₁ = kemPk sk₂) : sk₁ = sk₂ := by
   have hv := congrArg (fun b : Bytes => b.view? PQKem.Pk.SubF) h
-  simp only [kemPk, CanPQKem.kemPk, BytesView.view_pack,
-    Option.some.injEq, PQKem.Pk.SubF.mk.injEq] at hv
+  simp only [kemPk, CanPQKem.kemPk, BytesView.view_pack, Option.some.injEq, PQKem.Pk.SubF.mk.injEq] at hv
   exact hv
 
-theorem kemRejKey_inj {sk₁ ct₁ sk₂ ct₂ : Bytes} :
-    kemRejKey sk₁ ct₁ = kemRejKey sk₂ ct₂ ↔ sk₁ = sk₂ ∧ ct₁ = ct₂ := by
+theorem kemRejKey_inj {sk₁ ct₁ sk₂ ct₂ : Bytes} : kemRejKey sk₁ ct₁ = kemRejKey sk₂ ct₂ ↔ sk₁ = sk₂ ∧ ct₁ = ct₂ := by
   constructor
   · intro h
     have hv := congrArg (fun b : Bytes => b.view? PQKem.RejKey.SubF) h
@@ -312,8 +283,7 @@ theorem kemDecap_kemEncap (sk e : Bytes) :
     BytesView.view_pack, ↓reduceIte]
 
 /-- `kemDecap sk ct = some ss` holds iff `ct` and `ss` arise from `kemEncap (kemPk sk) e`. -/
-theorem kemDecap_eq_some_iff {sk ct ss : Bytes} :
-    kemDecap sk ct = some ss ↔
+theorem kemDecap_eq_some_iff {sk ct ss : Bytes} : kemDecap sk ct = some ss ↔
       ∃ e, ct = (kemEncap (kemPk sk) e).1 ∧ ss = (kemEncap (kemPk sk) e).2 := by
   constructor
   · intro h
@@ -340,8 +310,7 @@ theorem kemDecap_eq_some_iff {sk ct ss : Bytes} :
 theorem kemPkInvert_kemPk (sk : Bytes) : invertKemPublicKey (kemPk sk) = some sk := by
   simp only [invertKemPublicKey, kemPk, CanPQKem.kemPk, BytesView.view_pack]
 
-theorem kemPkInvert_eq_some_iff {pk sk : Bytes} :
-    invertKemPublicKey pk = some sk ↔ pk = kemPk sk := by
+theorem kemPkInvert_eq_some_iff {pk sk : Bytes} : invertKemPublicKey pk = some sk ↔ pk = kemPk sk := by
   constructor
   · intro h
     dsimp only [invertKemPublicKey] at h
@@ -358,27 +327,23 @@ theorem kemPkInvert_eq_some_iff {pk sk : Bytes} :
 section ViewConcatKem
 unseal Bytes
 
-theorem view_concat_kemEncap_snd (pk e : Bytes) :
-    (kemEncap pk e).2.view? Concat.Concat.SubF = none := by
+theorem view_concat_kemEncap_snd (pk e : Bytes) : (kemEncap pk e).2.view? Concat.Concat.SubF = none := by
   exact DY.BytesView.view?_pack_eq_none Concat.Concat.SubF ({ pk := pk, entropy := e } : PQKem.SharedSecret.SubF Bytes)
 
-theorem view_concat_kemRejKey (sk ct : Bytes) :
-    (kemRejKey sk ct).view? Concat.Concat.SubF = none := by
+theorem view_concat_kemRejKey (sk ct : Bytes) : (kemRejKey sk ct).view? Concat.Concat.SubF = none := by
   exact DY.BytesView.view?_pack_eq_none Concat.Concat.SubF ({ sk := sk, cipher := ct } : PQKem.RejKey.SubF Bytes)
 
 theorem kemRejKey_ne_sharedSecret_pack (sk ct : Bytes) (ss : PQKem.SharedSecret.SubF Bytes) :
     kemRejKey sk ct ≠ ss.pack := by
   intro h
   have hv := congrArg (fun b : Bytes => b.view? PQKem.RejKey.SubF) h
-  have hnone : ss.pack.view? PQKem.RejKey.SubF = none :=
-    DY.BytesView.view?_pack_eq_none PQKem.RejKey.SubF ss
+  have hnone : ss.pack.view? PQKem.RejKey.SubF = none := DY.BytesView.view?_pack_eq_none PQKem.RejKey.SubF ss
   simp only [kemRejKey, CanPQKem.kemRejKey, BytesView.view_pack, hnone] at hv
   cases hv
 
 end ViewConcatKem
 
-theorem kemRejKey_ne_kemEncap_snd (sk ct pk e : Bytes) :
-    kemRejKey sk ct ≠ (kemEncap pk e).2 :=
+theorem kemRejKey_ne_kemEncap_snd (sk ct pk e : Bytes) : kemRejKey sk ct ≠ (kemEncap pk e).2 :=
   kemRejKey_ne_sharedSecret_pack sk ct { pk := pk, entropy := e }
 
 theorem view_concat_bobKemShare (pqsk ct : Bytes) :
@@ -406,8 +371,7 @@ theorem pqxdhIkm_inj_parts {dh1 dh2 dh3 : Bytes} {dh4 : Option Bytes} {ss : Byte
 
 /-- `pqxdhIkm` is injective in all five inputs whenever `ss` and `ss'` are not `Concat` terms. -/
 theorem pqxdhIkm_inj {dh1 dh2 dh3 : Bytes} {dh4 : Option Bytes} {ss : Bytes}
-    {dh1' dh2' dh3' : Bytes} {dh4' : Option Bytes} {ss' : Bytes}
-    (hss : ss.view? Concat.Concat.SubF = none)
+    {dh1' dh2' dh3' : Bytes} {dh4' : Option Bytes} {ss' : Bytes} (hss : ss.view? Concat.Concat.SubF = none)
     (hss' : ss'.view? Concat.Concat.SubF = none)
     (h : pqxdhIkm dh1 dh2 dh3 dh4 ss = pqxdhIkm dh1' dh2' dh3' dh4' ss') :
     dh1 = dh1' ∧ dh2 = dh2' ∧ dh3 = dh3' ∧ dh4 = dh4' ∧ ss = ss' := by
@@ -435,12 +399,10 @@ theorem pqxdhIkm_inj {dh1 dh2 dh3 : Bytes} {dh4 : Option Bytes} {ss : Bytes}
       exact ⟨rfl, rfl⟩
 
 theorem pqxdhIkm_inj_kem {dh1 dh2 dh3 : Bytes} {dh4 : Option Bytes} {pk e : Bytes}
-    {dh1' dh2' dh3' : Bytes} {dh4' : Option Bytes} {pk' e' : Bytes}
-    (h : pqxdhIkm dh1 dh2 dh3 dh4 (kemEncap pk e).2 =
+    {dh1' dh2' dh3' : Bytes} {dh4' : Option Bytes} {pk' e' : Bytes} (h : pqxdhIkm dh1 dh2 dh3 dh4 (kemEncap pk e).2 =
          pqxdhIkm dh1' dh2' dh3' dh4' (kemEncap pk' e').2) :
     dh1 = dh1' ∧ dh2 = dh2' ∧ dh3 = dh3' ∧ dh4 = dh4' ∧ pk = pk' ∧ e = e' := by
-  obtain ⟨rfl, rfl, rfl, rfl, hss⟩ :=
-    pqxdhIkm_inj (view_concat_kemEncap_snd pk e) (view_concat_kemEncap_snd pk' e') h
+  obtain ⟨rfl, rfl, rfl, rfl, hss⟩ := pqxdhIkm_inj (view_concat_kemEncap_snd pk e) (view_concat_kemEncap_snd pk' e') h
   obtain ⟨rfl, rfl⟩ := kemEncap_snd_inj hss
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -448,15 +410,13 @@ theorem pqxdhIkm_inj_kem {dh1 dh2 dh3 : Bytes} {dh4 : Option Bytes} {pk e : Byte
 
 theorem dhPk_inj {sk₁ sk₂ : Bytes} (h : dhPk sk₁ = dhPk sk₂) : sk₁ = sk₂ := by
   have hv := congrArg (fun x : Bytes => x.view? DiffieHellman.DhPk.SubF) h
-  simp only [dhPk, CanDH.dhPk, BytesView.view_pack,
-    Option.some.injEq, DiffieHellman.DhPk.SubF.mk.injEq] at hv
+  simp only [dhPk, CanDH.dhPk, BytesView.view_pack, Option.some.injEq, DiffieHellman.DhPk.SubF.mk.injEq] at hv
   exact hv
 
 section ViewVariantDhPk
 unseal Bytes
 
-theorem view_variant_dhPk (sk : Bytes) :
-    (dhPk sk).view? X25519.Variant.SubF = none := by
+theorem view_variant_dhPk (sk : Bytes) : (dhPk sk).view? X25519.Variant.SubF = none := by
   exact DY.BytesView.view?_pack_eq_none X25519.Variant.SubF ({ sk := sk } : DiffieHellman.DhPk.SubF Bytes)
 
 end ViewVariantDhPk
@@ -472,16 +432,14 @@ theorem x25519Key_of_isCanonicalKey {pk : Bytes} (h : isCanonicalKey pk = true) 
   unfold X25519.normalizeX25519Key
   rw [h.1]
 
-theorem agree_of_sameDHKey {pk₁ pk₂ : Bytes} (h : SameDHKey pk₁ pk₂) (sk : Bytes) :
-    agree pk₁ sk = agree pk₂ sk := by
+theorem agree_of_sameDHKey {pk₁ pk₂ : Bytes} (h : SameDHKey pk₁ pk₂) (sk : Bytes) : agree pk₁ sk = agree pk₂ sk := by
   unfold SameDHKey at h
   simp only [agree, h]
 
 theorem agree_comm (a b : Bytes) : agree (dhPk a) b = agree (dhPk b) a := by
   simp only [agree, x25519Key_dhPk, DiffieHellman.dh_commutes]
 
-@[simp] theorem sameOPK_some_some {a b : Bytes} :
-    SameOPK (some a) (some b) ↔ SameDHKey a b := by
+@[simp] theorem sameOPK_some_some {a b : Bytes} : SameOPK (some a) (some b) ↔ SameDHKey a b := by
   simp [SameOPK, SameDHKey]
 
 /-- Inversion of `dh pk sk = dh (dhPk a) b`. -/
@@ -538,8 +496,7 @@ theorem dh_eq_of_sk_ne {pk₁ sk₁ pk₂ sk₂ : Bytes} (hne : sk₁ ≠ sk₂)
     · exact False.elim (hne rfl)
     · exact ⟨rfl, rfl⟩
 
-theorem agree_eq_agree_dhPk_cases {pk sk a b : Bytes}
-    (h : agree pk sk = agree (dhPk a) b) :
+theorem agree_eq_agree_dhPk_cases {pk sk a b : Bytes} (h : agree pk sk = agree (dhPk a) b) :
     (SameDHKey pk (dhPk a) ∧ sk = b) ∨ (SameDHKey pk (dhPk b) ∧ sk = a) := by
   unfold agree at h
   rw [x25519Key_dhPk] at h
@@ -549,8 +506,7 @@ theorem agree_eq_agree_dhPk_cases {pk sk a b : Bytes}
 
 /-- If `agree pk₁ sk₁ = agree pk₂ sk₂` and `sk₁ ≠ sk₂`, then `SameDHKey pk₁ (dhPk sk₂)` and
 `SameDHKey pk₂ (dhPk sk₁)`. -/
-theorem agree_eq_of_sk_ne {pk₁ sk₁ pk₂ sk₂ : Bytes} (hne : sk₁ ≠ sk₂)
-    (h : agree pk₁ sk₁ = agree pk₂ sk₂) :
+theorem agree_eq_of_sk_ne {pk₁ sk₁ pk₂ sk₂ : Bytes} (hne : sk₁ ≠ sk₂) (h : agree pk₁ sk₁ = agree pk₂ sk₂) :
     SameDHKey pk₁ (dhPk sk₂) ∧ SameDHKey pk₂ (dhPk sk₁) := by
   unfold agree at h
   obtain ⟨h1, h2⟩ := dh_eq_of_sk_ne hne h
@@ -558,16 +514,14 @@ theorem agree_eq_of_sk_ne {pk₁ sk₁ pk₂ sk₂ : Bytes} (hne : sk₁ ≠ sk�
   rw [x25519Key_dhPk, x25519Key_dhPk]
   exact ⟨h1, h2⟩
 
-theorem sameDHKey_of_agree_eq {ek spk spkPk' : Bytes}
-    (h : agree (dhPk ek) spk = agree spkPk' ek) :
+theorem sameDHKey_of_agree_eq {ek spk spkPk' : Bytes} (h : agree (dhPk ek) spk = agree spkPk' ek) :
     SameDHKey (dhPk spk) spkPk' := by
   rw [agree_comm ek spk] at h
   rcases agree_eq_agree_dhPk_cases h.symm with ⟨h1, _⟩ | ⟨h1, rfl⟩
   · exact h1.symm
   · exact h1.symm
 
-theorem sameDHKey_of_agree_right_eq {ek ek' spk : Bytes}
-    (h : agree ek spk = agree (dhPk ek') spk) :
+theorem sameDHKey_of_agree_right_eq {ek ek' spk : Bytes} (h : agree ek spk = agree (dhPk ek') spk) :
     SameDHKey ek (dhPk ek') := by
   rcases agree_eq_agree_dhPk_cases h with ⟨h1, _⟩ | ⟨h1, rfl⟩
   · exact h1
@@ -589,8 +543,7 @@ theorem sameOPK_of_map_agree_eq {ek : Bytes} {opk opkPk' : Option Bytes}
       injection h with hagree
       exact sameOPK_some_some.mpr (sameDHKey_of_agree_eq hagree)
 
-theorem sameDHKey_of_agree_eq_uncond {ek spk spkPk' : Bytes}
-    (h : agree (dhPk ek) spk = agree spkPk' ek) :
+theorem sameDHKey_of_agree_eq_uncond {ek spk spkPk' : Bytes} (h : agree (dhPk ek) spk = agree spkPk' ek) :
     SameDHKey (dhPk spk) spkPk' :=
   sameDHKey_of_agree_eq h
 
@@ -624,16 +577,14 @@ theorem vk_inj {sk₁ sk₂ : Bytes} (h : Signature.vk sk₁ = Signature.vk sk�
     Option.some.injEq, Signature.Vk.SubF.mk.injEq] at hv
   exact hv
 
-theorem sign_inj {sk₁ n₁ m₁ sk₂ n₂ m₂ : Bytes}
-    (h : Signature.sign sk₁ n₁ m₁ = Signature.sign sk₂ n₂ m₂) :
+theorem sign_inj {sk₁ n₁ m₁ sk₂ n₂ m₂ : Bytes} (h : Signature.sign sk₁ n₁ m₁ = Signature.sign sk₂ n₂ m₂) :
     sk₁ = sk₂ ∧ n₁ = n₂ ∧ m₁ = m₂ := by
   have hv := congrArg (fun b : Bytes => b.view? Signature.Sign.SubF) h
   simp only [Signature.sign, Signature.CanSign.sign, BytesView.view_pack,
     Option.some.injEq, Signature.Sign.SubF.mk.injEq] at hv
   exact hv
 
-theorem verify_eq_true_iff {vkPk msg sig : Bytes} :
-    Signature.verify vkPk msg sig = true ↔
+theorem verify_eq_true_iff {vkPk msg sig : Bytes} : Signature.verify vkPk msg sig = true ↔
       ∃ sk nonce, vkPk = Signature.vk sk ∧ sig = Signature.sign sk nonce msg := by
   constructor
   · intro h
@@ -652,15 +603,13 @@ theorem verify_eq_true_iff {vkPk msg sig : Bytes} :
 
 theorem bobAgreement_eq_some (ikB spk pqsk : Bytes) (opk : Option Bytes) (ikAPk ekPk ct : Bytes) :
     bobAgreement ikB spk pqsk opk ikAPk ekPk ct =
-      some (pqxdhKdf (pqxdhIkm (agree ikAPk spk) (agree ekPk ikB) (agree ekPk spk)
-        (opk.map (agree ekPk ·))
+      some (pqxdhKdf (pqxdhIkm (agree ikAPk spk) (agree ekPk ikB) (agree ekPk spk) (opk.map (agree ekPk ·))
         ((errToOption (kemDecap pqsk ct)).getD (kemRejKey pqsk ct)))) := rfl
 
 theorem bobAgreement_eq_some_iff {ikB spk pqsk : Bytes} {opk : Option Bytes}
     {ikAPk ekPk ct : Bytes} {keys : HandshakeKeys} :
     bobAgreement ikB spk pqsk opk ikAPk ekPk ct = some keys ↔
-      keys = pqxdhKdf (pqxdhIkm (agree ikAPk spk) (agree ekPk ikB) (agree ekPk spk)
-        (opk.map (agree ekPk ·))
+      keys = pqxdhKdf (pqxdhIkm (agree ikAPk spk) (agree ekPk ikB) (agree ekPk spk) (opk.map (agree ekPk ·))
         ((errToOption (kemDecap pqsk ct)).getD (kemRejKey pqsk ct))) := by
   rw [bobAgreement_eq_some, Option.some.injEq, eq_comm]
 
@@ -689,8 +638,7 @@ theorem bobAgreement_rk_eq_aliceAgreement_rk {ikB spk pqsk : Bytes} {opk : Optio
     obtain ⟨e, rfl, rfl⟩ := kemDecap_eq_some_iff.mp hdec
     obtain ⟨hpq, he⟩ := kemEncap_snd_inj hss
     subst hpq; subst he
-    exact ⟨h1, h2, h3, h4, rfl, rfl,
-      by dsimp only [Option.getD, aliceAgreement]; rw [h1, h2, h3, h4]⟩
+    exact ⟨h1, h2, h3, h4, rfl, rfl, by dsimp only [Option.getD, aliceAgreement]; rw [h1, h2, h3, h4]⟩
 
 /-- Equality of Bob's derived SPQR key `keys.pqr` with Alice's SPQR key implies equality of all
 DH agreements, the Kyber prekey, the KEM ciphertext, and the full `HandshakeKeys` record. -/
@@ -717,8 +665,7 @@ theorem bobAgreement_pqr_eq_aliceAgreement_pqr {ikB spk pqsk : Bytes} {opk : Opt
     obtain ⟨e, rfl, rfl⟩ := kemDecap_eq_some_iff.mp hdec
     obtain ⟨hpq, he⟩ := kemEncap_snd_inj hss
     subst hpq; subst he
-    exact ⟨h1, h2, h3, h4, rfl, rfl,
-      by dsimp only [Option.getD, aliceAgreement]; rw [h1, h2, h3, h4]⟩
+    exact ⟨h1, h2, h3, h4, rfl, rfl, by dsimp only [Option.getD, aliceAgreement]; rw [h1, h2, h3, h4]⟩
 
 end Symbolic.Swarm.COMPOSED.CompTermAlgebra
 

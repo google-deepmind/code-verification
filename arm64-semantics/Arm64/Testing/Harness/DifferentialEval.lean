@@ -11,10 +11,12 @@ module
 
 public import Lean.Data.Json
 public import Arm64
+public import Specs.Dsl.RustDemangle
 public import Arm64.Testing.Harness.TestCase
 public import Arm64.Testing.Harness.FpEval
 public import Arm64.Testing.Harness.Compare
 public import Arm64.Testing.Harness.Serve
+public import Arm64.Testing.Harness.SyscallRelCheck
 public import Arm64.Testing.Generators.SyscallTraces
 public import Arm64.Testing.Generators.TrustedSuite
 
@@ -159,6 +161,30 @@ def main (args : List String) : IO UInt32 := do
     return 0
   | ["--madvise-diff-trace"] =>
     Testing.Generators.dumpMadviseDiffTrace
+    return 0
+  | ["--check-nondet-syscalls"] =>
+    let input ← (← IO.getStdin).readToEnd
+    Arm64.Testing.Harness.runCheckNondetSyscalls input
+  | ["--check-nondet-syscalls", path] =>
+    let input ← IO.FS.readFile path
+    Arm64.Testing.Harness.runCheckNondetSyscalls input
+  | ["--demangle-rust-v0"] =>
+    let input ← (← IO.getStdin).readToEnd
+    for rawLine in input.splitOn "\n" do
+      let line := if rawLine.endsWith "\r" then (rawLine.dropEnd 1).toString else rawLine
+      if !line.isEmpty then
+        match Specs.Dsl.demangleRustV0 line with
+        | some dem => IO.println (Json.str dem).compress
+        | none => IO.println "null"
+    return 0
+  | ["--demangle-rust-v0", path] =>
+    let input ← IO.FS.readFile path
+    for rawLine in input.splitOn "\n" do
+      let line := if rawLine.endsWith "\r" then (rawLine.dropEnd 1).toString else rawLine
+      if !line.isEmpty then
+        match Specs.Dsl.demangleRustV0 line with
+        | some dem => IO.println (Json.str dem).compress
+        | none => IO.println "null"
     return 0
   | ["--verify", path] =>
     let input ← IO.FS.readFile path

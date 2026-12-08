@@ -74,8 +74,7 @@ theorem b5_runTrace_eq (r : ProtocolSetup) (ms : List Move) :
 theorem b5_runVis_eq (r : ProtocolSetup) (ms : List Move) :
     runVis r ms = r.setupMove.vis Trace.nil ++ (runMoves ms (setupTrace r)).2 := rfl
 
-theorem runMoves_append (ms ms' : List Move) (tr : ExecTrace) :
-    runMoves (ms ++ ms') tr =
+theorem runMoves_append (ms ms' : List Move) (tr : ExecTrace) : runMoves (ms ++ ms') tr =
       ((runMoves ms' (runMoves ms tr).1).1, (runMoves ms tr).2 ++ (runMoves ms' (runMoves ms tr).1).2) :=
   Prod.ext (b5_runMoves_append_fst ms ms' tr) (b5_runMoves_append_snd ms ms' tr)
 
@@ -97,8 +96,7 @@ theorem runVis_snoc (r : ProtocolSetup) (ms : List Move) (m : Move) :
 
 /-! ## Per-move `next` / reachability -/
 
-private theorem b5_run_bind_snd {α β : Type} (x : Traceful α) (f : α → Traceful β)
-    (tr : ExecTrace) :
+private theorem b5_run_bind_snd {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
     ((x >>= f).run tr).2.val =
       match (x.run tr).1 with
       | some a => ((f a).run (x.run tr).2.val).2.val
@@ -158,8 +156,7 @@ theorem b5_attackerSend_reachable {tr : ExecTrace} (h : tr.Reachable reachabilit
 
 /-! ## `ModelRun` algebra -/
 
-theorem b5_movesAnchored_append : ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace),
-    MovesAnchored (ms₁ ++ ms₂) tr ↔
+theorem b5_movesAnchored_append : ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace), MovesAnchored (ms₁ ++ ms₂) tr ↔
       MovesAnchored ms₁ tr ∧ MovesAnchored ms₂ (runMoves ms₁ tr).1
   | [], _, _ => by simp [MovesAnchored, runMoves]
   | m :: ms₁, ms₂, tr => by
@@ -174,8 +171,7 @@ theorem b5_compromisesCurrentFrom_append : ∀ (ms₁ ms₂ : List Move) (tr : E
     simp only [List.cons_append, compromisesCurrentFrom, runMoves_cons_fst,
       b5_compromisesCurrentFrom_append ms₁ ms₂ (m.next tr), Bool.and_assoc]
 
-theorem b5_ownSaltsFrom_append : ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace),
-    ownSaltsFrom tr (ms₁ ++ ms₂) =
+theorem b5_ownSaltsFrom_append : ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace), ownSaltsFrom tr (ms₁ ++ ms₂) =
       (ownSaltsFrom tr ms₁ && ownSaltsFrom (runMoves ms₁ tr).1 ms₂)
   | [], _, _ => by simp [ownSaltsFrom, runMoves]
   | m :: ms₁, ms₂, tr => by
@@ -183,17 +179,13 @@ theorem b5_ownSaltsFrom_append : ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace),
       b5_ownSaltsFrom_append ms₁ ms₂ (m.next tr), Bool.and_assoc]
 
 theorem b5_modelRun_snoc {r : ProtocolSetup} {ms : List Move} {m : Move} (hrun : ModelRun r ms)
-    (hset : m.isSetup = false)
-    (hreach : (m.next (runTraceMoves r ms)).Reachable reachability)
+    (hset : m.isSetup = false) (hreach : (m.next (runTraceMoves r ms)).Reachable reachability)
     (hanch : m.LogsSessionCompletion (runTraceMoves r ms))
     (hcur : compromisesCurrentFrom (runTraceMoves r ms) [m] = true)
-    (hsalt : ownSaltsFrom (runTraceMoves r ms) [m] = true)
-    (hpeer : m.MatchesSetupPeer r)
-    (hload : ∀ p k b, m.stateLoad? = some (p, k, b) →
-      TripleRatchet.isCurrentSnapshot (runTraceMoves r ms) k = true) :
+    (hsalt : ownSaltsFrom (runTraceMoves r ms) [m] = true) (hpeer : m.MatchesSetupPeer r)
+    (hload : ∀ p k b, m.stateLoad? = some (p, k, b) → TripleRatchet.isCurrentSnapshot (runTraceMoves r ms) k = true) :
     ModelRun r (ms ++ [m]) := by
-  refine modelRun_snoc_of_old hrun ?_ hpeer
-    (stateFaithful_snoc_of_isCurrentSnapshot hrun.2.2.2.2.2.2 hload)
+  refine modelRun_snoc_of_old hrun ?_ hpeer (stateFaithful_snoc_of_isCurrentSnapshot hrun.2.2.2.2.2.2 hload)
   obtain ⟨hlen, hns, ⟨_, hanc, -⟩, hcc, hos, -, -⟩ := hrun
   refine ⟨hlen, fun m' hm' => ?_, ⟨?_, ?_⟩, ?_, ?_⟩
   · rcases List.mem_append.mp hm' with hm' | hm'
@@ -232,20 +224,17 @@ theorem modelRun_snoc_reject {r : ProtocolSetup} {ms : List Move} (hrun : ModelR
 
 theorem moveOK_attackerSend {r : ProtocolSetup} {tr : ExecTrace} (h : tr.Reachable reachability)
     (msg : DY.Bytes) (hk : msg.AttackerKnows tr) : MoveOK r tr (.attackerSend msg) :=
-  ⟨rfl, b5_attackerSend_reachable h msg hk, trivial, rfl, rfl, trivial,
-    fun _ _ _ hm => nomatch hm⟩
+  ⟨rfl, b5_attackerSend_reachable h msg hk, trivial, rfl, rfl, trivial, fun _ _ _ hm => nomatch hm⟩
 
 /-! ## `callCount`, `callStarts`, `RoleFaithful`, `PathFaithful`, and `OutcomeFaithful` -/
 
 @[simp] theorem callCount_nil : callCount [] = 0 := rfl
 @[simp] theorem callStarts_nil : callStarts [] = [] := rfl
 
-theorem callCount_append (vs₁ vs₂ : List VisEntry) :
-    callCount (vs₁ ++ vs₂) = callCount vs₁ + callCount vs₂ := by
+theorem callCount_append (vs₁ vs₂ : List VisEntry) : callCount (vs₁ ++ vs₂) = callCount vs₁ + callCount vs₂ := by
   unfold callCount; rw [List.filter_append, List.length_append]
 
-theorem callStarts_append (τ₁ τ₂ : List MachineEvent) :
-    callStarts (τ₁ ++ τ₂) = callStarts τ₁ ++ callStarts τ₂ := by
+theorem callStarts_append (τ₁ τ₂ : List MachineEvent) : callStarts (τ₁ ++ τ₂) = callStarts τ₁ ++ callStarts τ₂ := by
   unfold callStarts; rw [List.filter_append]
 
 theorem callCount_eq_callStarts_length {interpretation : ExternInterpretation} {r : ProtocolSetup}
@@ -266,12 +255,10 @@ theorem roleFaithful_prefix {r : ProtocolSetup} {who : List Participant} {ms₁ 
     (h : RoleFaithful r who (ms₁ ++ ms₂)) : RoleFaithful r who ms₁ := by
   intro i m p hi hp
   have hlt : i < ms₁.length := (List.getElem?_eq_some_iff.mp hi).1
-  simpa [List.take_append_of_le_length (Nat.le_of_lt hlt)] using
-    h i m p ((List.getElem?_append_left hlt).trans hi) hp
+  simpa [List.take_append_of_le_length (Nat.le_of_lt hlt)] using h i m p ((List.getElem?_append_left hlt).trans hi) hp
 
 theorem roleFaithful_append {r : ProtocolSetup} {who : List Participant} {ms₁ ms₂ : List Move}
-    (h₁ : RoleFaithful r who ms₁)
-    (h₂ : ∀ j m p, ms₂[j]? = some m → m.party? = some p →
+    (h₁ : RoleFaithful r who ms₁) (h₂ : ∀ j m p, ms₂[j]? = some m → m.party? = some p →
       who[callCount (runVis r (ms₁ ++ ms₂.take j))]? = some p) :
     RoleFaithful r who (ms₁ ++ ms₂) := by
   intro i m p hi hp
@@ -313,12 +300,9 @@ theorem pathFaithful_prefix {interpretation : ExternInterpretation} {r : Protoco
     PathFaithful interpretation r S g ms₁ acc₁ := by
   intro i m promote b p hi hpath hcall hparse
   have hlt_i : i < ms₁.length := (List.getElem?_eq_some_iff.mp hi).1
-  have hlt_k : callCount (runVis r (ms₁.take i)) < (callStarts acc₁).length :=
-    (List.getElem?_eq_some_iff.mp hcall).1
-  have htake : (ms₁ ++ ms₂).take i = ms₁.take i :=
-    List.take_append_of_le_length (Nat.le_of_lt hlt_i)
-  have hcall' :
-      (callStarts (acc₁ ++ acc₂))[callCount (runVis r ((ms₁ ++ ms₂).take i))]? = some (.recv b) := by
+  have hlt_k : callCount (runVis r (ms₁.take i)) < (callStarts acc₁).length := (List.getElem?_eq_some_iff.mp hcall).1
+  have htake : (ms₁ ++ ms₂).take i = ms₁.take i := List.take_append_of_le_length (Nat.le_of_lt hlt_i)
+  have hcall' : (callStarts (acc₁ ++ acc₂))[callCount (runVis r ((ms₁ ++ ms₂).take i))]? = some (.recv b) := by
     rw [htake, callStarts_append, List.getElem?_append_left hlt_k]
     exact hcall
   simpa [htake] using h i m promote b p ((List.getElem?_append_left hlt_i).trans hi) hpath hcall' hparse
@@ -339,8 +323,7 @@ theorem pathFaithful_snoc_none {interpretation : ExternInterpretation} {r : Prot
     · rw [heq] at hi; simp at hi
 
 theorem outcomeFaithful_append {r : ProtocolSetup} {ok : Nat → Bool} {ms₁ ms₂ : List Move}
-    (h₁ : OutcomeFaithful r ok ms₁)
-    (h₂ : ∀ j m, ms₂[j]? = some m →
+    (h₁ : OutcomeFaithful r ok ms₁) (h₂ : ∀ j m, ms₂[j]? = some m →
       let k := callCount (runVis r (ms₁ ++ ms₂.take j))
       (∀ ds, m = .reject ds → ok k = false) ∧
       ((eventIdx isAliceDone (runTraceMoves r (ms₁ ++ ms₂.take j))
@@ -367,8 +350,7 @@ theorem outcomeFaithful_snoc_neutral {r : ProtocolSetup} {ok : Nat → Bool} {ms
   · simp at hj
 
 theorem outcomeFaithful_snoc_reject {r : ProtocolSetup} {ok : Nat → Bool} {ms : List Move}
-    (draws : List Nat) (h : OutcomeFaithful r ok ms)
-    (hok : ok (callCount (runVis r ms)) = false) :
+    (draws : List Nat) (h : OutcomeFaithful r ok ms) (hok : ok (callCount (runVis r ms)) = false) :
     OutcomeFaithful r ok (ms ++ [.reject draws]) := by
   refine outcomeFaithful_append h fun j _ hj => ?_
   rcases j with _ | j
@@ -382,8 +364,7 @@ theorem outcomeFaithful_snoc_reject {r : ProtocolSetup} {ok : Nat → Bool} {ms 
 
 private theorem b5_readFaithful_snoc_hidden {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms : List Move}
-    {τ : List MachineEvent} {m : Move}
-    (hrf : ReadFaithful interpretation r S g ms τ)
+    {τ : List MachineEvent} {m : Move} (hrf : ReadFaithful interpretation r S g ms τ)
     (hvis : m.vis (runTraceMoves r ms) = []) :
     ReadFaithful interpretation r S g (ms ++ [m]) τ := by
   intro ev hev hk
@@ -409,24 +390,19 @@ private theorem b5_readFaithful_snoc_hidden {interpretation : ExternInterpretati
   case preKeyRecv =>
     rcases ts with _ | ⟨ek, _ | ⟨ct, _ | ⟨msg, _⟩⟩⟩ <;> try exact id
     exact fun ⟨h1, h2, h3, hrest⟩ =>
-      ⟨Bytes.AttackerKnows_le _ _ _ hle h1,
-       Bytes.AttackerKnows_le _ _ _ hle h2,
+      ⟨Bytes.AttackerKnows_le _ _ _ hle h1, Bytes.AttackerKnows_le _ _ _ hle h2,
        Bytes.AttackerKnows_le _ _ _ hle h3, hrest⟩
 
 /-- A `MoveOK` move with `party? = none`, `prekeyPath? = none`, and `vis = []` preserves
 `MatchedPrefix` against the same machine event trace. -/
 theorem matchedPrefix_snoc_hidden {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms : List Move}
-    {τ : List MachineEvent} {m : Move}
-    (hmp : MatchedPrefix interpretation r S who g ms τ)
-    (hm : MoveOK r (runTraceMoves r ms) m)
-    (hvis : m.vis (runTraceMoves r ms) = [])
-    (hparty : m.party? = none)
+    {τ : List MachineEvent} {m : Move} (hmp : MatchedPrefix interpretation r S who g ms τ)
+    (hm : MoveOK r (runTraceMoves r ms) m) (hvis : m.vis (runTraceMoves r ms) = []) (hparty : m.party? = none)
     (hpath : m.prekeyPath? = none) :
     MatchedPrefix interpretation r S who g (ms ++ [m]) τ := by
   obtain ⟨hcompat, hrun, hrole, hpf, hrf, hfor⟩ := hmp
-  refine ⟨hcompat, modelRun_snoc r ms m hrun hm,
-    roleFaithful_snoc_none hrole hparty,
+  refine ⟨hcompat, modelRun_snoc r ms m hrun hm, roleFaithful_snoc_none hrole hparty,
     pathFaithful_snoc_none hpf hpath,
     b5_readFaithful_snoc_hidden hrf hvis, ?_⟩
   rw [runVis_snoc, hvis, List.append_nil]
@@ -435,16 +411,13 @@ theorem matchedPrefix_snoc_hidden {interpretation : ExternInterpretation}
 theorem b5_attackerSend_next (msg : DY.Bytes) (tr : ExecTrace) :
     (Move.attackerSend msg).next tr = tr.append (Network.ExecEntryT.mk msg) := by
   dsimp only [Move.next, Move.act]
-  rw [b5_run_bind_pure_val, DY.Network.sendMessage_eq_1,
-    DY.appendEntry_eq_1, Traceful.run_mk]
+  rw [b5_run_bind_pure_val, DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, Traceful.run_mk]
 
-theorem vis_attackerSend_nil (msg : DY.Bytes) (tr : ExecTrace) :
-    (Move.attackerSend msg).vis tr = [] := by
+theorem vis_attackerSend_nil (msg : DY.Bytes) (tr : ExecTrace) : (Move.attackerSend msg).vis tr = [] := by
   rw [vis_attackerSend (b5_attackerSend_next msg tr)]
   apply exposures_eq_nil
   intro j hj
-  rw [newIndices_append (Nat.le_refl _), newIndices_self, List.nil_append,
-    List.mem_singleton] at hj
+  rw [newIndices_append (Nat.le_refl _), newIndices_self, List.nil_append, List.mem_singleton] at hj
   subst hj
   constructor
   · apply pqExposureAt_of_getEventAt_none
@@ -465,8 +438,7 @@ theorem eventIdx_attackerSend_none (p : PQXDHEvent → Bool) (msg : DY.Bytes) (t
 
 theorem matchedPrefix_attackerSend {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms : List Move}
-    {τ : List MachineEvent} {msg : DY.Bytes}
-    (hmp : MatchedPrefix interpretation r S who g ms τ)
+    {τ : List MachineEvent} {msg : DY.Bytes} (hmp : MatchedPrefix interpretation r S who g ms τ)
     (hk : msg.AttackerKnows (runTraceMoves r ms)) :
     MatchedPrefix interpretation r S who g (ms ++ [.attackerSend msg]) τ :=
   matchedPrefix_snoc_hidden hmp (moveOK_attackerSend (b5_modelRun_reachable hmp.2.1) msg hk)
@@ -474,12 +446,10 @@ theorem matchedPrefix_attackerSend {interpretation : ExternInterpretation}
 
 theorem explains_attackerSend {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool} {g : Ghost}
-    {ms : List Move} {τ : List MachineEvent} {msg : DY.Bytes}
-    (hex : ExplainsMoves interpretation r S who ok g ms τ)
+    {ms : List Move} {τ : List MachineEvent} {msg : DY.Bytes} (hex : ExplainsMoves interpretation r S who ok g ms τ)
     (hk : msg.AttackerKnows (runTraceMoves r ms)) :
     ExplainsMoves interpretation r S who ok g (ms ++ [.attackerSend msg]) τ :=
-  ⟨matchedPrefix_attackerSend hex.1 hk,
-    outcomeFaithful_snoc_neutral hex.2 (fun _ h => nomatch h)
+  ⟨matchedPrefix_attackerSend hex.1 hk, outcomeFaithful_snoc_neutral hex.2 (fun _ h => nomatch h)
       (eventIdx_attackerSend_none isAliceDone msg _)⟩
 
 end Symbolic.Swarm.CREF

@@ -40,13 +40,14 @@ subgroup. -/
 abbrev l25519 : ℕ := 2 ^ 252 + 27742317777372353535851937790883648493
 
 theorem two_pow_252_lt_l25519 : 2 ^ 252 < l25519 := by
-  unfold l25519; omega
-
+  unfold l25519
+  omega
 theorem l25519_lt_two_pow_253 : l25519 < 2 ^ 253 := by
-  unfold l25519; omega
-
+  unfold l25519
+  omega
 theorem l25519_pos : 0 < l25519 := by
-  unfold l25519; omega
+  unfold l25519
+  omega
 
 /-! ## Lucas-Pratt primality certificate for `l25519` -/
 
@@ -60,13 +61,7 @@ private def fastPowModFuel : ℕ → ℕ → ℕ → ℕ → ℕ
       if e = 0 then 1 % p
       else powStepMod (fastPowModFuel fuel a (e / 2) p) a (e % 2 == 1) p
 
-private def fastPowMod (a e p : ℕ) : ℕ :=
-  fastPowModFuel 255 a e p
-
-private theorem powStepMod_lt (half a : ℕ) (isOdd : Bool) {p : ℕ} (hp : 0 < p) :
-    powStepMod half a isOdd p < p := by
-  unfold powStepMod
-  cases isOdd <;> simp [Nat.mod_lt _ hp]
+private def fastPowMod (a e p : ℕ) : ℕ := fastPowModFuel 255 a e p
 
 private theorem fastPowModFuel_lt (fuel a e : ℕ) {p : ℕ} (hp : 0 < p) :
     fastPowModFuel fuel a e p < p := by
@@ -76,82 +71,49 @@ private theorem fastPowModFuel_lt (fuel a e : ℕ) {p : ℕ} (hp : 0 < p) :
     unfold fastPowModFuel
     split
     · exact Nat.mod_lt _ hp
-    · exact powStepMod_lt _ _ _ hp
+    · unfold powStepMod; cases (e % 2 == 1) <;> simp [Nat.mod_lt _ hp]
 
 private theorem fastPowModFuel_eq_zmod_pow :
-    ∀ (fuel a e p : ℕ), e < 2 ^ fuel →
-      ((fastPowModFuel fuel a e p : ℕ) : ZMod p) = (a : ZMod p) ^ e
+    ∀ (fuel a e p : ℕ), e < 2 ^ fuel → ((fastPowModFuel fuel a e p : ℕ) : ZMod p) = (a : ZMod p) ^ e
   | 0, a, e, p, he => by
-      have he0 : e = 0 := by omega
-      subst he0
-      simp [fastPowModFuel]
+    obtain rfl : e = 0 := by omega
+    simp [fastPowModFuel]
   | fuel + 1, a, e, p, he => by
-      unfold fastPowModFuel
-      split
-      · rename_i he0
-        subst he0
-        simp
-      · rename_i hne0
-        have he_div : e / 2 < 2 ^ fuel := by
-          rw [Nat.pow_succ] at he
-          omega
-        have hrec := fastPowModFuel_eq_zmod_pow fuel a (e / 2) p he_div
-        unfold powStepMod
-        rcases Nat.mod_two_eq_zero_or_one e with hmod0 | hmod1
-        · have hodd : (e % 2 == 1) = false := by simp [hmod0]
-          rw [hodd]
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          have he2 : e = 2 * (e / 2) := by omega
-          calc
-            (((fastPowModFuel fuel a (e / 2) p * fastPowModFuel fuel a (e / 2) p) % p : ℕ) :
-                ZMod p)
-                = ((fastPowModFuel fuel a (e / 2) p : ZMod p) *
-                    (fastPowModFuel fuel a (e / 2) p : ZMod p)) := by
-                    rw [ZMod.natCast_mod, Nat.cast_mul]
-            _ = ((a : ZMod p) ^ (e / 2)) * ((a : ZMod p) ^ (e / 2)) := by rw [hrec]
-            _ = (a : ZMod p) ^ e := by
-                  conv_rhs => rw [he2, pow_mul', sq]
-        · have hodd : (e % 2 == 1) = true := by simp [hmod1]
-          rw [hodd]
-          simp only [↓reduceIte]
-          have he2 : e = 2 * (e / 2) + 1 := by omega
-          calc
-            ((((fastPowModFuel fuel a (e / 2) p *
-                fastPowModFuel fuel a (e / 2) p) % p * a) % p : ℕ) : ZMod p)
-                = (((fastPowModFuel fuel a (e / 2) p *
-                    fastPowModFuel fuel a (e / 2) p) % p : ℕ) : ZMod p) * (a : ZMod p) := by
-                    rw [ZMod.natCast_mod, Nat.cast_mul]
-            _ = ((fastPowModFuel fuel a (e / 2) p : ZMod p) *
-                  (fastPowModFuel fuel a (e / 2) p : ZMod p)) * (a : ZMod p) := by
-                  rw [ZMod.natCast_mod, Nat.cast_mul]
-            _ = ((a : ZMod p) ^ (e / 2) * (a : ZMod p) ^ (e / 2)) * (a : ZMod p) := by rw [hrec]
-            _ = (a : ZMod p) ^ e := by
-                  conv_rhs => rw [he2, pow_add, pow_one, pow_mul', sq]
+    unfold fastPowModFuel
+    split
+    · rename_i he0
+      subst he0
+      simp
+    · have hrec := fastPowModFuel_eq_zmod_pow fuel a (e / 2) p (by rw [Nat.pow_succ] at he; omega)
+      unfold powStepMod
+      rcases Nat.mod_two_eq_zero_or_one e with hm | hm
+      · have he2 : e = 2 * (e / 2) := by omega
+        rw [hm]
+        simp only [beq_iff_eq, Nat.zero_ne_one, ↓reduceIte, ZMod.natCast_mod, Nat.cast_mul, hrec]
+        conv_rhs => rw [he2, pow_mul', sq]
+      · have he2 : e = 2 * (e / 2) + 1 := by omega
+        rw [hm]
+        simp only [beq_self_eq_true, ↓reduceIte, ZMod.natCast_mod, Nat.cast_mul, hrec]
+        conv_rhs => rw [he2, pow_add, pow_one, pow_mul', sq]
 
 private theorem mem_of_prime_dvd_prod {q : ℕ} (hq : q.Prime) :
     ∀ {qs : List (ℕ × ℕ)}, (∀ qe ∈ qs, Nat.Prime qe.1) →
       q ∣ (qs.map (fun qe => qe.1 ^ qe.2)).prod → ∃ qe ∈ qs, q = qe.1
-  | [], _, hdvd => by
-      simp only [List.map_nil, List.prod_nil] at hdvd
-      exact absurd (Nat.eq_one_of_dvd_one hdvd) hq.ne_one
+  | [], _, hdvd => absurd (Nat.eq_one_of_dvd_one (by simpa using hdvd)) hq.ne_one
   | qe :: rest, hprimes, hdvd => by
-      simp only [List.map_cons, List.prod_cons] at hdvd
-      rcases hq.dvd_mul.mp hdvd with hhead | htail
-      · have hq_dvd_qe : q ∣ qe.1 := hq.dvd_of_dvd_pow hhead
-        have hqe_prime : Nat.Prime qe.1 := hprimes qe List.mem_cons_self
-        have heq : q = qe.1 := (Nat.prime_dvd_prime_iff_eq hq hqe_prime).mp hq_dvd_qe
-        exact ⟨qe, List.mem_cons_self, heq⟩
-      · obtain ⟨qe', hmem, heq⟩ :=
-          mem_of_prime_dvd_prod hq (fun x hx => hprimes x (List.mem_cons_of_mem qe hx)) htail
-        exact ⟨qe', List.mem_cons_of_mem qe hmem, heq⟩
+    simp only [List.map_cons, List.prod_cons] at hdvd
+    rcases hq.dvd_mul.mp hdvd with hhead | htail
+    · exact ⟨qe, List.mem_cons_self,
+        (Nat.prime_dvd_prime_iff_eq hq (hprimes qe List.mem_cons_self)).mp (hq.dvd_of_dvd_pow hhead)⟩
+    · obtain ⟨qe', hm, heq⟩ := mem_of_prime_dvd_prod hq (fun x hx => hprimes x (List.mem_cons_of_mem qe hx)) htail
+      exact ⟨qe', List.mem_cons_of_mem qe hm, heq⟩
 
 private theorem lucas_step (p a : ℕ) (qs : List (ℕ × ℕ))
     (hp : 1 < p) (hbound : p < 2 ^ 255)
     (hprod : (qs.map (fun qe => qe.1 ^ qe.2)).prod = p - 1)
     (hqprime : ∀ qe ∈ qs, Nat.Prime qe.1)
     (hf : fastPowMod a (p - 1) p = 1)
-    (hord : ∀ qe ∈ qs, fastPowMod a ((p - 1) / qe.1) p ≠ 1) :
-    Nat.Prime p := by
+    (hord : ∀ qe ∈ qs, fastPowMod a ((p - 1) / qe.1) p ≠ 1) : Nat.Prime p := by
   have : Fact (1 < p) := ⟨hp⟩
   refine lucas_primality p (a : ZMod p) ?_ ?_
   · rw [← fastPowModFuel_eq_zmod_pow 255 a (p - 1) p (by omega)]
@@ -160,194 +122,84 @@ private theorem lucas_step (p a : ℕ) (qs : List (ℕ × ℕ))
   · intro q hq hqdvd
     rw [← hprod] at hqdvd
     obtain ⟨qe, hmem, rfl⟩ := mem_of_prime_dvd_prod hq hqprime hqdvd
-    have hdiv_lt : (p - 1) / qe.1 < 2 ^ 255 :=
-      lt_of_le_of_lt (Nat.div_le_self _ _) (by omega)
-    rw [← fastPowModFuel_eq_zmod_pow 255 a ((p - 1) / qe.1) p hdiv_lt]
+    rw [← fastPowModFuel_eq_zmod_pow 255 a ((p - 1) / qe.1) p (lt_of_le_of_lt (Nat.div_le_self _ _) (by omega))]
     intro heq
     have hval := congrArg ZMod.val heq
-    have hlt : fastPowMod a ((p - 1) / qe.1) p < p := fastPowModFuel_lt 255 a _ (by omega)
-    change ((fastPowMod a ((p - 1) / qe.1) p : ℕ) : ZMod p).val = (1 : ZMod p).val at hval
-    rw [ZMod.val_natCast_of_lt hlt, ZMod.val_one] at hval
+    change ((fastPowModFuel 255 a ((p - 1) / qe.1) p : ℕ) : ZMod p).val = (1 : ZMod p).val at hval
+    rw [ZMod.val_natCast_of_lt (fastPowModFuel_lt 255 a ((p - 1) / qe.1) (by omega)), ZMod.val_one] at hval
     exact hord qe hmem hval
 
-private theorem prime_leaf_primes :
-    Nat.Prime 2 ∧ Nat.Prime 3 ∧ Nat.Prime 5 ∧ Nat.Prime 7 ∧ Nat.Prime 11 ∧
-    Nat.Prime 23 ∧ Nat.Prime 41 ∧ Nat.Prime 43 ∧ Nat.Prime 73 ∧ Nat.Prime 269 ∧
-    Nat.Prime 307 ∧ Nat.Prime 1361 ∧ Nat.Prime 2551 ∧ Nat.Prime 2851 ∧ Nat.Prime 5879 ∧
-    Nat.Prime 30703 ∧ Nat.Prime 82163 ∧ Nat.Prime 132667 ∧ Nat.Prime 137849 ∧
-    Nat.Prime 409477 ∧ Nat.Prime 531581 := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-    norm_num
+private def lucasLeafPrimes : List ℕ :=
+  [2, 3, 5, 7, 11, 23, 41, 43, 73, 269, 307, 1361, 2551, 2851, 5879,
+   30703, 82163, 132667, 137849, 409477, 531581]
 
-private theorem prime_14741173 : Nat.Prime 14741173 := by
-  have h := prime_leaf_primes
-  refine lucas_step 14741173 2 [(2, 2), (3, 2), (409477, 1)]
-    (by decide) (by decide) (by decide) ?_ (by decide) (by decide)
-  intro qe hmem; simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
-  rcases hmem with rfl | rfl | rfl
-  · exact h.1
-  · exact h.2.1
-  · exact h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+private def checkLucasStep (known : List ℕ) (p a : ℕ) (qs : List (ℕ × ℕ)) : Bool :=
+  decide (1 < p) && decide (p < 2 ^ 255) &&
+  ((qs.map (fun qe => qe.1 ^ qe.2)).prod == p - 1) &&
+  (fastPowMod a (p - 1) p == 1) &&
+  qs.all (fun qe => known.contains qe.1 && (fastPowMod a ((p - 1) / qe.1) p != 1))
 
-private theorem prime_58964693 : Nat.Prime 58964693 := by
-  refine lucas_step 58964693 2 [(2, 2), (14741173, 1)]
-    (by decide) (by decide) (by decide) ?_ (by decide) (by decide)
-  intro qe hmem; simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
-  rcases hmem with rfl | rfl
-  · exact prime_leaf_primes.1
-  · exact prime_14741173
+private def checkLucasChain (known : List ℕ) : List (ℕ × ℕ × List (ℕ × ℕ)) → Bool
+  | [] => true
+  | (p, a, qs) :: rest => checkLucasStep known p a qs && checkLucasChain (p :: known) rest
 
-private theorem prime_3044861653679985063343 : Nat.Prime 3044861653679985063343 := by
-  have h := prime_leaf_primes
-  refine lucas_step 3044861653679985063343 5
-    [(2, 1), (3, 1), (11, 1), (30703, 1), (82163, 1), (132667, 1), (137849, 1)]
-    (by decide) (by decide) (by decide) ?_ (by decide) (by decide)
-  intro qe hmem; simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
-  rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact h.1
-  · exact h.2.1
-  · exact h.2.2.2.2.1
-  · exact h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  · exact h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  · exact h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  · exact h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+private theorem prime_of_checkLucasStep {known : List ℕ} (hk : ∀ q ∈ known, Nat.Prime q)
+    {p a : ℕ} {qs : List (ℕ × ℕ)} (hc : checkLucasStep known p a qs = true) : Nat.Prime p := by
+  simp only [checkLucasStep, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, List.all_eq_true,
+    List.contains_iff_mem, bne_iff_ne] at hc
+  rcases hc with ⟨⟨⟨⟨hp, hb⟩, hprod⟩, hf⟩, hall⟩
+  exact lucas_step p a qs hp hb hprod (fun qe hm => hk _ (hall qe hm).1) hf (fun qe hm => (hall qe hm).2)
 
-private theorem prime_198211423230930754013084525763697 :
-    Nat.Prime 198211423230930754013084525763697 := by
-  have h := prime_leaf_primes
-  refine lucas_step 198211423230930754013084525763697 5
-    [(2, 4), (3, 1), (23, 1), (58964693, 1), (3044861653679985063343, 1)]
-    (by decide) (by decide) (by decide) ?_ (by decide) (by decide)
-  intro qe hmem; simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
-  rcases hmem with rfl | rfl | rfl | rfl | rfl
-  · exact h.1
-  · exact h.2.1
-  · exact h.2.2.2.2.2.1
-  · exact prime_58964693
-  · exact prime_3044861653679985063343
+private theorem primes_of_checkLucasChain :
+    ∀ (steps : List (ℕ × ℕ × List (ℕ × ℕ))) (known : List ℕ),
+      (∀ q ∈ known, Nat.Prime q) → checkLucasChain known steps = true →
+      ∀ s ∈ steps, Nat.Prime s.1
+  | [], _, _, _, _, hm => by cases hm
+  | (p, a, qs) :: rest, known, hk, hc, s, hm => by
+    simp only [checkLucasChain, Bool.and_eq_true] at hc
+    have hp := prime_of_checkLucasStep hk hc.1
+    rcases List.mem_cons.mp hm with rfl | hrest
+    · exact hp
+    · exact primes_of_checkLucasChain rest (p :: known)
+        (fun q hq => (List.mem_cons.mp hq).elim (· ▸ hp) (hk q)) hc.2 s hrest
 
-private theorem prime_292386187 : Nat.Prime 292386187 := by
-  have h := prime_leaf_primes
-  refine lucas_step 292386187 2 [(2, 1), (3, 4), (307, 1), (5879, 1)]
-    (by decide) (by decide) (by decide) ?_ (by decide) (by decide)
-  intro qe hmem; simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
-  rcases hmem with rfl | rfl | rfl | rfl
-  · exact h.1
-  · exact h.2.1
-  · exact h.2.2.2.2.2.2.2.2.2.2.1
-  · exact h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-
-private theorem prime_213441916511 : Nat.Prime 213441916511 := by
-  have h := prime_leaf_primes
-  refine lucas_step 213441916511 13 [(2, 1), (5, 1), (73, 1), (292386187, 1)]
-    (by decide) (by decide) (by decide) ?_ (by decide) (by decide)
-  intro qe hmem; simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
-  rcases hmem with rfl | rfl | rfl | rfl
-  · exact h.1
-  · exact h.2.2.1
-  · exact h.2.2.2.2.2.2.2.2.1
-  · exact prime_292386187
-
-private theorem prime_1224481 : Nat.Prime 1224481 := by
-  have h := prime_leaf_primes
-  refine lucas_step 1224481 13 [(2, 5), (3, 1), (5, 1), (2551, 1)]
-    (by decide) (by decide) (by decide) ?_ (by decide) (by decide)
-  intro qe hmem; simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
-  rcases hmem with rfl | rfl | rfl | rfl
-  · exact h.1
-  · exact h.2.1
-  · exact h.2.2.1
-  · exact h.2.2.2.2.2.2.2.2.2.2.2.2.1
-
-private theorem prime_1257559732178653 : Nat.Prime 1257559732178653 := by
-  have h := prime_leaf_primes
-  refine lucas_step 1257559732178653 2
-    [(2, 2), (3, 1), (7, 1), (23, 1), (531581, 1), (1224481, 1)]
-    (by decide) (by decide) (by decide) ?_ (by decide) (by decide)
-  intro qe hmem; simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
-  rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl
-  · exact h.1
-  · exact h.2.1
-  · exact h.2.2.2.1
-  · exact h.2.2.2.2.2.1
-  · exact h.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-  · exact prime_1224481
-
-private theorem prime_4434155615661930479 : Nat.Prime 4434155615661930479 := by
-  have h := prime_leaf_primes
-  refine lucas_step 4434155615661930479 17
-    [(2, 1), (41, 1), (43, 1), (1257559732178653, 1)]
-    (by decide) (by decide) (by decide) ?_ (by decide) (by decide)
-  intro qe hmem; simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
-  rcases hmem with rfl | rfl | rfl | rfl
-  · exact h.1
-  · exact h.2.2.2.2.2.2.1
-  · exact h.2.2.2.2.2.2.2.1
-  · exact prime_1257559732178653
-
-private theorem prime_172054593956031949258510691 :
-    Nat.Prime 172054593956031949258510691 := by
-  have h := prime_leaf_primes
-  refine lucas_step 172054593956031949258510691 2
-    [(2, 1), (5, 1), (1361, 1), (2851, 1), (4434155615661930479, 1)]
-    (by decide) (by decide) (by decide) ?_ (by decide) (by decide)
-  intro qe hmem; simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
-  rcases hmem with rfl | rfl | rfl | rfl | rfl
-  · exact h.1
-  · exact h.2.2.1
-  · exact h.2.2.2.2.2.2.2.2.2.2.2.1
-  · exact h.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  · exact prime_4434155615661930479
-
-private theorem prime_19757330305831588566944191468367130476339 :
-    Nat.Prime 19757330305831588566944191468367130476339 := by
-  have h := prime_leaf_primes
-  refine lucas_step 19757330305831588566944191468367130476339 2
-    [(2, 1), (269, 1), (213441916511, 1), (172054593956031949258510691, 1)]
-    (by decide) (by decide) (by decide) ?_ (by decide) (by decide)
-  intro qe hmem; simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
-  rcases hmem with rfl | rfl | rfl | rfl
-  · exact h.1
-  · exact h.2.2.2.2.2.2.2.2.2.1
-  · exact prime_213441916511
-  · exact prime_172054593956031949258510691
-
-private theorem prime_276602624281642239937218680557139826668747 :
-    Nat.Prime 276602624281642239937218680557139826668747 := by
-  have h := prime_leaf_primes
-  refine lucas_step 276602624281642239937218680557139826668747 2
-    [(2, 1), (7, 1), (19757330305831588566944191468367130476339, 1)]
-    (by decide) (by decide) (by decide) ?_ (by decide) (by decide)
-  intro qe hmem; simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
-  rcases hmem with rfl | rfl | rfl
-  · exact h.1
-  · exact h.2.2.2.1
-  · exact prime_19757330305831588566944191468367130476339
+private def l25519CertChain : List (ℕ × ℕ × List (ℕ × ℕ)) :=
+  [ (14741173, 2, [(2, 2), (3, 2), (409477, 1)]),
+    (58964693, 2, [(2, 2), (14741173, 1)]),
+    (3044861653679985063343, 5, [(2, 1), (3, 1), (11, 1), (30703, 1), (82163, 1), (132667, 1), (137849, 1)]),
+    (198211423230930754013084525763697, 5, [(2, 4), (3, 1), (23, 1), (58964693, 1), (3044861653679985063343, 1)]),
+    (292386187, 2, [(2, 1), (3, 4), (307, 1), (5879, 1)]),
+    (213441916511, 13, [(2, 1), (5, 1), (73, 1), (292386187, 1)]),
+    (1224481, 13, [(2, 5), (3, 1), (5, 1), (2551, 1)]),
+    (1257559732178653, 2, [(2, 2), (3, 1), (7, 1), (23, 1), (531581, 1), (1224481, 1)]),
+    (4434155615661930479, 17, [(2, 1), (41, 1), (43, 1), (1257559732178653, 1)]),
+    (172054593956031949258510691, 2, [(2, 1), (5, 1), (1361, 1), (2851, 1), (4434155615661930479, 1)]),
+    (19757330305831588566944191468367130476339, 2, [(2, 1), (269, 1), (213441916511, 1),
+        (172054593956031949258510691, 1)]),
+    (276602624281642239937218680557139826668747, 2, [(2, 1), (7, 1),
+        (19757330305831588566944191468367130476339, 1)]),
+    (l25519, 2, [(2, 2), (3, 1), (11, 1), (198211423230930754013084525763697, 1),
+        (276602624281642239937218680557139826668747, 1)]) ]
 
 /-- Primality of the Curve25519/Ed25519 subgroup order `l25519`. -/
 theorem prime_l25519 : Nat.Prime l25519 := by
-  have h := prime_leaf_primes
-  refine lucas_step l25519 2
-    [(2, 2), (3, 1), (11, 1),
-     (198211423230930754013084525763697, 1),
-     (276602624281642239937218680557139826668747, 1)]
-    (by decide) (by decide) (by decide) ?_ (by decide) (by decide)
-  intro qe hmem; simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
-  rcases hmem with rfl | rfl | rfl | rfl | rfl
-  · exact h.1
-  · exact h.2.1
-  · exact h.2.2.2.2.1
-  · exact prime_198211423230930754013084525763697
-  · exact prime_276602624281642239937218680557139826668747
+  have hleaf : ∀ q ∈ lucasLeafPrimes, Nat.Prime q := by
+    intro q hq
+    simp only [lucasLeafPrimes, List.mem_cons, List.not_mem_nil, or_false] at hq
+    rcases hq with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+        rfl | rfl | rfl | rfl | rfl <;> norm_num
+  exact primes_of_checkLucasChain l25519CertChain lucasLeafPrimes hleaf (by decide)
+    (l25519, 2, [(2, 2), (3, 1), (11, 1), (198211423230930754013084525763697, 1),
+        (276602624281642239937218680557139826668747, 1)])
+    (by decide)
 
 instance instFactPrimeL25519 : Fact (Nat.Prime l25519) := ⟨prime_l25519⟩
 
 theorem eight_ne_zero_zmod_l25519 : (8 : ZMod l25519) ≠ 0 := by
   intro h
   have hval := congrArg ZMod.val h
-  have hlt : 8 < l25519 := by unfold l25519; omega
   rw [show (8 : ZMod l25519) = ((8 : ℕ) : ZMod l25519) from rfl,
-    ZMod.val_natCast_of_lt hlt, ZMod.val_zero] at hval
+    ZMod.val_natCast_of_lt (by unfold l25519; omega), ZMod.val_zero] at hval
   omega
 
 /-! ## Little-endian scalar encodings -/
@@ -381,8 +233,8 @@ theorem natOfBytesLE_append (xs ys : Bytes) :
   induction xs with
   | nil => simp [natOfBytesLE]
   | cons x xs ih =>
-    simp only [List.cons_append, natOfBytesLE, List.length_cons, ih, Nat.pow_succ]
-    ring
+      simp only [List.cons_append, natOfBytesLE, List.length_cons, ih, Nat.pow_succ]
+      ring
 
 @[simp]
 theorem natOfBytesLE_replicate_zero (k : ℕ) : natOfBytesLE (List.replicate k 0) = 0 := by
@@ -395,42 +247,31 @@ theorem bytesOfNatLE_zero (k : ℕ) : bytesOfNatLE k 0 = List.replicate k 0 := b
   induction k with
   | zero => rfl
   | succ k ih =>
-    simp only [bytesOfNatLE, Nat.zero_mod, Nat.zero_div, ih, List.replicate_succ]
-    rfl
+      simp only [bytesOfNatLE, Nat.zero_mod, Nat.zero_div, ih, List.replicate_succ]
+      rfl
 
-theorem natOfBytesLE_bytesOfNatLE (k n : ℕ) :
-    natOfBytesLE (bytesOfNatLE k n) = n % 256 ^ k := by
+theorem natOfBytesLE_bytesOfNatLE (k n : ℕ) : natOfBytesLE (bytesOfNatLE k n) = n % 256 ^ k := by
   induction k generalizing n with
   | zero => simp [bytesOfNatLE, natOfBytesLE, Nat.mod_one]
   | succ k ih =>
-    simp only [bytesOfNatLE, natOfBytesLE, ih]
-    have hlt : n % 256 < UInt8.size := Nat.mod_lt n (by decide)
-    have hu8 : (UInt8.ofNat (n % 256)).toNat = n % 256 := UInt8.toNat_ofNat_of_lt' hlt
-    rw [hu8]
-    have h1 : n % 256 + 256 * ((n / 256) % 256 ^ k) = (n % 256 + 256 * (n / 256)) % (256 * 256 ^ k) := by
-      have hdiv := Nat.div_add_mod (n / 256) (256 ^ k)
-      have hmod_lt : n % 256 + 256 * ((n / 256) % 256 ^ k) < 256 * 256 ^ k := by
-        have := Nat.mod_lt (n / 256) (Nat.pow_pos (by decide : 0 < 256) (n := k))
-        have := Nat.mod_lt n (by decide : 0 < 256)
-        omega
-      have heq : n % 256 + 256 * (n / 256) =
-          (256 * 256 ^ k) * ((n / 256) / 256 ^ k) + (n % 256 + 256 * ((n / 256) % 256 ^ k)) := by
-        linarith
-      rw [heq, Nat.mul_add_mod, Nat.mod_eq_of_lt hmod_lt]
-    rw [h1, Nat.mod_add_div, Nat.pow_succ']
+    simp only [bytesOfNatLE, natOfBytesLE, ih, UInt8.toNat_ofNat_of_lt' (Nat.mod_lt n (by decide))]
+    have hdiv := Nat.div_add_mod (n / 256) (256 ^ k)
+    have h1 : (n / 256) % 256 ^ k + 1 ≤ 256 ^ k :=
+        Nat.mod_lt (n / 256) (Nat.pow_pos (by decide : 0 < 256) (n := k))
+    have h2 : n % 256 < 256 := Nat.mod_lt n (by decide : 0 < 256)
+    have hmod : n % 256 + 256 * (n / 256) = (256 * 256 ^ k) * ((n / 256) / 256 ^ k) +
+        (n % 256 + 256 * ((n / 256) % 256 ^ k)) := by linarith
+    conv_rhs => rw [Nat.pow_succ', ← Nat.mod_add_div n 256, hmod, Nat.mul_add_mod, Nat.mod_eq_of_lt (by linarith)]
 
-theorem bytesOfNatLE_natOfBytesLE (bs : Bytes) :
-    bytesOfNatLE bs.length (natOfBytesLE bs) = bs := by
+theorem bytesOfNatLE_natOfBytesLE (bs : Bytes) : bytesOfNatLE bs.length (natOfBytesLE bs) = bs := by
   induction bs with
   | nil => rfl
   | cons b bs ih =>
     have hb : b.toNat < 256 := b.toBitVec.isLt
     simp only [List.length_cons, natOfBytesLE, bytesOfNatLE]
-    have hmod : (b.toNat + 256 * natOfBytesLE bs) % 256 = b.toNat := by omega
-    have hdiv : (b.toNat + 256 * natOfBytesLE bs) / 256 = natOfBytesLE bs := by omega
-    rw [hmod, hdiv, ih]
-    congr 1
-    exact UInt8.toNat_inj.mp (UInt8.toNat_ofNat_of_lt' hb)
+    rw [show (b.toNat + 256 * natOfBytesLE bs) % 256 = b.toNat by omega,
+      show (b.toNat + 256 * natOfBytesLE bs) / 256 = natOfBytesLE bs by omega, ih]
+    exact congrArg (· :: bs) (UInt8.toNat_inj.mp (UInt8.toNat_ofNat_of_lt' hb))
 
 theorem getD_toNat_eq_div_mod (bs : Bytes) (i : ℕ) :
     (bs.getD i 0).toNat = (natOfBytesLE bs / 256 ^ i) % 256 := by
@@ -440,57 +281,42 @@ theorem getD_toNat_eq_div_mod (bs : Bytes) (i : ℕ) :
     have hb : b.toNat < 256 := b.toBitVec.isLt
     cases i with
     | zero =>
-      simp only [List.getD_cons_zero, natOfBytesLE, Nat.pow_zero, Nat.div_one]
-      omega
+        simp only [List.getD_cons_zero, natOfBytesLE, Nat.pow_zero, Nat.div_one]
+        omega
     | succ i =>
-      simp only [List.getD_cons_succ, natOfBytesLE, ih i, Nat.pow_succ']
-      have hdiv : (b.toNat + 256 * natOfBytesLE bs) / (256 * 256 ^ i) =
-          natOfBytesLE bs / 256 ^ i := by
-        rw [← Nat.div_div_eq_div_mul]
-        have : (b.toNat + 256 * natOfBytesLE bs) / 256 = natOfBytesLE bs := by omega
-        rw [this]
-      rw [hdiv]
+      simp only [List.getD_cons_succ, natOfBytesLE, ih i, Nat.pow_succ', ← Nat.div_div_eq_div_mul]
+      rw [show (b.toNat + 256 * natOfBytesLE bs) / 256 = natOfBytesLE bs by omega]
 
 /-- Canonical 32-byte little-endian encoding of a scalar in `ZMod l25519`. -/
-@[expose] def encodeScalarBytes (x : ZMod l25519) : Bytes :=
-  bytesOfNatLE 32 x.val
+@[expose] def encodeScalarBytes (x : ZMod l25519) : Bytes := bytesOfNatLE 32 x.val
 
 /-- Decode a byte list into `ZMod l25519` as a little-endian natural number modulo `l25519`. -/
-@[expose] def decodeScalarBytes (bs : Bytes) : ZMod l25519 :=
-  (natOfBytesLE bs : ZMod l25519)
+@[expose] def decodeScalarBytes (bs : Bytes) : ZMod l25519 := (natOfBytesLE bs : ZMod l25519)
 
 @[simp]
 theorem encodeScalarBytes_length (x : ZMod l25519) : (encodeScalarBytes x).length = 32 :=
   bytesOfNatLE_length 32 x.val
 
 @[simp]
-theorem encodeScalarBytes_zero : encodeScalarBytes 0 = List.replicate 32 0 := by
-  simp [encodeScalarBytes]
+theorem encodeScalarBytes_zero : encodeScalarBytes 0 = List.replicate 32 0 := by simp [encodeScalarBytes]
 
-theorem natOfBytesLE_encodeScalarBytes (x : ZMod l25519) :
-    natOfBytesLE (encodeScalarBytes x) = x.val := by
+theorem natOfBytesLE_encodeScalarBytes (x : ZMod l25519) : natOfBytesLE (encodeScalarBytes x) = x.val := by
   unfold encodeScalarBytes
   rw [natOfBytesLE_bytesOfNatLE]
-  have hlt : x.val < 256 ^ 32 := by
-    have hx : x.val < l25519 := x.val_lt
-    have hl : l25519 < 256 ^ 32 := by unfold l25519; omega
-    omega
-  exact Nat.mod_eq_of_lt hlt
+  have := x.val_lt
+  have := l25519_lt_two_pow_253
+  exact Nat.mod_eq_of_lt (by omega)
 
 @[simp]
-theorem decodeScalarBytes_encodeScalarBytes (x : ZMod l25519) :
-    decodeScalarBytes (encodeScalarBytes x) = x := by
+theorem decodeScalarBytes_encodeScalarBytes (x : ZMod l25519) : decodeScalarBytes (encodeScalarBytes x) = x := by
   unfold decodeScalarBytes
   rw [natOfBytesLE_encodeScalarBytes, ZMod.natCast_zmod_val]
 
-theorem encodeScalarBytes_byte31_lt_32 (x : ZMod l25519) :
-    ((encodeScalarBytes x).getD 31 0).toNat < 32 := by
+theorem encodeScalarBytes_byte31_lt_32 (x : ZMod l25519) : ((encodeScalarBytes x).getD 31 0).toNat < 32 := by
   rw [getD_toNat_eq_div_mod, natOfBytesLE_encodeScalarBytes]
-  have hx : x.val < l25519 := x.val_lt
-  have hl : l25519 < 32 * 256 ^ 31 := by
-    have := l25519_lt_two_pow_253
-    omega
-  have hdiv : x.val / 256 ^ 31 < 32 := Nat.div_lt_of_lt_mul (by omega)
+  have := x.val_lt
+  have := l25519_lt_two_pow_253
+  have : x.val / 256 ^ 31 < 32 := Nat.div_lt_of_lt_mul (by omega)
   omega
 
 private theorem uint8_ofNat_toNat_eq (b : UInt8) : UInt8.ofNat b.toNat = b :=
@@ -499,36 +325,29 @@ private theorem uint8_ofNat_toNat_eq (b : UInt8) : UInt8.ofNat b.toNat = b :=
 /-! ## XEdDSA hash-prefix domain separation -/
 
 /-- 32-byte domain-separation prefix `0xFE || 0xFF^31` of XEdDSA's nonce hash `H_1`. -/
-@[expose] def xeddsaHashPrefix : Bytes :=
-  [0xFE] ++ List.replicate 31 0xFF
+@[expose] def xeddsaHashPrefix : Bytes := [0xFE] ++ List.replicate 31 0xFF
 
 @[simp]
-theorem xeddsaHashPrefix_length : xeddsaHashPrefix.length = 32 := by
-  simp [xeddsaHashPrefix]
+theorem xeddsaHashPrefix_length : xeddsaHashPrefix.length = 32 := by simp [xeddsaHashPrefix]
 
 /-- Clears bit 7 of byte 31 of a 32-byte buffer. -/
-@[expose] def clearSignBit32 (bs : Bytes) : Bytes :=
-  bs.take 31 ++ [bs.getD 31 0 &&& 0x7F]
+@[expose] def clearSignBit32 (bs : Bytes) : Bytes := bs.take 31 ++ [bs.getD 31 0 &&& 0x7F]
 
 @[simp]
-theorem clearSignBit32_length {bs : Bytes} (h : bs.length = 32) :
-    (clearSignBit32 bs).length = 32 := by
+theorem clearSignBit32_length {bs : Bytes} (h : bs.length = 32) : (clearSignBit32 bs).length = 32 := by
   simp [clearSignBit32, h]
 
 theorem scalarIsInRange_clearSignBit32_xeddsaHashPrefix :
-    scalarIsInRange (clearSignBit32 xeddsaHashPrefix) = false := by
-  decide
+    scalarIsInRange (clearSignBit32 xeddsaHashPrefix) = false := by decide
 
 /-- Compressed Edwards points in canonical range cannot collide with `xeddsaHashPrefix`-prefixed
 inputs. -/
 theorem append_ne_xeddsaHashPrefix_append {capR rest1 rest2 : Bytes}
-    (hlen : capR.length = 32)
-    (hrange : scalarIsInRange (clearSignBit32 capR) = true) :
+    (hlen : capR.length = 32) (hrange : scalarIsInRange (clearSignBit32 capR) = true) :
     capR ++ rest1 ≠ xeddsaHashPrefix ++ rest2 := by
   intro heq
   have htake := congrArg (List.take 32) heq
-  rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega),
-    List.take_append_of_le_length (by simp), List.take_of_length_le (by simp)] at htake
+  rw [List.take_left' hlen, List.take_left' xeddsaHashPrefix_length] at htake
   rw [htake, scalarIsInRange_clearSignBit32_xeddsaHashPrefix] at hrange
   exact Bool.false_ne_true hrange
 
@@ -536,127 +355,100 @@ theorem append_ne_xeddsaHashPrefix_append {capR rest1 rest2 : Bytes}
 
 @[simp]
 theorem clampScalar25519_length (sk : Bytes) : (clampScalar25519 sk).length = 32 := by
-  have hfit : (fitBytesRef 32 sk).length = 32 := fitBytesRef_length 32 sk
+  have hfit := fitBytesRef_length 32 sk
   unfold clampScalar25519
   simp only [List.length_append, List.length_map, List.length_take, List.length_drop, hfit]
   omega
 
-private theorem fitBytesRef_of_length_eq {n : ℕ} {s : Bytes} (hs : s.length = n) :
-    fitBytesRef n s = s := by
-  simp [fitBytesRef, hs]
-
 private theorem clampScalar25519_unfold_of_length_32 {s : Bytes} (hs : s.length = 32) :
-    clampScalar25519 s =
-      [s.getD 0 0 &&& 0xF8] ++ (s.drop 1).take 30 ++ [(s.getD 31 0 &&& 0x7F) ||| 0x40] := by
-  have hfit : fitBytesRef 32 s = s := fitBytesRef_of_length_eq hs
+    clampScalar25519 s = [s.getD 0 0 &&& 0xF8] ++ (s.drop 1).take 30 ++ [(s.getD 31 0 &&& 0x7F) ||| 0x40] := by
   unfold clampScalar25519
   dsimp only
-  rw [hfit]
+  rw [show fitBytesRef 32 s = s by simp [fitBytesRef, hs]]
   rcases s with _ | ⟨b0, rest⟩
   · simp at hs
-  have hrest_len : rest.length = 31 := by simpa using hs
-  have hlt30 : 30 < rest.length := by omega
+  have hlt30 : 30 < rest.length := by
+    simp at hs
+    omega
   have hdrop30 : (rest.drop 30).take 1 = [rest.getD 30 0] := by
     rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt30, Option.getD_some,
-      List.drop_eq_getElem_cons hlt30]
+        List.drop_eq_getElem_cons hlt30]
     rfl
-  change [b0 &&& 0xF8] ++ rest.take 30 ++ List.map (fun b => (b &&& 0x7F) ||| 0x40)
-    ((rest.drop 30).take 1) = [b0 &&& 0xF8] ++ rest.take 30 ++ [(rest.getD 30 0 &&& 0x7F) ||| 0x40]
+  change [b0 &&& 0xF8] ++ rest.take 30 ++ List.map (fun b => (b &&& 0x7F) ||| 0x40) ((rest.drop 30).take 1) = _
   rw [hdrop30]
   rfl
 
-private theorem clampScalar25519_eq_clamp_fit (sk : Bytes) :
-    clampScalar25519 sk = clampScalar25519 (fitBytesRef 32 sk) := by
-  have hfit : fitBytesRef 32 (fitBytesRef 32 sk) = fitBytesRef 32 sk :=
-    fitBytesRef_of_length_eq (fitBytesRef_length 32 sk)
-  unfold clampScalar25519
-  dsimp only
-  rw [hfit]
-
-private theorem uint8_and_f8_mod_8 (b : UInt8) : (b &&& 0xF8).toNat % 8 = 0 := by
-  have hcheck : ∀ i : Fin 256, (UInt8.ofNat i.val &&& 0xF8).toNat % 8 = 0 := by decide
-  simpa [uint8_ofNat_toNat_eq b] using hcheck ⟨b.toNat, b.toBitVec.isLt⟩
-
-private theorem uint8_clamp_hi_lo (b : UInt8) : 64 ≤ ((b &&& 0x7F) ||| 0x40).toNat := by
-  have hcheck : ∀ i : Fin 256, 64 ≤ ((UInt8.ofNat i.val &&& 0x7F) ||| 0x40).toNat := by decide
-  simpa [uint8_ofNat_toNat_eq b] using hcheck ⟨b.toNat, b.toBitVec.isLt⟩
-
-private theorem uint8_clamp_hi_hi (b : UInt8) : ((b &&& 0x7F) ||| 0x40).toNat < 128 := by
-  have hcheck : ∀ i : Fin 256, ((UInt8.ofNat i.val &&& 0x7F) ||| 0x40).toNat < 128 := by decide
-  simpa [uint8_ofNat_toNat_eq b] using hcheck ⟨b.toNat, b.toBitVec.isLt⟩
-
 theorem natOfBytesLE_clampScalar25519_bounds (sk : Bytes) :
     ∃ k : ℕ, natOfBytesLE (clampScalar25519 sk) = 8 * k ∧ 2 ^ 251 ≤ k ∧ k < 2 ^ 252 := by
-  rw [clampScalar25519_eq_clamp_fit sk,
-    clampScalar25519_unfold_of_length_32 (fitBytesRef_length 32 sk)]
+  have hfit := fitBytesRef_length 32 sk
+  have hfit_idem : fitBytesRef 32 (fitBytesRef 32 sk) = fitBytesRef 32 sk := by
+    conv_lhs => rw [fitBytesRef]
+    rw [hfit, Nat.sub_self, List.replicate_zero, List.append_nil, List.take_of_length_le (by omega)]
+  rw [show clampScalar25519 sk = clampScalar25519 (fitBytesRef 32 sk) by
+      unfold clampScalar25519
+      dsimp only
+      rw [hfit_idem],
+    clampScalar25519_unfold_of_length_32 hfit]
   set s := fitBytesRef 32 sk
-  have hs : s.length = 32 := fitBytesRef_length 32 sk
-  have hmid_len : ((s.drop 1).take 30).length = 30 := by simp [hs]
+  have hmid_len : ((s.drop 1).take 30).length = 30 := by simp [hfit]
+  have hmid_lt := hmid_len ▸ natOfBytesLE_lt ((s.drop 1).take 30)
   set b0 := s.getD 0 0
   set b31 := s.getD 31 0
-  rw [List.append_assoc, List.singleton_append, natOfBytesLE, natOfBytesLE_append, hmid_len]
-  have hb0_mod : (b0 &&& 0xF8).toNat % 8 = 0 := uint8_and_f8_mod_8 b0
-  have hb0_lt : (b0 &&& 0xF8).toNat < 256 := (b0 &&& 0xF8).toBitVec.isLt
-  have hb31_lo : 64 ≤ ((b31 &&& 0x7F) ||| 0x40).toNat := uint8_clamp_hi_lo b31
-  have hb31_hi : ((b31 &&& 0x7F) ||| 0x40).toNat < 128 := uint8_clamp_hi_hi b31
-  have hmid_lt : natOfBytesLE ((s.drop 1).take 30) < 256 ^ 30 := by
-    have hlt := natOfBytesLE_lt ((s.drop 1).take 30)
-    rwa [hmid_len] at hlt
-  have hlast_nat : natOfBytesLE [((b31 &&& 0x7F) ||| 0x40)] = ((b31 &&& 0x7F) ||| 0x40).toNat := by
-    simp [natOfBytesLE]
-  rw [hlast_nat]
-  let val := (b0 &&& 0xF8).toNat + 256 * (natOfBytesLE ((s.drop 1).take 30) +
-    256 ^ 30 * ((b31 &&& 0x7F) ||| 0x40).toNat)
-  refine ⟨val / 8, ?_, ?_, ?_⟩ <;> dsimp only [val] <;> omega
+  have hb0 : (b0 &&& 0xF8).toNat % 8 = 0 ∧ (b0 &&& 0xF8).toNat < 256 :=
+    ⟨by simpa [uint8_ofNat_toNat_eq b0] using (by decide : ∀ i : Fin 256, (UInt8.ofNat i.val &&& 0xF8).toNat % 8 = 0) ⟨b0.toNat, b0.toBitVec.isLt⟩,
+     (b0 &&& 0xF8).toBitVec.isLt⟩
+  have hb31 : 64 ≤ ((b31 &&& 0x7F) ||| 0x40).toNat ∧ ((b31 &&& 0x7F) ||| 0x40).toNat < 128 := by
+    simpa [uint8_ofNat_toNat_eq b31] using
+      (by decide : ∀ i : Fin 256, 64 ≤ ((UInt8.ofNat i.val &&& 0x7F) ||| 0x40).toNat ∧ ((UInt8.ofNat i.val &&& 0x7F) ||| 0x40).toNat < 128)
+        ⟨b31.toNat, b31.toBitVec.isLt⟩
+  rw [List.append_assoc, List.singleton_append, natOfBytesLE, natOfBytesLE_append, hmid_len,
+    show natOfBytesLE [((b31 &&& 0x7F) ||| 0x40)] = ((b31 &&& 0x7F) ||| 0x40).toNat by simp [natOfBytesLE]]
+  exact ⟨((b0 &&& 0xF8).toNat + 256 *
+      (natOfBytesLE ((s.drop 1).take 30) + 256 ^ 30 * ((b31 &&& 0x7F) ||| 0x40).toNat)) / 8,
+    by omega, by omega, by omega⟩
 
 private theorem clampScalar25519_bytesOfNatLE_eight_mul {k : ℕ}
     (hk_lo : 2 ^ 251 ≤ k) (hk_hi : k < 2 ^ 252) :
     clampScalar25519 (bytesOfNatLE 32 (8 * k)) = bytesOfNatLE 32 (8 * k) := by
   set bs := bytesOfNatLE 32 (8 * k)
   have hbs_len : bs.length = 32 := bytesOfNatLE_length 32 (8 * k)
-  have hbs_nat : natOfBytesLE bs = 8 * k := by
-    dsimp only [bs]
-    rw [natOfBytesLE_bytesOfNatLE]
-    exact Nat.mod_eq_of_lt (by omega)
+  have hbs_nat : natOfBytesLE bs = 8 * k := by rw [show bs = bytesOfNatLE 32 (8 * k) from rfl,
+                                               natOfBytesLE_bytesOfNatLE, Nat.mod_eq_of_lt (by omega)]
   rw [clampScalar25519_unfold_of_length_32 hbs_len]
   have hb0_nat : (bs.getD 0 0).toNat = (8 * k) % 256 := by
-    rw [getD_toNat_eq_div_mod, hbs_nat]; simp
-  have hb31_nat : (bs.getD 31 0).toNat = (8 * k) / 256 ^ 31 := by
     rw [getD_toNat_eq_div_mod, hbs_nat]
-    exact Nat.mod_eq_of_lt (by omega)
+    simp
+  have hb31_nat : (bs.getD 31 0).toNat = (8 * k) / 256 ^ 31 := by rw [getD_toNat_eq_div_mod, hbs_nat,
+                                                                  Nat.mod_eq_of_lt (by omega)]
   have hb0_fix : bs.getD 0 0 &&& 0xF8 = bs.getD 0 0 := by
-    have hmod8 : (bs.getD 0 0).toNat % 8 = 0 := by omega
-    have hcheck : ∀ i : Fin 256, i.val % 8 = 0 → UInt8.ofNat i.val &&& 0xF8 = UInt8.ofNat i.val := by
-      decide
+    have h0 : (bs.getD 0 0).toNat % 8 = 0 := by omega
     set b := bs.getD 0 0
-    simpa [uint8_ofNat_toNat_eq b] using hcheck ⟨b.toNat, b.toBitVec.isLt⟩ hmod8
+    simpa [uint8_ofNat_toNat_eq b] using
+      (by decide : ∀ i : Fin 256, i.val % 8 = 0 → UInt8.ofNat i.val &&& 0xF8 = UInt8.ofNat i.val) ⟨b.toNat, b.toBitVec.isLt⟩ h0
   have hb31_fix : ((bs.getD 31 0 &&& 0x7F) ||| 0x40) = bs.getD 31 0 := by
     have hlo : 64 ≤ (bs.getD 31 0).toNat := by omega
     have hhi : (bs.getD 31 0).toNat < 128 := by omega
-    have hcheck : ∀ i : Fin 256, 64 ≤ i.val → i.val < 128 →
-        ((UInt8.ofNat i.val &&& 0x7F) ||| 0x40) = UInt8.ofNat i.val := by
-      decide
     set b := bs.getD 31 0
-    simpa [uint8_ofNat_toNat_eq b] using hcheck ⟨b.toNat, b.toBitVec.isLt⟩ hlo hhi
+    simpa [uint8_ofNat_toNat_eq b] using
+      (by decide : ∀ i : Fin 256, 64 ≤ i.val → i.val < 128 → ((UInt8.ofNat i.val &&& 0x7F) ||| 0x40) = UInt8.ofNat i.val)
+        ⟨b.toNat, b.toBitVec.isLt⟩ hlo hhi
   rw [hb0_fix, hb31_fix]
   rcases bs with _ | ⟨b0, rest⟩
   · simp at hbs_len
-  have hrest_len : rest.length = 31 := by simpa using hbs_len
-  have hlt30 : 30 < rest.length := by omega
-  have hrest_split : rest.take 30 ++ [rest.getD 30 0] = rest := by
-    have hdrop_all : rest.drop 30 = [rest.getD 30 0] := by
-      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt30, Option.getD_some,
-        List.drop_eq_getElem_cons hlt30, List.drop_eq_nil_of_le (by omega)]
-    conv_rhs => rw [← List.take_append_drop 30 rest, hdrop_all]
+  have hlt30 : 30 < rest.length := by
+    simp at hbs_len
+    omega
+  have hdrop : rest.drop 30 = [rest.getD 30 0] := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt30, Option.getD_some,
+      List.drop_eq_getElem_cons hlt30, List.drop_eq_nil_of_le (by simp at hbs_len; omega)]
   change [b0] ++ rest.take 30 ++ [rest.getD 30 0] = b0 :: rest
-  rw [List.append_assoc, List.singleton_append, hrest_split]
+  rw [List.append_assoc, List.singleton_append, ← hdrop, List.take_append_drop]
 
 theorem clampScalar25519_idem (sk : Bytes) :
     clampScalar25519 (clampScalar25519 sk) = clampScalar25519 sk := by
   obtain ⟨k, hk_eq, hk_lo, hk_hi⟩ := natOfBytesLE_clampScalar25519_bounds sk
-  have hbytes : clampScalar25519 sk = bytesOfNatLE 32 (8 * k) := by
-    rw [← bytesOfNatLE_natOfBytesLE (clampScalar25519 sk), clampScalar25519_length, hk_eq]
-  rw [hbytes]
+  rw [show clampScalar25519 sk = bytesOfNatLE 32 (8 * k) by
+    rw [← bytesOfNatLE_natOfBytesLE (clampScalar25519 sk), clampScalar25519_length, hk_eq]]
   exact clampScalar25519_bytesOfNatLE_eight_mul hk_lo hk_hi
 
 /-- Clamped X25519 private key `sk` decoded into `ZMod l25519`. -/
@@ -671,11 +463,9 @@ theorem clampedScalarZMod_ne_zero (sk : Bytes) : clampedScalarZMod sk ≠ 0 := b
   obtain ⟨k, hk_eq, hk_lo, hk_hi⟩ := natOfBytesLE_clampScalar25519_bounds sk
   unfold clampedScalarZMod decodeScalarBytes
   rw [hk_eq, Nat.cast_mul, show ((8 : ℕ) : ZMod l25519) = (8 : ZMod l25519) from rfl]
-  refine mul_ne_zero eight_ne_zero_zmod_l25519 ?_
-  intro hk0
+  refine mul_ne_zero eight_ne_zero_zmod_l25519 fun hk0 => ?_
   have hval := congrArg ZMod.val hk0
-  have hk_lt : k < l25519 := lt_trans hk_hi two_pow_252_lt_l25519
-  rw [ZMod.val_natCast_of_lt hk_lt, ZMod.val_zero] at hval
+  rw [ZMod.val_natCast_of_lt (lt_trans hk_hi two_pow_252_lt_l25519), ZMod.val_zero] at hval
   omega
 
 /-- Recovers the unique 32-byte RFC 7748 clamped scalar matching `±aExt` in `ZMod l25519`. -/
@@ -685,10 +475,8 @@ def recoverClampedScalar (aExt : ZMod l25519) : Bytes :=
   bytesOfNatLE 32 (8 * kCand)
 
 @[simp]
-theorem recoverClampedScalar_length (aExt : ZMod l25519) :
-    (recoverClampedScalar aExt).length = 32 := by
-  unfold recoverClampedScalar
-  exact bytesOfNatLE_length 32 _
+theorem recoverClampedScalar_length (aExt : ZMod l25519) : (recoverClampedScalar aExt).length = 32 :=
+  bytesOfNatLE_length 32 _
 
 /-- When `aExt = ±clampedScalarZMod sk`, `recoverClampedScalar aExt` is clamped and equals
 `±clampedScalarZMod sk`. -/
@@ -701,53 +489,39 @@ theorem recoverClampedScalar_spec {sk : Bytes} {aExt : ZMod l25519}
   have hk_lt_l : k < l25519 := lt_trans hk_hi two_pow_252_lt_l25519
   have ha_sk : clampedScalarZMod sk = (8 : ZMod l25519) * (k : ZMod l25519) := by
     unfold clampedScalarZMod decodeScalarBytes
-    rw [hk_eq, Nat.cast_mul]; rfl
-  have h8 : (8 : ZMod l25519) ≠ 0 := eight_ne_zero_zmod_l25519
-  have hk_pos : 0 < k := by omega
-  rcases ha with rfl | rfl
-  · have hk0_eq : ((8 : ZMod l25519)⁻¹ * clampedScalarZMod sk).val = k := by
-      rw [ha_sk, inv_mul_cancel_left₀ h8, ZMod.val_natCast_of_lt hk_lt_l]
-    have hrec : recoverClampedScalar (clampedScalarZMod sk) = bytesOfNatLE 32 (8 * k) := by
-      unfold recoverClampedScalar
-      simp only [hk0_eq, hk_lo, hk_hi, and_self, ↓reduceIte]
-    have hclamp := clampScalar25519_bytesOfNatLE_eight_mul hk_lo hk_hi
-    rw [hrec]
-    refine ⟨hclamp, Or.inl ?_⟩
+    rw [hk_eq, Nat.cast_mul]
+    rfl
+  have hfin_k : ∀ {b : Bytes}, b = bytesOfNatLE 32 (8 * k) →
+      clampScalar25519 b = b ∧
+          (clampedScalarZMod b = clampedScalarZMod sk ∨ clampedScalarZMod b = -clampedScalarZMod sk) := by
+    rintro _ rfl
+    have hcl := clampScalar25519_bytesOfNatLE_eight_mul hk_lo hk_hi
+    refine ⟨hcl, Or.inl ?_⟩
     unfold clampedScalarZMod decodeScalarBytes
-    rw [hclamp, natOfBytesLE_bytesOfNatLE, Nat.mod_eq_of_lt (by omega), hk_eq]
-  · have hk0_eq : ((8 : ZMod l25519)⁻¹ * (-clampedScalarZMod sk)).val = l25519 - k := by
-      rw [ha_sk, mul_neg, inv_mul_cancel_left₀ h8]
-      have hk_ne0 : (k : ZMod l25519) ≠ 0 := by
-        intro h0
-        have := congrArg ZMod.val h0
-        rw [ZMod.val_natCast_of_lt hk_lt_l, ZMod.val_zero] at this
-        omega
-      rw [ZMod.neg_val]
+    rw [hcl, natOfBytesLE_bytesOfNatLE, Nat.mod_eq_of_lt (by omega), hk_eq]
+  rcases ha with rfl | rfl
+  · refine hfin_k ?_
+    have hk0 : ((8 : ZMod l25519)⁻¹ * clampedScalarZMod sk).val = k := by
+      rw [ha_sk, inv_mul_cancel_left₀ eight_ne_zero_zmod_l25519, ZMod.val_natCast_of_lt hk_lt_l]
+    simp only [recoverClampedScalar, hk0, hk_lo, hk_hi, and_self, ↓reduceIte]
+  · have hk_ne0 : (k : ZMod l25519) ≠ 0 := fun h0 => by
+      have := congrArg ZMod.val h0
+      rw [ZMod.val_natCast_of_lt hk_lt_l, ZMod.val_zero] at this
+      omega
+    have hk0 : ((8 : ZMod l25519)⁻¹ * (-clampedScalarZMod sk)).val = l25519 - k := by
+      rw [ha_sk, mul_neg, inv_mul_cancel_left₀ eight_ne_zero_zmod_l25519, ZMod.neg_val]
       simp [hk_ne0, ZMod.val_natCast_of_lt hk_lt_l]
-    have hnot_in_or_in : (2 ^ 251 ≤ l25519 - k ∧ l25519 - k < 2 ^ 252) ∨
-        ¬ (2 ^ 251 ≤ l25519 - k ∧ l25519 - k < 2 ^ 252) := Classical.em _
-    rcases hnot_in_or_in with hin | hnot_in
-    · have hrec : recoverClampedScalar (-clampedScalarZMod sk) =
-          bytesOfNatLE 32 (8 * (l25519 - k)) := by
-        unfold recoverClampedScalar
-        simp only [hk0_eq, hin.1, hin.2, and_self, ↓reduceIte]
-      have hclamp := clampScalar25519_bytesOfNatLE_eight_mul hin.1 hin.2
+    by_cases hin : 2 ^ 251 ≤ l25519 - k ∧ l25519 - k < 2 ^ 252
+    · have hrec : recoverClampedScalar (-clampedScalarZMod sk) = bytesOfNatLE 32 (8 * (l25519 - k)) := by
+        simp only [recoverClampedScalar, hk0, hin.1, hin.2, and_self, ↓reduceIte]
+      have hcl := clampScalar25519_bytesOfNatLE_eight_mul hin.1 hin.2
       rw [hrec]
-      refine ⟨hclamp, Or.inr ?_⟩
+      refine ⟨hcl, Or.inr ?_⟩
       unfold clampedScalarZMod decodeScalarBytes
-      rw [hclamp, natOfBytesLE_bytesOfNatLE, Nat.mod_eq_of_lt (by omega),
-        Nat.cast_mul, Nat.cast_sub (le_of_lt hk_lt_l), ZMod.natCast_self, zero_sub,
-        mul_neg, hk_eq, Nat.cast_mul]
-    · have hsub_mod : (l25519 - (l25519 - k)) % l25519 = k := by
-        have : l25519 - (l25519 - k) = k := by omega
-        rw [this, Nat.mod_eq_of_lt hk_lt_l]
-      have hrec : recoverClampedScalar (-clampedScalarZMod sk) = bytesOfNatLE 32 (8 * k) := by
-        unfold recoverClampedScalar
-        simp only [hk0_eq, hnot_in, ↓reduceIte, hsub_mod]
-      have hclamp := clampScalar25519_bytesOfNatLE_eight_mul hk_lo hk_hi
-      rw [hrec]
-      refine ⟨hclamp, Or.inl ?_⟩
-      unfold clampedScalarZMod decodeScalarBytes
-      rw [hclamp, natOfBytesLE_bytesOfNatLE, Nat.mod_eq_of_lt (by omega), hk_eq]
+      rw [hcl, natOfBytesLE_bytesOfNatLE, Nat.mod_eq_of_lt (by omega), Nat.cast_mul,
+        Nat.cast_sub (le_of_lt hk_lt_l), ZMod.natCast_self, zero_sub, mul_neg, hk_eq, Nat.cast_mul]
+    · refine hfin_k ?_
+      simp only [recoverClampedScalar, hk0, hin, ↓reduceIte, show l25519 - (l25519 - k) = k by omega,
+        Nat.mod_eq_of_lt hk_lt_l]
 
 end Computational.Proofs.SignalPqxdh.XeddsaRom.PrimeL25519

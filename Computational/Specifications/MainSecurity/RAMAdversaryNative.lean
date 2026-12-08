@@ -16,12 +16,13 @@ public import Computational.Specifications.MainSecurity.RAMCore
 # Native Word-RAM Adversary Classes and Per-Query Answer-Bounded Equivalence (`RAMAdversaryNative`)
 
 **Trusted in part.** Read this file in full; see `Computational/docs/TRUSTED_BASE.md`. Its import
-closure contains nothing from `Reductions/ReductionDsl/` (checked by
+closure contains nothing from `Proofs/ReductionDsl/` (checked by
 `scripts/check_dsl_free_closure.py`).
 
-Defines the reduction-free native word-RAM adversary classes used by the four abstract headline
-statements (`Pqxdh/Security/HeadlineAbstract.lean`, `Session/HeadlineAbstract.lean`,
-`Composition/HeadlineAbstract.lean`, `LibsignalCli/HeadlineAbstract.lean`):
+Defines the reduction-free native word-RAM adversary classes used by the promoted abstract headline
+statements (`Pqxdh/Security/HeadlineClean.lean`, `Session/HeadlineClean.lean`,
+`Composition/HeadlineClean.lean`, `LibsignalCli/HeadlineKeygenClean.lean`,
+`LibsignalCli/HeadlineClean.lean`):
 
 * **Per-query answer-bounded equivalence (`ShortAnsAt`, `specAnsAt`, `restrictAnsAt`,
   `supportAnsAt`, `eqOnAnsAt`, `ansBudgetSum`):** compares two `OracleComp (unifSpec + spec)`

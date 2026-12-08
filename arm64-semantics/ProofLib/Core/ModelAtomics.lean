@@ -27,7 +27,7 @@ set_option autoImplicit false
 
 @[expose] public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 
@@ -103,16 +103,14 @@ private theorem machineRelProp_update_regs_excl_le {s s' : State} {rb rb' : Mach
     (hsas : s'.sigAltStack = s.sigAltStack)
     (hexcl : s'.exclFails.length ≤ s.exclFails.length)
     (hrel : MachineRelProp s (fragRegs rb • bf))
-    (horacle : s'.oracle = s.oracle)
-    (horacleIdx : s.oracleIdx ≤ s'.oracleIdx)
     (hsm : s'.sigMask = s.sigMask)
     (hsp : s'.sigPending = s.sigPending) :
     MachineRelProp s' (fragRegs rb' • bf) := by
   rcases hrel with ⟨hr_regs, hr_tpidr, hr_data, hr_code, hr_anon, hr_brk, hr_phys,
                     hr_fds, hr_fdc, hr_stdin, hr_stdout, hr_stderr, hr_fs,
-                    hr_vas, hr_sa, hr_sas, hr_excl, hr_or, hr_oi, hr_sm, hr_sp⟩
+                    hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
   obtain ⟨hbf_regs, _⟩ := exclOptRel_op_some_frame_none hr_regs
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · show ExclOptRel (fun r => MachineRegs.ofState s' = r) (some (Iris.Excl.excl ⟨rb'⟩) • bf.regs)
     rw [hbf_regs]
     exact hrb'
@@ -133,8 +131,6 @@ private theorem machineRelProp_update_regs_excl_le {s s' : State} {rb rb' : Mach
   · rw [hsas]; exact hr_sas
   · intro k0 hk0
     exact Nat.le_trans hexcl (hr_excl k0 hk0)
-  · rw [horacle]; exact hr_or
-  · exact exclOptRel_mono (fun _ h => Nat.le_trans h horacleIdx) hr_oi
   · rw [hsm]; exact hr_sm
   · rw [hsp]; exact hr_sp
 
@@ -152,19 +148,17 @@ private theorem machineRelProp_update_regs_excl_dec {s s' : State} {rb rb' : Mac
     (hpos : 0 < s.exclFails.length)
     (hexcl : s'.exclFails.length = s.exclFails.length - 1)
     (hrel : MachineRelProp s ((fragRegs rb • fragExclFuel k) • bf))
-    (horacle : s'.oracle = s.oracle)
-    (horacleIdx : s.oracleIdx ≤ s'.oracleIdx)
     (hsm : s'.sigMask = s.sigMask)
     (hsp : s'.sigPending = s.sigPending) :
     MachineRelProp s' ((fragRegs rb' • fragExclFuel (k - 1)) • bf) := by
   rcases hrel with ⟨hr_regs, hr_tpidr, hr_data, hr_code, hr_anon, hr_brk, hr_phys,
                     hr_fds, hr_fdc, hr_stdin, hr_stdout, hr_stderr, hr_fs,
-                    hr_vas, hr_sa, hr_sas, hr_excl, hr_or, hr_oi, hr_sm, hr_sp⟩
+                    hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
   have hregs_lhs :
       ((fragRegs rb • fragExclFuel k) • bf).regs = some (Iris.Excl.excl ⟨rb⟩) • bf.regs := rfl
   rw [hregs_lhs] at hr_regs
   obtain ⟨hbf_regs, _⟩ := exclOptRel_op_some_frame_none hr_regs
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · show ExclOptRel (fun r => MachineRegs.ofState s' = r) (some (Iris.Excl.excl ⟨rb'⟩) • bf.regs)
     rw [hbf_regs]
     exact hrb'
@@ -204,8 +198,6 @@ private theorem machineRelProp_update_regs_excl_dec {s s' : State} {rb rb' : Mac
       have hle_k : s.exclFails.length ≤ k := Nat.le_trans hle_min (Nat.min_le_left k k2)
       have hle_k2 : s.exclFails.length ≤ k2 := Nat.le_trans hle_min (Nat.min_le_right k k2)
       exact Nat.le_min.mpr ⟨by omega, by omega⟩
-  · rw [horacle]; exact hr_or
-  · exact exclOptRel_mono (fun _ h => Nat.le_trans h horacleIdx) hr_oi
   · rw [hsm]; exact hr_sm
   · rw [hsp]; exact hr_sp
 
@@ -221,7 +213,7 @@ theorem step_mem_rmw_ptsTo_raw {pc ea : BitVec 64}
       s.mem.canRead ea oldBs.length = true →
       s.mem.canWrite ea oldBs.length = true →
       (∀ (i : Nat) (hi : i < oldBs.length), s.mem.read8 (ea + BitVec.ofNat 64 i) = oldBs[i]'hi) →
-      let s' := Program.pureMem.evalInst inst s
+      let s' := execInstPure inst s
       s'.status = .Running ∧
       s'.pc = pc + 4#64 ∧
       MachineRegs.ofState s' = rb' ∧
@@ -236,7 +228,8 @@ theorem step_mem_rmw_ptsTo_raw {pc ea : BitVec 64}
       s'.sigAltStack = s.sigAltStack ∧
       s'.sigMask = s.sigMask ∧
       s'.sigPending = s.sigPending ∧
-      s'.exclFails = s.exclFails) :
+      s'.exclFails = s.exclFails)
+    (h_not_svc : inst ≠ .system false 0#16 := by intro h; cases h) :
     RawStepAt4 word pc
       iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragPtsTo ea (.own 1) oldBs))
       iprop(ownFrag (fragRegs rb') ∗ ownFrag (fragPtsTo ea (.own 1) newBs)) := by
@@ -244,6 +237,7 @@ theorem step_mem_rmw_ptsTo_raw {pc ea : BitVec 64}
     (b := fragRegs rb • fragPtsTo ea (.own 1) oldBs)
     (by rw [ownFrag_op])
     (fun s hrun hpc hrel_b => ?_)
+    h_not_svc
   have hrb : MachineRegs.ofState s = rb := regs_of_fragRegs hrel_b
   have hrel_pts : MachineRelProp s (fragPtsTo ea (.own 1) oldBs • fragRegs rb) := by
     rw [Iris.CMRA.comm]; exact hrel_b
@@ -257,7 +251,7 @@ theorem step_mem_rmw_ptsTo_raw {pc ea : BitVec 64}
   · subst hnew_eq
     rw [← Iris.CMRA.assoc] at hrel ⊢
     exact machineRelProp_update_regs hrb' hmem_eq htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hrel
-      (evalInst_pureMem_oracle inst s).1 (evalInst_pureMem_oracle inst s).2 hsm' hsp'
+      hsm' hsp'
   · have hrel_comm : MachineRelProp s (fragPtsTo ea (.own 1) oldBs • (fragRegs rb • bf)) := by
       rw [cmra_swap12 (fragPtsTo ea (.own 1) oldBs) (fragRegs rb) bf, Iris.CMRA.assoc]
       exact hrel
@@ -268,9 +262,9 @@ theorem step_mem_rmw_ptsTo_raw {pc ea : BitVec 64}
         (fragRegs rb • (fragPtsTo ea (.own 1) newBs • bf)) := by
       rw [cmra_swap12 (fragRegs rb)]; exact hstep1
     have hstep2 := machineRelProp_update_regs (s := s.setMem (s.mem.writeBytes ea newBs))
-      (s' := Program.pureMem.evalInst inst s) (rb := rb) (rb' := rb')
+      (s' := execInstPure inst s) (rb := rb) (rb' := rb')
       hrb' hmem_wr htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hstep1'
-      (evalInst_pureMem_oracle inst s).1 (evalInst_pureMem_oracle inst s).2 hsm' hsp'
+      hsm' hsp'
     rw [← Iris.CMRA.assoc]
     exact hstep2
 
@@ -315,11 +309,11 @@ theorem step_stxr_uninit_raw {pc ea : BitVec 64} {word : BitVec 32}
   cases hfail : s.exclWillFail
   · -- Success (`s.exclWillFail = false`, `Ws := 0`)
     have heval_eq :
-        Program.pureMem.evalInst (.stxr sz rel rs rn rt) s =
+        execInstPure (.stxr sz rel rs rn rt) s =
           (((s.stepExclOracle).setMem (s.mem.writeBytes ea newBs)).writeReg .W32 rs 0#64).advancePC := by
-      dsimp only [CpuProgram.evalInst, execInstWithSvc]
+      dsimp only [execInstPure]
       simp only [hsp_s, hrn, hal, hcw, hrt, hfail, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hwrite]
-    let s' := Program.pureMem.evalInst (.stxr sz rel rs rn rt) s
+    let s' := execInstPure (.stxr sz rel rs rn rt) s
     have hrun' : s'.status = .Running := by
       dsimp only [s']; rw [heval_eq]
       show (((s.stepExclOracle).setMem (s.mem.writeBytes ea newBs)).writeReg .W32 rs 0#64).status = .Running
@@ -368,8 +362,6 @@ theorem step_stxr_uninit_raw {pc ea : BitVec 64} {word : BitVec 32}
       have hstep2 := machineRelProp_update_regs_excl_le
         (s := s.setMem (s.mem.writeBytes ea newBs)) (s' := s')
         hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hstep1'
-        (evalInst_pureMem_oracle (.stxr sz rel rs rn rt) s).1
-        (evalInst_pureMem_oracle (.stxr sz rel rs rn rt) s).2
         (by dsimp only [s']; rw [heval_eq]; exact state_writeReg32_sm _ rs 0#64)
         (by dsimp only [s']; rw [heval_eq]; exact state_writeReg32_sp _ rs 0#64)
       rw [← Iris.CMRA.assoc]
@@ -388,11 +380,11 @@ theorem step_stxr_uninit_raw {pc ea : BitVec 64} {word : BitVec 32}
       have hle : s.exclFails.length ≤ k := hrel_ex.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 k rfl
       omega
     have heval_eq :
-        Program.pureMem.evalInst (.stxr sz rel rs rn rt) s =
+        execInstPure (.stxr sz rel rs rn rt) s =
           ((s.stepExclOracle).writeReg .W32 rs 1#64).advancePC := by
-      dsimp only [CpuProgram.evalInst, execInstWithSvc]
+      dsimp only [execInstPure]
       simp only [hsp_s, hrn, hal, hcw, hfail, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    let s' := Program.pureMem.evalInst (.stxr sz rel rs rn rt) s
+    let s' := execInstPure (.stxr sz rel rs rn rt) s
     have hrun' : s'.status = .Running := by
       dsimp only [s']; rw [heval_eq]
       show ((s.stepExclOracle).writeReg .W32 rs 1#64).status = .Running
@@ -436,8 +428,6 @@ theorem step_stxr_uninit_raw {pc ea : BitVec 64} {word : BitVec 32}
         rw [heq_f, List.length_tail]
       have hstep := machineRelProp_update_regs_excl_dec
         hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hlen_pos hexcl' hrel_re
-        (evalInst_pureMem_oracle (.stxr sz rel rs rn rt) s).1
-        (evalInst_pureMem_oracle (.stxr sz rel rs rn rt) s).2
         (by dsimp only [s']; rw [heval_eq]; exact state_writeReg32_sm _ rs 1#64)
         (by dsimp only [s']; rw [heval_eq]; exact state_writeReg32_sp _ rs 1#64)
       rw [cmra_pair13_frame]
@@ -489,11 +479,11 @@ theorem step_stxr_ptsTo_raw {pc ea : BitVec 64} {word : BitVec 32}
   cases hfail : s.exclWillFail
   · -- Success (`s.exclWillFail = false`, `Ws := 0`)
     have heval_eq :
-        Program.pureMem.evalInst (.stxr sz rel rs rn rt) s =
+        execInstPure (.stxr sz rel rs rn rt) s =
           (((s.stepExclOracle).setMem (s.mem.writeBytes ea newBs)).writeReg .W32 rs 0#64).advancePC := by
-      dsimp only [CpuProgram.evalInst, execInstWithSvc]
+      dsimp only [execInstPure]
       simp only [hsp_s, hrn, hal, hcw, hrt, hfail, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hwrite]
-    let s' := Program.pureMem.evalInst (.stxr sz rel rs rn rt) s
+    let s' := execInstPure (.stxr sz rel rs rn rt) s
     have hrun' : s'.status = .Running := by
       dsimp only [s']; rw [heval_eq]
       show (((s.stepExclOracle).setMem (s.mem.writeBytes ea newBs)).writeReg .W32 rs 0#64).status = .Running
@@ -544,8 +534,6 @@ theorem step_stxr_ptsTo_raw {pc ea : BitVec 64} {word : BitVec 32}
       have hstep2 := machineRelProp_update_regs_excl_le
         (s := s.setMem (s.mem.writeBytes ea newBs)) (s' := s')
         hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hstep1'
-        (evalInst_pureMem_oracle (.stxr sz rel rs rn rt) s).1
-        (evalInst_pureMem_oracle (.stxr sz rel rs rn rt) s).2
         (by dsimp only [s']; rw [heval_eq]; exact state_writeReg32_sm _ rs 0#64)
         (by dsimp only [s']; rw [heval_eq]; exact state_writeReg32_sp _ rs 0#64)
       rw [← Iris.CMRA.assoc]
@@ -564,11 +552,11 @@ theorem step_stxr_ptsTo_raw {pc ea : BitVec 64} {word : BitVec 32}
       have hle : s.exclFails.length ≤ k := hrel_ex.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 k rfl
       omega
     have heval_eq :
-        Program.pureMem.evalInst (.stxr sz rel rs rn rt) s =
+        execInstPure (.stxr sz rel rs rn rt) s =
           ((s.stepExclOracle).writeReg .W32 rs 1#64).advancePC := by
-      dsimp only [CpuProgram.evalInst, execInstWithSvc]
+      dsimp only [execInstPure]
       simp only [hsp_s, hrn, hal, hcw, hfail, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    let s' := Program.pureMem.evalInst (.stxr sz rel rs rn rt) s
+    let s' := execInstPure (.stxr sz rel rs rn rt) s
     have hrun' : s'.status = .Running := by
       dsimp only [s']; rw [heval_eq]
       show ((s.stepExclOracle).writeReg .W32 rs 1#64).status = .Running
@@ -612,8 +600,6 @@ theorem step_stxr_ptsTo_raw {pc ea : BitVec 64} {word : BitVec 32}
         rw [heq_f, List.length_tail]
       have hstep := machineRelProp_update_regs_excl_dec
         hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hlen_pos hexcl' hrel_re
-        (evalInst_pureMem_oracle (.stxr sz rel rs rn rt) s).1
-        (evalInst_pureMem_oracle (.stxr sz rel rs rn rt) s).2
         (by dsimp only [s']; rw [heval_eq]; exact state_writeReg32_sm _ rs 1#64)
         (by dsimp only [s']; rw [heval_eq]; exact state_writeReg32_sp _ rs 1#64)
       rw [cmra_pair13_frame]
@@ -621,4 +607,4 @@ theorem step_stxr_ptsTo_raw {pc ea : BitVec 64} {word : BitVec 32}
     · rw [ownFrag_op, ownFrag_op]
       exact (pure_sep_intro_l hk_pos .rfl).trans Iris.BI.or_intro_r
 
-end Carbon
+end AtomSep

@@ -14,10 +14,12 @@ public import VerifiedLibraries.Mallocng
 public import VerifiedLibraries.RustStd
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.RatchetCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.SessionClone0 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.SessionClone1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.PoolAlloc2 -- proof-setup: allow-public-import
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Amortized `Chain::clone` Costs & Unified Contract (`Protocol.PoolAlloc3a`)
@@ -36,14 +38,15 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.PoolAlloc3a
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac GName SepProp SepPersistent Entails ptsToUninit)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (AbiSpec AbiCallOk Dfrac GName SepProp SepPersistent Entails ptsToUninit)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (MallocngPlacement MallocngBlock mkMallocngIfaceGib2)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (rustAllocSym)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
-open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPlacementCore ProtocolSessionCtx)
+open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPlacementCore)
+open LibsignalBinary.Proofs.Protocol.RatchetCoreCtx (ProtocolSessionSerializeCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (ProtoMessageKeyData ProtoChainData
   ProtoChainOwn ProtoSessionData)
 open LibsignalBinary.Proofs.Protocol.SessionClone0 (ofNat64_toNat
@@ -200,17 +203,7 @@ open LibsignalBinary.Proofs.Protocol.PoolAlloc2 (CodecCloneHeap64 codecCloneHeap
     heap64 (physAvail - amortizedProtoChainClonePhys ch)
       (slotsAvail64 - amortizedProtoChainCloneSlots64 ch)
 
-@[simp] theorem amortizedProtoChainCloneSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (dstBlock srcBlock : BitVec 64 → Nat → SepProp) (sretPtr srcPtr : BitVec 64) (dq : Dfrac)
-    (ch : ProtoChainData) (pa sa sn : Nat) :
-    (amortizedProtoChainCloneSpec heap dstBlock srcBlock sretPtr srcPtr dq ch pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem amortizedProtoChainCloneSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (dstBlock srcBlock : BitVec 64 → Nat → SepProp) (sretPtr srcPtr : BitVec 64) (dq : Dfrac)
-    (ch : ProtoChainData) (pa sa sn : Nat) :
-    (amortizedProtoChainCloneSpec heap dstBlock srcBlock sretPtr srcPtr dq ch pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames amortizedProtoChainCloneSpec
 
 /-! ## 2. Amortized `Chain::clone` Instantiations via `SessionClone1.proto_chain_clone_unified_ok` -/
 
@@ -258,7 +251,7 @@ theorem amortized_proto_chain_clone_gen_ok {onExit : ProcessOutcome → Prop} {p
     (heap : Nat → Nat → SepProp) (block srcBlock : BitVec 64 → Nat → SepProp)
     (allocStackNeed : Nat) (sretPtr srcPtr : BitVec 64) (dq : Dfrac) (ch : ProtoChainData)
     (physAvail slotsAvail : Nat)
-    (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCtx pl)
+    (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionSerializeCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hmono : ∀ {pa' pa0 sa' sa0 : Nat}, pa' ≤ pa0 → sa' ≤ sa0 → heap pa0 sa0 ⊢ heap pa' sa')
     (halloc_am : ∀ pa sa,
@@ -290,7 +283,7 @@ theorem amortized_proto_chain_clone_cloneHeap_ok {onExit : ProcessOutcome → Pr
     (paFloor saFloor : Nat) (srcBlock : BitVec 64 → Nat → SepProp)
     (sretPtr srcPtr : BitVec 64) (dq : Dfrac) (ch : ProtoChainData)
     (remPhys remSlots64 : Nat)
-    (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCtx pl)
+    (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionSerializeCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx) :
     AbiCallOk onExit (pl.atomAddr protoChainCloneAtom.id) ctx

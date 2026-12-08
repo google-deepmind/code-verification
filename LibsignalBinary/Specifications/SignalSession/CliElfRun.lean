@@ -10,22 +10,15 @@ limitations under the License.
 module
 
 public import Arm64.Trusted.Process.Semantics
-public import LibsignalBinary.Specifications.CryptoGames.AEAD.Aes256
-public import LibsignalBinary.Specifications.CryptoGames.DH.X25519
-public import LibsignalBinary.Specifications.CryptoGames.Hash.Sha512
-public import LibsignalBinary.Specifications.CryptoGames.KEM.Kyber1024KeyGen
-public import LibsignalBinary.Specifications.CryptoGames.KEM.MlKem
-public import LibsignalBinary.Specifications.CryptoGames.XEdDSA
-public import LibsignalBinary.Specifications.LibsignalE2E.PqxdhModelLink
-public import LibsignalBinary.Specifications.LibsignalSpqrV1.Kdf
+public import LibsignalBinary.Specifications.CryptoGames.RealParams
 public import LibsignalBinary.Specifications.SignalSession.CliProcess
 
 /-!
 # Whole-Process `Program.pureMem` ELF Runner and 6-Target `SampleNTT` Excuse (`CliElfRun`)
 
-**Trusted: definitions used by the statement.** Split out of `CliBinaryPq.lean` so directory-opaque security headlines
-(`Symbolic/Specifications/Refinement/ElfBindingKeygen.lean`,
-`Computational/Specifications/LibsignalCli/HeadlineKeygenAbstract.lean`) can bind to `cliRun elf`,
+**Trusted in part.** See `Computational/docs/TRUSTED_BASE.md`. Split out of `CliBinaryPq.lean` so directory-opaque security headlines
+(`Symbolic/Specifications/Refinement/ElfBinding.lean`,
+`Computational/Specifications/LibsignalCli/HeadlineKeygenClean.lean`) can bind to `cliRun elf`,
 `realPEParams`, `realPEParamsWithKeygen`, and the 6-entry `SampleNTT` divergence excuse
 (`MlKemSampleNttStuckAt`, `CliReachesSampleNttStuck`, `OutcomeOrExcusedAbort`) **without**
 transitively importing `PqDir.lean`, `PqDirNoMatch.lean`, `SmDir.lean`, `RecordCodecs/Proto.lean`,
@@ -43,45 +36,6 @@ namespace CryptoVerification.SignalSession
 
 open Arm64 (Program State Steps)
 open Arm64.Process (ElfImage ProcessRunsTo)
-open CryptoGames.Ratchet (clampScalar)
-open CryptoGames.LibsignalSession (Crypto)
-open CryptoVerification.E2E (
-  PEParams PEParamsWithKeygen PqxdhPrims u8Vec vecU8
-)
-
-/-! ## Closed cryptographic primitives executed by the linked `libsignal-cli` ELF -/
-
-/-- Closed `Crypto` primitives executed by the linked `libsignal-cli` ELF: FIPS 180-4 SHA-256
-compression, FIPS 197 AES-256, and RFC 7748 X25519. -/
-@[expose] def realCrypto : Crypto where
-  F := CryptoVerification.LibsignalSpqrV1.sha256Compress
-  E := CryptoGames.AES256.aes256Enc
-  D := CryptoGames.AES256.aes256Dec
-  X := CryptoGames.RFC7748.x25519Ref
-  pubKey := CryptoGames.RFC7748.x25519PubFromSecretRef
-
-/-- Closed `PqxdhPrims` primitives executed by the linked `libsignal-cli` ELF: FIPS 180-4 SHA-512
-compression, `libcrux` Kyber-1024 (round 3), and FIPS 203 ML-KEM-768 incremental. -/
-@[expose] noncomputable def realPqxdhPrims : PqxdhPrims where
-  F512 := CryptoGames.SHA512.sha512CompressState
-  encaps := CryptoGames.MLKEM.kyber1024EncapsVec
-  decaps := CryptoGames.MLKEM.kyber1024DecapsVec
-  K := CryptoGames.MLKEM.mlkem768Incremental
-
-/-- Closed `PEParams` primitive bundle (`⟨realCrypto, realPqxdhPrims⟩`) executed by the linked
-`libsignal-cli` ELF. -/
-@[expose] noncomputable def realPEParams : PEParams := ⟨realCrypto, realPqxdhPrims⟩
-
-/-- Closed `PEParamsWithKeygen` bundle including all 5 newly binary-reached `keygen` primitives
-(`sigPkGen`, `realXeddsaSign`, `realScalarMul`, `realScalarAdd`, `kyber1024KemKeyGen`). -/
-@[expose] noncomputable def realPEParamsWithKeygen : PEParamsWithKeygen where
-  base := realPEParams
-  sigPkGen := fun a =>
-    vecU8 (CryptoGames.RFC7748.x25519PubFromSecretRef (clampScalar (u8Vec 32 a)))
-  sigSign := CryptoGames.XEdDSA.realXeddsaSign
-  scalarMul := CryptoGames.XEdDSA.realScalarMul
-  scalarAdd := CryptoGames.XEdDSA.realScalarAdd
-  kemKeyGen := CryptoGames.MLKEM.kyber1024KemKeyGen
 
 /-! ## `Program.pureMem` ELF runner -/
 
@@ -97,6 +51,26 @@ open Classical in
   if h : ∃ o, CliRunsTo elf i o then some (Classical.choose h) else none
 
 /-! ## 5-target legacy + 6-target keygen `SampleNTT` seed-divergence excuses (`DEV-CLI22`) -/
+
+/-- Mangled `.symtab` symbol of `libcrux_ml_kem::mlkem1024::kyber::encapsulate`. -/
+abbrev kyber1024EncapsSym : String :=
+  "_RNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem9mlkem10245kyber11encapsulate"
+
+/-- Mangled `.symtab` symbol of `libcrux_ml_kem::mlkem1024::kyber::decapsulate`. -/
+abbrev kyber1024DecapsSym : String :=
+  "_RNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem9mlkem10245kyber11decapsulate"
+
+/-- Mangled `.symtab` symbol of `libcrux_ml_kem::mlkem768::incremental::KeyPairCompressedBytes::from_seed`. -/
+abbrev mlkem768FromSeedSym : String :=
+  "_RNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes9from_seed"
+
+/-- Mangled `.symtab` symbol of `libcrux_ml_kem::mlkem768::incremental::encapsulate1`. -/
+abbrev mlkem768Encaps1Sym : String :=
+  "_RNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental12encapsulate1"
+
+/-- Mangled `.symtab` symbol of `libcrux_ml_kem::mlkem768::incremental::decapsulate_compressed_key`. -/
+abbrev mlkem768DecapsSym : String :=
+  "_RNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental26decapsulate_compressed_key"
 
 /-- Mangled `.symtab` symbol of the 6th `SampleNTT` entry point
 (`libcrux_ml_kem::mlkem1024::kyber::generate_key_pair`, AAPCS64 `x0 = seed64`, `x8 = sret`). -/
@@ -152,17 +126,6 @@ open Classical in
   ∃ s0 u, elf.loadState (cliProcessInputs i) = .ok s0 ∧
     Steps Program.pureMem s0 u ∧
     u.status = .Running ∧ MlKemSampleNttStuckAtKeygen elf u
-
-/-- Any 5-target `MlKemSampleNttStuckAt` witness lifts to the 6-target `MlKemSampleNttStuckAtKeygen`. -/
-theorem mlKemSampleNttStuckAt_imp_keygen {elf : ElfImage} {u : State}
-    (h : MlKemSampleNttStuckAt elf u) : MlKemSampleNttStuckAtKeygen elf u :=
-  Or.inl h
-
-/-- Any 5-target `CliReachesSampleNttStuck` witness lifts to the 6-target `CliReachesSampleNttStuckKeygen`. -/
-theorem cliReachesSampleNttStuck_imp_keygen {elf : ElfImage} {i : Inputs}
-    (h : CliReachesSampleNttStuck elf i) : CliReachesSampleNttStuckKeygen elf i := by
-  rcases h with ⟨s0, u, hload, hsteps, hrun, hstuck⟩
-  exact ⟨s0, u, hload, hsteps, hrun, Or.inl hstuck⟩
 
 /-- **The outcome of `run` on `i` meets `P`, or `run` has no outcome on an excused input**
 (DEV-CLI22): either `run i = some o` with `P o`, or `run i = none` and `exc i`. -/

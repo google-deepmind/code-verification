@@ -43,16 +43,14 @@ open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure
 
 theorem pqDirInv_init_interpOfParams {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}
     (hr : ProtocolSetupWF r) (hagree : ModelAgree interp P) :
-    PqDirInv (interpOfParams interp P) P r
-      (CliTurn.init (initDirs (interpOfParams interp P) r)) [] :=
+    PqDirInv (interpOfParams interp P) P r (CliTurn.init (initDirs (interpOfParams interp P) r)) [] :=
   pqDirInv_init hr ((modelAgree_interpOfParams interp P).mpr hagree)
 
 theorem pqDispatch_send_party {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}
     {accepted : List HwBytes} {t : CliTurn} {c : CliCall}
     (hinv : PqDirInv interp P r t accepted) (hbca : BobCallAllowed r t c)
     (hp : c.party = r.alice ∨ c.party = r.bob) (hfb : FilesBounded (t.dirs c.party)) :
-    ∃ st : PqParty,
-      PqxdhPartyInSpecDomain P st ∧
+    ∃ st : PqParty, PqxdhPartyInSpecDomain P st ∧
       t.records r c.party = st.session.map (fun xg => encodeRecordUnderExtras (fun _ => xg.1) xg.2) ∧
       PqPartyInv interp P r accepted c.party st (t.dirs c.party) := by
   obtain ⟨_, st, hinvP⟩ := caller_pqPartyInv_of_allowed hinv hbca hp

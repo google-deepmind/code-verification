@@ -48,8 +48,7 @@ open CryptoProofLib.Refinement (ExternInterpretation)
 open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure Symbolic.Swarm.CREF.CliPure.TR
 
 private theorem a2b_not_lt_of_current {tr : ExecTrace} {p : Participant} {a b : Nat}
-    {sa sb : TRState}
-    (ha : (tr.at? a : Option (PersistentGlobalState.State.ExecEntryT
+    {sa sb : TRState} (ha : (tr.at? a : Option (PersistentGlobalState.State.ExecEntryT
       (PersistentLocalState.LocalState TRState))) = some ⟨⟨p, sa⟩⟩)
     (hb : (tr.at? b : Option (PersistentGlobalState.State.ExecEntryT
       (PersistentLocalState.LocalState TRState))) = some ⟨⟨p, sb⟩⟩)
@@ -71,8 +70,7 @@ private theorem a2b_not_lt_of_current {tr : ExecTrace} {p : Participant} {a b : 
 
 /-- Two current snapshots of `p` with the same `initiator` flag occur at the same trace index. -/
 theorem a2b_currentSnapshot_unique {tr : ExecTrace} {p : Participant} {i j : Nat}
-    {st₁ st₂ : TRState}
-    (h₁ : ((PersistentLocalState.getLocalState p i : Traceful TRState).run tr).1 = some st₁)
+    {st₁ st₂ : TRState} (h₁ : ((PersistentLocalState.getLocalState p i : Traceful TRState).run tr).1 = some st₁)
     (h₂ : ((PersistentLocalState.getLocalState p j : Traceful TRState).run tr).1 = some st₂)
     (hc₁ : isCurrentSnapshot tr i = true) (hc₂ : isCurrentSnapshot tr j = true)
     (hinit : st₁.initiator = st₂.initiator) : i = j := by
@@ -89,16 +87,14 @@ theorem a2b_currentSnapshot_unique_of_role {r : ProtocolSetup} {tr : ExecTrace} 
     (h₁ : ((PersistentLocalState.getLocalState p i : Traceful TRState).run tr).1 = some st₁)
     (h₂ : ((PersistentLocalState.getLocalState p j : Traceful TRState).run tr).1 = some st₂)
     (hc₁ : isCurrentSnapshot tr i = true) (hc₂ : isCurrentSnapshot tr j = true) : i = j :=
-  a2b_currentSnapshot_unique h₁ h₂ hc₁ hc₂
-    ((hrole p st₁ i (FreshSigma.at?_eq_some_of_getLocalState_some h₁)).trans
+  a2b_currentSnapshot_unique h₁ h₂ hc₁ hc₂ ((hrole p st₁ i (FreshSigma.at?_eq_some_of_getLocalState_some h₁)).trans
       (hrole p st₂ j (FreshSigma.at?_eq_some_of_getLocalState_some h₂)).symm)
 
 theorem a2b_invisible_vis_nil :
     ∀ (δ : List Move) (tr : ExecTrace), MovesFrom InvisibleNoEffect tr δ → (runMoves δ tr).2 = []
   | [], _, _ => rfl
   | m :: δ, tr, ⟨⟨hv, _⟩, hδ⟩ => by
-    rw [runMoves_cons_snd, hv, a2b_invisible_vis_nil δ (m.next tr) hδ,
-      List.nil_append]
+    rw [runMoves_cons_snd, hv, a2b_invisible_vis_nil δ (m.next tr) hδ, List.nil_append]
 
 /-- A move `m` framed by `InvisibleNoEffect` prefixes and suffixes accounts for the entire
 visible event list of an `XplBlock`. -/
@@ -118,10 +114,8 @@ theorem a2b_block_vis {interpretation : ExternInterpretation} {r : ProtocolSetup
 /-- Under `StateRel` with duplicate-free receiver ratchet keys in `rec`, two chains in `st.recv`
 whose ratchet keys concretize to the same bytes are equal. -/
 theorem a2b_recvChain_eq_of_gamma {interpretation : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {st : TRState} {rec : RecordRec}
-    (hrel : StateRel interpretation S g st rec)
-    (hnd : (rec.current.receiverChains.map
-      ChainRec.senderRatchetKey).Nodup)
+    {st : TRState} {rec : RecordRec} (hrel : StateRel interpretation S g st rec)
+    (hnd : (rec.current.receiverChains.map ChainRec.senderRatchetKey).Nodup)
     {c₁ c₂ : RecvChain} (h₁ : c₁ ∈ st.recv) (h₂ : c₂ ∈ st.recv)
     (hγ : gamma interpretation S g c₁.ratchetKey = gamma interpretation S g c₂.ratchetKey) :
     c₁ = c₂ :=

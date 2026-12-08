@@ -36,23 +36,19 @@ open Symbolic.Swarm.CREF.TR.FreshSigma (StampsLt TRSignalMsgStampsLt stampsLt_pa
 
 theorem cbadG2_whisperTrials_eq_of_msg {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g g₁ : Ghost} {ms : List Move} {n : Nat} {msg : TRSignalMsg}
-    (hga : CBadGammaAgree interpretation S g g₁ n)
-    (hst : CBadStamps interpretation r S g ms n)
+    (hga : CBadGammaAgree interpretation S g g₁ n) (hst : CBadStamps interpretation r S g ms n)
     (hmsg : TRSignalMsgStampsLt interpretation S g n msg) :
     whisperTrials interpretation r S g₁ (runTraceMoves r ms) msg =
       whisperTrials interpretation r S g (runTraceMoves r ms) msg :=
-  Stage1Trials.whisperTrials_congr_gamma
-    (cbadG2_gamma_eq hga hmsg.2.2.1)
+  Stage1Trials.whisperTrials_congr_gamma (cbadG2_gamma_eq hga hmsg.2.2.1)
     (fun st hst_mem c hc => cbadG2_gamma_eq hga ((hst.states st hst_mem).2.2.2.2.2.2 c hc).1)
     (fun idx hlt s pk ctr seed rIdx src hget =>
       cbadG2_gamma_eq hga (hst.skippedLogged idx s pk ctr seed rIdx src hlt hget).2)
 
 theorem cbadG2_whisperTrials_eq {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g g₁ : Ghost} {ms : List Move} {n : Nat} {t : DY.Bytes} {msg : TRSignalMsg}
-    (hga : CBadGammaAgree interpretation S g g₁ n)
-    (hst : CBadStamps interpretation r S g ms n)
-    (ht : StampsLt interpretation S g n t)
-    (hp : parseTrSignalMsg t = some msg) :
+    (hga : CBadGammaAgree interpretation S g g₁ n) (hst : CBadStamps interpretation r S g ms n)
+    (ht : StampsLt interpretation S g n t) (hp : parseTrSignalMsg t = some msg) :
     whisperTrials interpretation r S g₁ (runTraceMoves r ms) msg =
       whisperTrials interpretation r S g (runTraceMoves r ms) msg :=
   cbadG2_whisperTrials_eq_of_msg hga hst (stampsLt_parseTrSignalMsg ht hp)

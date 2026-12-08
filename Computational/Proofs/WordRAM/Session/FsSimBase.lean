@@ -87,7 +87,7 @@ open CryptoVerification.E2E (idsOf)
 open CryptoVerification.E2E.RAM (FsPubG SaltPrfG SlotG WireG fsQ)
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open MainSecurity (BitCodec Fits LawfulBitCodec OracleRangeCodec RAMBinOp RAMCfg RAMData
-  RAMInstr RAMMacros RAMProgram RAMSnapshot TransducerWireSpec TwoStageWireSpec packBits wordBits
+  RAMInstr RAMMacros RAMProgram RAMSnapshot TransducerWireSpec TwoStageWireSpec packBits ramLoad wordBits
   wordsFor writeWords)
 open ReductionDsl (AtomicSort B BV256 Comp CostedReduction Env Expr FSAEADTag GameCodec Iface
   OTCCATag Ops PlainT Sig TwoStageCostedReduction Ty U64 atomicFsOps atomicPureOps atomicSig
@@ -1940,6 +1940,117 @@ private theorem sessPrimAdd_sym_encode {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
   intro _ _
   cases symOp <;> exact sessPrimAdd_encode_inl (W := W) _ _
 
+private theorem padDom_decode_ptag {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
+    {C : Crypto} {encT : Pt → PublicKey}
+    {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
+    [OracleRangeCodec W] {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (hI : WireSurj W I)
+    (hDomL : LawfulBitCodec (sessPrimSpec ℓ Pt + W).Domain)
+    (o : { o : (atomicFsOps ℓ Pt C encT).Op //
+      (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) W) C encT o).isSome = true })
+    (x : ((fsPadIface ℓ Pt C encT W I).dom (.inl (.inl o))).denote) :
+    let _ := padDomCodec ℓ Pt C encT W I hI
+    BitCodec.decode
+      (α := Σ g : (fsPadIface ℓ Pt C encT W I).Tag, ((fsPadIface ℓ Pt C encT W I).dom g).denote)
+      (BitCodec.encode (⟨(.inl (.inl o) : (fsPadIface ℓ Pt C encT W I).Tag), x⟩ :
+        Σ g : (fsPadIface ℓ Pt C encT W I).Tag, ((fsPadIface ℓ Pt C encT W I).dom g).denote)) =
+      some (⟨.inl (.inl o), x⟩, []) := by
+  intro _
+  let B := fsPadSurj ℓ Pt C encT W I hI
+  show (BitCodec.decode (α := (sessPrimSpec ℓ Pt + W).Domain)
+      (BitCodec.encode (B.toQ (.inl (.inl o)) x))).map (fun p => (B.ofQ p.1, p.2)) = _
+  have hd := hDomL (B.toQ (.inl (.inl o)) x) []
+  simp only [List.append_nil] at hd
+  rw [hd]
+  simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq, and_true]
+  exact sLiftOfQ_toQ_ptag (padPrimBij ℓ Pt W (fsCovAdv ℓ Pt C encT W) I) hI (.inl o) x
+
+private theorem padDom_decode_inr {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
+    {C : Crypto} {encT : Pt → PublicKey}
+    {ιW : Type} {W : OracleSpec ιW} [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
+    [OracleRangeCodec W] {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (hI : WireSurj W I)
+    (hDomL : LawfulBitCodec (sessPrimSpec ℓ Pt + W).Domain)
+    (g₀ : I.Tag) (x : (I.dom g₀).denote) (hof : hI.ofQ (hI.toQ g₀ x) = ⟨g₀, x⟩) :
+    let _ := padDomCodec ℓ Pt C encT W I hI
+    BitCodec.decode
+      (α := Σ g : (fsPadIface ℓ Pt C encT W I).Tag, ((fsPadIface ℓ Pt C encT W I).dom g).denote)
+      (BitCodec.encode (⟨(.inl (.inr (.inr g₀)) : (fsPadIface ℓ Pt C encT W I).Tag), x⟩ :
+        Σ g : (fsPadIface ℓ Pt C encT W I).Tag, ((fsPadIface ℓ Pt C encT W I).dom g).denote)) =
+      some (⟨.inl (.inr (.inr g₀)), x⟩, []) := by
+  intro _
+  let B := fsPadSurj ℓ Pt C encT W I hI
+  show (BitCodec.decode (α := (sessPrimSpec ℓ Pt + W).Domain)
+      (BitCodec.encode (B.toQ (.inl (.inr (.inr g₀))) x))).map (fun p => (B.ofQ p.1, p.2)) = _
+  have hd := hDomL (B.toQ (.inl (.inr (.inr g₀))) x) []
+  simp only [List.append_nil] at hd
+  rw [hd]
+  simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq, and_true]
+  exact sLiftOfQ_toQ_inr (padPrimBij ℓ Pt W (fsCovAdv ℓ Pt C encT W) I) hI g₀ x hof
+
+/-- Shared `PrimOKC` proof for `codeQueryN (nwSerCode S0 regX) (pqLenGuardBlk cap) (sLayPtDesCode …)`
+on any flat, `layNoNatTag` codomain with `flatDesConst ≤ 1024`. -/
+private theorem queryPrimOKN_nwSer_flat {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
+    {C : Crypto} {encT : Pt → PublicKey}
+    {ι₀ : Type} {T : OracleSpec ι₀} {I : Iface (atomicSig ℓ Pt) T}
+    [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
+    [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
+    {A A₀ : AnsPred I} (hw0 : 0 < w) (hw192 : w ≤ 192)
+    (hPt : ∀ p : Pt, (BitCodec.encode p).length = ptBitsOf Pt)
+    (gTag : I.Tag) (cap : ℕ) (hcap : Fits w cap)
+    (S0 : NSerI w (aEnc ℓ Pt) regQ (I.dom gTag) [])
+    (hadm : adm ℓ Pt (I.cod gTag) = true) (hfl : tyFlat (I.cod gTag) = true)
+    (hno : layNoNatTag (sLayPt ℓ Pt (I.cod gTag) (adm_noTbl _ hadm)) = true)
+    (hfc : flatDesConst (I.cod gTag) ≤ 1024)
+    (hAg : ∀ x y, A gTag x y ↔ A₀ gTag x y)
+    (hbits : ∀ x, S0.bits x =
+      BitCodec.encode (⟨gTag, x⟩ : Σ g : I.Tag, (I.dom g).denote))
+    (hdec : ∀ x, BitCodec.decode (α := Σ g : I.Tag, (I.dom g).denote)
+      (BitCodec.encode (⟨gTag, x⟩ : Σ g : I.Tag, (I.dom g).denote)) = some (⟨gTag, x⟩, []))
+    (hGuard : ∀ p o1, BlockAt p o1 (pqLenGuardBlk cap o1) →
+      AGuardOK w RAMMacros.none A₀ p o1 5 regQ regC regT (fun _ => 4))
+    (hsplit : ∀ x y, A gTag x y →
+      (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (I.cod gTag) (adm_noTbl _ hadm)) y).length ≤ cap ∧
+      BitCodec.encode (⟨⟨gTag, x⟩, y⟩ :
+        Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q) =
+      BitCodec.encode (⟨gTag, x⟩ : Σ g : I.Tag, (I.dom g).denote) ++
+        layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (I.cod gTag) (adm_noTbl _ hadm)) y) :
+    PrimOKC (O := atomicFsOps ℓ Pt C encT) (I := I) w RAMMacros.none (aEnc ℓ Pt) A
+      (codeQueryN (nwSerCode S0 regX) (pqLenGuardBlk cap)
+        (sLayPtDesCode w hw0 (I.cod gTag) (adm_noTbl _ hadm)) (5 + S0.len + 5) 5)
+      ((5 + S0.len + 5) + 5 + sLayPtDesLen w hw0 (I.cod gTag) (adm_noTbl _ hadm) + 12) 1
+      (fun _ => Comp.query gTag (.var .zero))
+      (fun x => 2 * (5 + S0.time x + 5) + ((S0.bits x).length + cap) + 4 +
+        (66 * cap + 2 ^ 16) + 12) := by
+  let tCod := I.cod gTag
+  let hnt := adm_noTbl tCod hadm
+  exact queryPrimOKN_atTag
+    (O := atomicFsOps ℓ Pt C encT) (I := I) (A := A) (A₀ := A₀)
+    (KeepS := SerKeepN regQ) (KeepD := (· = regFp))
+    (OutS := fun n0 ws x => ws = packBits w (S0.bits x) ∧ n0 = (S0.bits x).length)
+    (In := fun bs v => bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) v ∧ bs.length ≤ cap)
+    (tD := fun _ => 66 * cap + 2 ^ 16) (L := fun x => (S0.bits x).length + cap)
+    hw0 gTag hAg (nwSerCode_length S0 regX) (pqLenGuardBlk_length cap)
+    (sLayPtDesCode_length w hw0 tCod hnt) serKeepN_regFp_regQ rfl
+    (fun p o1 hb hblk => nwSer_serFOK hw0 regQ_ge13 S0 RAMMacros.none p o1 hb regX hblk)
+    (fun _ _ x hp => ⟨hp.1.trans (congrArg (packBits w) (hbits x)),
+      hp.2.trans (congrArg List.length (hbits x))⟩)
+    hdec hGuard
+    (fun p o1 hb hblk =>
+      sLayPt_desFOKN_flat hw0 hPt tCod hadm hfl RAMMacros.none p o1 hb (· = regFp)
+        (fun i hi => keep_fp_st_ok i (Or.inl hi)) (fun _ => 66 * cap + 2 ^ 16)
+        (fun bs v => bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) v ∧ bs.length ≤ cap)
+        (fun bs v ⟨hbs, hle⟩ =>
+          ⟨hbs, valFitsW_of_layNoNatTag _ hno v (fits_mono hcap (hbs ▸ hle)),
+            by have hfc' : flatDesConst tCod ≤ 1024 := hfc; omega⟩)
+        hblk)
+    (fun x y hy =>
+      let ⟨hle, hsp⟩ := hsplit x y hy
+      ⟨layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) y, ⟨rfl, hle⟩, hsp⟩)
+    (fun x y hy => by
+      obtain ⟨hle, hsp⟩ := hsplit x y hy
+      rw [hsp, List.length_append, ← hbits x]
+      exact Nat.add_le_add_left hle _)
+    (fun _ _ _ => le_rfl) (fun _ _ _ => le_rfl)
+
 /-- Shared `PrimOKC` proof for `fsCovPrimCode` on any `fsPadIface` (`pre = [false]`)! -/
 private theorem fsCovPrimCode_ok_adv {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     {C : Crypto} {encT : Pt → PublicKey}
@@ -1949,7 +2060,7 @@ private theorem fsCovPrimCode_ok_adv {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [
       BitCodec.encode (⟨q, a⟩ : Σ q : W.Domain, W.Range q) =
         BitCodec.encode q ++ (OracleRangeCodec.codec (G := W) q).encode a)
     {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} (hI : WireSurj W I)
-    (hw0 : 0 < w) (hw : 64 ≤ w) (hw192 : w ≤ 192)
+    (hw0 : 0 < w) (_hw : 64 ≤ w) (hw192 : w ≤ 192)
     (hPtL : LawfulBitCodec Pt) (hWL : LawfulBitCodec W.Domain)
     (hPt : ∀ p : Pt, (BitCodec.encode p).length = ptBitsOf Pt)
     (hcap : ∀ sOp, Fits w (fsPrimAnsCap ℓ n sOp))
@@ -1965,7 +2076,6 @@ private theorem fsCovPrimCode_ok_adv {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [
       (fun x => 35 * (fsPadIface ℓ Pt C encT W I).qCost (.inl (.inl o)) +
         (fsCovPrimCode ℓ Pt w hw0 n [false] o).2.2.2 x) := by
   intro instDom instPair
-  let B := fsPadSurj ℓ Pt C encT W I hI
   have hDomL : LawfulBitCodec (sessPrimSpec ℓ Pt + W).Domain :=
     lawful_primAdd_domain ℓ Pt W hPtL hWL
   rcases o with ⟨op, ho⟩
@@ -1975,163 +2085,54 @@ private theorem fsCovPrimCode_ok_adv {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [
     let o' : { o : (atomicFsOps ℓ Pt C encT).Op //
         (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) W) C encT o).isSome = true } :=
       ⟨.inr (.inl .ptEncPk), ho⟩
-    let gTag : (fsPadIface ℓ Pt C encT W I).Tag := .inl (.inl o')
     let cap := fsPrimAnsCap ℓ n .ptEnc
-    let tCod := sessCodTy ℓ Pt .ptEnc
-    let hnt := adm_noTbl tCod rfl
-    have hno : layNoNatTag (sLayPt ℓ Pt tCod hnt) = true := rfl
-    have hfc : flatDesConst tCod ≤ 1024 := sessCod_flatDesConst_le (ℓ := ℓ) (Pt := Pt) .ptEnc
-    have hbits : ∀ x, (ptEncDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false]).bits x =
-        BitCodec.encode (B.toQ gTag x) :=
-      fun x => sessDomSer_bits_add W w regQ_ge13 .ptEnc rfl x
-    have hdec : ∀ x, BitCodec.decode
-        (α := Σ g : (fsPadIface ℓ Pt C encT W I).Tag,
-          ((fsPadIface ℓ Pt C encT W I).dom g).denote)
-        (BitCodec.encode (⟨gTag, x⟩ : Σ g : (fsPadIface ℓ Pt C encT W I).Tag,
-          ((fsPadIface ℓ Pt C encT W I).dom g).denote)) =
-        some (⟨gTag, x⟩, []) := by
-      intro x
-      show (BitCodec.decode (α := (sessPrimSpec ℓ Pt + W).Domain)
-          (BitCodec.encode (B.toQ gTag x))).map (fun p => (B.ofQ p.1, p.2)) = _
-      have hd := hDomL (B.toQ gTag x) []
-      simp only [List.append_nil] at hd
-      rw [hd]
-      simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq, and_true]
-      exact sLiftOfQ_toQ_ptag (padPrimBij ℓ Pt W (fsCovAdv ℓ Pt C encT W) I) hI (.inl o') x
-    have hraw := queryPrimOKN_atTag
-      (O := atomicFsOps ℓ Pt C encT) (I := fsPadIface ℓ Pt C encT W I)
-      (A := A) (A₀ := padWireAnsA hI cap)
-      (KeepS := SerKeepN regQ) (KeepD := (· = regFp))
-      (OutS := fun n0 ws x =>
-        ws = packBits w ((ptEncDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false]).bits x) ∧
-        n0 = ((ptEncDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false]).bits x).length)
-      (In := fun bs v => bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) v ∧ bs.length ≤ cap)
-      (tD := fun _ => 66 * cap + 2 ^ 16)
-      (L := fun x => ((ptEncDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false]).bits x).length + cap)
-      hw0 gTag
+    have hraw := queryPrimOKN_nwSer_flat (C := C) (encT := encT)
+      (I := fsPadIface ℓ Pt C encT W I) (A := A) (A₀ := padWireAnsA hI cap)
+      hw0 hw192 hPt (.inl (.inl o')) cap (hcap .ptEnc)
+      (ptEncDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
+      rfl rfl rfl (sessCod_flatDesConst_le (ℓ := ℓ) (Pt := Pt) .ptEnc)
       (fun x y => (hA_inl o' x y).trans Iff.rfl)
-      (nwSerCode_length (ptEncDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false]) regX)
-      (pqLenGuardBlk_length cap)
-      (sLayPtDesCode_length w hw0 tCod hnt)
-      serKeepN_regFp_regQ rfl
-      (fun p o1 hb hblk =>
-        nwSer_serFOK hw0 regQ_ge13 (ptEncDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-          RAMMacros.none p o1 hb regX hblk)
-      (fun _ _ x hp => ⟨hp.1.trans (congrArg (packBits w) (hbits x)),
-        hp.2.trans (congrArg List.length (hbits x))⟩)
-      hdec
+      (fun x => sessDomSer_bits_add W w regQ_ge13 .ptEnc rfl x)
+      (padDom_decode_ptag hI hDomL o')
       (fun p o1 hblk => pqLenGuardBlk_pad_ok (hcap .ptEnc) hSplitW hI RAMMacros.none p o1 hblk)
-      (fun p o1 hb hblk =>
-        sLayPt_desFOKN_flat hw0 hPt tCod rfl rfl RAMMacros.none p o1 hb (· = regFp)
-          (fun i hi => keep_fp_st_ok i (Or.inl hi))
-          (fun _ => 66 * cap + 2 ^ 16)
-          (fun bs v => bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) v ∧ bs.length ≤ cap)
-          (fun bs v ⟨hbs, hle⟩ =>
-            ⟨hbs, valFitsW_of_layNoNatTag _ hno v (fits_mono (hcap .ptEnc) (hbs ▸ hle)), by omega⟩)
-          hblk)
       (fun x y hy => by
-        have hy' := (hA_inl o' x y).mp hy
-        have hlay : layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) y =
-            (instBitCodecSessCod ℓ Pt .ptEnc).encode (sessCodIn ℓ Pt .ptEnc y) :=
-          (sLayPt_layEnc_eq_sLay tCod hnt y).trans (sessCodLay_layEnc .ptEnc y)
-        refine ⟨(instBitCodecSessCod ℓ Pt .ptEnc).encode (sessCodIn ℓ Pt .ptEnc y),
-          ⟨hlay.symm, hy'⟩, ?_⟩
-        exact sessPrimAdd_encode_inl (W := W) ⟨.ptEnc, x⟩ y)
-      (fun x y hy => by
-        have hy' := (hA_inl o' x y).mp hy
-        have hsp : BitCodec.encode
-            (⟨⟨gTag, x⟩, y⟩ :
-              Σ q : (Σ g : (fsPadIface ℓ Pt C encT W I).Tag,
-                ((fsPadIface ℓ Pt C encT W I).dom g).denote),
-              (wireSpec (fsPadIface ℓ Pt C encT W I)).Range q) =
-          BitCodec.encode (B.toQ gTag x) ++
-            (instBitCodecSessCod ℓ Pt .ptEnc).encode (sessCodIn ℓ Pt .ptEnc y) :=
-          sessPrimAdd_encode_inl (W := W) ⟨.ptEnc, x⟩ y
-        rw [hsp, List.length_append, ← hbits x]
-        exact Nat.add_le_add_left hy' _)
-      (fun _ _ _ => le_rfl) (fun _ _ _ => le_rfl)
+        have hlay := (sLayPt_layEnc_eq_sLay (sessCodTy ℓ Pt .ptEnc) (adm_noTbl _ rfl) y).trans
+          (sessCodLay_layEnc .ptEnc y)
+        refine ⟨hlay.symm ▸ (hA_inl o' x y).mp hy, ?_⟩
+        change BitCodec.encode _ = BitCodec.encode _ ++
+          layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (sessCodTy ℓ Pt .ptEnc) _) y
+        rw [hlay]; exact sessPrimAdd_encode_inl (W := W) ⟨.ptEnc, x⟩ y)
     exact PrimOKC.mono_time hraw (fun x => by dsimp only [fsCovPrimCode, ptEncDomSer, cap]; omega)
   · let o' : { o : (atomicFsOps ℓ Pt C encT).Op //
         (fsTbl ℓ Pt (TEmbed.primL (sessPrimSpec ℓ Pt) W) C encT o).isSome = true } :=
       ⟨.inr (.inr symOp), ho⟩
-    let gTag : (fsPadIface ℓ Pt C encT W I).Tag := .inl (.inl o')
     let cap := fsPrimAnsCap ℓ n (.sym symOp)
-    let tCod := sessCodTy ℓ Pt (.sym symOp)
-    have hadm : adm ℓ Pt tCod = true := by cases symOp <;> rfl
-    have hfl : tyFlat tCod = true := by cases symOp <;> rfl
-    let hnt := adm_noTbl tCod hadm
-    have hno : layNoNatTag (sLayPt ℓ Pt tCod hnt) = true := by cases symOp <;> rfl
-    have hfc : flatDesConst tCod ≤ 1024 := sessCod_flatDesConst_le (ℓ := ℓ) (Pt := Pt) (.sym symOp)
-    have hbits : ∀ x, (symOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] symOp).bits x =
-        BitCodec.encode (B.toQ gTag x) :=
-      fun x => sessDomSer_bits_add W w regQ_ge13 (.sym symOp) rfl x
-    have hdec : ∀ x, BitCodec.decode
-        (α := Σ g : (fsPadIface ℓ Pt C encT W I).Tag,
-          ((fsPadIface ℓ Pt C encT W I).dom g).denote)
-        (BitCodec.encode (⟨gTag, x⟩ : Σ g : (fsPadIface ℓ Pt C encT W I).Tag,
-          ((fsPadIface ℓ Pt C encT W I).dom g).denote)) =
-        some (⟨gTag, x⟩, []) := by
-      intro x
-      show (BitCodec.decode (α := (sessPrimSpec ℓ Pt + W).Domain)
-          (BitCodec.encode (B.toQ gTag x))).map (fun p => (B.ofQ p.1, p.2)) = _
-      have hd := hDomL (B.toQ gTag x) []
-      simp only [List.append_nil] at hd
-      rw [hd]
-      simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq, and_true]
-      exact sLiftOfQ_toQ_ptag (padPrimBij ℓ Pt W (fsCovAdv ℓ Pt C encT W) I) hI (.inl o') x
-    have hraw := queryPrimOKN_atTag
-      (O := atomicFsOps ℓ Pt C encT) (I := fsPadIface ℓ Pt C encT W I)
-      (A := A) (A₀ := padWireAnsA hI cap)
-      (KeepS := SerKeepN regQ) (KeepD := (· = regFp))
-      (OutS := fun n0 ws x =>
-        ws = packBits w ((symOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] symOp).bits x) ∧
-        n0 = ((symOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] symOp).bits x).length)
-      (In := fun bs v => bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) v ∧ bs.length ≤ cap)
-      (tD := fun _ => 66 * cap + 2 ^ 16)
-      (L := fun x =>
-        ((symOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] symOp).bits x).length + cap)
-      hw0 gTag
+    have hadm : adm ℓ Pt (sessCodTy ℓ Pt (.sym symOp)) = true := by cases symOp <;> rfl
+    have hfl : tyFlat (sessCodTy ℓ Pt (.sym symOp)) = true := by cases symOp <;> rfl
+    have hno : layNoNatTag (sLayPt ℓ Pt (sessCodTy ℓ Pt (.sym symOp)) (adm_noTbl _ hadm)) = true := by
+      cases symOp <;> rfl
+    have hraw := queryPrimOKN_nwSer_flat (C := C) (encT := encT)
+      (I := fsPadIface ℓ Pt C encT W I) (A := A) (A₀ := padWireAnsA hI cap)
+      hw0 hw192 hPt (.inl (.inl o')) cap (hcap (.sym symOp))
+      (symOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] symOp)
+      hadm hfl hno (sessCod_flatDesConst_le (ℓ := ℓ) (Pt := Pt) (.sym symOp))
       (fun x y => (hA_inl o' x y).trans (by cases symOp <;> exact Iff.rfl))
-      (nwSerCode_length (symOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] symOp) regX)
-      (pqLenGuardBlk_length cap)
-      (sLayPtDesCode_length w hw0 tCod hnt)
-      serKeepN_regFp_regQ rfl
-      (fun p o1 hb hblk =>
-        nwSer_serFOK hw0 regQ_ge13 (symOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] symOp)
-          RAMMacros.none p o1 hb regX hblk)
-      (fun _ _ x hp => ⟨hp.1.trans (congrArg (packBits w) (hbits x)),
-        hp.2.trans (congrArg List.length (hbits x))⟩)
-      hdec
+      (fun x => sessDomSer_bits_add W w regQ_ge13 (.sym symOp) rfl x)
+      (padDom_decode_ptag hI hDomL o')
       (fun p o1 hblk => pqLenGuardBlk_pad_ok (hcap (.sym symOp)) hSplitW hI RAMMacros.none p o1 hblk)
-      (fun p o1 hb hblk =>
-        sLayPt_desFOKN_flat hw0 hPt tCod hadm hfl RAMMacros.none p o1 hb (· = regFp)
-          (fun i hi => keep_fp_st_ok i (Or.inl hi))
-          (fun _ => 66 * cap + 2 ^ 16)
-          (fun bs v => bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) v ∧ bs.length ≤ cap)
-          (fun bs v ⟨hbs, hle⟩ =>
-            ⟨hbs,
-             valFitsW_of_layNoNatTag _ hno v (fits_mono (hcap (.sym symOp)) (hbs ▸ hle)),
-             by omega⟩)
-          hblk)
       (fun x y hy => by
-        have hy' := (hA_inl o' x y).mp hy
-        have hlay : layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) y =
-            (instBitCodecSessCod ℓ Pt (.sym symOp)).encode (sessCodIn ℓ Pt (.sym symOp) y) :=
-          (sLayPt_layEnc_eq_sLay tCod hnt y).trans (sessCodLay_layEnc (.sym symOp) y)
-        exact ⟨(instBitCodecSessCod ℓ Pt (.sym symOp)).encode (sessCodIn ℓ Pt (.sym symOp) y),
-          ⟨hlay.symm, hy'⟩, sessPrimAdd_sym_encode W hI symOp ho x y⟩)
-      (fun x y hy => by
-        have hy' := (hA_inl o' x y).mp hy
-        have hsp := sessPrimAdd_sym_encode W hI symOp ho x y
-        rw [hsp, List.length_append, ← hbits x]
-        exact Nat.add_le_add_left hy' _)
-      (fun _ _ _ => le_rfl) (fun _ _ _ => le_rfl)
+        have hlay := (sLayPt_layEnc_eq_sLay (sessCodTy ℓ Pt (.sym symOp)) (adm_noTbl _ hadm) y).trans
+          (sessCodLay_layEnc (.sym symOp) y)
+        refine ⟨hlay.symm ▸ (hA_inl o' x y).mp hy, ?_⟩
+        change BitCodec.encode _ = BitCodec.encode _ ++
+          layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (sessCodTy ℓ Pt (.sym symOp)) _) y
+        rw [hlay]; exact sessPrimAdd_sym_encode W hI symOp ho x y)
     exact PrimOKC.mono_time hraw (fun x => by dsimp only [fsCovPrimCode, symOpDomSer, cap]; omega)
 
 /-- Shared `PrimOKC` proof for `fsCovPrimCode` on `fsCoinPadIfaceR` (`pre = []`)! -/
 private theorem fsCovPrimCode_ok_coin {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     {C : Crypto} {encT : Pt → PublicKey}
-    (hw0 : 0 < w) (hw : 64 ≤ w) (hw192 : w ≤ 192)
+    (hw0 : 0 < w) (_hw : 64 ≤ w) (hw192 : w ≤ 192)
     (hPtL : LawfulBitCodec Pt)
     (hPt : ∀ p : Pt, (BitCodec.encode p).length = ptBitsOf Pt)
     (hcap : ∀ sOp, Fits w (fsPrimAnsCap ℓ n sOp))
@@ -2155,143 +2156,50 @@ private theorem fsCovPrimCode_ok_coin {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] 
     let o' : { o : (atomicFsOps ℓ Pt C encT).Op //
         (fsTbl ℓ Pt (primEmbR (sessPrimSpec ℓ Pt)) C encT o).isSome = true } :=
       ⟨.inr (.inl .ptEncPk), ho⟩
-    let gTag : (fsCoinPadIfaceR ℓ Pt C encT w hw0).Tag := .inl (.inl o')
     let cap := fsPrimAnsCap ℓ n .ptEnc
-    let tCod := sessCodTy ℓ Pt .ptEnc
-    let hnt := adm_noTbl tCod rfl
-    have hno : layNoNatTag (sLayPt ℓ Pt tCod hnt) = true := rfl
-    have hfc : flatDesConst tCod ≤ 1024 := sessCod_flatDesConst_le (ℓ := ℓ) (Pt := Pt) .ptEnc
-    have hbits : ∀ x, (ptEncDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 []).bits x =
-        BitCodec.encode (B.toQ gTag x) :=
-      fun x => sessDomSer_bits_coin w regQ_ge13 .ptEnc rfl x
-    have hdec : ∀ x, BitCodec.decode
-        (α := Σ g : (fsCoinPadIfaceR ℓ Pt C encT w hw0).Tag,
-          ((fsCoinPadIfaceR ℓ Pt C encT w hw0).dom g).denote)
-        (BitCodec.encode (⟨gTag, x⟩ : Σ g : (fsCoinPadIfaceR ℓ Pt C encT w hw0).Tag,
-          ((fsCoinPadIfaceR ℓ Pt C encT w hw0).dom g).denote)) =
-        some (⟨gTag, x⟩, []) :=
-      fun x => by
-        simpa using lawful_wireBij_domCodec B hDomL ⟨gTag, x⟩ []
-    have hraw := queryPrimOKN_atTag
-      (O := atomicFsOps ℓ Pt C encT) (I := fsCoinPadIfaceR ℓ Pt C encT w hw0)
+    have hraw := queryPrimOKN_nwSer_flat (C := C) (encT := encT)
+      (I := fsCoinPadIfaceR ℓ Pt C encT w hw0)
       (A := fsCoinPadA ℓ Pt C encT w hw0 n) (A₀ := coinWireAnsA hw0 cap)
-      (KeepS := SerKeepN regQ) (KeepD := (· = regFp))
-      (OutS := fun n0 ws x =>
-        ws = packBits w ((ptEncDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 []).bits x) ∧
-        n0 = ((ptEncDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 []).bits x).length)
-      (In := fun bs v => bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) v ∧ bs.length ≤ cap)
-      (tD := fun _ => 66 * cap + 2 ^ 16)
-      (L := fun x => ((ptEncDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 []).bits x).length + cap)
-      hw0 gTag
+      hw0 hw192 hPt (.inl (.inl o')) cap (hcap .ptEnc)
+      (ptEncDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [])
+      rfl rfl rfl (sessCod_flatDesConst_le (ℓ := ℓ) (Pt := Pt) .ptEnc)
       (fun _ _ => Iff.rfl)
-      (nwSerCode_length (ptEncDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 []) regX)
-      (pqLenGuardBlk_length cap)
-      (sLayPtDesCode_length w hw0 tCod hnt)
-      serKeepN_regFp_regQ rfl
-      (fun p o1 hb hblk =>
-        nwSer_serFOK hw0 regQ_ge13 (ptEncDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [])
-          RAMMacros.none p o1 hb regX hblk)
-      (fun _ _ x hp => ⟨hp.1.trans (congrArg (packBits w) (hbits x)),
-        hp.2.trans (congrArg List.length (hbits x))⟩)
-      hdec
+      (fun x => sessDomSer_bits_coin w regQ_ge13 .ptEnc rfl x)
+      (fun x => by simpa using lawful_wireBij_domCodec B hDomL ⟨(.inl (.inl o') : _), x⟩ [])
       (fun p o1 hblk => pqLenGuardBlk_coin_ok hw0 (hcap .ptEnc) RAMMacros.none p o1 hblk)
-      (fun p o1 hb hblk =>
-        sLayPt_desFOKN_flat hw0 hPt tCod rfl rfl RAMMacros.none p o1 hb (· = regFp)
-          (fun i hi => keep_fp_st_ok i (Or.inl hi))
-          (fun _ => 66 * cap + 2 ^ 16)
-          (fun bs v => bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) v ∧ bs.length ≤ cap)
-          (fun bs v ⟨hbs, hle⟩ =>
-            ⟨hbs, valFitsW_of_layNoNatTag _ hno v (fits_mono (hcap .ptEnc) (hbs ▸ hle)), by omega⟩)
-          hblk)
-      (fun _ y hy => by
-        have hlay : layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) y =
-            (instBitCodecSessCod ℓ Pt .ptEnc).encode (sessCodIn ℓ Pt .ptEnc y) :=
-          (sLayPt_layEnc_eq_sLay tCod hnt y).trans (sessCodLay_layEnc .ptEnc y)
-        exact ⟨(instBitCodecSessCod ℓ Pt .ptEnc).encode (sessCodIn ℓ Pt .ptEnc y),
-          ⟨hlay.symm, hy⟩, rfl⟩)
       (fun x y hy => by
-        change (BitCodec.encode (B.toQ gTag x) ++
-            (instBitCodecSessCod ℓ Pt .ptEnc).encode (sessCodIn ℓ Pt .ptEnc y)).length ≤
-          ((ptEncDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 []).bits x).length + cap
-        rw [List.length_append, ← hbits x]
-        exact Nat.add_le_add_left hy _)
-      (fun _ _ _ => le_rfl) (fun _ _ _ => le_rfl)
+        have hlay := (sLayPt_layEnc_eq_sLay (sessCodTy ℓ Pt .ptEnc) (adm_noTbl _ rfl) y).trans
+          (sessCodLay_layEnc .ptEnc y)
+        refine ⟨hlay.symm ▸ hy, ?_⟩
+        change BitCodec.encode _ = BitCodec.encode _ ++
+          layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (sessCodTy ℓ Pt .ptEnc) _) y
+        rw [hlay]; rfl)
     exact PrimOKC.mono_time hraw (fun x => by dsimp only [fsCovPrimCode, ptEncDomSer, cap]; omega)
   · let o' : { o : (atomicFsOps ℓ Pt C encT).Op //
         (fsTbl ℓ Pt (primEmbR (sessPrimSpec ℓ Pt)) C encT o).isSome = true } :=
       ⟨.inr (.inr symOp), ho⟩
-    let gTag : (fsCoinPadIfaceR ℓ Pt C encT w hw0).Tag := .inl (.inl o')
     let cap := fsPrimAnsCap ℓ n (.sym symOp)
-    let tCod := sessCodTy ℓ Pt (.sym symOp)
-    have hadm : adm ℓ Pt tCod = true := by cases symOp <;> rfl
-    have hfl : tyFlat tCod = true := by cases symOp <;> rfl
-    let hnt := adm_noTbl tCod hadm
-    have hno : layNoNatTag (sLayPt ℓ Pt tCod hnt) = true := by cases symOp <;> rfl
-    have hfc : flatDesConst tCod ≤ 1024 := sessCod_flatDesConst_le (ℓ := ℓ) (Pt := Pt) (.sym symOp)
-    have hbits : ∀ x, (symOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [] symOp).bits x =
-        BitCodec.encode (B.toQ gTag x) :=
-      fun x => sessDomSer_bits_coin w regQ_ge13 (.sym symOp) rfl x
-    have hdec : ∀ x, BitCodec.decode
-        (α := Σ g : (fsCoinPadIfaceR ℓ Pt C encT w hw0).Tag,
-          ((fsCoinPadIfaceR ℓ Pt C encT w hw0).dom g).denote)
-        (BitCodec.encode (⟨gTag, x⟩ : Σ g : (fsCoinPadIfaceR ℓ Pt C encT w hw0).Tag,
-          ((fsCoinPadIfaceR ℓ Pt C encT w hw0).dom g).denote)) =
-        some (⟨gTag, x⟩, []) :=
-      fun x => by
-        simpa using lawful_wireBij_domCodec B hDomL ⟨gTag, x⟩ []
-    have hraw := queryPrimOKN_atTag
-      (O := atomicFsOps ℓ Pt C encT) (I := fsCoinPadIfaceR ℓ Pt C encT w hw0)
+    have hadm : adm ℓ Pt (sessCodTy ℓ Pt (.sym symOp)) = true := by cases symOp <;> rfl
+    have hfl : tyFlat (sessCodTy ℓ Pt (.sym symOp)) = true := by cases symOp <;> rfl
+    have hno : layNoNatTag (sLayPt ℓ Pt (sessCodTy ℓ Pt (.sym symOp)) (adm_noTbl _ hadm)) = true := by
+      cases symOp <;> rfl
+    have hraw := queryPrimOKN_nwSer_flat (C := C) (encT := encT)
+      (I := fsCoinPadIfaceR ℓ Pt C encT w hw0)
       (A := fsCoinPadA ℓ Pt C encT w hw0 n) (A₀ := coinWireAnsA hw0 cap)
-      (KeepS := SerKeepN regQ) (KeepD := (· = regFp))
-      (OutS := fun n0 ws x =>
-        ws = packBits w ((symOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [] symOp).bits x) ∧
-        n0 = ((symOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [] symOp).bits x).length)
-      (In := fun bs v => bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) v ∧ bs.length ≤ cap)
-      (tD := fun _ => 66 * cap + 2 ^ 16)
-      (L := fun x =>
-        ((symOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [] symOp).bits x).length + cap)
-      hw0 gTag
+      hw0 hw192 hPt (.inl (.inl o')) cap (hcap (.sym symOp))
+      (symOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [] symOp)
+      hadm hfl hno (sessCod_flatDesConst_le (ℓ := ℓ) (Pt := Pt) (.sym symOp))
       (fun _ _ => by cases symOp <;> exact Iff.rfl)
-      (nwSerCode_length (symOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [] symOp) regX)
-      (pqLenGuardBlk_length cap)
-      (sLayPtDesCode_length w hw0 tCod hnt)
-      serKeepN_regFp_regQ rfl
-      (fun p o1 hb hblk =>
-        nwSer_serFOK hw0 regQ_ge13 (symOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [] symOp)
-          RAMMacros.none p o1 hb regX hblk)
-      (fun _ _ x hp => ⟨hp.1.trans (congrArg (packBits w) (hbits x)),
-        hp.2.trans (congrArg List.length (hbits x))⟩)
-      hdec
+      (fun x => sessDomSer_bits_coin w regQ_ge13 (.sym symOp) rfl x)
+      (fun x => by simpa using lawful_wireBij_domCodec B hDomL ⟨(.inl (.inl o') : _), x⟩ [])
       (fun p o1 hblk => pqLenGuardBlk_coin_ok hw0 (hcap (.sym symOp)) RAMMacros.none p o1 hblk)
-      (fun p o1 hb hblk =>
-        sLayPt_desFOKN_flat hw0 hPt tCod hadm hfl RAMMacros.none p o1 hb (· = regFp)
-          (fun i hi => keep_fp_st_ok i (Or.inl hi))
-          (fun _ => 66 * cap + 2 ^ 16)
-          (fun bs v => bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) v ∧ bs.length ≤ cap)
-          (fun bs v ⟨hbs, hle⟩ =>
-            ⟨hbs,
-             valFitsW_of_layNoNatTag _ hno v (fits_mono (hcap (.sym symOp)) (hbs ▸ hle)),
-             by omega⟩)
-          hblk)
-      (fun _ y hy => by
-        have hlay : layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) y =
-            (instBitCodecSessCod ℓ Pt (.sym symOp)).encode (sessCodIn ℓ Pt (.sym symOp) y) :=
-          (sLayPt_layEnc_eq_sLay tCod hnt y).trans (sessCodLay_layEnc (.sym symOp) y)
-        refine ⟨(instBitCodecSessCod ℓ Pt (.sym symOp)).encode (sessCodIn ℓ Pt (.sym symOp) y),
-          ⟨hlay.symm, hy⟩, ?_⟩
-        cases symOp <;> rfl)
       (fun x y hy => by
-        have hsp : BitCodec.encode
-            (⟨⟨gTag, x⟩, y⟩ :
-              Σ q : (Σ g : (fsCoinPadIfaceR ℓ Pt C encT w hw0).Tag,
-                ((fsCoinPadIfaceR ℓ Pt C encT w hw0).dom g).denote),
-              (wireSpec (fsCoinPadIfaceR ℓ Pt C encT w hw0)).Range q) =
-          BitCodec.encode (B.toQ gTag x) ++
-            (instBitCodecSessCod ℓ Pt (.sym symOp)).encode (sessCodIn ℓ Pt (.sym symOp) y) := by
-          cases symOp <;> rfl
-        rw [hsp, List.length_append, ← hbits x]
-        exact Nat.add_le_add_left hy _)
-      (fun _ _ _ => le_rfl) (fun _ _ _ => le_rfl)
+        have hlay := (sLayPt_layEnc_eq_sLay (sessCodTy ℓ Pt (.sym symOp)) (adm_noTbl _ hadm) y).trans
+          (sessCodLay_layEnc (.sym symOp) y)
+        refine ⟨hlay.symm ▸ hy, ?_⟩
+        change BitCodec.encode _ = BitCodec.encode _ ++
+          layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt (sessCodTy ℓ Pt (.sym symOp)) _) y
+        rw [hlay]; cases symOp <;> rfl)
     exact PrimOKC.mono_time hraw (fun x => by dsimp only [fsCovPrimCode, symOpDomSer, cap]; omega)
 
 /-! ### `layEnc` bridges & `ValFitsW` consequences for the 5 FS `AnsPred`s -/
@@ -2486,28 +2394,8 @@ theorem fsaeadPubQC_ok {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt
     let hnt := adm_noTbl tCod hadm
     have hcap58 : Fits w (2 ^ 58 - 1) :=
       lt_of_lt_of_le (by decide : 2 ^ 58 - 1 < 2 ^ 64) (Nat.pow_le_pow_right (by omega) hw)
-    have hdec : ∀ x, BitCodec.decode
-        (α := Σ g : (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ)
-          (fsaeadPubTargetIfaceR ℓ Pt w hw0)).Tag,
-          ((fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0)).dom g).denote)
-        (BitCodec.encode (⟨gTag, x⟩ : Σ g : (fsPadIface ℓ Pt C encT (FsPubG Pt ℓ)
-          (fsaeadPubTargetIfaceR ℓ Pt w hw0)).Tag,
-          ((fsPadIface ℓ Pt C encT (FsPubG Pt ℓ) (fsaeadPubTargetIfaceR ℓ Pt w hw0)).dom g).denote)) =
-        some (⟨gTag, x⟩, []) := by
-      intro x
-      show (BitCodec.decode (α := (sessPrimSpec ℓ Pt + FsPubG Pt ℓ).Domain)
-          (BitCodec.encode (B.toQ gTag x))).map (fun p => (B.ofQ p.1, p.2)) = _
-      have hd := hDomL (B.toQ gTag x) []
-      simp only [List.append_nil] at hd
-      rw [hd]
-      simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq, and_true]
-      exact sLiftOfQ_toQ_inr
-        (padPrimBij ℓ Pt (FsPubG Pt ℓ) (fsCovAdv ℓ Pt C encT (FsPubG Pt ℓ))
-          (fsaeadPubTargetIfaceR ℓ Pt w hw0))
-        hI g₀ x ((fsaeadPubWireBij ℓ Pt).ofQ_toQ g₀ x)
     have hA₀_iff : ∀ x y, padWireAnsA hI cap gTag x y ↔
-        (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) y).length ≤ cap := by
-      intro x y
+        (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) y).length ≤ cap := fun x y => by
       change ((OracleRangeCodec.codec (G := FsPubG Pt ℓ)
           ((fsaeadPubWireBij ℓ Pt).toQ g₀ x)).encode
           ((fsaeadPubWireBij ℓ Pt).ansFwd g₀ x y)).length ≤ cap ↔ _
@@ -2523,30 +2411,25 @@ theorem fsaeadPubQC_ok {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt
           Fits w bs.length ∧ v = clampNat (2 ^ 58 - 1) tCod hnt y)
       (tD := fun _ => ndesTD (sLayPt ℓ Pt tCod hnt) w cap)
       (L := fun x => (S0.bits x).length + cap)
-      hw0 gTag
-      (fun _ y => clampNat (2 ^ 58 - 1) tCod hnt y)
+      hw0 gTag (fun _ y => clampNat (2 ^ 58 - 1) tCod hnt y)
       (fun x y ⟨hle, hnat, _⟩ =>
         ⟨(hA₀_iff x y).mpr hle,
          clampNat_eq_self (capNat := 2 ^ 58 - 1) tCod hnt y (by simpa using hnat)⟩)
       (fun x y hy₀ => by
         have hle := (hA₀_iff x y).mp hy₀
-        have hcl_le :=
-          layEnc_clampNat_length_le (ℓ := ℓ) (Pt := Pt) (capNat := 2 ^ 58 - 1) tCod hnt y
-        refine ⟨le_trans hcl_le hle,
+        refine ⟨le_trans (layEnc_clampNat_length_le (capNat := 2 ^ 58 - 1) tCod hnt y) hle,
           by have h58 : (2 ^ 58 - 1) + 1 = 2 ^ 58 := by decide
              have hn := natLeavesLt_clampNat (2 ^ 58 - 1) tCod hnt y
              rwa [h58] at hn,
           valFitsW_clampNat hcap58 tCod hnt y (fits_mono (hcapPub g₀) hle)⟩)
       (nwSerCode_length S0 regX) (pqLenGuardBlk_length cap)
-      (sLayPtDesCodeCap_length w hw0 (2 ^ 58 - 1) tCod hnt)
-      serKeepN_regFp_regQ rfl
+      (sLayPtDesCodeCap_length w hw0 (2 ^ 58 - 1) tCod hnt) serKeepN_regFp_regQ rfl
       (fun p o1 hb hblk => nwSer_serFOK hw0 regQ_ge13 S0 RAMMacros.none p o1 hb regX hblk)
       (fun n0 ws x ⟨hws, hn0⟩ => by
         have hb : S0.bits x = BitCodec.encode (B.toQ gTag x) :=
           fsaeadPubChalSer_bits_inr w regQ_ge13 g₀ x
-        rw [hb] at hws hn0
-        exact ⟨hws, hn0⟩)
-      hdec
+        rw [hb] at hws hn0; exact ⟨hws, hn0⟩)
+      (fun x => padDom_decode_inr hI hDomL g₀ x ((fsaeadPubWireBij ℓ Pt).ofQ_toQ g₀ x))
       (fun p o1 hblk => pqLenGuardBlk_pad_ok (hcapPub g₀) fsPubG_sigma_split hI RAMMacros.none p o1 hblk)
       (fun p o1 hb hblk =>
         desFOKN_mono_tD
@@ -2555,22 +2438,17 @@ theorem fsaeadPubQC_ok {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt
           (fun bs _ ⟨hle, _⟩ => ndesTD_mono (sLayPt ℓ Pt tCod hnt) w hle))
       (fun x y hy₀ => by
         have hle := (hA₀_iff x y).mp hy₀
-        have hlay := fsaeadPub_ans_layEnc g₀ x y
         refine ⟨layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) y,
           ⟨hle, y, rfl, fits_mono (hcapPub g₀) hle, rfl⟩, ?_⟩
         have hsp := padWire_pair_split fsPubG_sigma_split hI gTag x y
-        change B.pairCodec.encode ⟨⟨gTag, x⟩, y⟩ =
-          B.domCodec.encode ⟨gTag, x⟩ ++ _
-        rw [hsp]
-        exact congrArg (B.domCodec.encode ⟨gTag, x⟩ ++ ·) hlay.symm)
+        change B.pairCodec.encode ⟨⟨gTag, x⟩, y⟩ = B.domCodec.encode ⟨gTag, x⟩ ++ _
+        rw [hsp, fsaeadPub_ans_layEnc g₀ x y]; rfl)
       (fun x y hy₀ => by
         have hsp := padWire_pair_split fsPubG_sigma_split hI gTag x y
         have hb : S0.bits x = B.domCodec.encode ⟨gTag, x⟩ :=
           fsaeadPubChalSer_bits_inr w regQ_ge13 g₀ x
-        change (B.pairCodec.encode ⟨⟨gTag, x⟩, y⟩).length ≤
-          (S0.bits x).length + cap
-        rw [hsp, List.length_append, ← hb]
-        exact Nat.add_le_add_left hy₀ _)
+        change (B.pairCodec.encode ⟨⟨gTag, x⟩, y⟩).length ≤ (S0.bits x).length + cap
+        rw [hsp, List.length_append, ← hb]; exact Nat.add_le_add_left hy₀ _)
       (fun _ _ _ => le_rfl) (fun _ _ _ => le_rfl)
     exact PrimOKC.mono_time hraw (fun x => by dsimp only [fsaeadPubQC, S0, cap, tCod, hadm, hnt]; omega)
   · exact Bool.noConfusion hU
@@ -2589,7 +2467,6 @@ theorem slotOtccaQC_ok {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt] 
       (slotOtccaQC ℓ Pt C encT w hw0 n) := by
   intro instDom instPair
   let hI := slotOtccaWireSurjR ℓ Pt w hw0
-  let B := fsPadSurj ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0) hI
   have hDomL : LawfulBitCodec (sessPrimSpec ℓ Pt + SlotG Pt ℓ).Domain :=
     lawful_primAdd_domain ℓ Pt (SlotG Pt ℓ) hPtL (lawful_slotG_domain Pt ℓ hPtL)
   rintro ((o | ⟨_, hs⟩ | g₀) | r) hU
@@ -2601,89 +2478,32 @@ theorem slotOtccaQC_ok {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt] 
     let S0 := slotOtccaChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true] g₀
     let cap := fsSlotAnsCap ℓ g₀
     let tCod := (slotOtccaTargetIface ℓ Pt).cod g₀
-    let hadm := slotOtccaCod_adm (ℓ := ℓ) (Pt := Pt) g₀
     have hfl : tyFlat tCod = true := by cases g₀ <;> rfl
-    let hnt := adm_noTbl tCod hadm
-    have hno : layNoNatTag (sLayPt ℓ Pt tCod hnt) = true := by cases g₀ <;> rfl
+    have hno : layNoNatTag (sLayPt ℓ Pt tCod (adm_noTbl tCod (slotOtccaCod_adm g₀))) = true := by
+      cases g₀ <;> rfl
     have hfc : flatDesConst tCod ≤ 1024 := by
       cases g₀ <;>
         (dsimp only [tCod, slotOtccaTargetIface, flatDesConst, PlainT, B, U64,
           ReductionDsl.wireSaltCtT]
          omega)
-    have hdec : ∀ x, BitCodec.decode
-        (α := Σ g : (fsPadIface ℓ Pt C encT (SlotG Pt ℓ)
-          (slotOtccaTargetIfaceR ℓ Pt w hw0)).Tag,
-          ((fsPadIface ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0)).dom g).denote)
-        (BitCodec.encode (⟨gTag, x⟩ : Σ g : (fsPadIface ℓ Pt C encT (SlotG Pt ℓ)
-          (slotOtccaTargetIfaceR ℓ Pt w hw0)).Tag,
-          ((fsPadIface ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0)).dom g).denote)) =
-        some (⟨gTag, x⟩, []) := by
-      intro x
-      show (BitCodec.decode (α := (sessPrimSpec ℓ Pt + SlotG Pt ℓ).Domain)
-          (BitCodec.encode (B.toQ gTag x))).map (fun p => (B.ofQ p.1, p.2)) = _
-      have hd := hDomL (B.toQ gTag x) []
-      simp only [List.append_nil] at hd
-      rw [hd]
-      simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq, and_true]
-      exact sLiftOfQ_toQ_inr
-        (padPrimBij ℓ Pt (SlotG Pt ℓ) (fsCovAdv ℓ Pt C encT (SlotG Pt ℓ))
-          (slotOtccaTargetIfaceR ℓ Pt w hw0))
-        hI g₀ x ((slotOtccaWireBij ℓ Pt).ofQ_toQ g₀ x)
-    have hAg : ∀ x y, fsSlotPadA ℓ Pt C encT w hw0 n gTag x y ↔
-        padWireAnsA hI cap gTag x y := by
-      intro x y
-      change (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) y).length ≤ cap ↔
-        ((OracleRangeCodec.codec (G := SlotG Pt ℓ)
-          ((slotOtccaWireBij ℓ Pt).toQ g₀ x)).encode
-          ((slotOtccaWireBij ℓ Pt).ansFwd g₀ x y)).length ≤ cap
-      rw [slotOtcca_ans_layEnc g₀ x y]
-    have hraw := queryPrimOKN_atTag
-      (O := atomicFsOps ℓ Pt C encT)
+    have hraw := queryPrimOKN_nwSer_flat (C := C) (encT := encT)
       (I := fsPadIface ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0))
       (A := fsSlotPadA ℓ Pt C encT w hw0 n) (A₀ := padWireAnsA hI cap)
-      (KeepS := SerKeepN regQ) (KeepD := (· = regFp))
-      (OutS := fun n0 ws x => ws = packBits w (S0.bits x) ∧ n0 = (S0.bits x).length)
-      (In := fun bs v => bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) v ∧ bs.length ≤ cap)
-      (tD := fun _ => 66 * cap + 2 ^ 16)
-      (L := fun x => (S0.bits x).length + cap)
-      hw0 gTag hAg
-      (nwSerCode_length S0 regX) (pqLenGuardBlk_length cap)
-      (sLayPtDesCode_length w hw0 tCod hnt)
-      serKeepN_regFp_regQ rfl
-      (fun p o1 hb hblk => nwSer_serFOK hw0 regQ_ge13 S0 RAMMacros.none p o1 hb regX hblk)
-      (fun n0 ws x ⟨hws, hn0⟩ => by
-        have hb : S0.bits x = BitCodec.encode (B.toQ gTag x) :=
-          slotOtccaChalSer_bits_inr w regQ_ge13 g₀ x
-        rw [hb] at hws hn0
-        exact ⟨hws, hn0⟩)
-      hdec
+      hw0 hw192 hPt gTag cap (hcapS g₀) S0 (slotOtccaCod_adm g₀) hfl hno hfc
+      (fun x y => by
+        change (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt ((slotOtccaTargetIface ℓ Pt).cod g₀) _) y).length ≤ cap ↔
+          ((OracleRangeCodec.codec (G := SlotG Pt ℓ) ((slotOtccaWireBij ℓ Pt).toQ g₀ x)).encode
+            ((slotOtccaWireBij ℓ Pt).ansFwd g₀ x y)).length ≤ cap
+        rw [slotOtcca_ans_layEnc g₀ x y])
+      (fun x => slotOtccaChalSer_bits_inr w regQ_ge13 g₀ x)
+      (fun x => padDom_decode_inr hI hDomL g₀ x ((slotOtccaWireBij ℓ Pt).ofQ_toQ g₀ x))
       (fun p o1 hblk => pqLenGuardBlk_pad_ok (hcapS g₀) slotG_sigma_split hI RAMMacros.none p o1 hblk)
-      (fun p o1 hb hblk =>
-        sLayPt_desFOKN_flat hw0 hPt tCod hadm hfl RAMMacros.none p o1 hb (· = regFp)
-          (fun i hi => keep_fp_st_ok i (Or.inl hi))
-          (fun _ => 66 * cap + 2 ^ 16)
-          (fun bs v => bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) v ∧ bs.length ≤ cap)
-          (fun bs v ⟨hbs, hle⟩ =>
-            ⟨hbs, valFitsW_of_layNoNatTag _ hno v (fits_mono (hcapS g₀) (hbs ▸ hle)), by omega⟩)
-          hblk)
-      (fun x y hy => by
-        have hlay := slotOtcca_ans_layEnc g₀ x y
+      (fun x y hy => ⟨hy, by
         have hsp := padWire_pair_split slotG_sigma_split hI gTag x y
-        refine ⟨layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) y, ⟨rfl, hy⟩, ?_⟩
-        change B.pairCodec.encode ⟨⟨gTag, x⟩, y⟩ =
-          B.domCodec.encode ⟨gTag, x⟩ ++ _
-        rw [hsp]
-        exact congrArg (B.domCodec.encode ⟨gTag, x⟩ ++ ·) hlay.symm)
-      (fun x y hy => by
-        have hy₀ := (hAg x y).mp hy
-        have hsp := padWire_pair_split slotG_sigma_split hI gTag x y
-        have hb : S0.bits x = B.domCodec.encode ⟨gTag, x⟩ :=
-          slotOtccaChalSer_bits_inr w regQ_ge13 g₀ x
-        change (B.pairCodec.encode ⟨⟨gTag, x⟩, y⟩).length ≤
-          (S0.bits x).length + cap
-        rw [hsp, List.length_append, ← hb]
-        exact Nat.add_le_add_left hy₀ _)
-      (fun _ _ _ => le_rfl) (fun _ _ _ => le_rfl)
+        change (fsPadSurj ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0) hI).pairCodec.encode ⟨⟨gTag, x⟩, y⟩ =
+          (fsPadSurj ℓ Pt C encT (SlotG Pt ℓ) (slotOtccaTargetIfaceR ℓ Pt w hw0) hI).domCodec.encode ⟨gTag, x⟩ ++
+            layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt ((slotOtccaTargetIface ℓ Pt).cod g₀) _) y
+        rw [hsp, slotOtcca_ans_layEnc g₀ x y]; rfl⟩)
     exact PrimOKC.mono_time hraw (fun x => by dsimp only [slotOtccaQC, S0, cap]; omega)
   · exact Bool.noConfusion hU
 
@@ -2700,7 +2520,6 @@ theorem saltPrfQC_ok {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
       (saltPrfQC ℓ Pt C encT w hw0 n) := by
   intro instDom instPair
   let hI := saltPrfWireSurjR ℓ Pt w hw0
-  let B := fsPadSurj ℓ Pt C encT SaltPrfG (saltPrfTargetIfaceR ℓ Pt w hw0) hI
   have hDomL : LawfulBitCodec (sessPrimSpec ℓ Pt + SaltPrfG).Domain :=
     lawful_primAdd_domain ℓ Pt SaltPrfG hPtL lawful_saltPrfG_domain
   have h2048 : Fits w 2048 :=
@@ -2709,91 +2528,31 @@ theorem saltPrfQC_ok {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
   · exact fsCovPrimCode_ok_adv saltPrfG_sigma_split hI hw0 hw hw192 hPtL lawful_saltPrfG_domain
       hPt hcapP (fun _ _ _ => Iff.rfl) o
   · exact nomatch hs
-  · let gTag : (fsPadIface ℓ Pt C encT SaltPrfG
-        (saltPrfTargetIfaceR ℓ Pt w hw0)).Tag := .inl (.inr (.inr g₀))
+  · cases g₀
+    let gTag : (fsPadIface ℓ Pt C encT SaltPrfG
+        (saltPrfTargetIfaceR ℓ Pt w hw0)).Tag := .inl (.inr (.inr ()))
     let S0 := saltPrfChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true]
-    let tCod := (saltPrfTargetIface ℓ Pt).cod g₀
-    let hadm := saltPrfCod_adm (ℓ := ℓ) (Pt := Pt)
-    let hnt := adm_noTbl tCod hadm
+    let tCod := (saltPrfTargetIface ℓ Pt).cod ()
     have hfc : flatDesConst tCod ≤ 1024 := by
-      dsimp only [tCod, saltPrfTargetIface, derivedMsgKeysT, flatDesConst, B, BV256]
-      omega
-    have hdec : ∀ x, BitCodec.decode
-        (α := Σ g : (fsPadIface ℓ Pt C encT SaltPrfG
-          (saltPrfTargetIfaceR ℓ Pt w hw0)).Tag,
-          ((fsPadIface ℓ Pt C encT SaltPrfG (saltPrfTargetIfaceR ℓ Pt w hw0)).dom g).denote)
-        (BitCodec.encode (⟨gTag, x⟩ : Σ g : (fsPadIface ℓ Pt C encT SaltPrfG
-          (saltPrfTargetIfaceR ℓ Pt w hw0)).Tag,
-          ((fsPadIface ℓ Pt C encT SaltPrfG (saltPrfTargetIfaceR ℓ Pt w hw0)).dom g).denote)) =
-        some (⟨gTag, x⟩, []) := by
-      intro x
-      show (BitCodec.decode (α := (sessPrimSpec ℓ Pt + SaltPrfG).Domain)
-          (BitCodec.encode (B.toQ gTag x))).map (fun p => (B.ofQ p.1, p.2)) = _
-      have hd := hDomL (B.toQ gTag x) []
-      simp only [List.append_nil] at hd
-      rw [hd]
-      simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq, and_true]
-      exact sLiftOfQ_toQ_inr
-        (padPrimBij ℓ Pt SaltPrfG (fsCovAdv ℓ Pt C encT SaltPrfG)
-          (saltPrfTargetIfaceR ℓ Pt w hw0))
-        hI g₀ x ((saltPrfWireBij ℓ Pt).ofQ_toQ g₀ x)
-    have hAg : ∀ x y, fsSaltPadA ℓ Pt C encT w hw0 n gTag x y ↔
-        padWireAnsA hI 2048 gTag x y := by
-      intro x y
-      change (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) y).length ≤ 2048 ↔
-        ((OracleRangeCodec.codec (G := SaltPrfG)
-          ((saltPrfWireBij ℓ Pt).toQ g₀ x)).encode
-          ((saltPrfWireBij ℓ Pt).ansFwd g₀ x y)).length ≤ 2048
-      rw [saltPrf_ans_layEnc g₀ x y]
-    have hraw := queryPrimOKN_atTag
-      (O := atomicFsOps ℓ Pt C encT)
+      dsimp only [tCod, saltPrfTargetIface, derivedMsgKeysT, flatDesConst, B, BV256]; omega
+    have hraw := queryPrimOKN_nwSer_flat (C := C) (encT := encT)
       (I := fsPadIface ℓ Pt C encT SaltPrfG (saltPrfTargetIfaceR ℓ Pt w hw0))
       (A := fsSaltPadA ℓ Pt C encT w hw0 n) (A₀ := padWireAnsA hI 2048)
-      (KeepS := SerKeepN regQ) (KeepD := (· = regFp))
-      (OutS := fun n0 ws x => ws = packBits w (S0.bits x) ∧ n0 = (S0.bits x).length)
-      (In := fun bs v => bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) v ∧ bs.length ≤ 2048)
-      (tD := fun _ => 66 * 2048 + 2 ^ 16)
-      (L := fun x => (S0.bits x).length + 2048)
-      hw0 gTag hAg
-      (nwSerCode_length S0 regX) (pqLenGuardBlk_length 2048)
-      (sLayPtDesCode_length w hw0 tCod hnt)
-      serKeepN_regFp_regQ rfl
-      (fun p o1 hb hblk => nwSer_serFOK hw0 regQ_ge13 S0 RAMMacros.none p o1 hb regX hblk)
-      (fun n0 ws x ⟨hws, hn0⟩ => by
-        cases g₀
-        have hb : S0.bits x = BitCodec.encode (B.toQ (.inl (.inr (.inr ()))) x) :=
-          saltPrfChalSer_bits_inr w regQ_ge13 x
-        rw [hb] at hws hn0
-        exact ⟨hws, hn0⟩)
-      hdec
+      hw0 hw192 hPt gTag 2048 h2048 S0 (saltPrfCod_adm (ℓ := ℓ) (Pt := Pt)) rfl rfl hfc
+      (fun x y => by
+        change (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt ((saltPrfTargetIface ℓ Pt).cod ()) _) y).length ≤ 2048 ↔
+          ((OracleRangeCodec.codec (G := SaltPrfG) ((saltPrfWireBij ℓ Pt).toQ () x)).encode
+            ((saltPrfWireBij ℓ Pt).ansFwd () x y)).length ≤ 2048
+        rw [saltPrf_ans_layEnc () x y])
+      (fun x => saltPrfChalSer_bits_inr w regQ_ge13 x)
+      (fun x => padDom_decode_inr hI hDomL () x ((saltPrfWireBij ℓ Pt).ofQ_toQ () x))
       (fun p o1 hblk => pqLenGuardBlk_pad_ok h2048 saltPrfG_sigma_split hI RAMMacros.none p o1 hblk)
-      (fun p o1 hb hblk =>
-        sLayPt_desFOKN_flat hw0 hPt tCod hadm (by rfl) RAMMacros.none p o1 hb (· = regFp)
-          (fun i hi => keep_fp_st_ok i (Or.inl hi))
-          (fun _ => 66 * 2048 + 2 ^ 16)
-          (fun bs v => bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) v ∧ bs.length ≤ 2048)
-          (fun bs v ⟨hbs, hle⟩ =>
-            ⟨hbs, valFitsW_of_layNoNatTag _ (by rfl) v (fits_mono h2048 (hbs ▸ hle)), by omega⟩)
-          hblk)
-      (fun x y hy => by
-        have hlay := saltPrf_ans_layEnc g₀ x y
+      (fun x y hy => ⟨hy, by
         have hsp := padWire_pair_split saltPrfG_sigma_split hI gTag x y
-        refine ⟨layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) y, ⟨rfl, hy⟩, ?_⟩
-        change B.pairCodec.encode ⟨⟨gTag, x⟩, y⟩ =
-          B.domCodec.encode ⟨gTag, x⟩ ++ _
-        rw [hsp]
-        exact congrArg (B.domCodec.encode ⟨gTag, x⟩ ++ ·) hlay.symm)
-      (fun x y hy => by
-        cases g₀
-        have hy₀ := (hAg x y).mp hy
-        have hsp := padWire_pair_split saltPrfG_sigma_split hI (.inl (.inr (.inr ()))) x y
-        have hb : S0.bits x = B.domCodec.encode ⟨.inl (.inr (.inr ())), x⟩ :=
-          saltPrfChalSer_bits_inr w regQ_ge13 x
-        change (B.pairCodec.encode ⟨⟨.inl (.inr (.inr ())), x⟩, y⟩).length ≤
-          (S0.bits x).length + 2048
-        rw [hsp, List.length_append, ← hb]
-        exact Nat.add_le_add_left hy₀ _)
-      (fun _ _ _ => le_rfl) (fun _ _ _ => le_rfl)
+        change (fsPadSurj ℓ Pt C encT SaltPrfG (saltPrfTargetIfaceR ℓ Pt w hw0) hI).pairCodec.encode ⟨⟨gTag, x⟩, y⟩ =
+          (fsPadSurj ℓ Pt C encT SaltPrfG (saltPrfTargetIfaceR ℓ Pt w hw0) hI).domCodec.encode ⟨gTag, x⟩ ++
+            layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt ((saltPrfTargetIface ℓ Pt).cod ()) _) y
+        rw [hsp, saltPrf_ans_layEnc () x y]; rfl⟩)
     exact PrimOKC.mono_time hraw (fun x => by dsimp only [saltPrfQC, S0]; omega)
   · exact Bool.noConfusion hU
 
@@ -2849,8 +2608,7 @@ theorem wireOtccaQC_okAt {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
           ReductionDsl.PK, ReductionDsl.U32]
          omega)
     have hAg : ∀ x y, fsWirePadA ℓ Pt C encT w hw0 n gTag x y ↔
-        padWireAnsA hI cap gTag x y := by
-      intro x y
+        padWireAnsA hI cap gTag x y := fun x y => by
       change (layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) y).length ≤ cap ↔
         ((OracleRangeCodec.codec (G := WireG ℓ)
           ((wireOtccaSurj ℓ Pt).toQ g₀ x)).encode
@@ -2865,18 +2623,14 @@ theorem wireOtccaQC_okAt {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
                   (.prod wireSignalHdrT PlainT) (by rfl) [true]).bits hm).length
             | .dec, (_, wc) =>
                 ((flatSer (S := atomicSig ℓ Pt) (w := w) regQ_ge13
-                  (.prod (B 32) U64) (by rfl) [true]).bits wc).length := by
-      intro x
+                  (.prod (B 32) U64) (by rfl) [true]).bits wc).length := fun x => by
       change (BitCodec.encode (.inr ((wireOtccaSurj ℓ Pt).toQ g₀ x) :
           (sessPrimSpec ℓ Pt + WireG ℓ).Domain)).length = _
       rw [← wireOtccaChalNSer_bits ℓ Pt hw0 g₀ x]
-      cases g₀ <;> rcases x with ⟨ad, rest⟩
-      · dsimp only [wireOtccaChalNSer, nserPrefixed, nserProd66]
-        simp only [List.length_append, List.length_cons, List.length_nil, vector_bv8_length]
-        omega
-      · dsimp only [wireOtccaChalNSer, nserPrefixed, nserProd66]
-        simp only [List.length_append, List.length_cons, List.length_nil, vector_bv8_length]
-        omega
+      cases g₀ <;> rcases x with ⟨ad, rest⟩ <;>
+        (dsimp only [wireOtccaChalNSer, nserPrefixed, nserProd66]
+         simp only [List.length_append, List.length_cons, List.length_nil, vector_bv8_length]
+         omega)
     have hraw := queryPrimOKN_atTag_on
       (O := atomicFsOps ℓ Pt C encT)
       (I := fsPadIface ℓ Pt C encT (WireG ℓ) (wireOtccaTargetIfaceR ℓ Pt w hw0))
@@ -2888,15 +2642,11 @@ theorem wireOtccaQC_okAt {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
         n0 = (BitCodec.encode (.inr ((wireOtccaSurj ℓ Pt).toQ g₀ x) :
           (sessPrimSpec ℓ Pt + WireG ℓ).Domain)).length)
       (In := fun bs v => bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) v ∧ bs.length ≤ cap)
-      (tS := wireOtccaChalTSer ℓ w Pt g₀)
-      (tD := fun _ => 66 * cap + 2 ^ 16)
+      (tS := wireOtccaChalTSer ℓ w Pt g₀) (tD := fun _ => 66 * cap + 2 ^ 16)
       (L := fun x => (BitCodec.encode (Spad.toQ gTag x)).length + cap)
-      hw0 gTag
-      (fun x => (True : Prop) ∧ lWireAd66 (C := C) (encT := encT) gTag x)
-      hAg
+      hw0 gTag (fun x => (True : Prop) ∧ lWireAd66 (C := C) (encT := encT) gTag x) hAg
       (wireOtccaChalSerCode_length ℓ Pt w g₀) (pqLenGuardBlk_length cap)
-      (sLayPtDesCode_length w hw0 tCod hnt)
-      serKeepN_regFp_regQ rfl
+      (sLayPtDesCode_length w hw0 tCod hnt) serKeepN_regFp_regQ rfl
       (fun p o1 hb hblk =>
         wireOtccaChalSerCode_serFOK (spec := wireSpec
           (fsPadIface ℓ Pt C encT (WireG ℓ) (wireOtccaTargetIfaceR ℓ Pt w hw0)))
@@ -2906,27 +2656,21 @@ theorem wireOtccaQC_okAt {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
       (fun p o1 hblk => pqLenGuardBlk_pad_ok (hcapW g₀) wireG_sigma_split hI RAMMacros.none p o1 hblk)
       (fun p o1 hb hblk =>
         sLayPt_desFOKN_flat hw0 hPt tCod hadm hfl RAMMacros.none p o1 hb (· = regFp)
-          (fun i hi => keep_fp_st_ok i (Or.inl hi))
-          (fun _ => 66 * cap + 2 ^ 16)
+          (fun i hi => keep_fp_st_ok i (Or.inl hi)) (fun _ => 66 * cap + 2 ^ 16)
           (fun bs v => bs = layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) v ∧ bs.length ≤ cap)
           (fun bs v ⟨hbs, hle⟩ =>
             ⟨hbs, valFitsW_of_layNoNatTag _ hno v (fits_mono (hcapW g₀) (hbs ▸ hle)), by omega⟩)
           hblk)
-      (fun x y hy => by
-        have hlay := wireOtcca_ans_layEnc g₀ x y
+      (fun x y hy => ⟨layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) y, ⟨rfl, hy⟩, by
         have hsp := padWire_pair_split wireG_sigma_split hI gTag x y
-        refine ⟨layEnc (aEnc ℓ Pt) (sLayPt ℓ Pt tCod hnt) y, ⟨rfl, hy⟩, ?_⟩
-        change Spad.pairCodec.encode ⟨⟨gTag, x⟩, y⟩ =
-          Spad.domCodec.encode ⟨gTag, x⟩ ++ _
-        rw [hsp]
-        exact congrArg (Spad.domCodec.encode ⟨gTag, x⟩ ++ ·) hlay.symm)
+        change Spad.pairCodec.encode ⟨⟨gTag, x⟩, y⟩ = Spad.domCodec.encode ⟨gTag, x⟩ ++ _
+        rw [hsp, wireOtcca_ans_layEnc g₀ x y]; rfl⟩)
       (fun x y hy => by
-        have hy₀ := (hAg x y).mp hy
         have hsp := padWire_pair_split wireG_sigma_split hI gTag x y
         change (Spad.pairCodec.encode ⟨⟨gTag, x⟩, y⟩).length ≤
           (BitCodec.encode (Spad.toQ gTag x)).length + cap
         rw [hsp, List.length_append]
-        exact Nat.add_le_add_left hy₀ _)
+        exact Nat.add_le_add_left ((hAg x y).mp hy) _)
       (fun _ _ _ => le_rfl) (fun _ _ _ => le_rfl)
     have hraw' : PrimOKCOn (O := atomicFsOps ℓ Pt C encT) w RAMMacros.none (aEnc ℓ Pt)
         (fsWirePadA ℓ Pt C encT w hw0 n)
@@ -3351,6 +3095,128 @@ variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
   [BitCodec (Σ g : I.Tag, (I.dom g).denote)]
   [BitCodec (Σ q : (Σ g : I.Tag, (I.dom g).denote), (wireSpec I).Range q)]
 
+/-- Shared prefix setup for `stStoreCode`-based 2-stage phases (`cdPCN`, `prePCN`). -/
+private theorem desStore_pre_frame (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b → List Bool)
+    (cc : CodecCode S) (FB HB dst room Δ Q tB : Nat) {σ Bt : Ty S}
+    (P : RAMProgram numRegs) (InD : List Bool → Bt.denote → Prop)
+    (hWH : Fits w (Hmax HB Δ Q + cc.tS)) (hL : LayoutOK FB HB dst room)
+    (hΔ : cc.tD + tB ≤ Δ)
+    (hDes : DesOK (spec := wireSpec I) w M enc P 0 (cc.desLen Bt) HB cc.tD Bt InD)
+    (hst : BlockAt P (cc.desLen Bt) (stStoreCode FB))
+    (k : Nat) (hkQ : k ≤ Q) (snap : RAMSnapshot numRegs) (s : σ.denote)
+    (hinv : InvN w enc HB Δ Q σ k snap s)
+    (bs : List Bool) (b : Bt.denote) (hin : InOK w HB bs) (hb : InD bs b) :
+    ∃ gD : RAMCfg numRegs → RAMCfg numRegs,
+      let c0 := loadCfg w snap bs
+      let c1 := execs (stStoreCode FB) (gD c0)
+      ramLoad w snap bs = some c0 ∧
+      BlockSpec (spec := wireSpec I) w M P 0 (cc.desLen Bt + 5) (fun c => c = c0)
+        (fun _ _ => True) (cc.tD + 5) (fun c => pure (some (execs (stStoreCode FB) (gD c)))) ∧
+      FramePre w enc (.cons s (.cons b .nil) : Env [σ, Bt]) [0, 1] HB dst room tB c1 ∧
+      c1.data.regs regFp = FB ∧
+      HB ≤ c1.data.regs regHp ∧
+      c1.data.regs regHp ≤ snap.data.regs regHp + cc.tD ∧
+      Repr w enc HB (c1.data.regs regHp) c1.data.mem σ s (c1.data.mem FB) := by
+  obtain ⟨hdst, hHB0, hFB⟩ := hL
+  obtain ⟨hinv1, hinv2, hinv3⟩ := hinv
+  have hFm : Fits w (Hmax HB Δ Q) := fits_mono hWH (by omega)
+  have hk1 : (Q - k + 1) * Δ + Δ ≤ (Q + 2) * Δ := by
+    rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right _ (by omega)
+  have hHm' : Hmax HB Δ Q = HB + (Q + 2) * Δ := rfl
+  have hload := ramLoad_eq w HB snap bs hin (fits_mono hFm (by omega))
+  set c0 := loadCfg w snap bs
+  obtain ⟨gD, hD⟩ := hDes bs b hb
+  have hP := desStore_spec w M enc P 0 (cc.desLen Bt) FB HB cc.tD Bt bs b (by simpa using hD)
+    (by simpa using hst) (fits_mono hFm (by omega))
+  have hhp0 : c0.data.regs regHp = snap.data.regs regHp := rfl
+  have hDpre : DesPre w HB cc.tD bs c0 :=
+    ⟨fun i hi => writeWords_input_lt _ bs w i hi, hin.2, hHB0, by omega, fits_mono hWH (by omega)⟩
+  obtain ⟨_, hPpost, -⟩ := det_post hP (c := c0) rfl hDpre
+  set cD := gD c0
+  set c1 := execs (stStoreCode FB) cD
+  obtain ⟨f1, f2, f3, f4, _, f6, f7, f8⟩ :=
+    desStore_facts w enc FB HB cc.tD Bt b c0 hPpost (by omega)
+  have hagree : AgreeOn HB (snap.data.regs regHp) snap.data.mem c1.data.mem := fun a ha1 ha2 => by
+    rw [f8 a (by omega) (by omega) (by omega)]
+    exact writeWords_input_ge _ bs w a (by have := hin.2; omega)
+  have hs : Repr w enc HB (cD.data.regs regHp) c1.data.mem σ s (c1.data.mem FB) := by
+    rw [f6]; exact Repr_transfer w enc hagree (by omega) σ s _ hinv3
+  have hframe : FramePre w enc (.cons s (.cons b .nil) : Env [σ, Bt]) [0, 1] HB dst room tB c1 := by
+    show FrameRepr w enc HB (c1.data.regs regHp) c1.data.mem (c1.data.regs regFp)
+        (.cons s (.cons b .nil)) [0, 1] ∧ (∀ o ∈ [0, 1], o < dst) ∧ 0 < HB ∧
+      c1.data.regs regFp + dst + room ≤ HB ∧ HB ≤ c1.data.regs regHp ∧
+      Fits w (c1.data.regs regHp + tB) ∧ EnvFitsW w enc (.cons s (.cons b .nil))
+    rw [f1, f2]
+    refine ⟨⟨hs, f7, trivial⟩, fun o ho => by simp at ho; omega, hHB0, by omega, by omega,
+      fits_mono hFm (by omega),
+      ⟨Repr_valFitsW w enc _ _ _ σ s _ hs, Repr_valFitsW w enc _ _ _ Bt b _ f7, trivial⟩⟩
+  refine ⟨gD, hload,
+    block_mono hP (fun c _ h => by subst h; exact hDpre) (fun _ _ _ _ _ _ => trivial) le_rfl,
+    hframe, f1, by rw [f2]; omega, by rw [f2]; omega, by rw [f2]; exact hs⟩
+
+/-- Shared suffix + `DesSerOKG` assembly for bit-exact 2-stage phases (`cdPCN`, `resPCN`, `fin2PCN`,
+`prePCN`). -/
+private theorem desSerOKG_of_pre_ld_ser (w : Nat) (M : RAMMacros)
+    (enc : (b : S.Base) → S.den b → List Bool) (A : AnsPred I)
+    (pc : Computational.Proofs.WordRAM.Compile.CompileRed.PhaseCode)
+    (P : RAMProgram numRegs) (lPre lB lLd lS HB Hm tPre tB tS : Nat)
+    (loadCode : RAMProgram numRegs) (snap : RAMSnapshot numRegs) (bs : List Bool)
+    {Γ : List (Ty S)} {Ot SerT : Ty S} (cm : Comp O I Γ Ot) (ρ : Env Γ)
+    {β : Type} (m : Ot.denote → β) (Rel : List Bool × RAMSnapshot numRegs → β → Prop)
+    (P_out : SerT.denote → Prop) (Out : List Bool → SerT.denote → Prop)
+    (strip : Ot.denote → SerT.denote) (c0 : RAMCfg numRegs) (gP : RAMCfg numRegs → RAMCfg numRegs)
+    (hptr : pc.ptr = regOut) (hlen : pc.len = regLen)
+    (hpl : pc.pre.length = lPre) (hsl : pc.suf.length = lLd + (2 + lS))
+    (hldLen : loadCode.length = lLd) (hPre_t : tPre ≤ pc.tPre)
+    (hSuf_t : lLd + (2 + tS) ≤ pc.tSuf) (hWH : Fits w (Hm + tS))
+    (hload : ramLoad w snap bs = some c0)
+    (hP : BlockSpec (spec := wireSpec I) w M P 0 lPre (fun c => c = c0) (fun _ _ => True) tPre
+      (fun c => pure (some (gP c))))
+    (hframe : FramePre w enc ρ pc.offs HB pc.dst pc.room tB (gP c0))
+    (hld : BlockAt P (lPre + lB) loadCode)
+    (hpre : BlockAt P (lPre + lB + lLd) serPreCode)
+    (hser : SerNatOKP (spec := wireSpec I) w M enc P (lPre + lB + lLd + 2) lS HB Hm tS SerT
+      P_out (fun _ => True) Out)
+    (hFD : ∀ v c', FrameDiscipline w enc Ot HB pc.dst pc.room tB (gP c0) v c' →
+      v ∈ gsupp I A (wireEval cm ρ) →
+      SafeAll w loadCode c' ∧ P_out (strip v) ∧
+      Repr w enc HB ((execs loadCode c').data.regs regHp) (execs loadCode c').data.mem SerT
+        (strip v) ((execs loadCode c').data.regs regX) ∧
+      HB ≤ (execs loadCode c').data.regs regHp ∧ (execs loadCode c').data.regs regHp ≤ Hm)
+    (hPost : ∀ v c' cH, FrameDiscipline w enc Ot HB pc.dst pc.room tB (gP c0) v c' →
+      v ∈ gsupp I A (wireEval cm ρ) →
+      Out (haltOut w regOut regLen cH) (strip v) →
+      cH.data.regs regHp = (execs loadCode c').data.regs regHp →
+      cH.data.regs regSt = (execs loadCode c').data.regs regSt →
+      (∀ a, a < (execs loadCode c').data.regs regHp → cH.data.mem a = (execs loadCode c').data.mem a) →
+      Rel (haltOut w regOut regLen cH, haltSnap w regOut regLen cH) (m v)) :
+    DesSerOKG I w M enc A pc P lB tB snap bs cm ρ m Rel := by
+  have hL1 := straight_spec (spec := wireSpec I) w M P loadCode (lPre + lB) hld
+  rw [hldLen] at hL1
+  obtain ⟨tSH, hw', gH, hSH_le, hH⟩ := serHaltNat_spec (spec := wireSpec I) w M enc P
+    (lPre + lB + lLd) lS HB Hm tS SerT P_out (fun _ => True) (fun _ _ => trivial) Out hpre hser
+  let FDG : Ot.denote → RAMCfg numRegs → Prop := fun v c' =>
+    FrameDiscipline w enc Ot HB pc.dst pc.room tB (gP c0) v c' ∧ v ∈ gsupp I A (wireEval cm ρ)
+  have hSfx := det_seq_block (block_mono hL1 (Pre' := fun c => ∃ v, FDG v c)
+      (fun c _ h => (hFD h.choose c h.choose_spec.1 h.choose_spec.2).1)
+      (fun _ _ _ _ _ h => h) le_rfl) hH (by
+    rintro c - ⟨v, hvD, hvG⟩ - -
+    obtain ⟨_, hPu, hRu, hHBu, hHmu⟩ := hFD v c hvD hvG
+    exact ⟨strip v, hPu, hRu, hHBu, hHmu, hWH, trivial⟩)
+  refine ⟨c0, tPre, lLd + tSH, hw', gP, fun c => gH (execs loadCode c), HB,
+    fun c => ∃ v, FDG v c, hload, hPre_t, by omega,
+    by rw [hpl]; exact hP, hframe,
+    by rw [hpl, hsl]; exact block_mono hSfx (fun _ _ h => h) (fun _ _ _ _ _ _ => trivial) le_rfl, ?_⟩
+  intro tm htm v c' hpc hvD hvG
+  rw [hpl] at hpc
+  have hvD' := frameDiscipline_mono hvD htm
+  have hv' : FDG v c' := ⟨hvD', hvG⟩
+  obtain ⟨_, hPu, hRu, hHBu, hHmu⟩ := hFD v c' hvD' hvG
+  obtain ⟨-, -, hHpost⟩ := (det_post hSfx (c := c') hpc ⟨v, hv'⟩).2
+  obtain ⟨o1, o2, o3, o4, _, o6, o7⟩ := hHpost (strip v) hPu hRu hHBu hHmu hWH trivial
+  rw [hptr, hlen]
+  exact ⟨⟨v, hv'⟩, o2, o3, hPost v c' _ hvD' hvG o1 o4 o6 o7⟩
+
 /-- **`chDone` codec obligation (`DesSerOKG`) for `cdPCN`**, transitioning `InvN … k` to `InvN … k'`
 (`k' < k`, `k ≤ Q`) with unchanged state `s` and requiring only `Fits w (Hmax HB Δ Q + cc.tS)`. -/
 theorem desSerOKG_cdN (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b → List Bool)
@@ -3388,107 +3254,43 @@ theorem desSerOKG_cdN (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b 
   have h2 := blockAt_cons_right h1 (o' := lD + 5) (by simp [stStoreCode])
   have h3 := blockAt_cons_right h2 (o' := lD + 5 + lB) (by simp [hlB])
   have h4 := blockAt_cons_right h3 (o' := lD + 5 + lB + 4) (by simp [cdLoadCode, finLoadCode])
-  have hst : BlockAt P lD (stStoreCode FB) := h1.left
-  have hld : BlockAt P (lD + 5 + lB) (cdLoadCode dst) := h3.left
-  have hpre : BlockAt P (lD + 5 + lB + 4) serPreCode := h4.left
-  obtain ⟨hdst, hHB0, hFB⟩ := hL
-  obtain ⟨hinv1, hinv2, hinv3⟩ := hinv
-  set Hm := Hmax HB Δ Q
-  have hFm : Fits w Hm := fits_mono hWH (by omega)
+  have ⟨hdst, _, hFB⟩ := hL
+  obtain ⟨gD, hload, hP, hframe, f1, f3, f4, hs⟩ :=
+    desStore_pre_frame w M enc cc FB HB dst room Δ Q tB P InD hWH hL hΔ hDes h1.left
+      k hkQ snap s hinv bs b hin hb
+  have hFm : Fits w (Hmax HB Δ Q) := fits_mono hWH (by omega)
   have hk1 : (Q - k + 1) * Δ + Δ ≤ (Q - k' + 1) * Δ := by
     rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right _ (by omega)
   have hk2 : (Q - k' + 1) * Δ ≤ (Q + 2) * Δ := Nat.mul_le_mul_right _ (by omega)
-  have hHm' : Hm = HB + (Q + 2) * Δ := rfl
-  have hload := ramLoad_eq w HB snap bs hin (fits_mono hFm (by omega))
-  set c0 := loadCfg w snap bs
-  obtain ⟨gD, hD⟩ := hDes bs b hb
-  have hP := desStore_spec w M enc P 0 lD FB HB cc.tD Bt bs b (by simpa using hD)
-    (by simpa using hst) (fits_mono hFm (by omega))
-  have hhp0 : c0.data.regs regHp = snap.data.regs regHp := rfl
-  have hDpre : DesPre w HB cc.tD bs c0 := by
-    refine ⟨fun i hi => writeWords_input_lt _ bs w i hi, hin.2, hHB0, by omega, ?_⟩
-    exact fits_mono hWH (by omega)
-  obtain ⟨_, hPpost, -⟩ := det_post hP (c := c0) rfl hDpre
-  set cD := gD c0
-  set c1 := execs (stStoreCode FB) cD
-  obtain ⟨f1, f2, f3, f4, _, f6, f7, f8⟩ :=
-    desStore_facts w enc FB HB cc.tD Bt b c0 hPpost (by omega)
-  have hagree : AgreeOn HB (snap.data.regs regHp) snap.data.mem c1.data.mem := by
-    intro a ha1 ha2
-    rw [f8 a (by omega) (by omega) (by omega)]
-    exact writeWords_input_ge _ bs w a (by have := hin.2; omega)
-  have hs : Repr w enc HB (cD.data.regs regHp) c1.data.mem σ s (c1.data.mem FB) := by
-    rw [f6]
-    exact Repr_transfer w enc hagree (by omega) σ s _ hinv3
-  have hframe : FramePre w enc (.cons s (.cons b .nil) : Env [σ, Bt]) [0, 1] HB dst room tB c1 := by
-    show FrameRepr w enc HB (c1.data.regs regHp) c1.data.mem (c1.data.regs regFp)
-        (.cons s (.cons b .nil)) [0, 1] ∧ (∀ o ∈ [0, 1], o < dst) ∧ 0 < HB ∧
-      c1.data.regs regFp + dst + room ≤ HB ∧ HB ≤ c1.data.regs regHp ∧
-      Fits w (c1.data.regs regHp + tB) ∧ EnvFitsW w enc (.cons s (.cons b .nil))
-    rw [f1, f2]
-    refine ⟨⟨hs, f7, trivial⟩, ?_, hHB0, by omega, by omega, fits_mono hFm (by omega),
-      ⟨Repr_valFitsW w enc _ _ _ σ s _ hs, Repr_valFitsW w enc _ _ _ Bt b _ f7, trivial⟩⟩
-    intro o ho; simp at ho; omega
-  have hL1 := straight_spec (spec := wireSpec I) w M P (cdLoadCode dst) (lD + 5 + lB) hld
-  have hlen4 : (cdLoadCode dst).length = 4 := rfl
-  rw [hlen4] at hL1
-  obtain ⟨tSH, hw', gH, hSH_le, hH⟩ := serHaltNat_spec (spec := wireSpec I) w M enc P
-    (lD + 5 + lB + 4) lS HB Hm cc.tS Ot P_out (fun _ => True) (fun _ _ => trivial) Out hpre hser
-  let FDG : Ot.denote → RAMCfg numRegs → Prop := fun v c' =>
-    FrameDiscipline w enc Ot HB dst room tB c1 v c' ∧
-      v ∈ gsupp I A (wireEval cm (.cons s (.cons b .nil)))
-  have hFD : ∀ v c', FrameDiscipline w enc Ot HB dst room tB c1 v c' →
-      c'.data.regs regFp = FB ∧ c'.data.regs regHp ≤ HB + (Q - k' + 1) * Δ ∧
-      SafeAll w (cdLoadCode dst) c' ∧
-      Repr w enc HB ((execs (cdLoadCode dst) c').data.regs regHp)
-        (execs (cdLoadCode dst) c').data.mem Ot v
-        ((execs (cdLoadCode dst) c').data.regs regX) ∧
-      Repr w enc HB (c'.data.regs regHp) c'.data.mem σ s (c'.data.mem FB) ∧
-      HB ≤ c'.data.regs regHp := by
-    intro v c' ⟨d1, d2, d3, d4, d5⟩
-    have hpc1' : c1.data.regs regFp = FB := f1
-    have hhc1 : c1.data.regs regHp = cD.data.regs regHp := f2
-    simp only [hpc1', hhc1] at d1 d2 d3 d4 d5
+  have hHm' : Hmax HB Δ Q = HB + (Q + 2) * Δ := rfl
+  have hinv2 : snap.data.regs regHp ≤ HB + (Q - k + 1) * Δ := hinv.2.1
+  refine desSerOKG_of_pre_ld_ser w M enc A (cdPCN cc FB dst room xMax lB Bt Ot) P
+    (lD + 5) lB 4 lS HB (Hmax HB Δ Q) (cc.tD + 5) tB cc.tS (cdLoadCode dst) snap bs cm
+    (.cons s (.cons b .nil)) id _ P_out Out id (loadCfg w snap bs)
+    (fun c => execs (stStoreCode FB) (gD c)) rfl rfl
+    (by simp [cdPCN, hlD, cc.des_length, stStoreCode])
+    (by simp [cdPCN, hlS, cc.ser_length, cdLoadCode, finLoadCode, serPreCode]; omega)
+    rfl le_rfl (by simp [cdPCN]) hWH hload hP hframe h3.left h4.left hser ?_ ?_
+  · intro v c' ⟨d1, d2, d3, d4, _⟩ hvG
     obtain ⟨g1, _, g3, _, g5⟩ := cdLoadCode_exec dst c'
-    have hFBm : c'.data.mem FB = c1.data.mem FB := d5 FB (by omega) (Or.inl (by omega))
-    have hag1 : AgreeOn HB (cD.data.regs regHp) c1.data.mem c'.data.mem :=
-      fun a _ ha2 => d5 a ha2 (Or.inr (by omega))
-    refine ⟨d1, by omega,
-      cdLoadCode_safe w dst c' (fits_mono hFm (by omega)) (by rw [d1]; exact fits_mono hFm (by omega)),
-      by rw [g1, g3, g5, d1]; exact d4,
-      by rw [hFBm]; exact Repr_transfer w enc hag1 d2 σ s _ hs,
-      by omega⟩
-  have hSfx := det_seq_block (block_mono hL1 (Pre' := fun c => ∃ v, FDG v c)
-      (fun c _ h => (hFD h.choose c h.choose_spec.1).2.2.1) (fun _ _ _ _ _ h => h) le_rfl) hH (by
-    rintro c - ⟨v, hvD, hvG⟩ - -
-    obtain ⟨_, hbound, -, hR1, _, hHB⟩ := hFD v c hvD
-    obtain ⟨_, _, g3, _, _⟩ := cdLoadCode_exec dst c
-    exact ⟨v, hPout v hvG, hR1, by rw [g3]; exact hHB, by rw [g3]; omega, hWH, trivial⟩)
-  have hpl : (cdPCN cc FB dst room xMax lB Bt Ot).pre.length = lD + 5 := by
-    simp [cdPCN, hlD, cc.des_length, stStoreCode]
-  have hsl : (cdPCN cc FB dst room xMax lB Bt Ot).suf.length = 4 + (2 + lS) := by
-    simp [cdPCN, hlS, cc.ser_length, cdLoadCode, finLoadCode, serPreCode]; omega
-  refine ⟨c0, cc.tD + 5, 4 + tSH, hw', fun c => execs (stStoreCode FB) (gD c),
-    fun c => gH (execs (cdLoadCode dst) c), HB, fun c => ∃ v, FDG v c, hload, le_rfl,
-    by simp [cdPCN]; omega, ?_, hframe, ?_, ?_⟩
-  · rw [hpl]
-    exact block_mono hP (fun c _ h => by subst h; exact hDpre) (fun _ _ _ _ _ _ => trivial) le_rfl
-  · rw [hpl, hsl]
-    exact block_mono hSfx (fun _ _ h => h) (fun _ _ _ _ _ _ => trivial) le_rfl
-  · intro tm htm v c' hpc hvD hvG
-    rw [hpl] at hpc
-    have hvD' := frameDiscipline_mono hvD htm
-    have hv' : FDG v c' := ⟨hvD', hvG⟩
-    obtain ⟨d1, hbound, -, hR1, hs', hHB⟩ := hFD v c' hvD'
+    rw [f1] at d1
+    exact ⟨cdLoadCode_safe w dst c' (fits_mono hFm (by omega))
+        (by rw [d1]; exact fits_mono hFm (by omega)),
+      hPout v hvG, by rw [g1, g3, g5, d1]; exact d4, by rw [g3]; omega, by rw [g3]; omega⟩
+  · intro v c' cH ⟨d1, d2, d3, _, d5⟩ hvG o1 o4 o6 o7
     obtain ⟨_, g2, g3, _, g5⟩ := cdLoadCode_exec dst c'
-    obtain ⟨-, -, hHpost⟩ := (det_post hSfx (c := c') hpc ⟨v, hv'⟩).2
-    obtain ⟨o1, o2, o3, o4, _, o6, o7⟩ :=
-      hHpost v (hPout v hvG) hR1 (by rw [g3]; exact hHB) (by rw [g3]; omega) hWH trivial
-    refine ⟨⟨v, hv'⟩, o2, o3, hOut _ v hvG o1, ?_⟩
-    simp only [InvN, haltSnap]
-    rw [o4, g3, o6, g2, d1]
-    refine ⟨hHB, hbound, ?_⟩
-    exact Repr_stable w enc (fun a _ ha => by rw [o7 a (by rw [g3]; exact ha), g5]) σ s _ hs'
+    rw [f1] at d1 d5; dsimp only [cdPCN] at d5
+    have hFBm : c'.data.mem FB = (execs (stStoreCode FB) (gD (loadCfg w snap bs))).data.mem FB :=
+      d5 FB (by omega) (Or.inl (by omega))
+    have hag1 : AgreeOn HB ((execs (stStoreCode FB) (gD (loadCfg w snap bs))).data.regs regHp)
+        (execs (stStoreCode FB) (gD (loadCfg w snap bs))).data.mem c'.data.mem :=
+      fun a _ ha2 => d5 a ha2 (Or.inr (by omega))
+    have hs' : Repr w enc HB (c'.data.regs regHp) c'.data.mem σ s (c'.data.mem FB) := by
+      rw [hFBm]; exact Repr_transfer w enc hag1 d2 σ s _ hs
+    refine ⟨hOut _ v hvG o1, ?_⟩
+    simp only [InvN, haltSnap]; rw [o4, g3, o6, g2, d1]
+    exact ⟨by omega, by omega,
+      Repr_stable w enc (fun a _ ha => by rw [o7 a (by rw [g3]; exact ha), g5]) σ s _ hs'⟩
 
 /-- **`resume` codec obligation (`DesSerOKG`) for `resPCN`**, transitioning `InvN … (.prod π σ) k`
 to `InvN … σ k'` (`k' < k`, `k ≤ Q`, `2 < dst`) and requiring only `Fits w (Hmax HB Δ Q + cc.tS)`. -/
@@ -3529,49 +3331,37 @@ theorem desSerOKG_resN (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b
   have h2 := blockAt_cons_right h1 (o' := lD + 11) (by simp [hrgLen])
   have h3 := blockAt_cons_right h2 (o' := lD + 11 + lB) (by simp [hlB])
   have h4 := blockAt_cons_right h3 (o' := lD + 11 + lB + 7) (by simp [pairLoadCode])
-  have hrg : BlockAt P lD (resGlue FB) := h1.left
-  have hld : BlockAt P (lD + 11 + lB) (pairLoadCode dst) := h3.left
-  have hpre : BlockAt P (lD + 11 + lB + 7) serPreCode := h4.left
   obtain ⟨_, hHB0, hFB⟩ := hL
-  obtain ⟨hinv1, hinv2, hinv3⟩ := hinv
-  obtain ⟨xp0, xp1, xp2, xpA, xpB⟩ := hinv3
-  set Hm := Hmax HB Δ Q
-  have hFm : Fits w Hm := fits_mono hWH (by omega)
+  obtain ⟨hinv1, hinv2, xp0, xp1, xp2, xpA, xpB⟩ := hinv
+  have hFm : Fits w (Hmax HB Δ Q) := fits_mono hWH (by omega)
   have hk1 : (Q - k + 1) * Δ + Δ ≤ (Q - k' + 1) * Δ := by
     rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right _ (by omega)
   have hk2 : (Q - k' + 1) * Δ ≤ (Q + 2) * Δ := Nat.mul_le_mul_right _ (by omega)
-  have hHm' : Hm = HB + (Q + 2) * Δ := rfl
+  have hHm' : Hmax HB Δ Q = HB + (Q + 2) * Δ := rfl
   have hload := ramLoad_eq w HB snap bs hin (fits_mono hFm (by omega))
   set c0 := loadCfg w snap bs
   obtain ⟨gD, hD⟩ := hDes bs y hy
-  have hRG := straight_spec (spec := wireSpec I) w M P (resGlue FB) lD hrg
+  have hRG := straight_spec (spec := wireSpec I) w M P (resGlue FB) lD h1.left
   rw [hrgLen, ← Nat.zero_add lD] at hRG
   have hhp0 : c0.data.regs regHp = snap.data.regs regHp := rfl
   have hst0 : c0.data.regs regSt = snap.data.regs regSt := rfl
-  have hDpre : DesPre w HB cc.tD bs c0 := by
-    refine ⟨fun i hi => writeWords_input_lt _ bs w i hi, hin.2, hHB0, by omega, ?_⟩
-    exact fits_mono hWH (by omega)
+  have hDpre : DesPre w HB cc.tD bs c0 :=
+    ⟨fun i hi => writeWords_input_lt _ bs w i hi, hin.2, hHB0, by omega, fits_mono hWH (by omega)⟩
   have hP := det_seq_block
     (block_mono hD (Pre' := fun c => c = c0)
       (Post' := fun _ cD => DesPost w enc HB cc.tD Yt y c0 cD)
       (fun _ _ h => by subst h; exact hDpre) (fun _ _ _ h _ hp => by subst h; exact hp) le_rfl)
-    hRG
-    (fun c _ _ _ hDp =>
-      resGlue_safe w FB (gD c) (fits_mono hFm (by omega))
-        (by rw [hDp.2.2.2.2, hst0]; exact fits_mono hFm (by omega)))
+    hRG (fun c _ _ _ hDp => resGlue_safe w FB (gD c) (fits_mono hFm (by omega))
+      (by rw [hDp.2.2.2.2, hst0]; exact fits_mono hFm (by omega)))
   obtain ⟨hr, hD1, hD2, hDm, hDst⟩ :=
     (det_post hP (c := c0) (Computational.Proofs.WordRAM.Compile.PhaseSim.ramLoad_pc hload) rfl).2.1
   set cD := gD c0
   set c1 := execs (resGlue FB) cD
-  rw [hhp0] at hD1 hD2 hDm
-  rw [hst0] at hDst
-  have hmD : ∀ a, HB ≤ a → a < snap.data.regs regHp → cD.data.mem a = snap.data.mem a := by
-    intro a ha0 ha
-    rw [hDm a ha]
-    exact writeWords_input_ge _ bs w a (by have := hin.2; omega)
+  rw [hhp0] at hD1 hD2 hDm; rw [hst0] at hDst
+  have hmD : ∀ a, HB ≤ a → a < snap.data.regs regHp → cD.data.mem a = snap.data.mem a :=
+    fun a ha0 ha => by rw [hDm a ha]; exact writeWords_input_ge _ bs w a (by have := hin.2; omega)
   obtain ⟨e1, e2, e3⟩ := resGlue_exec FB cD
-  rw [hDst] at e3
-  rw [hmD _ (by omega) (by omega), hmD _ (by omega) (by omega)] at e3
+  rw [hDst] at e3; rw [hmD _ (by omega) (by omega), hmD _ (by omega) (by omega)] at e3
   obtain ⟨u0, u1, u2, u3⟩ := upd3_apply cD.data.mem (snap.data.mem (snap.data.regs regSt + 1))
     (snap.data.mem (snap.data.regs regSt)) (cD.data.regs regX) FB
   have hag : AgreeOn HB (cD.data.regs regHp) cD.data.mem c1.data.mem :=
@@ -3594,70 +3384,39 @@ theorem desSerOKG_resN (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b
       c1.data.regs regFp + dst + room ≤ HB ∧ HB ≤ c1.data.regs regHp ∧
       Fits w (c1.data.regs regHp + tB) ∧ EnvFitsW w enc (.cons s (.cons pv (.cons y .nil)))
     rw [e1, e2]
-    refine ⟨⟨hsA, hpA, hyA, trivial⟩, ?_, hHB0, by omega, by omega, fits_mono hFm (by omega),
+    refine ⟨⟨hsA, hpA, hyA, trivial⟩, fun o ho => by simp at ho; omega, hHB0, by omega, by omega,
+      fits_mono hFm (by omega),
       ⟨Repr_valFitsW w enc _ _ _ σ s _ hsA, Repr_valFitsW w enc _ _ _ π pv _ hpA,
        Repr_valFitsW w enc _ _ _ Yt y _ hyA, trivial⟩⟩
-    intro o ho; simp at ho; omega
-  have hL1 := straight_spec (spec := wireSpec I) w M P (pairLoadCode dst) (lD + 11 + lB) hld
-  have hlen7 : (pairLoadCode dst).length = 7 := rfl
-  rw [hlen7] at hL1
-  obtain ⟨tSH, hw', gH, hSH_le, hH⟩ := serHaltNat_spec (spec := wireSpec I) w M enc P
-    (lD + 11 + lB + 7) lS HB Hm cc.tS Rt P_out (fun _ => True) (fun _ _ => trivial) Out hpre hser
-  let FDG : (Rt.prod σ).denote → RAMCfg numRegs → Prop := fun v c' =>
-    FrameDiscipline w enc (Rt.prod σ) HB dst room tB c1 v c' ∧
-      v ∈ gsupp I A (wireEval cm (.cons s (.cons pv (.cons y .nil))))
-  have hFD : ∀ v c', FrameDiscipline w enc (Rt.prod σ) HB dst room tB c1 v c' →
-      c'.data.regs regFp = FB ∧ c'.data.regs regHp ≤ HB + (Q - k' + 1) * Δ ∧
-      SafeAll w (pairLoadCode dst) c' ∧
-      Repr w enc HB ((execs (pairLoadCode dst) c').data.regs regHp)
-        (execs (pairLoadCode dst) c').data.mem Rt v.1
-        ((execs (pairLoadCode dst) c').data.regs regX) ∧
-      Repr w enc HB (c'.data.regs regHp) c'.data.mem σ v.2
-        ((execs (pairLoadCode dst) c').data.regs regSt) ∧
-      HB ≤ c'.data.regs regHp := by
-    intro v c' ⟨d1, d2, d3, d4, _⟩
-    have hpc1' : c1.data.regs regFp = FB := e1
-    have hhc1 : c1.data.regs regHp = cD.data.regs regHp := e2
-    simp only [hpc1', hhc1] at d1 d2 d3 d4
-    obtain ⟨_, _, _, x3, x4⟩ := d4
-    obtain ⟨g1, g2, g3, _, g5⟩ := pairLoadCode_exec dst c'
-    refine ⟨d1, by omega,
-      pairLoadCode_safe w dst c' (fits_mono hFm (by omega))
+  refine desSerOKG_of_pre_ld_ser w M enc A (resPCN cc FB dst room xMax lB Yt Rt) P
+    (lD + 11) lB 7 lS HB (Hmax HB Δ Q) (cc.tD + 11) tB cc.tS (pairLoadCode dst) snap bs cm
+    (.cons s (.cons pv (.cons y .nil))) (fun v => (rd v.1, v.2)) _ P_out Out Prod.fst c0
+    (fun c => execs (resGlue FB) (gD c)) rfl rfl
+    (by simp [resPCN, hlD, cc.des_length, hrgLen])
+    (by simp [resPCN, hlS, cc.ser_length, pairLoadCode, serPreCode]; omega)
+    rfl le_rfl (by simp [resPCN]) hWH hload
+    (block_mono hP (fun _ _ h => h) (fun _ _ _ _ _ _ => trivial) le_rfl)
+    hframe h3.left h4.left hser ?_ ?_
+  · intro v c' ⟨d1, d2, d3, ⟨_, _, p2, x3, _⟩, _⟩ hvG
+    have he1 : (execs (resGlue FB) (gD c0)).data.regs regFp = FB := e1
+    have he2 : (execs (resGlue FB) (gD c0)).data.regs regHp = (gD c0).data.regs regHp := e2
+    rw [he1] at d1 p2 x3; rw [he2] at d2 d3; dsimp only [resPCN] at p2 x3
+    dsimp only [cD] at hD1 hD2
+    obtain ⟨g1, _, g3, _, g5⟩ := pairLoadCode_exec dst c'
+    exact ⟨pairLoadCode_safe w dst c' (fits_mono hFm (by omega))
         (by rw [d1]; exact fits_mono hFm (by omega)) (by rw [d1]; exact fits_mono hFm (by omega)),
-      by rw [g1, g3, g5, d1]; exact x3,
-      by rw [g2, d1]; exact x4,
-      by omega⟩
-  have hSfx := det_seq_block (block_mono hL1 (Pre' := fun c => ∃ v, FDG v c)
-      (fun c _ h => (hFD h.choose c h.choose_spec.1).2.2.1) (fun _ _ _ _ _ h => h) le_rfl) hH (by
-    rintro c - ⟨v, hvD, hvG⟩ - -
-    obtain ⟨_, hbound, -, hR1, _, hHB⟩ := hFD v c hvD
-    obtain ⟨_, _, g3, _, _⟩ := pairLoadCode_exec dst c
-    exact ⟨v.1, hPout v hvG, hR1, by rw [g3]; exact hHB, by rw [g3]; omega, hWH, trivial⟩)
-  have hpl : (resPCN cc FB dst room xMax lB Yt Rt).pre.length = lD + 11 := by
-    simp [resPCN, hlD, cc.des_length, hrgLen]
-  have hsl : (resPCN cc FB dst room xMax lB Yt Rt).suf.length = 7 + (2 + lS) := by
-    simp [resPCN, hlS, cc.ser_length, pairLoadCode, serPreCode]; omega
-  refine ⟨c0, cc.tD + 11, 7 + tSH, hw', fun c => execs (resGlue FB) (gD c),
-    fun c => gH (execs (pairLoadCode dst) c), HB, fun c => ∃ v, FDG v c, hload, le_rfl,
-    by simp [resPCN]; omega, ?_, hframe, ?_, ?_⟩
-  · rw [hpl]
-    exact block_mono hP (fun _ _ h => h) (fun _ _ _ _ _ _ => trivial) le_rfl
-  · rw [hpl, hsl]
-    exact block_mono hSfx (fun _ _ h => h) (fun _ _ _ _ _ _ => trivial) le_rfl
-  · intro tm htm v c' hpc hvD hvG
-    rw [hpl] at hpc
-    have hvD' := frameDiscipline_mono hvD htm
-    have hv' : FDG v c' := ⟨hvD', hvG⟩
-    obtain ⟨_, hbound, -, hR1, hSt, hHB⟩ := hFD v c' hvD'
-    obtain ⟨_, _, g3, _, g5⟩ := pairLoadCode_exec dst c'
-    obtain ⟨-, -, hHpost⟩ := (det_post hSfx (c := c') hpc ⟨v, hv'⟩).2
-    obtain ⟨o1, o2, o3, o4, _, o6, o7⟩ :=
-      hHpost v.1 (hPout v hvG) hR1 (by rw [g3]; exact hHB) (by rw [g3]; omega) hWH trivial
-    refine ⟨⟨v, hv'⟩, o2, o3, hOut _ v hvG o1, ?_⟩
-    simp only [InvN, haltSnap]
-    rw [o4, g3, o6]
-    refine ⟨hHB, hbound, ?_⟩
-    exact Repr_stable w enc (fun a _ ha => by rw [o7 a (by rw [g3]; exact ha), g5]) σ v.2 _ hSt
+      hPout v hvG, by rw [g1, g3, g5, d1]; exact x3, by rw [g3]; omega, by rw [g3]; omega⟩
+  · intro v c' cH ⟨d1, d2, d3, ⟨_, _, _, _, x4⟩, _⟩ hvG o1 o4 o6 o7
+    have he1 : (execs (resGlue FB) (gD c0)).data.regs regFp = FB := e1
+    have he2 : (execs (resGlue FB) (gD c0)).data.regs regHp = (gD c0).data.regs regHp := e2
+    rw [he1] at d1 x4; rw [he2] at d2 d3; dsimp only [resPCN] at x4
+    dsimp only [cD] at hD1 hD2
+    obtain ⟨_, g2, g3, _, g5⟩ := pairLoadCode_exec dst c'
+    refine ⟨hOut _ v hvG o1, ?_⟩
+    simp only [InvN, haltSnap]; rw [o4, g3, o6]
+    exact ⟨by omega, by omega,
+      Repr_stable w enc (fun a _ ha => by rw [o7 a (by rw [g3]; exact ha), g5]) σ v.2 _
+        (by rw [g2, d1]; exact x4)⟩
 
 /-- **Two-stage `finish` codec obligation (`DesSerOKG`) for `fin2PCN`**, requiring only
 `Fits w (Hmax HB Δ Q + cc.tS)` and `2 < dst`. -/
@@ -3697,49 +3456,35 @@ theorem desSerOKG_fin2N (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den 
   have h2 := blockAt_cons_right h1 (o' := lD + 11) (by simp [hfgLen])
   have h3 := blockAt_cons_right h2 (o' := lD + 11 + lB) (by simp [hlB])
   have h4 := blockAt_cons_right h3 (o' := lD + 11 + lB + 3) (by simp [finLoadCode])
-  have hfg : BlockAt P lD (finGlue FB) := h1.left
-  have hld : BlockAt P (lD + 11 + lB) (finLoadCode dst) := h3.left
-  have hpre : BlockAt P (lD + 11 + lB + 3) serPreCode := h4.left
   obtain ⟨_, hHB0, hFB⟩ := hL
   obtain ⟨hinv1, hinv2, hinv3⟩ := hinv
-  set Hm := Hmax HB Δ Q
-  have hFm : Fits w Hm := fits_mono hWH (by omega)
+  have hFm : Fits w (Hmax HB Δ Q) := fits_mono hWH (by omega)
   have hk1 : (Q - k + 1) * Δ + Δ ≤ (Q + 2) * Δ := by
     rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right _ (by omega)
-  have hHm' : Hm = HB + (Q + 2) * Δ := rfl
+  have hHm' : Hmax HB Δ Q = HB + (Q + 2) * Δ := rfl
   have hload := ramLoad_eq w HB snap bs hin (fits_mono hFm (by omega))
   set c0 := loadCfg w snap bs
   obtain ⟨gD, hD⟩ := hDes bs (b, y) hby
-  have hFG := straight_spec (spec := wireSpec I) w M P (finGlue FB) lD hfg
+  have hFG := straight_spec (spec := wireSpec I) w M P (finGlue FB) lD h1.left
   rw [hfgLen, ← Nat.zero_add lD] at hFG
   have hhp0 : c0.data.regs regHp = snap.data.regs regHp := rfl
   have hst0 : c0.data.regs regSt = snap.data.regs regSt := rfl
-  have hDpre : DesPre w HB cc.tD bs c0 := by
-    refine ⟨fun i hi => writeWords_input_lt _ bs w i hi, hin.2, hHB0, by omega, ?_⟩
-    exact fits_mono hWH (by omega)
+  have hDpre : DesPre w HB cc.tD bs c0 :=
+    ⟨fun i hi => writeWords_input_lt _ bs w i hi, hin.2, hHB0, by omega, fits_mono hWH (by omega)⟩
   have hP := det_seq_block
     (block_mono hD (Pre' := fun c => c = c0)
       (Post' := fun _ cD => DesPost w enc HB cc.tD (.prod Bt Yt) (b, y) c0 cD)
       (fun _ _ h => by subst h; exact hDpre) (fun _ _ _ h _ hp => by subst h; exact hp) le_rfl)
-    hFG
-    (fun c _ _ _ hDp =>
-      finGlue_safe w FB (gD c) (fits_mono hFm (by omega))
-        (by
-          have h1 := hDp.1.2.2.1
-          have h2 := hDp.2.2.1
-          rw [hhp0] at h2
+    hFG (fun c _ _ _ hDp => finGlue_safe w FB (gD c) (fits_mono hFm (by omega))
+      (by have h1 := hDp.1.2.2.1; have h2 := hDp.2.2.1; rw [hhp0] at h2
           exact fits_mono hFm (by omega)))
-  obtain ⟨hr, hD1, hD2, hDm, hDst⟩ :=
+  obtain ⟨⟨xr0, xr1, xr2, xrA, xrB⟩, hD1, hD2, hDm, hDst⟩ :=
     (det_post hP (c := c0) (Computational.Proofs.WordRAM.Compile.PhaseSim.ramLoad_pc hload) rfl).2.1
   set cD := gD c0
   set c1 := execs (finGlue FB) cD
-  rw [hhp0] at hD1 hD2 hDm
-  rw [hst0] at hDst
-  obtain ⟨xr0, xr1, xr2, xrA, xrB⟩ := hr
-  have hmD : ∀ a, HB ≤ a → a < snap.data.regs regHp → cD.data.mem a = snap.data.mem a := by
-    intro a ha0 ha
-    rw [hDm a ha]
-    exact writeWords_input_ge _ bs w a (by have := hin.2; omega)
+  rw [hhp0] at hD1 hD2 hDm; rw [hst0] at hDst
+  have hmD : ∀ a, HB ≤ a → a < snap.data.regs regHp → cD.data.mem a = snap.data.mem a :=
+    fun a ha0 ha => by rw [hDm a ha]; exact writeWords_input_ge _ bs w a (by have := hin.2; omega)
   obtain ⟨e1, e2, e3, e4⟩ := finGlue_exec FB cD
   rw [hDst] at e3 e4
   obtain ⟨u0, u1, u2, u3⟩ := upd3_apply cD.data.mem (snap.data.regs regSt)
@@ -3764,60 +3509,28 @@ theorem desSerOKG_fin2N (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den 
       c1.data.regs regFp + dst + room ≤ HB ∧ HB ≤ c1.data.regs regHp ∧
       Fits w (c1.data.regs regHp + tB) ∧ EnvFitsW w enc (.cons s (.cons b (.cons y .nil)))
     rw [e1, e2]
-    refine ⟨⟨hsA, hbA, hyA, trivial⟩, ?_, hHB0, by omega, by omega, fits_mono hFm (by omega),
+    refine ⟨⟨hsA, hbA, hyA, trivial⟩, fun o ho => by simp at ho; omega, hHB0, by omega, by omega,
+      fits_mono hFm (by omega),
       ⟨Repr_valFitsW w enc _ _ _ σ s _ hsA, Repr_valFitsW w enc _ _ _ Bt b _ hbA,
        Repr_valFitsW w enc _ _ _ Yt y _ hyA, trivial⟩⟩
-    intro o ho; simp at ho; omega
-  have hL1 := straight_spec (spec := wireSpec I) w M P (finLoadCode dst) (lD + 11 + lB) hld
-  have hlen3 : (finLoadCode dst).length = 3 := rfl
-  rw [hlen3] at hL1
-  obtain ⟨tSH, hw', gH, hSH_le, hH⟩ := serHaltNat_spec (spec := wireSpec I) w M enc P
-    (lD + 11 + lB + 3) lS HB Hm cc.tS Ot P_out (fun _ => True) (fun _ _ => trivial) Out hpre hser
-  let FDG : Ot.denote → RAMCfg numRegs → Prop := fun v c' =>
-    FrameDiscipline w enc Ot HB dst room tB c1 v c' ∧
-      v ∈ gsupp I A (wireEval cm (.cons s (.cons b (.cons y .nil))))
-  have hFD : ∀ v c', FrameDiscipline w enc Ot HB dst room tB c1 v c' →
-      SafeAll w (finLoadCode dst) c' ∧
-      Repr w enc HB ((execs (finLoadCode dst) c').data.regs regHp)
-        (execs (finLoadCode dst) c').data.mem Ot v
-        ((execs (finLoadCode dst) c').data.regs regX) ∧
-      HB ≤ c'.data.regs regHp ∧ c'.data.regs regHp ≤ Hm := by
-    intro v c' ⟨d1, d2, d3, d4, _⟩
-    have hpc1' : c1.data.regs regFp = FB := e1
-    have hhc1 : c1.data.regs regHp = cD.data.regs regHp := e2
-    simp only [hpc1', hhc1] at d1 d2 d3 d4
-    obtain ⟨g1, _, g3, _, g5⟩ := finLoadCode_exec dst c'
-    refine ⟨finLoadCode_safe w dst c' (fits_mono hFm (by omega))
-        (by rw [d1]; exact fits_mono hFm (by omega)),
-      by rw [g1, g3, g5, d1]; exact d4,
-      by omega, by omega⟩
-  have hSfx := det_seq_block (block_mono hL1 (Pre' := fun c => ∃ v, FDG v c)
-      (fun c _ h => (hFD h.choose c h.choose_spec.1).1) (fun _ _ _ _ _ h => h) le_rfl) hH (by
-    rintro c - ⟨v, hvD, hvG⟩ - -
-    obtain ⟨-, hR1, hHB, hHm1⟩ := hFD v c hvD
-    obtain ⟨_, _, g3, _, _⟩ := finLoadCode_exec dst c
-    exact ⟨v, hPout v hvG, hR1, by rw [g3]; exact hHB, by rw [g3]; exact hHm1, hWH, trivial⟩)
-  have hpl : (fin2PCN cc FB dst room xMax lB Bt Yt Ot).pre.length = lD + 11 := by
-    simp [fin2PCN, hlD, cc.des_length, hfgLen]
-  have hsl : (fin2PCN cc FB dst room xMax lB Bt Yt Ot).suf.length = 3 + (2 + lS) := by
-    simp [fin2PCN, hlS, cc.ser_length, finLoadCode, serPreCode]; omega
-  refine ⟨c0, cc.tD + 11, 3 + tSH, hw', fun c => execs (finGlue FB) (gD c),
-    fun c => gH (execs (finLoadCode dst) c), HB, fun c => ∃ v, FDG v c, hload, le_rfl,
-    by simp [fin2PCN]; omega, ?_, hframe, ?_, ?_⟩
-  · rw [hpl]
-    exact block_mono hP (fun _ _ h => h) (fun _ _ _ _ _ _ => trivial) le_rfl
-  · rw [hpl, hsl]
-    exact block_mono hSfx (fun _ _ h => h) (fun _ _ _ _ _ _ => trivial) le_rfl
-  · intro tm htm v c' hpc hvD hvG
-    rw [hpl] at hpc
-    have hvD' := frameDiscipline_mono hvD htm
-    have hv' : FDG v c' := ⟨hvD', hvG⟩
-    obtain ⟨-, hR1, hHB, hHm1⟩ := hFD v c' hvD'
-    obtain ⟨_, _, g3, _, _⟩ := finLoadCode_exec dst c'
-    obtain ⟨-, -, hHpost⟩ := (det_post hSfx (c := c') hpc ⟨v, hv'⟩).2
-    obtain ⟨o1, o2, o3, -, -, -, -⟩ :=
-      hHpost v (hPout v hvG) hR1 (by rw [g3]; exact hHB) (by rw [g3]; exact hHm1) hWH trivial
-    exact ⟨⟨v, hv'⟩, o2, o3, hOut _ v hvG o1⟩
+  refine desSerOKG_of_pre_ld_ser w M enc A (fin2PCN cc FB dst room xMax lB Bt Yt Ot) P
+    (lD + 11) lB 3 lS HB (Hmax HB Δ Q) (cc.tD + 11) tB cc.tS (finLoadCode dst) snap bs cm
+    (.cons s (.cons b (.cons y .nil))) id _ P_out Out id c0
+    (fun c => execs (finGlue FB) (gD c)) rfl rfl
+    (by simp [fin2PCN, hlD, cc.des_length, hfgLen])
+    (by simp [fin2PCN, hlS, cc.ser_length, finLoadCode, serPreCode]; omega)
+    rfl le_rfl (by simp [fin2PCN]) hWH hload
+    (block_mono hP (fun _ _ h => h) (fun _ _ _ _ _ _ => trivial) le_rfl)
+    hframe h3.left h4.left hser ?_ (fun v _ _ _ hvG o1 _ _ _ => hOut _ v hvG o1)
+  intro v c' ⟨d1, d2, d3, d4, _⟩ hvG
+  have he1 : (execs (finGlue FB) (gD c0)).data.regs regFp = FB := e1
+  have he2 : (execs (finGlue FB) (gD c0)).data.regs regHp = (gD c0).data.regs regHp := e2
+  rw [he1] at d1 d4; rw [he2] at d2 d3; dsimp only [fin2PCN] at d4
+  dsimp only [cD] at hD1 hD2
+  obtain ⟨g1, _, g3, _, g5⟩ := finLoadCode_exec dst c'
+  exact ⟨finLoadCode_safe w dst c' (fits_mono hFm (by omega))
+      (by rw [d1]; exact fits_mono hFm (by omega)),
+    hPout v hvG, by rw [g1, g3, g5, d1]; exact d4, by rw [g3]; omega, by rw [g3]; omega⟩
 
 /-- **`handlePre` codec obligation (`DesSerOKG`) for `prePCN`** (no `shift1Code` and no `serPostCode`,
 because `cc.ser (.sum Rt Ct)` directly emits `false :: resp` on `.inl` and `true :: chBits` on
@@ -3871,88 +3584,33 @@ theorem desSerOKG_preN (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b
   have h2 := blockAt_cons_right h1 (o' := lD + 5) (by simp [stStoreCode])
   have h3 := blockAt_cons_right h2 (o' := lD + 5 + lB) (by simp [hlB])
   have h4 := blockAt_cons_right h3 (o' := lD + 5 + lB + 15) (by simp [hplLen])
-  have hst : BlockAt P lD (stStoreCode FB) := h1.left
-  have hld : BlockAt P (lD + 5 + lB) (preLoadCode dst) := h3.left
-  have hpre : BlockAt P (lD + 5 + lB + 15) serPreCode := h4.left
-  obtain ⟨hdst, hHB0, hFB⟩ := hL
-  obtain ⟨hinv1, hinv2, hinv3⟩ := hinv
-  set Hm := Hmax HB Δ Q
-  have hFm : Fits w Hm := fits_mono hWH (by omega)
+  have ⟨hdst, _, hFB⟩ := hL
+  obtain ⟨gD, hload, hP, hframe, f1, f3, f4, _⟩ :=
+    desStore_pre_frame w M enc cc FB HB dst room Δ Q tB P InD hWH hL (by omega) hDes h1.left
+      k hkQ snap s hinv bs q hin hq
+  have hFm : Fits w (Hmax HB Δ Q) := fits_mono hWH (by omega)
   have hk1a : (Q - k + 1) * Δ + Δ ≤ (Q - k₁ + 1) * Δ := by
     rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right _ (by omega)
   have hk1b : (Q - k₁ + 1) * Δ ≤ (Q + 2) * Δ := Nat.mul_le_mul_right _ (by omega)
   have hk2a : (Q - k + 1) * Δ + Δ ≤ (Q - k₂ + 1) * Δ := by
     rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right _ (by omega)
   have hk2b : (Q - k₂ + 1) * Δ ≤ (Q + 2) * Δ := Nat.mul_le_mul_right _ (by omega)
-  have hHm' : Hm = HB + (Q + 2) * Δ := rfl
-  have hload := ramLoad_eq w HB snap bs hin (fits_mono hFm (by omega))
-  set c0 := loadCfg w snap bs
-  obtain ⟨gD, hD⟩ := hDes bs q hq
-  have hP := desStore_spec w M enc P 0 lD FB HB cc.tD Qt bs q (by simpa using hD)
-    (by simpa using hst) (fits_mono hFm (by omega))
-  have hhp0 : c0.data.regs regHp = snap.data.regs regHp := rfl
-  have hDpre : DesPre w HB cc.tD bs c0 := by
-    refine ⟨fun i hi => writeWords_input_lt _ bs w i hi, hin.2, hHB0, by omega, ?_⟩
-    exact fits_mono hWH (by omega)
-  obtain ⟨_, hPpost, -⟩ := det_post hP (c := c0) rfl hDpre
-  set cD := gD c0
-  set c1 := execs (stStoreCode FB) cD
-  obtain ⟨f1, f2, f3, f4, _, f6, f7, f8⟩ :=
-    desStore_facts w enc FB HB cc.tD Qt q c0 hPpost (by omega)
-  have hagree : AgreeOn HB (snap.data.regs regHp) snap.data.mem c1.data.mem := by
-    intro a ha1 ha2
-    rw [f8 a (by omega) (by omega) (by omega)]
-    exact writeWords_input_ge _ bs w a (by have := hin.2; omega)
-  have hs : Repr w enc HB (cD.data.regs regHp) c1.data.mem σ s (c1.data.mem FB) := by
-    rw [f6]
-    exact Repr_transfer w enc hagree (by omega) σ s _ hinv3
-  have hframe : FramePre w enc (.cons s (.cons q .nil) : Env [σ, Qt]) [0, 1] HB dst room tB c1 := by
-    show FrameRepr w enc HB (c1.data.regs regHp) c1.data.mem (c1.data.regs regFp)
-        (.cons s (.cons q .nil)) [0, 1] ∧ (∀ o ∈ [0, 1], o < dst) ∧ 0 < HB ∧
-      c1.data.regs regFp + dst + room ≤ HB ∧ HB ≤ c1.data.regs regHp ∧
-      Fits w (c1.data.regs regHp + tB) ∧ EnvFitsW w enc (.cons s (.cons q .nil))
-    rw [f1, f2]
-    refine ⟨⟨hs, f7, trivial⟩, ?_, hHB0, by omega, by omega, fits_mono hFm (by omega),
-      ⟨Repr_valFitsW w enc _ _ _ σ s _ hs, Repr_valFitsW w enc _ _ _ Qt q _ f7, trivial⟩⟩
-    intro o ho; simp at ho; omega
-  have hL1 := straight_spec (spec := wireSpec I) w M P (preLoadCode dst) (lD + 5 + lB) hld
-  rw [hplLen] at hL1
-  obtain ⟨tSH, hw', gH, hSH_le, hH⟩ := serHaltNat_spec (spec := wireSpec I) w M enc P
-    (lD + 5 + lB + 15) lS HB Hm cc.tS (.sum Rt Ct) P_out (fun _ => True) (fun _ _ => trivial) Out
-    hpre hser
-  let RetT : Ty S := .sum (.prod Rt σ) (.prod Ct (.prod π σ))
-  let stripU : RetT.denote → (Ty.sum Rt Ct).denote
+  have hHm' : Hmax HB Δ Q = HB + (Q + 2) * Δ := rfl
+  have hinv2 : snap.data.regs regHp ≤ HB + (Q - k + 1) * Δ := hinv.2.1
+  let stripU : ((Ty.sum (.prod Rt σ) (.prod Ct (.prod π σ))).denote) → (Ty.sum Rt Ct).denote
     | .inl (r, _) => .inl r
     | .inr (c, _, _) => .inr c
-  let FDG : RetT.denote → RAMCfg numRegs → Prop := fun v c' =>
-    FrameDiscipline w enc RetT HB dst room tB c1 v c' ∧
-      v ∈ gsupp I A (wireEval cm (.cons s (.cons q .nil)))
-  have hFD : ∀ v c', FrameDiscipline w enc RetT HB dst room tB c1 v c' →
-      v ∈ gsupp I A (wireEval cm (.cons s (.cons q .nil))) →
-      SafeAll w (preLoadCode dst) c' ∧
-      P_out (stripU v) ∧
-      Repr w enc HB ((execs (preLoadCode dst) c').data.regs regHp)
-        (execs (preLoadCode dst) c').data.mem (.sum Rt Ct) (stripU v)
-        ((execs (preLoadCode dst) c').data.regs regX) ∧
-      HB ≤ (execs (preLoadCode dst) c').data.regs regHp ∧
-      (execs (preLoadCode dst) c').data.regs regHp ≤ Hm ∧
-      (c'.data.regs regHp + 2 ≤ HB + (Q - k₁ + 1) * Δ) ∧
-      (c'.data.regs regHp + 2 ≤ HB + (Q - k₂ + 1) * Δ) ∧
-      match v with
-      | .inl (_, s') =>
-          Repr w enc HB ((execs (preLoadCode dst) c').data.regs regHp)
-            (execs (preLoadCode dst) c').data.mem σ s'
-            ((execs (preLoadCode dst) c').data.regs regSt)
-      | .inr (_, pv, s') =>
-          Repr w enc HB ((execs (preLoadCode dst) c').data.regs regHp)
-            (execs (preLoadCode dst) c').data.mem (.prod π σ) (pv, s')
-            ((execs (preLoadCode dst) c').data.regs regSt) := by
-    intro v c' ⟨d1, d2, d3, d4, _⟩ hvG
-    have hpc1' : c1.data.regs regFp = FB := f1
-    have hhc1 : c1.data.regs regHp = cD.data.regs regHp := f2
-    simp only [hpc1', hhc1] at d1 d2 d3 d4
-    obtain ⟨g1, g2, g3, _, g5⟩ := preLoadCode_exec dst c'
-    rw [d1] at g2 g5
+  refine desSerOKG_of_pre_ld_ser w M enc A (prePCN cc FB dst room xMax lB Qt Rt Ct) P
+    (lD + 5) lB 15 lS HB (Hmax HB Δ Q) (cc.tD + 5) tB cc.tS (preLoadCode dst) snap bs cm
+    (.cons s (.cons q .nil)) id _ P_out Out stripU (loadCfg w snap bs)
+    (fun c => execs (stStoreCode FB) (gD c)) rfl rfl
+    (by simp [prePCN, hlD, cc.des_length, stStoreCode])
+    (by simp [prePCN, hlS, cc.ser_length, hplLen, serPreCode]; omega)
+    hplLen le_rfl (by simp [prePCN]) hWH hload hP hframe h3.left h4.left hser ?_ ?_
+  · intro v c' ⟨d1, d2, d3, d4, _⟩ hvG
+    rw [f1] at d1 d4; dsimp only [prePCN] at d4
+    obtain ⟨g1, _, g3, _, g5⟩ := preLoadCode_exec dst c'
+    rw [d1] at g5
     set cL := execs (preLoadCode dst) c'
     obtain ⟨u0, u1, u2⟩ := upd2_apply c'.data.mem (c'.data.mem (c'.data.mem (FB + dst)))
       (c'.data.mem (c'.data.mem (c'.data.mem (FB + dst) + 1))) (c'.data.regs regHp)
@@ -3964,65 +3622,46 @@ theorem desSerOKG_preN (w : Nat) (M : RAMMacros) (enc : (b : S.Base) → S.den b
         c'.data.mem (c'.data.mem (c'.data.mem (FB + dst) + 1)) := by
       rw [g5]; exact u1
     rcases v with ⟨r, s'⟩ | ⟨c, pv, s'⟩
-    · obtain ⟨p0, p1, p2, ptag, q0, q1, q2, hrR, hsR⟩ := d4
+    · obtain ⟨p0, p1, p2, ptag, q0, q1, q2, hrR, _⟩ := d4
       refine ⟨preLoadCode_safe w dst c' (fits_mono hFm (by omega))
           (by rw [d1]; exact fits_mono hFm (by omega)) (by rw [d1]; omega) (by rw [d1]; omega)
           (fits_mono hFm (by omega)),
-        hPoutL r s' hvG, ?_, by rw [g3]; omega, by rw [g3]; omega, by omega, by omega, ?_⟩
-      · rw [g1, g3]
-        refine ⟨by omega, by omega, le_rfl, by rw [hmL0, ptag], ?_⟩
-        rw [hmL1]; exact Repr_transfer w enc hagL (by omega) Rt r _ hrR
-      · rw [g3, g2]
-        exact Repr_transfer w enc hagL (by omega) σ s' _ hsR
-    · obtain ⟨p0, p1, p2, ptag, q0, q1, q2, hcR, hpsR⟩ := d4
+        hPoutL r s' hvG, ?_, by rw [g3]; omega, by rw [g3]; omega⟩
+      rw [g1, g3]
+      refine ⟨by omega, by omega, le_rfl, by rw [hmL0, ptag], ?_⟩
+      rw [hmL1]; exact Repr_transfer w enc hagL (by omega) Rt r _ hrR
+    · obtain ⟨p0, p1, p2, ptag, q0, q1, q2, hcR, _⟩ := d4
       refine ⟨preLoadCode_safe w dst c' (fits_mono hFm (by omega))
           (by rw [d1]; exact fits_mono hFm (by omega)) (by rw [d1]; omega) (by rw [d1]; omega)
           (fits_mono hFm (by omega)),
-        hPoutR c pv s' hvG, ?_, by rw [g3]; omega, by rw [g3]; omega, by omega, by omega, ?_⟩
-      · rw [g1, g3]
-        refine ⟨by omega, by omega, le_rfl, by rw [hmL0, ptag], ?_⟩
-        rw [hmL1]; exact Repr_transfer w enc hagL (by omega) Ct c _ hcR
-      · rw [g3, g2]
-        exact Repr_transfer w enc hagL (by omega) (.prod π σ) (pv, s') _ hpsR
-  have hSfx := det_seq_block (block_mono hL1 (Pre' := fun c => ∃ v, FDG v c)
-      (fun c _ h => (hFD h.choose c h.choose_spec.1 h.choose_spec.2).1)
-      (fun _ _ _ _ _ h => h) le_rfl) hH (by
-    rintro c - ⟨v, hvD, hvG⟩ - -
-    obtain ⟨_, hPu, hRu, hHBu, hHmu, _, _, _⟩ := hFD v c hvD hvG
-    exact ⟨stripU v, hPu, hRu, hHBu, hHmu, hWH, trivial⟩)
-  have hpl : (prePCN cc FB dst room xMax lB Qt Rt Ct).pre.length = lD + 5 := by
-    simp [prePCN, hlD, cc.des_length, stStoreCode]
-  have hsl : (prePCN cc FB dst room xMax lB Qt Rt Ct).suf.length = 15 + (2 + lS) := by
-    simp [prePCN, hlS, cc.ser_length, hplLen, serPreCode]; omega
-  refine ⟨c0, cc.tD + 5, 15 + tSH, hw', fun c => execs (stStoreCode FB) (gD c),
-    fun c => gH (execs (preLoadCode dst) c), HB, fun c => ∃ v, FDG v c, hload, le_rfl,
-    by simp [prePCN]; omega, ?_, hframe, ?_, ?_⟩
-  · rw [hpl]
-    exact block_mono hP (fun c _ h => by subst h; exact hDpre) (fun _ _ _ _ _ _ => trivial) le_rfl
-  · rw [hpl, hsl]
-    exact block_mono hSfx (fun _ _ h => h) (fun _ _ _ _ _ _ => trivial) le_rfl
-  · intro tm htm v c' hpc hvD hvG
-    rw [hpl] at hpc
-    have hvD' := frameDiscipline_mono hvD htm
-    have hv' : FDG v c' := ⟨hvD', hvG⟩
-    obtain ⟨_, hPu, hRu, hHBu, hHmu, hbd1, hbd2, hStR⟩ := hFD v c' hvD' hvG
-    obtain ⟨_, _, g3, _, _⟩ := preLoadCode_exec dst c'
-    obtain ⟨-, -, hHpost⟩ := (det_post hSfx (c := c') hpc ⟨v, hv'⟩).2
-    obtain ⟨o1, o2, o3, o4, _, o6, o7⟩ := hHpost (stripU v) hPu hRu hHBu hHmu hWH trivial
-    refine ⟨⟨v, hv'⟩, o2, o3, ?_⟩
+        hPoutR c pv s' hvG, ?_, by rw [g3]; omega, by rw [g3]; omega⟩
+      rw [g1, g3]
+      refine ⟨by omega, by omega, le_rfl, by rw [hmL0, ptag], ?_⟩
+      rw [hmL1]; exact Repr_transfer w enc hagL (by omega) Ct c _ hcR
+  · intro v c' cH ⟨d1, d2, d3, d4, _⟩ hvG o1 o4 o6 o7
+    rw [f1] at d1
+    obtain ⟨_, g2, g3, _, g5⟩ := preLoadCode_exec dst c'
+    rw [d1] at g2 g5
+    set cL := execs (preLoadCode dst) c'
+    obtain ⟨_, _, u2⟩ := upd2_apply c'.data.mem (c'.data.mem (c'.data.mem (FB + dst)))
+      (c'.data.mem (c'.data.mem (c'.data.mem (FB + dst) + 1))) (c'.data.regs regHp)
+    have hagL : AgreeOn HB (c'.data.regs regHp) c'.data.mem cL.data.mem :=
+      fun a _ ha => by rw [g5]; exact u2 a ha
     rcases v with ⟨r, s'⟩ | ⟨c, pv, s'⟩
-    · obtain ⟨resp, hresp1, hresp2⟩ := hOutL _ r s' hvG o1
+    · obtain ⟨_, _, _, _, _, _, _, _, hsR⟩ := d4
+      obtain ⟨resp, hresp1, hresp2⟩ := hOutL _ r s' hvG o1
       refine ⟨resp, hresp1, hresp2, ?_⟩
-      simp only [InvN, haltSnap]
-      rw [o4, o6]
-      refine ⟨hHBu, by rw [g3]; exact hbd1, ?_⟩
-      exact Repr_stable w enc (fun a _ ha => o7 a ha) σ s' _ hStR
-    · obtain ⟨chBits, hch1, hch2⟩ := hOutR _ c pv s' hvG o1
+      simp only [InvN, haltSnap]; rw [o4, o6]
+      refine ⟨by rw [g3]; omega, by rw [g3]; omega,
+        Repr_stable w enc (fun a _ ha => o7 a ha) σ s' _
+          (by rw [g3, g2]; exact Repr_transfer w enc hagL (by omega) σ s' _ hsR)⟩
+    · obtain ⟨_, _, _, _, _, _, _, _, hpsR⟩ := d4
+      obtain ⟨chBits, hch1, hch2⟩ := hOutR _ c pv s' hvG o1
       refine ⟨chBits, hch1, hch2, ?_⟩
-      simp only [InvN, haltSnap]
-      rw [o4, o6]
-      refine ⟨hHBu, by rw [g3]; exact hbd2, ?_⟩
-      exact Repr_stable w enc (fun a _ ha => o7 a ha) (.prod π σ) (pv, s') _ hStR
+      simp only [InvN, haltSnap]; rw [o4, o6]
+      refine ⟨by rw [g3]; omega, by rw [g3]; omega,
+        Repr_stable w enc (fun a _ ha => o7 a ha) (.prod π σ) (pv, s') _
+          (by rw [g3, g2]; exact Repr_transfer w enc hagL (by omega) (.prod π σ) (pv, s') _ hpsR)⟩
 
 end TwoStageNativeCodec
 
@@ -4033,26 +3672,44 @@ section BlockAtNat2
 variable {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
   {κ : Type} {G : OracleSpec κ} {Cd : GameCodec S G} {rIn aIn aOut ch rIn2 out : Ty S}
 
+private theorem blockAt_phase_des (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
+    (pc : Computational.Proofs.WordRAM.Compile.CompileRed.PhaseCode)
+    {Γ : List (Ty S)} {t : Ty S} (cm : Comp O I Γ t)
+    (p0 d g : RAMProgram numRegs) (k : Nat)
+    (hpre : pc.pre = p0 ++ (d ++ g)) (hk : p0.length = k) :
+    BlockAt (compilePhase w E EC pc cm) k d := by
+  have h0 : BlockAt (compilePhase w E EC pc cm) 0
+      (p0 ++ (d ++ (g ++ (compileComp w E EC cm pc.offs pc.dst pc.pre.length ++
+        (pc.suf ++ [.halt pc.ptr pc.len]))))) := by
+    simp only [compilePhase, phaseProg, hpre, List.append_assoc]; exact blockAt_whole _
+  exact (blockAt_cons_right h0 (o' := k) (by omega)).left
+
+private theorem blockAt_phase_ser (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
+    (pc : Computational.Proofs.WordRAM.Compile.CompileRed.PhaseCode)
+    {Γ : List (Ty S)} {t : Ty S} (cm : Comp O I Γ t)
+    (lPre lB lLd : Nat) (ld s : RAMProgram numRegs)
+    (hpre : pc.pre.length = lPre) (hsuf : pc.suf = ld ++ (serPreCode ++ s))
+    (hld : ld.length = lLd)
+    (hl : (compileComp w E EC cm pc.offs pc.dst lPre).length = lB) :
+    BlockAt (compilePhase w E EC pc cm) (lPre + lB + lLd + 2) s := by
+  have h0 : BlockAt (compilePhase w E EC pc cm) 0
+      (pc.pre ++ (compileComp w E EC cm pc.offs pc.dst lPre ++
+        (ld ++ (serPreCode ++ (s ++ [.halt pc.ptr pc.len]))))) := by
+    simp only [compilePhase, phaseProg, hpre, hsuf, List.append_assoc]; exact blockAt_whole _
+  have h1 := blockAt_cons_right h0 (o' := lPre) (by omega)
+  have h2 := blockAt_cons_right h1 (o' := lPre + lB) (by omega)
+  have h3 := blockAt_cons_right h2 (o' := lPre + lB + lLd) (by omega)
+  have h4 := blockAt_cons_right h3 (o' := lPre + lB + lLd + 2) (by simp [serPreCode])
+  exact h4.left
+
 theorem blockAt_rc2_init_des (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out)
     (ccI ccP ccC ccR ccO ccF : CodecCode S) (FB HB dst xI xP xC xR xO xF : Nat) :
     BlockAt (compilePhase w E EC
       (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).init R.init) 1
-      (ccI.des rIn 1) := by
-  set P := compilePhase w E EC
-    (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).init R.init with hP
-  have hpre : (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).init.pre.length =
-      1 + ccI.desLen rIn + 5 := by
-    simp [nativeRC2, initPCN, ccI.des_length, stStoreCode]; omega
-  have h0 : BlockAt P 0 ([.const regHp HB] ++ (ccI.des rIn 1 ++
-      (stStoreCode FB ++ (compileComp w E EC R.init [1] dst (1 + ccI.desLen rIn + 5) ++
-        (pairLoadCode dst ++ (serPreCode ++
-          (ccI.ser aIn (1 + ccI.desLen rIn + 5 + compLen E EC R.init + 7 + 2) ++
-            [.halt regOut regLen]))))))) := by
-    rw [hP, compilePhase, hpre]
-    simp only [phaseProg, nativeRC2, initPCN, List.append_assoc]
-    exact blockAt_whole _
-  exact (blockAt_cons_right h0 (o' := 1) (by simp)).left
+      (ccI.des rIn 1) :=
+  blockAt_phase_des w E EC _ R.init [.const regHp HB] (ccI.des rIn 1) (stStoreCode FB) 1
+    (by simp [nativeRC2, initPCN]) rfl
 
 theorem blockAt_rc2_init_ser (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out)
@@ -4062,50 +3719,18 @@ theorem blockAt_rc2_init_ser (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     BlockAt (compilePhase w E EC
       (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).init R.init)
       (1 + ccI.desLen rIn + 5 + compLen E EC R.init + 7 + 2)
-      (ccI.ser aIn (1 + ccI.desLen rIn + 5 + compLen E EC R.init + 7 + 2)) := by
-  set P := compilePhase w E EC
-    (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).init R.init with hP
-  have hpre : (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).init.pre.length =
-      1 + ccI.desLen rIn + 5 := by
-    simp [nativeRC2, initPCN, ccI.des_length, stStoreCode]; omega
-  have h0 : BlockAt P 0 ([.const regHp HB] ++ (ccI.des rIn 1 ++
-      (stStoreCode FB ++ (compileComp w E EC R.init [1] dst (1 + ccI.desLen rIn + 5) ++
-        (pairLoadCode dst ++ (serPreCode ++
-          (ccI.ser aIn (1 + ccI.desLen rIn + 5 + compLen E EC R.init + 7 + 2) ++
-            [.halt regOut regLen]))))))) := by
-    rw [hP, compilePhase, hpre]
-    simp only [phaseProg, nativeRC2, initPCN, List.append_assoc]
-    exact blockAt_whole _
-  have h1 := blockAt_cons_right h0 (o' := 1) (by simp)
-  have h2 := blockAt_cons_right h1 (o' := 1 + ccI.desLen rIn) (by simp [ccI.des_length])
-  have h3 := blockAt_cons_right h2 (o' := 1 + ccI.desLen rIn + 5) (by simp [stStoreCode])
-  have h4 := blockAt_cons_right h3 (o' := 1 + ccI.desLen rIn + 5 + compLen E EC R.init) (by simp [hl])
-  have h5 := blockAt_cons_right h4 (o' := 1 + ccI.desLen rIn + 5 + compLen E EC R.init + 7)
-    (by simp [pairLoadCode])
-  have h6 := blockAt_cons_right h5 (o' := 1 + ccI.desLen rIn + 5 + compLen E EC R.init + 7 + 2)
-    (by simp [serPreCode])
-  exact h6.left
+      (ccI.ser aIn (1 + ccI.desLen rIn + 5 + compLen E EC R.init + 7 + 2)) :=
+  blockAt_phase_ser w E EC _ R.init (1 + ccI.desLen rIn + 5) (compLen E EC R.init) 7
+    (pairLoadCode dst) _ (by simp [nativeRC2, initPCN, ccI.des_length, stStoreCode]; omega)
+    rfl (by simp [pairLoadCode]) hl
 
 theorem blockAt_rc2_pre_des (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out)
     (ccI ccP ccC ccR ccO ccF : CodecCode S) (FB HB dst xI xP xC xR xO xF : Nat) :
     BlockAt (compilePhase w E EC
       (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).pre R.handlePre) 0
-      (ccP.des Cd.Q 0) := by
-  set P := compilePhase w E EC
-    (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).pre R.handlePre with hP
-  have hpre : (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).pre.pre.length =
-      ccP.desLen Cd.Q + 5 := by
-    simp [nativeRC2, prePCN, ccP.des_length, stStoreCode]
-  have h0 : BlockAt P 0 (ccP.des Cd.Q 0 ++
-      (stStoreCode FB ++ (compileComp w E EC R.handlePre [0, 1] dst (ccP.desLen Cd.Q + 5) ++
-        (preLoadCode dst ++ (serPreCode ++
-          (ccP.ser (.sum Cd.R ch) (ccP.desLen Cd.Q + 5 + compLen E EC R.handlePre + 15 + 2) ++
-            [.halt regOut regLen])))))) := by
-    rw [hP, compilePhase, hpre]
-    simp only [phaseProg, nativeRC2, prePCN, List.append_assoc]
-    exact blockAt_whole _
-  exact h0.left
+      (ccP.des Cd.Q 0) :=
+  blockAt_phase_des w E EC _ R.handlePre [] (ccP.des Cd.Q 0) (stStoreCode FB) 0 rfl rfl
 
 theorem blockAt_rc2_pre_ser (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out)
@@ -4115,49 +3740,18 @@ theorem blockAt_rc2_pre_ser (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     BlockAt (compilePhase w E EC
       (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).pre R.handlePre)
       (ccP.desLen Cd.Q + 5 + compLen E EC R.handlePre + 15 + 2)
-      (ccP.ser (.sum Cd.R ch) (ccP.desLen Cd.Q + 5 + compLen E EC R.handlePre + 15 + 2)) := by
-  set P := compilePhase w E EC
-    (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).pre R.handlePre with hP
-  have hpre : (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).pre.pre.length =
-      ccP.desLen Cd.Q + 5 := by
-    simp [nativeRC2, prePCN, ccP.des_length, stStoreCode]
-  have h0 : BlockAt P 0 (ccP.des Cd.Q 0 ++
-      (stStoreCode FB ++ (compileComp w E EC R.handlePre [0, 1] dst (ccP.desLen Cd.Q + 5) ++
-        (preLoadCode dst ++ (serPreCode ++
-          (ccP.ser (.sum Cd.R ch) (ccP.desLen Cd.Q + 5 + compLen E EC R.handlePre + 15 + 2) ++
-            [.halt regOut regLen])))))) := by
-    rw [hP, compilePhase, hpre]
-    simp only [phaseProg, nativeRC2, prePCN, List.append_assoc]
-    exact blockAt_whole _
-  have h1 := blockAt_cons_right h0 (o' := ccP.desLen Cd.Q) (by simp [ccP.des_length])
-  have h2 := blockAt_cons_right h1 (o' := ccP.desLen Cd.Q + 5) (by simp [stStoreCode])
-  have h3 := blockAt_cons_right h2 (o' := ccP.desLen Cd.Q + 5 + compLen E EC R.handlePre) (by simp [hl])
-  have h4 := blockAt_cons_right h3 (o' := ccP.desLen Cd.Q + 5 + compLen E EC R.handlePre + 15)
-    (by simp [preLoadCode])
-  have h5 := blockAt_cons_right h4 (o' := ccP.desLen Cd.Q + 5 + compLen E EC R.handlePre + 15 + 2)
-    (by simp [serPreCode])
-  exact h5.left
+      (ccP.ser (.sum Cd.R ch) (ccP.desLen Cd.Q + 5 + compLen E EC R.handlePre + 15 + 2)) :=
+  blockAt_phase_ser w E EC _ R.handlePre (ccP.desLen Cd.Q + 5) (compLen E EC R.handlePre) 15
+    (preLoadCode dst) _ (by simp [nativeRC2, prePCN, ccP.des_length, stStoreCode])
+    rfl (by simp [preLoadCode]) hl
 
 theorem blockAt_rc2_cd_des (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out)
     (ccI ccP ccC ccR ccO ccF : CodecCode S) (FB HB dst xI xP xC xR xO xF : Nat) :
     BlockAt (compilePhase w E EC
       (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).cd R.chDone) 0
-      (ccC.des aOut 0) := by
-  set P := compilePhase w E EC
-    (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).cd R.chDone with hP
-  have hpre : (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).cd.pre.length =
-      ccC.desLen aOut + 5 := by
-    simp [nativeRC2, cdPCN, ccC.des_length, stStoreCode]
-  have h0 : BlockAt P 0 (ccC.des aOut 0 ++
-      (stStoreCode FB ++ (compileComp w E EC R.chDone [0, 1] dst (ccC.desLen aOut + 5) ++
-        (cdLoadCode dst ++ (serPreCode ++
-          (ccC.ser ch (ccC.desLen aOut + 5 + compLen E EC R.chDone + 4 + 2) ++
-            [.halt regOut regLen])))))) := by
-    rw [hP, compilePhase, hpre]
-    simp only [phaseProg, nativeRC2, cdPCN, List.append_assoc]
-    exact blockAt_whole _
-  exact h0.left
+      (ccC.des aOut 0) :=
+  blockAt_phase_des w E EC _ R.chDone [] (ccC.des aOut 0) (stStoreCode FB) 0 rfl rfl
 
 theorem blockAt_rc2_cd_ser (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out)
@@ -4167,49 +3761,18 @@ theorem blockAt_rc2_cd_ser (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     BlockAt (compilePhase w E EC
       (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).cd R.chDone)
       (ccC.desLen aOut + 5 + compLen E EC R.chDone + 4 + 2)
-      (ccC.ser ch (ccC.desLen aOut + 5 + compLen E EC R.chDone + 4 + 2)) := by
-  set P := compilePhase w E EC
-    (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).cd R.chDone with hP
-  have hpre : (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).cd.pre.length =
-      ccC.desLen aOut + 5 := by
-    simp [nativeRC2, cdPCN, ccC.des_length, stStoreCode]
-  have h0 : BlockAt P 0 (ccC.des aOut 0 ++
-      (stStoreCode FB ++ (compileComp w E EC R.chDone [0, 1] dst (ccC.desLen aOut + 5) ++
-        (cdLoadCode dst ++ (serPreCode ++
-          (ccC.ser ch (ccC.desLen aOut + 5 + compLen E EC R.chDone + 4 + 2) ++
-            [.halt regOut regLen])))))) := by
-    rw [hP, compilePhase, hpre]
-    simp only [phaseProg, nativeRC2, cdPCN, List.append_assoc]
-    exact blockAt_whole _
-  have h1 := blockAt_cons_right h0 (o' := ccC.desLen aOut) (by simp [ccC.des_length])
-  have h2 := blockAt_cons_right h1 (o' := ccC.desLen aOut + 5) (by simp [stStoreCode])
-  have h3 := blockAt_cons_right h2 (o' := ccC.desLen aOut + 5 + compLen E EC R.chDone) (by simp [hl])
-  have h4 := blockAt_cons_right h3 (o' := ccC.desLen aOut + 5 + compLen E EC R.chDone + 4)
-    (by simp [cdLoadCode, finLoadCode])
-  have h5 := blockAt_cons_right h4 (o' := ccC.desLen aOut + 5 + compLen E EC R.chDone + 4 + 2)
-    (by simp [serPreCode])
-  exact h5.left
+      (ccC.ser ch (ccC.desLen aOut + 5 + compLen E EC R.chDone + 4 + 2)) :=
+  blockAt_phase_ser w E EC _ R.chDone (ccC.desLen aOut + 5) (compLen E EC R.chDone) 4
+    (cdLoadCode dst) _ (by simp [nativeRC2, cdPCN, ccC.des_length, stStoreCode])
+    rfl (by simp [cdLoadCode, finLoadCode]) hl
 
 theorem blockAt_rc2_res_des (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out)
     (ccI ccP ccC ccR ccO ccF : CodecCode S) (FB HB dst xI xP xC xR xO xF : Nat) :
     BlockAt (compilePhase w E EC
       (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).res R.resume) 0
-      (ccR.des rIn2 0) := by
-  set P := compilePhase w E EC
-    (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).res R.resume with hP
-  have hpre : (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).res.pre.length =
-      ccR.desLen rIn2 + 11 := by
-    simp [nativeRC2, resPCN, ccR.des_length]; rfl
-  have h0 : BlockAt P 0 (ccR.des rIn2 0 ++
-      (resGlue FB ++ (compileComp w E EC R.resume [0, 1, 2] dst (ccR.desLen rIn2 + 11) ++
-        (pairLoadCode dst ++ (serPreCode ++
-          (ccR.ser Cd.R (ccR.desLen rIn2 + 11 + compLen E EC R.resume + 7 + 2) ++
-            [.halt regOut regLen])))))) := by
-    rw [hP, compilePhase, hpre]
-    simp only [phaseProg, nativeRC2, resPCN, List.append_assoc]
-    exact blockAt_whole _
-  exact h0.left
+      (ccR.des rIn2 0) :=
+  blockAt_phase_des w E EC _ R.resume [] (ccR.des rIn2 0) (resGlue FB) 0 rfl rfl
 
 theorem blockAt_rc2_res_ser (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out)
@@ -4219,49 +3782,18 @@ theorem blockAt_rc2_res_ser (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     BlockAt (compilePhase w E EC
       (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).res R.resume)
       (ccR.desLen rIn2 + 11 + compLen E EC R.resume + 7 + 2)
-      (ccR.ser Cd.R (ccR.desLen rIn2 + 11 + compLen E EC R.resume + 7 + 2)) := by
-  set P := compilePhase w E EC
-    (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).res R.resume with hP
-  have hpre : (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).res.pre.length =
-      ccR.desLen rIn2 + 11 := by
-    simp [nativeRC2, resPCN, ccR.des_length]; rfl
-  have h0 : BlockAt P 0 (ccR.des rIn2 0 ++
-      (resGlue FB ++ (compileComp w E EC R.resume [0, 1, 2] dst (ccR.desLen rIn2 + 11) ++
-        (pairLoadCode dst ++ (serPreCode ++
-          (ccR.ser Cd.R (ccR.desLen rIn2 + 11 + compLen E EC R.resume + 7 + 2) ++
-            [.halt regOut regLen])))))) := by
-    rw [hP, compilePhase, hpre]
-    simp only [phaseProg, nativeRC2, resPCN, List.append_assoc]
-    exact blockAt_whole _
-  have h1 := blockAt_cons_right h0 (o' := ccR.desLen rIn2) (by simp [ccR.des_length])
-  have h2 := blockAt_cons_right h1 (o' := ccR.desLen rIn2 + 11) (by rfl)
-  have h3 := blockAt_cons_right h2 (o' := ccR.desLen rIn2 + 11 + compLen E EC R.resume) (by simp [hl])
-  have h4 := blockAt_cons_right h3 (o' := ccR.desLen rIn2 + 11 + compLen E EC R.resume + 7)
-    (by simp [pairLoadCode])
-  have h5 := blockAt_cons_right h4 (o' := ccR.desLen rIn2 + 11 + compLen E EC R.resume + 7 + 2)
-    (by simp [serPreCode])
-  exact h5.left
+      (ccR.ser Cd.R (ccR.desLen rIn2 + 11 + compLen E EC R.resume + 7 + 2)) :=
+  blockAt_phase_ser w E EC _ R.resume (ccR.desLen rIn2 + 11) (compLen E EC R.resume) 7
+    (pairLoadCode dst) _ (by simp [nativeRC2, resPCN, ccR.des_length]; rfl)
+    rfl (by simp [pairLoadCode]) hl
 
 theorem blockAt_rc2_post_des (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out)
     (ccI ccP ccC ccR ccO ccF : CodecCode S) (FB HB dst xI xP xC xR xO xF : Nat) :
     BlockAt (compilePhase w E EC
       (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).post R.handlePost) 0
-      (ccO.des Cd.Q 0) := by
-  set P := compilePhase w E EC
-    (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).post R.handlePost with hP
-  have hpre : (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).post.pre.length =
-      ccO.desLen Cd.Q + 5 := by
-    simp [nativeRC2, handlePCN, ccO.des_length, stStoreCode]
-  have h0 : BlockAt P 0 (ccO.des Cd.Q 0 ++
-      (stStoreCode FB ++ (compileComp w E EC R.handlePost [0, 1] dst (ccO.desLen Cd.Q + 5) ++
-        (pairLoadCode dst ++ (serPreCode ++
-          (ccO.ser Cd.R (ccO.desLen Cd.Q + 5 + compLen E EC R.handlePost + 7 + 2) ++
-            [.halt regOut regLen])))))) := by
-    rw [hP, compilePhase, hpre]
-    simp only [phaseProg, nativeRC2, handlePCN, List.append_assoc]
-    exact blockAt_whole _
-  exact h0.left
+      (ccO.des Cd.Q 0) :=
+  blockAt_phase_des w E EC _ R.handlePost [] (ccO.des Cd.Q 0) (stStoreCode FB) 0 rfl rfl
 
 theorem blockAt_rc2_post_ser (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out)
@@ -4271,49 +3803,18 @@ theorem blockAt_rc2_post_ser (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     BlockAt (compilePhase w E EC
       (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).post R.handlePost)
       (ccO.desLen Cd.Q + 5 + compLen E EC R.handlePost + 7 + 2)
-      (ccO.ser Cd.R (ccO.desLen Cd.Q + 5 + compLen E EC R.handlePost + 7 + 2)) := by
-  set P := compilePhase w E EC
-    (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).post R.handlePost with hP
-  have hpre : (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).post.pre.length =
-      ccO.desLen Cd.Q + 5 := by
-    simp [nativeRC2, handlePCN, ccO.des_length, stStoreCode]
-  have h0 : BlockAt P 0 (ccO.des Cd.Q 0 ++
-      (stStoreCode FB ++ (compileComp w E EC R.handlePost [0, 1] dst (ccO.desLen Cd.Q + 5) ++
-        (pairLoadCode dst ++ (serPreCode ++
-          (ccO.ser Cd.R (ccO.desLen Cd.Q + 5 + compLen E EC R.handlePost + 7 + 2) ++
-            [.halt regOut regLen])))))) := by
-    rw [hP, compilePhase, hpre]
-    simp only [phaseProg, nativeRC2, handlePCN, List.append_assoc]
-    exact blockAt_whole _
-  have h1 := blockAt_cons_right h0 (o' := ccO.desLen Cd.Q) (by simp [ccO.des_length])
-  have h2 := blockAt_cons_right h1 (o' := ccO.desLen Cd.Q + 5) (by simp [stStoreCode])
-  have h3 := blockAt_cons_right h2 (o' := ccO.desLen Cd.Q + 5 + compLen E EC R.handlePost) (by simp [hl])
-  have h4 := blockAt_cons_right h3 (o' := ccO.desLen Cd.Q + 5 + compLen E EC R.handlePost + 7)
-    (by simp [pairLoadCode])
-  have h5 := blockAt_cons_right h4 (o' := ccO.desLen Cd.Q + 5 + compLen E EC R.handlePost + 7 + 2)
-    (by simp [serPreCode])
-  exact h5.left
+      (ccO.ser Cd.R (ccO.desLen Cd.Q + 5 + compLen E EC R.handlePost + 7 + 2)) :=
+  blockAt_phase_ser w E EC _ R.handlePost (ccO.desLen Cd.Q + 5) (compLen E EC R.handlePost) 7
+    (pairLoadCode dst) _ (by simp [nativeRC2, handlePCN, ccO.des_length, stStoreCode])
+    rfl (by simp [pairLoadCode]) hl
 
 theorem blockAt_rc2_fin_des (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out)
     (ccI ccP ccC ccR ccO ccF : CodecCode S) (FB HB dst xI xP xC xR xO xF : Nat) :
     BlockAt (compilePhase w E EC
       (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).fin R.finish) 0
-      (ccF.des (.prod aOut rIn2) 0) := by
-  set P := compilePhase w E EC
-    (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).fin R.finish with hP
-  have hpre : (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).fin.pre.length =
-      ccF.desLen (.prod aOut rIn2) + 11 := by
-    simp [nativeRC2, fin2PCN, ccF.des_length]; rfl
-  have h0 : BlockAt P 0 (ccF.des (.prod aOut rIn2) 0 ++
-      (finGlue FB ++ (compileComp w E EC R.finish [0, 1, 2] dst (ccF.desLen (.prod aOut rIn2) + 11) ++
-        (finLoadCode dst ++ (serPreCode ++
-          (ccF.ser out (ccF.desLen (.prod aOut rIn2) + 11 + compLen E EC R.finish + 3 + 2) ++
-            [.halt regOut regLen])))))) := by
-    rw [hP, compilePhase, hpre]
-    simp only [phaseProg, nativeRC2, fin2PCN, List.append_assoc]
-    exact blockAt_whole _
-  exact h0.left
+      (ccF.des (.prod aOut rIn2) 0) :=
+  blockAt_phase_des w E EC _ R.finish [] (ccF.des (.prod aOut rIn2) 0) (finGlue FB) 0 rfl rfl
 
 theorem blockAt_rc2_fin_ser (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     (R : TwoStageCostedReduction O I G Cd rIn aIn aOut ch rIn2 out)
@@ -4323,30 +3824,10 @@ theorem blockAt_rc2_fin_ser (w : Nat) (E : ExtCode O) (EC : ExtCodeC O I)
     BlockAt (compilePhase w E EC
       (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).fin R.finish)
       (ccF.desLen (.prod aOut rIn2) + 11 + compLen E EC R.finish + 3 + 2)
-      (ccF.ser out (ccF.desLen (.prod aOut rIn2) + 11 + compLen E EC R.finish + 3 + 2)) := by
-  set P := compilePhase w E EC
-    (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).fin R.finish with hP
-  have hpre : (nativeRC2 E EC R ccI ccP ccC ccR ccO ccF FB HB dst xI xP xC xR xO xF).fin.pre.length =
-      ccF.desLen (.prod aOut rIn2) + 11 := by
-    simp [nativeRC2, fin2PCN, ccF.des_length]; rfl
-  have h0 : BlockAt P 0 (ccF.des (.prod aOut rIn2) 0 ++
-      (finGlue FB ++ (compileComp w E EC R.finish [0, 1, 2] dst (ccF.desLen (.prod aOut rIn2) + 11) ++
-        (finLoadCode dst ++ (serPreCode ++
-          (ccF.ser out (ccF.desLen (.prod aOut rIn2) + 11 + compLen E EC R.finish + 3 + 2) ++
-            [.halt regOut regLen])))))) := by
-    rw [hP, compilePhase, hpre]
-    simp only [phaseProg, nativeRC2, fin2PCN, List.append_assoc]
-    exact blockAt_whole _
-  have h1 := blockAt_cons_right h0 (o' := ccF.desLen (.prod aOut rIn2)) (by simp [ccF.des_length])
-  have h2 := blockAt_cons_right h1 (o' := ccF.desLen (.prod aOut rIn2) + 11) (by rfl)
-  have h3 := blockAt_cons_right h2
-    (o' := ccF.desLen (.prod aOut rIn2) + 11 + compLen E EC R.finish) (by simp [hl])
-  have h4 := blockAt_cons_right h3
-    (o' := ccF.desLen (.prod aOut rIn2) + 11 + compLen E EC R.finish + 3) (by simp [finLoadCode])
-  have h5 := blockAt_cons_right h4
-    (o' := ccF.desLen (.prod aOut rIn2) + 11 + compLen E EC R.finish + 3 + 2) (by simp [serPreCode])
-  exact h5.left
-
+      (ccF.ser out (ccF.desLen (.prod aOut rIn2) + 11 + compLen E EC R.finish + 3 + 2)) :=
+  blockAt_phase_ser w E EC _ R.finish (ccF.desLen (.prod aOut rIn2) + 11) (compLen E EC R.finish) 3
+    (finLoadCode dst) _ (by simp [nativeRC2, fin2PCN, ccF.des_length]; rfl)
+    rfl (by simp [finLoadCode]) hl
 end BlockAtNat2
 
 section TwoStageNativeAssembly

@@ -38,12 +38,12 @@ namespace LibsignalBinary.Proofs.Spqr.KdfAuthUpdate
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs
   emp ptsTo ptsToU64 ptsToUninit ptsTo_nil ptsTo_append ptsToUninit_add
   ptsTo_uninit_of_full Reaches bupd_intro sepExists_intro pure_sepConj_intro_left sepConj_elim_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (CALLOC_ALLZEROP_ZERO_MAX MallocngIface freeBlockBudgetSpec
   freeBlockBudgetSpec_frameX16 freeBlockBudgetSpec_frameX30)
 open VerifiedLibraries.Mallocng.Pure (
@@ -141,25 +141,13 @@ definitionally matching `ChunkedRecvDeps.authUpdateCallSpec` and
       ptsTo kPtr dqK k ∗
       heap physAfter slotsAfter
 
-@[simp] theorem authUpdateSpec_frameX16 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr kPtr : BitVec 64) (dqK : Dfrac)
-    (auth : Authenticator) (ep : Epoch) (k : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (authUpdateSpec F heap block selfPtr kPtr dqK auth ep k pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem authUpdateSpec_frameX30 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr kPtr : BitVec 64) (dqK : Dfrac)
-    (auth : Authenticator) (ep : Epoch) (k : List (BitVec 8)) (pa sa pn sln sn : Nat) :
-    (authUpdateSpec F heap block selfPtr kPtr dqK auth ep k pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames authUpdateSpec
 
 private theorem max_malloc_req_lt_pow60 : MAX_MALLOC_REQ < 2 ^ 60 := by decide
 
 private theorem copy32_ldp_stp {bs : List (BitVec 8)} (hbs : bs.length = 32) :
-    leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs 0 32) 0) ++
-      leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs 0 32) 16) = bs := by
+    leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs 0 32) 0) ++
+      leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs 0 32) 16) = bs := by
   rw [leBytes128_readSlice32_0 (by omega), leBytes128_readSlice32_16 (by omega),
     readSlice_append_adj (by omega), readSlice_zero_full hbs]
 
@@ -169,9 +157,9 @@ private theorem copy32_ldp_stp_direct {bs : List (BitVec 8)} (hbs : bs.length = 
   exact copy32_ldp_stp hbs
 
 private theorem read64_leBytes64 (w : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 w) 0 8) 0 = w := by
-  have h : Carbon.Pure.readSlice (leBytes64 w) 0 8 = leBytes64 w := by
-    unfold Carbon.Pure.readSlice Arm64.leBytes64; rfl
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 w) 0 8) 0 = w := by
+  have h : AtomSep.Pure.readSlice (leBytes64 w) 0 8 = leBytes64 w := by
+    unfold AtomSep.Pure.readSlice Arm64.leBytes64; rfl
   rw [h]; simp
 
 private theorem spqrByteVec_buf_to_uninit (bufPtr : BitVec 64) (bs : List (BitVec 8)) (cap : Nat)
@@ -180,8 +168,8 @@ private theorem spqrByteVec_buf_to_uninit (bufPtr : BitVec 64) (bs : List (BitVe
       ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length)) ⊢
       |==> ptsToUninit bufPtr cap := by
   have hd := ptsTo_uninit_of_full bufPtr bs
-  refine Entails.trans (Carbon.sepConj_mono_left _ hd) ?_
-  refine Entails.trans (Carbon.bupd_frame_r _ _) ?_
+  refine Entails.trans (AtomSep.sepConj_mono_left _ hd) ?_
+  refine Entails.trans (AtomSep.bupd_frame_r _ _) ?_
   have hm : (ptsToUninit bufPtr bs.length ∗
       ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length)) =
       ptsToUninit bufPtr cap := by
@@ -228,9 +216,9 @@ private theorem reaches_open_6th {α : Type} {onExit : ProcessOutcome → Prop} 
     Reaches onExit pc (A ∗ B ∗ C ∗ D ∗ E ∗ (∃ₛ x : α, ⌜Q x⌝ ∗ F x) ∗ rest) post := by
   refine Reaches.mono_pre (P' := ∃ₛ x : α, ⌜Q x⌝ ∗ (A ∗ B ∗ C ∗ D ∗ E ∗ F x ∗ rest)) ?_
     (Reaches.exists_left fun x => Reaches.pure_left (hk x))
-  rw [Carbon.sepExists_sepConj_left]
-  simp only [Carbon.sepExists_sepConj_right]
-  exact Carbon.sepExists_mono fun _ => by sep_cancel
+  rw [AtomSep.sepExists_sepConj_left]
+  simp only [AtomSep.sepExists_sepConj_right]
+  exact AtomSep.sepExists_mono fun _ => by sep_cancel
 
 private theorem reaches_pull_pure_6th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {A B C D E rest : SepProp} {P : Prop} {post : BitVec 64 → SepProp}
@@ -246,17 +234,17 @@ private theorem reaches_join_free {onExit : ProcessOutcome → Prop}
     (hsplit : R ⊢ dropped ∗ heap pa_cur sa ∗ frame)
     (hbranches :
       (∀ (pa : Nat) (rb_j : MachineRegs),
-        pa_cur ≤ pa → Carbon.CalleeSavedPreserved rb_cur rb_j →
-        Reaches onExit pc_join (Pctx ∗ Carbon.regsOwn rb_j ∗ kept ∗ heap pa sa ∗ frame) post) →
-      Reaches onExit pc_cur (Pctx ∗ Carbon.regsOwn rb_cur ∗ dropped ∗ heap pa_cur sa ∗ frame) post)
+        pa_cur ≤ pa → AtomSep.CalleeSavedPreserved rb_cur rb_j →
+        Reaches onExit pc_join (Pctx ∗ AtomSep.regsOwn rb_j ∗ kept ∗ heap pa sa ∗ frame) post) →
+      Reaches onExit pc_cur (Pctx ∗ AtomSep.regsOwn rb_cur ∗ dropped ∗ heap pa_cur sa ∗ frame) post)
     (hk : ∀ (pa : Nat) (rb_j : MachineRegs),
-      pa_cur ≤ pa → Carbon.CalleeSavedPreserved rb_cur rb_j →
-      Reaches onExit pc_join (Pctx ∗ Carbon.regsOwn rb_j ∗ kept ∗ heap pa sa ∗ frame) post) :
-    Reaches onExit pc_cur (Pctx ∗ Carbon.regsOwn rb_cur ∗ R) post :=
+      pa_cur ≤ pa → AtomSep.CalleeSavedPreserved rb_cur rb_j →
+      Reaches onExit pc_join (Pctx ∗ AtomSep.regsOwn rb_j ∗ kept ∗ heap pa sa ∗ frame) post) :
+    Reaches onExit pc_cur (Pctx ∗ AtomSep.regsOwn rb_cur ∗ R) post :=
   Reaches.mono_pre (by sep_rw [hsplit]; sep_perm) (hbranches hk)
 
 private theorem callee_saved_gpr_eq {rb0 rb1 : MachineRegs}
-    (hcs : Carbon.CalleeSavedPreserved rb0 rb1) :
+    (hcs : AtomSep.CalleeSavedPreserved rb0 rb1) :
     rb1 = { rb1 with
       sp := rb0.sp, x19 := rb0.x19, x20 := rb0.x20, x21 := rb0.x21,
       x22 := rb0.x22, x23 := rb0.x23, x24 := rb0.x24, x25 := rb0.x25,
@@ -266,8 +254,8 @@ private theorem callee_saved_gpr_eq {rb0 rb1 : MachineRegs}
   subst h19 h20 h21 h22 h23 h24 h25 h26 h27 h28 h29 hsp; rfl
 
 private theorem cs_after_call {a b c d : MachineRegs}
-    (h : Carbon.CalleeSavedPreserved b c)
-    (h1 : Carbon.CalleeSavedPreserved a b := by exact {})
+    (h : AtomSep.CalleeSavedPreserved b c)
+    (h1 : AtomSep.CalleeSavedPreserved a b := by exact {})
     (hx19 : d.x19 = b.x19 := by rfl) (hx20 : d.x20 = b.x20 := by rfl)
     (hx21 : d.x21 = b.x21 := by rfl) (hx22 : d.x22 = b.x22 := by rfl)
     (hx23 : d.x23 = b.x23 := by rfl) (hx24 : d.x24 = b.x24 := by rfl)
@@ -275,7 +263,7 @@ private theorem cs_after_call {a b c d : MachineRegs}
     (hx27 : d.x27 = b.x27 := by rfl) (hx28 : d.x28 = b.x28 := by rfl)
     (hx29 : d.x29 = b.x29 := by rfl) (hsp : d.sp = b.sp := by rfl)
     (hsimd : d.simd = c.simd := by rfl) :
-    Carbon.CalleeSavedPreserved a d := by
+    AtomSep.CalleeSavedPreserved a d := by
   refine h1.trans ⟨hx19, hx20, hx21, hx22, hx23, hx24, hx25, hx26, hx27, hx28, hx29, hsp,
     ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> rw [hsimd]
   · exact h.d8_eq
@@ -341,8 +329,8 @@ private theorem with_authenticator_full {onExit : ProcessOutcome → Prop} {pc :
          else ptsToUninit (mkPtr + BitVec.ofNat 64 auth.macKey.length)
            (mkCap - auth.macKey.length) ∗ block mkPtr mkCap) ∗ R)) ?_ ?_
   · sep_rw [hr]; sep_rw [hmk_split]
-    simp only [Carbon.sepExists_sepConj_left, Carbon.sepExists_sepConj_right]
-    refine Carbon.sepExists_mono fun _ => Carbon.sepExists_mono fun _ => by sep_cancel
+    simp only [AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_right]
+    refine AtomSep.sepExists_mono fun _ => AtomSep.sepExists_mono fun _ => by sep_cancel
   · exact Reaches.exists_left fun rkCap => Reaches.exists_left fun rkPtr =>
       Reaches.pure_left fun ⟨r1, r2, r3, r4, r5, r6⟩ =>
         hk rkCap rkPtr mkCap mkPtr r1 r2 r3 r4 r5 r6 m1 m2 m3 m4 m5 m6
@@ -415,7 +403,7 @@ theorem auth_update_of_slice_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
   subst hx0 hx1 hx2
   dsimp only [authUpdatePhysNeed, authUpdateSlotsNeed] at hpn hsln
   refine with_roData_ptsTo hro_138 rfl (by decide) fun hro138_bnd => ?_
-  refine Reaches.mono_pre (by rw [Carbon.sepConj_assoc]; exact Entails.rfl) ?_
+  refine Reaches.mono_pre (by rw [AtomSep.sepConj_assoc]; exact Entails.rfl) ?_
   refine with_roData_ptsTo hro_0 rfl (by decide) fun hro0_bnd => ?_
   rw [lanon_138_eq_updateLabel, cst32_off0_eq_zeros32]
   have hcode_2 :
@@ -427,12 +415,12 @@ theorem auth_update_of_slice_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
       ((ctx ∗ ptsTo (pl.atomAddr cst32_off0Atom.id) .discarded (List.replicate 32 0#8)) ∗
         ptsTo (pl.atomAddr lanon138Atom.id) .discarded Authenticator.updateLabel) ⊢
         CodeAtomLoaded authUpdateAtom pl := by
-    simp only [Carbon.sepConj_assoc]; exact hcode_2
+    simp only [AtomSep.sepConj_assoc]; exact hcode_2
   -- Unpack `AuthenticatorOwn` (`rkCap`, `rkPtr`, `mkCap`, `mkPtr`)
   refine Reaches.mono_pre (P' :=
       ((ctx ∗ ptsTo (pl.atomAddr cst32_off0Atom.id) .discarded (List.replicate 32 0#8)) ∗
         ptsTo (pl.atomAddr lanon138Atom.id) .discarded Authenticator.updateLabel ∗
-        Carbon.regsOwn rb ∗ Carbon.StackBelow rb.sp sn0) ∗
+        AtomSep.regsOwn rb ∗ AtomSep.StackBelow rb.sp sn0) ∗
       AuthenticatorOwn m.Block rb.x0 .full auth ∗
       (ptsTo rb.x2 dqK k ∗ m.Heap physAvail slotsAvail)) (by sep_cancel) ?_
   refine with_authenticator_full m.Block rb.x0 auth
@@ -441,7 +429,7 @@ theorem auth_update_of_slice_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
   refine Reaches.mono_pre (P' :=
       ((ctx ∗ ptsTo (pl.atomAddr cst32_off0Atom.id) .discarded (List.replicate 32 0#8)) ∗
         ptsTo (pl.atomAddr lanon138Atom.id) .discarded Authenticator.updateLabel) ∗
-      Carbon.regsOwn rb ∗ Carbon.StackBelow rb.sp sn0 ∗
+      AtomSep.regsOwn rb ∗ AtomSep.StackBelow rb.sp sn0 ∗
       ptsToU64 rb.x0 .full (BitVec.ofNat 64 rkCap) ∗
       ptsTo (rb.x0 + 8#64) .full
         (leBytes64 rkPtr ++ leBytes64 (BitVec.ofNat 64 auth.rootKey.length)) ∗
@@ -679,7 +667,7 @@ theorem auth_update_of_slice_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
                 else ptsToUninit (rkPtr + BitVec.ofNat 64 auth.rootKey.length)
                   (rkCap - auth.rootKey.length) ∗ m.Block rkPtr rkCap)) ⊢
               |==> (ptsToUninit rb.x0 16 ∗ ptsToUninit (rb.x0 + 16#64) 8) := by
-            simpa only [hrk_z, hrk_nil, ↓reduceIte, ptsTo_nil, Carbon.sepConj_emp] using hd_hdr0
+            simpa only [hrk_z, hrk_nil, ↓reduceIte, ptsTo_nil, AtomSep.sepConj_emp] using hd_hdr0
           refine Reaches.bupd_left (by sep_rw [hd_rk0]; sep_frame; try exact bupd_intro _) ?_
           rw [show BitVec.ofNat 64 rkCap = 0#64 by rw [hrk_z]]
           sym_steps to 0xf4
@@ -696,7 +684,7 @@ theorem auth_update_of_slice_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
             sym_call (hfree rkPtr rkCap (pa3 - mallocPhysCost 32) sa4)
             exact Reaches.mono_pre (by sep_cancel)
               (hjoin_rk (pa3 - mallocPhysCost 32 + freePhysRefund rkCap) _ (by omega)
-                (cs_after_call ‹Carbon.CalleeSavedPreserved _ _›))
+                (cs_after_call ‹AtomSep.CalleeSavedPreserved _ _›))
       · rw [callee_saved_gpr_eq hcs_rk]
         -- Overwrite `[selfPtr + 0..24]` with `(32, newRootPtr, 32)`
         sym_steps
@@ -749,7 +737,7 @@ theorem auth_update_of_slice_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
                       (mkCap - auth.macKey.length) ∗ m.Block mkPtr mkCap)) ⊢
                   |==> (ptsToUninit (rb.x0 + 24#64) 16 ∗ ptsToUninit ((rb.x0 + 24#64) + 16#64) 8) := by
                 try simp only [BitVec.add_assoc, BitVec.reduceAdd]
-                simpa only [hmk_z, hmk_nil, ↓reduceIte, ptsTo_nil, Carbon.sepConj_emp] using hd_hdr1
+                simpa only [hmk_z, hmk_nil, ↓reduceIte, ptsTo_nil, AtomSep.sepConj_emp] using hd_hdr1
               refine Reaches.bupd_left (by sep_rw [hd_mk0]; sep_frame; try exact bupd_intro _) ?_
               rw [show BitVec.ofNat 64 mkCap = 0#64 by rw [hmk_z]]
               sym_steps to 0x134
@@ -767,7 +755,7 @@ theorem auth_update_of_slice_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
                 sym_call (hfree mkPtr mkCap (pa4 - mallocPhysCost 32) sa5)
                 exact Reaches.mono_pre (by try simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_cancel)
                   (hjoin_mk (pa4 - mallocPhysCost 32 + freePhysRefund mkCap) _ (by omega)
-                    (cs_after_call ‹Carbon.CalleeSavedPreserved _ _›))
+                    (cs_after_call ‹AtomSep.CalleeSavedPreserved _ _›))
           · rw [callee_saved_gpr_eq hcs_mk]
             try simp only [BitVec.add_assoc, BitVec.reduceAdd]
             -- Degrade `kdfOutPtr` (`32 + 32 = 64` B) and free at `+0x14c`
@@ -825,7 +813,7 @@ theorem auth_update_of_slice_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
               sep_rw [hrk_s]; sep_rw [hmk_s]
               sep_rw [hpack_nr]; sep_rw [hpack_nm]
               sep_rw [spqrExactByteVecOwn_to_vec]; sep_rw [spqrExactByteVecOwn_to_vec]
-              try rw [Carbon.sepConj_assoc]
+              try rw [AtomSep.sepConj_assoc]
               exact pure_sepConj_intro_left hself48 (by dsimp only [pa7]; sep_cancel)
             · simp only [hikm_z, ↓reduceIte]
               sym_branch hbr_ikm0
@@ -870,7 +858,7 @@ theorem auth_update_of_slice_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
                 sep_rw [hrk_s]; sep_rw [hmk_s]
                 sep_rw [hpack_nr]; sep_rw [hpack_nm]
                 sep_rw [spqrExactByteVecOwn_to_vec]; sep_rw [spqrExactByteVecOwn_to_vec]
-                try rw [Carbon.sepConj_assoc]
+                try rw [AtomSep.sepConj_assoc]
                 exact pure_sepConj_intro_left hself48 (by dsimp only [pa8]; sep_cancel)
 
 end LibsignalBinary.Proofs.Spqr.KdfAuthUpdate

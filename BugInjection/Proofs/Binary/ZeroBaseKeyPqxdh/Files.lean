@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.ZeroBaseKeyPqxdh.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `ZeroBaseKeyPqxdh`. -/
@@ -19,9 +21,20 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.ZeroBaseKeyPqxdh.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.ZeroBaseKeyPqxdh.FastInputs (
-  zbkFastKgInpA zbkKgFilesA zbkFastKgInpB zbkKgFilesB zbkFastInp0 zbkFiles0
-  zbkFastInp1 zbkFiles1 zbkFastOut1 zbkFastInp2 zbkFiles2 zbkFastOut2
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.ZeroBaseKeyPqxdh.FastInputs (
+  zbkFastKgInpARaw zbkFastKgInpBRaw zbkFastInp0Raw zbkFastInp1Raw zbkFastInp2Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.ZeroBaseKeyPqxdh.FastInputs (
+  zbkKgFilesA zbkKgFilesB zbkFiles0 zbkFiles1 zbkFastOut1 zbkFiles2 zbkFastOut2
+)
+
+def zbkFastKgInpA : Inputs := toCliInputs zbkFastKgInpARaw
+def zbkFastKgInpB : Inputs := toCliInputs zbkFastKgInpBRaw
+def zbkFastInp0 : Inputs := toCliInputs zbkFastInp0Raw
+def zbkFastInp1 : Inputs := toCliInputs zbkFastInp1Raw
+def zbkFastInp2 : Inputs := toCliInputs zbkFastInp2Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.ZeroBaseKeyPqxdh.Files

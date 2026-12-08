@@ -51,26 +51,22 @@ theorem loggedBeforeGap_zero (ev : PQXDHEvent) (i : Nat) (tr : ExecTrace) :
     LoggedBeforeGap 0 ev i tr ↔ PQXDH.LoggedBefore ev i tr :=
   Iff.rfl
 
-def Thm8CaseGap (gIKA gSPK gDH : Nat) (b a : Participant) (ikA spk : Bytes)
-    (i : Nat) (tr : ExecTrace) : Fin 3 → Prop
+def Thm8CaseGap (gIKA gSPK gDH : Nat) (b a : Participant) (ikA spk : Bytes) (i : Nat) (tr : ExecTrace) : Fin 3 → Prop
   | 0 => LoggedBeforeGap gIKA (PQXDHEvent.CompromisedIK a ikA) i tr
   | 1 => LoggedBeforeGap gSPK (PQXDHEvent.CompromisedSPK b spk) i tr
   | 2 => LoggedBeforeGap gDH PQXDHEvent.BrokenDH i tr
 
-theorem thm8CaseGap_zero (b a : Participant) (ikA spk : Bytes)
-    (i : Nat) (tr : ExecTrace) (k : Fin 3) :
+theorem thm8CaseGap_zero (b a : Participant) (ikA spk : Bytes) (i : Nat) (tr : ExecTrace) (k : Fin 3) :
     Thm8CaseGap 0 0 0 b a ikA spk i tr k ↔ Thm8Case b a ikA spk i tr k :=
   match k with
   | 0 => Iff.rfl
   | 1 => Iff.rfl
   | 2 => Iff.rfl
 
-def Thm8ExcuseGap (gIKA gSPK gDH : Nat) (b a : Participant) (ikA spk : Bytes)
-    (i : Nat) (tr : ExecTrace) : Prop :=
+def Thm8ExcuseGap (gIKA gSPK gDH : Nat) (b a : Participant) (ikA spk : Bytes) (i : Nat) (tr : ExecTrace) : Prop :=
   ∃ k, Thm8CaseGap gIKA gSPK gDH b a ikA spk i tr k
 
-theorem thm8ExcuseGap_zero (b a : Participant) (ikA spk : Bytes)
-    (i : Nat) (tr : ExecTrace) :
+theorem thm8ExcuseGap_zero (b a : Participant) (ikA spk : Bytes) (i : Nat) (tr : ExecTrace) :
     Thm8ExcuseGap 0 0 0 b a ikA spk i tr ↔ PQXDH.HandshakeAuthWasCompromised b a ikA spk i tr :=
   (exists_congr (thm8CaseGap_zero b a ikA spk i tr)).trans
     (handshakeAuthWasCompromised_iff_exists_thm8Case b a ikA spk i tr).symm
@@ -83,8 +79,7 @@ def Thm8AgreementGap (gap : Nat) (a : Participant) (spk pqpk : Bytes) (opk : Opt
     PQXDH.SameDHKey spk spk' ∧
     PQXDH.SameOPK opk opk'
 
-theorem thm8AgreementGap_zero (a : Participant) (spk pqpk : Bytes) (opk : Option Bytes)
-    (i : Nat) (tr : ExecTrace) :
+theorem thm8AgreementGap_zero (a : Participant) (spk pqpk : Bytes) (opk : Option Bytes) (i : Nat) (tr : ExecTrace) :
     Thm8AgreementGap 0 a spk pqpk opk i tr ↔ PQXDH.ResponderSessionAgreement a spk pqpk opk i tr :=
   Iff.rfl
 
@@ -101,24 +96,20 @@ theorem authenticationQueryGap_zero (tr : ExecTrace) :
     forall_congr' fun ikA => forall_congr' fun spk => forall_congr' fun pqpk =>
     forall_congr' fun opk => forall_congr' fun ek => forall_congr' fun ct =>
     forall_congr' fun keys => forall_congr' fun i => imp_congr_right fun _ => ?_
-  exact or_congr (thm8AgreementGap_zero a spk pqpk opk i tr)
-    (thm8ExcuseGap_zero b a ikA spk i tr)
+  exact or_congr (thm8AgreementGap_zero a spk pqpk opk i tr) (thm8ExcuseGap_zero b a ikA spk i tr)
 
 /-- `Composed.Security.Authentication` with additive index gaps `(gAg, gIKA, gSPK, gDH)` on
 agreement and the three compromise clauses. -/
 def AuthenticationGap (gAg gIKA gSPK gDH : Nat) : Prop :=
-  ∀ tr : ExecTrace, tr.Reachable reachability →
-    AuthenticationQueryGap gAg gIKA gSPK gDH tr
+  ∀ tr : ExecTrace, tr.Reachable reachability → AuthenticationQueryGap gAg gIKA gSPK gDH tr
 
-theorem authenticationGap_zero :
-    AuthenticationGap 0 0 0 0 ↔ Authentication :=
+theorem authenticationGap_zero : AuthenticationGap 0 0 0 0 ↔ Authentication :=
   forall_congr' fun tr => imp_congr_right fun _ => authenticationQueryGap_zero tr
 
 theorem not_AuthenticationGap_of_witness
     {gAg gIKA gSPK gDH : Nat} {tr : ExecTrace}
     {b a : Participant} {ikB ikA spk pqpk : Bytes} {opk : Option Bytes}
-    {ek ct : Bytes} {keys : HandshakeKeys} {i : Nat}
-    (hReach : tr.Reachable reachability)
+    {ek ct : Bytes} {keys : HandshakeKeys} {i : Nat} (hReach : tr.Reachable reachability)
     (hBob : tr.EventLoggedAt (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) i)
     (hNoAgree : ¬ Thm8AgreementGap gAg a spk pqpk opk i tr)
     (hNoCase : ∀ k : Fin 3, ¬ Thm8CaseGap gIKA gSPK gDH b a ikA spk i tr k) :
@@ -132,8 +123,7 @@ theorem not_AuthenticationGap_of_witness
 /-- Tightening `j < i` to `j + 7 < i` in the `CompromisedIK` clause falsifies `Authentication`
 (`trIKA`, `29 - 22 = 7`). -/
 theorem not_AuthenticationGap_ikA : ¬ AuthenticationGap 0 7 0 0 := by
-  refine not_AuthenticationGap_of_witness trIKA_reach trIKA_bobDone
-    (trIKA_no_thm8Agreement _ _ _ _ _) fun k => ?_
+  refine not_AuthenticationGap_of_witness trIKA_reach trIKA_bobDone (trIKA_no_thm8Agreement _ _ _ _ _) fun k => ?_
   match k with
   | 0 =>
     rintro ⟨j, hj, hlt⟩
@@ -144,8 +134,7 @@ theorem not_AuthenticationGap_ikA : ¬ AuthenticationGap 0 7 0 0 := by
 /-- Tightening `j < i` to `j + 7 < i` in the `CompromisedSPK` clause falsifies `Authentication`
 (`trSPKB`, `29 - 22 = 7`). -/
 theorem not_AuthenticationGap_spk : ¬ AuthenticationGap 0 0 7 0 := by
-  refine not_AuthenticationGap_of_witness trSPKB_reach trSPKB_bobDone
-    (trSPKB_no_thm8Agreement _ _ _ _ _) fun k => ?_
+  refine not_AuthenticationGap_of_witness trSPKB_reach trSPKB_bobDone (trSPKB_no_thm8Agreement _ _ _ _ _) fun k => ?_
   match k with
   | 0 => exact trSPKB_not_other_thm8Case 0 (by decide)
   | 1 =>

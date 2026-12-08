@@ -13,6 +13,7 @@ public import ProofLib
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsWire -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsProstSpecs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsProst4 -- proof-setup: allow-public-import
@@ -36,12 +37,15 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.CodecsProst
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Entails)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (SepProp SepPersistent Entails)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.Placement (
-  ProtocolPlacementCore ProtocolAllocDropCtx ProtocolCodecsCtx ProtocolCarvedCtx
+  ProtocolPlacementCore ProtocolAllocDropCtx ProtocolCarvedCtx
+)
+open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (
+  ProtocolCodecsCoreNoTryFromCtx protocolCodecsCtx_to_coreNoTryFrom
 )
 open LibsignalBinary.Proofs.Protocol.DefsSpecsWire (ProtocolExtWire ProtocolExtSpqr)
 open LibsignalBinary.Proofs.Protocol.CodecsProstSpecs (ProtocolProstPrimitives)
@@ -54,11 +58,11 @@ open LibsignalBinary.Proofs.Protocol.CodecsProst4 (
 open LibsignalBinary.Proofs.Protocol.CodecsProst8 (prost_skip_field_atom_ok)
 open LibsignalBinary.Proofs.Protocol.CodecsProst12 (prost_bytes_merge_vec_atom_ok)
 
-/-- Turnkey discharge of `ProtocolProstPrimitives` from `ProtocolCodecsCtx`, `ProtocolAllocDropCtx`,
-`RuntimeLoadedCtx`, `ProtocolExtWire`, and `DecodeVarintSlowOk`. -/
+/-- Turnkey discharge of `ProtocolProstPrimitives` from `ProtocolCodecsCoreNoTryFromCtx`,
+`ProtocolAllocDropCtx`, `RuntimeLoadedCtx`, `ProtocolExtWire`, and `DecodeVarintSlowOk`. -/
 theorem protocolProstPrimitives_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
-    (hpl : ProtocolPlacementCore pl) (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
+    (hpl : ProtocolPlacementCore pl) (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
     (halloc : ctx ⊢ ProtocolAllocDropCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (hwire : ProtocolExtWire onExit pl ctx m)
     (hslow : DecodeVarintSlowOk onExit pl ctx m) :
@@ -91,7 +95,7 @@ theorem protocolProstPrimitives_of_carved {onExit : ProcessOutcome → Prop} {pl
     (hspqr : ProtocolExtSpqr onExit pl ctx m spqrInitB2A) :
     ProtocolProstPrimitives onExit pl ctx m :=
   protocolProstPrimitives_ok m hpl
-    (Entails.trans hcarved (by unfold ProtocolCarvedCtx; sep_cancel))
+    (Entails.trans (Entails.trans hcarved ProtocolCarvedCtx.toCodecs) protocolCodecsCtx_to_coreNoTryFrom)
     (Entails.trans hcarved (by unfold ProtocolCarvedCtx; sep_cancel))
     hrt hm hwire (decodeVarintSlowOk_of_spqr hspqr)
 

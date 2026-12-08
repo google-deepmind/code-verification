@@ -11,6 +11,7 @@ module
 
 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.LinkPanicHookFmt1
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Byte-Tracking Formatting Callback & `<u32 as Display>::fmt` (`Cli.LinkPanicHookFmt2`)
@@ -32,11 +33,11 @@ namespace LibsignalBinary.Proofs.Cli.LinkPanicHookFmt2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk CalleeSavedPreserved CodeAtomLoaded Dfrac Entails MachineRegs Reaches
+open AtomSep (AbiSpec AbiCallOk CalleeSavedPreserved CodeAtomLoaded Dfrac Entails MachineRegs Reaches
   SepPersistent SepProp StackBelow emp emp_sepConj ptsTo ptsToU32 ptsToUninit ptsTo_append ptsTo_nil
   ptsToUninit_add pure_sepConj_elim_left pure_sepConj_intro_left regsOwn sepConj_mono_right
   sepExists_mono)
-open Carbon.ObjLink (LinkPlacement RODataAtomLoaded roDataAtomLoaded_extract_slice)
+open AtomSep.ObjLink (LinkPlacement RODataAtomLoaded roDataAtomLoaded_extract_slice)
 open VerifiedLibraries.RustStd (FmtWriteVtable defaultFmtFlags fmtArgSpec fmtWriteStrSpec_frameX16
   fmtWriteStrSpec_frameX30 formatterBytes lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_203Atom
   padIntegralSpec_frameX16 padIntegralSpec_frameX30 pad_integral_sym_ok
@@ -75,14 +76,7 @@ on success (`failed = false`), appends exact `argBytes` to the accumulated byte 
         rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
       vt.recv dataPtr s' failed
 
-@[local simp] theorem fmtBytesArgSpec_frameX16 {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    (vt : FmtWriteVtable onExit ctx (List (BitVec 8))) (n : Nat) (res : SepProp)
-    (bs : List (BitVec 8)) (vp fp dp : BitVec 64) (s : List (BitVec 8)) :
-    (fmtBytesArgSpec vt n res bs vp fp dp s).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[local simp] theorem fmtBytesArgSpec_frameX30 {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    (vt : FmtWriteVtable onExit ctx (List (BitVec 8))) (n : Nat) (res : SepProp)
-    (bs : List (BitVec 8)) (vp fp dp : BitVec 64) (s : List (BitVec 8)) :
-    (fmtBytesArgSpec vt n res bs vp fp dp s).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fmtBytesArgSpec
 
 /-- Any `fmtArgSpec` contract on an append-only byte-stream `FmtWriteVtable` entails `fmtBytesArgSpec`. -/
 theorem fmtBytesArgSpec_of_fmtArgSpec {onExit : ProcessOutcome → Prop} {entry : BitVec 64}
@@ -206,12 +200,12 @@ private theorem ubfiz_digit_eq {q : Nat} (hq : q < 10) :
 
 private theorem leBytes16_trunc_zext_twoDigits {k : Nat} (hk : k < 100) :
     leBytes16 (BitVec.truncate 16 (BitVec.zeroExtend 64
-      (word16OfBytesLE (Carbon.Pure.readSlice (twoDigitsAscii k) 0 2) 0))) =
+      (word16OfBytesLE (AtomSep.Pure.readSlice (twoDigitsAscii k) 0 2) 0))) =
     twoDigitsAscii k := by
   revert hk
   suffices ∀ j : Fin 100,
       leBytes16 (BitVec.truncate 16 (BitVec.zeroExtend 64
-        (word16OfBytesLE (Carbon.Pure.readSlice (twoDigitsAscii j.val) 0 2) 0))) =
+        (word16OfBytesLE (AtomSep.Pure.readSlice (twoDigitsAscii j.val) 0 2) 0))) =
       twoDigitsAscii j.val by intro hk; exact this ⟨k, hk⟩
   decide +kernel
 
@@ -333,7 +327,7 @@ private theorem u32_disp_at_fc {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         ⌜(failed = false → s' = s ++ formatDecimalNat v.toNat) ∧
           rb_ret.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗ vt.recv dataPtr s' failed)
     (by dsimp only [ptsToU32]; sep_cancel
-        refine Entails.trans (Carbon.sepConj_elim_right _ _) (sepExists_mono fun failed => ?_)
+        refine Entails.trans (AtomSep.sepConj_elim_right _ _) (sepExists_mono fun failed => ?_)
         refine sepExists_mono fun s' => pure_sepConj_elim_left fun h => ?_
         refine pure_sepConj_intro_left ⟨fun hf => ?_, h.2⟩ Entails.rfl
         rw [← hdigits_eq]; exact happend s digits s' (hf ▸ h.1)) ?_
@@ -489,7 +483,7 @@ private theorem u32_disp_at_ac {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     zeroExtend64_ofNat32 (by omega : q % 100 < 2 ^ 32), and_ffff_ofNat64 hr_lt]
   sym_steps 3
   let twoBs := leBytes16 (BitVec.truncate 16 (BitVec.zeroExtend 64
-    (word16OfBytesLE (Carbon.Pure.readSlice (twoDigitsAscii (q % 100)) 0 2) 0)))
+    (word16OfBytesLE (AtomSep.Pure.readSlice (twoDigitsAscii (q % 100)) 0 2) 0)))
   have htwo_eq : twoBs = twoDigitsAscii (q % 100) := leBytes16_trunc_zext_twoDigits hr_lt
   have htwo_len : twoBs.length = 2 := rfl
   have hmerge2 :
@@ -570,7 +564,7 @@ private theorem u32_disp_step_48 {onExit : ProcessOutcome → Prop} {pl : LinkPl
       rb_next.x12.truncate 32 = 0xd1b71759#32 → rb_next.x13.truncate 32 = 10000#32 →
       rb_next.x14.truncate 32 = 5243#32 → rb_next.x15.truncate 32 = 100#32 →
       rb_next.x16 = bufPtr → rb_next.x17.truncate 32 = 9999999#32 →
-      rb_next.pstate = Carbon.subPState (BitVec.ofNat 32 n) 9999999#32 →
+      rb_next.pstate = AtomSep.subPState (BitVec.ofNat 32 n) 9999999#32 →
       U32DispSaved rb rb_next fmtPtr →
       Reaches onExit (pl.atomAddr rNvXs8_NtNtNtCs2kXltWtc1W_4core3fmt3num3impmNtB9_7Display3fmtAtom.id + 0x88#64)
         (ctx ∗ regsOwn rb_next ∗ U32DispFrame vt rb bufPtr valPtr vdq v fmtPtr dataPtr s (pos - 4) (fourBs ++ suffixBs))
@@ -618,9 +612,9 @@ private theorem u32_disp_step_48 {onExit : ProcessOutcome → Prop} {pl : LinkPl
   sym_step; rw [and_ffff_ofNat64 hlo_lt]
   sym_step; rw [← bv64_slot_8 bufPtr hpos_lo]; sym_step; rw [bv64_slot_8 bufPtr hpos_lo]
   let hiBs := leBytes16 (BitVec.truncate 16 (BitVec.zeroExtend 64
-    (word16OfBytesLE (Carbon.Pure.readSlice (twoDigitsAscii ((n % 10000) / 100)) 0 2) 0)))
+    (word16OfBytesLE (AtomSep.Pure.readSlice (twoDigitsAscii ((n % 10000) / 100)) 0 2) 0)))
   let loBs := leBytes16 (BitVec.truncate 16 (BitVec.zeroExtend 64
-    (word16OfBytesLE (Carbon.Pure.readSlice (twoDigitsAscii ((n % 10000) % 100)) 0 2) 0)))
+    (word16OfBytesLE (AtomSep.Pure.readSlice (twoDigitsAscii ((n % 10000) % 100)) 0 2) 0)))
   have hhi_eq : hiBs = twoDigitsAscii ((n % 10000) / 100) := leBytes16_trunc_zext_twoDigits hhi_lt
   have hlo_eq : loBs = twoDigitsAscii ((n % 10000) % 100) := leBytes16_trunc_zext_twoDigits hlo_lt
   have hhi_len : hiBs.length = 2 := rfl
@@ -634,7 +628,7 @@ private theorem u32_disp_step_48 {onExit : ProcessOutcome → Prop} {pl : LinkPl
     rw [hhi_len] at hm1
     have hstep4 : (bufPtr + BitVec.ofNat 64 (pos - 4)) + 4#64 = bufPtr + BitVec.ofNat 64 pos := by
       rw [BitVec.add_assoc]; congr 1; rw [← BitVec.ofNat_add, Nat.sub_add_cancel hpos_lo]
-    rw [← Carbon.sepConj_assoc, hm1, ← hstep4]
+    rw [← AtomSep.sepConj_assoc, hm1, ← hstep4]
     exact (ptsTo_append (by rw [List.length_append, hhi_len, hlo_len]; omega)).symm
   refine Reaches.mono_pre (sepConj_mono_right _ (sepConj_mono_right _ ?_))
     (hk (hiBs ++ loBs) _ (by rw [List.length_append, hhi_len, hlo_len])
@@ -791,7 +785,7 @@ theorem u32_display_bytes_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     have hinv1 : (if v.toNat / 10000 = 0 then [] else formatDecimalNat (v.toNat / 10000)) ++ fourBs1 =
         formatDecimalNat v.toNat := by
       rw [hfour1, ← formatDecimalNat_ge_1000 hv1000]
-    have hp1 : rb1 = { rb1 with pstate := Carbon.subPState (BitVec.ofNat 32 v.toNat) 9999999#32 } := by
+    have hp1 : rb1 = { rb1 with pstate := AtomSep.subPState (BitVec.ofNat 32 v.toNat) 9999999#32 } := by
       cases rb1; dsimp only at hpst1; subst hpst1; rfl
     rw [hp1]; sym_branch hhi1
     · have hv_gt : 9999999 < v.toNat := by
@@ -802,7 +796,7 @@ theorem u32_display_bytes_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
         (by dsimp only; rw [hx11_1, truncate32_ofNat64]) hx12_1 hx13_1 hx14_1 hx15_1 hx16_1 hx17_1
         (u32DispSaved_step hsaved1 hsaved1.sp_eq) hcode hctxPh
         fun fourBs2 rb2 hlen2 hfour2 hx8_2 hx9_2 hx10_2 hx11_2 _ _ _ _ _ _ hpst2 hsaved2 => ?_
-      have hp2 : rb2 = { rb2 with pstate := Carbon.subPState (BitVec.ofNat 32 (v.toNat / 10000)) 9999999#32 } := by
+      have hp2 : rb2 = { rb2 with pstate := AtomSep.subPState (BitVec.ofNat 32 (v.toNat / 10000)) 9999999#32 } := by
         cases rb2; dsimp only at hpst2; subst hpst2; rfl
       rw [hp2]; sym_branch hhi2
       · exfalso

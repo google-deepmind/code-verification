@@ -369,7 +369,7 @@ private theorem mapSamp_eval_irrel {ι : Type} {T : OracleSpec ι} (A : AtomicIf
     (mapSamp A s).eval ρ₁ = (mapSamp A s).eval ρ₂ := by
   cases s <;> rfl
 
-private theorem roShadowStepC_sim {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
+theorem roShadowStepC_sim {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
     (cap : ℕ) {Γ Γs : List (Ty pqAtomicSig)}
     (roList : roListAtomicTy.denote) (tbl : roAvlTy.denote) (sec : (PB 192).denote)
     (roListE : Expr pqAtomicOps Γ roListAtomicTy)
@@ -430,7 +430,7 @@ private theorem roShadowStepC_sim {ι : Type} {T : OracleSpec ι} (A : AtomicIfa
       subst hq'
       exact ⟨le_refl _, hValid', List.Nodup.cons (not_mem_fst_of_find?_isNone hMiss) hNodup⟩
 
-private theorem roRootShadowStepC_sim {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
+theorem roRootShadowStepC_sim {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
     (cap : ℕ) {Γ Γs₁ : List (Ty pqAtomicSig)} {Γs₂ : (PB 32).denote → List (Ty pqAtomicSig)}
     (rootList : roRootListAtomicTy.denote) (tbl : roRootAvlTy.denote)
     (inp : ((PB 32).prod (PB 32)).denote)

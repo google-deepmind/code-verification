@@ -77,18 +77,9 @@ open _root_.CryptoGames.LibsignalSM.Proofs.SessionShort.SimAndSM
 open _root_.CryptoVerification.LibsignalSession.HeadlineV1
   (AtomicLengthsOk atomicLengthsOk_paramsIdsWithSpqr_v1 QAtomicShort hQu_QAtomicShort
    atomicShortPubB_mkPub)
-
-private theorem liftProb_isQueryBoundP_zero {Pt α : Type} {ℓ : ℕ}
-    {p : (FSpec Pt ℓ).Domain → Prop} [DecidablePred p]
-    (hQu : ∀ n, ¬ p (.inl n)) (oa : ProbComp α) :
-    IsQueryBoundP (liftM oa : Fig8Comp Pt ℓ α) p 0 := by
-  induction oa using OracleComp.inductionOn with
-  | pure x => exact isQueryBoundP_pure p x 0
-  | query_bind t mx ih =>
-    change IsQueryBoundP (query (spec := FSpec Pt ℓ) (.inl t) >>= fun u => liftM (mx u)) p 0
-    rw [← Nat.add_zero 0]
-    exact isQueryBoundP_bind (p := p)
-      ((isQueryBoundP_query_iff p (.inl t) 0).2 fun h => absurd h (hQu t)) fun u _ => ih u
+open Computational.Proofs.Game.PromotedCostedReds.SimFig8SanSem
+  (liftProb_isQueryBoundP_zero semRecvHookS_fig8_isQueryBoundP semCorrHookTGB_fig8_isQueryBoundP
+   Fig8SafePost semRecvHookS_safePost semCorrHookTGB_safePost)
 
 private theorem semSendHookHalted_fig8_isQueryBoundP {PQ Pt : Type} [DecidableEq Pt] [Zero Pt]
     {ℓ : ℕ} (P : Params PQ (BitVec 512)) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
@@ -147,82 +138,6 @@ private theorem semSendHookHalted_fig8_isQueryBoundP {PQ Pt : Type} [DecidableEq
               refine isQueryBoundP_bind (p := p)
                 ((isQueryBoundP_query_iff p _ d).2 (hSendQ pub rc ⟨rq, pn, pq', hmk⟩)) fun x _ => ?_
               rcases x with _ | _ <;> exact isQueryBoundP_pure p _ 0
-
-private theorem semRecvHookS_fig8_isQueryBoundP {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType PQC] {ℓ : ℕ} (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
-    (T Kc qep B d : ℕ) {p : (FSpec Pt ℓ).Domain → Prop} [DecidablePred p]
-    (hDl : ∀ Q c, p (.inr (.inl (.inl (.inr (Q, c))))) → 0 < d)
-    (hIj : ∀ Q c, p (.inr (.inl (.inr (Q, c)))) → 0 < d)
-    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (Q : Party) (w : Bytes) (isDel : Bool) :
-    IsQueryBoundP (semRecvHookS P Dh encPt encT decT lam T Kc
-      (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none) qep B sC () Q w isDel) p d := by
-  have hDlQ : ∀ c, IsQueryBoundP ((fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none).onDl Q c ()) p d :=
-    fun c => by
-      dsimp only [fig8IdSemHook, CryptoGames.SM.deliverQuery]; rw [← Nat.add_zero d]
-      exact isQueryBoundP_bind (p := p) ((isQueryBoundP_query_iff p _ d).2 (hDl Q c))
-        fun res _ => isQueryBoundP_pure p (res, ()) 0
-  have hIjQ : ∀ c, IsQueryBoundP ((fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none).onIj Q c ()) p d :=
-    fun c => by
-      dsimp only [fig8IdSemHook, CryptoGames.SM.injectQuery]; rw [← Nat.add_zero d]
-      exact isQueryBoundP_bind (p := p) ((isQueryBoundP_query_iff p _ d).2 (hIj Q c))
-        fun res _ => isQueryBoundP_pure p (res, ()) 0
-  have hAns : ∀ sC' ci? Tpk pq' c', IsQueryBoundP (semFwdAnswerHookS P Dh encPt encT lam T
-      (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none) qep sC' () Q w isDel ci? Tpk pq' c') p d :=
-    fun _ _ _ _ c' => by
-      unfold semFwdAnswerHookS; dsimp only []; rw [← Nat.add_zero d]
-      refine isQueryBoundP_bind (p := p) ?_ fun ⟨_, _⟩ _ => isQueryBoundP_pure p _ 0
-      exact on_ite (fun x => IsQueryBoundP x p d) (hDlQ c') (hIjQ c')
-  have hResync : ∀ sC' ci? Tpk pq' c r, IsQueryBoundP (semResyncHookS P Dh encPt encT lam T
-      (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none) qep sC' () Q w ci? Tpk pq' c r) p d :=
-    fun _ _ _ _ c r => by
-      unfold semResyncHookS; rcases r with _ | ⟨_, _, ⟨_, _⟩⟩
-      · exact isQueryBoundP_pure p _ d
-      · rw [← Nat.add_zero d]; refine isQueryBoundP_bind (p := p) (hDlQ c) fun ⟨res, _⟩ _ => ?_
-        rcases res with _ | (_ | _) <;> exact isQueryBoundP_pure p _ 0
-  have hEvict : ∀ sC' Tpk pq' c', IsQueryBoundP (semFwdEvictHookS P Dh encPt encT lam T
-      (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none) qep sC' () Q w isDel Tpk pq' c') p d :=
-    fun sC' Tpk pq' c' => by
-      unfold semFwdEvictHookS
-      refine on_ite (fun x => IsQueryBoundP x p d) ?_ (hAns sC' none Tpk pq' c')
-      dsimp only [fig8IdSemHook]; rw [pure_bind]; exact isQueryBoundP_pure p _ d
-  have hFwd : ∀ sC' ci? Tpk pq' hc c', IsQueryBoundP (semFwdHookS P Dh encPt encT lam T Kc
-      (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none) qep B sC' () Q w isDel ci? Tpk pq' hc c') p d :=
-    fun sC' ci? Tpk pq' hc c' => by
-      unfold semFwdHookS; rcases hc with _ | c
-      · exact hAns sC' ci? Tpk pq' c'
-      · dsimp only []
-        refine on_ite (fun x => IsQueryBoundP x p d) ?_ (hAns sC' ci? Tpk pq' c')
-        rcases evalCKS P Dh encPt encT lam T Kc B sC' Q w c c' with _ | r
-        · dsimp only [fig8IdSemHook]; rw [pure_bind]; exact isQueryBoundP_pure p _ d
-        · exact hResync sC' ci? Tpk pq' c r
-  unfold semRecvHookS; dsimp only []
-  refine on_ite (fun x => IsQueryBoundP x p d) (isQueryBoundP_pure p _ d) ?_
-  rcases simParseRecvC P decT (2 ^ 32) (partyEnc Q) (sC.base.pq Q) w with _ | ⟨pq', i, pk, T?, lct⟩
-  · exact isQueryBoundP_pure p _ d
-  · rcases hidx : (sC.base.chains Q).findIdx? (fun g => g.key == some pk) with _ | ci <;> simp only [hidx]
-    · refine on_ite (fun x => IsQueryBoundP x p d) (isQueryBoundP_pure p _ d) ?_
-      refine on_ite (fun x => IsQueryBoundP x p d) (isQueryBoundP_pure p _ d) ?_
-      refine on_ite (fun x => IsQueryBoundP x p d) (isQueryBoundP_pure p _ d) ?_
-      rcases T? with _ | T₀
-      · exact isQueryBoundP_pure p _ d
-      · exact on_ite (fun x => IsQueryBoundP x p d) (hEvict _ pk pq' _) (hFwd _ none pk pq' _ _)
-    · exact on_ite (fun x => IsQueryBoundP x p d) (isQueryBoundP_pure p _ d)
-        (hFwd sC (some ci) pk pq' _ _)
-
-private theorem semCorrHookTGB_fig8_isQueryBoundP {PQ PQC Pt : Type} [SampleableType PQC] {ℓ : ℕ}
-    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt) (encT : Pt → PublicKey) (Bsk d : ℕ)
-    {p : (FSpec Pt ℓ).Domain → Prop} [DecidablePred p] (hCr : ∀ Q, p (.inr (.inr Q)) → 0 < d)
-    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (Q : Party) :
-    IsQueryBoundP (semCorrHookTGB P Dh encT
-      (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none) Bsk sC () Q) p d := by
-  unfold semCorrHookTGB; dsimp only []
-  refine on_ite (fun x => IsQueryBoundP x p d) (isQueryBoundP_pure p _ d) ?_
-  rw [← Nat.add_zero d]; refine isQueryBoundP_bind (p := p) ?_ fun x _ => ?_
-  · dsimp only [fig8IdSemHook, CryptoGames.SM.corrQuery]; rw [← Nat.add_zero d]
-    exact isQueryBoundP_bind (p := p) ((isQueryBoundP_query_iff p _ d).2 (hCr Q))
-      fun _ _ => isQueryBoundP_pure p _ 0
-  · rcases x with ⟨_ | _, _⟩ <;> exact isQueryBoundP_pure p _ 0
 
 private theorem simFig8OracleSanHalted_step_isQueryBoundP {PQ Pt : Type} [DecidableEq Pt] [Zero Pt]
     {ℓ : ℕ} (P : Params PQ (BitVec 512)) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
@@ -349,50 +264,9 @@ open _root_.CryptoGames.GuardedSafe (GuardedSafePost)
 open _root_.CryptoGames.LibsignalSM.Proofs.QueryBounds (FSpec)
 open _root_.CryptoGames.LibsignalSM.Proofs.SessionShort.SimAndSM
   (smRespShort smRecvLong SimShortInv simShortInv_initSim simShortInv_record
-   hQu_smRecvLong epMgmt_trans_eq mem_accept_trans inTransit_mem_and_ct)
-
-private abbrev Fig8SafePost (PQ Pt : Type) (ℓ : ℕ) {α : Type}
-    (x : Fig8Comp Pt ℓ (α × (LibsignalToModularSchemeSimState PQ Pt ℓ × Unit))) : Prop :=
-  GuardedSafePost
-    (smRespShort (St := Fig8St Pt) (Msg := LibsignalMsgPublicPart × Plain ℓ) (Coins := BitVec 256) (T := Pt))
-    (smRecvLong (St := Fig8St Pt) (Msg := LibsignalMsgPublicPart × Plain ℓ) (Coins := BitVec 256) (T := Pt))
-    (fun r => SimShortInv r.2.1.base) x
-
-private theorem simShortInv_onAcceptPure {PQ Pt : Type} {ℓ : ℕ} (qep : ℕ) (Q : Party)
-    (w : Bytes) (isDel : Bool) (t i : ℕ) (m : Plain ℓ) (ci? : Option ℕ)
-    (T : PublicKey) (pq' : PQ) (s : SimState PQ Pt ℓ) (hs : SimShortInv s) :
-    SimShortInv (onAcceptPure qep Q w isDel t i m ci? T pq' s).2 := by
-  unfold onAcceptPure; dsimp only []; split_ifs
-  · rcases s.mir.inTransit Q.other w with _ | _
-    · exact hs
-    · exact ⟨fun rec hrec => hs.1 rec (mem_accept_trans hrec), hs.2⟩
-  · exact hs
-  · exact ⟨fun rec hrec => hs.1 rec (mem_accept_trans hrec), hs.2⟩
-  · exact ⟨hs.1, hs.2⟩
-
-private theorem simShortInv_onAnswerPure {PQ Pt : Type} {ℓ : ℕ} (qep : ℕ) (Q : Party)
-    (w : Bytes) (isDel : Bool) (ci? : Option ℕ) (T : PublicKey) (pq' : PQ)
-    (res : Option (RecvResult (LibsignalMsgPublicPart × Plain ℓ)))
-    (s : SimState PQ Pt ℓ) (hs : SimShortInv s) :
-    SimShortInv (onAnswerPure qep Q w isDel ci? T pq' res s).2 := by
-  unfold onAnswerPure; rcases res with _ | (_ | ⟨t, i, _⟩)
-  · exact hs
-  · exact hs
-  · exact simShortInv_onAcceptPure qep Q w isDel t i _ ci? T pq' s hs
-
-private theorem simParseRecvC_ser_eq {PQ PQC Pt : Type} (P : Params PQ PQC)
-    (decT : PublicKey → Option Pt) (B : ℕ) (qB : Bool) (pq : PQ) (w : Bytes)
-    {pq' : PQ} {i : ℕ} {pk : PublicKey} {T? : Option Pt} {lct : ℕ × LibsignalCiphertextWithSalt32}
-    (hp : simParseRecvC P decT B qB pq w = some (pq', (i, (pk, (T?, lct))))) :
-    lct.2.1.1 = w.take (w.length - 8) := by
-  unfold simParseRecvC at hp; split_ifs at hp; dsimp only [] at hp
-  rcases hparse : (signalWireCodec P.codec).parse (w.take (w.length - 8)) with _ | ⟨h, _⟩
-  · rw [hparse] at hp; cases hp
-  · rw [hparse] at hp; dsimp only [] at hp; split_ifs at hp
-    rcases hspqr : P.spqr.recv pq h.pqRatchet with _ | ⟨_, _⟩
-    · rw [hspqr] at hp; cases hp
-    · rw [hspqr] at hp; simp only [Option.some.injEq, Prod.mk.injEq] at hp
-      exact congrArg (fun x : ℕ × LibsignalCiphertextWithSalt32 => x.2.1.1) hp.2.2.2.2.symm
+   hQu_smRecvLong epMgmt_trans_eq)
+open Computational.Proofs.Game.PromotedCostedReds.SimFig8SanSem
+  (semRecvHookS_safePost semCorrHookTGB_safePost)
 
 private theorem semSendHookHalted_safePost {PQ Pt : Type} [Inhabited PQ] [DecidableEq Pt] [Zero Pt]
     {ℓ : ℕ} (P : Params PQ (BitVec 512)) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
@@ -460,166 +334,6 @@ private theorem semSendHookHalted_safePost {PQ Pt : Type} [Inhabited PQ] [Decida
               rcases res with _ | c
               · exact GuardedSafePost.pure hs
               · exact GuardedSafePost.pure (simShortInv_record hs htr₁ Q m₀ true pq' pn c (hres c rfl))
-
-private theorem semFwdAnswerHookS_safePost {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType PQC] {ℓ : ℕ} (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt) (T qep : ℕ)
-    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (hs : SimShortInv sC.base)
-    (Q : Party) (w : Bytes) (isDel : Bool) (ci? : Option ℕ)
-    (Tpk : PublicKey) (pq' : PQ) (c' : Fig8C Pt) (hc' : c'.2.2.1.1.length < 2 ^ 32) :
-    Fig8SafePost PQ Pt ℓ
-      (semFwdAnswerHookS P Dh encPt encT lam T
-        (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none) qep sC () Q w isDel ci? Tpk pq' c') := by
-  unfold semFwdAnswerHookS; dsimp only []
-  refine GuardedSafePost.bind (P := fun _ => True) ?_ fun ⟨res, _⟩ _ =>
-    GuardedSafePost.pure (simShortInv_onAnswerPure qep Q w isDel ci? Tpk pq' res sC.base hs)
-  split_ifs
-  · dsimp only [fig8IdSemHook, CryptoGames.SM.deliverQuery]
-    exact GuardedSafePost.query_bind (fun h => h hc') fun _ _ => GuardedSafePost.pure trivial
-  · dsimp only [fig8IdSemHook, CryptoGames.SM.injectQuery]
-    exact GuardedSafePost.query_bind (fun h => h hc') fun _ _ => GuardedSafePost.pure trivial
-
-private theorem semResyncHookS_safePost {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType PQC] {ℓ : ℕ} (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt) (T qep : ℕ)
-    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (hs : SimShortInv sC.base)
-    (Q : Party) (w : Bytes) (ci? : Option ℕ) (Tpk : PublicKey) (pq' : PQ)
-    (c : Fig8C Pt) (hc : c.2.2.1.1.length < 2 ^ 32)
-    (r : Option (ℕ × ℕ × (LibsignalMsgPublicPart × Plain ℓ))) :
-    Fig8SafePost PQ Pt ℓ
-      (semResyncHookS P Dh encPt encT lam T
-        (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none) qep sC () Q w ci? Tpk pq' c r) := by
-  unfold semResyncHookS; rcases r with _ | ⟨t, i, ⟨_, m'⟩⟩
-  · exact GuardedSafePost.pure hs
-  · dsimp only [fig8IdSemHook, CryptoGames.SM.deliverQuery]; rw [bind_assoc]
-    refine GuardedSafePost.query_bind (fun h => h hc) fun res _ => ?_
-    rw [pure_bind]; rcases res with _ | (_ | _)
-    · exact GuardedSafePost.pure hs
-    · exact GuardedSafePost.pure hs
-    · exact GuardedSafePost.pure (simShortInv_onAcceptPure qep Q w true t i m' ci? Tpk pq' sC.base hs)
-
-private theorem semFwdEvictHookS_safePost {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType PQC] {ℓ : ℕ} (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt) (T qep : ℕ)
-    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (hs : SimShortInv sC.base)
-    (Q : Party) (w : Bytes) (isDel : Bool) (Tpk : PublicKey) (pq' : PQ)
-    (c' : Fig8C Pt) (hc' : c'.2.2.1.1.length < 2 ^ 32) :
-    Fig8SafePost PQ Pt ℓ
-      (semFwdEvictHookS P Dh encPt encT lam T
-        (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none) qep sC () Q w isDel Tpk pq' c') := by
-  unfold semFwdEvictHookS; split_ifs
-  · dsimp only [fig8IdSemHook]; rw [pure_bind]; exact GuardedSafePost.pure hs
-  · exact semFwdAnswerHookS_safePost P Dh encPt encT lam T qep sC hs Q w isDel none Tpk pq' c' hc'
-
-private theorem semFwdHookS_safePost {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType PQC] {ℓ : ℕ} (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (lam : Pt) (T Kc qep B : ℕ)
-    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (hs : SimShortInv sC.base)
-    (Q : Party) (w : Bytes) (isDel : Bool) (ci? : Option ℕ)
-    (Tpk : PublicKey) (pq' : PQ) (honestC : Option (Fig8C Pt))
-    (hhon : ∀ c, honestC = some c → c.2.2.1.1.length < 2 ^ 32)
-    (c' : Fig8C Pt) (hc' : c'.2.2.1.1.length < 2 ^ 32) :
-    Fig8SafePost PQ Pt ℓ
-      (semFwdHookS P Dh encPt encT lam T Kc
-        (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none) qep B sC () Q w isDel ci? Tpk pq'
-          honestC c') := by
-  unfold semFwdHookS; rcases honestC with _ | c
-  · exact semFwdAnswerHookS_safePost P Dh encPt encT lam T qep sC hs Q w isDel ci? Tpk pq' c' hc'
-  · dsimp only []; split_ifs
-    · rcases evalCKS P Dh encPt encT lam T Kc B sC Q w c c' with _ | r
-      · dsimp only [fig8IdSemHook]; rw [pure_bind]; exact GuardedSafePost.pure hs
-      · exact semResyncHookS_safePost P Dh encPt encT lam T qep sC hs Q w ci? Tpk pq' c (hhon c rfl) r
-    · exact semFwdAnswerHookS_safePost P Dh encPt encT lam T qep sC hs Q w isDel ci? Tpk pq' c' hc'
-
-private theorem semRecvHookS_safePost {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType PQC] {ℓ : ℕ} (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
-    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
-    (lam : Pt) (T Kc qep B : ℕ)
-    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (hs : SimShortInv sC.base)
-    (Q : Party) (w : Bytes) (isDel : Bool) :
-    Fig8SafePost PQ Pt ℓ
-      (semRecvHookS P Dh encPt encT decT lam T Kc
-        (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none) qep B sC () Q w isDel) := by
-  unfold semRecvHookS; dsimp only []
-  cases href :
-    (sC.base.stopped || sC.base.mir.win ||
-      (isDel && (sC.base.mir.inTransit Q.other w).isNone) ||
-      (!isDel && ((sC.base.mir.inTransit Q.other w).isSome || !(sC.base.mir.safeInj 3) ||
-        !(ratchetKeyAdmissible P.codec decT encT w))))
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    rcases hp : simParseRecvC P decT (2 ^ 32) (partyEnc Q) (sC.base.pq Q) w with _ | ⟨pq', i, pk, T?, lct⟩
-    · exact GuardedSafePost.pure hs
-    · have hwlen : w.length < 2 ^ 32 := by
-        cases isDel with
-        | true =>
-          rcases htr : sC.base.mir.inTransit Q.other w with _ | rec'
-          · simp [htr] at href
-          · obtain ⟨hmem, rfl⟩ := inTransit_mem_and_ct htr; exact hs.1 rec' hmem
-        | false =>
-          by_cases hw9 : w.length < 9
-          · omega
-          · have hadm : ratchetKeyAdmissible P.codec decT encT w = true := by
-              revert href; cases ratchetKeyAdmissible P.codec decT encT w <;> simp
-            unfold ratchetKeyAdmissible at hadm; simp only [hw9, ↓reduceIte] at hadm
-            have hp0 := hp; unfold simParseRecvC at hp0; split_ifs at hp0; dsimp only [] at hp0
-            rcases hparse : (signalWireCodec P.codec).parse (w.take (w.length - 8)) with _ | ⟨h, _⟩
-            · rw [hparse] at hp0; cases hp0
-            · simp only [hparse, Bool.and_eq_true, decide_eq_true_eq] at hadm; exact hadm.1
-      have hlct : lct.2.1.1.length < 2 ^ 32 := by
-        rw [simParseRecvC_ser_eq P decT (2 ^ 32) (partyEnc Q) (sC.base.pq Q) w hp, List.length_take]; omega
-      have hhon : ∀ c : Fig8C Pt,
-          (sC.base.honest.find? fun (wc : Bytes × Fig8C Pt) =>
-            wc.1 == w && Party.senderOf wc.2.1.1 == Q.other).map
-              (fun (wc : Bytes × Fig8C Pt) => wc.2) = some c → c.2.2.1.1.length < 2 ^ 32 := by
-        intro c hc_eq; rcases Option.mem_map.mp hc_eq with ⟨wc, hfind, rfl⟩
-        exact hs.2 wc (List.mem_of_find?_eq_some hfind)
-      have hmkC : ∀ (t : ℕ) (To : Option Pt),
-          (match (sC.base.honest.find? fun (wc : Bytes × Fig8C Pt) =>
-               wc.1 == w && Party.senderOf wc.2.1.1 == Q.other).map (fun (wc : Bytes × Fig8C Pt) => wc.2) with
-           | some (c : Fig8C Pt) => if c.2.2.2 = lct.2.2 then c else ((t, To), lct)
-           | none => ((t, To), lct)).2.2.1.1.length < 2 ^ 32 := by
-        intro t To
-        rcases hfind : sC.base.honest.find? (fun (wc : Bytes × Fig8C Pt) =>
-            wc.1 == w && Party.senderOf wc.2.1.1 == Q.other) with _ | wc
-        · exact hlct
-        · simp only [Option.map]; split
-          · exact hs.2 wc (List.mem_of_find?_eq_some hfind)
-          · exact hlct
-      rcases hidx : (sC.base.chains Q).findIdx? (fun g => g.key == some pk) with _ | ci <;> simp only [hidx]
-      · have hsAmb : SimShortInv
-            ({ sC with base :=
-                if inReceiveOnlyEpoch sC.base.mir Q ||
-                    (Q == Party.A && (sC.base.chains Q).any (·.key.isNone)) then
-                  { sC.base with amb := sC.base.amb + 1 }
-                else sC.base }).base := by
-          dsimp only []; exact on_ite SimShortInv ⟨hs.1, hs.2⟩ ⟨hs.1, hs.2⟩
-        refine on_ite (Fig8SafePost PQ Pt ℓ) (GuardedSafePost.pure hs) ?_
-        refine on_ite (Fig8SafePost PQ Pt ℓ) (GuardedSafePost.pure hs) ?_
-        refine on_ite (Fig8SafePost PQ Pt ℓ) (GuardedSafePost.pure hsAmb) ?_
-        rcases T? with _ | T₀
-        · exact GuardedSafePost.pure hsAmb
-        · exact on_ite (Fig8SafePost PQ Pt ℓ)
-            (semFwdEvictHookS_safePost P Dh encPt encT lam T qep _ hsAmb Q w isDel pk pq' _ hlct)
-            (semFwdHookS_safePost P Dh encPt encT lam T Kc qep B _ hsAmb Q w isDel none
-              pk pq' _ hhon _ (hmkC _ _))
-      · exact on_ite (Fig8SafePost PQ Pt ℓ) (GuardedSafePost.pure hs)
-          (semFwdHookS_safePost P Dh encPt encT lam T Kc qep B sC hs Q w isDel (some ci)
-            pk pq' _ hhon _ (hmkC _ _))
-  · simp only [↓reduceIte]; exact GuardedSafePost.pure hs
-
-private theorem semCorrHookTGB_safePost {PQ PQC Pt : Type} [SampleableType PQC] {ℓ : ℕ}
-    (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt) (encT : Pt → PublicKey) (Bsk : ℕ)
-    (sC : LibsignalToModularSchemeSimState PQ Pt ℓ) (hs : SimShortInv sC.base) (Q : Party) :
-    Fig8SafePost PQ Pt ℓ
-      (semCorrHookTGB P Dh encT (fig8IdSemHook (PQC := PQC) (Pt := Pt) (ℓ := ℓ) none) Bsk sC () Q) := by
-  unfold semCorrHookTGB; dsimp only []
-  refine on_ite (Fig8SafePost PQ Pt ℓ) (GuardedSafePost.pure hs) ?_
-  dsimp only [fig8IdSemHook, CryptoGames.SM.corrQuery]; rw [bind_assoc]
-  refine GuardedSafePost.query_bind not_false fun res _ => ?_
-  rw [pure_bind]
-  rcases res with _ | _
-  · exact GuardedSafePost.pure hs
-  · exact GuardedSafePost.pure ⟨hs.1, hs.2⟩
 
 private theorem simFig8ClampSanHalted_guardedSMShort {PQ Pt : Type} [Inhabited PQ] [DecidableEq Pt]
     [Zero Pt] {ℓ : ℕ} (P : Params PQ (BitVec 512)) (K : MlKem)

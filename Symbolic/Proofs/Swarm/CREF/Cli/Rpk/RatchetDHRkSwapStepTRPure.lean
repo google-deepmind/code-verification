@@ -79,14 +79,10 @@ theorem forged_decrypt_rep_of_rkSwap_keysKnown_with_sendMsg_tr_prov
     (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
     (r₀ : ProtocolSetup) (S : SpqrSem) (g : Ghost) (ms : List Move) (acc : List MachineEvent)
     (b ptext : HwBytes) (parsed : SignalMessage) {who : List Participant}
-    (hmp : MatchedPrefix interpretation r₀ S who g ms acc)
-    (hfit : SrHonestVer.SendsFit acc)
-    (hHon : PqFromHonest (sentBodies acc) b)
-    (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed)
-    (t₀ : DY.Bytes) (msg₀ : TRSignalMsg)
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (st₀ : TRState) (rk_c seed_c mkSeed k_own pqSalt : DY.Bytes)
+    (hmp : MatchedPrefix interpretation r₀ S who g ms acc) (hfit : SrHonestVer.SendsFit acc)
+    (hHon : PqFromHonest (sentBodies acc) b) (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed)
+    (t₀ : DY.Bytes) (msg₀ : TRSignalMsg) (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b)
+    (hparse₀ : parseTrSignalMsg t₀ = some msg₀) (st₀ : TRState) (rk_c seed_c mkSeed k_own pqSalt : DY.Bytes)
     (hrk_c_kn : rk_c.AttackerKnows (runTraceMoves r₀ ms))
     (hγ_rk_c : gamma interpretation S g rk_c = gamma interpretation S g msg₀.ratchetKey)
     (hγ_seed_c : gamma interpretation S g seed_c = gamma interpretation S g mkSeed)
@@ -94,16 +90,13 @@ theorem forged_decrypt_rep_of_rkSwap_keysKnown_with_sendMsg_tr_prov
     (hpqSalt_gam : gamma interpretation S g pqSalt = gamma interpretation S g k_own)
     (hck_kn : (trMsgKeys pqSalt seed_c).cipherKey.AttackerKnows (runTraceMoves r₀ ms))
     (hmk_kn : (trMsgKeys pqSalt seed_c).macKey.AttackerKnows (runTraceMoves r₀ ms))
-    (hiv_kn : (trMsgKeys pqSalt seed_c).iv.AttackerKnows (runTraceMoves r₀ ms))
-    (hMacBytes : b.drop (b.length - 8) =
+    (hiv_kn : (trMsgKeys pqSalt seed_c).iv.AttackerKnows (runTraceMoves r₀ ms)) (hMacBytes : b.drop (b.length - 8) =
       gamma interpretation S g (computeMac (trMsgKeys k_own mkSeed).macKey st₀.peerIk st₀.myIk msg₀.wire))
-    (hPeerK : st₀.peerIk.AttackerKnows (runTraceMoves r₀ ms))
-    (hMyK : st₀.myIk.AttackerKnows (runTraceMoves r₀ ms))
+    (hPeerK : st₀.peerIk.AttackerKnows (runTraceMoves r₀ ms)) (hMyK : st₀.myIk.AttackerKnows (runTraceMoves r₀ ms))
     (hDecOk : interpretation aesCbcDecryptSymbol
       [parsed.ciphertext, gamma interpretation S g (trMsgKeys k_own mkSeed).cipherKey,
        (gamma interpretation S g (trMsgKeys k_own mkSeed).iv).take 16] = some ptext) :
-    ∃ (t' : DY.Bytes) (msg' : TRSignalMsg) (ptTerm : DY.Bytes),
-      t' ∈ recvRepresentations interpretation r₀ S g ms b ∧
+    ∃ (t' : DY.Bytes) (msg' : TRSignalMsg) (ptTerm : DY.Bytes), t' ∈ recvRepresentations interpretation r₀ S g ms b ∧
       t'.AttackerKnows (runTraceMoves r₀ ms) ∧
       gamma interpretation S g t' = b ∧
       parseTrSignalMsg t' = some msg' ∧
@@ -115,11 +108,9 @@ theorem forged_decrypt_rep_of_rkSwap_keysKnown_with_sendMsg_tr_prov
       msg'.mac = computeMac (trMsgKeys pqSalt seed_c).macKey st₀.peerIk st₀.myIk msg'.wire ∧
       DY.SymEnc.symDec (trMsgKeys pqSalt seed_c).cipherKey (trMsgKeys pqSalt seed_c).iv msg'.ciphertext = some ptTerm ∧
       gamma interpretation S g ptTerm = ptext ∧
-      ∃ (st_s : TRState) (t_c coinsLen : Nat),
-        st_s ∈ availableStates r₀ (runTraceMoves r₀ ms) ∧
+      ∃ (st_s : TRState) (t_c coinsLen : Nat), st_s ∈ availableStates r₀ (runTraceMoves r₀ ms) ∧
         msg'.pqRatchet = ({ st := st_s.spqr, coins := randTerm t_c coinsLen } : DY.Spqr.SendMsg.SubF DY.Bytes).pack := by
-  obtain ⟨hck_gam, hmk_gam, hiv_gam⟩ :=
-    gamma_trMsgKeys_eq_of_gamma_eq interpretation S g hpqSalt_gam hγ_seed_c
+  obtain ⟨hck_gam, hmk_gam, hiv_gam⟩ := gamma_trMsgKeys_eq_of_gamma_eq interpretation S g hpqSalt_gam hγ_seed_c
   obtain ⟨hwire₀_take, _, _, htry₀⟩ := ht₀.2.2.2 msg₀ hparse₀
   obtain ⟨_, hrk₀_gam, hpq₀_gam, hctr₀_nat, hver₀_nat⟩ := htry₀ parsed hTryFrom
   have hrk_c_gam : gamma interpretation S g rk_c = parsed.senderRatchetKey.bytes.toList := by
@@ -135,8 +126,7 @@ theorem forged_decrypt_rep_of_rkSwap_keysKnown_with_sendMsg_tr_prov
       parsed.ciphertext := by
     rw [gamma_symEnc_tr, gamma_litOf, hck_gam, hiv_gam,
         hEq.aes_cbc_encrypt_of_decrypt _ _ _ _ hck_len hiv_len hDecOk, Option.getD_some]
-  have hmac_gam : ∀ wire' : DY.Bytes,
-      gamma interpretation S g wire' = b.take (b.length - 8) →
+  have hmac_gam : ∀ wire' : DY.Bytes, gamma interpretation S g wire' = b.take (b.length - 8) →
       gamma interpretation S g (computeMac (trMsgKeys pqSalt seed_c).macKey st₀.peerIk st₀.myIk wire') =
         b.drop (b.length - 8) := by
     intro wire' hwire'_take
@@ -161,22 +151,17 @@ theorem forged_decrypt_rep_of_rkSwap_seedKnown_with_sendMsg_tr_prov
     (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
     (r₀ : ProtocolSetup) (S : SpqrSem) (g : Ghost) (ms : List Move) (acc : List MachineEvent)
     (b ptext : HwBytes) (parsed : SignalMessage) {who : List Participant}
-    (hmp : MatchedPrefix interpretation r₀ S who g ms acc)
-    (hfit : SrHonestVer.SendsFit acc)
-    (hHon : PqFromHonest (sentBodies acc) b)
-    (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed)
-    (t₀ : DY.Bytes) (msg₀ : TRSignalMsg)
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (st₀ : TRState) (rk_c seed_c mkSeed k_own : DY.Bytes)
+    (hmp : MatchedPrefix interpretation r₀ S who g ms acc) (hfit : SrHonestVer.SendsFit acc)
+    (hHon : PqFromHonest (sentBodies acc) b) (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed)
+    (t₀ : DY.Bytes) (msg₀ : TRSignalMsg) (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b)
+    (hparse₀ : parseTrSignalMsg t₀ = some msg₀) (st₀ : TRState) (rk_c seed_c mkSeed k_own : DY.Bytes)
     (hrk_c_kn : rk_c.AttackerKnows (runTraceMoves r₀ ms))
     (hγ_rk_c : gamma interpretation S g rk_c = gamma interpretation S g msg₀.ratchetKey)
     (hseed_c_kn : seed_c.AttackerKnows (runTraceMoves r₀ ms))
     (hγ_seed_c : gamma interpretation S g seed_c = gamma interpretation S g mkSeed)
     (hMacBytes : b.drop (b.length - 8) =
       gamma interpretation S g (computeMac (trMsgKeys k_own mkSeed).macKey st₀.peerIk st₀.myIk msg₀.wire))
-    (hPeerK : st₀.peerIk.AttackerKnows (runTraceMoves r₀ ms))
-    (hMyK : st₀.myIk.AttackerKnows (runTraceMoves r₀ ms))
+    (hPeerK : st₀.peerIk.AttackerKnows (runTraceMoves r₀ ms)) (hMyK : st₀.myIk.AttackerKnows (runTraceMoves r₀ ms))
     (hDecOk : interpretation aesCbcDecryptSymbol
       [parsed.ciphertext, gamma interpretation S g (trMsgKeys k_own mkSeed).cipherKey,
        (gamma interpretation S g (trMsgKeys k_own mkSeed).iv).take 16] = some ptext) :
@@ -195,8 +180,7 @@ theorem forged_decrypt_rep_of_rkSwap_seedKnown_with_sendMsg_tr_prov
       msg'.mac = computeMac (trMsgKeys pqSalt seed_c).macKey st₀.peerIk st₀.myIk msg'.wire ∧
       DY.SymEnc.symDec (trMsgKeys pqSalt seed_c).cipherKey (trMsgKeys pqSalt seed_c).iv msg'.ciphertext = some ptTerm ∧
       gamma interpretation S g ptTerm = ptext ∧
-      ∃ (st_s : TRState) (t_c coinsLen : Nat),
-        st_s ∈ availableStates r₀ (runTraceMoves r₀ ms) ∧
+      ∃ (st_s : TRState) (t_c coinsLen : Nat), st_s ∈ availableStates r₀ (runTraceMoves r₀ ms) ∧
         msg'.pqRatchet = ({ st := st_s.spqr, coins := randTerm t_c coinsLen } : DY.Spqr.SendMsg.SubF DY.Bytes).pack := by
   let tr := runTraceMoves r₀ ms
   let pqSalt := litOf (gamma interpretation S g k_own)
@@ -211,12 +195,10 @@ theorem forged_decrypt_rep_of_rkSwap_seedKnown_with_sendMsg_tr_prov
     KdfExtract.attacker_knows_kdfExtract _ _ _ hprk_kn
       (Concat.attacker_knows_concat _ _ _ hinfo_kn (Literal.attacker_knows_literalToBytes _ _))
   have hmk_kn : (trMsgKeys pqSalt seed_c).macKey.AttackerKnows tr :=
-    KdfExtract.attacker_knows_kdfExtract _ _ _ hprk_kn
-      (Concat.attacker_knows_concat _ _ _ hck_kn
+    KdfExtract.attacker_knows_kdfExtract _ _ _ hprk_kn (Concat.attacker_knows_concat _ _ _ hck_kn
         (Concat.attacker_knows_concat _ _ _ hinfo_kn (Literal.attacker_knows_literalToBytes _ _)))
   have hiv_kn : (trMsgKeys pqSalt seed_c).iv.AttackerKnows tr :=
-    KdfExtract.attacker_knows_kdfExtract _ _ _ hprk_kn
-      (Concat.attacker_knows_concat _ _ _ hmk_kn
+    KdfExtract.attacker_knows_kdfExtract _ _ _ hprk_kn (Concat.attacker_knows_concat _ _ _ hmk_kn
         (Concat.attacker_knows_concat _ _ _ hinfo_kn (Literal.attacker_knows_literalToBytes _ _)))
   obtain ⟨t', msg', ptTerm, ht'_rep, ht'_kn, ht'_gam, hparse', hver', hrk', hctr',
     hpq_gam, hnot_empty, hmac', hdec', hpt_gam, hpq_prov⟩ :=
@@ -235,33 +217,26 @@ theorem spqrRecv_step_bridge_ratchetDH_rkSwap_nw
     (recBytes body ptext : HwBytes) (rec : RecordRec) (st₀ : TRState) (g_rw : RecvWireGhost)
     (t₀ : DY.Bytes) (msg₀ : TRSignalMsg) (m : SignalMessage) (mkSeed k_own : DY.Bytes) (c'₀ : RecvChain)
     (newPqrState : HwBytes) (pqrKey : HKDF.Salt) {who : List Participant}
-    (hmp' : MatchedPrefix interpretation r₀ S who g' ms₁ acc_evs)
-    (hfit : SrHonestVer.SendsFit acc_evs)
-    (hrecBytes : recBytes = recordBytes rec)
-    (hrel : StateRel interpretation S g' st₀ rec)
+    (hmp' : MatchedPrefix interpretation r₀ S who g' ms₁ acc_evs) (hfit : SrHonestVer.SendsFit acc_evs)
+    (hrecBytes : recBytes = recordBytes rec) (hrel : StateRel interpretation S g' st₀ rec)
     (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run
       (runTraceMoves r₀ ms₁)).1 = some st₀)
     (hcanon_q : Symbolic.Swarm.CREF.TR.Pure.slots_RecordCanonical_Q Symbolic.Swarm.CREF.TR.Pure.slots_NonEmptyV1Q recBytes g_rw.sess)
-    (hpq : PqFromHonest (sentBodies acc_evs) body)
-    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g' ms₁ body)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (hver₀ : msg₀.version = messageVersion)
-    (hctr₀ : msg₀.counter = UInt32.ofBitVec m.counter)
+    (hpq : PqFromHonest (sentBodies acc_evs) body) (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
+    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g' ms₁ body) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
+    (hver₀ : msg₀.version = messageVersion) (hctr₀ : msg₀.counter = UInt32.ofBitVec m.counter)
     (hcons₀ : consumeMessageKey
       (trDhRatchetState st₀ msg₀.ratchetKey ((runTraceMoves r₀ ms₁).length + 2)).2 msg₀.counter =
       some (mkSeed, c'₀))
     (hMacBytes : body.drop (body.length - 8) =
       gamma interpretation S g' (computeMac (trMsgKeys k_own mkSeed).macKey st₀.peerIk st₀.myIk msg₀.wire))
-    (hPeerK : st₀.peerIk.AttackerKnows (runTraceMoves r₀ ms₁))
-    (hMyK : st₀.myIk.AttackerKnows (runTraceMoves r₀ ms₁))
+    (hPeerK : st₀.peerIk.AttackerKnows (runTraceMoves r₀ ms₁)) (hMyK : st₀.myIk.AttackerKnows (runTraceMoves r₀ ms₁))
     (hDecOk : interpretation aesCbcDecryptSymbol
       [m.ciphertext, gamma interpretation S g' (trMsgKeys k_own mkSeed).cipherKey,
        (gamma interpretation S g' (trMsgKeys k_own mkSeed).iv).take 16] = some ptext)
     (hrecv_spqr : (spqrModelOf interpretation).recv
       g_rw.sess.state.pqRatchetState m.pqRatchet = .ok (newPqrState, pqrKey))
-    (hDisj :
-      (∃ rk_c : DY.Bytes,
+    (hDisj : (∃ rk_c : DY.Bytes,
         let seed_c := (kdfCk (chainKeyAt (createChain st₀.rk rk_c st₀.dhs).2 msg₀.counter.toNat)).2
         TermShapeId rk_c ∧
         rk_c.AttackerKnows (runTraceMoves r₀ ms₁) ∧
@@ -294,11 +269,9 @@ theorem spqrRecv_step_bridge_ratchetDH_rkSwap_nw
         msg'.ciphertext = some ptTerm ∧
       gamma interpretation S g' t' = body ∧
       gamma interpretation S g' ptTerm = ptext ∧
-      ∃ (st_s : TRState) (t_c coinsLen : Nat),
-        st_s ∈ availableStates r₀ (runTraceMoves r₀ ms₁) ∧
+      ∃ (st_s : TRState) (t_c coinsLen : Nat), st_s ∈ availableStates r₀ (runTraceMoves r₀ ms₁) ∧
         msg'.pqRatchet = ({ st := st_s.spqr, coins := randTerm t_c coinsLen } : DY.Spqr.SendMsg.SubF DY.Bytes).pack := by
-  have hRep :
-      ∃ (rk_c seed_c : DY.Bytes) (c'_c : RecvChain) (t' : DY.Bytes) (msg' : TRSignalMsg)
+  have hRep : ∃ (rk_c seed_c : DY.Bytes) (c'_c : RecvChain) (t' : DY.Bytes) (msg' : TRSignalMsg)
         (ptTerm pqSalt : DY.Bytes),
         TermShapeId rk_c ∧
         gamma interpretation S g' rk_c = gamma interpretation S g' msg₀.ratchetKey ∧
@@ -319,8 +292,7 @@ theorem spqrRecv_step_bridge_ratchetDH_rkSwap_nw
         msg'.mac = computeMac (trMsgKeys pqSalt seed_c).macKey st₀.peerIk st₀.myIk msg'.wire ∧
         DY.SymEnc.symDec (trMsgKeys pqSalt seed_c).cipherKey (trMsgKeys pqSalt seed_c).iv msg'.ciphertext = some ptTerm ∧
         gamma interpretation S g' ptTerm = ptext ∧
-        ∃ (st_s : TRState) (t_c coinsLen : Nat),
-          st_s ∈ availableStates r₀ (runTraceMoves r₀ ms₁) ∧
+        ∃ (st_s : TRState) (t_c coinsLen : Nat), st_s ∈ availableStates r₀ (runTraceMoves r₀ ms₁) ∧
           msg'.pqRatchet = ({ st := st_s.spqr, coins := randTerm t_c coinsLen } : DY.Spqr.SendMsg.SubF DY.Bytes).pack := by
     rcases hDisj with ⟨rk_c, hrk_c_sid, hrk_c_kn, hγ_rk_c, hseed_c_kn, hγ_seed_c⟩ | ⟨hrk₀_sid, hAuth⟩
     · let seed_c := (kdfCk (chainKeyAt (createChain st₀.rk rk_c st₀.dhs).2 msg₀.counter.toNat)).2
@@ -342,8 +314,7 @@ theorem spqrRecv_step_bridge_ratchetDH_rkSwap_nw
         hpq_gam, hnot_empty, hmac', hdec', hpt_gam, hpq_prov⟩
     · obtain ⟨t', msg', ptTerm, pqSalt, ht'_rep, ht'_kn, hpqSalt_kn, hpqSalt_gam, ht'_gam,
         hparse', hver', hrk', hctr', hpq_gam, hmac', hdec', hpt_gam⟩ := hAuth
-      rcases honest_encrypt_mac_pqRatchet_prov_or_keysKnown_tr
-          hmp'.2.1.2.2.1.1 ht'_kn hparse' hmac' with
+      rcases honest_encrypt_mac_pqRatchet_prov_or_keysKnown_tr hmp'.2.1.2.2.1.1 ht'_kn hparse' hmac' with
         ⟨st_s, t_c, coinsLen, hst_s, hpq_eq, hnot_empty⟩ | ⟨hck_kn, hmk_kn, hiv_kn⟩
       · exact ⟨msg₀.ratchetKey, mkSeed, c'₀, t', msg', ptTerm, pqSalt, hrk₀_sid, rfl, rfl, hcons₀,
           ht'_rep, ht'_kn, hpqSalt_kn, hpqSalt_gam, ht'_gam, hparse', hver', hrk', hctr',
@@ -368,8 +339,7 @@ theorem spqrRecv_step_bridge_ratchetDH_rkSwap_nw
       recBytes body rec st₀ st1_c g_rw t' msg' m newPqrState pqrKey
       hst hrecBytes hrel hspqr_eq hcanon_q ht'_rep hparse' htry hnot_empty hrecv_spqr).2
   obtain ⟨spqrMsgIdx, spqr', key, hspqr_step, hspqr'_gam, _⟩ := hSpqrOut.exists_step
-  have hcons_c' :
-      consumeMessageKey (trDhRatchetState st₀ rk_c ((runTraceMoves r₀ ms₁).length + 2)).2 msg'.counter =
+  have hcons_c' : consumeMessageKey (trDhRatchetState st₀ rk_c ((runTraceMoves r₀ ms₁).length + 2)).2 msg'.counter =
         some (seed_c, c'_c) := by
     rw [hctr']; exact hcons_c
   exact ⟨rk_c, seed_c, c'_c, t', msg', pqSalt, ptTerm, spqr', key, spqrMsgIdx,

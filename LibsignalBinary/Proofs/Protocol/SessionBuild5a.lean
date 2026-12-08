@@ -38,7 +38,7 @@ namespace LibsignalBinary.Proofs.Protocol.SessionBuild5a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs AbiSpec AbiCallOk Reaches ReachesAt
   CalleeSavedPreserved StackBelow CodeAtomLoaded
   regsOwn emp ptsTo ptsToU32 ptsToU64 ptsToUninit
@@ -50,7 +50,7 @@ open Carbon (
   pure_sepConj_elim_left
   bupd_mono bupd_frame_l bupd_frame_r
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec)
 open VerifiedLibraries.RustStd (rustDeallocSym)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)

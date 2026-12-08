@@ -39,7 +39,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng
 
 attribute [local simp]
@@ -57,13 +57,7 @@ def stdinInitializeCompleteSpec {onExit : ProcessOutcome → Prop} (pl : LinkPla
   pre := fun _ => StdinInstanceReady pl m
   post := fun _ _ => StdinInstanceReady pl m
 
-theorem stdinInitializeCompleteSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) : (stdinInitializeCompleteSpec pl m).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdinInitializeCompleteSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) : (stdinInitializeCompleteSpec pl m).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdinInitializeCompleteSpec
 
 theorem stdin_initialize_complete_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -135,17 +129,7 @@ def stdinInitializeIncompleteSpec {onExit : ProcessOutcome → Prop} (pl : LinkP
     m.Heap (physAvail - Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP)
       (slotsAvail - Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP)
 
-theorem stdinInitializeIncompleteSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    (pl : LinkPlacement) (m : MallocngIface onExit pl) (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (stdinInitializeIncompleteSpec pl m dqLse lseFlag physAvail slotsAvail allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdinInitializeIncompleteSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    (pl : LinkPlacement) (m : MallocngIface onExit pl) (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (stdinInitializeIncompleteSpec pl m dqLse lseFlag physAvail slotsAvail allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdinInitializeIncompleteSpec
 
 private theorem reaches_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {A B C rest : SepProp} {P : Prop} {post : BitVec 64 → SepProp}
@@ -344,13 +328,7 @@ def stdinReadySpec {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
     ⌜rb'.x0 = stdinInstanceAddr pl⌝ ∗
     StdinInstanceReady pl m
 
-theorem stdinReadySpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) : (stdinReadySpec pl m).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdinReadySpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) : (stdinReadySpec pl m).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdinReadySpec
 
 theorem stdin_ready_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -423,17 +401,7 @@ def stdinFirstInitSpec {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
     m.Heap (physAvail - Mallocng.Pure.mallocPhysCost Pure.STDIN_BUF_CAP)
       (slotsAvail - Mallocng.Pure.mallocSlotsCost Pure.STDIN_BUF_CAP)
 
-theorem stdinFirstInitSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (stdinFirstInitSpec pl m dqLse lseFlag physAvail slotsAvail allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdinFirstInitSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (stdinFirstInitSpec pl m dqLse lseFlag physAvail slotsAvail allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdinFirstInitSpec
 
 theorem stdin_first_init_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]

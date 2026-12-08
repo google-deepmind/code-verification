@@ -65,49 +65,22 @@ def primImplSharedHkdf (useRo : Bool) (S : Setup) (P : Primitives) :
     return dk
   | q => liftM (primImpl P q)
 
-/-- One-key key-indistinguishability experiment over an extended oracle `impl` (e.g.
-`MPrimGA ℓ Pt + keyIndSpec S`) sharing `KeyIndState S`: runs `oa` from `KeyIndState.empty S secb`
-and returns a uniform coin if any tested session fails classical freshness (flag `true`), or
-`b' == secb` otherwise. Coincides definitionally with `pqxdhKeyInd1KeyExpForHandshake` when
-`E = keyIndSpec S`. -/
-def pqxdhKeyInd1KeyExpForShared {ιE : Type} {E : OracleSpec ιE}
-    (S : Setup) (P : Primitives)
-    (impl : QueryImpl E (StateT (KeyIndState S) ProbComp))
-    (oa : OracleComp (unifSpec + E) Bool) : ProbComp Bool := do
-  let secb ← $ᵗ Bool
-  let initSt := KeyIndState.empty S secb
-  let fullImpl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (KeyIndState S) ProbComp) +
-    impl
-  let (b', finalSt) ← (simulateQ fullImpl oa).run initSt
-  let allTestedClean :=
-    finalSt.sessions.all (fun s =>
-      !s.tested ||
-        isKeyIndInitStillFresh P true finalSt.principals finalSt.spkBundles finalSt.respSessions s) &&
-    finalSt.respSessions.all (fun r =>
-      !r.tested ||
-        isKeyIndRespStillFresh P true finalSt.principals finalSt.spkBundles finalSt.sessions r)
-  if !allTestedClean then
-    let coin ← $ᵗ Bool
-    return coin
-  else
-    return (b' == secb)
-
 /-- Distinguishing advantage of `A` in `pqxdhKeyInd1KeyExpForHandshake` against
 `pqxdhKeyIndImpl1KeyRo`. -/
 noncomputable def KeyInd1KeyRoAdvantage (S : Setup) (P : Primitives) (A : KeyIndAdversary S) :
     ℝ≥0∞ :=
   𝒟[pqxdhKeyInd1KeyExpForHandshake S P (pqxdhKeyIndImpl1KeyRo S P) A].boolBias
 
-/-- Opaque game-level HKDF-vs-RO gap (`HkdfRO`, DEV-PQ14; retained for legacy/Form-1 statements —
-promoted abstract Clause 2 uses `KeyIndRoSoundMPrimAt` in `Composition/HeadlineAbstract.lean`):
+/-- Opaque game-level HKDF-vs-RO gap (`HkdfRO`, DEV-PQ14; retained for legacy proof compatibility —
+promoted Clause 2 uses `KeyIndRoSoundMPrimAt` in `Composition/AbstractInSec.lean`):
 bounds `KeyInd1KeyRealAdvantage` by `KeyInd1KeyRoAdvantage + ε`.
 
 This legacy unshared wrapper (`KeyIndRoGap`, DEV-CLI16) is an unproved game-level gap hypothesis
 and is **not** satisfied at `ε = 0` even in an idealized ROM whenever `A` can distinguish real
 `P.hkdfDerive96` from the independent lazy RO `evalHkdfOrRo true` (via a separate
 `primSpec.hkdfDerive96` oracle channel, or non-uniform advice hardcoding `P.hkdfDerive96 []`).
-Clause 1 of Lemma 3 / Main CLI is unaffected, and promoted abstract Clause 2 (`KeyIndRoSoundMPrimAt`
-in `Composition/HeadlineAbstract.lean`) now uses the unified shared lazy RO `mprimKeyIndSharedImpl`
+Clause 1 of Lemma 3 / Main CLI is unaffected, and promoted Clause 2 (`KeyIndRoSoundMPrimAt`
+in `Composition/AbstractInSec.lean`) uses the unified shared lazy RO `mprimKeyIndSharedImpl`
 (see `Computational/docs/DEVIATIONS.md`, `DEV-CLI16`). -/
 def KeyIndRoGap (S : Setup) (P : Primitives) (A : KeyIndAdversary S) (ε : ℝ≥0∞) : Prop :=
   KeyInd1KeyRealAdvantage S P A ≤ KeyInd1KeyRoAdvantage S P A + ε

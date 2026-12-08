@@ -13,11 +13,8 @@ public import LibsignalBinary.Proofs.Cli.HandshakeInitiate0 -- proof-setup: allo
 import LibsignalBinary.Specifications.Curve25519
 import LibsignalBinary.Proofs.Cli.HandshakeInitiate1
 import LibsignalBinary.Proofs.Cli.HandshakeInitiate2b
-import LibsignalBinary.Proofs.Cli.HandshakeInitiate2b2a
 import LibsignalBinary.Proofs.Cli.HandshakeInitiate2b2
-import LibsignalBinary.Proofs.Cli.HandshakeInitiate2b3b
 import LibsignalBinary.Proofs.Cli.HandshakeInitiate2b3
-import LibsignalBinary.Proofs.Cli.HandshakeInitiate2b4a
 import LibsignalBinary.Proofs.Cli.HandshakeInitiate2b4
 import LibsignalBinary.Proofs.Cli.RatchetClone0
 
@@ -39,13 +36,13 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeInitiate
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk
   StackBelow Reaches emp regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   fdCredit fsEntries emp_sepConj sepConj_emp sepConj_comm sepConj_assoc
   sepExists_intro
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.RFC7748 (x25519Ref)
 open CryptoGames.LibsignalSession (ShaCompress PublicKey PrivateKey KeyPair IdentityKey ChainKey)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
@@ -56,7 +53,7 @@ open LibsignalBinary.Proofs.Protocol.DefsLayout (
 )
 open LibsignalBinary.Proofs.Cli.Coins (CoinsState coinsDraw coinsDraw_fst_length)
 open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (
-  handshakeInitiateSym CliHrmPlacement CliHrmLoadedCtx
+  handshakeInitiateSym CliHrmPlacement CliHrmLoadedCtx CliHandshakeInitCodeCtx
 )
 open LibsignalBinary.Proofs.Cli.ExtDepsTypes (
   addressTextBytes CliAddressOwn PreKeyBundleData PreKeyBundleOwn
@@ -74,28 +71,25 @@ open LibsignalBinary.Proofs.Cli.ExtDepsStoresSpqr (
   CliStoresSpqrOps CliExtStoresSpqr
 )
 open LibsignalBinary.Proofs.Cli.HrmSpecs (DirChanges HrmEval CliHrmModelOps handshakeInitiateSpec)
-open LibsignalBinary.Proofs.Cli.HandshakeBase (handshakeInitiateAtom)
+open LibsignalBinary.Proofs.Cli.HandshakeBase (handshakeInitiateAtom pers_pair)
 open LibsignalBinary.Proofs.Cli.RatchetClone0 (pure_eq_emp)
 open LibsignalBinary.Proofs.Cli.RatchetEncrypt1 (SavedRegs96)
 open LibsignalBinary.Proofs.Cli.HandshakeInitiate0 (
+  CliHandshakeInitLoadedCtx
   initKeyPairFromRaw32 initKemCoins initBuildSecrets initSpqrParams initBuildSessionState
   handshakeInitDom handshakeInitEval handshakeInitEval_isPanic_false
   handshakeInitPhys handshakeInitSlots handshakeInitStack
   InitiateLocals InitiateWakerSlots
 )
 open LibsignalBinary.Proofs.Cli.HandshakeInitiate1 (initiate_prechecks_to_3b4)
-open LibsignalBinary.Proofs.Cli.HandshakeInitiate2a (InitiateParams75c)
-open LibsignalBinary.Proofs.Cli.HandshakeInitiate2b (initiate_step_3b4_to_75c)
-open LibsignalBinary.Proofs.Cli.HandshakeInitiate2b2a (
-  dhStageEval reaches_mono_pre' sub_step le_sub_of_le sub_mono_l
+open LibsignalBinary.Proofs.Cli.HandshakeInitiate2b (InitiateParams75c initiate_step_3b4_to_75c)
+open LibsignalBinary.Proofs.Cli.HandshakeInitiate2b2 (
+  dhStageEval reaches_mono_pre' sub_step le_sub_of_le sub_mono_l initiate_step_75c_to_b68
 )
-open LibsignalBinary.Proofs.Cli.HandshakeInitiate2b2 (initiate_step_75c_to_b68)
-open LibsignalBinary.Proofs.Cli.HandshakeInitiate2b3b (initiate_step_b68_to_109c)
-open LibsignalBinary.Proofs.Cli.HandshakeInitiate2b3 (initiate_step_109c_to_12e8)
-open LibsignalBinary.Proofs.Cli.HandshakeInitiate2b4a (
-  InitiateParams45a initPreRegSessionState initiate_step_12e8_to_14ac
+open LibsignalBinary.Proofs.Cli.HandshakeInitiate2b3 (initiate_step_b68_to_109c initiate_step_109c_to_12e8)
+open LibsignalBinary.Proofs.Cli.HandshakeInitiate2b4 (
+  InitiateParams45a initPreRegSessionState initiate_step_12e8_to_14ac initiate_step_14ac_to_ret
 )
-open LibsignalBinary.Proofs.Cli.HandshakeInitiate2b4 (initiate_step_14ac_to_ret)
 
 /-! ## 1. Pure Evaluator Reductions & Postcondition Builders -/
 
@@ -476,10 +470,13 @@ theorem handshake_initiate_of_dom_ok {onExit : ProcessOutcome → Prop} {pl : Li
     (heval : hops.initEval = handshakeInitEval F K pops sops := by rfl)
     (hphys : handshakeInitPhys pops sops ≤ hops.initPhys := by omega)
     (hslots : handshakeInitSlots pops sops ≤ hops.initSlots := by omega)
-    (hstack : handshakeInitStack m.mallocStackNeed m.freeStackNeed pops sops ≤ hops.hrmStack := by omega) :
+    (hstack : handshakeInitStack m.mallocStackNeed m.freeStackNeed pops sops ≤ hops.hrmStack := by omega)
+    (hinit : ctx ⊢ CliHandshakeInitCodeCtx pl)
+    (hmlkem : pops.allowMlKem := by trivial) :
     AbiCallOk onExit (pl.symAddr handshakeInitiateSym) ctx
       (handshakeInitiateSpec m hops abortEnv sretPtr remotePtr localPtr sessPtr idPtr bundlePtr nextPtr
         dqR dqL dqB dqFs dqTape dqSp entries rName rDev lName lDev chIdOwn chIdPeers chSess bundle tape physAvail slotsAvail) := by
+  have hctxI : ctx ⊢ CliHandshakeInitLoadedCtx pl := pers_pair hctx hinit
   rw [hpl.sym_initiate]; apply AbiCallOk.of_exact_stack; intro rb0 hsp0
   have hstack_cap : 12000 + m.mallocStackNeed + m.freeStackNeed + pops.callStack + sops.pollStack ≤ hops.hrmStack := by
     simpa only [handshakeInitStack] using hstack
@@ -510,7 +507,7 @@ theorem handshake_initiate_of_dom_ok {onExit : ProcessOutcome → Prop} {pl : Li
     hdom_in, hpa_in, hsa_in⟩
   rcases hdom _ _ _ _ _ _ _ _ _ _ hdom_in with
     ⟨hrn_len, _, hspk_sig, hkpk_sig, hkpk_len, hv_idkp, hv_reg, hv_peers, hv_sess,
-      hpeers_cap, hsess_cap, hsess_deser, hacb_dom, hsess_ser_dom⟩
+      hpeers_cap, hsess_cap, hsess_deser, hacb_dom, hsess_ser_dom, henc_ok, hfmt_ok, hunack_ok⟩
   have hpa_tot : handshakeInitPhys pops sops ≤ physAvail := Nat.le_trans hphys hpa_in
   have hsa_tot : handshakeInitSlots pops sops ≤ slotsAvail := Nat.le_trans hslots hsa_in
   -- Step 1 (`+0x0000..+0x03b4`): pre-checks (`is_trusted_identity`, sigs, `load_session`).
@@ -521,7 +518,7 @@ theorem handshake_initiate_of_dom_ok {onExit : ProcessOutcome → Prop} {pl : Li
         DirOwn m.Block idPtr 1#64 0 .full chIdOwn ∗ CoinsState pl dqTape nextPtr tape)
       (Out := Out) (rb0 := rb0) (rem := rem) (pa0 := physAvail) (sa0 := slotsAvail)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr
-      hpl hctx hm hproto hs hsp0 hrem48 hx8 hx0 hx1 hx2 hx3 hx4 hx5 hx6 hx7
+      hpl hctxI hm hproto hs hsp0 hrem48 hx8 hx0 hx1 hx2 hx3 hx4 hx5 hx6 hx7
       hsret_al hsret_48 hrem_ne hrem_al hid_80 hrn_len hspk_sig hkpk_sig hkpk_len hv_peers hv_sess hsess_deser
       (Nat.le_trans (by unfold handshakeInitPhys; omega) hpa_tot)
       (Nat.le_trans (by unfold handshakeInitSlots; omega) hsa_tot)
@@ -566,7 +563,7 @@ theorem handshake_initiate_of_dom_ok {onExit : ProcessOutcome → Prop} {pl : Li
         DirOwn m.Block sessPtr (pl.atomAddr cst8Atom.id) 8 .full chSess)
       (Out := Out) (rb0 := rb0) (r1 := r1) (rem := rem) (pa1 := pa1) (sa1 := sa1)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr nextPtr bundle tape prev curr
-      hpl hctx hm hproto hs hsp0 hf_le hrem1200 hsret_al hsret_48 hkpk_len hv_idkp
+      hpl hctxI hm hproto hs hsp0 hf_le hrem1200 hsret_al hsret_48 hkpk_len hv_idkp
       (le_sub_of_le rfl (Nat.le_trans (by unfold handshakeInitPhys; omega) hpa_tot) hcpa1)
       (le_sub_of_le rfl (Nat.le_trans (by unfold handshakeInitSlots; omega) hsa_tot) hcsa1)
       hsp1 hx0_1 hx1_1 hx19_1 hx21_1 hx23_1 hx29_1 hsimd1
@@ -601,7 +598,7 @@ theorem handshake_initiate_of_dom_ok {onExit : ProcessOutcome → Prop} {pl : Li
         CoinsState pl dqTape np1 tape1 ∗ fdCredit 1 ∗ fsEntries dqFs entries)
       (Out := Out) (rb0 := rb0) (r5 := r5) (rem := rem) (pa2 := pa2) (sa2 := sa2)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr kpkClonePtr ourIk ourIdSk baseKp bundle selfS prev curr
-      hpl hctx hm hproto hs hsp0 hf_le hrem4352 hsret_al hsret_48 hkpk_len
+      hpl hctxI hm hproto hs hsp0 hf_le hrem4352 hsret_al hsret_48 hkpk_len
       (le_sub_of_le rfl (Nat.le_trans (by unfold handshakeInitPhys; omega) hpa_tot) hcpa2)
       (le_sub_of_le rfl (Nat.le_trans (by unfold handshakeInitSlots; omega) hsa_tot) hcsa2)
       hsp5 hx19_5 hx20_5 hx21_5 hx22_5 hx23_5 hx24_5 hx29_5 hsimd5
@@ -638,11 +635,12 @@ theorem handshake_initiate_of_dom_ok {onExit : ProcessOutcome → Prop} {pl : Li
       (rb0 := rb0) (r7 := r7) (rem := rem) (pa3 := pa3) (sa3 := sa3)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr kpkClonePtr secBuf np1
       ourIk ourIdSk baseKp bundle selfS tape1 dh1 dh2 dh3 dh4Opt prev curr
-      hpl hctx hm hproto hs hsp0 hf_le hrem_b68 hkpk_len hsec_len hsec_ne hsec_bnd
+      hpl hctxI hm hproto hs hsp0 hf_le hrem_b68 hkpk_len henc_ok hsec_len hsec_ne hsec_bnd
       (le_sub_of_le rfl (Nat.le_trans (by unfold handshakeInitPhys; omega) hpa_tot) hcpa3)
       (le_sub_of_le rfl (Nat.le_trans (by unfold handshakeInitSlots; omega) hsa_tot) hcsa3)
       hsp7 hx19_7 hx20_7 hx21_7 hx22_7 hx23_7 hx29_7 hsimd7
-      fun ctPtr ctLen pa4 sa4 r8 _ _ _ hpa4 hsa4 hsp8 hx19_8 hx20_8 hx21_8 hx29_8 hsimd8 => ?_)
+      (fun ctPtr ctLen pa4 sa4 r8 _ _ _ hpa4 hsa4 hsp8 hx19_8 hx20_8 hx21_8 hx29_8 hsimd8 => ?_)
+      hmlkem)
     (by sep_perm)
   have hcpa4 := sub_step rfl hcpa3 hpa4
   have hcsa4 := sub_step rfl hcsa3 hsa4
@@ -666,9 +664,10 @@ theorem handshake_initiate_of_dom_ok {onExit : ProcessOutcome → Prop} {pl : Li
       (Out := Out) (rb0 := rb0) (r8 := r8) (rem := rem) (pa4 := pa4) (sa4 := sa4)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr kpkClonePtr ctPtr ctLen np2
       ctBs rk pqrKey tape2 ourIk ourIdSk baseKp bundle selfS ck prev curr
-      hpl hctx hm hproto hs hsp0 hf_le hrem_109c hsret_al hsret_48 hkpk_len
+      hpl hctxI hm hproto hs hsp0 hf_le hrem_109c hsret_al hsret_48 hkpk_len
       (le_sub_of_le rfl (Nat.le_trans (by unfold handshakeInitPhys; omega) hpa_tot) hcpa4)
       (le_sub_of_le rfl (Nat.le_trans (by unfold handshakeInitSlots; omega) hsa_tot) hcsa4)
+      hfmt_ok
       hsp8 hx19_8 hx20_8 hx21_8 hx29_8 hsimd8
       (fun herr5 pa' sa' hpa' hsa' => by
         have hev : hops.initEval entries rName rDev lName lDev chIdOwn chIdPeers chSess bundle tape = .err := by
@@ -705,7 +704,7 @@ theorem handshake_initiate_of_dom_ok {onExit : ProcessOutcome → Prop} {pl : Li
       (rb0 := rb0) (r9 := r9) (rem := rem) (pa6 := pa6) (sa6 := sa6)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr kpkClonePtr ctPtr ctLen
       ctBs sendRk pqState ourIk ourIdSk baseKp sendKp bundle selfS ck sendCk
-      hpl hctx hproto hsp0 hf_le hrem_12e8 hsrk32
+      hpl hctxI hproto hunack_ok hsp0 hf_le hrem_12e8 hsrk32
       (le_sub_of_le rfl (Nat.le_trans (by unfold handshakeInitPhys; omega) hpa_tot) hcpa6)
       (le_sub_of_le rfl (Nat.le_trans (by unfold handshakeInitSlots; omega) hsa_tot) hcsa6)
       hsp9 hx19_9 hx20_9 hx21_9 hx24_9 hx29_9 hsimd9
@@ -737,7 +736,7 @@ theorem handshake_initiate_of_dom_ok {onExit : ProcessOutcome → Prop} {pl : Li
       (Out := Out) (rb0 := rb0) (r11 := r11) (rem := rem) (pa8 := pa8) (sa8 := sa8)
       sretPtr remotePtr localPtr sessPtr idPtr bundlePtr kpkClonePtr
       ctBs sendRk pqState ourIk ourIdSk baseKp sendKp bundle selfS ck sendCk prev curr
-      hpl hctx hm hproto hs hsp0 hf_le hrem_14ac hsret_al hsret_48 hid_80 hrn_len hkpk_len
+      hpl hctxI hm hproto hs hsp0 hf_le hrem_14ac hsret_al hsret_48 hid_80 hrn_len hkpk_len
       hv_reg hv_peers hacb hpeers_cap hsess_cap hsess_ser hp1
       (le_sub_of_le rfl (Nat.le_trans (by unfold handshakeInitPhys; omega) hpa_tot) hcpa8)
       (le_sub_of_le rfl (Nat.le_trans (by unfold handshakeInitSlots; omega) hsa_tot) hcsa8)
@@ -785,12 +784,14 @@ theorem handshake_initiate_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     (heval : hops.initEval = handshakeInitEval F K pops sops := by rfl)
     (hphys : handshakeInitPhys pops sops ≤ hops.initPhys := by omega)
     (hslots : handshakeInitSlots pops sops ≤ hops.initSlots := by omega)
-    (hstack : handshakeInitStack m.mallocStackNeed m.freeStackNeed pops sops ≤ hops.hrmStack := by omega) :
+    (hstack : handshakeInitStack m.mallocStackNeed m.freeStackNeed pops sops ≤ hops.hrmStack := by omega)
+    (hinit : ctx ⊢ CliHandshakeInitCodeCtx pl)
+    (hmlkem : pops.allowMlKem := by trivial) :
     AbiCallOk onExit (pl.symAddr handshakeInitiateSym) ctx
       (handshakeInitiateSpec m hops abortEnv sretPtr remotePtr localPtr sessPtr idPtr bundlePtr nextPtr
         dqR dqL dqB dqFs dqTape dqSp entries rName rDev lName lDev chIdOwn chIdPeers chSess bundle tape physAvail slotsAvail) :=
   handshake_initiate_of_dom_ok m F K pops sops hops abortEnv sretPtr remotePtr localPtr sessPtr idPtr bundlePtr nextPtr
     dqR dqL dqB dqFs dqTape dqSp entries rName rDev lName lDev chIdOwn chIdPeers chSess bundle tape physAvail slotsAvail
-    hpl hctx hm hproto hs (fun _ _ _ _ _ _ _ _ _ _ h => hdom ▸ h) heval hphys hslots hstack
+    hpl hctx hm hproto hs (fun _ _ _ _ _ _ _ _ _ _ h => hdom ▸ h) heval hphys hslots hstack hinit hmlkem
 
 end LibsignalBinary.Proofs.Cli.HandshakeInitiate

@@ -37,6 +37,8 @@ namespace Symbolic.Swarm.CREF.CliPure.IniPure
 
 open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure
 
+open DY.Libsignal.PQXDH (BundleHandles)
+
 cref_open
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.TripleRatchet (x25519LowOrder)
@@ -48,8 +50,7 @@ theorem ini_callStarts_blk (b : HwBytes) (ds : List HwBytes) :
 /-! ## `ReadFaithful` and `aliceStart` visible-entry normalization -/
 
 theorem iniReadOKWith_of_layout {R : HwBytes → Set DY.Bytes} {P : HwBytes → Set PreKeyRep}
-    {e : MachineEvent} {v : VisEntry}
-    (hl : v.layout = .bundle ∨ v.layout = .unconstrained) :
+    {e : MachineEvent} {v : VisEntry} (hl : v.layout = .bundle ∨ v.layout = .unconstrained) :
     ReadOKWith R P e v := by
   unfold ReadOKWith
   rcases hl with hl | hl <;> rw [hl] <;> trivial
@@ -70,7 +71,7 @@ theorem ini_aliceDraws_kind {done : Option Nat} :
 
 theorem iniReadOKWith_aliceStart {R : HwBytes → Set DY.Bytes} {P : HwBytes → Set PreKeyRep}
     {tr : ExecTrace} {a b : Participant} {idStateIdx regIdxB : Nat}
-    {bh : DY.Libsignal.PQXDH.BundleHandles} {shown : Nat} {e : MachineEvent} {v : VisEntry}
+    {bh : BundleHandles} {shown : Nat} {e : MachineEvent} {v : VisEntry}
     (hv : v ∈ (Move.aliceStart a b idStateIdx regIdxB bh shown).vis tr)
     (hk : v.kind = .recv) : ReadOKWith R P e v := by
   unfold Move.vis at hv
@@ -84,40 +85,35 @@ theorem iniReadOKWith_aliceStart {R : HwBytes → Set DY.Bytes} {P : HwBytes →
   · rw [xpl_exposures_kind hv] at hk
     cases hk
 
-theorem ini_aliceDraws_length_le_34 (done : Option Nat) :
-    ∀ (L : List DY.Bytes), (aliceDraws done L).length ≤ 34
+theorem ini_aliceDraws_length_le_34 (done : Option Nat) : ∀ (L : List DY.Bytes), (aliceDraws done L).length ≤ 34
   | [] | [_] => by simp [aliceDraws]
   | _ :: _ :: _ => by
     simp only [aliceDraws, List.length_cons, List.length_append, kyberCoinEntries,
       List.length_map, List.length_range, List.length_take]
     omega
 
-theorem ini_aliceVis_length_le_35 (tr tr' : ExecTrace) (bh : DY.Libsignal.PQXDH.BundleHandles) :
-    (aliceVis tr tr' bh).length ≤ 35 := by
+theorem ini_aliceVis_length_le_35 (tr tr' : ExecTrace) (bh : BundleHandles) : (aliceVis tr tr' bh).length ≤ 35 := by
   simp only [aliceVis, List.length_cons]
   have := ini_aliceDraws_length_le_34 (eventIdx isAliceDone tr tr') ((newRandoms tr tr').map (·.1))
   omega
 
 theorem ini_aliceStart_next_eq_35 (a b : Participant) (idStateIdx regIdxB : Nat)
-    (bh : DY.Libsignal.PQXDH.BundleHandles) (shown : Nat) (tr : ExecTrace) :
+    (bh : BundleHandles) (shown : Nat) (tr : ExecTrace) :
     (Move.aliceStart a b idStateIdx regIdxB bh shown).next tr =
       (Move.aliceStart a b idStateIdx regIdxB bh 35).next tr := rfl
 
 theorem ini_aliceStart_vis_eq_35 (a b : Participant) (idStateIdx regIdxB : Nat)
-    (bh : DY.Libsignal.PQXDH.BundleHandles) {shown : Nat} (hshown : 35 ≤ shown)
-    (tr : ExecTrace) :
+    (bh : BundleHandles) {shown : Nat} (hshown : 35 ≤ shown) (tr : ExecTrace) :
     (Move.aliceStart a b idStateIdx regIdxB bh shown).vis tr =
       (Move.aliceStart a b idStateIdx regIdxB bh 35).vis tr := by
   have h1 : exposures tr ((Move.aliceStart a b idStateIdx regIdxB bh shown).next tr) = [] :=
     exposures_nil_of_not_leakKind rfl (fun h => nomatch h)
   have h2 : exposures tr ((Move.aliceStart a b idStateIdx regIdxB bh 35).next tr) = [] :=
     exposures_nil_of_not_leakKind rfl (fun h => nomatch h)
-  have hlen := ini_aliceVis_length_le_35 tr
-    ((Move.aliceStart a b idStateIdx regIdxB bh 35).next tr) bh
+  have hlen := ini_aliceVis_length_le_35 tr ((Move.aliceStart a b idStateIdx regIdxB bh 35).next tr) bh
   rw [xpl_vis_eq, xpl_vis_eq, h1, h2, List.append_nil, List.append_nil]
   dsimp only [xpl_ownVis]
-  rw [ini_aliceStart_next_eq_35, List.take_of_length_le (Nat.le_trans hlen hshown),
-    List.take_of_length_le hlen]
+  rw [ini_aliceStart_next_eq_35, List.take_of_length_le (Nat.le_trans hlen hshown), List.take_of_length_le hlen]
 
 /-! ## `sanitizeMoves` lifts for `PathFaithful`, `MatchedPrefix`, and `ExplainsMoves` -/
 
@@ -143,8 +139,7 @@ theorem pathFaithful_sanitizeMoves {interpretation : ExternInterpretation} {r : 
   · simp [hmi] at hi
   · simp only [hmi, Option.map_some, Option.some.injEq] at hi
     subst hi
-    simp only [Sanitize.sanitizeMoves_take, Sanitize.runVis_sanitizeMoves,
-      Sanitize.runTrace_sanitizeMoves] at hcall ⊢
+    simp only [Sanitize.sanitizeMoves_take, Sanitize.runVis_sanitizeMoves, Sanitize.runTrace_sanitizeMoves] at hcall ⊢
     exact hp i m promote b p hmi (prekeyPath?_of_clearStuckWrap hpath) hcall hparse
 
 theorem matchedPrefix_sanitizeMoves {interpretation : ExternInterpretation} {r : ProtocolSetup}
@@ -157,8 +152,7 @@ theorem matchedPrefix_sanitizeMoves {interpretation : ExternInterpretation} {r :
 
 theorem explains_sanitizeMoves {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool} {g : Ghost} {ms : List Move}
-    {acc : List MachineEvent}
-    (hex : ExplainsMoves interpretation r S who ok g ms acc) :
+    {acc : List MachineEvent} (hex : ExplainsMoves interpretation r S who ok g ms acc) :
     ExplainsMoves interpretation r S who ok g (Sanitize.sanitizeMoves (setupTrace r) ms) acc :=
   ⟨matchedPrefix_sanitizeMoves hex.1, Sanitize.outcomeFaithful_sanitizeMoves hex.2⟩
 
@@ -183,8 +177,7 @@ theorem pathFaithful_snoc_blk_none {interpretation : ExternInterpretation} {r : 
     · rw [heq] at hi; simp at hi
 
 theorem callCount_take_lt_snoc_none {r : ProtocolSetup} {ms : List Move} {m_none : Move} {n : Nat}
-    (hlt : ∀ i m promote, ms[i]? = some m → m.prekeyPath? = some promote →
-      callCount (runVis r (ms.take i)) < n)
+    (hlt : ∀ i m promote, ms[i]? = some m → m.prekeyPath? = some promote → callCount (runVis r (ms.take i)) < n)
     (hm_none : m_none.prekeyPath? = none) :
     ∀ i m promote, (ms ++ [m_none])[i]? = some m → m.prekeyPath? = some promote →
       callCount (runVis r ((ms ++ [m_none]).take i)) < n := by
@@ -203,8 +196,7 @@ theorem callCount_take_lt_snoc_none {r : ProtocolSetup} {ms : List Move} {m_none
 
 theorem ini_matchedPrefix_reject_of_lt {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms : List Move} {acc : List MachineEvent}
-    (b : HwBytes) (ds : List HwBytes)
-    (hm : MatchedPrefix interpretation r S who g ms acc)
+    (b : HwBytes) (ds : List HwBytes) (hm : MatchedPrefix interpretation r S who g ms acc)
     (hlt_pre : ∀ i m promote, ms[i]? = some m → m.prekeyPath? = some promote →
       callCount (runVis r (ms.take i)) < (callStarts acc).length) :
     MatchedPrefix interpretation r S who g (ms ++ [.reject (ds.map List.length)])
@@ -214,8 +206,7 @@ theorem ini_matchedPrefix_reject_of_lt {interpretation : ExternInterpretation} {
 /-- Extends `MatchedPrefix` across a rejected `session_initiate` call by appending
 `reject (ds.map List.length)` to `sanitizeMoves (setupTrace r) ms`. -/
 theorem ini_matchedPrefix_reject (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
-    (who : List Participant) (g : Ghost) (ms : List Move) (acc : List MachineEvent)
-    (b : HwBytes) (ds : List HwBytes)
+    (who : List Participant) (g : Ghost) (ms : List Move) (acc : List MachineEvent) (b : HwBytes) (ds : List HwBytes)
     (hm : MatchedPrefix interpretation r S who g ms acc) :
     MatchedPrefix interpretation r S who g
       (Sanitize.sanitizeMoves (setupTrace r) ms ++ [.reject (ds.map List.length)])
@@ -227,8 +218,7 @@ theorem ini_matchedPrefix_reject (interpretation : ExternInterpretation) (r : Pr
 theorem ini_explains_reject (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
     (who : List Participant) (ok : Nat → Bool) (g : Ghost) (ms : List Move)
     (acc : List MachineEvent) (b : HwBytes) (ds : List HwBytes)
-    (hex : ExplainsMoves interpretation r S who ok g ms acc)
-    (hok : ok (callStarts acc).length = false) :
+    (hex : ExplainsMoves interpretation r S who ok g ms acc) (hok : ok (callStarts acc).length = false) :
     ExplainsMoves interpretation r S who ok g
       (Sanitize.sanitizeMoves (setupTrace r) ms ++ [.reject (ds.map List.length)])
       (acc ++ (.recv b :: ds.map MachineEvent.rng)) := by
@@ -241,11 +231,9 @@ theorem ini_explains_reject (interpretation : ExternInterpretation) (r : Protoco
 
 theorem ini_moveOK_aliceStart_35 {r : ProtocolSetup} {ms : List Move}
     (hNe : r.alice ≠ r.bob) (hreach : (runTraceMoves r ms).Reachable reachability)
-    {oi : Option Nat} {opk : Option DY.Bytes}
-    (hopk : NetOpt (runTraceMoves r ms) oi opk)
+    {oi : Option Nat} {opk : Option DY.Bytes} (hopk : NetOpt (runTraceMoves r ms) oi opk)
     (hlow : (opk.all fun o => !x25519LowOrder o) = true) :
-    MoveOK r (runTraceMoves r ms)
-      (.aliceStart r.alice r.bob 4 6
+    MoveOK r (runTraceMoves r ms) (.aliceStart r.alice r.bob 4 6
         { spk := 14, spkSig := 15, pqpk := 20, pqpkSig := 21, opk := oi } 35) := by
   have hm := moveOK_aliceStart_35_on_runTrace hNe hopk hlow
   exact ⟨rfl, aliceStart_reachable hreach _ _ _ _ _ _, hm.2.1, rfl, rfl,
@@ -253,20 +241,17 @@ theorem ini_moveOK_aliceStart_35 {r : ProtocolSetup} {ms : List Move}
 
 theorem ini_aliceStart_ext_of_lt (interpretation : ExternInterpretation) (hext : PureExternContracts interpretation) (r : ProtocolSetup) (hwf : ProtocolSetupWF r)
     (who : List Participant) (g : Ghost) (ms ms_opk : List Move) (acc : List MachineEvent)
-    (bundle : HwBytes) (ds : List HwBytes) (oi : Option Nat) (opk : Option DY.Bytes)
-    (hok : IniOkBin bundle ds)
+    (bundle : HwBytes) (ds : List HwBytes) (oi : Option Nat) (opk : Option DY.Bytes) (hok : IniOkBin bundle ds)
     (hm : MatchedPrefix interpretation r (compSemOf interpretation r) who g (ms ++ ms_opk) acc)
     (hwho : who[(callStarts acc).length]? = some r.alice)
     (hlt_pre : ∀ i m promote, (ms ++ ms_opk)[i]? = some m → m.prekeyPath? = some promote →
       callCount (runVis r ((ms ++ ms_opk).take i)) < (callStarts acc).length)
-    (hopk : NetOpt (runTraceMoves r (ms ++ ms_opk)) oi opk)
-    (hlow : (opk.all fun o => !x25519LowOrder o) = true)
+    (hopk : NetOpt (runTraceMoves r (ms ++ ms_opk)) oi opk) (hlow : (opk.all fun o => !x25519LowOrder o) = true)
     (hBM : ∀ g' : Ghost, g'.addr = g.addr →
       (∀ i j, i < (runTraceMoves r (ms ++ ms_opk)).length → g'.σ i j = g.σ i j) →
       PreKeyBundleLayoutMatches interpretation (compSemOf interpretation r) g' bundle
         (received (runTraceMoves r (ms ++ ms_opk)) ([14, 15, 20, 21] ++ oi.toList))) :
-    ∃ g' : Ghost, g'.addr = g.addr ∧
-      (∀ i j, i < (runTraceMoves r (ms ++ ms_opk)).length → g'.σ i j = g.σ i j) ∧
+    ∃ g' : Ghost, g'.addr = g.addr ∧ (∀ i j, i < (runTraceMoves r (ms ++ ms_opk)).length → g'.σ i j = g.σ i j) ∧
       MatchedPrefix interpretation r (compSemOf interpretation r) who g'
         (ms ++ ms_opk ++ [.aliceStart r.alice r.bob 4 6
           { spk := 14, spkSig := 15, pqpk := 20, pqpkSig := 21, opk := oi } 35])
@@ -296,27 +281,23 @@ theorem ini_aliceStart_ext_of_lt (interpretation : ExternInterpretation) (hext :
     simp [g', TR.FreshSigma.updateFreshAt]
   have hwho' : who[callCount (runVis r ms₁)]? = some r.alice := by
     rwa [callCount_eq_callStarts_length hm'.2.2.2.2.2]
-  have hrf' : ReadFaithful interpretation r (compSemOf interpretation r) g'
-      (ms₁ ++ [.aliceStart r.alice r.bob 4 6
+  have hrf' : ReadFaithful interpretation r (compSemOf interpretation r) g' (ms₁ ++ [.aliceStart r.alice r.bob 4 6
         { spk := 14, spkSig := 15, pqpk := 20, pqpkSig := 21, opk := oi } 35])
       (acc ++ (.recv bundle :: ds.map MachineEvent.rng)) := by
-    refine readFaithful_append (List.Forall₂.length_eq hm'.2.2.2.2.2) hm'.2.2.2.2.1
-      fun ⟨e, v⟩ hev hk => ?_
+    refine readFaithful_append (List.Forall₂.length_eq hm'.2.2.2.2.2) hm'.2.2.2.2.1 fun ⟨e, v⟩ hev hk => ?_
     have hv : v ∈ (runMoves [.aliceStart r.alice r.bob 4 6
         { spk := 14, spkSig := 15, pqpk := 20, pqpkSig := 21, opk := oi } 35]
         (runTraceMoves r ms₁)).2 := (List.of_mem_zip hev).2
     simp only [runMoves, List.append_nil] at hv
     exact iniReadOKWith_aliceStart hv hk
-  refine ⟨g', rfl, hσ_lt, hm'.1,
-    modelRun_snoc r ms₁ _ hm'.2.1
+  refine ⟨g', rfl, hσ_lt, hm'.1, modelRun_snoc r ms₁ _ hm'.2.1
       (ini_moveOK_aliceStart_35 hwf.1 (b5_modelRun_reachable hm'.2.1) hopk hlow),
     roleFaithful_snoc_party hm'.2.2.1 rfl hwho',
     pathFaithful_snoc_blk_none hm'.2.2.2.1 hlt_pre rfl,
     hrf', ?_⟩
   rw [runVis_snoc, vis_aliceStart_35_on_runTrace hwf.1 hopk hlow]
   refine List.rel_append hm'.2.2.2.2.2 (.cons ⟨rfl, hBM g' rfl hσ_lt⟩ ?_)
-  exact ini_forall₂_initiate_rng_34 interpretation r (compSemOf interpretation r) g' ts ds
-    hok.lens hσ0 hσ1 hσ2
+  exact ini_forall₂_initiate_rng_34 interpretation r (compSemOf interpretation r) g' ts ds hok.lens hσ0 hσ1 hσ2
 
 /-- Extends `MatchedPrefix` across an accepted `session_initiate` call by appending an optional OPK
 `attackerSend` and `aliceStart r.alice r.bob 4 6 bh 35`. -/
@@ -327,7 +308,7 @@ theorem ini_matchedPrefix_initOk (interpretation : ExternInterpretation) (hext :
     (hwho : who[(callStarts acc).length]? = some r.alice)
     (hhon : HonestBundle interpretation r bundle) (hok : IniOkBin bundle ds) :
     let ms₀ := Sanitize.sanitizeMoves (setupTrace r) ms
-    ∃ (ms_opk : List Move) (bh : DY.Libsignal.PQXDH.BundleHandles) (g' : Ghost),
+    ∃ (ms_opk : List Move) (bh : BundleHandles) (g' : Ghost),
       (ms_opk = [] ∨ ∃ t, ms_opk = [.attackerSend t] ∧ t.AttackerKnows (runTraceMoves r ms₀)) ∧
       g'.addr = g.addr ∧ (∀ i j, i < (runTraceMoves r ms).length → g'.σ i j = g.σ i j) ∧
       MatchedPrefix interpretation r (compSemOf interpretation r) who g'
@@ -358,11 +339,10 @@ theorem ini_explains_initOk (interpretation : ExternInterpretation) (hext : Pure
     (who : List Participant) (ok : Nat → Bool) (g : Ghost) (ms : List Move)
     (acc : List MachineEvent) (bundle : HwBytes) (ds : List HwBytes)
     (hex : ExplainsMoves interpretation r (compSemOf interpretation r) who ok g ms acc)
-    (hwho : who[(callStarts acc).length]? = some r.alice)
-    (hok_call : ok (callStarts acc).length = true)
+    (hwho : who[(callStarts acc).length]? = some r.alice) (hok_call : ok (callStarts acc).length = true)
     (hhon : HonestBundle interpretation r bundle) (hok : IniOkBin bundle ds) :
     let ms₀ := Sanitize.sanitizeMoves (setupTrace r) ms
-    ∃ (ms_opk : List Move) (bh : DY.Libsignal.PQXDH.BundleHandles) (g' : Ghost),
+    ∃ (ms_opk : List Move) (bh : BundleHandles) (g' : Ghost),
       (ms_opk = [] ∨ ∃ t, ms_opk = [.attackerSend t] ∧ t.AttackerKnows (runTraceMoves r ms₀)) ∧
       g'.addr = g.addr ∧ (∀ i j, i < (runTraceMoves r ms).length → g'.σ i j = g.σ i j) ∧
       ExplainsMoves interpretation r (compSemOf interpretation r) who ok g'
@@ -394,8 +374,7 @@ theorem ini_explains_initOk (interpretation : ExternInterpretation) (hext : Pure
 
 /-! ## `XplBlock` faithfulness and pinning lemmas for `session_initiate` -/
 
-private theorem ini_invisible_visActors :
-    ∀ (δ : List Move) (tr : ExecTrace),
+private theorem ini_invisible_visActors : ∀ (δ : List Move) (tr : ExecTrace),
       MovesFrom InvisibleNoEffect tr δ → (runMoves δ tr).2 = [] ∧ visActorsFrom δ tr = []
   | [], _, _ => ⟨rfl, rfl⟩
   | m :: δ, tr, ⟨⟨hv, _⟩, hδ⟩ => by
@@ -416,8 +395,7 @@ theorem ini_deltaFaithful_of_matchedPrefix {interpretation : ExternInterpretatio
     {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms₀ δ : List Move}
     {acc : List MachineEvent} {bundle : HwBytes} {ds : List HwBytes}
     (hB : XplBlock interpretation r S who g ms₀ δ acc (.recv bundle :: ds.map MachineEvent.rng))
-    (hmp : MatchedPrefix interpretation r S who g (ms₀ ++ δ)
-      (acc ++ (.recv bundle :: ds.map MachineEvent.rng)))
+    (hmp : MatchedPrefix interpretation r S who g (ms₀ ++ δ) (acc ++ (.recv bundle :: ds.map MachineEvent.rng)))
     (hwho : who[(callStarts acc).length]? = some r.alice) :
     DeltaFaithful r.alice (runTraceMoves r ms₀) δ := by
   let blk := MachineEvent.recv bundle :: ds.map MachineEvent.rng
@@ -442,8 +420,7 @@ theorem ini_deltaFaithful_of_matchedPrefix {interpretation : ExternInterpretatio
     rcases hp : m.party? with _ | q
     · exact Or.inl rfl
     · refine Or.inr (Or.inr ?_)
-      have hrf' := hmp.2.2.1 (ms₀.length + pre.length) m q
-        (ini_getElem?_append_middle_mp5df ms₀ pre post m) hp
+      have hrf' := hmp.2.2.1 (ms₀.length + pre.length) m q (ini_getElem?_append_middle_mp5df ms₀ pre post m) hp
       have hvis_pre : runVis r (ms₀ ++ pre) = runVis r ms₀ := by
         rw [runVis_append, hpreV, List.append_nil]
       rw [ini_take_append_middle_mp5df ms₀ pre post m, hvis_pre,
@@ -459,8 +436,7 @@ theorem ini_deltaFaithful_of_explains {interpretation : ExternInterpretation} {r
     {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool} {g : Ghost} {ms₀ δ : List Move}
     {acc : List MachineEvent} {bundle : HwBytes} {ds : List HwBytes}
     (hB : XplBlock interpretation r S who g ms₀ δ acc (.recv bundle :: ds.map MachineEvent.rng))
-    (hex : ExplainsMoves interpretation r S who ok g (ms₀ ++ δ)
-      (acc ++ (.recv bundle :: ds.map MachineEvent.rng)))
+    (hex : ExplainsMoves interpretation r S who ok g (ms₀ ++ δ) (acc ++ (.recv bundle :: ds.map MachineEvent.rng)))
     (hwho : who[(callStarts acc).length]? = some r.alice) :
     DeltaFaithful r.alice (runTraceMoves r ms₀) δ :=
   ini_deltaFaithful_of_matchedPrefix hB hex.1 hwho

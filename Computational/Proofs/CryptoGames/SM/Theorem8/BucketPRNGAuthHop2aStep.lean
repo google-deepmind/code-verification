@@ -48,7 +48,12 @@ open Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthHop2aBase
    hooksCKABucket_commit hooksPRNGBucketAuthHybrid_fsSend hooksPRNGBucketAuthHybrid_fsRecv hooksPRNGBucketAuthHybrid_commit projP projP_g
    projP_abort Sync2a deadStep_2a step_pure_2a step_abort_2a postLeak_leak_false_of_lt_tH
    postLeak_afterCorr_false_of_lt_tH epoch_accept_le_qep max_epoch_le_accept step_corr_2a step_deliver_2a unsplitRedPRNGAuthBucketHybrid
-   initES_PBucket)
+   initES_PBucket
+   ltOpt_mono_right postLeak_leak_of_true postLeak_record postLeak_accept
+   postLeak_afterCorr_of_true postLeak_epMgmt_of_true postLeak_epMgmtNew_false
+   postSendBucketP stepP_bucket_transmit_new startSendPBucket_body
+   startSendPBucket_some_eq startSendPBucket_none_eq
+   initPRNGBucket_run_none_zero initPRNGBucket_run_some)
 
 section Hop2aProof
 
@@ -71,7 +76,7 @@ open _root_.CryptoGames.SM.Construction.AuthL10
    initES_C initES_P initSP initSP_zero sync_init_none_zero)
 
 
-attribute [local simp] healEpoch_none_eq healEpoch_some_eq ltOpt_none_eq ltOpt_some_eq leak_tL_eq maxOpt_none_eq maxOpt_some_eq afterCorr_epoch_eq mo0_auth mo0_tL mo0_tStar mo0_tH hooksCKABucket_fsSend hooksCKABucket_fsRecv hooksCKABucket_commit hooksPRNGBucketAuthHybrid_fsSend hooksPRNGBucketAuthHybrid_fsRecv hooksPRNGBucketAuthHybrid_commit projP_g projP_abort
+attribute [local simp] healEpoch_none_eq healEpoch_some_eq ltOpt_none_eq ltOpt_some_eq leak_tL_eq maxOpt_none_eq maxOpt_some_eq afterCorr_epoch_eq mo0_auth mo0_tL mo0_tStar mo0_tH hooksCKABucket_fsSend hooksCKABucket_fsRecv hooksCKABucket_commit hooksPRNGBucketAuthHybrid_fsSend hooksPRNGBucketAuthHybrid_fsRecv hooksPRNGBucketAuthHybrid_commit projP_g projP_abort postLeak_record postLeak_accept
 
 set_option maxHeartbeats 800000 in
 private theorem step_inject_2a
@@ -480,61 +485,6 @@ private theorem step_inject_2a
                       map_eq_bind_pure_comp, hesP_eq])
                     (ih (some .rejected) _ _ _ _ hS)
 
-private theorem ltOpt_mono_right {tL : Option ℕ} {a b : ℕ} (hab : a ≤ b)
-    (h : ltOpt tL a = true) : ltOpt tL b = true := by
-  cases tL with
-  | none => rfl
-  | some l =>
-    simp only [ltOpt, decide_eq_true_eq] at h ⊢
-    omega
-
-private theorem postLeak_leak_of_true {St Msg C : Type} {tL : Option ℕ}
-    {s : GameState St Msg C} (l : ℕ) (h : postLeak tL s = true) :
-    postLeak tL (s.leak l) = true := by
-  cases htL : s.tL with
-  | none => simp [postLeak, htL] at h
-  | some cur =>
-    simp only [postLeak, htL] at h
-    simp only [postLeak, GameState.leak, htL, _root_.CryptoGames.SM.maxOpt]
-    exact ltOpt_mono_right (Nat.le_max_left cur l) h
-
-@[local simp] private theorem postLeak_record {St Msg C : Type} (tL : Option ℕ)
-    (s : GameState St Msg C) (Δ : ℕ) (P : Party) (st' : St) (r : Record Msg C) (ic : Bool) :
-    postLeak tL (s.record Δ P st' r ic) = postLeak tL s := rfl
-
-@[local simp] private theorem postLeak_accept {St Msg C : Type} [DecidableEq Msg] [DecidableEq C]
-    (tL : Option ℕ) (s : GameState St Msg C) (P : Party) (st' : St) (pos : Pos) :
-    postLeak tL (s.accept P st' pos) = postLeak tL s := rfl
-
-private theorem postLeak_afterCorr_of_true {St Msg C : Type} {tL : Option ℕ}
-    {s : GameState St Msg C} (P : Party) (h : postLeak tL s = true) :
-    postLeak tL (s.afterCorr P) = true := by
-  unfold GameState.afterCorr
-  exact postLeak_leak_of_true _ h
-
-private theorem postLeak_epMgmt_of_true {St Msg C : Type} {tL : Option ℕ}
-    {s s₁ : GameState St Msg C} {Δ qep : ℕ} {P : Party} {bad : Bool}
-    (h : postLeak tL s = true) (hep : s.epMgmt Δ qep P bad = some s₁) :
-    postLeak tL s₁ = true := by
-  unfold GameState.epMgmt at hep
-  split_ifs at hep with h1 h2 h3
-  · injection hep with hep; subst hep
-    exact postLeak_leak_of_true _ h
-  · injection hep with hep; subst hep; exact h
-  · injection hep with hep; subst hep; exact h
-
-private theorem postLeak_epMgmtNew_false {St Msg C : Type} {tL : Option ℕ}
-    {g : GameState St Msg C} (Δ : ℕ) (P : Party) (bad : Bool)
-    (hpl : postLeak tL g = false)
-    (hbad : bad = false ∨ g.epoch P + 1 + 2 ≤ healEpoch tL) :
-    postLeak tL (epMgmtNew g Δ P bad) = false := by
-  rcases hbad with rfl | hle
-  · simp [epMgmtNew, postLeak] at hpl ⊢; exact hpl
-  · dsimp only [epMgmtNew]
-    split_ifs with hcond
-    · exact postLeak_leak_false_of_lt_tH hpl (by omega)
-    · exact hpl
-
 private theorem step_transmit_same_2a
     [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
     [SampleableType KR] [SampleableType KC]
@@ -651,25 +601,6 @@ private def postSendBucketC
     let rcd : Record M (Header T × E) := ⟨⟨P, m, 1⟩, m_msg, (h, fe.2)⟩
     (some (h, fe.2), ({ esC with g := gC₁.record (2 + Δcka) P stC' rcd false, h := res.2 }, winEp))
 
-private def postSendBucketP
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka : ℕ)
-    (P : Party) (m_msg : M) (bad : Bool)
-    (esP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketAuthState T Sig K I))
-    (winEp : Option ℕ)
-    (res : Option (Γ × T × Option Sig × SS) × PRNGBucketAuthState T Sig K I) :
-    Option (Header T × E) × PRNGBucketAuthEState Γ T Sig SS RS M E K I :=
-  match res.1 with
-  | none => (none, ({ esP with h := res.2, abort := true }, winEp))
-  | some (γ', Tm, σ', ss) =>
-    let m := esP.g.epoch P + 1
-    let h : Header T := (m, some Tm)
-    let fe := fs.send ss h m_msg
-    let stP' : VP Γ T (Option Sig) SS RS :=
-      { esP.g.st P with tcur := m, γ := γ', curCkaMsg := some Tm, root := σ', vS := some fe.1 }
-    let gP₁ := epMgmtNew esP.g (2 + Δcka) P bad
-    let rcd : Record M (Header T × E) := ⟨⟨P, m, 1⟩, m_msg, (h, fe.2)⟩
-    (some (h, fe.2), ({ esP with g := gP₁.record (2 + Δcka) P stP' rcd false, h := res.2 }, winEp))
-
 private theorem stepC_bucket_transmit_new
     [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
     [SampleableType KR] [SampleableType KC] [SampleableType CCoins] [SampleableType I] [SampleableType K]
@@ -706,80 +637,6 @@ private theorem stepC_bucket_transmit_new
     rcases val with ⟨γ', Tm, σ', ss⟩
     simp [postSendBucketC, FSAEADScheme.send, hid, hab, epMgmtNew_st, htcur,
       StateT.run_set, StateT.run_pure, simulateQ_pure]
-
-private theorem stepP_bucket_transmit_new
-    [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
-    [SampleableType KR] [SampleableType KC] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ)
-    (P : Party) (m_msg : M) (r : Option CCoins)
-    (esP : EState (VP Γ T (Option Sig) SS RS) M (Header T × E) (PRNGBucketAuthState T Sig K I))
-    (winEp : Option ℕ) (sp : PRFPRNG.GameState Sig I K)
-    (hab : esP.abort = false) (hwin : esP.g.win = false)
-    (hid : (esP.g.st P).id = P) (htcur : (esP.g.st P).tcur = esP.g.epoch P)
-    (hsend : P.sendsIn (esP.g.epoch P + 1) = true)
-    (hqep : ¬ qep < esP.g.epoch P + 1) :
-    (simulateQ (pImpl prng)
-      (((implPRNGBucketAuth cka prng fs Δcka qep tL (healEpoch tL))
-        (.inr (.inl (.inl (.inl (.inl (P, m_msg, r))))))).run (esP, winEp))).run sp =
-      (simulateQ (pImpl prng)
-        (((hooksPRNGBucketAuthHybrid cka prng fs Δcka qep tL (healEpoch tL)).startSend
-          (epMgmtNew esP.g (2 + Δcka) P r.isSome)
-          P (esP.g.epoch P + 1) (esP.g.st P).γ (esP.g.st P).root r).run esP.h)).run sp >>=
-        fun out => pure (postSendBucketP fs Δcka P m_msg r.isSome esP winEp out.1, out.2) := by
-  have hep := epMgmt_eq_epMgmtNew esP.g (2 + Δcka) qep P r.isSome hsend hqep
-  simp only [implPRNGBucketAuth, implPRNGBucketAuthGen, QueryImpl.add_apply, hab, hwin,
-    Bool.or_self, Bool.false_eq_true, ↓reduceIte, hep, vSend, hooksPRNGBucketAuthHybrid_fsSend,
-    epMgmtNew_st, hid, htcur, hsend, StateT.run_lift, StateT.run_bind, StateT.run_get,
-    pure_bind, bind_assoc, simulateQ_bind, map_eq_bind_pure_comp]
-  congr 1
-  funext out
-  rcases out with ⟨⟨ans, h'⟩, sp'⟩
-  cases ans with
-  | none => simp [postSendBucketP, StateT.run_set, StateT.run_pure, simulateQ_pure]
-  | some val =>
-    rcases val with ⟨γ', Tm, σ', ss⟩
-    simp [postSendBucketP, FSAEADScheme.send, hid, hab, epMgmtNew_st, htcur,
-      StateT.run_set, StateT.run_pure, simulateQ_pure]
-
-private def startSendPBucket_body [DecidableEq I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E)
-    (tL : Option ℕ) (t m : ℕ) (pl : Bool) (γ : Γ) (σv : Option Sig) (coins : CCoins) :
-    HM (PRFPRNG.spec Sig I K) (PRNGBucketAuthState T Sig K I)
-      (Option (Γ × T × Option Sig × SS)) := do
-  let c := cka.send γ coins
-  match ← rootPRNGBucketAuthHybrid prng tL t m pl c.2.2 σv with
-  | none => return none
-  | some (σ', kVal) =>
-    modify fun s => { s with cache := Function.update s.cache m (some (c.2.1, σ', kVal)) }
-    return some (c.1, c.2.1, σ', fs.initSender kVal)
-
-private theorem startSendPBucket_some_eq [DecidableEq T] [DecidableEq I]
-    [SampleableType CCoins] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (t : ℕ)
-    (ctx : Ctx Γ T (Option Sig) SS RS M E) (P : Party) (m : ℕ) (γ : Γ) (σv : Option Sig)
-    (coins : CCoins) (h : PRNGBucketAuthState T Sig K I) :
-    (((hooksPRNGBucketAuthHybrid cka prng fs Δcka qep tL t).startSend ctx P m γ σv (some coins)).run h) =
-      (startSendPBucket_body cka prng fs tL t m (postLeak tL ctx) γ σv coins).run h := rfl
-
-private theorem startSendPBucket_none_eq [DecidableEq T] [DecidableEq I]
-    [SampleableType KR] [SampleableType CCoins] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (Δcka qep : ℕ) (tL : Option ℕ) (t : ℕ)
-    (ctx : Ctx Γ T (Option Sig) SS RS M E) (P : Party) (m : ℕ) (γ : Γ) (σv : Option Sig)
-    (h : PRNGBucketAuthState T Sig K I) (sp : PRFPRNG.GameState Sig I K) :
-    (simulateQ (pImpl prng)
-      (((hooksPRNGBucketAuthHybrid cka prng fs Δcka qep tL t).startSend ctx P m γ σv none).run h)).run sp =
-      ($ᵗ CCoins : ProbComp CCoins) >>= fun coins =>
-        (simulateQ (pImpl prng)
-          ((startSendPBucket_body cka prng fs tL t m (postLeak tL ctx) γ σv coins).run h)).run sp := by
-  change (simulateQ (pImpl prng)
-    ((StateT.lift (sampleT CCoins) >>= fun coins =>
-      startSendPBucket_body cka prng fs tL t m (postLeak tL ctx) γ σv coins).run h)).run sp = _
-  simp [StateT.run_lift, StateT.run_bind, simulateQ_bind, simulateQ_sampleT_pImpl,
-    map_eq_bind_pure_comp, bind_assoc]
 
 private theorem ih_postSendBucket_new
     [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]
@@ -1444,40 +1301,6 @@ private theorem sync_init_some_mo0
       prng_at_tStar := fun h => by
         change 0 = l + 2 at h
         omega }
-
-private theorem initPRNGBucket_run_none_zero
-    [DecidableEq I] [SampleableType KR] [SampleableType KC] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I) (kr : KR) :
-    (simulateQ (pImpl prng)
-      ((initPRNGBucketAuthHybrid cka prng fs lam none 0).run {})).run
-      { σ := prng.init kr, b := false } =
-    (($ᵗ KC : ProbComp KC) >>= fun kc =>
-      let out := prng.up (prng.init kr) lam
-      pure ((some (mkParties (cka.initA kc) (cka.initB kc) (some out.1)
-        (fs.initSender out.2) (fs.initReceiver out.2)), {}),
-        initSP_zero prng kr)) := by
-  unfold initPRNGBucketAuthHybrid
-  simp only [StateT.run_bind, StateT.run_lift, simulateQ_bind, simulateQ_sampleT_pImpl,
-    simulateQ_sampleT_run, map_eq_bind_pure_comp, bind_assoc, pure_bind]
-  congr 1
-
-private theorem initPRNGBucket_run_some
-    [DecidableEq I] [SampleableType KR] [SampleableType KC] [SampleableType I] [SampleableType K]
-    (cka : CKAScheme KC Γ CCoins T I) (prng : PRFPRNG KR Sig I K)
-    (fs : FSAEADScheme K SS RS (Header T) M E) (lam : I) (l : ℕ) (kr : KR) :
-    (simulateQ (pImpl prng)
-      ((initPRNGBucketAuthHybrid cka prng fs lam (some l) (l + 2)).run {})).run
-      { σ := prng.init kr, b := false } =
-    (($ᵗ KC : ProbComp KC) >>= fun kc =>
-      let out := prng.up (prng.init kr) lam
-      pure ((some (mkParties (cka.initA kc) (cka.initB kc) (some out.1)
-        (fs.initSender out.2) (fs.initReceiver out.2)), {}),
-        initSP prng lam (some l) kr)) := by
-  unfold initPRNGBucketAuthHybrid
-  simp only [StateT.run_bind, StateT.run_lift, simulateQ_bind, simulateQ_sampleT_pImpl,
-    simulateQ_sampleT_run, map_eq_bind_pure_comp, bind_assoc, pure_bind]
-  congr 1
 
 theorem cka_branch_true_redCKAAuthBucket_le_unsplit
     [DecidableEq T] [DecidableEq I] [DecidableEq M] [DecidableEq E] [Inhabited E]

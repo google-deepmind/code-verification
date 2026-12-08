@@ -20,7 +20,7 @@ public import LibsignalBinary.Proofs.Spqr.ChunkedRecvDeps -- proof-setup: allow-
 public import LibsignalBinary.Proofs.Spqr.BundleLoadedCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.PoolAlloc1 -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Common.AllocIfaceDefs
-import LibsignalBinary.Proofs.Common.CarbonHoareBase
+import LibsignalBinary.Proofs.Common.AtomSepHoareBase
 import LibsignalBinary.Proofs.Protocol.PoolAlloc5b
 import LibsignalBinary.Proofs.Protocol.PoolAlloc5c1
 import LibsignalBinary.Proofs.Spqr.Defs
@@ -48,13 +48,13 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.PoolAlloc3g
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails GName
   emp ptsToU8 ptsToUninit regsOwn StackBelow Reaches
   sepConj_mono_right sepExists_intro sepExists_mono
   pure_sepConj_elim_left pure_sepConj_intro_left pers_dup
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngBlock)
 open VerifiedLibraries.Mallocng.Pure (MMAP_THRESHOLD)
 open VerifiedLibraries.MuslRust (memsetUninitSpec memmoveInBufSpec)
@@ -64,7 +64,7 @@ open LibsignalBinary.Proofs.Protocol.PoolAlloc5c1 (DeserHeap0)
 open LibsignalBinary.Proofs.Spqr.Defs (
   spqrPolyDecoderDecodedMsgSym SpqrOptByteVecOwn PolyDecoderOwn
 )
-open LibsignalBinary.Proofs.Common.CarbonHoareBase (reaches_pure_4th)
+open LibsignalBinary.Proofs.Common.AtomSepHoareBase (reaches_pure_4th)
 open LibsignalBinary.Proofs.Spqr.CpuCheck (SpqrCpuInitDeps)
 open LibsignalBinary.Proofs.Spqr.Gf16Accel (SpqrOnceStorageInv)
 open LibsignalBinary.Proofs.Spqr.PolyEval (
@@ -130,25 +130,7 @@ theorem polyDecodedMsgPoolSlots_le {pn : Nat} (h : polyDecodedMsgSmallB pn = tru
     (polyDecodedMsgPoolPhys dec.ptsNeeded) (polyDecodedMsgPoolSlots dec.ptsNeeded)
     (polyDecodedMsgPoolSN hwcapStackNeed)
 
-@[simp] theorem polyDecoderDecodedMsgOnceCallSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {γ : GName}
-    (env : SpqrPoolEnv onExit pl ctx γ) (gid0 ma0 m0 paF saF : Nat)
-    (selfPtr sretPtr : BitVec 64) (dqDec : Dfrac) (dec : PolyDecoder)
-    (optMsg : Option (List (BitVec 8))) (pa sa : Nat)
-    (lA : BitVec 64) (dL : Dfrac) (lF : BitVec 8) (hS : Nat) (hI : SepProp) :
-    (polyDecoderDecodedMsgOnceCallSpec env gid0 ma0 m0 paF saF selfPtr sretPtr dqDec dec optMsg
-      pa sa lA dL lF hS hI).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem polyDecoderDecodedMsgOnceCallSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {γ : GName}
-    (env : SpqrPoolEnv onExit pl ctx γ) (gid0 ma0 m0 paF saF : Nat)
-    (selfPtr sretPtr : BitVec 64) (dqDec : Dfrac) (dec : PolyDecoder)
-    (optMsg : Option (List (BitVec 8))) (pa sa : Nat)
-    (lA : BitVec 64) (dL : Dfrac) (lF : BitVec 8) (hS : Nat) (hI : SepProp) :
-    (polyDecoderDecodedMsgOnceCallSpec env gid0 ma0 m0 paF saF selfPtr sretPtr dqDec dec optMsg
-      pa sa lA dL lF hS hI).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyDecoderDecodedMsgOnceCallSpec
 
 /-! ## 2. Tight `DeserHeap0` Budget Arithmetic Helpers -/
 

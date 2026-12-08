@@ -918,14 +918,14 @@ theorem ddhGdh_fgRunSendAuthGdh (useDh1 : Bool) (targetIdx : ℕ) (S : Setup) (m
       simp only [mem_support_bind_iff] at hp
       rcases hp with ⟨ephAPk, _, dhRatchet, _, posRatchet, _, ⟨⟨rk1, ck1_0⟩, fgRootL'⟩, hrk,
         mkSeed, _, ck1_1, _, spqrOut, _, hp⟩
+      have hM := hPatch.2 (drKey, fgL') hdk
+      have hR := (ddhGdh_fgRootPatch_sess maxLen drKey.rootKey posRatchet st.fgRootL).2
+        ((rk1, ck1_0), fgRootL') hrk
       rcases spqrOut with _ | ⟨_, spqrSalt?, pqRatchetMsg⟩
       · simp only [support_pure, Set.mem_singleton_iff] at hp
-        subst hp; exact a1g_sessStepPost_refl st
+        subst hp; exact ⟨hM, hR⟩
       · simp only [mem_support_bind_iff] at hp
         rcases hp with ⟨_, _, _, _, hp⟩
-        have hM := hPatch.2 (drKey, fgL') hdk
-        have hR := (ddhGdh_fgRootPatch_sess maxLen drKey.rootKey posRatchet st.fgRootL).2
-          ((rk1, ck1_0), fgRootL') hrk
         split_ifs at hp <;> {
           simp only [support_pure, Set.mem_singleton_iff] at hp
           subst hp
@@ -957,7 +957,7 @@ theorem ddhGdh_fgFinishRecvStep2AuthGdh_supp (S : Setup) (k : Fin S.N_id) (j : F
     (mkSeed : Bytes) (spqrSalt? : Option Bytes)
     (updBase : AuthState S → AuthState S)
     (st st0 : FgAuthSimState S)
-    (hInv : a1g_SessStepPost st0 st)
+    (_hInv : a1g_SessStepPost st0 st)
     (hUpd : a1g_SessStepPost st0 { st with base := updBase st.base, fgL := fgL', fgRootL := fgRootL' }) :
     ∀ p ∈ support (fgFinishRecvStep2AuthGdh S k j msg kEntry drKey fgL' rk1 ck1_1 fgRootL'
       mkSeed spqrSalt? updBase st), a1g_SessStepPost st0 p.2 := by
@@ -968,7 +968,7 @@ theorem ddhGdh_fgFinishRecvStep2AuthGdh_supp (S : Setup) (k : Fin S.N_id) (j : F
   cases pt? with
   | none =>
     simp only [support_pure, Set.mem_singleton_iff] at hp
-    subst hp; exact hInv
+    subst hp; exact hUpd
   | some _ =>
     simp only [mem_support_bind_iff] at hp
     rcases hp with ⟨sender?, _, hp⟩
@@ -1021,19 +1021,19 @@ theorem ddhGdh_fgFinishRecvAuthGdh (S : Setup) (maxLen : ℕ) (k : Fin S.N_id) (
     rcases hp with ⟨dkL, hdk, hp⟩
     simp only [mem_support_bind_iff] at hp
     rcases hp with ⟨posRatchet, _, rkOut, hrk, mkSeed, _, ck1_1, _, spqr?, _, hp⟩
+    have hM := hPatch.2 dkL hdk
+    have hR := (ddhGdh_fgRootPatch_sess maxLen dkL.1.rootKey posRatchet st.fgRootL).2 rkOut hrk
+    have hUpd : a1g_SessStepPost st0
+        { st with base := updBase st.base, fgL := dkL.2, fgRootL := rkOut.2 } := by
+      unfold a1g_SessStepPost a1g_rDone a1g_sDone a1g_rtRDone a1g_rtSDone
+      dsimp only
+      rw [← hFgEq, ← hRtEq]
+      exact ⟨hM, hR⟩
     cases spqr? with
     | none =>
       simp only [support_pure, Set.mem_singleton_iff] at hp
-      subst hp; exact hSt0
+      subst hp; exact hUpd
     | some spqr =>
-      have hM := hPatch.2 dkL hdk
-      have hR := (ddhGdh_fgRootPatch_sess maxLen dkL.1.rootKey posRatchet st.fgRootL).2 rkOut hrk
-      have hUpd : a1g_SessStepPost st0
-          { st with base := updBase st.base, fgL := dkL.2, fgRootL := rkOut.2 } := by
-        unfold a1g_SessStepPost a1g_rDone a1g_sDone a1g_rtRDone a1g_rtSDone
-        dsimp only
-        rw [← hFgEq, ← hRtEq]
-        exact ⟨hM, hR⟩
       exact ddhGdh_fgFinishRecvStep2AuthGdh_supp S k j msg kEntry dkL.1 dkL.2 rkOut.1.1 ck1_1
         rkOut.2 mkSeed spqr.2 updBase st st0 hSt0 hUpd p hp
 

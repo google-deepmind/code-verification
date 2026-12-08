@@ -39,7 +39,7 @@ public section
 
 namespace CaseStudies.Hashbrown
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract
 open CaseStudies.Hashbrown.Pure CaseStudies.Hashbrown.Generated.RemoveDecomp
 
 /-! ## 1. Pure & BitVec Helpers -/
@@ -241,24 +241,24 @@ private theorem rawMapHdrOwn_eq_ptsTo (mapPtr : BitVec 64) (dq : Dfrac) (h : Raw
   sep_perm
 
 private theorem readSlice_hdr_0_16 (h : RawMapHdr) :
-    Carbon.Pure.readSlice (rawMapHdrBytes h) 0 16 = leBytes64 h.ctrl ++ leBytes64 h.bucketMask := by
-  unfold Carbon.Pure.readSlice rawMapHdrBytes
+    AtomSep.Pure.readSlice (rawMapHdrBytes h) 0 16 = leBytes64 h.ctrl ++ leBytes64 h.bucketMask := by
+  unfold AtomSep.Pure.readSlice rawMapHdrBytes
   rw [List.drop_zero, List.append_assoc, List.take_left' (by simp)]
 
 private theorem readSlice_hdr_16_8 (h : RawMapHdr) :
-    Carbon.Pure.readSlice (rawMapHdrBytes h) 16 8 = leBytes64 h.growthLeft := by
-  unfold Carbon.Pure.readSlice rawMapHdrBytes
+    AtomSep.Pure.readSlice (rawMapHdrBytes h) 16 8 = leBytes64 h.growthLeft := by
+  unfold AtomSep.Pure.readSlice rawMapHdrBytes
   rw [List.append_assoc, List.drop_left' (by simp), List.take_left' (by simp)]
 
 private theorem readSlice_hdr_24_8 (h : RawMapHdr) :
-    Carbon.Pure.readSlice (rawMapHdrBytes h) 24 8 = leBytes64 h.items := by
-  unfold Carbon.Pure.readSlice rawMapHdrBytes
+    AtomSep.Pure.readSlice (rawMapHdrBytes h) 24 8 = leBytes64 h.items := by
+  unfold AtomSep.Pure.readSlice rawMapHdrBytes
   rw [List.drop_left' (by simp), List.take_of_length_le (by simp)]
 
 private theorem writeSlice_hdr_16 (h : RawMapHdr) (gl' : BitVec 64) :
-    Carbon.Pure.writeSlice (rawMapHdrBytes h) 16 (leBytes64 gl') =
+    AtomSep.Pure.writeSlice (rawMapHdrBytes h) 16 (leBytes64 gl') =
       rawMapHdrBytes { h with growthLeft := gl' } := by
-  unfold Carbon.Pure.writeSlice rawMapHdrBytes
+  unfold AtomSep.Pure.writeSlice rawMapHdrBytes
   simp only [length_leBytes64]
   rw [show (leBytes64 h.ctrl ++ leBytes64 h.bucketMask ++ leBytes64 h.growthLeft ++ leBytes64 h.items).take 16 =
         leBytes64 h.ctrl ++ leBytes64 h.bucketMask by rw [List.append_assoc, List.take_left' (by simp)],
@@ -266,9 +266,9 @@ private theorem writeSlice_hdr_16 (h : RawMapHdr) (gl' : BitVec 64) :
         leBytes64 h.items by rw [List.drop_left' (by simp)]]
 
 private theorem writeSlice_hdr_24 (h : RawMapHdr) (items' : BitVec 64) :
-    Carbon.Pure.writeSlice (rawMapHdrBytes h) 24 (leBytes64 items') =
+    AtomSep.Pure.writeSlice (rawMapHdrBytes h) 24 (leBytes64 items') =
       rawMapHdrBytes { h with items := items' } := by
-  unfold Carbon.Pure.writeSlice rawMapHdrBytes
+  unfold AtomSep.Pure.writeSlice rawMapHdrBytes
   simp only [length_leBytes64]
   rw [show (leBytes64 h.ctrl ++ leBytes64 h.bucketMask ++ leBytes64 h.growthLeft ++ leBytes64 h.items).take 24 =
         leBytes64 h.ctrl ++ leBytes64 h.bucketMask ++ leBytes64 h.growthLeft by rw [List.take_left' (by simp)],
@@ -276,8 +276,8 @@ private theorem writeSlice_hdr_24 (h : RawMapHdr) (items' : BitVec 64) :
 
 private theorem writeSlice_single_eq_set (bs : List (BitVec 8)) {off : Nat} (b : BitVec 8)
     (hoff : off < bs.length) :
-    Carbon.Pure.writeSlice bs off [b] = bs.set off b := by
-  unfold Carbon.Pure.writeSlice; simp only [List.length_singleton]
+    AtomSep.Pure.writeSlice bs off [b] = bs.set off b := by
+  unfold AtomSep.Pure.writeSlice; simp only [List.length_singleton]
   apply List.ext_getElem (by simp; omega)
   intro i hi1 hi2; rw [List.length_set] at hi2
   by_cases hlt : i < off
@@ -468,7 +468,7 @@ private theorem readStateMem_alloc_ctrl8 {mapPtr : BitVec 64} {h : RawMapHdr}
     (hno_ctrl_hdr : ∀ o w, 0 < w → o + w ≤ ctrlBs.length →
       ¬ ((h.ctrl + BitVec.ofNat 64 o - mapPtr).toNat + w ≤ 32)) :
     readStateMem [] (allocRw mapPtr h ctrlBs entries) (h.ctrl + BitVec.ofNat 64 off) .X64 =
-      some (Carbon.Pure.readSlice ctrlBs off 8) := by
+      some (AtomSep.Pure.readSlice ctrlBs off 8) := by
   have hmiss := hno_ctrl_hdr off 8 (by omega) hoff
   have hsub : (h.ctrl + BitVec.ofNat 64 off - h.ctrl).toNat = off := by
     rw [BitVec.add_comm, BitVec.add_sub_cancel, BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
@@ -550,7 +550,7 @@ private theorem hbRemovePureFuel_empty_ok {mapPtr key : BitVec 64} {h : RawMapHd
   have hreadCtrl : readStateMem ro [] (h.ctrl + 0#64) .X64 = some (List.replicate 8 TAG_EMPTY) := by
     simp only [ro, readStateMem, readRWRegions, readMemRegions, BitVec.add_zero, hsub_c,
       MemWidth.bytes, List.length_replicate, show (0 : Nat) + 8 ≤ 8 by omega, decide_true,
-      ↓reduceIte, Carbon.Pure.readSlice, List.drop_zero, List.take_of_length_le]
+      ↓reduceIte, AtomSep.Pure.readSlice, List.drop_zero, List.take_of_length_le]
   have hno_h2 : VDec.IR.packMask8 (fun i => VDec.IR.byteLane64 0xffffffffffffffff#64 i == h2Tag key) =
       0#8 := by
     rw [VDec.IR.packMask8_eq_zero_iff]
@@ -572,7 +572,7 @@ private theorem hbRemovePureFuel_empty_ok {mapPtr key : BitVec 64} {h : RawMapHd
     rw [hbRemovePureFuelBlk0_succ]
     change (readStateMem16 ro' [] mapPtr).bind _ = _
     rw [hr16, Option.bind_some, List.take_left' (by simp), List.drop_left' (by simp),
-        Carbon.Pure.word64OfBytesLE_leBytes64, Carbon.Pure.word64OfBytesLE_leBytes64, hbmask0]
+        AtomSep.Pure.word64OfBytesLE_leBytes64, AtomSep.Pure.word64OfBytesLE_leBytes64, hbmask0]
     rw [hbRemovePureFuelBlk1_succ]
     change (readStateMem ro' [] (h.ctrl + ((_ &&& 0#64))) .X64).bind _ = _
     rw [BitVec.and_zero, hrCtrl, Option.bind_some]
@@ -637,14 +637,14 @@ private theorem AllocCtx.ctrlBs_len (c : AllocCtx) : c.ctrlBs.length = 2 ^ c.k +
 
 private theorem AllocCtx.readCtrl (c : AllocCtx) {p : Nat} (hp : p < 2 ^ c.k) :
     readStateMem [] c.rw (c.h.ctrl + BitVec.ofNat 64 p) .X64 =
-      some (Carbon.Pure.readSlice c.ctrlBs p 8) := by
+      some (AtomSep.Pure.readSlice c.ctrlBs p 8) := by
   have := c.pow_bounds; have hcl := c.ctrlBs_len
   exact readStateMem_alloc_ctrl8 (by omega) (by omega) fun o w hw ho => c.hno_ctrl_hdr o w hw (by omega)
 
 private theorem AllocCtx.ctrlWord (c : AllocCtx) {p : Nat} (hp : p < 2 ^ c.k) :
-    Arm64.word64OfBytesLE (Carbon.Pure.readSlice c.ctrlBs p 8) 0 = leWord64 c.ctrlBs p := by
-  have hcl := c.ctrlBs_len; unfold Carbon.Pure.readSlice
-  rw [← Carbon.Pure.leBytes64_word64OfBytesLE (by omega), Carbon.Pure.word64OfBytesLE_leBytes64]
+    Arm64.word64OfBytesLE (AtomSep.Pure.readSlice c.ctrlBs p 8) 0 = leWord64 c.ctrlBs p := by
+  have hcl := c.ctrlBs_len; unfold AtomSep.Pure.readSlice
+  rw [← AtomSep.Pure.leBytes64_word64OfBytesLE (by omega), AtomSep.Pure.word64OfBytesLE_leBytes64]
 
 private theorem AllocCtx.ctrlLane (c : AllocCtx) {p l : Nat} (hp : p < 2 ^ c.k) (hl : l < 8) :
     VDec.IR.byteLane64 (leWord64 c.ctrlBs p) l = groupLaneByte c.entries p l := by
@@ -683,7 +683,7 @@ private theorem hbRemovePureFuelBlk2_step {fuel : Nat}
         hbRemovePureFuelBlk3 [] fuel p0 p1 p2 p3 p4 p6 p7 p8 p5 p9 rw := by
   rw [hbRemovePureFuelBlk2_succ]; dsimp only [bind, Option.bind]
   rw [hlane, hidx, hread]; dsimp only [Option.bind]
-  rw [Carbon.Pure.word64OfBytesLE_leBytes64, conditionHolds_EQ_subPState]
+  rw [AtomSep.Pure.word64OfBytesLE_leBytes64, conditionHolds_EQ_subPState]
 
 /-- Generic single-step reduction for `hbRemovePureFuelBlk6`. -/
 private theorem hbRemovePureFuelBlk6_step {fuel : Nat}
@@ -782,9 +782,9 @@ private theorem hbRemovePureFuelBlk10_ok (c : AllocCtx) {h1 : RawMapHdr} {idx : 
       (c.mapPtr + 0x18#64) (leBytes64 (Arm64.word64OfBytesLE (leBytes64 h1.items) 0 - 1#64)) =
       some (allocRw c.mapPtr { h1 with items := c.h.items - 1#64 }
         (mirrorCtrlBytes (2 ^ c.k) ((c.entries.set idx e').map BucketEntry.ctrlByte)) c.entries) := by
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64, h1i, writeRWRegions_alloc_hdr24]
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64, h1i, writeRWRegions_alloc_hdr24]
   have h10 := hbRemovePureFuelBlk10_step hw1 (readStateMem_alloc_hdr24 c.mapPtr h1 _ c.entries) hw2 hval_read hw3
-  rwa [Carbon.Pure.word64OfBytesLE_leBytes64] at h10
+  rwa [AtomSep.Pure.word64OfBytesLE_leBytes64] at h10
 
 /-- Commit path (`Blk 6 → (Blk 9 | Blk 7) → Blk 10`) once key match at `idx` is confirmed. -/
 private theorem hbRemovePureFuelBlk6_ok (c : AllocCtx) {idx : Nat} {v : BitVec 64}
@@ -841,7 +841,7 @@ private theorem hbRemovePureFuelBlk6_ok (c : AllocCtx) {idx : Nat} {v : BitVec 6
     · rw [hblk6_eq, decide_eq_true hle7]; simp only [↓reduceIte]
       rw [hbRemovePureFuelBlk9_succ]; dsimp only [bind, Option.bind]
       rw [readStateMem_alloc_hdr16]; dsimp only [Option.bind]
-      rw [Carbon.Pure.word64OfBytesLE_leBytes64, writeRWRegions_alloc_hdr16]; dsimp only [Option.bind]
+      rw [AtomSep.Pure.word64OfBytesLE_leBytes64, writeRWRegions_alloc_hdr16]; dsimp only [Option.bind]
       exact hbRemovePureFuelBlk10_ok c hidx hget rfl rfl rfl
     · have hgl_add : (c.h.growthLeft + 1#64).toNat = c.h.growthLeft.toNat + 1 := by
         have c1 : (1#64 : BitVec 64).toNat = 1 := rfl
@@ -1152,7 +1152,7 @@ private theorem hbRemovePureFuel_alloc_ok (c : AllocCtx) :
   unfold hbRemovePureFuel; rw [hbRemovePureFuelBlk0_succ]
   change (readStateMem16 [] c.rw c.mapPtr).bind _ = _
   rw [readStateMem16_alloc_hdr0, Option.bind_some, List.take_left' (by simp), List.drop_left' (by simp),
-      Carbon.Pure.word64OfBytesLE_leBytes64, Carbon.Pure.word64OfBytesLE_leBytes64]
+      AtomSep.Pure.word64OfBytesLE_leBytes64, AtomSep.Pure.word64OfBytesLE_leBytes64]
   change hbRemovePureFuelBlk1 [] fuel1 (fxHash c.key) c.h.bucketMask c.h.ctrl c.dupTag
     0xffffffffffffffffffffffffffffffff#128 c.key (BitVec.ofNat 64 (8 * 0)) c.mapPtr c.rw = _
   exact h1

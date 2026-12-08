@@ -34,35 +34,35 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-- `struct __libc` byte image after `static_init_tls` writes `tls_head = mainTlsAddr` (`+0x10`),
     `tls_cnt = 1` (`+0x28`), and `(tls_size = 0x140, tls_align = 8)` (`+0x18..0x28`). -/
 def staticInitTlsLibcSetup (mainTlsAddr : BitVec 64) (libcBs : List (BitVec 8)) : List (BitVec 8) :=
-  Carbon.Pure.writeSlice
-    (Carbon.Pure.writeSlice
-      (Carbon.Pure.writeSlice libcBs 0x10 (leBytes64 mainTlsAddr))
+  AtomSep.Pure.writeSlice
+    (AtomSep.Pure.writeSlice
+      (AtomSep.Pure.writeSlice libcBs 0x10 (leBytes64 mainTlsAddr))
       0x28 (leBytes64 1#64))
     0x18 (leBytes64 0x140#64 ++ leBytes64 8#64)
 
 /-- `struct __libc` byte image after `static_init_tls` + `__init_tp` (`can_do_threads = 1` at `+0x0`). -/
 def staticInitTlsLibcOut (mainTlsAddr : BitVec 64) (libcBs : List (BitVec 8)) : List (BitVec 8) :=
-  Carbon.Pure.writeSlice (staticInitTlsLibcSetup mainTlsAddr libcBs) 0 [1#8]
+  AtomSep.Pure.writeSlice (staticInitTlsLibcSetup mainTlsAddr libcBs) 0 [1#8]
 
 theorem staticInitTlsLibcSetup_length (mainTlsAddr : BitVec 64) {libcBs : List (BitVec 8)}
     (hlen : libcBs.length = libcAtom.size) :
     (staticInitTlsLibcSetup mainTlsAddr libcBs).length = libcAtom.size := by
   unfold staticInitTlsLibcSetup
   have hcsz : libcAtom.size = 104 := rfl
-  have h1 : (Carbon.Pure.writeSlice libcBs 0x10 (leBytes64 mainTlsAddr)).length = 104 := by
-    rw [Carbon.Pure.writeSlice_length (by rw [hlen, hcsz, Carbon.Pure.leBytes64_length]; decide), hlen, hcsz]
+  have h1 : (AtomSep.Pure.writeSlice libcBs 0x10 (leBytes64 mainTlsAddr)).length = 104 := by
+    rw [AtomSep.Pure.writeSlice_length (by rw [hlen, hcsz, AtomSep.Pure.leBytes64_length]; decide), hlen, hcsz]
   have h2 :
-      (Carbon.Pure.writeSlice
-        (Carbon.Pure.writeSlice libcBs 0x10 (leBytes64 mainTlsAddr)) 0x28 (leBytes64 1#64)).length = 104 := by
-    rw [Carbon.Pure.writeSlice_length (by rw [h1, Carbon.Pure.leBytes64_length]; decide), h1]
-  rw [Carbon.Pure.writeSlice_length
-    (by rw [h2, List.length_append, Carbon.Pure.leBytes64_length, Carbon.Pure.leBytes64_length]; decide), h2, hcsz]
+      (AtomSep.Pure.writeSlice
+        (AtomSep.Pure.writeSlice libcBs 0x10 (leBytes64 mainTlsAddr)) 0x28 (leBytes64 1#64)).length = 104 := by
+    rw [AtomSep.Pure.writeSlice_length (by rw [h1, AtomSep.Pure.leBytes64_length]; decide), h1]
+  rw [AtomSep.Pure.writeSlice_length
+    (by rw [h2, List.length_append, AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes64_length]; decide), h2, hcsz]
 
 theorem staticInitTlsLibcOut_length (mainTlsAddr : BitVec 64) {libcBs : List (BitVec 8)}
     (hlen : libcBs.length = libcAtom.size) :
@@ -70,46 +70,46 @@ theorem staticInitTlsLibcOut_length (mainTlsAddr : BitVec 64) {libcBs : List (Bi
   unfold staticInitTlsLibcOut
   have hs := staticInitTlsLibcSetup_length mainTlsAddr hlen
   have hcsz : libcAtom.size = 104 := rfl
-  rw [Carbon.Pure.writeSlice_length (by rw [hs, hcsz]; decide), hs]
+  rw [AtomSep.Pure.writeSlice_length (by rw [hs, hcsz]; decide), hs]
 
 /-- Fields `+0x02..0x04` (`secure`, `need_locks`), `+0x08..0x10` (`auxv`), and `+0x30..0x38`
     (`page_size`) of `__libc` are preserved untouched across `static_init_tls`. -/
 theorem staticInitTlsLibcOut_disjoint_slices (mainTlsAddr : BitVec 64) {libcBs : List (BitVec 8)}
     (hlen : libcBs.length = libcAtom.size) :
-    Carbon.Pure.readSlice (staticInitTlsLibcOut mainTlsAddr libcBs) 2 2 =
-      Carbon.Pure.readSlice libcBs 2 2 ∧
-    Carbon.Pure.readSlice (staticInitTlsLibcOut mainTlsAddr libcBs) 8 8 =
-      Carbon.Pure.readSlice libcBs 8 8 ∧
-    Carbon.Pure.readSlice (staticInitTlsLibcOut mainTlsAddr libcBs) 0x30 8 =
-      Carbon.Pure.readSlice libcBs 0x30 8 := by
+    AtomSep.Pure.readSlice (staticInitTlsLibcOut mainTlsAddr libcBs) 2 2 =
+      AtomSep.Pure.readSlice libcBs 2 2 ∧
+    AtomSep.Pure.readSlice (staticInitTlsLibcOut mainTlsAddr libcBs) 8 8 =
+      AtomSep.Pure.readSlice libcBs 8 8 ∧
+    AtomSep.Pure.readSlice (staticInitTlsLibcOut mainTlsAddr libcBs) 0x30 8 =
+      AtomSep.Pure.readSlice libcBs 0x30 8 := by
   have hlen' : libcBs.length = 104 := hlen
-  let s1 := Carbon.Pure.writeSlice libcBs 0x10 (leBytes64 mainTlsAddr)
-  let s2 := Carbon.Pure.writeSlice s1 0x28 (leBytes64 1#64)
-  let s3 := Carbon.Pure.writeSlice s2 0x18 (leBytes64 0x140#64 ++ leBytes64 8#64)
+  let s1 := AtomSep.Pure.writeSlice libcBs 0x10 (leBytes64 mainTlsAddr)
+  let s2 := AtomSep.Pure.writeSlice s1 0x28 (leBytes64 1#64)
+  let s3 := AtomSep.Pure.writeSlice s2 0x18 (leBytes64 0x140#64 ++ leBytes64 8#64)
   have hs1 : s1.length = 104 := by
-    dsimp only [s1]; rw [Carbon.Pure.writeSlice_length (by rw [hlen', Carbon.Pure.leBytes64_length]; decide), hlen']
+    dsimp only [s1]; rw [AtomSep.Pure.writeSlice_length (by rw [hlen', AtomSep.Pure.leBytes64_length]; decide), hlen']
   have hs2 : s2.length = 104 := by
-    dsimp only [s2]; rw [Carbon.Pure.writeSlice_length (by rw [hs1, Carbon.Pure.leBytes64_length]; decide), hs1]
+    dsimp only [s2]; rw [AtomSep.Pure.writeSlice_length (by rw [hs1, AtomSep.Pure.leBytes64_length]; decide), hs1]
   have hs3 : s3.length = 104 := staticInitTlsLibcSetup_length mainTlsAddr hlen
   have hp16 : (leBytes64 0x140#64 ++ leBytes64 8#64).length = 16 := by
-    rw [List.length_append, Carbon.Pure.leBytes64_length, Carbon.Pure.leBytes64_length]
+    rw [List.length_append, AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes64_length]
   unfold staticInitTlsLibcOut staticInitTlsLibcSetup
-  change Carbon.Pure.readSlice (Carbon.Pure.writeSlice s3 0 [1#8]) 2 2 = _ ∧
-    Carbon.Pure.readSlice (Carbon.Pure.writeSlice s3 0 [1#8]) 8 8 = _ ∧
-    Carbon.Pure.readSlice (Carbon.Pure.writeSlice s3 0 [1#8]) 0x30 8 = _
+  change AtomSep.Pure.readSlice (AtomSep.Pure.writeSlice s3 0 [1#8]) 2 2 = _ ∧
+    AtomSep.Pure.readSlice (AtomSep.Pure.writeSlice s3 0 [1#8]) 8 8 = _ ∧
+    AtomSep.Pure.readSlice (AtomSep.Pure.writeSlice s3 0 [1#8]) 0x30 8 = _
   refine ⟨?_, ?_, ?_⟩
-  · rw [Carbon.Pure.readSlice_writeSlice_disjoint (by rw [hs3]; decide) (by decide)]
-    dsimp only [s3]; rw [Carbon.Pure.readSlice_writeSlice_disjoint (by rw [hs2, hp16]; decide) (by rw [hp16]; omega)]
-    dsimp only [s2]; rw [Carbon.Pure.readSlice_writeSlice_disjoint (by rw [hs1, Carbon.Pure.leBytes64_length]; decide) (by rw [Carbon.Pure.leBytes64_length]; omega)]
-    dsimp only [s1]; rw [Carbon.Pure.readSlice_writeSlice_disjoint (by rw [hlen', Carbon.Pure.leBytes64_length]; decide) (by rw [Carbon.Pure.leBytes64_length]; omega)]
-  · rw [Carbon.Pure.readSlice_writeSlice_disjoint (by rw [hs3]; decide) (by decide)]
-    dsimp only [s3]; rw [Carbon.Pure.readSlice_writeSlice_disjoint (by rw [hs2, hp16]; decide) (by rw [hp16]; omega)]
-    dsimp only [s2]; rw [Carbon.Pure.readSlice_writeSlice_disjoint (by rw [hs1, Carbon.Pure.leBytes64_length]; decide) (by rw [Carbon.Pure.leBytes64_length]; omega)]
-    dsimp only [s1]; rw [Carbon.Pure.readSlice_writeSlice_disjoint (by rw [hlen', Carbon.Pure.leBytes64_length]; decide) (by rw [Carbon.Pure.leBytes64_length]; omega)]
-  · rw [Carbon.Pure.readSlice_writeSlice_disjoint (by rw [hs3]; decide) (by decide)]
-    dsimp only [s3]; rw [Carbon.Pure.readSlice_writeSlice_disjoint (by rw [hs2, hp16]; decide) (by rw [hp16]; omega)]
-    dsimp only [s2]; rw [Carbon.Pure.readSlice_writeSlice_disjoint (by rw [hs1, Carbon.Pure.leBytes64_length]; decide) (by rw [Carbon.Pure.leBytes64_length]; omega)]
-    dsimp only [s1]; rw [Carbon.Pure.readSlice_writeSlice_disjoint (by rw [hlen', Carbon.Pure.leBytes64_length]; decide) (by rw [Carbon.Pure.leBytes64_length]; omega)]
+  · rw [AtomSep.Pure.readSlice_writeSlice_disjoint (by rw [hs3]; decide) (by decide)]
+    dsimp only [s3]; rw [AtomSep.Pure.readSlice_writeSlice_disjoint (by rw [hs2, hp16]; decide) (by rw [hp16]; omega)]
+    dsimp only [s2]; rw [AtomSep.Pure.readSlice_writeSlice_disjoint (by rw [hs1, AtomSep.Pure.leBytes64_length]; decide) (by rw [AtomSep.Pure.leBytes64_length]; omega)]
+    dsimp only [s1]; rw [AtomSep.Pure.readSlice_writeSlice_disjoint (by rw [hlen', AtomSep.Pure.leBytes64_length]; decide) (by rw [AtomSep.Pure.leBytes64_length]; omega)]
+  · rw [AtomSep.Pure.readSlice_writeSlice_disjoint (by rw [hs3]; decide) (by decide)]
+    dsimp only [s3]; rw [AtomSep.Pure.readSlice_writeSlice_disjoint (by rw [hs2, hp16]; decide) (by rw [hp16]; omega)]
+    dsimp only [s2]; rw [AtomSep.Pure.readSlice_writeSlice_disjoint (by rw [hs1, AtomSep.Pure.leBytes64_length]; decide) (by rw [AtomSep.Pure.leBytes64_length]; omega)]
+    dsimp only [s1]; rw [AtomSep.Pure.readSlice_writeSlice_disjoint (by rw [hlen', AtomSep.Pure.leBytes64_length]; decide) (by rw [AtomSep.Pure.leBytes64_length]; omega)]
+  · rw [AtomSep.Pure.readSlice_writeSlice_disjoint (by rw [hs3]; decide) (by decide)]
+    dsimp only [s3]; rw [AtomSep.Pure.readSlice_writeSlice_disjoint (by rw [hs2, hp16]; decide) (by rw [hp16]; omega)]
+    dsimp only [s2]; rw [AtomSep.Pure.readSlice_writeSlice_disjoint (by rw [hs1, AtomSep.Pure.leBytes64_length]; decide) (by rw [AtomSep.Pure.leBytes64_length]; omega)]
+    dsimp only [s1]; rw [AtomSep.Pure.readSlice_writeSlice_disjoint (by rw [hlen', AtomSep.Pure.leBytes64_length]; decide) (by rw [AtomSep.Pure.leBytes64_length]; omega)]
 
 /-- AAPCS64 contract for `static_init_tls(aux)` (`__init_tls`, `stackNeed := 96`) on a static
     `MuslRust` binary with unique `PT_TLS` header at `tlsIdx < phnum.toNat` (`filesz = 48`,
@@ -173,27 +173,7 @@ theorem staticInitTlsLibcOut_disjoint_slices (mainTlsAddr : BitVec 64) {libcBs :
       (staticInitTlsLibcOut (pl.atomAddr main_tlsAtom.id) libcBs) ∗
     ptsTo (pl.symAddr "__sysinfo") sysinfoDq sysinfoBs
 
-theorem staticInitTlsRustSpec_frameX16 (pl : LinkPlacement)
-    (oldTp phdrAddr phnum tdataVaddr : BitVec 64) (tlsIdx : Nat)
-    (auxDq : Dfrac) (auxBytes : List (BitVec 8))
-    (phdrDq : Dfrac) (phdrBytes : List (BitVec 8))
-    (tdataDq : Dfrac) (tdataBytes : List (BitVec 8))
-    (stackSzBs libcBs : List (BitVec 8))
-    (sysinfoDq : Dfrac) (sysinfoBs : List (BitVec 8)) :
-    (staticInitTlsRustSpec pl oldTp phdrAddr phnum tdataVaddr tlsIdx
-      auxDq auxBytes phdrDq phdrBytes tdataDq tdataBytes stackSzBs libcBs sysinfoDq sysinfoBs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem staticInitTlsRustSpec_frameX30 (pl : LinkPlacement)
-    (oldTp phdrAddr phnum tdataVaddr : BitVec 64) (tlsIdx : Nat)
-    (auxDq : Dfrac) (auxBytes : List (BitVec 8))
-    (phdrDq : Dfrac) (phdrBytes : List (BitVec 8))
-    (tdataDq : Dfrac) (tdataBytes : List (BitVec 8))
-    (stackSzBs libcBs : List (BitVec 8))
-    (sysinfoDq : Dfrac) (sysinfoBs : List (BitVec 8)) :
-    (staticInitTlsRustSpec pl oldTp phdrAddr phnum tdataVaddr tlsIdx
-      auxDq auxBytes phdrDq phdrBytes tdataDq tdataBytes stackSzBs libcBs sysinfoDq sysinfoBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames staticInitTlsRustSpec
 
 /-! ## Shared Internal Helpers for `StaticInitTls` -/
 
@@ -218,31 +198,31 @@ theorem ofNat64_succ_ne_zero {n : Nat} (hlt : n + 1 < 2 ^ 64) :
 
 theorem readSlice8_eq_leBytes64_word64 {bs : List (BitVec 8)} {off : Nat}
     (hbnd : off + 8 ≤ bs.length) :
-    Carbon.Pure.readSlice bs off 8 = leBytes64 (word64OfBytesLE bs off) :=
-  (Carbon.Pure.leBytes64_word64OfBytesLE hbnd).symm
+    AtomSep.Pure.readSlice bs off 8 = leBytes64 (word64OfBytesLE bs off) :=
+  (AtomSep.Pure.leBytes64_word64OfBytesLE hbnd).symm
 
 theorem readSlice4_curPhdr_eq_leBytes32 {bs : List (BitVec 8)} {off : Nat}
     (hbnd : off + 56 ≤ bs.length) :
-    Carbon.Pure.readSlice (Carbon.Pure.readSlice bs off 56) 0 4 =
+    AtomSep.Pure.readSlice (AtomSep.Pure.readSlice bs off 56) 0 4 =
       leBytes32 (word32OfBytesLE bs off) := by
-  unfold Carbon.Pure.readSlice
+  unfold AtomSep.Pure.readSlice
   rw [List.drop_zero, List.take_take, show min 4 56 = 4 from rfl]
-  exact (Carbon.Pure.leBytes32_word32OfBytesLE (by omega)).symm
+  exact (AtomSep.Pure.leBytes32_word32OfBytesLE (by omega)).symm
 
 theorem readSlice8_curPhdr_eq_leBytes64 {bs : List (BitVec 8)} {off sub : Nat}
     (hsub : sub + 8 ≤ 56) (hbnd : off + 56 ≤ bs.length) :
-    Carbon.Pure.readSlice (Carbon.Pure.readSlice bs off 56) sub 8 =
+    AtomSep.Pure.readSlice (AtomSep.Pure.readSlice bs off 56) sub 8 =
       leBytes64 (word64OfBytesLE bs (off + sub)) := by
-  unfold Carbon.Pure.readSlice
+  unfold AtomSep.Pure.readSlice
   rw [List.drop_take, List.drop_drop, List.take_take, show min 8 (56 - sub) = 8 by omega]
-  exact (Carbon.Pure.leBytes64_word64OfBytesLE (by omega)).symm
+  exact (AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)).symm
 
 theorem recombine_phdr_slice (phdrAddr : BitVec 64) (phdrDq : Dfrac)
     (phdrBytes : List (BitVec 8)) (off : Nat)
     (hbnd : off + 56 ≤ phdrBytes.length)
     (hlen64 : phdrBytes.length ≤ 2 ^ 64) :
     (ptsTo phdrAddr phdrDq (phdrBytes.take off) ∗
-      ptsTo (phdrAddr + BitVec.ofNat 64 off) phdrDq (Carbon.Pure.readSlice phdrBytes off 56) ∗
+      ptsTo (phdrAddr + BitVec.ofNat 64 off) phdrDq (AtomSep.Pure.readSlice phdrBytes off 56) ∗
       ptsTo (phdrAddr + BitVec.ofNat 64 (off + 56)) phdrDq (phdrBytes.drop (off + 56))) =
       ptsTo phdrAddr phdrDq phdrBytes :=
   (ptsTo_split_slice hbnd hlen64).symm
@@ -286,18 +266,18 @@ private theorem drop_append_exact {xs ys : List (BitVec 8)} {n : Nat} (h : xs.le
 private theorem writeSlices_six_words {b0 b1 b2 b3 b4 b5 : List (BitVec 8)}
     (h0 : b0.length = 8) (h1 : b1.length = 8) (h2 : b2.length = 8)
     (h3 : b3.length = 8) (h4 : b4.length = 8) (h5 : b5.length = 8) :
-    Carbon.Pure.writeSlice
-      (Carbon.Pure.writeSlice
-        (Carbon.Pure.writeSlice
-          (Carbon.Pure.writeSlice (b0 ++ b0 ++ b0 ++ b0 ++ b0 ++ b0) 8 (b1 ++ b2))
+    AtomSep.Pure.writeSlice
+      (AtomSep.Pure.writeSlice
+        (AtomSep.Pure.writeSlice
+          (AtomSep.Pure.writeSlice (b0 ++ b0 ++ b0 ++ b0 ++ b0 ++ b0) 8 (b1 ++ b2))
           32 b4)
         24 b3)
       40 b5 =
       b0 ++ b1 ++ b2 ++ b3 ++ b4 ++ b5 := by
   have hs1 :
-      Carbon.Pure.writeSlice (b0 ++ b0 ++ b0 ++ b0 ++ b0 ++ b0) 8 (b1 ++ b2) =
+      AtomSep.Pure.writeSlice (b0 ++ b0 ++ b0 ++ b0 ++ b0 ++ b0) 8 (b1 ++ b2) =
         b0 ++ b1 ++ b2 ++ b0 ++ b0 ++ b0 := by
-    unfold Carbon.Pure.writeSlice
+    unfold AtomSep.Pure.writeSlice
     rw [show b0 ++ b0 ++ b0 ++ b0 ++ b0 ++ b0 = b0 ++ (b0 ++ b0 ++ b0 ++ b0 ++ b0) by simp [List.append_assoc],
         take_append_exact h0,
         show b0 ++ (b0 ++ b0 ++ b0 ++ b0 ++ b0) = (b0 ++ b0 ++ b0) ++ (b0 ++ b0 ++ b0) by simp [List.append_assoc],
@@ -305,18 +285,18 @@ private theorem writeSlices_six_words {b0 b1 b2 b3 b4 b5 : List (BitVec 8)}
         drop_append_exact (by simp [h0] : (b0 ++ b0 ++ b0).length = 24)]
     simp only [List.append_assoc]
   have hs2 :
-      Carbon.Pure.writeSlice (b0 ++ b1 ++ b2 ++ b0 ++ b0 ++ b0) 32 b4 =
+      AtomSep.Pure.writeSlice (b0 ++ b1 ++ b2 ++ b0 ++ b0 ++ b0) 32 b4 =
         b0 ++ b1 ++ b2 ++ b0 ++ b4 ++ b0 := by
-    unfold Carbon.Pure.writeSlice
+    unfold AtomSep.Pure.writeSlice
     rw [show b0 ++ b1 ++ b2 ++ b0 ++ b0 ++ b0 = (b0 ++ b1 ++ b2 ++ b0) ++ (b0 ++ b0) by simp [List.append_assoc],
         take_append_exact (by simp [h0, h1, h2] : (b0 ++ b1 ++ b2 ++ b0).length = 32),
         show (b0 ++ b1 ++ b2 ++ b0) ++ (b0 ++ b0) = (b0 ++ b1 ++ b2 ++ b0 ++ b0) ++ b0 by simp [List.append_assoc],
         show 32 + b4.length = 40 by simp [h4],
         drop_append_exact (by simp [h0, h1, h2] : (b0 ++ b1 ++ b2 ++ b0 ++ b0).length = 40)]
   have hs3 :
-      Carbon.Pure.writeSlice (b0 ++ b1 ++ b2 ++ b0 ++ b4 ++ b0) 24 b3 =
+      AtomSep.Pure.writeSlice (b0 ++ b1 ++ b2 ++ b0 ++ b4 ++ b0) 24 b3 =
         b0 ++ b1 ++ b2 ++ b3 ++ b4 ++ b0 := by
-    unfold Carbon.Pure.writeSlice
+    unfold AtomSep.Pure.writeSlice
     rw [show b0 ++ b1 ++ b2 ++ b0 ++ b4 ++ b0 = (b0 ++ b1 ++ b2) ++ (b0 ++ b4 ++ b0) by simp [List.append_assoc],
         take_append_exact (by simp [h0, h1, h2] : (b0 ++ b1 ++ b2).length = 24),
         show (b0 ++ b1 ++ b2) ++ (b0 ++ b4 ++ b0) = (b0 ++ b1 ++ b2 ++ b0) ++ (b4 ++ b0) by simp [List.append_assoc],
@@ -324,9 +304,9 @@ private theorem writeSlices_six_words {b0 b1 b2 b3 b4 b5 : List (BitVec 8)}
         drop_append_exact (by simp [h0, h1, h2] : (b0 ++ b1 ++ b2 ++ b0).length = 32)]
     simp only [List.append_assoc]
   have hs4 :
-      Carbon.Pure.writeSlice (b0 ++ b1 ++ b2 ++ b3 ++ b4 ++ b0) 40 b5 =
+      AtomSep.Pure.writeSlice (b0 ++ b1 ++ b2 ++ b3 ++ b4 ++ b0) 40 b5 =
         b0 ++ b1 ++ b2 ++ b3 ++ b4 ++ b5 := by
-    unfold Carbon.Pure.writeSlice
+    unfold AtomSep.Pure.writeSlice
     rw [take_append_exact (by simp [h0, h1, h2, h3, h4] : (b0 ++ b1 ++ b2 ++ b3 ++ b4).length = 40),
         show 40 + b5.length = 48 by simp [h5],
         List.drop_eq_nil_of_le (by simp [h0, h1, h2, h3, h4]),
@@ -334,10 +314,10 @@ private theorem writeSlices_six_words {b0 b1 b2 b3 b4 b5 : List (BitVec 8)}
   rw [hs1, hs2, hs3, hs4]
 
 private theorem writeSlices_mainTls_eq (tdataVaddr : BitVec 64) :
-    Carbon.Pure.writeSlice
-      (Carbon.Pure.writeSlice
-        (Carbon.Pure.writeSlice
-          (Carbon.Pure.writeSlice (List.replicate 48 0#8) 8
+    AtomSep.Pure.writeSlice
+      (AtomSep.Pure.writeSlice
+        (AtomSep.Pure.writeSlice
+          (AtomSep.Pure.writeSlice (List.replicate 48 0#8) 8
             (leBytes64 tdataVaddr ++ leBytes64 0x30#64))
           32 (leBytes64 8#64))
         24 (leBytes64 0x50#64))
@@ -349,77 +329,77 @@ private theorem writeSlices_mainTls_eq (tdataVaddr : BitVec 64) :
           leBytes64 0#64 ++ leBytes64 0#64 ++ leBytes64 0#64 := by decide
   rw [hrep48, mainTlsModuleBytes_def]
   exact writeSlices_six_words
-    (Carbon.Pure.leBytes64_length _) (Carbon.Pure.leBytes64_length _)
-    (Carbon.Pure.leBytes64_length _) (Carbon.Pure.leBytes64_length _)
-    (Carbon.Pure.leBytes64_length _) (Carbon.Pure.leBytes64_length _)
+    (AtomSep.Pure.leBytes64_length _) (AtomSep.Pure.leBytes64_length _)
+    (AtomSep.Pure.leBytes64_length _) (AtomSep.Pure.leBytes64_length _)
+    (AtomSep.Pure.leBytes64_length _) (AtomSep.Pure.leBytes64_length _)
 
 private theorem staticInitTlsLibcSetup_slices (mainTlsAddr : BitVec 64) {libcBs : List (BitVec 8)}
     (hlen : libcBs.length = libcAtom.size) :
-    Carbon.Pure.readSlice (staticInitTlsLibcSetup mainTlsAddr libcBs) 0x10 16 =
+    AtomSep.Pure.readSlice (staticInitTlsLibcSetup mainTlsAddr libcBs) 0x10 16 =
       leBytes64 mainTlsAddr ++ leBytes64 0x140#64 ∧
-    Carbon.Pure.readSlice (staticInitTlsLibcSetup mainTlsAddr libcBs) 0x20 8 = leBytes64 8#64 ∧
-    Carbon.Pure.readSlice (staticInitTlsLibcSetup mainTlsAddr libcBs) 0x28 8 = leBytes64 1#64 := by
+    AtomSep.Pure.readSlice (staticInitTlsLibcSetup mainTlsAddr libcBs) 0x20 8 = leBytes64 8#64 ∧
+    AtomSep.Pure.readSlice (staticInitTlsLibcSetup mainTlsAddr libcBs) 0x28 8 = leBytes64 1#64 := by
   have hlen' : libcBs.length = 104 := hlen
-  let s1 := Carbon.Pure.writeSlice libcBs 0x10 (leBytes64 mainTlsAddr)
-  let s2 := Carbon.Pure.writeSlice s1 0x28 (leBytes64 1#64)
-  let s3 := Carbon.Pure.writeSlice s2 0x18 (leBytes64 0x140#64 ++ leBytes64 8#64)
+  let s1 := AtomSep.Pure.writeSlice libcBs 0x10 (leBytes64 mainTlsAddr)
+  let s2 := AtomSep.Pure.writeSlice s1 0x28 (leBytes64 1#64)
+  let s3 := AtomSep.Pure.writeSlice s2 0x18 (leBytes64 0x140#64 ++ leBytes64 8#64)
   have hs1 : s1.length = 104 := by
-    dsimp only [s1]; rw [Carbon.Pure.writeSlice_length (by rw [hlen', Carbon.Pure.leBytes64_length]; decide), hlen']
+    dsimp only [s1]; rw [AtomSep.Pure.writeSlice_length (by rw [hlen', AtomSep.Pure.leBytes64_length]; decide), hlen']
   have hs2 : s2.length = 104 := by
-    dsimp only [s2]; rw [Carbon.Pure.writeSlice_length (by rw [hs1, Carbon.Pure.leBytes64_length]; decide), hs1]
+    dsimp only [s2]; rw [AtomSep.Pure.writeSlice_length (by rw [hs1, AtomSep.Pure.leBytes64_length]; decide), hs1]
   have hp16 : (leBytes64 0x140#64 ++ leBytes64 8#64).length = 16 := by
-    rw [List.length_append, Carbon.Pure.leBytes64_length, Carbon.Pure.leBytes64_length]
-  have hsplit16 : Carbon.Pure.readSlice s3 0x10 16 =
-      Carbon.Pure.readSlice s3 0x10 8 ++ Carbon.Pure.readSlice s3 0x18 8 := by
-    unfold Carbon.Pure.readSlice
+    rw [List.length_append, AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes64_length]
+  have hsplit16 : AtomSep.Pure.readSlice s3 0x10 16 =
+      AtomSep.Pure.readSlice s3 0x10 8 ++ AtomSep.Pure.readSlice s3 0x18 8 := by
+    unfold AtomSep.Pure.readSlice
     rw [show (16 : Nat) = 8 + 8 from rfl, List.take_add, List.drop_drop]
-  have hr10 : Carbon.Pure.readSlice s3 0x10 8 = leBytes64 mainTlsAddr := by
+  have hr10 : AtomSep.Pure.readSlice s3 0x10 8 = leBytes64 mainTlsAddr := by
     dsimp only [s3]
-    rw [Carbon.Pure.readSlice_writeSlice_disjoint (by rw [hs2, hp16]; decide) (by rw [hp16]; omega)]
+    rw [AtomSep.Pure.readSlice_writeSlice_disjoint (by rw [hs2, hp16]; decide) (by rw [hp16]; omega)]
     dsimp only [s2]
-    rw [Carbon.Pure.readSlice_writeSlice_disjoint (by rw [hs1, Carbon.Pure.leBytes64_length]; decide) (by rw [Carbon.Pure.leBytes64_length]; omega)]
+    rw [AtomSep.Pure.readSlice_writeSlice_disjoint (by rw [hs1, AtomSep.Pure.leBytes64_length]; decide) (by rw [AtomSep.Pure.leBytes64_length]; omega)]
     dsimp only [s1]
-    have hsame := Carbon.Pure.readSlice_writeSlice_same (bs := libcBs) (off := 0x10)
-      (patch := leBytes64 mainTlsAddr) (by rw [hlen', Carbon.Pure.leBytes64_length]; decide)
-    rw [Carbon.Pure.leBytes64_length] at hsame
+    have hsame := AtomSep.Pure.readSlice_writeSlice_same (bs := libcBs) (off := 0x10)
+      (patch := leBytes64 mainTlsAddr) (by rw [hlen', AtomSep.Pure.leBytes64_length]; decide)
+    rw [AtomSep.Pure.leBytes64_length] at hsame
     exact hsame
-  have hr18_16 : Carbon.Pure.readSlice s3 0x18 16 = leBytes64 0x140#64 ++ leBytes64 8#64 := by
+  have hr18_16 : AtomSep.Pure.readSlice s3 0x18 16 = leBytes64 0x140#64 ++ leBytes64 8#64 := by
     dsimp only [s3]
-    have hsame := Carbon.Pure.readSlice_writeSlice_same (bs := s2) (off := 0x18)
+    have hsame := AtomSep.Pure.readSlice_writeSlice_same (bs := s2) (off := 0x18)
       (patch := leBytes64 0x140#64 ++ leBytes64 8#64) (by rw [hs2, hp16]; decide)
     rw [hp16] at hsame
     exact hsame
-  have hr18_split : Carbon.Pure.readSlice s3 0x18 16 =
-      Carbon.Pure.readSlice s3 0x18 8 ++ Carbon.Pure.readSlice s3 0x20 8 := by
-    unfold Carbon.Pure.readSlice
+  have hr18_split : AtomSep.Pure.readSlice s3 0x18 16 =
+      AtomSep.Pure.readSlice s3 0x18 8 ++ AtomSep.Pure.readSlice s3 0x20 8 := by
+    unfold AtomSep.Pure.readSlice
     rw [show (16 : Nat) = 8 + 8 from rfl, List.take_add, List.drop_drop]
-  have hr18 : Carbon.Pure.readSlice s3 0x18 8 = leBytes64 0x140#64 := by
+  have hr18 : AtomSep.Pure.readSlice s3 0x18 8 = leBytes64 0x140#64 := by
     have ht := congrArg (List.take 8) hr18_16
     rw [hr18_split, take_append_exact (by
-      unfold Carbon.Pure.readSlice
+      unfold AtomSep.Pure.readSlice
       exact List.length_take_of_le (by rw [List.length_drop, show s3.length = 104 from
         staticInitTlsLibcSetup_length mainTlsAddr hlen]; decide)),
-      take_append_exact (Carbon.Pure.leBytes64_length _)] at ht
+      take_append_exact (AtomSep.Pure.leBytes64_length _)] at ht
     exact ht
-  have hr20 : Carbon.Pure.readSlice s3 0x20 8 = leBytes64 8#64 := by
+  have hr20 : AtomSep.Pure.readSlice s3 0x20 8 = leBytes64 8#64 := by
     have hd := congrArg (List.drop 8) hr18_16
     rw [hr18_split, drop_append_exact (by
-      unfold Carbon.Pure.readSlice
+      unfold AtomSep.Pure.readSlice
       exact List.length_take_of_le (by rw [List.length_drop, show s3.length = 104 from
         staticInitTlsLibcSetup_length mainTlsAddr hlen]; decide)),
-      drop_append_exact (Carbon.Pure.leBytes64_length _)] at hd
+      drop_append_exact (AtomSep.Pure.leBytes64_length _)] at hd
     exact hd
-  have hr28 : Carbon.Pure.readSlice s3 0x28 8 = leBytes64 1#64 := by
+  have hr28 : AtomSep.Pure.readSlice s3 0x28 8 = leBytes64 1#64 := by
     dsimp only [s3]
-    rw [Carbon.Pure.readSlice_writeSlice_disjoint (by rw [hs2, hp16]; decide) (by rw [hp16]; omega)]
+    rw [AtomSep.Pure.readSlice_writeSlice_disjoint (by rw [hs2, hp16]; decide) (by rw [hp16]; omega)]
     dsimp only [s2]
-    have hsame := Carbon.Pure.readSlice_writeSlice_same (bs := s1) (off := 0x28)
-      (patch := leBytes64 1#64) (by rw [hs1, Carbon.Pure.leBytes64_length]; decide)
-    rw [Carbon.Pure.leBytes64_length] at hsame
+    have hsame := AtomSep.Pure.readSlice_writeSlice_same (bs := s1) (off := 0x28)
+      (patch := leBytes64 1#64) (by rw [hs1, AtomSep.Pure.leBytes64_length]; decide)
+    rw [AtomSep.Pure.leBytes64_length] at hsame
     exact hsame
-  change Carbon.Pure.readSlice s3 0x10 16 = _ ∧
-    Carbon.Pure.readSlice s3 0x20 8 = _ ∧
-    Carbon.Pure.readSlice s3 0x28 8 = _
+  change AtomSep.Pure.readSlice s3 0x10 16 = _ ∧
+    AtomSep.Pure.readSlice s3 0x20 8 = _ ∧
+    AtomSep.Pure.readSlice s3 0x28 8 = _
   rw [hsplit16, hr10, hr18]
   exact ⟨rfl, hr20, hr28⟩
 
@@ -499,13 +479,13 @@ private theorem static_init_tls_at_0xec
         ptsTo tdataVaddr tdataDq tdataBytes ∗
         ptsTo (pl.symAddr "__default_stacksize") .full stackSzCur ∗
         ptsTo (pl.symAddr "__libc") .full
-          (Carbon.Pure.writeSlice
-            (Carbon.Pure.writeSlice libcBs 0x10 (leBytes64 (pl.atomAddr main_tlsAtom.id)))
+          (AtomSep.Pure.writeSlice
+            (AtomSep.Pure.writeSlice libcBs 0x10 (leBytes64 (pl.atomAddr main_tlsAtom.id)))
             0x28 (leBytes64 1#64)) ∗
         ptsTo (pl.symAddr "__sysinfo") sysinfoDq sysinfoBs ∗
         ptsTo (pl.atomAddr main_tlsAtom.id) .full
-          (Carbon.Pure.writeSlice
-            (Carbon.Pure.writeSlice (List.replicate 48 0#8) 8
+          (AtomSep.Pure.writeSlice
+            (AtomSep.Pure.writeSlice (List.replicate 48 0#8) 8
               (leBytes64 tdataVaddr ++ leBytes64 0x30#64))
             32 (leBytes64 8#64)) ∗
         BssDataAtomInit builtin_tlsAtom pl ∗
@@ -522,32 +502,32 @@ private theorem static_init_tls_at_0xec
   have _ := hstack_len
   have hlibc_len' : libcBs.length = 104 := hlibc_len
   have hlibc_cur_len :
-      (Carbon.Pure.writeSlice
-        (Carbon.Pure.writeSlice libcBs 0x10 (leBytes64 (pl.atomAddr main_tlsAtom.id)))
+      (AtomSep.Pure.writeSlice
+        (AtomSep.Pure.writeSlice libcBs 0x10 (leBytes64 (pl.atomAddr main_tlsAtom.id)))
         0x28 (leBytes64 1#64)).length = 104 := by
-    have h1 : (Carbon.Pure.writeSlice libcBs 0x10 (leBytes64 (pl.atomAddr main_tlsAtom.id))).length = 104 := by
-      rw [Carbon.Pure.writeSlice_length (by rw [hlibc_len', Carbon.Pure.leBytes64_length]; decide), hlibc_len']
-    rw [Carbon.Pure.writeSlice_length (by rw [h1, Carbon.Pure.leBytes64_length]; decide), h1]
+    have h1 : (AtomSep.Pure.writeSlice libcBs 0x10 (leBytes64 (pl.atomAddr main_tlsAtom.id))).length = 104 := by
+      rw [AtomSep.Pure.writeSlice_length (by rw [hlibc_len', AtomSep.Pure.leBytes64_length]; decide), hlibc_len']
+    rw [AtomSep.Pure.writeSlice_length (by rw [h1, AtomSep.Pure.leBytes64_length]; decide), h1]
   have hmain_cur_len :
-      (Carbon.Pure.writeSlice
-        (Carbon.Pure.writeSlice (List.replicate 48 0#8) 8
+      (AtomSep.Pure.writeSlice
+        (AtomSep.Pure.writeSlice (List.replicate 48 0#8) 8
           (leBytes64 tdataVaddr ++ leBytes64 0x30#64))
         32 (leBytes64 8#64)).length = 48 := by
     have h1 :
-        (Carbon.Pure.writeSlice (List.replicate 48 0#8) 8
+        (AtomSep.Pure.writeSlice (List.replicate 48 0#8) 8
           (leBytes64 tdataVaddr ++ leBytes64 0x30#64)).length = 48 := by
-      rw [Carbon.Pure.writeSlice_length
-        (by rw [List.length_replicate, List.length_append, Carbon.Pure.leBytes64_length,
-          Carbon.Pure.leBytes64_length]; decide), List.length_replicate]
-    rw [Carbon.Pure.writeSlice_length (by rw [h1, Carbon.Pure.leBytes64_length]; decide), h1]
+      rw [AtomSep.Pure.writeSlice_length
+        (by rw [List.length_replicate, List.length_append, AtomSep.Pure.leBytes64_length,
+          AtomSep.Pure.leBytes64_length]; decide), List.length_replicate]
+    rw [AtomSep.Pure.writeSlice_length (by rw [h1, AtomSep.Pure.leBytes64_length]; decide), h1]
   have hmain_cur3_len :
-      (Carbon.Pure.writeSlice
-        (Carbon.Pure.writeSlice
-          (Carbon.Pure.writeSlice (List.replicate 48 0#8) 8
+      (AtomSep.Pure.writeSlice
+        (AtomSep.Pure.writeSlice
+          (AtomSep.Pure.writeSlice (List.replicate 48 0#8) 8
             (leBytes64 tdataVaddr ++ leBytes64 0x30#64))
           32 (leBytes64 8#64))
         24 (leBytes64 0x50#64)).length = 48 := by
-    rw [Carbon.Pure.writeSlice_length (by rw [hmain_cur_len, Carbon.Pure.leBytes64_length]; decide), hmain_cur_len]
+    rw [AtomSep.Pure.writeSlice_length (by rw [hmain_cur_len, AtomSep.Pure.leBytes64_length]; decide), hmain_cur_len]
   unfold StaticTlsFramePreserved at hf
   have hsp_cur : rb.sp = rb0.sp - 16#64 := hf.sp_eq
   have hregs :
@@ -563,19 +543,19 @@ private theorem static_init_tls_at_0xec
   dsimp only [BssDataAtomInit, main_tlsAtom, builtin_tlsAtom] at hlibc_cur_len ⊢
   sym_steps 9
   simp only [show ∀ x : BitVec 64, Add.add (Arm64.Obj.pageOf x) (Arm64.Obj.lo12Of x) = x from
-    Carbon.Pure.pageOf_add_lo12Of,
+    AtomSep.Pure.pageOf_add_lo12Of,
     size_pad_sub_zero htdata_align,
     offset_mask_zero_7 htdata_align,
     BitVec.zero_add]
   sym_steps 6
   simp only [show ∀ x : BitVec 64, Add.add (Arm64.Obj.pageOf x) (Arm64.Obj.lo12Of x) = x from
-    Carbon.Pure.pageOf_add_lo12Of]
+    AtomSep.Pure.pageOf_add_lo12Of]
   sym_steps
   rw [writeSlices_mainTls_eq tdataVaddr]
   have hsetup_fold :
-      Carbon.Pure.writeSlice
-        (Carbon.Pure.writeSlice
-          (Carbon.Pure.writeSlice libcBs 0x10 (leBytes64 (pl.atomAddr main_tlsAtomId)))
+      AtomSep.Pure.writeSlice
+        (AtomSep.Pure.writeSlice
+          (AtomSep.Pure.writeSlice libcBs 0x10 (leBytes64 (pl.atomAddr main_tlsAtomId)))
           0x28 (leBytes64 1#64))
         0x18 (leBytes64 0x140#64 ++ leBytes64 8#64) =
       staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs := rfl
@@ -589,11 +569,11 @@ private theorem static_init_tls_at_0xec
       tdataVaddr.toNat ≤ 2 ^ 64 - 48 ∧
       tdataBytes.length = 48 ∧
       (staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs).length = libcAtom.size ∧
-      Carbon.Pure.readSlice (staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs) 0x10 16 =
+      AtomSep.Pure.readSlice (staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs) 0x10 16 =
         leBytes64 (pl.atomAddr main_tlsAtom.id) ++ leBytes64 0x140#64 ∧
-      Carbon.Pure.readSlice (staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs) 0x20 8 =
+      AtomSep.Pure.readSlice (staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs) 0x20 8 =
         leBytes64 8#64 ∧
-      Carbon.Pure.readSlice (staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs) 0x28 8 =
+      AtomSep.Pure.readSlice (staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs) 0x28 8 =
         leBytes64 1#64 :=
     ⟨hbuiltin_bound, hmain_ne, htdata_le, htdata_len, hsetup_len, hs10, hs20, hs28⟩
   sym_call (hcopy (staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs))
@@ -624,7 +604,7 @@ private theorem static_init_tls_at_0xec
   sym_stack_free
   sep_apply pack_stacksize_out
   have hout_fold :
-      Carbon.Pure.writeSlice (staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs) 0 [1#8] =
+      AtomSep.Pure.writeSlice (staticInitTlsLibcSetup (pl.atomAddr main_tlsAtom.id) libcBs) 0 [1#8] =
         staticInitTlsLibcOut (pl.atomAddr main_tlsAtom.id) libcBs := rfl
   rw [hout_fold]
   dsimp only [staticInitTlsRustSpec]
@@ -697,8 +677,8 @@ theorem static_init_tls_at_0xb0
         Nat.mod_eq_of_lt (by omega)] at ht
     change phdrAddr.toNat + 56 * tlsIdx = 0 at ht
     omega
-  have hcur_len : (Carbon.Pure.readSlice phdrBytes (56 * tlsIdx) 56).length = 56 :=
-    Carbon.Pure.readSlice_length (by omega)
+  have hcur_len : (AtomSep.Pure.readSlice phdrBytes (56 * tlsIdx) 56).length = 56 :=
+    AtomSep.Pure.readSlice_length (by omega)
   rw [ptsTo_split_slice (base := phdrAddr) (dq := phdrDq) (fullBs := phdrBytes)
       (off := 56 * tlsIdx) (width := 56) (by omega) (by omega)]
   generalize htls_eq : phdrAddr + BitVec.ofNat 64 (56 * tlsIdx) = tlsPhdr at hx6 htls_ne_zero ⊢
@@ -713,7 +693,7 @@ theorem static_init_tls_at_0xb0
     exact htls_ne_zero hcbz6
   · sym_steps 4
     simp only [show ∀ x : BitVec 64, Add.add (Arm64.Obj.pageOf x) (Arm64.Obj.lo12Of x) = x from
-      Carbon.Pure.pageOf_add_lo12Of]
+      AtomSep.Pure.pageOf_add_lo12Of]
     rw [readSlice8_curPhdr_eq_leBytes64 (bs := phdrBytes) (off := 56 * tlsIdx) (sub := 0x10)
         (by decide) (by omega), word64OfBytesLE_leBytes64, htls_vaddr]
     sym_steps 3
@@ -723,14 +703,14 @@ theorem static_init_tls_at_0xb0
     rw [readSlice8_curPhdr_eq_leBytes64 (bs := phdrBytes) (off := 56 * tlsIdx) (sub := 0x30)
         (by decide) (by omega), word64OfBytesLE_leBytes64, htls_align]
     have hm1_len :
-        (Carbon.Pure.writeSlice (List.replicate 48 0#8) 8
+        (AtomSep.Pure.writeSlice (List.replicate 48 0#8) 8
           (leBytes64 tdataVaddr ++ leBytes64 0x30#64)).length = 48 := by
-      rw [Carbon.Pure.writeSlice_length
-        (by rw [List.length_replicate, List.length_append, Carbon.Pure.leBytes64_length,
-          Carbon.Pure.leBytes64_length]; decide), List.length_replicate]
+      rw [AtomSep.Pure.writeSlice_length
+        (by rw [List.length_replicate, List.length_append, AtomSep.Pure.leBytes64_length,
+          AtomSep.Pure.leBytes64_length]; decide), List.length_replicate]
     have hl1_len :
-        (Carbon.Pure.writeSlice libcBs 0x10 (leBytes64 (pl.atomAddr main_tlsAtomId))).length = 104 := by
-      rw [Carbon.Pure.writeSlice_length (by rw [hlibc_len', Carbon.Pure.leBytes64_length]; decide), hlibc_len']
+        (AtomSep.Pure.writeSlice libcBs 0x10 (leBytes64 (pl.atomAddr main_tlsAtomId))).length = 104 := by
+      rw [AtomSep.Pure.writeSlice_length (by rw [hlibc_len', AtomSep.Pure.leBytes64_length]; decide), hlibc_len']
     sym_steps 3
     rw [readSlice8_curPhdr_eq_leBytes64 (bs := phdrBytes) (off := 56 * tlsIdx) (sub := 0x28)
         (by decide) (by omega), word64OfBytesLE_leBytes64, htls_memsz]

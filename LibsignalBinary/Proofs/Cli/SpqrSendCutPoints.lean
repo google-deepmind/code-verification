@@ -44,13 +44,13 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendCutPoints
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiSpec AbiCallOk Reaches
   emp ptsTo ptsToU64 ptsToUninit regsOwn StackBelow
   ptsTo_append sepConj_mono sepExists_intro sepExists_elim
   pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification.LibsignalSpqrV1 (
@@ -117,9 +117,9 @@ theorem relocatable_polyEncoderTag64Own (block : BitVec 64 → Nat → SepProp) 
       simp only [tag, hs, BitVec.add_assoc,
         show (8#64 : BitVec 64) + 384#64 = 392#64 from rfl,
         show (8#64 : BitVec 64) + 388#64 = 396#64 from rfl]
-      rw [Carbon.sepConj_comm (ptsToU64 p .full _), Carbon.sepExists_sepConj_left]
+      rw [AtomSep.sepConj_comm (ptsToU64 p .full _), AtomSep.sepExists_sepConj_left]
       apply sepExists_elim; intro pad1
-      rw [Carbon.sepConj_assoc]
+      rw [AtomSep.sepConj_assoc]
       apply pure_sepConj_elim_left; intro ⟨_, hp1⟩
       refine Entails.trans ?_ (sepExists_intro _ pad1)
       exact pure_sepConj_intro_left ⟨hp, hp1⟩ (by sep_perm) }
@@ -158,17 +158,7 @@ theorem relocatable_polyEncoderTag64Own (block : BitVec 64 → Nat → SepProp) 
       ptsTo msgPtr dqMsg msg ∗
       heap physAfter slotsAfter
 
-@[simp] theorem polyEncoderEncodeBytesTag64CallSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr msgPtr : BitVec 64) (dqMsg : Dfrac)
-    (msg : List (BitVec 8)) (res : Except EncodingError PolyEncoder) (pa sa pn sln sn : Nat) :
-    (polyEncoderEncodeBytesTag64CallSpec heap block sretPtr msgPtr dqMsg msg res pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem polyEncoderEncodeBytesTag64CallSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr msgPtr : BitVec 64) (dqMsg : Dfrac)
-    (msg : List (BitVec 8)) (res : Except EncodingError PolyEncoder) (pa sa pn sln sn : Nat) :
-    (polyEncoderEncodeBytesTag64CallSpec heap block sretPtr msgPtr dqMsg msg res pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyEncoderEncodeBytesTag64CallSpec
 
 /-- `<PolyEncoder as Encoder>::next_chunk` contract preserving 64-bit `PolyEncoderTag64Own`. -/
 @[expose] def polyEncoderNextChunkTag64PtrSpec (block : BitVec 64 → Nat → SepProp)
@@ -187,17 +177,7 @@ theorem relocatable_polyEncoderTag64Own (block : BitVec 64 → Nat → SepProp) 
     ChunkOwn chunkPtr .full chunk ∗
     extraPost
 
-@[simp] theorem polyEncoderNextChunkTag64PtrSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (encPtr chunkPtr : BitVec 64) (enc enc' : PolyEncoder) (chunk : Chunk)
-    (extraPre extraPost : SepProp) (sn : Nat) :
-    (polyEncoderNextChunkTag64PtrSpec block encPtr chunkPtr enc enc' chunk extraPre extraPost sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem polyEncoderNextChunkTag64PtrSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (encPtr chunkPtr : BitVec 64) (enc enc' : PolyEncoder) (chunk : Chunk)
-    (extraPre extraPost : SepProp) (sn : Nat) :
-    (polyEncoderNextChunkTag64PtrSpec block encPtr chunkPtr enc enc' chunk extraPre extraPost sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyEncoderNextChunkTag64PtrSpec
 
 /-- `sendChunkBraidSpec` variant preserving 64-bit `PolyEncoderTag64Own` at offset `0` (`Ct1Sampled`). -/
 @[expose] def sendChunkBraidTag64Spec (block : BitVec 64 → Nat → SepProp)
@@ -224,28 +204,16 @@ theorem relocatable_polyEncoderTag64Own (block : BitVec 64 → Nat → SepProp) 
     ChunkOwn (sretPtr + BitVec.ofNat 64 stateSz) .full chunk ∗
     extraPost
 
-@[simp] theorem sendChunkBraidTag64Spec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (ucSz frameSz : Nat) (UcOwn : BitVec 64 → SepProp)
-    (selfPtr sretPtr : BitVec 64) (enc enc' : PolyEncoder) (dec : PolyDecoder) (chunk : Chunk)
-    (extraPre extraPost : SepProp) (sn : Nat) :
-    (sendChunkBraidTag64Spec block ucSz frameSz UcOwn selfPtr sretPtr enc enc' dec chunk extraPre extraPost sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sendChunkBraidTag64Spec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (ucSz frameSz : Nat) (UcOwn : BitVec 64 → SepProp)
-    (selfPtr sretPtr : BitVec 64) (enc enc' : PolyEncoder) (dec : PolyDecoder) (chunk : Chunk)
-    (extraPre extraPost : SepProp) (sn : Nat) :
-    (sendChunkBraidTag64Spec block ucSz frameSz UcOwn selfPtr sretPtr enc enc' dec chunk extraPre extraPost sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sendChunkBraidTag64Spec
 
 /-- Supplementary callee hypotheses for `spqr::send::<Coins>` (`sckaKeyInfoAtom`, `pk1`, `pk2`,
 `KeysSampled::send_hdr_chunk` at `0x68`, and 64-bit `PolyEncoderTag64Own` preservation). -/
 structure CliSpqrSendArmsExtraDeps (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx] (m : MallocngIface onExit pl)
-    (B : CliSpqrSendBudgets) : Prop where
+    (B : CliSpqrSendBudgets) (allowMlKem : Prop := True) : Prop where
   ctx_scka_info : ctx ⊢ RODataAtomLoaded sckaKeyInfoAtom pl
-  mlkem_pk1_ok : AbiCallOk onExit (pl.symAddr mlkemPk1Sym) ctx mlkemPk1Spec
-  mlkem_pk2_ok : AbiCallOk onExit (pl.symAddr mlkemPk2Sym) ctx mlkemPk2Spec
+  mlkem_pk1_ok : allowMlKem → AbiCallOk onExit (pl.symAddr mlkemPk1Sym) ctx mlkemPk1Spec
+  mlkem_pk2_ok : allowMlKem → AbiCallOk onExit (pl.symAddr mlkemPk2Sym) ctx mlkemPk2Spec
   keys_sampled_send_hdr_chunk_68_ok :
     ∀ (TailOwn : BitVec 64 → SepProp) (selfPtr sretPtr : BitVec 64)
       (enc enc' : PolyEncoder) (chunk : Chunk) (pa sa : Nat),
@@ -658,12 +626,12 @@ sits at `sp + 0xff0..0x1008`, `msgKey` sits split across `sp + 0x08`, `sp + 0x28
 /-! ## 5. Kernel-Checked Epilogue Proof (`0x121c..0x123c` -> `SendExitPost`) -/
 
 @[local simp] private theorem word64_readSlice_pair_0 (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
-  simp [Carbon.Pure.readSlice, List.take_of_length_le (by simp : (leBytes64 a ++ leBytes64 b).length ≤ 16)]
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
+  simp [AtomSep.Pure.readSlice, List.take_of_length_le (by simp : (leBytes64 a ++ leBytes64 b).length ≤ 16)]
 
 @[local simp] private theorem word64_readSlice_pair_8 (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
-  simp [Carbon.Pure.readSlice, List.take_of_length_le (by simp : (leBytes64 a ++ leBytes64 b).length ≤ 16)]
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
+  simp [AtomSep.Pure.readSlice, List.take_of_length_le (by simp : (leBytes64 a ++ leBytes64 b).length ≤ 16)]
 
 set_option maxHeartbeats 400000 in
 /-- Executes the 9-instruction epilogue at `0x121c..0x123c` (`add sp, #0x1000; add sp, #0xf20;
@@ -685,11 +653,11 @@ theorem send_epilogue_121c_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         stateBs tape physAvail slotsAvail physNeed slotsNeed calleeStack rb0) := by
   unfold SendEpilogueAt121c SavedCalleeRegsOwn SendExitPost
   dsimp only
-  rw [Carbon.sepConj_comm, Carbon.sepExists_sepConj_left]
+  rw [AtomSep.sepConj_comm, AtomSep.sepExists_sepConj_left]
   apply Reaches.exists_left; intro physAfter
-  rw [Carbon.sepExists_sepConj_left]
+  rw [AtomSep.sepExists_sepConj_left]
   apply Reaches.exists_left; intro slotsAfter
-  rw [Carbon.sepConj_assoc]
+  rw [AtomSep.sepConj_assoc]
   refine Reaches.pure_left fun ⟨hsp_eq, hsp_al, hsp_cap, hsimd, hpa, hsa⟩ => ?_
   have hcode' : ctx ⊢ CodeAtomLoaded spqrSendCoinsAtom pl := hcode
   rcases rb with ⟨x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15,
@@ -718,7 +686,7 @@ theorem send_epilogue_121c_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     have heq : rb0.sp - 0x1f80#64 = (rb0.sp - 0x60#64) - 0x1f20#64 := by bv_omega
     have hf : 0x1f20 ≤ (rb0.sp - 0x60#64).toNat := by bv_omega
     rw [heq]
-    exact Carbon.stackBelow_free_uninit hf
+    exact AtomSep.stackBelow_free_uninit hf
   have hsave_eq :
       (ptsToU64 (rb0.sp - 0x60#64) .full rb0.x29 ∗
        ptsToU64 (rb0.sp - 0x60#64 + 0x08#64) .full rb0.x30 ∗
@@ -737,10 +705,10 @@ theorem send_epilogue_121c_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       leBytes64 rb0.x26 ++ leBytes64 rb0.x25 ++ leBytes64 rb0.x24 ++ leBytes64 rb0.x23 ++
       leBytes64 rb0.x22 ++ leBytes64 rb0.x21 ++ leBytes64 rb0.x20 ++ leBytes64 rb0.x19
     have h96 : bs96.length = 0x60 := by simp [bs96]
-    refine Entails.trans ?_ (by rw [← h96]; exact Carbon.ptsTo_uninit_of_full (rb0.sp - 0x60#64) bs96)
+    refine Entails.trans ?_ (by rw [← h96]; exact AtomSep.ptsTo_uninit_of_full (rb0.sp - 0x60#64) bs96)
     dsimp only [bs96, ptsToU64]
     repeat rw [ptsTo_append (by simp)]
-    simp only [List.length_append, Carbon.length_leBytes64]
+    simp only [List.length_append, AtomSep.length_leBytes64]
     sep_perm
   have hcs : CalleeSavedPreserved rb0 rb' :=
     { d8_eq := hsimd.1, d9_eq := hsimd.2.1, d10_eq := hsimd.2.2.1, d11_eq := hsimd.2.2.2.1,
@@ -749,7 +717,7 @@ theorem send_epilogue_121c_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
   have hfree2 :
       (StackBelow (rb0.sp - 0x60#64) (calleeStack + 0x1f20) ∗ ptsToUninit (rb0.sp - 0x60#64) 0x60) =
         StackBelow rb0.sp (0x1f80 + calleeStack) := by
-    rw [Carbon.stackBelow_free_uninit (by bv_omega), show calleeStack + 0x1f20 + 0x60 = 0x1f80 + calleeStack by omega]
+    rw [AtomSep.stackBelow_free_uninit (by bv_omega), show calleeStack + 0x1f20 + 0x60 = 0x1f80 + calleeStack by omega]
   refine Entails.trans (by sep_perm : _ ⊢
     (ptsToU64 (rb0.sp - 0x60#64) .full rb0.x29 ∗
      ptsToU64 (rb0.sp - 0x60#64 + 0x08#64) .full rb0.x30 ∗
@@ -767,8 +735,8 @@ theorem send_epilogue_121c_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       (regsOwn rb' ∗ resOwn ∗ RustVecU8Own block stateHdrPtr dqState stateBs ∗
        coinsOwn ∗ heap physAfter slotsAfter ∗ ctx))) ?_
   rw [hfree1]
-  refine Entails.trans (Entails.trans (sepConj_mono hsave_eq Entails.rfl) (Carbon.bupd_frame_r _ _)) ?_
-  apply Carbon.bupd_mono
+  refine Entails.trans (Entails.trans (sepConj_mono hsave_eq Entails.rfl) (AtomSep.bupd_frame_r _ _)) ?_
+  apply AtomSep.bupd_mono
   refine Entails.trans (by sep_perm : _ ⊢
     (StackBelow (rb0.sp - 0x60#64) (calleeStack + 0x1f20) ∗ ptsToUninit (rb0.sp - 0x60#64) 0x60) ∗
     (regsOwn rb' ∗ resOwn ∗ RustVecU8Own block stateHdrPtr dqState stateBs ∗

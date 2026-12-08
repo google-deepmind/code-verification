@@ -15,6 +15,7 @@ public import GeneratedLean.ProtocolAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Proto -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsProstSpecs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsEncodedLen1 -- proof-setup: allow-public-import
@@ -45,20 +46,21 @@ namespace LibsignalBinary.Proofs.Protocol.SessionEncode4
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk CodeAtomLoaded
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit
   sepExists sepExists_intro sepExists_elim sepExists_sepConj_left
   pure_sepConj_intro_left pure_sepConj_elim_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec)
 open CryptoVerification.LibsignalSpqrV1.Proto (encodeVarint)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.Placement (
-  ProtocolPlacementCore ProtocolCodecsCtx ProtocolSessionCtx
+  ProtocolPlacementCore ProtocolSessionCoreCtx
 )
+open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (ProtocolCodecsCoreNoTryFromCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
   vecNoneNicheWord RustVecU8Own OptProtoChainKeyOwn VecProtoMessageKeyOwn
   ProtoChainData ProtoChainOwn ProtoChainSliceOwn
@@ -152,33 +154,9 @@ abbrev sessionStructureEncodeRawAtom :=
     SessionStructureU32Own block selfPtr dq sd ∗
     VecU8CapOwn vecPtr bufPtr cap (bs ++ encodeSessionStructure sd)
 
-theorem sessionStructureEncodeRawU32Spec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (selfPtr vecPtr bufPtr : BitVec 64) (dq : Dfrac)
-    (sd : ProtoSessionData) (cap : Nat) (bs : List (BitVec 8)) :
-    (sessionStructureEncodeRawU32Spec block selfPtr vecPtr bufPtr dq sd cap bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem sessionStructureEncodeRawU32Spec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (selfPtr vecPtr bufPtr : BitVec 64) (dq : Dfrac)
-    (sd : ProtoSessionData) (cap : Nat) (bs : List (BitVec 8)) :
-    (sessionStructureEncodeRawU32Spec block selfPtr vecPtr bufPtr dq sd cap bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- `AbiSpec` for `SessionStructure::encode_raw::<Vec<u8>>(selfPtr @ x0, vecPtr @ x1)` on
 `DefsLayout.SessionStructureOwn` (unconditional across all `sd : ProtoSessionData`). -/
 abbrev sessionStructureEncodeRawSpec := sessionStructureEncodeRawU32Spec
-
-theorem sessionStructureEncodeRawSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (selfPtr vecPtr bufPtr : BitVec 64) (dq : Dfrac)
-    (sd : ProtoSessionData) (cap : Nat) (bs : List (BitVec 8)) :
-    (sessionStructureEncodeRawSpec block selfPtr vecPtr bufPtr dq sd cap bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem sessionStructureEncodeRawSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (selfPtr vecPtr bufPtr : BitVec 64) (dq : Dfrac)
-    (sd : ProtoSessionData) (cap : Nat) (bs : List (BitVec 8)) :
-    (sessionStructureEncodeRawSpec block selfPtr vecPtr bufPtr dq sd cap bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-! ## 2. VDec Callee Environment & Shared `LowIR` Stepping Helpers -/
 
@@ -234,7 +212,7 @@ private theorem vecU8CapOwn_close_byte_u8 {vecPtr bufPtr : BitVec 64} {cap : Nat
      ptsToU64 (vecPtr + 8#64) .full bufPtr ∗
      ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 bs.length + 1#64) ∗
      ptsTo bufPtr .full bs ∗
-     Carbon.ptsToU8 (bufPtr + BitVec.ofNat 64 bs.length) .full b ∗
+     AtomSep.ptsToU8 (bufPtr + BitVec.ofNat 64 bs.length) .full b ∗
      ptsToUninit (bufPtr + BitVec.ofNat 64 (bs.length + 1)) (cap - (bs.length + 1))) ⊢
     VecU8CapOwn vecPtr bufPtr cap (bs ++ [b]) :=
   vecU8CapOwn_close_byte bs b hv hle
@@ -297,8 +275,8 @@ private theorem mul_104_eq {n : Nat} (hlt : 104 * n < 2 ^ 64) :
 private theorem drop_memcpy_post_pure {A B R : SepProp} {φ : Prop} :
     ((A ∗ B ∗ ⌜φ⌝) ∗ R) ⊢ A ∗ B ∗ R := by
   have h1 : (A ∗ B ∗ ⌜φ⌝) ⊢ A ∗ B ∗ emp :=
-    Carbon.sepConj_mono_right A (Carbon.sepConj_mono_right B (Carbon.pure_elim fun _ => Entails.rfl))
-  exact Entails.trans (Carbon.sepConj_mono_left R h1) (by sep_perm)
+    AtomSep.sepConj_mono_right A (AtomSep.sepConj_mono_right B (AtomSep.pure_elim fun _ => Entails.rfl))
+  exact Entails.trans (AtomSep.sepConj_mono_left R h1) (by sep_perm)
 
 private theorem irReaches_open_vec {fn : VDec.IR.IRFn} {callees : CalleeEnv}
     {ab : VDec.IR.AllocaId → BitVec 64} {post : List VDec.IR.Val → SepProp}
@@ -342,7 +320,7 @@ local macro "ir_call_varint" val:term "," vecPtr:term "," bufPtr:term "," cap:te
       try simp only [List.length_append, List.length_singleton]
       omega⟩
     ir_pull_frame
-  intro _rv; ir_abi_simp; dsimp only [prostEncodeVarintCapSpec]))
+  intro _rvVarint; ir_abi_simp; dsimp only [prostEncodeVarintCapSpec]))
 
 local macro "ir_call_memcpy" dq:term "," xs:term "," hpure:term : tactic => `(tactic| (
   apply wpOps_call1 (sym := 0)
@@ -364,7 +342,7 @@ local macro "ir_call_chain" block:term "," tag:term "," chainPtr:term "," vecPtr
       try simp only [List.length_append, List.length_singleton]
       omega⟩
     ir_pull_frame
-  intro _rv; ir_abi_simp; dsimp only [prostEncodeChainSpec]))
+  intro _rvChain; ir_abi_simp; dsimp only [prostEncodeChainSpec]))
 
 /-- Step a 3-block proto3 `u32` field (`bChk → bCap → bEmit`) and hand off both arms to `hk`. -/
 local macro "ir_u32_field" bChk:term "," bCap:term "," bEmit:term ","
@@ -551,7 +529,7 @@ private theorem optPendingPreKey_some_open (block : BitVec 64 → Nat → SepPro
     refine Entails.trans (by sep_perm : _ ⊢ ⌜padId.length = 4⌝ ∗ _) <|
       pure_sepConj_elim_left fun hpi4 => ?_
     have hw1 : leBytes32 (word32OfBytesLE padId 0) = padId := by
-      rw [Carbon.Pure.leBytes32_word32OfBytesLE (by omega)]
+      rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by omega)]
       exact List.take_of_length_le (by simp [hpi4])
     refine Entails.trans ?_ (sepExists_intro (fun pe => ∃ₛ w, _) padEnd)
     refine Entails.trans ?_ (sepExists_intro _ (word32OfBytesLE padId 0))
@@ -959,16 +937,17 @@ private theorem ss_pending_prekey_ir (pl : LinkPlacement)
 
 private theorem ss_pending_kyber_ir (pl : LinkPlacement)
     (block : BitVec 64 → Nat → SepProp) (dq : Dfrac)
-    (selfPtr vecPtr bufPtr x0In : BitVec 64) (cap : Nat) (hv : VecCapFacts vecPtr bufPtr cap)
+    (selfPtr vecPtr bufPtr : BitVec 64) (cap : Nat) (hv : VecCapFacts vecPtr bufPtr cap)
     (optPkb : Option ProtoPendingKyberData) (curBs : List (BitVec 8)) (remBytes : Nat)
     (hfit : curBs.length + ((encodeOptPendingKyber optPkb).length + remBytes) ≤ cap)
     (ab : VDec.IR.AllocaId → BitVec 64) (post : List VDec.IR.Val → SepProp) (Frame : SepProp)
-    (hk : ∀ x0Out : BitVec 64, IRReaches sessionEncodeRawIR (sessionEncodeRawCallees pl) ab post 71
-      [.i64 selfPtr, .i64 x0Out, .i64 vecPtr]
+    (r0 : BitVec 64)
+    (hk : ∀ r0' : BitVec 64, IRReaches sessionEncodeRawIR (sessionEncodeRawCallees pl) ab post 71
+      [.i64 selfPtr, .i64 r0', .i64 vecPtr]
       (OptPendingKyberOwn block (selfPtr + 0x128#64) dq optPkb ∗
        VecU8CapOwn vecPtr bufPtr cap (curBs ++ encodeOptPendingKyber optPkb) ∗ Frame)) :
     IRReaches sessionEncodeRawIR (sessionEncodeRawCallees pl) ab post 57
-      [.i64 selfPtr, .i64 vecPtr, .i64 x0In]
+      [.i64 selfPtr, .i64 vecPtr, .i64 r0]
       (OptPendingKyberOwn block (selfPtr + 0x128#64) dq optPkb ∗
        VecU8CapOwn vecPtr bufPtr cap curBs ∗ Frame) := by
   have hc63 := hv.2.2.1; have hc64 : cap < 2 ^ 64 := by omega
@@ -1049,8 +1028,8 @@ private theorem ss_pending_kyber_ir (pl : LinkPlacement)
       rw [SessionEncode1.encodeVarint_length, hpkb_len]; omega
     let bsHdr := curBs ++ [0x72#8] ++ encodeVarint (BitVec.ofNat 64 (encodePendingKyber p).length)
     let bsIdx := bsHdr ++ encodeProto3U32 0x08#8 p.preKeyId
-    suffices hk67 : ∀ x0Mid : BitVec 64, IRReaches sessionEncodeRawIR (sessionEncodeRawCallees pl) ab post 67
-        [.i64 (BitVec.ofNat 64 p.ciphertext.length), .i64 selfPtr, .i64 vecPtr, .i64 x0Mid]
+    suffices hk67 : ∀ r0' : BitVec 64, IRReaches sessionEncodeRawIR (sessionEncodeRawCallees pl) ab post 67
+        [.i64 (BitVec.ofNat 64 p.ciphertext.length), .i64 selfPtr, .i64 vecPtr, .i64 r0']
         (ptsToU64 (selfPtr + 296#64) dq (BitVec.ofNat 64 fCap) ∗
          ptsToU64 (selfPtr + 304#64) dq fBuf ∗
          ptsToU64 (selfPtr + 312#64) dq (BitVec.ofNat 64 p.ciphertext.length) ∗
@@ -1144,7 +1123,7 @@ private theorem ss_pending_kyber_ir (pl : LinkPlacement)
         have hbsIdx_eq : (bsHdr ++ [0x08#8]) ++ encodeVarint (p.preKeyId.zeroExtend 64) = bsIdx := by
           simp [bsIdx, encodeProto3U32, hnz_idx, List.append_assoc]
         exact IRReaches.conseq (by rw [hbsIdx_eq]; sep_perm) (hk67 _)
-    intro x0Mid
+    intro r0'
     have hfit_c0 : bsIdx.length + (encodeProto3Bytes 0x12#8 p.ciphertext).length ≤ cap := by
       simp only [bsIdx, bsHdr, List.length_append, List.length_singleton,
         SessionEncode1.encodeVarint_length, hpkb_len,
@@ -1419,40 +1398,36 @@ private theorem session_encode_raw_ir_ok (pl : LinkPlacement)
     refine IRReaches.conseq (by dsimp only [PFields]; exact Entails.rfl) ?_
     ir_u32_field sessionEncodeRaw_ir_47, sessionEncodeRaw_ir_48, sessionEncodeRaw_ir_49,
       vecPtr, bufPtr, cap, 0x50#8, sd.remoteRegistrationId, b8, (by omega), hv, hc64, hk50
-  suffices hk53 : ∀ x0m : BitVec 64,
-      IRReaches sessionEncodeRawIR (sessionEncodeRawCallees pl) ab postSS 53 [.i64 selfPtr, .i64 vecPtr, .i64 x0m]
+  suffices hk53 : ∀ r0' : BitVec 64, IRReaches sessionEncodeRawIR (sessionEncodeRawCallees pl) ab postSS 53 [.i64 selfPtr, .i64 vecPtr, .i64 r0']
       (PFields ∗ VecU8CapOwn vecPtr bufPtr cap b10) by
     dsimp only [PFields, b10] at hk53
     refine IRReaches.conseq (by dsimp only [PFields]; exact Entails.rfl) ?_
     ir_u32_field sessionEncodeRaw_ir_50, sessionEncodeRaw_ir_51, sessionEncodeRaw_ir_52,
       vecPtr, bufPtr, cap, 0x58#8, sd.localRegistrationId, b9, (by omega), hv, hc64, (hk53 _)
-  intro x0m
-  suffices hk57 : ∀ x0m' : BitVec 64,
-      IRReaches sessionEncodeRawIR (sessionEncodeRawCallees pl) ab postSS 57 [.i64 selfPtr, .i64 vecPtr, .i64 x0m']
+  intro r0'
+  suffices hk57 : ∀ r0' : BitVec 64, IRReaches sessionEncodeRawIR (sessionEncodeRawCallees pl) ab postSS 57 [.i64 selfPtr, .i64 vecPtr, .i64 r0']
       (PFields ∗ VecU8CapOwn vecPtr bufPtr cap b11) by
     dsimp only [PFields, b11] at hk57
     refine IRReaches.conseq (by dsimp only [PFields]; exact Entails.rfl) ?_
     ir_bytes_field sessionEncodeRaw_ir_53, sessionEncodeRaw_ir_54, sessionEncodeRaw_ir_55, sessionEncodeRaw_ir_56,
       block, dq, vecPtr, bufPtr, cap, (selfPtr + 0x60#64), 0x6a#8, sd.aliceBaseKey, b10, (by omega), hv, hc64, (hk57 _)
-  intro x0m'
+  intro r0'
   -- Field 14 (`b57..b70`): `pendingKyberPreKey`
-  suffices hk71 : ∀ x0m'' : BitVec 64,
-      IRReaches sessionEncodeRawIR (sessionEncodeRawCallees pl) ab postSS 71 [.i64 selfPtr, .i64 x0m'', .i64 vecPtr]
+  suffices hk71 : ∀ r0' : BitVec 64, IRReaches sessionEncodeRawIR (sessionEncodeRawCallees pl) ab postSS 71 [.i64 selfPtr, .i64 r0', .i64 vecPtr]
       (PFields ∗ VecU8CapOwn vecPtr bufPtr cap b12) by
     refine IRReaches.conseq (by dsimp only [PFields]; sep_perm) <|
-      ss_pending_kyber_ir pl block dq selfPtr vecPtr bufPtr x0m' cap hv sd.pendingKyberPreKey b11
-        (encodeProto3Bytes 0x7a#8 sd.pqRatchetState).length (by omega) ab postSS _
-        (fun x0Out => IRReaches.conseq (by dsimp only [PFields]; sep_perm) (hk71 x0Out))
-  intro x0m''
-  -- Field 15 (`b71..b74`): `pqRatchetState` → `b75` (`.ret [0]`)
-  suffices hk75 : ∀ x0End : BitVec 64,
-      IRReaches sessionEncodeRawIR (sessionEncodeRawCallees pl) ab postSS 75 [.i64 x0End]
+      ss_pending_kyber_ir pl block dq selfPtr vecPtr bufPtr cap hv sd.pendingKyberPreKey b11
+        (encodeProto3Bytes 0x7a#8 sd.pqRatchetState).length (by omega) ab postSS _ r0'
+        (fun r0' => IRReaches.conseq (by dsimp only [PFields]; sep_perm) (hk71 r0'))
+  intro r0'
+  -- Field 15 (`b71..b74`): `pqRatchetState` → `b75` (`.ret [x0]`)
+  suffices hk75 : ∀ r0' : BitVec 64, IRReaches sessionEncodeRawIR (sessionEncodeRawCallees pl) ab postSS 75 [.i64 r0']
       (PFields ∗ VecU8CapOwn vecPtr bufPtr cap (b12 ++ encodeProto3Bytes 0x7a#8 sd.pqRatchetState)) by
     dsimp only [PFields] at hk75
     refine IRReaches.conseq (by dsimp only [PFields]; exact Entails.rfl) ?_
     ir_bytes_field sessionEncodeRaw_ir_71, sessionEncodeRaw_ir_72, sessionEncodeRaw_ir_73, sessionEncodeRaw_ir_74,
       block, dq, vecPtr, bufPtr, cap, (selfPtr + 0x78#64), 0x7a#8, sd.pqRatchetState, b12, (by omega), hv, hc64, (hk75 _)
-  intro x0End
+  intro r0'
   ir_blk sessionEncodeRaw_ir_75
   dsimp only [postSS]; ir_abi_simp; dsimp only [sessionStructureEncodeRawU32Spec]
   have hout : b12 ++ encodeProto3Bytes 0x7a#8 sd.pqRatchetState = bs ++ encodeSessionStructure sd := by
@@ -1486,17 +1461,17 @@ theorem session_structure_encode_raw_u32_ctx_ok {onExit : ProcessOutcome → Pro
     (block : BitVec 64 → Nat → SepProp) (selfPtr vecPtr bufPtr : BitVec 64) (dq : Dfrac)
     (sd : ProtoSessionData) (cap : Nat) (bs : List (BitVec 8))
     (hpl : ProtocolPlacementCore pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hext : ProtocolProstPrimitives onExit pl ctx m) :
     AbiCallOk onExit (pl.atomAddr sessionStructureEncodeRawAtom.id) ctx
       (sessionStructureEncodeRawU32Spec block selfPtr vecPtr bufPtr dq sd cap bs) :=
   session_structure_encode_raw_u32_atom_ok m block selfPtr vecPtr bufPtr dq sd cap bs hpl
-    (Entails.trans hsess (by unfold ProtocolSessionCtx; sep_cancel))
-    (Entails.trans hcodecs (by unfold ProtocolCodecsCtx; sep_cancel))
-    (Entails.trans hsess (by unfold ProtocolSessionCtx; sep_cancel))
-    (Entails.trans hsess (by unfold ProtocolSessionCtx; sep_cancel))
+    (Entails.trans hsess (by unfold ProtocolSessionCoreCtx; sep_cancel))
+    (Entails.trans hcodecs (by unfold ProtocolCodecsCoreNoTryFromCtx; sep_cancel))
+    (Entails.trans hsess (by unfold ProtocolSessionCoreCtx; sep_cancel))
+    (Entails.trans hsess (by unfold ProtocolSessionCoreCtx; sep_cancel))
     hrt hext
 
 theorem session_structure_encode_raw_u32_sym_ok {onExit : ProcessOutcome → Prop}
@@ -1506,8 +1481,8 @@ theorem session_structure_encode_raw_u32_sym_ok {onExit : ProcessOutcome → Pro
     (block : BitVec 64 → Nat → SepProp) (selfPtr vecPtr bufPtr : BitVec 64) (dq : Dfrac)
     (sd : ProtoSessionData) (cap : Nat) (bs : List (BitVec 8))
     (hpl : ProtocolPlacementCore pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hext : ProtocolProstPrimitives onExit pl ctx m) :
     AbiCallOk onExit (pl.symAddr sym) ctx
@@ -1536,17 +1511,17 @@ theorem session_structure_encode_raw_ctx_ok {onExit : ProcessOutcome → Prop}
     (block : BitVec 64 → Nat → SepProp) (selfPtr vecPtr bufPtr : BitVec 64) (dq : Dfrac)
     (sd : ProtoSessionData) (cap : Nat) (bs : List (BitVec 8))
     (hpl : ProtocolPlacementCore pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hext : ProtocolProstPrimitives onExit pl ctx m) :
     AbiCallOk onExit (pl.atomAddr sessionStructureEncodeRawAtom.id) ctx
       (sessionStructureEncodeRawSpec block selfPtr vecPtr bufPtr dq sd cap bs) :=
   session_structure_encode_raw_atom_ok m block selfPtr vecPtr bufPtr dq sd cap bs hpl
-    (Entails.trans hsess (by unfold ProtocolSessionCtx; sep_cancel))
-    (Entails.trans hcodecs (by unfold ProtocolCodecsCtx; sep_cancel))
-    (Entails.trans hsess (by unfold ProtocolSessionCtx; sep_cancel))
-    (Entails.trans hsess (by unfold ProtocolSessionCtx; sep_cancel))
+    (Entails.trans hsess (by unfold ProtocolSessionCoreCtx; sep_cancel))
+    (Entails.trans hcodecs (by unfold ProtocolCodecsCoreNoTryFromCtx; sep_cancel))
+    (Entails.trans hsess (by unfold ProtocolSessionCoreCtx; sep_cancel))
+    (Entails.trans hsess (by unfold ProtocolSessionCoreCtx; sep_cancel))
     hrt hext
 
 theorem session_structure_encode_raw_sym_ok {onExit : ProcessOutcome → Prop}
@@ -1556,8 +1531,8 @@ theorem session_structure_encode_raw_sym_ok {onExit : ProcessOutcome → Prop}
     (block : BitVec 64 → Nat → SepProp) (selfPtr vecPtr bufPtr : BitVec 64) (dq : Dfrac)
     (sd : ProtoSessionData) (cap : Nat) (bs : List (BitVec 8))
     (hpl : ProtocolPlacementCore pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hext : ProtocolProstPrimitives onExit pl ctx m) :
     AbiCallOk onExit (pl.symAddr sym) ctx

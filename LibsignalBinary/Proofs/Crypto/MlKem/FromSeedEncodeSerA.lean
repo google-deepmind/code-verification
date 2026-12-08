@@ -50,11 +50,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedEncodeSerA
 
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp MachineRegs StackBelow Entails Reaches regsOwn ptsTo ptsTo_append
   ptsToUninit ptsToUninit_add
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom
 )
@@ -202,12 +202,12 @@ theorem step_encode_serA {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   have hrho_20d0 : ptsTo (sp + 0x20d0#64) .full rho =
       (ptsTo (sp + 0x20d0#64) .full (leBytes128 vr0) ∗
        ptsTo (sp + 0x20e0#64) .full (leBytes128 vr1)) := by
-    rw [hrho_eq, ptsTo_append (by simp), Carbon.length_leBytes128]
+    rw [hrho_eq, ptsTo_append (by simp), AtomSep.length_leBytes128]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
   have hhPk_74e0 : ptsTo (sp + 0x74e0#64) .full hPk =
       (ptsTo (sp + 0x74e0#64) .full (leBytes128 vh0) ∗
        ptsTo (sp + 0x74f0#64) .full (leBytes128 vh1)) := by
-    rw [hhPk_eq, ptsTo_append (by simp), Carbon.length_leBytes128]
+    rw [hhPk_eq, ptsTo_append (by simp), AtomSep.length_leBytes128]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
   -- 1. `+0x6fa8 .. +0x6fdc`: copy `rho ++ hPk` to `0x7190..0x71d0` + `memset(sp+0x69f0, 0, 0x300)`
   rw [hsp_2730, hsp_4a10, hrho_20d0, hhPk_74e0]
@@ -219,12 +219,12 @@ theorem step_encode_serA {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   have hrho_7190 :
       (ptsTo (sp + 0x7190#64) .full (leBytes128 vr0) ∗
        ptsTo (sp + 0x71a0#64) .full (leBytes128 vr1)) = ptsTo (sp + 0x7190#64) .full rho := by
-    rw [hrho_eq, ptsTo_append (by simp), Carbon.length_leBytes128]
+    rw [hrho_eq, ptsTo_append (by simp), AtomSep.length_leBytes128]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
   have hhPk_71b0 :
       (ptsTo (sp + 0x71b0#64) .full (leBytes128 vh0) ∗
        ptsTo (sp + 0x71c0#64) .full (leBytes128 vh1)) = ptsTo (sp + 0x71b0#64) .full hPk := by
-    rw [hhPk_eq, ptsTo_append (by simp), Carbon.length_leBytes128]
+    rw [hhPk_eq, ptsTo_append (by simp), AtomSep.length_leBytes128]
     simp only [BitVec.add_assoc, BitVec.reduceAdd]
   have hm_69f0 :
       (ptsToUninit (sp + 0x69f0#64) 0x180 ∗ ptsToUninit (sp + 0x6b70#64) 0x180) =

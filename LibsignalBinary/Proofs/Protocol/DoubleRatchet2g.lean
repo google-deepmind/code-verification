@@ -23,7 +23,6 @@ public import LibsignalBinary.Specifications.CryptoGames.Ratchet.LibsignalSessio
 public import GeneratedLean.ProtocolAtoms -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Protocol.DropGlue
 import LibsignalBinary.Proofs.Protocol.SessionMutators1
-import LibsignalBinary.Proofs.Protocol.DoubleRatchet2c
 
 /-!
 # `RatchetState::consume_message_key` `MAX_MESSAGE_KEYS` Tail Drop (`Protocol.DoubleRatchet2g`)
@@ -40,12 +39,12 @@ namespace LibsignalBinary.Proofs.Protocol.DoubleRatchet2g
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent
   Entails Reaches ReachesAt regsOwn emp ptsTo ptsToU32 ptsToU64 ptsToUninit
   ptsTo_append ptsToUninit_add sepExists_intro emp_sepConj
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (MessageKeyGenerator ReceiverChain maxMessageKeys)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
@@ -68,12 +67,47 @@ open LibsignalBinary.Proofs.Protocol.DoubleRatchet1a (ratchetConsumeMessageKeyAt
 open LibsignalBinary.Proofs.Protocol.DoubleRatchet2a (
   growCredits OptVecBlock protoMessageKeySliceOwn_split reaches_vec_payload_to_optBlock
 )
-open LibsignalBinary.Proofs.Protocol.DoubleRatchet2c (pack_mk_hdr104)
 open LibsignalBinary.Proofs.Protocol.DoubleRatchet2e (PrependPost)
 open LibsignalBinary.Proofs.Protocol.DoubleRatchet2f (VecProtoMessageKeyCapOwn)
 
 attribute [local simp]
   freeBlockNoRefundSpec_frameX16 freeBlockNoRefundSpec_frameX30
+
+private theorem pack_mk_hdr104 (curPtr : BitVec 64)
+    (w0 w1 w2 w3 w4 w5 w6 w7 w8 : BitVec 64) (q16 : List (BitVec 8))
+    (w11 : BitVec 64) (kCtr : BitVec 32) (padMk : List (BitVec 8))
+    (_hbnd : curPtr.toNat + 104 ≤ 2 ^ 64) (hq16 : q16.length = 16) (hpad : padMk.length = 4) :
+    ∃ hdr104 : List (BitVec 8), hdr104.length = 104 ∧
+      (ptsToU64 curPtr .full w0 ∗ ptsToU64 (curPtr + 8#64) .full w1 ∗
+        ptsToU64 (curPtr + 16#64) .full w2 ∗ ptsToU64 (curPtr + 24#64) .full w3 ∗
+        ptsToU64 (curPtr + 32#64) .full w4 ∗ ptsToU64 (curPtr + 40#64) .full w5 ∗
+        ptsToU64 (curPtr + 48#64) .full w6 ∗ ptsToU64 (curPtr + 56#64) .full w7 ∗
+        ptsToU64 (curPtr + 64#64) .full w8 ∗ ptsTo (curPtr + 72#64) .full q16 ∗
+        ptsToU64 (curPtr + 88#64) .full w11 ∗ ptsToU32 (curPtr + 96#64) .full kCtr ∗
+        ptsTo (curPtr + 100#64) .full padMk) =
+      ptsTo curPtr .full hdr104 := by
+  have m (p1 p2 : BitVec 64) (b1 b2 : List (BitVec 8))
+      (hp : p1 + BitVec.ofNat 64 b1.length = p2) (hl : b1.length + b2.length ≤ 104) :
+      (ptsTo p1 .full b1 ∗ ptsTo p2 .full b2) = ptsTo p1 .full (b1 ++ b2) := by
+    have ha := ptsTo_append (addr := p1) (dq := .full) (bs1 := b1) (bs2 := b2) (by omega)
+    rw [hp] at ha; exact ha.symm
+  dsimp only [ptsToU64, ptsToU32]
+  refine ⟨leBytes64 w0 ++ (leBytes64 w1 ++ (leBytes64 w2 ++ (leBytes64 w3 ++
+    (leBytes64 w4 ++ (leBytes64 w5 ++ (leBytes64 w6 ++ (leBytes64 w7 ++
+      (leBytes64 w8 ++ (q16 ++ (leBytes64 w11 ++ (leBytes32 kCtr ++ padMk))))))))))),
+    by simp [hq16, hpad], ?_⟩
+  rw [m (curPtr + 96#64) (curPtr + 100#64) _ _ (by simp [BitVec.add_assoc]) (by simp [hpad]),
+      m (curPtr + 88#64) (curPtr + 96#64) _ _ (by simp [BitVec.add_assoc]) (by simp [hpad]),
+      m (curPtr + 72#64) (curPtr + 88#64) _ _ (by simp [hq16, BitVec.add_assoc]) (by simp [hq16, hpad]),
+      m (curPtr + 64#64) (curPtr + 72#64) _ _ (by simp [BitVec.add_assoc]) (by simp [hq16, hpad]),
+      m (curPtr + 56#64) (curPtr + 64#64) _ _ (by simp [BitVec.add_assoc]) (by simp [hq16, hpad]),
+      m (curPtr + 48#64) (curPtr + 56#64) _ _ (by simp [BitVec.add_assoc]) (by simp [hq16, hpad]),
+      m (curPtr + 40#64) (curPtr + 48#64) _ _ (by simp [BitVec.add_assoc]) (by simp [hq16, hpad]),
+      m (curPtr + 32#64) (curPtr + 40#64) _ _ (by simp [BitVec.add_assoc]) (by simp [hq16, hpad]),
+      m (curPtr + 24#64) (curPtr + 32#64) _ _ (by simp [BitVec.add_assoc]) (by simp [hq16, hpad]),
+      m (curPtr + 16#64) (curPtr + 24#64) _ _ (by simp [BitVec.add_assoc]) (by simp [hq16, hpad]),
+      m (curPtr + 8#64) (curPtr + 16#64) _ _ (by simp [BitVec.add_assoc]) (by simp [hq16, hpad]),
+      m curPtr (curPtr + 8#64) _ _ (by simp) (by simp [hq16, hpad])]
 
 private theorem reaches_at_here {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P Q : SepProp} (h : P ⊢ Q) : Reaches onExit pc P (fun pc' => ⌜pc' = pc⌝ ∗ Q) :=
@@ -307,7 +341,7 @@ theorem mk_vec_trim_2000_428 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     { r0 with
       sp := spF, x29 := spF + 384#64, x25 := elemPtr,
       x26 := BitVec.ofNat 64 ch.messageKeys.length,
-      pstate := Carbon.subPState (BitVec.ofNat 64 ch.messageKeys.length) 1999#64 } := by
+      pstate := AtomSep.subPState (BitVec.ofNat 64 ch.messageKeys.length) 1999#64 } := by
     cases r0; dsimp only at *; rw [hsp0, hfp0, hx25_0, hx26_0, hpst0]
   rw [hr0]
   sym_steps to 0x428

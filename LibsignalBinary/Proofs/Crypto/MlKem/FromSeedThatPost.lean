@@ -40,8 +40,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedThatPost
 
 open Arm64 (leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac SepProp MachineRegs Reaches regsOwn ptsTo ptsTo_append subPState)
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep (Dfrac SepProp MachineRegs Reaches regsOwn ptsTo ptsTo_append subPState)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom
 )
@@ -283,19 +283,19 @@ private theorem step_post_quarter_cont {onExit : ProcessOutcome → Prop}
     rw [← BitVec.add_assoc, hcur, BitVec.add_assoc, BitVec.add_assoc]; rfl
   have ha3 : sp + 0x08d0#64 + (curX3 + 0x60#64) = (curAcc + 0x60#64) + 0x10#64 := by
     rw [← BitVec.add_assoc, hcur, BitVec.add_assoc, BitVec.add_assoc]; rfl
-  refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+  refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
     (step_post_iter_cont (curAcc := curAcc) (curE := curE) rfl hc0 hc hx1 hx2 hx3 hx4 hx8 hx9 hx10 hv3 hcur
       fun r1 c1 x1_1 x2_1 x3_1 x4_1 x8_1 x9_1 x10_1 v3_1 => ?_)
-  refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+  refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
     (step_post_iter_cont (curAcc := curAcc + 0x20#64) (curE := curE + 0x20#64) hs1 hc1 c1 x1_1
       (by rw [x2_1, BitVec.add_assoc]; rfl) x3_1 x4_1 x8_1 x9_1 x10_1 v3_1 ha1
       fun r2 c2 x1_2 x2_2 x3_2 x4_2 x8_2 x9_2 x10_2 v3_2 => ?_)
-  refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+  refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
     (step_post_iter_cont (curAcc := curAcc + 0x40#64) (curE := curE + 0x40#64) hs2 hc2 c2 x1_2
       (by rw [x2_2, BitVec.add_assoc, BitVec.add_assoc]; rfl)
       (by rw [x3_2, BitVec.add_assoc]; rfl) x4_2 x8_2 x9_2 x10_2 v3_2 ha2
       fun r3 c3 x1_3 x2_3 x3_3 x4_3 x8_3 x9_3 x10_3 v3_3 => ?_)
-  refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+  refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
     (step_post_iter_cont (curAcc := curAcc + 0x60#64) (curE := curE + 0x60#64) hs3 hc3 c3 x1_3
       (by rw [x2_3, BitVec.add_assoc, BitVec.add_assoc]; rfl)
       (by rw [x3_3, BitVec.add_assoc]; rfl) x4_3 x8_3 x9_3 x10_3 v3_3 ha3
@@ -346,19 +346,19 @@ private theorem step_post_quarter_last {onExit : ProcessOutcome → Prop}
     rw [← BitVec.add_assoc, hcur, BitVec.add_assoc, BitVec.add_assoc]; rfl
   have ha3 : sp + 0x08d0#64 + (curX3 + 0x60#64) = (curAcc + 0x60#64) + 0x10#64 := by
     rw [← BitVec.add_assoc, hcur, BitVec.add_assoc, BitVec.add_assoc]; rfl
-  refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+  refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
     (step_post_iter_cont (curAcc := curAcc) (curE := curE) rfl (by decide) hc hx1 hx2 hx3 hx4 hx8 hx9 hx10 hv3 hcur
       fun r1 c1 x1_1 x2_1 x3_1 x4_1 x8_1 x9_1 x10_1 v3_1 => ?_)
-  refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+  refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
     (step_post_iter_cont (curAcc := curAcc + 0x20#64) (curE := curE + 0x20#64) rfl (by decide) c1 x1_1
       (by rw [x2_1, BitVec.add_assoc]; rfl) x3_1 x4_1 x8_1 x9_1 x10_1 v3_1 ha1
       fun r2 c2 x1_2 x2_2 x3_2 x4_2 x8_2 x9_2 x10_2 v3_2 => ?_)
-  refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+  refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
     (step_post_iter_cont (curAcc := curAcc + 0x40#64) (curE := curE + 0x40#64) rfl (by decide) c2 x1_2
       (by rw [x2_2, BitVec.add_assoc, BitVec.add_assoc]; rfl)
       (by rw [x3_2, BitVec.add_assoc]; rfl) x4_2 x8_2 x9_2 x10_2 v3_2 ha2
       fun r3 c3 x1_3 x2_3 x3_3 x4_3 x8_3 x9_3 x10_3 v3_3 => ?_)
-  refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+  refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
     (step_post_iter_last (curAcc := curAcc + 0x60#64) (curE := curE + 0x60#64) c3 x1_3
       (by rw [x2_3, BitVec.add_assoc, BitVec.add_assoc]; rfl)
       (by rw [x3_3, BitVec.add_assoc]; rfl) x4_3 x8_3 x9_3 x10_3 v3_3 ha3
@@ -399,23 +399,23 @@ theorem step_post_dot_all {onExit : ProcessOutcome → Prop}
     rw [← BitVec.add_assoc, hacc, BitVec.add_assoc, BitVec.add_assoc]; rfl
   have hacc3 : sp + 0x08d0#64 + (x8v + 0x180#64) = (accPtr + 0x180#64) + 0x10#64 := by
     rw [← BitVec.add_assoc, hacc, BitVec.add_assoc, BitVec.add_assoc]; rfl
-  refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+  refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
     (step_post_quarter_cont (curAcc := accPtr) (curE := ePtr) (cnt4 := 0x0c#64)
       (by decide) (by decide) (by decide) (by decide) rfl
       hc hx1 hx2 hx3 hx4 hx8 hx9 hx10 hv3 hacc
       fun r1 c1 x1_1 x2_1 x3_1 x4_1 x8_1 x9_1 x10_1 v3_1 => ?_)
-  refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+  refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
     (step_post_quarter_cont (curAcc := accPtr + 0x80#64) (curE := ePtr + 0x80#64) (cnt4 := 0x08#64)
       (by decide) (by decide) (by decide) (by decide) rfl
       c1 x1_1 (by rw [x2_1, BitVec.add_assoc]; rfl) x3_1 x4_1 x8_1 x9_1 x10_1 v3_1 hacc1
       fun r2 c2 x1_2 x2_2 x3_2 x4_2 x8_2 x9_2 x10_2 v3_2 => ?_)
-  refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+  refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
     (step_post_quarter_cont (curAcc := accPtr + 0x100#64) (curE := ePtr + 0x100#64) (cnt4 := 0x04#64)
       (by decide) (by decide) (by decide) (by decide) rfl
       c2 x1_2 (by rw [x2_2, BitVec.add_assoc, BitVec.add_assoc]; rfl)
       (by rw [x3_2, BitVec.add_assoc]; rfl) x4_2 x8_2 x9_2 x10_2 v3_2 hacc2
       fun r3 c3 x1_3 x2_3 x3_3 x4_3 x8_3 x9_3 x10_3 v3_3 => ?_)
-  refine Reaches.mono_pre (by sep_cancel; exact Carbon.Entails.refl _)
+  refine Reaches.mono_pre (by sep_cancel; exact AtomSep.Entails.refl _)
     (step_post_quarter_last (curAcc := accPtr + 0x180#64) (curE := ePtr + 0x180#64)
       c3 x1_3 (by rw [x2_3, BitVec.add_assoc, BitVec.add_assoc]; rfl)
       (by rw [x3_3, BitVec.add_assoc]; rfl) x4_3 x8_3 x9_3 x10_3 v3_3 hacc3

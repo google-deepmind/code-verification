@@ -41,14 +41,14 @@ namespace LibsignalBinary.Proofs.Protocol.DoubleRatchet2e
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent
   Entails Reaches ReachesAt regsOwn emp ptsTo ptsToU32 ptsToU64 ptsToUninit
   ptsTo_nil ptsTo_append ptsToUninit_add ptsToUninit_zero sepImp_mp_symm
   sepExists_intro sepExists_elim sepExists_mono sepExists_sepConj_left sepExists_sepConj_right
   pure_sepConj_elim_left sepConj_assoc emp_sepConj sepConj_emp sepConj_mono_right
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded step_atom_call26_frameX30)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded step_atom_call26_frameX30)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost freePhysRefund
@@ -95,7 +95,7 @@ attribute [local simp]
 /-! ## 1. `.rodata` Constant & `RawVec<MessageKey>::grow_one` Cost Ceiling Helpers -/
 
 theorem cst16_off170_eq :
-    leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice cst16_off170Atom.bytes 0 16) 0) =
+    leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice cst16_off170Atom.bytes 0 16) 0) =
       leBytes64 0#64 ++ leBytes64 32#64 := by decide
 
 theorem reallocPhysCost_le_1081344 {req : Nat} (h : req ≤ 416000) : reallocPhysCost req ≤ 1081344 := by
@@ -187,7 +187,7 @@ private theorem mkSlice_to_raw (block : BitVec 64 → Nat → SepProp) (dq : Dfr
     have ha2 := (ptsTo_append (addr := src) (dq := dq) (bs1 := raw96 ++ leBytes32 mk.index) (bs2 := pad4) (by simp [hraw96, hpad4])).symm
     have ha3 := (ptsTo_append (addr := src) (dq := dq) (bs1 := raw96 ++ leBytes32 mk.index ++ pad4) (bs2 := rawRest)
       (by simp only [List.length_cons] at hsrc; simp [hraw96, hpad4, hrawRest]; omega)).symm
-    simp only [hraw96, hpad4, Carbon.Pure.leBytes32_length, List.length_append, Nat.reduceAdd] at ha1 ha2 ha3
+    simp only [hraw96, hpad4, AtomSep.Pure.leBytes32_length, List.length_append, Nat.reduceAdd] at ha1 ha2 ha3
     have hlen_tot : ((raw96 ++ leBytes32 mk.index ++ pad4) ++ rawRest).length = 104 * (mk :: rest).length := by
       simp [hraw96, hpad4, hrawRest, List.length_cons]; omega
     refine Entails.trans ?_ (sepExists_intro _ ((raw96 ++ leBytes32 mk.index ++ pad4) ++ rawRest))
@@ -231,7 +231,7 @@ private theorem mkSlice_of_raw (block : BitVec 64 → Nat → SepProp) (dq : Dfr
       (by simp only [List.length_cons] at hdst; simp [hraw96, hpad4, hrawRest]; omega)
     have ha2 := ptsTo_append (addr := dst) (dq := dq) (bs1 := raw96 ++ leBytes32 mk.index) (bs2 := pad4) (by simp [hraw96, hpad4])
     have ha1 := ptsTo_append (addr := dst) (dq := dq) (bs1 := raw96) (bs2 := leBytes32 mk.index) (by simp [hraw96])
-    simp only [hraw96, hpad4, Carbon.Pure.leBytes32_length, List.length_append, Nat.reduceAdd] at ha1 ha2 ha3
+    simp only [hraw96, hpad4, AtomSep.Pure.leBytes32_length, List.length_append, Nat.reduceAdd] at ha1 ha2 ha3
     rw [ha3, ha2, ha1]
     have hv := vecU8Slice_of_raw block dq [mk.cipherKey, mk.macKey, mk.iv, mk.seed] dst raw96 (by simp; omega)
     rw [← mk_vecs_eq] at hv
@@ -329,7 +329,7 @@ private def PrependFixedPost {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     ⌜rOut.sp = spF ∧ rOut.x29 = spF + 384#64 ∧ rOut.x19 = 1#64 ∧ rOut.x21 = rIn.x21 ∧
       rOut.x22 = rIn.x22 ∧ rOut.x23 = rIn.x23 ∧ rOut.x25 = elemPtr ∧
       rOut.x26 = BitVec.ofNat 64 ch.messageKeys.length ∧ rOut.x27 = rIn.x27 ∧
-      rOut.pstate = Carbon.subPState (BitVec.ofNat 64 ch.messageKeys.length) 1999#64 ∧
+      rOut.pstate = AtomSep.subPState (BitVec.ofNat 64 ch.messageKeys.length) 1999#64 ∧
       SimdCsEq rb0 rOut⌝ ∗
     regsOwn rOut ∗ StackBelow spF stackRem ∗ ptsTo (spF + 96#64) .full (leBytes64 0#64 ++ leBytes64 32#64) ∗
     ptsToU64 (elemPtr + 48#64) .full (BitVec.ofNat 64 mkCap') ∗ ptsToU64 (elemPtr + 56#64) .full mkBuf' ∗
@@ -507,7 +507,7 @@ private theorem mk_shift_and_write_3e4 {onExit : ProcessOutcome → Prop} {pl : 
     ⌜rOut.sp = spF ∧ rOut.x29 = spF + 384#64 ∧ rOut.x19 = 1#64 ∧ rOut.x21 = rIn.x21 ∧
       rOut.x22 = rIn.x22 ∧ rOut.x23 = rIn.x23 ∧ rOut.x25 = elemPtr ∧
       rOut.x26 = BitVec.ofNat 64 ch.messageKeys.length ∧ rOut.x27 = rIn.x27 ∧
-      rOut.pstate = Carbon.subPState (BitVec.ofNat 64 ch.messageKeys.length) 1999#64 ∧
+      rOut.pstate = AtomSep.subPState (BitVec.ofNat 64 ch.messageKeys.length) 1999#64 ∧
       SimdCsEq rb0 rOut ∧ ¬ mkCap' = 0 ∧ ch.messageKeys.length + 1 ≤ mkCap' ∧
       mkCap' < 2 ^ 63 ∧ 104 * mkCap' < 2 ^ 63 ∧
       mkBuf' ≠ 0#64 ∧ mkBuf'.toNat % 8 = 0 ∧ mkBuf'.toNat + 104 * mkCap' ≤ 2 ^ 64 ∧
@@ -578,7 +578,7 @@ private theorem mk_grow_fresh_4f8 {onExit : ProcessOutcome → Prop} {pl : LinkP
     ptsTo seedBuf .full kNew.seed ∗ m.Block seedBuf 32
   have hok_f : AbiCallOk onExit
       (pl.callTarget ratchetConsumeMessageKeyAtom.id 0x4fc (.sym growOneChainSym false)) ctx fSpec := by
-    unfold Carbon.ObjLink.LinkPlacement.callTarget; rw [hven4fc]
+    unfold AtomSep.ObjLink.LinkPlacement.callTarget; rw [hven4fc]
     exact grow_one_chain_fresh_sym_ok m (elemPtr + 48#64) mkBuf pa sa hpl halloc hrt hm
   refine Reaches.mono_pre
     (show _ ⊢ ctx ∗ regsOwn r4fc ∗ StackBelow r4fc.sp stackRem ∗ fSpec.pre r4fc ∗ fFrame by

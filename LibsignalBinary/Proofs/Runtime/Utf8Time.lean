@@ -34,13 +34,13 @@ namespace LibsignalBinary.Proofs.Runtime.Utf8Time
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Entails Dfrac MachineRegs AbiSpec AbiCallOk Reaches ReachesAt
   CalleeSavedPreserved CodeAtomLoaded StackBelow regsOwn ptsTo ptsToUninit ptsToU32 ptsToU64
   ptsTo_append ptsToUninit_add pers_dup sepConj_mono sepConj_mono_left sepConj_mono_right
   sepExists_sepConj_left pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open GeneratedLean.VDec.SysTimeAddDecomp (
   sysTimeAddMachCFG sysTimeAddHints sysTimeAddIR sysTimeAdd_decompiled sysTimeAdd_all64
   sysTimeAdd_extractPure sysTimeAddPure sysTimeAddPureBlk0 sysTimeAddPureBlk1
@@ -72,14 +72,14 @@ open VDec.Lift (abiCallSpec abiCallSpecLocs calleeEnvOfList calleeAbiEnv_1 calle
 
 @[simp]
 private theorem truncate32_zeroExtend64 (v : BitVec 32) : (v.zeroExtend 64).truncate 32 = v :=
-  Carbon.truncate32_zeroExtend64 v
+  AtomSep.truncate32_zeroExtend64 v
 
 private theorem conditionHolds_VS_addPState_eq_false {x y : BitVec 64}
     (hlo : -(2 ^ 63 : Int) ≤ x.toInt + y.toInt) (hhi : x.toInt + y.toInt < (2 ^ 63 : Int)) :
-    ConditionHolds .VS (Carbon.addPState x y) = false := by
-  dsimp only [ConditionHolds, Carbon.addPState, Carbon.AddWithCarry]
+    ConditionHolds .VS (AtomSep.addPState x y) = false := by
+  dsimp only [ConditionHolds, AtomSep.addPState, AtomSep.AddWithCarry]
   simp only [Bool.false_eq_true, ↓reduceIte]
-  have hfst : (0#65 + (y.zeroExtend 65 + x.zeroExtend 65)).truncate 64 = x + y := Carbon.AddWithCarry_add_fst x y
+  have hfst : (0#65 + (y.zeroExtend 65 + x.zeroExtend 65)).truncate 64 = x + y := AtomSep.AddWithCarry_add_fst x y
   rw [hfst, BitVec.zero_add]
   have hssum : (y.signExtend 65 + x.signExtend 65).toInt = x.toInt + y.toInt := by
     rw [BitVec.toInt_add, BitVec.toInt_signExtend_of_le (by decide : 64 ≤ 65),
@@ -94,14 +94,14 @@ private theorem toInt_eq_toNat_of_lt_pow63 {x : BitVec 64} (h : x.toNat < 2 ^ 63
 
 private theorem conditionHolds_VC_addPState_eq_true {x y : BitVec 64}
     (hlo : -(2 ^ 63 : Int) ≤ x.toInt + y.toInt) (hhi : x.toInt + y.toInt < (2 ^ 63 : Int)) :
-    ConditionHolds .VC (Carbon.addPState x y) = true := by
-  change (!(ConditionHolds .VS (Carbon.addPState x y))) = true
+    ConditionHolds .VC (AtomSep.addPState x y) = true := by
+  change (!(ConditionHolds .VS (AtomSep.addPState x y))) = true
   rw [conditionHolds_VS_addPState_eq_false hlo hhi]; rfl
 
 private theorem conditionHolds_PL_subPState_zero {x : BitVec 64} (h : x.toNat < 2 ^ 63) :
-    ConditionHolds .PL (Carbon.subPState x 0#64) = true := by
-  have hfst := Carbon.AddWithCarry_sub_fst x 0#64
-  dsimp only [ConditionHolds, Carbon.subPState, Carbon.AddWithCarry] at hfst ⊢
+    ConditionHolds .PL (AtomSep.subPState x 0#64) = true := by
+  have hfst := AtomSep.AddWithCarry_sub_fst x 0#64
+  dsimp only [ConditionHolds, AtomSep.subPState, AtomSep.AddWithCarry] at hfst ⊢
   rw [hfst, BitVec.sub_zero, BitVec.msb_eq_toInt, toInt_eq_toNat_of_lt_pow63 h]; simp
 
 private theorem timespec_ge_cset_bit0 (tSelf tOther : TimespecVal) :
@@ -157,7 +157,7 @@ private theorem leBytes128_eor_cst16_off30 (secs : BitVec 64) :
       show ((secs ++ (0#64 : BitVec 64)) ^^^ ((0#64 : BitVec 64) ++ 1#64)) = secs ++ (1#64 : BitVec 64) from by
         apply BitVec.eq_of_getLsbD_eq; intro i _; simp only [BitVec.getLsbD_xor, BitVec.getLsbD_append]
         by_cases h : i < 64 <;> simp [h]]
-  exact Carbon.Pure.leBytes128_append secs 1#64
+  exact AtomSep.Pure.leBytes128_append secs 1#64
 
 /-! ## 2. `<SystemTime as Add<Duration>>::add` (`systemTimeAddSpec`, VDec `PureReg`) -/
 
@@ -441,7 +441,7 @@ theorem sub_timespec_full_in_runtime_ctx {onExit : ProcessOutcome → Prop} {pl 
 private theorem uninit_step (a : BitVec 64) (off m n : Nat) (h : m + n ≤ 2 ^ 64) :
     ptsToUninit (a + BitVec.ofNat 64 off) (m + n) =
       (ptsToUninit (a + BitVec.ofNat 64 off) m ∗ ptsToUninit (a + BitVec.ofNat 64 (off + m)) n) := by
-  rw [← Carbon.atomAddr_add_off_add a off m]; exact ptsToUninit_add h
+  rw [← AtomSep.atomAddr_add_off_add a off m]; exact ptsToUninit_add h
 
 private theorem split_alloca48 (a : BitVec 64) :
     ptsToUninit a 48 ⊢ ptsToUninit a 8 ∗ ptsToUninit (a + 8#64) 4 ∗ ptsToUninit (a + 12#64) 4 ∗
@@ -471,7 +471,7 @@ private theorem packEntryLocVals_cons_i64 {rb0 rb : MachineRegs} {idx : BitVec 5
 
 private theorem bupd_pair {A B A' B' : SepProp} (h1 : A ⊢ |==> A') (h2 : B ⊢ |==> B') :
     (A ∗ B) ⊢ |==> (A' ∗ B') :=
-  Entails.trans (sepConj_mono h1 h2) (Carbon.bupd_sepConj A' B')
+  Entails.trans (sepConj_mono h1 h2) (AtomSep.bupd_sepConj A' B')
 
 private theorem reclaim_alloca48_bupd (a : BitVec 64) (t0 : TimespecVal) (bs16 : List (BitVec 8))
     (n1 : BitVec 32) (hbs16 : bs16.length = 16) :
@@ -479,10 +479,10 @@ private theorem reclaim_alloca48_bupd (a : BitVec 64) (t0 : TimespecVal) (bs16 :
      ptsTo (a + 32#64) .full (leBytes32 n1) ∗ ptsToUninit (a + 36#64) 4 ∗ ptsToUninit (a + 40#64) 8) ⊢
       |==> ptsToUninit a 48 := by
   dsimp only [TimespecMemOwn, ptsToU64, ptsToU32]
-  refine Entails.trans (bupd_pair (bupd_pair (Carbon.ptsTo_uninit_of_full _ _) (Carbon.ptsTo_uninit_of_full _ _))
-    (bupd_pair (Carbon.bupd_intro _) (bupd_pair (by simpa [hbs16] using Carbon.ptsTo_uninit_of_full (a + 16#64) bs16)
-      (bupd_pair (Carbon.ptsTo_uninit_of_full _ _) (Carbon.bupd_intro _))))) ?_
-  exact Carbon.bupd_mono (Entails.trans (by sep_cancel) (join_alloca48 a))
+  refine Entails.trans (bupd_pair (bupd_pair (AtomSep.ptsTo_uninit_of_full _ _) (AtomSep.ptsTo_uninit_of_full _ _))
+    (bupd_pair (AtomSep.bupd_intro _) (bupd_pair (by simpa [hbs16] using AtomSep.ptsTo_uninit_of_full (a + 16#64) bs16)
+      (bupd_pair (AtomSep.ptsTo_uninit_of_full _ _) (AtomSep.bupd_intro _))))) ?_
+  exact AtomSep.bupd_mono (Entails.trans (by sep_cancel) (join_alloca48 a))
 
 private theorem duration_since_vdec_core {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -518,9 +518,9 @@ private theorem duration_since_vdec_core {onExit : ProcessOutcome → Prop} {pl 
   intro allocaBase args
   cases hpack : VDec.Lift.packEntryLocVals {} locs args with
   | none =>
-    refine IRReaches.step rfl (wpOps.conseq (Q := ⌜False⌝ ∗ Carbon.emp) ?_ (wpOps.pure_left (P := Carbon.emp) False.elim))
+    refine IRReaches.step rfl (wpOps.conseq (Q := ⌜False⌝ ∗ AtomSep.emp) ?_ (wpOps.pure_left (P := AtomSep.emp) False.elim))
     dsimp only [abiCallSpecLocs, VDec.Lift.abiCallPreLocs]; rw [hpack]
-    exact Entails.trans (pure_sepConj_elim_left False.elim) (Carbon.pure_elim False.elim)
+    exact Entails.trans (pure_sepConj_elim_left False.elim) (AtomSep.pure_elim False.elim)
   | some rb0 =>
     rcases packEntryLocVals_cons_i64 hpack with ⟨a8, r1, rfl, h1⟩
     rcases packEntryLocVals_cons_i64 h1 with ⟨a0, r2, rfl, h2⟩
@@ -559,7 +559,7 @@ private theorem duration_since_vdec_core {onExit : ProcessOutcome → Prop} {pl 
           TimespecMemOwn (allocaBase 0) .full tEarlier ∗ ptsToUninit (allocaBase 0 + 12#64) 4 ∗
           ptsToUninit (allocaBase 0 + 40#64) 8 ∗ TimespecMemOwn a0 dqSelf tSelf ∗
           ptsToUninit a8 16 ∗ ptsToUninit (a8 + 16#64) 4 ∗ ptsToUninit (a8 + 20#64) 4)
-        · rw [Carbon.atomAddr_add_off_add (allocaBase 0) 16 16, Carbon.atomAddr_add_off_add (allocaBase 0) 16 20]
+        · rw [AtomSep.atomAddr_add_off_add (allocaBase 0) 16 16, AtomSep.atomAddr_add_off_add (allocaBase 0) 16 20]
           refine Entails.trans (Q := (ptsToU64 (allocaBase 0 + 16#64) .full tag ∗ ptsToU64 (allocaBase 0 + 16#64 + 8#64) .full secs) ∗
             ptsToUninit a8 24 ∗ (ptsTo (allocaBase 0 + 32#64) .full (leBytes32 nanos) ∗ ptsToUninit (allocaBase 0 + 36#64) 4 ∗
               TimespecMemOwn (allocaBase 0) .full tEarlier ∗ ptsToUninit (allocaBase 0 + 12#64) 4 ∗
@@ -571,7 +571,7 @@ private theorem duration_since_vdec_core {onExit : ProcessOutcome → Prop} {pl 
             ptsToUninit (allocaBase 0) 48) ?_ ?_
         · rw [hres a8]; dsimp only [ptsToU64, ptsToU32, VDec.IR.encodeStoreVal]
           rw [show word128OfBytesLE (leBytes64 tag ++ leBytes64 secs) 0 = secs ++ tag from by
-            rw [← Carbon.Pure.leBytes128_append, Carbon.Pure.word128OfBytesLE_leBytes128], Carbon.Pure.leBytes128_append]
+            rw [← AtomSep.Pure.leBytes128_append, AtomSep.Pure.word128OfBytesLE_leBytes128], AtomSep.Pure.leBytes128_append]
           refine Entails.trans (sepConj_mono_left _ (split_sret_pair64 a8 tag secs)) ?_
           refine Entails.trans (Q := (TimespecMemOwn a0 dqSelf tSelf ∗
               (ptsTo a8 .full (leBytes64 tag) ∗ ptsTo (a8 + 8#64) .full (leBytes64 secs) ∗
@@ -581,10 +581,10 @@ private theorem duration_since_vdec_core {onExit : ProcessOutcome → Prop} {pl 
                ptsTo (allocaBase 0 + 32#64) .full (leBytes32 nanos) ∗ ptsToUninit (allocaBase 0 + 36#64) 4 ∗
                ptsToUninit (allocaBase 0 + 40#64) 8)) (by sep_cancel) ?_
           exact Entails.trans (sepConj_mono_right _ (reclaim_alloca48_bupd (allocaBase 0) _ _ _ (by simp)))
-            (Carbon.bupd_frame_l _ _)
+            (AtomSep.bupd_frame_l _ _)
         · apply wpOps.nil
           change (TimespecMemOwn a0 dqSelf tSelf ∗ DurationResultOwn a8 res) ∗ ptsToUninit (allocaBase 0) 48 ⊢
-            (TimespecMemOwn a0 dqSelf tSelf ∗ DurationResultOwn a8 res) ∗ ptsToUninit (allocaBase 0) 48 ∗ Carbon.emp
+            (TimespecMemOwn a0 dqSelf tSelf ∗ DurationResultOwn a8 res) ∗ ptsToUninit (allocaBase 0) 48 ∗ AtomSep.emp
           sep_cancel
     · simp [VDec.Lift.packEntryLocVals] at h4
 

@@ -55,9 +55,7 @@ theorem leBytes_leValue : ∀ b : HwBytes, leBytes b.length (leValue (b.map BitV
     · apply BitVec.eq_of_toNat_eq
       simp only [BitVec.toNat_ofNat]
       omega
-    · have :
-          (x.toNat + 256 * leValue (xs.map BitVec.toNat)) / 256 =
-            leValue (xs.map BitVec.toNat) := by
+    · have : (x.toNat + 256 * leValue (xs.map BitVec.toNat)) / 256 = leValue (xs.map BitVec.toNat) := by
         omega
       rw [this, leBytes_leValue xs]
 

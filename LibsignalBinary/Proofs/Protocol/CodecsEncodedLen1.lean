@@ -11,6 +11,7 @@ module
 
 public import ProofLib
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Wire -- proof-setup: allow-public-import
 import GeneratedLean.ProtocolAtoms
@@ -26,13 +27,14 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.CodecsEncodedLen1
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon.ObjLink (LinkPlacement)
-open Carbon (SepProp SepPersistent Dfrac Entails MachineRegs AbiSpec AbiCallOk Reaches
+open AtomSep.ObjLink (LinkPlacement)
+open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs AbiSpec AbiCallOk Reaches
   CalleeSavedPreserved StackBelow regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit CodeAtomLoaded
   sepExists sepExists_intro sepExists_elim sepExists_mono sepConj_assoc sepConj_mono sepConj_mono_left
   sepConj_mono_right sepImp_intro sepImp_mp pure_sepConj_elim_left pure_sepConj_intro_left conditionHolds_EQ_add64)
 open CryptoVerification.LibsignalSpqrV1 (MAX_VARINT_BYTES_LEN encodeVarint encodeVarintLoop)
-open LibsignalBinary.Proofs.Protocol.Placement (ProtocolCodecsCtx ProtocolSessionCtx)
+open LibsignalBinary.Proofs.Protocol.Placement (ProtocolSessionCoreCtx)
+open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (ProtocolCodecsCoreNoTryFromCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord RustVecU8Own ProtoMessageKeyData ProtoMessageKeyOwn)
 open LibsignalBinary.Generated.Protocol (
   rNvXsb_NtNtNtNtCsaH01afIOROt_18libsignal_protocol5proto7storage17session_structure5chainNtB5_10MessageKeyNtNtCslxaXlBbp2xk_5prost7message7Message11encoded_lenAtom
@@ -245,7 +247,7 @@ theorem optU32WordAt_to_flat (ptr : BitVec 64) (dq : Dfrac) (opt : Option (BitVe
   cases opt with
   | none =>
     apply sepExists_elim; intro pad; apply pure_sepConj_elim_left; rintro ⟨hbnd, hlen⟩
-    have hw1 : leBytes32 (Arm64.word32OfBytesLE pad 0) = pad := by rw [Carbon.Pure.leBytes32_word32OfBytesLE (by omega)]; exact List.take_of_length_le (by simp [hlen])
+    have hw1 : leBytes32 (Arm64.word32OfBytesLE pad 0) = pad := by rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by omega)]; exact List.take_of_length_le (by simp [hlen])
     refine Entails.trans ?_ (sepExists_intro _ (Arm64.word32OfBytesLE pad 0)); dsimp only [optU32Tag, ptsToU32]; rw [hw1]
     exact pure_sepConj_intro_left ⟨hbnd, fun _ h => by cases h⟩ Entails.rfl
   | some v => apply pure_sepConj_elim_left; intro hbnd; refine Entails.trans ?_ (sepExists_intro _ v); exact pure_sepConj_intro_left ⟨hbnd, fun _ h => Option.some.inj h⟩ Entails.rfl
@@ -258,9 +260,9 @@ theorem optWireVecSlotAt_to_flat (ptr : BitVec 64) (dq : Dfrac) (opt : Option Wi
   | none =>
     apply sepExists_elim; intro tail; apply pure_sepConj_elim_left; rintro ⟨hbnd, hlen⟩
     let mid := tail.take 8; let w2 := Arm64.word64OfBytesLE tail 8; have hmid_len : mid.length = 8 := by simp [mid, hlen]
-    have hw2 : leBytes64 w2 = tail.drop 8 := by rw [Carbon.Pure.leBytes64_word64OfBytesLE (by omega)]; exact List.take_of_length_le (by simp [hlen])
+    have hw2 : leBytes64 w2 = tail.drop 8 := by rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)]; exact List.take_of_length_le (by simp [hlen])
     have happ : ptsTo (ptr + 8#64) dq tail = (ptsTo (ptr + 8#64) dq mid ∗ ptsToU64 (ptr + 16#64) dq w2) := by
-      rw [show tail = mid ++ leBytes64 w2 by rw [hw2]; exact (List.take_append_drop 8 tail).symm, Carbon.ptsTo_append (by simp [hmid_len]), hmid_len]
+      rw [show tail = mid ++ leBytes64 w2 by rw [hw2]; exact (List.take_append_drop 8 tail).symm, AtomSep.ptsTo_append (by simp [hmid_len]), hmid_len]
       simp only [BitVec.add_assoc, BitVec.reduceAdd, ptsToU64]
     refine Entails.trans ?_ (sepExists_intro _ mid); refine Entails.trans ?_ (sepExists_intro _ w2); dsimp only [optSlotWord0]; rw [happ]
     exact pure_sepConj_intro_left ⟨hbnd, hmid_len, fun _ h => by cases h⟩ (by sep_perm)
@@ -272,7 +274,7 @@ theorem flat_to_optWireVecSlotAt (ptr : BitVec 64) (dq : Dfrac) (opt : Option Wi
   apply sepExists_elim; intro mid; apply sepExists_elim; intro w2; apply pure_sepConj_elim_left; rintro ⟨hbnd, hmid_len, hinv⟩; cases opt with
   | none =>
     have happ : (ptsTo (ptr + 8#64) dq mid ∗ ptsToU64 (ptr + 16#64) dq w2) = ptsTo (ptr + 8#64) dq (mid ++ leBytes64 w2) := by
-      rw [Carbon.ptsTo_append (by simp [hmid_len]), hmid_len]; simp only [BitVec.add_assoc, BitVec.reduceAdd, ptsToU64]
+      rw [AtomSep.ptsTo_append (by simp [hmid_len]), hmid_len]; simp only [BitVec.add_assoc, BitVec.reduceAdd, ptsToU64]
     refine Entails.trans ?_ (sepExists_intro _ (mid ++ leBytes64 w2)); dsimp only [optSlotWord0]
     refine Entails.trans (by sep_perm : _ ⊢ ptsToU64 ptr dq vecNoneNicheWord ∗ (ptsTo (ptr + 8#64) dq mid ∗ ptsToU64 (ptr + 16#64) dq w2)) ?_
     rw [happ]; exact pure_sepConj_intro_left ⟨hbnd, by simp [hmid_len]⟩ Entails.rfl
@@ -369,10 +371,6 @@ theorem optBytesFieldLen_some_lt {opt : Option WireVecSlot} {s : WireVecSlot} (h
   stackNeed := 16
   pre := fun rb => ⌜rb.x0 = ptr ∧ protoMessageKeyEncodedLen mk < 2 ^ 64⌝ ∗ ProtoMessageKeyOwn block ptr dq mk
   post := fun _ rb' => ⌜rb'.x0 = BitVec.ofNat 64 (protoMessageKeyEncodedLen mk)⌝ ∗ ProtoMessageKeyOwn block ptr dq mk
-theorem messageKeyEncodedLenSpec_frameX16 (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac) (mk : ProtoMessageKeyData) :
-    (messageKeyEncodedLenSpec block ptr dq mk).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem messageKeyEncodedLenSpec_frameX30 (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac) (mk : ProtoMessageKeyData) :
-    (messageKeyEncodedLenSpec block ptr dq mk).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 theorem message_key_encoded_len_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac) (mk : ProtoMessageKeyData)
@@ -459,9 +457,9 @@ theorem message_key_encoded_len_atom_ok {onExit : ProcessOutcome → Prop} {pl :
               · rw [bv_ofNat_add (by omega)]; congr 1; unfold protoMessageKeyEncodedLen; rw [hsd_val]; omega
 
 theorem message_key_encoded_len_ctx_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac) (mk : ProtoMessageKeyData) (hctx : ctx ⊢ ProtocolSessionCtx pl) :
+    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac) (mk : ProtoMessageKeyData) (hctx : ctx ⊢ ProtocolSessionCoreCtx pl) :
     AbiCallOk onExit (pl.atomAddr encLenMessageKeyAtom.id) ctx (messageKeyEncodedLenSpec block ptr dq mk) :=
-  message_key_encoded_len_atom_ok block ptr dq mk (Entails.trans hctx (by unfold ProtocolSessionCtx; sep_cancel))
+  message_key_encoded_len_atom_ok block ptr dq mk (Entails.trans hctx (by unfold ProtocolSessionCoreCtx; sep_cancel))
 theorem message_key_encoded_len_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {sym : String}
     (hsym : pl.symAddr sym = pl.atomAddr encLenMessageKeyAtom.id) (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (dq : Dfrac) (mk : ProtoMessageKeyData)
     (hcode : ctx ⊢ CodeAtomLoaded encLenMessageKeyAtom pl) : AbiCallOk onExit (pl.symAddr sym) ctx (messageKeyEncodedLenSpec block ptr dq mk) :=
@@ -473,10 +471,7 @@ theorem message_key_encoded_len_sym_ok {onExit : ProcessOutcome → Prop} {pl : 
   stackNeed := 16
   pre := fun rb => ⌜rb.x0 = ptr ∧ protoWireSignalMessageEncodedLen msg < 2 ^ 64⌝ ∗ ProtoWireSignalMessageAt ptr dq msg
   post := fun _ rb' => ⌜rb'.x0 = BitVec.ofNat 64 (protoWireSignalMessageEncodedLen msg)⌝ ∗ ProtoWireSignalMessageAt ptr dq msg
-theorem wireSignalMessageEncodedLenSpec_frameX16 (ptr : BitVec 64) (dq : Dfrac) (msg : ProtoWireSignalMessageHdr) :
-    (wireSignalMessageEncodedLenSpec ptr dq msg).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem wireSignalMessageEncodedLenSpec_frameX30 (ptr : BitVec 64) (dq : Dfrac) (msg : ProtoWireSignalMessageHdr) :
-    (wireSignalMessageEncodedLenSpec ptr dq msg).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames wireSignalMessageEncodedLenSpec
 
 private def FlatWireSignalMessageAt (ptr : BitVec 64) (dq : Dfrac) (msg : ProtoWireSignalMessageHdr) : SepProp :=
   ⌜ptr.toNat + 0x70 ≤ 2 ^ 64⌝ ∗
@@ -623,9 +618,9 @@ theorem wire_signal_message_encoded_len_atom_ok {onExit : ProcessOutcome → Pro
                   rw [bv_ofNat_add (by omega)]; congr 1; unfold protoWireSignalMessageEncodedLen; rw [had_eq]; omega
 
 theorem wire_signal_message_encoded_len_ctx_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (ptr : BitVec 64) (dq : Dfrac) (msg : ProtoWireSignalMessageHdr) (hctx : ctx ⊢ ProtocolCodecsCtx pl) :
+    {ctx : SepProp} [SepPersistent ctx] (ptr : BitVec 64) (dq : Dfrac) (msg : ProtoWireSignalMessageHdr) (hctx : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl) :
     AbiCallOk onExit (pl.atomAddr encLenWireSignalMessageAtom.id) ctx (wireSignalMessageEncodedLenSpec ptr dq msg) :=
-  wire_signal_message_encoded_len_atom_ok ptr dq msg (Entails.trans hctx (by unfold ProtocolCodecsCtx; sep_cancel))
+  wire_signal_message_encoded_len_atom_ok ptr dq msg (Entails.trans hctx (by unfold ProtocolCodecsCoreNoTryFromCtx; sep_cancel))
 theorem wire_signal_message_encoded_len_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {sym : String} (hsym : pl.symAddr sym = pl.atomAddr encLenWireSignalMessageAtom.id)
     (ptr : BitVec 64) (dq : Dfrac) (msg : ProtoWireSignalMessageHdr) (hcode : ctx ⊢ CodeAtomLoaded encLenWireSignalMessageAtom pl) :
@@ -638,10 +633,7 @@ theorem wire_signal_message_encoded_len_sym_ok {onExit : ProcessOutcome → Prop
   stackNeed := 16
   pre := fun rb => ⌜rb.x0 = ptr ∧ protoWirePreKeySignalMessageEncodedLen msg < 2 ^ 64⌝ ∗ ProtoWirePreKeySignalMessageAt ptr dq msg
   post := fun _ rb' => ⌜rb'.x0 = BitVec.ofNat 64 (protoWirePreKeySignalMessageEncodedLen msg)⌝ ∗ ProtoWirePreKeySignalMessageAt ptr dq msg
-theorem wirePreKeySignalMessageEncodedLenSpec_frameX16 (ptr : BitVec 64) (dq : Dfrac) (msg : ProtoWirePreKeySignalMessageHdr) :
-    (wirePreKeySignalMessageEncodedLenSpec ptr dq msg).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem wirePreKeySignalMessageEncodedLenSpec_frameX30 (ptr : BitVec 64) (dq : Dfrac) (msg : ProtoWirePreKeySignalMessageHdr) :
-    (wirePreKeySignalMessageEncodedLenSpec ptr dq msg).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames wirePreKeySignalMessageEncodedLenSpec
 
 private def FlatWirePreKeySignalMessageAt (ptr : BitVec 64) (dq : Dfrac) (msg : ProtoWirePreKeySignalMessageHdr) : SepProp :=
   ⌜ptr.toNat + 0x80 ≤ 2 ^ 64⌝ ∗
@@ -777,9 +769,9 @@ theorem wire_prekey_signal_message_encoded_len_atom_ok {onExit : ProcessOutcome 
                       rw [bv_ofNat_add (by omega)]; congr 1; unfold protoWirePreKeySignalMessageEncodedLen; rw [hkc_eq]; omega
 
 theorem wire_prekey_signal_message_encoded_len_ctx_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (ptr : BitVec 64) (dq : Dfrac) (msg : ProtoWirePreKeySignalMessageHdr) (hctx : ctx ⊢ ProtocolCodecsCtx pl) :
+    {ctx : SepProp} [SepPersistent ctx] (ptr : BitVec 64) (dq : Dfrac) (msg : ProtoWirePreKeySignalMessageHdr) (hctx : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl) :
     AbiCallOk onExit (pl.atomAddr encLenWirePreKeySignalMessageAtom.id) ctx (wirePreKeySignalMessageEncodedLenSpec ptr dq msg) :=
-  wire_prekey_signal_message_encoded_len_atom_ok ptr dq msg (Entails.trans hctx (by unfold ProtocolCodecsCtx; sep_cancel))
+  wire_prekey_signal_message_encoded_len_atom_ok ptr dq msg (Entails.trans hctx (by unfold ProtocolCodecsCoreNoTryFromCtx; sep_cancel))
 theorem wire_prekey_signal_message_encoded_len_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {sym : String} (hsym : pl.symAddr sym = pl.atomAddr encLenWirePreKeySignalMessageAtom.id)
     (ptr : BitVec 64) (dq : Dfrac) (msg : ProtoWirePreKeySignalMessageHdr) (hcode : ctx ⊢ CodeAtomLoaded encLenWirePreKeySignalMessageAtom pl) :

@@ -34,7 +34,7 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendEncryptLayout
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Entails AbiSpec AbiCallOk Reaches
   emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   ptsTo_append ptsTo_uninit_of_full ptsToUninit_add bupd_frame_r
@@ -43,7 +43,7 @@ open Carbon (
   sepExists_sepConj_left sepExists_sepConj_right
   sepOr_elim sepOr_intro_left sepOr_intro_right sepOr_sepConj_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (rustDeallocSym)
 open CryptoGames.LibsignalSession (SignalMessage)
@@ -77,15 +77,7 @@ private theorem pull_pure_end1 (A : SepProp) (φ : Prop) :
     ⌜rb.x0 = ptr ∧ ptr ≠ 0#64⌝ ∗ ptsToUninit ptr req ∗ block ptr req ∗ heap physAvail slotsAvail
   post := fun _ _ => heap physAvail slotsAvail
 
-@[simp] theorem freeBlockNoRefundSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem freeBlockNoRefundSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeBlockNoRefundSpec
 
 theorem dealloc_block_no_refund_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
@@ -421,7 +413,7 @@ private theorem optBoxSlice_of_chunk16 (block : BitVec 64 → Nat → SepProp)
     unfold OptBoxSliceOwn RustBoxSliceOwn OptBoxSliceBacking
     simp only [↓reduceIte, sepExists_sepConj_right]
     apply sepExists_elim; intro aPtr
-    rw [← Carbon.sepConj_assoc, pull_pure_end1, Carbon.sepConj_assoc]
+    rw [← AtomSep.sepConj_assoc, pull_pure_end1, AtomSep.sepConj_assoc]
     apply pure_sepConj_elim_left; rintro ⟨hlt, hne, hbnd, rfl⟩
     have h16 : ptsTo p .full (leBytes64 aPtr ++ leBytes64 (BitVec.ofNat 64 ab.length)) =
         (ptsToU64 p .full aPtr ∗ ptsToU64 (p + 8#64) .full (BitVec.ofNat 64 ab.length)) := by

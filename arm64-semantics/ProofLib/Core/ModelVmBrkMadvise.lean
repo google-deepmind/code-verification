@@ -31,7 +31,7 @@ set_option autoImplicit false
 
 @[expose] public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 open Arm64.Process hiding pageAlignUp
@@ -184,34 +184,24 @@ theorem step_sys_brk_same_det_raw {pc : BitVec 64} {rb : MachineRegs}
     RawStepAt4 0xd4000001#32 pc
       iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragBrk brkStart curBrk))
       iprop(ownFrag (fragRegs { rb with x0 := rb.x0 }) ∗ ownFrag (fragBrk brkStart rb.x0)) := by
-  refine rawStepAt4_of_frag (b := fragRegs rb ⊙ fragBrk brkStart curBrk)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
+  refine rawStepAt4_of_det_svc (b := fragRegs rb ⊙ fragBrk brkStart curBrk)
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs (bf := fragBrk brkStart curBrk) hrel_b
   obtain ⟨hbs, hcur⟩ := brk_of_fragBrk (bf := fragRegs rb) (rel_perm (by ac_rfl) hrel_b)
-  have hhd : Syscall.standard s = execBrk s := by
-    change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-      | some (_, h) => h s
-      | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execBrk s
-    rw [readReg64_x8 hrb, hnr]; rfl
   have hq_f : (rb.x0 == 0#64 || rb.x0.ult brkStart) = false := by
     simp [beq_eq_false_iff_ne.mpr hne0, hge_start]
   have hsame_beq : (pageAlignUp rb.x0.toNat == pageAlignUp curBrk.toNat) = true :=
     beq_iff_eq.mpr hsame_pg
   let sOut := ((s.setBrk rb.x0).writeReg64 Reg.x0 rb.x0).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    rw [hhd]; unfold execBrk
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := by
+    intro sRaw hsRaw
+    have hEq := syscall_standard_of_det_fn ((readReg64_x8 hrb).trans hnr) rfl hsRaw
+    rw [hEq]; unfold execBrk
     rw [readReg64_x0 hrb, hbs, hcur]
     dsimp only [sOut]
     simp only [hq_f, hsame_beq, Bool.false_eq_true, ↓reduceIte]
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a _; rw [hstd]; rfl
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  dsimp only; rw [heval]
-  refine ⟨hrun, by dsimp only [sOut]; simp [CpuState.setBrk, CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl, hrun,
+    by dsimp only [sOut]; simp [CpuState.setBrk, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := rb.x0 } ⊙ fragBrk brkStart rb.x0,
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
   have hrel2 := machineRelProp_setBrk (b' := rb.x0)
@@ -234,7 +224,7 @@ private theorem brkUnmapped_extract {s : State} {lo hi : Nat} {bf : MachineFrag}
     ∀ a : BitVec 64, lo ≤ a.toNat → a.toNat < hi → s.mem.perm a = none := by
   have hva := hrel.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   unfold VaSlotsRel at hva
-  rcases bf with ⟨_, _, _, _, _, ⟨_, _, _, _, _, _, _, _, _, ⟨g64, g2, g1, m512, m256, m64, _ | _⟩, _, _, _, _, _, _⟩⟩
+  rcases bf with ⟨_, _, _, _, _, ⟨_, _, _, _, _, _, _, _, _, ⟨g64, g2, g1, m512, m256, m64, _ | _⟩, _, _, _, _⟩⟩
   · obtain ⟨he_all, hlo_hi, hhi_lim, hun⟩ := hva
     refine ⟨rfl, fun g => ?_, hlo_hi, hhi_lim, hun⟩
     have heg := he_all g
@@ -470,9 +460,9 @@ theorem step_sys_brk_grow_zero_det_raw {pc : BitVec 64} {rb : MachineRegs}
             ownFrag (fragPtsTo (BitVec.ofNat 64 oldPage) (.own 1) (List.replicate growBytes 0#8)) ∗
             ownFrag (fragAnonRange (BitVec.ofNat 64 oldPage) growBytes)) := by
   intro oldPage newPage growBytes
-  refine rawStepAt4_of_frag
+  refine rawStepAt4_of_det_svc
     (b := fragRegs rb ⊙ fragBrk brkStart curBrk ⊙ fragBrkUnmapped lo hi ⊙ fragPhysMem growBytes)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs
     (bf := fragBrk brkStart curBrk ⊙ fragBrkUnmapped lo hi ⊙ fragPhysMem growBytes) hrel_b
   obtain ⟨hbs, hcur⟩ := brk_of_fragBrk
@@ -483,11 +473,6 @@ theorem step_sys_brk_grow_zero_det_raw {pc : BitVec 64} {rb : MachineRegs}
   have hphys_le : growBytes ≤ s.physMemAvail :=
     (machineRelProp_sub_phys (bf := fragRegs rb ⊙ fragBrk brkStart curBrk ⊙ fragBrkUnmapped lo hi)
       (rel_perm (by ac_rfl) hrel_b)).1
-  have hhd : Syscall.standard s = execBrk s := by
-    change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-      | some (_, h) => h s
-      | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execBrk s
-    rw [readReg64_x8 hrb, hnr]; rfl
   have hq_f : (rb.x0 == 0#64 || rb.x0.ult brkStart) = false := by
     simp [beq_eq_false_iff_ne.mpr hne0, hge_start]
   have hne_pg : (pageAlignUp rb.x0.toNat == pageAlignUp curBrk.toNat) = false :=
@@ -504,22 +489,19 @@ theorem step_sys_brk_grow_zero_det_raw {pc : BitVec 64} {rb : MachineRegs}
   let mem' := s.mem.mapZero (BitVec.ofNat 64 oldPage) growBytes
   let sOut := ((((s.setBrk rb.x0).setMem mem').setPhysMemAvail
     (s.physMemAvail - growBytes)).writeReg64 Reg.x0 rb.x0).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    rw [hhd]; unfold execBrk
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := by
+    intro sRaw hsRaw
+    have hEq := syscall_standard_of_det_fn ((readReg64_x8 hrb).trans hnr) rfl hsRaw
+    rw [hEq]; unfold execBrk
     rw [readReg64_x0 hrb, hbs, hcur]
     dsimp only [sOut, mem', oldPage, newPage, growBytes]
     simp only [hq_f, hne_pg, hnlt_pg, hg_false, hphys_f, Bool.false_eq_true, ↓reduceIte]
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a hfr
-      rw [hstd]
-      exact mapZero_preserves_frozen s.mem (BitVec.ofNat 64 oldPage) growBytes a hfr
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  rw [heval]
-  refine ⟨hrun, by dsimp only [sOut]; simp [CpuState.setBrk, CpuState.setMem, CpuState.setPhysMemAvail, CpuState.advancePC, CpuState.writeReg64, hpc],
+  have hwrap : wrapSvcState s sOut = sOut :=
+    wrapSvcState_eq_of_preserves_frozen
+      (fun a hfr => mapZero_preserves_frozen s.mem (BitVec.ofNat 64 oldPage) growBytes a hfr)
+      rfl
+  refine ⟨sOut, hdet, hwrap, hrun,
+    by dsimp only [sOut]; simp [CpuState.setBrk, CpuState.setMem, CpuState.setPhysMemAvail, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := rb.x0 } ⊙ fragBrk brkStart rb.x0 ⊙
       fragBrkUnmapped newPage hi ⊙
       fragPtsTo (BitVec.ofNat 64 oldPage) (.own 1) (List.replicate growBytes 0#8) ⊙
@@ -576,8 +558,8 @@ theorem step_sys_mmap_fixed_rw_zero_raw {pc : BitVec 64} {rb : MachineRegs}
             ownFrag (fragPtsTo rb.x0 (.own 1) (List.replicate size 0#8)) ∗
             ownFrag (fragAnonRange rb.x0 size)) := by
   intro size
-  refine rawStepAt4_of_frag (b := fragRegs rb ⊙ f ⊙ fragPhysMem (size - refund))
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
+  refine rawStepAt4_of_det_svc (b := fragRegs rb ⊙ f ⊙ fragPhysMem (size - refund))
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs (bf := f ⊙ fragPhysMem (size - refund)) hrel_b
   obtain ⟨hsize64, href_le, hall_nf, _, hcnt, _, _, _⟩ :=
     rawMunmapRegion_sound (bf := fragRegs rb ⊙ fragPhysMem (size - refund)) hreg
@@ -589,16 +571,14 @@ theorem step_sys_mmap_fixed_rw_zero_raw {pc : BitVec 64} {rb : MachineRegs}
   let m2 := m1.mapZero rb.x0 size
   let sOut := (((s.setMem m2).setPhysMemAvail (s.physMemAvail + refund - size)).writeReg64
     Reg.x0 rb.x0).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    have hd : Syscall.standard s = execMmap s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execMmap s
-      rw [readReg64_x8 hrb, hnr]; rfl
-    rw [hd]; unfold execMmap
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := by
+    intro sRaw hsRaw
+    have hrel : execMmapRel s sRaw :=
+      (syscall_standard_of_find ((readReg64_x8 hrb).trans hnr) rfl).mp hsRaw
+    unfold execMmapRel execMmapAt at hrel
     rw [readReg64_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb, readReg64_x3 hrb, readReg64_x5 hrb,
-      hprot, hflags, hoff0]
-    dsimp only
+      hprot, hflags, hoff0] at hrel
+    dsimp only at hrel
     have hp_ok : (MMAP_PROT_RW != MMAP_PROT_RW && MMAP_PROT_RW != MMAP_PROT_NONE) = false := by
       decide
     have hp_none : (MMAP_PROT_RW == MMAP_PROT_NONE) = false := by decide
@@ -613,23 +593,17 @@ theorem step_sys_mmap_fixed_rw_zero_raw {pc : BitVec 64} {rb : MachineRegs}
     have hmin_not : ¬ (rb.x0.toNat < MMAP_MIN_ADDR) := Nat.not_lt.mpr hmin
     have hlim48 : rb.x0.toNat + pageAlignUp rb.x1.toNat ≤ 2 ^ 48 := hlim
     dsimp only [size] at hphys_ok
-    rw [hp_ok, hfl_ok, hlen_beq, hfl_fix, hpg_ok, hall_nf, hcnt, hp_none]
-    dsimp only [sOut, m2, m1, size]
-    simp [hmin_not, hlim48, hphys_ok]
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a hfr
-      rw [hstd]
-      have hc1 := unmapNonFrozen_preserves_frozen s.mem rb.x0 size a hfr
-      have hfr1 : (m1.perm a).frozen = true := by dsimp only [m1]; simpa [Mem.perm, hc1] using hfr
-      have hc2 := mapZero_preserves_frozen m1 rb.x0 size a hfr1
-      exact hc2.trans hc1
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  rw [heval]
-  refine ⟨hrun, by dsimp only [sOut]; simp [CpuState.setMem, CpuState.setPhysMemAvail, CpuState.advancePC, CpuState.writeReg64, hpc],
+    rw [hp_ok, hfl_ok, hlen_beq, hfl_fix, hpg_ok, hall_nf, hcnt, hp_none] at hrel
+    dsimp only [sOut, m2, m1, size] at hrel ⊢
+    simpa [hmin_not, hlim48, hphys_ok] using hrel
+  have hwrap : wrapSvcState s sOut = sOut := by
+    refine wrapSvcState_eq_of_preserves_frozen (fun a hfr => ?_) rfl
+    have hc1 := unmapNonFrozen_preserves_frozen s.mem rb.x0 size a hfr
+    have hfr1 : (m1.perm a).frozen = true := by dsimp only [m1]; simpa [Mem.perm, hc1] using hfr
+    have hc2 := mapZero_preserves_frozen m1 rb.x0 size a hfr1
+    exact hc2.trans hc1
+  refine ⟨sOut, hdet, hwrap, hrun,
+    by dsimp only [sOut]; simp [CpuState.setMem, CpuState.setPhysMemAvail, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := rb.x0 } ⊙
       fragPtsTo rb.x0 (.own 1) (List.replicate size 0#8) ⊙ fragAnonRange rb.x0 size,
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
@@ -705,33 +679,24 @@ theorem step_sys_madvise_invalid_advice_raw {pc : BitVec 64} {rb : MachineRegs}
     RawStepAt4 0xd4000001#32 pc
       iprop(ownFrag (fragRegs rb))
       iprop(ownFrag (fragRegs { rb with x0 := -EINVAL })) := by
-  refine rawStepAt4_of_frag (b := fragRegs rb)
-    halign decode_svc0Word .rfl fun s hrun hpc hrel_b => ?_
+  refine rawStepAt4_of_det_svc (b := fragRegs rb)
+    halign .rfl fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs (bf := Iris.UCMRA.unit)
     (by rw [Iris.CMRA.comm, Iris.UCMRA.unit_left_id]; exact hrel_b)
-  have hstd : Syscall.standard s = (s.writeReg64 Reg.x0 (-EINVAL)).advancePC := by
-    have hd : Syscall.standard s = execMadvise s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execMadvise s
-      rw [readReg64_x8 hrb, hnr]; rfl
-    rw [hd]; unfold execMadvise
+  let sOut := (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := by
+    intro sRaw hsRaw
+    have hEq := syscall_standard_of_det_fn ((readReg64_x8 hrb).trans hnr) rfl hsRaw
+    rw [hEq]; unfold execMadvise
     rw [readReg32_x2_madv hrb]
     change (if !isMadviseBehaviorValid ((rb.x2.truncate 32).signExtend 64) then
-      (s.writeReg64 Reg.x0 (-EINVAL)).advancePC else _) = _
+      sOut else _) = sOut
     rw [hinv]; rfl
-  have heval : Program.pureMem.evalInst (.system false 0#16) s =
-      (s.writeReg64 Reg.x0 (-EINVAL)).advancePC := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a _; rw [hstd]; rfl
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  rw [heval]
-  refine ⟨hrun, by simp [CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl, hrun,
+    by dsimp only [sOut]; simp [CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := -EINVAL }, fun bf hrel => ?_, .rfl⟩
   refine upd_regs hrel ?_ rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
+  dsimp only [sOut]
   rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64]
   change { MachineRegs.ofState s with x0 := -EINVAL } = _
   rw [hrb]
@@ -749,16 +714,14 @@ theorem step_sys_madvise_zero_raw {pc : BitVec 64} {rb : MachineRegs}
     RawStepAt4 0xd4000001#32 pc
       iprop(ownFrag (fragRegs rb))
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 })) := by
-  refine rawStepAt4_of_frag (b := fragRegs rb)
-    halign decode_svc0Word .rfl fun s hrun hpc hrel_b => ?_
+  refine rawStepAt4_of_det_svc (b := fragRegs rb)
+    halign .rfl fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs (bf := Iris.UCMRA.unit)
     (by rw [Iris.CMRA.comm, Iris.UCMRA.unit_left_id]; exact hrel_b)
-  have hstd : Syscall.standard s = (s.writeReg64 Reg.x0 0#64).advancePC := by
-    have hd : Syscall.standard s = execMadvise s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execMadvise s
-      rw [readReg64_x8 hrb, hnr]; rfl
+  let sOut := (s.writeReg64 Reg.x0 0#64).advancePC
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := by
+    intro sRaw hsRaw
+    have hEq := syscall_standard_of_det_fn ((readReg64_x8 hrb).trans hnr) rfl hsRaw
     have hse : (rb.x2.truncate 32).signExtend 64 = rb.x2 := by
       rcases hadv with hdn | hfr | hwf | hnoop
       · rw [hdn]; decide
@@ -775,9 +738,9 @@ theorem step_sys_madvise_zero_raw {pc : BitVec 64} {rb : MachineRegs}
       · rw [hfr]; rfl
       · rw [hwf]; rfl
       · exact isMadviseBehaviorValid_of_isMadviseNoopHint hnoop
-    rw [hd]; unfold execMadvise
+    rw [hEq]; unfold execMadvise
     rw [readReg64_x0 hrb, readReg64_x1 hrb, readReg32_x2_madv hrb, hlen0]
-    dsimp only
+    dsimp only [sOut]
     rw [hse]
     have hadv_ok :
         (rb.x2 != MADV_DONTNEED && rb.x2 != MADV_FREE && rb.x2 != MADV_WIPEONFORK &&
@@ -800,18 +763,11 @@ theorem step_sys_madvise_zero_raw {pc : BitVec 64} {rb : MachineRegs}
       simp [hpg]
     have hlen_eq : ((0#64).toNat == 0) = true := by decide
     simp only [hvalid, hadv_ok, heinval_f, hlen_eq, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  have heval : Program.pureMem.evalInst (.system false 0#16) s =
-      (s.writeReg64 Reg.x0 0#64).advancePC := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a _; rw [hstd]; rfl
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  rw [heval]
-  refine ⟨hrun, by simp [CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl, hrun,
+    by dsimp only [sOut]; simp [CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 }, fun bf hrel => ?_, .rfl⟩
   refine upd_regs hrel ?_ rfl rfl ⟨rfl, rfl⟩ rfl rfl rfl rfl rfl rfl
+  dsimp only [sOut]
   rw [MachineRegs.ofState_advancePC, MachineRegs.ofState_writeReg64]
   change { MachineRegs.ofState s with x0 := 0#64 } = _
   rw [hrb]
@@ -831,19 +787,16 @@ theorem step_sys_madvise_noop_raw {pc : BitVec 64} {rb : MachineRegs}
     RawStepAt4 0xd4000001#32 pc
       iprop(ownFrag (fragRegs rb) ∗ ownFrag f)
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag f) := by
-  refine rawStepAt4_of_frag (b := fragRegs rb ⊙ f)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
+  refine rawStepAt4_of_det_svc (b := fragRegs rb ⊙ f)
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs (bf := f) hrel_b
   obtain ⟨_, _, hall_nf, hall_mp, _, _, _, _⟩ :=
     rawMunmapRegion_sound (bf := fragRegs rb) hreg (rel_perm (by ac_rfl) hrel_b)
   obtain ⟨hne_dn, hne_fr, hne_wf⟩ := isMadviseNoopHint_ne_dontneed_free_wipe hadv
   let sOut := (s.writeReg64 Reg.x0 0#64).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    have hd : Syscall.standard s = execMadvise s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execMadvise s
-      rw [readReg64_x8 hrb, hnr]; rfl
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := by
+    intro sRaw hsRaw
+    have hEq := syscall_standard_of_det_fn ((readReg64_x8 hrb).trans hnr) rfl hsRaw
     obtain ⟨hunt, heinval_f, hlen_beq, hlim48_f⟩ :=
       madvise_guards_of_le_userVaLimit hpg hlen_pos hlim
     have hse := signExtend_truncate32_of_isMadviseNoopHint hadv
@@ -852,7 +805,7 @@ theorem step_sys_madvise_noop_raw {pc : BitVec 64} {rb : MachineRegs}
          (!BitVec.ult rb.x2 8#64 && BitVec.ult rb.x2 26#64) ||
          (!BitVec.ult rb.x2 100#64 && BitVec.ult rb.x2 104#64)) = true :=
       isMadviseBehaviorValid_of_isMadviseNoopHint hadv
-    rw [hd]; unfold execMadvise
+    rw [hEq]; unfold execMadvise
     rw [readReg64_x0 hrb, readReg64_x1 hrb, readReg32_x2_madv hrb]
     dsimp only [sOut]
     rw [hunt, hse]
@@ -863,15 +816,8 @@ theorem step_sys_madvise_noop_raw {pc : BitVec 64} {rb : MachineRegs}
     simp only [hvalid, hadv_noop, heinval_f, hlen_beq, hlim48_f, hall_nf, hall_mp,
       hne_dn, hne_fr, hne_wf,
       Bool.not_true, Bool.and_false, Bool.or_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a _; rw [hstd]; rfl
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  rw [heval]
-  refine ⟨hrun, by dsimp only [sOut]; simp [CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl, hrun,
+    by dsimp only [sOut]; simp [CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙ f, fun bf hrel => ?_,
     by simp only [ownFrag_op]; exact .rfl⟩
   rw [show (fragRegs { rb with x0 := 0#64 } ⊙ f) ⊙ bf =
@@ -920,8 +866,8 @@ theorem step_sys_madvise_wipeonfork_raw {pc : BitVec 64} {rb : MachineRegs}
       iprop(ownFrag (fragRegs { rb with x0 := 0#64 }) ∗ ownFrag f ∗
             ownFrag (fragAnonRange rb.x0 size)) := by
   intro size
-  refine rawStepAt4_of_frag (b := fragRegs rb ⊙ f ⊙ fragAnonRange rb.x0 size)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
+  refine rawStepAt4_of_det_svc (b := fragRegs rb ⊙ f ⊙ fragAnonRange rb.x0 size)
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs (bf := f ⊙ fragAnonRange rb.x0 size) hrel_b
   obtain ⟨hsize64, _⟩ := rawMunmapRegion_bounds hreg
   obtain ⟨_, _, hall_nf, hall_mp, _, _, _, _⟩ :=
@@ -930,12 +876,9 @@ theorem step_sys_madvise_wipeonfork_raw {pc : BitVec 64} {rb : MachineRegs}
   have hall_an : s.mem.allAnon rb.x0 size = true :=
     allAnon_of_fragAnonRange (bf := fragRegs rb ⊙ f) hsize64 hall_mp (rel_perm (by ac_rfl) hrel_b)
   let sOut := (s.writeReg64 Reg.x0 0#64).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    have hd : Syscall.standard s = execMadvise s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execMadvise s
-      rw [readReg64_x8 hrb, hnr]; rfl
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := by
+    intro sRaw hsRaw
+    have hEq := syscall_standard_of_det_fn ((readReg64_x8 hrb).trans hnr) rfl hsRaw
     obtain ⟨hunt, heinval_f, hlen_beq, hlim48_f⟩ :=
       madvise_guards_of_le_userVaLimit hpg hlen_pos hlim
     have hse : (MADV_WIPEONFORK.truncate 32).signExtend 64 = MADV_WIPEONFORK := by decide
@@ -954,22 +897,15 @@ theorem step_sys_madvise_wipeonfork_raw {pc : BitVec 64} {rb : MachineRegs}
     have hne_dn : (MADV_WIPEONFORK == MADV_DONTNEED) = false := by decide
     have hne_fr : (MADV_WIPEONFORK == MADV_FREE) = false := by decide
     have hwf_eq : (MADV_WIPEONFORK == MADV_WIPEONFORK) = true := by decide
-    rw [hd]; unfold execMadvise
+    rw [hEq]; unfold execMadvise
     rw [readReg64_x0 hrb, readReg64_x1 hrb, readReg32_x2_madv hrb, hadv]
     dsimp only [sOut, size] at hall_an ⊢
     rw [hunt, hse]
     simp only [hvalid, hadv_ok, heinval_f, hlen_beq, hlim48_f, hall_nf, hall_mp, hall_an,
       hne_dn, hne_fr, hwf_eq,
       Bool.not_true, Bool.and_false, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a _; rw [hstd]; rfl
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  rw [heval]
-  refine ⟨hrun, by dsimp only [sOut]; simp [CpuState.advancePC, CpuState.writeReg64, hpc],
+  refine ⟨sOut, hdet, wrapSvcState_nomem rfl rfl, hrun,
+    by dsimp only [sOut]; simp [CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙ f ⊙ fragAnonRange rb.x0 size,
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
   rw [show (fragRegs { rb with x0 := 0#64 } ⊙ f ⊙ fragAnonRange rb.x0 size) ⊙ bf =
@@ -999,7 +935,7 @@ private theorem machineRelProp_setMem_zeroNonFrozen_rw {f bf : MachineFrag} {s :
   refine ⟨hall_nf, hall_mp, hall_an, ?_⟩
   rcases hrel_g with ⟨hr_regs, hr_tp, hr_data, hr_code, hr_anon, hr_brk, hr_phys,
                       hr_fds, hr_fdc, hr_in, hr_out, hr_err, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl,
-                      hr_oracle, hr_oracleIdx, hr_sm, hr_sp⟩
+                      hr_sm, hr_sp⟩
   let m' := s.mem.zeroNonFrozen addr size
   let bs : List (BitVec 8) := List.replicate size 0#8
   have hbs64 : bs.length ≤ 2 ^ 64 := by simp [bs, hsize64]
@@ -1038,8 +974,6 @@ private theorem machineRelProp_setMem_zeroNonFrozen_rw {f bf : MachineFrag} {s :
           by simpa [CpuState.setMem, CpuState.sigActions, hg.hsa, fragPtsTo, opt_none_op] using hr_sa,
           by simpa [CpuState.setMem, CpuState.sigAltStack, hg.hsas, fragPtsTo, opt_none_op] using hr_sas,
           by intro k hk; exact hr_excl k (by simpa [hg.hexcl, fragPtsTo, exclBound_none_op] using hk),
-          by simpa [CpuState.setMem, CpuState.oracle, hg.horacle, fragPtsTo, opt_none_op] using hr_oracle,
-          by simpa [CpuState.setMem, CpuState.oracleIdx, hg.horacleIdx, fragPtsTo, opt_none_op] using hr_oracleIdx,
           by simpa [CpuState.setMem, CpuState.sigMask, hg.hsm, fragPtsTo, opt_none_op] using hr_sm,
           by simpa [CpuState.setMem, CpuState.sigPending, hg.hsp, fragPtsTo, opt_none_op] using hr_sp⟩
   · -- `dataMem`
@@ -1162,19 +1096,16 @@ theorem step_sys_madvise_dontneed_raw {pc : BitVec 64} {rb : MachineRegs}
             ownFrag (fragPtsTo rb.x0 (.own 1) (List.replicate size 0#8)) ∗
             ownFrag (fragAnonRange rb.x0 size)) := by
   intro size
-  refine rawStepAt4_of_frag (b := fragRegs rb ⊙ f ⊙ fragAnonRange rb.x0 size)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
+  refine rawStepAt4_of_det_svc (b := fragRegs rb ⊙ f ⊙ fragAnonRange rb.x0 size)
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs (bf := f ⊙ fragAnonRange rb.x0 size) hrel_b
   obtain ⟨hall_nf, hall_mp, hall_an, _⟩ :=
     machineRelProp_setMem_zeroNonFrozen_rw (bf := fragRegs rb) hreg (rel_perm (by ac_rfl) hrel_b)
   let m' := s.mem.zeroNonFrozen rb.x0 size
   let sOut := ((s.setMem m').writeReg64 Reg.x0 0#64).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    have hd : Syscall.standard s = execMadvise s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execMadvise s
-      rw [readReg64_x8 hrb, hnr]; rfl
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := by
+    intro sRaw hsRaw
+    have hEq := syscall_standard_of_det_fn ((readReg64_x8 hrb).trans hnr) rfl hsRaw
     obtain ⟨hunt, heinval_f, hlen_beq, hlim48_f⟩ :=
       madvise_guards_of_le_userVaLimit hpg hlen_pos hlim
     have hse : (MADV_DONTNEED.truncate 32).signExtend 64 = MADV_DONTNEED := by decide
@@ -1184,7 +1115,7 @@ theorem step_sys_madvise_dontneed_raw {pc : BitVec 64} {rb : MachineRegs}
          (!BitVec.ult MADV_DONTNEED 100#64 && BitVec.ult MADV_DONTNEED 104#64)) = true := by decide
     have hdn_eq : (MADV_DONTNEED == MADV_DONTNEED) = true := by decide
     have hne_wf : (MADV_DONTNEED == MADV_WIPEONFORK) = false := by decide
-    rw [hd]; unfold execMadvise
+    rw [hEq]; unfold execMadvise
     rw [readReg64_x0 hrb, readReg64_x1 hrb, readReg32_x2_madv hrb, hadv]
     dsimp only [sOut, m', size]
     rw [hunt, hse]
@@ -1198,15 +1129,12 @@ theorem step_sys_madvise_dontneed_raw {pc : BitVec 64} {rb : MachineRegs}
            MADV_DONTNEED == MADV_KEEPONFORK)) = false := by decide
     simp only [hvalid, hadv_ok, heinval_f, hlen_beq, hlim48_f, hall_nf, hall_mp, hall_an,
       hdn_eq, hne_wf, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a hfr; rw [hstd]; exact zeroNonFrozen_preserves_frozen s.mem rb.x0 size a hfr
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  rw [heval]
-  refine ⟨hrun, by dsimp only [sOut]; simp [CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
+  have hwrap : wrapSvcState s sOut = sOut :=
+    wrapSvcState_eq_of_preserves_frozen
+      (fun a hfr => zeroNonFrozen_preserves_frozen s.mem rb.x0 size a hfr)
+      rfl
+  refine ⟨sOut, hdet, hwrap, hrun,
+    by dsimp only [sOut]; simp [CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙
       fragPtsTo rb.x0 (.own 1) (List.replicate size 0#8) ⊙ fragAnonRange rb.x0 size,
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
@@ -1241,7 +1169,7 @@ private theorem machineRelProp_setMem_madvFreeNonFrozen_rw {f bf : MachineFrag} 
   refine ⟨hall_nf, hall_mp, hall_an, ?_⟩
   rcases hrel_g with ⟨hr_regs, hr_tp, hr_data, hr_code, hr_anon, hr_brk, hr_phys,
                       hr_fds, hr_fdc, hr_in, hr_out, hr_err, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl,
-                      hr_oracle, hr_oracleIdx, hr_sm, hr_sp⟩
+                      hr_sm, hr_sp⟩
   let m' := s.mem.madvFreeNonFrozen addr size
   have hperm_rw_in : ∀ a : BitVec 64, (a - addr).toNat < size → s.mem.perm a = some Perm.rw := by
     intro a hidx
@@ -1278,8 +1206,6 @@ private theorem machineRelProp_setMem_madvFreeNonFrozen_rw {f bf : MachineFrag} 
           by simpa [CpuState.setMem, CpuState.sigActions, hg.hsa, fragLazyFree, opt_none_op] using hr_sa,
           by simpa [CpuState.setMem, CpuState.sigAltStack, hg.hsas, fragLazyFree, opt_none_op] using hr_sas,
           by intro k hk; exact hr_excl k (by simpa [hg.hexcl, fragLazyFree, exclBound_none_op] using hk),
-          by simpa [CpuState.setMem, CpuState.oracle, hg.horacle, fragLazyFree, opt_none_op] using hr_oracle,
-          by simpa [CpuState.setMem, CpuState.oracleIdx, hg.horacleIdx, fragLazyFree, opt_none_op] using hr_oracleIdx,
           by simpa [CpuState.setMem, CpuState.sigMask, hg.hsm, fragLazyFree, opt_none_op] using hr_sm,
           by simpa [CpuState.setMem, CpuState.sigPending, hg.hsp, fragLazyFree, opt_none_op] using hr_sp⟩
   · -- `dataMem`
@@ -1396,19 +1322,16 @@ theorem step_sys_madvise_free_raw {pc : BitVec 64} {rb : MachineRegs}
             ownFrag (fragLazyFree rb.x0 size) ∗
             ownFrag (fragAnonRange rb.x0 size)) := by
   intro size
-  refine rawStepAt4_of_frag (b := fragRegs rb ⊙ f ⊙ fragAnonRange rb.x0 size)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
+  refine rawStepAt4_of_det_svc (b := fragRegs rb ⊙ f ⊙ fragAnonRange rb.x0 size)
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs (bf := f ⊙ fragAnonRange rb.x0 size) hrel_b
   obtain ⟨hall_nf, hall_mp, hall_an, _⟩ :=
     machineRelProp_setMem_madvFreeNonFrozen_rw (bf := fragRegs rb) hreg (rel_perm (by ac_rfl) hrel_b)
   let m' := s.mem.madvFreeNonFrozen rb.x0 size
   let sOut := ((s.setMem m').writeReg64 Reg.x0 0#64).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    have hd : Syscall.standard s = execMadvise s := by
-      change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-        | some (_, h) => h s
-        | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = execMadvise s
-      rw [readReg64_x8 hrb, hnr]; rfl
+  have hdet : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := by
+    intro sRaw hsRaw
+    have hEq := syscall_standard_of_det_fn ((readReg64_x8 hrb).trans hnr) rfl hsRaw
     obtain ⟨hunt, heinval_f, hlen_beq, hlim48_f⟩ :=
       madvise_guards_of_le_userVaLimit hpg hlen_pos hlim
     have hse : (MADV_FREE.truncate 32).signExtend 64 = MADV_FREE := by decide
@@ -1418,7 +1341,7 @@ theorem step_sys_madvise_free_raw {pc : BitVec 64} {rb : MachineRegs}
          (!BitVec.ult MADV_FREE 100#64 && BitVec.ult MADV_FREE 104#64)) = true := by decide
     have hfr_eq : (MADV_FREE == MADV_FREE) = true := by decide
     have hne_wf : (MADV_FREE == MADV_WIPEONFORK) = false := by decide
-    rw [hd]; unfold execMadvise
+    rw [hEq]; unfold execMadvise
     rw [readReg64_x0 hrb, readReg64_x1 hrb, readReg32_x2_madv hrb, hadv]
     dsimp only [sOut, m', size]
     rw [hunt, hse]
@@ -1433,15 +1356,12 @@ theorem step_sys_madvise_free_raw {pc : BitVec 64} {rb : MachineRegs}
     have hne_dn : (MADV_FREE == MADV_DONTNEED) = false := by decide
     simp only [hvalid, hadv_ok, heinval_f, hlen_beq, hlim48_f, hall_nf, hall_mp, hall_an,
       hne_dn, hfr_eq, hne_wf, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-  have heval : Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-    change evalSvc Syscall.standard s = _
-    rw [evalSvc_eq_of_preserves_frozen]
-    · exact hstd
-    · intro a hfr; rw [hstd]; exact madvFreeNonFrozen_preserves_frozen s.mem rb.x0 size a hfr
-    · rw [hstd]; rfl
-    · rw [hstd]; rfl
-  rw [heval]
-  refine ⟨hrun, by dsimp only [sOut]; simp [CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
+  have hwrap : wrapSvcState s sOut = sOut :=
+    wrapSvcState_eq_of_preserves_frozen
+      (fun a hfr => madvFreeNonFrozen_preserves_frozen s.mem rb.x0 size a hfr)
+      rfl
+  refine ⟨sOut, hdet, hwrap, hrun,
+    by dsimp only [sOut]; simp [CpuState.setMem, CpuState.advancePC, CpuState.writeReg64, hpc],
     fragRegs { rb with x0 := 0#64 } ⊙ fragLazyFree rb.x0 size ⊙ fragAnonRange rb.x0 size,
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
   obtain ⟨_, _, _, hr1⟩ :=
@@ -1571,7 +1491,7 @@ theorem step_mem_write_lazyFree_bupd {pc nextPc ea : BitVec 64}
     {newBs : List (BitVec 8)}
     (heval : ∀ s : State, s.status = .Running → s.pc = pc → MachineRegs.ofState s = rb →
       s.mem.canWrite ea newBs.length = true →
-      let s' := Program.pureMem.evalInst inst s
+      let s' := execInstPure inst s
       s'.status = .Running ∧
       s'.pc = nextPc ∧
       MachineRegs.ofState s' = rb' ∧
@@ -1591,9 +1511,9 @@ theorem step_mem_write_lazyFree_bupd {pc nextPc ea : BitVec 64}
       iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗
         (ownFrag (fragRegs rb) ∗ ownFrag (fragLazyFree ea newBs.length))) ⊢
       |==> ∃ nextPc' : BitVec 64,
-        iprop(⌜(Program.pureMem.evalInst inst s).status = .Running ∧
-               (Program.pureMem.evalInst inst s).pc = nextPc'⌝ ∗
-              StateInterp (Program.pureMem.evalInst inst s) ∗
+        iprop(⌜(execInstPure inst s).status = .Running ∧
+               (execInstPure inst s).pc = nextPc'⌝ ∗
+              StateInterp (execInstPure inst s) ∗
               (⌜nextPc' = nextPc⌝ ∗ (ownFrag (fragRegs rb') ∗ ownFrag (fragPtsTo ea (.own 1) newBs)))) := by
   intro s hrun hpc
   have hdrop :
@@ -1628,18 +1548,17 @@ theorem step_mem_write_lazyFree_bupd {pc nextPc ea : BitVec 64}
         have heq : fragPtsTo ea (.own 1) newBs • (fragRegs rb • bf) =
             fragRegs rb • (fragPtsTo ea (.own 1) newBs • bf) := by ac_rfl
         rw [← heq]; exact hstep1
-      obtain ⟨hor', hoi'⟩ := evalInst_pureMem_oracle inst s
       have hstep2 := machineRelProp_update_regs (s := s.setMem (s.mem.writeBytes ea newBs))
-        (s' := Program.pureMem.evalInst inst s) (rb := rb) (rb' := rb')
-        hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hstep1' hor' hoi' hsm' hsp'
+        (s' := execInstPure inst s) (rb := rb) (rb' := rb')
+        hrb' hmem' htpidr' ⟨hbrks', hbrk'⟩ hphys' hfs' htrace' hsa' hsas' hexcl' hstep1' hsm' hsp'
       rw [← Iris.CMRA.assoc]
       exact hstep2)
-    (fun h => evalInst_pureMem_userVaMapped _ h)
-    (evalInst_pureMem_sigStateInv inst hst')).trans ?_
+    (fun h => execInstPure_userVaMapped inst h)
+    (execInstPure_sigStateInv inst hst')).trans ?_
   rw [ownFrag_op]
   apply Iris.BIUpdate.mono
   refine Iris.BI.exists_intro_trans nextPc ?_
   refine pure_sep_intro_l ⟨hst', hpc'⟩ ?_
   exact Iris.BI.sep_mono .rfl (pure_sep_intro_l rfl .rfl)
 
-end Carbon
+end AtomSep

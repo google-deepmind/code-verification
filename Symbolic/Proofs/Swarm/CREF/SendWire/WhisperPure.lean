@@ -70,6 +70,8 @@ namespace Symbolic.Swarm.CREF.CliPure.SndPure
 open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure
 open Symbolic.Swarm.CREF.CliPure.IniSndPure
 open Symbolic.Swarm.CREF.SendWire
+open Symbolic.Swarm.COMPOSED.CompTrace (at?_le_some)
+
 cref_open
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.HwEvents (MachineEvent)
@@ -83,10 +85,8 @@ theorem gamma'_setSendAddr_updateFreshAt₂_of_stampsLt
     let g₂ : Ghost := { g₁ with σ := TR.FreshSigma.updateFreshAt g₁.σ (ts + 1) coins.length coins }
     gamma' interpretation S (setSendAddr g₂ ts addr) b = gamma' interpretation S g b := by
   intro g₁ g₂
-  have h1 : TR.FreshSigma.StampsLt interpretation S g₁ ts b :=
-    TR.FreshSigma.stampsLt_updateFreshAt_iff h
-  have h1' : TR.FreshSigma.StampsLt interpretation S g₁ (ts + 1) b :=
-    TR.FreshSigma.stampsLt_mono (Nat.le_succ ts) h1
+  have h1 : TR.FreshSigma.StampsLt interpretation S g₁ ts b := TR.FreshSigma.stampsLt_updateFreshAt_iff h
+  have h1' : TR.FreshSigma.StampsLt interpretation S g₁ (ts + 1) b := TR.FreshSigma.stampsLt_mono (Nat.le_succ ts) h1
   have h2_ts : TR.FreshSigma.StampsLt interpretation S g₂ ts b := by
     unfold TR.FreshSigma.StampsLt
     rw [TR.FreshSigma.gamma'_updateFreshAt_of_stampsLt interpretation S g₁ (ts + 1) coins.length coins b h1']
@@ -96,17 +96,14 @@ theorem gamma'_setSendAddr_updateFreshAt₂_of_stampsLt
       TR.FreshSigma.gamma'_updateFreshAt_of_stampsLt interpretation S g ts 32 pt b h]
 
 theorem gamma_sendGhost_of_stampsLt {interpretation : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ts : Nat} {pt coins : HwBytes} {b : DY.Bytes}
-    (h : TR.FreshSigma.StampsLt interpretation S g ts b) :
+    {g : Ghost} {ts : Nat} {pt coins : HwBytes} {b : DY.Bytes} (h : TR.FreshSigma.StampsLt interpretation S g ts b) :
     gamma interpretation S (sendGhost g ts pt coins) b = gamma interpretation S g b :=
   congrArg ConcretizedTerm.bytes (gamma'_setSendAddr_updateFreshAt₂_of_stampsLt (pt := pt) (coins := coins) (addr := []) h)
 
 theorem gamma_sendPendingGhost_of_stampsLt {interpretation : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ts : Nat} {pt coins : HwBytes} {b : DY.Bytes}
-    (h : TR.FreshSigma.StampsLt interpretation S g ts b) :
+    {g : Ghost} {ts : Nat} {pt coins : HwBytes} {b : DY.Bytes} (h : TR.FreshSigma.StampsLt interpretation S g ts b) :
     gamma interpretation S (sendPendingGhost g ts pt coins) b = gamma interpretation S g b :=
-  congrArg ConcretizedTerm.bytes
-    (gamma'_setSendAddr_updateFreshAt₂_of_stampsLt
+  congrArg ConcretizedTerm.bytes (gamma'_setSendAddr_updateFreshAt₂_of_stampsLt
       (pt := pt) (coins := coins) (addr := pqHarnessAddrBytes) h)
 
 theorem gamma_sendGhost_coins_all (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics)
@@ -122,15 +119,13 @@ theorem gamma_sendGhost_coins_all (interpretation : ExternInterpretation) (S : O
 
 theorem snd_stateRel_keyShape_sendGhost {interpretation : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {ts : Nat} {st : TripleRatchet.TRState} {pt coins : HwBytes} {rec : RecordRec}
-    (hst_lt : TR.FreshSigma.StateStampsLt interpretation S g ts st)
-    (hrel : TR.StateRel interpretation S g st rec)
+    (hst_lt : TR.FreshSigma.StateStampsLt interpretation S g ts st) (hrel : TR.StateRel interpretation S g st rec)
     (hks : TR.TRKeyShape interpretation S g st) :
     TR.StateRel interpretation S (sendGhost g ts pt coins) st rec ∧
       TR.TRKeyShape interpretation S (sendGhost g ts pt coins) st := by
   rcases hst_lt with ⟨hmy, hpeer, hrk, hdhs, hcks, hspqr, hrecv⟩
   refine ⟨⟨hrel.1, ?_⟩, ⟨?_, ?_, ?_, ?_⟩⟩
-  · refine hrel.2.trans (?_ :
-      TR.sessionOf interpretation (gamma interpretation S (sendGhost g ts pt coins)) st =
+  · refine hrel.2.trans (?_ : TR.sessionOf interpretation (gamma interpretation S (sendGhost g ts pt coins)) st =
         TR.sessionOf interpretation (gamma interpretation S g) st).symm
     unfold TR.sessionOf
     dsimp only
@@ -150,8 +145,7 @@ theorem snd_stateRel_encSt_of_sendGhost {interpretation : ExternInterpretation} 
     {g : Ghost} {ts cLen : Nat} {st : TripleRatchet.TRState} {pt coins : HwBytes} {rec' : RecordRec}
     (hst_lt : TR.FreshSigma.StateStampsLt interpretation S g ts st)
     (hcoins : gamma interpretation S g (randTerm (ts + 1) cLen) = coins)
-    (hrel' : TR.StateRel interpretation S (sendGhost g ts pt coins)
-      (encSt st coins.length ts) rec') :
+    (hrel' : TR.StateRel interpretation S (sendGhost g ts pt coins) (encSt st coins.length ts) rec') :
     TR.StateRel interpretation S g (encSt st cLen ts) rec' := by
   let g' := sendGhost g ts pt coins
   rcases hst_lt with ⟨hmy, hpeer, hrk, hdhs, hcks, hspqr, hrecv⟩
@@ -204,8 +198,7 @@ theorem isCurrentSnapshot_unique_of_role {r : ProtocolSetup} {tr : ExecTrace} {p
 
 theorem snd_isCurrentSnapshot_of_encrypt {r : ProtocolSetup} {ms₀ pre post : List Move}
     {p : Participant} {stateIdx cLen : Nat} {wrap : Option (Nat × Nat)}
-    {st : TripleRatchet.TRState}
-    (hreach : (runTraceMoves r
+    {st : TripleRatchet.TRState} (hreach : (runTraceMoves r
       (ms₀ ++ (pre ++ .encrypt p stateIdx cLen ((runTraceMoves r (ms₀ ++ pre)).length + 2) wrap :: post))).Reachable
         reachability)
     (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TripleRatchet.TRState).run
@@ -232,8 +225,7 @@ theorem snd_isCurrentSnapshot_of_encrypt {r : ProtocolSetup} {ms₀ pre post : L
     rw [ht₁] at h; exact h
   have ht₂ : (tr₂.at? stateIdx : Option XplStEntry) = some ⟨⟨p, st⟩⟩ := by
     dsimp only [tr₂]; rw [at?_encTr_of_lt _ _ _ _ _ hst_lt]; exact ht₁
-  have ht₃ : (tr₃.at? stateIdx : Option XplStEntry) = some ⟨⟨p, st⟩⟩ :=
-    Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some hle₂₃ ht₂
+  have ht₃ : (tr₃.at? stateIdx : Option XplStEntry) = some ⟨⟨p, st⟩⟩ := at?_le_some hle₂₃ ht₂
   let ev₀ := TripleRatchet.TREvent.MessageKey (st.sessionInfo p) .sender
     (TripleRatchet.kdfCk st.cks).2 (DY.Spqr.spqrSend st.spqr (randTerm (tr₁.length + 1) cLen)).2.1
     st.ns st.rIdx stateIdx
@@ -245,8 +237,7 @@ theorem snd_isCurrentSnapshot_of_encrypt {r : ProtocolSetup} {ms₀ pre post : L
           (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega),
         at?_append_eq_some _ _
           (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2])]
-  have hev₃ : (tr₃.at? (tr₁.length + 4) : Option XplEvEntry) = some ⟨ev₀⟩ :=
-    Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some hle₂₃ hev₂
+  have hev₃ : (tr₃.at? (tr₁.length + 4) : Option XplEvEntry) = some ⟨ev₀⟩ := at?_le_some hle₂₃ hev₂
   obtain ⟨_, _, hbetween⟩ := snapshotChain_of_reachable hreach hev₃ rfl ht₃
   sym_zeta_simp [DY.Libsignal.TripleRatchet.isCurrentSnapshot_eq_at?]; rw [ht₁]; dsimp only; rw [List.all_eq_true]
   intro j hj; rw [List.mem_range'_1] at hj
@@ -254,8 +245,7 @@ theorem snd_isCurrentSnapshot_of_encrypt {r : ProtocolSetup} {ms₀ pre post : L
   · rfl
   · have hj₂ : (tr₂.at? j : Option XplStEntry) = some e'' := by
       dsimp only [tr₂]; rw [at?_encTr_of_lt _ _ _ _ _ (by omega : j < tr₁.length)]; exact hj₁
-    exact hbetween j (by omega) (by omega) e''
-      (Symbolic.Swarm.COMPOSED.CompTrace.at?_le_some hle₂₃ hj₂)
+    exact hbetween j (by omega) (by omega) e'' (at?_le_some hle₂₃ hj₂)
 
 theorem snd_callCount_of_forall₂ {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {τ : List MachineEvent} {vis : List VisEntry}
@@ -267,8 +257,7 @@ theorem snd_callCount_of_forall₂ {interpretation : ExternInterpretation} {r : 
     have hk : ev.kind = eventKind hw := hrel.1.symm
     unfold callCount callStarts at ih ⊢; simp only [List.filter_cons, hk]; split <;> simp [ih]
 
-theorem snd_invisible_runMoves {tr : ExecTrace} {ms : List Move}
-    (h : MovesFrom InvisibleNoEffect tr ms) :
+theorem snd_invisible_runMoves {tr : ExecTrace} {ms : List Move} (h : MovesFrom InvisibleNoEffect tr ms) :
     (runMoves ms tr).2 = [] ∧ visActorsFrom ms tr = [] := by
   induction ms generalizing tr with
   | nil => exact ⟨rfl, rfl⟩
@@ -323,12 +312,10 @@ theorem snd_recordBytes_ne_nil (rec : RecordRec) : recordBytes rec ≠ [] := by
 
 theorem snd_frame_bobDoneBaseKeys {r : ProtocolSetup} {ms₀ pre post : List Move}
     {p : Participant} {stateIdx cLen : Nat} {wrap : Option (Nat × Nat)}
-    {st : TripleRatchet.TRState}
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
+    {st : TripleRatchet.TRState} (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
     (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TripleRatchet.TRState).run
       (runTraceMoves r (ms₀ ++ pre))).1 = some st)
-    (hns : st.ns ≠ TripleRatchet.u32Max)
-    (hpost : MovesFrom InvisibleNoEffect
+    (hns : st.ns ≠ TripleRatchet.u32Max) (hpost : MovesFrom InvisibleNoEffect
       ((Move.encrypt p stateIdx cLen ((runTraceMoves r (ms₀ ++ pre)).length + 2) wrap).next
         (runTraceMoves r (ms₀ ++ pre))) post) :
     bobDoneBaseKeys
@@ -352,8 +339,7 @@ theorem snd_frame_bobDoneBaseKeys {r : ProtocolSetup} {ms₀ pre post : List Mov
     XplQuiet.quiet_bobDoneBaseKeys hq1]
 
 theorem ns_ne_u32Max_of_trNsBound {r₀ : ProtocolSetup} {ms₀ : List Move} {sent : List HwBytes}
-    {p : Participant} {stateIdx₀ : Nat} {st₀ : TripleRatchet.TRState}
-    (hnsBound : TR.TRNsBound r₀ ms₀ sent)
+    {p : Participant} {stateIdx₀ : Nat} {st₀ : TripleRatchet.TRState} (hnsBound : TR.TRNsBound r₀ ms₀ sent)
     (hsent_lt : sent.length < 2 ^ 32 - 1)
     (hst₀ : ((PersistentLocalState.getLocalState p stateIdx₀ : Traceful TripleRatchet.TRState).run
       (runTraceMoves r₀ ms₀)).1 = some st₀) :
@@ -366,24 +352,20 @@ theorem ns_ne_u32Max_of_trNsBound {r₀ : ProtocolSetup} {ms₀ : List Move} {se
 
 theorem snd_frame_other {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms₀ pre post : List Move}
     {p q : Participant} {stateIdx cLen : Nat} {wrap : Option (Nat × Nat)}
-    {st : TripleRatchet.TRState} {b : HwBytes}
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
+    {st : TripleRatchet.TRState} {b : HwBytes} (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
     (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TripleRatchet.TRState).run
       (runTraceMoves r (ms₀ ++ pre))).1 = some st)
-    (hns : st.ns ≠ TripleRatchet.u32Max)
-    (hpost : MovesFrom InvisibleNoEffect
+    (hns : st.ns ≠ TripleRatchet.u32Max) (hpost : MovesFrom InvisibleNoEffect
       ((Move.encrypt p stateIdx cLen ((runTraceMoves r (ms₀ ++ pre)).length + 2) wrap).next
         (runTraceMoves r (ms₀ ++ pre))) post)
-    (hqp : q ≠ p)
-    (hc₀ : PureCRecRel interpretation r S g ms₀ q b) :
+    (hqp : q ≠ p) (hc₀ : PureCRecRel interpretation r S g ms₀ q b) :
     PureCRecRel interpretation r S g
       (ms₀ ++ (pre ++ .encrypt p stateIdx cLen ((runTraceMoves r (ms₀ ++ pre)).length + 2) wrap :: post))
       q b := by
   have hq1 : XplQuiet.QuietExt (runTraceMoves r ms₀) (runTraceMoves r (ms₀ ++ pre)) := by
     rw [TR.runTrace_append]
     exact XplQuiet.quietExt_of_movesFrom _ pre (movesFrom_mono (fun _ _ h => h.2) _ _ hpre)
-  have hc₁ : PureCRecRel interpretation r S g (ms₀ ++ pre) q b :=
-    XplQuiet.quiet_pureCRecRel hq1 hc₀
+  have hc₁ : PureCRecRel interpretation r S g (ms₀ ++ pre) q b := XplQuiet.quiet_pureCRecRel hq1 hc₀
   have htr_enc : runTraceMoves r
       ((ms₀ ++ pre) ++ [.encrypt p stateIdx cLen ((runTraceMoves r (ms₀ ++ pre)).length + 2) wrap]) =
       encTr (runTraceMoves r (ms₀ ++ pre)) p stateIdx cLen st := by
@@ -406,19 +388,16 @@ theorem snd_frame_other {interpretation : ExternInterpretation} {r : ProtocolSet
           rw [ht_q] at h; exact h
         refine ⟨hq_mem, rec_q, st_q, stateIdx_q, hb,
           by rw [htr_enc, getLocalState_fst_encTr_of_lt _ _ _ _ _ _ hlt_q]; exact hst_q,
-          by rw [htr_enc]; exact isCurrentSnapshot_encTr_of_ne _ p q stateIdx cLen st st_q
-              stateIdx_q hqp ht_q hcur_q,
+          by rw [htr_enc]; exact isCurrentSnapshot_encTr_of_ne _ p q stateIdx cLen st st_q stateIdx_q hqp ht_q hcur_q,
           hrel_q, ?_, hcanon_q, hks_q, hnd_q⟩
         intro c hc k hk
         obtain ⟨pk, rIdx, srcIdx, skIdx, seed, hlog, hsu, hru, hgam⟩ := hsk_q c hc k hk
         have hsk_lt : skIdx < (runTraceMoves r (ms₀ ++ pre)).length := by
-          have h := DY.Trace.at?_eq_some_implies_length_le (EntryT := TREntry)
-            (runTraceMoves r (ms₀ ++ pre)) skIdx
+          have h := DY.Trace.at?_eq_some_implies_length_le (EntryT := TREntry) (runTraceMoves r (ms₀ ++ pre)) skIdx
           have hlog' := hlog
           rw [DY.Trace.EventLoggedAt_eq_1] at hlog'
           rw [hlog'] at h; exact h
-        exact ⟨pk, rIdx, srcIdx, skIdx, seed,
-          by rw [htr_enc, eventLoggedAt_encTr_of_lt _ _ _ _ _ hsk_lt]; exact hlog,
+        exact ⟨pk, rIdx, srcIdx, skIdx, seed, by rw [htr_enc, eventLoggedAt_encTr_of_lt _ _ _ _ _ hsk_lt]; exact hlog,
           by rw [htr_enc, skippedKeyUsedB_encTr]; exact hsu,
           by rw [htr_enc, receiverKeyUsedB_encTr]; exact hru,
           hgam⟩
@@ -428,8 +407,7 @@ theorem snd_frame_other {interpretation : ExternInterpretation} {r : ProtocolSet
         hrc, hs1, hs2, hget_q, hcur_q, hinit_q, hpeer_q, hek, hct, hrest⟩ := hpend₁
       have ht_q := TR.FreshSigma.at?_eq_some_of_getLocalState_some hget_q
       have hlt_q : stateIdx_q < (runTraceMoves r (ms₀ ++ pre)).length := by
-        have h := DY.Trace.at?_eq_some_implies_length_le (EntryT := StEntry)
-          (runTraceMoves r (ms₀ ++ pre)) stateIdx_q
+        have h := DY.Trace.at?_eq_some_implies_length_le (EntryT := StEntry) (runTraceMoves r (ms₀ ++ pre)) stateIdx_q
         rw [ht_q] at h; exact h
       have hek_lt : ekIdx < (runTraceMoves r (ms₀ ++ pre)).length := by
         simp only [DY.Trace.getMessageSentAt_eq_1] at hek
@@ -445,8 +423,7 @@ theorem snd_frame_other {interpretation : ExternInterpretation} {r : ProtocolSet
         · have h := DY.Trace.at?_eq_some_implies_length_le (EntryT := DY.Network.ExecEntryT)
             (runTraceMoves r (ms₀ ++ pre)) ctIdx
           rw [hat] at h; exact h
-      refine ⟨sess, sc, remote, items, kpk, st_q, stateIdx_q, ekIdx, ctIdx, ek, ct,
-        hrc, hs1, hs2,
+      refine ⟨sess, sc, remote, items, kpk, st_q, stateIdx_q, ekIdx, ctIdx, ek, ct, hrc, hs1, hs2,
         by rw [htr_enc, getLocalState_fst_encTr_of_lt _ _ _ _ _ _ hlt_q]; exact hget_q,
         by rw [htr_enc]; exact isCurrentSnapshot_encTr_of_ne _ p r.alice stateIdx cLen st st_q
             stateIdx_q hqp ht_q hcur_q,
@@ -472,21 +449,18 @@ theorem snd_frame_other {interpretation : ExternInterpretation} {r : ProtocolSet
 
 theorem clean_sendGhost {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool} {g : Ghost} {ms : List Move}
-    {τ : List MachineEvent} (pt coins : HwBytes)
-    (hc : Clean interpretation r S who ok g ms τ) :
+    {τ : List MachineEvent} (pt coins : HwBytes) (hc : Clean interpretation r S who ok g ms τ) :
     Clean interpretation r S who ok (sendGhost g (runTraceMoves r ms).length pt coins) ms τ := by
   have hga : CBadGammaAgree interpretation S g
       (sendGhost g (runTraceMoves r ms).length pt coins) (runTraceMoves r ms).length :=
-    fun _ hb => gamma'_setSendAddr_updateFreshAt₂_of_stampsLt
-      (pt := pt) (coins := coins) (addr := []) hb
+    fun _ hb => gamma'_setSendAddr_updateFreshAt₂_of_stampsLt (pt := pt) (coins := coins) (addr := []) hb
   refine ⟨⟨matchedPrefix_sendGhost hc.matched pt coins, hc.1.2⟩, fun hd => ?_⟩
   exact hc.not_readCollision (cbadG2_readCollision_transfer_back hga
     (cbadG2_stamps_of_matched_take hc.matched (Nat.le_refl _)) hd)
 
 theorem clean_sendPendingGhost {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool} {g : Ghost} {ms : List Move}
-    {τ : List MachineEvent} (pt coins : HwBytes)
-    (hc : Clean interpretation r S who ok g ms τ) :
+    {τ : List MachineEvent} (pt coins : HwBytes) (hc : Clean interpretation r S who ok g ms τ) :
     Clean interpretation r S who ok (sendPendingGhost g (runTraceMoves r ms).length pt coins) ms τ := by
   have hga : CBadGammaAgree interpretation S g
       (sendPendingGhost g (runTraceMoves r ms).length pt coins) (runTraceMoves r ms).length :=
@@ -497,8 +471,7 @@ theorem clean_sendPendingGhost {interpretation : ExternInterpretation} {r : Prot
     (cbadG2_stamps_of_matched_take hc.matched (Nat.le_refl _)) hd)
 
 theorem snd_not_readColMove_encryptAbort {interpretation : ExternInterpretation} {r : ProtocolSetup}
-    {S : OpaqueSymbolSemantics} {g : Ghost} {p : Participant} {stateIdx : Nat}
-    (pre : List Move) (e : MachineEvent) :
+    {S : OpaqueSymbolSemantics} {g : Ghost} {p : Participant} {stateIdx : Nat} (pre : List Move) (e : MachineEvent) :
     ¬ MoveReadsCollidingMsg interpretation r S g pre e (.encryptAbort p stateIdx) :=
   fun h => nomatch h
 
@@ -510,23 +483,15 @@ theorem snd_not_readColMove_encrypt {interpretation : ExternInterpretation} {r :
 
 theorem snd_clean_snoc {interpretation : ExternInterpretation} {r₀ : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool} {g : Ghost} {ms : List Move} {m : Move}
-    {p : Participant} {pt : HwBytes} {τ evs : List MachineEvent}
-    (hc : Clean interpretation r₀ S who ok g ms τ)
-    (hrun : ModelRun r₀ (ms ++ [m]))
-    (hparty : m.party? = some p)
-    (hwho : who[(callStarts τ).length]? = some p)
-    (hpath_none : m.prekeyPath? = none)
-    (hnot_rej : ∀ ds, m ≠ .reject ds)
+    {p : Participant} {pt : HwBytes} {τ evs : List MachineEvent} (hc : Clean interpretation r₀ S who ok g ms τ)
+    (hrun : ModelRun r₀ (ms ++ [m])) (hparty : m.party? = some p) (hwho : who[(callStarts τ).length]? = some p)
+    (hpath_none : m.prekeyPath? = none) (hnot_rej : ∀ ds, m ≠ .reject ds)
     (hno_alice : (eventIdx isAliceDone (runTraceMoves r₀ ms) (m.next (runTraceMoves r₀ ms))).isSome = false)
-    (hcs : callStarts evs = [.pt pt])
-    (hnorecv : ∀ v ∈ m.vis (runTraceMoves r₀ ms), v.kind ≠ .recv)
-    (hnoAcc : ∀ e ∈ evs, ∀ q, e ≠ .accept q)
-    (hnoCol : ∀ pre e, ¬ MoveReadsCollidingMsg interpretation r₀ S g pre e m)
-    (hevs : List.Forall₂ (EventMatchesEntry interpretation r₀ S g) evs
-      (m.vis (runTraceMoves r₀ ms))) :
+    (hcs : callStarts evs = [.pt pt]) (hnorecv : ∀ v ∈ m.vis (runTraceMoves r₀ ms), v.kind ≠ .recv)
+    (hnoAcc : ∀ e ∈ evs, ∀ q, e ≠ .accept q) (hnoCol : ∀ pre e, ¬ MoveReadsCollidingMsg interpretation r₀ S g pre e m)
+    (hevs : List.Forall₂ (EventMatchesEntry interpretation r₀ S g) evs (m.vis (runTraceMoves r₀ ms))) :
     Clean interpretation r₀ S who ok g (ms ++ [m]) (τ ++ evs) := by
-  refine ⟨explains_snoc_send hc.matched hc.1.2 hrun hparty hwho hpath_none hnot_rej
-      hno_alice hcs hnorecv hevs,
+  refine ⟨explains_snoc_send hc.matched hc.1.2 hrun hparty hwho hpath_none hnot_rej hno_alice hcs hnorecv hevs,
     not_readCollision_append_noAccept hc.not_readCollision hnoAcc ?_⟩
   intro m' hm' pre e
   simp only [List.mem_singleton] at hm'

@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import ProofLib.VDec.Extract.MonadicSound
+public import ProofLib.VDec.Extract.MProgTheory
 public import ProofLib.VDec.Extract.StateBridge
 import ProofLib.Sep.Tactics
 public meta import Lean
@@ -22,7 +23,7 @@ public meta import ProofLib.VDec.Lift.AbiBridge
 
 - **Layer / Role**: Untrusted verification infrastructure (`Role::Proof`, `0` TCB edits).
 - **Purpose**: Bridges `MProgOk` and `evalMProgPure` over `evalMonadicFuel` directly to
-  `VDec.IR.IRFnOk` and `Carbon.AbiCallOk` via `VDec.Lift.liftFnAtom_abi_sound`.
+  `VDec.IR.IRFnOk` and `AtomSep.AbiCallOk` via `VDec.Lift.liftFnAtom_abi_sound`.
   Supports arbitrary `argCount ≤ 8`, `retCount ≤ 2`, arbitrary escaped stack `fn.allocas`
   (automatically allocating `allocasToRWRegions` on entry and reclaiming them on exit),
   arbitrary callee environments (`CalleeEnv`), `x8`-`sret` indirect-result ABI conventions,
@@ -35,7 +36,7 @@ set_option autoImplicit false
 
 namespace VDec.Extract
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift
 
 /-- Resolve `xs[i]? = some ?entryBin` to `xs[i]? = some xs[i]!` using only a ground
     `xs[i]?.isSome = true` check (avoiding unsolved-metavariable failures with `by decide`). -/
@@ -84,7 +85,7 @@ private theorem fn_allocas_pos_of_checkFnDecompiled
         by_cases hOff0 : (entryMb.startOff != 0) = true
         · simp [hOff0] at hlift
         · simp only [Bool.eq_false_iff.mpr hOff0, Bool.false_eq_true, ↓reduceIte] at hlift
-          by_cases hEchk : checkEntryBin entryBin = true
+          by_cases hEchk : checkEntryBin entryBin hints.layout.numStackArgs = true
           · simp only [hEchk, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hlift
             cases h3 : liftFnBlocks m hints 0 m.blocks with
             | none => simp [h3] at hlift
@@ -493,7 +494,145 @@ theorem irFnOkAlloca_of_evalMonadicFuel_sret {fn : IRFn} {callees : CalleeEnv}
         (fun rv _ => bupd_intro _)
         (fun _ => by cases fn.allocas <;> exact Entails.rfl)
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for general monadic `LowIR` functions
+/-- General mixed GPR & FP/SIMD entry-location variant of `irFnOk_of_evalMonadicFuel`. -/
+theorem irFnOk_of_evalMonadicFuel_locs {fn : IRFn} {callees : CalleeEnv}
+    {locs : List (Loc × Ty)} {retCount : Nat} {abiSpec : AbiSpec}
+    {roOf : MachineRegs → List SepRegion}
+    {rwIn : MachineRegs → List RWRegion}
+    {frameIn : MachineRegs → SepProp}
+    {fuelOf : MachineRegs → Nat}
+    (hvalid : validUniqueEntryLocs locs = true := by decide)
+    (hpre : ∀ rb : MachineRegs,
+      abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
+    (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
+      MProgOk callees (roOf rb)
+        (allocaTailPost ab fn.allocas
+          (abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount))
+        (evalMonadicFuel fn callees.symAddr ab (fuelOf rb) fn.entry
+          (readEntryLocVals rb locs))
+        (allocasToRWRegions ab fn.allocas 0 ++ rwIn rb)
+        (frameIn rb)
+        (fun rv _ => abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount rv ∗
+          allocasUninit ab fn.allocas 0)
+        (allocaTailReclaim ab fn.allocas)) :
+    IRFnOk fn callees (abiCallSpecLocs locs retCount abiSpec) := by
+  intro ab args
+  simp only [abiCallSpecLocs, abiCallPreLocs]
+  cases hpack : packEntryLocVals {} locs args with
+  | none =>
+      simp only [Option.elim]
+      exact .pure_left fun h => False.elim h
+  | some rb =>
+      simp only [Option.elim]
+      have hargs := packEntryLocVals_readEntryLocVals_inv hvalid hpack
+      subst hargs
+      have hEntry :
+          abiSpec.pre rb ∗ allocasUninit ab fn.allocas 0 ⊢
+            |==> (rwRegionsOwn (allocasToRWRegions ab fn.allocas 0 ++ rwIn rb) ∗
+              regionsOwn (roOf rb) ∗ frameIn rb) := by
+        rw [rwRegionsOwn_append]
+        have h1 := sepConj_mono (hpre rb) (allocasUninit_to_rwRegionsOwn ab fn.allocas 0)
+        exact Entails.trans h1 (Entails.trans (bupd_frame_r _ _) (bupd_mono (by sep_perm)))
+      refine .bupd hEntry ?_
+      exact evalMonadicFuel_sound_tail (hmprog rb ab)
+        (fun rv _ => bupd_intro _)
+        (fun _ => by cases fn.allocas <;> exact Entails.rfl)
+
+/-- General mixed GPR & FP/SIMD entry-location variant of `irFnOkAlloca_of_evalMonadicFuel`. -/
+theorem irFnOkAlloca_of_evalMonadicFuel_locs {fn : IRFn} {callees : CalleeEnv}
+    {locs : List (Loc × Ty)} {retCount : Nat} {abiSpec : AbiSpec}
+    {roOf : MachineRegs → List SepRegion}
+    {rwIn : MachineRegs → List RWRegion}
+    {frameIn : MachineRegs → SepProp}
+    {fuelOf : MachineRegs → Nat}
+    (hvalid : validUniqueEntryLocs locs = true := by decide)
+    (hpre : ∀ rb : MachineRegs,
+      abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
+    (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
+      AllocaBaseOk fn.allocas ab →
+      CallerRWDisjointAlloca (rwIn rb) fn.allocas ab →
+      MProgOk callees (roOf rb)
+        (allocaTailPost ab fn.allocas
+          (abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount))
+        (evalMonadicFuel fn callees.symAddr ab (fuelOf rb) fn.entry
+          (readEntryLocVals rb locs))
+        (allocasToRWRegions ab fn.allocas 0 ++ rwIn rb)
+        (frameIn rb)
+        (fun rv _ => abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount rv ∗
+          allocasUninit ab fn.allocas 0)
+        (allocaTailReclaim ab fn.allocas)) :
+    IRFnOkAlloca fn callees (abiCallSpecLocs locs retCount abiSpec) := by
+  intro ab args hab
+  simp only [abiCallSpecLocs, abiCallPreLocs]
+  cases hpack : packEntryLocVals {} locs args with
+  | none =>
+      simp only [Option.elim]
+      exact .pure_left fun h => False.elim h
+  | some rb =>
+      simp only [Option.elim]
+      have hargs := packEntryLocVals_readEntryLocVals_inv hvalid hpack
+      subst hargs
+      have hEntry :
+          abiSpec.pre rb ∗ allocasUninit ab fn.allocas 0 ⊢
+            |==> (rwRegionsOwn (allocasToRWRegions ab fn.allocas 0 ++ rwIn rb) ∗
+              regionsOwn (roOf rb) ∗ frameIn rb) := by
+        rw [rwRegionsOwn_append]
+        have h1 := sepConj_mono (hpre rb) (allocasUninit_to_rwRegionsOwn ab fn.allocas 0)
+        exact Entails.trans h1 (Entails.trans (bupd_frame_r _ _) (bupd_mono (by sep_perm)))
+      refine .bupd hEntry ?_
+      exact evalMonadicFuel_sound_tail
+        (MProgOk.extract_caller_rw_disjoint_append (fun hdisj => hmprog rb ab hab hdisj))
+        (fun rv _ => bupd_intro _)
+        (fun _ => by cases fn.allocas <;> exact Entails.rfl)
+
+/-- Alignment-agnostic general entry-location variant of `irFnOkAllocaBounds_of_evalMonadicFuel`. -/
+theorem irFnOkAllocaBounds_of_evalMonadicFuel_locs {fn : IRFn} {callees : CalleeEnv}
+    {locs : List (Loc × Ty)} {retCount : Nat} {abiSpec : AbiSpec}
+    {roOf : MachineRegs → List SepRegion}
+    {rwIn : MachineRegs → List RWRegion}
+    {frameIn : MachineRegs → SepProp}
+    {fuelOf : MachineRegs → Nat}
+    (hvalid : validUniqueEntryLocs locs = true := by decide)
+    (hpre : ∀ rb : MachineRegs,
+      abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
+    (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
+      AllocaBaseBoundsOk fn.allocas ab →
+      CallerRWDisjointAlloca (rwIn rb) fn.allocas ab →
+      MProgOk callees (roOf rb)
+        (allocaTailPost ab fn.allocas
+          (abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount))
+        (evalMonadicFuel fn callees.symAddr ab (fuelOf rb) fn.entry
+          (readEntryLocVals rb locs))
+        (allocasToRWRegions ab fn.allocas 0 ++ rwIn rb)
+        (frameIn rb)
+        (fun rv _ => abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount rv ∗
+          allocasUninit ab fn.allocas 0)
+        (allocaTailReclaim ab fn.allocas)) :
+    IRFnOkAllocaBounds fn callees (abiCallSpecLocs locs retCount abiSpec) := by
+  intro ab args hab
+  simp only [abiCallSpecLocs, abiCallPreLocs]
+  cases hpack : packEntryLocVals {} locs args with
+  | none =>
+      simp only [Option.elim]
+      exact .pure_left fun h => False.elim h
+  | some rb =>
+      simp only [Option.elim]
+      have hargs := packEntryLocVals_readEntryLocVals_inv hvalid hpack
+      subst hargs
+      have hEntry :
+          abiSpec.pre rb ∗ allocasUninit ab fn.allocas 0 ⊢
+            |==> (rwRegionsOwn (allocasToRWRegions ab fn.allocas 0 ++ rwIn rb) ∗
+              regionsOwn (roOf rb) ∗ frameIn rb) := by
+        rw [rwRegionsOwn_append]
+        have h1 := sepConj_mono (hpre rb) (allocasUninit_to_rwRegionsOwn ab fn.allocas 0)
+        exact Entails.trans h1 (Entails.trans (bupd_frame_r _ _) (bupd_mono (by sep_perm)))
+      refine .bupd hEntry ?_
+      exact evalMonadicFuel_sound_tail
+        (MProgOk.extract_caller_rw_disjoint_append (fun hdisj => hmprog rb ab hab hdisj))
+        (fun rv _ => bupd_intro _)
+        (fun _ => by cases fn.allocas <;> exact Entails.rfl)
+
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for general monadic `LowIR` functions
     (supports arbitrary escaped `fn.allocas`, direct/indirect calls, tail calls, and loops). -/
 theorem liftFnAtom_monadic_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -516,7 +655,7 @@ theorem liftFnAtom_monadic_sound
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -563,7 +702,7 @@ theorem liftFnAtom_monadic_sound_tail
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
     (hcallees : CalleeAbiEnvTail onExit atom pl ctx hints.layout.maxCalleeStack
-      (hints.layout.frameSize + hints.layout.maxCalleeStack) m.symSigs callees m.sretSyms)
+      (hints.layout.frameSize + hints.layout.maxCalleeStack) m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -610,7 +749,7 @@ theorem liftFnAtom_monadic_sound_ctx
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       ctx ∗ abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -665,7 +804,7 @@ theorem liftFnAtom_monadic_sound_alloca
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -716,7 +855,7 @@ theorem liftFnAtom_monadic_sound_alloca_bounds
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -764,7 +903,7 @@ theorem liftFnAtom_monadic_sound_ctx_alloca
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       ctx ∗ abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -822,7 +961,7 @@ theorem liftFnAtom_monadic_sound_withMaxCalleeStack
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -870,7 +1009,7 @@ theorem liftFnAtom_monadic_sound_withMaxCalleeStack_tail
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
     (hcallees : CalleeAbiEnvTail onExit atom pl ctx mcs (hints.layout.frameSize + mcs)
-      m.symSigs callees m.sretSyms)
+      m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -915,7 +1054,7 @@ theorem liftFnAtom_monadic_sound_withMaxCalleeStack_ctx
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       ctx ∗ abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -969,7 +1108,7 @@ theorem liftFnAtom_monadic_sound_withMaxCalleeStack_alloca
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -991,7 +1130,8 @@ theorem liftFnAtom_monadic_sound_withMaxCalleeStack_alloca
     (hnonnull : ({ hints.layout with maxCalleeStack := mcs } : FrameLayout).allAllocasNonNull = true :=
       by first
         | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by omega)
-        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by omega)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_zero _ _ (by decide)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by dsimp only; omega)
         | decide)
     (hcallAddr : CalleeAddrOk onExit ctx mcs callees.hasCallAddr :=
       by intro _ _ _ _ h; exact False.elim h) :
@@ -1022,7 +1162,7 @@ theorem liftFnAtom_monadic_sound_withMaxCalleeStack_alloca_bounds
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -1043,7 +1183,8 @@ theorem liftFnAtom_monadic_sound_withMaxCalleeStack_alloca_bounds
     (hnonnull : ({ hints.layout with maxCalleeStack := mcs } : FrameLayout).allAllocasNonNull = true :=
       by first
         | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by omega)
-        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by omega)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_zero _ _ (by decide)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by dsimp only; omega)
         | decide)
     (hcallAddr : CalleeAddrOk onExit ctx mcs callees.hasCallAddr :=
       by intro _ _ _ _ h; exact False.elim h) :
@@ -1074,7 +1215,7 @@ theorem liftFnAtom_monadic_sound_withMaxCalleeStack_ctx_alloca
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       ctx ∗ abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -1096,7 +1237,8 @@ theorem liftFnAtom_monadic_sound_withMaxCalleeStack_ctx_alloca
     (hnonnull : ({ hints.layout with maxCalleeStack := mcs } : FrameLayout).allAllocasNonNull = true :=
       by first
         | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by omega)
-        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by omega)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_zero _ _ (by decide)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by dsimp only; omega)
         | decide)
     (hcallAddr : CalleeAddrOk onExit ctx mcs callees.hasCallAddr :=
       by intro _ _ _ _ h; exact False.elim h) :
@@ -1193,7 +1335,7 @@ theorem liftFnAtom_monadic_sound_alloca_materialized
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64)
@@ -1245,7 +1387,7 @@ theorem liftFnAtom_monadic_sound_ctx_alloca_materialized
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       ctx ∗ abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64)
@@ -1305,7 +1447,7 @@ theorem liftFnAtom_monadic_sound_withMaxCalleeStack_alloca_materialized
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64)
@@ -1329,7 +1471,8 @@ theorem liftFnAtom_monadic_sound_withMaxCalleeStack_alloca_materialized
     (hnonnull : ({ hints.layout with maxCalleeStack := mcs } : FrameLayout).allAllocasNonNull = true :=
       by first
         | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by omega)
-        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by omega)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_zero _ _ (by decide)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by dsimp only; omega)
         | decide)
     (hcallAddr : CalleeAddrOk onExit ctx mcs callees.hasCallAddr :=
       by intro _ _ _ _ h; exact False.elim h) :
@@ -1361,7 +1504,7 @@ theorem liftFnAtom_monadic_sound_withMaxCalleeStack_ctx_alloca_materialized
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       ctx ∗ abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64)
@@ -1385,7 +1528,8 @@ theorem liftFnAtom_monadic_sound_withMaxCalleeStack_ctx_alloca_materialized
     (hnonnull : ({ hints.layout with maxCalleeStack := mcs } : FrameLayout).allAllocasNonNull = true :=
       by first
         | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by omega)
-        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by omega)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_zero _ _ (by decide)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by dsimp only; omega)
         | decide)
     (hcallAddr : CalleeAddrOk onExit ctx mcs callees.hasCallAddr :=
       by intro _ _ _ _ h; exact False.elim h) :
@@ -1540,7 +1684,7 @@ theorem liftFnAtom_monadic_sound_alloca_va
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -1589,7 +1733,7 @@ theorem liftFnAtom_monadic_sound_ctx_alloca_va
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       ctx ∗ abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -1646,7 +1790,7 @@ theorem liftFnAtom_monadic_sound_withMaxCalleeStack_alloca_va
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -1695,7 +1839,7 @@ theorem liftFnAtom_monadic_sound_withMaxCalleeStack_ctx_alloca_va
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       ctx ∗ abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -1752,7 +1896,7 @@ theorem liftFnAtom_monadic_sound_alloca_va_materialized
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64)
@@ -1803,7 +1947,7 @@ theorem liftFnAtom_monadic_sound_ctx_alloca_va_materialized
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       ctx ∗ abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64)
@@ -1839,7 +1983,7 @@ theorem liftFnAtom_monadic_sound_ctx_alloca_va_materialized
       roOf rwIn frameIn fuelOf hctx hdec hall64 hentryBin hlocs hrets hstack honly'
       hcallees hpre hmprog harg hret hcallAddr)
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for `x8`-`sret` monadic `LowIR` functions. -/
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for `x8`-`sret` monadic `LowIR` functions. -/
 theorem liftFnAtom_monadic_sret_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
@@ -1861,7 +2005,7 @@ theorem liftFnAtom_monadic_sret_sound
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRetsSret argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -1906,7 +2050,7 @@ theorem liftFnAtom_monadic_sret_sound_ctx
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRetsSret argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       ctx ∗ abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -1961,7 +2105,7 @@ theorem liftFnAtom_monadic_sret_sound_alloca
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRetsSret argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -2010,7 +2154,7 @@ theorem liftFnAtom_monadic_sret_sound_alloca_bounds
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRetsSret argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -2058,7 +2202,7 @@ theorem liftFnAtom_monadic_sret_sound_ctx_alloca
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRetsSret argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       ctx ∗ abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -2117,7 +2261,7 @@ theorem liftFnAtom_monadic_sret_void_sound
     (hrets : hints.retRegs = abiRetRegs 0 := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRetsSret argCount 0 abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -2161,7 +2305,7 @@ theorem liftFnAtom_monadic_sret_sound_withMaxCalleeStack
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRetsSret argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -2206,7 +2350,7 @@ theorem liftFnAtom_monadic_sret_sound_withMaxCalleeStack_ctx
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRetsSret argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       ctx ∗ abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -2260,7 +2404,7 @@ theorem liftFnAtom_monadic_sret_sound_withMaxCalleeStack_alloca
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRetsSret argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -2282,7 +2426,8 @@ theorem liftFnAtom_monadic_sret_sound_withMaxCalleeStack_alloca
     (hnonnull : ({ hints.layout with maxCalleeStack := mcs } : FrameLayout).allAllocasNonNull = true :=
       by first
         | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by omega)
-        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by omega)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_zero _ _ (by decide)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by dsimp only; omega)
         | decide)
     (hcallAddr : CalleeAddrOk onExit ctx mcs callees.hasCallAddr :=
       by intro _ _ _ _ h; exact False.elim h) :
@@ -2313,7 +2458,7 @@ theorem liftFnAtom_monadic_sret_sound_withMaxCalleeStack_alloca_bounds
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRetsSret argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -2334,7 +2479,8 @@ theorem liftFnAtom_monadic_sret_sound_withMaxCalleeStack_alloca_bounds
     (hnonnull : ({ hints.layout with maxCalleeStack := mcs } : FrameLayout).allAllocasNonNull = true :=
       by first
         | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by omega)
-        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by omega)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_zero _ _ (by decide)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by dsimp only; omega)
         | decide)
     (hcallAddr : CalleeAddrOk onExit ctx mcs callees.hasCallAddr :=
       by intro _ _ _ _ h; exact False.elim h) :
@@ -2365,7 +2511,7 @@ theorem liftFnAtom_monadic_sret_sound_withMaxCalleeStack_ctx_alloca
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRetsSret argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       ctx ∗ abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -2387,7 +2533,8 @@ theorem liftFnAtom_monadic_sret_sound_withMaxCalleeStack_ctx_alloca
     (hnonnull : ({ hints.layout with maxCalleeStack := mcs } : FrameLayout).allAllocasNonNull = true :=
       by first
         | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by omega)
-        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by omega)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_zero _ _ (by decide)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by dsimp only; omega)
         | decide)
     (hcallAddr : CalleeAddrOk onExit ctx mcs callees.hasCallAddr :=
       by intro _ _ _ _ h; exact False.elim h) :
@@ -2428,7 +2575,7 @@ theorem liftFnAtom_monadic_sret_void_sound_withMaxCalleeStack
     (hrets : hints.retRegs = abiRetRegs 0 := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRetsSret argCount 0 abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -2473,7 +2620,7 @@ theorem liftFnAtom_monadic_sret_void_sound_withMaxCalleeStack_alloca
     (hrets : hints.retRegs = abiRetRegs 0 := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRetsSret argCount 0 abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -2494,7 +2641,8 @@ theorem liftFnAtom_monadic_sret_void_sound_withMaxCalleeStack_alloca
     (hnonnull : ({ hints.layout with maxCalleeStack := mcs } : FrameLayout).allAllocasNonNull = true :=
       by first
         | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by omega)
-        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by omega)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_zero _ _ (by decide)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by dsimp only; omega)
         | decide)
     (hcallAddr : CalleeAddrOk onExit ctx mcs callees.hasCallAddr :=
       by intro _ _ _ _ h; exact False.elim h) :
@@ -2763,7 +2911,7 @@ theorem irFnOk_of_evalMProgPure_sret_void {fn : IRFn} {callees : CalleeEnv}
       simp only [abiCallPostSret, ← hargs, hregs]
       sep_perm
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for call-free (`retCount = 1`)
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for call-free (`retCount = 1`)
     functions with arbitrary escaped stack `fn.allocas` via `evalMProgPure`. -/
 theorem liftFnAtom_mprogPure_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -2806,7 +2954,7 @@ theorem liftFnAtom_mprogPure_sound
     argCount 1 hctx hdec hall64 hentryBin hlocs hrets rfl honly
     calleeAbiEnv_empty (irFnOk_of_evalMProgPure harg heval) (by decide)
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for call-free void (`retCount = 0`)
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for call-free void (`retCount = 0`)
     functions with arbitrary escaped stack `fn.allocas` via `evalMProgPure`. -/
 theorem liftFnAtom_mprogPure_void_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -2848,7 +2996,7 @@ theorem liftFnAtom_mprogPure_void_sound
     argCount 0 hctx hdec hall64 hentryBin hlocs hrets rfl honly
     calleeAbiEnv_empty (irFnOk_of_evalMProgPure_void harg heval) (by decide)
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for call-free relational 2-register
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for call-free relational 2-register
     (`x0`, `x1`) functions with arbitrary escaped stack `fn.allocas` via `evalMProgPure`. -/
 theorem liftFnAtom_mprogPure_pairRel_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -2892,7 +3040,7 @@ theorem liftFnAtom_mprogPure_pairRel_sound
     argCount 2 hctx hdec hall64 hentryBin hlocs hrets rfl honly
     calleeAbiEnv_empty (irFnOk_of_evalMProgPure_pairRel harg heval) (by decide)
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for call-free `x8`-`sret` void
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for call-free `x8`-`sret` void
     (`retCount = 0`) functions with arbitrary escaped stack `fn.allocas` via `evalMProgPure`. -/
 theorem liftFnAtom_mprogPure_sret_void_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -3111,7 +3259,7 @@ theorem irFnOkAllocaBounds_of_evalMProgPure_disjoint {fn : IRFn} {callees : Call
       simp only [abiCallPost, ← hargs, hregs]
       exact pure_sepConj_intro_left trivial (by sep_perm)
 
-/-- End-to-end disjointness- and VA-bound-aware `CodeAtom` → `Carbon.AbiCallOk` soundness for
+/-- End-to-end disjointness- and VA-bound-aware `CodeAtom` → `AtomSep.AbiCallOk` soundness for
     call-free (`retCount = 1`) functions with arbitrary escaped stack `fn.allocas` via
     `evalMProgPure_sound_disjoint`. Requires NO `allAllocasNonNull` — works even for leaf
     functions with `maxCalleeStack = 0` and an escaped `alloca` at `sp + 0`. -/
@@ -3292,7 +3440,7 @@ theorem liftFnAtom_monadic_abi7
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets 7 retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -3336,7 +3484,7 @@ theorem liftFnAtom_monadic_abi8
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets 8 retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -3414,6 +3562,64 @@ theorem mprog_tailCall_ro_rw_frame_post {callees : CalleeEnv}
   simp only [tailPreWith]
   sep_perm
 
+/-- Indirect tail-call step helper for `rw = []`, `ro = []`, `tailReclaim = none` (used by `mprog_call`). -/
+theorem mprog_tailCallIndirect_frame {callees : CalleeEnv}
+    {tailPost : List Val → SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val}
+    {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ R))
+    (hret : ∀ rv : List Val, spec.post args rv ∗ R ⊢ tailPost rv)
+    (hsret : spec.isSret = false := by rfl) :
+    MProgOk callees [] tailPost (.tailCallIndirect target args) [] P Q none := by
+  refine MProgOk.tailCallIndirect hcall ?_ (fun rv => Entails.trans (hret rv) (bupd_intro _)) hsret
+  simp only [rwRegionsOwn, regionsOwn, emp_sepConj, tailPreWith]
+  exact hpre
+
+/-- Indirect tail-call step helper for `rw = []`, `ro = []`, `tailReclaim = none` with reduced
+    postcondition (used by `mprog_call`). -/
+theorem mprog_tailCallIndirect_frame_post {callees : CalleeEnv}
+    {tailPost : List Val → SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val}
+    {P R : SepProp} {postP : List Val → SepProp} {Q : α → List RWRegion → SepProp}
+    {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ R))
+    (hpostEq : ∀ rv : List Val, spec.post args rv = postP rv)
+    (hret : ∀ rv : List Val, postP rv ∗ R ⊢ tailPost rv)
+    (hsret : spec.isSret = false := by rfl) :
+    MProgOk callees [] tailPost (.tailCallIndirect target args) [] P Q none := by
+  refine MProgOk.tailCallIndirect hcall ?_
+    (fun rv => by rw [hpostEq rv]; exact Entails.trans (hret rv) (bupd_intro _)) hsret
+  simp only [rwRegionsOwn, regionsOwn, emp_sepConj, tailPreWith]
+  exact hpre
+
+/-- Indirect tail-call step helper for arbitrary `rw`/`ro` and `tailReclaim = none` with reduced
+    postcondition: frames `P` against `spec.pre args` and forwards `rwRegionsOwn rw ∗ regionsOwn ro`
+    into the tail frame (used by `mprog_call`). -/
+theorem mprog_tailCallIndirect_ro_rw_frame_post {callees : CalleeEnv}
+    {ro : List SepRegion}
+    {tailPost : List Val → SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val}
+    {rw : List RWRegion} {P R : SepProp} {postP : List Val → SepProp}
+    {Q : α → List RWRegion → SepProp}
+    {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ R))
+    (hpostEq : ∀ rv : List Val, spec.post args rv = postP rv)
+    (hret : ∀ rv : List Val, postP rv ∗ (rwRegionsOwn rw ∗ regionsOwn ro ∗ R) ⊢ tailPost rv)
+    (hsret : spec.isSret = false := by rfl) :
+    MProgOk callees ro tailPost (.tailCallIndirect target args) rw P Q none := by
+  refine MProgOk.tailCallIndirect (R := rwRegionsOwn rw ∗ regionsOwn ro ∗ R) hcall ?_
+    (fun rv => by rw [hpostEq rv]; exact Entails.trans (hret rv) (bupd_intro _)) hsret
+  refine Entails.trans (sepConj_mono_right (rwRegionsOwn rw) (sepConj_mono_right (regionsOwn ro) hpre)) ?_
+  refine Entails.trans (sepConj_mono_right (rwRegionsOwn rw) (bupd_frame_l _ _)) ?_
+  refine Entails.trans (bupd_frame_l _ _) ?_
+  refine bupd_mono ?_
+  simp only [tailPreWith]
+  sep_perm
+
 /-- Rewrite helper for `mprog_call` pre-framing (`pre1 = pre2`). -/
 theorem mprog_bupd_pre_rw {P pre1 pre2 R : SepProp}
     (hEq : pre1 = pre2) (h : P ⊢ |==> (pre2 ∗ R)) :
@@ -3424,12 +3630,12 @@ namespace CallMeta
 
 open Lean Meta Elab Tactic
 
-private meta def sepPropTy : Expr := mkConst ``Carbon.SepProp
+private meta def sepPropTy : Expr := mkConst ``AtomSep.SepProp
 private meta def bv64Ty : Expr := mkApp (mkConst ``BitVec) (mkNatLit 64)
 private meta def valTy : Expr := mkConst ``VDec.IR.Val
 
 private meta def mkSepConj (a b : Expr) : Expr :=
-  mkApp2 (mkConst ``Carbon.sepConj) a b
+  mkApp2 (mkConst ``AtomSep.sepConj) a b
 
 private meta def getNatLit? (e : Expr) : Option Nat :=
   let e := e.cleanupAnnotations
@@ -3492,6 +3698,12 @@ private meta partial def normalizeToCallHead : TacticM Unit := do
   | some ``VDec.Extract.MProg.doCall =>
       evalTactic (← `(tactic| rw [MProg.doCall]))
       normalizeToCallHead
+  | some ``VDec.Extract.MProg.doCallIndirect =>
+      evalTactic (← `(tactic| rw [MProg.doCallIndirect]))
+      normalizeToCallHead
+  | some ``VDec.Extract.MProg.doCallIndirectSret =>
+      evalTactic (← `(tactic| rw [MProg.doCallIndirectSret]))
+      normalizeToCallHead
   | some ``VDec.Extract.MProg.bind =>
       let bArgs := p.getAppArgs
       if bArgs.size ≥ 4 then
@@ -3516,11 +3728,26 @@ private meta partial def normalizeToCallHead : TacticM Unit := do
         | some ``VDec.Extract.MProg.doCall =>
             evalTactic (← `(tactic| rw [MProg.doCall_bind]))
             normalizeToCallHead
+        | some ``VDec.Extract.MProg.doCallIndirect =>
+            evalTactic (← `(tactic| rw [MProg.doCallIndirect_bind]))
+            normalizeToCallHead
+        | some ``VDec.Extract.MProg.doCallIndirectSret =>
+            evalTactic (← `(tactic| rw [MProg.doCallIndirectSret_bind]))
+            normalizeToCallHead
         | some ``VDec.Extract.MProg.call =>
             evalTactic (← `(tactic| rw [MProg.call_bind]))
             normalizeToCallHead
+        | some ``VDec.Extract.MProg.callIndirect =>
+            evalTactic (← `(tactic| rw [MProg.callIndirect_bind]))
+            normalizeToCallHead
+        | some ``VDec.Extract.MProg.callIndirectSret =>
+            evalTactic (← `(tactic| rw [MProg.callIndirectSret_bind]))
+            normalizeToCallHead
         | some ``VDec.Extract.MProg.tailCall =>
             evalTactic (← `(tactic| rw [MProg.tailCall_bind]))
+            normalizeToCallHead
+        | some ``VDec.Extract.MProg.tailCallIndirect =>
+            evalTactic (← `(tactic| rw [MProg.tailCallIndirect_bind]))
             normalizeToCallHead
         | _ => return
   | _ => return
@@ -3532,7 +3759,8 @@ private meta def mkAbiSimpCtx (extraUnfold? : Option Name := none) : MetaM Simp.
   let env ← getEnv
   for decl in #[``VDec.IR.IRCallSpec.pre, ``VDec.IR.IRCallSpec.post,
       ``VDec.Lift.abiCallSpec, ``VDec.Lift.abiCallSpecSret,
-      ``VDec.Lift.abiCallSpecAddr, ``VDec.Lift.abiCallSpecLocs,
+      ``VDec.Lift.abiCallSpecAddr, ``VDec.Lift.abiCallSpecAddrSret, ``VDec.Lift.abiCallSpecLocs,
+      ``VDec.Lift.regsOfEntryLocVals,
       ``VDec.IR.envGet, ``VDec.IR.envGetList] do
     thms ← thms.addDeclToUnfold decl
   if let some c := extraUnfold? then
@@ -3545,6 +3773,11 @@ private meta def mkAbiSimpCtx (extraUnfold? : Option Name := none) : MetaM Simp.
       ``VDec.Lift.abiCallPreSret_0, ``VDec.Lift.abiCallPreSret_1, ``VDec.Lift.abiCallPreSret_2,
       ``VDec.Lift.abiCallPreSret_3, ``VDec.Lift.abiCallPreSret_4, ``VDec.Lift.abiCallPreSret_5,
       ``VDec.Lift.abiCallPreSret_6, ``VDec.Lift.abiCallPreSret_7, ``VDec.Lift.abiCallPreSret_8,
+      ``VDec.Lift.abiCallPreLocs_nil, ``VDec.Lift.abiCallPreLocs_cons_gpr,
+      ``VDec.Lift.abiCallPreLocs_cons_vreg,
+      ``VDec.Lift.packEntryLocVals_nil, ``VDec.Lift.packEntryLocVals_cons_gpr,
+      ``VDec.Lift.packEntryLocVals_cons_vreg,
+      ``Option.elim_some, ``Option.getD_some,
       ``VDec.Lift.abiCallPost_0, ``VDec.Lift.abiCallPost_1, ``VDec.Lift.abiCallPost_2,
       ``VDec.Lift.abiCallPostSret_0, ``VDec.Lift.abiCallPostSret_1, ``VDec.Lift.abiCallPostSret_2,
       ``VDec.Lift.abiCallPostLocs_0, ``VDec.Lift.abiCallPostLocs_1, ``VDec.Lift.abiCallPostLocs_2,
@@ -3557,6 +3790,15 @@ private meta def mkAbiSimpCtx (extraUnfold? : Option Name := none) : MetaM Simp.
       ``VDec.Lift.abiCallPostAddr_6_0, ``VDec.Lift.abiCallPostAddr_6_1, ``VDec.Lift.abiCallPostAddr_6_2,
       ``VDec.Lift.abiCallPostAddr_7_0, ``VDec.Lift.abiCallPostAddr_7_1, ``VDec.Lift.abiCallPostAddr_7_2,
       ``VDec.Lift.abiCallPostAddr_8_0, ``VDec.Lift.abiCallPostAddr_8_1, ``VDec.Lift.abiCallPostAddr_8_2,
+      ``VDec.Lift.abiCallPostAddrSret_0_0, ``VDec.Lift.abiCallPostAddrSret_0_1, ``VDec.Lift.abiCallPostAddrSret_0_2,
+      ``VDec.Lift.abiCallPostAddrSret_1_0, ``VDec.Lift.abiCallPostAddrSret_1_1, ``VDec.Lift.abiCallPostAddrSret_1_2,
+      ``VDec.Lift.abiCallPostAddrSret_2_0, ``VDec.Lift.abiCallPostAddrSret_2_1, ``VDec.Lift.abiCallPostAddrSret_2_2,
+      ``VDec.Lift.abiCallPostAddrSret_3_0, ``VDec.Lift.abiCallPostAddrSret_3_1, ``VDec.Lift.abiCallPostAddrSret_3_2,
+      ``VDec.Lift.abiCallPostAddrSret_4_0, ``VDec.Lift.abiCallPostAddrSret_4_1, ``VDec.Lift.abiCallPostAddrSret_4_2,
+      ``VDec.Lift.abiCallPostAddrSret_5_0, ``VDec.Lift.abiCallPostAddrSret_5_1, ``VDec.Lift.abiCallPostAddrSret_5_2,
+      ``VDec.Lift.abiCallPostAddrSret_6_0, ``VDec.Lift.abiCallPostAddrSret_6_1, ``VDec.Lift.abiCallPostAddrSret_6_2,
+      ``VDec.Lift.abiCallPostAddrSret_7_0, ``VDec.Lift.abiCallPostAddrSret_7_1, ``VDec.Lift.abiCallPostAddrSret_7_2,
+      ``VDec.Lift.abiCallPostAddrSret_8_0, ``VDec.Lift.abiCallPostAddrSret_8_1, ``VDec.Lift.abiCallPostAddrSret_8_2,
       ``VDec.Lift.regsOfArgs_0, ``VDec.Lift.regsOfArgs_1, ``VDec.Lift.regsOfArgs_2,
       ``VDec.Lift.regsOfArgs_3, ``VDec.Lift.regsOfArgs_4, ``VDec.Lift.regsOfArgs_5,
       ``VDec.Lift.regsOfArgs_6, ``VDec.Lift.regsOfArgs_7, ``VDec.Lift.regsOfArgs_8,
@@ -3577,12 +3819,13 @@ private meta def abiSpecHeadConst? (spec : Expr) : Option Name :=
     if s.isAppOfArity ``VDec.Lift.abiCallSpec 3 then some (s.getArg! 2)
     else if s.isAppOfArity ``VDec.Lift.abiCallSpecSret 3 then some (s.getArg! 2)
     else if s.isAppOfArity ``VDec.Lift.abiCallSpecAddr 3 then some (s.getArg! 2)
+    else if s.isAppOfArity ``VDec.Lift.abiCallSpecAddrSret 3 then some (s.getArg! 2)
     else if s.isAppOfArity ``VDec.Lift.abiCallSpecLocs 3 then some (s.getArg! 2)
     else none
   match abiE? with
   | some abiE =>
       match abiE.cleanupAnnotations.getAppFn.constName? with
-      | some c => if c == ``Carbon.AbiSpec.mk then none else some c
+      | some c => if c == ``AtomSep.AbiSpec.mk then none else some c
       | none => none
   | none => none
 
@@ -3595,16 +3838,16 @@ private meta def reduceAbiExpr (e : Expr) (extraUnfold? : Option Name := none) :
 
 private meta partial def collectSepAtoms (e : Expr) (acc : Array Expr := #[]) : Array Expr :=
   let e := e.cleanupAnnotations
-  if e.isAppOfArity ``Carbon.sepConj 2 then
+  if e.isAppOfArity ``AtomSep.sepConj 2 then
     let acc := collectSepAtoms (e.getArg! 0) acc
     collectSepAtoms (e.getArg! 1) acc
-  else if e.isConstOf ``Carbon.emp then
+  else if e.isConstOf ``AtomSep.emp then
     acc
   else
     acc.push e
 
 private meta def foldSepAtoms (atoms : Array Expr) : Expr :=
-  if atoms.isEmpty then mkConst ``Carbon.emp
+  if atoms.isEmpty then mkConst ``AtomSep.emp
   else
     let rec go : Nat → Expr → Expr
       | 0, acc => acc
@@ -3627,36 +3870,42 @@ private meta def tryClosePropGoal (g : MVarId) : TacticM Bool := do
     saved.restore
     return false
 
-private meta partial def decomposeHasCall (g : MVarId) (eqs : Array MVarId) (others : Array MVarId) :
-    MetaM (Array MVarId × Array MVarId) := do
-  let ty ← instantiateMVars (← g.getType)
+private meta partial def decomposeHasCall (g : MVarId)
+    (eqs : Array MVarId) (others : Array MVarId) (witnesses : Array MVarId) :
+    MetaM (Array MVarId × Array MVarId × Array MVarId) := do
+  let ty := (← instantiateMVars (← g.getType)).cleanupAnnotations.headBeta
   if ty.isAppOfArity ``Exists 2 then
-    let gs ← g.apply (mkConst ``Exists.intro [← mkFreshLevelMVar])
-    let mut body? : Option MVarId := none
-    for sub in gs do
-      if ← isProp (← sub.getType) then
-        body? := some sub
-    match body? with
-    | some bg => decomposeHasCall bg eqs others
-    | none => return (eqs, others.push g)
+    let u := match ty.getAppFn with | .const _ (u :: _) => u | _ => Level.zero
+    let α := ty.getArg! 0
+    let p := ty.getArg! 1
+    let w ← mkFreshExprMVar (some α)
+    let bodyTy := (mkApp p.cleanupAnnotations w).headBeta
+    let bg ← mkFreshExprSyntheticOpaqueMVar bodyTy
+    g.assign (mkApp4 (mkConst ``Exists.intro [u]) α p w bg)
+    if ← isProp α then
+      decomposeHasCall bg.mvarId! eqs (others.push w.mvarId!) witnesses
+    else
+      decomposeHasCall bg.mvarId! eqs others (witnesses.push w.mvarId!)
   else if ty.isAppOfArity ``And 2 then
-    let gs ← g.apply (mkConst ``And.intro)
-    let mut eqAcc := eqs
-    let mut othAcc := others
-    for sub in gs do
-      let (e', o') ← decomposeHasCall sub eqAcc othAcc
-      eqAcc := e'; othAcc := o'
-    return (eqAcc, othAcc)
+    let lhsTy := ty.getArg! 0
+    let rhsTy := ty.getArg! 1
+    let lg ← mkFreshExprSyntheticOpaqueMVar lhsTy
+    let rg ← mkFreshExprSyntheticOpaqueMVar rhsTy
+    g.assign (mkApp4 (mkConst ``And.intro) lhsTy rhsTy lg rg)
+    let (e1, o1, w1) ← decomposeHasCall lg.mvarId! eqs others witnesses
+    decomposeHasCall rg.mvarId! e1 o1 w1
   else if ty.isAppOfArity ``Eq 3 then
-    return (eqs.push g, others)
+    return (eqs.push g, others, witnesses)
   else
-    return (eqs, others.push g)
+    return (eqs, others.push g, witnesses)
 
-/-- Try to prove `callees.hasCall sym spec` from the local context or by unfolding `callees` /
-    `calleeEnvOfList` / `calleePredAt` and closing `∃ ..., spec = ...`. Returns `(prf, sideGoals)`. -/
-private meta def tryProveHasCall (callees sym spec : Expr) :
+/-- Try to prove `callees.hasCall key spec` (or `callees.hasCallAddr key spec` when `isIndirect`)
+    from the local context or by unfolding `callees` / `calleeEnvOfList` / `calleePredAt` and
+    closing `∃ ..., spec = ...`. Returns `(prf, sideGoals)`. -/
+private meta def tryProveHasCall (isIndirect : Bool) (callees key spec : Expr) :
     TacticM (Option (Expr × List MVarId)) := do
-  let hasCallTy := mkApp3 (mkConst ``VDec.IR.CalleeEnv.hasCall) callees sym spec
+  let predName := if isIndirect then ``VDec.IR.CalleeEnv.hasCallAddr else ``VDec.IR.CalleeEnv.hasCall
+  let hasCallTy := mkApp3 (mkConst predName) callees key spec
   -- 1. Check local context first.
   let lctx ← getLCtx
   for decl in lctx do
@@ -3669,8 +3918,10 @@ private meta def tryProveHasCall (callees sym spec : Expr) :
     let mvar ← mkFreshExprSyntheticOpaqueMVar hasCallTy
     let mut thms : SimpTheorems := {}
     let env ← getEnv
-    for decl in #[``VDec.IR.CalleeEnv.hasCall, ``VDec.Lift.calleeEnvOfList,
-        ``VDec.Lift.calleeEnvOfListWithAddr, ``VDec.Lift.calleePredAt] do
+    for decl in #[``VDec.IR.CalleeEnv.hasCall, ``VDec.IR.CalleeEnv.hasCallAddr,
+        ``VDec.IR.envGet, ``VDec.IR.Val.as64,
+        ``VDec.Lift.calleeEnvOfList, ``VDec.Lift.calleeEnvOfListWithAddr,
+        ``VDec.Lift.calleePredAt] do
       thms ← thms.addDeclToUnfold decl
     if let some c := callees.cleanupAnnotations.getAppFn.constName? then
       if c != ``VDec.IR.CalleeEnv.mk then
@@ -3684,15 +3935,18 @@ private meta def tryProveHasCall (callees sym spec : Expr) :
     let (res, _) ← Meta.simp hasCallTy simpCtx #[]
     let redTy := res.expr
     let redMVar ← mkFreshExprSyntheticOpaqueMVar redTy
-    let (eqGoals, otherGoals) ← decomposeHasCall redMVar.mvarId! #[] #[]
+    let (eqGoals, otherGoals, witnessGoals) ← decomposeHasCall redMVar.mvarId! #[] #[] #[]
     -- Solve `Eq` goals first so existential witnesses unify before checking side conditions.
     for eg in eqGoals do
+      if ← eg.isAssigned then continue
       let egTy ← instantiateMVars (← eg.getType)
       if egTy.isAppOfArity ``Eq 3 then
         let lhs := egTy.getArg! 1
         let rhs := egTy.getArg! 2
-        if ← isDefEq lhs rhs then
-          eg.assign (← mkEqRefl lhs)
+        if ← isDefEq rhs lhs then
+          eg.assign (← mkEqRefl (← instantiateMVars lhs))
+        else if ← tryClosePropGoal eg then
+          pure ()
         else
           saved.restore
           return none
@@ -3701,8 +3955,13 @@ private meta def tryProveHasCall (callees sym spec : Expr) :
         return none
     let mut remOthers : List MVarId := []
     for og in otherGoals do
+      if ← og.isAssigned then continue
       if !(← tryClosePropGoal og) then
         remOthers := remOthers ++ [og]
+    for wg in witnessGoals do
+      if !(← wg.isAssigned) then
+        saved.restore
+        return none
     let redPrf ← instantiateMVars redMVar
     let fullPrf := match res.proof? with
       | some hEq => mkApp4 (mkConst ``Eq.mpr [Level.zero]) hasCallTy redTy hEq redPrf
@@ -3714,58 +3973,81 @@ private meta def tryProveHasCall (callees sym spec : Expr) :
     saved.restore
     return none
 
+private meta def proveMProgSpecIsSret (spec : Expr) (wantSret : Bool) : TacticM (Expr × List MVarId) := do
+  let rhs := mkConst (if wantSret then ``Bool.true else ``Bool.false)
+  let lhs := mkApp (mkConst ``VDec.IR.IRCallSpec.isSret) spec
+  let eqTy ← mkEq lhs rhs
+  if ← isDefEq lhs rhs then
+    return (← mkEqRefl rhs, [])
+  let lctx ← getLCtx
+  for decl in lctx do
+    if decl.isImplementationDetail then continue
+    if ← isDefEq decl.type eqTy then
+      return (decl.toExpr, [])
+  let mv ← mkFreshExprSyntheticOpaqueMVar eqTy
+  return (mv, [mv.mvarId!])
+
 /-- Resolve `(spec, hcall, extraGoals)` from an optional user argument (`IRCallSpec`, `AbiSpec`,
-    or `callees.hasCall sym spec`), or auto-discover from local context / `callees`. -/
-private meta def resolveSpecAndHasCall (callees sym args : Expr) (rc? : Option Nat)
+    or `callees.hasCall`/`hasCallAddr` proof), or auto-discover from local context / `callees`. -/
+private meta def resolveSpecAndHasCall (isIndirect : Bool) (isSret : Bool) (callees key args : Expr) (rc? : Option Nat)
     (specArg? : Option (TSyntax `term)) : TacticM (Expr × Expr × List MVarId) := do
+  let predName := if isIndirect then ``VDec.IR.CalleeEnv.hasCallAddr else ``VDec.IR.CalleeEnv.hasCall
+  let predConst := mkConst predName
   match specArg? with
   | none =>
-      -- 1. Look for a local `h : callees.hasCall sym ?spec`.
+      -- 1. Look for a local `h : callees.hasCall key ?spec` (or `hasCallAddr`).
       let lctx ← getLCtx
       for decl in lctx do
         if decl.isImplementationDetail then continue
         let ty := decl.type.cleanupAnnotations
-        if ty.isAppOfArity ``VDec.IR.CalleeEnv.hasCall 3 then
-          if (← isDefEq (ty.getArg! 0) callees) && (← isDefEq (ty.getArg! 1) sym) then
+        if ty.isAppOfArity predName 3 then
+          if (← isDefEq (ty.getArg! 0) callees) && (← isDefEq (ty.getArg! 1) key) then
             return (← instantiateMVars (ty.getArg! 2), decl.toExpr, [])
-      -- 2. Try inferring `spec` directly from `callees.hasCall sym ?spec` (e.g. `fun s => s = ...`).
+      -- 2. Try inferring `spec` directly from `callees.hasCall[Addr] key ?spec`.
       let specMVar ← mkFreshExprMVar (some (mkConst ``VDec.IR.IRCallSpec))
-      if let some (hcall, side) ← tryProveHasCall callees sym specMVar then
+      if let some (hcall, side) ← tryProveHasCall isIndirect callees key specMVar then
         let specVal ← instantiateMVars specMVar
         if !(← hasAssignableMVar specVal) then
           return (specVal, hcall, side)
-      throwError "mprog_call: could not auto-infer callee spec for symbol {sym}; pass `mprog_call <spec>` or `mprog_call <hcall>`"
+      let kindStr := if isIndirect then "target" else "symbol"
+      throwError "mprog_call: could not auto-infer callee spec for {kindStr} {key}; pass `mprog_call <spec>` or `mprog_call <hcall>`"
   | some stx =>
       let (e, holes) ← elabTermWithHoles stx none `mprog_call (allowNaturalHoles := true)
       let eTy ← instantiateMVars (← inferType e)
-      -- Case 1: explicit `hcall : callees.hasCall sym spec`.
-      if eTy.cleanupAnnotations.isAppOfArity ``VDec.IR.CalleeEnv.hasCall 3 then
+      -- Case 1: explicit `hcall : callees.hasCall key spec` (or `hasCallAddr`).
+      if eTy.cleanupAnnotations.isAppOfArity predName 3 then
         let specMVar ← mkFreshExprMVar (some (mkConst ``VDec.IR.IRCallSpec))
-        let wantTy := mkApp3 (mkConst ``VDec.IR.CalleeEnv.hasCall) callees sym specMVar
+        let wantTy := mkApp3 predConst callees key specMVar
         if ← isDefEq eTy wantTy then
           return (← instantiateMVars specMVar, e, holes)
         throwError "mprog_call: proof `{stx}` has type `{eTy}`, expected `{wantTy}`"
       -- Case 2: explicit `IRCallSpec`.
       if ← isDefEq eTy (mkConst ``VDec.IR.IRCallSpec) then
-        if let some (hcall, side) ← tryProveHasCall callees sym e then
+        if let some (hcall, side) ← tryProveHasCall isIndirect callees key e then
           return (e, hcall, holes ++ side)
-        let hcallMVar ← mkFreshExprSyntheticOpaqueMVar
-          (mkApp3 (mkConst ``VDec.IR.CalleeEnv.hasCall) callees sym e)
+        let hcallMVar ← mkFreshExprSyntheticOpaqueMVar (mkApp3 predConst callees key e)
         return (e, hcallMVar, holes ++ [hcallMVar.mvarId!])
-      -- Case 3: explicit `Carbon.AbiSpec` — auto-wrap with `abiCallSpec` / `abiCallSpecSret` / `abiCallSpecAddr`.
-      if ← isDefEq eTy (mkConst ``Carbon.AbiSpec) then
+      -- Case 3: explicit `AtomSep.AbiSpec` — auto-wrap with `abiCallSpec*` (prioritizing `abiCallSpecAddr` for indirect calls).
+      if ← isDefEq eTy (mkConst ``AtomSep.AbiSpec) then
         let some nArgs := listLen? args
           | throwError "mprog_call: cannot infer argument count from symbolic args `{args}`; pass an explicit `IRCallSpec`"
         let rcs : List Nat := match rc? with | some rc => [rc] | none => [0, 1, 2]
         let mut cands : Array Expr := #[]
         for rc in rcs do
+          if isIndirect then
+            if isSret && nArgs ≥ 1 then
+              cands := cands.push (mkApp3 (mkConst ``VDec.Lift.abiCallSpecAddrSret) (mkNatLit (nArgs - 1)) (mkNatLit rc) e)
+            cands := cands.push (mkApp3 (mkConst ``VDec.Lift.abiCallSpecAddr) (mkNatLit nArgs) (mkNatLit rc) e)
+            if !isSret && nArgs ≥ 1 then
+              cands := cands.push (mkApp3 (mkConst ``VDec.Lift.abiCallSpecAddrSret) (mkNatLit (nArgs - 1)) (mkNatLit rc) e)
           cands := cands.push (mkApp3 (mkConst ``VDec.Lift.abiCallSpec) (mkNatLit nArgs) (mkNatLit rc) e)
           if nArgs ≥ 1 then
             cands := cands.push (mkApp3 (mkConst ``VDec.Lift.abiCallSpecSret) (mkNatLit (nArgs - 1)) (mkNatLit rc) e)
-          cands := cands.push (mkApp3 (mkConst ``VDec.Lift.abiCallSpecAddr) (mkNatLit nArgs) (mkNatLit rc) e)
+          if !isIndirect then
+            cands := cands.push (mkApp3 (mkConst ``VDec.Lift.abiCallSpecAddr) (mkNatLit nArgs) (mkNatLit rc) e)
         let mut best? : Option (Expr × Expr × List MVarId) := none
         for cand in cands do
-          if let some (hcall, side) ← tryProveHasCall callees sym cand then
+          if let some (hcall, side) ← tryProveHasCall isIndirect callees key cand then
             if side.isEmpty then
               return (cand, hcall, holes)
             if best?.isNone then
@@ -3773,24 +4055,23 @@ private meta def resolveSpecAndHasCall (callees sym args : Expr) (rc? : Option N
         if let some res := best? then
           return res
         let fallback := cands[0]!
-        let hcallMVar ← mkFreshExprSyntheticOpaqueMVar
-          (mkApp3 (mkConst ``VDec.IR.CalleeEnv.hasCall) callees sym fallback)
+        let hcallMVar ← mkFreshExprSyntheticOpaqueMVar (mkApp3 predConst callees key fallback)
         return (fallback, hcallMVar, holes ++ [hcallMVar.mvarId!])
-      throwError "mprog_call: argument `{stx}` has type `{eTy}`; expected `IRCallSpec`, `AbiSpec`, or `CalleeEnv.hasCall`"
+      throwError "mprog_call: argument `{stx}` has type `{eTy}`; expected `IRCallSpec`, `AbiSpec`, or `CalleeEnv.hasCall[Addr]`"
 
 /-- Build `h : spatial ∗ R ⊢ target ∗ R` when `target` is a permutation of `⌜φ₁⌝ ∗ ... ∗ spatial`,
     returning `(h, remainingPureGoals)`. -/
 private meta def buildPureAugmentedPreEnt (spatial target : Expr) (pures : Array Expr) :
     TacticM (Expr × List MVarId) := do
   -- Prove `spatial ⊢ target` by introducing pure facts and closing via `sep_perm`.
-  let entTy := mkApp2 (mkConst ``Carbon.Entails) spatial target
+  let entTy := mkApp2 (mkConst ``AtomSep.Entails) spatial target
   let mvar ← mkFreshExprSyntheticOpaqueMVar entTy
   let mut curGoal := mvar.mvarId!
   let mut sideGoals : List MVarId := []
   -- Construct `⌜φ₁⌝ ∗ ... ∗ ⌜φₘ⌝ ∗ spatial` and prove `spatial ⊢ that` via `sepPure_intro`,
   -- then permute `that = target` via `sep_perm`.
   let mut aug := spatial
-  let mut prf : Expr := mkApp (mkConst ``Carbon.Entails.refl) spatial
+  let mut prf : Expr := mkApp (mkConst ``AtomSep.Entails.refl) spatial
   for p in pures.reverse do
     let phi := p.getArg! 0
     let hPhiMVar ← mkFreshExprSyntheticOpaqueMVar phi
@@ -3798,7 +4079,7 @@ private meta def buildPureAugmentedPreEnt (spatial target : Expr) (pures : Array
       sideGoals := hPhiMVar.mvarId! :: sideGoals
     let hPhi ← instantiateMVars hPhiMVar
     -- `pure_sepConj_intro_left : φ → (P ⊢ Q) → (P ⊢ ⌜φ⌝ ∗ Q)`
-    prf := mkApp5 (mkConst ``Carbon.pure_sepConj_intro_left) phi spatial aug hPhi prf
+    prf := mkApp5 (mkConst ``AtomSep.pure_sepConj_intro_left) phi spatial aug hPhi prf
     aug := mkSepConj p aug
   let permTy ← mkEq aug target
   let permMVar ← mkFreshExprSyntheticOpaqueMVar permTy
@@ -3810,8 +4091,8 @@ private meta def buildPureAugmentedPreEnt (spatial target : Expr) (pures : Array
   if !rem.isEmpty then
     throwError "mprog_call: internal permutation mismatch between `{aug}` and `{target}`"
   let hPerm ← instantiateMVars permMVar
-  let fullPrf := mkApp5 (mkConst ``Carbon.Entails.trans) spatial aug target prf
-    (mkApp3 (mkConst ``Carbon.Entails.of_eq) aug target hPerm)
+  let fullPrf := mkApp5 (mkConst ``AtomSep.Entails.trans) spatial aug target prf
+    (mkApp3 (mkConst ``AtomSep.Entails.of_eq) aug target hPerm)
   curGoal.assign fullPrf
   return (← instantiateMVars mvar, sideGoals)
 
@@ -3826,47 +4107,47 @@ private meta def framePreGoal (P rawPre : Expr) (abiSpecHead? : Option Name) :
   let wrapBupd (targetPre hTargetEq R : Expr) (hEnt : Expr) : MetaM Expr := do
     -- `hEnt : P ⊢ targetPre ∗ R`, `hTargetEq : rawPre = targetPre`
     let rhsTarget := mkSepConj targetPre R
-    let hBupdTarget := mkApp5 (mkConst ``Carbon.Entails.trans) P rhsTarget
-      (mkApp (mkConst ``Carbon.bupd) rhsTarget) hEnt (mkApp (mkConst ``Carbon.bupd_intro) rhsTarget)
+    let hBupdTarget := mkApp5 (mkConst ``AtomSep.Entails.trans) P rhsTarget
+      (mkApp (mkConst ``AtomSep.bupd) rhsTarget) hEnt (mkApp (mkConst ``AtomSep.bupd_intro) rhsTarget)
     return mkApp6 (mkConst ``VDec.Extract.mprog_bupd_pre_rw) P rawPre targetPre R hTargetEq hBupdTarget
   let tryTarget (targetPre hTargetEq : Expr) : TacticM (Option (Expr × Expr × List MVarId)) := do
     let targetClean := targetPre.cleanupAnnotations
     -- 1. Empty precondition (`emp`): keep `R = P`.
-    if targetClean.isConstOf ``Carbon.emp then
-      let empEq := mkApp (mkConst ``Carbon.emp_sepConj) P
-      let hEnt := mkApp3 (mkConst ``Carbon.Entails.of_eq) P (mkSepConj targetClean P)
+    if targetClean.isConstOf ``AtomSep.emp then
+      let empEq := mkApp (mkConst ``AtomSep.emp_sepConj) P
+      let hEnt := mkApp3 (mkConst ``AtomSep.Entails.of_eq) P (mkSepConj targetClean P)
         (mkApp4 (mkConst ``Eq.symm [Level.one]) sepPropTy (mkSepConj targetClean P) P empEq)
       let hpre ← wrapBupd targetClean hTargetEq P hEnt
       return some (P, hpre, [])
     -- 2. Local hypothesis `h : P ⊢ targetPre` or `h : P ⊢ |==> targetPre` (with `R = emp`).
-    let empC := mkConst ``Carbon.emp
+    let empC := mkConst ``AtomSep.emp
     let lctx ← getLCtx
     for decl in lctx do
       if decl.isImplementationDetail then continue
-      if ← isDefEq decl.type (mkApp2 (mkConst ``Carbon.Entails) P targetPre) then
-        let sepEmpEq := mkApp (mkConst ``Carbon.sepConj_emp) targetPre
-        let hToEmp := mkApp3 (mkConst ``Carbon.Entails.of_eq) targetPre (mkSepConj targetPre empC)
+      if ← isDefEq decl.type (mkApp2 (mkConst ``AtomSep.Entails) P targetPre) then
+        let sepEmpEq := mkApp (mkConst ``AtomSep.sepConj_emp) targetPre
+        let hToEmp := mkApp3 (mkConst ``AtomSep.Entails.of_eq) targetPre (mkSepConj targetPre empC)
           (mkApp4 (mkConst ``Eq.symm [Level.one]) sepPropTy (mkSepConj targetPre empC) targetPre sepEmpEq)
-        let hEnt := mkApp5 (mkConst ``Carbon.Entails.trans) P targetPre (mkSepConj targetPre empC)
+        let hEnt := mkApp5 (mkConst ``AtomSep.Entails.trans) P targetPre (mkSepConj targetPre empC)
           decl.toExpr hToEmp
         let hpre ← wrapBupd targetPre hTargetEq empC hEnt
         return some (empC, hpre, [])
-      if ← isDefEq decl.type (mkApp2 (mkConst ``Carbon.Entails) P (mkApp (mkConst ``Carbon.bupd) targetPre)) then
-        let sepEmpEq := mkApp (mkConst ``Carbon.sepConj_emp) targetPre
-        let hToEmp := mkApp3 (mkConst ``Carbon.Entails.of_eq) targetPre (mkSepConj targetPre empC)
+      if ← isDefEq decl.type (mkApp2 (mkConst ``AtomSep.Entails) P (mkApp (mkConst ``AtomSep.bupd) targetPre)) then
+        let sepEmpEq := mkApp (mkConst ``AtomSep.sepConj_emp) targetPre
+        let hToEmp := mkApp3 (mkConst ``AtomSep.Entails.of_eq) targetPre (mkSepConj targetPre empC)
           (mkApp4 (mkConst ``Eq.symm [Level.one]) sepPropTy (mkSepConj targetPre empC) targetPre sepEmpEq)
-        let hBupdEmp := mkApp5 (mkConst ``Carbon.Entails.trans) P
-          (mkApp (mkConst ``Carbon.bupd) targetPre)
-          (mkApp (mkConst ``Carbon.bupd) (mkSepConj targetPre empC))
-          decl.toExpr (mkApp3 (mkConst ``Carbon.bupd_mono) targetPre (mkSepConj targetPre empC) hToEmp)
+        let hBupdEmp := mkApp5 (mkConst ``AtomSep.Entails.trans) P
+          (mkApp (mkConst ``AtomSep.bupd) targetPre)
+          (mkApp (mkConst ``AtomSep.bupd) (mkSepConj targetPre empC))
+          decl.toExpr (mkApp3 (mkConst ``AtomSep.bupd_mono) targetPre (mkSepConj targetPre empC) hToEmp)
         let hpre := mkApp6 (mkConst ``VDec.Extract.mprog_bupd_pre_rw)
           P rawPre targetPre empC hTargetEq hBupdEmp
         return some (empC, hpre, [])
-    -- 3. Direct spatial framing via `Carbon.pullAtomsToFront`.
+    -- 3. Direct spatial framing via `AtomSep.pullAtomsToFront`.
     try
-      let pullRes ← Carbon.pullAtomsToFront P targetPre (dupPersistent := true)
+      let pullRes ← AtomSep.pullAtomsToFront P targetPre (dupPersistent := true)
       let R := pullRes.frameExpr
-      let hEnt := mkApp3 (mkConst ``Carbon.Entails.of_eq) P (mkSepConj targetPre R) pullRes.eqProof
+      let hEnt := mkApp3 (mkConst ``AtomSep.Entails.of_eq) P (mkSepConj targetPre R) pullRes.eqProof
       let hpre ← wrapBupd targetPre hTargetEq R hEnt
       return some (R, hpre, [])
     catch _ => pure ()
@@ -3875,7 +4156,7 @@ private meta def framePreGoal (P rawPre : Expr) (abiSpecHead? : Option Name) :
     let mut pures : Array Expr := #[]
     let mut spatials : Array Expr := #[]
     for a in atoms do
-      if a.cleanupAnnotations.isAppOfArity ``Carbon.pure 1 then
+      if a.cleanupAnnotations.isAppOfArity ``AtomSep.pure 1 then
         pures := pures.push a.cleanupAnnotations
       else
         spatials := spatials.push a
@@ -3884,16 +4165,16 @@ private meta def framePreGoal (P rawPre : Expr) (abiSpecHead? : Option Name) :
       try
         let (R, hPull) ←
           if spatials.isEmpty then
-            let empEq := mkApp (mkConst ``Carbon.emp_sepConj) P
-            pure (P, mkApp3 (mkConst ``Carbon.Entails.of_eq) P (mkSepConj empC P)
+            let empEq := mkApp (mkConst ``AtomSep.emp_sepConj) P
+            pure (P, mkApp3 (mkConst ``AtomSep.Entails.of_eq) P (mkSepConj empC P)
               (mkApp4 (mkConst ``Eq.symm [Level.one]) sepPropTy (mkSepConj empC P) P empEq))
           else
-            let pullRes ← Carbon.pullAtomsToFront P spatialPre (dupPersistent := true)
+            let pullRes ← AtomSep.pullAtomsToFront P spatialPre (dupPersistent := true)
             pure (pullRes.frameExpr,
-              mkApp3 (mkConst ``Carbon.Entails.of_eq) P (mkSepConj spatialPre pullRes.frameExpr) pullRes.eqProof)
+              mkApp3 (mkConst ``AtomSep.Entails.of_eq) P (mkSepConj spatialPre pullRes.frameExpr) pullRes.eqProof)
         let (hAug, sideGoals) ← buildPureAugmentedPreEnt spatialPre targetPre pures
-        let hMono := mkApp4 (mkConst ``Carbon.sepConj_mono_left) spatialPre targetPre R hAug
-        let hEnt := mkApp5 (mkConst ``Carbon.Entails.trans) P (mkSepConj spatialPre R)
+        let hMono := mkApp4 (mkConst ``AtomSep.sepConj_mono_left) spatialPre targetPre R hAug
+        let hEnt := mkApp5 (mkConst ``AtomSep.Entails.trans) P (mkSepConj spatialPre R)
           (mkSepConj targetPre R) hPull hMono
         let hpre ← wrapBupd targetPre hTargetEq R hEnt
         return some (R, hpre, sideGoals)
@@ -3922,9 +4203,13 @@ meta def mprogCallCore (specArg? : Option (TSyntax `term))
   let some parts := parseMProgOk? target
     | throwError "mprog_call: expected an `MProgOk` goal, got:\n  {target}"
   let p := parts.p.cleanupAnnotations
-  -- Branch A: direct call `MProg.call sym args rc k`.
-  if p.isAppOfArity ``VDec.Extract.MProg.call 5 then
-    let sym := p.getArg! 1
+  -- Branch A: direct (`MProg.call`) or indirect (`MProg.callIndirect` / `MProg.callIndirectSret`) call.
+  let isCallDirect := p.isAppOfArity ``VDec.Extract.MProg.call 5
+  let isCallIndirectStd := p.isAppOfArity ``VDec.Extract.MProg.callIndirect 5
+  let isCallIndirectSret := p.isAppOfArity ``VDec.Extract.MProg.callIndirectSret 5
+  let isCallIndirect := isCallIndirectStd || isCallIndirectSret
+  if isCallDirect || isCallIndirect then
+    let key := p.getArg! 1
     let args := p.getArg! 2
     let rcExpr := p.getArg! 3
     let k := p.getArg! 4
@@ -3934,11 +4219,14 @@ meta def mprogCallCore (specArg? : Option (TSyntax `term))
       throwError "mprog_call: unsupported return count `{rc}` (expected 0, 1, or 2)"
     if retNames.size > rc then
       throwError "mprog_call: too many `with` return binders ({retNames.size}) for call with return count {rc}"
-    let (spec, hcall, callSideGoals) ← resolveSpecAndHasCall parts.callees sym args (some rc) specArg?
+    let (spec, hcall, callSideGoals) ← resolveSpecAndHasCall isCallIndirect isCallIndirectSret parts.callees key args (some rc) specArg?
+    let (hsretPrf, sretSideGoals) ←
+      if isCallIndirect then proveMProgSpecIsSret spec isCallIndirectSret else pure (mkConst ``Bool.false, [])
+    let callSideGoals := callSideGoals ++ sretSideGoals
     let abiHead? := abiSpecHeadConst? spec
     let rawPre := mkApp2 (mkConst ``VDec.IR.IRCallSpec.pre) spec args
     let (R, hpre, preSideGoals) ← framePreGoal parts.P rawPre abiHead?
-    let rIsEmp := R.cleanupAnnotations.isConstOf ``Carbon.emp
+    let rIsEmp := R.cleanupAnnotations.isConstOf ``AtomSep.emp
     match rc with
     | 0 =>
         let nilVal := mkApp (mkConst ``List.nil [Level.zero]) valTy
@@ -3952,15 +4240,23 @@ meta def mprogCallCore (specArg? : Option (TSyntax `term))
         let nextMVar ← mkFreshExprSyntheticOpaqueMVar nextTy
         let prf :=
           if rIsEmp then
-            mkAppN (mkConst ``VDec.Extract.mprog_call0_step_emp)
-              #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
-                sym, args, k, parts.rw, parts.P, postP, parts.Q, spec,
-                hcall, hpre, hpostEq, nextMVar]
+            let stepConst :=
+              if isCallIndirectSret then ``VDec.Extract.mprog_callIndirectSret0_step_emp
+              else if isCallIndirectStd then ``VDec.Extract.mprog_callIndirect0_step_emp
+              else ``VDec.Extract.mprog_call0_step_emp
+            let baseArgs := #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+              key, args, k, parts.rw, parts.P, postP, parts.Q, spec,
+              hcall, hpre, hpostEq, nextMVar]
+            mkAppN (mkConst stepConst) (if isCallIndirect then baseArgs.push hsretPrf else baseArgs)
           else
-            mkAppN (mkConst ``VDec.Extract.mprog_call0_step)
-              #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
-                sym, args, k, parts.rw, parts.P, R, postP, parts.Q, spec,
-                hcall, hpre, hpostEq, nextMVar]
+            let stepConst :=
+              if isCallIndirectSret then ``VDec.Extract.mprog_callIndirectSret0_step
+              else if isCallIndirectStd then ``VDec.Extract.mprog_callIndirect0_step
+              else ``VDec.Extract.mprog_call0_step
+            let baseArgs := #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+              key, args, k, parts.rw, parts.P, R, postP, parts.Q, spec,
+              hcall, hpre, hpostEq, nextMVar]
+            mkAppN (mkConst stepConst) (if isCallIndirect then baseArgs.push hsretPrf else baseArgs)
         g.assign prf
         replaceMainGoal (callSideGoals ++ preSideGoals ++ [nextMVar.mvarId!])
     | 1 =>
@@ -3985,15 +4281,23 @@ meta def mprogCallCore (specArg? : Option (TSyntax `term))
         let nextMVar ← mkFreshExprSyntheticOpaqueMVar nextTy
         let prf :=
           if rIsEmp then
-            mkAppN (mkConst ``VDec.Extract.mprog_call1_step_emp)
-              #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
-                sym, args, k, parts.rw, parts.P, postLam, parts.Q, spec,
-                hcall, hpre, hpostEqLam, nextMVar]
+            let stepConst :=
+              if isCallIndirectSret then ``VDec.Extract.mprog_callIndirectSret1_step_emp
+              else if isCallIndirectStd then ``VDec.Extract.mprog_callIndirect1_step_emp
+              else ``VDec.Extract.mprog_call1_step_emp
+            let baseArgs := #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+              key, args, k, parts.rw, parts.P, postLam, parts.Q, spec,
+              hcall, hpre, hpostEqLam, nextMVar]
+            mkAppN (mkConst stepConst) (if isCallIndirect then baseArgs.push hsretPrf else baseArgs)
           else
-            mkAppN (mkConst ``VDec.Extract.mprog_call1_step)
-              #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
-                sym, args, k, parts.rw, parts.P, R, postLam, parts.Q, spec,
-                hcall, hpre, hpostEqLam, nextMVar]
+            let stepConst :=
+              if isCallIndirectSret then ``VDec.Extract.mprog_callIndirectSret1_step
+              else if isCallIndirectStd then ``VDec.Extract.mprog_callIndirect1_step
+              else ``VDec.Extract.mprog_call1_step
+            let baseArgs := #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+              key, args, k, parts.rw, parts.P, R, postLam, parts.Q, spec,
+              hcall, hpre, hpostEqLam, nextMVar]
+            mkAppN (mkConst stepConst) (if isCallIndirect then baseArgs.push hsretPrf else baseArgs)
         g.assign prf
         let mut nextGoal := nextMVar.mvarId!
         if h0 : 0 < retNames.size then
@@ -4028,15 +4332,23 @@ meta def mprogCallCore (specArg? : Option (TSyntax `term))
         let nextMVar ← mkFreshExprSyntheticOpaqueMVar nextTy
         let prf :=
           if rIsEmp then
-            mkAppN (mkConst ``VDec.Extract.mprog_call2_step_emp)
-              #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
-                sym, args, k, parts.rw, parts.P, postLam, parts.Q, spec,
-                hcall, hpre, hpostEqLam, nextMVar]
+            let stepConst :=
+              if isCallIndirectSret then ``VDec.Extract.mprog_callIndirectSret2_step_emp
+              else if isCallIndirectStd then ``VDec.Extract.mprog_callIndirect2_step_emp
+              else ``VDec.Extract.mprog_call2_step_emp
+            let baseArgs := #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+              key, args, k, parts.rw, parts.P, postLam, parts.Q, spec,
+              hcall, hpre, hpostEqLam, nextMVar]
+            mkAppN (mkConst stepConst) (if isCallIndirect then baseArgs.push hsretPrf else baseArgs)
           else
-            mkAppN (mkConst ``VDec.Extract.mprog_call2_step)
-              #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
-                sym, args, k, parts.rw, parts.P, R, postLam, parts.Q, spec,
-                hcall, hpre, hpostEqLam, nextMVar]
+            let stepConst :=
+              if isCallIndirectSret then ``VDec.Extract.mprog_callIndirectSret2_step
+              else if isCallIndirectStd then ``VDec.Extract.mprog_callIndirect2_step
+              else ``VDec.Extract.mprog_call2_step
+            let baseArgs := #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+              key, args, k, parts.rw, parts.P, R, postLam, parts.Q, spec,
+              hcall, hpre, hpostEqLam, nextMVar]
+            mkAppN (mkConst stepConst) (if isCallIndirect then baseArgs.push hsretPrf else baseArgs)
         g.assign prf
         let mut nextGoal := nextMVar.mvarId!
         if h0 : 0 < retNames.size then
@@ -4048,15 +4360,20 @@ meta def mprogCallCore (specArg? : Option (TSyntax `term))
         replaceMainGoal (callSideGoals ++ preSideGoals ++ [nextGoal])
     | _ => unreachable!
     return
-  -- Branch B: direct tail call `MProg.tailCall sym args`.
-  if p.isAppOfArity ``VDec.Extract.MProg.tailCall 3 then
+  -- Branch B: direct (`MProg.tailCall`) or indirect (`MProg.tailCallIndirect`) tail call.
+  let isTailDirect := p.isAppOfArity ``VDec.Extract.MProg.tailCall 3
+  let isTailIndirect := p.isAppOfArity ``VDec.Extract.MProg.tailCallIndirect 3
+  if isTailDirect || isTailIndirect then
     if !retNames.isEmpty then
       throwError "mprog_call: tail calls do not return to a continuation and cannot take `with` return binders"
     if !isOptionNone parts.tailReclaim then
-      throwError "mprog_call: tail call with non-empty `tailReclaim` (`{parts.tailReclaim}`) requires explicit stack-alloca reclamation; use `MProgOk.tailCall_reclaim` or `MProgOk.tailCall`"
-    let sym := p.getArg! 1
+      throwError "mprog_call: tail call with non-empty `tailReclaim` (`{parts.tailReclaim}`) requires explicit stack-alloca reclamation; use `MProgOk.tailCall_reclaim` / `MProgOk.tailCallIndirect_reclaim`"
+    let key := p.getArg! 1
     let args := p.getArg! 2
-    let (spec, hcall, callSideGoals) ← resolveSpecAndHasCall parts.callees sym args none specArg?
+    let (spec, hcall, callSideGoals) ← resolveSpecAndHasCall isTailIndirect false parts.callees key args none specArg?
+    let (hsretPrf, sretSideGoals) ←
+      if isTailIndirect then proveMProgSpecIsSret spec false else pure (mkConst ``Bool.false, [])
+    let callSideGoals := callSideGoals ++ sretSideGoals
     let abiHead? := abiSpecHeadConst? spec
     let rawPre := mkApp2 (mkConst ``VDec.IR.IRCallSpec.pre) spec args
     let (R, hpre, preSideGoals) ← framePreGoal parts.P rawPre abiHead?
@@ -4072,18 +4389,22 @@ meta def mprogCallCore (specArg? : Option (TSyntax `term))
         (mkSepConj (mkApp (mkConst ``VDec.Extract.regionsOwn) parts.ro) R)
     let hretTy ← withLocalDeclD `rv listValTy fun rv => do
       let postAt := Expr.beta postLam #[rv]
-      let ent := mkApp2 (mkConst ``Carbon.Entails) (mkSepConj postAt frameExpr) (Expr.beta parts.tailPost #[rv])
+      let ent := mkApp2 (mkConst ``AtomSep.Entails) (mkSepConj postAt frameExpr) (Expr.beta parts.tailPost #[rv])
       mkForallFVars #[rv] ent
     let hretMVar ← mkFreshExprSyntheticOpaqueMVar hretTy
     let prf :=
       if emptyRwRo then
-        mkAppN (mkConst ``VDec.Extract.mprog_tailCall_frame_post)
-          #[parts.callees, parts.tailPost, parts.α, sym, args, parts.P, R, postLam, parts.Q, spec,
-            hcall, hpre, hpostEqLam, hretMVar]
+        let stepConst := if isTailIndirect then ``VDec.Extract.mprog_tailCallIndirect_frame_post
+          else ``VDec.Extract.mprog_tailCall_frame_post
+        let baseArgs := #[parts.callees, parts.tailPost, parts.α, key, args, parts.P, R, postLam, parts.Q, spec,
+          hcall, hpre, hpostEqLam, hretMVar]
+        mkAppN (mkConst stepConst) (if isTailIndirect then baseArgs.push hsretPrf else baseArgs)
       else
-        mkAppN (mkConst ``VDec.Extract.mprog_tailCall_ro_rw_frame_post)
-          #[parts.callees, parts.ro, parts.tailPost, parts.α, sym, args, parts.rw, parts.P, R,
-            postLam, parts.Q, spec, hcall, hpre, hpostEqLam, hretMVar]
+        let stepConst := if isTailIndirect then ``VDec.Extract.mprog_tailCallIndirect_ro_rw_frame_post
+          else ``VDec.Extract.mprog_tailCall_ro_rw_frame_post
+        let baseArgs := #[parts.callees, parts.ro, parts.tailPost, parts.α, key, args, parts.rw, parts.P, R,
+          postLam, parts.Q, spec, hcall, hpre, hpostEqLam, hretMVar]
+        mkAppN (mkConst stepConst) (if isTailIndirect then baseArgs.push hsretPrf else baseArgs)
     g.assign prf
     -- Try auto-closing `hret` when `postP rv ∗ frameExpr` already matches `tailPost rv` up to `sep_perm`.
     let mut tailGoals : List MVarId := [hretMVar.mvarId!]
@@ -4091,7 +4412,7 @@ meta def mprogCallCore (specArg? : Option (TSyntax `term))
     let savedGoals ← getGoals
     try
       setGoals [hretMVar.mvarId!]
-      evalTactic (← `(tactic| (intro rv; (try simp only [VDec.Extract.rwRegionsOwn, VDec.Extract.regionsOwn, Carbon.emp_sepConj, Carbon.sepConj_emp]); (try ir_abi_simp); first | exact Carbon.Entails.rfl | sep_perm)))
+      evalTactic (← `(tactic| (intro rv; (try simp only [VDec.Extract.rwRegionsOwn, VDec.Extract.regionsOwn, AtomSep.emp_sepConj, AtomSep.sepConj_emp]); (try ir_abi_simp); first | exact AtomSep.Entails.rfl | sep_perm)))
       let rem ← getGoals
       setGoals savedGoals
       if rem.isEmpty then
@@ -4102,19 +4423,21 @@ meta def mprogCallCore (specArg? : Option (TSyntax `term))
       saved.restore
     replaceMainGoal (callSideGoals ++ preSideGoals ++ tailGoals)
     return
-  throwError "mprog_call: expected `MProg.call`, `MProg.doCall`, or `MProg.tailCall` at head of `MProgOk`, got:\n  {p}"
+  throwError "mprog_call: expected `MProg.call`, `MProg.doCall`, `MProg.tailCall`, `MProg.callIndirect`, `MProg.doCallIndirect`, or `MProg.tailCallIndirect` at head of `MProgOk`, got:\n  {p}"
 
 end CallMeta
 
-/-- Step an `MProgOk` goal whose head is `MProg.doCall`, `MProg.call`, or `MProg.tailCall`:
-    - Normalizes leading `let`s, `do`/`>>=`/`*>`, and `MProg.doCall_bind` without zeta-expanding.
-    - Resolves `callees.hasCall sym spec` automatically from local hypotheses or `calleeEnvOfList`
-      (accepting an `IRCallSpec`, a bare `AbiSpec`, a `hasCall` proof, or no argument).
-    - Reduces `abiCallPre_*` / `abiCallPreSret_*` and auto-frames the pre-state `P` via
-      `Carbon.pullAtomsToFront` (handling `emp`, pure conjuncts, and persistent atoms).
-    - Reduces `abiCallPost*` / `abiCallPostSret*` (including void `0, []`), discharges `bupd_intro`,
-      and hands the user the clean continuation goal `MProgOk ... (k rv) Q` (with optional
-      `with r0 [r1]` return-value binders for 1- and 2-return calls). -/
+/-- Step an `MProgOk` goal whose head is `MProg.doCall`, `MProg.call`, `MProg.tailCall`,
+    `MProg.doCallIndirect`, `MProg.callIndirect`, or `MProg.tailCallIndirect`:
+    - Normalizes leading `let`s, `do`/`>>=`/`*>`, and `MProg.doCall[Indirect]_bind` without zeta-expanding.
+    - Resolves `callees.hasCall sym spec` (or `callees.hasCallAddr target spec` for indirect calls)
+      automatically from local hypotheses or `calleeEnvOfList` / `calleeEnvOfListWithAddr`
+      (accepting an `IRCallSpec`, a bare `AbiSpec`, a `hasCall`/`hasCallAddr` proof, or no argument).
+    - Reduces `abiCallPre_*` / `abiCallPreSret_*` / `abiCallPreLocs_*` and auto-frames the pre-state `P`
+      via `AtomSep.pullAtomsToFront` (handling `emp`, pure conjuncts, and persistent atoms).
+    - Reduces `abiCallPost*` / `abiCallPostSret*` / `abiCallPostLocs*` (including void `0, []`),
+      discharges `bupd_intro`, and hands the user the clean continuation goal `MProgOk ... (k rv) Q`
+      (with optional `with r0 [r1]` return-value binders for 1- and 2-return calls). -/
 syntax (name := mprogCallTac) "mprog_call" (ppSpace colGt term)? (" with" (ppSpace colGt ident)+)? : tactic
 
 elab_rules : tactic
@@ -4382,8 +4705,8 @@ theorem mprog_load_ptsTo_ro_eq {callees : CalleeEnv} {ro : List SepRegion}
     (hk : MProgOk callees ro tailPost (k bs) rw P Q tailReclaim) :
     MProgOk callees ro tailPost (.readMem addr w k) rw P Q tailReclaim := by
   subst haddr
-  have hslice : Carbon.Pure.readSlice bs (a - a).toNat w.bytes = bs := by
-    simp only [BitVec.sub_self, BitVec.toNat_zero, Carbon.Pure.readSlice, List.drop_zero]
+  have hslice : AtomSep.Pure.readSlice bs (a - a).toNat w.bytes = bs := by
+    simp only [BitVec.sub_self, BitVec.toNat_zero, AtomSep.Pure.readSlice, List.drop_zero]
     exact List.take_of_length_le (by omega)
   refine mprog_load_ro_agree hcov (Entails.of_eq heq) (by simp [BitVec.sub_self, hlen]) ?_
   rwa [hslice]
@@ -4450,8 +4773,8 @@ theorem mprog_load16_ptsTo_ro_eq {callees : CalleeEnv} {ro : List SepRegion}
     (hk : MProgOk callees ro tailPost (k bs) rw P Q tailReclaim) :
     MProgOk callees ro tailPost (.readMem16 addr k) rw P Q tailReclaim := by
   subst haddr
-  have hslice : Carbon.Pure.readSlice bs (a - a).toNat 16 = bs := by
-    simp only [BitVec.sub_self, BitVec.toNat_zero, Carbon.Pure.readSlice, List.drop_zero]
+  have hslice : AtomSep.Pure.readSlice bs (a - a).toNat 16 = bs := by
+    simp only [BitVec.sub_self, BitVec.toNat_zero, AtomSep.Pure.readSlice, List.drop_zero]
     exact List.take_of_length_le (by omega)
   refine mprog_load16_ro_agree hcov (Entails.of_eq heq) (by simp [BitVec.sub_self, hlen]) ?_
   rwa [hslice]
@@ -4645,20 +4968,476 @@ theorem mprog_store16_u64_pair_uninit_pair_eq {callees : CalleeEnv} {ro : List S
     (Entails.trans (Entails.of_eq heq) (by sep_perm))
     (MProgOk.conseq_pre (by sep_perm) hk)
 
+theorem mprog_load32_ptsTo_dq_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {dq : Dfrac} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {bs : List (BitVec 8)}
+    (haddr : a = addr) (hlen : bs.length = 32) (heq : P = ptsTo a dq bs ∗ R)
+    (hk : MProgOk callees ro tailPost (k bs) rw P Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem32 addr k) rw P Q tailReclaim := by
+  subst haddr
+  exact mprog_load32_ptsTo_dq hlen (Entails.of_eq heq) (MProgOk.conseq_pre (Entails.of_eq heq.symm) hk)
+
+theorem mprog_load32_ptsTo_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {bs : List (BitVec 8)}
+    (haddr : a = addr) (hlen : bs.length = 32) (heq : P = ptsTo a .full bs ∗ R)
+    (hk : MProgOk callees ro tailPost (k bs) rw P Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem32 addr k) rw P Q tailReclaim :=
+  mprog_load32_ptsTo_dq_eq haddr hlen heq hk
+
+theorem mprog_load32_ptsTo_ro_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {dq : Dfrac} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {bs : List (BitVec 8)}
+    (haddr : a = addr) (hlen : bs.length = 32)
+    (hcov : ∃ s ∈ ro, (addr - s.1).toNat + 32 ≤ s.2.2.length)
+    (heq : P = ptsTo a dq bs ∗ R)
+    (hk : MProgOk callees ro tailPost (k bs) rw P Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem32 addr k) rw P Q tailReclaim := by
+  subst haddr
+  have hslice : AtomSep.Pure.readSlice bs (a - a).toNat 32 = bs := by
+    simp only [BitVec.sub_self, BitVec.toNat_zero, AtomSep.Pure.readSlice, List.drop_zero]
+    exact List.take_of_length_le (by omega)
+  refine mprog_load32_ro_agree hcov (Entails.of_eq heq) (by simp [BitVec.sub_self, hlen]) ?_
+  rwa [hslice]
+
+theorem mprog_load32_ptsTo_pair_dq_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a1 a2 : BitVec 64} {dq : Dfrac} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {bs1 bs2 : List (BitVec 8)}
+    (haddr1 : a1 = addr) (haddr2 : a2 = addr + 16#64)
+    (hlen1 : bs1.length = 16) (hlen2 : bs2.length = 16)
+    (heq : P = (ptsTo a1 dq bs1 ∗ ptsTo a2 dq bs2) ∗ R)
+    (hk : MProgOk callees ro tailPost (k (bs1 ++ bs2)) rw P Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem32 addr k) rw P Q tailReclaim := by
+  subst haddr1; subst haddr2
+  refine mprog_load32_ptsTo_pair_dq (dq := dq) (R := R) hlen1 hlen2
+    (Entails.trans (Entails.of_eq heq) (by sep_perm)) ?_
+  exact MProgOk.conseq_pre (Entails.trans (by sep_perm) (Entails.of_eq heq.symm)) hk
+
+theorem mprog_load32_ptsTo_pair_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a1 a2 : BitVec 64} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {bs1 bs2 : List (BitVec 8)}
+    (haddr1 : a1 = addr) (haddr2 : a2 = addr + 16#64)
+    (hlen1 : bs1.length = 16) (hlen2 : bs2.length = 16)
+    (heq : P = (ptsTo a1 .full bs1 ∗ ptsTo a2 .full bs2) ∗ R)
+    (hk : MProgOk callees ro tailPost (k (bs1 ++ bs2)) rw P Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem32 addr k) rw P Q tailReclaim :=
+  mprog_load32_ptsTo_pair_dq_eq haddr1 haddr2 hlen1 hlen2 heq hk
+
+theorem mprog_load32_u128_pair_dq_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a1 a2 : BitVec 64} {dq : Dfrac} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {v1 v2 : BitVec 128}
+    (haddr1 : a1 = addr) (haddr2 : a2 = addr + 16#64)
+    (heq : P = (ptsToU128 a1 dq v1 ∗ ptsToU128 a2 dq v2) ∗ R)
+    (hk : MProgOk callees ro tailPost
+      (k (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2)) rw P Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem32 addr k) rw P Q tailReclaim := by
+  subst haddr1; subst haddr2
+  refine mprog_load32_u128_pair_dq (dq := dq) (v1 := v1) (v2 := v2) (R := R)
+    (Entails.trans (Entails.of_eq heq) (by sep_perm)) ?_
+  exact MProgOk.conseq_pre (Entails.trans (by sep_perm) (Entails.of_eq heq.symm)) hk
+
+theorem mprog_load32_u128_pair_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a1 a2 : BitVec 64} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {v1 v2 : BitVec 128}
+    (haddr1 : a1 = addr) (haddr2 : a2 = addr + 16#64)
+    (heq : P = (ptsToU128 a1 .full v1 ∗ ptsToU128 a2 .full v2) ∗ R)
+    (hk : MProgOk callees ro tailPost
+      (k (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2)) rw P Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem32 addr k) rw P Q tailReclaim :=
+  mprog_load32_u128_pair_dq_eq haddr1 haddr2 heq hk
+
+theorem mprog_load32_u128_pair_ro_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a1 a2 : BitVec 64} {dq : Dfrac} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {v1 v2 : BitVec 128}
+    (haddr1 : a1 = addr) (haddr2 : a2 = addr + 16#64)
+    (hcov : ∃ s ∈ ro, (addr - s.1).toNat + 32 ≤ s.2.2.length)
+    (heq : P = (ptsToU128 a1 dq v1 ∗ ptsToU128 a2 dq v2) ∗ R)
+    (hk : MProgOk callees ro tailPost
+      (k (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2)) rw P Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem32 addr k) rw P Q tailReclaim := by
+  subst haddr1; subst haddr2
+  exact mprog_load32_u128_pair_ro (dq := dq) (R := R) hcov
+    (Entails.trans (Entails.of_eq heq) (by sep_perm)) hk
+
+theorem mprog_loadN_ptsTo_dq_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {dq : Dfrac} {len : Nat} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {bs : List (BitVec 8)}
+    (haddr : a = addr) (hlen : bs.length = len) (heq : P = ptsTo a dq bs ∗ R)
+    (hk : MProgOk callees ro tailPost (k bs) rw P Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMemN addr len k) rw P Q tailReclaim := by
+  subst haddr
+  exact mprog_loadN_ptsTo_dq hlen (Entails.of_eq heq) (MProgOk.conseq_pre (Entails.of_eq heq.symm) hk)
+
+theorem mprog_loadN_ptsTo_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {len : Nat} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {bs : List (BitVec 8)}
+    (haddr : a = addr) (hlen : bs.length = len) (heq : P = ptsTo a .full bs ∗ R)
+    (hk : MProgOk callees ro tailPost (k bs) rw P Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMemN addr len k) rw P Q tailReclaim :=
+  mprog_loadN_ptsTo_dq_eq haddr hlen heq hk
+
+theorem mprog_loadN_ptsTo_ro_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {dq : Dfrac} {len : Nat} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {bs : List (BitVec 8)}
+    (haddr : a = addr) (hlen : bs.length = len)
+    (hcov : ∃ s ∈ ro, (addr - s.1).toNat + len ≤ s.2.2.length)
+    (heq : P = ptsTo a dq bs ∗ R)
+    (hk : MProgOk callees ro tailPost (k bs) rw P Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMemN addr len k) rw P Q tailReclaim := by
+  subst haddr
+  have hslice : AtomSep.Pure.readSlice bs (a - a).toNat len = bs := by
+    simp only [BitVec.sub_self, BitVec.toNat_zero, AtomSep.Pure.readSlice, List.drop_zero]
+    exact List.take_of_length_le (by omega)
+  refine mprog_loadN_ro_agree hcov (Entails.of_eq heq) (by simp [BitVec.sub_self, hlen]) ?_
+  rwa [hslice]
+
+theorem mprog_loadD_ptsTo_dq_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {dq : Dfrac} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {bs : List (BitVec 8)}
+    (haddr : a = addr) (hlen : bs.length = 8) (heq : P = ptsTo a dq bs ∗ R)
+    (hk : MProgOk callees ro tailPost (k bs) rw P Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem addr .X64 k) rw P Q tailReclaim := by
+  subst haddr
+  exact mprog_loadD_ptsTo_dq hlen (Entails.of_eq heq) (MProgOk.conseq_pre (Entails.of_eq heq.symm) hk)
+
+theorem mprog_loadD_ptsTo_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {bs : List (BitVec 8)}
+    (haddr : a = addr) (hlen : bs.length = 8) (heq : P = ptsTo a .full bs ∗ R)
+    (hk : MProgOk callees ro tailPost (k bs) rw P Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem addr .X64 k) rw P Q tailReclaim :=
+  mprog_loadD_ptsTo_dq_eq haddr hlen heq hk
+
+theorem mprog_loadD_u64_dq_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {dq : Dfrac} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {v : BitVec 64}
+    (haddr : a = addr) (heq : P = ptsToU64 a dq v ∗ R)
+    (hk : MProgOk callees ro tailPost (k (Arm64.leBytes64 v)) rw P Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem addr .X64 k) rw P Q tailReclaim := by
+  subst haddr
+  exact mprog_loadD_u64_dq (Entails.of_eq heq) (MProgOk.conseq_pre (Entails.of_eq heq.symm) hk)
+
+theorem mprog_loadD_u64_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {v : BitVec 64}
+    (haddr : a = addr) (heq : P = ptsToU64 a .full v ∗ R)
+    (hk : MProgOk callees ro tailPost (k (Arm64.leBytes64 v)) rw P Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem addr .X64 k) rw P Q tailReclaim :=
+  mprog_loadD_u64_dq_eq haddr heq hk
+
+theorem mprog_store32_ptsTo_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {v1 v2 : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {oldBs : List (BitVec 8)}
+    (haddr : a = addr) (hlen : oldBs.length = 32)
+    (heq : P = ptsTo a .full oldBs ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsTo a .full (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) k) rw P Q tailReclaim := by
+  subst haddr
+  exact mprog_store32_ptsTo hlen (Entails.of_eq heq) hk
+
+theorem mprog_store32_ptsToUninit_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {v1 v2 : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    (haddr : a = addr) (heq : P = ptsToUninit a 32 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsTo a .full (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) k) rw P Q tailReclaim := by
+  subst haddr
+  exact mprog_store32_ptsToUninit (Entails.of_eq heq) hk
+
+theorem mprog_store32_ptsTo_pair_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a1 a2 : BitVec 64} {v1 v2 : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {oldBs1 oldBs2 : List (BitVec 8)}
+    (haddr1 : a1 = addr) (haddr2 : a2 = addr + 16#64)
+    (hlen1 : oldBs1.length = 16) (hlen2 : oldBs2.length = 16)
+    (heq : P = (ptsTo a1 .full oldBs1 ∗ ptsTo a2 .full oldBs2) ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      ((ptsTo a1 .full (Arm64.leBytes128 v1) ∗ ptsTo a2 .full (Arm64.leBytes128 v2)) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) k) rw P Q tailReclaim := by
+  subst haddr1; subst haddr2
+  exact mprog_store32_ptsTo_pair hlen1 hlen2
+    (Entails.trans (Entails.of_eq heq) (by sep_perm))
+    (MProgOk.conseq_pre (by sep_perm) hk)
+
+theorem mprog_store32_ptsTo_pair_uninit_pair_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a1 a2 : BitVec 64} {v1 v2 : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    (haddr1 : a1 = addr) (haddr2 : a2 = addr + 16#64)
+    (heq : P = (ptsToUninit a1 16 ∗ ptsToUninit a2 16) ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      ((ptsTo a1 .full (Arm64.leBytes128 v1) ∗ ptsTo a2 .full (Arm64.leBytes128 v2)) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) k) rw P Q tailReclaim := by
+  subst haddr1; subst haddr2
+  exact mprog_store32_ptsTo_pair_uninit_pair (R := R)
+    (Entails.trans (Entails.of_eq heq) (by sep_perm))
+    (MProgOk.conseq_pre (by sep_perm) hk)
+
+theorem mprog_store32_u128_pair_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a1 a2 : BitVec 64} {v1 v2 : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {old1 old2 : BitVec 128}
+    (haddr1 : a1 = addr) (haddr2 : a2 = addr + 16#64)
+    (heq : P = (ptsToU128 a1 .full old1 ∗ ptsToU128 a2 .full old2) ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      ((ptsToU128 a1 .full v1 ∗ ptsToU128 a2 .full v2) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) k) rw P Q tailReclaim := by
+  subst haddr1; subst haddr2
+  exact mprog_store32_u128_pair (old1 := old1) (old2 := old2) (R := R)
+    (Entails.trans (Entails.of_eq heq) (by sep_perm))
+    (MProgOk.conseq_pre (by sep_perm) hk)
+
+theorem mprog_store32_u128_pair_uninit_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {v1 v2 : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    (haddr : a = addr) (heq : P = ptsToUninit a 32 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      ((ptsToU128 a .full v1 ∗ ptsToU128 (a + 16#64) .full v2) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) k) rw P Q tailReclaim := by
+  subst haddr
+  exact mprog_store32_u128_pair_uninit (R := R) (Entails.of_eq heq)
+    (MProgOk.conseq_pre (by sep_perm) hk)
+
+theorem mprog_store32_u128_pair_uninit_pair_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a1 a2 : BitVec 64} {v1 v2 : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    (haddr1 : a1 = addr) (haddr2 : a2 = addr + 16#64)
+    (heq : P = (ptsToUninit a1 16 ∗ ptsToUninit a2 16) ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      ((ptsToU128 a1 .full v1 ∗ ptsToU128 a2 .full v2) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) k) rw P Q tailReclaim := by
+  subst haddr1; subst haddr2
+  exact mprog_store32_u128_pair_uninit_pair (R := R)
+    (Entails.trans (Entails.of_eq heq) (by sep_perm))
+    (MProgOk.conseq_pre (by sep_perm) hk)
+
+theorem mprog_storeN_ptsTo_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {q : Bool} {vals : List Val} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {oldBs : List (BitVec 8)}
+    (haddr : a = addr) (hlen : oldBs.length = vals.length * (if q then 16 else 8))
+    (heq : P = ptsTo a .full oldBs ∗ R)
+    (hk : MProgOk callees ro tailPost k rw (ptsTo a .full (encodeVecN q vals) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost (.writeMem addr (encodeVecN q vals) k) rw P Q tailReclaim := by
+  subst haddr
+  exact mprog_storeN_ptsTo hlen (Entails.of_eq heq) hk
+
+theorem mprog_storeN_ptsToUninit_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {q : Bool} {vals : List Val} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {n : Nat}
+    (haddr : a = addr) (hlen : vals.length * (if q then 16 else 8) = n)
+    (heq : P = ptsToUninit a n ∗ R)
+    (hk : MProgOk callees ro tailPost k rw (ptsTo a .full (encodeVecN q vals) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost (.writeMem addr (encodeVecN q vals) k) rw P Q tailReclaim := by
+  subst haddr
+  exact mprog_storeN_ptsToUninit hlen (Entails.of_eq heq) hk
+
+theorem mprog_storeN_u128_pair_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a1 a2 : BitVec 64} {v1 v2 : Val} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {old1 old2 : BitVec 128}
+    (haddr1 : a1 = addr) (haddr2 : a2 = addr + 16#64)
+    (heq : P = (ptsToU128 a1 .full old1 ∗ ptsToU128 a2 .full old2) ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      ((ptsToU128 a1 .full v1.as128 ∗ ptsToU128 a2 .full v2.as128) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (encodeVecN true [v1, v2]) k) rw P Q tailReclaim := by
+  subst haddr1; subst haddr2
+  exact mprog_storeN_u128_pair (old1 := old1) (old2 := old2) (R := R)
+    (Entails.trans (Entails.of_eq heq) (by sep_perm))
+    (MProgOk.conseq_pre (by sep_perm) hk)
+
+theorem mprog_storeN_u128_pair_uninit_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {v1 v2 : Val} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    (haddr : a = addr) (heq : P = ptsToUninit a 32 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      ((ptsToU128 a .full v1.as128 ∗ ptsToU128 (a + 16#64) .full v2.as128) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (encodeVecN true [v1, v2]) k) rw P Q tailReclaim := by
+  subst haddr
+  exact mprog_storeN_u128_pair_uninit (R := R) (Entails.of_eq heq)
+    (MProgOk.conseq_pre (by sep_perm) hk)
+
+theorem mprog_storeN_u128_triple_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a1 a2 a3 : BitVec 64} {v1 v2 v3 : Val} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {old1 old2 old3 : BitVec 128}
+    (haddr1 : a1 = addr) (haddr2 : a2 = addr + 16#64) (haddr3 : a3 = addr + 32#64)
+    (heq : P = (ptsToU128 a1 .full old1 ∗ ptsToU128 a2 .full old2 ∗ ptsToU128 a3 .full old3) ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      ((ptsToU128 a1 .full v1.as128 ∗ ptsToU128 a2 .full v2.as128 ∗ ptsToU128 a3 .full v3.as128) ∗ R)
+      Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (encodeVecN true [v1, v2, v3]) k) rw P Q tailReclaim := by
+  subst haddr1; subst haddr2; subst haddr3
+  exact mprog_storeN_u128_triple (old1 := old1) (old2 := old2) (old3 := old3) (R := R)
+    (Entails.trans (Entails.of_eq heq) (by sep_perm))
+    (MProgOk.conseq_pre (by sep_perm) hk)
+
+theorem mprog_storeN_u128_triple_uninit_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {v1 v2 v3 : Val} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    (haddr : a = addr) (heq : P = ptsToUninit a 48 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      ((ptsToU128 a .full v1.as128 ∗ ptsToU128 (a + 16#64) .full v2.as128 ∗
+        ptsToU128 (a + 32#64) .full v3.as128) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (encodeVecN true [v1, v2, v3]) k) rw P Q tailReclaim := by
+  subst haddr
+  exact mprog_storeN_u128_triple_uninit (R := R) (Entails.of_eq heq)
+    (MProgOk.conseq_pre (by sep_perm) hk)
+
+theorem mprog_storeN_u128_quad_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a1 a2 a3 a4 : BitVec 64} {v1 v2 v3 v4 : Val} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {old1 old2 old3 old4 : BitVec 128}
+    (haddr1 : a1 = addr) (haddr2 : a2 = addr + 16#64)
+    (haddr3 : a3 = addr + 32#64) (haddr4 : a4 = addr + 48#64)
+    (heq : P = (ptsToU128 a1 .full old1 ∗ ptsToU128 a2 .full old2 ∗
+      ptsToU128 a3 .full old3 ∗ ptsToU128 a4 .full old4) ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      ((ptsToU128 a1 .full v1.as128 ∗ ptsToU128 a2 .full v2.as128 ∗
+        ptsToU128 a3 .full v3.as128 ∗ ptsToU128 a4 .full v4.as128) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (encodeVecN true [v1, v2, v3, v4]) k) rw P Q tailReclaim := by
+  subst haddr1; subst haddr2; subst haddr3; subst haddr4
+  exact mprog_storeN_u128_quad (old1 := old1) (old2 := old2) (old3 := old3) (old4 := old4) (R := R)
+    (Entails.trans (Entails.of_eq heq) (by sep_perm))
+    (MProgOk.conseq_pre (by sep_perm) hk)
+
+theorem mprog_storeN_u128_quad_uninit_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {v1 v2 v3 v4 : Val} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    (haddr : a = addr) (heq : P = ptsToUninit a 64 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      ((ptsToU128 a .full v1.as128 ∗ ptsToU128 (a + 16#64) .full v2.as128 ∗
+        ptsToU128 (a + 32#64) .full v3.as128 ∗ ptsToU128 (a + 48#64) .full v4.as128) ∗ R)
+      Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (encodeVecN true [v1, v2, v3, v4]) k) rw P Q tailReclaim := by
+  subst haddr
+  exact mprog_storeN_u128_quad_uninit (R := R) (Entails.of_eq heq)
+    (MProgOk.conseq_pre (by sep_perm) hk)
+
+theorem mprog_storeD_ptsTo_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {v : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {oldBs : List (BitVec 8)}
+    (haddr : a = addr) (hlen : oldBs.length = 8)
+    (heq : P = ptsTo a .full oldBs ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsTo a .full (Arm64.leBytes64 (v.truncate 64)) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes64 (v.truncate 64)) k) rw P Q tailReclaim := by
+  subst haddr; exact mprog_storeD_ptsTo hlen (Entails.of_eq heq) hk
+
+theorem mprog_storeD_ptsToUninit_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {v : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    (haddr : a = addr) (heq : P = ptsToUninit a 8 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsTo a .full (Arm64.leBytes64 (v.truncate 64)) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes64 (v.truncate 64)) k) rw P Q tailReclaim := by
+  subst haddr; exact mprog_storeD_ptsToUninit (Entails.of_eq heq) hk
+
+theorem mprog_storeD_u64_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {v : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {oldV : BitVec 64}
+    (haddr : a = addr) (heq : P = ptsToU64 a .full oldV ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsToU64 a .full (v.truncate 64) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes64 (v.truncate 64)) k) rw P Q tailReclaim := by
+  subst haddr; exact mprog_storeD_u64 (Entails.of_eq heq) hk
+
+theorem mprog_storeD_u64_uninit_eq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr a : BitVec 64} {v : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    (haddr : a = addr) (heq : P = ptsToUninit a 8 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsToU64 a .full (v.truncate 64) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes64 (v.truncate 64)) k) rw P Q tailReclaim := by
+  subst haddr; exact mprog_storeD_u64_uninit (Entails.of_eq heq) hk
+
 namespace LoadStoreMeta
 
 open Lean Meta Elab Tactic CallMeta
 
 private meta def isFullDfrac (e : Expr) : MetaM Bool :=
-  isDefEq e.cleanupAnnotations (mkConst ``Carbon.Dfrac.full)
+  isDefEq e.cleanupAnnotations (mkConst ``AtomSep.Dfrac.full)
 
-private meta def mkBv64Add8 (addr : Expr) : Expr :=
+private meta def mkBv64AddNat (addr : Expr) (n : Nat) : Expr :=
   let bv64 := mkApp (mkConst ``BitVec) (mkNatLit 64)
-  let eight := mkApp3 (mkConst ``OfNat.ofNat [Level.zero]) bv64 (mkNatLit 8)
-    (mkApp2 (mkConst ``BitVec.instOfNat) (mkNatLit 64) (mkNatLit 8))
+  let off := mkApp3 (mkConst ``OfNat.ofNat [Level.zero]) bv64 (mkNatLit n)
+    (mkApp2 (mkConst ``BitVec.instOfNat) (mkNatLit 64) (mkNatLit n))
   mkApp6 (mkConst ``HAdd.hAdd [Level.zero, Level.zero, Level.zero])
     bv64 bv64 bv64 (mkApp (mkConst ``instHAdd [Level.zero]) bv64 |>.app (mkApp (mkConst ``BitVec.instAdd) (mkNatLit 64)))
-    addr eight
+    addr off
+
+private meta def mkBv64Add8 (addr : Expr) : Expr := mkBv64AddNat addr 8
 
 /-- Try to prove `a = b` for `BitVec 64` expressions: fast `isDefEq` first, then lightweight
     associativity/zero-identity normalization. -/
@@ -4697,6 +5476,7 @@ private meta def tryCloseLenOrBoundGoal (g : MVarId) : TacticM Bool := do
       | decide
       | omega
       | (simp only [Arm64.leBytes16, Arm64.leBytes32, Arm64.leBytes64, Arm64.leBytes128,
+            VDec.IR.length_encodeVecN,
             Arm64.MemWidth.bytes, BitVec.sub_self, BitVec.toNat_zero, Nat.zero_add,
             List.length_cons, List.length_nil, List.length_append,
             List.length_replicate, List.length_map, List.length_take, List.length_drop];
@@ -4743,6 +5523,14 @@ private meta partial def normalizeToMemHead (isLoad : Bool) : TacticM Unit := do
       if isLoad then
         evalTactic (← `(tactic| rw [MProg.load16]))
         normalizeToMemHead isLoad
+  | some ``VDec.Extract.MProg.load32 =>
+      if isLoad then
+        evalTactic (← `(tactic| rw [MProg.load32]))
+        normalizeToMemHead isLoad
+  | some ``VDec.Extract.MProg.loadN =>
+      if isLoad then
+        evalTactic (← `(tactic| rw [MProg.loadN]))
+        normalizeToMemHead isLoad
   | some ``VDec.Extract.MProg.store =>
       if !isLoad then
         evalTactic (← `(tactic| rw [MProg.store]))
@@ -4776,6 +5564,14 @@ private meta partial def normalizeToMemHead (isLoad : Bool) : TacticM Unit := do
             if isLoad then
               evalTactic (← `(tactic| rw [MProg.load16_bind]))
               normalizeToMemHead isLoad
+        | some ``VDec.Extract.MProg.load32 =>
+            if isLoad then
+              evalTactic (← `(tactic| rw [MProg.load32_bind]))
+              normalizeToMemHead isLoad
+        | some ``VDec.Extract.MProg.loadN =>
+            if isLoad then
+              evalTactic (← `(tactic| rw [MProg.loadN_bind]))
+              normalizeToMemHead isLoad
         | some ``VDec.Extract.MProg.readMem =>
             if isLoad then
               evalTactic (← `(tactic| rw [MProg.readMem_bind]))
@@ -4783,6 +5579,14 @@ private meta partial def normalizeToMemHead (isLoad : Bool) : TacticM Unit := do
         | some ``VDec.Extract.MProg.readMem16 =>
             if isLoad then
               evalTactic (← `(tactic| rw [MProg.readMem16_bind]))
+              normalizeToMemHead isLoad
+        | some ``VDec.Extract.MProg.readMem32 =>
+            if isLoad then
+              evalTactic (← `(tactic| rw [MProg.readMem32_bind]))
+              normalizeToMemHead isLoad
+        | some ``VDec.Extract.MProg.readMemN =>
+            if isLoad then
+              evalTactic (← `(tactic| rw [MProg.readMemN_bind]))
               normalizeToMemHead isLoad
         | some ``VDec.Extract.MProg.store =>
             if !isLoad then
@@ -4908,47 +5712,59 @@ private meta inductive CellMatch where
 
 private meta def parseCellAtom? (atom : Expr) : Option CellMatch :=
   let a := atom.cleanupAnnotations
-  if a.isAppOfArity ``Carbon.ptsToU8 3 then
+  if a.isAppOfArity ``AtomSep.ptsToU8 3 then
     some (.u8 atom (a.getArg! 0) (a.getArg! 1) (a.getArg! 2))
-  else if a.isAppOfArity ``Carbon.ptsToU16 3 then
+  else if a.isAppOfArity ``AtomSep.ptsToU16 3 then
     some (.u16 atom (a.getArg! 0) (a.getArg! 1) (a.getArg! 2))
-  else if a.isAppOfArity ``Carbon.ptsToU32 3 then
+  else if a.isAppOfArity ``AtomSep.ptsToU32 3 then
     some (.u32 atom (a.getArg! 0) (a.getArg! 1) (a.getArg! 2))
-  else if a.isAppOfArity ``Carbon.ptsToU64 3 then
+  else if a.isAppOfArity ``AtomSep.ptsToU64 3 then
     some (.u64 atom (a.getArg! 0) (a.getArg! 1) (a.getArg! 2))
-  else if a.isAppOfArity ``Carbon.ptsToU128 3 then
+  else if a.isAppOfArity ``AtomSep.ptsToU128 3 then
     some (.u128 atom (a.getArg! 0) (a.getArg! 1) (a.getArg! 2))
-  else if a.isAppOfArity ``Carbon.ptsTo 3 then
+  else if a.isAppOfArity ``AtomSep.ptsTo 3 then
     some (.ptsTo atom (a.getArg! 0) (a.getArg! 1) (a.getArg! 2))
-  else if a.isAppOfArity ``Carbon.ptsToUninit 2 then
+  else if a.isAppOfArity ``AtomSep.ptsToUninit 2 then
     some (.uninit atom (a.getArg! 0) (a.getArg! 1))
   else none
 
 private meta def mkLoadBytesExpr (kind : Name) (v : Expr) : Expr :=
   let bv8 := mkApp (mkConst ``BitVec) (mkNatLit 8)
-  if kind == ``Carbon.ptsToU8 then
+  if kind == ``AtomSep.ptsToU8 then
     mkApp3 (mkConst ``List.cons [Level.zero]) bv8 v (mkApp (mkConst ``List.nil [Level.zero]) bv8)
-  else if kind == ``Carbon.ptsToU16 then
+  else if kind == ``AtomSep.ptsToU16 then
     mkApp (mkConst ``Arm64.leBytes16) v
-  else if kind == ``Carbon.ptsToU32 then
+  else if kind == ``AtomSep.ptsToU32 then
     mkApp (mkConst ``Arm64.leBytes32) v
-  else if kind == ``Carbon.ptsToU64 then
+  else if kind == ``AtomSep.ptsToU64 then
     mkApp (mkConst ``Arm64.leBytes64) v
-  else if kind == ``Carbon.ptsToU128 then
+  else if kind == ``AtomSep.ptsToU128 then
     mkApp (mkConst ``Arm64.leBytes128) v
   else v
 
-private meta def mkU64PairBytesExpr (v1 v2 : Expr) : Expr :=
+private meta def mkAppendBytesExpr (b1 b2 : Expr) : Expr :=
   let bv8 := mkApp (mkConst ``BitVec) (mkNatLit 8)
   let listBv8 := mkApp (mkConst ``List [Level.zero]) bv8
   mkApp6 (mkConst ``HAppend.hAppend [Level.zero, Level.zero, Level.zero])
     listBv8 listBv8 listBv8
     (mkApp (mkConst ``instHAppendOfAppend [Level.zero]) listBv8 |>.app (mkApp (mkConst ``List.instAppend [Level.zero]) bv8))
-    (mkApp (mkConst ``Arm64.leBytes64) v1) (mkApp (mkConst ``Arm64.leBytes64) v2)
+    b1 b2
+
+private meta def mkU64PairBytesExpr (v1 v2 : Expr) : Expr :=
+  mkAppendBytesExpr (mkApp (mkConst ``Arm64.leBytes64) v1) (mkApp (mkConst ``Arm64.leBytes64) v2)
+
+private meta def mkU128PairBytesExpr (v1 v2 : Expr) : Expr :=
+  mkAppendBytesExpr (mkApp (mkConst ``Arm64.leBytes128) v1) (mkApp (mkConst ``Arm64.leBytes128) v2)
+
+private meta inductive RoLoadKind where
+  | mem (w : Expr)
+  | mem16
+  | mem32
+  | memN (len : Expr)
 
 /-- Step a load from an RO region entry `(base, dq, bs, elem, idx) ∈ ro`. -/
 private meta def stepRoMemLoad (g : MVarId) (parts : MProgOkParts)
-    (addr : Expr) (w? : Option Expr) (k : Expr)
+    (addr : Expr) (kind : RoLoadKind) (k : Expr)
     (base dq bs elem : Expr) (idx : Nat) : TacticM Unit := do
   let hmem ← mkRoMemProof parts.ro elem idx
   let bv64 := mkApp (mkConst ``BitVec) (mkNatLit 64)
@@ -4957,9 +5773,11 @@ private meta def stepRoMemLoad (g : MVarId) (parts : MProgOkParts)
     (mkApp2 (mkConst ``instHSub [Level.zero]) bv64 (mkApp (mkConst ``BitVec.instSub) (mkNatLit 64)))
     addr base
   let offNat := mkApp2 (mkConst ``BitVec.toNat) (mkNatLit 64) diff
-  let widthExpr := match w? with
-    | some w => mkApp (mkConst ``Arm64.MemWidth.bytes) w
-    | none => mkNatLit 16
+  let widthExpr := match kind with
+    | .mem w => mkApp (mkConst ``Arm64.MemWidth.bytes) w
+    | .mem16 => mkNatLit 16
+    | .mem32 => mkNatLit 32
+    | .memN len => len
   let lhs := mkApp6 (mkConst ``HAdd.hAdd [Level.zero, Level.zero, Level.zero])
     (mkConst ``Nat) (mkConst ``Nat) (mkConst ``Nat)
     (mkApp2 (mkConst ``instHAdd [Level.zero]) (mkConst ``Nat) (mkConst ``instAddNat))
@@ -4971,22 +5789,32 @@ private meta def stepRoMemLoad (g : MVarId) (parts : MProgOkParts)
   let mut sideGoals : List MVarId := []
   if !(← tryCloseLenOrBoundGoal bndMVar.mvarId!) then
     sideGoals := [bndMVar.mvarId!]
-  let sliceExpr := mkApp3 (mkConst ``Carbon.Pure.readSlice) bs offNat widthExpr
+  let sliceExpr := mkApp3 (mkConst ``AtomSep.Pure.readSlice) bs offNat widthExpr
   let nextProg := Expr.beta k #[sliceExpr]
   let nextTy := mkAppN (mkConst ``VDec.Extract.MProgOk)
     #[parts.callees, parts.ro, parts.tailPost, parts.α, nextProg,
       parts.rw, parts.P, parts.Q, parts.tailReclaim]
   let nextMVar ← mkFreshExprSyntheticOpaqueMVar nextTy
-  let prf := match w? with
-    | some w =>
+  let prf := match kind with
+    | .mem w =>
         mkAppN (mkConst ``VDec.Extract.mprog_load_ro_mem)
           #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
             addr, base, dq, bs, w, k, parts.rw, parts.P, parts.Q,
             hmem, bndMVar, nextMVar]
-    | none =>
+    | .mem16 =>
         mkAppN (mkConst ``VDec.Extract.mprog_load16_ro_mem)
           #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
             addr, base, dq, bs, k, parts.rw, parts.P, parts.Q,
+            hmem, bndMVar, nextMVar]
+    | .mem32 =>
+        mkAppN (mkConst ``VDec.Extract.mprog_load32_ro_mem)
+          #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+            addr, base, dq, bs, k, parts.rw, parts.P, parts.Q,
+            hmem, bndMVar, nextMVar]
+    | .memN len =>
+        mkAppN (mkConst ``VDec.Extract.mprog_loadN_ro_mem)
+          #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+            addr, base, dq, bs, len, k, parts.rw, parts.P, parts.Q,
             hmem, bndMVar, nextMVar]
   g.assign prf
   replaceMainGoal (sideGoals ++ [nextMVar.mvarId!])
@@ -5015,7 +5843,7 @@ meta def mprogLoadCore (atArg? : Option (TSyntax `term)) : TacticM Unit := do
     if let some atE := atExpr? then
       for (base, dq, bs, elem, idx) in collectRoEntries parts.ro do
         if (← tryProveBv64Eq? base atE).isSome then
-          stepRoMemLoad g parts addr (some w) k base dq bs elem idx
+          stepRoMemLoad g parts addr (.mem w) k base dq bs elem idx
           return
     -- Scan spatial cells in `P` (exact `isDefEq` pass first, then arithmetic-offset pass).
     for exactOnly in #[true, false] do
@@ -5034,9 +5862,9 @@ meta def mprogLoadCore (atArg? : Option (TSyntax `term)) : TacticM Unit := do
         | .u8 _ a dq v =>
             if wBytes? == some 1 then
               if let some haddr ← checkAddr a then
-                let pullRes ← Carbon.pullAtomsToFront parts.P atom (dupPersistent := false)
+                let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
                 let R := pullRes.frameExpr
-                let bsExpr := mkLoadBytesExpr ``Carbon.ptsToU8 v
+                let bsExpr := mkLoadBytesExpr ``AtomSep.ptsToU8 v
                 let nextProg := Expr.beta k #[bsExpr]
                 let nextTy := mkAppN (mkConst ``VDec.Extract.MProgOk)
                   #[parts.callees, parts.ro, parts.tailPost, parts.α, nextProg,
@@ -5061,9 +5889,9 @@ meta def mprogLoadCore (atArg? : Option (TSyntax `term)) : TacticM Unit := do
         | .u16 _ a dq v =>
             if wBytes? == some 2 then
               if let some haddr ← checkAddr a then
-                let pullRes ← Carbon.pullAtomsToFront parts.P atom (dupPersistent := false)
+                let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
                 let R := pullRes.frameExpr
-                let bsExpr := mkLoadBytesExpr ``Carbon.ptsToU16 v
+                let bsExpr := mkLoadBytesExpr ``AtomSep.ptsToU16 v
                 let nextProg := Expr.beta k #[bsExpr]
                 let nextTy := mkAppN (mkConst ``VDec.Extract.MProgOk)
                   #[parts.callees, parts.ro, parts.tailPost, parts.α, nextProg,
@@ -5088,9 +5916,9 @@ meta def mprogLoadCore (atArg? : Option (TSyntax `term)) : TacticM Unit := do
         | .u32 _ a dq v =>
             if wBytes? == some 4 then
               if let some haddr ← checkAddr a then
-                let pullRes ← Carbon.pullAtomsToFront parts.P atom (dupPersistent := false)
+                let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
                 let R := pullRes.frameExpr
-                let bsExpr := mkLoadBytesExpr ``Carbon.ptsToU32 v
+                let bsExpr := mkLoadBytesExpr ``AtomSep.ptsToU32 v
                 let nextProg := Expr.beta k #[bsExpr]
                 let nextTy := mkAppN (mkConst ``VDec.Extract.MProgOk)
                   #[parts.callees, parts.ro, parts.tailPost, parts.α, nextProg,
@@ -5115,9 +5943,9 @@ meta def mprogLoadCore (atArg? : Option (TSyntax `term)) : TacticM Unit := do
         | .u64 _ a dq v =>
             if wBytes? == some 8 then
               if let some haddr ← checkAddr a then
-                let pullRes ← Carbon.pullAtomsToFront parts.P atom (dupPersistent := false)
+                let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
                 let R := pullRes.frameExpr
-                let bsExpr := mkLoadBytesExpr ``Carbon.ptsToU64 v
+                let bsExpr := mkLoadBytesExpr ``AtomSep.ptsToU64 v
                 let nextProg := Expr.beta k #[bsExpr]
                 let nextTy := mkAppN (mkConst ``VDec.Extract.MProgOk)
                   #[parts.callees, parts.ro, parts.tailPost, parts.α, nextProg,
@@ -5141,7 +5969,7 @@ meta def mprogLoadCore (atArg? : Option (TSyntax `term)) : TacticM Unit := do
                 matched := true
         | .ptsTo _ a dq bs =>
             if let some haddr ← checkAddr a then
-              let pullRes ← Carbon.pullAtomsToFront parts.P atom (dupPersistent := false)
+              let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
               let R := pullRes.frameExpr
               let lenTy ← mkEq
                 (mkApp2 (mkConst ``List.length [Level.zero]) (mkApp (mkConst ``BitVec) (mkNatLit 8)) bs)
@@ -5178,11 +6006,11 @@ meta def mprogLoadCore (atArg? : Option (TSyntax `term)) : TacticM Unit := do
     let roEntries := collectRoEntries parts.ro
     for (base, dq, bs, elem, idx) in roEntries do
       if (← tryProveBv64Eq? base addr).isSome then
-        stepRoMemLoad g parts addr (some w) k base dq bs elem idx
+        stepRoMemLoad g parts addr (.mem w) k base dq bs elem idx
         return
     if roEntries.size == 1 then
       let (base, dq, bs, elem, idx) := roEntries[0]!
-      stepRoMemLoad g parts addr (some w) k base dq bs elem idx
+      stepRoMemLoad g parts addr (.mem w) k base dq bs elem idx
       return
     throwError "mprog_load: could not find a matching cell at `{addr}` (width `{w}`) in residual frame:\n  {parts.P}"
   -- Branch B: `MProg.readMem16 addr k`.
@@ -5192,7 +6020,7 @@ meta def mprogLoadCore (atArg? : Option (TSyntax `term)) : TacticM Unit := do
     if let some atE := atExpr? then
       for (base, dq, bs, elem, idx) in collectRoEntries parts.ro do
         if (← tryProveBv64Eq? base atE).isSome then
-          stepRoMemLoad g parts addr none k base dq bs elem idx
+          stepRoMemLoad g parts addr .mem16 k base dq bs elem idx
           return
     let mut matched : Bool := false
     -- Pass 1: single 16-byte cell (`ptsToU128` or `ptsTo`).
@@ -5211,9 +6039,9 @@ meta def mprogLoadCore (atArg? : Option (TSyntax `term)) : TacticM Unit := do
         match cell with
         | .u128 _ a dq v =>
             if let some haddr ← checkAddr a then
-              let pullRes ← Carbon.pullAtomsToFront parts.P atom (dupPersistent := false)
+              let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
               let R := pullRes.frameExpr
-              let bsExpr := mkLoadBytesExpr ``Carbon.ptsToU128 v
+              let bsExpr := mkLoadBytesExpr ``AtomSep.ptsToU128 v
               let nextProg := Expr.beta k #[bsExpr]
               let nextTy := mkAppN (mkConst ``VDec.Extract.MProgOk)
                 #[parts.callees, parts.ro, parts.tailPost, parts.α, nextProg,
@@ -5237,7 +6065,7 @@ meta def mprogLoadCore (atArg? : Option (TSyntax `term)) : TacticM Unit := do
               matched := true
         | .ptsTo _ a dq bs =>
             if let some haddr ← checkAddr a then
-              let pullRes ← Carbon.pullAtomsToFront parts.P atom (dupPersistent := false)
+              let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
               let R := pullRes.frameExpr
               let lenTy ← mkEq
                 (mkApp2 (mkConst ``List.length [Level.zero]) (mkApp (mkConst ``BitVec) (mkNatLit 8)) bs)
@@ -5284,7 +6112,7 @@ meta def mprogLoadCore (atArg? : Option (TSyntax `term)) : TacticM Unit := do
     if let (some (atom1, a1, dq1, v1, h1), some (atom2, a2, dq2, v2, h2)) := (firstU64?, secondU64?) then
       if ← isDefEq dq1 dq2 then
         let pairExpr := mkSepConj atom1 atom2
-        let pullRes ← Carbon.pullAtomsToFront parts.P pairExpr (dupPersistent := false)
+        let pullRes ← AtomSep.pullAtomsToFront parts.P pairExpr (dupPersistent := false)
         let R := pullRes.frameExpr
         let bsExpr := mkU64PairBytesExpr v1 v2
         let nextProg := Expr.beta k #[bsExpr]
@@ -5313,14 +6141,252 @@ meta def mprogLoadCore (atArg? : Option (TSyntax `term)) : TacticM Unit := do
     let roEntries := collectRoEntries parts.ro
     for (base, dq, bs, elem, idx) in roEntries do
       if (← tryProveBv64Eq? base addr).isSome then
-        stepRoMemLoad g parts addr none k base dq bs elem idx
+        stepRoMemLoad g parts addr .mem16 k base dq bs elem idx
         return
     if roEntries.size == 1 then
       let (base, dq, bs, elem, idx) := roEntries[0]!
-      stepRoMemLoad g parts addr none k base dq bs elem idx
+      stepRoMemLoad g parts addr .mem16 k base dq bs elem idx
       return
     throwError "mprog_load: could not find a matching 16-byte cell or adjacent `ptsToU64` pair at `{addr}` in residual frame:\n  {parts.P}"
-  throwError "mprog_load: expected `MProg.load`, `MProg.load16`, `MProg.readMem`, or `MProg.readMem16` at head of `MProgOk`, got:\n  {p}"
+  -- Branch C: `MProg.readMem32 addr k`.
+  if p.isAppOfArity ``VDec.Extract.MProg.readMem32 3 then
+    let addr := p.getArg! 1
+    let k := p.getArg! 2
+    if let some atE := atExpr? then
+      for (base, dq, bs, elem, idx) in collectRoEntries parts.ro do
+        if (← tryProveBv64Eq? base atE).isSome then
+          stepRoMemLoad g parts addr .mem32 k base dq bs elem idx
+          return
+    let bv8 := mkApp (mkConst ``BitVec) (mkNatLit 8)
+    let mut deferredSingle? : Option (Expr × Expr × Expr × Expr × Expr) := none
+    -- Pass 1: single 32-byte `ptsTo` cell (preferring a provable 32-byte match before pairs).
+    for exactOnly in #[true, false] do
+      for atom in atoms do
+        if let some (.ptsTo _ a dq bs) := parseCellAtom? atom then
+          let okAt ← match atExpr? with
+            | some atE => pure (← tryProveBv64Eq? a atE).isSome
+            | none => pure true
+          if !okAt then continue
+          let haddr? ←
+            if exactOnly then
+              if ← isDefEq a addr then pure (some (← mkEqRefl a)) else pure none
+            else
+              tryProveBv64Eq? a addr
+          if let some haddr := haddr? then
+            let lenTy ← mkEq (mkApp2 (mkConst ``List.length [Level.zero]) bv8 bs) (mkNatLit 32)
+            let lenMVar ← mkFreshExprSyntheticOpaqueMVar lenTy
+            if ← tryCloseLenOrBoundGoal lenMVar.mvarId! then
+              let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
+              let R := pullRes.frameExpr
+              let nextProg := Expr.beta k #[bs]
+              let nextTy := mkAppN (mkConst ``VDec.Extract.MProgOk)
+                #[parts.callees, parts.ro, parts.tailPost, parts.α, nextProg,
+                  parts.rw, parts.P, parts.Q, parts.tailReclaim]
+              let nextMVar ← mkFreshExprSyntheticOpaqueMVar nextTy
+              let prf :=
+                if ← isFullDfrac dq then
+                  mkAppN (mkConst ``VDec.Extract.mprog_load32_ptsTo_eq)
+                    #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+                      addr, a, k, parts.rw, parts.P, R, parts.Q, bs,
+                      haddr, lenMVar, pullRes.eqProof, nextMVar]
+                else
+                  mkAppN (mkConst ``VDec.Extract.mprog_load32_ptsTo_dq_eq)
+                    #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+                      addr, a, dq, k, parts.rw, parts.P, R, parts.Q, bs,
+                      haddr, lenMVar, pullRes.eqProof, nextMVar]
+              g.assign prf
+              replaceMainGoal [nextMVar.mvarId!]
+              return
+            else if deferredSingle?.isNone then
+              deferredSingle? := some (atom, a, dq, bs, haddr)
+    -- Pass 2: adjacent `ptsToU128 a1 dq v1 ∗ ptsToU128 a2 dq v2` pair (`a1 = addr`, `a2 = addr + 16#64`).
+    let addr16 := mkBv64AddNat addr 16
+    let mut firstU128? : Option (Expr × Expr × Expr × Expr × Expr) := none
+    let mut secondU128? : Option (Expr × Expr × Expr × Expr × Expr) := none
+    for atom in atoms do
+      if let some (.u128 _ a dq v) := parseCellAtom? atom then
+        if firstU128?.isNone then
+          let okAt ← match atExpr? with
+            | some atE => pure (← tryProveBv64Eq? a atE).isSome
+            | none => pure true
+          if okAt then
+            if let some h1 ← tryProveBv64Eq? a addr then
+              firstU128? := some (atom, a, dq, v, h1)
+        if secondU128?.isNone then
+          if let some h2 ← tryProveBv64Eq? a addr16 then
+            secondU128? := some (atom, a, dq, v, h2)
+    if let (some (atom1, a1, dq1, v1, h1), some (atom2, a2, dq2, v2, h2)) := (firstU128?, secondU128?) then
+      if ← isDefEq dq1 dq2 then
+        let pairExpr := mkSepConj atom1 atom2
+        let pullRes ← AtomSep.pullAtomsToFront parts.P pairExpr (dupPersistent := false)
+        let R := pullRes.frameExpr
+        let bsExpr := mkU128PairBytesExpr v1 v2
+        let nextProg := Expr.beta k #[bsExpr]
+        let nextTy := mkAppN (mkConst ``VDec.Extract.MProgOk)
+          #[parts.callees, parts.ro, parts.tailPost, parts.α, nextProg,
+            parts.rw, parts.P, parts.Q, parts.tailReclaim]
+        let nextMVar ← mkFreshExprSyntheticOpaqueMVar nextTy
+        let prf :=
+          if ← isFullDfrac dq1 then
+            mkAppN (mkConst ``VDec.Extract.mprog_load32_u128_pair_eq)
+              #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+                addr, a1, a2, k, parts.rw, parts.P, R, parts.Q, v1, v2,
+                h1, h2, pullRes.eqProof, nextMVar]
+          else
+            mkAppN (mkConst ``VDec.Extract.mprog_load32_u128_pair_dq_eq)
+              #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+                addr, a1, a2, dq1, k, parts.rw, parts.P, R, parts.Q, v1, v2,
+                h1, h2, pullRes.eqProof, nextMVar]
+        g.assign prf
+        replaceMainGoal [nextMVar.mvarId!]
+        return
+    -- Pass 3: adjacent 16-byte `ptsTo a1 dq bs1 ∗ ptsTo a2 dq bs2` pair (`a1 = addr`, `a2 = addr + 16#64`).
+    let mut firstPts? : Option (Expr × Expr × Expr × Expr × Expr) := none
+    let mut secondPts? : Option (Expr × Expr × Expr × Expr × Expr) := none
+    for atom in atoms do
+      if let some (.ptsTo _ a dq bs) := parseCellAtom? atom then
+        if firstPts?.isNone then
+          let okAt ← match atExpr? with
+            | some atE => pure (← tryProveBv64Eq? a atE).isSome
+            | none => pure true
+          if okAt then
+            if let some h1 ← tryProveBv64Eq? a addr then
+              firstPts? := some (atom, a, dq, bs, h1)
+        if secondPts?.isNone then
+          if let some h2 ← tryProveBv64Eq? a addr16 then
+            secondPts? := some (atom, a, dq, bs, h2)
+    if let (some (atom1, a1, dq1, bs1, h1), some (atom2, a2, dq2, bs2, h2)) := (firstPts?, secondPts?) then
+      if ← isDefEq dq1 dq2 then
+        let pairExpr := mkSepConj atom1 atom2
+        let pullRes ← AtomSep.pullAtomsToFront parts.P pairExpr (dupPersistent := false)
+        let R := pullRes.frameExpr
+        let len1MVar ← mkFreshExprSyntheticOpaqueMVar
+          (← mkEq (mkApp2 (mkConst ``List.length [Level.zero]) bv8 bs1) (mkNatLit 16))
+        let len2MVar ← mkFreshExprSyntheticOpaqueMVar
+          (← mkEq (mkApp2 (mkConst ``List.length [Level.zero]) bv8 bs2) (mkNatLit 16))
+        let mut sideGoals : List MVarId := []
+        if !(← tryCloseLenOrBoundGoal len1MVar.mvarId!) then
+          sideGoals := sideGoals ++ [len1MVar.mvarId!]
+        if !(← tryCloseLenOrBoundGoal len2MVar.mvarId!) then
+          sideGoals := sideGoals ++ [len2MVar.mvarId!]
+        let bsExpr := mkAppendBytesExpr bs1 bs2
+        let nextProg := Expr.beta k #[bsExpr]
+        let nextTy := mkAppN (mkConst ``VDec.Extract.MProgOk)
+          #[parts.callees, parts.ro, parts.tailPost, parts.α, nextProg,
+            parts.rw, parts.P, parts.Q, parts.tailReclaim]
+        let nextMVar ← mkFreshExprSyntheticOpaqueMVar nextTy
+        let prf :=
+          if ← isFullDfrac dq1 then
+            mkAppN (mkConst ``VDec.Extract.mprog_load32_ptsTo_pair_eq)
+              #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+                addr, a1, a2, k, parts.rw, parts.P, R, parts.Q, bs1, bs2,
+                h1, h2, len1MVar, len2MVar, pullRes.eqProof, nextMVar]
+          else
+            mkAppN (mkConst ``VDec.Extract.mprog_load32_ptsTo_pair_dq_eq)
+              #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+                addr, a1, a2, dq1, k, parts.rw, parts.P, R, parts.Q, bs1, bs2,
+                h1, h2, len1MVar, len2MVar, pullRes.eqProof, nextMVar]
+        g.assign prf
+        replaceMainGoal (sideGoals ++ [nextMVar.mvarId!])
+        return
+    -- Pass 4: deferred single `ptsTo` cell (with open `bs.length = 32` side goal).
+    if let some (atom, a, dq, bs, haddr) := deferredSingle? then
+      let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
+      let R := pullRes.frameExpr
+      let lenTy ← mkEq (mkApp2 (mkConst ``List.length [Level.zero]) bv8 bs) (mkNatLit 32)
+      let lenMVar ← mkFreshExprSyntheticOpaqueMVar lenTy
+      let nextProg := Expr.beta k #[bs]
+      let nextTy := mkAppN (mkConst ``VDec.Extract.MProgOk)
+        #[parts.callees, parts.ro, parts.tailPost, parts.α, nextProg,
+          parts.rw, parts.P, parts.Q, parts.tailReclaim]
+      let nextMVar ← mkFreshExprSyntheticOpaqueMVar nextTy
+      let prf :=
+        if ← isFullDfrac dq then
+          mkAppN (mkConst ``VDec.Extract.mprog_load32_ptsTo_eq)
+            #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+              addr, a, k, parts.rw, parts.P, R, parts.Q, bs,
+              haddr, lenMVar, pullRes.eqProof, nextMVar]
+        else
+          mkAppN (mkConst ``VDec.Extract.mprog_load32_ptsTo_dq_eq)
+            #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+              addr, a, dq, k, parts.rw, parts.P, R, parts.Q, bs,
+              haddr, lenMVar, pullRes.eqProof, nextMVar]
+      g.assign prf
+      replaceMainGoal [lenMVar.mvarId!, nextMVar.mvarId!]
+      return
+    -- Fallback: try `mprog_load32_ro_mem` on `parts.ro`.
+    let roEntries := collectRoEntries parts.ro
+    for (base, dq, bs, elem, idx) in roEntries do
+      if (← tryProveBv64Eq? base addr).isSome then
+        stepRoMemLoad g parts addr .mem32 k base dq bs elem idx
+        return
+    if roEntries.size == 1 then
+      let (base, dq, bs, elem, idx) := roEntries[0]!
+      stepRoMemLoad g parts addr .mem32 k base dq bs elem idx
+      return
+    throwError "mprog_load: could not find a matching 32-byte cell or adjacent 16-byte/`ptsToU128` pair at `{addr}` in residual frame:\n  {parts.P}"
+  -- Branch D: `MProg.readMemN addr len k`.
+  if p.isAppOfArity ``VDec.Extract.MProg.readMemN 4 then
+    let addr := p.getArg! 1
+    let len := p.getArg! 2
+    let k := p.getArg! 3
+    if let some atE := atExpr? then
+      for (base, dq, bs, elem, idx) in collectRoEntries parts.ro do
+        if (← tryProveBv64Eq? base atE).isSome then
+          stepRoMemLoad g parts addr (.memN len) k base dq bs elem idx
+          return
+    let bv8 := mkApp (mkConst ``BitVec) (mkNatLit 8)
+    for exactOnly in #[true, false] do
+      for atom in atoms do
+        if let some (.ptsTo _ a dq bs) := parseCellAtom? atom then
+          let okAt ← match atExpr? with
+            | some atE => pure (← tryProveBv64Eq? a atE).isSome
+            | none => pure true
+          if !okAt then continue
+          let haddr? ←
+            if exactOnly then
+              if ← isDefEq a addr then pure (some (← mkEqRefl a)) else pure none
+            else
+              tryProveBv64Eq? a addr
+          if let some haddr := haddr? then
+            let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
+            let R := pullRes.frameExpr
+            let lenTy ← mkEq (mkApp2 (mkConst ``List.length [Level.zero]) bv8 bs) len
+            let lenMVar ← mkFreshExprSyntheticOpaqueMVar lenTy
+            let mut sideGoals : List MVarId := []
+            if !(← tryCloseLenOrBoundGoal lenMVar.mvarId!) then
+              sideGoals := [lenMVar.mvarId!]
+            let nextProg := Expr.beta k #[bs]
+            let nextTy := mkAppN (mkConst ``VDec.Extract.MProgOk)
+              #[parts.callees, parts.ro, parts.tailPost, parts.α, nextProg,
+                parts.rw, parts.P, parts.Q, parts.tailReclaim]
+            let nextMVar ← mkFreshExprSyntheticOpaqueMVar nextTy
+            let prf :=
+              if ← isFullDfrac dq then
+                mkAppN (mkConst ``VDec.Extract.mprog_loadN_ptsTo_eq)
+                  #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+                    addr, a, len, k, parts.rw, parts.P, R, parts.Q, bs,
+                    haddr, lenMVar, pullRes.eqProof, nextMVar]
+              else
+                mkAppN (mkConst ``VDec.Extract.mprog_loadN_ptsTo_dq_eq)
+                  #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+                    addr, a, dq, len, k, parts.rw, parts.P, R, parts.Q, bs,
+                    haddr, lenMVar, pullRes.eqProof, nextMVar]
+            g.assign prf
+            replaceMainGoal (sideGoals ++ [nextMVar.mvarId!])
+            return
+    -- Fallback: try `mprog_loadN_ro_mem` on `parts.ro`.
+    let roEntries := collectRoEntries parts.ro
+    for (base, dq, bs, elem, idx) in roEntries do
+      if (← tryProveBv64Eq? base addr).isSome then
+        stepRoMemLoad g parts addr (.memN len) k base dq bs elem idx
+        return
+    if roEntries.size == 1 then
+      let (base, dq, bs, elem, idx) := roEntries[0]!
+      stepRoMemLoad g parts addr (.memN len) k base dq bs elem idx
+      return
+    throwError "mprog_load: could not find a matching `{len}`-byte cell at `{addr}` in residual frame:\n  {parts.P}"
+  throwError "mprog_load: expected `MProg.load`, `MProg.load16`, `MProg.load32`, `MProg.loadN`, `MProg.readMem`, `MProg.readMem16`, `MProg.readMem32`, or `MProg.readMemN` at head of `MProgOk`, got:\n  {p}"
 
 private meta inductive PatchShape where
   | u8 (v : Expr)
@@ -5329,7 +6395,16 @@ private meta inductive PatchShape where
   | u64 (v : Expr)
   | u128 (v : Expr)
   | u64Pair (v1 v2 : Expr)
+  | u128Pair (v1 v2 : Expr)
+  | storeVecN (q vals : Expr)
   | bytes (patch : Expr)
+
+private meta partial def extractListElems? (e : Expr) (acc : Array Expr := #[]) : Option (Array Expr) :=
+  let e := e.cleanupAnnotations
+  if e.isAppOfArity ``List.nil 1 then some acc
+  else if e.isAppOfArity ``List.cons 3 then
+    extractListElems? (e.getArg! 2) (acc.push (e.getArg! 1))
+  else none
 
 private meta def classifyPatch (patch : Expr) : PatchShape :=
   let e := patch.cleanupAnnotations
@@ -5337,6 +6412,7 @@ private meta def classifyPatch (patch : Expr) : PatchShape :=
   else if e.isAppOfArity ``Arm64.leBytes32 1 then .u32 (e.getArg! 0)
   else if e.isAppOfArity ``Arm64.leBytes64 1 then .u64 (e.getArg! 0)
   else if e.isAppOfArity ``Arm64.leBytes128 1 then .u128 (e.getArg! 0)
+  else if e.isAppOfArity ``VDec.IR.encodeVecN 2 then .storeVecN (e.getArg! 0) (e.getArg! 1)
   else if e.isAppOfArity ``List.cons 3 && (e.getArg! 2).cleanupAnnotations.isAppOfArity ``List.nil 1 then
     .u8 (e.getArg! 1)
   else if e.isAppOfArity ``HAppend.hAppend 6 then
@@ -5344,20 +6420,24 @@ private meta def classifyPatch (patch : Expr) : PatchShape :=
     let rhs := (e.getArg! 5).cleanupAnnotations
     if lhs.isAppOfArity ``Arm64.leBytes64 1 && rhs.isAppOfArity ``Arm64.leBytes64 1 then
       .u64Pair (lhs.getArg! 0) (rhs.getArg! 0)
+    else if lhs.isAppOfArity ``Arm64.leBytes128 1 && rhs.isAppOfArity ``Arm64.leBytes128 1 then
+      .u128Pair (lhs.getArg! 0) (rhs.getArg! 0)
     else .bytes patch
   else if e.isAppOfArity ``List.append 3 then
     let lhs := (e.getArg! 1).cleanupAnnotations
     let rhs := (e.getArg! 2).cleanupAnnotations
     if lhs.isAppOfArity ``Arm64.leBytes64 1 && rhs.isAppOfArity ``Arm64.leBytes64 1 then
       .u64Pair (lhs.getArg! 0) (rhs.getArg! 0)
+    else if lhs.isAppOfArity ``Arm64.leBytes128 1 && rhs.isAppOfArity ``Arm64.leBytes128 1 then
+      .u128Pair (lhs.getArg! 0) (rhs.getArg! 0)
     else .bytes patch
   else .bytes patch
 
 /-- Wrap continuation `MProgOk ... k rw (newCell ∗ R) Q tailReclaim`, stripping trailing `∗ emp`
-    when `R` is `Carbon.emp`. -/
+    when `R` is `AtomSep.emp`. -/
 private meta def mkStoreNextGoal (parts : MProgOkParts) (k newCell R : Expr) :
     MetaM (Expr × MVarId) := do
-  if R.cleanupAnnotations.isConstOf ``Carbon.emp then
+  if R.cleanupAnnotations.isConstOf ``AtomSep.emp then
     let nextTy := mkAppN (mkConst ``VDec.Extract.MProgOk)
       #[parts.callees, parts.ro, parts.tailPost, parts.α, k,
         parts.rw, newCell, parts.Q, parts.tailReclaim]
@@ -5389,7 +6469,8 @@ meta def mprogStoreCore : TacticM Unit := do
   let k := p.getArg! 3
   let shape := classifyPatch patch
   let atoms := collectSepAtoms parts.P
-  let fullDq := mkConst ``Carbon.Dfrac.full
+  let fullDq := mkConst ``AtomSep.Dfrac.full
+  let mut deferredU128SinglePts? : Option (Expr × Expr × Expr × Expr) := none
   -- Pass 1: single-cell matches (`ptsToU*`, `ptsTo`, `ptsToUninit`).
   for exactOnly in #[true, false] do
     for atom in atoms do
@@ -5403,9 +6484,9 @@ meta def mprogStoreCore : TacticM Unit := do
       | .u8 _ a dq oldV, .u8 v =>
           if ← isFullDfrac dq then
             if let some haddr ← checkAddr a then
-              let pullRes ← Carbon.pullAtomsToFront parts.P atom (dupPersistent := false)
+              let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
               let R := pullRes.frameExpr
-              let newCell := mkApp3 (mkConst ``Carbon.ptsToU8) a fullDq v
+              let newCell := mkApp3 (mkConst ``AtomSep.ptsToU8) a fullDq v
               let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
               let prf := mkAppN (mkConst ``VDec.Extract.mprog_store_u8_eq)
                 #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
@@ -5417,9 +6498,9 @@ meta def mprogStoreCore : TacticM Unit := do
       | .u16 _ a dq oldV, .u16 v =>
           if ← isFullDfrac dq then
             if let some haddr ← checkAddr a then
-              let pullRes ← Carbon.pullAtomsToFront parts.P atom (dupPersistent := false)
+              let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
               let R := pullRes.frameExpr
-              let newCell := mkApp3 (mkConst ``Carbon.ptsToU16) a fullDq v
+              let newCell := mkApp3 (mkConst ``AtomSep.ptsToU16) a fullDq v
               let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
               let prf := mkAppN (mkConst ``VDec.Extract.mprog_store_u16_eq)
                 #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
@@ -5431,9 +6512,9 @@ meta def mprogStoreCore : TacticM Unit := do
       | .u32 _ a dq oldV, .u32 v =>
           if ← isFullDfrac dq then
             if let some haddr ← checkAddr a then
-              let pullRes ← Carbon.pullAtomsToFront parts.P atom (dupPersistent := false)
+              let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
               let R := pullRes.frameExpr
-              let newCell := mkApp3 (mkConst ``Carbon.ptsToU32) a fullDq v
+              let newCell := mkApp3 (mkConst ``AtomSep.ptsToU32) a fullDq v
               let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
               let prf := mkAppN (mkConst ``VDec.Extract.mprog_store_u32_eq)
                 #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
@@ -5445,9 +6526,9 @@ meta def mprogStoreCore : TacticM Unit := do
       | .u64 _ a dq oldV, .u64 v =>
           if ← isFullDfrac dq then
             if let some haddr ← checkAddr a then
-              let pullRes ← Carbon.pullAtomsToFront parts.P atom (dupPersistent := false)
+              let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
               let R := pullRes.frameExpr
-              let newCell := mkApp3 (mkConst ``Carbon.ptsToU64) a fullDq v
+              let newCell := mkApp3 (mkConst ``AtomSep.ptsToU64) a fullDq v
               let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
               let prf := mkAppN (mkConst ``VDec.Extract.mprog_store_u64_eq)
                 #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
@@ -5459,9 +6540,9 @@ meta def mprogStoreCore : TacticM Unit := do
       | .u128 _ a dq oldV, .u128 v =>
           if ← isFullDfrac dq then
             if let some haddr ← checkAddr a then
-              let pullRes ← Carbon.pullAtomsToFront parts.P atom (dupPersistent := false)
+              let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
               let R := pullRes.frameExpr
-              let newCell := mkApp3 (mkConst ``Carbon.ptsToU128) a fullDq v
+              let newCell := mkApp3 (mkConst ``AtomSep.ptsToU128) a fullDq v
               let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
               let prf := mkAppN (mkConst ``VDec.Extract.mprog_store_u128_eq)
                 #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
@@ -5470,10 +6551,30 @@ meta def mprogStoreCore : TacticM Unit := do
               g.assign prf
               replaceMainGoal [nextG]
               return
+      | .ptsTo _ a dq oldBs, .u128Pair v1 v2 =>
+          if ← isFullDfrac dq then
+            if let some haddr ← checkAddr a then
+              let bv8 := mkApp (mkConst ``BitVec) (mkNatLit 8)
+              let lenTy ← mkEq (mkApp2 (mkConst ``List.length [Level.zero]) bv8 oldBs) (mkNatLit 32)
+              let lenMVar ← mkFreshExprSyntheticOpaqueMVar lenTy
+              if ← tryCloseLenOrBoundGoal lenMVar.mvarId! then
+                let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
+                let R := pullRes.frameExpr
+                let newCell := mkApp3 (mkConst ``AtomSep.ptsTo) a fullDq (mkU128PairBytesExpr v1 v2)
+                let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
+                let prf := mkAppN (mkConst ``VDec.Extract.mprog_store32_ptsTo_eq)
+                  #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+                    addr, a, v1, v2, k, parts.rw, parts.P, R, parts.Q, oldBs,
+                    haddr, lenMVar, pullRes.eqProof, hkExpr]
+                g.assign prf
+                replaceMainGoal [nextG]
+                return
+              else if deferredU128SinglePts?.isNone then
+                deferredU128SinglePts? := some (atom, a, oldBs, haddr)
       | .ptsTo _ a dq oldBs, _ =>
           if ← isFullDfrac dq then
             if let some haddr ← checkAddr a then
-              let pullRes ← Carbon.pullAtomsToFront parts.P atom (dupPersistent := false)
+              let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
               let R := pullRes.frameExpr
               let bv8 := mkApp (mkConst ``BitVec) (mkNatLit 8)
               let lenTy ← mkEq
@@ -5483,7 +6584,7 @@ meta def mprogStoreCore : TacticM Unit := do
               let mut sideGoals : List MVarId := []
               if !(← tryCloseLenOrBoundGoal lenMVar.mvarId!) then
                 sideGoals := [lenMVar.mvarId!]
-              let newCell := mkApp3 (mkConst ``Carbon.ptsTo) a fullDq patch
+              let newCell := mkApp3 (mkConst ``AtomSep.ptsTo) a fullDq patch
               let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
               let prf := mkAppN (mkConst ``VDec.Extract.mprog_store_ptsTo_eq)
                 #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
@@ -5495,9 +6596,9 @@ meta def mprogStoreCore : TacticM Unit := do
       | .uninit _ a nExpr, .u8 v =>
           if getNatLit? nExpr == some 1 then
             if let some haddr ← checkAddr a then
-              let pullRes ← Carbon.pullAtomsToFront parts.P atom (dupPersistent := false)
+              let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
               let R := pullRes.frameExpr
-              let newCell := mkApp3 (mkConst ``Carbon.ptsToU8) a fullDq v
+              let newCell := mkApp3 (mkConst ``AtomSep.ptsToU8) a fullDq v
               let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
               let prf := mkAppN (mkConst ``VDec.Extract.mprog_store_u8_uninit_eq)
                 #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
@@ -5509,9 +6610,9 @@ meta def mprogStoreCore : TacticM Unit := do
       | .uninit _ a nExpr, .u16 v =>
           if getNatLit? nExpr == some 2 then
             if let some haddr ← checkAddr a then
-              let pullRes ← Carbon.pullAtomsToFront parts.P atom (dupPersistent := false)
+              let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
               let R := pullRes.frameExpr
-              let newCell := mkApp3 (mkConst ``Carbon.ptsToU16) a fullDq v
+              let newCell := mkApp3 (mkConst ``AtomSep.ptsToU16) a fullDq v
               let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
               let prf := mkAppN (mkConst ``VDec.Extract.mprog_store_u16_uninit_eq)
                 #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
@@ -5523,9 +6624,9 @@ meta def mprogStoreCore : TacticM Unit := do
       | .uninit _ a nExpr, .u32 v =>
           if getNatLit? nExpr == some 4 then
             if let some haddr ← checkAddr a then
-              let pullRes ← Carbon.pullAtomsToFront parts.P atom (dupPersistent := false)
+              let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
               let R := pullRes.frameExpr
-              let newCell := mkApp3 (mkConst ``Carbon.ptsToU32) a fullDq v
+              let newCell := mkApp3 (mkConst ``AtomSep.ptsToU32) a fullDq v
               let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
               let prf := mkAppN (mkConst ``VDec.Extract.mprog_store_u32_uninit_eq)
                 #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
@@ -5537,9 +6638,9 @@ meta def mprogStoreCore : TacticM Unit := do
       | .uninit _ a nExpr, .u64 v =>
           if getNatLit? nExpr == some 8 then
             if let some haddr ← checkAddr a then
-              let pullRes ← Carbon.pullAtomsToFront parts.P atom (dupPersistent := false)
+              let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
               let R := pullRes.frameExpr
-              let newCell := mkApp3 (mkConst ``Carbon.ptsToU64) a fullDq v
+              let newCell := mkApp3 (mkConst ``AtomSep.ptsToU64) a fullDq v
               let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
               let prf := mkAppN (mkConst ``VDec.Extract.mprog_store_u64_uninit_eq)
                 #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
@@ -5551,9 +6652,9 @@ meta def mprogStoreCore : TacticM Unit := do
       | .uninit _ a nExpr, .u128 v =>
           if getNatLit? nExpr == some 16 then
             if let some haddr ← checkAddr a then
-              let pullRes ← Carbon.pullAtomsToFront parts.P atom (dupPersistent := false)
+              let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
               let R := pullRes.frameExpr
-              let newCell := mkApp3 (mkConst ``Carbon.ptsToU128) a fullDq v
+              let newCell := mkApp3 (mkConst ``AtomSep.ptsToU128) a fullDq v
               let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
               let prf := mkAppN (mkConst ``VDec.Extract.mprog_store_u128_uninit_eq)
                 #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
@@ -5565,11 +6666,11 @@ meta def mprogStoreCore : TacticM Unit := do
       | .uninit _ a nExpr, .u64Pair v1 v2 =>
           if getNatLit? nExpr == some 16 then
             if let some haddr ← checkAddr a then
-              let pullRes ← Carbon.pullAtomsToFront parts.P atom (dupPersistent := false)
+              let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
               let R := pullRes.frameExpr
               let newCell := mkSepConj
-                (mkApp3 (mkConst ``Carbon.ptsToU64) a fullDq v1)
-                (mkApp3 (mkConst ``Carbon.ptsToU64) (mkBv64Add8 a) fullDq v2)
+                (mkApp3 (mkConst ``AtomSep.ptsToU64) a fullDq v1)
+                (mkApp3 (mkConst ``AtomSep.ptsToU64) (mkBv64Add8 a) fullDq v2)
               let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
               let prf := mkAppN (mkConst ``VDec.Extract.mprog_store16_u64_pair_uninit_eq)
                 #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
@@ -5578,6 +6679,80 @@ meta def mprogStoreCore : TacticM Unit := do
               g.assign prf
               replaceMainGoal [nextG]
               return
+      | .uninit _ a nExpr, .u128Pair v1 v2 =>
+          if getNatLit? nExpr == some 32 then
+            if let some haddr ← checkAddr a then
+              let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
+              let R := pullRes.frameExpr
+              let newCell := mkSepConj
+                (mkApp3 (mkConst ``AtomSep.ptsToU128) a fullDq v1)
+                (mkApp3 (mkConst ``AtomSep.ptsToU128) (mkBv64AddNat a 16) fullDq v2)
+              let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
+              let prf := mkAppN (mkConst ``VDec.Extract.mprog_store32_u128_pair_uninit_eq)
+                #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+                  addr, a, v1, v2, k, parts.rw, parts.P, R, parts.Q,
+                  haddr, pullRes.eqProof, hkExpr]
+              g.assign prf
+              replaceMainGoal [nextG]
+              return
+      | .uninit _ a nExpr, .storeVecN q vals =>
+          if q.cleanupAnnotations.isConstOf ``Bool.true then
+            if let some elems := extractListElems? vals then
+              let nLit? := getNatLit? nExpr
+              if elems.size == 2 && nLit? == some 32 then
+                if let some haddr ← checkAddr a then
+                  let v1 := elems[0]!; let v2 := elems[1]!
+                  let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
+                  let R := pullRes.frameExpr
+                  let newCell := mkSepConj
+                    (mkApp3 (mkConst ``AtomSep.ptsToU128) a fullDq (mkApp (mkConst ``VDec.IR.Val.as128) v1))
+                    (mkApp3 (mkConst ``AtomSep.ptsToU128) (mkBv64AddNat a 16) fullDq (mkApp (mkConst ``VDec.IR.Val.as128) v2))
+                  let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
+                  let prf := mkAppN (mkConst ``VDec.Extract.mprog_storeN_u128_pair_uninit_eq)
+                    #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+                      addr, a, v1, v2, k, parts.rw, parts.P, R, parts.Q,
+                      haddr, pullRes.eqProof, hkExpr]
+                  g.assign prf
+                  replaceMainGoal [nextG]
+                  return
+              else if elems.size == 3 && nLit? == some 48 then
+                if let some haddr ← checkAddr a then
+                  let v1 := elems[0]!; let v2 := elems[1]!; let v3 := elems[2]!
+                  let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
+                  let R := pullRes.frameExpr
+                  let newCell := mkSepConj
+                    (mkApp3 (mkConst ``AtomSep.ptsToU128) a fullDq (mkApp (mkConst ``VDec.IR.Val.as128) v1))
+                    (mkSepConj
+                      (mkApp3 (mkConst ``AtomSep.ptsToU128) (mkBv64AddNat a 16) fullDq (mkApp (mkConst ``VDec.IR.Val.as128) v2))
+                      (mkApp3 (mkConst ``AtomSep.ptsToU128) (mkBv64AddNat a 32) fullDq (mkApp (mkConst ``VDec.IR.Val.as128) v3)))
+                  let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
+                  let prf := mkAppN (mkConst ``VDec.Extract.mprog_storeN_u128_triple_uninit_eq)
+                    #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+                      addr, a, v1, v2, v3, k, parts.rw, parts.P, R, parts.Q,
+                      haddr, pullRes.eqProof, hkExpr]
+                  g.assign prf
+                  replaceMainGoal [nextG]
+                  return
+              else if elems.size == 4 && nLit? == some 64 then
+                if let some haddr ← checkAddr a then
+                  let v1 := elems[0]!; let v2 := elems[1]!; let v3 := elems[2]!; let v4 := elems[3]!
+                  let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
+                  let R := pullRes.frameExpr
+                  let newCell := mkSepConj
+                    (mkApp3 (mkConst ``AtomSep.ptsToU128) a fullDq (mkApp (mkConst ``VDec.IR.Val.as128) v1))
+                    (mkSepConj
+                      (mkApp3 (mkConst ``AtomSep.ptsToU128) (mkBv64AddNat a 16) fullDq (mkApp (mkConst ``VDec.IR.Val.as128) v2))
+                      (mkSepConj
+                        (mkApp3 (mkConst ``AtomSep.ptsToU128) (mkBv64AddNat a 32) fullDq (mkApp (mkConst ``VDec.IR.Val.as128) v3))
+                        (mkApp3 (mkConst ``AtomSep.ptsToU128) (mkBv64AddNat a 48) fullDq (mkApp (mkConst ``VDec.IR.Val.as128) v4))))
+                  let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
+                  let prf := mkAppN (mkConst ``VDec.Extract.mprog_storeN_u128_quad_uninit_eq)
+                    #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+                      addr, a, v1, v2, v3, v4, k, parts.rw, parts.P, R, parts.Q,
+                      haddr, pullRes.eqProof, hkExpr]
+                  g.assign prf
+                  replaceMainGoal [nextG]
+                  return
       | _, _ => pure ()
   -- Pass 2: 16-byte pair store (`Arm64.leBytes64 v1 ++ Arm64.leBytes64 v2`) into adjacent
   -- `ptsToU64` pair or adjacent `ptsToUninit _ 8` pair.
@@ -5608,11 +6783,11 @@ meta def mprogStoreCore : TacticM Unit := do
       | _ => pure ()
     if let (some (atom1, a1, old1, h1), some (atom2, a2, old2, h2)) := (u64First?, u64Second?) then
       let pairExpr := mkSepConj atom1 atom2
-      let pullRes ← Carbon.pullAtomsToFront parts.P pairExpr (dupPersistent := false)
+      let pullRes ← AtomSep.pullAtomsToFront parts.P pairExpr (dupPersistent := false)
       let R := pullRes.frameExpr
       let newCell := mkSepConj
-        (mkApp3 (mkConst ``Carbon.ptsToU64) a1 fullDq v1)
-        (mkApp3 (mkConst ``Carbon.ptsToU64) a2 fullDq v2)
+        (mkApp3 (mkConst ``AtomSep.ptsToU64) a1 fullDq v1)
+        (mkApp3 (mkConst ``AtomSep.ptsToU64) a2 fullDq v2)
       let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
       let prf := mkAppN (mkConst ``VDec.Extract.mprog_store16_u64_pair_eq)
         #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
@@ -5623,11 +6798,11 @@ meta def mprogStoreCore : TacticM Unit := do
       return
     if let (some (atom1, a1, h1), some (atom2, a2, h2)) := (uninitFirst?, uninitSecond?) then
       let pairExpr := mkSepConj atom1 atom2
-      let pullRes ← Carbon.pullAtomsToFront parts.P pairExpr (dupPersistent := false)
+      let pullRes ← AtomSep.pullAtomsToFront parts.P pairExpr (dupPersistent := false)
       let R := pullRes.frameExpr
       let newCell := mkSepConj
-        (mkApp3 (mkConst ``Carbon.ptsToU64) a1 fullDq v1)
-        (mkApp3 (mkConst ``Carbon.ptsToU64) a2 fullDq v2)
+        (mkApp3 (mkConst ``AtomSep.ptsToU64) a1 fullDq v1)
+        (mkApp3 (mkConst ``AtomSep.ptsToU64) a2 fullDq v2)
       let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
       let prf := mkAppN (mkConst ``VDec.Extract.mprog_store16_u64_pair_uninit_pair_eq)
         #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
@@ -5636,6 +6811,194 @@ meta def mprogStoreCore : TacticM Unit := do
       g.assign prf
       replaceMainGoal [nextG]
       return
+  -- Pass 2b: 32-byte pair store (`Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2`) into adjacent
+  -- `ptsToU128` pair, adjacent `ptsToUninit _ 16` pair, or adjacent 16-byte `ptsTo` pair.
+  if let .u128Pair v1 v2 := shape then
+    let addr16 := mkBv64AddNat addr 16
+    let mut u128First? : Option (Expr × Expr × Expr × Expr) := none
+    let mut u128Second? : Option (Expr × Expr × Expr × Expr) := none
+    let mut uninitFirst? : Option (Expr × Expr × Expr) := none
+    let mut uninitSecond? : Option (Expr × Expr × Expr) := none
+    let mut ptsFirst? : Option (Expr × Expr × Expr × Expr) := none
+    let mut ptsSecond? : Option (Expr × Expr × Expr × Expr) := none
+    for atom in atoms do
+      match parseCellAtom? atom with
+      | some (.u128 _ a dq oldV) =>
+          if ← isFullDfrac dq then
+            if u128First?.isNone then
+              if let some h1 ← tryProveBv64Eq? a addr then
+                u128First? := some (atom, a, oldV, h1)
+            if u128Second?.isNone then
+              if let some h2 ← tryProveBv64Eq? a addr16 then
+                u128Second? := some (atom, a, oldV, h2)
+      | some (.uninit _ a nExpr) =>
+          if getNatLit? nExpr == some 16 then
+            if uninitFirst?.isNone then
+              if let some h1 ← tryProveBv64Eq? a addr then
+                uninitFirst? := some (atom, a, h1)
+            if uninitSecond?.isNone then
+              if let some h2 ← tryProveBv64Eq? a addr16 then
+                uninitSecond? := some (atom, a, h2)
+      | some (.ptsTo _ a dq oldBs) =>
+          if ← isFullDfrac dq then
+            if ptsFirst?.isNone then
+              if let some h1 ← tryProveBv64Eq? a addr then
+                ptsFirst? := some (atom, a, oldBs, h1)
+            if ptsSecond?.isNone then
+              if let some h2 ← tryProveBv64Eq? a addr16 then
+                ptsSecond? := some (atom, a, oldBs, h2)
+      | _ => pure ()
+    if let (some (atom1, a1, old1, h1), some (atom2, a2, old2, h2)) := (u128First?, u128Second?) then
+      let pairExpr := mkSepConj atom1 atom2
+      let pullRes ← AtomSep.pullAtomsToFront parts.P pairExpr (dupPersistent := false)
+      let R := pullRes.frameExpr
+      let newCell := mkSepConj
+        (mkApp3 (mkConst ``AtomSep.ptsToU128) a1 fullDq v1)
+        (mkApp3 (mkConst ``AtomSep.ptsToU128) a2 fullDq v2)
+      let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
+      let prf := mkAppN (mkConst ``VDec.Extract.mprog_store32_u128_pair_eq)
+        #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+          addr, a1, a2, v1, v2, k, parts.rw, parts.P, R, parts.Q, old1, old2,
+          h1, h2, pullRes.eqProof, hkExpr]
+      g.assign prf
+      replaceMainGoal [nextG]
+      return
+    if let (some (atom1, a1, h1), some (atom2, a2, h2)) := (uninitFirst?, uninitSecond?) then
+      let pairExpr := mkSepConj atom1 atom2
+      let pullRes ← AtomSep.pullAtomsToFront parts.P pairExpr (dupPersistent := false)
+      let R := pullRes.frameExpr
+      let newCell := mkSepConj
+        (mkApp3 (mkConst ``AtomSep.ptsToU128) a1 fullDq v1)
+        (mkApp3 (mkConst ``AtomSep.ptsToU128) a2 fullDq v2)
+      let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
+      let prf := mkAppN (mkConst ``VDec.Extract.mprog_store32_u128_pair_uninit_pair_eq)
+        #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+          addr, a1, a2, v1, v2, k, parts.rw, parts.P, R, parts.Q,
+          h1, h2, pullRes.eqProof, hkExpr]
+      g.assign prf
+      replaceMainGoal [nextG]
+      return
+    if let (some (atom1, a1, old1, h1), some (atom2, a2, old2, h2)) := (ptsFirst?, ptsSecond?) then
+      let bv8 := mkApp (mkConst ``BitVec) (mkNatLit 8)
+      let len1MVar ← mkFreshExprSyntheticOpaqueMVar
+        (← mkEq (mkApp2 (mkConst ``List.length [Level.zero]) bv8 old1) (mkNatLit 16))
+      let len2MVar ← mkFreshExprSyntheticOpaqueMVar
+        (← mkEq (mkApp2 (mkConst ``List.length [Level.zero]) bv8 old2) (mkNatLit 16))
+      let mut sideGoals : List MVarId := []
+      if !(← tryCloseLenOrBoundGoal len1MVar.mvarId!) then
+        sideGoals := sideGoals ++ [len1MVar.mvarId!]
+      if !(← tryCloseLenOrBoundGoal len2MVar.mvarId!) then
+        sideGoals := sideGoals ++ [len2MVar.mvarId!]
+      let pairExpr := mkSepConj atom1 atom2
+      let pullRes ← AtomSep.pullAtomsToFront parts.P pairExpr (dupPersistent := false)
+      let R := pullRes.frameExpr
+      let newCell := mkSepConj
+        (mkApp3 (mkConst ``AtomSep.ptsTo) a1 fullDq (mkApp (mkConst ``Arm64.leBytes128) v1))
+        (mkApp3 (mkConst ``AtomSep.ptsTo) a2 fullDq (mkApp (mkConst ``Arm64.leBytes128) v2))
+      let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
+      let prf := mkAppN (mkConst ``VDec.Extract.mprog_store32_ptsTo_pair_eq)
+        #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+          addr, a1, a2, v1, v2, k, parts.rw, parts.P, R, parts.Q, old1, old2,
+          h1, h2, len1MVar, len2MVar, pullRes.eqProof, hkExpr]
+      g.assign prf
+      replaceMainGoal (sideGoals ++ [nextG])
+      return
+    if let some (atom, a, oldBs, haddr) := deferredU128SinglePts? then
+      let bv8 := mkApp (mkConst ``BitVec) (mkNatLit 8)
+      let lenMVar ← mkFreshExprSyntheticOpaqueMVar
+        (← mkEq (mkApp2 (mkConst ``List.length [Level.zero]) bv8 oldBs) (mkNatLit 32))
+      let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
+      let R := pullRes.frameExpr
+      let newCell := mkApp3 (mkConst ``AtomSep.ptsTo) a fullDq (mkU128PairBytesExpr v1 v2)
+      let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
+      let prf := mkAppN (mkConst ``VDec.Extract.mprog_store32_ptsTo_eq)
+        #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+          addr, a, v1, v2, k, parts.rw, parts.P, R, parts.Q, oldBs,
+          haddr, lenMVar, pullRes.eqProof, hkExpr]
+      g.assign prf
+      replaceMainGoal [lenMVar.mvarId!, nextG]
+      return
+  -- Pass 2c: multi-vector 128-bit `encodeVecN true [v1, ...]` store into adjacent `ptsToU128`
+  -- pair / triple / quad cells.
+  if let .storeVecN q vals := shape then
+    if q.cleanupAnnotations.isConstOf ``Bool.true then
+      if let some elems := extractListElems? vals then
+        if elems.size ≥ 2 && elems.size ≤ 4 then
+          let addr16 := mkBv64AddNat addr 16
+          let addr32 := mkBv64AddNat addr 32
+          let addr48 := mkBv64AddNat addr 48
+          let mut c0? : Option (Expr × Expr × Expr × Expr) := none
+          let mut c1? : Option (Expr × Expr × Expr × Expr) := none
+          let mut c2? : Option (Expr × Expr × Expr × Expr) := none
+          let mut c3? : Option (Expr × Expr × Expr × Expr) := none
+          for atom in atoms do
+            if let some (.u128 _ a dq oldV) := parseCellAtom? atom then
+              if ← isFullDfrac dq then
+                if c0?.isNone then
+                  if let some h ← tryProveBv64Eq? a addr then c0? := some (atom, a, oldV, h)
+                if c1?.isNone then
+                  if let some h ← tryProveBv64Eq? a addr16 then c1? := some (atom, a, oldV, h)
+                if elems.size ≥ 3 && c2?.isNone then
+                  if let some h ← tryProveBv64Eq? a addr32 then c2? := some (atom, a, oldV, h)
+                if elems.size ≥ 4 && c3?.isNone then
+                  if let some h ← tryProveBv64Eq? a addr48 then c3? := some (atom, a, oldV, h)
+          if elems.size == 2 then
+            if let (some (at1, a1, o1, h1), some (at2, a2, o2, h2)) := (c0?, c1?) then
+              let v1 := elems[0]!; let v2 := elems[1]!
+              let pullRes ← AtomSep.pullAtomsToFront parts.P (mkSepConj at1 at2) (dupPersistent := false)
+              let R := pullRes.frameExpr
+              let newCell := mkSepConj
+                (mkApp3 (mkConst ``AtomSep.ptsToU128) a1 fullDq (mkApp (mkConst ``VDec.IR.Val.as128) v1))
+                (mkApp3 (mkConst ``AtomSep.ptsToU128) a2 fullDq (mkApp (mkConst ``VDec.IR.Val.as128) v2))
+              let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
+              let prf := mkAppN (mkConst ``VDec.Extract.mprog_storeN_u128_pair_eq)
+                #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+                  addr, a1, a2, v1, v2, k, parts.rw, parts.P, R, parts.Q, o1, o2,
+                  h1, h2, pullRes.eqProof, hkExpr]
+              g.assign prf
+              replaceMainGoal [nextG]
+              return
+          else if elems.size == 3 then
+            if let (some (at1, a1, o1, h1), some (at2, a2, o2, h2), some (at3, a3, o3, h3)) := (c0?, c1?, c2?) then
+              let v1 := elems[0]!; let v2 := elems[1]!; let v3 := elems[2]!
+              let grp := mkSepConj at1 (mkSepConj at2 at3)
+              let pullRes ← AtomSep.pullAtomsToFront parts.P grp (dupPersistent := false)
+              let R := pullRes.frameExpr
+              let newCell := mkSepConj
+                (mkApp3 (mkConst ``AtomSep.ptsToU128) a1 fullDq (mkApp (mkConst ``VDec.IR.Val.as128) v1))
+                (mkSepConj
+                  (mkApp3 (mkConst ``AtomSep.ptsToU128) a2 fullDq (mkApp (mkConst ``VDec.IR.Val.as128) v2))
+                  (mkApp3 (mkConst ``AtomSep.ptsToU128) a3 fullDq (mkApp (mkConst ``VDec.IR.Val.as128) v3)))
+              let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
+              let prf := mkAppN (mkConst ``VDec.Extract.mprog_storeN_u128_triple_eq)
+                #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+                  addr, a1, a2, a3, v1, v2, v3, k, parts.rw, parts.P, R, parts.Q, o1, o2, o3,
+                  h1, h2, h3, pullRes.eqProof, hkExpr]
+              g.assign prf
+              replaceMainGoal [nextG]
+              return
+          else if elems.size == 4 then
+            if let (some (at1, a1, o1, h1), some (at2, a2, o2, h2), some (at3, a3, o3, h3), some (at4, a4, o4, h4)) :=
+                (c0?, c1?, c2?, c3?) then
+              let v1 := elems[0]!; let v2 := elems[1]!; let v3 := elems[2]!; let v4 := elems[3]!
+              let grp := mkSepConj at1 (mkSepConj at2 (mkSepConj at3 at4))
+              let pullRes ← AtomSep.pullAtomsToFront parts.P grp (dupPersistent := false)
+              let R := pullRes.frameExpr
+              let newCell := mkSepConj
+                (mkApp3 (mkConst ``AtomSep.ptsToU128) a1 fullDq (mkApp (mkConst ``VDec.IR.Val.as128) v1))
+                (mkSepConj
+                  (mkApp3 (mkConst ``AtomSep.ptsToU128) a2 fullDq (mkApp (mkConst ``VDec.IR.Val.as128) v2))
+                  (mkSepConj
+                    (mkApp3 (mkConst ``AtomSep.ptsToU128) a3 fullDq (mkApp (mkConst ``VDec.IR.Val.as128) v3))
+                    (mkApp3 (mkConst ``AtomSep.ptsToU128) a4 fullDq (mkApp (mkConst ``VDec.IR.Val.as128) v4))))
+              let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
+              let prf := mkAppN (mkConst ``VDec.Extract.mprog_storeN_u128_quad_eq)
+                #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
+                  addr, a1, a2, a3, a4, v1, v2, v3, v4, k, parts.rw, parts.P, R, parts.Q,
+                  o1, o2, o3, o4, h1, h2, h3, h4, pullRes.eqProof, hkExpr]
+              g.assign prf
+              replaceMainGoal [nextG]
+              return
   -- Pass 3: general `ptsToUninit a n` fallback for arbitrary `patch` (or non-literal `n`).
   for exactOnly in #[true, false] do
     for atom in atoms do
@@ -5646,7 +7009,7 @@ meta def mprogStoreCore : TacticM Unit := do
           else
             tryProveBv64Eq? a addr
         if let some haddr := haddr? then
-          let pullRes ← Carbon.pullAtomsToFront parts.P atom (dupPersistent := false)
+          let pullRes ← AtomSep.pullAtomsToFront parts.P atom (dupPersistent := false)
           let R := pullRes.frameExpr
           let bv8 := mkApp (mkConst ``BitVec) (mkNatLit 8)
           let lenTy ← mkEq (mkApp2 (mkConst ``List.length [Level.zero]) bv8 patch) nExpr
@@ -5654,7 +7017,7 @@ meta def mprogStoreCore : TacticM Unit := do
           let mut sideGoals : List MVarId := []
           if !(← tryCloseLenOrBoundGoal lenMVar.mvarId!) then
             sideGoals := [lenMVar.mvarId!]
-          let newCell := mkApp3 (mkConst ``Carbon.ptsTo) a fullDq patch
+          let newCell := mkApp3 (mkConst ``AtomSep.ptsTo) a fullDq patch
           let (hkExpr, nextG) ← mkStoreNextGoal parts k newCell R
           let prf := mkAppN (mkConst ``VDec.Extract.mprog_store_ptsToUninit_eq)
             #[parts.callees, parts.ro, parts.tailPost, parts.tailReclaim, parts.α,
@@ -5663,14 +7026,15 @@ meta def mprogStoreCore : TacticM Unit := do
           g.assign prf
           replaceMainGoal (sideGoals ++ [nextG])
           return
-  throwError "mprog_store: could not find a matching exclusive cell (`ptsToU*`, `ptsTo`, `ptsToUninit`, or adjacent `ptsToU64` pair) at `{addr}` in residual frame:\n  {parts.P}"
+  throwError "mprog_store: could not find a matching exclusive cell (`ptsToU*`, `ptsTo`, `ptsToUninit`, or adjacent `ptsToU64`/`ptsToU128` group) at `{addr}` in residual frame:\n  {parts.P}"
 
 end LoadStoreMeta
 
 /-- Auto-focusing load tactic for `MProgOk`: normalizes leading `let`s, `do`/`>>=`/`*>`, and
-    `MProg.load`/`MProg.load16`, locates the matching cell (`ptsToU8`/`U16`/`U32`/`U64`/`U128`,
-    `ptsTo`, or adjacent `ptsToU64` pair) anywhere in `P` (or falls back to `ro` via
-    `mprog_load_ro_mem`/`mprog_load16_ro_mem`), and steps the load while keeping `P` unchanged. -/
+    `MProg.load`/`MProg.load16`/`MProg.load32`/`MProg.loadN`, locates the matching cell
+    (`ptsToU8`/`U16`/`U32`/`U64`/`U128`, `ptsTo`, or adjacent `ptsToU64`/`ptsToU128`/`ptsTo` pair)
+    anywhere in `P` (or falls back to `ro` via `mprog_load*_ro_mem`), and steps the load while
+    keeping `P` unchanged. -/
 syntax (name := mprogLoadTac) "mprog_load" (" at " colGt term)? : tactic
 
 /-- Alias for `mprog_load`. -/
@@ -5678,7 +7042,8 @@ syntax (name := mprogLoadFocusTac) "mprog_load_focus" (" at " colGt term)? : tac
 
 /-- Auto-focusing store tactic for `MProgOk`: normalizes leading `let`s, `do`/`>>=`/`*>`, and
     `MProg.store`, locates the matching exclusive cell (`ptsToU8`/`U16`/`U32`/`U64`/`U128`,
-    `ptsTo`, `ptsToUninit`, or adjacent `ptsToU64`/`ptsToUninit` pair) anywhere in `P`, and steps
+    `ptsTo`, `ptsToUninit`, adjacent `ptsToU64`/`ptsToU128`/`ptsTo`/`ptsToUninit` pair, or
+    multi-vector `encodeVecN true` `ptsToU128` pair/triple/quad) anywhere in `P`, and steps
     the store automatically without manual `MProgOk.conseq_pre (by sep_perm)`. -/
 syntax (name := mprogStoreTac) "mprog_store" : tactic
 
@@ -5813,7 +7178,7 @@ theorem liftFnAtom_monadic_sound_alloca_bounds_mod16
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -5861,7 +7226,7 @@ theorem liftFnAtom_monadic_sound_withMaxCalleeStack_alloca_bounds_mod16
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -5879,10 +7244,12 @@ theorem liftFnAtom_monadic_sound_withMaxCalleeStack_alloca_bounds_mod16
         (allocaTailReclaim ab fn.allocas))
     (harg : argCount ≤ 8 := by decide)
     (hret : retCount ≤ 2 := by decide)
-    (hnonnull : ({ hints.layout with maxCalleeStack := mcs } : FrameLayout).allAllocasNonNull = true := by
-      first
-      | exact FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by omega)
-      | decide)
+    (hnonnull : ({ hints.layout with maxCalleeStack := mcs } : FrameLayout).allAllocasNonNull = true :=
+      by first
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by omega)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_zero _ _ (by decide)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by dsimp only; omega)
+        | decide)
     (hcallAddr : CalleeAddrOk onExit ctx mcs callees.hasCallAddr :=
       by intro _ _ _ _ h; exact False.elim h) :
     AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec :=
@@ -5912,7 +7279,7 @@ theorem liftFnAtom_monadic_sret_sound_alloca_bounds_mod16
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRetsSret argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -5960,7 +7327,7 @@ theorem liftFnAtom_monadic_sret_sound_withMaxCalleeStack_alloca_bounds_mod16
     (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRetsSret argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -5978,15 +7345,572 @@ theorem liftFnAtom_monadic_sret_sound_withMaxCalleeStack_alloca_bounds_mod16
         (allocaTailReclaim ab fn.allocas))
     (harg : argCount ≤ 8 := by decide)
     (hret : retCount ≤ 2 := by decide)
-    (hnonnull : ({ hints.layout with maxCalleeStack := mcs } : FrameLayout).allAllocasNonNull = true := by
-      first
-      | exact FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by omega)
-      | decide)
+    (hnonnull : ({ hints.layout with maxCalleeStack := mcs } : FrameLayout).allAllocasNonNull = true :=
+      by first
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by omega)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_zero _ _ (by decide)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by dsimp only; omega)
+        | decide)
     (hcallAddr : CalleeAddrOk onExit ctx mcs callees.hasCallAddr :=
       by intro _ _ _ _ h; exact False.elim h) :
     AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec :=
   liftFnAtom_abi_sret_sound_withMaxCalleeStack_alloca_bounds_mod16 atom m hints fn callees abiSpec
     argCount retCount mcs hctx hdec hall64 hentryBin hlocs hrets hstack honly hcallees
     (irFnOkAllocaBoundsMod16_of_evalMonadicFuel_sret harg hpre hmprog) hret hnonnull hcallAddr
+
+/-! ## General Mixed GPR & FP/SIMD Entry-Location Monadic Soundness Bridges -/
+
+/-- Exact mod-16 per-alloca general entry-location variant of `irFnOkAllocaBoundsMod16_of_evalMonadicFuel`. -/
+theorem irFnOkAllocaBoundsMod16_of_evalMonadicFuel_locs {allocaOffs : List Nat}
+    {fn : IRFn} {callees : CalleeEnv}
+    {locs : List (Loc × Ty)} {retCount : Nat} {abiSpec : AbiSpec}
+    {roOf : MachineRegs → List SepRegion}
+    {rwIn : MachineRegs → List RWRegion}
+    {frameIn : MachineRegs → SepProp}
+    {fuelOf : MachineRegs → Nat}
+    (hvalid : validUniqueEntryLocs locs = true := by decide)
+    (hpre : ∀ rb : MachineRegs,
+      abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
+    (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
+      AllocaBaseBoundsMod16Ok fn.allocas allocaOffs ab →
+      CallerRWDisjointAlloca (rwIn rb) fn.allocas ab →
+      MProgOk callees (roOf rb)
+        (allocaTailPost ab fn.allocas
+          (abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount))
+        (evalMonadicFuel fn callees.symAddr ab (fuelOf rb) fn.entry
+          (readEntryLocVals rb locs))
+        (allocasToRWRegions ab fn.allocas 0 ++ rwIn rb)
+        (frameIn rb)
+        (fun rv _ => abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount rv ∗
+          allocasUninit ab fn.allocas 0)
+        (allocaTailReclaim ab fn.allocas)) :
+    IRFnOkAllocaBoundsMod16 allocaOffs fn callees (abiCallSpecLocs locs retCount abiSpec) := by
+  intro ab args hab
+  simp only [abiCallSpecLocs, abiCallPreLocs]
+  cases hpack : packEntryLocVals {} locs args with
+  | none =>
+      simp only [Option.elim]
+      exact .pure_left fun h => False.elim h
+  | some rb =>
+      simp only [Option.elim]
+      have hargs := packEntryLocVals_readEntryLocVals_inv hvalid hpack
+      subst hargs
+      have hEntry :
+          abiSpec.pre rb ∗ allocasUninit ab fn.allocas 0 ⊢
+            |==> (rwRegionsOwn (allocasToRWRegions ab fn.allocas 0 ++ rwIn rb) ∗
+              regionsOwn (roOf rb) ∗ frameIn rb) := by
+        rw [rwRegionsOwn_append]
+        have h1 := sepConj_mono (hpre rb) (allocasUninit_to_rwRegionsOwn ab fn.allocas 0)
+        exact Entails.trans h1 (Entails.trans (bupd_frame_r _ _) (bupd_mono (by sep_perm)))
+      refine .bupd hEntry ?_
+      exact evalMonadicFuel_sound_tail
+        (MProgOk.extract_caller_rw_disjoint_append (fun hdisj => hmprog rb ab hab hdisj))
+        (fun rv _ => bupd_intro _)
+        (fun _ => by cases fn.allocas <;> exact Entails.rfl)
+
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for general mixed GPR/FP-SIMD
+    entry-location monadic `LowIR` functions. -/
+theorem liftFnAtom_monadic_locs_sound
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
+    (callees : CalleeEnv) (abiSpec : AbiSpec)
+    (locs : List (Loc × Ty)) (retCount : Nat) {entryBin : FnBlockInHint}
+    (roOf : MachineRegs → List SepRegion)
+    (rwIn : MachineRegs → List RWRegion)
+    (frameIn : MachineRegs → SepProp)
+    (fuelOf : MachineRegs → Nat)
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hdec : checkFnDecompiled atom m hints fn = true)
+    (hall64 : hints.allBlockIn64 = true)
+    (hentryBin : hints.blockIns[m.entry]? = some entryBin := by
+      first
+        | rfl
+        | exact VDec.Extract.list_getElem?_eq_some_getElem! (by decide)
+        | decide)
+    (hlocs : entryBin.ssaLocs = locs := by first | rfl | decide)
+    (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
+    (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
+    (honly : OnlyEntryLocsRets locs retCount abiSpec)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
+    (hpre : ∀ rb : MachineRegs,
+      abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
+    (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
+      MProgOk callees (roOf rb)
+        (allocaTailPost ab fn.allocas
+          (abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount))
+        (evalMonadicFuel fn callees.symAddr ab (fuelOf rb) fn.entry
+          (readEntryLocVals rb locs))
+        (allocasToRWRegions ab fn.allocas 0 ++ rwIn rb)
+        (frameIn rb)
+        (fun rv _ => abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount rv ∗
+          allocasUninit ab fn.allocas 0)
+        (allocaTailReclaim ab fn.allocas))
+    (hvalid : validUniqueEntryLocs locs = true := by decide)
+    (hret : retCount ≤ 2 := by decide)
+    (hcallAddr : CalleeAddrOk onExit ctx hints.layout.maxCalleeStack callees.hasCallAddr :=
+      by intro _ _ _ _ h; exact False.elim h) :
+    AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec :=
+  liftFnAtom_abi_locs_sound atom m hints fn callees abiSpec locs retCount
+    hctx hdec hall64 hentryBin hlocs (validUniqueEntryLocs_toValid hvalid) hrets hstack honly hcallees
+    (irFnOk_of_evalMonadicFuel_locs hvalid hpre hmprog) hret hcallAddr
+
+/-- Context-aware variant of `liftFnAtom_monadic_locs_sound`. -/
+theorem liftFnAtom_monadic_locs_sound_ctx
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
+    (callees : CalleeEnv) (abiSpec : AbiSpec)
+    (locs : List (Loc × Ty)) (retCount : Nat) {entryBin : FnBlockInHint}
+    (roOf : MachineRegs → List SepRegion)
+    (rwIn : MachineRegs → List RWRegion)
+    (frameIn : MachineRegs → SepProp)
+    (fuelOf : MachineRegs → Nat)
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hdec : checkFnDecompiled atom m hints fn = true)
+    (hall64 : hints.allBlockIn64 = true)
+    (hentryBin : hints.blockIns[m.entry]? = some entryBin := by
+      first
+        | rfl
+        | exact VDec.Extract.list_getElem?_eq_some_getElem! (by decide)
+        | decide)
+    (hlocs : entryBin.ssaLocs = locs := by first | rfl | decide)
+    (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
+    (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
+    (honly : OnlyEntryLocsRets locs retCount abiSpec)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
+    (hpre : ∀ rb : MachineRegs,
+      ctx ∗ abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
+    (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
+      MProgOk callees (roOf rb)
+        (allocaTailPost ab fn.allocas
+          (abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount))
+        (evalMonadicFuel fn callees.symAddr ab (fuelOf rb) fn.entry
+          (readEntryLocVals rb locs))
+        (allocasToRWRegions ab fn.allocas 0 ++ rwIn rb)
+        (frameIn rb)
+        (fun rv _ => abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount rv ∗
+          allocasUninit ab fn.allocas 0)
+        (allocaTailReclaim ab fn.allocas))
+    (hvalid : validUniqueEntryLocs locs = true := by decide)
+    (hret : retCount ≤ 2 := by decide)
+    (hcallAddr : CalleeAddrOk onExit ctx hints.layout.maxCalleeStack callees.hasCallAddr :=
+      by intro _ _ _ _ h; exact False.elim h) :
+    AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec := by
+  let spec' : AbiSpec := {
+    stackNeed := abiSpec.stackNeed
+    pre := fun rb => ctx ∗ abiSpec.pre rb
+    post := abiSpec.post
+  }
+  have honly' : OnlyEntryLocsRets locs retCount spec' :=
+    { pre_eq := fun rb => congrArg (ctx ∗ ·) (honly.pre_eq rb)
+      post_eq := honly.post_eq }
+  exact VDec.Lift.abiCallOk_conseq_ctx (spec := spec') (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+    (liftFnAtom_monadic_locs_sound atom m hints fn callees spec' locs retCount
+      roOf rwIn frameIn fuelOf hctx hdec hall64 hentryBin hlocs hrets hstack honly'
+      hcallees hpre hmprog hvalid hret hcallAddr)
+
+/-- Stack-alloca-invariant variant of `liftFnAtom_monadic_locs_sound`. -/
+theorem liftFnAtom_monadic_locs_sound_alloca
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
+    (callees : CalleeEnv) (abiSpec : AbiSpec)
+    (locs : List (Loc × Ty)) (retCount : Nat) {entryBin : FnBlockInHint}
+    (roOf : MachineRegs → List SepRegion)
+    (rwIn : MachineRegs → List RWRegion)
+    (frameIn : MachineRegs → SepProp)
+    (fuelOf : MachineRegs → Nat)
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hdec : checkFnDecompiled atom m hints fn = true)
+    (hall64 : hints.allBlockIn64 = true)
+    (hentryBin : hints.blockIns[m.entry]? = some entryBin := by
+      first
+        | rfl
+        | exact VDec.Extract.list_getElem?_eq_some_getElem! (by decide)
+        | decide)
+    (hlocs : entryBin.ssaLocs = locs := by first | rfl | decide)
+    (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
+    (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
+    (honly : OnlyEntryLocsRets locs retCount abiSpec)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
+    (hpre : ∀ rb : MachineRegs,
+      abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
+    (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
+      AllocaBaseOk fn.allocas ab →
+      CallerRWDisjointAlloca (rwIn rb) fn.allocas ab →
+      MProgOk callees (roOf rb)
+        (allocaTailPost ab fn.allocas
+          (abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount))
+        (evalMonadicFuel fn callees.symAddr ab (fuelOf rb) fn.entry
+          (readEntryLocVals rb locs))
+        (allocasToRWRegions ab fn.allocas 0 ++ rwIn rb)
+        (frameIn rb)
+        (fun rv _ => abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount rv ∗
+          allocasUninit ab fn.allocas 0)
+        (allocaTailReclaim ab fn.allocas))
+    (hvalid : validUniqueEntryLocs locs = true := by decide)
+    (hret : retCount ≤ 2 := by decide)
+    (halign : hints.layout.allAllocasAligned8 = true := by decide)
+    (hnonnull : hints.layout.allAllocasNonNull = true := by decide)
+    (hcallAddr : CalleeAddrOk onExit ctx hints.layout.maxCalleeStack callees.hasCallAddr :=
+      by intro _ _ _ _ h; exact False.elim h) :
+    AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec :=
+  liftFnAtom_abi_locs_sound_alloca atom m hints fn callees abiSpec locs retCount
+    hctx hdec hall64 hentryBin hlocs (validUniqueEntryLocs_toValid hvalid) hrets hstack honly hcallees
+    (irFnOkAlloca_of_evalMonadicFuel_locs hvalid hpre hmprog) hret halign hnonnull hcallAddr
+
+/-- Alignment-agnostic stack-alloca variant of `liftFnAtom_monadic_locs_sound`. -/
+theorem liftFnAtom_monadic_locs_sound_alloca_bounds
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
+    (callees : CalleeEnv) (abiSpec : AbiSpec)
+    (locs : List (Loc × Ty)) (retCount : Nat) {entryBin : FnBlockInHint}
+    (roOf : MachineRegs → List SepRegion)
+    (rwIn : MachineRegs → List RWRegion)
+    (frameIn : MachineRegs → SepProp)
+    (fuelOf : MachineRegs → Nat)
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hdec : checkFnDecompiled atom m hints fn = true)
+    (hall64 : hints.allBlockIn64 = true)
+    (hentryBin : hints.blockIns[m.entry]? = some entryBin := by
+      first
+        | rfl
+        | exact VDec.Extract.list_getElem?_eq_some_getElem! (by decide)
+        | decide)
+    (hlocs : entryBin.ssaLocs = locs := by first | rfl | decide)
+    (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
+    (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
+    (honly : OnlyEntryLocsRets locs retCount abiSpec)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
+    (hpre : ∀ rb : MachineRegs,
+      abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
+    (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
+      AllocaBaseBoundsOk fn.allocas ab →
+      CallerRWDisjointAlloca (rwIn rb) fn.allocas ab →
+      MProgOk callees (roOf rb)
+        (allocaTailPost ab fn.allocas
+          (abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount))
+        (evalMonadicFuel fn callees.symAddr ab (fuelOf rb) fn.entry
+          (readEntryLocVals rb locs))
+        (allocasToRWRegions ab fn.allocas 0 ++ rwIn rb)
+        (frameIn rb)
+        (fun rv _ => abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount rv ∗
+          allocasUninit ab fn.allocas 0)
+        (allocaTailReclaim ab fn.allocas))
+    (hvalid : validUniqueEntryLocs locs = true := by decide)
+    (hret : retCount ≤ 2 := by decide)
+    (hnonnull : hints.layout.allAllocasNonNull = true := by decide)
+    (hcallAddr : CalleeAddrOk onExit ctx hints.layout.maxCalleeStack callees.hasCallAddr :=
+      by intro _ _ _ _ h; exact False.elim h) :
+    AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec :=
+  liftFnAtom_abi_locs_sound_alloca_bounds atom m hints fn callees abiSpec locs retCount
+    hctx hdec hall64 hentryBin hlocs (validUniqueEntryLocs_toValid hvalid) hrets hstack honly hcallees
+    (irFnOkAllocaBounds_of_evalMonadicFuel_locs hvalid hpre hmprog) hret hnonnull hcallAddr
+
+/-- Exact mod-16 per-alloca general entry-location monadic soundness. -/
+theorem liftFnAtom_monadic_locs_sound_alloca_bounds_mod16
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
+    (callees : CalleeEnv) (abiSpec : AbiSpec)
+    (locs : List (Loc × Ty)) (retCount : Nat) {entryBin : FnBlockInHint}
+    (roOf : MachineRegs → List SepRegion)
+    (rwIn : MachineRegs → List RWRegion)
+    (frameIn : MachineRegs → SepProp)
+    (fuelOf : MachineRegs → Nat)
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hdec : checkFnDecompiled atom m hints fn = true)
+    (hall64 : hints.allBlockIn64 = true)
+    (hentryBin : hints.blockIns[m.entry]? = some entryBin := by
+      first
+        | rfl
+        | exact VDec.Extract.list_getElem?_eq_some_getElem! (by decide)
+        | decide)
+    (hlocs : entryBin.ssaLocs = locs := by first | rfl | decide)
+    (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
+    (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
+    (honly : OnlyEntryLocsRets locs retCount abiSpec)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
+    (hpre : ∀ rb : MachineRegs,
+      abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
+    (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
+      AllocaBaseBoundsMod16Ok fn.allocas hints.layout.allocaOffs ab →
+      CallerRWDisjointAlloca (rwIn rb) fn.allocas ab →
+      MProgOk callees (roOf rb)
+        (allocaTailPost ab fn.allocas
+          (abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount))
+        (evalMonadicFuel fn callees.symAddr ab (fuelOf rb) fn.entry
+          (readEntryLocVals rb locs))
+        (allocasToRWRegions ab fn.allocas 0 ++ rwIn rb)
+        (frameIn rb)
+        (fun rv _ => abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount rv ∗
+          allocasUninit ab fn.allocas 0)
+        (allocaTailReclaim ab fn.allocas))
+    (hvalid : validUniqueEntryLocs locs = true := by decide)
+    (hret : retCount ≤ 2 := by decide)
+    (hnonnull : hints.layout.allAllocasNonNull = true := by decide)
+    (hcallAddr : CalleeAddrOk onExit ctx hints.layout.maxCalleeStack callees.hasCallAddr :=
+      by intro _ _ _ _ h; exact False.elim h) :
+    AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec :=
+  liftFnAtom_abi_locs_sound_alloca_bounds_mod16 atom m hints fn callees abiSpec locs retCount
+    hctx hdec hall64 hentryBin hlocs (validUniqueEntryLocs_toValid hvalid) hrets hstack honly hcallees
+    (irFnOkAllocaBoundsMod16_of_evalMonadicFuel_locs hvalid hpre hmprog) hret hnonnull hcallAddr
+
+/-- `maxCalleeStack`-overriding variant of `liftFnAtom_monadic_locs_sound`. -/
+theorem liftFnAtom_monadic_locs_sound_withMaxCalleeStack
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
+    (callees : CalleeEnv) (abiSpec : AbiSpec)
+    (locs : List (Loc × Ty)) (retCount : Nat) {entryBin : FnBlockInHint} (mcs : Nat)
+    (roOf : MachineRegs → List SepRegion)
+    (rwIn : MachineRegs → List RWRegion)
+    (frameIn : MachineRegs → SepProp)
+    (fuelOf : MachineRegs → Nat)
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hdec : checkFnDecompiled atom m hints fn = true)
+    (hall64 : hints.allBlockIn64 = true)
+    (hentryBin : hints.blockIns[m.entry]? = some entryBin := by
+      first
+        | rfl
+        | exact VDec.Extract.list_getElem?_eq_some_getElem! (by decide)
+        | decide)
+    (hlocs : entryBin.ssaLocs = locs := by first | rfl | decide)
+    (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
+    (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
+    (honly : OnlyEntryLocsRets locs retCount abiSpec)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
+    (hpre : ∀ rb : MachineRegs,
+      abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
+    (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
+      MProgOk callees (roOf rb)
+        (allocaTailPost ab fn.allocas
+          (abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount))
+        (evalMonadicFuel fn callees.symAddr ab (fuelOf rb) fn.entry
+          (readEntryLocVals rb locs))
+        (allocasToRWRegions ab fn.allocas 0 ++ rwIn rb)
+        (frameIn rb)
+        (fun rv _ => abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount rv ∗
+          allocasUninit ab fn.allocas 0)
+        (allocaTailReclaim ab fn.allocas))
+    (hvalid : validUniqueEntryLocs locs = true := by decide)
+    (hret : retCount ≤ 2 := by decide)
+    (hcallAddr : CalleeAddrOk onExit ctx mcs callees.hasCallAddr :=
+      by intro _ _ _ _ h; exact False.elim h) :
+    AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec :=
+  liftFnAtom_abi_locs_sound_withMaxCalleeStack atom m hints fn callees abiSpec locs retCount mcs
+    hctx hdec hall64 hentryBin hlocs (validUniqueEntryLocs_toValid hvalid) hrets hstack honly hcallees
+    (irFnOk_of_evalMonadicFuel_locs hvalid hpre hmprog) hret hcallAddr
+
+/-- Context-aware `maxCalleeStack`-overriding variant of `liftFnAtom_monadic_locs_sound`. -/
+theorem liftFnAtom_monadic_locs_sound_withMaxCalleeStack_ctx
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
+    (callees : CalleeEnv) (abiSpec : AbiSpec)
+    (locs : List (Loc × Ty)) (retCount : Nat) {entryBin : FnBlockInHint} (mcs : Nat)
+    (roOf : MachineRegs → List SepRegion)
+    (rwIn : MachineRegs → List RWRegion)
+    (frameIn : MachineRegs → SepProp)
+    (fuelOf : MachineRegs → Nat)
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hdec : checkFnDecompiled atom m hints fn = true)
+    (hall64 : hints.allBlockIn64 = true)
+    (hentryBin : hints.blockIns[m.entry]? = some entryBin := by
+      first
+        | rfl
+        | exact VDec.Extract.list_getElem?_eq_some_getElem! (by decide)
+        | decide)
+    (hlocs : entryBin.ssaLocs = locs := by first | rfl | decide)
+    (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
+    (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
+    (honly : OnlyEntryLocsRets locs retCount abiSpec)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
+    (hpre : ∀ rb : MachineRegs,
+      ctx ∗ abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
+    (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
+      MProgOk callees (roOf rb)
+        (allocaTailPost ab fn.allocas
+          (abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount))
+        (evalMonadicFuel fn callees.symAddr ab (fuelOf rb) fn.entry
+          (readEntryLocVals rb locs))
+        (allocasToRWRegions ab fn.allocas 0 ++ rwIn rb)
+        (frameIn rb)
+        (fun rv _ => abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount rv ∗
+          allocasUninit ab fn.allocas 0)
+        (allocaTailReclaim ab fn.allocas))
+    (hvalid : validUniqueEntryLocs locs = true := by decide)
+    (hret : retCount ≤ 2 := by decide)
+    (hcallAddr : CalleeAddrOk onExit ctx mcs callees.hasCallAddr :=
+      by intro _ _ _ _ h; exact False.elim h) :
+    AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec := by
+  let spec' : AbiSpec := {
+    stackNeed := abiSpec.stackNeed
+    pre := fun rb => ctx ∗ abiSpec.pre rb
+    post := abiSpec.post
+  }
+  have honly' : OnlyEntryLocsRets locs retCount spec' :=
+    { pre_eq := fun rb => congrArg (ctx ∗ ·) (honly.pre_eq rb)
+      post_eq := honly.post_eq }
+  exact VDec.Lift.abiCallOk_conseq_ctx (spec := spec') (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+    (liftFnAtom_monadic_locs_sound_withMaxCalleeStack atom m hints fn callees spec' locs retCount mcs
+      roOf rwIn frameIn fuelOf hctx hdec hall64 hentryBin hlocs hrets hstack honly'
+      hcallees hpre hmprog hvalid hret hcallAddr)
+
+/-- Stack-alloca-invariant `maxCalleeStack`-overriding variant of `liftFnAtom_monadic_locs_sound`. -/
+theorem liftFnAtom_monadic_locs_sound_withMaxCalleeStack_alloca
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
+    (callees : CalleeEnv) (abiSpec : AbiSpec)
+    (locs : List (Loc × Ty)) (retCount : Nat) {entryBin : FnBlockInHint} (mcs : Nat)
+    (roOf : MachineRegs → List SepRegion)
+    (rwIn : MachineRegs → List RWRegion)
+    (frameIn : MachineRegs → SepProp)
+    (fuelOf : MachineRegs → Nat)
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hdec : checkFnDecompiled atom m hints fn = true)
+    (hall64 : hints.allBlockIn64 = true)
+    (hentryBin : hints.blockIns[m.entry]? = some entryBin := by
+      first
+        | rfl
+        | exact VDec.Extract.list_getElem?_eq_some_getElem! (by decide)
+        | decide)
+    (hlocs : entryBin.ssaLocs = locs := by first | rfl | decide)
+    (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
+    (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
+    (honly : OnlyEntryLocsRets locs retCount abiSpec)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
+    (hpre : ∀ rb : MachineRegs,
+      abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
+    (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
+      AllocaBaseOk fn.allocas ab →
+      CallerRWDisjointAlloca (rwIn rb) fn.allocas ab →
+      MProgOk callees (roOf rb)
+        (allocaTailPost ab fn.allocas
+          (abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount))
+        (evalMonadicFuel fn callees.symAddr ab (fuelOf rb) fn.entry
+          (readEntryLocVals rb locs))
+        (allocasToRWRegions ab fn.allocas 0 ++ rwIn rb)
+        (frameIn rb)
+        (fun rv _ => abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount rv ∗
+          allocasUninit ab fn.allocas 0)
+        (allocaTailReclaim ab fn.allocas))
+    (hvalid : validUniqueEntryLocs locs = true := by decide)
+    (hret : retCount ≤ 2 := by decide)
+    (halign : hints.layout.allAllocasAligned8 = true := by decide)
+    (hnonnull : ({ hints.layout with maxCalleeStack := mcs } : FrameLayout).allAllocasNonNull = true :=
+      by first
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by omega)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_zero _ _ (by decide)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by dsimp only; omega)
+        | decide)
+    (hcallAddr : CalleeAddrOk onExit ctx mcs callees.hasCallAddr :=
+      by intro _ _ _ _ h; exact False.elim h) :
+    AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec :=
+  liftFnAtom_abi_locs_sound_withMaxCalleeStack_alloca atom m hints fn callees abiSpec locs retCount mcs
+    hctx hdec hall64 hentryBin hlocs (validUniqueEntryLocs_toValid hvalid) hrets hstack honly hcallees
+    (irFnOkAlloca_of_evalMonadicFuel_locs hvalid hpre hmprog) hret halign hnonnull hcallAddr
+
+/-- Alignment-agnostic `maxCalleeStack`-overriding variant of `liftFnAtom_monadic_locs_sound_alloca_bounds`. -/
+theorem liftFnAtom_monadic_locs_sound_withMaxCalleeStack_alloca_bounds
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
+    (callees : CalleeEnv) (abiSpec : AbiSpec)
+    (locs : List (Loc × Ty)) (retCount : Nat) {entryBin : FnBlockInHint} (mcs : Nat)
+    (roOf : MachineRegs → List SepRegion)
+    (rwIn : MachineRegs → List RWRegion)
+    (frameIn : MachineRegs → SepProp)
+    (fuelOf : MachineRegs → Nat)
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hdec : checkFnDecompiled atom m hints fn = true)
+    (hall64 : hints.allBlockIn64 = true)
+    (hentryBin : hints.blockIns[m.entry]? = some entryBin := by
+      first
+        | rfl
+        | exact VDec.Extract.list_getElem?_eq_some_getElem! (by decide)
+        | decide)
+    (hlocs : entryBin.ssaLocs = locs := by first | rfl | decide)
+    (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
+    (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
+    (honly : OnlyEntryLocsRets locs retCount abiSpec)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
+    (hpre : ∀ rb : MachineRegs,
+      abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
+    (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
+      AllocaBaseBoundsOk fn.allocas ab →
+      CallerRWDisjointAlloca (rwIn rb) fn.allocas ab →
+      MProgOk callees (roOf rb)
+        (allocaTailPost ab fn.allocas
+          (abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount))
+        (evalMonadicFuel fn callees.symAddr ab (fuelOf rb) fn.entry
+          (readEntryLocVals rb locs))
+        (allocasToRWRegions ab fn.allocas 0 ++ rwIn rb)
+        (frameIn rb)
+        (fun rv _ => abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount rv ∗
+          allocasUninit ab fn.allocas 0)
+        (allocaTailReclaim ab fn.allocas))
+    (hvalid : validUniqueEntryLocs locs = true := by decide)
+    (hret : retCount ≤ 2 := by decide)
+    (hnonnull : ({ hints.layout with maxCalleeStack := mcs } : FrameLayout).allAllocasNonNull = true :=
+      by first
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by omega)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_zero _ _ (by decide)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by dsimp only; omega)
+        | decide)
+    (hcallAddr : CalleeAddrOk onExit ctx mcs callees.hasCallAddr :=
+      by intro _ _ _ _ h; exact False.elim h) :
+    AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec :=
+  liftFnAtom_abi_locs_sound_withMaxCalleeStack_alloca_bounds atom m hints fn callees abiSpec locs retCount mcs
+    hctx hdec hall64 hentryBin hlocs (validUniqueEntryLocs_toValid hvalid) hrets hstack honly hcallees
+    (irFnOkAllocaBounds_of_evalMonadicFuel_locs hvalid hpre hmprog) hret hnonnull hcallAddr
+
+/-- Symbolic `maxCalleeStack`-overriding exact mod-16 per-alloca general entry-location monadic soundness. -/
+theorem liftFnAtom_monadic_locs_sound_withMaxCalleeStack_alloca_bounds_mod16
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
+    (callees : CalleeEnv) (abiSpec : AbiSpec)
+    (locs : List (Loc × Ty)) (retCount : Nat) {entryBin : FnBlockInHint} (mcs : Nat)
+    (roOf : MachineRegs → List SepRegion)
+    (rwIn : MachineRegs → List RWRegion)
+    (frameIn : MachineRegs → SepProp)
+    (fuelOf : MachineRegs → Nat)
+    (hctx : ctx ⊢ CodeAtomLoaded atom pl)
+    (hdec : checkFnDecompiled atom m hints fn = true)
+    (hall64 : hints.allBlockIn64 = true)
+    (hentryBin : hints.blockIns[m.entry]? = some entryBin := by
+      first
+        | rfl
+        | exact VDec.Extract.list_getElem?_eq_some_getElem! (by decide)
+        | decide)
+    (hlocs : entryBin.ssaLocs = locs := by first | rfl | decide)
+    (hrets : hints.retRegs = abiRetRegs retCount := by first | rfl | decide)
+    (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
+    (honly : OnlyEntryLocsRets locs retCount abiSpec)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
+    (hpre : ∀ rb : MachineRegs,
+      abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
+    (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
+      AllocaBaseBoundsMod16Ok fn.allocas hints.layout.allocaOffs ab →
+      CallerRWDisjointAlloca (rwIn rb) fn.allocas ab →
+      MProgOk callees (roOf rb)
+        (allocaTailPost ab fn.allocas
+          (abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount))
+        (evalMonadicFuel fn callees.symAddr ab (fuelOf rb) fn.entry
+          (readEntryLocVals rb locs))
+        (allocasToRWRegions ab fn.allocas 0 ++ rwIn rb)
+        (frameIn rb)
+        (fun rv _ => abiCallPostLocs abiSpec locs (readEntryLocVals rb locs) retCount rv ∗
+          allocasUninit ab fn.allocas 0)
+        (allocaTailReclaim ab fn.allocas))
+    (hvalid : validUniqueEntryLocs locs = true := by decide)
+    (hret : retCount ≤ 2 := by decide)
+    (hnonnull : ({ hints.layout with maxCalleeStack := mcs } : FrameLayout).allAllocasNonNull = true :=
+      by first
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack _ (by omega)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_zero _ _ (by decide)
+        | exact VDec.Lift.FrameLayout.allAllocasNonNull_withMaxCalleeStack_of_le _ (by decide) (by dsimp only; omega)
+        | decide)
+    (hcallAddr : CalleeAddrOk onExit ctx mcs callees.hasCallAddr :=
+      by intro _ _ _ _ h; exact False.elim h) :
+    AbiCallOk onExit (pl.atomAddr atom.id) ctx abiSpec :=
+  liftFnAtom_abi_locs_sound_withMaxCalleeStack_alloca_bounds_mod16 atom m hints fn callees abiSpec
+    locs retCount mcs hctx hdec hall64 hentryBin hlocs (validUniqueEntryLocs_toValid hvalid)
+    hrets hstack honly hcallees
+    (irFnOkAllocaBoundsMod16_of_evalMonadicFuel_locs hvalid hpre hmprog) hret hnonnull hcallAddr
 
 end VDec.Extract

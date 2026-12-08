@@ -38,11 +38,9 @@ open DY.Libsignal.HwEvents (MachineEvent StateAndMessage)
 @[expose] def PromVersionOK (interpretation : ExternInterpretation) (r : ProtocolSetup)
     (S : OpaqueSymbolSemantics) (who : List Participant) (ok : Nat → Bool) : Prop :=
   ∀ (j : Nat) (e' : PromTurn) (mid acc : List MachineEvent)
-    (rec b : HwBytes) (sm : StateAndMessage) (pf : PreKeyFields)
-    (sess sess' : Session (List (BitVec 8)))
+    (rec b : HwBytes) (sm : StateAndMessage) (pf : PreKeyFields) (sess sess' : Session (List (BitVec 8)))
     (coins : BitVec 256) (expected : Option (List (BitVec 8))) (pt : List (BitVec 8)),
-    PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec b sm pf
-      sess sess' coins expected pt →
+    PromAcceptCallBy₂ interpretation r S who ok j e' mid acc rec b sm pf sess sess' coins expected pt →
     pf.inner.messageVersion = 4#8
 
 theorem prom_versionOK_proved {interpretation : ExternInterpretation} {r : ProtocolSetup}

@@ -32,8 +32,8 @@ public section
 namespace LibsignalBinary.Proofs.Wire.Spec
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac Entails AbiCallOk CodeAtomLoaded)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (SepProp SepPersistent Dfrac Entails AbiCallOk CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.RustStd (rustNoAllocShimSpec rdlAllocSpec rdlReallocGrowSpec)
 open LibsignalBinary.Generated.Wire (
   rINvCs7kxhSvIOAtE_6subtle9black_boxhECspjb29bjjFu_7hpke_rsAtom

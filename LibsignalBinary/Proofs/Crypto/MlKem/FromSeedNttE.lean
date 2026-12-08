@@ -20,7 +20,8 @@ import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedPolyBase
 import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSampleNttBase
 import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedCbdBase
 import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedCbdPure
-import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedCbdE
+import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedCbd
+import LibsignalBinary.Proofs.Crypto.MlKem.AutoCbdEngine
 import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedNtt8hBase
 import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedNttPure
 import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedNtt8hE
@@ -46,8 +47,6 @@ and full stack-frame reclamation to prove `step_trackB : TrackBContract` (`Libsi
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
-set_option maxRecDepth 400000
 
 public section
 
@@ -55,11 +54,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedNttE
 
 open Arm64 (leBytes64 word64OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac Entails MachineRegs Reaches SepProp SimdRegs StackBelow
   ptsTo ptsToUninit regsOwn subPState
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom
 )
@@ -81,12 +80,13 @@ open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSampleNttBase (
   genSlots16 reaches_with_genSlots16
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedCbdBase (
-  cbdCstNtt cbdCstA cbdCstB cbdCst8b0 cbdCstC cbd2CstSlots_split
+  cbdCstNtt cbdCstA cbdCstB cbdCst8b0 cbdCstC cbd2CstSlots_split cbd2CstSlots_eq_ntt_dec
 )
+open LibsignalBinary.Proofs.Crypto.MlKem.AutoCbdEngine (cbd2CstSlotsDec cbd2CstSlotsDec_to_uninit)
 open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedCbdPure (
   sampleVecCbd2_eHat_getD binomNtt_cbd2_spec
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedCbdE (step_cbd2E)
+open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedCbd (step_cbd2E)
 open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedNtt8hBase (ELoopInv)
 open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedNttPure (poly32Bytes_nttBinom_cbd2)
 open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedNtt8hE (step_ntt8hE)
@@ -119,8 +119,8 @@ private def eLoopSubAtom : CodeAtom := subAtom 716 eLoopBytes
 private theorem eLoop_sub (pl : LinkPlacement) :
     CodeAtomLoaded generateKeypairAtom pl ⊢
       CodeAtomLoaded eLoopSubAtom (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x500c#64)) :=
-  codeAtomLoaded_subslice_noRelocs (len := 0x15c4) rfl (by decide) (by decide) (by decide)
-    (by rw [generateKeypairAtom_len]; omega) (by decide)
+  codeAtomLoaded_subslice_noRelocs (len := 0x15c4) (by decide +kernel) (by decide) (by decide) (by decide)
+    (by rw [generateKeypairAtom_len]; omega) (by decide +kernel)
 
 private theorem eLoop_enter {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {rb : MachineRegs} {R : SepProp} {post : BitVec 64 → SepProp}
@@ -134,9 +134,9 @@ private theorem eLoop_enter {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   have hDup : (CodeAtomLoaded generateKeypairAtom pl ∗ RODataAtomLoaded zetaAtom pl ∗ regsOwn rb ∗ R) ⊢
       CodeAtomLoaded eLoopSubAtom (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x500c#64)) ∗
       regsOwn rb ∗ (CodeAtomLoaded generateKeypairAtom pl ∗ RODataAtomLoaded zetaAtom pl ∗ R) := by
-    conv => lhs; lhs; rw [Carbon.pers_dup (CodeAtomLoaded generateKeypairAtom pl)]
+    conv => lhs; lhs; rw [AtomSep.pers_dup (CodeAtomLoaded generateKeypairAtom pl)]
     exact Entails.trans
-      (Carbon.sepConj_mono (Carbon.sepConj_mono hSub (Entails.refl _)) (Entails.refl _))
+      (AtomSep.sepConj_mono (AtomSep.sepConj_mono hSub (Entails.refl _)) (Entails.refl _))
       (by sep_perm)
   rw [show pl.atomAddr generateKeypairAtom.id + 0x65cc#64 =
       (shiftPl pl (pl.atomAddr generateKeypairAtom.id + 0x500c#64)).atomAddr eLoopSubAtom.id + 0x15c0#64 by
@@ -145,7 +145,7 @@ private theorem eLoop_enter {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
 
 private theorem drop_loop_sub (subP mainP zP rP restP : SepProp) :
     (subP ∗ rP ∗ (mainP ∗ zP ∗ restP)) ⊢ mainP ∗ zP ∗ rP ∗ restP :=
-  Entails.trans (Carbon.sepConj_elim_right _ _) (by sep_perm)
+  Entails.trans (AtomSep.sepConj_elim_right _ _) (by sep_perm)
 
 private theorem step_nttE_branch_taken {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {rb : MachineRegs} {idx1 : BitVec 64} {R : SepProp} {post : BitVec 64 → SepProp}
@@ -434,7 +434,7 @@ end LoopIrreducible
 private theorem genSlots16_23_eq_vecSlotsFrom (sp : BitVec 64) (f : Nat → BitVec 128) :
     genSlots16 sp 0x0600 f 23 =
       vecSlotsFrom sp .full (fun i => f i.val) 0x0600 0 23 := by
-  simp only [genSlots16, vecSlotsFrom, Nat.reduceAdd, Carbon.sepConj_emp]
+  simp only [genSlots16, vecSlotsFrom, Nat.reduceAdd, AtomSep.sepConj_emp]
 
 private theorem with_scratch512_at {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P R : SepProp} (scratchPtr : BitVec 64) {post : BitVec 64 → SepProp}
@@ -482,7 +482,7 @@ private theorem with_cell8_at {onExit : ProcessOutcome → Prop} {pc : BitVec 64
   refine Reaches.mono_pre hp ?_
   refine Reaches.materialize_uninit addr 8 fun bs hbs => ?_
   have hbs64 : bs = leBytes64 (word64OfBytesLE bs 0) := by
-    rw [Carbon.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 0) (by omega),
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 0) (by omega),
         List.drop_zero, List.take_of_length_le (by omega)]
   rw [hbs64]
   exact h (word64OfBytesLE bs 0)
@@ -494,54 +494,17 @@ private theorem forget_cbd2CstSlots {onExit : ProcessOutcome → Prop} {pc sp : 
     (hp : P ⊢ cbd2CstSlots sp ∗ R := by sep_cancel; exact Entails.refl _) :
     Reaches onExit pc P post := by
   refine Reaches.mono_pre hp ?_
-  unfold cbd2CstSlots
-  refine forget_ptsTo_at (addr := sp + 0x05e0#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x05f0#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x0770#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x0780#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x0790#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x07a0#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x07b0#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x07c0#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x07d0#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x07e0#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x07f0#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x0800#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x0810#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x0820#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x0830#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x0840#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x0850#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x0860#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x0870#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x0880#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x0890#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x08a0#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x08b0#64) ?_
-  refine forget_ptsTo_at (addr := sp + 0x08c0#64) ?_
-  simp only [Carbon.length_leBytes128]
+  rw [cbd2CstSlots_eq_ntt_dec sp]
+  refine Reaches.bupd_left
+    ((by sep_perm : (cbdCstNtt sp ∗ cbd2CstSlotsDec sp 0x770) ∗ R ⊢
+        cbd2CstSlotsDec sp 0x770 ∗ (cbdCstNtt sp ∗ R)).trans
+      ((AtomSep.sepConj_mono_left _ (cbd2CstSlotsDec_to_uninit sp 0x770)).trans
+        (AtomSep.bupd_frame_r _ _))) ?_
+  unfold cbdCstNtt
+  refine forget_ptsTo_at (addr := sp + 0x5e0#64) ?_
+  refine forget_ptsTo_at (addr := sp + 0x5f0#64) ?_
+  simp only [AtomSep.length_leBytes128]
   refine rw_sep_at (sp_uninit_split sp 0x05e0 16 16).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x08b0 16 16).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x08a0 16 32).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x0890 16 48).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x0880 16 64).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x0870 16 80).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x0860 16 96).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x0850 16 112).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x0840 16 128).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x0830 16 144).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x0820 16 160).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x0810 16 176).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x0800 16 192).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x07f0 16 208).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x07e0 16 224).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x07d0 16 240).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x07c0 16 256).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x07b0 16 272).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x07a0 16 288).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x0790 16 304).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x0780 16 320).symm ?_
-  refine rw_sep_at (sp_uninit_split sp 0x0770 16 336).symm ?_
   exact Reaches.mono_pre (by sep_perm) hcont
 
 private theorem with_code_zeta {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -552,9 +515,9 @@ private theorem with_code_zeta {onExit : ProcessOutcome → Prop} {pc : BitVec 6
     Reaches onExit pc P post := by
   have hcz : FromSeedLoadedCtx pl ⊢
       CodeAtomLoaded generateKeypairAtom pl ∗ RODataAtomLoaded zetaAtom pl :=
-    Entails.trans (ctx_code_zeta pl) (Carbon.sepConj_elim_right _ _)
+    Entails.trans (ctx_code_zeta pl) (AtomSep.sepConj_elim_right _ _)
   exact Reaches.mono_pre
-    (hp.trans (Entails.trans (Carbon.sepConj_mono_left R hcz) (by rw [Carbon.sepConj_assoc]; exact Entails.refl _)))
+    (hp.trans (Entails.trans (AtomSep.sepConj_mono_left R hcz) (by rw [AtomSep.sepConj_assoc]; exact Entails.refl _)))
     hcont
 
 section TrackBProof
@@ -638,7 +601,7 @@ theorem step_trackB : TrackBContract := by
         ptsToUninit (sp + 0x73e0#64) 0x0100 ∗ ptsToUninit (sp + 0x74e0#64) 0x0028 ∗ R)
       fun rbMid sHat16 s23_1 zOutS last7508S hspM hfpM hx22M hRepS => ?_)
   refine Reaches.mono_pre
-    (Entails.trans (Carbon.sepConj_elim_right _ _) (Carbon.sepConj_elim_right _ _)) ?_
+    (Entails.trans (AtomSep.sepConj_elim_right _ _) (AtomSep.sepConj_elim_right _ _)) ?_
   -- 5. Reclaim `sHat` scratch (`prf0..2`, `sp + 0x4410..0x4a10`) for `eHat` setup (`+0x4dc8 -> +0x500c`)
   refine restore_scratch512_at (sp + 0x4410#64) (by sep_cancel; exact Entails.refl _) ?_
   refine forget_ptsTo_at (addr := sp + 0x2730#64) (bs := shake256List 128 (sigma ++ [0#8])) ?_
@@ -687,7 +650,7 @@ theorem step_trackB : TrackBContract := by
         ptsToUninit (sp + 0x74e0#64) 0x0028 ∗ R)
       fun rb2 eHat16 s23_2 zOutE last7508E hsp2 hfp2 hRepE => ?_)
   refine Reaches.mono_pre
-    (Entails.trans (Carbon.sepConj_elim_right _ _) (Carbon.sepConj_elim_right _ _)) ?_
+    (Entails.trans (AtomSep.sepConj_elim_right _ _) (AtomSep.sepConj_elim_right _ _)) ?_
   -- 7. Reclaim all scratch regions into `TrackBContract` postcondition blocks
   refine restore_scratch512_at (sp + 0x2730#64) (by sep_cancel; exact Entails.refl _) ?_
   refine restore_s23_at (sp := sp) (by sep_cancel; exact Entails.refl _) ?_
@@ -699,7 +662,7 @@ theorem step_trackB : TrackBContract := by
   refine forget_ptsTo_at (addr := sp + 0x6df0#64) (bs := shake256List 128 (sigma ++ [5#8])) ?_
   refine forget_ptsTo_at (addr := sp + 0x7310#64) (bs := sigma) ?_
   refine forget_ptsTo_at (addr := sp + 0x7330#64) (bs := sigma) ?_
-  rw [Carbon.length_leBytes64, Carbon.length_leBytes64,
+  rw [AtomSep.length_leBytes64, AtomSep.length_leBytes64,
       shake256List_length, shake256List_length, shake256List_length, hsig]
   -- Merge `[0x0040 .. 0x08d0)` (`0x0890`), `[0x2710 .. 0x4410)` (`0x1d00`), `[0x4a10 .. 0x7510)` (`0x2b00`)
   have hm_0040 :

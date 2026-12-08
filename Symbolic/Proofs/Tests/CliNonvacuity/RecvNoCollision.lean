@@ -35,8 +35,7 @@ open DY.Libsignal.PQXDH.Refinement (wirePrekeyTag)
 open DY.Libsignal.TripleRatchet.Refinement (wireWhisperTag)
 open DY.Libsignal.TripleRatchet (trMsgKeys TRSignalMsg computeMac hkdfBlock2 hmac parseTrSignalMsg)
 open DY.Libsignal.Composed.Refinement
-  (ProtocolSetup OpaqueSymbolSemantics Ghost Step VisEntry
-   gamma gamma' assumedInjective prefixTerms plaintextTerms
+  (ProtocolSetup OpaqueSymbolSemantics Ghost Step VisEntry gamma gamma' assumedInjective prefixTerms plaintextTerms
    TrialCtx whisperTrials bobTrials trialTerms honestSaltsOf storedRatchetKeys ReselectsTo
    MemoCollisionOn UnknownSeedMacGuess TruncatedMacSeedCollision MacTagForgeryOrCollision
    RecvCollisionOn ReselectCollisionOn
@@ -59,16 +58,14 @@ to a prefix `evs₁ ++ δ` whose next run event `ev` triggers `NextEventCollides
 witness. -/
 @[expose] def NoCollisionFrom (interp : ExternInterpretation) (r : ProtocolSetup)
     (S : OpaqueSymbolSemantics) (evs₁ rest : List CliEvent) : Prop :=
-  ∀ (δ : List CliEvent) (ev : RunEvent) (evs₂ : List CliEvent)
-    (g : Ghost) (ss : List Step) (vis : List VisEntry),
+  ∀ (δ : List CliEvent) (ev : RunEvent) (evs₂ : List CliEvent) (g : Ghost) (ss : List Step) (vis : List VisEntry),
     rest = δ ++ (.run ev :: evs₂) →
     Explains interp r S g ss vis (evs₁ ++ δ) →
     ¬ NextEventCollides interp r S g ss vis (evs₁ ++ δ) ev
 
 theorem not_collisionAfterExplainedPrefix_iff {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {evs : List CliEvent} :
-    ¬ CollisionAfterExplainedPrefix interp r S evs ↔
-      NoCollisionFrom interp r S [] evs := by
+    ¬ CollisionAfterExplainedPrefix interp r S evs ↔ NoCollisionFrom interp r S [] evs := by
   constructor
   · intro h δ ev evs₂ g ss vis heq hExp hNext
     rw [List.nil_append] at hExp hNext
@@ -77,8 +74,7 @@ theorem not_collisionAfterExplainedPrefix_iff {interp : ExternInterpretation} {r
     exact h evs₁ ev evs₂ g ss vis heq (by simpa using hExp) (by simpa using hNext)
 
 theorem not_collisionAfterExplainedPrefix_of_from {interp : ExternInterpretation}
-    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {evs : List CliEvent}
-    (h : NoCollisionFrom interp r S [] evs) :
+    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {evs : List CliEvent} (h : NoCollisionFrom interp r S [] evs) :
     ¬ CollisionAfterExplainedPrefix interp r S evs :=
   not_collisionAfterExplainedPrefix_iff.mpr h
 
@@ -104,8 +100,7 @@ theorem not_collision_step_env {interp : ExternInterpretation} {r : ProtocolSetu
 
 theorem not_collision_step_run {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {evs₁ : List CliEvent} {ev : RunEvent} {rest : List CliEvent}
-    (h_here : ∀ g ss vis, Explains interp r S g ss vis evs₁ →
-      ¬ NextEventCollides interp r S g ss vis evs₁ ev)
+    (h_here : ∀ g ss vis, Explains interp r S g ss vis evs₁ → ¬ NextEventCollides interp r S g ss vis evs₁ ev)
     (h_tail : NoCollisionFrom interp r S (evs₁ ++ [.run ev]) rest) :
     NoCollisionFrom interp r S evs₁ (.run ev :: rest) := by
   intro δ ev' evs₂ g ss vis heq hExp
@@ -138,8 +133,7 @@ theorem not_collision_step_run {interp : ExternInterpretation} {r : ProtocolSetu
 
 theorem nextEventCollides_AutoFalse {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ss : List Step} {vis : List VisEntry}
-    {evs₁ : List CliEvent} {ev : RunEvent}
-    (hirr : isIrrelevantCliEvent (.run ev) = true := by rfl) :
+    {evs₁ : List CliEvent} {ev : RunEvent} (hirr : isIrrelevantCliEvent (.run ev) = true := by rfl) :
     ¬ NextEventCollides interp r S g ss vis evs₁ ev := by
   dsimp only [isIrrelevantCliEvent] at hirr
   unfold NextEventCollides
@@ -166,8 +160,7 @@ theorem not_collision_step_irrelevant {interp : ExternInterpretation} {r : Proto
   | run _ => exact not_collision_step_run (fun _ _ _ _ => nextEventCollides_AutoFalse hirr) h_tail
 
 theorem not_collision_steps_irrelevant {interp : ExternInterpretation} {r : ProtocolSetup}
-    {S : OpaqueSymbolSemantics} {evs₁ blk rest : List CliEvent}
-    (hirr : blk.all isIrrelevantCliEvent = true := by rfl)
+    {S : OpaqueSymbolSemantics} {evs₁ blk rest : List CliEvent} (hirr : blk.all isIrrelevantCliEvent = true := by rfl)
     (h_tail : NoCollisionFrom interp r S (evs₁ ++ blk) rest) :
     NoCollisionFrom interp r S evs₁ (blk ++ rest) := by
   induction blk generalizing evs₁ with
@@ -183,8 +176,7 @@ theorem not_collision_steps_irrelevant {interp : ExternInterpretation} {r : Prot
 
 /-- Decidable pairwise non-collision check between a new-term memo entry `x₁` and a prefix-or-new
 memo entry `x₂`, conservatively dropping `¬ known` so soundness holds for every `known` predicate. -/
-@[expose] def noMemoEntryPairCollides (pts : List DY.Bytes)
-    (x₁ x₂ : DY.Bytes × DY.Bytes × HwBytes) : Bool :=
+@[expose] def noMemoEntryPairCollides (pts : List DY.Bytes) (x₁ x₂ : DY.Bytes × DY.Bytes × HwBytes) : Bool :=
   !(x₁.2.2 == x₂.2.2) ||
   (x₁.2.1 == x₂.2.1) ||
   (!(assumedInjective x₁.1) && !(assumedInjective x₂.1)) ||
@@ -203,8 +195,7 @@ memo entry `x₂`, conservatively dropping `¬ known` so soundness holds for eve
 
 theorem noMemoCollision_of_bool {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {tr : ExecTrace} {vis : List VisEntry}
-    {newTerms newPts : List DY.Bytes}
-    (hb : noMemoCollisionBool interp r S g tr vis newTerms newPts = true)
+    {newTerms newPts : List DY.Bytes} (hb : noMemoCollisionBool interp r S g tr vis newTerms newPts = true)
     (known : DY.Bytes → Prop) :
     ¬ MemoCollisionOn interp r S g known tr vis newTerms newPts := by
   rintro ⟨x₁, hx₁, x₂, hx₂, hsh, hinj, hpt₁, hpt₂, hbytes⟩
@@ -253,14 +244,11 @@ matching `γ msg.mac` has some `salt ∈ honest` producing identical `(cipherKey
         !(γ (computeMac mk.macKey ctx.peerIk ctx.myIk msg.wire) == γ msg.mac) ||
           honest.any fun salt =>
             let hmk := trMsgKeys salt seed
-            (γ hmk.cipherKey == γ mk.cipherKey) &&
-              (γ hmk.macKey == γ mk.macKey) &&
-              (γ hmk.iv == γ mk.iv)
+            (γ hmk.cipherKey == γ mk.cipherKey) && (γ hmk.macKey == γ mk.macKey) && (γ hmk.iv == γ mk.iv)
 
 theorem not_unknownSeedMacGuess_of_bool {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {honest : List DY.Bytes} {msg : TRSignalMsg} {ctxs : List TrialCtx}
-    (hb : noUnknownSeedMacGuessBool interp S g honest msg ctxs = true)
-    (known : DY.Bytes → Prop) :
+    (hb : noUnknownSeedMacGuessBool interp S g honest msg ctxs = true) (known : DY.Bytes → Prop) :
     ¬ UnknownSeedMacGuess interp S g known honest msg ctxs := by
   rintro ⟨ctx, hctx, seed, hseed, k, hk, hmacEq, _, hnoHonest⟩
   have h1 := List.all_eq_true.mp hb ctx hctx
@@ -292,16 +280,14 @@ theorem not_unknownSeedMacGuess_of_bool {interp : ExternInterpretation} {S : Opa
             | some seed₀ =>
               (γ seed == γ seed₀) ||
                 (((ctx₀.ownSalts ++ honest).all fun salt₀ =>
-                    !(γ (computeMac (trMsgKeys salt₀ seed₀).macKey ctx₀.peerIk ctx₀.myIk msg.wire) ==
-                        γ msg.mac)) &&
+                    !(γ (computeMac (trMsgKeys salt₀ seed₀).macKey ctx₀.peerIk ctx₀.myIk msg.wire) == γ msg.mac)) &&
                   match macSeed? with
                   | none => true
                   | some sMac => !(sMac == seed₀))
 
 theorem not_truncatedMacSeedCollision_of_bool {interp : ExternInterpretation}
     {S : OpaqueSymbolSemantics} {g : Ghost} {honest : List DY.Bytes} {msg : TRSignalMsg}
-    {ctxs : List TrialCtx}
-    (hb : noTruncatedMacSeedCollisionBool interp S g honest msg ctxs = true) :
+    {ctxs : List TrialCtx} (hb : noTruncatedMacSeedCollisionBool interp S g honest msg ctxs = true) :
     ¬ TruncatedMacSeedCollision interp S g honest msg ctxs := by
   rintro ⟨ctx, hctx, seed, hseed, k, hk, hmacEq, ctx₀, hctx₀, seed₀, hseed₀, hseedNe, hdisj⟩
   have h1 := List.all_eq_true.mp hb ctx hctx
@@ -329,14 +315,11 @@ theorem not_truncatedMacSeedCollision_of_bool {interp : ExternInterpretation}
 /-- Combined computable check refuting `MacTagForgeryOrCollision` for every `known` predicate. -/
 @[expose] def noMacForgeryBool (interp : ExternInterpretation) (S : OpaqueSymbolSemantics)
     (g : Ghost) (honest : List DY.Bytes) (msg : TRSignalMsg) (ctxs : List TrialCtx) : Bool :=
-  noUnknownSeedMacGuessBool interp S g honest msg ctxs &&
-    noTruncatedMacSeedCollisionBool interp S g honest msg ctxs
+  noUnknownSeedMacGuessBool interp S g honest msg ctxs && noTruncatedMacSeedCollisionBool interp S g honest msg ctxs
 
 theorem not_macTagForgeryOrCollision_of_bool {interp : ExternInterpretation}
     {S : OpaqueSymbolSemantics} {g : Ghost} {honest : List DY.Bytes} {msg : TRSignalMsg}
-    {ctxs : List TrialCtx}
-    (hb : noMacForgeryBool interp S g honest msg ctxs = true)
-    (known : DY.Bytes → Prop) :
+    {ctxs : List TrialCtx} (hb : noMacForgeryBool interp S g honest msg ctxs = true) (known : DY.Bytes → Prop) :
     ¬ MacTagForgeryOrCollision interp S g known honest msg ctxs := by
   simp only [noMacForgeryBool, Bool.and_eq_true] at hb
   rintro (hGuess | hColl)
@@ -353,8 +336,7 @@ theorem not_macTagForgeryOrCollision_of_bool {interp : ExternInterpretation}
   | none => noMemoCollisionBool interp r S g tr vis [x.ek, x.ct, x.msg] []
   | some msg =>
     let ctxs := bobTrials r tr p x msg
-    noMemoCollisionBool interp r S g tr vis
-        ([x.ek, x.ct, x.msg] ++ ctxs.flatMap (trialTerms salts msg)) [] &&
+    noMemoCollisionBool interp r S g tr vis ([x.ek, x.ct, x.msg] ++ ctxs.flatMap (trialTerms salts msg)) [] &&
       noMacForgeryBool interp S g salts msg ctxs
 
 theorem not_bobSessionStartCollidesOrImplicitRejectsOn_of_bool {interp : ExternInterpretation}
@@ -382,8 +364,7 @@ theorem not_bobSessionStartCollidesOrImplicitRejectsOn_check {withOpk : Bool}
     {vis : List VisEntry} {salts : List DY.Bytes} {p : PreKeyFields} {x : PreKeyRep}
     (hb : noBobStartCollisionBool myInterp (mkRecords withOpk) S g tr vis salts p x = true) :
     ¬ BobSessionStartCollidesOrImplicitRejectsOn myInterp (mkRecords withOpk) S g tr vis salts p x :=
-  not_bobSessionStartCollidesOrImplicitRejectsOn_of_bool
-    (not_kyberMismatchOn_myInterp withOpk S g p x) hb
+  not_bobSessionStartCollidesOrImplicitRejectsOn_of_bool (not_kyberMismatchOn_myInterp withOpk S g p x) hb
 
 /-- Computable `Bool` check refuting `RecvCollisionOn interp r S g tr vis salts t`. -/
 @[expose] def noRecvCollisionBool (interp : ExternInterpretation) (r : ProtocolSetup)
@@ -393,14 +374,12 @@ theorem not_bobSessionStartCollidesOrImplicitRejectsOn_check {withOpk : Bool}
   | none => noMemoCollisionBool interp r S g tr vis [t] []
   | some msg =>
     let ctxs := whisperTrials interp r S g tr msg
-    noMemoCollisionBool interp r S g tr vis
-        (t :: ctxs.flatMap (trialTerms salts msg)) [] &&
+    noMemoCollisionBool interp r S g tr vis (t :: ctxs.flatMap (trialTerms salts msg)) [] &&
       noMacForgeryBool interp S g salts msg ctxs
 
 theorem not_recvCollisionOn_check {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {tr : ExecTrace} {vis : List VisEntry}
-    {salts : List DY.Bytes} {t : DY.Bytes}
-    (hb : noRecvCollisionBool interp r S g tr vis salts t = true) :
+    {salts : List DY.Bytes} {t : DY.Bytes} (hb : noRecvCollisionBool interp r S g tr vis salts t = true) :
     ¬ RecvCollisionOn interp r S g tr vis salts t := by
   unfold RecvCollisionOn noRecvCollisionBool at *
   split
@@ -428,8 +407,7 @@ distinct concretized bytes `γ rk ≠ γ msg.ratchetKey`. -/
 
 theorem not_reselectCollisionOn_check {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {tr : ExecTrace} {vis : List VisEntry}
-    {salts : List DY.Bytes} {t : DY.Bytes}
-    (hb : noReselectCollisionBool interp r S g tr t = true) :
+    {salts : List DY.Bytes} {t : DY.Bytes} (hb : noReselectCollisionBool interp r S g tr t = true) :
     ¬ ReselectCollisionOn interp r S g tr vis salts t := by
   rintro ⟨msg, hparse, rk, hrk, hgamEq, hrkNe, _⟩
   unfold noReselectCollisionBool at hb
@@ -446,8 +424,7 @@ theorem not_preKeyStartCollidesOrRejects_of_clean {interp : ExternInterpretation
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {ss : List Step} {evs₁ : List CliEvent} {b : HwBytes} {p : PreKeyFields}
     {g' : Ghost} {ss' : List Step} {vis' : List VisEntry} {x : PreKeyRep}
-    (hExp : Explains interp r S g' ss' vis' evs₁)
-    (hNoRead : ¬ ReadCollisionCli interp r S g' ss' evs₁)
+    (hExp : Explains interp r S g' ss' vis' evs₁) (hNoRead : ¬ ReadCollisionCli interp r S g' ss' evs₁)
     (hx : x ∈ preKeyRepresentationsOn interp r S g' (runTrace r ss') b)
     (hNoBob : ¬ BobSessionStartCollidesOrImplicitRejectsOn interp r S g'
       (runTrace r ss') vis' (honestSaltsOf r ss') p x) :
@@ -472,8 +449,7 @@ single clean prefix explanation `(g', ss', vis')` and accepted representation `t
 theorem not_signalMsgAcceptedOnlyViaCollision_of_clean {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {ss : List Step} {evs₁ : List CliEvent} {ev : RunEvent} {b : HwBytes}
-    {g' : Ghost} {ss' : List Step} {vis' : List VisEntry} {t : DY.Bytes}
-    (hExp : Explains interp r S g' ss' vis' evs₁)
+    {g' : Ghost} {ss' : List Step} {vis' : List VisEntry} {t : DY.Bytes} (hExp : Explains interp r S g' ss' vis' evs₁)
     (hNoRead : ¬ ReadCollisionCli interp r S g' ss' evs₁)
     (ht : t ∈ recvRepresentationsOn interp S g' (runTrace r ss') b)
     (hAcc : ModelAcceptsTermAfterAttackerSends interp r S g' ss' evs₁ ev t)
@@ -492,10 +468,8 @@ theorem not_nextEventCollides_accepted_recv {interp : ExternInterpretation} {r :
     {evs₁ : List CliEvent} {ev : RunEvent} {peer : CryptoVerification.SignalSession.Address} {tag : BitVec 8} {body : HwBytes}
     (hcmd : ev.cmd = .recv peer := by rfl)
     (hin : ev.input = tag :: body := by rfl)
-    (hWhisper : tag = wireWhisperTag →
-      ¬ SignalMsgAcceptedOnlyViaCollision interp r S g ss evs₁ ev body)
-    (hPreKey : ∀ p, parsePreKeyWire (tag :: body) = some p →
-      (KnownBaseKeyOn interp S g (runTrace r ss) p →
+    (hWhisper : tag = wireWhisperTag → ¬ SignalMsgAcceptedOnlyViaCollision interp r S g ss evs₁ ev body)
+    (hPreKey : ∀ p, parsePreKeyWire (tag :: body) = some p → (KnownBaseKeyOn interp S g (runTrace r ss) p →
         ¬ SignalMsgAcceptedOnlyViaCollision interp r S g ss evs₁ ev p.message) ∧
       (¬ KnownBaseKeyOn interp S g (runTrace r ss) p →
         ¬ PreKeyStartCollidesOrRejects interp r S g ss evs₁ (tag :: body) p)) :
@@ -510,10 +484,8 @@ theorem not_nextEventCollides_accepted_recv {interp : ExternInterpretation} {r :
 theorem not_nextEventCollides_accepted_whisper {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ss : List Step} {vis : List VisEntry}
     {evs₁ : List CliEvent} {ev : RunEvent} {peer : CryptoVerification.SignalSession.Address} {body : HwBytes}
-    {g' : Ghost} {ss' : List Step} {vis' : List VisEntry} {t : DY.Bytes}
-    (hcmd : ev.cmd = .recv peer)
-    (hin : ev.input = wireWhisperTag :: body)
-    (hExp : Explains interp r S g' ss' vis' evs₁)
+    {g' : Ghost} {ss' : List Step} {vis' : List VisEntry} {t : DY.Bytes} (hcmd : ev.cmd = .recv peer)
+    (hin : ev.input = wireWhisperTag :: body) (hExp : Explains interp r S g' ss' vis' evs₁)
     (hNoRead : ¬ ReadCollisionCli interp r S g' ss' evs₁)
     (ht : t ∈ recvRepresentationsOn interp S g' (runTrace r ss') body)
     (hAcc : ModelAcceptsTermAfterAttackerSends interp r S g' ss' evs₁ ev t)
@@ -531,15 +503,12 @@ theorem not_nextEventCollides_accepted_whisper_check {interp : ExternInterpretat
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {ss : List Step} {vis : List VisEntry}
     {evs₁ : List CliEvent} {ev : RunEvent} {peer : CryptoVerification.SignalSession.Address} {body : HwBytes}
-    {g' : Ghost} {ss' : List Step} {vis' : List VisEntry} {t : DY.Bytes}
-    (hcmd : ev.cmd = .recv peer := by rfl)
+    {g' : Ghost} {ss' : List Step} {vis' : List VisEntry} {t : DY.Bytes} (hcmd : ev.cmd = .recv peer := by rfl)
     (hin : ev.input = wireWhisperTag :: body := by rfl)
-    (hExp : Explains interp r S g' ss' vis' evs₁)
-    (hNoRead : ¬ ReadCollisionCli interp r S g' ss' evs₁)
+    (hExp : Explains interp r S g' ss' vis' evs₁) (hNoRead : ¬ ReadCollisionCli interp r S g' ss' evs₁)
     (ht : t ∈ recvRepresentationsOn interp S g' (runTrace r ss') body)
     (hAcc : ModelAcceptsTermAfterAttackerSends interp r S g' ss' evs₁ ev t)
-    (hNoRecv : noRecvCollisionBool interp r S g' (runTrace r ss') vis'
-      (honestSaltsOf r ss') t = true := by decide)
+    (hNoRecv : noRecvCollisionBool interp r S g' (runTrace r ss') vis' (honestSaltsOf r ss') t = true := by decide)
     (hNoResel : noReselectCollisionBool interp r S g' (runTrace r ss') t = true := by decide) :
     ¬ NextEventCollides interp r S g ss vis evs₁ ev :=
   not_nextEventCollides_accepted_whisper hcmd hin hExp hNoRead ht hAcc
@@ -548,8 +517,7 @@ theorem not_nextEventCollides_accepted_whisper_check {interp : ExternInterpretat
 theorem not_nextEventCollides_accepted_prekey {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ss : List Step} {vis : List VisEntry}
     {evs₁ : List CliEvent} {ev : RunEvent} {peer : CryptoVerification.SignalSession.Address} {body : HwBytes} {p : PreKeyFields}
-    (hcmd : ev.cmd = .recv peer)
-    (hin : ev.input = wirePrekeyTag :: body)
+    (hcmd : ev.cmd = .recv peer) (hin : ev.input = wirePrekeyTag :: body)
     (hp : parsePreKeyWire (wirePrekeyTag :: body) = some p)
     (hNotKnown : ¬ KnownBaseKeyOn interp S g (runTrace r ss) p)
     (hNoPk : ¬ PreKeyStartCollidesOrRejects interp r S g ss evs₁ (wirePrekeyTag :: body) p) :
@@ -568,8 +536,7 @@ theorem not_nextEventCollides_accepted_prekey_both {interp : ExternInterpretatio
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {ss : List Step} {vis : List VisEntry}
     {evs₁ : List CliEvent} {ev : RunEvent} {peer : CryptoVerification.SignalSession.Address} {body : HwBytes} {p : PreKeyFields}
-    (hcmd : ev.cmd = .recv peer)
-    (hin : ev.input = wirePrekeyTag :: body)
+    (hcmd : ev.cmd = .recv peer) (hin : ev.input = wirePrekeyTag :: body)
     (hp : parsePreKeyWire (wirePrekeyTag :: body) = some p)
     (hNoSm : ¬ SignalMsgAcceptedOnlyViaCollision interp r S g ss evs₁ ev p.message)
     (hNoPk : ¬ PreKeyStartCollidesOrRejects interp r S g ss evs₁ (wirePrekeyTag :: body) p) :
@@ -591,8 +558,7 @@ theorem not_nextEventCollides_accepted_prekey_both {interp : ExternInterpretatio
 theorem not_nextEventCollides_accepted_prekey_no_recv {withOpk : Bool}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ss : List Step} {vis : List VisEntry}
     {evs₁ : List CliEvent} {ev : RunEvent} {peer : CryptoVerification.SignalSession.Address} {body : HwBytes} {p : PreKeyFields}
-    {g' : Ghost} {ss' : List Step} {vis' : List VisEntry} {x : PreKeyRep}
-    (hcmd : ev.cmd = .recv peer := by rfl)
+    {g' : Ghost} {ss' : List Step} {vis' : List VisEntry} {x : PreKeyRep} (hcmd : ev.cmd = .recv peer := by rfl)
     (hin : ev.input = wirePrekeyTag :: body := by rfl)
     (hOuterExp : Explains myInterp (mkRecords withOpk) S g ss vis evs₁)
     (hNoRecvEv : evs₁.all noRecvEvent = true := by decide)
@@ -622,8 +588,7 @@ theorem not_nextEventCollides_accepted_prekey_subsequent {withOpk : Bool}
     (hNoRead : ¬ ReadCollisionCli myInterp (mkRecords withOpk) S g' ss' evs₁)
     (ht : t ∈ recvRepresentationsOn myInterp S g' (runTrace (mkRecords withOpk) ss') p.message)
     (hAcc : ModelAcceptsTermAfterAttackerSends myInterp (mkRecords withOpk) S g' ss' evs₁ ev t)
-    (hNoRecv : noRecvCollisionBool myInterp (mkRecords withOpk) S g'
-      (runTrace (mkRecords withOpk) ss') vis'
+    (hNoRecv : noRecvCollisionBool myInterp (mkRecords withOpk) S g' (runTrace (mkRecords withOpk) ss') vis'
       (honestSaltsOf (mkRecords withOpk) ss') t = true := by decide)
     (hNoResel : noReselectCollisionBool myInterp (mkRecords withOpk) S g'
       (runTrace (mkRecords withOpk) ss') t = true := by decide)
@@ -631,8 +596,7 @@ theorem not_nextEventCollides_accepted_prekey_subsequent {withOpk : Bool}
       (runTrace (mkRecords withOpk) ss') (wirePrekeyTag :: body))
     (_hKnownEk : ((bobDoneBaseKeys (runTrace (mkRecords withOpk) ss')).any fun ek =>
         gamma myInterp S g' ek == gamma myInterp S g' x.ek) = true := by decide)
-    (hNoBob : noBobStartCollisionBool myInterp (mkRecords withOpk) S g'
-      (runTrace (mkRecords withOpk) ss') vis'
+    (hNoBob : noBobStartCollisionBool myInterp (mkRecords withOpk) S g' (runTrace (mkRecords withOpk) ss') vis'
       (honestSaltsOf (mkRecords withOpk) ss') p x = true := by decide) :
     ¬ NextEventCollides myInterp (mkRecords withOpk) S g ss vis evs₁ ev :=
   not_nextEventCollides_accepted_prekey_both hcmd hin hp

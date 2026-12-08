@@ -13,22 +13,7 @@ public import Computational.Proofs.WordRAM.Compile.InlineWordOps2  -- proof-setu
 public import Computational.Proofs.WordRAM.Compile.InlineTblBnd  -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.Templates.FinVal  -- proof-setup: allow-public-import
 
-/-!
-# Inline `finVal` entry and L1b table bounds (lane L1b)
-
-Untrusted. The inline (macro-free) entry for `AtomicPureOp.finVal n : Fin n → Nat` (framed-unary
-`Nat` decoding, `Templates.FinVal`; 59 instructions, extra time `finValExtra |natToBits k|`), and
-the `TblBnd` packages (`InlineTblBnd`) of every L1b table:
-
-* `atomicFinValTbl w`: `atomicFinValTbl_OK` (`5 ≤ w`), `atomicFinValTbl_bnd` (time
-  `1377 cost + 1377 s` for every `s ≥ ioW` on `finVal`; window `+7`; length `+59`; `0` wide bits).
-* `atomicL1bTbl w`: `atomicL1bTbl_bnd` (time for **every** `s`; `+7`; `+48`; `16` wide bits).
-* `atomicL1bFvTbl w := atomicL1bTbl w orElse atomicFinValTbl w`: `atomicL1bFvTbl_OK`,
-  `atomicL1bFvTbl_bnd` (`s ≥ ioW` on `finVal`; `+7`; `+59`; `16` wide bits).
-
-The time bound uses `ioW (finVal n) k = 2 (bits k / 256 + 1)`: `finValExtra m ≤ 10.67 m + 41` and
-`|natToBits k| ≤ bits k`, against `1377 · 2 / 256 ≈ 10.76` per bit.
--/
+/-! # Inline `finVal` entry (lane L1b) -/
 
 public section
 
@@ -36,119 +21,94 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Compile.InlineFinVal
 
-open _root_.MainSecurity (BitCodec natToBits bitsToNat)
-open _root_.ReductionDsl (Sig Ops Ty AtomicPureOp AtomicSort atomicSig atomicPureOps bits)
-open Computational.Proofs.WordRAM.Compile.InlineOps (InlineOp InlineTbl)
-open Computational.Proofs.WordRAM.Compile.InlineTblBnd (TblBnd orElse_some)
-open Computational.Proofs.WordRAM.Compile.ExprCompile (Gen)
-open Computational.Proofs.WordRAM.Compile.CodeSizeCompile (GenW)
-open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (genW_mono_L)
-open Computational.Proofs.WordRAM.Compile.MacroExt (opReq)
-open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (sEnc)
-open Computational.Proofs.WordRAM.Compile.Templates.FinVal (FinValSpec codeFinVal gen_finVal
-  genW_finVal finValExtra)
-open Computational.Proofs.WordRAM.Compile.InlineWordOps (atomicWordTbl atomicWordTbl_genW
-  atomicWordTbl_x_le atomicWordTbl_req_le atomicWordTbl_len_le)
-open Computational.Proofs.WordRAM.Compile.InlineWordOps2 (atomicL1bTbl atomicL1bTbl_OK
-  atomicL1bTbl_cases atomicL1bTbl_x_le atomicL1bTbl_req_le atomicL1bTbl_len_le
-  atomicScalarTbl_genW atomicScalarEqTbl_genW)
+open _root_.MainSecurity (BitCodec natToBits Fits RAMMacros RAMProgram)
+open _root_.ReductionDsl (Sig Ops Env Expr AtomicPureOp atomicSig atomicPureOps bits)
+open Interface (numRegs regHp regFp Repr exprFitsW)
+open InlineOps (InlineOp InlineTbl)
+open InlineTblBnd (TblBnd)
+open MacroExt (ExprOK.unaryDet opReq)
+open MacroWord.Ser (sEnc)
+open Templates.FinVal (FinValSpec codeFinVal finValFin finValFin_length finValFin_detBT4 encN_length genW_finVal finValExtra)
+open Touched.Basic (GenOKT genTouched_un InlineOp.OKT InlineTbl.OKT)
 
 variable {S : Sig} {O : Ops S}
 
-/-! ## 1. Generic `FinValSpec` entry -/
-
-/-- Inline entry of a framed-unary decoding op. -/
 @[expose] def finValOp (w : Nat) {enc : (b : S.Base) → S.den b → List Bool} {o : O.Op}
-    (sp : FinValSpec enc o) : InlineOp O o where
-  code := codeFinVal w
-  len := fun la => la + 59
-  req := opReq
-  x := sp.extra
-
-theorem finValOp_OK (w B : Nat) (hw : 5 ≤ w) {enc : (b : S.Base) → S.den b → List Bool}
-    {o : O.Op} (sp : FinValSpec enc o) : (finValOp w sp).OK w enc B :=
-  fun _M _Γ a ga la ra Xa hA => gen_finVal hw o sp a ga la ra Xa hA
-
-/-! ## 2. The `finVal` table -/
+    (sp : FinValSpec enc o) : InlineOp O o := ⟨codeFinVal w, (· + 59), opReq, sp.extra⟩
 
 variable (ℓ : Nat) (Pt : Type) [BitCodec Pt]
+local notation "sE" => @sEnc (atomicSig ℓ Pt) _
 
-/-- `finVal n`: `Fin n` is encoded as the `Nat` codec of `k.val`, i.e. `encN (natToBits k.val)`. -/
-@[expose] def finValSpec (n : Nat) :
-    FinValSpec (O := atomicPureOps ℓ Pt) (@sEnc (atomicSig ℓ Pt) _) (AtomicPureOp.finVal n) where
-  b := .fin n
-  hdom := rfl
-  hcod := rfl
-  bits := fun k => natToBits k.val
-  enc_eq := fun _ => rfl
-  eval_eq := fun k =>
-    (Computational.Proofs.MainSecurity.BitCodecProofs.bitsToNat_natToBits k.val).symm
-
-/-- **Inline `finVal` table.** -/
 @[expose] def atomicFinValTbl (w : Nat) : InlineTbl (atomicPureOps ℓ Pt)
-  | .finVal n => some (finValOp w (finValSpec ℓ Pt n))
+  | .finVal n => some (finValOp w (O := atomicPureOps ℓ Pt) (enc := sE)
+      ⟨.fin n, rfl, rfl, fun k => natToBits k.val, fun _ => rfl, fun k => (MainSecurity.BitCodecProofs.bitsToNat_natToBits k.val).symm⟩)
   | _ => none
 
-theorem atomicFinValTbl_OK (w B : Nat) (hw : 5 ≤ w) :
-    (atomicFinValTbl ℓ Pt w).OK w (@sEnc (atomicSig ℓ Pt) _) B := by
-  intro o io h
-  cases o <;> simp only [atomicFinValTbl, reduceCtorEq, Option.some.injEq] at h
-  subst h
-  exact finValOp_OK w B hw _
+private theorem atomicFinValTbl_both (w B : Nat) (hw : 5 ≤ w) {o : AtomicPureOp}
+    {io : InlineOp (atomicPureOps ℓ Pt) o} (h : atomicFinValTbl ℓ Pt w o = some io) :
+    io.OK w sE B ∧ InlineOp.OKT w sE B io := by
+  cases o with
+  | finVal n =>
+    cases h
+    let sp : FinValSpec (O := atomicPureOps ℓ Pt) sE (.finVal n) :=
+      ⟨.fin n, rfl, rfl, fun k => natToBits k.val, fun _ => rfl, fun k => (MainSecurity.BitCodecProofs.bitsToNat_natToBits k.val).symm⟩
+    let ex (k : Fin n) := finValExtra (natToBits k.val).length
+    have hBody : ∀ {ι} {spec : OracleSpec ι} [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
+        {M : RAMMacros} {Γ} (a : Expr (atomicPureOps ℓ Pt) Γ (.base (.fin n))) (p : RAMProgram numRegs) dst room oF hb (ρ : Env Γ),
+        2 ≤ room → RamLib.Spec.BlockAt p oF (finValFin w dst oF) →
+        RamSymExec.DetBT4.DetBT4Ex (spec := spec) w M p oF (finValFin w dst oF) _
+          (fun c => (c.data.regs regFp + dst + room ≤ hb ∧ 0 < hb ∧ hb ≤ c.data.regs regHp ∧ Fits w (c.data.regs regHp + ex (a.eval ρ))) ∧
+            exprFitsW w sE (Expr.op (O := atomicPureOps ℓ Pt) (.finVal n) a) ρ ∧ Repr w sE hb (c.data.regs regHp) c.data.mem (.base (.fin n)) (a.eval ρ) (c.data.mem (c.data.regs regFp + (dst + 1))))
+          (fun c c' => c'.queries = c.queries ∧ Compose.FinPost w sE .nat hb dst (ex (a.eval ρ)) (a.eval ρ).val c c')
+          (ex (a.eval ρ)) (fun c => c.data.regs regHp + ex (a.eval ρ)) :=
+      fun {_} {spec} _ _ {M} {_} a p dst room oF hb ρ hrm hblk =>
+        (finValFin_detBT4 (spec := spec) (M := M) (natToBits (a.eval ρ).val) hb dst room oF _ hrm hw hblk le_rfl).mono
+          (fun _ ⟨h1, hE, hR⟩ => ⟨h1, by rw [MainSecurity.BitCodecProofs.bitsToNat_natToBits]; exact hE.2.1,
+            by simpa [encN_length] using (show Fits w (Templates.FinVal.encN (natToBits (a.eval ρ).val)).length from hR.2.1), hR.2.2⟩)
+          (fun c _ _ ⟨_, hE, _⟩ ⟨hq, hfp, hhp, hm⟩ => ⟨hq, hfp, hhp.ge, by omega,
+            fun _ _ hne => by rw [hm, Function.update_of_ne hne],
+            by show _ = _ ∧ _; rw [hm, Function.update_self, MainSecurity.BitCodecProofs.bitsToNat_natToBits]; exact ⟨rfl, hE.2.1⟩⟩)
+          le_rfl (fun _ _ _ => by simp only [ex, finValExtra]; omega) le_rfl
+    have hOK : (finValOp w sp).OK w sE B := fun M _ a ga la ra Xa ⟨hlA, tA, hbA, okA⟩ => by
+      refine ⟨fun _ _ _ => by simp [finValOp, codeFinVal, ExprCompile.codeUn, hlA, finValFin_length],
+        fun ρ => tA ρ + ex (a.eval ρ), fun ρ => by have := hbA ρ; simp only [ex, finValOp, FinValSpec.extra, sp, Templates.FinVal.castDomBase, Expr.cost, Nat.mul_add]; omega,
+        fun p offs dst room oP hrm hblk => ?_⟩
+      simp only [finValOp, opReq] at hrm; simp only [finValOp, codeFinVal, ExprCompile.codeUn] at hblk
+      refine ExprOK.unaryDet (Expr.op (O := atomicPureOps ℓ Pt) (.finVal n) a) a offs dst room oP la 59 tA (fun ρ => ex (a.eval ρ)) (by omega)
+        (okA p offs (dst + 1) (room - 1) oP (by omega) hblk.left) (fun _ h => h.1) fun ρ hb {_} {spec} _ _ => ?_
+      obtain ⟨g, hg⟩ := (hBody (spec := spec) (M := M) a p dst room (oP + la) hb ρ (by omega) (hlA offs (dst + 1) oP ▸ hblk.right)).toDetB
+      rw [finValFin_length] at hg
+      exact ⟨g, hg.mono' (fun _ ⟨⟨_, _, hb0, hw, hbh, hfit, _⟩, hE, hR⟩ => ⟨⟨hw, hb0, hbh, hfit⟩, hE, hR⟩) (fun _ _ _ h => h) le_rfl⟩
+    exact ⟨hOK, fun M _ a ga la ra Xa hA => GenOKT.of_genOK (hOK M a ga la ra Xa hA.toGenOK)
+      (genTouched_un (Expr.op (O := atomicPureOps ℓ Pt) (.finVal n) a) a (fun _ dst oF => finValFin w dst oF) 59 (fun ρ => ex (a.eval ρ)) hA (by simp)
+        (fun _ => by simp only [ex, finValOp, FinValSpec.extra, Templates.FinVal.castDomBase, Expr.cost, Nat.mul_add]; omega) (fun _ h => h.1)
+        fun p _ dst room oP hrf hblk ρ hb {_} {spec} _ _ =>
+          (hBody (spec := spec) (M := M) a p dst room (oP + la) hb ρ hrf hblk).toBlockExitsTouched.mono
+            (fun _ _ ⟨⟨_, _, hb0, hw, hbh, hfit, _⟩, hE, hR⟩ => ⟨⟨hw, hb0, hbh, hfit⟩, hE, hR⟩) (fun _ _ _ => le_rfl))⟩
+  | _ => cases h
 
-theorem atomicFinValTbl_covers (w n : Nat) :
-    (atomicFinValTbl ℓ Pt w).Covers (AtomicPureOp.finVal n) := by
-  simp [InlineOps.InlineTbl.Covers, atomicFinValTbl]
+theorem atomicFinValTbl_OK (w B : Nat) (hw : 5 ≤ w) : (atomicFinValTbl ℓ Pt w).OK w sE B := fun _ _ h => (atomicFinValTbl_both ℓ Pt w B hw h).1
+theorem atomicFinValTbl_OKT (w B : Nat) (hw : 5 ≤ w) : InlineTbl.OKT w sE B (atomicFinValTbl ℓ Pt w) := fun _ _ h => (atomicFinValTbl_both ℓ Pt w B hw h).2
+theorem atomicFinValTbl_covers (w n : Nat) : (atomicFinValTbl ℓ Pt w).Covers (.finVal n) := Option.some_ne_none _
 
-omit [BitCodec Pt] in
-/-- I/O words of `finVal n` on `k`: `2 (bits k / 256 + 1)`. -/
-theorem ioW_finVal (n : Nat) (k : ((atomicPureOps ℓ Pt).dom (AtomicPureOp.finVal n)).denote) :
-    (atomicPureOps ℓ Pt).ioW (AtomicPureOp.finVal n) k =
-      (bits (k : Fin n).val / 256 + 1) + (bits (k : Fin n).val / 256 + 1) := rfl
-
-/-- **Time** of the `finVal` entry: `finValExtra |natToBits k| ≤ 1377 · cost + 1377 · ioW`. -/
 theorem finValExtra_le (n : Nat) (k : Fin n) :
-    finValExtra (natToBits k.val).length ≤
-      1377 * 1 + 1377 * ((bits k.val / 256 + 1) + (bits k.val / 256 + 1)) := by
-  have hL := Computational.Proofs.WordRAM.DslBitCodecProofs.natToBits_length_le k.val
-  generalize (natToBits k.val).length = L at hL
-  generalize bits k.val = B at hL
-  unfold finValExtra
-  omega
+    finValExtra (natToBits k.val).length ≤ 1377 * 1 + 1377 * ((bits k.val / 256 + 1) + (bits k.val / 256 + 1)) := by
+  have hL := DslBitCodecProofs.natToBits_length_le k.val
+  generalize (natToBits k.val).length = L at hL; generalize bits k.val = B at hL; unfold finValExtra; omega
 
-/-- **Static bounds of `atomicFinValTbl`** (`TblBnd`): time `1377 cost + 1377 s` for every `s`
-dominating `ioW` on `finVal` (e.g. `pqSz w`), window `+7`, length `+59`, zero wide bits. -/
 theorem atomicFinValTbl_bnd (w : Nat) {N : Nat} (hN : 15 ≤ N) (hwN : w ≤ N)
     (s : (o : AtomicPureOp) → ((atomicPureOps ℓ Pt).dom o).denote → Nat)
-    (hs : ∀ n v, (atomicPureOps ℓ Pt).ioW (AtomicPureOp.finVal n) v ≤ s (AtomicPureOp.finVal n) v) :
-    TblBnd (atomicFinValTbl ℓ Pt w)
-      (fun o v => 1377 * (atomicPureOps ℓ Pt).cost o + 1377 * s o v) 7 59 N (fun _ => 0) where
-  x_le o io h v := by
-    cases o <;> simp only [atomicFinValTbl, reduceCtorEq, Option.some.injEq] at h
-    subst h
-    rename_i n
-    have h1 := finValExtra_le n v
-    have h2 := hs n v
-    rw [ioW_finVal] at h2
-    show finValExtra (natToBits (v : Fin n).val).length ≤
-      1377 * 1 + 1377 * s (AtomicPureOp.finVal n) v
-    have h3 := Nat.mul_le_mul_left 1377 h2
-    omega
-  req_le o io h ra := by
-    cases o <;> simp only [atomicFinValTbl, reduceCtorEq, Option.some.injEq] at h
-    subst h
-    show max 2 (ra + 1) ≤ ra + 7
-    omega
-  len_le o io h la := by
-    cases o <;> simp only [atomicFinValTbl, reduceCtorEq, Option.some.injEq] at h
-    subst h
-    exact le_rfl
-  genW o io h ga la ra La hA := by
-    cases o <;> simp only [atomicFinValTbl, reduceCtorEq, Option.some.injEq] at h
-    subst h
-    rw [Nat.zero_add]
-    exact genW_finVal hN hwN ga la ra La hA
-
-/-! ## 3. Bounds of the existing L1b table and the combined table -/
+    (hs : ∀ n v, (atomicPureOps ℓ Pt).ioW (.finVal n) v ≤ s (.finVal n) v) :
+    TblBnd (atomicFinValTbl ℓ Pt w) (fun o v => 1377 * (atomicPureOps ℓ Pt).cost o + 1377 * s o v) 7 59 N (fun _ => 0) :=
+  TblBnd.of_entry fun o _ h => by
+    cases o with
+    | finVal n =>
+      cases h
+      refine ⟨fun v => ?_, fun ra => by show max 2 (ra + 1) ≤ ra + 7; omega, fun _ => le_rfl,
+        fun ga la ra La hA => by rw [Nat.zero_add]; exact genW_finVal hN hwN ga la ra La hA⟩
+      have := finValExtra_le n v
+      have := Nat.mul_le_mul_left 1377 (show (bits (v : Fin n).val / 256 + 1) + (bits (v : Fin n).val / 256 + 1) ≤ s (.finVal n) v from hs n v)
+      show finValExtra (natToBits (v : Fin n).val).length ≤ _; simp only [AtomicPureOp.cost]; omega
+    | _ => cases h
 
 end Computational.Proofs.WordRAM.Compile.InlineFinVal

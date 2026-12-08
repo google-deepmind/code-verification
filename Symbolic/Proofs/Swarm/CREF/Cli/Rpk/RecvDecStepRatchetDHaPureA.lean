@@ -54,6 +54,13 @@ set_option linter.unusedSectionVars false
 namespace Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep
 open Symbolic.Swarm.CREF.TR hiding newRandoms_append_rnd runMoves_append runTrace_append runTrace_snoc runVis_append runVis_snoc
 
+open CryptoGames.CBC (AesKey Block)
+open CryptoGames.HKDF (bytesToKey32)
+open CryptoGames.HMAC (keyToBytes32)
+open CryptoGames.Ratchet (clampScalar rootKdf rootSalt)
+open DY.Bytes.PartialFunction (combine_eq)
+open DY.Libsignal.Refinement (torsionShift)
+
 cref_open
 cref_open_tr
 
@@ -105,8 +112,7 @@ theorem ratchetDH_sigma_bridge
     gamma interpretation S g' msg.ciphertext = gamma interpretation S g msg.ciphertext ∧
     gamma interpretation S g' msg.pqRatchet = gamma interpretation S g msg.pqRatchet ∧
     gamma interpretation S g' st.spqr = gamma interpretation S g st.spqr ∧
-    (∀ c ∈ st.recv,
-      gamma interpretation S g' c.ratchetKey = gamma interpretation S g c.ratchetKey ∧
+    (∀ c ∈ st.recv, gamma interpretation S g' c.ratchetKey = gamma interpretation S g c.ratchetKey ∧
       gamma interpretation S g' c.chainKey = gamma interpretation S g c.chainKey) := by
   intro g'
   have htr_lt : TraceEntriesLt interpretation S g ts (runTraceMoves r₀ ms₁) :=
@@ -128,8 +134,7 @@ theorem ratchetDH_sigma_bridge
     refine ⟨pk, rIdx, srcIdx, skIdx, seed, hat, hused, hrused, ?_, ?_, hfind⟩
     · rwa [gamma_updateFreshAt_of_stampsLt interpretation S g ts 32 rngBytes seed hev.1]
     · rwa [gamma_updateFreshAt_of_stampsLt interpretation S g ts 32 rngBytes pk hev.2]
-  refine ⟨updateFreshAt_self g.σ ts 32 rngBytes,
-    matchedPrefix_updateFreshAt hmp hts 32 rngBytes, hrsi',
+  refine ⟨updateFreshAt_self g.σ ts 32 rngBytes, matchedPrefix_updateFreshAt hmp hts 32 rngBytes, hrsi',
     (stateRel_updateFreshAt_of_stampsLt interpretation S g ts 32 rngBytes st rec hst_lt).mpr hrel,
     trKeyShape_updateFreshAt_of_stampsLt hst_lt hks, hst_lt, hmsg_lt,
     gamma_updateFreshAt_of_stampsLt interpretation S g ts 32 rngBytes t ht_lt,
@@ -150,34 +155,33 @@ variable (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
 unseal DY.Bytes in
 private instance subLit : DY.Bytes.SubFunction concretizeLit (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, litFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subRandom : DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subConcat : DY.Bytes.SubFunction concretizeConcat (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, concatFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, concatFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subDhPk : DY.Bytes.SubFunction (concretizeDhPk interpretation) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, dhFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subDh : DY.Bytes.SubFunction (concretizeDh interpretation) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, dhFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subKdf : DY.Bytes.SubFunction (concretizeKdf interpretation) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kdfFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subVariant : DY.Bytes.SubFunction (concretizeVariant interpretation) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, x25519Funs, combine_eq]; rfl⟩
 
-theorem gamma_randTerm32 (ts : Nat) :
-    gamma interpretation S g (randTerm ts 32) = g.σ ts 32 := by
+theorem gamma_randTerm32 (ts : Nat) : gamma interpretation S g (randTerm ts 32) = g.σ ts 32 := by
   unfold gamma gamma' randTerm
   rw [DY.Bytes.rec_eq (concretizeRandom g) (concretizeAll interpretation S g)]
   rfl
@@ -192,13 +196,11 @@ private theorem gamma_lit_whisperRatchet_tr :
   rw [gamma_literalToBytes_tr, String.toUTF8_eq_toByteArray, ← String.ofList_toList (s := "WhisperRatchet"),
       String.toByteArray_ofList]
   decide
-private theorem gamma_concat_tr (a b : DY.Bytes) :
-    gamma interpretation S g (DY.Concat.concat a b) =
+private theorem gamma_concat_tr (a b : DY.Bytes) : gamma interpretation S g (DY.Concat.concat a b) =
       gamma interpretation S g a ++ gamma interpretation S g b := by
   show (gamma' interpretation S g (({lhs := a, rhs := b} : DY.Concat.Concat.SubF DY.Bytes).pack)).bytes = _
   unfold gamma'; rw [DY.Bytes.rec_eq concretizeConcat (concretizeAll interpretation S g)]; rfl
-private theorem gamma_dhPk_tr (sk : DY.Bytes) :
-    gamma interpretation S g (DY.DiffieHellman.dhPk sk) =
+private theorem gamma_dhPk_tr (sk : DY.Bytes) : gamma interpretation S g (DY.DiffieHellman.dhPk sk) =
       (interpretation x25519PublicKeySymbol [clamp (gamma interpretation S g sk)]).getD [] := by
   unfold gamma gamma'
   show ((({sk := sk} : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack).rec (concretizeAll interpretation S g)).bytes = _
@@ -224,12 +226,11 @@ private theorem gamma_dh_tr (hEquations : ExternCryptoLawsHold interpretation) (
   · rw [gamma_dh_raw_tr]
 private theorem gamma_x25519Variant_raw_tr (k : DY.Bytes) (v : Fin 4) (t : Fin 8) :
     gamma interpretation S g (({key := k, variation := v, torsion := t} : DY.X25519.Variant.SubF DY.Bytes).pack) =
-      DY.Libsignal.Refinement.variantBytes
-        (DY.Libsignal.Refinement.torsionShift interpretation (gamma interpretation S g k) t) v := by
+      DY.Libsignal.Refinement.variantBytes (torsionShift interpretation (gamma interpretation S g k) t) v := by
   unfold gamma gamma'; rw [DY.Bytes.rec_eq (concretizeVariant interpretation) (concretizeAll interpretation S g)]; rfl
 private theorem torsionShift_length_tr (p : HwBytes) (t : Fin 8) :
-    (DY.Libsignal.Refinement.torsionShift interpretation p t).length = p.length := by
-  unfold DY.Libsignal.Refinement.torsionShift
+    (torsionShift interpretation p t).length = p.length := by
+  unfold torsionShift
   split
   · rfl
   · rename_i h
@@ -253,9 +254,9 @@ theorem agreement_gamma_x25519Key_tr (hEquations : ExternCryptoLawsHold interpre
       have hs := DY.Libsignal.Refinement.variantBytes_spec _ hl' x.variation
       rw [← hEquations.x25519_agreement_torsion_invariant a (gamma interpretation S g x.key) x.torsion]
       exact hEquations.x25519_agreement_reads_u_coordinate a _ _ hl' hs.1 hs.2.symm
-    · have hts : DY.Libsignal.Refinement.torsionShift interpretation
+    · have hts : torsionShift interpretation
           (gamma interpretation S g x.key) x.torsion = gamma interpretation S g x.key := by
-        unfold DY.Libsignal.Refinement.torsionShift; simp [hl]
+        unfold torsionShift; simp [hl]
       rw [hts]
       unfold DY.Libsignal.Refinement.variantBytes; simp only [hl, ↓reduceIte]
   · rfl
@@ -295,43 +296,35 @@ theorem setRecvChain_append_singleton_of_forall_ne_tr (ys : List RecvChain) (c c
 
 private theorem x25519_agreement_eq_gamma_dh_raw_tr
     (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (hEq : ExternCryptoLawsHold interpretation)
-    (E D : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block := fun _ b => b)
-    (their : PublicKey) (our : PrivateKey) (theirPk ourSk : DY.Bytes)
+    (E D : AesKey → Block → Block := fun _ b => b) (their : PublicKey) (our : PrivateKey) (theirPk ourSk : DY.Bytes)
     (htheir : their.bytes.toList = gamma interpretation S g theirPk)
-    (hour : (CryptoGames.Ratchet.clampScalar our.bytes).toList = clamp (gamma interpretation S g ourSk)) :
-    ((cryptoOf' interpretation E D).X (CryptoGames.Ratchet.clampScalar our.bytes) their.bytes).toList =
+    (hour : (clampScalar our.bytes).toList = clamp (gamma interpretation S g ourSk)) :
+    ((cryptoOf' interpretation E D).X (clampScalar our.bytes) their.bytes).toList =
       gamma interpretation S g (DY.DiffieHellman.dh (DY.X25519.normalizeX25519Key theirPk) ourSk) := by
-  have hlen := hEq.x25519_agreement_length (CryptoGames.Ratchet.clampScalar our.bytes).toList their.bytes.toList
+  have hlen := hEq.x25519_agreement_length (clampScalar our.bytes).toList their.bytes.toList
   dsimp only [cryptoOf']
   rw [Proofs.libsignal.RngG.CliPure.DecCrypto.vec32_toList_of_length_eq_32 _ hlen, hour, htheir,
     gamma_dh_x25519Key_tr interpretation S g hEq]
-private theorem rootKdf_eq_gamma_kdfRk_tr
-    (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
+private theorem rootKdf_eq_gamma_kdfRk_tr (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (rk : CryptoGames.Ratchet.RootKey) (ikm : List (BitVec 8)) (rkSym dhSym : DY.Bytes)
-    (hrk : CryptoGames.HMAC.keyToBytes32 rk = gamma interpretation S g rkSym)
-    (hikm : ikm = gamma interpretation S g dhSym) :
+    (hrk : keyToBytes32 rk = gamma interpretation S g rkSym) (hikm : ikm = gamma interpretation S g dhSym) :
     let F := sha256CompressFunction interpretation
-    (CryptoGames.Ratchet.rootKdf F rk ikm).1 =
-      CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g (kdfRk rkSym dhSym).1) ∧
-    CryptoGames.HMAC.keyToBytes32 (CryptoGames.Ratchet.rootKdf F rk ikm).1 =
-      gamma interpretation S g (kdfRk rkSym dhSym).1 ∧
-    (CryptoGames.Ratchet.rootKdf F rk ikm).2 =
-      CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g (kdfRk rkSym dhSym).2) ∧
-    CryptoGames.HMAC.keyToBytes32 (CryptoGames.Ratchet.rootKdf F rk ikm).2 =
-      gamma interpretation S g (kdfRk rkSym dhSym).2 ∧
+    (rootKdf F rk ikm).1 = bytesToKey32 (gamma interpretation S g (kdfRk rkSym dhSym).1) ∧
+    keyToBytes32 (rootKdf F rk ikm).1 = gamma interpretation S g (kdfRk rkSym dhSym).1 ∧
+    (rootKdf F rk ikm).2 = bytesToKey32 (gamma interpretation S g (kdfRk rkSym dhSym).2) ∧
+    keyToBytes32 (rootKdf F rk ikm).2 = gamma interpretation S g (kdfRk rkSym dhSym).2 ∧
     (gamma interpretation S g (kdfRk rkSym dhSym).1).length = 32 ∧
     (gamma interpretation S g (kdfRk rkSym dhSym).2).length = 32 := by
-  intro F; obtain ⟨_, htake1, htake2⟩ := hkdf_64_whisperRatchet F (CryptoGames.Ratchet.rootSalt rk) ikm
-  have hprk : hkdfExtract F (CryptoGames.Ratchet.rootSalt rk) ikm =
+  intro F; obtain ⟨_, htake1, htake2⟩ := hkdf_64_whisperRatchet F (rootSalt rk) ikm
+  have hprk : hkdfExtract F (rootSalt rk) ikm =
       gamma interpretation S g (DY.Libsignal.TripleRatchet.hmac rkSym dhSym) := by
     rw [gamma_hmac_tr, ← hrk, ← hikm]; rfl
-  set prk := hkdfExtract F (CryptoGames.Ratchet.rootSalt rk) ikm
+  set prk := hkdfExtract F (rootSalt rk) ikm
   have ht1 : HMAC.hmacWith F prk ([] ++ CryptoGames.Ratchet.whisperRatchetInfo ++ [1#8]) =
       gamma interpretation S g (kdfRk rkSym dhSym).1 := by
     dsimp only [kdfRk, hkdfBlock1]
     rw [gamma_hmac_tr, gamma_concat_tr, gamma_lit_whisperRatchet_tr, gamma_litByte_tr, ← hprk]; rfl
-  have ht2 : HMAC.hmacWith F prk
-      (HMAC.hmacWith F prk ([] ++ CryptoGames.Ratchet.whisperRatchetInfo ++ [1#8]) ++
+  have ht2 : HMAC.hmacWith F prk (HMAC.hmacWith F prk ([] ++ CryptoGames.Ratchet.whisperRatchetInfo ++ [1#8]) ++
         CryptoGames.Ratchet.whisperRatchetInfo ++ [2#8]) =
       gamma interpretation S g (kdfRk rkSym dhSym).2 := by
     dsimp only [kdfRk, hkdfBlock2]
@@ -342,41 +335,35 @@ private theorem rootKdf_eq_gamma_kdfRk_tr
     rw [← ht1, List.append_assoc]
   have hlen1 : (gamma interpretation S g (kdfRk rkSym dhSym).1).length = 32 := length_gamma_hmac_tr interpretation S g _ _
   have hlen2 : (gamma interpretation S g (kdfRk rkSym dhSym).2).length = 32 := length_gamma_hmac_tr interpretation S g _ _
-  have hrk1 : (CryptoGames.Ratchet.rootKdf F rk ikm).1 =
-      CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g (kdfRk rkSym dhSym).1) := by
-    dsimp only [CryptoGames.Ratchet.rootKdf]; rw [htake1, ht1]
-  have hrk2 : (CryptoGames.Ratchet.rootKdf F rk ikm).2 =
-      CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g (kdfRk rkSym dhSym).2) := by
-    dsimp only [CryptoGames.Ratchet.rootKdf]; rw [htake2, ht2]
+  have hrk1 : (rootKdf F rk ikm).1 = bytesToKey32 (gamma interpretation S g (kdfRk rkSym dhSym).1) := by
+    dsimp only [rootKdf]; rw [htake1, ht1]
+  have hrk2 : (rootKdf F rk ikm).2 = bytesToKey32 (gamma interpretation S g (kdfRk rkSym dhSym).2) := by
+    dsimp only [rootKdf]; rw [htake2, ht2]
   exact ⟨hrk1, by rw [hrk1, keyToBytes32_bytesToKey32_tr _ hlen1],
     hrk2, by rw [hrk2, keyToBytes32_bytesToKey32_tr _ hlen2], hlen1, hlen2⟩
 private theorem rootCreateChain_of_rel_not_lowOrder_raw_tr
     (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (hEq : ExternCryptoLawsHold interpretation)
-    (E D : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block := fun _ b => b)
+    (E D : AesKey → Block → Block := fun _ b => b)
     (rk : CryptoGames.Ratchet.RootKey) (their : PublicKey) (our : PrivateKey) (rkSym theirPk ourSk : DY.Bytes)
-    (hrk : CryptoGames.HMAC.keyToBytes32 rk = gamma interpretation S g rkSym)
+    (hrk : keyToBytes32 rk = gamma interpretation S g rkSym)
     (htheir : their.bytes.toList = gamma interpretation S g theirPk)
-    (hour : (CryptoGames.Ratchet.clampScalar our.bytes).toList = clamp (gamma interpretation S g ourSk))
-    (hnot_zero : ((cryptoOf' interpretation E D).X (CryptoGames.Ratchet.clampScalar our.bytes)
+    (hour : (clampScalar our.bytes).toList = clamp (gamma interpretation S g ourSk))
+    (hnot_zero : ((cryptoOf' interpretation E D).X (clampScalar our.bytes)
       their.bytes).toList ≠ List.replicate 32 0#8) :
     let C := cryptoOf' interpretation E D
     let (rkSym', ckSym') := DY.Libsignal.TripleRatchet.createChain rkSym theirPk ourSk
-    rootCreateChain C rk their our =
-      .ok (CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g rkSym'),
-           ⟨CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g ckSym'), 0⟩) ∧
-    CryptoGames.HMAC.keyToBytes32 (CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g rkSym')) =
-      gamma interpretation S g rkSym' ∧
-    CryptoGames.HMAC.keyToBytes32 (CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g ckSym')) =
-      gamma interpretation S g ckSym' ∧
+    rootCreateChain C rk their our = .ok (bytesToKey32 (gamma interpretation S g rkSym'),
+           ⟨bytesToKey32 (gamma interpretation S g ckSym'), 0⟩) ∧
+    keyToBytes32 (bytesToKey32 (gamma interpretation S g rkSym')) = gamma interpretation S g rkSym' ∧
+    keyToBytes32 (bytesToKey32 (gamma interpretation S g ckSym')) = gamma interpretation S g ckSym' ∧
     (gamma interpretation S g rkSym').length = 32 ∧ (gamma interpretation S g ckSym').length = 32 := by
   intro C; dsimp only [DY.Libsignal.TripleRatchet.createChain, DY.X25519.agree]
   have hdh := x25519_agreement_eq_gamma_dh_raw_tr interpretation S g hEq E D their our theirPk ourSk htheir hour
   obtain ⟨hrk1, _, hrk2, _, hlen1, hlen2⟩ :=
     rootKdf_eq_gamma_kdfRk_tr interpretation S g rk
-      ((cryptoOf' interpretation E D).X (CryptoGames.Ratchet.clampScalar our.bytes) their.bytes).toList
+      ((cryptoOf' interpretation E D).X (clampScalar our.bytes) their.bytes).toList
       rkSym (DY.DiffieHellman.dh (DY.X25519.normalizeX25519Key theirPk) ourSk) hrk hdh
-  refine ⟨?_, keyToBytes32_bytesToKey32_tr _ hlen1,
-    keyToBytes32_bytesToKey32_tr _ hlen2, hlen1, hlen2⟩
+  refine ⟨?_, keyToBytes32_bytesToKey32_tr _ hlen1, keyToBytes32_bytesToKey32_tr _ hlen2, hlen1, hlen2⟩
   unfold rootCreateChain CryptoGames.Ratchet.createChain; dsimp only [C]
   simp only [hnot_zero, ↓reduceIte, Proofs.libsignal.Hooks2.cryptoOf'_F]; rw [hrk1, hrk2]
 private theorem uint32_sub_one_if_toBitVec_tr (ns : UInt32) :
@@ -388,57 +375,43 @@ private theorem uint32_sub_one_if_toBitVec_tr (ns : UInt32) :
   · have h' : (⟨bv⟩ : UInt32) ≠ 0 := fun hEq => h (congrArg UInt32.toBitVec hEq)
     simp only [h, h', ↓reduceIte]; rfl
 
-theorem dhRatchetStep_ok_eq_gamma_trDhRatchetState
-    (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-    (hEquations : ExternCryptoLawsHold interpretation)
-    (E D : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block := fun _ b => b)
+theorem dhRatchetStep_ok_eq_gamma_trDhRatchetState (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
+    (hEquations : ExternCryptoLawsHold interpretation) (E D : AesKey → Block → Block := fun _ b => b)
     {st : TRState} {s : CryptoGames.LibsignalSessionApi.Session (List (BitVec 8))}
     (hrel : StateRel interpretation S g st (sessionToRecordRec s))
-    (hRkLen : (gamma interpretation S g st.rk).length = 32)
-    (hDhsLen : (gamma interpretation S g st.dhs).length = 32)
+    (hRkLen : (gamma interpretation S g st.rk).length = 32) (hDhsLen : (gamma interpretation S g st.dhs).length = 32)
     (hCkLens : ∀ c ∈ st.recv, (gamma interpretation S g c.chainKey).length = 32)
-    {their : PublicKey} {pk : DY.Bytes}
-    (hTheir : their = ⟨vec32 (gamma interpretation S g pk)⟩)
+    {their : PublicKey} {pk : DY.Bytes} (hTheir : their = ⟨vec32 (gamma interpretation S g pk)⟩)
     (hPkLen : (gamma interpretation S g pk).length = 32)
-    {rngIdx : Nat} {rngBytes : List (BitVec 8)}
-    (hRng : g.σ rngIdx 32 = rngBytes) (hRngLen : rngBytes.length = 32)
-    {ck_r : ChainKey} {r1 : RatchetState}
-    (hStep :
-      Mut.exec
+    {rngIdx : Nat} {rngBytes : List (BitVec 8)} (hRng : g.σ rngIdx 32 = rngBytes) (hRngLen : rngBytes.length = 32)
+    {ck_r : ChainKey} {r1 : RatchetState} (hStep : Mut.exec
         (RatchetState.dhRatchetStep (cryptoOf' interpretation E D) their (pinCoins (some rngBytes)))
         (ratchetStateOf s.state) = (.ok ck_r, r1)) :
     let (st1, c) := trDhRatchetState st pk rngIdx
-    let sk' := CryptoGames.Ratchet.clampScalar (vec32 (gamma interpretation S g st1.dhs))
-    ck_r = ⟨CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g c.chainKey), c.index.toBitVec⟩ ∧
+    let sk' := clampScalar (vec32 (gamma interpretation S g st1.dhs))
+    ck_r = ⟨bytesToKey32 (gamma interpretation S g c.chainKey), c.index.toBitVec⟩ ∧
     (gamma interpretation S g c.chainKey).length = 32 ∧
     (gamma interpretation S g st1.rk).length = 32 ∧
     (gamma interpretation S g st1.cks).length = 32 ∧
-    r1.rootKey = CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g st1.rk) ∧
-    CryptoGames.HMAC.keyToBytes32 r1.rootKey = gamma interpretation S g st1.rk ∧
+    r1.rootKey = bytesToKey32 (gamma interpretation S g st1.rk) ∧
+    keyToBytes32 r1.rootKey = gamma interpretation S g st1.rk ∧
     r1.previousCounter = st1.pn.toBitVec ∧
-    r1.senderChain =
-      some ⟨⟨⟨vec32 ((interpretation x25519PublicKeySymbol [sk'.toList]).getD [])⟩, ⟨sk'⟩⟩,
-        ⟨CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g st1.cks), st1.ns.toBitVec⟩⟩ ∧
-    r1.senderChain.map senderChainToChainRec =
-      (sessionOf interpretation (gamma interpretation S g) st1).senderChain ∧
-    r1.receiverChains =
-      RatchetState.evictReceiverChains (s.state.receiverChains ++ [⟨their, some ck_r, []⟩]) ∧
+    r1.senderChain = some ⟨⟨⟨vec32 ((interpretation x25519PublicKeySymbol [sk'.toList]).getD [])⟩, ⟨sk'⟩⟩,
+        ⟨bytesToKey32 (gamma interpretation S g st1.cks), st1.ns.toBitVec⟩⟩ ∧
+    r1.senderChain.map senderChainToChainRec = (sessionOf interpretation (gamma interpretation S g) st1).senderChain ∧
+    r1.receiverChains = RatchetState.evictReceiverChains (s.state.receiverChains ++ [⟨their, some ck_r, []⟩]) ∧
     r1.receiverChains.length = st1.recv.length ∧
-    r1.receiverChains[r1.receiverChains.length - 1]? =
-      some (modelRecvChainOfTr interpretation S g c) ∧
-    (∀ i < r1.receiverChains.length - 1,
-      r1.receiverChains[i]? =
+    r1.receiverChains[r1.receiverChains.length - 1]? = some (modelRecvChainOfTr interpretation S g c) ∧
+    (∀ i < r1.receiverChains.length - 1, r1.receiverChains[i]? =
         s.state.receiverChains[(s.state.receiverChains.length + 1 -
           CryptoGames.LibsignalSession.maxReceiverChains) + i]?) ∧
-    r1.receiverChains.map eraseRecvChain =
-      st1.recv.map (modelRecvChainOfTr interpretation S g) := by
+    r1.receiverChains.map eraseRecvChain = st1.recv.map (modelRecvChainOfTr interpretation S g) := by
   let p := trDhRatchetState st pk rngIdx
-  let sk' := CryptoGames.Ratchet.clampScalar (vec32 (gamma interpretation S g p.1.dhs))
+  let sk' := clampScalar (vec32 (gamma interpretation S g p.1.dhs))
   let dhsSym := randTerm rngIdx 32
   have hGammaDhs : gamma interpretation S g dhsSym = rngBytes := by rw [gamma_randTerm32, hRng]
   have hDhsSymLen : (gamma interpretation S g dhsSym).length = 32 := by rw [hGammaDhs, hRngLen]
-  have hCoins : CryptoGames.HMAC.keyToBytes32 (pinCoins (some rngBytes)) =
-      gamma interpretation S g dhsSym := by
+  have hCoins : keyToBytes32 (pinCoins (some rngBytes)) = gamma interpretation S g dhsSym := by
     unfold pinCoins Symbolic.Swarm.CREF.CliPure.RpkCli.pureCoinsOf; dsimp only
     rw [List.take_append_of_le_length (Nat.le_of_eq hRngLen.symm),
         List.take_of_length_le (Nat.le_of_eq hRngLen), hGammaDhs]
@@ -450,10 +423,9 @@ theorem dhRatchetStep_ok_eq_gamma_trDhRatchetState
   obtain ⟨sc, newRootKey, finalRootKey, senderChainKey, hsc, hrc1, hrc2, hr1⟩ := dhRatchetStep_ok_inv hStep
   have hsc_s : s.state.senderChain = some sc := hsc
   have heq := (stateRel_sessionToRecordRec_iff_tr interpretation S g st s).mp hrel
-  have hMap0 : s.state.receiverChains.map eraseRecvChain =
-      st.recv.map (modelRecvChainOfTr interpretation S g) :=
+  have hMap0 : s.state.receiverChains.map eraseRecvChain = st.recv.map (modelRecvChainOfTr interpretation S g) :=
     recvMap_of_stateRel_tr interpretation S g hrel hCkLens
-  have hRoot0 : CryptoGames.HMAC.keyToBytes32 r0.rootKey = gamma interpretation S g st.rk := by
+  have hRoot0 : keyToBytes32 r0.rootKey = gamma interpretation S g st.rk := by
     have hrk := congrArg SessionRec.rootKey heq
     dsimp only [eraseSkipped, eraseUnmodelled, sessionToSessionRec, sessionOf, r0, ratchetStateOf] at hrk ⊢
     exact hrk
@@ -462,20 +434,15 @@ theorem dhRatchetStep_ok_eq_gamma_trDhRatchetState
     congrArg SessionRec.senderChain heq
   rw [hsc_s] at hScRec; dsimp only [Option.map_some, senderChainToChainRec, sessionOf] at hScRec
   injection hScRec with hcr
-  have hPrivList : sc.ratchetKey.privateKey.bytes.toList =
-      clamp (gamma interpretation S g st.dhs) :=
+  have hPrivList : sc.ratchetKey.privateKey.bytes.toList = clamp (gamma interpretation S g st.dhs) :=
     congrArg ChainRec.senderRatchetKeyPrivate hcr
   have hScIdx : sc.chainKey.index = st.ns.toBitVec := by
     have hck := congrArg ChainRec.chainKey hcr
     dsimp only at hck; injection hck with hpair; exact congrArg Prod.fst hpair
-  have hOur1 :
-      (CryptoGames.Ratchet.clampScalar sc.ratchetKey.privateKey.bytes).toList =
-        clamp (gamma interpretation S g st.dhs) := by
+  have hOur1 : (clampScalar sc.ratchetKey.privateKey.bytes).toList = clamp (gamma interpretation S g st.dhs) := by
     rw [clampScalar_toList_eq_clamp_toList, hPrivList]
     exact DY.Libsignal.TripleRatchet.Refinement.clamp_clamp (gamma interpretation S g st.dhs)
-  have hNotZero1 :
-      (C.X (CryptoGames.Ratchet.clampScalar sc.ratchetKey.privateKey.bytes) their.bytes).toList ≠
-        List.replicate 32 0#8 := by
+  have hNotZero1 : (C.X (clampScalar sc.ratchetKey.privateKey.bytes) their.bytes).toList ≠ List.replicate 32 0#8 := by
     intro hZero
     have hErr := rootCreateChain_of_rel_lowOrder interpretation E D r0.rootKey their sc.ratchetKey.privateKey hZero
     rw [hrc1] at hErr; cases hErr
@@ -484,26 +451,21 @@ theorem dhRatchetStep_ok_eq_gamma_trDhRatchetState
       sc.ratchetKey.privateKey st.rk pk st.dhs hRoot0 hTheirList hOur1 hNotZero1
   rw [hrc1] at hrc1_ok; injection hrc1_ok with hPair1; injection hPair1 with hNewRk hCk
   rw [← hNewRk] at hNewRkBytes
-  have hCkEq : ck_r = ⟨CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g p.2.chainKey), 0⟩ := hCk
+  have hCkEq : ck_r = ⟨bytesToKey32 (gamma interpretation S g p.2.chainKey), 0⟩ := hCk
   have hkv : CryptoGames.Ratchet.keyToBytesVec32 (pinCoins (some rngBytes)) =
       vec32 (gamma interpretation S g dhsSym) := by
     apply Subtype.ext
-    change CryptoGames.HMAC.keyToBytes32 (pinCoins (some rngBytes)) = (vec32 (gamma interpretation S g dhsSym)).toList
+    change keyToBytes32 (pinCoins (some rngBytes)) = (vec32 (gamma interpretation S g dhsSym)).toList
     rw [hCoins, vec32_toList_of_length_eq_tr hDhsSymLen]
-  have hNewSkEq :
-      KeyPair.generate C (pinCoins (some rngBytes)) =
+  have hNewSkEq : KeyPair.generate C (pinCoins (some rngBytes)) =
         ⟨⟨vec32 ((interpretation x25519PublicKeySymbol [sk'.toList]).getD [])⟩, ⟨sk'⟩⟩ := by
     dsimp only [KeyPair.generate, C, cryptoOf', sk', p, trDhRatchetState, dhsSym]; rw [hkv]
-  have hOur2 :
-      (CryptoGames.Ratchet.clampScalar
-        (KeyPair.generate C (pinCoins (some rngBytes))).privateKey.bytes).toList =
+  have hOur2 : (clampScalar (KeyPair.generate C (pinCoins (some rngBytes))).privateKey.bytes).toList =
         clamp (gamma interpretation S g dhsSym) := by
     rw [hNewSkEq]; dsimp only [sk', p, trDhRatchetState, dhsSym]
     rw [Proofs.libsignal.RngG.CliPure.DecCrypto.clampScalar_idem]
     exact clampScalar_toList_eq_clamp (gamma interpretation S g dhsSym) hDhsSymLen
-  have hNotZero2 :
-      (C.X (CryptoGames.Ratchet.clampScalar
-        (KeyPair.generate C (pinCoins (some rngBytes))).privateKey.bytes)
+  have hNotZero2 : (C.X (clampScalar (KeyPair.generate C (pinCoins (some rngBytes))).privateKey.bytes)
         their.bytes).toList ≠ List.replicate 32 0#8 := by
     intro hZero
     have hErr := rootCreateChain_of_rel_lowOrder interpretation E D
@@ -525,7 +487,7 @@ theorem dhRatchetStep_ok_eq_gamma_trDhRatchetState
   let c : RecvChain := p.2
   have hNewRcEq :
       ({ senderRatchetKey := their
-         chainKey := some ⟨CryptoGames.HKDF.bytesToKey32 (gamma interpretation S g p.2.chainKey), 0⟩
+         chainKey := some ⟨bytesToKey32 (gamma interpretation S g p.2.chainKey), 0⟩
          messageKeys := [] } : ReceiverChain) =
       modelRecvChainOfTr interpretation S g c := by
     unfold modelRecvChainOfTr; dsimp only [c, p, trDhRatchetState]; rw [hTheir]; rfl
@@ -553,8 +515,7 @@ theorem dhRatchetStep_ok_eq_gamma_trDhRatchetState
     intro i hi; dsimp only [rcs1] at hi ⊢
     rw [List.length_drop, List.length_append, List.length_singleton] at hi
     rw [List.getElem?_drop, List.getElem?_append_left (by omega)]
-  have hR1RcEq :
-      RatchetState.evictReceiverChains (s.state.receiverChains ++ [⟨their, some ck_r, []⟩]) = rcs1 := by
+  have hR1RcEq : RatchetState.evictReceiverChains (s.state.receiverChains ++ [⟨their, some ck_r, []⟩]) = rcs1 := by
     rw [hCkEq]; unfold RatchetState.evictReceiverChains
     rw [hNewRcEq, List.length_append, List.length_singleton]
   rw [hr1]; dsimp only [r0, ratchetStateOf]

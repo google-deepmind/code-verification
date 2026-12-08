@@ -93,8 +93,7 @@ theorem a2b_memo_mem_trunc8 (i : ExternInterpretation) (S : OpaqueSymbolSemantic
   simp [concretizeTrunc, node, he]
 
 theorem a2b_memo_mem_computeMac_seed (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (salt seed ik1 ik2 w : DY.Bytes) {e : DY.Bytes × DY.Bytes × HwBytes}
-    (he : e ∈ (gamma' i S g seed).memo) :
+    (salt seed ik1 ik2 w : DY.Bytes) {e : DY.Bytes × DY.Bytes × HwBytes} (he : e ∈ (gamma' i S g seed).memo) :
     e ∈ (gamma' i S g (computeMac (trMsgKeys salt seed).macKey ik1 ik2 w)).memo := by
   unfold computeMac
   refine a2b_memo_mem_trunc8 i S g _ (memo_mem_of_hmac_left i S g _ _ ?_)
@@ -112,11 +111,9 @@ theorem a2b_recvCollision_of_seed_shape_ne
     (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (ms : List Move) (acc : List MachineEvent) (t : DY.Bytes) (msg : TRSignalMsg)
     (st : TRState) (hst : st ∈ availableStates r₀ (runTraceMoves r₀ ms))
-    (seed_s seed_c pqSalt ik1 ik2 ks ms_ kc mc : DY.Bytes)
-    (hparse : parseTrSignalMsg t = some msg)
+    (seed_s seed_c pqSalt ik1 ik2 ks ms_ kc mc : DY.Bytes) (hparse : parseTrSignalMsg t = some msg)
     (hmac_eq : msg.mac = computeMac (trMsgKeys pqSalt seed_s).macKey ik1 ik2 msg.wire)
-    (hseed_c : recvSeed st msg = some seed_c)
-    (hs_form : seed_s = hmac ks ms_) (hc_form : seed_c = hmac kc mc)
+    (hseed_c : recvSeed st msg = some seed_c) (hs_form : seed_s = hmac ks ms_) (hc_form : seed_c = hmac kc mc)
     (hγ : gamma interpretation S g seed_c = gamma interpretation S g seed_s)
     (hsh : (gamma' interpretation S g seed_c).shape ≠ (gamma' interpretation S g seed_s).shape) :
     RecvCollision interpretation r₀ S g ms t := by
@@ -131,30 +128,25 @@ theorem a2b_recvCollision_of_seed_shape_ne
     rw [ht_cat]
     refine memo_rhs_subset_memo_concat interpretation S g _ _ ?_
     rw [hmac_eq]
-    exact a2b_memo_mem_computeMac_seed interpretation S g _ _ _ _ _
-      (a2b_self_memo_of_hmac interpretation S g hs_form)
+    exact a2b_memo_mem_computeMac_seed interpretation S g _ _ _ _ _ (a2b_self_memo_of_hmac interpretation S g hs_form)
   have hc_rt : computeMac (trMsgKeys DY.Spqr.zeroKey seed_c).macKey st.peerIk st.myIk msg.wire ∈
-      (whisperTrials interpretation r₀ S g (runTraceMoves r₀ ms) msg).flatMap
-        (trialTerms (honestSalts r₀ ms) msg) :=
+      (whisperTrials interpretation r₀ S g (runTraceMoves r₀ ms) msg).flatMap (trialTerms (honestSalts r₀ ms) msg) :=
     computeMac_mem_whisperTrialTerms hst (List.mem_cons_self ..) hseed_c
   have hc_new : (seed_c, (gamma' interpretation S g seed_c).shape, gamma interpretation S g seed_c) ∈
       (t :: (whisperTrials interpretation r₀ S g (runTraceMoves r₀ ms) msg).flatMap
         (trialTerms (honestSalts r₀ ms) msg)).flatMap
         (fun u => (gamma' interpretation S g u).memo) :=
-    List.mem_flatMap.mpr ⟨_, List.mem_cons_of_mem _ hc_rt,
-      a2b_memo_mem_computeMac_seed interpretation S g _ _ _ _ _
+    List.mem_flatMap.mpr ⟨_, List.mem_cons_of_mem _ hc_rt, a2b_memo_mem_computeMac_seed interpretation S g _ _ _ _ _
         (a2b_self_memo_of_hmac interpretation S g hc_form)⟩
   have hs_npt : seed_s ∉ plaintextTerms (runVis r₀ ms) := by
-    have h := not_mem_ptAtoms_of_view_random_isNone r₀ ms [] (fun _ h => absurd h List.not_mem_nil)
-      seed_s (by
+    have h := not_mem_ptAtoms_of_view_random_isNone r₀ ms [] (fun _ h => absurd h List.not_mem_nil) seed_s (by
         subst hs_form
         dsimp only [hmac, DY.KdfExtract.kdfExtract, DY.KdfExtract.CanKdfExtract.kdfExtract]
         rw [DY.BytesView.view?_pack_eq_none DY.Random.Random _]
         rfl)
     rwa [List.append_nil] at h
   have hc_npt : seed_c ∉ plaintextTerms (runVis r₀ ms) := by
-    have h := not_mem_ptAtoms_of_view_random_isNone r₀ ms [] (fun _ h => absurd h List.not_mem_nil)
-      seed_c (by
+    have h := not_mem_ptAtoms_of_view_random_isNone r₀ ms [] (fun _ h => absurd h List.not_mem_nil) seed_c (by
         subst hc_form
         dsimp only [hmac, DY.KdfExtract.kdfExtract, DY.KdfExtract.CanKdfExtract.kdfExtract]
         rw [DY.BytesView.view?_pack_eq_none DY.Random.Random _]
@@ -179,8 +171,7 @@ theorem a2b_consume_seed_hmac {c c' : RecvChain} {n : UInt32} {seed : DY.Bytes}
 
 theorem a2b_skippedSeed_hmac {tr : ExecTrace} (hreach : tr.Reachable reachability)
     {skIdx rIdx_s srcIdx : Nat} {s : SessionInfo} {pk seed_s : DY.Bytes} {ctr : UInt32}
-    (hsk : (tr.at? skIdx : Option TREntry) =
-      some ⟨TREvent.SkippedKeyStored s pk ctr seed_s rIdx_s srcIdx⟩) :
+    (hsk : (tr.at? skIdx : Option TREntry) = some ⟨TREvent.SkippedKeyStored s pk ctr seed_s rIdx_s srcIdx⟩) :
     ∃ k m, seed_s = hmac k m := by
   obtain ⟨_, _, _, _, _, ck₀_s, _, _, hseed_s⟩ :=
     (Symbolic.Swarm.COMPOSED.CompRatchet.compScheduleInv_reachable hreach).eventOK
@@ -189,8 +180,7 @@ theorem a2b_skippedSeed_hmac {tr : ExecTrace} (hreach : tr.Reachable reachabilit
   exact ⟨_, _, hseed_s⟩
 
 theorem a2b_recvSeed_of_find {st : TRState} {msg : TRSignalMsg} {c c' : RecvChain}
-    {seed : DY.Bytes} (hver : msg.version = messageVersion)
-    (hfind : findRecvChain st.recv msg.ratchetKey = some c)
+    {seed : DY.Bytes} (hver : msg.version = messageVersion) (hfind : findRecvChain st.recv msg.ratchetKey = some c)
     (hcons : consumeMessageKey c msg.counter = some (seed, c')) :
     recvSeed st msg = some seed := by
   have hf : findRecvChain st.toDRState.recv msg.ratchetKey = some c := hfind
@@ -202,10 +192,8 @@ term-keyed `findRecvChain` hit and both seeds have equal byte evaluations and eq
 @[expose] def A2bSeedShapeEqRes (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (ms : List Move) (acc : List MachineEvent) : Prop :=
   ∀ (p : Participant) (stateIdx : Nat) (st : TRState) (c c' : RecvChain) (t : DY.Bytes)
-    (msg : TRSignalMsg) (skIdx rIdx_s srcIdx : Nat) (seed_s seed_c pqSalt : DY.Bytes)
-    (body : HwBytes),
-    ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run (runTraceMoves r₀ ms)).1 =
-      some st →
+    (msg : TRSignalMsg) (skIdx rIdx_s srcIdx : Nat) (seed_s seed_c pqSalt : DY.Bytes) (body : HwBytes),
+    ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run (runTraceMoves r₀ ms)).1 = some st →
     isCurrentSnapshot (runTraceMoves r₀ ms) stateIdx = true →
     c ∈ st.recv →
     findRecvChain st.recv msg.ratchetKey = some c →
@@ -226,10 +214,8 @@ term-keyed `findRecvChain` hit and both seeds have equal byte evaluations and eq
 @[expose] def A2bSeedRkAliasRes (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (ms : List Move) (acc : List MachineEvent) : Prop :=
   ∀ (p : Participant) (stateIdx : Nat) (st : TRState) (c c' : RecvChain) (t : DY.Bytes)
-    (msg : TRSignalMsg) (skIdx rIdx_s srcIdx : Nat) (seed_s seed_c pqSalt : DY.Bytes)
-    (body : HwBytes),
-    ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run (runTraceMoves r₀ ms)).1 =
-      some st →
+    (msg : TRSignalMsg) (skIdx rIdx_s srcIdx : Nat) (seed_s seed_c pqSalt : DY.Bytes) (body : HwBytes),
+    ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run (runTraceMoves r₀ ms)).1 = some st →
     isCurrentSnapshot (runTraceMoves r₀ ms) stateIdx = true →
     c ∈ st.recv →
     findRecvChain st.recv msg.ratchetKey = none →
@@ -250,21 +236,15 @@ term-keyed `findRecvChain` hit and both seeds have equal byte evaluations and eq
 theorem a2b_seedEq_of_shapeRes
     (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (ms : List Move) (acc : List MachineEvent) (hrun : ModelRun r₀ ms)
-    (hA : A2bSeedShapeEqRes interpretation r₀ S g ms acc)
-    (hB : A2bSeedRkAliasRes interpretation r₀ S g ms acc)
+    (hA : A2bSeedShapeEqRes interpretation r₀ S g ms acc) (hB : A2bSeedRkAliasRes interpretation r₀ S g ms acc)
     (p : Participant) (stateIdx : Nat) (st : TRState) (c c' : RecvChain) (t : DY.Bytes)
     (msg : TRSignalMsg) (skIdx rIdx_s srcIdx : Nat) (seed_s seed_c pqSalt : DY.Bytes)
-    (body : HwBytes) (rec : RecordRec)
-    (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run
+    (body : HwBytes) (rec : RecordRec) (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TRState).run
       (runTraceMoves r₀ ms)).1 = some st)
-    (hcur : isCurrentSnapshot (runTraceMoves r₀ ms) stateIdx = true)
-    (hrel : StateRel interpretation S g st rec)
-    (hnd : (rec.current.receiverChains.map ChainRec.senderRatchetKey).Nodup)
-    (hver : msg.version = messageVersion)
-    (hc : c ∈ st.recv)
-    (hrep : t ∈ recvRepresentations interpretation r₀ S g ms body)
-    (hparse : parseTrSignalMsg t = some msg)
-    (hnc : ¬ RecvCollision interpretation r₀ S g ms t)
+    (hcur : isCurrentSnapshot (runTraceMoves r₀ ms) stateIdx = true) (hrel : StateRel interpretation S g st rec)
+    (hnd : (rec.current.receiverChains.map ChainRec.senderRatchetKey).Nodup) (hver : msg.version = messageVersion)
+    (hc : c ∈ st.recv) (hrep : t ∈ recvRepresentations interpretation r₀ S g ms body)
+    (hparse : parseTrSignalMsg t = some msg) (hnc : ¬ RecvCollision interpretation r₀ S g ms t)
     (hsk : ((runTraceMoves r₀ ms).at? skIdx : Option TREntry) =
       some ⟨TREvent.SkippedKeyStored (st.sessionInfo p) msg.ratchetKey msg.counter seed_s rIdx_s srcIdx⟩)
     (hmac_eq : msg.mac = computeMac (trMsgKeys pqSalt seed_s).macKey st.peerIk st.myIk msg.wire)
@@ -285,8 +265,7 @@ theorem a2b_seedEq_of_shapeRes
         (show gamma interpretation S g c₀.ratchetKey = gamma interpretation S g c.ratchetKey by
           rw [hk₀, hγrk])
     rw [hcc] at hf
-    by_cases hsh :
-        (gamma' interpretation S g seed_c).shape = (gamma' interpretation S g seed_s).shape
+    by_cases hsh : (gamma' interpretation S g seed_c).shape = (gamma' interpretation S g seed_s).shape
     · exact hA p stateIdx st c c' t msg skIdx rIdx_s srcIdx seed_s seed_c pqSalt body hst hcur hc hf
         hrep hparse hver hnc hsk hmac_eq hcons hγ hsh
     · exfalso
@@ -312,8 +291,7 @@ theorem a2b_seedEq_of_shapeRes
     (g : Ghost) (ms : List Move) (t : DY.Bytes) : Prop :=
   let tr := runTraceMoves r ms
   ∃ msg, parseTrSignalMsg t = some msg ∧ msg.version = messageVersion ∧
-    ∃ seed ∈ skippedSeedsFor tr msg, ∃ (salt : DY.Bytes) (st₀ : TRState),
-      st₀ ∈ availableStates r tr ∧
+    ∃ seed ∈ skippedSeedsFor tr msg, ∃ (salt : DY.Bytes) (st₀ : TRState), st₀ ∈ availableStates r tr ∧
       (findRecvChain st₀.toDRState.recv msg.ratchetKey).isSome = true ∧
       msg.mac = computeMac (trMsgKeys salt seed).macKey st₀.peerIk st₀.myIk msg.wire ∧
     ∃ st ∈ availableStates r tr, ∃ c ∈ st.toDRState.recv, ∃ seed' c',
@@ -330,8 +308,7 @@ theorem a2b_seedEq_of_shapeRes
   ∀ t, A2bCrossSeedMacGuess interpretation r₀ S g ms t → RecvCollision interpretation r₀ S g ms t
 
 theorem a2b_mem_skippedSeedsFor {tr : ExecTrace} {skIdx : Nat} {s : SessionInfo}
-    {msg : TRSignalMsg} {seed : DY.Bytes} {rIdx srcIdx : Nat}
-    (hsk : (tr.at? skIdx : Option TREntry) =
+    {msg : TRSignalMsg} {seed : DY.Bytes} {rIdx srcIdx : Nat} (hsk : (tr.at? skIdx : Option TREntry) =
       some ⟨TREvent.SkippedKeyStored s msg.ratchetKey msg.counter seed rIdx srcIdx⟩) :
     seed ∈ skippedSeedsFor tr msg := by
   have hlt : skIdx < tr.length := by

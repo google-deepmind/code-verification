@@ -21,7 +21,7 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Inject
 /-!
 # Evicted salt mismatch on inject: inside the window
 
-Proves `closeByStateC_inject_evictedMismatch_inWin`, handling an injected wire with an evicted salt mismatch inside the receive-only window via the `evictStopsC` stopping run.
+Proves `closeByStateCK_inject_evictedMismatch_inWin`, handling an injected wire with an evicted salt mismatch inside the receive-only window via the `evictStopsC` stopping run.
 -/
 
 public section
@@ -44,7 +44,7 @@ variable {Pt PQ PQC : Type} [Zero Pt] [DecidableEq Pt] [SampleableType Pt] [Inha
   [SampleableType PQC] {ℓ : ℕ}
 
 /-- On an injected wire with an evicted salt mismatch inside `inReceiveOnlyEpoch`, `libsignalToModularSchemeSim` rejects with `amb + 1` while the `k = some amb` run stops at `evictStopsC` with win bit `spurPtStep`. -/
-theorem closeByStateC_inject_evictedMismatch_inWin {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+theorem closeByStateCK_inject_evictedMismatch_inWin (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -55,9 +55,8 @@ theorem closeByStateC_inject_evictedMismatch_inWin {α : Type} (P : Params PQ PQ
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -84,11 +83,9 @@ theorem closeByStateC_inject_evictedMismatch_inWin {α : Type} (P : Params PQ PQ
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inr (Q, w))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inr (Q, w))) E
       s_R sC s_fig8 false ec winBefore := by
   letI : DecidableEq PQ := Classical.decEq PQ
   set spkKey := encT (Dh.dh x₀ Dh.base)
@@ -149,14 +146,13 @@ theorem closeByStateC_inject_evictedMismatch_inWin {α : Type} (P : Params PQ PQ
       (simRecvStops_eq_false_of P ℓ Dh encPt encT decT idOf lam qep none Q w false
         (sC.base, s_fig8) (by rw [hres_sim none]; exact hmeta.hstop))
       _ hresC rfl
-  have hw0 := evalDist_stepSimCEager_inject_evictStop P ℓ Dh encPt encT decT idOf lam qep
-    (some sC.base.amb) Q w cont (sC, s_fig8, false) ec hev
+  have hw0 := evalDist_stepSimCEager_inject_evictStopK P ℓ Dh encPt encT decT idOf lam qep sC.base.amb Q w E (sC, s_fig8, false) ec hev
   dsimp only [JointC.sim] at hw0
   cases hspur : spurPtStep P Dh encPt decT Q w false (ec Q) (sC.base, s_fig8) with
   | true =>
     rw [hspur] at hw0
-    exact closeByStateC_inr_amb_stopEq_win P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (.inl (.inr (Q, w))) cont s_R sC s_fig8 false ec winBefore
+    exact closeByStateCK_inr_amb_stopEq_win P ℓ Dh encPt encT decT idOf lam qep q δ
+      (.inl (.inr (Q, w))) E s_R sC s_fig8 false ec winBefore
       (by have := hsim.hamb; omega) hw0
   | false =>
     rw [hspur] at hw0
@@ -180,8 +176,8 @@ theorem closeByStateC_inject_evictedMismatch_inWin {α : Type} (P : Params PQ PQ
     have hD0 := stepR_inject_configD0_eq_configR1OnCurve P ℓ encPt lam
       (ratchetKeyAdmissible P.codec decT encT) qep Q w s_R
       (Or.inr fun rc _ _ _ _ h => by unfold libsignalSessionScheme at h; dsimp only at h; rw [hrcv rc] at h; cases h)
-    exact closeByStateC_inr_amb_stopEq_false P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (.inl (.inr (Q, w))) cont s_R sC
+    exact closeByStateCK_inr_amb_stopEq_false P ℓ Dh encPt encT decT idOf lam qep q δ
+      (.inl (.inr (Q, w))) E s_R sC
       { sC with base := { sC.base with amb := sC.base.amb + 1 } } s_fig8 s_fig8 false false ec ec
       winBefore (some .rejected) ($ᵗ BitVec 256) (fun _ => s_R)
       hD0 hstepR hnone hw0 rfl le_rfl

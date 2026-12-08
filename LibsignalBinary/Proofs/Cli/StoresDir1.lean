@@ -13,6 +13,7 @@ public import ProofLib
 public import LibsignalBinary.Proofs.Cli.StoresDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.StoresSpecs -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.Runtime.AllocShims
+import LibsignalBinary.Proofs.Cli.AutoCliEngine
 
 /-!
 # Shared `libsignal_cli::stores::Dir` & `RawVec::grow_one` Helpers (`Cli.StoresDir1`)
@@ -30,24 +31,26 @@ namespace LibsignalBinary.Proofs.Cli.StoresDir1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk Dfrac MachineRegs CalleeSavedPreserved SepProp SepPersistent
+open AtomSep (AbiCallOk Dfrac MachineRegs CalleeSavedPreserved SepProp SepPersistent
   Entails Reaches ptsTo ptsToU64 ptsToUninit ptsTo_nil ptsTo_append ptsToUninit_add
   sepExists_intro sepExists_elim sepExists_sepConj_left sepExists_sepConj_right
   pure_sepConj_elim_left pure_sepConj_intro_left emp_sepConj sepConj_assoc bupd_mono emp)
-open Carbon.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded RelocSite)
+open AtomSep.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded RelocSite)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost)
 open VerifiedLibraries.RustStd (rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
   rdlAllocSpec_frameX16 rdlAllocSpec_frameX30 finishGrowFreshSpec finishGrowFreshSpec_frameX16
   finishGrowFreshSpec_frameX30 finishGrowReallocSpec finishGrowReallocSpec_frameX16
-  finishGrowReallocSpec_frameX30 finish_grow_fresh_atom_ok finish_grow_realloc_atom_ok)
+  finishGrowReallocSpec_frameX30)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
-open LibsignalBinary.Proofs.Runtime.AllocShims (rust_no_alloc_shim_in_runtime_ctx rust_alloc_in_runtime_ctx rust_realloc_in_runtime_ctx)
+open LibsignalBinary.Proofs.Runtime.AllocShims (rust_alloc_in_runtime_ctx rust_realloc_in_runtime_ctx rust_dealloc_block_in_runtime_ctx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (RustVecU8Own)
+open LibsignalBinary.Proofs.Cli.AutoCliEngine (CliAllocIface)
 open LibsignalBinary.Proofs.Cli.ParseDefs (growOneDirEntrySym)
 open LibsignalBinary.Proofs.Cli.ParseAlloc (cliFinishGrowAtom growOneDirEntryAtom rawVecGrowOneCap
   rawVecGrowOneFreshSpec rawVecGrowOneFreshSpec_frameX16 rawVecGrowOneFreshSpec_frameX30
   rawVecGrowOneGrowSpec rawVecGrowOneGrowSpec_frameX16 rawVecGrowOneGrowSpec_frameX30
+  cli_finish_grow_fresh_code_gen_ok cli_finish_grow_realloc_code_gen_ok
   ptsToU64_pair_eq reaches_pure_4th)
 open LibsignalBinary.Proofs.Cli.StoresDrop1 (DirEntrySliceOwn DirOwn CliStoresDropPlacement
   reaches_forget_vec_data)
@@ -55,12 +58,12 @@ open LibsignalBinary.Proofs.Cli.StoresDefs (dirLookup dirUpsert)
 open LibsignalBinary.Proofs.Cli.StoresSpecs (CliStoresPlacement CliStoresCodeCtxPart1 CliStoresLoadedCtx)
 
 @[local simp] theorem readSlice_leBytes64_pair (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice Arm64.leBytes64; rfl
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice Arm64.leBytes64; rfl
 
 @[local simp] theorem leBytes128_word128_pair (a b : BitVec 64) :
     Arm64.leBytes128 (Arm64.word128OfBytesLE (leBytes64 a ++ leBytes64 b) 0) = leBytes64 a ++ leBytes64 b :=
-  Carbon.Pure.leBytes128_word128OfBytesLE (xs := leBytes64 a ++ leBytes64 b) (off := 0) (by simp)
+  AtomSep.Pure.leBytes128_word128OfBytesLE (xs := leBytes64 a ++ leBytes64 b) (off := 0) (by simp)
 
 attribute [local simp]
   rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30 rdlAllocSpec_frameX16 rdlAllocSpec_frameX30
@@ -313,128 +316,29 @@ theorem dirEntrySliceOwn_of_hdrs (block : BitVec 64 → Nat → SepProp)
 
 /-! ## 2. `CliStoresLoadedCtx`-Scoped `RawVec<(String, Vec<u8>)>::grow_one` Contracts -/
 
-private abbrev stdFinishGrowAtom :=
-  VerifiedLibraries.RustStd.rNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsiKaSbYLw9fL_3stdAtom
-private abbrev stdFgSym : String := "_RNvMs5_NtCshlmZ2E5RoO1_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsiKaSbYLw9fL_3std"
-
-private def twinPl (pl : LinkPlacement) : LinkPlacement :=
-  { pl with
-    atomAddr := fun id => if id == stdFinishGrowAtom.id then pl.atomAddr cliFinishGrowAtom.id else pl.atomAddr id
-    symAddr := fun s => if s == stdFgSym then pl.atomAddr cliFinishGrowAtom.id else pl.symAddr s
-    veneerAt := fun _ _ => none }
-
-private theorem twinPl_addr_fg (pl : LinkPlacement) : (twinPl pl).atomAddr stdFinishGrowAtom.id = pl.atomAddr cliFinishGrowAtom.id := by
-  unfold twinPl; dsimp only; rw [beq_self_eq_true]; rfl
-
-private theorem twinPl_sym {s : String} (pl : LinkPlacement) (h : (s == stdFgSym) = false := by decide) :
-    (twinPl pl).symAddr s = pl.symAddr s := by unfold twinPl; dsimp only; rw [h]; rfl
-
-private def twinMallocng {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} (m : MallocngIface onExit pl) : MallocngIface onExit (twinPl pl) :=
-  { m with
-    malloc_ok := by rw [twinPl_sym pl]; exact m.malloc_ok
-    libc_malloc_impl_ok := by rw [twinPl_sym pl]; exact m.libc_malloc_impl_ok
-    realloc_null_ok := by rw [twinPl_sym pl]; exact m.realloc_null_ok
-    libc_realloc_null_ok := by rw [twinPl_sym pl]; exact m.libc_realloc_null_ok
-    realloc_ok := by rw [twinPl_sym pl]; exact m.realloc_ok
-    libc_realloc_ok := by rw [twinPl_sym pl]; exact m.libc_realloc_ok
-    free_ok := by rw [twinPl_sym pl]; exact m.free_ok
-    libc_free_ok := by rw [twinPl_sym pl]; exact m.libc_free_ok }
-
-private def twinRelocOk (o1 o2 : Option RelocSite) : Bool :=
-  match o1, o2 with
-  | none, none => true
-  | some r1, some r2 =>
-    r1.kind == .call26 && r1.addend == 0 && r2.kind == .call26 && r2.addend == 0 &&
-    (match r1.target, r2.target with | .sym s1 false, .sym s2 false => s1 == s2 && (s1 != stdFgSym) | _, _ => false)
-  | _, _ => false
-
-private def twinWordsOk (a1 a2 : CodeAtom) : Nat → Nat → Bool
-  | 0, _ => true
-  | 1, off => twinRelocOk (Carbon.ObjLink.relocSiteAt a1.relocs off) (Carbon.ObjLink.relocSiteAt a2.relocs off)
-  | k + 2, off =>
-    match Carbon.ObjLink.relaxableAdrpAddAt a1 off, Carbon.ObjLink.relaxableAdrpAddAt a2 off with
-    | none, none =>
-      match Carbon.ObjLink.relaxableGotPairAt a1 off, Carbon.ObjLink.relaxableGotPairAt a2 off with
-      | none, none =>
-        match Carbon.ObjLink.relaxableTlsIePairAt a1 off, Carbon.ObjLink.relaxableTlsIePairAt a2 off with
-        | none, none => twinRelocOk (Carbon.ObjLink.relocSiteAt a1.relocs off) (Carbon.ObjLink.relocSiteAt a2.relocs off) && twinWordsOk a1 a2 (k + 1) (off + 4)
-        | _, _ => false
-      | _, _ => false
-    | _, _ => false
-termination_by structural n => n
-
-private theorem twinWord_realizes_eq {id1 : Carbon.ObjLink.AtomId} (id2 : Carbon.ObjLink.AtomId)
-    {pl : LinkPlacement} {pc : BitVec 64} {off : Nat} {w0 wElf : BitVec 32} {o1 o2 : Option RelocSite} (hven : pl.veneerAt id1 off = none) :
-    twinRelocOk o1 o2 = true →
-    (match o1 with | none => wElf == w0 | some r => Carbon.ObjLink.singleRelocRealizesWord id1 pl pc off w0 wElf r) =
-    (match o2 with | none => wElf == w0 | some r => Carbon.ObjLink.singleRelocRealizesWord id2 (twinPl pl) pc off w0 wElf r) := by
-  intro hok; cases o1 <;> cases o2 <;> simp only [twinRelocOk] at hok ⊢
-  · contradiction
-  · contradiction
-  · rename_i r1 r2; simp only [Bool.and_eq_true, beq_iff_eq] at hok; rcases hok with ⟨⟨⟨⟨hk1, ha1⟩, hk2⟩, ha2⟩, htgt⟩
-    unfold Carbon.ObjLink.singleRelocRealizesWord; rw [hk1, hk2, ha1, ha2, hven]; dsimp only [twinPl]
-    rcases rt1 : r1.target with ⟨idA, offA⟩ | ⟨s1, w1⟩ <;>
-      rcases rt2 : r2.target with ⟨idB, offB⟩ | ⟨s2, w2⟩ <;> rw [rt1, rt2] at htgt <;> try simp at htgt
-    cases w1 <;> cases w2 <;> simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at htgt <;> try contradiction
-    rcases htgt with ⟨rfl, hne⟩
-    simp [Carbon.ObjLink.LinkPlacement.isUndefWeakTarget, Carbon.ObjLink.LinkPlacement.resolveTarget,
-      Carbon.ObjLink.LinkPlacement.targetBase, beq_eq_false_iff_ne.mpr hne]
-
-private theorem twinWords_realizes_eq (a1 a2 : CodeAtom) (pl : LinkPlacement) (hno_ven : ∀ off, pl.veneerAt a1.id off = none) (base : BitVec 64) :
-    ∀ (n off : Nat) (r1 r2 : List (BitVec 8)), twinWordsOk a1 a2 n off = true →
-      Carbon.ObjLink.codeAtomRealizesWords a1 pl base n off r1 r2 = Carbon.ObjLink.codeAtomRealizesWords a2 (twinPl pl) base n off r1 r2
-  | 0, _, _, _, _ => rfl
-  | 1, off, _, _, hok => by simp only [twinWordsOk] at hok; exact twinWord_realizes_eq a2.id (hno_ven off) hok
-  | k + 2, off, r1, r2, hok => by
-    simp only [twinWordsOk] at hok; simp only [Carbon.ObjLink.codeAtomRealizesWords]
-    cases had1 : Carbon.ObjLink.relaxableAdrpAddAt a1 off <;>
-      cases had2 : Carbon.ObjLink.relaxableAdrpAddAt a2 off <;> simp only [had1, had2] at hok ⊢ <;> try contradiction
-    cases hg1 : Carbon.ObjLink.relaxableGotPairAt a1 off <;>
-      cases hg2 : Carbon.ObjLink.relaxableGotPairAt a2 off <;> simp only [hg1, hg2] at hok ⊢ <;> try contradiction
-    cases ht1 : Carbon.ObjLink.relaxableTlsIePairAt a1 off <;>
-      cases ht2 : Carbon.ObjLink.relaxableTlsIePairAt a2 off <;> simp only [ht1, ht2, Bool.and_eq_true] at hok ⊢ <;> try contradiction
-    exact congr (congrArg (· && ·) (twinWord_realizes_eq a2.id (hno_ven off) hok.1))
-      (twinWords_realizes_eq a1 a2 pl hno_ven base (k + 1) (off + 4) (List.drop 4 r1) (List.drop 4 r2) hok.2)
-
-set_option maxRecDepth 4096 in
-private theorem fg_twin_loaded {pl : LinkPlacement} (hpl : CliStoresPlacement pl) :
-    CodeAtomLoaded cliFinishGrowAtom pl ⊢ CodeAtomLoaded stdFinishGrowAtom (twinPl pl) := by
-  have haddr : pl.atomAddr cliFinishGrowAtom.id = (twinPl pl).atomAddr stdFinishGrowAtom.id := (twinPl_addr_fg pl).symm
-  have hbytes : cliFinishGrowAtom.bytes = stdFinishGrowAtom.bytes := rfl
-  have halign : cliFinishGrowAtom.align = stdFinishGrowAtom.align := rfl
-  have hrel2 : stdFinishGrowAtom.relocs.all (fun r => r.offset % 4 == 0 && decide (r.offset + 4 ≤ stdFinishGrowAtom.bytes.length)) = true := by decide
-  have hwords : twinWordsOk cliFinishGrowAtom stdFinishGrowAtom (cliFinishGrowAtom.bytes.length / 4) 0 = true := by decide
-  unfold CodeAtomLoaded; apply sepExists_elim; intro slice; apply pure_sepConj_elim_left; intro hreal1
-  have hreal2 : Carbon.ObjLink.codeAtomRealizesSlice stdFinishGrowAtom (twinPl pl) slice = true := by
-    unfold Carbon.ObjLink.codeAtomRealizesSlice at hreal1 ⊢; simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hreal1 ⊢
-    rcases hreal1 with ⟨⟨⟨⟨⟨hm4, hsl⟩, hal⟩, hbnd⟩, _⟩, hw1⟩; have hw2 := hw1
-    rw [twinWords_realizes_eq cliFinishGrowAtom stdFinishGrowAtom pl (hpl.no_veneers cliFinishGrowAtom.id)
-        (pl.atomAddr cliFinishGrowAtom.id) (cliFinishGrowAtom.bytes.length / 4) 0 cliFinishGrowAtom.bytes slice hwords, haddr, hbytes] at hw2
-    rw [hbytes] at hm4 hsl; rw [haddr, halign] at hal; rw [haddr, hbytes] at hbnd; exact ⟨⟨⟨⟨⟨hm4, hsl⟩, hal⟩, hbnd⟩, hrel2⟩, hw2⟩
-  rw [haddr]; exact Entails.trans (pure_sepConj_intro_left hreal2 Entails.rfl)
-    (sepExists_intro (fun s => ⌜Carbon.ObjLink.codeAtomRealizesSlice stdFinishGrowAtom (twinPl pl) s = true⌝ ∗
-      Carbon.codeAt ((twinPl pl).atomAddr stdFinishGrowAtom.id) s) slice)
+private def mkStoresDirAlloc {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
+    (hpl : CliStoresPlacement pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
+    CliAllocIface onExit pl ctx :=
+  CliAllocIface.ofMallocng m m.mallocStackNeed (Nat.max 64 m.reallocStackNeed) m.freeStackNeed
+    (fun pa sa => rust_alloc_in_runtime_ctx m pa sa hpl.runtime hrt hm)
+    (fun ptr bs oldReq pa sa => rust_realloc_in_runtime_ctx m ptr bs oldReq pa sa hpl.runtime hrt hm)
+    (fun ptr req pa sa => rust_dealloc_block_in_runtime_ctx m ptr req pa sa hpl.runtime hrt hm)
 
 private theorem stores_finish_grow_fresh_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (outPtr : BitVec 64) (physAvail slotsAvail : Nat)
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
-    AbiCallOk onExit (pl.atomAddr cliFinishGrowAtom.id) ctx (finishGrowFreshSpec m.Heap m.Block outPtr physAvail slotsAvail m.mallocStackNeed) := by
-  have hfg_code : ctx ⊢ CodeAtomLoaded cliFinishGrowAtom pl := Entails.trans hctx (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart1; sep_cancel)
-  rw [← twinPl_addr_fg pl]
-  exact finish_grow_fresh_atom_ok (twinMallocng m) outPtr physAvail slotsAvail m.mallocStackNeed (Entails.trans hfg_code (fg_twin_loaded hpl)) rfl rfl
-    (by rw [twinPl_sym pl]; exact rust_no_alloc_shim_in_runtime_ctx (onExit := onExit) (pl := pl) hpl.runtime hrt)
-    (by rw [twinPl_sym pl]; exact rust_alloc_in_runtime_ctx m physAvail slotsAvail hpl.runtime hrt hm)
+    AbiCallOk onExit (pl.atomAddr cliFinishGrowAtom.id) ctx (finishGrowFreshSpec m.Heap m.Block outPtr physAvail slotsAvail m.mallocStackNeed) :=
+  cli_finish_grow_fresh_code_gen_ok (mkStoresDirAlloc m hpl hrt hm) outPtr physAvail slotsAvail hpl.runtime hpl.no_veneers
+    (Entails.trans hctx (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart1; sep_cancel)) hrt
 
 private theorem stores_finish_grow_realloc_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
     (physAvail slotsAvail : Nat) (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
     AbiCallOk onExit (pl.atomAddr cliFinishGrowAtom.id) ctx
-      (finishGrowReallocSpec m.Heap m.Block outPtr oldPtr bs physAvail slotsAvail (Nat.max 64 m.reallocStackNeed)) := by
-  have hfg_code : ctx ⊢ CodeAtomLoaded cliFinishGrowAtom pl := Entails.trans hctx (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart1; sep_cancel)
-  rw [← twinPl_addr_fg pl]
-  exact finish_grow_realloc_atom_ok (twinMallocng m) outPtr oldPtr bs physAvail slotsAvail (Nat.max 64 m.reallocStackNeed)
-    (Entails.trans hfg_code (fg_twin_loaded hpl)) rfl
-    (fun oldReq => by rw [twinPl_sym pl]; exact rust_realloc_in_runtime_ctx m oldPtr bs oldReq physAvail slotsAvail hpl.runtime hrt hm)
+      (finishGrowReallocSpec m.Heap m.Block outPtr oldPtr bs physAvail slotsAvail (Nat.max 64 m.reallocStackNeed)) :=
+  cli_finish_grow_realloc_code_gen_ok (mkStoresDirAlloc m hpl hrt hm) outPtr oldPtr bs physAvail slotsAvail hpl.no_veneers
+    (Entails.trans hctx (by unfold CliStoresLoadedCtx CliStoresCodeCtxPart1; sep_cancel))
 
 theorem max_malloc_req_lt_pow63 : MAX_MALLOC_REQ < 2 ^ 63 := by decide
 

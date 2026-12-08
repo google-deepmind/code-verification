@@ -45,8 +45,7 @@ private def Runs {α : Type} (x : Traceful α) (tr : ExecTrace) (a : α) (tr' : 
   (x.run tr).1 = some a ∧ (x.run tr).2.val = tr'
 
 private theorem Runs.bind {α β : Type} {x : Traceful α} {f : α → Traceful β}
-    {tr tr1 tr2 : ExecTrace} {a : α} {b : β}
-    (h1 : Runs x tr a tr1) (h2 : Runs (f a) tr1 b tr2) :
+    {tr tr1 tr2 : ExecTrace} {a : α} {b : β} (h1 : Runs x tr a tr1) (h2 : Runs (f a) tr1 b tr2) :
     Runs (x >>= f) tr b tr2 := by
   obtain ⟨h1a, h1b⟩ := h1
   obtain ⟨h2a, h2b⟩ := h2
@@ -56,8 +55,7 @@ private theorem Runs.bind {α β : Type} {x : Traceful α} {f : α → Traceful 
   rw [hf] at h2a h2b; cases h2a; cases h2b
   refine ⟨?_, ?_⟩ <;> rw [Traceful.run_bind, hx] <;> dsimp only <;> rw [hf]
 
-private theorem Runs.pure {α : Type} (a : α) (tr : ExecTrace) :
-    Runs (Pure.pure a : Traceful α) tr a tr := ⟨rfl, rfl⟩
+private theorem Runs.pure {α : Type} (a : α) (tr : ExecTrace) : Runs (Pure.pure a : Traceful α) tr a tr := ⟨rfl, rfl⟩
 
 private theorem Runs.getEntry {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {i : Nat} {e : E}
     (h : tr.at? i = some e) : Runs (DY.getEntry i : Traceful E) tr e tr := ⟨h, rfl⟩
@@ -68,12 +66,10 @@ private theorem Runs.requireTracePredicate {p : ExecTrace → Bool} {tr : ExecTr
   simp only [Traceful.run_mk, h, ↓reduceIte]
   exact ⟨trivial, trivial⟩
 
-private def RunsOk {α : Type} (x : Traceful α) (tr : ExecTrace) (a : α) : Prop :=
-  (x.run tr).1 = some a
+private def RunsOk {α : Type} (x : Traceful α) (tr : ExecTrace) (a : α) : Prop := (x.run tr).1 = some a
 
 private theorem RunsOk.bind {α β : Type} {x : Traceful α} {f : α → Traceful β}
-    {tr tr1 : ExecTrace} {a : α} {b : β}
-    (h1 : Runs x tr a tr1) (h2 : RunsOk (f a) tr1 b) :
+    {tr tr1 : ExecTrace} {a : α} {b : β} (h1 : Runs x tr a tr1) (h2 : RunsOk (f a) tr1 b) :
     RunsOk (x >>= f) tr b := by
   obtain ⟨h1a, h1b⟩ := h1
   unfold RunsOk at h2 ⊢
@@ -83,8 +79,7 @@ private theorem RunsOk.bind {α β : Type} {x : Traceful α} {f : α → Tracefu
   exact h2
 
 /-- `Cli.KeyInDirs` is equivalent to `Cli.KeyInDir` for some participant. -/
-theorem keyInDirs_iff_exists_keyInDir (r : ProtocolSetup) (hne : r.alice ≠ r.bob)
-    (t : Cli.CliTurn) (k : HwBytes) :
+theorem keyInDirs_iff_exists_keyInDir (r : ProtocolSetup) (hne : r.alice ≠ r.bob) (t : Cli.CliTurn) (k : HwBytes) :
     Cli.KeyInDirs r t k ↔ ∃ p, Cli.KeyInDir r t p k := by
   have _ := hne
   unfold Cli.KeyInDirs LeakableSecret Cli.KeyInDir Cli.SetupDHSecret Cli.BobSetupDHSecret

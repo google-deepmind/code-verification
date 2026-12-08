@@ -245,6 +245,122 @@ theorem RelCoupled.evalDist_bind_le_sym {α β : Type} {R : α → β → Prop}
     _ = 𝒟[m5 >>= fin5] {true} + 𝒟[m5 >>= fun x => pure (bad5 x)] {true} +
         𝒟[m6 >>= fun x => pure (bad6 x)] {true} := by ac_rfl
 
+/-- Half-weighted symmetric `RelCoupled` bound when any non-bad disagreement arises from an abort
+    outputting a uniform bit (`𝒟[fin x] {true} = 1 / 2`). -/
+theorem RelCoupled.evalDist_bind_le_sym_half {α β : Type} {R : α → β → Prop}
+    {m5 : ProbComp α} {m6 : ProbComp β}
+    (h : RelCoupled R m5 m6)
+    (bad5 : α → Bool) (bad6 : β → Bool)
+    (fin5 : α → ProbComp Bool) (fin6 : β → ProbComp Bool)
+    (hFin : ∀ x5 x6, R x5 x6 →
+      𝒟[fin5 x5] {true} = 𝒟[fin6 x6] {true} ∨
+      ((bad5 x5 = true ∨ 𝒟[fin5 x5] {true} = (1 / 2 : ℝ≥0∞)) ∧
+       (bad6 x6 = true ∨ 𝒟[fin6 x6] {true} = (1 / 2 : ℝ≥0∞)))) :
+    𝒟[m5 >>= fin5] {true} ≤
+      𝒟[m6 >>= fin6] {true} +
+      (1 / 2 : ℝ≥0∞) * 𝒟[m5 >>= fun x => pure (bad5 x)] {true} +
+      (1 / 2 : ℝ≥0∞) * 𝒟[m6 >>= fun x => pure (bad6 x)] {true} ∧
+    𝒟[m6 >>= fin6] {true} ≤
+      𝒟[m5 >>= fin5] {true} +
+      (1 / 2 : ℝ≥0∞) * 𝒟[m5 >>= fun x => pure (bad5 x)] {true} +
+      (1 / 2 : ℝ≥0∞) * 𝒟[m6 >>= fun x => pure (bad6 x)] {true} := by
+  let half : ℝ≥0∞ := 1 / 2
+  have hHalfAdd : half + half = 1 := by
+    change (1 : ℝ≥0∞) / 2 + 1 / 2 = 1
+    rw [one_div]
+    exact ENNReal.inv_two_add_inv_two
+  have hSubHalf : ∀ {x : ℝ≥0∞}, x ≤ 1 → x - half ≤ half := fun hx =>
+    tsub_le_iff_right.mpr (hx.trans_eq hHalfAdd.symm)
+  have hConstMul : ∀ {γ : Type} (mc : ProbComp γ) (g : γ → ℝ≥0∞),
+      probExpect mc (fun x => half * g x) = half * probExpect mc g := by
+    intro γ mc g
+    let _ : MeasurableSpace γ := ⊤
+    have _ : DiscreteMeasurableSpace γ := ⟨fun _ => trivial⟩
+    unfold probExpect
+    exact MeasureTheory.lintegral_const_mul half Measurable.of_discrete
+  have h1 : ∀ {γ δ : Type} {R' : γ → δ → Prop} {mc5 : ProbComp γ} {mc6 : ProbComp δ}
+      (hc : RelCoupled R' mc5 mc6) (b5 : γ → Bool) (b6 : δ → Bool)
+      (f5 : γ → ProbComp Bool) (f6 : δ → ProbComp Bool)
+      (hf : ∀ x5 x6, R' x5 x6 →
+        𝒟[f5 x5] {true} = 𝒟[f6 x6] {true} ∨
+        ((b5 x5 = true ∨ 𝒟[f5 x5] {true} = half) ∧ (b6 x6 = true ∨ 𝒟[f6 x6] {true} = half))),
+      𝒟[mc5 >>= f5] {true} ≤
+        𝒟[mc6 >>= f6] {true} +
+        half * 𝒟[mc5 >>= fun x => pure (b5 x)] {true} +
+        half * 𝒟[mc6 >>= fun x => pure (b6 x)] {true} := by
+    intro γ δ R' mc5 mc6 hc b5 b6 f5 f6 hf
+    rw [evalDist_bind_true_eq_probExpect_comp mc5 f5,
+        evalDist_bind_true_eq_probExpect_comp mc6 f6,
+        evalDist_bind_true_eq_probExpect_comp mc5 (fun x => pure (b5 x)),
+        evalDist_bind_true_eq_probExpect_comp mc6 (fun x => pure (b6 x)),
+        ← hConstMul mc5, ← hConstMul mc6]
+    let w5 : γ → ℝ≥0∞ := fun x5 => if b5 x5 then 𝒟[f5 x5] {true} - half else 𝒟[f5 x5] {true}
+    let w6 : δ → ℝ≥0∞ := fun x6 => if b6 x6 then 𝒟[f6 x6] {true} + half else 𝒟[f6 x6] {true}
+    have hLe5 : probExpect mc5 (fun x => 𝒟[f5 x] {true}) ≤
+        probExpect mc5 w5 + probExpect mc5 (fun x => half * 𝒟[(pure (b5 x) : ProbComp Bool)] {true}) := by
+      refine probExpect_add_le_fg mc5 _ _ _ (fun x5 => ?_)
+      dsimp only [w5]
+      cases b5 x5
+      · simp
+      · simp only [↓reduceIte, evalDist_pure, Measure.dirac_apply_of_mem (Set.mem_singleton true),
+          mul_one]
+        exact le_tsub_add
+    have hMid : probExpect mc5 w5 ≤ probExpect mc6 w6 := by
+      refine hc.le_left w5 w6 (fun x5 x6 hR => ?_)
+      dsimp only [w5, w6]
+      have hle1 : 𝒟[f5 x5] {true} ≤ 1 := MeasureTheory.prob_le_one
+      rcases hf x5 x6 hR with hEq | ⟨h5, h6⟩
+      · split_ifs
+        · exact (tsub_le_self.trans_eq hEq).trans le_self_add
+        · exact tsub_le_self.trans_eq hEq
+        · exact hEq.le.trans le_self_add
+        · exact hEq.le
+      · cases hb5 : b5 x5 <;> cases hb6 : b6 x6
+        · rcases h5 with h5 | h5
+          · simp [hb5] at h5
+          · rcases h6 with h6 | h6
+            · simp [hb6] at h6
+            · simp [h5, h6]
+        · rcases h5 with h5 | h5
+          · simp [hb5] at h5
+          · simp [h5]
+        · rcases h6 with h6 | h6
+          · simp [hb6] at h6
+          · simp only [↓reduceIte, Bool.false_eq_true, h6]
+            exact hSubHalf hle1
+        · simp only [↓reduceIte]
+          exact (hSubHalf hle1).trans le_add_self
+    have hLe6 : probExpect mc6 w6 ≤
+        probExpect mc6 (fun x => 𝒟[f6 x] {true}) +
+        probExpect mc6 (fun x => half * 𝒟[(pure (b6 x) : ProbComp Bool)] {true}) := by
+      refine probExpect_add_le_fg mc6 _ _ _ (fun x6 => ?_)
+      dsimp only [w6]
+      cases b6 x6 <;> simp
+    calc probExpect mc5 (fun x => 𝒟[f5 x] {true})
+        ≤ probExpect mc5 w5 + probExpect mc5 (fun x => half * 𝒟[(pure (b5 x) : ProbComp Bool)] {true}) :=
+          hLe5
+      _ ≤ probExpect mc6 w6 + probExpect mc5 (fun x => half * 𝒟[(pure (b5 x) : ProbComp Bool)] {true}) :=
+          add_le_add_left hMid _
+      _ ≤ (probExpect mc6 (fun x => 𝒟[f6 x] {true}) +
+           probExpect mc6 (fun x => half * 𝒟[(pure (b6 x) : ProbComp Bool)] {true})) +
+          probExpect mc5 (fun x => half * 𝒟[(pure (b5 x) : ProbComp Bool)] {true}) :=
+          add_le_add_left hLe6 _
+      _ = probExpect mc6 (fun x => 𝒟[f6 x] {true}) +
+          probExpect mc5 (fun x => half * 𝒟[(pure (b5 x) : ProbComp Bool)] {true}) +
+          probExpect mc6 (fun x => half * 𝒟[(pure (b6 x) : ProbComp Bool)] {true}) := by ac_rfl
+  refine ⟨h1 h bad5 bad6 fin5 fin6 hFin, ?_⟩
+  have h2 := h1 h.symm bad6 bad5 fin6 fin5 (fun x6 x5 hR => by
+    rcases hFin x5 x6 hR with hEq | ⟨h5, h6⟩
+    · exact Or.inl hEq.symm
+    · exact Or.inr ⟨h6, h5⟩)
+  calc 𝒟[m6 >>= fin6] {true}
+      ≤ 𝒟[m5 >>= fin5] {true} +
+        half * 𝒟[m6 >>= fun x => pure (bad6 x)] {true} +
+        half * 𝒟[m5 >>= fun x => pure (bad5 x)] {true} := h2
+    _ = 𝒟[m5 >>= fin5] {true} +
+        half * 𝒟[m5 >>= fun x => pure (bad5 x)] {true} +
+        half * 𝒟[m6 >>= fun x => pure (bad6 x)] {true} := by ac_rfl
+
 /-- Step-by-step `simulateQ` coupling under `RelCoupled` with sticky stop predicates
     `stop5 : St5 → Bool` and `stop6 : St6 → Bool` (`bad ∨ abort` in each world). -/
 theorem simulateQ_relCoupled_or_stop

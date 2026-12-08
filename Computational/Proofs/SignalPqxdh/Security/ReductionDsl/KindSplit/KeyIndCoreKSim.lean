@@ -751,104 +751,64 @@ private theorem shcr1KeyActivePostC_wk_eval (S : Setup) (K : ℕ)
   cases t with
   | initiateOPK u i bu => exact False.elim (h1 u i bu rfl)
   | initiateNoOPK u i bu => exact False.elim (h2 u i bu rfl)
-  | initPrin u =>
-      dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
-        _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
-        Comp.eval, v, Expr.eval, Env.get]
-      exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g =>
-        initPrin1KeyB K g (Var.zero : Var [.nat, shcrStTy] .nat)) _ _ rfl rfl rfl rfl
-  | corruptIK u =>
-      dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
-        _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
-        Comp.eval, v, Expr.eval, Env.get]
-      exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g =>
-        corruptB K g (Var.zero : Var [.nat, shcrStTy] .nat)) _ _ rfl rfl rfl rfl
-  | genSPK u j =>
-      dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
-        _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
-        Comp.eval, v, Expr.eval, Env.get]
-      exact arm2_wk_eval (shcrActiveGenSpkB S K
-        (Γ₁ := [shcrStTy]) (Γ₂ := [.prod .nat .nat, shcrStTy]) .zero .zero) _ _ rfl rfl rfl rfl
-  | genOPK u j o =>
-      dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
-        _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
-        Comp.eval, v, Expr.eval, Env.get]
-      exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g =>
-        genOpkB K g (Var.zero : Var [.prod .nat (.prod .nat .nat), shcrStTy] _)) _ _ rfl rfl rfl rfl
-  | acceptOPK k j o hdr =>
-      conv_lhs =>
-        dsimp only [shcr1KeyActivePostC]
-        rw [caseSumV_inr_eval _ _ _ rfl]
-        dsimp only [shcrActivePostTailC]
-        rw [caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl,
-            caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl,
-            caseSumV_inr_eval _ _ _ rfl, caseSumV_inl_eval _ _ _ rfl]
-      conv_rhs =>
-        dsimp only [shcr1KeyActivePostC]
-        rw [caseSumV_inr_eval _ _ _ rfl]
-        dsimp only [shcrActivePostTailC]
-        rw [caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl,
-            caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl,
-            caseSumV_inr_eval _ _ _ rfl, caseSumV_inl_eval _ _ _ rfl]
-      exact shcrAcceptB_wk_eval S K true _ _ rfl rfl
-  | acceptNoOPK k j l hdr =>
-      conv_lhs =>
-        dsimp only [shcr1KeyActivePostC]
-        rw [caseSumV_inr_eval _ _ _ rfl]
-        dsimp only [shcrActivePostTailC]
-        rw [caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl,
-            caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl,
-            caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl,
-            caseSumV_inl_eval _ _ _ rfl]
-      conv_rhs =>
-        dsimp only [shcr1KeyActivePostC]
-        rw [caseSumV_inr_eval _ _ _ rfl]
-        dsimp only [shcrActivePostTailC]
-        rw [caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl,
-            caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl,
-            caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl,
-            caseSumV_inl_eval _ _ _ rfl]
-      exact shcrAcceptB_wk_eval S K false _ _ rfl rfl
-  | testSession sid =>
-      dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
-        _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
-        Comp.eval, v, Expr.eval, Env.get]
-      exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g =>
-        testB K g (Var.zero : Var [_root_.SignalPqxdh.LegacyCosted.sidT, shcrStTy] _))
-        _ _ rfl rfl rfl rfl
-  | roQuery sec =>
-      dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
-        _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
-        Comp.eval, v, Expr.eval, Env.get]
-      exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g =>
-        roB true K g (Var.zero : Var [_root_.SignalPqxdh.LegacyCosted.B 192, shcrStTy] _))
-        _ _ rfl rfl rfl rfl
+  | initPrin _ =>
+    dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
+      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc, Comp.eval, v, Expr.eval, Env.get]
+    exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g => initPrin1KeyB K g (Var.zero : Var [.nat,
+        shcrStTy] .nat)) _ _ rfl rfl rfl rfl
+  | corruptIK _ =>
+    dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
+      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc, Comp.eval, v, Expr.eval, Env.get]
+    exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g => corruptB K g (Var.zero : Var [.nat,
+        shcrStTy] .nat)) _ _ rfl rfl rfl rfl
+  | genSPK _ _ =>
+    dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
+      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc, Comp.eval, v, Expr.eval, Env.get]
+    exact arm2_wk_eval (shcrActiveGenSpkB S K (Γ₁ := [shcrStTy]) (Γ₂ := [.prod .nat .nat,
+        shcrStTy]) .zero .zero) _ _ rfl rfl rfl rfl
+  | genOPK _ _ _ =>
+    dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
+      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc, Comp.eval, v, Expr.eval, Env.get]
+    exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g => genOpkB K g
+        (Var.zero : Var [.prod .nat (.prod .nat .nat), shcrStTy] _)) _ _ rfl rfl rfl rfl
+  | acceptOPK _ _ _ _ =>
+    conv_lhs => dsimp only [shcr1KeyActivePostC]; rw [caseSumV_inr_eval _ _ _ rfl]; dsimp only [shcrActivePostTailC]; rw [caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inl_eval _ _ _ rfl]
+    conv_rhs => dsimp only [shcr1KeyActivePostC]; rw [caseSumV_inr_eval _ _ _ rfl]; dsimp only [shcrActivePostTailC]; rw [caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inl_eval _ _ _ rfl]
+    exact shcrAcceptB_wk_eval S K true _ _ rfl rfl
+  | acceptNoOPK _ _ _ _ =>
+    conv_lhs => dsimp only [shcr1KeyActivePostC]; rw [caseSumV_inr_eval _ _ _ rfl]; dsimp only [shcrActivePostTailC]; rw [caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inl_eval _ _ _ rfl]
+    conv_rhs => dsimp only [shcr1KeyActivePostC]; rw [caseSumV_inr_eval _ _ _ rfl]; dsimp only [shcrActivePostTailC]; rw [caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inr_eval _ _ _ rfl, caseSumV_inl_eval _ _ _ rfl]
+    exact shcrAcceptB_wk_eval S K false _ _ rfl rfl
+  | testSession _ =>
+    dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
+      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc, Comp.eval, v, Expr.eval, Env.get]
+    exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g => testB K g
+        (Var.zero : Var [_root_.SignalPqxdh.LegacyCosted.sidT, shcrStTy] _)) _ _ rfl rfl rfl rfl
+  | roQuery _ =>
+    dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
+      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc, Comp.eval, v, Expr.eval, Env.get]
+    exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g => roB true K g
+        (Var.zero : Var [_root_.SignalPqxdh.LegacyCosted.B 192, shcrStTy] _)) _ _ rfl rfl rfl rfl
   | revealDhSecrets =>
-      dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
-        _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
-        Comp.eval, v, Expr.eval, Env.get]
-      exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) (Δ := [.unit, shcrStTy]) .zero fun g =>
-        revealDhB true K g) _ _ rfl rfl rfl rfl
-  | revealSessionKey sid =>
-      dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
-        _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
-        Comp.eval, v, Expr.eval, Env.get]
-      exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g =>
-        revealB K g (Var.zero : Var [_root_.SignalPqxdh.LegacyCosted.sidT, shcrStTy] _))
-        _ _ rfl rfl rfl rfl
-  | registerKey sk =>
-      dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
-        _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
-        Comp.eval, v, Expr.eval, Env.get]
-      exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g =>
-        registerB g (Var.zero : Var [_root_.SignalPqxdh.LegacyCosted.B 32, shcrStTy] _))
-        _ _ rfl rfl rfl rfl
-  | revealSpkSk u j =>
-      dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
-        _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc,
-        Comp.eval, v, Expr.eval, Env.get]
-      exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g =>
-        revealSpkB K g (Var.zero : Var [.prod .nat .nat, shcrStTy] _)) _ _ rfl rfl rfl rfl
+    dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
+      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc, Comp.eval, v, Expr.eval, Env.get]
+    exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) (Δ := [.unit,
+        shcrStTy]) .zero fun g => revealDhB true K g) _ _ rfl rfl rfl rfl
+  | revealSessionKey _ =>
+    dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
+      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc, Comp.eval, v, Expr.eval, Env.get]
+    exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g => revealB K g
+        (Var.zero : Var [_root_.SignalPqxdh.LegacyCosted.sidT, shcrStTy] _)) _ _ rfl rfl rfl rfl
+  | registerKey _ =>
+    dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
+      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc, Comp.eval, v, Expr.eval, Env.get]
+    exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g => registerB g
+        (Var.zero : Var [_root_.SignalPqxdh.LegacyCosted.B 32, shcrStTy] _)) _ _ rfl rfl rfl rfl
+  | revealSpkSk _ _ =>
+    dsimp only [shcr1KeyActivePostC, shcrActivePostTailC, caseSumV,
+      _root_.SignalPqxdh.LegacyCosted.keyIndCodec, _root_.SignalPqxdh.LegacyCosted.keyIndQenc, Comp.eval, v, Expr.eval, Env.get]
+    exact arm2_wk_eval (onBase (Γ₁ := [shcrStTy]) .zero fun g => revealSpkB K g (Var.zero : Var [.prod .nat .nat,
+        shcrStTy] _)) _ _ rfl rfl rfl rfl
 
 private theorem wrapInl_pre_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
     {A : Ty pqAtomicSig}
@@ -961,74 +921,24 @@ private theorem shcr_hPre (S : Setup) (b : QueryBudget)
   dsimp only [shcr1KeyKindHandlePreC, shcrKindHandlePreC, ite_true]
   rw [dispatchKeyIndQ_eval]
   cases t with
-  | initPrin u =>
-      apply wrapInl_pre_sim S b c
-      · intro _ _ _ h; cases h
-      · intro _ _ _ h; cases h
-      · exact shcrInitPrinArm_sim S b c sK u hInv hBound
-  | corruptIK u =>
-      apply wrapInl_pre_sim S b c
-      · intro _ _ _ h; cases h
-      · intro _ _ _ h; cases h
-      · exact shcrCorruptArm_sim S b c sK u hInv hBound
-  | genSPK u j =>
-      apply wrapInl_pre_sim S b c
-      · intro _ _ _ h; cases h
-      · intro _ _ _ h; cases h
-      · exact shcrGenSpkArm_sim S b c sK u j hInv hBound
-  | genOPK u j o =>
-      apply wrapInl_pre_sim S b c
-      · intro _ _ _ h; cases h
-      · intro _ _ _ h; cases h
-      · exact shcrGenOpkArm_sim S b c sK u j o hInv hBound
+  | initPrin u => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrInitPrinArm_sim S b c sK u hInv hBound)
+  | corruptIK u => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrCorruptArm_sim S b c sK u hInv hBound)
+  | genSPK u j => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrGenSpkArm_sim S b c sK u j hInv hBound)
+  | genOPK u j o => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrGenOpkArm_sim S b c sK u j o hInv hBound)
   | initiateOPK u i bu =>
-      have h := shcrInitOpkArmPre_sim S b c sK u i bu hInv hBound
-      exact ⟨h.1, fun vOut sK₁ hm => h.2.1 (vOut, sK₁) hm,
-        fun cOut pK sK₁ hm => h.2.2 (cOut, pK, sK₁) hm⟩
+    have h := shcrInitOpkArmPre_sim S b c sK u i bu hInv hBound
+    exact ⟨h.1, fun vOut sK₁ hm => h.2.1 (vOut, sK₁) hm, fun cOut pK sK₁ hm => h.2.2 (cOut, pK, sK₁) hm⟩
   | initiateNoOPK u i bu =>
-      have h := shcrInitNoOpkArmPre_sim S b c sK u i bu hInv hBound
-      exact ⟨h.1, fun vOut sK₁ hm => h.2.1 (vOut, sK₁) hm,
-        fun cOut pK sK₁ hm => h.2.2 (cOut, pK, sK₁) hm⟩
-  | acceptOPK k j o hdr =>
-      apply wrapInl_pre_sim S b c
-      · intro _ _ _ h; cases h
-      · intro _ _ _ h; cases h
-      · exact shcrAccOpkArmPost_sim S b c sK k j o hdr hInv hBound
-  | acceptNoOPK k j l hdr =>
-      apply wrapInl_pre_sim S b c
-      · intro _ _ _ h; cases h
-      · intro _ _ _ h; cases h
-      · exact shcrAccNoOpkArmPost_sim S b c sK k j l hdr hInv hBound
-  | testSession sid =>
-      apply wrapInl_pre_sim S b c
-      · intro _ _ _ h; cases h
-      · intro _ _ _ h; cases h
-      · exact shcrTestArm_sim S b c sK sid hInv hBound
-  | roQuery sec =>
-      apply wrapInl_pre_sim S b c
-      · intro _ _ _ h; cases h
-      · intro _ _ _ h; cases h
-      · exact shcrRoArmK_sim S b c sK sec hInv hBound
-  | revealDhSecrets =>
-      apply wrapInl_pre_sim S b c
-      · intro _ _ _ h; cases h
-      · intro _ _ _ h; cases h
-      · exact shcrRevDhArm_sim S b c sK hInv hBound
-  | revealSessionKey sid =>
-      apply wrapInl_pre_sim S b c
-      · intro _ _ _ h; cases h
-      · intro _ _ _ h; cases h
-      · exact shcrRevSessArm_sim S b c sK sid hInv hBound
-  | registerKey sk =>
-      apply wrapInl_pre_sim S b c
-      · intro _ _ _ h; cases h
-      · intro _ _ _ h; cases h
-      · exact shcrRegKeyArm_sim S b c sK sk hInv hBound
-  | revealSpkSk u j =>
-      apply wrapInl_pre_sim S b c
-      · intro _ _ _ h; cases h
-      · intro _ _ _ h; cases h
-      · exact shcrRevSpkArm_sim S b c sK u j hInv hBound
+    have h := shcrInitNoOpkArmPre_sim S b c sK u i bu hInv hBound
+    exact ⟨h.1, fun vOut sK₁ hm => h.2.1 (vOut, sK₁) hm, fun cOut pK sK₁ hm => h.2.2 (cOut, pK, sK₁) hm⟩
+  | acceptOPK k j o hdr => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrAccOpkArmPost_sim S b c sK k j o hdr hInv hBound)
+  | acceptNoOPK k j l hdr => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrAccNoOpkArmPost_sim S b c sK k j l hdr hInv hBound)
+  | testSession sid => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrTestArm_sim S b c sK sid hInv hBound)
+  | roQuery sec => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrRoArmK_sim S b c sK sec hInv hBound)
+  | revealDhSecrets => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrRevDhArm_sim S b c sK hInv hBound)
+  | revealSessionKey sid => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrRevSessArm_sim S b c sK sid hInv hBound)
+  | registerKey sk => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrRegKeyArm_sim S b c sK sk hInv hBound)
+  | revealSpkSk u j => exact wrapInl_pre_sim S b c _ _ _ _ (by rintro _ _ _ ⟨⟩) (by rintro _ _ _ ⟨⟩) (shcrRevSpkArm_sim S b c sK u j hInv hBound)
 
 /-- Two-stage forgetful step simulation from `shcrKeyInd1KeyKindAtomicProg S b` to
 `shcrKeyInd1KeyActiveAtomicProg S b`. -/

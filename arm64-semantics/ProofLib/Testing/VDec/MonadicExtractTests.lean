@@ -20,7 +20,7 @@ import ProofLib.Sep.Tactics
 End-to-end verification suite exercising `arm64-decompile --mode fn --emit-monadic` on real
 `clang --target=aarch64-linux-gnu -g -O2 -ffunction-sections -fno-stack-protector
 -mno-omit-leaf-frame-pointer -fno-omit-frame-pointer -c` compiled AArch64 `CodeAtom`s, ending in
-`Carbon.AbiCallOk` with strict `[propext, Classical.choice, Quot.sound]` axiom pins:
+`AtomSep.AbiCallOk` with strict `[propext, Classical.choice, Quot.sound]` axiom pins:
 
 1. **Scenario 1 — Call-Free Escaped Stack `alloca` (`widget_stack_table`, 21 insns)**:
    Dynamically indexed local stack array `uint64_t buf[4]` (`fn.allocas = [32]`, rejected by
@@ -33,13 +33,13 @@ End-to-end verification suite exercising `arm64-decompile --mode fn --emit-monad
 3. **Scenario 3 — Cyclic Loop Calling a Callee (`widget_loop_call`, 11 insns)**:
    Arbitrary-trip-count loop invoking external callee `BL ext_step` `n` times, lifted as a cyclic
    fuel-indexed SCC via `--emit-monadic` and proved by induction on `n` over `MProgOk` all the way
-   to `Carbon.AbiCallOk`.
+   to `AtomSep.AbiCallOk`.
 4. **Scenario 4 — `Op.undef64` → `MProg.undef64` Extraction & Soundness (`undefMaskIR`)**:
    Extracts an `IRFn` containing `.undef64` (dead on one branch, masked away with `&&& 0#64` on the
    other) to `MProg.undef64M`, proves `MProgOk` via `MProgOk.undef64`, and lifts to `IRFnOk`.
 5. **Scenario 5 — Full AAPCS64 `argCount = 7` & `argCount = 8` (`sum7Atom`, `sum8Atom`)**:
    End-to-end 7- and 8-argument (`x0..x6`, `x0..x7`) decompilation, `irFnOk_abi7`/`irFnOk_abi8`,
-   and `liftFnAtom_monadic_abi7`/`liftFnAtom_monadic_abi8` to `Carbon.AbiCallOk`.
+   and `liftFnAtom_monadic_abi7`/`liftFnAtom_monadic_abi8` to `AtomSep.AbiCallOk`.
 -/
 
 public section
@@ -48,7 +48,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.MonadicExtract
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract
 
 /-! ## Shared Pure `RWRegion` Word-Aligned Stack-Buffer Helpers -/
 
@@ -61,11 +61,11 @@ private abbrev words4Bytes (w0 w1 w2 w3 : BitVec 64) : List (BitVec 8) :=
 
 private theorem words2Bytes_length (w0 w1 : BitVec 64) :
     (words2Bytes w0 w1).length = 16 := by
-  simp [words2Bytes, Carbon.Pure.leBytes64_length]
+  simp [words2Bytes, AtomSep.Pure.leBytes64_length]
 
 private theorem words4Bytes_length (w0 w1 w2 w3 : BitVec 64) :
     (words4Bytes w0 w1 w2 w3).length = 32 := by
-  simp [words4Bytes, words2Bytes, Carbon.Pure.leBytes64_length]
+  simp [words4Bytes, words2Bytes, AtomSep.Pure.leBytes64_length]
 
 private theorem drop_append_eq {α : Type} (l1 l2 : List α) {n : Nat} (h : l1.length = n) :
     (l1 ++ l2).drop n = l2 := by
@@ -116,7 +116,7 @@ private theorem writeRWRegions_half32_hi (base w0 w1 w2 w3 : BitVec 64) (rest : 
       some (RWRegion.init base (words4Bytes w0 w1 w2 w3) :: rest) := by
   rw [add_ofInt_zero]
   have hlen1 : ((words2Bytes w0 w1).map some).length = 16 := by
-    simp [words2Bytes, Carbon.Pure.leBytes64_length]
+    simp [words2Bytes, AtomSep.Pure.leBytes64_length]
   have hlen2 : (words2Bytes w2 w3).length = 16 := words2Bytes_length w2 w3
   have hoff : (base + 0x10#64 - base).toNat = 16 := by
     rw [sub_add_toNat]; rfl
@@ -127,7 +127,7 @@ private theorem writeRWRegions_half32_hi (base w0 w1 w2 w3 : BitVec 64) (rest : 
       (words2Bytes w0 w1).map some := take_append_eq _ _ hlen1
   have hdrop : ((words2Bytes w0 w1).map some ++ List.replicate 16 none).drop 32 = [] := by
     rw [List.drop_eq_nil_iff]
-    simp [words2Bytes, Carbon.Pure.leBytes64_length]
+    simp [words2Bytes, AtomSep.Pure.leBytes64_length]
   rw [htake, hdrop, List.append_nil]
   simp only [words4Bytes, List.map_append]
 
@@ -137,8 +137,8 @@ private theorem readStateMem_init16_w0 (ro : List ReadRegion) (base w0 w1 : BitV
       some (Arm64.leBytes64 w0) := by
   rw [add_ofInt_zero]
   have hlen : ((Arm64.leBytes64 w0).map some ++ (Arm64.leBytes64 w1).map some).length = 16 := by
-    simp [Carbon.Pure.leBytes64_length]
-  have hl0 : ((Arm64.leBytes64 w0).map some).length = 8 := by simp [Carbon.Pure.leBytes64_length]
+    simp [AtomSep.Pure.leBytes64_length]
+  have hl0 : ((Arm64.leBytes64 w0).map some).length = 8 := by simp [AtomSep.Pure.leBytes64_length]
   simp only [RWRegion.init, readStateMem, readRWRegions, MemWidth.bytes, BitVec.sub_self,
     BitVec.toNat_zero, words2Bytes, List.map_append, hlen, show 0 + 8 ≤ 16 by decide,
     decide_true, ↓reduceIte, readOptSlice, List.drop_zero]
@@ -146,23 +146,23 @@ private theorem readStateMem_init16_w0 (ro : List ReadRegion) (base w0 w1 : BitV
 
 private theorem readOptSlice_words4_0 (w0 w1 w2 w3 : BitVec 64) :
     readOptSlice ((words4Bytes w0 w1 w2 w3).map some) 0 8 = (Arm64.leBytes64 w0).map some := by
-  have h0 : ((Arm64.leBytes64 w0).map some).length = 8 := by simp [Carbon.Pure.leBytes64_length]
+  have h0 : ((Arm64.leBytes64 w0).map some).length = 8 := by simp [AtomSep.Pure.leBytes64_length]
   simp only [readOptSlice, words4Bytes, words2Bytes, List.map_append, List.append_assoc,
     List.drop_zero]
   exact take_append_eq _ _ h0
 
 private theorem readOptSlice_words4_1 (w0 w1 w2 w3 : BitVec 64) :
     readOptSlice ((words4Bytes w0 w1 w2 w3).map some) 8 8 = (Arm64.leBytes64 w1).map some := by
-  have h0 : ((Arm64.leBytes64 w0).map some).length = 8 := by simp [Carbon.Pure.leBytes64_length]
-  have h1 : ((Arm64.leBytes64 w1).map some).length = 8 := by simp [Carbon.Pure.leBytes64_length]
+  have h0 : ((Arm64.leBytes64 w0).map some).length = 8 := by simp [AtomSep.Pure.leBytes64_length]
+  have h1 : ((Arm64.leBytes64 w1).map some).length = 8 := by simp [AtomSep.Pure.leBytes64_length]
   simp only [readOptSlice, words4Bytes, words2Bytes, List.map_append, List.append_assoc]
   rw [drop_append_eq _ _ h0, take_append_eq _ _ h1]
 
 private theorem readOptSlice_words4_2 (w0 w1 w2 w3 : BitVec 64) :
     readOptSlice ((words4Bytes w0 w1 w2 w3).map some) 16 8 = (Arm64.leBytes64 w2).map some := by
   have h01 : ((Arm64.leBytes64 w0).map some ++ (Arm64.leBytes64 w1).map some).length = 16 := by
-    simp [Carbon.Pure.leBytes64_length]
-  have h2 : ((Arm64.leBytes64 w2).map some).length = 8 := by simp [Carbon.Pure.leBytes64_length]
+    simp [AtomSep.Pure.leBytes64_length]
+  have h2 : ((Arm64.leBytes64 w2).map some).length = 8 := by simp [AtomSep.Pure.leBytes64_length]
   simp only [readOptSlice, words4Bytes, words2Bytes, List.map_append]
   rw [drop_append_eq _ _ h01, take_append_eq _ _ h2]
 
@@ -170,8 +170,8 @@ private theorem readOptSlice_words4_3 (w0 w1 w2 w3 : BitVec 64) :
     readOptSlice ((words4Bytes w0 w1 w2 w3).map some) 24 8 = (Arm64.leBytes64 w3).map some := by
   have h012 : (((Arm64.leBytes64 w0).map some ++ (Arm64.leBytes64 w1).map some) ++
       (Arm64.leBytes64 w2).map some).length = 24 := by
-    simp [Carbon.Pure.leBytes64_length]
-  have h3 : ((Arm64.leBytes64 w3).map some).length = 8 := by simp [Carbon.Pure.leBytes64_length]
+    simp [AtomSep.Pure.leBytes64_length]
+  have h3 : ((Arm64.leBytes64 w3).map some).length = 8 := by simp [AtomSep.Pure.leBytes64_length]
   have hre : (words4Bytes w0 w1 w2 w3).map some =
       (((Arm64.leBytes64 w0).map some ++ (Arm64.leBytes64 w1).map some) ++
         (Arm64.leBytes64 w2).map some) ++ (Arm64.leBytes64 w3).map some := by
@@ -221,10 +221,10 @@ private theorem readStateMem_words4_3 (ro : List ReadRegion) (base w0 w1 w2 w3 :
 private theorem writeRWRegions_words4_0 (base w0 w1 w2 w3 v : BitVec 64) (rest : List RWRegion) :
     writeRWRegions (RWRegion.init base (words4Bytes w0 w1 w2 w3) :: rest) base (Arm64.leBytes64 v) =
       some (RWRegion.init base (words4Bytes v w1 w2 w3) :: rest) := by
-  have h0 : ((Arm64.leBytes64 w0).map some).length = 8 := by simp [Carbon.Pure.leBytes64_length]
+  have h0 : ((Arm64.leBytes64 w0).map some).length = 8 := by simp [AtomSep.Pure.leBytes64_length]
   have hlen : ((words4Bytes w0 w1 w2 w3).map some).length = 32 := by simp
   simp only [RWRegion.init, writeRWRegions, BitVec.sub_self, BitVec.toNat_zero,
-    Carbon.Pure.leBytes64_length, hlen, show 0 + 8 ≤ 32 by decide, decide_true, ↓reduceIte,
+    AtomSep.Pure.leBytes64_length, hlen, show 0 + 8 ≤ 32 by decide, decide_true, ↓reduceIte,
     writeOptSlice, List.take_zero, List.nil_append, List.length_map, Nat.zero_add]
   have hdrop : ((words4Bytes w0 w1 w2 w3).map some).drop 8 =
       (Arm64.leBytes64 w1).map some ++ ((Arm64.leBytes64 w2).map some ++ (Arm64.leBytes64 w3).map some) := by
@@ -237,11 +237,11 @@ private theorem writeRWRegions_words4_1 (base w0 w1 w2 w3 v : BitVec 64) (rest :
     writeRWRegions (RWRegion.init base (words4Bytes w0 w1 w2 w3) :: rest) (base + 8#64) (Arm64.leBytes64 v) =
       some (RWRegion.init base (words4Bytes w0 v w2 w3) :: rest) := by
   have hoff : (base + 8#64 - base).toNat = 8 := by rw [sub_add_toNat]; rfl
-  have h0 : ((Arm64.leBytes64 w0).map some).length = 8 := by simp [Carbon.Pure.leBytes64_length]
+  have h0 : ((Arm64.leBytes64 w0).map some).length = 8 := by simp [AtomSep.Pure.leBytes64_length]
   have h01 : ((Arm64.leBytes64 w0).map some ++ (Arm64.leBytes64 w1).map some).length = 16 := by
-    simp [Carbon.Pure.leBytes64_length]
+    simp [AtomSep.Pure.leBytes64_length]
   have hlen : ((words4Bytes w0 w1 w2 w3).map some).length = 32 := by simp
-  simp only [RWRegion.init, writeRWRegions, hoff, Carbon.Pure.leBytes64_length, hlen,
+  simp only [RWRegion.init, writeRWRegions, hoff, AtomSep.Pure.leBytes64_length, hlen,
     show 8 + 8 ≤ 32 by decide, decide_true, ↓reduceIte, writeOptSlice, List.length_map]
   have htake : ((words4Bytes w0 w1 w2 w3).map some).take 8 = (Arm64.leBytes64 w0).map some := by
     simp only [words4Bytes, words2Bytes, List.map_append, List.append_assoc]
@@ -258,12 +258,12 @@ private theorem writeRWRegions_words4_2 (base w0 w1 w2 w3 v : BitVec 64) (rest :
       some (RWRegion.init base (words4Bytes w0 w1 v w3) :: rest) := by
   have hoff : (base + 16#64 - base).toNat = 16 := by rw [sub_add_toNat]; rfl
   have h01 : ((Arm64.leBytes64 w0).map some ++ (Arm64.leBytes64 w1).map some).length = 16 := by
-    simp [Carbon.Pure.leBytes64_length]
+    simp [AtomSep.Pure.leBytes64_length]
   have h012 : (((Arm64.leBytes64 w0).map some ++ (Arm64.leBytes64 w1).map some) ++
       (Arm64.leBytes64 w2).map some).length = 24 := by
-    simp [Carbon.Pure.leBytes64_length]
+    simp [AtomSep.Pure.leBytes64_length]
   have hlen : ((words4Bytes w0 w1 w2 w3).map some).length = 32 := by simp
-  simp only [RWRegion.init, writeRWRegions, hoff, Carbon.Pure.leBytes64_length, hlen,
+  simp only [RWRegion.init, writeRWRegions, hoff, AtomSep.Pure.leBytes64_length, hlen,
     show 16 + 8 ≤ 32 by decide, decide_true, ↓reduceIte, writeOptSlice, List.length_map]
   have htake : ((words4Bytes w0 w1 w2 w3).map some).take 16 =
       (Arm64.leBytes64 w0).map some ++ (Arm64.leBytes64 w1).map some := by
@@ -285,9 +285,9 @@ private theorem writeRWRegions_words4_3 (base w0 w1 w2 w3 v : BitVec 64) (rest :
   have hoff : (base + 24#64 - base).toNat = 24 := by rw [sub_add_toNat]; rfl
   have h012 : (((Arm64.leBytes64 w0).map some ++ (Arm64.leBytes64 w1).map some) ++
       (Arm64.leBytes64 w2).map some).length = 24 := by
-    simp [Carbon.Pure.leBytes64_length]
+    simp [AtomSep.Pure.leBytes64_length]
   have hlen : ((words4Bytes w0 w1 w2 w3).map some).length = 32 := by simp
-  simp only [RWRegion.init, writeRWRegions, hoff, Carbon.Pure.leBytes64_length, hlen,
+  simp only [RWRegion.init, writeRWRegions, hoff, AtomSep.Pure.leBytes64_length, hlen,
     show 24 + 8 ≤ 32 by decide, decide_true, ↓reduceIte, writeOptSlice, List.length_map]
   have hre : (words4Bytes w0 w1 w2 w3).map some =
       (((Arm64.leBytes64 w0).map some ++ (Arm64.leBytes64 w1).map some) ++
@@ -319,7 +319,7 @@ private theorem regsOfArgs_pair_x0 (a0 a1 : BitVec 64) :
 
 @[expose] def widget_stack_tableAtomId : AtomId := { unit := "p3_widgets", idx := 0 }
 
-@[expose] def widget_stack_tableAtom : Carbon.ObjLink.CodeAtom := {
+@[expose] def widget_stack_tableAtom : AtomSep.ObjLink.CodeAtom := {
   id := widget_stack_tableAtomId,
   debugName := ".text.widget_stack_table",
   bytes := [0xff#8, 0xc3#8, 0x00#8, 0xd1#8, 0xfd#8, 0x7b#8, 0x02#8, 0xa9#8, 0xfd#8, 0x83#8, 0x00#8, 0x91#8, 0x28#8, 0x00#8, 0x00#8, 0xca#8, 0x29#8, 0x00#8, 0x00#8, 0x8b#8, 0xe0#8, 0x07#8, 0x00#8, 0xa9#8, 0xe8#8, 0x27#8, 0x01#8, 0xa9#8, 0x48#8, 0x04#8, 0x40#8, 0x92#8, 0xea#8, 0x03#8, 0x00#8, 0x91#8, 0x49#8, 0x79#8, 0x68#8, 0xf8#8, 0xab#8, 0x0a#8, 0x80#8, 0x52#8, 0x4c#8, 0x04#8, 0x00#8, 0x11#8, 0x29#8, 0x01#8, 0x0b#8, 0xca#8, 0x49#8, 0x79#8, 0x28#8, 0xf8#8, 0x88#8, 0x05#8, 0x40#8, 0x92#8, 0x48#8, 0x79#8, 0x68#8, 0xf8#8, 0xe9#8, 0x03#8, 0x40#8, 0xf9#8, 0x20#8, 0x01#8, 0x08#8, 0x8b#8, 0xfd#8, 0x7b#8, 0x42#8, 0xa9#8, 0xff#8, 0xc3#8, 0x00#8, 0x91#8, 0xc0#8, 0x03#8, 0x5f#8, 0xd6#8],
@@ -328,7 +328,7 @@ private theorem regsOfArgs_pair_x0 (a0 a1 : BitVec 64) :
 
 @[expose] def widget_call_with_bufAtomId : AtomId := { unit := "p3_widgets", idx := 1 }
 
-@[expose] def widget_call_with_bufAtom : Carbon.ObjLink.CodeAtom := {
+@[expose] def widget_call_with_bufAtom : AtomSep.ObjLink.CodeAtom := {
   id := widget_call_with_bufAtomId,
   debugName := ".text.widget_call_with_buf",
   bytes := [0xff#8, 0x83#8, 0x00#8, 0xd1#8, 0xfd#8, 0x7b#8, 0x01#8, 0xa9#8, 0xfd#8, 0x43#8, 0x00#8, 0x91#8, 0xe0#8, 0x07#8, 0x00#8, 0xa9#8, 0xe0#8, 0x03#8, 0x00#8, 0x91#8, 0x41#8, 0x00#8, 0x80#8, 0x52#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8, 0xe8#8, 0x03#8, 0x40#8, 0xf9#8, 0x00#8, 0x01#8, 0x00#8, 0x8b#8, 0xfd#8, 0x7b#8, 0x41#8, 0xa9#8, 0xff#8, 0x83#8, 0x00#8, 0x91#8, 0xc0#8, 0x03#8, 0x5f#8, 0xd6#8],
@@ -337,7 +337,7 @@ private theorem regsOfArgs_pair_x0 (a0 a1 : BitVec 64) :
 
 @[expose] def widget_loop_callAtomId : AtomId := { unit := "p3_widgets", idx := 2 }
 
-@[expose] def widget_loop_callAtom : Carbon.ObjLink.CodeAtom := {
+@[expose] def widget_loop_callAtom : AtomSep.ObjLink.CodeAtom := {
   id := widget_loop_callAtomId,
   debugName := ".text.widget_loop_call",
   bytes := [0x41#8, 0x01#8, 0x00#8, 0xb4#8, 0xfd#8, 0x7b#8, 0xbe#8, 0xa9#8, 0xf3#8, 0x0b#8, 0x00#8, 0xf9#8, 0xfd#8, 0x03#8, 0x00#8, 0x91#8, 0xf3#8, 0x03#8, 0x01#8, 0xaa#8, 0x00#8, 0x00#8, 0x00#8, 0x94#8, 0x73#8, 0x06#8, 0x00#8, 0xf1#8, 0xc1#8, 0xff#8, 0xff#8, 0x54#8, 0xf3#8, 0x0b#8, 0x40#8, 0xf9#8, 0xfd#8, 0x7b#8, 0xc2#8, 0xa8#8, 0xc0#8, 0x03#8, 0x5f#8, 0xd6#8],
@@ -684,10 +684,10 @@ theorem widget_stack_tableMonadic_evalMProgPure
     simp only [hv10, show (0#64 <<< 3) = 0#64 by rfl, show BitVec.ofNat 64 ((0 + 1) % 4) = 1#64 by rfl,
       show (1#64 <<< 3) = 8#64 by rfl, BitVec.add_zero]
     rw [readStateMem_words4_0]; dsimp only
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64, writeRWRegions_words4_0]; dsimp only
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64, writeRWRegions_words4_0]; dsimp only
     rw [readStateMem_words4_1]; dsimp only
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64, readStateMem_words4_0]; dsimp only
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64]
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64, readStateMem_words4_0]; dsimp only
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64]
     exact ⟨RWRegion.init (ab 0) (words4Bytes (a ^^^ 0x55#64) b (b ^^^ a) (b + a)) :: rw,
       by simp only [widgetStackTableRef, hm], rfl⟩
   | 1 =>
@@ -695,10 +695,10 @@ theorem widget_stack_tableMonadic_evalMProgPure
     simp only [hv10, show (1#64 <<< 3) = 8#64 by rfl, show BitVec.ofNat 64 ((1 + 1) % 4) = 2#64 by rfl,
       show (2#64 <<< 3) = 16#64 by rfl]
     rw [readStateMem_words4_1]; dsimp only
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64, writeRWRegions_words4_1]; dsimp only
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64, writeRWRegions_words4_1]; dsimp only
     rw [readStateMem_words4_2]; dsimp only
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64, readStateMem_words4_0]; dsimp only
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64]
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64, readStateMem_words4_0]; dsimp only
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64]
     exact ⟨RWRegion.init (ab 0) (words4Bytes a (b ^^^ 0x55#64) (b ^^^ a) (b + a)) :: rw,
       by simp only [widgetStackTableRef, hm], rfl⟩
   | 2 =>
@@ -706,10 +706,10 @@ theorem widget_stack_tableMonadic_evalMProgPure
     simp only [hv10, show (2#64 <<< 3) = 16#64 by rfl, show BitVec.ofNat 64 ((2 + 1) % 4) = 3#64 by rfl,
       show (3#64 <<< 3) = 24#64 by rfl]
     rw [readStateMem_words4_2]; dsimp only
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64, writeRWRegions_words4_2]; dsimp only
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64, writeRWRegions_words4_2]; dsimp only
     rw [readStateMem_words4_3]; dsimp only
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64, readStateMem_words4_0]; dsimp only
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64]
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64, readStateMem_words4_0]; dsimp only
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64]
     exact ⟨RWRegion.init (ab 0) (words4Bytes a b ((b ^^^ a) ^^^ 0x55#64) (b + a)) :: rw,
       by simp only [widgetStackTableRef, hm], rfl⟩
   | 3 =>
@@ -717,14 +717,14 @@ theorem widget_stack_tableMonadic_evalMProgPure
     simp only [hv10, show (3#64 <<< 3) = 24#64 by rfl, show BitVec.ofNat 64 ((3 + 1) % 4) = 0#64 by rfl,
       show (0#64 <<< 3) = 0#64 by rfl, BitVec.add_zero]
     rw [readStateMem_words4_3]; dsimp only
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64, writeRWRegions_words4_3]; dsimp only
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64, writeRWRegions_words4_3]; dsimp only
     rw [readStateMem_words4_0]; dsimp only
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64]
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64]
     exact ⟨RWRegion.init (ab 0) (words4Bytes a b (b ^^^ a) ((b + a) ^^^ 0x55#64)) :: rw,
       by simp only [widgetStackTableRef, hm], rfl⟩
   | k + 4 => omega
 
-/-- End-to-end `Carbon.AbiCallOk` for the real Clang `-O2` binary `widget_stack_tableAtom`
+/-- End-to-end `AtomSep.AbiCallOk` for the real Clang `-O2` binary `widget_stack_tableAtom`
     (escaped 32-byte local stack array, call-free) proved with **zero separation logic** via
     `evalMProgPure` + `liftFnAtom_mprogPure_sound`. -/
 theorem widget_stack_table_abi_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -1018,15 +1018,15 @@ private theorem widget_call_with_buf_mprog_ok (pl : LinkPlacement) (mcs : Nat)
     simp only []
     refine MProgOk.readMem
       (readStateMem_init16_w0 [] (ab 0) (fBuf0 rb.x0 rb.x1) (fBuf1 rb.x0 rb.x1) []) ?_
-    rw [Carbon.Pure.word64OfBytesLE_leBytes64]
+    rw [AtomSep.Pure.word64OfBytesLE_leBytes64]
     refine MProgOk.ret_reclaim (ab := ab) (allocas := widget_call_with_bufIR.allocas) ?_ ?_
-    · exact ⟨rfl, by simp [words2Bytes, Carbon.Pure.leBytes64_length], trivial⟩
+    · exact ⟨rfl, by simp [words2Bytes, AtomSep.Pure.leBytes64_length], trivial⟩
     · simp only [widget_call_with_bufIR, List.length_singleton, List.drop_succ_cons, List.drop_zero,
         rwRegionsOwn, regionsOwn, sepConj_emp, abiCallPost, widgetCallWithBufAbiSpec,
         regsOfArgs_2_x0, regsOfArgs_2_x1]
       exact Entails.trans (pure_intro trivial) (bupd_intro _)
 
-/-- End-to-end `Carbon.AbiCallOk` for the real Clang `-O2` binary `widget_call_with_bufAtom`
+/-- End-to-end `AtomSep.AbiCallOk` for the real Clang `-O2` binary `widget_call_with_bufAtom`
     (16-byte escaped stack buffer + direct `BL ext_combine`), parameterized over ANY callee
     `AbiCallOk` satisfying `extCombineAbiSpec`. -/
 theorem widget_call_with_buf_abi_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -1594,7 +1594,7 @@ private theorem widget_loop_call_mprog_ok (pl : LinkPlacement) (mcs : Nat)
       widget_loop_callIR, sepConj_emp, hk]
     exact Entails.trans (pure_intro trivial) (bupd_intro _)
 
-/-- End-to-end `Carbon.AbiCallOk` for the real Clang `-O2` binary `widget_loop_callAtom`
+/-- End-to-end `AtomSep.AbiCallOk` for the real Clang `-O2` binary `widget_loop_callAtom`
     (cyclic loop invoking external `BL ext_step` `n` times), parameterized over ANY callee
     `AbiCallOk` satisfying `extStepAbiSpec`. -/
 theorem widget_loop_call_abi_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -1802,7 +1802,7 @@ private def sum7_blkBytes_0 : List (BitVec 8) :=
    0x00#8, 0x00#8, 0x06#8, 0x8b#8,
    0xc0#8, 0x03#8, 0x5f#8, 0xd6#8]
 
-@[expose] def sum7Atom : Carbon.ObjLink.CodeAtom := {
+@[expose] def sum7Atom : AtomSep.ObjLink.CodeAtom := {
   id := sum7AtomId,
   debugName := ".text.sum7",
   bytes := [0x00#8, 0x00#8, 0x01#8, 0x8b#8,
@@ -1927,7 +1927,7 @@ theorem sum7_irFnOk (callees : CalleeEnv) :
   have hreach := evalMonadicFuel_sound hok (fun _ _ => bupd_intro _) (fun _ => pure_elim False.elim)
   simpa only [rwRegionsOwn, regionsOwn, allocasUninit, sum7IR, sum7AbiSpec, sepConj_emp] using hreach
 
-/-- End-to-end `Carbon.AbiCallOk` for the 7-argument AArch64 `sum7Atom` via
+/-- End-to-end `AtomSep.AbiCallOk` for the 7-argument AArch64 `sum7Atom` via
     `liftFnAtom_monadic_abi7`. -/
 theorem sum7_abi_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx]
@@ -1969,7 +1969,7 @@ private def sum8_blkBytes_0 : List (BitVec 8) :=
    0x00#8, 0x00#8, 0x07#8, 0x8b#8,
    0xc0#8, 0x03#8, 0x5f#8, 0xd6#8]
 
-@[expose] def sum8Atom : Carbon.ObjLink.CodeAtom := {
+@[expose] def sum8Atom : AtomSep.ObjLink.CodeAtom := {
   id := sum8AtomId,
   debugName := ".text.sum8",
   bytes := [0x00#8, 0x00#8, 0x01#8, 0x8b#8,
@@ -2097,7 +2097,7 @@ theorem sum8_irFnOk (callees : CalleeEnv) :
   have hreach := evalMonadicFuel_sound hok (fun _ _ => bupd_intro _) (fun _ => pure_elim False.elim)
   simpa only [rwRegionsOwn, regionsOwn, allocasUninit, sum8IR, sum8AbiSpec, sepConj_emp] using hreach
 
-/-- End-to-end `Carbon.AbiCallOk` for the 8-argument AArch64 `sum8Atom` via
+/-- End-to-end `AtomSep.AbiCallOk` for the 8-argument AArch64 `sum8Atom` via
     `liftFnAtom_monadic_abi8`. -/
 theorem sum8_abi_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx]

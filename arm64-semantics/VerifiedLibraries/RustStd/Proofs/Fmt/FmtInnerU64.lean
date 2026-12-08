@@ -23,7 +23,7 @@ suffix of a 20-byte scratch buffer `[bufPtr, bufPtr + 20)`, returning `20 - digi
 set_option autoImplicit false
 @[expose] public section
 namespace VerifiedLibraries.RustStd
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 /-- AAPCS64 contract for `core::fmt::num::imp::_fmt_inner` on a 20-byte scratch buffer. -/
 def fmtInnerU64Spec (v bufPtr : BitVec 64) : AbiSpec where
@@ -33,8 +33,7 @@ def fmtInnerU64Spec (v bufPtr : BitVec 64) : AbiSpec where
     let digits := formatDecimalNat v.toNat; let off := 20 - digits.length
     ⌜rb'.x0 = BitVec.ofNat 64 off⌝ ∗ ptsToUninit bufPtr off ∗ ptsTo (bufPtr + BitVec.ofNat 64 off) .full digits
 
-theorem fmtInnerU64Spec_frameX16 (v bufPtr : BitVec 64) : (fmtInnerU64Spec v bufPtr).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem fmtInnerU64Spec_frameX30 (v bufPtr : BitVec 64) : (fmtInnerU64Spec v bufPtr).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fmtInnerU64Spec
 
 private theorem lut_atom_bytes_eq : lanon_fe0c0691ff623cd80f0c4f27dbaa1bcc_203Atom.bytes = Pure.decDigitsLut := by decide +kernel
 private theorem lut_extract_pair {pl : LinkPlacement} {k : Nat} (hk : k < 100) :
@@ -173,10 +172,10 @@ private theorem ptsTo_merge_suffix (base : BitVec 64) {off : Nat} (bs1 bs2 : Lis
   rw [← bv64_add_ofNat_step base (by omega : off + bs1.length < 2 ^ 64),
       ← ptsTo_append (by omega : bs1.length + bs2.length ≤ 2 ^ 64)]
 private theorem leBytes16_word16_twoDigits {k : Nat} (hk : k < 100) :
-    leBytes16 (word16OfBytesLE (Carbon.Pure.readSlice (Pure.twoDigitsAscii k) 0 2) 0) =
+    leBytes16 (word16OfBytesLE (AtomSep.Pure.readSlice (Pure.twoDigitsAscii k) 0 2) 0) =
       Pure.twoDigitsAscii k := by
   revert hk; suffices ∀ j : Fin 100,
-      leBytes16 (word16OfBytesLE (Carbon.Pure.readSlice (Pure.twoDigitsAscii j.val) 0 2) 0) =
+      leBytes16 (word16OfBytesLE (AtomSep.Pure.readSlice (Pure.twoDigitsAscii j.val) 0 2) 0) =
         Pure.twoDigitsAscii j.val by intro hk; exact this ⟨k, hk⟩
   decide +kernel
 private theorem bv64_add20_sub20 (x : BitVec 64) : 20#64 + (x - 20#64) = x := by
@@ -378,7 +377,7 @@ private theorem fmt_inner_at_fc {onExit : ProcessOutcome → Prop} {pl : LinkPla
   sym_steps 3; norm_regs
   have hv_ne : v ≠ 0#64 := by intro hv0; subst hv0; have h0 : (formatDecimalNat (0#64).toNat).length = 1 := rfl; omega
   have hmerge : (ptsTo (bufPtr + BitVec.ofNat 64 (pos - 2)) .full
-      (leBytes16 (word16OfBytesLE (Carbon.Pure.readSlice (Pure.twoDigitsAscii (q % 100)) 0 2) 0)) ∗
+      (leBytes16 (word16OfBytesLE (AtomSep.Pure.readSlice (Pure.twoDigitsAscii (q % 100)) 0 2) 0)) ∗
       ptsTo (bufPtr + BitVec.ofNat 64 pos) .full suffixBs) =
       ptsTo (bufPtr + BitVec.ofNat 64 (pos - 2)) .full (Pure.twoDigitsAscii (q % 100) ++ suffixBs) := by
     rw [leBytes16_word16_twoDigits (by omega)]

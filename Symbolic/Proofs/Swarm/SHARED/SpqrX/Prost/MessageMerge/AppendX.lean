@@ -214,8 +214,7 @@ theorem protoPrefixStep_decodeVarintAux (fuel idx : Nat) (acc : BitVec 64) :
           · rename_i hlt80; simp only [hlt80, ↓reduceIte] at h_ok
             exact (ih (idx + 1) _).err_overshoot tl a e v r h_err h_ok
 
-theorem protoPrefixStep_decodeVarint : ProtoPrefixStep decodeVarint :=
-  protoPrefixStep_decodeVarintAux 10 0 0#64
+theorem protoPrefixStep_decodeVarint : ProtoPrefixStep decodeVarint := protoPrefixStep_decodeVarintAux 10 0 0#64
 
 theorem decodeKey_length_lt {bs : Bytes} {tag : BitVec 32} {wt : WireType} {rest : Bytes}
     (h : decodeKey bs = .ok ((tag, wt), rest)) : rest.length < bs.length := by
@@ -334,8 +333,7 @@ theorem protoPrefixStep_dropExact {α : Type} (n : Nat) (m : α) :
       simp only [Bind.bind, Except.bind, Except.ok.injEq, Prod.mk.injEq] at h
       rcases h with ⟨hv, hr⟩; subst hv hr
       have hle' : n ≤ (s ++ a).length := by simp; omega
-      simp only [hle', ↓reduceIte, Bind.bind, Except.bind,
-        List.drop_append_of_le_length hle, List.length_drop]
+      simp only [hle', ↓reduceIte, Bind.bind, Except.bind, List.drop_append_of_le_length hle, List.length_drop]
       exact ⟨by omega, trivial⟩
     · simp [Bind.bind, Except.bind] at h
   err_overshoot s a e v r h_err h_ok := by
@@ -591,31 +589,23 @@ theorem protoPrefixStep_skipField {α : Type} (wt : WireType) (tag : BitVec 32) 
           (by change (do let r ← skipField wt tag (s ++ a) depth; _) = _; simp [hsf_a, Bind.bind, Except.bind])
     · simp [hsf_s, Bind.bind, Except.bind] at h_err
 
-theorem protoPrefixStep_mergeUint32 (wt : WireType) :
-    ProtoPrefixStep (mergeUint32 wt) := by
+theorem protoPrefixStep_mergeUint32 (wt : WireType) : ProtoPrefixStep (mergeUint32 wt) := by
   unfold mergeUint32
-  exact ProtoPrefixStep.checkWireType_bind .varint wt
-    (protoPrefixStep_decodeVarint.map_fst (fun v => v.truncate 32))
+  exact ProtoPrefixStep.checkWireType_bind .varint wt (protoPrefixStep_decodeVarint.map_fst (fun v => v.truncate 32))
 
-theorem protoPrefixStep_mergeUint64 (wt : WireType) :
-    ProtoPrefixStep (mergeUint64 wt) := by
+theorem protoPrefixStep_mergeUint64 (wt : WireType) : ProtoPrefixStep (mergeUint64 wt) := by
   unfold mergeUint64
   exact ProtoPrefixStep.checkWireType_bind .varint wt protoPrefixStep_decodeVarint
 
-theorem protoPrefixStep_mergeInt32 (wt : WireType) :
-    ProtoPrefixStep (mergeInt32 wt) := by
+theorem protoPrefixStep_mergeInt32 (wt : WireType) : ProtoPrefixStep (mergeInt32 wt) := by
   unfold mergeInt32
-  exact ProtoPrefixStep.checkWireType_bind .varint wt
-    (protoPrefixStep_decodeVarint.map_fst (fun v => v.truncate 32))
+  exact ProtoPrefixStep.checkWireType_bind .varint wt (protoPrefixStep_decodeVarint.map_fst (fun v => v.truncate 32))
 
-theorem protoPrefixStep_mergeBool (wt : WireType) :
-    ProtoPrefixStep (mergeBool wt) := by
+theorem protoPrefixStep_mergeBool (wt : WireType) : ProtoPrefixStep (mergeBool wt) := by
   unfold mergeBool
-  exact ProtoPrefixStep.checkWireType_bind .varint wt
-    (protoPrefixStep_decodeVarint.map_fst (fun v => v != 0#64))
+  exact ProtoPrefixStep.checkWireType_bind .varint wt (protoPrefixStep_decodeVarint.map_fst (fun v => v != 0#64))
 
-theorem protoPrefixStep_mergeBytes (wt : WireType) :
-    ProtoPrefixStep (mergeBytes wt) := by
+theorem protoPrefixStep_mergeBytes (wt : WireType) : ProtoPrefixStep (mergeBytes wt) := by
   unfold mergeBytes
   exact ProtoPrefixStep.checkWireType_bind .lengthDelimited wt
     (protoPrefixStep_decodeVarint.bind (fun len => protoPrefixStep_takeExact len.toNat))
@@ -659,8 +649,7 @@ theorem mergeFieldsLoop_fuel {M : Type}
     (hmf : ∀ m tag wt depth', ProtoPrefixStep (fun bs => mergeField m tag wt bs depth')) :
     ∀ (n : Nat) (bs : Bytes) (fuel1 fuel2 : Nat) (m : M) (depth' : Nat),
       bs.length ≤ n → bs.length ≤ fuel1 → bs.length ≤ fuel2 →
-      mergeFieldsLoop mergeField fuel1 m bs depth' =
-        mergeFieldsLoop mergeField fuel2 m bs depth' := by
+      mergeFieldsLoop mergeField fuel1 m bs depth' = mergeFieldsLoop mergeField fuel2 m bs depth' := by
   intro n
   induction n with
   | zero =>
@@ -688,18 +677,15 @@ theorem mergeFieldsLoop_fuel {M : Type}
             dsimp only [Bind.bind, Except.bind]
             rcases hstep : mergeField m tag wt rest depth' with e | ⟨m', rest'⟩
             · rfl
-            · have hle2 : rest'.length ≤ rest.length :=
-                (hmf m tag wt depth').length_le hstep
+            · have hle2 : rest'.length ≤ rest.length := (hmf m tag wt depth').length_le hstep
               exact ih rest' f1 f2 m' depth' (by omega) (by omega) (by omega)
 
 theorem mergeFieldsLoop_step_of_ok {M : Type}
     {mergeField : M → BitVec 32 → WireType → Bytes → Nat → Except DecodeErr (M × Bytes)}
     (hmf : ∀ m tag wt depth', ProtoPrefixStep (fun bs => mergeField m tag wt bs depth'))
     {s rest_s rest'_s : Bytes} (m m' : M) (depth' : Nat) {tag : BitVec 32} {wt : WireType}
-    (hdk_s : decodeKey s = .ok ((tag, wt), rest_s))
-    (hmf_s : mergeField m tag wt rest_s depth' = .ok (m', rest'_s)) :
-    rest'_s.length < s.length ∧
-      mergeFieldsLoop mergeField s.length m s depth' =
+    (hdk_s : decodeKey s = .ok ((tag, wt), rest_s)) (hmf_s : mergeField m tag wt rest_s depth' = .ok (m', rest'_s)) :
+    rest'_s.length < s.length ∧ mergeFieldsLoop mergeField s.length m s depth' =
         mergeFieldsLoop mergeField rest'_s.length m' rest'_s depth' := by
   cases s with
   | nil => nomatch hdk_s
@@ -714,8 +700,7 @@ theorem mergeFieldsLoop_step_of_ok {M : Type}
 /-! ## Concrete `ProtoPrefixStep` Instances for SPQR Protobuf Messages -/
 
 theorem ProtoPrefixStep.ite {α : Type} (c : Prop) [Decidable c]
-    {f g : Bytes → Except DecodeErr (α × Bytes)}
-    (hf : ProtoPrefixStep f) (hg : ProtoPrefixStep g) :
+    {f g : Bytes → Except DecodeErr (α × Bytes)} (hf : ProtoPrefixStep f) (hg : ProtoPrefixStep g) :
     ProtoPrefixStep (fun bs => if c then f bs else g bs) := by
   by_cases hc : c <;> simp only [hc, ↓reduceIte] <;> assumption
 

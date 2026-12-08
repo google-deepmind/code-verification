@@ -23,7 +23,7 @@ public import ProofLib.Pure.Bytes
 
 @[expose] public section
 
-namespace Carbon.Pure
+namespace AtomSep.Pure
 
 /-! ## `mapPrefix`: In-Place Byte-Transform Loop Invariant -/
 
@@ -208,4 +208,4 @@ theorem fillPrefix_full (b : BitVec 8) (dst : List (BitVec 8)) :
     fillPrefix b dst.length dst = List.replicate dst.length b :=
   fillPrefix_of_ge b (Nat.le_refl dst.length)
 
-end Carbon.Pure
+end AtomSep.Pure

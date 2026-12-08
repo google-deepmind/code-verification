@@ -51,8 +51,8 @@ namespace LibsignalBinary.Proofs.Cli.MainRun1b
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent CalleeSavedPreserved Dfrac Qp Entails Reaches MachineRegs regsOwn StackBelow emp ptsTo ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_nil ptsToUninit_add fdCredit fsEntries emp_sepConj sepConj_mono_left)
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep (SepProp SepPersistent CalleeSavedPreserved Dfrac Qp Entails Reaches MachineRegs regsOwn StackBelow emp ptsTo ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_nil ptsToUninit_add fdCredit fsEntries emp_sepConj sepConj_mono_left)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (resultOkNeg2Word RustVecU8Own SignalProtocolErrorAnyOwn)
@@ -139,7 +139,7 @@ private theorem reaches_exit_cliRunSub_any {onExit : ProcessOutcome → Prop} (p
     (hperm : P ⊢ CodeAtomLoaded subAtom (shiftAtomPl pl cliRunAtom.id subAtom.id startOff) ∗ rest)
     (hk : Reaches onExit (pl.atomAddr cliRunAtom.id + targetOff) rest post) :
     Reaches onExit pc P post := by
-  rw [hpc]; exact Reaches.mono_pre (Entails.trans hperm (Carbon.sepConj_elim_right _ _)) hk
+  rw [hpc]; exact Reaches.mono_pre (Entails.trans hperm (AtomSep.sepConj_elim_right _ _)) hk
 
 private theorem pollReadyUnit_true (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) :
     PollReadyUnitResultOwn block ptr true =

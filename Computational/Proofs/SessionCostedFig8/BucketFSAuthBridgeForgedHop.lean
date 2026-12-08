@@ -10,10 +10,6 @@ limitations under the License.
 module
 
 public import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeBase -- proof-setup: allow-public-import
-import Computational.Proofs.SessionCostedFig8.ProgSizeBounds
-import Computational.Proofs.SessionCostedFig8.BucketFSAuthZeroQueries
-import Computational.Proofs.SessionCostedFig8.BucketFSAuthCostA
-import Computational.Proofs.SessionCostedFig8.BucketFSAuthShort
 import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeShallow
 import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeHopShallow
 import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedAux
@@ -22,13 +18,8 @@ import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedShallow
 import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedInr
 import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedSend
 import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedRecv
-import Computational.Proofs.CryptoGames.SM.Theorem8.Lemma11
-import Computational.Proofs.ReductionDsl.SM.Engine
 import Computational.Proofs.E2E.SessionAuthPubToAD
-import Computational.Proofs.SignalWireRoundTrip
-import Computational.Proofs.Fig8SchemeBridge
 import Computational.Proofs.SessionCostedFig8.BucketFSAuthShallowBase
-import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.IndexRestrictions
 
 set_option autoImplicit false
 set_option linter.unusedSectionVars false
@@ -39,116 +30,51 @@ public section
 
 open scoped ENNReal
 open OracleSpec OracleComp
-open _root_.CryptoGames (Party CKAScheme PRFPRNG FSAEADScheme)
+open _root_.CryptoGames (Party)
 open _root_.CryptoGames.CBC (Plain)
 open _root_.CryptoGames.CKA (DHFun dhScheme)
-open _root_.CryptoGames.PRFPRNG (prngSMCodec)
 open _root_.CryptoGames.Ratchet (rootPRNG)
-open _root_.CryptoGames.FSAEAD (MakesAtMostQueries RatchetSenderState RatchetReceiverState
-  ReceiveResult withPub transmitQuery deliverQuery injectQuery corruptSenderQuery fromAEADPRG)
-open _root_.CryptoGames.FSAEAD.Thm5 (hp hInit HSt DG SpecialOps transmitHWith deliverH injectH
-  corruptSenderH)
-open _root_.CryptoGames.SM (GameState Pos Record RecvResult authLosingConditionsAvoided healedBy
-  lastLeakGuessAdmissible ltOpt maxOpt)
-open _root_.CryptoGames.SM.Engine (Ctx Hooks EState VP vSend vSendStep1 vSend_eq_bind vRecv
-  vRecvStep1 vRecv_eq_bind deliverE injectE commitE abortE liftH run_liftH_bind HooksVRInv
-  SMEngineInv SMVRInv Policy transmitE challE corrE coinsE implE implE_inv implE_vrInv)
-open _root_.CryptoGames.SM.Construction (Header PartyState mkParties realParty SchemeAdversary
-  healEpoch sampleT fsaeadMultiHeaderAdIface fsClamp FSMultiSpec FSMultiBook)
-open _root_.CryptoGames.SM.Construction.AuthL11 (nilSpec lImpl)
-open _root_.CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart
-  LibsignalCiphertextWithSalt32 dummyKey lChainPRG lAeadR lIdeal lFS lPubOf GuardedFSInjectShort
-  lAead)
+open _root_.CryptoGames.FSAEAD.Thm5 (hp hInit)
+open _root_.CryptoGames.SM (GameState Pos RecvResult authLosingConditionsAvoided healedBy lastLeakGuessAdmissible)
+open _root_.CryptoGames.SM.Engine (VP vRecv deliverE injectE commitE abortE)
+open _root_.CryptoGames.SM.Construction (mkParties healEpoch FSMultiSpec)
+open _root_.CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart dummyKey lAeadR lChainPRG lIdeal lFS)
 open _root_.CryptoGames.Ratchet.LibsignalSim (Fig8St Fig8C)
-open _root_.CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey SignalMessageProtoCodec
-  maxForwardJumps rustLenBound)
-open _root_.CryptoVerification.E2E.Signed.SessionRouter (sessLift lazyInit sessOffRange
-  multiSessSpec)
-open _root_.CryptoVerification.E2E.Signed.SessionFS (fsInit fsImpl)
-open _root_.CryptoVerification.E2E.Signed.SessionWire (sessQueryAt)
+open _root_.CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey maxForwardJumps)
+open _root_.CryptoVerification.E2E.Signed.SessionRouter (sessLift sessOffRange multiSessSpec)
+open _root_.CryptoVerification.E2E.Signed.SessionFS (fsImpl)
 open _root_.CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
-open _root_.CryptoVerification.LibsignalSession (FsAdv fsCostedRedsInst fsAuthCompBoundMix
-  fsAuthPrgMix fsAuthSWMix fsAuthCompBoundWith macForgeryTerm ratchetCostBudget GRedBounded
-  signalRoundTripShort_proto)
-open Computational.Proofs.ReductionDsl.FsAtomicMacros (atomicShortB)
-open Computational.Proofs.E2E.SessionAuthBridge (authHopCutoff MultiSessFsAdv multiSessPubToAD
-  MultiSessPubFsAdv TwoModeMultiSessBounds RouterAdvCompat)
+open Computational.Proofs.E2E.SessionAuthBridge (MultiSessPubFsAdv multiSessPubToAD)
 open Computational.Proofs.E2E.SessionAuthPubToAD (multiSessPubToAD_isQueryBoundP_sessQueryAt)
-open _root_.ReductionDsl (CostedReduction fsaeadHeaderIface fig8SmCodec atomicFig8Ops bits
-  reductionSizeBudget isGameQuery)
-open Computational.Proofs.ReductionDsl.PureAuxMacroLift (compCostW)
-open Computational.Proofs.ReductionDsl.Fig8Atomic (dhSchemeFb atomicShortPubB
-  atomicShortPubB_imp_shortB fsAtomicB)
-open Computational.Proofs.ReductionDsl.Fig8ExcessCosts (ckaOpC ckaSampC)
-open Computational.Proofs.ReductionDsl.Fig8WeightedParts (fig8AtomicStepBound)
-open Computational.Proofs.ReductionDsl.SizeBudgetBridge (bits_mono bits_pos bits_succ_le)
-open Computational.Proofs.SessionCostedFig8.BundlesCompilers (fig8CkaOpsShallow)
-open Computational.Proofs.SessionCostedFig8.BundlesAuxSize (compSizeW ckaOpS ckaSampS)
-open Computational.Proofs.SessionCostedFig8.BundlesMultiFs (compileFsMultiAtomic
-  compileFsMultiAtomic_gRedBounded compileFsMultiAtomic_routerAdvCompat
-  compileFsMultiAtomic_isQueryBoundP compileFsMultiAtomic_makesAtMostQueries
-  compileFsMultiAtomic_encMsgsOk compileFsMultiAtomic_guardedFSInjectShort fsMultiQueryC
-  fsMultiQueryS)
-open Computational.Proofs.SessionCostedFig8.TopAssembly (multiSessRealWinProb multiSessEndWinProb
-  bucket_four_branch_fs_le)
-open Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs (postLeak bucketAuthCfg
-  LocalBucketAuthState isHonestHdrLocalBucket hooksLocalBucketAuth hooksLocalBucketAuthForgedHdr
-  implLocalBucketAuthGen)
+open Computational.Proofs.ReductionDsl.Fig8Atomic (atomicShortPubB atomicShortPubB_imp_shortB)
+open Computational.Proofs.SessionCostedFig8.TopAssembly (multiSessRealWinProb multiSessEndWinProb)
+open Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs (bucketAuthCfg isHonestHdrLocalBucket)
 open Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuth (redFSAuthMultiBucketProg
-  redFSAuthMultiBucketProg_totalQueries localAuthBucketMain localAuthBucketForgedHdr
-  localAuthBucketMainPar localAuthBucketForgedHdrPar localAuthBucketMain_le_par_false_add_true
-  localAuthBucketForgedHdr_le_par_false_add_true)
+  localAuthBucketForgedHdrPar)
 open Computational.Proofs.SessionCostedFig8.BucketFSAuthShallowBase (FSMultiBucketAuthState
-  FSMultiBucketAuthEState liftFSMultiBucket lookupMultiBucketF regSessMultiBucket
-  regSessOptMultiBucket validGuessBucketParAuth rootFSMultiBucketAuth isHonestHdrMultiBucket
-  hooksFSMultiBucketAuth initFSMultiBucketAuth implFSMultiBucketAuth redFSAuthMultiBucket)
+  lookupMultiBucketF validGuessBucketParAuth rootFSMultiBucketAuth hooksFSMultiBucketAuth
+  initFSMultiBucketAuth implFSMultiBucketAuth redFSAuthMultiBucket)
 open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeBase (redFSAuthMultiBucketShallow
   redFSAuthMultiBucketProg_inactive_isQueryBoundP_zero)
 open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeShallow (redFSAuthMultiBucketShallow_eval_eq)
-open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeHopShallow (mSessMain
-  healedBy_imp_healEpoch_le healedBy_of_not_postLeak LeAdd LeOne leAdd_of_lhs_zero
-  leAdd_of_le_main leAdd_of_la_one leAdd_bind leAdd_bind_dummy_loc leOne_bind sampleVec
-  multiFsEager_le_real keySlotSpec keySlotImpl keySlot_lazy_eq_eager
-  isQueryBoundP_sessOffRange_of_ge_zero pubFsMultiImpl
-  simulateQ_sessLift_multiSessPubToAD_eq_pubFsMultiImpl lFS_receive_eq pubFsMultiImpl_inl_run
-  pubFsMultiImpl_transmit_run pubFsMultiImpl_corruptSender_run pubFsMultiImpl_deliver_some_run
-  pubFsMultiImpl_inject_none_run pubFsMultiImpl_inject_some_run)
-open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedAux (sIdxForged
-  sIdxForged_lt_mSessMain sIdxForged_inj not_isSome_and_eq_healEpoch_of_validGuess CompUnhealed
-  compUnhealed_init compUnhealed_epMgmt compUnhealed_record compUnhealed_accept
-  compUnhealed_afterCorr trivial_eq_false_of_healed forgedParOut LocEpochInv locEpochInv_init
-  vSend_support_id_tcur locEpochInv_send vRecv_support_id_tcur locEpochInv_accept LocDeadForged
-  locDeadForged_of_postLeak leak_postLeak_witness evalDist_locForged_eq_zero_of_dead SessHSt
-  ForgedSessInv forgedSessInv_init forgedSessInv_transmit forgedSessInv_deliver
-  forgedSessInv_inject)
+open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeHopShallow (mSessMain LeAdd
+  leAdd_of_le_main leAdd_of_la_one leAdd_bind leAdd_bind_dummy_loc sampleVec multiFsEager_le_real keySlotSpec
+  isQueryBoundP_sessOffRange_of_ge_zero pubFsMultiImpl simulateQ_sessLift_multiSessPubToAD_eq_pubFsMultiImpl
+  pubFsMultiImpl_inl_run)
+open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedAux (sIdxForged SessHSt)
 open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedSeed (forgedOut
-  LocalForgedSlotState ForgedSlotHM sampleOrSlotF lookupLocalForgedSlotF rootLocalForgedSlot
-  hooksLocalForgedSlot initLocalForgedSlot LocalForgedSlotEState implLocalForgedSlot
-  localAuthBucketForgedSlot keySlotFixedImplF forged_halted_leOne forged_lfWin_aborted_eq_one
-  localAuthBucketForgedHdrPar_eq_eager_ks forgedSlot_fixed_eq_localGen_of_halted_or_postLeak)
-open _root_.CryptoVerification.LibsignalSession.Fig8SchemeBridge (badSendMsg_chall_false
-  badSendMsg_query_bind_step badSendMsg_transmit_false)
-open _root_.CryptoGames.LibsignalSM.Proofs.IndexRestrictions (query_eq_liftM)
+  LocalForgedSlotState ForgedSlotHM lookupLocalForgedSlotF rootLocalForgedSlot hooksLocalForgedSlot
+  initLocalForgedSlot implLocalForgedSlot localAuthBucketForgedSlot keySlotFixedImplF
+  forged_lfWin_aborted_eq_one localAuthBucketForgedHdrPar_eq_eager_ks)
 open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedShallow (isTargetEp
-  isTargetEp_zero isTargetEp_imp sendsIn_succ_false_imp sendsIn_exclusive sendsIn_false_unique
-  sim_sampleT_fixedF run_sampleT_fixedF sim_sampleT_inl_gen run_sampleT_inl_gen eraseCtxSt
-  eraseCtxSt_postLeak eraseCtxSt_safeCh eraseCtxSt_safeInj eraseCtxSt_inTransit eraseCtxSt_trivial
-  eraseCtxSt_corrAllowed eraseCtxSt_epMgmt eraseCtxSt_record eraseCtxSt_accept eraseCtxSt_afterCorr
-  VSAlign VRAlign VPAlign Fig8Γ Fig8Sig Fig8K Fig8SS Fig8RS Fig8E SlotES MultiES HookTableInv
-  stateT_lift_run modify_run liftH_run hookTableInv_empty hookTableInv_mono_rem ForgedPhase1Inv
-  isHonestHdr_eq_of_inv forgedPhase1_exit_halted forgedPhase1_exit_lfWin forgedPhase1_exit_postLeak
-  sampleOrSlotF_false_run sampleOrSlotF_true_run lookup_off_step hmTargetM lookup_target_step
-  forgedPhase1Inv_mono_rem makesAtMostQueries_inl makesAtMostQueries_inr sendMsgsOk_query_bind
-  runLocForged runSideForged epMgmt_align epMgmt_leaks_tL mkParties_forgedPhase1Inv)
-open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedInr (
-  redFSAuthMultiBucket_atomic_eq_lFS hℓ_rust run_lift_transmit run_lift_deliver_some
-  run_lift_inject_none run_lift_inject_some fsSend_inr_step fsRecv_inr_step
-  liftFSMultiBucket_transmit_run liftFSMultiBucket_deliver_some_run
-  liftFSMultiBucket_inject_none_run liftFSMultiBucket_inject_some_run)
-open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedSend (step_corrupt_forged
-  step_vSend_forged)
-open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedRecv (
-  accept_st_update_self_forged accept_forgedPhase1Inv vRecv_forged_coupled)
+  isTargetEp_zero isTargetEp_imp run_sampleT_fixedF run_sampleT_inl_gen eraseCtxSt eraseCtxSt_safeInj
+  eraseCtxSt_inTransit eraseCtxSt_trivial Fig8Γ Fig8Sig Fig8K Fig8SS Fig8RS Fig8E SlotES MultiES
+  stateT_lift_run liftH_run hookTableInv_empty ForgedPhase1Inv isHonestHdr_eq_of_inv
+  forgedPhase1_exit_halted lookup_off_step forgedPhase1Inv_mono_rem makesAtMostQueries_inl
+  makesAtMostQueries_inr sendMsgsOk_query_bind runLocForged runSideForged mkParties_forgedPhase1Inv)
+open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedInr (redFSAuthMultiBucket_atomic_eq_lFS)
+open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedSend (step_corrupt_forged step_vSend_forged)
+open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedRecv (accept_st_update_self_forged vRecv_forged_coupled)
 
 private theorem step_deliver_forged
     {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]

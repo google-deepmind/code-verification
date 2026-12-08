@@ -16,6 +16,8 @@ import Std.Data.DTreeMap.Internal.Operations
 /-!
 # Single-Constructor `SubBytesFunctor` Builders
 
+**Trusted: definitions used by the statement.**
+
 Arity-indexed builders for single-constructor `ALaCarte` term functors (`SubF`) and their
 `FunctorSizeOf`, `Representable`, `RepresentableDecidableEq`, and `RepresentableOrd` instances.
 -/

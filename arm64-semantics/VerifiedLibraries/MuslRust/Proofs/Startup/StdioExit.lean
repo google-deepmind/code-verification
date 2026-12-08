@@ -34,7 +34,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.MuslRust
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 /-! ## 1. `__ofl_lock` (`ofl_lockAtom`) -/
 
@@ -62,11 +62,7 @@ def oflLockRustSpec (pl : LinkPlacement) : AbiSpec where
   pre := fun _ => emp
   post := fun _ rb' => ⌜rb'.x0 = pl.atomAddr ofl_headAtom.id⌝
 
-theorem oflLockRustSpec_frameX16 (pl : LinkPlacement) : (oflLockRustSpec pl).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem oflLockRustSpec_frameX30 (pl : LinkPlacement) : (oflLockRustSpec pl).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames oflLockRustSpec
 
 theorem ofl_lock_atom_ok {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
@@ -108,10 +104,7 @@ def closeFileNullSpec : AbiSpec where
   pre := fun rb => ⌜rb.x0 = 0#64⌝
   post := fun _ _ => emp
 
-theorem closeFileNullSpec_frameX16 : closeFileNullSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem closeFileNullSpec_frameX30 : closeFileNullSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames closeFileNullSpec
 
 theorem close_file_null_atom_ok {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
@@ -132,10 +125,10 @@ theorem close_file_null_atom_ok {onExit : ProcessOutcome → Prop}
 /-- Byte-slice invariant for an untouched musl `FILE` struct (such as initial `__stderr_FILE`). -/
 def UntouchedFileBytes (fileBs : List (BitVec 8)) : Prop :=
   fileBs.length = 232 ∧
-  Carbon.Pure.readSlice fileBs 0x08 16 = List.replicate 16 0#8 ∧
-  Carbon.Pure.readSlice fileBs 0x28 8 = List.replicate 8 0#8 ∧
-  Carbon.Pure.readSlice fileBs 0x38 8 = List.replicate 8 0#8 ∧
-  Carbon.Pure.readSlice fileBs 0x8c 4 = [0xff#8, 0xff#8, 0xff#8, 0xff#8]
+  AtomSep.Pure.readSlice fileBs 0x08 16 = List.replicate 16 0#8 ∧
+  AtomSep.Pure.readSlice fileBs 0x28 8 = List.replicate 8 0#8 ∧
+  AtomSep.Pure.readSlice fileBs 0x38 8 = List.replicate 8 0#8 ∧
+  AtomSep.Pure.readSlice fileBs 0x8c 4 = [0xff#8, 0xff#8, 0xff#8, 0xff#8]
 
 /-- Contract for `close_file(fPtr)` on a non-null untouched `FILE` (`stackNeed := 32`). -/
 def closeFileUntouchedSpec (fPtr : BitVec 64) (dq : Dfrac) (fileBs : List (BitVec 8)) : AbiSpec where
@@ -143,10 +136,7 @@ def closeFileUntouchedSpec (fPtr : BitVec 64) (dq : Dfrac) (fileBs : List (BitVe
   pre := fun rb => ⌜rb.x0 = fPtr⌝ ∗ ptsTo fPtr dq fileBs
   post := fun _ _ => ptsTo fPtr dq fileBs
 
-theorem closeFileUntouchedSpec_frameX16 (fPtr : BitVec 64) (dq : Dfrac) (fileBs : List (BitVec 8)) :
-    (closeFileUntouchedSpec fPtr dq fileBs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem closeFileUntouchedSpec_frameX30 (fPtr : BitVec 64) (dq : Dfrac) (fileBs : List (BitVec 8)) :
-    (closeFileUntouchedSpec fPtr dq fileBs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames closeFileUntouchedSpec
 
 theorem close_file_untouched_atom_ok {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
@@ -220,17 +210,7 @@ def stdioExitRustSpec (pl : LinkPlacement)
   post := fun _ _ =>
     StdioExitUntouchedGlobals pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs
 
-theorem stdioExitRustSpec_frameX16 (pl : LinkPlacement)
-    (dqOfl dqStdin dqStdout dqStderr dqFile : Dfrac)
-    (fPtr : BitVec 64) (fileBs : List (BitVec 8)) :
-    (stdioExitRustSpec pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdioExitRustSpec_frameX30 (pl : LinkPlacement)
-    (dqOfl dqStdin dqStdout dqStderr dqFile : Dfrac)
-    (fPtr : BitVec 64) (fileBs : List (BitVec 8)) :
-    (stdioExitRustSpec pl dqOfl dqStdin dqStdout dqStderr dqFile fPtr fileBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdioExitRustSpec
 
 theorem stdio_exit_atom_ok {onExit : ProcessOutcome → Prop}
     {ctx : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
@@ -416,8 +396,8 @@ private theorem readSlice_eq_of_disjointAbs64 {atom : ObjDataAtom} {pl : LinkPla
     (hlen_raw : atom.bytes.length = atom.size)
     (hall : atom.relocs.all (fun r => r.kind == .abs64) = true) :
     ∀ (len off : Nat), off + len ≤ atom.size → disjointFromAbs64Relocs atom off len = true →
-      Carbon.Pure.readSlice slice off len = Carbon.Pure.readSlice atom.bytes off len
-  | 0, _, _, _ => by simp [Carbon.Pure.readSlice]
+      AtomSep.Pure.readSlice slice off len = AtomSep.Pure.readSlice atom.bytes off len
+  | 0, _, _, _ => by simp [AtomSep.Pure.readSlice]
   | k + 1, off, hbnd, hdisj => by
     have hslen := (dataAtomRealizesSlice_bounds hreal).1
     have hbyte_disj : atom.relocs.all (fun r => decide (off < r.offset ∨ r.offset + 8 ≤ off)) = true := by
@@ -434,7 +414,7 @@ private theorem readSlice_eq_of_disjointAbs64 {atom : ObjDataAtom} {pl : LinkPla
       (by omega) (by omega) (by omega) (by simpa only [List.drop_zero] using hreal.2.2.2)
     have hslt : off < slice.length := by omega
     have halt : off < atom.bytes.length := by omega
-    unfold Carbon.Pure.readSlice
+    unfold AtomSep.Pure.readSlice
     rw [List.drop_eq_getElem_cons hslt, List.drop_eq_getElem_cons halt,
       List.take_succ_cons, List.take_succ_cons]
     rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hslt,
@@ -475,13 +455,13 @@ theorem rwDataAtomInit_stderr_file_untouched (pl : LinkPlacement) :
   have hlen : slice.length = 232 := (dataAtomRealizesSlice_bounds hreal).1
   have hraw : stderr_FILEAtom.bytes.length = stderr_FILEAtom.size := rfl
   have hall : stderr_FILEAtom.relocs.all (fun r => r.kind == .abs64) = true := by decide
-  have hr08 : Carbon.Pure.readSlice slice 0x08 16 = List.replicate 16 0#8 := by
+  have hr08 : AtomSep.Pure.readSlice slice 0x08 16 = List.replicate 16 0#8 := by
     rw [readSlice_eq_of_disjointAbs64 hreal hraw hall 16 0x08 (by decide) (by decide)]; rfl
-  have hr28 : Carbon.Pure.readSlice slice 0x28 8 = List.replicate 8 0#8 := by
+  have hr28 : AtomSep.Pure.readSlice slice 0x28 8 = List.replicate 8 0#8 := by
     rw [readSlice_eq_of_disjointAbs64 hreal hraw hall 8 0x28 (by decide) (by decide)]; rfl
-  have hr38 : Carbon.Pure.readSlice slice 0x38 8 = List.replicate 8 0#8 := by
+  have hr38 : AtomSep.Pure.readSlice slice 0x38 8 = List.replicate 8 0#8 := by
     rw [readSlice_eq_of_disjointAbs64 hreal hraw hall 8 0x38 (by decide) (by decide)]; rfl
-  have hr8c : Carbon.Pure.readSlice slice 0x8c 4 = [0xff#8, 0xff#8, 0xff#8, 0xff#8] := by
+  have hr8c : AtomSep.Pure.readSlice slice 0x8c 4 = [0xff#8, 0xff#8, 0xff#8, 0xff#8] := by
     rw [readSlice_eq_of_disjointAbs64 hreal hraw hall 4 0x8c (by decide) (by decide)]; rfl
   exact pure_sepConj_intro_left ⟨hlen, hr08, hr28, hr38, hr8c⟩ Entails.rfl
 

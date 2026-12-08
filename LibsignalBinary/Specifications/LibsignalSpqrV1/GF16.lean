@@ -46,20 +46,26 @@ structure GF16 where
 
 namespace GF16
 
+/-- Additive identity `0` in $\mathrm{GF}(2^{16})$. -/
 def ZERO : GF16 := ⟨0#16⟩
 
+/-- Multiplicative identity `1` in $\mathrm{GF}(2^{16})$. -/
 def ONE : GF16 := ⟨1#16⟩
 
+/-- Wraps a raw `BitVec 16` as a `GF16` field element. -/
 def new (value : BitVec 16) : GF16 := ⟨value⟩
 
 /-! ## Addition and subtraction in $\mathrm{GF}(2^{16})$ (`src/encoding/gf.rs:20–123, 565–569`) -/
 
+/-- Addition in $\mathrm{GF}(2^{16})$ (bitwise XOR). -/
 def add (self other : GF16) : GF16 :=
   ⟨self.value ^^^ other.value⟩
 
+/-- Subtraction in $\mathrm{GF}(2^{16})$ (identical to `add` in characteristic 2). -/
 def sub (self other : GF16) : GF16 :=
   add self other
 
+/-- Const-eval subtraction in $\mathrm{GF}(2^{16})$ (`GF16::const_sub`). -/
 def constSub (self other : GF16) : GF16 :=
   ⟨self.value ^^^ other.value⟩
 
@@ -69,6 +75,7 @@ end GF16
 
 namespace reduce
 
+/-- Bitwise reduction loop shifting `POLY` against the high byte `a`. -/
 def reduceFromByteLoop : Nat → BitVec 8 → BitVec 32 → BitVec 32
   | 0, _, out => out
   | i + 1, a, out =>
@@ -89,6 +96,7 @@ def reduceFromByte (a : BitVec 8) : BitVec 32 :=
 def REDUCE_BYTES : List (BitVec 16) :=
   (List.range 256).map (fun i => (reduceFromByte (BitVec.ofNat 8 i)).truncate 16)
 
+/-- Low 16-bit reduction-table entry for byte `idx` (`REDUCE_BYTES[idx]`). -/
 def reduceByteEntry (idx : BitVec 8) : BitVec 16 :=
   (reduceFromByte idx).truncate 16
 
@@ -109,6 +117,7 @@ end reduce
 
 namespace unaccelerated
 
+/-- Bit-by-bit carryless polynomial multiplication loop over `b`'s 16 bits. -/
 def polyMulLoop (me : BitVec 32) (b : BitVec 16) : Nat → Nat → BitVec 32 → BitVec 32
   | 0, _, acc => acc
   | fuel + 1, shift, acc =>
@@ -145,12 +154,15 @@ def parallelMult (a : GF16) : List GF16 → List GF16
 
 namespace GF16
 
+/-- Multiplication in $\mathrm{GF}(2^{16})$ modulo `POLY`. -/
 def mul (self other : GF16) : GF16 :=
   ⟨unaccelerated.mul self.value other.value⟩
 
+/-- Const-eval multiplication in $\mathrm{GF}(2^{16})$ (`GF16::const_mul`). -/
 def constMul (self other : GF16) : GF16 :=
   ⟨unaccelerated.mul self.value other.value⟩
 
+/-- Repeated-squaring loop computing `out * square^(2^n - 1)` for `divImpl`. -/
 def divImplLoop : Nat → BitVec 16 → BitVec 16 → BitVec 16
   | 0, _, out => out
   | n + 1, square, out =>
@@ -164,9 +176,11 @@ def divImpl (self other : GF16) : GF16 :=
   let out := self.value
   ⟨divImplLoop 15 square out⟩
 
+/-- Field division `self / other` in $\mathrm{GF}(2^{16})$ (returning `ZERO` when `other = ZERO`). -/
 def div (self other : GF16) : GF16 :=
   divImpl self other
 
+/-- Const-eval repeated-squaring loop for `constDiv`. -/
 def constDivLoop : Nat → GF16 → GF16 → GF16
   | 0, _, out => out
   | n + 1, square, out =>
@@ -174,11 +188,10 @@ def constDivLoop : Nat → GF16 → GF16 → GF16
     let out' := out.constMul square'
     constDivLoop n square' out'
 
+/-- Const-eval field division `GF16::const_div`. -/
 def constDiv (self other : GF16) : GF16 :=
   constDivLoop 15 other self
 
 end GF16
-
-/-! ## Test vectors -/
 
 end CryptoVerification.LibsignalSpqrV1

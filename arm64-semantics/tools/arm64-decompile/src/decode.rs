@@ -407,6 +407,18 @@ pub enum Instr {
         rn: Reg,
         vt: u8,
     },
+    SimdLdStSingle {
+        is_load: bool,
+        q: bool,
+        post_idx: bool,
+        selem: usize,
+        rm: u8,
+        scale: u8,
+        s_bit: bool,
+        size: u8,
+        rn: Reg,
+        vt: u8,
+    },
     SimdLdSt1Multi {
         is_load: bool,
         q: bool,
@@ -1649,36 +1661,52 @@ pub fn decode_leaf_word(w: u32, off: usize) -> Result<Instr> {
             vt: bits(w, 0, 5) as u8,
         });
     }
-    // 32. SIMD `ST1` single structure (post-index)
-    if (w & 0xbfe0_0000) == 0x0d80_0000 {
-        return Ok(Instr::St1SinglePost {
-            q: bit(w, 30),
-            rm: bits(w, 16, 5) as u8,
-            opcode: bits(w, 13, 3) as u8,
-            s_bit: bit(w, 12),
-            size: bits(w, 10, 2) as u8,
-            rn: Reg::from_sp(bits(w, 5, 5)),
-            vt: bits(w, 0, 5) as u8,
-        });
-    }
-    // 32b. SIMD `LD1` single structure (no-offset / post-index) and `ST1` single structure (no-offset)
-    if (w & 0xbfbf_0000) == 0x0d00_0000 || (w & 0xbfe0_0000) == 0x0dc0_0000 {
+    // 32. SIMD `LD1`–`LD4` / `ST1`–`ST4` single structure (no-offset or post-indexed)
+    if (w & 0xbf9f_0000) == 0x0d00_0000 || (w & 0xbf80_0000) == 0x0d80_0000 {
         let q = bit(w, 30);
         let post_idx = bit(w, 23);
         let is_load = bit(w, 22);
+        let r_bit = bit(w, 21);
         let rm = bits(w, 16, 5) as u8;
         let opcode = bits(w, 13, 3) as u8;
+        let scale = (opcode >> 1) & 3;
         let s_bit = bit(w, 12);
         let size = bits(w, 10, 2) as u8;
         let rn = Reg::from_sp(bits(w, 5, 5));
         let vt = bits(w, 0, 5) as u8;
-        if valid_simd_ld_st1_single(opcode, s_bit, size) {
-            return Ok(Instr::SimdLdSt1Single {
+        if valid_simd_ld_st_single(scale, s_bit, size) {
+            let selem = (if (opcode & 1) != 0 { 2 } else { 0 }) + (if r_bit { 1 } else { 0 }) + 1;
+            if selem == 1 {
+                if !is_load && post_idx {
+                    return Ok(Instr::St1SinglePost {
+                        q,
+                        rm,
+                        opcode,
+                        s_bit,
+                        size,
+                        rn,
+                        vt,
+                    });
+                }
+                return Ok(Instr::SimdLdSt1Single {
+                    is_load,
+                    q,
+                    post_idx,
+                    rm,
+                    opcode,
+                    s_bit,
+                    size,
+                    rn,
+                    vt,
+                });
+            }
+            return Ok(Instr::SimdLdStSingle {
                 is_load,
                 q,
                 post_idx,
+                selem,
                 rm,
-                opcode,
+                scale,
                 s_bit,
                 size,
                 rn,
@@ -1853,6 +1881,12 @@ pub fn decode_leaf_word(w: u32, off: usize) -> Result<Instr> {
     }
 
     bail!("unsupported leaf instruction at +{:#x}: {:#010x}", off, w)
+}
+
+pub fn valid_simd_ld_st_single(scale: u8, s_bit: bool, size: u8) -> bool {
+    scale == 0b00
+        || (scale == 0b01 && (size & 1) == 0)
+        || (scale == 0b10 && (size == 0b00 || (size == 0b01 && !s_bit)))
 }
 
 pub fn valid_simd_ld_st1_single(opcode: u8, s_bit: bool, size: u8) -> bool {

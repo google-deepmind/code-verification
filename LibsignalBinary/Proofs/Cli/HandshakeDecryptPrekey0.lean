@@ -45,16 +45,17 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey0
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   ptsToUninit_add bupd_frame_r bupd_mono
   pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_assoc sepConj_mono_left
 )
-open Carbon.ObjLink (LinkPlacement ObjDataAtom RODataAtomLoaded roDataAtomLoaded_noRelocs)
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom RODataAtomLoaded roDataAtomLoaded_noRelocs)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
+open CryptoGames.MLKEM (Kyber1024DecapsTerminates)
 open CryptoGames.LibsignalSession (
   ShaCompress PublicKey KeyPair IdentityKey SignalMessage MessageType
   SignalProtocolError TripleRatchet
@@ -142,6 +143,8 @@ session), including `[EXTDEPS-CONTRACT-SYNC-7]` receiver-chain and post-decrypt 
   amortizedSessionClonePhysCost sd ≤ 33554432 ∧
   amortizedSessionCloneSlotsCost sd ≤ 16384 ∧
   TryDecryptWithStateBounded F K pops sd pm.message rName lName tape ∧
+  pops.tryDecryptPred sd pm.message .preKey rName rDev lName lDev tape ∧
+  pops.allowSetSessionState ∧
   (∀ selfS : Bool, ∀ tr : TripleRatchet (List (BitVec 8)),
     pops.trExtract sd selfS = .ok tr →
     ∀ rc ∈ tr.ratchet.receiverChains,
@@ -318,7 +321,26 @@ on `Ok` and `none` on `Err`. -/
         ∃ oldSd, prevFinal = [encodeSessionStructure oldSd] ∧
           sd.sessionVersion = 4#32 ∧
           oldSd.sessionVersion = 4#32 ∧
-          SessionStructureArchiveBounded oldSd)))
+          SessionStructureArchiveBounded oldSd))) ∧
+  (pops.allowSampleNttExcuse ∨
+    ∀ kp kpkRec kpkPub kpkSec,
+      pm.kyberPayload = some kp →
+      evalGetKyberPreKey entries chKpkOt chKpkLr kp.preKeyId = some kpkRec →
+      kemKeyPairOpt kpkRec.publicKey kpkRec.privateKey = some (kpkPub, kpkSec) →
+      Kyber1024DecapsTerminates kpkSec) ∧
+  (∀ ourIk ourIdSk ourSpkKp kp kpkRec kpkPub kpkSec ourOpkKp,
+    evalGetIdentityKeyPair entries chIdOwn = some (ourIk, ourIdSk) →
+    (∃ spkRec, evalGetSignedPreKey entries chSpk pm.signedPreKeyId = some spkRec ∧
+      curveKeyPairDecode spkRec.publicKey spkRec.privateKey = .ok ourSpkKp) →
+    pm.kyberPayload = some kp →
+    evalGetKyberPreKey entries chKpkOt chKpkLr kp.preKeyId = some kpkRec →
+    kemKeyPairOpt kpkRec.publicKey kpkRec.privateKey = some (kpkPub, kpkSec) →
+    ((pm.preKeyId = none ∧ ourOpkKp = none) ∨
+      ∃ opkId opkRec kp0, pm.preKeyId = some opkId ∧
+        evalGetPreKey entries chOpk opkId = some opkRec ∧
+        curveKeyPairDecode opkRec.preKey.publicKey opkRec.preKey.privateKey = .ok kp0 ∧
+        ourOpkKp = some kp0) →
+    pops.bobPre ourIk ourIdSk ourSpkKp pm.identityKey pm.baseKey kp.ciphertext ourOpkKp)
 
 /-- Pure evaluator for `libsignal_cli_handshake::decrypt_prekey`. -/
 @[expose] def handshakeDecPrekeyEval

@@ -25,7 +25,7 @@ calls that reject or leave party state unchanged. See `Computational/docs/TRUSTE
 
 For any predicate `bad : Inputs → Prop`, `CliPqxdhFlagProb` is the probability under the logged
 experiment `cliPqxdhExpFlagged` that some call `run i` satisfies `bad` (used for excused aborts in
-`StatementPqElf.lean`). On the same log, `CliKemFailProb` is the probability that some ordered pair
+`LibsignalCli/ElfNative.lean`). On the same log, `CliKemFailProb` is the probability that some ordered pair
 of logged 64-byte coins tapes forms a failing honest ML-KEM-768 exchange (`MlKem.KemFailBad`),
 which bounds adversary-chosen send randomness directly in the CLI game.
 -/

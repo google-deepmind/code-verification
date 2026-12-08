@@ -18,6 +18,7 @@ public import LibsignalBinary.Proofs.Wire.Spec
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Spqr.Varint -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsWire -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsPreKey1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsPreKey2 -- proof-setup: allow-public-import
@@ -47,12 +48,12 @@ namespace LibsignalBinary.Proofs.Protocol.PoolAlloc4g
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk AbiSpec Dfrac Entails GName SepPersistent SepProp
   ptsTo ptsToU32 ptsToU64 ptsToUninit sepExists sepExists_elim sepExists_intro
   pure_sepConj_elim_left pure_sepConj_intro_left sepConj_mono_right
 )
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (
   MallocngIface MallocngPlacement mkMallocngIfaceGib2 MallocngBlock MallocngHeapPAt Gib2IfacePred
@@ -67,8 +68,9 @@ open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Wire.Spec (WireSatisfiesModule WireLoadedCtx)
 open LibsignalBinary.Proofs.Spqr.Varint (decodeVarintSlowAtom spqrDecodeVarintSlowSym)
 open LibsignalBinary.Proofs.Protocol.Placement (
-  ProtocolAllocDropCtx ProtocolCodecsCtx ProtocolPlacementCore
+  ProtocolAllocDropCtx ProtocolPlacementCore
 )
+open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (ProtocolCodecsCoreNoTryFromCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (RustVecU8Own)
 open LibsignalBinary.Proofs.Protocol.DefsSpecsWire (
   ProtocolExtWire DecodeVarintSlowPost decodeVarintSlowCallSpec
@@ -107,8 +109,8 @@ attribute [local irreducible] prostDecodeSubStack PreKeyRecordResultOwn
 
 private theorem entails_pull_exists {α : Type} {P Q : SepProp} {Φ : α → SepProp}
     (h : ∀ a, P ∗ Φ a ⊢ Q) : P ∗ (∃ₛ a, Φ a) ⊢ Q := by
-  rw [Carbon.sepConj_comm, Carbon.sepExists_sepConj_left]
-  exact sepExists_elim fun a => Entails.trans (by rw [Carbon.sepConj_comm]; exact Entails.rfl) (h a)
+  rw [AtomSep.sepConj_comm, AtomSep.sepExists_sepConj_left]
+  exact sepExists_elim fun a => Entails.trans (by rw [AtomSep.sepConj_comm]; exact Entails.rfl) (h a)
 
 private theorem lift_deser_err {γ : GName} {pl : LinkPlacement}
     {physMin slotsMin pLo sLo : Nat} {R : SepProp}
@@ -119,11 +121,11 @@ private theorem lift_deser_err {γ : GName} {pl : LinkPlacement}
       MallocngHeapPAt .gib2 Gib2IfacePred γ pl pa sa) ⊢
     ∃ₛ pa sa : Nat, ⌜pLo ≤ pa ∧ sLo ≤ sa⌝ ∗ R ∗ MallocngHeapPAt .gib2 Gib2IfacePred γ pl pa sa := by
   refine entails_pull_exists fun pa => entails_pull_exists fun sa => ?_
-  rw [Carbon.sepConj_comm, Carbon.sepConj_assoc]
+  rw [AtomSep.sepConj_comm, AtomSep.sepConj_assoc]
   refine pure_sepConj_elim_left fun ⟨hpa, hsa⟩ => ?_
   refine Entails.trans ?_ (sepExists_intro _ pa)
   refine Entails.trans ?_ (sepExists_intro _ sa)
-  exact pure_sepConj_intro_left ⟨by omega, by omega⟩ (by rw [Carbon.sepConj_comm]; exact Entails.rfl)
+  exact pure_sepConj_intro_left ⟨by omega, by omega⟩ (by rw [AtomSep.sepConj_comm]; exact Entails.rfl)
 
 private structure PkrDeserEnv {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (ctx : SepProp) [SepPersistent ctx] where
@@ -143,7 +145,7 @@ private structure PkrDeserEnv {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ) ≤ stackCap
   hpl : ProtocolPlacementCore pl
   halloc : ctx ⊢ ProtocolAllocDropCtx pl
-  hcodecs : ctx ⊢ ProtocolCodecsCtx pl
+  hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl
   hrt : ctx ⊢ RuntimeLoadedCtx pl
   hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx
   hwire : ProtocolExtWire onExit pl ctx
@@ -280,9 +282,9 @@ private noncomputable def pkrDeserBackend {onExit : ProcessOutcome → Prop}
         cases mergeVarintField wt rest with
         | some p => obtain ⟨_, _⟩ := p; dsimp only; rw [deserGuardHeap_ok]; exact Entails.rfl
         | none =>
-          dsimp only; rw [deserGuardHeap_err, E.m_block, E.m_heap]; repeat rw [← Carbon.sepConj_assoc]
+          dsimp only; rw [deserGuardHeap_err, E.m_block, E.m_heap]; repeat rw [← AtomSep.sepConj_assoc]
           exact Entails.trans (lift_deser_err (pLo := E.physMin + 2200000) (sLo := E.slotsMin + 36) (by omega) (by omega))
-            (Carbon.sepExists_mono fun _ => Carbon.sepExists_mono fun _ => by sep_perm))
+            (AtomSep.sepExists_mono fun _ => AtomSep.sepExists_mono fun _ => by sep_perm))
       (prost_int32_merge_deser_ok E.hplM E.muslDeps E.auxvPtr E.pairs E.randPtr E.rand16 E.secureByte E.γ
         s.gid0 60 1900096 1108 (E.physMin + 4081344) (E.slotsMin + 300)
         s.remW s.remCnt s.remSlack s.liveMp s.remMp s.liveMc s.remMc
@@ -300,9 +302,9 @@ private noncomputable def pkrDeserBackend {onExit : ProcessOutcome → Prop}
         cases skipField (2 * rest.length + 2) 100 tag32.toNat wt rest with
         | some _ => dsimp only; rw [deserGuardHeap_ok]; exact Entails.rfl
         | none =>
-          dsimp only; rw [deserGuardHeap_err, E.m_block, E.m_heap]; repeat rw [← Carbon.sepConj_assoc]
+          dsimp only; rw [deserGuardHeap_err, E.m_block, E.m_heap]; repeat rw [← AtomSep.sepConj_assoc]
           exact Entails.trans (lift_deser_err (pLo := E.physMin) (sLo := E.slotsMin) (by omega) (by omega))
-            (Carbon.sepExists_mono fun _ => Carbon.sepExists_mono fun _ => by sep_perm))
+            (AtomSep.sepExists_mono fun _ => AtomSep.sepExists_mono fun _ => by sep_perm))
       (prost_skip_field_deser_ok E.hplM E.muslDeps E.auxvPtr E.pairs E.randPtr E.rand16 E.secureByte E.γ
         s.gid0 60 1900096 1108 (E.physMin + 4081344) (E.slotsMin + 300)
         s.remW s.remCnt s.remSlack s.liveMp s.remMp s.liveMc s.remMc
@@ -323,9 +325,9 @@ private noncomputable def pkrDeserBackend {onExit : ProcessOutcome → Prop}
           dsimp only; rw [deserGuardHeap_err, E.m_block, E.m_heap]
           refine sepExists_elim fun boxPtr => sepExists_elim fun pad8 => pure_sepConj_elim_left fun hpad8 => ?_
           refine Entails.trans ?_ (sepExists_intro _ boxPtr)
-          refine Entails.trans ?_ (sepExists_intro _ pad8); repeat rw [← Carbon.sepConj_assoc]
+          refine Entails.trans ?_ (sepExists_intro _ pad8); repeat rw [← AtomSep.sepConj_assoc]
           exact Entails.trans (lift_deser_err (pLo := E.physMin) (sLo := E.slotsMin) (by omega) (by omega))
-            (Carbon.sepExists_mono fun _ => Carbon.sepExists_mono fun _ =>
+            (AtomSep.sepExists_mono fun _ => AtomSep.sepExists_mono fun _ =>
               pure_sepConj_elim_left fun ⟨hpa, hsa⟩ => pure_sepConj_intro_left ⟨hpad8, hpa, hsa⟩ (by sep_perm)))
       (decode_varint_slice_deser_ok E.hplM E.muslDeps E.auxvPtr E.pairs E.randPtr E.rand16 E.secureByte E.γ
         s.gid0 60 1900096 1108 (E.physMin + 4081344) (E.slotsMin + 300)
@@ -344,13 +346,13 @@ private noncomputable def pkrDeserBackend {onExit : ProcessOutcome → Prop}
         cases varintSlow curBs with
         | some p => obtain ⟨_, _⟩ := p; exact Entails.rfl
         | none =>
-          dsimp only; rw [E.m_block, E.m_heap]; repeat rw [← Carbon.sepConj_assoc]
+          dsimp only; rw [E.m_block, E.m_heap]; repeat rw [← AtomSep.sepConj_assoc]
           refine entails_pull_exists fun padBs => ?_
-          rw [Carbon.sepConj_comm, Carbon.sepConj_assoc]
+          rw [AtomSep.sepConj_comm, AtomSep.sepConj_assoc]
           refine pure_sepConj_elim_left fun ⟨hx0, hpad⟩ => ?_
-          refine Entails.trans ?_ (sepExists_intro _ padBs); rw [Carbon.sepConj_comm, ← Carbon.sepConj_assoc]
+          refine Entails.trans ?_ (sepExists_intro _ padBs); rw [AtomSep.sepConj_comm, ← AtomSep.sepConj_assoc]
           exact Entails.trans (lift_deser_err (pLo := E.physMin) (sLo := E.slotsMin) (by omega) (by omega))
-            (Carbon.sepExists_mono fun _ => Carbon.sepExists_mono fun _ =>
+            (AtomSep.sepExists_mono fun _ => AtomSep.sepExists_mono fun _ =>
               pure_sepConj_elim_left fun ⟨hpa, hsa⟩ => pure_sepConj_intro_left ⟨hx0, hpad, hpa, hsa⟩ (by sep_perm)))
       (decode_varint_slow_deser_ok E.hplM E.muslDeps E.auxvPtr E.pairs E.randPtr E.rand16 E.secureByte E.γ
         s.gid0 60 1900096 1108 (E.physMin + 4081344) (E.slotsMin + 300)
@@ -371,7 +373,7 @@ theorem pre_key_record_deserialize_pool_atom_ok {onExit : ProcessOutcome → Pro
     (hst : 208 + prostDecodeSubStack
       (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ) ≤ stackNeed)
     (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
     (hwire : ProtocolExtWire onExit pl ctx
       (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ))
@@ -411,7 +413,7 @@ theorem pre_key_record_deserialize_pool_atom_ok {onExit : ProcessOutcome → Pro
     (by unfold KEY_CODEC_POOL_PHYS at hpn; omega)
     (by unfold KEY_CODEC_POOL_SLOTS at hsn; omega)
   have hhp : m.Heap physAvail slotsAvail = MallocngHeapPAt .gib2 Gib2IfacePred γ pl physAvail slotsAvail := rfl
-  rw [hhp]; sep_rw [hv1]; sep_rw [hv2]; sep_rw [hent]; rw [Carbon.sepExists_sepConj_left]
+  rw [hhp]; sep_rw [hv1]; sep_rw [hv2]; sep_rw [hent]; rw [AtomSep.sepExists_sepConj_left]
   refine sepExists_elim fun gid0 => ?_
   refine Entails.trans ?_ (sepExists_intro _ (Deser2State.init gid0))
   refine pure_sepConj_intro_left (Deser2State.init_inv gid0 (by unfold FILE_CAP at hbs_cap; omega)) ?_
@@ -428,7 +430,7 @@ theorem pre_key_record_deserialize_pool_sym_ok {onExit : ProcessOutcome → Prop
     (hst : 208 + prostDecodeSubStack
       (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ) ≤ stackNeed)
     (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
     (hwire : ProtocolExtWire onExit pl ctx
       (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ))
@@ -465,17 +467,7 @@ and arbitrary `(physNeed, slotsNeed)`. -/
     ptsTo slicePtr dqSlice bs ∗
     m.Heap (physAvail - physNeed) (slotsAvail - slotsNeed)
 
-@[simp] theorem preKeyRecordDeserializeDirectSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64)
-    (dq : Dfrac) (bs : List (BitVec 8)) (pa sa pn sn : Nat) :
-    (preKeyRecordDeserializeDirectSpec m sretPtr slicePtr dq bs pa sa pn sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem preKeyRecordDeserializeDirectSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64)
-    (dq : Dfrac) (bs : List (BitVec 8)) (pa sa pn sn : Nat) :
-    (preKeyRecordDeserializeDirectSpec m sretPtr slicePtr dq bs pa sa pn sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames preKeyRecordDeserializeDirectSpec
 
 theorem pre_key_record_deserialize_pool_32k_sym_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -486,7 +478,7 @@ theorem pre_key_record_deserialize_pool_32k_sym_ok {onExit : ProcessOutcome → 
     (physAvail slotsAvail physNeed slotsNeed : Nat)
     (hpn : KEY_CODEC_POOL_PHYS ≤ physNeed) (hsn : KEY_CODEC_POOL_SLOTS ≤ slotsNeed)
     (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
     (hwire : ProtocolExtWire onExit pl ctx
       (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ))

@@ -27,12 +27,8 @@ import LibsignalBinary.Proofs.Crypto.MlKem.SimdEval
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopDefs
-import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak01
-import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak23
-import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak45
-meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak01
-meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak23
-meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak45
+import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak
 
 /-!
 # `SampleNTT` Row Sponge Loops `E1#0..E1#5` (`Encaps1SampleSponge`)
@@ -51,11 +47,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleSponge
 
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   MachineRegs SimdRegs SepProp Reaches AbiCallOk StackBelow
   regsOwn ptsTo ptsToUninit ptsTo_append ptsToUninit_add
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (memset_uninit_sym_ok)
 open LibsignalBinary.Generated.Crypto (libcrux_ml_kem_cst16_off0Atom libcrux_ml_kem_cst16_off10Atom libcrux_ml_kem_cst16_off20Atom)
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Defs (
@@ -76,15 +72,15 @@ open LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopDefs (
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopKeccakBase (scratchSlot)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec (packHalfwordsLE)
-open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak01 (
+open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak (
   e10Regs e10EntryStack e10ExitStack step_e10_loop
   e11Regs e11EntryStack e11ExitStack step_e11_loop
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak23 (
+open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak (
   e12Regs e12EntryStack e12ExitStack step_e12_loop
   e13Regs e13EntryStack e13ExitStack step_e13_loop
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak45 (
+open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Keccak (
   e14Regs e14EntryStack e14ExitStack step_e14_loop
   e15Regs e15EntryStack e15ExitStack step_e15_loop
 )
@@ -325,24 +321,24 @@ private theorem step_sponge_body {onExit : ProcessOutcome → Prop} {pl : LinkPl
       x22 := BitVec.ofNat 64 r, x23 := sp + 0x9b8#64, x24 := 544#64, x25 := sp + 0x37c8#64,
       x26 := (sp + 0x36c0#64) + 11#64, x27 := 256#64, x28 := sp + 0x36c0#64, x29 := sp + 0x4240#64 }
     by cases rb; simp_all]
-  refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (dup_ctx_roData (ctx_rc pl))) ?_
-  rw [Carbon.sepConj_assoc]
-  refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (dup_ctx_roData (ctx_ser pl))) ?_
-  rw [Carbon.sepConj_comm (Encaps1LoadedCtx pl) (CodeAtomLoaded encapsulate1SerializedAtom pl), Carbon.sepConj_assoc]
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_ctx_roData (ctx_rc pl))) ?_
+  rw [AtomSep.sepConj_assoc]
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_ctx_roData (ctx_ser pl))) ?_
+  rw [AtomSep.sepConj_comm (Encaps1LoadedCtx pl) (CodeAtomLoaded encapsulate1SerializedAtom pl), AtomSep.sepConj_assoc]
   unfold sampleNttConstKeep seedDupSlots
   rw [show libcrux_ml_kem_cst16_off20Atom.bytes = leBytes128 cst20Vec by decide,
       show libcrux_ml_kem_cst16_off10Atom.bytes = leBytes128 cst10Vec by decide,
       show libcrux_ml_kem_cst16_off0Atom.bytes = leBytes128 cst0Vec by decide]
   dsimp only [rawSlots16, Nat.reduceMul, Nat.reduceAdd]
-  simp only [Carbon.sepConj_emp]
+  simp only [AtomSep.sepConj_emp]
   -- 1. B0 (`+0x0528 -> +0x05b4`) + E1#0 (`+0x05b4 -> +0x08c8`)
-  refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (dup_ctx_roData (cal_b0 pl))) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_ctx_roData (cal_b0 pl))) ?_
   rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x528#64 =
     (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x528#64)).atomAddr (subAtom 244 b0Bytes).id from rfl]
   sponge_focus_offs sp [0x40, 0x150, 0x160, 0x170, 0x180, 0x190, 0x600, 0x6f0, 0x710, 0x750, 0x880]
   intro R_bg0 hR_bg0
   ntt768_chunk_steps to 0x8c
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   subst hR_bg0
   rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x528#64)).atomAddr (subAtom 244 b0Bytes).id + 0x8c#64 =
     pl.atomAddr encapsulate1SerializedAtom.id + 0x5b4#64 by
@@ -353,13 +349,13 @@ private theorem step_sponge_body {onExit : ProcessOutcome → Prop} {pl : LinkPl
     generalize hsB1 : keccakF1600 (colState0 seed r 1) = sB1
     dsimp only [e10Regs, e10ExitStack]; keccak_open_scratches
     -- 2. B1 (`+0x08c8 -> +0x0974`) + E1#1 (`+0x0974 -> +0x0c94`)
-    refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (dup_ctx_roData (cal_b1 pl))) ?_
+    refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_ctx_roData (cal_b1 pl))) ?_
     rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x8c8#64 =
       (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x8c8#64)).atomAddr (subAtom 245 b1Bytes).id from rfl]
     sponge_focus_offs sp [0x30, 0x150, 0x160, 0x170, 0x180, 0x190, 0x300, 0x310, 0x320, 0x330, 0x340, 0x350, 0x360, 0x370, 0x380, 0x390, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x3e0, 0x490, 0x5e0, 0x610, 0x6d0, 0x770, 0x840, 0x870, 0x880]
     intro R_bg1 hR_bg1
     ntt768_chunk_steps to 0xac
-    refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+    refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
     sponge_split_stps sp
     subst hR_bg1
     rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x8c8#64)).atomAddr (subAtom 245 b1Bytes).id + 0xac#64 =
@@ -371,25 +367,25 @@ private theorem step_sponge_body {onExit : ProcessOutcome → Prop} {pl : LinkPl
       dsimp only [e11Regs, e11ExitStack]; keccak_open_scratches
       -- 3. B2 (`+0x0c94 -> +0x0d4c`) + E1#2 (`+0x0d4c -> +0x1080`)
       rw [split_dc8 sp]
-      refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (dup_ctx_roData (cal_b2 pl))) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_ctx_roData (cal_b2 pl))) ?_
       rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0xc94#64 =
         (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0xc94#64)).atomAddr (subAtom 246 b2Bytes).id from rfl]
       sponge_focus_offs sp [0x28, 0x240, 0x250, 0x260, 0x270, 0x280, 0x290, 0x2a0, 0x2b0, 0x2c0, 0x2d0, 0x2e0, 0x2f0, 0x300, 0x310, 0x320, 0x330, 0x340, 0x350, 0x360, 0x370, 0x380, 0x390, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x3e0, 0x480, 0x490, 0x4a0, 0x590, 0x5a0, 0x5b0, 0x5c0, 0x5d0, 0x5e0, 0x5f0, 0x600, 0x610, 0x6f0, 0x710, 0x730, 0x740, 0x750, 0x770, 0x7c0, 0x840, 0x870, 0x8a0, 0xdc8]
       intro R_bg2 hR_bg2
       ntt768_chunk_steps to 0xb8
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0xc94#64)).atomAddr (subAtom 246 b2Bytes).id + 0xb8#64 =
         pl.atomAddr encapsulate1SerializedAtom.id + 0xd4c#64 by
           change (pl.atomAddr encapsulate1SerializedAtom.id + 0xc94#64) + 0xb8#64 = _; rw [BitVec.add_assoc]; rfl]
-      have hz16 : (leBytes128 0#128).length = 16 := Carbon.length_leBytes128 _
+      have hz16 : (leBytes128 0#128).length = 16 := AtomSep.length_leBytes128 _
       have hz32 : (leBytes128 0#128 ++ leBytes128 0#128).length = 32 := by simp
-      sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := sp + 0xdc8#64) hz16)
-      sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0xdc8#64) + 0x10#64) hz32)
-      sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0xdc8#64) + 0x30#64) hz32)
-      sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0xdc8#64) + 0x50#64) hz32)
-      sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0xdc8#64) + 0x70#64) hz32)
-      sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0xdc8#64) + 0x90#64) hz32)
-      sep_apply (Carbon.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0xdc8#64) + 0xb0#64) hz32)
+      sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := sp + 0xdc8#64) hz16)
+      sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0xdc8#64) + 0x10#64) hz32)
+      sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0xdc8#64) + 0x30#64) hz32)
+      sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0xdc8#64) + 0x50#64) hz32)
+      sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0xdc8#64) + 0x70#64) hz32)
+      sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0xdc8#64) + 0x90#64) hz32)
+      sep_apply (AtomSep.stackFrame_ptsTo_to_uninit_len (addr := (sp + 0xdc8#64) + 0xb0#64) hz32)
       sep_rw [← split_dc8 sp]
       sponge_split_stps sp
       subst hR_bg2
@@ -399,13 +395,13 @@ private theorem step_sponge_body {onExit : ProcessOutcome → Prop} {pl : LinkPl
       generalize hsB2 : keccakF1600 sB1 = sB2
       dsimp only [e12Regs, e12ExitStack]; keccak_open_scratches
       -- 4. B3 (`+0x1080 -> +0x10fc`) + E1#3 (`+0x10fc -> +0x1428`)
-      refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (dup_ctx_roData (cal_b3 pl))) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_ctx_roData (cal_b3 pl))) ?_
       rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x1080#64 =
         (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x1080#64)).atomAddr (subAtom 247 b3Bytes).id from rfl]
       sponge_focus_offs sp [0x140, 0x1a0, 0x1b0, 0x1c0, 0x1d0, 0x1e0, 0x1f0, 0x200, 0x210, 0x220, 0x230, 0x540, 0x550, 0x560, 0x570, 0x580, 0x5f0, 0x690, 0x720, 0x730, 0x740, 0x760, 0x860]
       intro R_bg3 hR_bg3
       ntt768_chunk_steps to 0x7c
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       sponge_split_stps sp
       subst hR_bg3
       rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x1080#64)).atomAddr (subAtom 247 b3Bytes).id + 0x7c#64 =
@@ -417,13 +413,13 @@ private theorem step_sponge_body {onExit : ProcessOutcome → Prop} {pl : LinkPl
       generalize hsB3 : keccakF1600 sB2 = sB3
       dsimp only [e13Regs, e13ExitStack]; keccak_open_scratches
       -- 5. B4 (`+0x1428 -> +0x14d4`) + E1#4 (`+0x14d4 -> +0x180c`)
-      refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (dup_ctx_roData (cal_b4 pl))) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_ctx_roData (cal_b4 pl))) ?_
       rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x1428#64 =
         (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x1428#64)).atomAddr (subAtom 248 b4Bytes).id from rfl]
       sponge_focus_offs sp [0x240, 0x250, 0x260, 0x270, 0x280, 0x290, 0x2a0, 0x2b0, 0x2c0, 0x2d0, 0x2e0, 0x2f0, 0x3f0, 0x400, 0x410, 0x420, 0x430, 0x440, 0x450, 0x460, 0x470, 0x480, 0x490, 0x4a0, 0x510, 0x520, 0x530, 0x590, 0x5a0, 0x5b0, 0x5c0, 0x5d0, 0x6a0, 0x6b0, 0x6c0, 0x6d0, 0x770, 0x790, 0x7a0, 0x7b0, 0x7c0, 0x7e0, 0x830, 0x840, 0x850, 0x870, 0x880, 0x890]
       intro R_bg4 hR_bg4
       ntt768_chunk_steps to 0xac
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       sponge_split_stps sp
       subst hR_bg4
       rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x1428#64)).atomAddr (subAtom 248 b4Bytes).id + 0xac#64 =
@@ -434,13 +430,13 @@ private theorem step_sponge_body {onExit : ProcessOutcome → Prop} {pl : LinkPl
       generalize hsC2 : keccakF1600 sC1 = sC2
       dsimp only [e14Regs, e14ExitStack]; keccak_open_scratches
       -- 6. B5 (`+0x180c -> +0x18a8`) + E1#5 (`+0x18a8 -> +0x1be8`)
-      refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (dup_ctx_roData (cal_b5 pl))) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_ctx_roData (cal_b5 pl))) ?_
       rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x180c#64 =
         (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x180c#64)).atomAddr (subAtom 249 b5Bytes).id from rfl]
       sponge_focus_offs sp [0x60, 0x70, 0x80, 0x90, 0xa0, 0xb0, 0xc0, 0xd0, 0xe0, 0xf0, 0x100, 0x110, 0x120, 0x130, 0x4b0, 0x4c0, 0x4d0, 0x4e0, 0x530, 0x620, 0x630, 0x640, 0x650, 0x670, 0x680, 0x6b0, 0x6c0, 0x780, 0x7d0]
       intro R_bg5 hR_bg5
       ntt768_chunk_steps to 0x9c
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       sponge_split_stps sp
       subst hR_bg5
       rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x180c#64)).atomAddr (subAtom 249 b5Bytes).id + 0x9c#64 =
@@ -450,8 +446,8 @@ private theorem step_sponge_body {onExit : ProcessOutcome → Prop} {pl : LinkPl
       intro rbS5
       generalize hsC3 : keccakF1600 sC2 = sC3
       dsimp only [e15Regs, e15ExitStack]
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       sponge_match_exit sp sponge6ExitStack (fun rbAct =>
         Encaps1LoadedCtx pl ∗
         regsOwn (sponge6ExitRegs rbAct pl sp r sA1 sB1 sC1 sA2 sB2 sC2 sA3 sB3 sC3) ∗
@@ -557,11 +553,11 @@ theorem step_sample_sponge6 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         show (sp + 0x30c0#64) + BitVec.ofNat 64 16 = sp + 0x30d0#64 by rw [BitVec.add_assoc]; rfl]
   rw [hu_1a0, hu_30c0]
   dsimp only [sampleNttOuterRegs]
-  refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (dup_ctx_roData (cal_shead pl))) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (dup_ctx_roData (cal_shead pl))) ?_
   rw [show pl.atomAddr encapsulate1SerializedAtom.id + 0x504#64 =
     (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x504#64)).atomAddr (subAtom 243 sheadBytes).id from rfl]
   ntt768_chunk_steps to 0x20
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   rw [show (shiftPl pl (pl.atomAddr encapsulate1SerializedAtom.id + 0x504#64)).atomAddr (subAtom 243 sheadBytes).id + 0x20#64 =
     pl.atomAddr encapsulate1SerializedAtom.id + 0x524#64 by
       change (pl.atomAddr encapsulate1SerializedAtom.id + 0x504#64) + 0x20#64 = _; rw [BitVec.add_assoc]; rfl]
@@ -580,7 +576,7 @@ theorem step_sample_sponge6 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   have hz30c0 : ptsTo (sp + 0x30c0#64) .full (leBytes128 0#128) =
       (ptsTo (sp + 0x30c0#64) .full (leBytes64 0#64) ∗ ptsTo (sp + 0x30c8#64) .full (leBytes64 0#64)) := by
     rw [show leBytes128 0#128 = leBytes64 0#64 ++ leBytes64 0#64 by decide,
-        ptsTo_append (by simp), Carbon.Pure.leBytes64_length,
+        ptsTo_append (by simp), AtomSep.Pure.leBytes64_length,
         show (sp + 0x30c0#64) + BitVec.ofNat 64 8 = sp + 0x30c8#64 by rw [BitVec.add_assoc]; rfl]
   sep_rw [zero1632_split sp, hz30c0]
   have hconst_eq : sampleNttConstSlots sp seed =
@@ -602,7 +598,7 @@ theorem step_sample_sponge6 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
          ptsTo (sp + 0x30c8#64) .full (leBytes64 0#64) ∗
          ptsTo (sp + 0x30d0#64) .full (leBytes64 0#64) ∗ Q)))) ?_
   refine materialize_rawSlots16 sp 6 15 (by decide) fun f0 => ?_
-  rw [← Carbon.sepConj_assoc, Carbon.sepConj_comm (rawSlots16 _ _ _ _) _, Carbon.sepConj_assoc]
+  rw [← AtomSep.sepConj_assoc, AtomSep.sepConj_comm (rawSlots16 _ _ _ _) _, AtomSep.sepConj_assoc]
   refine materialize_rawSlots16 sp 26 113 (by decide) fun f1 => ?_
   refine Reaches.mono_pre (by sep_perm)
     (step_sponge_body (seed := seed)

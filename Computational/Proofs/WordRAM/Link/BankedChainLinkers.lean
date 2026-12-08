@@ -249,6 +249,23 @@ local macro "linker_savedB_not_mem" hd:term "," hB:term : tactic =>
          dsimp only [regHubCaller, regTopQLen, sFuel1, sFuel2, sMode, sBit]
          refine ⟨_, rfl, ?_⟩; dsimp only [Fin.val_mk]; omega)))
 
+private theorem touched_of_extractBool {r_A w : ℕ} (hw0 : 0 < w)
+    {c c_ext : RAMCfg (linkRegs rChain r_A)}
+    (hTcC : ∀ a ∈ c.touched, a < 15 * bankSz w)
+    (hTcZ : c.data.regs regALen = 0 → c_ext.touched = c.touched)
+    (hTcSub : c_ext.touched ⊆ insert (c.data.regs regAPtr) c.touched)
+    (hIcoD : ∀ x ∈ Finset.Ico (c.data.regs regAPtr)
+      (c.data.regs regAPtr + wordsFor w (c.data.regs regALen)), x < 15 * bankSz w) :
+    ∀ a ∈ c_ext.touched, a < 15 * bankSz w := fun a ha => by
+  by_cases hAL0 : c.data.regs regALen = 0
+  · rw [hTcZ hAL0] at ha; exact hTcC a ha
+  · rcases Finset.mem_insert.1 (hTcSub ha) with rfl | ha0
+    · have hWFPos : 1 ≤ wordsFor w (c.data.regs regALen) := by
+        unfold wordsFor; simp only [show ¬ w = 0 by omega, ↓reduceIte]
+        exact Nat.div_pos (by omega) hw0
+      exact hIcoD (c.data.regs regAPtr) (Finset.mem_Ico.2 ⟨le_rfl, by omega⟩)
+    · exact hTcC a ha0
+
 private theorem globalStateInv_of_extractBool {r_A w slotWords : ℕ} (j : Fin 8)
     {c c_ext : RAMCfg (linkRegs rChain r_A)}
     (G_geom : BankGeom w slotWords) (hGDone : GlobalStateInv w c)
@@ -263,19 +280,41 @@ private theorem globalStateInv_of_extractBool {r_A w slotWords : ℕ} (j : Fin 8
     hOne := (hFrExt regOne (by linker_ne)).trans hGDone.hOne
     hW := (hFrExt regW (by linker_ne)).trans hGDone.hW
     hMemFits := fun a => by rw [hMemExt]; exact hGDone.hMemFits a
-    hTouched := fun a ha => by
-      by_cases hAL0 : c.data.regs regALen = 0
-      · rw [hTcZ hAL0] at ha; exact hGDone.hTouched a ha
-      · rcases Finset.mem_insert.1 (hTcSub ha) with rfl | ha0
-        · have hw0 : 0 < w := by have := G_geom.hw_lo; omega
-          have hWFPos : 1 ≤ wordsFor w (c.data.regs regALen) := by
-            unfold wordsFor; simp only [show ¬ w = 0 by omega, ↓reduceIte]
-            exact Nat.div_pos (by omega) hw0
-          have hLt := hIcoD (c.data.regs regAPtr) (Finset.mem_Ico.2 ⟨le_rfl, by omega⟩)
-          have : (4 + j.val) * bankSz w ≤ 15 * bankSz w := Nat.mul_le_mul_right _ (by have := j.isLt; omega)
-          omega
-        · exact hGDone.hTouched a ha0
+    hTouched := touched_of_extractBool (by have := G_geom.hw_lo; omega) hGDone.hTouched hTcZ hTcSub
+      (fun x hx => lt_of_lt_of_le (hIcoD x hx) (Nat.mul_le_mul_right _ (by have := j.isLt; omega)))
     hCapsFit := fun cls => by rw [hFrExt (capReg cls) (by linker_ne)]; exact hGDone.hCapsFit cls }
+
+private theorem globalStateInv_of_hubNext_at15 {r_A w clsLen outLen : ℕ} {clsL : Fin 4}
+    {c cN : RAMCfg (linkRegs rChain r_A)} (hG : GlobalStateInv w c)
+    (hSaved : ∀ rg, IsHubSavedReg hrChain clsL rg → cN.data.regs rg = c.data.regs rg)
+    (hCap : cN.data.regs (capReg clsL) = c.data.regs (capReg clsL) - 1)
+    (hFits : ∀ a, cN.data.mem a < 2 ^ w)
+    (hAP : c.data.regs regAPtr < 15 * bankSz w)
+    (hInB : c.data.regs regAPtr + clsLen ≤ 15 * bankSz w)
+    (hOutB : c.data.regs regAOut + outLen ≤ 15 * bankSz w)
+    (hTc : cN.touched ⊆ insert (c.data.regs regAPtr) c.touched ∪
+      Finset.Ico (c.data.regs regAPtr) (c.data.regs regAPtr + clsLen) ∪
+      Finset.Ico (c.data.regs regAOut) (c.data.regs regAOut + outLen) ∪
+      Finset.Ico (hubBuf1Addr w) (hubBuf2Addr w + bankSz w)) :
+    GlobalStateInv w cN :=
+  { hZero := (hSaved regZero (isHubSavedReg_regZero hrChain clsL)).trans hG.hZero
+    hOne := (hSaved regOne (isHubSavedReg_regOne hrChain clsL)).trans hG.hOne
+    hW := (hSaved regW (isHubSavedReg_regW hrChain clsL)).trans hG.hW
+    hMemFits := hFits
+    hTouched := fun a ha => by
+      have ha' := hTc ha
+      simp only [Finset.mem_union, Finset.mem_insert, Finset.mem_Ico] at ha'
+      unfold hubBuf2Addr at ha'
+      rcases ha' with (((rfl | hOld) | hIn) | hOut) | hHub
+      · exact hAP
+      · exact hG.hTouched a hOld
+      · omega
+      · omega
+      · omega
+    hCapsFit := fun cls => by
+      by_cases hc : cls = clsL
+      · subst hc; rw [hCap]; have := hG.hCapsFit cls; unfold Fits at *; omega
+      · rw [hSaved (capReg cls) (isHubSavedReg_otherCap hrChain hc)]; exact hG.hCapsFit cls }
 
 private theorem initBelow_of_saved {r_A w slotWords : ℕ}
     {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop} (j : Fin 8)
@@ -323,11 +362,6 @@ private theorem mkTopHubCtx {r_A w slotWords T_linked abortPC : ℕ} {mode : Cap
     hFitDPC := by unfold Fits; have : 64 ≤ 2 ^ w := le_trans (by decide : 64 ≤ 2 ^ 64) hPow64; omega,
     hRetsFit := hRetsFit }
 
-private theorem map_sum_append_le {α : Type} (f : α → ℕ) {l₁ l₂ : List α} {b₁ b₂ : ℕ}
-    (h₁ : (l₁.map f).sum ≤ b₁) (h₂ : (l₂.map f).sum ≤ b₂) :
-    ((l₁ ++ l₂).map f).sum ≤ b₁ + b₂ := by
-  simp only [List.map_append, List.sum_append]; omega
-
 private theorem set_regs_ne {r : ℕ} (d : RAMData r) {a b : Fin r} {v : ℕ} (h : b ≠ a) :
     (d.set a v).regs b = d.regs b := by dsimp only [RAMData.set]; exact Function.update_of_ne h v d.regs
 
@@ -357,94 +391,11 @@ private theorem getElem_append_tail {α : Type} {l₁ l₂ : List α} {k i : ℕ
     (l₁ ++ l₂)[k + i]'(by rw [List.length_append, hk]; omega) = l₂[i]'hi := by
   rw [List.getElem_append_right (by omega)]; simp [hk]
 
-private theorem coin_decFuel_loadGQ {ι : Type} {spec : OracleSpec ι}
-    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
-    {r_A w slotWords maxTime basePC zeroPC : ℕ} {p : RAMProgram (linkRegs rChain r_A)}
-    (j : Fin 8) (iFuel : Fin rChain) (hiLo : 16 + 12 * j.val ≤ iFuel.val) (hiHi : iFuel.val < 128)
-    (fuel' : ℕ) (hFuelFit : Fits w fuel')
-    (qBits : List Bool) (G_geom : BankGeom w slotWords)
-    (hPHdr : ProgAt p basePC [ .branch (.eq (fR iFuel) regZero) zeroPC, .bin .sub (fR iFuel) (fR iFuel) regOne ])
-    (hPLoad : ProgAt p (basePC + 2) (loadGQAtStageBankCode w j (basePC + 2)))
-    (c : RAMCfg (linkRegs rChain r_A)) (hpc : c.pc = basePC)
-    (hG : GlobalStateInv w c) (hFuel : c.data.regs (fR iFuel) = fuel' + 1)
-    (hOP : c.data.regs regOutPtr = upGQSlot w slotWords j.val)
-    (hOL : c.data.regs regOutLen = qBits.length)
-    (hUnp : unpackWords w c.data.mem (upGQSlot w slotWords j.val) qBits.length = qBits)
-    (hFitQL : Fits w qBits.length) (hSlotQ : wordsFor w qBits.length ≤ slotWords)
-    (hTime : c.time + (21 * qBits.length + 12) ≤ maxTime) :
-    ∃ c_hl : RAMCfg (linkRegs rChain r_A),
-      ramExec (spec := spec) w p maxTime c = ramExec (spec := spec) w p maxTime c_hl ∧
-      GlobalStateInv w c_hl ∧
-      c_hl.pc = basePC + 30 ∧
-      (∀ u < bankSz w, c_hl.data.mem (stageBank w j + u) =
-        (writeWords (fun k => c.data.mem (stageBank w j + k)) 0 (qBits.length :: packBits w qBits)) u) ∧
-      (∀ addr, IsSavedMemBelow w slotWords j.val addr → c_hl.data.mem addr = c.data.mem addr) ∧
-      c_hl.queries = c.queries ∧
-      c_hl.time ≤ c.time + (21 * qBits.length + 12) ∧
-      c_hl.data.regs (fR iFuel) = fuel' ∧
-      (∀ rg, IsSavedBelow j.val rg → c_hl.data.regs rg = c.data.regs rg) ∧
-      ∀ rg : Fin (linkRegs rChain r_A), rg ≠ fR iFuel →
-        rg ∉ ([regAPtr, regALen, regBank, regSrcB, regOutLen, regCur, regTmp1, regTmp2, regTmp3] : List _) →
-        c_hl.data.regs rg = c.data.regs rg := by
-  let c₁ := RAMCfg.mk (basePC + 1) c.data (c.time + 1) c.queries c.touched
-  let c₂ := RAMCfg.mk (basePC + 2) (c₁.data.set (fR iFuel) fuel') (c₁.time + 1) c₁.queries c₁.touched
-  have hs1 : ramExec (spec := spec) w p maxTime c = ramExec (spec := spec) w p maxTime c₁ := by
-    simpa [c₁, hpc] using exec_branch_eq_false (spec := spec) c (by rw [hpc]; exact hPHdr 0 (by simp))
-      (by rw [hFuel, hG.hZero]; omega) (by omega)
-  have hs2 : ramExec (spec := spec) w p maxTime c₁ = ramExec (spec := spec) w p maxTime c₂ :=
-    exec_bin c₁ (hPHdr 1 (by simp)) (by dsimp only [c₁]; simp [RAMBinOp.eval, hFuel, hG.hOne])
-      hFuelFit (by dsimp [c₁]; omega)
-  have hG2 : GlobalStateInv w c₂ := globalStateInv_of_single_fR hG rfl rfl (Finset.Subset.refl _)
-  obtain ⟨c_hl, hsL, hGHl, hpcHl, hMemB, hMemO, hqHl, htHl, hFrHl⟩ :=
-    loadGQAtStageBankCode_exec (spec := spec) (maxTime := maxTime) j qBits G_geom hPLoad c₂ rfl hG2
-      (by change (c.data.set (fR iFuel) fuel').regs regOutPtr = _; rw [set_regs_ne _ (sysReg_ne_fR 14 (by decide) _)]; exact hOP)
-      (by change (c.data.set (fR iFuel) fuel').regs regOutLen = _; rw [set_regs_ne _ (sysReg_ne_fR 15 (by decide) _)]; exact hOL)
-      hUnp hFitQL hSlotQ (by dsimp [c₂, c₁]; omega)
-  have hFuelNotMem : (fR iFuel : Fin (linkRegs rChain r_A)) ∉
-      ([regAPtr, regALen, regBank, regSrcB, regOutLen, regCur, regTmp1, regTmp2, regTmp3] : List _) := fun h => by
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-    rcases h with h | h | h | h | h | h | h | h | h <;> exact sysReg_ne_fR _ (by decide) _ h.symm
-  exact ⟨c_hl, hs1.trans (hs2.trans hsL), hGHl, by omega, hMemB,
-    fun addr hM => hMemO addr (isSavedMemBelow_not_stageBank j le_rfl hM), hqHl,
-    by dsimp [c₂, c₁] at htHl; omega,
-    (hFrHl _ hFuelNotMem).trans (set_regs_self c.data (fR iFuel) fuel'),
-    fun rg hB => (hFrHl rg (by linker_savedB_not_mem (by have := j.isLt; omega), hB)).trans
-      (set_regs_ne c.data (isSavedBelow_ne_high_fR hB iFuel hiLo hiHi)),
-    fun rg hNe hNM => (hFrHl rg hNM).trans (set_regs_ne c.data hNe)⟩
-
-private theorem coinPhase_localPres_5 {r_A w slotWords : ℕ} (j : Fin 8)
-    {c_up c₁ c₂ : RAMCfg (linkRegs rChain r_A)} {f1 f2 md : ℕ}
-    (h : (∀ rg, IsSavedBelow j.val rg → c₁.data.regs rg = c_up.data.regs rg) ∧
-         (∀ addr, IsSavedMemBelow w slotWords j.val addr → c₁.data.mem addr = c_up.data.mem addr) ∧
-         c₁.data.regs (sFuel1 j) = f1 ∧ c₁.data.regs (sFuel2 j) = f2 ∧ c₁.data.regs (sMode j) = md)
-    (hR : ∀ rg, IsSavedBelow j.val rg → c₂.data.regs rg = c₁.data.regs rg)
-    (hM : ∀ addr, IsSavedMemBelow w slotWords j.val addr → c₂.data.mem addr = c₁.data.mem addr)
-    (hF1 : c₂.data.regs (sFuel1 j) = c₁.data.regs (sFuel1 j))
-    (hF2 : c₂.data.regs (sFuel2 j) = c₁.data.regs (sFuel2 j))
-    (hMd : c₂.data.regs (sMode j) = c₁.data.regs (sMode j))
-    (_hBt : c₂.data.regs (sBit j) = c₁.data.regs (sBit j)) :
-    (∀ rg, IsSavedBelow j.val rg → c₂.data.regs rg = c_up.data.regs rg) ∧
-    (∀ addr, IsSavedMemBelow w slotWords j.val addr → c₂.data.mem addr = c_up.data.mem addr) ∧
-    c₂.data.regs (sFuel1 j) = f1 ∧ c₂.data.regs (sFuel2 j) = f2 ∧ c₂.data.regs (sMode j) = md :=
-  ⟨fun rg hB => (hR rg hB).trans (h.1 rg hB), fun addr hMB => (hM addr hMB).trans (h.2.1 addr hMB),
-   hF1.trans h.2.2.1, hF2.trans h.2.2.2.1, hMd.trans h.2.2.2.2⟩
-
-private theorem coinPhase_localPres_3 {r_A w slotWords : ℕ} (j : Fin 8)
-    {c_up c₁ c₂ : RAMCfg (linkRegs rChain r_A)} {f1 : ℕ}
-    (h : (∀ rg, IsSavedBelow j.val rg → c₁.data.regs rg = c_up.data.regs rg) ∧
-         (∀ addr, IsSavedMemBelow w slotWords j.val addr → c₁.data.mem addr = c_up.data.mem addr) ∧
-         c₁.data.regs (sFuel1 j) = f1)
-    (hR : ∀ rg, IsSavedBelow j.val rg → c₂.data.regs rg = c₁.data.regs rg)
-    (hM : ∀ addr, IsSavedMemBelow w slotWords j.val addr → c₂.data.mem addr = c₁.data.mem addr)
-    (hF1 : c₂.data.regs (sFuel1 j) = c₁.data.regs (sFuel1 j))
-    (_hF2 : c₂.data.regs (sFuel2 j) = c₁.data.regs (sFuel2 j))
-    (_hMd : c₂.data.regs (sMode j) = c₁.data.regs (sMode j))
-    (_hBt : c₂.data.regs (sBit j) = c₁.data.regs (sBit j)) :
-    (∀ rg, IsSavedBelow j.val rg → c₂.data.regs rg = c_up.data.regs rg) ∧
-    (∀ addr, IsSavedMemBelow w slotWords j.val addr → c₂.data.mem addr = c_up.data.mem addr) ∧
-    c₂.data.regs (sFuel1 j) = f1 :=
-  ⟨fun rg hB => (hR rg hB).trans (h.1 rg hB), fun addr hMB => (hM addr hMB).trans (h.2.1 addr hMB),
-   hF1.trans h.2.2⟩
+private theorem initBelow_pred {r_A w : ℕ} {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
+    {j : ℕ} {c : RAMCfg (linkRegs rChain r_A)} (h : InitBelow w initP0 (j + 1) c) :
+    InitBelow w initP0 j c :=
+  ⟨h.1, fun a h1 h2 => h.2.1 a h1 (lt_of_lt_of_le h2 (Nat.mul_le_mul_right _ (by omega))),
+   fun i h1 h2 => h.2.2 i h1 (by omega)⟩
 
 /-- Unbounded-`r_A` self-delimiting register-count bit bound (`linkRegs rChain r_A = 2201 + r_A`),
 requiring zero upper bound on `r_A` (`r_A` may exceed `2 ^ 64` or `2 ^ 192` when `w = 192`). -/
@@ -468,6 +419,15 @@ theorem natFieldBits_linkRegs_rChain_le (r_A : ℕ) :
         simp only [List.length_cons, hDiv]
         omega
       omega
+
+private theorem ramProgramBits_linkRegs_le {r_A : ℕ} {p : RAMProgram (linkRegs rChain r_A)} {S : ℕ}
+    (hLen : p.length < immCapC) (hSum : (p.map ramInstrBits).sum ≤ S) :
+    ramProgramBits p + (BitCodec.encode false).length ≤ natFieldBits r_A + S + 421 := by
+  have hNfbReg := natFieldBits_linkRegs_rChain_le r_A
+  have hNfbLen : natFieldBits p.length ≤ 392 := le_trans (natFieldBits_le_of_lt_pow hLen) (by decide)
+  unfold ramProgramBits
+  rw [show (BitCodec.encode false).length = 1 from rfl]
+  omega
 
 section TopLevelGadgets
 
@@ -513,19 +473,12 @@ theorem dropPrefixPackCode_progAllowed {r_A : ℕ} {tgtOK : ℕ → Prop}
     (hIn : ∀ t, basePC ≤ t → t ≤ basePC + 25 → tgtOK t) :
     ProgAllowed (fun rg : Fin (linkRegs rChain r_A) => !isProtectedCapReg rg) tgtOK
       (dropPrefixPackCode srcAddr dstAddr basePC) := by
-  have p5  : isProtectedCapReg (regStage (r_R := rChain) (r_A := r_A)) = false := rfl
-  have p10 : isProtectedCapReg (regAPtr  (r_R := rChain) (r_A := r_A)) = false := rfl
-  have p11 : isProtectedCapReg (regALen  (r_R := rChain) (r_A := r_A)) = false := rfl
-  have p16 : isProtectedCapReg (regTmp1  (r_R := rChain) (r_A := r_A)) = false := rfl
-  have p17 : isProtectedCapReg (regTmp2  (r_R := rChain) (r_A := r_A)) = false := rfl
-  have p18 : isProtectedCapReg (regTmp3  (r_R := rChain) (r_A := r_A)) = false := rfl
-  have p19 : isProtectedCapReg (regCur   (r_R := rChain) (r_A := r_A)) = false := rfl
-  have t25 := hIn (basePC + 25) (by omega) (by omega)
-  have t18 := hIn (basePC + 5 + 13) (by omega) (by omega)
-  have t19 := hIn (basePC + 5 + 14) (by omega) (by omega)
-  have t4  := hIn (basePC + 4) (by omega) (by omega)
-  simp [dropPrefixPackCode, ProgAllowed, InstrAllowed,
-    p5, p10, p11, p16, p17, p18, p19, t25, t18, t19, t4]
+  simp only [dropPrefixPackCode, ProgAllowed, InstrAllowed,
+    regStage, regAPtr, regALen, regTmp1, regTmp2, regTmp3, regCur,
+    List.mem_cons, List.not_mem_nil, or_false]
+  rintro _ (rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl)
+  all_goals first | exact hIn _ (by omega) (by omega) | exact not_isProtectedCapReg_sys _ (by decide) | trivial
 
 theorem dropPrefixPackCode_progSmallC {r_A srcAddr dstAddr basePC : ℕ}
     (hSrc : srcAddr < immCapC) (hDst : dstAddr < immCapC) (hPC : basePC + 26 < immCapC) :
@@ -742,15 +695,7 @@ theorem canonBoolHaltCode_exec_at15 {ι : Type} {spec : OracleSpec ι}
     storeBoolAndHalt_exec_at15 (spec := spec) (maxTime := maxTime) (by linker_ne) G_geom
       (by simpa [extractBoolBitCode_length] using hTl0) b c₁ hpc1
       ((hFr1 regOne (by linker_ne)).trans hGInv.hOne) hBit1
-      (fun a ha1 => by
-        by_cases hAL0 : c.data.regs regALen = 0
-        · rw [hAL0Tc hAL0] at ha1; exact hGInv.hTouched a ha1
-        · rcases Finset.mem_insert.1 (hTc1 ha1) with rfl | hac
-          · have hWFPos : 1 ≤ wordsFor w (c.data.regs regALen) := by
-              unfold wordsFor; simp only [show ¬ w = 0 by omega, ↓reduceIte]; exact Nat.div_pos (by omega) hw0
-            exact hIcoAP (c.data.regs regAPtr) (Finset.mem_Ico.2 ⟨le_rfl, by omega⟩)
-          · exact hGInv.hTouched a hac)
-      (by omega)
+      (touched_of_extractBool hw0 hGInv.hTouched hAL0Tc hTc1 hIcoAP) (by omega)
   exact ⟨c_end, hs1.trans hsEnd, by omega, hqEnd.trans hq1, hTcEnd, hDecEnd⟩
 
 /-- **`abortHaltCode` (`3` instructions):** clean `[false]` `.halt` sink at the end of `p` for
@@ -1000,109 +945,144 @@ private theorem ramRunWithin_queries_le_of_qb {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
     {r w maxTime : ℕ} {p : RAMProgram r} :
     ∀ (fuel : ℕ) (c : RAMCfg r) (Q : ℕ),
-      IsQueryBoundP (ramRunWithin (spec := spec) w RAMMacros.none p maxTime fuel c) (fun q : (unifSpec + spec).Domain => q.isRight = true) Q →
+      IsQueryBoundP (ramRunWithin (spec := spec) w RAMMacros.none p maxTime fuel c)
+        (fun q : (unifSpec + spec).Domain => q.isRight = true) Q →
       ∀ (out : List Bool) (c_end : RAMCfg r),
         some (out, c_end) ∈ support (ramRunWithin (spec := spec) w RAMMacros.none p maxTime fuel c) →
         c_end.queries ≤ c.queries + Q
   | 0, _, _, _, _, _, hMem => by simp [ramRunWithin] at hMem
   | fuel + 1, c, Q, hQB, out, c_end, hMem => by
-      have hPureStep : ∀ (s : RAMStep r), ramStep (spec := spec) w RAMMacros.none p c = pure s →
-          (∀ c', s = .next c' → c'.queries = c.queries) → (∀ o' c', s = .halt o' c' → c'.queries = c.queries) →
-          c_end.queries ≤ c.queries + Q := by
-        intro s hs hN hH; dsimp only [ramRunWithin, ramStepWithin] at hQB hMem
-        rcases hp : p[c.pc]? with _ | instr
-        · simp [hp] at hMem
-        · simp only [hp] at hQB hMem; split_ifs at hQB hMem with hPre
-          · rw [hs, pure_bind] at hQB hMem
-            cases s with
-            | fault => simp at hMem
-            | halt o' c' =>
-                have hq := hH o' c' rfl; dsimp only at hMem; split_ifs at hMem with hPost
-                · simp only [pure_bind, support_pure, Set.mem_singleton_iff, Option.some.injEq, Prod.mk.injEq] at hMem; rcases hMem with ⟨_, rfl⟩; omega
-                · simp at hMem
-            | next c' =>
-                have hq := hN c' rfl; dsimp only at hQB hMem; split_ifs at hQB hMem with hPost
-                · simp only [pure_bind] at hQB hMem; have := ramRunWithin_queries_le_of_qb fuel c' Q hQB out c_end hMem; omega
-                · simp at hMem
-          · simp at hMem
+      dsimp only [ramRunWithin, ramStepWithin] at hQB hMem
       rcases hp0 : p[c.pc]? with _ | instr
-      · exact hPureStep .fault (by simp [ramStep, hp0]) (by intro _ h; cases h) (by intro _ _ h; cases h)
-      · cases instr with
-        | const _ _ | bin _ _ _ _ =>
-            exact hPureStep _ (by dsimp only [ramStep]; rw [hp0])
-              (fun _ h => by split_ifs at h; injection h with h'; rw [← h']) (fun _ _ h => by split_ifs at h)
-        | copy _ _ | load _ _ | store _ _ | jump _ | branch _ _ =>
-            exact hPureStep _ (by dsimp only [ramStep]; rw [hp0])
-              (fun _ h => by injection h with h'; rw [← h']) (fun _ _ h => by cases h)
-        | «macro» _ _ _ _ _ =>
-            exact hPureStep .fault (by dsimp only [ramStep]; rw [hp0]; dsimp only [RAMMacros.none]; split_ifs <;> simp)
-              (fun _ h => by cases h) (fun _ _ h => by cases h)
-        | halt ptr len =>
-            by_cases hF : Fits w (c.data.regs ptr + wordsFor w (c.data.regs len))
-            · exact hPureStep _ (by dsimp only [ramStep]; rw [hp0]; simp [hF]; rfl) (fun _ h => by cases h) (fun _ _ h => by injection h with _ h'; rw [← h'])
-            · exact hPureStep .fault (by dsimp only [ramStep]; rw [hp0]; simp [hF]) (fun _ h => by cases h) (fun _ _ h => by cases h)
-        | rand d s =>
-            dsimp only [ramRunWithin, ramStepWithin] at hQB hMem; rw [hp0] at hQB hMem; dsimp only at hQB hMem
-            split_ifs at hQB hMem with hPre
-            · dsimp only [ramStep] at hQB hMem; rw [hp0] at hQB hMem; simp only [bind_assoc] at hQB hMem
+      · simp [hp0] at hMem
+      · simp only [hp0] at hQB hMem; split_ifs at hQB hMem with hPre
+        · dsimp only [ramStep] at hQB hMem; rw [hp0] at hQB hMem
+          cases instr with
+          | const _ _ | bin _ _ _ _ | copy _ _ | load _ _ | store _ _ | jump _ | branch _ _ =>
+              repeat (simp only [pure_bind] at hQB hMem; split_ifs at hQB hMem)
+              all_goals first
+                | (simp at hMem; done)
+                | (simp only [pure_bind] at hQB hMem
+                   exact ramRunWithin_queries_le_of_qb fuel _ Q hQB out c_end hMem)
+          | «macro» _ _ _ _ _ => simp [RAMMacros.none] at hMem
+          | halt ptr len =>
+              repeat (simp only [pure_bind] at hQB hMem; split_ifs at hQB hMem)
+              all_goals first
+                | (simp at hMem; done)
+                | (simp only [pure_bind, support_pure, Set.mem_singleton_iff, Option.some.injEq,
+                    Prod.mk.injEq] at hMem
+                   rcases hMem with ⟨_, rfl⟩; exact Nat.le_add_right _ _)
+          | rand d s =>
+              simp only [bind_assoc] at hQB hMem
               obtain ⟨_, hn⟩ := (isQueryBoundP_query_bind_iff _ _ _ _).1 hQB
               rw [mem_support_bind_iff] at hMem; obtain ⟨v, _, hMemV⟩ := hMem
               have hQBV := hn v; simp only [Sum.isRight_inl, Bool.false_eq_true, ↓reduceIte] at hQBV
-              split_ifs at hQBV hMemV with hFitV
-              · simp only [pure_bind] at hQBV hMemV; split_ifs at hQBV hMemV with hPost
-                · simp only [pure_bind] at hQBV hMemV; exact ramRunWithin_queries_le_of_qb fuel _ Q hQBV out c_end hMemV
-                · simp at hMemV
-              · simp at hMemV
-            · simp at hMem
-        | query ptr len outR outLen =>
-            dsimp only [ramRunWithin, ramStepWithin] at hQB hMem; rw [hp0] at hQB hMem; dsimp only at hQB hMem
-            split_ifs at hQB hMem with hPre
-            · dsimp only [ramStep] at hQB hMem; rw [hp0] at hQB hMem; dsimp only at hQB hMem
-              split_ifs at hQB hMem with hFitIn
-              · rcases hDec : BitCodec.decode (α := spec.Domain) (unpackWords w c.data.mem (c.data.regs ptr) (c.data.regs len)) with _ | ⟨q, rem⟩
+              repeat (simp only [pure_bind] at hQBV hMemV; split_ifs at hQBV hMemV)
+              all_goals first
+                | (simp at hMemV; done)
+                | (simp only [pure_bind] at hQBV hMemV
+                   exact ramRunWithin_queries_le_of_qb fuel _ Q hQBV out c_end hMemV)
+          | query ptr len outR outLen =>
+              dsimp only at hQB hMem; split_ifs at hQB hMem with hFitIn
+              · rcases hDec : BitCodec.decode (α := spec.Domain)
+                    (unpackWords w c.data.mem (c.data.regs ptr) (c.data.regs len)) with _ | ⟨q, rem⟩
                 · simp [hDec] at hMem
                 · simp only [hDec, bind_assoc] at hQB hMem
                   obtain ⟨hPos, hn⟩ := (isQueryBoundP_query_bind_iff _ _ _ _).1 hQB
                   have hQPos : 0 < Q := hPos.resolve_left (fun h => absurd rfl h)
                   rw [mem_support_bind_iff] at hMem; obtain ⟨ans, _, hMemA⟩ := hMem
                   have hQBA := hn ans; simp only [Sum.isRight_inr, ↓reduceIte] at hQBA
-                  split_ifs at hQBA hMemA with hFitOut
-                  · simp only [pure_bind] at hQBA hMemA; split_ifs at hQBA hMemA with hPost
-                    · simp only [pure_bind] at hQBA hMemA; have hIH := ramRunWithin_queries_le_of_qb fuel _ (Q - 1) hQBA out c_end hMemA; dsimp only at hIH; omega
+                  split_ifs at hQBA hMemA
+                  · simp only [pure_bind] at hQBA hMemA; split_ifs at hQBA hMemA
+                    · simp only [pure_bind] at hQBA hMemA
+                      have := ramRunWithin_queries_le_of_qb fuel _ (Q - 1) hQBA out c_end hMemA
+                      dsimp only at this; omega
                     · simp at hMemA
                   · simp at hMemA
               · simp at hMem
-            · simp at hMem
+        · simp at hMem
 
-private theorem ramRunHaltsAt_mono_memOK {ι : Type} {spec : OracleSpec ι}
-    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
-    {r w maxTime Q S : ℕ} {p : RAMProgram r} {ansBudget : spec.Domain → ℕ}
-    {memOK₁ memOK₂ : Finset ℕ → Prop} {post : List Bool → RAMSnapshot r → Prop}
-    (hImpl : ∀ s, memOK₁ s → memOK₂ s) :
-    ∀ fuel c, _root_.MainSecurity.ramRunHaltsAt spec w p maxTime Q S ansBudget memOK₁ post fuel c →
-      _root_.MainSecurity.ramRunHaltsAt spec w p maxTime Q S ansBudget memOK₂ post fuel c
-  | 0, _, h => h
-  | fuel + 1, c, ⟨ht, hq, hc, hm, hpre, hstep⟩ =>
-      ⟨ht, hq, hc, hImpl _ hm,
-       by unfold _root_.MainSecurity.ramQueryPreOK at hpre ⊢
-          rcases hpc : p[c.pc]? with _ | instr
-          · trivial
-          · rw [hpc] at hpre; cases instr <;> try trivial
-            exact ⟨hpre.1, hpre.2.1, hImpl _ hpre.2.2⟩,
-       fun st hst => by
-         have hs := hstep st hst
-         cases st with
-         | fault => exact hs
-         | next c' => exact ramRunHaltsAt_mono_memOK hImpl fuel c' hs
-         | halt _ _ => exact ⟨hs.1, hs.2.1, hs.2.2.1, hImpl _ hs.2.2.2.1, hs.2.2.2.2⟩⟩
+/-- Under `ramRunHaltsAt W w p T ... (fuel + 1) c` and `T ≤ T'`, `ramStepWithin` at `T'` agrees
+identically with `ramStepWithin` at `T` under `simulateQ (restrictAnsAt ansB)` (no `ShortAnsNonemptyAt`
+needed!). -/
+theorem restrictAnsAt_ramStepWithin_eq_of_halts_le {ι : Type} {W : OracleSpec ι}
+    [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
+    {r w T T' Q S fuel : ℕ} {p : RAMProgram r}
+    {ansB : W.Domain → ℕ} {memOK : Finset ℕ → Prop}
+    {post : List Bool → RAMSnapshot r → Prop} {c : RAMCfg r}
+    (hH : ramRunHaltsAt W w p T Q S ansB memOK post (fuel + 1) c)
+    (hT : T ≤ T') :
+    simulateQ (restrictAnsAt (spec := W) ansB)
+      (ramStepWithin (spec := W) w RAMMacros.none T' p c) =
+    simulateQ (restrictAnsAt (spec := W) ansB)
+      (ramStepWithin (spec := W) w RAMMacros.none T p c) := by
+  have hNoFault : .fault ∉ supportAnsAt (spec := W) ansB (ramStepWithin (spec := W) w RAMMacros.none T p c) :=
+    fun hf => hH.2.2.2.2.2 .fault hf
+  unfold ramStepWithin; rcases hp : p[c.pc]? with _ | instr
+  · exact absurd (by simp [supportAnsAt, ramStepWithin, hp]) hNoFault
+  · dsimp only; by_cases hPre : c.time + ramInstrPreCost w RAMMacros.none instr c.data.regs ≤ T
+    · have hPre' : c.time + ramInstrPreCost w RAMMacros.none instr c.data.regs ≤ T' := le_trans hPre hT
+      simp only [hPre, hPre', ↓reduceIte, simulateQ_bind]
+      refine bind_congr_of_mem_support _ fun st hst => ?_
+      cases st with
+      | fault => simp
+      | next c' | halt _ c' =>
+          dsimp only; by_cases hPost : c'.time ≤ T
+          · simp [hPost, le_trans hPost hT]
+          · exfalso; apply hNoFault; unfold supportAnsAt
+            simp only [ramStepWithin, hp, hPre, ↓reduceIte, simulateQ_bind, mem_support_bind_iff]
+            exact ⟨_, hst, by simp [hPost]⟩
+    · exact absurd (by unfold supportAnsAt; simp [ramStepWithin, hp, hPre]) hNoFault
 
-private theorem ramPhaseHaltsStepAt_mono_memOK {ι : Type} {spec : OracleSpec ι}
+private theorem ramRunHaltsAt_mono_aux {ι : Type} {W : OracleSpec ι}
+    [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
+    {r w T T' Q Q' S S' : ℕ} {p : RAMProgram r} {ansB : W.Domain → ℕ} {memOK memOK' : Finset ℕ → Prop}
+    {post post' : List Bool → RAMSnapshot r → Prop} (hT : T ≤ T') (hQ : Q ≤ Q') (hS : S ≤ S')
+    (hMem : ∀ s, memOK s → memOK' s) (hPost : ∀ out sn, post out sn → post' out sn) :
+    ∀ {fuel fuel' : ℕ} {c : RAMCfg r},
+      ramRunHaltsAt W w p T Q S ansB memOK post fuel c → fuel ≤ fuel' →
+      ramRunHaltsAt W w p T' Q' S' ansB memOK' post' fuel' c
+  | 0, _, _, hH, _ => False.elim hH
+  | _ + 1, 0, _, _, hF => by omega
+  | fuel + 1, fuel' + 1, c, hH, hF => by
+      have hStepEq := restrictAnsAt_ramStepWithin_eq_of_halts_le hH hT
+      obtain ⟨ht, hq, hs, hm, hPre, hNext⟩ := hH
+      refine ⟨le_trans ht hT, le_trans hq hQ, le_trans hs hS, hMem _ hm, ?_, fun st hst => ?_⟩
+      · unfold ramQueryPreOK at hPre ⊢; rcases hp : p[c.pc]? with _ | instr
+        · simp
+        · simp only [hp] at hPre ⊢; cases instr <;> try trivial
+          exact ⟨le_trans hPre.1 hQ, le_trans hPre.2.1 hS, hMem _ hPre.2.2⟩
+      · have hBranch := hNext st (by unfold supportAnsAt at hst ⊢; rwa [← hStepEq])
+        cases st with
+        | fault => exact hBranch
+        | next c' => exact ramRunHaltsAt_mono_aux hT hQ hS hMem hPost hBranch (by omega)
+        | halt _ _ => exact ⟨le_trans hBranch.1 hT, le_trans hBranch.2.1 hQ, le_trans hBranch.2.2.1 hS, hMem _ hBranch.2.2.2.1, hPost _ _ hBranch.2.2.2.2⟩
+
+/-- Monotonicity of `RAMPhaseHaltsStepAt` in `(T, Q, S)`, `memOK`, and `post`. -/
+theorem ramPhaseHaltsStepAt_mono {ι : Type} {W : OracleSpec ι}
+    [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
+    {r w T T' Q Q' S S' : ℕ} {p : RAMProgram r} {ansB : W.Domain → ℕ} {memOK memOK' : Finset ℕ → Prop}
+    {post post' : List Bool → RAMSnapshot r → Prop} {snap : RAMSnapshot r} {bs : List Bool}
+    (hH : RAMPhaseHaltsStepAt W w p T Q S ansB memOK post snap bs)
+    (hT : T ≤ T') (hQ : Q ≤ Q') (hS : S ≤ S') (hMem : ∀ s, memOK s → memOK' s)
+    (hPost : ∀ out sn, post out sn → post' out sn) :
+    RAMPhaseHaltsStepAt W w p T' Q' S' ansB memOK' post' snap bs :=
+  let ⟨c₀, hLoad, hRun⟩ := hH; ⟨c₀, hLoad, ramRunHaltsAt_mono_aux hT hQ hS hMem hPost hRun hT⟩
+
+private abbrev ramPhaseHaltsStepAt_mono_memOK {ι : Type} {spec : OracleSpec ι}
     [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
     {r w T Q S : ℕ} {p : RAMProgram r} {ansBudget : spec.Domain → ℕ}
     {memOK₁ memOK₂ : Finset ℕ → Prop} {post : List Bool → RAMSnapshot r → Prop} {snap : RAMSnapshot r} {bs : List Bool}
     (hImpl : ∀ s, memOK₁ s → memOK₂ s) (h : RAMPhaseHaltsStepAt spec w p T Q S ansBudget memOK₁ post snap bs) :
     RAMPhaseHaltsStepAt spec w p T Q S ansBudget memOK₂ post snap bs :=
-  let ⟨c₀, hL, hR⟩ := h; ⟨c₀, hL, ramRunHaltsAt_mono_memOK hImpl T c₀ hR⟩
+  ramPhaseHaltsStepAt_mono h le_rfl le_rfl le_rfl hImpl (fun _ _ hp => hp)
+
+private abbrev TopRelNoQ (w r_A T : ℕ)
+    (o_L : Option (List Bool × RAMCfg (linkRegs rChain r_A))) (y : Bool) : Prop :=
+  ∃ (out : List Bool) (c_end : RAMCfg (linkRegs rChain r_A)) (y' : Bool) (rem : List Bool),
+    o_L = some (out, c_end) ∧ c_end.time ≤ T ∧
+    (∀ a ∈ c_end.touched, a < 15 * bankSz w) ∧
+    BitCodec.decode (α := Bool) out = some (y', rem) ∧ y' = y
 
 theorem halts_and_eqOnAnsAt_of_coup_at15 {ι : Type} (spec : OracleSpec ι)
     {In Out : Type} [BitCodec In] [BitCodec Out]
@@ -1531,6 +1511,60 @@ structure TopPrologue {ιOut : Type} (spec_out : OracleSpec ιOut)
 @[expose] def emptyBank0InitP0 {r_A : ℕ} (w : ℕ) (mem : ℕ → ℕ) (regsA : Fin r_A → ℕ) : Prop :=
   (∀ a, a < 4 * bankSz w → mem a = 0) ∧ (∀ k : Fin r_A, regsA k = 0)
 
+private theorem l2Ctx_progSmallC {r_A w slotWords : ℕ} (G_geom : BankGeom w slotWords)
+    (ctxBits : List Bool) (hCtxSlot : wordsFor w ctxBits.length ≤ slotWords) :
+    ProgSmallC (writeConstWordsCode (r := linkRegs rChain r_A) regTmp1 regTmp2
+      (ctxSlotAddr w slotWords) (packBits w ctxBits)) := by
+  have hw0 : 0 < w := by have := G_geom.hw_lo; omega
+  have hEnd : ctxSlotAddr w slotWords + (packBits w ctxBits).length < immCapC := by
+    have hS2 : slotBase w slotWords 2 < immCapC := G_geom.slot_lt_immCap (by decide)
+    rw [packBits_length hw0]; unfold ctxSlotAddr slotBase at *; omega
+  have hV : ∀ v ∈ packBits w ctxBits, v < immCapC := fun v hv => by
+    have := packBits_mem_lt ctxBits hv
+    have : 2 ^ w ≤ immCapC := by
+      unfold immCapC; exact Nat.pow_le_pow_right (by decide) (le_trans G_geom.hw_hi (by decide))
+    omega
+  exact writeConstWordsCode_progSmallC regTmp1 regTmp2 (regSmall_sys _) (regSmall_sys _) _ _ hEnd hV
+
+private theorem l2CtxJump_exec {ιOut : Type} {spec_out : OracleSpec ιOut}
+    [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
+    {r_A w slotWords maxTime basePC nextPC : ℕ} {p : RAMProgram (linkRegs rChain r_A)}
+    (G_geom : BankGeom w slotWords) (ctxBits : List Bool)
+    (hCtxSlot : wordsFor w ctxBits.length ≤ slotWords)
+    (hProg : ProgAt p basePC (writeConstWordsCode (r := linkRegs rChain r_A)
+      regTmp1 regTmp2 (ctxSlotAddr w slotWords) (packBits w ctxBits) ++ [ .jump nextPC ]))
+    (c : RAMCfg (linkRegs rChain r_A)) (hpc : c.pc = basePC) (hGInv : GlobalStateInv w c)
+    (hTime : c.time + (3 * (packBits w ctxBits).length + 1) ≤ maxTime) :
+    ∃ c_next : RAMCfg (linkRegs rChain r_A),
+      ramExec (spec := spec_out) w p maxTime c = ramExec (spec := spec_out) w p maxTime c_next ∧
+      GlobalStateInv w c_next ∧ c_next.pc = nextPC ∧
+      c_next.data.mem = writeWords c.data.mem (ctxSlotAddr w slotWords) (packBits w ctxBits) ∧
+      c_next.queries = c.queries ∧ c_next.time ≤ c.time + 3 * (packBits w ctxBits).length + 1 ∧
+      ∀ rg : Fin (linkRegs rChain r_A), rg ≠ regTmp1 → rg ≠ regTmp2 →
+        c_next.data.regs rg = c.data.regs rg := by
+  have hw0 : 0 < w := by have := G_geom.hw_lo; omega
+  have hBankPos := bankSz_pos w; have hPow := G_geom.pow_eq; have hSF := G_geom.hSlot_fit
+  have hCtxEnd : ctxSlotAddr w slotWords + (packBits w ctxBits).length ≤ 15 * bankSz w := by
+    rw [packBits_length hw0]; unfold ctxSlotAddr slotBase; omega
+  obtain ⟨hWr, hJmp0⟩ := ProgAt.split_append hProg
+  obtain ⟨c₁, hs1, hpc1, hMem1, hq1, hTc1, ht1, hFr1⟩ :=
+    writeConstWordsCode_exec (spec := spec_out) (maxTime := maxTime) regTmp1 regTmp2 (by linker_ne)
+      (packBits w ctxBits) (ctxSlotAddr w slotWords) basePC c hWr
+      (fun v hv => packBits_mem_lt ctxBits hv) (by unfold Fits; omega) hpc (by omega)
+  let c_next := RAMCfg.mk nextPC c₁.data (c₁.time + 1) c₁.queries c₁.touched
+  have hs2 : ramExec (spec := spec_out) w p maxTime c₁ = ramExec (spec := spec_out) w p maxTime c_next := by
+    simpa [c_next, hpc1] using exec_jump (spec := spec_out) c₁
+      (by rw [hpc1]; exact (by simpa [writeConstWordsCode_length, Nat.add_assoc] using hJmp0 : ProgAt p _ [.jump nextPC]) 0 (by simp))
+      (by omega)
+  refine ⟨c_next, hs1.trans hs2,
+    { hZero := (hFr1 regZero (by linker_ne) (by linker_ne)).trans hGInv.hZero
+      hOne := (hFr1 regOne (by linker_ne) (by linker_ne)).trans hGInv.hOne
+      hW := (hFr1 regW (by linker_ne) (by linker_ne)).trans hGInv.hW
+      hMemFits := fun a => by change c₁.data.mem a < 2 ^ w; rw [hMem1]; exact writeWords_packBits_lt hGInv.hMemFits _ _ a
+      hTouched := fun a ha => by rcases Finset.mem_union.1 (hTc1 ha) with hc | hctx; exact hGInv.hTouched a hc; rw [Finset.mem_Ico] at hctx; omega
+      hCapsFit := fun cls => by rw [hFr1 (capReg cls) (by linker_ne) (by linker_ne)]; exact hGInv.hCapsFit cls },
+    rfl, hMem1, hq1, by dsimp [c_next]; omega, hFr1⟩
+
 /-- **Concrete L2 Challenger Prologue (`l2AdvPrologue`):** writes static `ctxBits` (`768` bits, or
 `[]` if unused) into `ctxSlotAddr w slotWords` (`3 * wordsFor w ctxBits.length + 1` instructions,
 `0` queries) and jumps to `nextPC`. -/
@@ -1560,16 +1594,8 @@ structure TopPrologue {ιOut : Type} (spec_out : OracleSpec ιOut)
       (by simp [ProgAllowed, InstrAllowed, hNext])
   instrBitsBound := 500 * (3 * (packBits w ctxBits).length + 1)
   hInstrBits _ nextPC _ _ _ hNext _ _ := by
-    have hw0 : 0 < w := by have := G_geom.hw_lo; omega
-    have hEnd : ctxSlotAddr w slotWords + (packBits w ctxBits).length < immCapC := by
-      have hS2 : slotBase w slotWords 2 < immCapC := G_geom.slot_lt_immCap (by decide)
-      rw [packBits_length hw0]; unfold ctxSlotAddr slotBase at *; omega
-    have hV : ∀ v ∈ packBits w ctxBits, v < immCapC := fun v hv => by
-      have := packBits_mem_lt ctxBits hv
-      have : 2 ^ w ≤ immCapC := by unfold immCapC; exact Nat.pow_le_pow_right (by decide) (le_trans G_geom.hw_hi (by decide))
-      omega
     have hSm : ProgSmallC (writeConstWordsCode (r := linkRegs rChain r_A) regTmp1 regTmp2 (ctxSlotAddr w slotWords) (packBits w ctxBits) ++ [ .jump nextPC ]) :=
-      progSmallC_append (writeConstWordsCode_progSmallC regTmp1 regTmp2 (regSmall_sys _) (regSmall_sys _) _ _ hEnd hV) (by simp [ProgSmallC, InstrSmallC, hNext])
+      progSmallC_append (l2Ctx_progSmallC G_geom ctxBits hCtxSlot) (by simp [ProgSmallC, InstrSmallC, hNext])
     simpa [writeConstWordsCode_length] using ramInstrBits_sum_le_of_progSmallC hSm
   subTime _ := subBudget
   subQueries _ := subQ
@@ -1578,36 +1604,22 @@ structure TopPrologue {ιOut : Type} (spec_out : OracleSpec ιOut)
   exec {_ maxTime _ _ _ basePC nextPC _ _ p} _ _ _ _ hProg Rel_final postReserve K_next
       x _ cap0 cap1 c_prol hGInv hpc hCap0 hCap1 hFR0 hFA0 hM0 _ hMZero hQ0 hTime hCont := by
     have hw0 : 0 < w := by have := G_geom.hw_lo; omega
-    have hBankPos := bankSz_pos w; have hPow := G_geom.pow_eq; have hSF := G_geom.hSlot_fit
-    have hCtxEnd : ctxSlotAddr w slotWords + (packBits w ctxBits).length ≤ 15 * bankSz w := by
-      rw [packBits_length hw0]; unfold ctxSlotAddr slotBase; omega
-    obtain ⟨hWr, hJmp0⟩ := ProgAt.split_append hProg
-    obtain ⟨c₁, hs1, hpc1, hMem1, hq1, hTc1, ht1, hFr1⟩ :=
-      writeConstWordsCode_exec (spec := spec_out) (maxTime := maxTime) regTmp1 regTmp2 (by linker_ne)
-        (packBits w ctxBits) (ctxSlotAddr w slotWords) basePC c_prol hWr (fun v hv => packBits_mem_lt ctxBits hv) (by unfold Fits; omega) hpc (by omega)
-    let c_next := RAMCfg.mk nextPC c₁.data (c₁.time + 1) c₁.queries c₁.touched
-    have hs2 : ramExec (spec := spec_out) w p maxTime c₁ = ramExec (spec := spec_out) w p maxTime c_next := by
-      simpa [c_next, hpc1] using exec_jump (spec := spec_out) c₁ (by rw [hpc1]; exact (by simpa [writeConstWordsCode_length, Nat.add_assoc] using hJmp0 : ProgAt p _ [.jump nextPC]) 0 (by simp)) (by omega)
-    have hGN : GlobalStateInv w c_next :=
-      { hZero := (hFr1 regZero (by linker_ne) (by linker_ne)).trans hGInv.hZero
-        hOne := (hFr1 regOne (by linker_ne) (by linker_ne)).trans hGInv.hOne
-        hW := (hFr1 regW (by linker_ne) (by linker_ne)).trans hGInv.hW
-        hMemFits := fun a => by change c₁.data.mem a < 2 ^ w; rw [hMem1]; exact writeWords_packBits_lt hGInv.hMemFits _ _ a
-        hTouched := fun a ha => by rcases Finset.mem_union.1 (hTc1 ha) with hc | hctx; exact hGInv.hTouched a hc; rw [Finset.mem_Ico] at hctx; omega
-        hCapsFit := fun cls => by rw [hFr1 (capReg cls) (by linker_ne) (by linker_ne)]; exact hGInv.hCapsFit cls }
+    obtain ⟨c_next, hs, hGN, hpcN, hMemN, hqN, htN, hFrN⟩ :=
+      l2CtxJump_exec (spec_out := spec_out) (maxTime := maxTime) G_geom ctxBits hCtxSlot hProg c_prol hpc hGInv (by omega)
     have hInitBelow : InitBelow w (ctxExtendedInitP0 w slotWords (fun _ => ctxBits) (fun _ => emptyBank0InitP0 w) ()) depth c_next := by
-      refine ⟨⟨⟨fun a ha => ?_, fun k => (hFr1 (fA k) (by linker_ne) (by linker_ne)).trans (hFA0 k)⟩,
-          by change unpackWords w c₁.data.mem (ctxSlotAddr w slotWords) ctxBits.length = ctxBits; rw [hMem1]; exact unpackWords_writeWords_packBits hw0 _ _ ctxBits⟩,
-        fun a _ ha => ?_, fun i _ _ => (hFr1 (fR i) (by linker_ne) (by linker_ne)).trans (hFR0 i)⟩
-      · change c₁.data.mem a = 0; rw [hMem1, writeWords_out _ _ _ a (by unfold ctxSlotAddr slotBase; omega)]
+      have hMul : (4 + depth) * bankSz w ≤ 12 * bankSz w := Nat.mul_le_mul_right _ (by omega)
+      refine ⟨⟨⟨fun a ha => ?_, fun k => (hFrN (fA k) (by linker_ne) (by linker_ne)).trans (hFA0 k)⟩,
+          by rw [hMemN]; exact unpackWords_writeWords_packBits hw0 _ _ ctxBits⟩,
+        fun a _ ha => ?_, fun i _ _ => (hFrN (fR i) (by linker_ne) (by linker_ne)).trans (hFR0 i)⟩
+      · dsimp only; rw [hMemN, writeWords_out _ _ _ a (by unfold ctxSlotAddr slotBase; omega)]
         by_cases ha0 : a = 0; subst ha0; exact hM0; exact hMZero a (by rw [wordsFor_zero]; omega)
-      · change c₁.data.mem a = 0; have : (4 + depth) * bankSz w ≤ 12 * bankSz w := Nat.mul_le_mul_right _ (by omega)
-        rw [hMem1, writeWords_out _ _ _ a (by unfold ctxSlotAddr slotBase; omega)]; exact hMZero a (by rw [wordsFor_zero]; have := G_geom.bank_ge_four; omega)
-    have hStep := hCont () cap0 cap1 c_next hGN hInitBelow rfl
-      ((hFr1 (capReg 0) (by linker_ne) (by linker_ne)).trans hCap0)
-      ((hFr1 (capReg 1) (by linker_ne) (by linker_ne)).trans hCap1) rfl (fun h => by cases h)
-      (by dsimp [c_next]; omega) (by change c₁.queries + subQ ≤ subQ; rw [hq1, hQ0]; omega)
-    intro hB0 hB1; rw [hs1, hs2]; simpa using hStep (by simpa using hB0) (by simpa using hB1)
+      · rw [hMemN, writeWords_out _ _ _ a (by unfold ctxSlotAddr slotBase; omega)]
+        exact hMZero a (by rw [wordsFor_zero]; have := G_geom.bank_ge_four; omega)
+    have hStep := hCont () cap0 cap1 c_next hGN hInitBelow hpcN
+      ((hFrN (capReg 0) (by linker_ne) (by linker_ne)).trans hCap0)
+      ((hFrN (capReg 1) (by linker_ne) (by linker_ne)).trans hCap1) rfl (fun h => by cases h)
+      (by omega) (by rw [hqN, hQ0]; omega)
+    intro hB0 hB1; rw [hs]; simpa using hStep (by simpa using hB0) (by simpa using hB1)
 
 /-- **Concrete L2 PRG Distinguisher Prologue (`l2CoinPrologue`):** copies the `inBitLen`-bit
 challenge `rc` from `mem[1..]` into `topSlot28 w slotWords`, zeros `mem[0 .. 1 + wordsFor w inBitLen]`,
@@ -1643,43 +1655,34 @@ writes `ctxBits` into `ctxSlotAddr w slotWords`, and jumps to `nextPC`. -/
     have p16 : isProtectedCapReg (regTmp1 (r_R := rChain) (r_A := r_A)) = false := rfl
     have p17 : isProtectedCapReg (regTmp2 (r_R := rChain) (r_A := r_A)) = false := rfl
     have p19 : isProtectedCapReg (regCur (r_R := rChain) (r_A := r_A)) = false := rfl
-    refine progAllowed_append (progAllowed_append (progAllowed_append (progAllowed_append
-      (by simp [ProgAllowed, InstrAllowed, p10, p14, p11])
-      (by simp [copyWordsCode, ProgAllowed, InstrAllowed, p19, p16, p17, hIn (basePC + 3 + 8) (by omega) (by omega), hIn (basePC + 3 + 1) (by omega) (by omega)]))
-      (zeroWordsCode_progAllowed regZero regOne regTmp1 regTmp2 0 (1 + wordsFor w inBitLen) (basePC + 11) rfl rfl
-        (hIn (basePC + 11 + 2) (by omega) (by omega)) (hIn (basePC + 11 + 6) (by omega) (by omega))))
-      (writeConstWordsCode_progAllowed regTmp1 regTmp2 rfl rfl (ctxSlotAddr w slotWords) (packBits w ctxBits)))
-      (by simp [ProgAllowed, InstrAllowed, hNext])
+    repeat' (with_reducible apply progAllowed_append)
+    · simp [ProgAllowed, InstrAllowed, p10, p14, p11]
+    · simp [copyWordsCode, ProgAllowed, InstrAllowed, p19, p16, p17,
+        hIn (basePC + 3 + 8) (by omega) (by omega), hIn (basePC + 3 + 1) (by omega) (by omega)]
+    · exact zeroWordsCode_progAllowed regZero regOne regTmp1 regTmp2 0 (1 + wordsFor w inBitLen) (basePC + 11) rfl rfl
+        (hIn (basePC + 11 + 2) (by omega) (by omega)) (hIn (basePC + 11 + 6) (by omega) (by omega))
+    · exact writeConstWordsCode_progAllowed regTmp1 regTmp2 rfl rfl (ctxSlotAddr w slotWords) (packBits w ctxBits)
+    · simp [ProgAllowed, InstrAllowed, hNext]
   instrBitsBound := 500 * (18 + 3 * (packBits w ctxBits).length)
   hInstrBits basePC nextPC _ _ hEnd hNext _ _ := by
-    have hw0 : 0 < w := by have := G_geom.hw_lo; omega
     have hT28 : topSlot28 w slotWords < immCapC := G_geom.slot_lt_immCap (by decide)
     have hB4 : 4 * bankSz w < immCapC := G_geom.bank_lt_immCap (by decide)
-    have hCtxEnd : ctxSlotAddr w slotWords + (packBits w ctxBits).length < immCapC := by
-      have hS2 : slotBase w slotWords 2 < immCapC := G_geom.slot_lt_immCap (by decide)
-      rw [packBits_length hw0]; unfold ctxSlotAddr slotBase at *; omega
-    have hV : ∀ v ∈ packBits w ctxBits, v < immCapC := fun v hv => by
-      have := packBits_mem_lt ctxBits hv
-      have : 2 ^ w ≤ immCapC := by unfold immCapC; exact Nat.pow_le_pow_right (by decide) (le_trans G_geom.hw_hi (by decide))
-      omega
-    have hSm : ProgSmallC (([ .const regAPtr 1, .const regOutPtr (topSlot28 w slotWords), .const regALen (wordsFor w inBitLen) ] : RAMProgram (linkRegs rChain r_A)) ++
+    have hSm : ProgSmallC
+        (([ .const regAPtr 1, .const regOutPtr (topSlot28 w slotWords), .const regALen (wordsFor w inBitLen) ] : RAMProgram (linkRegs rChain r_A)) ++
         copyWordsCode regAPtr regOutPtr regALen regOne regCur regTmp1 regTmp2 (basePC + 3) ++
         zeroWordsCode regZero regOne regTmp1 regTmp2 0 (1 + wordsFor w inBitLen) (basePC + 11) ++
-        writeConstWordsCode regTmp1 regTmp2 (ctxSlotAddr w slotWords) (packBits w ctxBits) ++ [ .jump nextPC ]) :=
+        writeConstWordsCode regTmp1 regTmp2 (ctxSlotAddr w slotWords) (packBits w ctxBits) ++
+        [ .jump nextPC ]) :=
       progSmallC_append (progSmallC_append (progSmallC_append (progSmallC_append
         (by simp [ProgSmallC, InstrSmallC, regSmall_sys, show (1 : ℕ) < immCapC by unfold immCapC; decide, hT28, show wordsFor w inBitLen < immCapC by omega])
         (copyWordsCode_progSmallC _ _ _ _ _ _ _ (basePC + 3) (regSmall_sys _) (regSmall_sys _) (regSmall_sys _) (regSmall_sys _) (regSmall_sys _) (regSmall_sys _) (regSmall_sys _) (by omega)))
         (zeroWordsCode_progSmallC _ _ _ _ 0 (1 + wordsFor w inBitLen) (basePC + 11) (regSmall_sys _) (regSmall_sys _) (regSmall_sys _) (regSmall_sys _) (by omega) (by omega)))
-        (writeConstWordsCode_progSmallC regTmp1 regTmp2 (regSmall_sys _) (regSmall_sys _) _ _ hCtxEnd hV))
+        (l2Ctx_progSmallC G_geom ctxBits hCtxSlot))
         (by simp [ProgSmallC, InstrSmallC, hNext])
     have hSum := ramInstrBits_sum_le_of_progSmallC hSm
-    have hLen : (([ .const regAPtr 1, .const regOutPtr (topSlot28 w slotWords), .const regALen (wordsFor w inBitLen) ] : RAMProgram (linkRegs rChain r_A)) ++
-        copyWordsCode regAPtr regOutPtr regALen regOne regCur regTmp1 regTmp2 (basePC + 3) ++
-        zeroWordsCode regZero regOne regTmp1 regTmp2 0 (1 + wordsFor w inBitLen) (basePC + 11) ++
-        writeConstWordsCode regTmp1 regTmp2 (ctxSlotAddr w slotWords) (packBits w ctxBits) ++ [ RAMInstr.jump nextPC ]).length =
-        18 + 3 * (packBits w ctxBits).length := by
-      simp [copyWordsCode_length, zeroWordsCode_length, writeConstWordsCode_length]; omega
-    rwa [hLen] at hSum
+    simp only [List.length_append, copyWordsCode_length, zeroWordsCode_length, writeConstWordsCode_length,
+      List.length_cons, List.length_nil] at hSum
+    dsimp only; omega
   subTime _ := subBudget
   subQueries _ := subQ
   totalBudget := 11 * wordsFor w inBitLen + 3 * (packBits w ctxBits).length + 13 + subBudget
@@ -1691,9 +1694,14 @@ writes `ctxBits` into `ctxSlotAddr w slotWords`, and jumps to `nextPC`. -/
     let nw := wordsFor w inBitLen
     have hPackXLen : (packBits w (BitCodec.encode x)).length = nw := by rw [packBits_length hw0, hInEq]
     have hT28B15 : topSlot28 w slotWords + nw ≤ 15 * bankSz w := by unfold topSlot28 slotBase; omega
-    have hCtxB15 : ctxSlotAddr w slotWords + (packBits w ctxBits).length ≤ 15 * bankSz w := by rw [packBits_length hw0]; unfold ctxSlotAddr slotBase; omega
-    obtain ⟨h0123, hJmp0⟩ := ProgAt.split_append hProg; obtain ⟨h012, hWr0⟩ := ProgAt.split_append h0123
-    obtain ⟨h01, hZr0⟩ := ProgAt.split_append h012; obtain ⟨hHd, hCp0⟩ := ProgAt.split_append h01
+    have hProgR : ProgAt p basePC (([ .const regAPtr 1, .const regOutPtr (topSlot28 w slotWords), .const regALen nw ] : RAMProgram (linkRegs rChain r_A)) ++
+        (copyWordsCode regAPtr regOutPtr regALen regOne regCur regTmp1 regTmp2 (basePC + 3) ++
+        (zeroWordsCode regZero regOne regTmp1 regTmp2 0 (1 + nw) (basePC + 11) ++
+        (writeConstWordsCode regTmp1 regTmp2 (ctxSlotAddr w slotWords) (packBits w ctxBits) ++ [ .jump nextPC ])))) := by
+      simpa only [List.append_assoc] using hProg
+    obtain ⟨hHd, hR1⟩ := progAt_split_off (basePC + 3) hProgR rfl
+    obtain ⟨hCp0, hR2⟩ := progAt_split_off (basePC + 11) hR1 (by simp only [copyWordsCode_length])
+    obtain ⟨hZr0, hWrJ⟩ := progAt_split_off (basePC + 17) hR2 (by simp only [zeroWordsCode_length])
     let bHd : RAMProgram (linkRegs rChain r_A) := [ .const regAPtr 1, .const regOutPtr (topSlot28 w slotWords), .const regALen nw ]
     have hs3 := ramExec_straight (spec := spec_out) (w := w) (maxTime := maxTime) (is := bHd) hHd hpc
       ⟨by unfold Fits; have := G_geom.hw_lo; exact Nat.one_lt_two_pow (by omega), by unfold Fits; omega, by unfold Fits; omega, trivial⟩ (by dsimp [bHd]; omega)
@@ -1707,73 +1715,181 @@ writes `ctxBits` into `ctxSlotAddr w slotWords`, and jumps to `nextPC`. -/
       fun rg hrg => straightData_regs_of_not_mem bHd c_prol.data rg hrg
     have hCR : CopyWordsRegs (r := linkRegs rChain r_A) regAPtr regOutPtr regALen regOne regCur regTmp1 regTmp2 := by constructor <;> linker_ne
     obtain ⟨c_cp, hsCp, hpcCp, hMemCp, hqCp, hTcCp, htCp, hFrCp⟩ :=
-      copyWordsCode_exec (spec := spec_out) (w := w) (maxTime := maxTime) hCR (by simpa [Nat.add_assoc] using hCp0) s3 rfl
+      copyWordsCode_exec (spec := spec_out) (w := w) (maxTime := maxTime) hCR hCp0 s3 rfl
         ((hFr3 regOne (by linker_not_mem)).trans hGInv.hOne) (by rw [hS3AP, hS3AL, hS3OP]; left; unfold topSlot28 slotBase; omega)
         (by rw [hS3AP, hS3AL]; unfold Fits; dsimp [nw] at *; omega) (by rw [hS3OP, hS3AL]; unfold Fits; dsimp [nw] at *; omega) (by rw [hS3AL]; dsimp [s3, nw] at *; omega)
     have hNDZ : List.Nodup ([regZero, regOne, regTmp1, regTmp2] : List (Fin (linkRegs rChain r_A))) := by
       simp only [List.nodup_cons, List.nodup_nil, List.not_mem_nil, not_false_eq_true, and_true]; exact ⟨by linker_not_mem, by linker_not_mem, by linker_not_mem⟩
     obtain ⟨c_zr, hsZr, hpcZr, hMemZr, hqZr, hTcZr, htZr, hFrZr⟩ :=
       zeroWordsCode_exec (spec := spec_out) (w := w) (maxTime := maxTime) regZero regOne regTmp1 regTmp2 hNDZ 0 (1 + nw) (basePC + 11)
-        (by unfold Fits; dsimp [nw] at *; omega) (by simpa [copyWordsCode_length, Nat.add_assoc] using hZr0) c_cp hpcCp
+        (by unfold Fits; dsimp [nw] at *; omega) hZr0 c_cp hpcCp
         ((hFrCp regZero (by linker_ne) (by linker_ne) (by linker_ne)).trans ((hFr3 regZero (by linker_not_mem)).trans hGInv.hZero))
         ((hFrCp regOne (by linker_ne) (by linker_ne) (by linker_ne)).trans ((hFr3 regOne (by linker_not_mem)).trans hGInv.hOne))
         (by rw [hS3AL] at htCp; dsimp [s3] at htCp; omega)
-    obtain ⟨c_wr, hsWr, hpcWr, hMemWr, hqWr, hTcWr, htWr, hFrWr⟩ :=
-      writeConstWordsCode_exec (spec := spec_out) (maxTime := maxTime) regTmp1 regTmp2 (by linker_ne)
-        (packBits w ctxBits) (ctxSlotAddr w slotWords) (basePC + 17) c_zr (by simpa [copyWordsCode_length, zeroWordsCode_length, Nat.add_assoc] using hWr0)
-        (fun v hv => packBits_mem_lt ctxBits hv) (by unfold Fits; omega) (by omega) (by rw [hS3AL] at htCp; dsimp [s3] at htCp; omega)
-    let c_next := RAMCfg.mk nextPC c_wr.data (c_wr.time + 1) c_wr.queries c_wr.touched
-    have hsJ : ramExec (spec := spec_out) w p maxTime c_wr = ramExec (spec := spec_out) w p maxTime c_next := by
-      have hOffEq : basePC + (([ .const regAPtr 1, .const regOutPtr (topSlot28 w slotWords), .const regALen nw ] : RAMProgram (linkRegs rChain r_A)) ++
-          copyWordsCode regAPtr regOutPtr regALen regOne regCur regTmp1 regTmp2 (basePC + 3) ++
-          zeroWordsCode regZero regOne regTmp1 regTmp2 0 (1 + nw) (basePC + 11) ++
-          writeConstWordsCode regTmp1 regTmp2 (ctxSlotAddr w slotWords) (packBits w ctxBits)).length = basePC + 17 + 3 * (packBits w ctxBits).length := by
-        simp [copyWordsCode_length, zeroWordsCode_length, writeConstWordsCode_length]; omega
-      simpa [c_next, hpcWr, Nat.add_assoc] using exec_jump (spec := spec_out) c_wr (by rw [hpcWr]; exact (hOffEq ▸ hJmp0) 0 (by simp))
+    have hFrZrAll : ∀ rg : Fin (linkRegs rChain r_A), rg ∉ ([regAPtr, regOutPtr, regALen, regCur, regTmp1, regTmp2] : List _) → c_zr.data.regs rg = c_prol.data.regs rg :=
+      fun rg hrg => by
+        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hrg; rcases hrg with ⟨h1, h2, h3, h4, h5, h6⟩
+        exact (hFrZr rg h5 h6).trans ((hFrCp rg h4 h5 h6).trans (hFr3 rg (by simp [h1, h2, h3])))
+    have hGZr : GlobalStateInv w c_zr :=
+      globalStateInv_of_frame hGInv hFrZrAll (by linker_not_mem) (by linker_not_mem) (by linker_not_mem) (fun _ => by linker_not_mem)
+        (fun a => by
+          rw [hMemZr]; dsimp [zeroMemRange]; split_ifs
+          · exact Nat.two_pow_pos w
+          · rw [hMemCp, hS3AP, hS3OP, hS3AL, hS3Mem]; dsimp [copyWordsMem]; split_ifs <;> exact hGInv.hMemFits _)
+        (fun a ha => by
+          rw [hTcZr] at ha; simp only [Finset.mem_union, Finset.mem_Ico] at ha
+          rcases ha with haCp | haZ
+          · have haCp' := hTcCp haCp; rw [hS3AP, hS3OP, hS3AL] at haCp'; dsimp [s3] at haCp'
+            simp only [Finset.mem_union, Finset.mem_Ico] at haCp'; rcases haCp' with (hc | hs) | hd; exact hGInv.hTouched a hc; omega; omega
+          · omega)
+    obtain ⟨c_next, hsWrJ, hGN, hpcN, hMemN, hqN, htN, hFrN⟩ :=
+      l2CtxJump_exec (spec_out := spec_out) (maxTime := maxTime) G_geom ctxBits hCtxSlot hWrJ c_zr (by omega) hGZr
         (by rw [hS3AL] at htCp; dsimp [s3] at htCp; omega)
     have hFrAll : ∀ rg : Fin (linkRegs rChain r_A), rg ∉ ([regAPtr, regOutPtr, regALen, regCur, regTmp1, regTmp2] : List _) → c_next.data.regs rg = c_prol.data.regs rg :=
       fun rg hrg => by
         simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hrg; rcases hrg with ⟨h1, h2, h3, h4, h5, h6⟩
-        exact (hFrWr rg h5 h6).trans ((hFrZr rg h5 h6).trans ((hFrCp rg h4 h5 h6).trans (hFr3 rg (by simp [h1, h2, h3]))))
-    have hMemZrFits : ∀ a, c_zr.data.mem a < 2 ^ w := fun a => by
-      rw [hMemZr]; dsimp [zeroMemRange]; split_ifs
-      · exact Nat.two_pow_pos w
-      · rw [hMemCp, hS3AP, hS3OP, hS3AL, hS3Mem]; dsimp [copyWordsMem]; split_ifs <;> exact hGInv.hMemFits _
-    have hGN : GlobalStateInv w c_next :=
-      globalStateInv_of_frame hGInv hFrAll (by linker_not_mem) (by linker_not_mem) (by linker_not_mem) (fun _ => by linker_not_mem)
-        (fun a => by change c_wr.data.mem a < 2 ^ w; rw [hMemWr]; exact writeWords_packBits_lt hMemZrFits _ _ a)
-        fun a ha => by
-          have ha1 := hTcWr ha; rw [hTcZr] at ha1; simp only [Finset.mem_union, Finset.mem_Ico] at ha1
-          rcases ha1 with (haCp | haZ) | haC
-          · have haCp' := hTcCp haCp; rw [hS3AP, hS3OP, hS3AL] at haCp'; dsimp [s3] at haCp'
-            simp only [Finset.mem_union, Finset.mem_Ico] at haCp'; rcases haCp' with (hc | hs) | hd; exact hGInv.hTouched a hc; omega; omega
-          · omega
-          · omega
+        exact (hFrN rg h5 h6).trans (hFrZrAll rg (by simp [h1, h2, h3, h4, h5, h6]))
     have hInitBelow : InitBelow w (ctxExtendedInitP0 w slotWords (fun _ => ctxBits) (fun _ => emptyBank0InitP0 w) ()) depth c_next := by
       have hMul : (4 + depth) * bankSz w ≤ 12 * bankSz w := Nat.mul_le_mul_right _ (by omega)
       have hZeroLow : ∀ a < 12 * bankSz w, c_next.data.mem a = 0 := fun a ha => by
-        change c_wr.data.mem a = 0; rw [hMemWr, writeWords_out _ _ _ a (by unfold ctxSlotAddr slotBase; omega), hMemZr]
+        rw [hMemN, writeWords_out _ _ _ a (by unfold ctxSlotAddr slotBase; omega), hMemZr]
         dsimp [zeroMemRange]; split_ifs with hz; rfl
         rw [hMemCp, hS3AP, hS3OP, hS3AL, hS3Mem]; dsimp [copyWordsMem]; split_ifs with hc; unfold topSlot28 slotBase at hc; omega; exact hMZero a (by omega)
       exact ⟨⟨⟨fun a ha => hZeroLow a (by omega), fun k => (hFrAll (fA k) (by linker_not_mem)).trans (hFA0 k)⟩,
-          by change unpackWords w c_wr.data.mem (ctxSlotAddr w slotWords) ctxBits.length = ctxBits; rw [hMemWr]; exact unpackWords_writeWords_packBits hw0 _ _ ctxBits⟩,
+          by rw [hMemN]; exact unpackWords_writeWords_packBits hw0 _ _ ctxBits⟩,
         fun a _ haHi => hZeroLow a (by omega), fun i _ _ => (hFrAll (fR i) (by linker_not_mem)).trans (hFR0 i)⟩
     have hUnpSlot28 : unpackWords w c_next.data.mem (topSlot28 w slotWords) inBitLen = BitCodec.encode x := by
       have hMemEq : unpackWords w c_next.data.mem (topSlot28 w slotWords) inBitLen =
           unpackWords w (writeWords c_prol.data.mem (topSlot28 w slotWords) (packBits w (BitCodec.encode x))) (topSlot28 w slotWords) inBitLen :=
         unpackWords_congr w (topSlot28 w slotWords) inBitLen fun j hj => by
-          change c_wr.data.mem (topSlot28 w slotWords + j) = _
-          rw [hMemWr, writeWords_out _ _ _ _ (by rw [packBits_length hw0]; unfold topSlot28 ctxSlotAddr slotBase at *; omega), hMemZr]
+          rw [hMemN, writeWords_out _ _ _ _ (by rw [packBits_length hw0]; unfold topSlot28 ctxSlotAddr slotBase at *; omega), hMemZr]
           dsimp [zeroMemRange]; split_ifs with hz; unfold topSlot28 slotBase at hz; omega
           rw [hMemCp, hS3AP, hS3OP, hS3AL, hS3Mem]; dsimp [copyWordsMem]; split_ifs with hc
           · rw [Nat.add_sub_cancel_left, writeWords_in _ _ _ j (by rw [hPackXLen]; exact hj)]; exact hMIn j (by rw [hPackXLen]; exact hj)
           · omega
       rw [hMemEq, ← hInEq]; exact unpackWords_writeWords_packBits hw0 _ _ (BitCodec.encode x)
-    have hStep := hCont () cap0 cap1 c_next hGN hInitBelow rfl
+    have hStep := hCont () cap0 cap1 c_next hGN hInitBelow hpcN
       ((hFrAll (capReg 0) (by linker_not_mem)).trans hCap0) ((hFrAll (capReg 1) (by linker_not_mem)).trans hCap1) rfl (fun _ => hUnpSlot28)
-      (by dsimp [c_next]; rw [hS3AL] at htCp; dsimp [s3] at htCp; omega)
-      (by change c_wr.queries + subQ ≤ subQ; rw [hqWr, hqZr, hqCp]; dsimp [s3]; rw [hQ0]; omega)
-    intro hB0 hB1; rw [hs3', hsCp, hsZr, hsWr, hsJ]; simpa using hStep (by simpa using hB0) (by simpa using hB1)
+      (by rw [hS3AL] at htCp; dsimp [s3] at htCp; omega)
+      (by rw [hqN, hqZr, hqCp]; dsimp [s3]; rw [hQ0]; omega)
+    intro hB0 hB1; rw [hs3', hsCp, hsZr, hsWrJ]; simpa using hStep (by simpa using hB0) (by simpa using hB1)
+
+section TopPrefixHelpers
+
+variable {ιOut : Type} {spec_out : OracleSpec ιOut}
+  {ansOut : spec_out.Domain → ℕ} {mode : CapMode} {clsP : Fin 4 → spec_out.Domain → Bool}
+  [BitCodec spec_out.Domain] [BitCodec (Σ q : spec_out.Domain, spec_out.Range q)]
+  {In_top Ctx : Type} [BitCodec In_top] {inBitLen r_A w slotWords depth : ℕ}
+  {initP0 : Ctx → (ℕ → ℕ) → (Fin r_A → ℕ) → Prop} {save28 : Bool}
+
+private theorem topRetTargets_ge
+    (prol : TopPrologue spec_out ansOut mode clsP In_top Ctx inBitLen r_A w slotWords depth initP0 save28)
+    (skel : SubSkel r_A) {lo prolPC subBasePC : ℕ} {extra : List ℕ}
+    (hProl : lo ≤ prolPC) (hSub : lo ≤ subBasePC) (hExtra : ∀ t ∈ extra, lo ≤ t) :
+    ∀ t ∈ skel.mkRetTargets subBasePC ++ prol.mkRetTargets prolPC ++ extra, lo ≤ t := by
+  intro t ht; simp only [List.mem_append] at ht
+  rcases ht with (h1 | h2) | h3
+  · exact le_trans hSub (skel.hRetBounds subBasePC t h1).1
+  · exact le_trans hProl (prol.hRetBounds prolPC t h2).1
+  · exact hExtra t h3
+
+private theorem topRetTargets_lt
+    (prol : TopPrologue spec_out ansOut mode clsP In_top Ctx inBitLen r_A w slotWords depth initP0 save28)
+    (skel : SubSkel r_A) {hi prolPC subBasePC : ℕ} {extra : List ℕ}
+    (hProl : prolPC + prol.codeLen < hi) (hSub : subBasePC + skel.codeLen < hi)
+    (hExtra : ∀ t ∈ extra, t < hi) :
+    ∀ t ∈ skel.mkRetTargets subBasePC ++ prol.mkRetTargets prolPC ++ extra, t < hi := by
+  intro t ht; simp only [List.mem_append] at ht
+  rcases ht with (h1 | h2) | h3
+  · exact lt_of_le_of_lt (skel.hRetBounds subBasePC t h1).2 hSub
+  · exact lt_of_le_of_lt (prol.hRetBounds prolPC t h2).2 hProl
+  · exact hExtra t h3
+
+private theorem topPrefix_sum_le (G_geom : BankGeom w slotWords)
+    (prol : TopPrologue spec_out ansOut mode clsP In_top Ctx inBitLen r_A w slotWords depth initP0 save28)
+    {q_prim q_chal prolPC nextPC afterDPC abortPC : ℕ} {retTargets : List ℕ}
+    (hAfter : afterDPC = 8 + queryDispatchLen mode) (hModeLen : afterDPC ≤ 21)
+    (hProlSm : prolPC < immCapC) (hAbSm : abortPC < immCapC)
+    (hRetFit : retTargets.length < 2 ^ 64) (hRetSm : ∀ t ∈ retTargets, t < immCapC)
+    (hProlEndSm : prolPC + prol.codeLen + 10 < immCapC) (hNextSm : nextPC < immCapC) :
+    ((constBootHeader (r_R := rChain) (r_A := r_A) w q_prim q_chal 0 0 ++ bootPreBody w prolPC ++
+      queryDispatchCode w (2 ^ w - 1) mode regALen regOutLen abortPC 8 ++
+      primHubTailCode hrChain (hubBuf1Addr w) (hubBuf2Addr w) 8 afterDPC retTargets abortPC ++
+      prol.mkCode prolPC nextPC afterDPC abortPC).map ramInstrBits).sum ≤
+      500 * (456 + queryDispatchLen mode + 2 * retTargets.length) + prol.instrBitsBound := by
+  have hB1C : hubBuf1Addr w < immCapC := G_geom.bank_lt_immCap (by decide)
+  have hB2C : hubBuf2Addr w < immCapC := G_geom.bank_lt_immCap (by decide)
+  have hImm : 500 < immCapC := by unfold immCapC; decide
+  have s0 := ramInstrBits_sum_le_of_progSmallC (constBootHeader_progSmallC (r_R := rChain) (r_A := r_A)
+    (w := w) (cap0 := q_prim) (cap1 := q_chal) (cap2 := 0) (cap3 := 0) G_geom.hw_hi)
+  have s1 := ramInstrBits_sum_le_of_progSmallC (bootPreBody_progSmallC (r_A := r_A) G_geom.hw_hi hProlSm)
+  have s2 := ramInstrBits_sum_le_of_progSmallC (queryDispatchCode_progSmallC (n_q := 2 ^ w - 1) mode
+    (regALen (r_R := rChain) (r_A := r_A)) regOutLen abortPC 8 G_geom.hw_hi (regSmall_sys _) (regSmall_sys _) hAbSm (by omega))
+  have s3 := ramInstrBits_sum_le_of_progSmallC (primHubTailCode_progSmallC (r_A := r_A) hrChain
+    (hubBuf1Addr w) (hubBuf2Addr w) 8 afterDPC retTargets abortPC hB1C hB2C (by omega) (by omega) hAbSm hRetFit hRetSm)
+  have s4 := prol.hInstrBits prolPC nextPC afterDPC abortPC hProlEndSm hNextSm (by omega) hAbSm
+  simp only [constBootHeader_length, bootPreBody_length, queryDispatchCode_length, primHubTailCode_length] at s0 s1 s2 s3
+  simp only [List.map_append, List.sum_append]; omega
+
+private theorem topEnd_sum_le {r_A w slotWords topHDonePC : ℕ}
+    (G_geom : BankGeom w slotWords) (hPC : topHDonePC + 8 < immCapC) :
+    ((canonBoolHaltCode (r_A := r_A) w slotWords topHDonePC ++ abortHaltCode w slotWords).map ramInstrBits).sum ≤ 500 * 11 := by
+  have h1 := ramInstrBits_sum_le_of_progSmallC (canonBoolHaltCode_progSmallC (r_A := r_A) (basePC := topHDonePC) G_geom hPC)
+  have h2 := ramInstrBits_sum_le_of_progSmallC (abortHaltCode_progSmallC (r_A := r_A) G_geom)
+  simp only [List.map_append, List.sum_append, canonBoolHaltCode_length, abortHaltCode_length] at h1 h2 ⊢; omega
+
+private theorem closeTop_boot_prol_at15
+    {T_linked Q_syn abortPC prolPC nextPC cap0 cap1 postRes : ℕ}
+    {preRets postRets : List ℕ} {p : RAMProgram (linkRegs rChain r_A)}
+    (G_geom : BankGeom w slotWords) (hNE : ShortAnsNonemptyAt spec_out ansOut)
+    (hMode : ModeSpec mode spec_out w clsP)
+    (prol : TopPrologue spec_out ansOut mode clsP In_top Ctx inBitLen r_A w slotWords depth initP0 save28)
+    (H_hub : HubCtx hrChain w T_linked abortPC 8 mode (hubBuf1Addr w) (hubBuf2Addr w) (bankSz w)
+      (preRets ++ prol.mkRetTargets prolPC ++ postRets) abortPC p)
+    (hPreLen : preRets.length = prol.callerBase)
+    (hCallerFit : Fits w (preRets.length + prol.numCallers + postRets.length))
+    (hPBoot : ProgAt p 0 (constBootHeader w cap0 cap1 0 0))
+    (hPPre : ProgAt p 6 (bootPreBody w prolPC))
+    (hPProl : ProgAt p prolPC (prol.mkCode prolPC nextPC (8 + queryDispatchLen mode) abortPC))
+    (hCap0Fit : Fits w cap0) (hCap1Fit : Fits w cap1)
+    (x : In_top) (hInEq : (BitCodec.encode x).length = inBitLen)
+    (hInLenFit : Fits w inBitLen) (hInWords : 1 + wordsFor w inBitLen ≤ 4 * bankSz w)
+    (hTime : 8 + prol.totalBudget + postRes ≤ T_linked)
+    (k_sub : Ctx → OracleComp (unifSpec + spec_out) Bool)
+    (hSynAll : IsQueryBoundP (evalOracleRAM (spec := spec_out) w RAMMacros.none p false T_linked x)
+      (fun q : (unifSpec + spec_out).Domain => q.isRight = true) Q_syn)
+    (hSem0 : IsQueryBoundP (simulateQ (restrictAnsAt (spec := spec_out) ansOut) (prol.comp x >>= k_sub))
+      (fun q => liftPred (clsP 0) q = true) cap0)
+    (hSem1 : IsQueryBoundP (simulateQ (restrictAnsAt (spec := spec_out) ansOut) (prol.comp x >>= k_sub))
+      (fun q => liftPred (clsP 1) q = true) cap1)
+    (hCont : ∀ (o : Ctx) (cap0' cap1' : ℕ) (c_next : RAMCfg (linkRegs rChain r_A)),
+      GlobalStateInv w c_next → InitBelow w (initP0 o) depth c_next →
+      c_next.pc = nextPC → c_next.data.regs (capReg 0) = cap0' →
+      c_next.data.regs (capReg 1) = cap1' → cap1' = cap1 →
+      (save28 = true → unpackWords w c_next.data.mem (topSlot28 w slotWords) inBitLen = BitCodec.encode x) →
+      c_next.time + prol.subTime o + postRes ≤ T_linked →
+      c_next.queries + prol.subQueries o ≤ prol.totalQueries →
+      CoupPureQB (liftPred (clsP 0)) (liftPred (clsP 1)) (TopRelNoQ w r_A T_linked) cap0' cap1'
+        (simulateQ (restrictAnsAt (spec := spec_out) ansOut) (ramExec (spec := spec_out) w p T_linked c_next))
+        (simulateQ (restrictAnsAt (spec := spec_out) ansOut) (k_sub o))) :
+    RAMPhaseHaltsStepAt spec_out w p T_linked Q_syn (15 * bankSz w) ansOut
+      (fun s => ∀ a ∈ s, a < 15 * bankSz w)
+      (fun out _ => ∃ y rem, BitCodec.decode (α := Bool) out = some (y, rem))
+      (RAMSnapshot.empty (linkRegs rChain r_A)) (BitCodec.encode x) ∧
+    eqOnAnsAt (spec := spec_out) ansOut
+      (evalOracleRAM (spec := spec_out) w RAMMacros.none p false T_linked x) (prol.comp x >>= k_sub) := by
+  obtain ⟨c₀, c_prol, hLoad0, hsBoot, hGProl, hpcProl, hC0P, hC1P, hFRP, hFAP, hM0P, hMInP, hMAftP, hQP, hTP⟩ :=
+    bootHeaderAndPre_exec (spec := spec_out) (maxTime := T_linked) G_geom hPBoot hPPre hCap0Fit hCap1Fit
+      (BitCodec.encode x) (by rwa [hInEq]) (by rwa [hInEq]) (by omega)
+  have hCoupQB := prol.exec hMode H_hub hPreLen hCallerFit hPProl (TopRelNoQ w r_A T_linked) postRes
+    (fun o => simulateQ (restrictAnsAt (spec := spec_out) ansOut) (k_sub o))
+    x hInEq cap0 cap1 c_prol hGProl hpcProl hC0P hC1P hFRP hFAP
+    (by rwa [hInEq] at hM0P) hMInP (by rwa [hInEq] at hMAftP) hQP (by omega) hCont
+  rw [simulateQ_bind] at hSem0 hSem1
+  exact halts_and_eqOnAnsAt_of_coup_noQ_at15 spec_out hNE p false (fun y => prol.comp y >>= k_sub) x hLoad0 hSynAll
+    (by rw [hsBoot, simulateQ_bind]; exact hCoupQB hSem0 hSem1)
+
+end TopPrefixHelpers
 
 end ProloguesAndSkeleton
 
@@ -1883,28 +1999,13 @@ when fuel hits `0`, leaving coin (`.inl _`) and primitive (`.inr (.inl _)`) quer
                 OracleComp (unifSpec + (S₀ + W_leaf)) _) >>= fun a => rec a st')
     oa fuel
 
-theorem capInrChal_eq_self_of_isQueryBoundP {ι₀ ιW : Type} {S₀ : OracleSpec ι₀}
-    {W_leaf : OracleSpec ιW} {fuel : ℕ} {oa : OracleComp (unifSpec + (S₀ + W_leaf)) Bool}
-    (h : IsQueryBoundP oa (fun q => liftPred (clsPredTwoSum 1) q = true) fuel) :
-    capInrChal fuel oa = oa := by
-  induction oa using OracleComp.inductionOn generalizing fuel with
-  | pure b => rfl
-  | query_bind q mx ih =>
-      obtain ⟨hPos, hNext⟩ := (isQueryBoundP_query_bind_iff _ _ _ _).1 h
-      rcases q with u | (pq | wq)
-      · dsimp only [capInrChal]; simp only [OracleComp.construct_query_bind]
-        exact bind_congr fun r => ih r (by have := hNext r; simp only [liftPred, clsPredTwoSum, Bool.false_eq_true, ↓reduceIte] at this; exact this)
-      · dsimp only [capInrChal]; simp only [OracleComp.construct_query_bind]
-        exact bind_congr fun a => ih a (by have := hNext a; simp only [liftPred, clsPredTwoSum, Bool.false_eq_true, ↓reduceIte] at this; exact this)
-      · have h1 : 1 ≤ fuel := hPos.resolve_left (by simp [liftPred, clsPredTwoSum])
-        obtain ⟨fuel', rfl⟩ : ∃ fuel', fuel = fuel' + 1 := ⟨fuel - 1, by omega⟩
-        dsimp only [capInrChal]; simp only [OracleComp.construct_query_bind]
-        exact bind_congr fun a => ih a (by have := hNext a; simp only [liftPred, clsPredTwoSum, Nat.add_sub_cancel] at this; exact this)
+section CapInrChalHelpers
 
-private theorem isQueryBoundP_restrictAnsAt_capInrChal_inl {ι₀ ιW : Type}
-    {S₀ : OracleSpec ι₀} {W_leaf : OracleSpec ιW}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
+variable {ι₀ ιW : Type} {S₀ : OracleSpec ι₀} {W_leaf : OracleSpec ιW}
+  [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
+  [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
+
+private theorem isQueryBoundP_restrictAnsAt_capInrChal_inl
     (bS₀ : S₀.Domain → ℕ) (bChal : W_leaf.Domain → ℕ)
     {fuel m : ℕ} {oa : OracleComp (unifSpec + (S₀ + W_leaf)) Bool}
     (h : IsQueryBoundP
@@ -1917,20 +2018,21 @@ private theorem isQueryBoundP_restrictAnsAt_capInrChal_inl {ι₀ ιW : Type}
   | pure _ => simp [capInrChal]
   | query_bind q mx ih =>
       rcases q with u | (pq | wq)
-      · dsimp only [capInrChal]; simp only [OracleComp.construct_query_bind, simulateQ_bind, simulateQ_spec_query, restrictAnsAt] at h ⊢
+      · simp only [capInrChal, OracleComp.construct_query_bind, simulateQ_bind, simulateQ_spec_query,
+          restrictAnsAt] at h ⊢
         exact ⟨h.1, fun r => ih r (h.2 r)⟩
-      · dsimp only [capInrChal]; simp only [OracleComp.construct_query_bind, simulateQ_bind, simulateQ_spec_query, restrictAnsAt, map_eq_bind_pure_comp, bind_assoc, Function.comp, pure_bind] at h ⊢
+      · simp only [capInrChal, OracleComp.construct_query_bind, simulateQ_bind, simulateQ_spec_query,
+          restrictAnsAt, map_eq_bind_pure_comp, bind_assoc, Function.comp, pure_bind] at h ⊢
         exact ⟨h.1, fun a => ih a.1 (h.2 a)⟩
       · cases fuel with
         | zero => simp [capInrChal]
         | succ fuel' =>
-            dsimp only [capInrChal]; simp only [OracleComp.construct_query_bind, simulateQ_bind, simulateQ_spec_query, restrictAnsAt, map_eq_bind_pure_comp, bind_assoc, Function.comp, pure_bind] at h ⊢
+            simp only [capInrChal, OracleComp.construct_query_bind, simulateQ_bind,
+              simulateQ_spec_query, restrictAnsAt, map_eq_bind_pure_comp, bind_assoc,
+              Function.comp, pure_bind] at h ⊢
             exact ⟨h.1, fun a => ih a.1 (h.2 a)⟩
 
-private theorem isQueryBoundP_bind_capInrChal_inl {ι₀ ιW : Type}
-    {S₀ : OracleSpec ι₀} {W_leaf : OracleSpec ιW} {Ctx : Type}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
+private theorem isQueryBoundP_bind_capInrChal_inl {Ctx : Type}
     (bS₀ : S₀.Domain → ℕ) (bChal : W_leaf.Domain → ℕ)
     (X : OracleComp (unifSpec + (S₀ + W_leaf)) Ctx)
     (k : Ctx → OracleComp (unifSpec + (S₀ + W_leaf)) Bool) {fuel m : ℕ}
@@ -1942,22 +2044,19 @@ private theorem isQueryBoundP_bind_capInrChal_inl {ι₀ ιW : Type}
         (X >>= fun o => capInrChal fuel (k o)))
       (fun q => liftPred (clsPredTwoSum 0) q = true) m := by
   induction X using OracleComp.inductionOn generalizing m with
-  | pure o => simpa only [pure_bind] using isQueryBoundP_restrictAnsAt_capInrChal_inl bS₀ bChal (by simpa only [pure_bind] using h)
+  | pure o =>
+      simpa only [pure_bind] using
+        isQueryBoundP_restrictAnsAt_capInrChal_inl bS₀ bChal (by simpa only [pure_bind] using h)
   | query_bind q mx ih =>
+      rw [bind_assoc, simulateQ_bind, simulateQ_spec_query] at h ⊢; dsimp only [restrictAnsAt] at h ⊢
       rcases q with u | (pq | wq)
-      · rw [bind_assoc, simulateQ_bind, simulateQ_spec_query] at h ⊢; dsimp only [restrictAnsAt] at h ⊢
-        exact ⟨h.1, fun r => ih r (h.2 r)⟩
-      · rw [bind_assoc, simulateQ_bind, simulateQ_spec_query] at h ⊢; dsimp only [restrictAnsAt] at h ⊢
-        simp only [map_eq_bind_pure_comp, bind_assoc, Function.comp, pure_bind] at h ⊢
+      · exact ⟨h.1, fun r => ih r (h.2 r)⟩
+      · simp only [map_eq_bind_pure_comp, bind_assoc, Function.comp, pure_bind] at h ⊢
         exact ⟨h.1, fun a => ih a.1 (h.2 a)⟩
-      · rw [bind_assoc, simulateQ_bind, simulateQ_spec_query] at h ⊢; dsimp only [restrictAnsAt] at h ⊢
-        simp only [map_eq_bind_pure_comp, bind_assoc, Function.comp, pure_bind] at h ⊢
+      · simp only [map_eq_bind_pure_comp, bind_assoc, Function.comp, pure_bind] at h ⊢
         exact ⟨h.1, fun a => ih a.1 (h.2 a)⟩
 
-private theorem isQueryBoundP_restrictAnsAt_capInrChal_inr {ι₀ ιW : Type}
-    {S₀ : OracleSpec ι₀} {W_leaf : OracleSpec ιW}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
+private theorem isQueryBoundP_restrictAnsAt_capInrChal_inr
     (bS₀ : S₀.Domain → ℕ) (bChal : W_leaf.Domain → ℕ)
     (fuel : ℕ) (oa : OracleComp (unifSpec + (S₀ + W_leaf)) Bool) :
     IsQueryBoundP
@@ -1967,29 +2066,27 @@ private theorem isQueryBoundP_restrictAnsAt_capInrChal_inr {ι₀ ιW : Type}
   | pure _ => simp [capInrChal]
   | query_bind q mx ih =>
       rcases q with u | (pq | wq)
-      · dsimp only [capInrChal]; simp [OracleComp.construct_query_bind, restrictAnsAt, liftPred, clsPredTwoSum]
+      · simp [capInrChal, OracleComp.construct_query_bind, restrictAnsAt, liftPred, clsPredTwoSum]
         exact fun r => ih r fuel
-      · dsimp only [capInrChal]; simp [OracleComp.construct_query_bind, restrictAnsAt, map_eq_bind_pure_comp, bind_assoc, Function.comp, pure_bind, liftPred, clsPredTwoSum]
+      · simp [capInrChal, OracleComp.construct_query_bind, restrictAnsAt, map_eq_bind_pure_comp,
+          bind_assoc, Function.comp, pure_bind, liftPred, clsPredTwoSum]
         exact fun a _ => ih a fuel
       · cases fuel with
         | zero => simp [capInrChal]
         | succ fuel' =>
-            dsimp only [capInrChal]; simp [OracleComp.construct_query_bind, restrictAnsAt, map_eq_bind_pure_comp, bind_assoc, Function.comp, pure_bind, liftPred, clsPredTwoSum]
+            simp [capInrChal, OracleComp.construct_query_bind, restrictAnsAt, map_eq_bind_pure_comp,
+              bind_assoc, Function.comp, pure_bind, liftPred, clsPredTwoSum]
             exact fun a _ => ih a fuel'
 
 private theorem isQueryBoundP_bind_zero_left {ι : Type} {S : OracleSpec ι} {α β : Type}
-    {P : S.Domain → Prop} [DecidablePred P]
-    {X : OracleComp S α} {k : α → OracleComp S β} {m : ℕ}
+    {P : S.Domain → Prop} [DecidablePred P] {X : OracleComp S α} {k : α → OracleComp S β} {m : ℕ}
     (hX : IsQueryBoundP X P 0) (hk : ∀ a, IsQueryBoundP (k a) P m) :
     IsQueryBoundP (X >>= k) P m := by
   induction X using OracleComp.inductionOn with
   | pure a => simpa only [pure_bind] using hk a
-  | query_bind q mx ih =>
+  | query_bind q _ ih =>
       obtain ⟨hPos, hNext⟩ := (isQueryBoundP_query_bind_iff _ _ _ _).1 hX
-      have hNotP : ¬ P q := by
-        rcases hPos with hnp | h1
-        · exact hnp
-        · omega
+      have hNotP : ¬ P q := hPos.resolve_right (by omega)
       rw [bind_assoc]
       refine (isQueryBoundP_query_bind_iff _ _ _ _).2 ⟨Or.inl hNotP, fun r => ?_⟩
       simp only [hNotP, ↓reduceIte]
@@ -1997,9 +2094,7 @@ private theorem isQueryBoundP_bind_zero_left {ι : Type} {S : OracleSpec ι} {α
 
 /-- Identity law for `foldSub` when `simPrim = (primEnv_l2Adv S₀ W_leaf bS₀ bChal).simPrim` and
 `stepGame` caps `.inr wq` queries at `st` (returning `pure false` at `0`), matching `capInrChal st`. -/
-private theorem foldSub_topChal_cap_eq {ι₀ ιW : Type} {S₀ : OracleSpec ι₀} {W_leaf : OracleSpec ιW}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    [BitCodec W_leaf.Domain] [BitCodec (Σ q : W_leaf.Domain, W_leaf.Range q)]
+private theorem foldSub_topChal_cap_eq
     (bS₀ : S₀.Domain → ℕ) (bChal : W_leaf.Domain → ℕ)
     (oa : OracleComp (unifSpec + (S₀ + W_leaf)) Bool) :
     ∀ st : ℕ,
@@ -2031,18 +2126,29 @@ private theorem foldSub_topChal_cap_eq {ι₀ ιW : Type} {S₀ : OracleSpec ι�
   | pure _ => intro _; rfl
   | query_bind q mx ih =>
       intro st; rcases q with u | (pq | wq)
-      · dsimp only [capInrChal]; simp only [OracleComp.construct_query_bind, simulateQ_bind, simulateQ_spec_query, restrictAnsAt]
+      · dsimp only [capInrChal]
+        simp only [OracleComp.construct_query_bind, simulateQ_bind, simulateQ_spec_query, restrictAnsAt]
         exact bind_congr fun r => ih r st
-      · dsimp only [capInrChal]; simp only [OracleComp.construct_query_bind, simulateQ_bind, simulateQ_spec_query, restrictAnsAt, map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind]
+      · dsimp only [capInrChal]
+        simp only [OracleComp.construct_query_bind, simulateQ_bind, simulateQ_spec_query, restrictAnsAt,
+          map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind]
         change (simP pq >>= fun ans => foldSub simP stepG kh (simulateQ (restrictAnsAt (ansBudgetSum bS₀ bChal)) (mx ans.1)) st) = _
-        dsimp only [simP, primEnv_l2Adv]; simp only [map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind]
+        dsimp only [simP, primEnv_l2Adv]
+        simp only [map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind]
         exact bind_congr fun (ansW : S_ans.Range (.inr (.inl pq))) => ih ansW.1 st
       · cases st with
-        | zero => dsimp only [capInrChal]; simp only [OracleComp.construct_query_bind, simulateQ_pure, simulateQ_bind, simulateQ_spec_query, restrictAnsAt, map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind]; rfl
+        | zero =>
+            dsimp only [capInrChal]
+            simp only [OracleComp.construct_query_bind, simulateQ_pure, simulateQ_bind, simulateQ_spec_query,
+              restrictAnsAt, map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind]; rfl
         | succ st' =>
-            dsimp only [capInrChal]; simp only [OracleComp.construct_query_bind, simulateQ_bind, simulateQ_spec_query, restrictAnsAt, map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind]
+            dsimp only [capInrChal]
+            simp only [OracleComp.construct_query_bind, simulateQ_bind, simulateQ_spec_query, restrictAnsAt,
+              map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind]
             change (stepG wq (st' + 1) (fun ans s' => foldSub simP stepG kh (simulateQ (restrictAnsAt (ansBudgetSum bS₀ bChal)) (mx ans.1)) s')) = _
             dsimp only [stepG]; exact bind_congr fun (ansW : S_ans.Range (.inr (.inr wq))) => ih ansW.1 st'
+
+end CapInrChalHelpers
 
 /-- **`closeAdvSub`:** links any `TopPrologue` + `depth ≤ 8` `AdvSubWhere` family over `S₀ + W_leaf`
 (handling BOTH `ambEnv_l2Adv` where `S₀ = Prim` AND `ambEnv_l3Adv` where `S₀ = Base + Prim`!)
@@ -2147,12 +2253,8 @@ theorem closeAdvSub_prog_at15 {ι₀ ιP₀ : Type} {S₀ : OracleSpec ι₀} {P
   have hPostAllow : ProgAllowed (fun rg : Fin (linkRegs rChain r_A) => !isProtectedCapReg rg) tgtOK postBody := by
     dsimp only [postBody]; repeat' (with_reducible apply progAllowed_append)
     · exact primHubTailCode_progAllowed hrChain _ _ 8 21 retTargets abortPC (validCapTarget_8 .twoSum) (hTgtGe21 _ hGeAb)
-        (fun t ht _ => hTgtGe21 t ht) fun t ht => by
-          dsimp [retTargets] at ht; simp only [List.mem_append, List.mem_singleton] at ht
-          rcases ht with (ht1 | ht2) | rfl
-          · exact hTgtGe21 t (le_trans hGeSub (skel.hRetBounds subBasePC t ht1).1)
-          · exact hTgtGe21 t (le_trans hGeProl (prol.hRetBounds prolPC t ht2).1)
-          · exact hTgtGe21 _ hGeRet
+        (fun t ht _ => hTgtGe21 t ht) fun t ht =>
+          hTgtGe21 t (topRetTargets_ge prol skel hGeProl hGeSub (fun _ h => by simp at h; subst h; exact hGeRet) t ht)
     · exact prol.hProgAllowed prolPC (subBasePC + skel.entryOff) 21 abortPC
         (hTgtGe21 _ (le_trans hGeSub (Nat.le_add_right _ _))) (fun _ _ => hTgtGe21 _ (Nat.le_add_right 21 _))
         (hTgtGe21 _ hGeAb) (fun t ht _ => hTgtGe21 t (le_trans hGeProl ht))
@@ -2178,30 +2280,43 @@ theorem closeAdvSub_prog_at15 {ι₀ ιP₀ : Type} {S₀ : OracleSpec ι₀} {P
       canonBoolHaltCode_length, abortHaltCode_length, List.length_cons, List.length_nil]
     dsimp only [topCallerID]; omega
   have hDescLe : ramProgramBits p + (BitCodec.encode false).length ≤ D_linked := by
-    have hNfbReg := natFieldBits_linkRegs_rChain_le r_A
-    have hNfbLen : natFieldBits p.length ≤ 392 :=
-      le_trans (natFieldBits_le_of_lt_pow (show p.length < immCapC by rw [hpLen]; dsimp only [topCallerID]; omega)) (by decide)
-    have hAllPC : abortPC + 15 < immCapC := by dsimp [abortPC, topHDonePC, topQRetPC, topQUpPC, subBasePC, prolPC, hubTailLen, topCallerID]; omega
-    have sBoot := ramInstrBits_sum_le_of_progSmallC (constBootHeader_progSmallC (r_R := rChain) (r_A := r_A) (w := w) (cap0 := q_prim) (cap1 := q_chal) (cap2 := 0) (cap3 := 0) G_geom.hw_hi)
-    have sPre := ramInstrBits_sum_le_of_progSmallC (bootPreBody_progSmallC (r_A := r_A) G_geom.hw_hi (by omega : prolPC < immCapC))
-    have sDisp := ramInstrBits_sum_le_of_progSmallC (queryDispatchCode_progSmallC (n_q := 2 ^ w - 1) .twoSum (regALen (r_R := rChain) (r_A := r_A)) regOutLen abortPC 8 G_geom.hw_hi (regSmall_sys _) (regSmall_sys _) (by omega) (by unfold immCapC; decide))
-    have sTail := ramInstrBits_sum_le_of_progSmallC (primHubTailCode_progSmallC (r_A := r_A) hrChain (hubBuf1Addr w) (hubBuf2Addr w) 8 21 retTargets abortPC (G_geom.bank_lt_immCap (by decide)) (G_geom.bank_lt_immCap (by decide)) (by unfold immCapC; decide) (by unfold immCapC; decide) (by omega) (by rw [hRetLen]; exact hCallersFit) fun t ht => by
-      dsimp [retTargets] at ht; simp only [List.mem_append, List.mem_singleton] at ht; rcases ht with (ht1 | ht2) | rfl
-      · have := (skel.hRetBounds subBasePC t ht1).2; dsimp [abortPC, topHDonePC, topQRetPC, topQUpPC, subBasePC] at hAllPC; omega
-      · have := (prol.hRetBounds prolPC t ht2).2; dsimp [abortPC, topHDonePC, topQRetPC, topQUpPC, subBasePC] at hAllPC; omega
-      · dsimp [abortPC, topHDonePC] at hAllPC; omega)
-    have sProl := prol.hInstrBits prolPC (subBasePC + skel.entryOff) 21 abortPC (by dsimp [abortPC, topHDonePC, topQRetPC, topQUpPC, subBasePC] at hAllPC; omega) (by dsimp [abortPC, topHDonePC, topQRetPC, topQUpPC] at hAllPC; omega) (by unfold immCapC; decide) (by omega)
-    have sSkel := skel.hInstrBits subBasePC topQUpPC topHDonePC (AE.PE.midPrimHubPC 21) abortPC (by dsimp [abortPC, topHDonePC, topQRetPC, topQUpPC] at hAllPC; omega) (by dsimp [abortPC, topHDonePC, topQRetPC] at hAllPC; omega) (by dsimp [abortPC] at hAllPC; omega) (by unfold immCapC; omega) (by omega)
-    have sUp := ramInstrBits_sum_le_of_progSmallC (topChalUpCode_progSmallC (r_A := r_A) G_geom (topCallerID := topCallerID) (abortPC := abortPC) (Nat.lt_trans (Nat.lt_succ_self _) (Nat.lt_of_lt_of_le hCallersFit (by unfold immCapC; norm_num))) (by omega))
-    have sDrop := ramInstrBits_sum_le_of_progSmallC (progSmallC_append (p₁ := dropPrefixPackCode (topSlot28 w slotWords) (topSlot30 w slotWords) topQRetPC) (p₂ := [ .jump (subBasePC + skel.qRetOff) ]) (dropPrefixPackCode_progSmallC (r_A := r_A) (G_geom.slot_lt_immCap (s := 28) (by decide)) (G_geom.slot_lt_immCap (s := 30) (by decide)) (by dsimp [abortPC, topHDonePC] at hAllPC; omega)) (by simp only [ProgSmallC, List.mem_singleton, forall_eq, InstrSmallC]; dsimp [abortPC, topHDonePC, topQRetPC, topQUpPC] at hAllPC; omega))
-    have sHalt := ramInstrBits_sum_le_of_progSmallC (canonBoolHaltCode_progSmallC (r_A := r_A) (basePC := topHDonePC) G_geom (by dsimp [abortPC] at hAllPC; omega))
-    have sAb := ramInstrBits_sum_le_of_progSmallC (abortHaltCode_progSmallC (r_A := r_A) G_geom)
-    dsimp only [bootPreBody] at sPre
-    simp only [constBootHeader_length, queryDispatchCode_length, hDispLen, primHubTailCode_length, hRetLen, topChalUpCode_length, List.length_append, dropPrefixPackCode_length, List.length_cons, List.length_nil, canonBoolHaltCode_length, abortHaltCode_length] at sBoot sPre sDisp sTail sUp sDrop sHalt sAb
-    have hMapEq : (p.map ramInstrBits).sum = ((constBootHeader w q_prim q_chal 0 0 ++ bootPreBody w prolPC ++ queryDispatchCode w (2 ^ w - 1) .twoSum regALen regOutLen abortPC 8 ++ postBody).map ramInstrBits).sum := by rw [hpEq]
-    unfold ramProgramBits; rw [show (BitCodec.encode false).length = 1 from rfl, hMapEq]
-    dsimp only [postBody, D_linked, topCallerID, bootPreBody] at sPre sTail sUp sDrop hRetLen ⊢
-    simp only [List.map_append, List.sum_append] at sDrop ⊢; omega
+    have hAllPC : abortPC + 15 < immCapC := by
+      dsimp [abortPC, topHDonePC, topQRetPC, topQUpPC, subBasePC, prolPC, hubTailLen, topCallerID]
+      omega
+    have sPfx := topPrefix_sum_le (q_prim := q_prim) (q_chal := q_chal) (prolPC := prolPC)
+      (nextPC := subBasePC + skel.entryOff) (afterDPC := 21) (abortPC := abortPC) (retTargets := retTargets)
+      G_geom prol (by simp [hDispLen]) (by decide)
+      (by dsimp [abortPC, topHDonePC, topQRetPC, topQUpPC, subBasePC] at hAllPC; omega)
+      (by omega) (by rw [hRetLen]; exact hCallersFit)
+      (topRetTargets_lt prol skel
+        (by dsimp [abortPC, topHDonePC, topQRetPC, topQUpPC, subBasePC] at hAllPC; omega)
+        (by dsimp [abortPC, topHDonePC, topQRetPC, topQUpPC] at hAllPC; omega)
+        (fun _ h => by simp at h; subst h; dsimp [abortPC, topHDonePC] at hAllPC; omega))
+      (by dsimp [abortPC, topHDonePC, topQRetPC, topQUpPC, subBasePC] at hAllPC; omega)
+      (by dsimp [abortPC, topHDonePC, topQRetPC, topQUpPC] at hAllPC; omega)
+    have sSkel := skel.hInstrBits subBasePC topQUpPC topHDonePC (AE.PE.midPrimHubPC 21) abortPC
+      (by dsimp [abortPC, topHDonePC, topQRetPC, topQUpPC] at hAllPC; omega)
+      (by dsimp [abortPC, topHDonePC, topQRetPC] at hAllPC; omega)
+      (by dsimp [abortPC] at hAllPC; omega) (by unfold immCapC; omega) (by omega)
+    have sUp := ramInstrBits_sum_le_of_progSmallC (topChalUpCode_progSmallC (r_A := r_A) G_geom
+      (topCallerID := topCallerID) (abortPC := abortPC)
+      (Nat.lt_trans (Nat.lt_succ_self _) (Nat.lt_of_lt_of_le hCallersFit (by unfold immCapC; norm_num))) (by omega))
+    have sDrop := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
+      (p₁ := dropPrefixPackCode (topSlot28 w slotWords) (topSlot30 w slotWords) topQRetPC)
+      (p₂ := [ .jump (subBasePC + skel.qRetOff) ])
+      (dropPrefixPackCode_progSmallC (r_A := r_A) (G_geom.slot_lt_immCap (s := 28) (by decide))
+        (G_geom.slot_lt_immCap (s := 30) (by decide)) (by dsimp [abortPC, topHDonePC] at hAllPC; omega))
+      (by simp only [ProgSmallC, List.mem_singleton, forall_eq, InstrSmallC]
+          dsimp [abortPC, topHDonePC, topQRetPC, topQUpPC] at hAllPC; omega))
+    have sEnd := topEnd_sum_le (r_A := r_A) (topHDonePC := topHDonePC) G_geom (by dsimp [abortPC] at hAllPC; omega)
+    simp only [hDispLen, hRetLen, topChalUpCode_length, List.length_append, dropPrefixPackCode_length,
+      List.length_cons, List.length_nil] at sPfx sUp sDrop
+    have hMapSum : (p.map ramInstrBits).sum ≤ 500 * (469 + 2 * (skel.numCallers + prol.numCallers + 1)) +
+        prol.instrBitsBound + skel.instrBitsBound + 500 * 7 + 500 * 26 + 500 * 11 := by
+      rw [hpEq]; dsimp only [postBody, topCallerID] at sPfx sUp sDrop sEnd ⊢
+      simp only [List.map_append, List.sum_append] at sPfx sDrop sEnd ⊢; omega
+    exact le_trans (ramProgramBits_linkRegs_le (by rw [hpLen]; dsimp only [topCallerID]; omega) hMapSum)
+      (by dsimp only [D_linked, topCallerID]; clear * -; omega)
   have hProgR := progAt_of_eq_zero (show p = constBootHeader w q_prim q_chal 0 0 ++ (bootPreBody w prolPC ++ (queryDispatchCode w (2 ^ w - 1) .twoSum regALen regOutLen abortPC 8 ++ (primHubTailCode hrChain (hubBuf1Addr w) (hubBuf2Addr w) 8 21 retTargets abortPC ++ (prol.mkCode prolPC (subBasePC + skel.entryOff) 21 abortPC ++ (skel.mkCode subBasePC topQUpPC topHDonePC (AE.PE.midPrimHubPC 21) abortPC ++ (topChalUpCode w slotWords topCallerID abortPC ++ (dropPrefixPackCode (topSlot28 w slotWords) (topSlot30 w slotWords) topQRetPC ++ ([ .jump (subBasePC + skel.qRetOff) ] ++ (canonBoolHaltCode w slotWords topHDonePC ++ abortHaltCode w slotWords))))))))) by rw [hpEq]; dsimp only [postBody]; simp only [List.append_assoc])
   obtain ⟨hPBoot, hR1⟩ := progAt_split_off 6 hProgR (by simp only [constBootHeader_length])
   obtain ⟨hPPre, hR2⟩ := progAt_split_off 8 hR1 (by simp only [bootPreBody_length])
@@ -2216,28 +2331,18 @@ theorem closeAdvSub_prog_at15 {ι₀ ιP₀ : Type} {S₀ : OracleSpec ι₀} {P
   have hMode : ModeSpec .twoSum (S₀ + W_leaf) w clsPredTwoSum := modeSpec_twoSum S₀ W_leaf hw1
   have H_hub : HubCtx hrChain w T_linked abortPC 8 .twoSum (hubBuf1Addr w) (hubBuf2Addr w) (bankSz w) retTargets abortPC p :=
     mkTopHubCtx G_geom (by decide) hPDisp hPTail (by rw [hRetLen]; exact lt_of_lt_of_le hCallersFit hPow64)
-  let f : Unit → OracleComp (unifSpec + (S₀ + W_leaf)) Bool := fun () => prol.comp () >>= fun o => capInrChal q_chal ((sub o).comp ())
-  have hMain : RAMPhaseHaltsStepAt (S₀ + W_leaf) w p T_linked (q_chal + q_prim) (15 * bankSz w) (ansBudgetSum bS₀ bChal) (fun s => ∀ a ∈ s, a < 15 * bankSz w)
-        (fun out _ => ∃ y rem, BitCodec.decode (α := Bool) out = some (y, rem)) (RAMSnapshot.empty (linkRegs rChain r_A)) (BitCodec.encode ()) ∧
-      eqOnAnsAt (spec := S₀ + W_leaf) (ansBudgetSum bS₀ bChal) (g ()) (f ()) := by
-    obtain ⟨c₀, c_prol, hLoad, hsBoot, hGProl, hpcProl, hCap0P, hCap1P, hFR0, hFA0, hM0, hMIn, hMZero, hQ0, htProl⟩ :=
-      bootHeaderAndPre_exec (spec := S₀ + W_leaf) (maxTime := T_linked) G_geom hPBoot hPPre hFitQPrim hFitQChal []
-        (by simp; exact Nat.two_pow_pos w) (by rw [List.length_nil, wordsFor_zero]; omega) (by dsimp [T_linked]; omega)
-    let Rel_noQ : Option (List Bool × RAMCfg (linkRegs rChain r_A)) → Bool → Prop := fun o_L y =>
-      ∃ (out : List Bool) (c_end : RAMCfg (linkRegs rChain r_A)) (y' : Bool) (rem : List Bool),
-        o_L = some (out, c_end) ∧ c_end.time ≤ T_linked ∧ (∀ a ∈ c_end.touched, a < 15 * bankSz w) ∧
-        BitCodec.decode (α := Bool) out = some (y', rem) ∧ y' = y
-    let stepCost := topChalStepCost w topCallerID n_W nAns_W; let postReserve := q_chal * stepCost + 10
-    have hCoupQB : CoupPureQB (liftPred (clsPredTwoSum 0)) (liftPred (clsPredTwoSum 1)) Rel_noQ q_prim q_chal
-        (simulateQ (restrictAnsAt (spec := S₀ + W_leaf) (ansBudgetSum bS₀ bChal)) (ramExec (spec := S₀ + W_leaf) w p T_linked c_prol))
-        (simulateQ (restrictAnsAt (spec := S₀ + W_leaf) (ansBudgetSum bS₀ bChal)) (prol.comp ()) >>=
-          fun o => simulateQ (restrictAnsAt (spec := S₀ + W_leaf) (ansBudgetSum bS₀ bChal)) (capInrChal q_chal ((sub o).comp ()))) := by
-      refine prol.exec hMode H_hub (by rw [skel.hRetLen, hProlCaller])
-        (by rw [skel.hRetLen]; simp only [List.length_singleton]; exact lt_of_lt_of_le hCallersFit hPow64)
-        hPProl Rel_noQ postReserve
-        (fun o => simulateQ (restrictAnsAt (spec := S₀ + W_leaf) (ansBudgetSum bS₀ bChal)) (capInrChal q_chal ((sub o).comp ())))
-        () rfl q_prim q_chal c_prol hGProl hpcProl hCap0P hCap1P hFR0 hFA0 hM0 hMIn hMZero hQ0 (by rw [htProl])
-        (fun o cap0' cap1' c_next hGNext hInitB hpcN hCap0N hCap1N hCap1Eq _ hTimeN _ => ?_)
+  let stepCost := topChalStepCost w topCallerID n_W nAns_W; let postReserve := q_chal * stepCost + 10
+  have hSem0 := isQueryBoundP_bind_capInrChal_inl (fuel := q_chal) bS₀ bChal (prol.comp ()) (fun o => (sub o).comp ()) hQBPrim
+  have hSem1 : IsQueryBoundP (simulateQ (restrictAnsAt (spec := S₀ + W_leaf) (ansBudgetSum bS₀ bChal)) (prol.comp () >>= fun o => capInrChal q_chal ((sub o).comp ()))) (fun q => liftPred (clsPredTwoSum 1) q = true) q_chal := by
+    rw [simulateQ_bind]
+    exact isQueryBoundP_bind_zero_left hProlNoChal (fun o => isQueryBoundP_restrictAnsAt_capInrChal_inr bS₀ bChal q_chal ((sub o).comp ()))
+  have hMain := closeTop_boot_prol_at15 (postRes := postReserve) G_geom hNE hMode prol H_hub
+    (by rw [skel.hRetLen, hProlCaller])
+    (by rw [skel.hRetLen]; simp only [List.length_singleton]; exact lt_of_lt_of_le hCallersFit hPow64)
+    hPBoot hPPre hPProl hFitQPrim hFitQChal () rfl (Nat.two_pow_pos w)
+    (by rw [wordsFor_zero]; omega) (by dsimp [T_linked, postReserve, stepCost]; omega)
+    (fun o => capInrChal q_chal ((sub o).comp ())) hSynAll hSem0 hSem1
+    fun o cap0' cap1' c_next hGNext hInitB hpcN hCap0N hCap1N hCap1Eq _ hTimeN _ => by
       obtain ⟨hNumEq, hRetEq, _, hEntEq, hQREq, hMkEq⟩ := hSkelMatch o; have hSubTB := hSubTime o
       let parentReserve : ℕ → ℕ := fun st => st * stepCost + 10
       let stepGame_top : (wq : W_leaf.Domain) → ℕ →
@@ -2253,7 +2358,7 @@ theorem closeAdvSub_prog_at15 {ι₀ ιP₀ : Type} {S₀ : OracleSpec ι₀} {P
           ((sub o).mkRetTargets subBasePC ++ (prol.mkRetTargets prolPC ++ [topQRetPC])) abortPC p := by
         rw [hRetEq, ← List.append_assoc]; exact H_hub
       refine (sub o).exec hMode H_sub (by rw [hNumEq, List.length_append, prol.hRetLen, List.length_singleton]; exact lt_of_lt_of_le hCallersFit hPow64)
-        (hMkEq.symm ▸ hPSkel) Rel_noQ parentReserve (fun st c => c.data.regs (capReg 1) = st)
+        (hMkEq.symm ▸ hPSkel) (TopRelNoQ w r_A T_linked) parentReserve (fun st c => c.data.regs (capReg 1) = st)
         (fun {st c₁ c₂} hInv hAbv _ => (hAbv (capReg 1) (Or.inr (Or.inr (Or.inr (Or.inl ⟨1, by rw [AE.hPE_QB.hPrimCls0]; decide, rfl⟩))))).trans hInv)
         stepGame_top (fun b _ => pure b)
         (fun wq st cap0_u cap1_u bRem _ c_up K_after _ hWQLen hGUp hPInv hCap0U hCap1U hpcUp hOPUp hOLUp hUnpUp hTimeUp _ hResume => ?_)
@@ -2335,24 +2440,11 @@ theorem closeAdvSub_prog_at15 {ι₀ ιP₀ : Type} {S₀ : OracleSpec ι₀} {P
               have hPWords : (packBits w (BitCodec.encode (⟨wq, ansW.1⟩ : Σ q', W_leaf.Range q'))).length ≤ wordsFor w (n_W + nAns_W) := by
                 rw [packBits_length hw0, hEncPair, List.length_append]; exact wordsFor_mono w (by omega)
               have hGN : GlobalStateInv w (nextW ansW) :=
-                { hZero := (hSavedN regZero (isHubSavedReg_regZero hrChain 1)).trans hGHub.hZero
-                  hOne := (hSavedN regOne (isHubSavedReg_regOne hrChain 1)).trans hGHub.hOne
-                  hW := (hSavedN regW (isHubSavedReg_regW hrChain 1)).trans hGHub.hW
-                  hMemFits := hFitsN
-                  hTouched := fun a ha => by
-                    have ha' := hTcN ha; simp only [Finset.mem_union, Finset.mem_insert, Finset.mem_Ico] at ha'; unfold hubBuf2Addr at ha'
-                    have hWQSlot := le_trans (wordsFor_mono w (by omega : qLen ≤ n_W + nAns_W)) hSlotQA
-                    have hUpSlot : (3 + 3 * depth) * slotWords ≤ 27 * slotWords := Nat.mul_le_mul_right _ (by omega)
-                    rcases ha' with (((rfl | hOld) | hIn) | hOut) | hHub
-                    · rw [hHubAP]; unfold upGQSlot slotBase; omega
-                    · exact hGHub.hTouched a hOld
-                    · rw [hHubAP, hHubAL] at hIn; unfold upGQSlot slotBase at hIn; omega
-                    · rw [hHubAO] at hOut; unfold topSlot28 slotBase at hOut; omega
-                    · omega
-                  hCapsFit := fun cls => by
-                    by_cases hc : cls = 1
-                    · subst hc; rw [hCapN]; have := hGHub.hCapsFit 1; unfold Fits at *; omega
-                    · rw [hSavedN (capReg cls) (isHubSavedReg_otherCap hrChain hc)]; exact hGHub.hCapsFit cls }
+                globalStateInv_of_hubNext_at15 hGHub hSavedN hCapN hFitsN
+                  (by rw [hHubAP]; unfold upGQSlot slotBase
+                      have : (3 + 3 * depth) * slotWords ≤ 27 * slotWords := Nat.mul_le_mul_right _ (by omega); omega)
+                  (by rw [hHubAP, hHubAL]; exact hUpSlotEnd)
+                  (by rw [hHubAO]; unfold topSlot28 slotBase; omega) hTcN
               have hUnpT28 : unpackWords w (nextW ansW).data.mem (topSlot28 w slotWords) (qLen + ansBits.length) = BitCodec.encode wq ++ ansBits := by
                 have hEqW := unpackWords_congr (mem₁ := (nextW ansW).data.mem) (mem₂ := writeWords c_hub.data.mem (topSlot28 w slotWords) (packBits w (BitCodec.encode (⟨wq, ansW.1⟩ : Σ q', W_leaf.Range q')))) w (topSlot28 w slotWords) (BitCodec.encode (⟨wq, ansW.1⟩ : Σ q', W_leaf.Range q')).length fun j hj => by
                   have hj' : j < (packBits w (BitCodec.encode (⟨wq, ansW.1⟩ : Σ q', W_leaf.Range q'))).length := by rwa [packBits_length hw0]
@@ -2391,13 +2483,6 @@ theorem closeAdvSub_prog_at15 {ι₀ ιP₀ : Type} {S₀ : OracleSpec ι₀} {P
           canonBoolHaltCode_exec_at15 (spec := S₀ + W_leaf) (maxTime := T_linked) G_geom hPHalt b c_done hpcDone hGDone hFitDone
             (fun x hx => lt_of_lt_of_le (hIcoDone x hx) (Nat.mul_le_mul_right _ (by omega))) hDecDone (by dsimp [parentReserve] at hTimeDone; omega)
         rw [hsEnd, simulateQ_pure]; exact CoupPureQB.pure ⟨[b], c_end, b, [], rfl, by dsimp [parentReserve] at hTimeDone; omega, hTcEnd, hDecEnd, rfl⟩
-    have hSem0 := isQueryBoundP_bind_capInrChal_inl (fuel := q_chal) bS₀ bChal (prol.comp ()) (fun o => (sub o).comp ()) hQBPrim
-    have hSem1 : IsQueryBoundP (simulateQ (restrictAnsAt (spec := S₀ + W_leaf) (ansBudgetSum bS₀ bChal)) (f ())) (fun q => liftPred (clsPredTwoSum 1) q = true) q_chal := by
-      dsimp only [f]; rw [simulateQ_bind]
-      exact isQueryBoundP_bind_zero_left hProlNoChal (fun o => isQueryBoundP_restrictAnsAt_capInrChal_inr bS₀ bChal q_chal ((sub o).comp ()))
-    rw [simulateQ_bind] at hSem0 hSem1
-    exact halts_and_eqOnAnsAt_of_coup_noQ_at15 (S₀ + W_leaf) hNE p false f () hLoad hSynAll
-      (by rw [hsBoot]; dsimp only [f]; rw [simulateQ_bind]; exact hCoupQB hSem0 hSem1)
   exact ⟨hSynInr, hSynInl, hDescLe, hMain.1, hMain.2⟩
 
 
@@ -2750,264 +2835,6 @@ private theorem coinQWithin_query_inr {ιP : Type} {Prim : OracleSpec ιP}
   simp only [CoinQWithin, OracleComp.construct_query_bind] at h ⊢
   exact ⟨h.1, h.2.1, fun a => h.2.2 a⟩
 
-private theorem relocCoin_exec_qb {ιP ι₀ : Type}
-    {Prim : OracleSpec ιP} {S₀ : OracleSpec ι₀}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bS₀ : S₀.Domain → ℕ}
-    {r₀ r_A : ℕ} {β : Type}
-    (emb : Fin r₀ → Fin rChain) (hInj : Function.Injective emb)
-    (bankBase bankSize basePC qCallPC exitPC faultPC : ℕ) (p₀ : RAMProgram r₀)
-    {w bPrimWords T₀ Q₀ Sp₀ maxTime : ℕ}
-    {qBufOK : ℕ → List Bool → Prop}
-    {post₀ : List Bool → RAMSnapshot r₀ → Prop}
-    {p : RAMProgram (linkRegs rChain r_A)}
-    (simPrim : (pq : Prim.Domain) →
-      OracleComp (unifSpec + specAnsAt S₀ bS₀)
-        { a : Prim.Range pq // ShortAnsAt Prim bPrim pq a })
-    (Inv_ext : ℕ → ℕ → ℕ → ℕ → RAMCfg (linkRegs rChain r_A) → Prop)
-    (Rel_final : Option (List Bool × RAMCfg (linkRegs rChain r_A)) → β → Prop)
-    (K_cont : List Bool → RAMCfg r₀ → OracleComp (unifSpec + specAnsAt S₀ bS₀) β)
-    (K_none : OracleComp (unifSpec + specAnsAt S₀ bS₀) β)
-    (hw : 1 ≤ w)
-    (hEndBank : bankBase + bankSize ≤ 2 ^ w)
-    (hBankFit : Fits w bankBase)
-    (hBankSzFit : Fits w bankSize)
-    (hSitesLt : (advQuerySitesAux 0 p₀).length < 2 ^ w)
-    (hProg : ProgAt p basePC
-      (relocCallUnit (r_A := r_A) emb bankBase bankSize basePC qCallPC exitPC faultPC p₀))
-    (hInvStep : ∀ {tRem₁ tRem₂ qP wEx cap0 : ℕ} {c₁ c₂ : RAMCfg (linkRegs rChain r_A)},
-      Inv_ext tRem₁ qP wEx cap0 c₁ →
-      tRem₂ + 1 ≤ tRem₁ →
-      c₂.time ≤ c₁.time + 3 →
-      c₂.queries = c₁.queries →
-      c₂.touched ⊆ c₁.touched ∪ Finset.Ico bankBase (bankBase + bankSize) →
-      (∀ rg : Fin (linkRegs rChain r_A),
-        rg ≠ regTmp1 → (∀ i : Fin r₀, rg ≠ fR (emb i)) → c₂.data.regs rg = c₁.data.regs rg) →
-      (∀ addr, (addr < bankBase ∨ bankBase + bankSize ≤ addr) →
-        c₂.data.mem addr = c₁.data.mem addr) →
-      Inv_ext tRem₂ qP wEx cap0 c₂)
-    (hTimeBudget : ∀ {tRem qP wEx cap0 : ℕ} {c_L : RAMCfg (linkRegs rChain r_A)},
-      Inv_ext tRem qP wEx cap0 c_L → c_L.time + 16 ≤ maxTime)
-    (hQuery : ∀ (qP wEx cap0 : ℕ) (c₀ : RAMCfg r₀) (c_q : RAMCfg (linkRegs rChain r_A))
-        (ptr len outR outLen : Fin r₀) (k : ℕ) (_hk : k < (advQuerySitesAux 0 p₀).length)
-        (pq : Prim.Domain) (rem : List Bool)
-        (K_after : { a : Prim.Range pq // ShortAnsAt Prim bPrim pq a } →
-          OracleComp (unifSpec + specAnsAt S₀ bS₀) β),
-      let dispPC := relocCallDispPC basePC p₀
-      let cw := primCallWords w bPrim pq
-      RAMDataFits w c₀.data →
-      1 ≤ qP →
-      cw ≤ bPrimWords + wEx →
-      c₀.time + 1 + wordsFor w (c₀.data.regs len) ≤ T₀ →
-      qBufOK (c₀.data.regs len)
-        (unpackWords w c₀.data.mem (c₀.data.regs ptr) (c₀.data.regs len)) →
-      BitCodec.decode (α := Prim.Domain)
-        (unpackWords w c₀.data.mem (c₀.data.regs ptr) (c₀.data.regs len)) = some (pq, rem) →
-      (∀ ans : { a : Prim.Range pq // ShortAnsAt Prim bPrim pq a },
-        let bits := BitCodec.encode (⟨pq, ans.1⟩ : Σ q', Prim.Range q')
-        c₀.time + 1 + wordsFor w (c₀.data.regs len) + (packBits w bits).length ≤ T₀ ∧
-        Fits w bits.length ∧
-        (∀ x ∈ Finset.Ico (c₀.data.regs outR)
-          (c₀.data.regs outR + (packBits w bits).length), x < bankSize)) →
-      c_q.pc = qCallPC →
-      c_q.data.regs regZero = 0 →
-      c_q.data.regs regALen = c₀.data.regs len →
-      bankBase ≤ c_q.data.regs regAPtr →
-      c_q.data.regs regAPtr + wordsFor w (c_q.data.regs regALen) ≤ bankBase + bankSize →
-      unpackWords w c_q.data.mem (c_q.data.regs regAPtr) (c_q.data.regs regALen) =
-        unpackWords w c₀.data.mem (c₀.data.regs ptr) (c₀.data.regs len) →
-      c_q.data.regs regAOut =
-        (if c₀.data.regs outR < bankSize then c₀.data.regs outR + bankBase else bankBase) →
-      c_q.data.regs regRetIdx = k →
-      (∀ i : Fin r₀, c_q.data.regs (fR (emb i)) = c₀.data.regs i) →
-      (∀ u < bankSize, c_q.data.mem (bankBase + u) = c₀.data.mem u) →
-      (∃ c_pre : RAMCfg (linkRegs rChain r_A),
-        Inv_ext (T₀ - c₀.time) qP wEx cap0 c_pre ∧
-        c_q.time ≤ c_pre.time + 11 ∧
-        c_q.queries = c_pre.queries ∧
-        c_q.touched = c_pre.touched ∧
-        c_q.data.mem = c_pre.data.mem ∧
-        ∀ rg : Fin (linkRegs rChain r_A),
-          rg ∉ ([regAPtr, regALen, regAOut, regRetIdx, regTmp1] : List _) →
-          c_q.data.regs rg = c_pre.data.regs rg) →
-      (∀ (ans : { a : Prim.Range pq // ShortAnsAt Prim bPrim pq a })
-          (c_d : RAMCfg (linkRegs rChain r_A)),
-        let bits := BitCodec.encode (⟨pq, ans.1⟩ : Σ q', Prim.Range q')
-        let ws := packBits w bits
-        let tNext := c₀.time + 1 + wordsFor w (c₀.data.regs len) + ws.length
-        c_d.pc = dispPC →
-        c_d.data.regs regZero = 0 →
-        c_d.data.regs regOutLen = bits.length →
-        c_d.data.regs regRetIdx = k →
-        (∀ i : Fin r₀, c_d.data.regs (fR (emb i)) = c₀.data.regs i) →
-        (∀ u < bankSize,
-          c_d.data.mem (bankBase + u) = (writeWords c₀.data.mem (c₀.data.regs outR) ws) u) →
-        c_d.time + (2 * w + 4) ≤ maxTime →
-        (∀ c_L' : RAMCfg (linkRegs rChain r_A),
-          c_L'.time ≤ c_d.time + (2 * w + 4) →
-          c_L'.queries = c_d.queries →
-          c_L'.touched = c_d.touched →
-          c_L'.data.mem = c_d.data.mem →
-          (∀ rg : Fin (linkRegs rChain r_A),
-            rg ≠ regTmp1 → rg ≠ fR (emb outLen) → c_L'.data.regs rg = c_d.data.regs rg) →
-          Inv_ext (T₀ - tNext) (qP - 1) (wEx - (cw - bPrimWords)) (cap0 - 1) c_L') →
-        CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1))
-          Rel_final (cap0 - 1) 0
-          (simulateQ (restrictAnsAt (spec := S₀) bS₀)
-            (ramExec (spec := S₀) w p maxTime c_d))
-          (K_after ans)) →
-      CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1))
-        Rel_final cap0 0
-        (simulateQ (restrictAnsAt (spec := S₀) bS₀)
-          (ramExec (spec := S₀) w p maxTime c_q))
-        (simPrim pq >>= K_after))
-    (hExit : ∀ (qP wEx cap0 : ℕ) (out₀ : List Bool) (c₀_end : RAMCfg r₀)
-        (c_pre c_ex : RAMCfg (linkRegs rChain r_A)),
-      RAMDataFits w c₀_end.data →
-      c₀_end.time ≤ T₀ ∧ c₀_end.queries ≤ Q₀ →
-      Fits w out₀.length ∧ post₀ out₀ ⟨c₀_end.data, c₀_end.touched⟩ →
-      (∃ tRem, Inv_ext tRem qP wEx cap0 c_pre ∧ 1 ≤ tRem) →
-      c_ex.pc = exitPC →
-      c_ex.data.regs regZero = 0 →
-      c_ex.data.regs regALen = out₀.length →
-      bankBase ≤ c_ex.data.regs regAPtr →
-      c_ex.data.regs regAPtr + wordsFor w (c_ex.data.regs regALen) ≤ bankBase + bankSize →
-      unpackWords w c_ex.data.mem (c_ex.data.regs regAPtr) (c_ex.data.regs regALen) = out₀ →
-      (∀ i : Fin r₀, c_ex.data.regs (fR (emb i)) = c₀_end.data.regs i) →
-      (∀ u < bankSize, c_ex.data.mem (bankBase + u) = c₀_end.data.mem u) →
-      c_ex.time ≤ c_pre.time + 6 →
-      c_ex.queries = c_pre.queries →
-      c_ex.touched = c_pre.touched →
-      c_ex.data.mem = c_pre.data.mem →
-      (∀ rg : Fin (linkRegs rChain r_A),
-        rg ∉ ([regAPtr, regALen] : List _) → c_ex.data.regs rg = c_pre.data.regs rg) →
-      CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1))
-        Rel_final cap0 0
-        (simulateQ (restrictAnsAt (spec := S₀) bS₀)
-          (ramExec (spec := S₀) w p maxTime c_ex))
-        (K_cont out₀ c₀_end)) :
-    let simP_top : QueryImpl (unifSpec + specAnsAt Prim bPrim)
-        (OracleComp (unifSpec + specAnsAt S₀ bS₀)) :=
-      fun q => match q with
-        | .inl u => (OracleSpec.query (spec := unifSpec + specAnsAt S₀ bS₀) (.inl u) :
-            OracleComp (unifSpec + specAnsAt S₀ bS₀) (unifSpec.Range u))
-        | .inr pq => simPrim pq
-    ∀ {fuel : ℕ} {c₀ : RAMCfg r₀} {c_L : RAMCfg (linkRegs rChain r_A)}
-      {qP wEx cap0 : ℕ},
-      RAMDataFits w c₀.data →
-      ramRunHaltsAt Prim w p₀ T₀ Q₀ Sp₀ bPrim (fun s => ∀ x ∈ s, x < bankSize) post₀ fuel c₀ →
-      ramCanonQueriesWhere Prim w qBufOK p₀ T₀ bPrim fuel c₀ →
-      CoinQWithin w bPrim bPrimWords
-        (simulateQ (restrictAnsAt (spec := Prim) bPrim) (ramExec (spec := Prim) w p₀ T₀ c₀))
-        qP wEx →
-      c_L.pc = basePC + callOff p₀ c₀.pc →
-      c_L.data.regs regZero = 0 →
-      (∀ i : Fin r₀, c_L.data.regs (fR (emb i)) = c₀.data.regs i) →
-      (∀ u < bankSize, c_L.data.mem (bankBase + u) = c₀.data.mem u) →
-      Inv_ext (T₀ - c₀.time) qP wEx cap0 c_L →
-      CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1))
-        Rel_final cap0 0
-        (simulateQ (restrictAnsAt (spec := S₀) bS₀)
-          (ramExec (spec := S₀) w p maxTime c_L))
-        (simulateQ simP_top
-          (simulateQ (restrictAnsAt (spec := Prim) bPrim)
-            (ramExec (spec := Prim) w p₀ T₀ c₀)) >>=
-          fun o₀ => match o₀ with
-            | some (out₀, c₀_end) => K_cont out₀ c₀_end
-            | none => K_none) := by
-  intro simP_top fuel
-  induction fuel with
-  | zero => intro _ _ _ _ _ _ hH; exact False.elim hH
-  | succ fuel ih =>
-      intro c₀ c_L qP wEx cap0 hFits₀ hH hCanon hQSp hpcL hZero hRegs hMem hInv
-      have hc₀T : c₀.time ≤ T₀ := hH.1; have hc₀Q : c₀.queries ≤ Q₀ := hH.2.1; have hTB := hTimeBudget hInv
-      obtain ⟨hCanonHere, hCanonNext⟩ := hCanon
-      rcases relocCall_step_classify Prim S₀ emb hInj (maxTime_L := maxTime) (by omega) hEndBank hBankFit hBankSzFit hProg hH hpcL hZero hRegs hMem with
-        ⟨c₀', hSW, hH', hts, _, hStepL⟩ | ⟨d, s, c₀_next, hp₀, _, hSW, hHv, hTQv, hStepL⟩ |
-        ⟨ptr, len, outR, outLen, k, pq, rem, hp₀, ⟨hk, hSite⟩, _, hPreT, hFitIn₀, hIcoIn, hDec, hAns₀, hStubL⟩ |
-        ⟨ptr, len, outBits, c₀', hp₀, hSW, hts, hPreT, hFitH, _, hPost, hStubL⟩
-      · obtain ⟨c_L', hExL, hpcL', hRegs', hFrR, hMem', hMemO, htL', hqL', hTcL'⟩ := hStepL (by omega)
-        have hc₀T_lt : c₀.time < T₀ := by cases fuel with | zero => exact False.elim hH' | succ _ => have := hH'.1; omega
-        have hEx₀ : ramExec (spec := Prim) w p₀ T₀ c₀ = ramExec (spec := Prim) w p₀ T₀ c₀' := by rw [ramExec_step w p₀ T₀ c₀ hc₀T_lt, hSW, pure_bind]
-        rw [hEx₀] at hQSp ⊢; rw [hExL]
-        exact ih (ramDataFits_of_stepWithin_gen hFits₀ (by rw [hSW]; simp)) hH' (hCanonNext (.next c₀') (by rw [hSW]; simp [supportAnsAt])) hQSp hpcL'
-          ((hFrR regZero (by linker_ne) fun _ => sysReg_ne_fR 0 (by decide) _).trans hZero) hRegs' hMem' (hInvStep hInv (by omega) htL' hqL' hTcL' hFrR hMemO)
-      · obtain ⟨c_L_next, hExL, hBrL⟩ := hStepL (by omega)
-        have hSimL : simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w p maxTime c_L) =
-            ((OracleSpec.query (spec := unifSpec + specAnsAt S₀ bS₀) (.inl (c₀.data.regs s)) : OracleComp (unifSpec + specAnsAt S₀ bS₀) _) >>= fun v =>
-              simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w p maxTime (c_L_next v))) := by
-          rw [hExL, simulateQ_bind]; change (restrictAnsAt (spec := S₀) bS₀ (.inl (c₀.data.regs s)) >>= _) = _; simp [restrictAnsAt]
-        have hSimR : simulateQ (restrictAnsAt (spec := Prim) bPrim) (ramExec (spec := Prim) w p₀ T₀ c₀) =
-            ((OracleSpec.query (spec := unifSpec + specAnsAt Prim bPrim) (.inl (c₀.data.regs s)) : OracleComp (unifSpec + specAnsAt Prim bPrim) _) >>= fun v =>
-              simulateQ (restrictAnsAt (spec := Prim) bPrim) (ramExec (spec := Prim) w p₀ T₀ (c₀_next v))) := by
-          rw [ramExec_step w p₀ T₀ c₀ (by omega), hSW, bind_assoc]; simp only [pure_bind, simulateQ_bind]; rfl
-        rw [hSimR] at hQSp ⊢; have hQSpNext := coinQWithin_query_inl _ _ hQSp
-        rw [hSimL]; simp only [simulateQ_bind, simulateQ_spec_query, bind_assoc, simP_top]
-        refine CoupPureQB.query_inl (c₀.data.regs s) rfl rfl _ _ fun v => ?_
-        obtain ⟨htv, _, hMem₀v⟩ := hTQv v; obtain ⟨hpcLv, hRegsv, hFrv, hMemv, htLv, hqLv, hTcLv⟩ := hBrL v
-        have hMemSv : RAMStep.next (c₀_next v) ∈ supportAnsAt (spec := Prim) bPrim (ramStepWithin (spec := Prim) w RAMMacros.none T₀ p₀ c₀) := by
-          rw [hSW, supportAnsAt, simulateQ_bind]; change _ ∈ support (liftM (OracleSpec.query (spec := unifSpec + specAnsAt Prim bPrim) (.inl _)) >>= _)
-          rw [mem_support_bind_iff]; exact ⟨v, by simp, by simp⟩
-        exact ih (ramDataFits_of_stepWithin_gen hFits₀ (by rw [hSW, mem_support_bind_iff]; exact ⟨v, by simp, by simp⟩))
-          (hHv v) (hCanonNext (.next (c₀_next v)) hMemSv) (hQSpNext v) hpcLv
-          ((hFrv regZero (fun _ => sysReg_ne_fR 0 (by decide) _)).trans hZero) hRegsv (fun u hu => by rw [hMemv, hMem₀v, hMem u hu])
-          (hInvStep hInv (by omega) (by omega) hqLv (by rw [hTcLv]; exact Finset.subset_union_left) (fun rg _ hEmb => hFrv rg hEmb) (fun _ _ => by rw [hMemv]))
-      · have hQB : qBufOK (c₀.data.regs len) (unpackWords w c₀.data.mem (c₀.data.regs ptr) (c₀.data.regs len)) := by rw [hp₀] at hCanonHere; exact hCanonHere hPreT
-        obtain ⟨c_q, hExQ, hpcQ, hmemQ, hqQ, htcQ, htQ, hALQ, hAP_lo, hAP_hi, hUnpQ, hAOQ, hRIQ, hFrQ⟩ := hStubL (by unfold Fits at *; omega) (by omega)
-        let c₀_after : { a : Prim.Range pq // ShortAnsAt Prim bPrim pq a } → RAMCfg r₀ := fun ans =>
-          let bits := BitCodec.encode (⟨pq, ans.1⟩ : Σ q', Prim.Range q'); let ws := packBits w bits
-          { pc := c₀.pc + 1, data := ⟨Function.update c₀.data.regs outLen bits.length, writeWords c₀.data.mem (c₀.data.regs outR) ws⟩,
-            time := c₀.time + 1 + wordsFor w (c₀.data.regs len) + ws.length, queries := c₀.queries + 1,
-            touched := c₀.touched ∪ Finset.Ico (c₀.data.regs ptr) (c₀.data.regs ptr + wordsFor w (c₀.data.regs len)) ∪ Finset.Ico (c₀.data.regs outR) (c₀.data.regs outR + ws.length) }
-        have hStepQ₀ : simulateQ (restrictAnsAt (spec := Prim) bPrim) (ramStepWithin (spec := Prim) w RAMMacros.none T₀ p₀ c₀) =
-            ((OracleSpec.query (spec := unifSpec + specAnsAt Prim bPrim) (.inr pq) : OracleComp (unifSpec + specAnsAt Prim bPrim) _) >>= fun ans => pure (.next (c₀_after ans))) := by
-          unfold ramStepWithin ramStep; simp only [hp₀, ramInstrPreCost, show c₀.time + (1 + wordsFor w (c₀.data.regs len)) ≤ T₀ by omega, ↓reduceIte, hFitIn₀, hDec, bind_assoc, simulateQ_bind]
-          change (Subtype.val <$> (OracleSpec.query (spec := unifSpec + specAnsAt Prim bPrim) (.inr pq) : OracleComp (unifSpec + specAnsAt Prim bPrim) _)) >>= _ = _
-          rw [map_eq_bind_pure_comp, bind_assoc]; simp only [Function.comp_apply, pure_bind]
-          exact bind_congr fun ans => by obtain ⟨hFBAns, hFOAns, hTAns, _, _⟩ := hAns₀ ans.1 ans.2; simp [hFBAns, hFOAns, hTAns, c₀_after]
-        have hSimExec₀ : simulateQ (restrictAnsAt (spec := Prim) bPrim) (ramExec (spec := Prim) w p₀ T₀ c₀) =
-            ((OracleSpec.query (spec := unifSpec + specAnsAt Prim bPrim) (.inr pq) : OracleComp (unifSpec + specAnsAt Prim bPrim) _) >>= fun ans =>
-              simulateQ (restrictAnsAt (spec := Prim) bPrim) (ramExec (spec := Prim) w p₀ T₀ (c₀_after ans))) := by
-          rw [ramExec_step w p₀ T₀ c₀ (by omega), simulateQ_bind, hStepQ₀, bind_assoc]; simp only [pure_bind]
-        rw [hSimExec₀] at hQSp ⊢; obtain ⟨hqP1, hcwLe, hQSpAfter⟩ := coinQWithin_query_inr pq _ hQSp
-        rw [simulateQ_bind, simulateQ_spec_query, bind_assoc]; dsimp only [simP_top]; rw [hExQ]
-        refine hQuery qP wEx cap0 c₀ c_q ptr len outR outLen k hk pq rem
-          (fun ans => simulateQ simP_top (simulateQ (restrictAnsAt (spec := Prim) bPrim) (ramExec (spec := Prim) w p₀ T₀ (c₀_after ans))) >>=
-            fun o₀ => match o₀ with | some (out₀, c₀_end) => K_cont out₀ c₀_end | none => K_none)
-          hFits₀ hqP1 hcwLe hPreT hQB hDec (fun ans => let ⟨hFB, _, hT1, hIco1, _⟩ := hAns₀ ans.1 ans.2; ⟨hT1, hFB, hIco1⟩)
-          hpcQ ((hFrQ regZero (by linker_not_mem)).trans hZero) hALQ hAP_lo hAP_hi hUnpQ hAOQ hRIQ
-          (fun i => (hFrQ (fR (emb i)) (by linker_not_mem)).trans (hRegs i)) (fun u hu => by rw [hmemQ]; exact hMem u hu)
-          ⟨c_L, hInv, htQ, hqQ, htcQ, hmemQ, hFrQ⟩ (fun ans c_d hpcD hZD hOLD hRID hRegsD hMemD hTimeD hInvAfter => ?_)
-        obtain ⟨_, _, _, _, hHNext₀⟩ := hAns₀ ans.1 ans.2
-        have hStepSuppAns : RAMStep.next (c₀_after ans) ∈ supportAnsAt bPrim (ramStepWithin (spec := Prim) w RAMMacros.none T₀ p₀ c₀) := by
-          rw [supportAnsAt, hStepQ₀, mem_support_bind_iff]; exact ⟨ans, by change ans ∈ support (liftM _); simp, by simp⟩
-        have hDispLe := le_trans (advDispFuel_le_of_lt_pow hw hSitesLt) (Nat.le_succ w)
-        obtain ⟨c_L', hExDisp, hpcL', hMemDisp, hqDisp, hTcDisp, htDisp, hOL_set, hFrDisp⟩ :=
-          relocCallDisp_exec (spec := S₀) (maxTime := maxTime) emb bankBase bankSize basePC qCallPC exitPC faultPC p₀ hProg hk hSite (by unfold Fits; exact hSitesLt) c_d hpcD hRID (by omega)
-        rw [hExDisp]
-        exact ih (ramDataFits_of_stepWithin_gen hFits₀ (supportAnsAt_subset_support bPrim _ hStepSuppAns)) hHNext₀ (hCanonNext _ hStepSuppAns) (hQSpAfter ans) hpcL'
-          ((hFrDisp regZero (by linker_ne) (sysReg_ne_fR 0 (by decide) _)).trans hZD)
-          (fun i => by
-            by_cases hi : i = outLen
-            · subst hi; rw [hOL_set, hOLD]; simp [c₀_after]
-            · rw [hFrDisp (fR (emb i)) (sysReg_ne_fR 16 (by decide) _).symm (fun h => hi (hInj (fR_injective h))), hRegsD i]; simp [c₀_after, Function.update_of_ne hi])
-          (fun u hu => by rw [hMemDisp]; exact hMemD u hu) (hInvAfter c_L' (by omega) hqDisp hTcDisp hMemDisp hFrDisp)
-      · obtain ⟨c_ex, hExH, hpcEx, hmemEx, hqEx, htcEx, htEx, hALEx, hAPEx_lo, hAPEx_hi, hUnpEx, hFrEx⟩ := hStubL (by omega)
-        have hSimH : simulateQ (restrictAnsAt (spec := Prim) bPrim) (ramExec (spec := Prim) w p₀ T₀ c₀) = pure (some (outBits, c₀')) := by
-          rw [ramExec_step w p₀ T₀ c₀ (by omega), hSW]; simp
-        rw [hExH, hSimH, simulateQ_pure, pure_bind]
-        have hOutLen : c_ex.data.regs regALen = outBits.length := by rw [hALEx, hts, unpackWords_length (by omega)]
-        have hc₀'_eq : c₀' = RAMCfg.mk c₀.pc c₀.data (c₀.time + 1 + wordsFor w (c₀.data.regs len)) c₀.queries
-            (c₀.touched ∪ Finset.Ico (c₀.data.regs ptr) (c₀.data.regs ptr + wordsFor w (c₀.data.regs len))) := by
-          unfold ramStepWithin ramStep at hSW; simp only [hp₀, ramInstrPreCost, show c₀.time + (1 + wordsFor w (c₀.data.regs len)) ≤ T₀ by omega, ↓reduceIte, hFitH, pure_bind, hPreT] at hSW
-          injection hSW with hStepEq; cases hStepEq; rfl
-        have hc₀_data : c₀'.data = c₀.data := by rw [hc₀'_eq]
-        exact hExit qP wEx cap0 outBits c₀' c_L c_ex (hc₀_data ▸ hFits₀) ⟨by rw [hc₀'_eq]; dsimp only; omega, by rw [hc₀'_eq]; exact hc₀Q⟩
-          ⟨by rw [← hOutLen, hALEx]; exact hFits₀.1 len, hPost⟩ ⟨T₀ - c₀.time, hInv, by omega⟩ hpcEx ((hFrEx regZero (by linker_not_mem)).trans hZero)
-          hOutLen hAPEx_lo hAPEx_hi hUnpEx (fun i => by rw [hc₀_data, hFrEx (fR (emb i)) (by linker_not_mem)]; exact hRegs i)
-          (fun u hu => by rw [hc₀_data, hmemEx]; exact hMem u hu) htEx hqEx htcEx hmemEx hFrEx
-
 /-- `2`-instruction `.query` call stub for a `Prim`-only coin phase at stage `j`: sets
 `regHubCaller := callerID` and jumps to `rawPrimPC` (`hubPassEntryPC 14` or `hubLiftInrRawEntryPC 14`),
 returning directly to `relocCallDispPC unitPC p₀`! -/
@@ -3032,6 +2859,39 @@ theorem coinQCallCode_progSmallC {r_A callerID rawPrimPC : ℕ}
     ProgSmallC (coinQCallCode (r_A := r_A) callerID rawPrimPC) := by
   have rsHC : RegSmall (regHubCaller (r_A := r_A) hrChain) = true := regSmall_fR_chain _
   simp [coinQCallCode, ProgSmallC, InstrSmallC, rsHC, hID, hHub]
+
+private structure CoinPhaseLoopInv {r_A : ℕ} (w bankBase maxTime postReserve primGlue : ℕ)
+    (localInv : RAMCfg (linkRegs rChain r_A) → Prop) (cap1Start qStart : ℕ)
+    (tRem qP wEx c0 : ℕ) (c_L : RAMCfg (linkRegs rChain r_A)) : Prop where
+  hZero : c_L.data.regs regZero = 0
+  hOne : c_L.data.regs regOne = 1
+  hW : c_L.data.regs regW = w
+  hMemOut : ∀ addr, (addr < bankBase ∨ bankBase + bankSz w ≤ addr) → c_L.data.mem addr < 2 ^ w
+  hTouched : ∀ addr ∈ c_L.touched, addr < 15 * bankSz w
+  hCapsFit : ∀ cls : Fin 4, Fits w (c_L.data.regs (capReg cls))
+  hLocal : localInv c_L
+  hC0 : c_L.data.regs (capReg 0) = c0
+  hC1 : c_L.data.regs (capReg 1) = cap1Start
+  hQLe : qStart ≤ c_L.queries
+  hTime : c_L.time + (3 * tRem + qP * primGlue + 36 * wEx + 20) + postReserve ≤ maxTime
+
+private theorem CoinPhaseLoopInv.toGlobal {r₀ r_A w bankBase maxTime postReserve primGlue cap1Start qStart tRem qP wEx c0 : ℕ}
+    {localInv : RAMCfg (linkRegs rChain r_A) → Prop} {c_m : RAMCfg r₀} {c_L c' : RAMCfg (linkRegs rChain r_A)}
+    {ws : List (Fin (linkRegs rChain r_A))}
+    (hInv : CoinPhaseLoopInv w bankBase maxTime postReserve primGlue localInv cap1Start qStart tRem qP wEx c0 c_L)
+    (hFm : RAMDataFits w c_m.data)
+    (hBm : ∀ u < bankSz w, c'.data.mem (bankBase + u) = c_m.data.mem u)
+    (hFr : ∀ rg, rg ∉ ws → c'.data.regs rg = c_L.data.regs rg)
+    (hZ : regZero ∉ ws) (hO : regOne ∉ ws) (hW : regW ∉ ws) (hC : ∀ cls : Fin 4, capReg cls ∉ ws)
+    (hMemEq : c'.data.mem = c_L.data.mem) (hTcEq : c'.touched = c_L.touched) :
+    GlobalStateInv w c' :=
+  ⟨(hFr regZero hZ).trans hInv.hZero, (hFr regOne hO).trans hInv.hOne, (hFr regW hW).trans hInv.hW,
+   fun addr => by
+     by_cases hIn : bankBase ≤ addr ∧ addr < bankBase + bankSz w
+     · rw [show addr = bankBase + (addr - bankBase) by omega, hBm _ (by omega)]; exact hFm.2 _
+     · rw [hMemEq]; exact hInv.hMemOut addr (by omega),
+   fun addr ha => by rw [hTcEq] at ha; exact hInv.hTouched addr ha,
+   fun cls => by rw [hFr (capReg cls) (hC cls)]; exact hInv.hCapsFit cls⟩
 
 /-- High-level `Prim`-only phase execution theorem (`coinPhase_exec`) at stage `j : Fin 8`
 (`dPC = 8, afterDPC = 14`, `CapMode.one`): couples `ramExec` on `relocCallUnit` + `coinQCallCode`
@@ -3126,176 +2986,345 @@ theorem coinPhase_exec {ιP ι₀ : Type}
   have hj8 := j.isLt; have hPow := G_geom.pow_eq; let bankBase := stageBank w j
   have hBankEnd12 : bankBase + bankSz w ≤ 12 * bankSz w := stageBank_end j
   have hEndBank : bankBase + bankSz w ≤ 2 ^ w := by omega
-  obtain ⟨c₀, hLoad, hH₀⟩ := hHalts; have hC₀ := hCanon c₀ hLoad; have hFits₀ := ramDataFits_ramLoad hSnapFits hLoad
-  have hc₀Props : c₀.pc = 0 ∧ c₀.time = 0 ∧ c₀.queries = 0 ∧ c₀.data.regs = snap.data.regs ∧ c₀.data.mem = writeWords snap.data.mem 0 (bs.length :: packBits w bs) := by
-    unfold ramLoad at hLoad; dsimp only at hLoad; split_ifs at hLoad; cases hLoad; exact ⟨rfl, rfl, rfl, rfl, rfl⟩
-  obtain ⟨hc₀pc, hc₀t, hc₀q, hc₀regs, hc₀mem⟩ := hc₀Props
+  obtain ⟨c₀, hLoad, hH₀⟩ := hHalts; have hC₀ := hCanon c₀ hLoad
+  have hFits₀ := ramDataFits_ramLoad hSnapFits hLoad
+  have hc₀Props : c₀.pc = 0 ∧ c₀.time = 0 ∧ c₀.queries = 0 ∧ c₀.data.regs = snap.data.regs ∧
+      c₀.data.mem = writeWords snap.data.mem 0 (bs.length :: packBits w bs) := by
+    unfold ramLoad at hLoad; dsimp only at hLoad; split_ifs at hLoad; cases hLoad
+    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  obtain ⟨hc₀pc, hc₀t, _, hc₀regs, hc₀mem⟩ := hc₀Props
   have hEvalEq : evalRAMPhase (spec := Prim) w RAMMacros.none p₀ T₀ snap bs =
-      (ramExec (spec := Prim) w p₀ T₀ c₀ >>= fun o => match o with | some (out, c_end) => pure (out, ⟨c_end.data, c_end.touched⟩) | none => pure ([], RAMSnapshot.empty r₀)) := by
-    unfold evalRAMPhase; rw [ramRunPhase_eq_ramExec, hLoad]; dsimp only; exact bind_congr fun o => by cases o <;> rfl
-  have hQSp₀ : CoinQWithin w bPrim qs.bPrimWords (simulateQ (restrictAnsAt (spec := Prim) bPrim) (ramExec (spec := Prim) w p₀ T₀ c₀)) qs.qPrim qs.wPrimExtra := by
+      (ramExec (spec := Prim) w p₀ T₀ c₀ >>= fun o => match o with
+        | some (out, c_end) => pure (out, ⟨c_end.data, c_end.touched⟩)
+        | none => pure ([], RAMSnapshot.empty r₀)) := by
+    unfold evalRAMPhase; rw [ramRunPhase_eq_ramExec, hLoad]; dsimp only
+    exact bind_congr fun o => by cases o <;> rfl
+  have hQSp₀ : CoinQWithin w bPrim qs.bPrimWords
+      (simulateQ (restrictAnsAt (spec := Prim) bPrim) (ramExec (spec := Prim) w p₀ T₀ c₀))
+      qs.qPrim qs.wPrimExtra := by
     unfold CoinPhaseQBound at hQBound; rw [hEvalEq, simulateQ_bind] at hQBound
-    rw [show (fun x : Option (List Bool × RAMCfg r₀) => simulateQ (restrictAnsAt (spec := Prim) bPrim) (match x with | some (out, c_end) => pure (out, (⟨c_end.data, c_end.touched⟩ : RAMSnapshot r₀)) | none => pure ([], RAMSnapshot.empty r₀))) = (fun x => pure (match x with | some (out, c_end) => (out, (⟨c_end.data, c_end.touched⟩ : RAMSnapshot r₀)) | none => ([], RAMSnapshot.empty r₀))) from funext fun x => by cases x <;> rfl] at hQBound
-    exact coinQWithin_of_bind_pure hQBound
-  have hRhsEq : (simulateQ (restrictAnsAt (spec := S₀) bS₀) (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none p₀ T₀ snap bs)) >>= K_exit) =
-      (simulateQ (fun q : (unifSpec + specAnsAt Prim bPrim).Domain => match q with | .inl u => (OracleSpec.query (spec := unifSpec + specAnsAt S₀ bS₀) (.inl u) : OracleComp (unifSpec + specAnsAt S₀ bS₀) _) | .inr pq => CE.AE.PE.simPrim pq)
+    have hMP : (fun x : Option (List Bool × RAMCfg r₀) =>
+        simulateQ (restrictAnsAt (spec := Prim) bPrim) (match x with
+          | some (out, c_end) => pure (out, (⟨c_end.data, c_end.touched⟩ : RAMSnapshot r₀))
+          | none => pure ([], RAMSnapshot.empty r₀))) =
+        (fun x => pure (match x with
+          | some (out, c_end) => (out, (⟨c_end.data, c_end.touched⟩ : RAMSnapshot r₀))
+          | none => ([], RAMSnapshot.empty r₀))) := funext fun x => by cases x <;> rfl
+    rw [hMP] at hQBound; exact coinQWithin_of_bind_pure hQBound
+  let simP_top : QueryImpl (unifSpec + specAnsAt Prim bPrim)
+      (OracleComp (unifSpec + specAnsAt S₀ bS₀)) := fun q => match q with
+    | .inl u => (OracleSpec.query (spec := unifSpec + specAnsAt S₀ bS₀) (.inl u) :
+        OracleComp (unifSpec + specAnsAt S₀ bS₀) (unifSpec.Range u))
+    | .inr pq => CE.AE.PE.simPrim pq
+  have hRhsEq : (simulateQ (restrictAnsAt (spec := S₀) bS₀)
+        (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none p₀ T₀ snap bs)) >>= K_exit) =
+      (simulateQ simP_top
         (simulateQ (restrictAnsAt (spec := Prim) bPrim) (ramExec (spec := Prim) w p₀ T₀ c₀)) >>=
-        fun o₀ => match o₀ with | some (out₀, c₀_end) => K_exit (out₀, ⟨c₀_end.data, c₀_end.touched⟩) | none => K_exit ([], RAMSnapshot.empty r₀)) := by
+        fun o₀ => match o₀ with
+          | some (out₀, c₀_end) => K_exit (out₀, ⟨c₀_end.data, c₀_end.touched⟩)
+          | none => K_exit ([], RAMSnapshot.empty r₀)) := by
     rw [CE.restrict_liftCoin_eq, hEvalEq, simulateQ_bind, simulateQ_bind, bind_assoc]
     exact OracleComp.bind_congr' (congrArg (fun so => simulateQ so _) (funext fun q => by cases q <;> rfl))
       fun o₀ => by rcases o₀ with _ | ⟨_, _⟩ <;> simp only [simulateQ_pure, pure_bind]
   rw [hRhsEq]
   let primGlue := 36 * qs.bPrimWords + 2 * w + 2 * (retTargets.length - 1 + 1) + 200
-  let Inv_ext : ℕ → ℕ → ℕ → ℕ → RAMCfg (linkRegs rChain r_A) → Prop := fun tRem qP wEx c0 c_L =>
-    c_L.data.regs regZero = 0 ∧ c_L.data.regs regOne = 1 ∧ c_L.data.regs regW = w ∧
-    (∀ addr, (addr < bankBase ∨ bankBase + bankSz w ≤ addr) → c_L.data.mem addr < 2 ^ w) ∧
-    (∀ addr ∈ c_L.touched, addr < 15 * bankSz w) ∧ (∀ cls : Fin 4, Fits w (c_L.data.regs (capReg cls))) ∧
-    localInv c_L ∧ c_L.data.regs (capReg 0) = c0 ∧ c_L.data.regs (capReg 1) = c_start.data.regs (capReg 1) ∧
-    c_start.queries ≤ c_L.queries ∧ c_L.time + (3 * tRem + qP * primGlue + 36 * wEx + 20) + postReserve ≤ maxTime
-  have mkGInv : ∀ {c_m : RAMCfg r₀} {c_L : RAMCfg (linkRegs rChain r_A)}, RAMDataFits w c_m.data →
-      (∀ u < bankSz w, c_L.data.mem (bankBase + u) = c_m.data.mem u) →
-      c_L.data.regs regZero = 0 → c_L.data.regs regOne = 1 → c_L.data.regs regW = w →
-      (∀ addr, (addr < bankBase ∨ bankBase + bankSz w ≤ addr) → c_L.data.mem addr < 2 ^ w) →
-      (∀ addr ∈ c_L.touched, addr < 15 * bankSz w) → (∀ cls : Fin 4, Fits w (c_L.data.regs (capReg cls))) → GlobalStateInv w c_L :=
-    fun hFm hBm hZ hO hW hMO hTc hCF => ⟨hZ, hO, hW, fun addr => by
-      by_cases hIn : bankBase ≤ addr ∧ addr < bankBase + bankSz w
-      · rw [show addr = bankBase + (addr - bankBase) by omega, hBm _ (by omega)]; exact hFm.2 _
-      · exact hMO addr (by omega), hTc, hCF⟩
-  refine (relocCoin_exec_qb (embStage j hr₀) (embStage_injective j hr₀) bankBase (bankSz w) unitPC qCallPC exitPC faultPC p₀
-    (w := w) (bPrimWords := qs.bPrimWords) (T₀ := T₀) (Q₀ := Q₀) (Sp₀ := bankSz w) (maxTime := maxTime)
-    (qBufOK := fun rawLen qbs => ∃ pq : Prim.Domain, qbs = BitCodec.encode pq ∧ rawLen = qbs.length) (post₀ := post₀)
-    CE.AE.PE.simPrim Inv_ext Rel_final (fun out₀ c₀_end => K_exit (out₀, ⟨c₀_end.data, c₀_end.touched⟩)) (K_exit ([], RAMSnapshot.empty r₀))
-    hw1 hEndBank (by unfold Fits; omega) (by unfold Fits; omega) hSitesLt hProgUnit
-    (fun {tRem₁ tRem₂ qP wEx c0 c₁ c₂} ⟨hZ, hO, hW, hMO, hTc, hCF, hL, hC0, hC1, hQLe, hT⟩ htRem ht hq htcSub hFr hMemO =>
-      ⟨(hFr regZero (by linker_ne) fun _ => sysReg_ne_fR 0 (by decide) _).trans hZ,
-       (hFr regOne (by linker_ne) fun _ => sysReg_ne_fR 1 (by decide) _).trans hO,
-       (hFr regW (by linker_ne) fun _ => sysReg_ne_fR 2 (by decide) _).trans hW,
-       fun addr hOut => by rw [hMemO addr hOut]; exact hMO addr hOut,
-       fun addr ha => by rcases Finset.mem_union.1 (htcSub ha) with ha1 | ha2; exact hTc addr ha1; simp only [Finset.mem_Ico] at ha2; omega,
-       fun cls => by rw [hFr (capReg cls) (by linker_ne) fun _ => capReg_ne_fR cls _]; exact hCF cls,
-       hLocalPres hL (fun rg hB => hFr rg (isSavedBelow_ne_sys hB (by decide)) (isSavedBelow_ne_embStage hB j le_rfl hr₀))
-         (fun addr hM => hMemO addr (isSavedMemBelow_not_stageBank j le_rfl hM))
-         (hFr (sFuel1 j) (by linker_ne) fun _ h => by have := congrArg Fin.val (fR_injective h); dsimp [sFuel1, embStage] at this; omega)
-         (hFr (sFuel2 j) (by linker_ne) fun _ h => by have := congrArg Fin.val (fR_injective h); dsimp [sFuel2, embStage] at this; omega)
-         (hFr (sMode j) (by linker_ne) fun _ h => by have := congrArg Fin.val (fR_injective h); dsimp [sMode, embStage] at this; omega)
-         (hFr (sBit j) (by linker_ne) fun _ h => by have := congrArg Fin.val (fR_injective h); dsimp [sBit, embStage] at this; omega),
-       (hFr (capReg 0) (by linker_ne) fun _ => capReg_ne_fR 0 _).trans hC0,
-       (hFr (capReg 1) (by linker_ne) fun _ => capReg_ne_fR 1 _).trans hC1,
-       by rw [hq]; exact hQLe, by omega⟩)
-    (fun ⟨_, _, _, _, _, _, _, _, _, _, hT⟩ => by omega)
-    (fun qP wEx c0 c₀_q c_q ptr len outR outLen k hk pq rem K_after
-        hFitsQ hqP1 hcwLe hPreTQ hQBQ hDecQ hAnsQ hpcQ hZQ hALQ hAPLoQ hAPHiQ hUnpQ hAOQ hRIQ
-        hRegsQ hMemBankQ ⟨c_pre, ⟨hZPre, hOPre, hWPre, hMOPre, hTcPre, hCFPre, hLPre, hC0Pre, hC1Pre, hQLePre, hTPre⟩, htQ, hqQ, htcQ, hmemQ, hFrQ⟩ hCont => by
-      intro hB0 hB1; obtain ⟨pq', hUnpEq, _⟩ := hQBQ
-      have hDecPq' : BitCodec.decode (α := Prim.Domain) (BitCodec.encode pq') = some (pq', []) := by simpa using hLawPrim pq' []
-      rw [hUnpEq, hDecPq'] at hDecQ; injection hDecQ with hPairEq
-      have hpqEq := (Prod.mk.inj hPairEq).1; subst pq'; have hRemNil := (Prod.mk.inj hPairEq).2.symm; subst rem
-      obtain ⟨hPos0, hNext0⟩ := CE.AE.hPE_QB.hSimQB pq K_after c0 0 hB0 hB1
-      have hGQ := mkGInv hFitsQ hMemBankQ hZQ ((hFrQ regOne (by linker_not_mem)).trans hOPre) ((hFrQ regW (by linker_not_mem)).trans hWPre)
-        (fun addr hOut => by rw [hmemQ]; exact hMOPre addr hOut) (fun addr ha => by rw [htcQ] at ha; exact hTcPre addr ha)
-        (fun cls => by rw [hFrQ (capReg cls) (by linker_not_mem)]; exact hCFPre cls)
-      have hC0Q : c_q.data.regs (capReg 0) = c0 := (hFrQ (capReg 0) (by linker_not_mem)).trans hC0Pre
-      have hLenP : c₀_q.data.regs len = (BitCodec.encode pq).length := by have hUL := unpackWords_length hw0 c₀_q.data.mem (c₀_q.data.regs ptr) (c₀_q.data.regs len); rw [hUnpEq] at hUL; omega
-      have hPMul : qP * primGlue = (qP - 1) * primGlue + primGlue := by conv_lhs => rw [← Nat.sub_add_cancel hqP1]; rw [Nat.add_mul, Nat.one_mul]
-      have hCWLe : wordsFor w (c₀_q.data.regs len + 1) ≤ primCallWords w bPrim pq := by rw [hLenP]; exact Nat.le_add_right _ _
-      have hCWReq : wordsFor w (c₀_q.data.regs len) ≤ wordsFor w (c₀_q.data.regs len + 1) := wordsFor_mono w (Nat.le_succ _)
-      let c_q1 := RAMCfg.mk (qCallPC + 1) (c_q.data.set (regHubCaller hrChain) callerID) (c_q.time + 1) c_q.queries c_q.touched
-      let c_hub := RAMCfg.mk (CE.rawPrimHubPC 14) c_q1.data (c_q1.time + 1) c_q1.queries c_q1.touched
-      have hs0 : ramExec (spec := S₀) w p maxTime c_q = ramExec (spec := S₀) w p maxTime c_q1 := by
-        simpa [c_q1, hpcQ] using exec_const (spec := S₀) c_q (by rw [hpcQ]; exact hProgCall 0 (by simp)) hCallerFit (by rw [hPMul] at hTPre; dsimp [primGlue] at hTPre; omega)
-      have hs1 : ramExec (spec := S₀) w p maxTime c_q1 = ramExec (spec := S₀) w p maxTime c_hub :=
-        exec_jump c_q1 (hProgCall 1 (by simp)) (by dsimp [c_q1]; rw [hPMul] at hTPre; dsimp [primGlue] at hTPre; omega)
-      have hGHub : GlobalStateInv w c_hub := globalStateInv_of_single_fR hGQ rfl rfl (Finset.Subset.refl _)
-      have hHubAP : c_hub.data.regs regAPtr = c_q.data.regs regAPtr := by dsimp only [c_hub, c_q1]; linker_upd
-      have hHubAL : c_hub.data.regs regALen = c₀_q.data.regs len := by dsimp only [c_hub, c_q1]; linker_upd; exact hALQ
-      have hHubAO : c_hub.data.regs regAOut = c_q.data.regs regAOut := by dsimp only [c_hub, c_q1]; linker_upd
-      have hHubRI : c_hub.data.regs regRetIdx = k := by dsimp only [c_hub, c_q1]; linker_upd; exact hRIQ
-      have hHubC0 : c_hub.data.regs (capReg 0) = c0 := by dsimp only [c_hub, c_q1]; linker_upd; exact hC0Q
-      have hCallerLe : callerID ≤ retTargets.length - 1 := by omega
-      have hMulCal : 2 * (callerID + 1) ≤ 2 * (retTargets.length - 1 + 1) := by omega
-      obtain ⟨hLen1Fit, hLen1Buf⟩ := fits_succ_and_wordsFor_succ_of_wordsFor_lt (m := c₀_q.data.regs len) hw2 hT0Bank hwT0 (by omega)
-      obtain ⟨nextP, hSimP, hPropsP⟩ :=
-        CE.exec_rawPrim G_geom hMode hCaller H pq [] c_hub hGHub rfl (by simp [c_hub, c_q1, RAMData.set])
-          (by rw [hHubC0]; exact hPos0) (by rw [hHubAP, hHubAL, ← hALQ]; omega) (by rwa [hHubAL]) (by rwa [hHubAL])
-          (by change BitCodec.decode (unpackWords w c_q.data.mem _ _) = _; rw [hHubAP, hHubAL, ← hALQ, hUnpQ, hUnpEq]; exact hDecPq')
-          (fun a => by
-            obtain ⟨hTA, hFA, hIcoA⟩ := hAnsQ a; dsimp only at hTA hFA hIcoA ⊢
-            obtain ⟨hAns1Fit, hAns1Buf⟩ := fits_succ_and_wordsFor_succ_of_wordsFor_lt (m := (BitCodec.encode (⟨pq, a.1⟩ : Σ q', Prim.Range q')).length) hw2 hT0Bank hwT0 (by rw [← packBits_length hw0]; omega)
-            have hOutBankAns : c_hub.data.regs regAOut + (packBits w (BitCodec.encode (⟨pq, a.1⟩ : Σ q', Prim.Range q'))).length ≤ bankBase + bankSz w := by rw [hHubAO, hAOQ]; exact outBank_bound_of_ico hIcoA
-            have hCW_tot : wordsFor w (c₀_q.data.regs len) + (packBits w (BitCodec.encode (⟨pq, a.1⟩ : Σ q', Prim.Range q'))).length ≤ primCallWords w bPrim pq := by
-              have hSh := a.2; unfold ShortAnsAt at hSh; rw [packBits_length hw0, hLenP]; unfold primCallWords
-              exact Nat.add_le_add (wordsFor_mono w (Nat.le_succ _)) (wordsFor_mono w (by omega))
-            exact ⟨hAns1Fit, hAns1Buf, le_trans hOutBankAns hBankEnd12, by rw [hHubAL]; dsimp only [c_hub, c_q1]; rw [hPMul] at hTPre; dsimp only [primGlue] at hTPre; omega⟩)
-          (by rw [hHubAL]; dsimp only [c_hub, c_q1]; rw [hPMul] at hTPre; dsimp only [primGlue] at hTPre; omega)
-      rw [hs0, hs1, hSimP]
-      refine CoupPure.bind (CoupPure.refl (CE.AE.PE.simPrim pq)) fun a a' haEq => by
-        subst a'; obtain ⟨hGN, hpcN, hOLN, _, hCapN, hSavedN, hInN, hOutN, hqN, htN⟩ := hPropsP a
-        rw [hRetEq] at hpcN; obtain ⟨hTA, _, hIcoA⟩ := hAnsQ a
-        have hOutBankAns : c_hub.data.regs regAOut + (packBits w (BitCodec.encode (⟨pq, a.1⟩ : Σ q', Prim.Range q'))).length ≤ bankBase + bankSz w := by rw [hHubAO, hAOQ]; exact outBank_bound_of_ico hIcoA
-        have hCW_tot : wordsFor w (c₀_q.data.regs len) + (packBits w (BitCodec.encode (⟨pq, a.1⟩ : Σ q', Prim.Range q'))).length ≤ primCallWords w bPrim pq := by
-          have hSh := a.2; unfold ShortAnsAt at hSh; rw [packBits_length hw0, hLenP]; unfold primCallWords
-          exact Nat.add_le_add (wordsFor_mono w (Nat.le_succ _)) (wordsFor_mono w (by omega))
-        have hTSubLe := Nat.mul_le_mul_left 3 (Nat.sub_le_sub_left (by clear * -; omega : c₀_q.time ≤ c₀_q.time + 1 + wordsFor w (c₀_q.data.regs len) + (packBits w (BitCodec.encode (⟨pq, a.1⟩ : Σ q', Prim.Range q'))).length) T₀)
-        have hBankEq := writeWords_bank_eq (bankBase := bankBase) (bankSize := bankSz w) (outR := c₀_q.data.regs outR) (mem_R := c₀_q.data.mem) (mem_L := c_hub.data.mem) (ws := packBits w (BitCodec.encode (⟨pq, a.1⟩ : Σ q', Prim.Range q'))) hMemBankQ hIcoA
-        dsimp only at hBankEq; rw [← hAOQ, ← hHubAO] at hBankEq
-        have hMemBankN : ∀ u < bankSz w, (nextP a).data.mem (bankBase + u) = (writeWords c₀_q.data.mem (c₀_q.data.regs outR) (packBits w (BitCodec.encode (⟨pq, a.1⟩ : Σ q', Prim.Range q')))) u := fun u hu => by
-          rw [← hBankEq.1 u hu]
-          by_cases hInW : c_hub.data.regs regAOut ≤ bankBase + u ∧ bankBase + u < c_hub.data.regs regAOut + (packBits w (BitCodec.encode (⟨pq, a.1⟩ : Σ q', Prim.Range q'))).length
-          · rw [show bankBase + u = c_hub.data.regs regAOut + (bankBase + u - c_hub.data.regs regAOut) by omega, writeWords_in _ _ _ _ (by omega)]; exact hInN _ (by omega)
-          · rw [writeWords_out _ _ _ _ (by omega)]; exact hOutN _ (Or.inl (by unfold hubBuf1Addr; omega)) (by omega)
-        have hTimeNext2W : (nextP a).time + (2 * w + 4) + (3 * (T₀ - (c₀_q.time + 1 + wordsFor w (c₀_q.data.regs len) + (packBits w (BitCodec.encode (⟨pq, a.1⟩ : Σ q', Prim.Range q'))).length)) +
-            (qP - 1) * primGlue + 36 * (wEx - (primCallWords w bPrim pq - qs.bPrimWords)) + 20) + postReserve ≤ maxTime := by
-          rw [hHubAL] at htN; dsimp only [c_hub, c_q1] at htN; rw [hPMul] at hTPre; dsimp only [primGlue] at hTPre
-          have hcwLe' : primCallWords w bPrim pq - qs.bPrimWords ≤ wEx := by omega
-          omega
-        exact hCont a (nextP a) hpcN hGN.hZero hOLN ((hSavedN regRetIdx (isHubSavedReg_regRetIdx hrChain 0)).trans hHubRI)
-          (fun idx => by
-            rw [hSavedN _ (isHubSavedReg_fR hrChain 0 _ (by dsimp [embStage]; omega) (by dsimp [embStage]; omega))]
-            exact (set_regs_ne c_q.data (by dsimp [embStage, regHubCaller]; intro h; have := congrArg Fin.val (fR_injective h); dsimp at this; omega)).trans (hRegsQ idx))
-          hMemBankN (by clear * - hTimeNext2W; omega)
-          (fun c_L' htL' hqL' htcL' hmemL' hFrL' =>
-            ⟨(hFrL' regZero (by linker_ne) (sysReg_ne_fR 0 (by decide) _)).trans hGN.hZero,
-             (hFrL' regOne (by linker_ne) (sysReg_ne_fR 1 (by decide) _)).trans hGN.hOne,
-             (hFrL' regW (by linker_ne) (sysReg_ne_fR 2 (by decide) _)).trans hGN.hW,
-             fun addr _ => by rw [hmemL']; exact hGN.hMemFits addr,
-             fun addr ha => by rw [htcL'] at ha; exact hGN.hTouched addr ha,
-             fun cls => by rw [hFrL' (capReg cls) (by linker_ne) (capReg_ne_fR cls _)]; exact hGN.hCapsFit cls,
-             hLocalPres hLPre
-               (fun rg hB => by
-                 rw [hFrL' rg (isSavedBelow_ne_sys hB (by decide)) (isSavedBelow_ne_embStage hB j le_rfl hr₀ outLen), hSavedN rg (isHubSavedReg_of_isSavedBelow 0 hB)]
-                 have hNeHC : rg ≠ regHubCaller hrChain := by
-                   rcases hB with ⟨k0, rfl⟩ | ⟨i0, hi0, rfl⟩; exact (fR_ne_fA _ k0).symm
-                   dsimp [regHubCaller]; intro h; have := congrArg Fin.val (fR_injective h); dsimp at this; omega
-                 exact (set_regs_ne c_q.data hNeHC).trans (hFrQ rg (by linker_savedB_not_mem (by omega), hB)))
-               (fun addr hM => by
-                 have hNotB := isSavedMemBelow_not_stageBank j le_rfl hM; have hNotH := isSavedMemBelow_not_hub (by omega) hM
-                 have hAOGe : bankBase ≤ c_hub.data.regs regAOut := by rw [hHubAO, hAOQ]; split_ifs <;> omega
-                 rw [hmemL', hOutN addr (by rcases hNotH with h1 | h2; exact Or.inl h1; exact Or.inr h2) (by dsimp only [bankBase] at hAOGe hOutBankAns; omega)]
-                 exact congrFun hmemQ addr)
-               (by rw [hFrL' _ (by linker_ne) (by linker_ne)]; dsimp only [sFuel1]; rw [hSavedN _ (isHubSavedReg_fR hrChain 0 _ (by dsimp; omega) (by dsimp; omega))]; dsimp only [c_hub, c_q1]; linker_upd; exact hFrQ _ (by linker_not_mem))
-               (by rw [hFrL' _ (by linker_ne) (by linker_ne)]; dsimp only [sFuel2]; rw [hSavedN _ (isHubSavedReg_fR hrChain 0 _ (by dsimp; omega) (by dsimp; omega))]; dsimp only [c_hub, c_q1]; linker_upd; exact hFrQ _ (by linker_not_mem))
-               (by rw [hFrL' _ (by linker_ne) (by linker_ne)]; dsimp only [sMode]; rw [hSavedN _ (isHubSavedReg_fR hrChain 0 _ (by dsimp; omega) (by dsimp; omega))]; dsimp only [c_hub, c_q1]; linker_upd; exact hFrQ _ (by linker_not_mem))
-               (by rw [hFrL' _ (by linker_ne) (by linker_ne)]; dsimp only [sBit]; rw [hSavedN _ (isHubSavedReg_fR hrChain 0 _ (by dsimp; omega) (by dsimp; omega))]; dsimp only [c_hub, c_q1]; linker_upd; exact hFrQ _ (by linker_not_mem)),
-             (hFrL' (capReg 0) (by linker_ne) (capReg_ne_fR 0 _)).trans (hCapN.trans (by rw [hHubC0])),
-             by rw [hFrL' (capReg 1) (by linker_ne) (capReg_ne_fR 1 _), hSavedN (capReg 1) (isHubSavedReg_otherCap hrChain (by decide))]
-                exact (set_regs_ne c_q.data (capReg_ne_fR 1 _)).trans ((hFrQ (capReg 1) (by linker_not_mem)).trans hC1Pre),
-             by rw [hqL', hqN]; dsimp only [c_hub, c_q1]; omega, by clear * - hTimeNext2W htL'; omega⟩)
-          (hNext0 a).1 (hNext0 a).2)
-    (fun qP wEx c0 out₀ c₀_end c_pre c_ex hFitsEnd _ ⟨hFitOut, hPost⟩ ⟨tRem, ⟨hZPre, hOPre, hWPre, hMOPre, hTcPre, hCFPre, hLPre, hC0Pre, hC1Pre, hQLePre, hTPre⟩, htRem1⟩
-        hpcEx _ hALEx hAPLoEx hAPHiEx hUnpEx hRegsEx hMemBankEx htEx hqEx htcEx hmemEx hFrEx => by
-      have hGEx := mkGInv hFitsEnd hMemBankEx ((hFrEx regZero (by linker_not_mem)).trans hZPre) ((hFrEx regOne (by linker_not_mem)).trans hOPre)
-        ((hFrEx regW (by linker_not_mem)).trans hWPre) (fun addr hOut => by rw [hmemEx]; exact hMOPre addr hOut)
-        (fun addr ha => by rw [htcEx] at ha; exact hTcPre addr ha) (fun cls => by rw [hFrEx (capReg cls) (by linker_not_mem)]; exact hCFPre cls)
-      have hLEx := hLocalPres hLPre (fun rg hB => hFrEx rg (by linker_savedB_not_mem (by omega), hB)) (fun addr _ => congrFun hmemEx addr)
-        (hFrEx (sFuel1 j) (by linker_not_mem)) (hFrEx (sFuel2 j) (by linker_not_mem)) (hFrEx (sMode j) (by linker_not_mem)) (hFrEx (sBit j) (by linker_not_mem))
-      rw [hALEx] at hAPHiEx hUnpEx
-      exact hExit out₀ ⟨c₀_end.data, c₀_end.touched⟩ c0 c_ex hFitsEnd hPost hGEx hLEx
-        ((hFrEx (capReg 0) (by linker_not_mem)).trans hC0Pre) ((hFrEx (capReg 1) (by linker_not_mem)).trans hC1Pre)
-        (by rw [hqEx]; exact hQLePre) hpcEx ⟨hALEx, hFitOut⟩ hAPLoEx hAPHiEx hUnpEx hRegsEx hMemBankEx (by omega))
-    hFits₀ hH₀ hC₀ hQSp₀ (by rw [hc₀pc, callOff_zero, Nat.add_zero]; exact hpcStart) hGStart.hZero
+  let Inv := CoinPhaseLoopInv w bankBase maxTime postReserve primGlue localInv (c_start.data.regs (capReg 1)) c_start.queries
+  have hInvStep : ∀ {tRem₁ tRem₂ qP wEx c0 : ℕ} {c₁ c₂ : RAMCfg (linkRegs rChain r_A)},
+      Inv tRem₁ qP wEx c0 c₁ → tRem₂ + 1 ≤ tRem₁ → c₂.time ≤ c₁.time + 3 → c₂.queries = c₁.queries →
+      c₂.touched ⊆ c₁.touched ∪ Finset.Ico bankBase (bankBase + bankSz w) →
+      (∀ rg : Fin (linkRegs rChain r_A),
+        rg ≠ regTmp1 → (∀ i : Fin r₀, rg ≠ fR (embStage j hr₀ i)) → c₂.data.regs rg = c₁.data.regs rg) →
+      (∀ addr, (addr < bankBase ∨ bankBase + bankSz w ≤ addr) → c₂.data.mem addr = c₁.data.mem addr) →
+      Inv tRem₂ qP wEx c0 c₂ :=
+    fun hI _ ht hq htcSub hFr hMemO =>
+      { hZero := (hFr regZero (by linker_ne) fun _ => sysReg_ne_fR 0 (by decide) _).trans hI.hZero
+        hOne := (hFr regOne (by linker_ne) fun _ => sysReg_ne_fR 1 (by decide) _).trans hI.hOne
+        hW := (hFr regW (by linker_ne) fun _ => sysReg_ne_fR 2 (by decide) _).trans hI.hW
+        hMemOut := fun addr hOut => by rw [hMemO addr hOut]; exact hI.hMemOut addr hOut
+        hTouched := fun addr ha => by
+          rcases Finset.mem_union.1 (htcSub ha) with ha1 | ha2
+          · exact hI.hTouched addr ha1
+          · simp only [Finset.mem_Ico] at ha2; omega
+        hCapsFit := fun cls => by rw [hFr (capReg cls) (by linker_ne) fun _ => capReg_ne_fR cls _]; exact hI.hCapsFit cls
+        hLocal := hLocalPres hI.hLocal
+          (fun rg hB => hFr rg (isSavedBelow_ne_sys hB (by decide)) (isSavedBelow_ne_embStage hB j le_rfl hr₀))
+          (fun addr hM => hMemO addr (isSavedMemBelow_not_stageBank j le_rfl hM))
+          (hFr (sFuel1 j) (by linker_ne) fun _ h => by have := congrArg Fin.val (fR_injective h); dsimp [sFuel1, embStage] at this; omega)
+          (hFr (sFuel2 j) (by linker_ne) fun _ h => by have := congrArg Fin.val (fR_injective h); dsimp [sFuel2, embStage] at this; omega)
+          (hFr (sMode j) (by linker_ne) fun _ h => by have := congrArg Fin.val (fR_injective h); dsimp [sMode, embStage] at this; omega)
+          (hFr (sBit j) (by linker_ne) fun _ h => by have := congrArg Fin.val (fR_injective h); dsimp [sBit, embStage] at this; omega)
+        hC0 := (hFr (capReg 0) (by linker_ne) fun _ => capReg_ne_fR 0 _).trans hI.hC0
+        hC1 := (hFr (capReg 1) (by linker_ne) fun _ => capReg_ne_fR 1 _).trans hI.hC1
+        hQLe := by rw [hq]; exact hI.hQLe
+        hTime := by have := hI.hTime; omega }
+  have hLoop : ∀ (fuel : ℕ) {c₀ : RAMCfg r₀} {c_L : RAMCfg (linkRegs rChain r_A)} {qP wEx c0 : ℕ},
+      RAMDataFits w c₀.data →
+      ramRunHaltsAt Prim w p₀ T₀ Q₀ (bankSz w) bPrim (fun s => ∀ x ∈ s, x < bankSz w) post₀ fuel c₀ →
+      ramCanonQueriesWhere Prim w
+        (fun rawLen qbs => ∃ pq : Prim.Domain, qbs = BitCodec.encode pq ∧ rawLen = qbs.length)
+        p₀ T₀ bPrim fuel c₀ →
+      CoinQWithin w bPrim qs.bPrimWords
+        (simulateQ (restrictAnsAt (spec := Prim) bPrim) (ramExec (spec := Prim) w p₀ T₀ c₀)) qP wEx →
+      c_L.pc = unitPC + callOff p₀ c₀.pc →
+      (∀ i : Fin r₀, c_L.data.regs (fR (embStage j hr₀ i)) = c₀.data.regs i) →
+      (∀ u < bankSz w, c_L.data.mem (bankBase + u) = c₀.data.mem u) →
+      Inv (T₀ - c₀.time) qP wEx c0 c_L →
+      CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) Rel_final c0 0
+        (simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w p maxTime c_L))
+        (simulateQ simP_top
+          (simulateQ (restrictAnsAt (spec := Prim) bPrim) (ramExec (spec := Prim) w p₀ T₀ c₀)) >>=
+          fun o₀ => match o₀ with
+            | some (out₀, c₀_end) => K_exit (out₀, ⟨c₀_end.data, c₀_end.touched⟩)
+            | none => K_exit ([], RAMSnapshot.empty r₀)) := by
+    intro fuel
+    induction fuel with
+    | zero => intro _ _ _ _ _ _ hH; exact False.elim hH
+    | succ fuel ih =>
+        intro c₀ c_L qP wEx c0 hFits₀ hH hCanon hQSp hpcL hRegs hMem hInv
+        have hc₀T : c₀.time ≤ T₀ := hH.1
+        have hTB : c_L.time + 16 ≤ maxTime := by have := hInv.hTime; omega
+        obtain ⟨hCanonHere, hCanonNext⟩ := hCanon
+        rcases relocCall_step_classify Prim S₀ (embStage j hr₀) (embStage_injective j hr₀)
+            (maxTime_L := maxTime) (by omega) hEndBank (by unfold Fits; omega) (by unfold Fits; omega)
+            hProgUnit hH hpcL hInv.hZero hRegs hMem with
+          ⟨c₀', hSW, hH', hts, _, hStepL⟩ | ⟨d, s, c₀_next, hp₀, _, hSW, hHv, hTQv, hStepL⟩ |
+          ⟨ptr, len, outR, outLen, k, pq, rem, hp₀, ⟨hk, hSite⟩, _, hPreT, hFitIn₀, _, hDec, hAns₀, hStubL⟩ |
+          ⟨ptr, len, outBits, c₀', hp₀, hSW, hts, hPreT, hFitH, _, hPost, hStubL⟩
+        · obtain ⟨c_L', hExL, hpcL', hRegs', hFrR, hMem', hMemO, htL', hqL', hTcL'⟩ := hStepL (by omega)
+          have hc₀T_lt : c₀.time < T₀ := by
+            cases fuel with | zero => exact False.elim hH' | succ _ => have := hH'.1; omega
+          have hEx₀ : ramExec (spec := Prim) w p₀ T₀ c₀ = ramExec (spec := Prim) w p₀ T₀ c₀' := by
+            rw [ramExec_step w p₀ T₀ c₀ hc₀T_lt, hSW, pure_bind]
+          rw [hEx₀] at hQSp ⊢; rw [hExL]
+          exact ih (ramDataFits_of_stepWithin_gen hFits₀ (by rw [hSW]; simp)) hH'
+            (hCanonNext (.next c₀') (by rw [hSW]; simp [supportAnsAt])) hQSp hpcL' hRegs' hMem'
+            (hInvStep hInv (by omega) htL' hqL' hTcL' hFrR hMemO)
+        · obtain ⟨c_L_next, hExL, hBrL⟩ := hStepL (by omega)
+          have hSimL : simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w p maxTime c_L) =
+              ((OracleSpec.query (spec := unifSpec + specAnsAt S₀ bS₀) (.inl (c₀.data.regs s)) :
+                OracleComp (unifSpec + specAnsAt S₀ bS₀) _) >>= fun v =>
+                simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w p maxTime (c_L_next v))) := by
+            rw [hExL, simulateQ_bind]
+            change (restrictAnsAt (spec := S₀) bS₀ (.inl (c₀.data.regs s)) >>= _) = _; simp [restrictAnsAt]
+          have hSimR : simulateQ (restrictAnsAt (spec := Prim) bPrim) (ramExec (spec := Prim) w p₀ T₀ c₀) =
+              ((OracleSpec.query (spec := unifSpec + specAnsAt Prim bPrim) (.inl (c₀.data.regs s)) :
+                OracleComp (unifSpec + specAnsAt Prim bPrim) _) >>= fun v =>
+                simulateQ (restrictAnsAt (spec := Prim) bPrim) (ramExec (spec := Prim) w p₀ T₀ (c₀_next v))) := by
+            rw [ramExec_step w p₀ T₀ c₀ (by omega), hSW, bind_assoc]; simp only [pure_bind, simulateQ_bind]; rfl
+          rw [hSimR] at hQSp ⊢; have hQSpNext := coinQWithin_query_inl _ _ hQSp
+          rw [hSimL]; simp only [simulateQ_bind, simulateQ_spec_query, bind_assoc, simP_top]
+          refine CoupPureQB.query_inl (c₀.data.regs s) rfl rfl _ _ fun v => ?_
+          obtain ⟨htv, _, hMem₀v⟩ := hTQv v; obtain ⟨hpcLv, hRegsv, hFrv, hMemv, htLv, hqLv, hTcLv⟩ := hBrL v
+          have hMemSv : RAMStep.next (c₀_next v) ∈
+              supportAnsAt (spec := Prim) bPrim (ramStepWithin (spec := Prim) w RAMMacros.none T₀ p₀ c₀) := by
+            rw [hSW, supportAnsAt, simulateQ_bind]
+            change _ ∈ support (liftM (OracleSpec.query (spec := unifSpec + specAnsAt Prim bPrim) (.inl _)) >>= _)
+            rw [mem_support_bind_iff]; exact ⟨v, by simp, by simp⟩
+          exact ih (ramDataFits_of_stepWithin_gen hFits₀ (by rw [hSW, mem_support_bind_iff]; exact ⟨v, by simp, by simp⟩))
+            (hHv v) (hCanonNext (.next (c₀_next v)) hMemSv) (hQSpNext v) hpcLv hRegsv
+            (fun u hu => by rw [hMemv, hMem₀v, hMem u hu])
+            (hInvStep hInv (by omega) (by omega) hqLv (by rw [hTcLv]; exact Finset.subset_union_left)
+              (fun rg _ hEmb => hFrv rg hEmb) (fun _ _ => by rw [hMemv]))
+        · have hQB := by rw [hp₀] at hCanonHere; exact hCanonHere hPreT
+          obtain ⟨pq', hUnpEq, _⟩ := hQB
+          have hDecPq' : BitCodec.decode (α := Prim.Domain) (BitCodec.encode pq') = some (pq', []) := by
+            simpa using hLawPrim pq' []
+          rw [hUnpEq, hDecPq'] at hDec; injection hDec with hPairEq
+          have hpqEq := (Prod.mk.inj hPairEq).1; subst pq'
+          have hRemNil := (Prod.mk.inj hPairEq).2.symm; subst rem
+          obtain ⟨c_q, hExQ, hpcQ, hmemQ, hqQ, htcQ, htQ, hALQ, hAP_lo, hAP_hi, hUnpQ, hAOQ, hRIQ, hFrQ⟩ :=
+            hStubL (by unfold Fits at *; omega) (by omega)
+          let c₀_after : { a : Prim.Range pq // ShortAnsAt Prim bPrim pq a } → RAMCfg r₀ := fun ans =>
+            let bits := BitCodec.encode (⟨pq, ans.1⟩ : Σ q', Prim.Range q'); let ws := packBits w bits
+            { pc := c₀.pc + 1
+              data := ⟨Function.update c₀.data.regs outLen bits.length, writeWords c₀.data.mem (c₀.data.regs outR) ws⟩
+              time := c₀.time + 1 + wordsFor w (c₀.data.regs len) + ws.length
+              queries := c₀.queries + 1
+              touched := c₀.touched ∪ Finset.Ico (c₀.data.regs ptr) (c₀.data.regs ptr + wordsFor w (c₀.data.regs len)) ∪
+                Finset.Ico (c₀.data.regs outR) (c₀.data.regs outR + ws.length) }
+          have hStepQ₀ : simulateQ (restrictAnsAt (spec := Prim) bPrim)
+                (ramStepWithin (spec := Prim) w RAMMacros.none T₀ p₀ c₀) =
+              ((OracleSpec.query (spec := unifSpec + specAnsAt Prim bPrim) (.inr pq) :
+                OracleComp (unifSpec + specAnsAt Prim bPrim) _) >>= fun ans => pure (.next (c₀_after ans))) := by
+            unfold ramStepWithin ramStep
+            simp only [hp₀, ramInstrPreCost, show c₀.time + (1 + wordsFor w (c₀.data.regs len)) ≤ T₀ by omega,
+              ↓reduceIte, hFitIn₀, hUnpEq, hDecPq', bind_assoc, simulateQ_bind]
+            change (Subtype.val <$> (OracleSpec.query (spec := unifSpec + specAnsAt Prim bPrim) (.inr pq) :
+              OracleComp (unifSpec + specAnsAt Prim bPrim) _)) >>= _ = _
+            rw [map_eq_bind_pure_comp, bind_assoc]; simp only [Function.comp_apply, pure_bind]
+            exact bind_congr fun ans => by
+              obtain ⟨hFBAns, hFOAns, hTAns, _, _⟩ := hAns₀ ans.1 ans.2; simp [hFBAns, hFOAns, hTAns, c₀_after]
+          have hSimExec₀ : simulateQ (restrictAnsAt (spec := Prim) bPrim) (ramExec (spec := Prim) w p₀ T₀ c₀) =
+              ((OracleSpec.query (spec := unifSpec + specAnsAt Prim bPrim) (.inr pq) :
+                OracleComp (unifSpec + specAnsAt Prim bPrim) _) >>= fun ans =>
+                simulateQ (restrictAnsAt (spec := Prim) bPrim) (ramExec (spec := Prim) w p₀ T₀ (c₀_after ans))) := by
+            rw [ramExec_step w p₀ T₀ c₀ (by omega), simulateQ_bind, hStepQ₀, bind_assoc]; simp only [pure_bind]
+          rw [hSimExec₀] at hQSp ⊢; obtain ⟨hqP1, hcwLe, hQSpAfter⟩ := coinQWithin_query_inr pq _ hQSp
+          rw [simulateQ_bind, simulateQ_spec_query, bind_assoc]; dsimp only [simP_top]; rw [hExQ]
+          intro hB0 hB1
+          obtain ⟨hPos0, hNext0⟩ := CE.AE.hPE_QB.hSimQB pq _ c0 0 hB0 hB1
+          have hRegsQ : ∀ i : Fin r₀, c_q.data.regs (fR (embStage j hr₀ i)) = c₀.data.regs i :=
+            fun i => (hFrQ (fR (embStage j hr₀ i)) (by linker_not_mem)).trans (hRegs i)
+          have hMemBankQ : ∀ u < bankSz w, c_q.data.mem (bankBase + u) = c₀.data.mem u :=
+            fun u hu => by rw [hmemQ]; exact hMem u hu
+          have hGQ := hInv.toGlobal hFits₀ hMemBankQ hFrQ (by linker_not_mem) (by linker_not_mem) (by linker_not_mem)
+            (fun _ => by linker_not_mem) hmemQ htcQ
+          have hC0Q : c_q.data.regs (capReg 0) = c0 := (hFrQ (capReg 0) (by linker_not_mem)).trans hInv.hC0
+          have hLenP : c₀.data.regs len = (BitCodec.encode pq).length := by
+            have hUL := unpackWords_length hw0 c₀.data.mem (c₀.data.regs ptr) (c₀.data.regs len)
+            rw [hUnpEq] at hUL; omega
+          have hPMul : qP * primGlue = (qP - 1) * primGlue + primGlue := by
+            conv_lhs => rw [← Nat.sub_add_cancel hqP1]; rw [Nat.add_mul, Nat.one_mul]
+          have hCWLe : wordsFor w (c₀.data.regs len + 1) ≤ primCallWords w bPrim pq := by rw [hLenP]; exact Nat.le_add_right _ _
+          have hCWReq : wordsFor w (c₀.data.regs len) ≤ wordsFor w (c₀.data.regs len + 1) := wordsFor_mono w (Nat.le_succ _)
+          let c_q1 := RAMCfg.mk (qCallPC + 1) (c_q.data.set (regHubCaller hrChain) callerID) (c_q.time + 1) c_q.queries c_q.touched
+          let c_hub := RAMCfg.mk (CE.rawPrimHubPC 14) c_q1.data (c_q1.time + 1) c_q1.queries c_q1.touched
+          have hTPre := hInv.hTime
+          have hs0 : ramExec (spec := S₀) w p maxTime c_q = ramExec (spec := S₀) w p maxTime c_q1 := by
+            simpa [c_q1, hpcQ] using exec_const (spec := S₀) c_q (by rw [hpcQ]; exact hProgCall 0 (by simp))
+              hCallerFit (by rw [hPMul] at hTPre; dsimp [primGlue] at hTPre; omega)
+          have hs1 : ramExec (spec := S₀) w p maxTime c_q1 = ramExec (spec := S₀) w p maxTime c_hub :=
+            exec_jump c_q1 (hProgCall 1 (by simp)) (by dsimp [c_q1]; rw [hPMul] at hTPre; dsimp [primGlue] at hTPre; omega)
+          have hGHub : GlobalStateInv w c_hub := globalStateInv_of_single_fR hGQ rfl rfl (Finset.Subset.refl _)
+          have hHubAP : c_hub.data.regs regAPtr = c_q.data.regs regAPtr := by dsimp only [c_hub, c_q1]; linker_upd
+          have hHubAL : c_hub.data.regs regALen = c₀.data.regs len := by dsimp only [c_hub, c_q1]; linker_upd; exact hALQ
+          have hHubAO : c_hub.data.regs regAOut = c_q.data.regs regAOut := by dsimp only [c_hub, c_q1]; linker_upd
+          have hHubRI : c_hub.data.regs regRetIdx = k := by dsimp only [c_hub, c_q1]; linker_upd; exact hRIQ
+          have hHubC0 : c_hub.data.regs (capReg 0) = c0 := by dsimp only [c_hub, c_q1]; linker_upd; exact hC0Q
+          have hMulCal : 2 * (callerID + 1) ≤ 2 * (retTargets.length - 1 + 1) := by omega
+          obtain ⟨hLen1Fit, hLen1Buf⟩ := fits_succ_and_wordsFor_succ_of_wordsFor_lt (m := c₀.data.regs len) hw2 hT0Bank hwT0 (by omega)
+          have hAnsMeta : ∀ a : { x : Prim.Range pq // ShortAnsAt Prim bPrim pq x },
+              c_hub.data.regs regAOut + (packBits w (BitCodec.encode (⟨pq, a.1⟩ : Σ q', Prim.Range q'))).length ≤ bankBase + bankSz w ∧
+              wordsFor w (c₀.data.regs len) + (packBits w (BitCodec.encode (⟨pq, a.1⟩ : Σ q', Prim.Range q'))).length ≤ primCallWords w bPrim pq := by
+            intro a; obtain ⟨_, _, _, hIcoA, _⟩ := hAns₀ a.1 a.2
+            refine ⟨by rw [hHubAO, hAOQ]; exact outBank_bound_of_ico hIcoA, ?_⟩
+            have hSh := a.2; unfold ShortAnsAt at hSh; rw [packBits_length hw0, hLenP]; unfold primCallWords
+            exact Nat.add_le_add (wordsFor_mono w (Nat.le_succ _)) (wordsFor_mono w (by omega))
+          obtain ⟨nextP, hSimP, hPropsP⟩ :=
+            CE.exec_rawPrim G_geom hMode hCaller H pq [] c_hub hGHub rfl (by simp [c_hub, c_q1, RAMData.set])
+              (by rw [hHubC0]; exact hPos0) (by rw [hHubAP, hHubAL, ← hALQ]; omega) (by rwa [hHubAL]) (by rwa [hHubAL])
+              (by change BitCodec.decode (unpackWords w c_q.data.mem _ _) = _; rw [hHubAP, hHubAL, ← hALQ, hUnpQ, hUnpEq]; exact hDecPq')
+              (fun a => by
+                obtain ⟨_, _, hTA, _, _⟩ := hAns₀ a.1 a.2; dsimp only at hTA
+                obtain ⟨hOutBankAns, hCW_tot⟩ := hAnsMeta a
+                obtain ⟨hAns1Fit, hAns1Buf⟩ := fits_succ_and_wordsFor_succ_of_wordsFor_lt
+                  (m := (BitCodec.encode (⟨pq, a.1⟩ : Σ q', Prim.Range q')).length) hw2 hT0Bank hwT0 (by rw [← packBits_length hw0]; omega)
+                exact ⟨hAns1Fit, hAns1Buf, le_trans hOutBankAns hBankEnd12,
+                  by rw [hHubAL]; dsimp only [c_hub, c_q1]; rw [hPMul] at hTPre; dsimp only [primGlue] at hTPre; omega⟩)
+              (by rw [hHubAL]; dsimp only [c_hub, c_q1]; rw [hPMul] at hTPre; dsimp only [primGlue] at hTPre; omega)
+          rw [hs0, hs1, hSimP]
+          refine CoupPure.bind (CoupPure.refl (CE.AE.PE.simPrim pq)) fun a a' haEq => by
+            subst a'; obtain ⟨hGN, hpcN, hOLN, _, hCapN, hSavedN, hInN, hOutN, hqN, htN⟩ := hPropsP a
+            rw [hRetEq] at hpcN; obtain ⟨_, _, hTA, hIcoA, hHNext₀⟩ := hAns₀ a.1 a.2; dsimp only at hTA hIcoA
+            obtain ⟨hOutBankAns, hCW_tot⟩ := hAnsMeta a
+            have hTSubLe := Nat.mul_le_mul_left 3 (Nat.sub_le_sub_left (by clear * -; omega :
+              c₀.time ≤ c₀.time + 1 + wordsFor w (c₀.data.regs len) + (packBits w (BitCodec.encode (⟨pq, a.1⟩ : Σ q', Prim.Range q'))).length) T₀)
+            have hBankEq := writeWords_bank_eq (bankBase := bankBase) (bankSize := bankSz w)
+              (outR := c₀.data.regs outR) (mem_R := c₀.data.mem) (mem_L := c_hub.data.mem)
+              (ws := packBits w (BitCodec.encode (⟨pq, a.1⟩ : Σ q', Prim.Range q'))) hMemBankQ hIcoA
+            dsimp only at hBankEq; rw [← hAOQ, ← hHubAO] at hBankEq
+            have hMemBankN : ∀ u < bankSz w, (nextP a).data.mem (bankBase + u) =
+                (writeWords c₀.data.mem (c₀.data.regs outR) (packBits w (BitCodec.encode (⟨pq, a.1⟩ : Σ q', Prim.Range q')))) u := fun u hu => by
+              rw [← hBankEq.1 u hu]
+              by_cases hInW : c_hub.data.regs regAOut ≤ bankBase + u ∧
+                  bankBase + u < c_hub.data.regs regAOut + (packBits w (BitCodec.encode (⟨pq, a.1⟩ : Σ q', Prim.Range q'))).length
+              · rw [show bankBase + u = c_hub.data.regs regAOut + (bankBase + u - c_hub.data.regs regAOut) by omega, writeWords_in _ _ _ _ (by omega)]
+                exact hInN _ (by omega)
+              · rw [writeWords_out _ _ _ _ (by omega)]; exact hOutN _ (Or.inl (by unfold hubBuf1Addr; omega)) (by omega)
+            have hTimeNext2W : (nextP a).time + (2 * w + 4) +
+                (3 * (T₀ - (c₀.time + 1 + wordsFor w (c₀.data.regs len) + (packBits w (BitCodec.encode (⟨pq, a.1⟩ : Σ q', Prim.Range q'))).length)) +
+                (qP - 1) * primGlue + 36 * (wEx - (primCallWords w bPrim pq - qs.bPrimWords)) + 20) + postReserve ≤ maxTime := by
+              rw [hHubAL] at htN; dsimp only [c_hub, c_q1] at htN; rw [hPMul] at hTPre
+              dsimp only [primGlue] at hTPre ⊢; have hcwLe' : primCallWords w bPrim pq - qs.bPrimWords ≤ wEx := by omega
+              omega
+            have hDispLe := le_trans (advDispFuel_le_of_lt_pow hw1 hSitesLt) (Nat.le_succ w)
+            obtain ⟨c_L', hExDisp, hpcL', hMemDisp, hqDisp, hTcDisp, htDisp, hOL_set, hFrDisp⟩ :=
+              relocCallDisp_exec (spec := S₀) (maxTime := maxTime) (embStage j hr₀) bankBase (bankSz w)
+                unitPC qCallPC exitPC faultPC p₀ hProgUnit hk hSite (by unfold Fits; exact hSitesLt)
+                (nextP a) hpcN ((hSavedN regRetIdx (isHubSavedReg_regRetIdx hrChain 0)).trans hHubRI) (by omega)
+            have hStepSuppAns : RAMStep.next (c₀_after a) ∈
+                supportAnsAt bPrim (ramStepWithin (spec := Prim) w RAMMacros.none T₀ p₀ c₀) := by
+              rw [supportAnsAt, hStepQ₀, mem_support_bind_iff]; exact ⟨a, by change a ∈ support (liftM _); simp, by simp⟩
+            have hKeepReg : ∀ rg : Fin (linkRegs rChain r_A), rg ≠ regTmp1 → rg ≠ fR (embStage j hr₀ outLen) →
+                IsHubSavedReg hrChain 0 rg → rg ≠ regHubCaller hrChain →
+                rg ∉ ([regAPtr, regALen, regAOut, regRetIdx, regTmp1] : List _) →
+                c_L'.data.regs rg = c_L.data.regs rg := fun rg h1 h2 h3 h4 h5 =>
+              (hFrDisp rg h1 h2).trans ((hSavedN rg h3).trans ((set_regs_ne c_q.data h4).trans (hFrQ rg h5)))
+            have hKeepSReg : ∀ (i_s : Fin rChain), 16 ≤ i_s.val → i_s.val < 112 →
+                c_L'.data.regs (fR i_s) = c_L.data.regs (fR i_s) := fun i_s hLo hHi =>
+              hKeepReg (fR i_s) (by linker_ne) (fun h => by have := congrArg Fin.val (fR_injective h); dsimp [embStage] at this; omega)
+                (isHubSavedReg_fR hrChain 0 i_s (by omega) (by omega))
+                (fun h => by have := congrArg Fin.val (fR_injective h); dsimp [regHubCaller] at this; omega) (by linker_not_mem)
+            rw [hExDisp]
+            exact ih (ramDataFits_of_stepWithin_gen hFits₀ (supportAnsAt_subset_support bPrim _ hStepSuppAns))
+              hHNext₀ (hCanonNext _ hStepSuppAns) (hQSpAfter a) hpcL'
+              (fun idx => by
+                by_cases hi : idx = outLen
+                · subst hi; rw [hOL_set, hOLN]; simp [c₀_after]
+                · rw [hKeepReg _ (sysReg_ne_fR 16 (by decide) _).symm (fun h => hi (embStage_injective j hr₀ (fR_injective h)))
+                    (isHubSavedReg_fR hrChain 0 _ (by dsimp [embStage]; omega) (by dsimp [embStage]; omega))
+                    (fun h => by have := congrArg Fin.val (fR_injective h); dsimp [embStage, regHubCaller] at this; omega) (by linker_not_mem),
+                    hRegs idx]; simp [c₀_after, Function.update_of_ne hi])
+              (fun u hu => by rw [hMemDisp]; exact hMemBankN u hu)
+              { hZero := (hFrDisp regZero (by linker_ne) (sysReg_ne_fR 0 (by decide) _)).trans hGN.hZero
+                hOne := (hFrDisp regOne (by linker_ne) (sysReg_ne_fR 1 (by decide) _)).trans hGN.hOne
+                hW := (hFrDisp regW (by linker_ne) (sysReg_ne_fR 2 (by decide) _)).trans hGN.hW
+                hMemOut := fun addr _ => by rw [hMemDisp]; exact hGN.hMemFits addr
+                hTouched := fun addr ha => by rw [hTcDisp] at ha; exact hGN.hTouched addr ha
+                hCapsFit := fun cls => by rw [hFrDisp (capReg cls) (by linker_ne) (capReg_ne_fR cls _)]; exact hGN.hCapsFit cls
+                hLocal := hLocalPres hInv.hLocal
+                  (fun rg hB => hKeepReg rg (isSavedBelow_ne_sys hB (by decide)) (isSavedBelow_ne_embStage hB j le_rfl hr₀ outLen)
+                    (isHubSavedReg_of_isSavedBelow 0 hB)
+                    (by rcases hB with ⟨k0, rfl⟩ | ⟨i0, hi0, rfl⟩; exact (fR_ne_fA _ k0).symm
+                        intro h; have := congrArg Fin.val (fR_injective h); dsimp [regHubCaller] at this; omega)
+                    (by linker_savedB_not_mem (by omega), hB))
+                  (fun addr hM => by
+                    have hNotB := isSavedMemBelow_not_stageBank j le_rfl hM; have hNotH := isSavedMemBelow_not_hub (by omega) hM
+                    have hAOGe : bankBase ≤ c_hub.data.regs regAOut := by rw [hHubAO, hAOQ]; split_ifs <;> omega
+                    rw [hMemDisp, hOutN addr (by rcases hNotH with h1 | h2; exact Or.inl h1; exact Or.inr h2)
+                      (by dsimp only [bankBase] at hAOGe hOutBankAns; omega)]; exact congrFun hmemQ addr)
+                  (hKeepSReg _ (by dsimp [sFuel1]; omega) (by dsimp [sFuel1]; omega))
+                  (hKeepSReg _ (by dsimp [sFuel2]; omega) (by dsimp [sFuel2]; omega))
+                  (hKeepSReg _ (by dsimp [sMode]; omega) (by dsimp [sMode]; omega))
+                  (hKeepSReg _ (by dsimp [sBit]; omega) (by dsimp [sBit]; omega))
+                hC0 := (hFrDisp (capReg 0) (by linker_ne) (capReg_ne_fR 0 _)).trans (hCapN.trans (by rw [hHubC0]))
+                hC1 := (hKeepReg (capReg 1) (by linker_ne) (capReg_ne_fR 1 _) (isHubSavedReg_otherCap hrChain (by decide))
+                  (capReg_ne_fR 1 _) (by linker_not_mem)).trans hInv.hC1
+                hQLe := by rw [hqDisp, hqN]; dsimp only [c_hub, c_q1]; have := hInv.hQLe; omega
+                hTime := by dsimp only [c₀_after]; clear * - hTimeNext2W htDisp hDispLe; omega }
+              (hNext0 a).1 (hNext0 a).2
+        · obtain ⟨c_ex, hExH, hpcEx, hmemEx, hqEx, htcEx, htEx, hALEx, hAPEx_lo, hAPEx_hi, hUnpEx, hFrEx⟩ := hStubL (by omega)
+          have hSimH : simulateQ (restrictAnsAt (spec := Prim) bPrim) (ramExec (spec := Prim) w p₀ T₀ c₀) = pure (some (outBits, c₀')) := by
+            rw [ramExec_step w p₀ T₀ c₀ (by omega), hSW]; simp
+          rw [hExH, hSimH, simulateQ_pure, pure_bind]
+          have hOutLen : c_ex.data.regs regALen = outBits.length := by rw [hALEx, hts, unpackWords_length (by omega)]
+          have hc₀'_eq : c₀' = RAMCfg.mk c₀.pc c₀.data (c₀.time + 1 + wordsFor w (c₀.data.regs len)) c₀.queries
+              (c₀.touched ∪ Finset.Ico (c₀.data.regs ptr) (c₀.data.regs ptr + wordsFor w (c₀.data.regs len))) := by
+            unfold ramStepWithin ramStep at hSW
+            simp only [hp₀, ramInstrPreCost, show c₀.time + (1 + wordsFor w (c₀.data.regs len)) ≤ T₀ by omega,
+              ↓reduceIte, hFitH, pure_bind, hPreT] at hSW
+            injection hSW with hStepEq; cases hStepEq; rfl
+          have hc₀_data : c₀'.data = c₀.data := by rw [hc₀'_eq]
+          have hMemBankEx : ∀ u < bankSz w, c_ex.data.mem (bankBase + u) = c₀'.data.mem u :=
+            fun u hu => by rw [hc₀_data, hmemEx]; exact hMem u hu
+          have hGEx := hInv.toGlobal (hc₀_data ▸ hFits₀) hMemBankEx hFrEx (by linker_not_mem) (by linker_not_mem)
+            (by linker_not_mem) (fun _ => by linker_not_mem) hmemEx htcEx
+          have hLEx := hLocalPres hInv.hLocal (fun rg hB => hFrEx rg (by linker_savedB_not_mem (by omega), hB))
+            (fun addr _ => congrFun hmemEx addr) (hFrEx (sFuel1 j) (by linker_not_mem))
+            (hFrEx (sFuel2 j) (by linker_not_mem)) (hFrEx (sMode j) (by linker_not_mem))
+            (hFrEx (sBit j) (by linker_not_mem))
+          rw [hOutLen] at hAPEx_hi hUnpEx
+          exact hExit outBits ⟨c₀'.data, c₀'.touched⟩ c0 c_ex (hc₀_data ▸ hFits₀) hPost hGEx hLEx
+            ((hFrEx (capReg 0) (by linker_not_mem)).trans hInv.hC0) ((hFrEx (capReg 1) (by linker_not_mem)).trans hInv.hC1)
+            (by rw [hqEx]; exact hInv.hQLe) hpcEx ⟨hOutLen, by rw [← hOutLen, hALEx]; exact hFits₀.1 len⟩
+            hAPEx_lo hAPEx_hi hUnpEx
+            (fun i => by rw [hc₀_data, hFrEx (fR (embStage j hr₀ i)) (by linker_not_mem)]; exact hRegs i)
+            hMemBankEx (by have := hInv.hTime; omega)
+  exact hLoop T₀ hFits₀ hH₀ hC₀ hQSp₀ (by rw [hc₀pc, callOff_zero, Nat.add_zero]; exact hpcStart)
     (fun i => by rw [hc₀regs]; exact hRegsStart i) (fun u hu => by rw [hc₀mem]; exact hMemStart u hu)
-    ⟨hGStart.hZero, hGStart.hOne, hGStart.hW, fun addr _ => hGStart.hMemFits addr, hGStart.hTouched, hGStart.hCapsFit, hLStart, hC0Start, rfl, le_rfl,
-     by rw [hc₀t, Nat.sub_zero]; dsimp [coinPhaseCost, primGlue] at hTimeStart ⊢; omega⟩)
+    { hZero := hGStart.hZero, hOne := hGStart.hOne, hW := hGStart.hW, hMemOut := fun addr _ => hGStart.hMemFits addr,
+      hTouched := hGStart.hTouched, hCapsFit := hGStart.hCapsFit, hLocal := hLStart, hC0 := hC0Start, hC1 := rfl,
+      hQLe := le_rfl, hTime := by rw [hc₀t, Nat.sub_zero]; dsimp [coinPhaseCost, primGlue] at hTimeStart ⊢; omega }
 
 /-! ### `ambCoinEval1`, `coinFinAndHalt_exec`, `Coin1Spec`, `closeCoin1`, & `closeCoin1_single` -/
 
@@ -3385,6 +3414,71 @@ private theorem simPrimCoin_liftM_probComp {ιP : Type} {Prim : OracleSpec ιP} 
         OracleComp (unifSpec + Prim) (unifSpec.Range u)) >>= fun v => (liftM (mx v) : OracleComp (unifSpec + Prim) α)) = _
       simp only [simulateQ_bind, simulateQ_spec_query, simPrimCoin]; exact bind_congr fun v => ih v
 
+private theorem construct_liftM_probComp {ιG ιP : Type} {G : OracleSpec ιG} {Prim : OracleSpec ιP}
+    {α β γ St : Type} (F : OracleComp (unifSpec + G) α → St → OracleComp (unifSpec + Prim) γ)
+    (hInl : ∀ (u : ℕ) (k : unifSpec.Range u → OracleComp (unifSpec + G) α) (st : St),
+      F ((liftM (OracleSpec.query (spec := unifSpec + G) (.inl u)) : OracleComp (unifSpec + G) _) >>= k) st =
+        (query (spec := unifSpec + Prim) (.inl u) : OracleComp (unifSpec + Prim) (unifSpec.Range u)) >>=
+          fun v => F (k v) st)
+    (m : ProbComp β) (k : β → OracleComp (unifSpec + G) α) (st : St) :
+    F ((liftM m : OracleComp (unifSpec + G) β) >>= k) st =
+      (liftM m : OracleComp (unifSpec + Prim) β) >>= fun a => F (k a) st := by
+  induction m using OracleComp.inductionOn with
+  | pure _ => simp
+  | query_bind u mx ih =>
+      change F ((liftM (OracleSpec.query (spec := unifSpec + G) (.inl u)) : OracleComp (unifSpec + G) _) >>=
+          fun v => (liftM (mx v) : OracleComp (unifSpec + G) β) >>= k) st =
+        ((query (spec := unifSpec + Prim) (.inl u) : OracleComp (unifSpec + Prim) (unifSpec.Range u)) >>=
+          fun v => (liftM (mx v) : OracleComp (unifSpec + Prim) β) >>= fun a => F (k a) st)
+      rw [hInl]; exact bind_congr fun v => ih v
+
+private theorem simPrimCoin_l3_ind {ιB ιP ιG : Type}
+    {Base : OracleSpec ιB} {Prim : OracleSpec ιP} {G : OracleSpec ιG} {aOut γ St : Type}
+    (baseImpl : QueryImpl Base ProbComp) (primImpl : QueryImpl Prim ProbComp)
+    (FL : OracleComp (unifSpec + ((Base + Prim) + G)) aOut → St → OracleComp (unifSpec + (Base + Prim)) γ)
+    (FR : OracleComp (unifSpec + G) aOut → St → OracleComp (unifSpec + Prim) γ)
+    (hPure : ∀ b st,
+      simulateQ (simPrimCoin (fun q : (Base + Prim).Domain => match q with | .inl p₀ => baseImpl p₀ | .inr p => primImpl p)) (FL (pure b) st) =
+      simulateQ (simPrimCoin primImpl) (FR (pure b) st))
+    (hLInl : ∀ u (mx : unifSpec.Range u → OracleComp (unifSpec + ((Base + Prim) + G)) aOut) st,
+      FL ((liftM (OracleSpec.query (spec := unifSpec + ((Base + Prim) + G)) (.inl u)) : OracleComp (unifSpec + ((Base + Prim) + G)) _) >>= mx) st =
+        (liftM (OracleSpec.query (spec := unifSpec + (Base + Prim)) (.inl u)) : OracleComp (unifSpec + (Base + Prim)) _) >>= fun v => FL (mx v) st)
+    (hLBP : ∀ bp (mx : (Base + Prim).Range bp → OracleComp (unifSpec + ((Base + Prim) + G)) aOut) st,
+      FL ((liftM (OracleSpec.query (spec := unifSpec + ((Base + Prim) + G)) (.inr (.inl bp))) : OracleComp (unifSpec + ((Base + Prim) + G)) _) >>= mx) st =
+        (liftM (OracleSpec.query (spec := unifSpec + (Base + Prim)) (.inr bp)) : OracleComp (unifSpec + (Base + Prim)) _) >>= fun v => FL (mx v) st)
+    (hRInl : ∀ u (k : unifSpec.Range u → OracleComp (unifSpec + G) aOut) st,
+      FR ((liftM (OracleSpec.query (spec := unifSpec + G) (.inl u)) : OracleComp (unifSpec + G) _) >>= k) st =
+        (query (spec := unifSpec + Prim) (.inl u) : OracleComp (unifSpec + Prim) _) >>= fun v => FR (k v) st)
+    (hGame : ∀ (gq : G.Domain) (mx : G.Range gq → OracleComp (unifSpec + ((Base + Prim) + G)) aOut) (st : St),
+      (∀ r st',
+        simulateQ (simPrimCoin (fun q : (Base + Prim).Domain => match q with | .inl p₀ => baseImpl p₀ | .inr p => primImpl p)) (FL (mx r) st') =
+        simulateQ (simPrimCoin primImpl) (FR (simulateQ (simPrimAdv (fun q : (Base + Prim).Domain => match q with | .inl p₀ => baseImpl p₀ | .inr p => primImpl p) G) (mx r)) st')) →
+      simulateQ (simPrimCoin (fun q : (Base + Prim).Domain => match q with | .inl p₀ => baseImpl p₀ | .inr p => primImpl p))
+        (FL ((liftM (OracleSpec.query (spec := unifSpec + ((Base + Prim) + G)) (.inr (.inr gq))) : OracleComp (unifSpec + ((Base + Prim) + G)) _) >>= mx) st) =
+      simulateQ (simPrimCoin primImpl)
+        (FR ((liftM (OracleSpec.query (spec := unifSpec + G) (.inr gq)) : OracleComp (unifSpec + G) _) >>= fun r =>
+          simulateQ (simPrimAdv (fun q : (Base + Prim).Domain => match q with | .inl p₀ => baseImpl p₀ | .inr p => primImpl p) G) (mx r)) st))
+    (oa : OracleComp (unifSpec + ((Base + Prim) + G)) aOut) (st : St) :
+    let sumImpl : QueryImpl (Base + Prim) ProbComp :=
+      fun q => match q with | .inl p₀ => baseImpl p₀ | .inr p => primImpl p
+    simulateQ (simPrimCoin sumImpl) (FL oa st) =
+    simulateQ (simPrimCoin primImpl) (FR (simulateQ (simPrimAdv sumImpl G) oa) st) := by
+  intro sumImpl
+  induction oa using OracleComp.inductionOn generalizing st with
+  | pure b => exact hPure b st
+  | query_bind q mx ih =>
+      rcases q with u | (bp | gq)
+      · change simulateQ (simPrimCoin sumImpl) (FL ((liftM (OracleSpec.query (spec := unifSpec + ((Base + Prim) + G)) (.inl u)) : OracleComp _ _) >>= mx) st) =
+          simulateQ (simPrimCoin primImpl) (FR ((liftM (OracleSpec.query (spec := unifSpec + G) (.inl u)) : OracleComp _ _) >>= fun v => simulateQ (simPrimAdv sumImpl G) (mx v)) st)
+        rw [hLInl, hRInl]; simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map, simPrimCoin]
+        exact bind_congr fun v => ih v st
+      · change simulateQ (simPrimCoin sumImpl) (FL ((liftM (OracleSpec.query (spec := unifSpec + ((Base + Prim) + G)) (.inr (.inl bp))) : OracleComp _ _) >>= mx) st) =
+          simulateQ (simPrimCoin primImpl) (FR ((liftM (sumImpl bp) : OracleComp (unifSpec + G) _) >>= fun v => simulateQ (simPrimAdv sumImpl G) (mx v)) st)
+        rw [hLBP, construct_liftM_probComp FR hRInl, simulateQ_bind, simulateQ_bind,
+          simulateQ_spec_query, simPrimCoin, simPrimCoin_liftM_probComp]
+        exact bind_congr fun v => ih v st
+      · exact hGame gq mx st (fun r st' => ih r st')
+
 theorem simulateQ_simPrimCoin_ambCoinHandleLoop_l3 {ιB ιP ιG : Type}
     {Base : OracleSpec ιB} {Prim : OracleSpec ιP} {G : OracleSpec ιG} {aOut : Type}
     [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
@@ -3399,40 +3493,20 @@ theorem simulateQ_simPrimCoin_ambCoinHandleLoop_l3 {ιB ιP ιG : Type}
         w M handleP tStep game cAOut oa fuel snap) =
     simulateQ (simPrimCoin primImpl)
       (runRAMHandleLoop (W_chal := Prim) w M handleP tStep game cAOut
-        (simulateQ (simPrimAdv sumImpl G) oa) fuel snap) := by
-  intro sumImpl
-  have hLiftM : ∀ {α : Type} (m : ProbComp α) (k : α → OracleComp (unifSpec + G) aOut) (f₀ : ℕ) (sn : RAMSnapshot r),
-      runRAMHandleLoop (W_chal := Prim) w M handleP tStep game cAOut ((liftM m : OracleComp (unifSpec + G) α) >>= k) f₀ sn =
-        (liftM m : OracleComp (unifSpec + Prim) α) >>= fun a =>
-          runRAMHandleLoop (W_chal := Prim) w M handleP tStep game cAOut (k a) f₀ sn := by
-    intro α m k f₀ sn; induction m using OracleComp.inductionOn with
-    | pure a => simp
-    | query_bind u mx ih =>
-        change runRAMHandleLoop w M handleP tStep game cAOut
-            ((OracleSpec.query (spec := unifSpec + G) (.inl u) : OracleComp (unifSpec + G) _) >>= fun v => (liftM (mx v) : OracleComp (unifSpec + G) α) >>= k) f₀ sn =
-          ((OracleSpec.query (spec := unifSpec + Prim) (.inl u) : OracleComp (unifSpec + Prim) _) >>= fun v => (liftM (mx v) : OracleComp (unifSpec + Prim) α) >>= fun a => runRAMHandleLoop w M handleP tStep game cAOut (k a) f₀ sn)
-        dsimp only [runRAMHandleLoop]; simp only [OracleComp.construct_query_bind]; exact bind_congr fun v => ih v
-  induction oa using OracleComp.inductionOn generalizing fuel snap with
-  | pure b => rfl
-  | query_bind q mx ih =>
-      rcases q with u | (bp | gq)
-      · change simulateQ (simPrimCoin sumImpl) ((liftM (OracleSpec.query (spec := unifSpec + (Base + Prim)) (.inl u)) : OracleComp _ _) >>= fun v => ambCoinHandleLoop _ w M handleP tStep game cAOut (mx v) fuel snap) =
-          simulateQ (simPrimCoin primImpl) ((liftM (OracleSpec.query (spec := unifSpec + Prim) (.inl u)) : OracleComp _ _) >>= fun v => runRAMHandleLoop w M handleP tStep game cAOut (simulateQ (simPrimAdv sumImpl G) (mx v)) fuel snap)
-        simp only [simulateQ_bind, simulateQ_spec_query, simPrimCoin]; exact bind_congr fun v => ih v fuel snap
-      · change simulateQ (simPrimCoin sumImpl) ((liftM (OracleSpec.query (spec := unifSpec + (Base + Prim)) (.inr bp)) : OracleComp _ _) >>= fun v => ambCoinHandleLoop _ w M handleP tStep game cAOut (mx v) fuel snap) =
-          simulateQ (simPrimCoin primImpl) (runRAMHandleLoop w M handleP tStep game cAOut ((liftM (sumImpl bp) : OracleComp (unifSpec + G) _) >>= fun v => simulateQ (simPrimAdv sumImpl G) (mx v)) fuel snap)
-        rw [hLiftM, simulateQ_bind, simulateQ_bind, simulateQ_spec_query, simPrimCoin, simPrimCoin_liftM_probComp]
-        exact bind_congr fun v => ih v fuel snap
-      · cases fuel with
-        | zero => rfl
-        | succ fuel' =>
-            change simulateQ (simPrimCoin sumImpl) (simulateQ (liftPrimInrCoin Base Prim) (evalRAMPhase (spec := Prim) w M handleP (tStep gq) snap (game.encQ gq)) >>= fun p => ambCoinHandleLoop _ w M handleP tStep game cAOut (mx (game.decR gq p.1)) fuel' p.2) =
-              simulateQ (simPrimCoin primImpl) (evalRAMPhase (spec := Prim) w M handleP (tStep gq) snap (game.encQ gq) >>= fun p => runRAMHandleLoop w M handleP tStep game cAOut (simulateQ (simPrimAdv sumImpl G) (mx (game.decR gq p.1))) fuel' p.2)
-            have hComm : simulateQ (simPrimCoin sumImpl) (simulateQ (liftPrimInrCoin Base Prim) (evalRAMPhase (spec := Prim) w M handleP (tStep gq) snap (game.encQ gq))) =
-              simulateQ (simPrimCoin primImpl) (evalRAMPhase (spec := Prim) w M handleP (tStep gq) snap (game.encQ gq)) :=
-              simPrimCoin_liftPrimInrCoin_comm baseImpl primImpl _
-            rw [simulateQ_bind, simulateQ_bind, hComm]
-            exact bind_congr fun (p : List Bool × RAMSnapshot r) => ih (game.decR gq p.1) fuel' p.2
+        (simulateQ (simPrimAdv sumImpl G) oa) fuel snap) :=
+  simPrimCoin_l3_ind baseImpl primImpl
+    (fun X (st : ℕ × RAMSnapshot r) => ambCoinHandleLoop (fun Y => simulateQ (liftPrimInrCoin Base Prim) Y) w M handleP tStep game cAOut X st.1 st.2)
+    (fun X (st : ℕ × RAMSnapshot r) => runRAMHandleLoop (W_chal := Prim) w M handleP tStep game cAOut X st.1 st.2)
+    (fun _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl)
+    (fun _ _ _ => by dsimp only [runRAMHandleLoop]; simp only [OracleComp.construct_query_bind])
+    (fun gq mx st ih => by
+      rcases st with ⟨_ | fuel', snap'⟩
+      · rfl
+      · dsimp only [ambCoinHandleLoop, runRAMHandleLoop]
+        simp only [OracleComp.construct_query_bind, simulateQ_bind]
+        rw [simPrimCoin_liftPrimInrCoin_comm baseImpl primImpl]
+        exact bind_congr fun p => ih (game.decR gq p.1) (fuel', p.2))
+    oa (fuel, snap)
 
 theorem simulateQ_simPrimCoin_ambCoinEval1_l3 {ιB ιP ιG ιT : Type}
     {Base : OracleSpec.{0, 0} ιB} {Prim : OracleSpec.{0, 0} ιP}
@@ -3468,31 +3542,27 @@ theorem simulateQ_simPrimCoin_ambCoinEval1_l3 {ιB ιP ιG ιT : Type}
   rw [simulateQ_bind, simulateQ_bind, hComm]
   exact bind_congr fun _ => by simp only [simulateQ_pure]
 
+section CoinDistHelpers
+
+variable {ιP ι₀ : Type} {Prim : OracleSpec ιP} {S₀ : OracleSpec ι₀}
+  [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
+  [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
+  {bPrim : Prim.Domain → ℕ} {bS₀ : S₀.Domain → ℕ}
+
 /-- Shared finish + `canonBoolHaltCode` tail for `closeCoin1` and `closeCoin2`: from `loadFinPC`,
 loads `[b]` (`sBit j`) into `stageBank w j`, executes `finishP`, and halts cleanly with `[b_out]`. -/
-private theorem coinFinAndHalt_exec_at15 {ιP ι₀ : Type}
-    {Prim : OracleSpec ιP} {S₀ : OracleSpec ι₀}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bS₀ : S₀.Domain → ℕ}
-    (CE : CoinTopEnv Prim bPrim S₀ bS₀)
-    (hLawPrim : LawfulBitCodec Prim.Domain)
+private theorem coinFinAndHalt_exec_at15
+    (CE : CoinTopEnv Prim bPrim S₀ bS₀) (hLawPrim : LawfulBitCodec Prim.Domain)
     {r₀ r_A w slotWords maxTime abortPC faultPC loadFinPC finCallPC topHDonePC finCallerID : ℕ}
-    {retTargets : List ℕ}
-    {p : RAMProgram (linkRegs rChain r_A)}
+    {retTargets : List ℕ} {p : RAMProgram (linkRegs rChain r_A)}
     (j : Fin 8) (hr₀ : r₀ ≤ 256) (finishP : RAMProgram r₀) {tFin QFin : ℕ} (Q_fin : CoinPhaseQSpec)
-    (decodeOut : List Bool → Bool)
-    (hOutDec : ∀ bs : List Bool, decodeOut bs = decodeOrDefault false bs)
-    (G_geom : BankGeom w slotWords)
-    (hMode : ModeSpec .one S₀ w clsPredOne)
+    (decodeOut : List Bool → Bool) (hOutDec : ∀ bs : List Bool, decodeOut bs = decodeOrDefault false bs)
+    (G_geom : BankGeom w slotWords) (hMode : ModeSpec .one S₀ w clsPredOne)
     (hCaller : finCallerID < retTargets.length)
     (hRetEq : retTargets[finCallerID]'hCaller = relocCallDispPC (loadFinPC + 4) finishP)
-    (H : HubCtx hrChain w maxTime abortPC 8 .one (hubBuf1Addr w) (hubBuf2Addr w) (bankSz w)
-      retTargets faultPC p)
-    (hCallerFit : Fits w finCallerID)
-    (hSitesFin : (advQuerySitesAux 0 finishP).length < 2 ^ w)
-    (hTFinBank : tFin ≤ bankSz w)
-    (hwTFin : w * tFin < 2 ^ w)
+    (H : HubCtx hrChain w maxTime abortPC 8 .one (hubBuf1Addr w) (hubBuf2Addr w) (bankSz w) retTargets faultPC p)
+    (hCallerFit : Fits w finCallerID) (hSitesFin : (advQuerySitesAux 0 finishP).length < 2 ^ w)
+    (hTFinBank : tFin ≤ bankSz w) (hwTFin : w * tFin < 2 ^ w)
     (hProgLoad : ProgAt p loadFinPC (loadBoolForStageCode w j))
     (hProgFin : ProgAt p (loadFinPC + 4)
       (relocCallUnit (r_A := r_A) (embStage j hr₀) (stageBank w j) (bankSz w)
@@ -3507,22 +3577,12 @@ private theorem coinFinAndHalt_exec_at15 {ιP ι₀ : Type}
       (fun rawLen qbs => ∃ pq : Prim.Domain, qbs = BitCodec.encode pq ∧ rawLen = qbs.length)
       finishP tFin bPrim snap [b])
     (hQBFin : CoinPhaseQBound Prim w bPrim finishP tFin Q_fin snap [b])
-    (hGLf : GlobalStateInv w c_lf)
-    (hpcLf : c_lf.pc = loadFinPC)
-    (hC0Lf : c_lf.data.regs (capReg 0) = cap0)
-    (hBitLf : c_lf.data.regs (sBit j) = (if b then 1 else 0))
+    (hGLf : GlobalStateInv w c_lf) (hpcLf : c_lf.pc = loadFinPC)
+    (hC0Lf : c_lf.data.regs (capReg 0) = cap0) (hBitLf : c_lf.data.regs (sBit j) = (if b then 1 else 0))
     (hRegsLf : ∀ idx : Fin r₀, c_lf.data.regs (fR (embStage j hr₀ idx)) = snap.data.regs idx)
     (hMemLf : ∀ u < bankSz w, c_lf.data.mem (stageBank w j + u) = snap.data.mem u)
     (hTimeLf : c_lf.time + 4 + coinPhaseCost w (retTargets.length - 1) tFin Q_fin + 10 ≤ maxTime) :
-    CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1))
-      (fun o_L y =>
-        ∃ (out : List Bool) (c_end : RAMCfg (linkRegs rChain r_A)) (y' : Bool) (rem : List Bool),
-          o_L = some (out, c_end) ∧
-          c_end.time ≤ maxTime ∧
-          (∀ a ∈ c_end.touched, a < 15 * bankSz w) ∧
-          BitCodec.decode (α := Bool) out = some (y', rem) ∧
-          y' = y)
-      cap0 0
+    CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) (TopRelNoQ w r_A maxTime) cap0 0
       (simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w p maxTime c_lf))
       (simulateQ (restrictAnsAt (spec := S₀) bS₀)
         (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none finishP tFin snap [b]) >>=
@@ -3543,6 +3603,325 @@ private theorem coinFinAndHalt_exec_at15 {ιP ι₀ : Type}
       rw [hsEnd, simulateQ_pure]; exact CoupPureQB.pure ⟨[decodeOut out₀], c_end, decodeOut out₀, [], rfl, by omega, hTcEnd, hDecEnd, rfl⟩)
     hFitsSnap hHaltsFin hCanonFin hQBFin hGFu trivial ((hFrFu (capReg 0) (by linker_ne) (by linker_ne)).trans hC0Lf) hpcFu
     (fun idx => (hFrFu _ (by linker_ne) (by linker_ne)).trans (hRegsLf idx)) hMemInFu (by omega)
+
+private theorem closeCoin_boot_prol_at15
+    {Ctx : Type} {r_A w slotWords T_linked abortPC prolPC entryPC subBasePC q_prim postRes : ℕ}
+    {initP0 : Ctx → (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
+    {postRets : List ℕ} {p : RAMProgram (linkRegs rChain r_A)}
+    (j : Fin 8) (G_geom : BankGeom w slotWords) (hNE : ShortAnsNonemptyAt S₀ bS₀)
+    (hMode : ModeSpec .one S₀ w clsPredOne)
+    (prol : TopPrologue S₀ bS₀ .one clsPredOne (BitVec 256 × BitVec 256) Ctx 512 r_A w slotWords (j.val + 1) initP0 true)
+    (skel : SubSkel r_A)
+    (H_hub : HubCtx hrChain w T_linked abortPC 8 .one (hubBuf1Addr w) (hubBuf2Addr w) (bankSz w)
+      (skel.mkRetTargets subBasePC ++ prol.mkRetTargets prolPC ++ postRets) abortPC p)
+    (hProlCaller : prol.callerBase = skel.numCallers)
+    (hCallersFit : skel.numCallers + prol.numCallers + postRets.length < 2 ^ 64)
+    (hPBoot : ProgAt p 0 (constBootHeader w q_prim 0 0 0))
+    (hPPre : ProgAt p 6 (bootPreBody w prolPC))
+    (hPProl : ProgAt p prolPC (prol.mkCode prolPC entryPC 14 abortPC))
+    (hFitQPrim : Fits w q_prim) (hTime : 8 + prol.totalBudget + postRes ≤ T_linked)
+    (rc : BitVec 256 × BitVec 256)
+    (k_sub : Ctx → OracleComp (unifSpec + S₀) Bool)
+    (hSynOne : IsQueryBoundP (evalOracleRAM (spec := S₀) w RAMMacros.none p false T_linked rc)
+      (fun q => q.isRight = true) q_prim)
+    (hQBPrim : IsQueryBoundP (simulateQ (restrictAnsAt (spec := S₀) bS₀) (prol.comp rc >>= k_sub))
+      (fun q => liftPred (clsPredOne 0) q = true) q_prim)
+    (hCont : ∀ (o : Ctx) (cap0' : ℕ) (c_ent : RAMCfg (linkRegs rChain r_A)),
+      GlobalStateInv w c_ent → InitBelow w (initP0 o) (j.val + 1) c_ent →
+      c_ent.pc = entryPC → c_ent.data.regs (capReg 0) = cap0' →
+      c_ent.data.regs (capReg 1) = 0 →
+      unpackWords w c_ent.data.mem (topSlot28 w slotWords) 512 = BitCodec.encode rc →
+      c_ent.time + prol.subTime o + postRes ≤ T_linked →
+      CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) (TopRelNoQ w r_A T_linked) cap0' 0
+        (simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w p T_linked c_ent))
+        (simulateQ (restrictAnsAt (spec := S₀) bS₀) (k_sub o))) :
+    RAMPhaseHaltsStepAt S₀ w p T_linked q_prim (15 * bankSz w) bS₀
+      (fun s => ∀ a ∈ s, a < 15 * bankSz w)
+      (fun out _ => ∃ y rem, BitCodec.decode (α := Bool) out = some (y, rem))
+      (RAMSnapshot.empty (linkRegs rChain r_A)) (BitCodec.encode rc) ∧
+    eqOnAnsAt (spec := S₀) bS₀
+      (evalOracleRAM (spec := S₀) w RAMMacros.none p false T_linked rc)
+      (prol.comp rc >>= k_sub) := by
+  have hPow64 : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) G_geom.hw_lo
+  have hEncRC : (BitCodec.encode rc).length = 512 := by rw [encode_prod_len, encode_bitvec_len, encode_bitvec_len]
+  refine closeTop_boot_prol_at15 (postRes := postRes) G_geom hNE hMode prol H_hub
+    (by rw [skel.hRetLen]; exact hProlCaller.symm)
+    (by rw [skel.hRetLen]; exact lt_of_lt_of_le hCallersFit hPow64)
+    hPBoot hPPre hPProl hFitQPrim (Nat.two_pow_pos w) rc hEncRC
+    (lt_of_lt_of_le (by decide : 512 < 2 ^ 64) hPow64)
+    (by have hw64 := G_geom.hw_lo; have hb4 := G_geom.bank_ge_four
+        have hle : wordsFor w 512 ≤ 9 := by
+          simp only [wordsFor, show ¬ w = 0 by omega, ↓reduceIte]; exact Nat.div_le_of_le_mul (by omega)
+        omega)
+    hTime k_sub hSynOne hQBPrim (isQueryBoundP_false_cls1 _)
+    fun o cap0' cap1' c_ent hGEnt hInitB hpcEnt hC0Ent hC1Ent hC1Le hSlot28 hTimeEnt _ => ?_
+  subst hC1Le; exact hCont o cap0' c_ent hGEnt hInitB hpcEnt hC0Ent hC1Ent (hSlot28 rfl) hTimeEnt
+
+private abbrev CoinStageLocalInv {r_A : ℕ} (w slotWords : ℕ) (j : Fin 8)
+    (cRef : RAMCfg (linkRegs rChain r_A)) (vF1 vF2 vMd : ℕ) (c : RAMCfg (linkRegs rChain r_A)) : Prop :=
+  (∀ rg, IsSavedBelow j.val rg → c.data.regs rg = cRef.data.regs rg) ∧
+  (∀ addr, IsSavedMemBelow w slotWords j.val addr → c.data.mem addr = cRef.data.mem addr) ∧
+  c.data.regs (sFuel1 j) = vF1 ∧ c.data.regs (sFuel2 j) = vF2 ∧ c.data.regs (sMode j) = vMd
+
+private theorem coinStageLocalInv_pres {r_A w slotWords : ℕ} {j : Fin 8}
+    {cRef : RAMCfg (linkRegs rChain r_A)} {vF1 vF2 vMd : ℕ}
+    {c₁ c₂ : RAMCfg (linkRegs rChain r_A)}
+    (h : CoinStageLocalInv w slotWords j cRef vF1 vF2 vMd c₁)
+    (hR : ∀ rg, IsSavedBelow j.val rg → c₂.data.regs rg = c₁.data.regs rg)
+    (hM : ∀ addr, IsSavedMemBelow w slotWords j.val addr → c₂.data.mem addr = c₁.data.mem addr)
+    (hF1 : c₂.data.regs (sFuel1 j) = c₁.data.regs (sFuel1 j))
+    (hF2 : c₂.data.regs (sFuel2 j) = c₁.data.regs (sFuel2 j))
+    (hMd : c₂.data.regs (sMode j) = c₁.data.regs (sMode j))
+    (_ : c₂.data.regs (sBit j) = c₁.data.regs (sBit j)) :
+    CoinStageLocalInv w slotWords j cRef vF1 vF2 vMd c₂ :=
+  ⟨fun rg hB => (hR rg hB).trans (h.1 rg hB),
+   fun a hMB => (hM a hMB).trans (h.2.1 a hMB),
+   hF1.trans h.2.2.1, hF2.trans h.2.2.2.1, hMd.trans h.2.2.2.2⟩
+
+private theorem coinQCalls3_sum_le {r_A c0 c1 c2 rawPC : ℕ}
+    (h0 : c0 < immCapC) (h1 : c1 < immCapC) (h2 : c2 < immCapC) (hRaw : rawPC < immCapC) :
+    ((coinQCallCode (r_A := r_A) c0 rawPC ++ coinQCallCode c1 rawPC ++
+      coinQCallCode c2 rawPC).map ramInstrBits).sum ≤ 500 * 6 := by
+  have mk := fun {cid : ℕ} (hc : cid < immCapC) =>
+    show ((coinQCallCode (r_A := r_A) cid rawPC).map ramInstrBits).sum ≤ 500 * 2 by
+      simpa [coinQCallCode_length] using ramInstrBits_sum_le_of_progSmallC (coinQCallCode_progSmallC (r_A := r_A) hc hRaw)
+  have s0 := mk h0; have s1 := mk h1; have s2 := mk h2
+  simp only [List.map_append, List.sum_append]; omega
+
+private theorem closeCoin_singleHub_qb {Ctx : Type} {r_A w slotWords prolPC entryPC subBasePC abortPC q_prim T_linked : ℕ}
+    {initP0 : Ctx → (ℕ → ℕ) → (Fin r_A → ℕ) → Prop} (j : Fin 8) (hw1 : 1 ≤ w)
+    (prol : TopPrologue S₀ bS₀ .one clsPredOne (BitVec 256 × BitVec 256) Ctx 512 r_A w slotWords (j.val + 1) initP0 true)
+    (skel : SubSkel r_A) (extraRets : List ℕ) (midBody : RAMProgram (linkRegs rChain r_A))
+    (hProlGe : 14 ≤ prolPC) (hEntryGe : 14 ≤ entryPC) (hSubGe : 14 ≤ subBasePC) (hAbGe : 14 ≤ abortPC)
+    (hExtraGe : ∀ t ∈ extraRets, 14 ≤ t)
+    (hMidAllow : ProgAllowed (fun rg : Fin (linkRegs rChain r_A) => !isProtectedCapReg rg)
+      (ValidCapTarget 6 (queryDispatchLen .one) [6 + (bootPreBody (r_A := r_A) w prolPC).length]) midBody) :
+    let retTargets := skel.mkRetTargets subBasePC ++ prol.mkRetTargets prolPC ++ extraRets
+    let p := constBootHeader w q_prim 0 0 0 ++ bootPreBody w prolPC ++
+      queryDispatchCode w (2 ^ w - 1) .one regALen regOutLen abortPC 8 ++
+      (primHubTailCode hrChain (hubBuf1Addr w) (hubBuf2Addr w) 8 14 retTargets abortPC ++
+        prol.mkCode prolPC entryPC 14 abortPC ++ midBody ++
+        canonBoolHaltCode w slotWords (abortPC - 8) ++ abortHaltCode w slotWords)
+    14 + 8 ≤ abortPC →
+    ∀ rc : BitVec 256 × BitVec 256,
+      IsQueryBoundP (evalOracleRAM (spec := S₀) w RAMMacros.none p false T_linked rc)
+        (fun q => q.isRight = true) q_prim := by
+  intro retTargets p hAb22 rc
+  have hTgt : ∀ t, 14 ≤ t → ValidCapTarget 6 (queryDispatchLen .one) [6 + (bootPreBody (r_A := r_A) w prolPC).length] t :=
+    fun _ ht => validCapTarget_ge .one ht
+  have hPost : ProgAllowed (fun rg : Fin (linkRegs rChain r_A) => !isProtectedCapReg rg)
+      (ValidCapTarget 6 (queryDispatchLen .one) [6 + (bootPreBody (r_A := r_A) w prolPC).length])
+      (primHubTailCode hrChain (hubBuf1Addr w) (hubBuf2Addr w) 8 14 retTargets abortPC ++
+        prol.mkCode prolPC entryPC 14 abortPC ++ midBody ++
+        canonBoolHaltCode w slotWords (abortPC - 8) ++ abortHaltCode w slotWords) := by
+    repeat' (with_reducible apply progAllowed_append)
+    · exact primHubTailCode_progAllowed hrChain _ _ 8 14 retTargets abortPC (validCapTarget_8 .one)
+        (hTgt _ hAbGe) (fun t ht _ => hTgt t ht) fun t ht =>
+          hTgt t (topRetTargets_ge prol skel hProlGe hSubGe hExtraGe t ht)
+    · exact prol.hProgAllowed prolPC entryPC 14 abortPC (hTgt _ hEntryGe)
+        (fun _ _ => hTgt _ (by omega)) (hTgt _ hAbGe) (fun t ht _ => hTgt t (le_trans hProlGe ht))
+    · exact hMidAllow
+    · exact canonBoolHaltCode_progAllowed w slotWords (abortPC - 8) (hTgt _ (by omega))
+    · exact abortHaltCode_progAllowed w slotWords
+  exact singleHub_isQueryBoundP_one S₀ hw1 (by rw [bootPreBody_length]; change 6 + 2 + 6 ≤ abortPC; omega)
+    (bootPreBody_progAllowed w prolPC hProlGe) hPost false rc
+
+private theorem stageIn_with_consts_sum_le {r_A w slotWords basePC : ℕ}
+    (j : Fin 8) (G_geom : BankGeom w slotWords) (inMode : StageInMode)
+    (hdr : RAMProgram (linkRegs rChain r_A)) (hHdr : ProgSmallC hdr)
+    (hEnd : basePC + stageInCodeLen w inMode + 10 < immCapC) (hInSmall : StageInSmall w slotWords inMode) :
+    ((hdr ++ stageInCode (r_A := r_A) w slotWords j.val (stageBank w j) basePC inMode).map ramInstrBits).sum ≤
+      500 * (hdr.length + stageInCodeLen w inMode) := by
+  have hj8 := j.isLt
+  have hStgBkEndC : stageBank w j + bankSz w < immCapC := by
+    unfold stageBank; have h1 := G_geom.bank_lt_immCap (by omega : 4 + j.val + 1 ≤ 15)
+    rw [Nat.add_mul, Nat.one_mul] at h1; exact h1
+  simpa only [List.length_append, stageInCode_length] using
+    ramInstrBits_sum_le_of_progSmallC (progSmallC_append hHdr
+      (stageInCode_progSmallC (r_A := r_A) (basePC := basePC) G_geom (le_of_lt hj8) inMode hStgBkEndC
+        (by rw [stageInCode_length]; omega) (by cases inMode <;> exact hInSmall)))
+
+private theorem loadGQ_with_hdr_sum_le {r_A w slotWords basePC : ℕ}
+    (j : Fin 8) (G_geom : BankGeom w slotWords)
+    (hdr : RAMProgram (linkRegs rChain r_A)) (hHdr : ProgSmallC hdr)
+    (hEnd : basePC + 30 < immCapC) :
+    ((hdr ++ loadGQAtStageBankCode (r_A := r_A) w j basePC).map ramInstrBits).sum ≤
+      500 * (hdr.length + 28) := by
+  simpa only [List.length_append, loadGQAtStageBankCode_length] using
+    ramInstrBits_sum_le_of_progSmallC (progSmallC_append hHdr (loadGQAtStageBankCode_progSmallC j basePC G_geom hEnd))
+
+private theorem extractBool_with_tail_sum_le {r_A basePC : ℕ} (j : Fin 8)
+    (tail : RAMProgram (linkRegs rChain r_A)) (hTail : ProgSmallC tail) (hEnd : basePC + 6 < immCapC) :
+    ((extractBoolBitCode (r_A := r_A) (sBit j) basePC ++ tail).map ramInstrBits).sum ≤
+      500 * (5 + tail.length) := by
+  simpa only [List.length_append, extractBoolBitCode_length] using
+    ramInstrBits_sum_le_of_progSmallC (progSmallC_append
+      (extractBoolBitCode_progSmallC (sBit j) basePC (regSmall_fR_chain _) hEnd) hTail)
+
+private theorem coin_stageIn_and_init_exec
+    (CE : CoinTopEnv Prim bPrim S₀ bS₀) (hLawPrim : LawfulBitCodec Prim.Domain)
+    {r₀ r_A w slotWords maxTime abortPC stgInPC initUnitPC initCallPC subEntryPC cBase : ℕ}
+    {retTargets : List ℕ} {p : RAMProgram (linkRegs rChain r_A)}
+    {initP0 : (ℕ → ℕ) → (Fin r_A → ℕ) → Prop} {post₀ : List Bool → RAMSnapshot r₀ → Prop}
+    {β : Type} (j : Fin 8) (hr₀ : r₀ ≤ 256) (inMode : StageInMode) (initP : RAMProgram r₀)
+    {tInit QInit : ℕ} (Q_init : CoinPhaseQSpec) (G_geom : BankGeom w slotWords)
+    (hMode : ModeSpec .one S₀ w clsPredOne) (hCal0 : cBase + 0 < retTargets.length)
+    (hRet0 : retTargets[cBase + 0]'hCal0 = relocCallDispPC initUnitPC initP)
+    (H_hub : HubCtx hrChain w maxTime abortPC 8 .one (hubBuf1Addr w) (hubBuf2Addr w) (bankSz w) retTargets abortPC p)
+    (hCal0Fit : Fits w (cBase + 0)) (hSites : (advQuerySitesAux 0 initP).length < 2 ^ w)
+    (hTBank : tInit ≤ bankSz w) (hwT : w * tInit < 2 ^ w)
+    (hInFits : StageInFits w slotWords j.val inMode)
+    (hPStgIn : ProgAt p stgInPC (stageInCode w slotWords j.val (stageBank w j) stgInPC inMode))
+    (hPUInit : ProgAt p initUnitPC (relocCallUnit (embStage j hr₀) (stageBank w j) (bankSz w) initUnitPC initCallPC subEntryPC abortPC initP))
+    (hPCall0 : ProgAt p initCallPC (coinQCallCode (cBase + 0) (CE.rawPrimHubPC 14)))
+    (hInitUnitEq : stgInPC + stageInCodeLen w inMode = initUnitPC)
+    (hInitP0Pres : ∀ {m₁ m₂ : ℕ → ℕ} {rf₁ rf₂ : Fin r_A → ℕ}, initP0 m₁ rf₁ →
+      (∀ a, IsSavedMemBelow w slotWords 0 a → m₂ a = m₁ a) → (∀ k, rf₂ k = rf₁ k) → initP0 m₂ rf₂)
+    (inBits : List Bool) {cap0' postRes : ℕ}
+    (c_ent c_e : RAMCfg (linkRegs rChain r_A))
+    (hInitB : InitBelow w initP0 (j.val + 1) c_ent)
+    (hGE : GlobalStateInv w c_e) (hpcE : c_e.pc = stgInPC)
+    (hMemE : c_e.data.mem = c_ent.data.mem)
+    (hSavedE : ∀ rg, IsSavedBelow j.val rg → c_e.data.regs rg = c_ent.data.regs rg)
+    (hInSpec : stageInBits w slotWords c_ent.data.mem inMode = inBits)
+    (hC0E : c_e.data.regs (capReg 0) = cap0') (hC1E : c_e.data.regs (capReg 1) = 0)
+    (hEmbE : ∀ idx : Fin r₀, c_e.data.regs (fR (embStage j hr₀ idx)) = 0)
+    (hIH : RAMPhaseHaltsStepAt Prim w initP tInit QInit (bankSz w) bPrim (fun s => ∀ a ∈ s, a < bankSz w) post₀ (RAMSnapshot.empty r₀) inBits)
+    (hIC : RAMPhaseCanonQueriesWhere Prim w (fun rawLen qbs => ∃ pq : Prim.Domain, qbs = BitCodec.encode pq ∧ rawLen = qbs.length) initP tInit bPrim (RAMSnapshot.empty r₀) inBits)
+    (hIQ : CoinPhaseQBound Prim w bPrim initP tInit Q_init (RAMSnapshot.empty r₀) inBits)
+    (hTime : c_e.time + stageInStepBound w inMode + coinPhaseCost w (retTargets.length - 1) tInit Q_init + postRes ≤ maxTime)
+    (Rel_final : Option (List Bool × RAMCfg (linkRegs rChain r_A)) → β → Prop)
+    (K_exit : List Bool × RAMSnapshot r₀ → OracleComp (unifSpec + specAnsAt S₀ bS₀) β)
+    (hCont : ∀ (aBits : List Bool) (snap₀ : RAMSnapshot r₀) (cap0_0 : ℕ) (c_sub : RAMCfg (linkRegs rChain r_A)),
+      RAMDataFits w snap₀.data → post₀ aBits snap₀ → GlobalStateInv w c_sub → InitBelow w initP0 j.val c_sub →
+      c_sub.data.regs (sFuel1 j) = c_e.data.regs (sFuel1 j) →
+      c_sub.data.regs (sFuel2 j) = c_e.data.regs (sFuel2 j) →
+      c_sub.data.regs (sMode j) = c_e.data.regs (sMode j) →
+      c_sub.data.regs (capReg 0) = cap0_0 → c_sub.data.regs (capReg 1) = 0 →
+      c_sub.pc = subEntryPC → (∀ idx : Fin r₀, c_sub.data.regs (fR (embStage j hr₀ idx)) = snap₀.data.regs idx) →
+      (∀ u < bankSz w, c_sub.data.mem (stageBank w j + u) = snap₀.data.mem u) →
+      c_sub.time + postRes ≤ maxTime →
+      CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) Rel_final cap0_0 0
+        (simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w p maxTime c_sub)) (K_exit (aBits, snap₀))) :
+    CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) Rel_final cap0' 0
+      (simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w p maxTime c_e))
+      (simulateQ (restrictAnsAt (spec := S₀) bS₀) (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none initP tInit (RAMSnapshot.empty r₀) inBits)) >>= K_exit) := by
+  have hj8 := j.isLt
+  obtain ⟨c_si, hsSi, hGSi, hpcSi, _, _, _, hMemBankSi0, hMemOutSi, _, htSi, hFrSi⟩ :=
+    stageInCode_exec (spec := S₀) (maxTime := maxTime) (depth := j.val) j inMode G_geom hInFits hPStgIn c_e hpcE hGE (by omega)
+  rw [hMemE, hInSpec] at hMemBankSi0
+  have hSnap0Mem : ∀ u < bankSz w, c_ent.data.mem (stageBank w j + u) = (RAMSnapshot.empty r₀).data.mem u := fun u hu =>
+    hInitB.2.1 _ (by unfold stageBank; have : 4 * bankSz w ≤ (4 + j.val) * bankSz w := Nat.mul_le_mul_right _ (by omega); omega)
+      (by unfold stageBank; have : (4 + j.val + 1) * bankSz w ≤ (4 + (j.val + 1)) * bankSz w := Nat.mul_le_mul_right _ (by omega); rw [Nat.add_mul, Nat.one_mul] at this; omega)
+  have hC1Si : c_si.data.regs (capReg 1) = 0 := (hFrSi _ (by linker_not_mem)).trans hC1E
+  let localInv := CoinStageLocalInv w slotWords j c_ent (c_e.data.regs (sFuel1 j))
+    (c_e.data.regs (sFuel2 j)) (c_e.data.regs (sMode j))
+  rw [hsSi]
+  exact coinPhase_exec CE hLawPrim j hr₀ initP Q_init G_geom hMode hCal0 hRet0 H_hub hCal0Fit hSites hTBank hwT
+    hPUInit hPCall0 Rel_final localInv coinStageLocalInv_pres postRes K_exit
+    (fun aBits snap₀ cap0_0 c_sub hFits₀ hPost₀ hGSub ⟨hRSub, hMSub, hF1, hF2, hMd⟩ hC0Sub hC1Sub0 _ hpcSub _ _ _ _ hRegsSub hMemSub hTimeSub =>
+      hCont aBits snap₀ cap0_0 c_sub hFits₀ hPost₀ hGSub (initBelow_of_saved j hInitP0Pres hInitB hRSub hMSub)
+        hF1 hF2 hMd hC0Sub (hC1Sub0.trans hC1Si) hpcSub hRegsSub hMemSub hTimeSub)
+    (ramDataFits_empty w r₀) hIH hIC hIQ hGSi
+    ⟨fun rg hB => (hFrSi rg (by linker_savedB_not_mem (by omega), hB)).trans (hSavedE rg hB),
+     fun addr hM => (hMemOutSi addr (isSavedMemBelow_not_stageBank j le_rfl hM) (Or.inl (by
+       have hLt := isSavedMemBelow_not_highSlot (by omega) hM; unfold stageScratchSlot slotBase at hLt ⊢
+       have : (3 + 3 * j.val) * slotWords ≤ (4 + 3 * j.val) * slotWords := Nat.mul_le_mul_right _ (by omega); omega))).trans (congrFun hMemE addr),
+     hFrSi _ (by linker_not_mem), hFrSi _ (by linker_not_mem), hFrSi _ (by linker_not_mem)⟩
+    ((hFrSi _ (by linker_not_mem)).trans hC0E) (by rw [hpcSi, stageInCode_length, hInitUnitEq])
+    (fun idx => (hFrSi _ (by linker_not_mem)).trans (hEmbE idx))
+    (fun u hu => (hMemBankSi0 u hu).trans (writeWords_zero_congr (hSnap0Mem u hu))) (by omega)
+
+private theorem coin_decFuel_loadGQ_and_phase
+    (CE : CoinTopEnv Prim bPrim S₀ bS₀) (hLawPrim : LawfulBitCodec Prim.Domain)
+    {r₀ r_A w slotWords maxTime abortPC basePC zeroPC qCallPC exitPC callerID : ℕ}
+    {retTargets : List ℕ} {p : RAMProgram (linkRegs rChain r_A)}
+    {post₀ : List Bool → RAMSnapshot r₀ → Prop} {β : Type}
+    (j : Fin 8) (hr₀ : r₀ ≤ 256) (iFuel : Fin rChain) (hiLo : 16 + 12 * j.val ≤ iFuel.val) (hiHi : iFuel.val < 128)
+    (p₀ : RAMProgram r₀) {T₀ Q₀ : ℕ} (Q_p : CoinPhaseQSpec) (G_geom : BankGeom w slotWords)
+    (hMode : ModeSpec .one S₀ w clsPredOne) (hCal : callerID < retTargets.length)
+    (hRetEq : retTargets[callerID]'hCal = relocCallDispPC (basePC + 30) p₀)
+    (H_hub : HubCtx hrChain w maxTime abortPC 8 .one (hubBuf1Addr w) (hubBuf2Addr w) (bankSz w) retTargets abortPC p)
+    (hCalFit : Fits w callerID) (hSites : (advQuerySitesAux 0 p₀).length < 2 ^ w)
+    (hTBank : T₀ ≤ bankSz w) (hwT : w * T₀ < 2 ^ w)
+    (hPHdr : ProgAt p basePC [ .branch (.eq (fR iFuel) regZero) zeroPC, .bin .sub (fR iFuel) (fR iFuel) regOne ])
+    (hPLoad : ProgAt p (basePC + 2) (loadGQAtStageBankCode w j (basePC + 2)))
+    (hPUnit : ProgAt p (basePC + 30) (relocCallUnit (embStage j hr₀) (stageBank w j) (bankSz w) (basePC + 30) qCallPC exitPC abortPC p₀))
+    (hPCall : ProgAt p qCallPC (coinQCallCode callerID (CE.rawPrimHubPC 14)))
+    (Rel_final : Option (List Bool × RAMCfg (linkRegs rChain r_A)) → β → Prop)
+    {fuel' cap0_u cap1_u postRes : ℕ} {qBits : List Bool} {snap : RAMSnapshot r₀}
+    (c_hdr : RAMCfg (linkRegs rChain r_A))
+    (hFuelFit : Fits w fuel') (hFitsSn : RAMDataFits w snap.data)
+    (hPH : RAMPhaseHaltsStepAt Prim w p₀ T₀ Q₀ (bankSz w) bPrim (fun s => ∀ a ∈ s, a < bankSz w) post₀ snap qBits)
+    (hPC : RAMPhaseCanonQueriesWhere Prim w (fun rawLen qbs => ∃ pq : Prim.Domain, qbs = BitCodec.encode pq ∧ rawLen = qbs.length) p₀ T₀ bPrim snap qBits)
+    (hPQ : CoinPhaseQBound Prim w bPrim p₀ T₀ Q_p snap qBits)
+    (hG : GlobalStateInv w c_hdr) (hpc : c_hdr.pc = basePC)
+    (hFuel : c_hdr.data.regs (fR iFuel) = fuel' + 1) (hC0 : c_hdr.data.regs (capReg 0) = cap0_u)
+    (hC1 : c_hdr.data.regs (capReg 1) = cap1_u)
+    (hOP : c_hdr.data.regs regOutPtr = upGQSlot w slotWords j.val)
+    (hOL : c_hdr.data.regs regOutLen = qBits.length)
+    (hUnp : unpackWords w c_hdr.data.mem (upGQSlot w slotWords j.val) qBits.length = qBits)
+    (hFitQL : Fits w qBits.length) (hSlotQ : wordsFor w qBits.length ≤ slotWords)
+    (hRg : ∀ idx : Fin r₀, c_hdr.data.regs (fR (embStage j hr₀ idx)) = snap.data.regs idx)
+    (hBm : ∀ u < bankSz w, c_hdr.data.mem (stageBank w j + u) = snap.data.mem u)
+    (hTime : c_hdr.time + (21 * qBits.length + 12) + coinPhaseCost w (retTargets.length - 1) T₀ Q_p + postRes ≤ maxTime)
+    (K_exit : List Bool × RAMSnapshot r₀ → OracleComp (unifSpec + specAnsAt S₀ bS₀) β)
+    (hExit : ∀ (out₀ : List Bool) (snap' : RAMSnapshot r₀) (cap0' : ℕ) (c_ex : RAMCfg (linkRegs rChain r_A)),
+      RAMDataFits w snap'.data → post₀ out₀ snap' → GlobalStateInv w c_ex →
+      (∀ rg, IsSavedBelow j.val rg → c_ex.data.regs rg = c_hdr.data.regs rg) →
+      (∀ addr, IsSavedMemBelow w slotWords j.val addr → c_ex.data.mem addr = c_hdr.data.mem addr) →
+      c_ex.data.regs (sFuel1 j) = (c_hdr.data.set (fR iFuel) fuel').regs (sFuel1 j) →
+      c_ex.data.regs (sFuel2 j) = (c_hdr.data.set (fR iFuel) fuel').regs (sFuel2 j) →
+      c_ex.data.regs (sMode j) = (c_hdr.data.set (fR iFuel) fuel').regs (sMode j) →
+      c_ex.data.regs (capReg 0) = cap0' → c_ex.data.regs (capReg 1) = cap1_u → c_hdr.queries ≤ c_ex.queries →
+      c_ex.pc = exitPC → (c_ex.data.regs regALen = out₀.length ∧ Fits w out₀.length) →
+      stageBank w j ≤ c_ex.data.regs regAPtr → c_ex.data.regs regAPtr + wordsFor w out₀.length ≤ stageBank w j + bankSz w →
+      unpackWords w c_ex.data.mem (c_ex.data.regs regAPtr) out₀.length = out₀ →
+      (∀ i : Fin r₀, c_ex.data.regs (fR (embStage j hr₀ i)) = snap'.data.regs i) →
+      (∀ u < bankSz w, c_ex.data.mem (stageBank w j + u) = snap'.data.mem u) → c_ex.time + postRes ≤ maxTime →
+      CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) Rel_final cap0' 0
+        (simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w p maxTime c_ex)) (K_exit (out₀, snap'))) :
+    CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) Rel_final cap0_u 0
+      (simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w p maxTime c_hdr))
+      (simulateQ (restrictAnsAt (spec := S₀) bS₀) (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none p₀ T₀ snap qBits)) >>= K_exit) := by
+  have hj8 := j.isLt
+  let c₁ := RAMCfg.mk (basePC + 1) c_hdr.data (c_hdr.time + 1) c_hdr.queries c_hdr.touched
+  let c₂ := RAMCfg.mk (basePC + 2) (c_hdr.data.set (fR iFuel) fuel') (c_hdr.time + 2) c_hdr.queries c_hdr.touched
+  have hs1 : ramExec (spec := S₀) w p maxTime c_hdr = ramExec (spec := S₀) w p maxTime c₁ := by
+    simpa [c₁, hpc] using exec_branch_eq_false (spec := S₀) c_hdr (by rw [hpc]; exact hPHdr 0 (by simp))
+      (by rw [hFuel, hG.hZero]; omega) (by omega)
+  have hs2 : ramExec (spec := S₀) w p maxTime c₁ = ramExec (spec := S₀) w p maxTime c₂ :=
+    exec_bin c₁ (hPHdr 1 (by simp)) (by dsimp only [c₁]; simp [RAMBinOp.eval, hFuel, hG.hOne])
+      hFuelFit (by dsimp [c₁]; omega)
+  obtain ⟨c_hl, hsL, hGHl, hpcHl, hMemBankHl, hMemOutHl, hqHl, htHl, hFrHl⟩ :=
+    loadGQAtStageBankCode_exec (spec := S₀) (maxTime := maxTime) j qBits G_geom hPLoad c₂ rfl
+      (globalStateInv_of_single_fR hG rfl rfl (Finset.Subset.refl _))
+      ((set_regs_ne c_hdr.data (sysReg_ne_fR 14 (by decide) _)).trans hOP)
+      ((set_regs_ne c_hdr.data (sysReg_ne_fR 15 (by decide) _)).trans hOL)
+      hUnp hFitQL hSlotQ (by dsimp [c₂]; omega)
+  have hC1Hl : c_hl.data.regs (capReg 1) = cap1_u :=
+    (hFrHl (capReg 1) (by linker_not_mem)).trans ((set_regs_ne c_hdr.data (capReg_ne_fR 1 _)).trans hC1)
+  let localInv := CoinStageLocalInv w slotWords j c_hdr ((c_hdr.data.set (fR iFuel) fuel').regs (sFuel1 j))
+    ((c_hdr.data.set (fR iFuel) fuel').regs (sFuel2 j)) ((c_hdr.data.set (fR iFuel) fuel').regs (sMode j))
+  rw [hs1, hs2, hsL]
+  exact coinPhase_exec CE hLawPrim j hr₀ p₀ Q_p G_geom hMode hCal hRetEq H_hub hCalFit hSites hTBank hwT
+    hPUnit hPCall Rel_final localInv coinStageLocalInv_pres postRes K_exit
+    (fun out₀ snap' cap0' c_ex hF' hP' hG' ⟨hR', hM', hF1', hF2', hMd'⟩ hC0' hC1' hQ' hpc' hAL' hLo' hHi' hU' hRg' hBm' hT' =>
+      hExit out₀ snap' cap0' c_ex hF' hP' hG' hR' hM' hF1' hF2' hMd' hC0' (hC1'.trans hC1Hl)
+        (by dsimp [c₂] at hqHl; omega) hpc' hAL' hLo' hHi' hU' hRg' hBm' hT')
+    hFitsSn hPH hPC hPQ hGHl
+    ⟨fun rg hB => (hFrHl rg (by linker_savedB_not_mem (by omega), hB)).trans
+        (set_regs_ne c_hdr.data (isSavedBelow_ne_high_fR hB iFuel hiLo hiHi)),
+     fun addr hM => hMemOutHl addr (isSavedMemBelow_not_stageBank j le_rfl hM),
+     hFrHl _ (by linker_not_mem), hFrHl _ (by linker_not_mem), hFrHl _ (by linker_not_mem)⟩
+    ((hFrHl (capReg 0) (by linker_not_mem)).trans ((set_regs_ne c_hdr.data (capReg_ne_fR 0 _)).trans hC0))
+    (by omega)
+    (fun idx => (hFrHl _ (by linker_not_mem)).trans
+      ((set_regs_ne c_hdr.data fun h => by have := congrArg Fin.val (fR_injective h); dsimp [embStage] at this; omega).trans (hRg idx)))
+    (fun u hu => (hMemBankHl u hu).trans (writeWords_zero_congr (hBm u hu)))
+    (by dsimp [c₂] at htHl; omega)
+
+end CoinDistHelpers
 
 
 
@@ -3649,6 +4028,71 @@ private theorem support_simulateQ_subset_univ {ι₁ ι₂ : Type}
       rw [mem_support_bind_iff]
       exact ⟨a, by simp, ih a hx'⟩
 
+private theorem foldSub_l2Coin_ind {ι₀ ιG : Type}
+    {S₀ : OracleSpec ι₀} {G_in : OracleSpec ιG}
+    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
+    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
+    {bS₀ : S₀.Domain → ℕ} {ansG_in : G_in.Domain → ℕ} {n_in : ℕ} {qPredIn : G_in.Domain → Prop}
+    {St St₀ : Type} (mkSt : St₀ → St)
+    (stepG : (gq : G_in.Domain) → St →
+      (({ a : G_in.Range gq // ShortAnsAt G_in ansG_in gq a } → St →
+          OracleComp (unifSpec + specAnsAt S₀ bS₀) Bool) →
+        OracleComp (unifSpec + specAnsAt S₀ bS₀) Bool))
+    (kh : Bool → St → OracleComp (unifSpec + specAnsAt S₀ bS₀) Bool)
+    (R : OracleComp (unifSpec + (S₀ + G_in)) Bool → St₀ → OracleComp (unifSpec + S₀) Bool)
+    (Inv : St₀ → Prop)
+    (hPure : ∀ b st, Inv st → kh b (mkSt st) = simulateQ (restrictAnsAt (spec := S₀) bS₀) (R (pure b) st))
+    (hInl : ∀ u (mx : unifSpec.Range u → OracleComp (unifSpec + (S₀ + G_in)) Bool) st, Inv st →
+      R ((liftM (OracleSpec.query (spec := unifSpec + (S₀ + G_in)) (.inl u)) : OracleComp (unifSpec + (S₀ + G_in)) _) >>= mx) st =
+        (liftM (OracleSpec.query (spec := unifSpec + S₀) (.inl u)) : OracleComp (unifSpec + S₀) _) >>= fun v => R (mx v) st)
+    (hPrim : ∀ spq (mx : S₀.Range spq → OracleComp (unifSpec + (S₀ + G_in)) Bool) st, Inv st →
+      R ((liftM (OracleSpec.query (spec := unifSpec + (S₀ + G_in)) (.inr (.inl spq))) : OracleComp (unifSpec + (S₀ + G_in)) _) >>= mx) st =
+        (liftM (OracleSpec.query (spec := unifSpec + S₀) (.inr spq)) : OracleComp (unifSpec + S₀) _) >>= fun v => R (mx v) st)
+    (hGame : ∀ (gq : G_in.Domain) (mx : G_in.Range gq → OracleComp (unifSpec + (S₀ + G_in)) Bool) (st : St₀),
+      Inv st → qPredIn gq → (BitCodec.encode gq).length ≤ n_in →
+      (∀ ans (_hSh : ShortAnsAt G_in ansG_in gq ans), AllGameQueriesShortWhere S₀ G_in bS₀ ansG_in n_in qPredIn (mx ans)) →
+      (∀ ans (_hSh : ShortAnsAt G_in ansG_in gq ans) st', Inv st' →
+        foldSub (primEnv_l2Coin S₀ bS₀).simPrim stepG kh
+          (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in)) (mx ans)) (mkSt st') =
+        simulateQ (restrictAnsAt (spec := S₀) bS₀) (R (mx ans) st')) →
+      stepG gq (mkSt st) (fun ans st' =>
+        foldSub (primEnv_l2Coin S₀ bS₀).simPrim stepG kh
+          (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in)) (mx ans.1)) st') =
+      simulateQ (restrictAnsAt (spec := S₀) bS₀)
+        (R ((liftM (OracleSpec.query (spec := unifSpec + (S₀ + G_in)) (.inr (.inr gq))) : OracleComp (unifSpec + (S₀ + G_in)) _) >>= mx) st))
+    (oa : OracleComp (unifSpec + (S₀ + G_in)) Bool)
+    (hShortOA : AllGameQueriesShortWhere S₀ G_in bS₀ ansG_in n_in qPredIn oa)
+    (st : St₀) (hInv : Inv st) :
+    foldSub (primEnv_l2Coin S₀ bS₀).simPrim stepG kh
+      (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in)) oa) (mkSt st) =
+    simulateQ (restrictAnsAt (spec := S₀) bS₀) (R oa st) := by
+  induction oa using OracleComp.inductionOn generalizing st with
+  | pure b =>
+      simp only [simulateQ_pure, foldSub_pure]; exact hPure b st hInv
+  | query_bind q mx ih =>
+      rcases q with u | (spq | gq)
+      · change ((liftM (OracleSpec.query (spec := unifSpec + specAnsAt S₀ bS₀) (.inl u)) : OracleComp _ _) >>= fun v =>
+            foldSub (primEnv_l2Coin S₀ bS₀).simPrim stepG kh
+              (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in)) (mx v)) (mkSt st)) =
+          simulateQ (restrictAnsAt (spec := S₀) bS₀) (R ((liftM (OracleSpec.query (spec := unifSpec + (S₀ + G_in)) (.inl u)) : OracleComp _ _) >>= mx) st)
+        rw [hInl u mx st hInv, simulateQ_bind, simulateQ_spec_query]; dsimp only [restrictAnsAt]
+        exact bind_congr fun v => ih v (hShortOA v) st hInv
+      · change foldSub (primEnv_l2Coin S₀ bS₀).simPrim stepG kh
+            (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in))
+              ((liftM (OracleSpec.query (spec := unifSpec + (S₀ + G_in)) (.inr (.inl spq))) : OracleComp _ _) >>= mx)) (mkSt st) =
+          simulateQ (restrictAnsAt (spec := S₀) bS₀) (R ((liftM (OracleSpec.query (spec := unifSpec + (S₀ + G_in)) (.inr (.inl spq))) : OracleComp _ _) >>= mx) st)
+        rw [hPrim spq mx st hInv, simulateQ_bind, simulateQ_spec_query, simulateQ_bind, simulateQ_spec_query]
+        dsimp only [restrictAnsAt]; simp only [map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind]
+        change ((primEnv_l2Coin S₀ bS₀).simPrim spq >>= _) = _; dsimp only [primEnv_l2Coin]
+        exact bind_congr fun ans => ih ans.1 (hShortOA ans.1 ans.2) st hInv
+      · obtain ⟨hGQPred, hGQLen, hNextShort⟩ := hShortOA
+        change foldSub (primEnv_l2Coin S₀ bS₀).simPrim stepG kh
+            (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in))
+              ((liftM (OracleSpec.query (spec := unifSpec + (S₀ + G_in)) (.inr (.inr gq))) : OracleComp _ _) >>= mx)) (mkSt st) = _
+        rw [simulateQ_bind, simulateQ_spec_query]; dsimp only [restrictAnsAt]
+        simp only [map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind]
+        exact hGame gq mx st hInv hGQPred hGQLen hNextShort (fun ans hSh st' hI' => ih ans (hNextShort ans hSh) st' hI')
+
 /-- Generic CPS folding identity for `ambCoinHandleLoop` over `primEnv_l2Coin S₀ bS₀`
 (instantiated by both `foldSub_coin1_eq` and Stage-2 of `foldSub_coin2_eq`). -/
 private theorem foldSub_coinHandleLoop_eq {ιP ι₀ ιG : Type}
@@ -3691,118 +4135,26 @@ private theorem foldSub_coinHandleLoop_eq {ιP ι₀ ιG : Type}
       (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in)) oa)
       (mkSt fuel snap) =
     simulateQ (restrictAnsAt (spec := S₀) bS₀)
-      (ambCoinHandleLoop CE.liftCoin w RAMMacros.none handleP tStep game cAOut oa fuel snap >>= finCont) := by
-  induction oa using OracleComp.inductionOn generalizing fuel snap with
-  | pure b =>
-      dsimp only [ambCoinHandleLoop]
-      simp only [simulateQ_pure, foldSub_pure, OracleComp.construct_pure, pure_bind, hKh]
-  | query_bind q mx ih =>
-      rcases q with u | (spq | gq)
-      · change ((liftM (OracleSpec.query (spec := unifSpec + specAnsAt S₀ bS₀) (.inl u)) : OracleComp _ _) >>= fun v =>
-            foldSub (primEnv_l2Coin S₀ bS₀).simPrim stepG kh
-              (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in)) (mx v)) (mkSt fuel snap)) =
-          simulateQ (restrictAnsAt (spec := S₀) bS₀) (((liftM (OracleSpec.query (spec := unifSpec + S₀) (.inl u)) : OracleComp _ _) >>= fun v =>
-            ambCoinHandleLoop CE.liftCoin w RAMMacros.none handleP tStep game cAOut (mx v) fuel snap) >>= finCont)
-        rw [bind_assoc, simulateQ_bind, simulateQ_spec_query]; dsimp only [restrictAnsAt]
-        exact bind_congr fun v => ih v (hShortOA v) fuel snap hInv
-      · change foldSub (primEnv_l2Coin S₀ bS₀).simPrim stepG kh
-            (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in))
-              ((liftM (OracleSpec.query (spec := unifSpec + (S₀ + G_in)) (.inr (.inl spq))) : OracleComp _ _) >>= mx)) (mkSt fuel snap) =
-          simulateQ (restrictAnsAt (spec := S₀) bS₀) (((liftM (OracleSpec.query (spec := unifSpec + S₀) (.inr spq)) : OracleComp _ _) >>= fun v =>
-            ambCoinHandleLoop CE.liftCoin w RAMMacros.none handleP tStep game cAOut (mx v) fuel snap) >>= finCont)
-        rw [simulateQ_bind, simulateQ_spec_query, bind_assoc, simulateQ_bind, simulateQ_spec_query]
-        dsimp only [restrictAnsAt]; simp only [map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind]
-        change ((primEnv_l2Coin S₀ bS₀).simPrim spq >>= fun ans =>
-          foldSub (primEnv_l2Coin S₀ bS₀).simPrim stepG kh
-            (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in)) (mx ans.1)) (mkSt fuel snap)) = _
-        dsimp only [primEnv_l2Coin]; exact bind_congr fun ans => ih ans.1 (hShortOA ans.1 ans.2) fuel snap hInv
-      · obtain ⟨hGQPred, hGQLen, hNextShort⟩ := hShortOA
-        change foldSub (primEnv_l2Coin S₀ bS₀).simPrim stepG kh
-            (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in))
-              ((liftM (OracleSpec.query (spec := unifSpec + (S₀ + G_in)) (.inr (.inr gq))) : OracleComp _ _) >>= mx)) (mkSt fuel snap) = _
-        rw [simulateQ_bind, simulateQ_spec_query]; dsimp only [restrictAnsAt]
-        simp only [map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind]
-        change stepG gq (mkSt fuel snap) (fun ans st' =>
-          foldSub (primEnv_l2Coin S₀ bS₀).simPrim stepG kh
-            (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in)) (mx ans.1)) st') = _
-        cases fuel with
-        | zero => dsimp only [ambCoinHandleLoop]; simp only [OracleComp.construct_query_bind, pure_bind, hZero]
-        | succ fuel' =>
-            rw [hSucc]
-            change _ = simulateQ (restrictAnsAt (spec := S₀) bS₀)
-              ((CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none handleP (tStep gq) snap (game.encQ gq)) >>=
-                fun p => ambCoinHandleLoop CE.liftCoin w RAMMacros.none handleP tStep game cAOut
-                  (mx (game.decR gq p.1)) fuel' p.2) >>= finCont)
-            rw [bind_assoc, simulateQ_bind]
-            refine bind_congr_of_mem_support _ fun ⟨outBits, snap'⟩ hSupp => ?_
-            have hSupp0 : (outBits, snap') ∈ support (simulateQ (restrictAnsAt (spec := Prim) bPrim)
-                (evalRAMPhase (spec := Prim) w RAMMacros.none handleP (tStep gq) snap (game.encQ gq))) := by
-              rw [CE.restrict_liftCoin_eq] at hSupp; exact support_simulateQ_subset_univ _ _ hSupp
-            obtain ⟨hOutLen, hPairEnc, hInvNext⟩ :=
-              support_restrictAnsAt_evalRAMPhase_of_halts (hStep fuel' snap hInv gq hGQLen hGQPred) (outBits, snap') hSupp0
-            have hSh : ShortAnsAt G_in ansG_in gq (game.decR gq outBits) :=
-              shortAnsAt_of_pair_encode_append hOutLen hPairEnc
-            simp only [hSh, ↓reduceDIte]
-            exact ih (game.decR gq outBits) (hNextShort _ hSh) fuel' snap' hInvNext
-
-/-- CPS folding identity for `ambCoinHandleLoop` over `primEnv_l2Coin S₀ bS₀`. -/
-private theorem foldSub_coin1_eq {ιP ι₀ ιG ιT : Type}
-    {Prim : OracleSpec ιP} {S₀ : OracleSpec ι₀} {G_in : OracleSpec ιG} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bS₀ : S₀.Domain → ℕ}
-    (CE : CoinTopEnv Prim bPrim S₀ bS₀)
-    {ansG_in : G_in.Domain → ℕ} {n_in : ℕ} {qPredIn : G_in.Domain → Prop}
-    {Ctx In : Type} {r_A w slotWords : ℕ}
-    {initP0 : Ctx → (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
-    {j : Fin 8} {G_geom : BankGeom w slotWords}
-    {R : OracleRAMTransducer} {hr₀ : R.r ≤ 256}
-    {ws : TransducerWireSpec G_in Prim T In Unit Bool Bool}
-    {toIn : Ctx → (BitVec 256 × BitVec 256) → In} {inMode : StageInMode}
-    {qFuel : ℕ} {Q_init Q_step Q_fin : CoinPhaseQSpec}
-    {Inv : Ctx → ℕ → RAMSnapshot R.r → Prop}
-    (S : Coin1Spec (qPredIn := qPredIn) (r_A := r_A) (initP0 := initP0) CE ansG_in n_in j G_geom R
-      hr₀ ws toIn inMode qFuel Q_init Q_step Q_fin Inv)
-    (o : Ctx) (oa : OracleComp (unifSpec + (S₀ + G_in)) Bool)
-    (hShortOA : AllGameQueriesShortWhere S₀ G_in bS₀ ansG_in n_in qPredIn oa)
-    (fuel : ℕ) (snap : RAMSnapshot R.r) (hInv : Inv o fuel snap) :
-    let stepG : (gq : G_in.Domain) → (ℕ × RAMSnapshot R.r) →
-        (({ a : G_in.Range gq // ShortAnsAt G_in ansG_in gq a } → (ℕ × RAMSnapshot R.r) →
-            OracleComp (unifSpec + specAnsAt S₀ bS₀) Bool) →
-          OracleComp (unifSpec + specAnsAt S₀ bS₀) Bool) :=
-      fun gq fs K_after =>
-        match fs.1 with
-        | 0 => simulateQ (restrictAnsAt (spec := S₀) bS₀)
-            (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin fs.2 [false]) >>=
-              fun (outBits, _) => pure (ws.cOut.decodeOut outBits))
-        | fuel' + 1 => simulateQ (restrictAnsAt (spec := S₀) bS₀)
-            (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.handleP
-              (stepFuel w R.tStep R.tStepK ws.game gq) fs.2 (ws.game.encQ gq))) >>=
-            fun (outBits, snap') =>
-              if hSh : ShortAnsAt G_in ansG_in gq (ws.game.decR gq outBits) then
-                K_after ⟨ws.game.decR gq outBits, hSh⟩ (fuel', snap')
-              else pure false
-    let kh : Bool → (ℕ × RAMSnapshot R.r) → OracleComp (unifSpec + specAnsAt S₀ bS₀) Bool :=
-      fun b fs => simulateQ (restrictAnsAt (spec := S₀) bS₀)
-        (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin fs.2 [b]) >>=
-          fun (outBits, _) => pure (ws.cOut.decodeOut outBits))
-    foldSub (primEnv_l2Coin S₀ bS₀).simPrim stepG kh
-      (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in)) oa) (fuel, snap) =
-    simulateQ (restrictAnsAt (spec := S₀) bS₀)
-      (ambCoinHandleLoop CE.liftCoin w RAMMacros.none R.handleP
-        (stepFuel w R.tStep R.tStepK ws.game) ws.game ws.cAOut oa fuel snap >>=
-        fun (b, snap₁) => CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin snap₁
-          (ws.cAOut.encode b)) >>= fun (outBits, _) => pure (ws.cOut.decodeOut outBits)) :=
-  foldSub_coinHandleLoop_eq CE (w := w) (Q_step := Q_step.qPrim) (S_sp := bankSz w)
-    R.handleP (stepFuel w R.tStep R.tStepK ws.game) ws.game ws.cAOut
-    (fun (b, snap₁) => CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin snap₁
-      (ws.cAOut.encode b)) >>= fun (outBits, _) => pure (ws.cOut.decodeOut outBits))
-    Prod.mk _ _ (Inv o)
-    (fun b _ _ => by simp only [S.hAOutEnc])
-    (fun _ _ _ => by simp only [S.hAOutDef, S.hAOutEnc])
-    (fun _ _ _ _ => rfl)
-    (fun f' sn hI gq hL hP => (S.hStep o f' sn hI gq hL hP).1) oa hShortOA fuel snap hInv
+      (ambCoinHandleLoop CE.liftCoin w RAMMacros.none handleP tStep game cAOut oa fuel snap >>= finCont) :=
+  foldSub_l2Coin_ind (fun (p : ℕ × RAMSnapshot r) => mkSt p.1 p.2) stepG kh
+    (fun X p => ambCoinHandleLoop CE.liftCoin w RAMMacros.none handleP tStep game cAOut X p.1 p.2 >>= finCont)
+    (fun p => Inv p.1 p.2)
+    (fun b p _ => by dsimp only [ambCoinHandleLoop]; simp only [OracleComp.construct_pure, pure_bind, hKh])
+    (fun _ _ _ _ => bind_assoc _ _ _) (fun _ _ _ _ => bind_assoc _ _ _)
+    (fun gq mx st hI hGQPred hGQLen _ ih => by
+      rcases st with ⟨_ | fuel', snap'⟩
+      · dsimp only [ambCoinHandleLoop]; simp only [OracleComp.construct_query_bind, pure_bind, hZero]
+      · rw [hSucc]
+        change _ = simulateQ (restrictAnsAt (spec := S₀) bS₀)
+          ((CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none handleP (tStep gq) snap' (game.encQ gq)) >>= _) >>= finCont)
+        rw [bind_assoc, simulateQ_bind]
+        refine bind_congr_of_mem_support _ fun ⟨outBits, snap₁⟩ hSupp => ?_
+        obtain ⟨hOutLen, hPairEnc, hInvNext⟩ := support_restrictAnsAt_evalRAMPhase_of_halts
+          (hStep fuel' snap' hI gq hGQLen hGQPred) (outBits, snap₁)
+          (by rw [CE.restrict_liftCoin_eq] at hSupp; exact support_simulateQ_subset_univ _ _ hSupp)
+        have hSh := shortAnsAt_of_pair_encode_append hOutLen hPairEnc
+        simp only [hSh, ↓reduceDIte]; exact ih (game.decR gq outBits) hSh (fuel', snap₁) hInvNext)
+    oa hShortOA (fuel, snap) hInv
 
 /-- Assembled single-hub `CapMode.one` program for `closeCoin1` (`dPC = 8, afterDPC = 14`). -/
 @[expose] def closeCoin1ProgBody {ιP ι₀ : Type} {Prim : OracleSpec ιP} {S₀ : OracleSpec ι₀}
@@ -3856,30 +4208,10 @@ private theorem coin1_reassoc_right {α : Type}
       (b10 ++ (c10 ++ (a11 ++ (a12 ++ (c0 ++ (c1 ++ (c2 ++ (a13 ++ a14))))))))))))))))))) := by
   simp only [List.append_assoc]
 
-private theorem coinTopPrefix_sum_le {ι₀ : Type} {S₀ : OracleSpec ι₀} {bS₀ : S₀.Domain → ℕ}
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {Ctx : Type} {r_A w slotWords depth : ℕ} {initP0 : Ctx → (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
-    (G_geom : BankGeom w slotWords)
-    (prol : TopPrologue S₀ bS₀ .one clsPredOne (BitVec 256 × BitVec 256) Ctx 512 r_A w slotWords depth initP0 true)
-    {q_prim prolPC entryPC abortPC : ℕ} {retTargets : List ℕ}
-    (hProlSm : prolPC < immCapC) (hAbSm : abortPC < immCapC)
-    (hRetFit : retTargets.length < 2 ^ 64) (hRetSm : ∀ t ∈ retTargets, t < immCapC)
-    (hProlEndSm : prolPC + prol.codeLen + 10 < immCapC) (hEntSm : entryPC < immCapC) :
-    ((constBootHeader (r_R := rChain) (r_A := r_A) w q_prim 0 0 0 ++ bootPreBody w prolPC ++
-      queryDispatchCode w (2 ^ w - 1) .one regALen regOutLen abortPC 8 ++
-      primHubTailCode hrChain (hubBuf1Addr w) (hubBuf2Addr w) 8 14 retTargets abortPC ++
-      prol.mkCode prolPC entryPC 14 abortPC).map ramInstrBits).sum ≤
-      500 * (462 + 2 * retTargets.length) + prol.instrBitsBound := by
-  have hB1C : hubBuf1Addr w < immCapC := G_geom.bank_lt_immCap (by decide)
-  have hB2C : hubBuf2Addr w < immCapC := G_geom.bank_lt_immCap (by decide)
-  have hDispLen : queryDispatchLen .one = 6 := rfl
-  have s0 := ramInstrBits_sum_le_of_progSmallC (constBootHeader_progSmallC (r_R := rChain) (r_A := r_A) (w := w) (cap0 := q_prim) (cap1 := 0) (cap2 := 0) (cap3 := 0) G_geom.hw_hi)
-  have s1 := ramInstrBits_sum_le_of_progSmallC (bootPreBody_progSmallC (r_A := r_A) G_geom.hw_hi hProlSm)
-  have s2 := ramInstrBits_sum_le_of_progSmallC (queryDispatchCode_progSmallC (n_q := 2 ^ w - 1) .one (regALen (r_R := rChain) (r_A := r_A)) regOutLen abortPC 8 G_geom.hw_hi (regSmall_sys _) (regSmall_sys _) hAbSm (by unfold immCapC; decide))
-  have s3 := ramInstrBits_sum_le_of_progSmallC (primHubTailCode_progSmallC (r_A := r_A) hrChain (hubBuf1Addr w) (hubBuf2Addr w) 8 14 retTargets abortPC hB1C hB2C (by unfold immCapC; decide) (by unfold immCapC; decide) hAbSm hRetFit hRetSm)
-  have s4 := prol.hInstrBits prolPC entryPC 14 abortPC hProlEndSm hEntSm (by unfold immCapC; decide) hAbSm
-  simp only [constBootHeader_length, bootPreBody_length, queryDispatchCode_length, hDispLen, primHubTailCode_length] at s0 s1 s2 s3
-  simp only [List.map_append, List.sum_append]; omega
+private theorem coinQCallCode_sum_le {r_A callerID rawPC : ℕ}
+    (hID : callerID < immCapC) (hHub : rawPC < immCapC) :
+    ((coinQCallCode (r_A := r_A) callerID rawPC).map ramInstrBits).sum ≤ 500 * 2 := by
+  simpa [coinQCallCode_length] using ramInstrBits_sum_le_of_progSmallC (coinQCallCode_progSmallC (r_A := r_A) hID hHub)
 
 private theorem relocCallUnit_stage_bits_le {r₀ r_A w slotWords : ℕ}
     (j : Fin 8) (hr₀ : r₀ ≤ 256) (G_geom : BankGeom w slotWords)
@@ -3937,13 +4269,63 @@ private theorem relocCallUnit_stage_bits_le {r₀ r_A w slotWords : ℕ}
     cBase prolPC entryPC initUnitPC subBasePC handleEntryPC handleUnitPC childHaltPC
     fuelZeroPC loadFinPC finUnitPC initCallPC handleCallPC finCallPC topHDonePC abortPC retTargets
 
-private theorem closeCoin1Prog_queryBound {ιP ι₀ : Type}
-    {Prim : OracleSpec ιP} {S₀ : OracleSpec ι₀}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bS₀ : S₀.Domain → ℕ}
-    (CE : CoinTopEnv Prim bPrim S₀ bS₀) {Ctx : Type} {r_A w slotWords : ℕ}
-    {initP0 : Ctx → (ℕ → ℕ) → (Fin r_A → ℕ) → Prop} (j : Fin 8) (G_geom : BankGeom w slotWords)
+private theorem relocCallUnit_stage_progAllowed {r₀ r_A w : ℕ} {tgtOK : ℕ → Prop}
+    (j : Fin 8) (hr₀ : r₀ ≤ 256) {unitPC callPC exitPC abortPC : ℕ} (p₀ : RAMProgram r₀)
+    (hTgt : ∀ t, 14 ≤ t → tgtOK t)
+    (hU : 14 ≤ unitPC) (hC : 14 ≤ callPC) (hE : 14 ≤ exitPC) (hA : 14 ≤ abortPC) :
+    ProgAllowed (fun rg : Fin (linkRegs rChain r_A) => !isProtectedCapReg rg) tgtOK
+      (relocCallUnit (embStage j hr₀) (stageBank w j) (bankSz w) unitPC callPC exitPC abortPC p₀) :=
+  relocCallUnit_progAllowed _ _ _ unitPC callPC exitPC abortPC p₀
+    (hTgt _ hC) (hTgt _ hE) (hTgt _ hA) (fun t ht => hTgt t (le_trans hU ht))
+
+private structure Coin1Layout where
+  cBase : ℕ
+  prolLen : ℕ
+  skelLen : ℕ
+  stgInLen : ℕ
+  uInit : ℕ
+  uHandle : ℕ
+  uFin : ℕ
+
+private def Coin1Layout.prolPC (L : Coin1Layout) := 14 + (448 + 2 * (L.cBase + 3))
+private def Coin1Layout.entryPC (L : Coin1Layout) := L.prolPC + L.prolLen
+private def Coin1Layout.initUnitPC (L : Coin1Layout) := L.entryPC + 1 + L.stgInLen
+private def Coin1Layout.subBasePC (L : Coin1Layout) := L.initUnitPC + L.uInit
+private def Coin1Layout.handleEntryPC (L : Coin1Layout) := L.subBasePC + L.skelLen
+private def Coin1Layout.handleUnitPC (L : Coin1Layout) := L.handleEntryPC + 30
+private def Coin1Layout.childHaltPC (L : Coin1Layout) := L.handleUnitPC + L.uHandle
+private def Coin1Layout.fuelZeroPC (L : Coin1Layout) := L.childHaltPC + 6
+private def Coin1Layout.loadFinPC (L : Coin1Layout) := L.childHaltPC + 7
+private def Coin1Layout.finUnitPC (L : Coin1Layout) := L.loadFinPC + 4
+private def Coin1Layout.initCallPC (L : Coin1Layout) := L.finUnitPC + L.uFin
+private def Coin1Layout.handleCallPC (L : Coin1Layout) := L.initCallPC + 2
+private def Coin1Layout.finCallPC (L : Coin1Layout) := L.handleCallPC + 2
+private def Coin1Layout.topHDonePC (L : Coin1Layout) := L.finCallPC + 2
+private def Coin1Layout.abortPC (L : Coin1Layout) := L.topHDonePC + 8
+
+private theorem Coin1Layout.pcEqs (L : Coin1Layout) :
+    L.prolPC = 14 + (448 + 2 * (L.cBase + 3)) ∧ L.entryPC = L.prolPC + L.prolLen ∧
+    L.initUnitPC = L.entryPC + 1 + L.stgInLen ∧ L.subBasePC = L.initUnitPC + L.uInit ∧
+    L.handleEntryPC = L.subBasePC + L.skelLen ∧ L.handleUnitPC = L.handleEntryPC + 30 ∧
+    L.childHaltPC = L.handleUnitPC + L.uHandle ∧ L.fuelZeroPC = L.childHaltPC + 6 ∧
+    L.loadFinPC = L.childHaltPC + 7 ∧ L.finUnitPC = L.loadFinPC + 4 ∧
+    L.initCallPC = L.finUnitPC + L.uFin ∧ L.handleCallPC = L.initCallPC + 2 ∧
+    L.finCallPC = L.handleCallPC + 2 ∧ L.topHDonePC = L.finCallPC + 2 ∧
+    L.abortPC = L.topHDonePC + 8 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+section Coin1LayoutHelpers
+
+variable {ιP ι₀ ιG ιT : Type}
+  {Prim : OracleSpec ιP} {S₀ : OracleSpec ι₀} {G_in : OracleSpec ιG} {T : OracleSpec ιT}
+  [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
+  [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
+  [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
+  {bPrim : Prim.Domain → ℕ} {bS₀ : S₀.Domain → ℕ}
+  {Ctx In : Type} {r_A w slotWords : ℕ} {initP0 : Ctx → (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
+
+private theorem closeCoin1Prog_queryBound (CE : CoinTopEnv Prim bPrim S₀ bS₀)
+    (j : Fin 8) (G_geom : BankGeom w slotWords)
     (prol : TopPrologue S₀ bS₀ .one clsPredOne (BitVec 256 × BitVec 256) Ctx 512 r_A w slotWords (j.val + 1) initP0 true)
     (skel : SubSkel r_A) (R : OracleRAMTransducer) (hr₀ : R.r ≤ 256) (inMode : StageInMode) (qFuel q_prim T_linked : ℕ) :
     ∀ rc : BitVec 256 × BitVec 256,
@@ -3951,98 +4333,71 @@ private theorem closeCoin1Prog_queryBound {ιP ι₀ : Type}
         (closeCoin1Prog CE j prol skel R hr₀ inMode qFuel q_prim) false T_linked rc)
         (fun q => q.isRight = true) q_prim := by
   have hw1 : 1 ≤ w := by have := G_geom.hw_lo; omega
-  let cBase := skel.numCallers + prol.numCallers; let hubTailLen := 448 + 2 * (cBase + 3)
-  let prolPC := 14 + hubTailLen; let entryPC := prolPC + prol.codeLen
-  let initUnitPC := entryPC + 1 + stageInCodeLen w inMode
-  let uInit := stageUnitLen r_A j hr₀ R.initP; let subBasePC := initUnitPC + uInit
-  let handleEntryPC := subBasePC + skel.codeLen; let handleUnitPC := handleEntryPC + 30
-  let uHandle := stageUnitLen r_A j hr₀ R.handleP; let childHaltPC := handleUnitPC + uHandle
-  let fuelZeroPC := childHaltPC + 6; let loadFinPC := childHaltPC + 7; let finUnitPC := loadFinPC + 4
-  let uFin := stageUnitLen r_A j hr₀ R.finishP; let initCallPC := finUnitPC + uFin
-  let handleCallPC := initCallPC + 2; let finCallPC := handleCallPC + 2
-  let topHDonePC := finCallPC + 2; let abortPC := topHDonePC + 8
-  have hDispLen : queryDispatchLen .one = 6 := rfl
-  let tgtOK := ValidCapTarget 6 (queryDispatchLen .one) [6 + (bootPreBody (r_A := r_A) w prolPC).length]
-  have hTgtGe14 : ∀ t, 14 ≤ t → tgtOK t := fun _ ht => validCapTarget_ge .one ht
-  have hGeProl : 14 ≤ prolPC := Nat.le_add_right _ _
-  have hGeEnt : 14 ≤ entryPC := le_trans hGeProl (Nat.le_add_right _ _)
-  have hGeIU : 14 ≤ initUnitPC := le_trans hGeEnt (by omega)
-  have hGeSub : 14 ≤ subBasePC := le_trans hGeIU (Nat.le_add_right _ _)
-  have hGeHE : 14 ≤ handleEntryPC := le_trans hGeSub (Nat.le_add_right _ _)
-  have hGeHU : 14 ≤ handleUnitPC := le_trans hGeHE (Nat.le_add_right _ _)
-  have hGeCH : 14 ≤ childHaltPC := le_trans hGeHU (Nat.le_add_right _ _)
-  have hGeLF : 14 ≤ loadFinPC := le_trans hGeCH (Nat.le_add_right _ _)
-  have hGeFU : 14 ≤ finUnitPC := le_trans hGeLF (Nat.le_add_right _ _)
-  have hGeIC : 14 ≤ initCallPC := le_trans hGeFU (Nat.le_add_right _ _)
-  have hGeHC : 14 ≤ handleCallPC := le_trans hGeIC (Nat.le_add_right _ _)
-  have hGeFC : 14 ≤ finCallPC := le_trans hGeHC (Nat.le_add_right _ _)
-  have hGeHD : 14 ≤ topHDonePC := le_trans hGeFC (Nat.le_add_right _ _)
-  have hGeAb : 14 ≤ abortPC := le_trans hGeHD (Nat.le_add_right _ _)
-  let retTargets := skel.mkRetTargets subBasePC ++ prol.mkRetTargets prolPC ++
-    [ relocCallDispPC initUnitPC R.initP, relocCallDispPC handleUnitPC R.handleP, relocCallDispPC finUnitPC R.finishP ]
-  let postBody :=
-    primHubTailCode hrChain (hubBuf1Addr w) (hubBuf2Addr w) 8 14 retTargets abortPC ++
-    prol.mkCode prolPC entryPC 14 abortPC ++
-    ([ .const (sFuel1 j) qFuel ] ++ stageInCode w slotWords j.val (stageBank w j) (entryPC + 1) inMode) ++
-    relocCallUnit (embStage j hr₀) (stageBank w j) (bankSz w) initUnitPC initCallPC (subBasePC + skel.entryOff) abortPC R.initP ++
-    skel.mkCode subBasePC handleEntryPC childHaltPC (CE.AE.PE.midPrimHubPC 14) abortPC ++
-    ([ .branch (.eq (sFuel1 j) regZero) fuelZeroPC, .bin .sub (sFuel1 j) (sFuel1 j) regOne ] ++ loadGQAtStageBankCode w j (handleEntryPC + 2)) ++
-    relocCallUnit (embStage j hr₀) (stageBank w j) (bankSz w) handleUnitPC handleCallPC (subBasePC + skel.qRetOff) abortPC R.handleP ++
-    (extractBoolBitCode (sBit j) childHaltPC ++ [ .jump loadFinPC, .const (sBit j) 0 ]) ++
+  obtain ⟨L, hL⟩ : ∃ L : Coin1Layout, L = ⟨skel.numCallers + prol.numCallers, prol.codeLen, skel.codeLen,
+      stageInCodeLen w inMode, stageUnitLen r_A j hr₀ R.initP, stageUnitLen r_A j hr₀ R.handleP,
+      stageUnitLen r_A j hr₀ R.finishP⟩ := ⟨_, rfl⟩
+  obtain ⟨hProl, hEntry, hInitUnit, hSubBase, hHandleEntry, hHandleUnit, hChildHalt, hFuelZero,
+    hLoadFin, hFinUnit, hInitCall, hHandleCall, hFinCall, hTopHDone, hAbort⟩ := L.pcEqs
+  let tgtOK := ValidCapTarget 6 (queryDispatchLen .one) [6 + (bootPreBody (r_A := r_A) w L.prolPC).length]
+  have hTgt : ∀ t, 14 ≤ t → tgtOK t := fun _ ht => validCapTarget_ge .one ht
+  have pF1 : isProtectedCapReg (sFuel1 (r_A := r_A) j) = false := not_isProtectedCapReg_fR _
+  have pBit : isProtectedCapReg (sBit (r_A := r_A) j) = false := not_isProtectedCapReg_fR _
+  have rBit : (!isProtectedCapReg (sBit (r_A := r_A) j)) = true := by rw [pBit]; rfl
+  let midBody :=
+    ([ .const (sFuel1 j) qFuel ] ++ stageInCode w slotWords j.val (stageBank w j) (L.entryPC + 1) inMode) ++
+    relocCallUnit (embStage j hr₀) (stageBank w j) (bankSz w) L.initUnitPC L.initCallPC (L.subBasePC + skel.entryOff) L.abortPC R.initP ++
+    skel.mkCode L.subBasePC L.handleEntryPC L.childHaltPC (CE.AE.PE.midPrimHubPC 14) L.abortPC ++
+    ([ .branch (.eq (sFuel1 j) regZero) L.fuelZeroPC, .bin .sub (sFuel1 j) (sFuel1 j) regOne ] ++ loadGQAtStageBankCode w j (L.handleEntryPC + 2)) ++
+    relocCallUnit (embStage j hr₀) (stageBank w j) (bankSz w) L.handleUnitPC L.handleCallPC (L.subBasePC + skel.qRetOff) L.abortPC R.handleP ++
+    (extractBoolBitCode (sBit j) L.childHaltPC ++ [ .jump L.loadFinPC, .const (sBit j) 0 ]) ++
     loadBoolForStageCode w j ++
-    relocCallUnit (embStage j hr₀) (stageBank w j) (bankSz w) finUnitPC finCallPC topHDonePC abortPC R.finishP ++
-    (coinQCallCode (cBase + 0) (CE.rawPrimHubPC 14) ++ coinQCallCode (cBase + 1) (CE.rawPrimHubPC 14) ++ coinQCallCode (cBase + 2) (CE.rawPrimHubPC 14)) ++
-    canonBoolHaltCode w slotWords topHDonePC ++ abortHaltCode w slotWords
-  have hpEq : closeCoin1Prog CE j prol skel R hr₀ inMode qFuel q_prim =
-      constBootHeader w q_prim 0 0 0 ++ bootPreBody w prolPC ++
-      queryDispatchCode w (2 ^ w - 1) .one regALen regOutLen abortPC 8 ++ postBody := by
-    dsimp only [closeCoin1Prog, closeCoin1ProgBody, postBody, cBase, hubTailLen, prolPC, entryPC,
-      initUnitPC, uInit, subBasePC, handleEntryPC, handleUnitPC, uHandle, childHaltPC, fuelZeroPC,
-      loadFinPC, finUnitPC, uFin, initCallPC, handleCallPC, finCallPC, topHDonePC, abortPC, retTargets]
-    simp only [List.append_assoc]
-  have hPostAllow : ProgAllowed (fun rg : Fin (linkRegs rChain r_A) => !isProtectedCapReg rg) tgtOK postBody := by
-    have pF1 : isProtectedCapReg (sFuel1 (r_A := r_A) j) = false := not_isProtectedCapReg_fR _
-    have pBit : isProtectedCapReg (sBit (r_A := r_A) j) = false := not_isProtectedCapReg_fR _
-    have rBit : (!isProtectedCapReg (sBit (r_A := r_A) j)) = true := by rw [pBit]; rfl
-    dsimp only [postBody]; repeat' (with_reducible apply progAllowed_append)
-    · exact primHubTailCode_progAllowed hrChain _ _ 8 14 retTargets abortPC (validCapTarget_8 .one)
-        (hTgtGe14 _ hGeAb) (fun t ht _ => hTgtGe14 t ht) fun t ht => by
-          dsimp [retTargets] at ht; simp only [List.mem_append] at ht; rcases ht with (ht1 | ht2) | ht3
-          · exact hTgtGe14 t (le_trans hGeSub (skel.hRetBounds subBasePC t ht1).1)
-          · exact hTgtGe14 t (le_trans hGeProl (prol.hRetBounds prolPC t ht2).1)
-          · simp only [List.mem_cons, List.not_mem_nil, or_false] at ht3
-            rcases ht3 with rfl | rfl | rfl
-            · exact hTgtGe14 _ (le_trans hGeIU (relocCallDispPC_bounds (r_A := r_A) j hr₀ initUnitPC R.initP).1)
-            · exact hTgtGe14 _ (le_trans hGeHU (relocCallDispPC_bounds (r_A := r_A) j hr₀ handleUnitPC R.handleP).1)
-            · exact hTgtGe14 _ (le_trans hGeFU (relocCallDispPC_bounds (r_A := r_A) j hr₀ finUnitPC R.finishP).1)
-    · exact prol.hProgAllowed prolPC entryPC 14 abortPC (hTgtGe14 _ hGeEnt) (fun _ _ => hTgtGe14 _ (Nat.le_add_right 14 _)) (hTgtGe14 _ hGeAb) (fun t ht _ => hTgtGe14 t (le_trans hGeProl ht))
+    relocCallUnit (embStage j hr₀) (stageBank w j) (bankSz w) L.finUnitPC L.finCallPC L.topHDonePC L.abortPC R.finishP ++
+    (coinQCallCode (L.cBase + 0) (CE.rawPrimHubPC 14) ++ coinQCallCode (L.cBase + 1) (CE.rawPrimHubPC 14) ++ coinQCallCode (L.cBase + 2) (CE.rawPrimHubPC 14))
+  have hMidAllow : ProgAllowed (fun rg : Fin (linkRegs rChain r_A) => !isProtectedCapReg rg) tgtOK midBody := by
+    dsimp only [midBody]; repeat' (with_reducible apply progAllowed_append)
     · simp [ProgAllowed, InstrAllowed, pF1]
-    · exact stageInCode_progAllowed w slotWords j.val (stageBank w j) (entryPC + 1) inMode (fun t ht _ => hTgtGe14 t (le_trans hGeEnt (le_trans (Nat.le_succ _) ht)))
-    · exact relocCallUnit_progAllowed _ _ _ initUnitPC initCallPC (subBasePC + skel.entryOff) abortPC R.initP (hTgtGe14 _ hGeIC) (hTgtGe14 _ (le_trans hGeSub (Nat.le_add_right _ _))) (hTgtGe14 _ hGeAb) (fun t ht => hTgtGe14 t (le_trans hGeIU ht))
-    · exact skel.hProgAllowed subBasePC handleEntryPC childHaltPC (CE.AE.PE.midPrimHubPC 14) abortPC (hTgtGe14 _ hGeHE) (hTgtGe14 _ hGeCH) (hTgtGe14 _ (CE.AE.PE.hMidHubOff 14).1) (hTgtGe14 _ hGeAb) (fun t ht => hTgtGe14 t (le_trans hGeSub ht)) (fun t ht => hTgtGe14 t (le_trans (by decide : 14 ≤ 21) ht))
-    · have hFZ := hTgtGe14 fuelZeroPC (le_trans hGeCH (Nat.le_add_right _ _)); simp [ProgAllowed, InstrAllowed, pF1, hFZ]
-    · exact loadGQAtStageBankCode_progAllowed w j (handleEntryPC + 2) (fun t ht _ => hTgtGe14 t (le_trans hGeHE (le_trans (Nat.le_add_right _ 2) ht)))
-    · exact relocCallUnit_progAllowed _ _ _ handleUnitPC handleCallPC (subBasePC + skel.qRetOff) abortPC R.handleP (hTgtGe14 _ hGeHC) (hTgtGe14 _ (le_trans hGeSub (Nat.le_add_right _ _))) (hTgtGe14 _ hGeAb) (fun t ht => hTgtGe14 t (le_trans hGeHU ht))
-    · exact extractBoolBitCode_progAllowed (sBit j) childHaltPC rBit (hTgtGe14 _ (le_trans hGeCH (Nat.le_add_right _ _)))
-    · have hLF := hTgtGe14 loadFinPC hGeLF; simp [ProgAllowed, InstrAllowed, pBit, hLF]
+    · exact stageInCode_progAllowed w slotWords j.val (stageBank w j) (L.entryPC + 1) inMode (fun t ht _ => hTgt t (by omega))
+    · exact relocCallUnit_stage_progAllowed j hr₀ R.initP hTgt (by omega) (by omega) (by omega) (by omega)
+    · exact skel.hProgAllowed L.subBasePC L.handleEntryPC L.childHaltPC (CE.AE.PE.midPrimHubPC 14) L.abortPC
+        (hTgt _ (by omega)) (hTgt _ (by omega)) (hTgt _ (CE.AE.PE.hMidHubOff 14).1) (hTgt _ (by omega))
+        (fun t ht => hTgt t (by omega)) (fun t ht => hTgt t (by omega))
+    · simp [ProgAllowed, InstrAllowed, pF1, hTgt L.fuelZeroPC (by omega)]
+    · exact loadGQAtStageBankCode_progAllowed w j (L.handleEntryPC + 2) (fun t ht _ => hTgt t (by omega))
+    · exact relocCallUnit_stage_progAllowed j hr₀ R.handleP hTgt (by omega) (by omega) (by omega) (by omega)
+    · exact extractBoolBitCode_progAllowed (sBit j) L.childHaltPC rBit (hTgt _ (by omega))
+    · simp [ProgAllowed, InstrAllowed, pBit, hTgt L.loadFinPC (by omega)]
     · exact loadBoolForStageCode_progAllowed w j
-    · exact relocCallUnit_progAllowed _ _ _ finUnitPC finCallPC topHDonePC abortPC R.finishP (hTgtGe14 _ hGeFC) (hTgtGe14 _ hGeHD) (hTgtGe14 _ hGeAb) (fun t ht => hTgtGe14 t (le_trans hGeFU ht))
-    · exact coinQCallCode_progAllowed _ _ (hTgtGe14 _ (CE.hRawHubOff 14).1)
-    · exact coinQCallCode_progAllowed _ _ (hTgtGe14 _ (CE.hRawHubOff 14).1)
-    · exact coinQCallCode_progAllowed _ _ (hTgtGe14 _ (CE.hRawHubOff 14).1)
-    · exact canonBoolHaltCode_progAllowed w slotWords topHDonePC (hTgtGe14 _ (le_trans hGeHD (Nat.le_add_right _ _)))
-    · exact abortHaltCode_progAllowed w slotWords
-  intro rc; rw [hpEq]
-  exact singleHub_isQueryBoundP_one S₀ hw1 (by rw [bootPreBody_length, hDispLen]; exact hGeAb) (bootPreBody_progAllowed w prolPC hGeProl) hPostAllow false rc
+    · exact relocCallUnit_stage_progAllowed j hr₀ R.finishP hTgt (by omega) (by omega) (by omega) (by omega)
+    all_goals exact coinQCallCode_progAllowed _ _ (hTgt _ (CE.hRawHubOff 14).1)
+  have hQb := closeCoin_singleHub_qb (T_linked := T_linked) (q_prim := q_prim) (prolPC := L.prolPC)
+    (entryPC := L.entryPC) (subBasePC := L.subBasePC) (abortPC := L.abortPC) j hw1 prol skel
+    [ relocCallDispPC L.initUnitPC R.initP, relocCallDispPC L.handleUnitPC R.handleP, relocCallDispPC L.finUnitPC R.finishP ]
+    midBody (by omega) (by omega) (by omega) (by omega)
+    (fun t ht => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at ht; rcases ht with rfl | rfl | rfl
+      · have := (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.initUnitPC R.initP).1; omega
+      · have := (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.handleUnitPC R.handleP).1; omega
+      · have := (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.finUnitPC R.finishP).1; omega)
+    hMidAllow (by omega)
+  have hpEq : closeCoin1Prog CE j prol skel R hr₀ inMode qFuel q_prim =
+      constBootHeader w q_prim 0 0 0 ++ bootPreBody w L.prolPC ++
+      queryDispatchCode w (2 ^ w - 1) .one regALen regOutLen L.abortPC 8 ++
+      (primHubTailCode hrChain (hubBuf1Addr w) (hubBuf2Addr w) 8 14
+          (skel.mkRetTargets L.subBasePC ++ prol.mkRetTargets L.prolPC ++
+            [ relocCallDispPC L.initUnitPC R.initP, relocCallDispPC L.handleUnitPC R.handleP, relocCallDispPC L.finUnitPC R.finishP ]) L.abortPC ++
+        prol.mkCode L.prolPC L.entryPC 14 L.abortPC ++ midBody ++
+        canonBoolHaltCode w slotWords (L.abortPC - 8) ++ abortHaltCode w slotWords) := by
+    rw [show L.abortPC - 8 = L.topHDonePC by omega]; subst hL
+    dsimp only [closeCoin1Prog, closeCoin1ProgBody, midBody,
+      Coin1Layout.prolPC, Coin1Layout.entryPC, Coin1Layout.initUnitPC, Coin1Layout.subBasePC,
+      Coin1Layout.handleEntryPC, Coin1Layout.handleUnitPC, Coin1Layout.childHaltPC, Coin1Layout.fuelZeroPC,
+      Coin1Layout.loadFinPC, Coin1Layout.finUnitPC, Coin1Layout.initCallPC, Coin1Layout.handleCallPC,
+      Coin1Layout.finCallPC, Coin1Layout.topHDonePC, Coin1Layout.abortPC]
+    simp only [List.append_assoc]
+  intro rc; rw [hpEq]; exact hQb rc
 
-private theorem closeCoin1Prog_instrBits {ιP ι₀ ιG ιT : Type}
-    {Prim : OracleSpec ιP} {S₀ : OracleSpec ι₀} {G_in : OracleSpec ιG} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bS₀ : S₀.Domain → ℕ}
-    (CE : CoinTopEnv Prim bPrim S₀ bS₀) {ansG_in : G_in.Domain → ℕ} {n_in : ℕ} {qPredIn : G_in.Domain → Prop}
-    {Ctx In : Type} {r_A w slotWords : ℕ} {initP0 : Ctx → (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
+private theorem closeCoin1Prog_instrBits (CE : CoinTopEnv Prim bPrim S₀ bS₀)
+    {ansG_in : G_in.Domain → ℕ} {n_in : ℕ} {qPredIn : G_in.Domain → Prop}
     (j : Fin 8) (G_geom : BankGeom w slotWords)
     (prol : TopPrologue S₀ bS₀ .one clsPredOne (BitVec 256 × BitVec 256) Ctx 512 r_A w slotWords (j.val + 1) initP0 true)
     (skel : SubSkel r_A) (R : OracleRAMTransducer) (hr₀ : R.r ≤ 256)
@@ -4060,106 +4415,77 @@ private theorem closeCoin1Prog_instrBits {ιP ι₀ ιG ιT : Type}
       10000 * (R.initP.length + R.handleP.length + R.finishP.length) +
       500 * stageInCodeLen w inMode + 500 * (525 + 2 * (skel.numCallers + prol.numCallers)) + 30000
     ramProgramBits (closeCoin1Prog CE j prol skel R hr₀ inMode qFuel q_prim) + (BitCodec.encode false).length ≤ D_linked := by
-  intro D_linked; have hj8 := j.isLt
-  obtain ⟨uInit, huInit⟩ : ∃ u, u = stageUnitLen r_A j hr₀ R.initP := ⟨_, rfl⟩
-  obtain ⟨uHandle, huHandle⟩ : ∃ u, u = stageUnitLen r_A j hr₀ R.handleP := ⟨_, rfl⟩
-  obtain ⟨uFin, huFin⟩ : ∃ u, u = stageUnitLen r_A j hr₀ R.finishP := ⟨_, rfl⟩
-  rw [← huInit, ← huHandle, ← huFin] at hProgLenSmall
-  let cBase := skel.numCallers + prol.numCallers
-  let prolPC := 14 + (448 + 2 * (cBase + 3)); let entryPC := prolPC + prol.codeLen
-  let initUnitPC := entryPC + 1 + stageInCodeLen w inMode
-  let subBasePC := initUnitPC + uInit
-  let handleEntryPC := subBasePC + skel.codeLen; let handleUnitPC := handleEntryPC + 30
-  let childHaltPC := handleUnitPC + uHandle
-  let fuelZeroPC := childHaltPC + 6; let loadFinPC := childHaltPC + 7; let finUnitPC := loadFinPC + 4
-  let initCallPC := finUnitPC + uFin
-  let handleCallPC := initCallPC + 2; let finCallPC := handleCallPC + 2
-  let topHDonePC := finCallPC + 2; let abortPC := topHDonePC + 8
-  let retTargets := skel.mkRetTargets subBasePC ++ prol.mkRetTargets prolPC ++
-    [ relocCallDispPC initUnitPC R.initP, relocCallDispPC handleUnitPC R.handleP, relocCallDispPC finUnitPC R.finishP ]
-  have hAllPC : abortPC + 15 < immCapC := by
-    dsimp only [abortPC, topHDonePC, finCallPC, handleCallPC, initCallPC, finUnitPC, loadFinPC, childHaltPC,
-      handleUnitPC, handleEntryPC, subBasePC, initUnitPC, entryPC, prolPC, cBase]; omega
+  intro D_linked
+  obtain ⟨L, hL⟩ : ∃ L : Coin1Layout, L = ⟨skel.numCallers + prol.numCallers, prol.codeLen, skel.codeLen,
+      stageInCodeLen w inMode, stageUnitLen r_A j hr₀ R.initP, stageUnitLen r_A j hr₀ R.handleP,
+      stageUnitLen r_A j hr₀ R.finishP⟩ := ⟨_, rfl⟩
+  have hLF : L.cBase = skel.numCallers + prol.numCallers ∧ L.prolLen = prol.codeLen ∧
+      L.skelLen = skel.codeLen ∧ L.stgInLen = stageInCodeLen w inMode ∧
+      L.uInit = stageUnitLen r_A j hr₀ R.initP ∧ L.uHandle = stageUnitLen r_A j hr₀ R.handleP ∧
+      L.uFin = stageUnitLen r_A j hr₀ R.finishP := by subst hL; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  obtain ⟨hcB, hpL, hsL, hsiL, huInit, huHandle, huFin⟩ := hLF
+  obtain ⟨hProl, hEntry, hInitUnit, hSubBase, hHandleEntry, hHandleUnit, hChildHalt, hFuelZero,
+    hLoadFin, hFinUnit, hInitCall, hHandleCall, hFinCall, hTopHDone, hAbort⟩ := L.pcEqs
+  let retTargets := skel.mkRetTargets L.subBasePC ++ prol.mkRetTargets L.prolPC ++
+    [ relocCallDispPC L.initUnitPC R.initP, relocCallDispPC L.handleUnitPC R.handleP, relocCallDispPC L.finUnitPC R.finishP ]
+  have hAllPC : L.abortPC + 15 < immCapC := by omega
   have hEO := skel.hEntryOff; have hQO := skel.hQRetOff
   have h2_64_imm : 2 ^ 64 ≤ immCapC := by unfold immCapC; decide
   have hMidSm : CE.AE.PE.midPrimHubPC 14 < immCapC := lt_of_lt_of_le (by have := CE.AE.PE.hMidHubOff 14; omega) h2_64_imm
   have hRawSm : CE.rawPrimHubPC 14 < immCapC := lt_of_lt_of_le (by have := CE.hRawHubOff 14; omega) h2_64_imm
-  have hRetLen : retTargets.length = cBase + 3 := by simp [retTargets, skel.hRetLen, prol.hRetLen, cBase]; omega
-  have hRetAllSm : ∀ t ∈ retTargets, t < immCapC := fun t ht => by
-    have b0 := relocCallDispPC_bounds (r_A := r_A) j hr₀ initUnitPC R.initP
-    have b1 := relocCallDispPC_bounds (r_A := r_A) j hr₀ handleUnitPC R.handleP
-    have b2 := relocCallDispPC_bounds (r_A := r_A) j hr₀ finUnitPC R.finishP
-    dsimp [retTargets] at ht; simp only [List.mem_append] at ht; rcases ht with (ht1 | ht2) | ht3
-    · have := (skel.hRetBounds subBasePC t ht1).2; omega
-    · have := (prol.hRetBounds prolPC t ht2).2; omega
-    · simp only [List.mem_cons, List.not_mem_nil, or_false] at ht3; rcases ht3 with rfl | rfl | rfl <;> omega
+  have hRetLen : retTargets.length = L.cBase + 3 := by simp [retTargets, skel.hRetLen, prol.hRetLen, hcB]; omega
+  have hRetAllSm : ∀ t ∈ retTargets, t < immCapC :=
+    topRetTargets_lt prol skel (by omega) (by omega) fun t ht => by
+      have b0 := relocCallDispPC_bounds (r_A := r_A) j hr₀ L.initUnitPC R.initP
+      have b1 := relocCallDispPC_bounds (r_A := r_A) j hr₀ L.handleUnitPC R.handleP
+      have b2 := relocCallDispPC_bounds (r_A := r_A) j hr₀ L.finUnitPC R.finishP
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at ht; rcases ht with rfl | rfl | rfl <;> omega
   obtain ⟨p, hpDef⟩ : ∃ p, p = closeCoin1ProgBody CE j prol skel R hr₀ inMode qFuel q_prim
-      cBase prolPC entryPC initUnitPC subBasePC handleEntryPC handleUnitPC childHaltPC
-      fuelZeroPC loadFinPC finUnitPC initCallPC handleCallPC finCallPC topHDonePC abortPC retTargets := ⟨_, rfl⟩
+      L.cBase L.prolPC L.entryPC L.initUnitPC L.subBasePC L.handleEntryPC L.handleUnitPC L.childHaltPC
+      L.fuelZeroPC L.loadFinPC L.finUnitPC L.initCallPC L.handleCallPC L.finCallPC L.topHDonePC L.abortPC retTargets := ⟨_, rfl⟩
   have hDispLen : queryDispatchLen .one = 6 := rfl
-  have hpLen : p.length = abortPC + 3 := by
+  have hpLen : p.length = L.abortPC + 3 := by
     rw [hpDef]; unfold closeCoin1ProgBody
     simp only [List.length_append, constBootHeader_length, bootPreBody_length, queryDispatchCode_length, hDispLen,
-      primHubTailCode_length, hRetLen, prol.hCodeLen, stageInCode_length, relocCallUnit_stage_length, ← huInit, ← huHandle, ← huFin, skel.hCodeLen,
+      primHubTailCode_length, hRetLen, prol.hCodeLen, stageInCode_length, relocCallUnit_stage_length, skel.hCodeLen,
       loadGQAtStageBankCode_length, extractBoolBitCode_length, loadBoolForStageCode_length, coinQCallCode_length,
       canonBoolHaltCode_length, abortHaltCode_length, List.length_cons, List.length_nil]
-    dsimp only [abortPC, topHDonePC, finCallPC, handleCallPC, initCallPC, finUnitPC, loadFinPC, childHaltPC,
-      handleUnitPC, handleEntryPC, subBasePC, initUnitPC, entryPC, prolPC, cBase]; omega
-  have hNfbReg := natFieldBits_linkRegs_rChain_le r_A
-  have hNfbLen : natFieldBits p.length ≤ 392 := le_trans (natFieldBits_le_of_lt_pow (by omega : p.length < immCapC)) (by decide)
-  have hStgBkEndC : stageBank w j + bankSz w < immCapC := by
-    unfold stageBank; have h1 := G_geom.bank_lt_immCap (by omega : 4 + j.val + 1 ≤ 15); rw [Nat.add_mul, Nat.one_mul] at h1; exact h1
+    omega
   have c0 : (0 : ℕ) < immCapC := by unfold immCapC; decide
   have rsF1 : RegSmall (sFuel1 (r_A := r_A) j) = true := regSmall_fR_chain _
   have rsBit : RegSmall (sBit (r_A := r_A) j) = true := regSmall_fR_chain _
-  have sPfx := coinTopPrefix_sum_le (q_prim := q_prim) (prolPC := prolPC) (entryPC := entryPC)
-    (abortPC := abortPC) (retTargets := retTargets) G_geom prol (by omega) (by omega) (by omega) hRetAllSm (by omega) (by omega)
-  have sIn := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
-    (p₁ := [ .const (sFuel1 (r_A := r_A) j) qFuel ]) (p₂ := stageInCode w slotWords j.val (stageBank w j) (entryPC + 1) inMode)
-    (by simp [ProgSmallC, InstrSmallC, rsF1, S.hQFuelSmall])
-    (stageInCode_progSmallC (r_A := r_A) (basePC := entryPC + 1) G_geom (le_of_lt hj8) inMode hStgBkEndC (by rw [stageInCode_length]; omega) (by cases inMode <;> exact S.hInSmall)))
-  have sUInit := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.initP (unitPC := initUnitPC) (callPC := initCallPC) (exitPC := subBasePC + skel.entryOff) (abortPC := abortPC) (by omega) (by omega) (by omega) (by omega)
-  have sSkel := skel.hInstrBits subBasePC handleEntryPC childHaltPC (CE.AE.PE.midPrimHubPC 14) abortPC (by omega) (by omega) (by omega) hMidSm (by omega)
-  have sHE := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
-    (p₁ := [ .branch (.eq (sFuel1 (r_A := r_A) j) regZero) fuelZeroPC, .bin .sub (sFuel1 j) (sFuel1 j) regOne ])
-    (p₂ := loadGQAtStageBankCode w j (handleEntryPC + 2))
-    (by simp [ProgSmallC, InstrSmallC, regSmall_sys, rsF1, show fuelZeroPC < immCapC by omega])
-    (loadGQAtStageBankCode_progSmallC j (handleEntryPC + 2) G_geom (by omega)))
-  have sUHandle := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.handleP (unitPC := handleUnitPC) (callPC := handleCallPC) (exitPC := subBasePC + skel.qRetOff) (abortPC := abortPC) (by omega) (by omega) (by omega) (by omega)
-  have sCH := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
-    (p₁ := extractBoolBitCode (sBit (r_A := r_A) j) childHaltPC) (p₂ := [ .jump loadFinPC, .const (sBit j) 0 ])
-    (extractBoolBitCode_progSmallC (sBit j) childHaltPC rsBit (by omega))
-    (by simp [ProgSmallC, InstrSmallC, rsBit, show loadFinPC < immCapC by omega, c0]))
+  have sPfx := topPrefix_sum_le (q_prim := q_prim) (q_chal := 0) (prolPC := L.prolPC) (nextPC := L.entryPC)
+    (afterDPC := 14) (abortPC := L.abortPC) (retTargets := retTargets) G_geom prol (by decide) (by decide) (by omega) (by omega) (by omega) hRetAllSm (by omega) (by omega)
+  have sIn := stageIn_with_consts_sum_le (r_A := r_A) (basePC := L.entryPC + 1) j G_geom inMode
+    [ .const (sFuel1 j) qFuel ] (by simp [ProgSmallC, InstrSmallC, rsF1, S.hQFuelSmall]) (by omega) S.hInSmall
+  have sUInit := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.initP (unitPC := L.initUnitPC) (callPC := L.initCallPC) (exitPC := L.subBasePC + skel.entryOff) (abortPC := L.abortPC) (by omega) (by omega) (by omega) (by omega)
+  have sSkel := skel.hInstrBits L.subBasePC L.handleEntryPC L.childHaltPC (CE.AE.PE.midPrimHubPC 14) L.abortPC (by omega) (by omega) (by omega) hMidSm (by omega)
+  have sHE := loadGQ_with_hdr_sum_le (r_A := r_A) (basePC := L.handleEntryPC + 2) j G_geom
+    [ .branch (.eq (sFuel1 j) regZero) L.fuelZeroPC, .bin .sub (sFuel1 j) (sFuel1 j) regOne ]
+    (by simp [ProgSmallC, InstrSmallC, regSmall_sys, rsF1, show L.fuelZeroPC < immCapC by omega]) (by omega)
+  have sUHandle := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.handleP (unitPC := L.handleUnitPC) (callPC := L.handleCallPC) (exitPC := L.subBasePC + skel.qRetOff) (abortPC := L.abortPC) (by omega) (by omega) (by omega) (by omega)
+  have sCH := extractBool_with_tail_sum_le (r_A := r_A) (basePC := L.childHaltPC) j
+    [ .jump L.loadFinPC, .const (sBit j) 0 ]
+    (by simp [ProgSmallC, InstrSmallC, rsBit, show L.loadFinPC < immCapC by omega, c0]) (by omega)
   have sLB := ramInstrBits_sum_le_of_progSmallC (loadBoolForStageCode_progSmallC (r_A := r_A) j G_geom)
-  have sUFin := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.finishP (unitPC := finUnitPC) (callPC := finCallPC) (exitPC := topHDonePC) (abortPC := abortPC) (by omega) (by omega) (by omega) (by omega)
-  have sCalls : ((coinQCallCode (r_A := r_A) (cBase + 0) (CE.rawPrimHubPC 14) ++ coinQCallCode (cBase + 1) (CE.rawPrimHubPC 14) ++ coinQCallCode (cBase + 2) (CE.rawPrimHubPC 14)).map ramInstrBits).sum ≤ 500 * 6 := by
-    have mk := fun (k : ℕ) (hk : k < 3) => ramInstrBits_sum_le_of_progSmallC (coinQCallCode_progSmallC (r_A := r_A) (callerID := cBase + k) (lt_of_lt_of_le (by omega) h2_64_imm) hRawSm)
-    have h0 := mk 0 (by decide); have h1 := mk 1 (by decide); have h2 := mk 2 (by decide)
-    simp only [List.map_append, List.sum_append, coinQCallCode_length] at h0 h1 h2 ⊢; omega
-  have sHalt := ramInstrBits_sum_le_of_progSmallC (canonBoolHaltCode_progSmallC (r_A := r_A) (basePC := topHDonePC) G_geom (by omega))
-  have sAb := ramInstrBits_sum_le_of_progSmallC (abortHaltCode_progSmallC (r_A := r_A) G_geom)
-  simp only [List.length_append, stageInCode_length, loadGQAtStageBankCode_length, extractBoolBitCode_length,
-    loadBoolForStageCode_length, canonBoolHaltCode_length, abortHaltCode_length, List.length_cons, List.length_nil] at sIn sHE sCH sLB sHalt sAb
+  have sUFin := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.finishP (unitPC := L.finUnitPC) (callPC := L.finCallPC) (exitPC := L.topHDonePC) (abortPC := L.abortPC) (by omega) (by omega) (by omega) (by omega)
+  have sCalls := coinQCalls3_sum_le (r_A := r_A) (c0 := L.cBase + 0) (c1 := L.cBase + 1) (c2 := L.cBase + 2)
+    (rawPC := CE.rawPrimHubPC 14) (lt_of_lt_of_le (by omega) h2_64_imm) (lt_of_lt_of_le (by omega) h2_64_imm)
+    (lt_of_lt_of_le (by omega) h2_64_imm) hRawSm
+  have sEnd := topEnd_sum_le (r_A := r_A) (topHDonePC := L.topHDonePC) G_geom (by omega)
+  simp only [loadBoolForStageCode_length, List.length_cons, List.length_nil] at sIn sHE sCH sLB
   have hMapSum : (p.map ramInstrBits).sum ≤
-      500 * (462 + 2 * (cBase + 3)) + prol.instrBitsBound + 500 * (1 + stageInCodeLen w inMode) +
+      500 * (462 + 2 * (L.cBase + 3)) + prol.instrBitsBound + 500 * (1 + stageInCodeLen w inMode) +
       (ramProgramBits R.initP + 10000 * R.initP.length + 1000) + skel.instrBitsBound +
       500 * 30 + (ramProgramBits R.handleP + 10000 * R.handleP.length + 1000) + 500 * 7 + 500 * 4 +
-      (ramProgramBits R.finishP + 10000 * R.finishP.length + 1000) + 500 * 6 + 500 * 8 + 500 * 3 := by
+      (ramProgramBits R.finishP + 10000 * R.finishP.length + 1000) + 500 * 6 + 500 * 11 := by
     rw [hpDef]; unfold closeCoin1ProgBody
-    have hSum := map_sum_append_le ramInstrBits (map_sum_append_le ramInstrBits (map_sum_append_le ramInstrBits
-      (map_sum_append_le ramInstrBits (map_sum_append_le ramInstrBits (map_sum_append_le ramInstrBits
-      (map_sum_append_le ramInstrBits (map_sum_append_le ramInstrBits (map_sum_append_le ramInstrBits
-      (map_sum_append_le ramInstrBits (map_sum_append_le ramInstrBits sPfx sIn) sUInit) sSkel) sHE)
-      sUHandle) sCH) sLB) sUFin) sCalls) sHalt) sAb
-    rw [hRetLen] at hSum; omega
-  have hpEqC1 : closeCoin1Prog CE j prol skel R hr₀ inMode qFuel q_prim = p := by
-    rw [hpDef]; dsimp only [closeCoin1Prog, cBase, prolPC, entryPC, initUnitPC, subBasePC, handleEntryPC,
-      handleUnitPC, childHaltPC, fuelZeroPC, loadFinPC, finUnitPC, initCallPC, handleCallPC, finCallPC,
-      topHDonePC, abortPC, retTargets]
-    rw [← huInit, ← huHandle, ← huFin]
-  rw [hpEqC1]; unfold ramProgramBits; dsimp only [D_linked]
-  have hEncFalse : (BitCodec.encode false).length = 1 := rfl; rw [hEncFalse]
-  clear * - hNfbReg hNfbLen hMapSum; dsimp only [cBase] at hMapSum; omega
+    simp only [List.map_append, List.sum_append, hDispLen] at sPfx sIn sHE sCH sCalls sEnd ⊢; rw [hRetLen] at sPfx; omega
+  rw [show closeCoin1Prog CE j prol skel R hr₀ inMode qFuel q_prim = p by rw [hpDef]; subst hL; rfl]
+  exact le_trans (ramProgramBits_linkRegs_le (by omega : p.length < immCapC) hMapSum)
+    (by dsimp only [D_linked]; clear * - hcB; omega)
+
+end Coin1LayoutHelpers
 
 /-- **`closeCoin1`:** links any `TopPrologue` + outer 1-stage `Prim`-only distinguisher `R` +
 `depth ≤ 7` `AdvSub` family (`coinTopEnv_l2` or `coinTopEnv_l3`) into a single-hub `CapMode.one`
@@ -4233,240 +4559,210 @@ theorem closeCoin1_prog_at15 {ιP ι₀ ιG ιT : Type}
           ambCoinEval1 CE.liftCoin R w RAMMacros.none ws (sub o).comp (toIn o rc) qFuel)) := by
   intro cBase cInit cStep cFin T_linked D_linked p₀ g₀
   have hw1 : 1 ≤ w := by have := G_geom.hw_lo; omega
-  have hj8 := j.isLt; have hSF := G_geom.hSlot_fit; have hBank4 := G_geom.bank_ge_four
+  have hj8 := j.isLt; have hBank4 := G_geom.bank_ge_four
   have hPow64 : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) G_geom.hw_lo
-  let hubTailLen := 448 + 2 * (cBase + 3); let prolPC := 14 + hubTailLen
-  let entryPC := prolPC + prol.codeLen; let initUnitPC := entryPC + 1 + stageInCodeLen w inMode
-  let uInit := stageUnitLen r_A j hr₀ R.initP; let subBasePC := initUnitPC + uInit
-  let handleEntryPC := subBasePC + skel.codeLen; let handleUnitPC := handleEntryPC + 30
-  let uHandle := stageUnitLen r_A j hr₀ R.handleP; let childHaltPC := handleUnitPC + uHandle
-  let fuelZeroPC := childHaltPC + 6; let loadFinPC := childHaltPC + 7; let finUnitPC := loadFinPC + 4
-  let uFin := stageUnitLen r_A j hr₀ R.finishP; let initCallPC := finUnitPC + uFin
-  let handleCallPC := initCallPC + 2; let finCallPC := handleCallPC + 2
-  let topHDonePC := finCallPC + 2; let abortPC := topHDonePC + 8
-  let retTargets := skel.mkRetTargets subBasePC ++ prol.mkRetTargets prolPC ++
-    [ relocCallDispPC initUnitPC R.initP, relocCallDispPC handleUnitPC R.handleP, relocCallDispPC finUnitPC R.finishP ]
+  obtain ⟨L, hL⟩ : ∃ L : Coin1Layout, L = ⟨cBase, prol.codeLen, skel.codeLen, stageInCodeLen w inMode,
+      stageUnitLen r_A j hr₀ R.initP, stageUnitLen r_A j hr₀ R.handleP, stageUnitLen r_A j hr₀ R.finishP⟩ := ⟨_, rfl⟩
+  have hLF : L.cBase = cBase ∧ L.prolLen = prol.codeLen ∧ L.skelLen = skel.codeLen ∧
+      L.stgInLen = stageInCodeLen w inMode ∧ L.uInit = stageUnitLen r_A j hr₀ R.initP ∧
+      L.uHandle = stageUnitLen r_A j hr₀ R.handleP ∧ L.uFin = stageUnitLen r_A j hr₀ R.finishP := by
+    subst hL; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  obtain ⟨hcB, hpL, hsL, hsiL, huInit, huHandle, huFin⟩ := hLF
+  let retTargets := skel.mkRetTargets L.subBasePC ++ prol.mkRetTargets L.prolPC ++
+    [ relocCallDispPC L.initUnitPC R.initP, relocCallDispPC L.handleUnitPC R.handleP, relocCallDispPC L.finUnitPC R.finishP ]
   have hSyn0 := closeCoin1Prog_queryBound CE j G_geom prol skel R hr₀ inMode qFuel q_prim T_linked
   have hDesc0 := closeCoin1Prog_instrBits CE j G_geom prol skel R hr₀ ws toIn inMode qFuel Q_init Q_step Q_fin S q_prim hCallersFit hProgLenSmall
-  obtain ⟨p, hpDef⟩ : ∃ p, p = closeCoin1Prog CE j prol skel R hr₀ inMode qFuel q_prim := ⟨_, rfl⟩
+  obtain ⟨p, hpDef⟩ : ∃ p, p = closeCoin1ProgBody CE j prol skel R hr₀ inMode qFuel q_prim
+      L.cBase L.prolPC L.entryPC L.initUnitPC L.subBasePC L.handleEntryPC L.handleUnitPC L.childHaltPC
+      L.fuelZeroPC L.loadFinPC L.finUnitPC L.initCallPC L.handleCallPC L.finCallPC L.topHDonePC L.abortPC retTargets := ⟨_, rfl⟩
+  have hpEq0 : p₀ = p := by rw [hpDef]; subst hL; rfl
   let g : (BitVec 256 × BitVec 256) → OracleComp (unifSpec + S₀) Bool :=
     fun rc => evalOracleRAM (spec := S₀) w RAMMacros.none p false T_linked rc
-  have hSynOne : ∀ rc, IsQueryBoundP (g rc) (fun q => q.isRight = true) q_prim := fun rc => by dsimp only [g]; rw [hpDef]; exact hSyn0 rc
-  have hDescLe : ramProgramBits p + (BitCodec.encode false).length ≤ D_linked := by rw [hpDef]; exact hDesc0
+  have hSynOne : ∀ rc, IsQueryBoundP (g rc) (fun q => q.isRight = true) q_prim := fun rc => by dsimp only [g]; rw [← hpEq0]; exact hSyn0 rc
+  have hDescLe : ramProgramBits p + (BitCodec.encode false).length ≤ D_linked := by rw [← hpEq0]; exact hDesc0
   have hDispLen : queryDispatchLen .one = 6 := rfl
-  have hRetLen : retTargets.length = cBase + 3 := by simp [retTargets, skel.hRetLen, prol.hRetLen, cBase]; omega
-  have hpBody : p = closeCoin1ProgBody CE j prol skel R hr₀ inMode qFuel q_prim
-      cBase prolPC entryPC initUnitPC subBasePC handleEntryPC handleUnitPC childHaltPC
-      fuelZeroPC loadFinPC finUnitPC initCallPC handleCallPC finCallPC topHDonePC abortPC retTargets := hpDef
-  have hProgR := progAt_of_eq_zero (hpBody.trans (coin1_reassoc_right _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _))
+  have hRetLen : retTargets.length = L.cBase + 3 := by simp [retTargets, skel.hRetLen, prol.hRetLen, hcB, cBase]; omega
+  have hProgR := progAt_of_eq_zero (hpDef.trans (coin1_reassoc_right _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _))
   obtain ⟨hPBoot, hR1⟩ := progAt_split_off 6 hProgR (by simp only [constBootHeader_length])
   obtain ⟨hPPre, hR2⟩ := progAt_split_off 8 hR1 (by simp only [bootPreBody_length])
   obtain ⟨hPDisp, hR3⟩ := progAt_split_off 14 hR2 (by simp only [queryDispatchCode_length, hDispLen])
-  obtain ⟨hPTail, hR4⟩ := progAt_split_off prolPC hR3 (by simp only [primHubTailCode_length, hRetLen]; rfl)
-  obtain ⟨hPProl, hR5⟩ := progAt_split_off entryPC hR4 (by simp only [prol.hCodeLen]; rfl)
-  obtain ⟨hPFuelC, hR6⟩ := progAt_split_off (entryPC + 1) hR5 rfl
-  obtain ⟨hPStgIn, hR7⟩ := progAt_split_off initUnitPC hR6 (by simp only [stageInCode_length]; rfl)
-  obtain ⟨hPUInit, hR8⟩ := progAt_split_off subBasePC hR7 (by simp only [relocCallUnit_stage_length]; rfl)
-  obtain ⟨hPSkel, hR9⟩ := progAt_split_off handleEntryPC hR8 (by simp only [skel.hCodeLen]; rfl)
-  obtain ⟨hPHEHdr, hR10⟩ := progAt_split_off (handleEntryPC + 2) hR9 rfl
-  obtain ⟨hPHELoad, hR11⟩ := progAt_split_off handleUnitPC hR10 (by simp only [loadGQAtStageBankCode_length]; rfl)
-  obtain ⟨hPUHandle, hR12⟩ := progAt_split_off childHaltPC hR11 (by simp only [relocCallUnit_stage_length]; rfl)
-  obtain ⟨hPCHExt, hR13⟩ := progAt_split_off (childHaltPC + 5) hR12 (by simp only [extractBoolBitCode_length])
-  obtain ⟨hPCHTail, hR14⟩ := progAt_split_off loadFinPC hR13 (by simp only [List.length_cons, List.length_nil]; rfl)
-  obtain ⟨hPLB, hR15⟩ := progAt_split_off finUnitPC hR14 (by simp only [loadBoolForStageCode_length]; rfl)
-  obtain ⟨hPUFin, hR16⟩ := progAt_split_off initCallPC hR15 (by simp only [relocCallUnit_stage_length]; rfl)
-  obtain ⟨hPCall0, hR17⟩ := progAt_split_off handleCallPC hR16 (by simp only [coinQCallCode_length]; rfl)
-  obtain ⟨hPCall1, hR18⟩ := progAt_split_off finCallPC hR17 (by simp only [coinQCallCode_length]; rfl)
-  obtain ⟨hPCall2, hR19⟩ := progAt_split_off topHDonePC hR18 (by simp only [coinQCallCode_length]; rfl)
-  obtain ⟨hPHalt, _⟩ := progAt_split_off abortPC hR19 (by simp only [canonBoolHaltCode_length]; rfl)
+  obtain ⟨hPTail, hR4⟩ := progAt_split_off L.prolPC hR3 (by simp only [primHubTailCode_length, hRetLen]; rfl)
+  obtain ⟨hPProl, hR5⟩ := progAt_split_off L.entryPC hR4 (by simp only [prol.hCodeLen, ← hpL]; rfl)
+  obtain ⟨hPFuelC, hR6⟩ := progAt_split_off (L.entryPC + 1) hR5 rfl
+  obtain ⟨hPStgIn, hR7⟩ := progAt_split_off L.initUnitPC hR6 (by simp only [stageInCode_length, ← hsiL]; rfl)
+  obtain ⟨hPUInit, hR8⟩ := progAt_split_off L.subBasePC hR7 (by simp only [relocCallUnit_stage_length, ← huInit]; rfl)
+  obtain ⟨hPSkel, hR9⟩ := progAt_split_off L.handleEntryPC hR8 (by simp only [skel.hCodeLen, ← hsL]; rfl)
+  obtain ⟨hPHEHdr, hR10⟩ := progAt_split_off (L.handleEntryPC + 2) hR9 rfl
+  obtain ⟨hPHELoad, hR11⟩ := progAt_split_off L.handleUnitPC hR10 (by simp only [loadGQAtStageBankCode_length]; rfl)
+  obtain ⟨hPUHandle, hR12⟩ := progAt_split_off L.childHaltPC hR11 (by simp only [relocCallUnit_stage_length, ← huHandle]; rfl)
+  obtain ⟨hPCHExt, hR13⟩ := progAt_split_off (L.childHaltPC + 5) hR12 (by simp only [extractBoolBitCode_length])
+  obtain ⟨hPCHTail, hR14⟩ := progAt_split_off L.loadFinPC hR13 (by simp only [List.length_cons, List.length_nil]; rfl)
+  obtain ⟨hPLB, hR15⟩ := progAt_split_off L.finUnitPC hR14 (by simp only [loadBoolForStageCode_length]; rfl)
+  obtain ⟨hPUFin, hR16⟩ := progAt_split_off L.initCallPC hR15 (by simp only [relocCallUnit_stage_length, ← huFin]; rfl)
+  obtain ⟨hPCall0, hR17⟩ := progAt_split_off L.handleCallPC hR16 (by simp only [coinQCallCode_length]; rfl)
+  obtain ⟨hPCall1, hR18⟩ := progAt_split_off L.finCallPC hR17 (by simp only [coinQCallCode_length]; rfl)
+  obtain ⟨hPCall2, hR19⟩ := progAt_split_off L.topHDonePC hR18 (by simp only [coinQCallCode_length]; rfl)
+  obtain ⟨hPHalt, _⟩ := progAt_split_off L.abortPC hR19 (by simp only [canonBoolHaltCode_length]; rfl)
   have hMode : ModeSpec .one S₀ w clsPredOne := modeSpec_one S₀ hw1
   have H_hub := mkTopHubCtx (T_linked := T_linked) G_geom (by decide) hPDisp hPTail
-    (by rw [hRetLen]; dsimp only [cBase]; exact lt_of_lt_of_le hCallersFit hPow64)
-  have hL12Len : (skel.mkRetTargets subBasePC ++ prol.mkRetTargets prolPC).length = cBase := by simp [skel.hRetLen, prol.hRetLen, cBase]
-  have hCal0Lt : cBase + 0 < retTargets.length := by rw [hRetLen]; omega
-  have hCal1Lt : cBase + 1 < retTargets.length := by rw [hRetLen]; omega
-  have hCal2Lt : cBase + 2 < retTargets.length := by rw [hRetLen]; omega
-  have hRet0 : retTargets[cBase + 0]'hCal0Lt = relocCallDispPC initUnitPC R.initP := getElem_append_tail hL12Len (by simp)
-  have hRet1 : retTargets[cBase + 1]'hCal1Lt = relocCallDispPC handleUnitPC R.handleP := getElem_append_tail hL12Len (by simp)
-  have hRet2 : retTargets[cBase + 2]'hCal2Lt = relocCallDispPC finUnitPC R.finishP := getElem_append_tail hL12Len (by simp)
-  let f : (BitVec 256 × BitVec 256) → OracleComp (unifSpec + S₀) Bool :=
-    fun rc => prol.comp rc >>= fun o => ambCoinEval1 CE.liftCoin R w RAMMacros.none ws (sub o).comp (toIn o rc) qFuel
+    (by rw [hRetLen, hcB]; dsimp only [cBase]; exact lt_of_lt_of_le hCallersFit hPow64)
+  have hL12Len : (skel.mkRetTargets L.subBasePC ++ prol.mkRetTargets L.prolPC).length = L.cBase := by
+    simp [skel.hRetLen, prol.hRetLen, hcB, cBase]
+  have hCal0Lt : L.cBase + 0 < retTargets.length := by rw [hRetLen]; omega
+  have hCal1Lt : L.cBase + 1 < retTargets.length := by rw [hRetLen]; omega
+  have hCal2Lt : L.cBase + 2 < retTargets.length := by rw [hRetLen]; omega
+  have hRet0 : retTargets[L.cBase + 0]'hCal0Lt = relocCallDispPC L.initUnitPC R.initP := getElem_append_tail hL12Len (by simp)
+  have hRet1 : retTargets[L.cBase + 1]'hCal1Lt = relocCallDispPC L.handleUnitPC R.handleP := getElem_append_tail hL12Len (by simp)
+  have hRet2 : retTargets[L.cBase + 2]'hCal2Lt = relocCallDispPC L.finUnitPC R.finishP := getElem_append_tail hL12Len (by simp)
+  let postRes := 1 + stageInStepBound w inMode + cInit + qFuel * (21 * n_in + cStep + 20) + cFin + 35
   have hMain : ∀ rc : BitVec 256 × BitVec 256,
       RAMPhaseHaltsStepAt S₀ w p T_linked q_prim (15 * bankSz w) bS₀ (fun s => ∀ a ∈ s, a < 15 * bankSz w)
         (fun out _ => ∃ y rem, BitCodec.decode (α := Bool) out = some (y, rem))
         (RAMSnapshot.empty (linkRegs rChain r_A)) (BitCodec.encode rc) ∧
-      eqOnAnsAt (spec := S₀) bS₀ (g rc) (f rc) := fun rc => by
-    have hEncRC : (BitCodec.encode rc).length = 512 := by rw [encode_prod_len, encode_bitvec_len, encode_bitvec_len]
-    have hB60 : 2 ^ 60 ≤ bankSz w := Nat.pow_le_pow_right (by decide) (by have := G_geom.hw_lo; omega)
-    let postRes := 1 + stageInStepBound w inMode + cInit + qFuel * (21 * n_in + cStep + 20) + cFin + 35
-    obtain ⟨c₀, c_prol, hLoad0, hsBoot, hGProl, hpcProl, hC0P, hC1P, hFRP, hFAP, hM0P, hMInP, hMAftP, hQP, hTP⟩ :=
-      bootHeaderAndPre_exec (spec := S₀) (maxTime := T_linked) G_geom hPBoot hPPre hFitQPrim (Nat.two_pow_pos w)
-        (BitCodec.encode rc) (by rw [hEncRC]; unfold Fits; exact lt_of_lt_of_le (by decide : 512 < 2 ^ 64) hPow64)
-        (by rw [hEncRC]; have := wordsFor_le_self w 512; omega) (by dsimp [T_linked, postRes]; omega)
-    let Rel_noQ : Option (List Bool × RAMCfg (linkRegs rChain r_A)) → Bool → Prop := fun o_L y =>
-      ∃ (out : List Bool) (c_end : RAMCfg (linkRegs rChain r_A)) (y' : Bool) (rem : List Bool),
-        o_L = some (out, c_end) ∧ c_end.time ≤ T_linked ∧ (∀ a ∈ c_end.touched, a < 15 * bankSz w) ∧
-        BitCodec.decode (α := Bool) out = some (y', rem) ∧ y' = y
-    have hCoupQB : CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) Rel_noQ q_prim 0
-        (simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w p T_linked c_prol))
-        (simulateQ (restrictAnsAt (spec := S₀) bS₀) (prol.comp rc) >>= fun o =>
-          simulateQ (restrictAnsAt (spec := S₀) bS₀) (ambCoinEval1 CE.liftCoin R w RAMMacros.none ws (sub o).comp (toIn o rc) qFuel)) := by
-      refine prol.exec hMode H_hub (by rw [skel.hRetLen]; exact hProlCaller.symm)
-        (by rw [skel.hRetLen]; simp only [List.length_cons, List.length_nil]; unfold Fits; exact lt_of_lt_of_le hCallersFit hPow64)
-        hPProl Rel_noQ postRes
-        (fun o => simulateQ (restrictAnsAt (spec := S₀) bS₀) (ambCoinEval1 CE.liftCoin R w RAMMacros.none ws (sub o).comp (toIn o rc) qFuel))
-        rc hEncRC q_prim 0 c_prol hGProl hpcProl hC0P hC1P hFRP hFAP (by rwa [hEncRC] at hM0P) hMInP (by rwa [hEncRC] at hMAftP) hQP
-        (by dsimp [T_linked, postRes]; omega)
-        fun o cap0' cap1' c_ent hGEnt hInitB hpcEnt hC0Ent hC1Ent hC1Le hSlot28 hTimeEnt _ => ?_
-      subst hC1Le
-      obtain ⟨hNumEq, hRetEq, _, hEntEq, hQREq, hMkEq⟩ := hSkelMatch o
-      let c_ent1 := RAMCfg.mk (entryPC + 1) (c_ent.data.set (sFuel1 j) qFuel) (c_ent.time + 1) c_ent.queries c_ent.touched
-      have hsF1 : ramExec (spec := S₀) w p T_linked c_ent = ramExec (spec := S₀) w p T_linked c_ent1 := by
-        simpa [c_ent1, hpcEnt] using exec_const (spec := S₀) c_ent (by rw [hpcEnt]; exact hPFuelC 0 (by simp)) S.hQFuelFit
-          (by dsimp [postRes] at hTimeEnt; omega)
-      have hGEnt1 : GlobalStateInv w c_ent1 := globalStateInv_of_single_fR hGEnt rfl rfl (Finset.Subset.refl _)
-      have hInitBJ : InitBelow w (initP0 o) j.val c_ent :=
-        ⟨hInitB.1, fun a ha1 ha2 => hInitB.2.1 a ha1 (lt_of_lt_of_le ha2 (Nat.mul_le_mul_right _ (by omega))),
-         fun i hi1 hi2 => hInitB.2.2 i hi1 (by omega)⟩
-      obtain ⟨c_si, hsSi, hGSi, hpcSi, _, _, _, hMemBankSi0, hMemOutSi, _, htSi, hFrSi⟩ :=
-        stageInCode_exec (spec := S₀) (maxTime := T_linked) (depth := j.val) j inMode G_geom
-          S.hInFits (by simpa using hPStgIn) c_ent1 rfl hGEnt1 (by dsimp [c_ent1]; dsimp [postRes] at hTimeEnt; omega)
-      dsimp only [c_ent1, RAMData.set] at hMemBankSi0
-      rw [S.hInSpec o rc c_ent hInitBJ (hSlot28 rfl)] at hMemBankSi0
-      have hSnap0Mem : ∀ k < bankSz w, c_ent1.data.mem (stageBank w j + k) = 0 := fun k hk =>
-        hInitB.2.1 _ (by unfold stageBank; have : 4 * bankSz w ≤ (4 + j.val) * bankSz w := Nat.mul_le_mul_right _ (by omega); omega)
-          (by unfold stageBank; have : (4 + j.val + 1) * bankSz w ≤ (4 + (j.val + 1)) * bankSz w := Nat.mul_le_mul_right _ (by omega); rw [Nat.add_mul, Nat.one_mul] at this; omega)
-      have hC0Si : c_si.data.regs (capReg 0) = cap0' :=
-        (hFrSi _ (by linker_not_mem)).trans ((set_regs_ne c_ent.data (by linker_ne)).trans hC0Ent)
-      have hC1Si : c_si.data.regs (capReg 1) = 0 :=
-        (hFrSi _ (by linker_not_mem)).trans ((set_regs_ne c_ent.data (by linker_ne)).trans hC1Ent)
-      have hRegsSi : ∀ idx : Fin R.r, c_si.data.regs (fR (embStage j hr₀ idx)) = (RAMSnapshot.empty R.r).data.regs idx := fun idx =>
-        (hFrSi _ (by linker_not_mem)).trans ((set_regs_ne c_ent.data (by linker_ne)).trans
-          (hInitB.2.2 (embStage j hr₀ idx) (by dsimp [embStage]; omega) (by have := idx.isLt; dsimp [embStage]; omega)))
-      let localInitInv : RAMCfg (linkRegs rChain r_A) → Prop := fun c =>
-        (∀ rg, IsSavedBelow j.val rg → c.data.regs rg = c_ent.data.regs rg) ∧
-        (∀ addr, IsSavedMemBelow w slotWords j.val addr → c.data.mem addr = c_ent.data.mem addr) ∧
-        c.data.regs (sFuel1 j) = qFuel
-      have hLSi : localInitInv c_si :=
-        ⟨fun rg hB => (hFrSi rg (by linker_savedB_not_mem (by omega), hB)).trans
-           (set_regs_ne c_ent.data (isSavedBelow_ne_high_fR hB _ (by dsimp [sFuel1]; omega) (by dsimp [sFuel1]; omega))),
-         fun addr hM => hMemOutSi addr (isSavedMemBelow_not_stageBank j le_rfl hM) (Or.inl (by
-           have hLt := isSavedMemBelow_not_highSlot (by omega) hM; unfold stageScratchSlot slotBase at hLt ⊢
-           have : (3 + 3 * j.val) * slotWords ≤ (4 + 3 * j.val) * slotWords := Nat.mul_le_mul_right _ (by omega); omega)),
-         (hFrSi _ (by linker_not_mem)).trans (set_regs_self c_ent.data (sFuel1 j) qFuel)⟩
-      obtain ⟨hIH, hIC, hIQ⟩ := S.hInit o rc; have hSubTB := hSubTime o
-      rw [hsF1, hsSi]; unfold ambCoinEval1; rw [simulateQ_bind]
-      refine coinPhase_exec CE S.hLawPrim j hr₀ R.initP Q_init G_geom hMode hCal0Lt hRet0 H_hub
-        (lt_of_lt_of_le (by omega : cBase + 0 < 2 ^ 64) hPow64) S.hSitesInit S.hTInitBank S.hwTInit
-        hPUInit hPCall0 Rel_noQ localInitInv (coinPhase_localPres_3 j)
-        ((sub o).timeBudget + qFuel * (21 * n_in + cStep + 20) + cFin + 30)
-        (fun x => simulateQ (restrictAnsAt (spec := S₀) bS₀)
-          (ambCoinHandleLoop CE.liftCoin w RAMMacros.none R.handleP (stepFuel w R.tStep R.tStepK ws.game) ws.game ws.cAOut
-            ((sub o).comp (ws.cAIn.decodeOut x.1)) qFuel x.2 >>= fun (b, snap₁) =>
-            CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin snap₁ (ws.cAOut.encode b)) >>=
-              fun (outBits, _) => pure (ws.cOut.decodeOut outBits)))
-        (fun aBits snap₀ cap0_0 c_sub hFits₀ hInv₀ hGSub ⟨hRSub, hMSub, hQFSub⟩ hC0Sub hC1Sub0 _ hpcSub _ _ _ _ hRegsSub hMemSub hTimeSub => ?_)
-        (ramDataFits_empty w R.r) hIH hIC hIQ hGSi hLSi hC0Si (by rw [hpcSi, stageInCode_length]) hRegsSi
-        (fun u hu => (hMemBankSi0 u hu).trans (writeWords_zero_congr (hSnap0Mem u hu)))
-        (by rw [hRetLen]; dsimp [c_ent1] at htSi; dsimp [postRes, cInit] at hTimeEnt ⊢; omega)
-      rw [Subsingleton.elim (ws.cAIn.decodeOut aBits) (),
-        ← foldSub_coin1_eq CE S o ((sub o).comp ()) ((sub o).hShort ()) qFuel snap₀ hInv₀, ← CE.hSimAmbEq]
-      let parentInv : (ℕ × RAMSnapshot R.r) → RAMCfg (linkRegs rChain r_A) → Prop := fun fs c =>
-        fs.1 ≤ qFuel ∧ RAMDataFits w fs.2.data ∧ Inv o fs.1 fs.2 ∧ c.data.regs (sFuel1 j) = fs.1 ∧
-        (∀ idx : Fin R.r, c.data.regs (fR (embStage j hr₀ idx)) = fs.2.data.regs idx) ∧
-        (∀ u < bankSz w, c.data.mem (stageBank w j + u) = fs.2.data.mem u)
-      let parentReserve : (ℕ × RAMSnapshot R.r) → ℕ := fun fs => fs.1 * (21 * n_in + cStep + 20) + cFin + 30
-      have H_sub : HubCtx hrChain w T_linked abortPC 8 .one (hubBuf1Addr w) (hubBuf2Addr w) (bankSz w)
-          ((sub o).mkRetTargets subBasePC ++ (prol.mkRetTargets prolPC ++
-            [ relocCallDispPC initUnitPC R.initP, relocCallDispPC handleUnitPC R.handleP, relocCallDispPC finUnitPC R.finishP ])) abortPC p := by
-        rw [hRetEq, ← List.append_assoc]; exact H_hub
-      refine (sub o).exec hMode H_sub
-        (by rw [hNumEq, List.length_append, prol.hRetLen]; simp only [List.length_cons, List.length_nil]; exact lt_of_lt_of_le hCallersFit hPow64)
-        (hMkEq.symm ▸ hPSkel) Rel_noQ parentReserve parentInv
-        (fun ⟨hFL, hFD, hIv, hQF1, hRg1, hBm1⟩ hAbv hMemAbv =>
-          ⟨hFL, hFD, hIv, (hAbv (sFuel1 j) (isSavedAbove_sReg j (by omega) (by omega))).trans hQF1,
-           fun idx => (hAbv _ (isSavedAbove_embStage j hr₀ idx)).trans (hRg1 idx),
-           fun u hu => (hMemAbv _ (isSavedMemAbove_stageBank j hu)).trans (hBm1 u hu)⟩)
-        _ _
-        (fun gq ⟨fuel, snap⟩ cap0_u cap1_u bRem _ c_up K_after hGQPred hGQLen hGUp
-            ⟨hFL, hFitsSn, hInvSn, hQFUp, hRgUp, hBmUp⟩ hC0Up hC1Up hpcUp hOPUp hOLUp hUnpUp hTimeUp _ hResume => ?_)
-        (fun b ⟨fuel, snap⟩ cap0_d cap1_d _ c_done hGDone ⟨_, hFitsSn, hInvSn, _, hRgD, hBmD⟩
-            hC0D _ hpcD _ hIcoD hDecD hTimeD _ => ?_)
-        () (qFuel, snap₀) cap0_0 0 c_sub hGSub (initBelow_of_saved j (S.hInitP0Pres o) hInitB hRSub hMSub)
-        ⟨le_rfl, hFits₀, hInv₀, hQFSub, hRegsSub, hMemSub⟩ hC0Sub (hC1Sub0.trans hC1Si)
-        (by rw [hpcSub, hEntEq]) (by rw [hSubAIn0 o]; rfl) (by dsimp [parentReserve]; omega)
-      · dsimp only at hFL hFitsSn hInvSn hQFUp hRgUp hBmUp hTimeUp ⊢
-        cases fuel with
-        | zero =>
-            let c_fz := RAMCfg.mk fuelZeroPC c_up.data (c_up.time + 1) c_up.queries c_up.touched
-            let c_lf := RAMCfg.mk loadFinPC (c_fz.data.set (sBit j) 0) (c_fz.time + 1) c_fz.queries c_fz.touched
-            have hsBrZ : ramExec (spec := S₀) w p T_linked c_up = ramExec (spec := S₀) w p T_linked c_fz := by
-              simpa [c_fz, hpcUp] using exec_branch_eq_true (spec := S₀) c_up (by rw [hpcUp]; exact hPHEHdr 0 (by simp))
-                (by rw [hQFUp, hGUp.hZero]) (by dsimp [parentReserve] at hTimeUp; omega)
-            have hsSetZ : ramExec (spec := S₀) w p T_linked c_fz = ramExec (spec := S₀) w p T_linked c_lf :=
-              exec_const c_fz (hPCHTail 1 (by simp)) (Nat.two_pow_pos w) (by dsimp [c_fz, parentReserve] at hTimeUp ⊢; omega)
-            obtain ⟨hFH, hFC, hFQ⟩ := S.hFin o 0 snap hInvSn false
-            rw [hsBrZ, hsSetZ]; intro hB0 _
-            exact coinFinAndHalt_exec_at15 CE S.hLawPrim j hr₀ R.finishP Q_fin ws.cOut.decodeOut S.hOutDec G_geom hMode
-              hCal2Lt hRet2 H_hub (lt_of_lt_of_le (by omega : cBase + 2 < 2 ^ 64) hPow64) S.hSitesFin S.hTFinBank S.hwTFin
-              hPLB hPUFin hPCall2 hPHalt false c_lf hFitsSn hFH hFC hFQ (globalStateInv_of_single_fR hGUp rfl rfl (Finset.Subset.refl _))
-              rfl ((set_regs_ne c_up.data (by linker_ne)).trans hC0Up) (set_regs_self c_up.data (sBit j) 0)
-              (fun idx => (set_regs_ne c_up.data (by linker_ne)).trans (hRgUp idx)) hBmUp
-              (by rw [hRetLen]; dsimp [c_lf, c_fz, parentReserve, cFin] at hTimeUp ⊢; omega) hB0 (isQueryBoundP_false_cls1 _)
-        | succ fuel' =>
-            have hFMul : (fuel' + 1) * (21 * n_in + cStep + 20) = fuel' * (21 * n_in + cStep + 20) + (21 * n_in + cStep + 20) := by ring
-            obtain ⟨c_hl, hsLGQ, hGHl, hpcHl, hMemBankHl, hMemSavedHl, hqHl, htHl, hFuelHl, hRegSavedHl, hFrHl⟩ :=
-              coin_decFuel_loadGQ (spec := S₀) (maxTime := T_linked) j ⟨16 + 12 * j.val, by unfold rChain; omega⟩ (by dsimp; omega) (by dsimp; omega)
-                fuel' (by have := S.hQFuelFit; unfold Fits at *; omega) (BitCodec.encode gq) G_geom hPHEHdr hPHELoad
-                c_up hpcUp hGUp hQFUp hOPUp hOLUp hUnpUp (by have := S.hFitIn; unfold Fits at *; omega)
-                (le_trans (wordsFor_mono w hGQLen) S.hSlotIn) (by dsimp [parentReserve] at hTimeUp; omega)
-            obtain ⟨hSH, hSC, hSQ⟩ := S.hStep o fuel' snap hInvSn gq hGQLen hGQPred; rw [S.hGameEnc gq] at hSH hSC hSQ
-            have hTStepLe := stepFuel_le_tStep w R.tStep R.tStepK ws.game gq
-            have hC1Hl : c_hl.data.regs (capReg 1) = cap1_u := (hFrHl _ (by linker_ne) (by linker_not_mem)).trans hC1Up
-            rw [hsLGQ]; intro hB0 _; rw [S.hGameEnc gq] at hB0 ⊢
-            refine (coinPhase_exec CE S.hLawPrim j hr₀ R.handleP Q_step G_geom hMode hCal1Lt hRet1 H_hub
-              (lt_of_lt_of_le (by omega : cBase + 1 < 2 ^ 64) hPow64) S.hSitesHandle (le_trans hTStepLe S.hTStepBank)
-              (lt_of_le_of_lt (Nat.mul_le_mul_left w hTStepLe) S.hwTStep) hPUHandle hPCall1 Rel_noQ
-              (fun c => (∀ rg, IsSavedBelow j.val rg → c.data.regs rg = c_up.data.regs rg) ∧
-                (∀ addr, IsSavedMemBelow w slotWords j.val addr → c.data.mem addr = c_up.data.mem addr) ∧ c.data.regs (sFuel1 j) = fuel')
-              (coinPhase_localPres_3 j) (bRem + (fuel' * (21 * n_in + cStep + 20) + cFin + 30)) _
-              (fun outBits snap' cap0_r c_ex hFits' ⟨hOutLen, hPairEnc, hInv'⟩ hGEx ⟨hREx, hMEx, hQFEx⟩ hC0Ex hC1Ex0 hQLeEx0 hpcEx
-                  ⟨hALEx, _⟩ hAPLoEx hAPHiEx hUnpEx hRegsEx hMemEx hTimeEx => by
-                have hSh := shortAnsAt_of_pair_encode_append hOutLen hPairEnc
-                simp only [hSh, ↓reduceDIte]; intro hB0' _
-                exact hResume ⟨ws.game.decR gq outBits, hSh⟩ outBits (fuel', snap') cap0_r cap1_u (c_ex.queries - c_up.queries) c_ex
-                  hPairEnc hOutLen hGEx ⟨by omega, hFits', hInv', hQFEx, hRegsEx, hMemEx⟩ hC0Ex (hC1Ex0.trans hC1Hl)
-                  (by rw [hpcEx, hQREq]) hALEx hUnpEx hAPLoEx (Or.inl (le_trans hAPHiEx (stageBank_end j))) hREx hMEx
-                  (by dsimp [parentReserve]; omega) (by omega) hB0' (isQueryBoundP_mono_nat (isQueryBoundP_false_cls1 _) (Nat.zero_le cap1_u)))
-              hFitsSn hSH hSC hSQ hGHl ⟨hRegSavedHl, hMemSavedHl, hFuelHl⟩
-              ((hFrHl _ (by linker_ne) (by linker_not_mem)).trans hC0Up) hpcHl
-              (fun idx => (hFrHl _ (by linker_ne) (by linker_not_mem)).trans (hRgUp idx))
-              (fun u hu => (hMemBankHl u hu).trans (writeWords_zero_congr (hBmUp u hu)))
-              (by have hCP : coinPhaseCost w (retTargets.length - 1) (stepFuel w R.tStep R.tStepK ws.game gq) Q_step ≤ cStep := by
-                    rw [hRetLen]; dsimp [cStep, coinPhaseCost]; omega
-                  dsimp [parentReserve] at hTimeUp; omega)) hB0 (isQueryBoundP_false_cls1 _)
-      · dsimp only at hFitsSn hInvSn hRgD hBmD hTimeD ⊢
-        obtain ⟨c_ext, hsExt, hpcExt, hBitExt, hFrExt, hMemExt, _, hTcZ, hTcSub, htExt⟩ :=
-          extractBoolBitCode_exec (spec := S₀) (maxTime := T_linked) (regBit := sBit j) hw1
-            (sysReg_ne_fR 0 (by decide) _) (sysReg_ne_fR 1 (by decide) _) (sysReg_ne_fR 10 (by decide) _) (sysReg_ne_fR 11 (by decide) _)
-            hPCHExt c_done hpcD hGDone.hZero hGDone.hOne (by dsimp [parentReserve] at hTimeD; omega)
-        rw [hDecD] at hBitExt
-        let c_lf := RAMCfg.mk loadFinPC c_ext.data (c_ext.time + 1) c_ext.queries c_ext.touched
-        have hsJmp : ramExec (spec := S₀) w p T_linked c_ext = ramExec (spec := S₀) w p T_linked c_lf := by
-          simpa [c_lf, hpcExt] using exec_jump (spec := S₀) c_ext (by rw [hpcExt]; exact hPCHTail 0 (by simp)) (by dsimp [parentReserve] at hTimeD; omega)
-        obtain ⟨hFH, hFC, hFQ⟩ := S.hFin o fuel snap hInvSn b
-        rw [hsExt, hsJmp]; intro hB0 _
-        exact coinFinAndHalt_exec_at15 CE S.hLawPrim j hr₀ R.finishP Q_fin ws.cOut.decodeOut S.hOutDec G_geom hMode hCal2Lt hRet2 H_hub
-          (lt_of_lt_of_le (by omega : cBase + 2 < 2 ^ 64) hPow64) S.hSitesFin S.hTFinBank S.hwTFin hPLB hPUFin hPCall2 hPHalt b c_lf
-          hFitsSn hFH hFC hFQ (globalStateInv_of_extractBool j G_geom hGDone hFrExt hMemExt hTcZ hTcSub hIcoD) rfl
-          ((hFrExt (capReg 0) (by linker_ne)).trans hC0D) hBitExt
-          (fun idx => (hFrExt _ (by linker_ne)).trans (hRgD idx)) (fun u hu => by change c_ext.data.mem _ = _; rw [hMemExt]; exact hBmD u hu)
-          (by rw [hRetLen]; dsimp [c_lf, parentReserve, cFin] at hTimeD ⊢; omega) hB0 (isQueryBoundP_false_cls1 _)
-    have hSem0 := hQBPrim rc; have hSem1 := isQueryBoundP_false_cls1 (simulateQ (restrictAnsAt (spec := S₀) bS₀) (f rc))
-    rw [simulateQ_bind] at hSem0 hSem1
-    exact halts_and_eqOnAnsAt_of_coup_noQ_at15 S₀ hNE p false f rc hLoad0 (hSynOne rc)
-      (by rw [hsBoot]; dsimp only [f]; rw [simulateQ_bind]; exact hCoupQB hSem0 hSem1)
-  have hpEq0 : p₀ = p := hpDef.symm
+      eqOnAnsAt (spec := S₀) bS₀ (g rc)
+        (prol.comp rc >>= fun o => ambCoinEval1 CE.liftCoin R w RAMMacros.none ws (sub o).comp (toIn o rc) qFuel) := fun rc => by
+    refine closeCoin_boot_prol_at15 (postRes := postRes) j G_geom hNE hMode prol skel H_hub
+      hProlCaller hCallersFit hPBoot hPPre hPProl hFitQPrim (by dsimp [T_linked, postRes]; omega) rc
+      (fun o => ambCoinEval1 CE.liftCoin R w RAMMacros.none ws (sub o).comp (toIn o rc) qFuel)
+      (hSynOne rc) (hQBPrim rc)
+      fun o cap0' c_ent hGEnt hInitB hpcEnt hC0Ent hC1Ent hSlot28 hTimeEnt => ?_
+    obtain ⟨hNumEq, hRetEq, _, hEntEq, hQREq, hMkEq⟩ := hSkelMatch o
+    let c_ent1 := RAMCfg.mk (L.entryPC + 1) (c_ent.data.set (sFuel1 j) qFuel) (c_ent.time + 1) c_ent.queries c_ent.touched
+    have hsF1 : ramExec (spec := S₀) w p T_linked c_ent = ramExec (spec := S₀) w p T_linked c_ent1 := by
+      simpa [c_ent1, hpcEnt] using exec_const (spec := S₀) c_ent (by rw [hpcEnt]; exact hPFuelC 0 (by simp)) S.hQFuelFit
+        (by dsimp [postRes] at hTimeEnt; omega)
+    obtain ⟨hIH, hIC, hIQ⟩ := S.hInit o rc; have hSubTB := hSubTime o
+    rw [hsF1]; unfold ambCoinEval1; rw [simulateQ_bind]
+    refine coin_stageIn_and_init_exec (postRes := (sub o).timeBudget + qFuel * (21 * n_in + cStep + 20) + cFin + 30) CE S.hLawPrim j hr₀ inMode R.initP Q_init G_geom hMode hCal0Lt hRet0 H_hub
+      (lt_of_lt_of_le (by omega : L.cBase + 0 < 2 ^ 64) hPow64) S.hSitesInit S.hTInitBank S.hwTInit S.hInFits
+      hPStgIn hPUInit hPCall0 (by rw [← hsiL]; rfl) (S.hInitP0Pres o)
+      (ws.cIn.encode (toIn o rc)) c_ent c_ent1 hInitB (globalStateInv_of_single_fR hGEnt rfl rfl (Finset.Subset.refl _))
+      rfl rfl
+      (fun rg hB => set_regs_ne c_ent.data (isSavedBelow_ne_high_fR hB _ (by dsimp [sFuel1]; omega) (by dsimp [sFuel1]; omega)))
+      (S.hInSpec o rc c_ent (initBelow_pred hInitB) hSlot28)
+      ((set_regs_ne c_ent.data (by linker_ne)).trans hC0Ent) ((set_regs_ne c_ent.data (by linker_ne)).trans hC1Ent)
+      (fun idx => (set_regs_ne c_ent.data (by linker_ne)).trans
+        (hInitB.2.2 (embStage j hr₀ idx) (by dsimp [embStage]; omega) (by have := idx.isLt; dsimp [embStage]; omega)))
+      hIH hIC hIQ
+      (by rw [hRetLen, show L.cBase + 3 - 1 = cBase + 2 by omega]; dsimp [c_ent1, postRes, cInit] at hTimeEnt ⊢; omega)
+      (TopRelNoQ w r_A T_linked)
+      (fun x => simulateQ (restrictAnsAt (spec := S₀) bS₀)
+        (ambCoinHandleLoop CE.liftCoin w RAMMacros.none R.handleP (stepFuel w R.tStep R.tStepK ws.game) ws.game ws.cAOut
+          ((sub o).comp (ws.cAIn.decodeOut x.1)) qFuel x.2 >>= fun (b, snap₁) =>
+          CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin snap₁ (ws.cAOut.encode b)) >>=
+            fun (outBits, _) => pure (ws.cOut.decodeOut outBits)))
+      fun aBits snap₀ cap0_0 c_sub hFits₀ hInv₀ hGSub hInitBelowSub hF1Sub _ _ hC0Sub hC1Sub hpcSub hRegsSub hMemSub hTimeSub => ?_
+    have hQFSub : c_sub.data.regs (sFuel1 j) = qFuel := hF1Sub.trans (set_regs_self c_ent.data (sFuel1 j) qFuel)
+    let stepG : (gq : G_in.Domain) → (ℕ × RAMSnapshot R.r) →
+        (({ a : G_in.Range gq // ShortAnsAt G_in ansG_in gq a } → (ℕ × RAMSnapshot R.r) →
+            OracleComp (unifSpec + specAnsAt S₀ bS₀) Bool) →
+          OracleComp (unifSpec + specAnsAt S₀ bS₀) Bool) := fun gq fs K_after =>
+      match fs.1 with
+      | 0 => simulateQ (restrictAnsAt (spec := S₀) bS₀)
+          (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin fs.2 [false]) >>=
+            fun (outBits, _) => pure (ws.cOut.decodeOut outBits))
+      | fuel' + 1 => simulateQ (restrictAnsAt (spec := S₀) bS₀)
+          (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.handleP
+            (stepFuel w R.tStep R.tStepK ws.game gq) fs.2 (ws.game.encQ gq))) >>=
+          fun (outBits, snap') =>
+            if hSh : ShortAnsAt G_in ansG_in gq (ws.game.decR gq outBits) then
+              K_after ⟨ws.game.decR gq outBits, hSh⟩ (fuel', snap')
+            else pure false
+    let kh : Bool → (ℕ × RAMSnapshot R.r) → OracleComp (unifSpec + specAnsAt S₀ bS₀) Bool := fun b fs =>
+      simulateQ (restrictAnsAt (spec := S₀) bS₀)
+        (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin fs.2 [b]) >>=
+          fun (outBits, _) => pure (ws.cOut.decodeOut outBits))
+    rw [Subsingleton.elim (ws.cAIn.decodeOut aBits) (),
+      ← foldSub_coinHandleLoop_eq CE (w := w) (Q_step := Q_step.qPrim) (S_sp := bankSz w)
+          R.handleP (stepFuel w R.tStep R.tStepK ws.game) ws.game ws.cAOut _ Prod.mk stepG kh (Inv o)
+          (fun b _ _ => by simp only [kh, S.hAOutEnc]) (fun _ _ _ => by simp only [stepG, S.hAOutDef, S.hAOutEnc])
+          (fun _ _ _ _ => rfl) (fun f' sn hI gq hL hP => (S.hStep o f' sn hI gq hL hP).1)
+          ((sub o).comp ()) ((sub o).hShort ()) qFuel snap₀ hInv₀, ← CE.hSimAmbEq]
+    let parentInv : (ℕ × RAMSnapshot R.r) → RAMCfg (linkRegs rChain r_A) → Prop := fun fs c =>
+      fs.1 ≤ qFuel ∧ RAMDataFits w fs.2.data ∧ Inv o fs.1 fs.2 ∧ c.data.regs (sFuel1 j) = fs.1 ∧
+      (∀ idx : Fin R.r, c.data.regs (fR (embStage j hr₀ idx)) = fs.2.data.regs idx) ∧
+      (∀ u < bankSz w, c.data.mem (stageBank w j + u) = fs.2.data.mem u)
+    let parentReserve : (ℕ × RAMSnapshot R.r) → ℕ := fun fs => fs.1 * (21 * n_in + cStep + 20) + cFin + 30
+    have H_sub : HubCtx hrChain w T_linked L.abortPC 8 .one (hubBuf1Addr w) (hubBuf2Addr w) (bankSz w)
+        ((sub o).mkRetTargets L.subBasePC ++ (prol.mkRetTargets L.prolPC ++
+          [ relocCallDispPC L.initUnitPC R.initP, relocCallDispPC L.handleUnitPC R.handleP, relocCallDispPC L.finUnitPC R.finishP ])) L.abortPC p := by
+      rw [hRetEq, ← List.append_assoc]; exact H_hub
+    refine (sub o).exec hMode H_sub
+      (by rw [hNumEq, List.length_append, prol.hRetLen]; simp only [List.length_cons, List.length_nil]; exact lt_of_lt_of_le hCallersFit hPow64)
+      (hMkEq.symm ▸ hPSkel) (TopRelNoQ w r_A T_linked) parentReserve parentInv
+      (fun ⟨hFL, hFD, hIv, hQF1, hRg1, hBm1⟩ hAbv hMemAbv =>
+        ⟨hFL, hFD, hIv, (hAbv (sFuel1 j) (isSavedAbove_sReg j (by omega) (by omega))).trans hQF1,
+         fun idx => (hAbv _ (isSavedAbove_embStage j hr₀ idx)).trans (hRg1 idx),
+         fun u hu => (hMemAbv _ (isSavedMemAbove_stageBank j hu)).trans (hBm1 u hu)⟩)
+      _ _
+      (fun gq ⟨fuel, snap⟩ cap0_u cap1_u bRem _ c_up K_after hGQPred hGQLen hGUp
+          ⟨hFL, hFitsSn, hInvSn, hQFUp, hRgUp, hBmUp⟩ hC0Up hC1Up hpcUp hOPUp hOLUp hUnpUp hTimeUp _ hResume => ?_)
+      (fun b ⟨fuel, snap⟩ cap0_d cap1_d _ c_done hGDone ⟨_, hFitsSn, hInvSn, _, hRgD, hBmD⟩
+          hC0D _ hpcD _ hIcoD hDecD hTimeD _ => ?_)
+      () (qFuel, snap₀) cap0_0 0 c_sub hGSub hInitBelowSub
+      ⟨le_rfl, hFits₀, hInv₀, hQFSub, hRegsSub, hMemSub⟩ hC0Sub hC1Sub
+      (by rw [hpcSub, hEntEq]) (by rw [hSubAIn0 o]; rfl) (by dsimp [parentReserve]; omega)
+    · dsimp only at hFL hFitsSn hInvSn hQFUp hRgUp hBmUp hTimeUp ⊢
+      cases fuel with
+      | zero =>
+          let c_fz := RAMCfg.mk L.fuelZeroPC c_up.data (c_up.time + 1) c_up.queries c_up.touched
+          let c_lf := RAMCfg.mk L.loadFinPC (c_fz.data.set (sBit j) 0) (c_fz.time + 1) c_fz.queries c_fz.touched
+          have hsBrZ : ramExec (spec := S₀) w p T_linked c_up = ramExec (spec := S₀) w p T_linked c_fz := by
+            simpa [c_fz, hpcUp] using exec_branch_eq_true (spec := S₀) c_up (by rw [hpcUp]; exact hPHEHdr 0 (by simp))
+              (by rw [hQFUp, hGUp.hZero]) (by dsimp [parentReserve] at hTimeUp; omega)
+          have hsSetZ : ramExec (spec := S₀) w p T_linked c_fz = ramExec (spec := S₀) w p T_linked c_lf :=
+            exec_const c_fz (hPCHTail 1 (by simp)) (Nat.two_pow_pos w) (by dsimp [c_fz, parentReserve] at hTimeUp ⊢; omega)
+          obtain ⟨hFH, hFC, hFQ⟩ := S.hFin o 0 snap hInvSn false
+          rw [hsBrZ, hsSetZ]; intro hB0 _
+          exact coinFinAndHalt_exec_at15 CE S.hLawPrim j hr₀ R.finishP Q_fin ws.cOut.decodeOut S.hOutDec G_geom hMode
+            hCal2Lt hRet2 H_hub (lt_of_lt_of_le (by omega : L.cBase + 2 < 2 ^ 64) hPow64) S.hSitesFin S.hTFinBank S.hwTFin
+            hPLB hPUFin hPCall2 hPHalt false c_lf hFitsSn hFH hFC hFQ (globalStateInv_of_single_fR hGUp rfl rfl (Finset.Subset.refl _))
+            rfl ((set_regs_ne c_up.data (by linker_ne)).trans hC0Up) (set_regs_self c_up.data (sBit j) 0)
+            (fun idx => (set_regs_ne c_up.data (by linker_ne)).trans (hRgUp idx)) hBmUp
+            (by rw [hRetLen, show L.cBase + 3 - 1 = cBase + 2 by omega]; dsimp [c_lf, c_fz, parentReserve, cFin] at hTimeUp ⊢; omega)
+            hB0 (isQueryBoundP_false_cls1 _)
+      | succ fuel' =>
+          have hFMul : (fuel' + 1) * (21 * n_in + cStep + 20) = fuel' * (21 * n_in + cStep + 20) + (21 * n_in + cStep + 20) := by ring
+          obtain ⟨hSH, hSC, hSQ⟩ := S.hStep o fuel' snap hInvSn gq hGQLen hGQPred; rw [S.hGameEnc gq] at hSH hSC hSQ
+          have hTStepLe := stepFuel_le_tStep w R.tStep R.tStepK ws.game gq
+          intro hB0 _; dsimp only [stepG] at hB0 ⊢; rw [S.hGameEnc gq] at hB0 ⊢
+          exact (coin_decFuel_loadGQ_and_phase (postRes := bRem + fuel' * (21 * n_in + cStep + 20) + cFin + 30 + 4) CE S.hLawPrim j hr₀ ⟨16 + 12 * j.val, by unfold rChain; omega⟩ (by dsimp; omega) (by dsimp; omega)
+            R.handleP Q_step G_geom hMode hCal1Lt hRet1 H_hub (lt_of_lt_of_le (by omega : L.cBase + 1 < 2 ^ 64) hPow64)
+            S.hSitesHandle (le_trans hTStepLe S.hTStepBank) (lt_of_le_of_lt (Nat.mul_le_mul_left w hTStepLe) S.hwTStep)
+            hPHEHdr hPHELoad hPUHandle hPCall1 (TopRelNoQ w r_A T_linked)
+            c_up (by have := S.hQFuelFit; unfold Fits at *; omega) hFitsSn hSH hSC hSQ
+            hGUp hpcUp hQFUp hC0Up hC1Up hOPUp hOLUp hUnpUp (by have := S.hFitIn; unfold Fits at *; omega)
+            (le_trans (wordsFor_mono w hGQLen) S.hSlotIn) hRgUp hBmUp
+            (by have hCP : coinPhaseCost w (retTargets.length - 1) (stepFuel w R.tStep R.tStepK ws.game gq) Q_step ≤ cStep := by
+                  rw [hRetLen, show L.cBase + 3 - 1 = cBase + 2 by omega]; dsimp [cStep, coinPhaseCost]; omega
+                dsimp [parentReserve] at hTimeUp; omega)
+            _ (fun outBits snap' cap0_r c_ex hFits' ⟨hOutLen, hPairEnc, hInv'⟩ hGEx hREx hMEx hF1Ex _ _ hC0Ex hC1Ex hQLeEx hpcEx
+                ⟨hALEx, _⟩ hAPLoEx hAPHiEx hUnpEx hRegsEx hMemEx hTimeEx => by
+              have hSh := shortAnsAt_of_pair_encode_append hOutLen hPairEnc
+              have hQFEx : c_ex.data.regs (sFuel1 j) = fuel' := hF1Ex.trans (set_regs_self c_up.data (sFuel1 j) fuel')
+              simp only [hSh, ↓reduceDIte]; intro hB0' _
+              exact hResume ⟨ws.game.decR gq outBits, hSh⟩ outBits (fuel', snap') cap0_r cap1_u (c_ex.queries - c_up.queries) c_ex
+                hPairEnc hOutLen hGEx ⟨by omega, hFits', hInv', hQFEx, hRegsEx, hMemEx⟩ hC0Ex hC1Ex
+                (by rw [hpcEx, hQREq]) hALEx hUnpEx hAPLoEx (Or.inl (le_trans hAPHiEx (stageBank_end j))) hREx hMEx
+                (by dsimp [parentReserve]; omega) (by omega) hB0' (isQueryBoundP_mono_nat (isQueryBoundP_false_cls1 _) (Nat.zero_le cap1_u))))
+            hB0 (isQueryBoundP_false_cls1 _)
+    · dsimp only at hFitsSn hInvSn hRgD hBmD hTimeD ⊢
+      obtain ⟨c_ext, hsExt, hpcExt, hBitExt, hFrExt, hMemExt, _, hTcZ, hTcSub, htExt⟩ :=
+        extractBoolBitCode_exec (spec := S₀) (maxTime := T_linked) (regBit := sBit j) hw1
+          (sysReg_ne_fR 0 (by decide) _) (sysReg_ne_fR 1 (by decide) _) (sysReg_ne_fR 10 (by decide) _) (sysReg_ne_fR 11 (by decide) _)
+          hPCHExt c_done hpcD hGDone.hZero hGDone.hOne (by dsimp [parentReserve] at hTimeD; omega)
+      rw [hDecD] at hBitExt
+      let c_lf := RAMCfg.mk L.loadFinPC c_ext.data (c_ext.time + 1) c_ext.queries c_ext.touched
+      have hsJmp : ramExec (spec := S₀) w p T_linked c_ext = ramExec (spec := S₀) w p T_linked c_lf := by
+        simpa [c_lf, hpcExt] using exec_jump (spec := S₀) c_ext (by rw [hpcExt]; exact hPCHTail 0 (by simp)) (by dsimp [parentReserve] at hTimeD; omega)
+      obtain ⟨hFH, hFC, hFQ⟩ := S.hFin o fuel snap hInvSn b
+      rw [hsExt, hsJmp]; intro hB0 _
+      exact coinFinAndHalt_exec_at15 CE S.hLawPrim j hr₀ R.finishP Q_fin ws.cOut.decodeOut S.hOutDec G_geom hMode hCal2Lt hRet2 H_hub
+        (lt_of_lt_of_le (by omega : L.cBase + 2 < 2 ^ 64) hPow64) S.hSitesFin S.hTFinBank S.hwTFin hPLB hPUFin hPCall2 hPHalt b c_lf
+        hFitsSn hFH hFC hFQ (globalStateInv_of_extractBool j G_geom hGDone hFrExt hMemExt hTcZ hTcSub hIcoD) rfl
+        ((hFrExt (capReg 0) (by linker_ne)).trans hC0D) hBitExt
+        (fun idx => (hFrExt _ (by linker_ne)).trans (hRgD idx)) (fun u hu => by change c_ext.data.mem _ = _; rw [hMemExt]; exact hBmD u hu)
+        (by rw [hRetLen, show L.cBase + 3 - 1 = cBase + 2 by omega]; dsimp [c_lf, parentReserve, cFin] at hTimeD ⊢; omega) hB0 (isQueryBoundP_false_cls1 _)
   have hgEq0 : g₀ = g := by funext rc; dsimp only [g₀, g]; rw [hpEq0]
   rw [hpEq0, hgEq0]; exact ⟨hSynOne, hDescLe, hMain⟩
 
@@ -4677,76 +4973,48 @@ private theorem simulateQ_simPrimCoin_ambCoinStage1Loop_eval2_l3 {ιB ιP ιG ι
   have hComm : ∀ {α : Type} (X : OracleComp (unifSpec + Prim) α),
       simulateQ (simPrimCoin sumImpl) (simulateQ (liftPrimInrCoin Base Prim) X) = simulateQ (simPrimCoin primImpl) X :=
     fun X => simPrimCoin_liftPrimInrCoin_comm baseImpl primImpl X
-  have hLiftM0 := fun {α : Type} (m : ProbComp α) => simPrimCoin_liftM_probComp primImpl m
-  have hLiftStage1 : ∀ {α : Type} (m : ProbComp α) (k : α → OracleComp (unifSpec + G) aOut) (f₀ : ℕ) (sn : RAMSnapshot R.r),
-      runRAMStage1Loop (W_chal₁ := Prim) wd M R.handlePreP (stepFuel wd R.tPre R.tPreK ws.game) R.chDoneP R.tCD ws.game ws.cCh ws.cAOut
-        ((liftM m : OracleComp (unifSpec + G) α) >>= k) f₀ sn =
-      (liftM m : OracleComp (unifSpec + Prim) α) >>= fun a =>
-        runRAMStage1Loop (W_chal₁ := Prim) wd M R.handlePreP (stepFuel wd R.tPre R.tPreK ws.game) R.chDoneP R.tCD ws.game ws.cCh ws.cAOut (k a) f₀ sn := by
-    intro α m k f₀ sn; induction m using OracleComp.inductionOn with
-    | pure _ => simp
-    | query_bind u mx ih =>
-        change runRAMStage1Loop wd M R.handlePreP _ R.chDoneP R.tCD ws.game ws.cCh ws.cAOut
-            ((liftM (OracleSpec.query (spec := unifSpec + G) (.inl u)) : OracleComp (unifSpec + G) _) >>= fun v => (liftM (mx v) : OracleComp (unifSpec + G) α) >>= k) f₀ sn =
-          ((liftM (OracleSpec.query (spec := unifSpec + Prim) (.inl u)) : OracleComp (unifSpec + Prim) _) >>= fun v => (liftM (mx v) : OracleComp (unifSpec + Prim) α) >>= fun a =>
-            runRAMStage1Loop wd M R.handlePreP _ R.chDoneP R.tCD ws.game ws.cCh ws.cAOut (k a) f₀ sn)
-        dsimp only [runRAMStage1Loop]; simp only [OracleComp.construct_query_bind]; exact bind_congr fun v => ih v
   have hDoneTail : ∀ (b : aOut) (snap₀ : RAMSnapshot R.r),
       simulateQ (simPrimCoin sumImpl) ((simulateQ (liftPrimInrCoin Base Prim) (evalRAMPhase (spec := Prim) wd M R.chDoneP R.tCD snap₀ (ws.cAOut.encode b)) >>=
           fun p => pure (ws.cCh.decodeOut p.1, RAMTransducerMid.done b p.2)) >>= ambCoinEval2Cont R (S₀ := Base + Prim) (fun X => simulateQ (liftPrimInrCoin Base Prim) X) wd M ws qFuel₂) =
       simulateQ (simPrimCoin primImpl) ((evalRAMPhase (spec := Prim) wd M R.chDoneP R.tCD snap₀ (ws.cAOut.encode b) >>=
           fun p => pure (ws.cCh.decodeOut p.1, RAMTransducerMid.done b p.2)) >>= fun r => R.eval2Kernel wd M ws r.2 () qFuel₂) := fun b snap₀ => by
     rw [bind_assoc, bind_assoc, simulateQ_bind, simulateQ_bind, hComm]
-    refine congrArg (Bind.bind _) (funext fun ⟨_, _⟩ => ?_)
+    refine bind_congr fun ⟨_, _⟩ => ?_
     rw [pure_bind, pure_bind]; dsimp only [ambCoinEval2Cont, TwoStageRAMTransducer.eval2Kernel]
-    rw [simulateQ_bind, simulateQ_bind, hComm]; exact congrArg (Bind.bind _) (funext fun _ => by simp only [simulateQ_pure])
-  induction oa using OracleComp.inductionOn with
-  | pure b => intro _ snap₀; dsimp only [ambCoinStage1Loop, runRAMStage1Loop]; simp only [simulateQ_pure, OracleComp.construct_pure]; exact hDoneTail b snap₀
-  | query_bind q mx ih =>
-      intro qFuel₁ snap₀; rcases q with u | (bp | t)
-      · change simulateQ (simPrimCoin sumImpl) (((liftM (OracleSpec.query (spec := unifSpec + (Base + Prim)) (.inl u)) : OracleComp _ _) >>= fun v =>
-              ambCoinStage1Loop (S₀ := Base + Prim) (fun X => simulateQ (liftPrimInrCoin Base Prim) X) wd M R.handlePreP _ R.chDoneP R.tCD ws.game ws.cCh ws.cAOut (mx v) qFuel₁ snap₀) >>= _) =
-            simulateQ (simPrimCoin primImpl) (((liftM (OracleSpec.query (spec := unifSpec + Prim) (.inl u)) : OracleComp _ _) >>= fun v =>
-              runRAMStage1Loop wd M R.handlePreP _ R.chDoneP R.tCD ws.game ws.cCh ws.cAOut (simulateQ (simPrimAdv sumImpl G) (mx v)) qFuel₁ snap₀) >>= _)
-        rw [bind_assoc, bind_assoc, simulateQ_bind, simulateQ_bind]; simp only [simulateQ_spec_query, simPrimCoin]
-        exact bind_congr fun v => ih v qFuel₁ snap₀
-      · change simulateQ (simPrimCoin sumImpl) (((liftM (OracleSpec.query (spec := unifSpec + (Base + Prim)) (.inr bp)) : OracleComp _ _) >>= fun v =>
-              ambCoinStage1Loop (S₀ := Base + Prim) (fun X => simulateQ (liftPrimInrCoin Base Prim) X) wd M R.handlePreP _ R.chDoneP R.tCD ws.game ws.cCh ws.cAOut (mx v) qFuel₁ snap₀) >>= _) =
-            simulateQ (simPrimCoin primImpl) (runRAMStage1Loop wd M R.handlePreP _ R.chDoneP R.tCD ws.game ws.cCh ws.cAOut
-              ((liftM (sumImpl bp) : OracleComp (unifSpec + G) _) >>= fun v => simulateQ (simPrimAdv sumImpl G) (mx v)) qFuel₁ snap₀ >>= _)
-        rw [hLiftStage1, bind_assoc, bind_assoc, simulateQ_bind, simulateQ_bind, simulateQ_spec_query, simPrimCoin, hLiftM0]
-        exact bind_congr fun v => ih v qFuel₁ snap₀
-      · cases qFuel₁ with
-        | zero => exact hDoneTail ws.cAOut.defaultVal snap₀
-        | succ fuel' =>
-            change simulateQ (simPrimCoin sumImpl) ((simulateQ (liftPrimInrCoin Base Prim) (evalRAMPhase (spec := Prim) wd M R.handlePreP (stepFuel wd R.tPre R.tPreK ws.game t) snap₀ (ws.game.encQ t)) >>= fun (outBits, snap') =>
-                match outBits with
-                | true :: chBits => pure (ws.cCh.decodeOut chBits, .paused (.inr t) snap' mx)
-                | false :: respBits => ambCoinStage1Loop (S₀ := Base + Prim) (fun X => simulateQ (liftPrimInrCoin Base Prim) X) wd M R.handlePreP _ R.chDoneP R.tCD ws.game ws.cCh ws.cAOut (mx (ws.game.decR t respBits)) fuel' snap'
-                | [] => ambCoinStage1Loop (S₀ := Base + Prim) (fun X => simulateQ (liftPrimInrCoin Base Prim) X) wd M R.handlePreP _ R.chDoneP R.tCD ws.game ws.cCh ws.cAOut (mx (ws.game.decR t [])) fuel' snap') >>= _) =
-              simulateQ (simPrimCoin primImpl) ((evalRAMPhase (spec := Prim) wd M R.handlePreP (stepFuel wd R.tPre R.tPreK ws.game t) snap₀ (ws.game.encQ t) >>= fun (outBits, snap') =>
-                match outBits with
-                | true :: chBits => pure (ws.cCh.decodeOut chBits, .paused t snap' (fun r => simulateQ (simPrimAdv sumImpl G) (mx r)))
-                | false :: respBits => runRAMStage1Loop wd M R.handlePreP _ R.chDoneP R.tCD ws.game ws.cCh ws.cAOut (simulateQ (simPrimAdv sumImpl G) (mx (ws.game.decR t respBits))) fuel' snap'
-                | [] => runRAMStage1Loop wd M R.handlePreP _ R.chDoneP R.tCD ws.game ws.cCh ws.cAOut (simulateQ (simPrimAdv sumImpl G) (mx (ws.game.decR t []))) fuel' snap') >>= _)
-            rw [bind_assoc, bind_assoc, simulateQ_bind, simulateQ_bind, hComm]
-            refine congrArg (Bind.bind _) (funext fun ⟨outBits, snap'⟩ => ?_)
-            rcases outBits with _ | ⟨hd, tl⟩
-            · exact ih (ws.game.decR t []) fuel' snap'
-            · cases hd
-              · exact ih (ws.game.decR t tl) fuel' snap'
-              · rw [pure_bind, pure_bind]; dsimp only [ambCoinEval2Cont, TwoStageRAMTransducer.eval2Kernel]
-                rw [simulateQ_bind, simulateQ_bind, hComm]
-                refine congrArg (Bind.bind _) (funext fun ⟨respBits, snap₁⟩ => ?_)
-                dsimp only
-                have hPostL : simulateQ (simPrimCoin sumImpl)
-                    (ambCoinHandleLoop (fun X => simulateQ (liftPrimInrCoin Base Prim) X) wd M R.handlePostP (stepFuel wd R.tPost R.tPostK ws.game) ws.game ws.cAOut (mx (ws.game.decR t respBits)) qFuel₂ snap₁) =
-                    simulateQ (simPrimCoin primImpl)
-                    (runRAMHandleLoop (W_chal := Prim) wd M R.handlePostP (stepFuel wd R.tPost R.tPostK ws.game) ws.game ws.cAOut (simulateQ (simPrimAdv sumImpl G) (mx (ws.game.decR t respBits))) qFuel₂ snap₁) :=
-                  simulateQ_simPrimCoin_ambCoinHandleLoop_l3 baseImpl primImpl wd M R.handlePostP _ ws.game ws.cAOut _ qFuel₂ snap₁
-                rw [simulateQ_bind, simulateQ_bind, hPostL]
-                refine congrArg (Bind.bind _) (funext fun ⟨_, _⟩ => ?_)
-                rw [simulateQ_bind, simulateQ_bind, hComm]; exact congrArg (Bind.bind _) (funext fun _ => by simp only [simulateQ_pure])
+    rw [simulateQ_bind, simulateQ_bind, hComm]; exact bind_congr fun _ => by simp only [simulateQ_pure]
+  intro qFuel₁ snap₀
+  exact simPrimCoin_l3_ind baseImpl primImpl
+    (fun X (st : ℕ × RAMSnapshot R.r) =>
+      ambCoinStage1Loop (S₀ := Base + Prim) (fun Y => simulateQ (liftPrimInrCoin Base Prim) Y)
+        wd M R.handlePreP (stepFuel wd R.tPre R.tPreK ws.game) R.chDoneP R.tCD ws.game ws.cCh ws.cAOut X st.1 st.2 >>=
+        ambCoinEval2Cont R (S₀ := Base + Prim) (fun Y => simulateQ (liftPrimInrCoin Base Prim) Y) wd M ws qFuel₂)
+    (fun X (st : ℕ × RAMSnapshot R.r) =>
+      runRAMStage1Loop (W_chal₁ := Prim) wd M R.handlePreP (stepFuel wd R.tPre R.tPreK ws.game)
+        R.chDoneP R.tCD ws.game ws.cCh ws.cAOut X st.1 st.2 >>= fun r => R.eval2Kernel wd M ws r.2 () qFuel₂)
+    (fun b st => hDoneTail b st.2)
+    (fun _ _ _ => bind_assoc _ _ _) (fun _ _ _ => bind_assoc _ _ _)
+    (fun _ _ _ => by dsimp only [runRAMStage1Loop]; simp only [OracleComp.construct_query_bind, bind_assoc])
+    (fun t mx st ih => by
+      rcases st with ⟨_ | fuel', snap'⟩
+      · exact hDoneTail ws.cAOut.defaultVal snap'
+      · dsimp only [ambCoinStage1Loop, runRAMStage1Loop]
+        simp only [OracleComp.construct_query_bind]
+        rw [bind_assoc, bind_assoc, simulateQ_bind, simulateQ_bind, hComm]
+        refine bind_congr fun ⟨outBits, snap₁⟩ => ?_
+        rcases outBits with _ | ⟨_ | _, tl⟩
+        · exact ih (ws.game.decR t []) (fuel', snap₁)
+        · exact ih (ws.game.decR t tl) (fuel', snap₁)
+        · dsimp only; rw [pure_bind, pure_bind]; dsimp only [ambCoinEval2Cont, TwoStageRAMTransducer.eval2Kernel]
+          rw [simulateQ_bind, simulateQ_bind, hComm]
+          refine bind_congr fun ⟨respBits, snap₂⟩ => ?_
+          dsimp only
+          rw [simulateQ_bind, simulateQ_bind]
+          refine OracleComp.bind_congr'
+            (simulateQ_simPrimCoin_ambCoinHandleLoop_l3 baseImpl primImpl wd M R.handlePostP
+              (stepFuel wd R.tPost R.tPostK ws.game) ws.game ws.cAOut (mx (ws.game.decR t respBits)) qFuel₂ snap₂)
+            fun ⟨_, _⟩ => ?_
+          rw [simulateQ_bind, simulateQ_bind, hComm]; exact bind_congr fun _ => by simp only [simulateQ_pure])
+    oa (qFuel₁, snap₀)
 
 /-- **Exact `=` L3 commutation for 2-stage `ambCoinEval2`** (`S₀ = Base + Prim`). -/
 theorem simulateQ_simPrimCoin_ambCoinEval2_l3 {ιB ιP ιG ιT : Type}
@@ -4929,271 +5197,6 @@ structure Coin2Spec {ιP ι₀ ιG ιT : Type}
         R.finishP R.tFin bPrim snap [b] ∧
       CoinPhaseQBound Prim w bPrim R.finishP R.tFin Q_fin snap [b]
 
-/-- Shared `chDoneP` + `coinFinAndHalt_exec` tail from `loadCDPC` (`sBit j` holds `[b]`). -/
-private theorem coinCDAndFin_exec_at15 {ιP ι₀ : Type}
-    {Prim : OracleSpec ιP} {S₀ : OracleSpec ι₀}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bS₀ : S₀.Domain → ℕ}
-    (CE : CoinTopEnv Prim bPrim S₀ bS₀)
-    (hLawPrim : LawfulBitCodec Prim.Domain)
-    {r₀ r_A w slotWords maxTime abortPC faultPC loadCDPC cdCallPC loadFinPC finCallPC
-      topHDonePC cdCallerID finCallerID : ℕ}
-    {retTargets : List ℕ}
-    {p : RAMProgram (linkRegs rChain r_A)}
-    (j : Fin 8) (hr₀ : r₀ ≤ 256)
-    (chDoneP finishP : RAMProgram r₀) {tCD QCD tFin QFin : ℕ}
-    (Q_cd Q_fin : CoinPhaseQSpec)
-    (InvFin : RAMSnapshot r₀ → Prop)
-    (decodeOut : List Bool → Bool)
-    (hOutDec : ∀ bs : List Bool, decodeOut bs = decodeOrDefault false bs)
-    (G_geom : BankGeom w slotWords)
-    (hMode : ModeSpec .one S₀ w clsPredOne)
-    (hCalCD : cdCallerID < retTargets.length)
-    (hRetCD : retTargets[cdCallerID]'hCalCD = relocCallDispPC (loadCDPC + 4) chDoneP)
-    (hCalFin : finCallerID < retTargets.length)
-    (hRetFin : retTargets[finCallerID]'hCalFin = relocCallDispPC (loadFinPC + 4) finishP)
-    (H : HubCtx hrChain w maxTime abortPC 8 .one (hubBuf1Addr w) (hubBuf2Addr w) (bankSz w)
-      retTargets faultPC p)
-    (hCalCDFit : Fits w cdCallerID) (hCalFinFit : Fits w finCallerID)
-    (hSitesCD : (advQuerySitesAux 0 chDoneP).length < 2 ^ w)
-    (hTCDBank : tCD ≤ bankSz w) (hwTCD : w * tCD < 2 ^ w)
-    (hSitesFin : (advQuerySitesAux 0 finishP).length < 2 ^ w)
-    (hTFinBank : tFin ≤ bankSz w) (hwTFin : w * tFin < 2 ^ w)
-    (hProgLoadCD : ProgAt p loadCDPC (loadBoolForStageCode w j))
-    (hProgCD : ProgAt p (loadCDPC + 4)
-      (relocCallUnit (r_A := r_A) (embStage j hr₀) (stageBank w j) (bankSz w)
-        (loadCDPC + 4) cdCallPC loadFinPC faultPC chDoneP))
-    (hProgCDCall : ProgAt p cdCallPC (coinQCallCode cdCallerID (CE.rawPrimHubPC 14)))
-    (hProgLoadFin : ProgAt p loadFinPC (loadBoolForStageCode w j))
-    (hProgFin : ProgAt p (loadFinPC + 4)
-      (relocCallUnit (r_A := r_A) (embStage j hr₀) (stageBank w j) (bankSz w)
-        (loadFinPC + 4) finCallPC topHDonePC faultPC finishP))
-    (hProgFinCall : ProgAt p finCallPC (coinQCallCode finCallerID (CE.rawPrimHubPC 14)))
-    (hProgHalt : ProgAt p topHDonePC (canonBoolHaltCode w slotWords topHDonePC))
-    {snap : RAMSnapshot r₀} (b : Bool) {cap0 : ℕ} (c_cd : RAMCfg (linkRegs rChain r_A))
-    (hFitsSnap : RAMDataFits w snap.data)
-    (hHaltsCD : RAMPhaseHaltsStepAt Prim w chDoneP tCD QCD (bankSz w) bPrim
-      (fun s => ∀ a ∈ s, a < bankSz w) (fun _ snap' => InvFin snap') snap [b])
-    (hCanonCD : RAMPhaseCanonQueriesWhere Prim w
-      (fun rawLen qbs => ∃ pq : Prim.Domain, qbs = BitCodec.encode pq ∧ rawLen = qbs.length)
-      chDoneP tCD bPrim snap [b])
-    (hQBCD : CoinPhaseQBound Prim w bPrim chDoneP tCD Q_cd snap [b])
-    (hFinAll : ∀ snap', InvFin snap' →
-      RAMPhaseHaltsStepAt Prim w finishP tFin QFin (bankSz w) bPrim
-        (fun s => ∀ a ∈ s, a < bankSz w) (fun _ _ => True) snap' [b] ∧
-      RAMPhaseCanonQueriesWhere Prim w
-        (fun rawLen qbs => ∃ pq : Prim.Domain, qbs = BitCodec.encode pq ∧ rawLen = qbs.length)
-        finishP tFin bPrim snap' [b] ∧
-      CoinPhaseQBound Prim w bPrim finishP tFin Q_fin snap' [b])
-    (hGCd : GlobalStateInv w c_cd)
-    (hpcCd : c_cd.pc = loadCDPC)
-    (hC0Cd : c_cd.data.regs (capReg 0) = cap0)
-    (hBitCd : c_cd.data.regs (sBit j) = (if b then 1 else 0))
-    (hRegsCd : ∀ idx : Fin r₀, c_cd.data.regs (fR (embStage j hr₀ idx)) = snap.data.regs idx)
-    (hMemCd : ∀ u < bankSz w, c_cd.data.mem (stageBank w j + u) = snap.data.mem u)
-    (hTimeCd : c_cd.time + 4 + coinPhaseCost w (retTargets.length - 1) tCD Q_cd +
-      4 + coinPhaseCost w (retTargets.length - 1) tFin Q_fin + 10 ≤ maxTime) :
-    CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1))
-      (fun o_L y =>
-        ∃ (out : List Bool) (c_end : RAMCfg (linkRegs rChain r_A)) (y' : Bool) (rem : List Bool),
-          o_L = some (out, c_end) ∧ c_end.time ≤ maxTime ∧
-          (∀ a ∈ c_end.touched, a < 15 * bankSz w) ∧
-          BitCodec.decode (α := Bool) out = some (y', rem) ∧ y' = y)
-      cap0 0
-      (simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w p maxTime c_cd))
-      (simulateQ (restrictAnsAt (spec := S₀) bS₀)
-        (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none chDoneP tCD snap [b]) >>=
-          fun (_, snap') =>
-            CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none finishP tFin snap' [b]) >>=
-              fun (outBits, _) => pure (decodeOut outBits))) := by
-  obtain ⟨c_cu, hExLC, hGCu, hpcCu, hMemInCu, _, _, htCu, hFrCu⟩ :=
-    loadBoolForStageCode_exec (spec := S₀) (maxTime := maxTime) j G_geom hProgLoadCD snap b c_cd hpcCd hGCd hBitCd hMemCd (by omega)
-  rw [hExLC, simulateQ_bind]
-  exact coinPhase_exec CE hLawPrim j hr₀ chDoneP Q_cd G_geom hMode hCalCD hRetCD H hCalCDFit
-    hSitesCD hTCDBank hwTCD hProgCD hProgCDCall _ (fun c => c.data.regs (sBit j) = if b then 1 else 0) (fun hB _ _ _ _ _ hBitEq => hBitEq.trans hB)
-    (4 + coinPhaseCost w (retTargets.length - 1) tFin Q_fin + 10)
-    (fun x => simulateQ (restrictAnsAt (spec := S₀) bS₀) (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none finishP tFin x.2 [b]) >>= fun (outBits, _) => pure (decodeOut outBits)))
-    (fun _ snap' cap0' c_lf hFitsSn' hInvF hGLf hBitLf hC0Lf _ _ hpcLf _ _ _ _ hRegsLf hMemLf hTimeLf =>
-      let ⟨hFH, hFC, hFQ⟩ := hFinAll snap' hInvF
-      coinFinAndHalt_exec_at15 CE hLawPrim j hr₀ finishP Q_fin decodeOut hOutDec G_geom hMode hCalFin hRetFin H hCalFinFit hSitesFin hTFinBank hwTFin hProgLoadFin hProgFin hProgFinCall hProgHalt b c_lf hFitsSn' hFH hFC hFQ hGLf hpcLf hC0Lf hBitLf hRegsLf hMemLf (by omega))
-    hFitsSnap hHaltsCD hCanonCD hQBCD hGCu ((hFrCu (sBit j) (by linker_ne) (by linker_ne)).trans hBitCd)
-    ((hFrCu (capReg 0) (by linker_ne) (by linker_ne)).trans hC0Cd) hpcCu (fun idx => (hFrCu _ (by linker_ne) (by linker_ne)).trans (hRegsCd idx)) hMemInCu (by omega)
-
-
-
-private def coin2StepG {ιP ι₀ ιG ιT : Type}
-    {Prim : OracleSpec ιP} {S₀ : OracleSpec ι₀} {G_in : OracleSpec ιG} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bS₀ : S₀.Domain → ℕ}
-    (CE : CoinTopEnv Prim bPrim S₀ bS₀)
-    (ansG_in : G_in.Domain → ℕ) (w : ℕ)
-    (R : TwoStageRAMTransducer) {In : Type}
-    (ws : TwoStageWireSpec G_in Prim Prim T In Unit Unit Unit Bool Bool)
-    (gq : G_in.Domain) (st : Bool × ℕ × ℕ × RAMSnapshot R.r)
-    (K_after : { a : G_in.Range gq // ShortAnsAt G_in ansG_in gq a } →
-      Bool × ℕ × ℕ × RAMSnapshot R.r → OracleComp (unifSpec + specAnsAt S₀ bS₀) Bool) :
-    OracleComp (unifSpec + specAnsAt S₀ bS₀) Bool :=
-  match st.1 with
-  | false =>
-      match st.2.1 with
-      | 0 =>
-          simulateQ (restrictAnsAt (spec := S₀) bS₀)
-            (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.chDoneP R.tCD st.2.2.2 [false]) >>=
-              fun (_, snap') =>
-                CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin snap' [false]) >>=
-                  fun (outBits, _) => pure (ws.cOut.decodeOut outBits))
-      | fuel₁' + 1 =>
-          simulateQ (restrictAnsAt (spec := S₀) bS₀)
-            (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.handlePreP
-              (stepFuel w R.tPre R.tPreK ws.game gq) st.2.2.2 (ws.game.encQ gq))) >>=
-            fun (outBits, snap') =>
-              match outBits with
-              | true :: _ =>
-                  simulateQ (restrictAnsAt (spec := S₀) bS₀)
-                    (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.resumeP R.tRes
-                      snap' [])) >>=
-                    fun (respBits, snap₁) =>
-                      if hSh : ShortAnsAt G_in ansG_in gq (ws.game.decR gq respBits) then
-                        K_after ⟨ws.game.decR gq respBits, hSh⟩ (true, fuel₁', st.2.2.1, snap₁)
-                      else
-                        pure false
-              | false :: respBits =>
-                  if hSh : ShortAnsAt G_in ansG_in gq (ws.game.decR gq respBits) then
-                    K_after ⟨ws.game.decR gq respBits, hSh⟩ (false, fuel₁', st.2.2.1, snap')
-                  else
-                    pure false
-              | [] =>
-                  if hSh : ShortAnsAt G_in ansG_in gq (ws.game.decR gq []) then
-                    K_after ⟨ws.game.decR gq [], hSh⟩ (false, fuel₁', st.2.2.1, snap')
-                  else
-                    pure false
-  | true =>
-      match st.2.2.1 with
-      | 0 =>
-          simulateQ (restrictAnsAt (spec := S₀) bS₀)
-            (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin st.2.2.2 [false]) >>=
-              fun (outBits, _) => pure (ws.cOut.decodeOut outBits))
-      | fuel₂' + 1 =>
-          simulateQ (restrictAnsAt (spec := S₀) bS₀)
-            (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.handlePostP
-              (stepFuel w R.tPost R.tPostK ws.game gq) st.2.2.2 (ws.game.encQ gq))) >>=
-            fun (outBits, snap') =>
-              if hSh : ShortAnsAt G_in ansG_in gq (ws.game.decR gq outBits) then
-                K_after ⟨ws.game.decR gq outBits, hSh⟩ (true, st.2.1, fuel₂', snap')
-              else
-                pure false
-
-private def coin2KH {ιP ι₀ ιG ιT : Type}
-    {Prim : OracleSpec ιP} {S₀ : OracleSpec ι₀} {G_in : OracleSpec ιG} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bS₀ : S₀.Domain → ℕ}
-    (CE : CoinTopEnv Prim bPrim S₀ bS₀) (w : ℕ)
-    (R : TwoStageRAMTransducer) {In : Type}
-    (ws : TwoStageWireSpec G_in Prim Prim T In Unit Unit Unit Bool Bool)
-    (b : Bool) (st : Bool × ℕ × ℕ × RAMSnapshot R.r) :
-    OracleComp (unifSpec + specAnsAt S₀ bS₀) Bool :=
-  match st.1 with
-  | false =>
-      simulateQ (restrictAnsAt (spec := S₀) bS₀)
-        (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.chDoneP R.tCD st.2.2.2 [b]) >>=
-          fun (_, snap') =>
-            CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin snap' [b]) >>=
-              fun (outBits, _) => pure (ws.cOut.decodeOut outBits))
-  | true =>
-      simulateQ (restrictAnsAt (spec := S₀) bS₀)
-        (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin st.2.2.2 [b]) >>=
-          fun (outBits, _) => pure (ws.cOut.decodeOut outBits))
-
-/-- CPS folding identity for `ambCoinStage1Loop` + Stage-2 continuation over `primEnv_l2Coin S₀ bS₀`. -/
-private theorem foldSub_coin2_eq {ιP ι₀ ιG ιT : Type}
-    {Prim : OracleSpec ιP} {S₀ : OracleSpec ι₀} {G_in : OracleSpec ιG} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bS₀ : S₀.Domain → ℕ}
-    (CE : CoinTopEnv Prim bPrim S₀ bS₀)
-    {ansG_in : G_in.Domain → ℕ} {n_in nAns_in : ℕ} {qPredIn : G_in.Domain → Prop}
-    {Ctx In : Type} {r_A w slotWords : ℕ}
-    {initP0 : Ctx → (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
-    {j : Fin 8} {G_geom : BankGeom w slotWords}
-    {R : TwoStageRAMTransducer} {hr₀ : R.r ≤ 256}
-    {ws : TwoStageWireSpec G_in Prim Prim T In Unit Unit Unit Bool Bool}
-    {toIn : Ctx → (BitVec 256 × BitVec 256) → In} {inMode : StageInMode}
-    {qFuel₁ qFuel₂ : ℕ} {Q_init Q_pre Q_res Q_post Q_cd Q_fin : CoinPhaseQSpec}
-    {InvPre : Ctx → ℕ → RAMSnapshot R.r → Prop}
-    {InvPost : Ctx → ℕ → RAMSnapshot R.r → Prop}
-    {InvFin : Ctx → RAMSnapshot R.r → Prop}
-    (S : Coin2Spec (qPredIn := qPredIn) (r_A := r_A) (initP0 := initP0) CE ansG_in n_in nAns_in j
-      G_geom R hr₀ ws toIn inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin
-      InvPre InvPost InvFin)
-    (o : Ctx)
-    (oa : OracleComp (unifSpec + (S₀ + G_in)) Bool)
-    (hShortOA : AllGameQueriesShortWhere S₀ G_in bS₀ ansG_in n_in qPredIn oa)
-    (fuel₁ : ℕ) (snap₀ : RAMSnapshot R.r) (hInv₀ : InvPre o fuel₁ snap₀) :
-    foldSub (primEnv_l2Coin S₀ bS₀).simPrim (coin2StepG CE ansG_in w R ws) (coin2KH CE w R ws)
-      (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in)) oa)
-      (false, fuel₁, qFuel₂, snap₀) =
-    simulateQ (restrictAnsAt (spec := S₀) bS₀)
-      (ambCoinStage1Loop CE.liftCoin w RAMMacros.none R.handlePreP
-        (stepFuel w R.tPre R.tPreK ws.game) R.chDoneP R.tCD ws.game ws.cCh ws.cAOut oa
-        fuel₁ snap₀ >>=
-        ambCoinEval2Cont R CE.liftCoin w RAMMacros.none ws qFuel₂) := by
-  let stepG := coin2StepG CE ansG_in w R ws; let kh := coin2KH CE w R ws
-  change foldSub (primEnv_l2Coin S₀ bS₀).simPrim stepG kh (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in)) oa) (false, fuel₁, qFuel₂, snap₀) = _
-  have hFinIn : ∀ b : Bool, ws.cAOut.encode b ++ ws.cIn₂.encode () = [b] := fun b => by rw [S.hAOutEnc b, S.hIn2Enc, List.append_nil]
-  have hPost : ∀ (oa₂ : OracleComp (unifSpec + (S₀ + G_in)) Bool) (_hShort₂ : AllGameQueriesShortWhere S₀ G_in bS₀ ansG_in n_in qPredIn oa₂)
-      (f₁ fuel₂ : ℕ) (snap : RAMSnapshot R.r) (_hInv₂ : InvPost o fuel₂ snap),
-      foldSub (primEnv_l2Coin S₀ bS₀).simPrim stepG kh (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in)) oa₂) (true, f₁, fuel₂, snap) =
-      simulateQ (restrictAnsAt (spec := S₀) bS₀) (ambCoinHandleLoop CE.liftCoin w RAMMacros.none R.handlePostP (stepFuel w R.tPost R.tPostK ws.game) ws.game ws.cAOut oa₂ fuel₂ snap >>=
-        fun (b, snap₂) => CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin snap₂ (ws.cAOut.encode b ++ ws.cIn₂.encode ())) >>= fun (outBits, _) => pure (ws.cOut.decodeOut outBits)) :=
-    fun oa₂ hShort₂ f₁ fuel₂ snap hInv₂ =>
-      foldSub_coinHandleLoop_eq CE (w := w) (Q_step := Q_post.qPrim) (S_sp := bankSz w) R.handlePostP (stepFuel w R.tPost R.tPostK ws.game) ws.game ws.cAOut
-        (fun (b, snap₂) => CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin snap₂ (ws.cAOut.encode b ++ ws.cIn₂.encode ())) >>= fun (outBits, _) => pure (ws.cOut.decodeOut outBits))
-        (fun f₂ sn => (true, f₁, f₂, sn)) stepG kh (InvPost o) (fun b _ _ => by simp only [kh, coin2KH, hFinIn]) (fun _ _ _ => by simp only [stepG, coin2StepG, S.hAOutDef, hFinIn])
-        (fun _ _ _ _ => rfl) (fun f' sn hI gq hL hP => (S.hPost o f' sn hI gq hL hP).1) oa₂ hShort₂ fuel₂ snap hInv₂
-  induction oa using OracleComp.inductionOn generalizing fuel₁ snap₀ with
-  | pure b => dsimp only [ambCoinStage1Loop, kh]; simp only [simulateQ_pure, foldSub_pure, coin2KH, OracleComp.construct_pure, bind_assoc, pure_bind]; dsimp only [ambCoinEval2Cont]; simp only [S.hAOutEnc, S.hIn2Enc, List.append_nil]
-  | query_bind q mx ih =>
-      rcases q with u | (spq | gq)
-      · change ((liftM (OracleSpec.query (spec := unifSpec + specAnsAt S₀ bS₀) (.inl u)) : OracleComp _ _) >>= _) =
-            simulateQ (restrictAnsAt (spec := S₀) bS₀) (((liftM (OracleSpec.query (spec := unifSpec + S₀) (.inl u)) : OracleComp _ _) >>= _) >>= _)
-        rw [bind_assoc, simulateQ_bind]; simp only [simulateQ_spec_query, restrictAnsAt]; exact bind_congr fun v => ih v (hShortOA v) fuel₁ snap₀ hInv₀
-      · change foldSub (primEnv_l2Coin S₀ bS₀).simPrim stepG kh (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in)) ((liftM (OracleSpec.query (spec := unifSpec + (S₀ + G_in)) (.inr (.inl spq))) : OracleComp _ _) >>= mx)) (false, fuel₁, qFuel₂, snap₀) =
-            simulateQ (restrictAnsAt (spec := S₀) bS₀) (((liftM (OracleSpec.query (spec := unifSpec + S₀) (.inr spq)) : OracleComp _ _) >>= _) >>= _)
-        rw [simulateQ_bind, simulateQ_spec_query, bind_assoc, simulateQ_bind, simulateQ_spec_query]; dsimp only [restrictAnsAt]
-        simp only [map_eq_bind_pure_comp, bind_assoc, Function.comp_def, pure_bind]
-        change ((primEnv_l2Coin S₀ bS₀).simPrim spq >>= _) = _; dsimp only [primEnv_l2Coin]
-        exact bind_congr fun ans => ih ans.1 (hShortOA ans.1 ans.2) fuel₁ snap₀ hInv₀
-      · obtain ⟨hGQPred, hGQLen, hNextShort⟩ := hShortOA
-        change stepG gq (false, fuel₁, qFuel₂, snap₀) (fun ans st' => foldSub (primEnv_l2Coin S₀ bS₀).simPrim stepG kh (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in)) (mx ans.1)) st') = _
-        cases fuel₁ with
-        | zero => dsimp only [stepG, coin2StepG, ambCoinStage1Loop]; simp only [OracleComp.construct_query_bind, bind_assoc, pure_bind]; dsimp only [ambCoinEval2Cont]; simp only [S.hAOutDef, S.hAOutEnc, S.hIn2Enc, List.append_nil]
-        | succ fuel₁' =>
-            obtain ⟨hPrH, _, _⟩ := S.hPre o fuel₁' snap₀ hInv₀ gq hGQLen hGQPred; dsimp only [stepG, coin2StepG]
-            change _ = simulateQ (restrictAnsAt (spec := S₀) bS₀) ((CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.handlePreP (stepFuel w R.tPre R.tPreK ws.game gq) snap₀ (ws.game.encQ gq)) >>= _) >>= _)
-            rw [bind_assoc, simulateQ_bind]
-            refine bind_congr_of_mem_support _ fun ⟨outBits, snap'⟩ hSupp => ?_
-            have hPrPost := support_restrictAnsAt_evalRAMPhase_of_halts hPrH (outBits, snap') (by rw [CE.restrict_liftCoin_eq] at hSupp; exact support_simulateQ_subset_univ _ _ hSupp)
-            rcases outBits with _ | ⟨hd, tl⟩
-            · obtain ⟨hOutLen, hPairEnc, hInvNext⟩ := hPrPost; have hSh := shortAnsAt_of_pair_encode_append hOutLen (by simpa using hPairEnc)
-              simp only [hSh, ↓reduceDIte]; exact ih (ws.game.decR gq []) (hNextShort _ hSh) fuel₁' snap' hInvNext
-            · cases hd
-              · obtain ⟨hOutLen, hPairEnc, hInvNext⟩ := hPrPost; have hSh := shortAnsAt_of_pair_encode_append hOutLen hPairEnc
-                simp only [hSh, ↓reduceDIte]; exact ih (ws.game.decR gq tl) (hNextShort _ hSh) fuel₁' snap' hInvNext
-              · obtain ⟨hResH, _, _⟩ := hPrPost; rw [pure_bind]; dsimp only [ambCoinEval2Cont]; rw [simulateQ_bind]
-                conv in (evalRAMPhase _ _ R.resumeP _ _ (ws.cIn₂.encode ())) => rw [S.hIn2Enc]
-                refine bind_congr_of_mem_support _ fun ⟨respBits, snap₁⟩ hSuppR => ?_
-                have hResH' : RAMPhaseHaltsStepAt Prim w R.resumeP R.tRes Q_res.qPrim (bankSz w) bPrim (fun s => ∀ a ∈ s, a < bankSz w)
-                    (fun respBits snap₁ => respBits.length ≤ ansG_in gq ∧ BitCodec.encode (⟨gq, ws.game.decR gq respBits⟩ : Σ q', G_in.Range q') = BitCodec.encode gq ++ respBits ∧ InvPost o qFuel₂ snap₁)
-                    snap' [] := by rwa [S.hIn2Enc] at hResH
-                obtain ⟨hOutLen, hPairEnc, hInvPost₀⟩ := support_restrictAnsAt_evalRAMPhase_of_halts hResH' (respBits, snap₁) (by rw [CE.restrict_liftCoin_eq] at hSuppR; exact support_simulateQ_subset_univ _ _ hSuppR)
-                have hSh := shortAnsAt_of_pair_encode_append hOutLen hPairEnc
-                simp only [hSh, ↓reduceDIte]; exact hPost (mx (ws.game.decR gq respBits)) (hNextShort _ hSh) fuel₁' qFuel₂ snap₁ hInvPost₀
-
 /-- Post-dispatch body of `closeCoin2ProgBody` without nested `let`-bindings so `unfold` is `O(1)`. -/
 @[expose] def closeCoin2PostBody {ιP ι₀ : Type} {Prim : OracleSpec ιP} {S₀ : OracleSpec ι₀}
     {bPrim : Prim.Domain → ℕ} {bS₀ : S₀.Domain → ℕ} {Ctx : Type}
@@ -5286,351 +5289,6 @@ private theorem foldSub_coin2_eq {ιP ι₀ ιG ιT : Type}
     loadCDPC cdUnitPC loadFinPC finUnitPC initCallPC preCallPC resCallPC postCallPC
     cdCallPC finCallPC topHDonePC abortPC retTargets
 
-private theorem coin2_reassoc_right {α : Type}
-    (a0 a1 a2 a3 a4 b5 c5 a6 a7 b8 c8 a9 a10 b11 c11 a12 b13 c13 a14 b15 c15
-     a16 a17 a16' a18 c0 c1 c2 c3 c4 c5' a19 a20 : List α) :
-    a0 ++ a1 ++ a2 ++
-      (a3 ++ a4 ++ (b5 ++ c5) ++ a6 ++ a7 ++ (b8 ++ c8) ++ a9 ++ a10 ++
-        (b11 ++ c11) ++ a12 ++ (b13 ++ c13) ++ a14 ++ (b15 ++ c15) ++ a16 ++ a17 ++ a16' ++
-        a18 ++ (c0 ++ c1 ++ c2 ++ c3 ++ c4 ++ c5') ++ a19 ++ a20) =
-    a0 ++ (a1 ++ (a2 ++ (a3 ++ (a4 ++ (b5 ++ (c5 ++ (a6 ++ (a7 ++ (b8 ++ (c8 ++ (a9 ++
-      (a10 ++ (b11 ++ (c11 ++ (a12 ++ (b13 ++ (c13 ++ (a14 ++ (b15 ++ (c15 ++ (a16 ++
-        (a17 ++ (a16' ++ (a18 ++ (c0 ++ (c1 ++ (c2 ++ (c3 ++ (c4 ++ (c5' ++
-          (a19 ++ a20))))))))))))))))))))))))))))))) := by
-  simp only [List.append_assoc]
-
-private theorem coin2_abortPC_lt {cBase pLen sLen sInL u0 u1 u2 u3 u4 u5 cap : ℕ}
-    (h : 650 + 2 * (cBase + 6) + pLen + sLen + sInL + u0 + u1 + u2 + u3 + u4 + u5 < cap) :
-    (((((((((((((((((((((((14 + (448 + 2 * (cBase + 6)) + pLen) + 3 + sInL) + u0) + sLen) + 31) +
-      u1) + 34) + 3) + u2) + 30) + u3) + 10) + 4) + u4) + 4) + u5) + 2) + 2) + 2) + 2) + 2) +
-      2) + 8) + 15 < cap := by
-  have hEq :
-      (((((((((((((((((((((((14 + (448 + 2 * (cBase + 6)) + pLen) + 3 + sInL) + u0) + sLen) + 31) +
-        u1) + 34) + 3) + u2) + 30) + u3) + 10) + 4) + u4) + 4) + u5) + 2) + 2) + 2) + 2) + 2) +
-        2) + 8) + 15 + 34 =
-      650 + 2 * (cBase + 6) + pLen + sLen + sInL + u0 + u1 + u2 + u3 + u4 + u5 := by ring
-  exact Nat.lt_of_le_of_lt (Nat.le.intro hEq) h
-
-private theorem coin2_len_eq (cBase pLen sLen sInL u0 u1 u2 u3 u4 u5 : ℕ) :
-    6 + 2 + 6 +
-      ((448 + 2 * (cBase + 6)) + pLen + ((1 + (1 + (1 + 0))) + sInL) + u0 + sLen +
-        ((1 + (1 + (1 + 0))) + 28) + u1 + 34 + ((1 + 0) + 2) + u2 + ((1 + (1 + 0)) + 28) + u3 +
-        (5 + (1 + (1 + (1 + (1 + (1 + 0)))))) + 4 + u4 + 4 + u5 +
-        (2 + 2 + 2 + 2 + 2 + 2) + 8 + 3) =
-    (((((((((((((((((((((((14 + (448 + 2 * (cBase + 6)) + pLen) + 3 + sInL) + u0) + sLen) + 31) +
-      u1) + 34) + 3) + u2) + 30) + u3) + 10) + 4) + u4) + 4) + u5) + 2) + 2) + 2) + 2) + 2) +
-      2) + 8) + 3 := by
-  ring
-
-private theorem closeCoin2ProgBody_queryBound {ιP ι₀ : Type}
-    {Prim : OracleSpec ιP} {S₀ : OracleSpec ι₀}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bS₀ : S₀.Domain → ℕ}
-    (CE : CoinTopEnv Prim bPrim S₀ bS₀) {Ctx : Type} {r_A w slotWords : ℕ}
-    {initP0 : Ctx → (ℕ → ℕ) → (Fin r_A → ℕ) → Prop} (j : Fin 8) (G_geom : BankGeom w slotWords)
-    (prol : TopPrologue S₀ bS₀ .one clsPredOne (BitVec 256 × BitVec 256) Ctx 512 r_A w slotWords (j.val + 1) initP0 true)
-    (skel : SubSkel r_A) (R : TwoStageRAMTransducer) (hr₀ : R.r ≤ 256)
-    (inMode : StageInMode) (qFuel₁ qFuel₂ q_prim T_linked : ℕ)
-    (cBase prolPC entryPC initUnitPC subBasePC handleEntryPC preUnitPC preExitPC
-     resEntryPC resUnitPC postCheckPC postUnitPC childHaltPC postZeroPC preZeroPC
-     loadCDPC cdUnitPC loadFinPC finUnitPC initCallPC preCallPC resCallPC postCallPC
-     cdCallPC finCallPC topHDonePC abortPC : ℕ) (retTargets : List ℕ)
-    (hprolPC : prolPC = 14 + (448 + 2 * (cBase + 6))) (hentryPC : entryPC = prolPC + prol.codeLen)
-    (hinitUnitPC : initUnitPC = entryPC + 3 + stageInCodeLen w inMode)
-    (hsubBasePC : subBasePC = initUnitPC + stageUnitLen r_A j hr₀ R.initP)
-    (hhandleEntryPC : handleEntryPC = subBasePC + skel.codeLen) (hpreUnitPC : preUnitPC = handleEntryPC + 31)
-    (hpreExitPC : preExitPC = preUnitPC + stageUnitLen r_A j hr₀ R.handlePreP) (hresEntryPC : resEntryPC = preExitPC + 34)
-    (hresUnitPC : resUnitPC = resEntryPC + 3) (hpostCheckPC : postCheckPC = resUnitPC + stageUnitLen r_A j hr₀ R.resumeP)
-    (hpostUnitPC : postUnitPC = postCheckPC + 30) (hchildHaltPC : childHaltPC = postUnitPC + stageUnitLen r_A j hr₀ R.handlePostP)
-    (hpostZeroPC : postZeroPC = childHaltPC + 7) (hpreZeroPC : preZeroPC = childHaltPC + 9)
-    (hloadCDPC : loadCDPC = childHaltPC + 10) (hcdUnitPC : cdUnitPC = loadCDPC + 4)
-    (hloadFinPC : loadFinPC = cdUnitPC + stageUnitLen r_A j hr₀ R.chDoneP) (hfinUnitPC : finUnitPC = loadFinPC + 4)
-    (hinitCallPC : initCallPC = finUnitPC + stageUnitLen r_A j hr₀ R.finishP)
-    (hpreCallPC : preCallPC = initCallPC + 2) (hresCallPC : resCallPC = preCallPC + 2)
-    (hpostCallPC : postCallPC = resCallPC + 2) (hcdCallPC : cdCallPC = postCallPC + 2)
-    (hfinCallPC : finCallPC = cdCallPC + 2) (htopHDonePC : topHDonePC = finCallPC + 2) (habortPC : abortPC = topHDonePC + 8)
-    (hretTargets : retTargets = skel.mkRetTargets subBasePC ++ prol.mkRetTargets prolPC ++
-      [ relocCallDispPC initUnitPC R.initP, relocCallDispPC preUnitPC R.handlePreP,
-        relocCallDispPC resUnitPC R.resumeP, relocCallDispPC postUnitPC R.handlePostP,
-        relocCallDispPC cdUnitPC R.chDoneP, relocCallDispPC finUnitPC R.finishP ]) :
-    ∀ rc : BitVec 256 × BitVec 256,
-      IsQueryBoundP (evalOracleRAM (spec := S₀) w RAMMacros.none
-        (closeCoin2ProgBody CE j prol skel R hr₀ inMode qFuel₁ qFuel₂ q_prim
-          cBase prolPC entryPC initUnitPC subBasePC handleEntryPC preUnitPC preExitPC
-          resEntryPC resUnitPC postCheckPC postUnitPC childHaltPC postZeroPC preZeroPC
-          loadCDPC cdUnitPC loadFinPC finUnitPC initCallPC preCallPC resCallPC postCallPC
-          cdCallPC finCallPC topHDonePC abortPC retTargets) false T_linked rc)
-        (fun q => q.isRight = true) q_prim := by
-  have hw1 : 1 ≤ w := by have := G_geom.hw_lo; omega
-  have hLe : ∀ {a b : ℕ}, 14 ≤ a → 14 ≤ a + b := fun h => le_trans h (Nat.le_add_right _ _)
-  have hGeProl : 14 ≤ prolPC := hprolPC ▸ Nat.le_add_right _ _
-  have hGeEnt : 14 ≤ entryPC := hentryPC ▸ hLe hGeProl
-  have hGeIU : 14 ≤ initUnitPC := hinitUnitPC ▸ hLe (hLe hGeEnt)
-  have hGeSub : 14 ≤ subBasePC := hsubBasePC ▸ hLe hGeIU
-  have hGeHE : 14 ≤ handleEntryPC := hhandleEntryPC ▸ hLe hGeSub
-  have hGePrU : 14 ≤ preUnitPC := hpreUnitPC ▸ hLe hGeHE
-  have hGePrE : 14 ≤ preExitPC := hpreExitPC ▸ hLe hGePrU
-  have hGeRsE : 14 ≤ resEntryPC := hresEntryPC ▸ hLe hGePrE
-  have hGeRsU : 14 ≤ resUnitPC := hresUnitPC ▸ hLe hGeRsE
-  have hGePoC : 14 ≤ postCheckPC := hpostCheckPC ▸ hLe hGeRsU
-  have hGePoU : 14 ≤ postUnitPC := hpostUnitPC ▸ hLe hGePoC
-  have hGeCH : 14 ≤ childHaltPC := hchildHaltPC ▸ hLe hGePoU
-  have hGeLCD : 14 ≤ loadCDPC := hloadCDPC ▸ hLe hGeCH
-  have hGeCDU : 14 ≤ cdUnitPC := hcdUnitPC ▸ hLe hGeLCD
-  have hGeLF : 14 ≤ loadFinPC := hloadFinPC ▸ hLe hGeCDU
-  have hGeFU : 14 ≤ finUnitPC := hfinUnitPC ▸ hLe hGeLF
-  have hGeIC : 14 ≤ initCallPC := hinitCallPC ▸ hLe hGeFU
-  have hGePrC : 14 ≤ preCallPC := hpreCallPC ▸ hLe hGeIC
-  have hGeRsC : 14 ≤ resCallPC := hresCallPC ▸ hLe hGePrC
-  have hGePoK : 14 ≤ postCallPC := hpostCallPC ▸ hLe hGeRsC
-  have hGeCDC : 14 ≤ cdCallPC := hcdCallPC ▸ hLe hGePoK
-  have hGeFC : 14 ≤ finCallPC := hfinCallPC ▸ hLe hGeCDC
-  have hGeHD : 14 ≤ topHDonePC := htopHDonePC ▸ hLe hGeFC
-  have hGeAb : 14 ≤ abortPC := habortPC ▸ hLe hGeHD
-  have hDispLen : queryDispatchLen .one = 6 := rfl
-  let tgtOK := ValidCapTarget 6 (queryDispatchLen .one) [6 + (bootPreBody (r_A := r_A) w prolPC).length]
-  have hTgtGe14 : ∀ t, 14 ≤ t → tgtOK t := fun _ ht => validCapTarget_ge .one ht
-  have hPostAllow : ProgAllowed (fun rg : Fin (linkRegs rChain r_A) => !isProtectedCapReg rg) tgtOK
-      (closeCoin2PostBody CE j prol skel R hr₀ inMode qFuel₁ qFuel₂
-        cBase prolPC entryPC initUnitPC subBasePC handleEntryPC preUnitPC preExitPC
-        resEntryPC resUnitPC postCheckPC postUnitPC childHaltPC postZeroPC preZeroPC
-        loadCDPC cdUnitPC loadFinPC finUnitPC initCallPC preCallPC resCallPC postCallPC
-        cdCallPC finCallPC topHDonePC abortPC retTargets) := by
-    have pF1 : isProtectedCapReg (sFuel1 (r_A := r_A) j) = false := not_isProtectedCapReg_fR _
-    have pF2 : isProtectedCapReg (sFuel2 (r_A := r_A) j) = false := not_isProtectedCapReg_fR _
-    have pMd : isProtectedCapReg (sMode (r_A := r_A) j) = false := not_isProtectedCapReg_fR _
-    have pBit : isProtectedCapReg (sBit (r_A := r_A) j) = false := not_isProtectedCapReg_fR _
-    have rBit : (!isProtectedCapReg (sBit (r_A := r_A) j)) = true := by rw [pBit]; rfl
-    have hRawTgt := hTgtGe14 _ (CE.hRawHubOff 14).1
-    unfold closeCoin2PostBody; repeat' (with_reducible apply progAllowed_append)
-    · exact primHubTailCode_progAllowed (r_A := r_A) hrChain _ _ 8 14 retTargets abortPC (validCapTarget_8 .one)
-        (hTgtGe14 _ hGeAb) (fun t ht _ => hTgtGe14 t ht) fun t ht => by
-          rw [hretTargets] at ht; simp only [List.mem_append] at ht; rcases ht with (ht1 | ht2) | ht3
-          · exact hTgtGe14 t (le_trans hGeSub (skel.hRetBounds subBasePC t ht1).1)
-          · exact hTgtGe14 t (le_trans hGeProl (prol.hRetBounds prolPC t ht2).1)
-          · simp only [List.mem_cons, List.not_mem_nil, or_false] at ht3
-            rcases ht3 with rfl | rfl | rfl | rfl | rfl | rfl
-            · exact hTgtGe14 _ (le_trans hGeIU (relocCallDispPC_bounds (r_A := r_A) j hr₀ initUnitPC R.initP).1)
-            · exact hTgtGe14 _ (le_trans hGePrU (relocCallDispPC_bounds (r_A := r_A) j hr₀ preUnitPC R.handlePreP).1)
-            · exact hTgtGe14 _ (le_trans hGeRsU (relocCallDispPC_bounds (r_A := r_A) j hr₀ resUnitPC R.resumeP).1)
-            · exact hTgtGe14 _ (le_trans hGePoU (relocCallDispPC_bounds (r_A := r_A) j hr₀ postUnitPC R.handlePostP).1)
-            · exact hTgtGe14 _ (le_trans hGeCDU (relocCallDispPC_bounds (r_A := r_A) j hr₀ cdUnitPC R.chDoneP).1)
-            · exact hTgtGe14 _ (le_trans hGeFU (relocCallDispPC_bounds (r_A := r_A) j hr₀ finUnitPC R.finishP).1)
-    · exact prol.hProgAllowed prolPC entryPC 14 abortPC (hTgtGe14 _ hGeEnt) (fun _ _ => hTgtGe14 _ (Nat.le_add_right 14 _)) (hTgtGe14 _ hGeAb) (fun t ht _ => hTgtGe14 t (le_trans hGeProl ht))
-    · simp [ProgAllowed, InstrAllowed, pF1, pF2, pMd]
-    · exact stageInCode_progAllowed w slotWords j.val (stageBank w j) (entryPC + 3) inMode (fun t ht _ => hTgtGe14 t (le_trans (hLe hGeEnt) ht))
-    · exact relocCallUnit_progAllowed (r_A := r_A) _ _ _ initUnitPC initCallPC (subBasePC + skel.entryOff) abortPC R.initP (hTgtGe14 _ hGeIC) (hTgtGe14 _ (hLe hGeSub)) (hTgtGe14 _ hGeAb) (fun t ht => hTgtGe14 t (le_trans hGeIU ht))
-    · exact skel.hProgAllowed subBasePC handleEntryPC childHaltPC (CE.AE.PE.midPrimHubPC 14) abortPC (hTgtGe14 _ hGeHE) (hTgtGe14 _ hGeCH) (hTgtGe14 _ (CE.AE.PE.hMidHubOff 14).1) (hTgtGe14 _ hGeAb) (fun t ht => hTgtGe14 t (le_trans hGeSub ht)) (fun t ht => hTgtGe14 t (le_trans (by decide : 14 ≤ 21) ht))
-    · have t1 := hTgtGe14 postCheckPC hGePoC; have t2 := hTgtGe14 preZeroPC (hpreZeroPC ▸ hLe hGeCH); simp [ProgAllowed, InstrAllowed, pF1, t1, t2]
-    · exact loadGQAtStageBankCode_progAllowed w j (handleEntryPC + 3) (fun t ht _ => hTgtGe14 t (le_trans (hLe hGeHE) ht))
-    · exact relocCallUnit_progAllowed (r_A := r_A) _ _ _ preUnitPC preCallPC preExitPC abortPC R.handlePreP (hTgtGe14 _ hGePrC) (hTgtGe14 _ hGePrE) (hTgtGe14 _ hGeAb) (fun t ht => hTgtGe14 t (le_trans hGePrU ht))
-    · exact preExitCode_progAllowed (r_A := r_A) w slotWords j preExitPC (subBasePC + skel.qRetOff) resEntryPC (hTgtGe14 _ (hLe hGeSub)) (hTgtGe14 _ hGeRsE) (fun t ht _ => hTgtGe14 t (le_trans hGePrE ht))
-    · simp [ProgAllowed, InstrAllowed, pMd]
-    · exact loadEmptyAtStageBankCode_progAllowed w j
-    · exact relocCallUnit_progAllowed (r_A := r_A) _ _ _ resUnitPC resCallPC (subBasePC + skel.qRetOff) abortPC R.resumeP (hTgtGe14 _ hGeRsC) (hTgtGe14 _ (hLe hGeSub)) (hTgtGe14 _ hGeAb) (fun t ht => hTgtGe14 t (le_trans hGeRsU ht))
-    · have t1 := hTgtGe14 postZeroPC (hpostZeroPC ▸ hLe hGeCH); simp [ProgAllowed, InstrAllowed, pF2, t1]
-    · exact loadGQAtStageBankCode_progAllowed w j (postCheckPC + 2) (fun t ht _ => hTgtGe14 t (le_trans (hLe hGePoC) ht))
-    · exact relocCallUnit_progAllowed (r_A := r_A) _ _ _ postUnitPC postCallPC (subBasePC + skel.qRetOff) abortPC R.handlePostP (hTgtGe14 _ hGePoK) (hTgtGe14 _ (hLe hGeSub)) (hTgtGe14 _ hGeAb) (fun t ht => hTgtGe14 t (le_trans hGePoU ht))
-    · exact extractBoolBitCode_progAllowed (sBit j) childHaltPC rBit (hTgtGe14 _ (hLe hGeCH))
-    · have t1 := hTgtGe14 loadFinPC hGeLF; have t2 := hTgtGe14 loadCDPC hGeLCD; simp [ProgAllowed, InstrAllowed, pBit, t1, t2]
-    · exact loadBoolForStageCode_progAllowed w j
-    · exact relocCallUnit_progAllowed (r_A := r_A) _ _ _ cdUnitPC cdCallPC loadFinPC abortPC R.chDoneP (hTgtGe14 _ hGeCDC) (hTgtGe14 _ hGeLF) (hTgtGe14 _ hGeAb) (fun t ht => hTgtGe14 t (le_trans hGeCDU ht))
-    · exact loadBoolForStageCode_progAllowed w j
-    · exact relocCallUnit_progAllowed (r_A := r_A) _ _ _ finUnitPC finCallPC topHDonePC abortPC R.finishP (hTgtGe14 _ hGeFC) (hTgtGe14 _ hGeHD) (hTgtGe14 _ hGeAb) (fun t ht => hTgtGe14 t (le_trans hGeFU ht))
-    · exact coinQCallCode_progAllowed _ _ hRawTgt
-    · exact coinQCallCode_progAllowed _ _ hRawTgt
-    · exact coinQCallCode_progAllowed _ _ hRawTgt
-    · exact coinQCallCode_progAllowed _ _ hRawTgt
-    · exact coinQCallCode_progAllowed _ _ hRawTgt
-    · exact coinQCallCode_progAllowed _ _ hRawTgt
-    · exact canonBoolHaltCode_progAllowed (r_A := r_A) w slotWords topHDonePC (hTgtGe14 _ (hLe hGeHD))
-    · exact abortHaltCode_progAllowed w slotWords
-  intro rc; unfold closeCoin2ProgBody
-  exact singleHub_isQueryBoundP_one S₀ hw1 (by rw [bootPreBody_length, hDispLen]; exact hGeAb) (bootPreBody_progAllowed w prolPC hGeProl) hPostAllow false rc
-
-private theorem closeCoin2ProgBody_instrBits {ιP ι₀ ιG ιT : Type}
-    {Prim : OracleSpec ιP} {S₀ : OracleSpec ι₀} {G_in : OracleSpec ιG} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bS₀ : S₀.Domain → ℕ}
-    (CE : CoinTopEnv Prim bPrim S₀ bS₀) {ansG_in : G_in.Domain → ℕ} {n_in nAns_in : ℕ} {qPredIn : G_in.Domain → Prop}
-    {Ctx In : Type} {r_A w slotWords : ℕ} {initP0 : Ctx → (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
-    (j : Fin 8) (G_geom : BankGeom w slotWords)
-    (prol : TopPrologue S₀ bS₀ .one clsPredOne (BitVec 256 × BitVec 256) Ctx 512 r_A w slotWords (j.val + 1) initP0 true)
-    (skel : SubSkel r_A) (R : TwoStageRAMTransducer) (hr₀ : R.r ≤ 256)
-    (ws : TwoStageWireSpec G_in Prim Prim T In Unit Unit Unit Bool Bool)
-    (toIn : Ctx → (BitVec 256 × BitVec 256) → In) (inMode : StageInMode)
-    (qFuel₁ qFuel₂ : ℕ) (Q_init Q_pre Q_res Q_post Q_cd Q_fin : CoinPhaseQSpec)
-    {InvPre : Ctx → ℕ → RAMSnapshot R.r → Prop} {InvPost : Ctx → ℕ → RAMSnapshot R.r → Prop} {InvFin : Ctx → RAMSnapshot R.r → Prop}
-    (S : Coin2Spec (qPredIn := qPredIn) (r_A := r_A) (initP0 := initP0) CE ansG_in n_in nAns_in j G_geom R hr₀ ws toIn inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin InvPre InvPost InvFin)
-    (q_prim : ℕ) (hCallersFit : skel.numCallers + prol.numCallers + 6 < 2 ^ 64)
-    (hProgLenSmall : 650 + 2 * (skel.numCallers + prol.numCallers + 6) +
-      prol.codeLen + skel.codeLen + stageInCodeLen w inMode +
-      stageUnitLen r_A j hr₀ R.initP + stageUnitLen r_A j hr₀ R.handlePreP +
-      stageUnitLen r_A j hr₀ R.resumeP + stageUnitLen r_A j hr₀ R.handlePostP +
-      stageUnitLen r_A j hr₀ R.chDoneP + stageUnitLen r_A j hr₀ R.finishP < immCapC)
-    (cBase prolPC entryPC initUnitPC subBasePC handleEntryPC preUnitPC preExitPC
-     resEntryPC resUnitPC postCheckPC postUnitPC childHaltPC postZeroPC preZeroPC
-     loadCDPC cdUnitPC loadFinPC finUnitPC initCallPC preCallPC resCallPC postCallPC
-     cdCallPC finCallPC topHDonePC abortPC : ℕ) (retTargets : List ℕ)
-    (hcBase : cBase = skel.numCallers + prol.numCallers)
-    (hprolPC : prolPC = 14 + (448 + 2 * (cBase + 6))) (hentryPC : entryPC = prolPC + prol.codeLen)
-    (hinitUnitPC : initUnitPC = entryPC + 3 + stageInCodeLen w inMode)
-    (hsubBasePC : subBasePC = initUnitPC + stageUnitLen r_A j hr₀ R.initP)
-    (hhandleEntryPC : handleEntryPC = subBasePC + skel.codeLen) (hpreUnitPC : preUnitPC = handleEntryPC + 31)
-    (hpreExitPC : preExitPC = preUnitPC + stageUnitLen r_A j hr₀ R.handlePreP) (hresEntryPC : resEntryPC = preExitPC + 34)
-    (hresUnitPC : resUnitPC = resEntryPC + 3) (hpostCheckPC : postCheckPC = resUnitPC + stageUnitLen r_A j hr₀ R.resumeP)
-    (hpostUnitPC : postUnitPC = postCheckPC + 30) (hchildHaltPC : childHaltPC = postUnitPC + stageUnitLen r_A j hr₀ R.handlePostP)
-    (hpostZeroPC : postZeroPC = childHaltPC + 7) (hpreZeroPC : preZeroPC = childHaltPC + 9)
-    (hloadCDPC : loadCDPC = childHaltPC + 10) (hcdUnitPC : cdUnitPC = loadCDPC + 4)
-    (hloadFinPC : loadFinPC = cdUnitPC + stageUnitLen r_A j hr₀ R.chDoneP) (hfinUnitPC : finUnitPC = loadFinPC + 4)
-    (hinitCallPC : initCallPC = finUnitPC + stageUnitLen r_A j hr₀ R.finishP)
-    (hpreCallPC : preCallPC = initCallPC + 2) (hresCallPC : resCallPC = preCallPC + 2)
-    (hpostCallPC : postCallPC = resCallPC + 2) (hcdCallPC : cdCallPC = postCallPC + 2)
-    (hfinCallPC : cdCallPC + 2 = finCallPC) (htopHDonePC : topHDonePC = finCallPC + 2) (habortPC : abortPC = topHDonePC + 8)
-    (hretTargets : retTargets = skel.mkRetTargets subBasePC ++ prol.mkRetTargets prolPC ++
-      [ relocCallDispPC initUnitPC R.initP, relocCallDispPC preUnitPC R.handlePreP,
-        relocCallDispPC resUnitPC R.resumeP, relocCallDispPC postUnitPC R.handlePostP,
-        relocCallDispPC cdUnitPC R.chDoneP, relocCallDispPC finUnitPC R.finishP ]) :
-    let D_linked := natFieldBits r_A + prol.instrBitsBound + skel.instrBitsBound +
-      (ramProgramBits R.initP + ramProgramBits R.handlePreP + ramProgramBits R.resumeP +
-        ramProgramBits R.handlePostP + ramProgramBits R.chDoneP + ramProgramBits R.finishP) +
-      10000 * (R.initP.length + R.handlePreP.length + R.resumeP.length +
-        R.handlePostP.length + R.chDoneP.length + R.finishP.length) +
-      500 * stageInCodeLen w inMode + 500 * (615 + 2 * (skel.numCallers + prol.numCallers)) + 60000
-    ramProgramBits
-      (closeCoin2ProgBody CE j prol skel R hr₀ inMode qFuel₁ qFuel₂ q_prim
-        cBase prolPC entryPC initUnitPC subBasePC handleEntryPC preUnitPC preExitPC
-        resEntryPC resUnitPC postCheckPC postUnitPC childHaltPC postZeroPC preZeroPC
-        loadCDPC cdUnitPC loadFinPC finUnitPC initCallPC preCallPC resCallPC postCallPC
-        cdCallPC finCallPC topHDonePC abortPC retTargets) + (BitCodec.encode false).length ≤ D_linked := by
-  intro D_linked; have hj8 := j.isLt
-  have hAllPC : abortPC + 15 < immCapC := by
-    have hfinCallPC' : finCallPC = cdCallPC + 2 := hfinCallPC.symm
-    clear * - hProgLenSmall hcBase hprolPC hentryPC hinitUnitPC hsubBasePC hhandleEntryPC hpreUnitPC hpreExitPC hresEntryPC
-      hresUnitPC hpostCheckPC hpostUnitPC hchildHaltPC hloadCDPC hcdUnitPC hloadFinPC hfinUnitPC hinitCallPC hpreCallPC
-      hresCallPC hpostCallPC hcdCallPC hfinCallPC' htopHDonePC habortPC
-    subst habortPC htopHDonePC hfinCallPC' hcdCallPC hpostCallPC hresCallPC hpreCallPC hinitCallPC hfinUnitPC hloadFinPC
-      hcdUnitPC hloadCDPC hchildHaltPC hpostUnitPC hpostCheckPC hresUnitPC hresEntryPC hpreExitPC hpreUnitPC hhandleEntryPC
-      hsubBasePC hinitUnitPC hentryPC hprolPC hcBase
-    exact coin2_abortPC_lt hProgLenSmall
-  have hEO := skel.hEntryOff; have hQO := skel.hQRetOff
-  have h2_64_imm : 2 ^ 64 ≤ immCapC := by unfold immCapC; decide
-  have hMidSm : CE.AE.PE.midPrimHubPC 14 < immCapC := lt_of_lt_of_le (by have := CE.AE.PE.hMidHubOff 14; omega) h2_64_imm
-  have hRawSm : CE.rawPrimHubPC 14 < immCapC := lt_of_lt_of_le (by have := CE.hRawHubOff 14; omega) h2_64_imm
-  have hRetLen : retTargets.length = cBase + 6 := by rw [hretTargets]; simp [skel.hRetLen, prol.hRetLen, hcBase]; omega
-  have hRetAllSm : ∀ t ∈ retTargets, t < immCapC := fun t ht => by
-    have b0 := relocCallDispPC_bounds (r_A := r_A) j hr₀ initUnitPC R.initP
-    have b1 := relocCallDispPC_bounds (r_A := r_A) j hr₀ preUnitPC R.handlePreP
-    have b2 := relocCallDispPC_bounds (r_A := r_A) j hr₀ resUnitPC R.resumeP
-    have b3 := relocCallDispPC_bounds (r_A := r_A) j hr₀ postUnitPC R.handlePostP
-    have b4 := relocCallDispPC_bounds (r_A := r_A) j hr₀ cdUnitPC R.chDoneP
-    have b5 := relocCallDispPC_bounds (r_A := r_A) j hr₀ finUnitPC R.finishP
-    rw [hretTargets] at ht; simp only [List.mem_append] at ht; rcases ht with (ht1 | ht2) | ht3
-    · have := (skel.hRetBounds subBasePC t ht1).2; omega
-    · have := (prol.hRetBounds prolPC t ht2).2; omega
-    · simp only [List.mem_cons, List.not_mem_nil, or_false] at ht3; rcases ht3 with rfl | rfl | rfl | rfl | rfl | rfl <;> omega
-  obtain ⟨p, hpDef⟩ : ∃ p, p = closeCoin2ProgBody CE j prol skel R hr₀ inMode qFuel₁ qFuel₂ q_prim
-      cBase prolPC entryPC initUnitPC subBasePC handleEntryPC preUnitPC preExitPC
-      resEntryPC resUnitPC postCheckPC postUnitPC childHaltPC postZeroPC preZeroPC
-      loadCDPC cdUnitPC loadFinPC finUnitPC initCallPC preCallPC resCallPC postCallPC
-      cdCallPC finCallPC topHDonePC abortPC retTargets := ⟨_, rfl⟩
-  have hDispLen : queryDispatchLen .one = 6 := rfl
-  have hpLen : p.length = abortPC + 3 := by
-    rw [hpDef]; unfold closeCoin2ProgBody closeCoin2PostBody
-    simp only [List.length_append, constBootHeader_length, bootPreBody_length, queryDispatchCode_length, hDispLen,
-      primHubTailCode_length, hRetLen, prol.hCodeLen, stageInCode_length, relocCallUnit_stage_length, skel.hCodeLen,
-      loadGQAtStageBankCode_length, preExitCode_length, loadEmptyAtStageBankCode_length, extractBoolBitCode_length,
-      loadBoolForStageCode_length, coinQCallCode_length, canonBoolHaltCode_length, abortHaltCode_length,
-      List.length_cons, List.length_nil, Nat.add_zero]
-    have hfinCallPC' : finCallPC = cdCallPC + 2 := hfinCallPC.symm
-    clear * - hcBase hprolPC hentryPC hinitUnitPC hsubBasePC hhandleEntryPC hpreUnitPC hpreExitPC hresEntryPC
-      hresUnitPC hpostCheckPC hpostUnitPC hchildHaltPC hloadCDPC hcdUnitPC hloadFinPC hfinUnitPC hinitCallPC
-      hpreCallPC hresCallPC hpostCallPC hcdCallPC hfinCallPC' htopHDonePC habortPC
-    subst habortPC htopHDonePC hfinCallPC' hcdCallPC hpostCallPC hresCallPC hpreCallPC hinitCallPC hfinUnitPC
-      hloadFinPC hcdUnitPC hloadCDPC hchildHaltPC hpostUnitPC hpostCheckPC hresUnitPC hresEntryPC hpreExitPC
-      hpreUnitPC hhandleEntryPC hsubBasePC hinitUnitPC hentryPC hprolPC hcBase
-    exact coin2_len_eq _ _ _ _ _ _ _ _ _ _
-  have hNfbReg := natFieldBits_linkRegs_rChain_le r_A
-  have hNfbLen : natFieldBits p.length ≤ 392 := le_trans (natFieldBits_le_of_lt_pow (by omega : p.length < immCapC)) (by decide)
-  have hStgBkEndC : stageBank w j + bankSz w < immCapC := by
-    unfold stageBank; have h1 := G_geom.bank_lt_immCap (by omega : 4 + j.val + 1 ≤ 15); rw [Nat.add_mul, Nat.one_mul] at h1; exact h1
-  have c0 : (0 : ℕ) < immCapC := by unfold immCapC; decide
-  have c1 : (1 : ℕ) < immCapC := by unfold immCapC; decide
-  have rsF1 : RegSmall (sFuel1 (r_A := r_A) j) = true := regSmall_fR_chain _
-  have rsF2 : RegSmall (sFuel2 (r_A := r_A) j) = true := regSmall_fR_chain _
-  have rsMd : RegSmall (sMode (r_A := r_A) j) = true := regSmall_fR_chain _
-  have rsBit : RegSmall (sBit (r_A := r_A) j) = true := regSmall_fR_chain _
-  have sPfx := coinTopPrefix_sum_le (q_prim := q_prim) (prolPC := prolPC) (entryPC := entryPC)
-    (abortPC := abortPC) (retTargets := retTargets) G_geom prol (by omega) (by omega) (by omega) hRetAllSm (by omega) (by omega)
-  have sIn := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
-    (p₁ := [ .const (sFuel1 (r_A := r_A) j) qFuel₁, .const (sFuel2 j) qFuel₂, .const (sMode j) 0 ])
-    (p₂ := stageInCode w slotWords j.val (stageBank w j) (entryPC + 3) inMode)
-    (by simp [ProgSmallC, InstrSmallC, rsF1, rsF2, rsMd, S.hQFuel1Small, S.hQFuel2Small, c0])
-    (stageInCode_progSmallC (r_A := r_A) (basePC := entryPC + 3) G_geom (le_of_lt hj8) inMode hStgBkEndC (by rw [stageInCode_length]; omega) (by cases inMode <;> exact S.hInSmall)))
-  have sUInit := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.initP (unitPC := initUnitPC) (callPC := initCallPC) (exitPC := subBasePC + skel.entryOff) (abortPC := abortPC) (by omega) (by omega) (by omega) (by omega)
-  have sSkel := skel.hInstrBits subBasePC handleEntryPC childHaltPC (CE.AE.PE.midPrimHubPC 14) abortPC (by omega) (by omega) (by omega) hMidSm (by omega)
-  have sHE := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
-    (p₁ := [ .branch (.eq (sMode (r_A := r_A) j) regOne) postCheckPC, .branch (.eq (sFuel1 j) regZero) preZeroPC, .bin .sub (sFuel1 j) (sFuel1 j) regOne ])
-    (p₂ := loadGQAtStageBankCode w j (handleEntryPC + 3))
-    (by simp [ProgSmallC, InstrSmallC, regSmall_sys, rsF1, rsMd, show postCheckPC < immCapC by omega, show preZeroPC < immCapC by omega])
-    (loadGQAtStageBankCode_progSmallC j (handleEntryPC + 3) G_geom (by omega)))
-  have sUPre := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.handlePreP (unitPC := preUnitPC) (callPC := preCallPC) (exitPC := preExitPC) (abortPC := abortPC) (by omega) (by omega) (by omega) (by omega)
-  have sPEx := ramInstrBits_sum_le_of_progSmallC (preExitCode_progSmallC (r_A := r_A) j preExitPC (subBasePC + skel.qRetOff) resEntryPC G_geom (by omega) (by omega) (by omega))
-  have sRsE := ramInstrBits_sum_le_of_progSmallC (progSmallC_append (p₁ := [ .const (sMode (r_A := r_A) j) 1 ]) (p₂ := loadEmptyAtStageBankCode w j) (by simp [ProgSmallC, InstrSmallC, rsMd, c1]) (loadEmptyAtStageBankCode_progSmallC j G_geom))
-  have sURes := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.resumeP (unitPC := resUnitPC) (callPC := resCallPC) (exitPC := subBasePC + skel.qRetOff) (abortPC := abortPC) (by omega) (by omega) (by omega) (by omega)
-  have sPoC := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
-    (p₁ := [ .branch (.eq (sFuel2 (r_A := r_A) j) regZero) postZeroPC, .bin .sub (sFuel2 j) (sFuel2 j) regOne ])
-    (p₂ := loadGQAtStageBankCode w j (postCheckPC + 2))
-    (by simp [ProgSmallC, InstrSmallC, regSmall_sys, rsF2, show postZeroPC < immCapC by omega])
-    (loadGQAtStageBankCode_progSmallC j (postCheckPC + 2) G_geom (by omega)))
-  have sUPost := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.handlePostP (unitPC := postUnitPC) (callPC := postCallPC) (exitPC := subBasePC + skel.qRetOff) (abortPC := abortPC) (by omega) (by omega) (by omega) (by omega)
-  have sCH := ramInstrBits_sum_le_of_progSmallC (progSmallC_append
-    (p₁ := extractBoolBitCode (sBit (r_A := r_A) j) childHaltPC)
-    (p₂ := [ .branch (.eq (sMode j) regOne) loadFinPC, .jump loadCDPC, .const (sBit j) 0, .jump loadFinPC, .const (sBit j) 0 ])
-    (extractBoolBitCode_progSmallC (sBit j) childHaltPC rsBit (by omega))
-    (by simp [ProgSmallC, InstrSmallC, regSmall_sys, rsMd, rsBit, show loadFinPC < immCapC by omega, show loadCDPC < immCapC by omega, c0]))
-  have sLB := ramInstrBits_sum_le_of_progSmallC (loadBoolForStageCode_progSmallC (r_A := r_A) j G_geom)
-  have sUCD := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.chDoneP (unitPC := cdUnitPC) (callPC := cdCallPC) (exitPC := loadFinPC) (abortPC := abortPC) (by omega) (by omega) (by omega) (by omega)
-  have sUFin := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.finishP (unitPC := finUnitPC) (callPC := finCallPC) (exitPC := topHDonePC) (abortPC := abortPC) (by omega) (by omega) (by omega) (by omega)
-  have sCalls : ((coinQCallCode (r_A := r_A) (cBase + 0) (CE.rawPrimHubPC 14) ++ coinQCallCode (cBase + 1) (CE.rawPrimHubPC 14) ++ coinQCallCode (cBase + 2) (CE.rawPrimHubPC 14) ++ coinQCallCode (cBase + 3) (CE.rawPrimHubPC 14) ++ coinQCallCode (cBase + 4) (CE.rawPrimHubPC 14) ++ coinQCallCode (cBase + 5) (CE.rawPrimHubPC 14)).map ramInstrBits).sum ≤ 500 * 12 := by
-    have mk := fun (k : ℕ) (hk : k < 6) => ramInstrBits_sum_le_of_progSmallC (coinQCallCode_progSmallC (r_A := r_A) (callerID := cBase + k) (lt_of_lt_of_le (by omega) h2_64_imm) hRawSm)
-    have h0 := mk 0 (by decide); have h1 := mk 1 (by decide); have h2 := mk 2 (by decide)
-    have h3 := mk 3 (by decide); have h4 := mk 4 (by decide); have h5 := mk 5 (by decide)
-    simp only [List.map_append, List.sum_append, coinQCallCode_length] at h0 h1 h2 h3 h4 h5 ⊢; omega
-  have sHalt := ramInstrBits_sum_le_of_progSmallC (canonBoolHaltCode_progSmallC (r_A := r_A) (basePC := topHDonePC) G_geom (by omega))
-  have sAb := ramInstrBits_sum_le_of_progSmallC (abortHaltCode_progSmallC (r_A := r_A) G_geom)
-  simp only [List.length_append, stageInCode_length, loadGQAtStageBankCode_length, preExitCode_length,
-    loadEmptyAtStageBankCode_length, extractBoolBitCode_length, loadBoolForStageCode_length,
-    canonBoolHaltCode_length, abortHaltCode_length, List.length_cons, List.length_nil] at sIn sHE sPEx sRsE sPoC sCH sLB sHalt sAb
-  have hMapSum : (p.map ramInstrBits).sum ≤
-      500 * (462 + 2 * (cBase + 6)) + prol.instrBitsBound + 500 * (3 + stageInCodeLen w inMode) +
-      (ramProgramBits R.initP + 10000 * R.initP.length + 1000) + skel.instrBitsBound +
-      500 * 31 + (ramProgramBits R.handlePreP + 10000 * R.handlePreP.length + 1000) +
-      500 * 34 + 500 * 3 + (ramProgramBits R.resumeP + 10000 * R.resumeP.length + 1000) +
-      500 * 30 + (ramProgramBits R.handlePostP + 10000 * R.handlePostP.length + 1000) +
-      500 * 10 + 500 * 4 + (ramProgramBits R.chDoneP + 10000 * R.chDoneP.length + 1000) +
-      500 * 4 + (ramProgramBits R.finishP + 10000 * R.finishP.length + 1000) + 500 * 12 + 500 * 8 + 500 * 3 := by
-    rw [hpDef]; unfold closeCoin2ProgBody closeCoin2PostBody
-    have hA : ((constBootHeader (r_R := rChain) (r_A := r_A) w q_prim 0 0 0 ++ bootPreBody w prolPC ++
-        queryDispatchCode w (2 ^ w - 1) .one regALen regOutLen abortPC 8 ++
-        (primHubTailCode hrChain (hubBuf1Addr w) (hubBuf2Addr w) 8 14 retTargets abortPC ++
-          prol.mkCode prolPC entryPC 14 abortPC)).map ramInstrBits).sum ≤ 500 * (462 + 2 * (cBase + 6)) + prol.instrBitsBound := by
-      simp only [List.map_append, List.sum_append] at sPfx ⊢; rw [hRetLen] at sPfx; omega
-    have hB := map_sum_append_le ramInstrBits (map_sum_append_le ramInstrBits (map_sum_append_le ramInstrBits
-      (map_sum_append_le ramInstrBits (map_sum_append_le ramInstrBits (map_sum_append_le ramInstrBits
-      (map_sum_append_le ramInstrBits (map_sum_append_le ramInstrBits (map_sum_append_le ramInstrBits
-      (map_sum_append_le ramInstrBits (map_sum_append_le ramInstrBits (map_sum_append_le ramInstrBits
-      (map_sum_append_le ramInstrBits (map_sum_append_le ramInstrBits (map_sum_append_le ramInstrBits
-      (map_sum_append_le ramInstrBits (map_sum_append_le ramInstrBits sIn sUInit) sSkel) sHE) sUPre) sPEx)
-      sRsE) sURes) sPoC) sUPost) sCH) sLB) sUCD) sLB) sUFin) sCalls) sHalt) sAb
-    simp only [List.map_append, List.sum_append] at hA hB ⊢; omega
-  rw [← hpDef]; unfold ramProgramBits; dsimp only [D_linked]
-  have hEncFalse : (BitCodec.encode false).length = 1 := rfl; rw [hEncFalse]
-  clear * - hNfbReg hNfbLen hMapSum hcBase; subst hcBase; omega
-
 @[expose] def closeCoin2Prog {ιP ι₀ : Type} {Prim : OracleSpec ιP} {S₀ : OracleSpec ι₀}
     {bPrim : Prim.Domain → ℕ} {bS₀ : S₀.Domain → ℕ} {Ctx : Type}
     [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
@@ -5691,146 +5349,74 @@ private theorem closeCoin2ProgBody_instrBits {ιP ι₀ ιG ιT : Type}
     loadCDPC cdUnitPC loadFinPC finUnitPC initCallPC preCallPC resCallPC postCallPC
     cdCallPC finCallPC topHDonePC abortPC retTargets
 
-private def coin2RelNoQ_at15 (w r_A T_linked : ℕ)
-    (o_L : Option (List Bool × RAMCfg (linkRegs rChain r_A))) (y : Bool) : Prop :=
-  ∃ (out : List Bool) (c_end : RAMCfg (linkRegs rChain r_A)) (y' : Bool) (rem : List Bool),
-    o_L = some (out, c_end) ∧ c_end.time ≤ T_linked ∧
-    (∀ a ∈ c_end.touched, a < 15 * bankSz w) ∧
-    BitCodec.decode (α := Bool) out = some (y', rem) ∧ y' = y
-
-private def coin2ParentInv {Ctx : Type} {r_A : ℕ}
-    (w : ℕ) (j : Fin 8) {R : TwoStageRAMTransducer} (hr₀ : R.r ≤ 256)
-    (qFuel₁ qFuel₂ : ℕ)
-    (InvPre : Ctx → ℕ → RAMSnapshot R.r → Prop)
-    (InvPost : Ctx → ℕ → RAMSnapshot R.r → Prop)
-    (o : Ctx)
-    (st : Bool × ℕ × ℕ × RAMSnapshot R.r)
-    (c : RAMCfg (linkRegs rChain r_A)) : Prop :=
-  RAMDataFits w st.2.2.2.data ∧
-  (if st.1 = false then
-     st.2.1 ≤ qFuel₁ ∧ st.2.2.1 = qFuel₂ ∧ InvPre o st.2.1 st.2.2.2 ∧
-     c.data.regs (sMode j) = 0
-   else
-     st.2.2.1 ≤ qFuel₂ ∧ InvPost o st.2.2.1 st.2.2.2 ∧
-     c.data.regs (sMode j) = 1) ∧
-  c.data.regs (sFuel1 j) = st.2.1 ∧
-  c.data.regs (sFuel2 j) = st.2.2.1 ∧
-  (∀ idx : Fin R.r, c.data.regs (fR (embStage j hr₀ idx)) = st.2.2.2.data.regs idx) ∧
-  (∀ u < bankSz w, c.data.mem (stageBank w j + u) = st.2.2.2.data.mem u)
-
-private def coin2ParentReserve {α : Type}
-    (qFuel₂ preStepBudget pauseTransBudget postStepBudget tailCDBudget : ℕ)
-    (st : Bool × ℕ × ℕ × α) : ℕ :=
-  if st.1 = false then
-    st.2.1 * preStepBudget + pauseTransBudget + qFuel₂ * postStepBudget + tailCDBudget
-  else
-    st.2.2.1 * postStepBudget + tailCDBudget
-
-private theorem coin2ParentInv_pres {Ctx : Type} {r_A slotWords : ℕ}
-    (w : ℕ) (j : Fin 8) {R : TwoStageRAMTransducer} (hr₀ : R.r ≤ 256) (qFuel₁ qFuel₂ : ℕ)
-    (InvPre InvPost : Ctx → ℕ → RAMSnapshot R.r → Prop) (o : Ctx) {primCls : Fin 4}
-    {st : Bool × ℕ × ℕ × RAMSnapshot R.r} {c₁ c₂ : RAMCfg (linkRegs rChain r_A)}
-    (hInv : coin2ParentInv w j hr₀ qFuel₁ qFuel₂ InvPre InvPost o st c₁)
-    (hAbv : ∀ rg, IsSavedAbove primCls j.val rg → c₂.data.regs rg = c₁.data.regs rg)
-    (hMemAbv : ∀ addr, IsSavedMemAbove w slotWords j.val addr → c₂.data.mem addr = c₁.data.mem addr) :
-    coin2ParentInv w j hr₀ qFuel₁ qFuel₂ InvPre InvPost o st c₂ := by
-  have hj8 := j.isLt; rcases hInv with ⟨hF, hMdI, hSF1, hSF2, hRg, hBm⟩
-  refine ⟨hF, ?_, (hAbv (sFuel1 j) (isSavedAbove_sReg j (by omega) (by omega))).trans hSF1,
-    (hAbv (sFuel2 j) (isSavedAbove_sReg j (by omega) (by omega))).trans hSF2,
-    fun idx => (hAbv _ (isSavedAbove_embStage j hr₀ idx)).trans (hRg idx),
-    fun u hu => (hMemAbv _ (isSavedMemAbove_stageBank j hu)).trans (hBm u hu)⟩
-  have hMdEq : c₂.data.regs (sMode j) = c₁.data.regs (sMode j) :=
-    hAbv (sMode j) (isSavedAbove_sReg j (by omega) (by omega))
-  cases hst : st.1 <;> simp only [hst, ↓reduceIte] at hMdI ⊢
-  · exact ⟨hMdI.1, hMdI.2.1, hMdI.2.2.1, hMdEq.trans hMdI.2.2.2⟩
-  · exact ⟨hMdI.1, hMdI.2.1, hMdEq.trans hMdI.2.2⟩
-
-private structure Coin2ExecCtx {ιP ι₀ ιG ιT : Type}
-    {Prim : OracleSpec ιP} {S₀ : OracleSpec ι₀} {G_in : OracleSpec ιG} {T : OracleSpec ιT}
-    [BitCodec Prim.Domain] [BitCodec (Σ q : Prim.Domain, Prim.Range q)]
-    [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
-    [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
-    {bPrim : Prim.Domain → ℕ} {bS₀ : S₀.Domain → ℕ}
-    {In : Type} {r_A w slotWords : ℕ}
-    (CE : CoinTopEnv Prim bPrim S₀ bS₀) (j : Fin 8)
-    (R : TwoStageRAMTransducer) (hr₀ : R.r ≤ 256)
-    (ws : TwoStageWireSpec G_in Prim Prim T In Unit Unit Unit Bool Bool)
-    (inMode : StageInMode) (qFuel₁ qFuel₂ : ℕ) (Q_init Q_pre Q_res Q_post Q_cd Q_fin : CoinPhaseQSpec) (n_in nAns_in : ℕ) where
-  T_linked : ℕ
-  abortPC : ℕ
+private structure Coin2Layout where
   cBase : ℕ
-  entryPC : ℕ
-  initUnitPC : ℕ
-  handleEntryPC : ℕ
-  preExitPC : ℕ
-  resEntryPC : ℕ
-  postCheckPC : ℕ
-  childHaltPC : ℕ
-  loadFinPC : ℕ
-  initCallPC : ℕ
-  preCallPC : ℕ
-  resCallPC : ℕ
-  postCallPC : ℕ
-  cdCallPC : ℕ
-  finCallPC : ℕ
-  topHDonePC : ℕ
-  subEntryPC : ℕ
-  qRetPC : ℕ
-  retTargets : List ℕ
-  p : RAMProgram (linkRegs rChain r_A)
-  hMode : ModeSpec .one S₀ w clsPredOne
-  H_hub : HubCtx hrChain w T_linked abortPC 8 .one (hubBuf1Addr w) (hubBuf2Addr w) (bankSz w) retTargets abortPC p
-  hRetLen : retTargets.length = cBase + 6
-  hCallersFit : cBase + 6 < 2 ^ 64
-  hInitUnitPC : entryPC + 3 + stageInCodeLen w inMode = initUnitPC
-  hRet0 : retTargets[cBase + 0]'(by rw [hRetLen]; omega) = relocCallDispPC initUnitPC R.initP
-  hRet1 : retTargets[cBase + 1]'(by rw [hRetLen]; omega) = relocCallDispPC (handleEntryPC + 31) R.handlePreP
-  hRet2 : retTargets[cBase + 2]'(by rw [hRetLen]; omega) = relocCallDispPC (resEntryPC + 3) R.resumeP
-  hRet3 : retTargets[cBase + 3]'(by rw [hRetLen]; omega) = relocCallDispPC (postCheckPC + 30) R.handlePostP
-  hRet4 : retTargets[cBase + 4]'(by rw [hRetLen]; omega) = relocCallDispPC (childHaltPC + 10 + 4) R.chDoneP
-  hRet5 : retTargets[cBase + 5]'(by rw [hRetLen]; omega) = relocCallDispPC (loadFinPC + 4) R.finishP
-  hPFuelC : ProgAt p entryPC [ .const (sFuel1 j) qFuel₁, .const (sFuel2 j) qFuel₂, .const (sMode j) 0 ]
-  hPStgIn : ProgAt p (entryPC + 3) (stageInCode w slotWords j.val (stageBank w j) (entryPC + 3) inMode)
-  hPUInit : ProgAt p initUnitPC (relocCallUnit (embStage j hr₀) (stageBank w j) (bankSz w) initUnitPC initCallPC subEntryPC abortPC R.initP)
-  hPHEHdr : ProgAt p handleEntryPC [ .branch (.eq (sMode j) regOne) postCheckPC, .branch (.eq (sFuel1 j) regZero) (childHaltPC + 9), .bin .sub (sFuel1 j) (sFuel1 j) regOne ]
-  hPHELoad : ProgAt p (handleEntryPC + 3) (loadGQAtStageBankCode w j (handleEntryPC + 3))
-  hPUPre : ProgAt p (handleEntryPC + 31) (relocCallUnit (embStage j hr₀) (stageBank w j) (bankSz w) (handleEntryPC + 31) preCallPC preExitPC abortPC R.handlePreP)
-  hPPEx : ProgAt p preExitPC (preExitCode w slotWords j preExitPC qRetPC resEntryPC)
-  hPRsHdr : ProgAt p resEntryPC [ .const (sMode j) 1 ]
-  hPLoadE : ProgAt p (resEntryPC + 1) (loadEmptyAtStageBankCode w j)
-  hPURes : ProgAt p (resEntryPC + 3) (relocCallUnit (embStage j hr₀) (stageBank w j) (bankSz w) (resEntryPC + 3) resCallPC qRetPC abortPC R.resumeP)
-  hPPoHdr : ProgAt p postCheckPC [ .branch (.eq (sFuel2 j) regZero) (childHaltPC + 7), .bin .sub (sFuel2 j) (sFuel2 j) regOne ]
-  hPPoLoad : ProgAt p (postCheckPC + 2) (loadGQAtStageBankCode w j (postCheckPC + 2))
-  hPUPost : ProgAt p (postCheckPC + 30) (relocCallUnit (embStage j hr₀) (stageBank w j) (bankSz w) (postCheckPC + 30) postCallPC qRetPC abortPC R.handlePostP)
-  hPCHExt : ProgAt p childHaltPC (extractBoolBitCode (sBit j) childHaltPC)
-  hPCHTail : ProgAt p (childHaltPC + 5) [ .branch (.eq (sMode j) regOne) loadFinPC, .jump (childHaltPC + 10), .const (sBit j) 0, .jump loadFinPC, .const (sBit j) 0 ]
-  hPLBCD : ProgAt p (childHaltPC + 10) (loadBoolForStageCode w j)
-  hPUCD : ProgAt p (childHaltPC + 10 + 4) (relocCallUnit (embStage j hr₀) (stageBank w j) (bankSz w) (childHaltPC + 10 + 4) cdCallPC loadFinPC abortPC R.chDoneP)
-  hPLBFin : ProgAt p loadFinPC (loadBoolForStageCode w j)
-  hPUFin : ProgAt p (loadFinPC + 4) (relocCallUnit (embStage j hr₀) (stageBank w j) (bankSz w) (loadFinPC + 4) finCallPC topHDonePC abortPC R.finishP)
-  hPCall0 : ProgAt p initCallPC (coinQCallCode (cBase + 0) (CE.rawPrimHubPC 14))
-  hPCall1 : ProgAt p preCallPC (coinQCallCode (cBase + 1) (CE.rawPrimHubPC 14))
-  hPCall2 : ProgAt p resCallPC (coinQCallCode (cBase + 2) (CE.rawPrimHubPC 14))
-  hPCall3 : ProgAt p postCallPC (coinQCallCode (cBase + 3) (CE.rawPrimHubPC 14))
-  hPCall4 : ProgAt p cdCallPC (coinQCallCode (cBase + 4) (CE.rawPrimHubPC 14))
-  hPCall5 : ProgAt p finCallPC (coinQCallCode (cBase + 5) (CE.rawPrimHubPC 14))
-  hPHalt : ProgAt p topHDonePC (canonBoolHaltCode w slotWords topHDonePC)
-  cInit : ℕ
-  cPre : ℕ
-  cRes : ℕ
-  cPost : ℕ
-  cCD : ℕ
-  cFin : ℕ
-  preStepBudget : ℕ
-  postStepBudget : ℕ
-  hPreSB_eq : preStepBudget = 21 * n_in + cPre + 11 * nAns_in + 45
-  hPostSB_eq : postStepBudget = 21 * n_in + cPost + 20
-  hcInit_eq : coinPhaseCost w (cBase + 5) R.tInit Q_init = cInit
-  hcRes_eq : coinPhaseCost w (cBase + 5) R.tRes Q_res = cRes
-  hcCD_eq : coinPhaseCost w (cBase + 5) R.tCD Q_cd = cCD
-  hcFin_eq : coinPhaseCost w (cBase + 5) R.tFin Q_fin = cFin
-  hCP_pre : ∀ gq, coinPhaseCost w (retTargets.length - 1) (stepFuel w R.tPre R.tPreK ws.game gq) Q_pre ≤ cPre
-  hCP_post : ∀ gq, coinPhaseCost w (retTargets.length - 1) (stepFuel w R.tPost R.tPostK ws.game gq) Q_post ≤ cPost
+  prolLen : ℕ
+  skelLen : ℕ
+  stgInLen : ℕ
+  uInit : ℕ
+  uPre : ℕ
+  uRes : ℕ
+  uPost : ℕ
+  uCD : ℕ
+  uFin : ℕ
+
+private def Coin2Layout.prolPC (L : Coin2Layout) := 14 + (448 + 2 * (L.cBase + 6))
+private def Coin2Layout.entryPC (L : Coin2Layout) := L.prolPC + L.prolLen
+private def Coin2Layout.initUnitPC (L : Coin2Layout) := L.entryPC + 3 + L.stgInLen
+private def Coin2Layout.subBasePC (L : Coin2Layout) := L.initUnitPC + L.uInit
+private def Coin2Layout.handleEntryPC (L : Coin2Layout) := L.subBasePC + L.skelLen
+private def Coin2Layout.preUnitPC (L : Coin2Layout) := L.handleEntryPC + 31
+private def Coin2Layout.preExitPC (L : Coin2Layout) := L.preUnitPC + L.uPre
+private def Coin2Layout.resEntryPC (L : Coin2Layout) := L.preExitPC + 34
+private def Coin2Layout.resUnitPC (L : Coin2Layout) := L.resEntryPC + 3
+private def Coin2Layout.postCheckPC (L : Coin2Layout) := L.resUnitPC + L.uRes
+private def Coin2Layout.postUnitPC (L : Coin2Layout) := L.postCheckPC + 30
+private def Coin2Layout.childHaltPC (L : Coin2Layout) := L.postUnitPC + L.uPost
+private def Coin2Layout.postZeroPC (L : Coin2Layout) := L.childHaltPC + 7
+private def Coin2Layout.preZeroPC (L : Coin2Layout) := L.childHaltPC + 9
+private def Coin2Layout.loadCDPC (L : Coin2Layout) := L.childHaltPC + 10
+private def Coin2Layout.cdUnitPC (L : Coin2Layout) := L.loadCDPC + 4
+private def Coin2Layout.loadFinPC (L : Coin2Layout) := L.cdUnitPC + L.uCD
+private def Coin2Layout.finUnitPC (L : Coin2Layout) := L.loadFinPC + 4
+private def Coin2Layout.initCallPC (L : Coin2Layout) := L.finUnitPC + L.uFin
+private def Coin2Layout.preCallPC (L : Coin2Layout) := L.initCallPC + 2
+private def Coin2Layout.resCallPC (L : Coin2Layout) := L.preCallPC + 2
+private def Coin2Layout.postCallPC (L : Coin2Layout) := L.resCallPC + 2
+private def Coin2Layout.cdCallPC (L : Coin2Layout) := L.postCallPC + 2
+private def Coin2Layout.finCallPC (L : Coin2Layout) := L.cdCallPC + 2
+private def Coin2Layout.topHDonePC (L : Coin2Layout) := L.finCallPC + 2
+private def Coin2Layout.abortPC (L : Coin2Layout) := L.topHDonePC + 8
+
+private theorem Coin2Layout.pcEqs (L : Coin2Layout) :
+    L.prolPC = 14 + (448 + 2 * (L.cBase + 6)) ∧ L.entryPC = L.prolPC + L.prolLen ∧
+    L.initUnitPC = L.entryPC + 3 + L.stgInLen ∧ L.subBasePC = L.initUnitPC + L.uInit ∧
+    L.handleEntryPC = L.subBasePC + L.skelLen ∧ L.preUnitPC = L.handleEntryPC + 31 ∧
+    L.preExitPC = L.preUnitPC + L.uPre ∧ L.resEntryPC = L.preExitPC + 34 ∧
+    L.resUnitPC = L.resEntryPC + 3 ∧ L.postCheckPC = L.resUnitPC + L.uRes ∧
+    L.postUnitPC = L.postCheckPC + 30 ∧ L.childHaltPC = L.postUnitPC + L.uPost ∧
+    L.postZeroPC = L.childHaltPC + 7 ∧ L.preZeroPC = L.childHaltPC + 9 ∧
+    L.loadCDPC = L.childHaltPC + 10 ∧ L.cdUnitPC = L.loadCDPC + 4 ∧
+    L.loadFinPC = L.cdUnitPC + L.uCD ∧ L.finUnitPC = L.loadFinPC + 4 ∧
+    L.initCallPC = L.finUnitPC + L.uFin ∧ L.preCallPC = L.initCallPC + 2 ∧
+    L.resCallPC = L.preCallPC + 2 ∧ L.postCallPC = L.resCallPC + 2 ∧
+    L.cdCallPC = L.postCallPC + 2 ∧ L.finCallPC = L.cdCallPC + 2 ∧
+    L.topHDonePC = L.finCallPC + 2 ∧ L.abortPC = L.topHDonePC + 8 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem coin2_reassoc_right {α : Type}
+    (a0 a1 a2 a3 a4 b5 c5 a6 a7 b8 c8 a9 a10 b11 c11 a12 b13 c13 a14 b15 c15
+     a16 a17 a16' a18 c0 c1 c2 c3 c4 c5' a19 a20 : List α) :
+    a0 ++ a1 ++ a2 ++
+      (a3 ++ a4 ++ (b5 ++ c5) ++ a6 ++ a7 ++ (b8 ++ c8) ++ a9 ++ a10 ++
+        (b11 ++ c11) ++ a12 ++ (b13 ++ c13) ++ a14 ++ (b15 ++ c15) ++ a16 ++ a17 ++ a16' ++
+        a18 ++ (c0 ++ c1 ++ c2 ++ c3 ++ c4 ++ c5') ++ a19 ++ a20) =
+    a0 ++ (a1 ++ (a2 ++ (a3 ++ (a4 ++ (b5 ++ (c5 ++ (a6 ++ (a7 ++ (b8 ++ (c8 ++ (a9 ++
+      (a10 ++ (b11 ++ (c11 ++ (a12 ++ (b13 ++ (c13 ++ (a14 ++ (b15 ++ (c15 ++ (a16 ++
+        (a17 ++ (a16' ++ (a18 ++ (c0 ++ (c1 ++ (c2 ++ (c3 ++ (c4 ++ (c5' ++
+          (a19 ++ a20))))))))))))))))))))))))))))))) := by
+  simp only [List.append_assoc]
 
 section Coin2StepHelpers
 
@@ -5840,23 +5426,481 @@ variable {ιP ι₀ ιG ιT : Type}
   [BitCodec S₀.Domain] [BitCodec (Σ q : S₀.Domain, S₀.Range q)]
   [BitCodec G_in.Domain] [BitCodec (Σ q : G_in.Domain, G_in.Range q)]
   {bPrim : Prim.Domain → ℕ} {bS₀ : S₀.Domain → ℕ}
-  (CE : CoinTopEnv Prim bPrim S₀ bS₀)
+  {CE : CoinTopEnv Prim bPrim S₀ bS₀}
   {ansG_in : G_in.Domain → ℕ} {n_in nAns_in : ℕ} {qPredIn : G_in.Domain → Prop}
   {Ctx In : Type} {r_A w slotWords : ℕ}
   {initP0 : Ctx → (ℕ → ℕ) → (Fin r_A → ℕ) → Prop}
-  (j : Fin 8) (G_geom : BankGeom w slotWords)
-  (R : TwoStageRAMTransducer) (hr₀ : R.r ≤ 256)
-  (ws : TwoStageWireSpec G_in Prim Prim T In Unit Unit Unit Bool Bool)
-  (toIn : Ctx → (BitVec 256 × BitVec 256) → In) (inMode : StageInMode)
-  (qFuel₁ qFuel₂ : ℕ) (Q_init Q_pre Q_res Q_post Q_cd Q_fin : CoinPhaseQSpec)
+  {j : Fin 8} {G_geom : BankGeom w slotWords}
+  {R : TwoStageRAMTransducer} {hr₀ : R.r ≤ 256}
+  {ws : TwoStageWireSpec G_in Prim Prim T In Unit Unit Unit Bool Bool}
+  {toIn : Ctx → (BitVec 256 × BitVec 256) → In} {inMode : StageInMode}
+  {qFuel₁ qFuel₂ : ℕ} {Q_init Q_pre Q_res Q_post Q_cd Q_fin : CoinPhaseQSpec}
   {InvPre : Ctx → ℕ → RAMSnapshot R.r → Prop}
   {InvPost : Ctx → ℕ → RAMSnapshot R.r → Prop}
   {InvFin : Ctx → RAMSnapshot R.r → Prop}
 
-private abbrev Coin2Resume
-    (X : Coin2ExecCtx (r_A := r_A) (w := w) (slotWords := slotWords) CE j R hr₀ ws inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin n_in nAns_in)
-    (ansG_in : G_in.Domain → ℕ)
-    (InvPre InvPost : Ctx → ℕ → RAMSnapshot R.r → Prop)
+private def coin2StepG (CE : CoinTopEnv Prim bPrim S₀ bS₀) (R : TwoStageRAMTransducer)
+    (ws : TwoStageWireSpec G_in Prim Prim T In Unit Unit Unit Bool Bool)
+    (ansG_in : G_in.Domain → ℕ) (w : ℕ) (gq : G_in.Domain)
+    (st : Bool × ℕ × ℕ × RAMSnapshot R.r)
+    (K_after : { a : G_in.Range gq // ShortAnsAt G_in ansG_in gq a } →
+      Bool × ℕ × ℕ × RAMSnapshot R.r → OracleComp (unifSpec + specAnsAt S₀ bS₀) Bool) :
+    OracleComp (unifSpec + specAnsAt S₀ bS₀) Bool :=
+  match st.1 with
+  | false =>
+      match st.2.1 with
+      | 0 =>
+          simulateQ (restrictAnsAt (spec := S₀) bS₀)
+            (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.chDoneP R.tCD st.2.2.2 [false]) >>=
+              fun (_, snap') =>
+                CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin snap' [false]) >>=
+                  fun (outBits, _) => pure (ws.cOut.decodeOut outBits))
+      | fuel₁' + 1 =>
+          simulateQ (restrictAnsAt (spec := S₀) bS₀)
+            (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.handlePreP
+              (stepFuel w R.tPre R.tPreK ws.game gq) st.2.2.2 (ws.game.encQ gq))) >>=
+            fun (outBits, snap') =>
+              match outBits with
+              | true :: _ =>
+                  simulateQ (restrictAnsAt (spec := S₀) bS₀)
+                    (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.resumeP R.tRes
+                      snap' [])) >>=
+                    fun (respBits, snap₁) =>
+                      if hSh : ShortAnsAt G_in ansG_in gq (ws.game.decR gq respBits) then
+                        K_after ⟨ws.game.decR gq respBits, hSh⟩ (true, fuel₁', st.2.2.1, snap₁)
+                      else pure false
+              | false :: respBits =>
+                  if hSh : ShortAnsAt G_in ansG_in gq (ws.game.decR gq respBits) then
+                    K_after ⟨ws.game.decR gq respBits, hSh⟩ (false, fuel₁', st.2.2.1, snap')
+                  else pure false
+              | [] =>
+                  if hSh : ShortAnsAt G_in ansG_in gq (ws.game.decR gq []) then
+                    K_after ⟨ws.game.decR gq [], hSh⟩ (false, fuel₁', st.2.2.1, snap')
+                  else pure false
+  | true =>
+      match st.2.2.1 with
+      | 0 =>
+          simulateQ (restrictAnsAt (spec := S₀) bS₀)
+            (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin st.2.2.2 [false]) >>=
+              fun (outBits, _) => pure (ws.cOut.decodeOut outBits))
+      | fuel₂' + 1 =>
+          simulateQ (restrictAnsAt (spec := S₀) bS₀)
+            (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.handlePostP
+              (stepFuel w R.tPost R.tPostK ws.game gq) st.2.2.2 (ws.game.encQ gq))) >>=
+            fun (outBits, snap') =>
+              if hSh : ShortAnsAt G_in ansG_in gq (ws.game.decR gq outBits) then
+                K_after ⟨ws.game.decR gq outBits, hSh⟩ (true, st.2.1, fuel₂', snap')
+              else pure false
+
+private def coin2KH (CE : CoinTopEnv Prim bPrim S₀ bS₀) (R : TwoStageRAMTransducer)
+    (ws : TwoStageWireSpec G_in Prim Prim T In Unit Unit Unit Bool Bool)
+    (w : ℕ) (b : Bool) (st : Bool × ℕ × ℕ × RAMSnapshot R.r) :
+    OracleComp (unifSpec + specAnsAt S₀ bS₀) Bool :=
+  match st.1 with
+  | false =>
+      simulateQ (restrictAnsAt (spec := S₀) bS₀)
+        (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.chDoneP R.tCD st.2.2.2 [b]) >>=
+          fun (_, snap') =>
+            CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin snap' [b]) >>=
+              fun (outBits, _) => pure (ws.cOut.decodeOut outBits))
+  | true =>
+      simulateQ (restrictAnsAt (spec := S₀) bS₀)
+        (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin st.2.2.2 [b]) >>=
+          fun (outBits, _) => pure (ws.cOut.decodeOut outBits))
+
+/-- CPS folding identity for `ambCoinStage1Loop` + Stage-2 continuation over `primEnv_l2Coin S₀ bS₀`. -/
+private theorem foldSub_coin2_eq
+    (S : Coin2Spec (qPredIn := qPredIn) (r_A := r_A) (initP0 := initP0) CE ansG_in n_in nAns_in j
+      G_geom R hr₀ ws toIn inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin
+      InvPre InvPost InvFin)
+    (o : Ctx) (oa : OracleComp (unifSpec + (S₀ + G_in)) Bool)
+    (hShortOA : AllGameQueriesShortWhere S₀ G_in bS₀ ansG_in n_in qPredIn oa)
+    (fuel₁ : ℕ) (snap₀ : RAMSnapshot R.r) (hInv₀ : InvPre o fuel₁ snap₀) :
+    foldSub (primEnv_l2Coin S₀ bS₀).simPrim (coin2StepG CE R ws ansG_in w) (coin2KH CE R ws w)
+      (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in)) oa)
+      (false, fuel₁, qFuel₂, snap₀) =
+    simulateQ (restrictAnsAt (spec := S₀) bS₀)
+      (ambCoinStage1Loop CE.liftCoin w RAMMacros.none R.handlePreP
+        (stepFuel w R.tPre R.tPreK ws.game) R.chDoneP R.tCD ws.game ws.cCh ws.cAOut oa
+        fuel₁ snap₀ >>=
+        ambCoinEval2Cont R CE.liftCoin w RAMMacros.none ws qFuel₂) := by
+  let stepG := coin2StepG CE R ws ansG_in w; let kh := coin2KH CE R ws w
+  change foldSub (primEnv_l2Coin S₀ bS₀).simPrim stepG kh
+    (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in)) oa) (false, fuel₁, qFuel₂, snap₀) = _
+  have hFinIn : ∀ b : Bool, ws.cAOut.encode b ++ ws.cIn₂.encode () = [b] := fun b => by
+    rw [S.hAOutEnc b, S.hIn2Enc, List.append_nil]
+  have hPost : ∀ (oa₂ : OracleComp (unifSpec + (S₀ + G_in)) Bool)
+      (_hShort₂ : AllGameQueriesShortWhere S₀ G_in bS₀ ansG_in n_in qPredIn oa₂)
+      (f₁ fuel₂ : ℕ) (snap : RAMSnapshot R.r) (_hInv₂ : InvPost o fuel₂ snap),
+      foldSub (primEnv_l2Coin S₀ bS₀).simPrim stepG kh
+        (simulateQ (restrictAnsAt (spec := S₀ + G_in) (ansBudgetSum bS₀ ansG_in)) oa₂) (true, f₁, fuel₂, snap) =
+      simulateQ (restrictAnsAt (spec := S₀) bS₀)
+        (ambCoinHandleLoop CE.liftCoin w RAMMacros.none R.handlePostP (stepFuel w R.tPost R.tPostK ws.game)
+          ws.game ws.cAOut oa₂ fuel₂ snap >>= fun (b, snap₂) =>
+          CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin snap₂
+            (ws.cAOut.encode b ++ ws.cIn₂.encode ())) >>= fun (outBits, _) => pure (ws.cOut.decodeOut outBits)) :=
+    fun oa₂ hShort₂ f₁ fuel₂ snap hInv₂ =>
+      foldSub_coinHandleLoop_eq CE (w := w) (Q_step := Q_post.qPrim) (S_sp := bankSz w) R.handlePostP
+        (stepFuel w R.tPost R.tPostK ws.game) ws.game ws.cAOut
+        (fun (b, snap₂) => CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin snap₂
+          (ws.cAOut.encode b ++ ws.cIn₂.encode ())) >>= fun (outBits, _) => pure (ws.cOut.decodeOut outBits))
+        (fun f₂ sn => (true, f₁, f₂, sn)) stepG kh (InvPost o)
+        (fun b _ _ => by simp only [kh, coin2KH, hFinIn])
+        (fun _ _ _ => by simp only [stepG, coin2StepG, S.hAOutDef, hFinIn])
+        (fun _ _ _ _ => rfl) (fun f' sn hI gq hL hP => (S.hPost o f' sn hI gq hL hP).1)
+        oa₂ hShort₂ fuel₂ snap hInv₂
+  exact foldSub_l2Coin_ind (fun (p : ℕ × RAMSnapshot R.r) => (false, p.1, qFuel₂, p.2)) stepG kh
+    (fun X p => ambCoinStage1Loop CE.liftCoin w RAMMacros.none R.handlePreP
+      (stepFuel w R.tPre R.tPreK ws.game) R.chDoneP R.tCD ws.game ws.cCh ws.cAOut X p.1 p.2 >>=
+      ambCoinEval2Cont R CE.liftCoin w RAMMacros.none ws qFuel₂)
+    (fun p => InvPre o p.1 p.2)
+    (fun b _ _ => by
+      dsimp only [ambCoinStage1Loop, kh]
+      simp only [coin2KH, OracleComp.construct_pure, bind_assoc, pure_bind, ambCoinEval2Cont, S.hAOutEnc, S.hIn2Enc, List.append_nil])
+    (fun _ _ _ _ => bind_assoc _ _ _) (fun _ _ _ _ => bind_assoc _ _ _)
+    (fun gq mx st hI hGQPred hGQLen hNextShort ih => by
+      rcases st with ⟨_ | fuel₁', snap'⟩
+      · dsimp only [stepG, coin2StepG, ambCoinStage1Loop]
+        simp only [OracleComp.construct_query_bind, bind_assoc, pure_bind, ambCoinEval2Cont,
+          S.hAOutDef, S.hAOutEnc, S.hIn2Enc, List.append_nil]
+      · obtain ⟨hPrH, _, _⟩ := S.hPre o fuel₁' snap' hI gq hGQLen hGQPred; dsimp only [stepG, coin2StepG]
+        change _ = simulateQ (restrictAnsAt (spec := S₀) bS₀)
+          ((CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.handlePreP
+            (stepFuel w R.tPre R.tPreK ws.game gq) snap' (ws.game.encQ gq)) >>= _) >>= _)
+        rw [bind_assoc, simulateQ_bind]
+        refine bind_congr_of_mem_support _ fun ⟨outBits, snap₁⟩ hSupp => ?_
+        have hPrPost := support_restrictAnsAt_evalRAMPhase_of_halts hPrH (outBits, snap₁)
+          (by rw [CE.restrict_liftCoin_eq] at hSupp; exact support_simulateQ_subset_univ _ _ hSupp)
+        rcases outBits with _ | ⟨_ | _, tl⟩
+        · obtain ⟨hOutLen, hPairEnc, hInvNext⟩ := hPrPost
+          have hSh := shortAnsAt_of_pair_encode_append hOutLen (by simpa using hPairEnc)
+          simp only [hSh, ↓reduceDIte]; exact ih (ws.game.decR gq []) hSh (fuel₁', snap₁) hInvNext
+        · obtain ⟨hOutLen, hPairEnc, hInvNext⟩ := hPrPost
+          have hSh := shortAnsAt_of_pair_encode_append hOutLen hPairEnc
+          simp only [hSh, ↓reduceDIte]; exact ih (ws.game.decR gq tl) hSh (fuel₁', snap₁) hInvNext
+        · obtain ⟨hResH, _, _⟩ := hPrPost; rw [pure_bind]; dsimp only [ambCoinEval2Cont]; rw [simulateQ_bind]
+          conv in (evalRAMPhase _ _ R.resumeP _ _ (ws.cIn₂.encode ())) => rw [S.hIn2Enc]
+          refine bind_congr_of_mem_support _ fun ⟨respBits, snap₂⟩ hSuppR => ?_
+          have hResH' : RAMPhaseHaltsStepAt Prim w R.resumeP R.tRes Q_res.qPrim (bankSz w) bPrim
+              (fun s => ∀ a ∈ s, a < bankSz w)
+              (fun respBits snap₂ => respBits.length ≤ ansG_in gq ∧
+                BitCodec.encode (⟨gq, ws.game.decR gq respBits⟩ : Σ q', G_in.Range q') =
+                  BitCodec.encode gq ++ respBits ∧ InvPost o qFuel₂ snap₂)
+              snap₁ [] := by rwa [S.hIn2Enc] at hResH
+          obtain ⟨hOutLen, hPairEnc, hInvPost₀⟩ := support_restrictAnsAt_evalRAMPhase_of_halts hResH'
+            (respBits, snap₂) (by rw [CE.restrict_liftCoin_eq] at hSuppR; exact support_simulateQ_subset_univ _ _ hSuppR)
+          have hSh := shortAnsAt_of_pair_encode_append hOutLen hPairEnc
+          simp only [hSh, ↓reduceDIte]
+          exact hPost (mx (ws.game.decR gq respBits)) (hNextShort _ hSh) fuel₁' qFuel₂ snap₂ hInvPost₀)
+    oa hShortOA (fuel₁, snap₀) hInv₀
+
+private theorem closeCoin2Layout_queryBound
+    (CE : CoinTopEnv Prim bPrim S₀ bS₀) (j : Fin 8) (R : TwoStageRAMTransducer) (hr₀ : R.r ≤ 256)
+    (inMode : StageInMode) (qFuel₁ qFuel₂ : ℕ) (hw1 : 1 ≤ w)
+    (prol : TopPrologue S₀ bS₀ .one clsPredOne (BitVec 256 × BitVec 256) Ctx 512 r_A w slotWords (j.val + 1) initP0 true)
+    (skel : SubSkel r_A) (q_prim T_linked : ℕ) (L : Coin2Layout)
+    (retTargets : List ℕ)
+    (hretTargets : retTargets = skel.mkRetTargets L.subBasePC ++ prol.mkRetTargets L.prolPC ++
+      [ relocCallDispPC L.initUnitPC R.initP, relocCallDispPC L.preUnitPC R.handlePreP,
+        relocCallDispPC L.resUnitPC R.resumeP, relocCallDispPC L.postUnitPC R.handlePostP,
+        relocCallDispPC L.cdUnitPC R.chDoneP, relocCallDispPC L.finUnitPC R.finishP ]) :
+    ∀ rc : BitVec 256 × BitVec 256,
+      IsQueryBoundP (evalOracleRAM (spec := S₀) w RAMMacros.none
+        (closeCoin2ProgBody CE j prol skel R hr₀ inMode qFuel₁ qFuel₂ q_prim
+          L.cBase L.prolPC L.entryPC L.initUnitPC L.subBasePC L.handleEntryPC L.preUnitPC L.preExitPC
+          L.resEntryPC L.resUnitPC L.postCheckPC L.postUnitPC L.childHaltPC L.postZeroPC L.preZeroPC
+          L.loadCDPC L.cdUnitPC L.loadFinPC L.finUnitPC L.initCallPC L.preCallPC L.resCallPC L.postCallPC
+          L.cdCallPC L.finCallPC L.topHDonePC L.abortPC retTargets) false T_linked rc)
+        (fun q => q.isRight = true) q_prim := by
+  obtain ⟨hProl, hEntry, hInitUnit, hSubBase, hHandleEntry, hPreUnit, hPreExit, hResEntry, hResUnit,
+    hPostCheck, hPostUnit, hChildHalt, hPostZero, hPreZero, hLoadCD, hCDUnit, hLoadFin, hFinUnit,
+    hInitCall, hPreCall, hResCall, hPostCall, hCDCall, hFinCall, hTopHDone, hAbort⟩ := L.pcEqs
+  have hDispLen : queryDispatchLen .one = 6 := rfl
+  let tgtOK := ValidCapTarget 6 (queryDispatchLen .one) [6 + (bootPreBody (r_A := r_A) w L.prolPC).length]
+  have hTgt : ∀ t, 14 ≤ t → tgtOK t := fun _ ht => validCapTarget_ge .one ht
+  have hRawTgt := hTgt _ (CE.hRawHubOff 14).1
+  have pF1 : isProtectedCapReg (sFuel1 (r_A := r_A) j) = false := not_isProtectedCapReg_fR _
+  have pF2 : isProtectedCapReg (sFuel2 (r_A := r_A) j) = false := not_isProtectedCapReg_fR _
+  have pMd : isProtectedCapReg (sMode (r_A := r_A) j) = false := not_isProtectedCapReg_fR _
+  have pBit : isProtectedCapReg (sBit (r_A := r_A) j) = false := not_isProtectedCapReg_fR _
+  have rBit : (!isProtectedCapReg (sBit (r_A := r_A) j)) = true := by rw [pBit]; rfl
+  have hPostAllow : ProgAllowed (fun rg : Fin (linkRegs rChain r_A) => !isProtectedCapReg rg) tgtOK
+      (closeCoin2PostBody CE j prol skel R hr₀ inMode qFuel₁ qFuel₂
+        L.cBase L.prolPC L.entryPC L.initUnitPC L.subBasePC L.handleEntryPC L.preUnitPC L.preExitPC
+        L.resEntryPC L.resUnitPC L.postCheckPC L.postUnitPC L.childHaltPC L.postZeroPC L.preZeroPC
+        L.loadCDPC L.cdUnitPC L.loadFinPC L.finUnitPC L.initCallPC L.preCallPC L.resCallPC L.postCallPC
+        L.cdCallPC L.finCallPC L.topHDonePC L.abortPC retTargets) := by
+    unfold closeCoin2PostBody; repeat' (with_reducible apply progAllowed_append)
+    · exact primHubTailCode_progAllowed (r_A := r_A) hrChain _ _ 8 14 retTargets L.abortPC (validCapTarget_8 .one)
+        (hTgt _ (by omega)) (fun t ht _ => hTgt t ht) fun t ht =>
+          hTgt t (topRetTargets_ge prol skel (by omega) (by omega) (fun t' ht' => by
+            simp only [List.mem_cons, List.not_mem_nil, or_false] at ht'
+            rcases ht' with rfl | rfl | rfl | rfl | rfl | rfl
+            · have := (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.initUnitPC R.initP).1; omega
+            · have := (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.preUnitPC R.handlePreP).1; omega
+            · have := (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.resUnitPC R.resumeP).1; omega
+            · have := (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.postUnitPC R.handlePostP).1; omega
+            · have := (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.cdUnitPC R.chDoneP).1; omega
+            · have := (relocCallDispPC_bounds (r_A := r_A) j hr₀ L.finUnitPC R.finishP).1; omega) t (hretTargets ▸ ht))
+    · exact prol.hProgAllowed L.prolPC L.entryPC 14 L.abortPC (hTgt _ (by omega))
+        (fun _ _ => hTgt _ (by omega)) (hTgt _ (by omega)) (fun t ht _ => hTgt t (by omega))
+    · simp [ProgAllowed, InstrAllowed, pF1, pF2, pMd]
+    · exact stageInCode_progAllowed w slotWords j.val (stageBank w j) (L.entryPC + 3) inMode (fun t ht _ => hTgt t (by omega))
+    · exact relocCallUnit_stage_progAllowed j hr₀ R.initP hTgt (by omega) (by omega) (by omega) (by omega)
+    · exact skel.hProgAllowed L.subBasePC L.handleEntryPC L.childHaltPC (CE.AE.PE.midPrimHubPC 14) L.abortPC
+        (hTgt _ (by omega)) (hTgt _ (by omega)) (hTgt _ (CE.AE.PE.hMidHubOff 14).1) (hTgt _ (by omega))
+        (fun t ht => hTgt t (by omega)) (fun t ht => hTgt t (by omega))
+    · simp [ProgAllowed, InstrAllowed, pF1, hTgt L.postCheckPC (by omega), hTgt L.preZeroPC (by omega)]
+    · exact loadGQAtStageBankCode_progAllowed w j (L.handleEntryPC + 3) (fun t ht _ => hTgt t (by omega))
+    · exact relocCallUnit_stage_progAllowed j hr₀ R.handlePreP hTgt (by omega) (by omega) (by omega) (by omega)
+    · exact preExitCode_progAllowed (r_A := r_A) w slotWords j L.preExitPC (L.subBasePC + skel.qRetOff) L.resEntryPC
+        (hTgt _ (by omega)) (hTgt _ (by omega)) (fun t ht _ => hTgt t (by omega))
+    · simp [ProgAllowed, InstrAllowed, pMd]
+    · exact loadEmptyAtStageBankCode_progAllowed w j
+    · exact relocCallUnit_stage_progAllowed j hr₀ R.resumeP hTgt (by omega) (by omega) (by omega) (by omega)
+    · simp [ProgAllowed, InstrAllowed, pF2, hTgt L.postZeroPC (by omega)]
+    · exact loadGQAtStageBankCode_progAllowed w j (L.postCheckPC + 2) (fun t ht _ => hTgt t (by omega))
+    · exact relocCallUnit_stage_progAllowed j hr₀ R.handlePostP hTgt (by omega) (by omega) (by omega) (by omega)
+    · exact extractBoolBitCode_progAllowed (sBit j) L.childHaltPC rBit (hTgt _ (by omega))
+    · simp [ProgAllowed, InstrAllowed, pBit, hTgt L.loadFinPC (by omega), hTgt L.loadCDPC (by omega)]
+    · exact loadBoolForStageCode_progAllowed w j
+    · exact relocCallUnit_stage_progAllowed j hr₀ R.chDoneP hTgt (by omega) (by omega) (by omega) (by omega)
+    · exact loadBoolForStageCode_progAllowed w j
+    · exact relocCallUnit_stage_progAllowed j hr₀ R.finishP hTgt (by omega) (by omega) (by omega) (by omega)
+    all_goals first
+      | exact coinQCallCode_progAllowed _ _ hRawTgt
+      | exact canonBoolHaltCode_progAllowed (r_A := r_A) w slotWords L.topHDonePC (hTgt _ (by omega))
+      | exact abortHaltCode_progAllowed w slotWords
+  intro rc; unfold closeCoin2ProgBody
+  exact singleHub_isQueryBoundP_one S₀ hw1 (by rw [bootPreBody_length, hDispLen]; omega)
+    (bootPreBody_progAllowed w L.prolPC (by omega)) hPostAllow false rc
+
+private theorem closeCoin2Layout_instrBits
+    (prol : TopPrologue S₀ bS₀ .one clsPredOne (BitVec 256 × BitVec 256) Ctx 512 r_A w slotWords (j.val + 1) initP0 true)
+    (skel : SubSkel r_A)
+    (S : Coin2Spec (qPredIn := qPredIn) (r_A := r_A) (initP0 := initP0) CE ansG_in n_in nAns_in j G_geom R hr₀ ws toIn inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin InvPre InvPost InvFin)
+    (q_prim : ℕ) (hCallersFit : skel.numCallers + prol.numCallers + 6 < 2 ^ 64)
+    (hProgLenSmall : 650 + 2 * (skel.numCallers + prol.numCallers + 6) +
+      prol.codeLen + skel.codeLen + stageInCodeLen w inMode +
+      stageUnitLen r_A j hr₀ R.initP + stageUnitLen r_A j hr₀ R.handlePreP +
+      stageUnitLen r_A j hr₀ R.resumeP + stageUnitLen r_A j hr₀ R.handlePostP +
+      stageUnitLen r_A j hr₀ R.chDoneP + stageUnitLen r_A j hr₀ R.finishP < immCapC)
+    (L : Coin2Layout)
+    (hL : L = ⟨skel.numCallers + prol.numCallers, prol.codeLen, skel.codeLen, stageInCodeLen w inMode,
+      stageUnitLen r_A j hr₀ R.initP, stageUnitLen r_A j hr₀ R.handlePreP,
+      stageUnitLen r_A j hr₀ R.resumeP, stageUnitLen r_A j hr₀ R.handlePostP,
+      stageUnitLen r_A j hr₀ R.chDoneP, stageUnitLen r_A j hr₀ R.finishP⟩)
+    (retTargets : List ℕ)
+    (hretTargets : retTargets = skel.mkRetTargets L.subBasePC ++ prol.mkRetTargets L.prolPC ++
+      [ relocCallDispPC L.initUnitPC R.initP, relocCallDispPC L.preUnitPC R.handlePreP,
+        relocCallDispPC L.resUnitPC R.resumeP, relocCallDispPC L.postUnitPC R.handlePostP,
+        relocCallDispPC L.cdUnitPC R.chDoneP, relocCallDispPC L.finUnitPC R.finishP ]) :
+    let D_linked := natFieldBits r_A + prol.instrBitsBound + skel.instrBitsBound +
+      (ramProgramBits R.initP + ramProgramBits R.handlePreP + ramProgramBits R.resumeP +
+        ramProgramBits R.handlePostP + ramProgramBits R.chDoneP + ramProgramBits R.finishP) +
+      10000 * (R.initP.length + R.handlePreP.length + R.resumeP.length +
+        R.handlePostP.length + R.chDoneP.length + R.finishP.length) +
+      500 * stageInCodeLen w inMode + 500 * (615 + 2 * (skel.numCallers + prol.numCallers)) + 60000
+    ramProgramBits
+      (closeCoin2ProgBody CE j prol skel R hr₀ inMode qFuel₁ qFuel₂ q_prim
+        L.cBase L.prolPC L.entryPC L.initUnitPC L.subBasePC L.handleEntryPC L.preUnitPC L.preExitPC
+        L.resEntryPC L.resUnitPC L.postCheckPC L.postUnitPC L.childHaltPC L.postZeroPC L.preZeroPC
+        L.loadCDPC L.cdUnitPC L.loadFinPC L.finUnitPC L.initCallPC L.preCallPC L.resCallPC L.postCallPC
+        L.cdCallPC L.finCallPC L.topHDonePC L.abortPC retTargets) + (BitCodec.encode false).length ≤ D_linked := by
+  intro D_linked; have hj8 := j.isLt
+  obtain ⟨hProl, hEntry, hInitUnit, hSubBase, hHandleEntry, hPreUnit, hPreExit, hResEntry, hResUnit,
+    hPostCheck, hPostUnit, hChildHalt, hPostZero, hPreZero, hLoadCD, hCDUnit, hLoadFin, hFinUnit,
+    hInitCall, hPreCall, hResCall, hPostCall, hCDCall, hFinCall, hTopHDone, hAbort⟩ := L.pcEqs
+  have hLF : L.cBase = skel.numCallers + prol.numCallers ∧ L.prolLen = prol.codeLen ∧
+      L.skelLen = skel.codeLen ∧ L.stgInLen = stageInCodeLen w inMode ∧
+      L.uInit = stageUnitLen r_A j hr₀ R.initP ∧ L.uPre = stageUnitLen r_A j hr₀ R.handlePreP ∧
+      L.uRes = stageUnitLen r_A j hr₀ R.resumeP ∧ L.uPost = stageUnitLen r_A j hr₀ R.handlePostP ∧
+      L.uCD = stageUnitLen r_A j hr₀ R.chDoneP ∧ L.uFin = stageUnitLen r_A j hr₀ R.finishP := by
+    subst hL; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  obtain ⟨hcB, hpL, hsL, hsiL, hu0, hu1, hu2, hu3, hu4, hu5⟩ := hLF
+  have hAllPC : L.abortPC + 15 < immCapC := by omega
+  have hEO := skel.hEntryOff; have hQO := skel.hQRetOff
+  have h2_64_imm : 2 ^ 64 ≤ immCapC := by unfold immCapC; decide
+  have hMidSm : CE.AE.PE.midPrimHubPC 14 < immCapC := lt_of_lt_of_le (by have := CE.AE.PE.hMidHubOff 14; omega) h2_64_imm
+  have hRawSm : CE.rawPrimHubPC 14 < immCapC := lt_of_lt_of_le (by have := CE.hRawHubOff 14; omega) h2_64_imm
+  have hRetLen : retTargets.length = L.cBase + 6 := by rw [hretTargets]; simp [skel.hRetLen, prol.hRetLen, hcB]; omega
+  have hRetAllSm : ∀ t ∈ retTargets, t < immCapC := fun t ht =>
+    topRetTargets_lt prol skel (by omega) (by omega) (fun t' ht' => by
+      have b0 := relocCallDispPC_bounds (r_A := r_A) j hr₀ L.initUnitPC R.initP
+      have b1 := relocCallDispPC_bounds (r_A := r_A) j hr₀ L.preUnitPC R.handlePreP
+      have b2 := relocCallDispPC_bounds (r_A := r_A) j hr₀ L.resUnitPC R.resumeP
+      have b3 := relocCallDispPC_bounds (r_A := r_A) j hr₀ L.postUnitPC R.handlePostP
+      have b4 := relocCallDispPC_bounds (r_A := r_A) j hr₀ L.cdUnitPC R.chDoneP
+      have b5 := relocCallDispPC_bounds (r_A := r_A) j hr₀ L.finUnitPC R.finishP
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at ht'; rcases ht' with rfl | rfl | rfl | rfl | rfl | rfl <;> omega)
+      t (hretTargets ▸ ht)
+  obtain ⟨p, hpDef⟩ : ∃ p, p = closeCoin2ProgBody CE j prol skel R hr₀ inMode qFuel₁ qFuel₂ q_prim
+      L.cBase L.prolPC L.entryPC L.initUnitPC L.subBasePC L.handleEntryPC L.preUnitPC L.preExitPC
+      L.resEntryPC L.resUnitPC L.postCheckPC L.postUnitPC L.childHaltPC L.postZeroPC L.preZeroPC
+      L.loadCDPC L.cdUnitPC L.loadFinPC L.finUnitPC L.initCallPC L.preCallPC L.resCallPC L.postCallPC
+      L.cdCallPC L.finCallPC L.topHDonePC L.abortPC retTargets := ⟨_, rfl⟩
+  have hDispLen : queryDispatchLen .one = 6 := rfl
+  have hpLen : p.length = L.abortPC + 3 := by
+    rw [hpDef]; unfold closeCoin2ProgBody closeCoin2PostBody
+    simp only [List.length_append, constBootHeader_length, bootPreBody_length, queryDispatchCode_length, hDispLen,
+      primHubTailCode_length, hRetLen, prol.hCodeLen, stageInCode_length, relocCallUnit_stage_length, skel.hCodeLen,
+      loadGQAtStageBankCode_length, preExitCode_length, loadEmptyAtStageBankCode_length, extractBoolBitCode_length,
+      loadBoolForStageCode_length, coinQCallCode_length, canonBoolHaltCode_length, abortHaltCode_length,
+      List.length_cons, List.length_nil, Nat.add_zero]
+    omega
+  have c0 : (0 : ℕ) < immCapC := by unfold immCapC; decide
+  have c1 : (1 : ℕ) < immCapC := by unfold immCapC; decide
+  have rsF1 : RegSmall (sFuel1 (r_A := r_A) j) = true := regSmall_fR_chain _
+  have rsF2 : RegSmall (sFuel2 (r_A := r_A) j) = true := regSmall_fR_chain _
+  have rsMd : RegSmall (sMode (r_A := r_A) j) = true := regSmall_fR_chain _
+  have rsBit : RegSmall (sBit (r_A := r_A) j) = true := regSmall_fR_chain _
+  have sPfx := topPrefix_sum_le (q_prim := q_prim) (q_chal := 0) (prolPC := L.prolPC) (nextPC := L.entryPC)
+    (afterDPC := 14) (abortPC := L.abortPC) (retTargets := retTargets) G_geom prol (by decide) (by decide) (by omega) (by omega) (by omega) hRetAllSm (by omega) (by omega)
+  have sIn := stageIn_with_consts_sum_le (r_A := r_A) (basePC := L.entryPC + 3) j G_geom inMode
+    [ .const (sFuel1 j) qFuel₁, .const (sFuel2 j) qFuel₂, .const (sMode j) 0 ]
+    (by simp [ProgSmallC, InstrSmallC, rsF1, rsF2, rsMd, S.hQFuel1Small, S.hQFuel2Small, c0]) (by omega) S.hInSmall
+  have sUInit := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.initP (unitPC := L.initUnitPC) (callPC := L.initCallPC) (exitPC := L.subBasePC + skel.entryOff) (abortPC := L.abortPC) (by omega) (by omega) (by omega) (by omega)
+  have sSkel := skel.hInstrBits L.subBasePC L.handleEntryPC L.childHaltPC (CE.AE.PE.midPrimHubPC 14) L.abortPC (by omega) (by omega) (by omega) hMidSm (by omega)
+  have sHE := loadGQ_with_hdr_sum_le (r_A := r_A) (basePC := L.handleEntryPC + 3) j G_geom
+    [ .branch (.eq (sMode j) regOne) L.postCheckPC, .branch (.eq (sFuel1 j) regZero) L.preZeroPC, .bin .sub (sFuel1 j) (sFuel1 j) regOne ]
+    (by simp [ProgSmallC, InstrSmallC, regSmall_sys, rsF1, rsMd, show L.postCheckPC < immCapC by omega, show L.preZeroPC < immCapC by omega]) (by omega)
+  have sUPre := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.handlePreP (unitPC := L.preUnitPC) (callPC := L.preCallPC) (exitPC := L.preExitPC) (abortPC := L.abortPC) (by omega) (by omega) (by omega) (by omega)
+  have sPEx := ramInstrBits_sum_le_of_progSmallC (preExitCode_progSmallC (r_A := r_A) j L.preExitPC (L.subBasePC + skel.qRetOff) L.resEntryPC G_geom (by omega) (by omega) (by omega))
+  have sRsE := ramInstrBits_sum_le_of_progSmallC (progSmallC_append (p₁ := [ .const (sMode (r_A := r_A) j) 1 ]) (p₂ := loadEmptyAtStageBankCode w j) (by simp [ProgSmallC, InstrSmallC, rsMd, c1]) (loadEmptyAtStageBankCode_progSmallC j G_geom))
+  have sURes := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.resumeP (unitPC := L.resUnitPC) (callPC := L.resCallPC) (exitPC := L.subBasePC + skel.qRetOff) (abortPC := L.abortPC) (by omega) (by omega) (by omega) (by omega)
+  have sPoC := loadGQ_with_hdr_sum_le (r_A := r_A) (basePC := L.postCheckPC + 2) j G_geom
+    [ .branch (.eq (sFuel2 j) regZero) L.postZeroPC, .bin .sub (sFuel2 j) (sFuel2 j) regOne ]
+    (by simp [ProgSmallC, InstrSmallC, regSmall_sys, rsF2, show L.postZeroPC < immCapC by omega]) (by omega)
+  have sUPost := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.handlePostP (unitPC := L.postUnitPC) (callPC := L.postCallPC) (exitPC := L.subBasePC + skel.qRetOff) (abortPC := L.abortPC) (by omega) (by omega) (by omega) (by omega)
+  have sCH := extractBool_with_tail_sum_le (r_A := r_A) (basePC := L.childHaltPC) j
+    [ .branch (.eq (sMode j) regOne) L.loadFinPC, .jump L.loadCDPC, .const (sBit j) 0, .jump L.loadFinPC, .const (sBit j) 0 ]
+    (by simp [ProgSmallC, InstrSmallC, regSmall_sys, rsMd, rsBit, show L.loadFinPC < immCapC by omega, show L.loadCDPC < immCapC by omega, c0]) (by omega)
+  have sLB := ramInstrBits_sum_le_of_progSmallC (loadBoolForStageCode_progSmallC (r_A := r_A) j G_geom)
+  have sUCD := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.chDoneP (unitPC := L.cdUnitPC) (callPC := L.cdCallPC) (exitPC := L.loadFinPC) (abortPC := L.abortPC) (by omega) (by omega) (by omega) (by omega)
+  have sUFin := relocCallUnit_stage_bits_le (r_A := r_A) j hr₀ G_geom R.finishP (unitPC := L.finUnitPC) (callPC := L.finCallPC) (exitPC := L.topHDonePC) (abortPC := L.abortPC) (by omega) (by omega) (by omega) (by omega)
+  have sCalls : ((coinQCallCode (r_A := r_A) (L.cBase + 0) (CE.rawPrimHubPC 14) ++ coinQCallCode (L.cBase + 1) (CE.rawPrimHubPC 14) ++ coinQCallCode (L.cBase + 2) (CE.rawPrimHubPC 14) ++ coinQCallCode (L.cBase + 3) (CE.rawPrimHubPC 14) ++ coinQCallCode (L.cBase + 4) (CE.rawPrimHubPC 14) ++ coinQCallCode (L.cBase + 5) (CE.rawPrimHubPC 14)).map ramInstrBits).sum ≤ 500 * 12 := by
+    have hA := coinQCalls3_sum_le (r_A := r_A) (c0 := L.cBase + 0) (c1 := L.cBase + 1) (c2 := L.cBase + 2) (rawPC := CE.rawPrimHubPC 14)
+      (lt_of_lt_of_le (by omega) h2_64_imm) (lt_of_lt_of_le (by omega) h2_64_imm) (lt_of_lt_of_le (by omega) h2_64_imm) hRawSm
+    have hB := coinQCalls3_sum_le (r_A := r_A) (c0 := L.cBase + 3) (c1 := L.cBase + 4) (c2 := L.cBase + 5) (rawPC := CE.rawPrimHubPC 14)
+      (lt_of_lt_of_le (by omega) h2_64_imm) (lt_of_lt_of_le (by omega) h2_64_imm) (lt_of_lt_of_le (by omega) h2_64_imm) hRawSm
+    simp only [List.map_append, List.sum_append] at hA hB ⊢; omega
+  have sEnd := topEnd_sum_le (r_A := r_A) (topHDonePC := L.topHDonePC) G_geom (by omega)
+  simp only [List.length_append, preExitCode_length, loadEmptyAtStageBankCode_length, loadBoolForStageCode_length,
+    List.length_cons, List.length_nil] at sIn sHE sPEx sRsE sPoC sCH sLB
+  have hMapSum : (p.map ramInstrBits).sum ≤
+      500 * (462 + 2 * (L.cBase + 6)) + prol.instrBitsBound + 500 * (3 + stageInCodeLen w inMode) +
+      (ramProgramBits R.initP + 10000 * R.initP.length + 1000) + skel.instrBitsBound +
+      500 * 31 + (ramProgramBits R.handlePreP + 10000 * R.handlePreP.length + 1000) +
+      500 * 34 + 500 * 3 + (ramProgramBits R.resumeP + 10000 * R.resumeP.length + 1000) +
+      500 * 30 + (ramProgramBits R.handlePostP + 10000 * R.handlePostP.length + 1000) +
+      500 * 10 + 500 * 4 + (ramProgramBits R.chDoneP + 10000 * R.chDoneP.length + 1000) +
+      500 * 4 + (ramProgramBits R.finishP + 10000 * R.finishP.length + 1000) + 500 * 12 + 500 * 11 := by
+    rw [hpDef]; unfold closeCoin2ProgBody closeCoin2PostBody
+    simp only [List.map_append, List.sum_append, hDispLen] at sPfx sIn sHE sRsE sPoC sCH sCalls sEnd ⊢; rw [hRetLen] at sPfx; omega
+  rw [← hpDef]
+  exact le_trans (ramProgramBits_linkRegs_le (by omega : p.length < immCapC) hMapSum)
+    (by dsimp only [D_linked]; clear * - hcB; omega)
+
+private def coin2ParentInv (j : Fin 8) (R : TwoStageRAMTransducer) (hr₀ : R.r ≤ 256)
+    (qFuel₁ qFuel₂ : ℕ) (InvPre InvPost : Ctx → ℕ → RAMSnapshot R.r → Prop) (o : Ctx)
+    (st : Bool × ℕ × ℕ × RAMSnapshot R.r) (c : RAMCfg (linkRegs rChain r_A)) : Prop :=
+  RAMDataFits w st.2.2.2.data ∧
+  (if st.1 = false then
+     st.2.1 ≤ qFuel₁ ∧ st.2.2.1 = qFuel₂ ∧ InvPre o st.2.1 st.2.2.2 ∧ c.data.regs (sMode j) = 0
+   else
+     st.2.2.1 ≤ qFuel₂ ∧ InvPost o st.2.2.1 st.2.2.2 ∧ c.data.regs (sMode j) = 1) ∧
+  c.data.regs (sFuel1 j) = st.2.1 ∧ c.data.regs (sFuel2 j) = st.2.2.1 ∧
+  (∀ idx : Fin R.r, c.data.regs (fR (embStage j hr₀ idx)) = st.2.2.2.data.regs idx) ∧
+  (∀ u < bankSz w, c.data.mem (stageBank w j + u) = st.2.2.2.data.mem u)
+
+private def coin2ParentReserve {α : Type}
+    (preStepBudget pauseTransBudget postStepBudget tailCDBudget : ℕ)
+    (st : Bool × ℕ × ℕ × α) : ℕ :=
+  if st.1 = false then
+    st.2.1 * preStepBudget + pauseTransBudget + qFuel₂ * postStepBudget + tailCDBudget
+  else
+    st.2.2.1 * postStepBudget + tailCDBudget
+
+private theorem coin2ParentInv_pres (InvPre InvPost : Ctx → ℕ → RAMSnapshot R.r → Prop) (o : Ctx)
+    {primCls : Fin 4} {st : Bool × ℕ × ℕ × RAMSnapshot R.r} {c₁ c₂ : RAMCfg (linkRegs rChain r_A)}
+    (hInv : coin2ParentInv (w := w) j R hr₀ qFuel₁ qFuel₂ InvPre InvPost o st c₁)
+    (hAbv : ∀ rg, IsSavedAbove primCls j.val rg → c₂.data.regs rg = c₁.data.regs rg)
+    (hMemAbv : ∀ addr, IsSavedMemAbove w slotWords j.val addr → c₂.data.mem addr = c₁.data.mem addr) :
+    coin2ParentInv (w := w) j R hr₀ qFuel₁ qFuel₂ InvPre InvPost o st c₂ := by
+  have hj8 := j.isLt; rcases hInv with ⟨hF, hMdI, hSF1, hSF2, hRg, hBm⟩
+  refine ⟨hF, ?_, (hAbv (sFuel1 j) (isSavedAbove_sReg j (by omega) (by omega))).trans hSF1,
+    (hAbv (sFuel2 j) (isSavedAbove_sReg j (by omega) (by omega))).trans hSF2,
+    fun idx => (hAbv _ (isSavedAbove_embStage j hr₀ idx)).trans (hRg idx),
+    fun u hu => (hMemAbv _ (isSavedMemAbove_stageBank j hu)).trans (hBm u hu)⟩
+  have hMdEq := hAbv (sMode j) (isSavedAbove_sReg j (by omega) (by omega))
+  cases hst : st.1 <;> simp only [hst, ↓reduceIte] at hMdI ⊢
+  · exact ⟨hMdI.1, hMdI.2.1, hMdI.2.2.1, hMdEq.trans hMdI.2.2.2⟩
+  · exact ⟨hMdI.1, hMdI.2.1, hMdEq.trans hMdI.2.2⟩
+
+private structure Coin2ExecCtx (n_in nAns_in : ℕ) where
+  L : Coin2Layout
+  T_linked : ℕ
+  qRetPC : ℕ
+  retTargets : List ℕ
+  p : RAMProgram (linkRegs rChain r_A)
+  hMode : ModeSpec .one S₀ w clsPredOne
+  H_hub : HubCtx hrChain w T_linked L.abortPC 8 .one (hubBuf1Addr w) (hubBuf2Addr w) (bankSz w) retTargets L.abortPC p
+  hRetLen : retTargets.length = L.cBase + 6
+  hCallersFit : L.cBase + 6 < 2 ^ 64
+  hRet1 : retTargets[L.cBase + 1]'(by rw [hRetLen]; omega) = relocCallDispPC (L.handleEntryPC + 31) R.handlePreP
+  hRet2 : retTargets[L.cBase + 2]'(by rw [hRetLen]; omega) = relocCallDispPC (L.resEntryPC + 3) R.resumeP
+  hRet3 : retTargets[L.cBase + 3]'(by rw [hRetLen]; omega) = relocCallDispPC (L.postCheckPC + 30) R.handlePostP
+  hRet4 : retTargets[L.cBase + 4]'(by rw [hRetLen]; omega) = relocCallDispPC (L.childHaltPC + 10 + 4) R.chDoneP
+  hRet5 : retTargets[L.cBase + 5]'(by rw [hRetLen]; omega) = relocCallDispPC (L.loadFinPC + 4) R.finishP
+  hPHEHdr : ProgAt p L.handleEntryPC [ .branch (.eq (sMode j) regOne) L.postCheckPC, .branch (.eq (sFuel1 j) regZero) (L.childHaltPC + 9), .bin .sub (sFuel1 j) (sFuel1 j) regOne ]
+  hPHELoad : ProgAt p (L.handleEntryPC + 3) (loadGQAtStageBankCode w j (L.handleEntryPC + 3))
+  hPUPre : ProgAt p (L.handleEntryPC + 31) (relocCallUnit (embStage j hr₀) (stageBank w j) (bankSz w) (L.handleEntryPC + 31) L.preCallPC L.preExitPC L.abortPC R.handlePreP)
+  hPPEx : ProgAt p L.preExitPC (preExitCode w slotWords j L.preExitPC qRetPC L.resEntryPC)
+  hPRsHdr : ProgAt p L.resEntryPC [ .const (sMode j) 1 ]
+  hPLoadE : ProgAt p (L.resEntryPC + 1) (loadEmptyAtStageBankCode w j)
+  hPURes : ProgAt p (L.resEntryPC + 3) (relocCallUnit (embStage j hr₀) (stageBank w j) (bankSz w) (L.resEntryPC + 3) L.resCallPC qRetPC L.abortPC R.resumeP)
+  hPPoHdr : ProgAt p L.postCheckPC [ .branch (.eq (sFuel2 j) regZero) (L.childHaltPC + 7), .bin .sub (sFuel2 j) (sFuel2 j) regOne ]
+  hPPoLoad : ProgAt p (L.postCheckPC + 2) (loadGQAtStageBankCode w j (L.postCheckPC + 2))
+  hPUPost : ProgAt p (L.postCheckPC + 30) (relocCallUnit (embStage j hr₀) (stageBank w j) (bankSz w) (L.postCheckPC + 30) L.postCallPC qRetPC L.abortPC R.handlePostP)
+  hPCHExt : ProgAt p L.childHaltPC (extractBoolBitCode (sBit j) L.childHaltPC)
+  hPCHTail : ProgAt p (L.childHaltPC + 5) [ .branch (.eq (sMode j) regOne) L.loadFinPC, .jump (L.childHaltPC + 10), .const (sBit j) 0, .jump L.loadFinPC, .const (sBit j) 0 ]
+  hPLBCD : ProgAt p (L.childHaltPC + 10) (loadBoolForStageCode w j)
+  hPUCD : ProgAt p (L.childHaltPC + 10 + 4) (relocCallUnit (embStage j hr₀) (stageBank w j) (bankSz w) (L.childHaltPC + 10 + 4) L.cdCallPC L.loadFinPC L.abortPC R.chDoneP)
+  hPLBFin : ProgAt p L.loadFinPC (loadBoolForStageCode w j)
+  hPUFin : ProgAt p (L.loadFinPC + 4) (relocCallUnit (embStage j hr₀) (stageBank w j) (bankSz w) (L.loadFinPC + 4) L.finCallPC L.topHDonePC L.abortPC R.finishP)
+  hPCall1 : ProgAt p L.preCallPC (coinQCallCode (L.cBase + 1) (CE.rawPrimHubPC 14))
+  hPCall2 : ProgAt p L.resCallPC (coinQCallCode (L.cBase + 2) (CE.rawPrimHubPC 14))
+  hPCall3 : ProgAt p L.postCallPC (coinQCallCode (L.cBase + 3) (CE.rawPrimHubPC 14))
+  hPCall4 : ProgAt p L.cdCallPC (coinQCallCode (L.cBase + 4) (CE.rawPrimHubPC 14))
+  hPCall5 : ProgAt p L.finCallPC (coinQCallCode (L.cBase + 5) (CE.rawPrimHubPC 14))
+  hPHalt : ProgAt p L.topHDonePC (canonBoolHaltCode w slotWords L.topHDonePC)
+  cPre : ℕ
+  cRes : ℕ
+  cPost : ℕ
+  cCD : ℕ
+  cFin : ℕ
+  preStepBudget : ℕ
+  postStepBudget : ℕ
+  hPreSB_eq : preStepBudget = 21 * n_in + cPre + 11 * nAns_in + 45
+  hPostSB_eq : postStepBudget = 21 * n_in + cPost + 20
+  hcRes_eq : coinPhaseCost w (L.cBase + 5) R.tRes Q_res = cRes
+  hcCD_eq : coinPhaseCost w (L.cBase + 5) R.tCD Q_cd = cCD
+  hcFin_eq : coinPhaseCost w (L.cBase + 5) R.tFin Q_fin = cFin
+  hCP_pre : ∀ gq, coinPhaseCost w (retTargets.length - 1) (stepFuel w R.tPre R.tPreK ws.game gq) Q_pre ≤ cPre
+  hCP_post : ∀ gq, coinPhaseCost w (retTargets.length - 1) (stepFuel w R.tPost R.tPostK ws.game gq) Q_post ≤ cPost
+
+local notation "C2Spec" =>
+  Coin2Spec (qPredIn := qPredIn) (r_A := r_A) (initP0 := initP0) CE ansG_in n_in nAns_in j
+    G_geom R hr₀ ws toIn inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin
+    InvPre InvPost InvFin
+
+local notation "C2Ctx" =>
+  Coin2ExecCtx (r_A := r_A) (w := w) (slotWords := slotWords) (CE := CE) (j := j) (R := R)
+    (hr₀ := hr₀) (ws := ws) (Q_pre := Q_pre) (Q_res := Q_res) (Q_post := Q_post) (Q_cd := Q_cd)
+    (Q_fin := Q_fin) n_in nAns_in
+
+private abbrev Coin2Resume (X : C2Ctx)
+    (ansG_in : G_in.Domain → ℕ) (InvPre InvPost : Ctx → ℕ → RAMSnapshot R.r → Prop)
     (o : Ctx) (gq : G_in.Domain) (bRem : ℕ) (c_up : RAMCfg (linkRegs rChain r_A))
     (K_after : { a : G_in.Range gq // ShortAnsAt G_in ansG_in gq a } →
       Bool × ℕ × ℕ × RAMSnapshot R.r → OracleComp (unifSpec + specAnsAt S₀ bS₀) Bool) : Prop :=
@@ -5865,7 +5909,7 @@ private abbrev Coin2Resume
     (cRet : RAMCfg (linkRegs rChain r_A)),
     BitCodec.encode (⟨gq, ans.1⟩ : Σ q', G_in.Range q') = BitCodec.encode gq ++ ansBits →
     ansBits.length ≤ ansG_in gq → GlobalStateInv w cRet →
-    coin2ParentInv w j hr₀ qFuel₁ qFuel₂ InvPre InvPost o st' cRet →
+    coin2ParentInv (w := w) j R hr₀ qFuel₁ qFuel₂ InvPre InvPost o st' cRet →
     cRet.data.regs (capReg 0) = cap0' → cRet.data.regs (capReg 1) = cap1' → cRet.pc = X.qRetPC →
     cRet.data.regs regALen = ansBits.length →
     unpackWords w cRet.data.mem (cRet.data.regs regAPtr) ansBits.length = ansBits →
@@ -5875,165 +5919,118 @@ private abbrev Coin2Resume
         cRet.data.regs regAPtr + wordsFor w ansBits.length ≤ 15 * bankSz w)) →
     (∀ rg, IsSavedBelow j.val rg → cRet.data.regs rg = c_up.data.regs rg) →
     (∀ addr, IsSavedMemBelow w slotWords j.val addr → cRet.data.mem addr = c_up.data.mem addr) →
-    cRet.time + bRem + coin2ParentReserve qFuel₂ X.preStepBudget (10 + X.cRes) X.postStepBudget (25 + X.cCD + X.cFin) st' ≤ X.T_linked →
+    cRet.time + bRem + coin2ParentReserve (qFuel₂ := qFuel₂) X.preStepBudget (10 + X.cRes) X.postStepBudget (25 + X.cCD + X.cFin) st' ≤ X.T_linked →
     cRet.queries = c_up.queries + qParent →
-    CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) (coin2RelNoQ_at15 w r_A X.T_linked)
+    CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) (TopRelNoQ w r_A X.T_linked)
       cap0' cap1' (simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w X.p X.T_linked cRet)) (K_after ans st')
 
-private theorem closeCoin2_stepStage1_resume_at15
-    (S : Coin2Spec (qPredIn := qPredIn) (r_A := r_A) (initP0 := initP0) CE ansG_in n_in nAns_in j
-      G_geom R hr₀ ws toIn inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin InvPre InvPost InvFin)
-    (X : Coin2ExecCtx (r_A := r_A) (w := w) (slotWords := slotWords) CE j R hr₀ ws inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin n_in nAns_in)
-    (o : Ctx) (gq : G_in.Domain) (fuel₁' cap0_p cap1_u bRem : ℕ) (c_up c_pex : RAMCfg (linkRegs rChain r_A))
-    (K_after : { a : G_in.Range gq // ShortAnsAt G_in ansG_in gq a } →
-      Bool × ℕ × ℕ × RAMSnapshot R.r → OracleComp (unifSpec + specAnsAt S₀ bS₀) Bool)
-    (tailB : List Bool) (snap' : RAMSnapshot R.r) (hFits' : RAMDataFits w snap'.data)
-    (hPostTrue :
-      RAMPhaseHaltsStepAt Prim w R.resumeP R.tRes Q_res.qPrim (bankSz w) bPrim (fun s => ∀ a ∈ s, a < bankSz w)
-        (fun respBits snap₁ => respBits.length ≤ ansG_in gq ∧
-          BitCodec.encode (⟨gq, ws.game.decR gq respBits⟩ : Σ q', G_in.Range q') = BitCodec.encode gq ++ respBits ∧
-          InvPost o qFuel₂ snap₁) snap' (ws.cIn₂.encode ()) ∧
-      RAMPhaseCanonQueriesWhere Prim w (fun rawLen qbs => ∃ pq : Prim.Domain, qbs = BitCodec.encode pq ∧ rawLen = qbs.length)
-        R.resumeP R.tRes bPrim snap' (ws.cIn₂.encode ()) ∧
-      CoinPhaseQBound Prim w bPrim R.resumeP R.tRes Q_res snap' (ws.cIn₂.encode ()))
-    (hGPex : GlobalStateInv w c_pex)
-    (hRPex : ∀ rg, IsSavedBelow j.val rg → c_pex.data.regs rg = c_up.data.regs rg)
-    (hMPex : ∀ addr, IsSavedMemBelow w slotWords j.val addr → c_pex.data.mem addr = c_up.data.mem addr)
-    (hF1Pex : c_pex.data.regs (sFuel1 j) = fuel₁') (hF2Pex : c_pex.data.regs (sFuel2 j) = qFuel₂)
-    (hC0Pex : c_pex.data.regs (capReg 0) = cap0_p) (hC1Pex : c_pex.data.regs (capReg 1) = cap1_u)
-    (hQLePex : c_up.queries ≤ c_pex.queries) (hpcPex : c_pex.pc = X.preExitPC)
-    (hALPex : c_pex.data.regs regALen = (true :: tailB).length)
-    (hAPHiPex : c_pex.data.regs regAPtr + wordsFor w (true :: tailB).length ≤ stageBank w j + bankSz w)
-    (hUnpPex : unpackWords w c_pex.data.mem (c_pex.data.regs regAPtr) (true :: tailB).length = true :: tailB)
-    (hRegsPex : ∀ i : Fin R.r, c_pex.data.regs (fR (embStage j hr₀ i)) = snap'.data.regs i)
-    (hMemPex : ∀ u < bankSz w, c_pex.data.mem (stageBank w j + u) = snap'.data.mem u)
-    (hTimePex : c_pex.time + (bRem + (11 * nAns_in + 25 +
-      (fuel₁' * X.preStepBudget + (10 + X.cRes) + qFuel₂ * X.postStepBudget + (25 + X.cCD + X.cFin)))) ≤ X.T_linked)
-    (hResume : Coin2Resume CE j R hr₀ ws inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin X ansG_in InvPre InvPost o gq bRem c_up K_after) :
-    CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) (coin2RelNoQ_at15 w r_A X.T_linked) cap0_p 0
-      (simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w X.p X.T_linked c_pex))
+private theorem Coin2ExecCtx.runFinHalt (S : C2Spec) (X : C2Ctx)
+    (o : Ctx) {snap : RAMSnapshot R.r} (b : Bool) {cap0 cap1 : ℕ} (c_lf : RAMCfg (linkRegs rChain r_A))
+    (hFitsSn : RAMDataFits w snap.data) (hInvFin : InvFin o snap) (hG : GlobalStateInv w c_lf)
+    (hpc : c_lf.pc = X.L.loadFinPC) (hC0 : c_lf.data.regs (capReg 0) = cap0)
+    (hBit : c_lf.data.regs (sBit j) = if b then 1 else 0)
+    (hRg : ∀ idx : Fin R.r, c_lf.data.regs (fR (embStage j hr₀ idx)) = snap.data.regs idx)
+    (hBm : ∀ u < bankSz w, c_lf.data.mem (stageBank w j + u) = snap.data.mem u)
+    (hT : c_lf.time + 4 + X.cFin + 10 ≤ X.T_linked) :
+    CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) (TopRelNoQ w r_A X.T_linked) cap0 cap1
+      (simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w X.p X.T_linked c_lf))
       (simulateQ (restrictAnsAt (spec := S₀) bS₀)
-        (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.resumeP R.tRes snap' [])) >>=
-        fun (respBits, snap₁) =>
-          if hSh : ShortAnsAt G_in ansG_in gq (ws.game.decR gq respBits) then
-            K_after ⟨ws.game.decR gq respBits, hSh⟩ (true, fuel₁', qFuel₂, snap₁)
-          else pure false) := by
-  have hj8 := j.isLt; have hPow64 : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) G_geom.hw_lo
-  obtain ⟨hResH, hResC, hResQ⟩ := hPostTrue; rw [S.hIn2Enc] at hResH hResC hResQ
-  obtain ⟨c_re0, hsTrue, hGRe0, hpcRe0, hMemRe0, hqRe0, htRe0, hFrRe0⟩ :=
-    preExitCode_exec_true (spec := S₀) (maxTime := X.T_linked) j tailB G_geom X.hPPEx c_pex hpcPex hGPex hALPex hAPHiPex hUnpPex (by omega)
-  let c_re1 := RAMCfg.mk (X.resEntryPC + 1) (c_re0.data.set (sMode j) 1) (c_re0.time + 1) c_re0.queries c_re0.touched
-  have hsMd1 : ramExec (spec := S₀) w X.p X.T_linked c_re0 = ramExec (spec := S₀) w X.p X.T_linked c_re1 := by
-    simpa [c_re1, hpcRe0] using exec_const (spec := S₀) c_re0 (by rw [hpcRe0]; exact X.hPRsHdr 0 (by simp))
-      (by unfold Fits; have : 2 ≤ 2 ^ w := le_trans (by decide : 2 ≤ 2 ^ 64) hPow64; omega) (by omega)
-  obtain ⟨c_ru, hsLE, hGRu, hpcRu, hMemBankRu, hMemOutRu, hqRu, htRu, hFrRu⟩ :=
-    loadEmptyAtStageBankCode_exec (spec := S₀) (maxTime := X.T_linked) j G_geom X.hPLoadE snap' c_re1 rfl
-      (globalStateInv_of_single_fR hGRe0 rfl rfl (Finset.Subset.refl _))
-      (fun u hu => by change c_re0.data.mem _ = _; rw [hMemRe0]; exact hMemPex u hu) (by dsimp [c_re1]; omega)
-  have hFrStep : ∀ rg : Fin (linkRegs rChain r_A), rg ≠ regBank → rg ≠ sMode j → rg ≠ regTmp1 →
-      c_ru.data.regs rg = c_pex.data.regs rg := fun rg h1 h2 h3 =>
-    (hFrRu rg h1).trans ((set_regs_ne c_re0.data h2).trans (hFrRe0 rg h3))
-  have hC1Ru : c_ru.data.regs (capReg 1) = cap1_u := (hFrStep _ (by linker_ne) (by linker_ne) (by linker_ne)).trans hC1Pex
-  rw [hsTrue, hsMd1, hsLE]; intro hB0R _
-  refine (coinPhase_exec CE S.hLawPrim j hr₀ R.resumeP Q_res G_geom X.hMode (by rw [X.hRetLen]; omega) X.hRet2 X.H_hub
-    (lt_of_lt_of_le (by have := X.hCallersFit; omega : X.cBase + 2 < 2 ^ 64) hPow64) S.hSitesRes S.hTResBank S.hwTRes
-    X.hPURes X.hPCall2 (coin2RelNoQ_at15 w r_A X.T_linked)
-    (fun c => (∀ rg, IsSavedBelow j.val rg → c.data.regs rg = c_up.data.regs rg) ∧
-      (∀ addr, IsSavedMemBelow w slotWords j.val addr → c.data.mem addr = c_up.data.mem addr) ∧
-      c.data.regs (sFuel1 j) = fuel₁' ∧ c.data.regs (sFuel2 j) = qFuel₂ ∧ c.data.regs (sMode j) = 1)
-    (coinPhase_localPres_5 j) (bRem + (qFuel₂ * X.postStepBudget + (25 + X.cCD + X.cFin)))
-    (fun (respBits, snap₁) => if hSh : ShortAnsAt G_in ansG_in gq (ws.game.decR gq respBits) then
-        K_after ⟨ws.game.decR gq respBits, hSh⟩ (true, fuel₁', qFuel₂, snap₁) else pure false)
-    (fun respBits snap₁ cap0_r c_rex hFits₁ ⟨hRespLen, hPairRes, hInv₁⟩ hGRex ⟨hRRex, hMRex, hF1Rex, hF2Rex, hMdRex⟩
-        hC0Rex hC1Rex0 hQLeRex0 hpcRex ⟨hALRex, _⟩ hAPLoRex hAPHiRex hUnpRex hRegsRex hMemRex hTimeRex => by
-      have hSh := shortAnsAt_of_pair_encode_append hRespLen hPairRes
-      simp only [hSh, ↓reduceDIte]; intro hB0'' _
-      exact hResume ⟨ws.game.decR gq respBits, hSh⟩ respBits (true, fuel₁', qFuel₂, snap₁) cap0_r cap1_u (c_rex.queries - c_up.queries) c_rex
-        hPairRes hRespLen hGRex ⟨hFits₁, by simp only [Bool.true_eq_false, ↓reduceIte]; exact ⟨le_rfl, hInv₁, hMdRex⟩,
-          hF1Rex, hF2Rex, hRegsRex, hMemRex⟩ hC0Rex (hC1Rex0.trans hC1Ru) hpcRex hALRex hUnpRex hAPLoRex
-        (Or.inl (le_trans hAPHiRex (stageBank_end j))) hRRex hMRex
-        (by dsimp only [coin2ParentReserve]; simp only [Bool.true_eq_false, ↓reduceIte]; clear * - hTimeRex; omega)
-        (by dsimp only [c_re1] at hqRu; clear * - hQLePex hqRe0 hqRu hQLeRex0; omega)
-        hB0'' (isQueryBoundP_mono_nat (isQueryBoundP_false_cls1 _) (Nat.zero_le cap1_u)))
-    hFits' hResH hResC hResQ hGRu
-    ⟨fun rg hB => (hFrStep rg (isSavedBelow_ne_sys hB (by decide)) (isSavedBelow_ne_high_fR hB _ (by dsimp [sMode]; omega) (by dsimp [sMode]; omega))
-        (isSavedBelow_ne_sys hB (by decide))).trans (hRPex rg hB),
-     fun addr hM => (hMemOutRu addr (isSavedMemBelow_not_stageBank j le_rfl hM)).trans (by change c_re0.data.mem addr = _; rw [hMemRe0]; exact hMPex addr hM),
-     (hFrStep _ (by linker_ne) (by linker_ne) (by linker_ne)).trans hF1Pex,
-     (hFrStep _ (by linker_ne) (by linker_ne) (by linker_ne)).trans hF2Pex,
-     (hFrRu _ (by linker_ne)).trans (set_regs_self c_re0.data (sMode j) 1)⟩
-    ((hFrStep _ (by linker_ne) (by linker_ne) (by linker_ne)).trans hC0Pex) hpcRu
-    (fun idx => (hFrStep _ (by linker_ne) (by linker_ne) (by linker_ne)).trans (hRegsPex idx)) hMemBankRu
-    (by rw [X.hRetLen, show X.cBase + 6 - 1 = X.cBase + 5 by omega, X.hcRes_eq]; dsimp [c_re1] at htRu; omega))
-    hB0R (isQueryBoundP_false_cls1 _)
+        (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin snap [b]) >>=
+          fun (outBits, _) => pure (ws.cOut.decodeOut outBits))) := by
+  have hPow64 : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) G_geom.hw_lo
+  obtain ⟨hFH, hFC, hFQ⟩ := S.hFin o snap hInvFin b; intro hB0 _
+  exact coinFinAndHalt_exec_at15 CE S.hLawPrim j hr₀ R.finishP Q_fin ws.cOut.decodeOut S.hOutDec G_geom X.hMode
+    (by rw [X.hRetLen]; omega) X.hRet5 X.H_hub
+    (lt_of_lt_of_le (by have := X.hCallersFit; omega : X.L.cBase + 5 < 2 ^ 64) hPow64)
+    S.hSitesFin S.hTFinBank S.hwTFin X.hPLBFin X.hPUFin X.hPCall5 X.hPHalt b c_lf hFitsSn hFH hFC hFQ
+    hG hpc hC0 hBit hRg hBm (by rw [X.hRetLen, show X.L.cBase + 6 - 1 = X.L.cBase + 5 by omega, X.hcFin_eq]; omega)
+    hB0 (isQueryBoundP_false_cls1 _)
 
-private theorem closeCoin2_stepStage1_at15
-    (S : Coin2Spec (qPredIn := qPredIn) (r_A := r_A) (initP0 := initP0) CE ansG_in n_in nAns_in j
-      G_geom R hr₀ ws toIn inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin InvPre InvPost InvFin)
-    (X : Coin2ExecCtx (r_A := r_A) (w := w) (slotWords := slotWords) CE j R hr₀ ws inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin n_in nAns_in)
+private theorem Coin2ExecCtx.runCDAndFin (S : C2Spec) (X : C2Ctx)
+    (o : Ctx) {f₁ : ℕ} {snap : RAMSnapshot R.r} (b : Bool) {cap0 cap1 : ℕ} (c_cd : RAMCfg (linkRegs rChain r_A))
+    (hFitsSn : RAMDataFits w snap.data) (hInvPre : InvPre o f₁ snap) (hG : GlobalStateInv w c_cd)
+    (hpc : c_cd.pc = X.L.childHaltPC + 10) (hC0 : c_cd.data.regs (capReg 0) = cap0)
+    (hBit : c_cd.data.regs (sBit j) = if b then 1 else 0)
+    (hRg : ∀ idx : Fin R.r, c_cd.data.regs (fR (embStage j hr₀ idx)) = snap.data.regs idx)
+    (hBm : ∀ u < bankSz w, c_cd.data.mem (stageBank w j + u) = snap.data.mem u)
+    (hT : c_cd.time + 4 + X.cCD + 4 + X.cFin + 10 ≤ X.T_linked) :
+    CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) (TopRelNoQ w r_A X.T_linked) cap0 cap1
+      (simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w X.p X.T_linked c_cd))
+      (simulateQ (restrictAnsAt (spec := S₀) bS₀)
+        (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.chDoneP R.tCD snap [b]) >>=
+          fun (_, snap') => CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin snap' [b]) >>=
+            fun (outBits, _) => pure (ws.cOut.decodeOut outBits))) := by
+  have hPow64 : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) G_geom.hw_lo
+  obtain ⟨hCDH, hCDC, hCDQ⟩ := S.hCD o f₁ snap hInvPre b
+  obtain ⟨c_cu, hExLC, hGCu, hpcCu, hMemInCu, _, _, htCu, hFrCu⟩ :=
+    loadBoolForStageCode_exec (spec := S₀) (maxTime := X.T_linked) j G_geom X.hPLBCD snap b c_cd hpc hG hBit hBm (by omega)
+  rw [hExLC, simulateQ_bind]; intro hB0 _
+  exact coinPhase_exec CE S.hLawPrim j hr₀ R.chDoneP Q_cd G_geom X.hMode (by rw [X.hRetLen]; omega) X.hRet4 X.H_hub
+    (lt_of_lt_of_le (by have := X.hCallersFit; omega : X.L.cBase + 4 < 2 ^ 64) hPow64)
+    S.hSitesCD S.hTCDBank S.hwTCD X.hPUCD X.hPCall4 (TopRelNoQ w r_A X.T_linked)
+    (fun c => c.data.regs (sBit j) = if b then 1 else 0) (fun hB _ _ _ _ _ hEq => hEq.trans hB) (4 + X.cFin + 10)
+    (fun x => simulateQ (restrictAnsAt (spec := S₀) bS₀)
+      (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.finishP R.tFin x.2 [b]) >>=
+        fun (outBits, _) => pure (ws.cOut.decodeOut outBits)))
+    (fun _ snap' _ c_lf hFitsSn' hInvF hGLf hBitLf hC0Lf _ _ hpcLf _ _ _ _ hRegsLf hMemLf hTimeLf =>
+      X.runFinHalt S o b c_lf hFitsSn' hInvF hGLf hpcLf hC0Lf hBitLf hRegsLf hMemLf (by omega))
+    hFitsSn hCDH hCDC hCDQ hGCu ((hFrCu (sBit j) (by linker_ne) (by linker_ne)).trans hBit)
+    ((hFrCu (capReg 0) (by linker_ne) (by linker_ne)).trans hC0) hpcCu
+    (fun idx => (hFrCu _ (by linker_ne) (by linker_ne)).trans (hRg idx)) hMemInCu
+    (by rw [X.hRetLen, show X.L.cBase + 6 - 1 = X.L.cBase + 5 by omega, X.hcCD_eq]; omega)
+    hB0 (isQueryBoundP_false_cls1 _)
+
+private theorem closeCoin2_stepStage1_at15 (S : C2Spec) (X : C2Ctx)
     (o : Ctx) (gq : G_in.Domain) (f₁ f₂ : ℕ) (snap : RAMSnapshot R.r) (cap0_u cap1_u bRem : ℕ) (c_up : RAMCfg (linkRegs rChain r_A))
     (K_after : { a : G_in.Range gq // ShortAnsAt G_in ansG_in gq a } →
       Bool × ℕ × ℕ × RAMSnapshot R.r → OracleComp (unifSpec + specAnsAt S₀ bS₀) Bool)
     (hGQPred : qPredIn gq) (hGQLen : (BitCodec.encode gq).length ≤ n_in) (hGUp : GlobalStateInv w c_up)
-    (hPInv : coin2ParentInv w j hr₀ qFuel₁ qFuel₂ InvPre InvPost o (false, f₁, f₂, snap) c_up)
+    (hPInv : coin2ParentInv (w := w) j R hr₀ qFuel₁ qFuel₂ InvPre InvPost o (false, f₁, f₂, snap) c_up)
     (hC0Up : c_up.data.regs (capReg 0) = cap0_u) (hC1Up : c_up.data.regs (capReg 1) = cap1_u)
-    (hpcUp : c_up.pc = X.handleEntryPC) (hOPUp : c_up.data.regs regOutPtr = upGQSlot w slotWords j.val)
+    (hpcUp : c_up.pc = X.L.handleEntryPC) (hOPUp : c_up.data.regs regOutPtr = upGQSlot w slotWords j.val)
     (hOLUp : c_up.data.regs regOutLen = (BitCodec.encode gq).length)
     (hUnpUp : unpackWords w c_up.data.mem (upGQSlot w slotWords j.val) (BitCodec.encode gq).length = BitCodec.encode gq)
-    (hTimeUp : c_up.time + bRem + coin2ParentReserve qFuel₂ X.preStepBudget (10 + X.cRes) X.postStepBudget (25 + X.cCD + X.cFin) (false, f₁, f₂, snap) ≤ X.T_linked)
-    (hResume : Coin2Resume CE j R hr₀ ws inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin X ansG_in InvPre InvPost o gq bRem c_up K_after) :
-    CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) (coin2RelNoQ_at15 w r_A X.T_linked) cap0_u cap1_u
+    (hTimeUp : c_up.time + bRem + coin2ParentReserve (qFuel₂ := qFuel₂) X.preStepBudget (10 + X.cRes) X.postStepBudget (25 + X.cCD + X.cFin) (false, f₁, f₂, snap) ≤ X.T_linked)
+    (hResume : Coin2Resume (qFuel₁ := qFuel₁) (qFuel₂ := qFuel₂) X ansG_in InvPre InvPost o gq bRem c_up K_after) :
+    CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) (TopRelNoQ w r_A X.T_linked) cap0_u cap1_u
       (simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w X.p X.T_linked c_up))
-      (coin2StepG CE ansG_in w R ws gq (false, f₁, f₂, snap) K_after) := by
+      (coin2StepG CE R ws ansG_in w gq (false, f₁, f₂, snap) K_after) := by
   have hj8 := j.isLt; have hSF := G_geom.hSlot_fit; have hPow64 : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) G_geom.hw_lo
-  have hCB6 : X.cBase + 6 - 1 = X.cBase + 5 := by omega
   rcases hPInv with ⟨hFitsSn, hMdI, hSF1Up, hSF2Up, hRgUp, hBmUp⟩
   dsimp only [coin2ParentReserve] at hMdI hSF1Up hSF2Up hRgUp hBmUp hTimeUp; simp only [↓reduceIte] at hMdI hTimeUp
   rcases hMdI with ⟨hf1Le, hf2Eq, hInvSn, hMd0Up⟩; rw [hf2Eq] at hSF2Up ⊢
-  let c_he0 := RAMCfg.mk (X.handleEntryPC + 1) c_up.data (c_up.time + 1) c_up.queries c_up.touched
+  let c_he0 := RAMCfg.mk (X.L.handleEntryPC + 1) c_up.data (c_up.time + 1) c_up.queries c_up.touched
   have hsM0 : ramExec (spec := S₀) w X.p X.T_linked c_up = ramExec (spec := S₀) w X.p X.T_linked c_he0 := by
     simpa [c_he0, hpcUp] using exec_branch_eq_false (spec := S₀) c_up (by rw [hpcUp]; exact X.hPHEHdr 0 (by simp))
       (by rw [hMd0Up, hGUp.hOne]; decide) (by omega)
   cases f₁ with
   | zero =>
-      let c_pz := RAMCfg.mk (X.childHaltPC + 9) c_up.data (c_up.time + 2) c_up.queries c_up.touched
-      let c_lcd := RAMCfg.mk (X.childHaltPC + 10) (c_pz.data.set (sBit j) 0) (c_pz.time + 1) c_pz.queries c_pz.touched
+      let c_pz := RAMCfg.mk (X.L.childHaltPC + 9) c_up.data (c_up.time + 2) c_up.queries c_up.touched
+      let c_lcd := RAMCfg.mk (X.L.childHaltPC + 10) (c_pz.data.set (sBit j) 0) (c_pz.time + 1) c_pz.queries c_pz.touched
       have hsZ : ramExec (spec := S₀) w X.p X.T_linked c_he0 = ramExec (spec := S₀) w X.p X.T_linked c_pz :=
         exec_branch_eq_true c_he0 (X.hPHEHdr 1 (by simp)) (by change c_up.data.regs (sFuel1 j) = c_up.data.regs regZero; rw [hSF1Up, hGUp.hZero]) (by dsimp [c_he0]; omega)
       have hsB0 : ramExec (spec := S₀) w X.p X.T_linked c_pz = ramExec (spec := S₀) w X.p X.T_linked c_lcd :=
         exec_const c_pz (by dsimp only [c_pz]; exact X.hPCHTail 4 (by simp)) (Nat.two_pow_pos w) (by dsimp [c_pz]; omega)
-      obtain ⟨hCDH, hCDC, hCDQ⟩ := S.hCD o 0 snap hInvSn false
-      dsimp only [coin2StepG]; rw [hsM0, hsZ, hsB0]; intro hB0 _
-      exact coinCDAndFin_exec_at15 CE S.hLawPrim j hr₀ R.chDoneP R.finishP Q_cd Q_fin (InvFin o) ws.cOut.decodeOut S.hOutDec G_geom X.hMode
-        (by rw [X.hRetLen]; omega) X.hRet4 (by rw [X.hRetLen]; omega) X.hRet5 X.H_hub
-        (lt_of_lt_of_le (by have := X.hCallersFit; omega : X.cBase + 4 < 2 ^ 64) hPow64)
-        (lt_of_lt_of_le (by have := X.hCallersFit; omega : X.cBase + 5 < 2 ^ 64) hPow64)
-        S.hSitesCD S.hTCDBank S.hwTCD S.hSitesFin S.hTFinBank S.hwTFin X.hPLBCD X.hPUCD X.hPCall4 X.hPLBFin X.hPUFin X.hPCall5 X.hPHalt
-        false c_lcd hFitsSn hCDH hCDC hCDQ (fun sn hIF => S.hFin o sn hIF false) (globalStateInv_of_single_fR hGUp rfl rfl (Finset.Subset.refl _))
-        rfl ((set_regs_ne c_up.data (by linker_ne)).trans hC0Up) (set_regs_self c_up.data (sBit j) 0)
-        (fun idx => (set_regs_ne c_up.data (by linker_ne)).trans (hRgUp idx)) hBmUp
-        (by rw [X.hRetLen, hCB6, X.hcCD_eq, X.hcFin_eq]; dsimp [c_lcd, c_pz]; omega) hB0 (isQueryBoundP_false_cls1 _)
+      dsimp only [coin2StepG]; rw [hsM0, hsZ, hsB0]
+      exact X.runCDAndFin S o false c_lcd
+        hFitsSn hInvSn (globalStateInv_of_single_fR hGUp rfl rfl (Finset.Subset.refl _)) rfl
+        ((set_regs_ne c_up.data (by linker_ne)).trans hC0Up) (set_regs_self c_up.data (sBit j) 0)
+        (fun idx => (set_regs_ne c_up.data (by linker_ne)).trans (hRgUp idx)) hBmUp (by dsimp [c_lcd, c_pz]; omega)
   | succ fuel₁' =>
       rw [Nat.succ_mul] at hTimeUp
-      obtain ⟨c_hl, hsLoad, hGHl, hpcHl, hMemBankHl, hMemSavedHl, hqHl, htHl, hFuelHl, hRegSavedHl, hFrHl⟩ :=
-        coin_decFuel_loadGQ (spec := S₀) (maxTime := X.T_linked) (zeroPC := X.childHaltPC + 9) j ⟨16 + 12 * j.val, by unfold rChain; omega⟩ (by dsimp; omega) (by dsimp; omega)
-          fuel₁' (by have := S.hQFuel1Fit; unfold Fits at *; omega) (BitCodec.encode gq) G_geom
-          (fun k hk => by simpa [c_he0, sFuel1, Nat.add_assoc, Nat.add_comm 1 k] using X.hPHEHdr (k + 1) (by simp only [List.length_cons, List.length_nil] at hk ⊢; omega))
-          (by simpa [c_he0, Nat.add_assoc] using X.hPHELoad) c_he0 rfl
-          ⟨hGUp.hZero, hGUp.hOne, hGUp.hW, hGUp.hMemFits, hGUp.hTouched, hGUp.hCapsFit⟩ hSF1Up hOPUp hOLUp hUnpUp
-          (by have := S.hFitIn; unfold Fits at *; omega) (le_trans (wordsFor_mono w hGQLen) S.hSlotIn) (by dsimp [c_he0]; have := X.hPreSB_eq; omega)
-      have hC1Hl : c_hl.data.regs (capReg 1) = cap1_u := (hFrHl _ (by linker_ne) (by linker_not_mem)).trans hC1Up
       obtain ⟨hPrH, hPrC, hPrQ⟩ := S.hPre o fuel₁' snap hInvSn gq hGQLen hGQPred; rw [S.hGameEnc gq] at hPrH hPrC hPrQ
       have hTStepLe := stepFuel_le_tStep w R.tPre R.tPreK ws.game gq
-      dsimp only [coin2StepG]; rw [hsM0, hsLoad]; intro hB0 _; rw [S.hGameEnc gq] at hB0 ⊢
-      refine (coinPhase_exec CE S.hLawPrim j hr₀ R.handlePreP Q_pre G_geom X.hMode (by rw [X.hRetLen]; omega) X.hRet1 X.H_hub
-        (lt_of_lt_of_le (by have := X.hCallersFit; omega : X.cBase + 1 < 2 ^ 64) hPow64) S.hSitesPre (le_trans hTStepLe S.hTPreBank)
-        (lt_of_le_of_lt (Nat.mul_le_mul_left w hTStepLe) S.hwTPre) X.hPUPre X.hPCall1 (coin2RelNoQ_at15 w r_A X.T_linked)
-        (fun c => (∀ rg, IsSavedBelow j.val rg → c.data.regs rg = c_up.data.regs rg) ∧
-          (∀ addr, IsSavedMemBelow w slotWords j.val addr → c.data.mem addr = c_up.data.mem addr) ∧
-          c.data.regs (sFuel1 j) = fuel₁' ∧ c.data.regs (sFuel2 j) = qFuel₂ ∧ c.data.regs (sMode j) = 0)
-        (coinPhase_localPres_5 j)
-        (bRem + (11 * nAns_in + 25 + (fuel₁' * X.preStepBudget + (10 + X.cRes) + qFuel₂ * X.postStepBudget + (25 + X.cCD + X.cFin))))
+      dsimp only [coin2StepG]; rw [hsM0]; intro hB0 _; rw [S.hGameEnc gq] at hB0 ⊢
+      refine (coin_decFuel_loadGQ_and_phase (postRes := bRem + (11 * nAns_in + 25 + (fuel₁' * X.preStepBudget + (10 + X.cRes) + qFuel₂ * X.postStepBudget + (25 + X.cCD + X.cFin)))) CE S.hLawPrim j hr₀ ⟨16 + 12 * j.val, by unfold rChain; omega⟩ (by dsimp; omega) (by dsimp; omega)
+        R.handlePreP Q_pre G_geom X.hMode (by rw [X.hRetLen]; omega) X.hRet1 X.H_hub
+        (lt_of_lt_of_le (by have := X.hCallersFit; omega : X.L.cBase + 1 < 2 ^ 64) hPow64) S.hSitesPre (le_trans hTStepLe S.hTPreBank)
+        (lt_of_le_of_lt (Nat.mul_le_mul_left w hTStepLe) S.hwTPre)
+        (fun k hk => by simpa [sFuel1, Nat.add_assoc, Nat.add_comm 1 k] using X.hPHEHdr (k + 1) (by simp only [List.length_cons, List.length_nil] at hk ⊢; omega))
+        (by simpa [Nat.add_assoc] using X.hPHELoad) (by simpa [Nat.add_assoc] using X.hPUPre) X.hPCall1 (TopRelNoQ w r_A X.T_linked)
+        c_he0 (by have := S.hQFuel1Fit; unfold Fits at *; omega) hFitsSn hPrH hPrC hPrQ
+        ⟨hGUp.hZero, hGUp.hOne, hGUp.hW, hGUp.hMemFits, hGUp.hTouched, hGUp.hCapsFit⟩ rfl hSF1Up hC0Up hC1Up hOPUp hOLUp hUnpUp
+        (by have := S.hFitIn; unfold Fits at *; omega) (le_trans (wordsFor_mono w hGQLen) S.hSlotIn) hRgUp hBmUp
+        (by have hCP := X.hCP_pre gq; have := X.hPreSB_eq; dsimp [c_he0]; omega)
         (fun (outBits, snap') => match outBits with
           | true :: _ => simulateQ (restrictAnsAt (spec := S₀) bS₀) (CE.liftCoin (evalRAMPhase (spec := Prim) w RAMMacros.none R.resumeP R.tRes snap' [])) >>=
               fun (respBits, snap₁) => if hSh : ShortAnsAt G_in ansG_in gq (ws.game.decR gq respBits) then
@@ -6042,17 +6039,11 @@ private theorem closeCoin2_stepStage1_at15
               K_after ⟨ws.game.decR gq respBits, hSh⟩ (false, fuel₁', qFuel₂, snap') else pure false
           | [] => if hSh : ShortAnsAt G_in ansG_in gq (ws.game.decR gq []) then
               K_after ⟨ws.game.decR gq [], hSh⟩ (false, fuel₁', qFuel₂, snap') else pure false)
-        (fun outBits snap' cap0_p c_pex hFits' hPostPre hGPex ⟨hRPex, hMPex, hF1Pex, hF2Pex, hMdPex⟩ hC0Pex hC1Pex0 hQLePex0 hpcPex
-            ⟨hALPex, _⟩ hAPLoPex hAPHiPex hUnpPex hRegsPex hMemPex hTimePex => ?_)
-        hFitsSn hPrH hPrC hPrQ hGHl
-        ⟨hRegSavedHl, hMemSavedHl, hFuelHl, (hFrHl _ (by linker_ne) (by linker_not_mem)).trans hSF2Up,
-         (hFrHl _ (by linker_ne) (by linker_not_mem)).trans hMd0Up⟩
-        ((hFrHl _ (by linker_ne) (by linker_not_mem)).trans hC0Up) (by omega)
-        (fun idx => (hFrHl _ (by linker_ne) (by linker_not_mem)).trans (hRgUp idx))
-        (fun u hu => (hMemBankHl u hu).trans (writeWords_zero_congr (hBmUp u hu)))
-        (by have hCP := X.hCP_pre gq; have := X.hPreSB_eq; dsimp [c_he0] at htHl; omega)) hB0 (isQueryBoundP_false_cls1 _)
-      have hC1Pex : c_pex.data.regs (capReg 1) = cap1_u := hC1Pex0.trans hC1Hl
-      have hQLePex : c_up.queries ≤ c_pex.queries := by dsimp [c_he0] at hqHl; omega
+        fun outBits snap' cap0_p c_pex hFits' hPostPre hGPex hRPex hMPex hF1Pex0 hF2Pex0 hMdPex0 hC0Pex hC1Pex hQLePex hpcPex
+            ⟨hALPex, _⟩ hAPLoPex hAPHiPex hUnpPex hRegsPex hMemPex hTimePex => ?_) hB0 (isQueryBoundP_false_cls1 _)
+      have hF1Pex : c_pex.data.regs (sFuel1 j) = fuel₁' := hF1Pex0.trans (set_regs_self c_up.data (sFuel1 j) fuel₁')
+      have hF2Pex : c_pex.data.regs (sFuel2 j) = qFuel₂ := hF2Pex0.trans ((set_regs_ne c_up.data (by linker_ne)).trans hSF2Up)
+      have hMdPex : c_pex.data.regs (sMode j) = 0 := hMdPex0.trans ((set_regs_ne c_up.data (by linker_ne)).trans hMd0Up)
       rcases outBits with _ | ⟨hd, tailB⟩
       · obtain ⟨hNilLen, hPairNil, hInv'⟩ := hPostPre
         have hPairNil' : BitCodec.encode (⟨gq, ws.game.decR gq []⟩ : Σ q', G_in.Range q') = BitCodec.encode gq ++ [] := by rw [List.append_nil]; exact hPairNil
@@ -6066,7 +6057,7 @@ private theorem closeCoin2_stepStage1_at15
           hC0Pex hC1Pex rfl hALPex (by simp [c_r0, unpackWords]) hAPLoPex
           (Or.inl (by change c_pex.data.regs regAPtr + wordsFor w ([] : List Bool).length ≤ 12 * bankSz w; rw [List.length_nil, wordsFor_zero]; have := stageBank_end (w := w) j; clear * - hAPHiPex this; omega))
           hRPex hMPex (by dsimp only [c_r0, coin2ParentReserve]; simp only [↓reduceIte]; clear * - hTimePex; omega)
-          (by dsimp only [c_r0]; clear * - hQLePex; omega) hB0' (isQueryBoundP_mono_nat (isQueryBoundP_false_cls1 _) (Nat.zero_le cap1_u))
+          (by dsimp only [c_r0, c_he0] at hQLePex ⊢; clear * - hQLePex; omega) hB0' (isQueryBoundP_mono_nat (isQueryBoundP_false_cls1 _) (Nat.zero_le cap1_u))
       · cases hd
         · obtain ⟨hRespLen, hPairF, hInv'⟩ := hPostPre
           have hRespN := le_trans hRespLen (S.hAnsInLe gq hGQLen)
@@ -6096,112 +6087,132 @@ private theorem closeCoin2_stepStage1_at15
               have : (3 + 3 * j.val) * slotWords ≤ (4 + 3 * j.val) * slotWords := Nat.mul_le_mul_right _ (by omega)
               clear * - hLt this; omega))).trans (hMPex addr hM))
             (by dsimp only [coin2ParentReserve]; simp only [↓reduceIte]; have := wordsFor_le_self w tailB.length; clear * - htRet hTimePex hRespN this; omega)
-            (by clear * - hqRet hQLePex; omega) hB0' (isQueryBoundP_mono_nat (isQueryBoundP_false_cls1 _) (Nat.zero_le cap1_u))
-        · exact closeCoin2_stepStage1_resume_at15 CE j G_geom R hr₀ ws toIn inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin S X
-            o gq fuel₁' cap0_p cap1_u bRem c_up c_pex K_after tailB snap' hFits' hPostPre hGPex hRPex hMPex hF1Pex hF2Pex hC0Pex hC1Pex hQLePex
-            hpcPex hALPex hAPHiPex hUnpPex hRegsPex hMemPex hTimePex hResume
+            (by dsimp only [c_he0] at hQLePex; clear * - hqRet hQLePex; omega) hB0' (isQueryBoundP_mono_nat (isQueryBoundP_false_cls1 _) (Nat.zero_le cap1_u))
+        · obtain ⟨hResH, hResC, hResQ⟩ := hPostPre; rw [S.hIn2Enc] at hResH hResC hResQ
+          obtain ⟨c_re0, hsTrue, hGRe0, hpcRe0, hMemRe0, hqRe0, htRe0, hFrRe0⟩ :=
+            preExitCode_exec_true (spec := S₀) (maxTime := X.T_linked) j tailB G_geom X.hPPEx c_pex hpcPex hGPex hALPex hAPHiPex hUnpPex (by clear * - hTimePex; omega)
+          let c_re1 := RAMCfg.mk (X.L.resEntryPC + 1) (c_re0.data.set (sMode j) 1) (c_re0.time + 1) c_re0.queries c_re0.touched
+          have hsMd1 : ramExec (spec := S₀) w X.p X.T_linked c_re0 = ramExec (spec := S₀) w X.p X.T_linked c_re1 := by
+            simpa [c_re1, hpcRe0] using exec_const (spec := S₀) c_re0 (by rw [hpcRe0]; exact X.hPRsHdr 0 (by simp))
+              (by unfold Fits; have : 2 ≤ 2 ^ w := le_trans (by decide : 2 ≤ 2 ^ 64) hPow64; omega) (by clear * - htRe0 hTimePex; omega)
+          obtain ⟨c_ru, hsLE, hGRu, hpcRu, hMemBankRu, hMemOutRu, hqRu, htRu, hFrRu⟩ :=
+            loadEmptyAtStageBankCode_exec (spec := S₀) (maxTime := X.T_linked) j G_geom X.hPLoadE snap' c_re1 rfl
+              (globalStateInv_of_single_fR hGRe0 rfl rfl (Finset.Subset.refl _))
+              (fun u hu => by change c_re0.data.mem _ = _; rw [hMemRe0]; exact hMemPex u hu) (by dsimp [c_re1]; clear * - htRe0 hTimePex; omega)
+          have hFrStep : ∀ rg : Fin (linkRegs rChain r_A), rg ≠ regBank → rg ≠ sMode j → rg ≠ regTmp1 →
+              c_ru.data.regs rg = c_pex.data.regs rg := fun rg h1 h2 h3 =>
+            (hFrRu rg h1).trans ((set_regs_ne c_re0.data h2).trans (hFrRe0 rg h3))
+          have hC1Ru : c_ru.data.regs (capReg 1) = cap1_u := (hFrStep _ (by linker_ne) (by linker_ne) (by linker_ne)).trans hC1Pex
+          rw [hsTrue, hsMd1, hsLE]; intro hB0R _
+          refine (coinPhase_exec CE S.hLawPrim j hr₀ R.resumeP Q_res G_geom X.hMode (by rw [X.hRetLen]; omega) X.hRet2 X.H_hub
+            (lt_of_lt_of_le (by have := X.hCallersFit; omega : X.L.cBase + 2 < 2 ^ 64) hPow64) S.hSitesRes S.hTResBank S.hwTRes
+            X.hPURes X.hPCall2 (TopRelNoQ w r_A X.T_linked)
+            (CoinStageLocalInv w slotWords j c_up fuel₁' qFuel₂ 1) coinStageLocalInv_pres
+            (bRem + (qFuel₂ * X.postStepBudget + (25 + X.cCD + X.cFin)))
+            (fun (respBits, snap₁) => if hSh : ShortAnsAt G_in ansG_in gq (ws.game.decR gq respBits) then
+                K_after ⟨ws.game.decR gq respBits, hSh⟩ (true, fuel₁', qFuel₂, snap₁) else pure false)
+            (fun respBits snap₁ cap0_r c_rex hFits₁ ⟨hRespLen, hPairRes, hInv₁⟩ hGRex ⟨hRRex, hMRex, hF1Rex, hF2Rex, hMdRex⟩
+                hC0Rex hC1Rex0 hQLeRex0 hpcRex ⟨hALRex, _⟩ hAPLoRex hAPHiRex hUnpRex hRegsRex hMemRex hTimeRex => by
+              have hSh := shortAnsAt_of_pair_encode_append hRespLen hPairRes
+              simp only [hSh, ↓reduceDIte]; intro hB0'' _
+              exact hResume ⟨ws.game.decR gq respBits, hSh⟩ respBits (true, fuel₁', qFuel₂, snap₁) cap0_r cap1_u (c_rex.queries - c_up.queries) c_rex
+                hPairRes hRespLen hGRex ⟨hFits₁, by simp only [Bool.true_eq_false, ↓reduceIte]; exact ⟨le_rfl, hInv₁, hMdRex⟩,
+                  hF1Rex, hF2Rex, hRegsRex, hMemRex⟩ hC0Rex (hC1Rex0.trans hC1Ru) hpcRex hALRex hUnpRex hAPLoRex
+                (Or.inl (le_trans hAPHiRex (stageBank_end j))) hRRex hMRex
+                (by dsimp only [coin2ParentReserve]; simp only [Bool.true_eq_false, ↓reduceIte]; clear * - hTimeRex; omega)
+                (by dsimp only [c_re1, c_he0] at hqRu hQLePex; clear * - hQLePex hqRe0 hqRu hQLeRex0; omega)
+                hB0'' (isQueryBoundP_mono_nat (isQueryBoundP_false_cls1 _) (Nat.zero_le cap1_u)))
+            hFits' hResH hResC hResQ hGRu
+            ⟨fun rg hB => (hFrStep rg (isSavedBelow_ne_sys hB (by decide)) (isSavedBelow_ne_high_fR hB _ (by dsimp [sMode]; omega) (by dsimp [sMode]; omega))
+                (isSavedBelow_ne_sys hB (by decide))).trans (hRPex rg hB),
+             fun addr hM => (hMemOutRu addr (isSavedMemBelow_not_stageBank j le_rfl hM)).trans (by change c_re0.data.mem addr = _; rw [hMemRe0]; exact hMPex addr hM),
+             (hFrStep _ (by linker_ne) (by linker_ne) (by linker_ne)).trans hF1Pex,
+             (hFrStep _ (by linker_ne) (by linker_ne) (by linker_ne)).trans hF2Pex,
+             (hFrRu _ (by linker_ne)).trans (set_regs_self c_re0.data (sMode j) 1)⟩
+            ((hFrStep _ (by linker_ne) (by linker_ne) (by linker_ne)).trans hC0Pex) hpcRu
+            (fun idx => (hFrStep _ (by linker_ne) (by linker_ne) (by linker_ne)).trans (hRegsPex idx)) hMemBankRu
+            (by rw [X.hRetLen, show X.L.cBase + 6 - 1 = X.L.cBase + 5 by omega, X.hcRes_eq]; dsimp [c_re1] at htRu; clear * - htRu htRe0 hTimePex; omega))
+            hB0R (isQueryBoundP_false_cls1 _)
 
-private theorem closeCoin2_stepStage2_at15
-    (S : Coin2Spec (qPredIn := qPredIn) (r_A := r_A) (initP0 := initP0) CE ansG_in n_in nAns_in j
-      G_geom R hr₀ ws toIn inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin InvPre InvPost InvFin)
-    (X : Coin2ExecCtx (r_A := r_A) (w := w) (slotWords := slotWords) CE j R hr₀ ws inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin n_in nAns_in)
+private theorem closeCoin2_stepStage2_at15 (S : C2Spec) (X : C2Ctx)
     (o : Ctx) (gq : G_in.Domain) (f₁ f₂ : ℕ) (snap : RAMSnapshot R.r) (cap0_u cap1_u bRem : ℕ) (c_up : RAMCfg (linkRegs rChain r_A))
     (K_after : { a : G_in.Range gq // ShortAnsAt G_in ansG_in gq a } →
       Bool × ℕ × ℕ × RAMSnapshot R.r → OracleComp (unifSpec + specAnsAt S₀ bS₀) Bool)
     (hGQPred : qPredIn gq) (hGQLen : (BitCodec.encode gq).length ≤ n_in) (hGUp : GlobalStateInv w c_up)
-    (hPInv : coin2ParentInv w j hr₀ qFuel₁ qFuel₂ InvPre InvPost o (true, f₁, f₂, snap) c_up)
+    (hPInv : coin2ParentInv (w := w) j R hr₀ qFuel₁ qFuel₂ InvPre InvPost o (true, f₁, f₂, snap) c_up)
     (hC0Up : c_up.data.regs (capReg 0) = cap0_u) (hC1Up : c_up.data.regs (capReg 1) = cap1_u)
-    (hpcUp : c_up.pc = X.handleEntryPC) (hOPUp : c_up.data.regs regOutPtr = upGQSlot w slotWords j.val)
+    (hpcUp : c_up.pc = X.L.handleEntryPC) (hOPUp : c_up.data.regs regOutPtr = upGQSlot w slotWords j.val)
     (hOLUp : c_up.data.regs regOutLen = (BitCodec.encode gq).length)
     (hUnpUp : unpackWords w c_up.data.mem (upGQSlot w slotWords j.val) (BitCodec.encode gq).length = BitCodec.encode gq)
-    (hTimeUp : c_up.time + bRem + coin2ParentReserve qFuel₂ X.preStepBudget (10 + X.cRes) X.postStepBudget (25 + X.cCD + X.cFin) (true, f₁, f₂, snap) ≤ X.T_linked)
-    (hResume : Coin2Resume CE j R hr₀ ws inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin X ansG_in InvPre InvPost o gq bRem c_up K_after) :
-    CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) (coin2RelNoQ_at15 w r_A X.T_linked) cap0_u cap1_u
+    (hTimeUp : c_up.time + bRem + coin2ParentReserve (qFuel₂ := qFuel₂) X.preStepBudget (10 + X.cRes) X.postStepBudget (25 + X.cCD + X.cFin) (true, f₁, f₂, snap) ≤ X.T_linked)
+    (hResume : Coin2Resume (qFuel₁ := qFuel₁) (qFuel₂ := qFuel₂) X ansG_in InvPre InvPost o gq bRem c_up K_after) :
+    CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) (TopRelNoQ w r_A X.T_linked) cap0_u cap1_u
       (simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w X.p X.T_linked c_up))
-      (coin2StepG CE ansG_in w R ws gq (true, f₁, f₂, snap) K_after) := by
+      (coin2StepG CE R ws ansG_in w gq (true, f₁, f₂, snap) K_after) := by
   have hj8 := j.isLt; have hPow64 : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) G_geom.hw_lo
-  have hCB6 : X.cBase + 6 - 1 = X.cBase + 5 := by omega
   rcases hPInv with ⟨hFitsSn, hMdI, hSF1Up, hSF2Up, hRgUp, hBmUp⟩
   dsimp only [coin2ParentReserve] at hMdI hSF1Up hSF2Up hRgUp hBmUp hTimeUp; simp only [Bool.true_eq_false, ↓reduceIte] at hMdI hTimeUp
   rcases hMdI with ⟨hf2Le, hInvSn, hMd1Up⟩
-  let c_pc0 := RAMCfg.mk X.postCheckPC c_up.data (c_up.time + 1) c_up.queries c_up.touched
+  let c_pc0 := RAMCfg.mk X.L.postCheckPC c_up.data (c_up.time + 1) c_up.queries c_up.touched
   have hsM1 : ramExec (spec := S₀) w X.p X.T_linked c_up = ramExec (spec := S₀) w X.p X.T_linked c_pc0 := by
     simpa [c_pc0, hpcUp] using exec_branch_eq_true (spec := S₀) c_up (by rw [hpcUp]; exact X.hPHEHdr 0 (by simp))
       (by rw [hMd1Up, hGUp.hOne]) (by omega)
   cases f₂ with
   | zero =>
-      let c_pz2 := RAMCfg.mk (X.childHaltPC + 7) c_up.data (c_up.time + 2) c_up.queries c_up.touched
-      let c_pz3 := RAMCfg.mk (X.childHaltPC + 7 + 1) (c_pz2.data.set (sBit j) 0) (c_pz2.time + 1) c_pz2.queries c_pz2.touched
-      let c_lf := RAMCfg.mk X.loadFinPC c_pz3.data (c_pz3.time + 1) c_pz3.queries c_pz3.touched
+      let c_pz2 := RAMCfg.mk (X.L.childHaltPC + 7) c_up.data (c_up.time + 2) c_up.queries c_up.touched
+      let c_pz3 := RAMCfg.mk (X.L.childHaltPC + 7 + 1) (c_pz2.data.set (sBit j) 0) (c_pz2.time + 1) c_pz2.queries c_pz2.touched
+      let c_lf := RAMCfg.mk X.L.loadFinPC c_pz3.data (c_pz3.time + 1) c_pz3.queries c_pz3.touched
       have hsZ2 : ramExec (spec := S₀) w X.p X.T_linked c_pc0 = ramExec (spec := S₀) w X.p X.T_linked c_pz2 :=
         exec_branch_eq_true c_pc0 (X.hPPoHdr 0 (by simp)) (by change c_up.data.regs (sFuel2 j) = c_up.data.regs regZero; rw [hSF2Up, hGUp.hZero]) (by dsimp [c_pc0]; omega)
       have hsB2 : ramExec (spec := S₀) w X.p X.T_linked c_pz2 = ramExec (spec := S₀) w X.p X.T_linked c_pz3 :=
         exec_const c_pz2 (by dsimp only [c_pz2]; exact X.hPCHTail 2 (by simp)) (Nat.two_pow_pos w) (by dsimp [c_pz2]; omega)
       have hsJ2 : ramExec (spec := S₀) w X.p X.T_linked c_pz3 = ramExec (spec := S₀) w X.p X.T_linked c_lf :=
         exec_jump c_pz3 (by dsimp only [c_pz3]; exact X.hPCHTail 3 (by simp)) (by dsimp [c_pz3, c_pz2]; omega)
-      obtain ⟨hFH, hFC, hFQ⟩ := S.hFin o snap (S.hPostFin o 0 snap hInvSn) false
-      dsimp only [coin2StepG]; rw [hsM1, hsZ2, hsB2, hsJ2]; intro hB0 _
-      exact coinFinAndHalt_exec_at15 CE S.hLawPrim j hr₀ R.finishP Q_fin ws.cOut.decodeOut S.hOutDec G_geom X.hMode
-        (by rw [X.hRetLen]; omega) X.hRet5 X.H_hub (lt_of_lt_of_le (by have := X.hCallersFit; omega : X.cBase + 5 < 2 ^ 64) hPow64)
-        S.hSitesFin S.hTFinBank S.hwTFin X.hPLBFin X.hPUFin X.hPCall5 X.hPHalt false c_lf hFitsSn hFH hFC hFQ
-        (globalStateInv_of_single_fR hGUp rfl rfl (Finset.Subset.refl _)) rfl
+      dsimp only [coin2StepG]; rw [hsM1, hsZ2, hsB2, hsJ2]
+      exact X.runFinHalt S o false c_lf
+        hFitsSn (S.hPostFin o 0 snap hInvSn) (globalStateInv_of_single_fR hGUp rfl rfl (Finset.Subset.refl _)) rfl
         ((set_regs_ne c_up.data (by linker_ne)).trans hC0Up) (set_regs_self c_up.data (sBit j) 0)
-        (fun idx => (set_regs_ne c_up.data (by linker_ne)).trans (hRgUp idx)) hBmUp
-        (by rw [X.hRetLen, hCB6, X.hcFin_eq]; dsimp [c_lf, c_pz3, c_pz2]; omega) hB0 (isQueryBoundP_false_cls1 _)
+        (fun idx => (set_regs_ne c_up.data (by linker_ne)).trans (hRgUp idx)) hBmUp (by dsimp [c_lf, c_pz3, c_pz2]; omega)
   | succ fuel₂' =>
       rw [Nat.succ_mul] at hTimeUp
-      obtain ⟨c_pl, hsLoad2, hGPl, hpcPl, hMemBankPl, hMemSavedPl, hqPl, htPl, hFuelPl, hRegSavedPl, hFrPl⟩ :=
-        coin_decFuel_loadGQ (spec := S₀) (maxTime := X.T_linked) j ⟨16 + 12 * j.val + 1, by unfold rChain; omega⟩ (by dsimp; omega) (by dsimp; omega)
-          fuel₂' (by have := S.hQFuel2Fit; unfold Fits at *; omega) (BitCodec.encode gq) G_geom X.hPPoHdr X.hPPoLoad c_pc0 rfl
-          ⟨hGUp.hZero, hGUp.hOne, hGUp.hW, hGUp.hMemFits, hGUp.hTouched, hGUp.hCapsFit⟩ hSF2Up hOPUp hOLUp hUnpUp
-          (by have := S.hFitIn; unfold Fits at *; omega) (le_trans (wordsFor_mono w hGQLen) S.hSlotIn) (by dsimp [c_pc0]; have := X.hPostSB_eq; omega)
-      have hC1Pl : c_pl.data.regs (capReg 1) = cap1_u := (hFrPl _ (by linker_ne) (by linker_not_mem)).trans hC1Up
       obtain ⟨hPoH, hPoC, hPoQ⟩ := S.hPost o fuel₂' snap hInvSn gq hGQLen hGQPred; rw [S.hGameEnc gq] at hPoH hPoC hPoQ
       have hTStep2Le := stepFuel_le_tStep w R.tPost R.tPostK ws.game gq
-      dsimp only [coin2StepG]; rw [hsM1, hsLoad2]; intro hB0 _; rw [S.hGameEnc gq] at hB0 ⊢
-      refine (coinPhase_exec CE S.hLawPrim j hr₀ R.handlePostP Q_post G_geom X.hMode (by rw [X.hRetLen]; omega) X.hRet3 X.H_hub
-        (lt_of_lt_of_le (by have := X.hCallersFit; omega : X.cBase + 3 < 2 ^ 64) hPow64) S.hSitesPost (le_trans hTStep2Le S.hTPostBank)
-        (lt_of_le_of_lt (Nat.mul_le_mul_left w hTStep2Le) S.hwTPost) X.hPUPost X.hPCall3 (coin2RelNoQ_at15 w r_A X.T_linked)
-        (fun c => (∀ rg, IsSavedBelow j.val rg → c.data.regs rg = c_up.data.regs rg) ∧
-          (∀ addr, IsSavedMemBelow w slotWords j.val addr → c.data.mem addr = c_up.data.mem addr) ∧
-          c.data.regs (sFuel1 j) = f₁ ∧ c.data.regs (sFuel2 j) = fuel₂' ∧ c.data.regs (sMode j) = 1)
-        (coinPhase_localPres_5 j) (bRem + (fuel₂' * X.postStepBudget + (25 + X.cCD + X.cFin)))
+      dsimp only [coin2StepG]; rw [hsM1]; intro hB0 _; rw [S.hGameEnc gq] at hB0 ⊢
+      exact (coin_decFuel_loadGQ_and_phase (postRes := bRem + (fuel₂' * X.postStepBudget + (25 + X.cCD + X.cFin)) + 4) CE S.hLawPrim j hr₀ ⟨16 + 12 * j.val + 1, by unfold rChain; omega⟩ (by dsimp; omega) (by dsimp; omega)
+        R.handlePostP Q_post G_geom X.hMode (by rw [X.hRetLen]; omega) X.hRet3 X.H_hub
+        (lt_of_lt_of_le (by have := X.hCallersFit; omega : X.L.cBase + 3 < 2 ^ 64) hPow64) S.hSitesPost (le_trans hTStep2Le S.hTPostBank)
+        (lt_of_le_of_lt (Nat.mul_le_mul_left w hTStep2Le) S.hwTPost) X.hPPoHdr X.hPPoLoad X.hPUPost X.hPCall3 (TopRelNoQ w r_A X.T_linked)
+        c_pc0 (by have := S.hQFuel2Fit; unfold Fits at *; omega) hFitsSn hPoH hPoC hPoQ
+        ⟨hGUp.hZero, hGUp.hOne, hGUp.hW, hGUp.hMemFits, hGUp.hTouched, hGUp.hCapsFit⟩ rfl hSF2Up hC0Up hC1Up hOPUp hOLUp hUnpUp
+        (by have := S.hFitIn; unfold Fits at *; omega) (le_trans (wordsFor_mono w hGQLen) S.hSlotIn) hRgUp hBmUp
+        (by have hCP := X.hCP_post gq; have := X.hPostSB_eq; dsimp [c_pc0]; omega)
         (fun (outBits, snap') => if hSh : ShortAnsAt G_in ansG_in gq (ws.game.decR gq outBits) then
             K_after ⟨ws.game.decR gq outBits, hSh⟩ (true, f₁, fuel₂', snap') else pure false)
-        (fun outBits snap' cap0_r c_ex hFits' ⟨hOutLen, hPairEnc, hInv'⟩ hGEx ⟨hREx, hMEx, hF1Ex, hF2Ex, hMdEx⟩ hC0Ex hC1Ex0 hQLeEx0
+        (fun outBits snap' cap0_r c_ex hFits' ⟨hOutLen, hPairEnc, hInv'⟩ hGEx hREx hMEx hF1Ex0 hF2Ex0 hMdEx0 hC0Ex hC1Ex hQLeEx
             hpcEx ⟨hALEx, _⟩ hAPLoEx hAPHiEx hUnpEx hRegsEx hMemEx hTimeEx => by
           have hSh := shortAnsAt_of_pair_encode_append hOutLen hPairEnc
+          have hF1Ex : c_ex.data.regs (sFuel1 j) = f₁ := hF1Ex0.trans ((set_regs_ne c_up.data (by linker_ne)).trans hSF1Up)
+          have hF2Ex : c_ex.data.regs (sFuel2 j) = fuel₂' := hF2Ex0.trans (set_regs_self c_up.data (sFuel2 j) fuel₂')
+          have hMdEx : c_ex.data.regs (sMode j) = 1 := hMdEx0.trans ((set_regs_ne c_up.data (by linker_ne)).trans hMd1Up)
           simp only [hSh, ↓reduceDIte]; intro hB0' _
           exact hResume ⟨ws.game.decR gq outBits, hSh⟩ outBits (true, f₁, fuel₂', snap') cap0_r cap1_u (c_ex.queries - c_up.queries) c_ex
             hPairEnc hOutLen hGEx ⟨hFits', by simp only [Bool.true_eq_false, ↓reduceIte]; exact ⟨by omega, hInv', hMdEx⟩,
-              hF1Ex, hF2Ex, hRegsEx, hMemEx⟩ hC0Ex (hC1Ex0.trans hC1Pl) hpcEx hALEx hUnpEx hAPLoEx
+              hF1Ex, hF2Ex, hRegsEx, hMemEx⟩ hC0Ex hC1Ex hpcEx hALEx hUnpEx hAPLoEx
             (Or.inl (le_trans hAPHiEx (stageBank_end j))) hREx hMEx
             (by dsimp only [coin2ParentReserve]; simp only [Bool.true_eq_false, ↓reduceIte]; clear * - hTimeEx; omega)
-            (by dsimp only [c_pc0] at hqPl; clear * - hqPl hQLeEx0; omega)
-            hB0' (isQueryBoundP_mono_nat (isQueryBoundP_false_cls1 _) (Nat.zero_le cap1_u)))
-        hFitsSn hPoH hPoC hPoQ hGPl
-        ⟨hRegSavedPl, hMemSavedPl, (hFrPl _ (by linker_ne) (by linker_not_mem)).trans hSF1Up, hFuelPl,
-         (hFrPl _ (by linker_ne) (by linker_not_mem)).trans hMd1Up⟩
-        ((hFrPl _ (by linker_ne) (by linker_not_mem)).trans hC0Up) hpcPl
-        (fun idx => (hFrPl _ (by linker_ne) (by linker_not_mem)).trans (hRgUp idx))
-        (fun u hu => (hMemBankPl u hu).trans (writeWords_zero_congr (hBmUp u hu)))
-        (by have hCP := X.hCP_post gq; have := X.hPostSB_eq; dsimp [c_pc0] at htPl; omega)) hB0 (isQueryBoundP_false_cls1 _)
+            (by dsimp only [c_pc0] at hQLeEx; clear * - hQLeEx; omega)
+            hB0' (isQueryBoundP_mono_nat (isQueryBoundP_false_cls1 _) (Nat.zero_le cap1_u)))) hB0 (isQueryBoundP_false_cls1 _)
 
-private theorem closeCoin2_halt_at15
-    (S : Coin2Spec (qPredIn := qPredIn) (r_A := r_A) (initP0 := initP0) CE ansG_in n_in nAns_in j
-      G_geom R hr₀ ws toIn inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin InvPre InvPost InvFin)
-    (X : Coin2ExecCtx (r_A := r_A) (w := w) (slotWords := slotWords) CE j R hr₀ ws inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin n_in nAns_in)
+private theorem closeCoin2_halt_at15 (S : C2Spec) (X : C2Ctx)
     (o : Ctx) (b : Bool) (st : Bool × ℕ × ℕ × RAMSnapshot R.r) (cap0_d cap1_d : ℕ) (c_done : RAMCfg (linkRegs rChain r_A))
-    (hGDone : GlobalStateInv w c_done) (hPInv : coin2ParentInv w j hr₀ qFuel₁ qFuel₂ InvPre InvPost o st c_done)
-    (hC0D : c_done.data.regs (capReg 0) = cap0_d) (hpcD : c_done.pc = X.childHaltPC)
+    (hGDone : GlobalStateInv w c_done) (hPInv : coin2ParentInv (w := w) j R hr₀ qFuel₁ qFuel₂ InvPre InvPost o st c_done)
+    (hC0D : c_done.data.regs (capReg 0) = cap0_d) (hpcD : c_done.pc = X.L.childHaltPC)
     (hIcoD : ∀ x ∈ Finset.Ico (c_done.data.regs regAPtr) (c_done.data.regs regAPtr + wordsFor w (c_done.data.regs regALen)), x < (4 + j.val) * bankSz w)
     (hDecD : decodeOrDefault false (unpackWords w c_done.data.mem (c_done.data.regs regAPtr) (c_done.data.regs regALen)) = b)
-    (hTimeD : c_done.time + coin2ParentReserve qFuel₂ X.preStepBudget (10 + X.cRes) X.postStepBudget (25 + X.cCD + X.cFin) st ≤ X.T_linked) :
-    CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) (coin2RelNoQ_at15 w r_A X.T_linked) cap0_d cap1_d
-      (simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w X.p X.T_linked c_done)) (coin2KH CE w R ws b st) := by
+    (hTimeD : c_done.time + coin2ParentReserve (qFuel₂ := qFuel₂) X.preStepBudget (10 + X.cRes) X.postStepBudget (25 + X.cCD + X.cFin) st ≤ X.T_linked) :
+    CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) (TopRelNoQ w r_A X.T_linked) cap0_d cap1_d
+      (simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w X.p X.T_linked c_done)) (coin2KH CE R ws w b st) := by
   have hw1 : 1 ≤ w := by have := G_geom.hw_lo; omega
-  have hPow64 : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) G_geom.hw_lo
-  have hCB6 : X.cBase + 6 - 1 = X.cBase + 5 := by omega
   rcases st with ⟨inStage2, f₁, f₂, snap⟩; rcases hPInv with ⟨hFitsSn, hMdI, _, _, hRgD, hBmD⟩
   dsimp only at hFitsSn hMdI hRgD hBmD hTimeD ⊢
   obtain ⟨c_ext, hsExt, hpcExt, hBitExt, hFrExt, hMemExt, _, hTcZ, hTcSub, htExt⟩ :=
@@ -6215,114 +6226,25 @@ private theorem closeCoin2_halt_at15
   have hBmExt : ∀ u < bankSz w, c_ext.data.mem (stageBank w j + u) = snap.data.mem u := fun u hu => by rw [hMemExt]; exact hBmD u hu
   cases inStage2
   · simp only [coin2ParentReserve, ↓reduceIte] at hMdI hTimeD; rcases hMdI with ⟨_, _, hInvSn, hMd0D⟩
-    let c_ch6 := RAMCfg.mk (X.childHaltPC + 6) c_ext.data (c_ext.time + 1) c_ext.queries c_ext.touched
-    let c_lcd := RAMCfg.mk (X.childHaltPC + 10) c_ch6.data (c_ch6.time + 1) c_ch6.queries c_ch6.touched
+    let c_ch6 := RAMCfg.mk (X.L.childHaltPC + 6) c_ext.data (c_ext.time + 1) c_ext.queries c_ext.touched
+    let c_lcd := RAMCfg.mk (X.L.childHaltPC + 10) c_ch6.data (c_ch6.time + 1) c_ch6.queries c_ch6.touched
     have hsBrF : ramExec (spec := S₀) w X.p X.T_linked c_ext = ramExec (spec := S₀) w X.p X.T_linked c_ch6 := by
       simpa [c_ch6, hpcExt] using exec_branch_eq_false (spec := S₀) c_ext (by rw [hpcExt]; exact X.hPCHTail 0 (by simp))
         (by rw [hFrExt (sMode j) (by linker_ne), hMd0D, hGExt.hOne]; decide) (by omega)
     have hsJmpCD : ramExec (spec := S₀) w X.p X.T_linked c_ch6 = ramExec (spec := S₀) w X.p X.T_linked c_lcd :=
       exec_jump c_ch6 (X.hPCHTail 1 (by simp)) (by dsimp [c_ch6]; omega)
-    obtain ⟨hCDH, hCDC, hCDQ⟩ := S.hCD o f₁ snap hInvSn b
-    dsimp only [coin2KH]; rw [hsExt, hsBrF, hsJmpCD]; intro hB0 _
-    exact coinCDAndFin_exec_at15 CE S.hLawPrim j hr₀ R.chDoneP R.finishP Q_cd Q_fin (InvFin o) ws.cOut.decodeOut S.hOutDec G_geom X.hMode
-      (by rw [X.hRetLen]; omega) X.hRet4 (by rw [X.hRetLen]; omega) X.hRet5 X.H_hub
-      (lt_of_lt_of_le (by have := X.hCallersFit; omega : X.cBase + 4 < 2 ^ 64) hPow64)
-      (lt_of_lt_of_le (by have := X.hCallersFit; omega : X.cBase + 5 < 2 ^ 64) hPow64)
-      S.hSitesCD S.hTCDBank S.hwTCD S.hSitesFin S.hTFinBank S.hwTFin X.hPLBCD X.hPUCD X.hPCall4 X.hPLBFin X.hPUFin X.hPCall5 X.hPHalt
-      b c_lcd hFitsSn hCDH hCDC hCDQ (fun sn hIF => S.hFin o sn hIF b)
-      ⟨hGExt.hZero, hGExt.hOne, hGExt.hW, hGExt.hMemFits, hGExt.hTouched, hGExt.hCapsFit⟩ rfl hC0Ext hBitExt hRgExt hBmExt
-      (by rw [X.hRetLen, hCB6, X.hcCD_eq, X.hcFin_eq]; dsimp [c_lcd, c_ch6]; omega) hB0 (isQueryBoundP_false_cls1 _)
+    dsimp only [coin2KH]; rw [hsExt, hsBrF, hsJmpCD]
+    exact X.runCDAndFin S o b c_lcd hFitsSn hInvSn ⟨hGExt.hZero, hGExt.hOne, hGExt.hW, hGExt.hMemFits, hGExt.hTouched, hGExt.hCapsFit⟩ rfl
+      hC0Ext hBitExt hRgExt hBmExt (by dsimp [c_lcd, c_ch6]; omega)
   · simp only [coin2ParentReserve, Bool.true_eq_false, ↓reduceIte] at hMdI hTimeD; rcases hMdI with ⟨_, hInvSn, hMd1D⟩
-    let c_lf := RAMCfg.mk X.loadFinPC c_ext.data (c_ext.time + 1) c_ext.queries c_ext.touched
+    let c_lf := RAMCfg.mk X.L.loadFinPC c_ext.data (c_ext.time + 1) c_ext.queries c_ext.touched
     have hsBrT : ramExec (spec := S₀) w X.p X.T_linked c_ext = ramExec (spec := S₀) w X.p X.T_linked c_lf := by
       simpa [c_lf, hpcExt] using exec_branch_eq_true (spec := S₀) c_ext (by rw [hpcExt]; exact X.hPCHTail 0 (by simp))
         (by rw [hFrExt (sMode j) (by linker_ne), hMd1D, hGExt.hOne]) (by omega)
-    obtain ⟨hFH, hFC, hFQ⟩ := S.hFin o snap (S.hPostFin o f₂ snap hInvSn) b
-    dsimp only [coin2KH]; rw [hsExt, hsBrT]; intro hB0 _
-    exact coinFinAndHalt_exec_at15 CE S.hLawPrim j hr₀ R.finishP Q_fin ws.cOut.decodeOut S.hOutDec G_geom X.hMode
-      (by rw [X.hRetLen]; omega) X.hRet5 X.H_hub (lt_of_lt_of_le (by have := X.hCallersFit; omega : X.cBase + 5 < 2 ^ 64) hPow64)
-      S.hSitesFin S.hTFinBank S.hwTFin X.hPLBFin X.hPUFin X.hPCall5 X.hPHalt b c_lf hFitsSn hFH hFC hFQ
-      ⟨hGExt.hZero, hGExt.hOne, hGExt.hW, hGExt.hMemFits, hGExt.hTouched, hGExt.hCapsFit⟩ rfl hC0Ext hBitExt hRgExt hBmExt
-      (by rw [X.hRetLen, hCB6, X.hcFin_eq]; dsimp [c_lf]; omega) hB0 (isQueryBoundP_false_cls1 _)
-
-private theorem closeCoin2_entryAndInit_at15
-    (S : Coin2Spec (qPredIn := qPredIn) (r_A := r_A) (initP0 := initP0) CE ansG_in n_in nAns_in j
-      G_geom R hr₀ ws toIn inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin InvPre InvPost InvFin)
-    (X : Coin2ExecCtx (r_A := r_A) (w := w) (slotWords := slotWords) CE j R hr₀ ws inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin n_in nAns_in)
-    (subComp : Unit → OracleComp (unifSpec + (S₀ + G_in)) Bool) (subTimeBudget afterInitBudget : ℕ)
-    (o : Ctx) (rc : BitVec 256 × BitVec 256) (cap0' : ℕ) (c_ent : RAMCfg (linkRegs rChain r_A))
-    (hGEnt : GlobalStateInv w c_ent) (hInitB : InitBelow w (initP0 o) (j.val + 1) c_ent)
-    (hpcEnt : c_ent.pc = X.entryPC) (hC0Ent : c_ent.data.regs (capReg 0) = cap0') (hC1Ent : c_ent.data.regs (capReg 1) = 0)
-    (hSlot28 : unpackWords w c_ent.data.mem (topSlot28 w slotWords) 512 = BitCodec.encode rc)
-    (hTimeEnt : c_ent.time + subTimeBudget + (3 + stageInStepBound w inMode + X.cInit + afterInitBudget + 20) ≤ X.T_linked)
-    (hCont : ∀ (aBits : List Bool) (snap₀ : RAMSnapshot R.r) (cap0_0 : ℕ) (c_sub : RAMCfg (linkRegs rChain r_A)),
-      RAMDataFits w snap₀.data → InvPre o qFuel₁ snap₀ → GlobalStateInv w c_sub → InitBelow w (initP0 o) j.val c_sub →
-      c_sub.data.regs (sFuel1 j) = qFuel₁ → c_sub.data.regs (sFuel2 j) = qFuel₂ → c_sub.data.regs (sMode j) = 0 →
-      c_sub.data.regs (capReg 0) = cap0_0 → c_sub.data.regs (capReg 1) = 0 → c_sub.pc = X.subEntryPC →
-      (∀ idx : Fin R.r, c_sub.data.regs (fR (embStage j hr₀ idx)) = snap₀.data.regs idx) →
-      (∀ u < bankSz w, c_sub.data.mem (stageBank w j + u) = snap₀.data.mem u) →
-      c_sub.time + (subTimeBudget + afterInitBudget) ≤ X.T_linked →
-      CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) (coin2RelNoQ_at15 w r_A X.T_linked) cap0_0 0
-        (simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w X.p X.T_linked c_sub))
-        (simulateQ (restrictAnsAt (spec := S₀) bS₀)
-          (ambCoinStage1Loop CE.liftCoin w RAMMacros.none R.handlePreP (stepFuel w R.tPre R.tPreK ws.game) R.chDoneP R.tCD
-            ws.game ws.cCh ws.cAOut (subComp (ws.cAIn.decodeOut aBits)) qFuel₁ snap₀ >>=
-            ambCoinEval2Cont R CE.liftCoin w RAMMacros.none ws qFuel₂))) :
-    CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) (coin2RelNoQ_at15 w r_A X.T_linked) cap0' 0
-      (simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w X.p X.T_linked c_ent))
-      (simulateQ (restrictAnsAt (spec := S₀) bS₀)
-        (ambCoinEval2 CE.liftCoin R w RAMMacros.none ws subComp (toIn o rc) qFuel₁ qFuel₂)) := by
-  have hj8 := j.isLt; have hPow64 : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) G_geom.hw_lo
-  let bE3 : RAMProgram (linkRegs rChain r_A) := [ .const (sFuel1 j) qFuel₁, .const (sFuel2 j) qFuel₂, .const (sMode j) 0 ]
-  have hsE := ramExec_straight (spec := S₀) (w := w) (maxTime := X.T_linked) (is := bE3) X.hPFuelC hpcEnt
-    ⟨S.hQFuel1Fit, S.hQFuel2Fit, Nat.two_pow_pos w, trivial⟩ (by dsimp [bE3]; omega)
-  let c_e3 : RAMCfg (linkRegs rChain r_A) := ⟨X.entryPC + 3, straightData bE3 c_ent.data, c_ent.time + 3, c_ent.queries, c_ent.touched⟩
-  have hsE' : ramExec (spec := S₀) w X.p X.T_linked c_ent = ramExec (spec := S₀) w X.p X.T_linked c_e3 := by simpa [c_e3, bE3, straightTouched] using hsE
-  have hFrE3 : ∀ rg : Fin (linkRegs rChain r_A), rg ∉ ([sFuel1 j, sFuel2 j, sMode j] : List _) → c_e3.data.regs rg = c_ent.data.regs rg :=
-    fun rg hrg => straightData_regs_of_not_mem bE3 c_ent.data rg hrg
-  have hMemE3 : c_e3.data.mem = c_ent.data.mem := straightData_mem_of_no_store bE3 c_ent.data rfl
-  have hInitBJ : InitBelow w (initP0 o) j.val c_ent :=
-    ⟨hInitB.1, fun a h4 ha => hInitB.2.1 a h4 (lt_of_lt_of_le ha (Nat.mul_le_mul_right _ (by omega))),
-     fun i hi1 hi2 => hInitB.2.2 i hi1 (by omega)⟩
-  obtain ⟨c_si, hsSi, hGSi, hpcSi, _, _, _, hMemBankSi0, hMemOutSi, _, htSi, hFrSi⟩ :=
-    stageInCode_exec (spec := S₀) (maxTime := X.T_linked) (depth := j.val) j inMode G_geom S.hInFits X.hPStgIn c_e3 rfl
-      (globalStateInv_of_mem_eq hGEnt hFrE3 (by linker_not_mem) (by linker_not_mem) (by linker_not_mem) (fun _ => by linker_not_mem) hMemE3 (Finset.Subset.refl _))
-      (by dsimp [c_e3]; omega)
-  rw [hMemE3, S.hInSpec o rc c_ent hInitBJ hSlot28] at hMemBankSi0
-  have hSnap0Mem : ∀ u < bankSz w, c_ent.data.mem (stageBank w j + u) = 0 := fun u hu =>
-    hInitB.2.1 _ (by unfold stageBank; have : 4 * bankSz w ≤ (4 + j.val) * bankSz w := Nat.mul_le_mul_right _ (by omega); omega)
-      (by unfold stageBank; have : (4 + j.val + 1) * bankSz w ≤ (4 + (j.val + 1)) * bankSz w := Nat.mul_le_mul_right _ (by omega); rw [Nat.add_mul, Nat.one_mul] at this; omega)
-  have hC1Si : c_si.data.regs (capReg 1) = 0 := (hFrSi _ (by linker_not_mem)).trans ((hFrE3 _ (by linker_not_mem)).trans hC1Ent)
-  obtain ⟨hIH, hIC, hIQ⟩ := S.hInit o rc
-  rw [hsE', hsSi]; unfold ambCoinEval2; rw [simulateQ_bind]
-  refine coinPhase_exec CE S.hLawPrim j hr₀ R.initP Q_init G_geom X.hMode (by rw [X.hRetLen]; omega) X.hRet0 X.H_hub
-    (lt_of_lt_of_le (by have := X.hCallersFit; omega : X.cBase + 0 < 2 ^ 64) hPow64) S.hSitesInit S.hTInitBank S.hwTInit
-    X.hPUInit X.hPCall0 (coin2RelNoQ_at15 w r_A X.T_linked)
-    (fun c => (∀ rg, IsSavedBelow j.val rg → c.data.regs rg = c_ent.data.regs rg) ∧
-      (∀ addr, IsSavedMemBelow w slotWords j.val addr → c.data.mem addr = c_ent.data.mem addr) ∧
-      c.data.regs (sFuel1 j) = qFuel₁ ∧ c.data.regs (sFuel2 j) = qFuel₂ ∧ c.data.regs (sMode j) = 0)
-    (coinPhase_localPres_5 j) (subTimeBudget + afterInitBudget)
-    (fun x => simulateQ (restrictAnsAt (spec := S₀) bS₀)
-      (ambCoinStage1Loop CE.liftCoin w RAMMacros.none R.handlePreP (stepFuel w R.tPre R.tPreK ws.game) R.chDoneP R.tCD
-        ws.game ws.cCh ws.cAOut (subComp (ws.cAIn.decodeOut x.1)) qFuel₁ x.2 >>=
-        ambCoinEval2Cont R CE.liftCoin w RAMMacros.none ws qFuel₂))
-    (fun aBits snap₀ cap0_0 c_sub hFits₀ hInv₀ hGSub ⟨hRSub, hMSub, hQF1Sub, hQF2Sub, hMdSub⟩ hC0Sub hC1Sub0 _ hpcSub _ _ _ _ hRegsSub hMemSub hTimeSub =>
-      hCont aBits snap₀ cap0_0 c_sub hFits₀ hInv₀ hGSub (initBelow_of_saved j (S.hInitP0Pres o) hInitB hRSub hMSub)
-        hQF1Sub hQF2Sub hMdSub hC0Sub (hC1Sub0.trans hC1Si) hpcSub hRegsSub hMemSub hTimeSub)
-    (ramDataFits_empty w R.r) hIH hIC hIQ hGSi
-    ⟨fun rg hB => (hFrSi rg (by linker_savedB_not_mem (by omega), hB)).trans (hFrE3 rg (by linker_savedB_not_mem (by omega), hB)),
-     fun addr hM => (hMemOutSi addr (isSavedMemBelow_not_stageBank j le_rfl hM) (Or.inl (by
-       have hLt := isSavedMemBelow_not_highSlot (by omega) hM; unfold stageScratchSlot slotBase at hLt ⊢
-       have : (3 + 3 * j.val) * slotWords ≤ (4 + 3 * j.val) * slotWords := Nat.mul_le_mul_right _ (by omega); omega))).trans (congrFun hMemE3 addr),
-     (hFrSi _ (by linker_not_mem)).trans (by dsimp only [c_e3, bE3, straightData]; linker_upd),
-     (hFrSi _ (by linker_not_mem)).trans (by dsimp only [c_e3, bE3, straightData]; linker_upd),
-     (hFrSi _ (by linker_not_mem)).trans (by dsimp only [c_e3, bE3, straightData]; linker_upd)⟩
-    ((hFrSi _ (by linker_not_mem)).trans ((hFrE3 _ (by linker_not_mem)).trans hC0Ent))
-    (by rw [hpcSi, stageInCode_length, X.hInitUnitPC])
-    (fun idx => (hFrSi _ (by linker_not_mem)).trans ((hFrE3 _ (by linker_not_mem)).trans
-      (hInitB.2.2 (embStage j hr₀ idx) (by dsimp [embStage]; omega) (by have := idx.isLt; dsimp [embStage]; omega))))
-    (fun u hu => (hMemBankSi0 u hu).trans (writeWords_zero_congr ((congrFun hMemE3 _).trans (hSnap0Mem u hu))))
-    (by rw [X.hRetLen, show X.cBase + 6 - 1 = X.cBase + 5 by omega, X.hcInit_eq]; dsimp [c_e3] at htSi; omega)
+    dsimp only [coin2KH]; rw [hsExt, hsBrT]
+    exact X.runFinHalt S o b c_lf hFitsSn (S.hPostFin o f₂ snap hInvSn)
+      ⟨hGExt.hZero, hGExt.hOne, hGExt.hW, hGExt.hMemFits, hGExt.hTouched, hGExt.hCapsFit⟩
+      rfl hC0Ext hBitExt hRgExt hBmExt (by dsimp [c_lf]; omega)
 
 end Coin2StepHelpers
 
@@ -6407,107 +6329,88 @@ theorem closeCoin2_prog_at15 {ιP ι₀ ιG ιT : Type}
   intro cBase cInit cPre cRes cPost cCD cFin preStepBudget postStepBudget T_linked D_linked p₀ g₀
   have hw1 : 1 ≤ w := by have := G_geom.hw_lo; omega
   have hPow64 : 2 ^ 64 ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) G_geom.hw_lo
-  let hubTailLen := 448 + 2 * (cBase + 6); let prolPC := 14 + hubTailLen
-  let entryPC := prolPC + prol.codeLen; let initUnitPC := entryPC + 3 + stageInCodeLen w inMode
-  obtain ⟨uInit, huInit⟩ : ∃ u, u = stageUnitLen r_A j hr₀ R.initP := ⟨_, rfl⟩
-  let subBasePC := initUnitPC + uInit; let handleEntryPC := subBasePC + skel.codeLen; let preUnitPC := handleEntryPC + 31
-  obtain ⟨uPre, huPre⟩ : ∃ u, u = stageUnitLen r_A j hr₀ R.handlePreP := ⟨_, rfl⟩
-  let preExitPC := preUnitPC + uPre; let resEntryPC := preExitPC + 34; let resUnitPC := resEntryPC + 3
-  obtain ⟨uRes, huRes⟩ : ∃ u, u = stageUnitLen r_A j hr₀ R.resumeP := ⟨_, rfl⟩
-  let postCheckPC := resUnitPC + uRes; let postUnitPC := postCheckPC + 30
-  obtain ⟨uPost, huPost⟩ : ∃ u, u = stageUnitLen r_A j hr₀ R.handlePostP := ⟨_, rfl⟩
-  let childHaltPC := postUnitPC + uPost; let postZeroPC := childHaltPC + 7; let preZeroPC := childHaltPC + 9
-  let loadCDPC := childHaltPC + 10; let cdUnitPC := loadCDPC + 4
-  obtain ⟨uCD, huCD⟩ : ∃ u, u = stageUnitLen r_A j hr₀ R.chDoneP := ⟨_, rfl⟩
-  let loadFinPC := cdUnitPC + uCD; let finUnitPC := loadFinPC + 4
-  obtain ⟨uFin, huFin⟩ : ∃ u, u = stageUnitLen r_A j hr₀ R.finishP := ⟨_, rfl⟩
-  let initCallPC := finUnitPC + uFin; let preCallPC := initCallPC + 2; let resCallPC := preCallPC + 2
-  let postCallPC := resCallPC + 2; let cdCallPC := postCallPC + 2; let finCallPC := cdCallPC + 2
-  let topHDonePC := finCallPC + 2; let abortPC := topHDonePC + 8
-  obtain ⟨retTargets, hretTargets⟩ : ∃ rt, rt = skel.mkRetTargets subBasePC ++ prol.mkRetTargets prolPC ++
-    [ relocCallDispPC initUnitPC R.initP, relocCallDispPC preUnitPC R.handlePreP, relocCallDispPC resUnitPC R.resumeP,
-      relocCallDispPC postUnitPC R.handlePostP, relocCallDispPC cdUnitPC R.chDoneP, relocCallDispPC finUnitPC R.finishP ] := ⟨_, rfl⟩
+  obtain ⟨L, hL⟩ : ∃ L : Coin2Layout, L = ⟨cBase, prol.codeLen, skel.codeLen, stageInCodeLen w inMode,
+      stageUnitLen r_A j hr₀ R.initP, stageUnitLen r_A j hr₀ R.handlePreP, stageUnitLen r_A j hr₀ R.resumeP,
+      stageUnitLen r_A j hr₀ R.handlePostP, stageUnitLen r_A j hr₀ R.chDoneP, stageUnitLen r_A j hr₀ R.finishP⟩ := ⟨_, rfl⟩
+  have hLF : L.cBase = cBase ∧ L.prolLen = prol.codeLen ∧ L.skelLen = skel.codeLen ∧ L.stgInLen = stageInCodeLen w inMode ∧
+      L.uInit = stageUnitLen r_A j hr₀ R.initP ∧ L.uPre = stageUnitLen r_A j hr₀ R.handlePreP ∧
+      L.uRes = stageUnitLen r_A j hr₀ R.resumeP ∧ L.uPost = stageUnitLen r_A j hr₀ R.handlePostP ∧
+      L.uCD = stageUnitLen r_A j hr₀ R.chDoneP ∧ L.uFin = stageUnitLen r_A j hr₀ R.finishP := by
+    subst hL; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  obtain ⟨hcB, hpL, hsL, hsiL, huInit, huPre, huRes, huPost, huCD, huFin⟩ := hLF
+  obtain ⟨retTargets, hretTargets⟩ : ∃ rt, rt = skel.mkRetTargets L.subBasePC ++ prol.mkRetTargets L.prolPC ++
+    [ relocCallDispPC L.initUnitPC R.initP, relocCallDispPC L.preUnitPC R.handlePreP, relocCallDispPC L.resUnitPC R.resumeP,
+      relocCallDispPC L.postUnitPC R.handlePostP, relocCallDispPC L.cdUnitPC R.chDoneP, relocCallDispPC L.finUnitPC R.finishP ] := ⟨_, rfl⟩
   obtain ⟨p, hpDef⟩ : ∃ p, p = closeCoin2ProgBody CE j prol skel R hr₀ inMode qFuel₁ qFuel₂ q_prim
-      cBase prolPC entryPC initUnitPC subBasePC handleEntryPC preUnitPC preExitPC resEntryPC resUnitPC postCheckPC postUnitPC
-      childHaltPC postZeroPC preZeroPC loadCDPC cdUnitPC loadFinPC finUnitPC initCallPC preCallPC resCallPC postCallPC
-      cdCallPC finCallPC topHDonePC abortPC retTargets := ⟨_, rfl⟩
-  have hSyn0 := closeCoin2ProgBody_queryBound CE j G_geom prol skel R hr₀ inMode qFuel₁ qFuel₂ q_prim T_linked
-    cBase prolPC entryPC initUnitPC subBasePC handleEntryPC preUnitPC preExitPC resEntryPC resUnitPC postCheckPC postUnitPC
-    childHaltPC postZeroPC preZeroPC loadCDPC cdUnitPC loadFinPC finUnitPC initCallPC preCallPC resCallPC postCallPC
-    cdCallPC finCallPC topHDonePC abortPC retTargets
-    rfl rfl rfl (by dsimp [subBasePC]; rw [huInit]) rfl rfl (by dsimp [preExitPC]; rw [huPre]) rfl rfl
-    (by dsimp [postCheckPC]; rw [huRes]) rfl (by dsimp [childHaltPC]; rw [huPost]) rfl rfl rfl rfl
-    (by dsimp [loadFinPC]; rw [huCD]) rfl (by dsimp [initCallPC]; rw [huFin]) rfl rfl rfl rfl rfl rfl rfl hretTargets
-  have hDesc0 := closeCoin2ProgBody_instrBits CE j G_geom prol skel R hr₀ ws toIn inMode
-    qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin S q_prim hCallersFit hProgLenSmall
-    cBase prolPC entryPC initUnitPC subBasePC handleEntryPC preUnitPC preExitPC resEntryPC resUnitPC postCheckPC postUnitPC
-    childHaltPC postZeroPC preZeroPC loadCDPC cdUnitPC loadFinPC finUnitPC initCallPC preCallPC resCallPC postCallPC
-    cdCallPC finCallPC topHDonePC abortPC retTargets
-    rfl rfl rfl rfl (by dsimp [subBasePC]; rw [huInit]) rfl rfl (by dsimp [preExitPC]; rw [huPre]) rfl rfl
-    (by dsimp [postCheckPC]; rw [huRes]) rfl (by dsimp [childHaltPC]; rw [huPost]) rfl rfl rfl rfl
-    (by dsimp [loadFinPC]; rw [huCD]) rfl (by dsimp [initCallPC]; rw [huFin]) rfl rfl rfl rfl rfl rfl rfl hretTargets
+      L.cBase L.prolPC L.entryPC L.initUnitPC L.subBasePC L.handleEntryPC L.preUnitPC L.preExitPC
+      L.resEntryPC L.resUnitPC L.postCheckPC L.postUnitPC L.childHaltPC L.postZeroPC L.preZeroPC
+      L.loadCDPC L.cdUnitPC L.loadFinPC L.finUnitPC L.initCallPC L.preCallPC L.resCallPC L.postCallPC
+      L.cdCallPC L.finCallPC L.topHDonePC L.abortPC retTargets := ⟨_, rfl⟩
+  have hSyn0 := closeCoin2Layout_queryBound CE j R hr₀ inMode qFuel₁ qFuel₂ hw1 prol skel q_prim T_linked L retTargets hretTargets
+  have hDesc0 := closeCoin2Layout_instrBits prol skel S q_prim hCallersFit hProgLenSmall L hL retTargets hretTargets
   let g : (BitVec 256 × BitVec 256) → OracleComp (unifSpec + S₀) Bool := fun rc => evalOracleRAM (spec := S₀) w RAMMacros.none p false T_linked rc
   have hSynOne : ∀ rc, IsQueryBoundP (g rc) (fun q => q.isRight = true) q_prim := fun rc => by dsimp only [g]; rw [hpDef]; exact hSyn0 rc
   have hDescLe : ramProgramBits p + (BitCodec.encode false).length ≤ D_linked := by rw [hpDef]; exact hDesc0
   have hDispLen : queryDispatchLen .one = 6 := rfl
-  have hRetLen : retTargets.length = cBase + 6 := by rw [hretTargets]; simp [skel.hRetLen, prol.hRetLen, cBase]; omega
+  have hRetLen : retTargets.length = L.cBase + 6 := by rw [hretTargets]; simp [skel.hRetLen, prol.hRetLen, hcB, cBase]; omega
   have hProgR := progAt_of_eq_zero (hpDef.trans (coin2_reassoc_right _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _))
   obtain ⟨hPBoot, hR1⟩ := progAt_split_off 6 hProgR (by simp only [constBootHeader_length])
   obtain ⟨hPPre, hR2⟩ := progAt_split_off 8 hR1 (by simp only [bootPreBody_length])
   obtain ⟨hPDisp, hR3⟩ := progAt_split_off 14 hR2 (by simp only [queryDispatchCode_length, hDispLen])
-  obtain ⟨hPTail, hR4⟩ := progAt_split_off prolPC hR3 (by simp only [primHubTailCode_length, hRetLen]; rfl)
-  obtain ⟨hPProl, hR5⟩ := progAt_split_off entryPC hR4 (by simp only [prol.hCodeLen]; rfl)
-  obtain ⟨hPFuelC, hR6⟩ := progAt_split_off (entryPC + 3) hR5 rfl
-  obtain ⟨hPStgIn, hR7⟩ := progAt_split_off initUnitPC hR6 (by simp only [stageInCode_length]; rfl)
-  obtain ⟨hPUInit, hR8⟩ := progAt_split_off subBasePC hR7 (by simp only [relocCallUnit_stage_length, ← huInit]; rfl)
-  obtain ⟨hPSkel, hR9⟩ := progAt_split_off handleEntryPC hR8 (by simp only [skel.hCodeLen]; rfl)
-  obtain ⟨hPHEHdr, hR10⟩ := progAt_split_off (handleEntryPC + 3) hR9 rfl
-  obtain ⟨hPHELoad, hR11⟩ := progAt_split_off preUnitPC hR10 (by simp only [loadGQAtStageBankCode_length]; rfl)
-  obtain ⟨hPUPre, hR12⟩ := progAt_split_off preExitPC hR11 (by simp only [relocCallUnit_stage_length, ← huPre]; rfl)
-  obtain ⟨hPPEx, hR13⟩ := progAt_split_off resEntryPC hR12 (by simp only [preExitCode_length]; rfl)
-  obtain ⟨hPRsHdr, hR14⟩ := progAt_split_off (resEntryPC + 1) hR13 rfl
-  obtain ⟨hPLoadE, hR15⟩ := progAt_split_off resUnitPC hR14 (by simp only [loadEmptyAtStageBankCode_length]; rfl)
-  obtain ⟨hPURes, hR16⟩ := progAt_split_off postCheckPC hR15 (by simp only [relocCallUnit_stage_length, ← huRes]; rfl)
-  obtain ⟨hPPoHdr, hR17⟩ := progAt_split_off (postCheckPC + 2) hR16 rfl
-  obtain ⟨hPPoLoad, hR18⟩ := progAt_split_off postUnitPC hR17 (by simp only [loadGQAtStageBankCode_length]; rfl)
-  obtain ⟨hPUPost, hR19⟩ := progAt_split_off childHaltPC hR18 (by simp only [relocCallUnit_stage_length, ← huPost]; rfl)
-  obtain ⟨hPCHExt, hR20⟩ := progAt_split_off (childHaltPC + 5) hR19 (by simp only [extractBoolBitCode_length])
-  obtain ⟨hPCHTail, hR21⟩ := progAt_split_off loadCDPC hR20 (by simp only [List.length_cons, List.length_nil]; rfl)
-  obtain ⟨hPLBCD, hR22⟩ := progAt_split_off cdUnitPC hR21 (by simp only [loadBoolForStageCode_length]; rfl)
-  obtain ⟨hPUCD, hR23⟩ := progAt_split_off loadFinPC hR22 (by simp only [relocCallUnit_stage_length, ← huCD]; rfl)
-  obtain ⟨hPLBFin, hR24⟩ := progAt_split_off finUnitPC hR23 (by simp only [loadBoolForStageCode_length]; rfl)
-  obtain ⟨hPUFin, hR25⟩ := progAt_split_off initCallPC hR24 (by simp only [relocCallUnit_stage_length, ← huFin]; rfl)
-  obtain ⟨hPCall0, hR26⟩ := progAt_split_off preCallPC hR25 (by simp only [coinQCallCode_length]; rfl)
-  obtain ⟨hPCall1, hR27⟩ := progAt_split_off resCallPC hR26 (by simp only [coinQCallCode_length]; rfl)
-  obtain ⟨hPCall2, hR28⟩ := progAt_split_off postCallPC hR27 (by simp only [coinQCallCode_length]; rfl)
-  obtain ⟨hPCall3, hR29⟩ := progAt_split_off cdCallPC hR28 (by simp only [coinQCallCode_length]; rfl)
-  obtain ⟨hPCall4, hR30⟩ := progAt_split_off finCallPC hR29 (by simp only [coinQCallCode_length]; rfl)
-  obtain ⟨hPCall5, hR31⟩ := progAt_split_off topHDonePC hR30 (by simp only [coinQCallCode_length]; rfl)
-  obtain ⟨hPHalt, _⟩ := progAt_split_off abortPC hR31 (by simp only [canonBoolHaltCode_length]; rfl)
+  obtain ⟨hPTail, hR4⟩ := progAt_split_off L.prolPC hR3 (by simp only [primHubTailCode_length, hRetLen]; rfl)
+  obtain ⟨hPProl, hR5⟩ := progAt_split_off L.entryPC hR4 (by simp only [prol.hCodeLen, ← hpL]; rfl)
+  obtain ⟨hPFuelC, hR6⟩ := progAt_split_off (L.entryPC + 3) hR5 rfl
+  obtain ⟨hPStgIn, hR7⟩ := progAt_split_off L.initUnitPC hR6 (by simp only [stageInCode_length, ← hsiL]; rfl)
+  obtain ⟨hPUInit, hR8⟩ := progAt_split_off L.subBasePC hR7 (by simp only [relocCallUnit_stage_length, ← huInit]; rfl)
+  obtain ⟨hPSkel, hR9⟩ := progAt_split_off L.handleEntryPC hR8 (by simp only [skel.hCodeLen, ← hsL]; rfl)
+  obtain ⟨hPHEHdr, hR10⟩ := progAt_split_off (L.handleEntryPC + 3) hR9 rfl
+  obtain ⟨hPHELoad, hR11⟩ := progAt_split_off L.preUnitPC hR10 (by simp only [loadGQAtStageBankCode_length]; rfl)
+  obtain ⟨hPUPre, hR12⟩ := progAt_split_off L.preExitPC hR11 (by simp only [relocCallUnit_stage_length, ← huPre]; rfl)
+  obtain ⟨hPPEx, hR13⟩ := progAt_split_off L.resEntryPC hR12 (by simp only [preExitCode_length]; rfl)
+  obtain ⟨hPRsHdr, hR14⟩ := progAt_split_off (L.resEntryPC + 1) hR13 rfl
+  obtain ⟨hPLoadE, hR15⟩ := progAt_split_off L.resUnitPC hR14 (by simp only [loadEmptyAtStageBankCode_length]; rfl)
+  obtain ⟨hPURes, hR16⟩ := progAt_split_off L.postCheckPC hR15 (by simp only [relocCallUnit_stage_length, ← huRes]; rfl)
+  obtain ⟨hPPoHdr, hR17⟩ := progAt_split_off (L.postCheckPC + 2) hR16 rfl
+  obtain ⟨hPPoLoad, hR18⟩ := progAt_split_off L.postUnitPC hR17 (by simp only [loadGQAtStageBankCode_length]; rfl)
+  obtain ⟨hPUPost, hR19⟩ := progAt_split_off L.childHaltPC hR18 (by simp only [relocCallUnit_stage_length, ← huPost]; rfl)
+  obtain ⟨hPCHExt, hR20⟩ := progAt_split_off (L.childHaltPC + 5) hR19 (by simp only [extractBoolBitCode_length])
+  obtain ⟨hPCHTail, hR21⟩ := progAt_split_off L.loadCDPC hR20 (by simp only [List.length_cons, List.length_nil]; rfl)
+  obtain ⟨hPLBCD, hR22⟩ := progAt_split_off L.cdUnitPC hR21 (by simp only [loadBoolForStageCode_length]; rfl)
+  obtain ⟨hPUCD, hR23⟩ := progAt_split_off L.loadFinPC hR22 (by simp only [relocCallUnit_stage_length, ← huCD]; rfl)
+  obtain ⟨hPLBFin, hR24⟩ := progAt_split_off L.finUnitPC hR23 (by simp only [loadBoolForStageCode_length]; rfl)
+  obtain ⟨hPUFin, hR25⟩ := progAt_split_off L.initCallPC hR24 (by simp only [relocCallUnit_stage_length, ← huFin]; rfl)
+  obtain ⟨hPCall0, hR26⟩ := progAt_split_off L.preCallPC hR25 (by simp only [coinQCallCode_length]; rfl)
+  obtain ⟨hPCall1, hR27⟩ := progAt_split_off L.resCallPC hR26 (by simp only [coinQCallCode_length]; rfl)
+  obtain ⟨hPCall2, hR28⟩ := progAt_split_off L.postCallPC hR27 (by simp only [coinQCallCode_length]; rfl)
+  obtain ⟨hPCall3, hR29⟩ := progAt_split_off L.cdCallPC hR28 (by simp only [coinQCallCode_length]; rfl)
+  obtain ⟨hPCall4, hR30⟩ := progAt_split_off L.finCallPC hR29 (by simp only [coinQCallCode_length]; rfl)
+  obtain ⟨hPCall5, hR31⟩ := progAt_split_off L.topHDonePC hR30 (by simp only [coinQCallCode_length]; rfl)
+  obtain ⟨hPHalt, _⟩ := progAt_split_off L.abortPC hR31 (by simp only [canonBoolHaltCode_length]; rfl)
   have hMode : ModeSpec .one S₀ w clsPredOne := modeSpec_one S₀ hw1
   have H_hub := mkTopHubCtx (T_linked := T_linked) G_geom (by decide) hPDisp hPTail
-    (by rw [hRetLen]; dsimp only [cBase]; exact lt_of_lt_of_le hCallersFit hPow64)
-  have hL12Len : (skel.mkRetTargets subBasePC ++ prol.mkRetTargets prolPC).length = cBase := by simp [skel.hRetLen, prol.hRetLen, cBase]
-  have hRet0 : retTargets[cBase + 0]'(by rw [hRetLen]; omega) = relocCallDispPC initUnitPC R.initP := by simp only [hretTargets]; exact getElem_append_tail hL12Len (by simp)
-  have hRet1 : retTargets[cBase + 1]'(by rw [hRetLen]; omega) = relocCallDispPC preUnitPC R.handlePreP := by simp only [hretTargets]; exact getElem_append_tail hL12Len (by simp)
-  have hRet2 : retTargets[cBase + 2]'(by rw [hRetLen]; omega) = relocCallDispPC resUnitPC R.resumeP := by simp only [hretTargets]; exact getElem_append_tail hL12Len (by simp)
-  have hRet3 : retTargets[cBase + 3]'(by rw [hRetLen]; omega) = relocCallDispPC postUnitPC R.handlePostP := by simp only [hretTargets]; exact getElem_append_tail hL12Len (by simp)
-  have hRet4 : retTargets[cBase + 4]'(by rw [hRetLen]; omega) = relocCallDispPC cdUnitPC R.chDoneP := by simp only [hretTargets]; exact getElem_append_tail hL12Len (by simp)
-  have hRet5 : retTargets[cBase + 5]'(by rw [hRetLen]; omega) = relocCallDispPC finUnitPC R.finishP := by simp only [hretTargets]; exact getElem_append_tail hL12Len (by simp)
+    (by rw [hRetLen, hcB]; dsimp only [cBase]; exact lt_of_lt_of_le hCallersFit hPow64)
+  have hL12Len : (skel.mkRetTargets L.subBasePC ++ prol.mkRetTargets L.prolPC).length = L.cBase := by
+    simp [skel.hRetLen, prol.hRetLen, hcB, cBase]
+  have hRet0 : retTargets[L.cBase + 0]'(by rw [hRetLen]; omega) = relocCallDispPC L.initUnitPC R.initP := by simp only [hretTargets]; exact getElem_append_tail hL12Len (by simp)
+  have hRet1 : retTargets[L.cBase + 1]'(by rw [hRetLen]; omega) = relocCallDispPC L.preUnitPC R.handlePreP := by simp only [hretTargets]; exact getElem_append_tail hL12Len (by simp)
+  have hRet2 : retTargets[L.cBase + 2]'(by rw [hRetLen]; omega) = relocCallDispPC L.resUnitPC R.resumeP := by simp only [hretTargets]; exact getElem_append_tail hL12Len (by simp)
+  have hRet3 : retTargets[L.cBase + 3]'(by rw [hRetLen]; omega) = relocCallDispPC L.postUnitPC R.handlePostP := by simp only [hretTargets]; exact getElem_append_tail hL12Len (by simp)
+  have hRet4 : retTargets[L.cBase + 4]'(by rw [hRetLen]; omega) = relocCallDispPC L.cdUnitPC R.chDoneP := by simp only [hretTargets]; exact getElem_append_tail hL12Len (by simp)
+  have hRet5 : retTargets[L.cBase + 5]'(by rw [hRetLen]; omega) = relocCallDispPC L.finUnitPC R.finishP := by simp only [hretTargets]; exact getElem_append_tail hL12Len (by simp)
   let f : (BitVec 256 × BitVec 256) → OracleComp (unifSpec + S₀) Bool :=
     fun rc => prol.comp rc >>= fun o => ambCoinEval2 CE.liftCoin R w RAMMacros.none ws (sub o).comp (toIn o rc) qFuel₁ qFuel₂
-  have hCB6 : cBase + 6 - 1 = cBase + 5 := by omega
+  have hCB6 : L.cBase + 6 - 1 = L.cBase + 5 := by omega
   have hTL_eq : T_linked = 8 + prol.totalBudget + (3 + stageInStepBound w inMode + cInit + qFuel₁ * preStepBudget + (10 + cRes) + qFuel₂ * postStepBudget + 25 + cCD + cFin + 20) := rfl
   have hPreSB_eq : preStepBudget = 21 * n_in + cPre + 11 * nAns_in + 45 := rfl
   have hPostSB_eq : postStepBudget = 21 * n_in + cPost + 20 := rfl
-  have hcInit_eq : coinPhaseCost w (cBase + 5) R.tInit Q_init = cInit := rfl
-  have hcRes_eq : coinPhaseCost w (cBase + 5) R.tRes Q_res = cRes := rfl
-  have hcCD_eq : coinPhaseCost w (cBase + 5) R.tCD Q_cd = cCD := rfl
-  have hcFin_eq : coinPhaseCost w (cBase + 5) R.tFin Q_fin = cFin := rfl
+  have hcInit_eq : coinPhaseCost w (L.cBase + 5) R.tInit Q_init = cInit := by rw [hcB]
+  have hcRes_eq : coinPhaseCost w (L.cBase + 5) R.tRes Q_res = cRes := by rw [hcB]
+  have hcCD_eq : coinPhaseCost w (L.cBase + 5) R.tCD Q_cd = cCD := by rw [hcB]
+  have hcFin_eq : coinPhaseCost w (L.cBase + 5) R.tFin Q_fin = cFin := by rw [hcB]
   have hCP_pre : ∀ gq, coinPhaseCost w (retTargets.length - 1) (stepFuel w R.tPre R.tPreK ws.game gq) Q_pre ≤ cPre := fun gq => by
-    have := stepFuel_le_tStep w R.tPre R.tPreK ws.game gq; rw [hRetLen, hCB6]; dsimp [cPre, coinPhaseCost]; omega
+    have := stepFuel_le_tStep w R.tPre R.tPreK ws.game gq; rw [hRetLen, hCB6, hcB]; dsimp [cPre, coinPhaseCost]; omega
   have hCP_post : ∀ gq, coinPhaseCost w (retTargets.length - 1) (stepFuel w R.tPost R.tPostK ws.game gq) Q_post ≤ cPost := fun gq => by
-    have := stepFuel_le_tStep w R.tPost R.tPostK ws.game gq; rw [hRetLen, hCB6]; dsimp [cPost, coinPhaseCost]; omega
+    have := stepFuel_le_tStep w R.tPost R.tPostK ws.game gq; rw [hRetLen, hCB6, hcB]; dsimp [cPost, coinPhaseCost]; omega
   have hMain : ∀ rc : BitVec 256 × BitVec 256,
       RAMPhaseHaltsStepAt S₀ w p T_linked q_prim (15 * bankSz w) bS₀ (fun s => ∀ a ∈ s, a < 15 * bankSz w)
         (fun out _ => ∃ y rem, BitCodec.decode (α := Bool) out = some (y, rem))
@@ -6515,80 +6418,86 @@ theorem closeCoin2_prog_at15 {ιP ι₀ ιG ιT : Type}
       eqOnAnsAt (spec := S₀) bS₀ (g rc) (f rc) := by
     clear_value cInit cPre cRes cPost cCD cFin preStepBudget postStepBudget T_linked; clear D_linked hDescLe hDesc0
     intro rc
-    have hEncRC : (BitCodec.encode rc).length = 512 := by rw [encode_prod_len, encode_bitvec_len, encode_bitvec_len]
-    have hB60 : 2 ^ 60 ≤ bankSz w := Nat.pow_le_pow_right (by decide) (by have := G_geom.hw_lo; omega)
     let postRes := 3 + stageInStepBound w inMode + cInit + qFuel₁ * preStepBudget + (10 + cRes) + qFuel₂ * postStepBudget + 25 + cCD + cFin + 20
-    obtain ⟨c₀, c_prol, hLoad0, hsBoot, hGProl, hpcProl, hC0P, hC1P, hFRP, hFAP, hM0P, hMInP, hMAftP, hQP, hTP⟩ :=
-      bootHeaderAndPre_exec (spec := S₀) (maxTime := T_linked) G_geom hPBoot hPPre hFitQPrim (Nat.two_pow_pos w)
-        (BitCodec.encode rc) (by rw [hEncRC]; unfold Fits; exact lt_of_lt_of_le (by decide : 512 < 2 ^ 64) hPow64)
-        (by rw [hEncRC]; have := wordsFor_le_self w 512; omega) (by rw [hTL_eq]; omega)
-    have hCoupQB : CoupPureQB (liftPred (clsPredOne 0)) (liftPred (clsPredOne 1)) (coin2RelNoQ_at15 w r_A T_linked) q_prim 0
-        (simulateQ (restrictAnsAt (spec := S₀) bS₀) (ramExec (spec := S₀) w p T_linked c_prol))
-        (simulateQ (restrictAnsAt (spec := S₀) bS₀) (prol.comp rc) >>= fun o =>
-          simulateQ (restrictAnsAt (spec := S₀) bS₀) (ambCoinEval2 CE.liftCoin R w RAMMacros.none ws (sub o).comp (toIn o rc) qFuel₁ qFuel₂)) := by
-      refine prol.exec hMode (hretTargets ▸ H_hub) (by rw [skel.hRetLen]; exact hProlCaller.symm)
-        (by rw [skel.hRetLen]; simp only [List.length_cons, List.length_nil]; unfold Fits; exact lt_of_lt_of_le hCallersFit hPow64)
-        hPProl (coin2RelNoQ_at15 w r_A T_linked) postRes
-        (fun o => simulateQ (restrictAnsAt (spec := S₀) bS₀) (ambCoinEval2 CE.liftCoin R w RAMMacros.none ws (sub o).comp (toIn o rc) qFuel₁ qFuel₂))
-        rc hEncRC q_prim 0 c_prol hGProl hpcProl hC0P hC1P hFRP hFAP (by rwa [hEncRC] at hM0P) hMInP (by rwa [hEncRC] at hMAftP) hQP
-        (by rw [hTL_eq]; dsimp [postRes]; omega)
-        fun o cap0' cap1' c_ent hGEnt hInitB hpcEnt hC0Ent hC1Ent hC1Le hSlot28 hTimeEnt _ => ?_
-      subst hC1Le; obtain ⟨hNumEq, hRetEq, _, hEntEq, hQREq, hMkEq⟩ := hSkelMatch o; have hSubTB := hSubTime o
-      let X : Coin2ExecCtx (r_A := r_A) (w := w) (slotWords := slotWords) CE j R hr₀ ws inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin n_in nAns_in :=
-        { T_linked := T_linked, abortPC := abortPC, cBase := cBase, entryPC := entryPC, initUnitPC := initUnitPC,
-          handleEntryPC := handleEntryPC, preExitPC := preExitPC, resEntryPC := resEntryPC, postCheckPC := postCheckPC,
-          childHaltPC := childHaltPC, loadFinPC := loadFinPC, initCallPC := initCallPC, preCallPC := preCallPC,
-          resCallPC := resCallPC, postCallPC := postCallPC, cdCallPC := cdCallPC, finCallPC := finCallPC,
-          topHDonePC := topHDonePC, subEntryPC := subBasePC + (sub o).entryOff, qRetPC := subBasePC + (sub o).qRetOff,
-          retTargets := retTargets, p := p, hMode := hMode, H_hub := H_hub, hRetLen := hRetLen, hCallersFit := hCallersFit,
-          hInitUnitPC := rfl, hRet0 := hRet0, hRet1 := hRet1, hRet2 := hRet2, hRet3 := hRet3, hRet4 := hRet4, hRet5 := hRet5,
-          hPFuelC := hPFuelC, hPStgIn := hPStgIn, hPUInit := hEntEq ▸ hPUInit, hPHEHdr := hPHEHdr, hPHELoad := hPHELoad,
-          hPUPre := hPUPre, hPPEx := hQREq ▸ hPPEx, hPRsHdr := hPRsHdr, hPLoadE := hPLoadE, hPURes := hQREq ▸ hPURes,
-          hPPoHdr := hPPoHdr, hPPoLoad := hPPoLoad, hPUPost := hQREq ▸ hPUPost, hPCHExt := hPCHExt, hPCHTail := hPCHTail,
-          hPLBCD := hPLBCD, hPUCD := hPUCD, hPLBFin := hPLBFin, hPUFin := hPUFin, hPCall0 := hPCall0, hPCall1 := hPCall1,
-          hPCall2 := hPCall2, hPCall3 := hPCall3, hPCall4 := hPCall4, hPCall5 := hPCall5, hPHalt := hPHalt,
-          cInit := cInit, cPre := cPre, cRes := cRes, cPost := cPost, cCD := cCD, cFin := cFin,
-          preStepBudget := preStepBudget, postStepBudget := postStepBudget, hPreSB_eq := hPreSB_eq, hPostSB_eq := hPostSB_eq,
-          hcInit_eq := hcInit_eq, hcRes_eq := hcRes_eq, hcCD_eq := hcCD_eq, hcFin_eq := hcFin_eq, hCP_pre := hCP_pre, hCP_post := hCP_post }
-      refine closeCoin2_entryAndInit_at15 CE j G_geom R hr₀ ws toIn inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin S X
-        (sub o).comp (sub o).timeBudget (qFuel₁ * preStepBudget + (10 + cRes) + qFuel₂ * postStepBudget + (25 + cCD + cFin))
-        o rc cap0' c_ent hGEnt hInitB hpcEnt hC0Ent hC1Ent (hSlot28 rfl) (by dsimp [X, postRes] at hTimeEnt ⊢; omega)
-        fun aBits snap₀ cap0_0 c_sub hFits₀ hInv₀ hGSub hInitBelowSub hQF1Sub hQF2Sub hMdSub hC0Sub hC1Sub hpcSub hRegsSub hMemSub hTimeSub => ?_
-      rw [Subsingleton.elim (ws.cAIn.decodeOut aBits) (),
-        ← foldSub_coin2_eq CE S o ((sub o).comp ()) ((sub o).hShort ()) qFuel₁ snap₀ hInv₀, ← CE.hSimAmbEq]
-      have H_sub : HubCtx hrChain w T_linked abortPC 8 .one (hubBuf1Addr w) (hubBuf2Addr w) (bankSz w)
-          ((sub o).mkRetTargets subBasePC ++ (prol.mkRetTargets prolPC ++
-            [ relocCallDispPC initUnitPC R.initP, relocCallDispPC preUnitPC R.handlePreP, relocCallDispPC resUnitPC R.resumeP,
-              relocCallDispPC postUnitPC R.handlePostP, relocCallDispPC cdUnitPC R.chDoneP, relocCallDispPC finUnitPC R.finishP ])) abortPC p := by
-        rw [hRetEq, ← List.append_assoc]; exact hretTargets ▸ H_hub
-      refine (sub o).exec hMode H_sub
-        (by rw [hNumEq, List.length_append, prol.hRetLen]; simp only [List.length_cons, List.length_nil]; exact lt_of_lt_of_le hCallersFit hPow64)
-        (hMkEq.symm ▸ hPSkel) (coin2RelNoQ_at15 w r_A T_linked)
-        (coin2ParentReserve qFuel₂ preStepBudget (10 + cRes) postStepBudget (25 + cCD + cFin))
-        (coin2ParentInv w j hr₀ qFuel₁ qFuel₂ InvPre InvPost o) (coin2ParentInv_pres w j hr₀ qFuel₁ qFuel₂ InvPre InvPost o)
-        (coin2StepG CE ansG_in w R ws) (coin2KH CE w R ws)
-        (fun gq st cap0_u cap1_u bRem _ c_up K_after hGQPred hGQLen hGUp hPInv hC0Up hC1Up hpcUp hOPUp hOLUp hUnpUp hTimeUp _ hResume => by
-          rcases st with ⟨_ | _, f₁, f₂, snap⟩
-          · exact closeCoin2_stepStage1_at15 CE j G_geom R hr₀ ws toIn inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin S X
-              o gq f₁ f₂ snap cap0_u cap1_u bRem c_up K_after hGQPred hGQLen hGUp hPInv hC0Up hC1Up hpcUp hOPUp hOLUp hUnpUp hTimeUp hResume
-          · exact closeCoin2_stepStage2_at15 CE j G_geom R hr₀ ws toIn inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin S X
-              o gq f₁ f₂ snap cap0_u cap1_u bRem c_up K_after hGQPred hGQLen hGUp hPInv hC0Up hC1Up hpcUp hOPUp hOLUp hUnpUp hTimeUp hResume)
-        (fun b st cap0_d cap1_d _ c_done hGDone hPInv hC0D _ hpcD _ hIcoD hDecD hTimeD _ =>
-          closeCoin2_halt_at15 CE j G_geom R hr₀ ws toIn inMode qFuel₁ qFuel₂ Q_init Q_pre Q_res Q_post Q_cd Q_fin S X
-            o b st cap0_d cap1_d c_done hGDone hPInv hC0D hpcD hIcoD hDecD hTimeD)
-        () (false, qFuel₁, qFuel₂, snap₀) cap0_0 0 c_sub hGSub hInitBelowSub
-        ⟨hFits₀, ⟨le_rfl, rfl, hInv₀, hMdSub⟩, hQF1Sub, hQF2Sub, hRegsSub, hMemSub⟩
-        hC0Sub hC1Sub hpcSub (by rw [hSubAIn0 o]; rfl) (by dsimp [X, coin2ParentReserve] at hTimeSub ⊢; omega)
-    have hSem0 := hQBPrim rc; have hSem1 := isQueryBoundP_false_cls1 (simulateQ (restrictAnsAt (spec := S₀) bS₀) (f rc))
-    rw [simulateQ_bind] at hSem0 hSem1
-    exact halts_and_eqOnAnsAt_of_coup_noQ_at15 S₀ hNE p false f rc hLoad0 (hSynOne rc)
-      (by rw [hsBoot]; dsimp only [f]; rw [simulateQ_bind]; exact hCoupQB hSem0 hSem1)
-  have hpEq0 : p₀ = p := by
-    rw [hpDef]
-    dsimp only [p₀, closeCoin2Prog, cBase, hubTailLen, prolPC, entryPC, initUnitPC, subBasePC, handleEntryPC, preUnitPC,
-      preExitPC, resEntryPC, resUnitPC, postCheckPC, postUnitPC, childHaltPC, postZeroPC, preZeroPC, loadCDPC, cdUnitPC,
-      loadFinPC, finUnitPC, initCallPC, preCallPC, resCallPC, postCallPC, cdCallPC, finCallPC, topHDonePC, abortPC]
-    rw [← huInit, ← huPre, ← huRes, ← huPost, ← huCD, ← huFin, ← hretTargets]
+    refine closeCoin_boot_prol_at15 (postRes := postRes)
+      (postRets := [ relocCallDispPC L.initUnitPC R.initP, relocCallDispPC L.preUnitPC R.handlePreP,
+        relocCallDispPC L.resUnitPC R.resumeP, relocCallDispPC L.postUnitPC R.handlePostP,
+        relocCallDispPC L.cdUnitPC R.chDoneP, relocCallDispPC L.finUnitPC R.finishP ])
+      j G_geom hNE hMode prol skel (hretTargets ▸ H_hub)
+      hProlCaller hCallersFit hPBoot hPPre hPProl hFitQPrim (by rw [hTL_eq]) rc
+      (fun o => ambCoinEval2 CE.liftCoin R w RAMMacros.none ws (sub o).comp (toIn o rc) qFuel₁ qFuel₂)
+      (hSynOne rc) (hQBPrim rc)
+      fun o cap0' c_ent hGEnt hInitB hpcEnt hC0Ent hC1Ent hSlot28 hTimeEnt => ?_
+    obtain ⟨hNumEq, hRetEq, _, hEntEq, hQREq, hMkEq⟩ := hSkelMatch o; have hSubTB := hSubTime o
+    let X : Coin2ExecCtx (r_A := r_A) (w := w) (slotWords := slotWords) (CE := CE) (j := j) (R := R) (hr₀ := hr₀) (ws := ws) (Q_pre := Q_pre) (Q_res := Q_res) (Q_post := Q_post) (Q_cd := Q_cd) (Q_fin := Q_fin) n_in nAns_in :=
+      { L := L, T_linked := T_linked, qRetPC := L.subBasePC + (sub o).qRetOff,
+        retTargets := retTargets, p := p, hMode := hMode, H_hub := H_hub, hRetLen := hRetLen, hCallersFit := hcB.symm ▸ hCallersFit,
+        hRet1 := hRet1, hRet2 := hRet2, hRet3 := hRet3, hRet4 := hRet4, hRet5 := hRet5,
+        hPHEHdr := hPHEHdr, hPHELoad := hPHELoad,
+        hPUPre := hPUPre, hPPEx := hQREq ▸ hPPEx, hPRsHdr := hPRsHdr, hPLoadE := hPLoadE, hPURes := hQREq ▸ hPURes,
+        hPPoHdr := hPPoHdr, hPPoLoad := hPPoLoad, hPUPost := hQREq ▸ hPUPost, hPCHExt := hPCHExt, hPCHTail := hPCHTail,
+        hPLBCD := hPLBCD, hPUCD := hPUCD, hPLBFin := hPLBFin, hPUFin := hPUFin, hPCall1 := hPCall1,
+        hPCall2 := hPCall2, hPCall3 := hPCall3, hPCall4 := hPCall4, hPCall5 := hPCall5, hPHalt := hPHalt,
+        cPre := cPre, cRes := cRes, cPost := cPost, cCD := cCD, cFin := cFin,
+        preStepBudget := preStepBudget, postStepBudget := postStepBudget, hPreSB_eq := hPreSB_eq, hPostSB_eq := hPostSB_eq,
+        hcRes_eq := hcRes_eq, hcCD_eq := hcCD_eq, hcFin_eq := hcFin_eq, hCP_pre := hCP_pre, hCP_post := hCP_post }
+    let bE3 : RAMProgram (linkRegs rChain r_A) := [ .const (sFuel1 j) qFuel₁, .const (sFuel2 j) qFuel₂, .const (sMode j) 0 ]
+    have hsE := ramExec_straight (spec := S₀) (w := w) (maxTime := T_linked) (is := bE3) hPFuelC hpcEnt
+      ⟨S.hQFuel1Fit, S.hQFuel2Fit, Nat.two_pow_pos w, trivial⟩ (by dsimp [bE3, postRes] at hTimeEnt ⊢; omega)
+    let c_e3 : RAMCfg (linkRegs rChain r_A) := ⟨L.entryPC + 3, straightData bE3 c_ent.data, c_ent.time + 3, c_ent.queries, c_ent.touched⟩
+    have hsE' : ramExec (spec := S₀) w p T_linked c_ent = ramExec (spec := S₀) w p T_linked c_e3 := by simpa [c_e3, bE3, straightTouched] using hsE
+    have hFrE3 : ∀ rg : Fin (linkRegs rChain r_A), rg ∉ ([sFuel1 j, sFuel2 j, sMode j] : List _) → c_e3.data.regs rg = c_ent.data.regs rg :=
+      fun rg hrg => straightData_regs_of_not_mem bE3 c_ent.data rg hrg
+    have hMemE3 : c_e3.data.mem = c_ent.data.mem := straightData_mem_of_no_store bE3 c_ent.data rfl
+    obtain ⟨hIH, hIC, hIQ⟩ := S.hInit o rc
+    rw [hsE']; unfold ambCoinEval2; rw [simulateQ_bind]
+    refine coin_stageIn_and_init_exec (postRes := (sub o).timeBudget + (qFuel₁ * preStepBudget + (10 + cRes) + qFuel₂ * postStepBudget + (25 + cCD + cFin)))
+      CE S.hLawPrim j hr₀ inMode R.initP Q_init G_geom hMode (by rw [hRetLen]; omega)
+      hRet0 H_hub (lt_of_lt_of_le (by omega : L.cBase + 0 < 2 ^ 64) hPow64)
+      S.hSitesInit S.hTInitBank S.hwTInit S.hInFits hPStgIn (hEntEq ▸ hPUInit) hPCall0 (by rw [← hsiL]; rfl) (S.hInitP0Pres o)
+      (ws.cIn₁.encode (toIn o rc)) c_ent c_e3 hInitB
+      (globalStateInv_of_mem_eq hGEnt hFrE3 (by linker_not_mem) (by linker_not_mem) (by linker_not_mem) (fun _ => by linker_not_mem) hMemE3 (Finset.Subset.refl _))
+      rfl hMemE3 (fun rg hB => hFrE3 rg (by linker_savedB_not_mem (by have := j.isLt; omega), hB))
+      (S.hInSpec o rc c_ent (initBelow_pred hInitB) hSlot28)
+      ((hFrE3 _ (by linker_not_mem)).trans hC0Ent) ((hFrE3 _ (by linker_not_mem)).trans hC1Ent)
+      (fun idx => (hFrE3 _ (by linker_not_mem)).trans
+        (hInitB.2.2 (embStage j hr₀ idx) (by dsimp [embStage]; omega) (by have := idx.isLt; dsimp [embStage]; omega)))
+      hIH hIC hIQ
+      (by rw [hRetLen, hCB6, hcInit_eq]; dsimp [c_e3, postRes] at hTimeEnt ⊢; omega)
+      (TopRelNoQ w r_A T_linked)
+      (fun x => simulateQ (restrictAnsAt (spec := S₀) bS₀)
+        (ambCoinStage1Loop CE.liftCoin w RAMMacros.none R.handlePreP (stepFuel w R.tPre R.tPreK ws.game) R.chDoneP R.tCD
+          ws.game ws.cCh ws.cAOut ((sub o).comp (ws.cAIn.decodeOut x.1)) qFuel₁ x.2 >>=
+          ambCoinEval2Cont R CE.liftCoin w RAMMacros.none ws qFuel₂))
+      fun aBits snap₀ cap0_0 c_sub hFits₀ hInv₀ hGSub hInitBelowSub hF1 hF2 hMd hC0Sub hC1Sub hpcSub hRegsSub hMemSub hTimeSub => ?_
+    have hQF1Sub : c_sub.data.regs (sFuel1 j) = qFuel₁ := hF1.trans (by dsimp only [c_e3, bE3, straightData]; linker_upd)
+    have hQF2Sub : c_sub.data.regs (sFuel2 j) = qFuel₂ := hF2.trans (by dsimp only [c_e3, bE3, straightData]; linker_upd)
+    have hMdSub : c_sub.data.regs (sMode j) = 0 := hMd.trans (by dsimp only [c_e3, bE3, straightData]; linker_upd)
+    rw [Subsingleton.elim (ws.cAIn.decodeOut aBits) (),
+      ← foldSub_coin2_eq S o ((sub o).comp ()) ((sub o).hShort ()) qFuel₁ snap₀ hInv₀, ← CE.hSimAmbEq]
+    have H_sub : HubCtx hrChain w T_linked L.abortPC 8 .one (hubBuf1Addr w) (hubBuf2Addr w) (bankSz w)
+        ((sub o).mkRetTargets L.subBasePC ++ (prol.mkRetTargets L.prolPC ++
+          [ relocCallDispPC L.initUnitPC R.initP, relocCallDispPC L.preUnitPC R.handlePreP, relocCallDispPC L.resUnitPC R.resumeP,
+            relocCallDispPC L.postUnitPC R.handlePostP, relocCallDispPC L.cdUnitPC R.chDoneP, relocCallDispPC L.finUnitPC R.finishP ])) L.abortPC p := by
+      rw [hRetEq, ← List.append_assoc]; exact hretTargets ▸ H_hub
+    refine (sub o).exec hMode H_sub
+      (by rw [hNumEq, List.length_append, prol.hRetLen]; simp only [List.length_cons, List.length_nil]; exact lt_of_lt_of_le hCallersFit hPow64)
+      (hMkEq.symm ▸ hPSkel) (TopRelNoQ w r_A T_linked)
+      (coin2ParentReserve (qFuel₂ := qFuel₂) preStepBudget (10 + cRes) postStepBudget (25 + cCD + cFin))
+      (coin2ParentInv j R hr₀ qFuel₁ qFuel₂ InvPre InvPost o) (coin2ParentInv_pres InvPre InvPost o)
+      (coin2StepG CE R ws ansG_in w) (coin2KH CE R ws w)
+      (fun gq st cap0_u cap1_u bRem _ c_up K_after hGQPred hGQLen hGUp hPInv hC0Up hC1Up hpcUp hOPUp hOLUp hUnpUp hTimeUp _ hResume => by
+        rcases st with ⟨_ | _, f₁, f₂, snap⟩
+        · exact closeCoin2_stepStage1_at15 S X o gq f₁ f₂ snap cap0_u cap1_u bRem c_up K_after
+            hGQPred hGQLen hGUp hPInv hC0Up hC1Up hpcUp hOPUp hOLUp hUnpUp hTimeUp hResume
+        · exact closeCoin2_stepStage2_at15 S X o gq f₁ f₂ snap cap0_u cap1_u bRem c_up K_after
+            hGQPred hGQLen hGUp hPInv hC0Up hC1Up hpcUp hOPUp hOLUp hUnpUp hTimeUp hResume)
+      (fun b st cap0_d cap1_d _ c_done hGDone hPInv hC0D _ hpcD _ hIcoD hDecD hTimeD _ =>
+        closeCoin2_halt_at15 S X o b st cap0_d cap1_d c_done hGDone hPInv hC0D hpcD hIcoD hDecD hTimeD)
+      () (false, qFuel₁, qFuel₂, snap₀) cap0_0 0 c_sub hGSub hInitBelowSub
+      ⟨hFits₀, ⟨le_rfl, rfl, hInv₀, hMdSub⟩, hQF1Sub, hQF2Sub, hRegsSub, hMemSub⟩
+      hC0Sub hC1Sub hpcSub (by rw [hSubAIn0 o]; rfl) (by dsimp [X, coin2ParentReserve] at hTimeSub ⊢; omega)
+  have hpEq0 : p₀ = p := by rw [hpDef, hretTargets, hL]; rfl
   have hgEq0 : g₀ = g := by funext rc; dsimp only [g₀, g]; rw [hpEq0]
   rw [hpEq0, hgEq0]; exact ⟨hSynOne, hDescLe, hMain⟩
 
@@ -6706,73 +6615,6 @@ caller, and budget fields definitionally identical (`SubMatchesSkel` preserved!)
       sub.exec hMode H hCF hP Rel pRes pInv hPP sG Kh hSG hEx a st c0 c1 c hG
         ⟨hImp hInitB.1, hInitB.2⟩ }
 
-/-- Under `ramRunHaltsAt W w p T ... (fuel + 1) c` and `T ≤ T'`, `ramStepWithin` at `T'` agrees
-identically with `ramStepWithin` at `T` under `simulateQ (restrictAnsAt ansB)` (no `ShortAnsNonemptyAt`
-needed!). -/
-theorem restrictAnsAt_ramStepWithin_eq_of_halts_le {ι : Type} {W : OracleSpec ι}
-    [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
-    {r w T T' Q S fuel : ℕ} {p : RAMProgram r}
-    {ansB : W.Domain → ℕ} {memOK : Finset ℕ → Prop}
-    {post : List Bool → RAMSnapshot r → Prop} {c : RAMCfg r}
-    (hH : ramRunHaltsAt W w p T Q S ansB memOK post (fuel + 1) c)
-    (hT : T ≤ T') :
-    simulateQ (restrictAnsAt (spec := W) ansB)
-      (ramStepWithin (spec := W) w RAMMacros.none T' p c) =
-    simulateQ (restrictAnsAt (spec := W) ansB)
-      (ramStepWithin (spec := W) w RAMMacros.none T p c) := by
-  have hNoFault : .fault ∉ supportAnsAt (spec := W) ansB (ramStepWithin (spec := W) w RAMMacros.none T p c) :=
-    fun hf => hH.2.2.2.2.2 .fault hf
-  unfold ramStepWithin; rcases hp : p[c.pc]? with _ | instr
-  · exact absurd (by simp [supportAnsAt, ramStepWithin, hp]) hNoFault
-  · dsimp only; by_cases hPre : c.time + ramInstrPreCost w RAMMacros.none instr c.data.regs ≤ T
-    · have hPre' : c.time + ramInstrPreCost w RAMMacros.none instr c.data.regs ≤ T' := le_trans hPre hT
-      simp only [hPre, hPre', ↓reduceIte, simulateQ_bind]
-      refine bind_congr_of_mem_support _ fun st hst => ?_
-      cases st with
-      | fault => simp
-      | next c' | halt _ c' =>
-          dsimp only; by_cases hPost : c'.time ≤ T
-          · simp [hPost, le_trans hPost hT]
-          · exfalso; apply hNoFault; unfold supportAnsAt
-            simp only [ramStepWithin, hp, hPre, ↓reduceIte, simulateQ_bind, mem_support_bind_iff]
-            exact ⟨_, hst, by simp [hPost]⟩
-    · exact absurd (by unfold supportAnsAt; simp [ramStepWithin, hp, hPre]) hNoFault
-
-private theorem ramRunHaltsAt_mono_aux {ι : Type} {W : OracleSpec ι}
-    [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
-    {r w T T' Q Q' S S' : ℕ} {p : RAMProgram r} {ansB : W.Domain → ℕ} {memOK memOK' : Finset ℕ → Prop}
-    {post post' : List Bool → RAMSnapshot r → Prop} (hT : T ≤ T') (hQ : Q ≤ Q') (hS : S ≤ S')
-    (hMem : ∀ s, memOK s → memOK' s) (hPost : ∀ out sn, post out sn → post' out sn) :
-    ∀ {fuel fuel' : ℕ} {c : RAMCfg r},
-      ramRunHaltsAt W w p T Q S ansB memOK post fuel c → fuel ≤ fuel' →
-      ramRunHaltsAt W w p T' Q' S' ansB memOK' post' fuel' c
-  | 0, _, _, hH, _ => False.elim hH
-  | _ + 1, 0, _, _, hF => by omega
-  | fuel + 1, fuel' + 1, c, hH, hF => by
-      have hStepEq := restrictAnsAt_ramStepWithin_eq_of_halts_le hH hT
-      obtain ⟨ht, hq, hs, hm, hPre, hNext⟩ := hH
-      refine ⟨le_trans ht hT, le_trans hq hQ, le_trans hs hS, hMem _ hm, ?_, fun st hst => ?_⟩
-      · unfold ramQueryPreOK at hPre ⊢; rcases hp : p[c.pc]? with _ | instr
-        · simp
-        · simp only [hp] at hPre ⊢; cases instr <;> try trivial
-          exact ⟨le_trans hPre.1 hQ, le_trans hPre.2.1 hS, hMem _ hPre.2.2⟩
-      · have hBranch := hNext st (by unfold supportAnsAt at hst ⊢; rwa [← hStepEq])
-        cases st with
-        | fault => exact hBranch
-        | next c' => exact ramRunHaltsAt_mono_aux hT hQ hS hMem hPost hBranch (by omega)
-        | halt _ _ => exact ⟨le_trans hBranch.1 hT, le_trans hBranch.2.1 hQ, le_trans hBranch.2.2.1 hS, hMem _ hBranch.2.2.2.1, hPost _ _ hBranch.2.2.2.2⟩
-
-/-- Monotonicity of `RAMPhaseHaltsStepAt` in `(T, Q, S)`, `memOK`, and `post`. -/
-theorem ramPhaseHaltsStepAt_mono {ι : Type} {W : OracleSpec ι}
-    [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
-    {r w T T' Q Q' S S' : ℕ} {p : RAMProgram r} {ansB : W.Domain → ℕ} {memOK memOK' : Finset ℕ → Prop}
-    {post post' : List Bool → RAMSnapshot r → Prop} {snap : RAMSnapshot r} {bs : List Bool}
-    (hH : RAMPhaseHaltsStepAt W w p T Q S ansB memOK post snap bs)
-    (hT : T ≤ T') (hQ : Q ≤ Q') (hS : S ≤ S') (hMem : ∀ s, memOK s → memOK' s)
-    (hPost : ∀ out sn, post out sn → post' out sn) :
-    RAMPhaseHaltsStepAt W w p T' Q' S' ansB memOK' post' snap bs :=
-  let ⟨c₀, hLoad, hRun⟩ := hH; ⟨c₀, hLoad, ramRunHaltsAt_mono_aux hT hQ hS hMem hPost hRun hT⟩
-
 private theorem ramRunWithin_restrictAnsAt_eq_of_halts_le {ι : Type} {W : OracleSpec ι}
     [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
     {r w T T' Q S : ℕ} {p : RAMProgram r} {ansB : W.Domain → ℕ} {memOK : Finset ℕ → Prop}
@@ -6820,20 +6662,6 @@ theorem evalRAMPhase_restrictAnsAt_eq_of_halts_le {ι : Type} {W : OracleSpec ι
       (evalRAMPhase (spec := W) w RAMMacros.none p T snap bs) := by
   unfold evalRAMPhase
   rw [simulateQ_bind, simulateQ_bind, ramRunPhase_restrictAnsAt_eq_of_halts_le hH hT]
-
-/-- `eqOnAnsAt` wrapper for `evalRAMPhase_restrictAnsAt_eq_of_halts_le`. -/
-theorem evalRAMPhase_eqOnAnsAt_of_halts_le {ι : Type} {W : OracleSpec ι}
-    [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
-    {r w T T' Q S : ℕ} {p : RAMProgram r}
-    {ansB : W.Domain → ℕ} {memOK : Finset ℕ → Prop}
-    {post : List Bool → RAMSnapshot r → Prop}
-    {snap : RAMSnapshot r} {bs : List Bool}
-    (hH : RAMPhaseHaltsStepAt W w p T Q S ansB memOK post snap bs)
-    (hT : T ≤ T') :
-    eqOnAnsAt (spec := W) ansB
-      (evalRAMPhase (spec := W) w RAMMacros.none p T' snap bs)
-      (evalRAMPhase (spec := W) w RAMMacros.none p T snap bs) :=
-  evalRAMPhase_restrictAnsAt_eq_of_halts_le hH hT
 
 /-- Budget monotonicity of `TargetRAMWithin` in `(T, Q, D)` (no `ShortAnsNonemptyAt` needed!). -/
 theorem targetRAMWithin_mono {ι : Type} {W : OracleSpec ι} {In Out : Type}

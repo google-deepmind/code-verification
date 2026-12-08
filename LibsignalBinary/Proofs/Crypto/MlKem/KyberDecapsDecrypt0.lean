@@ -19,7 +19,7 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.InvNtt
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Rodata
-import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot4
+import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvLoopsV
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvV2
@@ -60,11 +60,11 @@ export LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsDecrypt0a (
 
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac Entails MachineRegs Reaches SepProp StackBelow
   ptsTo ptsToU128 ptsToUninit regsOwn
 )
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement RODataAtomLoaded)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement RODataAtomLoaded)
 open CryptoGames.MLKEM (
   Poly zeroPoly polySub polyInvNtt vecDotNtt
   decodeAndDecompress compressAndEncode bytesToPoly16
@@ -80,7 +80,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base (
   kyberDecapsNeonAtom uninitSlots ptsToUninit_eq_uninitSlots
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Rodata (zetaAtom)
-open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot4 (kyber_decaps_dot_stu_ok)
+open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot (kyber_decaps_dot_stu_ok)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvBase (
   poly16Bytes poly16Bytes_length polyVecSlots
   ptsTo_poly16Bytes_eq_polyVecSlots bytesToPoly16_poly16Bytes poly16Bytes_bytesToPoly16
@@ -185,7 +185,7 @@ theorem step_decaps_decrypt_msg {onExit : ProcessOutcome → Prop}
       ptsTo (spF + 0x38e0#64) .full uHat0Bs ∗ ptsTo (spF + 0x3ae0#64) .full uHat1Bs ∗
       ptsTo (spF + 0x3ce0#64) .full uHat2Bs ∗ ptsTo (spF + 0x3ee0#64) .full uHat3Bs ∗
       ptsToUninit (spF + 0x6750#64) 512 ∗ _)
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine step_decaps_v_deser5 hpl hcode hsp hx29 hx20 hx26 hx0 hx1 hx2 hspF_al hspF_va hu0 hu1 hu2 hu3
     fun rb1 vBs hsp1 hx29_1 hx20_1 hx23_1 hx26_1 hv_len hv_bnd hv_rep0 => ?_
   have hv_take : (ct.toList.drop 1408).take 160 = ct.toList.drop 1408 :=
@@ -197,7 +197,7 @@ theorem step_decaps_decrypt_msg {onExit : ProcessOutcome → Prop}
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ regsOwn rb1 ∗
       ptsToUninit (spF + 0x930#64) 208 ∗ ptsToUninit (spF + 0x6f50#64) 512 ∗ _)
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine step_dot_stu_setup hsp1 hspF_al
     fun rb2 hsp2 hx29_2 hx8_2 hx9_2 hx10_2 hx11_2 hx12_2 hx13_2 hx14_2 ⟨hx20_2, hx23_2, hx26_2⟩ hv0_2 hz_2 => ?_
   -- 3. +0x1abc .. +0x1e6c: kyber_decaps_dot_stu_ok
@@ -257,14 +257,14 @@ theorem step_decaps_decrypt_msg {onExit : ProcessOutcome → Prop}
     (P' := ptsTo (spF + 0x7770#64) .full sHat0Bs ∗ ptsTo (spF + 0x7970#64) .full sHat1Bs ∗
       ptsTo (spF + 0x7b70#64) .full sHat2Bs ∗ ptsTo (spF + 0x7d70#64) .full sHat3Bs ∗ _)
     (by
-      refine Entails.trans (Carbon.sepConj_elim_right _ _) ?_
-      refine Entails.trans (Carbon.sepConj_elim_right _ _) ?_
-      sep_cancel; exact Carbon.Entails.rfl) ?_
+      refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
+      refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
+      sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine demote_four_512 (base := spF) (off := 0x7770) (by decide) hs0 hs1 hs2 hs3 ?_
   refine Reaches.mono_pre
     (P' := ptsTo (spF + 0x10c0#64) .full uHat0Bs ∗ ptsTo (spF + 0x12c0#64) .full uHat1Bs ∗
       ptsTo (spF + 0x14c0#64) .full uHat2Bs ∗ ptsTo (spF + 0x16c0#64) .full uHat3Bs ∗ _)
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine demote_four_512 (base := spF) (off := 0x10c0) (by decide) hu0 hu1 hu2 hu3 ?_
   set dot := bytesToPoly16 outBs
   have hout_slots : ptsTo (spF + 0x6f50#64) .full outBs = polyVecSlots (spF + 0x6f50#64) .full dot := by
@@ -272,7 +272,7 @@ theorem step_decaps_decrypt_msg {onExit : ProcessOutcome → Prop}
   -- 4. +0x1e6c .. +0x1f0c: step_inv_l2_setup + dec1VL2_spec
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ regsOwn rb3 ∗ _)
-    (by sep_rw [hout_slots]; sep_rw [← hs38]; sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_rw [hout_slots]; sep_rw [← hs38]; sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine step_inv_l2_setup hsp3
     fun rb4 hsp4 hx29_4 hx8_4 hx9_4 hx10_4 hw11_4 hw12_4 hw13_4 ⟨hx20_4, hx23_4, hx26_4⟩ hv0_4 hv1_4 hv16_4 => ?_
   refine Reaches.mono_pre
@@ -298,9 +298,9 @@ theorem step_decaps_decrypt_msg {onExit : ProcessOutcome → Prop}
     (P' := Kyber1024LoadedCtx pl ∗ regsOwn rb5 ∗
       ptsToUninit (spF + 0xa0#64) 16 ∗ ptsTo (spF + 0x880#64) .full (leBytes64 x880Val) ∗ _)
     (by
-      refine Entails.trans (Carbon.sepConj_elim_right _ _) ?_
-      refine Entails.trans (Carbon.sepConj_mono_right _ (Carbon.sepConj_elim_right _ _)) ?_
-      sep_rw [hs90]; sep_cancel; exact Carbon.Entails.rfl) ?_
+      refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
+      refine Entails.trans (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_elim_right _ _)) ?_
+      sep_rw [hs90]; sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine step_inv_l4_setup hsp5 hspF_al hspF_va hv16_5
     fun rb6 hsp6 hx29_6 hx8_6 hx9_6 hx10_6 hx24_6 ⟨hx20_6, hx23_6, hx26_6⟩ hv0_6 hv1_6 hv7_6 => ?_
   have hp1_sz : (neonInvNttStage16 2 127 true dot).1.size = 256 :=
@@ -341,7 +341,7 @@ theorem step_decaps_decrypt_msg {onExit : ProcessOutcome → Prop}
         ptsTo (spF + 0x6750#64) .full vBs ∗ ptsToUninit (spF + 0x7770#64) 0x800 ∗ R))
     (by
       rw [hsp7]
-      refine Entails.trans (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _ (Carbon.sepConj_elim_right _ _))) ?_
+      refine Entails.trans (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_elim_right _ _))) ?_
       sep_rw [hs930_split]; sep_rw [hs990_slots]; sep_frame) ?_
   refine dec1VUnrolled_spec onExit pl dot hdot_bnd.1 rb7 _ post
     (by rw [hsp7]; exact hspF_al)
@@ -359,8 +359,8 @@ theorem step_decaps_decrypt_msg {onExit : ProcessOutcome → Prop}
       (StackBelow spF 1136 ∗ ptsToUninit (spF + 0x38e0#64) 512 ∗
         ptsTo (spF + 0x6f50#64) .full (poly16Bytes (neonInvNttMontgomery16 dot)) ∗ _))
     (by
-      refine Entails.trans (Carbon.sepConj_elim_right _ _) ?_
-      sep_rw [hinv_slots]; sep_rw [hs38]; sep_cancel; exact Carbon.Entails.rfl) ?_
+      refine Entails.trans (AtomSep.sepConj_elim_right _ _) ?_
+      sep_rw [hinv_slots]; sep_rw [hs38]; sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine call_memcpy_demote hpl hcode 0x37fc 512 (by decide +kernel) (hpl.veneer_decaps 0x37fc)
     (by decide +kernel) hsp8 hspF_al hx0_8 hx1_8 (by rw [hx2_8]; rfl)
     (poly16Bytes_length _)
@@ -370,7 +370,7 @@ theorem step_decaps_decrypt_msg {onExit : ProcessOutcome → Prop}
     (P' := Kyber1024LoadedCtx pl ∗ (regsOwn rb9 ∗
       ptsToU128 (spF + 0x990#64) .full (dup8x16 20159#16) ∗
       ptsToU128 (spF + 0x9e0#64) .full (dup8x16 3329#16) ∗ _))
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine step_w_pre (hcs9.sp_eq.trans hsp8) hspF_al
     fun rb10 hsp10 hx29_10 hx8_10 hw9_10 hw10_10 hx11_10 hx19_10 ⟨hx20_10, hx23_10, hx24_10, hx26_10⟩
         hv5_10 hv6_10 hv7_10 hv16_10 => ?_
@@ -415,34 +415,34 @@ theorem step_decaps_decrypt_msg {onExit : ProcessOutcome → Prop}
   have hsp11 : rb11.sp = spF := hp11.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans hsp10
   rw [← hv_slots, ← ptsTo_poly16Bytes_eq_polyVecSlots (spF + 0x38e0#64) .full wOut]
   refine reaches_demote_ptsTo (addr := spF + 0x6750#64) (bs := vBs) (n := 512)
-    hv_len (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    hv_len (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   -- 9. +0x38a4 .. +0x38e4: 2x memcpy (38e0 -> 6f50 -> 38e0)
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ (regsOwn rb11 ∗ _))
     (by
-      refine Entails.trans (Carbon.sepConj_mono_right _ (Carbon.sepConj_elim_right _ _)) ?_
-      sep_cancel; exact Carbon.Entails.rfl) ?_
+      refine Entails.trans (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_elim_right _ _)) ?_
+      sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine step_w_copy0 hsp11
     fun rb12 hsp12 hx29_12 hx0_12 hx1_12 hx2_12 hx19_12 hx21_12 ⟨hx20_12, hx23_12, hx24_12, hx26_12⟩ => ?_
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ regsOwn rb12 ∗
       (StackBelow spF 1136 ∗ ptsToUninit (spF + 0x6f50#64) 512 ∗
         ptsTo (spF + 0x38e0#64) .full (poly16Bytes wOut) ∗ _))
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine call_memcpy_demote hpl hcode 0x38c8 512 (by decide +kernel) (hpl.veneer_decaps 0x38c8)
     (by decide +kernel) hsp12 hspF_al hx0_12 hx1_12 (by rw [hx2_12]; rfl)
     (poly16Bytes_length wOut)
     (sp_off_va hspF_va 0x6f50 512 (by decide)) (sp_off_va hspF_va 0x38e0 512 (by decide))
     fun rb13 hcs13 => ?_
   refine Reaches.mono_pre (P' := Kyber1024LoadedCtx pl ∗ (regsOwn rb13 ∗ _))
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine step_w_copy1 (hcs13.sp_eq.trans hsp12)
     fun rb14 hsp14 hx29_14 hx0_14 hx1_14 hx2_14 ⟨hx19_14, hx20_14, hx21_14, hx23_14, hx24_14, hx26_14⟩ => ?_
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ regsOwn rb14 ∗
       (StackBelow spF 1136 ∗ ptsToUninit (spF + 0x38e0#64) 512 ∗
         ptsTo (spF + 0x6f50#64) .full (poly16Bytes wOut) ∗ _))
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine call_memcpy_demote hpl hcode 0x38e0 512 (by decide +kernel) (hpl.veneer_decaps 0x38e0)
     (by decide +kernel) hsp14 hspF_al hx0_14 hx1_14 (by rw [hx2_14]; rfl)
     (poly16Bytes_length wOut)
@@ -452,7 +452,7 @@ theorem step_decaps_decrypt_msg {onExit : ProcessOutcome → Prop}
   have hs6f50_split := uninit_split_at spF 0x6f50 32 480
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ regsOwn rb15 ∗ ptsToUninit (spF + 0x6f50#64) 32 ∗ _)
-    (by sep_rw [hs6f50_split]; sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_rw [hs6f50_split]; sep_cancel; exact AtomSep.Entails.rfl) ?_
   refine step_ser1_setup (hcs15.sp_eq.trans hsp14) hspF_al hspF_va
     (hcs15.x19_eq.trans (hx19_14.trans (hcs13.x19_eq.trans hx19_12)))
     (hcs15.x21_eq.trans (hx21_14.trans (hcs13.x21_eq.trans hx21_12)))
@@ -461,7 +461,7 @@ theorem step_decaps_decrypt_msg {onExit : ProcessOutcome → Prop}
   refine Reaches.mono_pre
     (P' := Kyber1024LoadedCtx pl ∗ (regsOwn rb16 ∗
       ptsTo (spF + 0x38e0#64) .full (poly16Bytes wOut) ∗ ptsToUninit (spF + 0x6f50#64) 32 ∗ _))
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   have hw_poly : bytesToPoly16 (poly16Bytes wOut) = wOut := bytesToPoly16_poly16Bytes hw_bnd.1
   refine dec_ser1_loop_3918 hcode (poly16Bytes_length wOut)
     (polySub_canonical _ _).1 (show (1664 : Int) < 3329 by decide)
@@ -469,7 +469,7 @@ theorem step_decaps_decrypt_msg {onExit : ProcessOutcome → Prop}
     hx8_16 hx9_16 hx19_16 hv0_16 hv1_16 hv2_16 hv3_16
     fun rbOut ⟨_, _, _, _, _, _, _, _, hrbOut⟩ => ?_
   refine reaches_demote_ptsTo (addr := spF + 0x38e0#64) (bs := poly16Bytes wOut) (n := 512)
-    (poly16Bytes_length wOut) (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (poly16Bytes_length wOut) (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   have hsp_out : rbOut.sp = spF := by subst hrbOut; exact hsp16
   have hx29_out : rbOut.x29 = spF + 0x8830#64 := by
     subst hrbOut

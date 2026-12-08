@@ -11,6 +11,7 @@ module
 
 meta import LibsignalBinary.Proofs.Common.RflKernel
 public import BugInjection.Mutants.Synthetic.Bug04.Witness
+public import BugInjection.Proofs.Binary.NodesShiftReadyCommon
 public import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLift
 public import BugInjection.Proofs.Spec.SyntheticKeepOpk.RecvNoCollision.CleanGhost
 public import BugInjection.Proofs.Spec.SyntheticKeepOpk.RecvNoCollision.DagData
@@ -186,366 +187,22 @@ open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftSafe
    strictShiftSafe_randTerm strictShiftSafe_sym strictShiftSafe_to_shiftSafe
    strictShiftSafe_trunc)
 open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftMemo
-  (ShiftMemoTermOk shiftExtraLeavesKg storedSecretsKg_decomp trStateProxyRoots_shiftLocalTR)
+  (ShiftMemoTermOk shiftExtraLeavesKg shiftPqxdhSerNameBytes storedSecretsKg_decomp
+   trStateProxyRoots_shiftLocalTR)
+open BugInjection.Proofs.Binary.NodesShiftReadyCommon
+  (ShiftBaseOk DhSkIn ShiftTermReady shiftBaseOk_of_shiftMemoTermOk shiftTermReady_mono
+   shiftTermReady_rand shiftTermReady_rand_32 shiftTermReady_lit shiftTermReady_concat
+   shiftTermReady_dhPk shiftTermReady_dh_dhPk shiftTermReady_kdf shiftTermReady_sym
+   shiftTermReady_trunc shiftTermReady_kemPk_16 shiftTermReady_kemEncap shiftTermReady_trWire
+   shiftTermReady_spqrInit shiftTermReady_spqrChainKey shiftTermReady_spqrSend
+   shiftTermReady_spqrRecvSt shiftTermReady_concatPrefixes shiftTermReady_bool_ser
+   shiftTermReady_uint32_ser shiftTermReady_slowNat_ser shiftTermReady_slowString_ser
+   shiftTermReady_recvTailTerm dhSkSubterms_concatPrefixes_nil
+   gamma'_rand_local serialize_pqxdh_memo_all_local)
 
 attribute [local irreducible] ev
 
-/-! ## 1. Structural `ShiftTermReady` Combinators (Zero `NoDhFlip`) -/
-
-/-- The 4 `ShiftLiftGamma.gamma'_memo_shiftTerm` preconditions (`DhNormalized`, `NoOpaqueInDh`,
-`StrictShiftSafe`, `NoRand11_17`) without `NoDhFlip`. -/
-@[expose] def ShiftBaseOk (t : Bytes) : Prop :=
-  DhNormalized t ∧ NoOpaqueInDh t ∧ StrictShiftSafe t ∧ NoRand11_17 t
-
-/-- Every DH secret subterm `b ∈ dhSkSubterms t` satisfies `P b`. -/
-@[expose] def DhSkIn (P : Bytes → Prop) (t : Bytes) : Prop :=
-  ∀ b ∈ dhSkSubterms t, P b
-
-/-- Combined readiness invariant for lifting `t` through `ShiftLiftGamma.gamma'_memo_shiftTerm`. -/
-@[expose] def ShiftTermReady (P : Bytes → Prop) (t : Bytes) : Prop :=
-  ShiftBaseOk t ∧ DhSkIn P t
-
-theorem shiftTermReady_mono {P Q : Bytes → Prop} {t : Bytes}
-    (hPQ : ∀ b, P b → Q b) (ht : ShiftTermReady P t) : ShiftTermReady Q t :=
-  ⟨ht.1, fun b hb => hPQ b (ht.2 b hb)⟩
-
-theorem shiftBaseOk_of_shiftMemoTermOk {L₀ Δ : Nat} {t : Bytes}
-    (h : ShiftMemoTermOk L₀ Δ t) : ShiftBaseOk t :=
-  ⟨h.1, h.2.1, h.2.2.2.1, h.2.2.2.2⟩
-
-theorem shiftTermReady_rand {P : Bytes → Prop} {ts sz : Nat}
-    (hs : sz = 0 ∨ ¬ ((ts = 11 ∨ ts = 16 ∨ ts = 17) ∧ sz = 64))
-    (hn11 : ¬ ((ts = 11 ∨ ts = 17) ∧ sz = 64)) :
-    ShiftTermReady P (randTerm ts sz) :=
-  ⟨⟨dhNormalized_randTerm ts sz, noOpaqueInDh_randTerm ts sz,
-    strictShiftSafe_randTerm hs, (noRand11_17_randTerm ts sz).mpr hn11⟩,
-   fun _ hb => by rw [show randTerm ts sz = ({ timestamp := ts, size := sz } : DY.Random.Random Bytes).pack from rfl,
-     dhSkSubterms_rand] at hb; cases hb⟩
-
-theorem shiftTermReady_rand_32 {P : Bytes → Prop} (ts : Nat) :
-    ShiftTermReady P (randTerm ts 32) :=
-  shiftTermReady_rand (Or.inr (by omega)) (by omega)
-
-theorem shiftTermReady_lit {P : Bytes → Prop} (ba : ByteArray) :
-    ShiftTermReady P (DY.Literal.literalToBytes ba) :=
-  ⟨⟨dhNormalized_lit ba, noOpaqueInDh_lit ba, strictShiftSafe_lit ba, noRand11_17_lit ba⟩,
-   fun _ hb => by rw [show DY.Literal.literalToBytes ba = ({ lit := ba } : DY.Literal.Literal.SubF Bytes).pack from rfl,
-     dhSkSubterms_lit] at hb; cases hb⟩
-
-theorem shiftTermReady_concat {P : Bytes → Prop} {a b : Bytes}
-    (ha : ShiftTermReady P a) (hb : ShiftTermReady P b) :
-    ShiftTermReady P (DY.Concat.concat a b) :=
-  ⟨⟨dhNormalized_concat.mpr ⟨ha.1.1, hb.1.1⟩,
-    noOpaqueInDh_concat.mpr ⟨ha.1.2.1, hb.1.2.1⟩,
-    strictShiftSafe_concat.mpr ⟨ha.1.2.2.1, hb.1.2.2.1⟩,
-    noRand11_17_concat.mpr ⟨ha.1.2.2.2, hb.1.2.2.2⟩⟩,
-   fun u hu => by
-     rw [dhSkSubterms_concat, List.mem_append] at hu
-     rcases hu with h1 | h2
-     · exact ha.2 u h1
-     · exact hb.2 u h2⟩
-
-theorem shiftTermReady_dhPk {P : Bytes → Prop} {s : Bytes} (hs : ShiftTermReady P s) :
-    ShiftTermReady P (dhPk s) :=
-  ⟨⟨dhNormalized_dhPk.mpr hs.1.1,
-    noOpaqueInDh_dhPk.mpr hs.1.2.1,
-    strictShiftSafe_dhPk.mpr hs.1.2.2.1,
-    noRand11_17_dhPk.mpr hs.1.2.2.2⟩,
-   fun u hu => by rw [dhSkSubterms_dhPk] at hu; exact hs.2 u hu⟩
-
-theorem shiftTermReady_dh_dhPk {P : Bytes → Prop} {a b : Bytes}
-    (ha : ShiftTermReady P a) (hb : ShiftTermReady P b)
-    (hta : Transparent a) (htb : Transparent b)
-    (hPa : P a) (hPb : P b) :
-    ShiftTermReady P (DY.DiffieHellman.dh (dhPk a) b) := by
-  refine ⟨⟨dhNormalized_dh (dhNormalized_dhPk.mpr ha.1.1) hb.1.1,
-    noOpaqueInDh_dh (noOpaqueInDh_dhPk.mpr ha.1.2.1) hb.1.2.1 (fun s hs => ?_),
-    strictShiftSafe_dh (strictShiftSafe_dhPk.mpr ha.1.2.2.1) hb.1.2.2.1,
-    noRand11_17_dh (noRand11_17_dhPk.mpr ha.1.2.2.2) hb.1.2.2.2⟩, ?_⟩
-  · have hseq : s = a := (congrArg DY.DiffieHellman.DhPk.SubF.sk (DY.BytesView.pack_inj.mp hs)).symm
-    exact ⟨hseq ▸ hta, htb⟩
-  · intro u hu
-    simp only [DY.DiffieHellman.dh, DY.DiffieHellman.CanDH.dh,
-      DY.DiffieHellman.dhPk, DY.DiffieHellman.CanDH.dhPk, DY.BytesView.view_pack] at hu
-    split at hu
-    · rw [dhSkSubterms_dh_pack] at hu
-      dsimp only at hu
-      rw [DY.BytesView.view_pack] at hu
-      simp only [List.cons_append, List.nil_append, List.mem_cons, List.mem_append] at hu
-      rcases hu with rfl | h1 | h2
-      · exact hPb
-      · change u ∈ dhSkSubterms (dhPk a) at h1
-        rw [dhSkSubterms_dhPk] at h1; exact ha.2 u h1
-      · exact hb.2 u h2
-    · rw [dhSkSubterms_dh_pack] at hu
-      dsimp only at hu
-      rw [DY.BytesView.view_pack] at hu
-      simp only [List.cons_append, List.nil_append, List.mem_cons, List.mem_append] at hu
-      rcases hu with rfl | h1 | h2
-      · exact hPa
-      · change u ∈ dhSkSubterms (dhPk b) at h1
-        rw [dhSkSubterms_dhPk] at h1; exact hb.2 u h1
-      · exact ha.2 u h2
-
-theorem shiftTermReady_kdf {P : Bytes → Prop} {a b : Bytes}
-    (ha : ShiftTermReady P a) (hb : ShiftTermReady P b) :
-    ShiftTermReady P (DY.KdfExtract.kdfExtract a b) :=
-  ⟨⟨dhNormalized_kdf.mpr ⟨ha.1.1, hb.1.1⟩,
-    noOpaqueInDh_kdf.mpr ⟨ha.1.2.1, hb.1.2.1⟩,
-    strictShiftSafe_kdf.mpr ⟨ha.1.2.2.1, hb.1.2.2.1⟩,
-    noRand11_17_kdf.mpr ⟨ha.1.2.2.2, hb.1.2.2.2⟩⟩,
-   fun u hu => by
-     rw [dhSkSubterms_kdf, List.mem_append] at hu
-     rcases hu with h1 | h2
-     · exact ha.2 u h1
-     · exact hb.2 u h2⟩
-
-theorem shiftTermReady_sym {P : Bytes → Prop} {k iv m : Bytes}
-    (hk : ShiftTermReady P k) (hiv : ShiftTermReady P iv) (hm : ShiftTermReady P m) :
-    ShiftTermReady P (DY.SymEnc.symEnc k iv m) :=
-  ⟨⟨dhNormalized_sym.mpr ⟨hk.1.1, hiv.1.1, hm.1.1⟩,
-    noOpaqueInDh_sym.mpr ⟨hk.1.2.1, hiv.1.2.1, hm.1.2.1⟩,
-    strictShiftSafe_sym.mpr ⟨hk.1.2.2.1, hiv.1.2.2.1, hm.1.2.2.1⟩,
-    noRand11_17_sym.mpr ⟨hk.1.2.2.2, hiv.1.2.2.2, hm.1.2.2.2⟩⟩,
-   fun u hu => by
-     rw [dhSkSubterms_sym, List.mem_append, List.mem_append] at hu
-     rcases hu with (h1 | h2) | h3
-     · exact hk.2 u h1
-     · exact hiv.2 u h2
-     · exact hm.2 u h3⟩
-
-theorem shiftTermReady_trunc {P : Bytes → Prop} {a : Bytes} (ha : ShiftTermReady P a) :
-    ShiftTermReady P (DY.Trunc.trunc8 a) :=
-  ⟨⟨dhNormalized_trunc.mpr ha.1.1,
-    noOpaqueInDh_trunc.mpr ha.1.2.1,
-    strictShiftSafe_trunc.mpr ha.1.2.2.1,
-    noRand11_17_trunc.mpr ha.1.2.2.2⟩,
-   fun u hu => by rw [dhSkSubterms_trunc] at hu; exact ha.2 u hu⟩
-
-theorem shiftTermReady_kemPk_16 {P : Bytes → Prop} :
-    ShiftTermReady P (kemPk (randTerm 16 64)) :=
-  ⟨⟨dhNormalized_kemPk.mpr (dhNormalized_randTerm 16 64),
-    noOpaqueInDh_kemPk.mpr (noOpaqueInDh_randTerm 16 64),
-    strictShiftSafe_kemPk_16,
-    noRand11_17_kemPk.mpr ((noRand11_17_randTerm 16 64).mpr (by omega))⟩,
-   fun _ hu => by
-     rw [dhSkSubterms_kemPk,
-       show randTerm 16 64 = ({ timestamp := 16, size := 64 } : DY.Random.Random Bytes).pack from rfl,
-       dhSkSubterms_rand] at hu
-     cases hu⟩
-
-theorem shiftTermReady_kemEncap {P : Bytes → Prop} {pk e : Bytes}
-    (hpk : ShiftTermReady P pk) (he : ShiftTermReady P e) :
-    ShiftTermReady P (kemEncap pk e).1 ∧ ShiftTermReady P (kemEncap pk e).2 :=
-  ⟨⟨⟨(dhNormalized_kemEncap (x := { pk, entropy := e })).mpr ⟨hpk.1.1, he.1.1⟩,
-     (noOpaqueInDh_kemEncap (x := { pk, entropy := e })).mpr ⟨hpk.1.2.1, he.1.2.1⟩,
-     strictShiftSafe_kemEncap hpk.1.2.2.1 he.1.2.2.1,
-     (noRand11_17_kemEncap (x := { pk, entropy := e })).mpr ⟨hpk.1.2.2.2, he.1.2.2.2⟩⟩,
-    fun u hu => by
-      have h := dhSkSubterms_kemEncap { pk, entropy := e }
-      change dhSkSubterms (kemEncap pk e).1 = _ at h
-      rw [h, List.mem_append] at hu
-      rcases hu with h1 | h2
-      · exact hpk.2 u h1
-      · exact he.2 u h2⟩,
-   ⟨⟨(dhNormalized_kemSS (x := { pk, entropy := e })).mpr ⟨hpk.1.1, he.1.1⟩,
-     (noOpaqueInDh_kemSS (x := { pk, entropy := e })).mpr ⟨hpk.1.2.1, he.1.2.1⟩,
-     strictShiftSafe_kemSS hpk.1.2.2.1 he.1.2.2.1,
-     (noRand11_17_kemSS (x := { pk, entropy := e })).mpr ⟨hpk.1.2.2.2, he.1.2.2.2⟩⟩,
-    fun u hu => by
-      have h := dhSkSubterms_kemSS { pk, entropy := e }
-      change dhSkSubterms (kemEncap pk e).2 = _ at h
-      rw [h, List.mem_append] at hu
-      rcases hu with h1 | h2
-      · exact hpk.2 u h1
-      · exact he.2 u h2⟩⟩
-
-theorem shiftTermReady_trWire {P : Bytes → Prop} {v : UInt8} {rk : Bytes} {c pc : UInt32}
-    {ct pq : Bytes} {ev : DY.TrWire.EncodingVariation}
-    (hrk : ShiftTermReady P rk) (hct : ShiftTermReady P ct) (hpq : ShiftTermReady P pq) :
-    ShiftTermReady P (DY.TrWire.trWireMsg v rk c pc ct pq ev) := by
-  let x : DY.TrWire.TrWireMsg.SubF Bytes :=
-    { version := v, senderRatchetKey := rk, counter := c,
-      previousCounter := pc, ciphertext := ct, pqRatchet := pq, encodingVariation := ev }
-  change ShiftTermReady P x.pack
-  refine ⟨⟨dhNormalized_trWire.mpr ⟨hrk.1.1, hct.1.1, hpq.1.1⟩,
-    noOpaqueInDh_trWire.mpr ⟨hrk.1.2.1, hct.1.2.1, hpq.1.2.1⟩,
-    fun i ks g => (shiftSafe_trWire i ks g).mpr
-      ⟨hrk.1.2.2.1 i ks g, hct.1.2.2.1 i ks g, hpq.1.2.2.1 i ks g⟩,
-    noRand11_17_trWire.mpr ⟨hrk.1.2.2.2, hct.1.2.2.2, hpq.1.2.2.2⟩⟩,
-   fun u hu => ?_⟩
-  rw [dhSkSubterms_trWire x, List.mem_append, List.mem_append] at hu
-  rcases hu with (h1 | h2) | h3
-  · exact hrk.2 u h1
-  · exact hct.2 u h2
-  · exact hpq.2 u h3
-
-theorem shiftTermReady_spqrInit {P : Bytes → Prop} {ak params : Bytes}
-    (hak : ShiftTermReady P ak) (hp : ShiftTermReady P params) :
-    ShiftTermReady P (spqrInit ak params) := by
-  let x : DY.Spqr.InitState.SubF Bytes := { authKey := ak, params }
-  change ShiftTermReady P x.pack
-  refine ⟨⟨dhNormalized_spqrInit.mpr ⟨hak.1.1, hp.1.1⟩,
-    noOpaqueInDh_spqrInit.mpr ⟨hak.1.2.1, hp.1.2.1⟩,
-    fun i ks g => (shiftSafe_spqrInit i ks g).mpr ⟨hak.1.2.2.1 i ks g, hp.1.2.2.1 i ks g⟩,
-    noRand11_17_spqrInit.mpr ⟨hak.1.2.2.2, hp.1.2.2.2⟩⟩,
-   fun u hu => ?_⟩
-  rw [dhSkSubterms_spqrInit x, List.mem_append] at hu
-  rcases hu with h1 | h2
-  · exact hak.2 u h1
-  · exact hp.2 u h2
-
-theorem shiftTermReady_spqrChainKey {P : Bytes → Prop} {ak params idx : Bytes}
-    (hak : ShiftTermReady P ak) (hp : ShiftTermReady P params) (hi : ShiftTermReady P idx) :
-    ShiftTermReady P (DY.Spqr.spqrChainKey ak params idx) := by
-  let x : DY.Spqr.ChainKey.SubF Bytes := { authKey := ak, params, idx }
-  change ShiftTermReady P x.pack
-  refine ⟨⟨dhNormalized_spqrChainKey.mpr ⟨hak.1.1, hp.1.1, hi.1.1⟩,
-    noOpaqueInDh_spqrChainKey.mpr ⟨hak.1.2.1, hp.1.2.1, hi.1.2.1⟩,
-    fun i ks g => (shiftSafe_spqrChainKey i ks g).mpr
-      ⟨hak.1.2.2.1 i ks g, hp.1.2.2.1 i ks g, hi.1.2.2.1 i ks g⟩,
-    noRand11_17_spqrChainKey.mpr ⟨hak.1.2.2.2, hp.1.2.2.2, hi.1.2.2.2⟩⟩,
-   fun u hu => ?_⟩
-  rw [dhSkSubterms_spqrChainKey x, List.mem_append, List.mem_append] at hu
-  rcases hu with (h1 | h2) | h3
-  · exact hak.2 u h1
-  · exact hp.2 u h2
-  · exact hi.2 u h3
-
-theorem shiftTermReady_spqrSend {P : Bytes → Prop} {st coins : Bytes}
-    (hst : ShiftTermReady P st) (hc : ShiftTermReady P coins) :
-    ShiftTermReady P (spqrSend st coins).1 ∧
-    ShiftTermReady P (spqrSend st coins).2.1 ∧
-    ShiftTermReady P (spqrSend st coins).2.2 := by
-  unfold DY.Spqr.spqrSend; dsimp only
-  have h1 : ShiftTermReady P ({ st, coins } : DY.Spqr.SendState.SubF Bytes).pack :=
-    ⟨⟨dhNormalized_spqrSendSt.mpr ⟨hst.1.1, hc.1.1⟩,
-      noOpaqueInDh_spqrSendSt.mpr ⟨hst.1.2.1, hc.1.2.1⟩,
-      fun i ks g => (shiftSafe_spqrSendSt i ks g).mpr ⟨hst.1.2.2.1 i ks g, hc.1.2.2.1 i ks g⟩,
-      noRand11_17_spqrSendSt.mpr ⟨hst.1.2.2.2, hc.1.2.2.2⟩⟩,
-     fun u hu => by
-       rw [dhSkSubterms_spqrSendSt, List.mem_append] at hu
-       rcases hu with h | h
-       · exact hst.2 u h
-       · exact hc.2 u h⟩
-  have h3 : ShiftTermReady P ({ st, coins } : DY.Spqr.SendMsg.SubF Bytes).pack :=
-    ⟨⟨dhNormalized_spqrSendMsg.mpr ⟨hst.1.1, hc.1.1⟩,
-      noOpaqueInDh_spqrSendMsg.mpr ⟨hst.1.2.1, hc.1.2.1⟩,
-      fun i ks g => (shiftSafe_spqrSendMsg i ks g).mpr ⟨hst.1.2.2.1 i ks g, hc.1.2.2.1 i ks g⟩,
-      noRand11_17_spqrSendMsg.mpr ⟨hst.1.2.2.2, hc.1.2.2.2⟩⟩,
-     fun u hu => by
-       rw [dhSkSubterms_spqrSendMsg, List.mem_append] at hu
-       rcases hu with h | h
-       · exact hst.2 u h
-       · exact hc.2 u h⟩
-  split
-  · next authKey params hview =>
-    refine ⟨h1, ?_, h3⟩
-    have hp := DY.Bytes.pack_view? DY.Spqr.InitState.SubF st
-    rw [hview] at hp
-    rw [← hp] at hst
-    have hak : ShiftTermReady P authKey :=
-      ⟨⟨(dhNormalized_spqrInit.mp hst.1.1).1,
-        (noOpaqueInDh_spqrInit.mp hst.1.2.1).1,
-        fun i ks g => ((shiftSafe_spqrInit i ks g).mp (hst.1.2.2.1 i ks g)).1,
-        (noRand11_17_spqrInit.mp hst.1.2.2.2).1⟩,
-       fun u hu => hst.2 u (by rw [dhSkSubterms_spqrInit]; exact List.mem_append_left _ hu)⟩
-    have hpar : ShiftTermReady P params :=
-      ⟨⟨(dhNormalized_spqrInit.mp hst.1.1).2,
-        (noOpaqueInDh_spqrInit.mp hst.1.2.1).2,
-        fun i ks g => ((shiftSafe_spqrInit i ks g).mp (hst.1.2.2.1 i ks g)).2,
-        (noRand11_17_spqrInit.mp hst.1.2.2.2).2⟩,
-       fun u hu => hst.2 u (by rw [dhSkSubterms_spqrInit]; exact List.mem_append_right _ hu)⟩
-    refine shiftTermReady_spqrChainKey hak hpar ?_
-    cases DY.Spqr.spqrParamsDir? params with
-    | none => exact shiftTermReady_lit _
-    | some d => cases d <;> exact shiftTermReady_lit _
-  · refine ⟨h1, ?_, h3⟩
-    exact ⟨⟨dhNormalized_spqrSendKey.mpr ⟨hst.1.1, hc.1.1⟩,
-      noOpaqueInDh_spqrSendKey.mpr ⟨hst.1.2.1, hc.1.2.1⟩,
-      fun i ks g => (shiftSafe_spqrSendKey i ks g).mpr ⟨hst.1.2.2.1 i ks g, hc.1.2.2.1 i ks g⟩,
-      noRand11_17_spqrSendKey.mpr ⟨hst.1.2.2.2, hc.1.2.2.2⟩⟩,
-     fun u hu => by
-       rw [dhSkSubterms_spqrSendKey, List.mem_append] at hu
-       rcases hu with h | h
-       · exact hst.2 u h
-       · exact hc.2 u h⟩
-
-theorem shiftTermReady_spqrRecvSt {P : Bytes → Prop} {st msg : Bytes}
-    (hst : ShiftTermReady P st) (hmsg : ShiftTermReady P msg) :
-    ShiftTermReady P ({ st, msg } : DY.Spqr.RecvState.SubF Bytes).pack :=
-  ⟨⟨dhNormalized_spqrRecvSt.mpr ⟨hst.1.1, hmsg.1.1⟩,
-    noOpaqueInDh_spqrRecvSt.mpr ⟨hst.1.2.1, hmsg.1.2.1⟩,
-    fun i ks g => (shiftSafe_spqrRecvSt i ks g).mpr ⟨hst.1.2.2.1 i ks g, hmsg.1.2.2.1 i ks g⟩,
-    noRand11_17_spqrRecvSt.mpr ⟨hst.1.2.2.2, hmsg.1.2.2.2⟩⟩,
-   fun u hu => by
-     rw [dhSkSubterms_spqrRecvSt, List.mem_append] at hu
-     rcases hu with h | h
-     · exact hst.2 u h
-     · exact hmsg.2 u h⟩
-
-theorem shiftTermReady_concatPrefixes {P : Bytes → Prop} :
-    ∀ (ps : List Bytes) {tail : Bytes},
-      (∀ p ∈ ps, ShiftTermReady P p) →
-      ShiftTermReady P tail →
-      ShiftTermReady P (_root_.Comparse.concatPrefixes ps tail)
-  | [], _, _, htail => by rw [concatPrefixes_nil]; exact htail
-  | p :: ps, tail, hps, htail => by
-    rw [concatPrefixes_cons]
-    exact shiftTermReady_concat (hps p List.mem_cons_self)
-      (shiftTermReady_concatPrefixes ps (fun q hq => hps q (List.mem_cons_of_mem _ hq)) htail)
-
-theorem shiftTermReady_bool_ser {P : Bytes → Prop} (b : Bool) :
-    ∀ u ∈ (_root_.Comparse.NonExtensibleMessageFormat.bool (Bytes := Bytes)).serialize b,
-      ShiftTermReady P u := by
-  obtain ⟨ba, _, hser⟩ := bool_serialize_singleton b
-  rw [hser]; intro u hu; rw [List.mem_singleton] at hu; subst hu
-  exact shiftTermReady_lit ba
-
-theorem shiftTermReady_uint32_ser {P : Bytes → Prop} (x : UInt32) :
-    ∀ u ∈ (_root_.Comparse.NonExtensibleMessageFormat.uint32 (Bytes := Bytes)).serialize x,
-      ShiftTermReady P u := by
-  obtain ⟨ba, _, hser⟩ := uint32_serialize_singleton x
-  rw [hser]; intro u hu; rw [List.mem_singleton] at hu; subst hu
-  exact shiftTermReady_lit ba
-
-theorem shiftTermReady_slowNat_ser {P : Bytes → Prop} :
-    ∀ (n : Nat),
-      ∀ u ∈ (_root_.Comparse.NonExtensibleMessageFormat.slowNat (Bytes := Bytes)).serialize n,
-        ShiftTermReady P u
-  | 0, u, hu => by rw [slowNat_serialize_zero] at hu; exact shiftTermReady_bool_ser false u hu
-  | n + 1, u, hu => by
-    rw [slowNat_serialize_succ, List.mem_append] at hu
-    rcases hu with h | h
-    · exact shiftTermReady_bool_ser true u h
-    · exact shiftTermReady_slowNat_ser n u h
-
-theorem shiftTermReady_slowString_ser {P : Bytes → Prop} (s : String) :
-    ∀ u ∈ (_root_.Comparse.NonExtensibleMessageFormat.slowString (Bytes := Bytes)).serialize s,
-      ShiftTermReady P u := by
-  rw [slowString_serialize_eq]; intro u hu; rw [List.mem_append] at hu
-  rcases hu with h | h
-  · exact shiftTermReady_slowNat_ser s.utf8ByteSize u h
-  · rw [List.mem_singleton] at h; subst h; exact shiftTermReady_lit s.toUTF8
-
-theorem shiftTermReady_recvTailTerm {P : Bytes → Prop} (c : RecvChain) :
-    ShiftTermReady P (recvTailTerm c) := by
-  unfold recvTailTerm
-  refine shiftTermReady_concatPrefixes _ (fun u hu => ?_) (shiftTermReady_lit ByteArray.empty)
-  rcases List.mem_append.mp hu with h | h
-  · exact shiftTermReady_uint32_ser c.index u h
-  · exact shiftTermReady_slowNat_ser c.rIdx u h
-
-theorem dhSkSubterms_concatPrefixes_nil :
-    ∀ (ps : List Bytes) {tail : Bytes},
-      (∀ p ∈ ps, dhSkSubterms p = []) →
-      dhSkSubterms tail = [] →
-      dhSkSubterms (_root_.Comparse.concatPrefixes ps tail) = []
-  | [], _, _, htail => by rw [concatPrefixes_nil]; exact htail
-  | p :: ps, tail, hps, htail => by
-    rw [concatPrefixes_cons, dhSkSubterms_concat, hps p List.mem_cons_self,
-      dhSkSubterms_concatPrefixes_nil ps (fun q hq => hps q (List.mem_cons_of_mem _ hq)) htail]
-    rfl
+/-! ## 1. `KeepOpk`-Specific `dhSkSubterms_storedSecretsOpk` -/
 
 theorem dhSkSubterms_storedSecretsOpk :
     ∀ t ∈ storedSecretsOpk, dhSkSubterms t = [] := by
@@ -816,72 +473,6 @@ theorem safeEntryKg_of_shiftTermReady
 
 /-! ## 3. `PQXDHState` Extra-Leaf Serialization Decomposition -/
 
-private theorem concatPrefixes_memo_all_kg (interp : ExternInterpretation)
-    (S : OpaqueSymbolSemantics) (g : Ghost) :
-    ∀ (ps : List Bytes) (tail : Bytes),
-      (∀ p ∈ ps, ∃ v : ByteArray, p = DY.Literal.literalToBytes v ∧ 0 < v.size ∧ v.size < 8) →
-      ∀ x ∈ (gamma' interp S g (_root_.Comparse.concatPrefixes ps tail)).memo,
-        x ∈ (gamma' interp S g tail).memo ∨
-        (assumedInjectiveKg x.1 = false ∧
-          gamma interp S g tail <:+ x.2.2 ∧
-          (gamma interp S g tail).length < x.2.2.length) ∨
-        (assumedInjectiveKg x.1 = false ∧ x.2.2.length < 8)
-  | [], _, _, x, hx => by rw [concatPrefixes_nil] at hx; exact Or.inl hx
-  | p :: ps, tail, hps, x, hx => by
-    rw [concatPrefixes_cons] at hx
-    have hcat := ms_pack_concat interp S g ⟨p, _root_.Comparse.concatPrefixes ps tail⟩
-    change gamma' interp S g (DY.Concat.concat p (_root_.Comparse.concatPrefixes ps tail)) = _ at hcat
-    rw [hcat] at hx
-    simp only [DY.Libsignal.Composed.Refinement.gConcat0,
-      DY.Libsignal.Composed.Refinement.concretizeConcat, node,
-      List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hx
-    obtain ⟨v, hp_eq, hv_pos, hv_lt8⟩ := hps p List.mem_cons_self
-    have hps_tail := fun q hq => hps q (List.mem_cons_of_mem _ hq)
-    have hconcat_suf : ∀ qs : List Bytes,
-        gamma interp S g tail <:+ gamma interp S g (_root_.Comparse.concatPrefixes qs tail) := by
-      intro qs
-      induction qs with
-      | nil => rw [concatPrefixes_nil]
-      | cons q qs' ihq =>
-        rw [concatPrefixes_cons]
-        have hc := ms_pack_concat interp S g ⟨q, _root_.Comparse.concatPrefixes qs' tail⟩
-        change gamma' interp S g (DY.Concat.concat q _) = _ at hc
-        have hgb : gamma interp S g (DY.Concat.concat q (_root_.Comparse.concatPrefixes qs' tail)) =
-            gamma interp S g q ++ gamma interp S g (_root_.Comparse.concatPrefixes qs' tail) := by
-          unfold gamma; rw [hc]; rfl
-        rw [hgb]
-        exact ihq.trans (List.suffix_append _ _)
-    rcases hx with rfl | hxp | hxt
-    · refine Or.inr (Or.inl ⟨assumedInjectiveKg_concat _ _,
-        (hconcat_suf ps).trans (List.suffix_append _ _), ?_⟩)
-      have hp_len : 0 < (gamma' interp S g p).bytes.length := by
-        rw [hp_eq]
-        have hl := ms_pack_lit interp S g { lit := v }
-        change gamma' interp S g (DY.Literal.literalToBytes v) = _ at hl
-        rw [hl]
-        simp only [DY.Libsignal.Composed.Refinement.gLit0,
-          DY.Libsignal.Composed.Refinement.concretizeLit, node,
-          DY.Libsignal.Composed.Refinement.ofByteArray, List.length_map, Array.length_toList]
-        exact hv_pos
-      have hsuf_le := (hconcat_suf ps).length_le
-      rw [List.length_append]
-      change (gamma interp S g tail).length <
-        (gamma' interp S g p).bytes.length +
-          (gamma interp S g (_root_.Comparse.concatPrefixes ps tail)).length
-      omega
-    · rw [hp_eq] at hxp
-      have hl := ms_pack_lit interp S g { lit := v }
-      change gamma' interp S g (DY.Literal.literalToBytes v) = _ at hl
-      rw [hl] at hxp
-      simp only [DY.Libsignal.Composed.Refinement.gLit0,
-        DY.Libsignal.Composed.Refinement.concretizeLit, node,
-        List.flatMap_nil, List.mem_singleton] at hxp
-      subst hxp
-      refine Or.inr (Or.inr ⟨assumedInjectiveKg_lit { lit := v }, ?_⟩)
-      simp only [DY.Libsignal.Composed.Refinement.ofByteArray, List.length_map, Array.length_toList]
-      exact hv_lt8
-    · exact concatPrefixes_memo_all_kg interp S g ps tail hps_tail x hxt
-
 theorem serialize_pqxdh_extra_safeEntryKg
     {interp : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
     {extraLeaves : List (Nat × Nat × HwBytes)} {ptsN : List Bytes}
@@ -891,53 +482,20 @@ theorem serialize_pqxdh_extra_safeEntryKg
     (hmem : (ts, sz, g.σ ts sz) ∈ extraLeaves) :
     ∀ x ∈ (gamma' interp S g (DY.Comparse.serialize ls)).memo,
       SafeEntryKg extraLeaves ptsN x := by
-  have hbool : ∀ b : Bool, ∀ p ∈ (_root_.Comparse.NonExtensibleMessageFormat.bool (Bytes := Bytes)).serialize b,
-      ∃ v : ByteArray, p = DY.Literal.literalToBytes v ∧ 0 < v.size ∧ v.size < 8 := by
-    intro b p hp
-    obtain ⟨ba, hszb, hser⟩ := bool_serialize_singleton b
-    rw [hser, List.mem_singleton] at hp; subst hp
-    exact ⟨ba, rfl, by omega, by omega⟩
-  have hnat : ∀ n : Nat, ∀ p ∈ (_root_.Comparse.NonExtensibleMessageFormat.slowNat (Bytes := Bytes)).serialize n,
-      ∃ v : ByteArray, p = DY.Literal.literalToBytes v ∧ 0 < v.size ∧ v.size < 8 := by
-    intro n
-    induction n with
-    | zero => intro p hp; rw [slowNat_serialize_zero] at hp; exact hbool false p hp
-    | succ k ih =>
-      intro p hp; rw [slowNat_serialize_succ, List.mem_append] at hp
-      rcases hp with h | h
-      · exact hbool true p h
-      · exact ih p h
   intro x hx
-  rw [serialize_local_pqxdh_eq_bridge] at hx
-  have hps : ∀ p ∈ (_root_.Comparse.NonExtensibleMessageFormat.slowString (Bytes := Bytes)).serialize ls.participant ++
-        ((_root_.Comparse.NonExtensibleMessageFormat.bool (Bytes := Bytes)).serialize ls.state.kind.toBits.1 ++
-          (_root_.Comparse.NonExtensibleMessageFormat.bool (Bytes := Bytes)).serialize ls.state.kind.toBits.2),
-      ∃ v : ByteArray, p = DY.Literal.literalToBytes v ∧ 0 < v.size ∧ v.size < 8 := by
-    intro p hp
-    rw [slowString_serialize_eq] at hp
-    simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with (hn | rfl) | (hb1 | hb2)
-    · exact hnat _ p hn
-    · rcases hpart with h | h <;> rw [h]
-      · exact ⟨"alice".toUTF8, rfl, by rw [alice_utf8_sizes.2]; omega, by rw [alice_utf8_sizes.2]; omega⟩
-      · exact ⟨"bob".toUTF8, rfl, by rw [bob_utf8_sizes.2]; omega, by rw [bob_utf8_sizes.2]; omega⟩
-    · exact hbool _ p hb1
-    · exact hbool _ p hb2
   have hgam_sk : gamma' interp S g ls.state.sk = node (g.σ ts sz) (randTerm ts sz) (randTerm ts sz) [] := by
-    rw [hsk]
-    have hr := ms_pack_random interp S g ⟨ts, sz⟩
-    change gamma' interp S g (randTerm ts sz) = _ at hr
-    rw [hr]; simp [DY.Libsignal.Composed.Refinement.gRandom,
-      DY.Libsignal.Composed.Refinement.concretizeRandom, hsz, randTerm]
-  rcases concatPrefixes_memo_all_kg interp S g _ ls.state.sk hps x hx with h1 | h2 | h3
+    rw [hsk]; exact gamma'_rand_local interp S g hsz
+  rcases serialize_pqxdh_memo_all_local interp S g ls hpart hx with h1 | h2 | ⟨hai, hlen1 | hname⟩
   · rw [hgam_sk] at h1
-    simp only [node, List.flatMap_nil, List.mem_singleton] at h1
-    subst h1
+    simp only [node, List.flatMap_nil, List.mem_singleton] at h1; subst h1
     exact Or.inr (Or.inr (Or.inr ⟨(ts, sz, g.σ ts sz), hmem, rfl⟩))
   · have hgb : gamma interp S g ls.state.sk = g.σ ts sz := by unfold gamma; rw [hgam_sk]; rfl
     rw [hgb] at h2
     exact Or.inr (Or.inl ⟨h2.1, Or.inr (Or.inr ⟨(ts, sz, g.σ ts sz), hmem, h2.2.1, h2.2.2⟩)⟩)
-  · exact Or.inr (Or.inl ⟨h3.1, Or.inl h3.2⟩)
+  · exact Or.inr (Or.inl ⟨hai, Or.inl (by omega)⟩)
+  · exact Or.inr (Or.inl ⟨hai, Or.inl (by
+      simp only [shiftPqxdhSerNameBytes, List.mem_cons, List.not_mem_nil, or_false] at hname
+      rcases hname with h | h <;> rw [h] <;> decide)⟩)
 
 /-! ## 4. Certified Real-Primitive DAG Walk (`SetupDag`, `Session1Dag`, `StB1Dag`, `Session2Dag`) -/
 

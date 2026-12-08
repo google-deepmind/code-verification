@@ -71,46 +71,38 @@ open DY.Libsignal.Composed.Refinement
    setupTrace runSteps runTrace honestSaltsOf parsePreKeyWire
    RunMatches EnvMatches MatchesEventsAt MatchesEvents Explains)
 open DY.Libsignal.Composed.Refinement.Cli
-  (ReadCollisionCli ModelAcceptsTermAfterAttackerSends
-   NextEventCollides CollisionAfterExplainedPrefix)
+  (ReadCollisionCli ModelAcceptsTermAfterAttackerSends NextEventCollides CollisionAfterExplainedPrefix)
 open Symbolic.Tests.Nonvacuity (honestSessionTrace exposedSessionTrace)
 open Symbolic.Proofs.Tests.CliNonvacuity.Defs
   (CliTraceReachableProof not_readCollisionCli_of_append)
 open Symbolic.Proofs.Tests.CliNonvacuity.Witness
-  (myInterp myHooks myInterp_total myInterp_contracts myHooks_agree mkRecords_wf
-   not_kyberMismatchOn_myInterp)
+  (myInterp myHooks myInterp_total myInterp_contracts myHooks_agree mkRecords_wf not_kyberMismatchOn_myInterp)
 open Symbolic.Proofs.Tests.CliNonvacuity.PtNoCollision (not_nextEventCollides_pt)
 open Symbolic.Proofs.Tests.CliNonvacuity.RecvNoCollision
-  (NoCollisionFrom
-   noRecvCollisionBool not_recvCollisionOn_check
+  (NoCollisionFrom noRecvCollisionBool not_recvCollisionOn_check
    not_collisionAfterExplainedPrefix_of_from not_collision_nil
    not_collision_step_run not_collision_step_irrelevant not_collision_steps_irrelevant
    not_nextEventCollides_accepted_whisper_check
    not_nextEventCollides_accepted_prekey_no_recv
    not_nextEventCollides_accepted_prekey_subsequent)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionDefs
-  (r0 S0 myGhost
-   move4_dec1 move6_decReply0 move10_dec2
-   msHonest msLeaks msTail msExposed
+  (r0 S0 myGhost move4_dec1 move6_decReply0 move10_dec2 msHonest msLeaks msTail msExposed
    runTrace_msHonest runTrace_msExposed)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionCliModel04
   (pkMsg0 pkMsg1 wire0_eq wire1_eq)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionCliModel58
   (wireReply0_eq wire2_eq)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionTraces
-  (runEv0 runEv1 runEv2 runEv3 runEv4 runEv5 runEv6 runEv7 runEv8
-   leakEvCkr leakEvCks evLeaks evsHonest evsExposed
+  (runEv0 runEv1 runEv2 runEv3 runEv4 runEv5 runEv6 runEv7 runEv8 leakEvCkr leakEvCks evLeaks evsHonest evsExposed
    cliTraces_honest cliTraces_exposed
    evsHonest_all_exit0 evsExposed_all_exit0
    invertsGuarded_honest invertsGuarded_exposed
    coinsFresh_honest coinsFresh_exposed)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux
-  (msPre3 msPre4 msPre5 msPre6 msPre8
-   evsPre3 evsPre4 evsPre5 evsPre6 evsPre8
+  (msPre3 msPre4 msPre5 msPre6 msPre8 evsPre3 evsPre4 evsPre5 evsPre6 evsPre8
    trAt visAt runTrace_take_eq honestSalts_take_eq)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionSteps
-  (matchesEvents_take
-   explains_pre3 explains_pre4 explains_pre5 explains_pre6
+  (matchesEvents_take explains_pre3 explains_pre4 explains_pre5 explains_pre6
    explains_honest explains_pre8 explains_exposed
    msg1Term msgReply0Term msg2Term parse_msg2Term x3Rep x4Rep
    x3Rep_mem_pre3 x4Rep_mem_pre4 msg1Term_mem_pre4
@@ -131,20 +123,17 @@ open Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsRecv8Mac
 
 /-! ## Determinism of `MatchesEvents` Without Invisible Steps or Rejected Runs -/
 
-private theorem pre_eq_nil_of_no_invisible {pre tail : List Step}
-    (hpre : ∀ x ∈ pre, x.cls = .invisible)
+private theorem pre_eq_nil_of_no_invisible {pre tail : List Step} (hpre : ∀ x ∈ pre, x.cls = .invisible)
     (hnoInv : ∀ x ∈ pre ++ tail, x.cls ≠ .invisible) : pre = [] := by
   cases pre with
   | nil => rfl
   | cons x _ =>
-    exact absurd (hpre x List.mem_cons_self)
-      (hnoInv x (List.mem_append_left _ List.mem_cons_self))
+    exact absurd (hpre x List.mem_cons_self) (hnoInv x (List.mem_append_left _ List.mem_cons_self))
 
 private theorem matchesEvents_len_eq {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {initIds : Option BundlePreKeyIds}
     {tr : ExecTrace} {ss : List Step} {evs : List CliEvent} {vis : List VisEntry}
-    (hm : MatchesEventsAt interp r S g initIds tr ss evs vis)
-    (hnoInv : ∀ x ∈ ss, x.cls ≠ .invisible)
+    (hm : MatchesEventsAt interp r S g initIds tr ss evs vis) (hnoInv : ∀ x ∈ ss, x.cls ≠ .invisible)
     (hexit : ∀ ev : RunEvent, .run ev ∈ evs → ∃ out, ev.exit = some (0, out)) :
     ss.length = evs.length := by
   induction hm with
@@ -169,15 +158,13 @@ private theorem matchesEvents_len_eq {interp : ExternInterpretation} {r : Protoc
 
 private theorem runMatches_vis_unique {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {tr : ExecTrace} {s : Step} {ev : RunEvent}
-    {v₁ v₂ : List VisEntry} {initIds : Option BundlePreKeyIds}
-    (h₁ : RunMatches interp r S g tr s ev v₁ initIds)
+    {v₁ v₂ : List VisEntry} {initIds : Option BundlePreKeyIds} (h₁ : RunMatches interp r S g tr s ev v₁ initIds)
     (h₂ : RunMatches interp r S g tr s ev v₂ initIds) : v₁ = v₂ :=
   h₁.2.2.2.2.2.2.1.trans h₂.2.2.2.2.2.2.1.symm
 
 private theorem envMatches_vis_unique {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {tr : ExecTrace} {s : Step} {ev : EnvEvent}
-    {v₁ v₂ : List VisEntry}
-    (h₁ : EnvMatches interp r S g tr s ev v₁)
+    {v₁ v₂ : List VisEntry} (h₁ : EnvMatches interp r S g tr s ev v₁)
     (h₂ : EnvMatches interp r S g tr s ev v₂) : v₁ = v₂ := by
   cases ev with
   | leak _ _ => exact h₁.2.2.2.1.trans h₂.2.2.2.1.symm
@@ -197,8 +184,7 @@ private theorem matchesEvents_vis_unique {interp : ExternInterpretation} {r : Pr
     {S : OpaqueSymbolSemantics} {g : Ghost} {initIds : Option BundlePreKeyIds}
     {tr : ExecTrace} {ss : List Step} {evs : List CliEvent} {vis₁ vis₂ : List VisEntry}
     (hm₁ : MatchesEventsAt interp r S g initIds tr ss evs vis₁)
-    (hm₂ : MatchesEventsAt interp r S g initIds tr ss evs vis₂)
-    (hnoInv : ∀ x ∈ ss, x.cls ≠ .invisible)
+    (hm₂ : MatchesEventsAt interp r S g initIds tr ss evs vis₂) (hnoInv : ∀ x ∈ ss, x.cls ≠ .invisible)
     (hexit : ∀ ev : RunEvent, .run ev ∈ evs → ∃ out, ev.exit = some (0, out)) :
     vis₁ = vis₂ := by
   induction evs generalizing initIds tr ss vis₁ vis₂ with
@@ -227,8 +213,7 @@ private theorem matchesEvents_vis_unique {interp : ExternInterpretation} {r : Pr
           simp only [List.nil_append, List.cons.injEq] at hss hnoInv
           rcases hss with ⟨rfl, rfl⟩
           dsimp only [runSteps] at hrm₁ hrm₂ hrest₁ hrest₂
-          rw [runMatches_vis_unique hrm₁ hrm₂,
-            ih hrest₁ hrest₂ (fun x hx => hnoInv x (List.mem_cons_of_mem _ hx))
+          rw [runMatches_vis_unique hrm₁ hrm₂, ih hrest₁ hrest₂ (fun x hx => hnoInv x (List.mem_cons_of_mem _ hx))
               (fun rEv hEv => hexit rEv (List.mem_cons_of_mem _ hEv))]
     | env ev =>
       cases hm₁ with
@@ -243,8 +228,7 @@ private theorem matchesEvents_vis_unique {interp : ExternInterpretation} {r : Pr
           simp only [List.nil_append, List.cons.injEq] at hss hnoInv
           rcases hss with ⟨rfl, rfl⟩
           dsimp only [runSteps] at hem₁ hem₂ hrest₁ hrest₂
-          rw [envMatches_vis_unique hem₁ hem₂,
-            ih hrest₁ hrest₂ (fun x hx => hnoInv x (List.mem_cons_of_mem _ hx))
+          rw [envMatches_vis_unique hem₁ hem₂, ih hrest₁ hrest₂ (fun x hx => hnoInv x (List.mem_cons_of_mem _ hx))
               (fun rEv hEv => hexit rEv (List.mem_cons_of_mem _ hEv))]
 
 private theorem msExposed_no_invisible {x : Step} (hx : x ∈ msExposed) : x.cls ≠ .invisible := by
@@ -271,19 +255,54 @@ attribute [local instance]
   DY.Libsignal.Composed.instHasSubFAttackerKnowledge
   DY.Libsignal.Composed.instHasSubFLength
 
-private theorem noRecvCollision_call8 :
-    noRecvCollisionBool myInterp r0 S0 myGhost
+private theorem noRecvCollision_call8 : noRecvCollisionBool myInterp r0 S0 myGhost
       (runTrace r0 msPre8) (visAt 10) (honestSaltsOf r0 msPre8) msg2Term = true := by
   unfold noRecvCollisionBool
-  rw [show msPre8 = msExposed.take 10 from rfl,
-      runTrace_take_eq 10, honestSalts_take_eq 10, parse_msg2Term]
+  rw [show msPre8 = msExposed.take 10 from rfl, runTrace_take_eq 10, honestSalts_take_eq 10, parse_msg2Term]
   simp only [Bool.and_eq_true]
   exact ⟨noRecvMemo_call8, noRecvMac_call8⟩
 
-private theorem not_readCollisionCli_exposed :
-    ¬ ReadCollisionCli myInterp r0 S0 myGhost msExposed evsExposed := by
-  rintro ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, out,
-    hevs, hss, _, _, hme, hcol⟩
+private theorem getMessageSentAt_append_net (T : ExecTrace) (b : Bytes) {n : Nat} (hn : T.length = n) :
+    (T.append (Symbolic.Proofs.Tests.Shared.Composed.Runs.NetE b)).getMessageSentAt n = some b := by
+  subst hn; rw [DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
+
+private theorem at?_append_lt {E : Type} [DY.ExecTraceTypes.Has E] (T : ExecTrace) (e : E) {k : Nat}
+    (hlt : k < T.length) :
+    ((T.append e).at? k : Option DY.Network.ExecEntryT) = (T.at? k : Option DY.Network.ExecEntryT) := by
+  have hlt' : k < (T.snoc (DY.TraceEntryHas.inj e)).length := by rw [DY.Trace.length_eq_2]; omega
+  have hne : ¬ (k = T.length) := by omega
+  simp only [DY.Trace.at?, DY.Trace.append_eq_1, hlt, hlt', ↓reduceDIte, DY.Trace.at_eq_2, hne]
+
+private theorem msg1Term_at_44 : (runTrace r0 (msExposed.take 4)).getMessageSentAt 44 = some msg1Term := by
+  rw [runTrace_take_eq 4]
+  change Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t8.getMessageSentAt 44 = some msg1Term
+  have ⟨b7, ht7⟩ : ∃ b7, Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t7.getMessageSentAt 44 = some b7 :=
+    ⟨_, getMessageSentAt_append_net _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2,
+      Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t6_length])⟩
+  have hm1 : msg1Term = b7 := by unfold msg1Term; rw [ht7]; rfl
+  rw [hm1]; unfold Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t8; rw [DY.Trace.getMessageSentAt_eq_1]
+  repeat rw [at?_append_lt _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2,
+    Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t7_length]; omega)]
+  rwa [DY.Trace.getMessageSentAt_eq_1] at ht7
+
+private theorem msgReply0Term_at_64 : (runTrace r0 (msExposed.take 6)).getMessageSentAt 64 = some msgReply0Term := by
+  rw [runTrace_take_eq 6]
+  change Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t10.getMessageSentAt 64 = some msgReply0Term
+  have ⟨b10, ht10⟩ : ∃ b10, Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t10.getMessageSentAt 64 = some b10 :=
+    ⟨_, getMessageSentAt_append_net _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2,
+      Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t9_length])⟩
+  unfold msgReply0Term; rw [ht10]; rfl
+
+private theorem msg2Term_at_82 : (runTrace r0 (msExposed.take 10)).getMessageSentAt 82 = some msg2Term := by
+  rw [runTrace_take_eq 10]
+  change Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t14.getMessageSentAt 82 = some msg2Term
+  have ⟨b14, ht14⟩ : ∃ b14, Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t14.getMessageSentAt 82 = some b14 :=
+    ⟨_, getMessageSentAt_append_net _ _ (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2,
+      Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t13_length])⟩
+  unfold msg2Term; rw [ht14]; rfl
+
+private theorem not_readCollisionCli_exposed : ¬ ReadCollisionCli myInterp r0 S0 myGhost msExposed evsExposed := by
+  rintro ⟨evs₁, ev, evs₂, ss₁, ss₂, m, vis₁, out, hevs, hss, _, _, hme, hcol⟩
   have hnoInv₁ : ∀ x ∈ ss₁, x.cls ≠ .invisible := fun x hx =>
     msExposed_no_invisible (by rw [hss]; exact List.mem_append_left _ hx)
   have hexit₁ : ∀ rEv : RunEvent, .run rEv ∈ evs₁ → ∃ o, rEv.exit = some (0, o) := fun rEv hrEv =>
@@ -292,143 +311,53 @@ private theorem not_readCollisionCli_exposed :
   have hk_lt : ss₁.length < 11 := by
     have hms_len : msExposed.length = 11 := rfl
     have hss_len := congrArg List.length hss
-    simp only [List.length_append, List.length_cons] at hss_len
-    omega
+    simp only [List.length_append, List.length_cons] at hss_len; omega
   have hss₁ : ss₁ = msExposed.take ss₁.length := by
     conv_lhs => rw [← List.take_left (l₁ := ss₁) (l₂ := m :: ss₂)]
     rw [← hss]
   have hevs₁ : evs₁ = evsExposed.take ss₁.length := by
-    rw [hlen_eq]
-    conv_lhs => rw [← List.take_left (l₁ := evs₁) (l₂ := .run ev :: evs₂)]
+    rw [hlen_eq]; conv_lhs => rw [← List.take_left (l₁ := evs₁) (l₂ := .run ev :: evs₂)]
     rw [← hevs]
   have hm_at : msExposed[ss₁.length]? = some m := by
-    rw [hss, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
-    rfl
+    rw [hss, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]; rfl
   generalize hk : ss₁.length = k at hk_lt hss₁ hevs₁ hm_at
   have hvis₁ : vis₁ = visAt k := by
-    rw [hss₁] at hme hnoInv₁
-    rw [hevs₁] at hme hexit₁
+    rw [hss₁] at hme hnoInv₁; rw [hevs₁] at hme hexit₁
     exact matchesEvents_vis_unique hme (matchesEvents_take k (Nat.le_of_lt hk_lt)) hnoInv₁ hexit₁
-  rw [hss₁] at hcol
-  rw [hvis₁] at hcol
-  rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨
-      k = 6 ∨ k = 7 ∨ k = 8 ∨ k = 9 ∨ k = 10) with
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · injection hm_at with hm; subst hm; exact hcol
-  · injection hm_at with hm; subst hm; exact hcol
-  · injection hm_at with hm; subst hm; exact hcol
-  · injection hm_at with hm; subst hm
-    obtain ⟨p, ek, ct, msg, _, _, _, _, hkm⟩ := hcol
+  rw [hss₁, hvis₁] at hcol
+  rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 ∨ k = 8 ∨ k = 9 ∨ k = 10) with
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    (injection hm_at with hm; subst hm)
+  · exact hcol
+  · exact hcol
+  · exact hcol
+  · obtain ⟨p, ek, ct, msg, _, _, _, _, hkm⟩ := hcol
     exact not_kyberMismatchOn_myInterp false S0 myGhost p ⟨ek, ct, msg⟩ hkm
-  · injection hm_at with hm; subst hm
-    obtain ⟨_, t, _, hget, hcol⟩ := hcol
-    have h44 : (runTrace r0 (msExposed.take 4)).getMessageSentAt 44 = some msg1Term := by
-      rw [runTrace_take_eq 4]
-      change Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t8.getMessageSentAt 44 =
-        some msg1Term
-      have hpeel : ∀ {E : Type} [DY.ExecTraceTypes.Has E] (T : ExecTrace) (e : E),
-          44 < T.length →
-          ((T.append e).at? 44 : Option DY.Network.ExecEntryT) =
-            (T.at? 44 : Option DY.Network.ExecEntryT) := by
-        intro E _ T e hlt
-        have hlt' : 44 < (T.snoc (DY.TraceEntryHas.inj e)).length := by
-          rw [DY.Trace.length_eq_2]; omega
-        have hne : ¬ (44 = T.length) := by omega
-        simp only [DY.Trace.at?, DY.Trace.append_eq_1, hlt, hlt', ↓reduceDIte,
-          DY.Trace.at_eq_2, hne]
-      have hsent : ∀ (T : ExecTrace) (b : Bytes) (n : Nat), T.length = n →
-          (T.append (Symbolic.Proofs.Tests.Shared.Composed.Runs.NetE b)).getMessageSentAt n =
-            some b := by
-        intro T b n hn; subst hn
-        rw [DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
-      have ⟨b7, ht7⟩ : ∃ b7,
-          Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t7.getMessageSentAt 44 = some b7 :=
-        ⟨_, by
-          dsimp only [Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t7,
-            Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr]
-          apply hsent
-          simp only [DY.Trace.append_eq_1,
-            DY.Trace.length_eq_2,
-            Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t6_length]⟩
-      have hm1 : msg1Term = b7 := by unfold msg1Term; rw [ht7]; rfl
-      rw [hm1]
-      unfold Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t8
-      rw [DY.Trace.getMessageSentAt_eq_1]
-      repeat (rw [hpeel _ _ (by simp only [DY.Trace.append_eq_1,
-        DY.Trace.length_eq_2,
-        Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t7_length]; omega)])
-      rw [DY.Trace.getMessageSentAt_eq_1] at ht7
-      exact ht7
-    rw [h44] at hget; injection hget with ht; subst ht
+  · obtain ⟨_, t, _, hget, hcol⟩ := hcol
+    rw [msg1Term_at_44] at hget; injection hget with ht; subst ht
     exact not_recvCollisionOn_check noRecvCollision_call4 hcol
-  · injection hm_at with hm; subst hm; exact hcol
-  · injection hm_at with hm; subst hm
-    obtain ⟨_, t, _, hget, hcol⟩ := hcol
-    have h64 : (runTrace r0 (msExposed.take 6)).getMessageSentAt 64 = some msgReply0Term := by
-      rw [runTrace_take_eq 6]
-      change Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t10.getMessageSentAt 64 =
-        some msgReply0Term
-      have hsent : ∀ (T : ExecTrace) (b : Bytes) (n : Nat), T.length = n →
-          (T.append (Symbolic.Proofs.Tests.Shared.Composed.Runs.NetE b)).getMessageSentAt n =
-            some b := by
-        intro T b n hn; subst hn
-        rw [DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
-      have ⟨b10, ht10⟩ : ∃ b10,
-          Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t10.getMessageSentAt 64 = some b10 :=
-        ⟨_, by
-          dsimp only [Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t10,
-            Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr]
-          apply hsent
-          simp only [DY.Trace.append_eq_1,
-            DY.Trace.length_eq_2,
-            Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t9_length]⟩
-      unfold msgReply0Term
-      rw [ht10]; rfl
-    rw [h64] at hget; injection hget with ht; subst ht
+  · exact hcol
+  · obtain ⟨_, t, _, hget, hcol⟩ := hcol
+    rw [msgReply0Term_at_64] at hget; injection hget with ht; subst ht
     exact not_recvCollisionOn_check noRecvCollision_call6 hcol
-  · injection hm_at with hm; subst hm; exact hcol
-  · injection hm_at with hm; subst hm; exact hcol
-  · injection hm_at with hm; subst hm; exact hcol
-  · injection hm_at with hm; subst hm
-    obtain ⟨_, t, _, hget, hcol⟩ := hcol
-    have h82 : (runTrace r0 (msExposed.take 10)).getMessageSentAt 82 = some msg2Term := by
-      rw [runTrace_take_eq 10]
-      change Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t14.getMessageSentAt 82 =
-        some msg2Term
-      have hsent : ∀ (T : ExecTrace) (b : Bytes) (n : Nat), T.length = n →
-          (T.append (Symbolic.Proofs.Tests.Shared.Composed.Runs.NetE b)).getMessageSentAt n =
-            some b := by
-        intro T b n hn; subst hn
-        rw [DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
-      have ⟨b14, ht14⟩ : ∃ b14,
-          Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t14.getMessageSentAt 82 = some b14 :=
-        ⟨_, by
-          dsimp only [Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t14,
-            Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr]
-          apply hsent
-          simp only [DY.Trace.append_eq_1,
-            DY.Trace.length_eq_2,
-            Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t13_length]⟩
-      unfold msg2Term
-      rw [ht14]; rfl
-    rw [h82] at hget; injection hget with ht; subst ht
+  · exact hcol
+  · exact hcol
+  · exact hcol
+  · obtain ⟨_, t, _, hget, hcol⟩ := hcol
+    rw [msg2Term_at_82] at hget; injection hget with ht; subst ht
     exact not_recvCollisionOn_check noRecvCollision_call8 hcol
 
 end ReadCollisionExposed
 
 private theorem not_readCollisionCli_take (k : Nat) :
     ¬ ReadCollisionCli myInterp r0 S0 myGhost (msExposed.take k) (evsExposed.take k) :=
-  not_readCollisionCli_of_append
-    (ss₂ := msExposed.drop k) (more := evsExposed.drop k)
+  not_readCollisionCli_of_append (ss₂ := msExposed.drop k) (more := evsExposed.drop k)
     (by rw [List.take_append_drop, List.take_append_drop]; exact not_readCollisionCli_exposed)
 
 private theorem modelAccepts_direct {ss ss' : List Step} {evs₁ evs' : List CliEvent}
     {ev : RunEvent} {m : Step} {msgIdx : Nat} {t : Bytes} {vis₁ : List VisEntry}
-    (hdec : m.decryptMsgIdx? = some msgIdx)
-    (hget : (runTrace r0 ss).getMessageSentAt msgIdx = some t)
-    (hss : ss ++ [m] = ss')
-    (hevs : evs₁ ++ [.run ev] = evs')
-    (hexp : Explains myInterp r0 S0 myGhost ss' vis₁ evs') :
+    (hdec : m.decryptMsgIdx? = some msgIdx) (hget : (runTrace r0 ss).getMessageSentAt msgIdx = some t)
+    (hss : ss ++ [m] = ss') (hevs : evs₁ ++ [.run ev] = evs') (hexp : Explains myInterp r0 S0 myGhost ss' vis₁ evs') :
     ModelAcceptsTermAfterAttackerSends myInterp r0 S0 myGhost ss evs₁ ev t := by
   refine ⟨[], m, msgIdx, myGhost, vis₁, by simp, hdec, rfl, fun _ _ => rfl, ?_, ?_⟩
   · simpa using hget
@@ -436,103 +365,22 @@ private theorem modelAccepts_direct {ss ss' : List Step} {evs₁ evs' : List Cli
 
 private theorem modelAccepts_call4 :
     ModelAcceptsTermAfterAttackerSends myInterp r0 S0 myGhost msPre4 evsPre4 runEv4 msg1Term :=
-  modelAccepts_direct (m := move4_dec1) rfl
-    (by
-      rw [show msPre4 = msExposed.take 4 from rfl, runTrace_take_eq 4]
-      change Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t8.getMessageSentAt 44 =
-        some msg1Term
-      have hpeel : ∀ {E : Type} [DY.ExecTraceTypes.Has E] (T : ExecTrace) (e : E),
-          44 < T.length →
-          ((T.append e).at? 44 : Option DY.Network.ExecEntryT) =
-            (T.at? 44 : Option DY.Network.ExecEntryT) := by
-        intro E _ T e hlt
-        have hlt' : 44 < (T.snoc (DY.TraceEntryHas.inj e)).length := by
-          rw [DY.Trace.length_eq_2]; omega
-        have hne : ¬ (44 = T.length) := by omega
-        simp only [DY.Trace.at?, DY.Trace.append_eq_1, hlt, hlt', ↓reduceDIte,
-          DY.Trace.at_eq_2, hne]
-      have hsent : ∀ (T : ExecTrace) (b : Bytes) (n : Nat), T.length = n →
-          (T.append (Symbolic.Proofs.Tests.Shared.Composed.Runs.NetE b)).getMessageSentAt n =
-            some b := by
-        intro T b n hn; subst hn
-        rw [DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
-      have ⟨b7, ht7⟩ : ∃ b7,
-          Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t7.getMessageSentAt 44 = some b7 :=
-        ⟨_, by
-          dsimp only [Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t7,
-            Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr]
-          apply hsent
-          simp only [DY.Trace.append_eq_1,
-            DY.Trace.length_eq_2,
-            Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t6_length]⟩
-      have hm1 : msg1Term = b7 := by unfold msg1Term; rw [ht7]; rfl
-      rw [hm1]
-      unfold Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t8
-      rw [DY.Trace.getMessageSentAt_eq_1]
-      repeat (rw [hpeel _ _ (by simp only [DY.Trace.append_eq_1,
-        DY.Trace.length_eq_2,
-        Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t7_length]; omega)])
-      rw [DY.Trace.getMessageSentAt_eq_1] at ht7
-      exact ht7)
-    rfl rfl explains_pre5
+  modelAccepts_direct (m := move4_dec1) rfl msg1Term_at_44 rfl rfl explains_pre5
 
 private theorem modelAccepts_call6 :
-    ModelAcceptsTermAfterAttackerSends myInterp r0 S0 myGhost msPre6 evsPre6 runEv6
-      msgReply0Term :=
-  modelAccepts_direct (m := move6_decReply0) rfl
-    (by
-      rw [show msPre6 = msExposed.take 6 from rfl, runTrace_take_eq 6]
-      change Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t10.getMessageSentAt 64 =
-        some msgReply0Term
-      have hsent : ∀ (T : ExecTrace) (b : Bytes) (n : Nat), T.length = n →
-          (T.append (Symbolic.Proofs.Tests.Shared.Composed.Runs.NetE b)).getMessageSentAt n =
-            some b := by
-        intro T b n hn; subst hn
-        rw [DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
-      have ⟨b10, ht10⟩ : ∃ b10,
-          Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t10.getMessageSentAt 64 = some b10 :=
-        ⟨_, by
-          dsimp only [Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t10,
-            Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr]
-          apply hsent
-          simp only [DY.Trace.append_eq_1,
-            DY.Trace.length_eq_2,
-            Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t9_length]⟩
-      unfold msgReply0Term
-      rw [ht10]; rfl)
-    rfl rfl explains_honest
+    ModelAcceptsTermAfterAttackerSends myInterp r0 S0 myGhost msPre6 evsPre6 runEv6 msgReply0Term :=
+  modelAccepts_direct (m := move6_decReply0) rfl msgReply0Term_at_64 rfl rfl explains_honest
 
 private theorem modelAccepts_call8 :
     ModelAcceptsTermAfterAttackerSends myInterp r0 S0 myGhost msPre8 evsPre8 runEv8 msg2Term :=
-  modelAccepts_direct (m := move10_dec2) rfl
-    (by
-      rw [show msPre8 = msExposed.take 10 from rfl, runTrace_take_eq 10]
-      change Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t14.getMessageSentAt 82 =
-        some msg2Term
-      have hsent : ∀ (T : ExecTrace) (b : Bytes) (n : Nat), T.length = n →
-          (T.append (Symbolic.Proofs.Tests.Shared.Composed.Runs.NetE b)).getMessageSentAt n =
-            some b := by
-        intro T b n hn; subst hn
-        rw [DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append]
-      have ⟨b14, ht14⟩ : ∃ b14,
-          Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t14.getMessageSentAt 82 = some b14 :=
-        ⟨_, by
-          dsimp only [Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t14,
-            Symbolic.Proofs.Tests.Shared.Composed.Runs.encTr]
-          apply hsent
-          simp only [DY.Trace.append_eq_1,
-            DY.Trace.length_eq_2,
-            Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t13_length]⟩
-      unfold msg2Term
-      rw [ht14]; rfl)
+  modelAccepts_direct (m := move10_dec2) rfl msg2Term_at_82
     (by simp [msPre8, msExposed, msTail, List.append_assoc])
     (by simp [evsPre8, evsExposed, List.append_assoc])
     explains_exposed
 
 /-! ## Stepping `NoCollisionFrom` Across Calls 0..8 -/
 
-private theorem noCollision_prefix06 {rest : List CliEvent}
-    (hTail : NoCollisionFrom myInterp r0 S0 evsHonest rest) :
+private theorem noCollision_prefix06 {rest : List CliEvent} (hTail : NoCollisionFrom myInterp r0 S0 evsHonest rest) :
     NoCollisionFrom myInterp r0 S0 [] (evsHonest ++ rest) := by
   have hp3_is : (parsePreKeyWire (wirePrekeyTag :: pkMsg0.bytes)).isSome = true := by
     decide +kernel
@@ -570,13 +418,11 @@ private theorem noCollision_prefix06 {rest : List CliEvent}
       noRecvCollision_call6 noReselectCollision_call6
   exact hTail
 
-theorem not_collision_honest :
-    ¬ CollisionAfterExplainedPrefix myInterp r0 S0 evsHonest := by
+theorem not_collision_honest : ¬ CollisionAfterExplainedPrefix myInterp r0 S0 evsHonest := by
   apply not_collisionAfterExplainedPrefix_of_from
   simpa using noCollision_prefix06 not_collision_nil
 
-theorem not_collision_exposed :
-    ¬ CollisionAfterExplainedPrefix myInterp r0 S0 evsExposed := by
+theorem not_collision_exposed : ¬ CollisionAfterExplainedPrefix myInterp r0 S0 evsExposed := by
   apply not_collisionAfterExplainedPrefix_of_from
   unfold evsExposed
   refine noCollision_prefix06 ?_
@@ -594,15 +440,13 @@ theorem not_collision_exposed :
 
 /-! ## CLI-Level Reachability Theorems -/
 
-theorem cliReachable_honestSessionTrace :
-    CliTraceReachableProof honestSessionTrace :=
+theorem cliReachable_honestSessionTrace : CliTraceReachableProof honestSessionTrace :=
   ⟨myInterp, myHooks, r0, S0, evsHonest, myGhost, msHonest, visAt 7,
    cliTraces_honest, evsHonest_all_exit0, explains_honest, runTrace_msHonest,
    myInterp_total, myInterp_contracts, myHooks_agree, mkRecords_wf false,
    invertsGuarded_honest, coinsFresh_honest, not_collision_honest⟩
 
-theorem cliReachable_exposedSessionTrace :
-    CliTraceReachableProof exposedSessionTrace :=
+theorem cliReachable_exposedSessionTrace : CliTraceReachableProof exposedSessionTrace :=
   ⟨myInterp, myHooks, r0, S0, evsExposed, myGhost, msExposed, visAt 11,
    cliTraces_exposed, evsExposed_all_exit0, explains_exposed, runTrace_msExposed,
    myInterp_total, myInterp_contracts, myHooks_agree, mkRecords_wf false,

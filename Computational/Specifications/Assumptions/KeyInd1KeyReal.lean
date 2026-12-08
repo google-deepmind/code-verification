@@ -16,7 +16,7 @@ public import Computational.Specifications.Pqxdh.Game
 
 **Trusted: definitions used by the statement.** The CLI statements use `pqxdhKeyIndImpl1KeyReal`,
 `pqxdhKeyInd1KeyExpForHandshake`, `pqxdhKeyInd1KeyRealExp`, and `KeyInd1KeyRealAdvantage`, and
-Lemma 1 (`Pqxdh/Security/HeadlineAbstract.lean`) uses `pqxdhKeyIndImpl1KeyReal` and
+Lemma 1 (`Pqxdh/Security/HeadlineClean.lean`) uses `pqxdhKeyIndImpl1KeyReal` and
 `pqxdhKeyInd1KeyExpForHandshake` via `KeyInd1KeyRo.lean`. Read with
 `Computational/Specifications/Pqxdh/Game.lean` (`pqxdhKeyIndImpl`). See
 `Computational/docs/TRUSTED_BASE.md` and `Computational/docs/DEVIATIONS.md` (DEV-CLI16).
@@ -27,7 +27,7 @@ handshake game `pqxdhKeyInd1KeyRealExp` using concrete `P.hkdfDerive96` and libs
 single-scalar X25519/XEdDSA identities (as in `bhDrvKeyInd` at `useRo = false` in
 `Computational/Specifications/Game/BinaryHarnessNative.lean`). The CLI statements state
 clause 1 directly against `KeyInd1KeyRealAdvantage` and relate clause 2 to `KeyInd1KeyRoAdvantage`
-via `KeyIndRoSoundMPrimAt` (or `KeyIndRoGap` in the intermediate `HeadlineRAM` statements).
+via `KeyIndRoSoundMPrimAt`.
 
 Both one-key games start from `KeyIndState.empty`, disable `.revealDhSecrets` (which belongs to the
 harvest-now-decrypt-later game), and evaluate classical session freshness (`isKeyIndInitStillFresh`
@@ -68,9 +68,36 @@ def pqxdhKeyIndImpl1KeyReal (S : Setup) (P : Primitives) :
   | .revealDhSecrets => return .noneResp
   | q => pqxdhKeyIndImpl false S P q
 
-/-- One-key key-indistinguishability experiment over handshake oracle `ki`: runs `A` from
+/-- One-key key-indistinguishability experiment over an extended oracle `impl` (e.g.
+`MPrimGA ℓ Pt + keyIndSpec S` or `keyIndSpec S`) sharing `KeyIndState S`: runs `oa` from
 `KeyIndState.empty S secb` and returns a uniform coin if any tested session fails classical
 freshness (flag `true`), or `b' == secb` otherwise. -/
+abbrev pqxdhKeyInd1KeyExpForShared {ιE : Type} {E : OracleSpec ιE}
+    (S : Setup) (P : Primitives)
+    (impl : QueryImpl E (StateT (KeyIndState S) ProbComp))
+    (oa : OracleComp (unifSpec + E) Bool) : ProbComp Bool := do
+  let secb ← $ᵗ Bool
+  let initSt := KeyIndState.empty S secb
+  let fullImpl := (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (KeyIndState S) ProbComp) +
+    impl
+  let (b', finalSt) ← (simulateQ fullImpl oa).run initSt
+  let allTestedClean :=
+    finalSt.sessions.all (fun s =>
+      !s.tested ||
+        isKeyIndInitStillFresh P true finalSt.principals finalSt.spkBundles finalSt.respSessions s) &&
+    finalSt.respSessions.all (fun r =>
+      !r.tested ||
+        isKeyIndRespStillFresh P true finalSt.principals finalSt.spkBundles finalSt.sessions r)
+  if !allTestedClean then
+    let coin ← $ᵗ Bool
+    return coin
+  else
+    return (b' == secb)
+
+/-- One-key key-indistinguishability experiment over handshake oracle `ki`: runs `A` from
+`KeyIndState.empty S secb` and returns a uniform coin if any tested session fails classical
+freshness (flag `true`), or `b' == secb` otherwise (specialization of
+`pqxdhKeyInd1KeyExpForShared` at `E = keyIndSpec S`). -/
 def pqxdhKeyInd1KeyExpForHandshake (S : Setup) (P : Primitives)
     (ki : QueryImpl (keyIndSpec S) (StateT (KeyIndState S) ProbComp))
     (A : KeyIndAdversary S) : ProbComp Bool := do

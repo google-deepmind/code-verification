@@ -14,12 +14,11 @@ public import BugInjection.Proofs.Spec.RealPrims.CryptoEval -- proof-setup: allo
 public import BugInjection.Proofs.Spec.RealPrims.KyberEval -- proof-setup: allow-public-import
 
 /-!
-# Symbolic-SPQR Safe-Memo Combinators (`RecvMemoCombinators.lean`)
+# Real-Primitive Symbolic-SPQR Safe-Memo Combinators (`RecvMemoCombinators.lean`)
 
 Defines `SafeEntryFor`, `SafeMemoFor`, and `TermAtFor` over the 181-node concrete DAG in
-`RecvDagData` for both `dhRatchetI0` (`real = false`) and any `RealPrimsMatch interp`
-(`real = true`), parametric over all `S : OpaqueSymbolSemantics`, and proves
-`not_memoCollisionOn_of_safeMemoFor` refuting `MemoCollisionOn`.
+`RecvDagData` for any `RealPrimsMatch interp` (`real = true`), parametric over all
+`S : OpaqueSymbolSemantics`, and proves `not_memoCollisionOn_of_safeMemoFor`.
 -/
 
 @[expose] public section
@@ -38,18 +37,16 @@ open DY.Libsignal.Composed.Refinement
    gamma' gamma assumedInjective storedStates storedSecrets
    principalTerms plaintextTerms prefixTerms trWireBytes MemoCollisionOn)
 open DY.Libsignal.Composed.Refinement.Cli (RealPrimsMatch)
-open Symbolic.Proofs.Tests.CliNonvacuity.SessionDag (suffix_drop_eq)
 open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKeccak (forceListBV8 forceListBV8_eq)
 open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKyberLits
   (compKyberCt0 compKyberE0 compKyberPk compKyberSs0)
 open Symbolic.BugInjection.Proofs.RealPrims.CryptoEval
   (hmacSha256Fast aesCbcEncryptFast x25519PubBytesFast x25519DhBytesFast)
-open Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.DefsI0
-  (dhRatchetI0 dhAesPt0)
+open Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.DefsI0 (dhAesPt0)
 open Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.RecvDagDefs
-  (DagOp ai_not_pt_and_not_anchor dagPairwiseOk dagPairwiseOk_eq_of_ai)
+  (DagOp dagPairwiseOk dagPairwiseOk_eq_of_ai)
 open Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.RecvDagData
-  (dagSize opOf bytesOf shapeOf anchorSfx dagAllNodesOk dagPairwiseNoCollide
+  (dagSize opOf bytesOf shapeOf anchorSfx
    zero32Id seed0Id wmkInfo1Id wmkInfo2Id wmkInfo3Id mi0Id
    zPrkId zCkeyId zWmki2Id zMkeyId zWmki3Id zIvId zFmacId zMacId)
 
@@ -75,26 +72,23 @@ def bytesOfReal (id : Nat) : HwBytes :=
   else if id == zMacId then realZMac
   else bytesOf id
 
-def bOfFor (real : Bool) : Nat → HwBytes :=
-  if real then bytesOfReal else bytesOf
+def bOfFor (_real : Bool) : Nat → HwBytes := bytesOfReal
 
 theorem bOfFor_eq_bytesOf (real : Bool) {id : Nat} (hid : id < zPrkId) :
     bOfFor real id = bytesOf id := by
-  cases real
-  · rfl
-  · unfold bOfFor bytesOfReal
-    have h1 : (id == zPrkId) = false := beq_false_of_ne (by unfold zPrkId at hid ⊢; omega)
-    have h2 : (id == zCkeyId) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zCkeyId; omega)
-    have h3 : (id == zWmki2Id) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zWmki2Id; omega)
-    have h4 : (id == zMkeyId) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zMkeyId; omega)
-    have h5 : (id == zWmki3Id) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zWmki3Id; omega)
-    have h6 : (id == zIvId) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zIvId; omega)
-    have h7 : (id == zFmacId) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zFmacId; omega)
-    have h8 : (id == zMacId) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zMacId; omega)
-    simp [h1, h2, h3, h4, h5, h6, h7, h8]
+  unfold bOfFor bytesOfReal
+  have h1 : (id == zPrkId) = false := beq_false_of_ne (by unfold zPrkId at hid ⊢; omega)
+  have h2 : (id == zCkeyId) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zCkeyId; omega)
+  have h3 : (id == zWmki2Id) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zWmki2Id; omega)
+  have h4 : (id == zMkeyId) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zMkeyId; omega)
+  have h5 : (id == zWmki3Id) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zWmki3Id; omega)
+  have h6 : (id == zIvId) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zIvId; omega)
+  have h7 : (id == zFmacId) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zFmacId; omega)
+  have h8 : (id == zMacId) = false := beq_false_of_ne (by unfold zPrkId at hid; unfold zMacId; omega)
+  simp [h1, h2, h3, h4, h5, h6, h7, h8]
 
 def InterpMode (real : Bool) (interp : ExternInterpretation) : Prop :=
-  if real then RealPrimsMatch interp else interp = dhRatchetI0
+  if real then RealPrimsMatch interp else False
 
 def dagOpRealBytesOk (bOf : Nat → HwBytes) (id : Nat) (op : DagOp) (v : HwBytes) : Bool :=
   match op with
@@ -186,23 +180,34 @@ theorem dagRealNodeOk_of_id {id : Nat} (hid : id < dagSize) :
 
 theorem ai_not_pt_for (real : Bool) {id : Nat} (hid : id < dagSize) (hai : (opOf id).isAI = true) :
     bOfFor real id ≠ dhAesPt0 := by
-  cases real
-  · exact (ai_not_pt_and_not_anchor dagAllNodesOk hid hai).1
-  · have hok := dagRealNodeOk_of_id hid
-    unfold dagRealNodeOk dagRealNodeOkWith at hok
-    simp only [Bool.and_eq_true, hai, Bool.not_true, Bool.false_or] at hok
-    change bytesOfReal id ≠ dhAesPt0
-    simpa using hok.2.1
+  have hok := dagRealNodeOk_of_id hid
+  unfold dagRealNodeOk dagRealNodeOkWith at hok
+  simp only [Bool.and_eq_true, hai, Bool.not_true, Bool.false_or] at hok
+  change bytesOfReal id ≠ dhAesPt0
+  simpa using hok.2.1
 
 theorem dagPairwiseOk_eq_of_ai_for (real : Bool)
     {i j : Nat} (hi : i < dagSize) (hj : j < dagSize)
     (hai : (opOf i).isAI = true ∨ (opOf j).isAI = true)
-    (hbytes : bOfFor real i = bOfFor real j) : i = j := by
-  cases real
-  · exact dagPairwiseOk_eq_of_ai dagPairwiseNoCollide hi hj hai hbytes
-  · exact dagPairwiseOk_eq_of_ai dagRealPairwiseNoCollide hi hj hai hbytes
+    (hbytes : bOfFor real i = bOfFor real j) : i = j :=
+  dagPairwiseOk_eq_of_ai dagRealPairwiseNoCollide hi hj hai hbytes
 
 /-! ## Mode-Parametric Suffix Checks, `SafeEntryFor`, `SafeMemoFor`, and `TermAtFor` -/
+
+def notAnyAiNodeBytes (bs : HwBytes) : Bool :=
+  (List.range dagSize).all fun id => !(opOf id).isAI || !(bs == bytesOf id)
+
+def noAiSuffix (sfx : HwBytes) : Bool :=
+  (List.range dagSize).all fun id =>
+    !(opOf id).isAI ||
+      !(decide (sfx.length ≤ (bytesOf id).length) &&
+        ((bytesOf id).drop ((bytesOf id).length - sfx.length) == sfx))
+
+def noStrictAiSuffix (sfx : HwBytes) : Bool :=
+  (List.range dagSize).all fun id =>
+    !(opOf id).isAI ||
+      !(decide (sfx.length < (bytesOf id).length) &&
+        ((bytesOf id).drop ((bytesOf id).length - sfx.length) == sfx))
 
 def notAnyAiNodeBytesFor (real : Bool) (bs : HwBytes) : Bool :=
   (List.range dagSize).all fun id => !(opOf id).isAI || !(bs == bOfFor real id)
@@ -219,10 +224,6 @@ def noStrictAiSuffixFor (real : Bool) (sfx : HwBytes) : Bool :=
       !(decide (sfx.length < (bOfFor real id).length) &&
         ((bOfFor real id).drop ((bOfFor real id).length - sfx.length) == sfx))
 
-abbrev notAnyAiNodeBytes : HwBytes → Bool := notAnyAiNodeBytesFor false
-abbrev noAiSuffix : HwBytes → Bool := noAiSuffixFor false
-abbrev noStrictAiSuffix : HwBytes → Bool := noStrictAiSuffixFor false
-
 theorem notAnyAiNodeBytesFor_ne {real : Bool} {bs : HwBytes}
     (h : notAnyAiNodeBytesFor real bs = true)
     {id : Nat} (hid : id < dagSize) (hai : (opOf id).isAI = true) :
@@ -230,11 +231,6 @@ theorem notAnyAiNodeBytesFor_ne {real : Bool} {bs : HwBytes}
   have hall := List.all_eq_true.mp h id (List.mem_range.mpr hid)
   simp only [hai, Bool.not_true, Bool.false_or, Bool.not_eq_true', beq_eq_false_iff_ne] at hall
   exact hall
-
-theorem notAnyAiNodeBytes_ne {bs : HwBytes} (h : notAnyAiNodeBytes bs = true)
-    {id : Nat} (hid : id < dagSize) (hai : (opOf id).isAI = true) :
-    bs ≠ bytesOf id :=
-  notAnyAiNodeBytesFor_ne (real := false) h hid hai
 
 theorem notAnyAiNodeBytesFor_of_noAiSuffixFor {real : Bool} {sfx bs : HwBytes}
     (h : noAiSuffixFor real sfx = true) (hsfx : sfx <:+ bs) :
@@ -253,11 +249,6 @@ theorem notAnyAiNodeBytesFor_of_noAiSuffixFor {real : Bool} {sfx bs : HwBytes}
       rw [← heq, show (l ++ sfx).length - sfx.length = l.length by simp, List.drop_left]
     simp [hle, hdrop] at hall
 
-theorem notAnyAiNodeBytes_of_noAiSuffix {sfx bs : HwBytes}
-    (h : noAiSuffix sfx = true) (hsfx : sfx <:+ bs) :
-    notAnyAiNodeBytes bs = true :=
-  notAnyAiNodeBytesFor_of_noAiSuffixFor (real := false) h hsfx
-
 theorem notAnyAiNodeBytesFor_of_noStrictAiSuffixFor {real : Bool} {sfx bs : HwBytes}
     (h : noStrictAiSuffixFor real sfx = true) (hlt : sfx.length < bs.length) (hsfx : sfx <:+ bs) :
     notAnyAiNodeBytesFor real bs = true := by
@@ -274,15 +265,6 @@ theorem notAnyAiNodeBytesFor_of_noStrictAiSuffixFor {real : Bool} {sfx bs : HwBy
       rw [← heq, show (l ++ sfx).length - sfx.length = l.length by simp, List.drop_left]
     simp [hlt, hdrop] at hall
 
-theorem notAnyAiNodeBytes_of_noStrictAiSuffix {sfx bs : HwBytes}
-    (h : noStrictAiSuffix sfx = true) (hlt : sfx.length < bs.length) (hsfx : sfx <:+ bs) :
-    notAnyAiNodeBytes bs = true :=
-  notAnyAiNodeBytesFor_of_noStrictAiSuffixFor (real := false) h hlt hsfx
-
-/-- Every non-opaque memo entry `(term, shape, bytes)` falls into one of three disjoint classes:
-1. A plaintext atom in `pts` with bytes `dhAesPt0`.
-2. A non-assumed-injective node whose bytes differ from every assumed-injective DAG node.
-3. A certified DAG node `id < dagSize` with matching `shapeOf id` and `bOfFor real id`. -/
 def SafeEntryFor (real : Bool) (pts : List DY.Bytes) (x : DY.Bytes × DY.Bytes × HwBytes) : Prop :=
   (x.1 ∈ pts ∧ x.2.2 = dhAesPt0) ∨
   (assumedInjective x.1 = false ∧ notAnyAiNodeBytesFor real x.2.2 = true) ∨
@@ -301,20 +283,10 @@ def TermAtFor (real : Bool) (interp : ExternInterpretation)
   (gamma' interp S g t).shape = shapeOf id ∧
   SafeMemoFor real interp S g pts t
 
-abbrev SafeEntry : List DY.Bytes → DY.Bytes × DY.Bytes × HwBytes → Prop := SafeEntryFor false
-abbrev SafeMemo : OpaqueSymbolSemantics → Ghost → List DY.Bytes → DY.Bytes → Prop :=
-  SafeMemoFor false dhRatchetI0
-abbrev TermAt : OpaqueSymbolSemantics → Ghost → List DY.Bytes → DY.Bytes → Nat → Prop :=
-  TermAtFor false dhRatchetI0
-
 theorem safeMemo_of_termAtFor {real : Bool} {interp : ExternInterpretation}
     {S : OpaqueSymbolSemantics} {g : Ghost} {pts : List DY.Bytes}
     {t : DY.Bytes} {id : Nat} (h : TermAtFor real interp S g pts t id) :
     SafeMemoFor real interp S g pts t :=
-  h.2.2.2
-
-theorem safeMemo_of_termAt {S : OpaqueSymbolSemantics} {g : Ghost} {pts : List DY.Bytes}
-    {t : DY.Bytes} {id : Nat} (h : TermAt S g pts t id) : SafeMemo S g pts t :=
   h.2.2.2
 
 theorem gamma_of_termAtFor {real : Bool} {interp : ExternInterpretation}
@@ -323,21 +295,11 @@ theorem gamma_of_termAtFor {real : Bool} {interp : ExternInterpretation}
     gamma interp S g t = bOfFor real id :=
   h.2.1
 
-theorem gamma_of_termAt {S : OpaqueSymbolSemantics} {g : Ghost} {pts : List DY.Bytes}
-    {t : DY.Bytes} {id : Nat} (h : TermAt S g pts t id) :
-    gamma dhRatchetI0 S g t = bytesOf id :=
-  h.2.1
-
 theorem termAtFor_congr {real : Bool} {interp : ExternInterpretation}
     {S : OpaqueSymbolSemantics} {g : Ghost} {pts : List DY.Bytes}
     {t₁ t₂ : DY.Bytes} {id : Nat} (heq : t₁ = t₂)
     (h : TermAtFor real interp S g pts t₂ id) :
     TermAtFor real interp S g pts t₁ id :=
-  heq ▸ h
-
-theorem termAt_congr {S : OpaqueSymbolSemantics} {g : Ghost} {pts : List DY.Bytes}
-    {t₁ t₂ : DY.Bytes} {id : Nat} (heq : t₁ = t₂) (h : TermAt S g pts t₂ id) :
-    TermAt S g pts t₁ id :=
   heq ▸ h
 
 private theorem safeEntryFor_pair_no_collision {real : Bool}
@@ -413,18 +375,5 @@ theorem not_memoCollisionOn_of_safeMemoFor
     · obtain ⟨t₂, ht₂, hmx₂⟩ := List.mem_flatMap.mp hx₂_new
       exact hnew t₂ ht₂ x₂ hmx₂
   exact safeEntryFor_pair_no_collision hs₁ hs₂ hsh hinj hpt₁ hpt₂ hbytes
-
-theorem not_memoCollisionOn_of_safeMemo
-    {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {known : DY.Bytes → Prop} {tr : ExecTrace} {vis : List VisEntry}
-    {pts newTerms : List DY.Bytes}
-    (hpts : plaintextTerms vis = pts)
-    (hsend : ∀ t ∈ (vis.filter (·.kind == .send)).flatMap (·.terms), SafeMemo S g pts t)
-    (hsts : ∀ ls ∈ storedStates r tr, SafeMemo S g pts (DY.Comparse.serialize ls))
-    (hsec : ∀ t ∈ storedSecrets tr, SafeMemo S g pts t)
-    (hpt_safe : ∀ t ∈ pts, SafeMemo S g pts t)
-    (hnew : ∀ t ∈ newTerms, SafeMemo S g pts t) :
-    ¬ MemoCollisionOn dhRatchetI0 r S g known tr vis newTerms [] :=
-  not_memoCollisionOn_of_safeMemoFor (real := false) hpts hsend hsts hsec hpt_safe hnew
 
 end Symbolic.BugInjection.Proofs.SyntheticDhRatchetNoSendStep.RecvMemoCombinators

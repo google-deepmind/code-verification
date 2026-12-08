@@ -34,7 +34,7 @@ public section
 
 namespace ProofLib.Testing.SliceSmtTest
 
-open Carbon.Pure
+open AtomSep.Pure
 
 /-! ## 1. 7-Nested `writeSlice` + Cross-Write `readSlice` Stitch -/
 

@@ -21,6 +21,7 @@ public import Computational.Proofs.Game.PromotedCostedReds.SessionProgCommon -- 
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.ReductionDsl.SessionIoFacts
 import Computational.Proofs.ReductionDsl.SM.GameCosted
+import Computational.Proofs.Tactics.RdslBoundTactic
 
 /-!
 # Promoted `CostedReduction` Witness for `epoch0Distinguisher`
@@ -101,7 +102,9 @@ open Computational.Proofs.Game.PromotedCostedReds.SessionProgCommon (eval_eq_sim
   dummyBoolSessionRed dummyBoolSessionRed_totalQueries dummyBoolSessionRed_totalCost_le
   dummyBoolSessionRed_size dummyBoolSessionRed_size_le)
 open Computational.Proofs.Game.PromotedCostedReds.UniformStartDistinguisherProg (noAliceBelow10E
-  eval_noAliceBelow10E cost_noAliceBelow10E_le size_noAliceBelow10E_le)
+  eval_noAliceBelow10E cost_noAliceBelow10E_le size_noAliceBelow10E_le
+  e2eCrArmC_eval_core epoch0SessionRed_totalCost_le_core epoch0SessionRed_size_raw_le_core
+  epoch0SessionRed_size_of_raw epoch0SessionRed_gRedBounded_core epoch0SessionRed_eval_core)
 open Computational.Proofs.ReductionDsl.SizeBudgetBridge (size_le_budget_of_log_cost)
 
 private theorem liftP_pure {S0 : ReductionDsl.Sig} {ι : Type} {T : OracleSpec ι}
@@ -259,36 +262,10 @@ theorem epoch0IjArmC_cost (hooks : SpqrDslHooks ℓ zeroPqxdhPrims C K decT encT
     (epoch0IjArmC hooks coins q Δ qep gsE ijArg).cost ≤
       gsE.cost + ijArg.cost + 5105250 + 10 * (ℓ / 32 + 1) + 420 * q +
         2 * bits Δ + bits (qep + 1) := by
-  let t0 : Ty ESig := .prod (e2eGsTy ℓ) (.prod .bool (B 32))
-  let tOut : Ty ESig := drRecvOutT ℓ
-  let tQuad : Ty ESig := .prod GhostStT (.prod .nat (.prod .nat PlainT))
-  let Γ0 := t0 :: Γ
-  let Γ1 : List (Ty ESig) := CryptoVerification.E2E.Costed.BV256 :: Γ0
-  let Γ2 := tOut :: Γ1
-  let Γ3 := tQuad :: Γ2
-  have hinTr := cost_e2eInTransitE_le (P := zeroPqxdhPrims) (C := C) (K := K)
-    (decT := decT) (encT := encT) q
-    (.fst .v0 : Expr EOps Γ0 (e2eGsTy ℓ)) (otherE (.fst (.snd .v0))) (.snd (.snd .v0))
-  have hsafe := cost_e2eSafeInjE_le (ℓ := ℓ) (O' := EOps) Δ
-    (.fst .v0 : Expr EOps Γ0 (e2eGsTy ℓ))
-  have hdraw := coins.draw256_cost (Γ := Γ0)
-  have hrecv := drReceiveC_cost hooks I
-    (.pair (pGet (e2eGsSt (.fst .v1)) (.fst (.snd .v1))) (.pair (.snd (.snd .v1)) .v0) :
-      Expr EOps Γ1 (.prod GhostStT (.prod (B 32) CryptoVerification.E2E.Costed.BV256)))
-  have htriv := cost_e2eTrivialE_le (ℓ := ℓ) (O' := EOps) q Δ
-    (.fst .v3 : Expr EOps Γ3 (e2eGsTy ℓ))
-    (.pair (otherE (.fst (.snd .v3))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-  have hacc := cost_e2eAcceptE_le (ℓ := ℓ) (O' := EOps) q
-    (.fst .v3 : Expr EOps Γ3 (e2eGsTy ℓ)) (.fst (.snd .v3)) (.fst .v0)
-    (.pair (otherE (.fst (.snd .v3))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-  have hsetW := cost_e2eGsSetWin_le (ℓ := ℓ) (O' := EOps)
-    (.fst .v3 : Expr EOps Γ3 (e2eGsTy ℓ)) (.bool true)
-  have hb0 : bits 0 = 1 := by decide
-  simp only [epoch0IjArmC, orE, isSomeE, otherE, pGet, e2eGsSt, e2eGsWin,
-    cost_ratchetKeyAdmissibleE, cost_smRRecvE,
-    cost_recvResultRejE, cost_recvResultAccE, Comp.cost, Expr.cost,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, hb0] at hinTr hsafe hdraw hrecv htriv hacc hsetW ⊢
-  omega
+  rdsl_ub [epoch0IjArmC, orE, isSomeE, otherE, pGet, e2eGsSt, e2eGsWin]
+    using [cost_e2eInTransitE_le, cost_e2eSafeInjE_le, E2ECoinSamplers.draw256_cost, drReceiveC_cost,
+      cost_e2eTrivialE_le, cost_e2eAcceptE_le, cost_e2eGsSetWin_le, cost_ratchetKeyAdmissibleE,
+      cost_smRRecvE, cost_recvResultRejE, cost_recvResultAccE]
 
 theorem epoch0IjArmC_spqr_size_le
     {ι : Type} {T : OracleSpec ι} {I : Iface ESig T}
@@ -298,37 +275,10 @@ theorem epoch0IjArmC_spqr_size_le
     (gsE : Expr EOps Γ (e2eGsTy ℓ)) (ijArg : Expr EOps Γ (.prod .bool (B 32))) :
     (epoch0IjArmC (spqrDslHooks ℓ zeroPqxdhPrims C K decT encT) coins q Δ qep gsE ijArg).size ≤
       gsE.size + ijArg.size + 6 * bits q + 2 * bits Δ + bits (qep + 1) + 79000 := by
-  let t0 : Ty ESig := .prod (e2eGsTy ℓ) (.prod .bool (B 32))
-  let tOut : Ty ESig := drRecvOutT ℓ
-  let tQuad : Ty ESig := .prod GhostStT (.prod .nat (.prod .nat PlainT))
-  let Γ0 := t0 :: Γ
-  let Γ1 : List (Ty ESig) := CryptoVerification.E2E.Costed.BV256 :: Γ0
-  let Γ2 := tOut :: Γ1
-  let Γ3 := tQuad :: Γ2
-  have hinTr := size_e2eInTransitE_le (ℓ := ℓ) (P := zeroPqxdhPrims) (C := C) (K := K)
-    (decT := decT) (encT := encT) q
-    (.fst .v0 : Expr EOps Γ0 (e2eGsTy ℓ)) (otherE (.fst (.snd .v0))) (.snd (.snd .v0))
-  have hsafe := size_e2eSafeInjE_le (ℓ := ℓ) (O' := EOps) Δ
-    (.fst .v0 : Expr EOps Γ0 (e2eGsTy ℓ))
-  have hdraw := h256 (Γ' := Γ0)
-  have hrecv := drReceiveC_spqr_size_le (ℓ := ℓ) (P := zeroPqxdhPrims) (C := C) (K := K)
-    (decT := decT) (encT := encT) I
-    (.pair (pGet (e2eGsSt (.fst .v1)) (.fst (.snd .v1))) (.pair (.snd (.snd .v1)) .v0) :
-      Expr EOps Γ1 (.prod GhostStT (.prod (B 32) CryptoVerification.E2E.Costed.BV256)))
-  have htriv := size_e2eTrivialE_le (ℓ := ℓ) (O' := EOps) q Δ
-    (.fst .v3 : Expr EOps Γ3 (e2eGsTy ℓ))
-    (.pair (otherE (.fst (.snd .v3))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-  have hacc := size_e2eAcceptE_le (ℓ := ℓ) (O' := EOps) q
-    (.fst .v3 : Expr EOps Γ3 (e2eGsTy ℓ)) (.fst (.snd .v3)) (.fst .v0)
-    (.pair (otherE (.fst (.snd .v3))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-  have hsetW := size_e2eGsSetWin_le (ℓ := ℓ) (O' := EOps)
-    (.fst .v3 : Expr EOps Γ3 (e2eGsTy ℓ)) (.bool true)
-  have hb0 : bits 0 = 1 := by decide
-  simp only [epoch0IjArmC, orE, isSomeE, otherE, pGet, e2eGsSt, e2eGsWin,
-    size_ratchetKeyAdmissibleE, smRRecvE, recvResultRejE, recvResultAccE,
-    Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3, hb0]
-    at hinTr hsafe hdraw hrecv htriv hacc hsetW ⊢
-  omega
+  rdsl_ub [epoch0IjArmC, orE, isSomeE, otherE, pGet, e2eGsSt, e2eGsWin, smRRecvE, recvResultRejE,
+    recvResultAccE]
+    using [size_e2eInTransitE_le, size_e2eSafeInjE_le, h256, drReceiveC_spqr_size_le,
+      size_e2eTrivialE_le, size_e2eAcceptE_le, size_e2eGsSetWin_le, size_ratchetKeyAdmissibleE]
 
 theorem epoch0IjArmC_eval (hooks : SpqrDslHooks ℓ zeroPqxdhPrims C K decT encT)
     {ι : Type} {T : OracleSpec ι} {I : Iface ESig T}
@@ -494,36 +444,18 @@ theorem epoch0CrArmC_cost {ι : Type} {T : OracleSpec ι} {I : Iface ESig T}
     (gsE : Expr EOps Γ (e2eGsTy ℓ)) (crArg : Expr EOps Γ .bool) :
     (epoch0CrArmC (C := C) (K := K) (decT := decT) (encT := encT) (I := I) q gsE crArg).cost ≤
       gsE.cost + crArg.cost + 75 * q + 650 := by
-  let t0 : Ty ESig := .prod (e2eGsTy ℓ) .bool
-  have hallow := cost_e2eCorrAllowedE_le (ℓ := ℓ) (O' := EOps) q
-    (.fst .v0 : Expr EOps (t0 :: Γ) (e2eGsTy ℓ)) (.snd .v0)
-  have hwin := cost_e2eInWindowE_le (ℓ := ℓ) (O' := EOps)
-    (.fst .v0 : Expr EOps (t0 :: Γ) (e2eGsTy ℓ)) (.snd .v0)
-  have hcorrOK := cost_epoch0CorrOKE_le (C := C) (K := K) (decT := decT) (encT := encT)
-    (.fst .v0 : Expr EOps (t0 :: Γ) (e2eGsTy ℓ)) (.snd .v0)
-  have hafter := cost_e2eAfterCorrAllowedE_le (ℓ := ℓ) (O' := EOps)
-    (.fst .v0 : Expr EOps (t0 :: Γ) (e2eGsTy ℓ)) (.snd .v0)
-  simp only [epoch0CrArmC, orE, pGet, e2eGsSt, e2eGsWin, cost_smRCorrE, Comp.cost, Expr.cost,
-    Expr.v0] at hallow hwin hcorrOK hafter ⊢
-  omega
+  rdsl_ub [epoch0CrArmC, orE, pGet, e2eGsSt, e2eGsWin]
+    using [cost_e2eCorrAllowedE_le, cost_e2eInWindowE_le, cost_epoch0CorrOKE_le,
+      cost_e2eAfterCorrAllowedE_le, cost_smRCorrE]
 
 theorem epoch0CrArmC_size_le {ι : Type} {T : OracleSpec ι} {I : Iface ESig T}
     (q : ℕ) {Γ : List (Ty ESig)}
     (gsE : Expr EOps Γ (e2eGsTy ℓ)) (crArg : Expr EOps Γ .bool) :
     (epoch0CrArmC (C := C) (K := K) (decT := decT) (encT := encT) (I := I) q gsE crArg).size ≤
       gsE.size + crArg.size + 2 * bits q + 900 := by
-  let t0 : Ty ESig := .prod (e2eGsTy ℓ) .bool
-  have hallow := size_e2eCorrAllowedE_le (ℓ := ℓ) (O' := EOps) q
-    (.fst .v0 : Expr EOps (t0 :: Γ) (e2eGsTy ℓ)) (.snd .v0)
-  have hwin := size_e2eInWindowE_le (ℓ := ℓ) (O' := EOps)
-    (.fst .v0 : Expr EOps (t0 :: Γ) (e2eGsTy ℓ)) (.snd .v0)
-  have hcorrOK := size_epoch0CorrOKE_le (C := C) (K := K) (decT := decT) (encT := encT)
-    (.fst .v0 : Expr EOps (t0 :: Γ) (e2eGsTy ℓ)) (.snd .v0)
-  have hafter := size_e2eAfterCorrAllowedE_le (ℓ := ℓ) (O' := EOps)
-    (.fst .v0 : Expr EOps (t0 :: Γ) (e2eGsTy ℓ)) (.snd .v0)
-  simp only [epoch0CrArmC, orE, pGet, e2eGsSt, e2eGsWin, smRCorrE, Comp.size, Expr.size,
-    Expr.v0] at hallow hwin hcorrOK hafter ⊢
-  omega
+  rdsl_ub [epoch0CrArmC, orE, pGet, e2eGsSt, e2eGsWin, smRCorrE]
+    using [size_e2eCorrAllowedE_le, size_e2eInWindowE_le, size_epoch0CorrOKE_le,
+      size_e2eAfterCorrAllowedE_le]
 
 theorem epoch0CrArmC_eval {ι : Type} {T : OracleSpec ι} {I : Iface ESig T}
     (q : ℕ) {Γ : List (Ty ESig)}
@@ -534,48 +466,10 @@ theorem epoch0CrArmC_eval {ι : Type} {T : OracleSpec ι} {I : Iface ESig T}
     (epoch0CrArmC (C := C) (K := K) (decT := decT) (encT := encT) (I := I) q gsE crArg).eval ρ =
       Prod.map (fun st? => (none, (none, st?))) e2eGsEnc <$>
         I.liftP ((corrR (configEpoch0Distinguisher (ratchetKeyAdmissible protoSignalCodec decT encT))
-          party).run st) := by
-  set cfg : CryptoGames.SM.ConfigR (GhostState Bytes) (Plain ℓ) Bytes :=
-    configEpoch0Distinguisher (ratchetKeyAdmissible protoSignalCodec decT encT)
-  have hr1 : cfg.r1 = true := rfl
-  unfold epoch0CrArmC corrR
-  simp only [Comp.eval, Expr.eval, hgs, harg, pure_bind]
-  let t0 : Ty ESig := .prod (e2eGsTy ℓ) .bool
-  set ρ₁ := Env.cons (t := t0) (e2eGsEnc st, partyEnc party) ρ
-  have hAllow := eval_e2eCorrAllowedE q (.fst (Expr.v0 (O := EOps))) (.snd .v0)
-    ρ₁ st party h.lists rfl rfl
-  have hInWin := eval_e2eInWindowE (.fst (Expr.v0 (O := EOps))) (.snd .v0)
-    ρ₁ st party rfl rfl
-  have hCorrOK :
-      (epoch0CorrOKE (C := C) (K := K) (decT := decT) (encT := encT)
-        (.fst .v0) (.snd .v0)).eval ρ₁ = cfg.corrOK st party :=
-    eval_epoch0CorrOKE (.fst .v0) (.snd .v0) ρ₁ st party h rfl rfl
-  have hRefuse :
-      (orE (e2eGsWin (.fst (Expr.v0 (O := EOps))))
-        (orE (.not (e2eCorrAllowedE q (.fst .v0) (.snd .v0)))
-          (orE (e2eInWindowE (.fst .v0) (.snd .v0))
-            (.not (epoch0CorrOKE (.fst .v0) (.snd .v0)))))).eval ρ₁ =
-      (st.win || !st.corrAllowed party || (cfg.r1 && inWindow st party) ||
-        !cfg.corrOK st party) := by
-    simp only [orE_eval, Expr.eval, hAllow, hInWin, hCorrOK, hr1, Bool.true_and]
-    simp [ρ₁, e2eGsWin, e2eGsEnc, Expr.eval, Expr.v0, Bool.or_assoc]
-  rw [hRefuse]
-  by_cases href :
-      st.win || !st.corrAllowed party || (cfg.r1 && inWindow st party) || !cfg.corrOK st party
-  · simp only [href, ↓reduceIte, StateT.run_bind, StateT.run_get, StateT.run_pure,
-      pure_bind, liftP_pure, map_pure, Prod.map]
-    rfl
-  · simp only [href, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
-      StateT.run_set, StateT.run_pure, pure_bind, liftP_pure, map_pure, Prod.map]
-    have hallowTrue : st.corrAllowed party = true := by
-      cases hc : st.corrAllowed party
-      · simp [hc] at href
-      · rfl
-    have hAfter := eval_e2eAfterCorrAllowedE (.fst (Expr.v0 (O := EOps))) (.snd .v0)
-      ρ₁ st party hallowTrue rfl rfl
-    have hpGet := pGet_eval (e2eGsSt (.fst (Expr.v0 (O := EOps)))) (.snd .v0)
-      ρ₁ st.st party rfl rfl
-    simp only [eval_smRCorrE, some_eval, hpGet, hAfter]
+          party).run st) :=
+  e2eCrArmC_eval_core q (fun g p => epoch0CorrOKE (C := C) (K := K) (decT := decT) (encT := encT) g p)
+    _ rfl gsE crArg ρ st party h.lists hgs harg fun ρ₁ hg hp =>
+      eval_epoch0CorrOKE _ _ ρ₁ st party h hg hp
 
 /-- Combined 5-oracle step handler for `configEpoch0Distinguisher` over `EOps`. -/
 @[expose] def epoch0OracleStepE2EC (q Δ qep : ℕ) {Γ : List (Ty ESig)}
@@ -607,31 +501,8 @@ theorem epoch0OracleStepE2EC_cost (q Δ qep : ℕ) {Γ : List (Ty ESig)}
       q Δ qep gsE qryE).cost ≤
       gsE.cost + qryE.cost + 5106000 + 10 * (ℓ / 32 + 1) + 420 * q +
         3 * bits Δ + bits qep + bits (qep + 1) := by
-  let hooks := spqrDslHooks ℓ zeroPqxdhPrims C K decT encT
-  let coins := coinE2ESamplers (C := C) (K := K) (decT := decT) (encT := encT) (coinOnlyIface ℓ Pt)
-  let tTop : Ty ESig := .prod (e2eGsTy ℓ) smQT
-  let r1T : Ty ESig :=
-    .sum (.prod .bool (.prod PlainT (.prod PlainT (.opt BV512))))
-      (.sum (.prod .bool (B 32)) (.sum (.prod .bool (B 32)) .bool))
-  let r2T : Ty ESig := .sum (.prod .bool (B 32)) (.sum (.prod .bool (B 32)) .bool)
-  let r3T : Ty ESig := .sum (.prod .bool (B 32)) .bool
-  have htr := drTrArmC_cost hooks coins q Δ qep
-    (.fst .v1 : Expr EOps (.prod .bool (.prod PlainT (.opt BV512)) :: tTop :: Γ) (e2eGsTy ℓ)) .v0
-  have hch := drChArmC_cost hooks coins q Δ qep
-    (.fst .v2 : Expr EOps
-      (.prod .bool (.prod PlainT (.prod PlainT (.opt BV512))) :: r1T :: tTop :: Γ)
-      (e2eGsTy ℓ)) .v0
-  have hdl := drDlArmC_cost hooks coins q
-    (.fst .v3 : Expr EOps (.prod .bool (B 32) :: r2T :: r1T :: tTop :: Γ) (e2eGsTy ℓ)) .v0
-  have hij := epoch0IjArmC_cost hooks coins q Δ qep
-    (.fst .v4 : Expr EOps (.prod .bool (B 32) :: r3T :: r2T :: r1T :: tTop :: Γ) (e2eGsTy ℓ)) .v0
-  have hcr := epoch0CrArmC_cost (C := C) (K := K) (decT := decT) (encT := encT)
-    (I := coinE2EIface (coinOnlyIface ℓ Pt)) q
-    (.fst .v4 : Expr EOps (.bool :: r3T :: r2T :: r1T :: tTop :: Γ) (e2eGsTy ℓ)) .v0
-  dsimp only [hooks, coins] at htr hch hdl hij
-  simp only [epoch0OracleStepE2EC, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-    Expr.v4] at htr hch hdl hij hcr ⊢
-  omega
+  rdsl_ub [epoch0OracleStepE2EC]
+    using [drTrArmC_cost, drChArmC_cost, drDlArmC_cost, epoch0IjArmC_cost, epoch0CrArmC_cost]
 
 theorem epoch0OracleStepE2EC_size_le (q Δ qep : ℕ) {Γ : List (Ty ESig)}
     (gsE : Expr EOps Γ (e2eGsTy ℓ)) (qryE : Expr EOps Γ smQT) :
@@ -640,37 +511,11 @@ theorem epoch0OracleStepE2EC_size_le (q Δ qep : ℕ) {Γ : List (Ty ESig)}
       gsE.size + qryE.size + 17 * bits q + 7 * bits Δ + 4 * bits qep +
         bits (qep + 1) + 200000 := by
   let coins := coinE2ESamplers (C := C) (K := K) (decT := decT) (encT := encT) (coinOnlyIface ℓ Pt)
-  have hc256 : ∀ {Γ'}, (coins.draw256 (Γ := Γ')).size ≤ 4 := fun {_} => by
-    simp only [coins, coinE2ESamplers, mkE2ECoinSamplers, Comp.size, Expr.size]; omega
-  have hc512 : ∀ {Γ'}, (coins.draw512 (Γ := Γ')).size ≤ 4 := fun {_} => by
-    simp only [coins, coinE2ESamplers, mkE2ECoinSamplers, Comp.size, Expr.size]; omega
-  let tTop : Ty ESig := .prod (e2eGsTy ℓ) smQT
-  let r1T : Ty ESig :=
-    .sum (.prod .bool (.prod PlainT (.prod PlainT (.opt BV512))))
-      (.sum (.prod .bool (B 32)) (.sum (.prod .bool (B 32)) .bool))
-  let r2T : Ty ESig := .sum (.prod .bool (B 32)) (.sum (.prod .bool (B 32)) .bool)
-  let r3T : Ty ESig := .sum (.prod .bool (B 32)) .bool
-  have htr := drTrArmC_spqr_size_le (ℓ := ℓ) (P := zeroPqxdhPrims) (C := C) (K := K)
-    (decT := decT) (encT := encT) coins hc512 q Δ qep
-    (.fst .v1 : Expr EOps (.prod .bool (.prod PlainT (.opt BV512)) :: tTop :: Γ) (e2eGsTy ℓ)) .v0
-  have hch := drChArmC_spqr_size_le (ℓ := ℓ) (P := zeroPqxdhPrims) (C := C) (K := K)
-    (decT := decT) (encT := encT) coins hc512 q Δ qep
-    (.fst .v2 : Expr EOps
-      (.prod .bool (.prod PlainT (.prod PlainT (.opt BV512))) :: r1T :: tTop :: Γ)
-      (e2eGsTy ℓ)) .v0
-  have hdl := drDlArmC_spqr_size_le (ℓ := ℓ) (P := zeroPqxdhPrims) (C := C) (K := K)
-    (decT := decT) (encT := encT) coins hc256 q
-    (.fst .v3 : Expr EOps (.prod .bool (B 32) :: r2T :: r1T :: tTop :: Γ) (e2eGsTy ℓ)) .v0
-  have hij := epoch0IjArmC_spqr_size_le (C := C) (K := K) (decT := decT) (encT := encT)
-    coins hc256 q Δ qep
-    (.fst .v4 : Expr EOps (.prod .bool (B 32) :: r3T :: r2T :: r1T :: tTop :: Γ) (e2eGsTy ℓ)) .v0
-  have hcr := epoch0CrArmC_size_le (C := C) (K := K) (decT := decT) (encT := encT)
-    (I := coinE2EIface (coinOnlyIface ℓ Pt)) q
-    (.fst .v4 : Expr EOps (.bool :: r3T :: r2T :: r1T :: tTop :: Γ) (e2eGsTy ℓ)) .v0
-  dsimp only [coins] at htr hch hdl hij
-  simp only [epoch0OracleStepE2EC, Comp.size, Expr.size, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-    Expr.v4] at htr hch hdl hij hcr ⊢
-  omega
+  have hc256 : ∀ {Γ'}, (coins.draw256 (Γ := Γ')).size ≤ 4 := fun {_} => by change 2 ≤ 4; decide
+  have hc512 : ∀ {Γ'}, (coins.draw512 (Γ := Γ')).size ≤ 4 := fun {_} => by change 2 ≤ 4; decide
+  rdsl_ub [epoch0OracleStepE2EC]
+    using [drTrArmC_spqr_size_le coins hc512, drChArmC_spqr_size_le coins hc512,
+      drDlArmC_spqr_size_le coins hc256, epoch0IjArmC_spqr_size_le coins hc256, epoch0CrArmC_size_le]
 
 theorem epoch0OracleStepE2EC_eval (q Δ qep : ℕ) {Γ : List (Ty ESig)}
     (gsE : Expr EOps Γ (e2eGsTy ℓ)) (qryE : Expr EOps Γ smQT) (ρ : Env Γ)
@@ -809,106 +654,30 @@ theorem epoch0Red_totalQueries_zero :
 
 theorem epoch0Red_totalCost_le {qep' : ℕ} (hqep : qep ≤ qep') :
     (epoch0Red C K Dh encPt encT decT idA idB lam ℓ q qep).totalCost q ≤
-      ratchetCostBudget q qep' := by
-  unfold epoch0Red
-  split_ifs with hℓ
-  · let stepE2E := epoch0OracleStepE2EC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (decT := decT) (encT := encT)
-      q (2 + 1) qep (Γ := [e2eGsTy ℓ, smQT]) .v0 .v1
-    let finE2E := epoch0FinishE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q
-    have hinit := initEpoch0GsC_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB
-    have hstep1 := liftCompCoins_cost (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl stepE2E
-    have hstep2 : stepE2E.cost ≤ 5106010 + 10 * (ℓ / 32 + 1) + 420 * q +
-        3 * bits (2 + 1) + bits qep + bits (qep + 1) := by
-      have h := epoch0OracleStepE2EC_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
-        (decT := decT) (encT := encT) q (2 + 1) qep (Γ := [e2eGsTy ℓ, smQT]) .v0 .v1
-      simp only [Expr.v0, Expr.v1, Expr.cost] at h
-      dsimp only [stepE2E, Expr.v0, Expr.v1]
-      omega
-    have hfin1 := liftExpr_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) finE2E
-    have hfin2 : finE2E.cost ≤ 12 * q + 150 :=
-      cost_epoch0FinishE_le (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q
-    have hb3 : bits (2 + 1) = 2 := by decide
-    have hbQep1 : bits qep ≤ bits qep' := bits_mono hqep
-    have hbQep2 : bits (qep + 1) ≤ bits qep' + 1 :=
-      (bits_succ_le qep).trans (Nat.add_le_add_right (bits_mono hqep) 1)
-    have hdiv : ℓ / 32 + 1 ≤ 31251 := by omega
-    have hhandle :
-        max 1 ((epoch0RedReal C K Dh encPt encT decT idA idB lam ℓ q qep).handle.cost + 16) ≤
-          173600000 + 13440 * q + 64 * bits qep' := by
-      change max 1 ((liftCompCoins rfl stepE2E).cost + 16) ≤
-        173600000 + 13440 * q + 64 * bits qep'
-      omega
-    have hmul :
-        q * max 1 ((epoch0RedReal C K Dh encPt encT decT idA idB lam ℓ q qep).handle.cost + 16) ≤
-          q * (173600000 + 13440 * q + 64 * bits qep') :=
-      Nat.mul_le_mul_left q hhandle
-    have hinit_le :
-        (epoch0RedReal C K Dh encPt encT decT idA idB lam ℓ q qep).init.cost ≤ 3020000 := by
-      change (initEpoch0GsC idA idB).cost ≤ 3020000
-      omega
-    have hfin_le :
-        (epoch0RedReal C K Dh encPt encT decT idA idB lam ℓ q qep).finish.cost ≤ 5000 + 400 * q := by
-      change (Comp.ret (liftExpr finE2E)).cost ≤ 5000 + 400 * q
-      simp only [Comp.cost]
-      omega
-    have htot :
-        (epoch0RedReal C K Dh encPt encT decT idA idB lam ℓ q qep).totalCost q ≤
-          3020000 + q * (173600000 + 13440 * q + 64 * bits qep') + (5000 + 400 * q) := by
-      dsimp only [CostedReduction.totalCost, coinOnlyIface, e2eSessionCodec]
-      omega
-    exact htot.trans (session_cost_le_ratchetCostBudget q qep' 3020000 (5000 + 400 * q)
-      173600000 13440 64 (by omega) (by omega) (by omega) (by omega) (by omega))
-  · exact dummyBoolSessionRed_totalCost_le _ rfl _ q qep'
+      ratchetCostBudget q qep' :=
+  epoch0SessionRed_totalCost_le_core C K Dh encPt encT decT idA idB lam ℓ q qep hqep _ _
+    (by have h := epoch0OracleStepE2EC_cost (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (decT := decT)
+          (encT := encT) q (2 + 1) qep (Γ := [e2eGsTy ℓ, smQT]) .v0 .v1
+        simp only [Expr.v0, Expr.v1, Expr.cost] at h
+        dsimp only [Expr.v0, Expr.v1]; omega)
+    (cost_epoch0FinishE_le (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
 
 theorem epoch0Red_size_raw_le :
     (epoch0Red C K Dh encPt encT decT idA idB lam ℓ q qep).size ≤
-      1810000 + 162 * bits q + 36 * bits qep + 9 * bits (qep + 1) := by
-  unfold epoch0Red
-  split_ifs with hℓ
-  · let stepE2E := epoch0OracleStepE2EC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
-      (decT := decT) (encT := encT) q (2 + 1) qep (Γ := [e2eGsTy ℓ, smQT]) .v0 .v1
-    let finE2E := epoch0FinishE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q
-    have hinit := initEpoch0GsC_size_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) idA idB
-    have hstep1 := liftCompCoins_size_le (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl stepE2E
-    have hstep2 : stepE2E.size ≤ 200002 + 17 * bits q + 7 * bits (2 + 1) +
-        4 * bits qep + bits (qep + 1) := by
-      have h := epoch0OracleStepE2EC_size_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
-        (decT := decT) (encT := encT) q (2 + 1) qep (Γ := [e2eGsTy ℓ, smQT]) .v0 .v1
-      simp only [Expr.v0, Expr.v1, Expr.size] at h
-      dsimp only [stepE2E, Expr.v0, Expr.v1]
-      omega
-    have hfin1 := liftExpr_size_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) finE2E
-    have hfin2 : finE2E.size ≤ bits q + 50 :=
-      size_epoch0FinishE_le (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q
-    have hb3 : bits (2 + 1) = 2 := by decide
-    dsimp only [epoch0RedReal, CostedReduction.size, Comp.size]
-    change (initEpoch0GsC idA idB).size + (liftCompCoins rfl stepE2E).size +
-      ((liftExpr finE2E).size + 1) ≤
-      1810000 + 162 * bits q + 36 * bits qep + 9 * bits (qep + 1)
-    omega
-  · rw [dummyBoolSessionRed_size]
-    omega
+      1810000 + 162 * bits q + 36 * bits qep + 9 * bits (qep + 1) :=
+  epoch0SessionRed_size_raw_le_core C K Dh encPt encT decT idA idB lam ℓ q qep _ _
+    (by have h := epoch0OracleStepE2EC_size_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (decT := decT)
+          (encT := encT) q (2 + 1) qep (Γ := [e2eGsTy ℓ, smQT]) .v0 .v1
+        simp only [Expr.v0, Expr.v1, Expr.size] at h
+        dsimp only [Expr.v0, Expr.v1]; omega)
+    (size_epoch0FinishE_le (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
 
 theorem epoch0Red_size_le_of_clamp {qep' : ℕ}
     (hqep_B : qep + 1 ≤ ratchetCostBudget q qep') :
     (epoch0Red C K Dh encPt encT decT idA idB lam ℓ q qep).size ≤
-      reductionSizeBudget + 2 ^ 12 * bits (ratchetCostBudget q qep') := by
-  have hraw := epoch0Red_size_raw_le C K Dh encPt encT decT idA idB lam ℓ q qep
-  have hqB : q + 11 ≤ ratchetCostBudget q qep' := q_add_eleven_le_ratchetCostBudget q qep'
-  have hbq : bits q ≤ bits (ratchetCostBudget q qep') := bits_mono (by omega)
-  have hbqep : bits qep ≤ bits (ratchetCostBudget q qep') := bits_mono (by omega)
-  have hbqep1 : bits (qep + 1) ≤ bits (ratchetCostBudget q qep') := bits_mono hqep_B
-  have hsz :
-      (epoch0Red C K Dh encPt encT decT idA idB lam ℓ q qep).size ≤
-        1810000 + 207 * bits (ratchetCostBudget q qep') := by
-    omega
-  exact size_le_budget_of_log_cost (by decide) (by decide) hsz
+      reductionSizeBudget + 2 ^ 12 * bits (ratchetCostBudget q qep') :=
+  epoch0SessionRed_size_of_raw C K Dh encPt encT decT lam ℓ q qep
+    (epoch0Red_size_raw_le C K Dh encPt encT decT idA idB lam ℓ q qep) hqep_B
 
 theorem epoch0Red_size_le {qep' : ℕ} (hqep_q : qep ≤ q + 10) :
     (epoch0Red C K Dh encPt encT decT idA idB lam ℓ q qep).size ≤
@@ -920,29 +689,19 @@ theorem epoch0Red_gRedBounded_of_clamp {qep' : ℕ}
     (hqep : qep ≤ qep') (hqep_B : qep + 1 ≤ ratchetCostBudget q qep') :
     GRedBounded (epoch0Red C K Dh encPt encT decT idA idB lam ℓ q qep)
       Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q qep') :=
-  gRedBounded_of_bounds _ Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q qep')
+  epoch0SessionRed_gRedBounded_core C K Dh encPt encT decT lam ℓ q
     (epoch0Red_totalCost_le C K Dh encPt encT decT idA idB lam ℓ q qep hqep)
     (epoch0Red_size_le_of_clamp C K Dh encPt encT decT idA idB lam ℓ q qep hqep_B)
-    (Nat.le_of_eq (epoch0Red_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep))
-    (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
-    (atomicSamplers_sizeHonest ℓ Pt)
-    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
-    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
-    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
+    (epoch0Red_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep)
 
 theorem epoch0Red_gRedBounded_of_le {qep' : ℕ}
     (hqep_q : qep ≤ q + 10) (hqep : qep ≤ qep') :
     GRedBounded (epoch0Red C K Dh encPt encT decT idA idB lam ℓ q qep)
       Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q qep') :=
-  gRedBounded_of_bounds _ Empty.elim (fun _ => 0) q 0 (ratchetCostBudget q qep')
+  epoch0SessionRed_gRedBounded_core C K Dh encPt encT decT lam ℓ q
     (epoch0Red_totalCost_le C K Dh encPt encT decT idA idB lam ℓ q qep hqep)
     (epoch0Red_size_le C K Dh encPt encT decT idA idB lam ℓ q qep hqep_q)
-    (Nat.le_of_eq (epoch0Red_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep))
-    (atomicSessionOps_sizeHonest ℓ Pt C K Dh encPt encT decT lam)
-    (atomicSamplers_sizeHonest ℓ Pt)
-    (ReductionDsl.atomicSig_ioCapSound ℓ Pt)
-    (ReductionDsl.atomicSessionOps_noTbl ℓ Pt C K Dh encPt encT decT lam)
-    (ReductionDsl.coinOnlyIface_session_ioHonest ℓ Pt C K Dh encPt encT decT lam)
+    (epoch0Red_totalQueries_zero C K Dh encPt encT decT idA idB lam ℓ q qep)
 
 /-- `GRedBounded` for `epoch0Red` at `ratchetCostBudget q qep` under `qep ≤ q + 10`. -/
 theorem epoch0Red_gRedBounded (hqep : qep ≤ q + 10) :
@@ -964,94 +723,15 @@ theorem epoch0Red_eval
     (epoch0Red C K Dh encPt encT decT idA idB lam ℓ q qep).eval (fun _ => A) rc =
       epoch0Distinguisher (paramsV1 C K idA idB) ℓ
         (ratchetKeyAdmissible protoSignalCodec decT encT) qep A rc := by
-  unfold epoch0Red
+  unfold epoch0Red epoch0RedReal
   simp only [hℓ, ↓reduceIte]
-  set cfg := configEpoch0Distinguisher (ratchetKeyAdmissible protoSignalCodec decT encT)
-  set sm := libsignalSessionSchemeFromEpoch0Keys (paramsV1 C K idA idB) ℓ rc.1 rc.2
-  let so : QueryImpl (unifSpec + CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-      (StateT (GameState (GhostState Bytes) (Plain ℓ) Bytes) ProbComp) :=
-    (QueryImpl.ofLift unifSpec ProbComp).liftTarget
-      (StateT (GameState (GhostState Bytes) (Plain ℓ) Bytes) ProbComp) +
-      oracleImplR sm 3 qep cfg
-  let enc : GameState (GhostState Bytes) (Plain ℓ) Bytes →
-      (liftTy (Pt := Pt) (e2eGsTy ℓ)).denote :=
-    fun st => liftVal (Pt := Pt) (e2eGsEnc st)
-  let Inv : ℕ → GameState (GhostState Bytes) (Plain ℓ) Bytes → Prop :=
-    fun m st => m ≤ q ∧ SmReachBounded C K (q - m) st
-  have hsim := eval_eq_simulateQ_of_enc
-    (epoch0RedReal C K Dh encPt encT decT idA idB lam ℓ q qep)
-    enc Inv
-    (epoch0InitImpl C K idA idB ℓ)
-    so
-    (fun s₁ _ => pure ((decide (0 < s₁.maxAcc .A 0) || s₁.win) && !(s₁.corrs.contains (.B, 0))))
-    q rc
-    (initEpoch0GsC_eval idA idB rc)
-    (fun r hr => by
-      refine ⟨Nat.le_refl q, ?_⟩
-      rw [Nat.sub_self]
-      exact smReachBounded_epoch0InitImpl C K idA idB ℓ rc hr)
-    (fun n s => rfl)
-    (fun m sq s hs => by
-      have hreachQ : SmReachBounded C K q s := hs.2.mono (by omega)
-      have horacle := oracleImplR_epoch0Keys_eq_fixedSpk C K idA idB ℓ 3 qep rc 0 cfg
-      refine ⟨?_, ?_⟩
-      · change (do
-            let p ← (liftCompCoins (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-              (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl
-              (epoch0OracleStepE2EC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (decT := decT) (encT := encT)
-                q (2 + 1) qep (Γ := [e2eGsTy ℓ, smQT]) .v0 .v1)).eval
-              (.cons (enc s) (.cons ((e2eSessionCodec ℓ Pt).qenc sq) .nil))
-            pure ((e2eSessionCodec ℓ Pt).rdec sq p.1, p.2)) =
-          Prod.map id enc <$> (oracleImplR sm 3 qep cfg sq).run s
-        have hev := liftCompCoins_eval (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam) (I' := coinOnlyIface ℓ Pt) rfl
-          (epoch0OracleStepE2EC (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (decT := decT) (encT := encT)
-            q (2 + 1) qep (Γ := [e2eGsTy ℓ, smQT]) .v0 .v1)
-          (.cons (e2eGsEnc s) (.cons (smQenc (St := GhostState Bytes) sq) .nil))
-        change (liftCompCoins rfl
-            (epoch0OracleStepE2EC q (2 + 1) qep (Γ := [e2eGsTy ℓ, smQT]) .v0 .v1)).eval
-            (.cons (enc s) (.cons (liftVal (Pt := Pt) (smQenc (St := GhostState Bytes) sq)) .nil)) =
-          liftVal (Pt := Pt) <$>
-            (epoch0OracleStepE2EC q (2 + 1) qep (Γ := [e2eGsTy ℓ, smQT]) .v0 .v1).eval
-              (.cons (e2eGsEnc s) (.cons (smQenc (St := GhostState Bytes) sq) .nil)) at hev
-        rw [liftVal_smQenc] at hev
-        have hstepE2E := epoch0OracleStepE2EC_eval (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
-          (decT := decT) (encT := encT) q (2 + 1) qep
-          (.v0 : Expr (e2eOps ℓ zeroPqxdhPrims C K decT encT) [e2eGsTy ℓ, smQT] (e2eGsTy ℓ)) .v1
-          (.cons (e2eGsEnc s) (.cons (smQenc (St := GhostState Bytes) sq) .nil))
-          idA idB 0 s sq hreachQ rfl rfl
-        rw [hev, hstepE2E, liftP_unif_eq_self _ (fun _ => rfl), ← horacle]
-        simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-        refine bind_congr fun ⟨ans, s'⟩ => congrArg pure ?_
-        change ((e2eSessionCodec ℓ Pt).rdec sq
-            (liftVal (Pt := Pt) (smRenc (stT := GhostStT) id sq ans)), enc s') = (ans, enc s')
-        rcases sq with (((_ | _) | _) | _) | _ <;> rcases ans with _ | v <;> (try rfl) <;>
-          rcases v with _ | ⟨_, _, _ | _⟩ <;> rfl
-      · intro r hr
-        dsimp only [so, Sum.elim_inr] at hr
-        rw [horacle] at hr
-        have hr' := smReachBounded_oracleImplR C K idA idB ℓ 3 qep (q - (m + 1)) 0 cfg sq hs.2 hr
-        refine ⟨by omega, ?_⟩
-        have heq : q - (m + 1) + 1 = q - m := by omega
-        exact heq ▸ hr')
-    (fun s₁ b' hs => by
-      dsimp only [epoch0RedReal, Comp.eval]
-      have hsub : q - 0 = q := Nat.sub_zero q
-      have hreachQ : SmReachBounded C K q s₁ := hsub ▸ hs.2
-      have hev := liftExpr_eval (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam)
-        (epoch0FinishE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
-        (.cons (e2eGsEnc s₁) (.cons b' .nil))
-      change (liftExpr (epoch0FinishE q)).eval (.cons (enc s₁) (.cons b' .nil)) = _ at hev
-      rw [hev, eval_epoch0FinishE q s₁ b' hreachQ.lists.corrs_le]
-      rfl)
-    (fun {m n} s hmn hn => ⟨by omega, hn.2.mono (by omega)⟩)
-    (fun _ => A)
-    (fun _ => isQueryBoundP_of_makesAtMostQueries hA)
-  rw [hsim]
+  rw [epoch0SessionRed_eval_core C K Dh encPt encT decT idA idB lam ℓ q qep
+    (configEpoch0Distinguisher (ratchetKeyAdmissible protoSignalCodec decT encT)) _ _
+    (fun s₁ _ => (decide (0 < s₁.maxAcc .A 0) || s₁.win) && !(s₁.corrs.contains (.B, 0))) A rc hA
+    (fun s sq hreach => epoch0OracleStepE2EC_eval q (2 + 1) qep _ _ _ idA idB 0 s sq hreach rfl rfl)
+    (fun s₁ b' hreach => eval_epoch0FinishE q s₁ b' hreach.lists.corrs_le)]
   unfold epoch0Distinguisher runR epoch0InitImpl
   simp only [bind_assoc, pure_bind]
-  refine bind_congr fun _ => bind_congr fun _ => bind_congr fun ⟨_, _⟩ => rfl
 
 end Reduction
 

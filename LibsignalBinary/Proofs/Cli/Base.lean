@@ -25,8 +25,8 @@ public section
 
 namespace LibsignalBinary.Proofs.Cli.Base
 
-open Carbon (SepProp SepPersistent)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RWDataAtomInit BssDataAtomInit)
+open AtomSep (SepProp SepPersistent Entails)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RWDataAtomInit BssDataAtomInit)
 open LibsignalBinary.Generated.Cli (
   mainAtom
   rNvCs4gLz47EVBAN_16libsignal_cli_io9read_fileAtom
@@ -57,6 +57,18 @@ structure CliPlacement (pl : LinkPlacement) : Prop where
     pl.symAddr "_RNvCs4gLz47EVBAN_16libsignal_cli_io12write_stdout" =
       pl.atomAddr rNvCs4gLz47EVBAN_16libsignal_cli_io12write_stdoutAtom.id := by decide
 
+/-- Persistent code atoms for the four `libsignal_cli_io` entry points (excluding `mainAtom`). -/
+@[expose] def CliIoCodeCtx (pl : LinkPlacement) : SepProp :=
+  CodeAtomLoaded rNvCs4gLz47EVBAN_16libsignal_cli_io9read_fileAtom pl ∗
+  CodeAtomLoaded rNvCs4gLz47EVBAN_16libsignal_cli_io10read_stdinAtom pl ∗
+  CodeAtomLoaded rNvCs4gLz47EVBAN_16libsignal_cli_io10write_fileAtom pl ∗
+  CodeAtomLoaded rNvCs4gLz47EVBAN_16libsignal_cli_io12write_stdoutAtom pl
+
+instance instSepPersistentCliIoCodeCtx (pl : LinkPlacement) :
+    SepPersistent (CliIoCodeCtx pl) := by
+  unfold CliIoCodeCtx
+  infer_instance
+
 /-- Key persistent code atoms loaded by the `CliAtoms` subsystem (`main` and `libsignal_cli_io`). -/
 @[expose] def CliLoadedCtx (pl : LinkPlacement) : SepProp :=
   CodeAtomLoaded mainAtom pl ∗
@@ -69,6 +81,14 @@ instance instSepPersistentCliLoadedCtx (pl : LinkPlacement) :
     SepPersistent (CliLoadedCtx pl) := by
   unfold CliLoadedCtx
   infer_instance
+
+theorem cliLoadedCtx_to_main {pl : LinkPlacement} :
+    CliLoadedCtx pl ⊢ CodeAtomLoaded mainAtom pl := by
+  unfold CliLoadedCtx; exact AtomSep.sepConj_elim_left _ _
+
+theorem cliLoadedCtx_to_ioCode {pl : LinkPlacement} :
+    CliLoadedCtx pl ⊢ CliIoCodeCtx pl := by
+  unfold CliLoadedCtx CliIoCodeCtx; exact AtomSep.sepConj_elim_right _ _
 
 /-- Writable `.data` and `.bss` globals owned by `CliAtoms` (`coins::NEXT`, `coins::LEFT`, and
 `log::{LOGGER,MAX_LOG_LEVEL_FILTER,STATE}`). -/

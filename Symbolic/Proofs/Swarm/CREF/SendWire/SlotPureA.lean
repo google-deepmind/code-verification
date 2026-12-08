@@ -61,8 +61,7 @@ structure SndWhisperRetOut (interpretation : ExternInterpretation) (r : Protocol
   msg_lt : retMessage.length < 2 ^ 64
   canon_out : TR.Pure.TRRecordCanon r p recBytes →
     retState.length < 2 ^ 32 - 2 ^ 20 → TR.Pure.TRRecordCanon r p retState
-  eval : TR.Pure.TRRecordCanon r p recBytes →
-    ∃ (sess : Session HwBytes) (coins : HwBytes),
+  eval : TR.Pure.TRRecordCanon r p recBytes → ∃ (sess : Session HwBytes) (coins : HwBytes),
       TR.Pure.slots_RecordCanonical_Q TR.Pure.slots_NonEmptyV1Q recBytes sess ∧
       ((coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins])) ∧
       coins <+: coins_cli ∧
@@ -71,10 +70,8 @@ structure SndWhisperRetOut (interpretation : ExternInterpretation) (r : Protocol
 
 theorem roleSnapshots_xplBlock_send {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {g : Ghost} {ms₀ δ : List Move} {acc blk : List MachineEvent}
-    {p : Participant}
-    (hB : XplBlock interpretation r S who g ms₀ δ acc blk)
-    (hf : DeltaFaithful p (runTraceMoves r ms₀) δ)
-    (hshape : SendBlockShape blk)
+    {p : Participant} (hB : XplBlock interpretation r S who g ms₀ δ acc blk)
+    (hf : DeltaFaithful p (runTraceMoves r ms₀) δ) (hshape : SendBlockShape blk)
     (h0 : RoleSnapshots r (runTraceMoves r ms₀)) :
     RoleSnapshots r (runTraceMoves r (ms₀ ++ δ)) := by
   rw [TR.runTrace_append]
@@ -90,8 +87,7 @@ theorem roleSnapshots_xplBlock_send {interpretation : ExternInterpretation} {r :
     exact roleSnapshots_encryptFail me stateIdx coinsLen hr
 
 theorem sndW_eventIdx_eq_none_of_noSessionEffect
-    {tr : ExecTrace} {m : Move} (p : DY.Libsignal.PQXDH.PQXDHEvent → Bool)
-    (hno : NoSessionEffect tr m)
+    {tr : ExecTrace} {m : Move} (p : DY.Libsignal.PQXDH.PQXDHEvent → Bool) (hno : NoSessionEffect tr m)
     (hp : p .BrokenDH = false ∧ p .BrokenKEM = false := by exact ⟨rfl, rfl⟩) :
     eventIdx p tr (m.next tr) = none := by
   have hq : XplQuiet.QuietExt tr (m.next tr) := XplQuiet.quietExt_of_noSessionEffect hno
@@ -100,19 +96,16 @@ theorem sndW_eventIdx_eq_none_of_noSessionEffect
 
 theorem sndW_move_encryptAbort_noSessionEffect (tr : ExecTrace) (p : Participant) (si : Nat) :
     NoSessionEffect tr (.encryptAbort p si) :=
-  XplSteps.xpl_noEff_of_quietFrom
-    (XplSteps.xquiet_bind (xquiet_messageEncryptAbort p si)
+  XplSteps.xpl_noEff_of_quietFrom (XplSteps.xquiet_bind (xquiet_messageEncryptAbort p si)
       (fun _ => XplSteps.xquiet_of_fix (XplSteps.xfix_pure _)) tr)
 
-theorem sndW_aliceBaseKey_eq_of_recordBytes_eq {r₁ r₂ : RecordRec}
-    (h : recordBytes r₁ = recordBytes r₂) :
+theorem sndW_aliceBaseKey_eq_of_recordBytes_eq {r₁ r₂ : RecordRec} (h : recordBytes r₁ = recordBytes r₂) :
     r₁.current.aliceBaseKey = r₂.current.aliceBaseKey := by
   have hn := TR.recordBytes_injective h
   simpa [TR.normPending, TR.normPendingS] using
     congrArg (fun r : RecordRec => r.current.aliceBaseKey) hn
 
-theorem sndW_encSession_length_le_encodeRecord (s) :
-    (CryptoVerification.E2E.Record.encSession s).length ≤
+theorem sndW_encSession_length_le_encodeRecord (s) : (CryptoVerification.E2E.Record.encSession s).length ≤
       (CryptoVerification.E2E.Record.encodeRecord ⟨some s⟩).length := by
   unfold CryptoVerification.E2E.Record.encodeRecord CryptoVerification.E2E.Record.msgField
     CryptoVerification.E2E.Record.lenField
@@ -132,11 +125,9 @@ theorem pureCRel_trRecordStateInv (interpretation : ExternInterpretation)
     (records : Participant → Option HwBytes) (sent accepted : List HwBytes)
     (acc : List MachineEvent) (g : Ghost) (ms : List Move) (p : Participant) (rec : HwBytes)
     (hrel : PureCRel interpretation r S who ok records sent accepted acc)
-    (hc : Clean interpretation r S who ok g ms acc) (hrec : records p = some rec)
-    (hss : SingleSession rec)
+    (hc : Clean interpretation r S who ok g ms acc) (hrec : records p = some rec) (hss : SingleSession rec)
     (hnp : ¬ (p = r.alice ∧ PureAliceInitPending interpretation r S g ms rec)) :
-    TR.PureTRRecordStateInv interpretation r S (pureTrSlots r) g ms
-      (fun q => if q = p then some rec else none) ∧
+    TR.PureTRRecordStateInv interpretation r S (pureTrSlots r) g ms (fun q => if q = p then some rec else none) ∧
     CBook interpretation r S g ms sent accepted acc ∧
     CHist interpretation r S g ms ∧ RoleSnapshots r (runTraceMoves r ms) := by
   obtain ⟨⟨hrecs, hbook, hhist, hrole⟩, _⟩ := hrel.clean g ms hc
@@ -161,16 +152,13 @@ theorem sentBodies_send_callBlock (acc evs mid : List MachineEvent) (pt msg coin
 theorem matchedPrefix_snoc_encrypt {interpretation : ExternInterpretation} {r₀ : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms₁ : List Move}
     {τ₁ evs mid : List MachineEvent} {p : Participant} {stateIdx : Nat} {st : TripleRatchet.TRState}
-    {pt msg coins : HwBytes}
-    (hmp : MatchedPrefix interpretation r₀ S who g ms₁ (τ₁ ++ evs))
+    {pt msg coins : HwBytes} (hmp : MatchedPrefix interpretation r₀ S who g ms₁ (τ₁ ++ evs))
     (hwho : who[(callStarts (τ₁ ++ evs)).length]? = some p)
     (hst : ((PersistentLocalState.getLocalState p stateIdx : Traceful TripleRatchet.TRState).run
       (runTraceMoves r₀ ms₁)).1 = some st)
     (hcur : TripleRatchet.isCurrentSnapshot (runTraceMoves r₀ ms₁) stateIdx = true)
-    (hns : st.ns ≠ TripleRatchet.u32Max)
-    (hmid : (coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins]))
-    (hmsg : msg = wireWhisperTag :: gamma interpretation S
-      (sendGhost g (runTraceMoves r₀ ms₁).length pt coins)
+    (hns : st.ns ≠ TripleRatchet.u32Max) (hmid : (coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins]))
+    (hmsg : msg = wireWhisperTag :: gamma interpretation S (sendGhost g (runTraceMoves r₀ ms₁).length pt coins)
       (encMsg st coins.length (runTraceMoves r₀ ms₁).length)) :
     MatchedPrefix interpretation r₀ S who (sendGhost g (runTraceMoves r₀ ms₁).length pt coins)
       (ms₁ ++ [Move.encrypt p stateIdx coins.length ((runTraceMoves r₀ ms₁).length + 2) none])
@@ -178,14 +166,12 @@ theorem matchedPrefix_snoc_encrypt {interpretation : ExternInterpretation} {r₀
   have hmp' : MatchedPrefix interpretation r₀ S who
       (sendGhost g (runTraceMoves r₀ ms₁).length pt coins) ms₁ (τ₁ ++ evs) :=
     matchedPrefix_sendGhost hmp pt coins
-  have hrun' : ModelRun r₀
-      (ms₁ ++ [Move.encrypt p stateIdx coins.length ((runTraceMoves r₀ ms₁).length + 2) none]) :=
+  have hrun' : ModelRun r₀ (ms₁ ++ [Move.encrypt p stateIdx coins.length ((runTraceMoves r₀ ms₁).length + 2) none]) :=
     modelRun_snoc_encrypt (p := p) (coinsLen := coins.length) hmp.2.1 hcur
   have hcs : callStarts ((MachineEvent.pt pt :: mid) ++ [MachineEvent.send msg]) = [.pt pt] :=
     snd_callStarts_ret pt msg ⟨coins, hmid⟩
   rw [← List.append_assoc]
-  refine matchedPrefix_snoc_send
-    (m := Move.encrypt p stateIdx coins.length ((runTraceMoves r₀ ms₁).length + 2) none)
+  refine matchedPrefix_snoc_send (m := Move.encrypt p stateIdx coins.length ((runTraceMoves r₀ ms₁).length + 2) none)
     (evs := (.pt pt :: mid) ++ [.send msg])
     hmp' hrun' rfl hwho rfl hcs ?_ ?_
   · rcases hmid with ⟨rfl, rfl⟩ | ⟨hc, rfl⟩
@@ -200,16 +186,14 @@ theorem matchedPrefix_snoc_encrypt {interpretation : ExternInterpretation} {r₀
       rcases hv with rfl | rfl | rfl <;> nofun
   · rcases hmid with ⟨rfl, rfl⟩ | ⟨hc, rfl⟩
     · rw [List.length_nil, visOf_encrypt_zero hst hns]
-      refine List.Forall₂.cons ⟨rfl, ?_⟩
-        (List.Forall₂.cons ⟨rfl, _, rfl, ?_⟩ List.Forall₂.nil)
+      refine List.Forall₂.cons ⟨rfl, ?_⟩ (List.Forall₂.cons ⟨rfl, _, rfl, ?_⟩ List.Forall₂.nil)
       · show [gamma interpretation S (sendGhost g (runTraceMoves r₀ ms₁).length pt [])
           (randTerm (runTraceMoves r₀ ms₁).length 32)] = [pt]
         rw [gamma_sendGhost_pt]
       · exact hmsg
     · have hcl : coins.length ≠ 0 := fun h => hc (List.eq_nil_of_length_eq_zero h)
       rw [visOf_encrypt_ne_zero hst hns hcl]
-      refine List.Forall₂.cons ⟨rfl, ?_⟩
-        (List.Forall₂.cons ⟨rfl, ?_⟩
+      refine List.Forall₂.cons ⟨rfl, ?_⟩ (List.Forall₂.cons ⟨rfl, ?_⟩
           (List.Forall₂.cons ⟨rfl, _, rfl, ?_⟩ List.Forall₂.nil))
       · show [gamma interpretation S (sendGhost g (runTraceMoves r₀ ms₁).length pt coins)
           (randTerm (runTraceMoves r₀ ms₁).length 32)] = [pt]
@@ -223,27 +207,20 @@ theorem snd_ret_eval_clause (interpretation : ExternInterpretation)
     (hext : ExternContractsHoldCli interpretation) (r : ProtocolSetup) (hwf : ProtocolSetupWF r)
     (S : OpaqueSymbolSemantics) (hSeq : S = compSemOf interpretation r)
     {p : Participant} {recBytes pt coins_cli retState retMessage : HwBytes}
-    {mid : List MachineEvent}
-    (g : Ghost) (ms₁ : List Move)
-    (hcanon : TR.Pure.TRRecordCanon r p recBytes)
+    {mid : List MachineEvent} (g : Ghost) (ms₁ : List Move) (hcanon : TR.Pure.TRRecordCanon r p recBytes)
     (hnpend : ¬ PureRecPending recBytes)
     (hout : SndWhisperRetOut interpretation r p recBytes pt coins_cli mid retState retMessage) :
     (retState.length < 2 ^ 32 - 2 ^ 20 → TR.Pure.TRRecordCanon r p retState) ∧
-    ∃ coins : HwBytes,
-      ((coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins])) ∧
-      coins <+: coins_cli ∧
-      (∀ (rec : RecordRec) (st : TripleRatchet.TRState),
-        recBytes = recordBytes rec →
+    ∃ coins : HwBytes, ((coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins])) ∧ coins <+: coins_cli ∧
+      (∀ (rec : RecordRec) (st : TripleRatchet.TRState), recBytes = recordBytes rec →
         TR.StateRel interpretation S (sendGhost g (runTraceMoves r ms₁).length pt coins) st rec →
         TR.TRKeyShape interpretation S (sendGhost g (runTraceMoves r ms₁).length pt coins) st →
         TR.SendRetCoinsCliPure.SpqrInitA2BKdf st.spqr →
-        ∃ rec' : RecordRec,
-          retState = recordBytes rec' ∧
+        ∃ rec' : RecordRec, retState = recordBytes rec' ∧
           TR.StateRel interpretation S (sendGhost g (runTraceMoves r ms₁).length pt coins)
             (TR.SendRetCoinsCliPure.encSt st coins.length (runTraceMoves r ms₁).length) rec' ∧
           rec'.current.receiverChains = rec.current.receiverChains ∧
-          retMessage = wireWhisperTag ::
-            gamma interpretation S (sendGhost g (runTraceMoves r ms₁).length pt coins)
+          retMessage = wireWhisperTag :: gamma interpretation S (sendGhost g (runTraceMoves r ms₁).length pt coins)
               (TR.SendRetCoinsCliPure.encMsg st coins.length (runTraceMoves r ms₁).length)) := by
   obtain ⟨sess, coins, hrc, hmid, hpref, hev⟩ := hout.eval hcanon
   have hppk : sess.pendingPreKey = none := by
@@ -252,8 +229,7 @@ theorem snd_ret_eval_clause (interpretation : ExternInterpretation)
     | some ppk => exact False.elim (hnpend ⟨sess, hrc, by rw [h]; rfl⟩)
   refine ⟨hout.canon_out hcanon, coins, hmid, hpref, fun rec st hrecBytes hrel hks hinit_kdf => ?_⟩
   subst hSeq
-  exact TR.SendRetCoinsCliPure.pureEvalSendWire_stateRel_and_message_64
-    interpretation r hwf
+  exact TR.SendRetCoinsCliPure.pureEvalSendWire_stateRel_and_message_64 interpretation r hwf
     ⟨hext.1.x25519_public_key_length (clamp (secretBytes r 0)),
      hext.1.x25519_public_key_length (clamp (secretBytes r 2))⟩
     (compSemOf interpretation r) rfl hext.1
@@ -266,15 +242,12 @@ theorem snd_ret_cOooAll (interpretation : ExternInterpretation)
     {records : Participant → Option HwBytes} {mid : List MachineEvent}
     {p : Participant} {recBytes pt coins_cli retState retMessage : HwBytes}
     {g : Ghost} {ms₁ : List Move} {st₀ : DY.Libsignal.TripleRatchet.TRState}
-    {rec₀ rec' : RecordRec} {coins : HwBytes}
-    (hooo_pre : COooAll records)
+    {rec₀ rec' : RecordRec} {coins : HwBytes} (hooo_pre : COooAll records)
     (hcanon : TR.Pure.TRRecordCanon r p recBytes)
     (hout : SndWhisperRetOut interpretation r p recBytes pt coins_cli mid retState retMessage)
-    (hmid : (coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins]))
-    (hrecBytes₀ : recBytes = recordBytes rec₀)
+    (hmid : (coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins])) (hrecBytes₀ : recBytes = recordBytes rec₀)
     (hrel₀ : TR.StateRel interpretation S (sendGhost g (runTraceMoves r ms₁).length pt coins) st₀ rec₀)
-    (hinit₀ : TR.SendRetCoinsCliPure.SpqrInitA2BKdf st₀.spqr)
-    (hnew : retState = recordBytes rec')
+    (hinit₀ : TR.SendRetCoinsCliPure.SpqrInitA2BKdf st₀.spqr) (hnew : retState = recordBytes rec')
     (hrel' : TR.StateRel interpretation S (sendGhost g (runTraceMoves r ms₁).length pt coins)
       (TR.SendRetCoinsCliPure.encSt st₀ coins.length (runTraceMoves r ms₁).length) rec') :
     COooAll (fun q => if q = p then some retState else records q) := by
@@ -293,12 +266,10 @@ theorem snd_ret_cOooAll (interpretation : ExternInterpretation)
   have hpq₀_gam : pqStateOf recBytes =
       gamma interpretation S (sendGhost g (runTraceMoves r ms₁).length pt coins) st₀.spqr :=
     pqStateOf_eq_gamma_of_stateRel_pure hrecBytes₀ hrel₀
-  have hpq'_gam : pqStateOf retState =
-      gamma interpretation S (sendGhost g (runTraceMoves r ms₁).length pt coins)
+  have hpq'_gam : pqStateOf retState = gamma interpretation S (sendGhost g (runTraceMoves r ms₁).length pt coins)
         (TR.SendRetCoinsCliPure.encSt st₀ coins.length (runTraceMoves r ms₁).length).spqr :=
     pqStateOf_eq_gamma_of_stateRel_pure hnew hrel'
-  have hcoins_gam : gamma interpretation S
-      (sendGhost g (runTraceMoves r ms₁).length pt coins)
+  have hcoins_gam : gamma interpretation S (sendGhost g (runTraceMoves r ms₁).length pt coins)
       (randTerm ((runTraceMoves r ms₁).length + 1) coins.length) = coins :=
     gamma_sendGhost_coins_all interpretation S g (runTraceMoves r ms₁).length pt coins
   have hsend_gam : (spqrModelOf interpretation).send
@@ -307,8 +278,7 @@ theorem snd_ret_cOooAll (interpretation : ExternInterpretation)
         (randTerm ((runTraceMoves r ms₁).length + 1) coins.length)) =
       some (newPqState, salt?, pqMsgBytes) := by
     rw [← hpq₀_gam, hpq₀, hcoins_gam]; exact hsend
-  have hspqr1 : gamma interpretation S
-      (sendGhost g (runTraceMoves r ms₁).length pt coins)
+  have hspqr1 : gamma interpretation S (sendGhost g (runTraceMoves r ms₁).length pt coins)
       (DY.Spqr.spqrSend st₀.spqr (randTerm ((runTraceMoves r ms₁).length + 1) coins.length)).1 =
       newPqState := by
     subst hSeq

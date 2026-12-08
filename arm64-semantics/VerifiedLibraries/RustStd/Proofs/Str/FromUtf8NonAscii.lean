@@ -30,10 +30,10 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.Pure
-open Carbon.ObjLink
-open Carbon.ABI.Rust
+open AtomSep
+open AtomSep.Pure
+open AtomSep.ObjLink
+open AtomSep.ABI.Rust
 
 local macro "utf8_byte8_decide " b:term : tactic =>
   `(tactic| (generalize ($b : BitVec 8) = b_tmp; revert b_tmp; exact Pure.ofAllByte8Forall (by decide)))

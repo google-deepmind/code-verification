@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Linux.State
+public import Arm64.Trusted.Linux.Program
 public import Arm64.Trusted.Syscalls.Include.Errno
 public import Arm64.Trusted.Pure.Bytes
 
@@ -56,15 +56,30 @@ def MAX_RW_COUNT : Nat := 0x7ffff000
 
 namespace Syscall
 
+/-- Relational Linux AArch64 supervisor-call handler (`SvcRel LinuxOsState LinuxVmMeta`). -/
+abbrev SyscallRel := SvcRel LinuxOsState LinuxVmMeta
+
 /-- Dispatch a Linux AArch64 supervisor call (`SVC #0`, `arch/arm64/kernel/syscall.c:55`
-    `el0_svc_common`) on `X8` over an explicit `(nr, handler)` table.
+    `el0_svc_common`) on `X8` over an explicit `(nr, rel)` table.
     - `[INTENTIONAL_SCOPE]`: Any syscall number absent from `table` fails closed with
       `.Exception "unmodeled syscall (svc)"`. -/
-def dispatch (table : List (BitVec 64 × (State → State))) (s : State) : State :=
+def dispatch (table : List (BitVec 64 × SyscallRel)) (s s' : State) : Prop :=
   match table.find? (·.1 == s.readReg64 Reg.x8) with
-  | some (_, h) => h s
-  | none        => s.setStatus (.Exception "unmodeled syscall (svc)")
+  | some (_, h) => h s s'
+  | none        => s' = s.setStatus (.Exception "unmodeled syscall (svc)")
 
 end Syscall
+
+/-- Look up 32-bit signed descriptor `rawFd` in `s.fs.fds`: returns `-EBADF` on negative or
+    unallocated `fd ≥ 3`, fails closed on unallocated `fd < 3`, and invokes `k fd desc` otherwise. -/
+abbrev withOpenFd (s : State) (rawFd : BitVec 32) (k : BitVec 64 → FdEntry → State) : State :=
+  if rawFd.slt 0#32 then (s.writeReg64 Reg.x0 (-EBADF)).advancePC
+  else
+    let fd := rawFd.zeroExtend 64
+    match s.fs.fds fd with
+    | none =>
+      if fd < 3#64 then s.setStatus (.Exception "unmodeled stdio fd")
+      else (s.writeReg64 Reg.x0 (-EBADF)).advancePC
+    | some desc => k fd desc
 
 end Arm64

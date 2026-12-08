@@ -17,6 +17,7 @@ public import LibsignalBinary.Proofs.Wire.Spec
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Spqr.Varint -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsWire -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsProstSpecs -- proof-setup: allow-public-import
@@ -50,12 +51,12 @@ namespace LibsignalBinary.Proofs.Protocol.PoolAlloc4e5
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk AbiSpec MachineRegs SepProp SepPersistent Dfrac GName Entails
   ptsTo ptsToU64 ptsToUninit StackBelow regsOwn Reaches
   sepExists sepExists_intro pure_sepConj_elim_left pure_sepConj_intro_left sepConj_mono_right
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (
   MallocngPlacement mkMallocngIfaceGib2 MallocngBlock MallocngHeapPAt Gib2IfacePred
@@ -73,8 +74,9 @@ open LibsignalBinary.Proofs.Wire.BytesDefs (
 )
 open LibsignalBinary.Proofs.Spqr.Varint (decodeVarintSlowAtom spqrDecodeVarintSlowSym)
 open LibsignalBinary.Proofs.Protocol.Placement (
-  ProtocolPlacementCore ProtocolAllocDropCtx ProtocolCodecsCtx bytesFromVecSym
+  ProtocolPlacementCore ProtocolAllocDropCtx bytesFromVecSym
 )
+open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (ProtocolCodecsCoreNoTryFromCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (RustVecU8Own)
 open LibsignalBinary.Proofs.Protocol.DefsSpecsWire (
   ProtocolExtWire VecU8HeaderOwn BytesValOwn bytesFromVecEvenCallSpec
@@ -175,25 +177,7 @@ attribute [local irreducible] RustVecU8Own ProstDecodeErr0Own
         ProstDecodeErr0Own (MallocngBlock γ) rb'.x0 ∗
         MallocngHeapPAt .gib2 Gib2IfacePred γ pl paOut saOut
 
-@[simp] theorem prostBytesMergeVecDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (wt : WireType) (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (oldBs bs : List (BitVec 8))
-    (oldCap gid0 uCap wCap maxExtra paFloor saFloor
-      remW remCnt remSlack liveMp remMp liveMc remMc : Nat) :
-    (prostBytesMergeVecDeserSpec γ pl wt vecPtr bufPtrPtr slicePtr dataPtr dq oldBs bs
-      oldCap gid0 uCap wCap maxExtra paFloor saFloor
-      remW remCnt remSlack liveMp remMp liveMc remMc).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeBytes wt bs <;> rfl⟩
-
-@[simp] theorem prostBytesMergeVecDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (wt : WireType) (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (oldBs bs : List (BitVec 8))
-    (oldCap gid0 uCap wCap maxExtra paFloor saFloor
-      remW remCnt remSlack liveMp remMp liveMc remMc : Nat) :
-    (prostBytesMergeVecDeserSpec γ pl wt vecPtr bufPtrPtr slicePtr dataPtr dq oldBs bs
-      oldCap gid0 uCap wCap maxExtra paFloor saFloor
-      remW remCnt remSlack liveMp remMp liveMc remMc).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeBytes wt bs <;> rfl⟩
+#derive_abi_frames prostBytesMergeVecDeserSpec
 
 /-! ## 2. Pooled `BytesMergePosPlan` & Top-Level Instantiation -/
 
@@ -409,7 +393,7 @@ private noncomputable def deser_pos_plan {onExit : ProcessOutcome → Prop} {pl 
               exact pure_sepConj_intro_left ⟨hx0', hvec16, hsum, hx3', hx4', hlt, hlen_cap, fun _ => holdNe, hr_fresh, hr_grow⟩ Entails.rfl)
             (fun _ _ => by
               dsimp only [doReserveU8DeserSpec, bmReserveStepSpec, heapMid2, newCap]
-              exact Carbon.sepExists_mono fun _ => pure_sepConj_elim_left fun ⟨h1, h2, _, h4⟩ =>
+              exact AtomSep.sepExists_mono fun _ => pure_sepConj_elim_left fun ⟨h1, h2, _, h4⟩ =>
                 pure_sepConj_intro_left ⟨h1, h2, h4⟩ Entails.rfl)
         · exact deser_even_drop E hwireMod hbCtx allocPtr len _ _ _ _ _ _ _ hlive_drop
             (by rw [h_eq1, h_eq2, h_eq3, h_eq4]; dsimp only [bmRemW, bmRemCnt, bmRemSlack, newCap]; simp [hlt]; exact Entails.rfl)
@@ -498,7 +482,7 @@ theorem prost_bytes_merge_vec_deser_atom_ok {onExit : ProcessOutcome → Prop} {
     (dq : Dfrac) (oldBs bs : List (BitVec 8))
     (oldCap gid0 uCap wCap maxExtra paFloor saFloor
       remW remCnt remSlack liveMp remMp liveMc remMc : Nat)
-    (hpl : ProtocolPlacementCore pl) (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
+    (hpl : ProtocolPlacementCore pl) (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
     (halloc : ctx ⊢ ProtocolAllocDropCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
     (hwire : ProtocolExtWire onExit pl ctx
@@ -602,7 +586,7 @@ theorem prost_bytes_merge_vec_deser_atom_ok {onExit : ProcessOutcome → Prop} {
       ⟨hx0_wt, hx1, hx2, by omega⟩ Entails.rfl)) ?_
     sep_perm
   · intro pc'
-    refine sepConj_mono_right _ (Carbon.sepExists_mono fun rb' =>
+    refine sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' =>
       sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ ?_)))
     cases mergeBytes wt bs with
     | none =>
@@ -612,8 +596,8 @@ theorem prost_bytes_merge_vec_deser_atom_ok {onExit : ProcessOutcome → Prop} {
             MallocngHeapPAt .gib2 Gib2IfacePred γ pl paOut saOut) ∗
           (RustVecU8Own (MallocngBlock γ) vecPtr .full oldBs ∗ ptsToU64 bufPtrPtr .full slicePtr ∗
             ptsToUninit slicePtr 16 ∗ ptsTo dataPtr dq bs ∗ ProstDecodeErr0Own (MallocngBlock γ) rb'.x0) by sep_perm) ?_
-      rw [Carbon.sepExists_sepConj_left]; refine Carbon.sepExists_mono fun _ => ?_
-      rw [Carbon.sepExists_sepConj_left]; exact Carbon.sepExists_mono fun _ => by sep_perm
+      rw [AtomSep.sepExists_sepConj_left]; refine AtomSep.sepExists_mono fun _ => ?_
+      rw [AtomSep.sepExists_sepConj_left]; exact AtomSep.sepExists_mono fun _ => by sep_perm
     | some _ => exact Entails.rfl
 
 end LibsignalBinary.Proofs.Protocol.PoolAlloc4e5

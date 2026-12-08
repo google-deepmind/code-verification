@@ -51,10 +51,8 @@ open Symbolic.Proofs.Tests.Refinement.Cli.StdinGuard
 @[expose] def aliceSessPath : String := sessionPathOf chevalRecords "alice"
 @[expose] def bobSessPath : String := sessionPathOf chevalRecords "bob"
 
-@[expose] def aliceSessList : List (String × HwBytes) :=
-  aliceBaseList ++ [(aliceSessPath, chevalSessionBytes)]
-@[expose] def bobSessList : List (String × HwBytes) :=
-  bobBaseList ++ [(bobSessPath, chevalSessionBytes)]
+@[expose] def aliceSessList : List (String × HwBytes) := aliceBaseList ++ [(aliceSessPath, chevalSessionBytes)]
+@[expose] def bobSessList : List (String × HwBytes) := bobBaseList ++ [(bobSessPath, chevalSessionBytes)]
 
 @[expose] def aliceInitDir : DirectorySnapshot := filesOf aliceBaseList
 @[expose] def bobInitDir : DirectorySnapshot := filesOf bobBaseList
@@ -70,11 +68,9 @@ private theorem bobBaseList_fp : ∀ x ∈ bobBaseList, CliFilePath x.1 := by
   · exact commonFiles_bob_cliFilePath chevalRecords_wf.1 x h1
   · exact bobPreKeyFiles_cliFilePath rfl rfl rfl x h2
 
-private theorem aliceSessPath_eq :
-    aliceSessPath = CryptoVerification.SignalSession.sessionFile ⟨bobUuid, 1⟩ := rfl
+private theorem aliceSessPath_eq : aliceSessPath = CryptoVerification.SignalSession.sessionFile ⟨bobUuid, 1⟩ := rfl
 
-private theorem bobSessPath_eq :
-    bobSessPath = CryptoVerification.SignalSession.sessionFile ⟨aliceUuid, 1⟩ := by
+private theorem bobSessPath_eq : bobSessPath = CryptoVerification.SignalSession.sessionFile ⟨aliceUuid, 1⟩ := by
   have hba : ("bob" : String) ≠ "alice" := by decide
   simp [bobSessPath, sessionPathOf, peerOf, peerNameOf,
     show chevalRecords.alice = "alice" from rfl, hba]
@@ -97,16 +93,14 @@ private theorem bobSessList_fp : ∀ x ∈ bobSessList, CliFilePath x.1 := by
   · exact bobBaseList_fp x h1
   · simp only [List.mem_singleton] at h2; subst h2; exact bobSessPath_fp
 
-private theorem aliceBaseList_no_coins_bundle :
-    ∀ x ∈ aliceBaseList,
+private theorem aliceBaseList_no_coins_bundle : ∀ x ∈ aliceBaseList,
       normalizePath x.1 ≠ [coinsFile] ∧ (normalizePath x.1).head? ≠ some bundleDir := by
   have hpeer : peerNameOf chevalRecords "alice" = bobUuid := rfl
   intro x hx
   simp only [aliceBaseList, commonFiles, hpeer, List.mem_cons, List.not_mem_nil, or_false] at hx
   rcases hx with rfl | rfl | rfl | rfl <;> (dsimp only; decide)
 
-private theorem bobBaseList_no_coins_bundle :
-    ∀ x ∈ bobBaseList,
+private theorem bobBaseList_no_coins_bundle : ∀ x ∈ bobBaseList,
       normalizePath x.1 ≠ [coinsFile] ∧ (normalizePath x.1).head? ≠ some bundleDir := by
   have hpeer : peerNameOf chevalRecords "bob" = aliceUuid := rfl
   intro x hx
@@ -119,8 +113,7 @@ private theorem bobBaseList_no_coins_bundle :
     rcases h2 with rfl | rfl | rfl <;> (dsimp only; decide)
 
 private theorem scrub_aliceSessDir : scrub aliceSessDir = aliceSessDir := by
-  have h := scrub_filesOf_eq (base := aliceSessList) (extra := [])
-    aliceSessList_fp (fun _ hm => nomatch hm)
+  have h := scrub_filesOf_eq (base := aliceSessList) (extra := []) aliceSessList_fp (fun _ hm => nomatch hm)
     (fun x hx => by
       rcases List.mem_append.mp hx with h1 | h2
       · exact aliceBaseList_no_coins_bundle x h1
@@ -129,8 +122,7 @@ private theorem scrub_aliceSessDir : scrub aliceSessDir = aliceSessDir := by
   simpa [aliceSessDir] using h
 
 private theorem scrub_bobSessDir : scrub bobSessDir = bobSessDir := by
-  have h := scrub_filesOf_eq (base := bobSessList) (extra := [])
-    bobSessList_fp (fun _ hm => nomatch hm)
+  have h := scrub_filesOf_eq (base := bobSessList) (extra := []) bobSessList_fp (fun _ hm => nomatch hm)
     (fun x hx => by
       rcases List.mem_append.mp hx with h1 | h2
       · exact bobBaseList_no_coins_bundle x h1
@@ -181,8 +173,7 @@ private theorem cliTurn_mk_eq {d1 d2 : Participant → DirectorySnapshot} {s1 s2
     CliTurn.mk d1 s1 b1 = CliTurn.mk d2 s2 b2 := by
   subst hd hs hb; rfl
 
-private theorem initTurn_eq_mkTurn :
-    CliTurn.init (initDirs chevalInterp chevalRecords) =
+private theorem initTurn_eq_mkTurn : CliTurn.init (initDirs chevalInterp chevalRecords) =
       mkTurn aliceInitDir bobInitDir [] false := by
   unfold CliTurn.init mkTurn
   refine cliTurn_mk_eq (funext fun p => ?_) rfl rfl
@@ -195,16 +186,14 @@ private theorem initTurn_eq_mkTurn :
     · subst hpb; simp [show ("bob" : String) ≠ "alice" from by decide]
     · simp [hpa, hpb]
 
-private theorem aliceBaseList_no_sess :
-    ∀ x ∈ aliceBaseList, normalizePath x.1 ≠ normalizePath aliceSessPath := by
+private theorem aliceBaseList_no_sess : ∀ x ∈ aliceBaseList, normalizePath x.1 ≠ normalizePath aliceSessPath := by
   have hpeer : peerNameOf chevalRecords "alice" = bobUuid := rfl
   rw [aliceSessPath_eq]
   intro x hx
   simp only [aliceBaseList, commonFiles, hpeer, List.mem_cons, List.not_mem_nil, or_false] at hx
   rcases hx with rfl | rfl | rfl | rfl <;> (dsimp only; decide)
 
-private theorem bobBaseList_no_sess :
-    ∀ x ∈ bobBaseList, normalizePath x.1 ≠ normalizePath bobSessPath := by
+private theorem bobBaseList_no_sess : ∀ x ∈ bobBaseList, normalizePath x.1 ≠ normalizePath bobSessPath := by
   have hpeer : peerNameOf chevalRecords "bob" = aliceUuid := rfl
   rw [bobSessPath_eq]
   intro x hx
@@ -279,8 +268,7 @@ private theorem clearSession_alice_mkTurn (bDir : DirectorySnapshot) (sent : Lis
 open Classical in
 private theorem after_alice_mkTurn {aDir bDir : DirectorySnapshot} {sent : List HwBytes}
     {c : CliCall} {out : HwBytes} (hp : c.party = "alice") :
-    (mkTurn aDir bDir sent false).after chevalRecords c 0 out aliceSessDir =
-      mkTurn aliceSessDir bDir
+    (mkTurn aDir bDir sent false).after chevalRecords c 0 out aliceSessDir = mkTurn aliceSessDir bDir
         (sent ++ (match c.cmd with | .send _ => (sentBody out).toList | _ => [])) false := by
   have hnm : ¬ (0 = 0 ∧ PreKeyNoMatch chevalRecords (mkTurn aDir bDir sent false) c) := by
     rintro ⟨_, hbob, _⟩; exact absurd (hp.symm.trans hbob) (by decide)
@@ -325,8 +313,7 @@ private theorem hpub1_eq : pubBytes chevalInterp (secretBytes chevalRecords 1) =
   rw [chevalRecords_secrets.1, pubBytes, chevalInterp_publicKey, Option.getD_some, chevalPubKey,
     ite_eq_right clamp_bobId_ne_spk, ite_eq_left (rfl : clamp cwSetup.bobId = clamp cwSetup.bobId)]
 
-theorem honestPublicBundle_eq_cwBundle :
-    honestPublicBundle chevalInterp chevalRecords = cwBundle :=
+theorem honestPublicBundle_eq_cwBundle : honestPublicBundle chevalInterp chevalRecords = cwBundle :=
   publicBundle_mk_eq rfl (congrArg ecKey hpub1_eq) rfl (congrArg ecKey hpub2_eq)
     chevalRecords_opaque.1 rfl (congrArg kyberKey chevalRecords_opaque.2.1) chevalRecords_opaque.2.2
 
@@ -458,8 +445,7 @@ theorem preKeyNoMatch_call6 : PreKeyNoMatch chevalRecords turn6 call6 := by
   exact records_bob_sess aliceSessDir [s1, s3, s5] false
 
 open Classical in
-private theorem after_call2 :
-    turn2.after chevalRecords call2 0 pt1 bobSessDir = turn3 := by
+private theorem after_call2 : turn2.after chevalRecords call2 0 pt1 bobSessDir = turn3 := by
   have hba : ("bob" : String) ≠ "alice" := by decide
   have hnm : ¬ (0 = 0 ∧ PreKeyNoMatch chevalRecords turn2 call2) := by
     rintro ⟨_, _, _, _, rec_, hrec, _⟩
@@ -475,8 +461,7 @@ private theorem after_call2 :
   · by_cases hqb : q = "bob" <;> simp [hqa, hqb]
 
 open Classical in
-private theorem after_call6 :
-    turn6.after chevalRecords call6 0 pt6Out bobSessDir = turn7 := by
+private theorem after_call6 : turn6.after chevalRecords call6 0 pt6Out bobSessDir = turn7 := by
   have hba : ("bob" : String) ≠ "alice" := by decide
   have hbob : (turn6.bobOff || decide (0 = 0 ∧ PreKeyNoMatch chevalRecords turn6 call6)) = true := by
     rw [show turn6.bobOff = false from rfl, Bool.false_or]
@@ -526,38 +511,28 @@ private theorem cliEntryEvents_mk_init (p : Participant)
       [.recv (bundleBlob pb), .rng cs] := by
   simp [cliEntryEvents, h]
 
-private theorem cliEntryEvents_mk_send (p : Participant)
-    (peer : CryptoVerification.SignalSession.Address)
+private theorem cliEntryEvents_mk_send (p : Participant) (peer : CryptoVerification.SignalSession.Address)
     (b : List (String × HwBytes)) (s cs : HwBytes) :
-    cliEntryEvents { party := p, cmd := .send peer, bundle := b, stdin := s, coins := cs } =
-      [.pt s, .rng cs] := rfl
+    cliEntryEvents { party := p, cmd := .send peer, bundle := b, stdin := s, coins := cs } = [.pt s, .rng cs] := rfl
 
-private theorem cliEntryEvents_mk_recv (p : Participant)
-    (peer : CryptoVerification.SignalSession.Address)
+private theorem cliEntryEvents_mk_recv (p : Participant) (peer : CryptoVerification.SignalSession.Address)
     (b : List (String × HwBytes)) (s cs : HwBytes) :
-    cliEntryEvents { party := p, cmd := .recv peer, bundle := b, stdin := s, coins := cs } =
-      [.recv s, .rng cs] := rfl
+    cliEntryEvents { party := p, cmd := .recv peer, bundle := b, stdin := s, coins := cs } = [.recv s, .rng cs] := rfl
 
 private theorem cliExitEvents_mk_init (p : Participant)
     (peer : CryptoVerification.SignalSession.Address) (dir : String)
     (b : List (String × HwBytes)) (s cs out : HwBytes) :
-    cliExitEvents { party := p, cmd := .init peer dir, bundle := b, stdin := s, coins := cs } 0 out =
-      [] := rfl
+    cliExitEvents { party := p, cmd := .init peer dir, bundle := b, stdin := s, coins := cs } 0 out = [] := rfl
 
-private theorem cliExitEvents_mk_send (p : Participant)
-    (peer : CryptoVerification.SignalSession.Address)
+private theorem cliExitEvents_mk_send (p : Participant) (peer : CryptoVerification.SignalSession.Address)
     (b : List (String × HwBytes)) (s cs out : HwBytes) :
-    cliExitEvents { party := p, cmd := .send peer, bundle := b, stdin := s, coins := cs } 0 out =
-      [.send out] := rfl
+    cliExitEvents { party := p, cmd := .send peer, bundle := b, stdin := s, coins := cs } 0 out = [.send out] := rfl
 
-private theorem cliExitEvents_mk_recv (p : Participant)
-    (peer : CryptoVerification.SignalSession.Address)
+private theorem cliExitEvents_mk_recv (p : Participant) (peer : CryptoVerification.SignalSession.Address)
     (b : List (String × HwBytes)) (s cs out : HwBytes) :
-    cliExitEvents { party := p, cmd := .recv peer, bundle := b, stdin := s, coins := cs } 0 out =
-      [.accept out] := rfl
+    cliExitEvents { party := p, cmd := .recv peer, bundle := b, stdin := s, coins := cs } 0 out = [.accept out] := rfl
 
-private theorem chevalCliTrace_eq :
-    ([] : List MachineEvent) ++ cliEntryEvents call0 ++ cliExitEvents call0 0 [] ++
+private theorem chevalCliTrace_eq : ([] : List MachineEvent) ++ cliEntryEvents call0 ++ cliExitEvents call0 0 [] ++
     (([] : List MachineEvent) ++ cliEntryEvents call1 ++ cliExitEvents call1 0 c1Out ++
     (([] : List MachineEvent) ++ cliEntryEvents call2 ++ cliExitEvents call2 0 pt1 ++
     (([] : List MachineEvent) ++ cliEntryEvents call3 ++ cliExitEvents call3 0 c3Out ++
@@ -568,8 +543,7 @@ private theorem chevalCliTrace_eq :
   have hparse : parseBundleFiles (filesOf (cwBundle.files bundleDir)) = some cwBundle :=
     parseBundleFiles_of_honestBundleDir cwBundle_honestBundleDir
   unfold call0 call1 call2 call3 call4 call5 call6
-  rw [cliEntryEvents_mk_init _ _ _ _ _ _ _ hparse,
-      cliEntryEvents_mk_init _ _ _ _ _ _ _ hparse,
+  rw [cliEntryEvents_mk_init _ _ _ _ _ _ _ hparse, cliEntryEvents_mk_init _ _ _ _ _ _ _ hparse,
       cliEntryEvents_mk_send, cliEntryEvents_mk_recv, cliEntryEvents_mk_send,
       cliEntryEvents_mk_send, cliEntryEvents_mk_recv,
       cliExitEvents_mk_init, cliExitEvents_mk_send, cliExitEvents_mk_recv,
@@ -577,8 +551,7 @@ private theorem chevalCliTrace_eq :
       cliExitEvents_mk_recv, bundleBlob_cwBundle]
   simp only [chevalCliTrace, List.nil_append, List.cons_append, List.append_nil]
 
-theorem chevalCliTraces_admitted :
-    CliTracesMoves (runFnToRelation chevalRun) chevalInterp chevalRecords
+theorem chevalCliTraces_admitted : CliTracesMoves (runFnToRelation chevalRun) chevalInterp chevalRecords
       (CliTurn.init (initDirs chevalInterp chevalRecords)) chevalCliTrace chevalCalls := by
   rw [initTurn_eq_mkTurn]
   have hba : ("bob" : String) ≠ "alice" := by decide
@@ -602,8 +575,7 @@ theorem chevalCliTraces_admitted :
   have haliceBase_len : ∀ x ∈ aliceBaseList, x.2.length < 2 ^ 31 :=
     commonFiles_alice_bounded chevalInterp_cryptoEquationsHold chevalRecords_wf
   have hbobBase_len : ∀ x ∈ bobBaseList, x.2.length < 2 ^ 31 := fun x hx =>
-    (List.mem_append.mp hx).elim
-      (commonFiles_bob_bounded chevalInterp_cryptoEquationsHold chevalRecords_wf x)
+    (List.mem_append.mp hx).elim (commonFiles_bob_bounded chevalInterp_cryptoEquationsHold chevalRecords_wf x)
       (bobPreKeyFiles_bounded chevalInterp_cryptoEquationsHold chevalRecords_wf rfl x)
   have haliceSess_len : ∀ x ∈ aliceSessList, x.2.length < 2 ^ 31 := aliceSessList_bounded
   have hbobSess_len : ∀ x ∈ bobSessList, x.2.length < 2 ^ 31 := bobSessList_bounded
@@ -611,20 +583,17 @@ theorem chevalCliTraces_admitted :
     ((honestBundleDir_to_flat_and_honest cwBundle_honestBundleDir).1 x hx).2
   have hs7 : CliTracesMoves (runFnToRelation chevalRun) chevalInterp chevalRecords turn7 [] [] :=
     CliTracesMoves.done turn7
-  have hs6 := CliTracesMoves.step (leaks := []) (i := mkInp call6 bobSessList)
-    (fun _ h => nomatch h) next_call6
+  have hs6 := CliTracesMoves.step (leaks := []) (i := mkInp call6 bobSessList) (fun _ h => nomatch h) next_call6
     (by simp only [turn6, mkTurn, show call6.party = "bob" from rfl, hba, ↓reduceIte, bobSessDir, mkInp]
         exact inputsFor_of_cliFilePaths call6 bobSessList bobSessList_fp (fun _ h => nomatch h)
           hbobSess_len (fun _ h => nomatch h) (by rw [(next_call6).1]; decide))
     run_call6 (after_call6.symm ▸ hs7)
-  have hs5 := CliTracesMoves.step (leaks := []) (i := mkInp call5 aliceSessList)
-    (fun _ h => nomatch h) next_call5
+  have hs5 := CliTracesMoves.step (leaks := []) (i := mkInp call5 aliceSessList) (fun _ h => nomatch h) next_call5
     (by simp only [turn5, mkTurn, show call5.party = "alice" from rfl, ↓reduceIte, aliceSessDir, mkInp]
         exact inputsFor_of_cliFilePaths call5 aliceSessList aliceSessList_fp (fun _ h => nomatch h)
           haliceSess_len (fun _ h => nomatch h) (by rw [(next_call5).1]; decide))
     run_call5 (ht56.symm ▸ hs6)
-  have hs4 := CliTracesMoves.step (leaks := []) (i := mkInp call4 aliceBaseList)
-    (fun _ h => nomatch h) next_call4
+  have hs4 := CliTracesMoves.step (leaks := []) (i := mkInp call4 aliceBaseList) (fun _ h => nomatch h) next_call4
     (by simp only [turn4, mkTurn, show call4.party = "alice" from rfl, ↓reduceIte, aliceInitDir, mkInp]
         exact inputsFor_of_cliFilePaths call4 aliceBaseList aliceBaseList_fp
           (bundleFiles_cliFilePath cwBundle) haliceBase_len hcwBundle_len
@@ -632,26 +601,22 @@ theorem chevalCliTraces_admitted :
     run_call4 (ht45.symm ▸ hs5)
   have hs4Pre : CliTracesMoves (runFnToRelation chevalRun) chevalInterp chevalRecords turn4Pre _ _ :=
     CliTracesMoves.clear "alice" (hclr.symm ▸ hs4)
-  have hs3 := CliTracesMoves.step (leaks := []) (i := mkInp call3 aliceSessList)
-    (fun _ h => nomatch h) next_call3
+  have hs3 := CliTracesMoves.step (leaks := []) (i := mkInp call3 aliceSessList) (fun _ h => nomatch h) next_call3
     (by simp only [turn3, mkTurn, show call3.party = "alice" from rfl, ↓reduceIte, aliceSessDir, mkInp]
         exact inputsFor_of_cliFilePaths call3 aliceSessList aliceSessList_fp (fun _ h => nomatch h)
           haliceSess_len (fun _ h => nomatch h) (by rw [(next_call3).1]; decide))
     run_call3 (ht34.symm ▸ hs4Pre)
-  have hs2 := CliTracesMoves.step (leaks := []) (i := mkInp call2 bobBaseList)
-    (fun _ h => nomatch h) next_call2
+  have hs2 := CliTracesMoves.step (leaks := []) (i := mkInp call2 bobBaseList) (fun _ h => nomatch h) next_call2
     (by simp only [turn2, mkTurn, show call2.party = "bob" from rfl, hba, ↓reduceIte, bobInitDir, mkInp]
         exact inputsFor_of_cliFilePaths call2 bobBaseList bobBaseList_fp (fun _ h => nomatch h)
           hbobBase_len (fun _ h => nomatch h) (by rw [(next_call2).1]; decide))
     run_call2 (after_call2.symm ▸ hs3)
-  have hs1 := CliTracesMoves.step (leaks := []) (i := mkInp call1 aliceSessList)
-    (fun _ h => nomatch h) next_call1
+  have hs1 := CliTracesMoves.step (leaks := []) (i := mkInp call1 aliceSessList) (fun _ h => nomatch h) next_call1
     (by simp only [turn1, mkTurn, show call1.party = "alice" from rfl, ↓reduceIte, aliceSessDir, mkInp]
         exact inputsFor_of_cliFilePaths call1 aliceSessList aliceSessList_fp (fun _ h => nomatch h)
           haliceSess_len (fun _ h => nomatch h) (by rw [(next_call1).1]; decide))
     run_call1 (ht12.symm ▸ hs2)
-  have hs0 := CliTracesMoves.step (leaks := []) (i := mkInp call0 aliceBaseList)
-    (fun _ h => nomatch h) next_call0
+  have hs0 := CliTracesMoves.step (leaks := []) (i := mkInp call0 aliceBaseList) (fun _ h => nomatch h) next_call0
     (by simp only [turn0, mkTurn, show call0.party = "alice" from rfl, ↓reduceIte, aliceInitDir, mkInp]
         exact inputsFor_of_cliFilePaths call0 aliceBaseList aliceBaseList_fp
           (bundleFiles_cliFilePath cwBundle) haliceBase_len hcwBundle_len
@@ -664,11 +629,8 @@ theorem chevalCliTraces_admitted :
 
 /-- Non-vacuity witness showing that the CLI guards (`initDirs`, `ValidCall`, `CliTracesMoves`,
 `CoinSplit`, `CallsMatchSchedules`) admit the 7-call `cheval26-weak-state` trace. -/
-theorem cheval26_weak_state_admitted :
-    ExternContractsHoldCli chevalInterp ∧
-    ProtocolSetupWF chevalRecords ∧
-    ∃ (run : CliRun) (τ_cli : List MachineEvent) (calls : List (DY.Participant × Bool)),
-      calls.length = 7 ∧
+theorem cheval26_weak_state_admitted : ExternContractsHoldCli chevalInterp ∧ ProtocolSetupWF chevalRecords ∧
+    ∃ (run : CliRun) (τ_cli : List MachineEvent) (calls : List (DY.Participant × Bool)), calls.length = 7 ∧
       CliTracesMoves (runFnToRelation run) chevalInterp chevalRecords
         (CliTurn.init (initDirs chevalInterp chevalRecords)) τ_cli calls ∧
       CoinSplit τ_cli Symbolic.Proofs.Tests.Refinement.Cli.Cheval26.Fixture.trace ∧
@@ -679,8 +641,7 @@ theorem cheval26_weak_state_admitted :
 
 /-- Companion witness showing that the 7th call (`call6`, Bob's pre-key `recv`) is admitted at
 `turn6`, satisfies `PreKeyNoMatch` (`¬ EligibleForSessionPromotion`), and sets `bobOff = true`. -/
-theorem cheval26_weak_state_last_call_preKeyNoMatch :
-    ValidCall chevalInterp chevalRecords turn6 call6 ∧
+theorem cheval26_weak_state_last_call_preKeyNoMatch : ValidCall chevalInterp chevalRecords turn6 call6 ∧
     PreKeyNoMatch chevalRecords turn6 call6 ∧
     (turn6.after chevalRecords call6 0 pt6Out bobSessDir).bobOff = true :=
   ⟨next_call6, preKeyNoMatch_call6, by rw [after_call6]; rfl⟩

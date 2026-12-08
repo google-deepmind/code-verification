@@ -36,11 +36,11 @@ namespace LibsignalBinary.Proofs.Crypto.Aes.Armv8Block
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac MachineRegs AbiSpec AbiCallOk Reaches
   CodeAtomLoaded regsOwn StackBelow ptsToU128 Entails
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open LibsignalBinary.Generated.Protocol (
   rINvNtNtCsb7bNH8B6C8Z_3aes5armv86encdec7encryptKjf_ECs9gJywVhUl3q_13signal_cryptoAtom
   rINvNtNtCsb7bNH8B6C8Z_3aes5armv86encdec7decryptKjf_ECs9gJywVhUl3q_13signal_cryptoAtom
@@ -58,15 +58,15 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoAes.Armv8.Pure.CipherEquiv (
 attribute [local irreducible] evalAesOp
 
 /-- Short alias for the monomorphized `aes::armv8::encdec::encrypt::<15>` code atom. -/
-abbrev armv8Encrypt15Atom : Carbon.ObjLink.CodeAtom :=
+abbrev armv8Encrypt15Atom : AtomSep.ObjLink.CodeAtom :=
   rINvNtNtCsb7bNH8B6C8Z_3aes5armv86encdec7encryptKjf_ECs9gJywVhUl3q_13signal_cryptoAtom
 
 /-- Short alias for the monomorphized `aes::armv8::encdec::decrypt::<15>` code atom. -/
-abbrev armv8Decrypt15Atom : Carbon.ObjLink.CodeAtom :=
+abbrev armv8Decrypt15Atom : AtomSep.ObjLink.CodeAtom :=
   rINvNtNtCsb7bNH8B6C8Z_3aes5armv86encdec7decryptKjf_ECs9gJywVhUl3q_13signal_cryptoAtom
 
 /-- Short alias for the monomorphized `aes::armv8::encdec::decrypt_par::<15, U17>` code atom. -/
-abbrev armv8DecryptPar17Atom : Carbon.ObjLink.CodeAtom :=
+abbrev armv8DecryptPar17Atom : AtomSep.ObjLink.CodeAtom :=
   rINvNtNtCsb7bNH8B6C8Z_3aes5armv86encdec11decrypt_parKjf_INtNtCsiLq4j3OfiVB_7typenum4uint4UIntIBT_IBT_IBT_IBT_NtBV_5UTermNtNtBX_3bit2B1ENtB1W_2B0EB29_EB29_EB1U_EECs9gJywVhUl3q_13signal_cryptoAtom
 
 private theorem reaches_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -90,16 +90,6 @@ private theorem reaches_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec
     roundKeys15At ekPtr dqEk ek ∗ ptsToU128 inPtr dqIn blk ∗
     ptsToU128 outPtr .full (armv8Encrypt15 ek blk)
 
-theorem armv8Encrypt15DisjointSpec_frameX16 (ekPtr inPtr outPtr : BitVec 64)
-    (dqEk dqIn : Dfrac) (ek : Vector (BitVec 128) 15) (blk oldOut : BitVec 128) :
-    (armv8Encrypt15DisjointSpec ekPtr inPtr outPtr dqEk dqIn ek blk oldOut).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem armv8Encrypt15DisjointSpec_frameX30 (ekPtr inPtr outPtr : BitVec 64)
-    (dqEk dqIn : Dfrac) (ek : Vector (BitVec 128) 15) (blk oldOut : BitVec 128) :
-    (armv8Encrypt15DisjointSpec ekPtr inPtr outPtr dqEk dqIn ek blk oldOut).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- In-place (`inPtr = outPtr = blkPtr`) AAPCS64 contract for `aes::armv8::encdec::encrypt::<15>`. -/
 @[expose] def armv8Encrypt15InPlaceSpec (ekPtr blkPtr : BitVec 64)
     (dqEk : Dfrac) (ek : Vector (BitVec 128) 15) (blk : BitVec 128) : AbiSpec where
@@ -109,16 +99,6 @@ theorem armv8Encrypt15DisjointSpec_frameX30 (ekPtr inPtr outPtr : BitVec 64)
     (roundKeys15At ekPtr dqEk ek ∗ ptsToU128 blkPtr .full blk)
   post := fun _ _ =>
     roundKeys15At ekPtr dqEk ek ∗ ptsToU128 blkPtr .full (armv8Encrypt15 ek blk)
-
-theorem armv8Encrypt15InPlaceSpec_frameX16 (ekPtr blkPtr : BitVec 64)
-    (dqEk : Dfrac) (ek : Vector (BitVec 128) 15) (blk : BitVec 128) :
-    (armv8Encrypt15InPlaceSpec ekPtr blkPtr dqEk ek blk).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem armv8Encrypt15InPlaceSpec_frameX30 (ekPtr blkPtr : BitVec 64)
-    (dqEk : Dfrac) (ek : Vector (BitVec 128) 15) (blk : BitVec 128) :
-    (armv8Encrypt15InPlaceSpec ekPtr blkPtr dqEk ek blk).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- `armv8Encrypt15Atom` satisfies `armv8Encrypt15DisjointSpec` (`0-sorry`). -/
 theorem armv8_encrypt15_disjoint_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -158,16 +138,6 @@ theorem armv8_encrypt15_inplace_atom_ok (onExit : ProcessOutcome → Prop) (pl :
     roundKeys15At dkPtr dqDk dk ∗ ptsToU128 inPtr dqIn blk ∗
     ptsToU128 outPtr .full (armv8Decrypt15 dk blk)
 
-theorem armv8Decrypt15DisjointSpec_frameX16 (dkPtr inPtr outPtr : BitVec 64)
-    (dqDk dqIn : Dfrac) (dk : Vector (BitVec 128) 15) (blk oldOut : BitVec 128) :
-    (armv8Decrypt15DisjointSpec dkPtr inPtr outPtr dqDk dqIn dk blk oldOut).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem armv8Decrypt15DisjointSpec_frameX30 (dkPtr inPtr outPtr : BitVec 64)
-    (dqDk dqIn : Dfrac) (dk : Vector (BitVec 128) 15) (blk oldOut : BitVec 128) :
-    (armv8Decrypt15DisjointSpec dkPtr inPtr outPtr dqDk dqIn dk blk oldOut).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- In-place (`inPtr = outPtr = blkPtr`) AAPCS64 contract for `aes::armv8::encdec::decrypt::<15>`. -/
 @[expose] def armv8Decrypt15InPlaceSpec (dkPtr blkPtr : BitVec 64)
     (dqDk : Dfrac) (dk : Vector (BitVec 128) 15) (blk : BitVec 128) : AbiSpec where
@@ -177,16 +147,6 @@ theorem armv8Decrypt15DisjointSpec_frameX30 (dkPtr inPtr outPtr : BitVec 64)
     (roundKeys15At dkPtr dqDk dk ∗ ptsToU128 blkPtr .full blk)
   post := fun _ _ =>
     roundKeys15At dkPtr dqDk dk ∗ ptsToU128 blkPtr .full (armv8Decrypt15 dk blk)
-
-theorem armv8Decrypt15InPlaceSpec_frameX16 (dkPtr blkPtr : BitVec 64)
-    (dqDk : Dfrac) (dk : Vector (BitVec 128) 15) (blk : BitVec 128) :
-    (armv8Decrypt15InPlaceSpec dkPtr blkPtr dqDk dk blk).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem armv8Decrypt15InPlaceSpec_frameX30 (dkPtr blkPtr : BitVec 64)
-    (dqDk : Dfrac) (dk : Vector (BitVec 128) 15) (blk : BitVec 128) :
-    (armv8Decrypt15InPlaceSpec dkPtr blkPtr dqDk dk blk).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- `armv8Decrypt15Atom` satisfies `armv8Decrypt15DisjointSpec` (`0-sorry`). -/
 theorem armv8_decrypt15_disjoint_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -259,16 +219,6 @@ private theorem armv8DecryptPar17_getElem_raw (dk : Vector (BitVec 128) 15)
     roundKeys15At dkPtr dqDk dk ∗ blocks17At inPtr dqIn blks ∗
     blocks17At outPtr .full (armv8DecryptPar17 dk blks)
 
-theorem armv8DecryptPar17DisjointSpec_frameX16 (dkPtr inPtr outPtr : BitVec 64)
-    (dqDk dqIn : Dfrac) (dk : Vector (BitVec 128) 15) (blks oldOut : Vector (BitVec 128) 17) :
-    (armv8DecryptPar17DisjointSpec dkPtr inPtr outPtr dqDk dqIn dk blks oldOut).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem armv8DecryptPar17DisjointSpec_frameX30 (dkPtr inPtr outPtr : BitVec 64)
-    (dqDk dqIn : Dfrac) (dk : Vector (BitVec 128) 15) (blks oldOut : Vector (BitVec 128) 17) :
-    (armv8DecryptPar17DisjointSpec dkPtr inPtr outPtr dqDk dqIn dk blks oldOut).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- In-place (`inPtr = outPtr = bufPtr`) AAPCS64 contract for `decrypt_par::<15, U17>`. -/
 @[expose] def armv8DecryptPar17InPlaceSpec (dkPtr bufPtr : BitVec 64)
     (dqDk : Dfrac) (dk : Vector (BitVec 128) 15) (blks : Vector (BitVec 128) 17) : AbiSpec where
@@ -278,16 +228,6 @@ theorem armv8DecryptPar17DisjointSpec_frameX30 (dkPtr inPtr outPtr : BitVec 64)
     (roundKeys15At dkPtr dqDk dk ∗ blocks17At bufPtr .full blks)
   post := fun _ _ =>
     roundKeys15At dkPtr dqDk dk ∗ blocks17At bufPtr .full (armv8DecryptPar17 dk blks)
-
-theorem armv8DecryptPar17InPlaceSpec_frameX16 (dkPtr bufPtr : BitVec 64)
-    (dqDk : Dfrac) (dk : Vector (BitVec 128) 15) (blks : Vector (BitVec 128) 17) :
-    (armv8DecryptPar17InPlaceSpec dkPtr bufPtr dqDk dk blks).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem armv8DecryptPar17InPlaceSpec_frameX30 (dkPtr bufPtr : BitVec 64)
-    (dqDk : Dfrac) (dk : Vector (BitVec 128) 15) (blks : Vector (BitVec 128) 17) :
-    (armv8DecryptPar17InPlaceSpec dkPtr bufPtr dqDk dk blks).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 private def parRound1 (rk b : BitVec 128) : BitVec 128 :=
   evalAesOp .AESIMC 0#128 (evalAesOp .AESD b rk)
@@ -317,7 +257,7 @@ private theorem parFinal3_chain_eq (dk : Vector (BitVec 128) 15) (blks : Vector 
 
 private structure Par17Lanes (rb0 : MachineRegs) (dkPtr outPtr : BitVec 64)
     (s : Vector (BitVec 128) 17) (rb : MachineRegs) : Prop where
-  (cs : Carbon.CalleeSavedPreserved rb0 rb) (x30 : rb.x30 = rb0.x30)
+  (cs : AtomSep.CalleeSavedPreserved rb0 rb) (x30 : rb.x30 = rb0.x30)
   (x0 : rb.x0 = dkPtr) (x2 : rb.x2 = outPtr)
   (l0 : rb.simd.v2 = s[0]) (l1 : rb.simd.v1 = s[1]) (l2 : rb.simd.v0 = s[2])
   (l3 : rb.simd.v24 = s[3]) (l4 : rb.simd.v23 = s[4]) (l5 : rb.simd.v20 = s[5])
@@ -334,8 +274,8 @@ private theorem par17_bind_regs {onExit : ProcessOutcome → Prop} {pc : BitVec 
   h rbCur rfl
 
 private theorem par17_cs_trans {a b c : MachineRegs}
-    (h1 : Carbon.CalleeSavedPreserved a b) (h2 : Carbon.CalleeSavedPreserved b c) :
-    Carbon.CalleeSavedPreserved a c := by
+    (h1 : AtomSep.CalleeSavedPreserved a b) (h2 : AtomSep.CalleeSavedPreserved b c) :
+    AtomSep.CalleeSavedPreserved a c := by
   cases h1; cases h2; constructor <;> simp [*]
 
 private theorem par17Lanes_eta {rb0 rb : MachineRegs} {dkPtr outPtr : BitVec 64}
@@ -408,7 +348,7 @@ private theorem par17_seg1 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   dsimp only [roundKeys15At]
   sym_steps to 0x24c
   refine par17_bind_regs fun rb2 hrb2 => ?_
-  have hcs2 : Carbon.CalleeSavedPreserved rb1 rb2 := by
+  have hcs2 : AtomSep.CalleeSavedPreserved rb1 rb2 := by
     rw [hrb2, heta]; constructor <;> rfl
   have hlanes : Par17Lanes rb0 dkPtr outPtr (parRound2 dk[2] dk[3] s) rb2 := by
     refine ⟨par17_cs_trans hl.cs hcs2, by rw [hrb2], by rw [hrb2], by rw [hrb2],
@@ -437,7 +377,7 @@ private theorem par17_seg2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   dsimp only [roundKeys15At]
   sym_steps to 0x360
   refine par17_bind_regs fun rb3 hrb3 => ?_
-  have hcs3 : Carbon.CalleeSavedPreserved rb2 rb3 := by
+  have hcs3 : AtomSep.CalleeSavedPreserved rb2 rb3 := by
     rw [hrb3, heta]; constructor <;> rfl
   have hlanes : Par17Lanes rb0 dkPtr outPtr (parRound2 dk[4] dk[5] s) rb3 := by
     refine ⟨par17_cs_trans hl.cs hcs3, by rw [hrb3], by rw [hrb3], by rw [hrb3],
@@ -466,7 +406,7 @@ private theorem par17_seg3 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   dsimp only [roundKeys15At]
   sym_steps to 0x474
   refine par17_bind_regs fun rb4 hrb4 => ?_
-  have hcs4 : Carbon.CalleeSavedPreserved rb3 rb4 := by
+  have hcs4 : AtomSep.CalleeSavedPreserved rb3 rb4 := by
     rw [hrb4, heta]; constructor <;> rfl
   have hlanes : Par17Lanes rb0 dkPtr outPtr (parRound2 dk[6] dk[7] s) rb4 := by
     refine ⟨par17_cs_trans hl.cs hcs4, by rw [hrb4], by rw [hrb4], by rw [hrb4],
@@ -496,7 +436,7 @@ private theorem par17_seg4 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   dsimp only [roundKeys15At]
   sym_steps to 0x58c
   refine par17_bind_regs fun rb5 hrb5 => ?_
-  have hcs5 : Carbon.CalleeSavedPreserved rb4 rb5 := by
+  have hcs5 : AtomSep.CalleeSavedPreserved rb4 rb5 := by
     rw [hrb5, heta]; constructor <;> rfl
   have hlanes : Par17Lanes rb0 dkPtr outPtr (parRound2 dk[8] dk[9] s) rb5 := by
     refine ⟨par17_cs_trans hl.cs hcs5, by rw [hrb5], by rw [hrb5], by rw [hrb5],
@@ -586,7 +526,7 @@ private theorem par17_seg5a {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   dsimp only [roundKeys15At]
   sym_steps to 0x618
   refine par17_bind_regs fun rb5m hrb5m => ?_
-  have hcs : Carbon.CalleeSavedPreserved rb5 rb5m := by rw [hrb5m, heta]; constructor <;> rfl
+  have hcs : AtomSep.CalleeSavedPreserved rb5 rb5m := by rw [hrb5m, heta]; constructor <;> rfl
   have hlanes : Par17Lanes rb0 dkPtr outPtr (parRound1Vec dk[10] s) rb5m := by
     refine ⟨par17_cs_trans hl.cs hcs, by rw [hrb5m], by rw [hrb5m], by rw [hrb5m],
       ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -614,7 +554,7 @@ private theorem par17_seg5b {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   rw [heta]
   sym_steps to 0x6a0
   refine par17_bind_regs fun rb6 hrb6 => ?_
-  have hcs : Carbon.CalleeSavedPreserved rb5m rb6 := by rw [hrb6, heta]; constructor <;> rfl
+  have hcs : AtomSep.CalleeSavedPreserved rb5m rb6 := by rw [hrb6, heta]; constructor <;> rfl
   have hlanes : Par17Lanes rb0 dkPtr outPtr (parRound1Vec dk[11] s) rb6 := by
     refine ⟨par17_cs_trans hl.cs hcs, by rw [hrb6], by rw [hrb6], by rw [hrb6],
       ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -678,7 +618,7 @@ private theorem par17_seg6b {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         roundKeys15At dkPtr dqDk dk ∗ blocks17At outPtr .full oldOut ∗
         StackBelow rb0.sp 0 ∗ Extra)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗
-        ∃ₛ rb', ⌜Carbon.CalleeSavedPreserved rb0 rb'⌝ ∗
+        ∃ₛ rb', ⌜AtomSep.CalleeSavedPreserved rb0 rb'⌝ ∗
           regsOwn rb' ∗ StackBelow rb0.sp 0 ∗
           (roundKeys15At dkPtr dqDk dk ∗ Extra ∗
            blocks17At outPtr .full (parFinal3 dk[12] dk[13] dk[14] s))) := by
@@ -700,7 +640,7 @@ private theorem par17_seg6 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         roundKeys15At dkPtr dqDk dk ∗ blocks17At outPtr .full oldOut ∗
         StackBelow rb0.sp 0 ∗ Extra)
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗
-        ∃ₛ rb', ⌜Carbon.CalleeSavedPreserved rb0 rb'⌝ ∗
+        ∃ₛ rb', ⌜AtomSep.CalleeSavedPreserved rb0 rb'⌝ ∗
           regsOwn rb' ∗ StackBelow rb0.sp 0 ∗
           (roundKeys15At dkPtr dqDk dk ∗ Extra ∗
            blocks17At outPtr .full (parFinal3 dk[12] dk[13] dk[14] s))) := by
@@ -768,7 +708,7 @@ theorem armv8_decrypt_par17_disjoint_atom_ok (onExit : ProcessOutcome → Prop) 
   rw [h6]
   refine Reaches.mono_post ?_ (par17_seg6 hl6 hv27_6)
   intro pc'
-  refine Carbon.sepConj_mono_right _ (Carbon.sepExists_mono fun rb' => ?_)
+  refine AtomSep.sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' => ?_)
   sep_perm
 
 /-- `armv8DecryptPar17Atom` satisfies `armv8DecryptPar17InPlaceSpec` (`0-sorry`). -/
@@ -788,7 +728,7 @@ theorem armv8_decrypt_par17_inplace_atom_ok (onExit : ProcessOutcome → Prop) (
         (roundKeys15At dkPtr dqDk dk ∗ blocks17At bufPtr .full blks)) =
       (CodeAtomLoaded armv8DecryptPar17Atom pl ∗ regsOwn rb0 ∗
         roundKeys15At dkPtr dqDk dk ∗ blocks17At bufPtr .full blks ∗
-        (StackBelow rb0.sp 0 ∗ Carbon.emp)) := by sep_perm
+        (StackBelow rb0.sp 0 ∗ AtomSep.emp)) := by sep_perm
   rw [hpre]
   refine par17_seg0 rb0 hx0 hx1 hx2 fun rb1 hl1 => ?_
   refine par17_seg1 hl1 fun rb2 hl2 => ?_
@@ -799,14 +739,14 @@ theorem armv8_decrypt_par17_inplace_atom_ok (onExit : ProcessOutcome → Prop) (
   have h6 :
       (CodeAtomLoaded armv8DecryptPar17Atom pl ∗ regsOwn rb6 ∗
         roundKeys15At dkPtr dqDk dk ∗
-        (blocks17At bufPtr .full blks ∗ (StackBelow rb0.sp 0 ∗ Carbon.emp))) =
+        (blocks17At bufPtr .full blks ∗ (StackBelow rb0.sp 0 ∗ AtomSep.emp))) =
       (CodeAtomLoaded armv8DecryptPar17Atom pl ∗ regsOwn rb6 ∗
         roundKeys15At dkPtr dqDk dk ∗ blocks17At bufPtr .full blks ∗
-        StackBelow rb0.sp 0 ∗ Carbon.emp) := by sep_perm
+        StackBelow rb0.sp 0 ∗ AtomSep.emp) := by sep_perm
   rw [h6]
   refine Reaches.mono_post ?_ (par17_seg6 hl6 hv27_6)
   intro pc'
-  refine Carbon.sepConj_mono_right _ (Carbon.sepExists_mono fun rb' => ?_)
+  refine AtomSep.sepConj_mono_right _ (AtomSep.sepExists_mono fun rb' => ?_)
   sep_perm
 
 /-! ## 4. FIPS 197 `CryptoGames.AES256` Corollaries -/

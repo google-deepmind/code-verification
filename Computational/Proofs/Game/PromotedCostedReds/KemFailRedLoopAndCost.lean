@@ -1096,6 +1096,147 @@ structure KemFailAtomicClampBundle (Pt : Type) [DecidableEq Pt] [Zero Pt] [Sampl
         (⟨coinBytes seed, coinBytes_length seed⟩, keyToBytesVec32 rand))) =
       redKemFailHiddenSaltClamp (paramsV1 C K idA idB) Dh encPt encT decT lam K id L qep B A
 
+private abbrev kemFailCoreRed
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    {ℓ : ℕ} {C : Crypto} {K : MlKem}
+    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
+    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+    (σ : Ty (atomicSig ℓ Pt))
+    (mkInitE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      [BV256, BV256, BV256, .bool, .unit] σ)
+    (stepC : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (coinOnlyIface ℓ Pt)
+      [σ, (e2eSessionCodec ℓ Pt).Q] (.prod (e2eSessionCodec ℓ Pt).R σ))
+    (finishOptE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      [σ, .bool] (.opt (.prod BV512 BV256))) :
+    CostedReduction
+      (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      (coinOnlyIface ℓ Pt)
+      (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
+      (e2eSessionCodec ℓ Pt) .unit .unit .bool (.prod BV512 BV256) where
+  σ := σ
+  init := kemFailInitCoinsC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+    (encT := encT) (decT := decT) (lam := lam) mkInitE
+  handle := stepC
+  finish := .ret (kemCandOptGetDE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+    (encT := encT) (decT := decT) (lam := lam) finishOptE)
+
+private lemma kemFailCoreRed_queries_zero
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    {ℓ : ℕ} {C : Crypto} {K : MlKem}
+    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
+    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+    {σ : Ty (atomicSig ℓ Pt)}
+    {mkInitE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      [BV256, BV256, BV256, .bool, .unit] σ}
+    {stepC : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (coinOnlyIface ℓ Pt)
+      [σ, (e2eSessionCodec ℓ Pt).Q] (.prod (e2eSessionCodec ℓ Pt).R σ)}
+    {finishOptE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      [σ, .bool] (.opt (.prod BV512 BV256))}
+    (hStepQueries : ∀ w, stepC.queries w (fun _ => 0) = 0) (q : ℕ) (w : Empty → ℕ) :
+    (kemFailCoreRed σ mkInitE stepC finishOptE).totalQueries w (fun _ => 0) q = 0 := by
+  simp [kemFailCoreRed, CostedReduction.totalQueries, kemFailInitCoinsC_queries_zero,
+    hStepQueries, Comp.queries]
+
+private lemma kemFailCoreRed_finish_cost
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    {ℓ : ℕ} {C : Crypto} {K : MlKem}
+    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
+    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+    {σ : Ty (atomicSig ℓ Pt)}
+    {mkInitE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      [BV256, BV256, BV256, .bool, .unit] σ}
+    {stepC : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (coinOnlyIface ℓ Pt)
+      [σ, (e2eSessionCodec ℓ Pt).Q] (.prod (e2eSessionCodec ℓ Pt).R σ)}
+    {finishOptE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      [σ, .bool] (.opt (.prod BV512 BV256))}
+    {q : ℕ} (hFinCost : finishOptE.cost + 13 ≤ 50000000 + 2048 * q) :
+    (kemFailCoreRed σ mkInitE stepC finishOptE).finish.cost ≤ 50000000 + 2048 * q := by
+  have hc := cost_kemCandOptGetDE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+    (encT := encT) (decT := decT) (lam := lam) finishOptE
+  dsimp only [kemFailCoreRed, Comp.cost]; omega
+
+private lemma kemFailCoreRed_parts_desc
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    {ℓ : ℕ} {C : Crypto} {K : MlKem}
+    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
+    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+    {σ : Ty (atomicSig ℓ Pt)}
+    {mkInitE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      [BV256, BV256, BV256, .bool, .unit] σ}
+    {stepC : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (coinOnlyIface ℓ Pt)
+      [σ, (e2eSessionCodec ℓ Pt).Q] (.prod (e2eSessionCodec ℓ Pt).R σ)}
+    {finishOptE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      [σ, .bool] (.opt (.prod BV512 BV256))}
+    {qep q : ℕ}
+    (hDesc :
+      atomicTyDescBits σ +
+        atomicExprDescBits atomicSessionOpDescBits mkInitE +
+        atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) Empty.elim stepC +
+        atomicExprDescBits atomicSessionOpDescBits finishOptE + 1050 ≤
+      2 ^ 22 + 2 ^ 13 * bits (ratchetCostBudget q (qep + 1) + (qep + 1))) :
+    atomicTyDescBits (kemFailCoreRed σ mkInitE stepC finishOptE).σ +
+      atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) Empty.elim
+        (kemFailCoreRed σ mkInitE stepC finishOptE).init +
+      atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) Empty.elim
+        (kemFailCoreRed σ mkInitE stepC finishOptE).handle +
+      atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) Empty.elim
+        (kemFailCoreRed σ mkInitE stepC finishOptE).finish ≤
+      2 ^ 22 + 2 ^ 13 * bits (ratchetCostBudget q (qep + 1) + (qep + 1)) := by
+  have hi := kemFailInitCoinsC_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) mkInitE
+  have hf := kemCandOptGetDE_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) finishOptE
+  change atomicTyDescBits σ +
+      atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) Empty.elim (kemFailInitCoinsC mkInitE) +
+      atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) Empty.elim stepC +
+      (atomicExprDescBits atomicSessionOpDescBits (kemCandOptGetDE finishOptE) + 6) ≤ _
+  omega
+
+private def kemFailSample4Init {α : Type} (initSt : Bool → BitVec 256 → BitVec 256 → BitVec 256 → α) :
+    Unit → OracleComp unifSpec (Unit × α) := fun _ => do
+  let b ← ($ᵗ Bool : ProbComp Bool)
+  let k1 ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
+  let k2 ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
+  let pqrKey ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
+  return ((), initSt b k1 k2 pqrKey)
+
+private lemma kemFailInitCoupling
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    {ℓ : ℕ} {C : Crypto} {K : MlKem}
+    {Dh : DHFun (BitVec 256) Pt} {encPt : Pt → Bytes}
+    {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+    {σ : Ty (atomicSig ℓ Pt)} {α : Type}
+    (mkInitE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      [BV256, BV256, BV256, .bool, .unit] σ)
+    (stepC : Comp (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam) (coinOnlyIface ℓ Pt)
+      [σ, (e2eSessionCodec ℓ Pt).Q] (.prod (e2eSessionCodec ℓ Pt).R σ))
+    (finishOptE : Expr (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+      [σ, .bool] (.opt (.prod BV512 BV256)))
+    (initSt : Bool → BitVec 256 → BitVec 256 → BitVec 256 → α)
+    (Rel : ℕ → α → σ.denote → Prop) (q : ℕ)
+    (hInitRel : ∀ b k1 k2 pqrKey,
+      Rel q (initSt b k1 k2 pqrKey)
+        (mkInitE.eval (.cons pqrKey (.cons k2 (.cons k1 (.cons b (.cons () .nil))))))) :
+    ∃ c₀ : OracleComp unifSpec (Unit × α × σ.denote),
+      ((fun r => (r.1, r.2.1)) <$> c₀) = kemFailSample4Init initSt () ∧
+      ((fun r => (r.1, r.2.2)) <$> c₀) = (kemFailCoreRed σ mkInitE stepC finishOptE).init.eval (.cons () .nil) ∧
+      ∀ r ∈ support c₀, Rel q r.2.1 r.2.2 := by
+  let c₀ : OracleComp unifSpec (Unit × α × σ.denote) := do
+    let b ← ($ᵗ Bool : ProbComp Bool)
+    let k1 ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
+    let k2 ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
+    let pqrKey ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
+    return ((), initSt b k1 k2 pqrKey,
+      mkInitE.eval (.cons pqrKey (.cons k2 (.cons k1 (.cons b (.cons () .nil))))))
+  refine ⟨c₀, ?_, ?_, ?_⟩
+  · dsimp only [c₀, kemFailSample4Init]; simp only [map_bind, map_pure]
+  · dsimp only [kemFailCoreRed]; rw [kemFailInitCoinsC_eval]; dsimp only [c₀]; simp only [map_bind, map_pure]
+  · rintro ⟨_, s₁, s₂⟩ hr
+    dsimp only [c₀] at hr
+    simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hr
+    obtain ⟨b, -, k1, -, k2, -, pqrKey, -, _, rfl, rfl⟩ := hr
+    exact hInitRel b k1 k2 pqrKey
+
 def KemFailAtomicClampBundle.ofOracleStepRel
     {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     {ℓ : ℕ} {C : Crypto} {K : MlKem} {idA idB : IdentityKey}
@@ -1141,90 +1282,29 @@ def KemFailAtomicClampBundle.ofOracleStepRel
       kemCandBvToVec ((finishOptE.eval (.cons s₂ (.cons b .nil))).getD (0#512, 0#256)) = s₁.2.2.2)
     (hMono : ∀ {m n} {s₁ s₂}, m ≤ n → Rel n s₁ s₂ → Rel m s₁ s₂) :
     KemFailAtomicClampBundle Pt ℓ C K idA idB Dh encPt encT decT lam L qep B q :=
-  let R : CostedReduction
-      (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (coinOnlyIface ℓ Pt)
-      (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-      (e2eSessionCodec ℓ Pt) .unit .unit .bool (.prod BV512 BV256) :=
-    { σ := σ
-      init := kemFailInitCoinsC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) mkInitE
-      handle := stepC
-      finish := .ret (kemCandOptGetDE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) finishOptE) }
-  { realRed := R
-    queries_zero := fun w => by
-      simp [R, CostedReduction.totalQueries, kemFailInitCoinsC_queries_zero,
-        hStepQueries, Comp.queries]
+  { realRed := kemFailCoreRed σ mkInitE stepC finishOptE
+    queries_zero := kemFailCoreRed_queries_zero hStepQueries q
     init_cost := (kemFailInitCoinsC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) mkInitE).trans hInitCost
-    finish_cost := by
-      have hc := cost_kemCandOptGetDE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) finishOptE
-      dsimp only [R, Comp.cost]
-      omega
+    finish_cost := kemFailCoreRed_finish_cost hFinCost
     handle_cost := hStepCost
-    parts_desc := by
-      have hi := kemFailInitCoinsC_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) mkInitE
-      have hf := kemCandOptGetDE_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) finishOptE
-      change atomicTyDescBits σ +
-          atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) Empty.elim
-            (kemFailInitCoinsC mkInitE) +
-          atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) Empty.elim stepC +
-          (atomicExprDescBits atomicSessionOpDescBits (kemCandOptGetDE finishOptE) + 6) ≤ _
-      omega
+    parts_desc := kemFailCoreRed_parts_desc hDesc
     eval_clamp := fun A hq => by
-      have hb := isQueryBoundP_of_makesAtMostQueries hq
       let P := paramsV1 C K idA idB
-      let initImpl : Unit → OracleComp unifSpec
-          (Unit × (LibsignalToModularSchemeSimState Bytes Pt ℓ ×
-            KemExtraRaw Bytes (BitVec 512) Pt ℓ)) := fun _ => do
-        let b ← ($ᵗ Bool : ProbComp Bool)
-        let k1 ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
-        let k2 ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
-        let pqrKey ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
-        return ((), kemFailClampInitState P Dh encPt encT decT lam K b k1 k2 pqrKey)
-      let c₀ : OracleComp unifSpec
-          (Unit × (LibsignalToModularSchemeSimState Bytes Pt ℓ ×
-            KemExtraRaw Bytes (BitVec 512) Pt ℓ) × σ.denote) := do
-        let b ← ($ᵗ Bool : ProbComp Bool)
-        let k1 ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
-        let k2 ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
-        let pqrKey ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
-        return ((),
-          kemFailClampInitState P Dh encPt encT decT lam K b k1 k2 pqrKey,
-          mkInitE.eval (.cons pqrKey (.cons k2 (.cons k1 (.cons b (.cons () .nil))))))
-      have hinit :
-          ((fun r => (r.1, r.2.1)) <$> c₀) = initImpl () ∧
-          ((fun r => (r.1, r.2.2)) <$> c₀) = R.init.eval (.cons () .nil) ∧
-          ∀ r ∈ support c₀, Rel q r.2.1 r.2.2 := by
-        refine ⟨?_, ?_, ?_⟩
-        · dsimp only [c₀, initImpl]
-          simp only [map_bind, map_pure]
-        · dsimp only [R]
-          rw [kemFailInitCoinsC_eval]
-          dsimp only [c₀]
-          simp only [map_bind, map_pure]
-        · rintro ⟨_, s₁, s₂⟩ hr
-          dsimp only [c₀] at hr
-          simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hr
-          obtain ⟨b, -, k1, -, k2, -, pqrKey, -, _, rfl, rfl⟩ := hr
-          exact hInitRel b k1 k2 pqrKey
-      have heval := eval_map_eq_simulateQ_of_rel R kemCandBvToVec Rel initImpl
+      have heval := eval_map_eq_simulateQ_of_rel (kemFailCoreRed σ mkInitE stepC finishOptE)
+        kemCandBvToVec Rel
+        (kemFailSample4Init (kemFailClampInitState P Dh encPt encT decT lam K))
         (kemFailOracle P Dh encPt encT decT lam K id L qep B)
-        (fun s₁ _ => pure s₁.2.2.2)
-        q () ⟨c₀, hinit⟩
-        (fun _ _ => rfl)
-        hStepRel
+        (fun s₁ _ => pure s₁.2.2.2) q ()
+        (kemFailInitCoupling mkInitE stepC finishOptE _ Rel q hInitRel)
+        (fun _ _ => rfl) hStepRel
         (fun s₁ s₂ b' h0 => by
-          dsimp only [R]
+          dsimp only [kemFailCoreRed]
           rw [SessionProgCommon.comp_eval_ret, eval_kemCandOptGetDE, map_pure, hFinRel s₁ s₂ b' h0])
-        hMono (fun _ => A) (fun _ => hb)
-      change (kemCandBvToVec <$> R.eval (fun _ => A) ()) = _
+        hMono (fun _ => A) (fun _ => isQueryBoundP_of_makesAtMostQueries hq)
+      change (kemCandBvToVec <$> (kemFailCoreRed σ mkInitE stepC finishOptE).eval (fun _ => A) ()) = _
       rw [heval]
-      dsimp only [initImpl, P]
+      dsimp only [kemFailSample4Init, P]
       unfold redKemFailHiddenSaltClamp kemFailClampInitState
       dsimp only []
       simp only [bind_assoc, pure_bind] }
@@ -1280,79 +1360,40 @@ def KemFailAtomicClampBundle.ofOracleStepAbs
       ((simulateQ (kemFailOracle (paramsV1 C K idA idB) Dh encPt encT decT lam K id L qep B) A).run st >>=
         fun x => pure x.2.2.2.2)) :
     KemFailAtomicClampBundle Pt ℓ C K idA idB Dh encPt encT decT lam L qep B q :=
-  let R : CostedReduction
-      (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (coinOnlyIface ℓ Pt)
-      (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-      (e2eSessionCodec ℓ Pt) .unit .unit .bool (.prod BV512 BV256) :=
-    { σ := σ
-      init := kemFailInitCoinsC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) mkInitE
-      handle := stepC
-      finish := .ret (kemCandOptGetDE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) finishOptE) }
-  { realRed := R
-    queries_zero := fun w => by
-      simp [R, CostedReduction.totalQueries, kemFailInitCoinsC_queries_zero,
-        hStepQueries, Comp.queries]
+  { realRed := kemFailCoreRed σ mkInitE stepC finishOptE
+    queries_zero := kemFailCoreRed_queries_zero hStepQueries q
     init_cost := (kemFailInitCoinsC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) mkInitE).trans hInitCost
-    finish_cost := by
-      have hc := cost_kemCandOptGetDE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) finishOptE
-      dsimp only [R, Comp.cost]
-      omega
+    finish_cost := kemFailCoreRed_finish_cost hFinCost
     handle_cost := hStepCost
-    parts_desc := by
-      have hi := kemFailInitCoinsC_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) mkInitE
-      have hf := kemCandOptGetDE_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) finishOptE
-      change atomicTyDescBits σ +
-          atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) Empty.elim
-            (kemFailInitCoinsC mkInitE) +
-          atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) Empty.elim stepC +
-          (atomicExprDescBits atomicSessionOpDescBits (kemCandOptGetDE finishOptE) + 6) ≤ _
-      omega
+    parts_desc := kemFailCoreRed_parts_desc hDesc
     eval_clamp := fun A hq => by
-      have hb := isQueryBoundP_of_makesAtMostQueries hq
       let P := paramsV1 C K idA idB
-      let initImpl : Unit → OracleComp unifSpec
-          (Unit × (LibsignalToModularSchemeSimState Bytes Pt ℓ ×
-            KemExtraRaw Bytes (BitVec 512) Pt ℓ)) := fun _ => do
-        let b ← ($ᵗ Bool : ProbComp Bool)
-        let k1 ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
-        let k2 ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
-        let pqrKey ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
-        return ((), kemFailClampInitState P Dh encPt encT decT lam K b k1 k2 pqrKey)
-      have hinit : (Prod.map id abs <$> R.init.eval (.cons () .nil)) = initImpl () := by
-        dsimp only [R, initImpl, P]
-        rw [kemFailInitCoinsC_eval]
-        simp only [map_bind, map_pure, Prod.map, id_eq, hInitAbs]
-      have hinitInv : ∀ r ∈ support (R.init.eval (.cons () .nil)), Inv q r.2 := by
-        rintro ⟨_, s₀⟩ hr
-        dsimp only [R] at hr
-        rw [kemFailInitCoinsC_eval] at hr
-        simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hr
-        obtain ⟨b, -, k1, -, k2, -, pqrKey, -, _, rfl⟩ := hr
-        exact hInitInv b k1 k2 pqrKey
-      have heval := eval_map_eq_simulateQ_of_abs R kemCandBvToVec abs Inv initImpl so
-        (fun s _ => pure (kemCandVecToBv s.2.2.2)) q ()
-        hinit hinitInv hU hStepAbs
+      let initImpl := kemFailSample4Init (kemFailClampInitState (ℓ := ℓ) P Dh encPt encT decT lam K)
+      have heval := eval_map_eq_simulateQ_of_abs (kemFailCoreRed σ mkInitE stepC finishOptE)
+        kemCandBvToVec abs Inv initImpl so (fun s _ => pure (kemCandVecToBv s.2.2.2)) q ()
+        (by
+          dsimp only [kemFailCoreRed, initImpl, kemFailSample4Init, P]
+          rw [kemFailInitCoinsC_eval]; simp only [map_bind, map_pure, Prod.map, id_eq, hInitAbs])
+        (by
+          rintro ⟨_, s₀⟩ hr
+          dsimp only [kemFailCoreRed] at hr; rw [kemFailInitCoinsC_eval] at hr
+          simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hr
+          obtain ⟨b, -, k1, -, k2, -, pqrKey, -, _, rfl⟩ := hr
+          exact hInitInv b k1 k2 pqrKey)
+        hU hStepAbs
         (fun s b' h0 => by
-          dsimp only [R]
+          dsimp only [kemFailCoreRed]
           rw [SessionProgCommon.comp_eval_ret, eval_kemCandOptGetDE, ← hFinAbs s b' h0,
             kemCandVecToBv_kemCandBvToVec])
-        hMono (fun _ => A) (fun _ => hb)
-      change (kemCandBvToVec <$> R.eval (fun _ => A) ()) = _
+        hMono (fun _ => A) (fun _ => isQueryBoundP_of_makesAtMostQueries hq)
+      change (kemCandBvToVec <$> (kemFailCoreRed σ mkInitE stepC finishOptE).eval (fun _ => A) ()) = _
       rw [heval]
-      dsimp only [initImpl, P]
+      dsimp only [initImpl, kemFailSample4Init, P]
       unfold redKemFailHiddenSaltClamp kemFailClampInitState
       dsimp only []
       simp only [bind_assoc, pure_bind, map_pure, kemCandBvToVec_kemCandVecToBv]
-      refine bind_congr fun b => bind_congr fun k1 => bind_congr fun k2 =>
-        bind_congr fun pqrKey => ?_
-      exact hSoEq A _ }
+      exact bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => hSoEq A _ }
 
 def KemFailAtomicClampBundle.ofOracleStepEnc
     {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -1405,78 +1446,40 @@ def KemFailAtomicClampBundle.ofOracleStepEnc
       ((simulateQ (kemFailOracle (paramsV1 C K idA idB) Dh encPt encT decT lam K id L qep B) A).run st >>=
         fun x => pure x.2.2.2.2)) :
     KemFailAtomicClampBundle Pt ℓ C K idA idB Dh encPt encT decT lam L qep B q :=
-  let R : CostedReduction
-      (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (coinOnlyIface ℓ Pt)
-      (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-      (e2eSessionCodec ℓ Pt) .unit .unit .bool (.prod BV512 BV256) :=
-    { σ := σ
-      init := kemFailInitCoinsC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) mkInitE
-      handle := stepC
-      finish := .ret (kemCandOptGetDE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) finishOptE) }
-  { realRed := R
-    queries_zero := fun w => by
-      simp [R, CostedReduction.totalQueries, kemFailInitCoinsC_queries_zero,
-        hStepQueries, Comp.queries]
+  { realRed := kemFailCoreRed σ mkInitE stepC finishOptE
+    queries_zero := kemFailCoreRed_queries_zero hStepQueries q
     init_cost := (kemFailInitCoinsC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) mkInitE).trans hInitCost
-    finish_cost := by
-      have hc := cost_kemCandOptGetDE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) finishOptE
-      dsimp only [R, Comp.cost]
-      omega
+    finish_cost := kemFailCoreRed_finish_cost hFinCost
     handle_cost := hStepCost
-    parts_desc := by
-      have hi := kemFailInitCoinsC_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) mkInitE
-      have hf := kemCandOptGetDE_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) finishOptE
-      change atomicTyDescBits σ +
-          atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) Empty.elim
-            (kemFailInitCoinsC mkInitE) +
-          atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) Empty.elim stepC +
-          (atomicExprDescBits atomicSessionOpDescBits (kemCandOptGetDE finishOptE) + 6) ≤ _
-      omega
+    parts_desc := kemFailCoreRed_parts_desc hDesc
     eval_clamp := fun A hq => by
-      have hb := isQueryBoundP_of_makesAtMostQueries hq
       let P := paramsV1 C K idA idB
-      let initImpl : Unit → OracleComp unifSpec
-          (Unit × (LibsignalToModularSchemeSimState Bytes Pt ℓ ×
-            KemExtraRaw Bytes (BitVec 512) Pt ℓ)) := fun _ => do
-        let b ← ($ᵗ Bool : ProbComp Bool)
-        let k1 ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
-        let k2 ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
-        let pqrKey ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
-        return ((), kemFailClampInitState P Dh encPt encT decT lam K b k1 k2 pqrKey)
-      have hinit : R.init.eval (.cons () .nil) = Prod.map id enc <$> initImpl () := by
-        dsimp only [R, initImpl, P]
-        rw [kemFailInitCoinsC_eval]
-        simp only [map_bind, map_pure, Prod.map, id_eq, hInitEnc]
-      have hinitInv : ∀ r ∈ support (initImpl ()), Inv q r.2 := by
-        rintro ⟨_, s₀⟩ hr
-        dsimp only [initImpl] at hr
-        simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hr
-        obtain ⟨b, -, k1, -, k2, -, pqrKey, -, _, rfl⟩ := hr
-        exact hInitInv b k1 k2 pqrKey
-      have heval := eval_map_eq_simulateQ_of_enc R kemCandBvToVec enc Inv initImpl so
-        (fun s _ => pure (kemCandVecToBv s.2.2.2)) q ()
-        hinit hinitInv hU hStepEnc
+      let initImpl := kemFailSample4Init (kemFailClampInitState (ℓ := ℓ) P Dh encPt encT decT lam K)
+      have heval := eval_map_eq_simulateQ_of_enc (kemFailCoreRed σ mkInitE stepC finishOptE)
+        kemCandBvToVec enc Inv initImpl so (fun s _ => pure (kemCandVecToBv s.2.2.2)) q ()
+        (by
+          dsimp only [kemFailCoreRed, initImpl, kemFailSample4Init, P]
+          rw [kemFailInitCoinsC_eval]; simp only [map_bind, map_pure, Prod.map, id_eq, hInitEnc])
+        (by
+          rintro ⟨_, s₀⟩ hr
+          dsimp only [initImpl, kemFailSample4Init] at hr
+          simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hr
+          obtain ⟨b, -, k1, -, k2, -, pqrKey, -, _, rfl⟩ := hr
+          exact hInitInv b k1 k2 pqrKey)
+        hU hStepEnc
         (fun s b' h0 => by
-          dsimp only [R]
+          dsimp only [kemFailCoreRed]
           rw [SessionProgCommon.comp_eval_ret, eval_kemCandOptGetDE, ← hFinEnc s b' h0,
             kemCandVecToBv_kemCandBvToVec])
-        hMono (fun _ => A) (fun _ => hb)
-      change (kemCandBvToVec <$> R.eval (fun _ => A) ()) = _
+        hMono (fun _ => A) (fun _ => isQueryBoundP_of_makesAtMostQueries hq)
+      change (kemCandBvToVec <$> (kemFailCoreRed σ mkInitE stepC finishOptE).eval (fun _ => A) ()) = _
       rw [heval]
-      dsimp only [initImpl, P]
+      dsimp only [initImpl, kemFailSample4Init, P]
       unfold redKemFailHiddenSaltClamp kemFailClampInitState
       dsimp only []
       simp only [bind_assoc, pure_bind, map_pure, kemCandBvToVec_kemCandVecToBv]
-      refine bind_congr fun b => bind_congr fun k1 => bind_congr fun k2 =>
-        bind_congr fun pqrKey => ?_
-      exact hSoEq A _ }
+      exact bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => hSoEq A _ }
 
 /-- Real-branch `CostedReduction` package over `atomicSessionOps` at `ℓ < 10 ^ 6` targeting
 `Refinement.redKemFailHiddenSalt` up to `=ᵈ` (`q + 3 ≤ 2 ^ 32`). -/
@@ -1585,94 +1588,35 @@ def KemFailAtomicRealBundle.ofSimImplRel
         s₁.2.2.cand.getD simDefaultKemCand)
     (hMono : ∀ {m n} {s₁ s₂}, m ≤ n → Rel n s₁ s₂ → Rel m s₁ s₂) :
     KemFailAtomicRealBundle Pt ℓ C K idA idB Dh encPt encT decT lam qep q :=
-  let R : CostedReduction
-      (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (coinOnlyIface ℓ Pt)
-      (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
-      (e2eSessionCodec ℓ Pt) .unit .unit .bool (.prod BV512 BV256) :=
-    { σ := σ
-      init := kemFailInitCoinsC (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) mkInitE
-      handle := stepC
-      finish := .ret (kemCandOptGetDE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) finishOptE) }
-  { realRed := R
-    queries_zero := fun w => by
-      simp [R, CostedReduction.totalQueries, kemFailInitCoinsC_queries_zero,
-        hStepQueries, Comp.queries]
+  { realRed := kemFailCoreRed σ mkInitE stepC finishOptE
+    queries_zero := kemFailCoreRed_queries_zero hStepQueries q
     init_cost := (kemFailInitCoinsC_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) mkInitE).trans hInitCost
-    finish_cost := by
-      have hc := cost_kemCandOptGetDE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam) finishOptE
-      dsimp only [R, Comp.cost]
-      omega
+    finish_cost := kemFailCoreRed_finish_cost hFinCost
     handle_cost := hStepCost
-    parts_desc := by
-      have hi := kemFailInitCoinsC_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) mkInitE
-      have hf := kemCandOptGetDE_descBits_le (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) finishOptE
-      change atomicTyDescBits σ +
-          atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) Empty.elim
-            (kemFailInitCoinsC mkInitE) +
-          atomicCompDescBits atomicSessionOpDescBits (fun _ => 8) Empty.elim stepC +
-          (atomicExprDescBits atomicSessionOpDescBits (kemCandOptGetDE finishOptE) + 6) ≤ _
-      omega
+    parts_desc := kemFailCoreRed_parts_desc hDesc
     eval_dist := fun A hq hq32 => by
-      have hb := isQueryBoundP_of_makesAtMostQueries hq
       let P := paramsV1 C K idA idB
-      let initImpl : Unit → OracleComp unifSpec
-          (Unit × (LibsignalToModularSchemeSimState Bytes Pt ℓ ×
-            (GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt) × Bool) ×
-            KemFailTrackState P.C.F)) := fun _ => do
-        let b ← ($ᵗ Bool : ProbComp Bool)
-        let k1 ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
-        let k2 ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
-        let pqrKey ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
-        return ((), kemFailSimInitState P Dh encPt encT (idsOf idA idB) lam b k1 k2 pqrKey)
-      let c₀ : OracleComp unifSpec
-          (Unit × (LibsignalToModularSchemeSimState Bytes Pt ℓ ×
-            (GameState (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (Fig8C Pt) × Bool) ×
-            KemFailTrackState P.C.F) × σ.denote) := do
-        let b ← ($ᵗ Bool : ProbComp Bool)
-        let k1 ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
-        let k2 ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
-        let pqrKey ← ($ᵗ (BitVec 256) : ProbComp (BitVec 256))
-        return ((),
-          kemFailSimInitState P Dh encPt encT (idsOf idA idB) lam b k1 k2 pqrKey,
-          mkInitE.eval (.cons pqrKey (.cons k2 (.cons k1 (.cons b (.cons () .nil))))))
-      have hinit :
-          ((fun r => (r.1, r.2.1)) <$> c₀) = initImpl () ∧
-          ((fun r => (r.1, r.2.2)) <$> c₀) = R.init.eval (.cons () .nil) ∧
-          ∀ r ∈ support c₀, Rel q r.2.1 r.2.2 := by
-        refine ⟨?_, ?_, ?_⟩
-        · dsimp only [c₀, initImpl]; simp only [map_bind, map_pure]
-        · dsimp only [R]; rw [kemFailInitCoinsC_eval]; dsimp only [c₀]; simp only [map_bind, map_pure]
-        · rintro ⟨_, s₁, s₂⟩ hr
-          dsimp only [c₀] at hr
-          simp only [mem_support_bind_iff, support_pure, Set.mem_singleton_iff, Prod.mk.injEq] at hr
-          obtain ⟨b, -, k1, -, k2, -, pqrKey, -, _, rfl, rfl⟩ := hr
-          exact hInitRel hq32 b k1 k2 pqrKey
-      have heval := eval_map_eq_simulateQ_of_rel R kemCandBvToVec Rel initImpl
+      have heval := eval_map_eq_simulateQ_of_rel (kemFailCoreRed σ mkInitE stepC finishOptE)
+        kemCandBvToVec Rel
+        (kemFailSample4Init (kemFailSimInitState P Dh encPt encT (idsOf idA idB) lam))
         (kemFailSimImpl P K ℓ Dh encPt encT decT (idsOf idA idB) lam qep)
-        (fun s₁ _ => pure (s₁.2.2.cand.getD simDefaultKemCand))
-        q () ⟨c₀, hinit⟩
-        (fun _ _ => rfl)
-        (hStepRel hq32)
+        (fun s₁ _ => pure (s₁.2.2.cand.getD simDefaultKemCand)) q ()
+        (kemFailInitCoupling mkInitE stepC finishOptE _ Rel q (hInitRel hq32))
+        (fun _ _ => rfl) (hStepRel hq32)
         (fun s₁ s₂ b' h0 => by
-          dsimp only [R]
+          dsimp only [kemFailCoreRed]
           rw [SessionProgCommon.comp_eval_ret, eval_kemCandOptGetDE, map_pure, hFinRel s₁ s₂ b' h0])
-        hMono (fun _ => A) (fun _ => hb)
-      have heq : (((R.eval (fun _ => A) ()).map fun (seed, rand) =>
+        hMono (fun _ => A) (fun _ => isQueryBoundP_of_makesAtMostQueries hq)
+      have heq : ((((kemFailCoreRed σ mkInitE stepC finishOptE).eval (fun _ => A) ()).map fun (seed, rand) =>
           (⟨coinBytes seed, coinBytes_length seed⟩, keyToBytesVec32 rand))) =
           redKemFailHiddenSalt P K ℓ Dh encPt encT decT (idsOf idA idB) lam qep A := by
-        change (kemCandBvToVec <$> R.eval (fun _ => A) ()) = _
+        change (kemCandBvToVec <$> (kemFailCoreRed σ mkInitE stepC finishOptE).eval (fun _ => A) ()) = _
         rw [heval, redKemFailHiddenSalt_eq_splitCoins]
-        dsimp only [initImpl]
+        dsimp only [kemFailSample4Init]
         simp only [bind_assoc, pure_bind]
-        refine bind_congr fun b => bind_congr fun k1 => bind_congr fun k2 =>
-          bind_congr fun pqrKey => bind_congr fun ⟨_, _, _, _⟩ => rfl
+        exact bind_congr fun _ => bind_congr fun _ => bind_congr fun _ => bind_congr fun _ =>
+          bind_congr fun ⟨_, _, _, _⟩ => rfl
       rw [heq] }
 
 /-- Promoted `SessionCostedReductions.kemFailRed` witness over `atomicSessionOps` and

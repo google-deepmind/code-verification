@@ -32,7 +32,7 @@ public meta section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleBridge
 
 open Lean Elab Tactic Meta
-open Carbon (SepProp Reaches regsOwn ptsTo ptsToUninit)
+open AtomSep (SepProp Reaches regsOwn ptsTo ptsToUninit)
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak0 (
   evalGroundBvAny? evalGroundNatLit? rightAssocSep
 )
@@ -52,11 +52,11 @@ def parseReachesTailGoal (mvarId : MVarId) :
     let pc := ty.getArg! 1
     let pC := (ty.getArg! 2).cleanupAnnotations
     let post := ty.getArg! 3
-    unless pC.isAppOfArity ``Carbon.sepConj 2 do
+    unless pC.isAppOfArity ``AtomSep.sepConj 2 do
       throwError "KyberSampleBridge: expected `ctx ∗ (regsOwn rb ∗ rTail)`"
     let ctxExpr := pC.getArg! 0
     let rest1 := (pC.getArg! 1).cleanupAnnotations
-    unless rest1.isAppOfArity ``Carbon.sepConj 2 do
+    unless rest1.isAppOfArity ``AtomSep.sepConj 2 do
       throwError "KyberSampleBridge: expected `ctx ∗ (regsOwn rb ∗ rTail)`"
     return (onExit, pc, ctxExpr, rest1.getArg! 0, rest1.getArg! 1, post)
 
@@ -73,17 +73,17 @@ def matchBaseOffAny? (baseExpr : Expr) (offNat : Nat) (atom : Expr) :
     else if sa.isAppOfArity ``HAdd.hAdd 6 &&
             (sa.getArg! 4).cleanupAnnotations == baseC &&
             evalGroundBvAny? (sa.getArg! 5) == some (64, offNat) then
-      some (mkApp2 sa.appFn!.appFn! baseExpr (Carbon.SymExecImpl.mkBv64OfNat offNat))
+      some (mkApp2 sa.appFn!.appFn! baseExpr (AtomSep.SymExecImpl.mkBv64OfNat offNat))
     else
       none
-  if hc.isAppOfArity ``Carbon.ptsTo 3 then
+  if hc.isAppOfArity ``AtomSep.ptsTo 3 then
     let some targetAddr := matchAddr? (hc.getArg! 0) | return none
     let dq := hc.getArg! 1
     let bs := hc.getArg! 2
-    let normAtom := mkApp3 (mkConst ``Carbon.ptsTo) targetAddr dq bs
+    let normAtom := mkApp3 (mkConst ``AtomSep.ptsTo) targetAddr dq bs
     let hEq ← mkExpectedTypeHint (← mkEqRefl normAtom) (← mkEq atom normAtom)
     return some (normAtom, hEq)
-  else if hc.isAppOfArity ``Carbon.ptsToUninit 2 then
+  else if hc.isAppOfArity ``AtomSep.ptsToUninit 2 then
     let some targetAddr := matchAddr? (hc.getArg! 0) | return none
     let szRaw := hc.getArg! 1
     let szNorm ←
@@ -91,7 +91,7 @@ def matchBaseOffAny? (baseExpr : Expr) (offNat : Nat) (atom : Expr) :
         mkAppOptM ``OfNat.ofNat #[mkConst ``Nat, mkNatLit szNat, none]
       else
         pure szRaw
-    let normAtom := mkApp2 (mkConst ``Carbon.ptsToUninit) targetAddr szNorm
+    let normAtom := mkApp2 (mkConst ``AtomSep.ptsToUninit) targetAddr szNorm
     let hEq ← mkExpectedTypeHint (← mkEqRefl normAtom) (← mkEq atom normAtom)
     return some (normAtom, hEq)
   return none
@@ -101,20 +101,20 @@ def matchBaseOffAny? (baseExpr : Expr) (offNat : Nat) (atom : Expr) :
 partial def pullByBaseOff? (baseExpr : Expr) (offNat : Nat) (e : Expr) :
     MetaM (Option (Expr × Expr × Expr)) := do
   let ec := e.cleanupAnnotations
-  if !ec.isAppOfArity ``Carbon.sepConj 2 then
+  if !ec.isAppOfArity ``AtomSep.sepConj 2 then
     let some (normAtom, hHead) ← matchBaseOffAny? baseExpr offNat e | return none
-    let hEmp ← mkEqSymm (mkApp (mkConst ``Carbon.sepConj_emp) normAtom)
-    return some (normAtom, mkConst ``Carbon.emp, ← mkEqTrans hHead hEmp)
+    let hEmp ← mkEqSymm (mkApp (mkConst ``AtomSep.sepConj_emp) normAtom)
+    return some (normAtom, mkConst ``AtomSep.emp, ← mkEqTrans hHead hEmp)
   let head := ec.getArg! 0
   let rest := ec.getArg! 1
   if let some (normAtom, hHead) ← matchBaseOffAny? baseExpr offNat head then
     let fnLam := Expr.lam `x (mkConst ``SepProp)
-      (mkApp2 (mkConst ``Carbon.sepConj) (.bvar 0) rest) .default
+      (mkApp2 (mkConst ``AtomSep.sepConj) (.bvar 0) rest) .default
     return some (normAtom, rest, ← mkCongrArg fnLam hHead)
   let some (normAtom, rAfter, hSub) ← pullByBaseOff? baseExpr offNat rest | return none
-  let hCongr ← mkCongrArg (mkApp (mkConst ``Carbon.sepConj) head) hSub
-  let hSwap := mkApp3 (mkConst ``Carbon.sepConj_left_comm) head normAtom rAfter
-  return some (normAtom, mkApp2 (mkConst ``Carbon.sepConj) head rAfter, ← mkEqTrans hCongr hSwap)
+  let hCongr ← mkCongrArg (mkApp (mkConst ``AtomSep.sepConj) head) hSub
+  let hSwap := mkApp3 (mkConst ``AtomSep.sepConj_left_comm) head normAtom rAfter
+  return some (normAtom, mkApp2 (mkConst ``AtomSep.sepConj) head rAfter, ← mkEqTrans hCongr hSwap)
 
 /-- Pull a list of offsets `[off_0, ..., off_{k-1}]` to the front of `e` as
     `a_0 ∗ (a_1 ∗ ... ∗ (a_{k-1} ∗ rAfter))`. -/
@@ -124,8 +124,8 @@ def pullChain (baseExpr : Expr) : List Nat → Expr → MetaM (Expr × Expr)
     let some (atom0, rAfter0, hPull0) ← pullByBaseOff? baseExpr off e
       | throwError "KyberSampleBridge: failed to find spatial atom at offset {off} (`{fmtHex off}`)"
     let (restPulled, hRest) ← pullChain baseExpr restOffs rAfter0
-    let hCongr ← mkCongrArg (mkApp (mkConst ``Carbon.sepConj) atom0) hRest
-    return (mkApp2 (mkConst ``Carbon.sepConj) atom0 restPulled, ← mkEqTrans hPull0 hCongr)
+    let hCongr ← mkCongrArg (mkApp (mkConst ``AtomSep.sepConj) atom0) hRest
+    return (mkApp2 (mkConst ``AtomSep.sepConj) atom0 restPulled, ← mkEqTrans hPull0 hCongr)
 where
   fmtHex (n : Nat) : String :=
     "0x" ++ String.ofList (Nat.toDigits 16 n)
@@ -134,31 +134,31 @@ where
     into `(a_0 ∗ (a_1 ∗ ... ∗ a_{k-1})) ∗ rAfter`. -/
 def groupPrefix : Nat → Expr → MetaM (Expr × Expr × Expr)
   | 0, e => do
-    let hEmp ← mkEqSymm (mkApp (mkConst ``Carbon.emp_sepConj) e)
-    return (mkConst ``Carbon.emp, e, hEmp)
+    let hEmp ← mkEqSymm (mkApp (mkConst ``AtomSep.emp_sepConj) e)
+    return (mkConst ``AtomSep.emp, e, hEmp)
   | 1, e => do
     let ec := e.cleanupAnnotations
-    unless ec.isAppOfArity ``Carbon.sepConj 2 do
+    unless ec.isAppOfArity ``AtomSep.sepConj 2 do
       throwError "groupPrefix: expected sepConj"
     return (ec.getArg! 0, ec.getArg! 1, ← mkEqRefl e)
   | k + 2, e => do
     let ec := e.cleanupAnnotations
-    unless ec.isAppOfArity ``Carbon.sepConj 2 do
+    unless ec.isAppOfArity ``AtomSep.sepConj 2 do
       throwError "groupPrefix: expected sepConj"
     let head := ec.getArg! 0
     let rest := ec.getArg! 1
     let (subGroup, rAfter, hSub) ← groupPrefix (k + 1) rest
-    let hCongr ← mkCongrArg (mkApp (mkConst ``Carbon.sepConj) head) hSub
-    let hAssoc ← mkEqSymm (mkApp3 (mkConst ``Carbon.sepConj_assoc) head subGroup rAfter)
-    let grp := mkApp2 (mkConst ``Carbon.sepConj) head subGroup
+    let hCongr ← mkCongrArg (mkApp (mkConst ``AtomSep.sepConj) head) hSub
+    let hAssoc ← mkEqSymm (mkApp3 (mkConst ``AtomSep.sepConj_assoc) head subGroup rAfter)
+    let grp := mkApp2 (mkConst ``AtomSep.sepConj) head subGroup
     return (grp, rAfter, ← mkEqTrans hCongr hAssoc)
 
 /-- Rewrite `rTail` in `mvarId` using `hEq : rTail = rTail'` via `reaches_rw_tail`. -/
 def applyTailEq (mvarId : MVarId) (onExit pc ctxExpr regsAtom rTail rTail' post hEq : Expr) :
     MetaM MVarId :=
   mvarId.withContext do
-    let newPre := mkApp2 (mkConst ``Carbon.sepConj) ctxExpr
-      (mkApp2 (mkConst ``Carbon.sepConj) regsAtom rTail')
+    let newPre := mkApp2 (mkConst ``AtomSep.sepConj) ctxExpr
+      (mkApp2 (mkConst ``AtomSep.sepConj) regsAtom rTail')
     let nextMVar ← mkFreshExprSyntheticOpaqueMVar
       (mkApp4 (mkConst ``Reaches) onExit pc newPre post) (← mvarId.getTag)
     let prf := mkAppN (mkConst ``reaches_rw_tail)
@@ -176,7 +176,7 @@ def pullSpCore (mvarId : MVarId) (baseExpr : Expr) (offs : List Nat) (grouped : 
       applyTailEq mvarId onExit pc ctxExpr regsAtom rTail pulledE post hPull
     else
       let (grp, rAfter, hGrp) ← groupPrefix offs.length pulledE
-      let finalE := mkApp2 (mkConst ``Carbon.sepConj) grp rAfter
+      let finalE := mkApp2 (mkConst ``AtomSep.sepConj) grp rAfter
       let hTotal ← mkEqTrans hPull hGrp
       applyTailEq mvarId onExit pc ctxExpr regsAtom rTail finalE post hTotal
 
@@ -187,7 +187,7 @@ def prepSp16Core (mvarId0 : MVarId) (spExpr : Expr) (keepOffs uninitOffs : List 
   let mut curGoal := mvarId0
   -- Find an HAdd template from any existing `sp + imm` atom if needed, or synthesize `sp + off#64`.
   let mkSpTarget (off : Nat) : MetaM Expr := curGoal.withContext do
-    mkAppM ``HAdd.hAdd #[spExpr, Carbon.SymExecImpl.mkBv64OfNat off]
+    mkAppM ``HAdd.hAdd #[spExpr, AtomSep.SymExecImpl.mkBv64OfNat off]
   for off in uninitOffs do
     curGoal ← curGoal.withContext do
       let (onExit, pc, ctxExpr, regsAtom, rTail, post) ← parseReachesTailGoal curGoal
@@ -209,7 +209,7 @@ def uninitSp8Core (mvarId0 : MVarId) (spExpr : Expr) (uninitOffs : List Nat)
     (grouped : Bool) : MetaM MVarId := do
   let mut curGoal := mvarId0
   let mkSpTarget (off : Nat) : MetaM Expr := curGoal.withContext do
-    mkAppM ``HAdd.hAdd #[spExpr, Carbon.SymExecImpl.mkBv64OfNat off]
+    mkAppM ``HAdd.hAdd #[spExpr, AtomSep.SymExecImpl.mkBv64OfNat off]
   for off in uninitOffs do
     curGoal ← curGoal.withContext do
       let (onExit, pc, ctxExpr, regsAtom, rTail, post) ← parseReachesTailGoal curGoal
@@ -286,18 +286,18 @@ elab "prep_sp16_flat " sp:term:max ppSpace "[" keep:num,* "]" ppSpace "[" uninit
     `a_0 ∗ (a_1 ∗ ... ∗ last)`, returning `(rInit, last, hEq : e = rInit ∗ last)`. -/
 partial def splitLastSep (e : Expr) : MetaM (Expr × Expr × Expr) := do
   let ec := e.cleanupAnnotations
-  unless ec.isAppOfArity ``Carbon.sepConj 2 do
-    let hEmp ← mkEqSymm (mkApp (mkConst ``Carbon.emp_sepConj) e)
-    return (mkConst ``Carbon.emp, e, hEmp)
+  unless ec.isAppOfArity ``AtomSep.sepConj 2 do
+    let hEmp ← mkEqSymm (mkApp (mkConst ``AtomSep.emp_sepConj) e)
+    return (mkConst ``AtomSep.emp, e, hEmp)
   let head := ec.getArg! 0
   let rest := ec.getArg! 1
   let rc := rest.cleanupAnnotations
-  if !rc.isAppOfArity ``Carbon.sepConj 2 then
+  if !rc.isAppOfArity ``AtomSep.sepConj 2 then
     return (head, rest, ← mkEqRefl e)
   let (subInit, last, hSub) ← splitLastSep rest
-  let hCongr ← mkCongrArg (mkApp (mkConst ``Carbon.sepConj) head) hSub
-  let hAssoc ← mkEqSymm (mkApp3 (mkConst ``Carbon.sepConj_assoc) head subInit last)
-  return (mkApp2 (mkConst ``Carbon.sepConj) head subInit, last, ← mkEqTrans hCongr hAssoc)
+  let hCongr ← mkCongrArg (mkApp (mkConst ``AtomSep.sepConj) head) hSub
+  let hAssoc ← mkEqSymm (mkApp3 (mkConst ``AtomSep.sepConj_assoc) head subInit last)
+  return (mkApp2 (mkConst ``AtomSep.sepConj) head subInit, last, ← mkEqTrans hCongr hAssoc)
 
 elab "exit_seg " startStx:num ppSpace relStx:num : tactic => withMainContext do
   let g ← getMainGoal
@@ -305,7 +305,7 @@ elab "exit_seg " startStx:num ppSpace relStx:num : tactic => withMainContext do
     let (onExit, pc, codeExpr, regsAtom, rTail, post) ← parseReachesTailGoal g
     let (rInit, ctxLast, hEq) ← splitLastSep rTail
     applyTailEq g onExit pc codeExpr regsAtom rTail
-      (mkApp2 (mkConst ``Carbon.sepConj) rInit ctxLast) post hEq
+      (mkApp2 (mkConst ``AtomSep.sepConj) rInit ctxLast) post hEq
   replaceMainGoal [g1]
   evalTactic (← `(tactic| refine exit_seg_block $startStx $relStx ?_))
 
@@ -315,7 +315,7 @@ elab "exit_seg_back " startStx:num ppSpace backStx:num : tactic => withMainConte
     let (onExit, pc, codeExpr, regsAtom, rTail, post) ← parseReachesTailGoal g
     let (rInit, ctxLast, hEq) ← splitLastSep rTail
     applyTailEq g onExit pc codeExpr regsAtom rTail
-      (mkApp2 (mkConst ``Carbon.sepConj) rInit ctxLast) post hEq
+      (mkApp2 (mkConst ``AtomSep.sepConj) rInit ctxLast) post hEq
   replaceMainGoal [g1]
   evalTactic (← `(tactic| refine exit_seg_block_back $startStx $backStx (by decide) ?_))
 

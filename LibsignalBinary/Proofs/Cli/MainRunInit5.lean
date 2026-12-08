@@ -55,8 +55,8 @@ namespace LibsignalBinary.Proofs.Cli.MainRunInit5
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent CalleeSavedPreserved Dfrac AbiCallOk Entails Reaches ReachesAt MachineRegs regsOwn StackBelow emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_append ptsToUninit_add ptsToUninit_zero fdCredit fsEntries sepExists_intro emp_sepConj sepConj_assoc sepConj_mono_left sepConj_mono_right pure_sepConj_intro_left)
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep (SepProp SepPersistent CalleeSavedPreserved Dfrac AbiCallOk Entails Reaches ReachesAt MachineRegs regsOwn StackBelow emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_append ptsToUninit_add ptsToUninit_zero fdCredit fsEntries sepExists_intro emp_sepConj sepConj_assoc sepConj_mono_left sepConj_mono_right pure_sepConj_intro_left)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
@@ -165,7 +165,7 @@ theorem reaches_exit_cliRunSub_bv {onExit : ProcessOutcome → Prop} {pl : LinkP
     Reaches onExit ((shiftAtomPl pl cliRunAtom.id subAtom.id startOff).atomAddr subAtom.id + localEnd) P post := by
   have hpc : (shiftAtomPl pl cliRunAtom.id subAtom.id startOff).atomAddr subAtom.id + localEnd = pl.atomAddr cliRunAtom.id + targetOff := by
     rw [shiftAtomPl_atomAddr_self, BitVec.add_assoc, htgt]
-  rw [hpc]; exact Reaches.mono_pre (Entails.trans hperm (Carbon.sepConj_elim_right _ _)) hk
+  rw [hpc]; exact Reaches.mono_pre (Entails.trans hperm (AtomSep.sepConj_elim_right _ _)) hk
 
 theorem finish_mono {onExit : ProcessOutcome → Prop} {pc endPc : BitVec 64} {P1 P2 Q1 Q2 : SepProp}
     (hp : P1 ⊢ P2) (hq : Q1 ⊢ Q2) (hr : ReachesAt onExit pc endPc P2 Q1) : ReachesAt onExit pc endPc P1 Q2 :=
@@ -272,10 +272,10 @@ private theorem pk32_decomp {bs : List (BitVec 8)} (h32 : bs.length = 32) :
   rcases bs with _ | ⟨b0, _ | ⟨b1, _ | ⟨b2, _ | ⟨b3, _ | ⟨b4, _ | ⟨b5, _ | ⟨b6, _ | ⟨b7, _ | ⟨b8, r9⟩⟩⟩⟩⟩⟩⟩⟩⟩
   all_goals try (exfalso; simp at h32; done)
   have hr9 : r9.length = 23 := by simp at h32; omega
-  have hw9 : leBytes32 (word32OfBytesLE r9 0) = r9.take 4 := by simpa using Carbon.Pure.leBytes32_word32OfBytesLE (xs := r9) (off := 0) (by omega)
-  have hh13 : leBytes16 (word16OfBytesLE r9 4) = (r9.drop 4).take 2 := by simpa using Carbon.Pure.leBytes16_word16OfBytesLE (xs := r9) (off := 4) (by omega)
-  have hq15 : leBytes64 (word64OfBytesLE r9 6) = (r9.drop 6).take 8 := by simpa using Carbon.Pure.leBytes64_word64OfBytesLE (xs := r9) (off := 6) (by omega)
-  have hq23 : leBytes64 (word64OfBytesLE r9 14) = (r9.drop 14).take 8 := by simpa using Carbon.Pure.leBytes64_word64OfBytesLE (xs := r9) (off := 14) (by omega)
+  have hw9 : leBytes32 (word32OfBytesLE r9 0) = r9.take 4 := by simpa using AtomSep.Pure.leBytes32_word32OfBytesLE (xs := r9) (off := 0) (by omega)
+  have hh13 : leBytes16 (word16OfBytesLE r9 4) = (r9.drop 4).take 2 := by simpa using AtomSep.Pure.leBytes16_word16OfBytesLE (xs := r9) (off := 4) (by omega)
+  have hq15 : leBytes64 (word64OfBytesLE r9 6) = (r9.drop 6).take 8 := by simpa using AtomSep.Pure.leBytes64_word64OfBytesLE (xs := r9) (off := 6) (by omega)
+  have hq23 : leBytes64 (word64OfBytesLE r9 14) = (r9.drop 14).take 8 := by simpa using AtomSep.Pure.leBytes64_word64OfBytesLE (xs := r9) (off := 14) (by omega)
   have hr22 : (r9.drop 22).length = 1 := by simp [hr9]
   rcases hd22 : r9.drop 22 with _ | ⟨b31, _ | _⟩ <;> rw [hd22] at hr22 <;> try (exfalso; simp at hr22; done)
   refine ⟨b0, b1, b2, b3, b4, b5, b6, b7, b8, word32OfBytesLE r9 0, word16OfBytesLE r9 4, word64OfBytesLE r9 6, word64OfBytesLE r9 14, b31, ?_⟩
@@ -313,7 +313,7 @@ theorem ptsTo_pk32_split (p : BitVec 64) (b0 b1 b2 b3 b4 b5 b6 b7 b8 : BitVec 8)
       (ptsTo p .full [b0, b1, b2, b3, b4, b5, b6] ∗ ptsToU8 (p + 7#64) .full b7 ∗ ptsToU8 (p + 8#64) .full b8 ∗ ptsToU32 (p + 9#64) .full w9 ∗
         ptsToU16 (p + 13#64) .full h13 ∗ ptsToU64 (p + 15#64) .full q15 ∗ ptsToU64 (p + 23#64) .full q23 ∗ ptsToU8 (p + 31#64) .full b31) := by
   dsimp only [ptsToU8, ptsToU16, ptsToU32, ptsToU64]; simp only [List.append_assoc]; repeat rw [ptsTo_append (by simp)]
-  simp only [List.length_cons, List.length_nil, Carbon.length_leBytes16, Carbon.length_leBytes32, Carbon.length_leBytes64, Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
+  simp only [List.length_cons, List.length_nil, AtomSep.length_leBytes16, AtomSep.length_leBytes32, AtomSep.length_leBytes64, Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
 
 /-! ## 3. Scratch Stack Carve & Stages A–B (`+0x0654..+0x2744`) -/
 

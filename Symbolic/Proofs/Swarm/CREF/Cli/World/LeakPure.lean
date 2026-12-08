@@ -102,15 +102,13 @@ private theorem eventIdx_isAliceDone_of_leakKind (tr : ExecTrace) {m : Move} (hk
     rcases List.mem_cons.mp hi with rfl | hi
     · have hlt : tr.length < (tr.append (TR.EvE ev)).length := by
         simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
-      have h0 : (((tr.append (TR.EvE ev)).append (TR.NetE msg)).getEventAt
-          PQXDHEvent tr.length) = some ev := by
+      have h0 : (((tr.append (TR.EvE ev)).append (TR.NetE msg)).getEventAt PQXDHEvent tr.length) = some ev := by
         simp only [DY.Trace.getEventAt_eq_1]
         rw [TR.at?_append_of_lt _ _ hlt, TR.at?_append_self]
       rw [h0]
       cases ev <;> simp_all [TR.pqLeakKind, isAliceDone]
     · rcases List.mem_singleton.mp hi with rfl
-      have h1 : (((tr.append (TR.EvE ev)).append (TR.NetE msg)).getEventAt
-          PQXDHEvent (tr.length + 1)) = none := by
+      have h1 : (((tr.append (TR.EvE ev)).append (TR.NetE msg)).getEventAt PQXDHEvent (tr.length + 1)) = none := by
         simp only [DY.Trace.getEventAt_eq_1]
         rw [TR.at?_append_eq_of_proj (tr.append _) _ (i := tr.length + 1)
           (by simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]) none rfl]
@@ -118,16 +116,12 @@ private theorem eventIdx_isAliceDone_of_leakKind (tr : ExecTrace) {m : Move} (hk
 
 theorem clean_snoc_leakKind {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool} {g : Ghost} {ms : List Move} {m : Move}
-    {acc : List MachineEvent} {k : HwBytes}
-    (hc : Clean interpretation r S who ok g ms acc)
-    (hlk : LeakKind m)
+    {acc : List MachineEvent} {k : HwBytes} (hc : Clean interpretation r S who ok g ms acc) (hlk : LeakKind m)
     (hmp' : MatchedPrefix interpretation r S who g (ms ++ [m]) (acc ++ [.leak k])) :
     Clean interpretation r S who ok g (ms ++ [m]) (acc ++ [.leak k]) := by
-  refine ⟨⟨hmp', outcomeFaithful_snoc_neutral hc.1.2
-      (fun ds hrej => by subst hrej; exact hlk)
+  refine ⟨⟨hmp', outcomeFaithful_snoc_neutral hc.1.2 (fun ds hrej => by subst hrej; exact hlk)
       (eventIdx_isAliceDone_of_leakKind (runTraceMoves r ms) hlk)⟩,
-    not_readCollision_append_noAccept hc.2
-      (fun e he pt hacc => by rw [List.mem_singleton.mp he] at hacc; cases hacc)
+    not_readCollision_append_noAccept hc.2 (fun e he pt hacc => by rw [List.mem_singleton.mp he] at hacc; cases hacc)
       (fun m' hm' _ _ hcol => by
         rw [List.mem_singleton.mp hm'] at hcol
         cases m <;> first | exact False.elim hlk | exact False.elim hcol)⟩
@@ -152,12 +146,10 @@ private theorem stateRel_fields {interpretation : ExternInterpretation} {S : Opa
     by simpa [TR.eraseSkipped, TR.eraseUnmodelled, TR.sessionOf] using congrArg SessionRec.pqRatchetState h⟩
 
 private theorem someEventOnTraceB_of_appendsOnlyExposure {t t' : ExecTrace}
-    (h : TR.AppendsOnlyExposure t t') {P : TREvent → Bool}
-    (hP : ∀ ev, TR.IsAnyExposureEv ev → P ev = false) :
+    (h : TR.AppendsOnlyExposure t t') {P : TREvent → Bool} (hP : ∀ ev, TR.IsAnyExposureEv ev → P ev = false) :
     (TripleRatchet.anyEventOnTrace TripleRatchet.TREvent) t' P = (TripleRatchet.anyEventOnTrace TripleRatchet.TREvent) t P := by
   apply Bool.eq_iff_iff.mpr
-  rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?,
-      DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
+  rw [DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?, DY.Libsignal.TripleRatchet.anyEventOnTrace_eq_at?]
   simp only [List.any_eq_true, List.mem_range]
   constructor
   · rintro ⟨i, hi', hpi⟩
@@ -184,16 +176,12 @@ private theorem someEventOnTraceB_of_appendsOnlyExposure {t t' : ExecTrace}
 private theorem skippedKeyUsedB_of_appendsOnlyExposure {t t' : ExecTrace}
     (h : TR.AppendsOnlyExposure t t') (skIdx : Nat) :
     TripleRatchet.skippedKeyUsedB t' skIdx = TripleRatchet.skippedKeyUsedB t skIdx :=
-  someEventOnTraceB_of_appendsOnlyExposure h
-    (fun ev hev => by cases ev <;> simp_all [TR.IsAnyExposureEv])
+  someEventOnTraceB_of_appendsOnlyExposure h (fun ev hev => by cases ev <;> simp_all [TR.IsAnyExposureEv])
 
 private theorem receiverKeyUsedB_of_appendsOnlyExposure {t t' : ExecTrace}
-    (h : TR.AppendsOnlyExposure t t') (s : TripleRatchet.SessionInfo) (seed : DY.Bytes)
-    (n : UInt32) (rIdx : Nat) :
-    TripleRatchet.receiverKeyUsedB t' s seed n rIdx =
-      TripleRatchet.receiverKeyUsedB t s seed n rIdx :=
-  someEventOnTraceB_of_appendsOnlyExposure h
-    (fun ev hev => by cases ev <;> simp_all [TR.IsAnyExposureEv])
+    (h : TR.AppendsOnlyExposure t t') (s : TripleRatchet.SessionInfo) (seed : DY.Bytes) (n : UInt32) (rIdx : Nat) :
+    TripleRatchet.receiverKeyUsedB t' s seed n rIdx = TripleRatchet.receiverKeyUsedB t s seed n rIdx :=
+  someEventOnTraceB_of_appendsOnlyExposure h (fun ev hev => by cases ev <;> simp_all [TR.IsAnyExposureEv])
 
 private theorem pureRecordStateInv_of_appendsOnlyExposure
     {interpretation : ExternInterpretation} {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {Z : TR.PureTRSlots} {g : Ghost}
@@ -215,8 +203,7 @@ private theorem pureRecordStateInv_of_appendsOnlyExposure
 private theorem pureRecordStateInv_snoc_exposeSpqr
     {interpretation : ExternInterpretation} {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {Z : TR.PureTRSlots} {g : Ghost}
     {ms : List Move} {me : Participant} {stateIdx : Nat}
-    {records : Participant → Option HwBytes}
-    (hinv : TR.PureTRRecordStateInv interpretation r₀ S Z g ms records) :
+    {records : Participant → Option HwBytes} (hinv : TR.PureTRRecordStateInv interpretation r₀ S Z g ms records) :
     TR.PureTRRecordStateInv interpretation r₀ S Z g (ms ++ [.exposeSpqr me stateIdx]) records := by
   apply pureRecordStateInv_of_appendsOnlyExposure _ hinv
   rw [TR.runTrace_snoc r₀ ms (.exposeSpqr me stateIdx), TR.exposeSpqr_next_eq]
@@ -225,8 +212,7 @@ private theorem pureRecordStateInv_snoc_exposeSpqr
 private theorem pureRecordStateInv_snoc_exposeKey
     {interpretation : ExternInterpretation} {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {Z : TR.PureTRSlots} {g : Ghost}
     {ms : List Move} {me : Participant} {stateIdx : Nat} {k : TripleRatchet.KeyComponent}
-    {records : Participant → Option HwBytes}
-    (hinv : TR.PureTRRecordStateInv interpretation r₀ S Z g ms records) :
+    {records : Participant → Option HwBytes} (hinv : TR.PureTRRecordStateInv interpretation r₀ S Z g ms records) :
     TR.PureTRRecordStateInv interpretation r₀ S Z g (ms ++ [.exposeKey me stateIdx k]) records := by
   apply pureRecordStateInv_of_appendsOnlyExposure _ hinv
   rw [TR.runTrace_snoc r₀ ms (.exposeKey me stateIdx k), TR.exposeKey_next_eq]
@@ -235,8 +221,7 @@ private theorem pureRecordStateInv_snoc_exposeKey
 private theorem pureRecordStateInv_snoc_exposeSkipped
     {interpretation : ExternInterpretation} {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {Z : TR.PureTRSlots} {g : Ghost}
     {ms : List Move} {skIdx : Nat}
-    {records : Participant → Option HwBytes}
-    (hinv : TR.PureTRRecordStateInv interpretation r₀ S Z g ms records) :
+    {records : Participant → Option HwBytes} (hinv : TR.PureTRRecordStateInv interpretation r₀ S Z g ms records) :
     TR.PureTRRecordStateInv interpretation r₀ S Z g (ms ++ [.exposeSkipped skIdx]) records := by
   apply pureRecordStateInv_of_appendsOnlyExposure _ hinv
   rw [TR.runTrace_snoc r₀ ms (.exposeSkipped skIdx), TR.exposeSkipped_next_eq]
@@ -246,8 +231,7 @@ private theorem single_record_leak_step
     {interpretation : ExternInterpretation} {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {Z : TR.PureTRSlots}
     {who : List Participant} {g : Ghost}
     {ms : List Move} {acc : List MachineEvent}
-    {records : Participant → Option HwBytes} {k : HwBytes}
-    (hmp : MatchedPrefix interpretation r₀ S who g ms acc)
+    {records : Participant → Option HwBytes} {k : HwBytes} (hmp : MatchedPrefix interpretation r₀ S who g ms acc)
     (hrecInv : TR.PureTRRecordStateInv interpretation r₀ S Z g ms records)
     (he : ∃ p rec, records p = some (recordBytes rec) ∧ KeyInRecord rec k) :
     ∃ m, LeakKind m ∧ MatchedPrefix interpretation r₀ S who g (ms ++ [m]) (acc ++ [.leak k]) ∧
@@ -259,8 +243,7 @@ private theorem single_record_leak_step
   have hkey : KeyInRecord rec k := TR.keyInRecord_of_recordBytes_eq heq_bytes hkey_env
   clear hkey_env
   obtain ⟨hrk_eq, hsc_eq, hrc_eq, hpq_eq⟩ := stateRel_fields hsr
-  have hnocs : ∀ ev ∈ ([MachineEvent.leak k] : List MachineEvent),
-      eventKind ev ≠ .recv ∧ eventKind ev ≠ .pt := by
+  have hnocs : ∀ ev ∈ ([MachineEvent.leak k] : List MachineEvent), eventKind ev ≠ .recv ∧ eventKind ev ≠ .pt := by
     intro ev hev; rw [List.mem_singleton.mp hev]; simp [eventKind]
   rcases hkey with rfl | ⟨sc, hsc, rfl | ⟨ck, hck, rfl⟩⟩ |
       ⟨rc, hrc, ⟨hne, _⟩ | ⟨ck, hck, rfl⟩ | ⟨mk, hmk, rfl⟩⟩ | rfl
@@ -299,8 +282,7 @@ private theorem single_record_leak_step
       List.mem_map.mpr ⟨rc, hrc, rfl⟩
     rw [hrc_eq] at hmem_map; dsimp only [TR.sessionOf] at hmem_map
     obtain ⟨c₀, hc₀_mem, hc₀_eq⟩ := List.mem_map.mp hmem_map
-    have hck_eq : rc.chainKey =
-        some (c₀.index.toBitVec, gamma interpretation S g c₀.chainKey) :=
+    have hck_eq : rc.chainKey = some (c₀.index.toBitVec, gamma interpretation S g c₀.chainKey) :=
       (congrArg ChainRec.chainKey hc₀_eq).symm
     rw [hck_eq] at hck; injection hck with hck'; subst hck'
     have hmap_srk : st.recv.map (fun c => TR.serializedKey (gamma interpretation S g c.ratchetKey)) =
@@ -308,16 +290,13 @@ private theorem single_record_leak_step
       have h1 := congrArg (List.map ChainRec.senderRatchetKey) hrc_eq.symm
       rw [List.map_map] at h1; dsimp only [TR.sessionOf] at h1; rw [List.map_map] at h1
       exact h1
-    have hnd_recv :
-        (st.recv.map (fun c => TR.serializedKey (gamma interpretation S g c.ratchetKey))).Nodup := by
+    have hnd_recv : (st.recv.map (fun c => TR.serializedKey (gamma interpretation S g c.ratchetKey))).Nodup := by
       rw [hmap_srk]; exact hnd.1
     have hfind : DY.Libsignal.TripleRatchet.findRecvChain st.recv c₀.ratchetKey = some c₀ :=
-      find?_eq_some_of_mem_of_map_nodup
-        (fun c => TR.serializedKey (gamma interpretation S g c.ratchetKey))
+      find?_eq_some_of_mem_of_map_nodup (fun c => TR.serializedKey (gamma interpretation S g c.ratchetKey))
         hnd_recv hc₀_mem (·.ratchetKey == c₀.ratchetKey) (beq_self_eq_true _)
         (fun _ hy => by rw [beq_iff_eq.mp hy])
-    refine ⟨.exposeKey p stateIdx (.ckr c₀.ratchetKey), trivial,
-      TR.matchedPrefix_snoc_env hmp
+    refine ⟨.exposeKey p stateIdx (.ckr c₀.ratchetKey), trivial, TR.matchedPrefix_snoc_env hmp
         (TR.modelRun_snoc_exposeKey r₀ ms p stateIdx (.ckr c₀.ratchetKey) hmp.2.1 hcurr)
         rfl rfl hnocs
         (by rw [TR.visOf_exposeKey_ckr hget hfind]; intro _ hv; rw [List.mem_singleton.mp hv]; rintro ⟨⟩)
@@ -349,8 +328,7 @@ theorem leakable_leaks_step_clean
     {interpretation : ExternInterpretation} {r₀ : ProtocolSetup} {S : OpaqueSymbolSemantics} {Z : TR.PureTRSlots}
     {who : List Participant} {ok : Nat → Bool} {g : Ghost}
     {ms : List Move} {acc evs : List MachineEvent} {records : Participant → Option HwBytes}
-    {used : Bool} (hne : r₀.alice ≠ r₀.bob)
-    (hc : Clean interpretation r₀ S who ok g ms acc)
+    {used : Bool} (hne : r₀.alice ≠ r₀.bob) (hc : Clean interpretation r₀ S who ok g ms acc)
     (hrecInv : TR.PureTRRecordStateInv interpretation r₀ S Z g ms records)
     (hevs : ∀ e ∈ evs, ∃ k, LeakableSecret r₀ records used k ∧ e = .leak k)
     (hopk_unused : r₀.withOpk = true → used = false →
@@ -364,8 +342,7 @@ theorem leakable_leaks_step_clean
     rw [List.append_nil]; exact hc
   | cons e evs ih =>
     obtain ⟨k, hk, rfl⟩ := hevs e (List.mem_cons_self ..)
-    have hstep : ∃ m, LeakKind m ∧
-        MatchedPrefix interpretation r₀ S who g (ms ++ [m]) (acc ++ [.leak k]) ∧
+    have hstep : ∃ m, LeakKind m ∧ MatchedPrefix interpretation r₀ S who g (ms ++ [m]) (acc ++ [.leak k]) ∧
         TR.PureTRRecordStateInv interpretation r₀ S Z g (ms ++ [m]) records ∧
         TR.AppendsOnlyExposure (runTraceMoves r₀ ms) (runTraceMoves r₀ (ms ++ [m])) := by
       rcases TR.leakableSecret_cases hk with hs | ⟨p, rec, hp, hkr⟩
@@ -374,8 +351,7 @@ theorem leakable_leaks_step_clean
         exact ⟨m, hlk, hmp', pureRecordStateInv_of_appendsOnlyExposure hexp' hrecInv, hexp'⟩
       · exact single_record_leak_step hc.1.1 hrecInv ⟨p, rec, hp, hkr⟩
     obtain ⟨m, hlk, hmp', hrecInv', hexp'⟩ := hstep
-    have hc' : Clean interpretation r₀ S who ok g (ms ++ [m]) (acc ++ [.leak k]) :=
-      clean_snoc_leakKind hc hlk hmp'
+    have hc' : Clean interpretation r₀ S who ok g (ms ++ [m]) (acc ++ [.leak k]) := clean_snoc_leakKind hc hlk hmp'
     have hopk_unused' : r₀.withOpk = true → used = false →
         DY.Libsignal.PQXDH.opkUsedB (runTraceMoves r₀ (ms ++ [m])) r₀.bob (setupPublic r₀ 8) = false := by
       intro hw hu
@@ -390,8 +366,7 @@ theorem bks_leak {interpretation : ExternInterpretation} {r : ProtocolSetup} {S 
     {who : List Participant}
     {records : Participant → Option HwBytes} {acc evs : List MachineEvent} {g : Ghost}
     {ms δ : List Move} (hB : XplBlock interpretation r S who g ms δ acc evs)
-    (hleak : ∀ ev ∈ evs, eventKind ev = .leak)
-    (h : BobRecordBaseKeyInSession interpretation r S g ms records) :
+    (hleak : ∀ ev ∈ evs, eventKind ev = .leak) (h : BobRecordBaseKeyInSession interpretation r S g ms records) :
     BobRecordBaseKeyInSession interpretation r S g (ms ++ δ) records := by
   have hexp := appendsOnlyExposure_of_leakBlock hB hleak
   refine bks_of_ext (newBobSinfo_of_noNewSt fun j hj => ?_) (bks_rec_of_eq rfl) h
@@ -414,8 +389,7 @@ theorem pureAliceInitPending_of_appendsOnlyExposure {interp : ExternInterpretati
 
 theorem pureCRecRel_of_appendsOnlyExposure {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms ms' : List Move}
-    {p : Participant} {b : HwBytes}
-    (hexp : TR.AppendsOnlyExposure (runTraceMoves r ms) (runTraceMoves r ms'))
+    {p : Participant} {b : HwBytes} (hexp : TR.AppendsOnlyExposure (runTraceMoves r ms) (runTraceMoves r ms'))
     (hc : PureCRecRel interp r S g ms p b) :
     PureCRecRel interp r S g ms' p b := by
   rcases hc with hc | ⟨hpa, hc⟩
@@ -424,25 +398,21 @@ theorem pureCRecRel_of_appendsOnlyExposure {interp : ExternInterpretation}
 
 theorem cHist_of_appendsOnlyExposure {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms ms' : List Move}
-    (hexp : TR.AppendsOnlyExposure (runTraceMoves r ms) (runTraceMoves r ms'))
-    (hc : CHist interp r S g ms) :
+    (hexp : TR.AppendsOnlyExposure (runTraceMoves r ms) (runTraceMoves r ms')) (hc : CHist interp r S g ms) :
     CHist interp r S g ms' := by
   obtain ⟨hlen, hlow, hfresh, hnd⟩ := hc
   refine ⟨fun st hst => hlen st (availableStates_of_appendsOnlyExposure hexp hst),
     fun st hst => hlow st (availableStates_of_appendsOnlyExposure hexp hst), ?_,
     fun st hst => hnd st (availableStates_of_appendsOnlyExposure hexp hst)⟩
   intro s pk n seed rIdx src i p₀ st₀ c₀ hlog hstored hfor
-  exact hfresh s pk n seed rIdx src i p₀ st₀ c₀
-    (skippedKeyStored_of_appendsOnlyExposure hexp hlog)
+  exact hfresh s pk n seed rIdx src i p₀ st₀ c₀ (skippedKeyStored_of_appendsOnlyExposure hexp hlog)
     ((at?_stEntry_of_appendsOnlyExposure hexp src).symm.trans hstored) hfor
 
 theorem pureCRelAt_leak {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant}
     {records : Participant → Option HwBytes} {sent accepted : List HwBytes}
-    {acc evs : List MachineEvent} {g : Ghost} {ms δ : List Move}
-    (hB : XplBlock interp r S who g ms δ acc evs)
-    (hleak : ∀ ev ∈ evs, eventKind ev = .leak)
-    (hsent : TR.sentBodies (acc ++ evs) = TR.sentBodies acc)
+    {acc evs : List MachineEvent} {g : Ghost} {ms δ : List Move} (hB : XplBlock interp r S who g ms δ acc evs)
+    (hleak : ∀ ev ∈ evs, eventKind ev = .leak) (hsent : TR.sentBodies (acc ++ evs) = TR.sentBodies acc)
     (hb : PureCRelAt interp r S g ms records sent accepted acc) :
     PureCRelAt interp r S g (ms ++ δ) records sent accepted (acc ++ evs) := by
   have hs := hB.run.2.1
@@ -454,8 +424,7 @@ theorem pureCRelAt_leak {interp : ExternInterpretation} {r : ProtocolSetup}
     hB.matched hleak
   rw [← TR.runTrace_append] at hexp hbd
   obtain ⟨hrec, ⟨hs_eq, hns, hacc1, hacc2⟩, hhist, hrole⟩ := hb
-  refine ⟨fun p b hpb => ?_, ⟨hs_eq.trans hsent.symm,
-    TR.trNsBound_of_appendsOnlyExposure hexp hns, ?_, ?_⟩,
+  refine ⟨fun p b hpb => ?_, ⟨hs_eq.trans hsent.symm, TR.trNsBound_of_appendsOnlyExposure hexp hns, ?_, ?_⟩,
     cHist_of_appendsOnlyExposure hexp hhist, roleSnapshots_of_appendsOnlyExposure hexp hrole⟩
   · obtain ⟨hmem, hne, hc⟩ := hrec p b hpb
     exact ⟨hmem, hne, pureCRecRelH_mono (fun _ => pureCRecRel_of_appendsOnlyExposure hexp) hc⟩
@@ -469,11 +438,9 @@ private def Z_any_pure : TR.PureTRSlots :=
 theorem pureCRel_leak {interp : ExternInterpretation} {r : ProtocolSetup}
     (hwf : ProtocolSetupWF r) {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
     {records : Participant → Option HwBytes} {sent accepted : List HwBytes} {used : Bool}
-    {acc evs : List MachineEvent}
-    (hevs : ∀ e ∈ evs, ∃ k, LeakableSecret r records used k ∧ e = .leak k)
+    {acc evs : List MachineEvent} (hevs : ∀ e ∈ evs, ∃ k, LeakableSecret r records used k ∧ e = .leak k)
     (hclean : ∃ g₀ ms₀, Clean interp r S who ok g₀ ms₀ acc)
-    (hrel : PureCRel interp r S who ok records sent accepted acc)
-    (hopk : COpkRelC interp r S who ok used acc) :
+    (hrel : PureCRel interp r S who ok records sent accepted acc) (hopk : COpkRelC interp r S who ok used acc) :
     (∃ g₁ ms₁, Clean interp r S who ok g₁ ms₁ (acc ++ evs)) ∧
     PureCRel interp r S who ok records sent accepted (acc ++ evs) ∧
     COpkRelC interp r S who ok used (acc ++ evs) := by
@@ -509,17 +476,14 @@ theorem pureCRel_leak {interp : ExternInterpretation} {r : ProtocolSetup}
              bka := hrel.bka
              bkn := hrel.bkn
              clean := fun g ms hc => ?_ }
-    obtain ⟨ms_pre, δ, rfl, hpre, hmatch⟩ :=
-      matchedPrefix_split_all_leak hwf.1 hc.matched hhead_leak
-    have hc_pre : Clean interp r S who ok g ms_pre acc :=
-      clean_prefix (matchedPrefix_length_eq hpre) hc
+    obtain ⟨ms_pre, δ, rfl, hpre, hmatch⟩ := matchedPrefix_split_all_leak hwf.1 hc.matched hhead_leak
+    have hc_pre : Clean interp r S who ok g ms_pre acc := clean_prefix (matchedPrefix_length_eq hpre) hc
     have hB : XplBlock interp r S who g ms_pre δ acc evs := ⟨hpre, hc.matched.2.1, hmatch⟩
     exact ⟨pureCRelAt_leak hB hleak_kind hsent_append (hrel.clean g ms_pre hc_pre).1,
       bks_leak hB hleak_kind (hrel.bks hc_pre)⟩
   · intro hw hu g ms hclo
     have hmp := hclo.matched
-    obtain ⟨ms_pre, δ, rfl, hpre, hmatch⟩ :=
-      matchedPrefix_split_all_leak hwf.1 hmp hhead_leak
+    obtain ⟨ms_pre, δ, rfl, hpre, hmatch⟩ := matchedPrefix_split_all_leak hwf.1 hmp hhead_leak
     have hB : XplBlock interp r S who g ms_pre δ acc evs := ⟨hpre, hmp.2.1, hmatch⟩
     rw [opkUsedB_xplBlock_eq r.bob (setupPublic r 8) hB (Or.inl hnoacc_evs)]
     exact hopk hw hu g ms_pre (clean_prefix (matchedPrefix_length_eq hpre) hclo)

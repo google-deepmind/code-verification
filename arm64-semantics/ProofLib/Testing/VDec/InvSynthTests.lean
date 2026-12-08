@@ -23,7 +23,7 @@ End-to-end Lean 4 kernel verification that synthesized Houdini loop invariants a
 termination measures on 3 real compiled `-O2` mutating C loops are genuinely kernel-inductive,
 discharge termination + memory safety + functional correctness via `VDec.High.whileFuel_inv` and
 `VDec.Transfer.whileStepM_ok`, and compose with real compiled AArch64 `CodeAtom`s
-(`checkFnDecompiled ... = true` by `decide +kernel`) to `Carbon.AbiCallOk` under strictly
+(`checkFnDecompiled ... = true` by `decide +kernel`) to `AtomSep.AbiCallOk` under strictly
 standard axioms `[propext, Classical.choice, Quot.sound]`:
 
 1. **Loop 1 — In-Place Mutating Array Transform (`scale_inplace`)**:
@@ -57,7 +57,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.InvSynth
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
 open VDec.Transfer
 
 /-! ## Shared Pure Arithmetic & Memory Helpers -/
@@ -76,7 +76,7 @@ private theorem condHolds_ne_subPState_one (x : BitVec 64) :
 
 /-- Read the `j`-th little-endian 64-bit word from a raw byte buffer. -/
 @[expose] def u64At (bs : List (BitVec 8)) (j : Nat) : BitVec 64 :=
-  Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs (8 * j) 8) 0
+  Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs (8 * j) 8) 0
 
 /-- Pure functional reference sum of `count` consecutive 64-bit little-endian words starting at
     word index `start`. -/
@@ -196,7 +196,7 @@ private theorem readStateMem_ro_disjoint_rw
     (hdisj : rwBase.toNat + obs.length ≤ roBase.toNat ∨ roBase.toNat + roBytes.length ≤ rwBase.toNat) :
     readStateMem (sepRegionsToMem [(roBase, dq, roBytes)]) [(rwBase, obs)]
       (roBase + BitVec.ofNat 64 (8 * i)) .X64 =
-      some (Carbon.Pure.readSlice roBytes (8 * i) 8) := by
+      some (AtomSep.Pure.readSlice roBytes (8 * i) 8) := by
   let addr := roBase + BitVec.ofNat 64 (8 * i)
   have haddrNat : addr.toNat = roBase.toNat + 8 * i := by
     dsimp only [addr]
@@ -218,7 +218,7 @@ private theorem readStateMem_ro_disjoint_rw
     have hsub : addr - roBase = BitVec.ofNat 64 (8 * i) := by dsimp only [addr]; bv_omega
     rw [hsub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   change readStateMem (sepRegionsToMem [(roBase, dq, roBytes)]) [(rwBase, obs)] addr .X64 =
-      some (Carbon.Pure.readSlice roBytes (8 * i) 8)
+      some (AtomSep.Pure.readSlice roBytes (8 * i) 8)
   simp only [readStateMem, readRWRegions, Arm64.MemWidth.bytes, hmiss, decide_false,
     Bool.false_eq_true, ↓reduceIte, sepRegionsToMem, List.map_cons, List.map_nil,
     readMemRegions, hoff, hi, decide_true]
@@ -588,7 +588,7 @@ theorem scaleInplace_whileStepM_ok {callees : CalleeEnv} {ro : List SepRegion}
        ∀ j, j < rb.x1.toNat → readElem64 obs' j = some (vals j * rb.x2)⌝ ∗
       rwBytesOwn rb.x0 obs'
 
-/-- End-to-end `Carbon.AbiCallOk` for the real `-O2` binary `scale_inplaceAtom` proved via the
+/-- End-to-end `AtomSep.AbiCallOk` for the real `-O2` binary `scale_inplaceAtom` proved via the
     synthesized Houdini invariant `scaleInplaceSynthInv` and `VDec.Transfer.whileStepM_ok`. -/
 theorem scale_inplace_synthInv_abiCallOk
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -966,7 +966,7 @@ theorem copyU64_whileStepM_ok {callees : CalleeEnv} {tailPost : List Val → Sep
       have hi_dst : 8 * idx + 8 ≤ obs.length := by omega
       have hoff : 8 * idx < 2 ^ 64 := by omega
       have hread : readStateMem (sepRegionsToMem [(src0, dq, srcBytes)]) [(dst0, obs)] src .X64 =
-          some (Carbon.Pure.readSlice srcBytes (8 * idx) 8) := by
+          some (AtomSep.Pure.readSlice srcBytes (8 * idx) 8) := by
         rw [hsrcEq]
         exact readStateMem_ro_disjoint_rw src0 dst0 dq srcBytes obs idx hi_src
           (by omega) (by omega) (by omega)
@@ -1015,7 +1015,7 @@ theorem copyU64_whileStepM_ok {callees : CalleeEnv} {tailPost : List Val → Sep
       rwBytesOwn rb.x0 obs') ∗
     ptsTo rb.x1 dq srcBytes
 
-/-- End-to-end `Carbon.AbiCallOk` for the real `-O2` binary `copy_u64Atom` proved via the
+/-- End-to-end `AtomSep.AbiCallOk` for the real `-O2` binary `copy_u64Atom` proved via the
     synthesized Houdini invariant `copyU64SynthInv` and `VDec.Transfer.whileStepM_ok`. -/
 theorem copy_u64_synthInv_abiCallOk
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -1101,19 +1101,19 @@ theorem schema_valid : schema.isSortedNonOverlapping = true := by decide +kernel
                tag := Arm64.word64OfBytesLE (bs.drop 8) 0 }
       else none)
     (fun c => Arm64.leBytes64 c.sum ++ Arm64.leBytes64 c.tag)
-    (fun c => by simp [Carbon.Pure.leBytes64_length])
+    (fun c => by simp [AtomSep.Pure.leBytes64_length])
     (fun c => by
       have hlen : (Arm64.leBytes64 c.sum ++ Arm64.leBytes64 c.tag).length = 16 := by
-        simp [Carbon.Pure.leBytes64_length]
+        simp [AtomSep.Pure.leBytes64_length]
       have htake : (Arm64.leBytes64 c.sum ++ Arm64.leBytes64 c.tag).take 8 =
           Arm64.leBytes64 c.sum := by
-        rw [List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length])]
-        exact List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])
+        rw [List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length])]
+        exact List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])
       have hdrop : (Arm64.leBytes64 c.sum ++ Arm64.leBytes64 c.tag).drop 8 =
           Arm64.leBytes64 c.tag := by
-        rw [List.drop_append_of_le_length (by simp [Carbon.Pure.leBytes64_length])]
-        simp [Carbon.Pure.leBytes64_length]
-      simp [hlen, htake, hdrop, Carbon.Pure.word64OfBytesLE_leBytes64])
+        rw [List.drop_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length])]
+        simp [AtomSep.Pure.leBytes64_length]
+      simp [hlen, htake, hdrop, AtomSep.Pure.word64OfBytesLE_leBytes64])
 
 theorem encode_length (c : WidgetCounter) : (codec.encode c).length = 16 :=
   codec.encode_len c
@@ -1122,36 +1122,36 @@ theorem readOptField_sumLens (c : WidgetCounter) :
     readOptField sumLens (codec.encode c) = some c.sum := by
   have htake : ((Arm64.leBytes64 c.sum ++ Arm64.leBytes64 c.tag).map some).take 8 =
       (Arm64.leBytes64 c.sum).map some := by
-    rw [List.map_append, List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length])]
-    exact List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])
+    rw [List.map_append, List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length])]
+    exact List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])
   simp only [readOptField, sumLens, FieldLens.u64, Arm64.MemWidth.bytes, codec, StructCodec.ofBytes,
     readOptSlice, List.drop_zero, htake, readOptBytes_map_some, Option.map_some,
-    Carbon.Pure.word64OfBytesLE_leBytes64, List.length_map, List.length_append,
-    Carbon.Pure.leBytes64_length]
+    AtomSep.Pure.word64OfBytesLE_leBytes64, List.length_map, List.length_append,
+    AtomSep.Pure.leBytes64_length]
   rfl
 
 theorem readOptField_tagLens (c : WidgetCounter) :
     readOptField tagLens (codec.encode c) = some c.tag := by
   have hdrop : ((Arm64.leBytes64 c.sum ++ Arm64.leBytes64 c.tag).map some).drop 8 =
       (Arm64.leBytes64 c.tag).map some := by
-    rw [List.map_append, List.drop_append_of_le_length (by simp [Carbon.Pure.leBytes64_length])]
-    simp [Carbon.Pure.leBytes64_length]
+    rw [List.map_append, List.drop_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length])]
+    simp [AtomSep.Pure.leBytes64_length]
   have htake : ((Arm64.leBytes64 c.tag).map some).take 8 = (Arm64.leBytes64 c.tag).map some :=
-    List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])
+    List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])
   simp only [readOptField, tagLens, FieldLens.u64, Arm64.MemWidth.bytes, codec, StructCodec.ofBytes,
     readOptSlice, hdrop, htake, readOptBytes_map_some, Option.map_some,
-    Carbon.Pure.word64OfBytesLE_leBytes64, List.length_map, List.length_append,
-    Carbon.Pure.leBytes64_length]
+    AtomSep.Pure.word64OfBytesLE_leBytes64, List.length_map, List.length_append,
+    AtomSep.Pure.leBytes64_length]
   rfl
 
 theorem writeOptField_sumLens (c : WidgetCounter) (newSum : BitVec 64) :
     writeOptField sumLens (codec.encode c) newSum = codec.encode { c with sum := newSum } := by
   have hdrop : ((Arm64.leBytes64 c.sum ++ Arm64.leBytes64 c.tag).map some).drop 8 =
       (Arm64.leBytes64 c.tag).map some := by
-    rw [List.map_append, List.drop_append_of_le_length (by simp [Carbon.Pure.leBytes64_length])]
-    simp [Carbon.Pure.leBytes64_length]
+    rw [List.map_append, List.drop_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length])]
+    simp [AtomSep.Pure.leBytes64_length]
   simp only [writeOptField, sumLens, FieldLens.u64, codec, StructCodec.ofBytes,
-    writeOptSlice, List.take_zero, List.nil_append, List.length_map, Carbon.Pure.leBytes64_length,
+    writeOptSlice, List.take_zero, List.nil_append, List.length_map, AtomSep.Pure.leBytes64_length,
     Nat.zero_add]
   rw [hdrop, List.map_append]
 
@@ -1583,7 +1583,7 @@ theorem accumCounter_whileStepM_ok {callees : CalleeEnv} {tailPost : List Val �
         WidgetCounter.encode_length _
       have hread : readStateMem (sepRegionsToMem ro)
           [(ctr, WidgetCounter.codec.encode { sum := curSum, tag := c0.tag })] arr .X64 =
-          some (Carbon.Pure.readSlice arrBytes (8 * idx) 8) := by
+          some (AtomSep.Pure.readSlice arrBytes (8 * idx) 8) := by
         rw [harrEq]
         exact readStateMem_ro_disjoint_rw arr0 ctr dq arrBytes
           (WidgetCounter.codec.encode { sum := curSum, tag := c0.tag }) idx hi_arr
@@ -1639,7 +1639,7 @@ theorem accumCounter_whileStepM_ok {callees : CalleeEnv} {tailPost : List Val �
       { sum := c0.sum + sumU64Slice arrBytes 0 rb.x2.toNat, tag := c0.tag } ∗
     ptsTo rb.x1 dq arrBytes
 
-/-- End-to-end `Carbon.AbiCallOk` for the real `-O2` binary `accum_counterAtom` proved via the
+/-- End-to-end `AtomSep.AbiCallOk` for the real `-O2` binary `accum_counterAtom` proved via the
     synthesized Houdini invariant `accumCounterSynthInv`, `readFieldRW_writeFieldRW_of_schema_ne`,
     and `VDec.Transfer.whileStepM_ok`. -/
 theorem accum_counter_synthInv_abiCallOk

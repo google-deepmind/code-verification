@@ -37,12 +37,12 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.KdfHmac
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Dfrac Entails
   ptsTo ptsToU64 Reaches
   pure_sepConj_elim_left pure_sepConj_intro_left sepExists_elim sepExists_intro
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   AtomId TargetRef RelocSite CodeAtom ObjDataAtom LinkPlacement
   CodeAtomLoaded RODataAtomLoaded rebindPlAtom1
   relocSiteAt relaxableAdrpAddAt relaxableGotPairAt relaxableTlsIePairAt
@@ -89,7 +89,7 @@ private theorem roDataLoaded_cst32_rebind (pl : LinkPlacement) :
   let pl' := rebindPlAtom1 pl hmacNewFromSliceAtom.id protoNewAtom.id cst32_off40Atom.id protoRoAtom.id
   have hne : protoRoAtom.id ≠ protoNewAtom.id := by decide
   have haddr : pl'.atomAddr protoRoAtom.id = pl.atomAddr cst32_off40Atom.id :=
-    Carbon.ObjLink.rebindPlAtom1_atomAddr_callee pl _ _ _ _ hne
+    AtomSep.ObjLink.rebindPlAtom1_atomAddr_callee pl _ _ _ _ hne
   unfold RODataAtomLoaded
   apply sepExists_elim; intro slice
   apply pure_sepConj_elim_left; intro hreal
@@ -140,7 +140,7 @@ private theorem remapRoTarget_resolve (pl : LinkPlacement) (r : RelocSite)
     rcases hok with ⟨hid, _⟩
     subst hid
     simp [remapRoTarget, LinkPlacement.resolveTarget, LinkPlacement.targetBase,
-      Carbon.ObjLink.rebindPlAtom1_atomAddr_callee pl _ _ _ _ hne]
+      AtomSep.ObjLink.rebindPlAtom1_atomAddr_callee pl _ _ _ _ hne]
 
 private theorem singleRelocRealizesWord_rebindAtom1 (pl : LinkPlacement) (pc : BitVec 64)
     (off : Nat) (w0 wElf : BitVec 32) (r : RelocSite) (hok : okNewFromSliceSite r = true) :
@@ -156,7 +156,7 @@ private theorem singleRelocRealizesWord_rebindAtom1 (pl : LinkPlacement) (pc : B
     cases r.target with
     | sym _ _ => simp [remapRoTarget, LinkPlacement.isUndefWeakTarget, rebindPlAtom1]
     | atom id secOff => dsimp only [remapRoTarget]; split <;> rfl
-  rw [hwk, Carbon.ObjLink.rebindPlAtom1_veneerAt_caller]
+  rw [hwk, AtomSep.ObjLink.rebindPlAtom1_veneerAt_caller]
   cases ht : r.target <;> cases hk : r.kind <;> simp [okNewFromSliceSite, ht, hk] at hok ⊢
 
 private theorem okSite_ne_got (r : RelocSite) (hok : okNewFromSliceSite r = true) :
@@ -315,10 +315,10 @@ private theorem codeAtomLoaded_newFromSlice_rebind (pl : LinkPlacement) :
   apply sepExists_elim; intro slice
   apply pure_sepConj_elim_left; intro hreal
   refine Entails.trans ?_ (sepExists_intro _ slice)
-  rw [Carbon.ObjLink.rebindPlAtom1_atomAddr_caller]
+  rw [AtomSep.ObjLink.rebindPlAtom1_atomAddr_caller]
   refine pure_sepConj_intro_left ?_ Entails.rfl
   unfold codeAtomRealizesSlice at hreal ⊢
-  simp only [Carbon.ObjLink.rebindPlAtom1_atomAddr_caller, new_bytes_eq,
+  simp only [AtomSep.ObjLink.rebindPlAtom1_atomAddr_caller, new_bytes_eq,
     Bool.and_eq_true, and_assoc] at hreal ⊢
   rcases hreal with ⟨h1, h2, h3, h4, h5, hwords⟩
   refine ⟨h1, h2, h3, h4, ?_, ?_⟩
@@ -350,7 +350,7 @@ private theorem memset_spec_to_proto {onExit : ProcessOutcome → Prop} {pc : Bi
   apply AbiCallOk.of_exact_stack; intro rb hsp
   dsimp only [memsetUninitSpec]
   refine reaches_pull_pure_4 fun hnw => ?_
-  refine Reaches.mono_pre (P' := Carbon.ptsToUninit rb.x0 rb.x2.toNat ∗ (ctx ∗ Carbon.regsOwn rb ∗ Carbon.StackBelow rb.sp 0)) (by sep_perm) ?_
+  refine Reaches.mono_pre (P' := AtomSep.ptsToUninit rb.x0 rb.x2.toNat ∗ (ctx ∗ AtomSep.regsOwn rb ∗ AtomSep.StackBelow rb.sp 0)) (by sep_perm) ?_
   refine reaches_materialize_uninit fun oldBs hlen => ?_
   refine Reaches.mono_pre ?_ (hmemset oldBs rb 0 hsp (Nat.le_refl _))
   dsimp only [memsetSpec]
@@ -415,7 +415,7 @@ theorem hmac_new_from_slice_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     (sha256_spec_to_proto F shaInv compressStackNeed hcomp)
     hmemcpy
     (memset_spec_to_proto hmemset)
-  rw [Carbon.ObjLink.rebindPlAtom1_atomAddr_caller] at hgen
+  rw [AtomSep.ObjLink.rebindPlAtom1_atomAddr_caller] at hgen
   apply AbiCallOk.of_exact_stack; intro rb hsp
   dsimp only [hmacNewFromSliceSpec]
   refine reaches_pull_pure_4 fun ⟨hx0, hx1, hx2, hsret_al, hsret_bnd, hkey_bnd, hkey_lt61⟩ => ?_

@@ -53,7 +53,7 @@ namespace LibsignalBinary.Proofs.Cli.AddressParamDefs
 
 open Arm64 (FsPath NAME_MAX hasDotDot hasLeadingSlash normalizePath)
 open Arm64.Process (bytesOfString initFsState)
-open Carbon (cStringOfBytes)
+open AtomSep (cStringOfBytes)
 open CryptoGames (Party)
 open CryptoGames.LibsignalSession (
   GhostState IdentityKey MessageType Params SessionState SignalMessage initializeRecipientSession
@@ -1587,7 +1587,7 @@ theorem cliExtendedInputsFor_of_cliPqxdhInputs {W : PEParams} {i : Inputs}
   refine ⟨partyAddress .A, partyAddress .B, st, validAddressPair_partyAddress,
     pqxdhPartyInSpecDomainFor_partyAddress_iff.mpr hdom, ?_⟩
   rcases hcases with ⟨hsess, b, t, rfl⟩ | ⟨m, r, hlt, rfl⟩ | ⟨c, rc, hlt, rfl⟩ |
-      ⟨m, rc, hlt, rfl⟩ | ⟨c, rc, hlt, _, _, rfl⟩
+      ⟨m, rc, hlt, rfl⟩ | ⟨c, rc, hlt, _, _, rfl⟩ | ⟨body, rc, hlt, _, rfl⟩
   · obtain ⟨hflat, hload⟩ := bundleFilesFlat_and_loadable_publicBundle b
     exact Or.inl ⟨hsess, (publicBundleOf b).files bundleDir, t, hflat, hload,
       (pqInitInputsFor_partyAddress W st b t).symm⟩
@@ -1665,6 +1665,8 @@ theorem cliExtendedInputsFor_of_cliPqxdhInputs {W : PEParams} {i : Inputs}
     exact Or.inr (Or.inr ⟨wirePrekey :: m.bytes, rc, hbytes_le,
       (pqRecvInputsFor_partyAddress W st (wirePrekey :: m.bytes) rc).symm⟩)
   · exact Or.inr (Or.inr ⟨c, rc, by omega, (pqRecvInputsFor_partyAddress W st c rc).symm⟩)
+  · exact Or.inr (Or.inr ⟨wirePrekey :: body, rc, by simp; omega,
+      (pqRecvInputsFor_partyAddress W st (wirePrekey :: body) rc).symm⟩)
 
 /-- Address-parametric `keygen` functional specification (for every `ValidCliAddress addr` and
 `0 ≤ n ≤ 100`). -/

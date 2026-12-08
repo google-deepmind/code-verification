@@ -74,22 +74,14 @@ theorem cacheHasRk_evalRootKdfOrRo_self (P : Primitives) (rk dh : Bytes)
   cases hfind : cache.find? (fun (inp, _) => inp == (rk, dh)) with
   | some p =>
     rcases p with ⟨⟨rk', dh'⟩, out⟩
-    rw [hfind] at hx
-    simp only [support_pure, Set.mem_singleton_iff] at hx
-    subst hx
-    have hmem := List.find?_some hfind
-    have hin : ((rk', dh'), out) ∈ cache := List.mem_of_find?_eq_some hfind
-    simp only [beq_iff_eq] at hmem
-    rcases Prod.mk.inj hmem with ⟨rfl, rfl⟩
-    unfold cacheHasRk
-    rw [List.any_eq_true]
-    exact ⟨((rk', dh'), out), hin, by simp⟩
+    rw [hfind] at hx; simp only [support_pure, Set.mem_singleton_iff] at hx; subst hx
+    have hmem := List.find?_some hfind; simp only [beq_iff_eq, Prod.mk.injEq] at hmem
+    rcases hmem with ⟨rfl, rfl⟩
+    exact List.any_eq_true.mpr ⟨_, List.mem_of_find?_eq_some hfind, by simp⟩
   | none =>
     rw [hfind] at hx
     simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hx
-    rcases hx with ⟨rk1, _, ck1, _, rfl⟩
-    unfold cacheHasRk
-    simp
+    rcases hx with ⟨_, _, _, _, rfl⟩; simp [cacheHasRk]
 
 theorem evalRootKdfOrRo_length_le (P : Primitives) (rk dh : Bytes)
     (cache : List ((Bytes × Bytes) × (Bytes × Bytes))) :
@@ -100,15 +92,11 @@ theorem evalRootKdfOrRo_length_le (P : Primitives) (rk dh : Bytes)
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hx
   cases hfind : cache.find? (fun (inp, _) => inp == (rk, dh)) with
   | some p =>
-    rcases p with ⟨_, out⟩
-    rw [hfind] at hx
-    simp only [support_pure, Set.mem_singleton_iff] at hx
-    subst hx; dsimp only; omega
+    rw [hfind] at hx; simp only [support_pure, Set.mem_singleton_iff] at hx; subst hx; simp
   | none =>
     rw [hfind] at hx
     simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hx
-    rcases hx with ⟨rk1, _, ck1, _, rfl⟩
-    simp
+    rcases hx with ⟨_, _, _, _, rfl⟩; simp
 
 theorem RelProbUpToBad.bind_right {β α : Type} {R : α → α → Prop} {bad : α → Bool}
     (mx : ProbComp β) {m5 : ProbComp α} {f6 : β → ProbComp α}
@@ -129,12 +117,8 @@ theorem RelProbUpToBad.bind_right {β α : Type} {R : α → α → Prop} {bad :
 theorem RelProbUpToBad.bind_const_right {β α : Type} {R : α → α → Prop} {bad : α → Bool}
     (mx : ProbComp β) {m5 m6 : ProbComp α}
     (h : RelProbUpToBad R bad m5 m6) :
-    RelProbUpToBad R bad m5 (mx >>= fun _ => m6) := by
-  refine ⟨fun w5 w6 hw5 hw6 hle => ?_, fun w6 w5 hw6 hle => ?_⟩
-  · rw [probExpect_bind, probExpect_const]
-    exact h.1 w5 w6 hw5 hw6 hle
-  · rw [probExpect_bind, probExpect_const]
-    exact h.2 w6 w5 hw6 hle
+    RelProbUpToBad R bad m5 (mx >>= fun _ => m6) :=
+  RelProbUpToBad.bind_right mx fun _ => h
 
 @[expose] def bytesToWord256Nat : List UInt8 → Nat
   | [] => 0
@@ -701,124 +685,104 @@ theorem authRkRecvSlot_slotComp (S : Setup) (P : Primitives) (idx : Nat) (useIde
 theorem authRkStepSlot_slotComp (S : Setup) (P : Primitives) (idx : Nat) (useIdealRkAt : Nat → Bool)
     (q : AuthQuery S) (hst : AuthHybridStateFixed S) :
     SlotM.SlotComp sampleBytes32 (authRkStepSlot S P idx useIdealRkAt q hst) := by
-  cases q <;> unfold authRkStepSlot <;> dsimp only
-  case sendOPK u i bundle m0 m1 =>
+  cases q with
+  | sendOPK u i bundle m0 m1 | sendNoOPK u i bundle m0 m1 =>
+    unfold authRkStepSlot; dsimp only
     split
     · exact SlotM.SlotComp.pure sampleBytes32 _
-    · exact authRkSendSlot_slotComp S P idx useIdealRkAt (.sendOPK u i) u bundle m0 m1 hst
-  case sendNoOPK u i bundle m0 m1 =>
-    split
-    · exact SlotM.SlotComp.pure sampleBytes32 _
-    · exact authRkSendSlot_slotComp S P idx useIdealRkAt (.sendNoOPK u i) u bundle m0 m1 hst
-  case recvOPK k j o msg =>
+    · exact authRkSendSlot_slotComp S P idx useIdealRkAt _ u bundle m0 m1 hst
+  | recvOPK _ _ _ msg | recvNoOPK _ _ _ msg =>
     exact authRkRecvSlot_slotComp S P idx useIdealRkAt msg _ hst
-  case recvNoOPK k j l msg =>
-    exact authRkRecvSlot_slotComp S P idx useIdealRkAt msg _ hst
-  all_goals
-    exact SlotM.SlotComp.liftComp sampleBytes32 _
+  | _ => exact SlotM.SlotComp.liftComp sampleBytes32 _
+
+private theorem authRkSendSlot_run'_gen (S : Setup) (P : Primitives) (idx : Nat)
+    (useIdealRkAt : Nat → Bool) (k? : Option Bytes) (sampAt : Nat → ProbComp Bytes)
+    (hSlot : ∀ s {α : Type} (f : Bytes → ProbComp α),
+      (getRkAtSlot idx s >>= fun rk => (liftM (f rk) : SlotM Bytes α)).run' k? = (sampAt s >>= f))
+    (sid : SessionId S) (u : Fin S.N_id) (bundle : PreKeyBundleInput) (m0 m1 : Bytes)
+    (hst : AuthHybridStateFixed S) :
+    (authRkSendSlot S P idx useIdealRkAt sid u bundle m0 m1 hst).run' k? =
+      authRkSendWith S P sampAt useIdealRkAt sid u bundle m0 m1 hst := by
+  unfold authRkSendSlot authRkSendWith; dsimp only
+  cases hst.base.hasWonAuth <;> simp only [Bool.false_eq_true, ↓reduceIte] <;>
+  repeat (first
+    | rfl | rw [SlotM.run'_pure] | rw [hSlot]
+    | (rw [SlotM.run'_liftComp_bind]; congr 1; funext _) | split)
+
+private theorem authRkRecvSlot_run'_gen (S : Setup) (P : Primitives) (idx : Nat)
+    (useIdealRkAt : Nat → Bool) (k? : Option Bytes) (sampAt : Nat → ProbComp Bytes)
+    (hSlot : ∀ s {α : Type} (f : Bytes → ProbComp α),
+      (getRkAtSlot idx s >>= fun rk => (liftM (f rk) : SlotM Bytes α)).run' k? = (sampAt s >>= f))
+    (msg : PreKeyMsg) (prep? : Option (PreparedAuthRecv S)) (hst : AuthHybridStateFixed S) :
+    (authRkRecvSlot S P idx useIdealRkAt msg prep? hst).run' k? =
+      authRkRecvWith S P sampAt useIdealRkAt msg prep? hst := by
+  unfold authRkRecvSlot authRkRecvWith; dsimp only
+  repeat (first | rfl | rw [SlotM.run'_pure] | rw [SlotM.run'_liftComp] | rw [hSlot] | split)
+
+private theorem authRkStepSlot_run'_gen (S : Setup) (P : Primitives) (idx : Nat)
+    (useIdealRkAt : Nat → Bool) (k? : Option Bytes) (sampAt : Nat → ProbComp Bytes)
+    (hSlot : ∀ s {α : Type} (f : Bytes → ProbComp α),
+      (getRkAtSlot idx s >>= fun rk => (liftM (f rk) : SlotM Bytes α)).run' k? = (sampAt s >>= f))
+    (q : AuthQuery S) (hst : AuthHybridStateFixed S) :
+    (authRkStepSlot S P idx useIdealRkAt q hst).run' k? =
+      authRkStepWith S P sampAt useIdealRkAt q hst := by
+  cases q with
+  | sendOPK u i bundle m0 m1 | sendNoOPK u i bundle m0 m1 =>
+    unfold authRkStepSlot authRkStepWith; dsimp only
+    split; · rw [SlotM.run'_pure]
+    · exact authRkSendSlot_run'_gen S P idx useIdealRkAt k? sampAt hSlot _ u bundle m0 m1 hst
+  | recvOPK _ _ _ msg | recvNoOPK _ _ _ msg =>
+    exact authRkRecvSlot_run'_gen S P idx useIdealRkAt k? sampAt hSlot msg _ hst
+  | _ => unfold authRkStepSlot authRkStepWith; dsimp only; rw [SlotM.run'_liftComp]
 
 theorem authRkSendSlot_run'_some (S : Setup) (P : Primitives) (idx : Nat)
     (useIdealRkAt : Nat → Bool) (rkStar : Bytes) (sid : SessionId S) (u : Fin S.N_id)
-    (bundle : PreKeyBundleInput) (m0 m1 : Bytes)
-    (hst : AuthHybridStateFixed S) :
+    (bundle : PreKeyBundleInput) (m0 m1 : Bytes) (hst : AuthHybridStateFixed S) :
     (authRkSendSlot S P idx useIdealRkAt sid u bundle m0 m1 hst).run' (some rkStar) =
       authRkSendWith S P (fun s => if s == idx then pure rkStar else sampleBytes32) useIdealRkAt
-        sid u bundle m0 m1 hst := by
-  unfold authRkSendSlot authRkSendWith; dsimp only
-  cases hst.base.hasWonAuth <;> simp only [Bool.false_eq_true, ↓reduceIte] <;>
-  repeat (first
-    | rfl
-    | rw [SlotM.run'_pure]
-    | rw [run'_getRkAtSlot_bind_liftM_some]
-    | (rw [SlotM.run'_liftComp_bind]; congr 1; funext _)
-    | split)
+        sid u bundle m0 m1 hst :=
+  authRkSendSlot_run'_gen S P idx useIdealRkAt (some rkStar) _
+    (fun s _ f => run'_getRkAtSlot_bind_liftM_some idx s rkStar f) sid u bundle m0 m1 hst
 
 theorem authRkRecvSlot_run'_some (S : Setup) (P : Primitives) (idx : Nat)
-    (useIdealRkAt : Nat → Bool)
-    (rkStar : Bytes) (msg : PreKeyMsg) (prep? : Option (PreparedAuthRecv S))
-    (hst : AuthHybridStateFixed S) :
+    (useIdealRkAt : Nat → Bool) (rkStar : Bytes) (msg : PreKeyMsg)
+    (prep? : Option (PreparedAuthRecv S)) (hst : AuthHybridStateFixed S) :
     (authRkRecvSlot S P idx useIdealRkAt msg prep? hst).run' (some rkStar) =
       authRkRecvWith S P (fun s => if s == idx then pure rkStar else sampleBytes32) useIdealRkAt
-        msg prep? hst := by
-  unfold authRkRecvSlot authRkRecvWith; dsimp only
-  repeat (first
-    | rfl
-    | rw [SlotM.run'_pure]
-    | rw [SlotM.run'_liftComp]
-    | rw [run'_getRkAtSlot_bind_liftM_some]
-    | split)
+        msg prep? hst :=
+  authRkRecvSlot_run'_gen S P idx useIdealRkAt (some rkStar) _
+    (fun s _ f => run'_getRkAtSlot_bind_liftM_some idx s rkStar f) msg prep? hst
 
 theorem authRkStepSlot_run'_some (S : Setup) (P : Primitives) (idx : Nat)
-    (useIdealRkAt : Nat → Bool)
-    (rkStar : Bytes) (q : AuthQuery S) (hst : AuthHybridStateFixed S) :
+    (useIdealRkAt : Nat → Bool) (rkStar : Bytes) (q : AuthQuery S) (hst : AuthHybridStateFixed S) :
     (authRkStepSlot S P idx useIdealRkAt q hst).run' (some rkStar) =
       authRkStepWith S P (fun s => if s == idx then pure rkStar else sampleBytes32) useIdealRkAt
-        q hst := by
-  cases q <;> unfold authRkStepSlot authRkStepWith <;> dsimp only
-  case sendOPK u i bundle m0 m1 =>
-    split
-    · rw [SlotM.run'_pure]
-    · exact authRkSendSlot_run'_some S P idx useIdealRkAt rkStar (.sendOPK u i) u bundle m0 m1 hst
-  case sendNoOPK u i bundle m0 m1 =>
-    split
-    · rw [SlotM.run'_pure]
-    · exact authRkSendSlot_run'_some S P idx useIdealRkAt rkStar (.sendNoOPK u i) u bundle m0 m1 hst
-  case recvOPK k j o msg =>
-    exact authRkRecvSlot_run'_some S P idx useIdealRkAt rkStar msg _ hst
-  case recvNoOPK k j l msg =>
-    exact authRkRecvSlot_run'_some S P idx useIdealRkAt rkStar msg _ hst
-  all_goals
-    rw [SlotM.run'_liftComp]
+        q hst :=
+  authRkStepSlot_run'_gen S P idx useIdealRkAt (some rkStar) _
+    (fun s _ f => run'_getRkAtSlot_bind_liftM_some idx s rkStar f) q hst
 
 theorem authRkSendSlot_run'_none (S : Setup) (P : Primitives) (idx : Nat)
-    (useIdealRkAt : Nat → Bool)
-    (sid : SessionId S) (u : Fin S.N_id) (bundle : PreKeyBundleInput) (m0 m1 : Bytes)
-    (hst : AuthHybridStateFixed S) :
+    (useIdealRkAt : Nat → Bool) (sid : SessionId S) (u : Fin S.N_id) (bundle : PreKeyBundleInput)
+    (m0 m1 : Bytes) (hst : AuthHybridStateFixed S) :
     (authRkSendSlot S P idx useIdealRkAt sid u bundle m0 m1 hst).run' none =
-      authRkSendWith S P (fun _ => sampleBytes32) useIdealRkAt sid u bundle m0 m1 hst := by
-  unfold authRkSendSlot authRkSendWith; dsimp only
-  cases hst.base.hasWonAuth <;> simp only [Bool.false_eq_true, ↓reduceIte] <;>
-  repeat (first
-    | rfl
-    | rw [SlotM.run'_pure]
-    | rw [run'_getRkAtSlot_bind_liftM_none]
-    | (rw [SlotM.run'_liftComp_bind]; congr 1; funext _)
-    | split)
+      authRkSendWith S P (fun _ => sampleBytes32) useIdealRkAt sid u bundle m0 m1 hst :=
+  authRkSendSlot_run'_gen S P idx useIdealRkAt none _
+    (fun s _ f => run'_getRkAtSlot_bind_liftM_none idx s f) sid u bundle m0 m1 hst
 
 theorem authRkRecvSlot_run'_none (S : Setup) (P : Primitives) (idx : Nat)
-    (useIdealRkAt : Nat → Bool)
-    (msg : PreKeyMsg) (prep? : Option (PreparedAuthRecv S))
+    (useIdealRkAt : Nat → Bool) (msg : PreKeyMsg) (prep? : Option (PreparedAuthRecv S))
     (hst : AuthHybridStateFixed S) :
     (authRkRecvSlot S P idx useIdealRkAt msg prep? hst).run' none =
-      authRkRecvWith S P (fun _ => sampleBytes32) useIdealRkAt msg prep? hst := by
-  unfold authRkRecvSlot authRkRecvWith; dsimp only
-  repeat (first
-    | rfl
-    | rw [SlotM.run'_pure]
-    | rw [SlotM.run'_liftComp]
-    | rw [run'_getRkAtSlot_bind_liftM_none]
-    | split)
+      authRkRecvWith S P (fun _ => sampleBytes32) useIdealRkAt msg prep? hst :=
+  authRkRecvSlot_run'_gen S P idx useIdealRkAt none _
+    (fun s _ f => run'_getRkAtSlot_bind_liftM_none idx s f) msg prep? hst
 
 theorem authRkStepSlot_run'_none (S : Setup) (P : Primitives) (idx : Nat)
-    (useIdealRkAt : Nat → Bool)
-    (q : AuthQuery S) (hst : AuthHybridStateFixed S) :
+    (useIdealRkAt : Nat → Bool) (q : AuthQuery S) (hst : AuthHybridStateFixed S) :
     (authRkStepSlot S P idx useIdealRkAt q hst).run' none =
-      authRkStepWith S P (fun _ => sampleBytes32) useIdealRkAt q hst := by
-  cases q <;> unfold authRkStepSlot authRkStepWith <;> dsimp only
-  case sendOPK u i bundle m0 m1 =>
-    split
-    · rw [SlotM.run'_pure]
-    · exact authRkSendSlot_run'_none S P idx useIdealRkAt (.sendOPK u i) u bundle m0 m1 hst
-  case sendNoOPK u i bundle m0 m1 =>
-    split
-    · rw [SlotM.run'_pure]
-    · exact authRkSendSlot_run'_none S P idx useIdealRkAt (.sendNoOPK u i) u bundle m0 m1 hst
-  case recvOPK k j o msg =>
-    exact authRkRecvSlot_run'_none S P idx useIdealRkAt msg _ hst
-  case recvNoOPK k j l msg =>
-    exact authRkRecvSlot_run'_none S P idx useIdealRkAt msg _ hst
-  all_goals
-    rw [SlotM.run'_liftComp]
+      authRkStepWith S P (fun _ => sampleBytes32) useIdealRkAt q hst :=
+  authRkStepSlot_run'_gen S P idx useIdealRkAt none _
+    (fun s _ f => run'_getRkAtSlot_bind_liftM_none idx s f) q hst
 
 theorem authSlotFired_finishAuthSendAfterRk_self {S : Setup} (P : Primitives)
     (useIdealRkAt : Nat → Bool) (idx : Nat)
@@ -834,17 +798,14 @@ theorem authSlotFired_finishAuthSendAfterRk_self {S : Setup} (P : Primitives)
       authSlotFired S idx x.2 = true := by
   intro x hx
   have hlt : idx < S.N_send_tot := sendSlotIndex?_lt hSlot
-  unfold finishAuthSendAfterRk at hx
-  dsimp only at hx
+  unfold finishAuthSendAfterRk at hx; dsimp only at hx
   split at hx
   · simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hx
-    rcases hx with ⟨rk1, _, ck1_0, _, _, rfl, rfl⟩
-    unfold authSlotFired finishAuthHybridSend
-    simp [hlt, hSlot]
+    rcases hx with ⟨_, _, _, _, _, rfl, rfl⟩
+    unfold authSlotFired finishAuthHybridSend; simp [hlt, hSlot]
   · simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hx
-    rcases hx with ⟨⟨⟨rk1, ck1_0⟩, rootRoCache'⟩, _, rfl⟩
-    unfold authSlotFired finishAuthHybridSend
-    simp [hlt, hSlot]
+    rcases hx with ⟨⟨⟨_, _⟩, _⟩, _, rfl⟩
+    unfold authSlotFired finishAuthHybridSend; simp [hlt, hSlot]
 
 theorem authSlotFired_finishAuthRecvUnmatchedAfterRk_self {S : Setup} (P : Primitives)
     (useIdealRkAt : Nat → Bool) (idx : Nat)
@@ -855,22 +816,17 @@ theorem authSlotFired_finishAuthRecvUnmatchedAfterRk_self {S : Setup} (P : Primi
       (S.N_send_tot + hst.recvCount) (hst.recvCount + 1) rk),
       authSlotFired S idx x.2 = true := by
   intro x hx
-  unfold finishAuthRecvUnmatchedAfterRk finishAuthRecvRk at hx
-  dsimp only at hx
+  unfold finishAuthRecvUnmatchedAfterRk finishAuthRecvRk at hx; dsimp only at hx
   simp only [MonadAttach.mem_support_bind] at hx
   rcases hx with ⟨c, _, pk, _, hx⟩
   have hge : ¬ (idx < S.N_send_tot) := by omega
   split at hx
   · simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hx
-    rcases hx with ⟨rk1, _, ck1_0, _, _, rfl, rfl⟩
-    unfold authSlotFired
-    simp only [hge, ↓reduceIte, decide_eq_true_eq]
-    omega
+    rcases hx with ⟨_, _, _, _, _, rfl, rfl⟩
+    simp only [authSlotFired, hge, ↓reduceIte, decide_eq_true_eq]; omega
   · simp only [MonadAttach.mem_support_bind, support_pure, Set.mem_singleton_iff] at hx
-    rcases hx with ⟨⟨⟨rk1, ck1_0⟩, rootRoCache'⟩, _, rfl⟩
-    unfold authSlotFired
-    simp only [hge, ↓reduceIte, decide_eq_true_eq]
-    omega
+    rcases hx with ⟨⟨⟨_, _⟩, _⟩, _, rfl⟩
+    simp only [authSlotFired, hge, ↓reduceIte, decide_eq_true_eq]; omega
 
 theorem SlotFireAtAuth.getRkAtSlot_send {S : Setup} (P : Primitives)
     (useIdealRkAt : Nat → Bool) (idx : Nat)
@@ -930,21 +886,15 @@ theorem authRkRecvSlot_fire (S : Setup) (P : Primitives) (idx : Nat) (useIdealRk
 theorem authRkStepSlot_fire (S : Setup) (P : Primitives) (idx : Nat) (useIdealRkAt : Nat → Bool)
     (q : AuthQuery S) (hst : AuthHybridStateFixed S) :
     SlotFireAtAuth S idx (authRkStepSlot S P idx useIdealRkAt q hst) := by
-  cases q <;> unfold authRkStepSlot <;> dsimp only
-  case sendOPK u i bundle m0 m1 =>
+  cases q with
+  | sendOPK u i bundle m0 m1 | sendNoOPK u i bundle m0 m1 =>
+    unfold authRkStepSlot; dsimp only
     split
     · exact SlotFireAtAuth.pure idx _
-    · exact authRkSendSlot_fire S P idx useIdealRkAt (.sendOPK u i) u bundle m0 m1 hst rfl
-  case sendNoOPK u i bundle m0 m1 =>
-    split
-    · exact SlotFireAtAuth.pure idx _
-    · exact authRkSendSlot_fire S P idx useIdealRkAt (.sendNoOPK u i) u bundle m0 m1 hst rfl
-  case recvOPK k j o msg =>
+    · exact authRkSendSlot_fire S P idx useIdealRkAt _ u bundle m0 m1 hst rfl
+  | recvOPK _ _ _ msg | recvNoOPK _ _ _ msg =>
     exact authRkRecvSlot_fire S P idx useIdealRkAt msg _ hst
-  case recvNoOPK k j l msg =>
-    exact authRkRecvSlot_fire S P idx useIdealRkAt msg _ hst
-  all_goals
-    exact SlotFireAtAuth.liftComp idx _
+  | _ => exact SlotFireAtAuth.liftComp idx _
 
 theorem authRkSendWith_congr_slot {S : Setup} (P : Primitives)
     (samp1 samp2 : Nat → ProbComp Bytes) (useIdealRkAt : Nat → Bool)
@@ -1016,30 +966,23 @@ theorem authRkStepWith_slotFired_mono (S : Setup) (P : Primitives) (idx : Nat)
     (q : AuthQuery S) (hst : AuthHybridStateFixed S)
     (hFired : authSlotFired S idx hst = true) :
     AuthSlotFiredAt S idx (authRkStepWith S P sampRkAt useIdealRkAt q hst) := by
-  cases q <;> unfold authRkStepWith <;> dsimp only
-  case sendOPK u i bundle m0 m1 =>
+  cases q with
+  | sendOPK u i bundle m0 m1 | sendNoOPK u i bundle m0 m1 =>
+    unfold authRkStepWith; dsimp only
     split
     · exact AuthSlotFiredAt.pure hFired
-    · exact authRkSendWith_slotFired_mono S P idx sampRkAt useIdealRkAt
-        (.sendOPK u i) u bundle m0 m1 hst hFired
-  case sendNoOPK u i bundle m0 m1 =>
-    split
-    · exact AuthSlotFiredAt.pure hFired
-    · exact authRkSendWith_slotFired_mono S P idx sampRkAt useIdealRkAt
-        (.sendNoOPK u i) u bundle m0 m1 hst hFired
-  case recvOPK k j o msg =>
+    · exact authRkSendWith_slotFired_mono S P idx sampRkAt useIdealRkAt _ u bundle m0 m1 hst hFired
+  | recvOPK k j o msg =>
     exact authRkRecvWith_slotFired_mono S P idx sampRkAt useIdealRkAt msg _ hst
       (fun prep hPrep res? =>
-        prepareAuthHybridRecvOPK_usedSendSessions true P k j o msg
-          hst.toAuthHybridState hPrep res?)
+        prepareAuthHybridRecvOPK_usedSendSessions true P k j o msg hst.toAuthHybridState hPrep res?)
       hFired
-  case recvNoOPK k j l msg =>
+  | recvNoOPK k j l msg =>
     exact authRkRecvWith_slotFired_mono S P idx sampRkAt useIdealRkAt msg _ hst
       (fun prep hPrep res? =>
-        prepareAuthHybridRecvNoOPK_usedSendSessions true P k j l msg
-          hst.toAuthHybridState hPrep res?)
+        prepareAuthHybridRecvNoOPK_usedSendSessions true P k j l msg hst.toAuthHybridState hPrep res?)
       hFired
-  all_goals
+  | _ =>
     exact authCkOtherStep_slotFired_mono S P idx _ hst
       (fun _ _ _ _ _ h => by cases h) (fun _ _ _ _ _ h => by cases h)
       (fun _ _ _ _ h => by cases h) (fun _ _ _ _ h => by cases h) hFired
@@ -1067,30 +1010,18 @@ theorem authRkStepWith_after (S : Setup) (P : Primitives) (idx : Nat) (useIdealR
       simp only [hCont, ↓reduceIte]
     · apply authRkSendWith_congr_slot
       simp only [hEq, Bool.false_eq_true, ↓reduceIte]
-  cases q
-  case sendOPK u i bundle m0 m1 =>
+  cases q with
+  | sendOPK u i bundle m0 m1 | sendNoOPK u i bundle m0 m1 =>
     unfold authRkStepWith; dsimp only
     split
     · rfl
-    · exact hSendEq (.sendOPK u i) u bundle m0 m1 rfl
-  case sendNoOPK u i bundle m0 m1 =>
+    · exact hSendEq _ u bundle m0 m1 rfl
+  | recvOPK _ _ _ msg | recvNoOPK _ _ _ msg =>
     unfold authRkStepWith; dsimp only
-    split
-    · rfl
-    · exact hSendEq (.sendNoOPK u i) u bundle m0 m1 rfl
-  case recvOPK k' j o msg =>
-    unfold authRkStepWith; dsimp only
-    have hne : S.N_send_tot + hst.recvCount ≠ idx := recvSlot_ne_of_authSlotFired hFired
-    have hEqF : (S.N_send_tot + hst.recvCount == idx) = false := beq_eq_false_iff_ne.mpr hne
     apply authRkRecvWith_congr_slot
-    simp only [hEqF, Bool.false_eq_true, ↓reduceIte]
-  case recvNoOPK k' j l msg =>
-    unfold authRkStepWith; dsimp only
-    have hne : S.N_send_tot + hst.recvCount ≠ idx := recvSlot_ne_of_authSlotFired hFired
-    have hEqF : (S.N_send_tot + hst.recvCount == idx) = false := beq_eq_false_iff_ne.mpr hne
-    apply authRkRecvWith_congr_slot
-    simp only [hEqF, Bool.false_eq_true, ↓reduceIte]
-  all_goals rfl
+    simp only [beq_eq_false_iff_ne.mpr (recvSlot_ne_of_authSlotFired hFired),
+      Bool.false_eq_true, ↓reduceIte]
+  | _ => rfl
 
 @[expose] def authRkCutoffImpl (S : Setup) (P : Primitives) (cutoff : Nat) :
     QueryImpl (authSpec S) (StateT (AuthHybridStateFixed S) ProbComp) :=

@@ -20,6 +20,7 @@ import ProofLib.SymExec.FnRegistry
 import ProofLib.SymExec.Stepper
 import ProofLib.Sep.Tactics
 import ProofLib.BV.Solve
+import ProofLib.ABI.FrameAuto
 
 set_option autoImplicit false
 
@@ -47,7 +48,7 @@ public section
 
 namespace VerifiedLibraries.Libcxx
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.CxxAbi
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.CxxAbi
 
 /-! ## Shared Virtual-Callback Helper -/
 
@@ -59,13 +60,7 @@ open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.CxxAbi
   pre := fun rb => pre rb.x0
   post := fun rb _ => post rb.x0
 
-@[simp] theorem cxxVoidThisMethodSpec_frameX16 (stackNeed : Nat) (pre post : BitVec 64 → SepProp) :
-    (cxxVoidThisMethodSpec stackNeed pre post).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cxxVoidThisMethodSpec_frameX30 (stackNeed : Nat) (pre post : BitVec 64 → SepProp) :
-    (cxxVoidThisMethodSpec stackNeed pre post).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cxxVoidThisMethodSpec
 
 private theorem vctx_extract_vtable_slot {vctx : SepProp} [SepPersistent vctx]
     {vtablePtr : BitVec 64} {slots : List (BitVec 64)} {i : Nat}
@@ -84,11 +79,7 @@ private theorem vctx_extract_vtable_slot {vctx : SepProp} [SepPersistent vctx]
   pre := fun _ => emp
   post := fun _ _ => emp
 
-@[simp] theorem sharedCountDtorD2Spec_frameX16 : sharedCountDtorD2Spec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sharedCountDtorD2Spec_frameX30 : sharedCountDtorD2Spec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sharedCountDtorD2Spec
 
 /-- `std_1_shared_count_shared_countAtom` satisfies `sharedCountDtorD2Spec`. -/
 theorem shared_count_dtor_d2_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) :
@@ -111,11 +102,7 @@ theorem shared_count_dtor_d2_atom_ok (onExit : ProcessOutcome → Prop) (pl : Li
   pre := fun _ => ⌜False⌝
   post := fun _ _ => ⌜False⌝
 
-@[simp] theorem sharedCountDtorD0Spec_frameX16 : sharedCountDtorD0Spec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sharedCountDtorD0Spec_frameX30 : sharedCountDtorD0Spec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sharedCountDtorD0Spec
 
 /-- `memory_std_1_shared_count_shared_countAtom` (`__shared_count::~__shared_count()` D0,
     `brk #0x1`) satisfies `sharedCountDtorD0Spec`. -/
@@ -156,13 +143,7 @@ theorem shared_weak_count_dtor_d0_atom_ok (onExit : ProcessOutcome → Prop) (pl
   pre := fun rb => ptsToU64 (rb.x0 + 8#64) .full sharedOwners
   post := fun rb _ => ptsToU64 (rb.x0 + 8#64) .full (sharedOwners + 1#64)
 
-@[simp] theorem sharedCountAddSharedSpec_frameX16 (sharedOwners : BitVec 64) :
-    (sharedCountAddSharedSpec sharedOwners).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sharedCountAddSharedSpec_frameX30 (sharedOwners : BitVec 64) :
-    (sharedCountAddSharedSpec sharedOwners).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sharedCountAddSharedSpec
 
 /-- `std_1_shared_count_add_sharedAtom` satisfies `sharedCountAddSharedSpec`. -/
 theorem shared_count_add_shared_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -201,13 +182,7 @@ theorem shared_weak_count_add_shared_atom_ok (onExit : ProcessOutcome → Prop) 
   pre := fun rb => ptsToU64 (rb.x0 + 16#64) .full weakOwners
   post := fun rb _ => ptsToU64 (rb.x0 + 16#64) .full (weakOwners + 1#64)
 
-@[simp] theorem sharedWeakCountAddWeakSpec_frameX16 (weakOwners : BitVec 64) :
-    (sharedWeakCountAddWeakSpec weakOwners).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sharedWeakCountAddWeakSpec_frameX30 (weakOwners : BitVec 64) :
-    (sharedWeakCountAddWeakSpec weakOwners).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sharedWeakCountAddWeakSpec
 
 /-- `std_1_shared_weak_count_add_weakAtom` satisfies `sharedWeakCountAddWeakSpec`. -/
 theorem shared_weak_count_add_weak_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -232,11 +207,7 @@ theorem shared_weak_count_add_weak_atom_ok (onExit : ProcessOutcome → Prop) (p
   pre := fun _ => emp
   post := fun _ rb' => ⌜rb'.x0 = 0#64⌝
 
-@[simp] theorem sharedWeakCountGetDeleterSpec_frameX16 : sharedWeakCountGetDeleterSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sharedWeakCountGetDeleterSpec_frameX30 : sharedWeakCountGetDeleterSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sharedWeakCountGetDeleterSpec
 
 /-- `std_1_shared_weak_count_get_deleterAtom` satisfies `sharedWeakCountGetDeleterSpec`. -/
 theorem shared_weak_count_get_deleter_atom_ok (onExit : ProcessOutcome → Prop)
@@ -265,13 +236,7 @@ theorem shared_weak_count_get_deleter_atom_ok (onExit : ProcessOutcome → Prop)
     ptsToU64 (rb.x0 + 8#64) .full
       (if sharedOwners = (-1#64) then sharedOwners else sharedOwners + 1#64)
 
-@[simp] theorem sharedWeakCountLockSpec_frameX16 (sharedOwners : BitVec 64) :
-    (sharedWeakCountLockSpec sharedOwners).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sharedWeakCountLockSpec_frameX30 (sharedOwners : BitVec 64) :
-    (sharedWeakCountLockSpec sharedOwners).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sharedWeakCountLockSpec
 
 /-- `std_1_shared_weak_count_lockAtom` satisfies `sharedWeakCountLockSpec`. -/
 theorem shared_weak_count_lock_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -314,19 +279,7 @@ theorem shared_weak_count_lock_atom_ok (onExit : ProcessOutcome → Prop) (pl : 
     else
       ptsToU64 (rb.x0 + 16#64) .full (weakOwners - 1#64)
 
-@[simp] theorem sharedWeakCountReleaseWeakSpec_frameX16
-    (vtablePtr : BitVec 64) (dqVptr : Dfrac) (weakOwners : BitVec 64)
-    (onZeroWeakStack : Nat) (extraPre zeroWeakPost : BitVec 64 → SepProp) :
-    (sharedWeakCountReleaseWeakSpec vtablePtr dqVptr weakOwners onZeroWeakStack
-      extraPre zeroWeakPost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sharedWeakCountReleaseWeakSpec_frameX30
-    (vtablePtr : BitVec 64) (dqVptr : Dfrac) (weakOwners : BitVec 64)
-    (onZeroWeakStack : Nat) (extraPre zeroWeakPost : BitVec 64 → SepProp) :
-    (sharedWeakCountReleaseWeakSpec vtablePtr dqVptr weakOwners onZeroWeakStack
-      extraPre zeroWeakPost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sharedWeakCountReleaseWeakSpec
 
 /-- `std_1_shared_weak_count_release_weakAtom` satisfies `sharedWeakCountReleaseWeakSpec`,
     lifting any virtual-method contract for `__on_zero_shared_weak` at vtable slot `4`. -/
@@ -386,19 +339,7 @@ theorem shared_weak_count_release_weak_atom_ok (onExit : ProcessOutcome → Prop
     else
       ptsToU64 (rb.x0 + 8#64) .full (sharedOwners - 1#64))
 
-@[simp] theorem sharedCountReleaseSharedSpec_frameX16
-    (vtablePtr : BitVec 64) (dqVptr : Dfrac) (sharedOwners : BitVec 64)
-    (onZeroSharedStack : Nat) (extraPre zeroSharedPost : BitVec 64 → SepProp) :
-    (sharedCountReleaseSharedSpec vtablePtr dqVptr sharedOwners onZeroSharedStack
-      extraPre zeroSharedPost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sharedCountReleaseSharedSpec_frameX30
-    (vtablePtr : BitVec 64) (dqVptr : Dfrac) (sharedOwners : BitVec 64)
-    (onZeroSharedStack : Nat) (extraPre zeroSharedPost : BitVec 64 → SepProp) :
-    (sharedCountReleaseSharedSpec vtablePtr dqVptr sharedOwners onZeroSharedStack
-      extraPre zeroSharedPost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sharedCountReleaseSharedSpec
 
 /-- `std_1_shared_count_release_sharedAtom` satisfies `sharedCountReleaseSharedSpec`,
     lifting any virtual-method contract for `__on_zero_shared` at vtable slot `2`. -/
@@ -474,21 +415,7 @@ theorem shared_count_release_shared_atom_ok (onExit : ProcessOutcome → Prop)
         ptsToU64 (rb.x0 + 16#64) .full (weakAfter - 1#64) ∗ afterSharedRes rb.x0
     else ptsToU64 (rb.x0 + 8#64) .full (sharedOwners - 1#64)
 
-@[simp] theorem sharedWeakCountReleaseSharedSpec_frameX16
-    (vtablePtr : BitVec 64) (dqVptr : Dfrac) (sharedOwners weakAfter : BitVec 64)
-    (onZeroSharedStack onZeroWeakStack : Nat)
-    (extraPre afterSharedRes zeroWeakPost : BitVec 64 → SepProp) :
-    (sharedWeakCountReleaseSharedSpec vtablePtr dqVptr sharedOwners weakAfter
-      onZeroSharedStack onZeroWeakStack extraPre afterSharedRes zeroWeakPost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sharedWeakCountReleaseSharedSpec_frameX30
-    (vtablePtr : BitVec 64) (dqVptr : Dfrac) (sharedOwners weakAfter : BitVec 64)
-    (onZeroSharedStack onZeroWeakStack : Nat)
-    (extraPre afterSharedRes zeroWeakPost : BitVec 64 → SepProp) :
-    (sharedWeakCountReleaseSharedSpec vtablePtr dqVptr sharedOwners weakAfter
-      onZeroSharedStack onZeroWeakStack extraPre afterSharedRes zeroWeakPost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sharedWeakCountReleaseSharedSpec
 
 /-- `std_1_shared_weak_count_release_sharedAtom` satisfies `sharedWeakCountReleaseSharedSpec`,
     lifting virtual-method contracts for `__on_zero_shared` (slot `2`) and
@@ -583,13 +510,7 @@ theorem shared_weak_count_release_shared_atom_ok (onExit : ProcessOutcome → Pr
     ptsToU64 rb.x2 .full (if ok then aligned else ptr) ∗
     ptsToU64 rb.x3 .full (if ok then space - (aligned - ptr) else space)
 
-@[simp] theorem stdAlignSpec_frameX16 (ptr space : BitVec 64) :
-    (stdAlignSpec ptr space).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem stdAlignSpec_frameX30 (ptr space : BitVec 64) :
-    (stdAlignSpec ptr space).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdAlignSpec
 
 /-- `std_1_alignAtom` satisfies `stdAlignSpec`. -/
 theorem std_align_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)

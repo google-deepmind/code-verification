@@ -37,9 +37,7 @@ section
 variable (r : ProtocolSetup) (ms : List Move)
 
 /-- Public setup messages and terms from `send`, `recv`, or `leak` entries of `runVis r ms`. -/
-def HwAttackerObservesMoves (t : DY.Bytes) : Prop :=
-  t ∈ setupSent r ∨
-  ∃ v ∈ runVis r ms, t ∈ v.terms ∧
+def HwAttackerObservesMoves (t : DY.Bytes) : Prop := t ∈ setupSent r ∨ ∃ v ∈ runVis r ms, t ∈ v.terms ∧
     match v.kind with
     | .send | .recv | .leak => True
     | .pt | .rng | .accept => False

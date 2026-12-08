@@ -46,13 +46,13 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev2a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU64 ptsToU128 StackBelow regsOwn Reaches
   pers_dup sepConj_assoc sepConj_mono_left sepConj_mono_right
   pure_sepConj_intro_left ptsTo_append
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   CodeAtom RODataAtomLoaded LinkPlacement
   roDataAtomLoaded_noRelocs roDataAtomLoaded_extract_slice
 )
@@ -464,7 +464,7 @@ theorem mdp_step_tag_from_2154 {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   refine reaches_with_mdpSub mdpPrevMergeCoreAtom 0x20fc 0x58 hpl hctx mdpPrevMergeCoreAtom_ok rfl
     (by sep_frame; exact Entails.rfl) fun hsub hven => ?_
   have _ := hsub; have _ := hven mdpPrevMergeCoreAtom.id 0x5c
-  refine reaches_with_mdp_jt_sub hctx idx hidx_le (Carbon.sepConj_elim_right _ _) ?_
+  refine reaches_with_mdp_jt_sub hctx idx hidx_le (AtomSep.sepConj_elim_right _ _) ?_
   intro plSub
   have hsp_r := hs.1; have hx29_r := hs.2.2.2.2.2.2.2.2.2.2.1
   have hr_eq : r = { r with sp := spF, x29 := spF + 0xc90#64 } := by

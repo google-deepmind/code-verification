@@ -42,7 +42,10 @@ example : Perm.rx = ⟨true, false, true⟩ := rfl
 theorem default_svc_traps :
     let prog : CpuProgram Unit Unit := {}
     let s0 : CpuState Unit Unit := { os := () }
-    (prog.evalInst (.system false 0#16) s0).status = .Exception "unhandled SVC" := by
+    (∃ s1, evalSvcRel prog.svc s0 s1 ∧ s1.status = .Exception "unhandled SVC") ∧
+    (∀ s1, evalSvcRel prog.svc s0 s1 → s1.status = .Exception "unhandled SVC") := by
+  refine ⟨⟨_, ⟨_, rfl, rfl⟩, rfl⟩, ?_⟩
+  rintro s1 ⟨sRaw, rfl, rfl⟩
   rfl
 
 /-- Custom `OsExt` and `CpuProgram.svc` handler work without Linux types. -/
@@ -52,10 +55,14 @@ private structure MiniOs where
 
 theorem custom_os_svc_handler :
     let prog : CpuProgram MiniOs Unit :=
-      { svc := fun s => { s with os := { svcCount := s.os.svcCount + 1 }, pc := s.pc + 4#64 } }
+      { svc := SvcRel.ofFn (fun s => { s with os := { svcCount := s.os.svcCount + 1 }, pc := s.pc + 4#64 }) }
     let s0 : CpuState MiniOs Unit := { pc := 0x1000#64, os := { svcCount := 41 } }
-    let s1 := prog.evalInst (.system false 0#16) s0
-    s1.os.svcCount = 42 ∧ s1.pc = 0x1004#64 ∧ s1.status = .Running := by
+    (∃ s1, evalSvcRel prog.svc s0 s1 ∧
+      s1.os.svcCount = 42 ∧ s1.pc = 0x1004#64 ∧ s1.status = .Running) ∧
+    (∀ s1, evalSvcRel prog.svc s0 s1 →
+      s1.os.svcCount = 42 ∧ s1.pc = 0x1004#64 ∧ s1.status = .Running) := by
+  refine ⟨⟨_, ⟨_, rfl, rfl⟩, by decide⟩, ?_⟩
+  rintro s1 ⟨sRaw, rfl, rfl⟩
   decide
 
 /-! ## 2. OS-Free `Specs.Dsl.subroutine_ok_with` Under `AbiPolicy.fixedX18PreserveTpidr` -/
@@ -76,18 +83,19 @@ theorem ret_subroutine_ok_fixedX18PreserveTpidr (entry_pc : BitVec 64) :
   intro x R s0 ⟨hpc, hrun, _hsp⟩ _hinv ⟨halign, hexec, hword⟩ hpre
   have hdec : Arm64.decode 0xd65f03c0#32 = some (.ret Reg.lr) := by decide
   have hfetch : ({} : CpuProgram Unit Unit).fetchMem s0.mem s0.pc = some (.ret Reg.lr) := by
-    simp [CpuProgram.fetchMem, CpuProgram.externAt?, CpuProgram.hookAtOff?,
-      hpc, halign, hexec, hword, hdec]
-  have hstep : Step ({} : CpuProgram Unit Unit) s0
-      (({} : CpuProgram Unit Unit).evalInst (.ret Reg.lr) s0) :=
-    Step.exec hrun hfetch
-  have heval : ({} : CpuProgram Unit Unit).evalInst (.ret Reg.lr) s0 =
-      s0.setPC (s0.readReg64 Reg.lr) := by
-    simp [CpuProgram.evalInst, execInstWithSvc, CpuState.setPC]
-  rw [heval] at hstep
-  refine ⟨s0.setPC (s0.readReg64 Reg.lr),
-    Steps.step hstep (Steps.refl _),
-    Or.inl ⟨⟨rfl, rfl, hrun⟩, ?_, hpre⟩⟩
+    simp [CpuProgram.fetchMem, hpc, halign, hexec, hword, hdec]
+  have hstep : Step ({} : CpuProgram Unit Unit) s0 (execInstPure (.ret Reg.lr) s0) :=
+    Step.exec hrun hfetch (by intro h; cases h)
+  have heval : execInstPure (.ret Reg.lr) s0 = s0.setPC (s0.readReg64 Reg.lr) := by
+    simp [execInstPure, CpuState.setPC]
+  refine StepReaches.step hrun ⟨_, hstep⟩ fun s1 hs1 => ?_
+  have hs1_eq : s1 = s0.setPC (s0.readReg64 Reg.lr) := by
+    cases hs1 with
+    | exec _ hf _ => rw [hfetch] at hf; injection hf with hi; subst hi; exact heval
+    | exec_svc _ hf _ => rw [hfetch] at hf; cases hf
+    | halt_unmapped _ hf => rw [hfetch] at hf; cases hf
+  rw [hs1_eq]
+  refine StepReaches.here (Or.inl ⟨⟨rfl, rfl, hrun⟩, ?_, hpre⟩)
   refine ⟨⟨rfl, ?_⟩, rfl, rfl⟩
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 

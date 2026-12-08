@@ -48,11 +48,11 @@ namespace LibsignalBinary.Proofs.Spqr.AutoArm64W1S3StepDefs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp SepPersistent Dfrac Entails emp ptsTo ptsToU64 ptsToUninit
+open AtomSep (AbiCallOk SepProp SepPersistent Dfrac Entails emp ptsTo ptsToU64 ptsToUninit
   sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
   sepExists_intro sepExists_elim pure_sepConj_intro_left pure_sepConj_elim_left
   ptsTo_append length_leBytes64)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoVerification.LibsignalSpqrV1 (ChainParamsPB ProtoAuthenticator EpochDirectionPB
   ChainEpochPB ChainPB VersionNegotiationPB PolynomialDecoder PolynomialEncoder

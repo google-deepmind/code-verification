@@ -10,7 +10,6 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.GF16
-import all Init.Data.List.Control
 public import Mathlib.Data.Vector.Basic
 
 /-!
@@ -18,8 +17,7 @@ public import Mathlib.Data.Vector.Basic
 
 **Trusted in part.** The theorems of `Computational/Theorems/` use only part of this file (see
 `Computational/docs/TRUSTED_BASE.md`): the rest (the `OptionEncoder` / `OptionDecoder` functions,
-the `run*Guard` self-tests, `isOkEq` / `isErrEq` / `isOkErrEq`, `PolyConst.wf` and `Pt.eq`) is
-checked by Lean.
+`PolyConst.wf`, and `Pt.eq`) is checked by Lean.
 
 Models SPQR's 32-byte chunk erasure code (`Chunk`) over $\mathrm{GF}(2^{16})$ with explicit panic
 (`PolyPanic`) and error (`PolynomialError`, `EncodingError`) values:
@@ -29,8 +27,7 @@ Models SPQR's 32-byte chunk erasure code (`Chunk`) over $\mathrm{GF}(2^{16})$ wi
   `PolyConst` (`PolyConst.wf`) for precomputed complete-point Lagrange bases;
 * `PolyEncoder` (`encodeBytes`, `chunkAt`, `nextChunk`, `intoPb`, `fromPb` via
   `ProtoPolynomialEncoder`) and `PolyDecoder` (`new`, `addChunk`, `decodedMessage`, `intoPb`,
-  `fromPb` via `ProtoPolynomialDecoder`);
-* kernel-checked guard theorems (`pt_serialize_and_ord_guard`, …, `option_encoder_decoder_guard`).
+  `fromPb` via `ProtoPolynomialDecoder`).
 -/
 
 @[expose] public section
@@ -78,10 +75,6 @@ inductive EncodingError where
   | chunkIndexDecodingError
   | chunkDataDecodingError
   deriving DecidableEq, Repr, Inhabited
-
-namespace EncodingError
-
-end EncodingError
 
 /-! ## Constants and `Chunk` (`src/encoding.rs:24–28`, `src/encoding/polynomial.rs:73–79, 530–532`) -/
 
@@ -920,7 +913,5 @@ def decodedMessage (self : Option PolyDecoder) :
   value.decodedMessage
 
 end OptionDecoder
-
-/-! ## Kernel-checked self-tests -/
 
 end CryptoVerification.LibsignalSpqrV1

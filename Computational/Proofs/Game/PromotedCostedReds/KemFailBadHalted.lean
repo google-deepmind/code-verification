@@ -14,6 +14,7 @@ public import LibsignalBinary.Specifications.LibsignalSpqrV1.KemFailFind
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
 public import Computational.Proofs.ReductionDsl.Size -- proof-setup: allow-public-import
+import Computational.Proofs.Tactics.RdslBoundTactic
 
 /-!
 # Incremental `KemFailBad` Send-Coin Log Guard
@@ -308,104 +309,60 @@ local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
       (encT := encT) (decT := decT) (lam := lam) q logE coinsE).nq = 0 := by
   simp [Comp.nq]
 
-private theorem hb1 : bits 1 = 1 := by decide
-private theorem hb2 : bits 2 = 2 := by decide
-private theorem hb32 : bits 32 = 6 := by decide
-private theorem hb63 : bits 63 = 6 := by decide
-private theorem hb64 : bits 64 = 7 := by decide
-private theorem hb256 : bits 256 = 9 := by decide
-private theorem hb512 : bits 512 = 10 := by decide
-private theorem hb1536 : bits 1536 = 11 := by decide
-private theorem hb2048 : bits 2048 = 12 := by decide
-
 private theorem issue1275ScanStepPolyE_cost {Γ : List (Ty ASig)} :
     (issue1275ScanStepPolyE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)).cost = 1096 := by
-  have hp2 : ((2 : ℕ+) : ℕ) = 2 := rfl
-  have hp512 : ((512 : ℕ+) : ℕ) = 512 := rfl
+  have hp2 : ((2 : ℕ+) : ℕ) = 2 := rfl; have hp512 : ((512 : ℕ+) : ℕ) = 512 := rfl
   simp only [issue1275ScanStepPolyE, bytes2EqLitE, boolOrE, cost_sessPureE,
     Expr.cost, AtomicPureOp.cost, Expr.v0, Expr.v1, List.length_cons, List.length_nil,
-    hb1, hb2, hb512, hp2, hp512]
-  decide
+    hp2, hp512]; decide
 
 private theorem swapPairsStep64E_cost {Γ : List (Ty ASig)} :
     (swapPairsStep64E (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)).cost = 489 := by
-  have hp1 : ((1 : ℕ+) : ℕ) = 1 := rfl
-  have hp2 : ((2 : ℕ+) : ℕ) = 2 := rfl
-  have hp64 : ((64 : ℕ+) : ℕ) = 64 := rfl
-  have hp66 : ((66 : ℕ+) : ℕ) = 66 := rfl
-  simp only [swapPairsStep64E, sessPureE, Expr.cost, Expr.v0, hb1, hb2]
-  dsimp only [atomicSessionOps, _root_.ReductionDsl.atomicFig8Ops,
-    _root_.ReductionDsl.atomicFsOps, _root_.ReductionDsl.atomicPureOps,
-    Ops.sum, Sum.elim, AtomicPureOp.cost]
-  simp only [hb64, hp1, hp2, hp64, hp66]
-  decide
+      (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)).cost ≤ 489 := by
+  have hop : ∀ (o : AtomicPureOp),
+      (AOps).cost (.inl (.inl (.inl (.inl o)))) = o.cost ℓ := fun _ => rfl
+  have hb64 : bits 64 = 7 := by decide
+  rdsl_ub_step [swapPairsStep64E, sessPureE, AtomicPureOp.cost] using [hop]
+  simp only [PNat.val_ofNat, hb64]; omega
 
 private theorem swapChunk64StepC_cost {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} :
     (swapChunk64StepC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)).cost ≤ 26320 := by
-  have hp64 : ((64 : ℕ+) : ℕ) = 64 := rfl
-  have hp2048 : ((2048 : ℕ+) : ℕ) = 2048 := rfl
-  have hp2112 : ((2112 : ℕ+) : ℕ) = 2112 := rfl
-  simp only [swapChunk64StepC, Comp.cost, sessPureE, Expr.cost,
-    Expr.v0, Expr.v1, hb63, hb64, swapPairsStep64E_cost]
-  dsimp only [atomicSessionOps, _root_.ReductionDsl.atomicFig8Ops,
-    _root_.ReductionDsl.atomicFsOps, _root_.ReductionDsl.atomicPureOps,
-    Ops.sum, Sum.elim, AtomicPureOp.cost]
-  simp only [List.length_nil, hb2048, hp64, hp2048, hp2112]
-  omega
+  have hop : ∀ (o : AtomicPureOp),
+      (AOps).cost (.inl (.inl (.inl (.inl o)))) = o.cost ℓ := fun _ => rfl
+  have hb2048 : bits 2048 = 12 := by decide
+  rdsl_ub_step [swapChunk64StepC, sessPureE, AtomicPureOp.cost] using [swapPairsStep64E_cost, hop]
+  simp only [PNat.val_ofNat, List.length_nil, hb2048]; omega
 
 theorem issue1275FixEsPolyC_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} (esE : Expr AOps Γ (B 2080)) :
     (issue1275FixEsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) esE).cost ≤ esE.cost + 1148000 := by
-  have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  have hp512 : ((512 : ℕ+) : ℕ) = 512 := rfl
-  have hp2048 : ((2048 : ℕ+) : ℕ) = 2048 := rfl
-  have hp2080 : ((2080 : ℕ+) : ℕ) = 2080 := rfl
-  have hscan := issue1275ScanStepPolyE_cost (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := B 2080 :: Γ)
-  have hchunk := swapChunk64StepC_cost (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := .prod (B 512) (.opt .bool) :: B 2080 :: Γ)
-  dsimp only [issue1275FixEsPolyC]
-  generalize issue1275ScanStepPolyE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := B 2080 :: Γ) = eScan at hscan ⊢
-  generalize swapChunk64StepC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := .prod (B 512) (.opt .bool) :: B 2080 :: Γ) = cChunk at hchunk ⊢
-  simp only [Comp.cost, sessPureE, Expr.cost,
-    Expr.v0, Expr.v1, Expr.v2,
-    hb1536, hb2048, hscan] at hchunk ⊢
-  dsimp only [atomicSessionOps, _root_.ReductionDsl.atomicFig8Ops,
-    _root_.ReductionDsl.atomicFsOps, _root_.ReductionDsl.atomicPureOps,
-    Ops.sum, Sum.elim, AtomicPureOp.cost] at hchunk ⊢
-  simp only [List.length_nil, hp32, hp512, hp2048, hp2080] at hchunk ⊢
-  omega
+  have hop : ∀ (o : AtomicPureOp),
+      (AOps).cost (.inl (.inl (.inl (.inl o)))) = o.cost ℓ := fun _ => rfl
+  rdsl_ub_step [issue1275FixEsPolyC, sessPureE, AtomicPureOp.cost]
+    using [issue1275ScanStepPolyE_cost, swapChunk64StepC_cost, hop]
+  simp only [PNat.val_ofNat, List.length_nil]; omega
 
 theorem honestExchangeFailsPolyC_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} (seedE : Expr AOps Γ BV512) (randE : Expr AOps Γ BV256) :
     (honestExchangeFailsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) seedE randE).cost ≤
       seedE.cost + randE.cost + 1149000 := by
-  let Γ1 := Ty.prod (AtomicSpqrKemOp.kem768FromSeed.cod ℓ Pt) BV256 :: Γ
-  let Γ2 := Ty.prod (B 960) (.prod (B 2080) BV256) :: Γ1
   have hfix := issue1275FixEsPolyC_cost_le (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ2) (.fst (.snd .v0))
-  dsimp only [honestExchangeFailsPolyC]
-  generalize issue1275FixEsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ2) (.fst (.snd .v0)) = cFix at hfix ⊢
-  simp only [Comp.cost, Expr.cost, cost_sessSpqrE, cost_sessPureE,
-    AtomicSpqrKemOp.cost, AtomicPureOp.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hfix ⊢
+    (encT := encT) (decT := decT) (lam := lam)
+    (Γ := .prod (B 960) (.prod (B 2080) BV256) ::
+      .prod (AtomicSpqrKemOp.kem768FromSeed.cod ℓ Pt) BV256 :: Γ) (.fst (.snd .v0))
+  simp only [honestExchangeFailsPolyC, Comp.cost, cost_sessSpqrE, cost_sessPureE,
+    AtomicSpqrKemOp.cost, AtomicPureOp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hfix ⊢
   omega
 
 @[simp] theorem encRandBvPolyE_cost {Γ : List (Ty ASig)} (rqE : Expr AOps Γ BV512) :
     (encRandBvPolyE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) rqE).cost = rqE.cost + 192 := by
-  have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl
-  have hp64 : ((64 : ℕ+) : ℕ) = 64 := rfl
+  have hp32 : ((32 : ℕ+) : ℕ) = 32 := rfl; have hp64 : ((64 : ℕ+) : ℕ) = 64 := rfl
   simp only [encRandBvPolyE, cost_sessPureE, AtomicPureOp.cost, hp32, hp64]; try omega
 
 theorem tapePairFailsPolyC_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
@@ -413,21 +370,14 @@ theorem tapePairFailsPolyC_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface AS
     (tapePairFailsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) r1E r2E).cost ≤
       r1E.cost + r2E.cost + 1149200 := by
-  have h := honestExchangeFailsPolyC_cost_le (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) r1E
-    (encRandBvPolyE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) r2E)
-  simp only [encRandBvPolyE_cost] at h
-  dsimp only [tapePairFailsPolyC]
-  omega
+  rdsl_ub [tapePairFailsPolyC] using [honestExchangeFailsPolyC_cost_le, encRandBvPolyE_cost]
 
 @[simp] theorem logAppendSingletonE_cost {Γ : List (Ty ASig)} (q : ℕ)
     (logE : Expr AOps Γ (.list BV512)) (coinsE : Expr AOps Γ BV512) :
     (logAppendSingletonE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) q logE coinsE).cost =
       logE.cost + coinsE.cost + q + 4 := by
-  simp only [logAppendSingletonE, Expr.cost]
-  omega
+  simp only [logAppendSingletonE, Expr.cost]; omega
 
 theorem kemFailBadSendCheckC_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} (q : ℕ)
@@ -435,92 +385,51 @@ theorem kemFailBadSendCheckC_cost_le {ι : Type} {T : OracleSpec ι} {I : Iface 
     (kemFailBadSendCheckC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) q logE coinsE).cost ≤
       logE.cost + coinsE.cost + 2300000 * (q + 1) := by
-  let Γ0 := Ty.prod (.list BV512) BV512 :: Γ
-  let Γ1 := BV512 :: Γ0
-  let Γ2 := Ty.bool :: Γ1
-  have h1 := tapePairFailsPolyC_cost_le (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1) .v0 (.snd .v1)
-  have h2 := tapePairFailsPolyC_cost_le (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ2) (.snd .v2) .v1
-  dsimp only [kemFailBadSendCheckC]
-  generalize tapePairFailsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1) .v0 (.snd .v1) = c1 at h1 ⊢
-  generalize tapePairFailsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ2) (.snd .v2) .v1 = c2 at h2 ⊢
-  simp only [Comp.cost, Expr.cost, logAppendSingletonE_cost, Expr.v0, Expr.v1, Expr.v2] at h1 h2 ⊢
-  have hbody : c1.cost + (1 + max (1 + 1) c2.cost + 1) + 1 + 1 ≤ 2299980 := by omega
-  have hmul : (q + 1) * (c1.cost + (1 + max (1 + 1) c2.cost + 1) + 1 + 1) ≤ (q + 1) * 2299980 :=
-    Nat.mul_le_mul_left (q + 1) hbody
-  omega
+  rdsl_ub [kemFailBadSendCheckC] using [tapePairFailsPolyC_cost_le, logAppendSingletonE_cost]
 
 private theorem issue1275ScanStepPolyE_size {Γ : List (Ty ASig)} :
     (issue1275ScanStepPolyE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)).size ≤ 78 := by
-  simp only [issue1275ScanStepPolyE, bytes2EqLitE, boolOrE, size_sessPureE, AtomicPureOp.opSize,
-    List.length_cons, List.length_nil, Expr.size, Expr.v0, Expr.v1, hb1, hb2]
-  decide
+  have hop : ∀ (o : AtomicPureOp),
+      (AOps).opSize (.inl (.inl (.inl (.inl o)))) = o.opSize := fun _ => rfl
+  rdsl_ub_step [issue1275ScanStepPolyE, bytes2EqLitE, boolOrE, sessPureE, AtomicPureOp.opSize]
+    using [hop]
+  simp only [List.length_cons, List.length_nil]; omega
 
 private theorem swapPairsStep64E_size {Γ : List (Ty ASig)} :
     (swapPairsStep64E (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)).size ≤ 33 := by
-  simp only [swapPairsStep64E, sessPureE, Expr.size, Expr.v0, hb1, hb2]
-  dsimp only [atomicSessionOps, _root_.ReductionDsl.atomicFig8Ops,
-    _root_.ReductionDsl.atomicFsOps, _root_.ReductionDsl.atomicPureOps,
-    Ops.sum, Sum.elim, AtomicPureOp.opSize]
-  decide
+  have hop : ∀ (o : AtomicPureOp),
+      (AOps).opSize (.inl (.inl (.inl (.inl o)))) = o.opSize := fun _ => rfl
+  rdsl_ub [swapPairsStep64E, sessPureE, AtomicPureOp.opSize] using [hop]
 
 private theorem swapChunk64StepC_size {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} :
     (swapChunk64StepC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) (Γ := Γ)).size ≤ 82 := by
-  have hs64 := swapPairsStep64E_size (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := .prod (B 2048) (B 2048) :: Γ)
-  dsimp only [swapChunk64StepC]
-  generalize swapPairsStep64E (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := .prod (B 2048) (B 2048) :: Γ) = e64 at hs64 ⊢
-  simp only [Comp.size, sessPureE, Expr.size, Expr.v0, Expr.v1, hb32, hb63, hb64]
-  dsimp only [atomicSessionOps, _root_.ReductionDsl.atomicFig8Ops,
-    _root_.ReductionDsl.atomicFsOps, _root_.ReductionDsl.atomicPureOps,
-    Ops.sum, Sum.elim, AtomicPureOp.opSize, List.length_nil] at hs64 ⊢
-  omega
+  have hop : ∀ (o : AtomicPureOp),
+      (AOps).opSize (.inl (.inl (.inl (.inl o)))) = o.opSize := fun _ => rfl
+  rdsl_ub_step [swapChunk64StepC, sessPureE, AtomicPureOp.opSize]
+    using [swapPairsStep64E_size, hop]
+  simp only [List.length_nil]; omega
 
 theorem issue1275FixEsPolyC_size_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} (esE : Expr AOps Γ (B 2080)) :
     (issue1275FixEsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) esE).size ≤ esE.size + 235 := by
-  have hscan := issue1275ScanStepPolyE_size (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := B 2080 :: Γ)
-  have hchunk := swapChunk64StepC_size (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := .prod (B 512) (.opt .bool) :: B 2080 :: Γ)
-  dsimp only [issue1275FixEsPolyC]
-  generalize issue1275ScanStepPolyE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := B 2080 :: Γ) = eScan at hscan ⊢
-  generalize swapChunk64StepC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (Γ := .prod (B 512) (.opt .bool) :: B 2080 :: Γ) = cChunk at hchunk ⊢
-  simp only [Comp.size, sessPureE, Expr.size,
-    Expr.v0, Expr.v1, Expr.v2, hb32, hb256, hb1536, hb2048]
-  dsimp only [atomicSessionOps, _root_.ReductionDsl.atomicFig8Ops,
-    _root_.ReductionDsl.atomicFsOps, _root_.ReductionDsl.atomicPureOps,
-    Ops.sum, Sum.elim, AtomicPureOp.opSize, List.length_nil] at hscan hchunk ⊢
-  omega
+  have hop : ∀ (o : AtomicPureOp),
+      (AOps).opSize (.inl (.inl (.inl (.inl o)))) = o.opSize := fun _ => rfl
+  rdsl_ub_step [issue1275FixEsPolyC, sessPureE, AtomicPureOp.opSize]
+    using [issue1275ScanStepPolyE_size, swapChunk64StepC_size, hop]
+  simp only [List.length_nil]; omega
 
 theorem honestExchangeFailsPolyC_size_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} (seedE : Expr AOps Γ BV512) (randE : Expr AOps Γ BV256) :
     (honestExchangeFailsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) seedE randE).size ≤
       seedE.size + randE.size + 300 := by
-  let Γ1 := Ty.prod (AtomicSpqrKemOp.kem768FromSeed.cod ℓ Pt) BV256 :: Γ
-  let Γ2 := Ty.prod (B 960) (.prod (B 2080) BV256) :: Γ1
-  have hfix := issue1275FixEsPolyC_size_le (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ2) (.fst (.snd .v0))
-  dsimp only [honestExchangeFailsPolyC]
-  generalize issue1275FixEsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ2) (.fst (.snd .v0)) = cFix at hfix ⊢
-  simp only [Comp.size, Expr.size, size_sessSpqrE, size_sessPureE, AtomicPureOp.opSize,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3] at hfix ⊢
-  omega
+  rdsl_ub [honestExchangeFailsPolyC, AtomicPureOp.opSize]
+    using [issue1275FixEsPolyC_size_le, size_sessSpqrE, size_sessPureE]
 
 @[simp] theorem encRandBvPolyE_size {Γ : List (Ty ASig)} (rqE : Expr AOps Γ BV512) :
     (encRandBvPolyE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
@@ -532,21 +441,14 @@ theorem tapePairFailsPolyC_size_le {ι : Type} {T : OracleSpec ι} {I : Iface AS
     (tapePairFailsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) r1E r2E).size ≤
       r1E.size + r2E.size + 303 := by
-  have h := honestExchangeFailsPolyC_size_le (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) r1E
-    (encRandBvPolyE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) r2E)
-  simp only [encRandBvPolyE_size] at h
-  dsimp only [tapePairFailsPolyC]
-  omega
+  rdsl_ub [tapePairFailsPolyC] using [honestExchangeFailsPolyC_size_le, encRandBvPolyE_size]
 
 @[simp] theorem logAppendSingletonE_size {Γ : List (Ty ASig)} (q : ℕ)
     (logE : Expr AOps Γ (.list BV512)) (coinsE : Expr AOps Γ BV512) :
     (logAppendSingletonE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) q logE coinsE).size =
       logE.size + coinsE.size + bits (q + 1) + 3 := by
-  simp only [logAppendSingletonE, Expr.size]
-  omega
+  simp only [logAppendSingletonE, Expr.size]; omega
 
 theorem kemFailBadSendCheckC_size_le {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
     {Γ : List (Ty ASig)} (q : ℕ)
@@ -554,20 +456,7 @@ theorem kemFailBadSendCheckC_size_le {ι : Type} {T : OracleSpec ι} {I : Iface 
     (kemFailBadSendCheckC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam) q logE coinsE).size ≤
       logE.size + coinsE.size + 640 + 2 * bits (q + 1) := by
-  let Γ0 := Ty.prod (.list BV512) BV512 :: Γ
-  let Γ1 := BV512 :: Γ0
-  let Γ2 := Ty.bool :: Γ1
-  have h1 := tapePairFailsPolyC_size_le (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1) .v0 (.snd .v1)
-  have h2 := tapePairFailsPolyC_size_le (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ2) (.snd .v2) .v1
-  dsimp only [kemFailBadSendCheckC]
-  generalize tapePairFailsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ1) .v0 (.snd .v1) = c1 at h1 ⊢
-  generalize tapePairFailsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam) (Γ := Γ2) (.snd .v2) .v1 = c2 at h2 ⊢
-  simp only [Comp.size, Expr.size, logAppendSingletonE_size, Expr.v0, Expr.v1, Expr.v2] at h1 h2 ⊢
-  omega
+  rdsl_ub [kemFailBadSendCheckC] using [tapePairFailsPolyC_size_le, logAppendSingletonE_size]
 
 end CostAndSizeBounds
 
@@ -582,7 +471,7 @@ variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
 local notation "ASig" => atomicSig ℓ Pt
 local notation "AOps" => atomicSessionOps ℓ Pt C K Dh encPt encT decT lam
 
-private theorem iterM_pure_eq {m : Type → Type} [Monad m] [LawfulMonad m] {α : Type}
+theorem iterM_pure_eq {m : Type → Type} [Monad m] [LawfulMonad m] {α : Type}
     (f : α → α) (n : ℕ) (a : α) :
     iterM (fun x => (pure (f x) : m α)) n a = pure (f^[n] a) := by
   induction n generalizing a with
@@ -630,7 +519,7 @@ private theorem pack16_beq (a0 a1 b0 b1 : BitVec 8) :
     (pack16 a0 a1 == pack16 b0 b1) = ([a0, a1] == [b0, b1]) := by
   rw [Bool.eq_iff_iff]; simp [pack16_inj]
 
-private def issue1275ScanStepFn : Bytes × Option Bool → Bytes × Option Bool
+@[expose] def issue1275ScanStepFn : Bytes × Option Bool → Bytes × Option Bool
   | (rem, some b) => (rem, some b)
   | (rem, none) =>
     if 1 < rem.length then
@@ -697,7 +586,7 @@ private theorem issue1275_two_byte_step (b0 b1 : BitVec 8) (rest : Bytes) :
         [b0, b1] == [0xfe#8, 0xff#8]) <;> rfl
   · rfl
 
-private theorem issue1275ScanStepFn_iter_none (n : ℕ) :
+theorem issue1275ScanStepFn_iter_none (n : ℕ) :
     ∀ (rem : Bytes), rem.length ≤ 2 * n →
       ((issue1275ScanStepFn^[n] (rem, none)).2).getD false = issue1275NeedsFlip rem := by
   induction n with
@@ -721,7 +610,7 @@ private theorem issue1275ScanStepFn_iter_none (n : ℕ) :
       · exact ih rest hrest
       · rw [issue1275ScanStepFn_iter_some]; rfl
 
-private def swapPairsStep64Fn : Bytes × Bytes → Bytes × Bytes
+@[expose] def swapPairsStep64Fn : Bytes × Bytes → Bytes × Bytes
   | (rem, acc) =>
     if 1 < rem.length then
       (rem.drop 2, (acc ++ ((rem.drop 1).take 1 ++ rem.take 1)).take 64)
@@ -739,12 +628,12 @@ private theorem swapPairsStep64E_eval {Γ : List (Ty ASig)} (ρ : Env Γ)
   · simp only [swapPairsStep64E, swapPairsStep64Fn, Expr.eval, Expr.v0, Env.get,
       eval_sessPureE, AtomicPureOp.eval, hlen, decide_false, Bool.false_eq_true, ↓reduceIte]
 
-private theorem swapAdjacentPairs_length :
+theorem swapAdjacentPairs_length :
     ∀ xs : Bytes, (swapAdjacentPairs xs).length = xs.length
   | [] | [_] => rfl
   | _ :: _ :: rest => by simp [swapAdjacentPairs, swapAdjacentPairs_length rest]
 
-private theorem swapAdjacentPairs_append_two_mul (k : ℕ) :
+theorem swapAdjacentPairs_append_two_mul (k : ℕ) :
     ∀ (u v : Bytes), u.length = 2 * k →
       swapAdjacentPairs (u ++ v) = swapAdjacentPairs u ++ swapAdjacentPairs v := by
   induction k with
@@ -759,7 +648,7 @@ private theorem swapAdjacentPairs_append_two_mul (k : ℕ) :
     · have hrest : rest.length = 2 * k := by simp at hlen; omega
       simp [swapAdjacentPairs, ih rest v hrest]
 
-private theorem swapPairsStep64Fn_iter (n : ℕ) :
+theorem swapPairsStep64Fn_iter (n : ℕ) :
     ∀ (rem acc : Bytes), rem.length = 2 * n → acc.length + 2 * n ≤ 64 →
       swapPairsStep64Fn^[n] (rem, acc) = ([], acc ++ swapAdjacentPairs rem) := by
   induction n with
@@ -782,7 +671,7 @@ private theorem swapPairsStep64Fn_iter (n : ℕ) :
       rw [htk, ih rest (acc ++ [b1, b0]) hrest (by simp; omega)]
       simp [swapAdjacentPairs, List.append_assoc]
 
-private def swapChunk64StepFn : Bytes × Bytes → Bytes × Bytes
+@[expose] def swapChunk64StepFn : Bytes × Bytes → Bytes × Bytes
   | (rem, acc) =>
     if 63 < rem.length then
       (rem.drop 64, (acc ++ swapAdjacentPairs (rem.take 64)).take 2048)
@@ -821,7 +710,7 @@ private theorem swapChunk64StepC_eval {ι : Type} {T : OracleSpec ι} {I : Iface
       Expr.v0, Env.get, eval_sessPureE, AtomicPureOp.eval,
       hlen, decide_false, Bool.false_eq_true, ↓reduceIte]
 
-private theorem swapChunk64StepFn_iter (m : ℕ) :
+theorem swapChunk64StepFn_iter (m : ℕ) :
     ∀ (rem acc : Bytes), rem.length = 64 * m → acc.length + 64 * m ≤ 2048 →
       swapChunk64StepFn^[m] (rem, acc) = ([], acc ++ swapAdjacentPairs rem) := by
   induction m with
@@ -906,7 +795,7 @@ private theorem flipEndianness_length (es : Bytes) (hlen : es.length = 2080) :
     (flipEndiannessOfEncapsulationStateBytes es).length = 2080 := by
   simp [flipEndiannessOfEncapsulationStateBytes, swapAdjacentPairs_length, hlen]
 
-private theorem issue1275_except_eq (es : Bytes) (hlen : es.length = 2080) :
+theorem issue1275_except_eq (es : Bytes) (hlen : es.length = 2080) :
     CryptoVerification.LibsignalSpqrV1.potentially_fix_state_incorrectly_encoded_by_libcrux_issue_1275 es =
       .ok (potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes es) ∧
     ((potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes es).getD es).length = 2080 := by
@@ -969,7 +858,7 @@ private theorem keyToBytes32_bytesToKey32_local (bs : List (BitVec 8)) (h : bs.l
   simp only [keyToBytes32, List.getElem_ofFn]
   exact extractLsb'_bytesToKey32 bs j h2 (by omega)
 
-private theorem bytesToKey32_beq_iff {a b : Bytes} (ha : a.length = 32) (hb : b.length = 32) :
+theorem bytesToKey32_beq_iff {a b : Bytes} (ha : a.length = 32) (hb : b.length = 32) :
     (!(bytesToKey32 a == bytesToKey32 b)) = decide (a ≠ b) := by
   suffices h : (bytesToKey32 a = bytesToKey32 b) ↔ a = b by
     by_cases hab : a = b <;> simp [hab, h]
@@ -980,12 +869,46 @@ private theorem bytesToKey32_beq_iff {a b : Bytes} (ha : a.length = 32) (hb : b.
       _ = b := keyToBytes32_bytesToKey32_local b hb
   · intro rfl; rfl
 
-theorem honestExchangeFailsPolyC_eval {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
-    {Γ : List (Ty ASig)} (seedE : Expr AOps Γ BV512) (randE : Expr AOps Γ BV256) (ρ : Env Γ)
+theorem honestExchangeFails_eval_core {ι : Type} {T : OracleSpec ι} (K : MlKem)
     (seed : BitVec 512) (rand : BitVec 256)
-    (hs : seedE.eval ρ = seed) (hr : randE.eval ρ = rand) :
-    (honestExchangeFailsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (decT := decT) (lam := lam) seedE randE).eval ρ =
+    (fixC : Bytes → Bytes → Bytes → (Bytes × Bytes × BitVec 256) → OracleComp T Bytes)
+    (hFix : ∀ hdr ek dk ct1 es ssB, es.length = 2080 →
+      fixC hdr ek dk (ct1, es, ssB) =
+        pure ((potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes es).getD es)) :
+    (match
+        Option.map (fun x => (x.1.toList, x.2.1.toList, bytesToKey32 x.2.2.toList))
+          (K.encaps1 (K.fromSeed ⟨coinBytes seed, coinBytes_length seed⟩).1.toList (keyToBytesVec32 rand)) with
+      | none => pure true
+      | some x =>
+        if (!K.validPkBytes (K.fromSeed ⟨coinBytes seed, coinBytes_length seed⟩).1.toList
+            (K.fromSeed ⟨coinBytes seed, coinBytes_length seed⟩).2.1.toList) = true then pure true
+        else do
+          let es' ← fixC
+            (K.fromSeed ⟨coinBytes seed, coinBytes_length seed⟩).1.toList
+            (K.fromSeed ⟨coinBytes seed, coinBytes_length seed⟩).2.1.toList
+            (K.fromSeed ⟨coinBytes seed, coinBytes_length seed⟩).2.2.toList x
+          pure
+            (match
+                if h1 : es'.length = 2080 then
+                  if h2 : (K.fromSeed ⟨coinBytes seed, coinBytes_length seed⟩).2.1.toList.length = 1152 then
+                    some (K.encaps2 ⟨es', h1⟩
+                      ⟨(K.fromSeed ⟨coinBytes seed, coinBytes_length seed⟩).2.1.toList, h2⟩).toList
+                  else none
+                else none with
+              | none => true
+              | some ct2 =>
+                match
+                  if h1 : (K.fromSeed ⟨coinBytes seed, coinBytes_length seed⟩).2.2.toList.length = 2400 then
+                    if h2 : x.1.length = 960 then
+                      if h3 : ct2.length = 128 then
+                        some (bytesToKey32 (K.decaps
+                          ⟨(K.fromSeed ⟨coinBytes seed, coinBytes_length seed⟩).2.2.toList, h1⟩
+                          ⟨x.1, h2⟩ ⟨ct2, h3⟩).toList)
+                      else none
+                    else none
+                  else none with
+                | none => true
+                | some ssA => !(ssA == x.2.2))) =
       pure (K.honestExchangeFails ⟨coinBytes seed, coinBytes_length seed⟩ (keyToBytesVec32 rand)) := by
   set seedVec : List.Vector (BitVec 8) 64 := ⟨coinBytes seed, coinBytes_length seed⟩
   set mVec : List.Vector (BitVec 8) 32 := keyToBytesVec32 rand
@@ -1003,10 +926,6 @@ theorem honestExchangeFailsPolyC_eval {ι : Type} {T : OracleSpec ι} {I : Iface
     rw [htk, hdrp]
     simp [CryptoVerification.LibsignalSpqrV1.bytesToVector?,
       CryptoVerification.LibsignalSpqrV1.KEY_GENERATION_SEED_SIZE, coinBytes_length, seedVec]
-  simp only [honestExchangeFailsPolyC, Comp.eval, Expr.eval,
-    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Env.get,
-    hs, hr, eval_sessSpqrE, eval_sessPureE,
-    AtomicSpqrKemOp.eval, AtomicPureOp.eval, pure_bind]
   unfold MlKem.honestExchangeFails
   rw [hGen]
   rcases hFrom : K.fromSeed seedVec with ⟨hdr, ek, dk⟩
@@ -1031,14 +950,9 @@ theorem honestExchangeFailsPolyC_eval {ι : Type} {T : OracleSpec ι} {I : Iface
   rcases hE1 : K.encaps1 hdr.toList mVec with _ | ⟨ct1, es, ssB⟩
   · rfl
   · simp only [Option.map_some, CryptoVerification.LibsignalSpqrV1.ek_matches_header]
-    have hIteF {α : Type} {P : Prop} [Decidable P] (h : ¬ P) (a b : α) :
-        (if P then a else b) = b := by split <;> [exact absurd ‹_› h; rfl]
-    have hIteT {α : Type} {P : Prop} [Decidable P] (h : P) (a b : α) :
-        (if P then a else b) = a := by split <;> [rfl; exact absurd h ‹_›]
     by_cases hPk : K.validPkBytes hdr.toList ek.toList = true
-    · refine Eq.trans (hIteF (by simp [hPk]) _ _)
-        (Eq.trans ?_ (congrArg pure (hIteF (by simp [hPk]) _ _).symm))
-      refine Eq.trans (congrArg (· >>= _) (issue1275FixEsPolyC_eval _ _ es.toList rfl es.2)) ?_
+    · simp only [hPk, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      refine Eq.trans (congrArg (· >>= _) (hFix _ _ _ _ _ _ es.2)) ?_
       rw [pure_bind]
       obtain ⟨hFixOk, hEs'Len⟩ := issue1275_except_eq es.toList es.2
       set es' := (potentiallyFixStateIncorrectlyEncodedByLibcruxIssue1275Bytes es.toList).getD es.toList
@@ -1070,8 +984,34 @@ theorem honestExchangeFailsPolyC_eval {ι : Type} {T : OracleSpec ι} {I : Iface
       rw [hDecRhs]; dsimp only
       simp only [hEs'Len, List.Vector.toList_length, ↓reduceDIte, hVecEq]
       exact congrArg pure (bytesToKey32_beq_iff (K.decaps dk ct1 ct2).2 ssB.2)
-    · exact Eq.trans (hIteT (by simp [hPk]) _ _)
-        (congrArg pure (hIteT (by simp [hPk]) _ _).symm)
+    · simp only [hPk, Bool.not_false, ↓reduceIte]
+
+theorem honestExchangeFailsPolyC_eval {ι : Type} {T : OracleSpec ι} {I : Iface ASig T}
+    {Γ : List (Ty ASig)} (seedE : Expr AOps Γ BV512) (randE : Expr AOps Γ BV256) (ρ : Env Γ)
+    (seed : BitVec 512) (rand : BitVec 256)
+    (hs : seedE.eval ρ = seed) (hr : randE.eval ρ = rand) :
+    (honestExchangeFailsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+      (encT := encT) (decT := decT) (lam := lam) seedE randE).eval ρ =
+      pure (K.honestExchangeFails ⟨coinBytes seed, coinBytes_length seed⟩ (keyToBytesVec32 rand)) := by
+  simp only [honestExchangeFailsPolyC, Comp.eval, Expr.eval,
+    Expr.v0, Expr.v1, Expr.v2, Expr.v3, Env.get,
+    hs, hr, eval_sessSpqrE, eval_sessPureE,
+    AtomicSpqrKemOp.eval, AtomicPureOp.eval, pure_bind]
+  refine Eq.trans ?_ (honestExchangeFails_eval_core K seed rand
+    (fun hdr ek dk x =>
+      (issue1275FixEsPolyC (I := I) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (decT := decT) (lam := lam) (.fst (.snd .v0))).eval
+        (Env.cons (t := .prod (B 960) (.prod (B 2080) BV256)) x
+          (Env.cons (t := .prod (AtomicSpqrKemOp.kem768FromSeed.cod ℓ Pt) BV256) ((hdr, ek, dk), rand) ρ)))
+    (fun _ _ _ _ es _ hlen => issue1275FixEsPolyC_eval _ _ es rfl hlen))
+  cases K.encaps1 _ _ with
+  | none => rfl
+  | some _ =>
+    simp only [Option.map_some, List.Vector.toList_length, ↓reduceDIte]
+    split_ifs
+    · rfl
+    · refine bind_congr fun _ => congrArg pure ?_
+      split_ifs <;> simp only [List.Vector.toList_length, ↓reduceDIte]
 
 theorem encRandBvPolyE_vec_eq {Γ : List (Ty ASig)}
     (rqE : Expr AOps Γ BV512) (ρ : Env Γ) (rq : BitVec 512) (hrq : rqE.eval ρ = rq) :

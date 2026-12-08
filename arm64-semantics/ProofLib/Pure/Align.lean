@@ -23,7 +23,7 @@ public import Arm64.Trusted.Pure.Align
 
 @[expose] public section
 
-namespace Carbon.Pure
+namespace AtomSep.Pure
 
 /-! ## Page and `:lo12:` Bitvector Algebra -/
 
@@ -283,4 +283,4 @@ theorem le_alignUp16 (n : Nat) :
   unfold Arm64.Process.alignUp16
   exact Nat.mul_mod_left ((n + 15) / 16) 16
 
-end Carbon.Pure
+end AtomSep.Pure

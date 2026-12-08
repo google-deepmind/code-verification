@@ -51,6 +51,7 @@ def DEFAULT_CHAIN_PARAMS : ChainParams :=
 
 namespace ChainParams
 
+/-- Default `ChainParams` value (`DEFAULT_CHAIN_PARAMS`). -/
 def default : ChainParams := DEFAULT_CHAIN_PARAMS
 
 /-- Converts `ChainParams` to `ChainParamsPB`, mapping default field values to `0`. -/
@@ -64,9 +65,11 @@ end ChainParams
 
 namespace ChainParamsPB
 
+/-- Returns `self.maxJump` if positive, or `DEFAULT_CHAIN_PARAMS.maxJump` (`25000`) when `0`. -/
 def maxJumpOrDefault (self : ChainParamsPB) : BitVec 32 :=
   if self.maxJump > 0#32 then self.maxJump else DEFAULT_CHAIN_PARAMS.maxJump
 
+/-- Returns `self.maxOooKeys` if positive, or `DEFAULT_CHAIN_PARAMS.maxOooKeys` (`2000`) when `0`. -/
 def maxOooKeysOrDefault (self : ChainParamsPB) : BitVec 32 :=
   if self.maxOooKeys > 0#32 then self.maxOooKeys else DEFAULT_CHAIN_PARAMS.maxOooKeys
 

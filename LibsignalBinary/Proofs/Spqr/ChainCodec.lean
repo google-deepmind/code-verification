@@ -23,7 +23,7 @@ public import LibsignalBinary.Proofs.Spqr.ChainFromPbPure -- proof-setup: allow-
 public import LibsignalBinary.Proofs.Spqr.ChainFromPbExitsBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.ChainFromPbLoop -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.ChainFromPbAfter -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.Common.CarbonHoareBase
+import LibsignalBinary.Proofs.Common.AtomSepHoareBase
 
 /-!
 # SPQR v1.6.0 `Chain::into_pb` & `Chain::from_pb` (`LibsignalBinary.Proofs.Spqr.ChainCodec`)
@@ -41,13 +41,13 @@ namespace LibsignalBinary.Proofs.Spqr.ChainCodec
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Entails Reaches
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn
   sepExists_sepConj_left sepConj_mono_left ptsTo_append
 )
-open Carbon.Pure (leBytes64_word64OfBytesLE)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.Pure (leBytes64_word64OfBytesLE)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (rustDeallocSym)
 open CryptoVerification.LibsignalSpqrV1 (ChainPB Chain)
@@ -84,7 +84,7 @@ open LibsignalBinary.Proofs.Spqr.ChainFromPbAfter (
   chainFromPbSpec CalleeSavedSlots192
   reaches_pack_err_sret1 fromPb_after_318
 )
-open LibsignalBinary.Proofs.Common.CarbonHoareBase (
+open LibsignalBinary.Proofs.Common.AtomSepHoareBase (
   UninitSegments listNatSum ptsToUninit_eq_segments
 )
 
@@ -234,7 +234,7 @@ theorem chain_from_pb_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     (Entails.trans (by sep_frame; exact Entails.rfl) (sepConj_mono_left _ hflatP)) ?_
   rw [sepExists_sepConj_left]; apply Reaches.exists_left; intro pTag
   rw [sepExists_sepConj_left]; apply Reaches.exists_left; intro pTail8
-  rw [Carbon.sepConj_assoc]
+  rw [AtomSep.sepConj_assoc]
   apply Reaches.pure_left; rintro ⟨_, hpTail8_len, hpMatch0⟩
   let pTailW := word64OfBytesLE pTail8 0
   have hpTail_eq : pTail8 = leBytes64 pTailW := by
@@ -376,13 +376,13 @@ theorem chain_from_pb_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
         dsimp only [ChainResultOwn]
         sym_pack_post unfold [ChainOwn, VecDequeChainEpochOwn, SpqrByteVecOwn]
           [padSret, cap, 0, bufPtr, nrCap, nrBufPtr]
-        refine Entails.trans ?_ (Carbon.bupd_intro _)
+        refine Entails.trans ?_ (AtomSep.bupd_intro _)
         have hpair : ∀ (p a b : BitVec 64),
             ptsTo p .full (leBytes64 a ++ leBytes64 b) =
               (ptsToU64 p .full a ∗ ptsToU64 (p + 8#64) .full b) := fun p a b => by
           rw [ptsTo_append (by simp)]; rfl
         simp only [hpair, List.length_nil, Nat.zero_mul, Nat.zero_add, Nat.sub_zero,
-          Carbon.ptsToUninit_zero, Nat.zero_le, ite_true,
+          AtomSep.ptsToUninit_zero, Nat.zero_le, ite_true,
           ChainEpochSliceOwn, ChainEpochPBSliceOwn, BitVec.add_zero,
           show (32#64 : BitVec 64) + 16#64 = 48#64 from rfl,
           show rb0.x8 + 32#64 + 16#64 = rb0.x8 + 48#64 from addr_add_nat_add rb0.x8 32 16,

@@ -39,11 +39,11 @@ namespace LibsignalBinary.Proofs.Crypto.Spec
 
 open Arm64
 open Arm64.Process (ElfImage ProcessOutcome listReadU16LE listReadU32LE listReadU64LE findSymtabShdr)
-open Carbon (AbiCallOk Dfrac SepProp SepPersistent)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RWDataAtomInit)
+open AtomSep (AbiCallOk Dfrac SepProp SepPersistent)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RWDataAtomInit)
 open VerifiedLibraries.MuslRust (getauxvalSpec)
 open LibsignalBinary.Proofs.Crypto.Aes.Base (getauxvalHwcapSym getauxvalHwcapSpec)
-open Carbon.Process (
+open AtomSep.Process (
   drop4Raw drop8Raw drop24Raw headU16NonZeroB headU32B fastDropBytes fastLenAndDropBytes fastTake
   withList withNat
 )
@@ -117,7 +117,7 @@ structure CryptoSampleNttPlacement (pl : LinkPlacement) : Prop where
     decide
 
 /-- Ties `elf.symbols` (`Obj.lookupUnique`) on the 6 `SampleNTT` entry points to `pl.symAddr`
-so `MlKemSampleNttStuckAt elf u` transfers cleanly from `Carbon.ObjLink` `CodeAtom` reachability. -/
+so `MlKemSampleNttStuckAt elf u` transfers cleanly from `AtomSep.ObjLink` `CodeAtom` reachability. -/
 structure CryptoSampleNttSymtab (elf : ElfImage) (pl : LinkPlacement) : Prop where
   lookup_kyber_encaps : Obj.lookupUnique kyberEncapsSym elf.symbols = some (pl.symAddr kyberEncapsSym)
   lookup_kyber_decaps : Obj.lookupUnique kyberDecapsSym elf.symbols = some (pl.symAddr kyberDecapsSym)
@@ -130,36 +130,54 @@ structure CryptoSampleNttSymtab (elf : ElfImage) (pl : LinkPlacement) : Prop whe
   lookup_kyber_keygen :
     Obj.lookupUnique kyberKeyGenSym elf.symbols = some (pl.symAddr kyberKeyGenSym)
 
-/-- Integer-keyed BST grouping global `STT_FUNC` symbol `st_value`s by `st_name` offset so `.strtab`
-can be scanned in one single monotonic forward pass (`0` `ByteTree` allocations). -/
-inductive SymBst where
+/-- MSB-first path-compressed binary radix trie grouping defined `STT_FUNC` symbol `st_value`s by
+`st_name` offset (`depth ≤ 20` for `.strtab ≤ 1 MiB`) so `.strtab` can be scanned in one monotonic
+forward pass (`0` quadratic BST chains). -/
+inductive SymTrie where
   | empty
-  | node (off : Nat) (vals : List (BitVec 64)) (l r : SymBst)
+  | leaf (off : Nat) (vals : List (BitVec 64))
+  | branch (l r : SymTrie)
 
-/-- Insert `(off, v)` into `SymBst`. -/
-@[expose] def SymBst.insert (off : Nat) (v : BitVec 64) : SymBst → SymBst
-  | .empty => .node off [v] .empty .empty
-  | .node k vs l r =>
-    bif Nat.blt off k then .node k vs (l.insert off v) r
-    else bif Nat.blt k off then .node k vs l (r.insert off v)
-    else .node k (v :: vs) l r
+/-- Insert `(off, v)` into `SymTrie` branching MSB-first from bit `bit - 1` down to `0`. -/
+@[expose] def SymTrie.insertAt : Nat → Nat → BitVec 64 → SymTrie → Option SymTrie
+  | 0, off, v, .empty => some (.leaf off [v])
+  | 0, off, v, .leaf k vs =>
+    bif Nat.beq off k then some (.leaf k (v :: vs)) else none
+  | 0, _, _, .branch _ _ => none
+  | _ + 1, off, v, .empty => some (.leaf off [v])
+  | bit + 1, off, v, .branch l r =>
+    bif Nat.beq ((off >>> bit) &&& 1) 0 then
+      (SymTrie.insertAt bit off v l).map (fun l' => .branch l' r)
+    else
+      (SymTrie.insertAt bit off v r).map (fun r' => .branch l r')
+  | bit + 1, off, v, .leaf k vs =>
+    bif Nat.beq off k then
+      some (.leaf k (v :: vs))
+    else
+      let l0 : SymTrie := bif Nat.beq ((k >>> bit) &&& 1) 0 then .leaf k vs else .empty
+      let r0 : SymTrie := bif Nat.beq ((k >>> bit) &&& 1) 0 then .empty else .leaf k vs
+      bif Nat.beq ((off >>> bit) &&& 1) 0 then
+        (SymTrie.insertAt bit off v l0).map (fun l' => .branch l' r0)
+      else
+        (SymTrie.insertAt bit off v r0).map (fun r' => .branch l0 r')
 
-/-- Flatten `SymBst` in ascending `off` order. -/
-@[expose] def SymBst.toListAux :
-    SymBst → List (Nat × List (BitVec 64)) → List (Nat × List (BitVec 64))
+/-- Flatten `SymTrie` in ascending `off` order. -/
+@[expose] def SymTrie.toListAux :
+    SymTrie → List (Nat × List (BitVec 64)) → List (Nat × List (BitVec 64))
   | .empty, acc => acc
-  | .node k vs l r, acc => l.toListAux ((k, vs) :: r.toListAux acc)
+  | .leaf k vs, acc => (k, vs) :: acc
+  | .branch l r, acc => l.toListAux (r.toListAux acc)
 
 /-- Read an 8-byte little-endian `BitVec 64` at the head of `xs` via `headU32B`. -/
 @[expose] noncomputable def headU64B (xs : List (BitVec 8)) : BitVec 64 :=
   BitVec.ofNat 64 (headU32B xs ||| (headU32B (drop4Raw xs) <<< 32))
 
-/-- Collect all global defined `STT_FUNC` (`st_name > 0`) entries across `n` 24-byte `Elf64_Sym`
-records into `SymBst`, returning `(bst, cursorAtSymEnd)`. -/
-@[expose] noncomputable def collectFuncSyms (strSize : Nat) :
-    Nat → List (BitVec 8) → SymBst → Option (SymBst × List (BitVec 8))
-  | 0, cur, bst => some (bst, cur)
-  | n + 1, cur, bst =>
+/-- Collect all defined `STT_FUNC` (`st_name > 0`) entries across `n` 24-byte `Elf64_Sym`
+records into `SymTrie`, returning `(tr, cursorAtSymEnd)`. -/
+@[expose] noncomputable def collectFuncSyms (strSize depth : Nat) :
+    Nat → List (BitVec 8) → SymTrie → Option (SymTrie × List (BitVec 8))
+  | 0, cur, tr => some (tr, cur)
+  | n + 1, cur, tr =>
     withList (drop24Raw cur) fun nextCur =>
     match drop4Raw cur with
     | [] => none
@@ -171,13 +189,15 @@ records into `SymBst`, returning `(bst, cursorAtSymEnd)`. -/
           bif headU16NonZeroB s6 then
             withNat (headU32B cur) fun stName =>
             bif Nat.beq stName 0 then
-              collectFuncSyms strSize n nextCur bst
+              collectFuncSyms strSize depth n nextCur tr
             else bif Nat.blt stName strSize then
               let stVal := headU64B (drop8Raw cur)
-              collectFuncSyms strSize n nextCur (bst.insert stName stVal)
+              match tr.insertAt depth stName stVal with
+              | none => none
+              | some tr' => collectFuncSyms strSize depth n nextCur tr'
             else none
-          else collectFuncSyms strSize n nextCur bst
-      else collectFuncSyms strSize n nextCur bst
+          else collectFuncSyms strSize depth n nextCur tr
+      else collectFuncSyms strSize depth n nextCur tr
 
 /-- Prefix byte match on `List (BitVec 8)` failing on the first mismatching byte (`0` allocations). -/
 @[expose] def fastStartsWith : List (BitVec 8) → List (BitVec 8) → Bool
@@ -241,28 +261,32 @@ symbols into `SymBst`, and walks `.strtab` in one monotonic cursor pass. -/
       | some (shOffset, shSize, shLink, shInfo, shEntsize) =>
         let totalEntries := shSize / 24
         let nGlob := totalEntries - shInfo
-        let symEnd := symStart + nGlob * 24
+        let symEnd := symStart + totalEntries * 24
         let strSh := shTable.drop (shLink * 64)
         let strType := listReadU32LE strSh 4
         let strOffset := listReadU64LE strSh 24
         let strSize := listReadU64LE strSh 32
         if shEntsize != 24 || shSize % 24 != 0 || shInfo > totalEntries ||
-           shOffset + shInfo * 24 != symStart || symEnd > strOffset ||
+           shOffset != symStart || symEnd > strOffset ||
            shLink >= eShnum || strType != 3 || strOffset + strSize > fileSize then
           false
         else
-          match collectFuncSyms strSize nGlob atSym .empty with
+          let depth := if strSize ≤ 1048576 then 20 else 32
+          match collectFuncSyms strSize depth shInfo atSym .empty with
           | none => false
-          | some (bst, afterSym) =>
-            withList (fastDropBytes (strOffset - symEnd) afterSym) fun atStr =>
-            let targets : List (List (BitVec 8) × BitVec 64) :=
-              [(asciiNulBytes kyberEncapsSym, pl.symAddr kyberEncapsSym),
-               (asciiNulBytes kyberDecapsSym, pl.symAddr kyberDecapsSym),
-               (asciiNulBytes mlkemFromSeedSym, pl.symAddr mlkemFromSeedSym),
-               (asciiNulBytes mlkemEncaps1Sym, pl.symAddr mlkemEncaps1Sym),
-               (asciiNulBytes mlkemDecapsSym, pl.symAddr mlkemDecapsSym),
-               (asciiNulBytes kyberKeyGenSym, pl.symAddr kyberKeyGenSym)]
-            walkSortedStrtab strSize targets 0 atStr (bst.toListAux []) [0, 0, 0, 0, 0, 0]
+          | some (tr1, atGlob) =>
+            match collectFuncSyms strSize depth nGlob atGlob tr1 with
+            | none => false
+            | some (tr, afterSym) =>
+              withList (fastDropBytes (strOffset - symEnd) afterSym) fun atStr =>
+              let targets : List (List (BitVec 8) × BitVec 64) :=
+                [(asciiNulBytes kyberEncapsSym, pl.symAddr kyberEncapsSym),
+                 (asciiNulBytes kyberDecapsSym, pl.symAddr kyberDecapsSym),
+                 (asciiNulBytes mlkemFromSeedSym, pl.symAddr mlkemFromSeedSym),
+                 (asciiNulBytes mlkemEncaps1Sym, pl.symAddr mlkemEncaps1Sym),
+                 (asciiNulBytes mlkemDecapsSym, pl.symAddr mlkemDecapsSym),
+                 (asciiNulBytes kyberKeyGenSym, pl.symAddr kyberKeyGenSym)]
+              walkSortedStrtab strSize targets 0 atStr (tr.toListAux []) [0, 0, 0, 0, 0, 0]
 
 /-- Persistent code atoms for the 5 `SampleNTT` entry points and ARMv8 hardware-AES feature
 detection (`getauxval_hwcap`, `features_aes::init_get::init_inner`) in `CryptoAtoms`. -/

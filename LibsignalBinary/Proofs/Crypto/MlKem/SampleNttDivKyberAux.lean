@@ -19,8 +19,8 @@ public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleDecapsa -- proof-se
 import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej0
 import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej
 import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleClamp
-import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak4
-import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak8
+import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccakEnc
+import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccakDec
 import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleEncaps1
 import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleEncaps2
 import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleDecaps1
@@ -48,9 +48,9 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.SampleNttDivKyberAux
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac Entails MachineRegs Reaches emp regsOwn ptsTo ptsToUninit
+open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs Reaches emp regsOwn ptsTo ptsToUninit
   pure_sepConj_intro_left sepExists_intro)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.MLKEM (Shake128SeedTerminates Shake128MatrixTerminates)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (KeccakState keccakF1600 keccakAbsorb
   keccakPermuteN shake128BlockAt parseRej12Candidates shake128FirstBlocks)
@@ -68,8 +68,8 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleClamp (rejClampEnc2Atom_sub 
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleStep0 (sp_off_no_wrap ptsToUninit_eq_uninit8Range rate21LanesAt fold_rate21LanesAt)
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleBridge0 (rej_extra1_clamped RowClampedInv row_extra_lt_budget enter_seg_block step_keccak_block exit_keccak_block)
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak (shake128Seed shake128BlockAt_of_permute_succ)
-open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak4 (encK6Atom_sub encK6ExitMem encK6_ok encK7Atom_sub encK7ExitMem encK7_ok)
-open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak8 (decK6Atom_sub decK6ExitMem decK6_ok decK7Atom_sub decK7ExitMem decK7_ok)
+open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccakEnc (encK6Atom_sub encK6ExitMem encK6_ok encK7Atom_sub encK7ExitMem encK7_ok)
+open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccakDec (decK6Atom_sub decK6ExitMem decK6_ok decK7Atom_sub decK7ExitMem decK7_ok)
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleEncaps0a (KyberSampleEncapsPlacement EncapsSampleCtx EncRowRegs encRowConsts encRowScratchUninit)
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleEncaps0b (spDual spU16)
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleEncaps0 (enc_absorb6_ok)
@@ -259,8 +259,8 @@ theorem enc_row_term_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         ptsToUninit (sp + 0x68c0#64) 672 ∗ ptsToUninit (sp + 0x70e0#64) 2016 ∗
         ptsTo (sp + BitVec.ofNat 64 (0x3250 + 0x800 * i)) .full (List.replicate 512 0#8) ∗ ptsTo (sp + BitVec.ofNat 64 (0x3450 + 0x800 * i)) .full (List.replicate 512 0#8) ∗
         ptsTo (sp + BitVec.ofNat 64 (0x3650 + 0x800 * i)) .full (List.replicate 512 0#8) ∗ ptsTo (sp + BitVec.ofNat 64 (0x3850 + 0x800 * i)) .full (List.replicate 512 0#8) ∗ R))) post := by
-  rw [← Carbon.sepConj_assoc (ptsToUninit (sp + 0x68c0#64) 672) (ptsToUninit (sp + 0x70e0#64) 2016),
-      Carbon.sepConj_comm (ptsToUninit (sp + 0x68c0#64) 672) (ptsToUninit (sp + 0x70e0#64) 2016), Carbon.sepConj_assoc]
+  rw [← AtomSep.sepConj_assoc (ptsToUninit (sp + 0x68c0#64) 672) (ptsToUninit (sp + 0x70e0#64) 2016),
+      AtomSep.sepConj_comm (ptsToUninit (sp + 0x68c0#64) 672) (ptsToUninit (sp + 0x70e0#64) 2016), AtomSep.sepConj_assoc]
   refine enc_absorb6_ok hpl hctx hsp16 hspBnd hrho hi hregs fun rbA hmA hvA => ?_
   refine enc_init3_ok hctx hsp16 hspBnd rfl rfl rfl rfl hmA hvA
     (fun rbD h0 h1 h2 h3 hpsD hinvD => Reaches.mono_pre (by sep_perm)
@@ -268,8 +268,8 @@ theorem enc_row_term_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         fun rbOut p0 p1 p2 p3 hspO hx1O hx19O hx21O hx24O hx26O hx27O hx29O hp0 hp1 hp2 hp3 =>
           Reaches.mono_pre (by sep_perm) (hcont rbOut p0 p1 p2 p3 hspO hx1O hx19O hx21O hx24O hx26O hx27O hx29O hp0 hp1 hp2 hp3)))
     (fun rbM d0 d1 d2 d3 h0 h1 h2 h3 hpsM hvM hltM hinvM => ?_)
-  rw [← Carbon.sepConj_assoc (encRowConsts sp dqE8 rho) (encExtraHdrSpills _ _ _ _ _),
-      Carbon.sepConj_comm (encRowConsts sp dqE8 rho) (encExtraHdrSpills _ _ _ _ _), Carbon.sepConj_assoc]
+  rw [← AtomSep.sepConj_assoc (encRowConsts sp dqE8 rho) (encExtraHdrSpills _ _ _ _ _),
+      AtomSep.sepConj_comm (encRowConsts sp dqE8 rho) (encExtraHdrSpills _ _ _ _ _), AtomSep.sepConj_assoc]
   refine bupd_hdrSpills_to_loopSpills ?_
   obtain ⟨W, hW⟩ := row_budget_of_rowTerminates hrow hrho
   exact Reaches.mono_pre (swap_enc_loop_pre _ _ _ _ _ _ _ _ _) (enc_extra_loop_row_from hctx hsp16 hspBnd hW rfl rfl rfl rfl
@@ -292,14 +292,14 @@ theorem enc_row_enter_hdr {pl : LinkPlacement} {ctx R : SepProp} [SepPersistent 
         ptsTo (sp + BitVec.ofNat 64 (0x3250 + 0x800 * i)) .full (List.replicate 512 0#8) ∗ ptsTo (sp + BitVec.ofNat 64 (0x3450 + 0x800 * i)) .full (List.replicate 512 0#8) ∗
         ptsTo (sp + BitVec.ofNat 64 (0x3650 + 0x800 * i)) .full (List.replicate 512 0#8) ∗ ptsTo (sp + BitVec.ofNat 64 (0x3850 + 0x800 * i)) .full (List.replicate 512 0#8) ∗ R)))
       (fun pc => ⌜pc = pl.atomAddr kyberEncapsNeonAtom.id + 0x29bc#64⌝ ∗ EncLoopInv pl ctx sp fp rho i 0) := by
-  rw [← Carbon.sepConj_assoc (ptsToUninit (sp + 0x68c0#64) 672) (ptsToUninit (sp + 0x70e0#64) 2016),
-      Carbon.sepConj_comm (ptsToUninit (sp + 0x68c0#64) 672) (ptsToUninit (sp + 0x70e0#64) 2016), Carbon.sepConj_assoc]
+  rw [← AtomSep.sepConj_assoc (ptsToUninit (sp + 0x68c0#64) 672) (ptsToUninit (sp + 0x70e0#64) 2016),
+      AtomSep.sepConj_comm (ptsToUninit (sp + 0x68c0#64) 672) (ptsToUninit (sp + 0x70e0#64) 2016), AtomSep.sepConj_assoc]
   refine enc_absorb6_ok hpl hctx hsp16 hspBnd hrho hi hregs fun rbA hmA hvA => ?_
   refine enc_init3_ok hctx hsp16 hspBnd rfl rfl rfl rfl hmA hvA
     (fun _ _ _ _ _ _ hinvD => False.elim (rowClampedInv_not_all256 hdiv hrho hinvD))
     (fun rbM d0 d1 d2 d3 h0 h1 h2 h3 hpsM hvM _ hinvM => ?_)
-  rw [← Carbon.sepConj_assoc (encRowConsts sp dqE8 rho) (encExtraHdrSpills _ _ _ _ _),
-      Carbon.sepConj_comm (encRowConsts sp dqE8 rho) (encExtraHdrSpills _ _ _ _ _), Carbon.sepConj_assoc]
+  rw [← AtomSep.sepConj_assoc (encRowConsts sp dqE8 rho) (encExtraHdrSpills _ _ _ _ _),
+      AtomSep.sepConj_comm (encRowConsts sp dqE8 rho) (encExtraHdrSpills _ _ _ _ _), AtomSep.sepConj_assoc]
   refine bupd_hdrSpills_to_loopSpills ?_
   refine Reaches.mono_pre ?_
     (Reaches.refl_post (fun _ => False) (pl.atomAddr kyberEncapsNeonAtom.id + 0x29bc#64)
@@ -381,7 +381,7 @@ theorem enc_loop_mid {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
   rcases rbA7 with ⟨cx0, cx1, cx2, cx3, cx4, cx5, cx6, cx7, cx8, cx9, cx10, cx11, cx12, cx13, cx14, cx15, cx16, cx17, cx18, cx19, cx20, cx21, cx22, cx23, cx24, cx25, cx26, cx27, cx28, cx29, cx30, crsp, cpst, cfpsr, ⟨cv0, cv1, cv2, cv3, cv4, cv5, cv6, cv7, cv8, cv9, cv10, cv11, cv12, cv13, cv14, cv15, cv16, cv17, cv18, cv19, cv20, cv21, cv22, cv23, cv24, cv25, cv26, cv27, cv28, cv29, cv30, cv31⟩⟩
   dsimp only at hspA7 hx1A7 hx19A7 hx20A7 hx21A7 hx22A7 hx23A7 hx24A7 hx25A7 hx26A7 hx27A7 hx29A7 hx8A7 hx9A7 w7_0 w7_1 w7_2 w7_3 w7_4 w7_5 w7_6 w7_7 w7_8 w7_9 w7_10 w7_11 w7_12 w7_13 w7_14 w7_15 w7_16 w7_17
   cases hspA7.symm; subst hx8A7 hx9A7 hx22A7 hx23A7 hx24A7 w7_0 w7_1 w7_2 w7_3 w7_4 w7_5 w7_6 w7_7 w7_8 w7_9 w7_10 w7_11 w7_12 w7_13 w7_14 w7_15 w7_16 w7_17
-  unfold encK7ExitMem; flat_sp
+  unfold encK7ExitMem KyberSampleKeccakEnc.encK7Mem; flat_sp
   refine enter_seg_block 0x31c8 hctx.code (encExtraSqzAtom_sub pl) ?_
   sym_sqz_seg encExtraSqzAtom encExtraSqzAtom_len encExtraSqzAtom_norel encExtraSqzAtom_align hsp16 to 0x1a8
   refine bind_regs_code fun rbSqz hrbSqz => ?_
@@ -545,8 +545,8 @@ theorem dec_row_term_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         ptsToUninit (sp + 0x6f50#64) 672 ∗ ptsToUninit (sp + 0x7770#64) 2016 ∗
         ptsTo (sp + BitVec.ofNat 64 (0x38e0 + 0x800 * i)) .full (List.replicate 512 0#8) ∗ ptsTo (sp + BitVec.ofNat 64 (0x3ae0 + 0x800 * i)) .full (List.replicate 512 0#8) ∗
         ptsTo (sp + BitVec.ofNat 64 (0x3ce0 + 0x800 * i)) .full (List.replicate 512 0#8) ∗ ptsTo (sp + BitVec.ofNat 64 (0x3ee0 + 0x800 * i)) .full (List.replicate 512 0#8) ∗ R))) post := by
-  rw [← Carbon.sepConj_assoc (ptsToUninit (sp + 0x6f50#64) 672) (ptsToUninit (sp + 0x7770#64) 2016),
-      Carbon.sepConj_comm (ptsToUninit (sp + 0x6f50#64) 672) (ptsToUninit (sp + 0x7770#64) 2016), Carbon.sepConj_assoc]
+  rw [← AtomSep.sepConj_assoc (ptsToUninit (sp + 0x6f50#64) 672) (ptsToUninit (sp + 0x7770#64) 2016),
+      AtomSep.sepConj_comm (ptsToUninit (sp + 0x6f50#64) 672) (ptsToUninit (sp + 0x7770#64) 2016), AtomSep.sepConj_assoc]
   refine dec_absorb6_ok hpl hctx hsp16 hspBnd hrho hi hregs fun rbA hmA hvA => ?_
   refine dec_init3_ok hctx hsp16 hspBnd rfl rfl rfl rfl hmA hvA
     (fun rbD hdr8 h0 h1 h2 h3 hhdr8 hpsD hinvD => Reaches.mono_pre (by sep_perm)
@@ -575,8 +575,8 @@ theorem dec_row_enter_hdr {pl : LinkPlacement} {ctx R : SepProp} [SepPersistent 
         ptsTo (sp + BitVec.ofNat 64 (0x38e0 + 0x800 * i)) .full (List.replicate 512 0#8) ∗ ptsTo (sp + BitVec.ofNat 64 (0x3ae0 + 0x800 * i)) .full (List.replicate 512 0#8) ∗
         ptsTo (sp + BitVec.ofNat 64 (0x3ce0 + 0x800 * i)) .full (List.replicate 512 0#8) ∗ ptsTo (sp + BitVec.ofNat 64 (0x3ee0 + 0x800 * i)) .full (List.replicate 512 0#8) ∗ R)))
       (fun pc => ⌜pc = pl.atomAddr kyberDecapsNeonAtom.id + 0x632c#64⌝ ∗ DecLoopInv pl ctx sp fp rho i 0) := by
-  rw [← Carbon.sepConj_assoc (ptsToUninit (sp + 0x6f50#64) 672) (ptsToUninit (sp + 0x7770#64) 2016),
-      Carbon.sepConj_comm (ptsToUninit (sp + 0x6f50#64) 672) (ptsToUninit (sp + 0x7770#64) 2016), Carbon.sepConj_assoc]
+  rw [← AtomSep.sepConj_assoc (ptsToUninit (sp + 0x6f50#64) 672) (ptsToUninit (sp + 0x7770#64) 2016),
+      AtomSep.sepConj_comm (ptsToUninit (sp + 0x6f50#64) 672) (ptsToUninit (sp + 0x7770#64) 2016), AtomSep.sepConj_assoc]
   refine dec_absorb6_ok hpl hctx hsp16 hspBnd hrho hi hregs fun rbA hmA hvA => ?_
   refine dec_init3_ok hctx hsp16 hspBnd rfl rfl rfl rfl hmA hvA
     (fun _ _ _ _ _ _ _ _ hinvD => False.elim (rowClampedInv_not_all256 hdiv hrho hinvD))
@@ -665,7 +665,7 @@ theorem dec_loop_mid {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
   have hu84 : ptsToUninit (sp + 0x6f50#64) 672 = KyberSampleStep0.uninit8Range sp 0x6f50 84 :=
     ptsToUninit_eq_uninit8Range (sp := sp) 0x6f50 84 (by decide)
   simp only [KyberSampleStep0.uninit8Range, Nat.reduceAdd] at hu84
-  unfold decK7ExitMem; flat_sp; pull_sp sp [0x6f50]; rw [hu84]; clear hu84; flat_sp
+  unfold decK7ExitMem KyberSampleKeccakDec.decK7Mem; flat_sp; pull_sp sp [0x6f50]; rw [hu84]; clear hu84; flat_sp
   refine enter_seg_block 0x6b38 hctx.code (decExtraSqueeze1Atom_sub pl) ?_
   sym_sample_seg_safe decExtraSqueeze1Atom decExtraSqueeze1Atom_len decExtraSqueeze1Atom_norel decExtraSqueeze1Atom_align hsp16 to 0x1a8
   refine bind_regs_code fun rbSqz hrbSqz => ?_

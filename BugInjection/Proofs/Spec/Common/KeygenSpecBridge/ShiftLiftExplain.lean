@@ -824,21 +824,6 @@ private theorem checkRunEventCompat_recv_prekey {w : PQXDHSpqrSetup}
           · exact Or.inl ⟨h1, h2⟩
           · exact Or.inr ⟨hw, h1, h2⟩
 
-private theorem parsePreKeyWire_head_eq {b : HwBytes} {p : PreKeyFields}
-    (hp : parsePreKeyWire b = some p) : b.head? = some wirePrekeyTag := by
-  unfold parsePreKeyWire at hp
-  cases b with
-  | nil => cases hp
-  | cons tag body =>
-    dsimp only at hp
-    split at hp
-    · next ht => simp [ht]
-    · cases hp
-
-private theorem preKeyWire_head (preKeyId : Option (BitVec 32)) (spkId kpkId regId : BitVec 32)
-    (ik ek ct msg : HwBytes) :
-    (preKeyWire preKeyId spkId kpkId regId ik ek ct msg).head? = some wirePrekeyTag := rfl
-
 /-- Core lockstep induction lifting `MatchesEventsAt` to `MatchesEventsAtKeygen`, simultaneously
 collecting `SendMacOk` for `GhostWFKeygen`. -/
 private theorem matchesEventsAtKeygen_of_shift_aux
@@ -2208,6 +2193,125 @@ private theorem matchesEventsAtKeygen_of_shift_aux
               | recv peer =>
                 rw [hRunBasic.2.1.symm, hcmd] at hfits_s
                 have hpk_compat := checkRunEventCompat_recv_prekey hcmd hexitKg hRunC
+                have hdec_common : ∀ (stateIdx msgIdx : Nat)
+                    (hMsgMac : ∀ raw, tr0'.getMessageSentAt msgIdx = some raw →
+                      ∃ pm, parseTrSignalMsg raw = some pm ∧ MacLenOk pm.mac)
+                    (hbd_eq : bobDoneBaseKeys (s.next tr0') = bobDoneBaseKeys tr0')
+                    (hmsg_at : ∃ raw, tr0'.getMessageSentAt msgIdx = some raw ∧
+                      inp0 = ⟨.recv, [raw],
+                        if runWrapped ev0 then .preKeyInner (sessionBaseKeys tr0' stateIdx) else .whisper, none⟩)
+                    (hpath0' : ∀ p, parsePreKeyWire ev0.input = some p →
+                      ∃ ek ∈ bobDoneBaseKeys tr0', ecKey (gamma interp' S0 g0 ek) = p.baseKey.take 33)
+                    (hpath_mk : (∀ p, parsePreKeyWire evKg.input = some p →
+                      ActiveBobBaseKeyMatchesKg bobBk p ∧
+                      ∃ ek ∈ bobDoneBaseKeysKg trN', ecKey (gamma interp SN gN ek) = p.baseKey.take 33) →
+                      PathFaithfulAtKg interp ks SN gN trN' bobBk (shiftStep L₀ Δ s) evKg.input),
+                    BytesMatchEntryKeygen interp CryptoGames.MLKEM.kyber1024KeyPair ks SN gN
+                      (inputKindKg evKg) evKg.input (shiftVisEntry L₀ Δ inp0) ∧
+                    ReadsFaithfullyKeygen interp ks SN gN trN' (shiftVisEntry L₀ Δ inp0) evKg.input ∧
+                    PathFaithfulAtKg interp ks SN gN trN' bobBk (shiftStep L₀ Δ s) evKg.input ∧
+                    (∀ bk, nextBobBaseKeyKg ks bobBk (.run evKg) = some bk →
+                      ∃ ek ∈ bobDoneBaseKeys (s.next tr0'), ecKey (gamma interp S0 g0 ek) = bk) ∧
+                    (∀ ek ∈ bobDoneBaseKeys (s.next tr0'),
+                      ecKey (gamma interp S0 g0 ek) ∈
+                        match evKg.exit, Cmd.recv peer with
+                        | some (0, _), .recv _ =>
+                          if evKg.party = ks.bob then
+                            match parsePreKeyWire evKg.input with
+                            | some p => p.baseKey.take 33 :: seenBks
+                            | none => seenBks
+                          else seenBks
+                        | _, _ => seenBks) := by
+                  intro stateIdx msgIdx hMsgMac hbd_eq hmsg_at hpath0' hpath_mk
+                  obtain ⟨raw, hraw, hinp_eq⟩ := hmsg_at
+                  have hRawMac : ∀ pm, parseTrSignalMsg raw = some pm → MacLenOk pm.mac := by
+                    intro pm hpm; obtain ⟨pm', hpm', hmac'⟩ := hMsgMac raw hraw
+                    rw [hpm] at hpm'; injection hpm' with he; subst he; exact hmac'
+                  have ⟨hdraw, hsraw⟩ := (hv_safe inp0 hinp_mem).1 raw (by rw [hinp_eq]; exact List.mem_cons_self)
+                  cases hwr : runWrapped ev0
+                  · rw [hwr] at hinp_eq; simp only [Bool.false_eq_true, ↓reduceIte] at hinp_eq
+                    have hb0 := hbme_inp0.2; rw [hinp_eq] at hb0; dsimp only at hb0
+                    obtain ⟨t0, ht0, hev0_w⟩ := hb0
+                    injection ht0 with ht0_eq; subst ht0_eq
+                    have hparse0_none : parsePreKeyWire ev0.input = none := by
+                      rw [hev0_w]; unfold parsePreKeyWire; simp [show wireWhisperTag ≠ wirePrekeyTag by decide]
+                    have hin_eq : evKg.input = ev0.input := by
+                      by_contra hne
+                      unfold checkRunEventCompat at hRunC; rw [hcmd] at hRunC
+                      simp only [Bool.and_eq_true, beq_false_of_ne hne, Bool.false_eq_true, ↓reduceIte, hparse0_none] at hRunC
+                      have hfalse := hRunC.2.2
+                      cases hp : parsePreKeyWire evKg.input <;> simp [hp] at hfalse
+                    have hparseKg_none : parsePreKeyWire evKg.input = none := by rw [hin_eq]; exact hparse0_none
+                    have hbme_inpN : BytesMatchEntryKeygen interp CryptoGames.MLKEM.kyber1024KeyPair ks SN gN
+                        (inputKindKg evKg) evKg.input (shiftVisEntry L₀ Δ inp0) := by
+                      refine ⟨hInKindEq.trans hbme_inp0.1, ?_⟩
+                      simp only [shiftVisEntry, shiftVisLayout, hinp_eq]
+                      exact ⟨shiftTerm L₀ Δ raw, rfl, by rw [hin_eq, hev0_w, hgam_eq hdraw hsraw]⟩
+                    have hreadsN : ReadsFaithfullyKeygen interp ks SN gN trN' (shiftVisEntry L₀ Δ inp0) evKg.input := by
+                      unfold ReadsFaithfullyKeygen; simp only [shiftVisEntry, shiftVisLayout, hinp_eq, List.map_cons, List.map_nil]
+                      rw [hin_eq, hev0_w]
+                      unfold ReadsFaithfully at hreads0; rw [hinp_eq, hev0_w] at hreads0
+                      exact recvRep_mem_of_shift hc hgs0 hr_pre hsraw hRawMac hreads0
+                    have hpathN := hpath_mk (fun p hp => by rw [hparseKg_none] at hp; cases hp)
+                    obtain ⟨outKg, houtKg⟩ := hexitKg
+                    refine ⟨hbme_inpN, hreadsN, hpathN, ?_, ?_⟩
+                    · intro bk hbk; unfold nextBobBaseKeyKg at hbk
+                      simp only [houtKg, hcmd, hparseKg_none] at hbk
+                      have hbk' : bobBk = some bk := by split at hbk <;> exact hbk
+                      rw [hbd_eq, hbd_pre]; exact hBkInv bk hbk'
+                    · intro ek hek; simp only [houtKg, hparseKg_none]
+                      rw [hbd_eq, hbd_pre] at hek
+                      split <;> exact hSeen ek hek
+                  · rw [hwr] at hinp_eq; simp only [↓reduceIte] at hinp_eq
+                    have hb0 := hbme_inp0.2; rw [hinp_eq] at hb0; dsimp only at hb0
+                    obtain ⟨t0, p0, ht0, hp0, hver0, hik0, ⟨ek0, hek0_mem, hbk0⟩, hmsg0⟩ := hb0
+                    injection ht0 with ht0_eq; subst ht0_eq
+                    obtain ⟨hparty_bob, pKg, hpKg, hbk_eq, _, hmsg_eq, hver_eq, hik_eq, _, _, _, _⟩ :=
+                      hpk_compat.1 p0 hp0 hver0
+                    have ⟨hdek0, hsek0⟩ := (hv_safe inp0 hinp_mem).2 (sessionBaseKeys tr0' stateIdx)
+                      (by rw [hinp_eq]) ek0 hek0_mem
+                    have hbme_inpN : BytesMatchEntryKeygen interp CryptoGames.MLKEM.kyber1024KeyPair ks SN gN
+                        (inputKindKg evKg) evKg.input (shiftVisEntry L₀ Δ inp0) := by
+                      refine ⟨hInKindEq.trans hbme_inp0.1, ?_⟩
+                      simp only [shiftVisEntry, shiftVisLayout, hinp_eq, List.map_cons, List.map_nil]
+                      exact ⟨shiftTerm L₀ Δ raw, pKg, rfl, hpKg, hver_eq.trans hver0,
+                        by rw [hik_eq, ← hik_r0, ← patchInterpForKeygen_pubBytes]; exact hik0,
+                        ⟨shiftTerm L₀ Δ ek0, List.mem_map_of_mem hek0_mem, by rw [hbk_eq, hgam_eq hdek0 hsek0]; exact hbk0⟩,
+                        by rw [hmsg_eq, hgam_eq hdraw hsraw]; exact hmsg0⟩
+                    have hreadsN : ReadsFaithfullyKeygen interp ks SN gN trN' (shiftVisEntry L₀ Δ inp0) evKg.input := by
+                      unfold ReadsFaithfullyKeygen; simp only [shiftVisEntry, shiftVisLayout, hinp_eq, List.map_cons, List.map_nil]
+                      intro pKg' hpKg'
+                      rw [hpKg] at hpKg'; injection hpKg' with he; subst he
+                      unfold ReadsFaithfully at hreads0; rw [hinp_eq] at hreads0
+                      rw [hmsg_eq]
+                      exact recvRep_mem_of_shift hc hgs0 hr_pre hsraw hRawMac (hreads0 p0 hp0)
+                    have hPartyKgBob : evKg.party = ks.bob := by rw [hparty_bob, hB]
+                    obtain ⟨outKg, houtKg⟩ := hexitKg
+                    obtain ⟨ek_kn, hek_kn, hek_kn_eq⟩ := hpath0' p0 hp0
+                    have hInSeen : pKg.baseKey.take 33 ∈ seenBks := by
+                      have hek' : ek_kn ∈ bobDoneBaseKeys tr0 := by rwa [← hbd_pre]
+                      have hs' := hSeen ek_kn hek'
+                      rwa [← gamma_patch_eq (interp := interp) (w := w) (seedB := keygenLrKyberSeed ks.coinsB),
+                           hek_kn_eq, ← hbk_eq] at hs'
+                    have hActiveN : ActiveBobBaseKeyMatchesKg bobBk pKg := by
+                      simp only [houtKg, hcmd, hPartyKgBob, ↓reduceIte, hpKg] at hBkCur
+                      have hcont : seenBks.contains (pKg.baseKey.take 33) = true := by simpa using hInSeen
+                      simp only [hcont, ↓reduceIte, Bool.and_eq_true, beq_iff_eq] at hBkCur
+                      exact hBkCur
+                    have ⟨hdek_kn, hsek_kn⟩ := hBdTermProps hr_pre hts_pre hek_kn
+                    have hpathN := hpath_mk fun pKg' hpKg' => by
+                      rw [hpKg] at hpKg'; injection hpKg' with he; subst he
+                      refine ⟨hActiveN, shiftTerm L₀ Δ ek_kn, ?_, ?_⟩
+                      · rw [shiftTraceRel_bobDoneBaseKeys hr_pre]; exact List.mem_map_of_mem hek_kn
+                      · rw [hgam_eq hdek_kn hsek_kn, hbk_eq]; exact hek_kn_eq
+                    refine ⟨hbme_inpN, hreadsN, hpathN, ?_, ?_⟩
+                    · intro bk hbk; unfold nextBobBaseKeyKg at hbk
+                      simp only [houtKg, hcmd, hPartyKgBob, ↓reduceIte, hpKg] at hbk
+                      injection hbk with he; subst he
+                      exact ⟨ek_kn, (by rw [hbd_eq]; exact hek_kn), (by rw [← gamma_patch_eq, hbk_eq]; exact hek_kn_eq)⟩
+                    · intro ek hek; simp only [houtKg, hPartyKgBob, ↓reduceIte, hpKg]
+                      rw [hbd_eq, hbd_pre] at hek
+                      exact List.mem_cons_of_mem _ (hSeen ek hek)
                 cases s with
                 | bobStart b a kh regA mh pqI sI =>
                   have hinp_eq : inp0 = ⟨.recv, received tr0' [mh.ek, mh.ct, mh.msg] ++ (bobOpkPk b kh tr0').toList, .preKeyRecv, none⟩ := by
@@ -2576,242 +2680,39 @@ private theorem matchesEventsAtKeygen_of_shift_aux
                     · rw [hbd_pre] at hprev; exact List.mem_cons_of_mem _ (hSeen ek' hprev)
                     · rw [hek_gam]; exact List.mem_cons_self
                 | messageDecrypt me stateIdx msgIdx pqI sI =>
-                  have hMsgMac : ∀ raw, tr0'.getMessageSentAt msgIdx = some raw →
-                      ∃ pm, parseTrSignalMsg raw = some pm ∧ MacLenOk pm.mac :=
-                    fun raw hraw => messageDecrypt_ok_macLenOk hok_s hraw
-                  have hbd_eq := bobDoneBaseKeys_eq_of_ne_bobStart hcl_s (fun _ _ _ _ _ _ _ h => by cases h) (fun _ => hok_s)
-                  -- Extract `inp0` from `decVis`
-                  have hmsg_at : ∃ raw, tr0'.getMessageSentAt msgIdx = some raw ∧
-                      inp0 = ⟨.recv, [raw],
-                        if runWrapped ev0 then .preKeyInner (sessionBaseKeys tr0' stateIdx) else .whisper, none⟩ := by
-                    have ho : ((DY.Libsignal.TripleRatchet.messageDecrypt me stateIdx msgIdx pqI sI).run tr0').1.isSome = true := by
-                      unfold Step.ok Step.toInput at hok_s
-                      rwa [stepIn_ok_eq DY.Libsignal.TripleRatchet.messageDecrypt.reachability (me, stateIdx, msgIdx, pqI, sI) tr0'] at hok_s
-                    obtain ⟨_, hrun⟩ := Option.isSome_iff_exists.mp ho
-                    unfold DY.Libsignal.TripleRatchet.messageDecrypt at hrun
-                    obtain ⟨_, h1, h2, _⟩ := run_bind_some hrun; rw [(run_getLocalState_some h1).2] at h2
-                    obtain ⟨_, h3, _, _⟩ := run_bind_some h2
-                    obtain ⟨⟨raw, hraw, _⟩, _⟩ := run_receiveSignalMsg_props h3
-                    have h1' : inp0 :: (drs0 ++ outs0) = stepView (Step.messageDecrypt me stateIdx msgIdx pqI sI) tr0' (runWrapped ev0) := by
-                      rw [← hv_split, hvis_s]
-                    unfold stepView at h1'; simp only [hok_s, ↓reduceIte] at h1'
-                    dsimp only [decVis] at h1'; rw [hraw] at h1'
-                    simp only [Option.map_some, Option.toList_some, List.cons_append, List.nil_append] at h1'
-                    exact ⟨raw, hraw, (List.cons.inj h1').1⟩
-                  obtain ⟨raw, hraw, hinp_eq⟩ := hmsg_at
-                  have hRawMac : ∀ pm, parseTrSignalMsg raw = some pm → MacLenOk pm.mac := by
-                    intro pm hpm; obtain ⟨pm', hpm', hmac'⟩ := hMsgMac raw hraw
-                    rw [hpm] at hpm'; injection hpm' with he; subst he; exact hmac'
-                  have ⟨hdraw, hsraw⟩ := (hv_safe inp0 hinp_mem).1 raw (by rw [hinp_eq]; exact List.mem_cons_self)
-                  cases hwr : runWrapped ev0
-                  · -- Whisper decrypt
-                    rw [hwr] at hinp_eq; simp only [Bool.false_eq_true, ↓reduceIte] at hinp_eq
-                    have hb0 := hbme_inp0.2; rw [hinp_eq] at hb0; dsimp only at hb0
-                    obtain ⟨t0, ht0, hev0_w⟩ := hb0
-                    injection ht0 with ht0_eq; subst ht0_eq
-                    have hparse0_none : parsePreKeyWire ev0.input = none := by
-                      rw [hev0_w]; unfold parsePreKeyWire; simp [show wireWhisperTag ≠ wirePrekeyTag by decide]
-                    have hin_eq : evKg.input = ev0.input := by
-                      by_contra hne
-                      unfold checkRunEventCompat at hRunC; rw [hcmd] at hRunC
-                      simp only [Bool.and_eq_true, beq_false_of_ne hne, Bool.false_eq_true, ↓reduceIte, hparse0_none] at hRunC
-                      have hfalse := hRunC.2.2
-                      cases hp : parsePreKeyWire evKg.input <;> simp [hp] at hfalse
-                    have hparseKg_none : parsePreKeyWire evKg.input = none := by rw [hin_eq]; exact hparse0_none
-                    have hbme_inpN : BytesMatchEntryKeygen interp CryptoGames.MLKEM.kyber1024KeyPair ks SN gN
-                        (inputKindKg evKg) evKg.input (shiftVisEntry L₀ Δ inp0) := by
-                      refine ⟨hInKindEq.trans hbme_inp0.1, ?_⟩
-                      simp only [shiftVisEntry, shiftVisLayout, hinp_eq]
-                      exact ⟨shiftTerm L₀ Δ raw, rfl, by rw [hin_eq, hev0_w, hgam_eq hdraw hsraw]⟩
-                    have hreadsN : ReadsFaithfullyKeygen interp ks SN gN trN' (shiftVisEntry L₀ Δ inp0) evKg.input := by
-                      unfold ReadsFaithfullyKeygen; simp only [shiftVisEntry, shiftVisLayout, hinp_eq, List.map_cons, List.map_nil]
-                      rw [hin_eq, hev0_w]
-                      unfold ReadsFaithfully at hreads0; rw [hinp_eq, hev0_w] at hreads0
-                      exact recvRep_mem_of_shift hc hgs0 hr_pre hsraw hRawMac hreads0
-                    have hpathN : PathFaithfulAtKg interp ks SN gN trN' bobBk
-                        (shiftStep L₀ Δ (Step.messageDecrypt me stateIdx msgIdx pqI sI)) evKg.input := by
-                      intro p hp; rw [hparseKg_none] at hp; cases hp
-                    obtain ⟨outKg, houtKg⟩ := hexitKg
-                    refine ⟨hbme_inpN, hreadsN, hpathN, ?_, ?_⟩
-                    · intro bk hbk; unfold nextBobBaseKeyKg at hbk
-                      simp only [houtKg, hcmd, hparseKg_none] at hbk
-                      have hbk' : bobBk = some bk := by split at hbk <;> exact hbk
-                      rw [hbd_eq, hbd_pre]; exact hBkInv bk hbk'
-                    · intro ek hek; simp only [houtKg, hparseKg_none]
-                      rw [hbd_eq, hbd_pre] at hek
-                      split <;> exact hSeen ek hek
-                  · -- Promoted PreKey decrypt
-                    rw [hwr] at hinp_eq; simp only [↓reduceIte] at hinp_eq
-                    have hb0 := hbme_inp0.2; rw [hinp_eq] at hb0; dsimp only at hb0
-                    obtain ⟨t0, p0, ht0, hp0, hver0, hik0, ⟨ek0, hek0_mem, hbk0⟩, hmsg0⟩ := hb0
-                    injection ht0 with ht0_eq; subst ht0_eq
-                    obtain ⟨hparty_bob, pKg, hpKg, hbk_eq, _, hmsg_eq, hver_eq, hik_eq, _, _, _, _⟩ :=
-                      hpk_compat.1 p0 hp0 hver0
-                    have ⟨hdek0, hsek0⟩ := (hv_safe inp0 hinp_mem).2 (sessionBaseKeys tr0' stateIdx)
-                      (by rw [hinp_eq]) ek0 hek0_mem
-                    have hbme_inpN : BytesMatchEntryKeygen interp CryptoGames.MLKEM.kyber1024KeyPair ks SN gN
-                        (inputKindKg evKg) evKg.input (shiftVisEntry L₀ Δ inp0) := by
-                      refine ⟨hInKindEq.trans hbme_inp0.1, ?_⟩
-                      simp only [shiftVisEntry, shiftVisLayout, hinp_eq, List.map_cons, List.map_nil]
-                      exact ⟨shiftTerm L₀ Δ raw, pKg, rfl, hpKg, hver_eq.trans hver0,
-                        by rw [hik_eq, ← hik_r0, ← patchInterpForKeygen_pubBytes]; exact hik0,
-                        ⟨shiftTerm L₀ Δ ek0, List.mem_map_of_mem hek0_mem, by rw [hbk_eq, hgam_eq hdek0 hsek0]; exact hbk0⟩,
-                        by rw [hmsg_eq, hgam_eq hdraw hsraw]; exact hmsg0⟩
-                    have hreadsN : ReadsFaithfullyKeygen interp ks SN gN trN' (shiftVisEntry L₀ Δ inp0) evKg.input := by
-                      unfold ReadsFaithfullyKeygen; simp only [shiftVisEntry, shiftVisLayout, hinp_eq, List.map_cons, List.map_nil]
-                      intro pKg' hpKg'
-                      rw [hpKg] at hpKg'; injection hpKg' with he; subst he
-                      unfold ReadsFaithfully at hreads0; rw [hinp_eq] at hreads0
-                      rw [hmsg_eq]
-                      exact recvRep_mem_of_shift hc hgs0 hr_pre hsraw hRawMac (hreads0 p0 hp0)
-                    have hPartyKgBob : evKg.party = ks.bob := by rw [hparty_bob, hB]
-                    obtain ⟨outKg, houtKg⟩ := hexitKg
-                    have hKnown0 : ∃ ek ∈ bobDoneBaseKeys tr0', ecKey (gamma interp' S0 g0 ek) = p0.baseKey.take 33 :=
-                      hpath0 p0 hp0
-                    obtain ⟨ek_kn, hek_kn, hek_kn_eq⟩ := hKnown0
-                    have hInSeen : pKg.baseKey.take 33 ∈ seenBks := by
-                      have hek' : ek_kn ∈ bobDoneBaseKeys tr0 := by rwa [← hbd_pre]
-                      have hs' := hSeen ek_kn hek'
-                      rwa [← gamma_patch_eq (interp := interp) (w := w) (seedB := keygenLrKyberSeed ks.coinsB),
-                           hek_kn_eq, ← hbk_eq] at hs'
-                    have hActiveN : ActiveBobBaseKeyMatchesKg bobBk pKg := by
-                      simp only [houtKg, hcmd, hPartyKgBob, ↓reduceIte, hpKg] at hBkCur
-                      have hcont : seenBks.contains (pKg.baseKey.take 33) = true := by
-                        simpa using hInSeen
-                      simp only [hcont, ↓reduceIte, Bool.and_eq_true, beq_iff_eq] at hBkCur
-                      exact hBkCur
-                    have ⟨hdek_kn, hsek_kn⟩ := hBdTermProps hr_pre hts_pre hek_kn
-                    have hpathN : PathFaithfulAtKg interp ks SN gN trN' bobBk
-                        (shiftStep L₀ Δ (Step.messageDecrypt me stateIdx msgIdx pqI sI)) evKg.input := by
-                      intro pKg' hpKg'; rw [hpKg] at hpKg'; injection hpKg' with he; subst he
-                      refine ⟨hActiveN, shiftTerm L₀ Δ ek_kn, ?_, ?_⟩
-                      · rw [shiftTraceRel_bobDoneBaseKeys hr_pre]; exact List.mem_map_of_mem hek_kn
-                      · rw [hgam_eq hdek_kn hsek_kn, hbk_eq]; exact hek_kn_eq
-                    refine ⟨hbme_inpN, hreadsN, hpathN, ?_, ?_⟩
-                    · intro bk hbk; unfold nextBobBaseKeyKg at hbk
-                      simp only [houtKg, hcmd, hPartyKgBob, ↓reduceIte, hpKg] at hbk
-                      injection hbk with he; subst he
-                      exact ⟨ek_kn, by rw [hbd_eq]; exact hek_kn, by rw [← gamma_patch_eq, hbk_eq]; exact hek_kn_eq⟩
-                    · intro ek hek; simp only [houtKg, hPartyKgBob, ↓reduceIte, hpKg]
-                      rw [hbd_eq, hbd_pre] at hek
-                      exact List.mem_cons_of_mem _ (hSeen ek hek)
+                  refine hdec_common stateIdx msgIdx (fun raw hraw => messageDecrypt_ok_macLenOk hok_s hraw)
+                    (bobDoneBaseKeys_eq_of_ne_bobStart hcl_s (fun _ _ _ _ _ _ _ h => by cases h) (fun _ => hok_s)) ?_ hpath0 (fun h => h)
+                  have ho : ((DY.Libsignal.TripleRatchet.messageDecrypt me stateIdx msgIdx pqI sI).run tr0').1.isSome = true := by
+                    unfold Step.ok Step.toInput at hok_s
+                    rwa [stepIn_ok_eq DY.Libsignal.TripleRatchet.messageDecrypt.reachability (me, stateIdx, msgIdx, pqI, sI) tr0'] at hok_s
+                  obtain ⟨_, hrun⟩ := Option.isSome_iff_exists.mp ho
+                  unfold DY.Libsignal.TripleRatchet.messageDecrypt at hrun
+                  obtain ⟨_, h1, h2, _⟩ := run_bind_some hrun; rw [(run_getLocalState_some h1).2] at h2
+                  obtain ⟨_, h3, _, _⟩ := run_bind_some h2
+                  obtain ⟨⟨raw, hraw, _⟩, _⟩ := run_receiveSignalMsg_props h3
+                  have h1' : inp0 :: (drs0 ++ outs0) = stepView (Step.messageDecrypt me stateIdx msgIdx pqI sI) tr0' (runWrapped ev0) := by
+                    rw [← hv_split, hvis_s]
+                  unfold stepView at h1'; simp only [hok_s, ↓reduceIte] at h1'
+                  dsimp only [decVis] at h1'; rw [hraw] at h1'
+                  simp only [Option.map_some, Option.toList_some, List.cons_append, List.nil_append] at h1'
+                  exact ⟨raw, hraw, (List.cons.inj h1').1⟩
                 | messageDecryptSkipped me stateIdx msgIdx skIdx pqI sI =>
-                  have hMsgMac : ∀ raw, tr0'.getMessageSentAt msgIdx = some raw →
-                      ∃ pm, parseTrSignalMsg raw = some pm ∧ MacLenOk pm.mac :=
-                    fun raw hraw => messageDecryptSkipped_ok_macLenOk hok_s hraw
-                  have hbd_eq := bobDoneBaseKeys_eq_of_ne_bobStart hcl_s (fun _ _ _ _ _ _ _ h => by cases h) (fun _ => hok_s)
-                  have hmsg_at : ∃ raw, tr0'.getMessageSentAt msgIdx = some raw ∧
-                      inp0 = ⟨.recv, [raw],
-                        if runWrapped ev0 then .preKeyInner (sessionBaseKeys tr0' stateIdx) else .whisper, none⟩ := by
-                    have ho : ((DY.Libsignal.TripleRatchet.messageDecryptSkipped me stateIdx msgIdx skIdx pqI sI).run tr0').1.isSome = true := by
-                      unfold Step.ok Step.toInput at hok_s
-                      rwa [stepIn_ok_eq DY.Libsignal.TripleRatchet.messageDecryptSkipped.reachability (me, stateIdx, msgIdx, skIdx, pqI, sI) tr0'] at hok_s
-                    obtain ⟨_, hrun⟩ := Option.isSome_iff_exists.mp ho
-                    unfold DY.Libsignal.TripleRatchet.messageDecryptSkipped at hrun
-                    obtain ⟨_, h1, h2, _⟩ := run_bind_some hrun; rw [(run_getLocalState_some h1).2] at h2
-                    obtain ⟨_, h3, _, _⟩ := run_bind_some h2
-                    obtain ⟨⟨raw, hraw, _⟩, _⟩ := run_receiveSignalMsg_props h3
-                    have h1' : inp0 :: (drs0 ++ outs0) = stepView (Step.messageDecryptSkipped me stateIdx msgIdx skIdx pqI sI) tr0' (runWrapped ev0) := by
-                      rw [← hv_split, hvis_s]
-                    unfold stepView at h1'; simp only [hok_s, ↓reduceIte] at h1'
-                    dsimp only [decVis] at h1'; rw [hraw] at h1'
-                    simp only [Option.map_some, Option.toList_some, List.cons_append, List.nil_append] at h1'
-                    exact ⟨raw, hraw, (List.cons.inj h1').1⟩
-                  obtain ⟨raw, hraw, hinp_eq⟩ := hmsg_at
-                  have hRawMac : ∀ pm, parseTrSignalMsg raw = some pm → MacLenOk pm.mac := by
-                    intro pm hpm; obtain ⟨pm', hpm', hmac'⟩ := hMsgMac raw hraw
-                    rw [hpm] at hpm'; injection hpm' with he; subst he; exact hmac'
-                  have ⟨hdraw, hsraw⟩ := (hv_safe inp0 hinp_mem).1 raw (by rw [hinp_eq]; exact List.mem_cons_self)
-                  cases hwr : runWrapped ev0
-                  · rw [hwr] at hinp_eq; simp only [Bool.false_eq_true, ↓reduceIte] at hinp_eq
-                    have hb0 := hbme_inp0.2; rw [hinp_eq] at hb0; dsimp only at hb0
-                    obtain ⟨t0, ht0, hev0_w⟩ := hb0
-                    injection ht0 with ht0_eq; subst ht0_eq
-                    have hparse0_none : parsePreKeyWire ev0.input = none := by
-                      rw [hev0_w]; unfold parsePreKeyWire; simp [show wireWhisperTag ≠ wirePrekeyTag by decide]
-                    have hin_eq : evKg.input = ev0.input := by
-                      by_contra hne
-                      unfold checkRunEventCompat at hRunC; rw [hcmd] at hRunC
-                      simp only [Bool.and_eq_true, beq_false_of_ne hne, Bool.false_eq_true, ↓reduceIte, hparse0_none] at hRunC
-                      have hfalse := hRunC.2.2
-                      cases hp : parsePreKeyWire evKg.input <;> simp [hp] at hfalse
-                    have hparseKg_none : parsePreKeyWire evKg.input = none := by rw [hin_eq]; exact hparse0_none
-                    have hbme_inpN : BytesMatchEntryKeygen interp CryptoGames.MLKEM.kyber1024KeyPair ks SN gN
-                        (inputKindKg evKg) evKg.input (shiftVisEntry L₀ Δ inp0) := by
-                      refine ⟨hInKindEq.trans hbme_inp0.1, ?_⟩
-                      simp only [shiftVisEntry, shiftVisLayout, hinp_eq]
-                      exact ⟨shiftTerm L₀ Δ raw, rfl, by rw [hin_eq, hev0_w, hgam_eq hdraw hsraw]⟩
-                    have hreadsN : ReadsFaithfullyKeygen interp ks SN gN trN' (shiftVisEntry L₀ Δ inp0) evKg.input := by
-                      unfold ReadsFaithfullyKeygen; simp only [shiftVisEntry, shiftVisLayout, hinp_eq, List.map_cons, List.map_nil]
-                      rw [hin_eq, hev0_w]
-                      unfold ReadsFaithfully at hreads0; rw [hinp_eq, hev0_w] at hreads0
-                      exact recvRep_mem_of_shift hc hgs0 hr_pre hsraw hRawMac hreads0
-                    have hpathN : PathFaithfulAtKg interp ks SN gN trN' bobBk
-                        (shiftStep L₀ Δ (Step.messageDecryptSkipped me stateIdx msgIdx skIdx pqI sI)) evKg.input := by
-                      intro p hp; rw [hparseKg_none] at hp; cases hp
-                    obtain ⟨outKg, houtKg⟩ := hexitKg
-                    refine ⟨hbme_inpN, hreadsN, hpathN, ?_, ?_⟩
-                    · intro bk hbk; unfold nextBobBaseKeyKg at hbk
-                      simp only [houtKg, hcmd, hparseKg_none] at hbk
-                      have hbk' : bobBk = some bk := by split at hbk <;> exact hbk
-                      rw [hbd_eq, hbd_pre]; exact hBkInv bk hbk'
-                    · intro ek hek; simp only [houtKg, hparseKg_none]
-                      rw [hbd_eq, hbd_pre] at hek
-                      split <;> exact hSeen ek hek
-                  · rw [hwr] at hinp_eq; simp only [↓reduceIte] at hinp_eq
-                    have hb0 := hbme_inp0.2; rw [hinp_eq] at hb0; dsimp only at hb0
-                    obtain ⟨t0, p0, ht0, hp0, hver0, hik0, ⟨ek0, hek0_mem, hbk0⟩, hmsg0⟩ := hb0
-                    injection ht0 with ht0_eq; subst ht0_eq
-                    obtain ⟨hparty_bob, pKg, hpKg, hbk_eq, _, hmsg_eq, hver_eq, hik_eq, _, _, _, _⟩ :=
-                      hpk_compat.1 p0 hp0 hver0
-                    have ⟨hdek0, hsek0⟩ := (hv_safe inp0 hinp_mem).2 (sessionBaseKeys tr0' stateIdx)
-                      (by rw [hinp_eq]) ek0 hek0_mem
-                    have hbme_inpN : BytesMatchEntryKeygen interp CryptoGames.MLKEM.kyber1024KeyPair ks SN gN
-                        (inputKindKg evKg) evKg.input (shiftVisEntry L₀ Δ inp0) := by
-                      refine ⟨hInKindEq.trans hbme_inp0.1, ?_⟩
-                      simp only [shiftVisEntry, shiftVisLayout, hinp_eq, List.map_cons, List.map_nil]
-                      exact ⟨shiftTerm L₀ Δ raw, pKg, rfl, hpKg, hver_eq.trans hver0,
-                        by rw [hik_eq, ← hik_r0, ← patchInterpForKeygen_pubBytes]; exact hik0,
-                        ⟨shiftTerm L₀ Δ ek0, List.mem_map_of_mem hek0_mem, by rw [hbk_eq, hgam_eq hdek0 hsek0]; exact hbk0⟩,
-                        by rw [hmsg_eq, hgam_eq hdraw hsraw]; exact hmsg0⟩
-                    have hreadsN : ReadsFaithfullyKeygen interp ks SN gN trN' (shiftVisEntry L₀ Δ inp0) evKg.input := by
-                      unfold ReadsFaithfullyKeygen; simp only [shiftVisEntry, shiftVisLayout, hinp_eq, List.map_cons, List.map_nil]
-                      intro pKg' hpKg'
-                      rw [hpKg] at hpKg'; injection hpKg' with he; subst he
-                      unfold ReadsFaithfully at hreads0; rw [hinp_eq] at hreads0
-                      rw [hmsg_eq]
-                      exact recvRep_mem_of_shift hc hgs0 hr_pre hsraw hRawMac (hreads0 p0 hp0)
-                    have hPartyKgBob : evKg.party = ks.bob := by rw [hparty_bob, hB]
-                    obtain ⟨outKg, houtKg⟩ := hexitKg
-                    have hKnown0 : ∃ ek ∈ bobDoneBaseKeys tr0', ecKey (gamma interp' S0 g0 ek) = p0.baseKey.take 33 :=
-                      hpath0 p0 hp0
-                    obtain ⟨ek_kn, hek_kn, hek_kn_eq⟩ := hKnown0
-                    have hInSeen : pKg.baseKey.take 33 ∈ seenBks := by
-                      have hek' : ek_kn ∈ bobDoneBaseKeys tr0 := by rwa [← hbd_pre]
-                      have hs' := hSeen ek_kn hek'
-                      rwa [← gamma_patch_eq (interp := interp) (w := w) (seedB := keygenLrKyberSeed ks.coinsB),
-                           hek_kn_eq, ← hbk_eq] at hs'
-                    have hActiveN : ActiveBobBaseKeyMatchesKg bobBk pKg := by
-                      simp only [houtKg, hcmd, hPartyKgBob, ↓reduceIte, hpKg] at hBkCur
-                      have hcont : seenBks.contains (pKg.baseKey.take 33) = true := by
-                        simpa using hInSeen
-                      simp only [hcont, ↓reduceIte, Bool.and_eq_true, beq_iff_eq] at hBkCur
-                      exact hBkCur
-                    have ⟨hdek_kn, hsek_kn⟩ := hBdTermProps hr_pre hts_pre hek_kn
-                    have hpathN : PathFaithfulAtKg interp ks SN gN trN' bobBk
-                        (shiftStep L₀ Δ (Step.messageDecryptSkipped me stateIdx msgIdx skIdx pqI sI)) evKg.input := by
-                      intro pKg' hpKg'; rw [hpKg] at hpKg'; injection hpKg' with he; subst he
-                      refine ⟨hActiveN, shiftTerm L₀ Δ ek_kn, ?_, ?_⟩
-                      · rw [shiftTraceRel_bobDoneBaseKeys hr_pre]; exact List.mem_map_of_mem hek_kn
-                      · rw [hgam_eq hdek_kn hsek_kn, hbk_eq]; exact hek_kn_eq
-                    refine ⟨hbme_inpN, hreadsN, hpathN, ?_, ?_⟩
-                    · intro bk hbk; unfold nextBobBaseKeyKg at hbk
-                      simp only [houtKg, hcmd, hPartyKgBob, ↓reduceIte, hpKg] at hbk
-                      injection hbk with he; subst he
-                      exact ⟨ek_kn, by rw [hbd_eq]; exact hek_kn, by rw [← gamma_patch_eq, hbk_eq]; exact hek_kn_eq⟩
-                    · intro ek hek; simp only [houtKg, hPartyKgBob, ↓reduceIte, hpKg]
-                      rw [hbd_eq, hbd_pre] at hek
-                      exact List.mem_cons_of_mem _ (hSeen ek hek)
+                  refine hdec_common stateIdx msgIdx (fun raw hraw => messageDecryptSkipped_ok_macLenOk hok_s hraw)
+                    (bobDoneBaseKeys_eq_of_ne_bobStart hcl_s (fun _ _ _ _ _ _ _ h => by cases h) (fun _ => hok_s)) ?_ hpath0 (fun h => h)
+                  have ho : ((DY.Libsignal.TripleRatchet.messageDecryptSkipped me stateIdx msgIdx skIdx pqI sI).run tr0').1.isSome = true := by
+                    unfold Step.ok Step.toInput at hok_s
+                    rwa [stepIn_ok_eq DY.Libsignal.TripleRatchet.messageDecryptSkipped.reachability (me, stateIdx, msgIdx, skIdx, pqI, sI) tr0'] at hok_s
+                  obtain ⟨_, hrun⟩ := Option.isSome_iff_exists.mp ho
+                  unfold DY.Libsignal.TripleRatchet.messageDecryptSkipped at hrun
+                  obtain ⟨_, h1, h2, _⟩ := run_bind_some hrun; rw [(run_getLocalState_some h1).2] at h2
+                  obtain ⟨_, h3, _, _⟩ := run_bind_some h2
+                  obtain ⟨⟨raw, hraw, _⟩, _⟩ := run_receiveSignalMsg_props h3
+                  have h1' : inp0 :: (drs0 ++ outs0) = stepView (Step.messageDecryptSkipped me stateIdx msgIdx skIdx pqI sI) tr0' (runWrapped ev0) := by
+                    rw [← hv_split, hvis_s]
+                  unfold stepView at h1'; simp only [hok_s, ↓reduceIte] at h1'
+                  dsimp only [decVis] at h1'; rw [hraw] at h1'
+                  simp only [Option.map_some, Option.toList_some, List.cons_append, List.nil_append] at h1'
+                  exact ⟨raw, hraw, (List.cons.inj h1').1⟩
                 | _ => exact False.elim hfits_s
             have hRunN : RunMatchesKeygen interp CryptoGames.MLKEM.kyber1024KeyPair ks SN gN
                 trN' (shiftStep L₀ Δ s) evKg (v.map (shiftVisEntry L₀ Δ)) idsKg bobBk := by
@@ -3156,96 +3057,5 @@ theorem modelAccepts_of_step_shift
     rw [hnet, hsent]; rfl
   · simp only [List.map_nil, List.append_nil]
     simpa [List.map_append, List.map_cons, List.map_nil] using hexKg
-
-/-- General black-box lift for `ModelAcceptsTermAfterAttackerSends` when `ext` is `StrictShiftSafe`
-(or `ext = []`). -/
-theorem modelAccepts_of_shift
-    {Rel : Inputs → Option Outcome → Prop}
-    {interp : ExternInterpretation} {ks : KeygenSetup} {w : PQXDHSpqrSetup}
-    {kb : KeygenBoot Rel ks}
-    {g0 : Ghost} {ss0 : List Step}
-    {evs₁Kg : List CliEventKg} {evs₁0 : List CliEvent} {evKg ev0 : RunEvent} {t0 : DY.Bytes}
-    (hc : ExternContractsHoldKeygen interp)
-    (hreal : RealPrimsMatchKg interp)
-    (hKwf : KeygenSetupWF ks)
-    (hPub : KeygenPublicMatches interp ks (realOpaqueSem interp) kb)
-    (hcompat : KeygenCompatLegacy ks w kb.rawDirA kb.rawDirB)
-    (hevCompat : checkEventsCompat ks w (evs₁Kg ++ [.run evKg]) (evs₁0 ++ [.run ev0]) = true)
-    (hBobBk : checkBobBaseKeyConsistent ks (evs₁Kg ++ [.run evKg]) = true)
-    (hNetSafe : StepsNetSafe ss0)
-    (hAcc0 : ∃ (ext : List DY.Bytes) (m : Step) (msgIdx : Nat) (g₁ : Ghost) (vis₁ : List VisEntry),
-      (∀ x ∈ ext, x.AttackerKnows (runTrace (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w) ss0) ∧
-        StrictShiftSafe x) ∧
-      m.decryptMsgIdx? = some msgIdx ∧
-      g₁.addr = g0.addr ∧
-      (∀ i < (runTrace (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w) ss0).length,
-        g₁.σ i = g0.σ i) ∧
-      (runTrace (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
-        (ss0 ++ ext.map .network)).getMessageSentAt msgIdx = some t0 ∧
-      Explains (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB))
-        (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w)
-        (bridgeSem interp ks) g₁ (ss0 ++ ext.map .network ++ [m]) vis₁ (evs₁0 ++ [.run ev0])) :
-    ModelAcceptsTermAfterAttackerSendsKg interp CryptoGames.MLKEM.kyber1024KeyPair ks kb
-      (realOpaqueSem interp)
-      (shiftGhost ks (baseLen w.withOpk) (extraDelta w.withOpk) g0)
-      (ss0.map (shiftStep (baseLen w.withOpk) (extraDelta w.withOpk)))
-      evs₁Kg evKg (shiftTerm (baseLen w.withOpk) (extraDelta w.withOpk) t0) := by
-  let L₀ := baseLen w.withOpk
-  let Δ := extraDelta w.withOpk
-  let r0 := compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w
-  have hA : ks.alice = "alice" := hcompat.1
-  have hB : ks.bob = "bob" := hcompat.2.1
-  have hNe : ("alice" : Participant) ≠ "bob" := by decide
-  have hnA : ks.nA = 0 := hcompat.2.2.2.2.1
-  have hnB : ks.nB = if w.withOpk then 1 else 0 := hcompat.2.2.2.2.2.1
-  obtain ⟨ext, m, msgIdx, g₁, vis₁, hext, hdec, haddr, hsigma, hsent, hexNext⟩ := hAcc0
-  have hNetAll : StepsNetSafe (ss0 ++ ext.map .network ++ [m]) := by
-    rw [stepsNetSafe_append, stepsNetSafe_append]
-    refine ⟨⟨hNetSafe, fun s hs msg hm => ?_⟩, fun s hs msg hm => ?_⟩
-    · rw [List.mem_map] at hs; obtain ⟨x, hx, rfl⟩ := hs
-      injection hm with hx_eq; subst hx_eq; exact (hext x hx).2
-    · rw [List.mem_singleton] at hs; subst hs; subst hm; cases hdec
-  have hsetup := shiftTraceRel_setup ks r0 hA hB hNe hnA hnB
-  have hsh_all := stepsShiftOk_of_matchesEventsAt hexNext.2.2.2
-  have hsh_pre := (stepsShiftOk_append.mp hsh_all).1
-  have hsh0 := (stepsShiftOk_append.mp hsh_pre).1
-  have hwf_split : ∀ {xs ys : List Step} {tr : ExecTrace}, StepsWF (xs ++ ys) tr → StepsWF xs tr := by
-    intro xs; induction xs with
-    | nil => intro _ _ _; trivial
-    | cons _ _ ih => intro _ _ ⟨h1, h2, h3⟩; exact ⟨h1, h2, ih h3⟩
-  have hwf_pre := hwf_split hexNext.2.2.1.2.2.1
-  have hwf0 := hwf_split hwf_pre
-  have hr_ss0 := (sim_steps ss0 hsetup hwf0 hsh0).2
-  have hr_pre := (sim_steps (ss0 ++ ext.map .network) hsetup hwf_pre hsh_pre).2
-  have hexKg := explainsKeygen_of_shift hc hreal hKwf hPub hcompat hevCompat hBobBk hNetAll hexNext
-  have hmap_ext : (ext.map Step.network).map (shiftStep L₀ Δ) = (ext.map (shiftTerm L₀ Δ)).map Step.network := by
-    rw [List.map_map, List.map_map]; rfl
-  refine ⟨ext.map (shiftTerm L₀ Δ), shiftStep L₀ Δ m, shiftIdx L₀ Δ msgIdx, shiftGhost ks L₀ Δ g₁,
-    vis₁.map (shiftVisEntry L₀ Δ), ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro x hx; rw [List.mem_map] at hx; obtain ⟨x0, hx0, rfl⟩ := hx
-    exact shiftTerm_attackerKnows hr_ss0 (hext x0 hx0).1
-  · rw [shiftStep_decryptMsgIdx?, hdec]; rfl
-  · funext t; dsimp only [shiftGhost]; rw [haddr]
-  · intro i hi; funext sz; unfold shiftGhost; dsimp only [L₀, Δ]
-    have hlenN : (runTraceN ks (ss0.map (shiftStep (baseLen w.withOpk) (extraDelta w.withOpk)))).length =
-        (runTrace (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w) ss0).length + extraDelta w.withOpk := hr_ss0.lenN_eq
-    have hlen0_ge : baseLen w.withOpk ≤ (runTrace (compRecordsReal (patchInterpForKeygen interp w (keygenLrKyberSeed ks.coinsB)) w) ss0).length := hr_ss0.len0_ge
-    rw [hlenN] at hi
-    by_cases hlt : i < baseLen w.withOpk
-    · simp only [hlt, ↓reduceIte]
-      split
-      · rfl
-      · exact congrFun (hsigma i (by omega)) sz
-    · by_cases hlt2 : i < baseLen w.withOpk + extraDelta w.withOpk
-      · simp only [hlt, hlt2, ↓reduceIte]
-      · simp only [hlt, hlt2, ↓reduceIte]
-        exact congrFun (hsigma (i - extraDelta w.withOpk) (by omega)) sz
-  · have hnet := hr_pre.net_eq msgIdx
-    change (runTraceN ks ((ss0 ++ ext.map Step.network).map (shiftStep L₀ Δ))).getMessageSentAt (shiftIdx L₀ Δ msgIdx) =
-      ((runTrace r0 (ss0 ++ ext.map Step.network)).getMessageSentAt msgIdx).map (shiftTerm L₀ Δ) at hnet
-    rw [List.map_append, hmap_ext] at hnet
-    rw [hnet, hsent]; rfl
-  · rw [List.map_append, List.map_append, hmap_ext, List.map_singleton] at hexKg
-    exact hexKg
 
 end BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftExplain

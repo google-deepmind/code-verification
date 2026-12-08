@@ -34,8 +34,7 @@ open CryptoVerification.E2E.Record
 
 abbrev BinSessionInv : Session (List (BitVec 8)) → Prop := PureBinCanonSession
 
-theorem encodeVarintAux_length_le (n : Nat) (v : BitVec 64) :
-    (encodeVarintAux n v).length ≤ n := by
+theorem encodeVarintAux_length_le (n : Nat) (v : BitVec 64) : (encodeVarintAux n v).length ≤ n := by
   induction n generalizing v with
   | zero => simp [encodeVarintAux]
   | succ n ih =>
@@ -46,31 +45,25 @@ theorem encodeVarintAux_length_le (n : Nat) (v : BitVec 64) :
       have h := ih (v >>> 7)
       omega
 
-theorem encodeVarint_length_le_10 (v : BitVec 64) :
-    (encodeVarint v).length ≤ 10 :=
-  encodeVarintAux_length_le 10 v
+theorem encodeVarint_length_le_10 (v : BitVec 64) : (encodeVarint v).length ≤ 10 := encodeVarintAux_length_le 10 v
 
-theorem encodeKey_length_le_10 (tag : Nat) (wt : WireType) :
-    (encodeKey tag wt).length ≤ 10 :=
+theorem encodeKey_length_le_10 (tag : Nat) (wt : WireType) : (encodeKey tag wt).length ≤ 10 :=
   encodeVarint_length_le_10 _
 
-theorem lenField_length_le (tag : Nat) (b : List (BitVec 8)) :
-    (lenField tag b).length ≤ b.length + 20 := by
+theorem lenField_length_le (tag : Nat) (b : List (BitVec 8)) : (lenField tag b).length ≤ b.length + 20 := by
   unfold lenField
   have h1 := encodeKey_length_le_10 tag .lengthDelimited
   have h2 := encodeVarint_length_le_10 (BitVec.ofNat 64 b.length)
   simp only [List.length_append]
   omega
 
-theorem bytesField_length_le (tag : Nat) (b : List (BitVec 8)) :
-    (bytesField tag b).length ≤ b.length + 20 := by
+theorem bytesField_length_le (tag : Nat) (b : List (BitVec 8)) : (bytesField tag b).length ≤ b.length + 20 := by
   unfold bytesField
   split_ifs
   · simp
   · exact lenField_length_le tag b
 
-theorem uint32Field_length_le (tag : Nat) (v : BitVec 32) :
-    (uint32Field tag v).length ≤ 20 := by
+theorem uint32Field_length_le (tag : Nat) (v : BitVec 32) : (uint32Field tag v).length ≤ 20 := by
   unfold uint32Field
   split_ifs
   · simp
@@ -79,8 +72,7 @@ theorem uint32Field_length_le (tag : Nat) (v : BitVec 32) :
     simp only [List.length_append]
     omega
 
-theorem uint64Field_length_le (tag : Nat) (v : BitVec 64) :
-    (uint64Field tag v).length ≤ 20 := by
+theorem uint64Field_length_le (tag : Nat) (v : BitVec 64) : (uint64Field tag v).length ≤ 20 := by
   unfold uint64Field
   split_ifs
   · simp
@@ -89,8 +81,7 @@ theorem uint64Field_length_le (tag : Nat) (v : BitVec 64) :
     simp only [List.length_append]
     omega
 
-theorem int32Field_length_le (tag : Nat) (v : BitVec 32) :
-    (int32Field tag v).length ≤ 20 := by
+theorem int32Field_length_le (tag : Nat) (v : BitVec 32) : (int32Field tag v).length ≤ 20 := by
   unfold int32Field
   split_ifs
   · simp
@@ -99,8 +90,7 @@ theorem int32Field_length_le (tag : Nat) (v : BitVec 32) :
     simp only [List.length_append]
     omega
 
-theorem optUint32Field_length_le (tag : Nat) (ov : Option (BitVec 32)) :
-    (optUint32Field tag ov).length ≤ 20 := by
+theorem optUint32Field_length_le (tag : Nat) (ov : Option (BitVec 32)) : (optUint32Field tag ov).length ≤ 20 := by
   rcases ov with _ | v
   · simp [optUint32Field]
   · unfold optUint32Field
@@ -112,8 +102,7 @@ theorem optUint32Field_length_le (tag : Nat) (ov : Option (BitVec 32)) :
 theorem keyToBytes32_length (k : BitVec 256) : (HMAC.keyToBytes32 k).length = 32 := by
   simp [HMAC.keyToBytes32]
 
-theorem encChainKey_length_le (ck : ChainKey) :
-    (encChainKey ck).length ≤ 72 := by
+theorem encChainKey_length_le (ck : ChainKey) : (encChainKey ck).length ≤ 72 := by
   unfold encChainKey
   have h1 := uint32Field_length_le 1 ck.index
   have h2 := bytesField_length_le 2 (HMAC.keyToBytes32 ck.key)
@@ -121,20 +110,17 @@ theorem encChainKey_length_le (ck : ChainKey) :
   simp only [List.length_append]
   omega
 
-theorem lenField_encMessageKey_length_le (mk : MessageKeyGenerator)
-    (hseed : mk.seed.length = 32) :
+theorem lenField_encMessageKey_length_le (mk : MessageKeyGenerator) (hseed : mk.seed.length = 32) :
     (lenField 4 (encMessageKey mk)).length ≤ 92 := by
   have h0 := lenField_length_le 4 (encMessageKey mk)
-  have heq : (encMessageKey mk).length =
-      (uint32Field 1 mk.counter).length + (bytesField 5 mk.seed).length := by
+  have heq : (encMessageKey mk).length = (uint32Field 1 mk.counter).length + (bytesField 5 mk.seed).length := by
     simp [encMessageKey]
   have h1 := uint32Field_length_le 1 mk.counter
   have h2 := bytesField_length_le 5 mk.seed
   rw [hseed] at h2
   omega
 
-theorem flatten_encMessageKeys_length_le (mks : List MessageKeyGenerator)
-    (hseeds : ∀ mk ∈ mks, mk.seed.length = 32) :
+theorem flatten_encMessageKeys_length_le (mks : List MessageKeyGenerator) (hseeds : ∀ mk ∈ mks, mk.seed.length = 32) :
     ((mks.map fun mk => lenField 4 (encMessageKey mk)).flatten).length ≤ 92 * mks.length := by
   induction mks with
   | nil => simp
@@ -144,13 +130,11 @@ theorem flatten_encMessageKeys_length_le (mks : List MessageKeyGenerator)
     simp only [List.map_cons, List.flatten_cons, List.length_append, List.length_cons]
     omega
 
-theorem lenField_encReceiverChain_length_le (c : ReceiverChain)
-    (hmax : c.messageKeys.length ≤ maxMessageKeys)
+theorem lenField_encReceiverChain_length_le (c : ReceiverChain) (hmax : c.messageKeys.length ≤ maxMessageKeys)
     (hseeds : ∀ mk ∈ c.messageKeys, mk.seed.length = 32) :
     (lenField 7 (encReceiverChain c)).length ≤ 184165 := by
   have h0 := lenField_length_le 7 (encReceiverChain c)
-  have heq : (encReceiverChain c).length =
-      (bytesField 1 c.senderRatchetKey.serialize).length +
+  have heq : (encReceiverChain c).length = (bytesField 1 c.senderRatchetKey.serialize).length +
       (msgField 3 (c.chainKey.map encChainKey)).length +
       ((c.messageKeys.map fun mk => lenField 4 (encMessageKey mk)).flatten).length := by
     simp only [encReceiverChain, List.length_append]
@@ -168,8 +152,7 @@ theorem lenField_encReceiverChain_length_le (c : ReceiverChain)
   omega
 
 theorem flatten_encReceiverChains_length_le (cs : List ReceiverChain)
-    (hrc_mk : ∀ c ∈ cs, c.messageKeys.length ≤ maxMessageKeys ∧
-      ∀ mk ∈ c.messageKeys, mk.seed.length = 32) :
+    (hrc_mk : ∀ c ∈ cs, c.messageKeys.length ≤ maxMessageKeys ∧ ∀ mk ∈ c.messageKeys, mk.seed.length = 32) :
     ((cs.map fun c => lenField 7 (encReceiverChain c)).flatten).length ≤ 184165 * cs.length := by
   induction cs with
   | nil => simp
@@ -189,8 +172,7 @@ theorem encodeSession_length_lt_62 (s : Session (List (BitVec 8)))
     (hpq : s.state.pqRatchetState.length < 2 ^ 32) :
     (encSession s).length < 2 ^ 62 := by
   have hMaxChains_val : maxReceiverChains = 5 := rfl
-  have hlen : (encSession s).length =
-      (uint32Field 1 s.state.sessionVersion).length +
+  have hlen : (encSession s).length = (uint32Field 1 s.state.sessionVersion).length +
       (bytesField 2 s.state.localIdentity.serialize).length +
       (bytesField 3 ((s.state.remoteIdentity.map IdentityKey.serialize).getD [])).length +
       (bytesField 4 (HMAC.keyToBytes32 s.state.rootKey)).length +
@@ -222,8 +204,7 @@ theorem encodeSession_length_lt_62 (s : Session (List (BitVec 8)))
     · simp [msgField]
     · dsimp only [Option.map_some, msgField]
       have h0 := lenField_length_le 6 (encSenderChain sc)
-      have heq : (encSenderChain sc).length =
-          (bytesField 1 sc.ratchetKey.publicKey.serialize).length +
+      have heq : (encSenderChain sc).length = (bytesField 1 sc.ratchetKey.publicKey.serialize).length +
           (bytesField 2 sc.ratchetKey.privateKey.bytes.toList).length +
           (lenField 3 (encChainKey sc.chainKey)).length := by
         simp only [encSenderChain, msgField, List.length_append]
@@ -240,8 +221,7 @@ theorem encodeSession_length_lt_62 (s : Session (List (BitVec 8)))
     · simp [msgField]
     · dsimp only [Option.map_some, msgField]
       have h0 := lenField_length_le 9 (encPendingPreKey p)
-      have heq : (encPendingPreKey p).length =
-          (optUint32Field 1 p.preKeyId).length +
+      have heq : (encPendingPreKey p).length = (optUint32Field 1 p.preKeyId).length +
           (bytesField 2 p.baseKey.serialize).length +
           (int32Field 3 p.signedPreKeyId).length +
           (uint64Field 4 p.timestamp).length := by
@@ -274,8 +254,7 @@ theorem encodeRecord_some_length_le (s : Session (List (BitVec 8))) :
     (encodeRecord ⟨some s⟩).length ≤ (encSession s).length + 20 :=
   lenField_length_le 1 (encSession s)
 
-theorem binSessionInv_of_bounds {s : Session (List (BitVec 8))}
-    (hwf : s.Wf)
+theorem binSessionInv_of_bounds {s : Session (List (BitVec 8))} (hwf : s.Wf)
     (hrc_len : s.state.receiverChains.length ≤ maxReceiverChains)
     (hrc_mk : ∀ rc ∈ s.state.receiverChains, rc.messageKeys.length ≤ maxMessageKeys ∧
       ∀ mkg ∈ rc.messageKeys, mkg.seed.length = 32)
@@ -283,11 +262,9 @@ theorem binSessionInv_of_bounds {s : Session (List (BitVec 8))}
     (hkyber : match s.pendingKyberPreKey with | none => True | some pkp => pkp.ciphertext.length < 2 ^ 32)
     (hpq : s.state.pqRatchetState.length < 2 ^ 32) :
     BinSessionInv s :=
-  ⟨hwf, hrc_len, hrc_mk, halice, hkyber, hpq,
-   encodeSession_length_lt_62 s hrc_len hrc_mk halice hkyber hpq⟩
+  ⟨hwf, hrc_len, hrc_mk, halice, hkyber, hpq, encodeSession_length_lt_62 s hrc_len hrc_mk halice hkyber hpq⟩
 
-theorem pureBinCanonSession_of_bounds {s : Session (List (BitVec 8))}
-    (hwf : s.Wf)
+theorem pureBinCanonSession_of_bounds {s : Session (List (BitVec 8))} (hwf : s.Wf)
     (hrc_len : s.state.receiverChains.length ≤ maxReceiverChains)
     (hrc_mk : ∀ rc ∈ s.state.receiverChains, rc.messageKeys.length ≤ maxMessageKeys ∧
       ∀ mkg ∈ rc.messageKeys, mkg.seed.length = 32)

@@ -41,7 +41,7 @@ public meta import ProofLib.Process.FastElf
 
 public section
 
-namespace Carbon.ObjLink
+namespace AtomSep.ObjLink
 
 private theorem dataAtomRealizesBytes_zero_noRelocs (atom : ObjDataAtom) (pl : LinkPlacement)
     (base : BitVec 64) (hrelocs : atom.relocs = []) :
@@ -95,11 +95,11 @@ theorem BssDataAtomInit.of_rwDataAtomInit {atom : ObjDataAtom} {pl : LinkPlaceme
     RWDataAtomInit atom pl ⊢ BssDataAtomInit atom pl :=
   BssDataAtomInit.of_rwDataAtomInit_zero (by simp [hrelocs, hbytes])
 
-end Carbon.ObjLink
+end AtomSep.ObjLink
 
-namespace Carbon.Process
+namespace AtomSep.Process
 
-open Arm64 Arm64.Process Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep.ObjLink
 
 /-! ## 1. 4096-Byte `B4K` (`Quad` $4^6 = 4096$) Pages & $O(1)$-In-Page `pageExtract` -/
 
@@ -576,6 +576,19 @@ structure RegionSummary where
         else true
       ok && ih (drop24Bytes sym))
 
+/-- Fast bounds-only scan of `numEntries` 24-byte `SHT_SYMTAB` entries when `.strtab` is known to
+    end with a NUL byte (`st_name < strSize` guarantees NUL termination for every entry). -/
+@[expose] noncomputable def checkSymtabBounds (strSize : Nat) : Nat → List (BitVec 8) → Bool :=
+  @Nat.rec (fun _ => List (BitVec 8) → Bool)
+    (fun _ => true)
+    (fun _ ih sym =>
+      let ok : Bool :=
+        if (listGetByte sym 4 &&& 0xf) == 2 && listReadU16LE sym 6 != 0 then
+          let stName := listReadU32LE sym 0
+          stName == 0 || decide (stName < strSize)
+        else true
+      ok && ih (drop24Bytes sym))
+
 @[expose] noncomputable def checkSymtabSummary (pages : List B4K) (tail : List (BitVec 8))
     (fileSize eShoff eShentsize eShnum symWin : Nat) : Bool :=
   if eShnum == 0 then
@@ -599,11 +612,15 @@ structure RegionSummary where
       let strSize := listReadU64LE strSh 32
       strType == 3 &&
       decide (strOffset + strSize ≤ fileSize) &&
-      let symStart := shOffset + shInfo * 24
-      let numGlobal := totalEntries - shInfo
-      let symTail := pageDrop pages tail symStart
+      let symTail := pageDrop pages tail shOffset
       let strPages := fastDrop (strOffset / 4096) pages
-      checkSymtabEntries strPages tail (strOffset % 4096) strSize symWin numGlobal symTail
+      let hasEndNul :=
+        strSize == 0 ||
+        ((pageDrop strPages tail (strOffset % 4096 + (strSize - 1))).head? == some 0#8)
+      if hasEndNul then
+        checkSymtabBounds strSize totalEntries symTail
+      else
+        checkSymtabEntries strPages tail (strOffset % 4096) strSize symWin totalEntries symTail
 
 /-- Segment-body-free validator for `ElfImage.parse` over 4096-byte `B4K` `pages` + `tail`. -/
 @[expose] noncomputable def checkElfHeaderSummary (pages : List B4K) (tail : List (BitVec 8))
@@ -757,17 +774,17 @@ private theorem parseProgramHeaderSummary_sound {bytes : List (BitVec 8)} {fileS
         .ok (outRegs, outPhdr, outMax) ∧
       outRegs.map regionToSummary = outSummaries := by
   have hr0 : listReadU32LE ph 0 = listReadU32LE phFull 0 := by
-    rw [hph, Carbon.Pure.listReadU32LE_take phFull (by omega)]
+    rw [hph, AtomSep.Pure.listReadU32LE_take phFull (by omega)]
   have hr4 : listReadU32LE ph 4 = listReadU32LE phFull 4 := by
-    rw [hph, Carbon.Pure.listReadU32LE_take phFull (by omega)]
+    rw [hph, AtomSep.Pure.listReadU32LE_take phFull (by omega)]
   have hr8 : listReadU64LE ph 8 = listReadU64LE phFull 8 := by
-    rw [hph, Carbon.Pure.listReadU64LE_take phFull (by omega)]
+    rw [hph, AtomSep.Pure.listReadU64LE_take phFull (by omega)]
   have hr16 : listReadU64LE ph 16 = listReadU64LE phFull 16 := by
-    rw [hph, Carbon.Pure.listReadU64LE_take phFull (by omega)]
+    rw [hph, AtomSep.Pure.listReadU64LE_take phFull (by omega)]
   have hr32 : listReadU64LE ph 32 = listReadU64LE phFull 32 := by
-    rw [hph, Carbon.Pure.listReadU64LE_take phFull (by omega)]
+    rw [hph, AtomSep.Pure.listReadU64LE_take phFull (by omega)]
   have hr40 : listReadU64LE ph 40 = listReadU64LE phFull 40 := by
-    rw [hph, Carbon.Pure.listReadU64LE_take phFull (by omega)]
+    rw [hph, AtomSep.Pure.listReadU64LE_take phFull (by omega)]
   unfold parseProgramHeaderSummary at hsum
   unfold parseProgramHeader
   dsimp only at hsum ⊢
@@ -1001,12 +1018,12 @@ private theorem findSymtabShdr_take :
   | n + 1, shFull => by
     unfold findSymtabShdr
     have hm : 64 ≤ (n + 1) * 64 := by omega
-    rw [Carbon.Pure.listReadU32LE_take shFull (by omega : 4 + 4 ≤ (n + 1) * 64),
-        Carbon.Pure.listReadU64LE_take shFull (by omega : 24 + 8 ≤ (n + 1) * 64),
-        Carbon.Pure.listReadU64LE_take shFull (by omega : 32 + 8 ≤ (n + 1) * 64),
-        Carbon.Pure.listReadU32LE_take shFull (by omega : 40 + 4 ≤ (n + 1) * 64),
-        Carbon.Pure.listReadU32LE_take shFull (by omega : 44 + 4 ≤ (n + 1) * 64),
-        Carbon.Pure.listReadU64LE_take shFull (by omega : 56 + 8 ≤ (n + 1) * 64)]
+    rw [AtomSep.Pure.listReadU32LE_take shFull (by omega : 4 + 4 ≤ (n + 1) * 64),
+        AtomSep.Pure.listReadU64LE_take shFull (by omega : 24 + 8 ≤ (n + 1) * 64),
+        AtomSep.Pure.listReadU64LE_take shFull (by omega : 32 + 8 ≤ (n + 1) * 64),
+        AtomSep.Pure.listReadU32LE_take shFull (by omega : 40 + 4 ≤ (n + 1) * 64),
+        AtomSep.Pure.listReadU32LE_take shFull (by omega : 44 + 4 ≤ (n + 1) * 64),
+        AtomSep.Pure.listReadU64LE_take shFull (by omega : 56 + 8 ≤ (n + 1) * 64)]
     split
     · rfl
     · have hdrop : (shFull.take ((n + 1) * 64)).drop 64 = (shFull.drop 64).take (n * 64) := by
@@ -1063,6 +1080,130 @@ private theorem checkSymtabEntries_sound {strPages : List B4K} {tail bytes : Lis
       · simp only [hc2, ↓reduceIte, Bool.true_and] at h ⊢
         exact checkSymtabEntries_sound htail hstr_eq hstr_off n (symFull.drop 24) acc h
 
+private theorem readStrtabCString_isSome_of_last_zero_sc :
+    ∀ (rem : Nat) (bs : List (BitVec 8)) (acc : List Char),
+      0 < rem →
+      (bs.drop (rem - 1)).head? = some 0#8 →
+      ∃ s, readStrtabCString rem bs acc = some s
+  | 0, _, _, hpos, _ => by omega
+  | 1, [], _, _, hlast => by simp at hlast
+  | 1, b :: _, acc, _, hlast => by
+    simp only [Nat.sub_self, List.drop_zero, List.head?_cons, Option.some.injEq] at hlast
+    subst hlast
+    exact ⟨String.ofList acc.reverse, by simp [readStrtabCString]⟩
+  | rem + 2, [], _, _, hlast => by simp at hlast
+  | rem + 2, b :: bs, acc, _, hlast => by
+    unfold readStrtabCString
+    by_cases hb : (b == 0#8) = true
+    · simp only [hb, ↓reduceIte]
+      exact ⟨String.ofList acc.reverse, rfl⟩
+    · simp only [hb]
+      have hlast' : (bs.drop ((rem + 1) - 1)).head? = some 0#8 := by
+        simpa [Nat.add_sub_cancel] using hlast
+      exact readStrtabCString_isSome_of_last_zero_sc (rem + 1) bs (Char.ofNat b.toNat :: acc)
+        (by omega) hlast'
+
+private theorem checkSymtabBounds_sound {strtab : List (BitVec 8)} {strSize : Nat}
+    (hstr : (strSize == 0 || (strtab.drop (strSize - 1)).head? == some 0#8) = true) :
+    ∀ (n : Nat) (symFull : List (BitVec 8)) (acc : List (String × BitVec 64)),
+      checkSymtabBounds strSize n symFull = true →
+      ∃ syms, parseSymtabEntries strtab strSize n symFull acc = .ok syms
+  | 0, _, acc, _ => ⟨acc.reverse, rfl⟩
+  | n + 1, symFull, acc, h => by
+    change
+      ((if (listGetByte symFull 4 &&& 0xf) == 2 && listReadU16LE symFull 6 != 0 then
+          let stName := listReadU32LE symFull 0
+          stName == 0 || decide (stName < strSize)
+        else true) &&
+       checkSymtabBounds strSize n (drop24Bytes symFull)) = true at h
+    rw [drop24Bytes_eq] at h
+    unfold parseSymtabEntries
+    dsimp only at h ⊢
+    cases hc1 : (listGetByte symFull 4 &&& 0xf == 2 && listReadU16LE symFull 6 != 0)
+    · simp only [hc1, Bool.false_eq_true, ↓reduceIte, Bool.true_and] at h ⊢
+      exact checkSymtabBounds_sound hstr n (symFull.drop 24) acc h
+    · simp only [hc1, ↓reduceIte] at h ⊢
+      cases hc2 : (listReadU32LE symFull 0 == 0)
+      · simp only [hc2, Bool.false_eq_true, Bool.false_or, ↓reduceIte, Bool.and_eq_true,
+          decide_eq_true_eq] at h ⊢
+        obtain ⟨hst_lt, hrest⟩ := h
+        have hnot_ge : ¬ (listReadU32LE symFull 0 ≥ strSize) := by omega
+        simp only [hnot_ge, ↓reduceIte]
+        have hsz_nz : (strSize == 0) = false := by rw [beq_eq_false_iff_ne]; omega
+        have hlast0 : (strtab.drop (strSize - 1)).head? = some 0#8 := by
+          simp only [hsz_nz, Bool.false_or, beq_iff_eq] at hstr
+          exact hstr
+        have hdrop_eq : ((strtab.drop (listReadU32LE symFull 0)).drop
+            ((strSize - listReadU32LE symFull 0) - 1)).head? = some 0#8 := by
+          rw [List.drop_drop,
+            show listReadU32LE symFull 0 + (strSize - listReadU32LE symFull 0 - 1) = strSize - 1 by omega]
+          exact hlast0
+        obtain ⟨name, hname⟩ := readStrtabCString_isSome_of_last_zero_sc
+          (strSize - listReadU32LE symFull 0) (strtab.drop (listReadU32LE symFull 0)) []
+          (by omega) hdrop_eq
+        rw [hname]
+        exact checkSymtabBounds_sound hstr n (symFull.drop 24)
+          ((name, BitVec.ofNat 64 (listReadU64LE symFull 8)) :: acc) hrest
+      · simp only [hc2, Bool.true_or, ↓reduceIte, Bool.true_and] at h ⊢
+        exact checkSymtabBounds_sound hstr n (symFull.drop 24) acc h
+
+private theorem checkSymtabBounds_add (strSize : Nat) :
+    ∀ (a b : Nat) (symFull : List (BitVec 8)),
+      checkSymtabBounds strSize (a + b) symFull = true →
+      checkSymtabBounds strSize a symFull = true ∧
+      checkSymtabBounds strSize b (symFull.drop (a * 24)) = true
+  | 0, _, _, h => ⟨rfl, by simpa using h⟩
+  | a + 1, b, symFull, h => by
+    have h1 :
+        ((if (listGetByte symFull 4 &&& 0xf) == 2 && listReadU16LE symFull 6 != 0 then
+            let stName := listReadU32LE symFull 0
+            stName == 0 || decide (stName < strSize)
+          else true) &&
+         checkSymtabBounds strSize (a + b) (drop24Bytes symFull)) = true := by
+      have heq : a + 1 + b = (a + b) + 1 := by omega
+      rw [heq] at h
+      exact h
+    rw [drop24Bytes_eq, Bool.and_eq_true] at h1
+    have ⟨ha, hb⟩ := checkSymtabBounds_add strSize a b (symFull.drop 24) h1.2
+    have hdrop : (symFull.drop 24).drop (a * 24) = symFull.drop ((a + 1) * 24) := by
+      rw [List.drop_drop]; congr 1; omega
+    refine ⟨?_, hdrop ▸ hb⟩
+    change ((if _ then _ else _) && checkSymtabBounds strSize a (drop24Bytes symFull)) = true
+    rw [drop24Bytes_eq, Bool.and_eq_true]
+    exact ⟨h1.1, ha⟩
+
+private theorem checkSymtabEntries_add (strPages : List B4K) (tail : List (BitVec 8))
+    (strRem strSize symWin : Nat) :
+    ∀ (a b : Nat) (symFull : List (BitVec 8)),
+      checkSymtabEntries strPages tail strRem strSize symWin (a + b) symFull = true →
+      checkSymtabEntries strPages tail strRem strSize symWin a symFull = true ∧
+      checkSymtabEntries strPages tail strRem strSize symWin b (symFull.drop (a * 24)) = true
+  | 0, _, _, h => ⟨rfl, by simpa using h⟩
+  | a + 1, b, symFull, h => by
+    have h1 :
+        ((if (listGetByte symFull 4 &&& 0xf) == 2 && listReadU16LE symFull 6 != 0 then
+            let stName := listReadU32LE symFull 0
+            if stName == 0 then true
+            else
+              decide (stName < strSize) &&
+              (let w := Nat.min symWin (strSize - stName)
+               fastHasNul w (pageDrop strPages tail (strRem + stName)))
+          else true) &&
+         checkSymtabEntries strPages tail strRem strSize symWin (a + b) (drop24Bytes symFull)) = true := by
+      have heq : a + 1 + b = (a + b) + 1 := by omega
+      rw [heq] at h
+      exact h
+    rw [drop24Bytes_eq, Bool.and_eq_true] at h1
+    have ⟨ha, hb⟩ :=
+      checkSymtabEntries_add strPages tail strRem strSize symWin a b (symFull.drop 24) h1.2
+    have hdrop : (symFull.drop 24).drop (a * 24) = symFull.drop ((a + 1) * 24) := by
+      rw [List.drop_drop]; congr 1; omega
+    refine ⟨?_, hdrop ▸ hb⟩
+    change ((if _ then _ else _) &&
+      checkSymtabEntries strPages tail strRem strSize symWin a (drop24Bytes symFull)) = true
+    rw [drop24Bytes_eq, Bool.and_eq_true]
+    exact ⟨h1.1, ha⟩
+
 private theorem checkSymtabSummary_sound {pages : List B4K} {tail bytes : List (BitVec 8)}
     {fileSize eShoff eShentsize eShnum symWin : Nat}
     (helf : bytes = flattenPages pages tail)
@@ -1107,13 +1248,13 @@ private theorem checkSymtabSummary_sound {pages : List B4K} {tail bytes : List (
       let strShFull := (bytes.drop eShoff).drop (shLink * 64)
       have hstr4 : listReadU32LE (((bytes.drop eShoff).take (eShnum * 64)).drop (shLink * 64)) 4 =
           listReadU32LE strShFull 4 := by
-        rw [hstr_drop, Carbon.Pure.listReadU32LE_take strShFull (by omega)]
+        rw [hstr_drop, AtomSep.Pure.listReadU32LE_take strShFull (by omega)]
       have hstr24 : listReadU64LE (((bytes.drop eShoff).take (eShnum * 64)).drop (shLink * 64)) 24 =
           listReadU64LE strShFull 24 := by
-        rw [hstr_drop, Carbon.Pure.listReadU64LE_take strShFull (by omega)]
+        rw [hstr_drop, AtomSep.Pure.listReadU64LE_take strShFull (by omega)]
       have hstr32 : listReadU64LE (((bytes.drop eShoff).take (eShnum * 64)).drop (shLink * 64)) 32 =
           listReadU64LE strShFull 32 := by
-        rw [hstr_drop, Carbon.Pure.listReadU64LE_take strShFull (by omega)]
+        rw [hstr_drop, AtomSep.Pure.listReadU64LE_take strShFull (by omega)]
       rw [hstr4] at hstr_ty
       rw [hstr24, hstr32] at hstr_fit hentries
       dsimp only [strShFull] at hstr_ty hstr_fit hentries
@@ -1127,8 +1268,7 @@ private theorem checkSymtabSummary_sound {pages : List B4K} {tail bytes : List (
       have hn7 : ¬ (listReadU64LE ((bytes.drop eShoff).drop (shLink * 64)) 24 +
           listReadU64LE ((bytes.drop eShoff).drop (shLink * 64)) 32 > fileSize) := by omega
       simp only [hn1, hn2, hn3, hn4, hn5, hn6, hn7, Bool.false_eq_true, ↓reduceIte]
-      have hsym_eq : pageDrop pages tail (shOffset + shInfo * 24) =
-          bytes.drop (shOffset + shInfo * 24) := by
+      have hsym_eq : pageDrop pages tail shOffset = bytes.drop shOffset := by
         rw [pageDrop_eq htail, ← helf]
       rw [hsym_eq, fastDrop_eq] at hentries
       have hstr_q_le :
@@ -1140,8 +1280,54 @@ private theorem checkSymtabSummary_sound {pages : List B4K} {tail bytes : List (
           bytes.drop
             ((listReadU64LE ((bytes.drop eShoff).drop (shLink * 64)) 24 / 4096) * 4096) :=
         (flattenPages_drop_mul _ pages tail hstr_q_le).symm.trans (congrArg (List.drop _) helf.symm)
-      exact checkSymtabEntries_sound htail hstr_pages (by omega)
-        (shSize / 24 - shInfo) (bytes.drop (shOffset + shInfo * 24)) [] hentries
+      have htot : shInfo + (shSize / 24 - shInfo) = shSize / 24 := by omega
+      split at hentries
+      · rename_i hnul
+        have hstr :
+            (listReadU64LE ((bytes.drop eShoff).drop (shLink * 64)) 32 == 0 ||
+             ((bytes.drop (listReadU64LE ((bytes.drop eShoff).drop (shLink * 64)) 24)).drop
+               (listReadU64LE ((bytes.drop eShoff).drop (shLink * 64)) 32 - 1)).head? == some 0#8) = true := by
+          have hpd :
+              pageDrop (pages.drop (listReadU64LE ((bytes.drop eShoff).drop (shLink * 64)) 24 / 4096)) tail
+                (listReadU64LE ((bytes.drop eShoff).drop (shLink * 64)) 24 % 4096 +
+                  (listReadU64LE ((bytes.drop eShoff).drop (shLink * 64)) 32 - 1)) =
+              (bytes.drop (listReadU64LE ((bytes.drop eShoff).drop (shLink * 64)) 24)).drop
+                (listReadU64LE ((bytes.drop eShoff).drop (shLink * 64)) 32 - 1) := by
+            rw [pageDrop_eq htail, hstr_pages, List.drop_drop, List.drop_drop, List.drop_drop]
+            exact congrArg (List.drop · bytes) (by omega)
+          rw [hpd] at hnul
+          exact hnul
+        rw [← htot] at hentries
+        have ⟨hloc, hglob⟩ := checkSymtabBounds_add _ shInfo (shSize / 24 - shInfo)
+          (bytes.drop shOffset) hentries
+        have hdrop_sh : (bytes.drop shOffset).drop (shInfo * 24) =
+            bytes.drop (shOffset + shInfo * 24) := List.drop_drop
+        have hdrop_link : (bytes.drop eShoff).drop (shLink * 64) =
+            bytes.drop (eShoff + shLink * 64) := List.drop_drop
+        rw [hdrop_sh] at hglob
+        rw [hdrop_link] at hstr hloc hglob
+        obtain ⟨gsyms, hg⟩ := checkSymtabBounds_sound hstr (shSize / 24 - shInfo)
+          (bytes.drop (shOffset + shInfo * 24)) [] hglob
+        obtain ⟨lsyms, hl⟩ := checkSymtabBounds_sound hstr shInfo (bytes.drop shOffset) [] hloc
+        exact ⟨gsyms ++ filterUnambiguousSymbols lsyms, by rw [hdrop_link, hg, hl]; rfl⟩
+      · rw [← htot] at hentries
+        have ⟨hloc, hglob⟩ := checkSymtabEntries_add _ tail _ _ symWin shInfo (shSize / 24 - shInfo)
+          (bytes.drop shOffset) hentries
+        have hdrop_sh : (bytes.drop shOffset).drop (shInfo * 24) =
+            bytes.drop (shOffset + shInfo * 24) := List.drop_drop
+        have hdrop_link : (bytes.drop eShoff).drop (shLink * 64) =
+            bytes.drop (eShoff + shLink * 64) := List.drop_drop
+        rw [hdrop_sh] at hglob
+        rw [hdrop_link] at hstr_pages hloc hglob
+        obtain ⟨gsyms, hg⟩ := checkSymtabEntries_sound
+          (strOffset := listReadU64LE (bytes.drop (eShoff + shLink * 64)) 24)
+          htail hstr_pages (by omega)
+          (shSize / 24 - shInfo) (bytes.drop (shOffset + shInfo * 24)) [] hglob
+        obtain ⟨lsyms, hl⟩ := checkSymtabEntries_sound
+          (strOffset := listReadU64LE (bytes.drop (eShoff + shLink * 64)) 24)
+          htail hstr_pages (by omega)
+          shInfo (bytes.drop shOffset) [] hloc
+        exact ⟨gsyms ++ filterUnambiguousSymbols lsyms, by rw [hdrop_link, hg, hl]; rfl⟩
   · simp only [↓reduceIte]
     exact ⟨[], rfl⟩
 
@@ -1170,22 +1356,22 @@ theorem checkElfHeaderSummary_sound
   have hhdr64 : pageExtract pages tail 0 64 = elfBytes.take 64 := by
     rw [← pageExtract_eq_drop_take htail_le 0 64, ← helf, List.drop_zero]
   rw [hhdr64] at hhdr_rest
-  rw [Carbon.Pure.listGetByte_take elfBytes (by omega : 0 + 1 ≤ 64),
-      Carbon.Pure.listGetByte_take elfBytes (by omega : 1 + 1 ≤ 64),
-      Carbon.Pure.listGetByte_take elfBytes (by omega : 2 + 1 ≤ 64),
-      Carbon.Pure.listGetByte_take elfBytes (by omega : 3 + 1 ≤ 64),
-      Carbon.Pure.listGetByte_take elfBytes (by omega : 4 + 1 ≤ 64),
-      Carbon.Pure.listGetByte_take elfBytes (by omega : 5 + 1 ≤ 64),
-      Carbon.Pure.listGetByte_take elfBytes (by omega : 6 + 1 ≤ 64),
-      Carbon.Pure.listReadU16LE_take elfBytes (by omega : 16 + 2 ≤ 64),
-      Carbon.Pure.listReadU16LE_take elfBytes (by omega : 18 + 2 ≤ 64),
-      Carbon.Pure.listReadU64LE_take elfBytes (by omega : 24 + 8 ≤ 64),
-      Carbon.Pure.listReadU64LE_take elfBytes (by omega : 32 + 8 ≤ 64),
-      Carbon.Pure.listReadU64LE_take elfBytes (by omega : 40 + 8 ≤ 64),
-      Carbon.Pure.listReadU16LE_take elfBytes (by omega : 54 + 2 ≤ 64),
-      Carbon.Pure.listReadU16LE_take elfBytes (by omega : 56 + 2 ≤ 64),
-      Carbon.Pure.listReadU16LE_take elfBytes (by omega : 58 + 2 ≤ 64),
-      Carbon.Pure.listReadU16LE_take elfBytes (by omega : 60 + 2 ≤ 64)] at hhdr_rest
+  rw [AtomSep.Pure.listGetByte_take elfBytes (by omega : 0 + 1 ≤ 64),
+      AtomSep.Pure.listGetByte_take elfBytes (by omega : 1 + 1 ≤ 64),
+      AtomSep.Pure.listGetByte_take elfBytes (by omega : 2 + 1 ≤ 64),
+      AtomSep.Pure.listGetByte_take elfBytes (by omega : 3 + 1 ≤ 64),
+      AtomSep.Pure.listGetByte_take elfBytes (by omega : 4 + 1 ≤ 64),
+      AtomSep.Pure.listGetByte_take elfBytes (by omega : 5 + 1 ≤ 64),
+      AtomSep.Pure.listGetByte_take elfBytes (by omega : 6 + 1 ≤ 64),
+      AtomSep.Pure.listReadU16LE_take elfBytes (by omega : 16 + 2 ≤ 64),
+      AtomSep.Pure.listReadU16LE_take elfBytes (by omega : 18 + 2 ≤ 64),
+      AtomSep.Pure.listReadU64LE_take elfBytes (by omega : 24 + 8 ≤ 64),
+      AtomSep.Pure.listReadU64LE_take elfBytes (by omega : 32 + 8 ≤ 64),
+      AtomSep.Pure.listReadU64LE_take elfBytes (by omega : 40 + 8 ≤ 64),
+      AtomSep.Pure.listReadU16LE_take elfBytes (by omega : 54 + 2 ≤ 64),
+      AtomSep.Pure.listReadU16LE_take elfBytes (by omega : 56 + 2 ≤ 64),
+      AtomSep.Pure.listReadU16LE_take elfBytes (by omega : 58 + 2 ≤ 64),
+      AtomSep.Pure.listReadU16LE_take elfBytes (by omega : 60 + 2 ≤ 64)] at hhdr_rest
   rcases hhdr_rest with ⟨hb0, hb1, hb2, hb3, hb4, hb5, hb6, hty, hmach, hphent, hphnz,
     hphfit, hrest⟩
   simp only [beq_iff_eq, bne_iff_ne] at hb0 hb1 hb2 hb3 hb4 hb5 hb6 hty hmach hphent hphnz
@@ -1843,110 +2029,6 @@ theorem world_init_with_sigs_of_carve_static {elfBytes : List (BitVec 8)} {img :
   rw [world_init_with_sigs_rearrange]
   exact Entails.rfl
 
-private theorem world_init_with_oracle_group
-    (A1 A2 A3 A4 A5 A6 A7 A8 A8b A8c A8o A8q A9 A10 A11 M A13 A14 : SepProp) :
-    (A1 ∗ A2 ∗ A3 ∗ A4 ∗ A5 ∗ A6 ∗ A7 ∗ A8 ∗ A8b ∗ A8c ∗ A8o ∗ A8q ∗ A9 ∗ A10 ∗ A11 ∗ M ∗ A13 ∗ A14) =
-      ((A1 ∗ A2 ∗ A3 ∗ A4 ∗ A5 ∗ A6 ∗ A7 ∗ A8 ∗ A8b ∗ A8c ∗ A8o ∗ A8q ∗ A9 ∗ A10 ∗ A11) ∗
-        (M ∗ (A13 ∗ A14))) := by
-  ac_rfl
-
-private theorem world_init_with_oracle_rearrange
-    (A1 A2 A3 A4 A5 A6 A7 A8 A8b A8c A8o A8q A9 A10 A11 L W A13 A14 : SepProp) :
-    ((A1 ∗ A2 ∗ A3 ∗ A4 ∗ A5 ∗ A6 ∗ A7 ∗ A8 ∗ A8b ∗ A8c ∗ A8o ∗ A8q ∗ A9 ∗ A10 ∗ A11) ∗
-      ((L ∗ W) ∗ (A13 ∗ A14))) =
-      (L ∗ A4 ∗ A14 ∗ A13 ∗ W ∗ A5 ∗ A6 ∗ A7 ∗ A8 ∗ A8b ∗ A8c ∗ A8o ∗ A8q ∗ A1 ∗ A2 ∗ A3 ∗ A9 ∗ A10 ∗ A11) := by
-  ac_rfl
-
-/-- Generic `fullStateWorldAt g s0` initialization combining `loadState_world_init_with_oracle_at`
-    with any static lower-memory carving proof `hcarve`, retaining
-    `oracleOwn .full inputs.init.oracle ∗ oracleIdxOwn 0`. -/
-theorem world_init_with_oracle_of_carve_static_at (g : VaGranularity)
-    {elfBytes : List (BitVec 8)} {img : ElfImage}
-    {inputs : ProcessInputs} {s0 : State}
-    {LoadedCtx WritableInit : SepProp}
-    {entry phdrVaddr : BitVec 64} {ePhnum : Nat}
-    (hcarve : ElfImage.parse elfBytes = .ok img → img.loadState inputs = .ok s0 →
-      memPool s0.mem (fun a => decide (a.toNat < STACK_BASE_MIN)) ⊢
-        |==> (LoadedCtx ∗ WritableInit))
-    (hparse : ElfImage.parse elfBytes = .ok img)
-    (hentry : img.entry = entry)
-    (hphdr : img.phdrVaddr = phdrVaddr)
-    (hphent : img.phent = 56)
-    (hphnum : img.phnum = ePhnum)
-    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hvalid : inputs.Valid)
-    (hload : img.loadState inputs = .ok s0) :
-    fullStateWorldAt g s0 ⊢
-      |==> (LoadedCtx ∗
-            regsOwn (initMachineRegs s0.sp) ∗
-            ExecveStackLayout s0.sp inputs phdrVaddr 56 ePhnum entry ∗
-            StackBelow s0.sp (s0.sp.toNat - execveStackBaseNat inputs) ∗
-            WritableInit ∗
-            tpidrOwn .full 0#64 ∗
-            brkOwn img.brkStart img.brkStart ∗
-            physMem inputs.init.physMemAvail ∗
-            fdCredit (FsState.maxOpenFds - 3) ∗
-            vaSlotsAt g g.initSupply ∗
-            sigAltStackOwn {} ∗
-            oracleOwn .full inputs.init.oracle ∗
-            oracleIdxOwn 0 ∗
-            stdinStream inputs.stdin ∗
-            fdOwn 1#64 .full stdioOutFdEntry ∗
-            fdOwn 2#64 .full stdioOutFdEntry ∗
-            stdoutStream [] ∗
-            stderrStream [] ∗
-            fsEntries .full (initFsState inputs).entries) := by
-  have hinit := loadState_world_init_with_oracle_at g hvalid hbrk hload
-  rw [hphdr, hphent, hphnum, hentry] at hinit
-  refine Entails.trans hinit (bupd_bind ?_)
-  rw [world_init_with_oracle_group]
-  refine Entails.trans (bupd_frame_mid_local (hcarve hparse hload)) ?_
-  rw [world_init_with_oracle_rearrange]
-  exact Entails.rfl
-
-/-- Generic `fullStateWorld s0` initialization combining `loadState_world_init_with_oracle` with
-    any static lower-memory carving proof `hcarve`, retaining
-    `oracleOwn .full inputs.init.oracle ∗ oracleIdxOwn 0`. -/
-theorem world_init_with_oracle_of_carve_static {elfBytes : List (BitVec 8)} {img : ElfImage}
-    {inputs : ProcessInputs} {s0 : State}
-    {LoadedCtx WritableInit : SepProp}
-    {entry phdrVaddr : BitVec 64} {ePhnum : Nat}
-    (hcarve : ElfImage.parse elfBytes = .ok img → img.loadState inputs = .ok s0 →
-      memPool s0.mem (fun a => decide (a.toNat < STACK_BASE_MIN)) ⊢
-        |==> (LoadedCtx ∗ WritableInit))
-    (hparse : ElfImage.parse elfBytes = .ok img)
-    (hentry : img.entry = entry)
-    (hphdr : img.phdrVaddr = phdrVaddr)
-    (hphent : img.phent = 56)
-    (hphnum : img.phnum = ePhnum)
-    (hbrk : img.brkStart.toNat ≤ STACK_BASE_MIN)
-    (hvalid : inputs.Valid)
-    (hload : img.loadState inputs = .ok s0) :
-    fullStateWorld s0 ⊢
-      |==> (LoadedCtx ∗
-            regsOwn (initMachineRegs s0.sp) ∗
-            ExecveStackLayout s0.sp inputs phdrVaddr 56 ePhnum entry ∗
-            StackBelow s0.sp (s0.sp.toNat - execveStackBaseNat inputs) ∗
-            WritableInit ∗
-            tpidrOwn .full 0#64 ∗
-            brkOwn img.brkStart img.brkStart ∗
-            physMem inputs.init.physMemAvail ∗
-            fdCredit (FsState.maxOpenFds - 3) ∗
-            vaSlots 3998 ∗
-            sigAltStackOwn {} ∗
-            oracleOwn .full inputs.init.oracle ∗
-            oracleIdxOwn 0 ∗
-            stdinStream inputs.stdin ∗
-            fdOwn 1#64 .full stdioOutFdEntry ∗
-            fdOwn 2#64 .full stdioOutFdEntry ∗
-            stdoutStream [] ∗
-            stderrStream [] ∗
-            fsEntries .full (initFsState inputs).entries) := by
-  simpa only [fullStateWorldAt_gib64, vaSlotsAt_gib64,
-    show VaGranularity.gib64.initSupply = 3998 from rfl] using
-    world_init_with_oracle_of_carve_static_at .gib64 hcarve hparse hentry hphdr hphent hphnum
-      hbrk hvalid hload
-
 /-- Boolean scan checking that none of the `n` 56-byte program headers in `phdrBytes` has
     `p_type == 7` (`PT_TLS`). -/
 @[expose] def checkNoPtTls (phdrBytes : List (BitVec 8)) : Nat → Bool
@@ -2065,14 +2147,14 @@ theorem hdr_eq_of_pageExtract_dec {elfBytes hdrBytes : List (BitVec 8)}
     hdrBytes = elfBytes.take len := by
   simpa only [List.drop_zero] using slice_eq_of_pageExtract_dec helf htail_len hlast hbeq
 
-end Carbon.Process
+end AtomSep.Process
 end
 
 /-! ## 4. Spatial Extraction Tactics & `elab_static_carve` Command Elaborator -/
 
 public meta section
 
-namespace Carbon.Process
+namespace AtomSep.Process
 
 open Lean Meta Elab Tactic Command
 
@@ -2098,47 +2180,47 @@ private inductive SpatialLeafKey where
 
 private def isAtomicSpatialLeaf (e : Expr) : Bool :=
   match e.getAppFn.constName? with
-  | some ``Carbon.ObjLink.CodeAtomLoaded
-  | some ``Carbon.ObjLink.RODataAtomLoaded
-  | some ``Carbon.ObjLink.GotSlotFrozen
-  | some ``Carbon.ObjLink.VeneerLoaded
-  | some ``Carbon.ObjLink.RWDataAtomInit
-  | some ``Carbon.ObjLink.BssDataAtomInit
-  | some ``Carbon.ptsTo
-  | some ``Carbon.ptsToUninit
-  | some ``Carbon.protNoneRange
-  | some ``Carbon.anonRange
-  | some ``Carbon.codeAt
-  | some ``Carbon.regsOwn
-  | some ``Carbon.tpidrOwn
-  | some ``Carbon.brkOwn
-  | some ``Carbon.physMem
-  | some ``Carbon.fdCredit
-  | some ``Carbon.vaSlots
-  | some ``Carbon.vaSlotsAt
-  | some ``Carbon.vmaToken
-  | some ``Carbon.vmaTokenAt
-  | some ``Carbon.sigActionsOwn
-  | some ``Carbon.sigAltStackOwn
-  | some ``Carbon.sigMaskOwn
-  | some ``Carbon.sigPendingOwn
-  | some ``Carbon.exclFuel
-  | some ``Carbon.stdinStream
-  | some ``Carbon.stdoutStream
-  | some ``Carbon.stderrStream
-  | some ``Carbon.fdOwn
-  | some ``Carbon.fsEntries
-  | some ``Carbon.StackBelow
-  | some ``Carbon.Process.ExecveStackLayout
-  | some ``Carbon.pure
-  | some ``Carbon.pers
-  | some ``Carbon.bupd
-  | some ``Carbon.sepExists
-  | some ``Carbon.sepForall
-  | some ``Carbon.sepOr
-  | some ``Carbon.sepAnd
-  | some ``Carbon.sepImp
-  | some ``Carbon.memPool => true
+  | some ``AtomSep.ObjLink.CodeAtomLoaded
+  | some ``AtomSep.ObjLink.RODataAtomLoaded
+  | some ``AtomSep.ObjLink.GotSlotFrozen
+  | some ``AtomSep.ObjLink.VeneerLoaded
+  | some ``AtomSep.ObjLink.RWDataAtomInit
+  | some ``AtomSep.ObjLink.BssDataAtomInit
+  | some ``AtomSep.ptsTo
+  | some ``AtomSep.ptsToUninit
+  | some ``AtomSep.protNoneRange
+  | some ``AtomSep.anonRange
+  | some ``AtomSep.codeAt
+  | some ``AtomSep.regsOwn
+  | some ``AtomSep.tpidrOwn
+  | some ``AtomSep.brkOwn
+  | some ``AtomSep.physMem
+  | some ``AtomSep.fdCredit
+  | some ``AtomSep.vaSlots
+  | some ``AtomSep.vaSlotsAt
+  | some ``AtomSep.vmaToken
+  | some ``AtomSep.vmaTokenAt
+  | some ``AtomSep.sigActionsOwn
+  | some ``AtomSep.sigAltStackOwn
+  | some ``AtomSep.sigMaskOwn
+  | some ``AtomSep.sigPendingOwn
+  | some ``AtomSep.exclFuel
+  | some ``AtomSep.stdinStream
+  | some ``AtomSep.stdoutStream
+  | some ``AtomSep.stderrStream
+  | some ``AtomSep.fdOwn
+  | some ``AtomSep.fsEntries
+  | some ``AtomSep.StackBelow
+  | some ``AtomSep.Process.ExecveStackLayout
+  | some ``AtomSep.pure
+  | some ``AtomSep.pers
+  | some ``AtomSep.bupd
+  | some ``AtomSep.sepExists
+  | some ``AtomSep.sepForall
+  | some ``AtomSep.sepOr
+  | some ``AtomSep.sepAnd
+  | some ``AtomSep.sepImp
+  | some ``AtomSep.memPool => true
   | _ => false
 
 private def evalNatFast? (e : Expr) : MetaM (Option Nat) := do
@@ -2159,8 +2241,8 @@ private def evalBv64Fast? (e : Expr) : MetaM (Option Nat) := do
   return ew.rawNatLit?
 
 private def decodeAtomIdFast? (e : Expr) : MetaM (Option (String × Nat)) := do
-  let ew ← if e.isAppOfArity ``Carbon.ObjLink.AtomId.mk 2 then Pure.pure e else whnf e
-  if ew.isAppOfArity ``Carbon.ObjLink.AtomId.mk 2 then
+  let ew ← if e.isAppOfArity ``AtomSep.ObjLink.AtomId.mk 2 then Pure.pure e else whnf e
+  if ew.isAppOfArity ``AtomSep.ObjLink.AtomId.mk 2 then
     let uE ← whnf ew.appFn!.appArg!
     if let .lit (.strVal u) := uE then
       if let some idx ← evalNatFast? ew.appArg! then
@@ -2171,65 +2253,65 @@ private def spatialLeafKey (e : Expr) : MetaM SpatialLeafKey := do
   let fn := e.getAppFn
   let args := e.getAppArgs
   match fn.constName? with
-  | some ``Carbon.ObjLink.CodeAtomLoaded =>
+  | some ``AtomSep.ObjLink.CodeAtomLoaded =>
     if h : 0 < args.size then
       if let some (u, idx) ← decodeAtomIdFast?
-          (mkApp (mkConst ``Carbon.ObjLink.CodeAtom.id) args[0]) then
+          (mkApp (mkConst ``AtomSep.ObjLink.CodeAtom.id) args[0]) then
         return .codeAtomId u idx
       if let some n := args[0].getAppFn.constName? then
-        if n != ``Carbon.ObjLink.CodeAtom.mk then
+        if n != ``AtomSep.ObjLink.CodeAtom.mk then
           return .codeAtom n
-    return .otherHead ``Carbon.ObjLink.CodeAtomLoaded
-  | some ``Carbon.ObjLink.RODataAtomLoaded =>
+    return .otherHead ``AtomSep.ObjLink.CodeAtomLoaded
+  | some ``AtomSep.ObjLink.RODataAtomLoaded =>
     if h : 0 < args.size then
       if let some (u, idx) ← decodeAtomIdFast?
-          (mkApp (mkConst ``Carbon.ObjLink.ObjDataAtom.id) args[0]) then
+          (mkApp (mkConst ``AtomSep.ObjLink.ObjDataAtom.id) args[0]) then
         return .roDataAtomId u idx
       if let some n := args[0].getAppFn.constName? then
-        if n != ``Carbon.ObjLink.ObjDataAtom.mk then
+        if n != ``AtomSep.ObjLink.ObjDataAtom.mk then
           return .roDataAtom n
-    return .otherHead ``Carbon.ObjLink.RODataAtomLoaded
-  | some ``Carbon.ObjLink.RWDataAtomInit =>
+    return .otherHead ``AtomSep.ObjLink.RODataAtomLoaded
+  | some ``AtomSep.ObjLink.RWDataAtomInit =>
     if h : 0 < args.size then
       if let some (u, idx) ← decodeAtomIdFast?
-          (mkApp (mkConst ``Carbon.ObjLink.ObjDataAtom.id) args[0]) then
+          (mkApp (mkConst ``AtomSep.ObjLink.ObjDataAtom.id) args[0]) then
         return .rwDataAtomId u idx
       if let some n := args[0].getAppFn.constName? then
-        if n != ``Carbon.ObjLink.ObjDataAtom.mk then
+        if n != ``AtomSep.ObjLink.ObjDataAtom.mk then
           return .rwDataAtom n
-    return .otherHead ``Carbon.ObjLink.RWDataAtomInit
-  | some ``Carbon.ObjLink.BssDataAtomInit =>
+    return .otherHead ``AtomSep.ObjLink.RWDataAtomInit
+  | some ``AtomSep.ObjLink.BssDataAtomInit =>
     if h : 0 < args.size then
       if let some (u, idx) ← decodeAtomIdFast?
-          (mkApp (mkConst ``Carbon.ObjLink.ObjDataAtom.id) args[0]) then
+          (mkApp (mkConst ``AtomSep.ObjLink.ObjDataAtom.id) args[0]) then
         return .bssDataAtomId u idx
       if let some n := args[0].getAppFn.constName? then
-        if n != ``Carbon.ObjLink.ObjDataAtom.mk then
+        if n != ``AtomSep.ObjLink.ObjDataAtom.mk then
           return .bssDataAtom n
-    return .otherHead ``Carbon.ObjLink.BssDataAtomInit
-  | some ``Carbon.ObjLink.GotSlotFrozen =>
+    return .otherHead ``AtomSep.ObjLink.BssDataAtomInit
+  | some ``AtomSep.ObjLink.GotSlotFrozen =>
     if h : 1 < args.size then
       let tE := args[1]
-      let tw ← if tE.isAppOf ``Carbon.ObjLink.TargetRef.sym ||
-          tE.isAppOf ``Carbon.ObjLink.TargetRef.atom then
+      let tw ← if tE.isAppOf ``AtomSep.ObjLink.TargetRef.sym ||
+          tE.isAppOf ``AtomSep.ObjLink.TargetRef.atom then
         Pure.pure tE else whnfCore tE
-      if tw.isAppOfArity ``Carbon.ObjLink.TargetRef.sym 2 then
+      if tw.isAppOfArity ``AtomSep.ObjLink.TargetRef.sym 2 then
         let sE ← whnf tw.appFn!.appArg!
         let wE ← whnf tw.appArg!
         if let .lit (.strVal s) := sE then
           if wE.isConstOf ``Bool.true then return .gotSlotSym s true
           if wE.isConstOf ``Bool.false then return .gotSlotSym s false
-      if tw.isAppOfArity ``Carbon.ObjLink.TargetRef.atom 2 then
+      if tw.isAppOfArity ``AtomSep.ObjLink.TargetRef.atom 2 then
         if let some (u, idx) ← decodeAtomIdFast? tw.appFn!.appArg! then
           if let some secOff ← evalNatFast? tw.appArg! then
             return .gotSlotAtom u idx secOff
     return .gotSlot
-  | some ``Carbon.ptsTo =>
+  | some ``AtomSep.ptsTo =>
     if h : 0 < args.size then
       if let some v ← evalBv64Fast? args[0] then
         return .ptsToAddr v
     return .ptsToAny
-  | some ``Carbon.codeAt =>
+  | some ``AtomSep.codeAt =>
     if h : 0 < args.size then
       if let some v ← evalBv64Fast? args[0] then
         return .codeAtAddr v
@@ -2239,24 +2321,24 @@ private def spatialLeafKey (e : Expr) : MetaM SpatialLeafKey := do
 
 private def parseEntailsGoal (goalType : Expr) : MetaM (Expr × Expr) := do
   let g ← instantiateMVars goalType
-  if g.isAppOfArity ``Carbon.Entails 2 then
+  if g.isAppOfArity ``AtomSep.Entails 2 then
     return (g.appFn!.appArg!, g.appArg!)
   let gw ← whnfCore g
-  if gw.isAppOfArity ``Carbon.Entails 2 then
+  if gw.isAppOfArity ``AtomSep.Entails 2 then
     return (gw.appFn!.appArg!, gw.appArg!)
   throwError "expected separation-logic entailment goal `LHS ⊢ RHS`, got:\n  {g}"
 
 private partial def indexPersistentTree (ctxExpr curProp curProof : Expr) :
     StateRefT (Std.HashMap SpatialLeafKey (Array (Expr × Expr)) ×
       Array (Expr × Expr) × Array (Expr × Expr)) MetaM Unit := do
-  if curProp.isAppOfArity ``Carbon.sepConj 2 then
+  if curProp.isAppOfArity ``AtomSep.sepConj 2 then
     let a := curProp.appFn!.appArg!
     let b := curProp.appArg!
-    let pL := mkApp4 (mkConst ``Carbon.Process.proj_step_left) ctxExpr a b curProof
-    let pR := mkApp4 (mkConst ``Carbon.Process.proj_step_right) ctxExpr a b curProof
+    let pL := mkApp4 (mkConst ``AtomSep.Process.proj_step_left) ctxExpr a b curProof
+    let pR := mkApp4 (mkConst ``AtomSep.Process.proj_step_right) ctxExpr a b curProof
     indexPersistentTree ctxExpr a pL
     indexPersistentTree ctxExpr b pR
-  else if curProp.isConstOf ``Carbon.emp then
+  else if curProp.isConstOf ``AtomSep.emp then
     Pure.pure ()
   else if !isAtomicSpatialLeaf curProp then
     match ← liftM (unfoldDefinition? curProp) with
@@ -2269,9 +2351,9 @@ private partial def indexPersistentTree (ctxExpr curProp curProof : Expr) :
     let k ← liftM (spatialLeafKey curProp)
     modify fun (m, pts, codes) =>
       let m' := m.insert k ((m.getD k #[]).push (curProp, curProof))
-      let pts' := if curProp.getAppFn.isConstOf ``Carbon.ptsTo then
+      let pts' := if curProp.getAppFn.isConstOf ``AtomSep.ptsTo then
         pts.push (curProp, curProof) else pts
-      let codes' := if curProp.getAppFn.isConstOf ``Carbon.codeAt then
+      let codes' := if curProp.getAppFn.isConstOf ``AtomSep.codeAt then
         codes.push (curProp, curProof) else codes
       (m', pts', codes')
 
@@ -2294,15 +2376,15 @@ private partial def provePersistentTarget
     (ptsAll codesAll : Array (Expr × Expr))
     (t : Expr) : MetaM Expr := do
   if t == ctxExpr || (ctxExpr.constName?.isSome && ctxExpr.constName? == t.constName?) then
-    return mkApp (mkConst ``Carbon.Entails.rfl) ctxExpr
-  if t.isConstOf ``Carbon.emp then
-    return mkApp (mkConst ``Carbon.affine_elim) ctxExpr
-  if t.isAppOfArity ``Carbon.sepConj 2 then
+    return mkApp (mkConst ``AtomSep.Entails.rfl) ctxExpr
+  if t.isConstOf ``AtomSep.emp then
+    return mkApp (mkConst ``AtomSep.affine_elim) ctxExpr
+  if t.isAppOfArity ``AtomSep.sepConj 2 then
     let a := t.appFn!.appArg!
     let b := t.appArg!
     let pa ← provePersistentTarget ctxExpr instPers index ptsAll codesAll a
     let pb ← provePersistentTarget ctxExpr instPers index ptsAll codesAll b
-    return mkApp6 (mkConst ``Carbon.Process.persistent_entails_sepConj) ctxExpr instPers a b pa pb
+    return mkApp6 (mkConst ``AtomSep.Process.persistent_entails_sepConj) ctxExpr instPers a b pa pb
   if !isAtomicSpatialLeaf t then
     if let some tu ← unfoldDefinition? t then
       return ← provePersistentTarget ctxExpr instPers index ptsAll codesAll tu
@@ -2312,10 +2394,10 @@ private partial def provePersistentTarget
   let k ← spatialLeafKey t
   if let some prf ← findMatchingLeaf? t (index.getD k #[]) then
     return prf
-  if t.getAppFn.isConstOf ``Carbon.ptsTo then
+  if t.getAppFn.isConstOf ``AtomSep.ptsTo then
     if let some prf ← findMatchingLeaf? t ptsAll then
       return prf
-  if t.getAppFn.isConstOf ``Carbon.codeAt then
+  if t.getAppFn.isConstOf ``AtomSep.codeAt then
     if let some prf ← findMatchingLeaf? t codesAll then
       return prf
   throwError "extract_loaded_ctx: persistent leaf not found in context:\n  {t}"
@@ -2328,20 +2410,20 @@ def extractLoadedCtxCore (mvarId : MVarId) : MetaM Unit :=
     let (ctxExpr, targetExpr) ← parseEntailsGoal (← mvarId.getType)
     if targetExpr.isMVar then
       throwError "extract_loaded_ctx: target assertion is an unassigned metavariable"
-    let instPers ← synthInstance (mkApp (mkConst ``Carbon.SepPersistent) ctxExpr)
+    let instPers ← synthInstance (mkApp (mkConst ``AtomSep.SepPersistent) ctxExpr)
     let treeExpr ←
-      if ctxExpr.isAppOfArity ``Carbon.sepConj 2 || ctxExpr.isConstOf ``Carbon.emp ||
+      if ctxExpr.isAppOfArity ``AtomSep.sepConj 2 || ctxExpr.isConstOf ``AtomSep.emp ||
           isAtomicSpatialLeaf ctxExpr then
         Pure.pure ctxExpr
       else
         Pure.pure ((← unfoldDefinition? ctxExpr).getD ctxExpr)
-    let entailsTreeTy := mkApp2 (mkConst ``Carbon.Entails) ctxExpr treeExpr
+    let entailsTreeTy := mkApp2 (mkConst ``AtomSep.Entails) ctxExpr treeExpr
     let fullProof ← withLocalDeclD `htree entailsTreeTy fun htreeFVar => do
       let ((), (index, ptsAll, codesAll)) ←
         (indexPersistentTree ctxExpr treeExpr htreeFVar).run ({}, #[], #[])
       let body ← provePersistentTarget ctxExpr instPers index ptsAll codesAll targetExpr
       let lam ← mkLambdaFVars #[htreeFVar] body
-      return mkApp lam (mkApp (mkConst ``Carbon.Entails.rfl) ctxExpr)
+      return mkApp lam (mkApp (mkConst ``AtomSep.Entails.rfl) ctxExpr)
     mvarId.assign fullProof
 
 /-- Prove `⊢ Ctx ⊢ Target` by fast persistent binary-tree projection (`extractLoadedCtxCore`). -/
@@ -2354,12 +2436,12 @@ def evalExtractLoadedCtx : Tactic := fun _ =>
     replaceMainGoal []
 
 private def mkSepPropListExpr (xs : List Expr) : Expr :=
-  Arm64.IncludeBytes.listExpr (mkConst ``Carbon.SepProp) xs
+  Arm64.IncludeBytes.listExpr (mkConst ``AtomSep.SepProp) xs
 
 private partial def flattenWritableSrc (e : Expr) : MetaM (Array Expr × Expr) := do
-  if e.isConstOf ``Carbon.emp then
-    return (#[], mkConst ``Carbon.Process.sepList_nil_intro)
-  if e.isAppOfArity ``Carbon.sepConj 2 then
+  if e.isConstOf ``AtomSep.emp then
+    return (#[], mkConst ``AtomSep.Process.sepList_nil_intro)
+  if e.isAppOfArity ``AtomSep.sepConj 2 then
     let a := e.appFn!.appArg!
     let b := e.appArg!
     let (xs, pa) ← flattenWritableSrc a
@@ -2367,19 +2449,19 @@ private partial def flattenWritableSrc (e : Expr) : MetaM (Array Expr × Expr) :
     let xsE := mkSepPropListExpr xs.toList
     let ysE := mkSepPropListExpr ys.toList
     return (xs ++ ys,
-      mkApp6 (mkConst ``Carbon.Process.sepList_append_intro) a b xsE ysE pa pb)
+      mkApp6 (mkConst ``AtomSep.Process.sepList_append_intro) a b xsE ysE pa pb)
   if !isAtomicSpatialLeaf e then
     if let some eu ← unfoldDefinition? e then
       return ← flattenWritableSrc eu
     let ew ← whnfCore e
     if ew != e then
       return ← flattenWritableSrc ew
-  return (#[e], mkApp (mkConst ``Carbon.Process.sepList_singleton_intro) e)
+  return (#[e], mkApp (mkConst ``AtomSep.Process.sepList_singleton_intro) e)
 
 private partial def unflattenWritableTgt (e : Expr) : MetaM (Array Expr × Expr) := do
-  if e.isConstOf ``Carbon.emp then
-    return (#[], mkConst ``Carbon.Process.sepList_nil_elim)
-  if e.isAppOfArity ``Carbon.sepConj 2 then
+  if e.isConstOf ``AtomSep.emp then
+    return (#[], mkConst ``AtomSep.Process.sepList_nil_elim)
+  if e.isAppOfArity ``AtomSep.sepConj 2 then
     let a := e.appFn!.appArg!
     let b := e.appArg!
     let (xs, pa) ← unflattenWritableTgt a
@@ -2387,14 +2469,14 @@ private partial def unflattenWritableTgt (e : Expr) : MetaM (Array Expr × Expr)
     let xsE := mkSepPropListExpr xs.toList
     let ysE := mkSepPropListExpr ys.toList
     return (xs ++ ys,
-      mkApp6 (mkConst ``Carbon.Process.sepList_append_elim) a b xsE ysE pa pb)
+      mkApp6 (mkConst ``AtomSep.Process.sepList_append_elim) a b xsE ysE pa pb)
   if !isAtomicSpatialLeaf e then
     if let some eu ← unfoldDefinition? e then
       return ← unflattenWritableTgt eu
     let ew ← whnfCore e
     if ew != e then
       return ← unflattenWritableTgt ew
-  return (#[e], mkApp (mkConst ``Carbon.Process.sepList_singleton_elim) e)
+  return (#[e], mkApp (mkConst ``AtomSep.Process.sepList_singleton_elim) e)
 
 private def keysCompatible (k1 k2 : SpatialLeafKey) : Bool :=
   if k1 == k2 then true
@@ -2416,19 +2498,19 @@ private def pullMatchingWritableLeaf (t : Expr) (tKey : SpatialLeafKey) :
         Pure.pure false
     if matched then
       let restExprs := rest.map Prod.fst
-      let prf := mkApp2 (mkConst ``Carbon.Process.sepList_pull_here) s (mkSepPropListExpr restExprs)
+      let prf := mkApp2 (mkConst ``AtomSep.Process.sepList_pull_here) s (mkSepPropListExpr restExprs)
       return (rest, prf)
     else
       let (restAfter, subPrf) ← pullMatchingWritableLeaf t tKey rest
       let tailBefore := mkSepPropListExpr (rest.map Prod.fst)
       let tailAfter := mkSepPropListExpr (restAfter.map Prod.fst)
-      let prf := mkApp5 (mkConst ``Carbon.Process.sepList_pull_there) s t tailBefore tailAfter subPrf
+      let prf := mkApp5 (mkConst ``AtomSep.Process.sepList_pull_there) s t tailBefore tailAfter subPrf
       return ((s, sKey) :: restAfter, prf)
 
 private def buildWritableListPerm :
     List (Expr × SpatialLeafKey) → List (Expr × SpatialLeafKey) → MetaM Expr
   | curSrc, [] =>
-    return mkApp (mkConst ``Carbon.Process.sepList_perm_nil)
+    return mkApp (mkConst ``AtomSep.Process.sepList_perm_nil)
       (mkSepPropListExpr (curSrc.map Prod.fst))
   | curSrc, (t, tKey) :: ts => do
     let (nextSrc, hpull) ← pullMatchingWritableLeaf t tKey curSrc
@@ -2436,7 +2518,7 @@ private def buildWritableListPerm :
     let xsE := mkSepPropListExpr (curSrc.map Prod.fst)
     let restE := mkSepPropListExpr (nextSrc.map Prod.fst)
     let ysE := mkSepPropListExpr (ts.map Prod.fst)
-    return mkApp6 (mkConst ``Carbon.Process.sepList_perm_cons) xsE restE t ysE hpull hrest
+    return mkApp6 (mkConst ``AtomSep.Process.sepList_perm_cons) xsE restE t ysE hpull hrest
 
 /-- Close `⊢ Src ⊢ Target` for linear writable initializations by unfolding bundle abbreviations
     on both sides, matching each `Target` leaf once by fast key + `isDefEq`, and dropping unused
@@ -2451,11 +2533,11 @@ def extractWritableInitCore (mvarId : MVarId) : MetaM Unit :=
     let srcKeyed ← srcLeaves.toList.mapM fun e => do return (e, ← spatialLeafKey e)
     let tgtKeyed ← tgtLeaves.toList.mapM fun e => do return (e, ← spatialLeafKey e)
     let hMid ← buildWritableListPerm srcKeyed tgtKeyed
-    let srcListProp := mkApp (mkConst ``Carbon.Process.sepList) (mkSepPropListExpr srcLeaves.toList)
-    let tgtListProp := mkApp (mkConst ``Carbon.Process.sepList) (mkSepPropListExpr tgtLeaves.toList)
-    let hMidTgt := mkApp5 (mkConst ``Carbon.Entails.trans)
+    let srcListProp := mkApp (mkConst ``AtomSep.Process.sepList) (mkSepPropListExpr srcLeaves.toList)
+    let tgtListProp := mkApp (mkConst ``AtomSep.Process.sepList) (mkSepPropListExpr tgtLeaves.toList)
+    let hMidTgt := mkApp5 (mkConst ``AtomSep.Entails.trans)
       srcListProp tgtListProp tgtExpr hMid hTgt
-    let fullProof := mkApp5 (mkConst ``Carbon.Entails.trans)
+    let fullProof := mkApp5 (mkConst ``AtomSep.Entails.trans)
       srcExpr srcListProp tgtExpr hSrc hMidTgt
     mvarId.assign fullProof
 
@@ -2607,36 +2689,36 @@ private def decodeAtomKindExpr (e : Expr) : MetaM DecodedAtomKind := do
   let ew ← whnf e
   let fn := ew.getAppFn
   let args := ew.getAppArgs
-  if fn.isConstOf ``Carbon.ObjLink.StaticAtomKind.rawRoSlice && args.size == 3 then
+  if fn.isConstOf ``AtomSep.ObjLink.StaticAtomKind.rawRoSlice && args.size == 3 then
     return .rawRoSlice (← decodeNatExpr args[0]!)
       (← decodeNameExpr args[1]!) (← decodeNameExpr args[2]!)
-  if fn.isConstOf ``Carbon.ObjLink.StaticAtomKind.rawRelroSlice && args.size == 3 then
+  if fn.isConstOf ``AtomSep.ObjLink.StaticAtomKind.rawRelroSlice && args.size == 3 then
     return .rawRelroSlice (← decodeNatExpr args[0]!)
       (← decodeNameExpr args[1]!) (← decodeNameExpr args[2]!)
-  if fn.isConstOf ``Carbon.ObjLink.StaticAtomKind.codeSlice && args.size == 4 then
+  if fn.isConstOf ``AtomSep.ObjLink.StaticAtomKind.codeSlice && args.size == 4 then
     return .codeSlice (← decodeNatExpr args[0]!)
       (← decodeNameExpr args[1]!) (← decodeNameExpr args[2]!) (← decodeNameExpr args[3]!)
-  if fn.isConstOf ``Carbon.ObjLink.StaticAtomKind.codePhdrAndRealizes && args.size == 5 then
+  if fn.isConstOf ``AtomSep.ObjLink.StaticAtomKind.codePhdrAndRealizes && args.size == 5 then
     return .codePhdrAndRealizes (← decodeNatExpr args[0]!)
       (← decodeNameExpr args[1]!) (← decodeNameExpr args[2]!)
       (← decodeNameExpr args[3]!) (← decodeNameExpr args[4]!)
-  if fn.isConstOf ``Carbon.ObjLink.StaticAtomKind.roDataSlice && args.size == 4 then
+  if fn.isConstOf ``AtomSep.ObjLink.StaticAtomKind.roDataSlice && args.size == 4 then
     return .roDataSlice (← decodeNatExpr args[0]!)
       (← decodeNameExpr args[1]!) (← decodeNameExpr args[2]!) (← decodeNameExpr args[3]!)
-  if fn.isConstOf ``Carbon.ObjLink.StaticAtomKind.relroDataAtom && args.size == 5 then
+  if fn.isConstOf ``AtomSep.ObjLink.StaticAtomKind.relroDataAtom && args.size == 5 then
     return .relroDataAtom (← decodeNatExpr args[0]!)
       (← decodeNameExpr args[1]!) (← decodeNameExpr args[2]!)
       (← decodeNameExpr args[3]!) (← decodeNameExpr args[4]!)
-  if fn.isConstOf ``Carbon.ObjLink.StaticAtomKind.gotSlot && args.size == 6 then
+  if fn.isConstOf ``AtomSep.ObjLink.StaticAtomKind.gotSlot && args.size == 6 then
     return .gotSlot (← decodeNatExpr args[0]!) (← decodeBoolExpr args[1]!) args[2]!
       (← decodeNameExpr args[3]!) (← decodeNameExpr args[4]!) (← decodeNameExpr args[5]!)
-  if fn.isConstOf ``Carbon.ObjLink.StaticAtomKind.rwDataAtom && args.size == 5 then
+  if fn.isConstOf ``AtomSep.ObjLink.StaticAtomKind.rwDataAtom && args.size == 5 then
     return .rwDataAtom (← decodeNatExpr args[0]!)
       (← decodeNameExpr args[1]!) (← decodeNameExpr args[2]!)
       (← decodeNameExpr args[3]!) (← decodeNameExpr args[4]!)
-  if fn.isConstOf ``Carbon.ObjLink.StaticAtomKind.bssDataAtom && args.size == 2 then
+  if fn.isConstOf ``AtomSep.ObjLink.StaticAtomKind.bssDataAtom && args.size == 2 then
     return .bssDataAtom (← decodeNameExpr args[0]!) (← decodeNameExpr args[1]!)
-  if fn.isConstOf ``Carbon.ObjLink.StaticAtomKind.bssInFileSlice && args.size == 5 then
+  if fn.isConstOf ``AtomSep.ObjLink.StaticAtomKind.bssInFileSlice && args.size == 5 then
     return .bssInFileSlice (← decodeNatExpr args[0]!)
       (← decodeNameExpr args[1]!) (← decodeNameExpr args[2]!)
       (← decodeNameExpr args[3]!) (← decodeNameExpr args[4]!)
@@ -2644,7 +2726,7 @@ private def decodeAtomKindExpr (e : Expr) : MetaM DecodedAtomKind := do
 
 private def decodeStaticEntryExpr (e : Expr) : MetaM DecodedStaticEntry := do
   let ew ← whnf e
-  if ew.isAppOfArity ``Carbon.ObjLink.StaticAtomEntry.mk 3 then
+  if ew.isAppOfArity ``AtomSep.ObjLink.StaticAtomEntry.mk 3 then
     let args := ew.getAppArgs
     let (vNat, vExpr) ← decodeBv64Expr args[0]!
     let sz ← decodeNatExpr args[1]!
@@ -2654,7 +2736,7 @@ private def decodeStaticEntryExpr (e : Expr) : MetaM DecodedStaticEntry := do
 
 private def decodeStaticConfigExpr (cfgConst : Name) : MetaM DecodedStaticConfig := do
   let ew ← whnf (mkConst cfgConst)
-  if ew.isAppOfArity ``Carbon.ObjLink.StaticElfConfig.mk 9 then
+  if ew.isAppOfArity ``AtomSep.ObjLink.StaticElfConfig.mk 9 then
     let args := ew.getAppArgs
     let plConst ← decodeNameExpr args[0]!
     let hdrConst ← decodeNameExpr args[1]!
@@ -2723,7 +2805,7 @@ private def baReadU64LE (bs : ByteArray) (off : Nat) : Nat :=
   if off + 8 > bs.size then 0
   else baReadU32LE bs off ||| (baReadU32LE bs (off + 4) <<< 32)
 
-private def computeFastElfDesc (bs : ByteArray) : Option Carbon.Process.FastElfDesc := Id.run do
+private def computeFastElfDesc (bs : ByteArray) : Option AtomSep.Process.FastElfDesc := Id.run do
   let fileSize := bs.size
   if fileSize < 64 then return none
   if (bs.get! 0).toNat != 0x7f || (bs.get! 1).toNat != 0x45 ||
@@ -2740,7 +2822,7 @@ private def computeFastElfDesc (bs : ByteArray) : Option Carbon.Process.FastElfD
   if eType != 2 || eMachine != 183 || ePhentsize != 56 || ePhnum == 0 ||
      ePhoff + ePhBytes > fileSize then
     return none
-  let mut accSegs : List Carbon.Process.FastSegDesc := []
+  let mut accSegs : List AtomSep.Process.FastSegDesc := []
   let mut accPhdr : BitVec 64 := 0#64
   let mut accMax : Nat := 0
   for i in [0:ePhnum] do
@@ -2775,7 +2857,7 @@ private def computeFastElfDesc (bs : ByteArray) : Option Carbon.Process.FastElfD
           (0, 0, regionSize)
       let nonAnonLen :=
         if pFilesz > 0 then Arm64.Process.pageAlignUp (pVaddr + pFilesz) - pageStart else 0
-      let seg : Carbon.Process.FastSegDesc :=
+      let seg : AtomSep.Process.FastSegDesc :=
         { start := BitVec.ofNat 64 pageStart
           perm := perm
           regionSize := regionSize
@@ -2788,7 +2870,7 @@ private def computeFastElfDesc (bs : ByteArray) : Option Carbon.Process.FastElfD
       if accPhdr == 0#64 && fileMapStart ≤ ePhoff && ePhoff + ePhBytes ≤ fileMapEnd then
         accPhdr := BitVec.ofNat 64 (pageStart + (ePhoff - fileMapStart) +
           (if fileMapStart == pOffset then lead else 0))
-      accSegs := Carbon.Process.insertSegDescSorted seg accSegs
+      accSegs := AtomSep.Process.insertSegDescSorted seg accSegs
       accMax := Nat.max accMax pageEnd
   return some
     { entry := BitVec.ofNat 64 eEntry
@@ -2805,8 +2887,8 @@ private def permToExpr (p : Arm64.Perm) : Expr :=
   mkApp3 (mkConst ``Arm64.Perm.mk)
     (boolToExpr p.r) (boolToExpr p.w) (boolToExpr p.x)
 
-private def fastSegDescToExpr (d : Carbon.Process.FastSegDesc) : Expr :=
-  mkAppN (mkConst ``Carbon.Process.FastSegDesc.mk) #[
+private def fastSegDescToExpr (d : AtomSep.Process.FastSegDesc) : Expr :=
+  mkAppN (mkConst ``AtomSep.Process.FastSegDesc.mk) #[
     Arm64.IncludeBytes.bv64Expr d.start.toNat,
     permToExpr d.perm,
     mkNatLit d.regionSize,
@@ -2816,10 +2898,10 @@ private def fastSegDescToExpr (d : Carbon.Process.FastSegDesc) : Expr :=
     mkNatLit d.nonAnonLen
   ]
 
-private def fastElfDescToExpr (d : Carbon.Process.FastElfDesc) : Expr :=
-  let segTy := mkConst ``Carbon.Process.FastSegDesc
+private def fastElfDescToExpr (d : AtomSep.Process.FastElfDesc) : Expr :=
+  let segTy := mkConst ``AtomSep.Process.FastSegDesc
   let segsE := Arm64.IncludeBytes.listExpr segTy (d.segments.map fastSegDescToExpr)
-  mkAppN (mkConst ``Carbon.Process.FastElfDesc.mk) #[
+  mkAppN (mkConst ``AtomSep.Process.FastElfDesc.mk) #[
     Arm64.IncludeBytes.bv64Expr d.entry.toNat,
     Arm64.IncludeBytes.bv64Expr d.phdrVaddr.toNat,
     mkNatLit d.phent,
@@ -2858,28 +2940,28 @@ private def entryPropLeaf (plExpr : Expr) (entry : DecodedStaticEntry) : PropSub
   match entry.kind with
   | .rawRoSlice _ sliceConst _ | .rawRelroSlice _ sliceConst _ =>
     let sliceE := mkConst sliceConst
-    let prop := mkApp3 (mkConst ``Carbon.ptsTo) entry.vaddrExpr
-      (mkConst ``Carbon.Dfrac.discarded) sliceE
-    let inst := mkApp2 (mkConst ``Carbon.sepPersistent_ptsTo_discarded) entry.vaddrExpr sliceE
+    let prop := mkApp3 (mkConst ``AtomSep.ptsTo) entry.vaddrExpr
+      (mkConst ``AtomSep.Dfrac.discarded) sliceE
+    let inst := mkApp2 (mkConst ``AtomSep.sepPersistent_ptsTo_discarded) entry.vaddrExpr sliceE
     .pers prop inst
   | .codeSlice _ atomConst _ _ | .codePhdrAndRealizes _ atomConst _ _ _ =>
     let atomE := mkConst atomConst
-    let prop := mkApp2 (mkConst ``Carbon.ObjLink.CodeAtomLoaded) atomE plExpr
-    let inst := mkApp2 (mkConst ``Carbon.ObjLink.instSepPersistentCodeAtomLoaded) atomE plExpr
+    let prop := mkApp2 (mkConst ``AtomSep.ObjLink.CodeAtomLoaded) atomE plExpr
+    let inst := mkApp2 (mkConst ``AtomSep.ObjLink.instSepPersistentCodeAtomLoaded) atomE plExpr
     .pers prop inst
   | .roDataSlice _ atomConst _ _ | .relroDataAtom _ atomConst _ _ _ =>
     let atomE := mkConst atomConst
-    let prop := mkApp2 (mkConst ``Carbon.ObjLink.RODataAtomLoaded) atomE plExpr
-    let inst := mkApp2 (mkConst ``Carbon.ObjLink.instSepPersistentRODataAtomLoaded) atomE plExpr
+    let prop := mkApp2 (mkConst ``AtomSep.ObjLink.RODataAtomLoaded) atomE plExpr
+    let inst := mkApp2 (mkConst ``AtomSep.ObjLink.instSepPersistentRODataAtomLoaded) atomE plExpr
     .pers prop inst
   | .gotSlot _ _ tgtExpr _ _ _ =>
-    let prop := mkApp2 (mkConst ``Carbon.ObjLink.GotSlotFrozen) plExpr tgtExpr
-    let inst := mkApp2 (mkConst ``Carbon.ObjLink.instSepPersistentGotSlotFrozen) plExpr tgtExpr
+    let prop := mkApp2 (mkConst ``AtomSep.ObjLink.GotSlotFrozen) plExpr tgtExpr
+    let inst := mkApp2 (mkConst ``AtomSep.ObjLink.instSepPersistentGotSlotFrozen) plExpr tgtExpr
     .pers prop inst
   | .rwDataAtom _ atomConst _ _ _ =>
-    .rw (mkApp2 (mkConst ``Carbon.ObjLink.RWDataAtomInit) (mkConst atomConst) plExpr)
+    .rw (mkApp2 (mkConst ``AtomSep.ObjLink.RWDataAtomInit) (mkConst atomConst) plExpr)
   | .bssDataAtom atomConst _ | .bssInFileSlice _ atomConst _ _ _ =>
-    .rw (mkApp2 (mkConst ``Carbon.ObjLink.BssDataAtomInit) (mkConst atomConst) plExpr)
+    .rw (mkApp2 (mkConst ``AtomSep.ObjLink.BssDataAtomInit) (mkConst atomConst) plExpr)
 
 private partial def buildPropTree (plExpr : Expr) (entries : Array DecodedStaticEntry)
     (l r : Nat) : PropSubtree :=
@@ -2889,8 +2971,8 @@ private partial def buildPropTree (plExpr : Expr) (entries : Array DecodedStatic
     let mid := l + (r - l) / 2
     let left := buildPropTree plExpr entries l mid
     let right := buildPropTree plExpr entries mid r
-    let mkSep p1 p2 := mkApp2 (mkConst ``Carbon.sepConj) p1 p2
-    let mkPers p1 p2 i1 i2 := mkApp4 (mkConst ``Carbon.sepPersistent_sepConj) p1 p2 i1 i2
+    let mkSep p1 p2 := mkApp2 (mkConst ``AtomSep.sepConj) p1 p2
+    let mkPers p1 p2 i1 i2 := mkApp4 (mkConst ``AtomSep.sepPersistent_sepConj) p1 p2 i1 i2
     match left, right with
     | .pers p1 i1, .pers p2 i2 => .pers (mkSep p1 p2) (mkPers p1 p2 i1 i2)
     | .rw w1, .rw w2 => .rw (mkSep w1 w2)
@@ -2942,14 +3024,14 @@ private def buildSliceRuns (entries : Array DecodedStaticEntry) : Array (Array F
 private partial def buildSliceTreeFromRun (run : Array FileSliceReq) (lo hi : Nat) : BuiltSliceTree :=
   if hi - lo ≤ 1 then
     let req := run[lo]!
-    let leafE := mkApp3 (mkConst ``Carbon.Process.SliceTree.leaf)
+    let leafE := mkApp3 (mkConst ``AtomSep.Process.SliceTree.leaf)
       (mkNatLit req.fileOff) (mkNatLit req.size) (mkConst req.sliceConst)
     .leaf req leafE
   else
     let mid := lo + (hi - lo) / 2
     let l := buildSliceTreeFromRun run lo mid
     let r := buildSliceTreeFromRun run mid hi
-    let nodeE := mkApp2 (mkConst ``Carbon.Process.SliceTree.node) l.treeExpr r.treeExpr
+    let nodeE := mkApp2 (mkConst ``AtomSep.Process.SliceTree.node) l.treeExpr r.treeExpr
     .node l r nodeE
 
 private partial def collectSliceTreeProofs (elfBytesE : Expr) (t : BuiltSliceTree) (curPrf : Expr)
@@ -2959,15 +3041,15 @@ private partial def collectSliceTreeProofs (elfBytesE : Expr) (t : BuiltSliceTre
     let offE := mkNatLit req.fileOff
     let szE := mkNatLit req.size
     let sliceE := mkConst req.sliceConst
-    let hslen := mkApp5 (mkConst ``Carbon.Process.AllSlicesMatch.leaf_len)
+    let hslen := mkApp5 (mkConst ``AtomSep.Process.AllSlicesMatch.leaf_len)
       elfBytesE offE szE sliceE curPrf
-    let hslice := mkApp5 (mkConst ``Carbon.Process.AllSlicesMatch.leaf_eq)
+    let hslice := mkApp5 (mkConst ``AtomSep.Process.AllSlicesMatch.leaf_eq)
       elfBytesE offE szE sliceE curPrf
     acc.insert req.entryIdx (hslen, hslice)
   | .node l r _ =>
-    let pL := mkApp4 (mkConst ``Carbon.Process.AllSlicesMatch.left)
+    let pL := mkApp4 (mkConst ``AtomSep.Process.AllSlicesMatch.left)
       elfBytesE l.treeExpr r.treeExpr curPrf
-    let pR := mkApp4 (mkConst ``Carbon.Process.AllSlicesMatch.right)
+    let pR := mkApp4 (mkConst ``AtomSep.Process.AllSlicesMatch.right)
       elfBytesE l.treeExpr r.treeExpr curPrf
     let acc1 := collectSliceTreeProofs elfBytesE l pL acc
     collectSliceTreeProofs elfBytesE r pR acc1
@@ -2980,7 +3062,7 @@ private def buildSliceLenAndEqProof (fenv? : Option FastCarveProofEnv)
   | none => fallback
 
 private def mkCarveLeafMask (s0MemExpr loE hiE origProp maskedProp origPrf eqPrf : Expr) : Expr :=
-  mkAppN (mkConst ``Carbon.Process.carve_leaf_eq) #[
+  mkAppN (mkConst ``AtomSep.Process.carve_leaf_eq) #[
     s0MemExpr, loE, hiE, origProp, maskedProp, origPrf, eqPrf
   ]
 
@@ -2999,12 +3081,12 @@ private def finishPersAtomLeaf (predConst instConst maskThm : Name)
 
 private def finishBssAtomLeaf (s0MemExpr loE hiE atomE plExpr prf : Expr)
     (maskedPl? : Option (Expr × Expr)) : CarveSubtree :=
-  let origProp := mkApp2 (mkConst ``Carbon.ObjLink.BssDataAtomInit) atomE plExpr
+  let origProp := mkApp2 (mkConst ``AtomSep.ObjLink.BssDataAtomInit) atomE plExpr
   match maskedPl? with
   | none => .rw origProp prf
   | some (deadListE, maskedPlE) =>
-    let maskedProp := mkApp2 (mkConst ``Carbon.ObjLink.BssDataAtomInit) atomE maskedPlE
-    let eqPrf := mkApp3 (mkConst ``Carbon.ObjLink.bssDataAtomInit_maskDeadSyms)
+    let maskedProp := mkApp2 (mkConst ``AtomSep.ObjLink.BssDataAtomInit) atomE maskedPlE
+    let eqPrf := mkApp3 (mkConst ``AtomSep.ObjLink.bssDataAtomInit_maskDeadSyms)
       atomE plExpr deadListE
     .rw maskedProp (mkCarveLeafMask s0MemExpr loE hiE origProp maskedProp prf eqPrf)
 
@@ -3024,125 +3106,125 @@ private def buildCarveLeaf (cfg : DecodedStaticConfig) (fenv? : Option FastCarve
   | .rawRoSlice fileOff sliceConst phdrThm =>
     let sliceE := mkConst sliceConst
     let (_, hslice) := buildSliceLenAndEqProof fenv? idx sliceConst entry.size
-    let prf := mkAppN (mkConst ``Carbon.Process.carve_leaf_rawRoSlice) #[
+    let prf := mkAppN (mkConst ``AtomSep.Process.carve_leaf_rawRoSlice) #[
       elfBytesExpr, imgExpr, inputsExpr, s0Expr, hdrExpr, sliceE,
       ePhnumE, loE, hiE, mkNatLit fileOff, sizeE, vaddrE,
       hparseExpr, hloadExpr, hdrEqExpr, eqTrue, eqTrue, eqTrue, hslice, mkConst phdrThm
     ]
-    let prop := mkApp3 (mkConst ``Carbon.ptsTo) vaddrE (mkConst ``Carbon.Dfrac.discarded) sliceE
-    let inst := mkApp2 (mkConst ``Carbon.sepPersistent_ptsTo_discarded) vaddrE sliceE
+    let prop := mkApp3 (mkConst ``AtomSep.ptsTo) vaddrE (mkConst ``AtomSep.Dfrac.discarded) sliceE
+    let inst := mkApp2 (mkConst ``AtomSep.sepPersistent_ptsTo_discarded) vaddrE sliceE
     .pers prop inst prf
   | .rawRelroSlice fileOff sliceConst phdrThm =>
     let sliceE := mkConst sliceConst
     let (_, hslice) := buildSliceLenAndEqProof fenv? idx sliceConst entry.size
-    let prf := mkAppN (mkConst ``Carbon.Process.carve_leaf_rawRelroSlice) #[
+    let prf := mkAppN (mkConst ``AtomSep.Process.carve_leaf_rawRelroSlice) #[
       elfBytesExpr, imgExpr, inputsExpr, s0Expr, hdrExpr, sliceE,
       ePhnumE, loE, hiE, mkNatLit fileOff, sizeE, vaddrE,
       hparseExpr, hloadExpr, hdrEqExpr, eqTrue, eqTrue, eqTrue, hslice, mkConst phdrThm
     ]
-    let prop := mkApp3 (mkConst ``Carbon.ptsTo) vaddrE (mkConst ``Carbon.Dfrac.discarded) sliceE
-    let inst := mkApp2 (mkConst ``Carbon.sepPersistent_ptsTo_discarded) vaddrE sliceE
+    let prop := mkApp3 (mkConst ``AtomSep.ptsTo) vaddrE (mkConst ``AtomSep.Dfrac.discarded) sliceE
+    let inst := mkApp2 (mkConst ``AtomSep.sepPersistent_ptsTo_discarded) vaddrE sliceE
     .pers prop inst prf
   | .codeSlice fileOff atomConst sliceConst sliceThm =>
     let atomE := mkConst atomConst
     let sliceE := mkConst sliceConst
     let (hslen, hslice) := buildSliceLenAndEqProof fenv? idx sliceConst entry.size
-    let prf := mkAppN (mkConst ``Carbon.Process.carve_leaf_codeSlice_fast) #[
+    let prf := mkAppN (mkConst ``AtomSep.Process.carve_leaf_codeSlice_fast) #[
       elfBytesExpr, imgExpr, inputsExpr, s0Expr, hdrExpr, sliceE,
       ePhnumE, loE, hiE, mkNatLit fileOff, sizeE, vaddrE, atomE, plExpr,
       hparseExpr, hloadExpr, hdrEqExpr, eqTrue, eqTrue, eqTrue,
       mkEqReflBv64 vaddrE, hslen, hslice, mkConst sliceThm
     ]
-    finishPersAtomLeaf ``Carbon.ObjLink.CodeAtomLoaded
-      ``Carbon.ObjLink.instSepPersistentCodeAtomLoaded
-      ``Carbon.ObjLink.codeAtomLoaded_maskDeadSyms
+    finishPersAtomLeaf ``AtomSep.ObjLink.CodeAtomLoaded
+      ``AtomSep.ObjLink.instSepPersistentCodeAtomLoaded
+      ``AtomSep.ObjLink.codeAtomLoaded_maskDeadSyms
       s0MemExpr loE hiE atomE plExpr prf maskedPl?
   | .codePhdrAndRealizes fileOff atomConst sliceConst phdrThm realizesThm =>
     let atomE := mkConst atomConst
     let sliceE := mkConst sliceConst
     let (hslen, hslice) := buildSliceLenAndEqProof fenv? idx sliceConst entry.size
-    let prf := mkAppN (mkConst ``Carbon.Process.carve_leaf_codePhdrAndRealizes_fast) #[
+    let prf := mkAppN (mkConst ``AtomSep.Process.carve_leaf_codePhdrAndRealizes_fast) #[
       elfBytesExpr, imgExpr, inputsExpr, s0Expr, hdrExpr, sliceE,
       ePhnumE, loE, hiE, mkNatLit fileOff, sizeE, vaddrE, atomE, plExpr,
       hparseExpr, hloadExpr, hdrEqExpr, eqTrue, eqTrue, eqTrue,
       mkEqReflBv64 vaddrE, hslen, hslice, mkConst phdrThm, mkConst realizesThm
     ]
-    finishPersAtomLeaf ``Carbon.ObjLink.CodeAtomLoaded
-      ``Carbon.ObjLink.instSepPersistentCodeAtomLoaded
-      ``Carbon.ObjLink.codeAtomLoaded_maskDeadSyms
+    finishPersAtomLeaf ``AtomSep.ObjLink.CodeAtomLoaded
+      ``AtomSep.ObjLink.instSepPersistentCodeAtomLoaded
+      ``AtomSep.ObjLink.codeAtomLoaded_maskDeadSyms
       s0MemExpr loE hiE atomE plExpr prf maskedPl?
   | .roDataSlice fileOff atomConst sliceConst sliceThm =>
     let atomE := mkConst atomConst
     let sliceE := mkConst sliceConst
     let (_, hslice) := buildSliceLenAndEqProof fenv? idx sliceConst entry.size
-    let prf := mkAppN (mkConst ``Carbon.Process.carve_leaf_roDataSlice) #[
+    let prf := mkAppN (mkConst ``AtomSep.Process.carve_leaf_roDataSlice) #[
       elfBytesExpr, imgExpr, inputsExpr, s0Expr, hdrExpr, sliceE,
       ePhnumE, loE, hiE, mkNatLit fileOff, sizeE, vaddrE, atomE, plExpr,
       hparseExpr, hloadExpr, hdrEqExpr, eqTrue, eqTrue, eqTrue,
       mkEqReflBv64 vaddrE, mkEqReflNat sizeE, hslice, mkConst sliceThm
     ]
-    finishPersAtomLeaf ``Carbon.ObjLink.RODataAtomLoaded
-      ``Carbon.ObjLink.instSepPersistentRODataAtomLoaded
-      ``Carbon.ObjLink.roDataAtomLoaded_maskDeadSyms
+    finishPersAtomLeaf ``AtomSep.ObjLink.RODataAtomLoaded
+      ``AtomSep.ObjLink.instSepPersistentRODataAtomLoaded
+      ``AtomSep.ObjLink.roDataAtomLoaded_maskDeadSyms
       s0MemExpr loE hiE atomE plExpr prf maskedPl?
   | .relroDataAtom fileOff atomConst sliceConst phdrThm realizesThm =>
     let atomE := mkConst atomConst
     let sliceE := mkConst sliceConst
     let (_, hslice) := buildSliceLenAndEqProof fenv? idx sliceConst entry.size
-    let prf := mkAppN (mkConst ``Carbon.Process.carve_leaf_relroDataAtom) #[
+    let prf := mkAppN (mkConst ``AtomSep.Process.carve_leaf_relroDataAtom) #[
       elfBytesExpr, imgExpr, inputsExpr, s0Expr, hdrExpr, sliceE,
       ePhnumE, loE, hiE, mkNatLit fileOff, sizeE, vaddrE, atomE, plExpr,
       hparseExpr, hloadExpr, hdrEqExpr, eqTrue, eqTrue, eqTrue,
       mkEqReflBv64 vaddrE, mkEqReflNat sizeE, hslice, mkConst phdrThm, mkConst realizesThm
     ]
-    finishPersAtomLeaf ``Carbon.ObjLink.RODataAtomLoaded
-      ``Carbon.ObjLink.instSepPersistentRODataAtomLoaded
-      ``Carbon.ObjLink.roDataAtomLoaded_maskDeadSyms
+    finishPersAtomLeaf ``AtomSep.ObjLink.RODataAtomLoaded
+      ``AtomSep.ObjLink.instSepPersistentRODataAtomLoaded
+      ``AtomSep.ObjLink.roDataAtomLoaded_maskDeadSyms
       s0MemExpr loE hiE atomE plExpr prf maskedPl?
   | .gotSlot fileOff isRw tgtExpr sliceConst phdrThm bytesThm =>
     let sliceE := mkConst sliceConst
     let (_, hslice) := buildSliceLenAndEqProof fenv? idx sliceConst 8
-    let thmName := if isRw then ``Carbon.Process.carve_leaf_gotSlot_rw
-      else ``Carbon.Process.carve_leaf_gotSlot_ro
+    let thmName := if isRw then ``AtomSep.Process.carve_leaf_gotSlot_rw
+      else ``AtomSep.Process.carve_leaf_gotSlot_ro
     let prf := mkAppN (mkConst thmName) #[
       elfBytesExpr, imgExpr, inputsExpr, s0Expr, hdrExpr, sliceE,
       ePhnumE, loE, hiE, mkNatLit fileOff, vaddrE, plExpr, tgtExpr,
       hparseExpr, hloadExpr, hdrEqExpr, eqTrue, eqTrue, eqTrue,
       mkEqReflBv64 vaddrE, hslice, mkConst phdrThm, mkConst bytesThm
     ]
-    let origProp := mkApp2 (mkConst ``Carbon.ObjLink.GotSlotFrozen) plExpr tgtExpr
+    let origProp := mkApp2 (mkConst ``AtomSep.ObjLink.GotSlotFrozen) plExpr tgtExpr
     match maskedPl? with
     | none =>
-      let inst := mkApp2 (mkConst ``Carbon.ObjLink.instSepPersistentGotSlotFrozen) plExpr tgtExpr
+      let inst := mkApp2 (mkConst ``AtomSep.ObjLink.instSepPersistentGotSlotFrozen) plExpr tgtExpr
       .pers origProp inst prf
     | some (deadListE, maskedPlE) =>
-      let maskedProp := mkApp2 (mkConst ``Carbon.ObjLink.GotSlotFrozen) maskedPlE tgtExpr
-      let eqPrf := mkApp4 (mkConst ``Carbon.ObjLink.gotSlotFrozen_maskDeadSyms)
+      let maskedProp := mkApp2 (mkConst ``AtomSep.ObjLink.GotSlotFrozen) maskedPlE tgtExpr
+      let eqPrf := mkApp4 (mkConst ``AtomSep.ObjLink.gotSlotFrozen_maskDeadSyms)
         plExpr deadListE tgtExpr eqTrue
       let prf' := mkCarveLeafMask s0MemExpr loE hiE origProp maskedProp prf eqPrf
-      let inst := mkApp2 (mkConst ``Carbon.ObjLink.instSepPersistentGotSlotFrozen) maskedPlE tgtExpr
+      let inst := mkApp2 (mkConst ``AtomSep.ObjLink.instSepPersistentGotSlotFrozen) maskedPlE tgtExpr
       .pers maskedProp inst prf'
   | .rwDataAtom fileOff atomConst sliceConst phdrThm realizesThm =>
     let atomE := mkConst atomConst
     let sliceE := mkConst sliceConst
     let (_, hslice) := buildSliceLenAndEqProof fenv? idx sliceConst entry.size
-    let prf := mkAppN (mkConst ``Carbon.Process.carve_leaf_rwDataAtom) #[
+    let prf := mkAppN (mkConst ``AtomSep.Process.carve_leaf_rwDataAtom) #[
       elfBytesExpr, imgExpr, inputsExpr, s0Expr, hdrExpr, sliceE,
       ePhnumE, loE, hiE, mkNatLit fileOff, sizeE, vaddrE, atomE, plExpr,
       hparseExpr, hloadExpr, hdrEqExpr, eqTrue, eqTrue, eqTrue,
       mkEqReflBv64 vaddrE, mkEqReflNat sizeE, hslice, mkConst phdrThm, mkConst realizesThm
     ]
-    let origProp := mkApp2 (mkConst ``Carbon.ObjLink.RWDataAtomInit) atomE plExpr
+    let origProp := mkApp2 (mkConst ``AtomSep.ObjLink.RWDataAtomInit) atomE plExpr
     match maskedPl? with
     | none => .rw origProp prf
     | some (deadListE, maskedPlE) =>
-      let maskedProp := mkApp2 (mkConst ``Carbon.ObjLink.RWDataAtomInit) atomE maskedPlE
-      let eqPrf := mkApp4 (mkConst ``Carbon.ObjLink.rwDataAtomInit_maskDeadSyms)
+      let maskedProp := mkApp2 (mkConst ``AtomSep.ObjLink.RWDataAtomInit) atomE maskedPlE
+      let eqPrf := mkApp4 (mkConst ``AtomSep.ObjLink.rwDataAtomInit_maskDeadSyms)
         atomE plExpr deadListE eqTrue
       .rw maskedProp (mkCarveLeafMask s0MemExpr loE hiE origProp maskedProp prf eqPrf)
   | .bssDataAtom atomConst bssThm =>
     let atomE := mkConst atomConst
-    let prf := mkAppN (mkConst ``Carbon.Process.carve_leaf_bssDataAtom) #[
+    let prf := mkAppN (mkConst ``AtomSep.Process.carve_leaf_bssDataAtom) #[
       elfBytesExpr, imgExpr, inputsExpr, s0Expr, hdrExpr,
       ePhnumE, loE, hiE, sizeE, vaddrE, atomE, plExpr,
       hparseExpr, hloadExpr, hdrEqExpr, eqTrue, eqTrue, eqTrue,
@@ -3153,7 +3235,7 @@ private def buildCarveLeaf (cfg : DecodedStaticConfig) (fenv? : Option FastCarve
     let atomE := mkConst atomConst
     let sliceE := mkConst sliceConst
     let (_, hslice) := buildSliceLenAndEqProof fenv? idx sliceConst entry.size
-    let prf := mkAppN (mkConst ``Carbon.Process.carve_leaf_bssInFileSlice) #[
+    let prf := mkAppN (mkConst ``AtomSep.Process.carve_leaf_bssInFileSlice) #[
       elfBytesExpr, imgExpr, inputsExpr, s0Expr, hdrExpr, sliceE,
       ePhnumE, loE, hiE, mkNatLit fileOff, sizeE, vaddrE, atomE, plExpr,
       hparseExpr, hloadExpr, hdrEqExpr, eqTrue, eqTrue, eqTrue,
@@ -3178,51 +3260,51 @@ private partial def buildCarveTree (cfg : DecodedStaticConfig) (fenv? : Option F
     let cutE := mkNatLit cut
     let hiE := mkNatLit hi
     let eqTrue := mkEqReflBoolTrue
-    let mkSep p1 p2 := mkApp2 (mkConst ``Carbon.sepConj) p1 p2
-    let mkPers p1 p2 i1 i2 := mkApp4 (mkConst ``Carbon.sepPersistent_sepConj) p1 p2 i1 i2
+    let mkSep p1 p2 := mkApp2 (mkConst ``AtomSep.sepConj) p1 p2
+    let mkPers p1 p2 i1 i2 := mkApp4 (mkConst ``AtomSep.sepPersistent_sepConj) p1 p2 i1 i2
     match left, right with
     | .pers p1 i1 hl, .pers p2 i2 hr =>
-      let prf := mkAppN (mkConst ``Carbon.Process.carve_merge_adj) #[
+      let prf := mkAppN (mkConst ``AtomSep.Process.carve_merge_adj) #[
         s0MemExpr, loE, cutE, hiE, p1, p2, eqTrue, eqTrue, hl, hr
       ]
       .pers (mkSep p1 p2) (mkPers p1 p2 i1 i2) prf
     | .rw w1 hl, .rw w2 hr =>
-      let prf := mkAppN (mkConst ``Carbon.Process.carve_merge_adj) #[
+      let prf := mkAppN (mkConst ``AtomSep.Process.carve_merge_adj) #[
         s0MemExpr, loE, cutE, hiE, w1, w2, eqTrue, eqTrue, hl, hr
       ]
       .rw (mkSep w1 w2) prf
     | .pers p1 i1 hl, .rw w2 hr =>
-      let prf := mkAppN (mkConst ``Carbon.Process.carve_merge_adj) #[
+      let prf := mkAppN (mkConst ``AtomSep.Process.carve_merge_adj) #[
         s0MemExpr, loE, cutE, hiE, p1, w2, eqTrue, eqTrue, hl, hr
       ]
       .both p1 i1 w2 prf
     | .rw w1 hl, .pers p2 i2 hr =>
-      let prf := mkAppN (mkConst ``Carbon.Process.carve_merge_wp) #[
+      let prf := mkAppN (mkConst ``AtomSep.Process.carve_merge_wp) #[
         s0MemExpr, loE, cutE, hiE, w1, p2, eqTrue, eqTrue, hl, hr
       ]
       .both p2 i2 w1 prf
     | .pers p1 i1 hl, .both p2 i2 w2 hr =>
-      let prf := mkAppN (mkConst ``Carbon.Process.carve_merge_pb) #[
+      let prf := mkAppN (mkConst ``AtomSep.Process.carve_merge_pb) #[
         s0MemExpr, loE, cutE, hiE, p1, p2, w2, eqTrue, eqTrue, hl, hr
       ]
       .both (mkSep p1 p2) (mkPers p1 p2 i1 i2) w2 prf
     | .both p1 i1 w1 hl, .pers p2 i2 hr =>
-      let prf := mkAppN (mkConst ``Carbon.Process.carve_merge_bp) #[
+      let prf := mkAppN (mkConst ``AtomSep.Process.carve_merge_bp) #[
         s0MemExpr, loE, cutE, hiE, p1, w1, p2, eqTrue, eqTrue, hl, hr
       ]
       .both (mkSep p1 p2) (mkPers p1 p2 i1 i2) w1 prf
     | .rw w1 hl, .both p2 i2 w2 hr =>
-      let prf := mkAppN (mkConst ``Carbon.Process.carve_merge_wb) #[
+      let prf := mkAppN (mkConst ``AtomSep.Process.carve_merge_wb) #[
         s0MemExpr, loE, cutE, hiE, w1, p2, w2, eqTrue, eqTrue, hl, hr
       ]
       .both p2 i2 (mkSep w1 w2) prf
     | .both p1 i1 w1 hl, .rw w2 hr =>
-      let prf := mkAppN (mkConst ``Carbon.Process.carve_merge_bw) #[
+      let prf := mkAppN (mkConst ``AtomSep.Process.carve_merge_bw) #[
         s0MemExpr, loE, cutE, hiE, p1, w1, w2, eqTrue, eqTrue, hl, hr
       ]
       .both p1 i1 (mkSep w1 w2) prf
     | .both p1 i1 w1 hl, .both p2 i2 w2 hr =>
-      let prf := mkAppN (mkConst ``Carbon.Process.carve_merge_bb) #[
+      let prf := mkAppN (mkConst ``AtomSep.Process.carve_merge_bb) #[
         s0MemExpr, loE, cutE, hiE, p1, w1, p2, w2, eqTrue, eqTrue, hl, hr
       ]
       .both (mkSep p1 p2) (mkPers p1 p2 i1 i2) (mkSep w1 w2) prf
@@ -3284,17 +3366,17 @@ private def validateSortedStaticEntries (entries : Array DecodedStaticEntry) : M
     prevEnd := e.vaddrNat + e.size
 
 private def decodeTargetSymName? (entryDesc : String) (tgtE : Expr) : MetaM (Option String) := do
-  let tw ← if tgtE.isAppOf ``Carbon.ObjLink.TargetRef.sym ||
-      tgtE.isAppOf ``Carbon.ObjLink.TargetRef.atom then
+  let tw ← if tgtE.isAppOf ``AtomSep.ObjLink.TargetRef.sym ||
+      tgtE.isAppOf ``AtomSep.ObjLink.TargetRef.atom then
     Pure.pure tgtE
   else
     whnf tgtE
-  if tw.isAppOfArity ``Carbon.ObjLink.TargetRef.sym 2 then
+  if tw.isAppOfArity ``AtomSep.ObjLink.TargetRef.sym 2 then
     let sE ← whnf tw.appFn!.appArg!
     if let .lit (.strVal s) := sE then
       return some s
     throwError "elab_static_carve: {entryDesc} references a symbol name `{tw.appFn!.appArg!}` that did not reduce to a concrete String literal; mark it `@[expose]` or use a literal"
-  else if tw.isAppOfArity ``Carbon.ObjLink.TargetRef.atom 2 then
+  else if tw.isAppOfArity ``AtomSep.ObjLink.TargetRef.atom 2 then
     return none
   else
     throwError "elab_static_carve: {entryDesc} has non-concrete TargetRef `{tw}` while validating masked symbols; ensure the atom and its relocations are `@[expose]`"
@@ -3307,7 +3389,7 @@ private def checkAtomRelocsNotMasked (kindLabel : String) (atomConst : Name)
   catch _ =>
     throwError "elab_static_carve: could not inspect relocations of carved {kindLabel} atom `{atomConst}` while validating masked symbols; ensure `{atomConst}` is `@[expose]`"
   for rE in relocExprs do
-    let tgtE := mkApp (mkConst ``Carbon.ObjLink.RelocSite.target) rE
+    let tgtE := mkApp (mkConst ``AtomSep.ObjLink.RelocSite.target) rE
     if let some s ← decodeTargetSymName? s!"carved {kindLabel} atom `{atomConst}`" tgtE then
       if deadSet.contains s then
         throwError "elab_static_carve: cannot mask symbol \"{s}\" — carved {kindLabel} atom `{atomConst}` has a relocation referencing \"{s}\""
@@ -3329,11 +3411,11 @@ private def validateMaskedSyms (deadTerms : Array (TSyntax `term))
     | .rawRoSlice .. | .rawRelroSlice .. | .bssDataAtom .. | .bssInFileSlice .. =>
       Pure.pure ()
     | .codeSlice _ atomConst _ _ | .codePhdrAndRealizes _ atomConst _ _ _ =>
-      checkAtomRelocsNotMasked "code" atomConst ``Carbon.ObjLink.CodeAtom.relocs deadSet
+      checkAtomRelocsNotMasked "code" atomConst ``AtomSep.ObjLink.CodeAtom.relocs deadSet
     | .roDataSlice _ atomConst _ _ | .relroDataAtom _ atomConst _ _ _ =>
-      checkAtomRelocsNotMasked "read-only data" atomConst ``Carbon.ObjLink.ObjDataAtom.relocs deadSet
+      checkAtomRelocsNotMasked "read-only data" atomConst ``AtomSep.ObjLink.ObjDataAtom.relocs deadSet
     | .rwDataAtom _ atomConst _ _ _ =>
-      checkAtomRelocsNotMasked "writable data" atomConst ``Carbon.ObjLink.ObjDataAtom.relocs deadSet
+      checkAtomRelocsNotMasked "writable data" atomConst ``AtomSep.ObjLink.ObjDataAtom.relocs deadSet
     | .gotSlot _ _ tgtExpr _ _ _ =>
       let hexAddr := Nat.toDigits 16 entry.vaddrNat |> String.ofList
       if let some s ← decodeTargetSymName? s!"carved GOT slot at 0x{hexAddr}" tgtExpr then
@@ -3361,12 +3443,12 @@ def elabStaticCarvePropTerm : Term.TermElab := fun stx _ => do
       | none => Pure.pure (mkConst cfg.placementConst)
     let (loadedPropE, persInstE, writablePropE) :=
       if cfg.entries.isEmpty then
-        (mkConst ``Carbon.emp, mkConst ``Carbon.sepPersistent_emp, mkConst ``Carbon.emp)
+        (mkConst ``AtomSep.emp, mkConst ``AtomSep.sepPersistent_emp, mkConst ``AtomSep.emp)
       else
         match buildPropTree plExpr cfg.entries 0 cfg.entries.size with
         | .both p inst w => (p, inst, w)
-        | .pers p inst => (p, inst, mkConst ``Carbon.emp)
-        | .rw w => (mkConst ``Carbon.emp, mkConst ``Carbon.sepPersistent_emp, w)
+        | .pers p inst => (p, inst, mkConst ``AtomSep.emp)
+        | .rw w => (mkConst ``AtomSep.emp, mkConst ``AtomSep.sepPersistent_emp, w)
     match kindNum.getNat with
     | 0 => return loadedPropE
     | 1 => return persInstE
@@ -3422,11 +3504,11 @@ def elabStaticCarveParseProofTerm : Term.TermElab := fun stx _ => do
     let elfBytesConstE := mkConst elfName
     match ← lookupFastCarveEnv? stemId.getId.toString elfBytesConstE cfg.entries with
     | some env =>
-      return mkApp5 (mkConst ``Carbon.Process.parse_ok_of_fastCheckElfDesc)
+      return mkApp5 (mkConst ``AtomSep.Process.parse_ok_of_fastCheckElfDesc)
         elfBytesConstE env.descConst (mkConst ``Arm64.Process.STACK_BASE_MIN)
         env.hdescOkProof mkEqReflBoolTrue
     | none =>
-      return mkAppN (mkConst ``Carbon.Process.checkElfHeaderAndParse_sound) #[
+      return mkAppN (mkConst ``AtomSep.Process.checkElfHeaderAndParse_sound) #[
         elfBytesConstE, cfg.entryVaddrExpr, cfg.phdrVaddrExpr,
         mkNatLit cfg.ePhnum, mkConst ``Arm64.Process.STACK_BASE_MIN, mkEqReflBoolTrue
       ]
@@ -3445,7 +3527,7 @@ def elabStaticCarveHdrEqTerm : Term.TermElab := fun stx _ => do
     let elfBytesConstE := mkConst elfName
     match ← lookupFastCarveEnv? stemId.getId.toString elfBytesConstE cfg.entries with
     | some env =>
-      return mkApp4 (mkConst ``Carbon.Process.hdr_eq_of_fastBytesEq)
+      return mkApp4 (mkConst ``AtomSep.Process.hdr_eq_of_fastBytesEq)
         (mkConst cfg.hdrBytesConst) elfBytesConstE
         (mkNatLit (64 + 56 * cfg.ePhnum)) env.hhdrBeqProof
     | none => return mkEqReflByteList (mkConst cfg.hdrBytesConst)
@@ -3484,16 +3566,16 @@ def elabStaticCarveBuildProofTerm : Term.TermElab := fun stx _ => do
     let boundVal := Arm64.Process.STACK_BASE_MIN
     let boundE := mkConst ``Arm64.Process.STACK_BASE_MIN
     if cfg.entries.isEmpty then
-      return mkApp2 (mkConst ``Carbon.Process.carve_root_empty) s0MemE boundE
+      return mkApp2 (mkConst ``AtomSep.Process.carve_root_empty) s0MemE boundE
     let root := buildCarveTree cfg fenv? elfBytesE hdrEqE imgE inputsE s0E s0MemE hparseE hloadE
       0 cfg.entries.size 0 boundVal maskedPl?
     match root with
     | .both p _ w prf =>
-      return mkAppN (mkConst ``Carbon.Process.carve_root_both) #[s0MemE, boundE, p, w, prf]
+      return mkAppN (mkConst ``AtomSep.Process.carve_root_both) #[s0MemE, boundE, p, w, prf]
     | .pers p _ prf =>
-      return mkAppN (mkConst ``Carbon.Process.carve_root_pers) #[s0MemE, boundE, p, prf]
+      return mkAppN (mkConst ``AtomSep.Process.carve_root_pers) #[s0MemE, boundE, p, prf]
     | .rw w prf =>
-      return mkAppN (mkConst ``Carbon.Process.carve_root_rw) #[s0MemE, boundE, w, prf]
+      return mkAppN (mkConst ``AtomSep.Process.carve_root_rw) #[s0MemE, boundE, w, prf]
   | _ => throwUnsupportedSyntax
 
 /-- Synthesize `<stem>_parse_ok`, `<stem>LoadedCtx` (+ `SepPersistent` instance),
@@ -3502,7 +3584,7 @@ def elabStaticCarveBuildProofTerm : Term.TermElab := fun stx _ => do
     `<stem>WritableInit_extract` from a generated `StaticElfConfig`.
 
     When the optional `masking [s1, s2, ...]` clause is supplied, also synthesizes
-    `<stem>Pl := Carbon.ObjLink.maskDeadSyms <origPl> [s1, s2, ...]` and
+    `<stem>Pl := AtomSep.ObjLink.maskDeadSyms <origPl> [s1, s2, ...]` and
     `<stem>Pl_masked_zero`, validates that no carved atom or GOT slot references any masked
     symbol, and emits `<stem>LoadedCtx`, `<stem>WritableInit`, and `<stem>_carve_static`
     directly over `<stem>Pl`. -/
@@ -3555,20 +3637,20 @@ private def elabStaticCarveCore (stemId elfBytesId cfgId : Ident)
         let origPlRef := mkIdentFrom cfgId cfg.placementConst
         if isPublicScope then
           elabCommand (← `(command|
-            @[expose] def $plId : Carbon.ObjLink.LinkPlacement :=
-              Carbon.ObjLink.maskDeadSyms $origPlRef [$deadTerms,*]
+            @[expose] def $plId : AtomSep.ObjLink.LinkPlacement :=
+              AtomSep.ObjLink.maskDeadSyms $origPlRef [$deadTerms,*]
           ))
         else
           elabCommand (← `(command|
-            def $plId : Carbon.ObjLink.LinkPlacement :=
-              Carbon.ObjLink.maskDeadSyms $origPlRef [$deadTerms,*]
+            def $plId : AtomSep.ObjLink.LinkPlacement :=
+              AtomSep.ObjLink.maskDeadSyms $origPlRef [$deadTerms,*]
           ))
         let plMaskedZeroId := mkIdentFrom stemId (Name.mkSimple s!"{stemStr}Pl_masked_zero")
         elabCommand (← `(command|
           theorem $plMaskedZeroId (s : String)
               (hs : ([$deadTerms,*] : List String).contains s = true := by decide) :
               ($plId).symAddr s = 0#64 :=
-            Carbon.ObjLink.maskDeadSyms_symAddr_of_mem $origPlRef [$deadTerms,*] s hs
+            AtomSep.ObjLink.maskDeadSyms_symAddr_of_mem $origPlRef [$deadTerms,*] s hs
         ))
         Pure.pure (some (plId, deadTerms))
 
@@ -3587,7 +3669,7 @@ private def elabStaticCarveCore (stemId elfBytesId cfgId : Ident)
         let env ← getEnv
         let ns ← getCurrNamespace
         let nms := mkPrivateFastDeclNames env ns stemStr
-        let descTy := mkConst ``Carbon.Process.FastElfDesc
+        let descTy := mkConst ``AtomSep.Process.FastElfDesc
         Lean.withExporting (isExporting := false) do
           addDecl (.defnDecl (Lean.mkDefinitionValEx nms.descNm [] descTy descExpr
             (.regular 0) .safe [nms.descNm]))
@@ -3595,7 +3677,7 @@ private def elabStaticCarveCore (stemId elfBytesId cfgId : Ident)
       elabCommand (← `(command|
         set_option maxRecDepth $recDepth200k in
         private theorem $hdescOkId:ident :
-            Carbon.Process.fastCheckElfDesc $elfRef:ident
+            AtomSep.Process.fastCheckElfDesc $elfRef:ident
               (__static_carve_desc_const% $stemId:ident) = true := by
           exact_refl_true
       ))
@@ -3605,8 +3687,8 @@ private def elabStaticCarveCore (stemId elfBytesId cfgId : Ident)
       elabCommand (← `(command|
         set_option maxRecDepth $recDepth200k in
         private theorem $hhdrBeqId:ident :
-            Carbon.Process.fastBytesEq $hdrConstRef0:ident
-              (Carbon.Process.fastTake $hdrLenLit:num $elfRef:ident) = true := by
+            AtomSep.Process.fastBytesEq $hdrConstRef0:ident
+              (AtomSep.Process.fastTake $hdrLenLit:num $elfRef:ident) = true := by
           exact_refl_true
       ))
       for runIdx in [0:runs.size] do
@@ -3616,15 +3698,15 @@ private def elabStaticCarveCore (stemId elfBytesId cfgId : Ident)
         elabCommand (← `(command|
           set_option maxRecDepth $recDepth200k in
           private theorem $okId:ident :
-              Carbon.Process.checkSliceTree $elfRef:ident
+              AtomSep.Process.checkSliceTree $elfRef:ident
                 (__static_carve_slice_tree% $runIdxLit:num $cfgRef:ident) = true := by
             exact_refl_true
         ))
         elabCommand (← `(command|
           private theorem $matchId:ident :
-              Carbon.Process.AllSlicesMatch $elfRef:ident
+              AtomSep.Process.AllSlicesMatch $elfRef:ident
                 (__static_carve_slice_tree% $runIdxLit:num $cfgRef:ident) :=
-            Carbon.Process.checkSliceTree_sound $okId:ident
+            AtomSep.Process.checkSliceTree_sound $okId:ident
         ))
     | none => Pure.pure ()
 
@@ -3651,7 +3733,7 @@ private def elabStaticCarveCore (stemId elfBytesId cfgId : Ident)
     elabCommand (← `(command|
       set_option maxRecDepth $recDepth100k in
       private theorem $ivsOkId :
-          Carbon.ObjLink.sortedIntervalsOk Arm64.Process.STACK_BASE_MIN
+          AtomSep.ObjLink.sortedIntervalsOk Arm64.Process.STACK_BASE_MIN
             (__static_carve_intervals% $cfgRef) = true :=
         by exact_refl_true
     ))
@@ -3678,26 +3760,26 @@ private def elabStaticCarveCore (stemId elfBytesId cfgId : Ident)
     let writablePropT ← mkPropTerm (Syntax.mkNumLit "2")
     if isPublicScope then
       elabCommand (← `(command|
-        @[expose] def $loadedCtxId : Carbon.SepProp :=
+        @[expose] def $loadedCtxId : AtomSep.SepProp :=
           $loadedPropT
       ))
     else
       elabCommand (← `(command|
-        def $loadedCtxId : Carbon.SepProp :=
+        def $loadedCtxId : AtomSep.SepProp :=
           $loadedPropT
       ))
     elabCommand (← `(command|
-      instance $persInstId:ident : Carbon.SepPersistent $loadedCtxId :=
+      instance $persInstId:ident : AtomSep.SepPersistent $loadedCtxId :=
         $persInstT
     ))
     if isPublicScope then
       elabCommand (← `(command|
-        @[expose] def $writableInitId : Carbon.SepProp :=
+        @[expose] def $writableInitId : AtomSep.SepProp :=
           $writablePropT
       ))
     else
       elabCommand (← `(command|
-        def $writableInitId : Carbon.SepProp :=
+        def $writableInitId : AtomSep.SepProp :=
           $writablePropT
       ))
 
@@ -3718,7 +3800,7 @@ private def elabStaticCarveCore (stemId elfBytesId cfgId : Ident)
           {inputs : Arm64.Process.ProcessInputs} {s0 : Arm64.State}
           (hparse : Arm64.Process.ElfImage.parse $elfRef = Except.ok img)
           (hload : Arm64.Process.ElfImage.loadState img inputs = Except.ok s0) :
-          Carbon.memPool s0.mem (fun a => decide (a.toNat < Arm64.Process.STACK_BASE_MIN)) ⊢
+          AtomSep.memPool s0.mem (fun a => decide (a.toNat < Arm64.Process.STACK_BASE_MIN)) ⊢
             |==> ($loadedCtxId ∗ $writableInitId) :=
         $carveProofT
     ))
@@ -3734,31 +3816,31 @@ private def elabStaticCarveCore (stemId elfBytesId cfgId : Ident)
           (hbrk : img.brkStart.toNat ≤ Arm64.Process.STACK_BASE_MIN)
           (hvalid : inputs.Valid)
           (hload : Arm64.Process.ElfImage.loadState img inputs = Except.ok s0) :
-          Carbon.fullStateWorld s0 ⊢
+          AtomSep.fullStateWorld s0 ⊢
             |==> ($loadedCtxId ∗
-                  Carbon.regsOwn (Carbon.Process.initMachineRegs s0.sp) ∗
-                  Carbon.Process.ExecveStackLayout s0.sp inputs phdrVaddr 56 ePhnum entry ∗
-                  Carbon.StackBelow s0.sp
-                    (s0.sp.toNat - Carbon.Process.execveStackBaseNat inputs) ∗
+                  AtomSep.regsOwn (AtomSep.Process.initMachineRegs s0.sp) ∗
+                  AtomSep.Process.ExecveStackLayout s0.sp inputs phdrVaddr 56 ePhnum entry ∗
+                  AtomSep.StackBelow s0.sp
+                    (s0.sp.toNat - AtomSep.Process.execveStackBaseNat inputs) ∗
                   $writableInitId ∗
-                  Carbon.tpidrOwn .full 0#64 ∗
-                  Carbon.brkOwn img.brkStart img.brkStart ∗
-                  Carbon.physMem inputs.init.physMemAvail ∗
-                  Carbon.fdCredit (Arm64.FsState.maxOpenFds - 3) ∗
-                  Carbon.vaSlots 3998 ∗
-                  Carbon.sigAltStackOwn {} ∗
-                  Carbon.stdinStream inputs.stdin ∗
-                  Carbon.fdOwn 1#64 .full Carbon.stdioOutFdEntry ∗
-                  Carbon.fdOwn 2#64 .full Carbon.stdioOutFdEntry ∗
-                  Carbon.stdoutStream [] ∗
-                  Carbon.stderrStream [] ∗
-                  Carbon.fsEntries .full (Arm64.Process.initFsState inputs).entries) :=
-        Carbon.Process.world_init_of_carve_static (fun hp hl => $carveStaticId hp hl)
+                  AtomSep.tpidrOwn .full 0#64 ∗
+                  AtomSep.brkOwn img.brkStart img.brkStart ∗
+                  AtomSep.physMem inputs.init.physMemAvail ∗
+                  AtomSep.fdCredit (Arm64.FsState.maxOpenFds - 3) ∗
+                  AtomSep.vaSlots 3998 ∗
+                  AtomSep.sigAltStackOwn {} ∗
+                  AtomSep.stdinStream inputs.stdin ∗
+                  AtomSep.fdOwn 1#64 .full AtomSep.stdioOutFdEntry ∗
+                  AtomSep.fdOwn 2#64 .full AtomSep.stdioOutFdEntry ∗
+                  AtomSep.stdoutStream [] ∗
+                  AtomSep.stderrStream [] ∗
+                  AtomSep.fsEntries .full (Arm64.Process.initFsState inputs).entries) :=
+        AtomSep.Process.world_init_of_carve_static (fun hp hl => $carveStaticId hp hl)
           hparse hentry hphdr hphent hphnum hbrk hvalid hload
     ))
     let worldInitAtId := mkIdentFrom stemId (Name.mkSimple s!"{stemStr}_world_init_at")
     elabCommand (← `(command|
-      theorem $worldInitAtId (g : Carbon.VaGranularity) {img : Arm64.Process.ElfImage}
+      theorem $worldInitAtId (g : AtomSep.VaGranularity) {img : Arm64.Process.ElfImage}
           {inputs : Arm64.Process.ProcessInputs} {s0 : Arm64.State}
           {entry phdrVaddr : BitVec 64} {ePhnum : Nat}
           (hparse : Arm64.Process.ElfImage.parse $elfRef = Except.ok img)
@@ -3769,26 +3851,26 @@ private def elabStaticCarveCore (stemId elfBytesId cfgId : Ident)
           (hbrk : img.brkStart.toNat ≤ Arm64.Process.STACK_BASE_MIN)
           (hvalid : inputs.Valid)
           (hload : Arm64.Process.ElfImage.loadState img inputs = Except.ok s0) :
-          Carbon.fullStateWorldAt g s0 ⊢
+          AtomSep.fullStateWorldAt g s0 ⊢
             |==> ($loadedCtxId ∗
-                  Carbon.regsOwn (Carbon.Process.initMachineRegs s0.sp) ∗
-                  Carbon.Process.ExecveStackLayout s0.sp inputs phdrVaddr 56 ePhnum entry ∗
-                  Carbon.StackBelow s0.sp
-                    (s0.sp.toNat - Carbon.Process.execveStackBaseNat inputs) ∗
+                  AtomSep.regsOwn (AtomSep.Process.initMachineRegs s0.sp) ∗
+                  AtomSep.Process.ExecveStackLayout s0.sp inputs phdrVaddr 56 ePhnum entry ∗
+                  AtomSep.StackBelow s0.sp
+                    (s0.sp.toNat - AtomSep.Process.execveStackBaseNat inputs) ∗
                   $writableInitId ∗
-                  Carbon.tpidrOwn .full 0#64 ∗
-                  Carbon.brkOwn img.brkStart img.brkStart ∗
-                  Carbon.physMem inputs.init.physMemAvail ∗
-                  Carbon.fdCredit (Arm64.FsState.maxOpenFds - 3) ∗
-                  Carbon.vaSlotsAt g g.initSupply ∗
-                  Carbon.sigAltStackOwn {} ∗
-                  Carbon.stdinStream inputs.stdin ∗
-                  Carbon.fdOwn 1#64 .full Carbon.stdioOutFdEntry ∗
-                  Carbon.fdOwn 2#64 .full Carbon.stdioOutFdEntry ∗
-                  Carbon.stdoutStream [] ∗
-                  Carbon.stderrStream [] ∗
-                  Carbon.fsEntries .full (Arm64.Process.initFsState inputs).entries) :=
-        Carbon.Process.world_init_of_carve_static_at g (fun hp hl => $carveStaticId hp hl)
+                  AtomSep.tpidrOwn .full 0#64 ∗
+                  AtomSep.brkOwn img.brkStart img.brkStart ∗
+                  AtomSep.physMem inputs.init.physMemAvail ∗
+                  AtomSep.fdCredit (Arm64.FsState.maxOpenFds - 3) ∗
+                  AtomSep.vaSlotsAt g g.initSupply ∗
+                  AtomSep.sigAltStackOwn {} ∗
+                  AtomSep.stdinStream inputs.stdin ∗
+                  AtomSep.fdOwn 1#64 .full AtomSep.stdioOutFdEntry ∗
+                  AtomSep.fdOwn 2#64 .full AtomSep.stdioOutFdEntry ∗
+                  AtomSep.stdoutStream [] ∗
+                  AtomSep.stderrStream [] ∗
+                  AtomSep.fsEntries .full (Arm64.Process.initFsState inputs).entries) :=
+        AtomSep.Process.world_init_of_carve_static_at g (fun hp hl => $carveStaticId hp hl)
           hparse hentry hphdr hphent hphnum hbrk hvalid hload
     ))
 
@@ -3840,7 +3922,7 @@ private def elabStaticCarveCore (stemId elfBytesId cfgId : Ident)
           liftTermElabM do
             try
               withOptions (fun o => Lean.maxRecDepth.set o (maxRecDepthWithFloor o 100000)) do
-                let chk := mkApp2 (mkConst ``Carbon.Process.checkNoPtTls)
+                let chk := mkApp2 (mkConst ``AtomSep.Process.checkNoPtTls)
                   (mkConst phdrConst) (mkNatLit cfg.ePhnum)
                 withNewMCtxDepth (isDefEq chk (mkConst ``Bool.true))
             catch _ =>
@@ -3851,20 +3933,20 @@ private def elabStaticCarveCore (stemId elfBytesId cfgId : Ident)
           set_option maxRecDepth $recDepth100k in
           theorem $noTlsId :
               ∀ i < $phnumLit, Arm64.word32OfBytesLE $phdrRef (56 * i) ≠ 7#32 :=
-            @Carbon.Process.phdr_no_pt_tls_of_bool $phdrRef $phnumLit (Eq.refl true)
+            @AtomSep.Process.phdr_no_pt_tls_of_bool $phdrRef $phnumLit (Eq.refl true)
         ))
 
     -- 6. `<stem>LoadedCtx_extract` and `<stem>WritableInit_extract`
     let loadedExtractId := mkIdentFrom stemId (Name.mkSimple s!"{stemStr}LoadedCtx_extract")
     let writableExtractId := mkIdentFrom stemId (Name.mkSimple s!"{stemStr}WritableInit_extract")
     elabCommand (← `(command|
-      theorem $loadedExtractId (P : Carbon.SepProp)
+      theorem $loadedExtractId (P : AtomSep.SepProp)
           (h : $loadedCtxId ⊢ P := by extract_loaded_ctx) :
           $loadedCtxId ⊢ P :=
         h
     ))
     elabCommand (← `(command|
-      theorem $writableExtractId (P : Carbon.SepProp)
+      theorem $writableExtractId (P : AtomSep.SepProp)
           (h : $writableInitId ⊢ P := by extract_writable_init) :
           $writableInitId ⊢ P :=
         h
@@ -3879,5 +3961,5 @@ def elabStaticCarve : CommandElab := fun stx => do
     elabStaticCarveCore stemId elfBytesId cfgId (some deadTerms)
   | _ => throwUnsupportedSyntax
 
-end Carbon.Process
+end AtomSep.Process
 end

@@ -63,10 +63,8 @@ attribute [local instance 2000]
   DY.Libsignal.Composed.instHasExecTrace
 
 private theorem g1b_gamma_x25519Key_eq (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (hEq : DY.Libsignal.Refinement.ExternCryptoLawsHold i)
-    (hPubCanon : X25519PubCanonical i)
-    (hRej : DY.Libsignal.PQXDH.Refinement.X25519TorsionShiftsRejected i)
-    (ek sk : DY.Bytes)
+    (hEq : DY.Libsignal.Refinement.ExternCryptoLawsHold i) (hPubCanon : X25519PubCanonical i)
+    (hRej : DY.Libsignal.PQXDH.Refinement.X25519TorsionShiftsRejected i) (ek sk : DY.Bytes)
     (hkey : DY.X25519.normalizeX25519Key ek = DY.DiffieHellman.dhPk sk)
     (hek_canon : DY.X25519.leValue ((gamma i S g ek).map BitVec.toNat) < DY.X25519.p25519)
     (hek_tf : DY.Libsignal.PQXDH.Refinement.X25519TorsionFree (gamma i S g ek)) :
@@ -74,8 +72,7 @@ private theorem g1b_gamma_x25519Key_eq (i : ExternInterpretation) (S : OpaqueSym
   _root_.Symbolic.Swarm.CREF.leaf_gamma_x25519Key_eq i S g hEq hPubCanon hRej ek sk hkey hek_canon hek_tf
 
 private theorem g1b_spqrRecv_init_salt {a q m m' st salt : DY.Bytes} {idx : UInt32}
-    (hm' : DY.Spqr.spqrEmptyMsg m' = false)
-    (h : DY.Spqr.spqrRecv (DY.Spqr.spqrInit a q) m idx = some (st, salt)) :
+    (hm' : DY.Spqr.spqrEmptyMsg m' = false) (h : DY.Spqr.spqrRecv (DY.Spqr.spqrInit a q) m idx = some (st, salt)) :
     ∃ st', DY.Spqr.spqrRecv (DY.Spqr.spqrInit a q) m' idx = some (st', salt) := by
   unfold DY.Spqr.spqrRecv at h ⊢
   rw [hm']
@@ -91,8 +88,7 @@ private theorem g1b_spqrRecv_init_salt {a q m m' st salt : DY.Bytes} {idx : UInt
       cases hview
 
 private theorem g1b_spineRk_mono {B B' : Bool → DY.Bytes → Prop}
-    (hB : ∀ c m, B c m → B' c m) {b : Bool} {u : DY.Bytes}
-    (hu : SpineRk B b u) : SpineRk B' b u :=
+    (hB : ∀ c m, B c m → B' c m) {b : Bool} {u : DY.Bytes} (hu : SpineRk B b u) : SpineRk B' b u :=
   _root_.Symbolic.Swarm.CREF.TR.G1.Spine.SpineRk.mono hB hu
 
 set_option linter.unusedVariables false in
@@ -104,30 +100,24 @@ theorem rpk_bsG1bHonestSendCase
     (hEq : DY.Libsignal.Refinement.ExternCryptoLawsHold interpretation)
     (hpubcanon : X25519PubCanonical interpretation ∧
       DY.Libsignal.PQXDH.Refinement.X25519TorsionShiftsRejected interpretation)
-    (hmp : MatchedPrefix interpretation r S who g ms acc)
-    (hp : parsePreKeyWire b = some p)
+    (hmp : MatchedPrefix interpretation r S who g ms acc) (hp : parsePreKeyWire b = some p)
     (hx' : x' ∈ preKeyRepresentations interpretation r S g ms b)
     (hnbsc : ¬ BobSessionStartCollidesOrImplicitRejects interpretation r S g ms p x')
-    (hkeys : bobKeys r p x' = some keys')
-    (hparse : parseTrSignalMsg x'.msg = some msg')
+    (hkeys : bobKeys r p x' = some keys') (hparse : parseTrSignalMsg x'.msg = some msg')
     (hcmk : TripleRatchet.consumeMessageKey (bobChain r keys' msg') msg'.counter = some (seed', c'))
     (hspqr : DY.Spqr.spqrRecv (DY.Spqr.spqrInit keys'.pqr TripleRatchet.spqrB2A)
       msg'.pqRatchet (preKeySpqrIndex p) = some (st'', salt'))
-    (hbss : TR.bobSaltSeed r p x' = some (salt', seed'))
-    (hek_len : (gamma interpretation S g x'.ek).length = 32)
+    (hbss : TR.bobSaltSeed r p x' = some (salt', seed')) (hek_len : (gamma interpretation S g x'.ek).length = 32)
     (hek_canon : DY.X25519.leValue ((gamma interpretation S g x'.ek).map BitVec.toNat) < DY.X25519.p25519)
     (hek_notlow : DY.X25519.isLowOrderKey ((gamma interpretation S g x'.ek).map BitVec.toNat) = false ∧
       DY.Libsignal.PQXDH.Refinement.X25519TorsionFree (gamma interpretation S g x'.ek))
     (hlow' : TripleRatchet.x25519LowOrder msg'.ratchetKey = false)
-    (hdec_wire : interpretation DY.Libsignal.Refinement.aesCbcDecryptSymbol
-      [gamma interpretation S g msg'.ciphertext,
+    (hdec_wire : interpretation DY.Libsignal.Refinement.aesCbcDecryptSymbol [gamma interpretation S g msg'.ciphertext,
        gamma interpretation S g (TripleRatchet.trMsgKeys salt' seed').cipherKey,
        (gamma interpretation S g (TripleRatchet.trMsgKeys salt' seed').iv).take 16] = some pt)
-    (hpq_ne : gamma interpretation S g msg'.pqRatchet ≠ [])
-    (hseed_ak : ¬ seed'.AttackerKnows (runTraceMoves r ms))
+    (hpq_ne : gamma interpretation S g msg'.pqRatchet ≠ []) (hseed_ak : ¬ seed'.AttackerKnows (runTraceMoves r ms))
     (hCase : MacInv.BsG1bHonestSendCase interpretation r S g ms msg' seed' salt') :
-    ∃ (x : PreKeyRep) (msg : TRSignalMsg) (pqSalt m : DY.Bytes),
-      x.ct = x'.ct ∧
+    ∃ (x : PreKeyRep) (msg : TRSignalMsg) (pqSalt m : DY.Bytes), x.ct = x'.ct ∧
       x ∈ preKeyRepresentations interpretation r S g ms b ∧
       PQXDH.isCanonicalKey x.ek = true ∧
       parseTrSignalMsg x.msg = some msg ∧
@@ -137,8 +127,7 @@ theorem rpk_bsG1bHonestSendCase
       msg.mac = TripleRatchet.computeMac (TripleRatchet.trMsgKeys pqSalt seed').macKey
         (PQXDH.serializedIk (setupPublic r 0))
         (PQXDH.serializedIk (setupPublic r 2)) msg.wire ∧
-      PQXDH.errToOption (DY.SymEnc.symDec
-        (TripleRatchet.trMsgKeys pqSalt seed').cipherKey
+      PQXDH.errToOption (DY.SymEnc.symDec (TripleRatchet.trMsgKeys pqSalt seed').cipherKey
         (TripleRatchet.trMsgKeys pqSalt seed').iv msg.ciphertext) = some m ∧
       gamma interpretation S g m = pt := by
   have hne : r.alice ≠ r.bob := hwf.1
@@ -146,16 +135,14 @@ theorem rpk_bsG1bHonestSendCase
   obtain ⟨salt₁, hsalt₁, ⟨hck_eq, _hmk_eq, hiv_eq⟩, pqSalt_s, seed_s, myIk_s, peerIk_s, a_s, m_s,
     pqMsg_s, ns_s, pn_s, t_s, st_s, hmac_eq, htrunc_ak, hpq_ak, ht'_ak, ha_eq, hst_s, hmyIk_s,
     hpeerIk_s, hseed_s, hsh_inp⟩ := hCase
-  obtain ⟨hpq_sh, hseed_sh, hmyIk_sh, hpeerIk_sh, hwire_sh⟩ :=
-    shape_inp_honest_inj interpretation S g hsh_inp
+  obtain ⟨hpq_sh, hseed_sh, hmyIk_sh, hpeerIk_sh, hwire_sh⟩ := shape_inp_honest_inj interpretation S g hsh_inp
   obtain ⟨hek_ak, hct_ak, _, hmatch, p₀, hp₀, hfaith⟩ := hx'
   have hseed_eq : seed_s = seed' := by
     have hu : SpineRk (LoggedOrBobIkmRk r ms p x') false seed' := spineRk_bobSeed hne ms hkeys hcmk
     have hv : SpineRk (LoggedOrBobIkmRk r ms p x') true seed_s := by
       rw [← hseed_s]
       exact g1b_spineRk_mono (fun _ _ h => Or.inl h) (spineRk_send_runTrace hst_s)
-    exact oppParity_of_spineRk_bob interpretation r hne S g ms p x' hreach hct_ak
-      (fun t hs => by
+    exact oppParity_of_spineRk_bob interpretation r hne S g ms p x' hreach hct_ak (fun t hs => by
         obtain ⟨_, _, _, a₀, b₀, ikA₀, ikB₀, spk₀, pqpk₀, opk₀, ek₀, ct₀, keys₀, _, _, hevA⟩ := hs
         exact aliceKemLen32_of_matchedPrefix hmp t a₀ b₀ ikA₀ ikB₀ spk₀ pqpk₀ opk₀ ek₀ ct₀ keys₀ hevA)
       (fun _ _ => kemEncap_fst_attackerKnows_inv hreach)
@@ -173,10 +160,8 @@ theorem rpk_bsG1bHonestSendCase
     refine eq_of_shape_eq_of_shapeId hIk.2 (TR.G1.Ik.shapeId_serializedIk ?_) hpeerIk_sh
     rw [(TR.setupPublic_eq r hne).2.1, (TR.setupSecret_eq r hne).2.1]
     exact TR.G1.termShapeId_dhPk (TR.G1.termShapeId_randTerm32 5)
-  obtain ⟨t_e, hek_key⟩ := rpk_g1b_ek_honest interpretation S g hne hkeys hcmk hst_s
-    (hseed_s.trans hseed_eq)
-  have hek_gamma : gamma interpretation S g (DY.X25519.normalizeX25519Key x'.ek) =
-      gamma interpretation S g x'.ek :=
+  obtain ⟨t_e, hek_key⟩ := rpk_g1b_ek_honest interpretation S g hne hkeys hcmk hst_s (hseed_s.trans hseed_eq)
+  have hek_gamma : gamma interpretation S g (DY.X25519.normalizeX25519Key x'.ek) = gamma interpretation S g x'.ek :=
     g1b_gamma_x25519Key_eq interpretation S g hEq hpubcanon.1 hpubcanon.2
       x'.ek (randTerm t_e 32) hek_key hek_canon hek_notlow.2
   let ct_s := SymEnc.symEnc (trMsgKeys pqSalt_s seed_s).cipherKey (trMsgKeys pqSalt_s seed_s).iv m_s
@@ -187,15 +172,11 @@ theorem rpk_bsG1bHonestSendCase
       counter := ns_s, ciphertext := ct_s, pqRatchet := pqMsg_s }
   have hmac' : msg'.mac = computeMac (trMsgKeys pqSalt_s seed_s).macKey myIk_s peerIk_s wire_s := by
     unfold computeMac; exact hmac_eq
-  obtain ⟨hver_eq, hsh_rk, hctr_eq, hsh_ct, hsh_pq⟩ :
-      messageVersion = msg'.version ∧
-      (gamma' interpretation S g (dhPk a_s)).shape =
-        (gamma' interpretation S g msg'.ratchetKey).shape ∧
+  obtain ⟨hver_eq, hsh_rk, hctr_eq, hsh_ct, hsh_pq⟩ : messageVersion = msg'.version ∧
+      (gamma' interpretation S g (dhPk a_s)).shape = (gamma' interpretation S g msg'.ratchetKey).shape ∧
       ns_s = msg'.counter ∧
-      (gamma' interpretation S g ct_s).shape =
-        (gamma' interpretation S g msg'.ciphertext).shape ∧
-      (gamma' interpretation S g pqMsg_s).shape =
-        (gamma' interpretation S g msg'.pqRatchet).shape := by
+      (gamma' interpretation S g ct_s).shape = (gamma' interpretation S g msg'.ciphertext).shape ∧
+      (gamma' interpretation S g pqMsg_s).shape = (gamma' interpretation S g msg'.pqRatchet).shape := by
     unfold parseTrSignalMsg at hparse
     cases hsp : Concat.split x'.msg (x'.msg.length - Trunc.trunc8Length) with
     | none => rw [hsp] at hparse; cases hparse
@@ -237,15 +218,12 @@ theorem rpk_bsG1bHonestSendCase
     rw [parseTrSignalMsg_eq_concat hparse]
     dsimp only [t']
     rw [TR.gamma_concat, TR.gamma_concat, hwire_gamma]
-  have hv_var : (dhPk (randTerm t_e 32)).view? DY.X25519.Variant.SubF = none :=
-    DY.BytesView.view?_pack_eq_none _ _
-  have hv_lit : (dhPk (randTerm t_e 32)).view? DY.Literal.Literal.SubF = none :=
-    DY.BytesView.view?_pack_eq_none _ _
+  have hv_var : (dhPk (randTerm t_e 32)).view? DY.X25519.Variant.SubF = none := DY.BytesView.view?_pack_eq_none _ _
+  have hv_lit : (dhPk (randTerm t_e 32)).view? DY.Literal.Literal.SubF = none := DY.BytesView.view?_pack_eq_none _ _
   have hkk : DY.X25519.normalizeX25519Key (DY.X25519.normalizeX25519Key x'.ek) = DY.X25519.normalizeX25519Key x'.ek := by
     rw [hek_key]
     simp only [DY.X25519.normalizeX25519Key, hv_var]
-  have hkeys₁ : bobKeys r p { ek := DY.X25519.normalizeX25519Key x'.ek, ct := x'.ct, msg := t' } =
-      some keys' := by
+  have hkeys₁ : bobKeys r p { ek := DY.X25519.normalizeX25519Key x'.ek, ct := x'.ct, msg := t' } = some keys' := by
     rw [← hkeys]
     unfold bobKeys bobKeysOf PQXDH.agree
     simp only [hkk]

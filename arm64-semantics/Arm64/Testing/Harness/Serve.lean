@@ -229,7 +229,7 @@ def stepSession (sess : ServedSession) : ServedSession × ServedOutcome :=
       match decode w with
       | none => (sess, .unmodeled pcU64 w.toNat.toUInt32)
       | some inst =>
-        let sf := execInst inst st
+        let sf := execInstPure inst st
         if sf.status != .Running then
           (sess, .fault pcU64 (classifyFaultKind w sf.status))
         else

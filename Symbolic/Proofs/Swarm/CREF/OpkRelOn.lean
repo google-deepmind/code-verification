@@ -36,6 +36,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF
 
+open DY.Libsignal.PQXDH (opkUsedB)
+
 cref_open
 open DY
 open DY.Libsignal
@@ -49,19 +51,15 @@ open Symbolic.Swarm.COMPOSED.CompTrace
 
 /-- One-time pre-key relation over explanation class `P`: if `r.withOpk = true` and `used = false`,
 no explanation `(g, ms)` of `acc` in `P` logs Bob's `OPKUsed` for `setupPublic r 8`. -/
-@[expose] def COpkRelOn (r : ProtocolSetup)
-    (P : Ghost → List Move → List MachineEvent → Prop) (used : Bool)
+@[expose] def COpkRelOn (r : ProtocolSetup) (P : Ghost → List Move → List MachineEvent → Prop) (used : Bool)
     (acc : List MachineEvent) : Prop :=
-  r.withOpk = true → used = false →
-    ∀ g ms, P g ms acc →
-      DY.Libsignal.PQXDH.opkUsedB (runTraceMoves r ms) r.bob (setupPublic r 8) = false
+  r.withOpk = true → used = false → ∀ g ms, P g ms acc → opkUsedB (runTraceMoves r ms) r.bob (setupPublic r 8) = false
 
 /-- An explanation class `P` that implies `MatchedPrefix` and restricts to split prefixes. -/
 @[expose] def XplPrefixClosed (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
     (who : List Participant) (P : Ghost → List Move → List MachineEvent → Prop) : Prop :=
   (∀ g ms τ, P g ms τ → MatchedPrefix interpretation r S who g ms τ) ∧
-  (∀ g ms₀ δ acc blk, P g (ms₀ ++ δ) (acc ++ blk) →
-    MatchedPrefix interpretation r S who g ms₀ acc → P g ms₀ acc)
+  (∀ g ms₀ δ acc blk, P g (ms₀ ++ δ) (acc ++ blk) → MatchedPrefix interpretation r S who g ms₀ acc → P g ms₀ acc)
 
 section Basic
 variable {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant}
@@ -69,8 +67,7 @@ variable {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : Opaque
   {acc blk : List MachineEvent}
 
 /-- Base case at `[]`: any `MatchedPrefix`-implied class `P` satisfies `COpkRelOn r P used []`. -/
-theorem cOpkRelOn_nil
-    (hP : ∀ g ms, P g ms [] → MatchedPrefix interpretation r S who g ms []) :
+theorem cOpkRelOn_nil (hP : ∀ g ms, P g ms [] → MatchedPrefix interpretation r S who g ms []) :
     COpkRelOn r P used [] := by
   intro _ _ g ms hp
   have hmp := hP g ms hp
@@ -84,8 +81,7 @@ theorem cOpkRelOn_nil
     have hsplit := runVis_append r [] ms
     rw [List.nil_append, hvis_nil] at hsplit
     exact (List.append_eq_nil_iff.mp hsplit.symm).2
-  have hF_ms : List.Forall₂ (EventMatchesEntry interpretation r S g) []
-      (runMoves ms (setupTrace r)).2 := by
+  have hF_ms : List.Forall₂ (EventMatchesEntry interpretation r S g) [] (runMoves ms (setupTrace r)).2 := by
     rw [hrm_nil]; exact .nil
   have htr : runTraceMoves r ms = (runMoves ms (setupTrace r)).1 := by
     simpa [runTrace_nil] using runTrace_append r [] ms
@@ -102,14 +98,11 @@ variable {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : Opaque
 
 /-- If every split `(ms₀, δ)` of a `P`-explanation of `acc ++ blk` leaves `opkUsedB` unchanged
 across `δ`, `COpkRelOn r P` transfers from `acc` to `acc ++ blk`. -/
-theorem cOpkRelOn_transfer' (hP : XplPrefixClosed interpretation r S who P)
-    (hopk : COpkRelOn r P used acc)
-    (hused : used' = false → used = false)
-    (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
-    (heq : ∀ g ms₀ δ, P g (ms₀ ++ δ) (acc ++ blk) →
-      XplBlock interpretation r S who g ms₀ δ acc blk →
-      DY.Libsignal.PQXDH.opkUsedB (runTraceMoves r (ms₀ ++ δ)) r.bob (setupPublic r 8) =
-        DY.Libsignal.PQXDH.opkUsedB (runTraceMoves r ms₀) r.bob (setupPublic r 8)) :
+theorem cOpkRelOn_transfer' (hP : XplPrefixClosed interpretation r S who P) (hopk : COpkRelOn r P used acc)
+    (hused : used' = false → used = false) (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
+    (heq : ∀ g ms₀ δ, P g (ms₀ ++ δ) (acc ++ blk) → XplBlock interpretation r S who g ms₀ δ acc blk →
+      opkUsedB (runTraceMoves r (ms₀ ++ δ)) r.bob (setupPublic r 8) =
+        opkUsedB (runTraceMoves r ms₀) r.bob (setupPublic r 8)) :
     COpkRelOn r P used' (acc ++ blk) := by
   intro hw hu' g ms hp
   have hmp := hP.1 g ms _ hp
@@ -118,38 +111,30 @@ theorem cOpkRelOn_transfer' (hP : XplPrefixClosed interpretation r S who P)
   rw [heq g ms₀ δ hp hB]
   exact hopk hw (hused hu') g ms₀ (hP.2 g ms₀ δ acc blk hp hpre)
 
-theorem cOpkRelOn_of_no_accept' (hP : XplPrefixClosed interpretation r S who P)
-    (hopk : COpkRelOn r P used acc)
-    (hused : used' = false → used = false)
-    (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
+theorem cOpkRelOn_of_no_accept' (hP : XplPrefixClosed interpretation r S who P) (hopk : COpkRelOn r P used acc)
+    (hused : used' = false → used = false) (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
     (hnoacc : ∀ e ∈ blk, eventKind e ≠ .accept) :
     COpkRelOn r P used' (acc ++ blk) :=
   cOpkRelOn_transfer' hP hopk hused hhead fun _ _ _ _ hB =>
     opkUsedB_xplBlock_eq r.bob (setupPublic r 8) hB (Or.inl hnoacc)
 
-theorem cOpkRelOn_of_no_accept (hP : XplPrefixClosed interpretation r S who P)
-    (hopk : COpkRelOn r P used acc)
-    (hused : used' = false → used = false)
-    (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
+theorem cOpkRelOn_of_no_accept (hP : XplPrefixClosed interpretation r S who P) (hopk : COpkRelOn r P used acc)
+    (hused : used' = false → used = false) (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
     (_hreach : ∀ g ms, MatchedPrefix interpretation r S who g ms (acc ++ blk) →
       ∀ ms₀ δ, ms = ms₀ ++ δ → (runTraceMoves r ms₀).Reachable Composed.reachability)
     (hnoacc : ∀ e ∈ blk, eventKind e ≠ .accept) :
     COpkRelOn r P used' (acc ++ blk) :=
   cOpkRelOn_of_no_accept' hP hopk hused hhead hnoacc
 
-theorem cOpkRelOn_of_no_opkNamed_recv' (hP : XplPrefixClosed interpretation r S who P)
-    (hopk : COpkRelOn r P used acc)
-    (hused : used' = false → used = false)
-    (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
+theorem cOpkRelOn_of_no_opkNamed_recv' (hP : XplPrefixClosed interpretation r S who P) (hopk : COpkRelOn r P used acc)
+    (hused : used' = false → used = false) (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
     (hnoopk : ∀ b, MachineEvent.recv b ∈ blk → ¬ OpkNamed r b true) :
     COpkRelOn r P used' (acc ++ blk) :=
   cOpkRelOn_transfer' hP hopk hused hhead fun _ _ _ _ hB =>
     opkUsedB_xplBlock_eq r.bob (setupPublic r 8) hB (Or.inr hnoopk)
 
-theorem cOpkRelOn_of_no_opkNamed_recv (hP : XplPrefixClosed interpretation r S who P)
-    (hopk : COpkRelOn r P used acc)
-    (hused : used' = false → used = false)
-    (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
+theorem cOpkRelOn_of_no_opkNamed_recv (hP : XplPrefixClosed interpretation r S who P) (hopk : COpkRelOn r P used acc)
+    (hused : used' = false → used = false) (hhead : ∀ e ∈ blk.head?, eventKind e = .recv ∨ eventKind e = .pt)
     (_hreach : ∀ g ms, MatchedPrefix interpretation r S who g ms (acc ++ blk) →
       ∀ ms₀ δ, ms = ms₀ ++ δ → (runTraceMoves r ms₀).Reachable Composed.reachability)
     (hnoopk : ∀ b, MachineEvent.recv b ∈ blk → ¬ OpkNamed r b true) :
@@ -159,12 +144,9 @@ theorem cOpkRelOn_of_no_opkNamed_recv (hP : XplPrefixClosed interpretation r S w
 end Transfer
 
 theorem not_opkNamed_of_bobStart_opk_none {interpretation : ExternInterpretation} {r : ProtocolSetup}
-    {S : OpaqueSymbolSemantics} {b d pt : HwBytes}
-    (hex : ¬ OpkNamed r b true ∨
-      ∃ g₀ ms₀ b' a kh regIdxA mh pqIdx spqrMsgIdx n,
-        kh.opk = none ∧
-        List.Forall₂ (EventMatchesEntry interpretation r S g₀)
-          [.recv b, .rng d, .accept pt]
+    {S : OpaqueSymbolSemantics} {b d pt : HwBytes} (hex : ¬ OpkNamed r b true ∨
+      ∃ g₀ ms₀ b' a kh regIdxA mh pqIdx spqrMsgIdx n, kh.opk = none ∧
+        List.Forall₂ (EventMatchesEntry interpretation r S g₀) [.recv b, .rng d, .accept pt]
           ((Move.bobStart b' a kh regIdxA mh pqIdx spqrMsgIdx (n + 1)).vis (runTraceMoves r ms₀))) :
     ¬ OpkNamed r b true := by
   rcases hex with hnot | ⟨g₀, ms₀, b', a, kh, regIdxA, mh, pqIdx, spqrMsgIdx, n, hnone, hm⟩
@@ -185,8 +167,7 @@ theorem not_opkNamed_of_bobStart_opk_none {interpretation : ExternInterpretation
       · rw [hrec] at hlay; exact False.elim hlay
       · rw [hrec] at hlay; exact not_opkNamed_true_of_opkNamed_false hlay.2
       · exfalso
-        have hlen :=
-          List.length_filterMap_le (runTraceMoves r ms₀).getMessageSentAt [mh.ek, mh.ct, mh.msg]
+        have hlen := List.length_filterMap_le (runTraceMoves r ms₀).getMessageSentAt [mh.ek, mh.ct, mh.msg]
         change (received (runTraceMoves r ms₀) [mh.ek, mh.ct, mh.msg]).length ≤ 3 at hlen
         rw [hrec] at hlen
         contradiction
@@ -194,15 +175,10 @@ theorem not_opkNamed_of_bobStart_opk_none {interpretation : ExternInterpretation
 
 theorem cOpkRelOn_of_exists' {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {P : Ghost → List Move → List MachineEvent → Prop}
-    {used used' : Bool} {acc : List MachineEvent} {b d pt : HwBytes}
-    (hP : XplPrefixClosed interpretation r S who P)
-    (hopk : COpkRelOn r P used acc)
-    (hused : used' = false → used = false)
-    (hex : ¬ OpkNamed r b true ∨
-      ∃ g₀ ms₀ b' a kh regIdxA mh pqIdx spqrMsgIdx n,
-        kh.opk = none ∧
-        List.Forall₂ (EventMatchesEntry interpretation r S g₀)
-          [.recv b, .rng d, .accept pt]
+    {used used' : Bool} {acc : List MachineEvent} {b d pt : HwBytes} (hP : XplPrefixClosed interpretation r S who P)
+    (hopk : COpkRelOn r P used acc) (hused : used' = false → used = false) (hex : ¬ OpkNamed r b true ∨
+      ∃ g₀ ms₀ b' a kh regIdxA mh pqIdx spqrMsgIdx n, kh.opk = none ∧
+        List.Forall₂ (EventMatchesEntry interpretation r S g₀) [.recv b, .rng d, .accept pt]
           ((Move.bobStart b' a kh regIdxA mh pqIdx spqrMsgIdx (n + 1)).vis (runTraceMoves r ms₀))) :
     COpkRelOn r P used' (acc ++ [.recv b, .rng d, .accept pt]) := by
   have hhead : ∀ e ∈ ([MachineEvent.recv b, .rng d, .accept pt] : List MachineEvent).head?,
@@ -219,18 +195,12 @@ theorem cOpkRelOn_of_exists' {interpretation : ExternInterpretation} {r : Protoc
 
 theorem cOpkRelOn_of_exists {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {P : Ghost → List Move → List MachineEvent → Prop}
-    {used used' : Bool} {acc : List MachineEvent} {b d pt : HwBytes}
-    (hP : XplPrefixClosed interpretation r S who P)
-    (hopk : COpkRelOn r P used acc)
-    (hused : used' = false → used = false)
-    (_hreach : ∀ g ms,
+    {used used' : Bool} {acc : List MachineEvent} {b d pt : HwBytes} (hP : XplPrefixClosed interpretation r S who P)
+    (hopk : COpkRelOn r P used acc) (hused : used' = false → used = false) (_hreach : ∀ g ms,
       MatchedPrefix interpretation r S who g ms (acc ++ [.recv b, .rng d, .accept pt]) →
       ∀ ms₀ δ, ms = ms₀ ++ δ → (runTraceMoves r ms₀).Reachable Composed.reachability)
-    (hex : ¬ OpkNamed r b true ∨
-      ∃ g₀ ms₀ b' a kh regIdxA mh pqIdx spqrMsgIdx n,
-        kh.opk = none ∧
-        List.Forall₂ (EventMatchesEntry interpretation r S g₀)
-          [.recv b, .rng d, .accept pt]
+    (hex : ¬ OpkNamed r b true ∨ ∃ g₀ ms₀ b' a kh regIdxA mh pqIdx spqrMsgIdx n, kh.opk = none ∧
+        List.Forall₂ (EventMatchesEntry interpretation r S g₀) [.recv b, .rng d, .accept pt]
           ((Move.bobStart b' a kh regIdxA mh pqIdx spqrMsgIdx (n + 1)).vis (runTraceMoves r ms₀))) :
     COpkRelOn r P used' (acc ++ [.recv b, .rng d, .accept pt]) :=
   cOpkRelOn_of_exists' hP hopk hused hex

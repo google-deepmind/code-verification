@@ -13,6 +13,7 @@ public import Computational.Proofs.ReductionDsl.SM.DeliverForgePaperSim -- proof
 public import Computational.Proofs.HeadlineV1.DeliverForgePaperShiftedReds2 -- proof-setup: allow-public-import
 public import Computational.Proofs.SessionCostedFig8.ProgSizeBounds -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
+import Computational.Proofs.Tactics.RdslBoundTactic
 import Computational.Proofs.CryptoGames.FSAEAD.HybridLazy
 import Computational.Proofs.CryptoGames.FSAEAD.Theorem5On
 import Computational.Proofs.CryptoGames.FSAEAD.Theorem5Start
@@ -86,10 +87,7 @@ theorem df_simInitCDF_sizeW_le :
         (eqMsg := eqMsg) (eqCt := eqCt) (blank := blank) (injOK := injOK) (stOK := stOK) (φ := φ)
         (stSort := stSort) (sampKey := sampKey) (sampCoins := sampCoins)
         (sampRCoins := sampRCoins)) ≤ 1000 := by
-  simp only [CryptoGames.SM.simInitCDF, CryptoGames.SM.mMk, smSampS,
-    compSizeW_bind, compSizeW_sample, compSizeW_ret, exprSizeW_pair, exprSizeW_unit,
-    exprSizeW_bool, exprSizeW_nat, exprSizeW_none, exprSizeW_nil, exprSizeW_tconst,
-    exprSizeW_v0, bits_zero, Nat.reduceAdd]; omega
+  rdsl_ub!
 
 theorem df_simHandleC'DFPaper_sizeW_le (K qep : ℕ) :
     compSizeW smOpS smSampS smQueryS
@@ -97,32 +95,8 @@ theorem df_simHandleC'DFPaper_sizeW_le (K qep : ℕ) :
         (eqMsg := eqMsg) (eqCt := eqCt) (blank := blank) (injOK := injOK) (stOK := stOK) (φ := φ)
         (stSort := stSort) (sampKey := sampKey) (sampCoins := sampCoins)
         (sampRCoins := sampRCoins) K 3 qep) ≤ 50 * bits K + 30 * bits qep + 30000 := by
-  have hqep1 : bits (qep + 1) ≤ bits qep + 1 := bits_succ_le qep
-  simp only [CryptoGames.SM.simHandleC'DFPaper, CryptoGames.SM.simTransmitC'DFPaper,
-    CryptoGames.SM.simChallC'DFPaper, CryptoGames.SM.simDeliverCDF, CryptoGames.SM.simInjectCDF,
-    CryptoGames.SM.simCorrCDFPaper, CryptoGames.SM.simDeliverForgeCDF, CryptoGames.SM.mEpMgmtE,
-    CryptoGames.SM.mSafeChE, CryptoGames.SM.mLeakE,
-    CryptoGames.SM.mRecordE, CryptoGames.SM.mInTransitE, CryptoGames.SM.mDeleteE,
-    CryptoGames.SM.mAcceptE, CryptoGames.SM.mChallContainsE, CryptoGames.SM.mCorrAllowedPaperE,
-    CryptoGames.SM.mAfterCorrE, CryptoGames.SM.mMk, CryptoGames.SM.mSt, CryptoGames.SM.mB,
-    CryptoGames.SM.mWin, CryptoGames.SM.mEpoch, CryptoGames.SM.mIdx, CryptoGames.SM.mTL,
-    CryptoGames.SM.mTrans, CryptoGames.SM.mChall, CryptoGames.SM.mComp, CryptoGames.SM.mMaxAcc,
-    CryptoGames.SM.mLeaks, CryptoGames.SM.mCorrs, CryptoGames.SM.recPos, CryptoGames.SM.recCt,
-    CryptoGames.SM.posSender, CryptoGames.SM.posEpoch, CryptoGames.SM.posIdx, CryptoGames.SM.posEq,
-    CryptoGames.SM.pGet, CryptoGames.SM.pSet, CryptoGames.SM.maxAccGet, CryptoGames.SM.maxAccSet,
-    CryptoGames.SM.sendsInE, CryptoGames.SM.healedByE, CryptoGames.SM.maxOptE, CryptoGames.SM.leN,
-    CryptoGames.SM.maxN, CryptoGames.SM.boolEq,
-    CryptoGames.SM.otherE, CryptoGames.SM.isSomeE, smOpS, smQueryS,
-    compSizeW_ret, compSizeW_bind, compSizeW_ite, compSizeW_caseOpt, compSizeW_caseSum,
-    compSizeW_query, exprSizeW_v0, exprSizeW_v1, exprSizeW_v2,
-    exprSizeW_v3, exprSizeW_v4, exprSizeW_v5, exprSizeW_unit,
-    exprSizeW_bool, exprSizeW_nat, exprSizeW_none, exprSizeW_nil, exprSizeW_add,
-    exprSizeW_modK, exprSizeW_lt, exprSizeW_eqN, exprSizeW_not,
-    exprSizeW_and, exprSizeW_ite, exprSizeW_pair, exprSizeW_fst, exprSizeW_snd, exprSizeW_inl,
-    exprSizeW_inr, exprSizeW_some, exprSizeW_caseOpt, exprSizeW_letE,
-    exprSizeW_op, exprSizeW_cons, exprSizeW_findB, exprSizeW_anyB, exprSizeW_foldrB,
-    exprSizeW_tget, exprSizeW_tset, bits_zero, bits_one, bits_two, bits_three,
-    Nat.reduceAdd]; omega
+  have hqep1 := bits_succ_le qep
+  rdsl_ub!
 
 set_option maxRecDepth 100000 in
 theorem challSimDF'PaperProg_size_le (q qep : ℕ) (hqep : qep ≤ 4096 * q + 100000000) :
@@ -263,31 +237,11 @@ private theorem injectEC_sizeW_2_eq_3 {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     compSizeW_caseOpt, exprSizeW_pair, CryptoGames.SM.orE, exprSizeW_ite, exprSizeW_bool,
     exprSizeW_not, cSafeInjE_sizeW_2_eq_3, cTrivialE_sizeW_2_eq_3]
 
-set_option linter.unusedSimpArgs false in
 theorem hdrEqE_sizeW_le (B0 : ℕ) {Γ'}
     (c₁ c₂ : Expr OO_cka Γ' (CryptoGames.CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E)) :
     exprSizeW (ckaOpS B0) (CryptoGames.SM.Engine.hdrEqE c₁ c₂) ≤
       exprSizeW (ckaOpS B0) c₁ + exprSizeW (ckaOpS B0) c₂ + 400 := by
-  simp only [CryptoGames.SM.Engine.hdrEqE, CryptoGames.SM.Engine.optTEqE, CryptoGames.CKA.ckaOps,
-    ckaOpS, exprSizeW_letE, exprSizeW_pair, exprSizeW_and, exprSizeW_eqN, exprSizeW_fst,
-    exprSizeW_snd, exprSizeW_caseOpt, exprSizeW_bool, exprSizeW_op, exprSizeW_v0, exprSizeW_v1,
-    exprSizeW_var, Nat.reduceAdd]; omega
-
-private theorem cTrivialE_sizeW_le {O' : Ops S_cka} (opS : O'.Op → ℕ) {vpT : Ty S_cka}
-    (L Δ : ℕ) (hΔ : Δ = 3 ∨ Δ = 2) {Γ'} (s : Expr O' Γ' (CryptoGames.SM.Engine.cGsTy vpT))
-    (pos : Expr O' Γ' CryptoGames.SM.posTy) :
-    exprSizeW opS (CryptoGames.SM.Engine.cTrivialE L Δ s pos) ≤
-      exprSizeW opS s + exprSizeW opS pos + 2 * bits L + 200 := by
-  rcases hΔ with rfl | rfl <;>
-    · simp only [CryptoGames.SM.Engine.cTrivialE, CryptoGames.SM.Engine.cCompContainsE,
-        CryptoGames.SM.Engine.cGsComp, CryptoGames.SM.Engine.cGsTrans, CryptoGames.SM.Engine.cGsTL,
-        CryptoGames.SM.Engine.cRecPos, CryptoGames.SM.healedByE, CryptoGames.SM.pGet,
-        CryptoGames.SM.posEq, CryptoGames.SM.posSender, CryptoGames.SM.posEpoch,
-        CryptoGames.SM.posIdx, CryptoGames.SM.boolEq, CryptoGames.SM.leN, CryptoGames.SM.orE,
-        exprSizeW_letE, exprSizeW_pair, exprSizeW_fst, exprSizeW_snd, exprSizeW_ite, exprSizeW_bool,
-        exprSizeW_not, exprSizeW_and, exprSizeW_anyB, exprSizeW_caseOpt, exprSizeW_add,
-        exprSizeW_lt, exprSizeW_eqN, exprSizeW_nat, exprSizeW_tget, exprSizeW_v0, exprSizeW_v1,
-        bits_two, bits_three, Nat.reduceAdd]; omega
+  rdsl_ub!
 
 private theorem cTrivialB1E_sizeW_le_cTrivialE {O' : Ops S_cka} (opS : O'.Op → ℕ) {vpT : Ty S_cka}
     (L tStar : ℕ) {Γ'} (s : Expr O' Γ' (CryptoGames.SM.Engine.cGsTy vpT))
@@ -295,10 +249,7 @@ private theorem cTrivialB1E_sizeW_le_cTrivialE {O' : Ops S_cka} (opS : O'.Op →
     exprSizeW opS (CryptoGames.SM.Engine.cTrivialB1E L tStar s pos) ≤
       exprSizeW opS (CryptoGames.SM.Engine.cTrivialE L 3 s pos) +
         4 * exprSizeW opS s + 2 * exprSizeW opS pos + bits tStar + 60 := by
-  simp only [CryptoGames.SM.Engine.cTrivialB1E, CryptoGames.SM.orE, CryptoGames.SM.posEpoch,
-    CryptoGames.SM.leN, CryptoGames.SM.Engine.cGsEpoch, cTrivialE_sizeW_2_eq_3, exprSizeW_ite,
-    exprSizeW_bool, exprSizeW_and, exprSizeW_not, exprSizeW_eqN, exprSizeW_lt, exprSizeW_nat,
-    exprSizeW_fst, exprSizeW_snd]; omega
+  rdsl_ub! keeping [CryptoGames.SM.Engine.cTrivialE] using [cTrivialE_sizeW_2_eq_3 opS L]
 
 private theorem injectECB1_sizeW_le_injectEC {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : Iface S_cka (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : Ty S_cka}
@@ -317,12 +268,11 @@ private theorem injectECB1_sizeW_le_injectEC {ι : Type} {TSpec : OracleSpec.{0,
   have htr := cTrivialB1E_sizeW_le_cTrivialE opS L tStar (Γ' := Γ3)
     (CryptoGames.SM.Engine.esG (.fst .v3))
     (.pair (CryptoGames.SM.otherE (.fst (.snd .v3))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-  have hs0 : exprSizeW opS (CryptoGames.SM.Engine.esG (Γ' := Γ3) (.fst .v3)) ≤ 10 := by
-    simp only [CryptoGames.SM.Engine.esG, exprSizeW_fst, exprSizeW_v3, Nat.reduceAdd]; omega
-  have hpos : exprSizeW opS (Expr.pair (O := OO_cka) (Γ := Γ3)
-      (CryptoGames.SM.otherE (.fst (.snd .v3))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0))))) ≤ 20 := by
-    simp only [CryptoGames.SM.otherE, exprSizeW_pair, exprSizeW_not, exprSizeW_fst, exprSizeW_snd,
-      exprSizeW_v0, exprSizeW_v3, Nat.reduceAdd]; omega
+  have hb : exprSizeW opS (CryptoGames.SM.Engine.esG (O' := OO_cka) (Γ' := Γ3) (.fst .v3)) ≤ 10 := by
+    simp only [CryptoGames.SM.Engine.esG, exprSizeW_fst, exprSizeW_v3]; omega
+  have hc : exprSizeW opS (Expr.pair (O := OO_cka) (Γ := Γ3)
+      (CryptoGames.SM.otherE (.fst (.snd .v3))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0))))) ≤ 25 := by
+    simp only [CryptoGames.SM.otherE, exprSizeW_pair, exprSizeW_not, exprSizeW_fst, exprSizeW_snd, exprSizeW_v0, exprSizeW_v3]; omega
   simp only [CryptoGames.SM.Engine.injectECB1, CryptoGames.SM.Engine.injectEC, compSizeW_bind,
     compSizeW_ret, compSizeW_ite, compSizeW_caseOpt, exprSizeW_pair, CryptoGames.SM.orE,
     exprSizeW_ite, exprSizeW_bool, exprSizeW_not, cSafeInjE_sizeW_2_eq_3]; omega
@@ -342,7 +292,6 @@ private theorem injectECGen_sizeW_le_injectEC {ι : Type} {TSpec : OracleSpec.{0
     · rw [injectEC_sizeW_2_eq_3]; omega
   · exact injectECB1_sizeW_le_injectEC opS sS qS hk L qep tStar cfg es arg
 
-set_option linter.unusedSimpArgs false in
 theorem deliverForgeEC_sizeW_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : Iface S_cka (unifSpec + TSpec)} {B0 : ℕ} {sS : I'.smp.Samp → ℕ} {qS : I'.Tag → ℕ}
     {γvT svT ssvT rsvT hsT : Ty S_cka}
@@ -359,74 +308,21 @@ theorem deliverForgeEC_sizeW_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
         (CryptoGames.SM.Engine.modeCfgEC OO_cka mo) es arg) ≤
       60 * (exprSizeW (ckaOpS B0) es + exprSizeW (ckaOpS B0) arg) +
         2 * Ho + Hr + 20 * bits L + 5 * bits qep + 5 * bits mo.tStar + 9500 := by
-  have hqep1 : bits (qep + 1) ≤ bits qep + 1 := bits_succ_le qep
-  let vpT := @CryptoGames.SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
-  let esT := CryptoGames.SM.Engine.esTy vpT hsT
-  let hdrCtT := CryptoGames.CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E
-  let dfQ : Ty S_cka := .prod .bool (.prod hdrCtT hdrCtT)
-  let decT : Ty S_cka := .prod vpT (.prod .nat (.prod .nat (.base .msg)))
-  let Γ0 : List (Ty S_cka) := .prod esT dfQ :: Γ'
-  let Γ1 : List (Ty S_cka) := CryptoGames.SM.Engine.cRecTy :: Γ0
-  let Γ4 : List (Ty S_cka) := decT :: .opt decT :: .prod (.opt (.opt decT)) hsT :: Γ1
-  have hit1 := cInTransitE_sizeW_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-    (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-    (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
-    (lam := lam) (defaultE := defaultE) (vpT := vpT) B0 L (Γ' := Γ0)
-    (CryptoGames.SM.Engine.esG (.fst .v0)) (CryptoGames.SM.otherE (.fst (.snd .v0)))
-    (.fst (.snd (.snd .v0)))
-  have hit2 := cInTransitE_sizeW_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-    (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-    (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
-    (lam := lam) (defaultE := defaultE) (vpT := vpT) B0 L (Γ' := Γ1)
-    (CryptoGames.SM.Engine.esG (.fst .v1)) (CryptoGames.SM.otherE (.fst (.snd .v1)))
-    (.snd (.snd (.snd .v1)))
-  have hhdr := hdrEqE_sizeW_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-    (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-    (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
-    (lam := lam) (defaultE := defaultE) B0 (Γ' := Γ1)
-    (.fst (.snd (.snd .v1))) (.snd (.snd (.snd .v1)))
-  have hvr := vRecvC_sizeW_le hk Ho Hs Hr hhk (Γ' := Γ1)
-    (CryptoGames.SM.Engine.esH (.fst .v1)) (CryptoGames.SM.Engine.esG (.fst .v1))
-    (.fst (.snd .v1))
-    (CryptoGames.SM.pGet (CryptoGames.SM.Engine.cGsSt (CryptoGames.SM.Engine.esG (.fst .v1)))
-      (.fst (.snd .v1)))
-    (.snd (.snd (.snd .v1))) .none
-  have hcm := commitEC_sizeW_le hk Ho Hs Hr L hhk (Γ' := Γ4)
-    (CryptoGames.SM.Engine.esSetH (.fst .v4) (.snd .v2))
-    (CryptoGames.SM.Engine.esG (.fst .v4)) (.fst (.snd .v4))
-    (CryptoGames.SM.pGet (CryptoGames.SM.Engine.cGsSt (CryptoGames.SM.Engine.esG (.fst .v4)))
-      (.fst (.snd .v4)))
-    (.fst .v0)
-    (.pair (CryptoGames.SM.otherE (.fst (.snd .v4)))
-      (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-  simp only [CryptoGames.SM.Engine.esG, CryptoGames.SM.Engine.esH, CryptoGames.SM.Engine.esSetH,
-    CryptoGames.SM.Engine.esMk, CryptoGames.SM.Engine.esAbort, CryptoGames.SM.Engine.cGsSt,
-    CryptoGames.SM.pGet, CryptoGames.SM.otherE, exprSizeW_v0, exprSizeW_v1, exprSizeW_v2,
-    exprSizeW_v3, exprSizeW_v4, exprSizeW_var, exprSizeW_not, exprSizeW_ite, exprSizeW_pair,
-    exprSizeW_fst, exprSizeW_snd, exprSizeW_none, exprSizeW_some, exprSizeW_letE, Nat.reduceAdd]
-    at hit1 hit2 hhdr hvr hcm
-  simp only [CryptoGames.SM.Engine.deliverForgeEC, CryptoGames.SM.Engine.cCompContainsE,
-    CryptoGames.SM.Engine.cTrivialE, CryptoGames.SM.Engine.esMk, CryptoGames.SM.Engine.esG,
-    CryptoGames.SM.Engine.esH, CryptoGames.SM.Engine.esAbort, CryptoGames.SM.Engine.esSetG,
-    CryptoGames.SM.Engine.esSetH, CryptoGames.SM.Engine.cGsMk, CryptoGames.SM.Engine.cGsSetWin,
-    CryptoGames.SM.Engine.cGsSt, CryptoGames.SM.Engine.cGsB, CryptoGames.SM.Engine.cGsWin,
-    CryptoGames.SM.Engine.cGsEpoch, CryptoGames.SM.Engine.cGsIdx, CryptoGames.SM.Engine.cGsTL,
-    CryptoGames.SM.Engine.cGsTrans, CryptoGames.SM.Engine.cGsChall, CryptoGames.SM.Engine.cGsComp,
-    CryptoGames.SM.Engine.cGsMaxAcc, CryptoGames.SM.Engine.cGsLeaks, CryptoGames.SM.Engine.cGsCorrs,
-    CryptoGames.SM.Engine.cRecPos, modeCfgEC_injectFullE_sizeW, CryptoGames.SM.healedByE,
-    CryptoGames.SM.pGet, CryptoGames.SM.orE, CryptoGames.SM.isSomeE, CryptoGames.SM.otherE,
-    CryptoGames.SM.leN, CryptoGames.SM.posEq, CryptoGames.SM.boolEq, CryptoGames.SM.posSender,
-    CryptoGames.SM.posEpoch, CryptoGames.SM.posIdx, exprSizeW_v0, exprSizeW_v1, exprSizeW_v2,
-    exprSizeW_v3, exprSizeW_v4, exprSizeW_var, exprSizeW_unit, exprSizeW_bool, exprSizeW_nat,
-    exprSizeW_none, exprSizeW_add, exprSizeW_lt, exprSizeW_eqN, exprSizeW_not, exprSizeW_and,
-    exprSizeW_ite, exprSizeW_pair, exprSizeW_fst, exprSizeW_snd, exprSizeW_inl, exprSizeW_inr,
-    exprSizeW_some, exprSizeW_caseOpt, exprSizeW_letE, exprSizeW_anyB, exprSizeW_tget,
-    compSizeW_ret, compSizeW_bind, compSizeW_ite, compSizeW_caseOpt, bits_zero, bits_one, bits_two,
-    bits_three, Nat.reduceAdd]
-  split_ifs <;> omega
+  have hqep1 := bits_succ_le qep
+  rdsl_ub! keeping [CryptoGames.SM.Engine.cInTransitE, CryptoGames.SM.Engine.hdrEqE,
+      CryptoGames.SM.Engine.vRecvC, CryptoGames.SM.Engine.commitEC, CryptoGames.SM.Engine.modeCfgEC]
+    using [cInTransitE_sizeW_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
+      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
+      (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
+      (lam := lam) (defaultE := defaultE) B0 L,
+      hdrEqE_sizeW_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
+      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
+      (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
+      (lam := lam) (defaultE := defaultE) B0,
+      vRecvC_sizeW_le hk Ho Hs Hr hhk, commitEC_sizeW_le hk Ho Hs Hr L hhk,
+      modeCfgEC_injectFullE_sizeW (O' := OO_cka) (ckaOpS B0) mo]
 
 private theorem deliverForgeEC_sizeW_2_eq_3 {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : Iface S_cka (unifSpec + TSpec)} {γvT svT ssvT rsvT hsT : Ty S_cka}
@@ -709,72 +605,12 @@ theorem hooksCKAShiftedC_sizeBounded (B0 B l tStar : ℕ) :
         (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
         (sampI := sampI) (sampK := sampK) B l tStar)
       (10 * bits l + 5 * bits tStar + 6000) 2000 (3 * bits B0 + 2 * bits B + 2000) where
-  startSend_le h ctx p t γv σ r := by
-    have hl1 := bits_succ_le l
-    have hl2 : bits (l + 2) ≤ bits (l + 1) + 1 := bits_succ_le (l + 1)
-    simp only [CryptoGames.SM.Construction.hooksCKAShiftedC,
-      CryptoGames.SM.Construction.ckaShiftedStartSendC,
-      CryptoGames.SM.Construction.ckaShiftedSetCache,
-      CryptoGames.SM.Construction.ckaShiftedSetΓPre,
-      CryptoGames.SM.pSet, CryptoGames.SM.leN,
-      ckaOpS, ckaSampS, ckaQueryS,
-      exprSizeW_v0, exprSizeW_v1, exprSizeW_v2, exprSizeW_v3, exprSizeW_v4,
-      exprSizeW_unit, exprSizeW_nat,
-      exprSizeW_add, exprSizeW_lt, exprSizeW_eqN, exprSizeW_not,
-      exprSizeW_ite, exprSizeW_pair, exprSizeW_fst, exprSizeW_snd, exprSizeW_none, exprSizeW_some,
-      exprSizeW_letE, exprSizeW_op, exprSizeW_tset,
-      compSizeW_ret, compSizeW_bind, compSizeW_ite, compSizeW_caseOpt, compSizeW_sample,
-      compSizeW_query, bits_one, Nat.reduceAdd]
-    omega
-  startRecv_le h ctx p t γv σ tn := by
-    simp only [CryptoGames.SM.Construction.hooksCKAShiftedC,
-      CryptoGames.SM.Construction.ckaShiftedStartRecvC,
-      CryptoGames.SM.Construction.ckaStartRecvAnsE, ckaOpS,
-      exprSizeW_v0, exprSizeW_v1, exprSizeW_v2, exprSizeW_bool,
-      exprSizeW_nat, exprSizeW_eqN, exprSizeW_and, exprSizeW_ite, exprSizeW_pair, exprSizeW_fst,
-      exprSizeW_snd, exprSizeW_none, exprSizeW_some, exprSizeW_caseOpt, exprSizeW_letE,
-      exprSizeW_op, exprSizeW_tget, compSizeW_ret, Nat.reduceAdd]
-    omega
-  fsSend_le h ctx p t ss hdr m pair := by
-    simp only [CryptoGames.SM.Construction.hooksCKAShiftedC,
-      CryptoGames.SM.Construction.ckaShiftedFsSendC, ckaOpS,
-      exprSizeW_pair, exprSizeW_some, exprSizeW_op, compSizeW_ret]
-    omega
-  fsRecv_le h ctx p t rs hdr e rec_ := by
-    simp only [CryptoGames.SM.Construction.hooksCKAShiftedC,
-      CryptoGames.SM.Construction.ckaShiftedFsRecvC, ckaOpS,
-      exprSizeW_pair, exprSizeW_some, exprSizeW_op, compSizeW_ret]
-    omega
-  commit_le h ctx p old new := by
-    have hl1 := bits_succ_le l
-    have hl2 : bits (l + 2) ≤ bits (l + 1) + 1 := bits_succ_le (l + 1)
-    simp only [CryptoGames.SM.Construction.hooksCKAShiftedC,
-      CryptoGames.SM.Construction.ckaShiftedCommitC,
-      CryptoGames.SM.Construction.ckaShiftedSetΓPre,
-      CryptoGames.SM.pSet, CryptoGames.SM.isSomeE, CryptoGames.SM.leN,
-      CryptoGames.SM.Engine.vpSetΓ, CryptoGames.SM.Engine.vpMk, CryptoGames.SM.Engine.vpId,
-      CryptoGames.SM.Engine.vpRoot, CryptoGames.SM.Engine.vpVS, CryptoGames.SM.Engine.vpVR,
-      CryptoGames.SM.Engine.vpΓ, CryptoGames.SM.Engine.vpTcur, CryptoGames.SM.Engine.vpTcurNat,
-      ckaQueryS, exprSizeW_v0, exprSizeW_v1, exprSizeW_v2, exprSizeW_v3, exprSizeW_v4,
-      exprSizeW_bool, exprSizeW_nat, exprSizeW_add, exprSizeW_lt,
-      exprSizeW_not, exprSizeW_and, exprSizeW_ite, exprSizeW_pair, exprSizeW_fst,
-      exprSizeW_snd, exprSizeW_none, exprSizeW_some, exprSizeW_caseOpt, exprSizeW_letE,
-      compSizeW_ret, compSizeW_bind, compSizeW_ite, compSizeW_caseOpt, compSizeW_query,
-      bits_one, Nat.reduceAdd]
-    omega
-  reveal_le h ctx p vp := by
-    simp only [CryptoGames.SM.Construction.hooksCKAShiftedC,
-      CryptoGames.SM.Construction.ckaShiftedRevealC,
-      CryptoGames.SM.Engine.realPartyE, CryptoGames.SM.Engine.vpMk, CryptoGames.SM.Engine.vpId,
-      CryptoGames.SM.Engine.vpRoot, CryptoGames.SM.Engine.vpVS, CryptoGames.SM.Engine.vpVR,
-      CryptoGames.SM.Engine.vpΓ, CryptoGames.SM.Engine.vpTcur, CryptoGames.SM.Engine.vpTcurNat,
-      CryptoGames.SM.leN, CryptoGames.SM.pGet, ckaQueryS,
-      exprSizeW_v0, exprSizeW_v1, exprSizeW_v2,
-      exprSizeW_nat, exprSizeW_add, exprSizeW_lt, exprSizeW_not, exprSizeW_ite, exprSizeW_pair, exprSizeW_fst,
-      exprSizeW_snd, exprSizeW_none, exprSizeW_some, exprSizeW_letE,
-      compSizeW_ret, compSizeW_bind, compSizeW_ite, compSizeW_caseOpt, compSizeW_query,
-      bits_one, Nat.reduceAdd]
-    omega
+  startSend_le _ _ _ _ _ _ _ := by have := bits_succ_le l; have : bits (l + 2) ≤ bits (l + 1) + 1 := bits_succ_le (l + 1); dsimp only [CryptoGames.SM.Construction.hooksCKAShiftedC]; rdsl_ub!
+  startRecv_le _ _ _ _ _ _ _ := by dsimp only [CryptoGames.SM.Construction.hooksCKAShiftedC]; rdsl_ub!
+  fsSend_le _ _ _ _ _ _ _ _ := by dsimp only [CryptoGames.SM.Construction.hooksCKAShiftedC]; rdsl_ub!
+  fsRecv_le _ _ _ _ _ _ _ _ := by dsimp only [CryptoGames.SM.Construction.hooksCKAShiftedC]; rdsl_ub!
+  commit_le _ _ _ _ _ := by have := bits_succ_le l; have : bits (l + 2) ≤ bits (l + 1) + 1 := bits_succ_le (l + 1); dsimp only [CryptoGames.SM.Construction.hooksCKAShiftedC]; rdsl_ub!
+  reveal_le _ _ _ _ := by dsimp only [CryptoGames.SM.Construction.hooksCKAShiftedC]; rdsl_ub!
 
 theorem initCKAShiftedEStateC_sizeW_le (B0 l : ℕ) {Γ'} (bE : Expr OO_cka Γ' .bool) :
     compSizeW (ckaOpS B0) ckaSampS ckaQueryS
@@ -786,16 +622,7 @@ theorem initCKAShiftedEStateC_sizeW_le (B0 l : ℕ) {Γ'} (bE : Expr OO_cka Γ' 
         (defaultE := defaultE) (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
         (sampI := sampI) (sampK := sampK) l bE) ≤
       exprSizeW (ckaOpS B0) bE + 9000 := by
-  simp only [CryptoGames.SM.Construction.initCKAShiftedEStateC,
-    CryptoGames.SM.Engine.mkPartiesE, CryptoGames.SM.Engine.cGsInitE,
-    CryptoGames.SM.Engine.cGsMk, CryptoGames.SM.Engine.esMk, CryptoGames.SM.Engine.vpMk,
-    ckaOpS, ckaSampS, ckaQueryS,
-    exprSizeW_v0, exprSizeW_v1, exprSizeW_v2, exprSizeW_unit,
-    exprSizeW_bool, exprSizeW_nat, exprSizeW_none, exprSizeW_nil, exprSizeW_pair, exprSizeW_fst,
-    exprSizeW_snd, exprSizeW_some, exprSizeW_letE, exprSizeW_op, exprSizeW_tconst,
-    exprSizeW_tset, compSizeW_ret, compSizeW_bind, compSizeW_ite, compSizeW_sample,
-    compSizeW_query, bits_zero, Nat.reduceAdd]
-  omega
+  rdsl_ub!
 
 theorem hooksFSC_zero_sizeBounded (B0 L B : ℕ) (mo : CryptoGames.SM.Construction.Mode) (j : ℕ) :
     HooksSizeBounded B0 ckaSampS ckaQueryS
@@ -807,32 +634,12 @@ theorem hooksFSC_zero_sizeBounded (B0 L B : ℕ) (mo : CryptoGames.SM.Constructi
         (sampI := sampI) (sampK := sampK) L B 0 mo j)
       (40 * bits L + 20 * bits j + 6 * bits mo.tStar + 6 * bits mo.tH + 14000) 2000
       (6 * bits B0 + 4 * bits B + 4 * bits L + 5000) where
-  startSend_le hE ctxE pE tE γE σE rE :=
-    (hooksFSC_sizeBounded B0 L B mo j).startSend_le hE ctxE pE tE γE σE rE
-  startRecv_le hE ctxE pE tE γE σE tnE :=
-    (hooksFSC_sizeBounded B0 L B mo j).startRecv_le hE ctxE pE tE γE σE tnE
-  fsSend_le hE ctxE pE tE ssvE hdrE mE pairE := by
-    simp only [CryptoGames.SM.Construction.hooksFSC, CryptoGames.SM.Construction.fsFsSendC,
-      CryptoGames.SM.Engine.cSafeChE, CryptoGames.SM.Construction.fsHsSetSCorr,
-      CryptoGames.SM.Construction.fsHsSetCountTrans, CryptoGames.SM.Construction.fsHsSetExt,
-      CryptoGames.SM.Construction.fsHsMk, CryptoGames.SM.Construction.fsHsCache,
-      CryptoGames.SM.Construction.fsHsTable, CryptoGames.SM.Construction.fsHsSessions,
-      CryptoGames.SM.Construction.fsHsTrans, CryptoGames.SM.Construction.fsHsCount,
-      CryptoGames.SM.Construction.fsHsSCorr, CryptoGames.SM.Construction.fsHsExt,
-      CryptoGames.SM.healedByE, CryptoGames.SM.leN, CryptoGames.SM.pGet,
-      CryptoGames.SM.Engine.cGsTL, CryptoGames.SM.Engine.cGsEpoch, ckaOpS, ckaQueryS,
-      exprSizeW_v0, exprSizeW_v1, exprSizeW_v2, exprSizeW_v3, exprSizeW_unit,
-      exprSizeW_bool, exprSizeW_nat, exprSizeW_none, exprSizeW_add, exprSizeW_lt, exprSizeW_not,
-      exprSizeW_and, exprSizeW_ite, exprSizeW_pair, exprSizeW_fst, exprSizeW_snd, exprSizeW_some,
-      exprSizeW_caseOpt, exprSizeW_letE, exprSizeW_op, exprSizeW_cons, compSizeW_ret, compSizeW_bind,
-      compSizeW_ite, compSizeW_caseOpt, compSizeW_query, bits_one, bits_two, Nat.reduceAdd]
-    omega
-  fsRecv_le hE ctxE pE tE rsvE hdrE eE recE :=
-    (hooksFSC_sizeBounded B0 L B mo j).fsRecv_le hE ctxE pE tE rsvE hdrE eE recE
-  commit_le hE ctxE pE old new :=
-    (hooksFSC_sizeBounded B0 L B mo j).commit_le hE ctxE pE old new
-  reveal_le hE ctxE pE vpE :=
-    (hooksFSC_sizeBounded B0 L B mo j).reveal_le hE ctxE pE vpE
+  startSend_le hE ctxE pE tE γE σE rE := (hooksFSC_sizeBounded B0 L B mo j).startSend_le hE ctxE pE tE γE σE rE
+  startRecv_le hE ctxE pE tE γE σE tnE := (hooksFSC_sizeBounded B0 L B mo j).startRecv_le hE ctxE pE tE γE σE tnE
+  fsSend_le _ _ _ _ _ _ _ _ := by dsimp only [CryptoGames.SM.Construction.hooksFSC]; rdsl_ub!
+  fsRecv_le hE ctxE pE tE rsvE hdrE eE recE := (hooksFSC_sizeBounded B0 L B mo j).fsRecv_le hE ctxE pE tE rsvE hdrE eE recE
+  commit_le hE ctxE pE old new := (hooksFSC_sizeBounded B0 L B mo j).commit_le hE ctxE pE old new
+  reveal_le hE ctxE pE vpE := (hooksFSC_sizeBounded B0 L B mo j).reveal_le hE ctxE pE vpE
 
 private theorem hooksFSC_gen_sizeBounded (B0 L B Δcka : ℕ) (hΔ : Δcka = 1 ∨ Δcka = 0)
     (mo : CryptoGames.SM.Construction.Mode) (j : ℕ) :

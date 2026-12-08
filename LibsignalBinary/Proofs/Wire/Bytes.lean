@@ -29,7 +29,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Wire.Bytes
 
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open LibsignalBinary.Proofs.Wire.BytesDefs (WireBytesPlacement WireBytesContracts)
 open LibsignalBinary.Proofs.Wire.BytesStaticPromotable (
   promotable_even_vtable_holds promotable_odd_vtable_holds bytes_mut_shared_vtable_holds

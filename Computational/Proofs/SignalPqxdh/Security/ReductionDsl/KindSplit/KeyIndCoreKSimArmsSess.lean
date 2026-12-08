@@ -534,6 +534,85 @@ private theorem caseSum_v0_inl {A B R : Ty pqAtomicSig} {Γ : List (Ty pqAtomicS
     (Comp.caseSum .v0 l r).eval (.cons x ρ) = l.eval (.cons a (.cons x ρ)) := by
   subst hx; rfl
 
+private theorem shcrMid_roShadow_sim (S : Setup) (b : QueryBudget) {c : Fin 3 → ℕ}
+    {sK : shcrKindStTy.denote} (hInv : ShcrSimInv S b c sK)
+    (hLtK : (stRoList (projVal shcrStTy sK.1).1).length < keyIndLoopBound b)
+    (hRoom : (stRoList (projVal shcrStTy sK.1).1).length < (keyIndCoreFuels S b).roCap)
+    {Γ : List (Ty pqAtomicSig)} (envMid : Env Γ)
+    (eList : Expr pqAtomicOps Γ (embedTy roListLegacyTy))
+    (eAvl : Expr pqAtomicOps Γ roAvlTy)
+    (eSec : Expr pqAtomicOps Γ (PB 192)) (secV : (_root_.SignalPqxdh.LegacyCosted.B 192).denote)
+    (hList : eList.eval envMid = embedVal roListLegacyTy (stRoList (projVal shcrStTy sK.1).1))
+    (hAvl : eAvl.eval envMid = sK.2)
+    (hSec : eSec.eval envMid = embedVal (_root_.SignalPqxdh.LegacyCosted.B 192) secV) :
+    let f := keyIndCoreFuels S b
+    Prod.map id Prod.fst <$>
+      (roShadowQueryC tlPrimKeyInd f.roCap eList eAvl eSec).eval envMid =
+      embedVal (.prod _root_.SignalPqxdh.LegacyCosted.drKeyT roListLegacyTy) <$>
+        (hkdfOrRoC (keyIndLoopBound b) true
+          (Γ := [keyIndStateTy, _root_.SignalPqxdh.LegacyCosted.B 192])
+          (Δ := [keyIndStateTy, _root_.SignalPqxdh.LegacyCosted.B 192])
+          .zero (.var (.succ .zero))).eval (.cons (projVal shcrStTy sK.1).1 (.cons secV .nil)) ∧
+    ∀ out ∈ support ((roShadowQueryC tlPrimKeyInd f.roCap eList eAvl eSec).eval envMid),
+      RoCacheAvlInv (keyIndLoopBound b) f.roCap out.2.1 out.2.2 ∧
+      out.2.1.length ≤ (stRoList (projVal shcrStTy sK.1).1).length + 1 := by
+  dsimp only
+  have hbSt : projVal keyIndStateTy sK.1.1 = (projVal shcrStTy sK.1).1 := rfl
+  have hRoAvl : RoCacheAvlInv (keyIndLoopBound b) (keyIndCoreFuels S b).roCap
+      (eList.eval envMid) (eAvl.eval envMid) := by
+    rw [hList, hAvl]; simpa only [hbSt] using hInv.core_inv.ro_avl
+  have hLenEq : (eList.eval envMid).length = (stRoList (projVal shcrStTy sK.1).1).length := by
+    rw [hList, embedVal_roList_eq]
+  obtain ⟨hSim, hMem⟩ := roShadowQueryC_eval_sim tlPrimKeyInd envMid
+    (keyIndLoopBound b) (keyIndCoreFuels S b).roCap eList eAvl eSec (projVal shcrStTy sK.1).1
+    (hkdfOrRoC_unsup (keyIndLoopBound b)) hList hRoAvl
+    (by rw [hLenEq]; exact hLtK) (by rw [hLenEq]; exact hRoom)
+  refine ⟨?_, fun out hOut => let ⟨hA, hL⟩ := hMem out hOut; ⟨hA, by simpa only [hLenEq] using hL⟩⟩
+  rw [hSim, hSec]
+  exact mapComp_eval tlPrimKeyInd
+    (hkdfOrRoC (keyIndLoopBound b) true
+      (Γ := [keyIndStateTy, _root_.SignalPqxdh.LegacyCosted.B 192])
+      (Δ := [keyIndStateTy, _root_.SignalPqxdh.LegacyCosted.B 192])
+      .zero (.var (.succ .zero)))
+    (hkdfOrRoC_unsup (keyIndLoopBound b)) (.cons (projVal shcrStTy sK.1).1 (.cons secV .nil))
+
+private theorem shcrSimInv_of_postRo {S : Setup} {b : QueryBudget} {c : Fin 3 → ℕ}
+    {t : KeyIndQuery S} (hOn : isKeyIndOnlineQuery (.inr t) = true)
+    {sL : shcrStTy.denote} {rsOut : SCS.denote}
+    {outRo : (embedTy roListLegacyTy).denote} {outAvl : roAvlTy.denote}
+    (hCoreOnline : BaseOnlineLenInv c sL.1)
+    (hRoLen : (stRoList sL.1).length ≤ c 2)
+    (hAvlOut : RoCacheAvlInv (keyIndLoopBound b) (keyIndCoreFuels S b).roCap outRo outAvl)
+    (hLenOut : outRo.length ≤ (stRoList sL.1).length + 1)
+    (hP : (stPrinList rsOut.2.1).length ≤ c 0 + 1)
+    (hSp : (stSpksList rsOut.2.1).length ≤ c 0 + 1)
+    (hOp : (stOpksList rsOut.2.1).length ≤ c 0 + 1)
+    (hSe : (stSessList rsOut.2.1).length ≤ c 0 + 1)
+    (hRe : (stRespsList rsOut.2.1).length ≤ c 0 + 1)
+    (hUO : (stUsedOList rsOut.2.1).length ≤ c 0 + 1)
+    (hUN : (stUsedNList rsOut.2.1).length ≤ c 0 + 1)
+    (hKy : (stKybList rsOut.2.1).length ≤ c 0 + 1)
+    (hAd : (stAdvList rsOut.2.1).length ≤ c 0 + 1)
+    (hRo' : stRoList rsOut.2.1 = projVal roListLegacyTy outRo)
+    (hCnt : rsOut.2.2.2.2.2.1 ≤ c 0 + 1)
+    (hIr : rsOut.2.2.2.2.2.2.1.length ≤ c 0 + 1)
+    (hRr : rsOut.2.2.2.2.2.2.2.1.length ≤ c 0 + 1) :
+    ShcrSimInv S b (bumpPred (keyIndSimPred S) c t) ((embedVal SCS rsOut).2, outAvl) := by
+  obtain ⟨h0, _, h2⟩ := bumpPred_online S c hOn
+  have hProjS' : projVal shcrStTy (embedVal SCS rsOut).2 = rsOut.2 := projVal_embedVal shcrStTy rsOut.2
+  have hProjB' : projVal keyIndStateTy (embedVal SCS rsOut).2.1 = rsOut.2.1 :=
+    projVal_embedVal keyIndStateTy rsOut.2.1
+  have hRoLen' : (projVal roListLegacyTy outRo).length = outRo.length := by
+    have := embedVal_projVal roListLegacyTy outRo
+    rw [embedVal_roList_eq] at this; exact congrArg List.length this
+  have hSum := hCoreOnline.counts_eq
+  refine ⟨⟨⟨by rwa [hProjB', h0], by rwa [hProjB', h0], by rwa [hProjB', h0],
+      by rwa [hProjB', h0], by rwa [hProjB', h0], by rwa [hProjB', h0],
+      by rwa [hProjB', h0], by rwa [hProjB', h0], by rwa [hProjB', h0], by omega⟩,
+    by rw [hProjB', hRo', h2]; omega,
+    by rw [hProjB', hRo', embedVal_projVal]; exact hAvlOut⟩,
+    by rwa [hProjS', h0], by rwa [hProjS', h0], by rwa [hProjS', h0]⟩
+
 private theorem caseSum_v0_inr {A B R : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
     (l : Comp pqAtomicOps pqPrimIface (A :: Ty.sum A B :: Γ) R)
     (r : Comp pqAtomicOps pqPrimIface (B :: Ty.sum A B :: Γ) R)
@@ -653,35 +732,18 @@ private theorem shcrInitArmPost_inv_gen (S : Setup) (b : QueryBudget) (c : Fin 3
       shcrInitiatePostRoC_mem_support S f.M_on
         (projVal _root_.SignalPqxdh.LegacyCosted.drKeyT out.1)
         (projVal roListLegacyTy out.2.1) mid sL hrsMem
-    have hProjS' : projVal shcrStTy (embedVal SCS rsOut).2 = rsOut.2 := by
-      rw [hScsSnd rsOut]; exact projVal_embedVal shcrStTy rsOut.2
-    have hProjB' : projVal keyIndStateTy (embedVal SCS rsOut).2.1 = rsOut.2.1 := by
-      rw [hScsSnd rsOut, hStFst rsOut.2]
-      exact projVal_embedVal keyIndStateTy rsOut.2.1
-    have hCntS : sL.2.2.2.2.1 ≤ c 0 := hInv.cnt_le
-    have hIrS : sL.2.2.2.2.2.1.length ≤ c 0 := hInv.ir_le
-    have hRrS : sL.2.2.2.2.2.2.1.length ≤ c 0 := hInv.rr_le
-    refine ⟨⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩, ?_, ?_, ?_⟩
-    · rw [hProjB', hP, h0]; exact Nat.le_succ_of_le hCoreOnline.prin_le
-    · rw [hProjB', hSp, h0]; exact Nat.le_succ_of_le hCoreOnline.spks_le
-    · rw [hProjB', hOp, h0]; exact Nat.le_succ_of_le hCoreOnline.opks_le
-    · rw [hProjB', hSe, h0]; exact Nat.succ_le_succ hCoreOnline.sess_le
-    · rw [hProjB', hRe, h0]; exact Nat.le_succ_of_le hCoreOnline.resps_le
-    · rw [hProjB', hUO, h0]; exact Nat.le_succ_of_le hCoreOnline.usedO_le
-    · rw [hProjB', hUN, h0]; exact Nat.le_succ_of_le hCoreOnline.usedN_le
-    · rw [hProjB', hKy, h0]; exact Nat.le_succ_of_le hCoreOnline.kyb_le
-    · rw [hProjB', hAd, h0]; exact Nat.le_succ_of_le hCoreOnline.adv_le
-    · have hSum := hCoreOnline.counts_eq; omega
-    · rw [hProjB', hRo', h2]
-      have hRoLen' : (projVal roListLegacyTy out.2.1).length = out.2.1.length := by
-        have := embedVal_projVal roListLegacyTy out.2.1
-        rw [embedVal_roList_eq] at this; exact congrArg List.length this
-      omega
-    · rw [hProjB', hRo', embedVal_projVal]
-      exact hAvlOut
-    · rw [hProjS', hCnt', h0]; exact Nat.succ_le_succ hCntS
-    · rw [hProjS', hIr', h0]; exact Nat.succ_le_succ hIrS
-    · rw [hProjS', hRr', h0]; exact Nat.le_succ_of_le hRrS
+    exact shcrSimInv_of_postRo hOn hCoreOnline hRoLen hAvlOut hLenOut
+      (hP ▸ Nat.le_succ_of_le hCoreOnline.prin_le)
+      (hSp ▸ Nat.le_succ_of_le hCoreOnline.spks_le)
+      (hOp ▸ Nat.le_succ_of_le hCoreOnline.opks_le)
+      (hSe ▸ Nat.succ_le_succ hCoreOnline.sess_le)
+      (hRe ▸ Nat.le_succ_of_le hCoreOnline.resps_le)
+      (hUO ▸ Nat.le_succ_of_le hCoreOnline.usedO_le)
+      (hUN ▸ Nat.le_succ_of_le hCoreOnline.usedN_le)
+      (hKy ▸ Nat.le_succ_of_le hCoreOnline.kyb_le)
+      (hAd ▸ Nat.le_succ_of_le hCoreOnline.adv_le)
+      hRo' (hCnt' ▸ Nat.succ_le_succ hInv.cnt_le)
+      (hIr' ▸ Nat.succ_le_succ hInv.ir_le) (hRr' ▸ Nat.le_succ_of_le hInv.rr_le)
 
 private theorem shcrInitArmPost_sim_gen (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
     (N_s : ℕ) (opk : Bool) (sK : shcrKindStTy.denote)
@@ -746,35 +808,9 @@ private theorem shcrInitArmPost_sim_gen (S : Setup) (b : QueryBudget) (c : Fin 3
       ∀ out ∈ support ((roShadowQueryC tlPrimKeyInd f.roCap
           (shcrRoListAtomicE (.fst .v3)) (.snd .v3) (.fst .v0)).eval envMid),
         RoCacheAvlInv (keyIndLoopBound b) f.roCap out.2.1 out.2.2 ∧
-        out.2.1.length ≤ (stRoList sL.1).length + 1 := by
-    intro mid envMid
-    have hRoEq : (shcrRoListAtomicE (.fst .v3)).eval envMid =
-        embedVal roListLegacyTy (stRoList sL.1) := by
-      rw [shcrRoListAtomicE_eval]
-      simp only [envMid, env0, Expr.eval, Env.get, Expr.v3]
-      rfl
-    have hRoAvl : RoCacheAvlInv (keyIndLoopBound b) f.roCap
-        ((shcrRoListAtomicE (.fst .v3)).eval envMid)
-        ((Expr.snd (O := pqAtomicOps) .v3).eval envMid) := by
-      rw [hRoEq]
-      simpa only [envMid, env0, Expr.eval, Env.get, Expr.v3, hbSt] using hInv.core_inv.ro_avl
-    have hLenEq : ((shcrRoListAtomicE (.fst .v3)).eval envMid).length =
-        (stRoList sL.1).length := by
-      rw [hRoEq, embedVal_roList_eq]
-    obtain ⟨hSim, hMem⟩ := roShadowQueryC_eval_sim tlPrimKeyInd envMid
-      (keyIndLoopBound b) f.roCap (shcrRoListAtomicE (.fst .v3)) (.snd .v3) (.fst .v0) sL.1
-      (hkdfOrRoC_unsup (keyIndLoopBound b)) hRoEq hRoAvl
-      (by rw [hLenEq]; exact hLtK) (by rw [hLenEq]; exact hRoom)
-    refine ⟨?_, fun out hOut => ?_⟩
-    · rw [hSim]
-      exact mapComp_eval tlPrimKeyInd
-        (hkdfOrRoC (keyIndLoopBound b) true
-          (Γ := [keyIndStateTy, _root_.SignalPqxdh.LegacyCosted.B 192])
-          (Δ := [keyIndStateTy, _root_.SignalPqxdh.LegacyCosted.B 192])
-          .zero (.var (.succ .zero)))
-        (hkdfOrRoC_unsup (keyIndLoopBound b)) (.cons sL.1 (.cons mid.1 .nil))
-    · obtain ⟨hAvl', hL'⟩ := hMem out hOut
-      exact ⟨hAvl', by simpa only [hLenEq] using hL'⟩
+        out.2.1.length ≤ (stRoList sL.1).length + 1 := fun mid =>
+    shcrMid_roShadow_sim S b hInv hLtK hRoom _ _ _ _ mid.1
+      (by rw [shcrRoListAtomicE_eval]; simp only [env0, Expr.eval, Env.get, Expr.v3]) rfl rfl
   refine ⟨?_, ?_⟩
   · rw [hRhs, shcrInitiateC_eq_pre_ro_post,
       ← shcrInitiatePreRoC_fixSent_comm S b (keyIndLoopBound b) opk sL p,
@@ -1168,132 +1204,84 @@ private theorem shcrAcceptPreRoC_fuel_eq (S : Setup) {K₁ K₂ : ℕ} {c : Fin 
   have hUsedO : (stUsedOList sL.1).length ≤ K₁ := Nat.le_trans hInv.usedO_le hc0
   have hUsedN : (stUsedNList sL.1).length ≤ K₁ := Nat.le_trans hInv.usedN_le hc0
   have hKyb   : (stKybList sL.1).length ≤ K₁   := Nat.le_trans hInv.kyb_le hc0
-  cases opk with
-  | false =>
+  cases opk
+  all_goals
     simp only [shcrAcceptPreRoC, coreAcceptPreRoC, Bool.false_eq_true, ↓reduceIte]
     conv_lhs => rw [letV_eval_step, ite_eval]
     conv_rhs => rw [letV_eval_step, ite_eval]
     split_ifs with hHdr
     · rfl
-    · conv_lhs => rw [ite_eval]
-      conv_rhs => rw [ite_eval]
-      rw [eAny_eq_of_le _ _ _
-        (by simpa only [scBase, stUsedN, stUsedNList, Expr.eval, Env.get, v, Ext.wk] using hUsedN) hLe]
-      split_ifs with hAny
-      · rfl
-      · conv_lhs => rw [bindV_eval]
-        conv_rhs => rw [bindV_eval]
-        rw [koskSenderOkC_min_eq S _ _ _
-          (by simpa only [scBase, Expr.eval, Env.get, v, Ext.wk] using hInv) hc0 hLe]
-        refine bind_congr_mem _ _ _ fun ok _ => ?_
-        conv_lhs => rw [ite_eval]
-        conv_rhs => rw [ite_eval]
-        split_ifs with hOk
-        · rfl
-        · conv_lhs => rw [caseOptV_eval]
-          conv_rhs => rw [caseOptV_eval]
-          rw [eFind_eq_of_le _ _ _
-            (by simpa only [scBase, stPrin, stPrinList, Expr.eval, Env.get, v, Ext.wk] using hPrin) hLe]
-          cases (eFind K₂ _ _).eval _ with
-          | none => rfl
-          | some kE =>
-            dsimp only
-            conv_lhs => rw [caseOptV_eval]
-            conv_rhs => rw [caseOptV_eval]
-            rw [eFind_eq_of_le _ _ _
-              (by simpa only [scBase, stSpks, stSpksList, Expr.eval, Env.get, v, Ext.wk] using hSpks) hLe]
-            cases (eFind K₂ _ _).eval _ with
-            | none => rfl
-            | some bE =>
-              dsimp only
-              conv_lhs => rw [letV_eval_step]
-              conv_rhs => rw [letV_eval_step]
-              rw [kyberCheckE_min_eq _ _ _
-                (by simpa only [scBase, stKyb, stKybList, Expr.eval, Env.get, v, Ext.wk] using hKyb) hLe]
-  | true =>
-    simp only [shcrAcceptPreRoC, coreAcceptPreRoC, ↓reduceIte]
-    conv_lhs => rw [letV_eval_step, ite_eval]
-    conv_rhs => rw [letV_eval_step, ite_eval]
-    split_ifs with hHdr
+    conv_lhs => rw [ite_eval]
+    conv_rhs => rw [ite_eval]
+    first
+    | rw [eAny_eq_of_le _ _ _ (by simpa only [scBase, stUsedN, stUsedNList, Expr.eval, Env.get, v, Ext.wk] using hUsedN) hLe]
+    | rw [eAny_eq_of_le _ _ _ (by simpa only [scBase, stUsedO, stUsedOList, Expr.eval, Env.get, v, Ext.wk] using hUsedO) hLe]
+    split_ifs with hAny
     · rfl
-    · conv_lhs => rw [ite_eval]
-      conv_rhs => rw [ite_eval]
-      rw [eAny_eq_of_le _ _ _
-        (by simpa only [scBase, stUsedO, stUsedOList, Expr.eval, Env.get, v, Ext.wk] using hUsedO) hLe]
-      split_ifs with hAny
-      · rfl
-      · conv_lhs => rw [bindV_eval]
-        conv_rhs => rw [bindV_eval]
-        rw [koskSenderOkC_min_eq S _ _ _
-          (by simpa only [scBase, Expr.eval, Env.get, v, Ext.wk] using hInv) hc0 hLe]
-        refine bind_congr_mem _ _ _ fun ok _ => ?_
-        conv_lhs => rw [ite_eval]
-        conv_rhs => rw [ite_eval]
-        split_ifs with hOk
-        · rfl
-        · conv_lhs => rw [caseOptV_eval]
-          conv_rhs => rw [caseOptV_eval]
-          rw [eFind_eq_of_le _ _ _
-            (by simpa only [scBase, stPrin, stPrinList, Expr.eval, Env.get, v, Ext.wk] using hPrin) hLe]
-          cases (eFind K₂ _ _).eval _ with
-          | none => rfl
-          | some kE =>
-            dsimp only
-            conv_lhs => rw [caseOptV_eval]
-            conv_rhs => rw [caseOptV_eval]
-            rw [eFind_eq_of_le _ _ _
-              (by simpa only [scBase, stSpks, stSpksList, Expr.eval, Env.get, v, Ext.wk] using hSpks) hLe]
-            cases (eFind K₂ _ _).eval _ with
-            | none => rfl
-            | some bE =>
-              dsimp only
-              conv_lhs => rw [caseOptV_eval]
-              conv_rhs => rw [caseOptV_eval]
-              rw [eFind_eq_of_le _ _ _
-                (by simpa only [scBase, stOpks, stOpksList, Expr.eval, Env.get, v, Ext.wk] using hOpks) hLe]
-              cases (eFind K₂ _ _).eval _ with
-              | none => rfl
-              | some oE =>
-                dsimp only
-                conv_lhs => rw [ite_eval]
-                conv_rhs => rw [ite_eval]
-                split_ifs with hCons
-                · rfl
-                · conv_lhs => rw [letV_eval_step]
-                  conv_rhs => rw [letV_eval_step]
-                  rw [kyberCheckE_min_eq _ _ _
-                    (by simpa only [scBase, stKyb, stKybList, Expr.eval, Env.get, v, Ext.wk] using hKyb) hLe]
-                  conv_lhs => rw [bindV_eval]
-                  conv_rhs => rw [bindV_eval]
-                  refine bind_congr_mem _ _ _ fun acc _ => ?_
-                  cases acc with
-                  | none =>
-                    rw [caseOptV_v0_none, caseOptV_v0_none]
-                  | some aVal =>
-                    rw [caseOptV_v0_some, caseOptV_v0_some]
-                    conv_lhs => rw [bindV_eval]
-                    conv_rhs => rw [bindV_eval]
-                    refine bind_congr_mem _ _ _ fun ss? _ => ?_
-                    cases ss? with
-                    | none =>
-                      rw [caseOptV_v0_none, caseOptV_v0_none]
-                    | some ss =>
-                      rw [caseOptV_v0_some, caseOptV_v0_some]
-                      conv_lhs => rw [bindV_eval]
-                      conv_rhs => rw [bindV_eval]
-                      refine bind_congr_mem _ _ _ fun dh1 _ => ?_
-                      conv_lhs => rw [bindV_eval]
-                      conv_rhs => rw [bindV_eval]
-                      refine bind_congr_mem _ _ _ fun dh2 _ => ?_
-                      conv_lhs => rw [bindV_eval]
-                      conv_rhs => rw [bindV_eval]
-                      refine bind_congr_mem _ _ _ fun dh3 _ => ?_
-                      conv_lhs => rw [bindV_eval]
-                      conv_rhs => rw [bindV_eval]
-                      refine bind_congr_mem _ _ _ fun dh4 _ => ?_
-                      dsimp only [Comp.eval, Expr.eval, stUpd]
-                      rw [eMap_eq_of_le _ _ _
-                        (by simpa only [scBase, stOpks, stOpksList, Expr.eval, Env.get, v, Ext.wk] using hOpks) hLe]
+    conv_lhs => rw [bindV_eval]
+    conv_rhs => rw [bindV_eval]
+    rw [koskSenderOkC_min_eq S _ _ _
+      (by simpa only [scBase, Expr.eval, Env.get, v, Ext.wk] using hInv) hc0 hLe]
+    refine bind_congr_mem _ _ _ fun ok _ => ?_
+    conv_lhs => rw [ite_eval]
+    conv_rhs => rw [ite_eval]
+    split_ifs with hOk
+    · rfl
+    conv_lhs => rw [caseOptV_eval]
+    conv_rhs => rw [caseOptV_eval]
+    rw [eFind_eq_of_le _ _ _
+      (by simpa only [scBase, stPrin, stPrinList, Expr.eval, Env.get, v, Ext.wk] using hPrin) hLe]
+    cases (eFind K₂ _ _).eval _ with
+    | none => rfl
+    | some kE =>
+      dsimp only
+      conv_lhs => rw [caseOptV_eval]
+      conv_rhs => rw [caseOptV_eval]
+      rw [eFind_eq_of_le _ _ _
+        (by simpa only [scBase, stSpks, stSpksList, Expr.eval, Env.get, v, Ext.wk] using hSpks) hLe]
+      cases (eFind K₂ _ _).eval _ with
+      | none => rfl
+      | some bE =>
+        dsimp only
+        first
+        | (conv_lhs => rw [letV_eval_step]
+           conv_rhs => rw [letV_eval_step]
+           rw [kyberCheckE_min_eq _ _ _
+             (by simpa only [scBase, stKyb, stKybList, Expr.eval, Env.get, v, Ext.wk] using hKyb) hLe])
+        | (conv_lhs => rw [caseOptV_eval]
+           conv_rhs => rw [caseOptV_eval]
+           rw [eFind_eq_of_le _ _ _
+             (by simpa only [scBase, stOpks, stOpksList, Expr.eval, Env.get, v, Ext.wk] using hOpks) hLe]
+           cases (eFind K₂ _ _).eval _ with
+           | none => rfl
+           | some oE =>
+             dsimp only
+             conv_lhs => rw [ite_eval]
+             conv_rhs => rw [ite_eval]
+             split_ifs with hCons
+             · rfl
+             conv_lhs => rw [letV_eval_step]
+             conv_rhs => rw [letV_eval_step]
+             rw [kyberCheckE_min_eq _ _ _
+               (by simpa only [scBase, stKyb, stKybList, Expr.eval, Env.get, v, Ext.wk] using hKyb) hLe]
+             conv_lhs => rw [bindV_eval]
+             conv_rhs => rw [bindV_eval]
+             refine bind_congr_mem _ _ _ fun acc _ => ?_
+             cases acc with
+             | none => rw [caseOptV_v0_none, caseOptV_v0_none]
+             | some aVal =>
+               rw [caseOptV_v0_some, caseOptV_v0_some]
+               conv_lhs => rw [bindV_eval]
+               conv_rhs => rw [bindV_eval]
+               refine bind_congr_mem _ _ _ fun ss? _ => ?_
+               cases ss? with
+               | none => rw [caseOptV_v0_none, caseOptV_v0_none]
+               | some ss =>
+                 rw [caseOptV_v0_some, caseOptV_v0_some]
+                 iterate 4 ((conv_lhs => rw [bindV_eval]); (conv_rhs => rw [bindV_eval]); refine bind_congr_mem _ _ _ fun _ _ => ?_)
+                 dsimp only [Comp.eval, Expr.eval, stUpd]
+                 rw [eMap_eq_of_le _ _ _
+                   (by simpa only [scBase, stOpks, stOpksList, Expr.eval, Env.get, v, Ext.wk] using hOpks) hLe])
 
 private theorem shcrAcceptPreRoC_some_mem (S : Setup) (K : ℕ) (opk : Bool)
     (sL : shcrStTy.denote) (p : accQTy.denote) {mid : shcrAccMidTy.denote}
@@ -1305,165 +1293,94 @@ private theorem shcrAcceptPreRoC_some_mem (S : Setup) (K : ℕ) (opk : Bool)
     (stUsedNList mid.2.1).length ≤ (stUsedNList sL.1).length + 1 ∧
     (stKybList mid.2.1).length ≤ (stKybList sL.1).length + 1 ∧
     stAdvList mid.2.1 = stAdvList sL.1 := by
-  cases opk with
-  | false =>
+  cases opk
+  all_goals
     simp only [shcrAcceptPreRoC, coreAcceptPreRoC, Bool.false_eq_true, ↓reduceIte] at hMem
     rw [letV_eval_step, ite_eval] at hMem
     split_ifs at hMem with hHdr
-    · simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem
-      exact nomatch hMem
-    · rw [ite_eval] at hMem
-      split_ifs at hMem with hAny
-      · simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem
-        exact nomatch hMem
-      · rw [bindV_eval, mem_support_bind_iff] at hMem
-        rcases hMem with ⟨ok, _, hMem⟩
-        rw [ite_eval] at hMem
-        split_ifs at hMem with hOk
-        · simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem
-          exact nomatch hMem
-        · rw [caseOptV_eval] at hMem
-          cases hK : (eFind K _ _).eval _ with
-          | none =>
-            rw [hK] at hMem
-            simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem
-            exact nomatch hMem
-          | some kE =>
-            rw [hK] at hMem; dsimp only at hMem
-            rw [caseOptV_eval] at hMem
-            cases hB : (eFind K _ _).eval _ with
-            | none =>
-              rw [hB] at hMem
-              simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem
-              exact nomatch hMem
-            | some bE =>
-              rw [hB] at hMem; dsimp only at hMem
-              rw [letV_eval_step] at hMem
-              rw [bindV_eval, mem_support_bind_iff] at hMem
-              rcases hMem with ⟨acc, _, hMem⟩
-              cases acc with
-              | none =>
-                rw [caseOptV_v0_none] at hMem
-                simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem
-                exact nomatch hMem
-              | some aVal =>
-                rw [caseOptV_v0_some] at hMem
-                rw [bindV_eval, mem_support_bind_iff] at hMem
-                rcases hMem with ⟨ss?, _, hMem⟩
-                cases ss? with
-                | none =>
-                  rw [caseOptV_v0_none] at hMem
-                  simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem
-                  exact nomatch hMem
-                | some ss =>
-                  rw [caseOptV_v0_some] at hMem
-                  simp only [bindV_eval, Comp.eval, expr_some_eval, mem_support_bind_iff,
-                    support_pure, Set.mem_singleton_iff, Option.some.injEq] at hMem
-                  rcases hMem with ⟨_, _, _, _, _, _, hMidEq⟩
-                  subst hMidEq
-                  have hKyb := kyberCheckE_snd_len_le K
-                    (stKyb (v (.zero : Var [keyIndStateTy, shcrStTy, accQTy] keyIndStateTy)))
-                    (.pair (qK (v (.succ .zero : Var [shcrStTy, accQTy] accQTy)))
-                      (.pair (hdPqspkId (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy))))
-                        (.pair (hdSpkId (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy))))
-                          (hdEkAPk (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy)))))))
-                    (.cons bE (.cons kE (.cons ok
-                      (.cons ((scBase (v (.zero : Var [shcrStTy, accQTy] shcrStTy))).eval (.cons sL (.cons p .nil)))
-                        (.cons sL (.cons p .nil))))))
-                  simp only [stPrinList, stSpksList, stOpksList, stSessList, stRespsList,
-                    stUsedOList, stUsedNList, stKybList, stAdvList, stKyb,
-                    Expr.eval, v_eval_cons, v_zero_eval, List.length_cons] at hKyb ⊢
-                  exact ⟨trivial, trivial, Nat.le_refl _, trivial, trivial,
-                    Nat.le_succ _, Nat.le_refl _, hKyb, trivial⟩
-  | true =>
-    simp only [shcrAcceptPreRoC, coreAcceptPreRoC, ↓reduceIte] at hMem
-    rw [letV_eval_step, ite_eval] at hMem
-    split_ifs at hMem with hHdr
-    · simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem
-      exact nomatch hMem
-    · rw [ite_eval] at hMem
-      split_ifs at hMem with hAny
-      · simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem
-        exact nomatch hMem
-      · rw [bindV_eval, mem_support_bind_iff] at hMem
-        rcases hMem with ⟨ok, _, hMem⟩
-        rw [ite_eval] at hMem
-        split_ifs at hMem with hOk
-        · simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem
-          exact nomatch hMem
-        · rw [caseOptV_eval] at hMem
-          cases hK : (eFind K _ _).eval _ with
-          | none =>
-            rw [hK] at hMem
-            simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem
-            exact nomatch hMem
-          | some kE =>
-            rw [hK] at hMem; dsimp only at hMem
-            rw [caseOptV_eval] at hMem
-            cases hB : (eFind K _ _).eval _ with
-            | none =>
-              rw [hB] at hMem
-              simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem
-              exact nomatch hMem
-            | some bE =>
-              rw [hB] at hMem; dsimp only at hMem
-              rw [caseOptV_eval] at hMem
-              cases hO : (eFind K _ _).eval _ with
-              | none =>
-                rw [hO] at hMem
-                simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem
-                exact nomatch hMem
-              | some oE =>
-                rw [hO] at hMem; dsimp only at hMem
-                rw [ite_eval] at hMem
-                split_ifs at hMem with hCons
-                · simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem
-                  exact nomatch hMem
-                · rw [letV_eval_step] at hMem
-                  rw [bindV_eval, mem_support_bind_iff] at hMem
-                  rcases hMem with ⟨acc, _, hMem⟩
-                  cases acc with
-                  | none =>
-                    rw [caseOptV_v0_none] at hMem
-                    simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem
-                    exact nomatch hMem
-                  | some aVal =>
-                    rw [caseOptV_v0_some] at hMem
-                    rw [bindV_eval, mem_support_bind_iff] at hMem
-                    rcases hMem with ⟨ss?, _, hMem⟩
-                    cases ss? with
-                    | none =>
-                      rw [caseOptV_v0_none] at hMem
-                      simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem
-                      exact nomatch hMem
-                    | some ss =>
-                      rw [caseOptV_v0_some] at hMem
-                      simp only [bindV_eval, Comp.eval, expr_some_eval, mem_support_bind_iff,
-                        support_pure, Set.mem_singleton_iff, Option.some.injEq] at hMem
-                      rcases hMem with ⟨_, _, _, _, _, _, _, _, hMidEq⟩
-                      subst hMidEq
-                      have hKyb := kyberCheckE_snd_len_le K
-                        (stKyb (v (.zero : Var [keyIndStateTy, shcrStTy, accQTy] keyIndStateTy)))
-                        (.pair (qK (v (.succ .zero : Var [shcrStTy, accQTy] accQTy)))
-                          (.pair (hdPqspkId (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy))))
-                            (.pair (hdSpkId (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy))))
-                              (hdEkAPk (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy)))))))
-                        (.cons oE (.cons bE (.cons kE (.cons ok
-                          (.cons ((scBase (v (.zero : Var [shcrStTy, accQTy] shcrStTy))).eval (.cons sL (.cons p .nil)))
-                            (.cons sL (.cons p .nil)))))))
-                      have hOpks := eMap_len_le K
-                        (stOpks (v (.zero : Var [keyIndStateTy, shcrStTy, accQTy] keyIndStateTy)))
-                        (fun entry => .ite (nat3Eq (.fst (v entry)) (qKJO (v (.succ .zero : Var [shcrStTy, accQTy] accQTy))))
-                          (.pair (.fst (v entry)) (oeUpd (.snd (v entry)) (consumed := .bool true)))
-                          (v entry))
-                        (.cons oE (.cons bE (.cons kE (.cons ok
-                          (.cons ((scBase (v (.zero : Var [shcrStTy, accQTy] shcrStTy))).eval (.cons sL (.cons p .nil)))
-                            (.cons sL (.cons p .nil)))))))
-                      simp only [stPrinList, stSpksList, stOpksList, stSessList, stRespsList,
-                        stUsedOList, stUsedNList, stKybList, stAdvList, stOpks, stKyb,
-                        Expr.eval, v_eval_cons, v_zero_eval, List.length_cons] at hKyb hOpks ⊢
-                      exact ⟨trivial, trivial, hOpks, trivial, trivial,
-                        Nat.le_refl _, Nat.le_succ _, hKyb, trivial⟩
+    · simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
+    rw [ite_eval] at hMem
+    split_ifs at hMem with hAny
+    · simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
+    rw [bindV_eval, mem_support_bind_iff] at hMem; rcases hMem with ⟨ok, _, hMem⟩
+    rw [ite_eval] at hMem
+    split_ifs at hMem with hOk
+    · simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
+    rw [caseOptV_eval] at hMem
+    cases hK : (eFind K _ _).eval _ with
+    | none => rw [hK] at hMem; simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
+    | some kE =>
+      rw [hK] at hMem; dsimp only at hMem; rw [caseOptV_eval] at hMem
+      cases hB : (eFind K _ _).eval _ with
+      | none => rw [hB] at hMem; simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
+      | some bE =>
+        rw [hB] at hMem; dsimp only at hMem
+        first
+        | (rw [letV_eval_step, bindV_eval, mem_support_bind_iff] at hMem; rcases hMem with ⟨acc, _, hMem⟩
+           cases acc with
+           | none => rw [caseOptV_v0_none] at hMem; simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
+           | some aVal =>
+             rw [caseOptV_v0_some, bindV_eval, mem_support_bind_iff] at hMem; rcases hMem with ⟨ss?, _, hMem⟩
+             cases ss? with
+             | none => rw [caseOptV_v0_none] at hMem; simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
+             | some ss =>
+               rw [caseOptV_v0_some] at hMem
+               simp only [bindV_eval, Comp.eval, expr_some_eval, mem_support_bind_iff,
+                 support_pure, Set.mem_singleton_iff, Option.some.injEq] at hMem
+               rcases hMem with ⟨_, _, _, _, _, _, rfl⟩
+               have hKyb := kyberCheckE_snd_len_le K
+                 (stKyb (v (.zero : Var [keyIndStateTy, shcrStTy, accQTy] keyIndStateTy)))
+                 (.pair (qK (v (.succ .zero : Var [shcrStTy, accQTy] accQTy)))
+                   (.pair (hdPqspkId (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy))))
+                     (.pair (hdSpkId (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy))))
+                       (hdEkAPk (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy)))))))
+                 (.cons bE (.cons kE (.cons ok
+                   (.cons ((scBase (v (.zero : Var [shcrStTy, accQTy] shcrStTy))).eval (.cons sL (.cons p .nil)))
+                     (.cons sL (.cons p .nil))))))
+               simp only [stPrinList, stSpksList, stOpksList, stSessList, stRespsList,
+                 stUsedOList, stUsedNList, stKybList, stAdvList, stKyb,
+                 Expr.eval, v_eval_cons, v_zero_eval, List.length_cons] at hKyb ⊢
+               exact ⟨trivial, trivial, Nat.le_refl _, trivial, trivial, Nat.le_succ _, Nat.le_refl _, hKyb, trivial⟩)
+        | (rw [caseOptV_eval] at hMem
+           cases hO : (eFind K _ _).eval _ with
+           | none => rw [hO] at hMem; simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
+           | some oE =>
+             rw [hO] at hMem; dsimp only at hMem; rw [ite_eval] at hMem
+             split_ifs at hMem with hCons
+             · simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
+             rw [letV_eval_step, bindV_eval, mem_support_bind_iff] at hMem; rcases hMem with ⟨acc, _, hMem⟩
+             cases acc with
+             | none => rw [caseOptV_v0_none] at hMem; simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
+             | some aVal =>
+               rw [caseOptV_v0_some, bindV_eval, mem_support_bind_iff] at hMem; rcases hMem with ⟨ss?, _, hMem⟩
+               cases ss? with
+               | none => rw [caseOptV_v0_none] at hMem; simp only [Comp.eval, Expr.eval, support_pure, Set.mem_singleton_iff] at hMem; exact nomatch hMem
+               | some ss =>
+                 rw [caseOptV_v0_some] at hMem
+                 simp only [bindV_eval, Comp.eval, expr_some_eval, mem_support_bind_iff,
+                   support_pure, Set.mem_singleton_iff, Option.some.injEq] at hMem
+                 rcases hMem with ⟨_, _, _, _, _, _, _, _, rfl⟩
+                 have hKyb := kyberCheckE_snd_len_le K
+                   (stKyb (v (.zero : Var [keyIndStateTy, shcrStTy, accQTy] keyIndStateTy)))
+                   (.pair (qK (v (.succ .zero : Var [shcrStTy, accQTy] accQTy)))
+                     (.pair (hdPqspkId (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy))))
+                       (.pair (hdSpkId (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy))))
+                         (hdEkAPk (qHdr (v (.succ .zero : Var [shcrStTy, accQTy] accQTy)))))))
+                   (.cons oE (.cons bE (.cons kE (.cons ok
+                     (.cons ((scBase (v (.zero : Var [shcrStTy, accQTy] shcrStTy))).eval (.cons sL (.cons p .nil)))
+                       (.cons sL (.cons p .nil)))))))
+                 have hOpks := eMap_len_le K
+                   (stOpks (v (.zero : Var [keyIndStateTy, shcrStTy, accQTy] keyIndStateTy)))
+                   (fun entry => .ite (nat3Eq (.fst (v entry)) (qKJO (v (.succ .zero : Var [shcrStTy, accQTy] accQTy))))
+                     (.pair (.fst (v entry)) (oeUpd (.snd (v entry)) (consumed := .bool true)))
+                     (v entry))
+                   (.cons oE (.cons bE (.cons kE (.cons ok
+                     (.cons ((scBase (v (.zero : Var [shcrStTy, accQTy] shcrStTy))).eval (.cons sL (.cons p .nil)))
+                       (.cons sL (.cons p .nil)))))))
+                 simp only [stPrinList, stSpksList, stOpksList, stSessList, stRespsList,
+                   stUsedOList, stUsedNList, stKybList, stAdvList, stOpks, stKyb,
+                   Expr.eval, v_eval_cons, v_zero_eval, List.length_cons] at hKyb hOpks ⊢
+                 exact ⟨trivial, trivial, hOpks, trivial, trivial, Nat.le_refl _, Nat.le_succ _, hKyb, trivial⟩)
 
 private theorem shcrAcceptPostRoC_fuel_eq (S : Setup) {K₁ K₂ : ℕ} (opk : Bool)
     (dk : _root_.SignalPqxdh.LegacyCosted.drKeyT.denote) (roNew : roListLegacyTy.denote)
@@ -1597,400 +1514,8 @@ private theorem shcrAcceptPostRoC_mem_support (S : Setup) (K : ℕ) (opk : Bool)
   rw [hRBase]
   exact ⟨hP, hSp, hOp, hSe, hRe, hUO, hUN, hKy, hRo, hAd, hRCnt, hRIr, hRRr⟩
 
-private theorem shcrAcceptB_false_eq_pre_ro_post (S : Setup) (K : ℕ)
-    (sF : shcrStTy.denote) (p : accQTy.denote) :
-    (shcrAcceptB S K false (Γ₁ := [shcrStTy, accQTy]) (Γ₂ := [shcrStTy, accQTy])
-      (Δ := [shcrStTy, accQTy]) .zero (.succ .zero)).eval (.cons sF (.cons p .nil)) =
-    (shcrAcceptPreRoC S K false).eval (.cons sF (.cons p .nil)) >>= fun pre =>
-      match pre with
-      | none => pure (Sum.inl (), sF)
-      | some mid =>
-          (hkdfOrRoC K true
-            (Γ := [keyIndStateTy, _root_.SignalPqxdh.LegacyCosted.B 192])
-            (Δ := [keyIndStateTy, _root_.SignalPqxdh.LegacyCosted.B 192])
-            .zero (.var (.succ .zero))).eval (.cons sF.1 (.cons mid.1 .nil)) >>= fun dr =>
-            (shcrAcceptPostRoC S K false).eval
-              (.cons dr.1 (.cons dr.2 (.cons mid (.cons sF (.cons p .nil))))) := by
-  rcases sF with ⟨⟨b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10⟩, tb, tpk, tsk, cnt, ir, rr, sidx, ch⟩
-  have hNoneRet : ∀ {Γ : List PT} [Ext [keyIndStateTy, shcrStTy, accQTy] Γ] (env : Env Γ)
-      (tl : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (SCS :: [shcrStTy, accQTy]) SCS)
-      (hst : (@v [keyIndStateTy, shcrStTy, accQTy] Γ keyIndStateTy _ .zero).eval env =
-        (b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10)),
-      ((Comp.ret (I := _root_.SignalPqxdh.LegacyCosted.pqPrimIface)
-          (rs rNone (@v [keyIndStateTy, shcrStTy, accQTy] Γ keyIndStateTy _ .zero))).eval env >>=
-        fun (g1 : RS.denote) =>
-          (Comp.ret (I := _root_.SignalPqxdh.LegacyCosted.pqPrimIface)
-            (.pair (.fst (v (.zero : Var (RS :: [shcrStTy, accQTy]) RS)))
-              (scUpd (@v [shcrStTy, accQTy] (RS :: [shcrStTy, accQTy]) shcrStTy Ext.step .zero)
-                (base := .snd (v (.zero : Var (RS :: [shcrStTy, accQTy]) RS)))))).eval
-            (.cons (t := RS) g1
-              (.cons ((b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10), tb, tpk, tsk, cnt, ir, rr, sidx, ch)
-                (.cons p .nil))) >>=
-        fun (r : SCS.denote) =>
-          (Comp.ite (isNoneRespE (.fst (v (.zero : Var (SCS :: [shcrStTy, accQTy]) SCS))))
-            (.ret (v (.zero : Var (SCS :: [shcrStTy, accQTy]) SCS))) tl).eval
-            (.cons (t := SCS) r
-              (.cons ((b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10), tb, tpk, tsk, cnt, ir, rr, sidx, ch)
-                (.cons p .nil)))) =
-      pure (Sum.inl (), ((b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10), tb, tpk, tsk, cnt, ir, rr, sidx, ch)) := by
-    intro Γ _ env tl hst
-    simp only [Comp.eval, pure_bind, rs, rNone, isNoneRespE,
-      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eCaseSum,
-      Expr.eval, v_eval_cons, v_zero_eval, hst, ↓reduceIte]
-  have hKemDec : ∀ {Γ₁ Γ₂} (e₁ : Expr pqxdhOps Γ₁ _) (e₂ : Expr pqxdhOps Γ₂ _)
-      (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂),
-      e₁.eval ρ₁ = e₂.eval ρ₂ → (qKemDecaps e₁).eval ρ₁ = (qKemDecaps e₂).eval ρ₂ :=
-    fun _ _ _ _ h => congrArg (fun x => (qKemDecaps (Γ := [_]) (.var .zero)).eval (.cons x .nil)) h
-  simp only [shcrAcceptB, onBase, acceptNoOpkB, shcrAcceptPreRoC, coreAcceptPreRoC,
-    Bool.false_eq_true, ↓reduceIte]
-  conv_lhs => rw [bindV_eval, bindV_eval, letV_eval_step]
-  conv_rhs => arg 1; rw [letV_eval_step]
-  simp only [bind_assoc]
-  conv_lhs => arg 1; rw [ite_eval]
-  conv_rhs => arg 1; rw [ite_eval]
-  split_ifs with hHdr
-  · conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]
-    refine hNoneRet _ _ ?_; simp only [Expr.eval, v_zero_eval]
-  · conv_lhs => arg 1; rw [ite_eval]
-    conv_rhs => arg 1; rw [ite_eval]
-    split_ifs with hAny
-    · conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]
-      refine hNoneRet _ _ ?_; simp only [Expr.eval, v_zero_eval]
-    · conv_lhs => arg 1; rw [bindV_eval]
-      conv_rhs => arg 1; rw [bindV_eval]
-      simp only [bind_assoc]
-      refine bind_congr_mem _ _ _ fun ok _ => ?_
-      conv_lhs => arg 1; rw [ite_eval]
-      conv_rhs => arg 1; rw [ite_eval]
-      split_ifs with hOk
-      · conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]
-        refine hNoneRet _ _ ?_; simp only [Expr.eval, v_eval_cons, v_zero_eval]
-      · conv_lhs => arg 1; rw [caseOptV_eval]
-        conv_rhs => arg 1; rw [caseOptV_eval]
-        cases (eFind K _ _).eval _ with
-        | none =>
-          conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]
-          refine hNoneRet _ _ ?_; simp only [Expr.eval, v_eval_cons, v_zero_eval]
-        | some kE =>
-          dsimp only
-          conv_lhs => arg 1; rw [caseOptV_eval]
-          conv_rhs => arg 1; rw [caseOptV_eval]
-          cases (eFind K _ _).eval _ with
-          | none =>
-            conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]
-            refine hNoneRet _ _ ?_; simp only [Expr.eval, v_eval_cons, v_zero_eval]
-          | some bE =>
-            dsimp only
-            conv_lhs => arg 1; rw [letV_eval_step]
-            conv_rhs => arg 1; rw [letV_eval_step]
-            conv_lhs => arg 1; rw [bindV_eval]
-            conv_rhs => arg 1; rw [bindV_eval]
-            simp only [bind_assoc]
-            refine bind_congr_mem _ _ _ fun acc _ => ?_
-            cases acc with
-            | none =>
-              conv_lhs => arg 1; rw [caseOptV_v0_none]
-              conv_rhs => arg 1; rw [caseOptV_v0_none]
-              conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]
-              refine hNoneRet _ _ ?_; simp only [Expr.eval, v_eval_cons, v_zero_eval]
-            | some aVal =>
-              conv_lhs => arg 1; rw [caseOptV_v0_some]
-              conv_rhs => arg 1; rw [caseOptV_v0_some]
-              conv_lhs => arg 1; rw [bindV_eval]
-              conv_rhs => arg 1; rw [bindV_eval]
-              simp only [bind_assoc]
-              refine bind_congr_mem _ _ _ fun ss? _ => ?_
-              cases ss? with
-              | none =>
-                conv_lhs => arg 1; rw [caseOptV_v0_none]
-                conv_rhs => arg 1; rw [caseOptV_v0_none]
-                conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]
-                refine hNoneRet _ _ ?_; simp only [Expr.eval, v_eval_cons, v_zero_eval]
-              | some ss =>
-                conv_lhs => arg 1; rw [caseOptV_v0_some]
-                conv_rhs => arg 1; rw [caseOptV_v0_some]
-                conv_lhs => arg 1; rw [bindV_eval]
-                conv_rhs => arg 1; rw [bindV_eval]
-                simp only [bind_assoc]
-                refine bind_congr_mem _ _ _ fun dh1 _ => ?_
-                conv_lhs => arg 1; rw [bindV_eval]
-                conv_rhs => arg 1; rw [bindV_eval]
-                simp only [bind_assoc]
-                refine bind_congr_mem _ _ _ fun dh2 _ => ?_
-                conv_lhs => arg 1; rw [bindV_eval]
-                conv_rhs => arg 1; rw [bindV_eval]
-                simp only [bind_assoc]
-                refine bind_congr_mem _ _ _ fun dh3 _ => ?_
-                conv_rhs => arg 1; simp only [Comp.eval, expr_some_eval]
-                conv_rhs => rw [pure_bind]
-                conv_lhs => arg 1; rw [bindV_eval]
-                simp only [bind_assoc]
-                conv_lhs => arg 1; rw [hkdfOrRoC_eval_congr K]
-                conv_lhs => arg 1; simp only [scBase, buildSecretsE, Expr.eval, v_eval_cons, v_zero_eval]
-                conv_rhs => arg 1; simp only [scBase, buildSecretsE, Expr.eval, v_eval_cons, v_zero_eval]
-                refine bind_congr_mem _ _ _ fun dr _ => ?_
-                generalize (buildSecretsE _ _ _ _ _).eval _ = secR
-                simp only [shcrAcceptPostRoC, Bool.false_eq_true, ↓reduceIte]
-                conv_lhs => arg 1; rw [letV_eval_step]
-                conv_rhs =>
-                  rw [letV_eval_step]; (conv => arg 2; simp only [v, Ext.wk, Expr.eval, Env.get])
-                  rw [letV_eval_step]; (conv => arg 2; simp only [v, Ext.wk, Expr.eval, Env.get])
-                  rw [letV_eval_step]; (conv => arg 2; simp only [v, Ext.wk, Expr.eval, Env.get])
-                  rw [letV_eval_step]; (conv => arg 2; simp only [v, Ext.wk, Expr.eval, Env.get])
-                  rw [letV_eval_step]
-                conv_lhs => arg 1; rw [bindV_eval]
-                conv_rhs => rw [bindV_eval]
-                simp only [bind_assoc]
-                refine congrArg₂ Bind.bind ?_ (funext fun sh => ?_)
-                · rw [findHonestC_qHdr_eval S K, eq_comm, findHonestC_qHdr_eval S K, eq_comm]
-                  simp only [v, Ext.wk, Expr.eval, Env.get]
-                · conv_lhs => arg 1; rw [bindV_eval]
-                  conv_rhs => rw [bindV_eval]
-                  simp only [bind_assoc]
-                  refine congrArg₂ Bind.bind ?_ (funext fun st2 => ?_)
-                  · rw [recordRespC_eval_congr S K, eq_comm, recordRespC_eval_congr S K, eq_comm]
-                    simp only [stKyb, qKJO, qHdr, qK, qJ, qO, isSomeE, v, Ext.wk, Expr.eval, Env.get]
-                  · conv_lhs => arg 1; rw [bindV_eval]
-                    conv_rhs => rw [bindV_eval]
-                    simp only [bind_assoc]
-                    refine congrArg₂ Bind.bind ?_ (funext fun sh2 => ?_)
-                    · rw [findHonestC_qHdr_eval S K, eq_comm, findHonestC_qHdr_eval S K, eq_comm]
-                      simp only [v, Ext.wk, Expr.eval, Env.get]
-                    · conv_lhs => arg 1; rw [Comp.eval]
-                      rw [pure_bind]
-                      conv_lhs => arg 1; rw [Comp.eval]
-                      rw [pure_bind]
-                      conv_rhs => rw [letV_eval_step]
-                      simp only [ite_eval, isNoneRespE,
-                        _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eCaseSum,
-                        _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eCaseOpt,
-                        rs, rDrKey, rAccFresh, v, Ext.wk, Expr.eval, Env.get]
-                      split_ifs with hN
-                      · simp only [Comp.eval, Expr.eval, Env.get]
-                      · rw [caseOptV_eval, caseOptV_eval]
-                        simp only [eFind, nat2Eq, natEq, qK, qJ, Expr.eval, Env.get]
-                        cases List.find? _ (List.take K st2.2.2.1) with
-                        | none => simp only [Comp.eval, Expr.eval, Env.get]
-                        | some bE2 =>
-                          dsimp only
-                          simp only [bindV_eval]
-                          refine congrArg₂ Bind.bind
-                            (hKemDec _ _ _ _ (by simp only [qHdr, Expr.eval, Env.get]))
-                            (funext fun ss2? => ?_)
-                          cases ss2? with
-                          | none =>
-                            rw [caseOptV_eval, caseOptV_eval]
-                            simp only [Comp.eval, Expr.eval, Env.get]
-                          | some ss2 =>
-                            rw [caseOptV_eval, caseOptV_eval]
-                            simp only [Comp.eval, qHdr, Expr.eval, Env.get]
-
-private theorem shcrAcceptB_true_eq_pre_ro_post (S : Setup) (K : ℕ)
-    (sF : shcrStTy.denote) (p : accQTy.denote) :
-    (shcrAcceptB S K true (Γ₁ := [shcrStTy, accQTy]) (Γ₂ := [shcrStTy, accQTy])
-      (Δ := [shcrStTy, accQTy]) .zero (.succ .zero)).eval (.cons sF (.cons p .nil)) =
-    (shcrAcceptPreRoC S K true).eval (.cons sF (.cons p .nil)) >>= fun pre =>
-      match pre with
-      | none => pure (Sum.inl (), sF)
-      | some mid =>
-          (hkdfOrRoC K true
-            (Γ := [keyIndStateTy, _root_.SignalPqxdh.LegacyCosted.B 192])
-            (Δ := [keyIndStateTy, _root_.SignalPqxdh.LegacyCosted.B 192])
-            .zero (.var (.succ .zero))).eval (.cons sF.1 (.cons mid.1 .nil)) >>= fun dr =>
-            (shcrAcceptPostRoC S K true).eval
-              (.cons dr.1 (.cons dr.2 (.cons mid (.cons sF (.cons p .nil))))) := by
-  rcases sF with ⟨⟨b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10⟩, tb, tpk, tsk, cnt, ir, rr, sidx, ch⟩
-  have hNoneRet : ∀ {Γ : List PT} [Ext [keyIndStateTy, shcrStTy, accQTy] Γ] (env : Env Γ)
-      (tl : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (SCS :: [shcrStTy, accQTy]) SCS)
-      (hst : (@v [keyIndStateTy, shcrStTy, accQTy] Γ keyIndStateTy _ .zero).eval env =
-        (b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10)),
-      ((Comp.ret (I := _root_.SignalPqxdh.LegacyCosted.pqPrimIface)
-          (rs rNone (@v [keyIndStateTy, shcrStTy, accQTy] Γ keyIndStateTy _ .zero))).eval env >>=
-        fun (g1 : RS.denote) =>
-          (Comp.ret (I := _root_.SignalPqxdh.LegacyCosted.pqPrimIface)
-            (.pair (.fst (v (.zero : Var (RS :: [shcrStTy, accQTy]) RS)))
-              (scUpd (@v [shcrStTy, accQTy] (RS :: [shcrStTy, accQTy]) shcrStTy Ext.step .zero)
-                (base := .snd (v (.zero : Var (RS :: [shcrStTy, accQTy]) RS)))))).eval
-            (.cons (t := RS) g1
-              (.cons ((b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10), tb, tpk, tsk, cnt, ir, rr, sidx, ch)
-                (.cons p .nil))) >>=
-        fun (r : SCS.denote) =>
-          (Comp.ite (isNoneRespE (.fst (v (.zero : Var (SCS :: [shcrStTy, accQTy]) SCS))))
-            (.ret (v (.zero : Var (SCS :: [shcrStTy, accQTy]) SCS))) tl).eval
-            (.cons (t := SCS) r
-              (.cons ((b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10), tb, tpk, tsk, cnt, ir, rr, sidx, ch)
-                (.cons p .nil)))) =
-      pure (Sum.inl (), ((b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10), tb, tpk, tsk, cnt, ir, rr, sidx, ch)) := by
-    intro Γ _ env tl hst
-    simp only [Comp.eval, pure_bind, rs, rNone, isNoneRespE,
-      _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eCaseSum,
-      Expr.eval, v_eval_cons, v_zero_eval, hst, ↓reduceIte]
-  have hKemDec : ∀ {Γ₁ Γ₂} (e₁ : Expr pqxdhOps Γ₁ _) (e₂ : Expr pqxdhOps Γ₂ _)
-      (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂),
-      e₁.eval ρ₁ = e₂.eval ρ₂ → (qKemDecaps e₁).eval ρ₁ = (qKemDecaps e₂).eval ρ₂ :=
-    fun _ _ _ _ h => congrArg (fun x => (qKemDecaps (Γ := [_]) (.var .zero)).eval (.cons x .nil)) h
-  simp only [shcrAcceptB, onBase, acceptOpkB, shcrAcceptPreRoC, coreAcceptPreRoC, ↓reduceIte]
-  conv_lhs => rw [bindV_eval, bindV_eval, letV_eval_step]
-  conv_rhs => arg 1; rw [letV_eval_step]
-  simp only [bind_assoc]
-  conv_lhs => arg 1; rw [ite_eval]
-  conv_rhs => arg 1; rw [ite_eval]
-  split_ifs with hHdr
-  · conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]
-    refine hNoneRet _ _ ?_; simp only [Expr.eval, v_zero_eval]
-  · conv_lhs => arg 1; rw [ite_eval]
-    conv_rhs => arg 1; rw [ite_eval]
-    split_ifs with hAny
-    · conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]
-      refine hNoneRet _ _ ?_; simp only [Expr.eval, v_zero_eval]
-    · conv_lhs => arg 1; rw [bindV_eval]
-      conv_rhs => arg 1; rw [bindV_eval]
-      simp only [bind_assoc]
-      refine bind_congr_mem _ _ _ fun ok _ => ?_
-      conv_lhs => arg 1; rw [ite_eval]
-      conv_rhs => arg 1; rw [ite_eval]
-      split_ifs with hOk
-      · conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]
-        refine hNoneRet _ _ ?_; simp only [Expr.eval, v_eval_cons, v_zero_eval]
-      · conv_lhs => arg 1; rw [caseOptV_eval]
-        conv_rhs => arg 1; rw [caseOptV_eval]
-        cases (eFind K _ _).eval _ with
-        | none =>
-          conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]
-          refine hNoneRet _ _ ?_; simp only [Expr.eval, v_eval_cons, v_zero_eval]
-        | some kE =>
-          dsimp only
-          conv_lhs => arg 1; rw [caseOptV_eval]
-          conv_rhs => arg 1; rw [caseOptV_eval]
-          cases (eFind K _ _).eval _ with
-          | none =>
-            conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]
-            refine hNoneRet _ _ ?_; simp only [Expr.eval, v_eval_cons, v_zero_eval]
-          | some bE =>
-            dsimp only
-            conv_lhs => arg 1; rw [caseOptV_eval]
-            conv_rhs => arg 1; rw [caseOptV_eval]
-            cases (eFind K _ _).eval _ with
-            | none =>
-              conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]
-              refine hNoneRet _ _ ?_; simp only [Expr.eval, v_eval_cons, v_zero_eval]
-            | some oE =>
-              dsimp only
-              conv_lhs => arg 1; rw [ite_eval]
-              conv_rhs => arg 1; rw [ite_eval]
-              split_ifs with hCons
-              · conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]
-                refine hNoneRet _ _ ?_; simp only [Expr.eval, v_eval_cons, v_zero_eval]
-              · conv_lhs => arg 1; rw [letV_eval_step]
-                conv_rhs => arg 1; rw [letV_eval_step]
-                conv_lhs => arg 1; rw [bindV_eval]
-                conv_rhs => arg 1; rw [bindV_eval]
-                simp only [bind_assoc]
-                refine bind_congr_mem _ _ _ fun acc _ => ?_
-                cases acc with
-                | none =>
-                  conv_lhs => arg 1; rw [caseOptV_v0_none]
-                  conv_rhs => arg 1; rw [caseOptV_v0_none]
-                  conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]
-                  refine hNoneRet _ _ ?_; simp only [Expr.eval, v_eval_cons, v_zero_eval]
-                | some aVal =>
-                  conv_lhs => arg 1; rw [caseOptV_v0_some]
-                  conv_rhs => arg 1; rw [caseOptV_v0_some]
-                  conv_lhs => arg 1; rw [bindV_eval]
-                  conv_rhs => arg 1; rw [bindV_eval]
-                  simp only [bind_assoc]
-                  refine bind_congr_mem _ _ _ fun ss? _ => ?_
-                  cases ss? with
-                  | none =>
-                    conv_lhs => arg 1; rw [caseOptV_v0_none]
-                    conv_rhs => arg 1; rw [caseOptV_v0_none]
-                    conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]
-                    refine hNoneRet _ _ ?_; simp only [Expr.eval, v_eval_cons, v_zero_eval]
-                  | some ss =>
-                    conv_lhs => arg 1; rw [caseOptV_v0_some]
-                    conv_rhs => arg 1; rw [caseOptV_v0_some]
-                    conv_lhs => arg 1; rw [bindV_eval]
-                    conv_rhs => arg 1; rw [bindV_eval]
-                    simp only [bind_assoc]
-                    refine bind_congr_mem _ _ _ fun dh1 _ => ?_
-                    conv_lhs => arg 1; rw [bindV_eval]
-                    conv_rhs => arg 1; rw [bindV_eval]
-                    simp only [bind_assoc]
-                    refine bind_congr_mem _ _ _ fun dh2 _ => ?_
-                    conv_lhs => arg 1; rw [bindV_eval]
-                    conv_rhs => arg 1; rw [bindV_eval]
-                    simp only [bind_assoc]
-                    refine bind_congr_mem _ _ _ fun dh3 _ => ?_
-                    conv_lhs => arg 1; rw [bindV_eval]
-                    conv_rhs => arg 1; rw [bindV_eval]
-                    simp only [bind_assoc]
-                    refine bind_congr_mem _ _ _ fun dh4 _ => ?_
-                    conv_rhs => arg 1; simp only [Comp.eval, expr_some_eval]
-                    conv_rhs => rw [pure_bind]
-                    conv_lhs => arg 1; rw [bindV_eval]
-                    simp only [bind_assoc]
-                    conv_lhs => arg 1; rw [hkdfOrRoC_eval_congr K]
-                    conv_lhs => arg 1; simp only [scBase, buildSecretsE, Expr.eval, v_eval_cons, v_zero_eval]
-                    conv_rhs => arg 1; simp only [scBase, buildSecretsE, Expr.eval, v_eval_cons, v_zero_eval]
-                    refine bind_congr_mem _ _ _ fun dr _ => ?_
-                    generalize (buildSecretsE _ _ _ _ _).eval _ = secR
-                    simp only [shcrAcceptPostRoC, ↓reduceIte]
-                    conv_lhs => arg 1; rw [letV_eval_step]
-                    conv_rhs =>
-                      rw [letV_eval_step]; (conv => arg 2; simp only [v, Ext.wk, Expr.eval, Env.get])
-                      rw [letV_eval_step]; (conv => arg 2; simp only [v, Ext.wk, Expr.eval, Env.get])
-                      rw [letV_eval_step]; (conv => arg 2; simp only [v, Ext.wk, Expr.eval, Env.get])
-                      rw [letV_eval_step]; (conv => arg 2; simp only [v, Ext.wk, Expr.eval, Env.get])
-                      rw [letV_eval_step]
-                    conv_lhs => arg 1; rw [bindV_eval]
-                    conv_rhs => rw [bindV_eval]
-                    simp only [bind_assoc]
-                    refine congrArg₂ Bind.bind ?_ (funext fun sh => ?_)
-                    · rw [findHonestC_qHdr_eval S K, eq_comm, findHonestC_qHdr_eval S K, eq_comm]
-                      simp only [v, Ext.wk, Expr.eval, Env.get]
-                    · conv_lhs => arg 1; rw [bindV_eval]
-                      conv_rhs => rw [bindV_eval]
-                      simp only [bind_assoc]
-                      refine congrArg₂ Bind.bind ?_ (funext fun st2 => ?_)
-                      · rw [recordRespC_eval_congr S K, eq_comm, recordRespC_eval_congr S K, eq_comm]
-                        simp only [stOpks, stKyb, eMap, nat3Eq, nat2Eq, natEq, oeUpd,
-                          oeOpkSk, oeOpkPk, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.oeMk,
-                          qKJO, qHdr, qK, qJ, qO, isSomeE, v, Ext.wk, Expr.eval, Env.get]
-                      · conv_lhs => arg 1; rw [bindV_eval]
-                        conv_rhs => rw [bindV_eval]
-                        simp only [bind_assoc]
-                        refine congrArg₂ Bind.bind ?_ (funext fun sh2 => ?_)
-                        · rw [findHonestC_qHdr_eval S K, eq_comm, findHonestC_qHdr_eval S K, eq_comm]
-                          simp only [v, Ext.wk, Expr.eval, Env.get]
-                        · conv_lhs => arg 1; rw [Comp.eval]
-                          rw [pure_bind]
-                          conv_lhs => arg 1; rw [Comp.eval]
-                          rw [pure_bind]
-                          conv_rhs => rw [letV_eval_step]
-                          simp only [ite_eval, isNoneRespE,
-                            _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eCaseSum,
-                            _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eCaseOpt,
-                            rs, rDrKey, rAccFresh, v, Ext.wk, Expr.eval, Env.get]
-                          split_ifs with hN
-                          · simp only [Comp.eval, Expr.eval, Env.get]
-                          · rw [caseOptV_eval, caseOptV_eval]
-                            simp only [eFind, nat2Eq, natEq, qK, qJ, Expr.eval, Env.get]
-                            cases List.find? _ (List.take K st2.2.2.1) with
-                            | none => simp only [Comp.eval, Expr.eval, Env.get]
-                            | some bE2 =>
-                              dsimp only
-                              simp only [bindV_eval]
-                              refine congrArg₂ Bind.bind
-                                (hKemDec _ _ _ _ (by simp only [qHdr, Expr.eval, Env.get]))
-                                (funext fun ss2? => ?_)
-                              cases ss2? with
-                              | none =>
-                                rw [caseOptV_eval, caseOptV_eval]
-                                simp only [Comp.eval, Expr.eval, Env.get]
-                              | some ss2 =>
-                                rw [caseOptV_eval, caseOptV_eval]
-                                simp only [Comp.eval, qHdr, Expr.eval, Env.get]
-
+set_option maxHeartbeats 400000 in
+set_option linter.unusedSimpArgs false in
 private theorem shcrAcceptB_eq_pre_ro_post (S : Setup) (K : ℕ) (opk : Bool)
     (sF : shcrStTy.denote) (p : accQTy.denote) :
     (shcrAcceptB S K opk (Γ₁ := [shcrStTy, accQTy]) (Γ₂ := [shcrStTy, accQTy])
@@ -2005,9 +1530,166 @@ private theorem shcrAcceptB_eq_pre_ro_post (S : Setup) (K : ℕ) (opk : Bool)
             .zero (.var (.succ .zero))).eval (.cons sF.1 (.cons mid.1 .nil)) >>= fun dr =>
             (shcrAcceptPostRoC S K opk).eval
               (.cons dr.1 (.cons dr.2 (.cons mid (.cons sF (.cons p .nil))))) := by
+  rcases sF with ⟨⟨b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10⟩, tb, tpk, tsk, cnt, ir, rr, sidx, ch⟩
+  have hNoneRet : ∀ {Γ : List PT} [Ext [keyIndStateTy, shcrStTy, accQTy] Γ] (env : Env Γ)
+      (tl : Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface (SCS :: [shcrStTy, accQTy]) SCS)
+      (hst : (@v [keyIndStateTy, shcrStTy, accQTy] Γ keyIndStateTy _ .zero).eval env =
+        (b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10)),
+      ((Comp.ret (I := _root_.SignalPqxdh.LegacyCosted.pqPrimIface)
+          (rs rNone (@v [keyIndStateTy, shcrStTy, accQTy] Γ keyIndStateTy _ .zero))).eval env >>=
+        fun (g1 : RS.denote) =>
+          (Comp.ret (I := _root_.SignalPqxdh.LegacyCosted.pqPrimIface)
+            (.pair (.fst (v (.zero : Var (RS :: [shcrStTy, accQTy]) RS)))
+              (scUpd (@v [shcrStTy, accQTy] (RS :: [shcrStTy, accQTy]) shcrStTy Ext.step .zero)
+                (base := .snd (v (.zero : Var (RS :: [shcrStTy, accQTy]) RS)))))).eval
+            (.cons (t := RS) g1
+              (.cons ((b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10), tb, tpk, tsk, cnt, ir, rr, sidx, ch)
+                (.cons p .nil))) >>=
+        fun (r : SCS.denote) =>
+          (Comp.ite (isNoneRespE (.fst (v (.zero : Var (SCS :: [shcrStTy, accQTy]) SCS))))
+            (.ret (v (.zero : Var (SCS :: [shcrStTy, accQTy]) SCS))) tl).eval
+            (.cons (t := SCS) r
+              (.cons ((b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10), tb, tpk, tsk, cnt, ir, rr, sidx, ch)
+                (.cons p .nil)))) =
+      pure (Sum.inl (), ((b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10), tb, tpk, tsk, cnt, ir, rr, sidx, ch)) :=
+    fun _ _ hst => by
+      simp only [Comp.eval, pure_bind, rs, rNone, isNoneRespE,
+        _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eCaseSum,
+        Expr.eval, v_eval_cons, v_zero_eval, hst, ↓reduceIte]
+  have hKemDec : ∀ {Γ₁ Γ₂} (e₁ : Expr pqxdhOps Γ₁ _) (e₂ : Expr pqxdhOps Γ₂ _)
+      (ρ₁ : Env Γ₁) (ρ₂ : Env Γ₂),
+      e₁.eval ρ₁ = e₂.eval ρ₂ → (qKemDecaps e₁).eval ρ₁ = (qKemDecaps e₂).eval ρ₂ :=
+    fun _ _ _ _ h => congrArg (fun x => (qKemDecaps (Γ := [_]) (.var .zero)).eval (.cons x .nil)) h
   cases opk
-  · exact shcrAcceptB_false_eq_pre_ro_post S K sF p
-  · exact shcrAcceptB_true_eq_pre_ro_post S K sF p
+  all_goals
+    simp only [shcrAcceptB, onBase, acceptNoOpkB, acceptOpkB, shcrAcceptPreRoC, coreAcceptPreRoC,
+      Bool.false_eq_true, ↓reduceIte]
+    conv_lhs => rw [bindV_eval, bindV_eval, letV_eval_step]
+    conv_rhs => arg 1; rw [letV_eval_step]
+    simp only [bind_assoc]
+    conv_lhs => arg 1; rw [ite_eval]
+    conv_rhs => arg 1; rw [ite_eval]
+    split_ifs with hHdr
+    · conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]
+      exact hNoneRet _ _ (by simp only [Expr.eval, v_zero_eval])
+    conv_lhs => arg 1; rw [ite_eval]
+    conv_rhs => arg 1; rw [ite_eval]
+    split_ifs with hAny
+    · conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]
+      exact hNoneRet _ _ (by simp only [Expr.eval, v_zero_eval])
+    conv_lhs => arg 1; rw [bindV_eval]
+    conv_rhs => arg 1; rw [bindV_eval]
+    simp only [bind_assoc]
+    refine bind_congr_mem _ _ _ fun ok _ => ?_
+    conv_lhs => arg 1; rw [ite_eval]
+    conv_rhs => arg 1; rw [ite_eval]
+    split_ifs with hOk
+    · conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]
+      exact hNoneRet _ _ (by simp only [Expr.eval, v_eval_cons, v_zero_eval])
+    conv_lhs => arg 1; rw [caseOptV_eval]
+    conv_rhs => arg 1; rw [caseOptV_eval]
+    cases (eFind K _ _).eval _
+    focus ((conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]); exact hNoneRet _ _ (by simp only [Expr.eval, v_eval_cons, v_zero_eval]))
+    dsimp only
+    conv_lhs => arg 1; rw [caseOptV_eval]
+    conv_rhs => arg 1; rw [caseOptV_eval]
+    cases (eFind K _ _).eval _
+    focus ((conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]); exact hNoneRet _ _ (by simp only [Expr.eval, v_eval_cons, v_zero_eval]))
+    dsimp only
+    try (
+      conv_lhs => arg 1; rw [caseOptV_eval]
+      conv_rhs => arg 1; rw [caseOptV_eval]
+      cases (eFind K _ _).eval _
+      focus ((conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]); exact hNoneRet _ _ (by simp only [Expr.eval, v_eval_cons, v_zero_eval]))
+      dsimp only
+      conv_lhs => arg 1; rw [ite_eval]
+      conv_rhs => arg 1; rw [ite_eval]
+      split_ifs with hCons
+      focus ((conv_rhs => simp only [Comp.eval, Expr.eval, pure_bind]); exact hNoneRet _ _ (by simp only [Expr.eval, v_eval_cons, v_zero_eval])))
+    conv_lhs => arg 1; rw [letV_eval_step, bindV_eval]
+    conv_rhs => arg 1; rw [letV_eval_step, bindV_eval]
+    simp only [bind_assoc]
+    refine bind_congr_mem _ _ _ fun acc _ => ?_
+    cases acc with
+    | none =>
+      conv_lhs => arg 1; rw [caseOptV_v0_none]
+      conv_rhs => arg 1; rw [caseOptV_v0_none]; simp only [Comp.eval, Expr.eval, pure_bind]
+      exact hNoneRet _ _ (by simp only [Expr.eval, v_eval_cons, v_zero_eval])
+    | some aVal =>
+      conv_lhs => arg 1; rw [caseOptV_v0_some, bindV_eval]
+      conv_rhs => arg 1; rw [caseOptV_v0_some, bindV_eval]
+      simp only [bind_assoc]
+      refine bind_congr_mem _ _ _ fun ss? _ => ?_
+      cases ss? with
+      | none =>
+        conv_lhs => arg 1; rw [caseOptV_v0_none]
+        conv_rhs => arg 1; rw [caseOptV_v0_none]; simp only [Comp.eval, Expr.eval, pure_bind]
+        exact hNoneRet _ _ (by simp only [Expr.eval, v_eval_cons, v_zero_eval])
+      | some ss =>
+        conv_lhs => arg 1; rw [caseOptV_v0_some]
+        conv_rhs => arg 1; rw [caseOptV_v0_some]
+        repeat' (
+          conv_lhs => arg 1; rw [bindV_eval]
+          conv_rhs => arg 1; rw [bindV_eval]
+          simp only [bind_assoc]
+          refine bind_congr_mem _ _ _ fun _ _ => ?_)
+        conv_rhs => arg 1; simp only [Comp.eval, expr_some_eval]
+        conv_rhs => rw [pure_bind]
+        conv_lhs => arg 1; rw [bindV_eval]
+        simp only [bind_assoc]
+        conv_lhs => arg 1; rw [hkdfOrRoC_eval_congr K]
+        conv_lhs => arg 1; simp only [scBase, buildSecretsE, Expr.eval, v_eval_cons, v_zero_eval]
+        conv_rhs => arg 1; simp only [scBase, buildSecretsE, Expr.eval, v_eval_cons, v_zero_eval]
+        refine bind_congr_mem _ _ _ fun dr _ => ?_
+        generalize (buildSecretsE _ _ _ _ _).eval _ = secR
+        simp only [shcrAcceptPostRoC, Bool.false_eq_true, ↓reduceIte]
+        conv_lhs => arg 1; rw [letV_eval_step]
+        conv_rhs =>
+          rw [letV_eval_step]; (conv => arg 2; simp only [v, Ext.wk, Expr.eval, Env.get])
+          rw [letV_eval_step]; (conv => arg 2; simp only [v, Ext.wk, Expr.eval, Env.get])
+          rw [letV_eval_step]; (conv => arg 2; simp only [v, Ext.wk, Expr.eval, Env.get])
+          rw [letV_eval_step]; (conv => arg 2; simp only [v, Ext.wk, Expr.eval, Env.get])
+          rw [letV_eval_step]
+        conv_lhs => arg 1; rw [bindV_eval]
+        conv_rhs => rw [bindV_eval]
+        simp only [bind_assoc]
+        refine congrArg₂ Bind.bind ?_ (funext fun sh => ?_)
+        · rw [findHonestC_qHdr_eval S K, eq_comm, findHonestC_qHdr_eval S K, eq_comm]
+          simp only [v, Ext.wk, Expr.eval, Env.get]
+        conv_lhs => arg 1; rw [bindV_eval]
+        conv_rhs => rw [bindV_eval]
+        simp only [bind_assoc]
+        refine congrArg₂ Bind.bind ?_ (funext fun st2 => ?_)
+        · rw [recordRespC_eval_congr S K, eq_comm, recordRespC_eval_congr S K, eq_comm]
+          simp only [stOpks, stKyb, eMap, nat3Eq, nat2Eq, natEq, oeUpd,
+            oeOpkSk, oeOpkPk, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.oeMk,
+            qKJO, qHdr, qK, qJ, qO, isSomeE, v, Ext.wk, Expr.eval, Env.get]
+        conv_lhs => arg 1; rw [bindV_eval]
+        conv_rhs => rw [bindV_eval]
+        simp only [bind_assoc]
+        refine congrArg₂ Bind.bind ?_ (funext fun sh2 => ?_)
+        · rw [findHonestC_qHdr_eval S K, eq_comm, findHonestC_qHdr_eval S K, eq_comm]
+          simp only [v, Ext.wk, Expr.eval, Env.get]
+        conv_lhs => arg 1; rw [Comp.eval]
+        rw [pure_bind]
+        conv_lhs => arg 1; rw [Comp.eval]
+        rw [pure_bind]
+        conv_rhs => rw [letV_eval_step]
+        simp only [ite_eval, isNoneRespE,
+          _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eCaseSum,
+          _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.eCaseOpt,
+          rs, rDrKey, rAccFresh, v, Ext.wk, Expr.eval, Env.get]
+        split_ifs with hN
+        · simp only [Comp.eval, Expr.eval, Env.get]
+        rw [caseOptV_eval, caseOptV_eval]
+        simp only [eFind, nat2Eq, natEq, qK, qJ, Expr.eval, Env.get]
+        cases List.find? _ (List.take K st2.2.2.1) with
+        | none => simp only [Comp.eval, Expr.eval, Env.get]
+        | some bE2 =>
+          dsimp only; simp only [bindV_eval]
+          refine congrArg₂ Bind.bind
+            (hKemDec _ _ _ _ (by simp only [qHdr, Expr.eval, Env.get])) (funext fun ss2? => ?_)
+          cases ss2? <;> (rw [caseOptV_eval, caseOptV_eval]; simp only [Comp.eval, qHdr, Expr.eval, Env.get])
 
 private theorem shcrAccArmPost_inv_gen (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
     (N_o : ℕ) (opk : Bool) (sK : shcrKindStTy.denote)
@@ -2125,35 +1807,18 @@ private theorem shcrAccArmPost_inv_gen (S : Setup) (b : QueryBudget) (c : Fin 3 
       shcrAcceptPostRoC_mem_support S f.M_on opk
         (projVal _root_.SignalPqxdh.LegacyCosted.drKeyT out.1)
         (projVal roListLegacyTy out.2.1) mid sL p hrsMem
-    have hProjS' : projVal shcrStTy (embedVal SCS rsOut).2 = rsOut.2 := by
-      rw [hScsSnd rsOut]; exact projVal_embedVal shcrStTy rsOut.2
-    have hProjB' : projVal keyIndStateTy (embedVal SCS rsOut).2.1 = rsOut.2.1 := by
-      rw [hScsSnd rsOut, hStFst rsOut.2]
-      exact projVal_embedVal keyIndStateTy rsOut.2.1
-    have hCntS : sL.2.2.2.2.1 ≤ c 0 := hInv.cnt_le
-    have hIrS : sL.2.2.2.2.2.1.length ≤ c 0 := hInv.ir_le
-    have hRrS : sL.2.2.2.2.2.2.1.length ≤ c 0 := hInv.rr_le
-    refine ⟨⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩, ?_, ?_, ?_⟩
-    · rw [hProjB', hP, hMP, h0]; exact Nat.le_succ_of_le hCoreOnline.prin_le
-    · rw [hProjB', hSp, hMSp, h0]; exact Nat.le_succ_of_le hCoreOnline.spks_le
-    · rw [hProjB', hOp, h0]; exact Nat.le_succ_of_le (Nat.le_trans hMOp hCoreOnline.opks_le)
-    · rw [hProjB', hSe, hMSe, h0]; exact Nat.le_succ_of_le hCoreOnline.sess_le
-    · rw [hProjB', hRe, hMRe, h0]; exact Nat.succ_le_succ hCoreOnline.resps_le
-    · rw [hProjB', hUO, h0]; exact Nat.le_trans hMUO (Nat.succ_le_succ hCoreOnline.usedO_le)
-    · rw [hProjB', hUN, h0]; exact Nat.le_trans hMUN (Nat.succ_le_succ hCoreOnline.usedN_le)
-    · rw [hProjB', hKy, h0]; exact Nat.le_trans hMKy (Nat.succ_le_succ hCoreOnline.kyb_le)
-    · rw [hProjB', hAd, hMAd, h0]; exact Nat.le_succ_of_le hCoreOnline.adv_le
-    · have hSum := hCoreOnline.counts_eq; omega
-    · rw [hProjB', hRo', h2]
-      have hRoLen' : (projVal roListLegacyTy out.2.1).length = out.2.1.length := by
-        have := embedVal_projVal roListLegacyTy out.2.1
-        rw [embedVal_roList_eq] at this; exact congrArg List.length this
-      omega
-    · rw [hProjB', hRo', embedVal_projVal]
-      exact hAvlOut
-    · rw [hProjS', hCnt', h0]; exact Nat.le_succ_of_le hCntS
-    · rw [hProjS', hIr', h0]; exact Nat.le_succ_of_le hIrS
-    · rw [hProjS', h0]; exact Nat.le_trans hRr' (Nat.succ_le_succ hRrS)
+    exact shcrSimInv_of_postRo hOn hCoreOnline hRoLen hAvlOut hLenOut
+      (hP ▸ hMP ▸ Nat.le_succ_of_le hCoreOnline.prin_le)
+      (hSp ▸ hMSp ▸ Nat.le_succ_of_le hCoreOnline.spks_le)
+      (hOp ▸ Nat.le_succ_of_le (Nat.le_trans hMOp hCoreOnline.opks_le))
+      (hSe ▸ hMSe ▸ Nat.le_succ_of_le hCoreOnline.sess_le)
+      (hRe ▸ hMRe ▸ Nat.succ_le_succ hCoreOnline.resps_le)
+      (hUO ▸ Nat.le_trans hMUO (Nat.succ_le_succ hCoreOnline.usedO_le))
+      (hUN ▸ Nat.le_trans hMUN (Nat.succ_le_succ hCoreOnline.usedN_le))
+      (hKy ▸ Nat.le_trans hMKy (Nat.succ_le_succ hCoreOnline.kyb_le))
+      (hAd ▸ hMAd ▸ Nat.le_succ_of_le hCoreOnline.adv_le)
+      hRo' (hCnt' ▸ Nat.le_succ_of_le hInv.cnt_le)
+      (hIr' ▸ Nat.le_succ_of_le hInv.ir_le) (Nat.le_trans hRr' (Nat.succ_le_succ hInv.rr_le))
 
 private theorem shcrAccArmPost_sim_gen (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
     (N_o : ℕ) (opk : Bool) (sK : shcrKindStTy.denote)
@@ -2225,37 +1890,9 @@ private theorem shcrAccArmPost_sim_gen (S : Setup) (b : QueryBudget) (c : Fin 3 
       ∀ out ∈ support ((roShadowQueryC tlPrimKeyInd f.roCap
           (shcrRoListAtomicE (.fst .v3)) (.snd .v3) (.fst .v0)).eval envMid),
         RoCacheAvlInv (keyIndLoopBound b) f.roCap out.2.1 out.2.2 ∧
-        out.2.1.length ≤ (stRoList sL.1).length + 1 := by
-    intro mid envMid
-    have hRoEq : (shcrRoListAtomicE (.fst .v3)).eval envMid =
-        embedVal roListLegacyTy (stRoList sL.1) := by
-      rw [shcrRoListAtomicE_eval]
-      simp only [envMid, env0, Expr.eval, Env.get, Expr.v3]; rfl
-    have hRoAvl : RoCacheAvlInv (keyIndLoopBound b) f.roCap
-        ((shcrRoListAtomicE (.fst .v3)).eval envMid)
-        ((Expr.snd (O := pqAtomicOps) .v3).eval envMid) := by
-      rw [hRoEq]
-      simpa only [envMid, env0, Expr.eval, Env.get, Expr.v3, hbSt] using hInv.core_inv.ro_avl
-    have hLenEq : ((shcrRoListAtomicE (.fst .v3)).eval envMid).length =
-        (stRoList sL.1).length := by
-      rw [hRoEq, embedVal_roList_eq]
-    have hMid1 : (Expr.fst (O := pqAtomicOps) .v0).eval envMid =
-        embedVal (_root_.SignalPqxdh.LegacyCosted.B 192) mid.1 := by
-      simp only [envMid, Expr.eval, Env.get, Expr.v0]; rfl
-    obtain ⟨hSim, hMem⟩ := roShadowQueryC_eval_sim tlPrimKeyInd envMid
-      (keyIndLoopBound b) f.roCap (shcrRoListAtomicE (.fst .v3)) (.snd .v3) (.fst .v0) sL.1
-      (hkdfOrRoC_unsup (keyIndLoopBound b)) hRoEq hRoAvl
-      (by rw [hLenEq]; exact hLtK) (by rw [hLenEq]; exact hRoom)
-    refine ⟨?_, fun out hOut => ?_⟩
-    · rw [hSim, hMid1]
-      exact mapComp_eval tlPrimKeyInd
-        (hkdfOrRoC (keyIndLoopBound b) true
-          (Γ := [keyIndStateTy, _root_.SignalPqxdh.LegacyCosted.B 192])
-          (Δ := [keyIndStateTy, _root_.SignalPqxdh.LegacyCosted.B 192])
-          .zero (.var (.succ .zero)))
-        (hkdfOrRoC_unsup (keyIndLoopBound b)) (.cons sL.1 (.cons mid.1 .nil))
-    · obtain ⟨hAvl', hL'⟩ := hMem out hOut
-      exact ⟨hAvl', by simpa only [hLenEq] using hL'⟩
+        out.2.1.length ≤ (stRoList sL.1).length + 1 := fun mid =>
+    shcrMid_roShadow_sim S b hInv hLtK hRoom _ _ _ _ mid.1
+      (by rw [shcrRoListAtomicE_eval]; simp only [env0, Expr.eval, Env.get, Expr.v3]) rfl rfl
   refine ⟨?_, shcrAccArmPost_inv_gen S b c N_o opk sK k j o hdr t hOn hInv hPreEval
     (fun mid => (hMidSim mid).2)⟩
   rw [hRhs, shcrAcceptB_eq_pre_ro_post,
@@ -2661,6 +2298,66 @@ private theorem shcr1KeyActivePostC_revSess_eval (S : Setup) (K : ℕ)
   rw [onBaseRevealB_eval_congr K]
   simp only [v_eval_cons, v_zero_eval]
 
+private theorem shcrSidArm_sim_aux (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
+    (sK : shcrKindStTy.denote) (sid : _root_.SignalPqxdh.SessionId S)
+    (t : KeyIndQuery S) (hOn : isKeyIndOnlineQuery (.inr t) = true)
+    (body : ℕ → Var testRevCtx keyIndStateTy → Var testRevCtx _root_.SignalPqxdh.LegacyCosted.sidT →
+      Comp pqxdhOps _root_.SignalPqxdh.LegacyCosted.pqPrimIface testRevCtx RS)
+    (hUnsup : (onBase (Γ₁ := shcrSidCtx) (Δ := shcrSidCtx) .zero fun g' =>
+      body (keyIndCoreFuels S b).M_on g' (.succ (.succ .zero))).queries
+      tlPrimKeyInd.unsupportedW (fun _ => 0) = 0)
+    (hInv : ShcrSimInv S b c sK)
+    (hBound : ∀ k, bumpPred (keyIndSimPred S) c t k ≤ keyIndSimBounds b k)
+    (hMin : ∀ K₁ K₂, c 0 ≤ K₁ → K₁ ≤ K₂ →
+      (body K₁ .zero (.succ (.succ .zero))).eval
+        (.cons (projVal shcrStTy sK.1).1 (.cons (projVal shcrStTy sK.1)
+          (.cons (_root_.SignalPqxdh.LegacyCosted.sidV sid) .nil))) =
+      (body K₂ .zero (.succ (.succ .zero))).eval
+        (.cons (projVal shcrStTy sK.1).1 (.cons (projVal shcrStTy sK.1)
+          (.cons (_root_.SignalPqxdh.LegacyCosted.sidV sid) .nil))))
+    (hCongr : ∀ sF : shcrStTy.denote,
+      (body (keyIndLoopBound b) .zero (.succ (.succ .zero))).eval
+        (.cons (projVal shcrStTy sK.1).1 (.cons (projVal shcrStTy sK.1)
+          (.cons (_root_.SignalPqxdh.LegacyCosted.sidV sid) .nil))) =
+      (body (keyIndLoopBound b) .zero (.succ (.succ .zero))).eval
+        (.cons (projVal shcrStTy sK.1).1 (.cons sF
+          (.cons (_root_.SignalPqxdh.LegacyCosted.sidV sid) .nil))))
+    (hSupp : ∀ r ∈ support ((body (keyIndCoreFuels S b).M_on .zero (.succ (.succ .zero))).eval
+        (.cons (projVal shcrStTy sK.1).1 (.cons (projVal shcrStTy sK.1)
+          (.cons (_root_.SignalPqxdh.LegacyCosted.sidV sid) .nil)))),
+      BaseOnlineLenInv (bumpPred (keyIndSimPred S) c t) r.2 ∧
+      stRoList r.2 = stRoList (projVal shcrStTy sK.1).1)
+    (hPostEq : (shcr1KeyActivePostC S (keyIndLoopBound b)
+        (Γ₁ := [shcrStTy, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndQueryTy])
+        (Γ₂ := [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndQueryTy])
+        (Δ := [shcrStTy, _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.keyIndQueryTy])
+        .zero .zero).eval
+        (.cons (fixShcrLegacySent S b (projVal shcrStTy sK.1))
+          (.cons ((_root_.SignalPqxdh.LegacyCosted.keyIndCodec S).qenc t) .nil)) =
+      (onBase (Γ₁ := shcrSidCtx) (Δ := shcrSidCtx) .zero
+        fun g => body (keyIndLoopBound b) g (.succ (.succ .zero))).eval
+        (.cons (fixShcrLegacySent S b (projVal shcrStTy sK.1))
+          (.cons (_root_.SignalPqxdh.LegacyCosted.sidV sid) .nil))) :
+    let f := keyIndCoreFuels S b
+    let arm := shcrLiftLegArmK S (P := _root_.SignalPqxdh.LegacyCosted.sidT)
+      (finSidToNatExpr S .v0) (onBase (Γ₁ := shcrSidCtx) (Δ := shcrSidCtx) .zero
+        fun g => body f.M_on g (.succ (.succ .zero)))
+    Prod.map id (forgetShcrKindActive S b) <$>
+        arm.eval (.cons (sidV sid) (.cons sK (.cons ((pqKeyIndCodec S).qenc t) .nil))) =
+      activePostEval S b sK t ∧
+    ∀ vs' ∈ support (arm.eval
+        (.cons (sidV sid) (.cons sK (.cons ((pqKeyIndCodec S).qenc t) .nil)))),
+      ShcrSimInv S b (bumpPred (keyIndSimPred S) c t) vs'.2 := by
+  obtain ⟨hc0Succ, hLeK⟩ := online_fuel_bounds S b c hOn hBound
+  have hc0 : c 0 ≤ (keyIndCoreFuels S b).M_on := Nat.le_of_succ_le hc0Succ
+  have hSim := shcrOnBaseArm_sim S b c (finSidToNatExpr S .v0)
+    (fun g => body (keyIndCoreFuels S b).M_on g (.succ (.succ .zero)))
+    (fun g => body (keyIndLoopBound b) g (.succ (.succ .zero)))
+    hUnsup (sidV sid) sK t (_root_.SignalPqxdh.LegacyCosted.sidV sid)
+    (finSidToNatExpr_v0_eval S sid sK _) hOn hInv
+    ((hMin _ _ hc0 hLeK).trans (hCongr _)) hSupp
+  exact ⟨hSim.1.trans (congrArg (Functor.map (embedVal SCS)) hPostEq.symm), hSim.2⟩
+
 theorem shcrTestArm_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
     (sK : shcrKindStTy.denote) (sid : _root_.SignalPqxdh.SessionId S)
     (hInv : ShcrSimInv S b c sK)
@@ -2677,29 +2374,12 @@ theorem shcrTestArm_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
       ShcrSimInv S b (bumpPred (keyIndSimPred S) c t) vs'.2 := by
   dsimp only [shcrTestLeg]
   have hOn : isKeyIndOnlineQuery (.inr (.testSession sid)) = true := by simp [isKeyIndOnlineQuery]
-  obtain ⟨hc0Succ, hLeK⟩ := online_fuel_bounds S b c hOn hBound
-  have hc0 : c 0 ≤ (keyIndCoreFuels S b).M_on := Nat.le_of_succ_le hc0Succ
-  have hBInv : BaseOnlineLenInv c (projVal shcrStTy sK.1).1 := by
-    have h := hInv.core_inv.online_len
-    rwa [show projVal keyIndStateTy sK.1.1 = (projVal shcrStTy sK.1).1 from rfl] at h
-  have hSim := shcrOnBaseArm_sim S b c (finSidToNatExpr S .v0)
-    (fun g => testB (keyIndCoreFuels S b).M_on g (.succ (.succ .zero)))
-    (fun g => testB (keyIndLoopBound b) g (.succ (.succ .zero)))
-    (shcrTestLeg_unsup (keyIndCoreFuels S b).M_on) (sidV sid) sK (.testSession sid)
-    (_root_.SignalPqxdh.LegacyCosted.sidV sid)
-    (finSidToNatExpr_v0_eval S sid sK _) hOn hInv
-    (by
-      have hMin := testB_min_eq (.zero : Var testRevCtx _) (.succ (.succ .zero) : Var testRevCtx _)
-        (.cons (projVal shcrStTy sK.1).1 (.cons (projVal shcrStTy sK.1)
-          (.cons (_root_.SignalPqxdh.LegacyCosted.sidV sid) .nil)))
-        (by rwa [v_zero_eval]) hc0 hLeK
-      rw [hMin,
-        testB_eval_congr (keyIndLoopBound b) (.zero : Var testRevCtx _) (.succ (.succ .zero) : Var testRevCtx _),
-        testB_eval_congr (keyIndLoopBound b) (.zero : Var testRevCtx _) (.succ (.succ .zero) : Var testRevCtx _)]
-      simp only [v_zero_eval, v_succ2_eval])
-    (testB_mem_support (keyIndCoreFuels S b).M_on hOn _ _ _ hBInv)
-  exact ⟨hSim.1.trans (congrArg (Functor.map (embedVal SCS))
-    (shcr1KeyActivePostC_test_eval S (keyIndLoopBound b) _ sid).symm), hSim.2⟩
+  have hBInv : BaseOnlineLenInv c (projVal shcrStTy sK.1).1 := hInv.core_inv.online_len
+  exact shcrSidArm_sim_aux S b c sK sid (.testSession sid) hOn (fun K g s => testB K g s)
+    (shcrTestLeg_unsup _) hInv hBound
+    (fun _ _ hc0 hLe => testB_min_eq _ _ _ (by rwa [v_zero_eval]) hc0 hLe)
+    (fun _ => by rw [testB_eval_congr, eq_comm, testB_eval_congr]; simp only [v_zero_eval, v_succ2_eval])
+    (testB_mem_support _ hOn _ _ _ hBInv) (shcr1KeyActivePostC_test_eval S (keyIndLoopBound b) _ sid)
 
 theorem shcrRevSessArm_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
     (sK : shcrKindStTy.denote) (sid : _root_.SignalPqxdh.SessionId S)
@@ -2717,29 +2397,12 @@ theorem shcrRevSessArm_sim (S : Setup) (b : QueryBudget) (c : Fin 3 → ℕ)
       ShcrSimInv S b (bumpPred (keyIndSimPred S) c t) vs'.2 := by
   dsimp only [shcrRevSessLeg]
   have hOn : isKeyIndOnlineQuery (.inr (.revealSessionKey sid)) = true := by simp [isKeyIndOnlineQuery]
-  obtain ⟨hc0Succ, hLeK⟩ := online_fuel_bounds S b c hOn hBound
-  have hc0 : c 0 ≤ (keyIndCoreFuels S b).M_on := Nat.le_of_succ_le hc0Succ
-  have hBInv : BaseOnlineLenInv c (projVal shcrStTy sK.1).1 := by
-    have h := hInv.core_inv.online_len
-    rwa [show projVal keyIndStateTy sK.1.1 = (projVal shcrStTy sK.1).1 from rfl] at h
-  have hSim := shcrOnBaseArm_sim S b c (finSidToNatExpr S .v0)
-    (fun g => revealB (keyIndCoreFuels S b).M_on g (.succ (.succ .zero)))
-    (fun g => revealB (keyIndLoopBound b) g (.succ (.succ .zero)))
-    (shcrRevSessLeg_unsup (keyIndCoreFuels S b).M_on) (sidV sid) sK (.revealSessionKey sid)
-    (_root_.SignalPqxdh.LegacyCosted.sidV sid)
-    (finSidToNatExpr_v0_eval S sid sK _) hOn hInv
-    (by
-      have hMin := revealB_min_eq (.zero : Var testRevCtx _) (.succ (.succ .zero) : Var testRevCtx _)
-        (.cons (projVal shcrStTy sK.1).1 (.cons (projVal shcrStTy sK.1)
-          (.cons (_root_.SignalPqxdh.LegacyCosted.sidV sid) .nil)))
-        (by rwa [v_zero_eval]) hc0 hLeK
-      rw [hMin,
-        revealB_eval_congr (keyIndLoopBound b) (.zero : Var testRevCtx _) (.succ (.succ .zero) : Var testRevCtx _),
-        revealB_eval_congr (keyIndLoopBound b) (.zero : Var testRevCtx _) (.succ (.succ .zero) : Var testRevCtx _)]
-      simp only [v_zero_eval, v_succ2_eval])
-    (revealB_mem_support (keyIndCoreFuels S b).M_on hOn _ _ _ hBInv)
-  exact ⟨hSim.1.trans (congrArg (Functor.map (embedVal SCS))
-    (shcr1KeyActivePostC_revSess_eval S (keyIndLoopBound b) _ sid).symm), hSim.2⟩
+  have hBInv : BaseOnlineLenInv c (projVal shcrStTy sK.1).1 := hInv.core_inv.online_len
+  exact shcrSidArm_sim_aux S b c sK sid (.revealSessionKey sid) hOn (fun K g s => revealB K g s)
+    (shcrRevSessLeg_unsup _) hInv hBound
+    (fun _ _ hc0 hLe => revealB_min_eq _ _ _ (by rwa [v_zero_eval]) hc0 hLe)
+    (fun _ => by rw [revealB_eval_congr, eq_comm, revealB_eval_congr]; simp only [v_zero_eval, v_succ2_eval])
+    (revealB_mem_support _ hOn _ _ _ hBInv) (shcr1KeyActivePostC_revSess_eval S (keyIndLoopBound b) _ sid)
 
 private theorem atomic_env_get_zero {τ : Ty pqAtomicSig} {Γ : List (Ty pqAtomicSig)}
     (x : τ.denote) (env : Env Γ) : (Env.cons x env).get .zero = x := rfl

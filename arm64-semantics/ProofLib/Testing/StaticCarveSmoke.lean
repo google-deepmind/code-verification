@@ -23,9 +23,9 @@ set_option autoImplicit false
 
 section SmokeTest
 
-namespace Carbon.Process.StaticCarveSmoke
+namespace AtomSep.Process.StaticCarveSmoke
 
-open Arm64 Arm64.Obj Arm64.Process Carbon Carbon.ObjLink Carbon.Process
+open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.ObjLink AtomSep.Process
 
 set_option maxRecDepth 20000
 
@@ -275,6 +275,6 @@ private example : ∀ i < 2, word32OfBytesLE smokeDeepPhdrBytes (56 * i) ≠ 7#3
 
 end MaxRecDepthFloorTests
 
-end Carbon.Process.StaticCarveSmoke
+end AtomSep.Process.StaticCarveSmoke
 
 end SmokeTest

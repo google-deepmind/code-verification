@@ -33,8 +33,8 @@ namespace VerifiedLibraries.Mallocng
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 private theorem pullR_fb {A B P R1 R2 : SepProp}
@@ -260,15 +260,7 @@ def mallocStepSpec (heapIn heapOut : Nat → Nat → SepProp)
   pre := (mallocNonOomSpec heapIn block physAvail slotsAvail stackNeed).pre
   post := (mallocNonOomSpec heapOut block physAvail slotsAvail stackNeed).post
 
-theorem mallocStepSpec_frameX16 (heapIn heapOut : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (physAvail slotsAvail stackNeed : Nat) :
-    (mallocStepSpec heapIn heapOut block physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mallocStepSpec_frameX30 (heapIn heapOut : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (physAvail slotsAvail stackNeed : Nat) :
-    (mallocStepSpec heapIn heapOut block physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mallocStepSpec
 
 /-- Granularity-parameterized `malloc(req)` contract stepping `heapIn → heapOut`. -/
 def mallocStepSpecAt (vg : VaGranularity) (heapIn heapOut : Nat → Nat → SepProp)
@@ -282,15 +274,7 @@ def mallocStepSpecAt (vg : VaGranularity) (heapIn heapOut : Nat → Nat → SepP
     mallocStepSpecAt .gib64 heapIn heapOut block physAvail slotsAvail stackNeed =
       mallocStepSpec heapIn heapOut block physAvail slotsAvail stackNeed := rfl
 
-theorem mallocStepSpecAt_frameX16 (vg : VaGranularity) (heapIn heapOut : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (physAvail slotsAvail stackNeed : Nat) :
-    (mallocStepSpecAt vg heapIn heapOut block physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mallocStepSpecAt_frameX30 (vg : VaGranularity) (heapIn heapOut : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (physAvail slotsAvail stackNeed : Nat) :
-    (mallocStepSpecAt vg heapIn heapOut block physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mallocStepSpecAt
 
 /-- Fixed-`req` `malloc(req)` contract stepping `heapIn → heapOut`. -/
 def mallocReqStepSpec (heapIn heapOut : Nat → Nat → SepProp)
@@ -302,15 +286,7 @@ def mallocReqStepSpec (heapIn heapOut : Nat → Nat → SepProp)
     heapIn physAvail slotsAvail
   post := (mallocNonOomSpec heapOut block physAvail slotsAvail stackNeed).post
 
-theorem mallocReqStepSpec_frameX16 (heapIn heapOut : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (req physAvail slotsAvail stackNeed : Nat) :
-    (mallocReqStepSpec heapIn heapOut block req physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mallocReqStepSpec_frameX30 (heapIn heapOut : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (req physAvail slotsAvail stackNeed : Nat) :
-    (mallocReqStepSpec heapIn heapOut block req physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mallocReqStepSpec
 
 /-- `free(ptr)` contract for a non-null block `(ptr, req)` stepping `heapIn → heapOut`
     (definitionally equal to `freeBlockBudgetSpec heap` when `heapIn = heapOut = heap`). -/
@@ -321,17 +297,7 @@ def freeBlockStepSpec (heapIn heapOut : Nat → Nat → SepProp)
   pre := (freeBlockBudgetSpec heapIn block ptr req physAvail slotsAvail stackNeed).pre
   post := (freeBlockBudgetSpec heapOut block ptr req physAvail slotsAvail stackNeed).post
 
-theorem freeBlockStepSpec_frameX16 (heapIn heapOut : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64)
-    (req physAvail slotsAvail stackNeed : Nat) :
-    (freeBlockStepSpec heapIn heapOut block ptr req physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem freeBlockStepSpec_frameX30 (heapIn heapOut : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64)
-    (req physAvail slotsAvail stackNeed : Nat) :
-    (freeBlockStepSpec heapIn heapOut block ptr req physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeBlockStepSpec
 
 /-- 3-predicate fallback core (`+0x260 .. +0x2a4`) stepping `MallocngHeapPAt vg P → Q → R`. -/
 theorem step_realloc_fallback_core_260_pqr_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
@@ -367,7 +333,7 @@ theorem step_realloc_fallback_core_260_pqr_at {vg : VaGranularity} {onExit : Pro
     Pure.realloc_fallback_budget_bounds (oldReq := oldReq) hphys_avail hslots_avail
   have hregs0 : regsOwn rb =
       regsOwn { rb with x19 := ptr, x21 := BitVec.ofNat 64 newReq, x23 := ptr + BitVec.ofNat 64 oldReq } := by
-    congr 1; rw [Carbon.MachineRegs.eta_eq rb, hx19, hx21, hx23]
+    congr 1; rw [AtomSep.MachineRegs.eta_eq rb, hx19, hx21, hx23]
   rw [hregs0]; sym_step
   refine reaches_bind_regs_realloc fun rb_m0 hrb_m0 => ?_
   have hf_m0 : ReallocFrame rb0 rb_m0 :=

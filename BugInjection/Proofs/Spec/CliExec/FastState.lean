@@ -19,7 +19,7 @@ public import BugInjection.Proofs.Spec.CliExec.FastFs
 
 Defines `FastState`, a closure-free representation of `Arm64.State` backed by `FastRegs`, `FastMem`,
 and `FastFs`, together with extensional `FastState.Agrees` preservation lemmas across GPR, SIMD, PC,
-flag, memory, file-system, break, physical-memory, and oracle updates.
+flag, memory, file-system, break, and physical-memory updates.
 -/
 
 @[expose] public section
@@ -34,8 +34,6 @@ open Symbolic.BugInjection.Proofs.CliExec.RadixMemAux
 open Symbolic.BugInjection.Proofs.CliExec.RadixMem
 open Symbolic.BugInjection.Proofs.CliExec.FastFs
 
-abbrev NondetOracle := Arm64.Oracle
-
 /-- Closure-free AArch64 + Linux process machine state backed by `FastRegs`, `FastMem`, and `FastFs`. -/
 structure FastState where
   regs         : FastRegs := FastRegs.empty
@@ -49,8 +47,6 @@ structure FastState where
   brk          : BitVec 64 := 0#64
   physMemAvail : Nat := 0
   fs           : FastFs := {}
-  oracle       : NondetOracle := {}
-  oracleIdx    : Nat := 0
   exclFails    : List Bool := []
   trace        : List TraceEvent := []
   status       : ExecStatus := .Running
@@ -71,8 +67,6 @@ structure Agrees (fst : FastState) (s : State) : Prop where
   brk          : fst.brk = s.brk
   physMemAvail : fst.physMemAvail = s.physMemAvail
   fs           : fst.fs.Agrees s.fs
-  oracle       : fst.oracle = s.oracle
-  oracleIdx    : fst.oracleIdx = s.oracleIdx
   exclFails    : fst.exclFails = s.exclFails
   trace        : fst.trace = s.trace
   status       : fst.status = s.status
@@ -86,14 +80,14 @@ def readReg64 (fs : FastState) (r : Reg) : BitVec 64 :=
 
 @[inline] def withFields {α : Type} (fs : FastState) (k : FastRegs → BitVec 64 → BitVec 64 → PState →
     FastMem → BitVec 64 → BitVec 32 → BitVec 64 → BitVec 64 → Nat → FastFs →
-    NondetOracle → Nat → List Bool → List TraceEvent → ExecStatus → SigAltStack → α) : α :=
+    List Bool → List TraceEvent → ExecStatus → SigAltStack → α) : α :=
   match fs with
-  | ⟨r, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩ =>
-    k r sp pc ps m tp fp bs bk ph ffs orcl oi ex tr st sg
+  | ⟨r, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩ =>
+    k r sp pc ps m tp fp bs bk ph ffs ex tr st sg
 
 @[simp] theorem withFields_eq {α : Type} (fs : FastState) (k) :
     fs.withFields (α := α) k = k fs.regs fs.sp fs.pc fs.pstate fs.mem fs.tpidrEl0 fs.fpsr
-      fs.brkStart fs.brk fs.physMemAvail fs.fs fs.oracle fs.oracleIdx fs.exclFails
+      fs.brkStart fs.brk fs.physMemAvail fs.fs fs.exclFails
       fs.trace fs.status fs.sigAltStack := by unfold withFields; cases fs; rfl
 
 def writeReg64 (fs : FastState) (r : Reg) (val : BitVec 64) : FastState :=
@@ -101,15 +95,15 @@ def writeReg64 (fs : FastState) (r : Reg) (val : BitVec 64) : FastState :=
   | .gpr idx =>
     if idx == 31#5 then fs
     else match fs with
-      | ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩ =>
+      | ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩ =>
         match rg.writeGpr idx val with
-        | ⟨g', v'⟩ => ⟨⟨g', v'⟩, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩
+        | ⟨g', v'⟩ => ⟨⟨g', v'⟩, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩
   | .sp =>
     match fs with
-    | ⟨rg, _, pc, ps, m, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩ =>
+    | ⟨rg, _, pc, ps, m, tp, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩ =>
       match val.toNat with
-      | 0 => ⟨rg, 0#64, pc, ps, m, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩
-      | k + 1 => ⟨rg, BitVec.ofNat 64 (Nat.succ k), pc, ps, m, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩
+      | 0 => ⟨rg, 0#64, pc, ps, m, tp, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩
+      | k + 1 => ⟨rg, BitVec.ofNat 64 (Nat.succ k), pc, ps, m, tp, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩
   | .xzr => fs
 
 def readReg32 (fs : FastState) (r : Reg) : BitVec 32 := (fs.readReg64 r).truncate 32
@@ -125,9 +119,9 @@ def readVReg128 (fs : FastState) (idx : BitVec 5) : BitVec 128 := fs.regs.readVR
 
 def writeVReg128 (fs : FastState) (idx : BitVec 5) (val : BitVec 128) : FastState :=
   match fs with
-  | ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩ =>
+  | ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩ =>
     match rg.writeVReg idx val with
-    | ⟨g', v'⟩ => ⟨⟨g', v'⟩, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩
+    | ⟨g', v'⟩ => ⟨⟨g', v'⟩, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩
 
 def readVReg64 (fs : FastState) (idx : BitVec 5) : BitVec 64 := (fs.readVReg128 idx).truncate 64
 def writeVReg64 (fs : FastState) (idx : BitVec 5) (val : BitVec 64) : FastState := fs.writeVReg128 idx (val.zeroExtend 128)
@@ -136,44 +130,44 @@ def writeVReg32 (fs : FastState) (idx : BitVec 5) (val : BitVec 32) : FastState 
 
 def setPC (fs : FastState) (newPC : BitVec 64) : FastState :=
   match fs with
-  | ⟨rg, sp, _, ps, m, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩ =>
+  | ⟨rg, sp, _, ps, m, tp, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩ =>
     match newPC.toNat with
-    | 0 => ⟨rg, sp, 0#64, ps, m, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩
-    | k + 1 => ⟨rg, sp, BitVec.ofNat 64 (Nat.succ k), ps, m, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩
+    | 0 => ⟨rg, sp, 0#64, ps, m, tp, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩
+    | k + 1 => ⟨rg, sp, BitVec.ofNat 64 (Nat.succ k), ps, m, tp, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩
 
 def advancePC (fs : FastState) : FastState := fs.setPC (fs.pc + 4#64)
 
 def setPState (fs : FastState) (ps' : PState) : FastState :=
   match fs with
-  | ⟨rg, sp, pc, _, m, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩ =>
-    ⟨rg, sp, pc, canonPState ps', m, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩
+  | ⟨rg, sp, pc, _, m, tp, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩ =>
+    ⟨rg, sp, pc, canonPState ps', m, tp, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩
 
 def setFpsr (fs : FastState) (fpsr : BitVec 32) : FastState :=
   withForcedBV fpsr fun f =>
-    fs.withFields fun rg sp pc ps m tp _ bs bk ph ffs orcl oi ex tr st sg =>
-      ⟨rg, sp, pc, ps, m, tp, f, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩
+    fs.withFields fun rg sp pc ps m tp _ bs bk ph ffs ex tr st sg =>
+      ⟨rg, sp, pc, ps, m, tp, f, bs, bk, ph, ffs, ex, tr, st, sg⟩
 
 def orFpsr (fs : FastState) (flags : BitVec 32) : FastState := fs.setFpsr (fs.fpsr ||| flags)
 
 def setMem (fs : FastState) (fm : FastMem) : FastState :=
   match fs, fm with
-  | ⟨rg, sp, pc, ps, _, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩, ⟨lines, sb, top⟩ =>
-    ⟨rg, sp, pc, ps, ⟨lines, sb, top⟩, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩
+  | ⟨rg, sp, pc, ps, _, tp, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩, ⟨lines, sb, top⟩ =>
+    ⟨rg, sp, pc, ps, ⟨lines, sb, top⟩, tp, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩
 
 def setStatus (fs : FastState) (st' : ExecStatus) : FastState :=
   withForcedExecStatus st' fun st'' =>
-    fs.withFields fun rg sp pc ps m tp fp bs bk ph ffs orcl oi ex tr _ sg =>
-      ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st'', sg⟩
+    fs.withFields fun rg sp pc ps m tp fp bs bk ph ffs ex tr _ sg =>
+      ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, ex, tr, st'', sg⟩
 
 def appendTrace (fs : FastState) (evs : List TraceEvent) : FastState :=
-  fs.withFields fun rg sp pc ps m tp fp bs bk ph ffs orcl oi ex tr st sg =>
+  fs.withFields fun rg sp pc ps m tp fp bs bk ph ffs ex tr st sg =>
     withForcedListSpine (tr ++ evs) fun tr' =>
-      ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr', st, sg⟩
+      ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, ex, tr', st, sg⟩
 
 def setFs (fs : FastState) (newFs : FastFs) : FastState :=
   withForcedFastFs newFs fun ffs' =>
-    fs.withFields fun rg sp pc ps m tp fp bs bk ph _ orcl oi ex tr st sg =>
-      ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs', orcl, oi, ex, tr, st, sg⟩
+    fs.withFields fun rg sp pc ps m tp fp bs bk ph _ ex tr st sg =>
+      ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs', ex, tr, st, sg⟩
 
 theorem readReg64_eq {fs : FastState} {s : State} (h : fs.Agrees s) (r : Reg) :
     fs.readReg64 r = s.readReg64 r := by
@@ -203,7 +197,7 @@ private theorem cleanBV64_eq (v : BitVec 64) (k : Nat) (hn : v.toNat = k) : BitV
 
 theorem writeReg64_agrees {fs : FastState} {s : State} (h : fs.Agrees s) (r : Reg) (val : BitVec 64) :
     (fs.writeReg64 r val).Agrees (s.writeReg64 r val) := by
-  rcases fs with ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩
+  rcases fs with ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩
   simp only [writeReg64, CpuState.writeReg64]
   cases r with
   | gpr idx =>
@@ -213,13 +207,13 @@ theorem writeReg64_agrees {fs : FastState} {s : State} (h : fs.Agrees s) (r : Re
       have hg := FastRegs.writeGpr_agrees h.regs idx val
       rcases hrg : rg.writeGpr idx val with ⟨g', v'⟩; rw [hrg] at hg
       exact ⟨hg, h.sp, h.pc, h.pstate, h.mem, h.tpidrEl0, h.fpsr, h.brkStart, h.brk,
-        h.physMemAvail, h.fs, h.oracle, h.oracleIdx, h.exclFails, h.trace, h.status, h.sigAltStack⟩
+        h.physMemAvail, h.fs, h.exclFails, h.trace, h.status, h.sigAltStack⟩
   | sp =>
     cases hn : val.toNat with
     | zero => exact ⟨h.regs, cleanBV64_eq val 0 hn, h.pc, h.pstate, h.mem, h.tpidrEl0, h.fpsr,
-        h.brkStart, h.brk, h.physMemAvail, h.fs, h.oracle, h.oracleIdx, h.exclFails, h.trace, h.status, h.sigAltStack⟩
+        h.brkStart, h.brk, h.physMemAvail, h.fs, h.exclFails, h.trace, h.status, h.sigAltStack⟩
     | succ k => exact ⟨h.regs, cleanBV64_eq val (Nat.succ k) hn, h.pc, h.pstate, h.mem, h.tpidrEl0, h.fpsr,
-        h.brkStart, h.brk, h.physMemAvail, h.fs, h.oracle, h.oracleIdx, h.exclFails, h.trace, h.status, h.sigAltStack⟩
+        h.brkStart, h.brk, h.physMemAvail, h.fs, h.exclFails, h.trace, h.status, h.sigAltStack⟩
   | xzr => exact h
 
 theorem writeReg32_agrees {fs : FastState} {s : State} (h : fs.Agrees s) (r : Reg) (val : BitVec 32) :
@@ -230,21 +224,21 @@ theorem writeReg_agrees {fs : FastState} {s : State} (h : fs.Agrees s) (w : Widt
 
 theorem writeVReg128_agrees {fs : FastState} {s : State} (h : fs.Agrees s) (idx : BitVec 5) (val : BitVec 128) :
     (fs.writeVReg128 idx val).Agrees (s.writeVReg128 idx val) := by
-  rcases fs with ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩
+  rcases fs with ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩
   have hv := FastRegs.writeVReg_agrees h.regs idx val
   dsimp only [writeVReg128]; rcases hrv : rg.writeVReg idx val with ⟨g', v'⟩; rw [hrv] at hv
   exact ⟨hv, h.sp, h.pc, h.pstate, h.mem, h.tpidrEl0, h.fpsr, h.brkStart, h.brk,
-    h.physMemAvail, h.fs, h.oracle, h.oracleIdx, h.exclFails, h.trace, h.status, h.sigAltStack⟩
+    h.physMemAvail, h.fs, h.exclFails, h.trace, h.status, h.sigAltStack⟩
 
 theorem setPC_agrees {fs : FastState} {s : State} (h : fs.Agrees s) (newPC : BitVec 64) :
     (fs.setPC newPC).Agrees (s.setPC newPC) := by
-  rcases fs with ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩
+  rcases fs with ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩
   dsimp only [setPC, CpuState.setPC]
   cases hn : newPC.toNat with
   | zero => exact ⟨h.regs, h.sp, cleanBV64_eq newPC 0 hn, h.pstate, h.mem, h.tpidrEl0, h.fpsr,
-      h.brkStart, h.brk, h.physMemAvail, h.fs, h.oracle, h.oracleIdx, h.exclFails, h.trace, h.status, h.sigAltStack⟩
+      h.brkStart, h.brk, h.physMemAvail, h.fs, h.exclFails, h.trace, h.status, h.sigAltStack⟩
   | succ k => exact ⟨h.regs, h.sp, cleanBV64_eq newPC (Nat.succ k) hn, h.pstate, h.mem, h.tpidrEl0, h.fpsr,
-      h.brkStart, h.brk, h.physMemAvail, h.fs, h.oracle, h.oracleIdx, h.exclFails, h.trace, h.status, h.sigAltStack⟩
+      h.brkStart, h.brk, h.physMemAvail, h.fs, h.exclFails, h.trace, h.status, h.sigAltStack⟩
 
 theorem advancePC_agrees {fs : FastState} {s : State} (h : fs.Agrees s) :
     fs.advancePC.Agrees s.advancePC := by
@@ -253,16 +247,16 @@ theorem advancePC_agrees {fs : FastState} {s : State} (h : fs.Agrees s) :
 
 theorem setPState_agrees {fs : FastState} {s : State} (h : fs.Agrees s) (ps : PState) :
     (fs.setPState ps).Agrees (s.setPState ps) := by
-  rcases fs with ⟨rg, sp, pc, _, m, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩
+  rcases fs with ⟨rg, sp, pc, _, m, tp, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩
   unfold setPState CpuState.setPState; rw [canonPState_eq]; rcases ps with ⟨n, z, c, v⟩
   exact ⟨h.regs, h.sp, h.pc, rfl, h.mem, h.tpidrEl0, h.fpsr, h.brkStart, h.brk,
-    h.physMemAvail, h.fs, h.oracle, h.oracleIdx, h.exclFails, h.trace, h.status, h.sigAltStack⟩
+    h.physMemAvail, h.fs, h.exclFails, h.trace, h.status, h.sigAltStack⟩
 
 theorem setFpsr_agrees {fs : FastState} {s : State} (h : fs.Agrees s) (fpsr : BitVec 32) :
     (fs.setFpsr fpsr).Agrees (s.setFpsr fpsr) := by
   simp only [setFpsr, withForcedBV_eq, withFields_eq, CpuState.setFpsr]
   exact ⟨h.regs, h.sp, h.pc, h.pstate, h.mem, h.tpidrEl0, rfl,
-    h.brkStart, h.brk, h.physMemAvail, h.fs, h.oracle, h.oracleIdx, h.exclFails,
+    h.brkStart, h.brk, h.physMemAvail, h.fs, h.exclFails,
     h.trace, h.status, h.sigAltStack⟩
 
 theorem orFpsr_agrees {fs : FastState} {s : State} (h : fs.Agrees s) (flags : BitVec 32) :
@@ -273,16 +267,16 @@ theorem orFpsr_agrees {fs : FastState} {s : State} (h : fs.Agrees s) (flags : Bi
 theorem setMem_agrees {fs : FastState} {s : State} (h : fs.Agrees s)
     {fm : FastMem} {m : Memory} (hm : fm.Agrees m) :
     (fs.setMem fm).Agrees (s.setMem m) := by
-  rcases fs with ⟨rg, sp, pc, ps, _, tp, fp, bs, bk, ph, ffs, orcl, oi, ex, tr, st, sg⟩
+  rcases fs with ⟨rg, sp, pc, ps, _, tp, fp, bs, bk, ph, ffs, ex, tr, st, sg⟩
   rcases fm with ⟨lines, sb, top⟩
   exact ⟨h.regs, h.sp, h.pc, h.pstate, hm, h.tpidrEl0, h.fpsr, h.brkStart, h.brk,
-    h.physMemAvail, h.fs, h.oracle, h.oracleIdx, h.exclFails, h.trace, h.status, h.sigAltStack⟩
+    h.physMemAvail, h.fs, h.exclFails, h.trace, h.status, h.sigAltStack⟩
 
 theorem setStatus_agrees {fs : FastState} {s : State} (h : fs.Agrees s) (st : ExecStatus) :
     (fs.setStatus st).Agrees (s.setStatus st) := by
   simp only [setStatus, withForcedExecStatus_eq, withFields_eq]
   exact ⟨h.regs, h.sp, h.pc, h.pstate, h.mem, h.tpidrEl0, h.fpsr,
-    h.brkStart, h.brk, h.physMemAvail, h.fs, h.oracle, h.oracleIdx, h.exclFails,
+    h.brkStart, h.brk, h.physMemAvail, h.fs, h.exclFails,
     h.trace, rfl, h.sigAltStack⟩
 
 theorem appendTrace_agrees {fs : FastState} {s : State} (h : fs.Agrees s)
@@ -290,7 +284,7 @@ theorem appendTrace_agrees {fs : FastState} {s : State} (h : fs.Agrees s)
     (fs.appendTrace evs).Agrees (s.appendTrace evs) := by
   simp only [appendTrace, withFields_eq, withForcedListSpine_eq, CpuState.appendTrace]
   exact ⟨h.regs, h.sp, h.pc, h.pstate, h.mem, h.tpidrEl0, h.fpsr,
-    h.brkStart, h.brk, h.physMemAvail, h.fs, h.oracle, h.oracleIdx, h.exclFails,
+    h.brkStart, h.brk, h.physMemAvail, h.fs, h.exclFails,
     by simpa only [CpuState.trace] using congrArg (· ++ evs) h.trace, h.status, h.sigAltStack⟩
 
 theorem setFs_agrees {fs : FastState} {s : State} (h : fs.Agrees s)
@@ -298,7 +292,7 @@ theorem setFs_agrees {fs : FastState} {s : State} (h : fs.Agrees s)
     (fs.setFs ffs).Agrees (s.setFs sfs) := by
   simp only [setFs, withForcedFastFs_eq, withFields_eq]
   exact ⟨h.regs, h.sp, h.pc, h.pstate, h.mem, h.tpidrEl0, h.fpsr,
-    h.brkStart, h.brk, h.physMemAvail, hfs, h.oracle, h.oracleIdx, h.exclFails,
+    h.brkStart, h.brk, h.physMemAvail, hfs, h.exclFails,
     h.trace, h.status, h.sigAltStack⟩
 
 end FastState

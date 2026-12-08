@@ -11,6 +11,7 @@ module
 
 public import LibsignalBinary.Specifications.SignalSession.CliElf
 public import Symbolic.Specifications.Refinement.ElfBinding
+public import Symbolic.Specifications.Security.Readable
 import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RealPrims
 
 /-!
@@ -18,23 +19,16 @@ import Symbolic.Proofs.TopLevelHelpers.Composed.Cli.RealPrims
 
 **Trusted: the statement.**
 
-Proves `real_prims_admissible` (`RealPrimsAdmissible`) and `comp_refines_cli`
-(`CompRefinesCliBinary cliElfBytes`, `Symbolic/Specifications/Refinement/ElfBinding.lean`),
-built by `lake build CliElfLib`. For the parsed AArch64 `libsignal-cli` ELF image (`cliElfBytes`,
-`LibsignalBinary/Specifications/SignalSession/CliElf.lean`) executing from `emptyDirs` through
-ARM64 `keygen` (`0 ≤ nA, nB ≤ 100`, arbitrary valid `(aliceAddr, bobAddr)`), raw byte-copy
-out-of-band identity pinning (`pinPeerIdentity`), raw `public/` bundle copy (`bundleFromPublic`),
-and closed `realOpaqueSem` under `Program.pureMem` (`cliRun elf`, zero initial memory patches,
-zero instruction overrides, zero `RecordCodecs/Proto.lean`, zero `PqDir.lean`, zero existential
-`SetupSymbolSemantics`), with its 6 `SampleNTT` addresses resolved fail-closed from `.symtab`
-(`Obj.lookupUnique`), the binary refines the composed `PQXDH ∘ SPQR ∘ Triple Ratchet` symbolic
-model at the real primitives up to cryptographic byte collisions, and every reachable guarded CLI
-call either terminates with a process outcome or reaches a non-terminating `SampleNTT` matrix
-seed (`CliElfProgress`, DEV-CLI22).
+Proves primitive admissibility (`real_prims_admissible`) and whole-process trace refinement and
+progress (`comp_refines_cli`) for the SHA-256-pinned AArch64 `libsignal-cli` binary (`cliElfBytes`),
+built by `lake build CliElfLib`. Executing unpatched from empty directories through ARM64 `keygen`,
+out-of-band identity pinning, and public bundle transfer under `Program.pureMem` (with the six
+`SampleNTT` divergence addresses resolved from `.symtab`), the binary refines the composed
+PQXDH + SPQR + Triple Ratchet symbolic model up to cryptographic collisions, and every reachable
+guarded call terminates unless it hits a non-terminating `SampleNTT` seed (`DEV-CLI22`).
 
-Combined with `Symbolic/Theorems/ModelSecurity.lean` via `comp_refinement_preservation_cli`
-(`Symbolic/Theorems/RefinementPreservation.lean`), this yields `signal_session_secure`
-(`Symbolic/Theorems/Security.lean`).
+Combined with `Symbolic/Theorems/ModelSecurity.lean` via `Symbolic/Theorems/RefinementPreservation.lean`,
+this yields `Symbolic/Theorems/Security.lean`.
 -/
 
 @[expose] public section
@@ -43,24 +37,27 @@ set_option autoImplicit false
 
 namespace Proven.Refinement
 
+open CryptoProofLib.Refinement (ExternInterpretation)
 open CryptoVerification.SignalSession (cliElfBytes)
-open DY.Libsignal.Composed.Refinement.Cli (CompRefinesCliBinary RealPrimsAdmissible)
+open DY.Libsignal.Refinement (ExternCryptoLawsHold)
+open DY.Libsignal.PQXDH.Refinement (X25519TorsionShiftsRejected)
+open DY.Libsignal.Composed.Refinement.Keygen (RealPrimsMatchKg X25519PubCanonicalKg)
+open DY.Libsignal.Composed.Security.Readable (CompRefinesCliBinaryReadable)
 
-/-- The closed primitives executed by the linked ELF (`realCliHooksKg`) obey the symbolic laws:
-some extern interpretation satisfies `ExternContractsHoldKeygen` and agrees with `realCliHooksKg`
-(`RealPrimsAdmissible`, `Symbolic/Specifications/Refinement/ElfBinding.lean`). -/
+/-- The primitives executed by the binary admit a symbolic interpretation obeying the X25519
+(canonical public keys and 8-torsion rejection), AES-256-CBC, and HMAC algebraic laws. -/
 theorem real_prims_admissible :
-    RealPrimsAdmissible :=
+    ∃ interp : ExternInterpretation,
+      (ExternCryptoLawsHold interp ∧
+        X25519PubCanonicalKg interp ∧
+        X25519TorsionShiftsRejected interp) ∧
+      RealPrimsMatchKg interp :=
   Symbolic.Proofs.TopLevelHelpers.Composed.Cli.real_prims_admissible_proof
 
-/-- Whole-process directory-opaque trace refinement and progress for the SHA-256-pinned
-`libsignal-cli` AArch64 binary starting from `emptyDirs` through ARM64 `keygen`
-(`0 ≤ nA, nB ≤ 100`, arbitrary valid `(aliceAddr, bobAddr)`), raw byte-copy out-of-band
-identity pinning (`pinPeerIdentity`), raw `public/` bundle copy (`bundleFromPublic`), and closed
-`realOpaqueSem` (`CompRefinesCliBinary cliElfBytes`,
-`Symbolic/Specifications/Refinement/ElfBinding.lean`). -/
+/-- Directory-opaque trace refinement and progress for the pinned `libsignal-cli` binary against
+the composed symbolic model, up to cryptographic collisions and `SampleNTT` divergence. -/
 theorem comp_refines_cli :
-    CompRefinesCliBinary cliElfBytes :=
-  Symbolic.Proofs.TopLevelHelpers.Composed.Cli.comp_refines_cli_proof
+    CompRefinesCliBinaryReadable cliElfBytes :=
+  Symbolic.Proofs.TopLevelHelpers.Composed.Cli.comp_refines_cli_readable_proof
 
 end Proven.Refinement

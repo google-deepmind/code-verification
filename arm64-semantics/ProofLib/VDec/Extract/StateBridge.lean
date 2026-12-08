@@ -19,8 +19,8 @@ import ProofLib.Sep.Tactics
 
 - **Layer / Role**: Untrusted verification infrastructure (`Role::Proof`, `0` TCB edits).
 - **Purpose**: Defines `stateAbiSpec` (`retCount = 1`, `x0`) and `stateVoidAbiSpec` (`retCount = 0`,
-  void) directly as `Carbon.AbiSpec`s and composes `evalStateFuel_sound` / `extractState_sound`
-  with `VDec.Lift.liftFnAtom_abi_sound` to produce `Carbon.AbiCallOk` with zero manual IR proofs.
+  void) directly as `AtomSep.AbiSpec`s and composes `evalStateFuel_sound` / `extractState_sound`
+  with `VDec.Lift.liftFnAtom_abi_sound` to produce `AtomSep.AbiCallOk` with zero manual IR proofs.
   Also provides context-aware consequence wrappers (`abiCallOk_of_state_spec_conseq_ctx`,
   `abiCallOk_of_stateVoid_spec_conseq_ctx`) so persistent `ctx` resources (e.g. `RODataAtomLoaded`)
   can populate `roOf` in one line.
@@ -32,7 +32,7 @@ set_option autoImplicit false
 
 namespace VDec.Extract
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift
 
 /-! ## State-Passing `AbiSpec` Definitions -/
 
@@ -298,7 +298,7 @@ theorem irFnOk_of_evalStateFuel_void {fn : IRFn} {callees : CalleeEnv}
       rw [hregs]
       sep_perm
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for state-passing (`retCount = 1`)
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for state-passing (`retCount = 1`)
     functions via `evalStateFuel` (works for both DAGs and fuel-indexed loops). -/
 theorem liftFnAtom_state_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -336,7 +336,7 @@ theorem liftFnAtom_state_sound
     calleeAbiEnv_empty
     (irFnOk_of_evalStateFuel harg hnoAllocas heval)
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for void (`retCount = 0`) state-passing
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for void (`retCount = 0`) state-passing
     functions via `evalStateFuel` (works for both DAGs and fuel-indexed loops). -/
 theorem liftFnAtom_state_void_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -563,7 +563,7 @@ theorem irFnOk_of_evalStateFuel_pairRel {fn : IRFn} {callees : CalleeEnv}
       rw [hregs]
       exact Entails.trans (by sep_perm) (pure_sepConj_intro_left hrel Entails.rfl)
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for relational 2-register (`x0`, `x1`)
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for relational 2-register (`x0`, `x1`)
     state-passing functions via `evalStateFuel`. -/
 theorem liftFnAtom_state_pairRel_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -760,7 +760,7 @@ theorem irFnOk_of_evalStateFuel_sret_void {fn : IRFn} {callees : CalleeEnv}
       rw [hregs]
       sep_perm
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for `x8`-`sret` void (`retCount = 0`)
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for `x8`-`sret` void (`retCount = 0`)
     state-passing functions via `evalStateFuel`. -/
 theorem liftFnAtom_state_sret_void_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -839,7 +839,7 @@ theorem statePre_with_ro_disjoint (P : Prop) (rw : List RWRegion)
         (∀ (addr : BitVec 64) (w : MemWidth),
           (addr - roBase).toNat + w.bytes ≤ roBs.length →
           readStateMem ((roBase, roBs) :: sepRegionsToMem roRest) rw addr w =
-            some (Carbon.Pure.readSlice roBs (addr - roBase).toNat w.bytes))⌝ ∗
+            some (AtomSep.Pure.readSlice roBs (addr - roBase).toNat w.bytes))⌝ ∗
         rwRegionsOwn rw ∗ regionsOwn ((roBase, roDq, roBs) :: roRest) := by
   refine Entails.trans (statePre_with_disjoint P rw ((roBase, roDq, roBs) :: roRest)) ?_
   refine pure_sepConj_elim_left fun ⟨hP, hdRW, hdRO⟩ => ?_
@@ -1098,7 +1098,7 @@ theorem irFnOk_of_evalStateFuel_sret_void_disjoint {fn : IRFn} {callees : Callee
       rw [hregs]
       sep_perm
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for state-passing (`retCount = 1`)
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for state-passing (`retCount = 1`)
     functions via `evalStateFuel_sound_disjoint`, automatically handing `RWRegionsDisjoint`
     and `RWRODisjoint` (with canonical VA bounds) directly into `heval`. -/
 theorem liftFnAtom_state_sound_disjoint
@@ -1181,7 +1181,7 @@ theorem liftFnAtom_extractState_sound_disjoint
       rwa [hfn] at h)
     harg hnoA
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for void (`retCount = 0`) state-passing
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for void (`retCount = 0`) state-passing
     functions via `evalStateFuel_sound_disjoint`. -/
 theorem liftFnAtom_state_void_sound_disjoint
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -1261,7 +1261,7 @@ theorem liftFnAtom_extractState_void_sound_disjoint
       rwa [hfn] at h)
     harg hnoA
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for relational 2-register (`x0`, `x1`)
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for relational 2-register (`x0`, `x1`)
     state-passing functions with automatic disjointness extraction. -/
 theorem liftFnAtom_state_pairRel_sound_disjoint
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -1351,7 +1351,7 @@ theorem liftFnAtom_extractState_pairRel_sound_disjoint
       exact ⟨r0, r1, h, hrel⟩)
     harg hnoA hret
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for `x8`-`sret` void (`retCount = 0`)
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for `x8`-`sret` void (`retCount = 0`)
     state-passing functions via `evalStateFuel_sound_disjoint`. -/
 theorem liftFnAtom_state_sret_void_sound_disjoint
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -1447,7 +1447,7 @@ theorem liftFnAtom_state_sound_ro_disjoint
       (∀ (addr : BitVec 64) (w : MemWidth),
         (addr - roBase rb).toNat + w.bytes ≤ (roBs rb).length →
         readStateMem ((roBase rb, roBs rb) :: sepRegionsToMem (roRest rb)) (rwIn rb) addr w =
-          some (Carbon.Pure.readSlice (roBs rb) (addr - roBase rb).toNat w.bytes)) →
+          some (AtomSep.Pure.readSlice (roBs rb) (addr - roBase rb).toNat w.bytes)) →
       evalStateFuel fn (symAddrOfSigs pl m.symSigs)
         ((roBase rb, roBs rb) :: sepRegionsToMem (roRest rb))
         (fuelOf rb) fn.entry (readCallArgVals rb argCount) (rwIn rb) =
@@ -1500,7 +1500,7 @@ theorem liftFnAtom_state_void_sound_ro_disjoint
       (∀ (addr : BitVec 64) (w : MemWidth),
         (addr - roBase rb).toNat + w.bytes ≤ (roBs rb).length →
         readStateMem ((roBase rb, roBs rb) :: sepRegionsToMem (roRest rb)) (rwIn rb) addr w =
-          some (Carbon.Pure.readSlice (roBs rb) (addr - roBase rb).toNat w.bytes)) →
+          some (AtomSep.Pure.readSlice (roBs rb) (addr - roBase rb).toNat w.bytes)) →
       evalStateFuel fn (symAddrOfSigs pl m.symSigs)
         ((roBase rb, roBs rb) :: sepRegionsToMem (roRest rb))
         (fuelOf rb) fn.entry (readCallArgVals rb argCount) (rwIn rb) =
@@ -1986,7 +1986,7 @@ theorem irFnOk_of_evalStateFuel_pairPostRel {fn : IRFn} {callees : CalleeEnv}
         (statePairPostRelAbiSpec stackNeed preP roOf rwIn postRel)) :=
   irFnOk_of_evalStateFuel_pairPostRel_disjoint harg hnoAllocas (fun rb hpre _ _ => heval rb hpre)
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for 1-register (`x0`) relational
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for 1-register (`x0`) relational
     post-state functions (`stateRelAbiSpec`) with automatic disjointness extraction. -/
 theorem liftFnAtom_state_rel_sound_disjoint
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -2028,7 +2028,7 @@ theorem liftFnAtom_state_rel_sound_disjoint
     calleeAbiEnv_empty
     (irFnOk_of_evalStateFuel_rel_disjoint harg hnoAllocas heval)
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for 1-register (`x0`) relational
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for 1-register (`x0`) relational
     post-state functions (`stateRelAbiSpec`). -/
 theorem liftFnAtom_state_rel_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -2063,7 +2063,7 @@ theorem liftFnAtom_state_rel_sound
   liftFnAtom_state_rel_sound_disjoint atom m hints fn argCount preP roOf rwIn postRel fuelOf
     hctx hdec hall64 hentryBin hlocs hrets honly (fun rb hpre _ _ => heval rb hpre) harg hnoAllocas
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for void (`retCount = 0`) relational
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for void (`retCount = 0`) relational
     post-state functions (`stateVoidRelAbiSpec`) with automatic disjointness extraction. -/
 theorem liftFnAtom_state_voidRel_sound_disjoint
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -2105,7 +2105,7 @@ theorem liftFnAtom_state_voidRel_sound_disjoint
     calleeAbiEnv_empty
     (irFnOk_of_evalStateFuel_voidRel_disjoint harg hnoAllocas heval)
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for void (`retCount = 0`) relational
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for void (`retCount = 0`) relational
     post-state functions (`stateVoidRelAbiSpec`). -/
 theorem liftFnAtom_state_voidRel_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -2140,7 +2140,7 @@ theorem liftFnAtom_state_voidRel_sound
   liftFnAtom_state_voidRel_sound_disjoint atom m hints fn argCount preP roOf rwIn postRel fuelOf
     hctx hdec hall64 hentryBin hlocs hrets honly (fun rb hpre _ _ => heval rb hpre) harg hnoAllocas
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for 2-register (`x0`, `x1`) relational
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for 2-register (`x0`, `x1`) relational
     post-state functions (`statePairPostRelAbiSpec`) with automatic disjointness extraction. -/
 theorem liftFnAtom_state_pairPostRel_sound_disjoint
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -2184,7 +2184,7 @@ theorem liftFnAtom_state_pairPostRel_sound_disjoint
     (irFnOk_of_evalStateFuel_pairPostRel_disjoint harg hnoAllocas heval)
     hret
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for 2-register (`x0`, `x1`) relational
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for 2-register (`x0`, `x1`) relational
     post-state functions (`statePairPostRelAbiSpec`). -/
 theorem liftFnAtom_state_pairPostRel_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -2632,7 +2632,7 @@ theorem irFnOk_of_evalStateFuel_sret_voidRel_disjoint
       refine Entails.trans ?_ (sepExists_intro _ rw')
       exact pure_sepConj_intro_left hrel (by sep_perm)
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for `x8`-`sret` void (`retCount = 0`)
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for `x8`-`sret` void (`retCount = 0`)
     relational post-state functions (`stateVoidRelAbiSpec`) with automatic disjointness extraction. -/
 theorem liftFnAtom_state_sret_void_rel_sound_disjoint
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -2674,7 +2674,7 @@ theorem liftFnAtom_state_sret_void_rel_sound_disjoint
     calleeAbiEnv_empty
     (irFnOk_of_evalStateFuel_sret_voidRel_disjoint harg hnoAllocas heval)
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` soundness for `x8`-`sret` void (`retCount = 0`)
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` soundness for `x8`-`sret` void (`retCount = 0`)
     relational post-state functions (`stateVoidRelAbiSpec`) — useful when error branches write
     different bytes weakened to `ptsToUninit` via `abiCallOk_of_stateVoidRel_spec_conseq_bupd`. -/
 theorem liftFnAtom_state_sret_void_rel_sound

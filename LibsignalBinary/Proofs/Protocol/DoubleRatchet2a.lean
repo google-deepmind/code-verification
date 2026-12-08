@@ -42,7 +42,7 @@ namespace LibsignalBinary.Proofs.Protocol.DoubleRatchet2a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent
   Entails Reaches ReachesAt regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   ptsTo_append ptsToUninit_add ptsToUninit_zero ptsTo_uninit_of_full
@@ -51,7 +51,7 @@ open Carbon (
   sepConj_assoc emp_sepConj sepConj_emp sepConj_mono_left sepConj_mono_right
   bupd_intro bupd_frame_r
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost
@@ -114,25 +114,7 @@ msgType @ w4, addr @ x5/x6, sret @ x8 : 88 B)`
       ptsTo addrStrPtr dqAddr addrStr ∗
       heap pa sa
 
-@[simp] theorem ratchetConsumeMessageKeySpec_frameX16 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr rsPtr theirEkPtr ckPtr addrStrPtr : BitVec 64) (dqEk dqCk dqAddr : Dfrac)
-    (rs : RatchetState) (theirEk : PublicKey) (ck : ChainKey)
-    (counter : BitVec 32) (msgType : MessageType) (addrStr : List (BitVec 8))
-    (pa sa pn sln sn : Nat) :
-    (ratchetConsumeMessageKeySpec F heap block sretPtr rsPtr theirEkPtr ckPtr addrStrPtr
-      dqEk dqCk dqAddr rs theirEk ck counter msgType addrStr pa sa pn sln sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem ratchetConsumeMessageKeySpec_frameX30 (F : ShaCompress)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (sretPtr rsPtr theirEkPtr ckPtr addrStrPtr : BitVec 64) (dqEk dqCk dqAddr : Dfrac)
-    (rs : RatchetState) (theirEk : PublicKey) (ck : ChainKey)
-    (counter : BitVec 32) (msgType : MessageType) (addrStr : List (BitVec 8))
-    (pa sa pn sln sn : Nat) :
-    (ratchetConsumeMessageKeySpec F heap block sretPtr rsPtr theirEkPtr ckPtr addrStrPtr
-      dqEk dqCk dqAddr rs theirEk ck counter msgType addrStr pa sa pn sln sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames ratchetConsumeMessageKeySpec
 
 /-- Remaining `RawVec<MessageKey>::grow_one` doublings before capacity exceeds `2000` (`≤ 11`). -/
 @[expose] def growCredits (cap : Nat) : Nat :=
@@ -306,7 +288,7 @@ theorem reloc_protoMessageKey (block : BitVec 64 → Nat → SepProp) (dq : Dfra
       (reloc_vecU8 block dq mk.seed))
     (reloc_pair (reloc_ptsTo dq (leBytes32 mk.index))
       (hpad ▸ reloc_ptsTo dq pad : RelocAt (fun q => ptsTo q dq pad) dq 4)) src dst hdst
-  dsimp only [Carbon.Pure.leBytes32_length] at h104
+  dsimp only [AtomSep.Pure.leBytes32_length] at h104
   have heq : ∀ p : BitVec 64,
       (RustVecU8Own block p dq mk.cipherKey ∗
         RustVecU8Own block (p + 24#64) dq mk.macKey ∗
@@ -336,7 +318,7 @@ theorem reloc_protoMessageKeySlice (block : BitVec 64 → Nat → SepProp) (dq :
       RelocAt (fun p => ProtoMessageKeySliceOwn block p dq mks) dq (104 * mks.length)
   | [] => by
     have h0 := reloc_ptsTo dq ([] : List (BitVec 8))
-    simpa only [List.length_nil, Carbon.ptsTo_nil, ProtoMessageKeySliceOwn, Nat.mul_zero] using h0
+    simpa only [List.length_nil, AtomSep.ptsTo_nil, ProtoMessageKeySliceOwn, Nat.mul_zero] using h0
   | mk :: rest => by
     have h := reloc_pair (reloc_protoMessageKey block dq mk)
       (reloc_protoMessageKeySlice block dq rest)
@@ -395,12 +377,12 @@ theorem protoMessageKeySliceOwn_append (block : BitVec 64 → Nat → SepProp) (
 shifts `raw` forward by `104` bytes, leaving `raw.take 104` in the front slot. -/
 theorem writeSlice_prepend_104 {raw u104 : List (BitVec 8)}
     (hge : 104 ≤ raw.length) (hu104 : u104.length = 104) :
-    Carbon.Pure.writeSlice (raw ++ u104) 104
-      (Carbon.Pure.readSlice (raw ++ u104) 0 raw.length) =
+    AtomSep.Pure.writeSlice (raw ++ u104) 104
+      (AtomSep.Pure.readSlice (raw ++ u104) 0 raw.length) =
     raw.take 104 ++ raw ∧ (raw.take 104).length = 104 := by
-  have hr : Carbon.Pure.readSlice (raw ++ u104) 0 raw.length = raw := by
-    simp [Carbon.Pure.readSlice]
-  rw [hr]; unfold Carbon.Pure.writeSlice
+  have hr : AtomSep.Pure.readSlice (raw ++ u104) 0 raw.length = raw := by
+    simp [AtomSep.Pure.readSlice]
+  rw [hr]; unfold AtomSep.Pure.writeSlice
   have ht : (raw ++ u104).take 104 = raw.take 104 := List.take_append_of_le_length hge
   have hd : (raw ++ u104).drop (104 + raw.length) = [] := by
     apply List.drop_eq_nil_of_le; simp [hu104]; omega
@@ -411,16 +393,16 @@ theorem writeSlice_prepend_104 {raw u104 : List (BitVec 8)}
 `tailRaw` left by `104` bytes, leaving a `104`-byte trailing remainder. -/
 theorem writeSlice_erase_104 {hdr104 tailRaw : List (BitVec 8)} (hhdr : hdr104.length = 104) :
     ∃ rem104 : List (BitVec 8), rem104.length = 104 ∧
-      Carbon.Pure.writeSlice (hdr104 ++ tailRaw) 0
-        (Carbon.Pure.readSlice (hdr104 ++ tailRaw) 104 tailRaw.length) =
+      AtomSep.Pure.writeSlice (hdr104 ++ tailRaw) 0
+        (AtomSep.Pure.readSlice (hdr104 ++ tailRaw) 104 tailRaw.length) =
       tailRaw ++ rem104 := by
-  have hr : Carbon.Pure.readSlice (hdr104 ++ tailRaw) 104 tailRaw.length = tailRaw := by
-    unfold Carbon.Pure.readSlice
+  have hr : AtomSep.Pure.readSlice (hdr104 ++ tailRaw) 104 tailRaw.length = tailRaw := by
+    unfold AtomSep.Pure.readSlice
     rw [← hhdr, List.drop_left, List.take_length]
   rw [hr]
   refine ⟨(hdr104 ++ tailRaw).drop tailRaw.length, ?_, ?_⟩
   · simp [hhdr]
-  · unfold Carbon.Pure.writeSlice; simp
+  · unfold AtomSep.Pure.writeSlice; simp
 
 /-- Re-packs `ProtoChainSliceOwn` after updating element `idx < chs.length` to `ch'`. -/
 theorem protoChainSliceOwn_set (block : BitVec 64 → Nat → SepProp) (dq : Dfrac)

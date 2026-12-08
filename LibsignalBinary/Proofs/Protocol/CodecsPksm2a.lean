@@ -40,7 +40,7 @@ namespace LibsignalBinary.Proofs.Protocol.CodecsPksm2a
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open Classical
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved Reaches
   emp ptsTo ptsToU64 ptsToUninit
   roDataAtomLoaded_bounds roDataAtomLoaded_extract_slice
@@ -52,7 +52,7 @@ open Carbon (
   sepConj_mono sepConj_mono_left sepConj_mono_right sepConj_elim_left
   pure_sepConj_intro_left pure_sepConj_elim_left pers_dup
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded ObjDataAtom)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded ObjDataAtom)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (
   SignalProtocolError currentVersion preKyberVersion
@@ -385,10 +385,10 @@ theorem simd9To15Eq_after_call {rb0 rPre rPost : MachineRegs}
   exact ⟨d9'.trans d9, d10'.trans d10, d11'.trans d11, d12'.trans d12,
     d13'.trans d13, d14'.trans d14, d15'.trans d15⟩
 
-theorem cmp1_slt_niche : ConditionHolds .LT (Carbon.subPState vecNoneNicheWord 1#64) = true := by
+theorem cmp1_slt_niche : ConditionHolds .LT (AtomSep.subPState vecNoneNicheWord 1#64) = true := by
   decide
 
-theorem cmp1_slt_zero : ConditionHolds .LT (Carbon.subPState 0#64 1#64) = true := by
+theorem cmp1_slt_zero : ConditionHolds .LT (AtomSep.subPState 0#64 1#64) = true := by
   decide
 
 private theorem ofNat64_range {cap : Nat} (hpos : 1 ≤ cap) (h63 : cap < 2 ^ 63) :
@@ -404,70 +404,70 @@ private theorem ofNat64_lt_pow63 {cap : Nat} (h63 : cap < 2 ^ 63) :
   rw [BitVec.lt_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact h63
 
 theorem cmp1_slt_pos {cap : Nat} (hpos : 1 ≤ cap) (h63 : cap < 2 ^ 63) :
-    ConditionHolds .LT (Carbon.subPState (BitVec.ofNat 64 cap) 1#64) = false := by
+    ConditionHolds .LT (AtomSep.subPState (BitVec.ofNat 64 cap) 1#64) = false := by
   have htn : (BitVec.ofNat 64 cap).toNat = cap := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  rw [Carbon.conditionHolds_LT_subPState]; unfold BitVec.slt
+  rw [AtomSep.conditionHolds_LT_subPState]; unfold BitVec.slt
   rw [decide_eq_false_iff_not, BitVec.toInt, BitVec.toInt, htn,
     show (1#64 : BitVec 64).toNat = 1 from rfl]
   split <;> split <;> omega
 
 theorem sub1_cmn3_hi_niche :
-    ConditionHolds .HI (Carbon.addPState (vecNoneNicheWord - 1#64) 3#64) = true := by decide
+    ConditionHolds .HI (AtomSep.addPState (vecNoneNicheWord - 1#64) 3#64) = true := by decide
 
 theorem sub1_cmn3_hi_zero :
-    ConditionHolds .HI (Carbon.addPState (0#64 - 1#64) 3#64) = true := by decide
+    ConditionHolds .HI (AtomSep.addPState (0#64 - 1#64) 3#64) = true := by decide
 
 theorem sub1_cmn3_hi_pos {cap : Nat} (hpos : 1 ≤ cap) (h63 : cap < 2 ^ 63) :
-    ConditionHolds .HI (Carbon.addPState (BitVec.ofNat 64 cap - 1#64) 3#64) = false := by
+    ConditionHolds .HI (AtomSep.addPState (BitVec.ofNat 64 cap - 1#64) 3#64) = false := by
   have htn : (BitVec.ofNat 64 cap - 1#64).toNat = cap - 1 := by
     rw [BitVec.toNat_sub_of_le]
     · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; rfl
     · exact (ofNat64_range hpos h63).1
-  unfold Carbon.addPState
-  change (ConditionHolds .CS (Carbon.AddWithCarry (BitVec.ofNat 64 cap - 1#64) 3#64 false).2 &&
-    !(ConditionHolds .EQ (Carbon.AddWithCarry (BitVec.ofNat 64 cap - 1#64) 3#64 false).2)) = false
-  rw [Carbon.conditionHolds_CS_add, Bool.and_eq_false_iff]
+  unfold AtomSep.addPState
+  change (ConditionHolds .CS (AtomSep.AddWithCarry (BitVec.ofNat 64 cap - 1#64) 3#64 false).2 &&
+    !(ConditionHolds .EQ (AtomSep.AddWithCarry (BitVec.ofNat 64 cap - 1#64) 3#64 false).2)) = false
+  rw [AtomSep.conditionHolds_CS_add, Bool.and_eq_false_iff]
   left; rw [decide_eq_false_iff_not, htn]; change ¬ (2 ^ 64 ≤ (cap - 1) + 3); omega
 
 theorem sub1_cmn2_hs_niche :
-    ConditionHolds .CS (Carbon.addPState (vecNoneNicheWord - 1#64) 2#64) = true := by decide
+    ConditionHolds .CS (AtomSep.addPState (vecNoneNicheWord - 1#64) 2#64) = true := by decide
 
 theorem sub1_cmn2_hs_zero :
-    ConditionHolds .CS (Carbon.addPState (0#64 - 1#64) 2#64) = true := by decide
+    ConditionHolds .CS (AtomSep.addPState (0#64 - 1#64) 2#64) = true := by decide
 
 theorem sub1_cmn2_hs_pos {cap : Nat} (hpos : 1 ≤ cap) (h63 : cap < 2 ^ 63) :
-    ConditionHolds .CS (Carbon.addPState (BitVec.ofNat 64 cap - 1#64) 2#64) = false := by
+    ConditionHolds .CS (AtomSep.addPState (BitVec.ofNat 64 cap - 1#64) 2#64) = false := by
   have htn : (BitVec.ofNat 64 cap - 1#64).toNat = cap - 1 := by
     rw [BitVec.toNat_sub_of_le]
     · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; rfl
     · exact (ofNat64_range hpos h63).1
-  unfold Carbon.addPState
-  rw [Carbon.conditionHolds_CS_add, decide_eq_false_iff_not, htn]
+  unfold AtomSep.addPState
+  rw [AtomSep.conditionHolds_CS_add, decide_eq_false_iff_not, htn]
   change ¬ (2 ^ 64 ≤ (cap - 1) + 2); omega
 
 theorem cmn2_ne_niche :
-    ConditionHolds .NE (Carbon.addPState vecNoneNicheWord 2#64) = true := by decide
+    ConditionHolds .NE (AtomSep.addPState vecNoneNicheWord 2#64) = true := by decide
 
 theorem cmn2_ne_cap {cap : Nat} (h63 : cap < 2 ^ 63) :
-    ConditionHolds .NE (Carbon.addPState (BitVec.ofNat 64 cap) 2#64) = true := by
+    ConditionHolds .NE (AtomSep.addPState (BitVec.ofNat 64 cap) 2#64) = true := by
   have hw := ofNat64_lt_pow63 h63
   generalize BitVec.ofNat 64 cap = w at hw ⊢
-  dsimp [ConditionHolds, Carbon.addPState, Carbon.AddWithCarry]
+  dsimp [ConditionHolds, AtomSep.addPState, AtomSep.AddWithCarry]
   simp only [Bool.not_eq_true', beq_eq_false_iff_ne]; bv_omega
 
 theorem cmn1_ne_cap {cap : Nat} (h63 : cap < 2 ^ 63) :
-    ConditionHolds .NE (Carbon.addPState (BitVec.ofNat 64 cap) 1#64) = true := by
+    ConditionHolds .NE (AtomSep.addPState (BitVec.ofNat 64 cap) 1#64) = true := by
   have hw := ofNat64_lt_pow63 h63
   generalize BitVec.ofNat 64 cap = w at hw ⊢
-  dsimp [ConditionHolds, Carbon.addPState, Carbon.AddWithCarry]
+  dsimp [ConditionHolds, AtomSep.addPState, AtomSep.AddWithCarry]
   simp only [Bool.not_eq_true', beq_eq_false_iff_ne]; bv_omega
 
 theorem cmn1_eq_cap_false {cap : Nat} (h63 : cap < 2 ^ 63) :
-    ConditionHolds .EQ (Carbon.addPState (BitVec.ofNat 64 cap) 1#64) = false := by
+    ConditionHolds .EQ (AtomSep.addPState (BitVec.ofNat 64 cap) 1#64) = false := by
   have hw := ofNat64_lt_pow63 h63
   generalize BitVec.ofNat 64 cap = w at hw ⊢
-  dsimp [ConditionHolds, Carbon.addPState, Carbon.AddWithCarry]
+  dsimp [ConditionHolds, AtomSep.addPState, AtomSep.AddWithCarry]
   rw [beq_eq_false_iff_ne]; bv_omega
 
 /-! ## 3. `.rodata` Extraction, `PreKeySignalMessageOptOwn ... none` Packers, & Byte Relocation -/
@@ -480,7 +480,7 @@ theorem roData_ptsTo_full {atom : ObjDataAtom} {pl : LinkPlacement}
       (by omega) hrel hlen
 
 theorem reaches_with_roData {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
-    {callerAtom : Carbon.ObjLink.CodeAtom} {atom : ObjDataAtom} {pl : LinkPlacement}
+    {callerAtom : AtomSep.ObjLink.CodeAtom} {atom : ObjDataAtom} {pl : LinkPlacement}
     {ctx state : SepProp} [SepPersistent ctx] {post : BitVec 64 → SepProp}
     (hcode : ctx ⊢ CodeAtomLoaded callerAtom pl) (hro : ctx ⊢ RODataAtomLoaded atom pl)
     (hrel : atom.relocs = []) (hlen : atom.bytes.length = atom.size)

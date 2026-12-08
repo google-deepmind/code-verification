@@ -34,7 +34,7 @@ public section
 
 namespace VerifiedLibraries.CxxAbi
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.Mallocng
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.Mallocng
 
 /-! ## 1. Placement Predicates (`CxxAbiCorePlacement`, `CxxAbiPlacement`) -/
 

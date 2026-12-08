@@ -31,14 +31,14 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.ChainSendPure
 
 open Arm64
-open Carbon (
+open AtomSep (
   AbiSpec Dfrac SepProp Entails
   emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   sepExists_intro sepConj_mono_left sepConj_mono_right
   pure_sepConj_intro_left
   ptsTo_append ptsTo_nil ptsToUninit_add ptsToUninit_zero
 )
-open Carbon.Pure (leBytes128_word128OfBytesLE)
+open AtomSep.Pure (leBytes128_word128OfBytesLE)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open CryptoGames.HMAC (ShaState)
 open CryptoVerification.LibsignalSpqrV1 (
@@ -116,22 +116,6 @@ open LibsignalBinary.Proofs.Spqr.ChainDefs (
       SendKeyResultOwn block sretPtr .full (.error err) ∗
       heap (physAvail - chainSendKeyPhysCost ch epoch)
         (slotsAvail - chainSendKeySlotsCost ch epoch)
-
-theorem chainSendKeySpec_frameX16 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr sretPtr : BitVec 64) (ch : Chain) (epoch : BitVec 64)
-    (physAvail slotsAvail concatStackNeed hkdfStackNeed allocStackNeed freeStackNeed : Nat) :
-    (chainSendKeySpec F heap block selfPtr sretPtr ch epoch
-      physAvail slotsAvail concatStackNeed hkdfStackNeed allocStackNeed freeStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem chainSendKeySpec_frameX30 (F : ShaState → List (BitVec 8) → ShaState)
-    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
-    (selfPtr sretPtr : BitVec 64) (ch : Chain) (epoch : BitVec 64)
-    (physAvail slotsAvail concatStackNeed hkdfStackNeed allocStackNeed freeStackNeed : Nat) :
-    (chainSendKeySpec F heap block selfPtr sretPtr ch epoch
-      physAvail slotsAvail concatStackNeed hkdfStackNeed allocStackNeed freeStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-! ## 2. Pure `epochIdx`, `clearSendNextPrefix`, & `mvn`/`add` Arithmetic Lemmas -/
 
@@ -270,7 +254,7 @@ theorem pack_sendKey_err_decreased (block : BitVec 64 → Nat → SepProp)
         List.nil_append, List.take_of_length_le (by simp)]⟩
   refine Entails.trans ?_
     (pure_sepConj_intro_left ⟨add_ofNat_bound (n1 := 8) (n2 := 24) (by omega), hm⟩ Entails.rfl)
-  dsimp only; rw [Carbon.sepConj_emp]; sep_perm
+  dsimp only; rw [AtomSep.sepConj_emp]; sep_perm
 
 /-- Packs `SendKeyResultOwn ... (.error (.epochOutOfRange ep))`. -/
 theorem pack_sendKey_err_oor (block : BitVec 64 → Nat → SepProp)
@@ -293,7 +277,7 @@ theorem pack_sendKey_err_oor (block : BitVec 64 → Nat → SepProp)
     ⟨by simp [hp7, hp8], by simp [spqrErrorTag], extract8_of_err_bs hp7 (by simp)⟩
   refine Entails.trans ?_
     (pure_sepConj_intro_left ⟨add_ofNat_bound (n1 := 8) (n2 := 24) (by omega), hm⟩ Entails.rfl)
-  dsimp only; rw [Carbon.sepConj_emp]; sep_perm
+  dsimp only; rw [AtomSep.sepConj_emp]; sep_perm
 
 theorem split_bytes32_as_u128x2 {bs : List (BitVec 8)} (hlen : bs.length = 32) :
     bs = leBytes128 (word128OfBytesLE bs 0) ++ leBytes128 (word128OfBytesLE bs 16) := by
@@ -342,7 +326,7 @@ theorem pack_sendKey_ok (block : BitVec 64 → Nat → SepProp)
     apply Entails.trans _ (sepExists_intro _ outBufPtr)
     refine Entails.trans ?_ (pure_sepConj_intro_left hphi_vec Entails.rfl)
     simp only [hkey_len, show ¬ (32 = 0) by decide, Nat.sub_self, ptsToUninit_zero,
-      ite_false, ite_true, Carbon.emp_sepConj]
+      ite_false, ite_true, AtomSep.emp_sepConj]
     sep_perm
   unfold SendKeyResultOwn
   apply Entails.trans _ (sepExists_intro _ pad4)
@@ -574,54 +558,6 @@ theorem vecDequeAt_focus_nth (block : BitVec 64 → Nat → SepProp)
           (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
             (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ (hrep link')))))))
 
-/-- Reusable wand-free lens focusing `links[idx]` inside `VecDequeChainEpochWithCapOwn`
-(shared between `ChainSend` and `ChainRecvKey`). -/
-theorem vecDeque_focus_nth (block : BitVec 64 → Nat → SepProp)
-    (hdrPtr bufPtr : BitVec 64) (cap head idx : Nat) (links : List ChainEpoch)
-    {link : ChainEpoch}
-    (hhdr_bnd : hdrPtr.toNat + 0x20 ≤ 2 ^ 64)
-    (hlen_le : links.length ≤ cap)
-    (hcap_lt63 : cap * 112 < 2 ^ 63)
-    (hhd_lt : head < cap)
-    (hbuf_ne : bufPtr ≠ 0#64) (hbuf_al : bufPtr.toNat % 8 = 0)
-    (hbuf_bnd : bufPtr.toNat + cap * 112 ≤ 2 ^ 64)
-    (hget : links[idx]? = some link) :
-    let elemIdx := if head + idx < cap then head + idx else head + idx - cap
-    let elemPtr := bufPtr + BitVec.ofNat 64 (elemIdx * 112)
-    elemIdx < cap ∧
-    ∃ R : SepProp,
-      ((if cap = 0 then emp
-        else if head + links.length ≤ cap then
-          ChainEpochSliceOwn block (bufPtr + BitVec.ofNat 64 (head * 112)) .full links ∗
-          (if Dfrac.full = .full then
-             ptsToUninit bufPtr (head * 112) ∗
-             ptsToUninit (bufPtr + BitVec.ofNat 64 ((head + links.length) * 112))
-               ((cap - (head + links.length)) * 112) ∗
-             block bufPtr (cap * 112)
-           else emp)
-        else
-          let firstLen := cap - head
-          let wrapLen := links.length - firstLen
-          ChainEpochSliceOwn block (bufPtr + BitVec.ofNat 64 (head * 112)) .full
-            (links.take firstLen) ∗
-          ChainEpochSliceOwn block bufPtr .full (links.drop firstLen) ∗
-          (if Dfrac.full = .full then
-             ptsToUninit (bufPtr + BitVec.ofNat 64 (wrapLen * 112)) ((head - wrapLen) * 112) ∗
-             block bufPtr (cap * 112)
-           else emp)) ⊢ ChainEpochOwn block elemPtr .full link ∗ R) ∧
-      (∀ link' : ChainEpoch,
-        (ptsToU64 hdrPtr .full (BitVec.ofNat 64 cap) ∗
-          ptsToU64 (hdrPtr + 8#64) .full bufPtr ∗
-          ptsToU64 (hdrPtr + 0x10#64) .full (BitVec.ofNat 64 head) ∗
-          ptsToU64 (hdrPtr + 0x18#64) .full (BitVec.ofNat 64 links.length) ∗
-          ChainEpochOwn block elemPtr .full link' ∗ R) ⊢
-          VecDequeChainEpochWithCapOwn block hdrPtr .full cap (links.set idx link')) := by
-  obtain ⟨hlt, R, hex, hrep⟩ :=
-    vecDequeAt_focus_nth block hdrPtr bufPtr cap head idx links
-      hhdr_bnd hlen_le hcap_lt63 hhd_lt hbuf_ne hbuf_al hbuf_bnd hget
-  exact ⟨hlt, R, hex, fun link' =>
-    Entails.trans (hrep link') (pack_vecDequeWithCap_of_at block hdrPtr bufPtr cap head _)⟩
-
 /-- Pops the front `ChainEpoch` `e` from `VecDequeAt block hdrPtr bufPtr cap head (e :: rest)`,
 returning its `ChainEpochOwn` at `bufPtr + head * 112` and a wand-free reassembly entailment
 from `ptsToUninit (bufPtr + head * 112) 112` to `VecDequeAt ... head' rest`. -/
@@ -699,15 +635,15 @@ theorem vecDeque_pop_front (block : BitVec 64 → Nat → SepProp)
       subst hrest_nil
       have hhd'_eq : head' = 0 := by dsimp only [head']; simp [hlt1]
       refine ⟨ptsToUninit bufPtr (head * 112) ∗ block bufPtr (cap * 112), ?_, ?_⟩
-      · simp only [hc_ne0, hnw, ite_false, ite_true, ChainEpochSliceOwn, Carbon.sepConj_emp]
+      · simp only [hc_ne0, hnw, ite_false, ite_true, ChainEpochSliceOwn, AtomSep.sepConj_emp]
         rw [show head + [e].length = cap by simp [hhd_cap], Nat.sub_self, Nat.zero_mul,
-          ptsToUninit_zero, Carbon.emp_sepConj]; sep_perm
+          ptsToUninit_zero, AtomSep.emp_sepConj]; sep_perm
       · unfold VecDequeAt; refine Entails.trans ?_ (pure_sepConj_intro_left hphi' Entails.rfl)
         have hnw' : head' + ([] : List ChainEpoch).length ≤ cap := by simp [hhd'_eq]
         simp only [hc_ne0, hnw', ite_false, ite_true]
         rw [hhd'_eq]
         simp only [ChainEpochSliceOwn, List.length_nil, Nat.zero_mul,
-          Nat.add_zero, Nat.sub_zero, BitVec.add_zero, ptsToUninit_zero, Carbon.emp_sepConj]
+          Nat.add_zero, Nat.sub_zero, BitVec.add_zero, ptsToUninit_zero, AtomSep.emp_sepConj]
         have hm := h_merge_slot (Nat.zero_le head)
         simp only [Nat.zero_mul, Nat.sub_zero, BitVec.add_zero, hhd_cap] at hm
         rw [← hm]; sep_perm
@@ -741,11 +677,11 @@ theorem vecDeque_pop_front (block : BitVec 64 → Nat → SepProp)
         block bufPtr (cap * 112), ?_, ?_⟩
       · simp only [hc_ne0, hnw, ite_false, ite_true]
         rw [show cap - head = 1 by omega, show (e :: rest).length - 1 = rest.length by rw [List.length_cons]; omega]
-        simp only [List.take, List.drop, ChainEpochSliceOwn, Carbon.sepConj_emp]; sep_perm
+        simp only [List.take, List.drop, ChainEpochSliceOwn, AtomSep.sepConj_emp]; sep_perm
       · unfold VecDequeAt; refine Entails.trans ?_ (pure_sepConj_intro_left hphi' Entails.rfl)
         simp only [hc_ne0, hnw', ite_false, ite_true]
         rw [hhd'_eq]
-        simp only [Nat.zero_mul, Nat.zero_add, ptsToUninit_zero, BitVec.add_zero, Carbon.emp_sepConj]
+        simp only [Nat.zero_mul, Nat.zero_add, ptsToUninit_zero, BitVec.add_zero, AtomSep.emp_sepConj]
         have hm := h_merge_slot hrest_le_hd; rw [hhd_cap] at hm
         rw [← hm]; sep_perm
 

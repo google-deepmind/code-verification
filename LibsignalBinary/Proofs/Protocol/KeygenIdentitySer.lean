@@ -14,6 +14,7 @@ public import VerifiedLibraries.MuslRust
 public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.KeygenCodecsDefs -- proof-setup: allow-public-import
 import VerifiedLibraries.RustStd
 import LibsignalBinary.Specifications.RecordCodecs.Proto
@@ -66,14 +67,14 @@ namespace LibsignalBinary.Proofs.Protocol.KeygenIdentitySer
 
 open Arm64 (USER_VA_LIMIT leBytes64 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac GName Entails AbiSpec AbiCallOk Reaches
   StackBelow CodeAtomLoaded
   regsOwn emp ptsTo ptsToU64 ptsToUninit
   ptsTo_append ptsTo_uninit_of_full ptsToUninit_add ptsToUninit_zero
   sepExists_intro sepConj_mono pure_sepConj_intro_left bupd_intro
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (
   MuslAllocVmaDepsIfaceAt memcpyUninitSpec memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30
 )
@@ -349,6 +350,7 @@ private theorem malloc_deserHeap0_69_sym_ok {onExit : ProcessOutcome → Prop} {
     (reqCond := (· = 69)) (γ := γ) hplM
     (MallocngDepsIfaceAt.ofMuslAllocVmaDeps muslDeps) hm ?_ ?_ ?_
     (hmeta_guard := fun _ _ _ _ _ _ _ _ _ _ => trivial)
+    (hva_guard := by intros; trivial)
   · intro st pe se r hr1 _ hreq_eq _ hP
     subst hreq_eq
     obtain ⟨hpe, hse⟩ := deserPoolPred_pe_se_floor hP
@@ -380,15 +382,7 @@ private def rdlAllocDeser69Spec (γ : GName) (pl : LinkPlacement)
     ptsToUninit rb'.x0 req ∗ MallocngBlock γ rb'.x0 req ∗
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor (remPhys - 384) (remSlots6400 - 375)
 
-@[local simp] private theorem rdlAllocDeser69Spec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (gid0 ma0 m0 paFloor saFloor req remPhys remSlots6400 : Nat) :
-    (rdlAllocDeser69Spec γ pl gid0 ma0 m0 paFloor saFloor req remPhys remSlots6400).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[local simp] private theorem rdlAllocDeser69Spec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (gid0 ma0 m0 paFloor saFloor req remPhys remSlots6400 : Nat) :
-    (rdlAllocDeser69Spec γ pl gid0 ma0 m0 paFloor saFloor req remPhys remSlots6400).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames rdlAllocDeser69Spec
 
 private theorem rust_alloc_deserHeap0_69_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -439,15 +433,7 @@ private def rustDeallocDeserSpec (γ : GName) (pl : LinkPlacement)
   post := fun _ _ =>
     DeserHeap0 γ pl gid0 ma0 m0 paFloor saFloor remPhys remSlots6400
 
-@[local simp] private theorem rustDeallocDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (ptr : BitVec 64) (req gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) :
-    (rustDeallocDeserSpec γ pl ptr req gid0 ma0 m0 paFloor saFloor remPhys remSlots6400).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[local simp] private theorem rustDeallocDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (ptr : BitVec 64) (req gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) :
-    (rustDeallocDeserSpec γ pl ptr req gid0 ma0 m0 paFloor saFloor remPhys remSlots6400).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames rustDeallocDeserSpec
 
 private theorem rust_dealloc_deserHeap0_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -474,11 +460,11 @@ private theorem len_leBytes64 (w : BitVec 64) : (leBytes64 w).length = 8 := rfl
 
 private theorem leBytes128_lo32 {bs : List (BitVec 8)} (h : bs.length = 32) :
     leBytes128 (word128OfBytesLE bs 0) = bs.take 16 := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega)]; simp
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)]; simp
 
 private theorem leBytes128_hi32 {bs : List (BitVec 8)} (h : bs.length = 32) :
     leBytes128 (word128OfBytesLE bs 16) = bs.drop 16 := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.take_of_length_le (by simp [h])]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.take_of_length_le (by simp [h])]
 
 private theorem leBytes128_pair32 {bs : List (BitVec 8)} (h : bs.length = 32) :
     leBytes128 (word128OfBytesLE bs 0) ++ leBytes128 (word128OfBytesLE bs 16) = bs := by
@@ -629,7 +615,7 @@ private theorem reaches_demote_at {onExit : ProcessOutcome → Prop} {pc : BitVe
   subst hlen
   exact Reaches.mono_pre hperm
     (Reaches.bupd_left (Entails.trans (sepConj_mono (ptsTo_uninit_of_full addr bs) Entails.rfl)
-      (Carbon.bupd_frame_r _ R)) hk)
+      (AtomSep.bupd_frame_r _ R)) hk)
 
 private theorem reaches_demote_u64_at {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P R : SepProp} (addr w : BitVec 64)
@@ -643,15 +629,19 @@ private theorem reaches_demote_u64_at {onExit : ProcessOutcome → Prop} {pc : B
 /-! ## 4. Main `IdentityKeyPair::serialize` Theorems (`C03`) -/
 
 set_option maxHeartbeats 600000 in
-/-- Pooled `IdentityKeyPair::serialize` atom contract on `DeserHeap0` (`C03`). -/
-theorem identity_key_pair_serialize_deser_atom_ok
+/-- Pooled `IdentityKeyPair::serialize` atom contract on `DeserHeap0` (`C03`), taking
+`ProtocolCoreCtx` and `ProtocolCodecsCoreNoTryFromCtx` directly without requiring the 4 `SignalMessage`
+atoms. -/
+theorem identity_key_pair_serialize_deser_of_codecsCore_atom_ok
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
     (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64)) (randPtr : BitVec 64)
     (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
     (hplR : RuntimePlacement pl) (hplP : ProtocolPlacementCore pl) (hplK : ProtocolKeygenPlacement pl)
-    (hctxP : ctx ⊢ ProtocolCarvedCtx pl) (hctxK : ctx ⊢ ProtocolKeygenLoadedCtx pl)
+    (hcore : ctx ⊢ ProtocolCoreCtx pl)
+    (hcodecs : ctx ⊢ LibsignalBinary.Proofs.Protocol.CodecsCoreCtx.ProtocolCodecsCoreNoTryFromCtx pl)
+    (hctxK : ctx ⊢ ProtocolKeygenLoadedCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
     (selfPtr : BitVec 64) (dqSelf : Dfrac) (ik : IdentityKey) (sk : PrivateKey)
@@ -661,8 +651,6 @@ theorem identity_key_pair_serialize_deser_atom_ok
         gid0 ma0 m0 paFloor saFloor remPhys remSlots6400) := by
   have hcode : ctx ⊢ CodeAtomLoaded identityKeyPairSerializeAtom pl :=
     Entails.trans hctxK (by unfold ProtocolKeygenLoadedCtx; sep_cancel)
-  have hcore : ctx ⊢ ProtocolCoreCtx pl := Entails.trans hctxP ProtocolCarvedCtx.toCore
-  have hcodecs : ctx ⊢ ProtocolCodecsCtx pl := Entails.trans hctxP ProtocolCarvedCtx.toCodecs
   have v20 := hplK.no_veneers identityKeyPairSerializeAtom.id 0x20
   have v44 := hplK.no_veneers identityKeyPairSerializeAtom.id 0x44
   have v54 := hplK.no_veneers identityKeyPairSerializeAtom.id 0x54
@@ -1002,6 +990,52 @@ theorem identity_key_pair_serialize_deser_atom_ok
           rw [← hout_eq, hout_len]
           simp only [show ¬(69 = 0) by decide, ↓reduceIte]
           sym_ret
+
+/-- Pooled `IdentityKeyPair::serialize` atom contract on `DeserHeap0` (`C03`). -/
+theorem identity_key_pair_serialize_deser_atom_ok
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64)) (randPtr : BitVec 64)
+    (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
+    (hplR : RuntimePlacement pl) (hplP : ProtocolPlacementCore pl) (hplK : ProtocolKeygenPlacement pl)
+    (hctxP : ctx ⊢ ProtocolCarvedCtx pl) (hctxK : ctx ⊢ ProtocolKeygenLoadedCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
+    (selfPtr : BitVec 64) (dqSelf : Dfrac) (ik : IdentityKey) (sk : PrivateKey)
+    (gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) :
+    AbiCallOk onExit (pl.atomAddr identityKeyPairSerializeAtom.id) ctx
+      (identityKeyPairSerializeDeserSpec γ pl selfPtr dqSelf ik sk
+        gid0 ma0 m0 paFloor saFloor remPhys remSlots6400) :=
+  identity_key_pair_serialize_deser_of_codecsCore_atom_ok hplM muslDeps auxvPtr pairs randPtr rand16
+    secureByte γ hplR hplP hplK (Entails.trans hctxP ProtocolCarvedCtx.toCore)
+    (Entails.trans (Entails.trans hctxP ProtocolCarvedCtx.toCodecs)
+      LibsignalBinary.Proofs.Protocol.CodecsCoreCtx.protocolCodecsCtx_to_coreNoTryFrom)
+    hctxK hrt hm selfPtr dqSelf ik sk gid0 ma0 m0 paFloor saFloor remPhys remSlots6400
+
+/-- Symbol-addressed `IdentityKeyPair::serialize` contract on `DeserHeap0` (`0-sorry` wrapper
+taking `ProtocolCoreCtx` and `ProtocolCodecsCoreNoTryFromCtx` directly). -/
+theorem identity_key_pair_serialize_deser_of_codecsCore_sym_ok
+    {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (hplM : MallocngPlacement pl) (muslDeps : MuslAllocVmaDepsIfaceAt .gib2 onExit pl)
+    (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64)) (randPtr : BitVec 64)
+    (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
+    (hplR : RuntimePlacement pl) (hplP : ProtocolPlacementCore pl) (hplK : ProtocolKeygenPlacement pl)
+    (hcore : ctx ⊢ ProtocolCoreCtx pl)
+    (hcodecs : ctx ⊢ LibsignalBinary.Proofs.Protocol.CodecsCoreCtx.ProtocolCodecsCoreNoTryFromCtx pl)
+    (hctxK : ctx ⊢ ProtocolKeygenLoadedCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl)
+    (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
+    (selfPtr : BitVec 64) (dqSelf : Dfrac) (ik : IdentityKey) (sk : PrivateKey)
+    (gid0 ma0 m0 paFloor saFloor remPhys remSlots6400 : Nat) :
+    AbiCallOk onExit (pl.symAddr identityKeyPairSerializeSym) ctx
+      (identityKeyPairSerializeDeserSpec γ pl selfPtr dqSelf ik sk
+        gid0 ma0 m0 paFloor saFloor remPhys remSlots6400) := by
+  rw [hplK.sym_id_kp_serialize]
+  exact identity_key_pair_serialize_deser_of_codecsCore_atom_ok hplM muslDeps auxvPtr pairs randPtr
+    rand16 secureByte γ hplR hplP hplK hcore hcodecs hctxK hrt hm selfPtr dqSelf ik sk
+    gid0 ma0 m0 paFloor saFloor remPhys remSlots6400
 
 /-- Symbol-addressed `IdentityKeyPair::serialize` contract on `DeserHeap0` (`0-sorry` wrapper). -/
 theorem identity_key_pair_serialize_deser_sym_ok

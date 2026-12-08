@@ -31,50 +31,40 @@ open CryptoVerification.SignalSession
 
 set_option maxRecDepth 8192
 
-theorem takeExact_append :
-    ∀ (xs ys : HwBytes),
+theorem takeExact_append : ∀ (xs ys : HwBytes),
       CryptoVerification.LibsignalSpqrV1.Proto.takeExact xs.length (xs ++ ys) = .ok (xs, ys)
   | [], _ => rfl
   | _ :: xs, ys => by
-    simp [CryptoVerification.LibsignalSpqrV1.Proto.takeExact, takeExact_append xs ys,
-      Bind.bind, Except.bind]
+    simp [CryptoVerification.LibsignalSpqrV1.Proto.takeExact, takeExact_append xs ys, Bind.bind, Except.bind]
 
-theorem mergeBytes_nvEk1152 (after : HwBytes) :
-    CryptoVerification.LibsignalSpqrV1.Proto.mergeBytes .lengthDelimited
+theorem mergeBytes_nvEk1152 (after : HwBytes) : CryptoVerification.LibsignalSpqrV1.Proto.mergeBytes .lengthDelimited
       (0x80#8 :: 0x09#8 :: (nvEk1152 ++ after)) = .ok (nvEk1152, after) := by
-  unfold CryptoVerification.LibsignalSpqrV1.Proto.mergeBytes
-    CryptoVerification.LibsignalSpqrV1.Proto.checkWireType
-  have hvar : CryptoVerification.LibsignalSpqrV1.Proto.decodeVarint
-      (0x80#8 :: 0x09#8 :: (nvEk1152 ++ after)) =
+  unfold CryptoVerification.LibsignalSpqrV1.Proto.mergeBytes CryptoVerification.LibsignalSpqrV1.Proto.checkWireType
+  have hvar : CryptoVerification.LibsignalSpqrV1.Proto.decodeVarint (0x80#8 :: 0x09#8 :: (nvEk1152 ++ after)) =
       .ok (1152#64, nvEk1152 ++ after) := rfl
   rw [hvar]
   dsimp only [Bind.bind, Except.bind]
   rw [show (1152#64 : BitVec 64).toNat = nvEk1152.length from nvEk1152_len.symm]
   exact takeExact_append nvEk1152 after
 
-theorem mergeBytes_nvDk2400 (after : HwBytes) :
-    CryptoVerification.LibsignalSpqrV1.Proto.mergeBytes .lengthDelimited
+theorem mergeBytes_nvDk2400 (after : HwBytes) : CryptoVerification.LibsignalSpqrV1.Proto.mergeBytes .lengthDelimited
       (0xe0#8 :: 0x12#8 :: (nvDk2400 ++ after)) = .ok (nvDk2400, after) := by
-  unfold CryptoVerification.LibsignalSpqrV1.Proto.mergeBytes
-    CryptoVerification.LibsignalSpqrV1.Proto.checkWireType
-  have hvar : CryptoVerification.LibsignalSpqrV1.Proto.decodeVarint
-      (0xe0#8 :: 0x12#8 :: (nvDk2400 ++ after)) =
+  unfold CryptoVerification.LibsignalSpqrV1.Proto.mergeBytes CryptoVerification.LibsignalSpqrV1.Proto.checkWireType
+  have hvar : CryptoVerification.LibsignalSpqrV1.Proto.decodeVarint (0xe0#8 :: 0x12#8 :: (nvDk2400 ++ after)) =
       .ok (2400#64, nvDk2400 ++ after) := rfl
   rw [hvar]
   dsimp only [Bind.bind, Except.bind]
   rw [show (2400#64 : BitVec 64).toNat = nvDk2400.length from nvDk2400_len.symm]
   exact takeExact_append nvDk2400 after
 
-theorem encodeBytesField_nvEk1152 :
-    CryptoVerification.LibsignalSpqrV1.Proto.encodeBytesField 3#32 nvEk1152 =
+theorem encodeBytesField_nvEk1152 : CryptoVerification.LibsignalSpqrV1.Proto.encodeBytesField 3#32 nvEk1152 =
       [0x1a#8, 0x80#8, 0x09#8] ++ nvEk1152 := by
   simp only [CryptoVerification.LibsignalSpqrV1.Proto.encodeBytesField, nvEk1152_isEmpty,
     Bool.false_eq_true, ↓reduceIte, CryptoVerification.LibsignalSpqrV1.Proto.encodeBytesUncond,
     nvEk1152_len]
   rfl
 
-theorem encodeBytesField_nvDk2400 :
-    CryptoVerification.LibsignalSpqrV1.Proto.encodeBytesField 4#32 nvDk2400 =
+theorem encodeBytesField_nvDk2400 : CryptoVerification.LibsignalSpqrV1.Proto.encodeBytesField 4#32 nvDk2400 =
       [0x22#8, 0xe0#8, 0x12#8] ++ nvDk2400 := by
   simp only [CryptoVerification.LibsignalSpqrV1.Proto.encodeBytesField, nvDk2400_isEmpty,
     Bool.false_eq_true, ↓reduceIte, CryptoVerification.LibsignalSpqrV1.Proto.encodeBytesUncond,
@@ -84,20 +74,16 @@ theorem encodeBytesField_nvDk2400 :
 theorem mergeMessage_of_len {M : Type}
     (mergeField : M → BitVec 32 → CryptoVerification.LibsignalSpqrV1.Proto.WireType →
       HwBytes → Nat → Except CryptoVerification.LibsignalSpqrV1.Proto.DecodeErr (M × HwBytes))
-    (m m' : M) (n : Nat) (sub after : HwBytes) (depth' : Nat)
-    (hlen : sub.length = n)
+    (m m' : M) (n : Nat) (sub after : HwBytes) (depth' : Nat) (hlen : sub.length = n)
     (hvar : CryptoVerification.LibsignalSpqrV1.Proto.decodeVarint
-        (CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint (BitVec.ofNat 64 n) ++
-          (sub ++ after)) =
+        (CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint (BitVec.ofNat 64 n) ++ (sub ++ after)) =
       .ok (BitVec.ofNat 64 n, sub ++ after))
-    (hn : (BitVec.ofNat 64 n).toNat = n)
-    (hloop : CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
+    (hn : (BitVec.ofNat 64 n).toNat = n) (hloop : CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
       mergeField n m sub depth' = .ok m') :
     CryptoVerification.LibsignalSpqrV1.Proto.mergeMessage mergeField .lengthDelimited m
       (CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint (BitVec.ofNat 64 n) ++
         (sub ++ after)) (depth' + 1) = .ok (m', after) := by
-  unfold CryptoVerification.LibsignalSpqrV1.Proto.mergeMessage
-    CryptoVerification.LibsignalSpqrV1.Proto.checkWireType
+  unfold CryptoVerification.LibsignalSpqrV1.Proto.mergeMessage CryptoVerification.LibsignalSpqrV1.Proto.checkWireType
   simp only [show (CryptoVerification.LibsignalSpqrV1.Proto.WireType.lengthDelimited !=
       CryptoVerification.LibsignalSpqrV1.Proto.WireType.lengthDelimited) = false from rfl,
     Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind]
@@ -110,13 +96,11 @@ theorem mergeMessage_of_len {M : Type}
 theorem mergeFieldsLoop_step_nil {M : Type}
     (mergeField : M → BitVec 32 → CryptoVerification.LibsignalSpqrV1.Proto.WireType →
       HwBytes → Nat → Except CryptoVerification.LibsignalSpqrV1.Proto.DecodeErr (M × HwBytes))
-    (fuel : Nat) (m m' : M) (tag : BitVec 32)
-    (wt : CryptoVerification.LibsignalSpqrV1.Proto.WireType)
+    (fuel : Nat) (m m' : M) (tag : BitVec 32) (wt : CryptoVerification.LibsignalSpqrV1.Proto.WireType)
     (bs rest : HwBytes) (depth : Nat)
     (hk : CryptoVerification.LibsignalSpqrV1.Proto.decodeKey bs = .ok ((tag, wt), rest))
     (hm : mergeField m tag wt rest depth = .ok (m', [])) :
-    CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop mergeField (fuel + 1) m bs depth =
-      .ok m' := by
+    CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop mergeField (fuel + 1) m bs depth = .ok m' := by
   cases bs with
   | nil => cases hk
   | cons b tl =>
@@ -138,8 +122,7 @@ theorem mergeFieldsLoop_step_nil {M : Type}
 
 @[expose] def nvPeRaw : HwBytes := 0x12#8 :: nvPeBody
 
-@[expose] def nvUcLen : Nat :=
-  (CryptoVerification.LibsignalSpqrV1.Proto.encodeUint64Field 1#32 1#64).length +
+@[expose] def nvUcLen : Nat := (CryptoVerification.LibsignalSpqrV1.Proto.encodeUint64Field 1#32 1#64).length +
   (CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage
     CryptoVerification.LibsignalSpqrV1.ProtoAuthenticator.encodeRaw 2#32
     (some nvAuth0.intoPb)).length +
@@ -150,8 +133,7 @@ theorem mergeFieldsLoop_step_nil {M : Type}
     nvUcLen + (1 + nvPeBody.length)
 
 @[expose] def nvV1Len : Nat :=
-  1 + (CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint (BitVec.ofNat 64 nvKsLen)).length +
-    nvKsLen
+  1 + (CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint (BitVec.ofNat 64 nvKsLen)).length + nvKsLen
 
 @[expose] def nvUcPb : CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.HeaderSent :=
   { epoch := 1#64, auth := some nvAuth0.intoPb, ek := nvEk1152, dk := nvDk2400 }
@@ -162,8 +144,7 @@ theorem mergeFieldsLoop_step_nil {M : Type}
 @[expose] def nvV1Pb : CryptoVerification.LibsignalSpqrV1.V1State :=
   { innerState := some (.keysSampled nvKsPb) }
 
-theorem nvUcRaw_eq :
-    CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.HeaderSent.encodeRaw nvUcPb =
+theorem nvUcRaw_eq : CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.HeaderSent.encodeRaw nvUcPb =
       CryptoVerification.LibsignalSpqrV1.Proto.encodeUint64Field 1#32 1#64 ++
       (CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage
          CryptoVerification.LibsignalSpqrV1.ProtoAuthenticator.encodeRaw 2#32 (some nvAuth0.intoPb) ++
@@ -172,16 +153,13 @@ theorem nvUcRaw_eq :
     encodeBytesField_nvEk1152, encodeBytesField_nvDk2400, List.append_assoc, List.cons_append,
     List.nil_append]
 
-theorem nvUcLen_eq :
-    (CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.HeaderSent.encodeRaw nvUcPb).length =
+theorem nvUcLen_eq : (CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.HeaderSent.encodeRaw nvUcPb).length =
       nvUcLen := by
   rw [nvUcRaw_eq]
-  simp only [List.length_append, List.length_cons, nvEk1152_len, nvDk2400_len,
-    nvUcLen]
+  simp only [List.length_append, List.length_cons, nvEk1152_len, nvDk2400_len, nvUcLen]
   omega
 
-theorem nv_ucLoop :
-    CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
+theorem nv_ucLoop : CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
       CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.HeaderSent.mergeField
       nvUcLen default
       (CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.HeaderSent.encodeRaw nvUcPb) 97 =
@@ -189,8 +167,7 @@ theorem nv_ucLoop :
   have hge : 4 ≤ nvUcLen := by dsimp only [nvUcLen]; omega
   obtain ⟨fu, hfu⟩ : ∃ fu, nvUcLen = fu + 4 := ⟨nvUcLen - 4, by omega⟩
   rw [hfu, nvUcRaw_eq]
-  have hstep12 : ∀ rest,
-      CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
+  have hstep12 : ∀ rest, CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
         CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.HeaderSent.mergeField
         (fu + 4) default
         (CryptoVerification.LibsignalSpqrV1.Proto.encodeUint64Field 1#32 1#64 ++
@@ -213,20 +190,16 @@ theorem nv_ucLoop :
       .ok ((3#32, .lengthDelimited),
            0x80#8 :: 0x09#8 :: (nvEk1152 ++ (0x22#8 :: 0xe0#8 :: 0x12#8 :: nvDk2400))) := rfl
   rw [hk3]
-  dsimp only [Bind.bind, Except.bind,
-    CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.HeaderSent.mergeField]
+  dsimp only [Bind.bind, Except.bind, CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.HeaderSent.mergeField]
   simp only [show (3#32 == (1#32 : BitVec 32)) = false from rfl,
     show (3#32 == (2#32 : BitVec 32)) = false from rfl,
     show (3#32 == (3#32 : BitVec 32)) = true from rfl, Bool.false_eq_true, ↓reduceIte]
   rw [mergeBytes_nvEk1152]
   dsimp only
-  exact mergeFieldsLoop_step_nil
-    CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.HeaderSent.mergeField
+  exact mergeFieldsLoop_step_nil CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.HeaderSent.mergeField
     fu _ nvUcPb 4#32 .lengthDelimited
-    (0x22#8 :: 0xe0#8 :: 0x12#8 :: nvDk2400)
-    (0xe0#8 :: 0x12#8 :: nvDk2400) 97 rfl (by
-      dsimp only [Bind.bind, Except.bind,
-        CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.HeaderSent.mergeField]
+    (0x22#8 :: 0xe0#8 :: 0x12#8 :: nvDk2400) (0xe0#8 :: 0x12#8 :: nvDk2400) 97 rfl (by
+      dsimp only [Bind.bind, Except.bind, CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.HeaderSent.mergeField]
       simp only [show (4#32 == (1#32 : BitVec 32)) = false from rfl,
         show (4#32 == (2#32 : BitVec 32)) = false from rfl,
         show (4#32 == (3#32 : BitVec 32)) = false from rfl,
@@ -236,36 +209,30 @@ theorem nv_ucLoop :
       rw [hd0, mergeBytes_nvDk2400 []]
       rfl)
 
-theorem nvKsRaw_eq :
-    CryptoVerification.LibsignalSpqrV1.V1State.Chunked.KeysSampled.encodeRaw nvKsPb =
+theorem nvKsRaw_eq : CryptoVerification.LibsignalSpqrV1.V1State.Chunked.KeysSampled.encodeRaw nvKsPb =
       0x0a#8 :: (CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint (BitVec.ofNat 64 nvUcLen) ++
-        (CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.HeaderSent.encodeRaw nvUcPb ++
-          nvPeRaw)) := by
+        (CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.HeaderSent.encodeRaw nvUcPb ++ nvPeRaw)) := by
   simp only [CryptoVerification.LibsignalSpqrV1.V1State.Chunked.KeysSampled.encodeRaw, nvKsPb,
     CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage,
     CryptoVerification.LibsignalSpqrV1.Proto.encodeMessage, nvUcLen_eq, nvPeRaw, nvPeBody]
   rfl
 
-theorem nvKsLen_eq :
-    (CryptoVerification.LibsignalSpqrV1.V1State.Chunked.KeysSampled.encodeRaw nvKsPb).length =
+theorem nvKsLen_eq : (CryptoVerification.LibsignalSpqrV1.V1State.Chunked.KeysSampled.encodeRaw nvKsPb).length =
       nvKsLen := by
   rw [nvKsRaw_eq]
   simp only [List.length_cons, List.length_append, nvUcLen_eq, nvPeRaw, nvKsLen]
   omega
 
-theorem nv_peMerge :
-    CryptoVerification.LibsignalSpqrV1.Proto.mergeOptMessage
+theorem nv_peMerge : CryptoVerification.LibsignalSpqrV1.Proto.mergeOptMessage
       CryptoVerification.LibsignalSpqrV1.PolynomialEncoder.mergeField
       .lengthDelimited none nvPeBody 98 = .ok (some nvPePb, []) := rfl
 
-theorem nv_ksLoop :
-    CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
+theorem nv_ksLoop : CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
       CryptoVerification.LibsignalSpqrV1.V1State.Chunked.KeysSampled.mergeField
       nvKsLen default
       (CryptoVerification.LibsignalSpqrV1.V1State.Chunked.KeysSampled.encodeRaw nvKsPb) 98 =
     .ok nvKsPb := by
-  have hUcVar : ∀ after,
-      CryptoVerification.LibsignalSpqrV1.Proto.decodeVarint
+  have hUcVar : ∀ after, CryptoVerification.LibsignalSpqrV1.Proto.decodeVarint
         (CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint (BitVec.ofNat 64 nvUcLen) ++ after) =
       .ok (BitVec.ofNat 64 nvUcLen, after) := fun _ => rfl
   have hUcNat : (BitVec.ofNat 64 nvUcLen).toNat = nvUcLen := rfl
@@ -286,23 +253,19 @@ theorem nv_ksLoop :
     CryptoVerification.LibsignalSpqrV1.V1State.Chunked.KeysSampled.mergeField,
     CryptoVerification.LibsignalSpqrV1.Proto.mergeOptMessage]
   simp only [beq_self_eq_true, ↓reduceIte]
-  rw [mergeMessage_of_len
-    CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.HeaderSent.mergeField
+  rw [mergeMessage_of_len CryptoVerification.LibsignalSpqrV1.V1State.Unchunked.HeaderSent.mergeField
     default nvUcPb nvUcLen _ nvPeRaw 97 nvUcLen_eq (hUcVar _) hUcNat nv_ucLoop]
   dsimp only
-  exact mergeFieldsLoop_step_nil
-    CryptoVerification.LibsignalSpqrV1.V1State.Chunked.KeysSampled.mergeField
+  exact mergeFieldsLoop_step_nil CryptoVerification.LibsignalSpqrV1.V1State.Chunked.KeysSampled.mergeField
     f2 { uc := some nvUcPb, sendingHdr := none } nvKsPb 2#32 .lengthDelimited nvPeRaw nvPeBody 98
     rfl (by
-      dsimp only [Bind.bind, Except.bind,
-        CryptoVerification.LibsignalSpqrV1.V1State.Chunked.KeysSampled.mergeField]
+      dsimp only [Bind.bind, Except.bind, CryptoVerification.LibsignalSpqrV1.V1State.Chunked.KeysSampled.mergeField]
       simp only [show (2#32 == (1#32 : BitVec 32)) = false from rfl,
         show (2#32 == (2#32 : BitVec 32)) = true from rfl, Bool.false_eq_true, ↓reduceIte,
         nv_peMerge]
       rfl)
 
-theorem nvV1Raw_eq :
-    CryptoVerification.LibsignalSpqrV1.V1State.encodeRaw nvV1Pb =
+theorem nvV1Raw_eq : CryptoVerification.LibsignalSpqrV1.V1State.encodeRaw nvV1Pb =
       0x12#8 :: (CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint (BitVec.ofNat 64 nvKsLen) ++
         (CryptoVerification.LibsignalSpqrV1.V1State.Chunked.KeysSampled.encodeRaw nvKsPb ++ [])) := by
   rw [List.append_nil]
@@ -311,18 +274,15 @@ theorem nvV1Raw_eq :
     CryptoVerification.LibsignalSpqrV1.Proto.encodeMessage, nvKsLen_eq]
   rfl
 
-theorem nvV1Len_eq :
-    (CryptoVerification.LibsignalSpqrV1.V1State.encodeRaw nvV1Pb).length = nvV1Len := by
+theorem nvV1Len_eq : (CryptoVerification.LibsignalSpqrV1.V1State.encodeRaw nvV1Pb).length = nvV1Len := by
   rw [nvV1Raw_eq, List.append_nil]
   simp only [List.length_cons, List.length_append, nvKsLen_eq, nvV1Len]
   omega
 
-theorem nv_v1Loop :
-    CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
+theorem nv_v1Loop : CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
       CryptoVerification.LibsignalSpqrV1.V1State.mergeField nvV1Len default
       (CryptoVerification.LibsignalSpqrV1.V1State.encodeRaw nvV1Pb) 99 = .ok nvV1Pb := by
-  have hV1Var : ∀ after,
-      CryptoVerification.LibsignalSpqrV1.Proto.decodeVarint
+  have hV1Var : ∀ after, CryptoVerification.LibsignalSpqrV1.Proto.decodeVarint
         (CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint (BitVec.ofNat 64 nvKsLen) ++ after) =
       .ok (BitVec.ofNat 64 nvKsLen, after) := fun _ => rfl
   have hKsNat : (BitVec.ofNat 64 nvKsLen).toNat = nvKsLen := rfl
@@ -339,20 +299,17 @@ theorem nv_v1Loop :
       simp only [show ((2#32 : BitVec 32) ≥ 1#32 && (2#32 : BitVec 32) ≤ 11#32) = true from rfl,
         show (2#32 == (1#32 : BitVec 32)) = false from rfl,
         show (2#32 == (2#32 : BitVec 32)) = true from rfl, Bool.false_eq_true, ↓reduceIte]
-      rw [mergeMessage_of_len
-        CryptoVerification.LibsignalSpqrV1.V1State.Chunked.KeysSampled.mergeField
+      rw [mergeMessage_of_len CryptoVerification.LibsignalSpqrV1.V1State.Chunked.KeysSampled.mergeField
         default nvKsPb nvKsLen _ [] 98 nvKsLen_eq (hV1Var _) hKsNat nv_ksLoop]
       rfl)
 
-theorem nv_decode_nvPbA1 :
-    CryptoVerification.LibsignalSpqrV1.decodeState
+theorem nv_decode_nvPbA1 : CryptoVerification.LibsignalSpqrV1.decodeState
       (CryptoVerification.LibsignalSpqrV1.spqrDeps nvCrypto.F nvMlKem) nvPqA1 = .ok nvPbA1 := by
   let vnChRaw := CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage
       CryptoVerification.LibsignalSpqrV1.VersionNegotiationPB.encodeRaw 1#32 (some nvVnA) ++
     CryptoVerification.LibsignalSpqrV1.Proto.encodeOptMessage
       CryptoVerification.LibsignalSpqrV1.ChainPB.encodeRaw 2#32 (some nvChA1Key.1.intoPb)
-  let innerRaw := 0x1a#8 ::
-    (CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint (BitVec.ofNat 64 nvV1Len) ++
+  let innerRaw := 0x1a#8 :: (CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint (BitVec.ofNat 64 nvV1Len) ++
       (CryptoVerification.LibsignalSpqrV1.V1State.encodeRaw nvV1Pb ++ []))
   have hPbEq : nvPbA1 = { inner := some nvV1Pb, versionNegotiation := some nvVnA,
                           chain := some nvChA1Key.1.intoPb } := rfl
@@ -366,8 +323,7 @@ theorem nv_decode_nvPbA1 :
       CryptoVerification.LibsignalSpqrV1.PqRatchetState.encodeRaw,
       CryptoVerification.LibsignalSpqrV1.PqRatchetState.Inner.encode,
       CryptoVerification.LibsignalSpqrV1.Proto.encodeMessage, vnChRaw, innerRaw]
-    have hkey3 : CryptoVerification.LibsignalSpqrV1.Proto.encodeKey 3#32 .lengthDelimited =
-        [0x1a#8] := rfl
+    have hkey3 : CryptoVerification.LibsignalSpqrV1.Proto.encodeKey 3#32 .lengthDelimited = [0x1a#8] := rfl
     rw [hkey3, nvV1Len_eq]
     simp only [List.append_nil, List.nil_append, List.cons_append, List.append_assoc]
   have hPqNe : nvPqA1.isEmpty = false := by
@@ -386,8 +342,7 @@ theorem nv_decode_nvPbA1 :
     obtain ⟨f3, hf3⟩ : ∃ f3, (vnChRaw ++ innerRaw).length = f3 + 3 :=
       ⟨(vnChRaw ++ innerRaw).length - 3, by omega⟩
     rw [hf3]
-    have hstepVnCh : ∀ rest,
-        CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
+    have hstepVnCh : ∀ rest, CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
           CryptoVerification.LibsignalSpqrV1.PqRatchetState.mergeField (f3 + 3) default
           (vnChRaw ++ rest) 100 =
         CryptoVerification.LibsignalSpqrV1.Proto.mergeFieldsLoop
@@ -395,19 +350,16 @@ theorem nv_decode_nvPbA1 :
           { versionNegotiation := some nvVnA, chain := some nvChA1Key.1.intoPb, inner := none }
           rest 100 := fun _ => rfl
     rw [hstepVnCh]
-    have hV1VarOuter : ∀ after,
-        CryptoVerification.LibsignalSpqrV1.Proto.decodeVarint
+    have hV1VarOuter : ∀ after, CryptoVerification.LibsignalSpqrV1.Proto.decodeVarint
           (CryptoVerification.LibsignalSpqrV1.Proto.encodeVarint (BitVec.ofNat 64 nvV1Len) ++ after) =
         .ok (BitVec.ofNat 64 nvV1Len, after) := fun _ => rfl
     have hV1Nat : (BitVec.ofNat 64 nvV1Len).toNat = nvV1Len := rfl
-    exact mergeFieldsLoop_step_nil
-      CryptoVerification.LibsignalSpqrV1.PqRatchetState.mergeField f3
+    exact mergeFieldsLoop_step_nil CryptoVerification.LibsignalSpqrV1.PqRatchetState.mergeField f3
       { versionNegotiation := some nvVnA, chain := some nvChA1Key.1.intoPb, inner := none }
       { versionNegotiation := some nvVnA, chain := some nvChA1Key.1.intoPb,
         inner := some (.v1 nvV1Pb) }
       3#32 .lengthDelimited innerRaw _ 100 rfl (by
-        dsimp only [Bind.bind, Except.bind,
-          CryptoVerification.LibsignalSpqrV1.PqRatchetState.mergeField,
+        dsimp only [Bind.bind, Except.bind, CryptoVerification.LibsignalSpqrV1.PqRatchetState.mergeField,
           CryptoVerification.LibsignalSpqrV1.PqRatchetState.Inner.merge]
         simp only [show (3#32 == (1#32 : BitVec 32)) = false from rfl,
           show (3#32 == (2#32 : BitVec 32)) = false from rfl,
@@ -417,8 +369,7 @@ theorem nv_decode_nvPbA1 :
   unfold CryptoVerification.LibsignalSpqrV1.decodeState
   rw [hPqNe]
   simp only [Bool.false_eq_true, ↓reduceIte]
-  dsimp only [CryptoVerification.LibsignalSpqrV1.spqrDeps,
-    CryptoVerification.LibsignalSpqrV1.Proto.decodeState,
+  dsimp only [CryptoVerification.LibsignalSpqrV1.spqrDeps, CryptoVerification.LibsignalSpqrV1.Proto.decodeState,
     CryptoVerification.LibsignalSpqrV1.PqRatchetState.decode,
     CryptoVerification.LibsignalSpqrV1.Proto.decodeTopLevelMessage,
     CryptoVerification.LibsignalSpqrV1.Proto.mergeTopLevelMessage,

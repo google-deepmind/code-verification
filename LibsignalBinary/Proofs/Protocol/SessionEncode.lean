@@ -14,6 +14,8 @@ public import VerifiedLibraries.Mallocng
 public import GeneratedLean.ProtocolAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.RatchetCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsProstSpecs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.SessionEncode1 -- proof-setup: allow-public-import
@@ -24,10 +26,7 @@ public import LibsignalBinary.Proofs.Protocol.SessionEncode5a -- proof-setup: al
 public import LibsignalBinary.Proofs.Protocol.SessionClone -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.AllocGrow -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.SessionEncode5b -- proof-setup: allow-public-import
-import LibsignalBinary.Proofs.Protocol.SessionClone0
-import LibsignalBinary.Proofs.Protocol.SessionEncode5c
-import LibsignalBinary.Proofs.Protocol.SessionEncode5d
-import LibsignalBinary.Proofs.Protocol.SessionEncode5e
+import LibsignalBinary.Proofs.Protocol.SessionEncode5VDec
 
 /-!
 # Session Protobuf Encoding & `SessionRecord::serialize` (`Protocol.SessionEncode`)
@@ -58,19 +57,20 @@ namespace LibsignalBinary.Proofs.Protocol.SessionEncode
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
-  SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk MachineRegs Reaches
-  CalleeSavedPreserved StackBelow CodeAtomLoaded
-  regsOwn emp ptsTo ptsToUninit
-  sepExists sepExists_intro sepExists_sepConj_left
-  emp_sepConj sepConj_mono_right
+open AtomSep (
+  SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk
+  ptsToUninit sepExists_intro sepConj_mono_right
   pure_sepConj_intro_left pure_sepConj_elim_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.Placement (
-  ProtocolPlacementCore ProtocolAllocDropCtx ProtocolCodecsCtx ProtocolSessionCtx
+  ProtocolPlacementCore ProtocolAllocDropCtx ProtocolSessionCoreCtx
+)
+open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (ProtocolCodecsCoreNoTryFromCtx)
+open LibsignalBinary.Proofs.Protocol.RatchetCoreCtx (
+  ProtocolSessionSerializeCtx ProtocolSessionSerializeCoreCtx protocolSessionSerializeCtx_to_core
 )
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
   RustVecU8Own ProtoSessionData SessionRecordRawOwn ResultNeg2AnyErrOwn
@@ -78,9 +78,6 @@ open LibsignalBinary.Proofs.Protocol.DefsLayout (
 open LibsignalBinary.Proofs.Protocol.CodecsProstSpecs (ProtocolProstPrimitives)
 open LibsignalBinary.Proofs.Protocol.AllocGrow (
   vecVecU8ClonePhysCost vecVecU8CloneSlotsCost
-)
-open LibsignalBinary.Proofs.Protocol.SessionClone0 (
-  pure_eq_emp simdCsEq_refl simdCsEq_upd simdCsEq_v8_15
 )
 open LibsignalBinary.Proofs.Protocol.SessionClone (
   sessionStructureCloneAtom sessionStructureCloneCostSpec session_structure_clone_atom_ok
@@ -94,12 +91,8 @@ open LibsignalBinary.Proofs.Protocol.SessionEncode5a (
   sessionRecordSerializePhysCost sessionRecordSerializeSlotsCost
   sessionRecordSerializeStackNeed
 )
-open LibsignalBinary.Proofs.Protocol.SessionEncode5b (optSessCost sr_clone_prologue_gen)
-open LibsignalBinary.Proofs.Protocol.SessionEncode5c (
-  VecVecU8Open rustVecVecU8Own_to_open sr_total_len_stage
-)
-open LibsignalBinary.Proofs.Protocol.SessionEncode5d (sr_sret_and_drop_stage)
-open LibsignalBinary.Proofs.Protocol.SessionEncode5e (sr_alloc_and_encode_stage)
+open LibsignalBinary.Proofs.Protocol.SessionEncode5b (optSessCost)
+open LibsignalBinary.Proofs.Protocol.SessionEncode5VDec (session_record_serialize_exact_gen_vdec_ok)
 
 /-! ## 1. Re-Exports for `P034`, `P030`, & `P060` -/
 
@@ -142,28 +135,14 @@ export LibsignalBinary.Proofs.Protocol.SessionEncode5a (
     m.Heap (physAvail - sessionRecordSerializePhysCost prev curr)
       (slotsAvail - sessionRecordSerializeSlotsCost prev curr)
 
-theorem sessionRecordSerializeExactSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl)
-    (sretPtr recPtr : BitVec 64) (dq : Dfrac) (prev : List (List (BitVec 8)))
-    (curr : Option ProtoSessionData) (pa sa : Nat) :
-    (sessionRecordSerializeExactSpec m sretPtr recPtr dq prev curr pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem sessionRecordSerializeExactSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl)
-    (sretPtr recPtr : BitVec 64) (dq : Dfrac) (prev : List (List (BitVec 8)))
-    (curr : Option ProtoSessionData) (pa sa : Nat) :
-    (sessionRecordSerializeExactSpec m sretPtr recPtr dq prev curr pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- Parametric exact-cost `AbiSpec` for `SessionRecord::serialize` parameterized on the
 `SessionStructure::clone` cost model `(ssPhys, ssSlots)`. -/
 @[expose] def sessionRecordSerializeCostSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (ssPhys ssSlots : ProtoSessionData → Nat)
     (sretPtr recPtr : BitVec 64) (dqRec : Dfrac)
     (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData)
-    (physAvail slotsAvail : Nat) : AbiSpec where
-  stackNeed := sessionRecordSerializeStackNeed m
+    (physAvail slotsAvail : Nat) (chainStack : Nat := 208) : AbiSpec where
+  stackNeed := sessionRecordSerializeStackNeed m chainStack
   pre := fun rb =>
     ⌜rb.x8 = sretPtr ∧ rb.x0 = recPtr ∧ sretPtr.toNat + 48 ≤ 2 ^ 64 ∧
       SessionRecordSerializeBounded prev curr ∧
@@ -182,141 +161,29 @@ theorem sessionRecordSerializeExactSpec_frameX30 {onExit : ProcessOutcome → Pr
       (slotsAvail - (optSessCost ssSlots curr + vecVecU8CloneSlotsCost prev +
         outVecSlotsCost (encodeRecordStructure prev curr).length))
 
-set_option maxHeartbeats 350000 in
 theorem session_record_serialize_exact_gen_atom_ok {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {chainStack : Nat}
     (m : MallocngIface onExit pl) (ssPhys ssSlots : ProtoSessionData → Nat)
     (sretPtr recPtr : BitVec 64) (dqRec : Dfrac)
     (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData)
     (physAvail slotsAvail : Nat)
     (hpl : ProtocolPlacementCore pl)
     (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
+    (hser : ctx ⊢ ProtocolSessionSerializeCoreCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (hext : ProtocolProstPrimitives onExit pl ctx m)
     (hssClone : ∀ (sretPtr srcPtr : BitVec 64) (sd : ProtoSessionData) (pa sa : Nat),
       AbiCallOk onExit (pl.atomAddr sessionStructureCloneAtom.id) ctx
         (sessionStructureCloneCostSpec m.Heap m.Block m.Block ssPhys ssSlots
-          sretPtr srcPtr dqRec sd pa sa m.mallocStackNeed)) :
+          sretPtr srcPtr dqRec sd pa sa m.mallocStackNeed chainStack))
+    (hcs_ge : 208 ≤ chainStack := by decide) :
     AbiCallOk onExit (pl.atomAddr sessionRecordSerializeAtom.id) ctx
       (sessionRecordSerializeCostSpec m ssPhys ssSlots sretPtr recPtr dqRec prev curr
-        physAvail slotsAvail) := by
-  have hcode : ctx ⊢ CodeAtomLoaded sessionRecordSerializeAtom pl :=
-    Entails.trans hsess (by unfold ProtocolSessionCtx; sep_cancel)
-  apply AbiCallOk.of_exact_stack
-  intro rb0 hsp0
-  dsimp only [sessionRecordSerializeCostSpec]
-  refine Reaches.mono_pre
-    (P' := ⌜rb0.x8 = sretPtr ∧ rb0.x0 = recPtr ∧ sretPtr.toNat + 48 ≤ 2 ^ 64 ∧
-      SessionRecordSerializeBounded prev curr ∧
-      optSessCost ssPhys curr + vecVecU8ClonePhysCost prev +
-        outVecPhysCost (encodeRecordStructure prev curr).length ≤ physAvail ∧
-      optSessCost ssSlots curr + vecVecU8CloneSlotsCost prev +
-        outVecSlotsCost (encodeRecordStructure prev curr).length ≤ slotsAvail⌝ ∗
-      (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp (sessionRecordSerializeStackNeed m) ∗
-       ptsToUninit sretPtr 48 ∗
-       SessionRecordRawOwn m.Block recPtr dqRec prev curr ∗
-       m.Heap physAvail slotsAvail))
-    (by sep_perm)
-    (Reaches.pure_left fun ⟨hx8, hx0, hsret48, hbnd, hpa, hsa⟩ => ?_)
-  let stSub := 656 + Nat.max m.mallocStackNeed m.freeStackNeed
-  have hm_le : m.mallocStackNeed ≤ Nat.max m.mallocStackNeed m.freeStackNeed :=
-    Nat.le_max_left _ _
-  have hf_le : m.freeStackNeed ≤ Nat.max m.mallocStackNeed m.freeStackNeed :=
-    Nat.le_max_right _ _
-  rw [show sessionRecordSerializeStackNeed m = 800 + stSub by
-    dsimp only [sessionRecordSerializeStackNeed, stSub]; omega]
-  sym_stack_alloc 800
-  let spF := rb0.sp - 800#64
-  have hsp_al : spF.toNat % 16 = 0 := by
-    dsimp only [spF]
-    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hsp_bound)]
-    change (rb0.sp.toNat - 800) % 16 = 0
-    omega
-  have hsp_bnd : spF.toNat + 704 ≤ 2 ^ 64 := by
-    have hlt := rb0.sp.isLt
-    dsimp only [spF]
-    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hsp_bound)]
-    change (rb0.sp.toNat - 800) + 704 ≤ 2 ^ 64
-    omega
-  have hrb0 : rb0 = { rb0 with x0 := recPtr, x8 := sretPtr } := by
-    cases rb0; dsimp only at *; rw [hx0, hx8]
-  conv => arg 3; rw [hrb0]
-  sym_steps to 0x20
-  sym_bind_regs rbA
-  let spGpr := rb0.sp - 96#64
-  let SavedStack : SepProp :=
-    ptsTo spGpr .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-    ptsTo (spGpr + 16#64) .full (leBytes64 rb0.x28 ++ leBytes64 rb0.x27) ∗
-    ptsTo (spGpr + 32#64) .full (leBytes64 rb0.x26 ++ leBytes64 rb0.x25) ∗
-    ptsTo (spGpr + 48#64) .full (leBytes64 rb0.x24 ++ leBytes64 rb0.x23) ∗
-    ptsTo (spGpr + 64#64) .full (leBytes64 rb0.x22 ++ leBytes64 rb0.x21) ∗
-    ptsTo (spGpr + 80#64) .full (leBytes64 rb0.x20 ++ leBytes64 rb0.x19)
-  have hx29_spF : rbA.x29 = spF + 0x2c0#64 := by dsimp only [rbA, spF]; bv_omega
-  have hsp_spF : rbA.sp = spF := by dsimp only [rbA, spF]; bv_omega
-  -- Stage 1 (`+0x020..+0x084`): clone `curr` & `prev`
-  refine Reaches.mono_pre
-    (by dsimp only [SavedStack, spGpr, spF]; simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_frame) <|
-    sr_clone_prologue_gen m ssPhys ssSlots physAvail slotsAvail stSub hpl hcode halloc hrt hm
-      spF sretPtr recPtr dqRec prev curr hssClone hbnd (by omega) (by omega) hsp_bnd hsp_al
-      (by dsimp only [stSub]; omega)
-      rb0 rbA (ptsToUninit sretPtr 48 ∗ SavedStack) _
-      hsp_spF hx29_spF rfl rfl (simdCsEq_upd (simdCsEq_refl rb0) rfl)
-      fun rb1 x23v hsp1 h291 h191 h231 h241 hx23_opt hsimd1 => ?_
-  let pa1 := physAvail - optSessCost ssPhys curr - vecVecU8ClonePhysCost prev
-  let sa1 := slotsAvail - optSessCost ssSlots curr - vecVecU8CloneSlotsCost prev
-  -- Open `RustVecVecU8Own m.Block spF .full prev`
-  sep_rw [rustVecVecU8Own_to_open m.Block spF prev]
-  refine Reaches.mono_pre
-    (P' := (∃ₛ pCap : Nat, ∃ₛ pBuf : BitVec 64, VecVecU8Open m.Block spF pBuf pCap prev) ∗ _)
-    (by sep_frame; exact Entails.rfl) ?_
-  rw [sepExists_sepConj_left]; refine Reaches.exists_left fun pCap => ?_
-  rw [sepExists_sepConj_left]; refine Reaches.exists_left fun pBuf => ?_
-  -- Stage 2 (`+0x084..+0x128`): `RecordStructure::encoded_len`
-  refine Reaches.mono_pre (by sep_frame) <|
-    sr_total_len_stage m.Block stSub hpl hcode hsess spF sretPtr pBuf x23v pCap
-      prev curr hbnd hsp_al (by dsimp only [stSub]; omega)
-      rb0 rb1
-      (ptsToUninit (spF + 0x170#64) 336 ∗
-       SessionRecordRawOwn m.Block recPtr dqRec prev curr ∗
-       m.Heap pa1 sa1 ∗ ptsToUninit sretPtr 48 ∗ SavedStack) _
-      hsp1 h291 h191 h231 h241 hx23_opt hsimd1
-      fun rb2 hsp2 h292 h192 h202 h222 h232 h242 h252 hsimd2 => ?_
-  -- Stage 3 (`+0x128..+0x2b4`): allocate output `Vec<u8>` & encode `curr` + `prev`
-  refine Reaches.mono_pre (by sep_frame) <|
-    sr_alloc_and_encode_stage m pa1 sa1 stSub hpl hcode hcodecs hsess hrt hm hext
-      spF sretPtr pBuf x23v pCap prev curr hbnd
-      (by dsimp only [pa1]; omega) (by dsimp only [sa1]; omega)
-      hsp_bnd hsp_al (by dsimp only [stSub]; omega)
-      rb0 rb2
-      (SessionRecordRawOwn m.Block recPtr dqRec prev curr ∗
-       ptsToUninit sretPtr 48 ∗ SavedStack) _
-      hsp2 h292 h192 h202 h222 h232 h242 h252 hx23_opt hsimd2
-      fun rb3 hsp3 h293 h193 h233 h243 hsimd3 => ?_
-  let pa2 := pa1 - outVecPhysCost (encodeRecordStructure prev curr).length
-  let sa2 := sa1 - outVecSlotsCost (encodeRecordStructure prev curr).length
-  have hpa2 : pa2 = physAvail - (optSessCost ssPhys curr + vecVecU8ClonePhysCost prev +
-      outVecPhysCost (encodeRecordStructure prev curr).length) := by
-    dsimp only [pa2, pa1]; omega
-  have hsa2 : sa2 = slotsAvail - (optSessCost ssSlots curr + vecVecU8CloneSlotsCost prev +
-      outVecSlotsCost (encodeRecordStructure prev curr).length) := by
-    dsimp only [sa2, sa1]; omega
-  -- Stage 4 (`+0x2b4..+0x32c`): write `Ok(vec)` to `sretPtr` & drop cloned `curr` + `prev`
-  refine Reaches.mono_pre (by sep_frame) <|
-    sr_sret_and_drop_stage m pa2 sa2 stSub hpl hcode halloc hrt hm
-      spF sretPtr pBuf x23v pCap prev curr hsret48 hsp_bnd hsp_al
-      (by dsimp only [stSub]; omega)
-      rb0 rb3 (SessionRecordRawOwn m.Block recPtr dqRec prev curr ∗ SavedStack) _
-      hsp3 h293 h193 h233 h243 hx23_opt hsimd3
-      fun rbEnd hspE h29E hsimdE => ?_
-  -- Epilogue (`+0x32c..+0x348`)
-  obtain ⟨_, _, _, _, _, _, _, _⟩ := simdCsEq_v8_15 hsimdE
-  have hrbE : rbEnd = { rbEnd with sp := spF, x29 := spF + 0x2c0#64 } := by
-    cases rbEnd; dsimp only at *; rw [hspE, h29E]
-  rw [hrbE, hpa2, hsa2]
-  dsimp only [SavedStack, spGpr, spF, stSub]
-  sym_steps; sym_stack_free; sym_ret
+        physAvail slotsAvail chainStack) :=
+  session_record_serialize_exact_gen_vdec_ok m ssPhys ssSlots sretPtr recPtr dqRec prev curr
+    physAvail slotsAvail hpl halloc hcodecs hsess hser hrt hm hext hssClone hcs_ge
 
 theorem session_record_serialize_exact_atom_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -326,8 +193,9 @@ theorem session_record_serialize_exact_atom_ok {onExit : ProcessOutcome → Prop
     (physAvail slotsAvail : Nat)
     (hpl : ProtocolPlacementCore pl)
     (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
+    (hser : ctx ⊢ ProtocolSessionSerializeCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (hext : ProtocolProstPrimitives onExit pl ctx m) :
     AbiCallOk onExit (pl.atomAddr sessionRecordSerializeAtom.id) ctx
@@ -336,10 +204,11 @@ theorem session_record_serialize_exact_atom_ok {onExit : ProcessOutcome → Prop
     cases curr <;> rfl
   have heqS : optSessCost SessionClone0.sessionStructureCloneSlotsCost curr = optSessionCloneSlotsCost curr := by
     cases curr <;> rfl
-  have h := session_record_serialize_exact_gen_atom_ok m
+  have h := session_record_serialize_exact_gen_atom_ok (chainStack := 208) m
     SessionClone0.sessionStructureClonePhysCost SessionClone0.sessionStructureCloneSlotsCost
-    sretPtr recPtr dqRec prev curr physAvail slotsAvail hpl halloc hcodecs hsess hrt hm hext
-    (fun sret src sd pa sa => session_structure_clone_atom_ok m m.Block sret src dqRec sd pa sa hpl hsess hrt hm)
+    sretPtr recPtr dqRec prev curr physAvail slotsAvail hpl halloc hcodecs hsess
+    (Entails.trans hser protocolSessionSerializeCtx_to_core) hrt hm hext
+    (fun sret src sd pa sa => session_structure_clone_atom_ok m m.Block sret src dqRec sd pa sa hpl hser hrt hm)
   have hspec : sessionRecordSerializeCostSpec m
       SessionClone0.sessionStructureClonePhysCost SessionClone0.sessionStructureCloneSlotsCost
       sretPtr recPtr dqRec prev curr physAvail slotsAvail =
@@ -357,15 +226,16 @@ theorem session_record_serialize_exact_sym_ok {onExit : ProcessOutcome → Prop}
     (physAvail slotsAvail : Nat)
     (hpl : ProtocolPlacementCore pl)
     (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
+    (hser : ctx ⊢ ProtocolSessionSerializeCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (hext : ProtocolProstPrimitives onExit pl ctx m) :
     AbiCallOk onExit (pl.symAddr sessionRecordSerializeSym) ctx
       (sessionRecordSerializeExactSpec m sretPtr recPtr dqRec prev curr physAvail slotsAvail) := by
   rw [sessionRecordSerializeSym, hpl.sym_34]
   exact session_record_serialize_exact_atom_ok m sretPtr recPtr dqRec prev curr
-    physAvail slotsAvail hpl halloc hcodecs hsess hrt hm hext
+    physAvail slotsAvail hpl halloc hcodecs hsess hser hrt hm hext
 
 /-! ## 3. Budget-Parameterized `(physNeed, slotsNeed, stackNeed)` Contract (`[EXTDEPS-CONTRACT-SYNC-2+3]`) -/
 
@@ -392,25 +262,9 @@ heap (`physAvail - physNeed ≤ pa ∧ slotsAvail - slotsNeed ≤ sa`). -/
       SessionRecordRawOwn m.Block recPtr dqRec prev curr ∗
       m.Heap pa sa
 
-theorem sessionRecordSerializeBudgetSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl)
-    (enc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8)))
-    (pn sn stn : Nat) (sretPtr recPtr : BitVec 64) (dq : Dfrac)
-    (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData) (pa sa : Nat) :
-    (sessionRecordSerializeBudgetSpec m enc pn sn stn sretPtr recPtr dq prev curr pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem sessionRecordSerializeBudgetSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl)
-    (enc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8)))
-    (pn sn stn : Nat) (sretPtr recPtr : BitVec 64) (dq : Dfrac)
-    (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData) (pa sa : Nat) :
-    (sessionRecordSerializeBudgetSpec m enc pn sn stn sretPtr recPtr dq prev curr pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 theorem sessionRecordSerializeStackNeed_le_max {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (base : Nat) (hbase : 1456 ≤ base) :
-    sessionRecordSerializeStackNeed m ≤
+    (m : MallocngIface onExit pl) (base : Nat) {chainStack : Nat} (hbase : 1248 + chainStack ≤ base) :
+    sessionRecordSerializeStackNeed m chainStack ≤
       base + Nat.max 64 (Nat.max m.mallocStackNeed (Nat.max m.reallocStackNeed m.freeStackNeed)) := by
   have h1 : m.mallocStackNeed ≤ Nat.max m.mallocStackNeed (Nat.max m.reallocStackNeed m.freeStackNeed) :=
     Nat.le_max_left _ _
@@ -427,15 +281,15 @@ theorem session_record_serialize_budget_of_cost_ok {onExit : ProcessOutcome → 
     {physNeed slotsNeed stackNeed : Nat}
     {sretPtr recPtr : BitVec 64} {dqRec : Dfrac}
     {prev : List (List (BitVec 8))} {curr : Option ProtoSessionData}
-    {physAvail slotsAvail : Nat} {entry : BitVec 64}
+    {physAvail slotsAvail : Nat} {entry : BitVec 64} {chainStack : Nat}
     (hbnd : SessionRecordSerializeBounded prev curr)
     (hphys : optSessCost ssPhys curr + vecVecU8ClonePhysCost prev +
       outVecPhysCost (encodeRecordStructure prev curr).length ≤ physNeed)
     (hslots : optSessCost ssSlots curr + vecVecU8CloneSlotsCost prev +
       outVecSlotsCost (encodeRecordStructure prev curr).length ≤ slotsNeed)
-    (hstack : sessionRecordSerializeStackNeed m ≤ stackNeed)
+    (hstack : sessionRecordSerializeStackNeed m chainStack ≤ stackNeed)
     (hexact : AbiCallOk onExit entry ctx
-      (sessionRecordSerializeCostSpec m ssPhys ssSlots sretPtr recPtr dqRec prev curr physAvail slotsAvail)) :
+      (sessionRecordSerializeCostSpec m ssPhys ssSlots sretPtr recPtr dqRec prev curr physAvail slotsAvail chainStack)) :
     AbiCallOk onExit entry ctx
       (sessionRecordSerializeBudgetSpec m sessEnc physNeed slotsNeed stackNeed
         sretPtr recPtr dqRec prev curr physAvail slotsAvail) := by
@@ -465,8 +319,9 @@ theorem session_record_serialize_budget_atom_ok {onExit : ProcessOutcome → Pro
     (hstack : sessionRecordSerializeStackNeed m ≤ stackNeed)
     (hpl : ProtocolPlacementCore pl)
     (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
+    (hser : ctx ⊢ ProtocolSessionSerializeCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (hext : ProtocolProstPrimitives onExit pl ctx m) :
     AbiCallOk onExit (pl.atomAddr sessionRecordSerializeAtom.id) ctx
@@ -481,8 +336,9 @@ theorem session_record_serialize_budget_atom_ok {onExit : ProcessOutcome → Pro
     (by dsimp only [sessionRecordSerializeSlotsCost] at hslots; rwa [heqS]) hstack
     (session_record_serialize_exact_gen_atom_ok m
       SessionClone0.sessionStructureClonePhysCost SessionClone0.sessionStructureCloneSlotsCost
-      sretPtr recPtr dqRec prev curr physAvail slotsAvail hpl halloc hcodecs hsess hrt hm hext
-      (fun sret src sd pa sa => session_structure_clone_atom_ok m m.Block sret src dqRec sd pa sa hpl hsess hrt hm))
+      sretPtr recPtr dqRec prev curr physAvail slotsAvail hpl halloc hcodecs hsess
+      (Entails.trans hser protocolSessionSerializeCtx_to_core) hrt hm hext
+      (fun sret src sd pa sa => session_structure_clone_atom_ok m m.Block sret src dqRec sd pa sa hpl hser hrt hm))
 
 theorem session_record_serialize_budget_sym_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -497,8 +353,9 @@ theorem session_record_serialize_budget_sym_ok {onExit : ProcessOutcome → Prop
     (hstack : sessionRecordSerializeStackNeed m ≤ stackNeed)
     (hpl : ProtocolPlacementCore pl)
     (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
+    (hser : ctx ⊢ ProtocolSessionSerializeCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (hext : ProtocolProstPrimitives onExit pl ctx m) :
     AbiCallOk onExit (pl.symAddr sessionRecordSerializeSym) ctx
@@ -507,7 +364,7 @@ theorem session_record_serialize_budget_sym_ok {onExit : ProcessOutcome → Prop
   rw [sessionRecordSerializeSym, hpl.sym_34]
   exact session_record_serialize_budget_atom_ok m physNeed slotsNeed stackNeed
     sretPtr recPtr dqRec prev curr physAvail slotsAvail
-    hbnd hphys hslots hstack hpl halloc hcodecs hsess hrt hm hext
+    hbnd hphys hslots hstack hpl halloc hcodecs hsess hser hrt hm hext
 
 /-! ## 4. Concrete `IO_CALL_PHYS` / `IO_CALL_SLOTS` Instantiation (`rfl`-Identical to `Cli.StoresSpecs`) -/
 
@@ -536,21 +393,7 @@ theorem session_record_serialize_budget_sym_ok {onExit : ProcessOutcome → Prop
     SessionRecordRawOwn m.Block recPtr dqRec prev curr ∗
     m.Heap (physAvail - IO_CALL_PHYS) (slotsAvail - IO_CALL_SLOTS)
 
-theorem sessionRecordSerializeSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl)
-    (enc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8)))
-    (sretPtr recPtr : BitVec 64) (dq : Dfrac) (prev : List (List (BitVec 8)))
-    (curr : Option ProtoSessionData) (pa sa : Nat) :
-    (sessionRecordSerializeSpec m enc sretPtr recPtr dq prev curr pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem sessionRecordSerializeSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl)
-    (enc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8)))
-    (sretPtr recPtr : BitVec 64) (dq : Dfrac) (prev : List (List (BitVec 8)))
-    (curr : Option ProtoSessionData) (pa sa : Nat) :
-    (sessionRecordSerializeSpec m enc sretPtr recPtr dq prev curr pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionRecordSerializeSpec
 
 theorem session_record_serialize_sym_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -563,18 +406,19 @@ theorem session_record_serialize_sym_ok {onExit : ProcessOutcome → Prop}
     (hslots : sessionRecordSerializeSlotsCost prev curr ≤ IO_CALL_SLOTS)
     (hpl : ProtocolPlacementCore pl)
     (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
+    (hser : ctx ⊢ ProtocolSessionSerializeCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (hext : ProtocolProstPrimitives onExit pl ctx m) :
     AbiCallOk onExit (pl.symAddr sessionRecordSerializeSym) ctx
       (sessionRecordSerializeSpec m sessEnc sretPtr recPtr dqRec prev curr physAvail slotsAvail) := by
-  have hst := sessionRecordSerializeStackNeed_le_max m 4096 (by decide)
+  have hst := sessionRecordSerializeStackNeed_le_max m 4096 (chainStack := 208) (by decide)
   refine AbiCallOk.conseq
     (spec := sessionRecordSerializeExactSpec m sretPtr recPtr dqRec prev curr physAvail slotsAvail)
     hst (fun rb => ?_) (fun _ _ => ?_)
     (session_record_serialize_exact_sym_ok m sretPtr recPtr dqRec prev curr
-      physAvail slotsAvail hpl halloc hcodecs hsess hrt hm hext)
+      physAvail slotsAvail hpl halloc hcodecs hsess hser hrt hm hext)
   · dsimp only [sessionRecordSerializeSpec, sessionRecordSerializeExactSpec]
     refine pure_sepConj_elim_left fun ⟨hx8, hx0, hs48, hpN, hsN⟩ => ?_
     exact pure_sepConj_intro_left ⟨hx8, hx0, hs48, hbnd, by omega, by omega⟩ Entails.rfl

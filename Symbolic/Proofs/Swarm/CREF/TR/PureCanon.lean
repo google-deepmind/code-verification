@@ -44,15 +44,13 @@ theorem identityKey_serialize_length (ik : IdentityKey) : ik.serialize.length = 
 
 /-- Pure session-record layout side conditions (`RecordRepr` without binary environment imports). -/
 @[expose] def PureRecordRepr (r : SessionRecord (List (BitVec 8))) : Prop :=
-  ∀ s, r.currentSession = some s →
-    (∀ c ∈ s.state.receiverChains, c.messageKeys.length ≤ maxMessageKeys) ∧
+  ∀ s, r.currentSession = some s → (∀ c ∈ s.state.receiverChains, c.messageKeys.length ≤ maxMessageKeys) ∧
       (∀ sc, s.state.senderChain = some sc →
         Ratchet.clampScalar sc.ratchetKey.privateKey.bytes = sc.ratchetKey.privateKey.bytes) ∧
       s.Wf ∧ s.aliceBaseKey.length < 2 ^ 32
 
 /-- Pure ghost-free session canonicity invariant (`Session`-only content of `BinCanonSession`). -/
-@[expose] def PureBinCanonSession (s : Session (List (BitVec 8))) : Prop :=
-  s.Wf ∧
+@[expose] def PureBinCanonSession (s : Session (List (BitVec 8))) : Prop := s.Wf ∧
   s.state.receiverChains.length ≤ maxReceiverChains ∧
   (∀ rc ∈ s.state.receiverChains, rc.messageKeys.length ≤ maxMessageKeys ∧
     ∀ mkg ∈ rc.messageKeys, mkg.seed.length = 32) ∧
@@ -68,26 +66,20 @@ abbrev slots_SessionScopeP (s : Session (List (BitVec 8))) : Prop :=
     (s.aliceBaseKey = [] ∨ s.aliceBaseKey.length = 33)
 
 abbrev slots_RecordInScopeP (r : SessionRecord (List (BitVec 8))) : Prop :=
-  ∀ s, r.currentSession = some s →
-    SeedsLen32 s.state ∧
-      s.state.receiverChains.length < 2 ^ 32 ∧
+  ∀ s, r.currentSession = some s → SeedsLen32 s.state ∧ s.state.receiverChains.length < 2 ^ 32 ∧
       ∀ k, s.pendingKyberPreKey = some k → k.ciphertext.length < 2 ^ 32
 
-abbrev slots_NonEmptyV1Q : List (BitVec 8) → Prop :=
-  fun st => st.length < 2 ^ 32
+abbrev slots_NonEmptyV1Q : List (BitVec 8) → Prop := fun st => st.length < 2 ^ 32
 
-abbrev slots_RecordScopeP (Q : List (BitVec 8) → Prop)
-    (r : SessionRecord (List (BitVec 8))) : Prop :=
+abbrev slots_RecordScopeP (Q : List (BitVec 8) → Prop) (r : SessionRecord (List (BitVec 8))) : Prop :=
   ∀ s, r.currentSession = some s → Q s.state.pqRatchetState
 
-abbrev slots_InScopeP_Q (Q : List (BitVec 8) → Prop)
-    (r : SessionRecord (List (BitVec 8))) : Prop :=
+abbrev slots_InScopeP_Q (Q : List (BitVec 8) → Prop) (r : SessionRecord (List (BitVec 8))) : Prop :=
   slots_RecordInScopeP r ∧
   slots_RecordScopeP Q r ∧
   PureRecordRepr r
 
-abbrev slots_DeserializeScopeP_Q (Q : List (BitVec 8) → Prop)
-    (r : SessionRecord (List (BitVec 8))) : Prop :=
+abbrev slots_DeserializeScopeP_Q (Q : List (BitVec 8) → Prop) (r : SessionRecord (List (BitVec 8))) : Prop :=
   slots_InScopeP_Q Q r ∧
   ∃ s, r.currentSession = some s ∧ slots_SessionScopeP s
 
@@ -100,8 +92,7 @@ abbrev slots_RecordCanonical_Q (Q : List (BitVec 8) → Prop)
 
 /-- Ghost-free post-wire canonical record predicate. -/
 @[expose] def WireRecCanon (bs : List (BitVec 8)) : Prop :=
-  ∃ sess : Session (List (BitVec 8)),
-    slots_RecordCanonical_Q slots_NonEmptyV1Q bs sess ∧
+  ∃ sess : Session (List (BitVec 8)), slots_RecordCanonical_Q slots_NonEmptyV1Q bs sess ∧
     slots_RecordInScopeP ⟨some sess⟩ ∧
     slots_RecordScopeP slots_NonEmptyV1Q ⟨some sess⟩ ∧
     sess.state.remoteIdentity.isSome ∧
@@ -110,8 +101,7 @@ abbrev slots_RecordCanonical_Q (Q : List (BitVec 8) → Prop)
 
 /-- Ghost-free Triple Ratchet canonical stored record predicate. -/
 @[expose] def TRRecordCanon (_r₀ : ProtocolSetup) (_p : Participant) (bs : HwBytes) : Prop :=
-  ∃ sess : Session (List (BitVec 8)),
-    slots_RecordCanonical_Q slots_NonEmptyV1Q bs sess ∧
+  ∃ sess : Session (List (BitVec 8)), slots_RecordCanonical_Q slots_NonEmptyV1Q bs sess ∧
     slots_RecordInScopeP ⟨some sess⟩ ∧
     slots_RecordScopeP slots_NonEmptyV1Q ⟨some sess⟩ ∧
     sess.state.remoteIdentity.isSome ∧
@@ -122,8 +112,7 @@ abbrev slots_RecordCanonical_Q (Q : List (BitVec 8) → Prop)
 
 /-- Ghost-free pending-prekey canonical record predicate. -/
 @[expose] def RecPending (b : HwBytes) : Prop :=
-  ∃ sess : Session (List (BitVec 8)),
-    slots_RecordCanonical_Q slots_NonEmptyV1Q b sess ∧
+  ∃ sess : Session (List (BitVec 8)), slots_RecordCanonical_Q slots_NonEmptyV1Q b sess ∧
     sess.pendingPreKey.isSome = true
 
 end Symbolic.Swarm.CREF.TR.Pure

@@ -52,10 +52,10 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsUV0c
 
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Entails MachineRegs Reaches SepProp StackBelow pers_dup ptsTo ptsTo_append
+open AtomSep (Entails MachineRegs Reaches SepProp StackBelow pers_dup ptsTo ptsTo_append
   ptsTo_nil ptsToUninit pure_intro regsOwn sepConj_assoc sepConj_elim_right
   sepConj_emp sepConj_mono)
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
 open CryptoGames.MLKEM (Poly bytesToPoly16 compressAndEncode)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_decapsulateKj4_Kjc60_Kj600_Kj620_KB1F_KB1z_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB2k_KB2o_Kj640_EB8Atom
@@ -104,7 +104,7 @@ private theorem c1LoopSpanAtom_ok :
     checkSubCodeAtom kyberDecapsNeonAtom c1LoopSpanAtom 0xbd00 = true := by decide +kernel
 
 private def zeroSlots16 (sp : BitVec 64) (off : Nat) : Nat → SepProp
-  | 0 => Carbon.emp
+  | 0 => AtomSep.emp
   | n + 1 => ptsTo (sp + BitVec.ofNat 64 off) .full (leBytes128 0#128) ∗
               zeroSlots16 sp (off + 16) n
 
@@ -287,7 +287,7 @@ private theorem step_c1_ser11_iter_post {onExit : ProcessOutcome → Prop} {pl :
   rw [hpc_span, show rb5 = { rb5 with sp := spF, x23 := BitVec.ofNat 64 (k + 1) }
       by cases rb5; dsimp only at hsp_r5 hx23_r5; subst hsp_r5 hx23_r5; rfl]
   refine Reaches.mono_pre
-    (Carbon.extract_pers ((by sep_cancel : _ ⊢ Kyber1024LoadedCtx pl).trans
+    (AtomSep.extract_pers ((by sep_cancel : _ ⊢ Kyber1024LoadedCtx pl).trans
       ((ctx_decNeon pl).trans (codeAtomLoaded_subAtom c1LoopSpanAtom_ok)))) ?_
   ntt768_chunk_steps to 0x2d0
   sym_branch hbr_end
@@ -728,7 +728,7 @@ theorem step_decaps_c1_ser11 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
   refine forget_ptsTo_at (addr := spF + 0x3ef0#64) (bs := uBs3) ?_
   refine forget_ptsTo_at (addr := spF + 0x40f0#64) (bs := leBytes64 0#64) ?_
   refine forget_ptsTo_at (addr := spF + 0x7770#64) (bs := uBs3.take 8) ?_
-  simp only [Carbon.Pure.leBytes128_length, Carbon.Pure.leBytes64_length, hu0, hu1, hu2, hu3,
+  simp only [AtomSep.Pure.leBytes128_length, AtomSep.Pure.leBytes64_length, hu0, hu1, hu2, hu3,
     show (uBs3.take 8).length = 8 by simp [hu3]]
   refine merge_uninit_sp spF 0x9e0 16 16 0x9f0 32 rfl rfl (by decide) ?_
   refine merge_uninit_sp spF 0x9d0 16 32 0x9e0 48 rfl rfl (by decide) ?_

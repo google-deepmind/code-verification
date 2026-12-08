@@ -49,125 +49,100 @@ open _root_.ReductionDsl (
 
 /-! ## Block-size bounds -/
 
-theorem one_le_pqAtomicSamplers_sCost (s : pqAtomicSamplers.Samp) :
-    1 ≤ pqAtomicSamplers.sCost s := by
-  cases s with
-  | bool => simp
-  | index N => simp
-  | base b =>
-    cases b <;> simp [AtomicBaseUnif.cost]
+theorem one_le_pqAtomicSamplers_sCost (s : pqAtomicSamplers.Samp) : 1 ≤ pqAtomicSamplers.sCost s := by
+  rcases s with _ | _ | b <;> try cases b
+  all_goals simp [AtomicBaseUnif.cost]
 
-theorem one_le_ptag_qCost (t : PTag) : 1 ≤ t.qCost := by
-  cases t <;> simp [PTag.qCost] <;> omega
+theorem one_le_ptag_qCost (t : PTag) : 1 ≤ t.qCost := by cases t <;> simp [PTag.qCost] <;> omega
 
 theorem one_le_firstMsgPTag_qCost (t : SignalPqxdh.Costed.FirstMsgPTag) : 1 ≤ t.qCost := by
   cases t <;> simp [SignalPqxdh.Costed.FirstMsgPTag.qCost] <;> omega
 
-theorem one_le_authPTag_qCost (t : SignalPqxdh.Costed.AuthPTag) :
-    1 ≤ SignalPqxdh.Costed.AuthPTag.qCost t := by
-  cases t with
-  | inl t => exact one_le_ptag_qCost t
-  | inr t => exact one_le_firstMsgPTag_qCost t
+theorem one_le_authPTag_qCost (t : SignalPqxdh.Costed.AuthPTag) : 1 ≤ SignalPqxdh.Costed.AuthPTag.qCost t := by
+  cases t with | inl t => exact one_le_ptag_qCost t | inr t => exact one_le_firstMsgPTag_qCost t
 
-theorem one_le_pqPrimIface_qCost (g : pqPrimIface.Tag) : 1 ≤ pqPrimIface.qCost g :=
-  one_le_ptag_qCost g
+theorem one_le_pqPrimIface_qCost (g : pqPrimIface.Tag) : 1 ≤ pqPrimIface.qCost g := one_le_ptag_qCost g
 
-theorem one_le_pqSigAndDdhIface_qCost (g : pqSigAndDdhIface.Tag) :
-    1 ≤ pqSigAndDdhIface.qCost g := by
+theorem one_le_pqSigAndDdhIface_qCost (g : pqSigAndDdhIface.Tag) : 1 ≤ pqSigAndDdhIface.qCost g := by
   rcases g with t | (m | ⟨⟩)
   · exact one_le_ptag_qCost t
-  · simp; omega
+  · simp
+    omega
   · simp
 
 theorem one_le_pqChalIface_qCost {C : SignalPqxdh.Costed.ChallengerOracle}
     (hC : ∀ t, 1 ≤ C.qCost t) (g : (SignalPqxdh.Costed.pqChalIface C).Tag) :
     1 ≤ (SignalPqxdh.Costed.pqChalIface C).qCost g := by
-  cases g with
-  | inl t => exact one_le_ptag_qCost t
-  | inr t => exact hC t
+  cases g with | inl t => exact one_le_ptag_qCost t | inr t => exact hC t
 
 theorem one_le_pqAuthPrimIface_qCost (g : SignalPqxdh.Costed.pqAuthPrimIface.Tag) :
-    1 ≤ SignalPqxdh.Costed.pqAuthPrimIface.qCost g :=
-  one_le_authPTag_qCost g
+    1 ≤ SignalPqxdh.Costed.pqAuthPrimIface.qCost g := one_le_authPTag_qCost g
 
 theorem one_le_pqAuthChalIface_qCost {C : SignalPqxdh.Costed.ChallengerOracle}
     (hC : ∀ t, 1 ≤ C.qCost t) (g : (SignalPqxdh.Costed.pqAuthChalIface C).Tag) :
     1 ≤ (SignalPqxdh.Costed.pqAuthChalIface C).qCost g := by
-  cases g with
-  | inl t => exact one_le_authPTag_qCost t
-  | inr t => exact hC t
+  cases g with | inl t => exact one_le_authPTag_qCost t | inr t => exact hC t
 
 theorem one_le_eufCmaSignOracle_qCost (t : SignalPqxdh.Costed.eufCmaSignOracle.Tag) :
     1 ≤ SignalPqxdh.Costed.eufCmaSignOracle.qCost t := by
-  simp [SignalPqxdh.Costed.eufCmaSignOracle]; omega
+      simp [SignalPqxdh.Costed.eufCmaSignOracle]
+      omega
 
 theorem one_le_gapDhDdhOracle_qCost (t : SignalPqxdh.Costed.gapDhDdhOracle.Tag) :
-    1 ≤ SignalPqxdh.Costed.gapDhDdhOracle.qCost t := by
-  simp [SignalPqxdh.Costed.gapDhDdhOracle]
+    1 ≤ SignalPqxdh.Costed.gapDhDdhOracle.qCost t := by simp [SignalPqxdh.Costed.gapDhDdhOracle]
 
 theorem one_le_msgKeyPrfOracle_qCost (t : SignalPqxdh.Costed.msgKeyPrfOracle.Tag) :
     1 ≤ SignalPqxdh.Costed.msgKeyPrfOracle.qCost t := by
-  simp [SignalPqxdh.Costed.msgKeyPrfOracle]; omega
+      simp [SignalPqxdh.Costed.msgKeyPrfOracle]
+      omega
 
 theorem one_le_hmacPrfOracle_qCost (t : SignalPqxdh.Costed.hmacPrfOracle.Tag) :
     1 ≤ SignalPqxdh.Costed.hmacPrfOracle.qCost t := by
-  simp [SignalPqxdh.Costed.hmacPrfOracle]; omega
+      simp [SignalPqxdh.Costed.hmacPrfOracle]
+      omega
 
 theorem one_le_sigAndDdhOracle_qCost (t : SignalPqxdh.Costed.sigAndDdhOracle.Tag) :
     1 ≤ SignalPqxdh.Costed.sigAndDdhOracle.qCost t := by
-  rcases t with m | ⟨⟩
-  · simp [SignalPqxdh.Costed.sigAndDdhOracle]; omega
-  · simp [SignalPqxdh.Costed.sigAndDdhOracle]
+  rcases t with _ | ⟨⟩ <;> (simp [SignalPqxdh.Costed.sigAndDdhOracle]; try omega)
 
 theorem comp_nq_le_cost_atomic {ι : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     (hq : ∀ g, 1 ≤ I.qCost g) (hs : ∀ s, 1 ≤ I.smp.sCost s)
-    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ t) :
-    c.nq ≤ c.cost := by
+    {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (c : Comp pqAtomicOps I Γ t) : c.nq ≤ c.cost := by
   induction c with
   | ret _ => simp [Comp.nq, Comp.queries, Comp.cost]
-  | bind c k ihc ihk => dsimp only [Comp.nq, Comp.queries, Comp.cost] at *; omega
-  | ite _ c d ihc ihd => dsimp only [Comp.nq, Comp.queries, Comp.cost] at *; omega
-  | caseOpt _ n s ihn ihs => dsimp only [Comp.nq, Comp.queries, Comp.cost] at *; omega
-  | caseSum _ l r ihl ihr => dsimp only [Comp.nq, Comp.queries, Comp.cost] at *; omega
-  | sample s _ => have := hs s; dsimp only [Comp.nq, Comp.queries, Comp.cost]; omega
-  | query g _ => have := hq g; dsimp only [Comp.nq, Comp.queries, Comp.cost]; omega
-  | iter n _ body ih =>
-    dsimp only [Comp.nq] at ih ⊢
-    dsimp only [Comp.queries, Comp.cost]
-    have h1 : Comp.queries (fun _ => 1) (fun _ => 1) body ≤ body.cost + 1 := by omega
-    have := Nat.mul_le_mul_left n h1
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+    dsimp only [Comp.nq, Comp.queries, Comp.cost] at *
     omega
-  | findM K _ p ih | anyM K _ p ih | mapM K _ p ih | foldM K _ _ p ih =>
-    dsimp only [Comp.nq] at ih ⊢
-    dsimp only [Comp.queries, Comp.cost]
-    have h1 : Comp.queries (fun _ => 1) (fun _ => 1) p ≤ p.cost + 1 := by omega
-    have := Nat.mul_le_mul_left K h1
-    omega
+  | sample s _ =>
+      have := hs s
+      dsimp only [Comp.nq, Comp.queries, Comp.cost]
+      omega
+  | query g _ =>
+      have := hq g
+      dsimp only [Comp.nq, Comp.queries, Comp.cost]
+      omega
+  | iter n _ p ih | findM n _ p ih | anyM n _ p ih | mapM n _ p ih | foldM n _ _ p ih =>
+    dsimp only [Comp.nq, Comp.queries, Comp.cost] at ih ⊢
+    have := Nat.mul_le_mul_left n (show p.queries (fun _ => 1) (fun _ => 1) ≤ p.cost + 1 by omega); omega
   | consumeFirstM K _ p mk ih =>
-    dsimp only [Comp.nq] at ih ⊢
-    dsimp only [Comp.queries, Comp.cost]
-    have h1 : Comp.queries (fun _ => 1) (fun _ => 1) p ≤ p.cost + mk.cost + 1 := by omega
-    have := Nat.mul_le_mul_left K h1
-    omega
+    dsimp only [Comp.nq, Comp.queries, Comp.cost] at ih ⊢
+    have := Nat.mul_le_mul_left K (show p.queries (fun _ => 1) (fun _ => 1) ≤ p.cost + mk.cost + 1 by omega); omega
 
 theorem gred_nq_le_totalCost_atomic {ι κ : Type} {T : OracleSpec ι} {I : Iface pqAtomicSig T}
     {G : OracleSpec κ} {C : GameCodec pqAtomicSig G} {rIn aIn aOut out : Ty pqAtomicSig}
     (hq : ∀ g, 1 ≤ I.qCost g) (hs : ∀ s, 1 ≤ I.smp.sCost s)
-    (R : CostedReduction pqAtomicOps I G C rIn aIn aOut out) (q : ℕ) :
-    R.nq q ≤ R.totalCost q := by
+    (R : CostedReduction pqAtomicOps I G C rIn aIn aOut out) (q : ℕ) : R.nq q ≤ R.totalCost q := by
   have hI := comp_nq_le_cost_atomic hq hs R.init
   have hH := comp_nq_le_cost_atomic hq hs R.handle
   have hF := comp_nq_le_cost_atomic hq hs R.finish
   have hMax : R.handle.nq ≤ max I.uCost (R.handle.cost + C.codecCost) :=
     le_trans hH (le_trans (Nat.le_add_right _ _) (le_max_right _ _))
-  have hMul := Nat.mul_le_mul_left q hMax
-  dsimp only [CostedReduction.nq, CostedReduction.totalQueries, CostedReduction.totalCost,
-    Comp.nq] at *
+  have := Nat.mul_le_mul_left q hMax
+  dsimp only [CostedReduction.nq, CostedReduction.totalQueries, CostedReduction.totalCost, Comp.nq] at *
   omega
 
 theorem gredBlockBounded_atomic_of_totalCost_le {ι κ : Type} {T : OracleSpec ι}
-    {I : Iface pqAtomicSig T} {G : OracleSpec κ} {C : GameCodec pqAtomicSig G}
-    {rIn out : Ty pqAtomicSig}
+    {I : Iface pqAtomicSig T} {G : OracleSpec κ} {C : GameCodec pqAtomicSig G} {rIn out : Ty pqAtomicSig}
     (hS : SampSizeHonest I.smp) (_hqCost : ∀ g, 1 ≤ I.qCost g) (_hsCost : ∀ s, 1 ≤ I.smp.sCost s)
     (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) (ℓ : Nat)
     (R : CostedReduction pqAtomicOps I G C rIn .unit .bool out)
@@ -177,18 +152,17 @@ theorem gredBlockBounded_atomic_of_totalCost_le {ι κ : Type} {T : OracleSpec �
     (hIoF : Computational.Proofs.SignalPqxdh.PqFixFacts.PqIoF I C)
     (hSF : Computational.Proofs.ReductionDsl.RunFixFits.SampFixHonest I.smp (SignalPqxdh.Security.pqFix S b))
     (hFix : R.allOpsE Computational.Proofs.SignalPqxdh.PqFixFacts.pqFixOkE = true) :
-    SignalPqxdh.Security.GRedBlockBounded S b ℓ R := by
-  refine ⟨hSize, R.time_le_timeBudgetDeg (hIoF.capHyps S b _) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqTimeDeg_cap _)
+    SignalPqxdh.Security.GRedBlockBounded S b ℓ R :=
+  ⟨hSize, R.time_le_timeBudgetDeg (hIoF.capHyps S b _) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqTimeDeg_cap
+      _)
       (R.allOps_of_allOpsE Computational.Proofs.SignalPqxdh.PqFixFacts.pqFixOkE_imp hFix) hCost,
-    fun A hA hfit hfix x hx hxF => ⟨?_, R.runFixFits_of rfl (Computational.Proofs.SignalPqxdh.PqFixFacts.pqAtomicOps_fixHonestE S b) hSF hFix
-      (fun _ => trivial) ℓ hfix hxF⟩⟩
-  have hA' : ∀ u, (A u).IsQueryBoundP (_root_.ReductionDsl.isGameQuery (G := G)) b.q_total := by
-    intro u
-    convert hA u using 1
-    funext q; cases q <;> simp [_root_.ReductionDsl.isGameQuery, SignalPqxdh.isGameQuery]
-  exact R.runFits_of_bounds hCost
-    Computational.Proofs.ReductionDsl.AtomicSizeHonest.pqAtomicOps_sizeHonest hS
-    (fun _ => trivial) hA' hfit hx le_rfl
+    fun A hA hfit hfix x hx hxF =>
+      ⟨R.runFits_of_bounds hCost Computational.Proofs.ReductionDsl.AtomicSizeHonest.pqAtomicOps_sizeHonest hS
+        (fun _ => trivial) (fun u => by convert hA u using 1; funext q; cases q <;> simp [
+                                        _root_.ReductionDsl.isGameQuery, SignalPqxdh.isGameQuery])
+        hfit hx le_rfl,
+       R.runFixFits_of rfl (Computational.Proofs.SignalPqxdh.PqFixFacts.pqAtomicOps_fixHonestE S b) hSF hFix
+        (fun _ => trivial) ℓ hfix hxF⟩⟩
 
 theorem gred2BlockBounded_atomic_of_totalCost_le {ι κ : Type} {T : OracleSpec ι}
     {I : Iface pqAtomicSig T} {G : OracleSpec κ} {C : GameCodec pqAtomicSig G}
@@ -203,13 +177,14 @@ theorem gred2BlockBounded_atomic_of_totalCost_le {ι κ : Type} {T : OracleSpec 
     (hSF : Computational.Proofs.ReductionDsl.RunFixFits.SampFixHonest I.smp (SignalPqxdh.Security.pqFix S b))
     (hFix : R.allOpsE Computational.Proofs.SignalPqxdh.PqFixFacts.pqFixOkE = true) :
     SignalPqxdh.Security.GRed2BlockBounded S b ℓ R :=
-  ⟨hSize, R.time_le_timeBudgetDeg (hIoF.capHyps S b _) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqTimeDeg_cap _)
+  ⟨hSize, R.time_le_timeBudgetDeg (hIoF.capHyps S b _) (Computational.Proofs.SignalPqxdh.PqFixFacts.pqTimeDeg_cap
+      _)
       (R.allOps_of_allOpsE Computational.Proofs.SignalPqxdh.PqFixFacts.pqFixOkE_imp hFix) hCost,
-    fun _ hfit hfix _ hx hxF => ⟨R.runFits_of_bounds hCost
-      Computational.Proofs.ReductionDsl.AtomicSizeHonest.pqAtomicOps_sizeHonest hS
-      (fun _ => trivial) hfit hx false le_rfl,
-      R.runFixFits_of rfl (Computational.Proofs.SignalPqxdh.PqFixFacts.pqAtomicOps_fixHonestE S b) hSF hFix (fun _ => trivial) ℓ _ false
-        hfix hxF⟩⟩
+    fun _ hfit hfix _ hx hxF =>
+      ⟨R.runFits_of_bounds hCost Computational.Proofs.ReductionDsl.AtomicSizeHonest.pqAtomicOps_sizeHonest hS
+        (fun _ => trivial) hfit hx false le_rfl,
+       R.runFixFits_of rfl (Computational.Proofs.SignalPqxdh.PqFixFacts.pqAtomicOps_fixHonestE S b) hSF hFix
+        (fun _ => trivial) ℓ _ false hfix hxF⟩⟩
 
 /-! ## Sort, type, and value embedding -/
 
@@ -268,38 +243,26 @@ theorem gred2BlockBounded_atomic_of_totalCost_le {ι κ : Type} {T : OracleSpec 
 
 @[simp] theorem projVal_embedVal :
     ∀ (t : Ty SignalPqxdh.LegacyCosted.pqSig) (x : t.denote), projVal t (embedVal t x) = x
-  | .base (.bytes _), _ => rfl
-  | .base .u32, _ => rfl
-  | .unit, () => rfl
-  | .bool, _ => rfl
-  | .nat, _ => rfl
-  | .opt _, none => rfl
+  | .base (.bytes _), _ | .base .u32, _ | .unit, () | .bool, _ | .nat, _ | .opt _, none => rfl
   | .opt t, some x => congrArg some (projVal_embedVal t x)
   | .prod t u, (a, b) => Prod.ext (projVal_embedVal t a) (projVal_embedVal u b)
   | .sum t _, .inl a => congrArg Sum.inl (projVal_embedVal t a)
   | .sum _ u, .inr b => congrArg Sum.inr (projVal_embedVal u b)
-  | .list t, l => by
-    simp only [embedVal, projVal, List.map_map]
-    have h : projVal t ∘ embedVal t = id := funext (projVal_embedVal t)
-    simp [h]
+  | .list t, _ => by
+      simp only [embedVal, projVal, List.map_map]
+      simp [show projVal t ∘ embedVal t = id from funext (projVal_embedVal t)]
   | .tbl t, f => funext fun i => projVal_embedVal t (f i)
 
 @[simp] theorem embedVal_projVal :
     ∀ (t : Ty SignalPqxdh.LegacyCosted.pqSig) (y : (embedTy t).denote), embedVal t (projVal t y) = y
-  | .base (.bytes _), _ => rfl
-  | .base .u32, _ => rfl
-  | .unit, () => rfl
-  | .bool, _ => rfl
-  | .nat, _ => rfl
-  | .opt _, none => rfl
+  | .base (.bytes _), _ | .base .u32, _ | .unit, () | .bool, _ | .nat, _ | .opt _, none => rfl
   | .opt t, some y => congrArg some (embedVal_projVal t y)
   | .prod t u, (a, b) => Prod.ext (embedVal_projVal t a) (embedVal_projVal u b)
   | .sum t _, .inl a => congrArg Sum.inl (embedVal_projVal t a)
   | .sum _ u, .inr b => congrArg Sum.inr (embedVal_projVal u b)
-  | .list t, l => by
-    simp only [embedVal, projVal, List.map_map]
-    have h : embedVal t ∘ projVal t = id := funext (embedVal_projVal t)
-    simp [h]
+  | .list t, _ => by
+      simp only [embedVal, projVal, List.map_map]
+      simp [show embedVal t ∘ projVal t = id from funext (embedVal_projVal t)]
   | .tbl t, f => funext fun i => embedVal_projVal t (f i)
 
 @[expose, reducible] def embedCtx : List (Ty SignalPqxdh.LegacyCosted.pqSig) → List (Ty pqAtomicSig)
@@ -318,8 +281,7 @@ theorem gred2BlockBounded_atomic_of_totalCost_le {ι κ : Type} {T : OracleSpec 
 
 theorem embedEnv_get :
     ∀ {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)} {t : Ty SignalPqxdh.LegacyCosted.pqSig}
-      (ρ : Env Γ) (v : Var Γ t),
-      (embedEnv ρ).get (embedVar v) = embedVal t (ρ.get v)
+      (ρ : Env Γ) (v : Var Γ t), (embedEnv ρ).get (embedVar v) = embedVal t (ρ.get v)
   | _, _, .cons _ _, .zero => rfl
   | _, _, .cons _ ρ, .succ v => embedEnv_get ρ v
 
@@ -329,6 +291,13 @@ theorem embedEnv_get :
     (ξ : ∀ {t}, Var Γ t → Var Δ t) : ∀ {t}, Var (u :: Γ) t → Var (u :: Δ) t
   | _, .zero => .zero
   | _, .succ v => .succ (ξ v)
+
+private theorem liftRen_agree {S : Sig} {Γ Δ : List (Ty S)} {u : Ty S}
+    {ξ : ∀ {t}, Var Γ t → Var Δ t} {ρ : Env Γ} {ρ' : Env Δ}
+    (hρ : ∀ {a} (v : Var Γ a), ρ'.get (ξ v) = ρ.get v) (x : u.denote) :
+    ∀ {a} (v : Var (u :: Γ) a), (Env.cons x ρ').get (liftRen ξ v) = (Env.cons x ρ).get v
+  | _, .zero => rfl
+  | _, .succ v => hρ v
 
 @[expose] def exprRename {S : Sig} {O : Ops S} {Γ Δ : List (Ty S)} {t : Ty S}
     (ξ : ∀ {a}, Var Γ a → Var Δ a) : Expr O Γ t → Expr O Δ t
@@ -372,8 +341,7 @@ theorem embedEnv_get :
   | .tset m i a => .tset (exprRename ξ m) (exprRename ξ i) (exprRename ξ a)
 
 @[simp] theorem exprRename_cost {S : Sig} {O : Ops S} {Γ Δ : List (Ty S)} {t : Ty S}
-    (ξ : ∀ {a}, Var Γ a → Var Δ a) (e : Expr O Γ t) :
-    (exprRename ξ e).cost = e.cost := by
+    (ξ : ∀ {a}, Var Γ a → Var Δ a) (e : Expr O Γ t) : (exprRename ξ e).cost = e.cost := by
   induction e generalizing Δ <;> simp [exprRename, Expr.cost, *]
 
 theorem exprRename_eval {S : Sig} {O : Ops S} {Γ Δ : List (Ty S)} {t : Ty S}
@@ -383,61 +351,41 @@ theorem exprRename_eval {S : Sig} {O : Ops S} {Γ Δ : List (Ty S)} {t : Ty S}
   induction e generalizing Δ with
   | var v => exact hρ v
   | unit | bool _ | nat _ | none | nil => rfl
-  | add a b iha ihb | sub a b iha ihb | lt a b iha ihb | eqN a b iha ihb
-  | and a b iha ihb | pair a b iha ihb | cons a b iha ihb | take a b iha ihb
-  | appendL _ a b iha ihb | tget a b iha ihb =>
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
+  | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb | tget _ _ iha ihb =>
     simp [exprRename, Expr.eval, iha ξ ρ ρ' hρ, ihb ξ ρ ρ' hρ]
-  | mulK _ a iha | divK _ a iha | modK _ a iha | not a iha | fst a iha | snd a iha
-  | inl a iha | inr a iha | some a iha | op _ a iha | len a iha | tconst a iha =>
+  | mulK _ _ iha | divK _ _ iha | modK _ _ iha | not _ iha | fst _ iha | snd _ iha
+  | inl _ iha | inr _ iha | some _ iha | op _ _ iha | len _ iha | tconst _ iha =>
     simp [exprRename, Expr.eval, iha ξ ρ ρ' hρ]
-  | ite c a b ihc iha ihb | tset c a b ihc iha ihb =>
+  | ite _ _ _ ihc iha ihb | tset _ _ _ ihc iha ihb =>
     simp [exprRename, Expr.eval, ihc ξ ρ ρ' hρ, iha ξ ρ ρ' hρ, ihb ξ ρ ρ' hρ]
-  | caseOpt e n s ihe ihn ihs =>
+  | caseOpt e _ _ ihe ihn ihs =>
     simp only [exprRename, Expr.eval, ihe ξ ρ ρ' hρ]
     cases e.eval ρ with
     | none => exact ihn ξ ρ ρ' hρ
-    | some x =>
-      refine ihs (liftRen ξ) (.cons x ρ) (.cons x ρ') ?_
-      intro a v; cases v <;> simp [liftRen, Env.get, hρ]
-  | caseSum e l r ihe ihl ihr =>
+    | some x => exact ihs (liftRen ξ) (.cons x ρ) (.cons x ρ') (liftRen_agree hρ x)
+  | caseSum e _ _ ihe ihl ihr =>
     simp only [exprRename, Expr.eval, ihe ξ ρ ρ' hρ]
     cases e.eval ρ with
-    | inl x =>
-      refine ihl (liftRen ξ) (.cons x ρ) (.cons x ρ') ?_
-      intro a v; cases v <;> simp [liftRen, Env.get, hρ]
-    | inr y =>
-      refine ihr (liftRen ξ) (.cons y ρ) (.cons y ρ') ?_
-      intro a v; cases v <;> simp [liftRen, Env.get, hρ]
-  | letE e b ihe ihb =>
+    | inl x => exact ihl (liftRen ξ) (.cons x ρ) (.cons x ρ') (liftRen_agree hρ x)
+    | inr y => exact ihr (liftRen ξ) (.cons y ρ) (.cons y ρ') (liftRen_agree hρ y)
+  | letE e _ ihe ihb =>
     simp only [exprRename, Expr.eval, ihe ξ ρ ρ' hρ]
-    refine ihb (liftRen ξ) (.cons (e.eval ρ) ρ) (.cons (e.eval ρ) ρ') ?_
-    intro a v; cases v <;> simp [liftRen, Env.get, hρ]
-  | findB K l p ihl ihp =>
+    exact ihb (liftRen ξ) (.cons (e.eval ρ) ρ) (.cons (e.eval ρ) ρ') (liftRen_agree hρ _)
+  | findB _ _ _ ihl ihp | anyB _ _ _ ihl ihp | mapB _ _ _ ihl ihp =>
     simp only [exprRename, Expr.eval, ihl ξ ρ ρ' hρ]
-    congr 1; ext x
-    refine ihp (liftRen ξ) (.cons x ρ) (.cons x ρ') ?_
-    intro a v; cases v <;> simp [liftRen, Env.get, hρ]
-  | anyB K l p ihl ihp =>
-    simp only [exprRename, Expr.eval, ihl ξ ρ ρ' hρ]
-    congr 1; ext x
-    refine ihp (liftRen ξ) (.cons x ρ) (.cons x ρ') ?_
-    intro a v; cases v <;> simp [liftRen, Env.get, hρ]
-  | mapB K l f ihl ihf =>
-    simp only [exprRename, Expr.eval, ihl ξ ρ ρ' hρ]
-    congr 1; ext x
-    refine ihf (liftRen ξ) (.cons x ρ) (.cons x ρ') ?_
-    intro a v; cases v <;> simp [liftRen, Env.get, hρ]
-  | foldrB K l z f ihl ihz ihf =>
+    congr 1
+    ext x
+    exact ihp (liftRen ξ) (.cons x ρ) (.cons x ρ') (liftRen_agree hρ x)
+  | foldrB _ _ _ _ ihl ihz ihf =>
     simp only [exprRename, Expr.eval, ihl ξ ρ ρ' hρ, ihz ξ ρ ρ' hρ]
-    congr 1; ext x acc
-    refine ihf (liftRen (liftRen ξ)) (.cons x (.cons acc ρ)) (.cons x (.cons acc ρ')) ?_
-    intro a v; cases v with
-    | zero => rfl
-    | succ v => cases v <;> simp [liftRen, Env.get, hρ]
+    congr 1
+    ext x acc
+    exact ihf (liftRen (liftRen ξ)) (.cons x (.cons acc ρ)) (.cons x (.cons acc ρ'))
+      (liftRen_agree (liftRen_agree hρ acc) x)
 
 @[expose] def compRename {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
-    {Γ Δ : List (Ty S)} {t : Ty S} (ξ : ∀ {a}, Var Γ a → Var Δ a) :
-    Comp O I Γ t → Comp O I Δ t
+    {Γ Δ : List (Ty S)} {t : Ty S} (ξ : ∀ {a}, Var Γ a → Var Δ a) : Comp O I Γ t → Comp O I Δ t
   | .ret e => .ret (exprRename ξ e)
   | .bind c k => .bind (compRename ξ c) (compRename (liftRen ξ) k)
   | .ite b c d => .ite (exprRename ξ b) (compRename ξ c) (compRename ξ d)
@@ -468,71 +416,46 @@ theorem exprRename_eval {S : Sig} {O : Ops S} {Γ Δ : List (Ty S)} {t : Ty S}
 theorem compRename_eval {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
     {Γ Δ : List (Ty S)} {t : Ty S}
     (c : Comp O I Γ t) (ξ : ∀ {a}, Var Γ a → Var Δ a) (ρ : Env Γ) (ρ' : Env Δ)
-    (hρ : ∀ {a} (v : Var Γ a), ρ'.get (ξ v) = ρ.get v) :
-    (compRename ξ c).eval ρ' = c.eval ρ := by
+    (hρ : ∀ {a} (v : Var Γ a), ρ'.get (ξ v) = ρ.get v) : (compRename ξ c).eval ρ' = c.eval ρ := by
   induction c generalizing Δ with
   | ret e => simp [compRename, Comp.eval, exprRename_eval e ξ ρ ρ' hρ]
-  | bind c k ihc ihk =>
+  | bind _ _ ihc ihk =>
     simp only [compRename, Comp.eval, ihc ξ ρ ρ' hρ]
-    congr 1; ext x
-    refine ihk (liftRen ξ) (.cons x ρ) (.cons x ρ') ?_
-    intro a v; cases v <;> simp [liftRen, Env.get, hρ]
-  | ite b c d ihc ihd =>
-    simp [compRename, Comp.eval, exprRename_eval b ξ ρ ρ' hρ, ihc ξ ρ ρ' hρ, ihd ξ ρ ρ' hρ]
-  | caseOpt e n s ihn ihs =>
+    congr 1
+    ext x
+    exact ihk (liftRen ξ) (.cons x ρ) (.cons x ρ') (liftRen_agree hρ x)
+  | ite b _ _ ihc ihd => simp [compRename, Comp.eval, exprRename_eval b ξ ρ ρ' hρ, ihc ξ ρ ρ' hρ, ihd ξ ρ ρ' hρ]
+  | caseOpt e _ _ ihn ihs =>
     simp only [compRename, Comp.eval, exprRename_eval e ξ ρ ρ' hρ]
     cases e.eval ρ with
     | none => exact ihn ξ ρ ρ' hρ
-    | some x =>
-      refine ihs (liftRen ξ) (.cons x ρ) (.cons x ρ') ?_
-      intro a v; cases v <;> simp [liftRen, Env.get, hρ]
-  | caseSum e l r ihl ihr =>
+    | some x => exact ihs (liftRen ξ) (.cons x ρ) (.cons x ρ') (liftRen_agree hρ x)
+  | caseSum e _ _ ihl ihr =>
     simp only [compRename, Comp.eval, exprRename_eval e ξ ρ ρ' hρ]
     cases e.eval ρ with
-    | inl x =>
-      refine ihl (liftRen ξ) (.cons x ρ) (.cons x ρ') ?_
-      intro a v; cases v <;> simp [liftRen, Env.get, hρ]
-    | inr y =>
-      refine ihr (liftRen ξ) (.cons y ρ) (.cons y ρ') ?_
-      intro a v; cases v <;> simp [liftRen, Env.get, hρ]
-  | sample s e => dsimp [compRename, Comp.eval]; rw [exprRename_eval e ξ ρ ρ' hρ]
-  | query g e => dsimp [compRename, Comp.eval]; rw [exprRename_eval e ξ ρ ρ' hρ]
-  | iter n e body ihb =>
+    | inl x => exact ihl (liftRen ξ) (.cons x ρ) (.cons x ρ') (liftRen_agree hρ x)
+    | inr y => exact ihr (liftRen ξ) (.cons y ρ) (.cons y ρ') (liftRen_agree hρ y)
+  | sample _ e | query _ e =>
+      dsimp [compRename, Comp.eval]
+      rw [exprRename_eval e ξ ρ ρ' hρ]
+  | iter _ e _ ihp | findM _ e _ ihp | anyM _ e _ ihp | mapM _ e _ ihp =>
     simp only [compRename, Comp.eval, exprRename_eval e ξ ρ ρ' hρ]
-    congr 1; ext x
-    refine ihb (liftRen ξ) (.cons x ρ) (.cons x ρ') ?_
-    intro a v; cases v <;> simp [liftRen, Env.get, hρ]
-  | findM K l p ihp =>
-    simp only [compRename, Comp.eval, exprRename_eval l ξ ρ ρ' hρ]
-    congr 1; ext x
-    refine ihp (liftRen ξ) (.cons x ρ) (.cons x ρ') ?_
-    intro a v; cases v <;> simp [liftRen, Env.get, hρ]
-  | anyM K l p ihp =>
-    simp only [compRename, Comp.eval, exprRename_eval l ξ ρ ρ' hρ]
-    congr 1; ext x
-    refine ihp (liftRen ξ) (.cons x ρ) (.cons x ρ') ?_
-    intro a v; cases v <;> simp [liftRen, Env.get, hρ]
-  | mapM K l f ihf =>
-    simp only [compRename, Comp.eval, exprRename_eval l ξ ρ ρ' hρ]
-    congr 1; ext x
-    refine ihf (liftRen ξ) (.cons x ρ) (.cons x ρ') ?_
-    intro a v; cases v <;> simp [liftRen, Env.get, hρ]
-  | consumeFirstM K l p mk ihp =>
+    congr 1
+    ext x
+    exact ihp (liftRen ξ) (.cons x ρ) (.cons x ρ') (liftRen_agree hρ x)
+  | consumeFirstM _ l _ mk ihp =>
     simp only [compRename, Comp.eval, exprRename_eval l ξ ρ ρ' hρ]
     congr 1
     · ext x
-      refine ihp (liftRen ξ) (.cons x ρ) (.cons x ρ') ?_
-      intro a v; cases v <;> simp [liftRen, Env.get, hρ]
+      exact ihp (liftRen ξ) (.cons x ρ) (.cons x ρ') (liftRen_agree hρ x)
     · ext x
-      refine exprRename_eval mk (liftRen ξ) (.cons x ρ) (.cons x ρ') ?_
-      intro a v; cases v <;> simp [liftRen, Env.get, hρ]
-  | foldM K l z f ihf =>
+      exact exprRename_eval mk (liftRen ξ) (.cons x ρ) (.cons x ρ') (liftRen_agree hρ x)
+  | foldM _ l z _ ihf =>
     simp only [compRename, Comp.eval, exprRename_eval l ξ ρ ρ' hρ, exprRename_eval z ξ ρ ρ' hρ]
-    congr 1; ext x acc
-    refine ihf (liftRen (liftRen ξ)) (.cons x (.cons acc ρ)) (.cons x (.cons acc ρ')) ?_
-    intro a v; cases v with
-    | zero => rfl
-    | succ v => cases v <;> simp [liftRen, Env.get, hρ]
+    congr 1
+    ext x acc
+    exact ihf (liftRen (liftRen ξ)) (.cons x (.cons acc ρ)) (.cons x (.cons acc ρ'))
+      (liftRen_agree (liftRen_agree hρ acc) x)
 
 @[expose] def swapHandlerVar {σ' Q_nat Q_fin : Ty pqAtomicSig} :
     ∀ {t}, Var [σ', Q_nat] t → Var [Q_nat, σ', Q_fin] t
@@ -541,24 +464,21 @@ theorem compRename_eval {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I
 
 /-! ## Pure expression translation -/
 
-theorem one_le_expr_cost {S : Sig} {O : Ops S} {Γ : List (Ty S)} {t : Ty S}
-    (e : Expr O Γ t) : 1 ≤ e.cost := by
+theorem one_le_expr_cost {S : Sig} {O : Ops S} {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) : 1 ≤ e.cost := by
   induction e with
   | nat n => exact _root_.ReductionDsl.one_le_bits n
-  | mulK k _ ih | divK k _ ih | modK k _ ih | op _ _ ih => simp only [Expr.cost]; omega
-  | _ => simp only [Expr.cost]; omega
+  | _ =>
+      simp only [Expr.cost]
+      omega
 
 def nonNat : Ty SignalPqxdh.LegacyCosted.pqSig → ℕ
   | .nat => 0
   | _ => 1
 
-theorem nonNat_le_one (t : Ty SignalPqxdh.LegacyCosted.pqSig) : nonNat t ≤ 1 := by
-  cases t <;> simp [nonNat]
+theorem nonNat_le_one (t : Ty SignalPqxdh.LegacyCosted.pqSig) : nonNat t ≤ 1 := by cases t <;> simp [nonNat]
 
-theorem add_nonNat_le {t : Ty SignalPqxdh.LegacyCosted.pqSig} (m n : ℕ) (h : m + 1 ≤ n) :
-    m + nonNat t ≤ n := by
-  have := nonNat_le_one t
-  omega
+theorem add_nonNat_le {t : Ty SignalPqxdh.LegacyCosted.pqSig} (m n : ℕ) (h : m + 1 ≤ n) : m + nonNat t ≤ n :=
+  (Nat.add_le_add_left (nonNat_le_one t) m).trans h
 
 abbrev aop {Γ : List (Ty pqAtomicSig)} (o : AtomicPureOp)
     (a : Expr pqAtomicOps Γ (o.dom 0 Empty)) : Expr pqAtomicOps Γ (o.cod 0 Empty) :=
@@ -624,16 +544,12 @@ abbrev aop {Γ : List (Ty pqAtomicSig)} (o : AtomicPureOp)
   | .tset m i a => .tset (mapExpr m) (mapExpr i) (mapExpr a)
 
 private theorem find?_embed {α α' : Type} (ea : α → α') (p' : α' → Bool) (p : α → Bool)
-    (hp : ∀ x, p' (ea x) = p x) :
-    ∀ xs : List α, (xs.map ea).find? p' = (xs.find? p).map ea
+    (hp : ∀ x, p' (ea x) = p x) : ∀ xs : List α, (xs.map ea).find? p' = (xs.find? p).map ea
   | [] => rfl
-  | x :: xs => by
-    simp only [List.map_cons, List.find?_cons, hp x]
-    cases p x <;> simp [find?_embed ea p' p hp xs]
+  | x :: xs => by simp only [List.map_cons, List.find?_cons, hp x]; cases p x <;> simp [find?_embed ea p' p hp xs]
 
 private theorem any_embed {α α' : Type} (ea : α → α') (p' : α' → Bool) (p : α → Bool)
-    (hp : ∀ x, p' (ea x) = p x) :
-    ∀ xs : List α, (xs.map ea).any p' = xs.any p
+    (hp : ∀ x, p' (ea x) = p x) : ∀ xs : List α, (xs.map ea).any p' = xs.any p
   | [] => rfl
   | x :: xs => by simp [List.map_cons, hp x, any_embed ea p' p hp xs]
 
@@ -644,8 +560,7 @@ private theorem map_embed {α β α' β' : Type} (ea : α → α') (eb : β → 
   | x :: xs => by simp [List.map_cons, hf x, map_embed ea eb f' f hf xs]
 
 private theorem foldr_embed {α β α' β' : Type} (ea : α → α') (eb : β → β')
-    (g : α' → β' → β') (f : α → β → β)
-    (h : ∀ x acc, g (ea x) (eb acc) = eb (f x acc)) (z : β) :
+    (g : α' → β' → β') (f : α → β → β) (h : ∀ x acc, g (ea x) (eb acc) = eb (f x acc)) (z : β) :
     ∀ xs : List α, (xs.map ea).foldr g (eb z) = eb (xs.foldr f z)
   | [] => rfl
   | x :: xs => by simp [List.foldr_cons, foldr_embed ea eb g f h z xs, h]
@@ -656,205 +571,118 @@ theorem mapOpExpr_eval {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)}
     (x : (SignalPqxdh.LegacyCosted.pqxdhOps.dom o).denote) (ρ : Env Γ)
     (ha : a.eval (embedEnv ρ) = embedVal (SignalPqxdh.LegacyCosted.pqxdhOps.dom o) x) :
     (mapOpExpr o a).eval (embedEnv ρ) =
-      embedVal (SignalPqxdh.LegacyCosted.pqxdhOps.cod o)
-        (SignalPqxdh.LegacyCosted.pqxdhOps.eval o x) := by
-  rcases o with o | o
-  · cases o with
-    | lit w v => rfl
-    | cat m n => rcases x with ⟨_, _⟩; exact congrArg (pqAtomicOps.eval (.pbytesCat m n)) ha
-    | cons b w => exact congrArg (pqAtomicOps.eval (.pbytesCons b w)) ha
-    | widen w d => exact congrArg (pqAtomicOps.eval (.pbytesWiden w d)) ha
-    | takeK w k => exact congrArg (pqAtomicOps.eval (.pbytesTakeK w k)) ha
-    | take w => rcases x with ⟨_, _⟩; exact congrArg (pqAtomicOps.eval (.pbytesTake w)) ha
-    | drop w => rcases x with ⟨_, _⟩; exact congrArg (pqAtomicOps.eval (.pbytesDrop w)) ha
-    | len w => exact congrArg (pqAtomicOps.eval (.pbytesLen w)) ha
-    | eq m n => rcases x with ⟨_, _⟩; exact congrArg (pqAtomicOps.eval (.pbytesEq m n)) ha
-    | varint => exact congrArg (pqAtomicOps.eval .pbVarint) ha
-  · cases o with
-    | lit k => rfl
-    | ofNat => exact congrArg (pqAtomicOps.eval .pu32OfNat) ha
-    | toNat => exact congrArg (pqAtomicOps.eval .pu32ToNat) ha
-    | eq => rcases x with ⟨_, _⟩; exact congrArg (pqAtomicOps.eval .pu32Eq) ha
+      embedVal (SignalPqxdh.LegacyCosted.pqxdhOps.cod o) (SignalPqxdh.LegacyCosted.pqxdhOps.eval o x) := by
+  rcases o with o | o <;> cases o <;> first | rfl | exact congrArg _ ha
 
-theorem mapExpr_eval {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)}
-    {t : Ty SignalPqxdh.LegacyCosted.pqSig}
+theorem mapExpr_eval {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)} {t : Ty SignalPqxdh.LegacyCosted.pqSig}
     (e : Expr SignalPqxdh.LegacyCosted.pqxdhOps Γ t) (ρ : Env Γ) :
     (mapExpr e).eval (embedEnv ρ) = embedVal t (e.eval ρ) := by
   induction e with
   | var v => exact embedEnv_get ρ v
   | unit | bool _ | nat _ | none | nil => rfl
-  | add a b iha ihb | sub a b iha ihb | lt a b iha ihb | eqN a b iha ihb
-  | and a b iha ihb | pair a b iha ihb | cons a b iha ihb | tget a b iha ihb =>
+  | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb
+  | and _ _ iha ihb | pair _ _ iha ihb | cons _ _ iha ihb | tget _ _ iha ihb =>
     simp [mapExpr, Expr.eval, embedVal, iha ρ, ihb ρ]
-  | mulK _ a iha | divK _ a iha | modK _ a iha | not a iha | fst a iha | snd a iha
-  | inl a iha | inr a iha | some a iha | len a iha | tconst a iha =>
+  | mulK _ _ iha | divK _ _ iha | modK _ _ iha | not _ iha | fst _ iha | snd _ iha
+  | inl _ iha | inr _ iha | some _ iha | len _ iha | tconst _ iha =>
     simp [mapExpr, Expr.eval, embedVal, iha ρ]
-  | ite c a b ihc iha ihb =>
-    simp only [mapExpr, Expr.eval, ihc ρ, embedVal]
-    split <;> [exact iha ρ; exact ihb ρ]
-  | caseOpt e n s ihe ihn ihs =>
+  | ite _ _ _ ihc iha ihb => simp only [mapExpr, Expr.eval, ihc ρ, embedVal]; split <;> [exact iha ρ; exact ihb ρ]
+  | caseOpt e _ _ ihe ihn ihs =>
     simp only [mapExpr, Expr.eval, ihe ρ]
-    cases e.eval ρ with
-    | none => exact ihn ρ
-    | some x => exact ihs (.cons x ρ)
-  | caseSum e l r ihe ihl ihr =>
+    cases e.eval ρ with | none => exact ihn ρ | some x => exact ihs (.cons x ρ)
+  | caseSum e _ _ ihe ihl ihr =>
     simp only [mapExpr, Expr.eval, ihe ρ]
-    cases e.eval ρ with
-    | inl x => exact ihl (.cons x ρ)
-    | inr y => exact ihr (.cons y ρ)
-  | letE e b ihe ihb =>
-    simp only [mapExpr, Expr.eval, ihe ρ]
-    exact ihb (.cons (e.eval ρ) ρ)
+    cases e.eval ρ with | inl x => exact ihl (.cons x ρ) | inr y => exact ihr (.cons y ρ)
+  | letE e _ ihe ihb =>
+      simp only [mapExpr, Expr.eval, ihe ρ]
+      exact ihb (.cons (e.eval ρ) ρ)
   | op o a iha => exact mapOpExpr_eval o (mapExpr a) (a.eval ρ) ρ (iha ρ)
-  | take n l ihn ihl =>
-    simp only [mapExpr, Expr.eval, ihn ρ, ihl ρ, embedVal, List.map_take]
-  | appendL K a b iha ihb =>
-    simp only [mapExpr, Expr.eval, iha ρ, ihb ρ, embedVal, List.map_take, List.map_append]
+  | take _ _ ihn ihl => simp only [mapExpr, Expr.eval, ihn ρ, ihl ρ, embedVal, List.map_take]
+  | appendL _ _ _ iha ihb => simp only [mapExpr, Expr.eval, iha ρ, ihb ρ, embedVal, List.map_take, List.map_append]
   | findB K l p ihl ihp =>
     simp only [mapExpr, Expr.eval, ihl ρ, embedVal, ← List.map_take]
-    rw [find?_embed (embedVal _)
-      (fun x => (mapExpr p).eval (.cons x (embedEnv ρ)))
-      (fun x => p.eval (.cons x ρ))
-      (fun x => ihp (.cons x ρ))
-      ((l.eval ρ).take K)]
+    rw [find?_embed (embedVal _) _ _ (fun x => by simpa [embedVal] using ihp (.cons x ρ)) ((l.eval ρ).take K)]
     cases ((l.eval ρ).take K).find? (fun x => p.eval (.cons x ρ)) <;> rfl
-  | anyB K l p ihl ihp =>
+  | anyB K l _ ihl ihp =>
     simp only [mapExpr, Expr.eval, ihl ρ, embedVal, ← List.map_take]
-    exact any_embed (embedVal _)
-      (fun x => (mapExpr p).eval (.cons x (embedEnv ρ)))
-      (fun x => p.eval (.cons x ρ))
-      (fun x => ihp (.cons x ρ))
-      ((l.eval ρ).take K)
-  | mapB K l f ihl ihf =>
+    exact any_embed (embedVal _) _ _ (fun x => ihp (.cons x ρ)) ((l.eval ρ).take K)
+  | mapB K l _ ihl ihf =>
     simp only [mapExpr, Expr.eval, ihl ρ, embedVal, ← List.map_take]
-    exact map_embed (embedVal _) (embedVal _)
-      (fun x => (mapExpr f).eval (.cons x (embedEnv ρ)))
-      (fun x => f.eval (.cons x ρ))
-      (fun x => ihf (.cons x ρ))
-      ((l.eval ρ).take K)
-  | foldrB K l z f ihl ihz ihf =>
+    exact map_embed (embedVal _) (embedVal _) _ _ (fun x => ihf (.cons x ρ)) ((l.eval ρ).take K)
+  | foldrB K l z _ ihl ihz ihf =>
     simp only [mapExpr, Expr.eval, ihl ρ, ihz ρ, embedVal, ← List.map_take]
-    exact foldr_embed (embedVal _) (embedVal _)
-      (fun x acc => (mapExpr f).eval (.cons x (.cons acc (embedEnv ρ))))
-      (fun x acc => f.eval (.cons x (.cons acc ρ)))
-      (fun x acc => ihf (.cons x (.cons acc ρ)))
-      (z.eval ρ) ((l.eval ρ).take K)
-  | tset m i a ihm ihi iha =>
-    simp only [mapExpr, Expr.eval, ihm ρ, ihi ρ, iha ρ, embedVal]
-    funext j; split <;> rfl
+    exact foldr_embed (embedVal _) (embedVal _) _ _ (fun x acc =>
+        ihf (.cons x (.cons acc ρ))) (z.eval ρ) ((l.eval ρ).take K)
+  | tset _ _ _ ihm ihi iha =>
+    simp only [mapExpr, Expr.eval, ihm ρ, ihi ρ, iha ρ, embedVal]; funext _; split <;> rfl
 
 theorem expr_cost_le_three_halves {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)}
-    {t : Ty SignalPqxdh.LegacyCosted.pqSig}
-    (e : Expr SignalPqxdh.LegacyCosted.pqxdhOps Γ t) :
+    {t : Ty SignalPqxdh.LegacyCosted.pqSig} (e : Expr SignalPqxdh.LegacyCosted.pqxdhOps Γ t) :
     2 * (mapExpr e).cost + nonNat t ≤ 3 * e.cost := by
   induction e with
-  | var _ | unit | bool _ | none | nil =>
-    refine add_nonNat_le _ _ ?_; simp only [mapExpr, Expr.cost]; omega
-  | nat n => simp only [mapExpr, Expr.cost, nonNat]; omega
-  | add a b iha ihb | sub a b iha ihb =>
-    simp only [mapExpr, Expr.cost, nonNat] at *; omega
-  | mulK k a iha | divK k a iha | modK k a iha =>
-    simp only [mapExpr, Expr.cost, nonNat] at *; omega
-  | lt a b iha ihb | eqN a b iha ihb | and a b iha ihb | pair a b iha ihb
-  | letE a b iha ihb | cons a b iha ihb | take a b iha ihb =>
-    refine add_nonNat_le _ _ ?_; simp only [mapExpr, Expr.cost] at *; omega
-  | not a iha | fst a iha | snd a iha | inl a iha | inr a iha | some a iha
-  | len a iha | tconst a iha =>
-    refine add_nonNat_le _ _ ?_; simp only [mapExpr, Expr.cost] at *; omega
-  | ite c a b ihc iha ihb | caseOpt c a b ihc iha ihb | caseSum c a b ihc iha ihb =>
-    refine add_nonNat_le _ _ ?_; simp only [mapExpr, Expr.cost] at *; omega
-  | appendL K a b iha ihb =>
-    refine add_nonNat_le _ _ ?_; simp only [mapExpr, Expr.cost] at *; omega
-  | tget m i ihm ihi =>
-    refine add_nonNat_le _ _ ?_; simp only [mapExpr, Expr.cost] at *; omega
-  | tset m i a ihm ihi iha =>
-    refine add_nonNat_le _ _ ?_; simp only [mapExpr, Expr.cost] at *; omega
-  | findB K l p ihl ihp | anyB K l p ihl ihp | mapB K l p ihl ihp =>
+  | nat _ | add _ _ _ _ | sub _ _ _ _ | mulK _ _ _ | divK _ _ _ | modK _ _ _ =>
+    simp only [mapExpr, Expr.cost, nonNat] at *
+    omega
+  | findB K _ p ihl ihp | anyB K _ p ihl ihp | mapB K _ p ihl ihp =>
     refine add_nonNat_le _ _ ?_
     simp only [mapExpr, Expr.cost] at ihl ihp ⊢
-    have hp : 2 * ((mapExpr p).cost + 1) ≤ 3 * (p.cost + 1) := by omega
-    have hK := Nat.mul_le_mul_left K hp
-    have hK1 : 2 * (K * ((mapExpr p).cost + 1)) = K * (2 * ((mapExpr p).cost + 1)) := by ring
-    have hK2 : 3 * (K * (p.cost + 1)) = K * (3 * (p.cost + 1)) := by ring
-    omega
-  | foldrB K l z f ihl ihz ihf =>
+    have := Nat.mul_le_mul_left K (show 2 * ((mapExpr p).cost + 1) ≤ 3 * (p.cost + 1) by omega); nlinarith
+  | foldrB K _ _ f ihl ihz ihf =>
     refine add_nonNat_le _ _ ?_
     simp only [mapExpr, Expr.cost] at ihl ihz ihf ⊢
-    have hf : 2 * ((mapExpr f).cost + 1) ≤ 3 * (f.cost + 1) := by omega
-    have hK := Nat.mul_le_mul_left K hf
-    have hK1 : 2 * (K * ((mapExpr f).cost + 1)) = K * (2 * ((mapExpr f).cost + 1)) := by ring
-    have hK2 : 3 * (K * (f.cost + 1)) = K * (3 * (f.cost + 1)) := by ring
-    omega
-  | op o a iha =>
+    have := Nat.mul_le_mul_left K (show 2 * ((mapExpr f).cost + 1) ≤ 3 * (f.cost + 1) by omega); nlinarith
+  | op o _ iha =>
     rcases o with o | o
     · cases o with
       | len w =>
-        have hw := _root_.ReductionDsl.one_le_bits w.val
+        have := _root_.ReductionDsl.one_le_bits w.val
         simp only [mapExpr, mapOpExpr, Expr.cost, pqAtomicOps, atomicPureOps, AtomicPureOp.cost,
-          SignalPqxdh.LegacyCosted.pqxdhOps, Ops.sum, Sum.elim_inl,
-          SignalPqxdh.LegacyCosted.pqBytesOps, SignalPqxdh.LegacyCosted.B, nonNat] at iha ⊢
-        omega
-      | lit w v =>
-        have hw := w.2
+          SignalPqxdh.LegacyCosted.pqxdhOps, Ops.sum, Sum.elim_inl, SignalPqxdh.LegacyCosted.pqBytesOps,
+          SignalPqxdh.LegacyCosted.B, nonNat] at iha ⊢; omega
+      | lit w _ =>
+        have := w.2
         simp only [mapExpr, mapOpExpr, Expr.cost, pqAtomicOps, atomicPureOps, AtomicPureOp.cost,
-          SignalPqxdh.LegacyCosted.pqxdhOps, Ops.sum, Sum.elim_inl,
-          SignalPqxdh.LegacyCosted.pqBytesOps, SignalPqxdh.LegacyCosted.B, nonNat] at iha ⊢
-        omega
-      | cat m n | eq m n =>
-        have hm := m.2; have hn := n.2
+          SignalPqxdh.LegacyCosted.pqxdhOps, Ops.sum, Sum.elim_inl, SignalPqxdh.LegacyCosted.pqBytesOps,
+          SignalPqxdh.LegacyCosted.B, nonNat] at iha ⊢; omega
+      | cat m n | eq m n | widen m n | takeK m n =>
+        have := m.2
+        have := n.2
         refine add_nonNat_le _ _ ?_
         simp only [mapExpr, mapOpExpr, Expr.cost, pqAtomicOps, atomicPureOps, AtomicPureOp.cost,
-          SignalPqxdh.LegacyCosted.pqxdhOps, Ops.sum, Sum.elim_inl,
-          SignalPqxdh.LegacyCosted.pqBytesOps, SignalPqxdh.LegacyCosted.B, nonNat] at iha ⊢
-        omega
-      | cons b w | take w | drop w =>
-        have hw := w.2
+          SignalPqxdh.LegacyCosted.pqxdhOps, Ops.sum, Sum.elim_inl, SignalPqxdh.LegacyCosted.pqBytesOps,
+          SignalPqxdh.LegacyCosted.B, nonNat] at iha ⊢; omega
+      | cons _ w | take w | drop w =>
+        have := w.2
         refine add_nonNat_le _ _ ?_
         simp only [mapExpr, mapOpExpr, Expr.cost, pqAtomicOps, atomicPureOps, AtomicPureOp.cost,
-          SignalPqxdh.LegacyCosted.pqxdhOps, Ops.sum, Sum.elim_inl,
-          SignalPqxdh.LegacyCosted.pqBytesOps, SignalPqxdh.LegacyCosted.B, nonNat] at iha ⊢
-        omega
-      | widen w d =>
-        have hw := w.2; have hd := d.2
-        refine add_nonNat_le _ _ ?_
-        simp only [mapExpr, mapOpExpr, Expr.cost, pqAtomicOps, atomicPureOps, AtomicPureOp.cost,
-          SignalPqxdh.LegacyCosted.pqxdhOps, Ops.sum, Sum.elim_inl,
-          SignalPqxdh.LegacyCosted.pqBytesOps, SignalPqxdh.LegacyCosted.B, nonNat] at iha ⊢
-        omega
-      | takeK w k =>
-        have hw := w.2; have hk := k.2
-        refine add_nonNat_le _ _ ?_
-        simp only [mapExpr, mapOpExpr, Expr.cost, pqAtomicOps, atomicPureOps, AtomicPureOp.cost,
-          SignalPqxdh.LegacyCosted.pqxdhOps, Ops.sum, Sum.elim_inl,
-          SignalPqxdh.LegacyCosted.pqBytesOps, SignalPqxdh.LegacyCosted.B, nonNat] at iha ⊢
-        omega
+          SignalPqxdh.LegacyCosted.pqxdhOps, Ops.sum, Sum.elim_inl, SignalPqxdh.LegacyCosted.pqBytesOps,
+          SignalPqxdh.LegacyCosted.B, nonNat] at iha ⊢; omega
       | varint =>
         refine add_nonNat_le _ _ ?_
         simp only [mapExpr, mapOpExpr, Expr.cost, pqAtomicOps, atomicPureOps, AtomicPureOp.cost,
-          SignalPqxdh.LegacyCosted.pqxdhOps, Ops.sum, Sum.elim_inl,
-          SignalPqxdh.LegacyCosted.pqBytesOps, SignalPqxdh.LegacyCosted.B, nonNat] at iha ⊢
-        omega
-    · cases o <;>
-      · refine add_nonNat_le _ _ ?_
-        simp only [mapExpr, mapOpExpr, Expr.cost, pqAtomicOps, atomicPureOps, AtomicPureOp.cost,
-          SignalPqxdh.LegacyCosted.pqxdhOps, Ops.sum, Sum.elim_inr,
-          SignalPqxdh.LegacyCosted.pqU32Ops, SignalPqxdh.LegacyCosted.U32, nonNat] at iha ⊢
-        omega
+          SignalPqxdh.LegacyCosted.pqxdhOps, Ops.sum, Sum.elim_inl, SignalPqxdh.LegacyCosted.pqBytesOps,
+          SignalPqxdh.LegacyCosted.B, nonNat] at iha ⊢; omega
+    · cases o <;> (refine add_nonNat_le _ _ ?_; simp only [mapExpr, mapOpExpr, Expr.cost, pqAtomicOps,
+        atomicPureOps, AtomicPureOp.cost, SignalPqxdh.LegacyCosted.pqxdhOps, Ops.sum, Sum.elim_inr,
+        SignalPqxdh.LegacyCosted.pqU32Ops, SignalPqxdh.LegacyCosted.U32, nonNat] at iha ⊢; omega)
+  | _ =>
+      refine add_nonNat_le _ _ ?_
+      simp only [mapExpr, Expr.cost] at *
+      omega
 
 theorem expr_cost_two_mul_le {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)}
-    {t : Ty SignalPqxdh.LegacyCosted.pqSig}
-    (e : Expr SignalPqxdh.LegacyCosted.pqxdhOps Γ t) :
+    {t : Ty SignalPqxdh.LegacyCosted.pqSig} (e : Expr SignalPqxdh.LegacyCosted.pqxdhOps Γ t) :
     2 * (mapExpr e).cost ≤ 3 * e.cost := by
-  have := expr_cost_le_three_halves e
-  omega
+      have := expr_cost_le_three_halves e
+      omega
 
 /-! ## Samplers and target interfaces -/
 
 theorem toU8_toLEBytes_16 (w : BitVec 128) :
     CryptoVerification.E2E.toU8 (_root_.ReductionDsl.toLEBytes 16 w) = SignalPqxdh.word128ToBytes w := by
-  simp only [CryptoVerification.E2E.toU8, _root_.ReductionDsl.toLEBytes, SignalPqxdh.word128ToBytes,
-    List.map_ofFn]
-  congr 1; funext i
+  simp only [CryptoVerification.E2E.toU8, _root_.ReductionDsl.toLEBytes, SignalPqxdh.word128ToBytes, List.map_ofFn]
+  congr 1
+  funext i
   apply UInt8.eq_of_toBitVec_eq
   apply BitVec.eq_of_toNat_eq
   simp [UInt8.ofNat, BitVec.extractLsb'_toNat]
@@ -870,25 +698,12 @@ structure AtomicIface {ι : Type} (T : OracleSpec ι) where
 
 @[expose, reducible] def AtomicIface.toIface {ι : Type} {T : OracleSpec ι} (A : AtomicIface T) :
     Iface pqAtomicSig T where
-  fwdU := A.fwdU
-  uCost := 1
-  Tag := A.Tag
-  dom := A.dom
-  cod := A.cod
-  enc := A.enc
-  dec := A.dec
-  qCost := A.qCost
-  smp := pqAtomicSamplers
+  fwdU := A.fwdU; uCost := 1; Tag := A.Tag; dom := A.dom; cod := A.cod
+  enc := A.enc; dec := A.dec; qCost := A.qCost; smp := pqAtomicSamplers
 
 @[expose, reducible] def aiOfIface {ι : Type} {T : OracleSpec ι} (I : Iface pqAtomicSig T) :
     AtomicIface T where
-  fwdU := I.fwdU
-  Tag := I.Tag
-  dom := I.dom
-  cod := I.cod
-  enc := I.enc
-  dec := I.dec
-  qCost := I.qCost
+  fwdU := I.fwdU; Tag := I.Tag; dom := I.dom; cod := I.cod; enc := I.enc; dec := I.dec; qCost := I.qCost
 
 @[expose, reducible] def aiPrim : AtomicIface SignalPqxdh.PrimBaseSpec := aiOfIface pqPrimIface
 @[expose, reducible] def aiSigDdh : AtomicIface (SignalPqxdh.PrimBaseSpec + SignalPqxdh.sigAndDdhSpec) :=
@@ -899,20 +714,15 @@ structure AtomicIface {ι : Type} (T : OracleSpec ι) where
   aiOfIface SignalPqxdh.Costed.pqGapDhIface
 @[expose, reducible] def aiAuthPrim : AtomicIface SignalPqxdh.PrimBaseSpec :=
   aiOfIface SignalPqxdh.Costed.pqAuthPrimIface
-@[expose, reducible] def aiAuthEufCma :
-    AtomicIface (SignalPqxdh.PrimBaseSpec + SignalPqxdh.sigOracleSpec) :=
+@[expose, reducible] def aiAuthEufCma : AtomicIface (SignalPqxdh.PrimBaseSpec + SignalPqxdh.sigOracleSpec) :=
   aiOfIface SignalPqxdh.Costed.pqAuthEufCmaIface
-@[expose, reducible] def aiAuthGapDh :
-    AtomicIface (SignalPqxdh.PrimBaseSpec + SignalPqxdh.gapDhOracleSpec) :=
+@[expose, reducible] def aiAuthGapDh : AtomicIface (SignalPqxdh.PrimBaseSpec + SignalPqxdh.gapDhOracleSpec) :=
   aiOfIface SignalPqxdh.Costed.pqAuthGapDhIface
-@[expose, reducible] def aiPrfMk :
-    AtomicIface (SignalPqxdh.PrimBaseSpec + SignalPqxdh.prfMsgKeysSpec) :=
+@[expose, reducible] def aiPrfMk : AtomicIface (SignalPqxdh.PrimBaseSpec + SignalPqxdh.prfMsgKeysSpec) :=
   aiOfIface SignalPqxdh.Costed.pqPrfMkIface
-@[expose, reducible] def aiPrfHmac :
-    AtomicIface (SignalPqxdh.PrimBaseSpec + SignalPqxdh.prfHmacSpec) :=
+@[expose, reducible] def aiPrfHmac : AtomicIface (SignalPqxdh.PrimBaseSpec + SignalPqxdh.prfHmacSpec) :=
   aiOfIface SignalPqxdh.Costed.pqPrfHmacIface
-@[expose, reducible] def aiAuthSigDdh :
-    AtomicIface (SignalPqxdh.PrimBaseSpec + SignalPqxdh.sigAndDdhSpec) :=
+@[expose, reducible] def aiAuthSigDdh : AtomicIface (SignalPqxdh.PrimBaseSpec + SignalPqxdh.sigAndDdhSpec) :=
   aiOfIface SignalPqxdh.Costed.pqAuthSigAndDdhIface
 
 @[expose] def r64W : SignalPqxdh.LegacyCosted.PSamp → ℕ
@@ -929,8 +739,7 @@ structure AtomicIface {ι : Type} (T : OracleSpec ι) where
   | .random64 =>
     .bind (Comp.sample (I := A.toIface) (UniformSamplerTag.base .bv256) .unit)
       (.bind (Comp.sample (I := A.toIface) (UniformSamplerTag.base .bv256) .unit)
-        (.ret (aop (.pbytesCat 32 32)
-          (.pair (aop .bv256ToPbytes32 .v1) (aop .bv256ToPbytes32 .v0)))))
+        (.ret (aop (.pbytesCat 32 32) (.pair (aop .bv256ToPbytes32 .v1) (aop .bv256ToPbytes32 .v0)))))
   | .drKey96 =>
     .bind (Comp.sample (I := A.toIface) (UniformSamplerTag.base .bv256) .unit)
       (.bind (Comp.sample (I := A.toIface) (UniformSamplerTag.base .bv256) .unit)
@@ -942,63 +751,39 @@ structure AtomicIface {ι : Type} (T : OracleSpec ι) where
       (.bind (Comp.sample (I := A.toIface) (UniformSamplerTag.base .bv256) .unit)
         (.bind (Comp.sample (I := A.toIface) (UniformSamplerTag.base .bv128) .unit)
           (.ret (.pair (aop .bv256ToPbytes32 .v2)
-            (.pair (aop .bv256ToPbytes32 .v1)
-              (aop (.bytesToPbytes 16) (aop .bv128ToBytes16 .v0)))))))
+            (.pair (aop .bv256ToPbytes32 .v1) (aop (.bytesToPbytes 16) (aop .bv128ToBytes16 .v0)))))))
 
 @[simp] theorem mapSamp_queries_zero {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
     (w' : A.Tag → ℕ) {Γ : List (Ty pqAtomicSig)} (s : SignalPqxdh.LegacyCosted.PSamp) :
-    (mapSamp A (Γ := Γ) s).queries w' (fun _ => 0) = 0 := by
-  cases s <;> simp [mapSamp, Comp.queries]
+    (mapSamp A (Γ := Γ) s).queries w' (fun _ => 0) = 0 := by cases s <;> simp [mapSamp, Comp.queries]
 
 theorem mapSamp_cost_le {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
     {Γ : List (Ty pqAtomicSig)} (s : SignalPqxdh.LegacyCosted.PSamp) :
     2 * (mapSamp A (Γ := Γ) s).cost ≤ 3 * (1 + s.cost) + 78 * r64W s := by
-  cases s <;>
-    simp only [mapSamp, r64W, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2,
-      AtomicIface.toIface, pqAtomicSamplers, atomicBaseSamplers, unifSamplers,
-      AtomicBaseUnif.cost, pqAtomicOps, atomicPureOps, AtomicPureOp.cost,
-      SignalPqxdh.LegacyCosted.PSamp.cost, SignalPqxdh.LegacyCosted.PSamp.ty,
-      SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B,
-      SignalPqxdh.LegacyCosted.drKeyT, SignalPqxdh.LegacyCosted.msgKeysT, PNat.val_ofNat] <;>
-    omega
+  cases s <;> simp only [mapSamp, r64W, Comp.cost, Expr.cost, Expr.v0, Expr.v1, Expr.v2,
+    AtomicIface.toIface, pqAtomicSamplers, atomicBaseSamplers, unifSamplers, AtomicBaseUnif.cost,
+    pqAtomicOps, atomicPureOps, AtomicPureOp.cost, SignalPqxdh.LegacyCosted.PSamp.cost,
+    SignalPqxdh.LegacyCosted.PSamp.ty, SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B,
+    SignalPqxdh.LegacyCosted.drKeyT, SignalPqxdh.LegacyCosted.msgKeysT, PNat.val_ofNat] <;> omega
 
 theorem mapSamp_eval {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
     (hfwd : A.fwdU = I.fwdU) {Γ : List (Ty pqAtomicSig)}
     (s : SignalPqxdh.LegacyCosted.PSamp) (ρ : Env Γ) :
     (mapSamp A s).eval ρ = embedVal s.ty <$> I.liftP s.run := by
-  have hLift : ∀ {α} (p : ProbComp α), A.toIface.liftP p = I.liftP p := by
-    intro α p; simp [Iface.liftP, AtomicIface.toIface, hfwd]
+  have hLift : ∀ {α} (p : ProbComp α), A.toIface.liftP p = I.liftP p := fun p => by
+    simp [Iface.liftP, AtomicIface.toIface, hfwd]
+  have hIdx : ∀ N, SignalPqxdh.LegacyCosted.sampleIndex N = sampleIndex N := fun _ => rfl
   cases s with
-  | bool =>
-    simp [mapSamp, Comp.eval, hLift, SignalPqxdh.LegacyCosted.PSamp.run, embedVal]
-  | index N =>
-    have hIdx : SignalPqxdh.LegacyCosted.sampleIndex N = sampleIndex N := rfl
-    simp [mapSamp, Comp.eval, hLift, SignalPqxdh.LegacyCosted.PSamp.run, hIdx, embedVal]
-  | bytes32 =>
-    simp [mapSamp, Comp.eval, Expr.eval, Expr.v0, Env.get, pqAtomicOps, atomicPureOps,
-      AtomicPureOp.eval, hLift, hfwd, Iface.liftP, SignalPqxdh.LegacyCosted.PSamp.run,
-      SignalPqxdh.sampleBytes32, simulateQ_map, map_eq_bind_pure_comp, embedVal, embedBase]
-    rfl
-  | random64 =>
-    simp [mapSamp, Comp.eval, Expr.eval, Expr.v0, Expr.v1, Env.get, pqAtomicOps, atomicPureOps,
-      AtomicPureOp.eval, hLift, hfwd, Iface.liftP, SignalPqxdh.LegacyCosted.PSamp.run,
-      SignalPqxdh.sampleRandom64, SignalPqxdh.sampleBytes32, simulateQ_bind, simulateQ_map,
-      simulateQ_pure, bind_assoc, embedVal, embedBase]
-    rfl
-  | drKey96 =>
+  | bool | index N =>
+    simp [mapSamp, Comp.eval, hLift, hIdx, SignalPqxdh.LegacyCosted.PSamp.run, embedVal]
+  | _ =>
     simp [mapSamp, Comp.eval, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get, pqAtomicOps,
       atomicPureOps, AtomicPureOp.eval, hLift, hfwd, Iface.liftP, SignalPqxdh.LegacyCosted.PSamp.run,
-      SignalPqxdh.sampleDRKey96, SignalPqxdh.sampleBytes32, SignalPqxdh.LegacyCosted.drKeyV,
-      simulateQ_bind, simulateQ_map, simulateQ_pure, bind_assoc, embedVal, embedBase]
-    rfl
-  | msgKeys80 =>
-    simp [mapSamp, Comp.eval, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Env.get, pqAtomicOps,
-      atomicPureOps, AtomicPureOp.eval, hLift, hfwd, Iface.liftP, SignalPqxdh.LegacyCosted.PSamp.run,
-      SignalPqxdh.sampleMessageKeys80, SignalPqxdh.sampleBytes32,
-      SignalPqxdh.LegacyCosted.msgKeysV, toU8_toLEBytes_16,
-      simulateQ_bind, simulateQ_map, simulateQ_pure, bind_assoc, embedVal, embedBase]
-    rfl
+      SignalPqxdh.sampleBytes32, SignalPqxdh.sampleRandom64, SignalPqxdh.sampleDRKey96,
+      SignalPqxdh.sampleMessageKeys80, SignalPqxdh.LegacyCosted.drKeyV, SignalPqxdh.LegacyCosted.msgKeysV,
+      toU8_toLEBytes_16, simulateQ_bind, simulateQ_map, simulateQ_pure, bind_assoc, map_eq_bind_pure_comp,
+      embedVal, embedBase]; rfl
 
 structure TagLift {ι : Type} {T : OracleSpec ι}
     (I : Iface SignalPqxdh.LegacyCosted.pqSig T) (A : AtomicIface T) where
@@ -1013,8 +798,7 @@ structure TagLift {ι : Type} {T : OracleSpec ι}
     unsupportedW g = 0 →
     ∀ (e : Expr SignalPqxdh.LegacyCosted.pqxdhOps Γ (I.dom g)) (ρ : Env Γ),
       (mapQuery g (mapExpr e)).eval (embedEnv ρ) =
-        embedVal (I.cod g) <$>
-          (I.dec g (e.eval ρ) <$> (liftM (T.query (I.enc g (e.eval ρ))) : OracleComp T _))
+        embedVal (I.cod g) <$> (I.dec g (e.eval ρ) <$> (liftM (T.query (I.enc g (e.eval ρ))) : OracleComp T _))
 
 @[expose] def keyIndUnsupportedPrimW : SignalPqxdh.LegacyCosted.PTag → ℕ
   | .x25519 | .x25519Base | .isCanonical | .pow8 | .sigPkGen
@@ -1039,16 +823,13 @@ structure TagLift {ι : Type} {T : OracleSpec ι}
   | .kemEncaps, e => inj .kemEncaps e
   | .kemDecaps, e => inj .kemDecaps e
   | .hkdfDerive96 w, e => inj (.hkdfDerive96 w) e
-  | .rootCreateChain, _ =>
-    .ret (.pair (aop (.pbytesLit 32 []) .unit)
-      (aop (.pbytesLit 32 []) .unit))
+  | .rootCreateChain, _ => .ret (.pair (aop (.pbytesLit 32 []) .unit) (aop (.pbytesLit 32 []) .unit))
   | .chainKdfSeed, _ => .ret (aop (.pbytesLit 32 []) .unit)
   | .chainKdfNext, _ => .ret (aop (.pbytesLit 32 []) .unit)
   | .spqrInitSend _ _, _ => .ret .none
   | .spqrInitRecv _ _, _ => .ret .none
   | .deriveMsgKeys _, _ =>
-    .ret (.pair (aop (.pbytesLit 32 []) .unit)
-      (.pair (aop (.pbytesLit 32 []) .unit)
+    .ret (.pair (aop (.pbytesLit 32 []) .unit) (.pair (aop (.pbytesLit 32 []) .unit)
         (aop (.pbytesLit 16 []) .unit)))
   | .aeadEnc _ _ c, _ => .ret (aop (.pbytesLit c []) .unit)
   | .aeadDec _ _ _, _ => .ret .none
@@ -1105,487 +886,315 @@ private theorem eval_query_of_defeq {ι : Type} {T : OracleSpec ι} (A : AtomicI
     (ρ' : Env Γ) (v : (A.dom t').denote) (hv : e'.eval ρ' = v) :
     (Comp.query (I := A.toIface) t' e').eval ρ' =
       A.dec t' v <$> (liftM (T.query (A.enc t' v)) : OracleComp T _) := by
-  cases hv; rfl
+        cases hv
+        rfl
+
+private theorem mapKeyIndPrimTag_cost_le {ι : Type} {T : OracleSpec ι} {A : AtomicIface T}
+    {Γ : List (Ty pqAtomicSig)}
+    (inj : ∀ (t : PTag), Expr pqAtomicOps Γ (t.dom (ℓ := 0) (Pt := Empty)) →
+      Comp pqAtomicOps A.toIface Γ (t.cod (ℓ := 0) (Pt := Empty)))
+    (hinj : ∀ t e', (inj t e').cost = e'.cost + t.qCost)
+    (g : SignalPqxdh.LegacyCosted.PTag) (e : Expr pqAtomicOps Γ (embedTy g.dom)) :
+    (mapKeyIndPrimTag inj g e).cost ≤ e.cost + SignalPqxdh.LegacyCosted.pqPrimIface.qCost g := by
+  cases g <;> simp only [mapKeyIndPrimTag, hinj, Comp.cost, Expr.cost, PTag.qCost, pqAtomicOps,
+    atomicPureOps, AtomicPureOp.cost, List.length_nil, SignalPqxdh.LegacyCosted.pqPrimIface,
+    SignalPqxdh.LegacyCosted.PTag.dom, SignalPqxdh.LegacyCosted.PTag.cod,
+    SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B, SignalPqxdh.LegacyCosted.drKeyT,
+    SignalPqxdh.LegacyCosted.msgKeysT, PNat.val_ofNat] <;> omega
+
+private theorem mapAuthPrimQuery_cost_le {ι : Type} {T : OracleSpec ι} {A : AtomicIface T}
+    {Γ : List (Ty pqAtomicSig)}
+    (inj : ∀ (t : SignalPqxdh.Costed.AuthPTag), Expr pqAtomicOps Γ t.dom → Comp pqAtomicOps A.toIface Γ t.cod)
+    (hinj : ∀ t e', (inj t e').cost = e'.cost + SignalPqxdh.Costed.AuthPTag.qCost t)
+    (g : SignalPqxdh.LegacyCosted.PTag) (e : Expr pqAtomicOps Γ (embedTy g.dom)) :
+    (mapAuthPrimQuery inj g e).cost ≤ e.cost + SignalPqxdh.LegacyCosted.pqPrimIface.qCost g := by
+  cases g <;> simp only [mapAuthPrimQuery, hinj, SignalPqxdh.Costed.AuthPTag.qCost, PTag.qCost,
+    SignalPqxdh.Costed.FirstMsgPTag.qCost, SignalPqxdh.LegacyCosted.pqPrimIface,
+    SignalPqxdh.LegacyCosted.PTag.dom, SignalPqxdh.LegacyCosted.PTag.cod,
+    SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B, SignalPqxdh.LegacyCosted.drKeyT,
+    SignalPqxdh.LegacyCosted.msgKeysT, PNat.val_ofNat] <;> omega
 
 @[expose] def tlPrimKeyInd : TagLift SignalPqxdh.LegacyCosted.pqPrimIface aiPrim where
-  hfwd := rfl
-  hsmp := rfl
-  unsupportedW := keyIndUnsupportedPrimW
+  hfwd := rfl; hsmp := rfl; unsupportedW := keyIndUnsupportedPrimW
   mapQuery g e := mapKeyIndPrimTag (fun t e' => Comp.query (I := aiPrim.toIface) t e') g e
-  cost_le g e := by
-    cases g <;>
-      simp only [mapKeyIndPrimTag, Comp.cost, Expr.cost, aiPrim, aiOfIface, pqPrimIface,
-        PTag.qCost, pqAtomicOps, atomicPureOps, AtomicPureOp.cost, List.length_nil,
-        SignalPqxdh.LegacyCosted.pqPrimIface, SignalPqxdh.LegacyCosted.PTag.dom,
-        SignalPqxdh.LegacyCosted.PTag.cod, SignalPqxdh.LegacyCosted.Ty.wd,
-        SignalPqxdh.LegacyCosted.B, SignalPqxdh.LegacyCosted.drKeyT,
-        SignalPqxdh.LegacyCosted.msgKeysT, PNat.val_ofNat] <;>
-      omega
+  cost_le g e := by exact mapKeyIndPrimTag_cost_le _ (fun _ _ => rfl) g e
   eval_eq g hOk e ρ := by
     cases g <;> simp only [keyIndUnsupportedPrimW] at hOk
     all_goals try contradiction
-    all_goals (
+    all_goals
       dsimp only [mapKeyIndPrimTag]
-      refine Eq.trans (eval_query_of_defeq aiPrim _ _ _ _ (mapExpr_eval e ρ)) ?_
+      refine (eval_query_of_defeq aiPrim _ _ _ _ (mapExpr_eval e ρ)).trans ?_
       rw [Functor.map_map]
-      first
-        | rfl
-        | (refine congrArg (· <$> _) (funext fun r => ?_); cases r <;> rfl))
+      first | rfl | (refine congrArg (· <$> _) (funext fun r => ?_); cases r <;> rfl)
 
 @[expose] def tlSigDdhKeyInd : TagLift SignalPqxdh.LegacyCosted.pqSigAndDdhIface aiSigDdh where
-  hfwd := rfl
-  hsmp := rfl
+  hfwd := rfl; hsmp := rfl
   unsupportedW | .inl t => keyIndUnsupportedPrimW t | .inr _ => 0
   mapQuery
-    | .inl t, e =>
-      mapKeyIndPrimTag (fun t' e' => Comp.query (I := aiSigDdh.toIface) (Sum.inl t') e') t e
+    | .inl t, e => mapKeyIndPrimTag (fun t' e' => Comp.query (I := aiSigDdh.toIface) (Sum.inl t') e') t e
     | .inr (.inl m), e => Comp.query (I := aiSigDdh.toIface) (Sum.inr (Sum.inl m)) e
     | .inr (.inr _), e => Comp.query (I := aiSigDdh.toIface) (Sum.inr (Sum.inr ())) e
   cost_le g e := by
-    rcases g with t | (m | u)
-    · cases t <;>
-        simp only [mapKeyIndPrimTag, Comp.cost, Expr.cost, aiSigDdh, aiOfIface, pqSigAndDdhIface,
-          PTag.qCost, pqAtomicOps, atomicPureOps, AtomicPureOp.cost, List.length_nil,
-          SignalPqxdh.LegacyCosted.pqSigAndDdhIface, SignalPqxdh.LegacyCosted.pqChalIface,
-          SignalPqxdh.LegacyCosted.PTag.dom, SignalPqxdh.LegacyCosted.PTag.cod,
-          SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B,
-          SignalPqxdh.LegacyCosted.drKeyT, SignalPqxdh.LegacyCosted.msgKeysT, PNat.val_ofNat] <;>
-        omega
-    · simp only [Comp.cost, aiSigDdh, aiOfIface, pqSigAndDdhIface,
-        SignalPqxdh.LegacyCosted.pqSigAndDdhIface, SignalPqxdh.LegacyCosted.pqChalIface,
-        SignalPqxdh.LegacyCosted.ChallengerOracle.qCost,
+    rcases g with t | (m | ⟨⟩)
+    · exact mapKeyIndPrimTag_cost_le _ (fun _ _ => rfl) t e
+    · simp [Comp.cost, aiSigDdh, aiOfIface, pqSigAndDdhIface, SignalPqxdh.LegacyCosted.pqSigAndDdhIface,
+        SignalPqxdh.LegacyCosted.pqChalIface, SignalPqxdh.LegacyCosted.ChallengerOracle.qCost,
         SignalPqxdh.LegacyCosted.sigAndDdhOracle, SignalPqxdh.LegacyCosted.Ty.wd,
-        SignalPqxdh.LegacyCosted.B, PNat.val_ofNat]; omega
-    · cases u
-      simp only [Comp.cost, aiSigDdh, aiOfIface, pqSigAndDdhIface,
-        SignalPqxdh.LegacyCosted.pqSigAndDdhIface, SignalPqxdh.LegacyCosted.pqChalIface,
-        SignalPqxdh.LegacyCosted.ChallengerOracle.qCost,
-        SignalPqxdh.LegacyCosted.sigAndDdhOracle, SignalPqxdh.LegacyCosted.Ty.wd,
-        SignalPqxdh.LegacyCosted.B, PNat.val_ofNat]; omega
+            SignalPqxdh.LegacyCosted.B]; omega
+    · simp [Comp.cost, aiSigDdh, aiOfIface, pqSigAndDdhIface, SignalPqxdh.LegacyCosted.pqSigAndDdhIface,
+        SignalPqxdh.LegacyCosted.pqChalIface, SignalPqxdh.LegacyCosted.ChallengerOracle.qCost,
+        SignalPqxdh.LegacyCosted.sigAndDdhOracle, SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B]
   eval_eq g hOk e ρ := by
-    rcases g with t | (m | u)
+    rcases g with t | (m | ⟨⟩)
     · cases t <;> simp only [keyIndUnsupportedPrimW] at hOk
       all_goals try contradiction
-      all_goals (
+      all_goals
         dsimp only [mapKeyIndPrimTag]
-        refine Eq.trans (eval_query_of_defeq aiSigDdh _ _ _ _ (mapExpr_eval e ρ)) ?_
+        refine (eval_query_of_defeq aiSigDdh _ _ _ _ (mapExpr_eval e ρ)).trans ?_
         rw [Functor.map_map]
-        first
-          | rfl
-          | (refine congrArg (· <$> _) (funext fun r => ?_); cases r <;> rfl))
-    · refine Eq.trans (eval_query_of_defeq aiSigDdh _ _ _ _ (mapExpr_eval e ρ)) ?_
-      rw [Functor.map_map]; rfl
-    · cases u
-      refine Eq.trans (eval_query_of_defeq aiSigDdh _ _ _ _ (mapExpr_eval e ρ)) ?_
-      rw [Functor.map_map]; rfl
+        first | rfl | (refine congrArg (· <$> _) (funext fun r => ?_); cases r <;> rfl)
+    · refine (eval_query_of_defeq aiSigDdh _ _ _ _ (mapExpr_eval e ρ)).trans ?_
+      rw [Functor.map_map]
+      rfl
+    · refine (eval_query_of_defeq aiSigDdh _ _ _ _ (mapExpr_eval e ρ)).trans ?_
+      rw [Functor.map_map]
+      rfl
 
 @[expose] def tlEufCmaKeyInd : TagLift SignalPqxdh.LegacyCosted.pqxdhEufCmaIface aiEufCma where
-  hfwd := rfl
-  hsmp := rfl
+  hfwd := rfl; hsmp := rfl
   unsupportedW | .inl t => keyIndUnsupportedPrimW t | .inr _ => 0
   mapQuery
-    | .inl t, e =>
-      mapKeyIndPrimTag (fun t' e' => Comp.query (I := aiEufCma.toIface) (Sum.inl t') e') t e
+    | .inl t, e => mapKeyIndPrimTag (fun t' e' => Comp.query (I := aiEufCma.toIface) (Sum.inl t') e') t e
     | .inr m, e => Comp.query (I := aiEufCma.toIface) (Sum.inr m) e
   cost_le g e := by
     rcases g with t | m
-    · cases t <;>
-        simp only [mapKeyIndPrimTag, Comp.cost, Expr.cost, aiEufCma, aiOfIface,
-          SignalPqxdh.Costed.pqxdhEufCmaIface, SignalPqxdh.Costed.pqChalIface, PTag.qCost,
-          pqAtomicOps, atomicPureOps, AtomicPureOp.cost, List.length_nil,
-          SignalPqxdh.LegacyCosted.pqxdhEufCmaIface, SignalPqxdh.LegacyCosted.pqChalIface,
-          SignalPqxdh.LegacyCosted.PTag.dom, SignalPqxdh.LegacyCosted.PTag.cod,
-          SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B,
-          SignalPqxdh.LegacyCosted.drKeyT, SignalPqxdh.LegacyCosted.msgKeysT, PNat.val_ofNat] <;>
-        omega
-    · simp only [Comp.cost, aiEufCma, aiOfIface, SignalPqxdh.Costed.pqxdhEufCmaIface,
-        SignalPqxdh.Costed.pqChalIface, SignalPqxdh.Costed.eufCmaSignOracle,
-        SignalPqxdh.LegacyCosted.pqxdhEufCmaIface, SignalPqxdh.LegacyCosted.pqChalIface,
-        SignalPqxdh.LegacyCosted.ChallengerOracle.qCost,
+    · exact mapKeyIndPrimTag_cost_le _ (fun _ _ => rfl) t e
+    · simp [Comp.cost, aiEufCma, aiOfIface, SignalPqxdh.Costed.pqxdhEufCmaIface, SignalPqxdh.Costed.pqChalIface,
+        SignalPqxdh.Costed.eufCmaSignOracle, SignalPqxdh.LegacyCosted.pqxdhEufCmaIface,
+        SignalPqxdh.LegacyCosted.pqChalIface, SignalPqxdh.LegacyCosted.ChallengerOracle.qCost,
         SignalPqxdh.LegacyCosted.eufCmaSignOracle, SignalPqxdh.LegacyCosted.Ty.wd,
-        SignalPqxdh.LegacyCosted.B, PNat.val_ofNat]; omega
+            SignalPqxdh.LegacyCosted.B]; omega
   eval_eq g hOk e ρ := by
     rcases g with t | m
     · cases t <;> simp only [keyIndUnsupportedPrimW] at hOk
       all_goals try contradiction
-      all_goals (
+      all_goals
         dsimp only [mapKeyIndPrimTag]
-        refine Eq.trans (eval_query_of_defeq aiEufCma _ _ _ _ (mapExpr_eval e ρ)) ?_
+        refine (eval_query_of_defeq aiEufCma _ _ _ _ (mapExpr_eval e ρ)).trans ?_
         rw [Functor.map_map]
-        first
-          | rfl
-          | (refine congrArg (· <$> _) (funext fun r => ?_); cases r <;> rfl))
-    · refine Eq.trans (eval_query_of_defeq aiEufCma _ _ _ _ (mapExpr_eval e ρ)) ?_
-      rw [Functor.map_map]; rfl
+        first | rfl | (refine congrArg (· <$> _) (funext fun r => ?_); cases r <;> rfl)
+    · refine (eval_query_of_defeq aiEufCma _ _ _ _ (mapExpr_eval e ρ)).trans ?_
+      rw [Functor.map_map]
+      rfl
 
 @[expose] def tlGapDhKeyInd : TagLift SignalPqxdh.LegacyCosted.pqGapDhIface aiGapDh where
-  hfwd := rfl
-  hsmp := rfl
+  hfwd := rfl; hsmp := rfl
   unsupportedW | .inl t => keyIndUnsupportedPrimW t | .inr _ => 0
   mapQuery
-    | .inl t, e =>
-      mapKeyIndPrimTag (fun t' e' => Comp.query (I := aiGapDh.toIface) (Sum.inl t') e') t e
+    | .inl t, e => mapKeyIndPrimTag (fun t' e' => Comp.query (I := aiGapDh.toIface) (Sum.inl t') e') t e
     | .inr _, e => Comp.query (I := aiGapDh.toIface) (Sum.inr ()) e
   cost_le g e := by
-    rcases g with t | u
-    · cases t <;>
-        simp only [mapKeyIndPrimTag, Comp.cost, Expr.cost, aiGapDh, aiOfIface,
-          SignalPqxdh.Costed.pqGapDhIface, SignalPqxdh.Costed.pqChalIface, PTag.qCost,
-          pqAtomicOps, atomicPureOps, AtomicPureOp.cost, List.length_nil,
-          SignalPqxdh.LegacyCosted.pqGapDhIface, SignalPqxdh.LegacyCosted.pqChalIface,
-          SignalPqxdh.LegacyCosted.PTag.dom, SignalPqxdh.LegacyCosted.PTag.cod,
-          SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B,
-          SignalPqxdh.LegacyCosted.drKeyT, SignalPqxdh.LegacyCosted.msgKeysT, PNat.val_ofNat] <;>
-        omega
-    · simp only [Comp.cost, aiGapDh, aiOfIface, SignalPqxdh.Costed.pqGapDhIface,
-        SignalPqxdh.Costed.pqChalIface, SignalPqxdh.Costed.gapDhDdhOracle,
-        SignalPqxdh.LegacyCosted.pqGapDhIface, SignalPqxdh.LegacyCosted.pqChalIface,
-        SignalPqxdh.LegacyCosted.ChallengerOracle.qCost,
-        SignalPqxdh.LegacyCosted.gapDhDdhOracle, SignalPqxdh.LegacyCosted.Ty.wd,
-        SignalPqxdh.LegacyCosted.B, PNat.val_ofNat]; omega
+    rcases g with t | ⟨⟩
+    · exact mapKeyIndPrimTag_cost_le _ (fun _ _ => rfl) t e
+    · simp [Comp.cost, aiGapDh, aiOfIface, SignalPqxdh.Costed.pqGapDhIface, SignalPqxdh.Costed.pqChalIface,
+        SignalPqxdh.Costed.gapDhDdhOracle, SignalPqxdh.LegacyCosted.pqGapDhIface,
+        SignalPqxdh.LegacyCosted.pqChalIface, SignalPqxdh.LegacyCosted.ChallengerOracle.qCost,
+        SignalPqxdh.LegacyCosted.gapDhDdhOracle, SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B]
   eval_eq g hOk e ρ := by
-    rcases g with t | u
+    rcases g with t | ⟨⟩
     · cases t <;> simp only [keyIndUnsupportedPrimW] at hOk
       all_goals try contradiction
-      all_goals (
+      all_goals
         dsimp only [mapKeyIndPrimTag]
-        refine Eq.trans (eval_query_of_defeq aiGapDh _ _ _ _ (mapExpr_eval e ρ)) ?_
+        refine (eval_query_of_defeq aiGapDh _ _ _ _ (mapExpr_eval e ρ)).trans ?_
         rw [Functor.map_map]
-        first
-          | rfl
-          | (refine congrArg (· <$> _) (funext fun r => ?_); cases r <;> rfl))
-    · cases u
-      refine Eq.trans (eval_query_of_defeq aiGapDh _ _ _ _ (mapExpr_eval e ρ)) ?_
-      rw [Functor.map_map]; rfl
+        first | rfl | (refine congrArg (· <$> _) (funext fun r => ?_); cases r <;> rfl)
+    · refine (eval_query_of_defeq aiGapDh _ _ _ _ (mapExpr_eval e ρ)).trans ?_
+      rw [Functor.map_map]
+      rfl
 
 @[expose] def tlAuthPrim : TagLift SignalPqxdh.LegacyCosted.pqPrimIface aiAuthPrim where
-  hfwd := rfl
-  hsmp := rfl
-  unsupportedW _ := 0
+  hfwd := rfl; hsmp := rfl; unsupportedW _ := 0
   mapQuery g e := mapAuthPrimQuery (fun t e' => Comp.query (I := aiAuthPrim.toIface) t e') g e
-  cost_le g e := by
-    cases g <;>
-      simp only [mapAuthPrimQuery, Comp.cost, aiAuthPrim, aiOfIface,
-        SignalPqxdh.Costed.pqAuthPrimIface, SignalPqxdh.Costed.AuthPTag.qCost, PTag.qCost,
-        SignalPqxdh.Costed.FirstMsgPTag.qCost, SignalPqxdh.LegacyCosted.pqPrimIface,
-        SignalPqxdh.LegacyCosted.PTag.dom, SignalPqxdh.LegacyCosted.PTag.cod,
-        SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B,
-        SignalPqxdh.LegacyCosted.drKeyT, SignalPqxdh.LegacyCosted.msgKeysT, PNat.val_ofNat] <;>
-      omega
+  cost_le g e := by exact mapAuthPrimQuery_cost_le _ (fun _ _ => rfl) g e
   eval_eq g _ e ρ := by
-    cases g with
-    | deriveMsgKeys s =>
+    cases g
+    all_goals
       dsimp only [mapAuthPrimQuery]
-      refine Eq.trans (eval_query_of_defeq aiAuthPrim _ _ _ _ (mapExpr_eval e ρ)) ?_
-      rw [Functor.map_map]; rcases e.eval ρ with ⟨k, _ | bs⟩ <;> rfl
-    | spqrInitSend p c =>
-      dsimp only [mapAuthPrimQuery]
-      refine Eq.trans (eval_query_of_defeq aiAuthPrim _ _ _ _ (mapExpr_eval e ρ)) ?_
-      rw [Functor.map_map]; refine congrArg (· <$> _) (funext fun r => ?_)
-      rcases r with _ | ⟨_, _ | _, _⟩ <;> rfl
-    | spqrInitRecv p c =>
-      dsimp only [mapAuthPrimQuery]
-      refine Eq.trans (eval_query_of_defeq aiAuthPrim _ _ _ _ (mapExpr_eval e ρ)) ?_
-      rw [Functor.map_map]; refine congrArg (· <$> _) (funext fun r => ?_)
-      rcases r with _ | ⟨_, _ | _⟩ <;> rfl
-    | kemEncaps | kemDecaps | aeadDec _ _ _ =>
-      dsimp only [mapAuthPrimQuery]
-      refine Eq.trans (eval_query_of_defeq aiAuthPrim _ _ _ _ (mapExpr_eval e ρ)) ?_
-      rw [Functor.map_map]; refine congrArg (· <$> _) (funext fun r => ?_)
-      cases r <;> rfl
-    | _ =>
-      dsimp only [mapAuthPrimQuery]
-      refine Eq.trans (eval_query_of_defeq aiAuthPrim _ _ _ _ (mapExpr_eval e ρ)) ?_
-      rw [Functor.map_map]; rfl
+      refine (eval_query_of_defeq aiAuthPrim _ _ _ _ (mapExpr_eval e ρ)).trans ?_
+      rw [Functor.map_map]
+      first
+        | rfl
+        | (refine congrArg (· <$> _) (funext fun r => ?_); first
+            | (cases r <;> rfl)
+            | (rcases r with _ | ⟨_, _ | _, _⟩ <;> rfl))
+        | (rcases e.eval ρ with ⟨_, _ | _⟩ <;> rfl)
 
 @[expose] def tlAuthEufCma : TagLift SignalPqxdh.LegacyCosted.pqxdhEufCmaIface aiAuthEufCma where
-  hfwd := rfl
-  hsmp := rfl
-  unsupportedW _ := 0
+  hfwd := rfl; hsmp := rfl; unsupportedW _ := 0
   mapQuery
-    | .inl t, e =>
-      mapAuthPrimQuery (fun t' e' => Comp.query (I := aiAuthEufCma.toIface) (Sum.inl t') e') t e
+    | .inl t, e => mapAuthPrimQuery (fun t' e' => Comp.query (I := aiAuthEufCma.toIface) (Sum.inl t') e') t e
     | .inr m, e => Comp.query (I := aiAuthEufCma.toIface) (Sum.inr m) e
   cost_le g e := by
     rcases g with t | m
-    · cases t <;>
-        simp only [mapAuthPrimQuery, Comp.cost, aiAuthEufCma, aiOfIface,
-          SignalPqxdh.Costed.pqAuthEufCmaIface, SignalPqxdh.Costed.pqAuthChalIface,
-          SignalPqxdh.Costed.AuthPTag.qCost, PTag.qCost, SignalPqxdh.Costed.FirstMsgPTag.qCost,
-          SignalPqxdh.LegacyCosted.pqxdhEufCmaIface, SignalPqxdh.LegacyCosted.pqChalIface,
-          SignalPqxdh.LegacyCosted.PTag.dom, SignalPqxdh.LegacyCosted.PTag.cod,
-          SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B,
-          SignalPqxdh.LegacyCosted.drKeyT, SignalPqxdh.LegacyCosted.msgKeysT, PNat.val_ofNat] <;>
-        omega
-    · simp only [Comp.cost, aiAuthEufCma, aiOfIface, SignalPqxdh.Costed.pqAuthEufCmaIface,
+    · exact mapAuthPrimQuery_cost_le _ (fun _ _ => rfl) t e
+    · simp [Comp.cost, aiAuthEufCma, aiOfIface, SignalPqxdh.Costed.pqAuthEufCmaIface,
         SignalPqxdh.Costed.pqAuthChalIface, SignalPqxdh.Costed.eufCmaSignOracle,
         SignalPqxdh.LegacyCosted.pqxdhEufCmaIface, SignalPqxdh.LegacyCosted.pqChalIface,
-        SignalPqxdh.LegacyCosted.ChallengerOracle.qCost,
-        SignalPqxdh.LegacyCosted.eufCmaSignOracle, SignalPqxdh.LegacyCosted.Ty.wd,
-        SignalPqxdh.LegacyCosted.B, PNat.val_ofNat]; omega
+        SignalPqxdh.LegacyCosted.ChallengerOracle.qCost, SignalPqxdh.LegacyCosted.eufCmaSignOracle,
+        SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B]; omega
   eval_eq g _ e ρ := by
     rcases g with t | m
-    · cases t with
-      | deriveMsgKeys s =>
+    · cases t
+      all_goals
         dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiAuthEufCma _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; rcases e.eval ρ with ⟨k, _ | bs⟩ <;> rfl
-      | spqrInitSend p c =>
-        dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiAuthEufCma _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; refine congrArg (· <$> _) (funext fun r => ?_)
-        rcases r with _ | ⟨_, _ | _, _⟩ <;> rfl
-      | spqrInitRecv p c =>
-        dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiAuthEufCma _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; refine congrArg (· <$> _) (funext fun r => ?_)
-        rcases r with _ | ⟨_, _ | _⟩ <;> rfl
-      | kemEncaps | kemDecaps | aeadDec _ _ _ =>
-        dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiAuthEufCma _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; refine congrArg (· <$> _) (funext fun r => ?_)
-        cases r <;> rfl
-      | _ =>
-        dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiAuthEufCma _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; rfl
-    · refine Eq.trans (eval_query_of_defeq aiAuthEufCma _ _ _ _ (mapExpr_eval e ρ)) ?_
-      rw [Functor.map_map]; rfl
+        refine (eval_query_of_defeq aiAuthEufCma _ _ _ _ (mapExpr_eval e ρ)).trans ?_
+        rw [Functor.map_map]
+        first
+          | rfl
+          | (refine congrArg (· <$> _) (funext fun r => ?_); first
+              | (cases r <;> rfl)
+              | (rcases r with _ | ⟨_, _ | _, _⟩ <;> rfl))
+          | (rcases e.eval ρ with ⟨_, _ | _⟩ <;> rfl)
+    · refine (eval_query_of_defeq aiAuthEufCma _ _ _ _ (mapExpr_eval e ρ)).trans ?_
+      rw [Functor.map_map]
+      rfl
 
 @[expose] def tlAuthSigDdh : TagLift SignalPqxdh.LegacyCosted.pqSigAndDdhIface aiAuthSigDdh where
-  hfwd := rfl
-  hsmp := rfl
-  unsupportedW _ := 0
+  hfwd := rfl; hsmp := rfl; unsupportedW _ := 0
   mapQuery
-    | .inl t, e =>
-      mapAuthPrimQuery (fun t' e' => Comp.query (I := aiAuthSigDdh.toIface) (Sum.inl t') e') t e
+    | .inl t, e => mapAuthPrimQuery (fun t' e' => Comp.query (I := aiAuthSigDdh.toIface) (Sum.inl t') e') t e
     | .inr (.inl m), e => Comp.query (I := aiAuthSigDdh.toIface) (Sum.inr (Sum.inl m)) e
     | .inr (.inr _), e => Comp.query (I := aiAuthSigDdh.toIface) (Sum.inr (Sum.inr ())) e
   cost_le g e := by
-    rcases g with t | (m | u)
-    · cases t <;>
-        simp only [mapAuthPrimQuery, Comp.cost, aiAuthSigDdh, aiOfIface,
-          SignalPqxdh.Costed.pqAuthSigAndDdhIface, SignalPqxdh.Costed.pqAuthChalIface,
-          SignalPqxdh.Costed.AuthPTag.qCost, PTag.qCost, SignalPqxdh.Costed.FirstMsgPTag.qCost,
-          SignalPqxdh.LegacyCosted.pqSigAndDdhIface, SignalPqxdh.LegacyCosted.pqChalIface,
-          SignalPqxdh.LegacyCosted.PTag.dom, SignalPqxdh.LegacyCosted.PTag.cod,
-          SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B,
-          SignalPqxdh.LegacyCosted.drKeyT, SignalPqxdh.LegacyCosted.msgKeysT, PNat.val_ofNat] <;>
-        omega
-    · simp only [Comp.cost, aiAuthSigDdh, aiOfIface, SignalPqxdh.Costed.pqAuthSigAndDdhIface,
+    rcases g with t | (m | ⟨⟩)
+    · exact mapAuthPrimQuery_cost_le _ (fun _ _ => rfl) t e
+    · simp [Comp.cost, aiAuthSigDdh, aiOfIface, SignalPqxdh.Costed.pqAuthSigAndDdhIface,
         SignalPqxdh.Costed.pqAuthChalIface, SignalPqxdh.Costed.sigAndDdhOracle,
         SignalPqxdh.LegacyCosted.pqSigAndDdhIface, SignalPqxdh.LegacyCosted.pqChalIface,
-        SignalPqxdh.LegacyCosted.ChallengerOracle.qCost,
-        SignalPqxdh.LegacyCosted.sigAndDdhOracle, SignalPqxdh.LegacyCosted.Ty.wd,
-        SignalPqxdh.LegacyCosted.B, PNat.val_ofNat]; omega
-    · simp only [Comp.cost, aiAuthSigDdh, aiOfIface, SignalPqxdh.Costed.pqAuthSigAndDdhIface,
+        SignalPqxdh.LegacyCosted.ChallengerOracle.qCost, SignalPqxdh.LegacyCosted.sigAndDdhOracle,
+        SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B]; omega
+    · simp [Comp.cost, aiAuthSigDdh, aiOfIface, SignalPqxdh.Costed.pqAuthSigAndDdhIface,
         SignalPqxdh.Costed.pqAuthChalIface, SignalPqxdh.Costed.sigAndDdhOracle,
         SignalPqxdh.LegacyCosted.pqSigAndDdhIface, SignalPqxdh.LegacyCosted.pqChalIface,
-        SignalPqxdh.LegacyCosted.ChallengerOracle.qCost,
-        SignalPqxdh.LegacyCosted.sigAndDdhOracle, SignalPqxdh.LegacyCosted.Ty.wd,
-        SignalPqxdh.LegacyCosted.B, PNat.val_ofNat]; omega
+        SignalPqxdh.LegacyCosted.ChallengerOracle.qCost, SignalPqxdh.LegacyCosted.sigAndDdhOracle,
+        SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B]
   eval_eq g _ e ρ := by
     rcases g with t | (m | ⟨⟩)
-    · cases t with
-      | deriveMsgKeys s =>
+    · cases t
+      all_goals
         dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiAuthSigDdh _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; rcases e.eval ρ with ⟨k, _ | bs⟩ <;> rfl
-      | spqrInitSend p c =>
-        dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiAuthSigDdh _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; refine congrArg (· <$> _) (funext fun r => ?_)
-        rcases r with _ | ⟨_, _ | _, _⟩ <;> rfl
-      | spqrInitRecv p c =>
-        dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiAuthSigDdh _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; refine congrArg (· <$> _) (funext fun r => ?_)
-        rcases r with _ | ⟨_, _ | _⟩ <;> rfl
-      | kemEncaps | kemDecaps | aeadDec _ _ _ =>
-        dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiAuthSigDdh _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; refine congrArg (· <$> _) (funext fun r => ?_)
-        cases r <;> rfl
-      | _ =>
-        dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiAuthSigDdh _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; rfl
-    · refine Eq.trans (eval_query_of_defeq aiAuthSigDdh _ _ _ _ (mapExpr_eval e ρ)) ?_
-      rw [Functor.map_map]; rfl
-    · refine Eq.trans (eval_query_of_defeq aiAuthSigDdh _ _ _ _ (mapExpr_eval e ρ)) ?_
-      rw [Functor.map_map]; rfl
+        refine (eval_query_of_defeq aiAuthSigDdh _ _ _ _ (mapExpr_eval e ρ)).trans ?_
+        rw [Functor.map_map]
+        first
+          | rfl
+          | (refine congrArg (· <$> _) (funext fun r => ?_); first
+              | (cases r <;> rfl)
+              | (rcases r with _ | ⟨_, _ | _, _⟩ <;> rfl))
+          | (rcases e.eval ρ with ⟨_, _ | _⟩ <;> rfl)
+    · refine (eval_query_of_defeq aiAuthSigDdh _ _ _ _ (mapExpr_eval e ρ)).trans ?_
+      rw [Functor.map_map]
+      rfl
+    · refine (eval_query_of_defeq aiAuthSigDdh _ _ _ _ (mapExpr_eval e ρ)).trans ?_
+      rw [Functor.map_map]
+      rfl
 
 @[expose] def tlAuthGapDh : TagLift SignalPqxdh.LegacyCosted.pqGapDhIface aiAuthGapDh where
-  hfwd := rfl
-  hsmp := rfl
-  unsupportedW _ := 0
+  hfwd := rfl; hsmp := rfl; unsupportedW _ := 0
   mapQuery
-    | .inl t, e =>
-      mapAuthPrimQuery (fun t' e' => Comp.query (I := aiAuthGapDh.toIface) (Sum.inl t') e') t e
+    | .inl t, e => mapAuthPrimQuery (fun t' e' => Comp.query (I := aiAuthGapDh.toIface) (Sum.inl t') e') t e
     | .inr _, e => Comp.query (I := aiAuthGapDh.toIface) (Sum.inr ()) e
   cost_le g e := by
-    rcases g with t | u
-    · cases t <;>
-        simp only [mapAuthPrimQuery, Comp.cost, aiAuthGapDh, aiOfIface,
-          SignalPqxdh.Costed.pqAuthGapDhIface, SignalPqxdh.Costed.pqAuthChalIface,
-          SignalPqxdh.Costed.AuthPTag.qCost, PTag.qCost, SignalPqxdh.Costed.FirstMsgPTag.qCost,
-          SignalPqxdh.LegacyCosted.pqGapDhIface, SignalPqxdh.LegacyCosted.pqChalIface,
-          SignalPqxdh.LegacyCosted.PTag.dom, SignalPqxdh.LegacyCosted.PTag.cod,
-          SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B,
-          SignalPqxdh.LegacyCosted.drKeyT, SignalPqxdh.LegacyCosted.msgKeysT, PNat.val_ofNat] <;>
-        omega
-    · simp only [Comp.cost, aiAuthGapDh, aiOfIface, SignalPqxdh.Costed.pqAuthGapDhIface,
+    rcases g with t | ⟨⟩
+    · exact mapAuthPrimQuery_cost_le _ (fun _ _ => rfl) t e
+    · simp [Comp.cost, aiAuthGapDh, aiOfIface, SignalPqxdh.Costed.pqAuthGapDhIface,
         SignalPqxdh.Costed.pqAuthChalIface, SignalPqxdh.Costed.gapDhDdhOracle,
         SignalPqxdh.LegacyCosted.pqGapDhIface, SignalPqxdh.LegacyCosted.pqChalIface,
-        SignalPqxdh.LegacyCosted.ChallengerOracle.qCost,
-        SignalPqxdh.LegacyCosted.gapDhDdhOracle, SignalPqxdh.LegacyCosted.Ty.wd,
-        SignalPqxdh.LegacyCosted.B, PNat.val_ofNat]; omega
+        SignalPqxdh.LegacyCosted.ChallengerOracle.qCost, SignalPqxdh.LegacyCosted.gapDhDdhOracle,
+        SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B]
   eval_eq g _ e ρ := by
-    rcases g with t | u
-    · cases t with
-      | deriveMsgKeys s =>
+    rcases g with t | ⟨⟩
+    · cases t
+      all_goals
         dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiAuthGapDh _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; rcases e.eval ρ with ⟨k, _ | bs⟩ <;> rfl
-      | spqrInitSend p c =>
-        dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiAuthGapDh _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; refine congrArg (· <$> _) (funext fun r => ?_)
-        rcases r with _ | ⟨_, _ | _, _⟩ <;> rfl
-      | spqrInitRecv p c =>
-        dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiAuthGapDh _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; refine congrArg (· <$> _) (funext fun r => ?_)
-        rcases r with _ | ⟨_, _ | _⟩ <;> rfl
-      | kemEncaps | kemDecaps | aeadDec _ _ _ =>
-        dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiAuthGapDh _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; refine congrArg (· <$> _) (funext fun r => ?_)
-        cases r <;> rfl
-      | _ =>
-        dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiAuthGapDh _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; rfl
-    · cases u
-      refine Eq.trans (eval_query_of_defeq aiAuthGapDh _ _ _ _ (mapExpr_eval e ρ)) ?_
-      rw [Functor.map_map]; rfl
+        refine (eval_query_of_defeq aiAuthGapDh _ _ _ _ (mapExpr_eval e ρ)).trans ?_
+        rw [Functor.map_map]
+        first
+          | rfl
+          | (refine congrArg (· <$> _) (funext fun r => ?_); first
+              | (cases r <;> rfl)
+              | (rcases r with _ | ⟨_, _ | _, _⟩ <;> rfl))
+          | (rcases e.eval ρ with ⟨_, _ | _⟩ <;> rfl)
+    · refine (eval_query_of_defeq aiAuthGapDh _ _ _ _ (mapExpr_eval e ρ)).trans ?_
+      rw [Functor.map_map]
+      rfl
 
 @[expose] def tlPrfMk : TagLift SignalPqxdh.LegacyCosted.pqPrfMkIface aiPrfMk where
-  hfwd := rfl
-  hsmp := rfl
-  unsupportedW _ := 0
+  hfwd := rfl; hsmp := rfl; unsupportedW _ := 0
   mapQuery
-    | .inl t, e =>
-      mapAuthPrimQuery (fun t' e' => Comp.query (I := aiPrfMk.toIface) (Sum.inl t') e') t e
+    | .inl t, e => mapAuthPrimQuery (fun t' e' => Comp.query (I := aiPrfMk.toIface) (Sum.inl t') e') t e
     | .inr s, e => Comp.query (I := aiPrfMk.toIface) (Sum.inr s) e
   cost_le g e := by
     rcases g with t | s
-    · cases t <;>
-        simp only [mapAuthPrimQuery, Comp.cost, aiPrfMk, aiOfIface,
-          SignalPqxdh.Costed.pqPrfMkIface, SignalPqxdh.Costed.pqAuthChalIface,
-          SignalPqxdh.Costed.AuthPTag.qCost, PTag.qCost, SignalPqxdh.Costed.FirstMsgPTag.qCost,
-          SignalPqxdh.LegacyCosted.pqPrfMkIface, SignalPqxdh.LegacyCosted.pqChalIface,
-          SignalPqxdh.LegacyCosted.PTag.dom, SignalPqxdh.LegacyCosted.PTag.cod,
-          SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B,
-          SignalPqxdh.LegacyCosted.drKeyT, SignalPqxdh.LegacyCosted.msgKeysT, PNat.val_ofNat] <;>
-        omega
-    · simp only [Comp.cost, aiPrfMk, aiOfIface, SignalPqxdh.Costed.pqPrfMkIface,
+    · exact mapAuthPrimQuery_cost_le _ (fun _ _ => rfl) t e
+    · simp [Comp.cost, aiPrfMk, aiOfIface, SignalPqxdh.Costed.pqPrfMkIface,
         SignalPqxdh.Costed.pqAuthChalIface, SignalPqxdh.Costed.msgKeyPrfOracle,
         SignalPqxdh.LegacyCosted.pqPrfMkIface, SignalPqxdh.LegacyCosted.pqChalIface,
-        SignalPqxdh.LegacyCosted.ChallengerOracle.qCost,
-        SignalPqxdh.LegacyCosted.msgKeyPrfOracle, SignalPqxdh.LegacyCosted.saltKeyEncCost,
-        SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B,
-        SignalPqxdh.LegacyCosted.msgKeysT, PNat.val_ofNat]; omega
+        SignalPqxdh.LegacyCosted.ChallengerOracle.qCost, SignalPqxdh.LegacyCosted.msgKeyPrfOracle,
+        SignalPqxdh.LegacyCosted.saltKeyEncCost, SignalPqxdh.LegacyCosted.Ty.wd,
+        SignalPqxdh.LegacyCosted.B, SignalPqxdh.LegacyCosted.msgKeysT]; omega
   eval_eq g _ e ρ := by
     rcases g with t | s
-    · cases t with
-      | deriveMsgKeys s =>
+    · cases t
+      all_goals
         dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiPrfMk _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; rcases e.eval ρ with ⟨k, _ | bs⟩ <;> rfl
-      | spqrInitSend p c =>
-        dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiPrfMk _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; refine congrArg (· <$> _) (funext fun r => ?_)
-        rcases r with _ | ⟨_, _ | _, _⟩ <;> rfl
-      | spqrInitRecv p c =>
-        dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiPrfMk _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; refine congrArg (· <$> _) (funext fun r => ?_)
-        rcases r with _ | ⟨_, _ | _⟩ <;> rfl
-      | kemEncaps | kemDecaps | aeadDec _ _ _ =>
-        dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiPrfMk _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; refine congrArg (· <$> _) (funext fun r => ?_)
-        cases r <;> rfl
-      | _ =>
-        dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiPrfMk _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; rfl
-    · refine Eq.trans (eval_query_of_defeq aiPrfMk _ _ _ _ (mapExpr_eval e ρ)) ?_
-      rw [Functor.map_map]; cases e.eval ρ <;> rfl
+        refine (eval_query_of_defeq aiPrfMk _ _ _ _ (mapExpr_eval e ρ)).trans ?_
+        rw [Functor.map_map]
+        first
+          | rfl
+          | (refine congrArg (· <$> _) (funext fun r => ?_); first
+              | (cases r <;> rfl)
+              | (rcases r with _ | ⟨_, _ | _, _⟩ <;> rfl))
+          | (rcases e.eval ρ with ⟨_, _ | _⟩ <;> rfl)
+    · refine (eval_query_of_defeq aiPrfMk _ _ _ _ (mapExpr_eval e ρ)).trans ?_; rw [Functor.map_map]; cases e.eval
+        ρ <;> rfl
 
 @[expose] def tlPrfHmac : TagLift SignalPqxdh.LegacyCosted.pqPrfHmacIface aiPrfHmac where
-  hfwd := rfl
-  hsmp := rfl
-  unsupportedW _ := 0
+  hfwd := rfl; hsmp := rfl; unsupportedW _ := 0
   mapQuery
-    | .inl t, e =>
-      mapAuthPrimQuery (fun t' e' => Comp.query (I := aiPrfHmac.toIface) (Sum.inl t') e') t e
+    | .inl t, e => mapAuthPrimQuery (fun t' e' => Comp.query (I := aiPrfHmac.toIface) (Sum.inl t') e') t e
     | .inr m, e => Comp.query (I := aiPrfHmac.toIface) (Sum.inr m) e
   cost_le g e := by
     rcases g with t | m
-    · cases t <;>
-        simp only [mapAuthPrimQuery, Comp.cost, aiPrfHmac, aiOfIface,
-          SignalPqxdh.Costed.pqPrfHmacIface, SignalPqxdh.Costed.pqAuthChalIface,
-          SignalPqxdh.Costed.AuthPTag.qCost, PTag.qCost, SignalPqxdh.Costed.FirstMsgPTag.qCost,
-          SignalPqxdh.LegacyCosted.pqPrfHmacIface, SignalPqxdh.LegacyCosted.pqChalIface,
-          SignalPqxdh.LegacyCosted.PTag.dom, SignalPqxdh.LegacyCosted.PTag.cod,
-          SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B,
-          SignalPqxdh.LegacyCosted.drKeyT, SignalPqxdh.LegacyCosted.msgKeysT, PNat.val_ofNat] <;>
-        omega
-    · simp only [Comp.cost, aiPrfHmac, aiOfIface, SignalPqxdh.Costed.pqPrfHmacIface,
+    · exact mapAuthPrimQuery_cost_le _ (fun _ _ => rfl) t e
+    · simp [Comp.cost, aiPrfHmac, aiOfIface, SignalPqxdh.Costed.pqPrfHmacIface,
         SignalPqxdh.Costed.pqAuthChalIface, SignalPqxdh.Costed.hmacPrfOracle,
         SignalPqxdh.LegacyCosted.pqPrfHmacIface, SignalPqxdh.LegacyCosted.pqChalIface,
-        SignalPqxdh.LegacyCosted.ChallengerOracle.qCost,
-        SignalPqxdh.LegacyCosted.hmacPrfOracle, SignalPqxdh.LegacyCosted.Ty.wd,
-        SignalPqxdh.LegacyCosted.B, PNat.val_ofNat]; omega
+        SignalPqxdh.LegacyCosted.ChallengerOracle.qCost, SignalPqxdh.LegacyCosted.hmacPrfOracle,
+        SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B]; omega
   eval_eq g _ e ρ := by
     rcases g with t | m
-    · cases t with
-      | deriveMsgKeys s =>
+    · cases t
+      all_goals
         dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiPrfHmac _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; rcases e.eval ρ with ⟨k, _ | bs⟩ <;> rfl
-      | spqrInitSend p c =>
-        dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiPrfHmac _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; refine congrArg (· <$> _) (funext fun r => ?_)
-        rcases r with _ | ⟨_, _ | _, _⟩ <;> rfl
-      | spqrInitRecv p c =>
-        dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiPrfHmac _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; refine congrArg (· <$> _) (funext fun r => ?_)
-        rcases r with _ | ⟨_, _ | _⟩ <;> rfl
-      | kemEncaps | kemDecaps | aeadDec _ _ _ =>
-        dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiPrfHmac _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; refine congrArg (· <$> _) (funext fun r => ?_)
-        cases r <;> rfl
-      | _ =>
-        dsimp only [mapAuthPrimQuery]
-        refine Eq.trans (eval_query_of_defeq aiPrfHmac _ _ _ _ (mapExpr_eval e ρ)) ?_
-        rw [Functor.map_map]; rfl
-    · refine Eq.trans (eval_query_of_defeq aiPrfHmac _ _ _ _ (mapExpr_eval e ρ)) ?_
-      rw [Functor.map_map]; rfl
+        refine (eval_query_of_defeq aiPrfHmac _ _ _ _ (mapExpr_eval e ρ)).trans ?_
+        rw [Functor.map_map]
+        first
+          | rfl
+          | (refine congrArg (· <$> _) (funext fun r => ?_); first
+              | (cases r <;> rfl)
+              | (rcases r with _ | ⟨_, _ | _, _⟩ <;> rfl))
+          | (rcases e.eval ρ with ⟨_, _ | _⟩ <;> rfl)
+    · refine (eval_query_of_defeq aiPrfHmac _ _ _ _ (mapExpr_eval e ρ)).trans ?_
+      rw [Functor.map_map]
+      rfl
 
 /-! ## Monadic program translation -/
 
 @[expose] def castLegacySamp {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T}
     (hsmp : I.smp = SignalPqxdh.LegacyCosted.pqSamplers) (s : I.smp.Samp) :
-    SignalPqxdh.LegacyCosted.PSamp :=
-  cast (congrArg Samplers.Samp hsmp) s
+    SignalPqxdh.LegacyCosted.PSamp := cast (congrArg Samplers.Samp hsmp) s
 
 @[simp] theorem castLegacySamp_ty {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T}
@@ -1593,7 +1202,7 @@ private theorem eval_query_of_defeq {ι : Type} {T : OracleSpec ι} (A : AtomicI
     (castLegacySamp hsmp s).ty = I.smp.sTy s := by
   revert hsmp s
   rcases I with ⟨_, _, _, _, _, _, _, _, smp⟩
-  rintro (rfl : smp = SignalPqxdh.LegacyCosted.pqSamplers) s
+  rintro (rfl : smp = SignalPqxdh.LegacyCosted.pqSamplers) _
   rfl
 
 @[expose] def mapSampH {ι : Type} {T : OracleSpec ι}
@@ -1608,40 +1217,31 @@ theorem mapSampH_eval {ι : Type} {T : OracleSpec ι}
     (hfwd : A.fwdU = I.fwdU) (hsmp : I.smp = SignalPqxdh.LegacyCosted.pqSamplers)
     {Γ : List (Ty pqAtomicSig)} (s : I.smp.Samp) (ρ : Env Γ) (eVal : (I.smp.sDom s).denote) :
     (mapSampH A hsmp s).eval ρ = embedVal (I.smp.sTy s) <$> I.liftP (I.smp.samp s eVal) := by
-  revert hfwd hsmp s eVal
-  rcases I with ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, smp⟩
-  intro hfwd hsmp
-  dsimp only at hfwd hsmp ⊢
-  cases hsmp
-  intro s eVal
-  exact mapSamp_eval (I := ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost,
-    SignalPqxdh.LegacyCosted.pqSamplers⟩) hfwd s ρ
+  cases I
+  dsimp only at hsmp
+  subst hsmp
+  exact mapSamp_eval hfwd s ρ
 
 @[simp] theorem mapSampH_queries_zero {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} (A : AtomicIface T)
     (hsmp : I.smp = SignalPqxdh.LegacyCosted.pqSamplers) (w' : A.Tag → ℕ)
     {Γ : List (Ty pqAtomicSig)} (s : I.smp.Samp) :
     (mapSampH A hsmp (Γ := Γ) s).queries w' (fun _ => 0) = 0 := by
-  revert hsmp s
-  rcases I with ⟨_, _, _, _, _, _, _, _, smp⟩
-  intro hsmp
-  dsimp only at hsmp ⊢
-  cases hsmp
-  intro s
+  cases I
+  dsimp only at hsmp
+  subst hsmp
   exact mapSamp_queries_zero A w' s
 
 @[expose] def mapSampCast {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
     (tl : TagLift I A) {Γ : List (Ty pqAtomicSig)} (s : I.smp.Samp) :
-    Comp pqAtomicOps A.toIface Γ (embedTy (I.smp.sTy s)) :=
-  mapSampH A tl.hsmp s
+    Comp pqAtomicOps A.toIface Γ (embedTy (I.smp.sTy s)) := mapSampH A tl.hsmp s
 
 @[expose] def mapComp {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
     (tl : TagLift I A) {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)}
     {t : Ty SignalPqxdh.LegacyCosted.pqSig} :
-    Comp SignalPqxdh.LegacyCosted.pqxdhOps I Γ t →
-      Comp pqAtomicOps A.toIface (embedCtx Γ) (embedTy t)
+    Comp SignalPqxdh.LegacyCosted.pqxdhOps I Γ t → Comp pqAtomicOps A.toIface (embedCtx Γ) (embedTy t)
   | .ret e => .ret (mapExpr e)
   | .bind c k => .bind (mapComp tl c) (mapComp tl k)
   | .ite b c d => .ite (mapExpr b) (mapComp tl c) (mapComp tl d)
@@ -1657,204 +1257,160 @@ theorem mapSampH_eval {ι : Type} {T : OracleSpec ι}
   | .foldM K l z f => .foldM K (mapExpr l) (mapExpr z) (mapComp tl f)
 
 private theorem iterM_embed {m : Type → Type} [Monad m] [LawfulMonad m]
-    {α α' : Type} (ea : α → α') (f' : α' → m α') (f : α → m α)
-    (hf : ∀ a, f' (ea a) = ea <$> f a) :
+    {α α' : Type} (ea : α → α') (f' : α' → m α') (f : α → m α) (hf : ∀ a, f' (ea a) = ea <$> f a) :
     ∀ (n : ℕ) (z : α), iterM f' n (ea z) = ea <$> iterM f n z
-  | 0, z => by simp [iterM]
+  | 0, _ => by simp [iterM]
   | n + 1, z => by
-    simp only [iterM]
-    rw [hf z, bind_map_left, map_bind]
-    congr 1; funext a
-    exact iterM_embed ea f' f hf n a
+      simp only [iterM, hf z, bind_map_left, map_bind]
+      congr 1
+      funext a
+      exact iterM_embed ea f' f hf n a
 
 private theorem findML_embed {m : Type → Type} [Monad m] [LawfulMonad m]
-    {α α' : Type} (ea : α → α') (p' : α' → m Bool) (p : α → m Bool)
-    (hp : ∀ x, p' (ea x) = p x) :
+    {α α' : Type} (ea : α → α') (p' : α' → m Bool) (p : α → m Bool) (hp : ∀ x, p' (ea x) = p x) :
     ∀ xs : List α, findML p' (xs.map ea) = Option.map ea <$> findML p xs
   | [] => by simp [findML]
   | x :: xs => by
-    simp only [List.map_cons, findML]
-    rw [hp x, findML_embed ea p' p hp xs, map_bind]
+    simp only [List.map_cons, findML, hp x, findML_embed ea p' p hp xs, map_bind]
     congr 1; funext b; cases b <;> simp
 
 private theorem anyML_embed {m : Type → Type} [Monad m] [LawfulMonad m]
-    {α α' : Type} (ea : α → α') (p' : α' → m Bool) (p : α → m Bool)
-    (hp : ∀ x, p' (ea x) = p x) :
+    {α α' : Type} (ea : α → α') (p' : α' → m Bool) (p : α → m Bool) (hp : ∀ x, p' (ea x) = p x) :
     ∀ xs : List α, anyML p' (xs.map ea) = anyML p xs
   | [] => by simp [anyML]
-  | x :: xs => by
-    simp only [List.map_cons, anyML, hp x, anyML_embed ea p' p hp xs]
+  | x :: xs => by simp only [List.map_cons, anyML, hp x, anyML_embed ea p' p hp xs]
 
 private theorem mapML_embed {m : Type → Type} [Monad m] [LawfulMonad m]
     {α β α' β' : Type} (ea : α → α') (eb : β → β') (f' : α' → m β') (f : α → m β)
-    (hf : ∀ x, f' (ea x) = eb <$> f x) :
-    ∀ xs : List α, mapML f' (xs.map ea) = List.map eb <$> mapML f xs
+    (hf : ∀ x, f' (ea x) = eb <$> f x) : ∀ xs : List α, mapML f' (xs.map ea) = List.map eb <$> mapML f xs
   | [] => by simp [mapML]
   | x :: xs => by
-    simp only [List.map_cons, mapML]
-    rw [hf x, bind_map_left, map_bind]
-    congr 1; funext y
-    rw [mapML_embed ea eb f' f hf xs, bind_map_left, map_bind]
-    congr 1; funext ys; simp
+    simp only [List.map_cons, mapML, hf x, bind_map_left, map_bind]
+    congr 1
+    funext _
+    rw [mapML_embed ea eb f' f hf xs, bind_map_left]
+    congr 1
+    funext _
+    simp
 
 private theorem consumeFirstML_embed {m : Type → Type} [Monad m] [LawfulMonad m]
-    {α α' : Type} (ea : α → α') (p' : α' → m Bool) (p : α → m Bool)
-    (mk' : α' → α') (mk : α → α)
+    {α α' : Type} (ea : α → α') (p' : α' → m Bool) (p : α → m Bool) (mk' : α' → α') (mk : α → α)
     (hp : ∀ x, p' (ea x) = p x) (hmk : ∀ x, mk' (ea x) = ea (mk x)) :
-    ∀ xs : List α,
-      consumeFirstML p' mk' (xs.map ea) = Prod.map id (List.map ea) <$> consumeFirstML p mk xs
+    ∀ xs : List α, consumeFirstML p' mk' (xs.map ea) = Prod.map id (List.map ea) <$> consumeFirstML p mk xs
   | [] => by simp [consumeFirstML]
   | x :: xs => by
-    simp only [List.map_cons, consumeFirstML]
-    rw [hp x, hmk x, map_bind]
-    congr 1; funext b
+    simp only [List.map_cons, consumeFirstML, hp x, hmk x, map_bind]
+    congr 1
+    funext b
     cases b with
     | true => simp
     | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [consumeFirstML_embed ea p' p mk' mk hp hmk xs, bind_map_left, map_bind]
-      congr 1; funext r; simp
+      simp only [Bool.false_eq_true, ↓reduceIte, consumeFirstML_embed ea p' p mk' mk hp hmk xs, bind_map_left,
+          map_bind]
+      congr 1
+      funext _
+      simp
 
 private theorem foldML_embed {m : Type → Type} [Monad m] [LawfulMonad m]
-    {α β α' β' : Type} (ea : α → α') (eb : β → β')
-    (f' : α' → β' → m β') (f : α → β → m β)
+    {α β α' β' : Type} (ea : α → α') (eb : β → β') (f' : α' → β' → m β') (f : α → β → m β)
     (hf : ∀ x acc, f' (ea x) (eb acc) = eb <$> f x acc) :
     ∀ (xs : List α) (z : β), foldML f' (eb z) (xs.map ea) = eb <$> foldML f z xs
-  | [], z => by simp [foldML]
+  | [], _ => by simp [foldML]
   | x :: xs, z => by
-    simp only [List.map_cons, foldML]
-    rw [hf x z, bind_map_left, map_bind]
-    congr 1; funext b'
+    simp only [List.map_cons, foldML, hf x z, bind_map_left, map_bind]
+    congr 1
+    funext b'
     exact foldML_embed ea eb f' f hf xs b'
 
 theorem mapComp_eval {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)}
-    {t : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (tl : TagLift I A) {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)} {t : Ty SignalPqxdh.LegacyCosted.pqSig}
     (c : Comp SignalPqxdh.LegacyCosted.pqxdhOps I Γ t)
     (hOk : c.queries tl.unsupportedW (fun _ => 0) = 0) (ρ : Env Γ) :
     (mapComp tl c).eval (embedEnv ρ) = embedVal t <$> c.eval ρ := by
   revert hOk ρ
   induction c with
-  | ret e => intro _ ρ; simp [mapComp, Comp.eval, mapExpr_eval]
-  | bind c k ihc ihk =>
+  | ret _ =>
+      intro _ ρ
+      simp [mapComp, Comp.eval, mapExpr_eval]
+  | bind _ _ ihc ihk =>
     intro hOk ρ
     simp only [Comp.queries, Nat.add_eq_zero_iff] at hOk
-    simp only [mapComp, Comp.eval]
-    rw [ihc hOk.1 ρ, bind_map_left, map_bind]
-    congr 1; funext x
+    simp only [mapComp, Comp.eval, ihc hOk.1 ρ, bind_map_left, map_bind]
+    congr 1
+    funext x
     exact ihk hOk.2 (.cons x ρ)
-  | ite b c d ihc ihd =>
+  | ite _ _ _ ihc ihd =>
     intro hOk ρ
     simp only [Comp.queries, Nat.max_eq_zero_iff] at hOk
-    simp only [mapComp, Comp.eval, mapExpr_eval, embedVal]
-    split <;> [exact ihc hOk.1 ρ; exact ihd hOk.2 ρ]
-  | caseOpt e n s ihn ihs =>
-    intro hOk ρ
-    simp only [Comp.queries, Nat.max_eq_zero_iff] at hOk
-    simp only [mapComp, Comp.eval, mapExpr_eval]
-    cases e.eval ρ with
-    | none => exact ihn hOk.1 ρ
-    | some x => exact ihs hOk.2 (.cons x ρ)
-  | caseSum e l r ihl ihr =>
+    simp only [mapComp, Comp.eval, mapExpr_eval, embedVal]; split <;> [exact ihc hOk.1 ρ; exact ihd hOk.2 ρ]
+  | caseOpt e _ _ ihn ihs =>
     intro hOk ρ
     simp only [Comp.queries, Nat.max_eq_zero_iff] at hOk
     simp only [mapComp, Comp.eval, mapExpr_eval]
-    cases e.eval ρ with
-    | inl x => exact ihl hOk.1 (.cons x ρ)
-    | inr y => exact ihr hOk.2 (.cons y ρ)
+    cases e.eval ρ with | none => exact ihn hOk.1 ρ | some x => exact ihs hOk.2 (.cons x ρ)
+  | caseSum e _ _ ihl ihr =>
+    intro hOk ρ
+    simp only [Comp.queries, Nat.max_eq_zero_iff] at hOk
+    simp only [mapComp, Comp.eval, mapExpr_eval]
+    cases e.eval ρ with | inl x => exact ihl hOk.1 (.cons x ρ) | inr y => exact ihr hOk.2 (.cons y ρ)
   | sample s e =>
-    intro _ ρ
-    exact mapSampH_eval tl.hfwd tl.hsmp s (embedEnv ρ) (e.eval ρ)
+      intro _ ρ
+      exact mapSampH_eval tl.hfwd tl.hsmp s (embedEnv ρ) (e.eval ρ)
   | query g e =>
-    intro hOk ρ
-    simp only [Comp.queries] at hOk
-    simpa [mapComp, Comp.eval] using tl.eval_eq g hOk e ρ
-  | iter n e body ihb =>
+      intro hOk ρ
+      simpa [mapComp, Comp.eval] using tl.eval_eq g hOk e ρ
+  | iter n e _ ihb =>
     intro hOk ρ
     rcases Nat.eq_zero_or_pos n with rfl | hn
     · simp [mapComp, Comp.eval, iterM, mapExpr_eval]
     · simp only [Comp.queries, Nat.mul_eq_zero] at hOk
-      have hbOk : body.queries tl.unsupportedW (fun _ => 0) = 0 :=
-        hOk.resolve_left (Nat.ne_of_gt hn)
       simp only [mapComp, Comp.eval, mapExpr_eval]
-      exact iterM_embed (embedVal _)
-        (fun a => (mapComp tl body).eval (.cons a (embedEnv ρ)))
-        (fun a => body.eval (.cons a ρ))
-        (fun a => ihb hbOk (.cons a ρ)) n (e.eval ρ)
-  | findM K l p ihp =>
+      exact iterM_embed (embedVal _) _ _ (fun a =>
+          ihb (hOk.resolve_left (Nat.ne_of_gt hn)) (.cons a ρ)) n (e.eval ρ)
+  | findM K l _ ihp =>
     intro hOk ρ
     rcases Nat.eq_zero_or_pos K with rfl | hK
     · simp [mapComp, Comp.eval, findML, embedVal]
     · simp only [Comp.queries, Nat.mul_eq_zero] at hOk
-      have hpOk : p.queries tl.unsupportedW (fun _ => 0) = 0 :=
-        hOk.resolve_left (Nat.ne_of_gt hK)
       simp only [mapComp, Comp.eval, mapExpr_eval, embedVal, ← List.map_take]
-      have hc := findML_embed (embedVal _)
-        (fun x => (mapComp tl p).eval (.cons x (embedEnv ρ)))
-        (fun x => p.eval (.cons x ρ))
-        (fun x => by simpa [embedVal] using ihp hpOk (.cons x ρ))
-        ((l.eval ρ).take K)
-      rw [hc]
+      rw [findML_embed (embedVal _) _ _ (fun x =>
+          by simpa [embedVal] using ihp (hOk.resolve_left (Nat.ne_of_gt hK)) (.cons x ρ)) ((l.eval ρ).take K)]
       congr 1; funext o; cases o <;> rfl
-  | anyM K l p ihp =>
+  | anyM K l _ ihp =>
     intro hOk ρ
     rcases Nat.eq_zero_or_pos K with rfl | hK
     · simp [mapComp, Comp.eval, anyML, embedVal]
     · simp only [Comp.queries, Nat.mul_eq_zero] at hOk
-      have hpOk : p.queries tl.unsupportedW (fun _ => 0) = 0 :=
-        hOk.resolve_left (Nat.ne_of_gt hK)
       simp only [mapComp, Comp.eval, mapExpr_eval, embedVal, ← List.map_take]
-      simpa [embedVal] using anyML_embed (embedVal _)
-        (fun x => (mapComp tl p).eval (.cons x (embedEnv ρ)))
-        (fun x => p.eval (.cons x ρ))
-        (fun x => by simpa [embedVal] using ihp hpOk (.cons x ρ))
-        ((l.eval ρ).take K)
-  | mapM K l f ihf =>
+      simpa [embedVal] using anyML_embed (embedVal _) _ _
+        (fun x => by simpa [embedVal] using ihp (hOk.resolve_left (Nat.ne_of_gt hK)) (.cons x ρ)) ((l.eval ρ).take K)
+  | mapM K l _ ihf =>
     intro hOk ρ
     rcases Nat.eq_zero_or_pos K with rfl | hK
     · simp [mapComp, Comp.eval, mapML, embedVal]
     · simp only [Comp.queries, Nat.mul_eq_zero] at hOk
-      have hfOk : f.queries tl.unsupportedW (fun _ => 0) = 0 :=
-        hOk.resolve_left (Nat.ne_of_gt hK)
       simp only [mapComp, Comp.eval, mapExpr_eval, embedVal, ← List.map_take]
-      exact mapML_embed (embedVal _) (embedVal _)
-        (fun x => (mapComp tl f).eval (.cons x (embedEnv ρ)))
-        (fun x => f.eval (.cons x ρ))
-        (fun x => ihf hfOk (.cons x ρ))
-        ((l.eval ρ).take K)
-  | consumeFirstM K l p mk ihp =>
+      exact mapML_embed (embedVal _) (embedVal _) _ _
+        (fun x => ihf (hOk.resolve_left (Nat.ne_of_gt hK)) (.cons x ρ)) ((l.eval ρ).take K)
+  | consumeFirstM K l _ mk ihp =>
     intro hOk ρ
     rcases Nat.eq_zero_or_pos K with rfl | hK
     · simp [mapComp, Comp.eval, consumeFirstML, embedVal]
     · simp only [Comp.queries, Nat.mul_eq_zero] at hOk
-      have hpOk : p.queries tl.unsupportedW (fun _ => 0) = 0 :=
-        hOk.resolve_left (Nat.ne_of_gt hK)
       simp only [mapComp, Comp.eval, mapExpr_eval, embedVal, ← List.map_take]
-      have hc := consumeFirstML_embed (embedVal _)
-        (fun x => (mapComp tl p).eval (.cons x (embedEnv ρ)))
-        (fun x => p.eval (.cons x ρ))
-        (fun x => (mapExpr mk).eval (.cons x (embedEnv ρ)))
-        (fun x => mk.eval (.cons x ρ))
-        (fun x => by simpa [embedVal] using ihp hpOk (.cons x ρ))
-        (fun x => mapExpr_eval mk (.cons x ρ))
-        ((l.eval ρ).take K)
-      rw [hc]
-      rfl
-  | foldM K l z f ihf =>
+      exact consumeFirstML_embed (embedVal _) _ _ _ _
+        (fun x => by simpa [embedVal] using ihp (hOk.resolve_left (Nat.ne_of_gt hK)) (.cons x ρ))
+        (fun x => mapExpr_eval mk (.cons x ρ)) ((l.eval ρ).take K)
+  | foldM K l z _ ihf =>
     intro hOk ρ
     rcases Nat.eq_zero_or_pos K with rfl | hK
     · simp [mapComp, Comp.eval, foldML, mapExpr_eval]
     · simp only [Comp.queries, Nat.mul_eq_zero] at hOk
-      have hfOk : f.queries tl.unsupportedW (fun _ => 0) = 0 :=
-        hOk.resolve_left (Nat.ne_of_gt hK)
       simp only [mapComp, Comp.eval, mapExpr_eval, embedVal, ← List.map_take]
-      exact foldML_embed (embedVal _) (embedVal _)
-        (fun x acc =>
-          (mapComp tl f).eval (.cons x (.cons acc (embedEnv ρ))))
-        (fun x acc => f.eval (.cons x (.cons acc ρ)))
-        (fun x acc => ihf hfOk (.cons x (.cons acc ρ)))
-        ((l.eval ρ).take K) (z.eval ρ)
+      exact foldML_embed (embedVal _) (embedVal _) _ _
+        (fun x acc => ihf (hOk.resolve_left (Nat.ne_of_gt hK)) (.cons x (.cons acc ρ))) ((l.eval ρ).take K) (z.eval
+            ρ)
 
 theorem mapComp_queries_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
@@ -1866,19 +1422,14 @@ theorem mapComp_queries_le {ι : Type} {T : OracleSpec ι}
     (mapComp tl c).queries w' (fun _ => 0) ≤ c.queries w ws := by
   induction c with
   | ret _ => simp [mapComp, Comp.queries]
-  | bind c k ihc ihk => simp only [mapComp, Comp.queries] at *; omega
-  | ite _ c d ihc ihd => simp only [mapComp, Comp.queries] at *; omega
-  | caseOpt _ n s ihn ihs => simp only [mapComp, Comp.queries] at *; omega
-  | caseSum _ l r ihl ihr => simp only [mapComp, Comp.queries] at *; omega
-  | sample s _ => simp [mapComp, mapSampCast]
+  | bind _ _ _ _ | ite _ _ _ _ _ | caseOpt _ _ _ _ _ | caseSum _ _ _ _ _ =>
+      simp only [mapComp, Comp.queries] at *
+      omega
+  | sample _ _ => simp [mapComp, mapSampCast]
   | query g e => exact hw g (mapExpr e)
-  | iter n _ body ih =>
+  | iter n _ _ ih | findM n _ _ ih | anyM n _ _ ih | mapM n _ _ ih | consumeFirstM n _ _ _ ih | foldM n _ _ _ ih =>
     simp only [mapComp, Comp.queries]
     exact Nat.mul_le_mul_left n ih
-  | findM K _ p ih | anyM K _ p ih | mapM K _ p ih | consumeFirstM K _ p _ ih
-  | foldM K _ _ p ih =>
-    simp only [mapComp, Comp.queries]
-    exact Nat.mul_le_mul_left K ih
 
 @[expose] def sampR64W {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T}
@@ -1887,51 +1438,31 @@ theorem mapComp_queries_le {ι : Type} {T : OracleSpec ι}
 
 theorem sampR64W_le_one {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T}
-    (hsmp : I.smp = SignalPqxdh.LegacyCosted.pqSamplers) (s : I.smp.Samp) :
-    sampR64W hsmp s ≤ 1 := by
+    (hsmp : I.smp = SignalPqxdh.LegacyCosted.pqSamplers) (s : I.smp.Samp) : sampR64W hsmp s ≤ 1 := by
   revert hsmp s
-  rcases I with ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, smp⟩
-  intro hsmp
-  dsimp only at hsmp ⊢
-  cases hsmp
-  intro s
-  have hEq : sampR64W (I := ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost,
-      SignalPqxdh.LegacyCosted.pqSamplers⟩) rfl s = r64W s := rfl
-  rw [hEq]
-  cases s <;> simp [r64W]
+  rcases I with ⟨_, _, _, _, _, _, _, _, smp⟩
+  rintro (rfl : smp = SignalPqxdh.LegacyCosted.pqSamplers) s
+  change r64W s ≤ 1; cases s <;> simp [r64W]
 
 theorem sampR64W_le_sCost {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T}
     (hsmp : I.smp = SignalPqxdh.LegacyCosted.pqSamplers) (s : I.smp.Samp) :
     65 * sampR64W hsmp s ≤ I.smp.sCost s := by
   revert hsmp s
-  rcases I with ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost, smp⟩
-  intro hsmp
-  dsimp only at hsmp ⊢
-  cases hsmp
-  intro s
-  have hEq : sampR64W (I := ⟨fwdU, uCost, Tag, dom, cod, enc, dec, qCost,
-      SignalPqxdh.LegacyCosted.pqSamplers⟩) rfl s = r64W s := rfl
-  rw [hEq]
-  cases s <;>
-    simp only [r64W, SignalPqxdh.LegacyCosted.pqSamplers, SignalPqxdh.LegacyCosted.PSamp.cost,
-      SignalPqxdh.LegacyCosted.PSamp.ty, SignalPqxdh.LegacyCosted.Ty.wd,
-      SignalPqxdh.LegacyCosted.B, SignalPqxdh.LegacyCosted.drKeyT,
-      SignalPqxdh.LegacyCosted.msgKeysT, PNat.val_ofNat] <;>
-    omega
+  rcases I with ⟨_, _, _, _, _, _, _, _, smp⟩
+  rintro (rfl : smp = SignalPqxdh.LegacyCosted.pqSamplers) s
+  change 65 * r64W s ≤ SignalPqxdh.LegacyCosted.pqSamplers.sCost s
+  cases s <;> simp only [r64W, SignalPqxdh.LegacyCosted.pqSamplers, SignalPqxdh.LegacyCosted.PSamp.cost,
+    SignalPqxdh.LegacyCosted.PSamp.ty, SignalPqxdh.LegacyCosted.Ty.wd, SignalPqxdh.LegacyCosted.B,
+    SignalPqxdh.LegacyCosted.drKeyT, SignalPqxdh.LegacyCosted.msgKeysT, PNat.val_ofNat] <;> omega
 
 theorem mapSampH_cost_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} (A : AtomicIface T)
-    (hsmp : I.smp = SignalPqxdh.LegacyCosted.pqSamplers)
-    {Γ : List (Ty pqAtomicSig)} (s : I.smp.Samp) :
-    2 * (mapSampH A hsmp (Γ := Γ) s).cost ≤
-      3 * (1 + I.smp.sCost s) + 78 * sampR64W hsmp s := by
-  revert hsmp s
-  rcases I with ⟨_, _, _, _, _, _, _, _, smp⟩
-  intro hsmp
-  dsimp only at hsmp ⊢
-  cases hsmp
-  intro s
+    (hsmp : I.smp = SignalPqxdh.LegacyCosted.pqSamplers) {Γ : List (Ty pqAtomicSig)} (s : I.smp.Samp) :
+    2 * (mapSampH A hsmp (Γ := Γ) s).cost ≤ 3 * (1 + I.smp.sCost s) + 78 * sampR64W hsmp s := by
+  cases I
+  dsimp only at hsmp
+  subst hsmp
   exact mapSamp_cost_le A s
 
 theorem comp_r64_cost_le {ι : Type} {T : OracleSpec ι}
@@ -1942,126 +1473,78 @@ theorem comp_r64_cost_le {ι : Type} {T : OracleSpec ι}
     66 * c.queries (fun _ => 0) (sampR64W hsmp) ≤ c.cost := by
   induction c with
   | ret _ | query _ _ => simp [Comp.queries, Comp.cost]
-  | bind c k ihc ihk => simp only [Comp.queries, Comp.cost] at *; omega
-  | ite _ c d ihc ihd => simp only [Comp.queries, Comp.cost] at *; omega
-  | caseOpt _ n s ihn ihs => simp only [Comp.queries, Comp.cost] at *; omega
-  | caseSum _ l r ihl ihr => simp only [Comp.queries, Comp.cost] at *; omega
+  | bind _ _ _ _ | ite _ _ _ _ _ | caseOpt _ _ _ _ _ | caseSum _ _ _ _ _ =>
+      simp only [Comp.queries, Comp.cost] at *
+      omega
   | sample s e =>
-    have h1 := sampR64W_le_one hsmp s
-    have he := one_le_expr_cost e
-    have hs := sampR64W_le_sCost hsmp s
+    have := sampR64W_le_one hsmp s
+    have := one_le_expr_cost e
+    have := sampR64W_le_sCost hsmp s
     simp only [Comp.queries, Comp.cost]
     omega
-  | iter n _ body ih =>
-    simp only [Comp.queries, Comp.cost]
-    have hb : 66 * body.queries (fun _ => 0) (sampR64W hsmp) ≤ body.cost + 1 := by omega
-    have hMul := Nat.mul_le_mul_left n hb
-    have hRing : 66 * (n * body.queries (fun _ => 0) (sampR64W hsmp)) =
-        n * (66 * body.queries (fun _ => 0) (sampR64W hsmp)) := by ring
-    omega
-  | findM K _ p ih | anyM K _ p ih | mapM K _ p ih | foldM K _ _ p ih =>
-    simp only [Comp.queries, Comp.cost]
-    have hp : 66 * p.queries (fun _ => 0) (sampR64W hsmp) ≤ p.cost + 1 := by omega
-    have hMul := Nat.mul_le_mul_left K hp
-    have hRing : 66 * (K * p.queries (fun _ => 0) (sampR64W hsmp)) =
-        K * (66 * p.queries (fun _ => 0) (sampR64W hsmp)) := by ring
-    omega
+  | iter n _ p ih | findM n _ p ih | anyM n _ p ih | mapM n _ p ih | foldM n _ _ p ih =>
+    simp only [Comp.queries, Comp.cost] at ih ⊢
+    have := Nat.mul_le_mul_left n (show 66 * p.queries (fun _ => 0) (sampR64W hsmp) ≤ p.cost +
+        1 by omega); nlinarith
   | consumeFirstM K _ p mk ih =>
-    simp only [Comp.queries, Comp.cost]
-    have hp : 66 * p.queries (fun _ => 0) (sampR64W hsmp) ≤ p.cost + mk.cost + 1 := by omega
-    have hMul := Nat.mul_le_mul_left K hp
-    have hRing : 66 * (K * p.queries (fun _ => 0) (sampR64W hsmp)) =
-        K * (66 * p.queries (fun _ => 0) (sampR64W hsmp)) := by ring
-    omega
+    simp only [Comp.queries, Comp.cost] at ih ⊢
+    have := Nat.mul_le_mul_left K (show 66 * p.queries (fun _ => 0) (sampR64W hsmp) ≤ p.cost + mk.cost +
+        1 by omega); nlinarith
 
 theorem mapComp_cost_two_mul_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)}
-    {t : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (tl : TagLift I A) {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)} {t : Ty SignalPqxdh.LegacyCosted.pqSig}
     (c : Comp SignalPqxdh.LegacyCosted.pqxdhOps I Γ t) :
     2 * (mapComp tl c).cost ≤ 3 * c.cost + 78 * c.queries (fun _ => 0) (sampR64W tl.hsmp) := by
   induction c with
   | ret e =>
-    have := expr_cost_two_mul_le e
-    simp only [mapComp, Comp.cost, Comp.queries]
-    omega
-  | bind c k ihc ihk =>
-    simp only [mapComp, Comp.cost, Comp.queries] at *; omega
-  | ite b c d ihc ihd | caseOpt b c d ihc ihd | caseSum b c d ihc ihd =>
+      have := expr_cost_two_mul_le e
+      simp only [mapComp, Comp.cost, Comp.queries]
+      omega
+  | bind _ _ _ _ =>
+      simp only [mapComp, Comp.cost, Comp.queries] at *
+      omega
+  | ite b _ _ _ _ | caseOpt b _ _ _ _ | caseSum b _ _ _ _ =>
     have := expr_cost_two_mul_le b
-    simp only [mapComp, Comp.cost, Comp.queries] at *; omega
+    simp only [mapComp, Comp.cost, Comp.queries] at *
+    omega
   | @sample Γ' s e =>
-    have he := one_le_expr_cost e
-    have hs := mapSampH_cost_le A tl.hsmp (Γ := embedCtx Γ') s
+    have := one_le_expr_cost e
+    have := mapSampH_cost_le A tl.hsmp (Γ := embedCtx Γ') s
     simp only [mapComp, mapSampCast, Comp.cost, Comp.queries]
     omega
   | query g e =>
-    have he := expr_cost_two_mul_le e
-    have hq := tl.cost_le g (mapExpr e)
+    have := expr_cost_two_mul_le e
+    have := tl.cost_le g (mapExpr e)
     simp only [mapComp, Comp.cost, Comp.queries]
     omega
-  | iter n e body ih =>
-    have he := expr_cost_two_mul_le e
+  | iter n e p ih | findM n e p ih | anyM n e p ih | mapM n e p ih =>
+    have := expr_cost_two_mul_le e
     simp only [mapComp, Comp.cost, Comp.queries] at ih ⊢
-    have hb : 2 * ((mapComp tl body).cost + 1) ≤
-        3 * (body.cost + 1) + 78 * body.queries (fun _ => 0) (sampR64W tl.hsmp) := by omega
-    have hMul := Nat.mul_le_mul_left n hb
-    have hR1 : 2 * (n * ((mapComp tl body).cost + 1)) =
-        n * (2 * ((mapComp tl body).cost + 1)) := by ring
-    have hR2 : n * (3 * (body.cost + 1) + 78 * body.queries (fun _ => 0) (sampR64W tl.hsmp)) =
-        3 * (n * (body.cost + 1)) + 78 * (n * body.queries (fun _ => 0) (sampR64W tl.hsmp)) := by
-      ring
-    omega
-  | findM K l p ih | anyM K l p ih | mapM K l p ih =>
-    have hl := expr_cost_two_mul_le l
-    simp only [mapComp, Comp.cost, Comp.queries] at ih ⊢
-    have hp : 2 * ((mapComp tl p).cost + 1) ≤
-        3 * (p.cost + 1) + 78 * p.queries (fun _ => 0) (sampR64W tl.hsmp) := by omega
-    have hMul := Nat.mul_le_mul_left K hp
-    have hR1 : 2 * (K * ((mapComp tl p).cost + 1)) =
-        K * (2 * ((mapComp tl p).cost + 1)) := by ring
-    have hR2 : K * (3 * (p.cost + 1) + 78 * p.queries (fun _ => 0) (sampR64W tl.hsmp)) =
-        3 * (K * (p.cost + 1)) + 78 * (K * p.queries (fun _ => 0) (sampR64W tl.hsmp)) := by
-      ring
-    omega
+    have := Nat.mul_le_mul_left n (show 2 * ((mapComp tl p).cost + 1) ≤ 3 * (p.cost + 1) + 78 *
+        p.queries (fun _ => 0) (sampR64W tl.hsmp) by omega)
+    nlinarith
   | consumeFirstM K l p mk ih =>
-    have hl := expr_cost_two_mul_le l
-    have hmk := expr_cost_two_mul_le mk
+    have := expr_cost_two_mul_le l
+    have := expr_cost_two_mul_le mk
     simp only [mapComp, Comp.cost, Comp.queries] at ih ⊢
-    have hp : 2 * ((mapComp tl p).cost + (mapExpr mk).cost + 1) ≤
-        3 * (p.cost + mk.cost + 1) + 78 * p.queries (fun _ => 0) (sampR64W tl.hsmp) := by omega
-    have hMul := Nat.mul_le_mul_left K hp
-    have hR1 :
-        2 * (K * ((mapComp tl p).cost + (mapExpr mk).cost + 1)) =
-        K * (2 * ((mapComp tl p).cost + (mapExpr mk).cost + 1)) := by
-      ring
-    have hR2 :
-        K * (3 * (p.cost + mk.cost + 1) + 78 * p.queries (fun _ => 0) (sampR64W tl.hsmp)) =
-        3 * (K * (p.cost + mk.cost + 1)) +
-          78 * (K * p.queries (fun _ => 0) (sampR64W tl.hsmp)) := by ring
-    omega
+    have := Nat.mul_le_mul_left K (show 2 * ((mapComp tl p).cost + (mapExpr mk).cost + 1) ≤
+      3 * (p.cost + mk.cost + 1) + 78 * p.queries (fun _ => 0) (sampR64W tl.hsmp) by omega)
+    nlinarith
   | foldM K l z f ih =>
-    have hl := expr_cost_two_mul_le l
-    have hz := expr_cost_two_mul_le z
+    have := expr_cost_two_mul_le l
+    have := expr_cost_two_mul_le z
     simp only [mapComp, Comp.cost, Comp.queries] at ih ⊢
-    have hf : 2 * ((mapComp tl f).cost + 1) ≤
-        3 * (f.cost + 1) + 78 * f.queries (fun _ => 0) (sampR64W tl.hsmp) := by omega
-    have hMul := Nat.mul_le_mul_left K hf
-    have hR1 : 2 * (K * ((mapComp tl f).cost + 1)) =
-        K * (2 * ((mapComp tl f).cost + 1)) := by ring
-    have hR2 : K * (3 * (f.cost + 1) + 78 * f.queries (fun _ => 0) (sampR64W tl.hsmp)) =
-        3 * (K * (f.cost + 1)) + 78 * (K * f.queries (fun _ => 0) (sampR64W tl.hsmp)) := by
-      ring
-    omega
+    have := Nat.mul_le_mul_left K (show 2 * ((mapComp tl f).cost + 1) ≤ 3 * (f.cost + 1) + 78 *
+        f.queries (fun _ => 0) (sampR64W tl.hsmp) by omega)
+    nlinarith
 
 theorem mapComp_cost_eleven_mul_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)}
-    {t : Ty SignalPqxdh.LegacyCosted.pqSig}
-    (c : Comp SignalPqxdh.LegacyCosted.pqxdhOps I Γ t) :
-    11 * (mapComp tl c).cost ≤ 23 * c.cost := by
-  have h1 := mapComp_cost_two_mul_le tl c
-  have h2 := comp_r64_cost_le tl.hsmp c
+    (tl : TagLift I A) {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)} {t : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (c : Comp SignalPqxdh.LegacyCosted.pqxdhOps I Γ t) : 11 * (mapComp tl c).cost ≤ 23 * c.cost := by
+  have := mapComp_cost_two_mul_le tl c
+  have := comp_r64_cost_le tl.hsmp c
   omega
 
 /-! ## Game codec adapters and reduction lifters -/
@@ -2136,23 +1619,19 @@ theorem mapComp_cost_eleven_mul_le {ι : Type} {T : OracleSpec ι}
 
 theorem finKeyIndQToNatExpr_v1_cost_le (S : SignalPqxdh.Setup) {σ' : Ty pqAtomicSig} :
     (finKeyIndQToNatExpr S (Γ := [σ', (pqKeyIndCodec S).Q]) .v1).cost ≤ 64 := by
-  simp only [finKeyIndQToNatExpr, finSidToNatExpr, Expr.cost, Expr.v0, Expr.v1,
-    pqAtomicOps, atomicPureOps, AtomicPureOp.cost]
+  simp only [finKeyIndQToNatExpr, finSidToNatExpr, Expr.cost, Expr.v0, Expr.v1, pqAtomicOps, atomicPureOps,
+      AtomicPureOp.cost]
   omega
 
 theorem finKeyIndQToNatExpr_eval (S : SignalPqxdh.Setup) {σ' : Ty pqAtomicSig}
     (s : σ'.denote) (t : SignalPqxdh.KeyIndQuery S) :
     (finKeyIndQToNatExpr S (Γ := [σ', (pqKeyIndCodec S).Q]) .v1).eval
       (.cons s (.cons ((pqKeyIndCodec S).qenc t) .nil)) =
-    embedVal (SignalPqxdh.LegacyCosted.keyIndCodec S).Q
-      ((SignalPqxdh.LegacyCosted.keyIndCodec S).qenc t) := by
+    embedVal (SignalPqxdh.LegacyCosted.keyIndCodec S).Q ((SignalPqxdh.LegacyCosted.keyIndCodec S).qenc t) := by
   cases t with
-  | initiateOPK u i b | initiateNoOPK u i b =>
-    rcases b with ⟨ikB, spkId, spkB, spkSig, _ | ⟨opkId, opkPk⟩, pqspkId, pqspkB, pqspkSig⟩ <;> rfl
-  | acceptOPK k j o h | acceptNoOPK k j o h =>
-    rcases h with ⟨ikAPk, ekAPk, spkId, _ | opkId, pqspkId, kemCt⟩ <;> rfl
-  | testSession sid | revealSessionKey sid =>
-    cases sid <;> rfl
+  | initiateOPK _ _ b | initiateNoOPK _ _ b => rcases b with ⟨_, _, _, _, _ | ⟨_, _⟩, _, _, _⟩ <;> rfl
+  | acceptOPK _ _ _ h | acceptNoOPK _ _ _ h => rcases h with ⟨_, _, _, _ | _, _, _⟩ <;> rfl
+  | testSession sid | revealSessionKey sid => cases sid <;> rfl
   | _ => rfl
 
 theorem keyIndRdec_embedVal (S : SignalPqxdh.Setup) (t : SignalPqxdh.KeyIndQuery S)
@@ -2160,200 +1639,136 @@ theorem keyIndRdec_embedVal (S : SignalPqxdh.Setup) (t : SignalPqxdh.KeyIndQuery
     (pqKeyIndCodec S).rdec t (embedVal (SignalPqxdh.LegacyCosted.keyIndCodec S).R v) =
       (SignalPqxdh.LegacyCosted.keyIndCodec S).rdec t v := by
   change keyIndRdec (ℓ := 0) (Pt := Empty) (embedVal SignalPqxdh.LegacyCosted.keyIndRT v) =
-    SignalPqxdh.LegacyCosted.keyIndRdec v
-  rcases v with ⟨⟩ | ⟨ik, s⟩ | pk | ⟨ik, s⟩ | b | h | ⟨dk, h⟩ | ⟨⟩ | dk | ⟨l1, l2, l3, l4⟩ | sk
-  · rfl
-  · rfl
-  · rfl
-  · rfl
-  · rcases b with ⟨b1, b2, b3, b4, _ | ⟨id5, pk5⟩, b6, b7, b8⟩ <;> rfl
-  · rcases h with ⟨h1, h2, h3, _ | id4, h5, h6⟩ <;> rfl
-  · rcases h with ⟨h1, h2, h3, _ | id4, h5, h6⟩ <;> rfl
-  · rfl
-  · rfl
+      SignalPqxdh.LegacyCosted.keyIndRdec v
+  rcases v with ⟨⟩ | ⟨_, _⟩ | _ | ⟨_, _⟩ | b | h | ⟨_, h⟩ | ⟨⟩ | _ | ⟨_, _, _, _⟩ | _
+  all_goals try rfl
+  · rcases b with ⟨_, _, _, _, _ | ⟨_, _⟩, _, _, _⟩ <;> rfl
+  · rcases h with ⟨_, _, _, _ | _, _, _⟩ <;> rfl
+  · rcases h with ⟨_, _, _, _ | _, _, _⟩ <;> rfl
   · simp [embedVal, embedBase, keyIndRdec, SignalPqxdh.LegacyCosted.keyIndRdec]
-  · rfl
 
 theorem authQenc_eq {S : SignalPqxdh.Setup} (t : SignalPqxdh.AuthQuery S) :
     (SignalPqxdh.Costed.authCodec S).qenc t =
-      embedVal (SignalPqxdh.LegacyCosted.authCodec S).Q
-        ((SignalPqxdh.LegacyCosted.authCodec S).qenc t) := by
+      embedVal (SignalPqxdh.LegacyCosted.authCodec S).Q ((SignalPqxdh.LegacyCosted.authCodec S).qenc t) := by
   cases t with
-  | sendOPK u i b m0 m1 | sendNoOPK u i b m0 m1 =>
-    rcases b with ⟨ikB, spkId, spkB, spkSig, _ | ⟨opkId, opkPk⟩, pqspkId, pqspkB, pqspkSig⟩ <;> rfl
-  | recvOPK k j o msg | recvNoOPK k j o msg =>
-    rcases msg with ⟨⟨ikAPk, ekAPk, spkId, _ | opkId, pqspkId, kemCt⟩, eph, pqr, ct⟩ <;> rfl
+  | sendOPK _ _ b _ _ | sendNoOPK _ _ b _ _ => rcases b with ⟨_, _, _, _, _ | ⟨_, _⟩, _, _, _⟩ <;> rfl
+  | recvOPK _ _ _ msg | recvNoOPK _ _ _ msg => rcases msg with ⟨⟨_, _, _, _ | _, _, _⟩, _, _, _⟩ <;> rfl
   | _ => rfl
 
 theorem authRdec_embedVal (S : SignalPqxdh.Setup) (t : SignalPqxdh.AuthQuery S)
     (v : (SignalPqxdh.LegacyCosted.authCodec S).R.denote) :
-    (SignalPqxdh.Costed.authCodec S).rdec t
-      (embedVal (SignalPqxdh.LegacyCosted.authCodec S).R v) =
+    (SignalPqxdh.Costed.authCodec S).rdec t (embedVal (SignalPqxdh.LegacyCosted.authCodec S).R v) =
     (SignalPqxdh.LegacyCosted.authCodec S).rdec t v := by
   change SignalPqxdh.Costed.authRdec (embedVal SignalPqxdh.LegacyCosted.authRT v) =
-    SignalPqxdh.LegacyCosted.authRdec v
-  rcases v with
-    ⟨⟩ | ⟨ik, s⟩ | pk | ⟨ik, s⟩ | b | m | ⟨dk, rk, ck, m⟩ | ⟨⟩ |
-      ⟨dk, rk, ck, pt⟩ | dk | ⟨rk, ck⟩ | ⟨l1, l2, l3, l4⟩
-  · rfl
-  · rfl
-  · rfl
-  · rfl
-  · rcases b with ⟨b1, b2, b3, b4, _ | ⟨id5, pk5⟩, b6, b7, b8⟩ <;> rfl
-  · rcases m with ⟨⟨h1, h2, h3, _ | id4, h5, h6⟩, e1, e2, e3⟩ <;> rfl
-  · rcases m with ⟨⟨h1, h2, h3, _ | id4, h5, h6⟩, e1, e2, e3⟩ <;> rfl
-  · rfl
-  · rfl
-  · rfl
-  · rfl
+      SignalPqxdh.LegacyCosted.authRdec v
+  rcases v with ⟨⟩ | ⟨_, _⟩ | _ | ⟨_, _⟩ | b | m | ⟨_, _, _, m⟩ | ⟨⟩ | ⟨_, _, _, _⟩ | _ | ⟨_, _⟩ | ⟨_, _, _, _⟩
+  all_goals try rfl
+  · rcases b with ⟨_, _, _, _, _ | ⟨_, _⟩, _, _, _⟩ <;> rfl
+  · rcases m with ⟨⟨_, _, _, _ | _, _, _⟩, _, _, _⟩ <;> rfl
+  · rcases m with ⟨⟨_, _, _, _ | _, _, _⟩, _, _, _⟩ <;> rfl
   · simp [embedVal, embedBase, SignalPqxdh.Costed.authRdec, SignalPqxdh.LegacyCosted.authRdec]
 
 /-! ### One-stage reduction lifters -/
 
 theorem comp_queries_zero_of_zero {ι : Type} {T : OracleSpec ι}
-    {I : Iface SignalPqxdh.LegacyCosted.pqSig T}
-    {w : I.Tag → ℕ} (hZero : ∀ g, w g = 0)
+    {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {w : I.Tag → ℕ} (hZero : ∀ g, w g = 0)
     {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)} {t : Ty SignalPqxdh.LegacyCosted.pqSig}
-    (c : Comp SignalPqxdh.LegacyCosted.pqxdhOps I Γ t) :
-    c.queries w (fun _ => 0) = 0 := by
+    (c : Comp SignalPqxdh.LegacyCosted.pqxdhOps I Γ t) : c.queries w (fun _ => 0) = 0 := by
   induction c <;> simp [Comp.queries, hZero, *]
 
 @[expose] def liftKeyIndHandle {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    {σ outH : Ty SignalPqxdh.LegacyCosted.pqSig}
-    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I
-      [σ, (SignalPqxdh.LegacyCosted.keyIndCodec S).Q] outH) :
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) {σ outH : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I [σ, (SignalPqxdh.LegacyCosted.keyIndCodec S).Q] outH) :
     Comp pqAtomicOps A.toIface [embedTy σ, (pqKeyIndCodec S).Q] (embedTy outH) :=
-  .bind (.ret (finKeyIndQToNatExpr S .v1))
-    (compRename swapHandlerVar (mapComp tl h))
+  .bind (.ret (finKeyIndQToNatExpr S .v1)) (compRename swapHandlerVar (mapComp tl h))
 
 theorem liftKeyIndHandle_cost_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    {σ outH : Ty SignalPqxdh.LegacyCosted.pqSig}
-    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I
-      [σ, (SignalPqxdh.LegacyCosted.keyIndCodec S).Q] outH) :
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) {σ outH : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I [σ, (SignalPqxdh.LegacyCosted.keyIndCodec S).Q] outH) :
     (liftKeyIndHandle tl S h).cost ≤ (mapComp tl h).cost + 66 := by
-  have hc := finKeyIndQToNatExpr_v1_cost_le S (σ' := embedTy σ)
+  have := finKeyIndQToNatExpr_v1_cost_le S (σ' := embedTy σ)
   simp only [liftKeyIndHandle, Comp.cost, compRename_cost]
   omega
 
 theorem liftKeyIndHandle_queries {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup) (w' : A.Tag → ℕ)
-    {σ outH : Ty SignalPqxdh.LegacyCosted.pqSig}
-    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I
-      [σ, (SignalPqxdh.LegacyCosted.keyIndCodec S).Q] outH) :
-    (liftKeyIndHandle tl S h).queries w' (fun _ => 0) =
-      (mapComp tl h).queries w' (fun _ => 0) := by
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) (w' : A.Tag → ℕ) {σ outH : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I [σ, (SignalPqxdh.LegacyCosted.keyIndCodec S).Q] outH) :
+    (liftKeyIndHandle tl S h).queries w' (fun _ => 0) = (mapComp tl h).queries w' (fun _ => 0) := by
   simp [liftKeyIndHandle, Comp.queries, compRename_queries]
 
 theorem liftKeyIndHandle_eval {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    {σ outH : Ty SignalPqxdh.LegacyCosted.pqSig}
-    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I
-      [σ, (SignalPqxdh.LegacyCosted.keyIndCodec S).Q] outH)
-    (hOk : h.queries tl.unsupportedW (fun _ => 0) = 0)
-    (s : σ.denote) (t : SignalPqxdh.KeyIndQuery S) :
-    (liftKeyIndHandle tl S h).eval
-      (.cons (embedVal σ s) (.cons ((pqKeyIndCodec S).qenc t) .nil)) =
-    embedVal outH <$>
-      h.eval (.cons s (.cons ((SignalPqxdh.LegacyCosted.keyIndCodec S).qenc t) .nil)) := by
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) {σ outH : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I [σ, (SignalPqxdh.LegacyCosted.keyIndCodec S).Q] outH)
+    (hOk : h.queries tl.unsupportedW (fun _ => 0) = 0) (s : σ.denote) (t : SignalPqxdh.KeyIndQuery S) :
+    (liftKeyIndHandle tl S h).eval (.cons (embedVal σ s) (.cons ((pqKeyIndCodec S).qenc t) .nil)) =
+    embedVal outH <$> h.eval (.cons s (.cons ((SignalPqxdh.LegacyCosted.keyIndCodec S).qenc t) .nil)) := by
   unfold liftKeyIndHandle
   simp only [Comp.eval, pure_bind]
-  have hQ :
-      (finKeyIndQToNatExpr S (Γ := [embedTy σ, (pqKeyIndCodec S).Q]) .v1).eval
-        (.cons (embedVal σ s) (.cons ((pqKeyIndCodec S).qenc t) .nil)) =
-      embedVal (SignalPqxdh.LegacyCosted.keyIndCodec S).Q
-        ((SignalPqxdh.LegacyCosted.keyIndCodec S).qenc t) :=
-    finKeyIndQToNatExpr_eval S (embedVal σ s) t
-  rw [hQ]
-  rw [compRename_eval (mapComp tl h) swapHandlerVar
-    (embedEnv (.cons s (.cons ((SignalPqxdh.LegacyCosted.keyIndCodec S).qenc t) .nil)))]
+  rw [finKeyIndQToNatExpr_eval S (embedVal σ s) t,
+    compRename_eval (mapComp tl h) swapHandlerVar (embedEnv (.cons s
+        (.cons ((SignalPqxdh.LegacyCosted.keyIndCodec S).qenc t) .nil)))]
   · exact mapComp_eval tl h hOk _
-  · intro a v
-    dsimp only [embedCtx] at v
-    cases v with
-    | zero => rfl
-    | succ v => cases v with
-      | zero => rfl
-      | succ v => nomatch v
+  · intro _ v
+    cases v with | zero => rfl | succ v => cases v with | zero => rfl | succ v => nomatch v
 
-private theorem env_cons2_eq {S₀ : Sig} {a b : Ty S₀} {x : a.denote} {y y' : b.denote}
-    (hy : y = y') :
+private theorem env_cons2_eq {S₀ : Sig} {a b : Ty S₀} {x : a.denote} {y y' : b.denote} (hy : y = y') :
     (Env.cons x (.cons y .nil) : Env [a, b]) = .cons x (.cons y' .nil) := by
-  cases hy; rfl
+      cases hy
+      rfl
 
 @[expose] def liftAuthHandle {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    {σ outH : Ty SignalPqxdh.LegacyCosted.pqSig}
-    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I
-      [σ, (SignalPqxdh.LegacyCosted.authCodec S).Q] outH) :
-    Comp pqAtomicOps A.toIface
-      [embedTy σ, (SignalPqxdh.Costed.authCodec S).Q] (embedTy outH) :=
-  mapComp tl h
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) {σ outH : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I [σ, (SignalPqxdh.LegacyCosted.authCodec S).Q] outH) :
+    Comp pqAtomicOps A.toIface [embedTy σ, (SignalPqxdh.Costed.authCodec S).Q] (embedTy outH) := mapComp tl h
 
 @[simp] theorem liftAuthHandle_cost {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    {σ outH : Ty SignalPqxdh.LegacyCosted.pqSig}
-    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I
-      [σ, (SignalPqxdh.LegacyCosted.authCodec S).Q] outH) :
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) {σ outH : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I [σ, (SignalPqxdh.LegacyCosted.authCodec S).Q] outH) :
     (liftAuthHandle tl S h).cost = (mapComp tl h).cost := rfl
 
 @[simp] theorem liftAuthHandle_queries {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup) (w' : A.Tag → ℕ)
-    {σ outH : Ty SignalPqxdh.LegacyCosted.pqSig}
-    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I
-      [σ, (SignalPqxdh.LegacyCosted.authCodec S).Q] outH) :
-    (liftAuthHandle tl S h).queries w' (fun _ => 0) =
-      (mapComp tl h).queries w' (fun _ => 0) := rfl
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) (w' : A.Tag → ℕ) {σ outH : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I [σ, (SignalPqxdh.LegacyCosted.authCodec S).Q] outH) :
+    (liftAuthHandle tl S h).queries w' (fun _ => 0) = (mapComp tl h).queries w' (fun _ => 0) := rfl
 
 theorem liftAuthHandle_eval {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    (hZero : ∀ g, tl.unsupportedW g = 0)
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) (hZero : ∀ g, tl.unsupportedW g = 0)
     {σ outH : Ty SignalPqxdh.LegacyCosted.pqSig}
-    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I
-      [σ, (SignalPqxdh.LegacyCosted.authCodec S).Q] outH)
+    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I [σ, (SignalPqxdh.LegacyCosted.authCodec S).Q] outH)
     (s : σ.denote) (t : SignalPqxdh.AuthQuery S) :
-    (liftAuthHandle tl S h).eval
-      (.cons (embedVal σ s) (.cons ((SignalPqxdh.Costed.authCodec S).qenc t) .nil)) =
-    embedVal outH <$>
-      h.eval (.cons s (.cons ((SignalPqxdh.LegacyCosted.authCodec S).qenc t) .nil)) :=
+    (liftAuthHandle tl S h).eval (.cons (embedVal σ s) (.cons ((SignalPqxdh.Costed.authCodec S).qenc t) .nil)) =
+    embedVal outH <$> h.eval (.cons s (.cons ((SignalPqxdh.LegacyCosted.authCodec S).qenc t) .nil)) :=
   (congrArg (mapComp tl h).eval (env_cons2_eq (authQenc_eq t))).trans
-    (mapComp_eval tl h (comp_queries_zero_of_zero hZero h)
-      (.cons s (.cons ((SignalPqxdh.LegacyCosted.authCodec S).qenc t) .nil)))
+    (mapComp_eval tl h (comp_queries_zero_of_zero hZero h) (.cons s
+        (.cons ((SignalPqxdh.LegacyCosted.authCodec S).qenc t) .nil)))
 
 @[expose, reducible] def liftKeyInd1Stage {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : CostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.keyIndSpec S)
       (SignalPqxdh.LegacyCosted.keyIndCodec S) rIn .unit .bool out) :
     CostedReduction pqAtomicOps A.toIface (SignalPqxdh.keyIndSpec S) (pqKeyIndCodec S)
       (embedTy rIn) .unit .bool (embedTy out) where
-  σ := embedTy R.σ
-  init := mapComp tl R.init
-  handle := liftKeyIndHandle tl S R.handle
-  finish := mapComp tl R.finish
+  σ := embedTy R.σ; init := mapComp tl R.init; handle := liftKeyIndHandle tl S R.handle; finish :=
+      mapComp tl R.finish
 
 @[expose, reducible] def liftAuth1Stage {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : CostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.authSpec S)
       (SignalPqxdh.LegacyCosted.authCodec S) rIn .unit .bool out) :
     CostedReduction pqAtomicOps A.toIface (SignalPqxdh.authSpec S)
       (SignalPqxdh.Costed.authCodec S) (embedTy rIn) .unit .bool (embedTy out) where
-  σ := embedTy R.σ
-  init := mapComp tl R.init
-  handle := liftAuthHandle tl S R.handle
-  finish := mapComp tl R.finish
+  σ := embedTy R.σ; init := mapComp tl R.init; handle := liftAuthHandle tl S R.handle; finish :=
+      mapComp tl R.finish
 
 private theorem simulateQ_stateT_embed {ι κ : Type} {T : OracleSpec ι} {G : OracleSpec κ}
     {σ σ' : Type} (es : σ → σ')
@@ -2363,288 +1778,369 @@ private theorem simulateQ_stateT_embed {ι κ : Type} {T : OracleSpec ι} {G : O
     {α : Type} (oa : OracleComp (unifSpec + G) α) :
     ∀ s, (simulateQ impl' oa).run (es s) = Prod.map id es <$> (simulateQ impl oa).run s := by
   induction oa using OracleComp.inductionOn with
-  | pure a => intro s; simp [simulateQ_pure]
-  | query_bind q mx ih =>
+  | pure _ =>
+      intro _
+      simp [simulateQ_pure]
+  | query_bind q _ ih =>
     intro s
     rw [run_simulateQ_query_bind, run_simulateQ_query_bind, hStep q s, bind_map_left, map_bind]
-    congr 1; funext p
+    congr 1
+    funext p
     exact ih p.1 p.2
+
+private theorem lift1Stage_eval_gen {ι κ : Type} {T : OracleSpec ι} {G : OracleSpec κ}
+    {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T} (tl : TagLift I A)
+    {C : GameCodec SignalPqxdh.LegacyCosted.pqSig G} {C' : GameCodec pqAtomicSig G}
+    (embR : C.R.denote → C'.R.denote) (hRdec : ∀ t v, C'.rdec t (embR v) = C.rdec t v)
+    {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (R : CostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I G C rIn .unit .bool out)
+    (hnd' : Comp pqAtomicOps A.toIface [embedTy R.σ, C'.Q] (.prod C'.R (embedTy R.σ)))
+    (hH : ∀ s t, hnd'.eval (.cons (embedVal R.σ s) (.cons (C'.qenc t) .nil)) =
+      (fun p => (embR p.1, embedVal R.σ p.2)) <$> R.handle.eval (.cons s (.cons (C.qenc t) .nil)))
+    (hInit : R.init.queries tl.unsupportedW (fun _ => 0) = 0)
+    (hFin : R.finish.queries tl.unsupportedW (fun _ => 0) = 0)
+    (adv : Unit → OracleComp (unifSpec + G) Bool) (x : rIn.denote) :
+    ({ σ := embedTy R.σ, init := mapComp tl R.init, handle := hnd', finish := mapComp tl R.finish :
+      CostedReduction pqAtomicOps A.toIface G C' (embedTy rIn) .unit .bool (embedTy out) }).eval adv (embedVal rIn
+          x) =
+      embedVal out <$> R.eval adv x := by
+  let R' : CostedReduction pqAtomicOps A.toIface G C' (embedTy rIn) .unit .bool (embedTy out) :=
+    { σ := embedTy R.σ, init := mapComp tl R.init, handle := hnd', finish := mapComp tl R.finish }
+  have hStep : ∀ q s, (R'.impl q).run (embedVal R.σ s) = Prod.map id (embedVal R.σ) <$> (R.impl q).run s := by
+    intro q s
+    cases q with
+    | inl n => simp [R', CostedReduction.impl, _root_.ReductionDsl.handlerImpl, AtomicIface.toIface, tl.hfwd,
+        StateT.run_lift, map_bind, map_pure]
+    | inr t =>
+      change (hnd'.eval (.cons (embedVal R.σ s) (.cons (C'.qenc t) .nil)) >>= fun p => pure (C'.rdec t p.1, p.2)) =
+        Prod.map id (embedVal R.σ) <$> (R.handle.eval (.cons s (.cons (C.qenc t) .nil)) >>= fun p =>
+            pure (C.rdec t p.1, p.2))
+      rw [hH s t, bind_map_left, map_bind]
+      congr 1
+      funext ⟨v, s'⟩
+      simp [Prod.map, hRdec t v]
+  unfold CostedReduction.eval
+  dsimp only [R'] at hStep ⊢
+  rw [mapComp_eval tl R.init hInit (.cons x .nil), bind_map_left, map_bind]
+  congr 1
+  funext ⟨a, s⟩
+  dsimp only [embedVal]
+  rw [simulateQ_stateT_embed (embedVal R.σ) R'.impl R.impl hStep (adv a) s, bind_map_left, map_bind]
+  congr 1
+  funext ⟨b, s'⟩
+  exact mapComp_eval tl R.finish hFin (.cons s' (.cons b .nil))
 
 theorem liftKeyInd1Stage_eval {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : CostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.keyIndSpec S)
       (SignalPqxdh.LegacyCosted.keyIndCodec S) rIn .unit .bool out)
     (hInit : R.init.queries tl.unsupportedW (fun _ => 0) = 0)
     (hHandle : R.handle.queries tl.unsupportedW (fun _ => 0) = 0)
     (hFin : R.finish.queries tl.unsupportedW (fun _ => 0) = 0)
     (adv : Unit → OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) Bool) (x : rIn.denote) :
-    (liftKeyInd1Stage tl S R).eval adv (embedVal rIn x) = embedVal out <$> R.eval adv x := by
-  unfold CostedReduction.eval
-  have hI : (mapComp tl R.init).eval (.cons (embedVal rIn x) .nil) =
-      embedVal (.prod .unit R.σ) <$> R.init.eval (.cons x .nil) :=
-    mapComp_eval tl R.init hInit (.cons x .nil)
-  have hStep : ∀ q s,
-      ((liftKeyInd1Stage tl S R).impl q).run (embedVal R.σ s) =
-        Prod.map id (embedVal R.σ) <$> (R.impl q).run s := by
-    intro q s; cases q with
-    | inl n =>
-      simp [CostedReduction.impl, _root_.ReductionDsl.handlerImpl, liftKeyInd1Stage,
-        AtomicIface.toIface, tl.hfwd, StateT.run_lift, map_bind, map_pure]
-    | inr t =>
-      change (do
-        let p ← (liftKeyIndHandle tl S R.handle).eval
-          (.cons (embedVal R.σ s) (.cons ((pqKeyIndCodec S).qenc t) .nil))
-        pure ((pqKeyIndCodec S).rdec t p.1, p.2)) =
-        Prod.map id (embedVal R.σ) <$> (do
-          let p ← R.handle.eval
-            (.cons s (.cons ((SignalPqxdh.LegacyCosted.keyIndCodec S).qenc t) .nil))
-          pure ((SignalPqxdh.LegacyCosted.keyIndCodec S).rdec t p.1, p.2))
-      rw [liftKeyIndHandle_eval tl S R.handle hHandle s t, bind_map_left, map_bind]
-      congr 1; funext ⟨v, s'⟩
-      have hR : keyIndRdec (ℓ := 0) (Pt := Empty)
-          (embedVal (SignalPqxdh.LegacyCosted.keyIndCodec S).R v) =
-          (SignalPqxdh.LegacyCosted.keyIndCodec S).rdec t v :=
-        keyIndRdec_embedVal S t v
-      dsimp only [embedVal, pqKeyIndCodec, _root_.ReductionDsl.keyIndCodec]
-      rw [hR]
-      rfl
-  dsimp only [liftKeyInd1Stage]
-  rw [hI, bind_map_left, map_bind]
-  congr 1; funext ⟨a, s⟩
-  dsimp only [embedVal]
-  rw [simulateQ_stateT_embed (embedVal R.σ) (liftKeyInd1Stage tl S R).impl R.impl hStep (adv a) s,
-    bind_map_left, map_bind]
-  congr 1; funext ⟨b, s'⟩
-  exact mapComp_eval tl R.finish hFin (.cons s' (.cons b .nil))
+    (liftKeyInd1Stage tl S R).eval adv (embedVal rIn x) = embedVal out <$> R.eval adv x :=
+  lift1Stage_eval_gen tl (C' := pqKeyIndCodec S) (embedVal (SignalPqxdh.LegacyCosted.keyIndCodec S).R)
+    (keyIndRdec_embedVal S) R (liftKeyIndHandle tl S R.handle)
+    (fun s t => liftKeyIndHandle_eval tl S R.handle hHandle s t) hInit hFin adv x
 
 theorem liftAuth1Stage_eval {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    (hZero : ∀ g, tl.unsupportedW g = 0)
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) (hZero : ∀ g, tl.unsupportedW g = 0)
     {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : CostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.authSpec S)
       (SignalPqxdh.LegacyCosted.authCodec S) rIn .unit .bool out)
     (adv : Unit → OracleComp (unifSpec + SignalPqxdh.authSpec S) Bool) (x : rIn.denote) :
-    (liftAuth1Stage tl S R).eval adv (embedVal rIn x) = embedVal out <$> R.eval adv x := by
-  unfold CostedReduction.eval
-  have hI : (mapComp tl R.init).eval (.cons (embedVal rIn x) .nil) =
-      embedVal (.prod .unit R.σ) <$> R.init.eval (.cons x .nil) :=
-    mapComp_eval tl R.init (comp_queries_zero_of_zero hZero R.init) (.cons x .nil)
-  have hStep : ∀ q s,
-      ((liftAuth1Stage tl S R).impl q).run (embedVal R.σ s) =
-        Prod.map id (embedVal R.σ) <$> (R.impl q).run s := by
-    intro q s; cases q with
-    | inl n =>
-      simp [CostedReduction.impl, _root_.ReductionDsl.handlerImpl, liftAuth1Stage,
-        AtomicIface.toIface, tl.hfwd, StateT.run_lift, map_bind, map_pure]
-    | inr t =>
-      change (do
-        let p ← (liftAuthHandle tl S R.handle).eval
-          (.cons (embedVal R.σ s) (.cons ((SignalPqxdh.Costed.authCodec S).qenc t) .nil))
-        pure ((SignalPqxdh.Costed.authCodec S).rdec t p.1, p.2)) =
-        Prod.map id (embedVal R.σ) <$> (do
-          let p ← R.handle.eval
-            (.cons s (.cons ((SignalPqxdh.LegacyCosted.authCodec S).qenc t) .nil))
-          pure ((SignalPqxdh.LegacyCosted.authCodec S).rdec t p.1, p.2))
-      rw [liftAuthHandle_eval tl S hZero R.handle s t, bind_map_left, map_bind]
-      congr 1; funext ⟨v, s'⟩
-      have hR := authRdec_embedVal S t v
-      dsimp only [embedVal]
-      rw [hR]
-      rfl
-  dsimp only [liftAuth1Stage]
-  rw [hI, bind_map_left, map_bind]
-  congr 1; funext ⟨a, s⟩
-  dsimp only [embedVal]
-  rw [simulateQ_stateT_embed (embedVal R.σ) (liftAuth1Stage tl S R).impl R.impl hStep (adv a) s,
-    bind_map_left, map_bind]
-  congr 1; funext ⟨b, s'⟩
-  exact mapComp_eval tl R.finish (comp_queries_zero_of_zero hZero R.finish)
-    (.cons s' (.cons b .nil))
+    (liftAuth1Stage tl S R).eval adv (embedVal rIn x) = embedVal out <$> R.eval adv x :=
+  lift1Stage_eval_gen tl (C' := SignalPqxdh.Costed.authCodec S) (embedVal (SignalPqxdh.LegacyCosted.authCodec S).R)
+    (authRdec_embedVal S) R (liftAuthHandle tl S R.handle)
+    (fun s t => liftAuthHandle_eval tl S hZero R.handle s t)
+    (comp_queries_zero_of_zero hZero R.init) (comp_queries_zero_of_zero hZero R.finish) adv x
 
 /-! ### Two-stage reduction lifters -/
 
 @[expose, reducible] def liftKeyInd2Stage {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : TwoStageCostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.keyIndSpec S)
       (SignalPqxdh.LegacyCosted.keyIndCodec S) rIn .unit .bool ch rIn2 out) :
     TwoStageCostedReduction pqAtomicOps A.toIface (SignalPqxdh.keyIndSpec S) (pqKeyIndCodec S)
       (embedTy rIn) .unit .bool (embedTy ch) (embedTy rIn2) (embedTy out) where
-  σ := embedTy R.σ
-  π := embedTy R.π
-  init := mapComp tl R.init
-  handlePre := liftKeyIndHandle tl S R.handlePre
-  chDone := mapComp tl R.chDone
-  resume := mapComp tl R.resume
-  handlePost := liftKeyIndHandle tl S R.handlePost
+  σ := embedTy R.σ; π := embedTy R.π; init := mapComp tl R.init; handlePre := liftKeyIndHandle tl S R.handlePre
+  chDone := mapComp tl R.chDone; resume := mapComp tl R.resume; handlePost := liftKeyIndHandle tl S R.handlePost
   finish := mapComp tl R.finish
 
 @[expose, reducible] def liftAuth2Stage {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : TwoStageCostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.authSpec S)
       (SignalPqxdh.LegacyCosted.authCodec S) rIn .unit .bool ch rIn2 out) :
     TwoStageCostedReduction pqAtomicOps A.toIface (SignalPqxdh.authSpec S)
-      (SignalPqxdh.Costed.authCodec S)
-      (embedTy rIn) .unit .bool (embedTy ch) (embedTy rIn2) (embedTy out) where
-  σ := embedTy R.σ
-  π := embedTy R.π
-  init := mapComp tl R.init
-  handlePre := liftAuthHandle tl S R.handlePre
-  chDone := mapComp tl R.chDone
-  resume := mapComp tl R.resume
-  handlePost := liftAuthHandle tl S R.handlePost
+      (SignalPqxdh.Costed.authCodec S) (embedTy rIn) .unit .bool (embedTy ch) (embedTy rIn2) (embedTy out) where
+  σ := embedTy R.σ; π := embedTy R.π; init := mapComp tl R.init; handlePre := liftAuthHandle tl S R.handlePre
+  chDone := mapComp tl R.chDone; resume := mapComp tl R.resume; handlePost := liftAuthHandle tl S R.handlePost
   finish := mapComp tl R.finish
 
 @[expose] def embedMid {κ : Type} {G : OracleSpec κ} {α : Type}
     {π σ ch : Ty SignalPqxdh.LegacyCosted.pqSig} :
-    Mid G α π.denote σ.denote ch.denote →
-      Mid G α (embedTy π).denote (embedTy σ).denote (embedTy ch).denote
+    Mid G α π.denote σ.denote ch.denote → Mid G α (embedTy π).denote (embedTy σ).denote (embedTy ch).denote
   | .done a s => .done a (embedVal σ s)
   | .paused t c p s k => .paused t (embedVal ch c) (embedVal π p) (embedVal σ s) k
 
 @[expose] def projMid {κ : Type} {G : OracleSpec κ} {α : Type}
     {π σ ch : Ty SignalPqxdh.LegacyCosted.pqSig} :
-    Mid G α (embedTy π).denote (embedTy σ).denote (embedTy ch).denote →
-      Mid G α π.denote σ.denote ch.denote
+    Mid G α (embedTy π).denote (embedTy σ).denote (embedTy ch).denote → Mid G α π.denote σ.denote ch.denote
   | .done a s => .done a (projVal σ s)
   | .paused t c p s k => .paused t (projVal ch c) (projVal π p) (projVal σ s) k
 
 @[simp] theorem embedMid_projMid {κ : Type} {G : OracleSpec κ} {α : Type}
     {π σ ch : Ty SignalPqxdh.LegacyCosted.pqSig}
     (m : Mid G α (embedTy π).denote (embedTy σ).denote (embedTy ch).denote) :
-    embedMid (projMid m) = m := by
-  cases m <;> simp [embedMid, projMid]
+    embedMid (projMid m) = m := by cases m <;> simp [embedMid, projMid]
 
 private theorem bind_eval_eq {ι : Type} {T : OracleSpec ι} {α α' β γ : Type}
-    (f : α → α') (g : β → γ)
-    (m1 : OracleComp T α') (m2 : OracleComp T α)
-    (h1 : m1 = f <$> m2)
-    (k1 : α' → OracleComp T γ) (k2 : α → OracleComp T β)
-    (hk : ∀ x, k1 (f x) = g <$> k2 x) :
-    (m1 >>= k1) = g <$> (m2 >>= k2) := by
+    (f : α → α') (g : β → γ) (m1 : OracleComp T α') (m2 : OracleComp T α)
+    (h1 : m1 = f <$> m2) (k1 : α' → OracleComp T γ) (k2 : α → OracleComp T β)
+    (hk : ∀ x, k1 (f x) = g <$> k2 x) : (m1 >>= k1) = g <$> (m2 >>= k2) := by
   subst h1
   rw [bind_map_left, map_bind]
-  congr 1; funext x
+  congr 1
+  funext x
   exact hk x
 
-theorem run1_keyInd_embed {ι : Type} {T : OracleSpec ι}
-    {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
+private theorem run1_embed_gen {ι κ : Type} {T : OracleSpec ι} {G : OracleSpec κ}
+    {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T} (tl : TagLift I A)
+    {C : GameCodec SignalPqxdh.LegacyCosted.pqSig G} {C' : GameCodec pqAtomicSig G}
+    (embR : C.R.denote → C'.R.denote) (hRdec : ∀ t v, C'.rdec t (embR v) = C.rdec t v)
     {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
-    (R : TwoStageCostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.keyIndSpec S)
-      (SignalPqxdh.LegacyCosted.keyIndCodec S) rIn .unit .bool ch rIn2 out)
-    (hPre : R.handlePre.queries tl.unsupportedW (fun _ => 0) = 0)
-    {α : Type} (dflt : α)
-    (oa : OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) α) :
-    ∀ (f : ℕ) (s : R.σ.denote),
-      (liftKeyInd2Stage tl S R).run1 dflt oa f (embedVal R.σ s) =
-        embedMid <$> R.run1 dflt oa f s := by
+    (R : TwoStageCostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I G C rIn .unit .bool ch rIn2 out)
+    (hPre' : Comp pqAtomicOps A.toIface [embedTy R.σ, C'.Q]
+      (.sum (.prod C'.R (embedTy R.σ)) (.prod (embedTy ch) (.prod (embedTy R.π) (embedTy R.σ)))))
+    (hRes' : Comp pqAtomicOps A.toIface [embedTy R.σ, embedTy R.π, embedTy rIn2] (.prod C'.R (embedTy R.σ)))
+    (hPost' : Comp pqAtomicOps A.toIface [embedTy R.σ, C'.Q] (.prod C'.R (embedTy R.σ)))
+    (hPre : ∀ s t, hPre'.eval (.cons (embedVal R.σ s) (.cons (C'.qenc t) .nil)) =
+      Sum.map (fun p => (embR p.1, embedVal R.σ p.2)) (embedVal (ch.prod (R.π.prod R.σ))) <$>
+        R.handlePre.eval (.cons s (.cons (C.qenc t) .nil)))
+    {α : Type} (dflt : α) (oa : OracleComp (unifSpec + G) α) :
+    let R' : TwoStageCostedReduction pqAtomicOps A.toIface G C' (embedTy rIn) .unit .bool (embedTy ch) (embedTy
+        rIn2) (embedTy out) :=
+      { σ := embedTy R.σ, π := embedTy R.π, init := mapComp tl R.init, handlePre := hPre',
+        chDone := mapComp tl R.chDone, resume := hRes', handlePost := hPost', finish := mapComp tl R.finish }
+    ∀ (f : ℕ) (s : R.σ.denote), R'.run1 dflt oa f (embedVal R.σ s) = embedMid <$> R.run1 dflt oa f s := by
+  intro R'
   induction oa using OracleComp.inductionOn with
-  | pure a =>
-    intro f s
-    simp [TwoStageCostedReduction.run1, construct_pure, embedMid]
-  | query_bind q mx ih =>
+  | pure _ =>
+      intro _ _
+      simp [TwoStageCostedReduction.run1, construct_pure, embedMid]
+  | query_bind q _ ih =>
     intro f s
     cases q with
     | inl n =>
       unfold TwoStageCostedReduction.run1
       rw [construct_query_bind, construct_query_bind]
-      change (A.fwdU n >>= fun u =>
-          (liftKeyInd2Stage tl S R).run1 dflt (mx u) f (embedVal R.σ s)) =
-        embedMid <$> (I.fwdU n >>= fun u => R.run1 dflt (mx u) f s)
+      change (A.fwdU n >>= fun u => R'.run1 dflt _ f (embedVal R.σ s)) = embedMid <$> (I.fwdU n >>= fun u =>
+          R.run1 dflt _ f s)
       rw [tl.hfwd, map_bind]
-      congr 1; funext u
+      congr 1
+      funext u
       exact ih u f s
     | inr t =>
       cases f with
-      | zero =>
-        simp [TwoStageCostedReduction.run1, construct_query_bind, embedMid]
+      | zero => simp [TwoStageCostedReduction.run1, construct_query_bind, embedMid]
       | succ f =>
         unfold TwoStageCostedReduction.run1
         rw [construct_query_bind, construct_query_bind]
-        dsimp only
-        refine bind_eval_eq
-          (embedVal (((SignalPqxdh.LegacyCosted.keyIndCodec S).R.prod R.σ).sum
-            (ch.prod (R.π.prod R.σ))))
-          embedMid _ _ (liftKeyIndHandle_eval tl S R.handlePre hPre s t) _ _ fun x => ?_
+        dsimp only [R']
+        refine bind_eval_eq (Sum.map (fun p => (embR p.1, embedVal R.σ p.2)) (embedVal (ch.prod (R.π.prod R.σ))))
+            embedMid _ _ (hPre s t) _ _ fun x => ?_
         rcases x with ⟨v, s'⟩ | ⟨c, p, s'⟩
-        · have hR : keyIndRdec (ℓ := 0) (Pt := Empty)
-              (embedVal (SignalPqxdh.LegacyCosted.keyIndCodec S).R v) =
-              (SignalPqxdh.LegacyCosted.keyIndCodec S).rdec t v :=
-            keyIndRdec_embedVal S t v
-          dsimp only [embedVal, pqKeyIndCodec, _root_.ReductionDsl.keyIndCodec]
-          rw [hR]
+        · dsimp only [Sum.map, Sum.elim, Function.comp_apply]
+          rw [hRdec t v]
           exact ih _ f s'
-        · simp [embedVal, embedMid]
+        · simp [Sum.map, embedVal, embedMid]
 
-theorem runFuel_keyInd_embed {ι : Type} {T : OracleSpec ι}
-    {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
+private theorem runFuel_embed_gen {ι κ : Type} {T : OracleSpec ι} {G : OracleSpec κ}
+    {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T} (tl : TagLift I A)
+    {C : GameCodec SignalPqxdh.LegacyCosted.pqSig G} {C' : GameCodec pqAtomicSig G}
+    (embR : C.R.denote → C'.R.denote) (hRdec : ∀ t v, C'.rdec t (embR v) = C.rdec t v)
     {σ : Ty SignalPqxdh.LegacyCosted.pqSig}
-    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I
-      [σ, (SignalPqxdh.LegacyCosted.keyIndCodec S).Q]
-      (.prod (SignalPqxdh.LegacyCosted.keyIndCodec S).R σ))
-    (hOk : h.queries tl.unsupportedW (fun _ => 0) = 0)
-    {α : Type} (dflt : α)
-    (oa : OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) α) :
+    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I [σ, C.Q] (.prod C.R σ))
+    (h' : Comp pqAtomicOps A.toIface [embedTy σ, C'.Q] (.prod C'.R (embedTy σ)))
+    (hEval : ∀ s t, h'.eval (.cons (embedVal σ s) (.cons (C'.qenc t) .nil)) =
+      (fun p => (embR p.1, embedVal σ p.2)) <$> h.eval (.cons s (.cons (C.qenc t) .nil)))
+    {α : Type} (dflt : α) (oa : OracleComp (unifSpec + G) α) :
     ∀ (f : ℕ) (s : σ.denote),
-      runFuel (C := pqKeyIndCodec S) (liftKeyIndHandle tl S h) dflt oa f (embedVal σ s) =
-        Prod.map id (embedVal σ) <$>
-          runFuel (C := SignalPqxdh.LegacyCosted.keyIndCodec S) h dflt oa f s := by
+      runFuel (C := C') h' dflt oa f (embedVal σ s) = Prod.map id (embedVal σ) <$> runFuel (C := C) h dflt oa f s :=
+          by
   induction oa using OracleComp.inductionOn with
-  | pure a =>
-    intro f s
-    simp [runFuel, construct_pure]
-  | query_bind q mx ih =>
+  | pure _ =>
+      intro _ _
+      simp [runFuel, construct_pure]
+  | query_bind q _ ih =>
     intro f s
     cases q with
     | inl n =>
       unfold runFuel
       rw [construct_query_bind, construct_query_bind]
-      change (A.fwdU n >>= fun u =>
-          runFuel (C := pqKeyIndCodec S) (liftKeyIndHandle tl S h) dflt (mx u) f (embedVal σ s)) =
-        Prod.map id (embedVal σ) <$>
-          (I.fwdU n >>= fun u =>
-            runFuel (C := SignalPqxdh.LegacyCosted.keyIndCodec S) h dflt (mx u) f s)
+      change (A.fwdU n >>= fun u => runFuel (C := C') h' dflt _ f (embedVal σ s)) =
+        Prod.map id (embedVal σ) <$> (I.fwdU n >>= fun u => runFuel (C := C) h dflt _ f s)
       rw [tl.hfwd, map_bind]
-      congr 1; funext u
+      congr 1
+      funext u
       exact ih u f s
     | inr t =>
       cases f with
-      | zero =>
-        simp [runFuel, construct_query_bind]
+      | zero => simp [runFuel, construct_query_bind]
       | succ f =>
         unfold runFuel
         rw [construct_query_bind, construct_query_bind]
-        change (do
-          let p ← (liftKeyIndHandle tl S h).eval
-            (.cons (embedVal σ s) (.cons ((pqKeyIndCodec S).qenc t) .nil))
-          runFuel (C := pqKeyIndCodec S) (liftKeyIndHandle tl S h) dflt
-            (mx ((pqKeyIndCodec S).rdec t p.1)) f p.2) =
-          Prod.map id (embedVal σ) <$> (do
-            let p ← h.eval (.cons s (.cons ((SignalPqxdh.LegacyCosted.keyIndCodec S).qenc t) .nil))
-            runFuel (C := SignalPqxdh.LegacyCosted.keyIndCodec S) h dflt
-              (mx ((SignalPqxdh.LegacyCosted.keyIndCodec S).rdec t p.1)) f p.2)
-        rw [liftKeyIndHandle_eval tl S h hOk s t, bind_map_left, map_bind]
-        congr 1; funext ⟨v, s'⟩
-        have hR : keyIndRdec (ℓ := 0) (Pt := Empty)
-            (embedVal (SignalPqxdh.LegacyCosted.keyIndCodec S).R v) =
-            (SignalPqxdh.LegacyCosted.keyIndCodec S).rdec t v :=
-          keyIndRdec_embedVal S t v
-        dsimp only [embedVal, pqKeyIndCodec, _root_.ReductionDsl.keyIndCodec]
-        rw [hR]
+        refine bind_eval_eq (fun p =>
+            (embR p.1, embedVal σ p.2)) (Prod.map id (embedVal σ)) _ _ (hEval s t) _ _ fun ⟨v, s'⟩ => ?_
+        dsimp only
+        rw [hRdec t v]
         exact ih _ f s'
+
+theorem run1_keyInd_embed {ι : Type} {T : OracleSpec ι}
+    {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (R : TwoStageCostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.keyIndSpec S)
+      (SignalPqxdh.LegacyCosted.keyIndCodec S) rIn .unit .bool ch rIn2 out)
+    (hPre : R.handlePre.queries tl.unsupportedW (fun _ => 0) = 0)
+    {α : Type} (dflt : α) (oa : OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) α) :
+    ∀ (f : ℕ) (s : R.σ.denote), (liftKeyInd2Stage tl S R).run1 dflt oa f (embedVal R.σ s) =
+        embedMid <$> R.run1 dflt oa f s :=
+  run1_embed_gen tl (C' := pqKeyIndCodec S) (embedVal (SignalPqxdh.LegacyCosted.keyIndCodec S).R)
+    (keyIndRdec_embedVal S) R (liftKeyIndHandle tl S R.handlePre) (mapComp tl R.resume) (liftKeyIndHandle tl S
+        R.handlePost)
+    (fun s t => (liftKeyIndHandle_eval tl S R.handlePre hPre s t).trans
+      (congrArg (· <$> _) (funext fun x => by rcases x with ⟨_, _⟩ | _ <;> rfl))) dflt oa
+
+theorem runFuel_keyInd_embed {ι : Type} {T : OracleSpec ι}
+    {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) {σ : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I [σ, (SignalPqxdh.LegacyCosted.keyIndCodec S).Q]
+      (.prod (SignalPqxdh.LegacyCosted.keyIndCodec S).R σ))
+    (hOk : h.queries tl.unsupportedW (fun _ => 0) = 0)
+    {α : Type} (dflt : α) (oa : OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) α) :
+    ∀ (f : ℕ) (s : σ.denote),
+      runFuel (C := pqKeyIndCodec S) (liftKeyIndHandle tl S h) dflt oa f (embedVal σ s) =
+        Prod.map id (embedVal σ) <$> runFuel (C := SignalPqxdh.LegacyCosted.keyIndCodec S) h dflt oa f s :=
+  runFuel_embed_gen tl (C' := pqKeyIndCodec S) (embedVal (SignalPqxdh.LegacyCosted.keyIndCodec S).R)
+    (keyIndRdec_embedVal S) h (liftKeyIndHandle tl S h)
+    (fun s t => liftKeyIndHandle_eval tl S h hOk s t) dflt oa
+
+theorem run1_auth_embed {ι : Type} {T : OracleSpec ι}
+    {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) (hZero : ∀ g, tl.unsupportedW g = 0)
+    {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (R : TwoStageCostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.authSpec S)
+      (SignalPqxdh.LegacyCosted.authCodec S) rIn .unit .bool ch rIn2 out)
+    {α : Type} (dflt : α) (oa : OracleComp (unifSpec + SignalPqxdh.authSpec S) α) :
+    ∀ (f : ℕ) (s : R.σ.denote), (liftAuth2Stage tl S R).run1 dflt oa f (embedVal R.σ s) =
+        embedMid <$> R.run1 dflt oa f s :=
+  run1_embed_gen tl (C' := SignalPqxdh.Costed.authCodec S) (embedVal (SignalPqxdh.LegacyCosted.authCodec S).R)
+    (authRdec_embedVal S) R (liftAuthHandle tl S R.handlePre) (mapComp tl R.resume) (liftAuthHandle tl S
+        R.handlePost)
+    (fun s t => (liftAuthHandle_eval tl S hZero R.handlePre s t).trans
+      (congrArg (· <$> _) (funext fun x => by rcases x with ⟨_, _⟩ | _ <;> rfl))) dflt oa
+
+theorem runFuel_auth_embed {ι : Type} {T : OracleSpec ι}
+    {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) (hZero : ∀ g, tl.unsupportedW g = 0)
+    {σ : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I [σ, (SignalPqxdh.LegacyCosted.authCodec S).Q]
+      (.prod (SignalPqxdh.LegacyCosted.authCodec S).R σ))
+    {α : Type} (dflt : α) (oa : OracleComp (unifSpec + SignalPqxdh.authSpec S) α) :
+    ∀ (f : ℕ) (s : σ.denote),
+      runFuel (C := SignalPqxdh.Costed.authCodec S) (liftAuthHandle tl S h) dflt oa f (embedVal σ s) =
+        Prod.map id (embedVal σ) <$> runFuel (C := SignalPqxdh.LegacyCosted.authCodec S) h dflt oa f s :=
+  runFuel_embed_gen tl (C' := SignalPqxdh.Costed.authCodec S) (embedVal (SignalPqxdh.LegacyCosted.authCodec S).R)
+    (authRdec_embedVal S) h (liftAuthHandle tl S h)
+    (fun s t => liftAuthHandle_eval tl S hZero h s t) dflt oa
+
+private theorem lift2Stage_eval1_gen {ι κ : Type} {T : OracleSpec ι} {G : OracleSpec κ}
+    {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T} (tl : TagLift I A)
+    {C : GameCodec SignalPqxdh.LegacyCosted.pqSig G} {C' : GameCodec pqAtomicSig G}
+    {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (R : TwoStageCostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I G C rIn .unit .bool ch rIn2 out)
+    (hPre' : Comp pqAtomicOps A.toIface [embedTy R.σ,
+        C'.Q] (.sum (.prod C'.R (embedTy R.σ)) (.prod (embedTy ch) (.prod (embedTy R.π) (embedTy R.σ)))))
+    (hRes' : Comp pqAtomicOps A.toIface [embedTy R.σ, embedTy R.π, embedTy rIn2] (.prod C'.R (embedTy R.σ)))
+    (hPost' : Comp pqAtomicOps A.toIface [embedTy R.σ, C'.Q] (.prod C'.R (embedTy R.σ)))
+    (hInit : R.init.queries tl.unsupportedW (fun _ => 0) = 0)
+    (hDone : R.chDone.queries tl.unsupportedW (fun _ => 0) = 0)
+    (adv : Unit → OracleComp (unifSpec + G) Bool) (x : rIn.denote) (fuel : ℕ) (dflt : Bool)
+    (hRun1 : ∀ a s,
+      ({ σ := embedTy R.σ, π := embedTy R.π, init := mapComp tl R.init, handlePre := hPre',
+         chDone := mapComp tl R.chDone, resume := hRes', handlePost := hPost', finish := mapComp tl R.finish :
+        TwoStageCostedReduction pqAtomicOps A.toIface G C' (embedTy rIn) .unit .bool (embedTy ch) (embedTy rIn2)
+            (embedTy out) }).run1
+        dflt (adv a) fuel (embedVal R.σ s) = embedMid <$> R.run1 dflt (adv a) fuel s) :
+    ({ σ := embedTy R.σ, π := embedTy R.π, init := mapComp tl R.init, handlePre := hPre',
+       chDone := mapComp tl R.chDone, resume := hRes', handlePost := hPost', finish := mapComp tl R.finish :
+      TwoStageCostedReduction pqAtomicOps A.toIface G C' (embedTy rIn) .unit .bool (embedTy ch) (embedTy rIn2)
+          (embedTy out) }).eval1
+      adv (embedVal rIn x) fuel dflt =
+      Prod.map (embedVal ch) embedMid <$> R.eval1 adv x fuel dflt := by
+  unfold TwoStageCostedReduction.eval1
+  rw [mapComp_eval tl R.init hInit (.cons x .nil), bind_map_left, map_bind]
+  congr 1
+  funext ⟨a, s⟩
+  dsimp only [embedVal]
+  rw [hRun1 a s, bind_map_left, map_bind]
+  congr 1
+  funext m
+  cases m with
+  | done b s' =>
+    dsimp only [embedMid]
+    have hch := mapComp_eval tl R.chDone hDone (.cons s' (.cons b .nil))
+    dsimp only [embedEnv, embedVal] at hch
+    rw [hch, bind_map_left, map_bind]
+    congr 1
+  | paused _ _ _ _ _ => simp [embedMid]
+
+private theorem lift2Stage_eval2_gen {ι κ : Type} {T : OracleSpec ι} {G : OracleSpec κ}
+    {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T} (tl : TagLift I A)
+    {C : GameCodec SignalPqxdh.LegacyCosted.pqSig G} {C' : GameCodec pqAtomicSig G}
+    (embR : C.R.denote → C'.R.denote) (hRdec : ∀ t v, C'.rdec t (embR v) = C.rdec t v)
+    {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (R : TwoStageCostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I G C rIn .unit .bool ch rIn2 out)
+    (hPre' : Comp pqAtomicOps A.toIface [embedTy R.σ,
+        C'.Q] (.sum (.prod C'.R (embedTy R.σ)) (.prod (embedTy ch) (.prod (embedTy R.π) (embedTy R.σ)))))
+    (hRes' : Comp pqAtomicOps A.toIface [embedTy R.σ, embedTy R.π, embedTy rIn2] (.prod C'.R (embedTy R.σ)))
+    (hPost' : Comp pqAtomicOps A.toIface [embedTy R.σ, C'.Q] (.prod C'.R (embedTy R.σ)))
+    (hResEval : ∀ s p y,
+        hRes'.eval (.cons (embedVal R.σ s) (.cons (embedVal R.π p) (.cons (embedVal rIn2 y) .nil))) =
+      (fun q => (embR q.1, embedVal R.σ q.2)) <$> R.resume.eval (.cons s (.cons p (.cons y .nil))))
+    (hFin : R.finish.queries tl.unsupportedW (fun _ => 0) = 0)
+    (m : Mid G Bool R.π.denote R.σ.denote ch.denote) (y : rIn2.denote) (fuel : ℕ) (dflt : Bool)
+    (hFuel : ∀ oa f s, runFuel (C := C') hPost' dflt oa f (embedVal R.σ s) =
+      Prod.map id (embedVal R.σ) <$> runFuel (C := C) R.handlePost dflt oa f s) :
+    ({ σ := embedTy R.σ, π := embedTy R.π, init := mapComp tl R.init, handlePre := hPre',
+       chDone := mapComp tl R.chDone, resume := hRes', handlePost := hPost', finish := mapComp tl R.finish :
+      TwoStageCostedReduction pqAtomicOps A.toIface G C' (embedTy rIn) .unit .bool (embedTy ch) (embedTy rIn2)
+          (embedTy out) }).eval2
+      (embedMid m) (embedVal rIn2 y) fuel dflt =
+      embedVal out <$> R.eval2 m y fuel dflt := by
+  cases m with
+  | done b s =>
+      simp only [TwoStageCostedReduction.eval2, embedMid, pure_bind]
+      exact mapComp_eval tl R.finish hFin (.cons s (.cons b (.cons y .nil)))
+  | paused t _ p s k =>
+    unfold TwoStageCostedReduction.eval2
+    dsimp only [embedMid]
+    rw [hResEval s p y, bind_map_left, map_bind]
+    congr 1
+    funext ⟨v, s'⟩
+    dsimp only
+    rw [hRdec t v, hFuel _ fuel s', bind_map_left, map_bind]
+    congr 1
+    funext ⟨b, s''⟩
+    exact mapComp_eval tl R.finish hFin (.cons s'' (.cons b (.cons y .nil)))
 
 theorem liftKeyInd2Stage_eval1 {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : TwoStageCostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.keyIndSpec S)
       (SignalPqxdh.LegacyCosted.keyIndCodec S) rIn .unit .bool ch rIn2 out)
     (hInit : R.init.queries tl.unsupportedW (fun _ => 0) = 0)
@@ -2653,32 +2149,13 @@ theorem liftKeyInd2Stage_eval1 {ι : Type} {T : OracleSpec ι}
     (adv : Unit → OracleComp (unifSpec + SignalPqxdh.keyIndSpec S) Bool)
     (x : rIn.denote) (fuel : ℕ) (dflt : Bool) :
     (liftKeyInd2Stage tl S R).eval1 adv (embedVal rIn x) fuel dflt =
-      Prod.map (embedVal ch) embedMid <$> R.eval1 adv x fuel dflt := by
-  unfold TwoStageCostedReduction.eval1
-  have hI : (mapComp tl R.init).eval (.cons (embedVal rIn x) .nil) =
-      embedVal (.prod .unit R.σ) <$> R.init.eval (.cons x .nil) :=
-    mapComp_eval tl R.init hInit (.cons x .nil)
-  dsimp only [liftKeyInd2Stage]
-  rw [hI, bind_map_left, map_bind]
-  congr 1; funext ⟨a, s⟩
-  dsimp only [embedVal]
-  rw [run1_keyInd_embed tl S R hPre dflt (adv a) fuel s, bind_map_left, map_bind]
-  congr 1; funext m
-  cases m with
-  | done b s' =>
-    dsimp only [embedMid]
-    have hD : (mapComp tl R.chDone).eval (.cons (embedVal R.σ s') (.cons b .nil)) =
-        embedVal ch <$> R.chDone.eval (.cons s' (.cons b .nil)) :=
-      mapComp_eval tl R.chDone hDone (.cons s' (.cons b .nil))
-    rw [hD, bind_map_left, map_bind]
-    congr 1
-  | paused t c p s' k =>
-    simp [embedMid]
+      Prod.map (embedVal ch) embedMid <$> R.eval1 adv x fuel dflt :=
+  lift2Stage_eval1_gen tl (C' := pqKeyIndCodec S)
+    R _ _ _ hInit hDone adv x fuel dflt fun a s => run1_keyInd_embed tl S R hPre dflt (adv a) fuel s
 
 theorem liftKeyInd2Stage_eval2 {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : TwoStageCostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.keyIndSpec S)
       (SignalPqxdh.LegacyCosted.keyIndCodec S) rIn .unit .bool ch rIn2 out)
     (hRes : R.resume.queries tl.unsupportedW (fun _ => 0) = 0)
@@ -2687,872 +2164,532 @@ theorem liftKeyInd2Stage_eval2 {ι : Type} {T : OracleSpec ι}
     (m : Mid (SignalPqxdh.keyIndSpec S) Bool R.π.denote R.σ.denote ch.denote)
     (y : rIn2.denote) (fuel : ℕ) (dflt : Bool) :
     (liftKeyInd2Stage tl S R).eval2 (embedMid m) (embedVal rIn2 y) fuel dflt =
-      embedVal out <$> R.eval2 m y fuel dflt := by
-  cases m with
-  | done b s =>
-    simp only [TwoStageCostedReduction.eval2, embedMid, pure_bind, liftKeyInd2Stage]
-    exact mapComp_eval tl R.finish hFin (.cons s (.cons b (.cons y .nil)))
-  | paused t c p s k =>
-    change (do
-      let r1 ← (mapComp tl R.resume).eval
-        (.cons (embedVal R.σ s) (.cons (embedVal R.π p) (.cons (embedVal rIn2 y) .nil)))
-      let r2 ← runFuel (C := pqKeyIndCodec S) (liftKeyIndHandle tl S R.handlePost) dflt
-        (k ((pqKeyIndCodec S).rdec t r1.1)) fuel r1.2
-      (mapComp tl R.finish).eval (.cons r2.2 (.cons r2.1 (.cons (embedVal rIn2 y) .nil)))) =
-      embedVal out <$> (do
-        let r1 ← R.resume.eval (.cons s (.cons p (.cons y .nil)))
-        let r2 ← runFuel (C := SignalPqxdh.LegacyCosted.keyIndCodec S) R.handlePost dflt
-          (k ((SignalPqxdh.LegacyCosted.keyIndCodec S).rdec t r1.1)) fuel r1.2
-        R.finish.eval (.cons r2.2 (.cons r2.1 (.cons y .nil))))
-    have hR : (mapComp tl R.resume).eval
-        (.cons (embedVal R.σ s) (.cons (embedVal R.π p) (.cons (embedVal rIn2 y) .nil))) =
-        embedVal (.prod (SignalPqxdh.LegacyCosted.keyIndCodec S).R R.σ) <$>
-          R.resume.eval (.cons s (.cons p (.cons y .nil))) :=
-      mapComp_eval tl R.resume hRes (.cons s (.cons p (.cons y .nil)))
-    rw [hR, bind_map_left, map_bind]
-    congr 1; funext ⟨v, s'⟩
-    have hRdec : keyIndRdec (ℓ := 0) (Pt := Empty)
-        (embedVal (SignalPqxdh.LegacyCosted.keyIndCodec S).R v) =
-        (SignalPqxdh.LegacyCosted.keyIndCodec S).rdec t v :=
-      keyIndRdec_embedVal S t v
-    have hFuel := runFuel_keyInd_embed tl S R.handlePost hPost dflt
-      (k ((SignalPqxdh.LegacyCosted.keyIndCodec S).rdec t v)) fuel s'
-    dsimp only [embedVal, pqKeyIndCodec, _root_.ReductionDsl.keyIndCodec] at hFuel ⊢
-    rw [hRdec, hFuel, bind_map_left, map_bind]
-    congr 1; funext ⟨b, s''⟩
-    exact mapComp_eval tl R.finish hFin (.cons s'' (.cons b (.cons y .nil)))
-
-theorem run1_auth_embed {ι : Type} {T : OracleSpec ι}
-    {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    (hZero : ∀ g, tl.unsupportedW g = 0)
-    {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
-    (R : TwoStageCostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.authSpec S)
-      (SignalPqxdh.LegacyCosted.authCodec S) rIn .unit .bool ch rIn2 out)
-    {α : Type} (dflt : α)
-    (oa : OracleComp (unifSpec + SignalPqxdh.authSpec S) α) :
-    ∀ (f : ℕ) (s : R.σ.denote),
-      (liftAuth2Stage tl S R).run1 dflt oa f (embedVal R.σ s) =
-        embedMid <$> R.run1 dflt oa f s := by
-  induction oa using OracleComp.inductionOn with
-  | pure a =>
-    intro f s
-    simp [TwoStageCostedReduction.run1, construct_pure, embedMid]
-  | query_bind q mx ih =>
-    intro f s
-    cases q with
-    | inl n =>
-      unfold TwoStageCostedReduction.run1
-      rw [construct_query_bind, construct_query_bind]
-      change (A.fwdU n >>= fun u =>
-          (liftAuth2Stage tl S R).run1 dflt (mx u) f (embedVal R.σ s)) =
-        embedMid <$> (I.fwdU n >>= fun u => R.run1 dflt (mx u) f s)
-      rw [tl.hfwd, map_bind]
-      congr 1; funext u
-      exact ih u f s
-    | inr t =>
-      cases f with
-      | zero =>
-        simp [TwoStageCostedReduction.run1, construct_query_bind, embedMid]
-      | succ f =>
-        unfold TwoStageCostedReduction.run1
-        rw [construct_query_bind, construct_query_bind]
-        dsimp only
-        refine bind_eval_eq
-          (embedVal (((SignalPqxdh.LegacyCosted.authCodec S).R.prod R.σ).sum
-            (ch.prod (R.π.prod R.σ))))
-          embedMid _ _ (liftAuthHandle_eval tl S hZero R.handlePre s t) _ _ fun x => ?_
-        rcases x with ⟨v, s'⟩ | ⟨c, p, s'⟩
-        · have hR := authRdec_embedVal S t v
-          dsimp only [embedVal]
-          rw [hR]
-          exact ih _ f s'
-        · simp [embedVal, embedMid]
-
-theorem runFuel_auth_embed {ι : Type} {T : OracleSpec ι}
-    {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    (hZero : ∀ g, tl.unsupportedW g = 0)
-    {σ : Ty SignalPqxdh.LegacyCosted.pqSig}
-    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I
-      [σ, (SignalPqxdh.LegacyCosted.authCodec S).Q]
-      (.prod (SignalPqxdh.LegacyCosted.authCodec S).R σ))
-    {α : Type} (dflt : α)
-    (oa : OracleComp (unifSpec + SignalPqxdh.authSpec S) α) :
-    ∀ (f : ℕ) (s : σ.denote),
-      runFuel (C := SignalPqxdh.Costed.authCodec S) (liftAuthHandle tl S h) dflt oa f
-        (embedVal σ s) =
-        Prod.map id (embedVal σ) <$>
-          runFuel (C := SignalPqxdh.LegacyCosted.authCodec S) h dflt oa f s := by
-  induction oa using OracleComp.inductionOn with
-  | pure a =>
-    intro f s
-    simp [runFuel, construct_pure]
-  | query_bind q mx ih =>
-    intro f s
-    cases q with
-    | inl n =>
-      unfold runFuel
-      rw [construct_query_bind, construct_query_bind]
-      change (A.fwdU n >>= fun u =>
-          runFuel (C := SignalPqxdh.Costed.authCodec S) (liftAuthHandle tl S h) dflt (mx u) f
-            (embedVal σ s)) =
-        Prod.map id (embedVal σ) <$>
-          (I.fwdU n >>= fun u =>
-            runFuel (C := SignalPqxdh.LegacyCosted.authCodec S) h dflt (mx u) f s)
-      rw [tl.hfwd, map_bind]
-      congr 1; funext u
-      exact ih u f s
-    | inr t =>
-      cases f with
-      | zero =>
-        simp [runFuel, construct_query_bind]
-      | succ f =>
-        unfold runFuel
-        rw [construct_query_bind, construct_query_bind]
-        change (do
-          let p ← (liftAuthHandle tl S h).eval
-            (.cons (embedVal σ s) (.cons ((SignalPqxdh.Costed.authCodec S).qenc t) .nil))
-          runFuel (C := SignalPqxdh.Costed.authCodec S) (liftAuthHandle tl S h) dflt
-            (mx ((SignalPqxdh.Costed.authCodec S).rdec t p.1)) f p.2) =
-          Prod.map id (embedVal σ) <$> (do
-            let p ← h.eval (.cons s (.cons ((SignalPqxdh.LegacyCosted.authCodec S).qenc t) .nil))
-            runFuel (C := SignalPqxdh.LegacyCosted.authCodec S) h dflt
-              (mx ((SignalPqxdh.LegacyCosted.authCodec S).rdec t p.1)) f p.2)
-        rw [liftAuthHandle_eval tl S hZero h s t, bind_map_left, map_bind]
-        congr 1; funext ⟨v, s'⟩
-        have hR := authRdec_embedVal S t v
-        dsimp only [embedVal]
-        rw [hR]
-        exact ih _ f s'
+      embedVal out <$> R.eval2 m y fuel dflt :=
+  lift2Stage_eval2_gen tl (C' := pqKeyIndCodec S) (embedVal (SignalPqxdh.LegacyCosted.keyIndCodec S).R)
+    (keyIndRdec_embedVal S) R _ (mapComp tl R.resume) _
+    (fun s p y' => mapComp_eval tl R.resume hRes (.cons s (.cons p (.cons y' .nil))))
+    hFin m y fuel dflt fun oa => runFuel_keyInd_embed tl S R.handlePost hPost dflt oa
 
 theorem liftAuth2Stage_eval1 {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    (hZero : ∀ g, tl.unsupportedW g = 0)
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) (hZero : ∀ g, tl.unsupportedW g = 0)
     {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : TwoStageCostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.authSpec S)
       (SignalPqxdh.LegacyCosted.authCodec S) rIn .unit .bool ch rIn2 out)
     (adv : Unit → OracleComp (unifSpec + SignalPqxdh.authSpec S) Bool)
     (x : rIn.denote) (fuel : ℕ) (dflt : Bool) :
     (liftAuth2Stage tl S R).eval1 adv (embedVal rIn x) fuel dflt =
-      Prod.map (embedVal ch) embedMid <$> R.eval1 adv x fuel dflt := by
-  unfold TwoStageCostedReduction.eval1
-  have hI : (mapComp tl R.init).eval (.cons (embedVal rIn x) .nil) =
-      embedVal (.prod .unit R.σ) <$> R.init.eval (.cons x .nil) :=
-    mapComp_eval tl R.init (comp_queries_zero_of_zero hZero R.init) (.cons x .nil)
-  dsimp only [liftAuth2Stage]
-  rw [hI, bind_map_left, map_bind]
-  congr 1; funext ⟨a, s⟩
-  dsimp only [embedVal]
-  rw [run1_auth_embed tl S hZero R dflt (adv a) fuel s, bind_map_left, map_bind]
-  congr 1; funext m
-  cases m with
-  | done b s' =>
-    dsimp only [embedMid]
-    have hD : (mapComp tl R.chDone).eval (.cons (embedVal R.σ s') (.cons b .nil)) =
-        embedVal ch <$> R.chDone.eval (.cons s' (.cons b .nil)) :=
-      mapComp_eval tl R.chDone (comp_queries_zero_of_zero hZero R.chDone)
-        (.cons s' (.cons b .nil))
-    rw [hD, bind_map_left, map_bind]
-    congr 1
-  | paused t c p s' k =>
-    simp [embedMid]
+      Prod.map (embedVal ch) embedMid <$> R.eval1 adv x fuel dflt :=
+  lift2Stage_eval1_gen tl (C' := SignalPqxdh.Costed.authCodec S)
+    R _ _ _ (comp_queries_zero_of_zero hZero R.init) (comp_queries_zero_of_zero hZero R.chDone)
+    adv x fuel dflt fun a s => run1_auth_embed tl S hZero R dflt (adv a) fuel s
 
 theorem liftAuth2Stage_eval2 {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    (hZero : ∀ g, tl.unsupportedW g = 0)
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) (hZero : ∀ g, tl.unsupportedW g = 0)
     {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : TwoStageCostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.authSpec S)
       (SignalPqxdh.LegacyCosted.authCodec S) rIn .unit .bool ch rIn2 out)
     (m : Mid (SignalPqxdh.authSpec S) Bool R.π.denote R.σ.denote ch.denote)
     (y : rIn2.denote) (fuel : ℕ) (dflt : Bool) :
     (liftAuth2Stage tl S R).eval2 (embedMid m) (embedVal rIn2 y) fuel dflt =
-      embedVal out <$> R.eval2 m y fuel dflt := by
-  cases m with
-  | done b s =>
-    simp only [TwoStageCostedReduction.eval2, embedMid, pure_bind, liftAuth2Stage]
-    exact mapComp_eval tl R.finish (comp_queries_zero_of_zero hZero R.finish)
-      (.cons s (.cons b (.cons y .nil)))
-  | paused t c p s k =>
-    change (do
-      let r1 ← (mapComp tl R.resume).eval
-        (.cons (embedVal R.σ s) (.cons (embedVal R.π p) (.cons (embedVal rIn2 y) .nil)))
-      let r2 ← runFuel (C := SignalPqxdh.Costed.authCodec S) (liftAuthHandle tl S R.handlePost) dflt
-        (k ((SignalPqxdh.Costed.authCodec S).rdec t r1.1)) fuel r1.2
-      (mapComp tl R.finish).eval (.cons r2.2 (.cons r2.1 (.cons (embedVal rIn2 y) .nil)))) =
-      embedVal out <$> (do
-        let r1 ← R.resume.eval (.cons s (.cons p (.cons y .nil)))
-        let r2 ← runFuel (C := SignalPqxdh.LegacyCosted.authCodec S) R.handlePost dflt
-          (k ((SignalPqxdh.LegacyCosted.authCodec S).rdec t r1.1)) fuel r1.2
-        R.finish.eval (.cons r2.2 (.cons r2.1 (.cons y .nil))))
-    have hR : (mapComp tl R.resume).eval
-        (.cons (embedVal R.σ s) (.cons (embedVal R.π p) (.cons (embedVal rIn2 y) .nil))) =
-        embedVal (.prod (SignalPqxdh.LegacyCosted.authCodec S).R R.σ) <$>
-          R.resume.eval (.cons s (.cons p (.cons y .nil))) :=
-      mapComp_eval tl R.resume (comp_queries_zero_of_zero hZero R.resume)
-        (.cons s (.cons p (.cons y .nil)))
-    rw [hR, bind_map_left, map_bind]
-    congr 1; funext ⟨v, s'⟩
-    have hRdec := authRdec_embedVal S t v
-    have hFuel := runFuel_auth_embed tl S hZero R.handlePost dflt
-      (k ((SignalPqxdh.LegacyCosted.authCodec S).rdec t v)) fuel s'
-    dsimp only [embedVal] at hFuel ⊢
-    rw [hRdec, hFuel, bind_map_left, map_bind]
-    congr 1; funext ⟨b, s''⟩
-    exact mapComp_eval tl R.finish (comp_queries_zero_of_zero hZero R.finish)
-      (.cons s'' (.cons b (.cons y .nil)))
+      embedVal out <$> R.eval2 m y fuel dflt :=
+  lift2Stage_eval2_gen tl (C' := SignalPqxdh.Costed.authCodec S) (embedVal (SignalPqxdh.LegacyCosted.authCodec
+      S).R)
+    (authRdec_embedVal S) R _ (mapComp tl R.resume) _
+    (fun s p y' => mapComp_eval tl R.resume (comp_queries_zero_of_zero hZero R.resume) (.cons s
+        (.cons p (.cons y' .nil))))
+    (comp_queries_zero_of_zero hZero R.finish)
+    m y fuel dflt fun oa => runFuel_auth_embed tl S hZero R.handlePost dflt oa
 
 /-! ### Two-stage advantage and query transfer -/
 
-theorem kemShCrExp_eq_of_state_map (P : SignalPqxdh.Primitives)
-    (A A' : SignalPqxdh.KemShCrAdv)
-    (f : A.State → A'.State)
-    (h1 : ∀ pk sk, A'.choosePk pk sk = Prod.map id f <$> A.choosePk pk sk)
+theorem kemShCrExp_eq_of_state_map (P : SignalPqxdh.Primitives) (A A' : SignalPqxdh.KemShCrAdv)
+    (f : A.State → A'.State) (h1 : ∀ pk sk, A'.choosePk pk sk = Prod.map id f <$> A.choosePk pk sk)
     (h2 : ∀ st ss ct, A'.findCollision (f st) ss ct = A.findCollision st ss ct) :
     SignalPqxdh.kemShCrExp P A' = SignalPqxdh.kemShCrExp P A := by
   unfold SignalPqxdh.kemShCrExp
-  congr 1; funext ⟨pk, sk⟩
+  congr 1
+  funext ⟨pk, sk⟩
   simp only [h1 pk sk, simulateQ_map, bind_map_left]
-  congr 1; funext ⟨pk', st⟩
-  congr 1; funext r
+  congr 1
+  funext ⟨pk', st⟩
+  congr 1
+  funext r
   dsimp only [Prod.map, id]
-  cases P.kemEncaps pk' r with
-  | none => rfl
-  | some p => simp only [h2 st p.1 p.2]
+  cases P.kemEncaps pk' r with | none => rfl | some p => simp only [h2 st p.1 p.2]
 
-theorem kemShCr_eq_of_state_map (P : SignalPqxdh.Primitives)
-    (A A' : SignalPqxdh.KemShCrAdv)
-    (f : A.State → A'.State)
-    (h1 : ∀ pk sk, A'.choosePk pk sk = Prod.map id f <$> A.choosePk pk sk)
+theorem kemShCr_eq_of_state_map (P : SignalPqxdh.Primitives) (A A' : SignalPqxdh.KemShCrAdv)
+    (f : A.State → A'.State) (h1 : ∀ pk sk, A'.choosePk pk sk = Prod.map id f <$> A.choosePk pk sk)
     (h2 : ∀ st ss ct, A'.findCollision (f st) ss ct = A.findCollision st ss ct) :
     SignalPqxdh.KemShCr P A' = SignalPqxdh.KemShCr P A := by
   unfold SignalPqxdh.KemShCr
   rw [kemShCrExp_eq_of_state_map P A A' f h1 h2]
 
-theorem kemShCrAdv_bounded_of_state_retract
-    {A A' : SignalPqxdh.KemShCrAdv}
-    (hq : A'.q_prim = A.q_prim)
-    (f : A.State → A'.State) (g : A'.State → A.State)
+theorem kemShCrAdv_bounded_of_state_retract {A A' : SignalPqxdh.KemShCrAdv}
+    (hq : A'.q_prim = A.q_prim) (f : A.State → A'.State) (g : A'.State → A.State)
     (h1 : ∀ pk sk, A'.choosePk pk sk = Prod.map id f <$> A.choosePk pk sk)
     (h2 : ∀ st' ss ct, A'.findCollision st' ss ct = A.findCollision (g st') ss ct)
-    (hB : A.Bounded) : A'.Bounded := by
-  refine ⟨fun pk sk => ?_, fun st' ss ct => ?_⟩
-  · rw [h1 pk sk, hq, isQueryBoundP_map_iff]
-    exact hB.1 pk sk
-  · rw [h2 st' ss ct, hq]
-    exact hB.2 (g st') ss ct
+    (hB : A.Bounded) : A'.Bounded :=
+  ⟨fun pk sk => by rw [h1 pk sk, hq, isQueryBoundP_map_iff]; exact hB.1 pk sk,
+   fun st' ss ct => by rw [h2 st' ss ct, hq]; exact hB.2 (g st') ss ct⟩
 
-theorem aeadIndCpaExp_eq_of_state_map (P : SignalPqxdh.Primitives)
-    (A A' : SignalPqxdh.AeadIndCpaAdv)
-    (f : A.State → A'.State)
-    (h1 : A'.choose = (fun (ad, m0, m1, st) => (ad, m0, m1, f st)) <$> A.choose)
+theorem aeadIndCpaExp_eq_of_state_map (P : SignalPqxdh.Primitives) (A A' : SignalPqxdh.AeadIndCpaAdv)
+    (f : A.State → A'.State) (h1 : A'.choose = (fun (ad, m0, m1, st) => (ad, m0, m1, f st)) <$> A.choose)
     (h2 : ∀ st c, A'.dist (f st) c = A.dist st c) :
     SignalPqxdh.aeadIndCpaExp P A' = SignalPqxdh.aeadIndCpaExp P A := by
   unfold SignalPqxdh.aeadIndCpaExp
-  congr 1; funext b
-  congr 1; funext mk
-  simp only [h1, simulateQ_map, bind_map_left]
-  congr 1; funext ⟨ad, m0, m1, st⟩
-  split
-  · rfl
-  · simp only [h2 st _]
+  congr 1
+  funext _
+  congr 1
+  funext _
+  simp only [h1, simulateQ_map, bind_map_left]; congr 1; funext ⟨_, _, _, st⟩; split <;> [rfl; simp only [h2 st _]]
 
-theorem aeadIndCpa_eq_of_state_map (P : SignalPqxdh.Primitives)
-    (A A' : SignalPqxdh.AeadIndCpaAdv)
-    (f : A.State → A'.State)
-    (h1 : A'.choose = (fun (ad, m0, m1, st) => (ad, m0, m1, f st)) <$> A.choose)
+theorem aeadIndCpa_eq_of_state_map (P : SignalPqxdh.Primitives) (A A' : SignalPqxdh.AeadIndCpaAdv)
+    (f : A.State → A'.State) (h1 : A'.choose = (fun (ad, m0, m1, st) => (ad, m0, m1, f st)) <$> A.choose)
     (h2 : ∀ st c, A'.dist (f st) c = A.dist st c) :
     SignalPqxdh.AeadIndCpa P A' = SignalPqxdh.AeadIndCpa P A := by
   unfold SignalPqxdh.AeadIndCpa
   rw [aeadIndCpaExp_eq_of_state_map P A A' f h1 h2]
 
-theorem aeadIndCpaAdv_bounded_of_state_retract
-    {A A' : SignalPqxdh.AeadIndCpaAdv}
-    (hq : A'.q_prim = A.q_prim)
-    (f : A.State → A'.State) (g : A'.State → A.State)
+theorem aeadIndCpaAdv_bounded_of_state_retract {A A' : SignalPqxdh.AeadIndCpaAdv}
+    (hq : A'.q_prim = A.q_prim) (f : A.State → A'.State) (g : A'.State → A.State)
     (h1 : A'.choose = (fun (ad, m0, m1, st) => (ad, m0, m1, f st)) <$> A.choose)
-    (h2 : ∀ st' c, A'.dist st' c = A.dist (g st') c)
-    (hB : A.Bounded) : A'.Bounded := by
-  refine ⟨?_, fun st' c => ?_⟩
-  · rw [h1, hq, isQueryBoundP_map_iff]
-    exact hB.1
-  · rw [h2 st' c, hq]
-    exact hB.2 (g st') c
+    (h2 : ∀ st' c, A'.dist st' c = A.dist (g st') c) (hB : A.Bounded) : A'.Bounded :=
+  ⟨by rw [h1, hq, isQueryBoundP_map_iff]; exact hB.1, fun st' c => by rw [h2 st' c, hq]; exact hB.2 (g st') c⟩
 
 /-! ## Query-count preservation and `totalCost` bounds -/
 
-theorem tlPrimKeyInd_primW {Γ : List (Ty pqAtomicSig)}
-    (g : SignalPqxdh.LegacyCosted.pqPrimIface.Tag)
+private theorem mapKeyIndPrimTag_queries_le {ι : Type} {T : OracleSpec ι} {A : AtomicIface T}
+    {Γ : List (Ty pqAtomicSig)} (w' : A.Tag → ℕ) (k : ℕ)
+    (inj : ∀ (t : PTag), Expr pqAtomicOps Γ (t.dom (ℓ := 0) (Pt := Empty)) →
+      Comp pqAtomicOps A.toIface Γ (t.cod (ℓ := 0) (Pt := Empty)))
+    (hinj : ∀ t e', (inj t e').queries w' (fun _ => 0) ≤ k)
+    (g : SignalPqxdh.LegacyCosted.PTag) (e : Expr pqAtomicOps Γ (embedTy g.dom)) :
+    (mapKeyIndPrimTag inj g e).queries w' (fun _ => 0) ≤ k := by
+  cases g <;> first | exact hinj _ _ | simp [mapKeyIndPrimTag, Comp.queries]
+
+private theorem mapAuthPrimQuery_queries_le {ι : Type} {T : OracleSpec ι} {A : AtomicIface T}
+    {Γ : List (Ty pqAtomicSig)} (w' : A.Tag → ℕ) (k : ℕ)
+    (inj : ∀ (t : SignalPqxdh.Costed.AuthPTag), Expr pqAtomicOps Γ t.dom → Comp pqAtomicOps A.toIface Γ t.cod)
+    (hinj : ∀ t e', (inj t e').queries w' (fun _ => 0) ≤ k)
+    (g : SignalPqxdh.LegacyCosted.PTag) (e : Expr pqAtomicOps Γ (embedTy g.dom)) :
+    (mapAuthPrimQuery inj g e).queries w' (fun _ => 0) ≤ k := by
+  cases g <;> exact hinj _ _
+
+theorem tlPrimKeyInd_primW {Γ : List (Ty pqAtomicSig)} (g : SignalPqxdh.LegacyCosted.pqPrimIface.Tag)
     (e : Expr pqAtomicOps Γ (embedTy (SignalPqxdh.LegacyCosted.pqPrimIface.dom g))) :
-    (tlPrimKeyInd.mapQuery g e).queries SignalPqxdh.Security.primIfacePrimQueryWeight
-      (fun _ => 0) ≤ SignalPqxdh.LegacyCosted.primIfacePrimQueryWeight g := by
-  cases g <;>
-    simp [tlPrimKeyInd, mapKeyIndPrimTag, Comp.queries,
-      SignalPqxdh.Security.primIfacePrimQueryWeight,
-      SignalPqxdh.LegacyCosted.primIfacePrimQueryWeight]
+    (tlPrimKeyInd.mapQuery g e).queries SignalPqxdh.Security.primIfacePrimQueryWeight (fun _ => 0) ≤
+      SignalPqxdh.LegacyCosted.primIfacePrimQueryWeight g := by
+  dsimp only [tlPrimKeyInd, SignalPqxdh.LegacyCosted.primIfacePrimQueryWeight]
+  refine mapKeyIndPrimTag_queries_le (A := aiPrim) SignalPqxdh.Security.primIfacePrimQueryWeight 1 _ (fun _ _ =>
+      ?_) g e
+  simp [Comp.queries, SignalPqxdh.Security.primIfacePrimQueryWeight]
 
-theorem tlSigDdhKeyInd_primW {Γ : List (Ty pqAtomicSig)}
-    (g : SignalPqxdh.LegacyCosted.pqSigAndDdhIface.Tag)
+theorem tlSigDdhKeyInd_primW {Γ : List (Ty pqAtomicSig)} (g : SignalPqxdh.LegacyCosted.pqSigAndDdhIface.Tag)
     (e : Expr pqAtomicOps Γ (embedTy (SignalPqxdh.LegacyCosted.pqSigAndDdhIface.dom g))) :
-    (tlSigDdhKeyInd.mapQuery g e).queries SignalPqxdh.Security.chalIfacePrimQueryWeight
-      (fun _ => 0) ≤ SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight g := by
-  rcases g with t | (m | u)
-  · cases t <;>
-      simp [tlSigDdhKeyInd, mapKeyIndPrimTag, Comp.queries,
-        SignalPqxdh.Security.chalIfacePrimQueryWeight,
-        SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
-  · simp [tlSigDdhKeyInd, Comp.queries,
-      SignalPqxdh.Security.chalIfacePrimQueryWeight,
+    (tlSigDdhKeyInd.mapQuery g e).queries SignalPqxdh.Security.chalIfacePrimQueryWeight (fun _ => 0) ≤
+      SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight g := by
+  rcases g with t | (_ | ⟨⟩)
+  · dsimp only [tlSigDdhKeyInd, SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
+    refine mapKeyIndPrimTag_queries_le (A := aiSigDdh) SignalPqxdh.Security.chalIfacePrimQueryWeight 1 _ (fun _ _ =>
+        ?_) t e
+    simp [Comp.queries, SignalPqxdh.Security.chalIfacePrimQueryWeight]
+  · simp [tlSigDdhKeyInd, Comp.queries, SignalPqxdh.Security.chalIfacePrimQueryWeight,
       SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
-  · cases u
-    simp [tlSigDdhKeyInd, Comp.queries,
-      SignalPqxdh.Security.chalIfacePrimQueryWeight,
+  · simp [tlSigDdhKeyInd, Comp.queries, SignalPqxdh.Security.chalIfacePrimQueryWeight,
       SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
 
-theorem tlSigDdhKeyInd_sigW {Γ : List (Ty pqAtomicSig)}
-    (g : SignalPqxdh.LegacyCosted.pqSigAndDdhIface.Tag)
+theorem tlSigDdhKeyInd_sigW {Γ : List (Ty pqAtomicSig)} (g : SignalPqxdh.LegacyCosted.pqSigAndDdhIface.Tag)
     (e : Expr pqAtomicOps Γ (embedTy (SignalPqxdh.LegacyCosted.pqSigAndDdhIface.dom g))) :
-    (tlSigDdhKeyInd.mapQuery g e).queries SignalPqxdh.Security.chalIfaceSigQueryWeight
-      (fun _ => 0) ≤ SignalPqxdh.LegacyCosted.chalIfaceSigQueryWeight g := by
-  rcases g with t | (m | u)
-  · cases t <;>
-      simp [tlSigDdhKeyInd, mapKeyIndPrimTag, Comp.queries,
-        SignalPqxdh.Security.chalIfaceSigQueryWeight,
-        SignalPqxdh.LegacyCosted.chalIfaceSigQueryWeight]
-  · simp [tlSigDdhKeyInd, Comp.queries,
-      SignalPqxdh.Security.chalIfaceSigQueryWeight,
+    (tlSigDdhKeyInd.mapQuery g e).queries SignalPqxdh.Security.chalIfaceSigQueryWeight (fun _ => 0) ≤
+      SignalPqxdh.LegacyCosted.chalIfaceSigQueryWeight g := by
+  rcases g with t | (_ | ⟨⟩)
+  · dsimp only [tlSigDdhKeyInd, SignalPqxdh.LegacyCosted.chalIfaceSigQueryWeight]
+    refine mapKeyIndPrimTag_queries_le (A := aiSigDdh) SignalPqxdh.Security.chalIfaceSigQueryWeight 0 _ (fun _ _ =>
+        ?_) t e
+    simp [Comp.queries, SignalPqxdh.Security.chalIfaceSigQueryWeight]
+  · simp [tlSigDdhKeyInd, Comp.queries, SignalPqxdh.Security.chalIfaceSigQueryWeight,
       SignalPqxdh.LegacyCosted.chalIfaceSigQueryWeight]
-  · cases u
-    simp [tlSigDdhKeyInd, Comp.queries,
-      SignalPqxdh.Security.chalIfaceSigQueryWeight,
+  · simp [tlSigDdhKeyInd, Comp.queries, SignalPqxdh.Security.chalIfaceSigQueryWeight,
       SignalPqxdh.LegacyCosted.chalIfaceSigQueryWeight]
 
-theorem tlSigDdhKeyInd_ddhW {Γ : List (Ty pqAtomicSig)}
-    (g : SignalPqxdh.LegacyCosted.pqSigAndDdhIface.Tag)
+theorem tlSigDdhKeyInd_ddhW {Γ : List (Ty pqAtomicSig)} (g : SignalPqxdh.LegacyCosted.pqSigAndDdhIface.Tag)
     (e : Expr pqAtomicOps Γ (embedTy (SignalPqxdh.LegacyCosted.pqSigAndDdhIface.dom g))) :
-    (tlSigDdhKeyInd.mapQuery g e).queries SignalPqxdh.Security.chalIfaceDdhQueryWeight
-      (fun _ => 0) ≤ SignalPqxdh.LegacyCosted.chalIfaceDdhQueryWeight g := by
-  rcases g with t | (m | u)
-  · cases t <;>
-      simp [tlSigDdhKeyInd, mapKeyIndPrimTag, Comp.queries,
-        SignalPqxdh.Security.chalIfaceDdhQueryWeight,
-        SignalPqxdh.LegacyCosted.chalIfaceDdhQueryWeight]
-  · simp [tlSigDdhKeyInd, Comp.queries,
-      SignalPqxdh.Security.chalIfaceDdhQueryWeight,
+    (tlSigDdhKeyInd.mapQuery g e).queries SignalPqxdh.Security.chalIfaceDdhQueryWeight (fun _ => 0) ≤
+      SignalPqxdh.LegacyCosted.chalIfaceDdhQueryWeight g := by
+  rcases g with t | (_ | ⟨⟩)
+  · dsimp only [tlSigDdhKeyInd, SignalPqxdh.LegacyCosted.chalIfaceDdhQueryWeight]
+    refine mapKeyIndPrimTag_queries_le (A := aiSigDdh) SignalPqxdh.Security.chalIfaceDdhQueryWeight 0 _ (fun _ _ =>
+        ?_) t e
+    simp [Comp.queries, SignalPqxdh.Security.chalIfaceDdhQueryWeight]
+  · simp [tlSigDdhKeyInd, Comp.queries, SignalPqxdh.Security.chalIfaceDdhQueryWeight,
       SignalPqxdh.LegacyCosted.chalIfaceDdhQueryWeight]
-  · cases u
-    simp [tlSigDdhKeyInd, Comp.queries,
-      SignalPqxdh.Security.chalIfaceDdhQueryWeight,
+  · simp [tlSigDdhKeyInd, Comp.queries, SignalPqxdh.Security.chalIfaceDdhQueryWeight,
       SignalPqxdh.LegacyCosted.chalIfaceDdhQueryWeight]
 
-theorem tlEufCmaKeyInd_primW {Γ : List (Ty pqAtomicSig)}
-    (g : SignalPqxdh.LegacyCosted.pqxdhEufCmaIface.Tag)
+theorem tlEufCmaKeyInd_primW {Γ : List (Ty pqAtomicSig)} (g : SignalPqxdh.LegacyCosted.pqxdhEufCmaIface.Tag)
     (e : Expr pqAtomicOps Γ (embedTy (SignalPqxdh.LegacyCosted.pqxdhEufCmaIface.dom g))) :
-    (tlEufCmaKeyInd.mapQuery g e).queries SignalPqxdh.Security.chalIfacePrimQueryWeight
-      (fun _ => 0) ≤ SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight g := by
-  rcases g with t | m
-  · cases t <;>
-      simp [tlEufCmaKeyInd, mapKeyIndPrimTag, Comp.queries,
-        SignalPqxdh.Security.chalIfacePrimQueryWeight,
-        SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
-  · simp [tlEufCmaKeyInd, Comp.queries,
-      SignalPqxdh.Security.chalIfacePrimQueryWeight,
+    (tlEufCmaKeyInd.mapQuery g e).queries SignalPqxdh.Security.chalIfacePrimQueryWeight (fun _ => 0) ≤
+      SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight g := by
+  rcases g with t | _
+  · dsimp only [tlEufCmaKeyInd, SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
+    refine mapKeyIndPrimTag_queries_le (A := aiEufCma) SignalPqxdh.Security.chalIfacePrimQueryWeight 1 _ (fun _ _ =>
+        ?_) t e
+    simp [Comp.queries, SignalPqxdh.Security.chalIfacePrimQueryWeight]
+  · simp [tlEufCmaKeyInd, Comp.queries, SignalPqxdh.Security.chalIfacePrimQueryWeight,
       SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
 
-theorem tlGapDhKeyInd_primW {Γ : List (Ty pqAtomicSig)}
-    (g : SignalPqxdh.LegacyCosted.pqGapDhIface.Tag)
+theorem tlGapDhKeyInd_primW {Γ : List (Ty pqAtomicSig)} (g : SignalPqxdh.LegacyCosted.pqGapDhIface.Tag)
     (e : Expr pqAtomicOps Γ (embedTy (SignalPqxdh.LegacyCosted.pqGapDhIface.dom g))) :
-    (tlGapDhKeyInd.mapQuery g e).queries SignalPqxdh.Security.chalIfacePrimQueryWeight
-      (fun _ => 0) ≤ SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight g := by
-  rcases g with t | u
-  · cases t <;>
-      simp [tlGapDhKeyInd, mapKeyIndPrimTag, Comp.queries,
-        SignalPqxdh.Security.chalIfacePrimQueryWeight,
-        SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
-  · simp [tlGapDhKeyInd, Comp.queries,
-      SignalPqxdh.Security.chalIfacePrimQueryWeight,
+    (tlGapDhKeyInd.mapQuery g e).queries SignalPqxdh.Security.chalIfacePrimQueryWeight (fun _ => 0) ≤
+      SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight g := by
+  rcases g with t | _
+  · dsimp only [tlGapDhKeyInd, SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
+    refine mapKeyIndPrimTag_queries_le (A := aiGapDh) SignalPqxdh.Security.chalIfacePrimQueryWeight 1 _ (fun _ _ =>
+        ?_) t e
+    simp [Comp.queries, SignalPqxdh.Security.chalIfacePrimQueryWeight]
+  · simp [tlGapDhKeyInd, Comp.queries, SignalPqxdh.Security.chalIfacePrimQueryWeight,
       SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
 
-theorem tlGapDhKeyInd_chalW {Γ : List (Ty pqAtomicSig)}
-    (g : SignalPqxdh.LegacyCosted.pqGapDhIface.Tag)
+theorem tlGapDhKeyInd_chalW {Γ : List (Ty pqAtomicSig)} (g : SignalPqxdh.LegacyCosted.pqGapDhIface.Tag)
     (e : Expr pqAtomicOps Γ (embedTy (SignalPqxdh.LegacyCosted.pqGapDhIface.dom g))) :
-    (tlGapDhKeyInd.mapQuery g e).queries SignalPqxdh.Security.chalIfaceChalQueryWeight
-      (fun _ => 0) ≤ SignalPqxdh.LegacyCosted.chalIfaceChalQueryWeight g := by
-  rcases g with t | u
-  · cases t <;>
-      simp [tlGapDhKeyInd, mapKeyIndPrimTag, Comp.queries,
-        SignalPqxdh.Security.chalIfaceChalQueryWeight,
-        SignalPqxdh.LegacyCosted.chalIfaceChalQueryWeight]
-  · simp [tlGapDhKeyInd, Comp.queries,
-      SignalPqxdh.Security.chalIfaceChalQueryWeight,
+    (tlGapDhKeyInd.mapQuery g e).queries SignalPqxdh.Security.chalIfaceChalQueryWeight (fun _ => 0) ≤
+      SignalPqxdh.LegacyCosted.chalIfaceChalQueryWeight g := by
+  rcases g with t | _
+  · dsimp only [tlGapDhKeyInd, SignalPqxdh.LegacyCosted.chalIfaceChalQueryWeight]
+    refine mapKeyIndPrimTag_queries_le (A := aiGapDh) SignalPqxdh.Security.chalIfaceChalQueryWeight 0 _ (fun _ _ =>
+        ?_) t e
+    simp [Comp.queries, SignalPqxdh.Security.chalIfaceChalQueryWeight]
+  · simp [tlGapDhKeyInd, Comp.queries, SignalPqxdh.Security.chalIfaceChalQueryWeight,
       SignalPqxdh.LegacyCosted.chalIfaceChalQueryWeight]
 
-theorem tlAuthPrim_primW {Γ : List (Ty pqAtomicSig)}
-    (g : SignalPqxdh.LegacyCosted.pqPrimIface.Tag)
+theorem tlAuthPrim_primW {Γ : List (Ty pqAtomicSig)} (g : SignalPqxdh.LegacyCosted.pqPrimIface.Tag)
     (e : Expr pqAtomicOps Γ (embedTy (SignalPqxdh.LegacyCosted.pqPrimIface.dom g))) :
-    (tlAuthPrim.mapQuery g e).queries SignalPqxdh.Security.authPrimIfacePrimQueryWeight
-      (fun _ => 0) ≤ SignalPqxdh.LegacyCosted.primIfacePrimQueryWeight g := by
-  cases g <;>
-    simp [tlAuthPrim, mapAuthPrimQuery, Comp.queries,
-      SignalPqxdh.Security.authPrimIfacePrimQueryWeight,
-      SignalPqxdh.LegacyCosted.primIfacePrimQueryWeight]
+    (tlAuthPrim.mapQuery g e).queries SignalPqxdh.Security.authPrimIfacePrimQueryWeight (fun _ => 0) ≤
+      SignalPqxdh.LegacyCosted.primIfacePrimQueryWeight g := by
+  dsimp only [tlAuthPrim, SignalPqxdh.LegacyCosted.primIfacePrimQueryWeight]
+  refine mapAuthPrimQuery_queries_le (A := aiAuthPrim) SignalPqxdh.Security.authPrimIfacePrimQueryWeight 1 _ (fun _
+      _ => ?_) g e
+  simp [Comp.queries, SignalPqxdh.Security.authPrimIfacePrimQueryWeight]
 
-theorem tlAuthEufCma_primW {Γ : List (Ty pqAtomicSig)}
-    (g : SignalPqxdh.LegacyCosted.pqxdhEufCmaIface.Tag)
+theorem tlAuthEufCma_primW {Γ : List (Ty pqAtomicSig)} (g : SignalPqxdh.LegacyCosted.pqxdhEufCmaIface.Tag)
     (e : Expr pqAtomicOps Γ (embedTy (SignalPqxdh.LegacyCosted.pqxdhEufCmaIface.dom g))) :
-    (tlAuthEufCma.mapQuery g e).queries SignalPqxdh.Security.authChalIfacePrimQueryWeight
-      (fun _ => 0) ≤ SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight g := by
-  rcases g with t | m
-  · cases t <;>
-      simp [tlAuthEufCma, mapAuthPrimQuery, Comp.queries,
-        SignalPqxdh.Security.authChalIfacePrimQueryWeight,
-        SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
-  · simp [tlAuthEufCma, Comp.queries,
-      SignalPqxdh.Security.authChalIfacePrimQueryWeight,
+    (tlAuthEufCma.mapQuery g e).queries SignalPqxdh.Security.authChalIfacePrimQueryWeight (fun _ => 0) ≤
+      SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight g := by
+  rcases g with t | _
+  · dsimp only [tlAuthEufCma, SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
+    refine mapAuthPrimQuery_queries_le (A := aiAuthEufCma) SignalPqxdh.Security.authChalIfacePrimQueryWeight 1 _
+        (fun _ _ => ?_) t e
+    simp [Comp.queries, SignalPqxdh.Security.authChalIfacePrimQueryWeight]
+  · simp [tlAuthEufCma, Comp.queries, SignalPqxdh.Security.authChalIfacePrimQueryWeight,
       SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
 
-theorem tlAuthSigDdh_primW {Γ : List (Ty pqAtomicSig)}
-    (g : SignalPqxdh.LegacyCosted.pqSigAndDdhIface.Tag)
+theorem tlAuthSigDdh_primW {Γ : List (Ty pqAtomicSig)} (g : SignalPqxdh.LegacyCosted.pqSigAndDdhIface.Tag)
     (e : Expr pqAtomicOps Γ (embedTy (SignalPqxdh.LegacyCosted.pqSigAndDdhIface.dom g))) :
-    (tlAuthSigDdh.mapQuery g e).queries SignalPqxdh.Security.authChalIfacePrimQueryWeight
-      (fun _ => 0) ≤ SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight g := by
-  rcases g with t | (m | ⟨⟩)
-  · cases t <;>
-      simp [tlAuthSigDdh, mapAuthPrimQuery, Comp.queries,
-        SignalPqxdh.Security.authChalIfacePrimQueryWeight,
-        SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
-  · simp [tlAuthSigDdh, Comp.queries,
-      SignalPqxdh.Security.authChalIfacePrimQueryWeight,
+    (tlAuthSigDdh.mapQuery g e).queries SignalPqxdh.Security.authChalIfacePrimQueryWeight (fun _ => 0) ≤
+      SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight g := by
+  rcases g with t | (_ | ⟨⟩)
+  · dsimp only [tlAuthSigDdh, SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
+    refine mapAuthPrimQuery_queries_le (A := aiAuthSigDdh) SignalPqxdh.Security.authChalIfacePrimQueryWeight 1 _
+        (fun _ _ => ?_) t e
+    simp [Comp.queries, SignalPqxdh.Security.authChalIfacePrimQueryWeight]
+  · simp [tlAuthSigDdh, Comp.queries, SignalPqxdh.Security.authChalIfacePrimQueryWeight,
       SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
-  · simp [tlAuthSigDdh, Comp.queries,
-      SignalPqxdh.Security.authChalIfacePrimQueryWeight,
+  · simp [tlAuthSigDdh, Comp.queries, SignalPqxdh.Security.authChalIfacePrimQueryWeight,
       SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
 
-theorem tlAuthSigDdh_sigW {Γ : List (Ty pqAtomicSig)}
-    (g : SignalPqxdh.LegacyCosted.pqSigAndDdhIface.Tag)
+theorem tlAuthSigDdh_sigW {Γ : List (Ty pqAtomicSig)} (g : SignalPqxdh.LegacyCosted.pqSigAndDdhIface.Tag)
     (e : Expr pqAtomicOps Γ (embedTy (SignalPqxdh.LegacyCosted.pqSigAndDdhIface.dom g))) :
-    (tlAuthSigDdh.mapQuery g e).queries SignalPqxdh.Security.authChalIfaceSigQueryWeight
-      (fun _ => 0) ≤ SignalPqxdh.LegacyCosted.chalIfaceSigQueryWeight g := by
-  rcases g with t | (m | ⟨⟩)
-  · cases t <;>
-      simp [tlAuthSigDdh, mapAuthPrimQuery, Comp.queries,
-        SignalPqxdh.Security.authChalIfaceSigQueryWeight,
-        SignalPqxdh.LegacyCosted.chalIfaceSigQueryWeight]
-  · simp [tlAuthSigDdh, Comp.queries,
-      SignalPqxdh.Security.authChalIfaceSigQueryWeight,
+    (tlAuthSigDdh.mapQuery g e).queries SignalPqxdh.Security.authChalIfaceSigQueryWeight (fun _ => 0) ≤
+      SignalPqxdh.LegacyCosted.chalIfaceSigQueryWeight g := by
+  rcases g with t | (_ | ⟨⟩)
+  · dsimp only [tlAuthSigDdh, SignalPqxdh.LegacyCosted.chalIfaceSigQueryWeight]
+    refine mapAuthPrimQuery_queries_le (A := aiAuthSigDdh) SignalPqxdh.Security.authChalIfaceSigQueryWeight 0 _
+        (fun _ _ => ?_) t e
+    simp [Comp.queries, SignalPqxdh.Security.authChalIfaceSigQueryWeight]
+  · simp [tlAuthSigDdh, Comp.queries, SignalPqxdh.Security.authChalIfaceSigQueryWeight,
       SignalPqxdh.LegacyCosted.chalIfaceSigQueryWeight]
-  · simp [tlAuthSigDdh, Comp.queries,
-      SignalPqxdh.Security.authChalIfaceSigQueryWeight,
+  · simp [tlAuthSigDdh, Comp.queries, SignalPqxdh.Security.authChalIfaceSigQueryWeight,
       SignalPqxdh.LegacyCosted.chalIfaceSigQueryWeight]
 
-theorem tlAuthSigDdh_ddhW {Γ : List (Ty pqAtomicSig)}
-    (g : SignalPqxdh.LegacyCosted.pqSigAndDdhIface.Tag)
+theorem tlAuthSigDdh_ddhW {Γ : List (Ty pqAtomicSig)} (g : SignalPqxdh.LegacyCosted.pqSigAndDdhIface.Tag)
     (e : Expr pqAtomicOps Γ (embedTy (SignalPqxdh.LegacyCosted.pqSigAndDdhIface.dom g))) :
-    (tlAuthSigDdh.mapQuery g e).queries SignalPqxdh.Security.authChalIfaceDdhQueryWeight
-      (fun _ => 0) ≤ SignalPqxdh.LegacyCosted.chalIfaceDdhQueryWeight g := by
-  rcases g with t | (m | ⟨⟩)
-  · cases t <;>
-      simp [tlAuthSigDdh, mapAuthPrimQuery, Comp.queries,
-        SignalPqxdh.Security.authChalIfaceDdhQueryWeight,
-        SignalPqxdh.LegacyCosted.chalIfaceDdhQueryWeight]
-  · simp [tlAuthSigDdh, Comp.queries,
-      SignalPqxdh.Security.authChalIfaceDdhQueryWeight,
+    (tlAuthSigDdh.mapQuery g e).queries SignalPqxdh.Security.authChalIfaceDdhQueryWeight (fun _ => 0) ≤
+      SignalPqxdh.LegacyCosted.chalIfaceDdhQueryWeight g := by
+  rcases g with t | (_ | ⟨⟩)
+  · dsimp only [tlAuthSigDdh, SignalPqxdh.LegacyCosted.chalIfaceDdhQueryWeight]
+    refine mapAuthPrimQuery_queries_le (A := aiAuthSigDdh) SignalPqxdh.Security.authChalIfaceDdhQueryWeight 0 _
+        (fun _ _ => ?_) t e
+    simp [Comp.queries, SignalPqxdh.Security.authChalIfaceDdhQueryWeight]
+  · simp [tlAuthSigDdh, Comp.queries, SignalPqxdh.Security.authChalIfaceDdhQueryWeight,
       SignalPqxdh.LegacyCosted.chalIfaceDdhQueryWeight]
-  · simp [tlAuthSigDdh, Comp.queries,
-      SignalPqxdh.Security.authChalIfaceDdhQueryWeight,
+  · simp [tlAuthSigDdh, Comp.queries, SignalPqxdh.Security.authChalIfaceDdhQueryWeight,
       SignalPqxdh.LegacyCosted.chalIfaceDdhQueryWeight]
 
-theorem tlAuthGapDh_primW {Γ : List (Ty pqAtomicSig)}
-    (g : SignalPqxdh.LegacyCosted.pqGapDhIface.Tag)
+theorem tlAuthGapDh_primW {Γ : List (Ty pqAtomicSig)} (g : SignalPqxdh.LegacyCosted.pqGapDhIface.Tag)
     (e : Expr pqAtomicOps Γ (embedTy (SignalPqxdh.LegacyCosted.pqGapDhIface.dom g))) :
-    (tlAuthGapDh.mapQuery g e).queries SignalPqxdh.Security.authChalIfacePrimQueryWeight
-      (fun _ => 0) ≤ SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight g := by
-  rcases g with t | u
-  · cases t <;>
-      simp [tlAuthGapDh, mapAuthPrimQuery, Comp.queries,
-        SignalPqxdh.Security.authChalIfacePrimQueryWeight,
-        SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
-  · simp [tlAuthGapDh, Comp.queries,
-      SignalPqxdh.Security.authChalIfacePrimQueryWeight,
+    (tlAuthGapDh.mapQuery g e).queries SignalPqxdh.Security.authChalIfacePrimQueryWeight (fun _ => 0) ≤
+      SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight g := by
+  rcases g with t | _
+  · dsimp only [tlAuthGapDh, SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
+    refine mapAuthPrimQuery_queries_le (A := aiAuthGapDh) SignalPqxdh.Security.authChalIfacePrimQueryWeight 1 _
+        (fun _ _ => ?_) t e
+    simp [Comp.queries, SignalPqxdh.Security.authChalIfacePrimQueryWeight]
+  · simp [tlAuthGapDh, Comp.queries, SignalPqxdh.Security.authChalIfacePrimQueryWeight,
       SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
 
-theorem tlAuthGapDh_chalW {Γ : List (Ty pqAtomicSig)}
-    (g : SignalPqxdh.LegacyCosted.pqGapDhIface.Tag)
+theorem tlAuthGapDh_chalW {Γ : List (Ty pqAtomicSig)} (g : SignalPqxdh.LegacyCosted.pqGapDhIface.Tag)
     (e : Expr pqAtomicOps Γ (embedTy (SignalPqxdh.LegacyCosted.pqGapDhIface.dom g))) :
-    (tlAuthGapDh.mapQuery g e).queries SignalPqxdh.Security.chalIfaceChalQueryWeight
-      (fun _ => 0) ≤ SignalPqxdh.LegacyCosted.chalIfaceChalQueryWeight g := by
-  rcases g with t | u
-  · cases t <;>
-      simp [tlAuthGapDh, mapAuthPrimQuery, Comp.queries,
-        SignalPqxdh.Security.chalIfaceChalQueryWeight,
-        SignalPqxdh.LegacyCosted.chalIfaceChalQueryWeight]
-  · simp [tlAuthGapDh, Comp.queries,
-      SignalPqxdh.Security.chalIfaceChalQueryWeight,
+    (tlAuthGapDh.mapQuery g e).queries SignalPqxdh.Security.chalIfaceChalQueryWeight (fun _ => 0) ≤
+      SignalPqxdh.LegacyCosted.chalIfaceChalQueryWeight g := by
+  rcases g with t | _
+  · dsimp only [tlAuthGapDh, SignalPqxdh.LegacyCosted.chalIfaceChalQueryWeight]
+    refine mapAuthPrimQuery_queries_le (A := aiAuthGapDh) SignalPqxdh.Security.chalIfaceChalQueryWeight 0 _ (fun _
+        _ => ?_) t e
+    simp [Comp.queries, SignalPqxdh.Security.chalIfaceChalQueryWeight]
+  · simp [tlAuthGapDh, Comp.queries, SignalPqxdh.Security.chalIfaceChalQueryWeight,
       SignalPqxdh.LegacyCosted.chalIfaceChalQueryWeight]
 
-theorem tlPrfMk_primW {Γ : List (Ty pqAtomicSig)}
-    (g : SignalPqxdh.LegacyCosted.pqPrfMkIface.Tag)
+theorem tlPrfMk_primW {Γ : List (Ty pqAtomicSig)} (g : SignalPqxdh.LegacyCosted.pqPrfMkIface.Tag)
     (e : Expr pqAtomicOps Γ (embedTy (SignalPqxdh.LegacyCosted.pqPrfMkIface.dom g))) :
-    (tlPrfMk.mapQuery g e).queries SignalPqxdh.Security.authChalIfacePrimQueryWeight
-      (fun _ => 0) ≤ SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight g := by
-  rcases g with t | s
-  · cases t <;>
-      simp [tlPrfMk, mapAuthPrimQuery, Comp.queries,
-        SignalPqxdh.Security.authChalIfacePrimQueryWeight,
-        SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
-  · simp [tlPrfMk, Comp.queries,
-      SignalPqxdh.Security.authChalIfacePrimQueryWeight,
+    (tlPrfMk.mapQuery g e).queries SignalPqxdh.Security.authChalIfacePrimQueryWeight (fun _ => 0) ≤
+      SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight g := by
+  rcases g with t | _
+  · dsimp only [tlPrfMk, SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
+    refine mapAuthPrimQuery_queries_le (A := aiPrfMk) SignalPqxdh.Security.authChalIfacePrimQueryWeight 1 _ (fun _
+        _ => ?_) t e
+    simp [Comp.queries, SignalPqxdh.Security.authChalIfacePrimQueryWeight]
+  · simp [tlPrfMk, Comp.queries, SignalPqxdh.Security.authChalIfacePrimQueryWeight,
       SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
 
-theorem tlPrfHmac_primW {Γ : List (Ty pqAtomicSig)}
-    (g : SignalPqxdh.LegacyCosted.pqPrfHmacIface.Tag)
+theorem tlPrfHmac_primW {Γ : List (Ty pqAtomicSig)} (g : SignalPqxdh.LegacyCosted.pqPrfHmacIface.Tag)
     (e : Expr pqAtomicOps Γ (embedTy (SignalPqxdh.LegacyCosted.pqPrfHmacIface.dom g))) :
-    (tlPrfHmac.mapQuery g e).queries SignalPqxdh.Security.authChalIfacePrimQueryWeight
-      (fun _ => 0) ≤ SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight g := by
-  rcases g with t | m
-  · cases t <;>
-      simp [tlPrfHmac, mapAuthPrimQuery, Comp.queries,
-        SignalPqxdh.Security.authChalIfacePrimQueryWeight,
-        SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
-  · simp [tlPrfHmac, Comp.queries,
-      SignalPqxdh.Security.authChalIfacePrimQueryWeight,
+    (tlPrfHmac.mapQuery g e).queries SignalPqxdh.Security.authChalIfacePrimQueryWeight (fun _ => 0) ≤
+      SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight g := by
+  rcases g with t | _
+  · dsimp only [tlPrfHmac, SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
+    refine mapAuthPrimQuery_queries_le (A := aiPrfHmac) SignalPqxdh.Security.authChalIfacePrimQueryWeight 1 _ (fun
+        _ _ => ?_) t e
+    simp [Comp.queries, SignalPqxdh.Security.authChalIfacePrimQueryWeight]
+  · simp [tlPrfHmac, Comp.queries, SignalPqxdh.Security.authChalIfacePrimQueryWeight,
       SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
 
 @[simp] theorem samplerZeroQueryWeight_eq {Samp : Type} :
-    (SignalPqxdh.Security.samplerZeroQueryWeight : Samp → ℕ) = (fun _ => 0) :=
-  rfl
+    (SignalPqxdh.Security.samplerZeroQueryWeight : Samp → ℕ) = (fun _ => 0) := rfl
 
 theorem liftKeyInd1Stage_totalQueries_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ) (w' : A.Tag → ℕ)
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ) (w' : A.Tag → ℕ)
     (hw : ∀ {Γ} (g : I.Tag) (e : Expr pqAtomicOps Γ (embedTy (I.dom g))),
       (tl.mapQuery g e).queries w' (fun _ => 0) ≤ w g)
     {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : CostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.keyIndSpec S)
       (SignalPqxdh.LegacyCosted.keyIndCodec S) rIn .unit .bool out) (q : ℕ) :
     (liftKeyInd1Stage tl S R).totalQueries w' SignalPqxdh.Security.samplerZeroQueryWeight q ≤
-      R.totalQueries w ws q := by
-  have hH : (liftKeyInd1Stage tl S R).handle.queries w'
-      SignalPqxdh.Security.samplerZeroQueryWeight ≤ R.handle.queries w ws :=
-    (liftKeyIndHandle_queries tl S w' R.handle).le.trans (mapComp_queries_le tl w ws w' hw R.handle)
-  exact Nat.add_le_add (Nat.add_le_add (mapComp_queries_le tl w ws w' hw R.init)
-    (Nat.mul_le_mul_left q hH))
+        R.totalQueries w ws q :=
+  Nat.add_le_add (Nat.add_le_add (mapComp_queries_le tl w ws w' hw R.init)
+    (Nat.mul_le_mul_left q ((liftKeyIndHandle_queries tl S w' R.handle).le.trans
+        (mapComp_queries_le tl w ws w' hw R.handle))))
     (mapComp_queries_le tl w ws w' hw R.finish)
 
 theorem liftKeyInd2Stage_totalQueries_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ) (w' : A.Tag → ℕ)
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ) (w' : A.Tag → ℕ)
     (hw : ∀ {Γ} (g : I.Tag) (e : Expr pqAtomicOps Γ (embedTy (I.dom g))),
       (tl.mapQuery g e).queries w' (fun _ => 0) ≤ w g)
     {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : TwoStageCostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.keyIndSpec S)
       (SignalPqxdh.LegacyCosted.keyIndCodec S) rIn .unit .bool ch rIn2 out) (q : ℕ) :
     (liftKeyInd2Stage tl S R).totalQueries w' SignalPqxdh.Security.samplerZeroQueryWeight q ≤
-      R.totalQueries w ws q := by
-  have hPre : (liftKeyInd2Stage tl S R).handlePre.queries w'
-      SignalPqxdh.Security.samplerZeroQueryWeight ≤ R.handlePre.queries w ws :=
-    (liftKeyIndHandle_queries tl S w' R.handlePre).le.trans
-      (mapComp_queries_le tl w ws w' hw R.handlePre)
-  have hPost : (liftKeyInd2Stage tl S R).handlePost.queries w'
-      SignalPqxdh.Security.samplerZeroQueryWeight ≤ R.handlePost.queries w ws :=
-    (liftKeyIndHandle_queries tl S w' R.handlePost).le.trans
-      (mapComp_queries_le tl w ws w' hw R.handlePost)
-  exact Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
-    (mapComp_queries_le tl w ws w' hw R.init)
-    (Nat.mul_le_mul_left q (max_le_max hPre hPost)))
-    (max_le_max
-      (mapComp_queries_le tl w ws w' hw R.chDone)
-      (mapComp_queries_le tl w ws w' hw R.resume)))
+        R.totalQueries w ws q :=
+  Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (mapComp_queries_le tl w ws w' hw R.init)
+    (Nat.mul_le_mul_left q (max_le_max
+      ((liftKeyIndHandle_queries tl S w' R.handlePre).le.trans (mapComp_queries_le tl w ws w' hw R.handlePre))
+      ((liftKeyIndHandle_queries tl S w' R.handlePost).le.trans (mapComp_queries_le tl w ws w' hw R.handlePost)))))
+    (max_le_max (mapComp_queries_le tl w ws w' hw R.chDone) (mapComp_queries_le tl w ws w' hw R.resume)))
     (mapComp_queries_le tl w ws w' hw R.finish)
 
 theorem liftAuth1Stage_totalQueries_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ) (w' : A.Tag → ℕ)
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ) (w' : A.Tag → ℕ)
     (hw : ∀ {Γ} (g : I.Tag) (e : Expr pqAtomicOps Γ (embedTy (I.dom g))),
       (tl.mapQuery g e).queries w' (fun _ => 0) ≤ w g)
     {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : CostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.authSpec S)
       (SignalPqxdh.LegacyCosted.authCodec S) rIn .unit .bool out) (q : ℕ) :
     (liftAuth1Stage tl S R).totalQueries w' SignalPqxdh.Security.samplerZeroQueryWeight q ≤
-      R.totalQueries w ws q := by
-  unfold CostedReduction.totalQueries liftAuth1Stage SignalPqxdh.Security.samplerZeroQueryWeight
-  dsimp only
-  exact Nat.add_le_add (Nat.add_le_add (mapComp_queries_le tl w ws w' hw R.init)
+        R.totalQueries w ws q :=
+  Nat.add_le_add (Nat.add_le_add (mapComp_queries_le tl w ws w' hw R.init)
     (Nat.mul_le_mul_left q (mapComp_queries_le tl w ws w' hw R.handle)))
     (mapComp_queries_le tl w ws w' hw R.finish)
 
 theorem liftAuth2Stage_totalQueries_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (S : SignalPqxdh.Setup)
-    (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ) (w' : A.Tag → ℕ)
+    (tl : TagLift I A) (S : SignalPqxdh.Setup) (w : I.Tag → ℕ) (ws : I.smp.Samp → ℕ) (w' : A.Tag → ℕ)
     (hw : ∀ {Γ} (g : I.Tag) (e : Expr pqAtomicOps Γ (embedTy (I.dom g))),
       (tl.mapQuery g e).queries w' (fun _ => 0) ≤ w g)
     {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : TwoStageCostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.authSpec S)
       (SignalPqxdh.LegacyCosted.authCodec S) rIn .unit .bool ch rIn2 out) (q : ℕ) :
     (liftAuth2Stage tl S R).totalQueries w' SignalPqxdh.Security.samplerZeroQueryWeight q ≤
-      R.totalQueries w ws q := by
-  unfold TwoStageCostedReduction.totalQueries liftAuth2Stage
-    SignalPqxdh.Security.samplerZeroQueryWeight
-  dsimp only
-  exact Nat.add_le_add (Nat.add_le_add (Nat.add_le_add
-    (mapComp_queries_le tl w ws w' hw R.init)
-    (Nat.mul_le_mul_left q (max_le_max
-      (mapComp_queries_le tl w ws w' hw R.handlePre)
+        R.totalQueries w ws q :=
+  Nat.add_le_add (Nat.add_le_add (Nat.add_le_add (mapComp_queries_le tl w ws w' hw R.init)
+    (Nat.mul_le_mul_left q (max_le_max (mapComp_queries_le tl w ws w' hw R.handlePre)
       (mapComp_queries_le tl w ws w' hw R.handlePost))))
-    (max_le_max
-      (mapComp_queries_le tl w ws w' hw R.chDone)
-      (mapComp_queries_le tl w ws w' hw R.resume)))
+    (max_le_max (mapComp_queries_le tl w ws w' hw R.chDone) (mapComp_queries_le tl w ws w' hw R.resume)))
     (mapComp_queries_le tl w ws w' hw R.finish)
 
 theorem liftKeyInd1Stage_totalCost_eleven_mul_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (hu : I.uCost = 1) (S : SignalPqxdh.Setup)
-    {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (tl : TagLift I A) (hu : I.uCost = 1) (S : SignalPqxdh.Setup) {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : CostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.keyIndSpec S)
       (SignalPqxdh.LegacyCosted.keyIndCodec S) rIn .unit .bool out) (q : ℕ) :
     11 * (liftKeyInd1Stage tl S R).totalCost q ≤ 23 * R.totalCost q + 694 * q := by
-  have hI := mapComp_cost_eleven_mul_le tl R.init
-  have hH := mapComp_cost_eleven_mul_le tl R.handle
-  have hF := mapComp_cost_eleven_mul_le tl R.finish
-  have hHC := liftKeyIndHandle_cost_le tl S R.handle
-  have hPer : 11 * max 1 ((liftKeyIndHandle tl S R.handle).cost + 64) ≤
-      23 * max 1 (R.handle.cost + 32) + 694 := by omega
-  have hMul := Nat.mul_le_mul_left q hPer
-  have hR1 : 11 * (q * max 1 ((liftKeyIndHandle tl S R.handle).cost + 64)) =
-      q * (11 * max 1 ((liftKeyIndHandle tl S R.handle).cost + 64)) := by ring
-  have hR2 : q * (23 * max 1 (R.handle.cost + 32) + 694) =
-      23 * (q * max 1 (R.handle.cost + 32)) + 694 * q := by ring
-  rw [← hR1, hR2] at hMul
-  change 11 * ((mapComp tl R.init).cost +
-      q * max 1 ((liftKeyIndHandle tl S R.handle).cost + 64) +
+  have := mapComp_cost_eleven_mul_le tl R.init
+  have := mapComp_cost_eleven_mul_le tl R.handle
+  have := mapComp_cost_eleven_mul_le tl R.finish
+  have := liftKeyIndHandle_cost_le tl S R.handle
+  have := Nat.mul_le_mul_left q (show 11 * max 1 ((liftKeyIndHandle tl S R.handle).cost + 64) ≤
+    23 * max 1 (R.handle.cost + 32) + 694 by omega)
+  change 11 * ((mapComp tl R.init).cost + q * max 1 ((liftKeyIndHandle tl S R.handle).cost + 64) +
       (mapComp tl R.finish).cost) ≤
     23 * (R.init.cost + q * max I.uCost (R.handle.cost + 32) + R.finish.cost) + 694 * q
   rw [hu]
-  omega
+  nlinarith
 
 theorem liftKeyInd1Stage_totalCost_two_mul_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (hu : I.uCost = 1) (S : SignalPqxdh.Setup)
-    {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (tl : TagLift I A) (hu : I.uCost = 1) (S : SignalPqxdh.Setup) {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : CostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.keyIndSpec S)
       (SignalPqxdh.LegacyCosted.keyIndCodec S) rIn .unit .bool out) (q : ℕ) :
     2 * (liftKeyInd1Stage tl S R).totalCost q ≤
       3 * R.totalCost q + 78 * R.totalQueries (fun _ => 0) (sampR64W tl.hsmp) q + 164 * q := by
-  have hI := mapComp_cost_two_mul_le tl R.init
-  have hH := mapComp_cost_two_mul_le tl R.handle
-  have hF := mapComp_cost_two_mul_le tl R.finish
-  have hHC := liftKeyIndHandle_cost_le tl S R.handle
-  have hPer : 2 * max 1 ((liftKeyIndHandle tl S R.handle).cost + 64) ≤
-      3 * max 1 (R.handle.cost + 32) +
-        78 * R.handle.queries (fun _ => 0) (sampR64W tl.hsmp) + 164 := by omega
-  have hMul := Nat.mul_le_mul_left q hPer
-  have hR1 : 2 * (q * max 1 ((liftKeyIndHandle tl S R.handle).cost + 64)) =
-      q * (2 * max 1 ((liftKeyIndHandle tl S R.handle).cost + 64)) := by ring
-  have hR2 : q * (3 * max 1 (R.handle.cost + 32) +
-        78 * R.handle.queries (fun _ => 0) (sampR64W tl.hsmp) + 164) =
-      3 * (q * max 1 (R.handle.cost + 32)) +
-        78 * (q * R.handle.queries (fun _ => 0) (sampR64W tl.hsmp)) + 164 * q := by ring
-  rw [← hR1, hR2] at hMul
-  change 2 * ((mapComp tl R.init).cost +
-      q * max 1 ((liftKeyIndHandle tl S R.handle).cost + 64) +
+  have := mapComp_cost_two_mul_le tl R.init
+  have := mapComp_cost_two_mul_le tl R.handle
+  have := mapComp_cost_two_mul_le tl R.finish
+  have := liftKeyIndHandle_cost_le tl S R.handle
+  have := Nat.mul_le_mul_left q (show 2 * max 1 ((liftKeyIndHandle tl S R.handle).cost + 64) ≤
+    3 * max 1 (R.handle.cost + 32) + 78 * R.handle.queries (fun _ => 0) (sampR64W tl.hsmp) + 164 by omega)
+  change 2 * ((mapComp tl R.init).cost + q * max 1 ((liftKeyIndHandle tl S R.handle).cost + 64) +
       (mapComp tl R.finish).cost) ≤
     3 * (R.init.cost + q * max I.uCost (R.handle.cost + 32) + R.finish.cost) +
-      78 * (R.init.queries (fun _ => 0) (sampR64W tl.hsmp) +
-        q * R.handle.queries (fun _ => 0) (sampR64W tl.hsmp) +
+      78 * (R.init.queries (fun _ => 0) (sampR64W tl.hsmp) + q * R.handle.queries (fun _ => 0) (sampR64W tl.hsmp) +
         R.finish.queries (fun _ => 0) (sampR64W tl.hsmp)) + 164 * q
   rw [hu]
-  omega
+  nlinarith
 
 theorem liftKeyInd2Stage_totalCost_eleven_mul_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (hu : I.uCost = 1) (S : SignalPqxdh.Setup)
-    {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (tl : TagLift I A) (hu : I.uCost =
+        1) (S : SignalPqxdh.Setup) {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : TwoStageCostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.keyIndSpec S)
       (SignalPqxdh.LegacyCosted.keyIndCodec S) rIn .unit .bool ch rIn2 out) (q : ℕ) :
     11 * (liftKeyInd2Stage tl S R).totalCost q ≤ 23 * R.totalCost q + 694 * q := by
-  have hI := mapComp_cost_eleven_mul_le tl R.init
-  have hPre := mapComp_cost_eleven_mul_le tl R.handlePre
-  have hPost := mapComp_cost_eleven_mul_le tl R.handlePost
-  have hDone := mapComp_cost_eleven_mul_le tl R.chDone
-  have hRes := mapComp_cost_eleven_mul_le tl R.resume
-  have hFin := mapComp_cost_eleven_mul_le tl R.finish
-  have hPreC := liftKeyIndHandle_cost_le tl S R.handlePre
-  have hPostC := liftKeyIndHandle_cost_le tl S R.handlePost
-  have hCR : 11 * max (mapComp tl R.chDone).cost (mapComp tl R.resume).cost ≤
-      23 * max R.chDone.cost R.resume.cost := by omega
-  have hPer : 11 * max 1 (max (liftKeyIndHandle tl S R.handlePre).cost
-        (liftKeyIndHandle tl S R.handlePost).cost + 64) ≤
-      23 * max 1 (max R.handlePre.cost R.handlePost.cost + 32) + 694 := by omega
-  have hMul := Nat.mul_le_mul_left q hPer
-  have hR1 : 11 * (q * max 1 (max (liftKeyIndHandle tl S R.handlePre).cost
-        (liftKeyIndHandle tl S R.handlePost).cost + 64)) =
-      q * (11 * max 1 (max (liftKeyIndHandle tl S R.handlePre).cost
-        (liftKeyIndHandle tl S R.handlePost).cost + 64)) := by ring
-  have hR2 : q * (23 * max 1 (max R.handlePre.cost R.handlePost.cost + 32) + 694) =
-      23 * (q * max 1 (max R.handlePre.cost R.handlePost.cost + 32)) + 694 * q := by ring
-  rw [← hR1, hR2] at hMul
-  change 11 * ((mapComp tl R.init).cost +
-      q * max 1 (max (liftKeyIndHandle tl S R.handlePre).cost
-        (liftKeyIndHandle tl S R.handlePost).cost + 64) +
-      max (mapComp tl R.chDone).cost (mapComp tl R.resume).cost +
+  have := mapComp_cost_eleven_mul_le tl R.init
+  have := mapComp_cost_eleven_mul_le tl R.handlePre
+  have := mapComp_cost_eleven_mul_le tl R.handlePost
+  have := mapComp_cost_eleven_mul_le tl R.chDone
+  have := mapComp_cost_eleven_mul_le tl R.resume
+  have := mapComp_cost_eleven_mul_le tl R.finish
+  have := liftKeyIndHandle_cost_le tl S R.handlePre
+  have := liftKeyIndHandle_cost_le tl S R.handlePost
+  have : 11 * max (mapComp tl R.chDone).cost (mapComp tl R.resume).cost ≤ 23 * max R.chDone.cost R.resume.cost :=
+      by omega
+  have := Nat.mul_le_mul_left q (show 11 * max 1 (max (liftKeyIndHandle tl S R.handlePre).cost
+    (liftKeyIndHandle tl S R.handlePost).cost + 64) ≤ 23 * max 1 (max R.handlePre.cost R.handlePost.cost + 32) +
+        694 by omega)
+  change 11 * ((mapComp tl R.init).cost + q * max 1 (max (liftKeyIndHandle tl S R.handlePre).cost
+      (liftKeyIndHandle tl S R.handlePost).cost + 64) + max (mapComp tl R.chDone).cost (mapComp tl R.resume).cost +
       (mapComp tl R.finish).cost) ≤
     23 * (R.init.cost + q * max I.uCost (max R.handlePre.cost R.handlePost.cost + 32) +
       max R.chDone.cost R.resume.cost + R.finish.cost) + 694 * q
   rw [hu]
-  omega
+  nlinarith
 
 theorem liftAuth1Stage_totalCost_eleven_mul_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (hu : I.uCost = 1) (S : SignalPqxdh.Setup)
-    {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (tl : TagLift I A) (hu : I.uCost = 1) (S : SignalPqxdh.Setup) {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : CostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.authSpec S)
       (SignalPqxdh.LegacyCosted.authCodec S) rIn .unit .bool out) (q : ℕ) :
     11 * (liftAuth1Stage tl S R).totalCost q ≤ 23 * R.totalCost q := by
-  have hI := mapComp_cost_eleven_mul_le tl R.init
-  have hH := mapComp_cost_eleven_mul_le tl R.handle
-  have hF := mapComp_cost_eleven_mul_le tl R.finish
-  have hPer : 11 * max 1 ((mapComp tl R.handle).cost + 32) ≤
-      23 * max 1 (R.handle.cost + 32) := by omega
-  have hMul := Nat.mul_le_mul_left q hPer
-  have hR1 : 11 * (q * max 1 ((mapComp tl R.handle).cost + 32)) =
-      q * (11 * max 1 ((mapComp tl R.handle).cost + 32)) := by ring
-  have hR2 : q * (23 * max 1 (R.handle.cost + 32)) =
-      23 * (q * max 1 (R.handle.cost + 32)) := by ring
-  rw [← hR1, hR2] at hMul
-  change 11 * ((mapComp tl R.init).cost +
-      q * max 1 ((mapComp tl R.handle).cost + 32) +
+  have := mapComp_cost_eleven_mul_le tl R.init
+  have := mapComp_cost_eleven_mul_le tl R.handle
+  have := mapComp_cost_eleven_mul_le tl R.finish
+  have := Nat.mul_le_mul_left q (show 11 * max 1 ((mapComp tl R.handle).cost + 32) ≤ 23 *
+      max 1 (R.handle.cost + 32) by omega)
+  change 11 * ((mapComp tl R.init).cost + q * max 1 ((mapComp tl R.handle).cost + 32) +
       (mapComp tl R.finish).cost) ≤
     23 * (R.init.cost + q * max I.uCost (R.handle.cost + 32) + R.finish.cost)
   rw [hu]
-  omega
+  nlinarith
 
 theorem liftAuth2Stage_totalCost_two_mul_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (hu : I.uCost = 1) (S : SignalPqxdh.Setup)
-    {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (tl : TagLift I A) (hu : I.uCost =
+        1) (S : SignalPqxdh.Setup) {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : TwoStageCostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.authSpec S)
       (SignalPqxdh.LegacyCosted.authCodec S) rIn .unit .bool ch rIn2 out) (q : ℕ) :
     2 * (liftAuth2Stage tl S R).totalCost q ≤
       3 * R.totalCost q + 78 * R.totalQueries (fun _ => 0) (sampR64W tl.hsmp) q := by
-  have hI := mapComp_cost_two_mul_le tl R.init
-  have hPre := mapComp_cost_two_mul_le tl R.handlePre
-  have hPost := mapComp_cost_two_mul_le tl R.handlePost
-  have hDone := mapComp_cost_two_mul_le tl R.chDone
-  have hRes := mapComp_cost_two_mul_le tl R.resume
-  have hFin := mapComp_cost_two_mul_le tl R.finish
-  have hCR : 2 * max (mapComp tl R.chDone).cost (mapComp tl R.resume).cost ≤
+  have := mapComp_cost_two_mul_le tl R.init
+  have := mapComp_cost_two_mul_le tl R.handlePre
+  have := mapComp_cost_two_mul_le tl R.handlePost
+  have := mapComp_cost_two_mul_le tl R.chDone
+  have := mapComp_cost_two_mul_le tl R.resume
+  have := mapComp_cost_two_mul_le tl R.finish
+  have : 2 * max (mapComp tl R.chDone).cost (mapComp tl R.resume).cost ≤
       3 * max R.chDone.cost R.resume.cost +
-        78 * max (R.chDone.queries (fun _ => 0) (sampR64W tl.hsmp))
-          (R.resume.queries (fun _ => 0) (sampR64W tl.hsmp)) := by omega
-  have hPer : 2 * max 1 (max (mapComp tl R.handlePre).cost
-        (mapComp tl R.handlePost).cost + 32) ≤
+        78 * max (R.chDone.queries (fun _ => 0) (sampR64W tl.hsmp)) (R.resume.queries (fun _ => 0) (sampR64W
+            tl.hsmp)) := by omega
+  have := Nat.mul_le_mul_left q (show 2 *
+      max 1 (max (mapComp tl R.handlePre).cost (mapComp tl R.handlePost).cost + 32) ≤
       3 * max 1 (max R.handlePre.cost R.handlePost.cost + 32) +
-        78 * max (R.handlePre.queries (fun _ => 0) (sampR64W tl.hsmp))
-          (R.handlePost.queries (fun _ => 0) (sampR64W tl.hsmp)) := by omega
-  have hMul := Nat.mul_le_mul_left q hPer
-  have hR1 : 2 * (q * max 1 (max (mapComp tl R.handlePre).cost
-        (mapComp tl R.handlePost).cost + 32)) =
-      q * (2 * max 1 (max (mapComp tl R.handlePre).cost
-        (mapComp tl R.handlePost).cost + 32)) := by ring
-  have hR2 : q * (3 * max 1 (max R.handlePre.cost R.handlePost.cost + 32) +
-        78 * max (R.handlePre.queries (fun _ => 0) (sampR64W tl.hsmp))
-          (R.handlePost.queries (fun _ => 0) (sampR64W tl.hsmp))) =
-      3 * (q * max 1 (max R.handlePre.cost R.handlePost.cost + 32)) +
-        78 * (q * max (R.handlePre.queries (fun _ => 0) (sampR64W tl.hsmp))
-          (R.handlePost.queries (fun _ => 0) (sampR64W tl.hsmp))) := by ring
-  rw [← hR1, hR2] at hMul
-  change 2 * ((mapComp tl R.init).cost +
-      q * max 1 (max (mapComp tl R.handlePre).cost (mapComp tl R.handlePost).cost + 32) +
-      max (mapComp tl R.chDone).cost (mapComp tl R.resume).cost +
-      (mapComp tl R.finish).cost) ≤
+        78 * max (R.handlePre.queries (fun _ => 0) (sampR64W tl.hsmp)) (R.handlePost.queries (fun _ => 0) (sampR64W
+            tl.hsmp)) by omega)
+  change 2 * ((mapComp tl R.init).cost + q *
+      max 1 (max (mapComp tl R.handlePre).cost (mapComp tl R.handlePost).cost + 32) +
+      max (mapComp tl R.chDone).cost (mapComp tl R.resume).cost + (mapComp tl R.finish).cost) ≤
     3 * (R.init.cost + q * max I.uCost (max R.handlePre.cost R.handlePost.cost + 32) +
       max R.chDone.cost R.resume.cost + R.finish.cost) +
       78 * (R.init.queries (fun _ => 0) (sampR64W tl.hsmp) +
-        q * max (R.handlePre.queries (fun _ => 0) (sampR64W tl.hsmp))
-          (R.handlePost.queries (fun _ => 0) (sampR64W tl.hsmp)) +
-        max (R.chDone.queries (fun _ => 0) (sampR64W tl.hsmp))
-          (R.resume.queries (fun _ => 0) (sampR64W tl.hsmp)) +
+        q * max (R.handlePre.queries (fun _ => 0) (sampR64W tl.hsmp)) (R.handlePost.queries (fun _ => 0) (sampR64W
+            tl.hsmp)) +
+        max (R.chDone.queries (fun _ => 0) (sampR64W tl.hsmp)) (R.resume.queries (fun _ => 0) (sampR64W tl.hsmp)) +
         R.finish.queries (fun _ => 0) (sampR64W tl.hsmp))
   rw [hu]
-  omega
+  nlinarith
 
 theorem liftAuth1Stage_totalCost_two_mul_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (hu : I.uCost = 1) (S : SignalPqxdh.Setup)
-    {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (tl : TagLift I A) (hu : I.uCost = 1) (S : SignalPqxdh.Setup) {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : CostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.authSpec S)
       (SignalPqxdh.LegacyCosted.authCodec S) rIn .unit .bool out) (q : ℕ) :
     2 * (liftAuth1Stage tl S R).totalCost q ≤
       3 * R.totalCost q + 78 * R.totalQueries (fun _ => 0) (sampR64W tl.hsmp) q := by
-  have hI := mapComp_cost_two_mul_le tl R.init
-  have hH := mapComp_cost_two_mul_le tl R.handle
-  have hF := mapComp_cost_two_mul_le tl R.finish
-  have hPer : 2 * max 1 ((mapComp tl R.handle).cost + 32) ≤
-      3 * max 1 (R.handle.cost + 32) +
-        78 * R.handle.queries (fun _ => 0) (sampR64W tl.hsmp) := by omega
-  have hMul := Nat.mul_le_mul_left q hPer
-  have hR1 : 2 * (q * max 1 ((mapComp tl R.handle).cost + 32)) =
-      q * (2 * max 1 ((mapComp tl R.handle).cost + 32)) := by ring
-  have hR2 : q * (3 * max 1 (R.handle.cost + 32) +
-        78 * R.handle.queries (fun _ => 0) (sampR64W tl.hsmp)) =
-      3 * (q * max 1 (R.handle.cost + 32)) +
-        78 * (q * R.handle.queries (fun _ => 0) (sampR64W tl.hsmp)) := by ring
-  rw [← hR1, hR2] at hMul
-  change 2 * ((mapComp tl R.init).cost +
-      q * max 1 ((mapComp tl R.handle).cost + 32) +
+  have := mapComp_cost_two_mul_le tl R.init
+  have := mapComp_cost_two_mul_le tl R.handle
+  have := mapComp_cost_two_mul_le tl R.finish
+  have := Nat.mul_le_mul_left q (show 2 * max 1 ((mapComp tl R.handle).cost + 32) ≤
+      3 * max 1 (R.handle.cost + 32) + 78 * R.handle.queries (fun _ => 0) (sampR64W tl.hsmp) by omega)
+  change 2 * ((mapComp tl R.init).cost + q * max 1 ((mapComp tl R.handle).cost + 32) +
       (mapComp tl R.finish).cost) ≤
     3 * (R.init.cost + q * max I.uCost (R.handle.cost + 32) + R.finish.cost) +
-      78 * (R.init.queries (fun _ => 0) (sampR64W tl.hsmp) +
-        q * R.handle.queries (fun _ => 0) (sampR64W tl.hsmp) +
+      78 * (R.init.queries (fun _ => 0) (sampR64W tl.hsmp) + q * R.handle.queries (fun _ => 0) (sampR64W tl.hsmp) +
         R.finish.queries (fun _ => 0) (sampR64W tl.hsmp))
   rw [hu]
-  omega
+  nlinarith
 
 /-! ## Syntactic program-size bounds -/
 
-@[simp] theorem exprRename_size {S : Sig} {O : Ops S} :
-    ∀ {Γ Δ : List (Ty S)} {t : Ty S} (ξ : ∀ {a}, Var Γ a → Var Δ a) (e : Expr O Γ t),
-      (exprRename ξ e).size = e.size
-  | _, _, _, _, .var _ | _, _, _, _, .unit | _, _, _, _, .bool _
-  | _, _, _, _, .nat _ | _, _, _, _, .none | _, _, _, _, .nil => rfl
-  | _, _, _, ξ, .add a b | _, _, _, ξ, .sub a b | _, _, _, ξ, .lt a b
-  | _, _, _, ξ, .eqN a b | _, _, _, ξ, .and a b | _, _, _, ξ, .pair a b
-  | _, _, _, ξ, .cons a b | _, _, _, ξ, .take a b | _, _, _, ξ, .appendL _ a b
-  | _, _, _, ξ, .tget a b | _, _, _, ξ, .letE a b
-  | _, _, _, ξ, .findB _ a b | _, _, _, ξ, .anyB _ a b | _, _, _, ξ, .mapB _ a b => by
-    simp only [exprRename, Expr.size, exprRename_size _ a, exprRename_size _ b]
-  | _, _, _, ξ, .mulK _ a | _, _, _, ξ, .divK _ a | _, _, _, ξ, .modK _ a
-  | _, _, _, ξ, .not a | _, _, _, ξ, .fst a | _, _, _, ξ, .snd a
-  | _, _, _, ξ, .inl a | _, _, _, ξ, .inr a | _, _, _, ξ, .some a
-  | _, _, _, ξ, .op _ a | _, _, _, ξ, .len a | _, _, _, ξ, .tconst a => by
-    simp only [exprRename, Expr.size, exprRename_size _ a]
-  | _, _, _, ξ, .ite c a b | _, _, _, ξ, .tset c a b
-  | _, _, _, ξ, .caseOpt c a b | _, _, _, ξ, .caseSum c a b
-  | _, _, _, ξ, .foldrB _ c a b => by
-    simp only [exprRename, Expr.size, exprRename_size _ c, exprRename_size _ a, exprRename_size _ b]
+@[simp] theorem exprRename_size {S : Sig} {O : Ops S} {Γ Δ : List (Ty S)} {t : Ty S}
+    (ξ : ∀ {a}, Var Γ a → Var Δ a) (e : Expr O Γ t) : (exprRename ξ e).size = e.size := by
+  induction e generalizing Δ <;> simp [exprRename, Expr.size, *]
 
-@[simp] theorem compRename_size {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T} :
-    ∀ {Γ Δ : List (Ty S)} {t : Ty S} (ξ : ∀ {a}, Var Γ a → Var Δ a) (c : Comp O I Γ t),
-      (compRename ξ c).size = c.size
-  | _, _, _, _, .ret _ | _, _, _, _, .sample _ _ | _, _, _, _, .query _ _ => by
-    simp only [compRename, Comp.size, exprRename_size]
-  | _, _, _, ξ, .bind c k => by
-    simp only [compRename, Comp.size, compRename_size _ c, compRename_size _ k]
-  | _, _, _, ξ, .ite b c d | _, _, _, ξ, .caseOpt b c d | _, _, _, ξ, .caseSum b c d => by
-    simp only [compRename, Comp.size, exprRename_size, compRename_size _ c, compRename_size _ d]
-  | _, _, _, ξ, .iter _ e body
-  | _, _, _, ξ, .findM _ e body | _, _, _, ξ, .anyM _ e body | _, _, _, ξ, .mapM _ e body => by
-    simp only [compRename, Comp.size, exprRename_size, compRename_size _ body]
-  | _, _, _, ξ, .consumeFirstM _ l p mk => by
-    simp only [compRename, Comp.size, exprRename_size, compRename_size _ p]
-  | _, _, _, ξ, .foldM _ l z f => by
-    simp only [compRename, Comp.size, exprRename_size, compRename_size _ f]
+@[simp] theorem compRename_size {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι} {I : Iface S T}
+    {Γ Δ : List (Ty S)} {t : Ty S} (ξ : ∀ {a}, Var Γ a → Var Δ a) (c : Comp O I Γ t) :
+    (compRename ξ c).size = c.size := by
+  induction c generalizing Δ <;> simp [compRename, Comp.size, exprRename_size, *]
 
 @[expose] def pqOpLitSize : SignalPqxdh.LegacyCosted.pqxdhOps.Op → ℕ
   | .inl (.lit _ v) => v.length
@@ -3561,179 +2698,121 @@ theorem liftAuth1Stage_totalCost_two_mul_le {ι : Type} {T : OracleSpec ι}
   | _ => 0
 
 @[simp] theorem pqxdhOps_opSize (o : SignalPqxdh.LegacyCosted.pqxdhOps.Op) :
-    SignalPqxdh.LegacyCosted.pqxdhOps.opSize o = 0 := by
-  cases o <;> rfl
+    SignalPqxdh.LegacyCosted.pqxdhOps.opSize o = 0 := by cases o <;> rfl
 
-@[simp] theorem mapOpExpr_size {Γ : List (Ty pqAtomicSig)}
-    (o : SignalPqxdh.LegacyCosted.pqxdhOps.Op)
+@[simp] theorem mapOpExpr_size {Γ : List (Ty pqAtomicSig)} (o : SignalPqxdh.LegacyCosted.pqxdhOps.Op)
     (a : Expr pqAtomicOps Γ (embedTy (SignalPqxdh.LegacyCosted.pqxdhOps.dom o))) :
-    (mapOpExpr o a).size = a.size + pqOpLitSize o + 1 := by
-  rcases o with o | o <;> cases o <;> rfl
+    (mapOpExpr o a).size = a.size + pqOpLitSize o + 1 := by rcases o with o | o <;> cases o <;> rfl
 
 @[expose] def exprLitSize : {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)} →
-    {t : Ty SignalPqxdh.LegacyCosted.pqSig} →
-    Expr SignalPqxdh.LegacyCosted.pqxdhOps Γ t → ℕ
-  | _, _, .var _ | _, _, .unit | _, _, .bool _
-  | _, _, .nat _ | _, _, .none | _, _, .nil => 0
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b
-  | _, _, .eqN a b | _, _, .and a b | _, _, .pair a b
-  | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .tget a b | _, _, .letE a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b =>
-    exprLitSize a + exprLitSize b
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a
-  | _, _, .not a | _, _, .fst a | _, _, .snd a
-  | _, _, .inl a | _, _, .inr a | _, _, .some a
-  | _, _, .len a | _, _, .tconst a =>
-    exprLitSize a
+    {t : Ty SignalPqxdh.LegacyCosted.pqSig} → Expr SignalPqxdh.LegacyCosted.pqxdhOps Γ t → ℕ
+  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => 0
+  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b | _, _, .pair a b
+  | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b | _, _, .tget a b | _, _, .letE a b
+  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b => exprLitSize a + exprLitSize b
+  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a | _, _, .snd a
+  | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a | _, _, .tconst a => exprLitSize a
   | _, _, .op o a => exprLitSize a + pqOpLitSize o
-  | _, _, .ite c a b | _, _, .tset c a b
-  | _, _, .caseOpt c a b | _, _, .caseSum c a b
-  | _, _, .foldrB _ c a b =>
+  | _, _, .ite c a b | _, _, .tset c a b | _, _, .caseOpt c a b | _, _, .caseSum c a b | _, _, .foldrB _ c a b =>
     exprLitSize c + exprLitSize a + exprLitSize b
 
-@[simp] theorem mapExpr_size :
-    ∀ {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)} {t : Ty SignalPqxdh.LegacyCosted.pqSig}
-      (e : Expr SignalPqxdh.LegacyCosted.pqxdhOps Γ t),
-      (mapExpr e).size = e.size + exprLitSize e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _
-  | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b
-  | _, _, .eqN a b | _, _, .and a b | _, _, .pair a b
-  | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .tget a b | _, _, .letE a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b => by
-    simp only [mapExpr, Expr.size, exprLitSize, mapExpr_size a, mapExpr_size b]; omega
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a
-  | _, _, .not a | _, _, .fst a | _, _, .snd a
-  | _, _, .inl a | _, _, .inr a | _, _, .some a
-  | _, _, .len a | _, _, .tconst a => by
-    simp only [mapExpr, Expr.size, exprLitSize, mapExpr_size a]; omega
-  | _, _, .op o a => by
-    simp only [mapExpr, Expr.size, exprLitSize, pqxdhOps_opSize, mapOpExpr_size, mapExpr_size a]
-    omega
-  | _, _, .ite c a b | _, _, .tset c a b
-  | _, _, .caseOpt c a b | _, _, .caseSum c a b
-  | _, _, .foldrB _ c a b => by
-    simp only [mapExpr, Expr.size, exprLitSize, mapExpr_size c, mapExpr_size a, mapExpr_size b]
-    omega
+@[simp] theorem mapExpr_size {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)} {t : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (e : Expr SignalPqxdh.LegacyCosted.pqxdhOps Γ t) : (mapExpr e).size = e.size + exprLitSize e := by
+  induction e <;> simp only [mapExpr, Expr.size, exprLitSize, pqxdhOps_opSize, mapOpExpr_size, *] <;> omega
 
-theorem one_le_expr_size {S : Sig} {O : Ops S} {Γ : List (Ty S)} {t : Ty S}
-    (e : Expr O Γ t) : 1 ≤ e.size := by
+theorem one_le_expr_size {S : Sig} {O : Ops S} {Γ : List (Ty S)} {t : Ty S} (e : Expr O Γ t) : 1 ≤ e.size := by
   cases e <;> simp only [Expr.size, bits] <;> omega
 
 theorem mapSamp_size_le {ι : Type} {T : OracleSpec ι} (A : AtomicIface T)
-    {Γ : List (Ty pqAtomicSig)} (s : SignalPqxdh.LegacyCosted.PSamp) :
-    (mapSamp A (Γ := Γ) s).size ≤ 19 := by
-  cases s <;>
-    simp only [mapSamp, Comp.size, Expr.size, aop, pqAtomicOps, atomicPureOps,
-      AtomicPureOp.opSize, Expr.v0, Expr.v1, Expr.v2] <;>
-    omega
+    {Γ : List (Ty pqAtomicSig)} (s : SignalPqxdh.LegacyCosted.PSamp) : (mapSamp A (Γ := Γ) s).size ≤ 19 := by
+  cases s <;> simp only [mapSamp, Comp.size, Expr.size, aop, pqAtomicOps, atomicPureOps,
+    AtomicPureOp.opSize, Expr.v0, Expr.v1, Expr.v2] <;> omega
 
 theorem mapSampH_size_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} (A : AtomicIface T)
-    (hsmp : I.smp = SignalPqxdh.LegacyCosted.pqSamplers)
-    {Γ : List (Ty pqAtomicSig)} (s : I.smp.Samp) :
+    (hsmp : I.smp = SignalPqxdh.LegacyCosted.pqSamplers) {Γ : List (Ty pqAtomicSig)} (s : I.smp.Samp) :
     (mapSampH A hsmp (Γ := Γ) s).size ≤ 19 := by
-  revert hsmp s
-  rcases I with ⟨_, _, _, _, _, _, _, _, smp⟩
-  intro hsmp
-  dsimp only at hsmp ⊢
-  cases hsmp
-  intro s
+  cases I
+  dsimp only at hsmp
+  subst hsmp
   exact mapSamp_size_le A s
 
 @[expose] def TagLift.QuerySizeLe {ι : Type} {T : OracleSpec ι}
-    {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) : Prop :=
+    {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T} (tl : TagLift I A) : Prop :=
   ∀ {Γ : List (Ty pqAtomicSig)} (g : I.Tag) (e : Expr pqAtomicOps Γ (embedTy (I.dom g))),
     (tl.mapQuery g e).size ≤ e.size + 9
 
 private theorem mapKeyIndPrimTag_size_le {ι : Type} {T : OracleSpec ι} {A : AtomicIface T}
     {Γ : List (Ty pqAtomicSig)}
-    (inj : ∀ (t : PTag),
-      Expr pqAtomicOps Γ (t.dom (ℓ := 0) (Pt := Empty)) →
+    (inj : ∀ (t : PTag), Expr pqAtomicOps Γ (t.dom (ℓ := 0) (Pt := Empty)) →
       Comp pqAtomicOps A.toIface Γ (t.cod (ℓ := 0) (Pt := Empty)))
     (hinj : ∀ t e', (inj t e').size = e'.size + 1)
     (g : SignalPqxdh.LegacyCosted.PTag) (e : Expr pqAtomicOps Γ (embedTy g.dom)) :
     (mapKeyIndPrimTag inj g e).size ≤ e.size + 9 := by
-  cases g <;>
-    simp only [mapKeyIndPrimTag, hinj, Comp.size, Expr.size, aop, pqAtomicOps, atomicPureOps,
-      AtomicPureOp.opSize, List.length_nil] <;>
-    omega
+  cases g <;> simp only [mapKeyIndPrimTag, hinj, Comp.size, Expr.size, aop, pqAtomicOps, atomicPureOps,
+    AtomicPureOp.opSize, List.length_nil] <;> omega
 
 private theorem mapAuthPrimQuery_size_le {ι : Type} {T : OracleSpec ι} {A : AtomicIface T}
     {Γ : List (Ty pqAtomicSig)}
-    (inj : ∀ (t : SignalPqxdh.Costed.AuthPTag),
-      Expr pqAtomicOps Γ t.dom → Comp pqAtomicOps A.toIface Γ t.cod)
+    (inj : ∀ (t : SignalPqxdh.Costed.AuthPTag), Expr pqAtomicOps Γ t.dom → Comp pqAtomicOps A.toIface Γ t.cod)
     (hinj : ∀ t e', (inj t e').size = e'.size + 1)
     (g : SignalPqxdh.LegacyCosted.PTag) (e : Expr pqAtomicOps Γ (embedTy g.dom)) :
     (mapAuthPrimQuery inj g e).size ≤ e.size + 9 := by
   cases g <;> simp only [mapAuthPrimQuery, hinj] <;> omega
 
-theorem tlPrimKeyInd_sizeLe : tlPrimKeyInd.QuerySizeLe := fun g e =>
-  mapKeyIndPrimTag_size_le _ (fun _ _ => rfl) g e
-
-theorem tlSigDdhKeyInd_sizeLe : tlSigDdhKeyInd.QuerySizeLe := by
-  intro Γ g e
-  rcases g with t | (m | u)
+theorem tlPrimKeyInd_sizeLe : tlPrimKeyInd.QuerySizeLe :=
+    fun g e => mapKeyIndPrimTag_size_le _ (fun _ _ => rfl) g e
+theorem tlSigDdhKeyInd_sizeLe : tlSigDdhKeyInd.QuerySizeLe := fun g e => by
+  rcases g with t | (_ | _)
   · dsimp only [tlSigDdhKeyInd]
-    exact mapKeyIndPrimTag_size_le _ (fun _ _ => rfl) t e
-  · exact Nat.add_le_add_left (by decide : 1 ≤ 9) e.size
-  · exact Nat.add_le_add_left (by decide : 1 ≤ 9) e.size
-
-theorem tlEufCmaKeyInd_sizeLe : tlEufCmaKeyInd.QuerySizeLe := by
-  intro Γ g e
-  rcases g with t | m
+    refine mapKeyIndPrimTag_size_le (A := aiSigDdh) _ (fun _ _ => ?_) t e
+    rfl
+  · exact Nat.add_le_add_left (by decide) e.size
+  · exact Nat.add_le_add_left (by decide) e.size
+theorem tlEufCmaKeyInd_sizeLe : tlEufCmaKeyInd.QuerySizeLe := fun g e => by
+  rcases g with t | _
   · dsimp only [tlEufCmaKeyInd]
-    exact mapKeyIndPrimTag_size_le _ (fun _ _ => rfl) t e
-  · exact Nat.add_le_add_left (by decide : 1 ≤ 9) e.size
-
-theorem tlGapDhKeyInd_sizeLe : tlGapDhKeyInd.QuerySizeLe := by
-  intro Γ g e
-  rcases g with t | u
+    refine mapKeyIndPrimTag_size_le (A := aiEufCma) _ (fun _ _ => ?_) t e
+    rfl
+  · exact Nat.add_le_add_left (by decide) e.size
+theorem tlGapDhKeyInd_sizeLe : tlGapDhKeyInd.QuerySizeLe := fun g e => by
+  rcases g with t | _
   · dsimp only [tlGapDhKeyInd]
-    exact mapKeyIndPrimTag_size_le _ (fun _ _ => rfl) t e
-  · exact Nat.add_le_add_left (by decide : 1 ≤ 9) e.size
-
-theorem tlAuthPrim_sizeLe : tlAuthPrim.QuerySizeLe := fun g e =>
-  mapAuthPrimQuery_size_le _ (fun _ _ => rfl) g e
-
-theorem tlAuthEufCma_sizeLe : tlAuthEufCma.QuerySizeLe := by
-  intro Γ g e
-  rcases g with t | m
+    refine mapKeyIndPrimTag_size_le (A := aiGapDh) _ (fun _ _ => ?_) t e
+    rfl
+  · exact Nat.add_le_add_left (by decide) e.size
+theorem tlAuthPrim_sizeLe : tlAuthPrim.QuerySizeLe := fun g e => mapAuthPrimQuery_size_le _ (fun _ _ => rfl) g e
+theorem tlAuthEufCma_sizeLe : tlAuthEufCma.QuerySizeLe := fun g e => by
+  rcases g with t | _
   · dsimp only [tlAuthEufCma]
-    exact mapAuthPrimQuery_size_le _ (fun _ _ => rfl) t e
-  · exact Nat.add_le_add_left (by decide : 1 ≤ 9) e.size
-
-theorem tlAuthSigDdh_sizeLe : tlAuthSigDdh.QuerySizeLe := by
-  intro Γ g e
-  rcases g with t | (m | u)
+    refine mapAuthPrimQuery_size_le (A := aiAuthEufCma) _ (fun _ _ => ?_) t e
+    rfl
+  · exact Nat.add_le_add_left (by decide) e.size
+theorem tlAuthSigDdh_sizeLe : tlAuthSigDdh.QuerySizeLe := fun g e => by
+  rcases g with t | (_ | _)
   · dsimp only [tlAuthSigDdh]
-    exact mapAuthPrimQuery_size_le _ (fun _ _ => rfl) t e
-  · exact Nat.add_le_add_left (by decide : 1 ≤ 9) e.size
-  · exact Nat.add_le_add_left (by decide : 1 ≤ 9) e.size
-
-theorem tlAuthGapDh_sizeLe : tlAuthGapDh.QuerySizeLe := by
-  intro Γ g e
-  rcases g with t | u
+    refine mapAuthPrimQuery_size_le (A := aiAuthSigDdh) _ (fun _ _ => ?_) t e
+    rfl
+  · exact Nat.add_le_add_left (by decide) e.size
+  · exact Nat.add_le_add_left (by decide) e.size
+theorem tlAuthGapDh_sizeLe : tlAuthGapDh.QuerySizeLe := fun g e => by
+  rcases g with t | _
   · dsimp only [tlAuthGapDh]
-    exact mapAuthPrimQuery_size_le _ (fun _ _ => rfl) t e
-  · exact Nat.add_le_add_left (by decide : 1 ≤ 9) e.size
-
-theorem tlPrfMk_sizeLe : tlPrfMk.QuerySizeLe := by
-  intro Γ g e
-  rcases g with t | s
+    refine mapAuthPrimQuery_size_le (A := aiAuthGapDh) _ (fun _ _ => ?_) t e
+    rfl
+  · exact Nat.add_le_add_left (by decide) e.size
+theorem tlPrfMk_sizeLe : tlPrfMk.QuerySizeLe := fun g e => by
+  rcases g with t | _
   · dsimp only [tlPrfMk]
-    exact mapAuthPrimQuery_size_le _ (fun _ _ => rfl) t e
-  · exact Nat.add_le_add_left (by decide : 1 ≤ 9) e.size
-
-theorem tlPrfHmac_sizeLe : tlPrfHmac.QuerySizeLe := by
-  intro Γ g e
-  rcases g with t | m
+    refine mapAuthPrimQuery_size_le (A := aiPrfMk) _ (fun _ _ => ?_) t e
+    rfl
+  · exact Nat.add_le_add_left (by decide) e.size
+theorem tlPrfHmac_sizeLe : tlPrfHmac.QuerySizeLe := fun g e => by
+  rcases g with t | _
   · dsimp only [tlPrfHmac]
-    exact mapAuthPrimQuery_size_le _ (fun _ _ => rfl) t e
-  · exact Nat.add_le_add_left (by decide : 1 ≤ 9) e.size
+    refine mapAuthPrimQuery_size_le (A := aiPrfHmac) _ (fun _ _ => ?_) t e
+    rfl
+  · exact Nat.add_le_add_left (by decide) e.size
 
 @[expose] def compLitSize {ι : Type} {T : OracleSpec ι} {I : Iface SignalPqxdh.LegacyCosted.pqSig T} :
     {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)} → {t : Ty SignalPqxdh.LegacyCosted.pqSig} →
@@ -3741,8 +2820,7 @@ theorem tlPrfHmac_sizeLe : tlPrfHmac.QuerySizeLe := by
   | _, _, .ret e | _, _, .query _ e => exprLitSize e
   | _, _, .sample _ _ => 0
   | _, _, .bind c k => compLitSize c + compLitSize k
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d =>
-    exprLitSize b + compLitSize c + compLitSize d
+  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => exprLitSize b + compLitSize c + compLitSize d
   | _, _, .iter _ e body | _, _, .findM _ e body | _, _, .anyM _ e body | _, _, .mapM _ e body =>
     exprLitSize e + compLitSize body
   | _, _, .consumeFirstM _ l p mk => exprLitSize l + compLitSize p + exprLitSize mk
@@ -3763,183 +2841,130 @@ theorem tlPrfHmac_sizeLe : tlPrfHmac.QuerySizeLe := by
 
 theorem mapComp_size_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (htl : tl.QuerySizeLe) :
-    ∀ {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)} {t : Ty SignalPqxdh.LegacyCosted.pqSig}
-      (c : Comp SignalPqxdh.LegacyCosted.pqxdhOps I Γ t),
-      (mapComp tl c).size ≤ 10 * c.size + compLitSize c
-  | _, _, .ret e => by
-    simp only [mapComp, Comp.size, compLitSize, mapExpr_size]; omega
-  | _, _, .bind c k => by
-    have ihc := mapComp_size_le tl htl c
-    have ihk := mapComp_size_le tl htl k
-    simp only [mapComp, Comp.size, compLitSize]; omega
-  | _, _, .ite b c d => by
-    have ihc := mapComp_size_le tl htl c
-    have ihd := mapComp_size_le tl htl d
-    simp only [mapComp, Comp.size, compLitSize, mapExpr_size]; omega
-  | _, _, .caseOpt b c d => by
-    have ihc := mapComp_size_le tl htl c
-    have ihd := mapComp_size_le tl htl d
-    simp only [mapComp, Comp.size, compLitSize, mapExpr_size]; omega
-  | _, _, .caseSum b c d => by
-    have ihc := mapComp_size_le tl htl c
-    have ihd := mapComp_size_le tl htl d
-    simp only [mapComp, Comp.size, compLitSize, mapExpr_size]; omega
-  | Γ', _, .sample s e => by
-    have he := one_le_expr_size e
-    have hs := mapSampH_size_le A tl.hsmp (Γ := embedCtx Γ') s
-    simp only [mapComp, mapSampCast, Comp.size, compLitSize]; omega
-  | _, _, .query g e => by
-    have he := one_le_expr_size e
+    (tl : TagLift I A) (htl : tl.QuerySizeLe) {Γ : List (Ty SignalPqxdh.LegacyCosted.pqSig)}
+    {t : Ty SignalPqxdh.LegacyCosted.pqSig} (c : Comp SignalPqxdh.LegacyCosted.pqxdhOps I Γ t) :
+    (mapComp tl c).size ≤ 10 * c.size + compLitSize c := by
+  induction c with
+  | @sample Γ' s e =>
+    have := one_le_expr_size e
+    have := mapSampH_size_le A tl.hsmp (Γ := embedCtx Γ') s
+    simp only [mapComp, mapSampCast, Comp.size, compLitSize]
+    omega
+  | query g e =>
+    have := one_le_expr_size e
     have hq := htl g (mapExpr e)
     rw [mapExpr_size] at hq
-    simp only [mapComp, Comp.size, compLitSize]; omega
-  | _, _, .iter n e body => by
-    have ih := mapComp_size_le tl htl body
-    simp only [mapComp, Comp.size, compLitSize, mapExpr_size]; omega
-  | _, _, .findM K l p => by
-    have ih := mapComp_size_le tl htl p
-    simp only [mapComp, Comp.size, compLitSize, mapExpr_size]; omega
-  | _, _, .anyM K l p => by
-    have ih := mapComp_size_le tl htl p
-    simp only [mapComp, Comp.size, compLitSize, mapExpr_size]; omega
-  | _, _, .mapM K l p => by
-    have ih := mapComp_size_le tl htl p
-    simp only [mapComp, Comp.size, compLitSize, mapExpr_size]; omega
-  | _, _, .consumeFirstM K l p mk => by
-    have ih := mapComp_size_le tl htl p
-    simp only [mapComp, Comp.size, compLitSize, mapExpr_size]; omega
-  | _, _, .foldM K l z f => by
-    have ih := mapComp_size_le tl htl f
-    simp only [mapComp, Comp.size, compLitSize, mapExpr_size]; omega
+    simp only [mapComp, Comp.size, compLitSize]
+    omega
+  | _ =>
+      simp only [mapComp, Comp.size, compLitSize, mapExpr_size] at *
+      omega
 
 theorem finKeyIndQToNatExpr_v1_size_le (S : SignalPqxdh.Setup) {σ' : Ty pqAtomicSig} :
     (finKeyIndQToNatExpr S (Γ := [σ', (pqKeyIndCodec S).Q]) .v1).size ≤ 400 := by
   simp only [finKeyIndQToNatExpr, finSidToNatExpr, Expr.size, aop, pqAtomicOps, atomicPureOps,
-    AtomicPureOp.opSize, Expr.v0, Expr.v1]
-  omega
+    AtomicPureOp.opSize, Expr.v0, Expr.v1]; omega
 
 theorem liftKeyIndHandle_size_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (htl : tl.QuerySizeLe) (S : SignalPqxdh.Setup)
-    {σ outH : Ty SignalPqxdh.LegacyCosted.pqSig}
-    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I
-      [σ, (SignalPqxdh.LegacyCosted.keyIndCodec S).Q] outH) :
+    (tl : TagLift I A) (htl : tl.QuerySizeLe) (S : SignalPqxdh.Setup) {σ outH : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (h : Comp SignalPqxdh.LegacyCosted.pqxdhOps I [σ, (SignalPqxdh.LegacyCosted.keyIndCodec S).Q] outH) :
     (liftKeyIndHandle tl S h).size ≤ 10 * h.size + compLitSize h + 402 := by
-  have hq := finKeyIndQToNatExpr_v1_size_le S (σ' := embedTy σ)
-  have hm := mapComp_size_le tl htl h
+  have := finKeyIndQToNatExpr_v1_size_le S (σ' := embedTy σ)
+  have := mapComp_size_le tl htl h
   simp only [liftKeyIndHandle, Comp.size, compRename_size]
   omega
 
 theorem liftKeyInd1Stage_size_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (htl : tl.QuerySizeLe) (S : SignalPqxdh.Setup)
-    {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (tl : TagLift I A) (htl : tl.QuerySizeLe) (S : SignalPqxdh.Setup) {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : CostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.keyIndSpec S)
       (SignalPqxdh.LegacyCosted.keyIndCodec S) rIn .unit .bool out) :
     (liftKeyInd1Stage tl S R).size ≤ 10 * R.size + red1LitSize R + 402 := by
-  have hI : (liftKeyInd1Stage tl S R).init.size ≤ 10 * R.init.size + compLitSize R.init :=
-    mapComp_size_le tl htl R.init
-  have hH : (liftKeyInd1Stage tl S R).handle.size ≤
-      10 * R.handle.size + compLitSize R.handle + 402 :=
-    liftKeyIndHandle_size_le tl htl S R.handle
-  have hF : (liftKeyInd1Stage tl S R).finish.size ≤ 10 * R.finish.size + compLitSize R.finish :=
-    mapComp_size_le tl htl R.finish
-  unfold CostedReduction.size red1LitSize
+  have h1 := mapComp_size_le tl htl R.init
+  have h2 := liftKeyIndHandle_size_le tl htl S R.handle
+  have h3 := mapComp_size_le tl htl R.finish
+  change (mapComp tl R.init).size + (liftKeyIndHandle tl S R.handle).size + (mapComp tl R.finish).size ≤
+    10 * (R.init.size + R.handle.size + R.finish.size) +
+        (compLitSize R.init + compLitSize R.handle + compLitSize R.finish) + 402
   omega
 
 theorem liftKeyInd2Stage_size_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (htl : tl.QuerySizeLe) (S : SignalPqxdh.Setup)
-    {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (tl : TagLift I A) (htl : tl.QuerySizeLe) (S : SignalPqxdh.Setup) {rIn ch rIn2 out : Ty
+        SignalPqxdh.LegacyCosted.pqSig}
     (R : TwoStageCostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.keyIndSpec S)
       (SignalPqxdh.LegacyCosted.keyIndCodec S) rIn .unit .bool ch rIn2 out) :
     (liftKeyInd2Stage tl S R).size ≤ 10 * R.size + red2LitSize R + 804 := by
-  have hI : (liftKeyInd2Stage tl S R).init.size ≤ 10 * R.init.size + compLitSize R.init :=
-    mapComp_size_le tl htl R.init
-  have hPre : (liftKeyInd2Stage tl S R).handlePre.size ≤
-      10 * R.handlePre.size + compLitSize R.handlePre + 402 :=
-    liftKeyIndHandle_size_le tl htl S R.handlePre
-  have hD : (liftKeyInd2Stage tl S R).chDone.size ≤ 10 * R.chDone.size + compLitSize R.chDone :=
-    mapComp_size_le tl htl R.chDone
-  have hR : (liftKeyInd2Stage tl S R).resume.size ≤ 10 * R.resume.size + compLitSize R.resume :=
-    mapComp_size_le tl htl R.resume
-  have hPost : (liftKeyInd2Stage tl S R).handlePost.size ≤
-      10 * R.handlePost.size + compLitSize R.handlePost + 402 :=
-    liftKeyIndHandle_size_le tl htl S R.handlePost
-  have hF : (liftKeyInd2Stage tl S R).finish.size ≤ 10 * R.finish.size + compLitSize R.finish :=
-    mapComp_size_le tl htl R.finish
-  unfold TwoStageCostedReduction.size red2LitSize
+  have h1 := mapComp_size_le tl htl R.init
+  have h2 := liftKeyIndHandle_size_le tl htl S R.handlePre
+  have h3 := mapComp_size_le tl htl R.chDone
+  have h4 := mapComp_size_le tl htl R.resume
+  have h5 := liftKeyIndHandle_size_le tl htl S R.handlePost
+  have h6 := mapComp_size_le tl htl R.finish
+  change (mapComp tl R.init).size + (liftKeyIndHandle tl S R.handlePre).size + (mapComp tl R.chDone).size +
+      (mapComp tl R.resume).size + (liftKeyIndHandle tl S R.handlePost).size + (mapComp tl R.finish).size ≤
+    10 * (R.init.size + R.handlePre.size + R.chDone.size + R.resume.size + R.handlePost.size + R.finish.size) +
+      (compLitSize R.init + compLitSize R.handlePre + compLitSize R.chDone +
+        compLitSize R.resume + compLitSize R.handlePost + compLitSize R.finish) + 804
   omega
 
 theorem liftAuth1Stage_size_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (htl : tl.QuerySizeLe) (S : SignalPqxdh.Setup)
-    {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (tl : TagLift I A) (htl : tl.QuerySizeLe) (S : SignalPqxdh.Setup) {rIn out : Ty SignalPqxdh.LegacyCosted.pqSig}
     (R : CostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.authSpec S)
       (SignalPqxdh.LegacyCosted.authCodec S) rIn .unit .bool out) :
     (liftAuth1Stage tl S R).size ≤ 10 * R.size + red1LitSize R := by
-  have hI : (liftAuth1Stage tl S R).init.size ≤ 10 * R.init.size + compLitSize R.init :=
-    mapComp_size_le tl htl R.init
-  have hH : (liftAuth1Stage tl S R).handle.size ≤ 10 * R.handle.size + compLitSize R.handle :=
-    mapComp_size_le tl htl R.handle
-  have hF : (liftAuth1Stage tl S R).finish.size ≤ 10 * R.finish.size + compLitSize R.finish :=
-    mapComp_size_le tl htl R.finish
-  unfold CostedReduction.size red1LitSize
+  have h1 := mapComp_size_le tl htl R.init
+  have h2 := mapComp_size_le tl htl R.handle
+  have h3 := mapComp_size_le tl htl R.finish
+  change (mapComp tl R.init).size + (mapComp tl R.handle).size + (mapComp tl R.finish).size ≤
+    10 * (R.init.size + R.handle.size + R.finish.size) +
+        (compLitSize R.init + compLitSize R.handle + compLitSize R.finish)
   omega
 
 theorem liftAuth2Stage_size_le {ι : Type} {T : OracleSpec ι}
     {I : Iface SignalPqxdh.LegacyCosted.pqSig T} {A : AtomicIface T}
-    (tl : TagLift I A) (htl : tl.QuerySizeLe) (S : SignalPqxdh.Setup)
-    {rIn ch rIn2 out : Ty SignalPqxdh.LegacyCosted.pqSig}
+    (tl : TagLift I A) (htl : tl.QuerySizeLe) (S : SignalPqxdh.Setup) {rIn ch rIn2 out : Ty
+        SignalPqxdh.LegacyCosted.pqSig}
     (R : TwoStageCostedReduction SignalPqxdh.LegacyCosted.pqxdhOps I (SignalPqxdh.authSpec S)
       (SignalPqxdh.LegacyCosted.authCodec S) rIn .unit .bool ch rIn2 out) :
     (liftAuth2Stage tl S R).size ≤ 10 * R.size + red2LitSize R := by
-  have hI : (liftAuth2Stage tl S R).init.size ≤ 10 * R.init.size + compLitSize R.init :=
-    mapComp_size_le tl htl R.init
-  have hPre : (liftAuth2Stage tl S R).handlePre.size ≤
-      10 * R.handlePre.size + compLitSize R.handlePre :=
-    mapComp_size_le tl htl R.handlePre
-  have hD : (liftAuth2Stage tl S R).chDone.size ≤ 10 * R.chDone.size + compLitSize R.chDone :=
-    mapComp_size_le tl htl R.chDone
-  have hR : (liftAuth2Stage tl S R).resume.size ≤ 10 * R.resume.size + compLitSize R.resume :=
-    mapComp_size_le tl htl R.resume
-  have hPost : (liftAuth2Stage tl S R).handlePost.size ≤
-      10 * R.handlePost.size + compLitSize R.handlePost :=
-    mapComp_size_le tl htl R.handlePost
-  have hF : (liftAuth2Stage tl S R).finish.size ≤ 10 * R.finish.size + compLitSize R.finish :=
-    mapComp_size_le tl htl R.finish
-  unfold TwoStageCostedReduction.size red2LitSize
+  have h1 := mapComp_size_le tl htl R.init
+  have h2 := mapComp_size_le tl htl R.handlePre
+  have h3 := mapComp_size_le tl htl R.chDone
+  have h4 := mapComp_size_le tl htl R.resume
+  have h5 := mapComp_size_le tl htl R.handlePost
+  have h6 := mapComp_size_le tl htl R.finish
+  change (mapComp tl R.init).size + (mapComp tl R.handlePre).size + (mapComp tl R.chDone).size +
+      (mapComp tl R.resume).size + (mapComp tl R.handlePost).size + (mapComp tl R.finish).size ≤
+    10 * (R.init.size + R.handlePre.size + R.chDone.size + R.resume.size + R.handlePost.size + R.finish.size) +
+      (compLitSize R.init + compLitSize R.handlePre + compLitSize R.chDone +
+        compLitSize R.resume + compLitSize R.handlePost + compLitSize R.finish)
   omega
 
 theorem param_le_stepCostBudget (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget) :
     2 * b.q_total + 2 * min b.q_total S.N_dh + 2 * min b.q_total S.N_sess_tot +
-      Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot + 1 ≤
-      SignalPqxdh.Security.stepCostBudget S b := by
+      Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot + 1 ≤ SignalPqxdh.Security.stepCostBudget S b := by
   refine le_trans ?_ (_root_.SignalPqxdh.Security.le_stepCostBudget_of_lead_le
     _root_.SignalPqxdh.Security.two_pow_16_le_stepCostLead _ _)
-  have h0 : 2 * b.q_total + 1 ≤ 2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) := by nlinarith
-  have h1 : 2 * (min b.q_total S.N_dh + min b.q_total S.N_sess_tot) ≤
-      2 ^ 15 * (b.q_total + 1) * (min b.q_total S.N_dh + min b.q_total S.N_sess_tot) :=
-    Nat.mul_le_mul_right _ (by omega)
-  have h2 : 1 * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) ≤
-      2 ^ 10 * (b.q_total + 1) * (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) :=
-    Nat.mul_le_mul_right _ (by omega)
+  have : 2 * b.q_total + 1 ≤ 2 ^ 16 * (b.q_total + 1) * (b.q_total + 1) := by nlinarith
+  have := Nat.mul_le_mul_right (min b.q_total S.N_dh + min b.q_total S.N_sess_tot) (show 2 ≤ 2 ^ 15 *
+      (b.q_total + 1) by omega)
+  have := Nat.mul_le_mul_right (Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot) (show 1 ≤ 2 ^ 10 *
+      (b.q_total + 1) by omega)
   omega
 
 theorem bits_le_bits_stepCostBudget {k : ℕ} (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget)
     (hk : k ≤ 2 * b.q_total + 2 * min b.q_total S.N_dh + 2 * min b.q_total S.N_sess_tot +
       Nat.log 2 S.N_dh + Nat.log 2 S.N_sess_tot + 1) :
     bits k ≤ bits (SignalPqxdh.Security.stepCostBudget S b) :=
-  Computational.Proofs.ReductionDsl.SizeBudgetBridge.bits_mono
-    (le_trans hk (param_le_stepCostBudget S b))
+  Computational.Proofs.ReductionDsl.SizeBudgetBridge.bits_mono (le_trans hk (param_le_stepCostBudget S b))
 
 theorem atomicSize_le_budget {sz C₀ C₁ : ℕ} (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget)
     (h₀ : C₀ ≤ 2 ^ 22) (h₁ : C₁ ≤ 2 ^ 11)
     (hSz : sz ≤ C₀ + C₁ * bits (SignalPqxdh.Security.stepCostBudget S b)) :
-    sz ≤ _root_.ReductionDsl.reductionSizeBudget +
-      2 ^ 12 * bits (SignalPqxdh.Security.stepCostBudget S b) :=
+    sz ≤ _root_.ReductionDsl.reductionSizeBudget + 2 ^ 12 * bits (SignalPqxdh.Security.stepCostBudget S b) :=
   Computational.Proofs.ReductionDsl.SizeBudgetBridge.size_le_budget_of_log_cost h₀ h₁ hSz
 
 end Computational.Proofs.SignalPqxdh.AtomicLift
-

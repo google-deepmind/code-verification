@@ -15,6 +15,8 @@ import DY.Meta.CombineMacro
 /-!
 # Concrete Composed Protocol Instances
 
+**Trusted: definitions used by the statement.**
+
 Concrete 12-theory term algebra (`HasExecBytes`) and 7-entry trace (`HasExecTrace`) instances for
 `DY.Libsignal.Composed`.
 -/
@@ -37,7 +39,7 @@ namespace DY.Libsignal.Composed
   Spqr,
   TrWire,
 
-instance: HasExecBytes where
+instance : HasExecBytes where
 
 end DY.Libsignal.Composed
 
@@ -58,6 +60,6 @@ from
   PersistentLocalState.CompromisableState TRState,
   PersistentLocalState.CompromisableState PQXDHState,
 
-instance: HasExecTrace where
+instance : HasExecTrace where
 
 end DY.Libsignal.Composed

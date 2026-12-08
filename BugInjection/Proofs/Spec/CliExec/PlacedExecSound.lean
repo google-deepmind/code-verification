@@ -16,6 +16,7 @@ public import BugInjection.Proofs.Spec.CliExec.RadixMemAux
 public import BugInjection.Proofs.Spec.CliExec.RadixMem
 public import BugInjection.Proofs.Spec.CliExec.FastState
 public import BugInjection.Proofs.Spec.CliExec.PlacedExecCore
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Spec.CliExec.SyscallSoundnessPlaced
 
 /-!
@@ -31,23 +32,25 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Proofs.CliExec.PlacedExecSound
 
-open Arm64 (CpuProgram Instr LinuxVmMeta Mem Memory Perm Program State Step Steps)
-open Arm64.Process (ElfImage ProcessExitsWith ProcessOutcome ProcessPartialRunsTo
-  ProcessRunsTo ProcessTerminatedOutcome ProcessTerminates)
+open Arm64 (CpuProgram Effect Instr LinuxVmMeta Mem Memory Perm Program State Step StepReachesTrace Steps)
+open Arm64.Process (ElfImage ProcessExitsWith ProcessOutcome
+  ProcessRunsTo ProcessTerminatedOutcome)
 open CryptoVerification.SignalSession (CliRunsTo Inputs Outcome OutcomeMatchesProcess
   cliProcessInputs cliRun filesOf)
 open Symbolic.BugInjection.Proofs.CliExec.RadixMemAux (BinTree Line64 btGet rawCellAt)
 open Symbolic.BugInjection.Proofs.CliExec.FastState (FastState)
 open Symbolic.BugInjection.Proofs.CliExec.PlacedExecCore (FastProgPlaced FastReachablePlaced
-  FastReachablePlacedCore checkFastAborted checkFastAborted_sound checkFastExited
-  checkFastExited0 checkFastExited0_sound checkFastExited_sound decodeStepFromLinePlaced
-  fastEvalInstPlaced fastRunPow2PlacedCore fastRunStepsPlacedCore fastStepPlacedCore
-  isExitedWith isSignaledWith lookupStepEntryPlaced)
+  FastReachablePlacedCore checkFastAborted checkFastExited checkFastExited0
+  decodeStepFromLinePlaced fastEvalInstPlaced fastRunPow2PlacedCore fastRunStepsPlacedCore
+  fastStepPlacedCore isExitedWith isSignaledWith lookupStepEntryPlaced)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (checkFastAborted_sound
+  checkFastExited0_sound checkFastExited_sound)
 open Symbolic.BugInjection.Proofs.CliExec.SyscallSoundnessPlaced (EvalSoundPlaced
   fastEvalInstPlaced_sound)
 
 export Symbolic.BugInjection.Proofs.CliExec.PlacedExecCore (isExitedWith isSignaledWith
-  checkFastExited checkFastExited0 checkFastAborted
+  checkFastExited checkFastExited0 checkFastAborted)
+export Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (
   checkFastExited_sound checkFastExited0_sound checkFastAborted_sound)
 export Symbolic.BugInjection.Proofs.CliExec.SyscallSoundnessPlaced (EvalSoundPlaced
   fastEvalInstPlaced_sound)
@@ -64,8 +67,6 @@ def FastProgSoundPlaced (fp : FastProgPlaced) (m0 : Memory) : Prop :=
     | .unmapped => True
 
 private theorem pureMem_svc : Program.pureMem.svc = Arm64.Syscall.standard := rfl
-
-private theorem pureMem_externAt_none (pc : BitVec 64) : Program.pureMem.externAt? pc = none := rfl
 
 theorem keepsFrozen_refl (m : Memory) : m.KeepsFrozen m :=
   fun _ _ => ⟨rfl, rfl, rfl⟩
@@ -205,10 +206,54 @@ theorem decodeStepFromLinePlaced_fetchMem
     simp only [Mem.canExec, Mem.allPerm, hex0, Bool.true_and, ha2, hex1, ha3, hex2, hex3]
   have hread32 : m.read32 pc = b3 ++ b2 ++ b1 ++ b0 := by
     simp only [Mem.read32, hrd0, hrd1, hrd2, hrd3]
-  simp only [CpuProgram.fetchMem, pureMem_externAt_none, Option.isSome_none, Bool.false_eq_true,
-    ↓reduceIte, hmod4, ne_eq, not_true_eq_false, hcanExec, Bool.not_true, hread32, hdecode]
+  simp only [CpuProgram.fetchMem, hmod4, ne_eq, not_true_eq_false, Bool.false_eq_true, ↓reduceIte,
+    hcanExec, Bool.not_true, hread32, hdecode]
 
-/-- Single-step soundness of `fastStepPlacedCore` under `Program.pureMem`. -/
+/-- Single deterministic transition: `Step prog s s'` and `s'` is the unique `Step prog` successor. -/
+def StepDet (prog : Program) (s s' : State) : Prop :=
+  Step prog s s' ∧ ∀ s'', Step prog s s'' → s'' = s'
+
+/-- Reflexive-transitive closure of deterministic transitions `StepDet`. -/
+inductive StepsDet (prog : Program) : State → State → Prop where
+  | refl (s : State) : StepsDet prog s s
+  | step {s1 s2 s3 : State} (h1 : StepDet prog s1 s2) (h2 : StepsDet prog s2 s3) :
+      StepsDet prog s1 s3
+
+theorem StepsDet.trans {prog : Program} {s1 s2 s3 : State}
+    (h1 : StepsDet prog s1 s2) (h2 : StepsDet prog s2 s3) : StepsDet prog s1 s3 := by
+  induction h1 with
+  | refl _ => exact h2
+  | step hs _ ih => exact .step hs (ih h2)
+
+theorem StepsDet.to_steps {prog : Program} {s1 s2 : State}
+    (h : StepsDet prog s1 s2) : Steps prog s1 s2 := by
+  induction h with
+  | refl s => exact .refl s
+  | step hs _ ih => exact .step hs.1 ih
+
+theorem stepDet_of_instStepDet {prog : Program} {inst : Instr} {s s' : State}
+    (h_run : s.status = .Running)
+    (h_fetch : prog.fetchMem s.mem s.pc = some inst)
+    (hinst : FastEvalScalar.InstStepDet prog inst s s') :
+    StepDet prog s s' := by
+  unfold FastEvalScalar.InstStepDet at hinst
+  by_cases hsvc : inst = .system false 0#16
+  · subst hsvc
+    simp only [↓reduceIte] at hinst
+    refine ⟨Step.exec_svc h_run h_fetch ((hinst s').mpr rfl), fun s'' hs'' => ?_⟩
+    cases hs'' with
+    | exec _ hf' hne => rw [h_fetch] at hf'; injection hf' with hi; exact absurd hi.symm hne
+    | exec_svc _ _ hrel => exact (hinst s'').mp hrel
+    | halt_unmapped _ hf' => rw [h_fetch] at hf'; cases hf'
+  · simp only [hsvc, ↓reduceIte] at hinst
+    subst hinst
+    refine ⟨Step.exec h_run h_fetch hsvc, fun s'' hs'' => ?_⟩
+    cases hs'' with
+    | exec _ hf' _ => rw [h_fetch] at hf'; injection hf' with hi; subst hi; rfl
+    | exec_svc _ hf' _ => rw [h_fetch] at hf'; injection hf' with hi; exact absurd hi hsvc
+    | halt_unmapped _ hf' => rw [h_fetch] at hf'; cases hf'
+
+/-- Single-step deterministic soundness of `fastStepPlacedCore` under `Program.pureMem`. -/
 theorem fastStepPlacedCore_sound
     {evalF : Instr → FastState → Option FastState}
     {fp : FastProgPlaced} {m0 : Memory} {fs fs' : FastState} {s : State}
@@ -218,7 +263,7 @@ theorem fastStepPlacedCore_sound
     (hkf : m0.KeepsFrozen s.mem)
     (hstep : fastStepPlacedCore evalF fp fs = some fs') :
     ∃ s' : State,
-      Step Program.pureMem s s' ∧
+      StepDet Program.pureMem s s' ∧
       fs'.Agrees s' ∧
       m0.KeepsFrozen s'.mem := by
   unfold fastStepPlacedCore at hstep
@@ -239,17 +284,11 @@ theorem fastStepPlacedCore_sound
         nomatch hstep
       | instr inst =>
         rw [hget] at hstep hspec
-        obtain ⟨hag', hkf_step⟩ := heval pureMem_svc hag hstep
-        exact ⟨Program.pureMem.evalInst inst s, Step.exec h_run hspec, hag',
+        obtain ⟨s', hinst, hag', hkf_step⟩ := heval pureMem_svc hag hstep
+        exact ⟨s', stepDet_of_instStepDet h_run hspec hinst, hag',
           keepsFrozen_trans hkf hkf_step⟩
     · nomatch hstep
   all_goals nomatch hstep
-
-private theorem steps_trans_placed {prog : Program} {s1 s2 s3 : State}
-    (h1 : Steps prog s1 s2) (h2 : Steps prog s2 s3) : Steps prog s1 s3 := by
-  induction h1 with
-  | refl _ => exact h2
-  | step hs _ ih => exact .step hs (ih h2)
 
 theorem fastRunStepsPlacedCore_sound
     {evalF : Instr → FastState → Option FastState}
@@ -260,7 +299,7 @@ theorem fastRunStepsPlacedCore_sound
     (hkf : m0.KeepsFrozen s.mem)
     (hrun : fastRunStepsPlacedCore evalF fuel fp fs = some fsf) :
     ∃ sf : State,
-      Steps Program.pureMem s sf ∧
+      StepsDet Program.pureMem s sf ∧
       fsf.Agrees sf ∧
       m0.KeepsFrozen sf.mem := by
   induction fuel generalizing fs s with
@@ -291,7 +330,7 @@ theorem fastRunPow2PlacedCore_sound
     (hkf : m0.KeepsFrozen s.mem)
     (hrun : fastRunPow2PlacedCore evalF fp k fs = some fsf) :
     ∃ sf : State,
-      Steps Program.pureMem s sf ∧
+      StepsDet Program.pureMem s sf ∧
       fsf.Agrees sf ∧
       m0.KeepsFrozen sf.mem := by
   induction k generalizing fs fsf s with
@@ -313,13 +352,13 @@ theorem fastRunPow2PlacedCore_sound
         rw [hmid] at hrun
         obtain ⟨s', hst1, hag', hkf'⟩ := ih hag hkf hmid
         obtain ⟨sf, hst2, hagf, hkff⟩ := ih hag' hkf' hrun
-        exact ⟨sf, steps_trans_placed hst1 hst2, hagf, hkff⟩
+        exact ⟨sf, hst1.trans hst2, hagf, hkff⟩
     all_goals
       injection hrun with hrun; subst hrun
       exact ⟨s, .refl s, hag, hkf⟩
 
-/-- Lift a `FastReachablePlacedCore` trace to semantic `Steps Program.pureMem` preserving
-`FastState.Agrees` and `m0.KeepsFrozen`. -/
+/-- Lift a `FastReachablePlacedCore` trace to deterministic semantic `StepsDet Program.pureMem`
+preserving `FastState.Agrees` and `m0.KeepsFrozen`. -/
 theorem fastReachablePlacedCore_sound
     {evalF : Instr → FastState → Option FastState}
     {fp : FastProgPlaced} {m0 : Memory} {fs0 fsf : FastState} {s0 : State}
@@ -329,7 +368,7 @@ theorem fastReachablePlacedCore_sound
     (hag : fs0.Agrees s0)
     (hkf : m0.KeepsFrozen s0.mem) :
     ∃ sf : State,
-      Steps Program.pureMem s0 sf ∧
+      StepsDet Program.pureMem s0 sf ∧
       fsf.Agrees sf ∧
       m0.KeepsFrozen sf.mem := by
   induction hreach generalizing s0 with
@@ -339,85 +378,36 @@ theorem fastReachablePlacedCore_sound
   | trans _ _ ih1 ih2 =>
     obtain ⟨sm, hst1, hagm, hkfm⟩ := ih1 hag hkf
     obtain ⟨sf, hst2, hagf, hkff⟩ := ih2 hagm hkfm
-    exact ⟨sf, steps_trans_placed hst1 hst2, hagf, hkff⟩
+    exact ⟨sf, hst1.trans hst2, hagf, hkff⟩
 
-/-! ## Determinism of `Step Program.pureMem` and `cliRun` Adequacy -/
+/-! ## Deterministic-Path `ProcessRunsTo` and `cliRun` Adequacy -/
 
 private theorem step_status_running {prog : Program} {s s' : State} (h : Step prog s s') :
     s.status = .Running := by
   cases h <;> assumption
 
-private theorem step_pureMem_det {s s1 s2 : State}
-    (h1 : Step Program.pureMem s s1) (h2 : Step Program.pureMem s s2) : s1 = s2 := by
-  cases h1 with
-  | exec _ hf1 =>
-    cases h2 with
-    | exec _ hf2 => rw [hf1] at hf2; injection hf2 with heq; subst heq; rfl
-    | halt_unmapped _ hf2 _ => rw [hf1] at hf2; cases hf2
-    | extern _ hext _ _ => cases hext
-    | extern_fault _ hext _ => cases hext
-  | halt_unmapped _ hf1 _ =>
-    cases h2 with
-    | exec _ hf2 => rw [hf1] at hf2; cases hf2
-    | halt_unmapped _ _ _ => rfl
-    | extern _ hext _ _ => cases hext
-    | extern_fault _ hext _ => cases hext
-  | extern _ hext _ _ => cases hext
-  | extern_fault _ hext _ => cases hext
-
-private inductive SafePureRun (onExit : ProcessOutcome → Prop) : State → Prop where
-  | exited {s : State} {code : BitVec 64}
-      (hst : s.status = .Exited code) (hout : onExit (ProcessOutcome.ofState code s)) :
-      SafePureRun onExit s
-  | signaled {s : State} {sig : BitVec 7}
-      (hst : s.status = .Signaled sig) (hout : onExit (ProcessOutcome.ofSignal sig s)) :
-      SafePureRun onExit s
-  | step {s s' : State}
-      (hrun : s.status = .Running) (hstep : Step Program.pureMem s s')
-      (hnext : SafePureRun onExit s') : SafePureRun onExit s
-
-private theorem safePureRun_of_steps {onExit : ProcessOutcome → Prop} {s0 sf : State}
-    (hsteps : Steps Program.pureMem s0 sf) (hsf : SafePureRun onExit sf) :
-    SafePureRun onExit s0 := by
+private theorem stepReachesTrace_of_stepsDet {onExit : ProcessOutcome → Prop} {s0 sf : State}
+    (hsteps : StepsDet Program.pureMem s0 sf)
+    (hsf : ∃ out, ProcessTerminatedOutcome sf out ∧ onExit out) :
+    ∀ tr : List Effect, StepReachesTrace Program.pureMem
+      (fun s _ => (∃ out, ProcessTerminatedOutcome s out ∧ onExit out ∧ True) ∨
+        (s.status = .OutOfMemory ∧ False)) s0 tr := by
   induction hsteps with
-  | refl _ => exact hsf
-  | step h1 _ ih => exact .step (step_status_running h1) h1 (ih hsf)
+  | refl s =>
+    intro tr
+    rcases hsf with ⟨out, hterm, hout⟩
+    exact .here (Or.inl ⟨out, hterm, hout, trivial⟩)
+  | step hdet _ ih =>
+    intro tr
+    refine .step (step_status_running hdet.1) ⟨_, hdet.1⟩ (fun s'' hs'' => ?_)
+    rw [hdet.2 s'' hs'']
+    exact ih hsf _
 
-private theorem safePureRun_to_terminates {onExit : ProcessOutcome → Prop} {s0 : State}
-    (h : SafePureRun onExit s0) :
-    ProcessTerminates Program.pureMem s0 onExit (fun _ => False) := by
-  induction h with
-  | exited hst hout => exact Or.inl ⟨_, ⟨_, .refl _, Or.inl ⟨_, hst, rfl⟩⟩, hout⟩
-  | signaled hst hout => exact Or.inl ⟨_, ⟨_, .refl _, Or.inr ⟨_, hst, rfl⟩⟩, hout⟩
-  | step _ hstep _ ih =>
-    rcases ih with ⟨out, ⟨sf, hsteps, hterm⟩, hout⟩ | ⟨_, _, _, hfalse⟩
-    · exact Or.inl ⟨out, ⟨sf, .step hstep hsteps, hterm⟩, hout⟩
-    · exact False.elim hfalse
-
-private theorem safePureRun_steps_inv {onExit : ProcessOutcome → Prop} {s0 s' : State}
-    (h : SafePureRun onExit s0) (hsteps : Steps Program.pureMem s0 s') :
-    SafePureRun onExit s' := by
-  induction hsteps with
-  | refl _ => exact h
-  | step h1 _ ih =>
-    cases h with
-    | exited hst _ => have hr := step_status_running h1; rw [hst] at hr; nomatch hr
-    | signaled hst _ => have hr := step_status_running h1; rw [hst] at hr; nomatch hr
-    | step _ hstep hnext => cases step_pureMem_det h1 hstep; exact ih hnext
-
-private theorem safePureRun_to_partialRunsTo {onExit : ProcessOutcome → Prop} {s0 : State}
-    (h : SafePureRun onExit s0) :
-    ProcessPartialRunsTo Program.pureMem s0 onExit (fun _ => False) := by
-  intro s' hsteps
-  cases safePureRun_steps_inv h hsteps with
-  | exited hst hout => exact Or.inl ⟨_, Or.inl ⟨_, hst, rfl⟩, hout⟩
-  | signaled hst hout => exact Or.inl ⟨_, Or.inr ⟨_, hst, rfl⟩, hout⟩
-  | step hrun hstep _ => exact Or.inr (Or.inr ⟨hrun, _, hstep⟩)
-
-private theorem processRunsTo_of_safePureRun {onExit : ProcessOutcome → Prop} {s0 : State}
-    (h : SafePureRun onExit s0) :
+private theorem processRunsTo_of_stepsDet {onExit : ProcessOutcome → Prop} {s0 sf : State}
+    (hsteps : StepsDet Program.pureMem s0 sf)
+    (hsf : ∃ out, ProcessTerminatedOutcome sf out ∧ onExit out) :
     ProcessRunsTo Program.pureMem s0 onExit (fun _ => False) :=
-  ⟨safePureRun_to_terminates h, safePureRun_to_partialRunsTo h⟩
+  stepReachesTrace_of_stepsDet hsteps hsf []
 
 private theorem processTerminatedOutcome_unique {sf : State} {out₁ out₂ : ProcessOutcome}
     (h₁ : ProcessTerminatedOutcome sf out₁) (h₂ : ProcessTerminatedOutcome sf out₂) :
@@ -438,18 +428,42 @@ private theorem outcomeObserved_unique {o₁ o₂ : Outcome} {out : ProcessOutco
   · rcases h₁ with ⟨hs₁, _⟩; rcases h₂ with ⟨hs₂, _⟩; rw [hs₁] at hs₂; cases hs₂
   · rfl
 
+private theorem stepReachesTrace_outcome_unique {o₁ o₂ : Outcome} {s : State} {tr : List Effect}
+    (h₁ : StepReachesTrace Program.pureMem
+      (fun sf _ => (∃ out, ProcessTerminatedOutcome sf out ∧ OutcomeMatchesProcess o₁ out ∧ True) ∨
+        (sf.status = .OutOfMemory ∧ False)) s tr)
+    (h₂ : StepReachesTrace Program.pureMem
+      (fun sf _ => (∃ out, ProcessTerminatedOutcome sf out ∧ OutcomeMatchesProcess o₂ out ∧ True) ∨
+        (sf.status = .OutOfMemory ∧ False)) s tr) :
+    o₁ = o₂ := by
+  induction h₁ with
+  | here hd1 =>
+    rcases hd1 with ⟨out1, hterm1, hobs1, _⟩ | ⟨_, hfalse⟩
+    · cases h₂ with
+      | here hd2 =>
+        rcases hd2 with ⟨out2, hterm2, hobs2, _⟩ | ⟨_, hfalse⟩
+        · cases processTerminatedOutcome_unique hterm1 hterm2
+          exact outcomeObserved_unique hobs1 hobs2
+        · exact False.elim hfalse
+      | step hrun2 _ _ => exact absurd hrun2 (processTerminatedOutcome_not_running hterm1)
+    · exact False.elim hfalse
+  | step hrun1 hprog1 _ ih =>
+    cases h₂ with
+    | here hd2 =>
+      rcases hd2 with ⟨_, hterm2, _, _⟩ | ⟨_, hfalse⟩
+      · exact absurd hrun1 (processTerminatedOutcome_not_running hterm2)
+      · exact False.elim hfalse
+    | step _ _ hnext2 =>
+      obtain ⟨s', hs'⟩ := hprog1
+      exact ih s' hs' (hnext2 s' hs')
+
 /-- `CliRunsTo` uniquely determines the CLI `Outcome` for given `elf` and `inp`. -/
 theorem cliRunsTo_unique {elf : ElfImage} {inp : Inputs} {o₁ o₂ : Outcome}
     (h₁ : CliRunsTo elf inp o₁) (h₂ : CliRunsTo elf inp o₂) : o₁ = o₂ := by
-  rcases h₁ with ⟨s0, hLoad₁, ⟨out₁, ⟨sf, hSteps, hTerm₁⟩, hObs₁⟩ | ⟨_, _, _, hOom₁⟩, _⟩
-  · rcases h₂ with ⟨_, hLoad₂, _, hSafe₂⟩
-    rw [hLoad₁] at hLoad₂; cases hLoad₂
-    rcases hSafe₂ sf hSteps with ⟨out₂, hTerm₂, hObs₂⟩ | ⟨_, hOom⟩ | ⟨hRun, _⟩
-    · cases processTerminatedOutcome_unique hTerm₁ hTerm₂
-      exact outcomeObserved_unique hObs₁ hObs₂
-    · exact False.elim hOom
-    · exact absurd hRun (processTerminatedOutcome_not_running hTerm₁)
-  · exact False.elim hOom₁
+  rcases h₁ with ⟨s0, hLoad₁, hRuns₁⟩
+  rcases h₂ with ⟨_, hLoad₂, hRuns₂⟩
+  rw [hLoad₁] at hLoad₂; cases hLoad₂
+  exact stepReachesTrace_outcome_unique hRuns₁ hRuns₂
 
 theorem cliRun_eq_some {elf : ElfImage} {inp : Inputs} {o : Outcome}
     (h : CliRunsTo elf inp o) : cliRun elf inp = some o := by
@@ -461,22 +475,22 @@ theorem cliRun_eq_some {elf : ElfImage} {inp : Inputs} {o : Outcome}
 theorem cliRun_eq_some_of_steps {elf : ElfImage} {inp : Inputs} {out : Outcome}
     {s0 sf : State} {code : BitVec 64}
     (hload : elf.loadState (cliProcessInputs inp) = .ok s0)
-    (hsteps : Steps Program.pureMem s0 sf)
+    (hsteps : StepsDet Program.pureMem s0 sf)
     (hst : sf.status = .Exited code)
     (hout : OutcomeMatchesProcess out (ProcessOutcome.ofState code sf)) :
     cliRun elf inp = some out :=
   cliRun_eq_some ⟨s0, hload,
-    processRunsTo_of_safePureRun (safePureRun_of_steps hsteps (.exited hst hout))⟩
+    processRunsTo_of_stepsDet hsteps ⟨_, Or.inl ⟨code, hst, rfl⟩, hout⟩⟩
 
 theorem cliRun_eq_some_of_signaled {elf : ElfImage} {inp : Inputs} {out : Outcome}
     {s0 sf : State} {sig : BitVec 7}
     (hload : elf.loadState (cliProcessInputs inp) = .ok s0)
-    (hsteps : Steps Program.pureMem s0 sf)
+    (hsteps : StepsDet Program.pureMem s0 sf)
     (hst : sf.status = .Signaled sig)
     (hout : OutcomeMatchesProcess out (ProcessOutcome.ofSignal sig sf)) :
     cliRun elf inp = some out :=
   cliRun_eq_some ⟨s0, hload,
-    processRunsTo_of_safePureRun (safePureRun_of_steps hsteps (.signaled hst hout))⟩
+    processRunsTo_of_stepsDet hsteps ⟨_, Or.inr ⟨sig, hst, rfl⟩, hout⟩⟩
 
 /-- End-to-end exit soundness: a `FastReachablePlaced` trace ending in `checkFastExited` determines
 `cliRun elf inp`. -/

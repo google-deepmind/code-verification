@@ -49,6 +49,7 @@ import Symbolic.Proofs.Swarm.CREF.Cli.Slots.SendWhisperSlot
 import Symbolic.Proofs.Swarm.CREF.Cli.TopDispatch
 import Symbolic.Proofs.Swarm.CREF.Sanitize
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma
+import Symbolic.Proofs.Swarm.Coinsplit.Lift.SlotCommonBase
 import Symbolic.Proofs.Swarm.SharedHelpers
 
 /-!
@@ -82,40 +83,17 @@ open Symbolic.Swarm.CREF.SendWire (sendGhost sendPendingGhost setSendAddr pqHarn
 open Symbolic.Swarm.Coinsplit.S1 (NoAdjRng)
 open Symbolic.Swarm.Coinsplit.S3 (sendCutOfLen send_exit0_cut_eq_of_move)
 open Symbolic.Swarm.Coinsplit.Lift
+open Symbolic.Proofs.Swarm.Coinsplit.Lift.SlotCommonBase
 open Symbolic.Proofs.Swarm.UA.Defs (CliSlotPostW)
 
-private theorem coinSplit_split_append {σ₁ σ₂ τ : List MachineEvent} (h : CoinSplit (σ₁ ++ σ₂) τ) :
-    ∃ τ₁ τ₂, τ = τ₁ ++ τ₂ ∧ CoinSplit σ₁ τ₁ ∧ CoinSplit σ₂ τ₂ :=
-  _root_.Symbolic.Proofs.Swarm.SharedHelpers.coinSplit_append_inv h
-
-private theorem outcomeFaithfulCli_prefix {r : ProtocolSetup} {ok : Nat → Bool} {ms₀ δ : List Move}
-    (h : OutcomeFaithfulCli r ok (ms₀ ++ δ)) : OutcomeFaithfulCli r ok ms₀ := by
-  refine ⟨fun i m hm => ?_, fun i m hm => ?_⟩
-  · have hlt := (List.getElem?_eq_some_iff.mp hm).1
-    have htake : (ms₀ ++ δ).take i = ms₀.take i := List.take_append_of_le_length (Nat.le_of_lt hlt)
-    simpa [htake] using h.1 i m (by rwa [List.getElem?_append_left hlt])
-  · have hlt := (List.getElem?_eq_some_iff.mp hm).1
-    have htake : (ms₀ ++ δ).take i = ms₀.take i := List.take_append_of_le_length (Nat.le_of_lt hlt)
-    simpa [htake] using h.2 i m (by rwa [List.getElem?_append_left hlt])
-
-private theorem rngLengthsFaithfulCli_prefix {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ms₀ δ : List Move} (h : RngLengthsFaithfulCli interp r S g (ms₀ ++ δ)) :
-    RngLengthsFaithfulCli interp r S g ms₀ :=
-  _root_.Symbolic.Proofs.Swarm.SharedHelpers.rngLengthsFaithfulCli_prefix h
-
-private theorem explainsCli_prefix_of_split {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {who : List Participant} {ok : Nat → Bool} {σ_pre blk_cli τ_pre blk' : List MachineEvent}
-    {g : Ghost} {ms : List Move} (hcs_pre : CoinSplit σ_pre τ_pre)
-    (hhead : ∀ e ∈ blk'.head?, eventKind e = .recv ∨ eventKind e = .pt)
-    (hex : ExplainsCli interp r S who ok (σ_pre ++ blk_cli) (τ_pre ++ blk') g ms)
-    (hnrc : ¬ ReadCollision interp r S g ms (τ_pre ++ blk')) :
-    ∃ ms₀ δ, ms = ms₀ ++ δ ∧ ExplainsCli interp r S who ok σ_pre τ_pre g ms₀ ∧
-      ¬ ReadCollision interp r S g ms₀ τ_pre ∧ XplBlock interp r S who g ms₀ δ τ_pre blk' := by
-  have hc := explainsCli_toClean hex hnrc
-  obtain ⟨ms₀, δ, rfl, hpre, hmatch⟩ := matchedPrefix_split hc.matched hhead (matchedPrefix_prefix_reachable hc.matched)
-  have hc₀ := cleanBy_prefix hc hpre.2.2.2.2.2.length_eq
-  exact ⟨ms₀, δ, rfl, ⟨hcs_pre, hpre, outcomeFaithfulCli_prefix hex.2.2.1, rngLengthsFaithfulCli_prefix hex.2.2.2⟩,
-    hc₀.2, ⟨hpre, hc.matched.2.1, hmatch⟩⟩
+open CryptoGames.CBC (AesKey Block blockToBytesLE)
+open CryptoGames.LibsignalSession (aesCbcEncrypt)
+open CryptoVerification.LibsignalSpqrV1 (spqrHkdfWith toSpqrModel)
+open DY.Libsignal.Refinement (encodeField encodeWith paddedVarint sha256CompressFunction)
+open DY.PersistentLocalState (getLocalState)
+open Symbolic.Swarm.CREF.SendWire (encMsg)
+open Symbolic.Swarm.CREF.TR (length_hmacWith)
+open Symbolic.Swarm.TRREF.SpqrSemOf (spqrDepsWithMac spqrModelOf)
 
 /-! ## SPQR Draw-Size Lower Bound and Prefix Generalization -/
 
@@ -125,14 +103,14 @@ private theorem except_bind_eq_ok {ε α β : Type} {u : Except ε α} {f : α �
 
 private theorem spqrModelOf_send_eq_none_of_lt_draw (interp : ExternInterpretation)
     (pq tape : HwBytes) (hlt : tape.length < Slots.trSendDrawSizeOf interp pq) :
-    (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interp).send pq tape = none := by
-  let F := DY.Libsignal.Refinement.sha256CompressFunction interp
+    (spqrModelOf interp).send pq tape = none := by
+  let F := sha256CompressFunction interp
   let K := Symbolic.Swarm.TRREF.SpqrSemOf.mlkemOf interp
   let mac := Symbolic.Swarm.TRREF.SpqrSemOf.hmacFnOf interp
-  let D := Symbolic.Swarm.TRREF.SpqrSemOf.spqrDepsWithMac F K mac
+  let D := spqrDepsWithMac F K mac
   change tape.length < Slots.trSendDrawSize F K mac pq at hlt; unfold Slots.trSendDrawSize at hlt
-  change (CryptoVerification.LibsignalSpqrV1.toSpqrModel D (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith F)).send pq tape = none
-  unfold CryptoVerification.LibsignalSpqrV1.toSpqrModel CryptoVerification.LibsignalSpqrV1.send; dsimp only
+  change (toSpqrModel D (spqrHkdfWith F)).send pq tape = none
+  unfold toSpqrModel CryptoVerification.LibsignalSpqrV1.send; dsimp only
   have hgen (t : List (BitVec 8)) (hne : ¬ (t.take 64).length = 64) :
       CryptoVerification.LibsignalSpqrV1.generate K t = .error (.rngExhausted 64 t.length) := by
     have hrfl : CryptoVerification.LibsignalSpqrV1.generate K t =
@@ -150,15 +128,15 @@ private theorem spqrModelOf_send_eq_none_of_lt_draw (interp : ExternInterpretati
           | some (ct1, es, ss) => Except.ok ((ct1.toList, es.toList, ss.toList), t.drop 32) := rfl
     rw [hrfl, dite_eq_right hne]
   dsimp only [D] at *
-  rcases hdec : CryptoVerification.LibsignalSpqrV1.decodeState (Symbolic.Swarm.TRREF.SpqrSemOf.spqrDepsWithMac F K mac) pq with _ | pb
+  rcases hdec : CryptoVerification.LibsignalSpqrV1.decodeState (spqrDepsWithMac F K mac) pq with _ | pb
   · rfl
   · rw [hdec] at hlt; dsimp only at hlt ⊢
     rcases hin : pb.inner with _ | v1
     · rw [hin] at hlt; simp at hlt
     · rw [hin] at hlt; dsimp only at hlt ⊢
-      rcases hfr : (Symbolic.Swarm.TRREF.SpqrSemOf.spqrDepsWithMac F K mac).statesFromPb v1 with _ | st0
+      rcases hfr : (spqrDepsWithMac F K mac).statesFromPb v1 with _ | st0
       · rfl
-      · rw [hfr] at hlt; dsimp only [Symbolic.Swarm.TRREF.SpqrSemOf.spqrDepsWithMac] at hlt ⊢
+      · rw [hfr] at hlt; dsimp only [spqrDepsWithMac] at hlt ⊢
         cases st0 with
         | keysUnsampled s =>
           simp only [Slots.statesDrawSize] at hlt
@@ -178,111 +156,41 @@ private theorem spqrSendMsgOf_eq_nil_of_lt_draw (interp : ExternInterpretation)
     Symbolic.Swarm.SHARED.SpqrBytes.spqrSendMsgOf interp pq tape = [] := by
   have hlen := Symbolic.Swarm.SHARED.HmacLen.hmacLen_of_ceh hEq
   rw [show Symbolic.Swarm.SHARED.SpqrBytes.spqrSendMsgOf interp pq tape =
-      Symbolic.Swarm.SHARED.SpqrBytes.spqrSendMsgB (DY.Libsignal.Refinement.sha256CompressFunction interp)
+      Symbolic.Swarm.SHARED.SpqrBytes.spqrSendMsgB (sha256CompressFunction interp)
         (Symbolic.Swarm.SHARED.HookAuth.mlkemOf interp) (Symbolic.Swarm.SHARED.HookAuth.hmacFnOf interp) pq tape from rfl,
     ← Symbolic.Swarm.TRREF.MacFormBridge.spqrSendMsgOf_spqrSemOf_eq_spqrBytes interp hlen pq tape]
   unfold Symbolic.Swarm.TRREF.SpqrSemOf.spqrSendMsgOf Symbolic.Swarm.TRREF.SpqrSemOf.spqrSendMsgB Symbolic.Swarm.TRREF.SpqrSemOf.spqrSendB
   have hnone := spqrModelOf_send_eq_none_of_lt_draw interp pq tape hlt
-  unfold Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf at hnone; rw [hnone]
+  unfold spqrModelOf at hnone; rw [hnone]
 
 private theorem spqrModelOf_send_msg_ne_nil_of_draw_pos (interp : ExternInterpretation)
-    {pq r_coins pq' pm : HwBytes} {salt : CryptoGames.HKDF.Salt}
-    (hpos : 0 < Slots.trSendDrawSizeOf interp pq)
-    (hsend : (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interp).send pq r_coins = some (pq', salt, pm)) :
+    {pq r_coins pq' pm : HwBytes} {salt : CryptoGames.HKDF.Salt} (hpos : 0 < Slots.trSendDrawSizeOf interp pq)
+    (hsend : (spqrModelOf interp).send pq r_coins = some (pq', salt, pm)) :
     pm ≠ [] := by
-  let F := DY.Libsignal.Refinement.sha256CompressFunction interp
+  let F := sha256CompressFunction interp
   let K := Symbolic.Swarm.TRREF.SpqrSemOf.mlkemOf interp
   let mac := Symbolic.Swarm.TRREF.SpqrSemOf.hmacFnOf interp
-  let D := Symbolic.Swarm.TRREF.SpqrSemOf.spqrDepsWithMac F K mac
+  let D := spqrDepsWithMac F K mac
   change 0 < Slots.trSendDrawSize F K mac pq at hpos; unfold Slots.trSendDrawSize at hpos
-  change (CryptoVerification.LibsignalSpqrV1.toSpqrModel D
-    (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith F)).send pq r_coins = some (pq', salt, pm) at hsend
-  unfold CryptoVerification.LibsignalSpqrV1.toSpqrModel at hsend; dsimp only at hsend
-  rcases htop : (CryptoVerification.LibsignalSpqrV1.send D (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith F) pq r_coins).1 with _ | out
+  change (toSpqrModel D (spqrHkdfWith F)).send pq r_coins = some (pq', salt, pm) at hsend
+  unfold toSpqrModel at hsend; dsimp only at hsend
+  rcases htop : (CryptoVerification.LibsignalSpqrV1.send D (spqrHkdfWith F) pq r_coins).1 with _ | out
   · rw [htop] at hsend; cases hsend
   · rw [htop] at hsend; dsimp only at hsend
     rcases hsalt : CryptoVerification.LibsignalSpqrV1.messageKeyToSalt? out.key with _ | s
     · rw [hsalt] at hsend; cases hsend
-    · rw [hsalt] at hsend; injection hsend with htuple
-      rcases Prod.mk.inj htuple with ⟨_, hrest⟩; rcases Prod.mk.inj hrest with ⟨_, rfl⟩
+    · rw [hsalt] at hsend; injection hsend with ht; rcases Prod.mk.inj ht with ⟨_, hr⟩; rcases Prod.mk.inj hr with ⟨_, rfl⟩
       unfold CryptoVerification.LibsignalSpqrV1.send at htop
-      rcases hdec : CryptoVerification.LibsignalSpqrV1.decodeState D pq with _ | pb
-      · simp [D, hdec] at hpos
-      · rcases hin : pb.inner with _ | v1
-        · simp [D, hdec, hin] at hpos
-        · rcases hfr : D.statesFromPb v1 with _ | st0
-          · simp [D, hdec, hin, hfr] at hpos
-          · simp only [hdec, hin, hfr] at htop
-            rcases hst : (D.8 st0 r_coins).1 with _ | ⟨msg, key, st1⟩
-            · rw [hst] at htop; cases htop
-            · rw [hst] at htop; dsimp only at htop
-              let hkdf := CryptoVerification.LibsignalSpqrV1.spqrHkdfWith F
-              have finish (vnOpt : Option CryptoVerification.LibsignalSpqrV1.VersionNegotiationPB)
-                  (index : BitVec 32) (msgKey : HwBytes) (chainPb : Option CryptoVerification.LibsignalSpqrV1.ChainPB)
-                  (htail : (match D.msgSerialize msg index with
-                    | [] => Except.error (CryptoVerification.LibsignalSpqrV1.SpqrApiError.panic .sendMsgEmpty)
-                    | b0 :: _ =>
-                      if b0 != CryptoVerification.LibsignalSpqrV1.Version.v1.toU8 then
-                        Except.error (CryptoVerification.LibsignalSpqrV1.SpqrApiError.panic .sendMsgBadVersion)
-                      else Except.ok {
-                        state := D.encodeState { inner := some (D.statesIntoPb st1), versionNegotiation := vnOpt, chain := chainPb }
-                        msg := D.msgSerialize msg index, key := if msgKey.isEmpty then none else some msgKey
-                      }) = Except.ok out) : out.msg ≠ [] := by
-                cases hser : D.msgSerialize msg index <;> rw [hser] at htail <;> dsimp only at htail
-                · nomatch htail
-                · rename_i b0 rest
-                  by_cases hb0 : (b0 != CryptoVerification.LibsignalSpqrV1.Version.v1.toU8) = true
-                  · rw [ite_eq_left hb0] at htail; nomatch htail
-                  · rw [ite_eq_right hb0] at htail; injection htail with htail; subst htail; exact List.cons_ne_nil _ _
-              have someChain (vnOpt : Option CryptoVerification.LibsignalSpqrV1.VersionNegotiationPB)
-                  (chain0 : CryptoVerification.LibsignalSpqrV1.Chain)
-                  (hchain : (do
-                    let chain1 ← match key with
-                      | some es => CryptoVerification.LibsignalSpqrV1.SpqrApiResult.ofChainPanic (chain0.addEpoch hkdf es)
-                      | none => pure chain0
-                    let epoch := D.msgEpoch msg
-                    if epoch == 0#64 then Except.error (.panic .sendEpochUnderflow)
-                    else do
-                      let (chain2, (idx, mk)) ← CryptoVerification.LibsignalSpqrV1.SpqrApiResult.ofChainResult (chain1.sendKey hkdf (epoch - 1#64))
-                      let (index, msgKey, chainPb) ← pure (idx, mk, some chain2.intoPb)
-                      let msgBytes := D.msgSerialize msg index
-                      match msgBytes with
-                      | [] => Except.error (.panic .sendMsgEmpty)
-                      | b0 :: _ =>
-                        if b0 != CryptoVerification.LibsignalSpqrV1.Version.v1.toU8 then
-                          Except.error (.panic .sendMsgBadVersion)
-                        else Except.ok {
-                          state := D.encodeState { inner := some (D.statesIntoPb st1), versionNegotiation := vnOpt, chain := chainPb }
-                          msg := msgBytes, key := if msgKey.isEmpty then none else some msgKey
-                        }) = Except.ok out) : out.msg ≠ [] := by
-                cases key <;> (
-                  dsimp only at hchain; obtain ⟨chain1, _, hchain⟩ := except_bind_eq_ok hchain
-                  by_cases hep : (D.msgEpoch msg == 0#64) = true
-                  · rw [ite_eq_left hep] at hchain; nomatch hchain
-                  · rw [ite_eq_right hep] at hchain
-                    obtain ⟨⟨chain2, idx, mk⟩, _, hchain⟩ := except_bind_eq_ok hchain
-                    obtain ⟨⟨idx', mk', cpb⟩, hp2, hchain⟩ := except_bind_eq_ok hchain
-                    injection hp2 with hp2; rcases Prod.mk.inj hp2 with ⟨rfl, hp3⟩
-                    rcases Prod.mk.inj hp3 with ⟨rfl, rfl⟩
-                    exact finish vnOpt idx mk (some chain2.intoPb) hchain)
-              unfold CryptoVerification.LibsignalSpqrV1.sendAfterStates at htop
-              cases hc : pb.chain <;> rw [hc] at htop <;> dsimp only at htop
-              · cases hvn : pb.versionNegotiation <;> rw [hvn] at htop <;> dsimp only at htop
-                · nomatch htop
-                · rename_i vn
-                  by_cases hslt : BitVec.slt CryptoVerification.LibsignalSpqrV1.Version.v0.toI32 vn.minVersion = true
-                  · rw [ite_eq_left hslt] at htop; obtain ⟨c, _, htop⟩ := except_bind_eq_ok htop
-                    obtain ⟨_, hp, htop⟩ := except_bind_eq_ok htop; injection hp with hp; subst hp
-                    exact someChain (some vn) c htop
-                  · rw [ite_eq_right hslt] at htop; obtain ⟨_, hp, htop⟩ := except_bind_eq_ok htop
-                    injection hp with hp; subst hp; dsimp only at htop
-                    by_cases hk : key.isNone = true
-                    · rw [ite_eq_left hk] at htop; obtain ⟨⟨idx, mk, cpb⟩, hp2, htop⟩ := except_bind_eq_ok htop
-                      injection hp2 with hp2; rcases Prod.mk.inj hp2 with ⟨rfl, hp3⟩
-                      rcases Prod.mk.inj hp3 with ⟨rfl, rfl⟩; exact finish (some vn) 0#32 [] none htop
-                    · rw [ite_eq_right hk] at htop; nomatch htop
-              · obtain ⟨c, _, htop⟩ := except_bind_eq_ok htop; obtain ⟨_, hp, htop⟩ := except_bind_eq_ok htop
-                injection hp with hp; subst hp; exact someChain pb.versionNegotiation c htop
+      rcases hdec : CryptoVerification.LibsignalSpqrV1.decodeState D pq with _ | pb; · simp [D, hdec] at hpos
+      rcases hin : pb.inner with _ | v1; · simp [D, hdec, hin] at hpos
+      rcases hfr : D.statesFromPb v1 with _ | st0; · simp [D, hdec, hin, hfr] at hpos
+      simp only [hdec, hin, hfr] at htop
+      rcases hst : (D.8 st0 r_coins).1 with _ | ⟨msg, key, st1⟩
+      · rw [hst] at htop; cases htop
+      · rw [hst] at htop; unfold CryptoVerification.LibsignalSpqrV1.sendAfterStates at htop
+        simp only [bind, Except.bind, pure, Except.pure] at htop
+        repeat (any_goals (split at htop <;> try (cases htop; done)))
+        all_goals (injection htop with h; subst h; simp_all)
 
 private theorem messageEncryptW_take_of_draw_le (interp : ExternInterpretation)
     (C : Crypto) (W_aes : Proofs.libsignal.SR.AesW) (codec : SignalMessageProtoCodec) (addrs : Option HwBytes)
@@ -305,8 +213,8 @@ private theorem messageEncryptW_take_of_draw_le (interp : ExternInterpretation)
     have htake_eq : (r_coins.take n).take (Slots.trSendDrawSizeOf interp otr.pqrState) =
         sendCoinsOf interp st.pqRatchetState r_coins := by rw [hpqr, List.take_take, Nat.min_eq_left hd_le]; rfl
     rw [htake_eq] at hsend hpan
-    have hpan_eq : (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interp).sendPanics otr.pqrState (r_coins.take n) =
-        (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interp).sendPanics otr.pqrState
+    have hpan_eq : (spqrModelOf interp).sendPanics otr.pqrState (r_coins.take n) =
+        (spqrModelOf interp).sendPanics otr.pqrState
           (sendCoinsOf interp st.pqRatchetState r_coins) := Bool.eq_iff_iff.mpr hpan.symm
     unfold Proofs.libsignal.SR.OutgoingTripleRatchet.encryptW Cli.pureSpqrOf
     simp only [mut_exec_bind, mut_exec_get, hpan_eq, hsend.symm]
@@ -396,50 +304,48 @@ private theorem sndPendingRetOut_of_pqSendModel_take {interp : ExternInterpretat
 
 /-! ## Exit-0 `XplBlock` Draw-Size Lower Bound -/
 
-private theorem aesCbcEncrypt_length_eq (E : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block)
-    (k₁ k₂ : CryptoGames.CBC.AesKey) (iv₁ iv₂ : CryptoGames.CBC.Block) (pt : HwBytes) :
-    (CryptoGames.LibsignalSession.aesCbcEncrypt E k₁ iv₁ pt).length =
-      (CryptoGames.LibsignalSession.aesCbcEncrypt E k₂ iv₂ pt).length := by
-  have hblk : ∀ l : List (BitVec 128), (l.flatMap CryptoGames.CBC.blockToBytesLE).length = 16 * l.length := by
+private theorem aesCbcEncrypt_length_eq (E : AesKey → Block → Block)
+    (k₁ k₂ : AesKey) (iv₁ iv₂ : Block) (pt : HwBytes) :
+    (aesCbcEncrypt E k₁ iv₁ pt).length = (aesCbcEncrypt E k₂ iv₂ pt).length := by
+  have hblk : ∀ l : List (BitVec 128), (l.flatMap blockToBytesLE).length = 16 * l.length := by
     intro l; induction l with
     | nil => rfl
     | cons b t ih =>
-      have hb : (CryptoGames.CBC.blockToBytesLE b).length = 16 := by simp [CryptoGames.CBC.blockToBytesLE]
+      have hb : (blockToBytesLE b).length = 16 := by simp [blockToBytesLE]
       simp only [List.flatMap_cons, List.length_append, ih, List.length_cons, hb]; omega
-  unfold CryptoGames.LibsignalSession.aesCbcEncrypt
+  unfold aesCbcEncrypt
   rw [hblk, hblk, List.Vector.toList_length, List.Vector.toList_length]
 
 private theorem computeMac_length_eq_8 (interp : ExternInterpretation)
-    (localId remote : CryptoGames.LibsignalSession.IdentityKey) (macKey : CryptoGames.CBC.AesKey) (content : HwBytes) :
+    (localId remote : CryptoGames.LibsignalSession.IdentityKey) (macKey : AesKey) (content : HwBytes) :
     (CryptoGames.LibsignalSession.computeMac
-      (DY.Libsignal.Refinement.sha256CompressFunction interp) localId remote macKey content).length = 8 := by
+      (sha256CompressFunction interp) localId remote macKey content).length = 8 := by
   unfold CryptoGames.LibsignalSession.computeMac CryptoGames.HMAC.hmacSha256Trunc8
   simp [CryptoGames.HMAC.hmacWith]
 
 private theorem encodeWith_canonical_length_eq {f₁ f₂ : DY.Libsignal.Refinement.WireFields}
     (hv : f₁.version = f₂.version) (hrk : f₁.ratchetKey = f₂.ratchetKey) (hc : f₁.counter = f₂.counter)
     (hpc : f₁.previousCounter = f₂.previousCounter) (hct : f₁.ciphertext.length = f₂.ciphertext.length) :
-    (DY.Libsignal.Refinement.encodeWith DY.TrWire.canonicalVariation f₁).length =
-      (DY.Libsignal.Refinement.encodeWith DY.TrWire.canonicalVariation f₂).length := by
-  simp [DY.Libsignal.Refinement.encodeWith, DY.TrWire.canonicalVariation, DY.TrWire.FieldItem.encode,
-    DY.Libsignal.Refinement.knownValue?, DY.Libsignal.Refinement.encodeField, hv, hrk, hc, hpc, hct]
+    (encodeWith DY.TrWire.canonicalVariation f₁).length = (encodeWith DY.TrWire.canonicalVariation f₂).length := by
+  simp [encodeWith, DY.TrWire.canonicalVariation, DY.TrWire.FieldItem.encode,
+    DY.Libsignal.Refinement.knownValue?, encodeField, hv, hrk, hc, hpc, hct]
 
 private theorem pq_not_nil_vs_nil_absurd {p₁ p₂ pq₁ a₁ a₂ mac₁ mac₂ : HwBytes}
-    (heq : p₁ ++ (DY.Libsignal.Refinement.encodeField 5 0 0 (.bytes pq₁) ++ a₁ ++ mac₁) = p₂ ++ (a₂ ++ mac₂))
+    (heq : p₁ ++ (encodeField 5 0 0 (.bytes pq₁) ++ a₁ ++ mac₁) = p₂ ++ (a₂ ++ mac₂))
     (hlen_p : p₁.length = p₂.length) (hmac₁ : mac₁.length = 8) (hmac₂ : mac₂.length = 8) (hpq₁ : pq₁ ≠ [])
-    (ha₂ : a₂ = [] ∨ ∃ b₂, a₂ = DY.Libsignal.Refinement.encodeField 6 0 0 (.bytes b₂)) : False := by
+    (ha₂ : a₂ = [] ∨ ∃ b₂, a₂ = encodeField 6 0 0 (.bytes b₂)) : False := by
   have hd := congrArg (List.drop p₁.length) heq
   rw [List.drop_left' rfl, List.drop_left' hlen_p.symm] at hd
-  have h42 : DY.Libsignal.Refinement.paddedVarint 42 0 = [42#8] := by unfold DY.Libsignal.Refinement.paddedVarint; decide
+  have h42 : paddedVarint 42 0 = [42#8] := by unfold paddedVarint; decide
   rcases ha₂ with rfl | ⟨b₂, rfl⟩
   · have hlhs := congrArg List.length hd
     have hvn := List.length_pos_of_ne_nil (DY.Libsignal.Refinement.paddedVarint_ne_nil pq₁.length 0)
     have hpq_pos := List.length_pos_of_ne_nil hpq₁
-    simp only [DY.Libsignal.Refinement.encodeField, h42, List.nil_append,
+    simp only [encodeField, h42, List.nil_append,
       List.length_append, List.length_cons, List.length_nil, hmac₁, hmac₂] at hlhs; omega
-  · have h50 : DY.Libsignal.Refinement.paddedVarint 50 0 = [50#8] := by unfold DY.Libsignal.Refinement.paddedVarint; decide
+  · have h50 : paddedVarint 50 0 = [50#8] := by unfold paddedVarint; decide
     have hh := congrArg List.head? hd
-    simp only [DY.Libsignal.Refinement.encodeField, h42, h50, List.cons_append, List.head?_cons] at hh
+    simp only [encodeField, h42, h50, List.cons_append, List.head?_cons] at hh
     exact absurd hh (by decide)
 
 private theorem snd_encrypt_vis_match_full {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
@@ -449,14 +355,13 @@ private theorem snd_encrypt_vis_match_full {interp : ExternInterpretation} {r : 
       ((Move.encrypt p stateIdx cLen (tr.length + 2) wrap).vis tr))
     (hmid : (coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins]))
     (hout_lt : out.length < 2 ^ 64) (hsb : sentBody out = some body) :
-    ∃ st, ((DY.PersistentLocalState.getLocalState p stateIdx :
-        DY.Traceful _root_.DY.Libsignal.TripleRatchet.TRState).run tr).1 = some st ∧
+    ∃ st, ((getLocalState p stateIdx : DY.Traceful _root_.DY.Libsignal.TripleRatchet.TRState).run tr).1 = some st ∧
       st.ns ≠ _root_.DY.Libsignal.TripleRatchet.u32Max ∧
       gamma interp S g (randTerm tr.length 32) = pt ∧
       gamma interp S g (randTerm (tr.length + 1) cLen) = coins ∧
-      body = gamma interp S g (Symbolic.Swarm.CREF.SendWire.encMsg st cLen tr.length) := by
+      body = gamma interp S g (encMsg st cLen tr.length) := by
   obtain ⟨⟨st, hst, hns⟩, hpt_gam, hcoins_gam⟩ := snd_encrypt_vis_match hm hmid
-  let w := Symbolic.Swarm.CREF.SendWire.encMsg st cLen tr.length
+  let w := encMsg st cLen tr.length
   have hsend_m : EventMatchesEntry interp r S g (.send out)
       (wrapVisEntry tr wrap (Symbolic.Swarm.CREF.SendWire.trEntry .send w)) := by
     rw [visOf_encrypt_wrap_eq] at hm
@@ -499,13 +404,12 @@ private theorem gamma_encMsg_nil_pq_eq
     (hpt_gam : gamma interp (compSemOf interp r) g (randTerm ts 32) = pt)
     (hcoins_gam : gamma interp (compSemOf interp r) g (randTerm (ts + 1) cLen) = coins)
     (hlt : coins.length < Slots.trSendDrawSizeOf interp (gamma interp (compSemOf interp r) g st.spqr)) :
-    ∃ (ct_mod a_mod mac_mod : HwBytes) (k_mod : CryptoGames.CBC.AesKey) (iv_mod : CryptoGames.CBC.Block),
-      gamma interp (compSemOf interp r) g (Symbolic.Swarm.CREF.SendWire.encMsg st cLen ts) =
-        DY.Libsignal.Refinement.encodeWith DY.TrWire.canonicalVariation
+    ∃ (ct_mod a_mod mac_mod : HwBytes) (k_mod : AesKey) (iv_mod : Block),
+      gamma interp (compSemOf interp r) g (encMsg st cLen ts) = encodeWith DY.TrWire.canonicalVariation
           ⟨4, gamma interp (compSemOf interp r) g (DY.DiffieHellman.dhPk st.dhs),
             st.ns.toNat, st.pn.toNat, ct_mod⟩ ++ (a_mod ++ mac_mod) ∧
-      ct_mod = CryptoGames.LibsignalSession.aesCbcEncrypt P.C.E k_mod iv_mod pt ∧
-      (a_mod = [] ∨ ∃ b₂, a_mod = DY.Libsignal.Refinement.encodeField 6 0 0 (.bytes b₂)) ∧
+      ct_mod = aesCbcEncrypt P.C.E k_mod iv_mod pt ∧
+      (a_mod = [] ∨ ∃ b₂, a_mod = encodeField 6 0 0 (.bytes b₂)) ∧
       mac_mod.length = 8 := by
   let S := compSemOf interp r
   let coinsTerm := randTerm (ts + 1) cLen
@@ -521,14 +425,13 @@ private theorem gamma_encMsg_nil_pq_eq
     rw [h1, hcoins_gam]; exact spqrSendMsgOf_eq_nil_of_lt_draw interp hEq _ coins hlt
   have hlen_ck : (gamma interp S g keys.cipherKey).length = 32 := by
     dsimp only [keys, DY.Libsignal.TripleRatchet.trMsgKeys]
-    rw [TR.SendRetCoinsCliPure.gamma_hkdfBlock1_tr]; exact Symbolic.Swarm.CREF.TR.length_hmacWith _ _ _
+    rw [TR.SendRetCoinsCliPure.gamma_hkdfBlock1_tr]; exact length_hmacWith _ _ _
   have hlen_iv : ((gamma interp S g keys.iv).take 16).length = 16 := by
     have hiv32 : (gamma interp S g keys.iv).length = 32 := by
       dsimp only [keys, DY.Libsignal.TripleRatchet.trMsgKeys]
-      rw [TR.SendRetCoinsCliPure.gamma_hkdfBlock3_tr]; exact Symbolic.Swarm.CREF.TR.length_hmacWith _ _ _
+      rw [TR.SendRetCoinsCliPure.gamma_hkdfBlock3_tr]; exact length_hmacWith _ _ _
     rw [List.length_take]; omega
-  have hct_eq : gamma interp S g ctTerm =
-      CryptoGames.LibsignalSession.aesCbcEncrypt P.C.E
+  have hct_eq : gamma interp S g ctTerm = aesCbcEncrypt P.C.E
         (CryptoGames.HKDF.bytesToKey32 (gamma interp S g keys.cipherKey))
         (CryptoGames.CBC.bytesToBlock ((gamma interp S g keys.iv).take 16)) pt := by
     dsimp only [ctTerm]
@@ -536,20 +439,19 @@ private theorem gamma_encMsg_nil_pq_eq
   have hwire_def : wireTerm =
       DY.Libsignal.TripleRatchet.trHonestWireMsg (DY.DiffieHellman.dhPk st.dhs) st.ns st.pn ctTerm pqTerm := rfl
   let a_mod : HwBytes :=
-    if g.addr wireTerm = [] then [] else DY.Libsignal.Refinement.encodeField 6 0 0 (.bytes (g.addr wireTerm))
-  have hwire_eq : gamma interp S g wireTerm =
-      DY.Libsignal.Refinement.encodeWith DY.TrWire.canonicalVariation
+    if g.addr wireTerm = [] then [] else encodeField 6 0 0 (.bytes (g.addr wireTerm))
+  have hwire_eq : gamma interp S g wireTerm = encodeWith DY.TrWire.canonicalVariation
         ⟨4, gamma interp S g (DY.DiffieHellman.dhPk st.dhs), st.ns.toNat, st.pn.toNat, gamma interp S g ctTerm⟩ ++ a_mod := by
     dsimp only [a_mod]; rw [hwire_def, gamma_trHonestWireMsg_addr,
       DY.Libsignal.TripleRatchet.Refinement.trWireBytes_canonical, hpq_gam]
     simp only [↓reduceIte, List.append_nil]
-  have ha_mod : a_mod = [] ∨ ∃ b₂, a_mod = DY.Libsignal.Refinement.encodeField 6 0 0 (.bytes b₂) := by
+  have ha_mod : a_mod = [] ∨ ∃ b₂, a_mod = encodeField 6 0 0 (.bytes b₂) := by
     dsimp only [a_mod]; split_ifs with h <;> [exact Or.inl rfl; exact Or.inr ⟨_, rfl⟩]
   have hmac_len : (gamma interp S g macTerm).length = 8 := by
     change (gamma interp S g (DY.Trunc.trunc8 (DY.KdfExtract.kdfExtract keys.macKey
       (DY.Concat.concat st.myIk (DY.Concat.concat st.peerIk wireTerm))))).length = 8
     rw [TR.SendRetCoinsCliPure.gamma_trunc8_tr, TR.SendRetCoinsCliPure.gamma_kdfExtract_tr,
-      List.length_take, Symbolic.Swarm.CREF.TR.length_hmacWith]; decide
+      List.length_take, length_hmacWith]; decide
   refine ⟨gamma interp S g ctTerm, a_mod, gamma interp S g macTerm, _, _, ?_, hct_eq, ha_mod, hmac_len⟩
   change gamma interp S g (DY.Concat.concat wireTerm macTerm) = _
   rw [TR.SendRetCoinsCliPure.gamma_concat_tr, hwire_eq, List.append_assoc]
@@ -563,8 +465,7 @@ private theorem xplBlock_send_ret_unpack {interp : ExternInterpretation} {r : Pr
       δ = pre ++ Move.encrypt p stateIdx cLen ((runTraceMoves r (ms₀ ++ pre)).length + 2) wrap :: post ∧
       RpkCli.XplQuiet.QuietExt (runTraceMoves r ms₀) (runTraceMoves r (ms₀ ++ pre)) ∧
       RoleSnapshots r (runTraceMoves r (ms₀ ++ pre)) ∧
-      List.Forall₂ (EventMatchesEntry interp r (compSemOf interp r) g)
-        ((.pt pt :: sendMidOf coins) ++ [.send out])
+      List.Forall₂ (EventMatchesEntry interp r (compSemOf interp r) g) ((.pt pt :: sendMidOf coins) ++ [.send out])
         ((Move.encrypt p stateIdx cLen ((runTraceMoves r (ms₀ ++ pre)).length + 2) wrap).vis
           (runTraceMoves r (ms₀ ++ pre))) := by
   have hmid := sendMidOf_cases coins
@@ -583,6 +484,33 @@ private theorem xplBlock_send_ret_unpack {interp : ExternInterpretation} {r : Pr
     rw [Symbolic.Swarm.CREF.TR.runMoves_append, (snd_invisible_runMoves hpre).1,
       List.nil_append, ← Symbolic.Swarm.CREF.TR.runTrace_append] at hfor
     simpa [runMoves, (snd_invisible_runMoves hpost).1] using hfor
+
+private theorem send_exit0_pq_absurd {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}
+    (hext : ExternContractsHoldCli interp) (hagree : ModelAgree interp P)
+    {g : Ghost} {st_m : _root_.DY.Libsignal.TripleRatchet.TRState} {cLen ts n : Nat}
+    {pt coins r_coins rkBytes ctext_bin pqMsgBytes a_bin msg_ser pqSt : HwBytes} {idx pn : BitVec 32}
+    (hpt_gam : gamma interp (compSemOf interp r) g (randTerm ts 32) = pt)
+    (hcoins_gam : gamma interp (compSemOf interp r) g (randTerm (ts + 1) cLen) = coins)
+    (hcoins_eq : coins = r_coins.take n) (hlt_n : n < Slots.trSendDrawSizeOf interp pqSt)
+    (hpq_gam : pqSt = gamma interp (compSemOf interp r) g st_m.spqr)
+    (hrk : rkBytes = gamma interp (compSemOf interp r) g (DY.DiffieHellman.dhPk st_m.dhs))
+    (hidx : idx = st_m.ns.toBitVec) (hpctr : pn = st_m.pn.toBitVec) (hpq_ne : pqMsgBytes ≠ [])
+    (hct_bin : ∃ k iv, ctext_bin = aesCbcEncrypt P.C.E k iv pt)
+    (hbody_gam : msg_ser = gamma interp (compSemOf interp r) g (encMsg st_m cLen ts))
+    (hbin_exp : ∃ mac_bin, mac_bin.length = 8 ∧ msg_ser = encodeWith DY.TrWire.canonicalVariation
+      ⟨4, rkBytes, idx.toNat, pn.toNat, ctext_bin⟩ ++ (encodeField 5 0 0 (.bytes pqMsgBytes) ++ a_bin ++ mac_bin)) :
+    False := by
+  have hcoins_lt : coins.length < Slots.trSendDrawSizeOf interp (gamma interp (compSemOf interp r) g st_m.spqr) := by
+    have := List.length_take_le n r_coins; rw [← hpq_gam, hcoins_eq]; omega
+  obtain ⟨ct_mod, a_mod, mac_mod, _, _, hgam_exp, hct_mod, ha_mod, hmac_mod⟩ :=
+    gamma_encMsg_nil_pq_eq hext.1 hagree hpt_gam hcoins_gam hcoins_lt
+  obtain ⟨mac_bin, hmac_bin, hbin⟩ := hbin_exp
+  obtain ⟨k_bin, iv_bin, hct_bin_eq⟩ := hct_bin
+  have hlen_p := encodeWith_canonical_length_eq (f₁ := ⟨4, rkBytes, idx.toNat, pn.toNat, ctext_bin⟩)
+    (f₂ := ⟨4, gamma interp (compSemOf interp r) g (DY.DiffieHellman.dhPk st_m.dhs), st_m.ns.toNat, st_m.pn.toNat, ct_mod⟩)
+    rfl hrk (by rw [hidx]; rfl) (by rw [hpctr]; rfl)
+    (by rw [hct_bin_eq, hct_mod]; exact aesCbcEncrypt_length_eq P.C.E _ _ _ _ pt)
+  exact pq_not_nil_vs_nil_absurd (hbin.symm.trans (hbody_gam.trans hgam_exp)) hlen_p hmac_bin hmac_mod hpq_ne ha_mod
 
 private theorem whisper_exit0_draw_le {interp : ExternInterpretation} {P : PEParams}
     (hext : ExternContractsHoldCli interp) (hagree : ModelAgree interp P) (hb : ModelHookBridge interp P)
@@ -625,7 +553,7 @@ private theorem whisper_exit0_draw_le {interp : ExternInterpretation} {P : PEPar
       (not_alice_and_aliceInitPending_of_not_recPending hnpend)
   obtain ⟨_, rec₀, st₀, stateIdx₀, hrecBytes₀, hst₀_0, hcur₀_0, hrel_st₀, _, _, hks₀, _⟩ := hinv_p₀ p recBytes (by simp)
   have hcur_m := snd_isCurrentSnapshot_of_encrypt hB.run.2.2.1.1 hst_m hns_m
-  have hst₀_1 : ((DY.PersistentLocalState.getLocalState p stateIdx₀ :
+  have hst₀_1 : ((getLocalState p stateIdx₀ :
       DY.Traceful _root_.DY.Libsignal.TripleRatchet.TRState).run (runTraceMoves r (ms₀ ++ pre))).1 = some st₀ := by
     rwa [RpkCli.XplQuiet.quiet_getLocalState hq1]
   have hcur₀_1 : _root_.DY.Libsignal.TripleRatchet.isCurrentSnapshot (runTraceMoves r (ms₀ ++ pre)) stateIdx₀ = true := by
@@ -642,13 +570,13 @@ private theorem whisper_exit0_draw_le {interp : ExternInterpretation} {P : PEPar
     TR.SendRetCoinsCliPure.stateRel_sessionToRecordRec_extract_TR interp S g st_m sess hrel_sess
   have hrk_gam := TR.SendRetCoinsCliPure.ratchetKey_publicKey_bytes_eq_gamma_dhPk_tr interp hext.1 S g st_m sc hks₀.dhs_len hpub
   have hppk : sess.pendingPreKey = none := by simp [sess, pqSession, hpfalse]
-  have hsend_sess : (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interp).send
+  have hsend_sess : (spqrModelOf interp).send
       sess.state.pqRatchetState r_coins = some (s.pqRatchetState, salt?, pqMsgBytes) := by rw [pqSession_state]; exact hsend_r
   obtain ⟨_, hout_exec⟩ := TR.SendRetCoinsCliPure.pureEvalSendWire_exec (cryptoOf' interp) (Proofs.libsignal.SR.interpW interp)
-    (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interp) sess none pt r_coins _ sc remote
+    (spqrModelOf interp) sess none pt r_coins _ sc remote
     s.pqRatchetState pqMsgBytes salt? heval_r hppk hver hsc hrem hsend_sess
   rw [Proofs.libsignal.Hooks2.cryptoOf'_F] at hout_exec; injection hout_exec with _ hmsg_exec
-  let F := DY.Libsignal.Refinement.sha256CompressFunction interp
+  let F := sha256CompressFunction interp
   let mk := (sc.chainKey.messageKeys F).generateKeys F salt?
   let ctext_bin := (Proofs.libsignal.SR.interpW interp).enc mk.cipherKey mk.iv pt
   have hmsg_ser : msg.serialized = (CryptoGames.LibsignalSession.SignalMessage.new F protoSignalCodec 4#8
@@ -660,33 +588,19 @@ private theorem whisper_exit0_draw_le {interp : ExternInterpretation} {P : PEPar
     rw [← hmsg_ser, ← hwire_w]; exact hout_lt
   obtain ⟨hct_lt, hpq_lt⟩ := TR.SendRetCoinsCliPure.ctext_and_pq_length_lt_of_serialized F mk.macKey
     sc.ratchetKey.publicKey sc.chainKey.index sess.state.previousCounter ctext_bin pqMsgBytes sess.state.localIdentity remote hw_lt_new
-  have hpq_ne : pqMsgBytes ≠ [] := spqrModelOf_send_msg_ne_nil_of_draw_pos interp (by omega) hsend_r
-  have hcoins_lt : coins.length < Slots.trSendDrawSizeOf interp (gamma interp S g st_m.spqr) := by
-    have hc_le : coins.length ≤ n := List.length_take_le n r_coins
-    have hpq_eq : g_st.session.pqRatchetState = gamma interp S g st_m.spqr := by simpa [sess, pqSession_state] using hpq_gam
-    rw [← hpq_eq]; omega
-  obtain ⟨ct_mod, a_mod, mac_mod, k_mod, iv_mod, hgam_exp, hct_mod, ha_mod, hmac_mod⟩ :=
-    gamma_encMsg_nil_pq_eq hext.1 hagree hpt_gam hcoins_gam hcoins_lt
-  have hct_bin_eq : ctext_bin = CryptoGames.LibsignalSession.aesCbcEncrypt P.C.E mk.cipherKey mk.iv pt := by
-    dsimp only [ctext_bin]; rw [hb.aesCbc]; rfl
-  let mac_bin := CryptoGames.LibsignalSession.computeMac F sess.state.localIdentity remote mk.macKey
-    (CryptoGames.LibsignalSession.serializeContent protoSignalCodec 4#8 sc.ratchetKey.publicKey
-      sc.chainKey.index sess.state.previousCounter ctext_bin pqMsgBytes none)
-  have hbin_exp : msg.serialized = DY.Libsignal.Refinement.encodeWith DY.TrWire.canonicalVariation
-      ⟨4, sc.ratchetKey.publicKey.bytes.toList, sc.chainKey.index.toNat, sess.state.previousCounter.toNat, ctext_bin⟩ ++
-      (DY.Libsignal.Refinement.encodeField 5 0 0 (.bytes pqMsgBytes) ++ [] ++ mac_bin) := by
-    rw [hmsg_ser]; dsimp only [CryptoGames.LibsignalSession.SignalMessage.new]
-    change CryptoGames.LibsignalSession.serializeContent protoSignalCodec 4#8 sc.ratchetKey.publicKey
-      sc.chainKey.index sess.state.previousCounter ctext_bin pqMsgBytes none ++ mac_bin = _
-    rw [TR.SendRetCoinsCliPure.serializeContent_tr_eq_encodeWith _ _ _ _ _ hct_lt hpq_lt]
-    simp only [hpq_ne, ↓reduceIte, List.append_nil, List.append_assoc]
-  have hlen_p := encodeWith_canonical_length_eq (f₁ := ⟨4, sc.ratchetKey.publicKey.bytes.toList,
-      sc.chainKey.index.toNat, sess.state.previousCounter.toNat, ctext_bin⟩)
-    (f₂ := ⟨4, gamma interp S g (DY.DiffieHellman.dhPk st_m.dhs), st_m.ns.toNat, st_m.pn.toNat, ct_mod⟩)
-    rfl hrk_gam (by rw [hidx]; rfl) (by rw [hpctr]; rfl)
-    (by rw [hct_bin_eq, hct_mod]; exact aesCbcEncrypt_length_eq P.C.E _ _ _ _ pt)
-  exact pq_not_nil_vs_nil_absurd (hbin_exp.symm.trans (hbody_gam.trans hgam_exp))
-    hlen_p (computeMac_length_eq_8 interp _ _ _ _) hmac_mod hpq_ne ha_mod
+  have hpq_ne := spqrModelOf_send_msg_ne_nil_of_draw_pos interp (by omega) hsend_r
+  exact send_exit0_pq_absurd (r := r) (r_coins := r_coins) (n := n) (ctext_bin := ctext_bin) (a_bin := [])
+    hext hagree hpt_gam hcoins_gam rfl hlt_n (by simpa [sess, pqSession_state] using hpq_gam)
+    hrk_gam hidx hpctr hpq_ne ⟨mk.cipherKey, mk.iv, by dsimp only [ctext_bin]; rw [hb.aesCbc]; rfl⟩ hbody_gam
+    ⟨computeMac F sess.state.localIdentity remote mk.macKey
+      (CryptoGames.LibsignalSession.serializeContent protoSignalCodec 4#8 sc.ratchetKey.publicKey
+        sc.chainKey.index sess.state.previousCounter ctext_bin pqMsgBytes none),
+      computeMac_length_eq_8 interp _ _ _ _, by
+      rw [hmsg_ser]; dsimp only [CryptoGames.LibsignalSession.SignalMessage.new]
+      change CryptoGames.LibsignalSession.serializeContent protoSignalCodec 4#8 sc.ratchetKey.publicKey
+        sc.chainKey.index sess.state.previousCounter ctext_bin pqMsgBytes none ++ _ = _
+      rw [TR.SendRetCoinsCliPure.serializeContent_tr_eq_encodeWith _ _ _ _ _ hct_lt hpq_lt]
+      simp only [hpq_ne, ↓reduceIte, List.append_nil, List.append_assoc]⟩
 
 private theorem pending_exit0_draw_le {interp : ExternInterpretation} {P : PEParams}
     (hext : ExternContractsHoldCli interp) (hagree : ModelAgree interp P) (hb : ModelHookBridge interp P)
@@ -726,14 +640,14 @@ private theorem pending_exit0_draw_le {interp : ExternInterpretation} {P : PEPar
   obtain ⟨heval_r, _, _, salt?, pqMsgBytes, hsend_r⟩ :=
     pureEvalSendWire_of_messageEncryptW hwf_st hsess pt r_coins msg s (fun _ => hpartyA) hencW₀
   simp only [hpend, ↓reduceIte] at heval_r; rw [← hsess_eq] at heval_r
-  have hsend_sess : (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interp).send
+  have hsend_sess : (spqrModelOf interp).send
       sess.state.pqRatchetState r_coins = some (s.pqRatchetState, salt?, pqMsgBytes) := by
     rw [hsess_eq, pqSession_state]; exact hsend_r
   obtain ⟨_, hexec⟩ := TR.SendRetCoinsCliPure.pureEvalSendWire_exec_pending (cryptoOf' interp) (Proofs.libsignal.SR.interpW interp)
-    (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interp) sess (some pqHarnessAddrBytes) pt r_coins _ sc remote
+    (spqrModelOf interp) sess (some pqHarnessAddrBytes) pt r_coins _ sc remote
     items kpk s.pqRatchetState pqMsgBytes salt? heval_r hver hsc hrem hppk hkpk hsend_sess
   rw [Proofs.libsignal.Hooks2.cryptoOf'_F] at hexec; injection hexec with _ hmsg_eq
-  let F := DY.Libsignal.Refinement.sha256CompressFunction interp
+  let F := sha256CompressFunction interp
   let mk := (sc.chainKey.messageKeys F).generateKeys F salt?
   let ctext_bin := (Proofs.libsignal.SR.interpW interp).enc mk.cipherKey mk.iv pt
   let innerMsg := CryptoGames.LibsignalSession.SignalMessage.new F protoSignalCodec 4#8
@@ -766,36 +680,21 @@ private theorem pending_exit0_draw_le {interp : ExternInterpretation} {P : PEPar
   obtain ⟨rfl, rfl⟩ := isCurrentSnapshot_unique_of_role hrole₁ hst_m hget hcur_m hcur
   obtain ⟨hct_lt, hpq_lt⟩ := ctext_and_pq_length_lt_of_inner_lt F mk.macKey
     sc.ratchetKey.publicKey sc.chainKey.index sess.state.previousCounter ctext_bin pqMsgBytes sess.state.localIdentity remote hinner_lt
-  have hpq_ne : pqMsgBytes ≠ [] := spqrModelOf_send_msg_ne_nil_of_draw_pos interp (by omega) hsend_r
-  have hcoins_lt : coins.length < Slots.trSendDrawSizeOf interp (gamma interp S g st_m.spqr) := by
-    have hc_le : coins.length ≤ n := List.length_take_le n r_coins
-    have hpq_eq : g_st.session.pqRatchetState = gamma interp S g st_m.spqr := by
-      rw [← pqSession_state x g_st, ← hsess_eq]; exact hpq_gam
-    rw [← hpq_eq]; omega
-  obtain ⟨ct_mod, a_mod, mac_mod, k_mod, iv_mod, hgam_exp, hct_mod, ha_mod, hmac_mod⟩ :=
-    gamma_encMsg_nil_pq_eq hext.1 hagree hpt_gam hcoins_gam hcoins_lt
-  have hct_bin_eq : ctext_bin = CryptoGames.LibsignalSession.aesCbcEncrypt P.C.E mk.cipherKey mk.iv pt := by
-    dsimp only [ctext_bin]; rw [hb.aesCbc]; rfl
-  let mac_bin := CryptoGames.LibsignalSession.computeMac F sess.state.localIdentity remote mk.macKey
-    (CryptoGames.LibsignalSession.serializeContent protoSignalCodec 4#8 sc.ratchetKey.publicKey
-      sc.chainKey.index sess.state.previousCounter ctext_bin pqMsgBytes (some pqHarnessAddrBytes))
-  let a_bin := DY.Libsignal.Refinement.encodeField 6 0 0 (.bytes pqHarnessAddrBytes)
-  have hbin_exp : innerMsg.serialized = DY.Libsignal.Refinement.encodeWith DY.TrWire.canonicalVariation
-      ⟨4, sc.ratchetKey.publicKey.bytes.toList, sc.chainKey.index.toNat, sess.state.previousCounter.toNat, ctext_bin⟩ ++
-      (DY.Libsignal.Refinement.encodeField 5 0 0 (.bytes pqMsgBytes) ++ a_bin ++ mac_bin) := by
-    dsimp only [innerMsg, CryptoGames.LibsignalSession.SignalMessage.new, a_bin]
-    change CryptoGames.LibsignalSession.serializeContent protoSignalCodec 4#8 sc.ratchetKey.publicKey
-      sc.chainKey.index sess.state.previousCounter ctext_bin pqMsgBytes (some pqHarnessAddrBytes) ++ mac_bin = _
-    rw [serializeContent_pending_eq_trWireBytes _ _ _ _ _ hct_lt hpq_lt, DY.Libsignal.TripleRatchet.Refinement.trWireBytes_canonical]
-    have ha_ne : pqHarnessAddrBytes ≠ [] := by decide
-    simp only [hpq_ne, ha_ne, ↓reduceIte, List.append_assoc]
-  have hlen_p := encodeWith_canonical_length_eq (f₁ := ⟨4, sc.ratchetKey.publicKey.bytes.toList,
-      sc.chainKey.index.toNat, sess.state.previousCounter.toNat, ctext_bin⟩)
-    (f₂ := ⟨4, gamma interp S g (DY.DiffieHellman.dhPk st_m.dhs), st_m.ns.toNat, st_m.pn.toNat, ct_mod⟩)
-    rfl hrk (by rw [hidx]; rfl) (by rw [hpn]; rfl)
-    (by rw [hct_bin_eq, hct_mod]; exact aesCbcEncrypt_length_eq P.C.E _ _ _ _ pt)
-  exact pq_not_nil_vs_nil_absurd (hbin_exp.symm.trans (hbody_gam.trans hgam_exp))
-    hlen_p (computeMac_length_eq_8 interp _ _ _ _) hmac_mod hpq_ne ha_mod
+  have hpq_ne := spqrModelOf_send_msg_ne_nil_of_draw_pos interp (by omega) hsend_r
+  exact send_exit0_pq_absurd (r := r) (r_coins := r_coins) (n := n) (ctext_bin := ctext_bin)
+    (a_bin := encodeField 6 0 0 (.bytes pqHarnessAddrBytes))
+    hext hagree hpt_gam hcoins_gam rfl hlt_n (by rw [← pqSession_state x g_st, ← hsess_eq]; exact hpq_gam)
+    hrk hidx hpn hpq_ne ⟨mk.cipherKey, mk.iv, by dsimp only [ctext_bin]; rw [hb.aesCbc]; rfl⟩ hbody_gam
+    ⟨computeMac F sess.state.localIdentity remote mk.macKey
+      (CryptoGames.LibsignalSession.serializeContent protoSignalCodec 4#8 sc.ratchetKey.publicKey
+        sc.chainKey.index sess.state.previousCounter ctext_bin pqMsgBytes (some pqHarnessAddrBytes)),
+      computeMac_length_eq_8 interp _ _ _ _, by
+      dsimp only [innerMsg, CryptoGames.LibsignalSession.SignalMessage.new]
+      change CryptoGames.LibsignalSession.serializeContent protoSignalCodec 4#8 sc.ratchetKey.publicKey
+        sc.chainKey.index sess.state.previousCounter ctext_bin pqMsgBytes (some pqHarnessAddrBytes) ++ _ = _
+      rw [serializeContent_pending_eq_trWireBytes _ _ _ _ _ hct_lt hpq_lt, DY.Libsignal.TripleRatchet.Refinement.trWireBytes_canonical]
+      have ha_ne : pqHarnessAddrBytes ≠ [] := by decide
+      simp only [hpq_ne, ha_ne, ↓reduceIte, List.append_assoc]⟩
 
 /-! ## Constructive Witnesses, Cut Classification, and `slot_send_cli` -/
 
@@ -828,7 +727,7 @@ private theorem clean_snoc_encryptAbort {interp : ExternInterpretation} {r : Pro
     {acc : List MachineEvent} {p : Participant} {pt : HwBytes}
     {st₀ : _root_.DY.Libsignal.TripleRatchet.TRState} {stateIdx₀ : Nat}
     (hc₀ : Clean interp r S who ok g₀ ms₀ acc) (hwho : who[(callStarts acc).length]? = some p)
-    (hst₀ : ((DY.PersistentLocalState.getLocalState p stateIdx₀ :
+    (hst₀ : ((getLocalState p stateIdx₀ :
       DY.Traceful _root_.DY.Libsignal.TripleRatchet.TRState).run (runTraceMoves r ms₀)).1 = some st₀)
     (hcur₀ : _root_.DY.Libsignal.TripleRatchet.isCurrentSnapshot (runTraceMoves r ms₀) stateIdx₀ = true) :
     Clean interp r S who ok (sendGhost g₀ (runTraceMoves r ms₀).length pt [])
@@ -900,8 +799,7 @@ private theorem pending_ret_witness {interp : ExternInterpretation} (hext : Exte
     (hc₀ : Clean interp r (compSemOf interp r) who ok g₀ ms₀ acc)
     (hrel : PureCRel interp r (compSemOf interp r) who ok records sent accepted acc)
     (hwho : who[(callStarts acc).length]? = some p) (hrec : records p = some rec)
-    (hpend_rec : PureRecPending rec) (hreclen : rec.length < 2 ^ 32 - 2 ^ 20)
-    (hsent_lt : sent.length < 2 ^ 32 - 1)
+    (hpend_rec : PureRecPending rec) (hreclen : rec.length < 2 ^ 32 - 2 ^ 20) (hsent_lt : sent.length < 2 ^ 32 - 1)
     (hout : p = r.alice → SndPendingRetOut interp r rec pt coins_cli mid retState retMessage) :
     ∃ coins stateIdx₀ ekIdx₀ ctIdx₀, ((coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins])) ∧
       MatchedPrefix interp r (compSemOf interp r) who (sendPendingGhost g₀ (runTraceMoves r ms₀).length pt coins)
@@ -964,37 +862,25 @@ private theorem cut_send_exit0_shape {interp : ExternInterpretation} {r : Protoc
             · exact absurd heq htake_ne
             · simp [sendCutOfLen, hn0, hm1]
 
-private theorem slot_send_cli_core
-    (hGood : GoodExit0CutSpec)
-    (_hA : BridgeAPtSpec)
-    (hB : BridgeBQuietFailSpec)
+private theorem slot_send_cli_core (hGood : GoodExit0CutSpec) (_hA : BridgeAPtSpec) (hB : BridgeBQuietFailSpec)
     (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup)
     (hext : ExternContractsHoldCli interp) (hagree : ModelAgree interp P) (hwf : ProtocolSetupWF r)
     {t t_clean : CliTurn} {c : CliCall} {i : Inputs}
     {code : Nat} {out : HwBytes} {files : DirectorySnapshot}
     {accepted : List HwBytes} {σ_pre : List MachineEvent}
-    (hsim : PqTurnSim1A (interpOfParams interp P) P r t t_clean accepted)
-    (hp : c.party = r.alice ∨ c.party = r.bob)
-    (hcmd : c.cmd = .send (peerOf r c.party))
-    (hbun : c.bundle = [])
-    (hcoins : c.coins.length = 64)
-    (hsb : c.stdin.length < 2 ^ 32)
-    (hfb : FilesBounded (t.dirs c.party))
-    (hbca : BobCallAllowed r t c)
-    (hsent : t.sent.length < 2 ^ 32 - 1)
-    (hrec_ne : t.records r c.party ≠ none)
-    (hin : InputsFor c (t.dirs c.party) i)
+    (hsim : PqTurnSim1A (interpOfParams interp P) P r t t_clean accepted) (hp : c.party = r.alice ∨ c.party = r.bob)
+    (hcmd : c.cmd = .send (peerOf r c.party)) (hbun : c.bundle = []) (hcoins : c.coins.length = 64)
+    (hsb : c.stdin.length < 2 ^ 32) (hfb : FilesBounded (t.dirs c.party)) (hbca : BobCallAllowed r t c)
+    (hsent : t.sent.length < 2 ^ 32 - 1) (hrec_ne : t.records r c.party ≠ none) (hin : InputsFor c (t.dirs c.party) i)
     (hRel : PqModelRel interp P i (some (.exited code out files))) :
     let interp' := interpOfParams interp P
     let S := compSemOf interp' r
     let blk_cli := cliEntryEvents c ++ cliExitEvents c code out
     ∃ (t_clean' : CliTurn) (accepted' : List HwBytes),
       PqTurnSim1A interp' P r (CliTurn.after t r c code out files) t_clean' accepted' ∧
-      ∀ (who : List Participant) (ok : Nat → Bool),
-        who[(callStarts σ_pre).length]? = some c.party →
+      ∀ (who : List Participant) (ok : Nat → Bool), who[(callStarts σ_pre).length]? = some c.party →
         CliLiveAtCli interp' r S who ok t_clean accepted σ_pre →
-        (∃ τ_out g ms, CoinSplit (σ_pre ++ blk_cli) τ_out ∧
-            MatchedPrefix interp' r S who g ms τ_out) ∧
+        (∃ τ_out g ms, CoinSplit (σ_pre ++ blk_cli) τ_out ∧ MatchedPrefix interp' r S who g ms τ_out) ∧
         (ok (callStarts σ_pre).length = decide (code = 0) →
           CliLiveAtCli interp' r S who ok t_clean' accepted' (σ_pre ++ blk_cli)) := by
   let interp' := interpOfParams interp P
@@ -1100,8 +986,7 @@ private theorem slot_send_cli_core
       have hooo₀ : SpqrOooBounded g_st.session.pqRatchetState := by
         have h0 := hrel₀.oooAll c.party rec_ hleak_rec
         rwa [pqStateOf_of_canonical_Q_pend (recordCanonical_Q_of_wfPq hwf_st hsess)] at h0
-      have hwit₀ : ∃ g₁ δ₁,
-          MatchedPrefix interp' r S who g₁ (ms₀ ++ δ₁) (τ_acc ++ blk_hw) ∧
+      have hwit₀ : ∃ g₁ δ₁, MatchedPrefix interp' r S who g₁ (ms₀ ++ δ₁) (τ_acc ++ blk_hw) ∧
           (∀ ts < (runTraceMoves r ms₀).length, ∀ sz, g₁.σ ts sz = g₀.σ ts sz) ∧
           (ok (callStarts τ_acc).length = true → Clean interp' r S who ok g₁ (ms₀ ++ δ₁) (τ_acc ++ blk_hw)) := by
         cases hp_b : g_st.session.pendingPreKey
@@ -1133,14 +1018,14 @@ private theorem slot_send_cli_core
         exact ⟨_, _, _, hex₁, hnrc₁⟩
       · simp only [decide_true] at hok
         intro τ' ⟨g', ms', hex', hnrc'⟩
-        obtain ⟨τ'_pre, blk', rfl, hcs'_pre, hcs'_blk⟩ := coinSplit_split_append hex'.1
+        obtain ⟨τ'_pre, blk', rfl, hcs'_pre, hcs'_blk⟩ :=
+          _root_.Symbolic.Proofs.Swarm.SharedHelpers.coinSplit_append_inv hex'.1
         rw [hblk_eq] at hcs'_blk
         have hhead' : ∀ e ∈ blk'.head?, eventKind e = .recv ∨ eventKind e = .pt := by
           cases hcs'_blk with | keep _ _ => intro e he; simp at he; subst he; exact Or.inr rfl
-        obtain ⟨ms'_pre, δ', rfl, hex'_pre, hnrc'_pre, hB_blk⟩ :=
+        obtain ⟨ms'_pre, δ', rfl, hex'_pre, hc'_pre, _, hB_blk⟩ :=
           explainsCli_prefix_of_split hcs'_pre hhead' hex' hnrc'
-        have hc'_pre := explainsCli_toClean hex'_pre hnrc'_pre
-        obtain ⟨hrel'_pre, hopk'_pre⟩ := hlive.cutRel τ'_pre ⟨g', ms'_pre, hex'_pre, hnrc'_pre⟩
+        obtain ⟨hrel'_pre, hopk'_pre⟩ := hlive.cutRel τ'_pre ⟨g', ms'_pre, hex'_pre, hc'_pre.2⟩
         have hcs_len' : (callStarts τ'_pre).length = (callStarts σ_pre).length :=
           congrArg List.length (callStarts_eq_of_coinSplit hcs'_pre).symm
         have hwho'_pre : who[(callStarts τ'_pre).length]? = some c.party := by rwa [hcs_len']
@@ -1202,8 +1087,7 @@ private theorem slot_send_cli_core
       have hcs_len₀ : (callStarts τ_acc).length = (callStarts σ_pre).length :=
         congrArg List.length (callStarts_eq_of_coinSplit hex₀.1).symm
       have hwho₀ : who[(callStarts τ_acc).length]? = some c.party := by rwa [hcs_len₀]
-      have hsnap₀ : ∃ st₀ stateIdx₀,
-          ((DY.PersistentLocalState.getLocalState c.party stateIdx₀ :
+      have hsnap₀ : ∃ st₀ stateIdx₀, ((getLocalState c.party stateIdx₀ :
             DY.Traceful _root_.DY.Libsignal.TripleRatchet.TRState).run (runTraceMoves r ms₀)).1 = some st₀ ∧
           _root_.DY.Libsignal.TripleRatchet.isCurrentSnapshot (runTraceMoves r ms₀) stateIdx₀ = true := by
         by_cases hpend : PureRecPending rec_
@@ -1230,44 +1114,33 @@ private theorem slot_send_cli_core
         fun hok => ⟨hnoAdj, ?_, ?_⟩⟩
       · have hok₀ : ok (callStarts τ_acc).length = false := by
           rw [hcs_len₀]; simpa using hok
-        have hgood : GoodStepCut ok (callStarts τ_acc).length [.pt c.stdin] :=
-          GoodStepCut.callSendFail (by simp) hok₀
+        have hgood : GoodStepCut ok (callStarts τ_acc).length [.pt c.stdin] := GoodStepCut.callSendFail (by simp) hok₀
         obtain ⟨hex₁, hnrc₁⟩ := hGood hex₀ hcs_blk hgood (Or.inl rfl) (sendGhost_sigma_lt _ _ _ _) hc_ext
         exact ⟨_, _, _, hex₁, hnrc₁⟩
       · intro τ' ⟨g', ms', hex', hnrc'⟩
-        obtain ⟨τ'_pre, blk', rfl, hcs'_pre, hcs'_blk⟩ := coinSplit_split_append hex'.1
+        obtain ⟨τ'_pre, blk', rfl, hcs'_pre, hcs'_blk⟩ :=
+          _root_.Symbolic.Proofs.Swarm.SharedHelpers.coinSplit_append_inv hex'.1
         rw [hblk_eq] at hcs'_blk
         have hhead' : ∀ e ∈ blk'.head?, eventKind e = .recv ∨ eventKind e = .pt := by
           cases hcs'_blk with | keep _ _ => intro e he; simp at he; subst he; exact Or.inr rfl
-        obtain ⟨ms'_pre, _, _, hex'_pre, hnrc'_pre, _⟩ :=
-          explainsCli_prefix_of_split hcs'_pre hhead' hex' hnrc'
-        obtain ⟨hrel'_pre, hopk'_pre⟩ := hlive.cutRel τ'_pre ⟨g', ms'_pre, hex'_pre, hnrc'_pre⟩
+        obtain ⟨ms'_pre, _, _, hex'_pre, hc'_pre, _, _⟩ := explainsCli_prefix_of_split hcs'_pre hhead' hex' hnrc'
+        obtain ⟨hrel'_pre, hopk'_pre⟩ := hlive.cutRel τ'_pre ⟨g', ms'_pre, hex'_pre, hc'_pre.2⟩
         have hok'_pre : ok (callStarts τ'_pre).length = false := by
           rw [congrArg List.length (callStarts_eq_of_coinSplit hcs'_pre).symm]; simpa using hok
         obtain ⟨hrel'_post, hopk'_post⟩ := hB hwf (Or.inr rfl) hcs'_blk hok'_pre hrel'_pre hopk'_pre
         rw [hlr_fail, hsent_fail, hopk_fail]; exact ⟨hrel'_post, hopk'_post⟩
 
 /-- Generalized `send` slot refinement with trivial side condition `CliSlotPostW (fun _ _ => True)`. -/
-theorem slot_send_cli_gen
-    (hGood : GoodExit0CutSpec)
-    (hA : BridgeAPtSpec)
-    (hB : BridgeBQuietFailSpec)
+theorem slot_send_cli_gen (hGood : GoodExit0CutSpec) (hA : BridgeAPtSpec) (hB : BridgeBQuietFailSpec)
     (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup)
     (hext : ExternContractsHoldCli interp) (hagree : ModelAgree interp P) (hwf : ProtocolSetupWF r)
     {t t_clean : CliTurn} {c : CliCall} {i : Inputs}
     {code : Nat} {out : HwBytes} {files : DirectorySnapshot}
     {accepted : List HwBytes} {σ_pre : List MachineEvent}
-    (hsim : PqTurnSim1A (interpOfParams interp P) P r t t_clean accepted)
-    (hp : c.party = r.alice ∨ c.party = r.bob)
-    (hcmd : c.cmd = .send (peerOf r c.party))
-    (hbun : c.bundle = [])
-    (hcoins : c.coins.length = 64)
-    (hsb : c.stdin.length < 2 ^ 32)
-    (hfb : FilesBounded (t.dirs c.party))
-    (hbca : BobCallAllowed r t c)
-    (hsent : t.sent.length < 2 ^ 32 - 1)
-    (hrec_ne : t.records r c.party ≠ none)
-    (hin : InputsFor c (t.dirs c.party) i)
+    (hsim : PqTurnSim1A (interpOfParams interp P) P r t t_clean accepted) (hp : c.party = r.alice ∨ c.party = r.bob)
+    (hcmd : c.cmd = .send (peerOf r c.party)) (hbun : c.bundle = []) (hcoins : c.coins.length = 64)
+    (hsb : c.stdin.length < 2 ^ 32) (hfb : FilesBounded (t.dirs c.party)) (hbca : BobCallAllowed r t c)
+    (hsent : t.sent.length < 2 ^ 32 - 1) (hrec_ne : t.records r c.party ≠ none) (hin : InputsFor c (t.dirs c.party) i)
     (hRel : PqModelRel interp P i (some (.exited code out files))) :
     CliSlotPostW (fun _ _ => True) interp P r t t_clean c code out files accepted σ_pre := by
   obtain ⟨t_clean', accepted', hsim', hstep⟩ :=

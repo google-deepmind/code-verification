@@ -1,7 +1,7 @@
 # Bug-Injection Build, Replay, A-LINK, and Checkpoint Pipeline
 
 This page documents the internal build, host-replay, provenance, and ARM64 checkpoint mechanics
-behind the 31 proved disproofs indexed in [`README.md`](README.md).
+behind the 33 proved disproofs indexed in [`README.md`](README.md).
 
 ## Running the Pipeline
 
@@ -21,7 +21,7 @@ lake build
 python3 scripts/bug_injection.py check --strict-witnesses  # offline SHA-256, scope, README & file check
 python3 scripts/bug_injection.py verify-patches            # check diffs against upstream / v0.105.4
 python3 scripts/bug_injection.py run                       # replay witnesses on mutant & clean host builds
-python3 scripts/bug_injection.py gen-ckpt <bug>            # materialize per-call execution checkpoints
+python3 scripts/bug_injection.py gen-ckpt <bug>            # materialize base shards & execution checkpoints
 python3 scripts/bug_injection.py disproof                  # build mutant ELFs and kernel-check disproofs
 ```
 
@@ -78,10 +78,9 @@ from `cli-elf/stock/m4_stock.lock`:
     applying a bug patch intentionally changes `.text`/`.rodata` bytes and ELF size.
   - `engine_hooked_externs_sha256` exact lock pin — **skipped** (`""` in the mutant policy lock),
     because the bug patch shifts branch sites inside `libsignalSessionObj` and changes the raw
-    `externs` digest (`BaseScalarsHooks.base_hooks` kernel-checks the exact 0-hook 18-entry panic
-    interception table derived from `.symtab`-resolved `CliElfAddrs` on each proved mutant, while
-    the `55` non-panic directly linked symbols listed in proof-side
-    `LibsignalBinary/Proofs/Placed/CliBinaryPqPlaced.lean` run their linked ELF code directly).
+    `externs` digest (`BaseScalarsHooks.base_hooks` checks that `extractImageHooksElf` is empty
+    under hook-free `Program.pureMem`, while `MutantParse.mutantCliElf_resolveAddrs` checks the
+    `.symtab`-resolved `mutantCliElfAddrs` on each proved mutant).
   - `stub_object.{sha256,symbol_count}` exact symbol-count pin — **adapted** to verify pure-zero
     `0x00000000` `.text.stubs` bytes while recording `stub_symbol_count_delta` (`Δstub`), because
     a bug patch that removes or adds a call site can change the set of extern stubs in
@@ -114,8 +113,10 @@ Every proved mutant is kernel-refuted in its `CV_BUG_INJECTION=<bug>` build, wit
   planned at prove-time from `Proofs/Binary/<Bug>/calls_spec.json` and `bug_config.json`
   (synthesizing `.lake/bug-injection/<bug>/ckpt_chunk_plan.json`), and combine `(S)` and `(I)` in
   `Proofs/Binary/<Bug>/Nodes*.lean`.
-- **Checkpoints**: `Base*`, `calls_spec.json`, and `bug_config.json` are tracked in git, while
-  `Proofs/Binary/<Bug>/Call<k>.lean` aggregators and `Proofs/Binary/<Bug>/Call<k>/{C*,Ckpt*}.lean`
+- **Checkpoints**: `Base.lean`, `BaseFull.lean`, `BaseData.lean`, `BaseScalarsHooks.lean`,
+  `BaseTail.lean` (in `depth4` mode), `calls_spec.json`, and `bug_config.json` are tracked in git,
+  while `Proofs/Binary/<Bug>/BaseLines{0..15}.lean`, `Proofs/Binary/<Bug>/BaseCheck{0..15}.lean`,
+  `Proofs/Binary/<Bug>/Call<k>.lean` aggregators, and `Proofs/Binary/<Bug>/Call<k>/{C*,Ckpt*}.lean`
   chunk files are gitignored and materialized on demand at prove-time by
   `scripts/bug_injection.py gen-ckpt` (using `Proofs/Binary/CkptDump/{BasePlaced,RunPlaced}.lean`
   and `scripts/bug_injection_ckpt.py`, which enforces a pure-expression token allowlist and runs

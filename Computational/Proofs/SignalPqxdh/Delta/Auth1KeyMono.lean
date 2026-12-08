@@ -9,10 +9,9 @@ limitations under the License.
 
 module
 
-import Computational.Proofs.SignalPqxdh.Delta.AuthDefs
+import Computational.Proofs.SignalPqxdh.Security.AuthGapDhHopB3
 import Computational.Proofs.SignalPqxdh.Security.AuthGapDhHopC6c5
 public import VCVio.EvalDist.Monad.Basic
-import Computational.Proofs.SignalPqxdh.Delta.Auth.Mono
 public import Computational.Proofs.SignalPqxdh.Delta.Auth1KeyAuthDefs
 import Computational.Proofs.SignalPqxdh.Security.Auth1KeyCut_AuthGapDhHopC2
 import Computational.Proofs.SignalPqxdh.Security.Auth1KeyCut_AuthGapDhHopC2b
@@ -111,7 +110,7 @@ theorem authCorrMono1Key (S : Setup) : AuthCorrMonoStmt1Key S := by
     simp only [freezeImpl, StateT.run_bind, StateT.run_get, hWonF, Bool.false_eq_true,
       ↓reduceIte, pure_bind] at hyHyb
     have hSub := am_unfrozen_sub1Key S P q s.hyb (y.1, y.2.hyb) hyHyb
-    unfold hasBadAuthKemCorr at hBad ⊢
+    unfold hasBadAuthKemCorr1Key at hBad ⊢
     rw [List.any_eq_true] at hBad ⊢
     rcases hBad with ⟨i, hi, hBadR⟩
     rw [List.any_eq_true] at hBadR

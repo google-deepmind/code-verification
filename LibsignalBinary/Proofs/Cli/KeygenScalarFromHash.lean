@@ -48,12 +48,12 @@ namespace LibsignalBinary.Proofs.Cli.KeygenScalarFromHash
 
 open Arm64 (leBytes64 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk CalleeSavedPreserved Dfrac Entails MachineRegs Reaches SepProp SepPersistent
   StackBelow bupd_mono emp ptsTo ptsToU8 ptsToU64 ptsToUninit regsOwn
   ptsToUninit_add ptsTo_uninit_of_full sepConj_assoc sepConj_mono
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Common (edOrderL leBytesToNat natToLeBytes)
 open VerifiedLibraries.MuslRust (
   memsetAtom memsetUninitSpec memsetUninitSpec_frameX16 memsetUninitSpec_frameX30
@@ -90,31 +90,23 @@ open LibsignalBinary.Proofs.Cli.KeygenCryptoDefs (
   Sha512HasherAt scalarFromSha512State scalarFromHashSha512Spec
 )
 
-private theorem scalarWideVecCallSpec_frameX16 (sn : Nat) (inPtr sretPtr : BitVec 64)
-    (dq : Dfrac) (a : List.Vector (BitVec 8) 64) :
-    (scalarWideVecCallSpec sn inPtr sretPtr dq a).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-private theorem scalarWideVecCallSpec_frameX30 (sn : Nat) (inPtr sretPtr : BitVec 64)
-    (dq : Dfrac) (a : List.Vector (BitVec 8) 64) :
-    (scalarWideVecCallSpec sn inPtr sretPtr dq a).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames scalarWideVecCallSpec
 
 private theorem compress512_sha512StateBytes_length (st : List.Vector (BitVec 64) 8) :
     (sha512StateBytes st).length = 64 :=
   sha512StateBytes_length st
 
 private theorem compress512_sha512StateBytes_rev64_quad_eq (st : List.Vector (BitVec 64) 8) :
-    (leBytes128 (simdRev64_128 (word128OfBytesLE (Carbon.Pure.readSlice (sha512StateBytes st) 0 32) 0)) ++
-     leBytes128 (simdRev64_128 (word128OfBytesLE (Carbon.Pure.readSlice (sha512StateBytes st) 0 32) 16))) ++
-    (leBytes128 (simdRev64_128 (word128OfBytesLE (Carbon.Pure.readSlice (sha512StateBytes st) 32 32) 0)) ++
-     leBytes128 (simdRev64_128 (word128OfBytesLE (Carbon.Pure.readSlice (sha512StateBytes st) 32 32) 16))) =
+    (leBytes128 (simdRev64_128 (word128OfBytesLE (AtomSep.Pure.readSlice (sha512StateBytes st) 0 32) 0)) ++
+     leBytes128 (simdRev64_128 (word128OfBytesLE (AtomSep.Pure.readSlice (sha512StateBytes st) 0 32) 16))) ++
+    (leBytes128 (simdRev64_128 (word128OfBytesLE (AtomSep.Pure.readSlice (sha512StateBytes st) 32 32) 0)) ++
+     leBytes128 (simdRev64_128 (word128OfBytesLE (AtomSep.Pure.readSlice (sha512StateBytes st) 32 32) 16))) =
     st.toList.flatMap (toBEBytes 8) :=
   sha512StateBytes_rev64_quad_eq st
 
 attribute [local simp]
   sha512BitLen128BE_length compress512_sha512StateBytes_length toBEBytes_8_length
-  Carbon.Pure.leBytes128_length
+  AtomSep.Pure.leBytes128_length
   memsetUninitSpec_frameX16 memsetUninitSpec_frameX30
   compress512Spec_frameX16 compress512Spec_frameX30
   scalarWideVecCallSpec_frameX16 scalarWideVecCallSpec_frameX30
@@ -279,11 +271,11 @@ private theorem scalar_from_hash_from_e4_ok {onExit : ProcessOutcome → Prop} {
     dsimp only [digBs]; rw [← compress512_sha512StateBytes_rev64_quad_eq]; simp
   have hm_dig64 :
       (ptsTo sp .full
-         (leBytes128 (simdRev64_128 (word128OfBytesLE (Carbon.Pure.readSlice (sha512StateBytes stFin) 0 32) 0)) ++
-          leBytes128 (simdRev64_128 (word128OfBytesLE (Carbon.Pure.readSlice (sha512StateBytes stFin) 0 32) 16))) ∗
+         (leBytes128 (simdRev64_128 (word128OfBytesLE (AtomSep.Pure.readSlice (sha512StateBytes stFin) 0 32) 0)) ++
+          leBytes128 (simdRev64_128 (word128OfBytesLE (AtomSep.Pure.readSlice (sha512StateBytes stFin) 0 32) 16))) ∗
        ptsTo (sp + 32#64) .full
-         (leBytes128 (simdRev64_128 (word128OfBytesLE (Carbon.Pure.readSlice (sha512StateBytes stFin) 32 32) 0)) ++
-          leBytes128 (simdRev64_128 (word128OfBytesLE (Carbon.Pure.readSlice (sha512StateBytes stFin) 32 32) 16)))) =
+         (leBytes128 (simdRev64_128 (word128OfBytesLE (AtomSep.Pure.readSlice (sha512StateBytes stFin) 32 32) 0)) ++
+          leBytes128 (simdRev64_128 (word128OfBytesLE (AtomSep.Pure.readSlice (sha512StateBytes stFin) 32 32) 16)))) =
       ptsTo sp .full digBs := by
     rw [ptsTo_merge_at sp .full _ _ 32 (by simp) (by simp; omega),
         compress512_sha512StateBytes_rev64_quad_eq]
@@ -579,7 +571,7 @@ theorem scalar_from_hash_sha512_atom_ok {onExit : ProcessOutcome → Prop} {pl :
       rw [hblk1_split, ← ptsTo_merge_at hasherPtr .full pref112 (List.replicate 16 0#8) 112
         hpref112_len (by simp; omega)]
       exact Entails.trans (sepConj_mono Entails.rfl
-        (ptsTo_demote_eq (hasherPtr + 112#64) _ (n := 16) (by simp))) (Carbon.bupd_frame_l _ _)
+        (ptsTo_demote_eq (hasherPtr + 112#64) _ (n := 16) (by simp))) (AtomSep.bupd_frame_l _ _)
     refine reaches_bupd_frame hdem16 (by sep_perm) ?_
     have hst_eq : sha512FinalizeState st rem (blockLen * 128 + pos) =
         sha512CompressState st (pref112 ++ sha512BitLen128BE (blockLen * 128 + pos)) := by

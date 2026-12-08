@@ -34,6 +34,8 @@ public salt on correlated clamped-X25519 inputs), justified only in the random-o
 
 @[expose] public section
 
+set_option autoImplicit false
+
 open OracleComp OracleSpec ENNReal
 
 namespace CryptoGames
@@ -56,6 +58,7 @@ abbrev Fig8St (Pt : Type) :=
 /-- Ciphertext `(header, (counter, wireCtWithSalt))` of `lFig8`. -/
 abbrev Fig8C (Pt : Type) := Header Pt × (ℕ × LibsignalCiphertextWithSalt32)
 
+/-- Oracle computation type of a Fig. 8 secure-messaging adversary over `Fig8St Pt` and `Fig8C Pt`. -/
 abbrev Fig8Comp (Pt : Type) (ℓ : ℕ) :=
   SM.AdversaryComp (Fig8St Pt) (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)
 

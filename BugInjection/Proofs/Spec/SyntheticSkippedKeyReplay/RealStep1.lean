@@ -32,7 +32,7 @@ open DY.Libsignal (HwBytes)
 open DY.Libsignal.HwEvents (MachineEvent CliEvent RunEvent)
 open DY DY.Libsignal.Composed DY.Libsignal.Composed.Refinement DY.Libsignal.Composed.Refinement.Cli
 open DY.Libsignal.PQXDH.Refinement (kyberEncapsSymbol)
-open DY.Libsignal.Refinement (ExternCryptoLawsHold aesCbcEncryptSymbol)
+open DY.Libsignal.Refinement (ExternCryptoLawsHold)
 open Symbolic.Swarm.CREF
 open Symbolic.Swarm.COMPOSED
 open Symbolic.BugInjection.Proofs.Common443.CompMemoInjGt
@@ -41,12 +41,10 @@ open Symbolic.BugInjection.Proofs.Common443.CompMemoInjGt
    memoInjGt_serialize_local_pqxdh memoInjGt_serialize_local_tr memoInjGt_serializedIk
    memoInjGt_spqrInit)
 open Symbolic.BugInjection.Proofs.Common.RealPrimsMemoInjGt
-  (memoInjGt_createChain_of_laws memoInjGt_dh_of_laws memoInjGt_dhPk_of_laws
-   memoInjGt_kemEncap_snd)
+  (memoInjGt_dh_of_laws memoInjGt_dhPk_of_laws memoInjGt_kemEncap_snd)
 open Symbolic.BugInjection.Proofs.RealPrims.CryptoEval
-  (gamma'_concat gamma'_kdfExtract_real gamma'_literalToBytes gamma'_randTerm_nz
-   gamma'_randTerm_zero gamma'_trWireMsg gamma'_trunc8 gamma'_variant_pack gamma_hmac_real
-   hmacSha256Fast)
+  (gamma'_concat gamma'_randTerm_nz gamma'_randTerm_zero gamma'_trWireMsg gamma'_trunc8
+   gamma'_variant_pack)
 
 @[expose] public section
 
@@ -64,18 +62,12 @@ private theorem memoInjNe6At_of_gt7 {interp : ExternInterpretation} {S : OpaqueS
   fun x hx hinj => by have := h x hx hinj; omega
 
 private theorem memoInjGt7_randTerm_at {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {idx sz : Nat}
-    (h : sz = 0 ∨ 7 < (g.σ idx sz).length) :
+    {g : Ghost} {idx sz : Nat} (h : sz = 0 ∨ 7 < (g.σ idx sz).length) :
     MemoInjGt interp S g 7 (randTerm idx sz) := by
   by_cases hsz : sz = 0
-  · subst hsz
-    intro x hx _
-    rw [gamma'_randTerm_zero] at hx
-    cases hx
-  · intro x hx _
-    rw [gamma'_randTerm_nz interp S g hsz] at hx
-    rcases List.mem_singleton.mp hx with rfl
-    exact h.resolve_left hsz
+  · subst hsz; intro x hx _; rw [gamma'_randTerm_zero] at hx; cases hx
+  · intro x hx _; rw [gamma'_randTerm_nz interp S g hsz] at hx
+    rcases List.mem_singleton.mp hx with rfl; exact h.resolve_left hsz
 
 private theorem memoInjGt7_normalizeX25519Key_at {interp : ExternInterpretation}
     {S : OpaqueSymbolSemantics} {g : Ghost} {pk : DY.Bytes}
@@ -87,9 +79,7 @@ private theorem memoInjGt7_normalizeX25519Key_at {interp : ExternInterpretation}
   · rename_i v heq
     rw [heq] at hv; simp only at hv; subst hv
     intro x hx hinj
-    apply hpk x _ hinj
-    rw [gamma'_variant_pack]
-    exact List.mem_cons_of_mem _ (by simpa [node] using hx)
+    exact hpk x (by rw [gamma'_variant_pack]; exact List.mem_cons_of_mem _ (by simpa [node] using hx)) hinj
   · exact hpk
 
 private theorem memoInjGt7_agree_of_laws {interp : ExternInterpretation}
@@ -99,16 +89,9 @@ private theorem memoInjGt7_agree_of_laws {interp : ExternInterpretation}
     MemoInjGt interp S g 7 (DY.X25519.agree pk sk) :=
   memoInjGt_dh_of_laws hlaws (by decide) (memoInjGt7_normalizeX25519Key_at hpk) hsk
 
-private theorem hooks_encaps_take_length (W : CryptoVerification.SignalSession.CliHooks)
-    (pk : List.Vector (BitVec 8) 1568) (rand : List.Vector (BitVec 8) 32) :
-    (((W.Q.encaps pk rand).1.toList ++ (W.Q.encaps pk rand).2.toList).take 1568).length = 1568 := by
-  have h1 : (W.Q.encaps pk rand).1.toList.length = 1568 := (W.Q.encaps pk rand).1.2
-  rw [List.take_left' h1, h1]
-
 private theorem memoInjGt7_kemEncap_fst_real {interp : ExternInterpretation}
     {S : OpaqueSymbolSemantics} {g : Ghost} {pk e : DY.Bytes}
-    (hReal : RealPrimsMatch interp)
-    (hpk_len : (gamma interp S g pk).length = 1568)
+    (hReal : RealPrimsMatch interp) (hpk_len : (gamma interp S g pk).length = 1568)
     (hpk : MemoInjGt interp S g 7 pk) (he : MemoInjGt interp S g 7 e) :
     MemoInjGt interp S g 7 (DY.PQKem.kemEncap pk e).1 := by
   intro x hx hinj
@@ -123,10 +106,9 @@ private theorem memoInjGt7_kemEncap_fst_real {interp : ExternInterpretation}
     rcases hx with rfl | hxpk | hxe
     · let pkV : List.Vector (BitVec 8) 1568 := ⟨gamma interp S g pk, hpk_len⟩
       let eV : List.Vector (BitVec 8) 32 := ⟨gamma interp S g e, helen⟩
+      have h1 : (realCliHooks.Q.encaps pkV eV).1.toList.length = 1568 := (realCliHooks.Q.encaps pkV eV).1.2
       change 7 < (((interp kyberEncapsSymbol [pkV.toList, eV.toList]).getD []).take 1568).length
-      rw [hReal.2.2.2.2.2.1 pkV eV, Option.getD_some,
-        hooks_encaps_take_length realCliHooks pkV eV]
-      decide
+      rw [hReal.2.2.2.2.2.1 pkV eV, Option.getD_some, List.take_left' h1, h1]; decide
     · exact hpk x hxpk hinj
     · exact he x hxe hinj
   · simp only [opaqueNode, List.flatMap_cons, List.flatMap_nil, List.append_nil,
@@ -139,26 +121,18 @@ private theorem memoInjGt7_of_setupRandAt_at {interp : ExternInterpretation}
     {idx sz : Nat} (hsz : sz = 32 ∨ sz = 64)
     (hrand : Symbolic.Swarm.COMPOSED.CompInv.RandAt (setupTrace r) idx sz) :
     MemoInjGt interp S g 7 (randTerm idx sz) := by
-  have hlt : idx < (setupTrace r).length :=
-    Nat.lt_of_not_ge fun hge => by
-      unfold Symbolic.Swarm.COMPOSED.CompInv.RandAt at hrand
-      rw [Symbolic.Swarm.CREF.at?_ge_length (setupTrace r) hge] at hrand
-      cases hrand
+  have hlt : idx < (setupTrace r).length := Nat.lt_of_not_ge fun hge => by
+    unfold Symbolic.Swarm.COMPOSED.CompInv.RandAt at hrand
+    rw [Symbolic.Swarm.CREF.at?_ge_length (setupTrace r) hge] at hrand; cases hrand
   have hni : idx ∈ newIndices DY.Trace.nil (setupTrace r) := by
     unfold newIndices
-    have h0 : (DY.Trace.nil : ExecTrace).length = 0 := by
-      simp [DY.Trace.length_eq_1]
-    rw [h0, Nat.sub_zero]
+    rw [show (DY.Trace.nil : ExecTrace).length = 0 by simp [DY.Trace.length_eq_1], Nat.sub_zero]
     exact List.mem_range'.mpr ⟨idx, hlt, by omega⟩
   have hmem_sr : (idx, sz) ∈ setupRandomsAt r := by
-    unfold setupRandomsAt
     refine List.mem_filterMap.mpr ⟨idx, hni, ?_⟩
-    unfold Symbolic.Swarm.COMPOSED.CompInv.RandAt at hrand
-    simp [hrand]
-  have hσ_eq := hcompat.1 (idx, sz) hmem_sr
-  have hfr_len := hwf.2.1 (idx, sz) hmem_sr
+    unfold Symbolic.Swarm.COMPOSED.CompInv.RandAt at hrand; simp [hrand]
   have hgt7 : 7 < (g.σ idx sz).length := by
-    rw [hσ_eq, hfr_len]
+    rw [hcompat.1 (idx, sz) hmem_sr, hwf.2.1 (idx, sz) hmem_sr]
     rcases hsz with rfl | rfl <;> omega
   exact memoInjGt7_randTerm_at (.inr hgt7)
 
@@ -172,25 +146,16 @@ private theorem memoInjGt7_localAliceStartState_of_laws {interp : ExternInterpre
     (hpqr : MemoInjGt interp S g 7 o.keys.pqr)
     (hdhsA : MemoInjGt interp S g 7 (randTerm (tr.length + 2) 32)) :
     MemoInjGt interp S g 7
-      (DY.Comparse.serialize
-        (⟨a, localAliceStartState tr b o⟩ :
-          DY.PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState)) := by
-  have hcc : MemoInjGt interp S g 7 (DY.Libsignal.TripleRatchet.createChain o.keys.rk o.spk
-        (randTerm (tr.length + 2) 32)).1 ∧
-      MemoInjGt interp S g 7 (DY.Libsignal.TripleRatchet.createChain o.keys.rk o.spk
-        (randTerm (tr.length + 2) 32)).2 := by
-    have hprk := memoInjGt_hmac (by decide) hrk
-      (memoInjGt7_agree_of_laws hlaws hspk hdhsA)
-    have hinfo := memoInjGt_lit interp S g 7 ("WhisperRatchet".toUTF8)
-    exact ⟨memoInjGt_hkdfBlock1 (by decide) hprk hinfo,
-      memoInjGt_hkdfBlock2 (by decide) hprk hinfo⟩
+      (DY.Comparse.serialize (⟨a, localAliceStartState tr b o⟩ :
+        DY.PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState)) := by
+  have hprk := memoInjGt_hmac (by decide) hrk (memoInjGt7_agree_of_laws hlaws hspk hdhsA)
+  have hinfo := memoInjGt_lit interp S g 7 ("WhisperRatchet".toUTF8)
   refine memoInjGt_serialize_local_tr (memoInjGt_serializedIk hikA) (memoInjGt_serializedIk hikB)
-    hcc.1 hdhsA hcc.2
+    (memoInjGt_hkdfBlock1 (by decide) hprk hinfo) hdhsA
+    (memoInjGt_hkdfBlock2 (by decide) hprk hinfo)
     (memoInjGt_concat (memoInjGt_dhPk_of_laws hlaws (by decide) hdhsA) hrk)
     (memoInjGt_spqrInit hpqr (memoInjGt_lit interp S g 7 _)) (fun d hd => ?_)
-  simp only [localAliceStartState, List.mem_singleton] at hd
-  subst hd
-  exact ⟨hspk, hck⟩
+  simp only [localAliceStartState, List.mem_singleton] at hd; subst hd; exact ⟨hspk, hck⟩
 
 private theorem memoInjNe6At_lit (interp : ExternInterpretation) (S : OpaqueSymbolSemantics)
     (g : Ghost) (b : ByteArray) :
@@ -198,18 +163,12 @@ private theorem memoInjNe6At_lit (interp : ExternInterpretation) (S : OpaqueSymb
   memoInjNe6At_of_gt7 (memoInjGt_lit interp S g 7 b)
 
 private theorem memoInjNe6At_randTerm {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {idx sz : Nat}
-    (h : sz = 0 ∨ (g.σ idx sz).length ≠ 6) :
+    {g : Ghost} {idx sz : Nat} (h : sz = 0 ∨ (g.σ idx sz).length ≠ 6) :
     MemoInjNe6At interp S g (randTerm idx sz) := by
   by_cases hsz : sz = 0
-  · subst hsz
-    intro x hx _
-    rw [gamma'_randTerm_zero] at hx
-    cases hx
-  · intro x hx _
-    rw [gamma'_randTerm_nz interp S g hsz] at hx
-    rcases List.mem_singleton.mp hx with rfl
-    exact h.resolve_left hsz
+  · subst hsz; intro x hx _; rw [gamma'_randTerm_zero] at hx; cases hx
+  · intro x hx _; rw [gamma'_randTerm_nz interp S g hsz] at hx
+    rcases List.mem_singleton.mp hx with rfl; exact h.resolve_left hsz
 
 private theorem memoInjNe6At_concat {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {a b : DY.Bytes}
@@ -227,14 +186,10 @@ private theorem memoInjNe6At_concat {interp : ExternInterpretation} {S : OpaqueS
   · exact hb x hxb hinj
 
 private theorem memoInjNe6At_of_concat {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {a b : DY.Bytes}
-    (h : MemoInjNe6At interp S g (DY.Concat.concat a b)) :
-    MemoInjNe6At interp S g a ∧ MemoInjNe6At interp S g b := by
-  refine ⟨fun x hx hinj => h x ?_ hinj, fun x hx hinj => h x ?_ hinj⟩
-  · rw [gamma'_concat]
-    exact List.mem_cons_of_mem _ (by simpa [node] using List.mem_append_left _ hx)
-  · rw [gamma'_concat]
-    exact List.mem_cons_of_mem _ (by simpa [node] using List.mem_append_right _ hx)
+    {g : Ghost} {a b : DY.Bytes} (h : MemoInjNe6At interp S g (DY.Concat.concat a b)) :
+    MemoInjNe6At interp S g a ∧ MemoInjNe6At interp S g b :=
+  ⟨fun x hx hinj => h x (by rw [gamma'_concat]; exact List.mem_cons_of_mem _ (by simpa [node] using List.mem_append_left _ hx)) hinj,
+   fun x hx hinj => h x (by rw [gamma'_concat]; exact List.mem_cons_of_mem _ (by simpa [node] using List.mem_append_right _ hx)) hinj⟩
 
 private instance instBytesCompatiblePredMemoInjNe6At (interp : ExternInterpretation)
     (S : OpaqueSymbolSemantics) (g : Ghost) :
@@ -244,26 +199,20 @@ private instance instBytesCompatiblePredMemoInjNe6At (interp : ExternInterpretat
   pred_split buf n hbuf := by
     cases hsp : Comparse.BytesLike.split buf n with
     | none => trivial
-    | some p =>
-      rw [← DY.Concat.concat_split buf n p.1 p.2 hsp] at hbuf
-      exact memoInjNe6At_of_concat hbuf
+    | some p => rw [← DY.Concat.concat_split buf n p.1 p.2 hsp] at hbuf; exact memoInjNe6At_of_concat hbuf
   pred_fromByteArray b := memoInjNe6At_lit interp S g b
 
 private theorem memoInjNe6At_serialize_local_tr {interp : ExternInterpretation}
     {S : OpaqueSymbolSemantics} {g : Ghost}
     {ls : DY.PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState}
-    (hmyIk : MemoInjNe6At interp S g ls.state.myIk)
-    (hpeerIk : MemoInjNe6At interp S g ls.state.peerIk)
-    (hrk : MemoInjNe6At interp S g ls.state.rk)
-    (hdhs : MemoInjNe6At interp S g ls.state.dhs)
-    (hcks : MemoInjNe6At interp S g ls.state.cks)
-    (hsid : MemoInjNe6At interp S g ls.state.sid)
+    (hmyIk : MemoInjNe6At interp S g ls.state.myIk) (hpeerIk : MemoInjNe6At interp S g ls.state.peerIk)
+    (hrk : MemoInjNe6At interp S g ls.state.rk) (hdhs : MemoInjNe6At interp S g ls.state.dhs)
+    (hcks : MemoInjNe6At interp S g ls.state.cks) (hsid : MemoInjNe6At interp S g ls.state.sid)
     (hspqr : MemoInjNe6At interp S g ls.state.spqr)
     (hrecv : ∀ d ∈ ls.state.recv,
       MemoInjNe6At interp S g d.ratchetKey ∧ MemoInjNe6At interp S g d.chainKey) :
     MemoInjNe6At interp S g (DY.Comparse.serialize ls) := by
-  rw [DY.Comparse.serialize_eq_1,
-    ← Comparse.ExtensibleMessageFormat.wf_eq _ (MemoInjNe6At interp S g) ls]
+  rw [DY.Comparse.serialize_eq_1, ← Comparse.ExtensibleMessageFormat.wf_eq _ (MemoInjNe6At interp S g) ls]
   simpa [DY.Comparse.ParseableSerializeable.mf, DY.Comparse.ParseableSerializeableNE.mf,
     hmyIk, hpeerIk, hrk, hdhs, hcks, hsid, hspqr] using hrecv
 
@@ -274,7 +223,6 @@ private theorem gamma'_hmac_bytes_len_at (interp : ExternInterpretation)
   rw [show DY.KdfExtract.kdfExtract a b =
       ({ salt := a, ikm := b } : DY.KdfExtract.KdfExtract.SubF DY.Bytes).pack from rfl,
     DY.Bytes.rec_eq (concretizeKdf interp) (concretizeAll interp S g)]
-  dsimp only [concretizeKdf, node]
   exact length_byteSpecs_hmacWith _ _ _
 
 private theorem memoInjNe6At_hmac {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
@@ -313,20 +261,6 @@ private theorem memoInjNe6At_hkdfBlock3 {interp : ExternInterpretation}
   memoInjNe6At_hmac hprk (memoInjNe6At_concat (memoInjNe6At_hkdfBlock2 hprk hinfo)
     (memoInjNe6At_concat hinfo (memoInjNe6At_lit interp S g _)))
 
-private theorem memoInjNe6At_of_spqrInit {interp : ExternInterpretation}
-    {S : OpaqueSymbolSemantics} {g : Ghost} {a p : DY.Bytes}
-    (h : MemoInjNe6At interp S g (DY.Spqr.spqrInit a p)) :
-    MemoInjNe6At interp S g a ∧ MemoInjNe6At interp S g p := by
-  have hp : gamma' interp S g (DY.Spqr.spqrInit a p) =
-      concretizeSpqrInit S { authKey := a, params := p } (fun y _ => gamma' interp S g y) := by
-    unfold gamma' DY.Spqr.spqrInit
-    rw [DY.Bytes.rec_eq (concretizeSpqrInit S) (concretizeAll interp S g)]
-  simp only [concretizeSpqrInit, opaqueNode, List.flatMap_cons, List.flatMap_nil,
-    List.append_nil] at hp
-  refine ⟨fun x hx hinj => h x ?_ hinj, fun x hx hinj => h x ?_ hinj⟩
-  · rw [hp]; exact List.mem_append_left _ hx
-  · rw [hp]; exact List.mem_append_right _ hx
-
 private theorem memoInjNe6At_spqrSend {interp : ExternInterpretation}
     {S : OpaqueSymbolSemantics} {g : Ghost} {st coins : DY.Bytes}
     (hst : MemoInjNe6At interp S g st) (hcoins : MemoInjNe6At interp S g coins) :
@@ -335,30 +269,29 @@ private theorem memoInjNe6At_spqrSend {interp : ExternInterpretation}
     MemoInjNe6At interp S g (DY.Spqr.spqrSend st coins).2.2 := by
   refine ⟨?_, ?_, ?_⟩
   · intro x hx hinj
-    unfold gamma' DY.Spqr.spqrSend at hx
-    dsimp only at hx
+    unfold gamma' DY.Spqr.spqrSend at hx; dsimp only at hx
     rw [DY.Bytes.rec_eq (concretizeSpqrSendState S) (concretizeAll interp S g)] at hx
     simp only [concretizeSpqrSendState, opaqueNode, List.flatMap_cons, List.flatMap_nil,
       List.append_nil, List.mem_append, bytes_rec_gAll] at hx
     exact hx.elim (fun h => hst x h hinj) (fun h => hcoins x h hinj)
   · have hv := DY.Bytes.pack_view? DY.Spqr.InitState.SubF st
-    unfold DY.Spqr.spqrSend
-    dsimp only
-    split
+    unfold DY.Spqr.spqrSend; dsimp only; split
     · rename_i a p heq
       rw [heq] at hv; simp only at hv
-      have hst' : MemoInjNe6At interp S g (DY.Spqr.spqrInit a p) := by
-        unfold DY.Spqr.spqrInit DY.Spqr.InitState.SubF.pack
-        rwa [hv]
-      have ⟨ha, hp⟩ := memoInjNe6At_of_spqrInit hst'
+      have hp : gamma' interp S g st =
+          concretizeSpqrInit S { authKey := a, params := p } (fun y _ => gamma' interp S g y) := by
+        rw [← hv]; unfold gamma'
+        rw [DY.Bytes.rec_eq (concretizeSpqrInit S) (concretizeAll interp S g)]
+      simp only [concretizeSpqrInit, opaqueNode, List.flatMap_cons, List.flatMap_nil,
+        List.append_nil] at hp
       intro x hx hinj
       unfold gamma' DY.Spqr.spqrChainKey at hx
       rw [DY.Bytes.rec_eq (concretizeSpqrChainKey S) (concretizeAll interp S g)] at hx
       simp only [concretizeSpqrChainKey, spqrKeyNode, opaqueNode, List.flatMap_cons,
         List.flatMap_nil, List.append_nil, List.mem_append, bytes_rec_gAll] at hx
       rcases hx with hxa | hxp | hxi
-      · exact ha x hxa hinj
-      · exact hp x hxp hinj
+      · exact hst x (by rw [hp]; exact List.mem_append_left _ hxa) hinj
+      · exact hst x (by rw [hp]; exact List.mem_append_right _ hxp) hinj
       · exact memoInjNe6At_lit interp S g _ x hxi hinj
     · intro x hx hinj
       unfold gamma' at hx
@@ -367,8 +300,7 @@ private theorem memoInjNe6At_spqrSend {interp : ExternInterpretation}
         List.flatMap_nil, List.append_nil, List.mem_append, bytes_rec_gAll] at hx
       exact hx.elim (fun h => hst x h hinj) (fun h => hcoins x h hinj)
   · intro x hx hinj
-    unfold gamma' DY.Spqr.spqrSend at hx
-    dsimp only at hx
+    unfold gamma' DY.Spqr.spqrSend at hx; dsimp only at hx
     rw [DY.Bytes.rec_eq (concretizeSpqrSendMsg S) (concretizeAll interp S g)] at hx
     simp only [concretizeSpqrSendMsg, opaqueNode, List.flatMap_cons, List.flatMap_nil,
       List.append_nil, List.mem_append, bytes_rec_gAll] at hx
@@ -377,59 +309,44 @@ private theorem memoInjNe6At_spqrSend {interp : ExternInterpretation}
 private theorem memoInjNe6At_symEnc_of_real {interp : ExternInterpretation}
     {S : OpaqueSymbolSemantics} {g : Ghost} {k iv m : DY.Bytes}
     (hReal : RealPrimsMatch interp)
-    (hk_len : (gamma interp S g k).length = 32)
-    (hiv_len : 16 ≤ (gamma interp S g iv).length)
-    (hk : MemoInjNe6At interp S g k)
-    (hiv : MemoInjNe6At interp S g iv)
-    (hm : MemoInjNe6At interp S g m) :
+    (hk_len : (gamma interp S g k).length = 32) (hiv_len : 16 ≤ (gamma interp S g iv).length)
+    (hk : MemoInjNe6At interp S g k) (hiv : MemoInjNe6At interp S g iv) (hm : MemoInjNe6At interp S g m) :
     MemoInjNe6At interp S g (DY.SymEnc.symEnc k iv m) := by
   intro x hx hinj
   rw [Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.gamma'_symEnc_real S g hReal hk_len hiv_len] at hx
-  simp only [node, List.flatMap_cons, List.flatMap_nil,
-    List.append_nil, List.mem_cons, List.mem_append] at hx
+  simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hx
   rcases hx with rfl | hxk | hxiv | hxm
   · have hge := Symbolic.BugInjection.Proofs.RealPrims.NoCollision.aesCbcEncryptFast_length_ge_16
       (gamma interp S g k) (gamma interp S g iv) (gamma interp S g m)
     change (Symbolic.BugInjection.Proofs.RealPrims.CryptoEval.aesCbcEncryptFast
-      (gamma interp S g k) (gamma interp S g iv) (gamma interp S g m)).length ≠ 6
-    omega
+      (gamma interp S g k) (gamma interp S g iv) (gamma interp S g m)).length ≠ 6; omega
   · exact hk x hxk hinj
   · exact hiv x hxiv hinj
   · exact hm x hxm hinj
 
 private theorem memoInjNe6At_trHonestWireMsg {interp : ExternInterpretation}
-    {S : OpaqueSymbolSemantics} {g : Ghost}
-    {rk ct pq : DY.Bytes} {ns pn : UInt32}
-    (hrk : MemoInjNe6At interp S g rk)
-    (hct : MemoInjNe6At interp S g ct)
-    (hpq : MemoInjNe6At interp S g pq) :
+    {S : OpaqueSymbolSemantics} {g : Ghost} {rk ct pq : DY.Bytes} {ns pn : UInt32}
+    (hrk : MemoInjNe6At interp S g rk) (hct : MemoInjNe6At interp S g ct) (hpq : MemoInjNe6At interp S g pq) :
     MemoInjNe6At interp S g (DY.Libsignal.TripleRatchet.trHonestWireMsg rk ns pn ct pq) := by
   intro x hx hinj
   unfold DY.Libsignal.TripleRatchet.trHonestWireMsg at hx
   rw [gamma'_trWireMsg] at hx
-  simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons,
-    List.mem_append] at hx
+  simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons, List.mem_append] at hx
   rcases hx with rfl | hxrk | hxct | hxpq
-  · rw [Symbolic.BugInjection.Proofs.RealPrims.NoCollision.assumedInjective_trWireMsg] at hinj
-    cases hinj
+  · rw [Symbolic.BugInjection.Proofs.RealPrims.NoCollision.assumedInjective_trWireMsg] at hinj; cases hinj
   · exact hrk x hxrk hinj
   · exact hct x hxct hinj
   · exact hpq x hxpq hinj
 
 private theorem memoInjNe6At_computeMac {interp : ExternInterpretation}
-    {S : OpaqueSymbolSemantics} {g : Ghost}
-    {mk sIk rIk wire : DY.Bytes}
-    (hmk : MemoInjNe6At interp S g mk)
-    (hsIk : MemoInjNe6At interp S g sIk)
-    (hrIk : MemoInjNe6At interp S g rIk)
-    (hwire : MemoInjNe6At interp S g wire) :
+    {S : OpaqueSymbolSemantics} {g : Ghost} {mk sIk rIk wire : DY.Bytes}
+    (hmk : MemoInjNe6At interp S g mk) (hsIk : MemoInjNe6At interp S g sIk)
+    (hrIk : MemoInjNe6At interp S g rIk) (hwire : MemoInjNe6At interp S g wire) :
     MemoInjNe6At interp S g (DY.Libsignal.TripleRatchet.computeMac mk sIk rIk wire) := by
   set inner := DY.Libsignal.TripleRatchet.hmac mk (DY.Concat.concat sIk (DY.Concat.concat rIk wire))
-  have hinner : MemoInjNe6At interp S g inner :=
-    memoInjNe6At_hmac hmk (memoInjNe6At_concat hsIk (memoInjNe6At_concat hrIk hwire))
+  have hinner := memoInjNe6At_hmac hmk (memoInjNe6At_concat hsIk (memoInjNe6At_concat hrIk hwire))
   intro x hx hinj
-  unfold DY.Libsignal.TripleRatchet.computeMac at hx
-  rw [gamma'_trunc8] at hx
+  unfold DY.Libsignal.TripleRatchet.computeMac at hx; rw [gamma'_trunc8] at hx
   simp only [node, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.mem_cons] at hx
   rcases hx with rfl | hx_in
   · change ((gamma interp S g inner).take 8).length ≠ 6
@@ -439,29 +356,24 @@ private theorem memoInjNe6At_computeMac {interp : ExternInterpretation}
 private theorem pendingPreKey_tr2_memoInjNe6At
     {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     {tr₁ tr₂ : ExecTrace} {pre mid : List Step}
-    (hpre_inv : ∀ x ∈ pre, x.cls = .invisible)
-    (hmid_inv : ∀ x ∈ mid, x.cls = .invisible)
+    (hpre_inv : ∀ x ∈ pre, x.cls = .invisible) (hmid_inv : ∀ x ∈ mid, x.cls = .invisible)
     (htr₁ : tr₁ = runSteps pre (setupTrace r))
     (a : DY.Participant) (o : DY.Libsignal.PQXDH.AliceHandshakeOut)
     (htr₂ : tr₂ = runSteps mid (localAliceStartTr tr₁ a r.bob o))
     (hek_ne6 : MemoInjNe6At interp S g o.ek) (hct_ne6 : MemoInjNe6At interp S g o.ct)
-    {stIdx : Nat} {ek ct : DY.Bytes}
-    (hpp : pendingPreKey tr₂ stIdx = some (ek, ct)) :
+    {stIdx : Nat} {ek ct : DY.Bytes} (hpp : pendingPreKey tr₂ stIdx = some (ek, ct)) :
     MemoInjNe6At interp S g ek ∧ MemoInjNe6At interp S g ct := by
   unfold pendingPreKey at hpp
   rcases hls : tr₂.getLocalStateAt DY.Libsignal.TripleRatchet.TRState stIdx with _ | ls
   · simp [hls] at hpp
-  · simp only [hls] at hpp
-    split_ifs at hpp with hdec
+  · simp only [hls] at hpp; split_ifs at hpp
     obtain ⟨ev, hev_mem, hev_some⟩ := List.exists_of_findSome?_eq_some hpp
-    unfold sessionHandshakeEvents at hev_mem
     obtain ⟨i, _, hi⟩ := List.mem_filterMap.mp hev_mem
     rcases hce : tr₂.getEventAt DY.Libsignal.Composed.ComposedEvent i with _ | ce
     · simp [hce] at hi
     · cases ce with
       | HandshakeSession s d =>
-        simp only [hce] at hi
-        split_ifs at hi with hs
+        simp only [hce] at hi; split_ifs at hi
         cases ev <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at hev_some
         obtain ⟨hek_s, hct_s⟩ := hev_some
         obtain ⟨hek_eq, hct_eq⟩ := aliceDone_on_tr2_eq hpre_inv hmid_inv htr₁ a o htr₂ hi
@@ -471,402 +383,87 @@ private theorem ev0_kpkPub_length :
     (DY.Libsignal.PQXDH.Refinement.BundleBlob.kpkPub ev0.input).length = 1569 := by
   rw [ev0_input_eq_fast]; decide +kernel
 
-private theorem prefixTerms_memoInjGt7_ev0_real
+/-! ## 2. Shared `ev0` `aliceStart` Extraction & `storedSecrets` Helper -/
+
+private theorem setup_pqSt_memoInjGt7 {interp : ExternInterpretation} {r : ProtocolSetup}
+    {S : OpaqueSymbolSemantics} {g : Ghost}
+    (hwf : ProtocolSetupWF r) (hcompat : GhostAndSemMatchSetup interp r S g)
+    (hreach₀ : (setupTrace r).Reachable reachability)
+    {i : Nat} {p : Participant} {st : DY.Libsignal.PQXDH.PQXDHState}
+    (hat₀ : ((setupTrace r).at? i : Option CompTrace.PQXDHStEntry) = some ⟨⟨p, st⟩⟩) :
+    MemoInjGt interp S g 7 (DY.Comparse.serialize (⟨p, st⟩ :
+      DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState)) := by
+  have hkind := (Symbolic.Swarm.COMPOSED.CompInv.spqrInv_of_reachable (setupTrace r) hreach₀).stOK
+    p st i hat₀
+  apply memoInjGt_serialize_local_pqxdh
+  rcases st with ⟨kind, sk⟩
+  cases kind <;> obtain ⟨idx, rfl, hr, _⟩ := hkind
+  · exact memoInjGt7_of_setupRandAt_at hwf hcompat (.inl rfl) hr
+  · exact memoInjGt7_of_setupRandAt_at hwf hcompat (.inl rfl) hr
+  · exact memoInjGt7_of_setupRandAt_at hwf hcompat (.inr rfl) hr
+  · exact memoInjGt7_of_setupRandAt_at hwf hcompat (.inl rfl) hr
+
+private theorem extract_ev0_aliceStart_gt7
     {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {ss : List Step} {vis : List VisEntry}
-    (hc : ExternContractsHoldCli interp)
-    (hReal : RealPrimsMatch interp)
-    (hwf : ProtocolSetupWF r)
-    (hex : Explains interp r S g ss vis [.run ev0]) :
-    ∀ t ∈ prefixTerms r (runTrace r ss) vis, MemoInjGt interp S g 7 t := by
-  obtain ⟨hcompat, hgwf, ⟨_, hreach₀, hswf, _⟩, hme⟩ := hex
+    {pre : List Step} {s₀ : Step} {v₀ vis : List VisEntry} {initIds : Option BundlePreKeyIds}
+    (hc : ExternContractsHoldCli interp) (hReal : RealPrimsMatch interp) (hwf : ProtocolSetupWF r)
+    (hcompat : GhostAndSemMatchSetup interp r S g)
+    (hgwf : GhostWF g vis) (hv₀_sub : ∀ w ∈ v₀, w ∈ vis)
+    (hpre_inv : ∀ x ∈ pre, x.cls = .invisible)
+    (hreach₁ : (runSteps pre (setupTrace r)).Reachable reachability)
+    (hs₀_pre : s₀.PreCond (runSteps pre (setupTrace r)))
+    (hRun₀ : RunMatches interp r S g (runSteps pre (setupTrace r)) s₀ ev0 v₀ initIds) :
+    ∃ a idS regB hb ikA ikB spk pqpk,
+      let tr₁ := runSteps pre (setupTrace r)
+      let o := CompTrace.aliceOut tr₁ ikA ikB spk pqpk none
+      s₀ = .aliceStart a r.bob idS regB hb ∧
+      s₀.next tr₁ = localAliceStartTr tr₁ a r.bob o ∧
+      (∀ w ∈ v₀, w.kind ≠ .send ∧ w.kind ≠ .pt) ∧
+      (gamma interp S g o.pqpk).length = 1568 ∧
+      MemoInjGt interp S g 7 (randTerm tr₁.length 32) ∧
+      MemoInjGt interp S g 7 (randTerm (tr₁.length + 1) 32) ∧
+      MemoInjGt interp S g 7 (randTerm (tr₁.length + 2) 32) ∧
+      MemoInjGt interp S g 7 o.ikA ∧
+      MemoInjGt interp S g 7 o.ikB ∧
+      MemoInjGt interp S g 7 o.spk ∧
+      MemoInjGt interp S g 7 o.pqpk ∧
+      MemoInjGt interp S g 7 o.keys.rk ∧
+      MemoInjGt interp S g 7 o.keys.ck ∧
+      MemoInjGt interp S g 7 o.keys.pqr := by
   set tr₀ := setupTrace r
-  obtain ⟨pre, s₀, post, v, vs₁, hss_eq₀, hvis_eq₀, hpre_inv, hRun₀, hM₁⟩ :=
-    matchesEventsAt_run_of_not_rejected no_runRejected_ev0 hme
-  have ⟨hpost_inv, hvs₁_nil⟩ : (∀ x ∈ post, x.cls = .invisible) ∧ vs₁ = [] := by
-    cases hM₁ with
-    | nil hp => exact ⟨hp, rfl⟩
-  subst hvs₁_nil
-  rw [List.append_nil] at hvis_eq₀
-  subst hvis_eq₀ hss_eq₀
   set tr₁ := runSteps pre tr₀ with htr₁_def
-  obtain ⟨hswf_pre, hs₀_pre, _, _⟩ := stepsWF_split pre (s₀ :: post) tr₀ hswf
-  have hreach₁ : tr₁.Reachable reachability := reachable_of_stepsWF pre hreach₀ hswf_pre
   have hreach_s₀ : (s₀.next tr₁).Reachable reachability :=
     DY.Trace.Reachable.Step s₀.toInput hs₀_pre hreach₁
-  obtain ⟨_, _, hfits₀, hpeer₀, hok₀, _, hv_eq, inp₀, drs₀, outs₀, hv_split, hinp₀, _⟩ := hRun₀
-  have ⟨addr₀, pth₀, hcmd₀⟩ : ∃ addr pth, ev0.cmd = .init addr pth := ⟨_, _, rfl⟩
+  obtain ⟨_, _, hfits₀, hpeer₀, hok₀, _, hv₀_eq, inp₀, drs₀, outs₀, hv₀_split, hinp₀, _⟩ := hRun₀
+  have hcmd₀ : ev0.cmd = .init ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩ "bundle" := rfl
   rw [hcmd₀] at hfits₀
   cases hs₀_eq : s₀ with
   | aliceStart a b idS regB hb =>
-    rw [hs₀_eq] at hpeer₀ hok₀ hv_eq hreach_s₀
-    have hb_eq : b = r.bob := hpeer₀
-    subst hb_eq
+    rw [hs₀_eq] at hpeer₀ hok₀ hv₀_eq hreach_s₀
+    have hb_eq : b = r.bob := hpeer₀; subst hb_eq
     obtain ⟨ikA, ikB, spk, spkSig, pqpk, pqpkSig, opk,
       hspk, hspkSig, hpq, hpqSig, hopk, hnext₀⟩ := aliceStart_ok_eq_localAliceStartTr hok₀
     set o₀ := CompTrace.aliceOut tr₁ ikA ikB spk pqpk opk
-    have hreach_la : (localAliceStartTr tr₁ a r.bob o₀).Reachable reachability := by
-      rwa [← hnext₀]
-    dsimp only [stepView] at hv_eq
+    have hreach_la : (localAliceStartTr tr₁ a r.bob o₀).Reachable reachability := by rwa [← hnext₀]
+    dsimp only [stepView] at hv₀_eq
     rw [ite_eq_left_iff.mpr (fun h => absurd hok₀ h), hnext₀,
-      exposures_localAliceStartTr, List.append_nil] at hv_eq
+      exposures_localAliceStartTr, List.append_nil] at hv₀_eq
     have ⟨hhb_none, hopk_none⟩ : hb.opk = none ∧ opk = none := by
       rcases hopk with ⟨hhb_n, hopk_n⟩ | ⟨idx, u, hhb_s, _, hu⟩
       · exact ⟨hhb_n, hopk_n⟩
       · exfalso
-        have hv_al := hv_eq.trans (aliceVis_localAliceStartTr tr₁ a r.bob o₀ hb)
-        rw [hv_split] at hv_al
-        injection hv_al with hinp_eq _
-        have hkind₀ : inputKind ev0 = .recv := rfl
-        rw [hkind₀, hinp_eq] at hinp₀
-        have hrec5 : received tr₁ ([hb.spk, hb.spkSig, hb.pqpk, hb.pqpkSig] ++ hb.opk.toList) =
-            [spk, spkSig, pqpk, pqpkSig, u] := by
-          rw [hhb_s]
-          change received tr₁ [hb.spk, hb.spkSig, hb.pqpk, hb.pqpkSig, idx] = [spk, spkSig, pqpk, pqpkSig, u]
-          simp only [received, List.filterMap_cons, List.filterMap_nil,
-            getMessageSentAt_of_netMsgAt hspk, getMessageSentAt_of_netMsgAt hspkSig,
-            getMessageSentAt_of_netMsgAt hpq, getMessageSentAt_of_netMsgAt hpqSig,
-            getMessageSentAt_of_netMsgAt hu]
-        have hbm := hinp₀.2
-        dsimp only at hbm
-        rw [hrec5] at hbm
-        exact ev0_input_getElem4_ne_one hbm.2.1
-    subst hopk_none
-    set o := CompTrace.aliceOut tr₁ ikA ikB spk pqpk none
-    have hv_al : vis =
-        { kind := .recv, terms := received tr₁ ([hb.spk, hb.spkSig, hb.pqpk, hb.pqpkSig] ++ hb.opk.toList),
-          layout := .bundle, anchor := none } ::
-        rngEntry (randTerm tr₁.length 32) ::
-        (kyberCoinEntries (randTerm (tr₁.length + 1) 32) ++
-          [{ rngEntry (randTerm (tr₁.length + 2) 32) with anchor := some (tr₁.length + 5) }]) :=
-      hv_eq.trans (aliceVis_localAliceStartTr tr₁ a r.bob o hb)
-    have hpqpk_len : (gamma interp S g o.pqpk).length = 1568 := by
-      have hv_head := hv_split.symm.trans hv_al
-      injection hv_head with hinp_eq _
-      have hkind₀ : inputKind ev0 = .recv := rfl
-      rw [hkind₀, hinp_eq] at hinp₀
-      have hrec4 : received tr₁ ([hb.spk, hb.spkSig, hb.pqpk, hb.pqpkSig] ++ hb.opk.toList) =
-          [spk, spkSig, pqpk, pqpkSig] := by
-        rw [hhb_none]
-        change received tr₁ [hb.spk, hb.spkSig, hb.pqpk, hb.pqpkSig] = [spk, spkSig, pqpk, pqpkSig]
-        simp only [received, List.filterMap_cons, List.filterMap_nil,
-          getMessageSentAt_of_netMsgAt hspk, getMessageSentAt_of_netMsgAt hspkSig,
-          getMessageSentAt_of_netMsgAt hpq, getMessageSentAt_of_netMsgAt hpqSig]
-      have hbm := hinp₀.2
-      dsimp only at hbm
-      rw [hrec4] at hbm
-      have hkpk := hbm.1.2.2.2.1
-      have hlen := congrArg List.length hkpk
-      rw [ev0_kpkPub_length] at hlen
-      unfold kyberKey at hlen
-      simp only [List.length_cons] at hlen
-      change (gamma interp S g pqpk).length = 1568
-      omega
-    have hmem_ek : rngEntry (randTerm tr₁.length 32) ∈ vis := by
-      rw [hv_al]; exact List.mem_cons_of_mem _ List.mem_cons_self
-    have hek_gt7 : MemoInjGt interp S g 7 (randTerm tr₁.length 32) := by
-      have hlen := hgwf.1 _ hmem_ek rfl tr₁.length 32 (by decide) (List.mem_singleton.mpr rfl)
-      exact memoInjGt7_randTerm_at (.inr (by omega))
-    have hmem_ent : (⟨.rng, [randTerm (tr₁.length + 1) 32], .kyberCoin 0, none⟩ : VisEntry) ∈ vis := by
-      rw [hv_al]
-      refine List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_left _ ?_))
-      unfold kyberCoinEntries
-      exact List.mem_map.mpr ⟨0, by decide, rfl⟩
-    have hent_gt7 : MemoInjGt interp S g 7 (randTerm (tr₁.length + 1) 32) := by
-      have hlen := hgwf.1 _ hmem_ent rfl (tr₁.length + 1) 32 (by decide) (List.mem_singleton.mpr rfl)
-      exact memoInjGt7_randTerm_at (.inr (by omega))
-    have hmem_dhs : ({ rngEntry (randTerm (tr₁.length + 2) 32) with anchor := some (tr₁.length + 5) } : VisEntry) ∈ vis := by
-      rw [hv_al]
-      exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_singleton.mpr rfl)))
-    have hdhs_gt7 : MemoInjGt interp S g 7 (randTerm (tr₁.length + 2) 32) := by
-      have hlen := hgwf.1 _ hmem_dhs rfl (tr₁.length + 2) 32 (by decide) (List.mem_singleton.mpr rfl)
-      exact memoInjGt7_randTerm_at (.inr (by omega))
-    have hncb₁ : NoCompOrBreak tr₁ := by
-      intro j ev hat
-      rw [htr₁_def, at?_runSteps_invisible (fun _ => rfl) tr₀ hpre_inv j] at hat
-      exact noCompOrBreak_setupTrace r j ev hat
-    have hncb₂ : NoCompOrBreak (localAliceStartTr tr₁ a r.bob o) := by
-      dsimp only [localAliceStartTr]
-      refine noCompOrBreak_append_other ?_ _ rfl
-      refine noCompOrBreak_append_other ?_ _ rfl
-      refine noCompOrBreak_append_other ?_ _ rfl
-      refine noCompOrBreak_append_pqEv ?_ _ ⟨(fun _ _ h => nomatch h), (fun h => nomatch h)⟩
-      refine noCompOrBreak_append_other ?_ _ rfl
-      refine noCompOrBreak_append_other ?_ _ rfl
-      refine noCompOrBreak_append_other ?_ _ rfl
-      refine noCompOrBreak_append_other ?_ _ rfl
-      exact noCompOrBreak_append_other hncb₁ _ rfl
-    have hik_gt7 : ∀ p s_ik,
-        Symbolic.Swarm.COMPOSED.CompInv.IKAt (localAliceStartTr tr₁ a r.bob o) p s_ik →
-        MemoInjGt interp S g 7 s_ik := by
-      rintro p _ ⟨idx, rfl, hr, hev⟩
-      have ⟨_, hk₁⟩ := pqEv_before_localAliceStartTr hpre_inv htr₁_def a r.bob o hev
-        (fun _ _ _ _ _ _ _ _ _ _ h => nomatch h)
-      exact memoInjGt7_of_setupRandAt_at hwf hcompat (.inl rfl)
-        (randAt_before_localAliceStartTr hpre_inv htr₁_def a r.bob o (by omega) hr)
-    have hspk_gt7 : ∀ p s_spk,
-        Symbolic.Swarm.COMPOSED.CompInv.SPKAt (localAliceStartTr tr₁ a r.bob o) p s_spk →
-        MemoInjGt interp S g 7 s_spk := by
-      rintro p _ ⟨idx, rfl, hr, _, hev⟩
-      have ⟨_, hk₁⟩ := pqEv_before_localAliceStartTr hpre_inv htr₁_def a r.bob o hev
-        (fun _ _ _ _ _ _ _ _ _ _ h => nomatch h)
-      exact memoInjGt7_of_setupRandAt_at hwf hcompat (.inl rfl)
-        (randAt_before_localAliceStartTr hpre_inv htr₁_def a r.bob o (by omega) hr)
-    have hpq_gt7 : ∀ p s_pq,
-        Symbolic.Swarm.COMPOSED.CompInv.PQAt (localAliceStartTr tr₁ a r.bob o) p s_pq →
-        MemoInjGt interp S g 7 s_pq := by
-      rintro p _ ⟨idx, rfl, hr, _, hev⟩
-      have ⟨_, hk₁⟩ := pqEv_before_localAliceStartTr hpre_inv htr₁_def a r.bob o hev
-        (fun _ _ _ _ _ _ _ _ _ _ h => nomatch h)
-      exact memoInjGt7_of_setupRandAt_at hwf hcompat (.inr rfl)
-        (randAt_before_localAliceStartTr hpre_inv htr₁_def a r.bob o (by omega) hr)
-    have had_ev : (localAliceStartTr tr₁ a r.bob o).EventLoggedAt
-        (DY.Libsignal.PQXDH.PQXDHEvent.AliceDone a r.bob o.ikA o.ikB o.spk o.pqpk o.opk o.ek o.ct o.keys) (tr₁.length + 5) := by
-      have hp5 := (getEventAt_pq_localAliceStartTr tr₁ a r.bob o).2.2.2.2.2.1
-      rw [DY.Trace.getEventAt_eq_1] at hp5
-      rw [DY.Trace.EventLoggedAt_eq_1]
-      cases hp : ((localAliceStartTr tr₁ a r.bob o).at? (tr₁.length + 5) : Option CompTrace.PQXDHEntry) with
-      | none => rw [hp] at hp5; cases hp5
-      | some e =>
-        rcases e with ⟨ev'⟩
-        rw [hp] at hp5; injection hp5 with hev'; subst hev'; rfl
-    obtain ⟨_, sA, _, _, hsA_at, hikA_eq, _, _, hbun_ok⟩ :=
-      (Symbolic.Swarm.COMPOSED.CompInv.spqrInv_of_reachable _ hreach_la).aliceDone
-        a r.bob o.ikA o.ikB o.spk o.pqpk o.opk o.ek o.ct o.keys (tr₁.length + 5) had_ev
-    have hsA_gt7 : MemoInjGt interp S g 7 sA := hik_gt7 a sA hsA_at
-    have ho_ikA_gt7 : MemoInjGt interp S g 7 o.ikA :=
-      hikA_eq ▸ memoInjGt_dhPk_of_laws hc.1 (by decide) hsA_gt7
-    have hikA_sk_gt7 : MemoInjGt interp S g 7 ikA := memoInjGt_of_dhPk ho_ikA_gt7
-    have ⟨ho_ikB_gt7, ho_spk_gt7, ho_pqpk_gt7⟩ :
-        MemoInjGt interp S g 7 o.ikB ∧
-        MemoInjGt interp S g 7 o.spk ∧
-        MemoInjGt interp S g 7 o.pqpk := by
-      rcases hbun_ok with ⟨sB, sS, sQ, hsB, hikB_eq, hsS, hspk_eq, hsQ, hpq_eq⟩ |
-          ⟨j, hj, _⟩ | ⟨j, hj, _⟩
-      · exact ⟨hikB_eq ▸ memoInjGt_dhPk_of_laws hc.1 (by decide) (hik_gt7 r.bob sB hsB),
-          hspk_eq ▸ memoInjGt_dhPk_of_laws hc.1 (by decide) (hspk_gt7 r.bob sS hsS),
-          hpq_eq ▸ memoInjGt_kemPk (hpq_gt7 r.bob sQ hsQ)⟩
-      · rw [DY.Trace.EventLoggedAt_eq_1] at hj
-        exact False.elim ((hncb₂ j _ hj).1 r.bob o.ikB rfl)
-      · rw [DY.Trace.EventLoggedAt_eq_1] at hj
-        exact False.elim ((hncb₂ j _ hj).2 rfl)
-    have hkeys_gt7 :
-        MemoInjGt interp S g 7 o.keys.rk ∧
-        MemoInjGt interp S g 7 o.keys.ck ∧
-        MemoInjGt interp S g 7 o.keys.pqr :=
-      memoInjGt_pqxdhKdf_none (by decide)
-        (memoInjGt7_agree_of_laws hc.1 ho_spk_gt7 hikA_sk_gt7)
-        (memoInjGt7_agree_of_laws hc.1 ho_ikB_gt7 hek_gt7)
-        (memoInjGt7_agree_of_laws hc.1 ho_spk_gt7 hek_gt7)
-        (memoInjGt_kemEncap_snd hReal (by decide) hpqpk_len ho_pqpk_gt7 hent_gt7)
-    have htr₃_eq : runTrace r (pre ++ Step.aliceStart a r.bob idS regB hb :: post) =
-        runSteps post (localAliceStartTr tr₁ a r.bob o) := by
-      unfold runTrace
-      rw [runSteps_append_local]
-      change runSteps (Step.aliceStart a r.bob idS regB hb :: post) tr₁ = _
-      dsimp only [runSteps]
-      rw [hnext₀]
-    rw [htr₃_eq]
-    set tr₃ := runSteps post (localAliceStartTr tr₁ a r.bob o) with htr₃_def
-    have hv_not_send_pt : ∀ w ∈ vis, w.kind ≠ .send ∧ w.kind ≠ .pt := by
-      intro w hw
-      rw [hv_al] at hw
-      rcases List.mem_cons.mp hw with rfl | hw1
-      · exact ⟨(fun h => nomatch h), (fun h => nomatch h)⟩
-      · rcases List.mem_cons.mp hw1 with rfl | hw2
-        · exact ⟨(fun h => nomatch h), (fun h => nomatch h)⟩
-        · rcases List.mem_append.mp hw2 with hkc | hdhs_w
-          · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hkc
-            exact ⟨(fun h => nomatch h), (fun h => nomatch h)⟩
-          · rw [List.mem_singleton] at hdhs_w; subst hdhs_w
-            exact ⟨(fun h => nomatch h), (fun h => nomatch h)⟩
-    intro t ht
-    unfold prefixTerms principalTerms at ht
-    rcases List.mem_append.mp ht with hprin | hpt
-    · rcases List.mem_append.mp hprin with h12 | hsec
-      · rcases List.mem_append.mp h12 with hsend | hst
-        · obtain ⟨w, hw_f, _⟩ := List.mem_flatMap.mp hsend
-          obtain ⟨hw_v, hw_k⟩ := List.mem_filter.mp hw_f
-          simp only [beq_iff_eq] at hw_k
-          exact False.elim ((hv_not_send_pt w hw_v).1 hw_k)
-        · obtain ⟨ls, hls_mem, rfl⟩ := List.mem_map.mp hst
-          unfold storedStates at hls_mem
-          obtain ⟨j, _, hj⟩ := List.mem_filterMap.mp hls_mem
-          unfold ExecTrace.getLocalStateAt at hj
-          have hnoTR₁ : NoTRState tr₁ := fun k => by
-            rw [htr₁_def, at?_runSteps_invisible (fun _ => rfl) tr₀ hpre_inv k]
-            exact noTRState_setupTrace r k
-          have hat_tr : (tr₃.at? j : Option CompTrace.TRStEntry) =
-              if j = tr₁.length + 8 then some (CompTrace.TRStE a (localAliceStartState tr₁ r.bob o)) else none := by
-            rw [htr₃_def, at?_runSteps_invisible (fun _ => rfl) _ hpost_inv j,
-              at?_trSt_localAliceStartTr_of_noTRState hnoTR₁ a r.bob o j]
-          change ((tr₃.at? j : Option CompTrace.TRStEntry).map (·.st)) = some ls at hj
-          rw [hat_tr] at hj
-          by_cases hj8 : j = tr₁.length + 8
-          · simp only [hj8, ↓reduceIte, Option.map_some, Option.some.injEq] at hj
-            subst hj
-            exact memoInjGt7_localAliceStartState_of_laws tr₁ a r.bob o hc.1
-              ho_ikA_gt7 ho_ikB_gt7 ho_spk_gt7 hkeys_gt7.1 hkeys_gt7.2.1 hkeys_gt7.2.2 hdhs_gt7
-          · simp only [hj8, ↓reduceIte, Option.map_none] at hj; cases hj
-      · unfold storedSecrets at hsec
-        obtain ⟨i, _, hi⟩ := List.mem_filterMap.mp hsec
-        unfold ExecTrace.getLocalStateAt at hi
-        have hat_pq : (tr₃.at? i : Option CompTrace.PQXDHStEntry) = (tr₀.at? i : Option CompTrace.PQXDHStEntry) := by
-          rw [htr₃_def, at?_runSteps_invisible (fun _ => rfl) _ hpost_inv i,
-            (at?_pqSt_localAliceStartTr tr₁ a r.bob o i).2,
-            htr₁_def, at?_runSteps_invisible (fun _ => rfl) tr₀ hpre_inv i]
-        change (((tr₃.at? i : Option CompTrace.PQXDHStEntry).map (·.st)).map DY.Comparse.serialize) = some t at hi
-        rw [hat_pq] at hi
-        rcases hat₀ : (tr₀.at? i : Option CompTrace.PQXDHStEntry) with _ | ⟨⟨p, st⟩⟩
-        · simp [hat₀] at hi
-        · simp only [hat₀, Option.map_some, Option.some.injEq] at hi
-          subst hi
-          have hkind := (Symbolic.Swarm.COMPOSED.CompInv.spqrInv_of_reachable tr₀ hreach₀).stOK
-            p st i hat₀
-          apply memoInjGt_serialize_local_pqxdh
-          rcases st with ⟨kind, sk⟩
-          cases kind
-          · obtain ⟨idx, rfl, hr, _⟩ := hkind
-            exact memoInjGt7_of_setupRandAt_at hwf hcompat (.inl rfl) hr
-          · obtain ⟨idx, rfl, hr, _⟩ := hkind
-            exact memoInjGt7_of_setupRandAt_at hwf hcompat (.inl rfl) hr
-          · obtain ⟨idx, rfl, hr, _⟩ := hkind
-            exact memoInjGt7_of_setupRandAt_at hwf hcompat (.inr rfl) hr
-          · obtain ⟨idx, rfl, hr, _⟩ := hkind
-            exact memoInjGt7_of_setupRandAt_at hwf hcompat (.inl rfl) hr
-    · unfold plaintextTerms at hpt
-      obtain ⟨w, hw_f, _⟩ := List.mem_flatMap.mp hpt
-      obtain ⟨hw_v, hw_k⟩ := List.mem_filter.mp hw_f
-      simp only [beq_iff_eq] at hw_k
-      exact False.elim ((hv_not_send_pt w hw_v).2 hw_k)
-  | _ => rw [hs₀_eq] at hfits₀; cases hfits₀
-
-theorem not_nextEventCollides_ev1_real
-    {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {ss : List Step} {vis : List VisEntry}
-    (hc : ExternContractsHoldCli interp)
-    (hReal : RealPrimsMatch interp)
-    (hwf : ProtocolSetupWF r)
-    (hex : Explains interp r S g ss vis [.run ev0]) :
-    ¬ NextEventCollides interp r S g ss vis [.run ev0] ev1 := by
-  intro hcol
-  have hcmd : ev1.cmd = .send ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩ := rfl
-  unfold NextEventCollides at hcol
-  rw [hcmd] at hcol
-  dsimp only at hcol
-  set tr := runTrace r ss
-  have hrand : gamma' interp S g (randTerm tr.length 32) =
-      { bytes := g.σ tr.length 32, shape := randTerm tr.length 32,
-        memo := [(randTerm tr.length 32, randTerm tr.length 32, g.σ tr.length 32)] } :=
-    gamma'_randTerm interp S g tr.length 32 (by decide)
-  have hσ_ev1 : g.σ tr.length 32 = ev1.input := by
-    have hbme := hcol.1.2
-    dsimp only [ptEntryAt, List.map_cons, List.map_nil] at hbme
-    change [(gamma' interp S g (randTerm tr.length 32)).bytes] = [ev1.input] at hbme
-    rw [hrand] at hbme
-    injection hbme with hhead _
-  have hmc := hcol.2 g ⟨rfl, vis, hex⟩
-  dsimp only [ptEntryAt] at hmc
-  obtain ⟨x₁, hx₁, x₂, hx₂, hsh_ne, _, hpts₁, _, hbytes_eq⟩ := hmc
-  simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, hrand, List.mem_singleton] at hx₁
-  subst hx₁
-  have hx₁_pts : randTerm tr.length 32 ∈ plaintextTerms vis ++ [randTerm tr.length 32] :=
-    List.mem_append_right _ (List.mem_singleton.mpr rfl)
-  obtain ⟨_, hinj₂, _⟩ := hpts₁ hx₁_pts
-  rcases List.mem_append.mp hx₂ with hx₂_pfx | hx₂_new
-  · obtain ⟨t, ht_mem, hx₂_mem⟩ := List.mem_flatMap.mp hx₂_pfx
-    have hgt : 7 < x₂.2.2.length :=
-      prefixTerms_memoInjGt7_ev0_real hc hReal hwf hex t ht_mem x₂ hx₂_mem hinj₂
-    have hlen5 : x₂.2.2.length = 5 := by
-      rw [← hbytes_eq, hσ_ev1, ev1_input_len]
-    omega
-  · simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, hrand, List.mem_singleton] at hx₂_new
-    subst hx₂_new
-    exact hsh_ne rfl
-
-theorem prefixTerms_memoInjNe6At_ev0_ev1
-    {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {ss : List Step} {vis : List VisEntry}
-    (hc : ExternContractsHoldCli interp)
-    (hReal : RealPrimsMatch interp)
-    (hwf : ProtocolSetupWF r)
-    (hex : Explains interp r S g ss vis [.run ev0, .run ev1]) :
-    ∀ t ∈ prefixTerms r (runTrace r ss) vis, MemoInjNe6At interp S g t := by
-  obtain ⟨hcompat, hgwf, ⟨_, hreach₀, hswf, _⟩, hme⟩ := hex
-  set tr₀ := setupTrace r
-  obtain ⟨pre, s₀, ss₁, v₀, vs₁, hss_eq₀, hvis_eq₀, hpre_inv, hRun₀, hM₁⟩ :=
-    matchesEventsAt_run_of_not_rejected no_runRejected_ev0 hme
-  obtain ⟨mid, s₁, post, v₁, vs₂, hss₁_eq, hvs₁_eq, hmid_inv, hRun₁, hM₂⟩ :=
-    matchesEventsAt_run_of_not_rejected no_runRejected_ev1 hM₁
-  have ⟨hpost_inv, hvs₂_nil⟩ : (∀ x ∈ post, x.cls = .invisible) ∧ vs₂ = [] := by
-    cases hM₂ with
-    | nil hp => exact ⟨hp, rfl⟩
-  subst hvs₂_nil
-  rw [List.append_nil] at hvs₁_eq
-  subst hvs₁_eq hss₁_eq hss_eq₀ hvis_eq₀
-  set tr₁ := runSteps pre tr₀ with htr₁_def
-  obtain ⟨hswf_pre, hs₀_pre, _, hswf_after₀⟩ := stepsWF_split pre (s₀ :: mid ++ s₁ :: post) tr₀ hswf
-  obtain ⟨hswf_mid, hs₁_pre, hs₁_lok, _⟩ := stepsWF_split mid (s₁ :: post) (s₀.next tr₁) hswf_after₀
-  have hreach₁ : tr₁.Reachable reachability := reachable_of_stepsWF pre hreach₀ hswf_pre
-  have hreach_s₀ : (s₀.next tr₁).Reachable reachability :=
-    DY.Trace.Reachable.Step s₀.toInput hs₀_pre hreach₁
-  obtain ⟨_, _, hfits₀, hpeer₀, hok₀, _, hv₀_eq, inp₀, drs₀, outs₀, hv₀_split, hinp₀, _⟩ := hRun₀
-  have ⟨addr₀, pth₀, hcmd₀⟩ : ∃ addr pth, ev0.cmd = .init addr pth := ⟨_, _, rfl⟩
-  rw [hcmd₀] at hfits₀
-  cases hs₀_eq : s₀ with
-  | aliceStart a b idS regB hb =>
-    rw [hs₀_eq] at hpeer₀ hok₀ hv₀_eq hreach_s₀ hswf_mid hs₁_pre hs₁_lok hRun₁
-    have hb_eq : b = r.bob := hpeer₀
-    subst hb_eq
-    obtain ⟨ikA, ikB, spk, spkSig, pqpk, pqpkSig, opk,
-      hspk, hspkSig, hpq, hpqSig, hopk, hnext₀⟩ := aliceStart_ok_eq_localAliceStartTr hok₀
-    set o₀ := CompTrace.aliceOut tr₁ ikA ikB spk pqpk opk
-    have hreach_la : (localAliceStartTr tr₁ a r.bob o₀).Reachable reachability := by
-      rwa [← hnext₀]
-    dsimp only [stepView] at hv₀_eq
-    rw [ite_eq_left_iff.mpr (fun h => absurd hok₀ h), hnext₀,
-      exposures_localAliceStartTr, List.append_nil] at hv₀_eq
-    have hopk_none : opk = none := by
-      rcases hopk with ⟨_, hopk_n⟩ | ⟨idx, u, hhb_s, _, hu⟩
-      · exact hopk_n
-      · exfalso
         have hv_al := hv₀_eq.trans (aliceVis_localAliceStartTr tr₁ a r.bob o₀ hb)
-        rw [hv₀_split] at hv_al
-        injection hv_al with hinp_eq _
-        have hkind₀ : inputKind ev0 = .recv := rfl
-        rw [hkind₀, hinp_eq] at hinp₀
+        rw [hv₀_split] at hv_al; injection hv_al with hinp_eq _
+        rw [show inputKind ev0 = .recv from rfl, hinp_eq] at hinp₀
         have hrec5 : received tr₁ ([hb.spk, hb.spkSig, hb.pqpk, hb.pqpkSig] ++ hb.opk.toList) =
             [spk, spkSig, pqpk, pqpkSig, u] := by
           rw [hhb_s]
-          change received tr₁ [hb.spk, hb.spkSig, hb.pqpk, hb.pqpkSig, idx] = [spk, spkSig, pqpk, pqpkSig, u]
+          change received tr₁ [hb.spk, hb.spkSig, hb.pqpk, hb.pqpkSig, idx] = _
           simp only [received, List.filterMap_cons, List.filterMap_nil,
             getMessageSentAt_of_netMsgAt hspk, getMessageSentAt_of_netMsgAt hspkSig,
             getMessageSentAt_of_netMsgAt hpq, getMessageSentAt_of_netMsgAt hpqSig,
             getMessageSentAt_of_netMsgAt hu]
-        have hbm := hinp₀.2
-        dsimp only at hbm
-        rw [hrec5] at hbm
-        exact ev0_input_getElem4_ne_one hbm.2.1
-    have hhb_none : hb.opk = none := by
-      rcases hopk with ⟨hhb_n, _⟩ | ⟨idx, u, hhb_s, _, hu⟩
-      · exact hhb_n
-      · exfalso
-        have hv_al := hv₀_eq.trans (aliceVis_localAliceStartTr tr₁ a r.bob o₀ hb)
-        rw [hv₀_split] at hv_al
-        injection hv_al with hinp_eq _
-        have hkind₀ : inputKind ev0 = .recv := rfl
-        rw [hkind₀, hinp_eq] at hinp₀
-        have hrec5 : received tr₁ ([hb.spk, hb.spkSig, hb.pqpk, hb.pqpkSig] ++ hb.opk.toList) =
-            [spk, spkSig, pqpk, pqpkSig, u] := by
-          rw [hhb_s]
-          change received tr₁ [hb.spk, hb.spkSig, hb.pqpk, hb.pqpkSig, idx] = [spk, spkSig, pqpk, pqpkSig, u]
-          simp only [received, List.filterMap_cons, List.filterMap_nil,
-            getMessageSentAt_of_netMsgAt hspk, getMessageSentAt_of_netMsgAt hspkSig,
-            getMessageSentAt_of_netMsgAt hpq, getMessageSentAt_of_netMsgAt hpqSig,
-            getMessageSentAt_of_netMsgAt hu]
-        have hbm := hinp₀.2
-        dsimp only at hbm
-        rw [hrec5] at hbm
+        have hbm := hinp₀.2; dsimp only at hbm; rw [hrec5] at hbm
         exact ev0_input_getElem4_ne_one hbm.2.1
     subst hopk_none
     set o := CompTrace.aliceOut tr₁ ikA ikB spk pqpk none
@@ -880,159 +477,247 @@ theorem prefixTerms_memoInjNe6At_ev0_ev1
     have hpqpk_len : (gamma interp S g o.pqpk).length = 1568 := by
       have hv_head := hv₀_split.symm.trans hv₀_al
       injection hv_head with hinp_eq _
-      have hkind₀ : inputKind ev0 = .recv := rfl
-      rw [hkind₀, hinp_eq] at hinp₀
+      rw [show inputKind ev0 = .recv from rfl, hinp_eq] at hinp₀
       have hrec4 : received tr₁ ([hb.spk, hb.spkSig, hb.pqpk, hb.pqpkSig] ++ hb.opk.toList) =
           [spk, spkSig, pqpk, pqpkSig] := by
         rw [hhb_none]
-        change received tr₁ [hb.spk, hb.spkSig, hb.pqpk, hb.pqpkSig] = [spk, spkSig, pqpk, pqpkSig]
+        change received tr₁ [hb.spk, hb.spkSig, hb.pqpk, hb.pqpkSig] = _
         simp only [received, List.filterMap_cons, List.filterMap_nil,
           getMessageSentAt_of_netMsgAt hspk, getMessageSentAt_of_netMsgAt hspkSig,
           getMessageSentAt_of_netMsgAt hpq, getMessageSentAt_of_netMsgAt hpqSig]
-      have hbm := hinp₀.2
-      dsimp only at hbm
-      rw [hrec4] at hbm
-      have hkpk := hbm.1.2.2.2.1
-      have hlen := congrArg List.length hkpk
-      rw [ev0_kpkPub_length] at hlen
-      unfold kyberKey at hlen
-      simp only [List.length_cons] at hlen
-      change (gamma interp S g pqpk).length = 1568
-      omega
-    have hmem_ek : rngEntry (randTerm tr₁.length 32) ∈ v₀ ++ vs₁ := by
-      apply List.mem_append_left; rw [hv₀_al]; exact List.mem_cons_of_mem _ List.mem_cons_self
+      have hbm := hinp₀.2; dsimp only at hbm; rw [hrec4] at hbm
+      have hlen := congrArg List.length hbm.1.2.2.2.1
+      rw [ev0_kpkPub_length] at hlen; unfold kyberKey at hlen; simp only [List.length_cons] at hlen
+      change (gamma interp S g pqpk).length = 1568; omega
     have hek_gt7 : MemoInjGt interp S g 7 (randTerm tr₁.length 32) := by
-      have hlen := hgwf.1 _ hmem_ek rfl tr₁.length 32 (by decide) (List.mem_singleton.mpr rfl)
+      have hlen := hgwf.1 _ (hv₀_sub _ (by rw [hv₀_al]; exact List.mem_cons_of_mem _ List.mem_cons_self))
+        rfl tr₁.length 32 (by decide) (List.mem_singleton.mpr rfl)
       exact memoInjGt7_randTerm_at (.inr (by omega))
-    have hmem_ent : (⟨.rng, [randTerm (tr₁.length + 1) 32], .kyberCoin 0, none⟩ : VisEntry) ∈ v₀ ++ vs₁ := by
-      apply List.mem_append_left; rw [hv₀_al]
-      refine List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_left _ ?_))
-      unfold kyberCoinEntries
-      exact List.mem_map.mpr ⟨0, by decide, rfl⟩
     have hent_gt7 : MemoInjGt interp S g 7 (randTerm (tr₁.length + 1) 32) := by
-      have hlen := hgwf.1 _ hmem_ent rfl (tr₁.length + 1) 32 (by decide) (List.mem_singleton.mpr rfl)
+      have hm : (⟨.rng, [randTerm (tr₁.length + 1) 32], .kyberCoin 0, none⟩ : VisEntry) ∈ v₀ := by
+        rw [hv₀_al]
+        exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_left _
+          (List.mem_map.mpr ⟨0, by decide, rfl⟩)))
+      have hlen := hgwf.1 _ (hv₀_sub _ hm) rfl (tr₁.length + 1) 32 (by decide) (List.mem_singleton.mpr rfl)
       exact memoInjGt7_randTerm_at (.inr (by omega))
-    have hmem_dhs : ({ rngEntry (randTerm (tr₁.length + 2) 32) with anchor := some (tr₁.length + 5) } : VisEntry) ∈ v₀ ++ vs₁ := by
-      apply List.mem_append_left; rw [hv₀_al]
-      exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_singleton.mpr rfl)))
     have hdhs_gt7 : MemoInjGt interp S g 7 (randTerm (tr₁.length + 2) 32) := by
-      have hlen := hgwf.1 _ hmem_dhs rfl (tr₁.length + 2) 32 (by decide) (List.mem_singleton.mpr rfl)
+      have hm : ({ rngEntry (randTerm (tr₁.length + 2) 32) with anchor := some (tr₁.length + 5) } : VisEntry) ∈ v₀ := by
+        rw [hv₀_al]
+        exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_singleton.mpr rfl)))
+      have hlen := hgwf.1 _ (hv₀_sub _ hm) rfl (tr₁.length + 2) 32 (by decide) (List.mem_singleton.mpr rfl)
       exact memoInjGt7_randTerm_at (.inr (by omega))
-    have hncb₁ : NoCompOrBreak tr₁ := by
-      intro j ev hat
+    have hncb₁ : NoCompOrBreak tr₁ := fun j ev hat => by
       rw [htr₁_def, at?_runSteps_invisible (fun _ => rfl) tr₀ hpre_inv j] at hat
       exact noCompOrBreak_setupTrace r j ev hat
     have hncb₂ : NoCompOrBreak (localAliceStartTr tr₁ a r.bob o) := by
       dsimp only [localAliceStartTr]
-      refine noCompOrBreak_append_other ?_ _ rfl
-      refine noCompOrBreak_append_other ?_ _ rfl
-      refine noCompOrBreak_append_other ?_ _ rfl
+      repeat refine noCompOrBreak_append_other ?_ _ rfl
       refine noCompOrBreak_append_pqEv ?_ _ ⟨(fun _ _ h => nomatch h), (fun h => nomatch h)⟩
-      refine noCompOrBreak_append_other ?_ _ rfl
-      refine noCompOrBreak_append_other ?_ _ rfl
-      refine noCompOrBreak_append_other ?_ _ rfl
-      refine noCompOrBreak_append_other ?_ _ rfl
-      exact noCompOrBreak_append_other hncb₁ _ rfl
-    have hik_gt7 : ∀ p s_ik,
-        Symbolic.Swarm.COMPOSED.CompInv.IKAt (localAliceStartTr tr₁ a r.bob o) p s_ik →
-        MemoInjGt interp S g 7 s_ik := by
-      rintro p _ ⟨idx, rfl, hr, hev⟩
-      have ⟨_, hk₁⟩ := pqEv_before_localAliceStartTr hpre_inv htr₁_def a r.bob o hev
-        (fun _ _ _ _ _ _ _ _ _ _ h => nomatch h)
-      exact memoInjGt7_of_setupRandAt_at hwf hcompat (.inl rfl)
-        (randAt_before_localAliceStartTr hpre_inv htr₁_def a r.bob o (by omega) hr)
-    have hspk_gt7 : ∀ p s_spk,
-        Symbolic.Swarm.COMPOSED.CompInv.SPKAt (localAliceStartTr tr₁ a r.bob o) p s_spk →
-        MemoInjGt interp S g 7 s_spk := by
-      rintro p _ ⟨idx, rfl, hr, _, hev⟩
-      have ⟨_, hk₁⟩ := pqEv_before_localAliceStartTr hpre_inv htr₁_def a r.bob o hev
-        (fun _ _ _ _ _ _ _ _ _ _ h => nomatch h)
-      exact memoInjGt7_of_setupRandAt_at hwf hcompat (.inl rfl)
-        (randAt_before_localAliceStartTr hpre_inv htr₁_def a r.bob o (by omega) hr)
-    have hpq_gt7 : ∀ p s_pq,
-        Symbolic.Swarm.COMPOSED.CompInv.PQAt (localAliceStartTr tr₁ a r.bob o) p s_pq →
-        MemoInjGt interp S g 7 s_pq := by
-      rintro p _ ⟨idx, rfl, hr, _, hev⟩
-      have ⟨_, hk₁⟩ := pqEv_before_localAliceStartTr hpre_inv htr₁_def a r.bob o hev
-        (fun _ _ _ _ _ _ _ _ _ _ h => nomatch h)
-      exact memoInjGt7_of_setupRandAt_at hwf hcompat (.inr rfl)
+      repeat refine noCompOrBreak_append_other ?_ _ rfl
+      exact hncb₁
+    have hrand_gt7 : ∀ {idx j sz} {ev : DY.Libsignal.PQXDH.PQXDHEvent},
+        (sz = 32 ∨ sz = 64) → idx < j →
+        Symbolic.Swarm.COMPOSED.CompInv.RandAt (localAliceStartTr tr₁ a r.bob o) idx sz →
+        (localAliceStartTr tr₁ a r.bob o).EventLoggedAt ev j →
+        (∀ a' b' ikA' ikB' spk' pqpk' opk' ek' ct' keys',
+          ev ≠ .AliceDone a' b' ikA' ikB' spk' pqpk' opk' ek' ct' keys') →
+        MemoInjGt interp S g 7 (randTerm idx sz) := fun hsz hlt hr hev hne => by
+      have ⟨_, hk₁⟩ := pqEv_before_localAliceStartTr hpre_inv htr₁_def a r.bob o hev hne
+      exact memoInjGt7_of_setupRandAt_at hwf hcompat hsz
         (randAt_before_localAliceStartTr hpre_inv htr₁_def a r.bob o (by omega) hr)
     have had_ev : (localAliceStartTr tr₁ a r.bob o).EventLoggedAt
         (DY.Libsignal.PQXDH.PQXDHEvent.AliceDone a r.bob o.ikA o.ikB o.spk o.pqpk o.opk o.ek o.ct o.keys) (tr₁.length + 5) := by
       have hp5 := (getEventAt_pq_localAliceStartTr tr₁ a r.bob o).2.2.2.2.2.1
-      rw [DY.Trace.getEventAt_eq_1] at hp5
-      rw [DY.Trace.EventLoggedAt_eq_1]
+      rw [DY.Trace.getEventAt_eq_1] at hp5; rw [DY.Trace.EventLoggedAt_eq_1]
       cases hp : ((localAliceStartTr tr₁ a r.bob o).at? (tr₁.length + 5) : Option CompTrace.PQXDHEntry) with
       | none => rw [hp] at hp5; cases hp5
-      | some e =>
-        rcases e with ⟨ev'⟩
-        rw [hp] at hp5; injection hp5 with hev'; subst hev'; rfl
+      | some e => rcases e with ⟨ev'⟩; rw [hp] at hp5; injection hp5 with hev'; subst hev'; rfl
     obtain ⟨_, sA, _, _, hsA_at, hikA_eq, _, _, hbun_ok⟩ :=
       (Symbolic.Swarm.COMPOSED.CompInv.spqrInv_of_reachable _ hreach_la).aliceDone
         a r.bob o.ikA o.ikB o.spk o.pqpk o.opk o.ek o.ct o.keys (tr₁.length + 5) had_ev
-    have hsA_gt7 : MemoInjGt interp S g 7 sA := hik_gt7 a sA hsA_at
     have ho_ikA_gt7 : MemoInjGt interp S g 7 o.ikA :=
-      hikA_eq ▸ memoInjGt_dhPk_of_laws hc.1 (by decide) hsA_gt7
-    have hikA_sk_gt7 : MemoInjGt interp S g 7 ikA := memoInjGt_of_dhPk ho_ikA_gt7
+      hikA_eq ▸ memoInjGt_dhPk_of_laws hc.1 (by decide)
+        (by rcases hsA_at with ⟨_, rfl, hr, hev⟩; exact hrand_gt7 (.inl rfl) (by omega) hr hev (fun _ _ _ _ _ _ _ _ _ _ h => nomatch h))
     have ⟨ho_ikB_gt7, ho_spk_gt7, ho_pqpk_gt7⟩ :
-        MemoInjGt interp S g 7 o.ikB ∧
-        MemoInjGt interp S g 7 o.spk ∧
-        MemoInjGt interp S g 7 o.pqpk := by
-      rcases hbun_ok with ⟨sB, sS, sQ, hsB, hikB_eq, hsS, hspk_eq, hsQ, hpq_eq⟩ |
-          ⟨j, hj, _⟩ | ⟨j, hj, _⟩
-      · exact ⟨hikB_eq ▸ memoInjGt_dhPk_of_laws hc.1 (by decide) (hik_gt7 r.bob sB hsB),
-          hspk_eq ▸ memoInjGt_dhPk_of_laws hc.1 (by decide) (hspk_gt7 r.bob sS hsS),
-          hpq_eq ▸ memoInjGt_kemPk (hpq_gt7 r.bob sQ hsQ)⟩
-      · rw [DY.Trace.EventLoggedAt_eq_1] at hj
-        exact False.elim ((hncb₂ j _ hj).1 r.bob o.ikB rfl)
-      · rw [DY.Trace.EventLoggedAt_eq_1] at hj
-        exact False.elim ((hncb₂ j _ hj).2 rfl)
-    have hkeys_gt7 :
-        MemoInjGt interp S g 7 o.keys.rk ∧
-        MemoInjGt interp S g 7 o.keys.ck ∧
-        MemoInjGt interp S g 7 o.keys.pqr :=
-      memoInjGt_pqxdhKdf_none (by decide)
-        (memoInjGt7_agree_of_laws hc.1 ho_spk_gt7 hikA_sk_gt7)
-        (memoInjGt7_agree_of_laws hc.1 ho_ikB_gt7 hek_gt7)
-        (memoInjGt7_agree_of_laws hc.1 ho_spk_gt7 hek_gt7)
-        (memoInjGt_kemEncap_snd hReal (by decide) hpqpk_len ho_pqpk_gt7 hent_gt7)
-    have ho_ct_ne6 : MemoInjNe6At interp S g o.ct :=
-      memoInjNe6At_of_gt7 (memoInjGt7_kemEncap_fst_real hReal hpqpk_len ho_pqpk_gt7 hent_gt7)
-    have ho_ek_ne6 : MemoInjNe6At interp S g o.ek :=
-      memoInjNe6At_of_gt7 (memoInjGt_dhPk_of_laws hc.1 (by decide) hek_gt7)
-    rw [hnext₀] at hs₁_pre hs₁_lok hRun₁
-    set tr₂ := runSteps mid (localAliceStartTr tr₁ a r.bob o) with htr₂_def
-    obtain ⟨_, _, hfits₁, _, hok₁, _, hv₁_eq, inp₁, drs₁, outs₁, hv₁_split, hinp₁, _⟩ := hRun₁
-    have ⟨addr₁, hcmd₁⟩ : ∃ addr, ev1.cmd = .send addr := ⟨_, rfl⟩
-    rw [hcmd₁] at hfits₁
-    cases hs₁_eq : s₁ with
-    | messageEncryptAbort me₁ stIdx₁ =>
-      rw [hs₁_eq] at hok₁
-      have habort_eq : (Step.messageEncryptAbort me₁ stIdx₁).ok tr₂ =
-          ((DY.Libsignal.TripleRatchet.messageEncryptAbort me₁ stIdx₁).run tr₂).1.isSome :=
-        stepIn_ok DY.Libsignal.TripleRatchet.messageEncryptAbort.reachability (me₁, stIdx₁) tr₂
-      rw [habort_eq] at hok₁
-      unfold DY.Libsignal.TripleRatchet.messageEncryptAbort at hok₁
-      obtain ⟨_, _, h1, _⟩ := run_bind_isSome hok₁
-      obtain ⟨_, _, h2, _⟩ := run_bind_isSome h1
-      rw [DY.Traceful.run_failure] at h2; cases h2
-    | messageEncrypt me₁ stIdx₁ cl₀ pqIdx₁ =>
-      rw [hs₁_eq] at hok₁ hs₁_lok hv₁_eq
-      obtain ⟨st₁, hst₁_at, hcl₀, hnext₁⟩ := messageEncrypt_ok_eq_localEncTr hok₁ hs₁_lok
-      have hnoTR₁ : NoTRState tr₁ := fun k => by
-        rw [htr₁_def, at?_runSteps_invisible (fun _ => rfl) tr₀ hpre_inv k]
-        exact noTRState_setupTrace r k
-      have hat_tr₂ : ∀ j, (tr₂.at? j : Option CompTrace.TRStEntry) =
-          if j = tr₁.length + 8 then some (CompTrace.TRStE a (localAliceStartState tr₁ r.bob o)) else none := by
-        intro j
-        rw [htr₂_def, at?_runSteps_invisible (fun _ => rfl) _ hmid_inv j,
-          at?_trSt_localAliceStartTr_of_noTRState hnoTR₁ a r.bob o j]
-      rw [hat_tr₂ stIdx₁] at hst₁_at
-      have hstIdx₁_eq : stIdx₁ = tr₁.length + 8 := by
-        by_contra hne; simp [hne] at hst₁_at
-      rw [hstIdx₁_eq] at hst₁_at
-      simp only [↓reduceIte, Option.some.injEq] at hst₁_at
-      cases hst₁_at
+        MemoInjGt interp S g 7 o.ikB ∧ MemoInjGt interp S g 7 o.spk ∧ MemoInjGt interp S g 7 o.pqpk := by
+      rcases hbun_ok with ⟨sB, sS, sQ, hsB, hikB_eq, hsS, hspk_eq, hsQ, hpq_eq⟩ | ⟨j, hj, _⟩ | ⟨j, hj, _⟩
+      · exact ⟨hikB_eq ▸ memoInjGt_dhPk_of_laws hc.1 (by decide)
+            (by rcases hsB with ⟨_, rfl, hr, hev⟩; exact hrand_gt7 (.inl rfl) (by omega) hr hev (fun _ _ _ _ _ _ _ _ _ _ h => nomatch h)),
+          hspk_eq ▸ memoInjGt_dhPk_of_laws hc.1 (by decide)
+            (by rcases hsS with ⟨_, rfl, hr, _, hev⟩; exact hrand_gt7 (.inl rfl) (by omega) hr hev (fun _ _ _ _ _ _ _ _ _ _ h => nomatch h)),
+          hpq_eq ▸ memoInjGt_kemPk
+            (by rcases hsQ with ⟨_, rfl, hr, _, hev⟩; exact hrand_gt7 (.inr rfl) (by omega) hr hev (fun _ _ _ _ _ _ _ _ _ _ h => nomatch h))⟩
+      · rw [DY.Trace.EventLoggedAt_eq_1] at hj; exact False.elim ((hncb₂ j _ hj).1 r.bob o.ikB rfl)
+      · rw [DY.Trace.EventLoggedAt_eq_1] at hj; exact False.elim ((hncb₂ j _ hj).2 rfl)
+    have hkeys_gt7 := memoInjGt_pqxdhKdf_none (by decide)
+      (memoInjGt7_agree_of_laws hc.1 ho_spk_gt7 (memoInjGt_of_dhPk ho_ikA_gt7))
+      (memoInjGt7_agree_of_laws hc.1 ho_ikB_gt7 hek_gt7)
+      (memoInjGt7_agree_of_laws hc.1 ho_spk_gt7 hek_gt7)
+      (memoInjGt_kemEncap_snd hReal (by decide) hpqpk_len ho_pqpk_gt7 hent_gt7)
+    have hv₀_not : ∀ w ∈ v₀, w.kind ≠ .send ∧ w.kind ≠ .pt := by
+      intro w hw; rw [hv₀_al] at hw
+      rcases List.mem_cons.mp hw with rfl | hw1
+      · exact ⟨(fun h => nomatch h), (fun h => nomatch h)⟩
+      · rcases List.mem_cons.mp hw1 with rfl | hw2
+        · exact ⟨(fun h => nomatch h), (fun h => nomatch h)⟩
+        · rcases List.mem_append.mp hw2 with hkc | hdhs_w
+          · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hkc
+            exact ⟨(fun h => nomatch h), (fun h => nomatch h)⟩
+          · rw [List.mem_singleton] at hdhs_w; subst hdhs_w
+            exact ⟨(fun h => nomatch h), (fun h => nomatch h)⟩
+    exact ⟨a, idS, regB, hb, ikA, ikB, spk, pqpk, rfl, hnext₀, hv₀_not, hpqpk_len,
+      hek_gt7, hent_gt7, hdhs_gt7, ho_ikA_gt7, ho_ikB_gt7, ho_spk_gt7, ho_pqpk_gt7,
+      hkeys_gt7.1, hkeys_gt7.2.1, hkeys_gt7.2.2⟩
+  | _ => rw [hs₀_eq] at hfits₀; cases hfits₀
+
+private theorem not_nextEventCollides_send_of_memoLen
+    {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
+    {ss : List Step} {vis : List VisEntry} {evs : List CliEvent} {ev : RunEvent} {k : Nat}
+    (hcmd : ev.cmd = .send ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩)
+    (hlen : ev.input.length = k)
+    (hex : Explains interp r S g ss vis evs)
+    (hpfx : ∀ t ∈ prefixTerms r (runTrace r ss) vis,
+      ∀ x ∈ (gamma' interp S g t).memo, assumedInjective x.1 = true → x.2.2.length ≠ k) :
+    ¬ NextEventCollides interp r S g ss vis evs ev := by
+  intro hcol
+  unfold NextEventCollides at hcol; rw [hcmd] at hcol; dsimp only at hcol
+  set tr := runTrace r ss
+  have hrand := gamma'_randTerm interp S g tr.length 32 (by decide)
+  have hσ : g.σ tr.length 32 = ev.input := by
+    have hbme := hcol.1.2
+    dsimp only [ptEntryAt, List.map_cons, List.map_nil] at hbme
+    change [(gamma' interp S g (randTerm tr.length 32)).bytes] = [ev.input] at hbme
+    rw [hrand] at hbme; injection hbme with hhead _
+  obtain ⟨x₁, hx₁, x₂, hx₂, hsh_ne, _, hpts₁, _, hbytes_eq⟩ := hcol.2 g ⟨rfl, vis, hex⟩
+  simp only [ptEntryAt, List.flatMap_cons, List.flatMap_nil, List.append_nil, hrand, List.mem_singleton] at hx₁
+  subst hx₁
+  obtain ⟨_, hinj₂, _⟩ := hpts₁ (List.mem_append_right _ (List.mem_singleton.mpr rfl))
+  rcases List.mem_append.mp hx₂ with hx₂_pfx | hx₂_new
+  · obtain ⟨t, ht_mem, hx₂_mem⟩ := List.mem_flatMap.mp hx₂_pfx
+    exact hpfx t ht_mem x₂ hx₂_mem hinj₂ (by rw [← hbytes_eq, hσ, hlen])
+  · simp only [ptEntryAt, List.flatMap_cons, List.flatMap_nil, List.append_nil, hrand, List.mem_singleton] at hx₂_new
+    subst hx₂_new; exact hsh_ne rfl
+
+/-! ## 3. `ev1` and `ev2` Plaintext Collision Refutations -/
+
+theorem not_nextEventCollides_ev1_real
+    {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
+    {ss : List Step} {vis : List VisEntry}
+    (hc : ExternContractsHoldCli interp) (hReal : RealPrimsMatch interp) (hwf : ProtocolSetupWF r)
+    (hex : Explains interp r S g ss vis [.run ev0]) :
+    ¬ NextEventCollides interp r S g ss vis [.run ev0] ev1 := by
+  refine not_nextEventCollides_send_of_memoLen rfl ev1_input_len hex fun t ht x hx hinj => ?_
+  suffices h : MemoInjGt interp S g 7 t by have := h x hx hinj; omega
+  obtain ⟨hcompat, hgwf, ⟨_, hreach₀, hswf, _⟩, hme⟩ := hex
+  set tr₀ := setupTrace r
+  obtain ⟨pre, s₀, post, v, vs₁, hss_eq₀, hvis_eq₀, hpre_inv, hRun₀, hM₁⟩ :=
+    matchesEventsAt_run_of_not_rejected no_runRejected_ev0 hme
+  have ⟨hpost_inv, hvs₁_nil⟩ : (∀ x ∈ post, x.cls = .invisible) ∧ vs₁ = [] := by
+    cases hM₁ with | nil hp => exact ⟨hp, rfl⟩
+  subst hvs₁_nil; rw [List.append_nil] at hvis_eq₀; subst hvis_eq₀ hss_eq₀
+  set tr₁ := runSteps pre tr₀ with htr₁_def
+  obtain ⟨hswf_pre, hs₀_pre, _, _⟩ := stepsWF_split pre (s₀ :: post) tr₀ hswf
+  have hreach₁ := reachable_of_stepsWF pre hreach₀ hswf_pre
+  obtain ⟨a, idS, regB, hb, ikA, ikB, spk, pqpk, rfl, hnext₀, hv_not, _, _, _, hdhs_gt7,
+    ho_ikA, ho_ikB, ho_spk, _, hrk, hck, hpqr⟩ :=
+    extract_ev0_aliceStart_gt7 hc hReal hwf hcompat hgwf (fun _ h => h) hpre_inv hreach₁ hs₀_pre hRun₀
+  set o := CompTrace.aliceOut tr₁ ikA ikB spk pqpk none
+  have htr₃_eq : runTrace r (pre ++ Step.aliceStart a r.bob idS regB hb :: post) =
+      runSteps post (localAliceStartTr tr₁ a r.bob o) := by
+    unfold runTrace; rw [runSteps_append_local]; dsimp only [runSteps]; rw [← htr₁_def, hnext₀]
+  rw [htr₃_eq] at ht
+  set tr₃ := runSteps post (localAliceStartTr tr₁ a r.bob o) with htr₃_def
+  unfold prefixTerms principalTerms at ht
+  rcases List.mem_append.mp ht with hprin | hpt
+  · rcases List.mem_append.mp hprin with h12 | hsec
+    · rcases List.mem_append.mp h12 with hsend | hst
+      · obtain ⟨w, hw_f, _⟩ := List.mem_flatMap.mp hsend
+        obtain ⟨hw_v, hw_k⟩ := List.mem_filter.mp hw_f
+        exact False.elim ((hv_not w hw_v).1 (beq_iff_eq.mp hw_k))
+      · obtain ⟨ls, hls_mem, rfl⟩ := List.mem_map.mp hst
+        obtain ⟨j, _, hj⟩ := List.mem_filterMap.mp hls_mem
+        unfold ExecTrace.getLocalStateAt at hj
+        have hnoTR₁ : NoTRState tr₁ := fun k => by
+          rw [htr₁_def, at?_runSteps_invisible (fun _ => rfl) tr₀ hpre_inv k]
+          exact noTRState_setupTrace r k
+        have hat_tr : (tr₃.at? j : Option CompTrace.TRStEntry) =
+            if j = tr₁.length + 8 then some (CompTrace.TRStE a (localAliceStartState tr₁ r.bob o)) else none := by
+          rw [htr₃_def, at?_runSteps_invisible (fun _ => rfl) _ hpost_inv j,
+            at?_trSt_localAliceStartTr_of_noTRState hnoTR₁ a r.bob o j]
+        change ((tr₃.at? j : Option CompTrace.TRStEntry).map (·.st)) = some ls at hj
+        rw [hat_tr] at hj; split_ifs at hj with hj8
+        · simp only [Option.map_some, Option.some.injEq] at hj; subst hj
+          exact memoInjGt7_localAliceStartState_of_laws tr₁ a r.bob o hc.1 ho_ikA ho_ikB ho_spk hrk hck hpqr hdhs_gt7
+        · cases hj
+    · obtain ⟨i, _, hi⟩ := List.mem_filterMap.mp hsec
+      unfold ExecTrace.getLocalStateAt at hi
+      have hat_pq : (tr₃.at? i : Option CompTrace.PQXDHStEntry) = (tr₀.at? i : Option CompTrace.PQXDHStEntry) := by
+        rw [htr₃_def, at?_runSteps_invisible (fun _ => rfl) _ hpost_inv i,
+          (at?_pqSt_localAliceStartTr tr₁ a r.bob o i).2,
+          htr₁_def, at?_runSteps_invisible (fun _ => rfl) tr₀ hpre_inv i]
+      change (((tr₃.at? i : Option CompTrace.PQXDHStEntry).map (·.st)).map DY.Comparse.serialize) = some t at hi
+      rw [hat_pq] at hi
+      rcases hat₀ : (tr₀.at? i : Option CompTrace.PQXDHStEntry) with _ | ⟨⟨p, st⟩⟩
+      · simp [hat₀] at hi
+      · simp only [hat₀, Option.map_some, Option.some.injEq] at hi; subst hi
+        exact setup_pqSt_memoInjGt7 hwf hcompat hreach₀ hat₀
+  · obtain ⟨w, hw_f, _⟩ := List.mem_flatMap.mp hpt
+    obtain ⟨hw_v, hw_k⟩ := List.mem_filter.mp hw_f
+    exact False.elim ((hv_not w hw_v).2 (beq_iff_eq.mp hw_k))
+
+theorem prefixTerms_memoInjNe6At_ev0_ev1
+    {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
+    {ss : List Step} {vis : List VisEntry}
+    (hc : ExternContractsHoldCli interp) (hReal : RealPrimsMatch interp) (hwf : ProtocolSetupWF r)
+    (hex : Explains interp r S g ss vis [.run ev0, .run ev1]) :
+    ∀ t ∈ prefixTerms r (runTrace r ss) vis, MemoInjNe6At interp S g t := by
+  obtain ⟨hcompat, hgwf, ⟨_, hreach₀, hswf, _⟩, hme⟩ := hex
+  set tr₀ := setupTrace r
+  obtain ⟨pre, s₀, ss₁, v₀, vs₁, hss_eq₀, hvis_eq₀, hpre_inv, hRun₀, hM₁⟩ :=
+    matchesEventsAt_run_of_not_rejected no_runRejected_ev0 hme
+  obtain ⟨mid, s₁, post, v₁, vs₂, hss₁_eq, hvs₁_eq, hmid_inv, hRun₁, hM₂⟩ :=
+    matchesEventsAt_run_of_not_rejected no_runRejected_ev1 hM₁
+  have ⟨hpost_inv, hvs₂_nil⟩ : (∀ x ∈ post, x.cls = .invisible) ∧ vs₂ = [] := by
+    cases hM₂ with | nil hp => exact ⟨hp, rfl⟩
+  subst hvs₂_nil; rw [List.append_nil] at hvs₁_eq; subst hvs₁_eq hss₁_eq hss_eq₀ hvis_eq₀
+  set tr₁ := runSteps pre tr₀ with htr₁_def
+  obtain ⟨hswf_pre, hs₀_pre, _, hswf_after₀⟩ := stepsWF_split pre (s₀ :: mid ++ s₁ :: post) tr₀ hswf
+  obtain ⟨_, _, hs₁_lok, _⟩ := stepsWF_split mid (s₁ :: post) (s₀.next tr₁) hswf_after₀
+  have hreach₁ := reachable_of_stepsWF pre hreach₀ hswf_pre
+  obtain ⟨a, idS, regB, hb, ikA, ikB, spk, pqpk, rfl, hnext₀, hv₀_not, hpqpk_len,
+    hek_gt7, hent_gt7, hdhs_gt7, ho_ikA, ho_ikB, ho_spk, ho_pqpk, hrk, hck, hpqr⟩ :=
+    extract_ev0_aliceStart_gt7 hc hReal hwf hcompat hgwf (fun _ h => List.mem_append_left _ h)
+      hpre_inv hreach₁ hs₀_pre hRun₀
+  set o := CompTrace.aliceOut tr₁ ikA ikB spk pqpk none
+  have ho_ct_ne6 := memoInjNe6At_of_gt7 (memoInjGt7_kemEncap_fst_real hReal hpqpk_len ho_pqpk hent_gt7)
+  have ho_ek_ne6 := memoInjNe6At_of_gt7 (memoInjGt_dhPk_of_laws hc.1 (by decide) hek_gt7)
+  rw [hnext₀] at hs₁_lok hRun₁
+  set tr₂ := runSteps mid (localAliceStartTr tr₁ a r.bob o) with htr₂_def
+  obtain ⟨_, _, hfits₁, _, hok₁, _, hv₁_eq, _, _, _, hv₁_split, hinp₁, _⟩ := hRun₁
+  rw [show ev1.cmd = .send ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩ from rfl] at hfits₁
+  cases hs₁_eq : s₁ with
+  | messageEncryptAbort me₁ stIdx₁ =>
+    rw [hs₁_eq] at hok₁
+    have habort_eq : (Step.messageEncryptAbort me₁ stIdx₁).ok tr₂ =
+        ((DY.Libsignal.TripleRatchet.messageEncryptAbort me₁ stIdx₁).run tr₂).1.isSome :=
+      stepIn_ok DY.Libsignal.TripleRatchet.messageEncryptAbort.reachability (me₁, stIdx₁) tr₂
+    rw [habort_eq] at hok₁
+    unfold DY.Libsignal.TripleRatchet.messageEncryptAbort at hok₁
+    obtain ⟨_, _, h1, _⟩ := run_bind_isSome hok₁
+    obtain ⟨_, _, h2, _⟩ := run_bind_isSome h1
+    rw [DY.Traceful.run_failure] at h2; cases h2
+  | messageEncrypt me₁ stIdx₁ cl₀ pqIdx₁ =>
+    rw [hs₁_eq] at hok₁ hs₁_lok hv₁_eq
+    obtain ⟨st₁, hst₁_at, hcl₀, hnext₁⟩ := messageEncrypt_ok_eq_localEncTr hok₁ hs₁_lok
+    have hnoTR₁ : NoTRState tr₁ := fun k => by
+      rw [htr₁_def, at?_runSteps_invisible (fun _ => rfl) tr₀ hpre_inv k]; exact noTRState_setupTrace r k
+    have hat_tr₂ : ∀ j, (tr₂.at? j : Option CompTrace.TRStEntry) =
+        if j = tr₁.length + 8 then some (CompTrace.TRStE a (localAliceStartState tr₁ r.bob o)) else none := fun j => by
+      rw [htr₂_def, at?_runSteps_invisible (fun _ => rfl) _ hmid_inv j,
+        at?_trSt_localAliceStartTr_of_noTRState hnoTR₁ a r.bob o j]
+    rw [hat_tr₂ stIdx₁] at hst₁_at
+    split_ifs at hst₁_at with hstIdx₁_eq
+    · simp only [Option.some.injEq] at hst₁_at; cases hst₁_at
       set stA₀ := localAliceStartState tr₁ r.bob o
       set m₁ := randTerm tr₂.length 32
       set coins₁ := randTerm (tr₂.length + 1) cl₀
@@ -1044,83 +729,61 @@ theorem prefixTerms_memoInjNe6At_ev0_ev1
         have hv₁_head := hv₁_split.symm.trans hv₁_eq
         dsimp only [encDraws, List.cons_append] at hv₁_head
         injection hv₁_head with hinp₁_eq _
-        have hkind₁ : inputKind ev1 = .pt := rfl
-        rw [hkind₁, hinp₁_eq] at hinp₁
-        have hbm₁ := hinp₁.2
-        dsimp only [List.map_cons, List.map_nil] at hbm₁
-        have hrand_m₁ := gamma'_randTerm interp S g tr₂.length 32 (by decide)
+        rw [show inputKind ev1 = .pt from rfl, hinp₁_eq] at hinp₁
+        have hbm₁ := hinp₁.2; dsimp only [List.map_cons, List.map_nil] at hbm₁
         change [(gamma' interp S g m₁).bytes] = [ev1.input] at hbm₁
-        rw [hrand_m₁] at hbm₁
+        rw [gamma'_randTerm interp S g tr₂.length 32 (by decide)] at hbm₁
         injection hbm₁ with hσ_m₁
-        dsimp only at hσ_m₁
-        have hlen_m₁ : (g.σ tr₂.length 32).length = 5 := by rw [hσ_m₁, ev1_input_len]
-        exact memoInjNe6At_randTerm (.inr (by omega))
+        exact memoInjNe6At_randTerm (.inr (by dsimp only at hσ_m₁; rw [hσ_m₁, ev1_input_len]; decide))
       have hcoins₁_ne6 : MemoInjNe6At interp S g coins₁ := by
         change MemoInjNe6At interp S g (randTerm (tr₂.length + 1) cl₀)
         rcases hcl₀ with rfl | rfl | rfl
         · exact memoInjNe6At_randTerm (.inl rfl)
-        · have hmem_c : rngEntry (randTerm (tr₂.length + 1) 32) ∈ v₀ ++ vs₁ := by
-            apply List.mem_append_right; rw [hv₁_eq]
-            dsimp only [encDraws, List.filter_cons, List.filter_nil]
-            exact List.mem_append_left _ (List.mem_cons_of_mem _ (by simp))
-          have hlen := hgwf.1 (rngEntry (randTerm (tr₂.length + 1) 32)) hmem_c rfl (tr₂.length + 1) 32 (by decide) (by simp [rngEntry])
+        · have hm : rngEntry (randTerm (tr₂.length + 1) 32) ∈ v₀ ++ vs₁ :=
+            List.mem_append_right _ (by rw [hv₁_eq]; exact List.mem_append_left _ (List.mem_cons_of_mem _ (by simp)))
+          have hlen := hgwf.1 _ hm rfl (tr₂.length + 1) 32 (by decide) (by simp [rngEntry])
           exact memoInjNe6At_randTerm (.inr (by omega))
-        · have hmem_c : rngEntry (randTerm (tr₂.length + 1) 64) ∈ v₀ ++ vs₁ := by
-            apply List.mem_append_right; rw [hv₁_eq]
-            dsimp only [encDraws, List.filter_cons, List.filter_nil]
-            exact List.mem_append_left _ (List.mem_cons_of_mem _ (by simp))
-          have hlen := hgwf.1 (rngEntry (randTerm (tr₂.length + 1) 64)) hmem_c rfl (tr₂.length + 1) 64 (by decide) (by simp [rngEntry])
+        · have hm : rngEntry (randTerm (tr₂.length + 1) 64) ∈ v₀ ++ vs₁ :=
+            List.mem_append_right _ (by rw [hv₁_eq]; exact List.mem_append_left _ (List.mem_cons_of_mem _ (by simp)))
+          have hlen := hgwf.1 _ hm rfl (tr₂.length + 1) 64 (by decide) (by simp [rngEntry])
           exact memoInjNe6At_randTerm (.inr (by omega))
-      have hcc : MemoInjGt interp S g 7 stA₀.rk ∧ MemoInjGt interp S g 7 stA₀.cks := by
-        have hprk := memoInjGt_hmac (by decide) hkeys_gt7.1
-          (memoInjGt7_agree_of_laws hc.1 ho_spk_gt7 hdhs_gt7)
-        have hinfo := memoInjGt_lit interp S g 7 ("WhisperRatchet".toUTF8)
-        exact ⟨memoInjGt_hkdfBlock1 (by decide) hprk hinfo,
-          memoInjGt_hkdfBlock2 (by decide) hprk hinfo⟩
-      have hmyIk_ne6 : MemoInjNe6At interp S g stA₀.myIk :=
-        memoInjNe6At_of_gt7 (memoInjGt_serializedIk ho_ikA_gt7)
-      have hpeerIk_ne6 : MemoInjNe6At interp S g stA₀.peerIk :=
-        memoInjNe6At_of_gt7 (memoInjGt_serializedIk ho_ikB_gt7)
-      have hrk_ne6 : MemoInjNe6At interp S g stA₀.rk := memoInjNe6At_of_gt7 hcc.1
+      have hcc_prk := memoInjGt_hmac (by decide) hrk (memoInjGt7_agree_of_laws hc.1 ho_spk hdhs_gt7)
+      have hcc_info := memoInjGt_lit interp S g 7 ("WhisperRatchet".toUTF8)
+      have hmyIk_ne6 := memoInjNe6At_of_gt7 (memoInjGt_serializedIk ho_ikA)
+      have hpeerIk_ne6 := memoInjNe6At_of_gt7 (memoInjGt_serializedIk ho_ikB)
+      have hrk_ne6 : MemoInjNe6At interp S g stA₀.rk :=
+        memoInjNe6At_of_gt7 (memoInjGt_hkdfBlock1 (by decide) hcc_prk hcc_info)
       have hdhs_ne6 : MemoInjNe6At interp S g stA₀.dhs := memoInjNe6At_of_gt7 hdhs_gt7
-      have hdhs_pk_ne6 : MemoInjNe6At interp S g (DY.DiffieHellman.dhPk stA₀.dhs) :=
-        memoInjNe6At_of_gt7 (memoInjGt_dhPk_of_laws hc.1 (by decide) hdhs_gt7)
-      have hcks_ne6 : MemoInjNe6At interp S g stA₀.cks := memoInjNe6At_of_gt7 hcc.2
+      have hdhs_pk_ne6 := memoInjNe6At_of_gt7 (memoInjGt_dhPk_of_laws hc.1 (by decide) hdhs_gt7)
+      have hcks_ne6 : MemoInjNe6At interp S g stA₀.cks :=
+        memoInjNe6At_of_gt7 (memoInjGt_hkdfBlock2 (by decide) hcc_prk hcc_info)
       have hsid_ne6 : MemoInjNe6At interp S g stA₀.sid :=
-        memoInjNe6At_of_gt7 (memoInjGt_concat
-          (memoInjGt_dhPk_of_laws hc.1 (by decide) hdhs_gt7) hkeys_gt7.1)
-      have hspqr₀_ne6 : MemoInjNe6At interp S g stA₀.spqr :=
-        memoInjNe6At_of_gt7 (memoInjGt_spqrInit hkeys_gt7.2.2 (memoInjGt_lit interp S g 7 _))
-      have hspqr₁ := memoInjNe6At_spqrSend hspqr₀_ne6 hcoins₁_ne6
+        memoInjNe6At_of_gt7 (memoInjGt_concat (memoInjGt_dhPk_of_laws hc.1 (by decide) hdhs_gt7) hrk)
+      have hspqr₁ := memoInjNe6At_spqrSend
+        (memoInjNe6At_of_gt7 (memoInjGt_spqrInit hpqr (memoInjGt_lit interp S g 7 ⟨#[0]⟩))) hcoins₁_ne6
       have hck1_ne6 : MemoInjNe6At interp S g (DY.Libsignal.TripleRatchet.kdfCk stA₀.cks).1 :=
         memoInjNe6At_hmac hcks_ne6 (memoInjNe6At_lit interp S g _)
       have hseed1_ne6 : MemoInjNe6At interp S g (DY.Libsignal.TripleRatchet.kdfCk stA₀.cks).2 :=
         memoInjNe6At_hmac hcks_ne6 (memoInjNe6At_lit interp S g _)
       have hstA₁_ser_ne6 : MemoInjNe6At interp S g (DY.Comparse.serialize
           (⟨a, localEncState stA₀ coins₁⟩ :
-            DY.PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState)) := by
-        refine memoInjNe6At_serialize_local_tr hmyIk_ne6 hpeerIk_ne6 hrk_ne6 hdhs_ne6
-          hck1_ne6 hsid_ne6 hspqr₁.1 (fun d hd => ?_)
-        simp only [localEncState] at hd
-        rcases List.mem_singleton.mp hd with rfl
-        exact ⟨memoInjNe6At_of_gt7 ho_spk_gt7, memoInjNe6At_of_gt7 hkeys_gt7.2.1⟩
+            DY.PersistentLocalState.LocalState DY.Libsignal.TripleRatchet.TRState)) :=
+        memoInjNe6At_serialize_local_tr hmyIk_ne6 hpeerIk_ne6 hrk_ne6 hdhs_ne6 hck1_ne6 hsid_ne6 hspqr₁.1
+          fun d hd => by
+            simp only [localEncState] at hd; rcases List.mem_singleton.mp hd with rfl
+            exact ⟨memoInjNe6At_of_gt7 ho_spk, memoInjNe6At_of_gt7 hck⟩
       have hmsg₁_ne6 : MemoInjNe6At interp S g (localEncMsg stA₀ coins₁ pqSalt₁ m₁) := by
-        unfold localEncMsg
-        dsimp only
+        unfold localEncMsg; dsimp only
         have hprk := memoInjNe6At_hmac hspqr₁.2.1 hseed1_ne6
-        have hinfo : MemoInjNe6At interp S g (DY.Libsignal.TripleRatchet.lit "WhisperMessageKeys") :=
-          memoInjNe6At_lit interp S g _
-        have hck_len : (gamma interp S g
-            (DY.Libsignal.TripleRatchet.hkdfBlock1
-              (DY.Libsignal.TripleRatchet.hmac pqSalt₁ (DY.Libsignal.TripleRatchet.kdfCk stA₀.cks).2)
-              (DY.Libsignal.TripleRatchet.lit "WhisperMessageKeys"))).length = 32 :=
+        have hinfo := memoInjNe6At_lit interp S g ("WhisperMessageKeys".toUTF8)
+        have hck_len : (gamma interp S g (DY.Libsignal.TripleRatchet.hkdfBlock1
+            (DY.Libsignal.TripleRatchet.hmac pqSalt₁ (DY.Libsignal.TripleRatchet.kdfCk stA₀.cks).2)
+            (DY.Libsignal.TripleRatchet.lit "WhisperMessageKeys"))).length = 32 :=
           gamma'_hmac_bytes_len_at interp S g _ _
-        have hiv_len : 16 ≤ (gamma interp S g
-            (DY.Libsignal.TripleRatchet.hkdfBlock3
-              (DY.Libsignal.TripleRatchet.hmac pqSalt₁ (DY.Libsignal.TripleRatchet.kdfCk stA₀.cks).2)
-              (DY.Libsignal.TripleRatchet.lit "WhisperMessageKeys"))).length := by
-          unfold DY.Libsignal.TripleRatchet.hkdfBlock3
-          rw [gamma'_hmac_bytes_len_at]; decide
+        have hiv_len : 16 ≤ (gamma interp S g (DY.Libsignal.TripleRatchet.hkdfBlock3
+            (DY.Libsignal.TripleRatchet.hmac pqSalt₁ (DY.Libsignal.TripleRatchet.kdfCk stA₀.cks).2)
+            (DY.Libsignal.TripleRatchet.lit "WhisperMessageKeys"))).length := by
+          unfold DY.Libsignal.TripleRatchet.hkdfBlock3; rw [gamma'_hmac_bytes_len_at]; decide
         have hwire := memoInjNe6At_trHonestWireMsg (ns := stA₀.ns) (pn := stA₀.pn) hdhs_pk_ne6
           (memoInjNe6At_symEnc_of_real hReal hck_len hiv_len
             (memoInjNe6At_hkdfBlock1 hprk hinfo) (memoInjNe6At_hkdfBlock3 hprk hinfo) hm₁_ne6)
@@ -1130,29 +793,10 @@ theorem prefixTerms_memoInjNe6At_ev0_ev1
       have htr₄_eq : runTrace r (pre ++ Step.aliceStart a r.bob idS regB hb ::
           (mid ++ Step.messageEncrypt a stIdx₁ cl₀ pqIdx₁ :: post)) =
           runSteps post (localEncTr tr₂ a stIdx₁ cl₀ stA₀ pqSalt₁) := by
-        unfold runTrace
-        rw [runSteps_append_local]
-        change runSteps (Step.aliceStart a r.bob idS regB hb ::
-          (mid ++ Step.messageEncrypt a stIdx₁ cl₀ pqIdx₁ :: post)) tr₁ = _
-        dsimp only [runSteps]
-        rw [hnext₀, runSteps_append_local]
-        change runSteps (Step.messageEncrypt a stIdx₁ cl₀ pqIdx₁ :: post) tr₂ = _
-        dsimp only [runSteps]
-        rw [hnext₁]
+        unfold runTrace; rw [runSteps_append_local]; dsimp only [runSteps]
+        rw [← htr₁_def, hnext₀, runSteps_append_local]; dsimp only [runSteps]; rw [← htr₂_def, hnext₁]
       rw [htr₄_eq]
       set tr₄ := runSteps post (localEncTr tr₂ a stIdx₁ cl₀ stA₀ pqSalt₁) with htr₄_def
-      have hv₀_not_send_pt : ∀ w ∈ v₀, w.kind ≠ .send ∧ w.kind ≠ .pt := by
-        intro w hw
-        rw [hv₀_al] at hw
-        rcases List.mem_cons.mp hw with rfl | hw1
-        · exact ⟨(fun h => nomatch h), (fun h => nomatch h)⟩
-        · rcases List.mem_cons.mp hw1 with rfl | hw2
-          · exact ⟨(fun h => nomatch h), (fun h => nomatch h)⟩
-          · rcases List.mem_append.mp hw2 with hkc | hdhs_w
-            · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hkc
-              exact ⟨(fun h => nomatch h), (fun h => nomatch h)⟩
-            · rw [List.mem_singleton] at hdhs_w; subst hdhs_w
-              exact ⟨(fun h => nomatch h), (fun h => nomatch h)⟩
       intro t ht
       unfold prefixTerms principalTerms at ht
       rcases List.mem_append.mp ht with hprin | hpt
@@ -1160,22 +804,17 @@ theorem prefixTerms_memoInjNe6At_ev0_ev1
         · rcases List.mem_append.mp h12 with hsend | hst
           · obtain ⟨w, hw_f, ht_w⟩ := List.mem_flatMap.mp hsend
             obtain ⟨hw_v, hw_k⟩ := List.mem_filter.mp hw_f
-            simp only [beq_iff_eq] at hw_k
+            have hw_k := beq_iff_eq.mp hw_k
             rcases List.mem_append.mp hw_v with hw₀ | hw₁
-            · exact False.elim ((hv₀_not_send_pt w hw₀).1 hw_k)
+            · exact False.elim ((hv₀_not w hw₀).1 hw_k)
             · rw [hv₁_eq] at hw₁
               rcases List.mem_append.mp hw₁ with hw_dr | hw_se
-              · dsimp only [encDraws] at hw_dr
-                rcases List.mem_cons.mp hw_dr with rfl | hw_rng
+              · rcases List.mem_cons.mp hw_dr with rfl | hw_rng
                 · cases hw_k
-                · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hw_rng
-                  cases hw_k
+                · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hw_rng; cases hw_k
               · unfold encSendEntry at hw_se
-                rw [lastSent_localEncTr] at hw_se
-                rw [runWrapped_ev1_fast] at hw_se
-                dsimp only at hw_se
-                rcases hpp : pendingPreKey tr₂ stIdx₁ with _ | ⟨ek_p, ct_p⟩ <;>
-                  simp only [hpp] at hw_se
+                rw [lastSent_localEncTr, runWrapped_ev1_fast] at hw_se; dsimp only at hw_se
+                rcases hpp : pendingPreKey tr₂ stIdx₁ with _ | ⟨ek_p, ct_p⟩ <;> simp only [hpp] at hw_se
                 · cases hw_se
                 · rcases List.mem_singleton.mp hw_se with rfl
                   have ⟨hek_p, hct_p⟩ := pendingPreKey_tr2_memoInjNe6At hpre_inv hmid_inv
@@ -1186,7 +825,6 @@ theorem prefixTerms_memoInjNe6At_ev0_ev1
                   · exact hct_p
                   · exact hmsg₁_ne6
           · obtain ⟨ls, hls_mem, rfl⟩ := List.mem_map.mp hst
-            unfold storedStates at hls_mem
             obtain ⟨j, _, hj⟩ := List.mem_filterMap.mp hls_mem
             unfold ExecTrace.getLocalStateAt at hj
             change ((tr₄.at? j : Option CompTrace.TRStEntry).map (·.st)) = some ls at hj
@@ -1195,159 +833,75 @@ theorem prefixTerms_memoInjNe6At_ev0_ev1
             · have hat_lt : ((localEncTr tr₂ a stIdx₁ cl₀ stA₀ pqSalt₁).at? j : Option CompTrace.TRStEntry) =
                   (tr₂.at? j : Option CompTrace.TRStEntry) := by
                 dsimp only [localEncTr]
-                rw [Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt _ _ (by simp only [length_append_entry]; omega),
-                  Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt _ _ (by simp only [length_append_entry]; omega),
-                  Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt _ _ (by simp only [length_append_entry]; omega),
-                  Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt _ _ (by simp only [length_append_entry]; omega),
-                  Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt _ _ (by simp only [length_append_entry]; omega),
-                  Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt _ _ (by simp only [length_append_entry]; omega),
-                  Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt _ _ hj_lt]
-              rw [hat_lt, hat_tr₂ j] at hj
-              by_cases hj8 : j = tr₁.length + 8
-              · simp only [hj8, ↓reduceIte, Option.map_some, Option.some.injEq] at hj
-                subst hj
+                repeat rw [Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt _ _ (by simp only [length_append_entry]; omega)]
+                exact Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt _ _ hj_lt
+              rw [hat_lt, hat_tr₂ j] at hj; split_ifs at hj with hj8
+              · simp only [Option.map_some, Option.some.injEq] at hj; subst hj
                 exact memoInjNe6At_of_gt7 (memoInjGt7_localAliceStartState_of_laws tr₁ a r.bob o hc.1
-                  ho_ikA_gt7 ho_ikB_gt7 ho_spk_gt7 hkeys_gt7.1 hkeys_gt7.2.1 hkeys_gt7.2.2 hdhs_gt7)
-              · simp only [hj8, ↓reduceIte, Option.map_none] at hj; cases hj
+                  ho_ikA ho_ikB ho_spk hrk hck hpqr hdhs_gt7)
+              · cases hj
             · by_cases hj5 : j = tr₂.length + 5
               · subst hj5
                 have hat5 : ((localEncTr tr₂ a stIdx₁ cl₀ stA₀ pqSalt₁).at? (tr₂.length + 5) :
-                    Option CompTrace.TRStEntry) =
-                    some (CompTrace.TRStE a (localEncState stA₀ coins₁)) := by
+                    Option CompTrace.TRStEntry) = some (CompTrace.TRStE a (localEncState stA₀ coins₁)) := by
                   dsimp only [localEncTr]
                   rw [Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt _ _ (by simp only [length_append_entry]; omega),
-                      at?_append_eq_of_eq _ _ (by simp only [length_append_entry])]
-                  rfl
-                rw [hat5] at hj
-                simp only [Option.map_some, Option.some.injEq] at hj
-                subst hj
+                    at?_append_eq_of_eq _ _ (by simp only [length_append_entry])]; rfl
+                rw [hat5] at hj; simp only [Option.map_some, Option.some.injEq] at hj; subst hj
                 exact hstA₁_ser_ne6
               · have hlen_enc : (localEncTr tr₂ a stIdx₁ cl₀ stA₀ pqSalt₁).length = tr₂.length + 7 := by
                   dsimp only [localEncTr]; simp only [length_append_entry]
                 by_cases hj_ge7 : tr₂.length + 7 ≤ j
                 · rw [Symbolic.Swarm.CREF.at?_ge_length _ (by omega)] at hj; simp at hj
-                · have hcases : j = tr₂.length ∨ j = tr₂.length + 1 ∨ j = tr₂.length + 2 ∨
-                      j = tr₂.length + 3 ∨ j = tr₂.length + 4 ∨ j = tr₂.length + 6 := by omega
-                  have hnone5 : ∀ idx, idx ≠ tr₂.length + 5 → tr₂.length ≤ idx → idx < tr₂.length + 7 →
-                      ((localEncTr tr₂ a stIdx₁ cl₀ stA₀ pqSalt₁).at? idx : Option CompTrace.TRStEntry) = none := by
-                    intro idx hne5 hge hlt
+                · have hnone5 : ((localEncTr tr₂ a stIdx₁ cl₀ stA₀ pqSalt₁).at? j : Option CompTrace.TRStEntry) = none := by
                     dsimp only [localEncTr]
-                    rcases hcases_i : (show idx = tr₂.length ∨ idx = tr₂.length + 1 ∨ idx = tr₂.length + 2 ∨
-                        idx = tr₂.length + 3 ∨ idx = tr₂.length + 4 ∨ idx = tr₂.length + 6 by omega) with
-                      rfl | rfl | rfl | rfl | rfl | rfl
-                    · repeat (rw [Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt _ _ (by simp only [length_append_entry]; omega)])
-                      rw [at?_append_eq_of_eq _ _ rfl]; rfl
-                    · repeat (rw [Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt _ _ (by simp only [length_append_entry]; omega)])
-                      rw [at?_append_eq_of_eq _ _ (by simp only [length_append_entry])]; rfl
-                    · repeat (rw [Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt _ _ (by simp only [length_append_entry]; omega)])
-                      rw [at?_append_eq_of_eq _ _ (by simp only [length_append_entry])]; rfl
-                    · repeat (rw [Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt _ _ (by simp only [length_append_entry]; omega)])
-                      rw [at?_append_eq_of_eq _ _ (by simp only [length_append_entry])]; rfl
-                    · repeat (rw [Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt _ _ (by simp only [length_append_entry]; omega)])
-                      rw [at?_append_eq_of_eq _ _ (by simp only [length_append_entry])]; rfl
-                    · rw [at?_append_eq_of_eq _ _ (by simp only [length_append_entry])]; rfl
-                  rw [hnone5 j hj5 (by omega) (by omega)] at hj; simp at hj
-        · unfold storedSecrets at hsec
-          obtain ⟨i, _, hi⟩ := List.mem_filterMap.mp hsec
+                    rcases (show j = tr₂.length ∨ j = tr₂.length + 1 ∨ j = tr₂.length + 2 ∨
+                        j = tr₂.length + 3 ∨ j = tr₂.length + 4 ∨ j = tr₂.length + 6 by omega) with
+                      rfl | rfl | rfl | rfl | rfl | rfl <;> (
+                        try repeat rw [Symbolic.Swarm.COMPOSED.CompTrace.at?_append_of_lt _ _ (by simp only [length_append_entry]; omega)]
+                        rw [at?_append_eq_of_eq _ _ (by simp only [length_append_entry])]; rfl)
+                  rw [hnone5] at hj; simp at hj
+        · obtain ⟨i, _, hi⟩ := List.mem_filterMap.mp hsec
           unfold ExecTrace.getLocalStateAt at hi
-          have hat_pq_enc : ((localEncTr tr₂ a stIdx₁ cl₀ stA₀ pqSalt₁).at? i : Option CompTrace.PQXDHStEntry) =
-              (tr₂.at? i : Option CompTrace.PQXDHStEntry) := by
-            dsimp only [localEncTr]
-            rw [at?_append_other_eq _ _ rfl, at?_append_other_eq _ _ rfl, at?_append_other_eq _ _ rfl,
-              at?_append_other_eq _ _ rfl, at?_append_other_eq _ _ rfl, at?_append_other_eq _ _ rfl,
-              at?_append_other_eq _ _ rfl]
           have hat_pq : (tr₄.at? i : Option CompTrace.PQXDHStEntry) = (tr₀.at? i : Option CompTrace.PQXDHStEntry) := by
-            rw [htr₄_def, at?_runSteps_invisible (fun _ => rfl) _ hpost_inv i, hat_pq_enc,
-              htr₂_def, at?_runSteps_invisible (fun _ => rfl) _ hmid_inv i,
+            rw [htr₄_def, at?_runSteps_invisible (fun _ => rfl) _ hpost_inv i]
+            have h1 : ((localEncTr tr₂ a stIdx₁ cl₀ stA₀ pqSalt₁).at? i : Option CompTrace.PQXDHStEntry) =
+                (tr₂.at? i : Option CompTrace.PQXDHStEntry) := by
+              dsimp only [localEncTr]; repeat rw [at?_append_other_eq _ _ rfl]
+            rw [h1, htr₂_def, at?_runSteps_invisible (fun _ => rfl) _ hmid_inv i,
               (at?_pqSt_localAliceStartTr tr₁ a r.bob o i).2,
               htr₁_def, at?_runSteps_invisible (fun _ => rfl) tr₀ hpre_inv i]
           change (((tr₄.at? i : Option CompTrace.PQXDHStEntry).map (·.st)).map DY.Comparse.serialize) = some t at hi
           rw [hat_pq] at hi
           rcases hat₀ : (tr₀.at? i : Option CompTrace.PQXDHStEntry) with _ | ⟨⟨p, st⟩⟩
           · simp [hat₀] at hi
-          · simp only [hat₀, Option.map_some, Option.some.injEq] at hi
-            subst hi
-            have hkind := (Symbolic.Swarm.COMPOSED.CompInv.spqrInv_of_reachable tr₀ hreach₀).stOK
-              p st i hat₀
-            apply memoInjNe6At_of_gt7
-            apply memoInjGt_serialize_local_pqxdh
-            rcases st with ⟨kind, sk⟩
-            cases kind
-            · obtain ⟨idx, rfl, hr, _⟩ := hkind
-              exact memoInjGt7_of_setupRandAt_at hwf hcompat (.inl rfl) hr
-            · obtain ⟨idx, rfl, hr, _⟩ := hkind
-              exact memoInjGt7_of_setupRandAt_at hwf hcompat (.inl rfl) hr
-            · obtain ⟨idx, rfl, hr, _⟩ := hkind
-              exact memoInjGt7_of_setupRandAt_at hwf hcompat (.inr rfl) hr
-            · obtain ⟨idx, rfl, hr, _⟩ := hkind
-              exact memoInjGt7_of_setupRandAt_at hwf hcompat (.inl rfl) hr
-      · unfold plaintextTerms at hpt
-        obtain ⟨w, hw_f, ht_w⟩ := List.mem_flatMap.mp hpt
+          · simp only [hat₀, Option.map_some, Option.some.injEq] at hi; subst hi
+            exact memoInjNe6At_of_gt7 (setup_pqSt_memoInjGt7 hwf hcompat hreach₀ hat₀)
+      · obtain ⟨w, hw_f, ht_w⟩ := List.mem_flatMap.mp hpt
         obtain ⟨hw_v, hw_k⟩ := List.mem_filter.mp hw_f
-        simp only [beq_iff_eq] at hw_k
+        have hw_k := beq_iff_eq.mp hw_k
         rcases List.mem_append.mp hw_v with hw₀ | hw₁
-        · exact False.elim ((hv₀_not_send_pt w hw₀).2 hw_k)
+        · exact False.elim ((hv₀_not w hw₀).2 hw_k)
         · rw [hv₁_eq] at hw₁
           rcases List.mem_append.mp hw₁ with hw_dr | hw_se
-          · dsimp only [encDraws] at hw_dr
-            rcases List.mem_cons.mp hw_dr with rfl | hw_rng
-            · rcases List.mem_singleton.mp ht_w with rfl
-              exact hm₁_ne6
-            · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hw_rng
-              cases hw_k
+          · rcases List.mem_cons.mp hw_dr with rfl | hw_rng
+            · rcases List.mem_singleton.mp ht_w with rfl; exact hm₁_ne6
+            · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hw_rng; cases hw_k
           · unfold encSendEntry at hw_se
-            rw [lastSent_localEncTr] at hw_se
-            rw [runWrapped_ev1_fast] at hw_se
-            dsimp only at hw_se
-            rcases hpp : pendingPreKey tr₂ stIdx₁ with _ | ⟨_, _⟩ <;>
-              simp only [hpp] at hw_se
+            rw [lastSent_localEncTr, runWrapped_ev1_fast] at hw_se; dsimp only at hw_se
+            rcases hpp : pendingPreKey tr₂ stIdx₁ with _ | ⟨_, _⟩ <;> simp only [hpp] at hw_se
             · cases hw_se
             · rcases List.mem_singleton.mp hw_se with rfl; cases hw_k
-    | _ => rw [hs₁_eq] at hfits₁; cases hfits₁
-  | _ => rw [hs₀_eq] at hfits₀; cases hfits₀
+  | _ => rw [hs₁_eq] at hfits₁; cases hfits₁
 
 theorem not_nextEventCollides_ev2_real
     {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost}
     {ss : List Step} {vis : List VisEntry}
-    (hc : ExternContractsHoldCli interp)
-    (hReal : RealPrimsMatch interp)
-    (hwf : ProtocolSetupWF r)
+    (hc : ExternContractsHoldCli interp) (hReal : RealPrimsMatch interp) (hwf : ProtocolSetupWF r)
     (hex : Explains interp r S g ss vis [.run ev0, .run ev1]) :
-    ¬ NextEventCollides interp r S g ss vis [.run ev0, .run ev1] ev2 := by
-  intro hcol
-  have hcmd : ev2.cmd = .send ⟨"5d3e2f10-7a8b-4c9d-8e0f-a1b2c3d4e5f6", 1⟩ := rfl
-  unfold NextEventCollides at hcol
-  rw [hcmd] at hcol
-  dsimp only at hcol
-  set tr := runTrace r ss
-  have hrand : gamma' interp S g (randTerm tr.length 32) =
-      { bytes := g.σ tr.length 32, shape := randTerm tr.length 32,
-        memo := [(randTerm tr.length 32, randTerm tr.length 32, g.σ tr.length 32)] } :=
-    gamma'_randTerm interp S g tr.length 32 (by decide)
-  have hσ_ev2 : g.σ tr.length 32 = ev2.input := by
-    have hbme := hcol.1.2
-    dsimp only [ptEntryAt, List.map_cons, List.map_nil] at hbme
-    change [(gamma' interp S g (randTerm tr.length 32)).bytes] = [ev2.input] at hbme
-    rw [hrand] at hbme
-    injection hbme with hhead _
-  have hmc := hcol.2 g ⟨rfl, vis, hex⟩
-  dsimp only [ptEntryAt] at hmc
-  obtain ⟨x₁, hx₁, x₂, hx₂, hsh_ne, _, hpts₁, _, hbytes_eq⟩ := hmc
-  simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, hrand, List.mem_singleton] at hx₁
-  subst hx₁
-  have hx₁_pts : randTerm tr.length 32 ∈ plaintextTerms vis ++ [randTerm tr.length 32] :=
-    List.mem_append_right _ (List.mem_singleton.mpr rfl)
-  obtain ⟨_, hinj₂, _⟩ := hpts₁ hx₁_pts
-  rcases List.mem_append.mp hx₂ with hx₂_pfx | hx₂_new
-  · obtain ⟨t, ht_mem, hx₂_mem⟩ := List.mem_flatMap.mp hx₂_pfx
-    have hne6 : x₂.2.2.length ≠ 6 :=
-      prefixTerms_memoInjNe6At_ev0_ev1 hc hReal hwf hex t ht_mem x₂ hx₂_mem hinj₂
-    have hlen6 : x₂.2.2.length = 6 := by
-      rw [← hbytes_eq, hσ_ev2, ev2_input_len]
-    exact hne6 hlen6
-  · simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, hrand, List.mem_singleton] at hx₂_new
-    subst hx₂_new
-    exact hsh_ne rfl
+    ¬ NextEventCollides interp r S g ss vis [.run ev0, .run ev1] ev2 :=
+  not_nextEventCollides_send_of_memoLen rfl ev2_input_len hex
+    (prefixTerms_memoInjNe6At_ev0_ev1 hc hReal hwf hex)
 
 end
 end Symbolic.BugInjection.Proofs.SyntheticSkippedKeyReplay

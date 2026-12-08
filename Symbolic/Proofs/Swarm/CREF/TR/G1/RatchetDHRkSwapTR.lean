@@ -83,6 +83,10 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.TR.G1
 
+open DY.Bytes.PartialFunction (combine_eq)
+open DY.Libsignal.Refinement (x25519AgreementSymbol)
+open DY.Libsignal.TripleRatchet.Refinement (clamp)
+
 cref_open
 abbrev SpqrSem := OpaqueSymbolSemantics
 
@@ -100,32 +104,32 @@ unseal DY.Bytes in
 private instance subLit0RKS (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction concretizeLit (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, litFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subConcat0RKS (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction concretizeConcat (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, concatFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, concatFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subDhPkRKS (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeDhPk i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, dhFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subDhRKS (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeDh i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, dhFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subKdf0RKS (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKdf i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kdfFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subVariant0RKS (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeVariant i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, x25519Funs, combine_eq]; rfl⟩
 
 /-! ## `rkWrapVariant` and `gamma` preservation -/
 
@@ -135,22 +139,19 @@ def rkWrapVariant (rk₀ k_c : DY.Bytes) : DY.Bytes :=
   | none => k_c
   | some v => DY.X25519.x25519TorsionVariant k_c v.variation v.torsion
 
-private theorem x25519Key_of_view_variant_none_rks {pk : DY.Bytes}
-    (h : pk.view? DY.X25519.Variant.SubF = none) :
+private theorem x25519Key_of_view_variant_none_rks {pk : DY.Bytes} (h : pk.view? DY.X25519.Variant.SubF = none) :
     DY.X25519.normalizeX25519Key pk = pk := by
   unfold DY.X25519.normalizeX25519Key; rw [h]
 
 private theorem gamma_variant_pack_rks (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (v : DY.X25519.Variant.SubF DY.Bytes) :
-    gamma i S g v.pack =
-      variantBytes (DY.Libsignal.Refinement.torsionShift i (gamma i S g v.key) v.torsion)
+    gamma i S g v.pack = variantBytes (DY.Libsignal.Refinement.torsionShift i (gamma i S g v.key) v.torsion)
         v.variation := by
   unfold gamma gamma'
   rw [DY.Bytes.rec_eq (concretizeVariant i) (concretizeAll i S g)]
   rfl
 
-private theorem gamma_variant_eq_of_x25519Key_gamma_eq_rks
-    (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
+private theorem gamma_variant_eq_of_x25519Key_gamma_eq_rks (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (rk₀ k_c : DY.Bytes)
     (hvar : ∀ v : DY.X25519.Variant.SubF DY.Bytes, rk₀.view? DY.X25519.Variant.SubF = some v → ¬(v.variation = 0 ∧ v.torsion = 0))
     (hk_view : k_c.view? DY.X25519.Variant.SubF = none)
@@ -178,26 +179,22 @@ private theorem gamma_variant_eq_of_x25519Key_gamma_eq_rks
           x25519Key_of_view_variant_none_rks hk_view, hk_gam, hx0]
 
 private theorem gamma_dhPk_raw_rks (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) (sk : DY.Bytes) :
-    gamma i S g (DY.DiffieHellman.dhPk sk) =
-      (i DY.Libsignal.Refinement.x25519PublicKeySymbol
-        [DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk)]).getD [] := by
+    gamma i S g (DY.DiffieHellman.dhPk sk) = (i DY.Libsignal.Refinement.x25519PublicKeySymbol
+        [clamp (gamma i S g sk)]).getD [] := by
   unfold gamma gamma'
   rw [show DY.DiffieHellman.dhPk sk = ({ sk := sk } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack from rfl,
       DY.Bytes.rec_eq (concretizeDhPk i) (concretizeAll i S g)]
   rfl
 
-private theorem gamma_dh_raw_rks (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-    (pk sk : DY.Bytes) :
-    gamma i S g (({ pk := pk, sk := sk } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack) =
-      (i DY.Libsignal.Refinement.x25519AgreementSymbol
-        [DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk), gamma i S g pk]).getD [] := by
+private theorem gamma_dh_raw_rks (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) (pk sk : DY.Bytes) :
+    gamma i S g (({ pk := pk, sk := sk } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack) = (i x25519AgreementSymbol
+        [clamp (gamma i S g sk), gamma i S g pk]).getD [] := by
   unfold gamma gamma'; rw [DY.Bytes.rec_eq (concretizeDh i) (concretizeAll i S g)]; rfl
 
 private theorem gamma_dh_eq_rks (i : ExternInterpretation) (hEq : ExternCryptoLawsHold i)
     (S : SpqrSem) (g : Ghost) (pk sk : DY.Bytes) :
-    gamma i S g (DY.DiffieHellman.dh pk sk) =
-      (i DY.Libsignal.Refinement.x25519AgreementSymbol
-        [DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk), gamma i S g pk]).getD [] := by
+    gamma i S g (DY.DiffieHellman.dh pk sk) = (i x25519AgreementSymbol
+        [clamp (gamma i S g sk), gamma i S g pk]).getD [] := by
   have hv := DY.Bytes.pack_view? DY.DiffieHellman.DhPk.SubF pk
   simp only [DY.DiffieHellman.dh, DY.DiffieHellman.CanDH.dh]
   split
@@ -206,22 +203,14 @@ private theorem gamma_dh_eq_rks (i : ExternInterpretation) (hEq : ExternCryptoLa
     split
     · rw [gamma_dh_raw_rks]
     · rw [gamma_dh_raw_rks]
-      show (i DY.Libsignal.Refinement.x25519AgreementSymbol
-          [DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk2),
-           gamma i S g (DY.DiffieHellman.dhPk sk)]).getD [] =
-        (i DY.Libsignal.Refinement.x25519AgreementSymbol
-          [DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk),
-           gamma i S g (DY.DiffieHellman.dhPk sk2)]).getD []
-      rw [gamma_dhPk_raw_rks, gamma_dhPk_raw_rks,
-        hEq.x25519_agreement_commutes
-          (DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk2))
-          (DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk))]
+      show (i x25519AgreementSymbol [clamp (gamma i S g sk2), gamma i S g (DY.DiffieHellman.dhPk sk)]).getD [] =
+        (i x25519AgreementSymbol [clamp (gamma i S g sk), gamma i S g (DY.DiffieHellman.dhPk sk2)]).getD []
+      rw [gamma_dhPk_raw_rks, gamma_dhPk_raw_rks, hEq.x25519_agreement_commutes (clamp (gamma i S g sk2))
+          (clamp (gamma i S g sk))]
   · rw [gamma_dh_raw_rks]
 
-private theorem gamma_kdfExtract_rks (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-    (salt ikm : DY.Bytes) :
-    gamma i S g (KdfExtract.kdfExtract salt ikm) =
-      CryptoGames.HMAC.hmacWith
+private theorem gamma_kdfExtract_rks (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) (salt ikm : DY.Bytes) :
+    gamma i S g (KdfExtract.kdfExtract salt ikm) = CryptoGames.HMAC.hmacWith
         (DY.Libsignal.Refinement.sha256CompressFunction i)
         (gamma i S g salt) (gamma i S g ikm) := by
   unfold KdfExtract.kdfExtract gamma gamma'
@@ -230,33 +219,26 @@ private theorem gamma_kdfExtract_rks (i : ExternInterpretation) (S : SpqrSem) (g
   rw [DY.Bytes.rec_eq (concretizeKdf i) (concretizeAll i S g)]
   rfl
 
-private theorem gamma_concat_rks (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-    (l r : DY.Bytes) :
+private theorem gamma_concat_rks (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) (l r : DY.Bytes) :
     gamma i S g (Concat.concat l r) = gamma i S g l ++ gamma i S g r := by
   unfold Concat.concat gamma gamma'
-  show ((({lhs := l, rhs := r} : DY.Concat.Concat.SubF DY.Bytes).pack).rec
-    (concretizeAll i S g)).bytes = _
+  show ((({lhs := l, rhs := r} : DY.Concat.Concat.SubF DY.Bytes).pack).rec (concretizeAll i S g)).bytes = _
   rw [DY.Bytes.rec_eq concretizeConcat (concretizeAll i S g)]
   rfl
 
 private theorem gamma_concat_congr_rks (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-    {l₁ l₂ r₁ r₂ : DY.Bytes}
-    (hl : gamma i S g l₁ = gamma i S g l₂)
-    (hr : gamma i S g r₁ = gamma i S g r₂) :
+    {l₁ l₂ r₁ r₂ : DY.Bytes} (hl : gamma i S g l₁ = gamma i S g l₂) (hr : gamma i S g r₁ = gamma i S g r₂) :
     gamma i S g (Concat.concat l₁ r₁) = gamma i S g (Concat.concat l₂ r₂) := by
   rw [gamma_concat_rks, gamma_concat_rks, hl, hr]
 
 private theorem gamma_hmac_congr_rks (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-    {k₁ k₂ m₁ m₂ : DY.Bytes}
-    (hk : gamma i S g k₁ = gamma i S g k₂)
-    (hm : gamma i S g m₁ = gamma i S g m₂) :
+    {k₁ k₂ m₁ m₂ : DY.Bytes} (hk : gamma i S g k₁ = gamma i S g k₂) (hm : gamma i S g m₁ = gamma i S g m₂) :
     gamma i S g (hmac k₁ m₁) = gamma i S g (hmac k₂ m₂) := by
   unfold hmac
   rw [gamma_kdfExtract_rks, gamma_kdfExtract_rks, hk, hm]
 
 private theorem gamma_createChain_snd_congr_rks (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-    (rk pk₁ pk₂ dhs : DY.Bytes)
-    (hdh : gamma i S g (DiffieHellman.dh (DY.X25519.normalizeX25519Key pk₁) dhs) =
+    (rk pk₁ pk₂ dhs : DY.Bytes) (hdh : gamma i S g (DiffieHellman.dh (DY.X25519.normalizeX25519Key pk₁) dhs) =
       gamma i S g (DiffieHellman.dh (DY.X25519.normalizeX25519Key pk₂) dhs)) :
     gamma i S g (createChain rk pk₁ dhs).2 = gamma i S g (createChain rk pk₂ dhs).2 := by
   dsimp only [createChain, DY.X25519.agree, kdfRk, hkdfBlock2, hkdfBlock1]
@@ -271,8 +253,7 @@ private theorem gamma_createChain_snd_congr_rks (i : ExternInterpretation) (S : 
   exact gamma_hmac_congr_rks i S g hprk (gamma_concat_congr_rks i S g hb1 rfl)
 
 private theorem gamma_chainKeyAt_congr_rks (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
-    ∀ (n : Nat) {ck₁ ck₂ : DY.Bytes},
-      gamma i S g ck₁ = gamma i S g ck₂ →
+    ∀ (n : Nat) {ck₁ ck₂ : DY.Bytes}, gamma i S g ck₁ = gamma i S g ck₂ →
       gamma i S g (chainKeyAt ck₁ n) = gamma i S g (chainKeyAt ck₂ n)
   | 0, _, _, hck => hck
   | n + 1, _, _, hck =>
@@ -282,8 +263,7 @@ private theorem gamma_chainKeyAt_congr_rks (i : ExternInterpretation) (S : SpqrS
 `¬(v.variation = 0 ∧ v.torsion = 0)`. -/
 theorem variant_variation_ne_zero_of_attackerKnows_reachable
     {tr : ExecTrace} (hreach : ReachableTrace tr)
-    {u : DY.Bytes} (hu : u.AttackerKnows tr)
-    (v : DY.X25519.Variant.SubF DY.Bytes)
+    {u : DY.Bytes} (hu : u.AttackerKnows tr) (v : DY.X25519.Variant.SubF DY.Bytes)
     (hview : u.view? DY.X25519.Variant.SubF = some v) :
     ¬(v.variation = 0 ∧ v.torsion = 0) :=
   (variant_variation_ne_zero_of_attackerKnows_reachable_peel hreach hu v hview).1
@@ -293,10 +273,8 @@ theorem variant_variation_ne_zero_of_attackerKnows_reachable
 `rkWrapVariant rk₀ k_c` normalises to `k_c` and preserves `gamma` on the key, DH output, and
 `createChain` message seeds. -/
 theorem gamma_rkWrapVariant_and_dh_eq
-    (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
-    (S : SpqrSem) (g : Ghost)
-    (rk₀ k_c rk dhs : DY.Bytes) (n : Nat)
-    (hvar : ∀ v : DY.X25519.Variant.SubF DY.Bytes,
+    (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation) (S : SpqrSem) (g : Ghost)
+    (rk₀ k_c rk dhs : DY.Bytes) (n : Nat) (hvar : ∀ v : DY.X25519.Variant.SubF DY.Bytes,
       rk₀.view? DY.X25519.Variant.SubF = some v → ¬(v.variation = 0 ∧ v.torsion = 0))
     (hk_view : k_c.view? DY.X25519.Variant.SubF = none)
     (hk_gam : gamma interpretation S g k_c = gamma interpretation S g (DY.X25519.normalizeX25519Key rk₀)) :
@@ -327,13 +305,10 @@ theorem gamma_rkWrapVariant_and_dh_eq
     gamma_variant_eq_of_x25519Key_gamma_eq_rks interpretation S g rk₀ k_c hvar hk_view hk_gam
   have hdh_gam : gamma interpretation S g (DiffieHellman.dh (DY.X25519.normalizeX25519Key theirPk_c) dhs) =
       gamma interpretation S g (DiffieHellman.dh (DY.X25519.normalizeX25519Key rk₀) dhs) := by
-    rw [gamma_dh_eq_rks interpretation hEq S g,
-        gamma_dh_eq_rks interpretation hEq S g,
-        hxkey, hk_gam]
+    rw [gamma_dh_eq_rks interpretation hEq S g, gamma_dh_eq_rks interpretation hEq S g, hxkey, hk_gam]
   have hseed_gam : gamma interpretation S g (kdfCk (chainKeyAt (createChain rk theirPk_c dhs).2 n)).2 =
       gamma interpretation S g (kdfCk (chainKeyAt (createChain rk rk₀ dhs).2 n)).2 :=
-    gamma_hmac_congr_rks interpretation S g
-      (gamma_chainKeyAt_congr_rks interpretation S g n
+    gamma_hmac_congr_rks interpretation S g (gamma_chainKeyAt_congr_rks interpretation S g n
         (gamma_createChain_snd_congr_rks interpretation S g rk theirPk_c rk₀ dhs hdh_gam)) rfl
   exact ⟨hxkey, hgam_rk, fun hlen => hgam_rk ▸ hlen, hdh_gam, hseed_gam⟩
 
@@ -356,8 +331,7 @@ theorem termShapeId_rkWrapVariant (rk₀ : DY.Bytes) {k_c : DY.Bytes} (hk : Term
   | none => exact hk
   | some v => exact termShapeId_x25519TorsionVariant v.variation v.torsion hk
 
-theorem attackerKnows_rkWrapVariant (rk₀ : DY.Bytes) {k_c : DY.Bytes} {tr : ExecTrace}
-    (hk : k_c.AttackerKnows tr) :
+theorem attackerKnows_rkWrapVariant (rk₀ : DY.Bytes) {k_c : DY.Bytes} {tr : ExecTrace} (hk : k_c.AttackerKnows tr) :
     (rkWrapVariant rk₀ k_c).AttackerKnows tr := by
   unfold rkWrapVariant
   cases rk₀.view? DY.X25519.Variant.SubF with
@@ -368,16 +342,12 @@ theorem attackerKnows_rkWrapVariant (rk₀ : DY.Bytes) {k_c : DY.Bytes} {tr : Ex
 /-! ## Replacement key and seed construction -/
 
 unseal DY.Bytes in
-private theorem view_variant_litOf_none (bs : HwBytes) :
-    (litOf bs).view? DY.X25519.Variant.SubF = none :=
-  DY.BytesView.view?_pack_eq_none
-    (F1 := DY.Literal.Literal.SubF) DY.X25519.Variant.SubF { lit := _ }
+private theorem view_variant_litOf_none (bs : HwBytes) : (litOf bs).view? DY.X25519.Variant.SubF = none :=
+  DY.BytesView.view?_pack_eq_none (F1 := DY.Literal.Literal.SubF) DY.X25519.Variant.SubF { lit := _ }
 
 unseal DY.Bytes in
-private theorem view_variant_dhPk_none (sk : DY.Bytes) :
-    (dhPk sk).view? DY.X25519.Variant.SubF = none :=
-  DY.BytesView.view?_pack_eq_none
-    (F1 := DY.DiffieHellman.DhPk.SubF) DY.X25519.Variant.SubF { sk := sk }
+private theorem view_variant_dhPk_none (sk : DY.Bytes) : (dhPk sk).view? DY.X25519.Variant.SubF = none :=
+  DY.BytesView.view?_pack_eq_none (F1 := DY.DiffieHellman.DhPk.SubF) DY.X25519.Variant.SubF { sk := sk }
 
 private theorem gamma_litOf_rks (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) (bs : HwBytes) :
     gamma i S g (litOf bs) = bs :=
@@ -387,8 +357,7 @@ private theorem attackerKnows_chainKeyAt_rks {tr : ExecTrace} :
     ∀ (k : Nat) {ck : DY.Bytes}, ck.AttackerKnows tr → (chainKeyAt ck k).AttackerKnows tr
   | 0, _, hck => hck
   | k + 1, ck, hck =>
-    attackerKnows_chainKeyAt_rks k
-      (KdfExtract.attacker_knows_kdfExtract ck (litByte 0x02) tr hck
+    attackerKnows_chainKeyAt_rks k (KdfExtract.attacker_knows_kdfExtract ck (litByte 0x02) tr hck
         (Literal.attacker_knows_literalToBytes _ tr))
 
 private theorem attackerKnows_seed_of_rk_and_dh {tr : ExecTrace} {rk theirPk_c dhs : DY.Bytes} (n : Nat)
@@ -397,25 +366,19 @@ private theorem attackerKnows_seed_of_rk_and_dh {tr : ExecTrace} {rk theirPk_c d
     (kdfCk (chainKeyAt (createChain rk theirPk_c dhs).2 n)).2.AttackerKnows tr := by
   have hprk : (hmac rk (DiffieHellman.dh (DY.X25519.normalizeX25519Key theirPk_c) dhs)).AttackerKnows tr :=
     KdfExtract.attacker_knows_kdfExtract _ _ tr hrk hdh
-  have hckr : (createChain rk theirPk_c dhs).2.AttackerKnows tr :=
-    (attackerKnows_createChain_of_prk hprk).2
-  exact KdfExtract.attacker_knows_kdfExtract _ (litByte 0x01) tr
-    (attackerKnows_chainKeyAt_rks n hckr)
+  have hckr : (createChain rk theirPk_c dhs).2.AttackerKnows tr := (attackerKnows_createChain_of_prk hprk).2
+  exact KdfExtract.attacker_knows_kdfExtract _ (litByte 0x01) tr (attackerKnows_chainKeyAt_rks n hckr)
     (Literal.attacker_knows_literalToBytes _ tr)
 
 /-- Constructs an attacker-known `TermShapeId` replacement key `theirPk_c` and seed `seed_c`
 matching `gamma` of `msg₀.ratchetKey` and `mkSeed` when both `st₀.rk` and `st₀.dhs` are
 attacker-known. -/
-theorem rkSwap_g1_seed_known
-    (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
+theorem rkSwap_g1_seed_known (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
     (r₀ : ProtocolSetup) (S : SpqrSem) (g : Ghost) (ms : List Move)
-    (msg₀ : TRSignalMsg) (st₀ : TRState) (mkSeed : DY.Bytes)
-    (hfind : findRecvChain st₀.recv msg₀.ratchetKey = none)
-    (hseed : recvSeed st₀ msg₀ = some mkSeed)
-    (hvar : ∀ v : DY.X25519.Variant.SubF DY.Bytes,
+    (msg₀ : TRSignalMsg) (st₀ : TRState) (mkSeed : DY.Bytes) (hfind : findRecvChain st₀.recv msg₀.ratchetKey = none)
+    (hseed : recvSeed st₀ msg₀ = some mkSeed) (hvar : ∀ v : DY.X25519.Variant.SubF DY.Bytes,
       msg₀.ratchetKey.view? DY.X25519.Variant.SubF = some v → ¬(v.variation = 0 ∧ v.torsion = 0))
-    (hrk_ak : st₀.rk.AttackerKnows (runTraceMoves r₀ ms))
-    (hdhs_ak : st₀.dhs.AttackerKnows (runTraceMoves r₀ ms)) :
+    (hrk_ak : st₀.rk.AttackerKnows (runTraceMoves r₀ ms)) (hdhs_ak : st₀.dhs.AttackerKnows (runTraceMoves r₀ ms)) :
     let theirPk_c := rkWrapVariant msg₀.ratchetKey
       (litOf (gamma interpretation S g (DY.X25519.normalizeX25519Key msg₀.ratchetKey)))
     let seed_c := (kdfCk (chainKeyAt (createChain st₀.rk theirPk_c st₀.dhs).2 msg₀.counter.toNat)).2
@@ -440,8 +403,7 @@ theorem rkSwap_g1_seed_known
     exact DiffieHellman.attacker_knows_dh k_c st₀.dhs (runTraceMoves r₀ ms) hk_ak hdhs_ak
   have hmk_eq : mkSeed = (kdfCk (chainKeyAt (createChain st₀.rk msg₀.ratchetKey st₀.dhs).2 msg₀.counter.toNat)).2 :=
     recvSeed_eq_of_findRecvChain_none hfind hseed
-  refine ⟨termShapeId_rkWrapVariant msg₀.ratchetKey hk_sid,
-    attackerKnows_rkWrapVariant msg₀.ratchetKey hk_ak,
+  refine ⟨termShapeId_rkWrapVariant msg₀.ratchetKey hk_sid, attackerKnows_rkWrapVariant msg₀.ratchetKey hk_ak,
     hgam_rk,
     attackerKnows_seed_of_rk_and_dh msg₀.counter.toNat hrk_ak hdh_ak,
     ?_⟩
@@ -451,12 +413,10 @@ theorem rkSwap_g1_seed_known
 /-- Constructs an attacker-known `TermShapeId` replacement key `theirPk_c` and seed `seed_c`
 matching `gamma` of `msg₀.ratchetKey` and `mkSeed` via `dh_commutes` when `st₀.rk`, `dhPk st₀.dhs`,
 and the peer DH secret `a₀` are attacker-known. -/
-theorem rkSwap_g2_seed_known
-    (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
+theorem rkSwap_g2_seed_known (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
     (r₀ : ProtocolSetup) (S : SpqrSem) (g : Ghost) (ms : List Move)
     (msg₀ : TRSignalMsg) (st₀ : TRState) (mkSeed a₀ : DY.Bytes)
-    (hfind : findRecvChain st₀.recv msg₀.ratchetKey = none)
-    (hseed : recvSeed st₀ msg₀ = some mkSeed)
+    (hfind : findRecvChain st₀.recv msg₀.ratchetKey = none) (hseed : recvSeed st₀ msg₀ = some mkSeed)
     (hvar : ∀ v : DY.X25519.Variant.SubF DY.Bytes,
       msg₀.ratchetKey.view? DY.X25519.Variant.SubF = some v → ¬(v.variation = 0 ∧ v.torsion = 0))
     (hrk_ak : st₀.rk.AttackerKnows (runTraceMoves r₀ ms))
@@ -488,8 +448,7 @@ theorem rkSwap_g2_seed_known
     exact DiffieHellman.attacker_knows_dh (dhPk st₀.dhs) a_c (runTraceMoves r₀ ms) hdhPk_dhs_ak ha_c_ak
   have hmk_eq : mkSeed = (kdfCk (chainKeyAt (createChain st₀.rk msg₀.ratchetKey st₀.dhs).2 msg₀.counter.toNat)).2 :=
     recvSeed_eq_of_findRecvChain_none hfind hseed
-  refine ⟨termShapeId_rkWrapVariant msg₀.ratchetKey hk_sid,
-    attackerKnows_rkWrapVariant msg₀.ratchetKey hk_ak,
+  refine ⟨termShapeId_rkWrapVariant msg₀.ratchetKey hk_sid, attackerKnows_rkWrapVariant msg₀.ratchetKey hk_ak,
     hgam_rk,
     attackerKnows_seed_of_rk_and_dh msg₀.counter.toNat hrk_ak hdh_ak,
     ?_⟩
@@ -498,11 +457,9 @@ theorem rkSwap_g2_seed_known
 
 /-! ## Unified replacement witness from seed shape equality -/
 
-theorem ratchetKey_attackerKnows_of_recvRepresentations
-    (interpretation : ExternInterpretation)
+theorem ratchetKey_attackerKnows_of_recvRepresentations (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : SpqrSem) (g : Ghost) (ms : List Move) (b : HwBytes)
-    {t₀ : DY.Bytes} {msg₀ : TRSignalMsg}
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b)
+    {t₀ : DY.Bytes} {msg₀ : TRSignalMsg} (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b)
     (hparse₀ : parseTrSignalMsg t₀ = some msg₀) :
     msg₀.ratchetKey.AttackerKnows (runTraceMoves r₀ ms) := by
   have ht_ak : t₀.AttackerKnows (runTraceMoves r₀ ms) := ht₀.1
@@ -522,7 +479,7 @@ unseal DY.Bytes in
 private instance subTrunc0RKS (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
     DY.Bytes.SubFunction concretizeTrunc (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, truncFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, truncFuns, combine_eq]; rfl⟩
 
 private theorem recvSeed_eq_some_kdfExtract_rks {st : TRState} {msg : TRSignalMsg} {seed : DY.Bytes}
     (hseed : recvSeed st msg = some seed) : ∃ ck : DY.Bytes, seed = KdfExtract.kdfExtract ck (litByte 0x01) :=
@@ -536,8 +493,7 @@ private theorem literal_ne_kdfExtract_rks (b : ByteArray) (s i : DY.Bytes) :
     Literal.literalToBytes b ≠ KdfExtract.kdfExtract s i :=
   _root_.Symbolic.Swarm.CREF.TR.G1.literal_ne_kdfExtract b s i
 
-private theorem concat_ne_kdfExtract_rks (l r s i : DY.Bytes) :
-    Concat.concat l r ≠ KdfExtract.kdfExtract s i :=
+private theorem concat_ne_kdfExtract_rks (l r s i : DY.Bytes) : Concat.concat l r ≠ KdfExtract.kdfExtract s i :=
   fun h => DY.BytesView.pack_ne_pack_of_proj_none
     (F1 := DY.Concat.Concat.SubF) (F2 := DY.KdfExtract.KdfExtract.SubF) h
 
@@ -597,8 +553,7 @@ theorem seed_attackerKnows_or_termShapeId_of_authenticDecryptRep
     (hreach : ReachableTrace (runTraceMoves r₀ ms)) (hseed : recvSeed st₀ msg₀ = some mkSeed)
     (hAuth : AuthenticDecryptRep interpretation r₀ S g ms b ptext msg₀ st₀ mkSeed k_own) :
     mkSeed.AttackerKnows (runTraceMoves r₀ ms) ∨
-    (TermShapeId msg₀.ratchetKey ∧
-      AuthenticDecryptRep interpretation r₀ S g ms b ptext msg₀ st₀ mkSeed k_own) := by
+    (TermShapeId msg₀.ratchetKey ∧ AuthenticDecryptRep interpretation r₀ S g ms b ptext msg₀ st₀ mkSeed k_own) := by
   have ⟨t', msg', _ptTerm, pqSalt, _ht'_mem, ht'_ak, _hpq_ak, _hpq_gam, _ht'_gam,
     hparse', _hver_eq, hrk_eq, _hcnt_eq, _hpq_eq, hmac_eq, _hdec, _hpt_gam⟩ := hAuth
   obtain ⟨ck, hseed_kdf⟩ := recvSeed_eq_some_kdfExtract_rks hseed
@@ -645,13 +600,11 @@ private theorem dh_ne_literal_rks (pk sk : DY.Bytes) (b : ByteArray) :
     · dsimp only; split <;> exact ⟨_, DY.BytesView.view_pack (SubF := DY.DiffieHellman.Dh.SubF) _⟩
   obtain ⟨v, hv⟩ := hdh
   have h2 : DY.Bytes.view? (Literal.literalToBytes b) DY.DiffieHellman.Dh.SubF = none :=
-    DY.BytesView.view?_pack_eq_none
-      (F1 := DY.Literal.Literal.SubF) DY.DiffieHellman.Dh.SubF { lit := b }
+    DY.BytesView.view?_pack_eq_none (F1 := DY.Literal.Literal.SubF) DY.DiffieHellman.Dh.SubF { lit := b }
   rw [h, h2] at hv; contradiction
 
 unseal DY.Bytes in
-private theorem dh_ne_concat_rks (pk sk l r : DY.Bytes) :
-    DiffieHellman.dh pk sk ≠ Concat.concat l r := by
+private theorem dh_ne_concat_rks (pk sk l r : DY.Bytes) : DiffieHellman.dh pk sk ≠ Concat.concat l r := by
   intro h
   have hdh : ∃ v : DY.DiffieHellman.Dh.SubF DY.Bytes,
       (DiffieHellman.dh pk sk).view? DY.DiffieHellman.Dh.SubF = some v := by
@@ -661,15 +614,12 @@ private theorem dh_ne_concat_rks (pk sk l r : DY.Bytes) :
     · dsimp only; split <;> exact ⟨_, DY.BytesView.view_pack (SubF := DY.DiffieHellman.Dh.SubF) _⟩
   obtain ⟨v, hv⟩ := hdh
   have h2 : DY.Bytes.view? (Concat.concat l r) DY.DiffieHellman.Dh.SubF = none :=
-    DY.BytesView.view?_pack_eq_none
-      (F1 := DY.Concat.Concat.SubF) DY.DiffieHellman.Dh.SubF { lhs := l, rhs := r }
+    DY.BytesView.view?_pack_eq_none (F1 := DY.Concat.Concat.SubF) DY.DiffieHellman.Dh.SubF { lhs := l, rhs := r }
   rw [h, h2] at hv; contradiction
 
 unseal DY.Bytes in
-private theorem kdfExtract_ne_randTerm_rks (s i : DY.Bytes) (t n : Nat) :
-    KdfExtract.kdfExtract s i ≠ randTerm t n :=
-  fun h => DY.BytesView.pack_ne_pack_of_proj_none
-    (F1 := DY.KdfExtract.KdfExtract.SubF) (F2 := DY.Random.SubF) h
+private theorem kdfExtract_ne_randTerm_rks (s i : DY.Bytes) (t n : Nat) : KdfExtract.kdfExtract s i ≠ randTerm t n :=
+  fun h => DY.BytesView.pack_ne_pack_of_proj_none (F1 := DY.KdfExtract.KdfExtract.SubF) (F2 := DY.Random.SubF) h
 
 private theorem pqxdhLabel_ne_whisperRatchet_rks :
     DY.Libsignal.PQXDH.pqxdhLabel ≠ lit "WhisperRatchet" :=
@@ -709,8 +659,7 @@ private theorem kdfRkSafeS_peel_chainKeyAt_exact {T : ExecTrace} :
   | k + 1, _, hu => kdfRkSafeS_peel_litByte_exact (kdfRkSafeS_peel_chainKeyAt_exact k hu)
 
 unseal DY.Bytes in
-private theorem kdfRkSafeS_peel_createChain_snd_exact
-    (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
+private theorem kdfRkSafeS_peel_createChain_snd_exact (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     {T : ExecTrace} {st₀ : TRState} {msg₀ : TRSignalMsg}
     (hu : KdfRkSafeS T (createChain st₀.rk msg₀.ratchetKey st₀.dhs).2)
     (hst₀ : StRkDhsInv T T.length st₀) (hnrk : ¬TermShapeId msg₀.ratchetKey) :

@@ -12,9 +12,7 @@ module
 public import Computational.Proofs.WordRAM.Native.SessLayPt  -- proof-setup: allow-public-import ptBitsOf, sLayPt, sLayPtDesCode, and sLayPtDesLen appear in exported QueryCode definitions
 public import Computational.Proofs.WordRAM.Session.FsExtCode  -- proof-setup: allow-public-import ExtCode.sumInl, fsEMF0, RedQueriesIn, and QueryCodeOKOn appear in exported definitions and theorems
 public import Computational.Proofs.WordRAM.Session.Fig8Compile  -- proof-setup: allow-public-import SessRedParams, Fig8RedParams, and OuterDFRedParams appear in exported constructors
-import Computational.Proofs.WordRAM.Compile.CompLoops
 import Computational.Proofs.WordRAM.Compile.LiftOpsOn
-import Computational.Proofs.WordRAM.Form1.SessionCodecsLawful
 
 /-!
 # Concrete Macro-Free `ExtCode`, `ExtCodeC`, `SessRedParams`, and `RedGenOK1` for Session (SC3)
@@ -23,35 +21,7 @@ import Computational.Proofs.WordRAM.Form1.SessionCodecsLawful
 `SessRedParams`, `Fig8RedParams`, `OuterDFRedParams`) of `Session/Fig8Compile.lean` with concrete,
 macro-free (`RAMMacros.none`) word-RAM code at the approved multiplier `B = 35` (`64 ≤ w ≤ 192`),
 reusing the shared `Native/SessLayPt` (`ptBitsOf`, `sLayPt`, `sLayPtDesCode`, `sLayPt_desFOKN_of_fits`)
-and `Session/FsExtCode` (`ExtCode.sumInl`, `fsEMF0`) infrastructure:
-
-* **§1 Macro-free pure-op `ExtCode` (`fsPureExtCode`, `fig8PureExtCode`, `sessPureExtCode`),
-  size/fuel kits, and `RedOps` transfer**:
-  embeds `CompMFTable.compEMF ℓ Pt w` (`atomicPureOps ℓ Pt`) across `Ops.sum` via
-  `FsExtCode.ExtCode.sumInl` into `atomicFsOps`, `atomicFig8Ops`, and `atomicSessionOps`; proves
-  `compileExpr_sessPureExtCode_ok`, `sessPureExtCode_opTableOKSize`, `sessPureExtCode_extR`,
-  `sessPureExtCode_extL`, and `sessPureExtCode_extWOp` under `RAMMacros.none`; and proves that
-  `liftSessBaseRed` (via `sessTblL`) eliminates every non-pure op, transferring
-  `RedOps (fun o => sessUnliftedOpB o = true)` (and `RedOps (fun o => fig8UnliftedOpB o = true)`
-  via `fig8ToSessOps`) to `RedOps sessPureOpB` on `reSampR f (liftSessBaseRed … R)`.
-* **§2 Static `QueriesIn` transfer (`sessFlatTag`)**:
-  proves unconditionally that for every `atomicFig8Ops` reduction `R₀` (all 10 `Fig8CostedReds`
-  fields and all 7 `DeliverForge` fields), `reSampR f (liftSessBaseRed … (fig8ToSessOps K decT R₀))`
-  never queries `.spqr .spqrChainAddEpoch` (`RedQueriesIn (fun g => sessFlatTag g = true)`).
-* **§3 `SessLayPt`-backed `QueryCode`, tag-local `sessTag_primOKC_at`, and `sessWireAnsA`**:
-  uses `Native/SessLayPt` (`ptBitsOf Pt`, `sLayPt ℓ Pt`, `sLayPtDesCode`, `sLayPt_desFOKN_of_fits`)
-  directly; proves tag-local `PrimOKC` (`sessTag_primOKC_at`) and universal primitive-tag
-  `QueryCodeOKOn` (`mkSessQueryCodeOfChal_okOn_at`) for **any** `AnsPred` agreeing with
-  `sessWireAnsA hI cap` on non-challenger tags; and closes `QueryCodeOKOn` on `sessFlatTag`
-  **unconditionally** for `ckaTargetIface`, `prngTargetIface`, `extractPtPrfIface`, and
-  `saltPrfTargetIface`, and up to `ChalTargetPrimOK` on challenger tags of `fsaeadHeaderIface`,
-  `fig8SmIface`, and `fig8SmIfaceDF`.
-* **§4 Concrete `sessBaseSampCode`, `sessBaseExtCodeC`, `SessRedParams` / `Fig8RedParams` /
-  `OuterDFRedParams` constructors, and end-to-end `RedGenOK1` theorems**:
-  proves `reSampEC_sessBaseExtCodeC_eq` (`rfl` to `asmExtCodeC (atomicSampCodeR …)`), discharges
-  `SampCodeOK` via `atomicSampCodeR_ok35'` and `CompMapCfmOK` via `concreteCompMapCfmCode_ok`, and
-  establishes closed `RedGenOK1 35 w RAMMacros.none (aEnc ℓ Pt)` for all 12 CKA/PRNG reductions in
-  `Fig8CostedReds` and `OuterDF` (plus `PtPrfG` and `SaltPrfG`).
+and `Session/FsExtCode` (`ExtCode.sumInl`, `fsEMF0`) infrastructure.
 -/
 
 public section
@@ -59,46 +29,31 @@ public section
 set_option autoImplicit false
 
 open OracleComp OracleSpec
-open MainSecurity (BitCodec LawfulBitCodec OracleRangeCodec RAMMacros RAMProgram RAMInstr RAMCfg
-  Fits packBits wordBits wordsFor writeWords)
-open ReductionDsl (Sig Ty Var Env Ops Expr Comp Iface CostedReduction GameCodec UniformSamplerTag
-  AtomicSort AtomicBaseUnif AtomicUnifBase AtomicPureOp AtomicSymOp AtomicGroupOp AtomicSpqrKemOp
-  AtomicCurveCheckOp CKATag PRNGTag FSAEADTag SMTag SMTagDF PK PtT BV256 PlainT lpubT lpubOfV
-  lctT lctOfV ckaStT ckaStOfV fsSendStT fsSendStOfV fsRecvStT fsRecvStOfV fsRrT fsRrDec
-  derivedMsgKeysT atomicSig atomicPureOps atomicPtEncOps atomicPtDecOps atomicCurveCheckOps
-  atomicSymOps atomicGroupOps atomicSpqrKemOps atomicFsOps atomicFig8Ops atomicSessionOps
-  ckaTargetIface prngTargetIface fsaeadHeaderIface fig8SmIface fig8SmIfaceDF extractPtPrfIface
-  saltPrfTargetIface liftRen top2Ren)
+open MainSecurity (BitCodec LawfulBitCodec OracleRangeCodec RAMMacros RAMProgram RAMInstr
+  Fits packBits)
+open ReductionDsl (Sig Ty Env Ops Expr Comp Iface CostedReduction GameCodec
+  PK PtT ckaStT ckaStOfV atomicSig atomicPureOps atomicPtDecOps atomicCurveCheckOps
+  atomicFsOps atomicFig8Ops atomicSessionOps ckaTargetIface prngTargetIface)
 open CryptoGames.CKA (DHFun)
 open CryptoGames.LibsignalSession (Crypto PublicKey)
 open CryptoVerification.E2E (Bytes)
-open CryptoVerification.E2E.RAM (CkaG PrngG FsG Fig8G Fig8DFG PtPrfG SaltPrfG)
+open CryptoVerification.E2E.RAM (CkaG PrngG FsG Fig8G Fig8DFG)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open SessionPrim (SessOp SessPrimQuery sessPrimSpec instBitCodecSessCod)
+open SessionPrim (sessPrimSpec instBitCodecSessCod)
 
 namespace Computational.Proofs.WordRAM.Session.Fig8ExtCode
 
-open Computational.Proofs.ReductionDsl.OpQuery (TEmbed OpQTbl SampQTbl withOpQ qFree guardQ liftE
-  liftC liftRed WireBij)
-open Computational.Proofs.ReductionDsl.OpQuerySess (sessTbl sessTblL symOutInv grpOutInv spqrOutInv)
-open Computational.Proofs.WordRAM.RamLib.Instr (queryCfg queryIn queryOK)
-open Computational.Proofs.WordRAM.RamLib.Run (obind_pure_some runIn)
-open Computational.Proofs.WordRAM.RamLib.Spec (BlockAt BlockSpec)
-open Computational.Proofs.WordRAM.Compile.Interface (numRegs regFp regHp AnsPred FrameDiscipline
-  ValFitsW exprFitsW wireSpec)
+open Computational.Proofs.ReductionDsl.OpQuery (TEmbed WireBij)
+open Computational.Proofs.ReductionDsl.OpQuerySess (sessTblL)
+open Computational.Proofs.WordRAM.RamLib.Spec (BlockAt)
+open Computational.Proofs.WordRAM.Compile.Interface (numRegs regFp wireSpec AnsPred)
 open Computational.Proofs.WordRAM.Compile.Phase (regX regC regT fits_mono)
-open Computational.Proofs.WordRAM.Compile.Prims (execs loadSlot storeSlot straight_spec)
-open Computational.Proofs.WordRAM.Compile.Codec (SerFOK SerFPost)
-open Computational.Proofs.WordRAM.Compile.Spec (FramePre)
-open Computational.Proofs.WordRAM.Compile.SpecG (AGuardOK CompOKG_ret JSpec)
-open Computational.Proofs.WordRAM.Compile.Templates.Common (block_mono det_seq)
-open Computational.Proofs.WordRAM.Compile.QueryG (regD regQ PrimOKC.mono_time TailPre TailPost
-  envHead envHead_cons framePre_head guardRun_queryThen mem_gsupp_query qSeg1 qSeg1_exec
-  qSeg1_length qSeg1_safe queryCfg_regs_ne queryCfg_regs_outLen runIn_none_of_block
-  unpackWords_writeWords_take wordsAt_writeWords writeWords_below)
-open Computational.Proofs.WordRAM.Compile.QueryGN (DesFOKN codeQueryN codeQueryN_length qSeg3N
-  queryTailN)
-open Computational.Proofs.WordRAM.Compile.ExprCompile (Gen GenOK ExtCode blockAt_cast compileExpr
+open Computational.Proofs.WordRAM.Compile.Codec (SerFOK)
+open Computational.Proofs.WordRAM.Compile.SpecG (AGuardOK CompOKG_ret)
+open Computational.Proofs.WordRAM.Compile.QueryG (regQ PrimOKC.mono_time exact_to_loose
+  queryPrimOK_gen)
+open Computational.Proofs.WordRAM.Compile.QueryGN (DesFOKN codeQueryN qSeg3N_length queryTailN)
+open Computational.Proofs.WordRAM.Compile.ExprCompile (Gen GenOK ExtCode compileExpr
   exprLen exprReq exprExtra)
 open Computational.Proofs.WordRAM.Compile.ExprCompileOn (compileExpr_okOn)
 open Computational.Proofs.WordRAM.Compile.CompCompile (GenOKC ExtCodeC CompXB compileComp compLen
@@ -121,48 +76,45 @@ open Computational.Proofs.WordRAM.Compile.ExtAssembleC (SampCode SampCodeOK Samp
 open Computational.Proofs.WordRAM.Compile.MacroWord.Ser (sEnc)
 open Computational.Proofs.WordRAM.Compile.LenGuard (lenGuardOK)
 open Computational.Proofs.WordRAM.Compile.PqQueryCodes (pqLenGuardBlk pqLenGuardBlk_length)
-open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn reSampI reSampC reSampR compOps_reSampC
+open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn reSampI reSampR compOps_reSampC
   queriesIn_reSampC)
 open Computational.Proofs.WordRAM.Compile.UnifSamp (wordCap)
 open Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic (atomicSampCodeR atomicSampCodeR_ok35'
   atomicSampCodeR_W atomicSampCodeR_L atomicSampCodeR_R)
 open Computational.Proofs.WordRAM.Compile.CompMFTable (compEMF compMFOpB compMFOpB_covers
   compEMF_extOKOn_opB compOpW compSz)
-open Computational.Proofs.WordRAM.Compile.LiftOpsOn (CompOps.mono TblPostOps)
-open Computational.Proofs.WordRAM.DslWordCodecProofs (packBits_length packBits_length_le
-  packBits_spec)
+open Computational.Proofs.WordRAM.Compile.LiftOpsOn (CompOps.mono TblPostOps compOps_liftC
+  queriesIn_liftC)
+open Computational.Proofs.WordRAM.DslWordCodecProofs (packBits_length_le)
 open Computational.Proofs.WordRAM.Form1.Composition.PureifyOps (IsInlOp exprOps_exprUnInl exprUnInl
   exprUnInl_cost exprUnInl_eval)
 open Computational.Proofs.WordRAM.Native.Layout (layEnc)
 open Computational.Proofs.WordRAM.Native.DesCost (ndesTD ndesTD_mono)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
 open Computational.Proofs.WordRAM.Native.SessLay (sLay sLay_layEnc adm)
-open Computational.Proofs.WordRAM.Native.SessLayPt (ptBitsOf ptBitsOf_spec sLayPt
+open Computational.Proofs.WordRAM.Native.SessLayPt (ptBitsOf sLayPt
   sLayPt_layEnc_eq_sLay layNoNatTag_sLayPt sLayPtDesCode sLayPtDesLen sLayPtDesCode_length
   sLayPt_desFOKN_of_fits)
 open Computational.Proofs.WordRAM.Native.SessAnsBridge (adm_noTbl symCod_adm grpCod_adm spqrCod_adm
-  symCod_layEnc grpCod_layEnc spqrCod_layEnc sLay_ckaSt_layEnc
+  symCod_layEnc grpCod_layEnc spqrCod_layEnc sLay_ckaSt_layEnc sLay_opt_map_layEnc
   singleOracleSigma_encode_split addOracleSigma_encode_split sessPrimAdd_encode_inl
-  sessPrimAdd_encode_inr ckaCod_adm prngCod_adm saltPrfCod_adm)
+  sessPrimAdd_encode_inr ckaCod_adm prngCod_adm)
 open Computational.Proofs.WordRAM.Native.SerI (NSerI nwSerCode nwSerCode_length SerKeepN
   serKeepN_regFp_regQ nwSer_serFOK)
 open Computational.Proofs.WordRAM.Native.SessQuerySer (regQ_ge13 spqrOpFlat
   symOpDomSer symOpDomSer_bits grpOpDomSer grpOpDomSer_bits spqrFlatOpDomSer spqrFlatOpDomSer_bits
   ptEncDomSer ptEncDomSer_bits ptDecDomSer ptDecDomSer_bits curveOpDomSer curveOpDomSer_bits
   samplePtDomSer samplePtDomSer_bits ckaChalSer ckaChalSer_bits_inr prngChalSer
-  prngChalSer_bits_inr extractPtPrfChalSer extractPtPrfChalSer_bits_inr saltPrfChalSer
-  saltPrfChalSer_bits_inr layNoNatTag lawful_wireBij_domCodec)
+  prngChalSer_bits_inr layNoNatTag lawful_wireBij_domCodec)
 open Computational.Proofs.WordRAM.Session.FsExtCode (ExtCode.sumInl exprOps_isInlOp_of_sumElim
   compileExpr_sumInl_eq exprLen_sumInl_eq exprReq_sumInl_eq exprExtra_sumInl_eq
   exprFitsW_exprUnInl sumInl_extR sumInl_extL sumInl_extWOp fsEMF0
   fsEMF0_opTableOKSize fsEMF0_extR fsEMF0_extL fsEMF0_extWOp)
-open Computational.Proofs.WordRAM.Session.FsWireSurj (saltPrfWireBij)
-open Computational.Proofs.WordRAM.Session.Fig8WireBij (ckaWireBij prngWireBij fsaeadHeaderWireBij
-  fig8SmWireBij fig8SmDFWireBij)
+open Computational.Proofs.WordRAM.Session.Fig8WireBij (ckaWireBij prngWireBij)
 open Computational.Proofs.WordRAM.Session.Fig8Compile (inlOpsE inlOpsC fig8ToSessOps
   withAtomicSmp withBaseSmp ptStbl sessBaseIface sessBaseWireBij noSamp isSamplePt
   dropSamplePtC liftSessBaseRed reSampEC sessReSampFn sessReSampWireBij cka_primAdd_domain
-  prng_primAdd_domain SessRedParams Fig8RedParams OuterDFRedParams)
+  prng_primAdd_domain SessRedParams)
 
 /-! ## 1. Macro-free pure-op `ExtCode` (`sessPureExtCode`), size/fuel kits, and `RedOps` transfer -/
 
@@ -194,7 +146,6 @@ theorem compileExpr_sumInl_genOK {S : Sig} {O₁ O₂ : Ops S} {P₁ : O₁.Op �
       (fun _ _ _ hp => ?_) le_rfl⟩
     rw [exprUnInl_eval e hinl ρ] at hp
     exact hp
-
 
 /-- Concrete macro-free pure-op `ExtCode` for `atomicFig8Ops` via `FsExtCode.ExtCode.sumInl`. -/
 @[expose] def fig8PureExtCode (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
@@ -409,13 +360,7 @@ private theorem compOps_dropSamplePtC {ℓ : ℕ} {Pt : Type} [SampleableType Pt
       CompOps P c → CompOps P (dropSamplePtC c h)
   | _, _, .ret _, _, hc | _, _, .query _ _, _, hc => hc
   | _, _, .sample s _, h, hc => by
-      rcases s with _ | _ | (_ | _ | _ | _)
-      · exact hc
-      · exact hc
-      · exact hc
-      · exact hc
-      · exact hc
-      · exact nomatch h
+      rcases s with _ | _ | (_ | _ | _ | _) <;> first | exact hc | exact nomatch h
   | _, _, .bind c k, h, hc => by
       simp only [noSamp, Bool.and_eq_true] at h
       exact ⟨compOps_dropSamplePtC P c h.1 hc.1, compOps_dropSamplePtC P k h.2 hc.2⟩
@@ -439,11 +384,9 @@ theorem liftSessBaseRed_redOps {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt
     (h : RedOps (fun o => sessUnliftedOpB o = true) R) :
     RedOps sessPureOpB (liftSessBaseRed ℓ Pt W C K Dh encPt encT decT lam I R) := by
   have hlift := fun {Γ t} (c : Comp _ (withAtomicSmp I) Γ t) hc =>
-    Computational.Proofs.WordRAM.Compile.LiftOpsOn.compOps_liftC
-      (I := withAtomicSmp I) (Emb := TEmbed.mid (sessPrimSpec ℓ Pt) W)
+    compOps_liftC (I := withAtomicSmp I) (Emb := TEmbed.mid (sessPrimSpec ℓ Pt) W)
       (tbl := sessTblL ℓ Pt W C K Dh encPt encT decT lam) (stbl := ptStbl ℓ Pt W I)
-      (sessTblL_post_ops sessPureOpB) c
-      (CompOps.mono sessTblL_or_pure c hc)
+      (sessTblL_post_ops sessPureOpB) c (CompOps.mono sessTblL_or_pure c hc)
   exact ⟨compOps_dropSamplePtC sessPureOpB _ _ (hlift R.init h.1),
     compOps_dropSamplePtC sessPureOpB _ _ (hlift R.handle h.2.1),
     compOps_dropSamplePtC sessPureOpB _ _ (hlift R.finish h.2.2)⟩
@@ -515,13 +458,7 @@ private theorem queriesIn_dropSamplePtC {ℓ : ℕ} {Pt : Type} [SampleableType 
   | _, _, .ret _, _, _ => trivial
   | _, _, .query _ _, _, hc => hc
   | _, _, .sample s _, h, _ => by
-      rcases s with _ | _ | (_ | _ | _ | _)
-      · trivial
-      · trivial
-      · trivial
-      · trivial
-      · trivial
-      · exact nomatch h
+      rcases s with _ | _ | (_ | _ | _ | _) <;> trivial
   | _, _, .bind c k, h, hc => by
       simp only [noSamp, Bool.and_eq_true] at h
       exact ⟨queriesIn_dropSamplePtC U c h.1 hc.1, queriesIn_dropSamplePtC U k h.2 hc.2⟩
@@ -563,8 +500,7 @@ theorem liftSessBaseRed_queriesIn_flat {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] 
     · rfl
     · exact hQ
   have hlift := fun {Γ t} (c : Comp _ (withAtomicSmp I) Γ t) hc =>
-    Computational.Proofs.WordRAM.Compile.LiftOpsOn.queriesIn_liftC
-      (I := withAtomicSmp I) (Emb := TEmbed.mid (sessPrimSpec ℓ Pt) W)
+    queriesIn_liftC (I := withAtomicSmp I) (Emb := TEmbed.mid (sessPrimSpec ℓ Pt) W)
       (tbl := sessTblL ℓ Pt W C K Dh encPt encT decT lam) (stbl := ptStbl ℓ Pt W I)
       (U := fun g => sessFlatTag (I := I) g = true)
       (fun _ _ => rfl) c (CompOps.mono hQU c hc) (queriesIn_all (fun _ => rfl) c)
@@ -669,248 +605,33 @@ theorem queryPrimOKN_atTag {S : Sig} {O : Ops S} {ι₀ : Type} {T : OracleSpec 
     (hmG : Monotone tG) (hmD : Monotone tD) :
     PrimOKC (O := O) w M enc A (codeQueryN serC guardC desC lS lG) (lS + lG + lD + 12) 1
       (fun _ => Comp.query g (.var .zero))
-      (fun x => 2 * tS x + L x + tG (L x) + tD (L x) + 12) := by
-  have hOut' : ∀ n ws x, OutS n ws x →
-      ws.length = (packBits w (BitCodec.encode (⟨g, x⟩ : Σ g : I.Tag, (I.dom g).denote))).length ∧
-      n = (BitCodec.encode (⟨g, x⟩ : Σ g : I.Tag, (I.dom g).denote)).length ∧
-      ∃ rest, BitCodec.decode (α := Σ g : I.Tag, (I.dom g).denote)
-        ((ws.flatMap (wordBits w)).take n) = some (⟨g, x⟩, rest) := by
-    intro n ws x hO
-    obtain ⟨hws, hn⟩ := hOut n ws x hO
-    refine ⟨congrArg List.length hws, hn, [], ?_⟩
-    rw [hws, hn]
-    obtain ⟨_, -, he⟩ := packBits_spec hw
-      (BitCodec.encode (⟨g, x⟩ : Σ g : I.Tag, (I.dom g).denote))
-    rw [he]
-    simpa using hdec x
-  refine ⟨codeQueryN_length hlS hlG hlD, fun Δ => ⟨fun ρ => 2 * tS (envHead ρ) + L (envHead ρ) +
-    tG (L (envHead ρ)) + tD (L (envHead ρ)) + 12, fun _ _ => le_rfl, ?_⟩⟩
-  intro p offs dst room o _ hblk ρ hb
-  cases ρ with
-  | cons x ρ' =>
-  simp only [envHead_cons]
-  have hoG : o + 4 + lS + 1 = o + (4 + lS) + 1 := by omega
-  simp only [codeQueryN] at hblk
-  rw [hoG] at hblk
-  have hB1 : BlockAt p o (qSeg1 (offs.headD 0)) := hblk.left.left.left.left.left.left
-  have hBS : BlockAt p (o + 4) (serC (o + 4)) := blockAt_cast _
-    hblk.left.left.left.left.left.right (by simp [qSeg1, loadSlot])
-  have hBQ : BlockAt p (o + (4 + lS)) [.query regHp regQ regC regT] := blockAt_cast _
-    hblk.left.left.left.left.right (by simp [qSeg1, loadSlot, hlS]; omega)
-  have hBG : BlockAt p (o + (4 + lS) + 1) (guardC (o + (4 + lS) + 1)) := blockAt_cast _
-    hblk.left.left.left.right (by simp [qSeg1, loadSlot, hlS]; omega)
-  have hB3 : BlockAt p (o + (4 + lS) + 1 + lG) qSeg3N := blockAt_cast _
-    hblk.left.left.right (by simp [qSeg1, loadSlot, hlS, hlG]; omega)
-  have hBD : BlockAt p (o + (4 + lS) + 1 + (lG + 4)) (desC (o + (4 + lS) + 1 + lG + 4)) :=
-    blockAt_cast _ hblk.left.right (by simp [qSeg1, qSeg3N, loadSlot, hlS, hlG]; omega)
-  rw [show o + (4 + lS) + 1 + lG + 4 = o + (4 + lS) + 1 + (lG + 4) by omega] at hBD
-  have hB4 : BlockAt p (o + (4 + lS) + 1 + (lG + 4 + lD)) (storeSlot regX regD dst) :=
-    blockAt_cast _ hblk.right (by simp [qSeg1, qSeg3N, loadSlot, hlS, hlG, hlD]; omega)
-  have hIQ : p[o + (4 + lS)]? = some (.query regHp regQ regC regT) := by
-    simpa using hBQ 0 (by simp)
-  obtain ⟨Y, hY⟩ : ∃ Y, Y = 2 * tS x + L x + tG (L x) + tD (L x) + 12 := ⟨_, rfl⟩
-  rw [← hY]
-  let qEncG := Computational.Proofs.WordRAM.Compile.QueryG.qEnc I g x
-  let aEncG := Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x
-  have key : ∀ a : (I.cod g).denote, ∃ bs : List Bool, A g x a → In bs a ∧
-      aEncG a = qEncG ++ bs := fun a =>
-    if ha : A g x a then let ⟨bs, h⟩ := hsplitN x a ha; ⟨bs, fun _ => h⟩
-    else ⟨[], fun h => absurd h ha⟩
-  choose bsf hbsf using key
-  have keyK : ∀ a : (I.cod g).denote, ∃ gK : RAMCfg numRegs → RAMCfg numRegs, A g x a →
-      BlockSpec (spec := wireSpec I) w M p (o + (4 + lS) + 1) (lG + 4 + lD + 3)
-        (TailPre w (aEncG a) qEncG hb dst (tD (bsf a).length))
-        (fun c c' => c' = gK c ∧
-          TailPost w enc (I.cod g) a (aEncG a) hb dst (tD (bsf a).length) c c')
-        (tG (aEncG a).length + 4 + tD (bsf a).length + 3) (fun c => pure (some (gK c))) := by
-    intro a
-    by_cases ha : A g x a
-    · obtain ⟨hIn, hsp⟩ := hbsf a ha
-      obtain ⟨gK, h⟩ := queryTailN hw g x a ((hAg x a).mp ha) (hG₀ p _ hBG) hB3 hKD
+      (fun x => 2 * tS x + L x + tG (L x) + tD (L x) + 12) :=
+  queryPrimOK_gen (O := O) hw g hlS hlG hlD qSeg3N_length
+    (hS := tS) (tS := tS) (L := L) (tD_cap := fun x => tD (L x))
+    (Qtime := fun x => 1 + tS x + L x + (tG (L x) + 4 + tD (L x) + 3))
+    (Y := fun x => 2 * tS x + L x + tG (L x) + tD (L x) + 12)
+    hKS2 hS (exact_to_loose hw g hOut hdec)
+    (fun p o hblk x y => by
+      obtain ⟨gG, hGB⟩ := hG₀ p o hblk g x y (spec := wireSpec I)
+      refine ⟨gG, hGB.congr_f (fun _ _ => ?_)⟩
+      by_cases h : A g x y
+      · simp [h, (hAg x y).mp]
+      · simp [h, mt (hAg x y).mpr h])
+    (fun p o hb dst x a hBG hB3 hBD hB4 ha _ => by
+      obtain ⟨bs, hIn, hsp⟩ := hsplitN x a ha
+      have h1 := congrArg List.length hsp; rw [List.length_append] at h1
+      have hLa := hL x a ha
+      obtain ⟨gK, hK⟩ := queryTailN hw g x a ((hAg x a).mp ha) (hG₀ p _ hBG) hB3 hKD
         (hD p _ hb hBD) hB4 _ _ _ hIn rfl rfl hsp
-      exact ⟨gK, fun _ => h⟩
-    · exact ⟨id, fun h => absurd h ha⟩
-  choose gK hgK using keyK
-  have hLa : ∀ a, A g x a → (aEncG a).length ≤ L x := fun a ha => hL x a ha
-  have hbsL : ∀ a, A g x a → (bsf a).length ≤ L x := fun a ha => by
-    have h1 := congrArg List.length (hbsf a ha).2
-    have h2 := hLa a ha
-    simp only [List.length_append] at h1
-    omega
-  have hH1 := straight_spec (spec := wireSpec I) w M p (qSeg1 (offs.headD 0)) o hB1
-  rw [qSeg1_length] at hH1
-  obtain ⟨gS, hSB⟩ := hS p (o + 4) hb hBS x
-  have hH := det_seq (block_mono hH1
-      (Pre' := FramePre w enc (Env.cons x ρ') offs hb dst room Y)
-      (Post' := fun c c' => c' = execs (qSeg1 (offs.headD 0)) c ∧
-        FramePre w enc (Env.cons x ρ') offs hb dst room Y c)
-      (fun c _ hc => by
-        obtain ⟨-, hk⟩ := framePre_head hc
-        obtain ⟨-, -, -, hwin, hbhp, hfit, -⟩ := hc
-        exact qSeg1_safe _ c (fits_mono (by omega) hfit))
-      (fun _ _ _ hc _ h => ⟨h, hc⟩) le_rfl) hSB
-    (fun c _ hc _ _ => by
-      obtain ⟨hR, _⟩ := framePre_head hc
-      obtain ⟨_, _, _, _, _, hfit, -⟩ := hc
-      obtain ⟨hX, hC, hHp, -, hM⟩ := qSeg1_exec (offs.headD 0) c
-      refine ⟨by rw [hX, hHp, hM]; exact hR, by rw [hC, hHp], ?_⟩
-      rw [hC]; exact fits_mono (by omega) hfit)
-  have hHead := JSpec.ofDet x (fun c => gS (execs (qSeg1 (offs.headD 0)) c))
-    (block_mono hH (fun _ _ h => h)
-      (Post' := fun c c' => c' = gS (execs (qSeg1 (offs.headD 0)) c) ∧
-        (FramePre w enc (Env.cons x ρ') offs hb dst room Y c ∧
-          SerFPost regC regQ KeepS (tS x) OutS x (execs (qSeg1 (offs.headD 0)) c) c'))
-      (fun _ _ _ hc _ h => ⟨h.2.1, hc, h.2.2⟩) le_rfl)
-  obtain ⟨PreQ, hPreQ⟩ : ∃ PreQ : RAMCfg numRegs → Prop, ∀ c, PreQ c ↔
-      (∃ mem0 ws, OutS (c.data.regs regQ) ws x ∧
-        c.data.mem = writeWords mem0 (c.data.regs regHp) ws) ∧
-      c.data.regs regQ = qEncG.length ∧
-      c.data.regs regC = c.data.regs regHp + (packBits w qEncG).length ∧
-      (packBits w qEncG).length ≤ tS x ∧ 0 < hb ∧ hb ≤ c.data.regs regHp ∧
-      c.data.regs regFp + dst < hb ∧ Fits w (c.data.regs regHp + Y) := ⟨_, fun _ => Iff.rfl⟩
-  have hfit : ∀ c, PreQ c → Fits w (c.data.regs regHp + wordsFor w (c.data.regs regQ)) := by
-    intro c hc
-    obtain ⟨-, hQ, -, hle, -, -, -, hF⟩ := (hPreQ c).1 hc
-    rw [hQ, ← packBits_length hw]
-    exact fits_mono (by omega) hF
-  have hin : ∀ c, PreQ c → ∃ rest,
-      queryIn (spec := wireSpec I) w c regHp regQ = some (⟨g, x⟩, rest) := by
-    intro c hc
-    obtain ⟨⟨mem0, ws, hO, hm⟩, hQ, -⟩ := (hPreQ c).1 hc
-    obtain ⟨hwsl, _, rest, hdec'⟩ := hOut' _ _ _ hO
-    have hwf : wordsFor w (c.data.regs regQ) = ws.length := by
-      rw [hQ, ← packBits_length hw, hwsl]
-    refine ⟨rest, ?_⟩
-    unfold queryIn
-    rw [hm, unpackWords_writeWords_take _ _ _ hwf]
-    exact hdec'
-  have hok : ∀ c a, PreQ c → A g x a →
-      queryOK (spec := wireSpec I) w c regC ⟨g, x⟩ a := by
-    intro c a hc ha
-    obtain ⟨-, -, hC, hle, -, -, -, hF⟩ := (hPreQ c).1 hc
-    have h1 := hLa a ha
-    have h2 := packBits_length_le hw (aEncG a)
-    exact ⟨fits_mono (show (aEncG a).length ≤ _ by omega) hF,
-      fits_mono (show c.data.regs regC + (packBits w (aEncG a)).length ≤ _ by omega) hF⟩
-  have hK : ∀ a, A g x a → JSpec (spec := wireSpec I) w M p (o + (4 + lS) + 1) (lG + 4 + lD + 3)
-      (TailPre w (aEncG a) qEncG hb dst (tD (bsf a).length))
-      (fun qc v c' => v = a ∧ c' = gK a qc ∧
-        TailPost w enc (I.cod g) a (aEncG a) hb dst (tD (bsf a).length) qc c')
-      (tG (L x) + 4 + tD (L x) + 3) (fun c => pure (some (a, gK a c))) := by
-    intro a ha
-    refine (JSpec.ofDet a (gK a) (hgK a ha)).mono (fun _ h => h) (fun _ _ _ _ h => h) ?_
-    have := hmG (hLa a ha)
-    have := hmD (hbsL a ha)
-    omega
-  have hne : ∀ (c : RAMCfg numRegs) (a : (I.cod g).denote) (i : Fin numRegs), i ≠ regT →
-      (queryCfg (spec := wireSpec I) w c regHp regQ regC regT ⟨g, x⟩ a).data.regs i =
-        c.data.regs i := fun _ _ _ hi => queryCfg_regs_ne hi
-  have hpre : ∀ c a, c.pc = o + (4 + lS) → PreQ c → A g x a →
-      TailPre w (aEncG a) qEncG hb dst (tD (bsf a).length)
-        (queryCfg (spec := wireSpec I) w c regHp regQ regC regT ⟨g, x⟩ a) := by
-    intro c a _ hc ha
-    obtain ⟨-, hQ, hC, hle, h0, hbhp, hfd, hF⟩ := (hPreQ c).1 hc
-    have h1 := hLa a ha
-    have h2 := packBits_length_le hw (aEncG a)
-    have h3 := hmD (hbsL a ha)
-    refine ⟨⟨queryCfg_regs_outLen, ?_, ?_⟩, ?_, ?_, h0, ?_, ?_, ?_⟩
-    · rw [hne c a regC (by decide)]; exact wordsAt_writeWords _ _ _
-    · rw [hne c a regC (by decide)]
-      exact fits_mono (show c.data.regs regC + (packBits w (aEncG a)).length ≤ _ by omega) hF
-    · rw [hne c a regQ (by decide)]; exact hQ
-    · rw [hne c a regC (by decide), hne c a regHp (by decide)]; exact hC
-    · rw [hne c a regHp (by decide)]; exact hbhp
-    · rw [hne c a regFp (by decide)]; exact hfd
-    · rw [hne c a regC (by decide)]
-      exact fits_mono (show c.data.regs regC + (aEncG a).length + tD (bsf a).length ≤ _ by omega) hF
-  have hbad : ∀ c a, c.pc = o + (4 + lS) → PreQ c → ¬ A g x a →
-      queryOK (spec := wireSpec I) w c regC ⟨g, x⟩ a → ∀ T,
-      runIn (spec := wireSpec I) w M p (o + (4 + lS) + 1) (o + (4 + lS) + 1 + (lG + 4 + lD + 3)) T
-        (queryCfg (spec := wireSpec I) w c regHp regQ regC regT ⟨g, x⟩ a) = pure none := by
-    intro c a hpc hc ha hok' T
-    obtain ⟨-, hQ, -⟩ := (hPreQ c).1 hc
-    obtain ⟨_, hGB⟩ := hG₀ p _ hBG g x a (spec := wireSpec I)
-    have ha₀ : ¬ A₀ g x a := mt (hAg x a).mpr ha
-    refine runIn_none_of_block (hGB.congr_f (f' := fun _ => pure none) (fun _ _ => by simp [ha₀]))
-      (by omega) _ (by simp [queryCfg, hpc]) ⟨⟨queryCfg_regs_outLen, ?_, ?_⟩, ?_⟩ T
-    · rw [hne c a regC (by decide)]; exact wordsAt_writeWords _ _ _
-    · rw [hne c a regC (by decide)]; exact hok'.2
-    · rw [hne c a regQ (by decide)]; exact hQ
-  have ht : ∀ c a, PreQ c → A g x a → 1 + wordsFor w (c.data.regs regQ) +
-      (packBits w (aEncG a)).length + (tG (L x) + 4 + tD (L x) + 3) ≤
-        1 + tS x + L x + (tG (L x) + 4 + tD (L x) + 3) := by
-    intro c a hc ha
-    obtain ⟨-, hQ, -, hle, -⟩ := (hPreQ c).1 hc
-    rw [hQ, ← packBits_length hw]
-    have := packBits_length_le hw (aEncG a)
-    have := hLa a ha
-    omega
-  have hQT := Computational.Proofs.WordRAM.Compile.QueryG.JSpec.queryThen
-    (spec := wireSpec I) (o := o + (4 + lS)) (lK := lG + 4 + lD + 3)
-    (⟨g, x⟩ : (wireSpec I).Domain) regHp regQ regC regT hIQ hfit hin (fun a => A g x a) hok hK
-    hpre hbad
-    (fun c hc => by
-      obtain ⟨-, hQ, -, hle, -⟩ := (hPreQ c).1 hc
-      rw [hQ, ← packBits_length hw]; omega)
-    ht
-  have hAll := JSpec.bind hHead (fun _ => hQT) (fun c _ c₁ _ _ _ hD => by
-    obtain ⟨-, hc₁, hFP, ws, hO, hwsl, hm, hcur, hhp, -, hKp⟩ := hD
-    obtain ⟨_, _, h0, hwin, hbhp, hfit', -⟩ := hFP
-    obtain ⟨_, hC1, hHp1, hFp1, hM1⟩ := qSeg1_exec (offs.headD 0) c
-    obtain ⟨hwslen, hn, -⟩ := hOut' _ _ _ hO
-    subst hc₁
-    have hfp : (gS (execs (qSeg1 (offs.headD 0)) c)).data.regs regFp = c.data.regs regFp := by
-      rw [hKp _ hKS2, hFp1]
-    have hhp' : (gS (execs (qSeg1 (offs.headD 0)) c)).data.regs regHp = c.data.regs regHp := by
-      rw [hhp, hHp1]
-    refine (hPreQ _).2 ⟨⟨c.data.mem, ws, hO, ?_⟩, ?_, ?_, ?_, h0, ?_, ?_, ?_⟩
-    · rw [hm, hC1, hM1, hhp']
-    · rw [hn]
-    · rw [hcur, hC1, hhp', hwslen]
-    · rw [← hwslen]; exact hwsl
-    · rw [hhp']; exact hbhp
-    · rw [hfp]; omega
-    · rw [hhp']; exact hfit')
-  rw [show lS + lG + lD + 12 = 4 + lS + (1 + (lG + 4 + lD + 3)) by omega]
-  refine ⟨_, fun c => ?_, hAll.mono (fun _ h => h.1) ?_ ?_⟩
-  · simp only [obind_pure_some]
-    exact guardRun_queryThen A g x (fun a => gK a (queryCfg (spec := wireSpec I) w
-      (gS (execs (qSeg1 (List.headD offs 0)) c)) regHp regQ regC regT ⟨g, x⟩ a))
-  · rintro c v c₂ ⟨hFP0, -⟩ ⟨_, c₁, -, ⟨-, hc₁, _, ws, hO, hwsl, hm, hcur, hhp, -, hKp⟩, -,
-      a, ha, -, hva, hc₂, hTP⟩
-    subst v
-    obtain ⟨hTfp, hTle, hTle', hTR, hTbelow⟩ := hTP
-    obtain ⟨hwslen, _, -⟩ := hOut' _ _ _ hO
-    obtain ⟨_, hC1, hHp1, hFp1, hM1⟩ := qSeg1_exec (offs.headD 0) c
-    obtain ⟨_, _, _, hwin, hbhp, _, -⟩ := hFP0
-    subst hc₁ hc₂
-    have hfp : (gS (execs (qSeg1 (offs.headD 0)) c)).data.regs regFp = c.data.regs regFp := by
-      rw [hKp _ hKS2, hFp1]
-    have hhp' : (gS (execs (qSeg1 (offs.headD 0)) c)).data.regs regHp = c.data.regs regHp := by
-      rw [hhp, hHp1]
-    have hcC : (gS (execs (qSeg1 (offs.headD 0)) c)).data.regs regC =
-        c.data.regs regHp + (packBits w qEncG).length := by
-      rw [hcur, hC1, hwslen]
-    have hqfp := hne (gS (execs (qSeg1 (offs.headD 0)) c)) a regFp (by decide)
-    have hqhp := hne (gS (execs (qSeg1 (offs.headD 0)) c)) a regHp (by decide)
-    have hqC := hne (gS (execs (qSeg1 (offs.headD 0)) c)) a regC (by decide)
-    have h1 := hLa a ha
-    have h2 := hbsL a ha
-    have h3 := hmD h2
-    have h4 : (packBits w qEncG).length ≤ tS x := by rw [← hwslen]; exact hwsl
-    refine ⟨?_, mem_gsupp_query A g x a ha⟩
-    dsimp only [FrameDiscipline]
-    refine ⟨by rw [hTfp, hqfp, hfp], ?_, ?_, ?_, ?_⟩
-    · rw [hqhp, hhp'] at hTle; exact hTle
-    · rw [hqC, hcC] at hTle'; omega
-    · rw [hqfp, hfp] at hTR; exact hTR
-    · intro i hi hne'
-      have hi' : i ≠ c.data.regs regFp + dst := by omega
-      rw [hTbelow i (by rw [hqC, hcC]; omega) (by rw [hqfp, hfp]; exact hi')]
-      show writeWords _ _ _ i = _
-      rw [writeWords_below _ _ _ (by rw [hcC]; omega), hm,
-        writeWords_below _ _ _ (by rw [hC1]; exact hi), hM1]
-  · rw [hY]; omega
+      have := hmG hLa
+      have := hmD (show bs.length ≤ L x by omega)
+      exact ⟨gK, tD bs.length, this, hK.mono (fun _ h => h) (fun _ _ _ h => h) (by omega)⟩)
+    hL (fun _ => by omega) (fun _ _ => by omega)
+    (fun x a hle ha => by
+      have := packBits_length_le hw (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a)
+      have : (Computational.Proofs.WordRAM.Compile.QueryG.aEnc I g x a).length ≤ L x := hL x a ha
+      omega)
+    (fun _ _ => by omega) (fun _ => by omega)
 
 /-! ### Universal `sessWireAnsA` length guard across all `[OracleRangeCodec W]` Session games -/
 
@@ -990,8 +711,7 @@ theorem pqLenGuardBlk_sessWireAnsA_ok {ℓ w cap : ℕ} {Pt : Type} [BitCodec Pt
     (fun _ _ _ => Iff.rfl)
     (fun g x y => by
       have hsp := sessWire_pair_split hSplitW hI g x y
-      change (B.pairCodec.encode ⟨⟨g, x⟩, y⟩).length =
-        (B.domCodec.encode ⟨g, x⟩).length + _
+      change (B.pairCodec.encode ⟨⟨g, x⟩, y⟩).length = (B.domCodec.encode ⟨g, x⟩).length + _
       rw [hsp, List.length_append])
     hcap hblk (by decide) ⟨by decide, by decide⟩ ⟨by decide, by decide⟩ ⟨by decide, by decide⟩
     ⟨by decide, by decide⟩ ⟨by decide, by decide⟩
@@ -1284,95 +1004,61 @@ theorem mkSessQueryCodeOfChal_okOn_at {ℓ w cap B : ℕ} {Pt : Type} [BitCodec 
   intro f J_re BR
   let _ := BR.domCodec
   let _ := BR.pairCodec
+  let hPrim := fun (g : (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I).Tag)
+      (hneq : ∀ g₀, g ≠ .inr (.inr g₀)) ha hno S0 hbits hlay =>
+    PrimOKC.mono_time
+      (sessTag_primOKC_at (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
+        (decT := decT) (lam := lam) hw0 hcap hPt hLawful hSplitW hI M g
+        (fun x y => hAprim g x y hneq) ha hno S0 hbits hlay)
+      (fun _ => Nat.le_add_left _ (B * J_re.qCost g))
   rintro (⟨(((p | (⟨⟩ | o)) | o) | (⟨⟩ | o)) | o, h⟩ | (⟨s, h⟩ | g₀)) hU
   · exact nomatch h
-  · exact PrimOKC.mono_time
-      (sessTag_primOKC_at (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) hw0 hcap hPt hLawful hSplitW hI M
-        (.inl ⟨.inl (.inl (.inl (.inr (.inl .ptEncPk)))), h⟩)
-        (fun x y => hAprim _ x y (fun _ hc => nomatch hc)) rfl rfl
-        (ptEncDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-        (ptEncDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-        (fun _ y => (sLay_layEnc PK _ y).symm))
-      (fun _ => Nat.le_add_left _ _)
-  · exact PrimOKC.mono_time
-      (sessTag_primOKC_at (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) hw0 hcap hPt hLawful hSplitW hI M
-        (.inl ⟨.inl (.inl (.inl (.inr (.inr o)))), h⟩)
-        (fun x y => hAprim _ x y (fun _ hc => nomatch hc))
-        (symCod_adm o) (by cases o <;> rfl)
-        (symOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o)
-        (symOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o)
-        (fun _ y => (symCod_layEnc o _ y).symm))
-      (fun _ => Nat.le_add_left _ _)
-  · exact PrimOKC.mono_time
-      (sessTag_primOKC_at (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) hw0 hcap hPt hLawful hSplitW hI M
-        (.inl ⟨.inl (.inl (.inr o)), h⟩)
-        (fun x y => hAprim _ x y (fun _ hc => nomatch hc))
-        (grpCod_adm o) (by cases o <;> rfl)
-        (grpOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o)
-        (grpOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o)
-        (fun _ y => (grpCod_layEnc o _ y).symm))
-      (fun _ => Nat.le_add_left _ _)
-  · exact PrimOKC.mono_time
-      (sessTag_primOKC_at (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) hw0 hcap hPt hLawful hSplitW hI M
-        (.inl ⟨.inl (.inr (.inl .ptDecPk)), h⟩)
-        (fun x y => hAprim _ x y (fun _ hc => nomatch hc)) rfl rfl
-        (ptDecDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-        (ptDecDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-        (fun _ y => (sLay_layEnc (.opt PtT) _ y).symm))
-      (fun _ => Nat.le_add_left _ _)
+  · exact hPrim (.inl ⟨.inl (.inl (.inl (.inr (.inl .ptEncPk)))), h⟩) (fun _ hc => nomatch hc) rfl rfl
+      (ptEncDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
+      (ptEncDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
+      (fun _ y => (sLay_layEnc PK _ y).symm)
+  · exact hPrim (.inl ⟨.inl (.inl (.inl (.inr (.inr o)))), h⟩) (fun _ hc => nomatch hc)
+      (symCod_adm o) (by cases o <;> rfl)
+      (symOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o)
+      (symOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o)
+      (fun _ y => (symCod_layEnc o _ y).symm)
+  · exact hPrim (.inl ⟨.inl (.inl (.inr o)), h⟩) (fun _ hc => nomatch hc)
+      (grpCod_adm o) (by cases o <;> rfl)
+      (grpOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o)
+      (grpOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o)
+      (fun _ y => (grpCod_layEnc o _ y).symm)
+  · exact hPrim (.inl ⟨.inl (.inr (.inl .ptDecPk)), h⟩) (fun _ hc => nomatch hc) rfl rfl
+      (ptDecDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
+      (ptDecDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
+      (fun _ y => (sLay_layEnc (.opt PtT) _ y).symm)
   · cases o with
     | decEncCheck =>
-        exact PrimOKC.mono_time
-          (sessTag_primOKC_at (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-            (decT := decT) (lam := lam) hw0 hcap hPt hLawful hSplitW hI M
-            (.inl ⟨.inl (.inr (.inr .decEncCheck)), h⟩)
-            (fun x y => hAprim _ x y (fun _ hc => nomatch hc)) rfl rfl
-            (curveOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .decEncCheck)
-            (curveOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .decEncCheck)
-            (fun _ y => (sLay_layEnc .bool _ y).symm))
-          (fun _ => Nat.le_add_left _ _)
+      exact hPrim (.inl ⟨.inl (.inr (.inr .decEncCheck)), h⟩) (fun _ hc => nomatch hc) rfl rfl
+        (curveOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .decEncCheck)
+        (curveOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .decEncCheck)
+        (fun _ y => (sLay_layEnc .bool _ y).symm)
     | checkRatchetKeyOnCurve =>
-        exact PrimOKC.mono_time
-          (sessTag_primOKC_at (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-            (decT := decT) (lam := lam) hw0 hcap hPt hLawful hSplitW hI M
-            (.inl ⟨.inl (.inr (.inr .checkRatchetKeyOnCurve)), h⟩)
-            (fun x y => hAprim _ x y (fun _ hc => nomatch hc)) rfl rfl
-            (curveOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .checkRatchetKeyOnCurve)
-            (curveOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .checkRatchetKeyOnCurve)
-            (fun _ y => (sLay_layEnc .bool _ y).symm))
-          (fun _ => Nat.le_add_left _ _)
+      exact hPrim (.inl ⟨.inl (.inr (.inr .checkRatchetKeyOnCurve)), h⟩) (fun _ hc => nomatch hc) rfl rfl
+        (curveOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .checkRatchetKeyOnCurve)
+        (curveOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] .checkRatchetKeyOnCurve)
+        (fun _ y => (sLay_layEnc .bool _ y).symm)
   · have ho : spqrOpFlat o = true := hU
     dsimp only [reSampQC, mkSessQueryCodeOfChal]
     simp only [ho, ↓reduceDIte]
-    exact PrimOKC.mono_time
-      (sessTag_primOKC_at (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-        (decT := decT) (lam := lam) hw0 hcap hPt hLawful hSplitW hI M
-        (.inl ⟨.inr o, h⟩)
-        (fun x y => hAprim _ x y (fun _ hc => nomatch hc))
-        (spqrCod_adm o) (by cases o <;> rfl)
-        (spqrFlatOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o ho)
-        (spqrFlatOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o ho)
-        (fun _ y => (spqrCod_layEnc o _ y).symm))
-      (fun _ => Nat.le_add_left _ _)
+    exact hPrim (.inl ⟨.inr o, h⟩) (fun _ hc => nomatch hc) (spqrCod_adm o) (by cases o <;> rfl)
+      (spqrFlatOpDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o ho)
+      (spqrFlatOpDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] o ho)
+      (fun _ y => (spqrCod_layEnc o _ y).symm)
   · rcases s with _ | _ | (_ | _ | _ | _)
     · exact nomatch h
     · exact nomatch h
     · exact nomatch h
     · exact nomatch h
     · exact nomatch h
-    · exact PrimOKC.mono_time
-        (sessTag_primOKC_at (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-          (decT := decT) (lam := lam) hw0 hcap hPt hLawful hSplitW hI M
-          (.inr (.inl ⟨.base .pt, h⟩))
-          (fun x y => hAprim _ x y (fun _ hc => nomatch hc)) rfl rfl
-          (samplePtDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
-          (fun x => by cases x; exact samplePtDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] ())
-          (fun _ y => (sLay_layEnc PtT _ y).symm))
-        (fun _ => Nat.le_add_left _ _)
+    · exact hPrim (.inr (.inl ⟨.base .pt, h⟩)) (fun _ hc => nomatch hc) rfl rfl
+        (samplePtDomSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false])
+        (fun x => by cases x; exact samplePtDomSer_bits (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [false] ())
+        (fun _ y => (sLay_layEnc PtT _ y).symm)
   · exact hChal g₀
 
 /-- Specialization of `mkSessQueryCodeOfChal_okOn_at` to `A = sessWireAnsA hI cap`. -/
@@ -1416,67 +1102,49 @@ theorem mkSessQueryCodeOfChal_okOn {ℓ w cap B : ℕ} {Pt : Type} [BitCodec Pt]
 
 /-! ### Concrete closed `QueryCode` + `QueryCodeOKOn` for `CkaG`, `PrngG`, `PtPrfG`, `SaltPrfG` -/
 
+private theorem sigma_split_step {ι₁ : Type} {G₁ : OracleSpec ι₁} {Q R : Type}
+    [BitCodec G₁.Domain] [BitCodec (Σ q : G₁.Domain, G₁.Range q)] [OracleRangeCodec G₁]
+    [BitCodec Q] [BitCodec R] [Inhabited R]
+    (h₁ : ∀ q a, BitCodec.encode (⟨q, a⟩ : Σ q : G₁.Domain, G₁.Range q) =
+      BitCodec.encode q ++ (OracleRangeCodec.codec (G := G₁) q).encode a) :
+    ∀ (q : (G₁ + (Q →ₒ R)).Domain) (a : (G₁ + (Q →ₒ R)).Range q),
+      BitCodec.encode (⟨q, a⟩ : Σ q : (G₁ + (Q →ₒ R)).Domain, (G₁ + (Q →ₒ R)).Range q) =
+        BitCodec.encode q ++ (OracleRangeCodec.codec (G := G₁ + (Q →ₒ R)) q).encode a :=
+  addOracleSigma_encode_split h₁ singleOracleSigma_encode_split
+
 theorem ckaG_sigma_split {Pt : Type} [BitCodec Pt] [Inhabited Pt]
     (q : (CkaG Pt).Domain) (a : (CkaG Pt).Range q) :
     BitCodec.encode (⟨q, a⟩ : Σ q : (CkaG Pt).Domain, (CkaG Pt).Range q) =
       BitCodec.encode q ++ (OracleRangeCodec.codec (G := CkaG Pt) q).encode a :=
-  addOracleSigma_encode_split
-    (addOracleSigma_encode_split
-      (addOracleSigma_encode_split
-        (addOracleSigma_encode_split singleOracleSigma_encode_split singleOracleSigma_encode_split)
-        singleOracleSigma_encode_split)
-      singleOracleSigma_encode_split)
-    singleOracleSigma_encode_split q a
+  sigma_split_step (sigma_split_step (sigma_split_step (sigma_split_step
+    singleOracleSigma_encode_split))) q a
 
 theorem prngG_sigma_split {Pt : Type} [BitCodec Pt]
     (q : (PrngG Pt).Domain) (a : (PrngG Pt).Range q) :
     BitCodec.encode (⟨q, a⟩ : Σ q : (PrngG Pt).Domain, (PrngG Pt).Range q) =
       BitCodec.encode q ++ (OracleRangeCodec.codec (G := PrngG Pt) q).encode a :=
-  addOracleSigma_encode_split
-    (addOracleSigma_encode_split
-      (addOracleSigma_encode_split singleOracleSigma_encode_split singleOracleSigma_encode_split)
-      singleOracleSigma_encode_split)
-    singleOracleSigma_encode_split q a
+  sigma_split_step (sigma_split_step (sigma_split_step singleOracleSigma_encode_split)) q a
 
 theorem fsG_sigma_split {Pt : Type} [BitCodec Pt] {ℓ : ℕ}
     (q : (FsG Pt ℓ).Domain) (a : (FsG Pt ℓ).Range q) :
     BitCodec.encode (⟨q, a⟩ : Σ q : (FsG Pt ℓ).Domain, (FsG Pt ℓ).Range q) =
       BitCodec.encode q ++ (OracleRangeCodec.codec (G := FsG Pt ℓ) q).encode a :=
-  addOracleSigma_encode_split
-    (addOracleSigma_encode_split
-      (addOracleSigma_encode_split
-        (addOracleSigma_encode_split
-          (addOracleSigma_encode_split singleOracleSigma_encode_split singleOracleSigma_encode_split)
-          singleOracleSigma_encode_split)
-        singleOracleSigma_encode_split)
-      singleOracleSigma_encode_split)
-    singleOracleSigma_encode_split q a
+  sigma_split_step (sigma_split_step (sigma_split_step (sigma_split_step (sigma_split_step
+    singleOracleSigma_encode_split)))) q a
 
 theorem fig8G_sigma_split {Pt : Type} [BitCodec Pt] {ℓ : ℕ}
     (q : (Fig8G Pt ℓ).Domain) (a : (Fig8G Pt ℓ).Range q) :
     BitCodec.encode (⟨q, a⟩ : Σ q : (Fig8G Pt ℓ).Domain, (Fig8G Pt ℓ).Range q) =
       BitCodec.encode q ++ (OracleRangeCodec.codec (G := Fig8G Pt ℓ) q).encode a :=
-  addOracleSigma_encode_split
-    (addOracleSigma_encode_split
-      (addOracleSigma_encode_split
-        (addOracleSigma_encode_split singleOracleSigma_encode_split singleOracleSigma_encode_split)
-        singleOracleSigma_encode_split)
-      singleOracleSigma_encode_split)
-    singleOracleSigma_encode_split q a
+  sigma_split_step (sigma_split_step (sigma_split_step (sigma_split_step
+    singleOracleSigma_encode_split))) q a
 
 theorem fig8DFG_sigma_split {Pt : Type} [BitCodec Pt] {ℓ : ℕ}
     (q : (Fig8DFG Pt ℓ).Domain) (a : (Fig8DFG Pt ℓ).Range q) :
     BitCodec.encode (⟨q, a⟩ : Σ q : (Fig8DFG Pt ℓ).Domain, (Fig8DFG Pt ℓ).Range q) =
       BitCodec.encode q ++ (OracleRangeCodec.codec (G := Fig8DFG Pt ℓ) q).encode a :=
-  addOracleSigma_encode_split
-    (addOracleSigma_encode_split
-      (addOracleSigma_encode_split
-        (addOracleSigma_encode_split
-          (addOracleSigma_encode_split singleOracleSigma_encode_split singleOracleSigma_encode_split)
-          singleOracleSigma_encode_split)
-        singleOracleSigma_encode_split)
-      singleOracleSigma_encode_split)
-    singleOracleSigma_encode_split q a
+  sigma_split_step (sigma_split_step (sigma_split_step (sigma_split_step (sigma_split_step
+    singleOracleSigma_encode_split)))) q a
 
 /-- Concrete macro-free `QueryCode` for `ckaTargetIface` (`CkaG Pt`) over `SessLayPt`. -/
 @[expose] def ckaSessQueryCode {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
@@ -1519,13 +1187,11 @@ theorem ckaSessQueryCode_okOn {ℓ w cap B : ℕ} {Pt : Type} [BitCodec Pt] [Inh
       (ckaChalSer_bits_inr (ℓ := ℓ) (Pt := Pt) w regQ_ge13 g₀) ?_)
     (fun _ => Nat.le_add_left _ _)
   intro _ y
-  rcases g₀ with _ | _ | _ | _ | _
-  · exact (sLay_layEnc (ℓ := ℓ) (Pt := Pt) ((ckaTargetIface ℓ Pt).cod .send) _ y).symm
-  · exact (sLay_layEnc (ℓ := ℓ) (Pt := Pt) ((ckaTargetIface ℓ Pt).cod .sendBad) _ y).symm
-  · exact (sLay_layEnc (ℓ := ℓ) (Pt := Pt) ((ckaTargetIface ℓ Pt).cod .chall) _ y).symm
-  · exact (sLay_layEnc (ℓ := ℓ) (Pt := Pt) ((ckaTargetIface ℓ Pt).cod .receive) _ y).symm
-  · exact (Computational.Proofs.WordRAM.Native.SessAnsBridge.sLay_opt_map_layEnc
-      (ℓ := ℓ) (Pt := Pt) (msgT := ckaStT) _ ckaStOfV (sLay_ckaSt_layEnc _) y).symm
+  cases g₀ with
+  | corr =>
+      exact (sLay_opt_map_layEnc (ℓ := ℓ) (Pt := Pt) (msgT := ckaStT) _ ckaStOfV
+        (sLay_ckaSt_layEnc _) y).symm
+  | _ => exact (sLay_layEnc (ℓ := ℓ) (Pt := Pt) _ _ y).symm
 
 /-- Concrete macro-free `QueryCode` for `prngTargetIface` (`PrngG Pt`) over `SessLayPt`. -/
 @[expose] def prngSessQueryCode {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
@@ -1565,28 +1231,14 @@ theorem prngSessQueryCode_okOn {ℓ w cap B : ℕ} {Pt : Type} [BitCodec Pt]
       (decT := decT) (lam := lam) hw0 hcap hPt (prng_primAdd_domain ℓ Pt hLawfulPt)
       prngG_sigma_split (prngWireBij ℓ Pt) M (.inr (.inr g₀)) (prngCod_adm g₀) (by cases g₀ <;> rfl)
       (prngChalSer (ℓ := ℓ) (Pt := Pt) w regQ_ge13 [true] g₀)
-      (prngChalSer_bits_inr (ℓ := ℓ) (Pt := Pt) w regQ_ge13 g₀) ?_)
+      (prngChalSer_bits_inr (ℓ := ℓ) (Pt := Pt) w regQ_ge13 g₀)
+      (fun _ y => by cases g₀ <;> exact (sLay_layEnc (ℓ := ℓ) (Pt := Pt) _ _ y).symm))
     (fun _ => Nat.le_add_left _ _)
-  intro _ y
-  rcases g₀ with _ | _ | _ | _
-  · exact (sLay_layEnc (ℓ := ℓ) (Pt := Pt) ((prngTargetIface ℓ Pt).cod .process) _ y).symm
-  · exact (sLay_layEnc (ℓ := ℓ) (Pt := Pt) ((prngTargetIface ℓ Pt).cod .challPrng) _ y).symm
-  · exact (sLay_layEnc (ℓ := ℓ) (Pt := Pt) ((prngTargetIface ℓ Pt).cod .challPrf) _ y).symm
-  · exact (sLay_layEnc (ℓ := ℓ) (Pt := Pt) ((prngTargetIface ℓ Pt).cod .corr) _ y).symm
-
 
 /-- Named challenger-only `PrimOKC` hypothesis bundle for intermediate games (`FsG`, `Fig8G`,
 `Fig8DFG`) whose challenger codomains contain `.nat` counter leaves or `.cr`'s `PartyState`
 map (`vR`). All 32 primitive tags (`SessOp` + `.samplePt`) are already discharged by
-`mkSessQueryCodeOfChal_okOn_at`.
-
-### Satisfiability at word size `w = 64` (`RAMMacros.none`)
-On `FsG`, `Fig8G` (`.tr`, `.ch`, `.dl`, `.ij`), and `Fig8DFG` (`.tr`, `.ch`, `.dl`, `.ij`, `.df`),
-queries serialize via `fsaeadHeaderChalSer` / `fig8SmChalSer` / `fig8SmDFChalSer` and answers
-deserialize via saturating `ndes` on `sLayPt` (proved via clamped-`.nat` `F_query` against the
-`ValFitsW`-relativized answer predicate); on `.cr` of `Fig8G` / `Fig8DFG`, `PartyState.vR`
-deserializes `[vR 0, …, vR tcur]` via `ndes` on `.list (.opt fsRecvStT)` and populates a DSL
-`.tbl` via `tset`. -/
+`mkSessQueryCodeOfChal_okOn_at`. -/
 structure ChalTargetPrimOK {ℓ w B : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     [SampleableType Pt] (hw0 : 0 < w) {ιW : Type} {W : OracleSpec ιW}
     [BitCodec W.Domain] [BitCodec (Σ q : W.Domain, W.Range q)]
@@ -1854,9 +1506,7 @@ theorem sessRedGenOK1_of_queryCodeOKOn {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [
     (by omega)
 
 /-- **Closed `RedGenOK1` at `B = 35`, `RAMMacros.none` (`64 ≤ w ≤ 192`) for ANY `atomicFig8Ops`
-reduction targeting `ckaTargetIface` (`CkaG Pt`)** — covers all 6 CKA reductions in
-`Fig8CostedReds` (`redCKAAuth`, `redCKAPriv`, `redCKAPrivU`) and `OuterDF` (`B_cka`, `B_cka_u`)
-with zero open code-generation hypotheses! -/
+reduction targeting `ckaTargetIface` (`CkaG Pt`)**. -/
 theorem fig8RedGenOK1_cka {ℓ w cap : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited Pt]
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (hw64 : 64 ≤ w) (hw192 : w ≤ 192) (hcap : Fits w cap)
@@ -1890,9 +1540,7 @@ theorem fig8RedGenOK1_cka {ℓ w cap : ℕ} {Pt : Type} [BitCodec Pt] [Inhabited
     (ckaSessQueryCode_okOn hw0 hcap hLawfulPt hPt RAMMacros.none)
 
 /-- **Closed `RedGenOK1` at `B = 35`, `RAMMacros.none` (`64 ≤ w ≤ 192`) for ANY `atomicFig8Ops`
-reduction targeting `prngTargetIface` (`PrngG Pt`)** — covers all 6 PRNG reductions in
-`Fig8CostedReds` (`redPRNGAuth`, `redPRNGPriv`) and `OuterDF` (`B_prng`, `B_prng_u`)
-with zero open code-generation hypotheses! -/
+reduction targeting `prngTargetIface` (`PrngG Pt`)**. -/
 theorem fig8RedGenOK1_prng {ℓ w cap : ℕ} {Pt : Type} [BitCodec Pt]
     [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
     (hw64 : 64 ≤ w) (hw192 : w ≤ 192) (hcap : Fits w cap)
@@ -1925,7 +1573,6 @@ theorem fig8RedGenOK1_prng {ℓ w cap : ℕ} {Pt : Type} [BitCodec Pt]
     (fig8ToSessOps_redOps K decT hOps)
     (reSamp_liftFig8_queriesIn_flat f R₀)
     (prngSessQueryCode_okOn hw0 hcap hLawfulPt hPt RAMMacros.none)
-
 
 end AssembleRedGen
 

@@ -36,8 +36,8 @@ namespace VerifiedLibraries.Musl
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-- Persistent code and GOT context required by `libc_start_main_stage2Atom` and its fixed musl
     callees (`__libc_start_init` and `exit`). -/
@@ -409,17 +409,7 @@ def libcStartMainSpec (mainAddr argcReg argvPtr : BitVec 64)
     R
   post := fun _ _ => ⌜False⌝
 
-theorem libcStartMainSpec_frameX16 (mainAddr argcReg argvPtr : BitVec 64)
-    (argv0Dq : Dfrac) (argv0Ptr : BitVec 64)
-    (initLibcSpec mainSpec : AbiSpec) (preInit R : SepProp) :
-    (libcStartMainSpec mainAddr argcReg argvPtr argv0Dq argv0Ptr initLibcSpec mainSpec preInit R).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem libcStartMainSpec_frameX30 (mainAddr argcReg argvPtr : BitVec 64)
-    (argv0Dq : Dfrac) (argv0Ptr : BitVec 64)
-    (initLibcSpec mainSpec : AbiSpec) (preInit R : SepProp) :
-    (libcStartMainSpec mainAddr argcReg argvPtr argv0Dq argv0Ptr initLibcSpec mainSpec preInit R).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames libcStartMainSpec
 
 /-- `libc_start_mainAtom` satisfies the non-returning `libcStartMainSpec`. -/
 theorem libc_start_main_atom_ok {onExit : ProcessOutcome → Prop}

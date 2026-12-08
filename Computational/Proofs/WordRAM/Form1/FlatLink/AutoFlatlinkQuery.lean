@@ -11,7 +11,7 @@ module
 
 public import Computational.Proofs.WordRAM.Form1.Cli.KindAdvFit -- proof-setup: allow-public-import AllQ appears in public signatures
 public import Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge -- proof-setup: allow-public-import restrictAnsPred, specAnsPred appear in public signatures
-public import Computational.Proofs.WordRAM.Form1.Composition.ModelAdvKLink -- proof-setup: allow-public-import ramMPrimCountAt appears in public signatures
+public import Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat -- proof-setup: allow-public-import ramMPrimCountAt appears in public signatures
 public import Computational.Proofs.WordRAM.Link.NativePhaseReloc -- proof-setup: allow-public-import ShortAnsNonemptyAt appears in public signatures
 public import Computational.Proofs.WordRAM.Link.NativeRelocCap -- proof-setup: allow-public-import liftPred, ramExec appear in public signatures
 public import Computational.Proofs.WordRAM.Link.TransducerLink1 -- proof-setup: allow-public-import restrictHonest, specHonest appear in public signatures
@@ -39,7 +39,7 @@ open _root_.MainSecurity (AllGameQueriesFit BitCodec Fits RAMCfg RAMInstr RAMMac
 open Computational.Proofs.WordRAM.Form1.Cli.KindAdvFit (AllQ allQ_map allQ_query
   allQ_query_bind_iff allQ_simulateQ)
 open Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge (restrictAnsPred specAnsPred)
-open Computational.Proofs.WordRAM.Form1.Composition.ModelAdvKLink (ramMPrimCountAt)
+open Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat (ramMPrimCountAt)
 open Computational.Proofs.WordRAM.Link.NativePhaseReloc (ShortAnsNonemptyAt)
 open Computational.Proofs.WordRAM.Link.NativeRelocCap (liftPred ramExec ramExec_step
   ramStepWithin_eq_fault_of_le)

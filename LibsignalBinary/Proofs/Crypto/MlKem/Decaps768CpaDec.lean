@@ -52,8 +52,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768CpaDec
 
 open Arm64 (leBytes32 leBytes64 leBytes128 word32OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk CalleeSavedPreserved Dfrac Entails MachineRegs Reaches SepProp StackBelow ptsTo ptsToUninit regsOwn)
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RelocSite step_atom_call26_frameX30)
+open AtomSep (AbiCallOk CalleeSavedPreserved Dfrac Entails MachineRegs Reaches SepProp StackBelow ptsTo ptsToUninit regsOwn)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RelocSite step_atom_call26_frameX30)
 open LibsignalBinary.Generated.Crypto (libcrux_ml_kem_cst16_off3f0Atom libcrux_ml_kem_cst16_off400Atom)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (Poly16 polyNtt byteDecodeMod decodeAndDecompress indCpaDecrypt)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak (sha3_512List shake256List)
@@ -127,7 +127,7 @@ private theorem merge_pair128_eq (sp : BitVec 64) (off off2 : Nat) {w0 w1 : BitV
     (h : leBytes128 w0 ++ leBytes128 w1 = bs) (hoff : off + 16 = off2 := by decide) :
     (ptsTo (sp + BitVec.ofNat 64 off) .full (leBytes128 w0) ∗
       ptsTo (sp + BitVec.ofNat 64 off2) .full (leBytes128 w1)) = ptsTo (sp + BitVec.ofNat 64 off) .full bs := by
-  subst hoff; simpa only [Carbon.Pure.leBytes128_length, h] using
+  subst hoff; simpa only [AtomSep.Pure.leBytes128_length, h] using
     ptsTo_merge_at (base := sp) (off := off) (dq := .full) (bs1 := leBytes128 w0) (bs2 := leBytes128 w1) (by simp)
 
 private theorem call_keccak06_3bac {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -153,7 +153,7 @@ private theorem call_keccak06_3bac {onExit : ProcessOutcome → Prop} {pl : Link
     (step_atom_call26_frameX30 (r := r) (keccak2_72_06SingleSpec_frameX30 .full .full p msg)
       (ctx_decapsNeon pl) rfl rfl rfl rfl (hw_call_at (s4 := kyber_slice_bytes% decapsulateNeonAtom 0x3bac 4) rfl)
       (by decide) hsp hcap hok fun rb' hcs => ?_)
-    (by dsimp -zeta only [keccak2_72_06SingleSpec]; rw [eq_true hpure, Carbon.pure_true, Carbon.emp_sepConj]; sep_cancel; exact Carbon.Entails.rfl)
+    (by dsimp -zeta only [keccak2_72_06SingleSpec]; rw [eq_true hpure, AtomSep.pure_true, AtomSep.emp_sepConj]; sep_cancel; exact AtomSep.Entails.rfl)
   rw [add_off_bv64 _ 0x3bac 4 0x3bb0 rfl]; dsimp -zeta only [keccak2_72_06SingleSpec]
   exact reaches_frame (hcont rb' hcs) (by sep_cancel)
 
@@ -182,7 +182,7 @@ private theorem call_keccak1f_3c48 {onExit : ProcessOutcome → Prop} {pl : Link
     (step_atom_call26_frameX30 (r := r) (keccak2_136_1fSingleSpec_frameX30 32 .full .full p msg)
       (ctx_decapsNeon pl) rfl rfl rfl rfl (hw_call_at (s4 := kyber_slice_bytes% decapsulateNeonAtom 0x3c48 4) rfl)
       (by decide) hsp hcap hok fun rb' hcs => ?_)
-    (by dsimp -zeta only [keccak2_136_1fSingleSpec]; rw [eq_true hpure, Carbon.pure_true, Carbon.emp_sepConj]; sep_cancel; exact Carbon.Entails.rfl)
+    (by dsimp -zeta only [keccak2_136_1fSingleSpec]; rw [eq_true hpure, AtomSep.pure_true, AtomSep.emp_sepConj]; sep_cancel; exact AtomSep.Entails.rfl)
   rw [add_off_bv64 _ 0x3c48 4 0x3c4c rfl]; dsimp -zeta only [keccak2_136_1fSingleSpec]
   exact reaches_frame (hcont rb' hcs) (by sep_cancel)
 
@@ -206,7 +206,7 @@ private theorem exit_seg {onExit : ProcessOutcome → Prop} {pl pl' : LinkPlacem
     (hcont : Reaches onExit (pl.atomAddr decapsulateNeonAtom.id + BitVec.ofNat 64 endOff) Q post) :
     Reaches onExit (pl'.atomAddr seg.id + BitVec.ofNat 64 len) (CodeAtomLoaded seg pl' ∗ P) post := by
   rw [hpl', BitVec.add_assoc, ← BitVec.ofNat_add, hend]
-  exact Reaches.mono_pre (Entails.trans (Carbon.sepConj_elim_right _ _) hPQ) hcont
+  exact Reaches.mono_pre (Entails.trans (AtomSep.sepConj_elim_right _ _) hPQ) hcont
 
 private theorem ptsTo_dk2400_split {dkPtr : BitVec 64} {dq : Dfrac} {dkBs : List (BitVec 8)} (hdk : dkBs.length = 2400) :
     ptsTo dkPtr dq dkBs =
@@ -217,7 +217,7 @@ private theorem ptsTo_dk2400_split {dkPtr : BitVec 64} {dq : Dfrac} {dkBs : List
   have hsplit : ∀ (a : BitVec 64) (xs : List (BitVec 8)) (m : Nat), m ≤ xs.length → xs.length ≤ 2400 →
       ptsTo a dq xs = (ptsTo a dq (xs.take m) ∗ ptsTo (a + BitVec.ofNat 64 m) dq (xs.drop m)) := by
     intro a xs m hm _; conv_lhs => rw [← List.take_append_drop m xs]
-    rw [Carbon.ptsTo_append (by rw [List.length_take_of_le hm, List.length_drop]; omega), List.length_take_of_le hm]
+    rw [AtomSep.ptsTo_append (by rw [List.length_take_of_le hm, List.length_drop]; omega), List.length_take_of_le hm]
   rw [hsplit dkPtr dkBs 1152 (by omega) (by omega), hsplit _ (dkBs.drop 1152) 384 (by simp [hdk]) (by simp [hdk]),
       hsplit _ ((dkBs.drop 1152).drop 384) 384 (by simp [hdk]) (by simp [hdk]),
       hsplit _ (((dkBs.drop 1152).drop 384).drop 384) 384 (by simp [hdk]) (by simp [hdk]),
@@ -243,7 +243,7 @@ private def mSpillGB (sp : BitVec 64) (m' : List (BitVec 8)) : SepProp :=
   ptsTo (sp + 0x84#64) .full (leBytes32 (mWord m' 28))
 
 private theorem mSpill_fold2 (sp : BitVec 64) (m' : List (BitVec 8)) :
-    (mSpillGA sp m' ∗ mSpillGB sp m') = mSpillSlots sp m' := by simp only [mSpillSlots, mSpillGA, mSpillGB, Carbon.sepConj_assoc]
+    (mSpillGA sp m' ∗ mSpillGB sp m') = mSpillSlots sp m' := by simp only [mSpillSlots, mSpillGA, mSpillGB, AtomSep.sepConj_assoc]
 private def decU8GA (m : List (BitVec 8)) : List (BitVec 8) :=
   [m.getD 0 0#8, m.getD 1 0#8, m.getD 2 0#8, m.getD 3 0#8, m.getD 4 0#8, m.getD 5 0#8, m.getD 6 0#8, m.getD 7 0#8,
    m.getD 8 0#8, m.getD 9 0#8, m.getD 10 0#8, m.getD 11 0#8, m.getD 12 0#8, m.getD 13 0#8, m.getD 14 0#8, m.getD 15 0#8]
@@ -294,13 +294,13 @@ private theorem step_segGA {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     Reaches onExit (pl.atomAddr segGA.id + 0#64)
       (CodeAtomLoaded segGA pl ∗ regsOwn rb ∗ ptsTo hPtr dqDk h ∗ ptsTo (sp + 0x7f0#64) .full (leBytes64 hPtr) ∗
         ptsTo (sp + 0x5160#64) .full m' ∗ uninitSlots sp 0x08 8 8 ∗ uninitSlots sp 0x11d0 1 16 ∗ R) post := by
-  subst hsp; simp only [uninitSlots, Nat.reduceAdd, Carbon.sepConj_emp]
+  subst hsp; simp only [uninitSlots, Nat.reduceAdd, AtomSep.sepConj_emp]
   sym_kyber_seg segGA lGA rGA aGA to 0x120; apply bind_regs; intro rb1 hrb1
   refine reaches_demote_ptsTo (addr := rb.sp + 0x7f0#64) (bs := leBytes64 hPtr) (n := 8)
-    (Carbon.Pure.leBytes64_length hPtr) (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (AtomSep.Pure.leBytes64_length hPtr) (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   have hs18 := (ptsTo_merge_at (base := rb.sp) (off := 0x18) (dq := .full)
     (bs1 := leBytes32 (mWord m' 4)) (bs2 := leBytes32 (mWord m' 5)) (by simp)).symm
-  simp only [Carbon.Pure.leBytes32_length, Nat.reduceAdd] at hs18
+  simp only [AtomSep.Pure.leBytes32_length, Nat.reduceAdd] at hs18
   have hm_u8 :
       (ptsTo (rb.sp + 0x11d0#64) .full [m'.getD 0 0#8] ∗ ptsTo (rb.sp + 0x11d1#64) .full [m'.getD 1 0#8] ∗ ptsTo (rb.sp + 0x11d2#64) .full [m'.getD 2 0#8] ∗ ptsTo (rb.sp + 0x11d3#64) .full [m'.getD 3 0#8] ∗
        ptsTo (rb.sp + 0x11d4#64) .full [m'.getD 4 0#8] ∗ ptsTo (rb.sp + 0x11d5#64) .full [m'.getD 5 0#8] ∗ ptsTo (rb.sp + 0x11d6#64) .full [m'.getD 6 0#8] ∗ ptsTo (rb.sp + 0x11d7#64) .full [m'.getD 7 0#8] ∗
@@ -341,7 +341,7 @@ private theorem step_segGB {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   have h70 : ptsToUninit (rb.sp + 0x70#64) 24 = (ptsToUninit (rb.sp + 0x70#64) 4 ∗
       ptsToUninit (rb.sp + 0x74#64) 8 ∗ ptsToUninit (rb.sp + 0x7c#64) 8 ∗ ptsToUninit (rb.sp + 0x84#64) 4) := by
     rw [uninit_split_at rb.sp 0x70 4 20, uninit_split_at rb.sp 0x74 8 12, uninit_split_at rb.sp 0x7c 8 4]
-  sep_rw [h70]; simp only [uninitSlots, Nat.reduceAdd, Carbon.sepConj_emp]
+  sep_rw [h70]; simp only [uninitSlots, Nat.reduceAdd, AtomSep.sepConj_emp]
   sym_kyber_seg segGB lGB rGB aGB to 0x114; apply bind_regs; intro rb1 hrb1; demote_ptsTo (rb.sp + 0x5160#64) 32 hm
   demote_ptsTo (rb.sp + 0x16b0#64) 16 (by simp); demote_ptsTo (rb.sp + 0x16c0#64) 16 (by simp)
   demote_ptsTo (rb.sp + 0x16d0#64) 16 (by simp); demote_ptsTo (rb.sp + 0x16e0#64) 16 (by simp)
@@ -351,7 +351,7 @@ private theorem step_segGB {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   have hdesc := keccak_desc_merge rb.sp 0x5800 (rb.sp + 0x11d0#64) 64 (rb.sp + 0x11d0#64) 64
   simp only [Nat.reduceAdd] at hdesc
   have hm_h := merge_pair128_eq rb.sp 0x11f0 0x1200 (w0 := word128OfBytesLE h 0) (w1 := word128OfBytesLE h 16) (bs := h)
-    (by simpa only [Carbon.readSlice_zero_full hh] using leBytes128_pair_32 hh)
+    (by simpa only [AtomSep.readSlice_zero_full hh] using leBytes128_pair_32 hh)
   have hm_u8 :
       (ptsTo (rb.sp + 0x11e0#64) .full [m'.getD 16 0#8] ∗ ptsTo (rb.sp + 0x11e1#64) .full [m'.getD 17 0#8] ∗ ptsTo (rb.sp + 0x11e2#64) .full [m'.getD 18 0#8] ∗ ptsTo (rb.sp + 0x11e3#64) .full [m'.getD 19 0#8] ∗
        ptsTo (rb.sp + 0x11e4#64) .full [m'.getD 20 0#8] ∗ ptsTo (rb.sp + 0x11e5#64) .full [m'.getD 21 0#8] ∗ ptsTo (rb.sp + 0x11e6#64) .full [m'.getD 22 0#8] ∗ ptsTo (rb.sp + 0x11e7#64) .full [m'.getD 23 0#8] ∗
@@ -411,30 +411,30 @@ private theorem step_hashes_and_init {onExit : ProcessOutcome → Prop} {pl : Li
   rw [hp08, hp11d0, uninit_split_at sp 0x2ed0 64 0x17c0,
       ptsToUninit_eq_uninitSlots sp 0x16b0 16 4 (by decide), ptsToUninit_eq_uninitSlots sp 0x5800 8 4 (by decide)]
   refine enter_seg (seg := segGA) (start := 0x3978) (len := 0x120) rfl (by decide) (by decide) (by decide) (by decide)
-    (by sep_cancel; exact Carbon.Entails.rfl) fun plGA hplGA =>
+    (by sep_cancel; exact AtomSep.Entails.rfl) fun plGA hplGA =>
     reaches_frame (step_segGA (dqDk := dqDk) (sp := sp) (hPtr := dkPtr + 0x920#64) hm hh hsp hsp_al
       fun rb1 hsp1 hx0_1 hx1_1 hx2_1 hx8_1 hx10_1 hx12_1 hx19_1 hx20_1 hp1 hv0_1 hv1_1 => ?_)
-    (by sep_cancel; exact Carbon.Entails.rfl)
+    (by sep_cancel; exact AtomSep.Entails.rfl)
   refine exit_seg hplGA (endOff := 0x3a98) rfl (Entails.refl _) <|
     enter_seg (seg := segGB) (start := 0x3a98) (len := 0x114) rfl (by decide) (by decide) (by decide) (by decide)
-    (by sep_cancel; exact Carbon.Entails.rfl) fun plGB hplGB =>
+    (by sep_cancel; exact AtomSep.Entails.rfl) fun plGB hplGB =>
     reaches_frame (step_segGB (sp := sp) hm hh hsp1 hsp_al hx10_1 hx8_1 hx12_1 hv0_1 hv1_1
       fun rb2 hsp2 hx0_2 hx1_2 hx2_2 hx19_2 hx20_2 hp2 => ?_)
-    (by sep_cancel; exact Carbon.Entails.rfl)
+    (by sep_cancel; exact AtomSep.Entails.rfl)
   have hm_mh : (ptsTo (sp + 0x11d0#64) .full m' ∗ ptsTo (sp + 0x11f0#64) .full h) = ptsTo (sp + 0x11d0#64) .full (m' ++ h) := by
     have hm1 := ptsTo_merge_at (base := sp) (off := 0x11d0) (dq := .full) (bs1 := m') (bs2 := h) (by rw [hm, hh]; decide); rwa [hm] at hm1
   have hx0_2' := hx0_2.trans hx0_1; have hx1_2' := hx1_2.trans hx1_1; have hx2_2' := hx2_2.trans hx2_1
   have hmh_len : (m' ++ h).length = 64 := by rw [List.length_append, hm, hh]
   refine exit_seg hplGB (endOff := 0x3bac) rfl
     (by sep_rw [mSpill_fold2 sp m']; sep_rw [decU8_fold2 sp hm]; sep_rw [hm_mh]
-        rw [hsp2, hx0_2', hx1_2', hx2_2', hmh_len]; sep_cancel; exact Carbon.Entails.rfl) <|
+        rw [hsp2, hx0_2', hx1_2', hx2_2', hmh_len]; sep_cancel; exact AtomSep.Entails.rfl) <|
     call_keccak06_3bac hpl hk (sp + 0x11d0#64) (m' ++ h) (rb := rb2) (cap := cap) (by rw [hsp2]; exact hsp_al) (by omega)
       (by rw [hmh_len]; decide) (by rw [hmh_len]; exact sp_off_bound hbnd 0x11d0 64 (by decide)) fun rb3 hcs3 => ?_
   rw [hsp2, hx0_2', hx1_2', hx2_2']
   have hkr_len : (sha3_512List (m' ++ h)).length = 64 := sha3_512List_length (m' ++ h); generalize hkr_eq : sha3_512List (m' ++ h) = kr at hkr_len ⊢
-  refine reaches_demote_ptsTo (addr := sp + 0x5800#64) (n := 32) rfl (by sep_cancel; exact Carbon.Entails.rfl) <|
-    reaches_demote_ptsTo (addr := sp + 0x11d0#64) (bs := m' ++ h) (n := 64) hmh_len (by sep_cancel; exact Carbon.Entails.rfl) <|
-    reaches_demote_ptsTo (addr := sp + 0x2ed0#64) (bs := kr) (n := 64) hkr_len (by sep_cancel; exact Carbon.Entails.rfl) ?_
+  refine reaches_demote_ptsTo (addr := sp + 0x5800#64) (n := 32) rfl (by sep_cancel; exact AtomSep.Entails.rfl) <|
+    reaches_demote_ptsTo (addr := sp + 0x11d0#64) (bs := m' ++ h) (n := 64) hmh_len (by sep_cancel; exact AtomSep.Entails.rfl) <|
+    reaches_demote_ptsTo (addr := sp + 0x2ed0#64) (bs := kr) (n := 64) hkr_len (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   have hsp3 := hcs3.sp_eq.trans hsp2; have hx19_3 := hcs3.x19_eq.trans (hx19_2.trans hx19_1); have hx20_3 := hcs3.x20_eq.trans (hx20_2.trans hx20_1)
   have hp3 := preserve22_29_trans (preserve22_29_trans hp1 hp2) (preserve22_29_of_cs hcs3)
   have h1210_slots : ptsToUninit (sp + 0x1210#64) 64 =
@@ -443,7 +443,7 @@ private theorem step_hashes_and_init {onExit : ProcessOutcome → Prop} {pl : Li
   refine enter_seg (seg := segPostG) (start := 0x3bb0) (len := 0x2c) rfl (by decide) (by decide) (by decide) (by decide)
     (R := regsOwn rb3 ∗ (ptsToUninit (sp + 0x1210#64) 16 ∗ ptsToUninit (sp + 0x1220#64) 16 ∗
       ptsToUninit (sp + 0x1230#64) 16 ∗ ptsToUninit (sp + 0x1240#64) 16) ∗ ptsTo (sp + 0x16b0#64) .full kr ∗ _)
-    (by rw [h1210_slots]; sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by rw [h1210_slots]; sep_cancel; exact AtomSep.Entails.rfl) ?_
   intro plPG hplPG; conv in regsOwn rb3 => rw [show rb3 = { rb3 with sp := sp, x20 := sp + 0x2ed0#64 } by cases rb3; dsimp only at hsp3 hx20_3; subst hsp3 hx20_3; rfl]
   sym_kyber_seg segPostG lPG rPG aPG to 0x2c; apply bind_regs; intro rb4 hrb4; demote_ptsTo (sp + 0x16b0#64) 64 hkr_len
   have hm1210 := merge_pair128_eq sp 0x1210 0x1220 (leBytes128_slice16_pair_take32 hkr_len)
@@ -454,25 +454,25 @@ private theorem step_hashes_and_init {onExit : ProcessOutcome → Prop} {pl : Li
   have hsp4 : rb4.sp = sp := (by rw [hrb4]); have hx0_4 : rb4.x0 = sp + 0x2ef0#64 := by rw [hrb4]
   have hx2_4 : rb4.x2.toNat = 0x440 := by rw [hrb4]; rfl
   refine exit_seg hplPG (endOff := 0x3bdc) rfl
-    (by sep_rw [hm1210]; sep_rw [hm1230]; sep_rw [h2ed0_resplit]; rw [hsp4, hx0_4, hx2_4]; sep_cancel; exact Carbon.Entails.rfl) <|
+    (by sep_rw [hm1210]; sep_rw [hm1230]; sep_rw [h2ed0_resplit]; rw [hsp4, hx0_4, hx2_4]; sep_cancel; exact AtomSep.Entails.rfl) <|
     step_decaps_memset_uninit hpl (off := 0x3bdc) (nextOff := 0x3be0) (rb := rb4) (cap := cap) (hrel := rfl)
       (hw := hw_call_at (s4 := kyber_slice_bytes% decapsulateNeonAtom 0x3bdc 4) rfl)
       (hsp := by rw [hsp4]; exact hsp_al) (hdst_bnd := by rw [hx0_4, hx2_4]; exact sp_off_bound hbnd 0x2ef0 0x440 (by decide)) (hcont := fun rb5 hcs5 _ => ?_)
   rw [hsp4, hx0_4, hx2_4]
-  refine reaches_demote_ptsTo (addr := sp + 0x2ef0#64) (n := 0x440) List.length_replicate (by sep_cancel; exact Carbon.Entails.rfl) ?_
+  refine reaches_demote_ptsTo (addr := sp + 0x2ef0#64) (n := 0x440) List.length_replicate (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   have hsp5 := hcs5.sp_eq.trans hsp4; have hx19_5 := hcs5.x19_eq.trans ((by rw [hrb4] : rb4.x19 = rb3.x19).trans hx19_3)
   have hp5 := preserve22_29_trans hp3 (preserve22_29_trans (preserve22_29_of_eq hrb4) (preserve22_29_of_cs hcs5))
   refine enter_seg (seg := segPreJ1) (start := 0x3be0) (len := 0x24) rfl (by decide) (by decide) (by decide) (by decide)
     (R := regsOwn rb5 ∗ ptsTo (sp + 0x800#64) .full (leBytes64 (dkPtr + 0x940#64)) ∗ ptsTo (dkPtr + 0x940#64) dqDk z ∗
       (ptsToUninit (sp + 0x1250#64) 16 ∗ ptsToUninit (sp + 0x1260#64) 16) ∗ _)
-    (by rw [uninit_split_at sp 0x1250 16 16]; sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by rw [uninit_split_at sp 0x1250 16 16]; sep_cancel; exact AtomSep.Entails.rfl) ?_
   intro plJ1 hplJ1; conv in regsOwn rb5 => rw [show rb5 = { rb5 with sp := sp } by cases rb5; dsimp only at hsp5; subst hsp5; rfl]
-  sym_kyber_seg segPreJ1 lJ1 rJ1 aJ1 to 0x24; apply bind_regs; intro rb6 hrb6; demote_ptsTo (sp + 0x800#64) 8 (Carbon.Pure.leBytes64_length _)
+  sym_kyber_seg segPreJ1 lJ1 rJ1 aJ1 to 0x24; apply bind_regs; intro rb6 hrb6; demote_ptsTo (sp + 0x800#64) 8 (AtomSep.Pure.leBytes64_length _)
   have hm1250 := merge_pair128_eq sp 0x1250 0x1260 (w0 := word128OfBytesLE z 0) (w1 := word128OfBytesLE z 16) (bs := z)
-    (by simpa only [Carbon.readSlice_zero_full hz] using leBytes128_pair_32 hz)
+    (by simpa only [AtomSep.readSlice_zero_full hz] using leBytes128_pair_32 hz)
   have hsp6 : rb6.sp = sp := (by rw [hrb6]); have hx0_6 : rb6.x0 = sp + 0x1270#64 := by rw [hrb6]
   have hx1_6 : rb6.x1 = sp + 0xd90#64 := (by rw [hrb6]); have hx2_6 : rb6.x2.toNat = 1088 := by rw [hrb6]; rfl
-  refine exit_seg hplJ1 (endOff := 0x3c04) rfl (by sep_rw [hm1250]; rw [hsp6, hx0_6, hx1_6, hx2_6]; sep_cancel; exact Carbon.Entails.rfl) <|
+  refine exit_seg hplJ1 (endOff := 0x3c04) rfl (by sep_rw [hm1250]; rw [hsp6, hx0_6, hx1_6, hx2_6]; sep_cancel; exact AtomSep.Entails.rfl) <|
     step_decaps_memcpy_uninit hpl .full ctBs (off := 0x3c04) (nextOff := 0x3c08) (rb := rb6) (cap := cap) (hrel := rfl)
       (hw := hw_call_at (s4 := kyber_slice_bytes% decapsulateNeonAtom 0x3c04 4) rfl)
       (hsp := by rw [hsp6]; exact hsp_al) (hlen := by rw [hx2_6]; exact hct)
@@ -491,7 +491,7 @@ private theorem step_hashes_and_init {onExit : ProcessOutcome → Prop} {pl : Li
   refine enter_seg (seg := segPreJ2) (start := 0x3c08) (len := 0x40) rfl (by decide) (by decide) (by decide) (by decide)
     (R := regsOwn rb7 ∗ (ptsToUninit (sp + 0x2ed0#64) 8 ∗ ptsToUninit (sp + 0x2ed8#64) 8 ∗ ptsToUninit (sp + 0x2ee0#64) 8 ∗ ptsToUninit (sp + 0x2ee8#64) 8) ∗
       ptsToUninit (sp + 0x6490#64) 32 ∗ _)
-    (by sep_rw [hm_zct]; rw [h2ed0_4]; sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_rw [hm_zct]; rw [h2ed0_4]; sep_cancel; exact AtomSep.Entails.rfl) ?_
   intro plJ2 hplJ2; conv in regsOwn rb7 => rw [show rb7 = { rb7 with sp := sp, x20 := sp + 0x1250#64, x29 := sp + 0x6500#64 } by cases rb7; dsimp only at hsp7 hx20_7 hx29_7; subst hsp7 hx20_7 hx29_7; rfl]
   sym_kyber_seg segPreJ2 lJ2 rJ2 aJ2 to 0x40; apply bind_regs; intro rb8 hrb8; demote_ptsTo (sp + 0x6490#64) 32 (by simp)
   have hdescJ := keccak_desc_merge sp 0x2ed0 (sp + 0x1250#64) 1120 (sp + 0x1250#64) 1120; simp only [Nat.reduceAdd] at hdescJ
@@ -499,20 +499,20 @@ private theorem step_hashes_and_init {onExit : ProcessOutcome → Prop} {pl : Li
   have hsp8 : rb8.sp = sp := (by rw [hrb8]); have hx0_8 : rb8.x0 = sp + 0x2ed0#64 := by rw [hrb8]
   have hx1_8 : rb8.x1 = sp + 0x6490#64 := (by rw [hrb8]; simp only [BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl); have hx3_8 : rb8.x3 = sp + 0x16b0#64 := by rw [hrb8]
   refine exit_seg hplJ2 (endOff := 0x3c48) rfl
-    (by sep_rw [hdescJ]; rw [h16b0_32, hsp8, hx0_8, hx1_8, hx3_8, hzct_len]; sep_cancel; exact Carbon.Entails.rfl) <|
+    (by sep_rw [hdescJ]; rw [h16b0_32, hsp8, hx0_8, hx1_8, hx3_8, hzct_len]; sep_cancel; exact AtomSep.Entails.rfl) <|
     call_keccak1f_3c48 hpl hk (sp + 0x1250#64) (z ++ ctBs) (rb := rb8) (cap := cap) (by rw [hsp8]; exact hsp_al) hcap
       (by rw [hrb8]; rfl) (by rw [hrb8]; rfl) (by rw [hzct_len]; decide)
       (by rw [hzct_len]; exact sp_off_bound hbnd 0x1250 1120 (by decide)) fun rb9 hcs9 => ?_
   rw [hsp8, hx0_8, hx1_8, hx3_8]
-  refine reaches_demote_ptsTo (addr := sp + 0x2ed0#64) (n := 32) rfl (by sep_cancel; exact Carbon.Entails.rfl) <|
-    reaches_demote_ptsTo (addr := sp + 0x1250#64) (bs := z ++ ctBs) (n := 0x460) hzct_len (by sep_cancel; exact Carbon.Entails.rfl) <|
-    reaches_demote_ptsTo (addr := sp + 0x16b0#64) (n := 32) (shake256List_length 32 _) (by sep_cancel; exact Carbon.Entails.rfl) ?_
+  refine reaches_demote_ptsTo (addr := sp + 0x2ed0#64) (n := 32) rfl (by sep_cancel; exact AtomSep.Entails.rfl) <|
+    reaches_demote_ptsTo (addr := sp + 0x1250#64) (bs := z ++ ctBs) (n := 0x460) hzct_len (by sep_cancel; exact AtomSep.Entails.rfl) <|
+    reaches_demote_ptsTo (addr := sp + 0x16b0#64) (n := 32) (shake256List_length 32 _) (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   have hsp9 := hcs9.sp_eq.trans hsp8; have hx19_9 := hcs9.x19_eq.trans ((by rw [hrb8] : rb8.x19 = rb7.x19).trans hx19_7)
   have hx20_9 : rb9.x20 = sp + 0x2ed0#64 := hcs9.x20_eq.trans (by rw [hrb8])
   have hp9 := preserve22_29_trans hp7 (preserve22_29_trans (preserve22_29_of_eq (a := rb7) hrb8 ⟨rfl, rfl, rfl, rfl, rfl, rfl, hx29_7.symm⟩) (preserve22_29_of_cs hcs9))
   refine enter_seg (seg := segTHatInit) (start := 0x3c4c) (len := 0x20) rfl (by decide) (by decide) (by decide) (by decide)
     (R := regsOwn rb9 ∗ ptsToUninit (sp + 0xf0#64) 8 ∗ (ptsToUninit (sp + 0x46d0#64) 16 ∗ ptsToUninit (sp + 0x46e0#64) 16) ∗ _)
-    (by rw [uninit_split_at sp 0x46d0 16 16]; sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by rw [uninit_split_at sp 0x46d0 16 16]; sep_cancel; exact AtomSep.Entails.rfl) ?_
   intro plTI hplTI; conv in regsOwn rb9 => rw [show rb9 = { rb9 with sp := sp, x20 := sp + 0x2ed0#64 } by cases rb9; dsimp only at hsp9 hx20_9; subst hsp9 hx20_9; rfl]
   sym_kyber_seg segTHatInit lTI rTI aTI to 0x20; apply bind_regs; intro rb10 hrb10
   have hm46d0 := merge_pair128_eq sp 0x46d0 0x46e0 (w0 := 0#128) (w1 := 0#128) (bs := List.replicate 32 0#8) (by decide)
@@ -521,12 +521,12 @@ private theorem step_hashes_and_init {onExit : ProcessOutcome → Prop} {pl : Li
     rw [← uninit_split_at sp 0x2ef0 0x440 0x13a0, ← uninit_split_at sp 0x2ed0 32 0x17e0, uninit_split_at sp 0x2ed0 0x200 0x1600]
   have hsp10 : rb10.sp = sp := (by rw [hrb10]); have hx0_10 : rb10.x0 = sp + 0x30d0#64 := (by rw [hrb10]); have hx2_10 : rb10.x2.toNat = 0x1600 := by rw [hrb10]; rfl
   refine exit_seg hplTI (endOff := 0x3c6c) rfl
-    (by sep_rw [hm46d0]; sep_rw [h2ed0_30d0]; rw [hsp10, hx0_10, hx2_10]; sep_cancel; exact Carbon.Entails.rfl) <|
+    (by sep_rw [hm46d0]; sep_rw [h2ed0_30d0]; rw [hsp10, hx0_10, hx2_10]; sep_cancel; exact AtomSep.Entails.rfl) <|
     step_decaps_memset_uninit hpl (off := 0x3c6c) (nextOff := 0x3c70) (rb := rb10) (cap := cap) (hrel := rfl)
       (hw := hw_call_at (s4 := kyber_slice_bytes% decapsulateNeonAtom 0x3c6c 4) rfl)
       (hsp := by rw [hsp10]; exact hsp_al) (hdst_bnd := by rw [hx0_10, hx2_10]; exact sp_off_bound hbnd 0x30d0 0x1600 (by decide)) (hcont := fun rb11 hcs11 _ => ?_)
   rw [hsp10, hx0_10, hx2_10]
-  refine reaches_demote_ptsTo (addr := sp + 0x30d0#64) (n := 0x1600) List.length_replicate (by sep_cancel; exact Carbon.Entails.rfl) <|
+  refine reaches_demote_ptsTo (addr := sp + 0x30d0#64) (n := 0x1600) List.length_replicate (by sep_cancel; exact AtomSep.Entails.rfl) <|
     reaches_frame (hcont rb11 (hcs11.sp_eq.trans hsp10)
       (hcs11.x19_eq.trans ((by rw [hrb10] : rb10.x19 = rb9.x19).trans hx19_9))
       (preserve22_29_trans hp9 (preserve22_29_trans (preserve22_29_of_eq hrb10) (preserve22_29_of_cs hcs11))))
@@ -539,9 +539,9 @@ attribute [local irreducible] Decaps768Defs.uninitSlots poly16ToBytes
 private theorem reaches_reclaim_zero32 {onExit : ProcessOutcome → Prop} {pc sp : BitVec 64}
     {P R : SepProp} {post : BitVec 64 → SepProp} (hperm : P ⊢ zeroSlots16 sp 0x16b0 32 ∗ R)
     (hcont : Reaches onExit pc (ptsToUninit (sp + 0x16b0#64) 512 ∗ R) post) : Reaches onExit pc P post := by
-  refine Carbon.Reaches.bupd_left (Q := Decaps768Defs.uninitSlots sp 0x16b0 16 32 ∗ R)
-    (Entails.trans hperm (Entails.trans (Carbon.sepConj_mono_left R (zeroSlots16_to_uninitSlots sp 0x16b0 32))
-      (Carbon.bupd_frame_r _ R))) ?_
+  refine AtomSep.Reaches.bupd_left (Q := Decaps768Defs.uninitSlots sp 0x16b0 16 32 ∗ R)
+    (Entails.trans hperm (Entails.trans (AtomSep.sepConj_mono_left R (zeroSlots16_to_uninitSlots sp 0x16b0 32))
+      (AtomSep.bupd_frame_r _ R))) ?_
   rwa [← Decaps768Defs.ptsToUninit_eq_uninitSlots sp 0x16b0 16 32 (by decide)]
 
 private def segTHatPre0 : CodeAtom := subAtom 448 (kyber_slice_bytes% decapsulateNeonAtom 0x3c70 0xa4) private def segTHatPost0 : CodeAtom := subAtom 449 (kyber_slice_bytes% decapsulateNeonAtom 0x3d74 0x1c)
@@ -581,98 +581,98 @@ private theorem step_unpack_tHat {onExit : ProcessOutcome → Prop} {pl : LinkPl
   have hu16b0 := ptsToUninit_eq_uninitSlots sp 0x16b0 16 32 (by decide)
   refine enter_seg (seg := segTHatPre0) (start := 0x3c70) (len := 0xa4) rfl (by decide) (by decide) (by decide) (by decide)
     (R := regsOwn rb ∗ ptsTo (sp + 0x830#64) .full (leBytes128 0x0b0a0a09080707060504040302010100#128) ∗ uninitSlots sp 0x16b0 16 32 ∗ _)
-    (by rw [hu16b0]; sep_cancel; exact Carbon.Entails.rfl) ?_
-  intro plP0 hplP0; simp only [uninitSlots, Nat.reduceAdd, Carbon.sepConj_emp]
+    (by rw [hu16b0]; sep_cancel; exact AtomSep.Entails.rfl) ?_
+  intro plP0 hplP0; simp only [uninitSlots, Nat.reduceAdd, AtomSep.sepConj_emp]
   conv in regsOwn rb => rw [show rb = { rb with sp := sp, x19 := sp + 0x16b0#64, x23 := dkPtr + 0x180#64 } by cases rb; dsimp only at hsp hx19 hx23; subst hsp hx19 hx23; rfl]
   sym_kyber_seg segTHatPre0 lP0 rP0 aP0 to 0xa4; apply bind_regs; intro rb1 hrb1
   refine exit_seg hplP0 (endOff := 0x3d14) rfl (Entails.refl _) <| reaches_reclaim_zero32 (sp := sp)
-    (by dsimp only [zeroSlots16]; simp only [Nat.reduceAdd, Carbon.sepConj_emp]; sep_cancel; exact Carbon.Entails.rfl) <|
+    (by dsimp only [zeroSlots16]; simp only [Nat.reduceAdd, AtomSep.sepConj_emp]; sep_cancel; exact AtomSep.Entails.rfl) <|
     reaches_frame (step_tHat_loop0 (rb := rb1) (srcPtr := dkPtr + 0x480#64) (dstPtr := sp + 0x16b0#64) (dq := dqDk) (bs := (dkBs.drop 1152).take 384) (by simp [hdk])
       (by rw [hrb1]) (by rw [hrb1]) (by rw [hrb1]; simp only [BitVec.add_assoc]; rfl)
       (by rw [hrb1]; exact tHat_mask_eq) (by rw [hrb1]; exact tHat_dupq_eq) (by rw [hrb1]) fun tHat0 rb2 ht0B ht0R hsp2 _ hpres2 => ?_)
-    (by sep_cancel; exact Carbon.Entails.rfl)
+    (by sep_cancel; exact AtomSep.Entails.rfl)
   have hsp2' : rb2.sp = sp := hsp2.trans (by rw [hrb1])
   have hx20_2 : rb2.x20 = dkPtr + 0x600#64 := hpres2.1.trans (by rw [hrb1])
   have hp2 := preserve22_29_trans (preserve22_29_of_eq (a := rb) hrb1 ⟨rfl, hx23.symm, rfl, rfl, rfl, rfl, rfl⟩)
     ⟨hpres2.2.2.1, hpres2.2.2.2.1, hpres2.2.2.2.2.2.1, hpres2.2.2.2.2.2.2.1, hpres2.2.2.2.2.2.2.2.1, hpres2.2.2.2.2.2.2.2.2.1, hpres2.2.2.2.2.2.2.2.2.2⟩
   refine enter_seg (seg := segTHatPost0) (start := 0x3d74) (len := 0x1c) rfl (by decide) (by decide) (by decide) (by decide)
-    (R := regsOwn rb2 ∗ _) (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (R := regsOwn rb2 ∗ _) (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   intro plQ0 hplQ0; conv in regsOwn rb2 => rw [show rb2 = { rb2 with sp := sp } by cases rb2; dsimp only at hsp2'; subst hsp2'; rfl]
   sym_kyber_seg segTHatPost0 lQ0 rQ0 aQ0 to 0x1c; apply bind_regs; intro rb3 hrb3
   have hsp3 : rb3.sp = sp := (by rw [hrb3]); have hx0_3 : rb3.x0 = sp + 0x2ed0#64 := by rw [hrb3]
   have hx1_3 : rb3.x1 = sp + 0x16b0#64 := (by rw [hrb3]); have hx2_3 : rb3.x2.toNat = 512 := by rw [hrb3]; rfl
-  refine exit_seg hplQ0 (endOff := 0x3d90) rfl (by rw [hsp3, hx0_3, hx1_3, hx2_3]; sep_cancel; exact Carbon.Entails.rfl) <|
+  refine exit_seg hplQ0 (endOff := 0x3d90) rfl (by rw [hsp3, hx0_3, hx1_3, hx2_3]; sep_cancel; exact AtomSep.Entails.rfl) <|
     step_decaps_memcpy_uninit hpl .full (poly16ToBytes tHat0) (off := 0x3d90) (nextOff := 0x3d94) (rb := rb3) (cap := cap) (hrel := rfl)
       (hw := hw_call_at (s4 := kyber_slice_bytes% decapsulateNeonAtom 0x3d90 4) rfl) (hsp := by rw [hsp3]; exact hsp_al)
       (hlen := by rw [hx2_3]; exact poly16ToBytes_length tHat0) (hdst_bnd := by rw [hx0_3, hx2_3]; exact sp_off_bound hbnd 0x2ed0 512 (by decide))
       (hsrc_bnd := by rw [hx1_3, hx2_3]; exact sp_off_bound hbnd 0x16b0 512 (by decide)) (hcont := fun rb4 hcs4 _ => ?_)
   rw [hsp3, hx0_3, hx1_3]
-  refine reaches_demote_ptsTo (addr := sp + 0x16b0#64) (n := 512) (poly16ToBytes_length tHat0) (by sep_cancel; exact Carbon.Entails.rfl) ?_
+  refine reaches_demote_ptsTo (addr := sp + 0x16b0#64) (n := 512) (poly16ToBytes_length tHat0) (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   have hsp4 := hcs4.sp_eq.trans hsp3; have hx20_4 := hcs4.x20_eq.trans ((by rw [hrb3] : rb3.x20 = rb2.x20).trans hx20_2)
   have hx21_4 : rb4.x21 = sp + 0x16b0#64 := hcs4.x21_eq.trans (by rw [hrb3])
   have hp4 := preserve22_29_trans hp2 (preserve22_29_trans (preserve22_29_of_eq hrb3) (preserve22_29_of_cs hcs4))
   have hx23_4 := hp4.2.1.trans hx23
   refine enter_seg (seg := segTHatPre1) (start := 0x3d94) (len := 0x9c) rfl (by decide) (by decide) (by decide) (by decide)
     (R := regsOwn rb4 ∗ ptsTo (sp + 0x830#64) .full (leBytes128 0x0b0a0a09080707060504040302010100#128) ∗ uninitSlots sp 0x16b0 16 32 ∗ _)
-    (by rw [hu16b0]; sep_cancel; exact Carbon.Entails.rfl) ?_
-  intro plP1 hplP1; simp only [uninitSlots, Nat.reduceAdd, Carbon.sepConj_emp]
+    (by rw [hu16b0]; sep_cancel; exact AtomSep.Entails.rfl) ?_
+  intro plP1 hplP1; simp only [uninitSlots, Nat.reduceAdd, AtomSep.sepConj_emp]
   conv in regsOwn rb4 => rw [show rb4 = { rb4 with sp := sp, x20 := dkPtr + 0x600#64, x21 := sp + 0x16b0#64, x23 := dkPtr + 0x180#64 } by cases rb4; dsimp only at hsp4 hx20_4 hx21_4 hx23_4; subst hsp4 hx20_4 hx21_4 hx23_4; rfl]
   sym_kyber_seg segTHatPre1 lP1 rP1 aP1 to 0x9c; apply bind_regs; intro rb5 hrb5
   refine exit_seg hplP1 (endOff := 0x3e30) rfl (Entails.refl _) <| reaches_reclaim_zero32 (sp := sp)
-    (by dsimp only [zeroSlots16]; simp only [Nat.reduceAdd, Carbon.sepConj_emp]; sep_cancel; exact Carbon.Entails.rfl) <|
+    (by dsimp only [zeroSlots16]; simp only [Nat.reduceAdd, AtomSep.sepConj_emp]; sep_cancel; exact AtomSep.Entails.rfl) <|
     reaches_frame (step_tHat_loop1 (rb := rb5) (srcPtr := dkPtr + 0x600#64) (dstPtr := sp + 0x16b0#64) (dq := dqDk) (bs := (dkBs.drop 1536).take 384) (by simp [hdk])
       (by rw [hrb5]) (by rw [hrb5]) (by rw [hrb5]) (by rw [hrb5]; exact tHat_dupq_eq) (by rw [hrb5]; exact tHat_mask_eq) (by rw [hrb5])
       fun tHat1 rb6 ht1B ht1R hsp6 hx19_6 _ hpres6 => ?_)
-    (by sep_cancel; exact Carbon.Entails.rfl)
+    (by sep_cancel; exact AtomSep.Entails.rfl)
   have hsp6' : rb6.sp = sp := hsp6.trans (by rw [hrb5])
   have hx19_6' : rb6.x19 = dkPtr + 0x780#64 := hx19_6.trans (by rw [hrb5])
   have hp6 := preserve22_29_trans hp4 (preserve22_29_trans (preserve22_29_of_eq (a := rb4) hrb5 ⟨rfl, hx23_4.symm, rfl, rfl, rfl, rfl, rfl⟩)
     ⟨hpres6.1, hpres6.2.1, hpres6.2.2.2.1, hpres6.2.2.2.2.1, hpres6.2.2.2.2.2.1, hpres6.2.2.2.2.2.2.1, hpres6.2.2.2.2.2.2.2⟩)
   refine enter_seg (seg := segTHatPost1) (start := 0x3e90) (len := 0x20) rfl (by decide) (by decide) (by decide) (by decide)
-    (R := regsOwn rb6 ∗ _) (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (R := regsOwn rb6 ∗ _) (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   intro plQ1 hplQ1; conv in regsOwn rb6 => rw [show rb6 = { rb6 with sp := sp } by cases rb6; dsimp only at hsp6'; subst hsp6'; rfl]
   sym_kyber_seg segTHatPost1 lQ1 rQ1 aQ1 to 0x20; apply bind_regs; intro rb7 hrb7
   have hsp7 : rb7.sp = sp := (by rw [hrb7]); have hx0_7 : rb7.x0 = sp + 0x30d0#64 := by rw [hrb7]
   have hx1_7 : rb7.x1 = sp + 0x16b0#64 := (by rw [hrb7]); have hx2_7 : rb7.x2.toNat = 512 := by rw [hrb7]; rfl
-  refine exit_seg hplQ1 (endOff := 0x3eb0) rfl (by rw [hsp7, hx0_7, hx1_7, hx2_7]; sep_cancel; exact Carbon.Entails.rfl) <|
+  refine exit_seg hplQ1 (endOff := 0x3eb0) rfl (by rw [hsp7, hx0_7, hx1_7, hx2_7]; sep_cancel; exact AtomSep.Entails.rfl) <|
     step_decaps_memcpy_uninit hpl .full (poly16ToBytes tHat1) (off := 0x3eb0) (nextOff := 0x3eb4) (rb := rb7) (cap := cap) (hrel := rfl)
       (hw := hw_call_at (s4 := kyber_slice_bytes% decapsulateNeonAtom 0x3eb0 4) rfl) (hsp := by rw [hsp7]; exact hsp_al)
       (hlen := by rw [hx2_7]; exact poly16ToBytes_length tHat1) (hdst_bnd := by rw [hx0_7, hx2_7]; exact sp_off_bound hbnd 0x30d0 512 (by decide))
       (hsrc_bnd := by rw [hx1_7, hx2_7]; exact sp_off_bound hbnd 0x16b0 512 (by decide)) (hcont := fun rb8 hcs8 _ => ?_)
   rw [hsp7, hx0_7, hx1_7]
-  refine reaches_demote_ptsTo (addr := sp + 0x16b0#64) (n := 512) (poly16ToBytes_length tHat1) (by sep_cancel; exact Carbon.Entails.rfl) ?_
+  refine reaches_demote_ptsTo (addr := sp + 0x16b0#64) (n := 512) (poly16ToBytes_length tHat1) (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   have hsp8 := hcs8.sp_eq.trans hsp7; have hx19_8 := hcs8.x19_eq.trans ((by rw [hrb7] : rb7.x19 = rb6.x19).trans hx19_6')
   have hx20_8 : rb8.x20 = sp + 0x16b0#64 := hcs8.x20_eq.trans (by rw [hrb7])
   have hp8 := preserve22_29_trans hp6 (preserve22_29_trans (preserve22_29_of_eq hrb7) (preserve22_29_of_cs hcs8))
   refine enter_seg (seg := segTHatPre2) (start := 0x3eb4) (len := 0x98) rfl (by decide) (by decide) (by decide) (by decide)
     (R := regsOwn rb8 ∗ ptsTo (sp + 0x830#64) .full (leBytes128 0x0b0a0a09080707060504040302010100#128) ∗ uninitSlots sp 0x16b0 16 32 ∗ _)
-    (by rw [hu16b0]; sep_cancel; exact Carbon.Entails.rfl) ?_
-  intro plP2 hplP2; simp only [uninitSlots, Nat.reduceAdd, Carbon.sepConj_emp]
+    (by rw [hu16b0]; sep_cancel; exact AtomSep.Entails.rfl) ?_
+  intro plP2 hplP2; simp only [uninitSlots, Nat.reduceAdd, AtomSep.sepConj_emp]
   conv in regsOwn rb8 => rw [show rb8 = { rb8 with sp := sp, x19 := dkPtr + 0x780#64, x20 := sp + 0x16b0#64 } by cases rb8; dsimp only at hsp8 hx19_8 hx20_8; subst hsp8 hx19_8 hx20_8; rfl]
   sym_kyber_seg segTHatPre2 lP2 rP2 aP2 to 0x98; apply bind_regs; intro rb9 hrb9
   refine exit_seg hplP2 (endOff := 0x3f4c) rfl (Entails.refl _) <|
-    reaches_demote_ptsTo (addr := sp + 0x830#64) (n := 16) (Carbon.Pure.leBytes128_length _) (by sep_cancel; exact Carbon.Entails.rfl) <|
-    reaches_reclaim_zero32 (sp := sp) (by dsimp only [zeroSlots16]; simp only [Nat.reduceAdd, Carbon.sepConj_emp]; sep_cancel; exact Carbon.Entails.rfl) <|
+    reaches_demote_ptsTo (addr := sp + 0x830#64) (n := 16) (AtomSep.Pure.leBytes128_length _) (by sep_cancel; exact AtomSep.Entails.rfl) <|
+    reaches_reclaim_zero32 (sp := sp) (by dsimp only [zeroSlots16]; simp only [Nat.reduceAdd, AtomSep.sepConj_emp]; sep_cancel; exact AtomSep.Entails.rfl) <|
     reaches_frame (step_tHat_loop2 (rb := rb9) (srcPtr := dkPtr + 0x780#64) (dstPtr := sp + 0x16b0#64) (dq := dqDk) (bs := (dkBs.drop 1920).take 384) (by simp [hdk])
       (by rw [hrb9]) (by rw [hrb9]) (by rw [hrb9]) (by rw [hrb9]; exact tHat_dupq_eq) (by rw [hrb9]; exact tHat_mask_eq) (by rw [hrb9])
       fun tHat2 rb10 ht2B ht2R hsp10 _ hpres10 => ?_)
-    (by sep_cancel; exact Carbon.Entails.rfl)
+    (by sep_cancel; exact AtomSep.Entails.rfl)
   have hsp10' : rb10.sp = sp := hsp10.trans (by rw [hrb9])
   have hp10 := preserve22_29_trans hp8 (preserve22_29_trans (preserve22_29_of_eq hrb9)
     ⟨hpres10.2.1, hpres10.2.2.1, hpres10.2.2.2.2.1, hpres10.2.2.2.2.2.1, hpres10.2.2.2.2.2.2.1, hpres10.2.2.2.2.2.2.2.1, hpres10.2.2.2.2.2.2.2.2⟩)
   refine enter_seg (seg := segTHatPost2) (start := 0x3fac) (len := 0x20) rfl (by decide) (by decide) (by decide) (by decide)
-    (R := regsOwn rb10 ∗ _) (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (R := regsOwn rb10 ∗ _) (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   intro plQ2 hplQ2; conv in regsOwn rb10 => rw [show rb10 = { rb10 with sp := sp } by cases rb10; dsimp only at hsp10'; subst hsp10'; rfl]
   sym_kyber_seg segTHatPost2 lQ2 rQ2 aQ2 to 0x20; apply bind_regs; intro rb11 hrb11
   have hsp11 : rb11.sp = sp := (by rw [hrb11]); have hx0_11 : rb11.x0 = sp + 0x32d0#64 := by rw [hrb11]
   have hx1_11 : rb11.x1 = sp + 0x16b0#64 := (by rw [hrb11]); have hx2_11 : rb11.x2.toNat = 512 := by rw [hrb11]; rfl
-  refine exit_seg hplQ2 (endOff := 0x3fcc) rfl (by rw [hsp11, hx0_11, hx1_11, hx2_11]; sep_cancel; exact Carbon.Entails.rfl) <|
+  refine exit_seg hplQ2 (endOff := 0x3fcc) rfl (by rw [hsp11, hx0_11, hx1_11, hx2_11]; sep_cancel; exact AtomSep.Entails.rfl) <|
     step_decaps_memcpy_uninit hpl .full (poly16ToBytes tHat2) (off := 0x3fcc) (nextOff := 0x3fd0) (rb := rb11) (cap := cap) (hrel := rfl)
       (hw := hw_call_at (s4 := kyber_slice_bytes% decapsulateNeonAtom 0x3fcc 4) rfl) (hsp := by rw [hsp11]; exact hsp_al)
       (hlen := by rw [hx2_11]; exact poly16ToBytes_length tHat2) (hdst_bnd := by rw [hx0_11, hx2_11]; exact sp_off_bound hbnd 0x32d0 512 (by decide))
       (hsrc_bnd := by rw [hx1_11, hx2_11]; exact sp_off_bound hbnd 0x16b0 512 (by decide)) (hcont := fun rbOut hcsOut _ => ?_)
   rw [hsp11, hx0_11, hx1_11]
-  refine reaches_demote_ptsTo (addr := sp + 0x16b0#64) (n := 512) (poly16ToBytes_length tHat2) (by sep_cancel; exact Carbon.Entails.rfl) ?_
+  refine reaches_demote_ptsTo (addr := sp + 0x16b0#64) (n := 512) (poly16ToBytes_length tHat2) (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   have hm_tHat :
       (ptsTo (sp + 0x2ed0#64) .full (poly16ToBytes tHat0) ∗ ptsTo (sp + 0x30d0#64) .full (poly16ToBytes tHat1) ∗
        ptsTo (sp + 0x32d0#64) .full (poly16ToBytes tHat2)) =
@@ -748,19 +748,19 @@ theorem step_cpaDec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         ptsTo (sp + 0x4b60#64) .full (poly16ToBytes vPoly) ∗ ptsToUninit (sp + 0x4d60#64) 0xaa0 ∗
         ptsTo (sp + 0x5800#64) .full (poly16ToBytes s0) ∗ ptsTo (sp + 0x5a00#64) .full (poly16ToBytes s1) ∗
         ptsTo (sp + 0x5c00#64) .full (poly16ToBytes s2) ∗ ptsToUninit (sp + 0x5e00#64) 0x6c0 ∗ R) post := by
-  rw [Carbon.ptsToUninit_add (addr := sp) (m := 8) (n := 0x80) (by decide), uninit_split_at sp 0x90 16 0x58,
+  rw [AtomSep.ptsToUninit_add (addr := sp) (m := 8) (n := 0x80) (by decide), uninit_split_at sp 0x90 16 0x58,
       uninit_split_at sp 0xa0 16 0x48, uninit_split_at sp 0xb0 0x40 8, uninit_split_at sp 0x840 0x40 0x510,
       uninit_split_at sp 0x880 208 0x440, uninit_split_at sp 0x1cb0 0x1220 0x1c90, uninit_split_at sp 0x2ed0 512 0x1a90,
       uninit_split_at sp 0x4d60 0x400 0x6a0, uninit_split_at sp 0x5160 512 0x4a0, uninit_split_at sp 0x5e00 0x690 0x30, uninit_split_at sp 0x6490 32 0x10]
   simp only [Nat.reduceAdd]
   refine reaches_frame (step_cpaDec_mPrime hpl rb1 (sp := sp) (x23Val := dkPtr + 0x180#64) (cap := cap) s0 s1 s2 u0 u1 u2 vPoly
       hct1 hct2 hrbSp hsp_al hbnd hs0_b hs0_r hs1_b hs1_r hs2_b hs2_r hu0_b hu0_r hu1_b hu1_r hu2_b hu2_r hv_b hv_r
-      fun rbMp hm_len hspMp _ _ hpresMp => ?_) (by sep_cancel; exact Carbon.Entails.rfl)
-  refine reaches_demote_ptsTo (addr := sp + 0x810#64) (n := 8) (Carbon.Pure.leBytes64_length _) (by sep_cancel; exact Carbon.Entails.rfl) <|
-    demote_poly (a := sp + 0x16b0#64) (by sep_cancel; exact Carbon.Entails.rfl) <| demote_poly (a := sp + 0x18b0#64) (by sep_cancel; exact Carbon.Entails.rfl) <|
-    demote_poly (a := sp + 0x1ab0#64) (by sep_cancel; exact Carbon.Entails.rfl) <| demote_poly (a := sp + 0x4b60#64) (by sep_cancel; exact Carbon.Entails.rfl) <|
-    demote_poly (a := sp + 0x5800#64) (by sep_cancel; exact Carbon.Entails.rfl) <| demote_poly (a := sp + 0x5a00#64) (by sep_cancel; exact Carbon.Entails.rfl) <|
-    demote_poly (a := sp + 0x5c00#64) (by sep_cancel; exact Carbon.Entails.rfl) ?_
+      fun rbMp hm_len hspMp _ _ hpresMp => ?_) (by sep_cancel; exact AtomSep.Entails.rfl)
+  refine reaches_demote_ptsTo (addr := sp + 0x810#64) (n := 8) (AtomSep.Pure.leBytes64_length _) (by sep_cancel; exact AtomSep.Entails.rfl) <|
+    demote_poly (a := sp + 0x16b0#64) (by sep_cancel; exact AtomSep.Entails.rfl) <| demote_poly (a := sp + 0x18b0#64) (by sep_cancel; exact AtomSep.Entails.rfl) <|
+    demote_poly (a := sp + 0x1ab0#64) (by sep_cancel; exact AtomSep.Entails.rfl) <| demote_poly (a := sp + 0x4b60#64) (by sep_cancel; exact AtomSep.Entails.rfl) <|
+    demote_poly (a := sp + 0x5800#64) (by sep_cancel; exact AtomSep.Entails.rfl) <| demote_poly (a := sp + 0x5a00#64) (by sep_cancel; exact AtomSep.Entails.rfl) <|
+    demote_poly (a := sp + 0x5c00#64) (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   have hm16b0_pre : (ptsToUninit (sp + 0x16b0#64) 512 ∗ ptsToUninit (sp + 0x18b0#64) 512 ∗ ptsToUninit (sp + 0x1ab0#64) 512 ∗ ptsToUninit (sp + 0x1cb0#64) 0x1220) =
       (ptsToUninit (sp + 0x16b0#64) 64 ∗ ptsToUninit (sp + 0x16f0#64) 0x17e0) := by
     rw [← uninit_split_at sp 0x1ab0 512 0x1220, ← uninit_split_at sp 0x18b0 512 0x1420, ← uninit_split_at sp 0x16b0 512 0x1620, uninit_split_at sp 0x16b0 64 0x17e0]
@@ -771,12 +771,12 @@ theorem step_cpaDec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   refine reaches_frame (step_hashes_and_init hpl hk (dqDk := dqDk) (h := (dkBs.drop 2336).take 32) (z := (dkBs.drop 2368).take 32)
       (ctBs := ct1Bs ++ ct2Bs) (sp := sp) (dkPtr := dkPtr) (cap := cap) hcap hsp_al hbnd hm_len (by simp [hdk]) (by simp [hdk])
       (by rw [List.length_append, hct1, hct2]) hspMp (hpresMp.2.2.2.2.2.2.2.2.trans hx29) fun rbH hspH hx19H hpH => ?_)
-    (by sep_rw [hm16b0_pre]; sep_rw [hm2ed0_pre]; rw [uninit_split_at sp 0x5800 32 480]; simp only [Nat.reduceAdd]; sep_cancel; exact Carbon.Entails.rfl)
+    (by sep_rw [hm16b0_pre]; sep_rw [hm2ed0_pre]; rw [uninit_split_at sp 0x5800 32 480]; simp only [Nat.reduceAdd]; sep_cancel; exact AtomSep.Entails.rfl)
   have hm16b0_t : (ptsToUninit (sp + 0x16b0#64) 64 ∗ ptsToUninit (sp + 0x16f0#64) 0x17e0) = (ptsToUninit (sp + 0x16b0#64) 512 ∗ ptsToUninit (sp + 0x18b0#64) 0x1620) := by
     rw [← uninit_split_at sp 0x16b0 64 0x17e0, uninit_split_at sp 0x16b0 512 0x1620]
   refine reaches_frame (step_unpack_tHat hpl (dqDk := dqDk) (sp := sp) (dkPtr := dkPtr) (cap := cap) hdk hsp_al hbnd hspH hx19H (hpH.2.1.trans hpresMp.2.2.1)
       fun tHat0 tHat1 tHat2 rb2 ht0B ht0R ht1B ht1R ht2B ht2R hsp2 hx24_2 hp2 => ?_)
-    (by sep_rw [hm16b0_t]; rw [uninit_split_at sp 0x2ed0 1536 0x1200]; simp only [Nat.reduceAdd]; sep_cancel; exact Carbon.Entails.rfl)
+    (by sep_rw [hm16b0_t]; rw [uninit_split_at sp 0x2ed0 1536 0x1200]; simp only [Nat.reduceAdd]; sep_cancel; exact AtomSep.Entails.rfl)
   have hpTot := preserve22_29_trans hpH hp2
   have hm7f0 : (ptsToUninit (sp + 0x7f0#64) 8 ∗ ptsToUninit (sp + 0x7f8#64) 8 ∗ ptsToUninit (sp + 0x800#64) 8 ∗
       ptsToUninit (sp + 0x808#64) 8 ∗ ptsToUninit (sp + 0x810#64) 8 ∗ ptsToUninit (sp + 0x818#64) 8) = ptsToUninit (sp + 0x7f0#64) 0x30 := by

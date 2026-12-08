@@ -36,7 +36,7 @@ set_option autoImplicit false
 
 namespace VDec.Lift
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR
 
 /-! ## 1. Pure SIMD Equivalence Bridges (`evalDup8b`, `evalUmaxv8b`, `evalSimdMoviImm?`) -/
 
@@ -2511,7 +2511,7 @@ theorem liftFnInst_simdTbl_sound {onExit : ProcessOutcome → Prop} {pl : LinkPl
       (∀ (vmVal vdVal : BitVec 128),
         evalPureOp callees.symAddr (allocaBaseOf lay rb0.sp) (.simdTbl q len' isTbx)
           (if isTbx then tblVals ++ [.v128 vmVal, .v128 vdVal] else tblVals ++ [.v128 vmVal]) =
-        .v128 (Carbon.evalSimdTblVal q len' isTbx
+        .v128 (AtomSep.evalSimdTblVal q len' isTbx
           (rb.readVReg128 rn)
           (if len' == 0#2 then 0#128 else rb.readVReg128 (rn + 1#5))
           (if len' == 2#2 || len' == 3#2 then rb.readVReg128 (rn + 2#5) else 0#128)
@@ -2558,7 +2558,7 @@ theorem liftFnInst_simdTbl_sound {onExit : ProcessOutcome → Prop} {pl : LinkPl
         have hres := hvrval1 _ hmap hlt_all
         have hres' := hres.trans (by simpa only [Bool.false_eq_true, ↓reduceIte] using heq_op (rb.readVReg128 rm) 0#128)
         have hrel' := fnWriteVreg_stateRel
-          (val := Carbon.evalSimdTblVal q len' false
+          (val := AtomSep.evalSimdTblVal q len' false
             (rb.readVReg128 rn)
             (if len' == 0#2 then 0#128 else rb.readVReg128 (rn + 1#5))
             (if len' == 2#2 || len' == 3#2 then rb.readVReg128 (rn + 2#5) else 0#128)
@@ -2597,7 +2597,7 @@ theorem liftFnInst_simdTbl_sound {onExit : ProcessOutcome → Prop} {pl : LinkPl
           have hres := hvrval1 _ hmap hlt_all
           have hres' := hres.trans (by simpa only [↓reduceIte] using heq_op (rb.readVReg128 rm) (rb.readVReg128 rd))
           have hrel' := fnWriteVreg_stateRel
-            (val := Carbon.evalSimdTblVal q len' true
+            (val := AtomSep.evalSimdTblVal q len' true
               (rb.readVReg128 rn)
               (if len' == 0#2 then 0#128 else rb.readVReg128 (rn + 1#5))
               (if len' == 2#2 || len' == 3#2 then rb.readVReg128 (rn + 2#5) else 0#128)

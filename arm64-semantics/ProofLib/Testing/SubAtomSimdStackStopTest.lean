@@ -20,7 +20,7 @@ Covers positive theorems and negative (`#guard_msgs`) regression checks for:
 2. AdvSIMD `EvalPure` + `SimdEval` + `sym_steps` stepping across `XTN`, `SHRN`, `USRA`, `SSHR`,
    `SQDMULH`, and `BIT`.
 3. `sym_stack_free` auto-degradation across partial stack writes, `ptsToUninit addr 0`,
-   `Carbon.Pure.writeSlice`, local `bupd` hypotheses (`P ⊢ |==> ptsToUninit addr len`), and
+   `AtomSep.Pure.writeSlice`, local `bupd` hypotheses (`P ⊢ |==> ptsToUninit addr len`), and
    `@[expose]` saved-register frame bundles, plus rejection of incomplete frames.
 4. `slice_atom_bytes%` compile-time byte slicing over `abbrev` `CodeAtom`, `ObjDataAtom`, and
    `List (BitVec 8)` definitions, plus fail-closed out-of-bounds rejection.
@@ -32,9 +32,9 @@ public section
 
 set_option autoImplicit false
 
-namespace Carbon.Testing.SubAtomSimdStackStop
+namespace AtomSep.Testing.SubAtomSimdStackStop
 
-open Arm64 Arm64.Obj Arm64.Process Carbon Carbon.ObjLink Carbon.ABI.Rust
+open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.ObjLink AtomSep.ABI.Rust
 
 @[expose] def wordsToBytes (ws : List (BitVec 32)) : List (BitVec 8) :=
   ws.flatMap Arm64.leBytes32
@@ -205,7 +205,7 @@ theorem test_sym_stack_free_partial_and_zero_uninit
     ]
     relocs := [] }
 
-/-- Positive test (b): `Carbon.Pure.writeSlice` byte-length inference + local `bupd` degradation
+/-- Positive test (b): `AtomSep.Pure.writeSlice` byte-length inference + local `bupd` degradation
     (`hScratch : Scratch ⊢ |==> ptsToUninit ((rb0.sp - 32#64) + 16#64) 16`) inside `sym_stack_free`. -/
 theorem test_sym_stack_free_writeSlice_and_bupd
     (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (rb0 : MachineRegs)
@@ -216,7 +216,7 @@ theorem test_sym_stack_free_writeSlice_and_bupd
     Reaches onExit (pl.atomAddr widgetStack32NoopAtom.id + 4#64)
       (CodeAtomLoaded widgetStack32NoopAtom pl ∗
        regsOwn { rb0 with sp := rb0.sp - 32#64 } ∗
-       ptsTo (rb0.sp - 32#64) .full (Carbon.Pure.writeSlice bs 4 (leBytes64 v)) ∗
+       ptsTo (rb0.sp - 32#64) .full (AtomSep.Pure.writeSlice bs 4 (leBytes64 v)) ∗
        Scratch ∗
        StackBelow (rb0.sp - 32#64) 0)
       (fun pc => ⌜pc = rb0.x30⌝ ∗ regsOwn rb0 ∗ StackBelow rb0.sp 32) := by
@@ -374,4 +374,4 @@ theorem reject_code_atom_range_loaded_out_of_bounds
       post := by
   sym_step
 
-end Carbon.Testing.SubAtomSimdStackStop
+end AtomSep.Testing.SubAtomSimdStackStop

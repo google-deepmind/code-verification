@@ -95,8 +95,7 @@ open Symbolic.Proofs.Tests.CliNonvacuity.RecvNoCollision (extractMacSeed? noMemo
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionDefs (r0 S0 myGhost)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionStepsAux (trAt visAt saltsAt)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionSteps
-  (msg2Term msg2Sig
-   kemDecap_eq_fast symDec_eq_fast
+  (msg2Term msg2Sig kemDecap_eq_fast symDec_eq_fast
    ite_sessionInfo_eq_fast ite_bytes_composed_eq_fast ite_bytes_tr_eq_fast)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsAux
   (decide_bytes_composed_eq_fast decide_bytes_tr_eq_fast decide_bytes_pq_eq_fast
@@ -104,8 +103,7 @@ open Symbolic.Proofs.Tests.CliNonvacuity.SessionCollisionsAux
    pqSecretsList storedStates_trAt_10 storedSecrets_trAt_10
    whisperTrialsNoSkipped whisperTrials_trAt_10)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.Checkers
-  (noMemoCollisionHsTableBool noMemoCollisionTableBool noMacForgeryTableBool
-   noMemoCollisionBool_of_tableBool)
+  (noMemoCollisionHsTableBool noMemoCollisionTableBool noMacForgeryTableBool noMemoCollisionBool_of_tableBool)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.Cli
   (cliTable_sound gamma_comp_eq_cliGamma)
 
@@ -135,16 +133,13 @@ local macro "close_eval_table" : tactic =>
       decide_nvVec3168_self, decide_nvEk1152_self, decide_nvDk2400_self,
       decide_nvEk1152_nvDk2400, decide_nvDk2400_nvEk1152]))
 
-theorem noRecvMemo_call8 :
-    noMemoCollisionBool myInterp r0 S0 myGhost (trAt 10) (visAt 10)
-      (msg2Term ::
+theorem noRecvMemo_call8 : noMemoCollisionBool myInterp r0 S0 myGhost (trAt 10) (visAt 10) (msg2Term ::
         (whisperTrials myInterp r0 S0 myGhost (trAt 10) msg2Sig).flatMap
           (trialTerms (saltsAt 10) msg2Sig)) [] = true := by
   rw [r0_eq_comp, S0_eq_comp, myGhost_eq_comp]
   refine noMemoCollisionBool_of_tableBool cliTable_sound gamma_comp_eq_cliGamma ?_
   dsimp (config := { zeta := false }) only [noMemoCollisionTableBool]
-  simp (config := { zeta := false }) only [
-    whisperTrials_trAt_10, whisperTrialsNoSkipped, ownKeys, availableStates,
+  simp (config := { zeta := false }) only [ whisperTrials_trAt_10, whisperTrialsNoSkipped, ownKeys, availableStates,
     storedStates_trAt_10, storedSecrets_trAt_10,
     sendTerms_visAt_10, plaintextTerms_visAt_10, saltsAt_10_eq]
   close_eval_table; decide +kernel

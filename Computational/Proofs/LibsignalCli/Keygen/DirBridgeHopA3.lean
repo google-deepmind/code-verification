@@ -26,6 +26,7 @@ import Computational.Proofs.LibsignalCli.Entry.CliPqDirRoundtrip
 import Computational.Proofs.LibsignalCli.Entry.CliPqEntryBridges
 import Computational.Proofs.LibsignalCli.Entry.CliPqSessionCap
 import Computational.Proofs.LibsignalCli.Oom.Faithful
+import Computational.Proofs.SpecLemmas.Game.StatementPq
 import LibsignalBinary.Proofs.SpecLemmas.SignalSession.KeygenBundleEquiv
 
 /-!
@@ -2372,7 +2373,7 @@ private theorem kgModReceive_a3_A {S : Setup} {l : Nat}
                   (run₀ (CryptoVerification.E2E.cliPqInputs realPEParams dA s₂.bytes
                     (.recv (partyAddress Party.A.other)) [] (keyToBytes32 rc) [])) = none := by
             rw [hbytes₂, cliPqRecv_inputs_eq_a3 realPEParams dA .A rfl xA₀ gA [] rc,
-              (hSpec stA₂ hwf).2.2.2.2 [] rc (by decide) (by decide) (by decide)]
+              (hSpec stA₂ hwf).2.2.2.2.1 [] rc (by decide) (by decide) (by decide)]
             split_ifs <;> rfl
           unfold kgModRecv kgModRecvModel CryptoVerification.E2E.cliPqRecv
           rw [hc] at hdec
@@ -2494,7 +2495,7 @@ private theorem kgModReceive_a3_A {S : Setup} {l : Nat}
                     (run₀ (CryptoVerification.E2E.cliPqInputs realPEParams dA s₂.bytes
                       (.recv (partyAddress Party.A.other)) [] (keyToBytes32 rc) (tByte :: body))) = none := by
               rw [hbytes₂, cliPqRecv_inputs_eq_a3 realPEParams dA .A rfl xA₀ gA _ rc,
-                (hSpec stA₂ hwf).2.2.2.2 (tByte :: body) rc (hc ▸ hclen)
+                (hSpec stA₂ hwf).2.2.2.2.1 (tByte :: body) rc (hc ▸ hclen)
                   (by simp [htw]) (by rw [← hc]; exact hpk_ne)]
               split_ifs <;> rfl
             unfold kgModRecv kgModRecvModel CryptoVerification.E2E.cliPqRecv
@@ -2647,12 +2648,96 @@ private theorem kgModReceive_a3_B_preAccept {S : Setup} {l : Nat}
            by rw [hreg_eq, hhdr1], rfl, hwf', hg_p, hg_pend, hg_ver, hg_rem, hx_abk⟩⟩⟩⟩
   · cases hfalse
 
+private theorem kgModReceive_a3_B_malformed {S : Setup} {l : Nat}
+    {run₀ : CliRun} {X : CryptoVerification.E2E.UnreachedPqxdhPrimitives}
+    (hSpec : CliSpecPqxdh run₀ X realPEParams)
+    {bi₂ : ModelDriverInstance S l}
+    {sigs : List.Vector (BitVec 8) 64 × List.Vector (BitVec 8) 64}
+    {wm : WkgInstMeta} (hhdr1 : wm.hdr1 = shiftHdrUp bi₂.hdr)
+    {bobAcc : Bool} {s₁ : KgModPartyState} {s₂ : BinState}
+    (hInv : PartyInvB bi₂ sigs wm bobAcc s₁ s₂)
+    (c : Bytes) (hmal : CryptoVerification.E2E.bhMalformedPreKeyForBob bobAcc bi₂.hdr c = true)
+    (rc : BitVec 256) :
+    kgModReceive X realPEParams l wm.randRegIdA wm.hdr1 s₁ c rc = none ∧
+    CryptoVerification.E2E.cliPqReceive run₀ realPEParams l bi₂ sigs s₂ c rc = none := by
+  have hdec := CryptoVerification.E2E.bhMalformedPreKeyForBob_imp_decode_none hmal
+  have hmal1 : CryptoVerification.E2E.bhMalformedPreKeyForBob bobAcc wm.hdr1 c = true := by
+    rw [hhdr1]; exact hmal
+  unfold kgModReceive CryptoVerification.E2E.cliPqReceive
+  rw [cliKeygenLenOk_eq_cliPqLenOk_a3, hInv.hp₁, hInv.hp₂, hdec]
+  by_cases hlen : CryptoVerification.E2E.cliPqLenOk c = false
+  · simp [hlen]
+  · simp only [Bool.not_eq_false] at hlen
+    simp only [hlen, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    have hclen : c.length < 2 ^ 32 := by
+      unfold CryptoVerification.E2E.cliPqLenOk CryptoVerification.E2E.shortCiphertext at hlen
+      exact of_decide_eq_true ((Bool.and_eq_true _ _).mp hlen).1
+    rcases hInv.hbody with
+      ⟨hb_f, hb₁, hb₂, _, _, _, _, _, _, _, _, _⟩ |
+      ⟨hb_t, _, xB₀, gB, _, _, _, hbytes₁, hbytes₂, hwf, _, _, hg_ver, _, hx_abk⟩
+    · subst hb_f
+      set d0 := CryptoVerification.E2E.cliPqxdhDirBobBeforeAccept bi₂ sigs
+      have hdirOf : CryptoVerification.E2E.cliPqDirOf bi₂ sigs s₂ = d0 := by
+        unfold CryptoVerification.E2E.cliPqDirOf; rw [hInv.hp₂, hb₂]; rfl
+      have hwf0 := wfPq_cliPqDirB0_a3 realPEParams bi₂ sigs
+      obtain ⟨body, hc_eq, hrej⟩ :=
+        CryptoVerification.E2E.pksmRejectedAt_of_bhMalformedPreKeyForBob (st := d0) hmal
+          (fun _ => rfl) (fun h => by cases h)
+      have hblen : body.length < 2 ^ 32 := by rw [hc_eq] at hclen; simp at hclen; omega
+      have hrun₂ :
+          CryptoVerification.E2E.cliPqAfter .B
+              (run₀ (CryptoVerification.E2E.cliPqInputs realPEParams d0 []
+                (.recv (partyAddress Party.B.other)) [] (keyToBytes32 rc) c)) = none := by
+        rw [hc_eq, cliPqRecv_inputs_nil_eq_a3 realPEParams d0 .B rfl rfl _ rc,
+          (hSpec d0 hwf0).2.2.2.2.2 body rc hblen hrej]
+        split_ifs <;> rfl
+      simp only [hb₁, hb₂, List.isEmpty_nil, Bool.not_true, hmal1, hmal, ↓reduceIte, hdirOf]
+      constructor
+      · unfold kgModRecv kgModRecvModel
+        split_ifs
+        · rfl
+        · rw [hdec, hc_eq]; simp [CryptoVerification.E2E.wirePrekey, CryptoVerification.E2E.wireWhisper]
+      · unfold CryptoVerification.E2E.cliPqRecv
+        rw [hInv.hp₂, hb₂, hrun₂]; rfl
+    · subst hb_t
+      set d1 := CryptoVerification.E2E.cliPqxdhDirBobAfterAccept bi₂ sigs
+      set stB₂ : PqParty := { d1 with session := some (xB₀, gB) }
+      obtain ⟨hd1_p, _, _, _, _⟩ := cliPqDirB1_props_a3 bi₂ sigs
+      have hdirOf : CryptoVerification.E2E.cliPqDirOf bi₂ sigs s₂ = d1 := by
+        unfold CryptoVerification.E2E.cliPqDirOf
+        rw [hInv.hp₂, hbytes₂, CryptoVerification.SignalSession.encodeRecordX_isEmpty_eq_false]; rfl
+      have he₁ : s₁.bin.bytes.isEmpty = false := by
+        rw [hbytes₁, CryptoVerification.SignalSession.encodeRecordX_isEmpty_eq_false]
+      have he₂ : s₂.bytes.isEmpty = false := by
+        rw [hbytes₂, CryptoVerification.SignalSession.encodeRecordX_isEmpty_eq_false]
+      obtain ⟨body, hc_eq, hrej⟩ :=
+        CryptoVerification.E2E.pksmRejectedAt_of_bhMalformedPreKeyForBob (st := stB₂) hmal
+          (fun h => by cases h) (fun _ x g hs => by
+            rcases Option.some.inj hs with ⟨rfl, rfl⟩
+            exact ⟨hx_abk, by rw [hg_ver]; rfl⟩)
+      have hblen : body.length < 2 ^ 32 := by rw [hc_eq] at hclen; simp at hclen; omega
+      have hrun₂ :
+          CryptoVerification.E2E.cliPqAfter .B
+              (run₀ (CryptoVerification.E2E.cliPqInputs realPEParams d1 s₂.bytes
+                (.recv (partyAddress Party.B.other)) [] (keyToBytes32 rc) c)) = none := by
+        rw [hc_eq, hbytes₂, cliPqRecv_inputs_eq_a3 realPEParams d1 .B hd1_p xB₀ gB _ rc,
+          (hSpec stB₂ hwf).2.2.2.2.2 body rc hblen hrej]
+        split_ifs <;> rfl
+      simp only [he₁, he₂, Bool.not_false, hmal1, hmal, ↓reduceIte, hdirOf]
+      constructor
+      · unfold kgModRecv kgModRecvModel
+        split_ifs
+        · rfl
+        · rw [hdec, hc_eq]; simp [CryptoVerification.E2E.wirePrekey, CryptoVerification.E2E.wireWhisper]
+      · unfold CryptoVerification.E2E.cliPqRecv
+        rw [hInv.hp₂, hrun₂]; rfl
+
 private theorem kgModReceive_a3_B_postAccept_whisper {S : Setup} {l : Nat}
     {run₀ : CliRun} {X : CryptoVerification.E2E.UnreachedPqxdhPrimitives}
     (hSpec : CliSpecPqxdh run₀ X realPEParams)
     {bi₂ : ModelDriverInstance S l}
     {sigs : List.Vector (BitVec 8) 64 × List.Vector (BitVec 8) 64}
-    {wm : WkgInstMeta}
+    {wm : WkgInstMeta} (hhdr1 : wm.hdr1 = shiftHdrUp bi₂.hdr)
     {s₁ : KgModPartyState} {s₂ : BinState}
     (hInv : PartyInvB bi₂ sigs wm true s₁ s₂)
     (c : Bytes) (hdec : bhDecodePreKeyMsgE c = none) (rc : BitVec 256) :
@@ -2662,6 +2747,12 @@ private theorem kgModReceive_a3_B_postAccept_whisper {S : Setup} {l : Nat}
       kgModReceive X realPEParams l wm.randRegIdA wm.hdr1 s₁ c rc = some (s₁', t, idx, pt) ∧
       CryptoVerification.E2E.cliPqReceive run₀ realPEParams l bi₂ sigs s₂ c rc = some (s₂', t, idx, pt) ∧
       PartyInvB bi₂ sigs wm true s₁' s₂') := by
+  by_cases hmal : CryptoVerification.E2E.bhMalformedPreKeyForBob true bi₂.hdr c = true
+  · exact Or.inl (kgModReceive_a3_B_malformed hSpec hhdr1 hInv c hmal rc)
+  have hmal_f : CryptoVerification.E2E.bhMalformedPreKeyForBob true bi₂.hdr c = false :=
+    Bool.eq_false_iff.mpr hmal
+  have hmal1_f : CryptoVerification.E2E.bhMalformedPreKeyForBob true wm.hdr1 c = false := by
+    rw [hhdr1]; exact hmal_f
   rcases hInv.hbody with ⟨hfalse, _⟩ |
     ⟨_, hep_pos, xB₀, gB, hpq_p, hpq_peer, hpq_sess, hbytes₁, hbytes₂, hwf,
       hg_p, hg_pend, hg_ver, hg_rem, hx_abk⟩
@@ -2673,14 +2764,19 @@ private theorem kgModReceive_a3_B_postAccept_whisper {S : Setup} {l : Nat}
     have hdirOf : CryptoVerification.E2E.cliPqDirOf bi₂ sigs s₂ = d1 := by
       unfold CryptoVerification.E2E.cliPqDirOf
       rw [hInv.hp₂, hbytes₂, CryptoVerification.SignalSession.encodeRecordX_isEmpty_eq_false]; rfl
+    have he₁ : s₁.bin.bytes.isEmpty = false := by
+      rw [hbytes₁, CryptoVerification.SignalSession.encodeRecordX_isEmpty_eq_false]
+    have he₂ : s₂.bytes.isEmpty = false := by
+      rw [hbytes₂, CryptoVerification.SignalSession.encodeRecordX_isEmpty_eq_false]
     have hne₁ : (s₁.bin.bytes.isEmpty || s₁.bin.epochs.epoch == 0) = false := by
-      rw [hbytes₁, CryptoVerification.SignalSession.encodeRecordX_isEmpty_eq_false, hInv.hep]
+      rw [he₁, hInv.hep]
       simp [Nat.ne_of_gt hep_pos]
     have hne₂ : (s₂.bytes.isEmpty || s₂.epochs.epoch == 0) = false := by
-      rw [hbytes₂, CryptoVerification.SignalSession.encodeRecordX_isEmpty_eq_false]
+      rw [he₂]
       simp [Nat.ne_of_gt hep_pos]
     unfold kgModReceive CryptoVerification.E2E.cliPqReceive
     rw [cliKeygenLenOk_eq_cliPqLenOk_a3, hInv.hp₁, hInv.hp₂, hdec, hne₁, hne₂, hdirOf]
+    simp only [he₁, he₂, Bool.not_false, hmal1_f, hmal_f, Bool.false_eq_true, ↓reduceIte]
     by_cases hlen : CryptoVerification.E2E.cliPqLenOk c = false
     · simp [hlen]
     · simp only [Bool.not_eq_false] at hlen
@@ -2928,7 +3024,12 @@ private theorem kgModReceive_a3_B_postAccept_prekey {S : Setup} {l : Nat}
     rw [cliKeygenLenOk_eq_cliPqLenOk_a3, hlen₁, hlen₂, hInv.hp₁, hInv.hp₂, hdec, hdec₂,
       hne₁, hne₂, hdirOf]
     have htw2 : (c₂.head? == some CryptoVerification.E2E.wireWhisper) = true := rfl
-    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, hhdr_m, beq_self_eq_true, htw2]
+    have hmal2 : CryptoVerification.E2E.bhMalformedPreKeyForBob (!s₂.bytes.isEmpty) bi₂.hdr c₂ =
+        false := by
+      unfold CryptoVerification.E2E.bhMalformedPreKeyForBob
+      rw [hdec₂]
+      simp [c₂, CryptoVerification.E2E.wireWhisper, CryptoVerification.E2E.wirePrekey]
+    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, hhdr_m, beq_self_eq_true, htw2, hmal2]
     unfold kgModRecv kgModRecvModel CryptoVerification.E2E.cliPqRecv
     rw [hInv.hp₂, hrun₂, hdec]
     simp only [hcap₁_f, ↓reduceIte]
@@ -3051,6 +3152,59 @@ private theorem transRel_inner_props {l : Nat} {wm : WkgInstMeta}
     rw [bhDecodePreKeyMsgE_wirePrekey_kg] at hin
     simp only [Option.some.injEq] at hin
     subst hin; exact ⟨hne, hhd, hlen⟩
+
+private theorem inTransit_A_none_of_malformed_a3 {l : Nat} {wm : WkgInstMeta}
+    {t₁ t₂ : List (CryptoGames.SM.Record (Plain l) Bytes)}
+    (h : List.Forall₂ (TransRel wm) t₁ t₂)
+    {b : Bool} {hdr : SignalPqxdh.HandshakeHdr} {c : Bytes}
+    (hmal : CryptoVerification.E2E.bhMalformedPreKeyForBob b hdr c = true) :
+    t₁.find? (fun r => r.pos.sender == .A && decide (r.ct = c)) = none ∧
+    t₂.find? (fun r => r.pos.sender == .A && decide (r.ct = c)) = none := by
+  have hdec := CryptoVerification.E2E.bhMalformedPreKeyForBob_imp_decode_none hmal
+  have hc_pk : ∃ body, c = CryptoVerification.E2E.wirePrekey :: body := by
+    unfold CryptoVerification.E2E.bhMalformedPreKeyForBob at hmal
+    rw [hdec] at hmal
+    rcases c with _ | ⟨t, body⟩
+    · cases hmal
+    · simp only [Bool.and_eq_true, beq_iff_eq] at hmal
+      exact ⟨body, by rw [hmal.1]⟩
+  rcases hc_pk with ⟨body, rfl⟩
+  induction h with
+  | nil => exact ⟨rfl, rfl⟩
+  | cons hr htail ih =>
+      rename_i r₁ r₂ _ _
+      have hne : (r₁.pos.sender == .A && decide (r₁.ct = CryptoVerification.E2E.wirePrekey :: body)) = false ∧
+          (r₂.pos.sender == .A && decide (r₂.ct = CryptoVerification.E2E.wirePrekey :: body)) = false := by
+        cases hs₁ : r₁.pos.sender with
+        | B =>
+            have hs₂ : r₂.pos.sender = .B := (congrArg CryptoGames.SM.Pos.sender hr.1).symm.trans hs₁
+            simp [hs₂]
+        | A =>
+            have hs₂ : r₂.pos.sender = .A := (congrArg CryptoGames.SM.Pos.sender hr.1).symm.trans hs₁
+            rcases hr.2.2 with ⟨hct, hA_ct⟩ | ⟨_, inner, hc₁, hc₂, _⟩
+            · rcases hA_ct hs₁ with hnil | ⟨inner, hw, _⟩
+              · rw [hnil] at hct
+                simp [hs₂, hnil, ← hct]
+              · rw [hw] at hct
+                have hne_w : CryptoVerification.E2E.wireWhisper :: inner ≠
+                    CryptoVerification.E2E.wirePrekey :: body := by
+                  intro heq; injection heq with h0; cases h0
+                simp [hs₂, hw, ← hct, hne_w]
+            · have hne1 : r₁.ct ≠ CryptoVerification.E2E.wirePrekey :: body := by
+                intro heq
+                rw [hc₁] at heq
+                have := congrArg bhDecodePreKeyMsgE heq
+                rw [bhDecodePreKeyMsgE_wirePrekey_kg, hdec] at this
+                cases this
+              have hne2 : r₂.ct ≠ CryptoVerification.E2E.wirePrekey :: body := by
+                intro heq
+                rw [hc₂] at heq
+                have := congrArg bhDecodePreKeyMsgE heq
+                rw [bhDecodePreKeyMsgE_wirePrekey_kg, hdec] at this
+                cases this
+              simp [hs₂, hne1, hne2]
+      simp only [List.find?_cons, hne.1, hne.2]
+      exact ih
 
 private theorem transRel_preAccept_eq {l : Nat} {wm : WkgInstMeta}
     {r₁ r₂ : CryptoGames.SM.Record (Plain l) Bytes} (h : TransRel wm r₁ r₂) (inner : Bytes) :
@@ -4322,9 +4476,11 @@ private theorem rhs_bobRecv_nil_a3 {S : Setup} {ℓ qep : ℕ} {Pt : Type}
     unfold cliDrvSMCoinLogged
     simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean, Bool.not_true, Bool.false_eq_true,
       ↓reduceIte, hbi, him, bhIsBobRecvSMQuery, Bool.and_true, hnoEarly, hgs, cliStepLocalSMCoinLogged]
+    have hmal_nil : ∀ b, CryptoVerification.E2E.bhMalformedPreKeyForBob b bi₂.hdr [] = false :=
+      fun _ => rfl
     cases im₂.bobAccepted
-    · simp [StateT.run_pure]
-    · simp [hp_nil, StateT.run_pure]
+    · simp [hmal_nil, StateT.run_pure]
+    · simp [hmal_nil, hp_nil, StateT.run_pure]
 
 private theorem hopA3_sm_transmit_chall_core {S : Setup} {ℓ qep qStart qRem : ℕ} {Pt : Type} {β : Type}
     (hℓ : ℓ < 10 ^ 6)
@@ -4920,147 +5076,151 @@ private theorem hopA3_sm_inject_A {S : Setup} {ℓ qep qStart qRem : ℕ} {Pt : 
   intro X P
   have hi_lt : i < qStart := by have := hRel.hqStart_le; omega
   have hclean₁ : kgModDrvInstClean ds₁ i = true := by rw [hopA3Rel_clean_eq hRel i, hclean]
-  cases hdec : bhDecodePreKeyMsgE c with
-  | some m =>
-      have hL :
-          (((kgLazyDrvImpl S ℓ X realPEParams P qep decT encT (fun _ _ _ _ _ => some b)
-            (.inr ⟨i, .inl (.inr (.A, c))⟩)).run ds₁).run kst₁).run =
-          pure (((none, ds₁), kst₁), []) := by
-        change (((kgModDrvSM S ℓ X realPEParams qep decT encT ⟨i, .inl (.inr (.A, c))⟩).run ds₁).run kst₁).run = _
-        unfold kgModDrvSM
-        simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean₁, Bool.not_true, Bool.false_eq_true,
-          ↓reduceIte, hbi₁, him₁, bhIsBobRecvSMQuery, Bool.and_false, Bool.false_and, hgs₁,
-          kgModStepLocalSM, hdec, Option.isSome_some, StateT.run_pure, kgWriterT_run_pure]
-      have hR :
-          (((rhsFusedImpl S ℓ qStart P run₀ realPEParams qep decT encT b
-            (.inr ⟨i, .inl (.inr (.A, c))⟩)).run (σ, ds₂)).run kst₂).run =
-          pure (((none, (σ, ds₂)), kst₂), []) := by
-        rw [rhsFusedImpl_run_a3]
-        unfold wkgHandle wkgWithInst
-        simp only [hi_lt, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
-          StateT.run_get, pure_bind, hwm, StateT.run_lift, rhs_sim_bind_a3, rhs_sim_query_a3]
-        have hcli :
-            (((cliDrvImplCoinLogged S ℓ P run₀ realPEParams qep decT encT bhNoExtWithSpqr (fun _ _ _ _ _ => some b)
-              (.inr ⟨i, .inl (.inr (.A, c))⟩)).run ds₂).run kst₂).run =
-            pure (((none, ds₂), kst₂), []) := by
-          change (((cliDrvSMCoinLogged S ℓ run₀ realPEParams qep decT encT
-            (liftQueryImplStateT2 (n := CoinLogM) bhNoExtWithSpqr)
-            ⟨i, .inl (.inr (.A, c))⟩).run ds₂).run kst₂).run = _
-          unfold cliDrvSMCoinLogged
-          simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean, Bool.not_true, Bool.false_eq_true,
-            ↓reduceIte, hbi₂, him₂, bhIsBobRecvSMQuery, Bool.and_false, Bool.false_and, hgs₂,
-            cliStepLocalSMCoinLogged, hdec, Option.isSome_some, StateT.run_pure, kgWriterT_run_pure]
-        rw [hcli]; simp [StateT.run_pure]
-      rw [hL, hR]; simp only [pure_bind]; exact hcont none ds₁ kst₁ σ ds₂ kst₂ [] hRel
-  | none =>
-      have hL :
-          (((kgLazyDrvImpl S ℓ X realPEParams P qep decT encT (fun _ _ _ _ _ => some b)
-            (.inr ⟨i, .inl (.inr (.A, c))⟩)).run ds₁).run kst₁).run =
-          ((CryptoVerification.E2E.injectRM (smSchemeCoinLogged (kgModScheme X realPEParams ℓ bi₁.regIdA bi₁.hdr (gs₁.st .A) (gs₁.st .B)))
-              (2 + 1) qep (kgModConfigSpkS (Msg := Plain ℓ) decT encT) (.A, c)).run gs₁).run >>=
-            fun ((res, gsOut), w) =>
-              pure (((res, { ds₁ with insts := ds₁.insts.set i { bi₁ with gs := some gsOut },
-                                      instMeta := ds₁.instMeta.set i im₁ }), kst₁), w) := by
-        change (((kgModDrvSM S ℓ X realPEParams qep decT encT ⟨i, .inl (.inr (.A, c))⟩).run ds₁).run kst₁).run = _
-        unfold kgModDrvSM
-        simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean₁, Bool.not_true, Bool.false_eq_true,
-          ↓reduceIte, hbi₁, him₁, bhIsBobRecvSMQuery, Bool.and_false, Bool.false_and, hgs₁,
-          kgModStepLocalSM, hdec, Option.isSome_none, kgModRunStdSM, StateT.run_lift, StateT.run_set,
-          StateT.run_pure, kgModMetaAfterSM, CryptoVerification.E2E.bhIsBobAcceptSMResp,
-          kgWriterT_run_bind, map_eq_bind_pure_comp, Function.comp_def, kgWriterT_run_pure,
-          List.append_nil, bind_assoc, pure_bind]
-        rfl
-      have hR :
-          (((rhsFusedImpl S ℓ qStart P run₀ realPEParams qep decT encT b
-            (.inr ⟨i, .inl (.inr (.A, c))⟩)).run (σ, ds₂)).run kst₂).run =
+  by_cases hpk : (c.head? == some CryptoVerification.E2E.wirePrekey) = true
+  · have hpk_msg : (c.head? == some msgTypePreKey) = true := hpk
+    have hL :
+        (((kgLazyDrvImpl S ℓ X realPEParams P qep decT encT (fun _ _ _ _ _ => some b)
+          (.inr ⟨i, .inl (.inr (.A, c))⟩)).run ds₁).run kst₁).run =
+        pure (((none, ds₁), kst₁), []) := by
+      change (((kgModDrvSM S ℓ X realPEParams qep decT encT ⟨i, .inl (.inr (.A, c))⟩).run ds₁).run kst₁).run = _
+      unfold kgModDrvSM
+      simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean₁, Bool.not_true, Bool.false_eq_true,
+        ↓reduceIte, hbi₁, him₁, bhIsBobRecvSMQuery, Bool.and_false, Bool.false_and, hgs₁,
+        kgModStepLocalSM, hpk_msg, StateT.run_pure, kgWriterT_run_pure]
+    have hR :
+        (((rhsFusedImpl S ℓ qStart P run₀ realPEParams qep decT encT b
+          (.inr ⟨i, .inl (.inr (.A, c))⟩)).run (σ, ds₂)).run kst₂).run =
+        pure (((none, (σ, ds₂)), kst₂), []) := by
+      rw [rhsFusedImpl_run_a3]
+      unfold wkgHandle wkgWithInst
+      simp only [hi_lt, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
+        StateT.run_get, pure_bind, hwm, StateT.run_lift, rhs_sim_bind_a3, rhs_sim_query_a3]
+      have hcli :
+          (((cliDrvImplCoinLogged S ℓ P run₀ realPEParams qep decT encT bhNoExtWithSpqr (fun _ _ _ _ _ => some b)
+            (.inr ⟨i, .inl (.inr (.A, c))⟩)).run ds₂).run kst₂).run =
+          pure (((none, ds₂), kst₂), []) := by
+        change (((cliDrvSMCoinLogged S ℓ run₀ realPEParams qep decT encT
+          (liftQueryImplStateT2 (n := CoinLogM) bhNoExtWithSpqr)
+          ⟨i, .inl (.inr (.A, c))⟩).run ds₂).run kst₂).run = _
+        unfold cliDrvSMCoinLogged
+        simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean, Bool.not_true, Bool.false_eq_true,
+          ↓reduceIte, hbi₂, him₂, bhIsBobRecvSMQuery, Bool.and_false, Bool.false_and, hgs₂,
+          cliStepLocalSMCoinLogged, hpk, StateT.run_pure, kgWriterT_run_pure]
+      rw [hcli]; simp [StateT.run_pure]
+    rw [hL, hR]; simp only [pure_bind]; exact hcont none ds₁ kst₁ σ ds₂ kst₂ [] hRel
+  · have hpk_f : (c.head? == some CryptoVerification.E2E.wirePrekey) = false :=
+      Bool.eq_false_iff.mpr hpk
+    have hpk_msg_f : (c.head? == some msgTypePreKey) = false := hpk_f
+    have hdec : bhDecodePreKeyMsgE c = none :=
+      bhDecodePreKeyMsgE_head_ne_kg (fun h => hpk (beq_iff_eq.mpr h))
+    have hL :
+        (((kgLazyDrvImpl S ℓ X realPEParams P qep decT encT (fun _ _ _ _ _ => some b)
+          (.inr ⟨i, .inl (.inr (.A, c))⟩)).run ds₁).run kst₁).run =
+        ((CryptoVerification.E2E.injectRM (smSchemeCoinLogged (kgModScheme X realPEParams ℓ bi₁.regIdA bi₁.hdr (gs₁.st .A) (gs₁.st .B)))
+            (2 + 1) qep (kgModConfigSpkS (Msg := Plain ℓ) decT encT) (.A, c)).run gs₁).run >>=
+          fun ((res, gsOut), w) =>
+            pure (((res, { ds₁ with insts := ds₁.insts.set i { bi₁ with gs := some gsOut },
+                                    instMeta := ds₁.instMeta.set i im₁ }), kst₁), w) := by
+      change (((kgModDrvSM S ℓ X realPEParams qep decT encT ⟨i, .inl (.inr (.A, c))⟩).run ds₁).run kst₁).run = _
+      unfold kgModDrvSM
+      simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean₁, Bool.not_true, Bool.false_eq_true,
+        ↓reduceIte, hbi₁, him₁, bhIsBobRecvSMQuery, Bool.and_false, Bool.false_and, hgs₁,
+        kgModStepLocalSM, hpk_msg_f, kgModRunStdSM, StateT.run_lift, StateT.run_set,
+        StateT.run_pure, kgModMetaAfterSM, CryptoVerification.E2E.bhIsBobAcceptSMResp,
+        kgWriterT_run_bind, map_eq_bind_pure_comp, Function.comp_def, kgWriterT_run_pure,
+        List.append_nil, bind_assoc, pure_bind]
+      rfl
+    have hR :
+        (((rhsFusedImpl S ℓ qStart P run₀ realPEParams qep decT encT b
+          (.inr ⟨i, .inl (.inr (.A, c))⟩)).run (σ, ds₂)).run kst₂).run =
+        ((CryptoVerification.E2E.injectRM (smSchemeCoinLogged
+            (CryptoVerification.E2E.cliPqScheme run₀ realPEParams ℓ bi₂
+              (CryptoVerification.E2E.cliPqSigsOf kst₂ bi₂) bi₂.stA0 bi₂.stB0))
+            (2 + 1) qep (CryptoVerification.E2E.bhConfigSpkS (Msg := Plain ℓ) decT encT) (.A, c)).run gs₂).run >>=
+          fun ((optRr, gsOut), w) =>
+            let σ' := match optRr with
+              | some (.accepted _ _ _) =>
+                  { σ with insts := fun j => if j = i then some { wm with aliceAcked := true } else σ.insts j }
+              | _ => σ
+            pure (((optRr, (σ', { ds₂ with bhInsts := ds₂.bhInsts.set i { bi₂ with gs := some gsOut },
+                                           instMeta := ds₂.instMeta.set i im₂ })), kst₂), w) := by
+      rw [rhsFusedImpl_run_a3]
+      unfold wkgHandle wkgWithInst
+      simp only [hi_lt, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
+        StateT.run_get, pure_bind, hwm, StateT.run_lift, rhs_sim_bind_a3, rhs_sim_query_a3]
+      have hcli :
+          (((cliDrvImplCoinLogged S ℓ P run₀ realPEParams qep decT encT bhNoExtWithSpqr (fun _ _ _ _ _ => some b)
+            (.inr ⟨i, .inl (.inr (.A, c))⟩)).run ds₂).run kst₂).run =
           ((CryptoVerification.E2E.injectRM (smSchemeCoinLogged
               (CryptoVerification.E2E.cliPqScheme run₀ realPEParams ℓ bi₂
                 (CryptoVerification.E2E.cliPqSigsOf kst₂ bi₂) bi₂.stA0 bi₂.stB0))
               (2 + 1) qep (CryptoVerification.E2E.bhConfigSpkS (Msg := Plain ℓ) decT encT) (.A, c)).run gs₂).run >>=
-            fun ((optRr, gsOut), w) =>
-              let σ' := match optRr with
-                | some (.accepted _ _ _) =>
-                    { σ with insts := fun j => if j = i then some { wm with aliceAcked := true } else σ.insts j }
-                | _ => σ
-              pure (((optRr, (σ', { ds₂ with bhInsts := ds₂.bhInsts.set i { bi₂ with gs := some gsOut },
-                                             instMeta := ds₂.instMeta.set i im₂ })), kst₂), w) := by
-        rw [rhsFusedImpl_run_a3]
-        unfold wkgHandle wkgWithInst
-        simp only [hi_lt, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
-          StateT.run_get, pure_bind, hwm, StateT.run_lift, rhs_sim_bind_a3, rhs_sim_query_a3]
-        have hcli :
-            (((cliDrvImplCoinLogged S ℓ P run₀ realPEParams qep decT encT bhNoExtWithSpqr (fun _ _ _ _ _ => some b)
-              (.inr ⟨i, .inl (.inr (.A, c))⟩)).run ds₂).run kst₂).run =
-            ((CryptoVerification.E2E.injectRM (smSchemeCoinLogged
-                (CryptoVerification.E2E.cliPqScheme run₀ realPEParams ℓ bi₂
-                  (CryptoVerification.E2E.cliPqSigsOf kst₂ bi₂) bi₂.stA0 bi₂.stB0))
-                (2 + 1) qep (CryptoVerification.E2E.bhConfigSpkS (Msg := Plain ℓ) decT encT) (.A, c)).run gs₂).run >>=
-              fun ((res, gsOut), w) =>
-                pure (((res, { ds₂ with bhInsts := ds₂.bhInsts.set i { bi₂ with gs := some gsOut },
-                                        instMeta := ds₂.instMeta.set i im₂ }), kst₂), w) := by
-          change (((cliDrvSMCoinLogged S ℓ run₀ realPEParams qep decT encT
-            (liftQueryImplStateT2 (n := CoinLogM) bhNoExtWithSpqr)
-            ⟨i, .inl (.inr (.A, c))⟩).run ds₂).run kst₂).run = _
-          unfold cliDrvSMCoinLogged
-          simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean, Bool.not_true, Bool.false_eq_true,
-            ↓reduceIte, hbi₂, him₂, bhIsBobRecvSMQuery, Bool.and_false, Bool.false_and, hgs₂,
-            cliStepLocalSMCoinLogged, hdec, Option.isSome_none, cliRunStdSMCoinLogged, StateT.run_lift,
-            StateT.run_set, StateT.run_pure, CryptoVerification.E2E.bhMetaAfterSM,
-            CryptoVerification.E2E.bhIsBobAcceptSMResp, kgWriterT_run_bind, map_eq_bind_pure_comp,
-            Function.comp_def, kgWriterT_run_pure, List.append_nil, bind_assoc, pure_bind]
-          rfl
-        rw [hcli]; simp only [bind_assoc, pure_bind]
-        congr 1; funext ⟨⟨optRr, gsOut⟩, w⟩
-        cases optRr with
-        | none => simp [StateT.run_pure]
-        | some rr =>
-            cases rr <;> simp [StateT.run_set, StateT.run_pure]
-      have hit_eq : (gs₁.inTransit Party.A.other c).isSome = (gs₂.inTransit Party.A.other c).isSome := by
-        unfold CryptoGames.SM.GameState.inTransit; dsimp only [Party.other]
-        rcases list_forall2_find_bob_a3 hGs.htrans c with ⟨h1, h2⟩ | ⟨_, _, h1, h2, _⟩ <;> simp [h1, h2]
-      have hinj_eq : (kgModConfigSpkS (Msg := Plain ℓ) decT encT).injOK c =
-          (CryptoVerification.E2E.bhConfigSpkS (Msg := Plain ℓ) decT encT).injOK c := rfl
-      rw [hL, hR, injectRM_run_a3, injectRM_run_a3, hGs.hwin, hit_eq, instGsRel_safeInj hGs, hinj_eq]
-      by_cases hskip : (gs₂.win || (gs₂.inTransit Party.A.other c).isSome || !gs₂.safeInj (2 + 1) ||
-          !(CryptoVerification.E2E.bhConfigSpkS (Msg := Plain ℓ) decT encT).injOK c) = true
-      · simp only [hskip, ↓reduceIte, pure_bind]
-        exact hcont none _ _ _ _ _ [] (hopA3Rel_update_inst_sameWkg hRel i hi
+            fun ((res, gsOut), w) =>
+              pure (((res, { ds₂ with bhInsts := ds₂.bhInsts.set i { bi₂ with gs := some gsOut },
+                                      instMeta := ds₂.instMeta.set i im₂ }), kst₂), w) := by
+        change (((cliDrvSMCoinLogged S ℓ run₀ realPEParams qep decT encT
+          (liftQueryImplStateT2 (n := CoinLogM) bhNoExtWithSpqr)
+          ⟨i, .inl (.inr (.A, c))⟩).run ds₂).run kst₂).run = _
+        unfold cliDrvSMCoinLogged
+        simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean, Bool.not_true, Bool.false_eq_true,
+          ↓reduceIte, hbi₂, him₂, bhIsBobRecvSMQuery, Bool.and_false, Bool.false_and, hgs₂,
+          cliStepLocalSMCoinLogged, hpk_f, cliRunStdSMCoinLogged, StateT.run_lift,
+          StateT.run_set, StateT.run_pure, CryptoVerification.E2E.bhMetaAfterSM,
+          CryptoVerification.E2E.bhIsBobAcceptSMResp, kgWriterT_run_bind, map_eq_bind_pure_comp,
+          Function.comp_def, kgWriterT_run_pure, List.append_nil, bind_assoc, pure_bind]
+        rfl
+      rw [hcli]; simp only [bind_assoc, pure_bind]
+      congr 1; funext ⟨⟨optRr, gsOut⟩, w⟩
+      cases optRr with
+      | none => simp [StateT.run_pure]
+      | some rr =>
+          cases rr <;> simp [StateT.run_set, StateT.run_pure]
+    have hit_eq : (gs₁.inTransit Party.A.other c).isSome = (gs₂.inTransit Party.A.other c).isSome := by
+      unfold CryptoGames.SM.GameState.inTransit; dsimp only [Party.other]
+      rcases list_forall2_find_bob_a3 hGs.htrans c with ⟨h1, h2⟩ | ⟨_, _, h1, h2, _⟩ <;> simp [h1, h2]
+    have hinj_eq : (kgModConfigSpkS (Msg := Plain ℓ) decT encT).injOK c =
+        (CryptoVerification.E2E.bhConfigSpkS (Msg := Plain ℓ) decT encT).injOK c := rfl
+    rw [hL, hR, injectRM_run_a3, injectRM_run_a3, hGs.hwin, hit_eq, instGsRel_safeInj hGs, hinj_eq]
+    by_cases hskip : (gs₂.win || (gs₂.inTransit Party.A.other c).isSome || !gs₂.safeInj (2 + 1) ||
+        !(CryptoVerification.E2E.bhConfigSpkS (Msg := Plain ℓ) decT encT).injOK c) = true
+    · simp only [hskip, ↓reduceIte, pure_bind]
+      exact hcont none _ _ _ _ _ [] (hopA3Rel_update_inst_sameWkg hRel i hi
+        { bi₁ with gs := some gs₁ } im₁ { bi₂ with gs := some gs₂ } im₂ hwm
+        (instRel_with_gs_same hI hGs hwm_acc))
+    · simp only [hskip, Bool.false_eq_true, ↓reduceIte, bind_assoc]
+      congr 1; funext rc
+      have hrcv := kgModReceive_a3_A (sigs := CryptoVerification.E2E.cliPqSigsOf kst₂ bi₂)
+        hSpec hGs.hA c hdec rc
+      dsimp only [kgModScheme, CryptoVerification.E2E.cliPqScheme]
+      rcases hrcv with ⟨hr1, hr2⟩ | ⟨s₁', s₂', t, idx, pt, hr1, hr2, hA'⟩
+      · rw [← hI.hregA, hI.hhdr1, ← hI.hhdr] at hr1
+        rw [hr1, hr2]; simp only [pure_bind]
+        exact hcont (some .rejected) _ _ _ _ _ [] (hopA3Rel_update_inst_sameWkg hRel i hi
           { bi₁ with gs := some gs₁ } im₁ { bi₂ with gs := some gs₂ } im₂ hwm
           (instRel_with_gs_same hI hGs hwm_acc))
-      · simp only [hskip, Bool.false_eq_true, ↓reduceIte, bind_assoc]
-        congr 1; funext rc
-        have hrcv := kgModReceive_a3_A (sigs := CryptoVerification.E2E.cliPqSigsOf kst₂ bi₂)
-          hSpec hGs.hA c hdec rc
-        dsimp only [kgModScheme, CryptoVerification.E2E.cliPqScheme]
-        rcases hrcv with ⟨hr1, hr2⟩ | ⟨s₁', s₂', t, idx, pt, hr1, hr2, hA'⟩
-        · rw [← hI.hregA, hI.hhdr1, ← hI.hhdr] at hr1
-          rw [hr1, hr2]; simp only [pure_bind]
+      · rw [← hI.hregA, hI.hhdr1, ← hI.hhdr] at hr1
+        rw [hr1, hr2]; dsimp only
+        have hbase : (kgModConfigSpkS (Msg := Plain ℓ) decT encT).base =
+            (CryptoVerification.E2E.bhConfigSpkS (Msg := Plain ℓ) decT encT).base := rfl
+        rw [instGsRel_trivial hGs ⟨Party.A.other, t, idx⟩, hbase]
+        split_ifs
+        · simp only [pure_bind]
           exact hcont (some .rejected) _ _ _ _ _ [] (hopA3Rel_update_inst_sameWkg hRel i hi
             { bi₁ with gs := some gs₁ } im₁ { bi₂ with gs := some gs₂ } im₂ hwm
             (instRel_with_gs_same hI hGs hwm_acc))
-        · rw [← hI.hregA, hI.hhdr1, ← hI.hhdr] at hr1
-          rw [hr1, hr2]; dsimp only
-          have hbase : (kgModConfigSpkS (Msg := Plain ℓ) decT encT).base =
-              (CryptoVerification.E2E.bhConfigSpkS (Msg := Plain ℓ) decT encT).base := rfl
-          rw [instGsRel_trivial hGs ⟨Party.A.other, t, idx⟩, hbase]
-          split_ifs
-          · simp only [pure_bind]
-            exact hcont (some .rejected) _ _ _ _ _ [] (hopA3Rel_update_inst_sameWkg hRel i hi
-              { bi₁ with gs := some gs₁ } im₁ { bi₂ with gs := some gs₂ } im₂ hwm
-              (instRel_with_gs_same hI hGs hwm_acc))
-          · simp only [pure_bind]
-            exact hcont _ _ _ _ _ _ [] (hopA3Rel_update_inst hRel i hi
-              { bi₁ with gs := some _ } im₁ { bi₂ with gs := some _ } im₂
-              { wm with aliceAcked := true }
-              (instRel_with_gs_aliceAcked hI (instGsRel_accept_A hGs hA' ⟨Party.A.other, t, idx⟩) hwm_acc))
-          · simp only [pure_bind]
-            exact hcont (some .rejected) _ _ _ _ _ [] (hopA3Rel_update_inst_sameWkg hRel i hi
-              { bi₁ with gs := some _ } im₁ { bi₂ with gs := some _ } im₂ hwm
-              (instRel_with_gs_same hI (instGsRel_win hGs) hwm_acc))
-          · simp only [pure_bind]
-            exact hcont (some .rejected) _ _ _ _ _ [] (hopA3Rel_update_inst_sameWkg hRel i hi
-              { bi₁ with gs := some gs₁ } im₁ { bi₂ with gs := some gs₂ } im₂ hwm
-              (instRel_with_gs_same hI hGs hwm_acc))
+        · simp only [pure_bind]
+          exact hcont _ _ _ _ _ _ [] (hopA3Rel_update_inst hRel i hi
+            { bi₁ with gs := some _ } im₁ { bi₂ with gs := some _ } im₂
+            { wm with aliceAcked := true }
+            (instRel_with_gs_aliceAcked hI (instGsRel_accept_A hGs hA' ⟨Party.A.other, t, idx⟩) hwm_acc))
+        · simp only [pure_bind]
+          exact hcont (some .rejected) _ _ _ _ _ [] (hopA3Rel_update_inst_sameWkg hRel i hi
+            { bi₁ with gs := some _ } im₁ { bi₂ with gs := some _ } im₂ hwm
+            (instRel_with_gs_same hI (instGsRel_win hGs) hwm_acc))
+        · simp only [pure_bind]
+          exact hcont (some .rejected) _ _ _ _ _ [] (hopA3Rel_update_inst_sameWkg hRel i hi
+            { bi₁ with gs := some gs₁ } im₁ { bi₂ with gs := some gs₂ } im₂ hwm
+            (instRel_with_gs_same hI hGs hwm_acc))
 
 private theorem hopA3_sm_corr {S : Setup} {ℓ qep qStart qRem : ℕ} {Pt : Type} {β : Type}
     (run₀ : CliRun)
@@ -5503,7 +5663,7 @@ private theorem hopA3_sm_deliver_B {S : Setup} {ℓ qep qStart qRem : ℕ} {Pt :
               congr 1; funext rc
               have hB : PartyInvB bi₂ (CryptoVerification.E2E.cliPqSigsOf kst₂ bi₂) wm true (gs₁.st .B) (gs₂.st .B) :=
                 hba ▸ hGs.hB
-              have hrcv := kgModReceive_a3_B_postAccept_whisper hSpec hB c hdec rc
+              have hrcv := kgModReceive_a3_B_postAccept_whisper hSpec hI.hhdr1 hB c hdec rc
               dsimp only [kgModScheme, CryptoVerification.E2E.cliPqScheme]
               rcases hrcv with ⟨hr1, hr2⟩ | ⟨s₁', s₂', t, idx, pt, hr1, hr2, hB'⟩
               · rw [← hI.hregA, hI.hhdr1, ← hI.hhdr] at hr1
@@ -5917,10 +6077,102 @@ private theorem hopA3_sm_inject_B {S : Setup} {ℓ qep qStart qRem : ℕ} {Pt : 
     rw [hI.hbobAcc_im, hopA3Rel_ikACorr_eq hRel hI]; exact hnoEarly
   have hnilR := (rhs_bobRecv_nil_a3 (qep := qep) P run₀ realPEParams decT encT b ds₂ kst₂ i bi₂ im₂ gs₂
     hclean hbi₂ him₂ hgs₂ hnoEarly).2
+  by_cases hmal : CryptoVerification.E2E.bhMalformedPreKeyForBob im₂.bobAccepted bi₂.hdr c = true
+  · have hdec := CryptoVerification.E2E.bhMalformedPreKeyForBob_imp_decode_none hmal
+    have hmal₁ : CryptoVerification.E2E.bhMalformedPreKeyForBob im₁.bobAccepted bi₁.hdr c = true := by
+      rw [hI.hbobAcc_im, hI.hhdr]; exact hmal
+    have hL : (((kgLazyDrvImpl S ℓ X realPEParams P qep decT encT (fun _ _ _ _ _ => some b)
+        (.inr ⟨i, .inl (.inr (.B, c))⟩)).run ds₁).run kst₁).run =
+        ((CryptoVerification.E2E.injectRM
+            (smSchemeCoinLogged (kgModScheme X realPEParams ℓ bi₁.regIdA bi₁.hdr (gs₁.st .A) (gs₁.st .B)))
+            (2 + 1) qep (kgModConfigSpkS (Msg := Plain ℓ) decT encT) (.B, c)).run gs₁).run >>=
+          fun ((r, gsOut), w) =>
+            pure (((match r with | some .rejected => none | _ => r,
+              { ds₁ with insts := ds₁.insts.set i { bi₁ with gs := some gsOut },
+                         instMeta := ds₁.instMeta.set i
+                           (kgModMetaAfterSM (PQC := BitVec 512) ds₁ bi₁ im₁ (.inl (.inr (.B, c))) r) }), kst₁), w) := by
+      change (((kgModDrvSM S ℓ X realPEParams qep decT encT ⟨i, .inl (.inr (.B, c))⟩).run ds₁).run kst₁).run = _
+      unfold kgModDrvSM
+      simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean₁, Bool.not_true, Bool.false_eq_true,
+        ↓reduceIte, hbi₁, him₁, bhIsBobRecvSMQuery, Bool.and_true, hnoEarly₁, hgs₁,
+        kgModStepLocalSM, hmal₁, kgModRunStdSM, StateT.run_lift, StateT.run_set, StateT.run_pure,
+        kgWriterT_run_bind, map_eq_bind_pure_comp, Function.comp_def, kgWriterT_run_pure,
+        List.append_nil, bind_assoc]
+      rfl
+    have hR : (((rhsFusedImpl S ℓ qStart P run₀ realPEParams qep decT encT b
+        (.inr ⟨i, .inl (.inr (.B, c))⟩)).run (σ, ds₂)).run kst₂).run =
+        ((CryptoVerification.E2E.injectRM (smSchemeCoinLogged
+            (CryptoVerification.E2E.cliPqScheme run₀ realPEParams ℓ bi₂
+              (CryptoVerification.E2E.cliPqSigsOf kst₂ bi₂) bi₂.stA0 bi₂.stB0))
+            (2 + 1) qep (CryptoVerification.E2E.bhConfigSpkS (Msg := Plain ℓ) decT encT) (.B, c)).run gs₂).run >>=
+          fun ((r, gsOut), w) =>
+            pure (((match r with | some .rejected => none | _ => r,
+              (σ, { ds₂ with bhInsts := ds₂.bhInsts.set i { bi₂ with gs := some gsOut },
+                             instMeta := ds₂.instMeta.set i
+                               (CryptoVerification.E2E.bhMetaAfterSM (PQC := BitVec 512) ds₂ bi₂ im₂ (.inl (.inr (.B, c))) r) })), kst₂), w) := by
+      rw [rhsFusedImpl_run_a3]; unfold wkgHandle wkgWithInst
+      simp only [hi_lt, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
+        StateT.run_get, pure_bind, hwm, hdec, StateT.run_lift, rhs_sim_bind_a3, rhs_sim_query_a3,
+        bind_assoc]
+      have hcli : (((cliDrvImplCoinLogged S ℓ P run₀ realPEParams qep decT encT bhNoExtWithSpqr (fun _ _ _ _ _ => some b)
+          (.inr ⟨i, .inl (.inr (.B, c))⟩)).run ds₂).run kst₂).run =
+          ((CryptoVerification.E2E.injectRM (smSchemeCoinLogged
+              (CryptoVerification.E2E.cliPqScheme run₀ realPEParams ℓ bi₂
+                (CryptoVerification.E2E.cliPqSigsOf kst₂ bi₂) bi₂.stA0 bi₂.stB0))
+              (2 + 1) qep (CryptoVerification.E2E.bhConfigSpkS (Msg := Plain ℓ) decT encT) (.B, c)).run gs₂).run >>=
+            fun ((r, gsOut), w) =>
+              pure (((match r with | some .rejected => none | _ => r,
+                { ds₂ with bhInsts := ds₂.bhInsts.set i { bi₂ with gs := some gsOut },
+                           instMeta := ds₂.instMeta.set i
+                             (CryptoVerification.E2E.bhMetaAfterSM (PQC := BitVec 512) ds₂ bi₂ im₂ (.inl (.inr (.B, c))) r) }), kst₂), w) := by
+        change (((cliDrvSMCoinLogged S ℓ run₀ realPEParams qep decT encT
+          (liftQueryImplStateT2 (n := CoinLogM) bhNoExtWithSpqr)
+          ⟨i, .inl (.inr (.B, c))⟩).run ds₂).run kst₂).run = _
+        unfold cliDrvSMCoinLogged
+        simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean, Bool.not_true, Bool.false_eq_true,
+          ↓reduceIte, hbi₂, him₂, bhIsBobRecvSMQuery, Bool.and_true, hnoEarly, hgs₂,
+          cliStepLocalSMCoinLogged, hmal, cliRunStdSMCoinLogged, StateT.run_lift, StateT.run_set,
+          StateT.run_pure, kgWriterT_run_bind, map_eq_bind_pure_comp, Function.comp_def,
+          kgWriterT_run_pure, List.append_nil, bind_assoc]
+        rfl
+      rw [hcli]; simp only [bind_assoc, pure_bind]
+      congr 1; funext ⟨⟨r, gsOut⟩, w⟩
+      simp [StateT.run_pure]
+    obtain ⟨hit1, hit2⟩ := inTransit_A_none_of_malformed_a3 hGs.htrans hmal
+    have hinT1 : gs₁.inTransit Party.B.other c = none := hit1
+    have hinT2 : gs₂.inTransit Party.B.other c = none := hit2
+    have hinj_eq : (kgModConfigSpkS (Msg := Plain ℓ) decT encT).injOK c =
+        (CryptoVerification.E2E.bhConfigSpkS (Msg := Plain ℓ) decT encT).injOK c := rfl
+    rw [hL, hR, injectRM_run_a3, injectRM_run_a3, hGs.hwin, hinT1, hinT2, instGsRel_safeInj hGs, hinj_eq]
+    by_cases hskip : (gs₂.win || (none : Option (CryptoGames.SM.Record (Plain ℓ) Bytes)).isSome ||
+        !gs₂.safeInj (2 + 1) ||
+        !(CryptoVerification.E2E.bhConfigSpkS (Msg := Plain ℓ) decT encT).injOK c) = true
+    · simp only [hskip, ↓reduceIte, pure_bind, kgModMetaAfterSM, CryptoVerification.E2E.bhMetaAfterSM,
+        CryptoVerification.E2E.bhIsBobAcceptSMResp, Bool.and_false, Bool.false_eq_true]
+      exact hcont none _ _ _ _ _ [] (hopA3Rel_update_inst_sameWkg hRel i hi
+        { bi₁ with gs := some gs₁ } im₁ { bi₂ with gs := some gs₂ } im₂ hwm
+        (instRel_with_gs_same hI hGs hwm_acc))
+    · simp only [hskip, Bool.false_eq_true, ↓reduceIte, bind_assoc]
+      congr 1; funext rc
+      obtain ⟨hr1, hr2⟩ := kgModReceive_a3_B_malformed hSpec hI.hhdr1 hGs.hB c hmal rc
+      dsimp only [kgModScheme, CryptoVerification.E2E.cliPqScheme]
+      rw [← hI.hregA, hI.hhdr1, ← hI.hhdr] at hr1
+      rw [hr1, hr2]
+      simp only [pure_bind, kgModMetaAfterSM, CryptoVerification.E2E.bhMetaAfterSM,
+        CryptoVerification.E2E.bhIsBobAcceptSMResp, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+      exact hcont none _ _ _ _ _ [] (hopA3Rel_update_inst_sameWkg hRel i hi
+        { bi₁ with gs := some gs₁ } im₁ { bi₂ with gs := some gs₂ } im₂ hwm
+        (instRel_with_gs_same hI hGs hwm_acc))
+  have hmal_f : CryptoVerification.E2E.bhMalformedPreKeyForBob im₂.bobAccepted bi₂.hdr c = false :=
+    Bool.eq_false_iff.mpr hmal
+  have hmal₁_f : CryptoVerification.E2E.bhMalformedPreKeyForBob im₁.bobAccepted bi₁.hdr c = false := by
+    rw [hI.hbobAcc_im, hI.hhdr]; exact hmal_f
   cases hba : im₂.bobAccepted with
   | false =>
       have hba₁ : im₁.bobAccepted = false := hI.hbobAcc_im.trans hba
       have hba_w : wm.bobAcc = false := hwm_acc.trans hba
+      rw [hba] at hmal_f
+      rw [hba₁] at hmal₁_f
       have hL : (((kgLazyDrvImpl S ℓ X realPEParams P qep decT encT (fun _ _ _ _ _ => some b)
           (.inr ⟨i, .inl (.inr (.B, c))⟩)).run ds₁).run kst₁).run =
           pure (((none, ds₁), kst₁), []) := by
@@ -5928,7 +6180,7 @@ private theorem hopA3_sm_inject_B {S : Setup} {ℓ qep qStart qRem : ℕ} {Pt : 
         unfold kgModDrvSM
         simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean₁, Bool.not_true, Bool.false_eq_true,
           ↓reduceIte, hbi₁, him₁, bhIsBobRecvSMQuery, Bool.and_true, hnoEarly₁, hgs₁, kgModStepLocalSM]
-        simp [hba₁, StateT.run_pure]
+        simp [hba₁, hmal₁_f, StateT.run_pure]
       have hR : (((rhsFusedImpl S ℓ qStart P run₀ realPEParams qep decT encT b
           (.inr ⟨i, .inl (.inr (.B, c))⟩)).run (σ, ds₂)).run kst₂).run =
           pure (((none, (σ, ds₂)), kst₂), []) := by
@@ -5950,15 +6202,18 @@ private theorem hopA3_sm_inject_B {S : Setup} {ℓ qep qStart qRem : ℕ} {Pt : 
               unfold cliDrvSMCoinLogged
               simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean, Bool.not_true, Bool.false_eq_true,
                 ↓reduceIte, hbi₂, him₂, bhIsBobRecvSMQuery, Bool.and_true, hnoEarly, hgs₂, cliStepLocalSMCoinLogged]
-              simp [hba, StateT.run_pure]
+              simp [hba, hmal_f, StateT.run_pure]
             rw [hcli]; simp [StateT.run_pure]
       rw [hL, hR]; simp only [pure_bind]; exact hcont none ds₁ kst₁ σ ds₂ kst₂ [] hRel
   | true =>
       have hba₁ : im₁.bobAccepted = true := hI.hbobAcc_im.trans hba
       have hba_w : wm.bobAcc = true := hwm_acc.trans hba
+      rw [hba] at hmal_f
+      rw [hba₁] at hmal₁_f
       have hwm_eq : { wm with bobRemoteRegId := wm.bobRemoteRegId, bobAcc := true } = wm := by
         cases wm; simp_all
       have hL_run : ∀ (c' : Bytes)
+          (hmal' : CryptoVerification.E2E.bhMalformedPreKeyForBob true bi₁.hdr c' = false)
           (hskip : ((bhPartneredInnerBytes true bi₁.regIdA bi₁.hdr c').isNone ||
             bhPartneredInTransitA true bi₁.regIdA bi₁.hdr c' gs₁) = false),
           (((kgLazyDrvImpl S ℓ X realPEParams P qep decT encT (fun _ _ _ _ _ => some b)
@@ -5969,16 +6224,17 @@ private theorem hopA3_sm_inject_B {S : Setup} {ℓ qep qStart qRem : ℕ} {Pt : 
               fun ((r, gsOut), w) =>
                 pure (((r, { ds₁ with insts := ds₁.insts.set i { bi₁ with gs := some gsOut },
                                       instMeta := ds₁.instMeta.set i im₁ }), kst₁), w) := by
-        intro c' hskip
+        intro c' hmal' hskip
         change (((kgModDrvSM S ℓ X realPEParams qep decT encT ⟨i, .inl (.inr (.B, c'))⟩).run ds₁).run kst₁).run = _
         unfold kgModDrvSM
         simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean₁, Bool.not_true, Bool.false_eq_true,
           ↓reduceIte, hbi₁, him₁, bhIsBobRecvSMQuery, Bool.and_true, hgs₁,
-          kgModStepLocalSM, hba₁, hskip, kgModRunStdSM, StateT.run_lift, StateT.run_set, StateT.run_pure,
+          kgModStepLocalSM, hba₁, hmal', hskip, kgModRunStdSM, StateT.run_lift, StateT.run_set, StateT.run_pure,
           kgModMetaAfterSM, Bool.false_and, kgWriterT_run_bind, map_eq_bind_pure_comp,
           Function.comp_def, kgWriterT_run_pure, List.append_nil, bind_assoc, pure_bind]
         rfl
       have hR_cli : ∀ (c' : Bytes)
+          (hmal' : CryptoVerification.E2E.bhMalformedPreKeyForBob true bi₂.hdr c' = false)
           (hskip : ((bhPartneredInnerBytes true bi₂.meA.regId bi₂.hdr c').isNone ||
             bhPartneredInTransitA true bi₂.meA.regId bi₂.hdr c' gs₂) = false),
           (((cliDrvImplCoinLogged S ℓ P run₀ realPEParams qep decT encT bhNoExtWithSpqr (fun _ _ _ _ _ => some b)
@@ -5990,14 +6246,14 @@ private theorem hopA3_sm_inject_B {S : Setup} {ℓ qep qStart qRem : ℕ} {Pt : 
               fun ((r, gsOut), w) =>
                 pure (((r, { ds₂ with bhInsts := ds₂.bhInsts.set i { bi₂ with gs := some gsOut },
                                       instMeta := ds₂.instMeta.set i im₂ }), kst₂), w) := by
-        intro c' hskip
+        intro c' hmal' hskip
         change (((cliDrvSMCoinLogged S ℓ run₀ realPEParams qep decT encT
           (liftQueryImplStateT2 (n := CoinLogM) bhNoExtWithSpqr)
           ⟨i, .inl (.inr (.B, c'))⟩).run ds₂).run kst₂).run = _
         unfold cliDrvSMCoinLogged
         simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean, Bool.not_true, Bool.false_eq_true,
           ↓reduceIte, hbi₂, him₂, bhIsBobRecvSMQuery, Bool.and_true, hgs₂,
-          cliStepLocalSMCoinLogged, hba, hskip, cliRunStdSMCoinLogged, StateT.run_lift, StateT.run_set,
+          cliStepLocalSMCoinLogged, hba, hmal', hskip, cliRunStdSMCoinLogged, StateT.run_lift, StateT.run_set,
           StateT.run_pure, CryptoVerification.E2E.bhMetaAfterSM, Bool.false_and, kgWriterT_run_bind,
           map_eq_bind_pure_comp, Function.comp_def, kgWriterT_run_pure, List.append_nil,
           bind_assoc, pure_bind]
@@ -6106,7 +6362,7 @@ private theorem hopA3_sm_inject_B {S : Setup} {ℓ qep qStart qRem : ℕ} {Pt : 
               unfold kgModDrvSM
               simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean₁, Bool.not_true, Bool.false_eq_true,
                 ↓reduceIte, hbi₁, him₁, bhIsBobRecvSMQuery, Bool.and_true, hnoEarly₁, hgs₁, kgModStepLocalSM]
-              simp [hba₁, hp_eq, hpit_eq, hguard, StateT.run_pure]
+              simp [hba₁, hmal₁_f, hp_eq, hpit_eq, hguard, StateT.run_pure]
             have hR : (((rhsFusedImpl S ℓ qStart P run₀ realPEParams qep decT encT b
                 (.inr ⟨i, .inl (.inr (.B, c))⟩)).run (σ, ds₂)).run kst₂).run =
                 pure (((none, (σ, ds₂)), kst₂), []) := by
@@ -6122,7 +6378,7 @@ private theorem hopA3_sm_inject_B {S : Setup} {ℓ qep qStart qRem : ℕ} {Pt : 
                 unfold cliDrvSMCoinLogged
                 simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean, Bool.not_true, Bool.false_eq_true,
                   ↓reduceIte, hbi₂, him₂, bhIsBobRecvSMQuery, Bool.and_true, hnoEarly, hgs₂, cliStepLocalSMCoinLogged]
-                simp [hba, hguard, StateT.run_pure]
+                simp [hba, hmal_f, hguard, StateT.run_pure]
               rw [hcli]; simp [StateT.run_pure]
             rw [hL, hR]; simp only [pure_bind]; exact hcont none ds₁ kst₁ σ ds₂ kst₂ [] hRel
           · have hgf : ((bhPartneredInnerBytes true bi₂.meA.regId bi₂.hdr c).isNone ||
@@ -6154,10 +6410,10 @@ private theorem hopA3_sm_inject_B {S : Setup} {ℓ qep qStart qRem : ℕ} {Pt : 
                 bind_assoc]
               congr 1; funext ⟨⟨⟨r, ds₂'⟩, kst₂'⟩, w⟩
               simp [StateT.run_pure]
-            rw [hL_run c hg1, hR, hR_cli c hgf]
+            rw [hL_run c hmal₁_f hg1, hR, hR_cli c hmal_f hgf]
             simp only [bind_assoc, pure_bind]
             exact hstep_core c c inner hc_in hc_in hnot1 hnot2 rfl (fun rc =>
-              kgModReceive_a3_B_postAccept_whisper hSpec (hba ▸ hGs.hB) c hdec rc)
+              kgModReceive_a3_B_postAccept_whisper hSpec hI.hhdr1 (hba ▸ hGs.hB) c hdec rc)
       | some m =>
           by_cases hlen_ok : (decide (c.length ≤ CryptoVerification.SignalSession.stdinCapBytes) &&
               CryptoVerification.E2E.shortCiphertext c &&
@@ -6174,7 +6430,7 @@ private theorem hopA3_sm_inject_B {S : Setup} {ℓ qep qStart qRem : ℕ} {Pt : 
                   unfold kgModDrvSM
                   simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean₁, Bool.not_true, Bool.false_eq_true,
                     ↓reduceIte, hbi₁, him₁, bhIsBobRecvSMQuery, Bool.and_true, hnoEarly₁, hgs₁, kgModStepLocalSM]
-                  simp [hba₁, hp_eq, hp, StateT.run_pure]
+                  simp [hba₁, hmal₁_f, hp_eq, hp, StateT.run_pure]
                 have hR : (((rhsFusedImpl S ℓ qStart P run₀ realPEParams qep decT encT b
                     (.inr ⟨i, .inl (.inr (.B, c))⟩)).run (σ, ds₂)).run kst₂).run =
                     pure (((none, (σ, ds₂)), kst₂), []) := by
@@ -6210,7 +6466,7 @@ private theorem hopA3_sm_inject_B {S : Setup} {ℓ qep qStart qRem : ℕ} {Pt : 
                     unfold kgModDrvSM
                     simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean₁, Bool.not_true, Bool.false_eq_true,
                       ↓reduceIte, hbi₁, him₁, bhIsBobRecvSMQuery, Bool.and_true, hnoEarly₁, hgs₁, kgModStepLocalSM]
-                    simp [hba₁, hpit_eq, hpit, StateT.run_pure]
+                    simp [hba₁, hmal₁_f, hpit_eq, hpit, StateT.run_pure]
                   have hR : (((rhsFusedImpl S ℓ qStart P run₀ realPEParams qep decT encT b
                       (.inr ⟨i, .inl (.inr (.B, c))⟩)).run (σ, ds₂)).run kst₂).run =
                       pure (((none, (σ, ds₂)), kst₂), []) := by
@@ -6218,6 +6474,11 @@ private theorem hopA3_sm_inject_B {S : Setup} {ℓ qep qStart qRem : ℕ} {Pt : 
                     simp only [hi_lt, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, StateT.run_bind,
                       StateT.run_get, pure_bind, hwm, hdec, hba_w, hlen_ok, hp, StateT.run_lift,
                       rhs_sim_bind_a3, rhs_sim_query_a3]
+                    have hmal_c₂ : CryptoVerification.E2E.bhMalformedPreKeyForBob true bi₂.hdr c₂ = false := by
+                      unfold CryptoVerification.E2E.bhMalformedPreKeyForBob
+                      have hd₂ : bhDecodePreKeyMsgE c₂ = none :=
+                        bhDecodePreKeyMsgE_head_ne_kg (by simp [c₂, CryptoVerification.E2E.wireWhisper, CryptoVerification.E2E.wirePrekey])
+                      rw [hd₂]; simp [c₂, CryptoVerification.E2E.wireWhisper, CryptoVerification.E2E.wirePrekey]
                     have hcli : (((cliDrvImplCoinLogged S ℓ P run₀ realPEParams qep decT encT bhNoExtWithSpqr (fun _ _ _ _ _ => some b)
                         (.inr ⟨i, .inl (.inr (.B, c₂))⟩)).run ds₂).run kst₂).run =
                         pure (((none, ds₂), kst₂), []) := by
@@ -6227,7 +6488,7 @@ private theorem hopA3_sm_inject_B {S : Setup} {ℓ qep qStart qRem : ℕ} {Pt : 
                       unfold cliDrvSMCoinLogged
                       simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean, Bool.not_true, Bool.false_eq_true,
                         ↓reduceIte, hbi₂, him₂, bhIsBobRecvSMQuery, Bool.and_true, hnoEarly, hgs₂, cliStepLocalSMCoinLogged]
-                      simp [hba, hpit, StateT.run_pure]
+                      simp [hba, hmal_c₂, hpit, StateT.run_pure]
                     rw [hcli]; simp [StateT.run_pure]
                   rw [hL, hR]; simp only [pure_bind]; exact hcont none ds₁ kst₁ σ ds₂ kst₂ [] hRel
                 · have hpit_f : bhPartneredInTransitA true bi₂.meA.regId bi₂.hdr c₂ gs₂ = false :=
@@ -6258,8 +6519,13 @@ private theorem hopA3_sm_inject_B {S : Setup} {ℓ qep qStart qRem : ℕ} {Pt : 
                       rhs_sim_bind_a3, rhs_sim_query_a3, bind_assoc]
                     congr 1; funext ⟨⟨⟨r, ds₂'⟩, kst₂'⟩, w⟩
                     simp [StateT.run_pure]
-                  rw [hL_run c (by rw [hp_eq, hp, hpit_eq, hpit_f]; rfl),
-                    hR, hR_cli c₂ (by rw [hp₂, hpit_f]; rfl)]
+                  have hmal_c₂ : CryptoVerification.E2E.bhMalformedPreKeyForBob true bi₂.hdr c₂ = false := by
+                    unfold CryptoVerification.E2E.bhMalformedPreKeyForBob
+                    have hd₂ : bhDecodePreKeyMsgE c₂ = none :=
+                      bhDecodePreKeyMsgE_head_ne_kg (by simp [c₂, CryptoVerification.E2E.wireWhisper, CryptoVerification.E2E.wirePrekey])
+                    rw [hd₂]; simp [c₂, CryptoVerification.E2E.wireWhisper, CryptoVerification.E2E.wirePrekey]
+                  rw [hL_run c hmal₁_f (by rw [hp_eq, hp, hpit_eq, hpit_f]; rfl),
+                    hR, hR_cli c₂ hmal_c₂ (by rw [hp₂, hpit_f]; rfl)]
                   simp only [bind_assoc, pure_bind]
                   exact hstep_core c c₂ inner hc₁_in hc₂_in hnot1 hnot2 hinj_eq (fun rc => by
                     rw [show c₂ = CryptoVerification.E2E.wireWhisper :: m.inner by rw [hp_m.2]]
@@ -6285,8 +6551,8 @@ private theorem hopA3_sm_inject_B {S : Setup} {ℓ qep qStart qRem : ℕ} {Pt : 
                 unfold kgModDrvSM
                 simp only [StateT.run_bind, StateT.run_get, pure_bind, hclean₁, Bool.not_true, Bool.false_eq_true,
                   ↓reduceIte, hbi₁, him₁, bhIsBobRecvSMQuery, Bool.and_true, hnoEarly₁, hgs₁, kgModStepLocalSM]
-                simp [hba₁, hskip, StateT.run_pure]
-              · rw [hL_run c (Bool.eq_false_iff.mpr hskip), injectRM_run_a3]
+                simp [hba₁, hmal₁_f, hskip, StateT.run_pure]
+              · rw [hL_run c hmal₁_f (Bool.eq_false_iff.mpr hskip), injectRM_run_a3]
                 have hinj_cfg : (kgModConfigSpkS (Msg := Plain ℓ) decT encT).injOK c = false := hinj_f
                 simp only [hinj_cfg, Bool.not_false, Bool.or_true, ↓reduceIte, pure_bind]
                 exact congrArg (fun d => (pure (((none, d), kst₁), []) : ProbComp _))

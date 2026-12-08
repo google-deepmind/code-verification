@@ -20,8 +20,8 @@ meta import ProofLib.BV.BvSmt
 
 - **Layer / Role**: Untrusted proof-automation tactic (`ProofLib:Proof`, zero TCB edits,
   zero `Lean.ofReduceBool`, strictly `[propext, Classical.choice, Quot.sound]`).
-- **Purpose**: Encodes `List (BitVec 8)` equalities over `Carbon.Pure.readSlice`,
-  `Carbon.Pure.writeSlice`, `++`, `List.take`, `List.drop`, `Arm64.leBytes*`,
+- **Purpose**: Encodes `List (BitVec 8)` equalities over `AtomSep.Pure.readSlice`,
+  `AtomSep.Pure.writeSlice`, `++`, `List.take`, `List.drop`, `Arm64.leBytes*`,
   `Arm64.word*OfBytesLE`, `List.replicate _ 0#8`, and byte literals together with the local
   arithmetic/bitvector context into a JSON `SliceRequest`, invokes `bv-smt --solve-slice`,
   and replays the returned `SliceProof` tree 1-to-1 into a kernel-checked Lean proof term
@@ -247,10 +247,10 @@ private def mkNilBV8 : Expr := mkApp (mkConst ``List.nil [0]) bv8Ty
 private def mkListLen (e : Expr) : Expr := mkApp2 (mkConst ``List.length [0]) bv8Ty e
 
 private def mkReadSlice (bs off len : Expr) : Expr :=
-  mkApp3 (mkConst ``Carbon.Pure.readSlice) bs off len
+  mkApp3 (mkConst ``AtomSep.Pure.readSlice) bs off len
 
 private def mkWriteSlice (bs off patch : Expr) : Expr :=
-  mkApp3 (mkConst ``Carbon.Pure.writeSlice) bs off patch
+  mkApp3 (mkConst ``AtomSep.Pure.writeSlice) bs off patch
 
 private def mkTakeBV8 (n bs : Expr) : Expr :=
   mkApp3 (mkConst ``List.take [0]) bv8Ty n bs
@@ -560,13 +560,13 @@ private partial def encodeListLen (xs : Expr) : SliceEncM String := do
   if xs.isAppOfArity ``Arm64.Obj.bytesLE 2 then
     let n ← encodeNatAsInt (xs.getArg! 0)
     return ← recordNatMapping n lenExpr
-  if xs.isAppOfArity ``Carbon.Pure.readSlice 3 then
+  if xs.isAppOfArity ``AtomSep.Pure.readSlice 3 then
     let bl ← encodeListLen (xs.getArg! 0)
     let off ← encodeNatAsInt (xs.getArg! 1)
     let len ← encodeNatAsInt (xs.getArg! 2)
     let s := s!"(ite (<= (+ {off} {len}) {bl}) {len} (ite (<= {off} {bl}) (- {bl} {off}) 0))"
     return ← recordNatMapping s lenExpr
-  if xs.isAppOfArity ``Carbon.Pure.writeSlice 3 then
+  if xs.isAppOfArity ``AtomSep.Pure.writeSlice 3 then
     let bl ← encodeListLen (xs.getArg! 0)
     let off ← encodeNatAsInt (xs.getArg! 1)
     let pl ← encodeListLen (xs.getArg! 2)
@@ -982,12 +982,12 @@ private partial def encodeProp (e : Expr) : SliceEncM String := do
 /-- Encode a Lean `List (BitVec 8)` expression into a `SliceExpr`. -/
 private partial def encodeSliceExpr (e : Expr) : SliceEncM SliceExpr := do
   let e ← normHead e
-  if e.isAppOfArity ``Carbon.Pure.readSlice 3 then
+  if e.isAppOfArity ``AtomSep.Pure.readSlice 3 then
     let base ← encodeSliceExpr (e.getArg! 0)
     let off ← encodeNatAsInt (e.getArg! 1)
     let len ← encodeNatAsInt (e.getArg! 2)
     return .readSlice base off len
-  if e.isAppOfArity ``Carbon.Pure.writeSlice 3 then
+  if e.isAppOfArity ``AtomSep.Pure.writeSlice 3 then
     let base ← encodeSliceExpr (e.getArg! 0)
     let off ← encodeNatAsInt (e.getArg! 1)
     let patch ← encodeSliceExpr (e.getArg! 2)
@@ -1315,12 +1315,12 @@ private def lengthSimpLemmas : Array Name := #[
   ``List.length_replicate,
   ``List.length_drop,
   ``List.length_take,
-  ``Carbon.Pure.leBytes16_length,
-  ``Carbon.Pure.leBytes32_length,
-  ``Carbon.Pure.leBytes64_length,
-  ``Carbon.Pure.leBytes128_length,
-  ``Carbon.Pure.bytesLE_length,
-  ``Carbon.Pure.bytesOfWordLE_length
+  ``AtomSep.Pure.leBytes16_length,
+  ``AtomSep.Pure.leBytes32_length,
+  ``AtomSep.Pure.leBytes64_length,
+  ``AtomSep.Pure.leBytes128_length,
+  ``AtomSep.Pure.bytesLE_length,
+  ``AtomSep.Pure.bytesOfWordLE_length
 ]
 
 private def mkLenSimpContext (unfoldSlice : Bool := false) : MetaM Simp.Context := do
@@ -1330,10 +1330,10 @@ private def mkLenSimpContext (unfoldSlice : Bool := false) : MetaM Simp.Context 
     if env.contains nm then
       s ← s.addConst nm
   if unfoldSlice then
-    if env.contains ``Carbon.Pure.readSlice then
-      s ← s.addDeclToUnfold ``Carbon.Pure.readSlice
-    if env.contains ``Carbon.Pure.writeSlice then
-      s ← s.addDeclToUnfold ``Carbon.Pure.writeSlice
+    if env.contains ``AtomSep.Pure.readSlice then
+      s ← s.addDeclToUnfold ``AtomSep.Pure.readSlice
+    if env.contains ``AtomSep.Pure.writeSlice then
+      s ← s.addDeclToUnfold ``AtomSep.Pure.writeSlice
   Simp.mkContext (config := { failIfUnchanged := false, maxSteps := 10000 })
     (simpTheorems := #[s]) (congrTheorems := ← getSimpCongrTheorems)
 
@@ -1441,7 +1441,7 @@ private partial def proveLenEq? (e : Expr) : ReplayM (Option (Expr × Expr)) := 
   if let some cached := (← get).lenCache.get? e then
     return cached
   let res : Option (Expr × Expr) ← do
-    if e.isAppOfArity ``Carbon.Pure.writeSlice 3 then
+    if e.isAppOfArity ``AtomSep.Pure.writeSlice 3 then
       let base := e.getArg! 0
       let off := e.getArg! 1
       let patch := e.getArg! 2
@@ -1449,7 +1449,7 @@ private partial def proveLenEq? (e : Expr) : ReplayM (Option (Expr × Expr)) := 
       let _ ← proveLenEq? patch
       let fitProp ← mkNatLe (← mkNatAdd off (mkListLen patch)) (mkListLen base)
       if let some hFit ← tryProveSideProp fitProp (allowUnfoldFallback := false) then
-        let hWr := mkApp4 (mkConst ``Carbon.Pure.writeSlice_length) base off patch hFit
+        let hWr := mkApp4 (mkConst ``AtomSep.Pure.writeSlice_length) base off patch hFit
         match baseLen? with
         | some (bl, hBase) =>
           let hTrans := mkApp6 (mkConst ``Eq.trans [1]) (mkConst ``Nat)
@@ -1459,14 +1459,14 @@ private partial def proveLenEq? (e : Expr) : ReplayM (Option (Expr × Expr)) := 
           pure (some (mkListLen base, hWr))
       else
         pure none
-    else if e.isAppOfArity ``Carbon.Pure.readSlice 3 then
+    else if e.isAppOfArity ``AtomSep.Pure.readSlice 3 then
       let base := e.getArg! 0
       let off := e.getArg! 1
       let len := e.getArg! 2
       let _ ← proveLenEq? base
       let fitProp ← mkNatLe (← mkNatAdd off len) (mkListLen base)
       if let some hFit ← tryProveSideProp fitProp (allowUnfoldFallback := false) then
-        let hRd := mkApp4 (mkConst ``Carbon.Pure.readSlice_length) base off len hFit
+        let hRd := mkApp4 (mkConst ``AtomSep.Pure.readSlice_length) base off len hFit
         pure (some (len, hRd))
       else
         pure none
@@ -1550,10 +1550,10 @@ private def mkAppendCongr (pa pb : Expr) : MetaM Expr := do
   mkCongr (← mkCongrArg appFn pa) pb
 
 private def mkReadSliceCongr (pb po pl : Expr) : MetaM Expr :=
-  mkAppM ``Carbon.Pure.readSlice_congr #[pb, po, pl]
+  mkAppM ``AtomSep.Pure.readSlice_congr #[pb, po, pl]
 
 private def mkWriteSliceCongr (pb po pp : Expr) : MetaM Expr :=
-  mkAppM ``Carbon.Pure.writeSlice_congr #[pb, po, pp]
+  mkAppM ``AtomSep.Pure.writeSlice_congr #[pb, po, pp]
 
 /-- Prove structural equality between two `List (BitVec 8)` expressions whose slice shapes
     already match (used when `Refl` or `EqBv` bridges syntactically different but equal
@@ -1563,12 +1563,12 @@ private partial def proveStructEq (lhs rhs : Expr) : ReplayM Expr := do
   let rhs ← normHead rhs
   if ← isFastDefEq lhs rhs then
     return ← mkEqRefl lhs
-  if lhs.isAppOfArity ``Carbon.Pure.readSlice 3 && rhs.isAppOfArity ``Carbon.Pure.readSlice 3 then
+  if lhs.isAppOfArity ``AtomSep.Pure.readSlice 3 && rhs.isAppOfArity ``AtomSep.Pure.readSlice 3 then
     let pb ← proveStructEq (lhs.getArg! 0) (rhs.getArg! 0)
     let po ← proveSideEq (lhs.getArg! 1) (rhs.getArg! 1)
     let pl ← proveSideEq (lhs.getArg! 2) (rhs.getArg! 2)
     return ← mkReadSliceCongr pb po pl
-  if lhs.isAppOfArity ``Carbon.Pure.writeSlice 3 && rhs.isAppOfArity ``Carbon.Pure.writeSlice 3 then
+  if lhs.isAppOfArity ``AtomSep.Pure.writeSlice 3 && rhs.isAppOfArity ``AtomSep.Pure.writeSlice 3 then
     let pb ← proveStructEq (lhs.getArg! 0) (rhs.getArg! 0)
     let po ← proveSideEq (lhs.getArg! 1) (rhs.getArg! 1)
     let pp ← proveStructEq (lhs.getArg! 2) (rhs.getArg! 2)
@@ -1613,11 +1613,11 @@ private partial def applyForward (lhs : Expr) (proof : SliceProof) : ReplayM (Ex
 
   | .symm .readFull =>
     let rhs := mkReadSlice lhs (mkNatLit 0) (mkListLen lhs)
-    let pf ← mkEqSymm (mkApp (mkConst ``Carbon.Pure.readSlice_full) lhs)
+    let pf ← mkEqSymm (mkApp (mkConst ``AtomSep.Pure.readSlice_full) lhs)
     return (rhs, pf)
 
   | .congRead baseP =>
-    if !lhs.isAppOfArity ``Carbon.Pure.readSlice 3 then
+    if !lhs.isAppOfArity ``AtomSep.Pure.readSlice 3 then
       throwError "slice_smt: CongRead expects `readSlice`, got {lhs}"
     let b1 := lhs.getArg! 0
     let o := lhs.getArg! 1
@@ -1628,7 +1628,7 @@ private partial def applyForward (lhs : Expr) (proof : SliceProof) : ReplayM (Ex
     return (rhs, pf)
 
   | .congWrite baseP patchP =>
-    if !lhs.isAppOfArity ``Carbon.Pure.writeSlice 3 then
+    if !lhs.isAppOfArity ``AtomSep.Pure.writeSlice 3 then
       throwError "slice_smt: CongWrite expects `writeSlice`, got {lhs}"
     let b1 := lhs.getArg! 0
     let o := lhs.getArg! 1
@@ -1654,7 +1654,7 @@ private partial def applyForward (lhs : Expr) (proof : SliceProof) : ReplayM (Ex
     let n := lhs.getArg! 1
     let bs := lhs.getArg! 2
     let rhs := mkReadSlice bs (mkNatLit 0) n
-    let pf := mkApp2 (mkConst ``Carbon.Pure.take_eq_readSlice) bs n
+    let pf := mkApp2 (mkConst ``AtomSep.Pure.take_eq_readSlice) bs n
     return (rhs, pf)
 
   | .dropToReadSlice =>
@@ -1664,7 +1664,7 @@ private partial def applyForward (lhs : Expr) (proof : SliceProof) : ReplayM (Ex
     let bs := lhs.getArg! 2
     let len ← mkNatSub (mkListLen bs) n
     let rhs := mkReadSlice bs n len
-    let pf := mkApp2 (mkConst ``Carbon.Pure.drop_eq_readSlice) bs n
+    let pf := mkApp2 (mkConst ``AtomSep.Pure.drop_eq_readSlice) bs n
     return (rhs, pf)
 
   | .dropTakeToReadSlice =>
@@ -1677,16 +1677,16 @@ private partial def applyForward (lhs : Expr) (proof : SliceProof) : ReplayM (Ex
     let off := inner.getArg! 1
     let bs := inner.getArg! 2
     let rhs := mkReadSlice bs off len
-    let pf := mkApp3 (mkConst ``Carbon.Pure.drop_take_eq_readSlice) bs off len
+    let pf := mkApp3 (mkConst ``AtomSep.Pure.drop_take_eq_readSlice) bs off len
     return (rhs, pf)
 
   | .readWriteSame =>
-    if !lhs.isAppOfArity ``Carbon.Pure.readSlice 3 then
+    if !lhs.isAppOfArity ``AtomSep.Pure.readSlice 3 then
       throwError "slice_smt: ReadWriteSame expects `readSlice`, got {lhs}"
     let wr ← normHead (lhs.getArg! 0)
     let rOff := lhs.getArg! 1
     let rLen := lhs.getArg! 2
-    if !wr.isAppOfArity ``Carbon.Pure.writeSlice 3 then
+    if !wr.isAppOfArity ``AtomSep.Pure.writeSlice 3 then
       throwError "slice_smt: ReadWriteSame expects `readSlice (writeSlice ...)`, got {lhs}"
     let base := wr.getArg! 0
     let wOff := wr.getArg! 1
@@ -1694,19 +1694,19 @@ private partial def applyForward (lhs : Expr) (proof : SliceProof) : ReplayM (Ex
     let ho ← proveSideEq rOff wOff
     let hl ← proveSideEq rLen (mkListLen patch)
     let hfit ← proveSideProp (← mkNatLe (← mkNatAdd wOff (mkListLen patch)) (mkListLen base))
-    let pfMain := mkApp4 (mkConst ``Carbon.Pure.readSlice_writeSlice_same) base wOff patch hfit
+    let pfMain := mkApp4 (mkConst ``AtomSep.Pure.readSlice_writeSlice_same) base wOff patch hfit
     if (← isFastDefEq rOff wOff) && (← isFastDefEq rLen (mkListLen patch)) then
       return (patch, pfMain)
     let pfPre ← mkReadSliceCongr (← mkEqRefl wr) ho hl
     return (patch, ← mkEqTrans pfPre pfMain)
 
   | .readWriteDisjoint =>
-    if !lhs.isAppOfArity ``Carbon.Pure.readSlice 3 then
+    if !lhs.isAppOfArity ``AtomSep.Pure.readSlice 3 then
       throwError "slice_smt: ReadWriteDisjoint expects `readSlice`, got {lhs}"
     let wr ← normHead (lhs.getArg! 0)
     let rOff := lhs.getArg! 1
     let rLen := lhs.getArg! 2
-    if !wr.isAppOfArity ``Carbon.Pure.writeSlice 3 then
+    if !wr.isAppOfArity ``AtomSep.Pure.writeSlice 3 then
       throwError "slice_smt: ReadWriteDisjoint expects `readSlice (writeSlice ...)`, got {lhs}"
     let base := wr.getArg! 0
     let wOff := wr.getArg! 1
@@ -1717,17 +1717,17 @@ private partial def applyForward (lhs : Expr) (proof : SliceProof) : ReplayM (Ex
       (← mkNatLe (← mkNatAdd wOff (mkListLen patch)) rOff)
     let hdisj ← proveSideProp disjProp
     let rhs := mkReadSlice base rOff rLen
-    let pf := mkAppN (mkConst ``Carbon.Pure.readSlice_writeSlice_disjoint)
+    let pf := mkAppN (mkConst ``AtomSep.Pure.readSlice_writeSlice_disjoint)
       #[base, wOff, patch, rOff, rLen, hw, hdisj]
     return (rhs, pf)
 
   | .readWriteSub =>
-    if !lhs.isAppOfArity ``Carbon.Pure.readSlice 3 then
+    if !lhs.isAppOfArity ``AtomSep.Pure.readSlice 3 then
       throwError "slice_smt: ReadWriteSub expects `readSlice`, got {lhs}"
     let wr ← normHead (lhs.getArg! 0)
     let rOff := lhs.getArg! 1
     let rLen := lhs.getArg! 2
-    if !wr.isAppOfArity ``Carbon.Pure.writeSlice 3 then
+    if !wr.isAppOfArity ``AtomSep.Pure.writeSlice 3 then
       throwError "slice_smt: ReadWriteSub expects `readSlice (writeSlice ...)`, got {lhs}"
     let base := wr.getArg! 0
     let wOff := wr.getArg! 1
@@ -1737,12 +1737,12 @@ private partial def applyForward (lhs : Expr) (proof : SliceProof) : ReplayM (Ex
     let hfit ← proveSideProp (← mkNatLe (← mkNatAdd wOff (mkListLen patch)) (mkListLen base))
     let subOff ← mkNatSub rOff wOff
     let rhs := mkReadSlice patch subOff rLen
-    let pf := mkAppN (mkConst ``Carbon.Pure.readSlice_writeSlice_sub)
+    let pf := mkAppN (mkConst ``AtomSep.Pure.readSlice_writeSlice_sub)
       #[base, patch, wOff, rOff, rLen, hlo, hhi, hfit]
     return (rhs, pf)
 
   | .readSplit splitKSmt leftP rightP =>
-    if !lhs.isAppOfArity ``Carbon.Pure.readSlice 3 then
+    if !lhs.isAppOfArity ``AtomSep.Pure.readSlice 3 then
       throwError "slice_smt: ReadSplit expects `readSlice`, got {lhs}"
     let base := lhs.getArg! 0
     let off := lhs.getArg! 1
@@ -1750,7 +1750,7 @@ private partial def applyForward (lhs : Expr) (proof : SliceProof) : ReplayM (Ex
     let prob ← read
     let kE ← smtStrToNatExpr prob splitKSmt
     let hk ← proveSideProp (← mkNatLe kE len)
-    let pfSplit := mkAppN (mkConst ``Carbon.Pure.readSlice_split) #[base, off, len, kE, hk]
+    let pfSplit := mkAppN (mkConst ``AtomSep.Pure.readSlice_split) #[base, off, len, kE, hk]
     let leftIn := mkReadSlice base off kE
     let rightIn := mkReadSlice base (← mkNatAdd off kE) (← mkNatSub len kE)
     let (lOut, pfL) ← applyForward leftIn leftP
@@ -1760,23 +1760,23 @@ private partial def applyForward (lhs : Expr) (proof : SliceProof) : ReplayM (Ex
     return (rhs, ← mkEqTrans pfSplit pfCong)
 
   | .readRead =>
-    if !lhs.isAppOfArity ``Carbon.Pure.readSlice 3 then
+    if !lhs.isAppOfArity ``AtomSep.Pure.readSlice 3 then
       throwError "slice_smt: ReadRead expects `readSlice`, got {lhs}"
     let inner ← normHead (lhs.getArg! 0)
     let o2 := lhs.getArg! 1
     let l2 := lhs.getArg! 2
-    if !inner.isAppOfArity ``Carbon.Pure.readSlice 3 then
+    if !inner.isAppOfArity ``AtomSep.Pure.readSlice 3 then
       throwError "slice_smt: ReadRead expects `readSlice (readSlice ...)`, got {lhs}"
     let bs := inner.getArg! 0
     let o1 := inner.getArg! 1
     let l1 := inner.getArg! 2
     let h ← proveSideProp (← mkNatLe (← mkNatAdd o2 l2) l1)
     let rhs := mkReadSlice bs (← mkNatAdd o1 o2) l2
-    let pf := mkAppN (mkConst ``Carbon.Pure.readSlice_readSlice) #[bs, o1, l1, o2, l2, h]
+    let pf := mkAppN (mkConst ``AtomSep.Pure.readSlice_readSlice) #[bs, o1, l1, o2, l2, h]
     return (rhs, pf)
 
   | .readAppendLeft =>
-    if !lhs.isAppOfArity ``Carbon.Pure.readSlice 3 then
+    if !lhs.isAppOfArity ``AtomSep.Pure.readSlice 3 then
       throwError "slice_smt: ReadAppendLeft expects `readSlice`, got {lhs}"
     let some (a, b) ← matchAppend? (lhs.getArg! 0)
       | throwError "slice_smt: ReadAppendLeft expects `readSlice (a ++ b)`, got {lhs}"
@@ -1784,11 +1784,11 @@ private partial def applyForward (lhs : Expr) (proof : SliceProof) : ReplayM (Ex
     let len := lhs.getArg! 2
     let h ← proveSideProp (← mkNatLe (← mkNatAdd off len) (mkListLen a))
     let rhs := mkReadSlice a off len
-    let pf := mkAppN (mkConst ``Carbon.Pure.readSlice_append_left) #[a, b, off, len, h]
+    let pf := mkAppN (mkConst ``AtomSep.Pure.readSlice_append_left) #[a, b, off, len, h]
     return (rhs, pf)
 
   | .readAppendRight =>
-    if !lhs.isAppOfArity ``Carbon.Pure.readSlice 3 then
+    if !lhs.isAppOfArity ``AtomSep.Pure.readSlice 3 then
       throwError "slice_smt: ReadAppendRight expects `readSlice`, got {lhs}"
     let some (a, b) ← matchAppend? (lhs.getArg! 0)
       | throwError "slice_smt: ReadAppendRight expects `readSlice (a ++ b)`, got {lhs}"
@@ -1796,11 +1796,11 @@ private partial def applyForward (lhs : Expr) (proof : SliceProof) : ReplayM (Ex
     let len := lhs.getArg! 2
     let h ← proveSideProp (← mkNatLe (mkListLen a) off)
     let rhs := mkReadSlice b (← mkNatSub off (mkListLen a)) len
-    let pf := mkAppN (mkConst ``Carbon.Pure.readSlice_append_right) #[a, b, off, len, h]
+    let pf := mkAppN (mkConst ``AtomSep.Pure.readSlice_append_right) #[a, b, off, len, h]
     return (rhs, pf)
 
   | .readAppendSpan =>
-    if !lhs.isAppOfArity ``Carbon.Pure.readSlice 3 then
+    if !lhs.isAppOfArity ``AtomSep.Pure.readSlice 3 then
       throwError "slice_smt: ReadAppendSpan expects `readSlice`, got {lhs}"
     let some (a, b) ← matchAppend? (lhs.getArg! 0)
       | throwError "slice_smt: ReadAppendSpan expects `readSlice (a ++ b)`, got {lhs}"
@@ -1809,43 +1809,43 @@ private partial def applyForward (lhs : Expr) (proof : SliceProof) : ReplayM (Ex
     let h1 ← proveSideProp (← mkNatLe off (mkListLen a))
     let h2 ← proveSideProp (← mkNatLe (mkListLen a) (← mkNatAdd off len))
     let rhs ← mkAppendBV8 (mkDropBV8 off a) (mkTakeBV8 (← mkNatSub (← mkNatAdd off len) (mkListLen a)) b)
-    let pf := mkAppN (mkConst ``Carbon.Pure.readSlice_append_span) #[a, b, off, len, h1, h2]
+    let pf := mkAppN (mkConst ``AtomSep.Pure.readSlice_append_span) #[a, b, off, len, h1, h2]
     return (rhs, pf)
 
   | .readFull =>
-    if !lhs.isAppOfArity ``Carbon.Pure.readSlice 3 then
+    if !lhs.isAppOfArity ``AtomSep.Pure.readSlice 3 then
       throwError "slice_smt: ReadFull expects `readSlice`, got {lhs}"
     let bs := lhs.getArg! 0
     let off := lhs.getArg! 1
     let len := lhs.getArg! 2
     let ho ← proveSideEq off (mkNatLit 0)
     let hl ← proveSideEq len (mkListLen bs)
-    let pfMain := mkApp (mkConst ``Carbon.Pure.readSlice_full) bs
+    let pfMain := mkApp (mkConst ``AtomSep.Pure.readSlice_full) bs
     if (← isFastDefEq off (mkNatLit 0)) && (← isFastDefEq len (mkListLen bs)) then
       return (bs, pfMain)
     let pfPre ← mkReadSliceCongr (← mkEqRefl bs) ho hl
     return (bs, ← mkEqTrans pfPre pfMain)
 
   | .readZero =>
-    if !lhs.isAppOfArity ``Carbon.Pure.readSlice 3 then
+    if !lhs.isAppOfArity ``AtomSep.Pure.readSlice 3 then
       throwError "slice_smt: ReadZero expects `readSlice`, got {lhs}"
     let bs := lhs.getArg! 0
     let off := lhs.getArg! 1
     let len := lhs.getArg! 2
     let hl ← proveSideEq len (mkNatLit 0)
-    let pfMain := mkApp2 (mkConst ``Carbon.Pure.readSlice_zero_len) bs off
+    let pfMain := mkApp2 (mkConst ``AtomSep.Pure.readSlice_zero_len) bs off
     if ← isFastDefEq len (mkNatLit 0) then
       return (mkNilBV8, pfMain)
     let pfPre ← mkReadSliceCongr (← mkEqRefl bs) (← mkEqRefl off) hl
     return (mkNilBV8, ← mkEqTrans pfPre pfMain)
 
   | .writeWriteSame =>
-    if !lhs.isAppOfArity ``Carbon.Pure.writeSlice 3 then
+    if !lhs.isAppOfArity ``AtomSep.Pure.writeSlice 3 then
       throwError "slice_smt: WriteWriteSame expects `writeSlice`, got {lhs}"
     let innerWr ← normHead (lhs.getArg! 0)
     let o2 := lhs.getArg! 1
     let p2 := lhs.getArg! 2
-    if !innerWr.isAppOfArity ``Carbon.Pure.writeSlice 3 then
+    if !innerWr.isAppOfArity ``AtomSep.Pure.writeSlice 3 then
       throwError "slice_smt: WriteWriteSame expects `writeSlice (writeSlice ...)`, got {lhs}"
     let inner := innerWr.getArg! 0
     let o1 := innerWr.getArg! 1
@@ -1853,7 +1853,7 @@ private partial def applyForward (lhs : Expr) (proof : SliceProof) : ReplayM (Ex
     let ho ← proveSideEq o1 o2
     let hw ← proveSideProp (← mkNatLe (← mkNatAdd o2 (mkListLen p1)) (mkListLen inner))
     let hlen ← proveSideEq (mkListLen p1) (mkListLen p2)
-    let pfMain := mkAppN (mkConst ``Carbon.Pure.writeSlice_writeSlice_same)
+    let pfMain := mkAppN (mkConst ``AtomSep.Pure.writeSlice_writeSlice_same)
       #[inner, o2, p1, p2, hw, hlen]
     let rhs := mkWriteSlice inner o2 p2
     if ← isFastDefEq o1 o2 then
@@ -1863,12 +1863,12 @@ private partial def applyForward (lhs : Expr) (proof : SliceProof) : ReplayM (Ex
     return (rhs, ← mkEqTrans pfPre pfMain)
 
   | .writeWriteAdjacent =>
-    if !lhs.isAppOfArity ``Carbon.Pure.writeSlice 3 then
+    if !lhs.isAppOfArity ``AtomSep.Pure.writeSlice 3 then
       throwError "slice_smt: WriteWriteAdjacent expects `writeSlice`, got {lhs}"
     let innerWr ← normHead (lhs.getArg! 0)
     let o2 := lhs.getArg! 1
     let p2 := lhs.getArg! 2
-    if !innerWr.isAppOfArity ``Carbon.Pure.writeSlice 3 then
+    if !innerWr.isAppOfArity ``AtomSep.Pure.writeSlice 3 then
       throwError "slice_smt: WriteWriteAdjacent expects `writeSlice (writeSlice ...)`, got {lhs}"
     let inner := innerWr.getArg! 0
     let o1 := innerWr.getArg! 1
@@ -1876,7 +1876,7 @@ private partial def applyForward (lhs : Expr) (proof : SliceProof) : ReplayM (Ex
     let o1End ← mkNatAdd o1 (mkListLen p1)
     let ho ← proveSideEq o2 o1End
     let hfit ← proveSideProp (← mkNatLe (← mkNatAdd o1End (mkListLen p2)) (mkListLen inner))
-    let pfMain := mkAppN (mkConst ``Carbon.Pure.writeSlice_writeSlice_adjacent)
+    let pfMain := mkAppN (mkConst ``AtomSep.Pure.writeSlice_writeSlice_adjacent)
       #[inner, p1, p2, o1, hfit]
     let rhs := mkWriteSlice inner o1 (← mkAppendBV8 p1 p2)
     if ← isFastDefEq o2 o1End then
@@ -1885,12 +1885,12 @@ private partial def applyForward (lhs : Expr) (proof : SliceProof) : ReplayM (Ex
     return (rhs, ← mkEqTrans pfPre pfMain)
 
   | .writeWriteComm =>
-    if !lhs.isAppOfArity ``Carbon.Pure.writeSlice 3 then
+    if !lhs.isAppOfArity ``AtomSep.Pure.writeSlice 3 then
       throwError "slice_smt: WriteWriteComm expects `writeSlice`, got {lhs}"
     let innerWr ← normHead (lhs.getArg! 0)
     let o2 := lhs.getArg! 1
     let p2 := lhs.getArg! 2
-    if !innerWr.isAppOfArity ``Carbon.Pure.writeSlice 3 then
+    if !innerWr.isAppOfArity ``AtomSep.Pure.writeSlice 3 then
       throwError "slice_smt: WriteWriteComm expects `writeSlice (writeSlice ...)`, got {lhs}"
     let inner := innerWr.getArg! 0
     let o1 := innerWr.getArg! 1
@@ -1902,17 +1902,17 @@ private partial def applyForward (lhs : Expr) (proof : SliceProof) : ReplayM (Ex
       (← mkNatLe (← mkNatAdd o2 (mkListLen p2)) o1)
     let hdisj ← proveSideProp disjProp
     let rhs := mkWriteSlice (mkWriteSlice inner o2 p2) o1 p1
-    let pf := mkAppN (mkConst ``Carbon.Pure.writeSlice_writeSlice_comm)
+    let pf := mkAppN (mkConst ``AtomSep.Pure.writeSlice_writeSlice_comm)
       #[inner, p1, p2, o1, o2, h1, h2, hdisj]
     return (rhs, pf)
 
   | .writeOfRead =>
-    if !lhs.isAppOfArity ``Carbon.Pure.writeSlice 3 then
+    if !lhs.isAppOfArity ``AtomSep.Pure.writeSlice 3 then
       throwError "slice_smt: WriteOfRead expects `writeSlice`, got {lhs}"
     let bs := lhs.getArg! 0
     let off := lhs.getArg! 1
     let patch ← normHead (lhs.getArg! 2)
-    if !patch.isAppOfArity ``Carbon.Pure.readSlice 3 then
+    if !patch.isAppOfArity ``AtomSep.Pure.readSlice 3 then
       throwError "slice_smt: WriteOfRead expects `writeSlice _ _ (readSlice ...)`, got {lhs}"
     let rb := patch.getArg! 0
     let ro := patch.getArg! 1
@@ -1920,7 +1920,7 @@ private partial def applyForward (lhs : Expr) (proof : SliceProof) : ReplayM (Ex
     let hb ← proveStructEq rb bs
     let ho ← proveSideEq ro off
     let hfit ← proveSideProp (← mkNatLe (← mkNatAdd off rl) (mkListLen bs))
-    let pfMain := mkAppN (mkConst ``Carbon.Pure.writeSlice_of_readSlice) #[bs, off, rl, hfit]
+    let pfMain := mkAppN (mkConst ``AtomSep.Pure.writeSlice_of_readSlice) #[bs, off, rl, hfit]
     if (← isFastDefEq rb bs) && (← isFastDefEq ro off) then
       return (bs, pfMain)
     let pfPatch ← mkReadSliceCongr hb ho (← mkEqRefl rl)
@@ -1934,11 +1934,11 @@ private partial def applyForward (lhs : Expr) (proof : SliceProof) : ReplayM (Ex
       throwError "slice_smt: LeBytesWordOfBytes width mismatch ({w} vs {width})"
     let nBytes := width / 8
     let thmName := match width with
-      | 16 => ``Carbon.Pure.leBytes16_word16OfBytesLE_eq_readSlice
-      | 32 => ``Carbon.Pure.leBytes32_word32OfBytesLE_eq_readSlice
-      | 64 => ``Carbon.Pure.leBytes64_word64OfBytesLE_eq_readSlice
-      | 128 => ``Carbon.Pure.leBytes128_word128OfBytesLE_eq_readSlice
-      | _ => ``Carbon.Pure.leBytes64_word64OfBytesLE_eq_readSlice
+      | 16 => ``AtomSep.Pure.leBytes16_word16OfBytesLE_eq_readSlice
+      | 32 => ``AtomSep.Pure.leBytes32_word32OfBytesLE_eq_readSlice
+      | 64 => ``AtomSep.Pure.leBytes64_word64OfBytesLE_eq_readSlice
+      | 128 => ``AtomSep.Pure.leBytes128_word128OfBytesLE_eq_readSlice
+      | _ => ``AtomSep.Pure.leBytes64_word64OfBytesLE_eq_readSlice
     let h ← proveSideProp (← mkNatLe (← mkNatAdd off (mkNatLit nBytes)) (mkListLen bs))
     let rhs := mkReadSlice bs off (mkNatLit nBytes)
     let pf := mkApp3 (mkConst thmName) bs off h
@@ -2009,13 +2009,13 @@ private partial def replayEq (lhs rhs : Expr) (proof : SliceProof) : ReplayM Exp
     if let .eqBv := p2 then
       match p1 with
       | .congRead baseP =>
-        if lhs.isAppOfArity ``Carbon.Pure.readSlice 3 && rhs.isAppOfArity ``Carbon.Pure.readSlice 3 then
+        if lhs.isAppOfArity ``AtomSep.Pure.readSlice 3 && rhs.isAppOfArity ``AtomSep.Pure.readSlice 3 then
           let pb ← replayEq (lhs.getArg! 0) (rhs.getArg! 0) baseP
           let po ← proveSideEq (lhs.getArg! 1) (rhs.getArg! 1)
           let pl ← proveSideEq (lhs.getArg! 2) (rhs.getArg! 2)
           return ← mkReadSliceCongr pb po pl
       | .congWrite baseP patchP =>
-        if lhs.isAppOfArity ``Carbon.Pure.writeSlice 3 && rhs.isAppOfArity ``Carbon.Pure.writeSlice 3 then
+        if lhs.isAppOfArity ``AtomSep.Pure.writeSlice 3 && rhs.isAppOfArity ``AtomSep.Pure.writeSlice 3 then
           let pb ← replayEq (lhs.getArg! 0) (rhs.getArg! 0) baseP
           let po ← proveSideEq (lhs.getArg! 1) (rhs.getArg! 1)
           let pp ← replayEq (lhs.getArg! 2) (rhs.getArg! 2) patchP
@@ -2024,7 +2024,7 @@ private partial def replayEq (lhs rhs : Expr) (proof : SliceProof) : ReplayM Exp
     throwError "slice_smt: Trans replay failed for\n  lhs: {lhs}\n  rhs: {rhs}"
 
   | .congRead baseP =>
-    if !lhs.isAppOfArity ``Carbon.Pure.readSlice 3 || !rhs.isAppOfArity ``Carbon.Pure.readSlice 3 then
+    if !lhs.isAppOfArity ``AtomSep.Pure.readSlice 3 || !rhs.isAppOfArity ``AtomSep.Pure.readSlice 3 then
       throwError "slice_smt: CongRead expects `readSlice` on both sides"
     let pb ← replayEq (lhs.getArg! 0) (rhs.getArg! 0) baseP
     let po ← proveSideEq (lhs.getArg! 1) (rhs.getArg! 1)
@@ -2032,7 +2032,7 @@ private partial def replayEq (lhs rhs : Expr) (proof : SliceProof) : ReplayM Exp
     mkReadSliceCongr pb po pl
 
   | .congWrite baseP patchP =>
-    if !lhs.isAppOfArity ``Carbon.Pure.writeSlice 3 || !rhs.isAppOfArity ``Carbon.Pure.writeSlice 3 then
+    if !lhs.isAppOfArity ``AtomSep.Pure.writeSlice 3 || !rhs.isAppOfArity ``AtomSep.Pure.writeSlice 3 then
       throwError "slice_smt: CongWrite expects `writeSlice` on both sides"
     let pb ← replayEq (lhs.getArg! 0) (rhs.getArg! 0) baseP
     let po ← proveSideEq (lhs.getArg! 1) (rhs.getArg! 1)
@@ -2049,7 +2049,7 @@ private partial def replayEq (lhs rhs : Expr) (proof : SliceProof) : ReplayM Exp
     mkAppendCongr pa pb
 
   | .readSplit splitKSmt leftP rightP =>
-    if !lhs.isAppOfArity ``Carbon.Pure.readSlice 3 then
+    if !lhs.isAppOfArity ``AtomSep.Pure.readSlice 3 then
       throwError "slice_smt: ReadSplit expects `readSlice` on lhs, got {lhs}"
     let some (rl, rr) ← matchAppend? rhs
       | throwError "slice_smt: ReadSplit expects `++` on rhs, got {rhs}"
@@ -2059,7 +2059,7 @@ private partial def replayEq (lhs rhs : Expr) (proof : SliceProof) : ReplayM Exp
     let prob ← read
     let kE ← smtStrToNatExpr prob splitKSmt
     let hk ← proveSideProp (← mkNatLe kE len)
-    let pfSplit := mkAppN (mkConst ``Carbon.Pure.readSlice_split) #[base, off, len, kE, hk]
+    let pfSplit := mkAppN (mkConst ``AtomSep.Pure.readSlice_split) #[base, off, len, kE, hk]
     let leftIn := mkReadSlice base off kE
     let rightIn := mkReadSlice base (← mkNatAdd off kE) (← mkNatSub len kE)
     let pfL ← replayEq leftIn rl leftP

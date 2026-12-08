@@ -32,11 +32,11 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsMulNafBase
 
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails ptsTo ptsToUninit ptsToU64 ptsToU128
   ptsToUninit_add sepConj_assoc
 )
-open Carbon.ObjLink (LinkPlacement RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement RODataAtomLoaded)
 open VerifiedLibraries.Common (
   EdPoint edZero edBasepoint edOnCurve edAdd edSub edNeg edSmul leBytesToNat
 )
@@ -214,22 +214,22 @@ theorem ptsTo_scalar32_u128_pair (ptr : BitVec 64) (dq : Dfrac) (bs : List (BitV
       ⟨b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15,
        b16, b17, b18, b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31, rfl⟩
     rfl
-  rw [Carbon.ptsToU128_split64 ptr, Carbon.ptsToU128_split64 (ptr + 16#64),
+  rw [AtomSep.ptsToU128_split64 ptr, AtomSep.ptsToU128_split64 (ptr + 16#64),
       bv128_lo64, bv128_hi64, bv128_lo64, bv128_hi64]
   conv => lhs; rw [hbs, ← hw0, ← hw1, ← hw2, ← hw3]
   have hl8 : ∀ v : BitVec 64, (Arm64.leBytes64 v).length = 8 := fun _ => by simp [Arm64.leBytes64]
   dsimp only [ptsToU64]
-  rw [Carbon.ptsTo_append (by simp [hl8]), hl8,
-      Carbon.ptsTo_append (by simp [hl8]), hl8,
-      Carbon.ptsTo_append (by simp [hl8]), hl8]
-  simp only [BitVec.add_assoc, Carbon.sepConj_assoc]; rfl
+  rw [AtomSep.ptsTo_append (by simp [hl8]), hl8,
+      AtomSep.ptsTo_append (by simp [hl8]), hl8,
+      AtomSep.ptsTo_append (by simp [hl8]), hl8]
+  simp only [BitVec.add_assoc, AtomSep.sepConj_assoc]; rfl
 
 theorem ptsToU128_u64pair_eq (p : BitVec 64) (dq : Dfrac) (hi lo : BitVec 64) :
     ptsToU128 p dq (hi ++ lo) = (ptsToU64 p dq lo ∗ ptsToU64 (p + 8#64) dq hi) := by
   dsimp only [ptsToU128, ptsToU64]
   have hle : Arm64.leBytes128 (hi ++ lo) = Arm64.leBytes64 lo ++ Arm64.leBytes64 hi := by
     simp [Arm64.leBytes128, bv128_lo64, bv128_hi64]
-  rw [hle, Carbon.ptsTo_append (by simp [Arm64.leBytes64])]
+  rw [hle, AtomSep.ptsTo_append (by simp [Arm64.leBytes64])]
   simp [Arm64.leBytes64]
 
 private theorem word5_getLsbD {bs : List (BitVec 8)} (hlen : bs.length = 32)
@@ -413,28 +413,28 @@ theorem naf8_odd_props {buf : Nat} (hbuf : buf < 257) (hodd : buf % 2 = 1) :
     (by decide) hbuf hodd
 
 theorem naf5_ir_step {buf : Nat} (hbuf : buf < 33) :
-    (Arm64.ConditionHolds .HI (Carbon.subPState (BitVec.ofNat 64 buf) 0xf#64) = decide (15 < buf)) ∧
-    ((if Arm64.ConditionHolds .LS (Carbon.subPState (BitVec.ofNat 64 buf) 0xf#64) then 0#32 else 0#32 + 1#32).zeroExtend 64 =
+    (Arm64.ConditionHolds .HI (AtomSep.subPState (BitVec.ofNat 64 buf) 0xf#64) = decide (15 < buf)) ∧
+    ((if Arm64.ConditionHolds .LS (AtomSep.subPState (BitVec.ofNat 64 buf) 0xf#64) then 0#32 else 0#32 + 1#32).zeroExtend 64 =
       BitVec.ofNat 64 (naf5Carry buf)) ∧
-    (((if Arm64.ConditionHolds .HI (Carbon.subPState (BitVec.ofNat 64 buf) 0xf#64) then
+    (((if Arm64.ConditionHolds .HI (AtomSep.subPState (BitVec.ofNat 64 buf) 0xf#64) then
         (BitVec.zeroExtend 64 (0xffffffe0#32 : BitVec 32)).truncate 32 else 0#32) +
       (BitVec.ofNat 64 buf).truncate 32).truncate 8 = naf5Digit buf) :=
   nat_forall_bound 33
     (fun n =>
-      (Arm64.ConditionHolds .HI (Carbon.subPState (BitVec.ofNat 64 n) 0xf#64) = decide (15 < n)) ∧
-      ((if Arm64.ConditionHolds .LS (Carbon.subPState (BitVec.ofNat 64 n) 0xf#64) then 0#32 else 0#32 + 1#32).zeroExtend 64 =
+      (Arm64.ConditionHolds .HI (AtomSep.subPState (BitVec.ofNat 64 n) 0xf#64) = decide (15 < n)) ∧
+      ((if Arm64.ConditionHolds .LS (AtomSep.subPState (BitVec.ofNat 64 n) 0xf#64) then 0#32 else 0#32 + 1#32).zeroExtend 64 =
         BitVec.ofNat 64 (naf5Carry n)) ∧
-      (((if Arm64.ConditionHolds .HI (Carbon.subPState (BitVec.ofNat 64 n) 0xf#64) then
+      (((if Arm64.ConditionHolds .HI (AtomSep.subPState (BitVec.ofNat 64 n) 0xf#64) then
           (BitVec.zeroExtend 64 (0xffffffe0#32 : BitVec 32)).truncate 32 else 0#32) +
         (BitVec.ofNat 64 n).truncate 32).truncate 8 = naf5Digit n))
     (by decide) hbuf
 
 theorem naf8_ir_carry {buf : Nat} (hbuf : buf < 257) :
-    (if Arm64.ConditionHolds .LS (Carbon.subPState (BitVec.ofNat 64 buf) 0x7f#64) then 0#32 else 0#32 + 1#32).zeroExtend 64 =
+    (if Arm64.ConditionHolds .LS (AtomSep.subPState (BitVec.ofNat 64 buf) 0x7f#64) then 0#32 else 0#32 + 1#32).zeroExtend 64 =
       BitVec.ofNat 64 (naf8Carry buf) :=
   nat_forall_bound 257
     (fun n =>
-      (if Arm64.ConditionHolds .LS (Carbon.subPState (BitVec.ofNat 64 n) 0x7f#64) then 0#32 else 0#32 + 1#32).zeroExtend 64 =
+      (if Arm64.ConditionHolds .LS (AtomSep.subPState (BitVec.ofNat 64 n) 0x7f#64) then 0#32 else 0#32 + 1#32).zeroExtend 64 =
         BitVec.ofNat 64 (naf8Carry n))
     (by decide) hbuf
 
@@ -447,48 +447,48 @@ theorem naf_bit0_iff {buf : Nat} (hbuf : buf < 257) :
     (by decide) hbuf
 
 theorem pos_cc_lt59_iff {pos : Nat} (hpos : pos < 256) :
-    (Arm64.ConditionHolds .CC (Carbon.subPState (BitVec.ofNat 64 pos &&& 0x3f#64) 0x3b#64) = true ↔ pos % 64 < 59) ∧
-    (Arm64.ConditionHolds .CC (Carbon.subPState (BitVec.ofNat 64 pos &&& 0x3f#64) 0x3b#64) = false ↔ 59 ≤ pos % 64) :=
+    (Arm64.ConditionHolds .CC (AtomSep.subPState (BitVec.ofNat 64 pos &&& 0x3f#64) 0x3b#64) = true ↔ pos % 64 < 59) ∧
+    (Arm64.ConditionHolds .CC (AtomSep.subPState (BitVec.ofNat 64 pos &&& 0x3f#64) 0x3b#64) = false ↔ 59 ≤ pos % 64) :=
   nat_forall_bound 256
     (fun n =>
-      (Arm64.ConditionHolds .CC (Carbon.subPState (BitVec.ofNat 64 n &&& 0x3f#64) 0x3b#64) = true ↔ n % 64 < 59) ∧
-      (Arm64.ConditionHolds .CC (Carbon.subPState (BitVec.ofNat 64 n &&& 0x3f#64) 0x3b#64) = false ↔ 59 ≤ n % 64))
+      (Arm64.ConditionHolds .CC (AtomSep.subPState (BitVec.ofNat 64 n &&& 0x3f#64) 0x3b#64) = true ↔ n % 64 < 59) ∧
+      (Arm64.ConditionHolds .CC (AtomSep.subPState (BitVec.ofNat 64 n &&& 0x3f#64) 0x3b#64) = false ↔ 59 ≤ n % 64))
     (by decide) hpos
 
 theorem pos_cc_lt56_iff {pos : Nat} (hpos : pos < 256) :
-    (Arm64.ConditionHolds .CC (Carbon.subPState (BitVec.ofNat 64 pos &&& 0x3f#64) 0x38#64) = true ↔ pos % 64 < 56) ∧
-    (Arm64.ConditionHolds .CC (Carbon.subPState (BitVec.ofNat 64 pos &&& 0x3f#64) 0x38#64) = false ↔ 56 ≤ pos % 64) :=
+    (Arm64.ConditionHolds .CC (AtomSep.subPState (BitVec.ofNat 64 pos &&& 0x3f#64) 0x38#64) = true ↔ pos % 64 < 56) ∧
+    (Arm64.ConditionHolds .CC (AtomSep.subPState (BitVec.ofNat 64 pos &&& 0x3f#64) 0x38#64) = false ↔ 56 ≤ pos % 64) :=
   nat_forall_bound 256
     (fun n =>
-      (Arm64.ConditionHolds .CC (Carbon.subPState (BitVec.ofNat 64 n &&& 0x3f#64) 0x38#64) = true ↔ n % 64 < 56) ∧
-      (Arm64.ConditionHolds .CC (Carbon.subPState (BitVec.ofNat 64 n &&& 0x3f#64) 0x38#64) = false ↔ 56 ≤ n % 64))
+      (Arm64.ConditionHolds .CC (AtomSep.subPState (BitVec.ofNat 64 n &&& 0x3f#64) 0x38#64) = true ↔ n % 64 < 56) ∧
+      (Arm64.ConditionHolds .CC (AtomSep.subPState (BitVec.ofNat 64 n &&& 0x3f#64) 0x38#64) = false ↔ 56 ≤ n % 64))
     (by decide) hpos
 
 theorem pos_ne_256_iff {pos : Nat} (hpos : pos < 256) :
-    (Arm64.ConditionHolds .NE (Carbon.subPState (BitVec.ofNat 64 pos + 1#64) 0x100#64) = true ↔ pos + 1 < 256) ∧
-    (Arm64.ConditionHolds .NE (Carbon.subPState (BitVec.ofNat 64 pos + 1#64) 0x100#64) = false ↔ pos = 255) :=
+    (Arm64.ConditionHolds .NE (AtomSep.subPState (BitVec.ofNat 64 pos + 1#64) 0x100#64) = true ↔ pos + 1 < 256) ∧
+    (Arm64.ConditionHolds .NE (AtomSep.subPState (BitVec.ofNat 64 pos + 1#64) 0x100#64) = false ↔ pos = 255) :=
   nat_forall_bound 256
     (fun n =>
-      (Arm64.ConditionHolds .NE (Carbon.subPState (BitVec.ofNat 64 n + 1#64) 0x100#64) = true ↔ n + 1 < 256) ∧
-      (Arm64.ConditionHolds .NE (Carbon.subPState (BitVec.ofNat 64 n + 1#64) 0x100#64) = false ↔ n = 255))
+      (Arm64.ConditionHolds .NE (AtomSep.subPState (BitVec.ofNat 64 n + 1#64) 0x100#64) = true ↔ n + 1 < 256) ∧
+      (Arm64.ConditionHolds .NE (AtomSep.subPState (BitVec.ofNat 64 n + 1#64) 0x100#64) = false ↔ n = 255))
     (by decide) hpos
 
 theorem pos_cc_lt251_iff {pos : Nat} (hpos : pos < 256) :
-    (Arm64.ConditionHolds .CC (Carbon.subPState (BitVec.ofNat 64 pos) 0xfb#64) = true ↔ pos < 251) ∧
-    (Arm64.ConditionHolds .CC (Carbon.subPState (BitVec.ofNat 64 pos) 0xfb#64) = false ↔ 251 ≤ pos) :=
+    (Arm64.ConditionHolds .CC (AtomSep.subPState (BitVec.ofNat 64 pos) 0xfb#64) = true ↔ pos < 251) ∧
+    (Arm64.ConditionHolds .CC (AtomSep.subPState (BitVec.ofNat 64 pos) 0xfb#64) = false ↔ 251 ≤ pos) :=
   nat_forall_bound 256
     (fun n =>
-      (Arm64.ConditionHolds .CC (Carbon.subPState (BitVec.ofNat 64 n) 0xfb#64) = true ↔ n < 251) ∧
-      (Arm64.ConditionHolds .CC (Carbon.subPState (BitVec.ofNat 64 n) 0xfb#64) = false ↔ 251 ≤ n))
+      (Arm64.ConditionHolds .CC (AtomSep.subPState (BitVec.ofNat 64 n) 0xfb#64) = true ↔ n < 251) ∧
+      (Arm64.ConditionHolds .CC (AtomSep.subPState (BitVec.ofNat 64 n) 0xfb#64) = false ↔ 251 ≤ n))
     (by decide) hpos
 
 theorem pos_cc_lt248_iff {pos : Nat} (hpos : pos < 256) :
-    (Arm64.ConditionHolds .CC (Carbon.subPState (BitVec.ofNat 64 pos) 0xf8#64) = true ↔ pos < 248) ∧
-    (Arm64.ConditionHolds .CC (Carbon.subPState (BitVec.ofNat 64 pos) 0xf8#64) = false ↔ 248 ≤ pos) :=
+    (Arm64.ConditionHolds .CC (AtomSep.subPState (BitVec.ofNat 64 pos) 0xf8#64) = true ↔ pos < 248) ∧
+    (Arm64.ConditionHolds .CC (AtomSep.subPState (BitVec.ofNat 64 pos) 0xf8#64) = false ↔ 248 ≤ pos) :=
   nat_forall_bound 256
     (fun n =>
-      (Arm64.ConditionHolds .CC (Carbon.subPState (BitVec.ofNat 64 n) 0xf8#64) = true ↔ n < 248) ∧
-      (Arm64.ConditionHolds .CC (Carbon.subPState (BitVec.ofNat 64 n) 0xf8#64) = false ↔ 248 ≤ n))
+      (Arm64.ConditionHolds .CC (AtomSep.subPState (BitVec.ofNat 64 n) 0xf8#64) = true ↔ n < 248) ∧
+      (Arm64.ConditionHolds .CC (AtomSep.subPState (BitVec.ofNat 64 n) 0xf8#64) = false ↔ 248 ≤ n))
     (by decide) hpos
 
 /-! ## 4. Straus Group-Law & `BitVec 8` Digit-Dispatch Lemmas -/
@@ -575,49 +575,49 @@ theorem straus_b_neg (zA zB : Int) (j : Nat) (d : BitVec 8) {P : EdPoint}
 /-- Encodes the compiler's `cmp w, #0; cinc w1, wzr, gt; cinv w2, w1, mi` 3-way sign tag (`0`, `1`, `0xff`). -/
 @[expose] def signTag32 (d : BitVec 8) : BitVec 32 :=
   let s := (d.signExtend 64).truncate 32
-  let f := Carbon.subPState s 0#32
+  let f := AtomSep.subPState s 0#32
   let c1 := if Arm64.ConditionHolds .LE f then 0#32 else 0#32 + 1#32
   if Arm64.ConditionHolds .PL f then c1 else ~~~0#32
 
 theorem signTag32_dispatch (d : BitVec 8) :
-    (Arm64.ConditionHolds .EQ (Carbon.logicalPState (signTag32 d &&& 0xff#32)) = true ↔ d = 0#8) ∧
-    (Arm64.ConditionHolds .NE (Carbon.logicalPState (signTag32 d &&& 0xff#32)) = true ↔ d ≠ 0#8) ∧
+    (Arm64.ConditionHolds .EQ (AtomSep.logicalPState (signTag32 d &&& 0xff#32)) = true ↔ d = 0#8) ∧
+    (Arm64.ConditionHolds .NE (AtomSep.logicalPState (signTag32 d &&& 0xff#32)) = true ↔ d ≠ 0#8) ∧
     (d ≠ 0#8 →
-      (Arm64.ConditionHolds .NE (Carbon.subPState ((signTag32 d &&& 0xff#32).zeroExtend 64 |>.truncate 32) 1#32) = false ↔ 0 < d.toInt) ∧
-      (Arm64.ConditionHolds .NE (Carbon.subPState ((signTag32 d &&& 0xff#32).zeroExtend 64 |>.truncate 32) 1#32) = true ↔ d.toInt < 0)) :=
+      (Arm64.ConditionHolds .NE (AtomSep.subPState ((signTag32 d &&& 0xff#32).zeroExtend 64 |>.truncate 32) 1#32) = false ↔ 0 < d.toInt) ∧
+      (Arm64.ConditionHolds .NE (AtomSep.subPState ((signTag32 d &&& 0xff#32).zeroExtend 64 |>.truncate 32) 1#32) = true ↔ d.toInt < 0)) :=
   bv8_forall_256
     (fun x =>
-      (Arm64.ConditionHolds .EQ (Carbon.logicalPState (signTag32 x &&& 0xff#32)) = true ↔ x = 0#8) ∧
-      (Arm64.ConditionHolds .NE (Carbon.logicalPState (signTag32 x &&& 0xff#32)) = true ↔ x ≠ 0#8) ∧
+      (Arm64.ConditionHolds .EQ (AtomSep.logicalPState (signTag32 x &&& 0xff#32)) = true ↔ x = 0#8) ∧
+      (Arm64.ConditionHolds .NE (AtomSep.logicalPState (signTag32 x &&& 0xff#32)) = true ↔ x ≠ 0#8) ∧
       (x ≠ 0#8 →
-        (Arm64.ConditionHolds .NE (Carbon.subPState ((signTag32 x &&& 0xff#32).zeroExtend 64 |>.truncate 32) 1#32) = false ↔ 0 < x.toInt) ∧
-        (Arm64.ConditionHolds .NE (Carbon.subPState ((signTag32 x &&& 0xff#32).zeroExtend 64 |>.truncate 32) 1#32) = true ↔ x.toInt < 0)))
+        (Arm64.ConditionHolds .NE (AtomSep.subPState ((signTag32 x &&& 0xff#32).zeroExtend 64 |>.truncate 32) 1#32) = false ↔ 0 < x.toInt) ∧
+        (Arm64.ConditionHolds .NE (AtomSep.subPState ((signTag32 x &&& 0xff#32).zeroExtend 64 |>.truncate 32) 1#32) = true ↔ x.toInt < 0)))
     (by decide) d
 
 theorem naf5_pos_vdec (d : BitVec 8) (hval : ValidNafDigit 16 d) (hpos : 0 < d.toInt) :
     (d.toInt.natAbs - 1) / 2 < 8 ∧
     ((2 * ((d.toInt.natAbs - 1) / 2) + 1 : Nat) : Int) = d.toInt ∧
-    Arm64.ConditionHolds .CS (Carbon.subPState ((d.signExtend 64).truncate 32) 0x10#32) = false ∧
+    Arm64.ConditionHolds .CS (AtomSep.subPState ((d.signExtend 64).truncate 32) 0x10#32) = false ∧
     (d.signExtend 64 >>> 1) * 160#64 = BitVec.ofNat 64 (((d.toInt.natAbs - 1) / 2) * 160) :=
   bv8_forall_256
     (fun x => ValidNafDigit 16 x → 0 < x.toInt →
       (x.toInt.natAbs - 1) / 2 < 8 ∧
       ((2 * ((x.toInt.natAbs - 1) / 2) + 1 : Nat) : Int) = x.toInt ∧
-      Arm64.ConditionHolds .CS (Carbon.subPState ((x.signExtend 64).truncate 32) 0x10#32) = false ∧
+      Arm64.ConditionHolds .CS (AtomSep.subPState ((x.signExtend 64).truncate 32) 0x10#32) = false ∧
       (x.signExtend 64 >>> 1) * 160#64 = BitVec.ofNat 64 (((x.toInt.natAbs - 1) / 2) * 160))
     (by decide) d hval hpos
 
 theorem naf5_neg_vdec (d : BitVec 8) (hval : ValidNafDigit 16 d) (hneg : d.toInt < 0) :
     (d.toInt.natAbs - 1) / 2 < 8 ∧
     -((2 * ((d.toInt.natAbs - 1) / 2) + 1 : Nat) : Int) = d.toInt ∧
-    Arm64.ConditionHolds .CS (Carbon.subPState ((0#32 - (d.signExtend 64).truncate 32) &&& 0xff#32) 0x10#32) = false ∧
+    Arm64.ConditionHolds .CS (AtomSep.subPState ((0#32 - (d.signExtend 64).truncate 32) &&& 0xff#32) 0x10#32) = false ∧
     (Arm64.evalBitfield .W64 .SBFM 0#64 (BitVec.zeroExtend 64 (0#32 - (d.signExtend 64).truncate 32)) 0 7 >>> 1) * 160#64 =
       BitVec.ofNat 64 (((d.toInt.natAbs - 1) / 2) * 160) :=
   bv8_forall_256
     (fun x => ValidNafDigit 16 x → x.toInt < 0 →
       (x.toInt.natAbs - 1) / 2 < 8 ∧
       -((2 * ((x.toInt.natAbs - 1) / 2) + 1 : Nat) : Int) = x.toInt ∧
-      Arm64.ConditionHolds .CS (Carbon.subPState ((0#32 - (x.signExtend 64).truncate 32) &&& 0xff#32) 0x10#32) = false ∧
+      Arm64.ConditionHolds .CS (AtomSep.subPState ((0#32 - (x.signExtend 64).truncate 32) &&& 0xff#32) 0x10#32) = false ∧
       (Arm64.evalBitfield .W64 .SBFM 0#64 (BitVec.zeroExtend 64 (0#32 - (x.signExtend 64).truncate 32)) 0 7 >>> 1) * 160#64 =
         BitVec.ofNat 64 (((x.toInt.natAbs - 1) / 2) * 160))
     (by decide) d hval hneg
@@ -679,7 +679,7 @@ theorem ptsTo_zero256_16u128 (p : BitVec 64) :
         (ptsToU128 q .full 0#128 ∗ ptsTo (q + 16#64) .full (List.replicate n 0#8)) := by
     intro q m n hm hn; subst hm
     dsimp only [ptsToU128]
-    rw [hz16, ← hrep 16 n, Carbon.ptsTo_append (by simp only [List.length_replicate]; omega)]
+    rw [hz16, ← hrep 16 n, AtomSep.ptsTo_append (by simp only [List.length_replicate]; omega)]
     simp only [List.length_replicate]
   symm
   rw [hstep _ 256 240 rfl (by omega), hstep _ 240 224 rfl (by omega),
@@ -703,12 +703,12 @@ theorem ptsTo_proj51_7u128_u64 (p : BitVec 64) (dq : Dfrac) (r : Proj51Point) :
        ptsToU64 (q + 24#64) dq f.l3 ∗ ptsToU64 (q + 32#64) dq f.l4) := fun q f => by
     have hl8 : ∀ v : BitVec 64, (Arm64.leBytes64 v).length = 8 := fun _ => by simp [Arm64.leBytes64]
     unfold fe51Bytes; dsimp only [ptsToU64]
-    rw [Carbon.ptsTo_append (by simp [hl8]), Carbon.ptsTo_append (by simp [hl8]),
-        Carbon.ptsTo_append (by simp [hl8]), Carbon.ptsTo_append (by simp [hl8])]
+    rw [AtomSep.ptsTo_append (by simp [hl8]), AtomSep.ptsTo_append (by simp [hl8]),
+        AtomSep.ptsTo_append (by simp [hl8]), AtomSep.ptsTo_append (by simp [hl8])]
     simp only [List.length_append, hl8, sepConj_assoc]
   unfold proj51Bytes
-  rw [Carbon.ptsTo_append (by simp [Field51Base.length_fe51Bytes]),
-      Carbon.ptsTo_append (by simp [Field51Base.length_fe51Bytes]),
+  rw [AtomSep.ptsTo_append (by simp [Field51Base.length_fe51Bytes]),
+      AtomSep.ptsTo_append (by simp [Field51Base.length_fe51Bytes]),
       List.length_append, Field51Base.length_fe51Bytes, Field51Base.length_fe51Bytes,
       hfe p r.X, hfe (p + 40#64) r.Y, hfe (p + 80#64) r.Z]
   simp only [ptsToU128_u64pair_eq, BitVec.add_assoc, BitVec.reduceAdd, sepConj_assoc]
@@ -729,10 +729,10 @@ theorem roData_fe51One_ent (pl : LinkPlacement) :
   have hb := EdwardsTablesDataCore.roDataAtomLoaded_ptsTo_bounds
     (atom := lanon_77ec82538d828664b8f09b792e1c0ea0_0Atom) (pl := pl) rfl (by decide)
   rw [lanon_0Atom_bytes_eq] at hb
-  refine Entails.trans hb (Carbon.pure_sepConj_elim_left fun ⟨_, h48⟩ => ?_)
+  refine Entails.trans hb (AtomSep.pure_sepConj_elim_left fun ⟨_, h48⟩ => ?_)
   have hsz : lanon_77ec82538d828664b8f09b792e1c0ea0_0Atom.size = 40 := rfl
   have h64 : (2 ^ 48 : Nat) ≤ 2 ^ 64 := by decide
-  exact Carbon.pure_sepConj_intro_left (by omega) Entails.rfl
+  exact AtomSep.pure_sepConj_intro_left (by omega) Entails.rfl
 
 theorem roData_oddTab_ent (pl : LinkPlacement) {oddNs : List AffineNiels51}
     (hbytes : affineNielsTableBytes oddNs = lanon_77ec82538d828664b8f09b792e1c0ea0_36Atom.bytes)
@@ -746,11 +746,11 @@ theorem roData_oddTab_ent (pl : LinkPlacement) {oddNs : List AffineNiels51}
   have hb := EdwardsTablesDataCore.roDataAtomLoaded_ptsTo_bounds
     (atom := lanon_77ec82538d828664b8f09b792e1c0ea0_36Atom) (pl := pl) rfl (by omega)
   rw [← hbytes] at hb
-  refine Entails.trans hb (Carbon.pure_sepConj_elim_left fun ⟨_, h48⟩ => ?_)
+  refine Entails.trans hb (AtomSep.pure_sepConj_elim_left fun ⟨_, h48⟩ => ?_)
   have h64 : (2 ^ 48 : Nat) ≤ 2 ^ 64 := by decide
-  exact Carbon.pure_sepConj_intro_left (by omega) Entails.rfl
+  exact AtomSep.pure_sepConj_intro_left (by omega) Entails.rfl
 
-theorem irFnOk_abiSret3 {fn : VDec.IR.IRFn} {callees : VDec.IR.CalleeEnv} {s : Carbon.AbiSpec} {retCount : Nat}
+theorem irFnOk_abiSret3 {fn : VDec.IR.IRFn} {callees : VDec.IR.CalleeEnv} {s : AtomSep.AbiSpec} {retCount : Nat}
     (h : ∀ ab sret a0 a1 a2,
       VDec.IR.IRReaches fn callees ab
         (fun rv => VDec.Lift.abiCallPostSret s [.i64 sret, .i64 a0, .i64 a1, .i64 a2] retCount rv ∗

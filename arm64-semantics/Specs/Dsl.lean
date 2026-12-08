@@ -11,19 +11,20 @@ module
 
 public import Specs.Dsl.SepLogic
 public import Specs.Dsl.Core
+public import Specs.Dsl.RustDemangle
 public import Specs.Dsl.Linux
 public import Specs.Dsl.RustAbi
+public import Specs.Dsl.Types
 public import Specs.Dsl.Abi
-public import Specs.Dsl.CType
 
 /-!
 # Opt-In User-Readable Specification DSL (`Specs.Dsl`)
 
 Umbrella module re-exporting the ground separation logic (`Specs.Dsl.SepLogic`), OS- and
-ABI-parametric subroutine Hoare specifications (`Specs.Dsl.Core`), Linux user-space subroutine
-and ELF library wrappers (`Specs.Dsl.Linux`), Rust ABI encoders (`Specs.Dsl.RustAbi`),
-`c_spec` / `rust_spec` macros (`Specs.Dsl.Abi`), and ownership-typed `c_type_spec` /
-`rust_type_spec` surface (`Specs.Dsl.CType`).
+ABI-parametric subroutine Hoare specifications (`Specs.Dsl.Core`), RFC 2603 Rust v0 symbol
+demangling (`Specs.Dsl.RustDemangle`), Linux user-space subroutine and ELF library wrappers
+(`Specs.Dsl.Linux`), Rust ABI encoders (`Specs.Dsl.RustAbi`), functional refinement types
+(`Specs.Dsl.Types`), and the unified `c_spec` / `rust_spec` macros (`Specs.Dsl.Abi`).
 
 Zero `ProofLib` or `Iris` imports; gated by `LIBRARY_SPEC_MODULES` in `tools/tcb-map` so
 whole-process campaigns incur zero TCB expansion.

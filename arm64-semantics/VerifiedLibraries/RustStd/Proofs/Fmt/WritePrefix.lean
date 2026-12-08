@@ -29,8 +29,8 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-! ## Shared `core::fmt::Write` Vtable Callback Contract & `Formatter` Layout -/
 
@@ -57,19 +57,7 @@ def fmtWriteStrSpec {σ : Type} (stackNeed : Nat)
         rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
       recv dataPtr s' failed
 
-theorem fmtWriteStrSpec_frameX16 {σ : Type} (stackNeed : Nat)
-    (recv : BitVec 64 → σ → Bool → SepProp)
-    (onWrite : σ → List (BitVec 8) → σ → Bool → Prop)
-    (dataPtr strPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (s : σ) :
-    (fmtWriteStrSpec stackNeed recv onWrite dataPtr strPtr dq bs s).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem fmtWriteStrSpec_frameX30 {σ : Type} (stackNeed : Nat)
-    (recv : BitVec 64 → σ → Bool → SepProp)
-    (onWrite : σ → List (BitVec 8) → σ → Bool → Prop)
-    (dataPtr strPtr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) (s : σ) :
-    (fmtWriteStrSpec stackNeed recv onWrite dataPtr strPtr dq bs s).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fmtWriteStrSpec
 
 /-- Abstract callback bundle for a `core::fmt::Write` trait-object vtable (`vtablePtr`),
     whose `+0x18` slot holds `writeStrFn` satisfying `fmtWriteStrSpec`. -/
@@ -112,7 +100,7 @@ theorem formatterBytes_length (dataPtr vtablePtr : BitVec 64)
 
 @[simp]
 theorem readSlice_zero_pair64 (v1 v2 : BitVec 64) :
-    Carbon.Pure.readSlice (Arm64.leBytes64 v1 ++ Arm64.leBytes64 v2) 0 16 =
+    AtomSep.Pure.readSlice (Arm64.leBytes64 v1 ++ Arm64.leBytes64 v2) 0 16 =
       Arm64.leBytes64 v1 ++ Arm64.leBytes64 v2 :=
   rfl
 
@@ -190,11 +178,7 @@ def writePrefixSpec : AbiSpec where
   post := fun _ rb' =>
     ⌜rb'.x0 = 0#64⌝
 
-theorem writePrefixSpec_frameX16 : writePrefixSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem writePrefixSpec_frameX30 : writePrefixSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames writePrefixSpec
 
 /-- Atom-level verification of `core::fmt::Formatter::pad_integral::write_prefix`. -/
 theorem write_prefix_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)

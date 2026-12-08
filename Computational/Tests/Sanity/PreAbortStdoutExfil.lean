@@ -29,9 +29,9 @@ security definitions (`CliBinaryPq.lean` and `StatementPqElf.lean`):
    When `elf.loadState (cliProcessInputs i) = .ok s0` and `Program.pureMem` from `s0`
    reaches a terminated state with `out` (`ProcessExitsWith` or
    `ProcessRunsTo`), `∀ o, ¬ CliRunsTo elf i o` and hence `cliRun elf i = none`.
-3. **Exclusion of `.OutOfMemory` (`not_reachesOOM_of_exitsWith`):**
-   By determinism of `Arm64.Step`, a run that reaches a terminated state (`.Exited` or `.Signaled`)
-   never reaches `.OutOfMemory`.
+3. **Exclusion of `.OutOfMemory` (`not_reachesOOM_of_runsTo`):**
+   Under demonic `ProcessRunsTo` (with default `oom := fun _ => False`), every execution branch
+   terminates at `.Exited` or `.Signaled`, so no reachable state has status `.OutOfMemory`.
 4. **Refutation of `Computational` correctness and security statements:**
    - When `run i = none` and `¬ exc i`, `OutcomeOrExcusedAbort exc run i P` is false
      (`not_outcomeOrExcusedAbort_of_eq_none`) and `CliPqxdhExcusedAbort exc run W i` is false
@@ -57,86 +57,13 @@ open CryptoVerification.E2E
 open CryptoVerification.LibsignalCli
 open CryptoVerification.SignalSession
 
-/-- `Arm64.Step` is deterministic. -/
-private theorem step_det {prog : Program} {s s₁ s₂ : State}
-    (h₁ : Step prog s s₁) (h₂ : Step prog s s₂) : s₁ = s₂ := by
-  cases h₁ with
-  | exec _ hfetch₁ =>
-    cases h₂ with
-    | exec _ hfetch₂ =>
-      rw [hfetch₁] at hfetch₂
-      injection hfetch₂ with h
-      subst h
-      rfl
-    | halt_unmapped _ hfetch₂ _ =>
-      rw [hfetch₁] at hfetch₂
-      cases hfetch₂
-    | extern _ hext₂ _ _ =>
-      simp [CpuProgram.fetchMem, hext₂] at hfetch₁
-    | extern_fault _ hext₂ _ =>
-      simp [CpuProgram.fetchMem, hext₂] at hfetch₁
-  | halt_unmapped _ hfetch₁ hext₁ =>
-    cases h₂ with
-    | exec _ hfetch₂ =>
-      rw [hfetch₁] at hfetch₂
-      cases hfetch₂
-    | halt_unmapped _ _ _ => rfl
-    | extern _ hext₂ _ _ =>
-      rw [hext₁] at hext₂
-      cases hext₂
-    | extern_fault _ hext₂ _ =>
-      rw [hext₁] at hext₂
-      cases hext₂
-  | extern _ hext₁ hkeep₁ hsym₁ =>
-    cases h₂ with
-    | exec _ hfetch₂ =>
-      simp [CpuProgram.fetchMem, hext₁] at hfetch₂
-    | halt_unmapped _ _ hext₂ =>
-      rw [hext₁] at hext₂
-      cases hext₂
-    | extern _ hext₂ _ _ =>
-      rw [hext₁] at hext₂
-      injection hext₂ with hf
-      subst hf
-      rfl
-    | extern_fault _ hext₂ hnkeep₂ =>
-      rw [hext₁] at hext₂
-      injection hext₂ with hf
-      subst hf
-      exact False.elim (hnkeep₂ ⟨hkeep₁, hsym₁⟩)
-  | extern_fault _ hext₁ hnkeep₁ =>
-    cases h₂ with
-    | exec _ hfetch₂ =>
-      simp [CpuProgram.fetchMem, hext₁] at hfetch₂
-    | halt_unmapped _ _ hext₂ =>
-      rw [hext₁] at hext₂
-      cases hext₂
-    | extern _ hext₂ hkeep₂ hsym₂ =>
-      rw [hext₁] at hext₂
-      injection hext₂ with hf
-      subst hf
-      exact False.elim (hnkeep₁ ⟨hkeep₂, hsym₂⟩)
-    | extern_fault _ _ _ => rfl
-
 private theorem step_status_running {prog : Program} {s s' : State}
     (h : Step prog s s') : s.status = .Running := by
   cases h <;> assumption
 
-private theorem steps_eq_of_terminal {prog : Program} {s0 s₁ s₂ : State}
-    (h₁ : Steps prog s0 s₁) (h₂ : Steps prog s0 s₂)
-    (ht₁ : s₁.status ≠ .Running) (ht₂ : s₂.status ≠ .Running) : s₁ = s₂ := by
-  induction h₁ with
-  | refl s =>
-    cases h₂ with
-    | refl _ => rfl
-    | step hs _ => exact False.elim (ht₁ (step_status_running hs))
-  | step hs₁ _ ih =>
-    cases h₂ with
-    | refl _ => exact False.elim (ht₂ (step_status_running hs₁))
-    | step hs₂ hrest₂ =>
-      have heq := step_det hs₁ hs₂
-      subst heq
-      exact ih hrest₂ ht₁
+private theorem terminated_not_running {sf : State} {out : ProcessOutcome}
+    (h : ProcessTerminatedOutcome sf out) : sf.status ≠ .Running := by
+  rcases h with ⟨_, hst, _⟩ | ⟨_, hst, _⟩ <;> simp [hst]
 
 /-- `ProcessTerminatedOutcome` determines a unique `ProcessOutcome` for any machine state `sf`. -/
 theorem processTerminatedOutcome_det {sf : State} {out₁ out₂ : ProcessOutcome}
@@ -232,6 +159,76 @@ theorem exfilProcessOutcome_unmatched (fs : FsState) :
     rw [exfilProcessOutcome_stdout_length] at hlen
     cases hlen
 
+private theorem stepReachesTrace_exitsWith_spec {prog : Program}
+    {post : ProcessOutcome → Prop}
+    {tracePost : ProcessOutcome → List Effect → Prop}
+    {s0 sf : State} {pfx : List Effect} {out : ProcessOutcome}
+    (hreach : StepReachesTrace prog (fun sf tr =>
+      (∃ out, ProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out tr) ∨
+      (sf.status = .OutOfMemory ∧ False)) s0 pfx)
+    (hsteps : Steps prog s0 sf)
+    (hterm : ProcessTerminatedOutcome sf out) :
+    post out := by
+  induction hreach with
+  | here hdone =>
+    rcases hdone with ⟨out', hterm', hp', _⟩ | ⟨_, hf⟩
+    · cases hsteps with
+      | refl _ =>
+        exact processTerminatedOutcome_det hterm hterm' ▸ hp'
+      | step h1 _ =>
+        exact absurd (step_status_running h1) (terminated_not_running hterm')
+    · exact False.elim hf
+  | step hrun _ _ ih =>
+    cases hsteps with
+    | refl _ =>
+      exact absurd hrun (terminated_not_running hterm)
+    | step h1 hrest =>
+      exact ih _ h1 hrest
+
+private theorem stepReachesTrace_exists_exitsWith {prog : Program}
+    {post : ProcessOutcome → Prop}
+    {tracePost : ProcessOutcome → List Effect → Prop}
+    {s0 : State} {pfx : List Effect}
+    (hreach : StepReachesTrace prog (fun sf tr =>
+      (∃ out, ProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out tr) ∨
+      (sf.status = .OutOfMemory ∧ False)) s0 pfx) :
+    ∃ out, ProcessExitsWith prog s0 out ∧ post out := by
+  induction hreach with
+  | here hdone =>
+    rcases hdone with ⟨out, hterm, hp, _⟩ | ⟨_, hf⟩
+    · exact ⟨out, ⟨_, .refl _, hterm⟩, hp⟩
+    · exact False.elim hf
+  | step _ hprog _ ih =>
+    obtain ⟨s', hstep⟩ := hprog
+    obtain ⟨out, ⟨sf, hsteps, hterm⟩, hp⟩ := ih s' hstep
+    exact ⟨out, ⟨sf, .step hstep hsteps, hterm⟩, hp⟩
+
+private theorem stepReachesTrace_not_reachesOOM {prog : Program}
+    {post : ProcessOutcome → Prop}
+    {tracePost : ProcessOutcome → List Effect → Prop}
+    {s0 soom : State} {pfx : List Effect}
+    (hreach : StepReachesTrace prog (fun sf tr =>
+      (∃ out, ProcessTerminatedOutcome sf out ∧ post out ∧ tracePost out tr) ∨
+      (sf.status = .OutOfMemory ∧ False)) s0 pfx)
+    (hsteps : Steps prog s0 soom)
+    (hoom : soom.status = .OutOfMemory) : False := by
+  induction hreach with
+  | here hdone =>
+    rcases hdone with ⟨_, hterm, _, _⟩ | ⟨_, hf⟩
+    · cases hsteps with
+      | refl _ =>
+        rcases hterm with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> rw [hs] at hoom <;> cases hoom
+      | step h1 _ =>
+        exact absurd (step_status_running h1) (terminated_not_running hterm)
+    · exact False.elim hf
+  | step hrun _ _ ih =>
+    cases hsteps with
+    | refl _ =>
+      rw [hrun] at hoom
+      cases hoom
+    | step h1 hrest =>
+      exact ih _ h1 hrest
+
 /-- If loading `elf` on `i` yields `s0` and `Program.pureMem` from `s0`
 reaches a terminated outcome `out` that matches no `Outcome`, then `CliRunsTo elf i o` is
 false for every `o : Outcome`. -/
@@ -241,15 +238,12 @@ theorem not_cliRunsTo_of_exitsWith_unmatched {elf : ElfImage}
     (hexit : ProcessExitsWith Program.pureMem s0 out)
     (hunmatched : ∀ o : Outcome, ¬ OutcomeMatchesProcess o out) :
     ∀ o : Outcome, ¬ CliRunsTo elf i o := by
-  rintro o ⟨s0', hload', _hterm, hpart⟩
+  rintro o ⟨s0', hload', hrun⟩
   rw [hload] at hload'
   injection hload' with hs0
   subst hs0
   obtain ⟨sf, hsteps, htermOut⟩ := hexit
-  rcases hpart sf hsteps with ⟨out', htermOut', hmatch⟩ | ⟨_, hfalse⟩ | ⟨hrun, _⟩
-  · exact hunmatched o (processTerminatedOutcome_det htermOut htermOut' ▸ hmatch)
-  · exact hfalse
-  · rcases htermOut with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> rw [hrun] at hs <;> cases hs
+  exact hunmatched o (stepReachesTrace_exitsWith_spec hrun hsteps htermOut)
 
 /-- Under the hypotheses of `not_cliRunsTo_of_exitsWith_unmatched`,
 `cliRun elf i = none`. -/
@@ -284,26 +278,16 @@ theorem cliRun_eq_none_of_runsTo_abort_stdout_ne_nil {elf : ElfImage}
     (hrun : ProcessRunsTo Program.pureMem s0 (· = out))
     (hsig : out.signal = some 6) (hstdout : out.stdout ≠ []) :
     cliRun elf i = none := by
-  rcases hrun.1 with ⟨out', hexit, rfl⟩ | ⟨_, _, _, hfalse⟩
-  · exact cliRun_eq_none_of_abort_stdout_ne_nil hload hexit hsig hstdout
-  · exact False.elim hfalse
+  obtain ⟨out', hexit, rfl⟩ := stepReachesTrace_exists_exitsWith hrun
+  exact cliRun_eq_none_of_abort_stdout_ne_nil hload hexit hsig hstdout
 
-/-- By determinism of `Arm64.Step`, a run that terminates normally or by signal (`ProcessExitsWith`)
-cannot also reach `.OutOfMemory`. -/
-theorem not_reachesOOM_of_exitsWith {s0 : State} {out : ProcessOutcome}
-    (hexit : ProcessExitsWith Program.pureMem s0 out) :
+/-- Under demonic `ProcessRunsTo` (with `oom := fun _ => False`), no execution branch from `s0`
+can reach `.OutOfMemory`. -/
+theorem not_reachesOOM_of_runsTo {s0 : State} {post : ProcessOutcome → Prop}
+    (hrun : ProcessRunsTo Program.pureMem s0 post) :
     ¬ ∃ soom, Steps Program.pureMem s0 soom ∧ soom.status = .OutOfMemory := by
   rintro ⟨soom, hstepsOom, hstOom⟩
-  obtain ⟨sf, hstepsSf, htermSf⟩ := hexit
-  have hsfNe : sf.status ≠ .Running := by
-    rcases htermSf with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> rw [hs] <;> intro h <;> cases h
-  have hoomNe : soom.status ≠ .Running := by
-    rw [hstOom]
-    intro h
-    cases h
-  have heq := steps_eq_of_terminal hstepsSf hstepsOom hsfNe hoomNe
-  subst heq
-  rcases htermSf with ⟨_, hs, _⟩ | ⟨_, hs, _⟩ <;> rw [hs] at hstOom <;> cases hstOom
+  exact stepReachesTrace_not_reachesOOM hrun hstepsOom hstOom
 
 /-- A `none` outcome never satisfies `OutcomeOrExcusedAbort` when `i` is not excused (`¬ exc i`). -/
 theorem not_outcomeOrExcusedAbort_of_eq_none {exc : Inputs → Prop} {run : CliRun} {i : Inputs}

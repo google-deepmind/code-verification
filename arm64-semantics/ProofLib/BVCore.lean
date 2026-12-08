@@ -14,6 +14,7 @@ public import ProofLib.BV.SliceSmt
 public import ProofLib.BV.LimbSmt
 public import ProofLib.BV.SmtOracle
 public import ProofLib.BV.SimdEval
+public import ProofLib.BV.BitOpsEval
 public meta import ProofLib.BV.Solve
 public meta import ProofLib.BV.SliceSmt
 public meta import ProofLib.BV.LimbSmt

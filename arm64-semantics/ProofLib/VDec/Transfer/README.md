@@ -1,6 +1,6 @@
 # `ProofLib/VDec/Transfer`: Imperative Combinators, Simulation, & `AutoEquiv` Transfer
 
-`ProofLib/VDec/Transfer/` (`namespace VDec.Transfer`) builds structured mutable imperative combinators, relational simulation rules, hybrid functionalization, and automated cross-optimization / clone equivalence transfer (`AutoEquiv`) on top of `VDec.Extract.MProg`. Verify a reference atom once, then transfer `Carbon.AbiCallOk` onto `-O3` builds or monomorphized clones in a few lines. See [`../COOKBOOK.md`](../COOKBOOK.md) ([Recipe 5](../COOKBOOK.md#recipe-5-cross-optimization-and-clone-equivalence-transfer-autoequiv)) and [`../README.md`](../README.md).
+`ProofLib/VDec/Transfer/` (`namespace VDec.Transfer`) builds structured mutable imperative combinators, relational simulation rules, hybrid functionalization, and automated cross-optimization / clone equivalence transfer (`AutoEquiv`) on top of `VDec.Extract.MProg`. Verify a reference atom once, then transfer `AtomSep.AbiCallOk` onto `-O3` builds or monomorphized clones in a few lines. See [`../COOKBOOK.md`](../COOKBOOK.md) ([Recipe 5](../COOKBOOK.md#recipe-5-cross-optimization-and-clone-equivalence-transfer-autoequiv)) and [`../README.md`](../README.md).
 
 ## 1. Module Map
 

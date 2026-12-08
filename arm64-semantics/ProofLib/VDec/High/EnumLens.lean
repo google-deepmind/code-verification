@@ -38,7 +38,7 @@ set_option autoImplicit false
 
 namespace VDec.High
 
-open Arm64 Carbon Carbon.ABI.Rust VDec.Extract
+open Arm64 AtomSep AtomSep.ABI.Rust VDec.Extract
 
 /-! ## Little-Endian Byte Encoding & Optional-Byte Patch Helpers -/
 
@@ -651,7 +651,7 @@ theorem Packed2NicheCodec.own_split {α : Type} (c : Packed2NicheCodec α)
         ptsTo (base + 8#64) dq (Arm64.leBytes64 (c.encode v).2)) := by
   unfold Packed2NicheCodec.own Packed2NicheCodec.encodeBytes
   rw [ptsTo_append (by simp)]
-  simp only [Carbon.Pure.leBytes64_length]
+  simp only [AtomSep.Pure.leBytes64_length]
 
 theorem Packed2NicheCodec.own_to_ptsToUninit {α : Type} (c : Packed2NicheCodec α)
     (base : BitVec 64) (v : α) :
@@ -1536,7 +1536,7 @@ theorem fixedArrayOwn_focus_wand {α : Type} (elemOwn : BitVec 64 → Dfrac → 
   rw [sepConj_comm, fixedArrayOwn_set_combine elemOwn stride base dq xs i hi v']
   exact Entails.refl _
 
-/-- Equivalence between `fixedArrayOwn` with byte-encoded `ptsTo` elements and `Carbon.PtsToArray`. -/
+/-- Equivalence between `fixedArrayOwn` with byte-encoded `ptsTo` elements and `AtomSep.PtsToArray`. -/
 theorem fixedArrayOwn_eq_PtsToArray {α : Type} (encode : α → List (BitVec 8))
     (stride : Nat) (dq : Dfrac) :
     ∀ (xs : List α) (base : BitVec 64),

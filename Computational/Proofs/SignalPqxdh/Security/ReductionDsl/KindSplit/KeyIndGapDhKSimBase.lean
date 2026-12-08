@@ -211,6 +211,47 @@ private theorem embedVal_opt_fgPos_some_inl_iff (p? : (Ty.opt fgPosTy).denote) (
     embedVal (.opt fgPosTy) p? = some (.inl (z, c)) ↔ p? = some (.inl (z, c)) := by
   rcases p? with _ | (⟨z', c'⟩ | ⟨a, b, w1, w2⟩) <;> simp [embedVal, embedBase]
 
+private theorem entryMatchesC_ro_body_eval {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT}
+    [Ext Γ₁ Δ] [Ext Γ₂ Δ] [Ext Γ₃ Δ] [Ext Γ₄ Δ] [Ext Γ₅ Δ]
+    (pos1 : Var Γ₁ fgPosTy) (pos2 : Var Γ₂ fgPosTy) (pos3 : Var Γ₃ fgPosTy)
+    (pos4? : Var Γ₄ (.opt fgPosTy)) (ssVar : Var Γ₅ (B 32))
+    (eVar : Var Δ fgPatchEntryTy) (env : Env Δ)
+    {ep1 ep2 ep3 : fgPosTy.denote} {ep4? : (Ty.opt fgPosTy).denote}
+    {ess : Bytes} {edk : DrKeyA} (he : env.get eVar = (ep1, ep2, ep3, ep4?, ess, edk))
+    {sec sec' : Bytes} {qc1 qc2 qc3 ec1 ec2 ec3 : Bool} {b4 : Bool}
+    (hp1 : env.get (Ext.wk pos1) = .inl ((sec.drop 32).take 32, qc1))
+    (hp2 : env.get (Ext.wk pos2) = .inl ((sec.drop 64).take 32, qc2))
+    (hp3 : env.get (Ext.wk pos3) = .inl ((sec.drop 96).take 32, qc3))
+    (hep1 : ep1 = .inl ((sec'.drop 32).take 32, ec1))
+    (hep2 : ep2 = .inl ((sec'.drop 64).take 32, ec2))
+    (hep3 : ep3 = .inl ((sec'.drop 96).take 32, ec3))
+    (hOpt : ∀ b1 b2 b3 : Bool,
+      (ddhEqOptC (v pos4?) (fePos4 (v eVar))).eval
+        (Env.cons (t := .bool) b3 (Env.cons (t := .bool) b2 (Env.cons (t := .bool) b1 env))) = pure b4) :
+    (entryMatchesC pos1 pos2 pos3 pos4? ssVar eVar).eval env =
+      pure (if !(env.get (Ext.wk ssVar) == ess) then false else
+        (((sec.drop 32).take 32 == (sec'.drop 32).take 32) &&
+         ((sec.drop 64).take 32 == (sec'.drop 64).take 32) &&
+         ((sec.drop 96).take 32 == (sec'.drop 96).take 32)) && b4) := by
+  unfold entryMatchesC
+  have hCond : (Expr.not (eqB (v ssVar) (feSs (v eVar)))).eval env =
+      !(env.get (Ext.wk ssVar) == ess) := by simp [Expr.eval, eqB_eval, v, feSs, Ext.refl_wk', he]
+  rw [Comp.eval, hCond]
+  split_ifs
+  · rfl
+  · simp only [bindV, Comp.eval]
+    rw [ddhEqC_inl_eval (v pos1) (fePos1 (v eVar)) env ((sec.drop 32).take 32) ((sec'.drop 32).take 32) qc1 ec1
+        (by simp [v, Expr.eval, hp1])
+        (by simp [fePos1, v, Expr.eval, Ext.refl_wk', he, hep1]), pure_bind,
+      ddhEqC_inl_eval (v pos2) (fePos2 (v eVar)) _ ((sec.drop 64).take 32) ((sec'.drop 64).take 32) qc2 ec2
+        (by simp [v, Expr.eval, Ext.step_wk', Env.get_succ', hp2])
+        (by simp [fePos2, v, Expr.eval, Ext.step_wk', Ext.refl_wk', Env.get_succ', he, hep2]), pure_bind,
+      ddhEqC_inl_eval (v pos3) (fePos3 (v eVar)) _ ((sec.drop 96).take 32) ((sec'.drop 96).take 32) qc3 ec3
+        (by simp [v, Expr.eval, Ext.step_wk', Env.get_succ', hp3])
+        (by simp [fePos3, v, Expr.eval, Ext.step_wk', Ext.refl_wk', Env.get_succ', he, hep3]), pure_bind,
+      hOpt]
+    simp [Expr.eval, v, Ext.step_wk', Ext.refl_wk', Env.get_zero', Env.get_succ']
+
 /-- Under `RoQueryPackWf sec` and `RoFgEntryWf sec'`, `entryMatchesC` evaluates to `pure (sec' == sec)`
     with zero oracle queries. -/
 theorem entryMatchesC_ro_eval_eq_beq {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT}
@@ -225,199 +266,64 @@ theorem entryMatchesC_ro_eval_eq_beq {Γ₁ Γ₂ Γ₃ Γ₄ Γ₅ Δ : List PT
     (hE : RoFgEntryWf sec' (embedVal fgPatchEntryTy (env.get eVar))) :
     (entryMatchesC pos1 pos2 pos3 pos4? ssVar eVar).eval env = pure (sec' == sec) := by
   rcases he : env.get eVar with ⟨ep1, ep2, ep3, ep4?, ess, edk⟩
-  have hE' : RoFgEntryWf sec' (embedVal fgPatchEntryTy (ep1, ep2, ep3, ep4?, ess, edk)) := by
-    simpa [he] using hE
+  have hE' : RoFgEntryWf sec' (embedVal fgPatchEntryTy (ep1, ep2, ep3, ep4?, ess, edk)) := by simpa [he] using hE
   dsimp only [RoFgEntryWf, embedVal, embedBase] at hE'
-  rcases hQ with ⟨hPreQ, hLenQ⟩
-  rcases hE' with ⟨hPreE, hLenE⟩
-  unfold entryMatchesC
-  have hCond : (Expr.not (eqB (v ssVar) (feSs (v eVar)))).eval env =
-      !(env.get (Ext.wk ssVar) == ess) := by
-    simp [Expr.eval, eqB_eval, v, feSs, Ext.refl_wk', he]
-  rw [Comp.eval, hCond]
+  rcases hQ with ⟨hPreQ, hLenQ⟩; rcases hE' with ⟨hPreE, hLenE⟩
   rcases hLenQ with ⟨h160Q, ⟨qc1, qc2, qc3, hp1, hp2, hp3⟩, hp4, hss⟩ |
                     ⟨h192Q, ⟨qc1, qc2, qc3, qc4, hp1, hp2, hp3, hp4⟩, hss⟩ <;>
   rcases hLenE with ⟨h160E, ⟨ec1, ec2, ec3, hep1, hep2, hep3⟩, hep4, hess⟩ |
                     ⟨h192E, ⟨ec1, ec2, ec3, ec4, hep1, hep2, hep3, hep4⟩, hess⟩
-  ·
-    rw [embedVal_fgPos_inl_iff] at hep1 hep2 hep3
-    rw [embedVal_opt_fgPos_none_iff] at hep4
-    rw [hss, hess]
-    by_cases hssEq : (sec.drop 128).take 32 = (sec'.drop 128).take 32
-    · have hFalse : (!((sec.drop 128).take 32 == (sec'.drop 128).take 32)) = false := by
-        simp [hssEq]
-      rw [hFalse]
-      simp only [Bool.false_eq_true, ↓reduceIte, bindV, Comp.eval]
-      rw [ddhEqC_inl_eval _ _ _ ((sec.drop 32).take 32) ((sec'.drop 32).take 32) qc1 ec1
-        (by simp [v, Expr.eval, hp1])
-        (by simp [fePos1, v, Expr.eval, Ext.refl_wk', he, hep1])]
-      simp only [pure_bind]
-      rw [ddhEqC_inl_eval _ _ _ ((sec.drop 64).take 32) ((sec'.drop 64).take 32) qc2 ec2
-        (by simp [v, Expr.eval, Ext.step_wk', Env.get_succ', hp2])
-        (by simp [fePos2, v, Expr.eval, Ext.step_wk', Ext.refl_wk', Env.get_succ', he, hep2])]
-      simp only [pure_bind]
-      rw [ddhEqC_inl_eval _ _ _ ((sec.drop 96).take 32) ((sec'.drop 96).take 32) qc3 ec3
-        (by simp [v, Expr.eval, Ext.step_wk', Env.get_succ', hp3])
-        (by simp [fePos3, v, Expr.eval, Ext.step_wk', Ext.refl_wk', Env.get_succ', he, hep3])]
-      simp only [pure_bind]
-      have hOpt : ∀ b1 b2 b3 : Bool,
-          (ddhEqOptC (v pos4?) (fePos4 (v eVar))).eval
-            (Env.cons (t := .bool) b3 (Env.cons (t := .bool) b2 (Env.cons (t := .bool) b1 env))) = pure true := by
-        intro b1 b2 b3
-        unfold ddhEqOptC
-        simp [letV_eval, caseOptV, Comp.eval, Expr.eval, fePos4, v,
-          Ext.step_wk', Ext.refl_wk', Env.get_succ', hp4, he, hep4]
-      rw [hOpt]
-      simp only [pure_bind, Expr.eval, v, Ext.step_wk', Ext.refl_wk',
-        Env.get_zero', Env.get_succ', Bool.and_true]
-      congr 1
-      by_cases hAll :
-          ((sec.drop 32).take 32 == (sec'.drop 32).take 32) &&
+  · rw [embedVal_fgPos_inl_iff] at hep1 hep2 hep3; rw [embedVal_opt_fgPos_none_iff] at hep4
+    rw [entryMatchesC_ro_body_eval pos1 pos2 pos3 pos4? ssVar eVar env he hp1 hp2 hp3 hep1 hep2 hep3
+      (b4 := true) (fun _ _ _ => by unfold ddhEqOptC; simp [letV_eval, caseOptV, Comp.eval, Expr.eval,
+        fePos4, v, Ext.step_wk', Ext.refl_wk', Env.get_succ', hp4, he, hep4])]
+    congr 1; rw [hss, hess, Bool.and_true]
+    by_cases hEq : sec' = sec
+    · subst hEq; simp
+    · rw [beq_eq_false_iff_ne.mpr hEq]; split_ifs with h1
+      · rfl
+      · simp at h1
+        cases hAll : ((sec.drop 32).take 32 == (sec'.drop 32).take 32) &&
           ((sec.drop 64).take 32 == (sec'.drop 64).take 32) &&
           ((sec.drop 96).take 32 == (sec'.drop 96).take 32)
-      · simp only [Bool.and_eq_true, beq_iff_eq] at hAll
-        have hSecEq : sec' = sec := eq_of_slices_160 h160E h160Q
-          (hPreE.trans hPreQ.symm) hAll.1.1.symm hAll.1.2.symm hAll.2.symm hssEq.symm
-        simp [hSecEq, hAll.1.1, hAll.1.2, hAll.2]
-      · have hNe : sec' ≠ sec := by
-          intro hEq
-          subst hEq
-          simp at hAll
-        rcases hF :
-          (((sec.drop 32).take 32 == (sec'.drop 32).take 32) &&
-           ((sec.drop 64).take 32 == (sec'.drop 64).take 32) &&
-           ((sec.drop 96).take 32 == (sec'.drop 96).take 32))
-        · symm; simpa [beq_eq_false_iff_ne] using hNe
-        · exact False.elim (hAll hF)
-    · have hBeqF : ((sec.drop 128).take 32 == (sec'.drop 128).take 32) = false :=
-        beq_eq_false_iff_ne.mpr hssEq
-      have hSecNe : (sec' == sec) = false :=
-        beq_eq_false_iff_ne.mpr (fun hEq => hssEq (by rw [hEq]))
-      rw [hBeqF, hSecNe]
-      rfl
-  ·
-    rw [embedVal_fgPos_inl_iff] at hep1 hep2 hep3
-    rw [embedVal_opt_fgPos_some_inl_iff] at hep4
-    have hSecNe : (sec' == sec) = false :=
-      beq_eq_false_iff_ne.mpr (fun hEq => by have := congrArg List.length hEq; omega)
-    rw [hSecNe]
-    split
-    · rfl
-    · simp only [bindV, Comp.eval]
-      rw [ddhEqC_inl_eval _ _ _ ((sec.drop 32).take 32) ((sec'.drop 32).take 32) qc1 ec1
-        (by simp [v, Expr.eval, hp1])
-        (by simp [fePos1, v, Expr.eval, Ext.refl_wk', he, hep1])]
-      simp only [pure_bind]
-      rw [ddhEqC_inl_eval _ _ _ ((sec.drop 64).take 32) ((sec'.drop 64).take 32) qc2 ec2
-        (by simp [v, Expr.eval, Ext.step_wk', Env.get_succ', hp2])
-        (by simp [fePos2, v, Expr.eval, Ext.step_wk', Ext.refl_wk', Env.get_succ', he, hep2])]
-      simp only [pure_bind]
-      rw [ddhEqC_inl_eval _ _ _ ((sec.drop 96).take 32) ((sec'.drop 96).take 32) qc3 ec3
-        (by simp [v, Expr.eval, Ext.step_wk', Env.get_succ', hp3])
-        (by simp [fePos3, v, Expr.eval, Ext.step_wk', Ext.refl_wk', Env.get_succ', he, hep3])]
-      simp only [pure_bind]
-      have hOpt : ∀ b1 b2 b3 : Bool,
-          (ddhEqOptC (v pos4?) (fePos4 (v eVar))).eval
-            (Env.cons (t := .bool) b3 (Env.cons (t := .bool) b2 (Env.cons (t := .bool) b1 env))) = pure false := by
-        intro b1 b2 b3
-        unfold ddhEqOptC
-        simp [letV_eval, caseOptV, Comp.eval, Expr.eval, fePos4, v,
-          Ext.step_wk', Ext.refl_wk', Env.get_succ', hp4, he, hep4]
-      rw [hOpt]
-      simp [Expr.eval, v, Ext.step_wk', Ext.refl_wk', Env.get_zero', Env.get_succ']
-  ·
-    rw [embedVal_fgPos_inl_iff] at hep1 hep2 hep3
-    rw [embedVal_opt_fgPos_none_iff] at hep4
-    have hSecNe : (sec' == sec) = false :=
-      beq_eq_false_iff_ne.mpr (fun hEq => by have := congrArg List.length hEq; omega)
-    rw [hSecNe]
-    split
-    · rfl
-    · simp only [bindV, Comp.eval]
-      rw [ddhEqC_inl_eval _ _ _ ((sec.drop 32).take 32) ((sec'.drop 32).take 32) qc1 ec1
-        (by simp [v, Expr.eval, hp1])
-        (by simp [fePos1, v, Expr.eval, Ext.refl_wk', he, hep1])]
-      simp only [pure_bind]
-      rw [ddhEqC_inl_eval _ _ _ ((sec.drop 64).take 32) ((sec'.drop 64).take 32) qc2 ec2
-        (by simp [v, Expr.eval, Ext.step_wk', Env.get_succ', hp2])
-        (by simp [fePos2, v, Expr.eval, Ext.step_wk', Ext.refl_wk', Env.get_succ', he, hep2])]
-      simp only [pure_bind]
-      rw [ddhEqC_inl_eval _ _ _ ((sec.drop 96).take 32) ((sec'.drop 96).take 32) qc3 ec3
-        (by simp [v, Expr.eval, Ext.step_wk', Env.get_succ', hp3])
-        (by simp [fePos3, v, Expr.eval, Ext.step_wk', Ext.refl_wk', Env.get_succ', he, hep3])]
-      simp only [pure_bind]
-      have hOpt : ∀ b1 b2 b3 : Bool,
-          (ddhEqOptC (v pos4?) (fePos4 (v eVar))).eval
-            (Env.cons (t := .bool) b3 (Env.cons (t := .bool) b2 (Env.cons (t := .bool) b1 env))) = pure false := by
-        intro b1 b2 b3
-        unfold ddhEqOptC
-        simp [letV_eval, caseOptV, Comp.eval, Expr.eval, fePos4, v,
-          Ext.step_wk', Ext.refl_wk', Env.get_succ', hp4, he, hep4]
-      rw [hOpt]
-      simp [Expr.eval, v, Ext.step_wk', Ext.refl_wk', Env.get_zero', Env.get_succ']
-  ·
-    rw [embedVal_fgPos_inl_iff] at hep1 hep2 hep3
-    rw [embedVal_opt_fgPos_some_inl_iff] at hep4
-    rw [hss, hess]
-    by_cases hssEq : (sec.drop 160).take 32 = (sec'.drop 160).take 32
-    · have hFalse : (!((sec.drop 160).take 32 == (sec'.drop 160).take 32)) = false := by
-        simp [hssEq]
-      rw [hFalse]
-      simp only [Bool.false_eq_true, ↓reduceIte, bindV, Comp.eval]
-      rw [ddhEqC_inl_eval _ _ _ ((sec.drop 32).take 32) ((sec'.drop 32).take 32) qc1 ec1
-        (by simp [v, Expr.eval, hp1])
-        (by simp [fePos1, v, Expr.eval, Ext.refl_wk', he, hep1])]
-      simp only [pure_bind]
-      rw [ddhEqC_inl_eval _ _ _ ((sec.drop 64).take 32) ((sec'.drop 64).take 32) qc2 ec2
-        (by simp [v, Expr.eval, Ext.step_wk', Env.get_succ', hp2])
-        (by simp [fePos2, v, Expr.eval, Ext.step_wk', Ext.refl_wk', Env.get_succ', he, hep2])]
-      simp only [pure_bind]
-      rw [ddhEqC_inl_eval _ _ _ ((sec.drop 96).take 32) ((sec'.drop 96).take 32) qc3 ec3
-        (by simp [v, Expr.eval, Ext.step_wk', Env.get_succ', hp3])
-        (by simp [fePos3, v, Expr.eval, Ext.step_wk', Ext.refl_wk', Env.get_succ', he, hep3])]
-      simp only [pure_bind]
-      have hOpt : ∀ b1 b2 b3 : Bool,
-          (ddhEqOptC (v pos4?) (fePos4 (v eVar))).eval
-            (Env.cons (t := .bool) b3 (Env.cons (t := .bool) b2 (Env.cons (t := .bool) b1 env))) =
-          pure ((sec.drop 128).take 32 == (sec'.drop 128).take 32) := by
-        intro b1 b2 b3
+        · rfl
+        · simp only [Bool.and_eq_true, beq_iff_eq] at hAll
+          exact absurd (eq_of_slices_160 h160E h160Q (hPreE.trans hPreQ.symm)
+            hAll.1.1.symm hAll.1.2.symm hAll.2.symm h1.symm) hEq
+  · rw [embedVal_fgPos_inl_iff] at hep1 hep2 hep3; rw [embedVal_opt_fgPos_some_inl_iff] at hep4
+    have hNe : (sec' == sec) = false := beq_eq_false_iff_ne.mpr (fun h => by have := congrArg List.length h; omega)
+    rw [entryMatchesC_ro_body_eval pos1 pos2 pos3 pos4? ssVar eVar env he hp1 hp2 hp3 hep1 hep2 hep3
+      (b4 := false) (fun _ _ _ => by unfold ddhEqOptC; simp [letV_eval, caseOptV, Comp.eval, Expr.eval,
+        fePos4, v, Ext.step_wk', Ext.refl_wk', Env.get_succ', hp4, he, hep4]), hNe]
+    simp
+  · rw [embedVal_fgPos_inl_iff] at hep1 hep2 hep3; rw [embedVal_opt_fgPos_none_iff] at hep4
+    have hNe : (sec' == sec) = false := beq_eq_false_iff_ne.mpr (fun h => by have := congrArg List.length h; omega)
+    rw [entryMatchesC_ro_body_eval pos1 pos2 pos3 pos4? ssVar eVar env he hp1 hp2 hp3 hep1 hep2 hep3
+      (b4 := false) (fun _ _ _ => by unfold ddhEqOptC; simp [letV_eval, caseOptV, Comp.eval, Expr.eval,
+        fePos4, v, Ext.step_wk', Ext.refl_wk', Env.get_succ', hp4, he, hep4]), hNe]
+    simp
+  · rw [embedVal_fgPos_inl_iff] at hep1 hep2 hep3; rw [embedVal_opt_fgPos_some_inl_iff] at hep4
+    rw [entryMatchesC_ro_body_eval pos1 pos2 pos3 pos4? ssVar eVar env he hp1 hp2 hp3 hep1 hep2 hep3
+      (b4 := (sec.drop 128).take 32 == (sec'.drop 128).take 32) (fun _ _ _ => by
         unfold ddhEqOptC
         simp only [letV_eval, caseOptV, Comp.eval, Expr.eval, fePos4, v,
           Ext.step_wk', Ext.refl_wk', Env.get_succ', hp4, he, hep4]
-        exact ddhEqC_inl_eval _ _ _ ((sec.drop 128).take 32) ((sec'.drop 128).take 32) qc4 ec4
-          (by simp [Expr.eval, Env.get_zero', Env.get_succ'])
-          (by simp [Expr.eval, Env.get_zero'])
-      rw [hOpt]
-      simp only [pure_bind, Expr.eval, v, Ext.step_wk', Ext.refl_wk',
-        Env.get_zero', Env.get_succ']
-      congr 1
-      by_cases hAll :
-          (((sec.drop 32).take 32 == (sec'.drop 32).take 32) &&
-           ((sec.drop 64).take 32 == (sec'.drop 64).take 32) &&
-           ((sec.drop 96).take 32 == (sec'.drop 96).take 32)) &&
+        exact ddhEqC_inl_eval _ _ _ _ _ qc4 ec4 (by simp [Expr.eval, Env.get_zero', Env.get_succ'])
+          (by simp [Expr.eval, Env.get_zero']))]
+    congr 1; rw [hss, hess]
+    by_cases hEq : sec' = sec
+    · subst hEq; simp
+    · rw [beq_eq_false_iff_ne.mpr hEq]; split_ifs with h1
+      · rfl
+      · simp at h1
+        cases hAll : (((sec.drop 32).take 32 == (sec'.drop 32).take 32) &&
+          ((sec.drop 64).take 32 == (sec'.drop 64).take 32) &&
+          ((sec.drop 96).take 32 == (sec'.drop 96).take 32)) &&
           ((sec.drop 128).take 32 == (sec'.drop 128).take 32)
-      · simp only [Bool.and_eq_true, beq_iff_eq] at hAll
-        have hSecEq : sec' = sec := eq_of_slices_192 h192E h192Q
-          (hPreE.trans hPreQ.symm)
-          hAll.1.1.1.symm hAll.1.1.2.symm hAll.1.2.symm hAll.2.symm hssEq.symm
-        simp [hSecEq, hAll.1.1.1, hAll.1.1.2, hAll.1.2, hAll.2]
-      · have hNe : sec' ≠ sec := by
-          intro hEq
-          subst hEq
-          simp at hAll
-        rcases hF :
-          ((((sec.drop 32).take 32 == (sec'.drop 32).take 32) &&
-            ((sec.drop 64).take 32 == (sec'.drop 64).take 32) &&
-            ((sec.drop 96).take 32 == (sec'.drop 96).take 32)) &&
-           ((sec.drop 128).take 32 == (sec'.drop 128).take 32))
-        · symm; simpa [beq_eq_false_iff_ne] using hNe
-        · exact False.elim (hAll hF)
-    · have hBeqF : ((sec.drop 160).take 32 == (sec'.drop 160).take 32) = false :=
-        beq_eq_false_iff_ne.mpr hssEq
-      have hSecNe : (sec' == sec) = false :=
-        beq_eq_false_iff_ne.mpr (fun hEq => hssEq (by rw [hEq]))
-      rw [hBeqF, hSecNe]
-      rfl
+        · rfl
+        · simp only [Bool.and_eq_true, beq_iff_eq] at hAll
+          exact absurd (eq_of_slices_192 h192E h192Q (hPreE.trans hPreQ.symm)
+            hAll.1.1.1.symm hAll.1.1.2.symm hAll.1.2.symm hAll.2.symm h1.symm) hEq
 
 /-- Semantic lift contract for `gl : GdhAtomicLift A` against a monad morphism `evalGdh`. -/
 structure GdhAtomicLiftValid {ι : Type} {T : OracleSpec ι} {A : AtomicIface T}
@@ -440,19 +346,12 @@ theorem liftGdhComp_unsupported_keyInd {Γ : List PT} {τ : PT}
     (liftGdhComp c).queries tlSigDdhKeyInd.unsupportedW (fun _ => 0) =
       c.queries tlGapDhKeyInd.unsupportedW (fun _ => 0) := by
   induction c with
-  | ret _ => rfl
-  | bind _ _ ih1 ih2 => simp [liftGdhComp, Comp.queries, ih1, ih2]
-  | ite _ _ _ ih1 ih2 => simp [liftGdhComp, Comp.queries, ih1, ih2]
-  | caseOpt _ _ _ ih1 ih2 => simp [liftGdhComp, Comp.queries, ih1, ih2]
-  | caseSum _ _ _ ih1 ih2 => simp [liftGdhComp, Comp.queries, ih1, ih2]
-  | sample _ _ => rfl
-  | query g _ => rcases g with t | ⟨⟩ <;> rfl
-  | iter _ _ _ ih => simp [liftGdhComp, Comp.queries, ih]
-  | findM _ _ _ ih => simp [liftGdhComp, Comp.queries, ih]
-  | anyM _ _ _ ih => simp [liftGdhComp, Comp.queries, ih]
-  | mapM _ _ _ ih => simp [liftGdhComp, Comp.queries, ih]
-  | consumeFirstM _ _ _ _ ih => simp [liftGdhComp, Comp.queries, ih]
-  | foldM _ _ _ _ ih => simp [liftGdhComp, Comp.queries, ih]
+  | ret _ | sample _ _ => rfl
+  | query g _ => rcases g with _ | ⟨⟩ <;> rfl
+  | bind _ _ ih1 ih2 | ite _ _ _ ih1 ih2 | caseOpt _ _ _ ih1 ih2 | caseSum _ _ _ ih1 ih2 =>
+    simp [liftGdhComp, Comp.queries, ih1, ih2]
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih
+  | consumeFirstM _ _ _ _ ih | foldM _ _ _ _ ih => simp [liftGdhComp, Comp.queries, ih]
 
 theorem gdhLift2Key_valid : GdhAtomicLiftValid gdhLift2Key (fun {_} m => m) where
   eval_liftI _ _ := rfl

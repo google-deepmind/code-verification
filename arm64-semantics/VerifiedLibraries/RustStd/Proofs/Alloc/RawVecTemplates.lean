@@ -37,7 +37,7 @@ public section
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Obj Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.ObjLink
 
 /-! ## 1. Generalized `.call26` / `.jump26` Atom Lifting -/
 
@@ -699,19 +699,7 @@ structure CrateGrowOneTemplateAtomsOk (p : RawVecGrowOneParams) (fgAtom goAtom :
     (maxReq : Nat := Mallocng.Pure.MAX_MALLOC_REQ) : AbiSpec :=
   rawVecGrowOnePoolSpec ops selfPtr oldPtr p.elemAlign p.elemSize p.minCap oldCap bs b 112 maxReq
 
-theorem crateGrowOneTemplatePoolSpec_frameX16 {B : Type} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (ops : RawVecPoolOps B onExit pl) (p : RawVecGrowOneParams)
-    (selfPtr oldPtr : BitVec 64) (oldCap : Nat) (bs : List (BitVec 8)) (b : B) (maxReq : Nat) :
-    (crateGrowOneTemplatePoolSpec ops p selfPtr oldPtr oldCap bs b maxReq).FrameX16 :=
-  rawVecGrowOnePoolSpec_frameX16 ops selfPtr oldPtr p.elemAlign p.elemSize p.minCap oldCap bs b
-    112 maxReq
-
-theorem crateGrowOneTemplatePoolSpec_frameX30 {B : Type} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (ops : RawVecPoolOps B onExit pl) (p : RawVecGrowOneParams)
-    (selfPtr oldPtr : BitVec 64) (oldCap : Nat) (bs : List (BitVec 8)) (b : B) (maxReq : Nat) :
-    (crateGrowOneTemplatePoolSpec ops p selfPtr oldPtr oldCap bs b maxReq).FrameX30 :=
-  rawVecGrowOnePoolSpec_frameX30 ops selfPtr oldPtr p.elemAlign p.elemSize p.minCap oldCap bs b
-    112 maxReq
+#derive_abi_frames crateGrowOneTemplatePoolSpec
 
 private def crateGrowOneTplAtomId : AtomId := ⟨"__ruststd_rawvec_tpl", 0⟩
 
@@ -1094,19 +1082,7 @@ structure StdGrowOneTemplateAtomsOk (p : RawVecGrowOneParams) (fgAtom goAtom : C
     (maxReq : Nat := Mallocng.Pure.MAX_MALLOC_REQ) : AbiSpec :=
   rawVecGrowOnePoolSpec ops selfPtr oldPtr p.elemAlign p.elemSize p.minCap oldCap bs b 112 maxReq
 
-theorem stdGrowOneTemplatePoolSpec_frameX16 {B : Type} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (ops : RawVecPoolOps B onExit pl) (p : RawVecGrowOneParams)
-    (selfPtr oldPtr : BitVec 64) (oldCap : Nat) (bs : List (BitVec 8)) (b : B) (maxReq : Nat) :
-    (stdGrowOneTemplatePoolSpec ops p selfPtr oldPtr oldCap bs b maxReq).FrameX16 :=
-  rawVecGrowOnePoolSpec_frameX16 ops selfPtr oldPtr p.elemAlign p.elemSize p.minCap oldCap bs b
-    112 maxReq
-
-theorem stdGrowOneTemplatePoolSpec_frameX30 {B : Type} {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (ops : RawVecPoolOps B onExit pl) (p : RawVecGrowOneParams)
-    (selfPtr oldPtr : BitVec 64) (oldCap : Nat) (bs : List (BitVec 8)) (b : B) (maxReq : Nat) :
-    (stdGrowOneTemplatePoolSpec ops p selfPtr oldPtr oldCap bs b maxReq).FrameX30 :=
-  rawVecGrowOnePoolSpec_frameX30 ops selfPtr oldPtr p.elemAlign p.elemSize p.minCap oldCap bs b
-    112 maxReq
+#derive_abi_frames stdGrowOneTemplatePoolSpec
 
 private def stdGrowOneTplAtomId : AtomId := ⟨"__ruststd_rawvec_tpl", 1⟩
 
@@ -1360,7 +1336,7 @@ private theorem std_grow_one_tpl_canon_ok {B : Type} {onExit : ProcessOutcome �
     simp only [RustVecBufOwn.pos_eq hnew_pos']
     obtain ⟨hnew_nz, hnew_al, hnew_va, hnew_bnd64⟩ := hpure
     have hnew_lt63 : rb_ret.x0.toNat < 2 ^ 63 :=
-      Carbon.ABI.Rust.user_va_lt_two_pow_63 hnew_va
+      AtomSep.ABI.Rust.user_va_lt_two_pow_63 hnew_va
     have hbs_le_new : bs.length ≤ p.elemSize * Pure.rawVecGrowOneCap p.minCap oldCap :=
       Nat.le_trans hbs_le hold_le_newReq
     sym_pack_post [rb_ret.x0]
@@ -1460,7 +1436,7 @@ private theorem std_grow_one_tpl_canon_ok {B : Type} {onExit : ProcessOutcome �
       ptsTo_nil, emp_sepConj, BitVec.add_zero]
     obtain ⟨hnew_nz, hnew_al, hnew_va, hnew_bnd64⟩ := hpure
     have hnew_lt63 : rb_ret.x0.toNat < 2 ^ 63 :=
-      Carbon.ABI.Rust.user_va_lt_two_pow_63 hnew_va
+      AtomSep.ABI.Rust.user_va_lt_two_pow_63 hnew_va
     sym_pack_post [rb_ret.x0]
     exact fun _ => ⟨hnew_al, hnew_va, hnew_bnd64⟩
 

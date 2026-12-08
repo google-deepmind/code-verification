@@ -19,7 +19,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 /-- Strengthened recursive return postcondition of `nontrivial_free` preserving exact `metaAreas` equality. -/
 def nontrivialFreeRecPostAt (vg : VaGranularity) (pl : LinkPlacement) (rb0 : MachineRegs)
@@ -346,7 +346,7 @@ theorem nontrivialFreeRec_epilogue_490 {vg : VaGranularity} {onExit : ProcessOut
   unfold nontrivialFreeStackSep; dsimp only; have hpair16 := (ptsTo_pair64 (spSub + 16#64) .full rb0.x19 rb0.x20).symm
   rw [ptsTo_pair64_u spSub .full rb0.x29 rb0.x30, show spSub + 24#64 = spSub + 16#64 + 8#64 by rw [BitVec.add_assoc]; rfl,
       ← sepConj_assoc (ptsToU64 (spSub + 16#64) .full rb0.x19), hpair16,
-      show rb = { etaRegs rb with sp := spSub } by dsimp only [etaRegs, spSub]; conv => lhs; rw [MachineRegs.eta_eq rb, hcs.sp_eq, Carbon.SimdRegs.eta_eq rb.simd]]
+      show rb = { etaRegs rb with sp := spSub } by dsimp only [etaRegs, spSub]; conv => lhs; rw [MachineRegs.eta_eq rb, hcs.sp_eq, AtomSep.SimdRegs.eta_eq rb.simd]]
   sym_steps 3; rw [← hpair16, ptsTo_pair64 spSub .full rb0.x29 rb0.x30, show spSub + 16#64 + 8#64 = spSub + 24#64 by rw [BitVec.add_assoc]; rfl, hsp_restore]
   let rbRet : MachineRegs := { etaRegs rb with sp := rb0.sp, x19 := rb0.x19, x20 := rb0.x20, x29 := rb0.x29, x30 := rb0.x30 }
   have hst_col := collapse_nf_stack_rec rb0 hsp_bound; unfold nontrivialFreeStackSep at hst_col; dsimp only at hst_col
@@ -376,7 +376,7 @@ theorem nontrivialFreeRec_epilogue_490 {vg : VaGranularity} {onExit : ProcessOut
     ⌜pureP r s up⌝ ∗ regsOwn r ∗ ptsToUninit (rb0.sp - BitVec.ofNat 64 (stackRem + 32)) (stackRem + 32) ∗
     nontrivialFreeUnmapPayloadAt vg up r.x0 r.x1 ∗ allocMetaStateSepAt vg pl s physBudget slotsBudget ∗ sepList (groupSepAt vg) s.groups
   have hp : pureP rbRet stOut unmapPages := ⟨rfl, rfl, rfl, hcs.x21_eq, hcs.x22_eq, hcs.x23_eq, hcs.x24_eq, hcs.x25_eq,
-    hcs.x26_eq, hcs.x27_eq, hcs.x28_eq, rfl, rfl, (Carbon.SimdRegs.eta_eq rb.simd).symm.trans hcs.simd_eq,
+    hcs.x26_eq, hcs.x27_eq, hcs.x28_eq, rfl, rfl, (AtomSep.SimdRegs.eta_eq rb.simd).symm.trans hcs.simd_eq,
     hinvOut, hpoolOut, htblOut, hma_eq, hslOut.1, hslOut.2.1, hslOut.2.2, hmetaCnt.1, hmetaCnt.2.1, hmetaCnt.2.2,
     hlast0Out, hsubOut, hphys_sum, hmmap_eq, htrim_eq, h39_eq, herase⟩
   exact Entails.trans (by dsimp only [body, pureP, rbRet, etaRegs]; sep_frame)
@@ -419,14 +419,14 @@ private theorem step_llsc_epilogue_rec_474 {vg : VaGranularity} {onExit : Proces
       (nontrivialFreeRecPostAt vg pl rb0 st0 g0 physBudget slotsBudget stackRem) := by
   obtain ⟨_, _, _, _, hm28_al, hm28_bnd⟩ := metaAddr_off_bounds hm_al hm_lim
   rw [show rb = { etaRegs rb with x19 := g.metaAddr, x1 := (1#32 <<< idx).zeroExtend 64 } by
-    dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx19, hx1, Carbon.SimdRegs.eta_eq rb.simd]]; sym_step; refine Reaches.intro_exclFuel fun k => ?_
+    dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx19, hx1, AtomSep.SimdRegs.eta_eq rb.simd]]; sym_step; refine Reaches.intro_exclFuel fun k => ?_
   let F_llsc : SepProp := nontrivialFreeStackSep rb0 stackRem ∗ allocMetaStateSepAt vg pl stOut physBudget slotsBudget ∗ groupFreeBodySepRec vg g pNew nNew ∗ GRest
   refine Reaches.mono_pre (by dsimp only [etaRegs, F_llsc]; sep_frame)
     (step_free_llsc_loop_478 (F := F_llsc) (fm := fm) (bit := 1#32 <<< idx) hcode hm28_al hm28_bnd k
       { etaRegs rb with x1 := (1#32 <<< idx).zeroExtend 64, x2 := g.metaAddr + 28#64, x19 := g.metaAddr } rfl rfl fun rb1 hsp _ _ hx21 hx22 hx23 hx24 hx25 hx26 hx27 hx28 _ _ hsimd => ?_)
   rw [show rb1 = { etaRegs rb1 with sp := rb1.sp } from rfl]; sym_steps 2; refine reaches_with_regs_u ?_; intro rb2
   refine Reaches.mono_pre ?_ (nontrivialFreeRec_epilogue_490 (rb := rb2) (unmapPages := 0) (stOut := stOut) hcode hsp_al hsp_bound
-    (NontrivialFreeCalleeSaved.of_eq hcs hsp hx21 hx22 hx23 hx24 hx25 hx26 hx27 hx28 ((Carbon.SimdRegs.eta_eq rb1.simd).symm.trans (hsimd.trans (Carbon.SimdRegs.eta_eq rb.simd).symm)))
+    (NontrivialFreeCalleeSaved.of_eq hcs hsp hx21 hx22 hx23 hx24 hx25 hx26 hx27 hx28 ((AtomSep.SimdRegs.eta_eq rb1.simd).symm.trans (hsimd.trans (AtomSep.SimdRegs.eta_eq rb.simd).symm)))
     hinvOut hpoolOut htblOut hma_eq hslOut hmetaCnt hlast0Out hsubOut
     (by rw [Nat.zero_mul, Nat.add_zero]; exact hphys_sum)
     (fun hm => absurd hm hg0_not_mmap) (fun ht => absurd ht htrim_imp) (fun hp0 h39 => absurd h39 (h39_imp hp0))
@@ -757,7 +757,7 @@ theorem nontrivialFreeRec_queue_424 {vg : VaGranularity} {onExit : ProcessOutcom
       (ptsToU64 (ctxAddr + (BitVec.ofNat 64 g.sc + 10#64) <<< 3) .full (activeHeadMetaAddr st g.sc) ∗ mallocCtxNonActiveSepAt vg ctxAddr st g.sc physBudget slotsBudget) := by
     rw [allocMetaStateSepAt_eq_active_split pl st hsc48_g physBudget slotsBudget, ← active_addr_lsl3 ctxAddr hsc48_g]
   rw [hctx_pre, show rb = { etaRegs rb with x0 := BitVec.ofNat 64 g.sc, x1 := (1#32 <<< idx).zeroExtend 64, x19 := g.metaAddr } by
-    dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx0, hx1, hx19, Carbon.SimdRegs.eta_eq rb.simd]]
+    dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx0, hx1, hx19, AtomSep.SimdRegs.eta_eq rb.simd]]
   sym_steps 4; rw [getLsbD31_ofNat_lt48_rec hsc48_g]; simp only [Bool.false_eq_true, ↓reduceIte, BitVec.zero_and, BitVec.or_zero]
   rw [and_mask32_ofNat_lt48_rec hsc48_g, hpl.sym_malloc_context, hmca, add_pageOf_lo12Of]; sym_steps 2; sym_branch heq_head
   · have hin_ring := h_if_head (by rw [hg_def]; exact eq_of_beq (by simpa using heq_head))

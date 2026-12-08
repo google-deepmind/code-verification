@@ -56,8 +56,7 @@ open CryptoProofLib.Refinement (ExternInterpretation)
           spqrMsgIdx (decide (tag ≠ wireWhisperTag)) ∨
       ∃ skIdx, m = Move.decryptSkipped p stateIdx ((runTraceMoves r ms).length + 1) skIdx
         (runTraceMoves r ms).length spqrMsgIdx (decide (tag ≠ wireWhisperTag))) ∧
-    MatchedPrefix interpretation r S who g₁
-      (ms ++ ([.attackerSend pqSalt, .attackerSend t_m] ++ [m]))
+    MatchedPrefix interpretation r S who g₁ (ms ++ ([.attackerSend pqSalt, .attackerSend t_m] ++ [m]))
       (acc ++ .recv (tag :: body) :: (mid ++ [.accept pt]))
 
 /-- Whisper specialization (`tag = wireWhisperTag`, `b = body`) of `RecvDecryptRawWitness`. -/
@@ -71,12 +70,10 @@ theorem matchedPrefix_of_recvDecryptRawWitness
     {who : List Participant} {g : Ghost} {ms : List Move} {acc mid : List MachineEvent}
     {p : Participant} {tag : BitVec 8} {body b pt : HwBytes}
     (hw : RecvDecryptRawWitness interpretation r S who g ms acc mid p tag body b pt) :
-    ∃ g₁ ms₁, MatchedPrefix interpretation r S who g₁ ms₁
-      (acc ++ .recv (tag :: body) :: (mid ++ [.accept pt])) := by
+    ∃ g₁ ms₁, MatchedPrefix interpretation r S who g₁ ms₁ (acc ++ .recv (tag :: body) :: (mid ++ [.accept pt])) := by
   obtain ⟨g₁, _, _, _, _, _, _, _, _, _, _, hmp⟩ := hw
   exact ⟨g₁, _, hmp⟩
 
-theorem cbadSigmaFrame_refl (g : Ghost) (n : Nat) : CBadSigmaFrame g g n :=
-  cBadSigmaFrame_refl g n
+theorem cbadSigmaFrame_refl (g : Ghost) (n : Nat) : CBadSigmaFrame g g n := cBadSigmaFrame_refl g n
 
 end Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure

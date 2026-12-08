@@ -33,7 +33,7 @@ import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixPrologueSub
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixWordsClose
 import Computational.Proofs.WordRAM.Form1.Composition.Inst2
 import Computational.Proofs.WordRAM.Form1.Composition.ModelSessLeafLink
-import Computational.Proofs.WordRAM.Form1.Composition.ModelTightAdviceClosed
+import Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat
 import Computational.Proofs.WordRAM.Form1.Composition.PrefixSessLinker
 import Computational.Proofs.WordRAM.Form1.Composition.TrackHaltedHonestAns
 import Computational.Proofs.WordRAM.Form1.CompositionCodecsLawful
@@ -62,7 +62,6 @@ import Computational.Proofs.WordRAM.Session.BankedSessionChain
 import Computational.Proofs.WordRAM.Session.BankedSessionSpecsAll
 import Computational.Proofs.WordRAM.Session.DynSpkOuterCoinTight
 import Computational.Proofs.WordRAM.Session.LinkInst
-import Computational.Proofs.WordRAM.Session.PrefixChainEnvGuardCore
 import Computational.Proofs.WordRAM.Session.SessChainGuardBridge
 import Computational.Proofs.WordRAM.Session.SessionTouchedClose
 import Computational.Proofs.WordRAM.Session.TightAdviceAll
@@ -154,7 +153,7 @@ open Computational.Proofs.WordRAM.Form1.Composition.Inst2 (e2eSessionReSampFn
   isQueryBoundP_eval2_reSampR2_iff support_stageOne_reSampR2)
 open Computational.Proofs.WordRAM.Form1.Composition.ModelSessLeafLink (MPrimSessHonest
   SessHonestAns deq_bind_of_joint modelSessChalPreds reSampR2_joint_prefixRed)
-open Computational.Proofs.WordRAM.Form1.Composition.ModelTightAdviceClosed
+open Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat
   (compiledHaltedPrefixFlatForNative_tight28_closed)
 open Computational.Proofs.WordRAM.Form1.Composition.PrefixSessLinker
   (bhAnsBudgetTight_le_sessionGameAnsBound)
@@ -210,7 +209,7 @@ open Computational.Proofs.WordRAM.Session.BankedSessionSpecsAll
 open Computational.Proofs.WordRAM.Session.DslMaps (dslMaps)
 open Computational.Proofs.WordRAM.Session.DynSpkOuterCoinTight (dynSessionRAMRedsTight)
 open Computational.Proofs.WordRAM.Session.LinkInst (pos_of_ramWordWindow)
-open Computational.Proofs.WordRAM.Session.PrefixChainEnvGuardCore (hybImpl)
+open Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat (hybImpl)
 open Computational.Proofs.WordRAM.Session.SessChainGuardBridge (compressAdvProg_spec
   compressRAMProgram compressedRegs compressedRegs_le_four_mul
   sessionRedsPhaseSpecs_to_allCapBudget)

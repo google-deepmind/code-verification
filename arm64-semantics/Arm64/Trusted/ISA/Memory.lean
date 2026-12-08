@@ -27,7 +27,7 @@ public import Arm64.Trusted.ISA.Syntax
   `Specs/Dsl/SepLogic.lean` for library specifications).
 
 ## Conservative Permissions, `Option Perm`, & W^X
-`read*`/`write*` ignore permissions; `Arm64.execInstWithSvc` checks `canRead`/`canWrite`/`canExec`
+`read*`/`write*` ignore permissions; `Arm64.execInstPure` checks `canRead`/`canWrite`/`canExec`
 before every access and faults otherwise. Writes never alter architectural permissions.
 A byte's permission in `Mem V` is `m.perm a : Option Perm`:
 - `none` is **unmapped**. Permissions are *conservative* (at most the real machine's):

@@ -48,21 +48,18 @@ variable (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
 
 /-- `keys` is the key bundle of a logged `AliceDone` event. -/
 @[expose] def AliceDoneKeys (T : ExecTrace) (keys : HandshakeKeys) : Prop :=
-  ∃ a b ikA ikB spk pqpk opk ek ct j,
-    T.EventLoggedAt (PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) j
+  ∃ a b ikA ikB spk pqpk opk ek ct j, T.EventLoggedAt (PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) j
 
 /-- `keys` is the key bundle of a logged `BobDone` event. -/
 @[expose] def BobDoneKeys (T : ExecTrace) (keys : HandshakeKeys) : Prop :=
-  ∃ b a ikB ikA spk pqpk opk ek ct j,
-    T.EventLoggedAt (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) j
+  ∃ b a ikB ikA spk pqpk opk ek ct j, T.EventLoggedAt (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) j
 
 /-! ## Alice handshake twins -/
 
 private theorem seedSepBase_keys_of_aliceAgreement {ikA ek ikB spk pq e ct : DY.Bytes}
     {opk : Option DY.Bytes} {keys : HandshakeKeys}
     (h : (ct, keys) = DY.Libsignal.PQXDH.aliceAgreement ikA ek ikB spk pq opk e) :
-    ∃ (a b c : DY.Bytes) (d : Option DY.Bytes),
-      keys = pqxdhKdf (pqxdhIkm a b c d (DY.PQKem.kemEncap pq e).2) := by
+    ∃ (a b c : DY.Bytes) (d : Option DY.Bytes), keys = pqxdhKdf (pqxdhIkm a b c d (DY.PQKem.kemEncap pq e).2) := by
   rcases hk : DY.PQKem.kemEncap pq e with ⟨c₀, s₀⟩
   unfold DY.Libsignal.PQXDH.aliceAgreement at h
   rw [hk] at h
@@ -78,11 +75,9 @@ private theorem seedSepBase_ikm_shape {f : HandshakeKeys → DY.Bytes}
   · exact (ShapeModKem.shape_kdfExtract_inj i S g (ShapeModKem.shape_kdfExtract_inj i S g hsh).1).2
 
 private theorem seedSepBase_ss_shape {a₁ b₁ c₁ a₂ b₂ c₂ pk₁ e₁ pk₂ e₂ : DY.Bytes}
-    {d₁ d₂ : Option DY.Bytes}
-    (hsh : (gamma' i S g (pqxdhIkm a₁ b₁ c₁ d₁ (DY.PQKem.kemEncap pk₁ e₁).2)).shape =
+    {d₁ d₂ : Option DY.Bytes} (hsh : (gamma' i S g (pqxdhIkm a₁ b₁ c₁ d₁ (DY.PQKem.kemEncap pk₁ e₁).2)).shape =
       (gamma' i S g (pqxdhIkm a₂ b₂ c₂ d₂ (DY.PQKem.kemEncap pk₂ e₂).2)).shape) :
-    (gamma' i S g (DY.PQKem.kemEncap pk₁ e₁).2).shape =
-      (gamma' i S g (DY.PQKem.kemEncap pk₂ e₂).2).shape := by
+    (gamma' i S g (DY.PQKem.kemEncap pk₁ e₁).2).shape = (gamma' i S g (DY.PQKem.kemEncap pk₂ e₂).2).shape := by
   unfold pqxdhIkm at hsh
   have h := (shape_concat_inj i S g (shape_concat_inj i S g (shape_concat_inj i S g
     (shape_concat_inj i S g hsh).2).2).2).2
@@ -95,11 +90,9 @@ private theorem seedSepBase_ss_shape {a₁ b₁ c₁ a₂ b₂ c₂ pk₁ e₁ p
 /-- On a reachable trace satisfying `AliceKemLen32`, two `AliceDone` key bundles whose root keys or
 chain keys have equal `gamma'` shapes have equal outputs unless `KemSlotAlias` holds. -/
 theorem aliceDone_twin {T : ExecTrace} (hT : ReachableTrace T) (hKem32 : AliceKemLen32 i S g T)
-    {k₁ k₂ : HandshakeKeys}
-    (h₁ : AliceDoneKeys T k₁) (h₂ : AliceDoneKeys T k₂)
+    {k₁ k₂ : HandshakeKeys} (h₁ : AliceDoneKeys T k₁) (h₂ : AliceDoneKeys T k₂)
     (f : HandshakeKeys → DY.Bytes) (hf : f = HandshakeKeys.rk ∨ f = HandshakeKeys.ck)
-    {t₁ t₂ : DY.Bytes}
-    (_hm₁ : ∀ e ∈ (gamma' i S g (f k₁)).memo, e ∈ (gamma' i S g t₁).memo)
+    {t₁ t₂ : DY.Bytes} (_hm₁ : ∀ e ∈ (gamma' i S g (f k₁)).memo, e ∈ (gamma' i S g t₁).memo)
     (_hm₂ : ∀ e ∈ (gamma' i S g (f k₂)).memo, e ∈ (gamma' i S g t₂).memo)
     (hsh : (gamma' i S g (f k₁)).shape = (gamma' i S g (f k₂)).shape) :
     f k₁ = f k₂ := by

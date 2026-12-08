@@ -28,11 +28,11 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleBridge1
 
 open Arm64 (word32OfBytesLE)
-open Carbon (
+open AtomSep (
   SepProp Entails codeAt
   sepExists_elim sepExists_intro pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   AtomId TargetRef RelocSite CodeAtom ObjDataAtom LinkPlacement
   CodeAtomLoaded RODataAtomLoaded
   codeAt_subslice codeAtomRealizesSlice codeAtomRealizesWords

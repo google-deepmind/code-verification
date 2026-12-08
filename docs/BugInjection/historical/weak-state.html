@@ -27,7 +27,7 @@
         <li><a class="nav-link" href="small-subgroup.html"><span class="nav-num">#1</span><span>SmallSubgroup (<code>5293caa6</code>)</span></a></li>
         <li><a class="nav-link active" href="weak-state.html" aria-current="page"><span class="nav-num">#2</span><span>WeakState (<code>cd361186</code>)</span></a></li>
       </ul>
-      <div class="nav-group-label" style="margin-top:0.95rem;">Open CV2F&starf; CCS &rsquo;26 UKS Bugs (2)</div>
+      <div class="nav-group-label" style="margin-top:0.95rem;">Proved CV2F&starf; CCS &rsquo;26 UKS Bugs (2)</div>
       <ul class="nav-list">
         <li><a class="nav-link" href="wrong-receiver-uks.html"><span class="nav-num">#3</span><span>WrongReceiverUks (<code>98794de7</code>)</span></a></li>
         <li><a class="nav-link" href="wrong-sender-uks.html"><span class="nav-num">#4</span><span>WrongSenderUks (<code>81afdfe2</code>)</span></a></li>
@@ -40,7 +40,7 @@
       <div class="sidebar-brand">
         <a href="index.html">
           <div class="sidebar-title">libsignal Historical Bugs</div>
-          <div class="sidebar-subtitle">2 Proved Cheval &rsquo;26 &amp; 2 Open CV2F&starf; CCS &rsquo;26</div>
+          <div class="sidebar-subtitle">4 Proved (Cheval &rsquo;26 &amp; CV2F&starf; CCS &rsquo;26)</div>
         </a>
       </div>
       <div class="nav-group-label">Start Here</div>
@@ -55,7 +55,7 @@
         <li><a class="nav-link" href="small-subgroup.html"><span class="nav-num">#1</span><span>SmallSubgroup (<code>5293caa6</code>)</span></a></li>
         <li><a class="nav-link active" href="weak-state.html" aria-current="page"><span class="nav-num">#2</span><span>WeakState (<code>cd361186</code>)</span></a></li>
       </ul>
-      <div class="nav-group-label" style="margin-top:0.95rem;">Open CV2F&starf; CCS &rsquo;26 UKS Bugs (2)</div>
+      <div class="nav-group-label" style="margin-top:0.95rem;">Proved CV2F&starf; CCS &rsquo;26 UKS Bugs (2)</div>
       <ul class="nav-list">
         <li><a class="nav-link" href="wrong-receiver-uks.html"><span class="nav-num">#3</span><span>WrongReceiverUks (<code>98794de7</code>)</span></a></li>
         <li><a class="nav-link" href="wrong-sender-uks.html"><span class="nav-num">#4</span><span>WrongSenderUks (<code>81afdfe2</code>)</span></a></li>
@@ -245,7 +245,7 @@
               <span class="tag tag-accent">RealBsc.lean</span>
             </div>
             <p>
-              <code>spec_half_real_spqr</code> (<code>BugInjection/Proofs/Spec/Cheval26WeakStateIdx1/RealBsc.lean</code>) refutes <code>CollisionAfterExplainedPrefix</code> at every one of the 7 trace positions: plaintext-collision checks close sends <code>ev1</code>, <code>ev2</code>, and <code>ev5</code>; prefix decompositions (<code>split40_real</code> at Call 3 and <code>split81_real</code> / <code>decomp81_full_real</code> at Call 6) pin the symbolic terms for S1 and S2, prove <code>&not; KnownBaseKeyOn</code> and <code>&not; ReadCollisionCliClassical</code>, and discharge <code>BobStartCollision</code> on both Bob receives via <code>noBsc_x40_real</code> and <code>noBsc_x81_real</code> under real SPQR V1 semantics (<code>withRealSpqr</code>).
+              <code>spec_half_real_spqr</code> (<code>BugInjection/Proofs/Spec/Cheval26WeakStateIdx1/RealBsc.lean</code>) refutes <code>CollisionAfterExplainedPrefix</code> at every one of the 7 trace positions: plaintext-collision checks close sends <code>ev1</code>, <code>ev2</code>, and <code>ev5</code>; prefix decompositions (<code>split40_real</code> at Call 3 and <code>split81_real</code> / <code>decomp81_full_real</code> at Call 6) pin the symbolic terms for S1 and S2, prove <code>&not; KnownBaseKeyOn</code> and <code>&not; ReadCollisionCliClassical</code>, and discharge <code>BobStartCollision</code> on both Bob receives via <code>noBsc_x40_real</code> and <code>noBsc_x81_real</code> under real SPQR V1 semantics (<code>RealSpqrMatch</code>, lifted by <code>BugInjection/Proofs/Binary/WeakState/Nodes.lean</code> to closed <code>realOpaqueSem</code> in <code>SignalSessionSecure</code>).
             </p>
           </div>
 

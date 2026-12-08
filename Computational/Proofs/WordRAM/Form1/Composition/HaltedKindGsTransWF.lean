@@ -37,18 +37,8 @@ import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepShpDl
 /-!
 # `gs.trans` ciphertext bound across the halted DR arms (`HaltedKindGsTransWF`, #66 Track B)
 
-Untrusted, proofs only. `GsTransWF ℓ gs`: every record of the game-state transcript `gs.trans`
-carries a ciphertext of at most `2 ℓ + 130000` bytes. Each of the five halted DR arms
-(`haltedDrTrArmC`, `haltedDrChArmC`, `haltedDrDlArmC`, `haltedDrIjArmC`, `haltedDrCrArmC`) maps an
-input game state satisfying `GsTransWF` to an output game state satisfying `GsTransWF`:
-
-* only `e2eRecordE` (transmit / challenge arms) prepends a record, and its ciphertext is the
-  send-stage wire, bounded by `drSendStageCall_wire` (`drSend_wire`); the remaining records are the
-  `mapB q` image of `take q trans` with the ciphertext slot unchanged;
-* `e2eEpMgmtE` / `e2eLeakE` / `e2eGsSetWin` / `e2eAfterCorrAllowedE` leave `trans` unchanged;
-* `e2eDeleteE` / `e2eAcceptE` filter `take q trans` (every output record is an input record).
-
-No adversary-controlled value is ever written into `trans`.
+Untrusted, proofs only. Proves that each of the five halted DR arms (`trArmGsTransWF`,
+`chArmGsTransWF`, `dlArmGsTransWF`, `ijArmGsTransWF`, `crArmGsTransWF`) preserves `GsTransWF ℓ`.
 -/
 
 public section
@@ -57,314 +47,153 @@ set_option autoImplicit false
 
 namespace Computational.Proofs.WordRAM.Form1.Composition.HaltedKindGsTransWF
 
-open OracleComp OracleSpec
 open _root_.MainSecurity (BitCodec RAMWordWindow)
-open _root_.SignalPqxdh (Setup)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindGsTransWFDef (GsTransWF)
-open CryptoVerification.E2E (Bytes)
+open _root_.SignalPqxdh (Setup keyIndSpec)
+open CryptoVerification.E2E.Costed (e2eSig)
 open CryptoVerification.E2E.RAM (ModelPrimArgs)
-open _root_.ReductionDsl (Comp Env Expr Sig Ty Var atomicE2EOps atomicSig e2eKeyIndTargetIface)
-open _root_.CryptoGames.SM (pGet pSet posIdx posTy sendsInE maxOptE)
-open Computational.Proofs.WordRAM.Compile.Interface (AnsPred)
-open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (envHd envTl)
-open Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge (liftCtx liftTy liftVar)
-open Computational.Proofs.E2E.Dsl.DrSessionSimBookkeeping (e2eAcceptE e2eDeleteE e2eEpMgmtE
-  e2eGsB e2eGsChall e2eGsComp e2eGsCorrs e2eGsEpoch e2eGsIdx e2eGsLeaks e2eGsMaxAcc e2eGsMk
-  e2eGsSt e2eGsTL e2eGsTrans e2eGsTy e2eGsWin e2eLeakE e2eRecComp e2eRecCt e2eRecMk e2eRecMsg
-  e2eRecPos e2eRecordE e2eRecTy)
-open Computational.Proofs.E2E.Dsl.DrSessionSim (drDlArmC drIjArmC drCrArmC)
-open Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter (liftE2ECoinComp liftE2EExpr)
-open Computational.Proofs.E2E.Dsl.HaltedDrSessionSimAux (appLiftC)
-open Computational.Proofs.E2E.Dsl.HaltedDrSessionSimRecvSteps (gsAtomicTy haltedDrDlArmC
-  haltedDrIjArmC haltedDrCrArmC dlCoreUnlifted ijCoreUnlifted crCoreUnlifted runLiftedDlCore
-  runLiftedIjCore runLiftedCrCore wk5Ren wk6Ren e2eDlArgT e2eTTop e2eR1T e2eR2T e2eR3T)
-open Computational.Proofs.E2E.Dsl.HaltedDrSessionSimSteps (finishHaltedSendBodyC haltedDrTrArmC
-  haltedDrChArmC sendJoinedTy)
-open Computational.Proofs.E2E.Dsl.HaltedDrSessionSimStepsAux (drTrSendStageC drChSendStageC
-  e2eTrInTy e2eChInTy e2eCoinsBadT e2eSendCallInTy)
-open Computational.Proofs.E2E.Dsl.HaltedDrTrackerDsl (sessHTy)
-open Computational.Proofs.WordRAM.Form1.Composition.CompQuerySer (compKindAnsPred)
-open Computational.Proofs.WordRAM.Form1.Composition.Inst1 (compKindIface hwPos)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSupp (KESuppNF KSuppNF
-  env_eta_cons)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppCong (KESuppNF.pair
-  KSuppNF.caseOpt KSuppNF.ite KSuppNF.ret)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppExpr (KESuppNF.none
-  KESuppNF.of_qFree)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppLift (KSuppNF.appLiftC
-  liftE2ECoinComp_wk1Comp)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindKSuppRen (KSuppNF.wk1Comp)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrRecvSem (drOO)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrRecvTailSem (get_wk6Ren)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrSendSem (drSend_wire)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrTrFinishSem (DrSendWireHyp
-  drSendStageCall_wire)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepShpDl (KESuppNF.pair_reassoc
-  get_wk5Ren)
+open _root_.ReductionDsl (Comp Env Expr Ty atomicE2EOps atomicSig e2eKeyIndTargetIface)
+open _root_.CryptoGames.SM (otherE pGet posTy)
+open ReductionDsl.OpQuery (qFree)
+open ReductionDsl.OpQueryE2EBij (modelRawTbl)
+open WordRAM.Compile.Interface (AnsPred)
+open WordRAM.Session.Fig8LiftSOK (envHd envTl)
+open Game.PromotedCostedReds.AtomicSessionBridge (liftCtx liftTy liftVar renComp wk1Comp)
+open E2E.Dsl.DrSessionSimBookkeeping (e2eAcceptE e2eAfterCorrAllowedE e2eDeleteE e2eEpMgmtE e2eGsB
+  e2eGsEpoch e2eGsIdx e2eGsMk e2eGsSetWin e2eGsTrans e2eGsTy e2eLeakE e2eRecCt e2eRecMk e2eRecPos
+  e2eRecTy e2eRecordE)
+open E2E.Dsl.DrSessionSim (drDlArmC drIjArmC drCrArmC)
+open E2E.Dsl.DrSessionSimRecv (drRecvOutT)
+open E2E.Dsl.HaltedDrSessionLifter (liftE2ECoinComp liftE2EExpr)
+open E2E.Dsl.HaltedDrSessionSimAux (appLiftC)
+open E2E.Dsl.HaltedDrSessionSimRecvSteps (gsAtomicTy haltedDrDlArmC haltedDrIjArmC haltedDrCrArmC
+  dlCoreUnlifted ijCoreUnlifted crCoreUnlifted e2eDlArgT e2eTTop e2eR1T e2eR2T e2eR3T
+  dummySmQE dummyR1E dummyR2E dummyR3E wk6Ren)
+open E2E.Dsl.HaltedDrSessionSimSteps (finishHaltedSendBodyC haltedDrTrArmC haltedDrChArmC
+  sendJoinedTy)
+open E2E.Dsl.HaltedDrSessionSimStepsAux (drTrSendStageC drChSendStageC drSendStageCallC e2eTrInTy
+  e2eChInTy e2eCoinsBadT e2eSendCallInTy)
+open E2E.Dsl.HaltedDrTrackerDsl (sessHTy)
+open CompQuerySer (compKindAnsPred)
+open Inst1 (compKindIface hwPos)
+open HaltedKindGsTransWFDef (GsTransWF)
+open HaltedKindKSupp (KESuppNF KESuppNF.conseq KSuppNF KSuppNF.bind KSuppNF.conseq)
+open HaltedKindKSuppCong (KESuppNF.caseOpt KESuppNF.ite KESuppNF.pair KSuppNF.caseOpt
+  KSuppNF.ite KSuppNF.ret)
+open HaltedKindKSuppExpr (KESuppNF.fst KESuppNF.mem KESuppNF.of_qFree KESuppNF.snd
+  KESuppNF.some)
+open HaltedKindKSuppLift (KSuppNF.appLiftC liftE2ECoinComp_wk1Comp)
+open HaltedKindKSuppRen (KSuppNF.wk1Comp)
+open HaltedKindDrRecvSem (drIe drOO env_get_succ env_get_zero eval_lift_letE_pair ite_some
+  kePairL kePairR ksBindT ksCaseOptT ksIteT ksRetNone qFree_lift_noOp)
+open HaltedKindDrSendSem (drSend_wire)
+open HaltedKindDrTrFinishSem (DrSendWireHyp drSendStageCall_wire)
+open HaltedKindDrRecvTailSem (runCore5_ksupp runCore6_ksupp)
+open HaltedKindStepShpDl (KESuppNF.pair_reassoc)
 
-/-! ## §1. The invariant and value-level preservation lemmas -/
-
--- `GsTransWF` is defined once, in `HaltedKindGsTransWFDef` (same namespace).
-
-section ValueLemmas
-
-variable {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
-
-omit [BitCodec Pt] in
-private theorem eval_lift_letE_pair {MP : ModelPrimArgs ℓ Pt}
-    {Γ : List (Ty (CryptoVerification.E2E.Costed.e2eSig ℓ))}
-    {a b c : Ty (CryptoVerification.E2E.Costed.e2eSig ℓ)}
-    (ea : Expr (drOO ℓ MP) Γ a) (eb : Expr (drOO ℓ MP) Γ b)
-    (body : Expr (drOO ℓ MP) (.prod a b :: Γ) c) (ρ : Env (liftCtx (Pt := Pt) Γ)) :
-    (liftE2EExpr (Pt := Pt) (.letE (.pair ea eb) body)).eval ρ =
-      (liftE2EExpr (Pt := Pt) body).eval
-        (.cons (t := liftTy (Pt := Pt) (.prod a b))
-          ((liftE2EExpr (Pt := Pt) ea).eval ρ, (liftE2EExpr (Pt := Pt) eb).eval ρ) ρ) := rfl
-
-private theorem foldr_filter_mem {α : Type} (p : α → List α → Bool) :
-    ∀ ys : List α,
-      ∀ z ∈ ys.foldr (fun x acc => if p x acc = true then x :: acc else acc) [], z ∈ ys
-  | [] => fun _ h => nomatch h
-  | x :: ys => by
-    have ih := foldr_filter_mem p ys
-    dsimp only [List.foldr]
-    split_ifs
-    · intro z hz
-      rcases List.mem_cons.1 hz with rfl | hz
-      · exact List.mem_cons_self
-      · exact List.mem_cons_of_mem x (ih z hz)
-    · exact fun z hz => List.mem_cons_of_mem x (ih z hz)
-
-omit [BitCodec Pt] in
-/-- `e2eEpMgmtE` leaves `trans` unchanged, so it preserves `GsTransWF`. -/
-theorem gsTransWF_epMgmt {P : SignalPqxdh.Primitives} {C : CryptoGames.LibsignalSession.Crypto}
-    {K : CryptoVerification.LibsignalSpqrV1.MlKem}
-    {decT : CryptoGames.LibsignalSession.PublicKey → Option Pt}
-    {encT : Pt → CryptoGames.LibsignalSession.PublicKey}
-    {Γ : List (Ty (CryptoVerification.E2E.Costed.e2eSig ℓ))} (Δ qep : ℕ)
-    (s : Expr (CryptoVerification.E2E.Costed.e2eOps ℓ P C K decT encT) Γ (e2eGsTy ℓ))
-    (p bad : Expr (CryptoVerification.E2E.Costed.e2eOps ℓ P C K decT encT) Γ .bool)
-    (ρ : Env (liftCtx (Pt := Pt) Γ))
-    (hs : GsTransWF ℓ ((liftE2EExpr s).eval ρ))
-    (s1 : (gsAtomicTy ℓ Pt).denote)
-    (h : (liftE2EExpr (Pt := Pt) (e2eEpMgmtE Δ qep s p bad)).eval ρ = some s1) :
-    GsTransWF ℓ s1 := by
-  unfold e2eEpMgmtE at h
-  simp only [sendsInE, pGet, pSet, e2eLeakE, maxOptE, _root_.CryptoGames.SM.maxN,
-    _root_.CryptoGames.SM.leN, e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin,
-    e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks,
-    e2eGsCorrs, Expr.v0, Expr.v1, liftE2EExpr, liftVar, Expr.eval, Env.get] at h
-  generalize (liftE2EExpr s).eval ρ = g at hs h
-  generalize (liftE2EExpr p).eval ρ = pb at h
-  obtain ⟨⟨stA, stB⟩, b, win, ⟨eA, eB⟩, ⟨iA, iB⟩, tl, tr, ch, co, ma, lk, cr⟩ := g
-  change Option ℕ at tl
-  simp only at h
-  cases pb <;> cases tl <;> simp only [Bool.false_eq_true, ↓reduceIte] at h
-  all_goals repeat' split at h
-  all_goals simp only [Option.some.injEq, reduceCtorEq] at h
-  all_goals subst h
-  all_goals exact hs
-
-omit [BitCodec Pt] in
-/-- `e2eRecordE` preserves `GsTransWF` when the recorded ciphertext fits: the new head record
-carries `ct`, and the tail is the `mapB q` image of `take q trans` with each ciphertext unchanged. -/
-theorem gsTransWF_record {P : SignalPqxdh.Primitives} {C : CryptoGames.LibsignalSession.Crypto}
-    {K : CryptoVerification.LibsignalSpqrV1.MlKem}
-    {decT : CryptoGames.LibsignalSession.PublicKey → Option Pt}
-    {encT : Pt → CryptoGames.LibsignalSession.PublicKey}
-    {Γ : List (Ty (CryptoVerification.E2E.Costed.e2eSig ℓ))} (q Δ : ℕ)
-    (s : Expr (CryptoVerification.E2E.Costed.e2eOps ℓ P C K decT encT) Γ (e2eGsTy ℓ))
-    (p : Expr (CryptoVerification.E2E.Costed.e2eOps ℓ P C K decT encT) Γ .bool)
-    (st' : Expr (CryptoVerification.E2E.Costed.e2eOps ℓ P C K decT encT) Γ
-      (CryptoVerification.E2E.Costed.GhostStT (ℓ := ℓ)))
-    (pos : Expr (CryptoVerification.E2E.Costed.e2eOps ℓ P C K decT encT) Γ posTy)
-    (msg : Expr (CryptoVerification.E2E.Costed.e2eOps ℓ P C K decT encT) Γ
-      (CryptoVerification.E2E.Costed.PlainT (ℓ := ℓ)))
-    (ct : Expr (CryptoVerification.E2E.Costed.e2eOps ℓ P C K decT encT) Γ
-      (CryptoVerification.E2E.Costed.B (ℓ := ℓ) 32))
-    (isChall : Expr (CryptoVerification.E2E.Costed.e2eOps ℓ P C K decT encT) Γ .bool)
-    (ρ : Env (liftCtx (Pt := Pt) Γ))
-    (hs : GsTransWF ℓ ((liftE2EExpr s).eval ρ))
-    (hct : ((liftE2EExpr ct).eval ρ).length ≤ 2 * ℓ + 130000) :
-    GsTransWF ℓ ((liftE2EExpr (Pt := Pt) (e2eRecordE q Δ s p st' pos msg ct isChall)).eval ρ) := by
-  unfold e2eRecordE
-  simp only [pSet, posIdx, e2eRecMk, e2eRecPos, e2eRecMsg, e2eRecCt, e2eRecComp, e2eGsMk, e2eGsSt,
-    e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp,
-    e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, Expr.v0, Expr.v1, Expr.v2, liftE2EExpr, liftVar,
-    Expr.eval, Env.get]
-  generalize (liftE2EExpr s).eval ρ = g at hs ⊢
-  generalize (liftE2EExpr ct).eval ρ = cv at hct ⊢
-  intro r hr
-  rcases List.mem_cons.1 hr with rfl | hr
-  · exact hct
-  · obtain ⟨r0, hr0, rfl⟩ := List.mem_map.1 hr
-    exact hs r0 (List.mem_of_mem_take hr0)
-
-omit [BitCodec Pt] in
-/-- `e2eDeleteE` preserves `GsTransWF` (its `trans` is a filter of `take q trans`). -/
-theorem gsTransWF_delete {MP : ModelPrimArgs ℓ Pt} (q : ℕ)
-    {Γ : List (Ty (CryptoVerification.E2E.Costed.e2eSig ℓ))}
-    (sE : Expr (drOO ℓ MP) Γ (e2eGsTy ℓ)) (posE : Expr (drOO ℓ MP) Γ posTy)
-    (ρ : Env (liftCtx (Pt := Pt) Γ))
-    (hgs0 : GsTransWF ℓ ((liftE2EExpr (Pt := Pt) sE).eval ρ)) :
-    GsTransWF ℓ ((liftE2EExpr (Pt := Pt) (e2eDeleteE q sE posE)).eval ρ) := by
-  unfold e2eDeleteE
-  rw [eval_lift_letE_pair]
-  generalize (liftE2EExpr (Pt := Pt) sE).eval ρ = s0 at hgs0 ⊢
-  generalize (liftE2EExpr (Pt := Pt) posE).eval ρ = pos0
-  dsimp only [e2eGsMk, e2eGsSt, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL,
-    e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs,
-    liftE2EExpr, Expr.eval, Expr.v0, Expr.v1, Expr.v2, liftVar, Env.get]
-  intro r hr
-  exact hgs0 r (List.mem_of_mem_take (foldr_filter_mem _ _ r hr))
-
-omit [BitCodec Pt] in
-/-- `e2eAcceptE` preserves `GsTransWF` (its `trans` is that of `e2eDeleteE`). -/
-theorem gsTransWF_accept {MP : ModelPrimArgs ℓ Pt} (q : ℕ)
-    {Γ : List (Ty (CryptoVerification.E2E.Costed.e2eSig ℓ))}
-    (sE : Expr (drOO ℓ MP) Γ (e2eGsTy ℓ)) (pE : Expr (drOO ℓ MP) Γ .bool)
-    (stE : Expr (drOO ℓ MP) Γ CryptoVerification.E2E.Costed.GhostStT)
-    (posE : Expr (drOO ℓ MP) Γ posTy) (ρ : Env (liftCtx (Pt := Pt) Γ))
-    (hgs0 : GsTransWF ℓ ((liftE2EExpr (Pt := Pt) sE).eval ρ)) :
-    GsTransWF ℓ ((liftE2EExpr (Pt := Pt) (e2eAcceptE q sE pE stE posE)).eval ρ) := by
-  have hd := gsTransWF_delete q sE posE ρ hgs0
-  unfold e2eAcceptE
-  rw [eval_lift_letE_pair]
-  exact hd
-
-end ValueLemmas
-
-/-! ## §2. Send arms (transmit / challenge) -/
-
-section SendArms
+section Helpers
 
 variable {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt] {MP : ModelPrimArgs ℓ Pt} {w : ℕ}
 
 set_option hygiene false in
 local notation "KO" => atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT
-
 set_option hygiene false in
 local notation "KI" => e2eKeyIndTargetIface S ℓ Pt
+set_option hygiene false in
+local notation "AT" => Ty (atomicSig ℓ Pt)
+set_option hygiene false in
+local notation "EB" => CryptoVerification.E2E.Costed.B
+set_option hygiene false in
+local notation "EG" => CryptoVerification.E2E.Costed.GhostStT
+set_option hygiene false in
+local notation "EP" => CryptoVerification.E2E.Costed.PlainT
+set_option hygiene false in
+local notation "SMR" => _root_.ReductionDsl.smRT (ℓ := ℓ) (Pt := Pt)
+  (_root_.ReductionDsl.GhostStT (ℓ := ℓ) (Pt := Pt))
 
-private theorem kT {hw : 0 < w} {A : AnsPred (compKindIface S ℓ Pt MP w hw)}
-    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop}
-    (c : Comp KO KI Γ t) : KSuppNF S ℓ MP w hw A P c (fun _ _ => True) := fun _ _ _ _ => trivial
-
-private theorem kET {hw : 0 < w} {A : AnsPred (compKindIface S ℓ Pt MP w hw)}
-    {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop}
-    (e : Expr KO Γ t) : KESuppNF S ℓ MP w hw A P e (fun _ _ => True) := fun _ _ _ _ => trivial
+private theorem foldr_filter_mem {α : Type} (p : α → List α → Bool) :
+    ∀ ys : List α, ∀ z ∈ ys.foldr (fun x acc => if p x acc = true then x :: acc else acc) [], z ∈ ys
+  | [] => fun _ h => nomatch h
+  | x :: ys => by
+    have ih := foldr_filter_mem p ys
+    dsimp only [List.foldr]; split_ifs
+    · exact fun z hz => (List.mem_cons.1 hz).elim (fun h => h ▸ List.mem_cons_self)
+        (fun hz => List.mem_cons_of_mem x (ih z hz))
+    · exact fun z hz => List.mem_cons_of_mem x (ih z hz)
 
 omit [BitCodec Pt] in
-private theorem eval_lift_some_pair3
-    {Γ : List (Ty (CryptoVerification.E2E.Costed.e2eSig ℓ))}
-    {a b c : Ty (CryptoVerification.E2E.Costed.e2eSig ℓ)}
-    (ea : Expr (drOO ℓ MP) Γ a) (eb : Expr (drOO ℓ MP) Γ b) (ec : Expr (drOO ℓ MP) Γ c)
-    (ρ : Env (liftCtx (Pt := Pt) Γ)) {v}
-    (hv : (liftE2EExpr (Pt := Pt) (.some (.pair ea (.pair eb ec)))).eval ρ = some v) :
-    v.2.2 = (liftE2EExpr (Pt := Pt) ec).eval ρ := by
-  cases hv
-  rfl
+private theorem gsTransWF_epMgmt {Γ : List (Ty (e2eSig ℓ))} (Δ qep : ℕ)
+    (s : Expr (drOO ℓ MP) Γ (e2eGsTy ℓ)) (p bad : Expr (drOO ℓ MP) Γ .bool)
+    (ρ : Env (liftCtx (Pt := Pt) Γ)) (hs : GsTransWF ℓ ((liftE2EExpr (Pt := Pt) s).eval ρ))
+    (s1 : (gsAtomicTy ℓ Pt).denote)
+    (h : (liftE2EExpr (Pt := Pt) (e2eEpMgmtE Δ qep s p bad)).eval ρ = some s1) :
+    GsTransWF ℓ s1 := by
+  unfold e2eEpMgmtE at h; rw [eval_lift_letE_pair] at h
+  generalize (liftE2EExpr (Pt := Pt) s).eval ρ = s0 at hs h
+  generalize (liftE2EExpr (Pt := Pt) (.pair p bad)).eval ρ = pb0 at h
+  dsimp only [liftE2EExpr, Expr.eval, Expr.v0, liftVar, env_get_zero] at h
+  rcases ite_some h with h | h <;> rcases ite_some h with h | h
+  · cases h
+  · obtain rfl := Option.some.inj h.symm
+    dsimp only [e2eGsMk, e2eGsTrans, liftE2EExpr, Expr.eval, Expr.v0, liftVar, env_get_zero]
+    have hif : ∀ (c : Bool) (a b : (gsAtomicTy ℓ Pt).denote),
+        GsTransWF ℓ a → GsTransWF ℓ b → GsTransWF ℓ (if c = true then a else b) := by
+      intro c a b ha hb; cases c <;> assumption
+    refine hif _ _ _ ?_ hs
+    dsimp only [e2eLeakE, e2eGsMk, e2eGsTrans, liftE2EExpr, Expr.eval, Expr.v0, Expr.v1, liftVar,
+      env_get_zero, env_get_succ]
+    exact hs
+  · cases h
+  · obtain rfl := Option.some.inj h.symm; exact hs
 
-/-- `GsTransWF` across the lifted `drTrSendStageC`: every `some` output game state satisfies
-`GsTransWF`, given the input one does. -/
-theorem drTrSendStage_gsTransWF {hw : 0 < w} {A : AnsPred (compKindIface S ℓ Pt MP w hw)}
-    (hwire : DrSendWireHyp S ℓ Pt MP w hw A) (q Δ qep : ℕ)
-    {P : Env (liftCtx (Pt := Pt) [e2eTrInTy ℓ]) → Prop}
-    (hP : ∀ ρ, P ρ → GsTransWF ℓ (envHd ρ).1) :
-    KSuppNF S ℓ MP w hw A P
-      (liftE2ECoinComp KI rfl (drTrSendStageC (ℓ := ℓ) MP.P MP.sp.C MP.sp.K MP.sp.decT
-        MP.sp.encT q Δ qep))
-      (fun _ o => ∀ v, o = some v → GsTransWF ℓ v.2.2) := by
-  unfold drTrSendStageC
-  refine KSuppNF.ite (Rb := fun _ _ => True) (kET _) ?_ ?_
-  · exact KSuppNF.ret (KESuppNF.none fun _ _ v hv => by cases hv)
-  refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True) (kT _) ?_
-  refine KSuppNF.caseOpt
-    (Re := fun _ o => ∀ s1, o = some s1 → GsTransWF ℓ s1)
-    (KESuppNF.of_qFree rfl fun ρ hp s1 h => ?_) ?_ ?_
-  · refine gsTransWF_epMgmt (Γ := [_, e2eTrInTy ℓ]) Δ qep (.fst .v1) (.fst (.snd .v1)) (.snd .v0)
-      ρ ?_ s1 h
-    rcases ρ with _ | ⟨c, _ | ⟨x, _ | _⟩⟩
-    exact hP (.cons x .nil) hp.1.1
-  · exact KSuppNF.ret (KESuppNF.none fun _ _ v hv => by cases hv)
-  refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True) (kT _) ?_
-  refine HaltedKindKSupp.KSuppNF.bind
-    (Ra := fun _ (y : (liftTy (Pt := Pt) (.prod CryptoVerification.E2E.Costed.GhostStT
-      (CryptoVerification.E2E.Costed.B 32))).denote) => y.2.length ≤ 2 * ℓ + 130000) ?_ ?_
-  · rw [liftE2ECoinComp_wk1Comp _ rfl]
-    exact (KSuppNF.wk1Comp (drSendStageCall_wire (P := fun _ => True) hwire)).conseq
-      (fun _ _ => trivial) (fun _ _ _ h => h)
-  refine KSuppNF.ret (KESuppNF.of_qFree rfl fun ρ hp => ?_)
-  rcases ρ with _ | ⟨y, _ | ⟨a, _ | ⟨s1, _ | ⟨c, _ | ⟨x, _ | _⟩⟩⟩⟩⟩
-  intro v hv
-  obtain rfl := Option.some.inj hv
-  exact gsTransWF_record q Δ _ _ _ _ _ _ _ _ (hp.1.1.2 s1 rfl) hp.2
+omit [BitCodec Pt] in
+private theorem gsTransWF_record {Γ : List (Ty (e2eSig ℓ))} (q Δ : ℕ)
+    (s : Expr (drOO ℓ MP) Γ (e2eGsTy ℓ)) (p : Expr (drOO ℓ MP) Γ .bool)
+    (st' : Expr (drOO ℓ MP) Γ EG) (pos : Expr (drOO ℓ MP) Γ posTy)
+    (msg : Expr (drOO ℓ MP) Γ EP) (ct : Expr (drOO ℓ MP) Γ (EB 32))
+    (isChall : Expr (drOO ℓ MP) Γ .bool) (ρ : Env (liftCtx (Pt := Pt) Γ))
+    (hs : GsTransWF ℓ ((liftE2EExpr (Pt := Pt) s).eval ρ))
+    (hct : ((liftE2EExpr (Pt := Pt) ct).eval ρ).length ≤ 2 * ℓ + 130000) :
+    GsTransWF ℓ ((liftE2EExpr (Pt := Pt) (e2eRecordE q Δ s p st' pos msg ct isChall)).eval ρ) := by
+  unfold e2eRecordE
+  dsimp only [e2eRecMk, e2eRecCt, e2eGsMk, e2eGsTrans, Expr.v0, Expr.v1, Expr.v2, liftE2EExpr,
+    liftVar, Expr.eval, Env.get]
+  intro r hr
+  rcases List.mem_cons.1 hr with rfl | hr
+  · exact hct
+  · obtain ⟨r0, hr0, rfl⟩ := List.mem_map.1 hr; exact hs r0 (List.mem_of_mem_take hr0)
 
-/-- `GsTransWF` across the lifted `drChSendStageC`. -/
-theorem drChSendStage_gsTransWF {hw : 0 < w} {A : AnsPred (compKindIface S ℓ Pt MP w hw)}
-    (hwire : DrSendWireHyp S ℓ Pt MP w hw A) (q Δ qep : ℕ) :
-    KSuppNF S ℓ MP w hw A
-      (fun ρ1 : Env [liftTy (Pt := Pt) (e2eChInTy ℓ)] => GsTransWF ℓ (envHd ρ1).1)
-      (liftE2ECoinComp KI rfl
-        (drChSendStageC (ℓ := ℓ) MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT q Δ qep))
-      (fun _ o => ∀ v, o = some v → GsTransWF ℓ v.2.2) := by
-  simp only [drChSendStageC, liftE2ECoinComp]
-  refine KSuppNF.ite (Rb := fun _ _ => True) (kET _) ?_ ?_
-  · exact KSuppNF.ret (KESuppNF.none fun _ _ _ hv => nomatch hv)
-  · refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True) (kT _) ?_
-    refine KSuppNF.caseOpt
-      (Re := fun _ (o : Option (gsAtomicTy ℓ Pt).denote) => ∀ s1, o = some s1 → GsTransWF ℓ s1)
-      (KESuppNF.of_qFree rfl fun ρ hp s1 hs1 => ?_) ?_ ?_
-    · have hgs0 : GsTransWF ℓ
-          ((liftE2EExpr (Pt := Pt) (P := MP.P) (C := MP.sp.C) (K := MP.sp.K)
-            (decT := MP.sp.decT) (encT := MP.sp.encT)
-            (.fst (.v1 : Expr (drOO ℓ MP) [e2eCoinsBadT ℓ, e2eChInTy ℓ] (e2eChInTy ℓ)))).eval ρ) := by
-        rw [env_eta_cons ρ, env_eta_cons (envTl ρ)]
-        exact hp.1.1
-      exact gsTransWF_epMgmt Δ qep (Γ := [e2eCoinsBadT ℓ, e2eChInTy ℓ])
-        (.fst .v1) (.fst (.snd .v1)) (.snd .v0) ρ hgs0 s1 hs1
-    · exact KSuppNF.ret (KESuppNF.none fun _ _ _ hv => nomatch hv)
-    · refine KSuppNF.ite (Rb := fun _ _ => True) (kET _) ?_ ?_
-      · exact KSuppNF.ret (KESuppNF.none fun _ _ _ hv => nomatch hv)
-      · refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True) (kT _) ?_
-        refine HaltedKindKSupp.KSuppNF.bind
-          (Ra := fun _ (y : (liftTy (Pt := Pt)
-              (.prod CryptoVerification.E2E.Costed.GhostStT
-                (CryptoVerification.E2E.Costed.B 32))).denote) =>
-            y.2.length ≤ 2 * ℓ + 130000) ?_ ?_
-        · rw [liftE2ECoinComp_wk1Comp _ rfl]
-          exact (KSuppNF.wk1Comp (drSendStageCall_wire hwire (P := fun _ => True))).conseq
-            (fun _ _ => trivial) (fun _ _ _ h => h)
-        · refine KSuppNF.ret (KESuppNF.of_qFree rfl fun ρ hp v hv => ?_)
-          rw [eval_lift_some_pair3 (MP := MP)
-            (Γ := [.prod CryptoVerification.E2E.Costed.GhostStT (CryptoVerification.E2E.Costed.B 32),
-              e2eSendCallInTy ℓ, e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eChInTy ℓ])
-            _ _ _ ρ hv]
-          have hs1 : GsTransWF ℓ ((liftE2EExpr (Pt := Pt) (P := MP.P) (C := MP.sp.C)
-              (K := MP.sp.K) (decT := MP.sp.decT) (encT := MP.sp.encT)
-              (.v2 : Expr (drOO ℓ MP)
-                [.prod CryptoVerification.E2E.Costed.GhostStT (CryptoVerification.E2E.Costed.B 32),
-                  e2eSendCallInTy ℓ, e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eChInTy ℓ]
-                (e2eGsTy ℓ))).eval ρ) := by
-            rw [env_eta_cons ρ, env_eta_cons (envTl ρ), env_eta_cons (envTl (envTl ρ))]
-            exact hp.1.1.1.2 (envHd (envTl (envTl ρ))) rfl
-          have hct : ((liftE2EExpr (Pt := Pt) (P := MP.P) (C := MP.sp.C) (K := MP.sp.K)
-              (decT := MP.sp.decT) (encT := MP.sp.encT)
-              (.snd (.v0 : Expr (drOO ℓ MP)
-                [.prod CryptoVerification.E2E.Costed.GhostStT (CryptoVerification.E2E.Costed.B 32),
-                  e2eSendCallInTy ℓ, e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eChInTy ℓ] _))).eval ρ).length ≤
-              2 * ℓ + 130000 := by
-            rw [env_eta_cons ρ]
-            exact hp.2
-          exact gsTransWF_record q Δ
-            (Γ := [.prod CryptoVerification.E2E.Costed.GhostStT (CryptoVerification.E2E.Costed.B 32),
-              e2eSendCallInTy ℓ, e2eGsTy ℓ, e2eCoinsBadT ℓ, e2eChInTy ℓ])
-            .v2 _ _ _ _ (.snd .v0) _ ρ hs1 hct
+omit [BitCodec Pt] in
+private theorem gsTransWF_accept (q : ℕ) {Γ : List (Ty (e2eSig ℓ))}
+    (sE : Expr (drOO ℓ MP) Γ (e2eGsTy ℓ)) (pE : Expr (drOO ℓ MP) Γ .bool)
+    (stE : Expr (drOO ℓ MP) Γ EG) (posE : Expr (drOO ℓ MP) Γ posTy)
+    (ρ : Env (liftCtx (Pt := Pt) Γ)) (hgs0 : GsTransWF ℓ ((liftE2EExpr (Pt := Pt) sE).eval ρ)) :
+    GsTransWF ℓ ((liftE2EExpr (Pt := Pt) (e2eAcceptE q sE pE stE posE)).eval ρ) := by
+  unfold e2eAcceptE e2eDeleteE
+  dsimp only [e2eGsMk, e2eGsTrans, liftE2EExpr, Expr.eval, Expr.v0, Expr.v1, Expr.v2, liftVar, Env.get]
+  exact fun r hr => hgs0 r (List.mem_of_mem_take (foldr_filter_mem _ _ r hr))
 
-/-- `GsTransWF` across `finishHaltedSendBodyC` (shared by both send arms): the output game state
-is either the input one or the stage's `some` game state. -/
-theorem finishHaltedSendBody_gsTransWF {hw : 0 < w} {A : AnsPred (compKindIface S ℓ Pt MP w hw)}
-    (q : ℕ) {Δctx : List (Ty (atomicSig ℓ Pt))} {Pre : Env (sendJoinedTy ℓ Pt :: Δctx) → Prop}
+omit [BitCodec Pt] in
+private theorem gsTransWF_setWin {Γ : List (Ty (e2eSig ℓ))}
+    (sE : Expr (drOO ℓ MP) Γ (e2eGsTy ℓ)) (wE : Expr (drOO ℓ MP) Γ .bool)
+    (ρ : Env (liftCtx (Pt := Pt) Γ)) (hgs0 : GsTransWF ℓ ((liftE2EExpr (Pt := Pt) sE).eval ρ)) :
+    GsTransWF ℓ ((liftE2EExpr (Pt := Pt) (e2eGsSetWin sE wE)).eval ρ) := by
+  unfold e2eGsSetWin
+  dsimp only [e2eGsMk, e2eGsTrans, liftE2EExpr, Expr.eval, Expr.v0, liftVar, env_get_zero]
+  exact hgs0
+
+omit [BitCodec Pt] in
+private theorem gsTransWF_afterCorr {Γ : List (Ty (e2eSig ℓ))}
+    (sE : Expr (drOO ℓ MP) Γ (e2eGsTy ℓ)) (pE : Expr (drOO ℓ MP) Γ .bool)
+    (ρ : Env (liftCtx (Pt := Pt) Γ)) (hgs0 : GsTransWF ℓ ((liftE2EExpr (Pt := Pt) sE).eval ρ)) :
+    GsTransWF ℓ ((liftE2EExpr (Pt := Pt) (e2eAfterCorrAllowedE sE pE)).eval ρ) := by
+  unfold e2eAfterCorrAllowedE e2eLeakE
+  dsimp only [e2eGsMk, e2eGsTrans, liftE2EExpr, Expr.eval, Expr.v0, Expr.v1, liftVar,
+    env_get_zero, env_get_succ]
+  exact hgs0
+
+private theorem finishHaltedSendBody_gsTransWF {hw : 0 < w}
+    {A : AnsPred (compKindIface S ℓ Pt MP w hw)} (q : ℕ) {Δctx : List AT}
+    {Pre : Env (sendJoinedTy ℓ Pt :: Δctx) → Prop}
     (hPre : ∀ ρ, Pre ρ →
       (∀ v, (envHd ρ).1 = some v → GsTransWF ℓ v.2.2) ∧ GsTransWF ℓ (envHd ρ).2.1) :
     KSuppNF S ℓ MP w hw A Pre
@@ -373,407 +202,290 @@ theorem finishHaltedSendBody_gsTransWF {hw : 0 < w} {A : AnsPred (compKindIface 
       (fun _ y => GsTransWF ℓ y.2.1) := by
   unfold finishHaltedSendBodyC
   refine KSuppNF.caseOpt (Re := fun (ρ : Env (sendJoinedTy ℓ Pt :: Δctx)) o => o = (envHd ρ).1)
-    (KESuppNF.of_qFree rfl fun ρ _ => by cases ρ; rfl) ?_ ?_
-  · refine KSuppNF.ret (KESuppNF.of_qFree rfl fun ρ hp => ?_)
-    cases ρ with
-    | cons x ρ => exact (hPre _ hp.1).2
-  · refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True) (kT _) ?_
-    refine KSuppNF.ite (Rb := fun _ _ => True) (kET _) ?_ ?_
-    · refine KSuppNF.ret (KESuppNF.of_qFree rfl fun ρ hp => ?_)
-      rcases ρ with _ | ⟨y, _ | ⟨v, _ | ⟨x, ρ⟩⟩⟩
-      exact (hPre _ hp.1.1.1).2
-    · refine KSuppNF.ret (KESuppNF.of_qFree rfl fun ρ hp => ?_)
-      rcases ρ with _ | ⟨y, _ | ⟨v, _ | ⟨x, ρ⟩⟩⟩
-      exact (hPre _ hp.1.1.1).1 v hp.1.1.2.symm
+    (KESuppNF.of_qFree rfl fun ρ _ => by cases ρ; rfl)
+    (KESuppNF.of_qFree rfl fun ρ hp => by cases ρ; exact (hPre _ hp.1).2)
+    (ksBindT (ksIteT
+      (KESuppNF.of_qFree rfl fun ρ hp => by rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩; exact (hPre _ hp.1).2)
+      (KESuppNF.of_qFree rfl fun ρ hp => by
+        rcases ρ with _ | ⟨_, _ | ⟨v, _ | ⟨_, _⟩⟩⟩; exact (hPre _ hp.1).1 v hp.2.symm)))
 
-variable {hWin : RAMWordWindow w} {cap : ℕ}
-
-set_option hygiene false in
-local notation "KA" => compKindAnsPred S ℓ Pt MP w (hwPos hWin) cap
-
-/-- **Transmit arm**: `haltedDrTrArmC` preserves `GsTransWF`. -/
-theorem trArmGsTransWF (q qep : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop}
+private theorem sendArm_gsTransWF {hw : 0 < w} {A : AnsPred (compKindIface S ℓ Pt MP w hw)} (q : ℕ)
+    {inRest : Ty (e2eSig ℓ)} {argRest : AT} {Γ : List AT} {P : Env Γ → Prop}
     {gsE : Expr KO Γ (gsAtomicTy ℓ Pt)} {shE : Expr KO Γ (sessHTy ℓ Pt)}
-    (argE : Expr KO Γ (Computational.Proofs.E2E.Dsl.HaltedDrSessionSimDispatch.trArgAtomicTy ℓ Pt))
-    (hin : KESuppNF S ℓ MP w (hwPos hWin) KA P (.pair gsE shE) (fun _ x => GsTransWF ℓ x.1)) :
-    KSuppNF S ℓ MP w (hwPos hWin) KA P
-      (haltedDrTrArmC KI rfl q (2 + 1) qep gsE shE argE)
+    (argE : Expr KO Γ (.prod .bool argRest))
+    (inE : Expr KO (.prod (gsAtomicTy ℓ Pt) (.prod (sessHTy ℓ Pt) (.prod .bool argRest)) :: Γ)
+      (liftTy (Pt := Pt) (.prod (e2eGsTy ℓ) inRest)))
+    (hqIn : qFree (modelRawTbl ℓ Pt (keyIndSpec S) MP) inE = true)
+    (hinFst : ∀ ρ, (inE.eval ρ).1 = (envHd ρ).1)
+    (stageC : Comp (drOO ℓ MP) (drIe ℓ) [.prod (e2eGsTy ℓ) inRest]
+      (.opt (.prod CryptoVerification.E2E.Costed.BV512 (.prod (EB 32) (e2eGsTy ℓ)))))
+    (hStage : KSuppNF S ℓ MP w hw A
+      (fun (ρ : Env [liftTy (Pt := Pt) (.prod (e2eGsTy ℓ) inRest)]) => GsTransWF ℓ (envHd ρ).1)
+      (liftE2ECoinComp KI rfl stageC) (fun _ o => ∀ v, o = some v → GsTransWF ℓ v.2.2))
+    (hin : KESuppNF S ℓ MP w hw A P (.pair gsE shE) (fun _ x => GsTransWF ℓ x.1)) :
+    KSuppNF S ℓ MP w hw A P
+      (.bind (.ret (.pair gsE (.pair shE argE)))
+        (.bind (appLiftC KI rfl stageC inE)
+          (.bind (.ret (.pair .v0 (.pair (.fst .v1) (.pair (.fst (.snd .v1)) (.fst (.snd (.snd .v1)))))))
+            (finishHaltedSendBodyC (P := MP.P) (C := MP.sp.C) (K := MP.sp.K) (decT := MP.sp.decT)
+              (encT := MP.sp.encT) KI q))))
       (fun _ y => GsTransWF ℓ y.2.1) := by
-  unfold haltedDrTrArmC
-  refine HaltedKindKSupp.KSuppNF.bind (KSuppNF.ret (KESuppNF.pair_reassoc argE hin)) ?_
-  refine HaltedKindKSupp.KSuppNF.bind
-    (Ra := fun _ (o : (liftTy (Pt := Pt)
-      (Computational.Proofs.E2E.Dsl.HaltedDrSessionSimStepsAux.e2eSendStageOutTy ℓ)).denote) =>
-      ∀ v, o = some v → GsTransWF ℓ v.2.2)
-    (KSuppNF.appLiftC
-      (Ra := fun _ (x : (liftTy (Pt := Pt) (e2eTrInTy ℓ)).denote) => GsTransWF ℓ x.1)
-      (KSuppNF.ret (KESuppNF.of_qFree rfl fun ρ hp => ?_))
-      (drTrSendStage_gsTransWF
-        (fun P e => @drSend_wire S ℓ Pt _ MP w ⟨MP.sp.lam⟩ ⟨MP.sp.lam⟩ hWin cap _ P e)
-        q (2 + 1) qep fun ρ1 h => ?_)
-      (fun _ _ _ _ _ h => h)) ?_
-  · rcases ρ with _ | ⟨x, ρ⟩
-    exact hp.2
-  · obtain ⟨_, _, h⟩ := h
-    exact h
-  refine HaltedKindKSupp.KSuppNF.bind
-    (Ra := fun _ (j : (sendJoinedTy ℓ Pt).denote) =>
+  refine KSuppNF.bind (KESuppNF.pair_reassoc argE hin) ?_
+  refine KSuppNF.bind (Ra := fun _ o => ∀ v, o = some v → GsTransWF ℓ v.2.2)
+    (KSuppNF.appLiftC (Ra := fun _ (x : (liftTy (Pt := Pt) (.prod (e2eGsTy ℓ) inRest)).denote) =>
+        GsTransWF ℓ x.1)
+      (KESuppNF.of_qFree hqIn fun ρ hp => by
+        cases ρ
+        rw [hinFst]
+        exact hp.2)
+      (hStage.conseq (fun _ ⟨_, _, hx⟩ => hx) fun _ _ _ h => h) fun _ _ _ _ _ h => h) ?_
+  refine KSuppNF.bind (Ra := fun _ (j : (sendJoinedTy ℓ Pt).denote) =>
       (∀ v, j.1 = some v → GsTransWF ℓ v.2.2) ∧ GsTransWF ℓ j.2.1)
-    (KSuppNF.ret (KESuppNF.of_qFree rfl fun ρ hp => ?_)) ?_
-  · rcases ρ with _ | ⟨o, _ | ⟨x, ρ⟩⟩
-    exact ⟨hp.2, hp.1.2⟩
-  exact finishHaltedSendBody_gsTransWF q fun _ hp => hp.2
-
-/-- **Challenge arm**: `haltedDrChArmC` preserves `GsTransWF`. -/
-theorem chArmGsTransWF (q qep : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop}
-    {gsE : Expr KO Γ (gsAtomicTy ℓ Pt)} {shE : Expr KO Γ (sessHTy ℓ Pt)}
-    (argE : Expr KO Γ (Computational.Proofs.E2E.Dsl.HaltedDrSessionSimDispatch.chArgAtomicTy ℓ Pt))
-    (hin : KESuppNF S ℓ MP w (hwPos hWin) KA P (.pair gsE shE) (fun _ x => GsTransWF ℓ x.1)) :
-    KSuppNF S ℓ MP w (hwPos hWin) KA P
-      (haltedDrChArmC KI rfl q (2 + 1) qep gsE shE argE)
-      (fun _ y => GsTransWF ℓ y.2.1) := by
-  unfold haltedDrChArmC
-  refine HaltedKindKSupp.KSuppNF.bind (KSuppNF.ret (KESuppNF.pair_reassoc argE hin)) ?_
-  refine HaltedKindKSupp.KSuppNF.bind
-    (Ra := fun _ (o : Option (BitVec 512 × (Bytes × (gsAtomicTy ℓ Pt).denote))) =>
-      ∀ v, o = some v → GsTransWF ℓ v.2.2)
-    (KSuppNF.appLiftC
-      (Ra := fun _ (x : (liftTy (Pt := Pt) (e2eChInTy ℓ)).denote) => GsTransWF ℓ x.1)
-      (KSuppNF.ret (KESuppNF.of_qFree rfl fun ρ hp => by
-        rw [env_eta_cons ρ]
-        exact hp.2))
-      ((drChSendStage_gsTransWF
-        (fun P e => @drSend_wire S ℓ Pt _ MP w ⟨MP.sp.lam⟩ ⟨MP.sp.lam⟩ hWin cap _ P e)
-        q (2 + 1) qep).conseq
-        (fun _ ⟨_, _, hx⟩ => hx) (fun _ _ _ h => h))
-      fun _ _ _ _ _ h => h) ?_
-  refine HaltedKindKSupp.KSuppNF.bind
-    (Ra := fun _ (j : (sendJoinedTy ℓ Pt).denote) =>
-      (∀ v, j.1 = some v → GsTransWF ℓ v.2.2) ∧ GsTransWF ℓ j.2.1)
-    (KSuppNF.ret (KESuppNF.of_qFree rfl fun ρ hp => ?_))
+    (KESuppNF.of_qFree rfl fun ρ hp => by rcases ρ with _ | ⟨_, _ | ⟨_, _⟩⟩; exact ⟨hp.2, hp.1.2⟩)
     (finishHaltedSendBody_gsTransWF q fun _ hp => hp.2)
-  have hgs : GsTransWF ℓ (envHd (envTl ρ)).1 := hp.1.2
-  have ho := hp.2
-  rw [env_eta_cons ρ, env_eta_cons (envTl ρ)]
-  exact ⟨ho, hgs⟩
 
-end SendArms
+private theorem sendStageTail_gsTransWF {hw : 0 < w} {A : AnsPred (compKindIface S ℓ Pt MP w hw)}
+    (hwire : DrSendWireHyp S ℓ Pt MP w hw A) (q Δ : ℕ) {Γ : List (Ty (e2eSig ℓ))}
+    {P : Env (liftCtx (Pt := Pt) (e2eGsTy ℓ :: Γ)) → Prop}
+    (hP : ∀ ρ, P ρ → GsTransWF ℓ (envHd ρ))
+    (argE : Expr (drOO ℓ MP) (e2eGsTy ℓ :: Γ) (e2eSendCallInTy ℓ))
+    (pE : Expr (drOO ℓ MP) (.prod EG (EB 32) :: e2eSendCallInTy ℓ :: e2eGsTy ℓ :: Γ) .bool)
+    (posE : Expr (drOO ℓ MP) _ posTy) (msgE : Expr (drOO ℓ MP) _ EP)
+    (chE : Expr (drOO ℓ MP) _ .bool)
+    (coinsE : Expr (drOO ℓ MP) _ CryptoVerification.E2E.Costed.BV512)
+    (hqOut : qFree (modelRawTbl ℓ Pt (keyIndSpec S) MP)
+      (liftE2EExpr (Pt := Pt) (.some (.pair coinsE (.pair (.snd .v0)
+        (e2eRecordE q Δ .v2 pE (.fst .v0) posE msgE (.snd .v0) chE))))) = true) :
+    KSuppNF S ℓ MP w hw A P
+      (liftE2ECoinComp KI rfl (.bind (.ret argE) (.bind
+        (wk1Comp (drSendStageCallC (ℓ := ℓ) MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT))
+        (.ret (.some (.pair coinsE (.pair (.snd .v0)
+          (e2eRecordE q Δ .v2 pE (.fst .v0) posE msgE (.snd .v0) chE))))))))
+      (fun _ o => ∀ v, o = some v → GsTransWF ℓ v.2.2) := by
+  refine ksBindT (KSuppNF.bind (Ra := fun _ (y : (liftTy (Pt := Pt) (.prod EG (EB 32))).denote) =>
+      y.2.length ≤ 2 * ℓ + 130000) ?_ ?_)
+  · rw [liftE2ECoinComp_wk1Comp _ rfl]
+    exact (KSuppNF.wk1Comp (drSendStageCall_wire (P := fun _ => True) hwire)).conseq
+      (fun _ _ => trivial) fun _ _ _ h => h
+  · refine KESuppNF.of_qFree hqOut fun ρ hp v hv => ?_
+    have hgs0 : GsTransWF ℓ ((liftE2EExpr (Pt := Pt) (P := MP.P) (C := MP.sp.C) (K := MP.sp.K)
+        (decT := MP.sp.decT) (encT := MP.sp.encT)
+        (.v2 : Expr (drOO ℓ MP) (.prod EG (EB 32) :: e2eSendCallInTy ℓ :: e2eGsTy ℓ :: Γ)
+          (e2eGsTy ℓ))).eval ρ) := by
+      rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩; exact hP _ hp.1
+    have hct : ((liftE2EExpr (Pt := Pt) (P := MP.P) (C := MP.sp.C) (K := MP.sp.K)
+        (decT := MP.sp.decT) (encT := MP.sp.encT)
+        (.snd (.v0 : Expr (drOO ℓ MP) (.prod EG (EB 32) :: e2eSendCallInTy ℓ :: e2eGsTy ℓ :: Γ) _))).eval
+        ρ).length ≤ 2 * ℓ + 130000 := by
+      cases ρ; exact hp.2
+    obtain rfl := (Option.some.inj hv).symm
+    exact gsTransWF_record q Δ .v2 pE (.fst .v0) posE msgE (.snd .v0) chE ρ hgs0 hct
 
-/-! ## §3. Receive arms (deliver / inject / corr) -/
+end Helpers
 
-section RecvArms
-
-variable {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt] {MP : ModelPrimArgs ℓ Pt}
-  {w : ℕ} {hw : 0 < w} {A : AnsPred (compKindIface S ℓ Pt MP w hw)}
-
-set_option hygiene false in
-local notation "KO" => atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT
-
-private theorem kT' {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop}
-    (c : Comp KO (e2eKeyIndTargetIface S ℓ Pt) Γ t) :
-    KSuppNF S ℓ MP w hw A P c (fun _ _ => True) := fun _ _ _ _ => trivial
-
-private theorem kET' {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} {P : Env Γ → Prop}
-    (e : Expr KO Γ t) : KESuppNF S ℓ MP w hw A P e (fun _ _ => True) := fun _ _ _ _ => trivial
-
-/-- `GsTransWF` across the lifted `dlCoreUnlifted`. -/
-theorem dlCore_gsTransWF (q : ℕ) :
-    KSuppNF S ℓ MP w hw A
-      (fun ρ5 : Env (liftCtx (Pt := Pt) [e2eDlArgT ℓ, e2eR2T ℓ, e2eR1T ℓ, e2eTTop ℓ, e2eTTop ℓ]) =>
-        GsTransWF ℓ (envHd (envTl (envTl (envTl ρ5)))).1)
-      (liftE2ECoinComp (e2eKeyIndTargetIface S ℓ Pt) rfl
-        (dlCoreUnlifted ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT q))
-      (fun _ y => GsTransWF ℓ y.2) := by
-  simp only [dlCoreUnlifted, drDlArmC, liftE2ECoinComp]
-  refine HaltedKindKSupp.KSuppNF.bind
-    (Ra := fun _ (x : (Ty.prod (gsAtomicTy ℓ Pt)
-        (liftTy (Pt := Pt) (e2eDlArgT ℓ))).denote) => GsTransWF ℓ x.1)
-    (KESuppNF.of_qFree rfl fun ρ h => ?_) ?_
-  · rw [env_eta_cons ρ, env_eta_cons (envTl ρ), env_eta_cons (envTl (envTl ρ)),
-      env_eta_cons (envTl (envTl (envTl ρ)))]
-    exact h
-  refine KSuppNF.ite (Rb := fun _ _ => True) (kET' _) ?_ ?_
-  · refine KSuppNF.ret (KESuppNF.of_qFree rfl fun ρ hp => ?_)
-    rw [env_eta_cons ρ]
-    exact hp.1.2
-  · refine KSuppNF.caseOpt (Re := fun _ _ => True) (kET' _) ?_ ?_
-    · refine KSuppNF.ret (KESuppNF.of_qFree rfl fun ρ hp => ?_)
-      rw [env_eta_cons ρ]
-      exact hp.1.1.2
-    · refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True) (kT' _) ?_
-      refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True) (kT' _) ?_
-      refine KSuppNF.caseOpt (Re := fun _ _ => True) (kET' _) ?_ ?_
-      · refine KSuppNF.ret (KESuppNF.of_qFree rfl fun ρ hp => ?_)
-        rw [env_eta_cons ρ, env_eta_cons (envTl ρ), env_eta_cons (envTl (envTl ρ)),
-          env_eta_cons (envTl (envTl (envTl ρ)))]
-        exact hp.1.1.1.1.1.2
-      · refine KSuppNF.ret (KESuppNF.of_qFree rfl fun ρ hp => ?_)
-        have hhx : GsTransWF ℓ (envHd (envTl (envTl (envTl (envTl ρ))))).1 := hp.1.1.1.1.1.2
-        rw [env_eta_cons ρ, env_eta_cons (envTl ρ), env_eta_cons (envTl (envTl ρ)),
-          env_eta_cons (envTl (envTl (envTl ρ))),
-          env_eta_cons (envTl (envTl (envTl (envTl ρ))))]
-        exact gsTransWF_accept (MP := MP) q (.fst .v4) (.fst (.snd .v4)) (.fst .v0)
-          (e2eRecPos .v3) _ hhx
-
-/-- `runLiftedDlCore`: dummy-frame `ret` chain, then the `wk5Ren` transport of
-`dlCore_gsTransWF`. -/
-theorem runLiftedDlCore_gsTransWF (q : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop}
-    {gsE : Expr KO Γ (gsAtomicTy ℓ Pt)} {dlArgE : Expr KO Γ (.prod .bool (_root_.ReductionDsl.B 32))}
-    (hgs : KESuppNF S ℓ MP w hw A P gsE (fun _ gs => GsTransWF ℓ gs)) :
-    KSuppNF S ℓ MP w hw A P (runLiftedDlCore (e2eKeyIndTargetIface S ℓ Pt) rfl q gsE dlArgE)
-      (fun _ y => GsTransWF ℓ y.2) := by
-  unfold runLiftedDlCore
-  refine HaltedKindKSupp.KSuppNF.bind
-    (Ra := fun _ (x : (Ty.prod (gsAtomicTy ℓ Pt) _).denote) => GsTransWF ℓ x.1)
-    (KESuppNF.pair (Ra := fun _ gs => GsTransWF ℓ gs)
-      (Rb := fun _ _ => True) hgs (kET' dlArgE) fun _ _ _ _ h _ => h) ?_
-  refine HaltedKindKSupp.KSuppNF.bind
-    (Ra := fun _ (x : (Ty.prod (gsAtomicTy ℓ Pt) _).denote) => GsTransWF ℓ x.1)
-    (KESuppNF.of_qFree rfl fun ρ h => ?_) ?_
-  · rw [env_eta_cons ρ]
-    exact h.2
-  refine HaltedKindKSupp.KSuppNF.bind
-    (Ra := fun _ (x : (Ty.prod (gsAtomicTy ℓ Pt) _).denote) => GsTransWF ℓ x.1)
-    (KESuppNF.of_qFree rfl fun ρ h => ?_) ?_
-  · rw [env_eta_cons ρ]
-    exact h.2
-  refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True)
-    (KESuppNF.of_qFree rfl fun _ _ => trivial) ?_
-  refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True)
-    (KESuppNF.of_qFree rfl fun _ _ => trivial) ?_
-  refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True)
-    (KESuppNF.of_qFree rfl fun _ _ => trivial) ?_
-  refine HaltedKindKSuppRen.KSuppNF.renComp wk5Ren (dlCore_gsTransWF q) fun ρ' h => ?_
-  exact ⟨.cons (envHd ρ') (.cons (envHd (envTl ρ'))
-    (.cons (envHd (envTl (envTl ρ')))
-      (.cons (envHd (envTl (envTl (envTl ρ'))))
-        (.cons (envHd (envTl (envTl (envTl (envTl ρ'))))) .nil)))),
-    h.1.1.1.2, get_wk5Ren ρ', fun _ hy => hy⟩
-
-/-- `GsTransWF` across the lifted `ijCoreUnlifted` (no receive semantics needed: the output game
-state is the input one, its `setWin`, or its `e2eAcceptE`). -/
-theorem ijCore_gsTransWF (q qep : ℕ) :
-    KSuppNF S ℓ MP w hw A
-      (fun ρ6 : Env (liftCtx (Pt := Pt) [e2eDlArgT ℓ, e2eR3T ℓ, e2eR2T ℓ, e2eR1T ℓ, e2eTTop ℓ,
-          e2eTTop ℓ]) =>
-        GsTransWF ℓ (envHd (envTl (envTl (envTl (envTl ρ6))))).1)
-      (liftE2ECoinComp (e2eKeyIndTargetIface S ℓ Pt) rfl
-        (ijCoreUnlifted ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT q qep))
-      (fun _ y => GsTransWF ℓ y.2) := by
-  simp only [ijCoreUnlifted, drIjArmC, liftE2ECoinComp]
-  refine HaltedKindKSupp.KSuppNF.bind
-    (Ra := fun _ (x : (Ty.prod (gsAtomicTy ℓ Pt) (liftTy (Pt := Pt) (e2eDlArgT ℓ))).denote) =>
-      GsTransWF ℓ x.1)
-    (KESuppNF.of_qFree rfl fun ρ h => ?_) ?_
-  · match ρ, h with
-    | .cons _ (.cons _ (.cons _ (.cons _ (.cons _ (.cons _ .nil))))), h => exact h
-  refine KSuppNF.ite (Rb := fun _ _ => True) (fun _ _ _ _ => trivial) ?_ ?_
-  · refine KESuppNF.of_qFree rfl fun ρ h => ?_
-    match ρ, h with
-    | .cons _ _, ⟨⟨_, hx⟩, _⟩ => exact hx
-  refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True) (fun _ _ _ _ => trivial) ?_
-  refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True) (fun _ _ _ _ => trivial) ?_
-  refine KSuppNF.caseOpt (Re := fun _ _ => True) (fun _ _ _ _ => trivial) ?_ ?_
-  · refine KESuppNF.of_qFree rfl fun ρ h => ?_
-    match ρ, h with
-    | .cons _ (.cons _ (.cons _ _)), ⟨⟨⟨⟨⟨_, hx⟩, _⟩, _⟩, _⟩, _⟩ => exact hx
-  refine KSuppNF.ite (Rb := fun _ _ => True) (fun _ _ _ _ => trivial) ?_ ?_
-  · refine KESuppNF.of_qFree rfl fun ρ h => ?_
-    match ρ, h with
-    | .cons _ (.cons _ (.cons _ (.cons _ _))), ⟨⟨⟨⟨⟨⟨_, hx⟩, _⟩, _⟩, _⟩, _⟩, _⟩ => exact hx
-  refine KSuppNF.ite (Rb := fun _ _ => True) (fun _ _ _ _ => trivial) ?_ ?_
-  · refine KESuppNF.of_qFree rfl fun ρ h => ?_
-    match ρ, h with
-    | .cons v (.cons r1 (.cons r2 (.cons g3 ρr))),
-        ⟨⟨⟨⟨⟨⟨⟨_, hx⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ =>
-      exact gsTransWF_accept (MP := MP) q _ _ _ _ _ hx
-  · refine KESuppNF.of_qFree rfl fun ρ h => ?_
-    match ρ, h with
-    | .cons _ (.cons _ (.cons _ (.cons _ _))), ⟨⟨⟨⟨⟨⟨⟨_, hx⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ => exact hx
-
-/-- `runLiftedIjCore`: the dummy-frame `ret` chain, then the `wk6Ren` transport of
-`ijCore_gsTransWF`. -/
-theorem runLiftedIjCore_gsTransWF (q qep : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop}
-    {gsE : Expr KO Γ (gsAtomicTy ℓ Pt)} {ijArgE : Expr KO Γ (.prod .bool (_root_.ReductionDsl.B 32))}
-    (hgs : KESuppNF S ℓ MP w hw A P gsE (fun _ gs => GsTransWF ℓ gs)) :
-    KSuppNF S ℓ MP w hw A P (runLiftedIjCore (e2eKeyIndTargetIface S ℓ Pt) rfl q qep gsE ijArgE)
-      (fun _ y => GsTransWF ℓ y.2) := by
-  unfold runLiftedIjCore
-  have htr : KESuppNF S ℓ MP w hw A P ijArgE (fun _ _ => True) := fun _ _ _ _ => trivial
-  refine HaltedKindKSupp.KSuppNF.bind
-    (Ra := fun _ (x : (Ty.prod (gsAtomicTy ℓ Pt) (.prod .bool (_root_.ReductionDsl.B 32))).denote) =>
-      GsTransWF ℓ x.1)
-    (KESuppNF.pair hgs htr fun _ _ _ _ h _ => h) ?_
-  refine HaltedKindKSupp.KSuppNF.bind
-    (Ra := fun _ (x : (Ty.prod (gsAtomicTy ℓ Pt) _).denote) => GsTransWF ℓ x.1)
-    (KESuppNF.of_qFree rfl fun ρ h => ?_) ?_
-  · match ρ, h with
-    | .cons _ _, ⟨_, hx⟩ => exact hx
-  refine HaltedKindKSupp.KSuppNF.bind
-    (Ra := fun _ (x : (Ty.prod (gsAtomicTy ℓ Pt) _).denote) => GsTransWF ℓ x.1)
-    (KESuppNF.of_qFree rfl fun ρ h => ?_) ?_
-  · match ρ, h with
-    | .cons _ _, ⟨_, hx⟩ => exact hx
-  refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True)
-    (KESuppNF.of_qFree rfl fun _ _ => trivial) ?_
-  refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True)
-    (KESuppNF.of_qFree rfl fun _ _ => trivial) ?_
-  refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True)
-    (KESuppNF.of_qFree rfl fun _ _ => trivial) ?_
-  refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True)
-    (KESuppNF.of_qFree rfl fun _ _ => trivial) ?_
-  refine HaltedKindKSuppRen.KSuppNF.renComp wk6Ren (ijCore_gsTransWF q qep) fun ρ' h => ?_
-  match ρ', h with
-  | .cons b (.cons r3 (.cons r2 (.cons r1 (.cons a2 (.cons a1 (.cons _ _)))))),
-      ⟨⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, h3⟩, _⟩, _⟩, _⟩, _⟩ =>
-    exact ⟨.cons b (.cons r3 (.cons r2 (.cons r1 (.cons a2 (.cons a1 .nil))))), h3,
-      get_wk6Ren b r3 r2 r1 a2 a1 _, fun _ hy => hy⟩
-
-set_option linter.unusedSimpArgs false in
-/-- `GsTransWF` across the lifted `crCoreUnlifted` (`afterCorr` leaves `trans` unchanged). -/
-theorem crCore_gsTransWF (q : ℕ) :
-    KSuppNF S ℓ MP w hw A
-      (fun ρ6 : Env (liftCtx (Pt := Pt) [.bool, e2eR3T ℓ, e2eR2T ℓ, e2eR1T ℓ, e2eTTop ℓ, e2eTTop ℓ]) =>
-        GsTransWF ℓ (envHd (envTl (envTl (envTl (envTl ρ6))))).1)
-      (liftE2ECoinComp (e2eKeyIndTargetIface S ℓ Pt) rfl
-        (crCoreUnlifted ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT q))
-      (fun _ y => GsTransWF ℓ y.2) := by
-  simp only [crCoreUnlifted, drCrArmC, liftE2ECoinComp]
-  refine HaltedKindKSupp.KSuppNF.bind
-    (Ra := fun _ (x : (Ty.prod (gsAtomicTy ℓ Pt) .bool).denote) => GsTransWF ℓ x.1)
-    (KESuppNF.of_qFree rfl fun ρ h => ?_) ?_
-  · match ρ, h with
-    | .cons _ (.cons _ (.cons _ (.cons _ (.cons _ (.cons _ .nil))))), h => exact h
-  refine KSuppNF.ite (Rb := fun _ _ => True) (fun _ _ _ _ => trivial) ?_ ?_
-  · refine KESuppNF.of_qFree rfl fun ρ h => ?_
-    match ρ, h with
-    | .cons x _, ⟨⟨_, hx⟩, _⟩ =>
-      simp only [liftE2EExpr, Expr.eval, Expr.v0, liftVar, ReductionDsl.Env.get]
-      exact hx
-  · refine KESuppNF.of_qFree rfl fun ρ h => ?_
-    match ρ, h with
-    | .cons ⟨⟨⟨gA, gB⟩, b, win, ⟨eA, eB⟩, ⟨iA, iB⟩, tL, trs, chall, comp, mx, leaks, corrs⟩, p⟩ _,
-        ⟨⟨_, hx⟩, _⟩ =>
-      simp only [liftE2EExpr, Expr.eval, e2eGsSt, Expr.v0, Expr.v1,
-        Computational.Proofs.E2E.Dsl.DrSessionSimBookkeeping.e2eAfterCorrAllowedE, e2eLeakE,
-        e2eGsMk, e2eGsB, e2eGsWin, e2eGsEpoch, e2eGsIdx, e2eGsTL, e2eGsTrans, e2eGsChall,
-        e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs, liftVar, ReductionDsl.Env.get]
-      exact fun r hr => hx r hr
-
-/-- `runLiftedCrCore`: the dummy-frame `ret` chain, then the `wk6Ren` transport of
-`crCore_gsTransWF`. -/
-theorem runLiftedCrCore_gsTransWF (q : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop}
-    {gsE : Expr KO Γ (gsAtomicTy ℓ Pt)} {crArgE : Expr KO Γ .bool}
-    (hgs : KESuppNF S ℓ MP w hw A P gsE (fun _ gs => GsTransWF ℓ gs)) :
-    KSuppNF S ℓ MP w hw A P (runLiftedCrCore (e2eKeyIndTargetIface S ℓ Pt) rfl q gsE crArgE)
-      (fun _ y => GsTransWF ℓ y.2) := by
-  unfold runLiftedCrCore
-  have htr : KESuppNF S ℓ MP w hw A P crArgE (fun _ _ => True) := fun _ _ _ _ => trivial
-  refine HaltedKindKSupp.KSuppNF.bind
-    (Ra := fun _ (x : (Ty.prod (gsAtomicTy ℓ Pt) .bool).denote) => GsTransWF ℓ x.1)
-    (KESuppNF.pair hgs htr fun _ _ _ _ h _ => h) ?_
-  refine HaltedKindKSupp.KSuppNF.bind
-    (Ra := fun _ (x : (Ty.prod (gsAtomicTy ℓ Pt) _).denote) => GsTransWF ℓ x.1)
-    (KESuppNF.of_qFree rfl fun ρ h => ?_) ?_
-  · match ρ, h with
-    | .cons _ _, ⟨_, hx⟩ => exact hx
-  refine HaltedKindKSupp.KSuppNF.bind
-    (Ra := fun _ (x : (Ty.prod (gsAtomicTy ℓ Pt) _).denote) => GsTransWF ℓ x.1)
-    (KESuppNF.of_qFree rfl fun ρ h => ?_) ?_
-  · match ρ, h with
-    | .cons _ _, ⟨_, hx⟩ => exact hx
-  refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True)
-    (KESuppNF.of_qFree rfl fun _ _ => trivial) ?_
-  refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True)
-    (KESuppNF.of_qFree rfl fun _ _ => trivial) ?_
-  refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True)
-    (KESuppNF.of_qFree rfl fun _ _ => trivial) ?_
-  refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True)
-    (KESuppNF.of_qFree rfl fun _ _ => trivial) ?_
-  refine HaltedKindKSuppRen.KSuppNF.renComp wk6Ren (crCore_gsTransWF q) fun ρ' h => ?_
-  match ρ', h with
-  | .cons b (.cons r3 (.cons r2 (.cons r1 (.cons a2 (.cons a1 (.cons _ _)))))),
-      ⟨⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, h3⟩, _⟩, _⟩, _⟩, _⟩ =>
-    exact ⟨.cons b (.cons r3 (.cons r2 (.cons r1 (.cons a2 (.cons a1 .nil))))), h3,
-      get_wk6Ren b r3 r2 r1 a2 a1 _, fun _ hy => hy⟩
-
-end RecvArms
-
-section RecvArmStmts
+section Arms
 
 variable {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt] {MP : ModelPrimArgs ℓ Pt} {w : ℕ}
   {hWin : RAMWordWindow w} {cap : ℕ}
 
 set_option hygiene false in
 local notation "KO" => atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT
-
+set_option hygiene false in
+local notation "KI" => e2eKeyIndTargetIface S ℓ Pt
 set_option hygiene false in
 local notation "KA" => compKindAnsPred S ℓ Pt MP w (hwPos hWin) cap
+set_option hygiene false in
+local notation "AT" => Ty (atomicSig ℓ Pt)
+set_option hygiene false in
+local notation "EB" => CryptoVerification.E2E.Costed.B
+set_option hygiene false in
+local notation "EG" => CryptoVerification.E2E.Costed.GhostStT
+set_option hygiene false in
+local notation "EP" => CryptoVerification.E2E.Costed.PlainT
+set_option hygiene false in
+local notation "SMR" => _root_.ReductionDsl.smRT (ℓ := ℓ) (Pt := Pt)
+  (_root_.ReductionDsl.GhostStT (ℓ := ℓ) (Pt := Pt))
+
+private theorem epMgmt_of_qFree {R : Ty (e2eSig ℓ)} (qep : ℕ) :
+    KESuppNF S ℓ MP w (hwPos hWin) KA
+      (fun ρ : Env (liftCtx (Pt := Pt) [e2eCoinsBadT ℓ, .prod (e2eGsTy ℓ) (.prod .bool R)]) =>
+        GsTransWF ℓ (envHd (envTl ρ)).1)
+      (liftE2EExpr (Pt := Pt) (e2eEpMgmtE (O' := drOO ℓ MP)
+        (Γ := [e2eCoinsBadT ℓ, .prod (e2eGsTy ℓ) (.prod .bool R)])
+        (2 + 1) qep (.fst .v1) (.fst (.snd .v1)) (.snd .v0)))
+      (fun _ o => ∀ s1, o = some s1 → GsTransWF ℓ s1) :=
+  KESuppNF.of_qFree (qFree_lift_noOp _ rfl) fun ρ hp s1 h => by
+    have hgs0 : GsTransWF ℓ ((liftE2EExpr (Pt := Pt) (P := MP.P) (C := MP.sp.C) (K := MP.sp.K)
+        (decT := MP.sp.decT) (encT := MP.sp.encT)
+        (.fst (.v1 : Expr (drOO ℓ MP) [e2eCoinsBadT ℓ, .prod (e2eGsTy ℓ) (.prod .bool R)] _))).eval
+        ρ) := by rcases ρ with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hp
+    exact gsTransWF_epMgmt (MP := MP) (2 + 1) qep
+      (Γ := [e2eCoinsBadT ℓ, .prod (e2eGsTy ℓ) (.prod .bool R)])
+      (.fst .v1) (.fst (.snd .v1)) (.snd .v0) ρ hgs0 s1 h
+
+/-- **Transmit arm**: `haltedDrTrArmC` preserves `GsTransWF`. -/
+theorem trArmGsTransWF (q qep : ℕ) {Γ : List AT} {P : Env Γ → Prop}
+    {gsE : Expr KO Γ (gsAtomicTy ℓ Pt)} {shE : Expr KO Γ (sessHTy ℓ Pt)}
+    (argE : Expr KO Γ (Computational.Proofs.E2E.Dsl.HaltedDrSessionSimDispatch.trArgAtomicTy ℓ Pt))
+    (hin : KESuppNF S ℓ MP w (hwPos hWin) KA P (.pair gsE shE) (fun _ x => GsTransWF ℓ x.1)) :
+    KSuppNF S ℓ MP w (hwPos hWin) KA P (haltedDrTrArmC KI rfl q (2 + 1) qep gsE shE argE)
+      (fun _ y => GsTransWF ℓ y.2.1) := by
+  unfold haltedDrTrArmC
+  refine sendArm_gsTransWF q argE _ rfl (fun ρ => by cases ρ; rfl) _ ?_ hin
+  unfold drTrSendStageC
+  refine ksIteT ksRetNone (ksBindT (KSuppNF.caseOpt (epMgmt_of_qFree (hWin := hWin) qep) ksRetNone ?_))
+  dsimp only
+  exact sendStageTail_gsTransWF (S := S) (ℓ := ℓ) (Pt := Pt) (MP := MP) (w := w)
+    (hw := hwPos hWin) (A := KA) (Γ := [e2eCoinsBadT ℓ, e2eTrInTy ℓ])
+    (fun P e => @drSend_wire S ℓ Pt _ MP w ⟨MP.sp.lam⟩ ⟨MP.sp.lam⟩ hWin cap _ P e)
+    q (2 + 1) (fun ρ hp => by cases ρ; exact hp.2 _ rfl)
+    (.pair .v0 (.pair (.fst (.snd .v2)) (.pair (.fst (.snd (.snd .v2))) (.fst .v1))))
+    (.fst (.snd .v4))
+    (.pair (.fst (.snd .v4)) (.pair (pGet (e2eGsEpoch .v2) (.fst (.snd .v4)))
+      (.add (pGet (e2eGsIdx .v2) (.fst (.snd .v4))) (.nat 1))))
+    (.fst (.snd (.snd .v4))) (.bool false) (.fst .v3) (qFree_lift_noOp _ rfl)
+
+/-- **Challenge arm**: `haltedDrChArmC` preserves `GsTransWF`. -/
+theorem chArmGsTransWF (q qep : ℕ) {Γ : List AT} {P : Env Γ → Prop}
+    {gsE : Expr KO Γ (gsAtomicTy ℓ Pt)} {shE : Expr KO Γ (sessHTy ℓ Pt)}
+    (argE : Expr KO Γ (Computational.Proofs.E2E.Dsl.HaltedDrSessionSimDispatch.chArgAtomicTy ℓ Pt))
+    (hin : KESuppNF S ℓ MP w (hwPos hWin) KA P (.pair gsE shE) (fun _ x => GsTransWF ℓ x.1)) :
+    KSuppNF S ℓ MP w (hwPos hWin) KA P (haltedDrChArmC KI rfl q (2 + 1) qep gsE shE argE)
+      (fun _ y => GsTransWF ℓ y.2.1) := by
+  unfold haltedDrChArmC
+  refine sendArm_gsTransWF q argE _ rfl (fun ρ => by cases ρ; rfl) _ ?_ hin
+  unfold drChSendStageC
+  refine ksIteT ksRetNone (ksBindT (KSuppNF.caseOpt (epMgmt_of_qFree (hWin := hWin) qep) ksRetNone
+    (ksIteT ksRetNone ?_)))
+  dsimp only
+  exact sendStageTail_gsTransWF (S := S) (ℓ := ℓ) (Pt := Pt) (MP := MP) (w := w)
+    (hw := hwPos hWin) (A := KA) (Γ := [e2eCoinsBadT ℓ, e2eChInTy ℓ])
+    (fun P e => @drSend_wire S ℓ Pt _ MP w ⟨MP.sp.lam⟩ ⟨MP.sp.lam⟩ hWin cap _ P e)
+    q (2 + 1) (fun ρ hp => by cases ρ; exact hp.2 _ rfl)
+    (.pair .v0 (.pair (.fst (.snd .v2)) (.pair (.ite (e2eGsB (.fst .v2))
+      (.fst (.snd (.snd (.snd .v2)))) (.fst (.snd (.snd .v2)))) (.fst .v1))))
+    (.fst (.snd .v4))
+    (.pair (.fst (.snd .v4)) (.pair (pGet (e2eGsEpoch .v2) (.fst (.snd .v4)))
+      (.add (pGet (e2eGsIdx .v2) (.fst (.snd .v4))) (.nat 1))))
+    (.ite (e2eGsB (.fst .v4)) (.fst (.snd (.snd (.snd .v4)))) (.fst (.snd (.snd .v4))))
+    (.bool true) (.fst .v3) (qFree_lift_noOp _ rfl)
 
 /-- **Deliver arm**: `haltedDrDlArmC` preserves `GsTransWF`. -/
-theorem dlArmGsTransWF (q : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop}
+theorem dlArmGsTransWF (q : ℕ) {Γ : List AT} {P : Env Γ → Prop}
     {gsE : Expr KO Γ (gsAtomicTy ℓ Pt)} {shE : Expr KO Γ (sessHTy ℓ Pt)}
     (argE : Expr KO Γ (.prod .bool (_root_.ReductionDsl.B 32)))
     (hin : KESuppNF S ℓ MP w (hwPos hWin) KA P (.pair gsE shE) (fun _ x => GsTransWF ℓ x.1)) :
-    KSuppNF S ℓ MP w (hwPos hWin) KA P
-      (haltedDrDlArmC (e2eKeyIndTargetIface S ℓ Pt) rfl q gsE shE argE)
+    KSuppNF S ℓ MP w (hwPos hWin) KA P (haltedDrDlArmC KI rfl q gsE shE argE)
       (fun _ y => GsTransWF ℓ y.2.1) := by
   unfold haltedDrDlArmC
-  refine HaltedKindKSupp.KSuppNF.bind
-    (KSuppNF.ret (KESuppNF.pair_reassoc argE hin)) ?_
-  refine HaltedKindKSupp.KSuppNF.bind (Ra := fun _ _ => True)
-    (KSuppNF.ret fun _ _ _ _ => trivial) ?_
-  refine HaltedKindKSupp.KSuppNF.bind
-    (runLiftedDlCore_gsTransWF q (KESuppNF.of_qFree rfl fun ρ hp => ?_)) ?_
-  · rw [env_eta_cons ρ, env_eta_cons (envTl ρ)]
-    exact hp.1.2
-  · refine KSuppNF.ret
-      (KESuppNF.pair (Ra := fun _ _ => True)
-        (Rb := fun _ (z : (Ty.prod (gsAtomicTy ℓ Pt) (sessHTy ℓ Pt)).denote) => GsTransWF ℓ z.1)
-        (fun _ _ _ _ => trivial)
-        (KESuppNF.pair (Ra := fun _ gs' => GsTransWF ℓ gs') (Rb := fun _ _ => True)
-          (KESuppNF.of_qFree rfl fun ρ hp => ?_) (fun _ _ _ _ => trivial)
-          fun _ _ _ _ h _ => h)
-        fun _ _ _ _ _ h => h)
-    rw [env_eta_cons ρ]
-    exact hp.2
+  refine KSuppNF.bind (KESuppNF.pair_reassoc argE hin) (ksBindT ?_)
+  refine KSuppNF.bind (Ra := fun _ (y : (Ty.prod SMR (gsAtomicTy ℓ Pt)).denote) => GsTransWF ℓ y.2)
+    ?_ (kePairR (kePairL (KESuppNF.of_qFree rfl fun ρ hp => by cases ρ; exact hp.2)))
+  refine runCore5_ksupp _ _ _
+    (KESuppNF.of_qFree rfl fun ρ hp => by rcases ρ with _ | ⟨_, _ | ⟨_, _⟩⟩; exact hp.2) ?_
+  dsimp only [dlCoreUnlifted, drDlArmC, liftE2ECoinComp]
+  refine KSuppNF.bind (Ra := fun _ (x : (Ty.prod (gsAtomicTy ℓ Pt) _).denote) => GsTransWF ℓ x.1)
+    (KESuppNF.of_qFree rfl fun ρ h => by
+      rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩; exact h) ?_
+  refine ksIteT (KESuppNF.of_qFree rfl fun ρ hp => by cases ρ; exact hp.2) ?_
+  refine ksCaseOptT (KESuppNF.of_qFree rfl fun ρ hp => by cases ρ; exact hp.2) (ksBindT (ksBindT ?_))
+  let Γd : List (Ty (e2eSig ℓ)) :=
+    [.prod EG (.prod .nat (.prod .nat EP)), drRecvOutT ℓ, CryptoVerification.E2E.Costed.BV256,
+      e2eRecTy ℓ, .prod (e2eGsTy ℓ) (e2eDlArgT ℓ), e2eDlArgT ℓ, e2eR2T ℓ, e2eR1T ℓ,
+      e2eTTop ℓ, e2eTTop ℓ]
+  exact ksCaseOptT
+    (KESuppNF.of_qFree rfl fun ρ hp => by
+      rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩; exact hp.2)
+    (KESuppNF.of_qFree (qFree_lift_noOp _ rfl) fun ρ hp => by
+      have hhx : GsTransWF ℓ ((liftE2EExpr (Pt := Pt) (P := MP.P) (C := MP.sp.C) (K := MP.sp.K)
+          (decT := MP.sp.decT) (encT := MP.sp.encT) (Γ := Γd) (.fst .v4)).eval ρ) := by
+        rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩; exact hp.2
+      exact gsTransWF_accept (MP := MP) q (Γ := Γd) (.fst .v4) (.fst (.snd .v4)) (.fst .v0)
+        (e2eRecPos .v3) ρ hhx)
+
+private theorem arm6_gsTransWF {argT : Ty (e2eSig ℓ)} {Γ : List AT} {P : Env Γ → Prop}
+    {gsE : Expr KO Γ (gsAtomicTy ℓ Pt)} {shE : Expr KO Γ (sessHTy ℓ Pt)}
+    (argE : Expr KO Γ (liftTy (Pt := Pt) argT))
+    (core : Comp KO KI
+      (liftCtx (Pt := Pt) [argT, e2eR3T ℓ, e2eR2T ℓ, e2eR1T ℓ, e2eTTop ℓ, e2eTTop ℓ])
+      (.prod SMR (gsAtomicTy ℓ Pt)))
+    (hin : KESuppNF S ℓ MP w (hwPos hWin) KA P (.pair gsE shE) (fun _ x => GsTransWF ℓ x.1))
+    (hCore : KSuppNF S ℓ MP w (hwPos hWin) KA
+      (fun ρ6 : Env (liftCtx (Pt := Pt) [argT, e2eR3T ℓ, e2eR2T ℓ, e2eR1T ℓ, e2eTTop ℓ, e2eTTop ℓ]) =>
+        GsTransWF ℓ (envHd (envTl (envTl (envTl (envTl ρ6))))).1)
+      core (fun _ y => GsTransWF ℓ y.2)) :
+    KSuppNF S ℓ MP w (hwPos hWin) KA P
+      (.bind (.ret (.pair gsE (.pair shE argE)))
+        (.bind (.bind (.ret (.pair (.fst .v0) (.snd (.snd .v0))))
+          (.bind (.ret (.pair (.fst .v0) (dummySmQE (ℓ := ℓ) (Pt := Pt))))
+            (.bind (.ret .v0) (.bind (.ret (dummyR1E (ℓ := ℓ) (Pt := Pt)))
+              (.bind (.ret (dummyR2E (ℓ := ℓ) (Pt := Pt)))
+                (.bind (.ret (dummyR3E (ℓ := ℓ) (Pt := Pt)))
+                  (.bind (.ret (.snd .v5)) (renComp wk6Ren core))))))))
+          (.ret (.pair (.fst .v0) (.pair (.snd .v0) (.fst (.snd .v1)))))))
+      (fun _ y => GsTransWF ℓ y.2.1) :=
+  KSuppNF.bind (KESuppNF.pair_reassoc argE hin)
+    (KSuppNF.bind (runCore6_ksupp (argT := argT) _ _ _
+        (KESuppNF.of_qFree rfl fun ρ h => by cases ρ; exact h.2) hCore)
+      (KESuppNF.of_qFree rfl fun ρ h => by cases ρ; exact h.2))
 
 /-- **Inject arm**: `haltedDrIjArmC` preserves `GsTransWF`. -/
-theorem ijArmGsTransWF (q qep : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop}
+theorem ijArmGsTransWF (q qep : ℕ) {Γ : List AT} {P : Env Γ → Prop}
     {gsE : Expr KO Γ (gsAtomicTy ℓ Pt)} {shE : Expr KO Γ (sessHTy ℓ Pt)}
     (argE : Expr KO Γ (.prod .bool (_root_.ReductionDsl.B 32)))
     (hin : KESuppNF S ℓ MP w (hwPos hWin) KA P (.pair gsE shE) (fun _ x => GsTransWF ℓ x.1)) :
-    KSuppNF S ℓ MP w (hwPos hWin) KA P
-      (haltedDrIjArmC (e2eKeyIndTargetIface S ℓ Pt) rfl q qep gsE shE argE)
+    KSuppNF S ℓ MP w (hwPos hWin) KA P (haltedDrIjArmC KI rfl q qep gsE shE argE)
       (fun _ y => GsTransWF ℓ y.2.1) := by
-  unfold haltedDrIjArmC
-  refine HaltedKindKSupp.KSuppNF.bind (KESuppNF.pair_reassoc argE hin) ?_
-  refine HaltedKindKSupp.KSuppNF.bind
-    (runLiftedIjCore_gsTransWF q qep (KESuppNF.of_qFree rfl fun ρ h => ?_)) ?_
-  · match ρ, h with
-    | .cons _ _, ⟨_, hx⟩ => exact hx
-  refine KESuppNF.of_qFree rfl fun ρ h => ?_
-  match ρ, h with
-  | .cons _ (.cons _ _), ⟨_, hy⟩ => exact hy
+  refine arm6_gsTransWF (hWin := hWin) (argT := e2eDlArgT ℓ) argE _ hin ?_
+  dsimp only [ijCoreUnlifted, drIjArmC, liftE2ECoinComp]
+  refine KSuppNF.bind (Ra := fun _ (x : (Ty.prod (gsAtomicTy ℓ Pt) _).denote) => GsTransWF ℓ x.1)
+    (KESuppNF.of_qFree rfl fun ρ h => by
+      rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩; exact h) ?_
+  refine ksIteT (KESuppNF.of_qFree rfl fun ρ h => by cases ρ; exact h.2) (ksBindT (ksBindT ?_))
+  let Γi : List (Ty (e2eSig ℓ)) :=
+    [.prod EG (.prod .nat (.prod .nat EP)), drRecvOutT ℓ, CryptoVerification.E2E.Costed.BV256,
+      .prod (e2eGsTy ℓ) (e2eDlArgT ℓ), e2eDlArgT ℓ, e2eR3T ℓ, e2eR2T ℓ, e2eR1T ℓ,
+      e2eTTop ℓ, e2eTTop ℓ]
+  refine ksCaseOptT
+    (KESuppNF.of_qFree rfl fun ρ h => by rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩; exact h.2)
+    (ksIteT
+      (KESuppNF.of_qFree rfl fun ρ h => by
+        rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩; exact h.2)
+      (ksIteT
+        (KESuppNF.of_qFree (qFree_lift_noOp _ rfl) fun ρ hp => by
+          have hhx : GsTransWF ℓ ((liftE2EExpr (Pt := Pt) (P := MP.P) (C := MP.sp.C) (K := MP.sp.K)
+              (decT := MP.sp.decT) (encT := MP.sp.encT) (Γ := Γi) (.fst .v3)).eval ρ) := by
+            rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩; exact hp.2
+          exact gsTransWF_accept (MP := MP) q (Γ := Γi) (.fst .v3) (.fst (.snd .v3)) (.fst .v0)
+            (.pair (otherE (.fst (.snd .v3)))
+              (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0))))) ρ hhx)
+        (KESuppNF.of_qFree (qFree_lift_noOp _ rfl) fun ρ hp => by
+          have hhx : GsTransWF ℓ ((liftE2EExpr (Pt := Pt) (P := MP.P) (C := MP.sp.C) (K := MP.sp.K)
+              (decT := MP.sp.decT) (encT := MP.sp.encT) (Γ := Γi) (.fst .v3)).eval ρ) := by
+            rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩; exact hp.2
+          exact gsTransWF_setWin (MP := MP) (Γ := Γi) (.fst .v3) (.bool true) ρ hhx)))
 
 /-- **Corr arm**: `haltedDrCrArmC` preserves `GsTransWF`. -/
-theorem crArmGsTransWF (q : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))} {P : Env Γ → Prop}
+theorem crArmGsTransWF (q : ℕ) {Γ : List AT} {P : Env Γ → Prop}
     {gsE : Expr KO Γ (gsAtomicTy ℓ Pt)} {shE : Expr KO Γ (sessHTy ℓ Pt)}
     (argE : Expr KO Γ .bool)
     (hin : KESuppNF S ℓ MP w (hwPos hWin) KA P (.pair gsE shE) (fun _ x => GsTransWF ℓ x.1)) :
-    KSuppNF S ℓ MP w (hwPos hWin) KA P
-      (haltedDrCrArmC (e2eKeyIndTargetIface S ℓ Pt) rfl q gsE shE argE)
+    KSuppNF S ℓ MP w (hwPos hWin) KA P (haltedDrCrArmC KI rfl q gsE shE argE)
       (fun _ y => GsTransWF ℓ y.2.1) := by
-  unfold haltedDrCrArmC
-  refine HaltedKindKSupp.KSuppNF.bind (KESuppNF.pair_reassoc argE hin) ?_
-  refine HaltedKindKSupp.KSuppNF.bind
-    (runLiftedCrCore_gsTransWF q (KESuppNF.of_qFree rfl fun ρ h => ?_)) ?_
-  · match ρ, h with
-    | .cons _ _, ⟨_, hx⟩ => exact hx
-  refine KESuppNF.of_qFree rfl fun ρ h => ?_
-  match ρ, h with
-  | .cons _ (.cons _ _), ⟨_, hy⟩ => exact hy
+  refine arm6_gsTransWF (hWin := hWin) (argT := .bool) argE _ hin ?_
+  dsimp only [crCoreUnlifted, drCrArmC, liftE2ECoinComp]
+  refine KSuppNF.bind (Ra := fun _ (x : (Ty.prod (gsAtomicTy ℓ Pt) .bool).denote) => GsTransWF ℓ x.1)
+    (KESuppNF.of_qFree rfl fun ρ h => by
+      rcases ρ with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩⟩⟩; exact h) ?_
+  let Γc : List (Ty (e2eSig ℓ)) :=
+    [.prod (e2eGsTy ℓ) .bool, .bool, e2eR3T ℓ, e2eR2T ℓ, e2eR1T ℓ, e2eTTop ℓ, e2eTTop ℓ]
+  exact ksIteT (KESuppNF.of_qFree rfl fun ρ h => by cases ρ; exact h.2)
+    (KESuppNF.of_qFree (qFree_lift_noOp _ rfl) fun ρ hp => by
+      have hhx : GsTransWF ℓ ((liftE2EExpr (Pt := Pt) (P := MP.P) (C := MP.sp.C) (K := MP.sp.K)
+          (decT := MP.sp.decT) (encT := MP.sp.encT) (Γ := Γc) (.fst .v0)).eval ρ) := by
+        cases ρ; exact hp.2
+      exact gsTransWF_afterCorr (MP := MP) (Γ := Γc) (.fst .v0) (.snd .v0) ρ hhx)
 
-end RecvArmStmts
+end Arms
 
 end Computational.Proofs.WordRAM.Form1.Composition.HaltedKindGsTransWF

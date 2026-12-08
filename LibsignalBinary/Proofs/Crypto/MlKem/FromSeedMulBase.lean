@@ -21,6 +21,7 @@ public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith -- pro
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Ntt
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.InvNtt
+import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot0
 
 /-!
 # NEON NTT Base-Case Multiplication, Quarter Trees, & Rank-3 Dot-Product Bridges (`FromSeedMulBase`)
@@ -37,11 +38,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedMulBase
 
 open Arm64 (leBytes16 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac SepProp MachineRegs Reaches Entails
   ptsTo ptsTo_append regsOwn sepConj_elim_right sepConj_mono sepConj_mono_left sepConj_mono_right
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedDefs (zetaAtom roDataAtomLoaded_zetaTree)
 open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSubBase (
   SubLink reaches_enter_named_subAtom reaches_exit_named_subAtom
@@ -93,38 +94,9 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul (
 @[simp] theorem neonPolyNttMul16_size (lhs rhs : Poly16) :
     (neonPolyNttMul16 lhs rhs).size = 256 := by simp [neonPolyNttMul16]
 
-private theorem sqdmulh16_comm (a b : BitVec 16) : sqdmulh16 a b = sqdmulh16 b a := by
-  unfold sqdmulh16
-  rw [Bool.and_comm, BitVec.mul_comm]
-
-theorem neonMontgomeryMul16_comm (a b : BitVec 16) :
-    neonMontgomeryMul16 a b = neonMontgomeryMul16 b a := by
-  unfold neonMontgomeryMul16
-  rw [BitVec.mul_comm, sqdmulh16_comm]
-
 theorem neonPolyNttMul16_comm (lhs rhs : Poly16) :
-    neonPolyNttMul16 lhs rhs = neonPolyNttMul16 rhs lhs := by
-  unfold neonPolyNttMul16
-  apply Array.ext (by simp)
-  intro idx _ _
-  simp only [Array.getElem_ofFn]
-  by_cases he : idx % 2 == 0
-  · simp only [he, ↓reduceIte, neonMontgomeryMul16_comm (lhs.getD _ _) (rhs.getD _ _),
-      BitVec.mul_comm ((lhs.getD (2 * (idx / 2)) 0#16).signExtend 32)]
-  · simp only [he, Bool.false_eq_true, ↓reduceIte]
-    have hadd :
-        (lhs.getD (2 * (idx / 2)) 0#16).signExtend 32 *
-            (rhs.getD (2 * (idx / 2) + 1) 0#16).signExtend 32 +
-          (lhs.getD (2 * (idx / 2) + 1) 0#16).signExtend 32 *
-            (rhs.getD (2 * (idx / 2)) 0#16).signExtend 32 =
-        (rhs.getD (2 * (idx / 2)) 0#16).signExtend 32 *
-            (lhs.getD (2 * (idx / 2) + 1) 0#16).signExtend 32 +
-          (rhs.getD (2 * (idx / 2) + 1) 0#16).signExtend 32 *
-            (lhs.getD (2 * (idx / 2)) 0#16).signExtend 32 := by
-      rw [BitVec.mul_comm ((lhs.getD (2 * (idx / 2)) 0#16).signExtend 32),
-          BitVec.mul_comm ((lhs.getD (2 * (idx / 2) + 1) 0#16).signExtend 32),
-          BitVec.add_comm]
-    rw [hadd]
+    neonPolyNttMul16 lhs rhs = neonPolyNttMul16 rhs lhs :=
+  Ntt1024Dot0.neonPolyNttMul16_comm lhs rhs
 
 /-- Exact AdvSIMD 2-vector `ntt_multiply` body produced by `ntt768_chunk_steps` at `+0x6744..+0x6838`. -/
 @[expose] def nttMulNeonPairWithZ (zLo zHi vA0 vA1 vB0 vB1 : BitVec 128) :
@@ -155,219 +127,6 @@ theorem neonPolyNttMul16_comm (lhs rhs : Poly16) :
   let s1 := simdTrn2_4s u0 u1
   (simdUzp1_4s s0 (simdRev64_4s s0), simdUzp1_4s s1 (simdRev64_4s s1))
 
-@[expose] def nttMulScalarLane (zA zB : BitVec 16) (vA vB : BitVec 128) (i : Fin 8) : BitVec 16 :=
-  let m := i.val / 2
-  let a0 := lane16 vA ⟨2 * m, by omega⟩
-  let a1 := lane16 vA ⟨2 * m + 1, by omega⟩
-  let b0 := lane16 vB ⟨2 * m, by omega⟩
-  let b1 := lane16 vB ⟨2 * m + 1, by omega⟩
-  let baseZ := if m < 2 then zA else zB
-  let z := if m % 2 = 0 then baseZ else -baseZ
-  if i.val % 2 = 0 then
-    let a1b1 := neonMontgomeryMul16 a1 b1
-    let prod32 : BitVec 32 :=
-      a1b1.signExtend 32 * z.signExtend 32 + a0.signExtend 32 * b0.signExtend 32
-    neonMontgomeryReduce16 (prod32.truncate 16) ((prod32 >>> 16).truncate 16)
-  else
-    let prod32 : BitVec 32 :=
-      a0.signExtend 32 * b1.signExtend 32 + a1.signExtend 32 * b0.signExtend 32
-    neonMontgomeryReduce16 (prod32.truncate 16) ((prod32 >>> 16).truncate 16)
-
-private theorem simdMontMulQinv_pair_eq (u w : BitVec 128) :
-    simdSub8h (simdSshr8h (simdSqdmulh8h u w) 1)
-      (simdSshr8h (simdSqdmulh8h (simdMul8h (simdMul8h u w) (dup8x16 0xf301#16))
-        (dup8x16 0x0d01#16)) 1) =
-    simdMontMul8h u w := by
-  apply ext_lane16; intro i
-  simp [neonMontgomeryMul16, neonMontgomeryReduce16]
-
-private theorem lane16_montReduce8h (loV hiV : BitVec 128) (i : Fin 8) :
-    lane16 (simdSub8h hiV
-      (simdSshr8h (simdSqdmulh8h (simdMul8h loV (dup8x16 0xf301#16)) (dup8x16 0x0d01#16)) 1)) i =
-    neonMontgomeryReduce16 (lane16 loV i) (lane16 hiV i) := by
-  simp [neonMontgomeryReduce16]
-
-private theorem extract16_0_eq_truncate (x : BitVec 32) :
-    x.extractLsb' 0 16 = x.truncate 16 := by
-  apply BitVec.eq_of_getLsbD_eq; intro k hk; simp [hk]
-
-private theorem extract16_16_eq_shr_truncate (x : BitVec 32) :
-    x.extractLsb' 16 16 = (x >>> 16).truncate 16 := by
-  apply BitVec.eq_of_getLsbD_eq; intro k hk; simp [hk]
-
-private theorem getLsbD_append8_succ {m : Nat} (x : BitVec m) (a : BitVec 8) (n k : Nat) :
-    (x ++ a).getLsbD (8 * (n + 1) + k) = x.getLsbD (8 * n + k) := by
-  simp [BitVec.getLsbD_append, show ¬ (8 * (n + 1) + k < 8) by omega,
-    show 8 * (n + 1) + k - 8 = 8 * n + k by omega]
-
-private theorem getLsbD_append8_zero {m : Nat} (x : BitVec m) (a : BitVec 8) {k : Nat} (hk : k < 8) :
-    (x ++ a).getLsbD k = a.getLsbD k := by
-  simp [BitVec.getLsbD_append, hk]
-
-set_option linter.unusedSimpArgs false in
-private theorem lane8_pack16x8 (f : Fin 16 → BitVec 8) (j : Fin 16) :
-    lane8 (pack16x8 f) j = f j := by
-  rcases j with ⟨_ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | n, hj⟩ <;> try omega
-  all_goals
-    apply BitVec.eq_of_getLsbD_eq; intro k hk
-    unfold pack16x8 lane8
-    rw [BitVec.getLsbD_extractLsb']
-    simp only [hk, decide_true, Bool.true_and, getLsbD_append8_succ, Nat.mul_zero, Nat.zero_add]
-    try rw [getLsbD_append8_zero _ _ hk]
-    exact congrArg (fun v => v.getLsbD k) (congrArg f (Fin.ext rfl))
-
-set_option linter.unusedSimpArgs false in
-private theorem lane8_simdExt16b_8_lt8 (v : BitVec 128) {j : Nat} (hj : j < 8) :
-    lane8 (simdExt16b v v 8) ⟨j, by omega⟩ = lane8 v ⟨j + 8, by omega⟩ := by
-  simp only [simdExt16b, lane8_pack16x8, show j + 8 < 16 by omega, ↓reduceDIte]
-
-private theorem lane16_simdExt16b_self_8 (v : BitVec 128) {m : Nat} (hm : m < 4) :
-    lane16 (simdExt16b v v 8) ⟨m, by omega⟩ = lane16 v ⟨m + 4, by omega⟩ := by
-  apply BitVec.eq_of_getLsbD_eq; intro k hk
-  by_cases hk8 : k < 8
-  · have hl := congrArg (fun x => x.getLsbD k)
-      (lane8_simdExt16b_8_lt8 v (j := 2 * m) (by omega))
-    simp only [lane8, lane16, BitVec.getLsbD_extractLsb', hk, hk8, decide_true, Bool.true_and] at hl ⊢
-    exact (congrArg (BitVec.getLsbD _) (by omega)).trans
-      (hl.trans (congrArg v.getLsbD (by omega)))
-  · have hsub : k - 8 < 8 := by omega
-    have hl := congrArg (fun x => x.getLsbD (k - 8))
-      (lane8_simdExt16b_8_lt8 v (j := 2 * m + 1) (by omega))
-    simp only [lane8, lane16, BitVec.getLsbD_extractLsb', hk, hsub, decide_true, Bool.true_and] at hl ⊢
-    exact (congrArg (BitVec.getLsbD _) (by omega)).trans
-      (hl.trans (congrArg v.getLsbD (by omega)))
-
-private theorem lane16_uzp1_rev64_4s (s : BitVec 128) {k : Nat} (hk : k < 8) :
-    lane16 (simdUzp1_4s s (simdRev64_4s s)) ⟨k, hk⟩ =
-      lane16 s ⟨4 * ((k / 2) % 2) + 2 * (k / 4) + k % 2, by omega⟩ := by
-  rcases k with _ | _ | _ | _ | _ | _ | _ | _ | n <;> try omega
-  all_goals
-    rw [lane16_of_lane32]
-    dsimp only
-    simp [lane32_simdUzp1_4s, lane32_simdRev64_4s, extract16_lane32_lo, extract16_lane32_hi]
-
-private theorem lane16_trn1_8h_32 (u w : BitVec 128) (i : Fin 8) :
-    lane16 (simdTrn1_8h u w) i =
-      if i.val % 2 = 0 then (lane32 u ⟨i.val / 2, by omega⟩).truncate 16
-      else (lane32 w ⟨i.val / 2, by omega⟩).truncate 16 := by
-  rcases i with ⟨_ | _ | _ | _ | _ | _ | _ | _ | n, hi⟩ <;> try omega
-  all_goals simp [lane16_simdTrn1_8h, ← extract16_0_eq_truncate, extract16_lane32_lo]
-
-private theorem lane16_trn2_8h_32 (u w : BitVec 128) (i : Fin 8) :
-    lane16 (simdTrn2_8h u w) i =
-      if i.val % 2 = 0 then (lane32 u ⟨i.val / 2, by omega⟩ >>> 16).truncate 16
-      else (lane32 w ⟨i.val / 2, by omega⟩ >>> 16).truncate 16 := by
-  rcases i with ⟨_ | _ | _ | _ | _ | _ | _ | _ | n, hi⟩ <;> try omega
-  all_goals simp [lane16_simdTrn2_8h, ← extract16_16_eq_shr_truncate, extract16_lane32_hi]
-
-private def f8 (n : Nat) : Fin 8 := ⟨n % 8, Nat.mod_lt n (by decide)⟩
-private def f4 (n : Nat) : Fin 4 := ⟨n % 4, Nat.mod_lt n (by decide)⟩
-private theorem mk8_eq_f8 (n : Nat) (h : n < 8) : (⟨n, h⟩ : Fin 8) = f8 n := Fin.ext (Nat.mod_eq_of_lt h).symm
-private theorem mk4_eq_f4 (n : Nat) (h : n < 4) : (⟨n, h⟩ : Fin 4) = f4 n := Fin.ext (Nat.mod_eq_of_lt h).symm
-private theorem f8_val (n : Nat) : (f8 n).val = n % 8 := rfl
-private theorem f4_val (n : Nat) : (f4 n).val = n % 4 := rfl
-private theorem f8_0 : f8 0 = 0 := rfl
-private theorem f8_1 : f8 1 = 1 := rfl
-private theorem f8_2 : f8 2 = 2 := rfl
-private theorem f8_3 : f8 3 = 3 := rfl
-private theorem f8_4 : f8 4 = 4 := rfl
-private theorem f8_5 : f8 5 = 5 := rfl
-private theorem f8_6 : f8 6 = 6 := rfl
-private theorem f8_7 : f8 7 = 7 := rfl
-private theorem val8_2 : (2 : Fin 8).val = 2 := rfl
-private theorem val8_3 : (3 : Fin 8).val = 3 := rfl
-private theorem val8_4 : (4 : Fin 8).val = 4 := rfl
-private theorem val8_5 : (5 : Fin 8).val = 5 := rfl
-private theorem val8_6 : (6 : Fin 8).val = 6 := rfl
-private theorem val8_7 : (7 : Fin 8).val = 7 := rfl
-
-set_option linter.unusedSimpArgs false in
-private theorem nttMulNeonPairWithZ_eq {zLo zHi : BitVec 128}
-    {z0 z1 z2 z3 : BitVec 16}
-    (hzLo : lane16 zLo 0 = z0 ∧ lane16 zLo 1 = z2 ∧ lane16 zLo 2 = -z0 ∧ lane16 zLo 3 = -z2)
-    (hzHi : lane16 zHi 0 = z1 ∧ lane16 zHi 1 = z3 ∧ lane16 zHi 2 = -z1 ∧ lane16 zHi 3 = -z3)
-    (vA0 vA1 vB0 vB1 : BitVec 128) :
-    nttMulNeonPairWithZ zLo zHi vA0 vA1 vB0 vB1 =
-      (pack8x16 (nttMulScalarLane z0 z1 vA0 vB0),
-       pack8x16 (nttMulScalarLane z2 z3 vA1 vB1)) := by
-  rcases hzLo with ⟨hzLo0, hzLo1, hzLo2, hzLo3⟩
-  rcases hzHi with ⟨hzHi0, hzHi1, hzHi2, hzHi3⟩
-  unfold nttMulNeonPairWithZ
-  dsimp only
-  rw [simdMontMulQinv_pair_eq]
-  generalize haOdd : simdTrn2_8h vA0 vA1 = aOdd
-  generalize hbOdd : simdTrn2_8h vB0 vB1 = bOdd
-  generalize haEven : simdTrn1_8h vA0 vA1 = aEven
-  generalize hbEven : simdTrn1_8h vB0 vB1 = bEven
-  generalize htOdd : simdMontMul8h bOdd aOdd = tOdd
-  generalize hc1Lo : simdSmlal4s false (simdSmull4s false aEven bOdd) aOdd bEven = c1Lo
-  generalize hc1Hi : simdSmlal4s true (simdSmull4s true aEven bOdd) aOdd bEven = c1Hi
-  generalize hc0Lo : simdSmlal4s false (simdSmull4s false tOdd zLo) aEven bEven = c0Lo
-  generalize hc0Hi :
-    simdSmlal4s true (simdSmull4s false (simdExt16b tOdd tOdd 8) zHi) aEven bEven = c0Hi
-  generalize hr1_def : simdSub8h (simdTrn2_8h c1Lo c1Hi)
-    (simdSshr8h (simdSqdmulh8h (simdMul8h (simdTrn1_8h c1Lo c1Hi) (dup8x16 0xf301#16))
-      (dup8x16 0x0d01#16)) 1) = r1
-  generalize hr0_def : simdSub8h (simdTrn2_8h c0Lo c0Hi)
-    (simdSshr8h (simdSqdmulh8h (simdMul8h (simdTrn1_8h c0Lo c0Hi) (dup8x16 0xf301#16))
-      (dup8x16 0x0d01#16)) 1) = r0
-  have hr1 : ∀ j : Fin 8,
-      lane16 r1 j =
-        if j.val % 2 = 0 then
-          neonMontgomeryReduce16 ((lane32 c1Lo ⟨j.val / 2, by omega⟩).truncate 16)
-            ((lane32 c1Lo ⟨j.val / 2, by omega⟩ >>> 16).truncate 16)
-        else
-          neonMontgomeryReduce16 ((lane32 c1Hi ⟨j.val / 2, by omega⟩).truncate 16)
-            ((lane32 c1Hi ⟨j.val / 2, by omega⟩ >>> 16).truncate 16) := by
-    subst hr1_def; intro j
-    rw [lane16_montReduce8h, lane16_trn1_8h_32, lane16_trn2_8h_32]
-    by_cases hjm : j.val % 2 = 0 <;> simp [hjm]
-  have hr0 : ∀ j : Fin 8,
-      lane16 r0 j =
-        if j.val % 2 = 0 then
-          neonMontgomeryReduce16 ((lane32 c0Lo ⟨j.val / 2, by omega⟩).truncate 16)
-            ((lane32 c0Lo ⟨j.val / 2, by omega⟩ >>> 16).truncate 16)
-        else
-          neonMontgomeryReduce16 ((lane32 c0Hi ⟨j.val / 2, by omega⟩).truncate 16)
-            ((lane32 c0Hi ⟨j.val / 2, by omega⟩ >>> 16).truncate 16) := by
-    subst hr0_def; intro j
-    rw [lane16_montReduce8h, lane16_trn1_8h_32, lane16_trn2_8h_32]
-    by_cases hjm : j.val % 2 = 0 <;> simp [hjm]
-  have hext0 : ∀ v, lane16 (simdExt16b v v 8) 0 = lane16 v 4 :=
-    fun v => lane16_simdExt16b_self_8 v (m := 0) (by decide)
-  have hext1 : ∀ v, lane16 (simdExt16b v v 8) 1 = lane16 v 5 :=
-    fun v => lane16_simdExt16b_self_8 v (m := 1) (by decide)
-  have hext2 : ∀ v, lane16 (simdExt16b v v 8) 2 = lane16 v 6 :=
-    fun v => lane16_simdExt16b_self_8 v (m := 2) (by decide)
-  have hext3 : ∀ v, lane16 (simdExt16b v v 8) 3 = lane16 v 7 :=
-    fun v => lane16_simdExt16b_self_8 v (m := 3) (by decide)
-  refine Prod.ext ?_ ?_ <;> (
-    apply ext_lane16; intro i
-    rcases i with ⟨_ | _ | _ | _ | _ | _ | _ | _ | n, hi⟩ <;> try omega
-    all_goals
-      rw [lane16_uzp1_rev64_4s, lane16_pack8x16]
-      dsimp only [nttMulScalarLane]
-      simp (config := { decide := true }) only [
-        lane16_simdTrn1_4s, lane16_simdTrn2_4s, lane16_simdTrn1_8h, lane16_simdTrn2_8h,
-        mk8_eq_f8, mk4_eq_f4, f8_val, f4_val,
-        Nat.reduceDiv, Nat.reduceMod, Nat.reduceMul, Nat.reduceAdd,
-        ↓reduceDIte, ↓reduceIte, hr0, hr1]
-      simp (config := { decide := true }) only [
-        ← hc0Lo, ← hc0Hi, ← hc1Lo, ← hc1Hi, lane32_simdSmlal4s, lane32_simdSmull4s,
-        mk8_eq_f8, mk4_eq_f4, f8_val, f4_val,
-        f8_0, f8_1, f8_2, f8_3, f8_4, f8_5, f8_6, f8_7,
-        ↓reduceIte, Nat.reduceDiv, Nat.reduceMod, Nat.reduceMul, Nat.reduceAdd,
-        hext0, hext1, hext2, hext3, ← htOdd, lane16_simdMontMul8h,
-        hzLo0, hzLo1, hzLo2, hzLo3, hzHi0, hzHi1, hzHi2, hzHi3]
-      simp (config := { decide := true }) only [
-        ← haOdd, ← hbOdd, ← haEven, ← hbEven, lane16_simdTrn1_8h, lane16_simdTrn2_8h,
-        mk8_eq_f8, f8_val, f8_0, f8_1, f8_2, f8_3, f8_4, f8_5, f8_6, f8_7,
-        Fin.val_zero, Fin.val_one, val8_2, val8_3, val8_4, val8_5, val8_6, val8_7,
-        Nat.reduceDiv, Nat.reduceMod, Nat.reduceMul, Nat.reduceAdd,
-        ↓reduceIte, neonMontgomeryMul16_comm]
-      rfl
-  )
-
 @[expose] def nttMulZLo (c : Nat) : BitVec 128 :=
   let z0 := zetaTableAt (64 + 4 * c)
   let z2 := zetaTableAt (64 + 4 * c + 2)
@@ -378,12 +137,6 @@ private theorem nttMulNeonPairWithZ_eq {zLo zHi : BitVec 128}
   let z3 := zetaTableAt (64 + 4 * c + 3)
   simdIns16 (simdIns16 (simdIns16 ((z1.zeroExtend 32).zeroExtend 128) 1 z3) 2 (-z1)) 3 (-z3)
 
-private theorem lane16_setWidth128_zero (x : BitVec 16) :
-    lane16 (x.setWidth 128) 0 = x := by
-  apply BitVec.eq_of_getLsbD_eq; intro k hk
-  simp [lane16, hk, show k < 128 by omega]
-
-set_option linter.unusedSimpArgs false in
 theorem nttMulNeonPair_eq {c : Nat} (hc : c < 16) {zLo zHi : BitVec 128}
     (hzLo : zLo = nttMulZLo c) (hzHi : zHi = nttMulZHi c)
     (lhs rhs : Poly16) :
@@ -391,44 +144,8 @@ theorem nttMulNeonPair_eq {c : Nat} (hc : c < 16) {zLo zHi : BitVec 128}
       (PolyVec128 lhs ⟨2 * c, by omega⟩) (PolyVec128 lhs ⟨2 * c + 1, by omega⟩)
       (PolyVec128 rhs ⟨2 * c, by omega⟩) (PolyVec128 rhs ⟨2 * c + 1, by omega⟩) =
     (PolyVec128 (neonPolyNttMul16 lhs rhs) ⟨2 * c, by omega⟩,
-     PolyVec128 (neonPolyNttMul16 lhs rhs) ⟨2 * c + 1, by omega⟩) := by
-  subst hzLo; subst hzHi
-  rw [nttMulNeonPairWithZ_eq
-    (z0 := zetaTableAt (64 + 4 * c)) (z1 := zetaTableAt (64 + 4 * c + 1))
-    (z2 := zetaTableAt (64 + 4 * c + 2)) (z3 := zetaTableAt (64 + 4 * c + 3))
-    (by simp [nttMulZLo, lane16_simdIns16, lane16_setWidth128_zero])
-    (by simp [nttMulZHi, lane16_simdIns16, lane16_setWidth128_zero])]
-  have hz0 := zetaTableAt_eq_zetasTimesMontgomeryR (by omega : 64 + 4 * c < 128)
-  have hz1 := zetaTableAt_eq_zetasTimesMontgomeryR (by omega : 64 + 4 * c + 1 < 128)
-  have hz2 := zetaTableAt_eq_zetasTimesMontgomeryR (by omega : 64 + 4 * c + 2 < 128)
-  have hz3 := zetaTableAt_eq_zetasTimesMontgomeryR (by omega : 64 + 4 * c + 3 < 128)
-  have hget : ∀ idx (h : idx < 256),
-      (neonPolyNttMul16 lhs rhs).getD idx 0#16 =
-        (let p := idx / 2
-         let a0 := lhs.getD (2 * p) 0#16
-         let a1 := lhs.getD (2 * p + 1) 0#16
-         let b0 := rhs.getD (2 * p) 0#16
-         let b1 := rhs.getD (2 * p + 1) 0#16
-         let baseZ := zetasTimesMontgomeryR.getD (64 + p / 2) 0#16
-         let z := if p % 2 == 0 then baseZ else -baseZ
-         if idx % 2 == 0 then
-           let a1b1 := neonMontgomeryMul16 a1 b1
-           let prod32 : BitVec 32 :=
-             a1b1.signExtend 32 * z.signExtend 32 + a0.signExtend 32 * b0.signExtend 32
-           neonMontgomeryReduce16 (prod32.truncate 16) ((prod32 >>> 16).truncate 16)
-         else
-           let prod32 : BitVec 32 :=
-             a0.signExtend 32 * b1.signExtend 32 + a1.signExtend 32 * b0.signExtend 32
-           neonMontgomeryReduce16 (prod32.truncate 16) ((prod32 >>> 16).truncate 16)) := by
-    intro idx h; unfold neonPolyNttMul16; simp [Array.getD, h]
-  refine Prod.ext ?_ ?_ <;> (
-    apply ext_lane16; intro i
-    rw [lane16_pack8x16, lane16_polyVec128, hget _ (by omega)]
-    rcases c with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | c' <;> try omega
-    all_goals
-      rcases i with ⟨_ | _ | _ | _ | _ | _ | _ | _ | n, hi⟩ <;> try omega
-      all_goals simp [nttMulScalarLane, hz0, hz1, hz2, hz3]
-  )
+     PolyVec128 (neonPolyNttMul16 lhs rhs) ⟨2 * c + 1, by omega⟩) :=
+  Ntt1024Dot0.nttMulNeonPair_eq hc hzLo hzHi lhs rhs
 
 theorem nttMulNeonPair_swap_eq {c : Nat} (hc : c < 16) {zLo zHi : BitVec 128}
     (hzLo : zLo = nttMulZLo c) (hzHi : zHi = nttMulZHi c)
@@ -437,8 +154,8 @@ theorem nttMulNeonPair_swap_eq {c : Nat} (hc : c < 16) {zLo zHi : BitVec 128}
       (PolyVec128 rhs ⟨2 * c, by omega⟩) (PolyVec128 rhs ⟨2 * c + 1, by omega⟩)
       (PolyVec128 lhs ⟨2 * c, by omega⟩) (PolyVec128 lhs ⟨2 * c + 1, by omega⟩) =
     (PolyVec128 (neonPolyNttMul16 lhs rhs) ⟨2 * c, by omega⟩,
-     PolyVec128 (neonPolyNttMul16 lhs rhs) ⟨2 * c + 1, by omega⟩) := by
-  rw [nttMulNeonPair_eq hc hzLo hzHi rhs lhs, neonPolyNttMul16_comm rhs lhs]
+     PolyVec128 (neonPolyNttMul16 lhs rhs) ⟨2 * c + 1, by omega⟩) :=
+  Ntt1024Dot0.nttMulNeonPair_swap_eq hc hzLo hzHi lhs rhs
 
 @[expose] def nttMulZLoLit (c : Nat) : BitVec 128 :=
   let z0 := montZetaAt (64 + 4 * c); let z2 := montZetaAt (64 + 4 * c + 2)
@@ -614,10 +331,10 @@ theorem roDataAtomLoaded_zetaQuarters (pl : LinkPlacement) :
   exact Entails.refl _
 
 theorem reaches_enter_named_subAtom_zetaQ {onExit : ProcessOutcome → Prop}
-    {atom : Carbon.ObjLink.CodeAtom} {pl : LinkPlacement}
+    {atom : AtomSep.ObjLink.CodeAtom} {pl : LinkPlacement}
     {idx totalLen start len : Nat} {bs : List (BitVec 8)}
     {rb : MachineRegs} {P : SepProp} {post : BitVec 64 → SepProp}
-    (sub : Carbon.ObjLink.CodeAtom) (hsub : sub = subAtom idx bs)
+    (sub : AtomSep.ObjLink.CodeAtom) (hsub : sub = subAtom idx bs)
     (halen : atom.bytes.length = totalLen)
     (hbs : bs = (atom.bytes.drop start).take len)
     (hbody : ∀ pl' : LinkPlacement, SubLink atom pl start pl' →
@@ -647,10 +364,10 @@ theorem reaches_enter_named_subAtom_zetaQ {onExit : ProcessOutcome → Prop}
   exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_left _ (roDataAtomLoaded_zetaQuarters pl)))
 
 theorem reaches_exit_named_subAtom_zetaQ {onExit : ProcessOutcome → Prop}
-    {atom : Carbon.ObjLink.CodeAtom} {pl pl' : LinkPlacement}
+    {atom : AtomSep.ObjLink.CodeAtom} {pl pl' : LinkPlacement}
     {idx start stopOff endOff : Nat} {bs : List (BitVec 8)}
     {Q P' : SepProp} {rb' : MachineRegs} {post : BitVec 64 → SepProp}
-    (sub : Carbon.ObjLink.CodeAtom) (hsub : sub = subAtom idx bs)
+    (sub : AtomSep.ObjLink.CodeAtom) (hsub : sub = subAtom idx bs)
     (hlink : SubLink atom pl start pl')
     (hend : start + stopOff = endOff)
     (hcont : Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 endOff)

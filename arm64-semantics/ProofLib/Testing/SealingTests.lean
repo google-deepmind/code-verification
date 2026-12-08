@@ -23,7 +23,7 @@ public import ProofLib.Logic
 
 public section
 
-namespace Carbon.Testing
+namespace AtomSep.Testing
 
 /-! ## 1. Negative Sealing Tests (`#guard_msgs`) -/
 
@@ -36,7 +36,7 @@ example (P : SepProp) : P = P := by
   unfold SepProp
 
 /--
-error: Tactic `delta` failed: did not delta reduce [Carbon.SepProp]
+error: Tactic `delta` failed: did not delta reduce [AtomSep.SepProp]
 
 P : SepProp
 ⊢ P = P
@@ -74,19 +74,19 @@ example (onExit : Arm64.Process.ProcessOutcome → Prop) (pc : BitVec 64)
   exact h
 
 /--
-error: Unknown constant `Carbon.SepProp.mk`
+error: Unknown constant `AtomSep.SepProp.mk`
 -/
 #guard_msgs in
 #check SepProp.mk
 
 /--
-error: Unknown constant `Carbon.SepProp.raw`
+error: Unknown constant `AtomSep.SepProp.raw`
 -/
 #guard_msgs in
 #check SepProp.raw
 
 /--
-error: Unknown constant `_private.ProofLib.Logic.Core.0.Carbon.SepProp.raw`
+error: Unknown constant `_private.ProofLib.Logic.Core.0.AtomSep.SepProp.raw`
 -/
 #guard_msgs in
 example (P : SepProp) := P.raw
@@ -164,4 +164,4 @@ theorem ghostNatMap_alloc_insert_lookup (k : Nat) (bs : List (BitVec 8)) :
   rw [← sepConj_assoc]
   exact pure_sepConj_intro_right hmk Entails.rfl
 
-end Carbon.Testing
+end AtomSep.Testing

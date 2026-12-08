@@ -15,8 +15,9 @@ public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
 /-!
 # Direct-ELF Compatibility Shims for `Symbolic.BugInjection`
 
-Provides untrusted compatibility wrappers (`CliElfAddrs`, `resolveCliElfAddrs`, `cliProgElf`,
-`CliRunsToElf`, `cliRunElf`, `MlKemSampleNttStuckAtElf`, `CliReachesSampleNttStuckElf`) inside
+**Checked by Lean.** Bug-injection compatibility wrappers outside every promoted headline's trusted
+base. Provides `CliElfAddrs`, `resolveCliElfAddrs`, `cliProgElf`, `CliRunsToElf`, `cliRunElf`,
+`MlKemSampleNttStuckAtElf`, and `CliReachesSampleNttStuckElf` inside
 `CryptoVerification.SignalSession` so `Symbolic.BugInjection` direct-ELF disproofs bridge cleanly
 to the `Program.pureMem` binary statements `CliRunsTo`, `cliRun`, and `CliReachesSampleNttStuck`.
 -/
@@ -40,11 +41,11 @@ structure CliElfAddrs where
 /-- Extract the 5 `SampleNTT` `.symtab` virtual addresses from `elf.symbols` (defaulting missing or
 ambiguous entries to `0#64`). -/
 def cliElfAddrsOfElf (elf : Arm64.Process.ElfImage) : CliElfAddrs where
-  kyberEncapsVa   := (Arm64.Obj.lookupUnique "_RNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem9mlkem10245kyber11encapsulate" elf.symbols).getD 0#64
-  kyberDecapsVa   := (Arm64.Obj.lookupUnique "_RNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem9mlkem10245kyber11decapsulate" elf.symbols).getD 0#64
-  mlkemFromSeedVa := (Arm64.Obj.lookupUnique "_RNvMs0_NtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incrementalNtB5_22KeyPairCompressedBytes9from_seed" elf.symbols).getD 0#64
-  mlkemEncaps1Va  := (Arm64.Obj.lookupUnique "_RNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental12encapsulate1" elf.symbols).getD 0#64
-  mlkemDecapsVa   := (Arm64.Obj.lookupUnique "_RNvNtNtCsfhQiQHXAZCx_14libcrux_ml_kem8mlkem76811incremental26decapsulate_compressed_key" elf.symbols).getD 0#64
+  kyberEncapsVa   := (Arm64.Obj.lookupUnique kyber1024EncapsSym elf.symbols).getD 0#64
+  kyberDecapsVa   := (Arm64.Obj.lookupUnique kyber1024DecapsSym elf.symbols).getD 0#64
+  mlkemFromSeedVa := (Arm64.Obj.lookupUnique mlkem768FromSeedSym elf.symbols).getD 0#64
+  mlkemEncaps1Va  := (Arm64.Obj.lookupUnique mlkem768Encaps1Sym elf.symbols).getD 0#64
+  mlkemDecapsVa   := (Arm64.Obj.lookupUnique mlkem768DecapsSym elf.symbols).getD 0#64
 
 /-- Total `.symtab` address resolver returning `.ok (cliElfAddrsOfElf elf)` for any parsed `elf`. -/
 def resolveCliElfAddrs (_bytes : List (BitVec 8)) (elf : Arm64.Process.ElfImage) :

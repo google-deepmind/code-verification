@@ -718,7 +718,7 @@ theorem runAuthSend_ec_step (useRo : Bool) (S : Setup) (P : Primitives)
                 | some val =>
                   rcases val with ⟨ss, kemCt⟩
                   rw [hEnc] at hx; dsimp only at hx
-                  simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self,
+                  simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
                     bind_assoc, pure_bind, MonadAttach.mem_support_bind] at hx
                   rcases hx with ⟨⟨drKey, roCache'⟩, _, ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩, _, hx⟩
                   cases hSpqr : P.spqrInitSend drKey.pqrKey spqrCoins with
@@ -764,7 +764,7 @@ theorem runAuthSend_ec_step (useRo : Bool) (S : Setup) (P : Primitives)
                         ((sid, P.x25519Base ekASk) :: sessPksAuth S P st)) s1 s2) ?_) ?_
                   · intro ekASk _
                     apply probExpect_const_le_of_support; intro x hx
-                    simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self,
+                    simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
                       bind_assoc, pure_bind, MonadAttach.mem_support_bind] at hx
                     rcases hx with ⟨⟨drKey, roCache'⟩, _, ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩, _, hx⟩
                     cases hSpqr : P.spqrInitSend drKey.pqrKey spqrCoins with
@@ -977,7 +977,7 @@ theorem pqxdhAuthImpl_ec_step (useRo checkAuth : Bool) (S : Setup) (P : Primitiv
         | with_reducible apply PreservesAt.pure
         | with_reducible apply PreservesAt.get_bind
         | (with_reducible apply PreservesAt.liftM_bind; intro _)
-        | (with_reducible apply PreservesAt.set_bind; exact h_step1 _ _ _ _ _ _ _ _)
+        | (with_reducible apply PreservesAt.set_bind; first | rfl | exact h_step1 _ _ _ _ _ _ _ _)
         | split)
     suffices h_supp : ∀ x ∈ support ((pqxdhAuthImpl useRo checkAuth S P (.recvOPK k j o msg)).run
         st),

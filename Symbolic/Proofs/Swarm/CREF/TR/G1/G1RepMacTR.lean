@@ -34,13 +34,10 @@ open DY.Libsignal.TripleRatchet (TRSignalMsg parseTrSignalMsg)
 open DY DY.Comparse DY.Literal DY.Libsignal
 open CryptoProofLib.Refinement (ExternInterpretation)
 
-private theorem isNone_of_isSome_eq_false_tr {α : Type} {o : Option α}
-    (h : o.isSome = false) : o.isNone = true := by
+private theorem isNone_of_isSome_eq_false_tr {α : Type} {o : Option α} (h : o.isSome = false) : o.isNone = true := by
   cases o <;> simp_all
 
-theorem notSpqrHeaded_of_spqrHeaded_eq_false {u : DY.Bytes}
-    (h : spqrHeaded u = false) :
-    notSpqrHeaded u := by
+theorem notSpqrHeaded_of_spqrHeaded_eq_false {u : DY.Bytes} (h : spqrHeaded u = false) : notSpqrHeaded u := by
   simp only [spqrHeaded, Bool.or_eq_false_iff] at h
   obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩ := h
   exact ⟨isNone_of_isSome_eq_false_tr h1, isNone_of_isSome_eq_false_tr h2,
@@ -53,8 +50,7 @@ theorem notSpqrHeaded_of_spqrHeaded_eq_false {u : DY.Bytes}
 theorem g1_rep_of_recvRepresentations
     (interpretation : ExternInterpretation) (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (ms : List Move) (b : HwBytes) (t₀ : DY.Bytes) (msg₀ : TRSignalMsg)
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀) :
+    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g ms b) (hparse₀ : parseTrSignalMsg t₀ = some msg₀) :
     notSpqrHeaded msg₀.mac ∧ msg₀.mac ∉ plaintextTerms (runVis r₀ ms) := by
   refine ⟨notSpqrHeaded_of_spqrHeaded_eq_false (ht₀.2.2.2 msg₀ hparse₀).2.2.1, ?_⟩
   have h := g1_rep_ptAtoms_tr r₀ ms [] (fun _ h => absurd h List.not_mem_nil) hparse₀

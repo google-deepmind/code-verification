@@ -34,8 +34,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 private theorem encodeAuxvPairs_length (pairs : List (BitVec 64 × BitVec 64)) :
     (encodeAuxvPairs pairs).length = (pairs.length + 1) * 16 := by

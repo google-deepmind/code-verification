@@ -34,16 +34,14 @@ cref_open
 open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.TripleRatchet.Refinement (wireWhisperTag)
 
-theorem exposures_kind_ne_recv {tr tr' : ExecTrace} {v : VisEntry}
-    (hv : v ∈ exposures tr tr') : v.kind ≠ .recv := by
+theorem exposures_kind_ne_recv {tr tr' : ExecTrace} {v : VisEntry} (hv : v ∈ exposures tr tr') : v.kind ≠ .recv := by
   have hk := xpl_exposures_kind hv
   intro h; rw [h] at hk; cases hk
 
 /-- Extending by a move with `m.vis (runTraceMoves r ms) = []` preserves `ReadFaithful`. -/
 theorem readFaithful_snoc_hidden {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ms : List Move} {m : Move} {acc : List MachineEvent}
-    (hrf : ReadFaithful interpretation r S g ms acc)
-    (hvis : m.vis (runTraceMoves r ms) = []) :
+    (hrf : ReadFaithful interpretation r S g ms acc) (hvis : m.vis (runTraceMoves r ms) = []) :
     ReadFaithful interpretation r S g (ms ++ [m]) acc := by
   intro ev hev hk
   rw [runVis_snoc, hvis, List.append_nil] at hev
@@ -59,17 +57,14 @@ theorem readFaithful_snoc_attackerSend {interpretation : ExternInterpretation} {
 theorem decVis_cons_of_getMessageSentAt_some {tr tr' : ExecTrace} {stateIdx msgIdx : Nat}
     {wrapped : Bool} {t : DY.Bytes} (ht : tr.getMessageSentAt msgIdx = some t) :
     decVis tr tr' stateIdx msgIdx wrapped =
-      ⟨.recv, [t], if wrapped then .preKeyInner (sessionBaseKeys tr stateIdx) else .whisper,
-        none⟩ ::
+      ⟨.recv, [t], if wrapped then .preKeyInner (sessionBaseKeys tr stateIdx) else .whisper, none⟩ ::
         ((newRandoms tr tr').map (fun r => rngEntry r.1) ++
           ((receivedPlaintext tr tr').map fun m => (⟨.accept, [m], .single, none⟩ : VisEntry)).toList) := by
   simp [decVis, ht, List.cons_append]
 
-theorem parsePreKeyWire_whisperTag_none (body : HwBytes) :
-    parsePreKeyWire (wireWhisperTag :: body) = none := rfl
+theorem parsePreKeyWire_whisperTag_none (body : HwBytes) : parsePreKeyWire (wireWhisperTag :: body) = none := rfl
 
-private theorem append_split_of_mem_not_mem {α : Type} :
-    ∀ {acc blk τ₁ : List α} {e x : α} {τ₂ : List α},
+private theorem append_split_of_mem_not_mem {α : Type} : ∀ {acc blk τ₁ : List α} {e x : α} {τ₂ : List α},
       acc ++ blk = τ₁ ++ e :: τ₂ → x ∈ τ₂ → x ∉ blk → ∃ τ₂₀, acc = τ₁ ++ e :: τ₂₀ ∧ τ₂ = τ₂₀ ++ blk
   | [], _, _, _, _, _, h, hx, hnb => by
     rw [List.nil_append] at h; subst h
@@ -86,8 +81,7 @@ private theorem append_split_of_mem_not_mem {α : Type} :
 contains no `MoveReadsCollidingMsg`-capable move preserves `¬ ReadCollision`. -/
 theorem not_readCollision_append_noAccept {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {ms ms' : List Move} {acc blk : List MachineEvent}
-    (hnoRc : ¬ ReadCollision interpretation r S g ms acc)
-    (hnoAcc : ∀ e ∈ blk, ∀ pt, e ≠ .accept pt)
+    (hnoRc : ¬ ReadCollision interpretation r S g ms acc) (hnoAcc : ∀ e ∈ blk, ∀ pt, e ≠ .accept pt)
     (hnoCol : ∀ m ∈ ms', ∀ pre e, ¬ MoveReadsCollidingMsg interpretation r S g pre e m) :
     ¬ ReadCollision interpretation r S g (ms ++ ms') (acc ++ blk) := by
   rintro ⟨i, τ₁, e, τ₂, m, hsplit, hmi, hF₁, ⟨pt, hpt⟩, hcol⟩
@@ -95,8 +89,7 @@ theorem not_readCollision_append_noAccept {interpretation : ExternInterpretation
   · rw [List.getElem?_append_left hlt] at hmi
     rw [List.take_append_of_le_length (Nat.le_of_lt hlt)] at hF₁ hcol
     have hmem_τ₂ : MachineEvent.accept pt ∈ τ₂ := (List.mem_filter.mp (List.mem_of_head? hpt)).1
-    obtain ⟨τ₂₀, hacc_eq, hτ₂_eq⟩ :=
-      append_split_of_mem_not_mem hsplit hmem_τ₂ (fun hb => hnoAcc _ hb pt rfl)
+    obtain ⟨τ₂₀, hacc_eq, hτ₂_eq⟩ := append_split_of_mem_not_mem hsplit hmem_τ₂ (fun hb => hnoAcc _ hb pt rfl)
     rw [hτ₂_eq, List.filter_append] at hpt
     have hpt₀ : (τ₂₀.filter fun ev => eventKind ev != .rng).head? = some (.accept pt) := by
       rcases hf : τ₂₀.filter (fun ev => eventKind ev != .rng) with _ | _

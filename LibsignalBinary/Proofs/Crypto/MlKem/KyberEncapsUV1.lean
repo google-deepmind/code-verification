@@ -50,11 +50,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsUV1
 
 open Arm64 (leBytes64 leBytes128 word32OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   CalleeSavedPreserved Dfrac Entails MachineRegs Reaches SepProp StackBelow
   pers_dup ptsTo ptsTo_append ptsTo_nil ptsToUninit regsOwn sepConj_emp subPState
 )
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement relocSiteAt step_atom_pure_noReloc)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement relocSiteAt step_atom_pure_noReloc)
 open CryptoGames.MLKEM (Poly Poly16 bytesToPoly16 compressAndEncode)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom
@@ -83,7 +83,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsUV1a (
 
 /-- `n` contiguous 16-byte `leBytes128 0#128` stores starting at `spF + off`. -/
 @[expose] def zeroSlots16 (spF : BitVec 64) (off : Nat) : Nat → SepProp
-  | 0 => Carbon.emp
+  | 0 => AtomSep.emp
   | n + 1 =>
     ptsTo (spF + BitVec.ofNat 64 off) .full (leBytes128 0#128) ∗ zeroSlots16 spF (off + 16) n
 
@@ -625,7 +625,7 @@ private theorem ptsTo_quad352_eq (spF : BitVec 64) {c0 c1 c2 c3 : List (BitVec 8
     (bs1 := (c0 ++ c1) ++ c2) (bs2 := c3)
     (by rw [List.length_append, List.length_append]; omega)).symm
   rw [List.length_append, List.length_append, h0, h1, h2, sp_off_add spF 0x5a70 1056 0x5e90] at hm0123
-  rw [← Carbon.sepConj_assoc, ← Carbon.sepConj_assoc, hm01, hm012, hm0123]
+  rw [← AtomSep.sepConj_assoc, ← AtomSep.sepConj_assoc, hm01, hm012, hm0123]
 
 section AllRowsCompose
 attribute [local irreducible]

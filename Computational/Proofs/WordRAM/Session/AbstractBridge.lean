@@ -12,6 +12,7 @@ module
 public import Computational.Proofs.WordRAM.Session.AbstractBoundCollapse  -- proof-setup: allow-public-import SessMapsPurePreds/SessLeafPreds/sessionAdvantageMixAvgGMW appear in public bridge signatures
 public import Computational.Proofs.WordRAM.Session.LinkSlices  -- proof-setup: allow-public-import SessionRAMLinkWAbs/SessionLinkHolesAbs/compileSessionFamily/slotQueryFit appear in public bridge theorems
 public import Computational.Proofs.IntermediateSpecs.LegacyHeadlines.Session
+import Computational.Proofs.SpecLemmas.Session.HonestCoinsKemFailBound
 import Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge
 import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
 import Computational.Proofs.WordRAM.Form1.Composition.HeadlineSessionMix
@@ -68,7 +69,7 @@ open CryptoGames.Ratchet.LibsignalInst (Salt32 X25519RealizesDh dummyKey lChainP
   lMultiWireRedOfIds lSaltPRF32 lWire prependIdsSlot)
 open CryptoGames.Ratchet.LibsignalSim (rootKdfAsPrg)
 open CryptoGames.SM (MakesAtMostQueries)
-open CryptoVerification.E2E (Bytes DhKerUniform Encaps1Total FsMaps SessAdv
+open CryptoVerification.E2E (Bytes DhKerUniform Encaps1Total FsMaps SMHonestSendCoins SessAdv
   SessionCostedReductionFamily SessionMaps configRefuseEarlyBobCorr paramsIdsWithSpqr prefixAdvAvg
   sessionKemFailProb sessionSchemeFixedSpk spkSwapHybridCount v1SessionRedsHaltedClamped)
 open CryptoVerification.E2E.RefuseB0 (refuseCorrB0)
@@ -87,6 +88,8 @@ open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1SessionUniformCoins)
 open MainSecurity (AllGameQueriesFit BitCodec Fits GameAdvRAMWithinAt LawfulBitCodec
   OracleRangeCodec RAMWidthOK RAMWordWindow ShortAnsAt eqOnAnsAt restrictAnsAt specAnsAt)
 open MainSecurity.RAMBound (ramTime)
+open Computational.Proofs.SpecLemmas.Session.HonestCoinsKemFailBound
+  (boolBias_session_le_trackHalted_add_two_mul_q_mul_delta)
 open Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge
   (boolBias_session_le_trackHalted_add_two_mul_sessionKemFailProb)
 open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (cka_shortAnsAt_all encode_bitvec_len
@@ -1004,6 +1007,56 @@ theorem session_bias_le_GMW_of_agreeW
   rw [sessionAdvantageMixAvgMW_eq_GMW_local (v1SessionRedsHaltedClamped (Pt := Pt) ℓ)] at hMix
   exact hTrack.trans (add_le_add hMix le_rfl)
 
+/-- **Multi-wire honest-send-coins `session_bias_le_GMW_of_agreeW_honestCoins`**: replaces
+`2 * sessionKemFailProb` with the linear, advice-independent `2 * (q : ℝ≥0∞) * δ_spqr` under
+`K.CorrectWith δ_spqr` and `SMHonestSendCoins (A o)`. -/
+theorem session_bias_le_GMW_of_agreeW_honestCoins
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt] [BitCodec Pt] (ℓ n : ℕ)
+    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
+    (hK : Encaps1Total K) (hD : ∀ k x, C.D k (C.E k x) = x) (hℓ : ℓ < 10 ^ 6)
+    (hDh : Dh.Commutes) (hX : X25519RealizesDh C Dh encPt encT)
+    (hdec : ∀ T, decT (encT T) = some T) (hdum : ∀ T, encT T ≠ dummyKey)
+    (hz : ∀ x, Dh.dh x 0 = 0) (hker : DhKerUniform Dh)
+    (qep q : ℕ) (hq32 : 2 * (q + 1) + 25002 < 2 ^ 32)
+    (δ δ_spqr : ℝ≥0∞)
+    (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
+    (hSpqr : K.CorrectWith δ_spqr)
+    {α : Type} (oa : ProbComp α) (ida idb : α → IdentityKey) (s : α → BitVec 256)
+    (A : α → CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
+    (hA : ∀ o ∈ support oa, MakesAtMostQueries (A o) q)
+    (hHC : ∀ o ∈ support oa, SMHonestSendCoins (A o))
+    (WF : WFits Pt ℓ) (hSlotWF : slotMultiWireAnsFit ℓ WF.slot)
+    (Kc : Classes Pt ℓ)
+    (hKcSlot : ∀ X, Kc.slot X → ∃ X₀, AdvEqW WF.slot X X₀ ∧ AllGameQueries (slotQueryFit ℓ n) X₀)
+    (M : α → SessionMaps Pt ℓ)
+    (hCg : ∀ o ∈ support oa, SessCongrW WF Kc qep q (M o))
+    (hAg : ∀ o ∈ support oa, SessAgreeW WF Kc qep q (M o) (dslMaps q
+      (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K (ida o) (idb o) Dh encPt encT decT 0 qep q)))
+    (hP : ∀ o ∈ support oa, SessPres Kc qep q (dslMaps q
+      (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K (ida o) (idb o) Dh encPt encT decT 0 qep q)))
+    (hR : ∀ X, Kc.sess X → Kc.sess (refuseCorrB0 X))
+    (hKA : ∀ o ∈ support oa, Kc.sess (A o)) :
+    𝒟[oa >>= fun o =>
+        CryptoGames.SM.gameR
+          (sessionSchemeFixedSpk
+            (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) (ida o) (idb o))
+            ℓ (s o))
+          3 qep (configRefuseEarlyBobCorr decT encT) (A o)].boolBias ≤
+      sessionAdvantageMixAvgGMW C Dh encPt encT qep q δ oa ida idb s M A
+        + 2 * (q : ℝ≥0∞) * δ_spqr := by
+  rw [sessionAdvantageMixAvgGMW_congrW (n := n) C Dh encPt encT hSlotWF hKcSlot δ oa ida idb s M
+    (fun o => dslMaps q
+      (v1SessionRedsHaltedClamped (Pt := Pt) ℓ C K (ida o) (idb o) Dh encPt encT decT 0 qep q))
+    A hCg hAg hP hR hKA]
+  have hTrack := boolBias_session_le_trackHalted_add_two_mul_q_mul_delta
+    C K hK hSpqr ℓ decT encT qep q oa ida idb s A hA hHC
+  rw [← mul_assoc] at hTrack
+  have hMix := boolBias_gameRTrackHalted_session_mixAvg_mw_dsl_le ℓ C K Dh encPt encT decT
+    hK hD hℓ hDh hX hdec hdum hz hker qep q hq32 δ hδ oa ida idb s A hA
+  rw [sessionAdvantageMixAvgMW_eq_GMW_local (v1SessionRedsHaltedClamped (Pt := Pt) ℓ)] at hMix
+  exact hTrack.trans (add_le_add hMix le_rfl)
+
 /-! ## 3. Unconditional `RAMWidthOK` and `GameAdvRAMWithinAt` projections -/
 
 /-- `sessionRAMTimeMax ℓ qep q n` is bounded by `sessionStepTimeMax ℓ qep q n` (`n ≤ sessionIOBound`). -/
@@ -1109,8 +1162,8 @@ theorem sessionSecureAbstractAt_of_family {Pt : Type} [DecidableEq Pt] [Zero Pt]
         sessionWireMin ≤ n → SessionRAMLinkWAbs ℓ w n (WF w n) (D w n hWin) (Kc w n))
     (hLeaf : SessionChainInLeafClasses D_sess ℓ D) :
     SessionSecureAbstractAt (Pt := Pt) D_sess ℓ := by
-  intro hLaw hPtFixed C K Dh encPt encT decT idA idB s δ_dh hOK qep q hq32 w n T_A D_A
-    _nIO hWin hnMin hW hFitsDA A hAq hARAM
+  intro hLaw hPtFixed C K Dh encPt encT decT idA idB s δ_dh δ_spqr hOK hSpqr qep q hq32 w n T_A D_A
+    _nIO hWin hnMin hW hFitsDA A hAq hHC hARAM
   have hPtLe : ∀ p : Pt, (BitCodec.encode p).length ≤ 512 := by
     obtain ⟨k, hk512, hk⟩ := hPtFixed
     exact fun p => (hk p).le.trans hk512
@@ -1123,10 +1176,12 @@ theorem sessionSecureAbstractAt_of_family {Pt : Type} [DecidableEq Pt] [Zero Pt]
     Option.some.inj ((hOK.dec_enc a).symm.trans (hab ▸ hOK.dec_enc b))
   obtain ⟨hPure, WF', Kc', hL', hSlotWF', hKcSlot'⟩ := hLeaf hLaw hPtFixed C K Dh encPt encT decT
     idA idB s δ_dh hOK qep q hq32 w n T_A D_A hWin hnMin hW hFitsDA A hAq hARAM
-  have hBias := session_bias_le_GMW_of_agreeW ℓ n C K Dh encPt encT decT
+  have hBias := session_bias_le_GMW_of_agreeW_honestCoins ℓ n C K Dh encPt encT decT
     hOK.encaps1_total hOK.sym_roundtrip hOK.plain_bound hOK.dh_commutes hOK.x25519_realizes
-    hOK.dec_enc hOK.enc_ne_dummy hOK.dh_zero hOK.dh_ker_uniform qep q hq32 δ_dh hOK.dh_base_coll
+    hOK.dec_enc hOK.enc_ne_dummy hOK.dh_zero hOK.dh_ker_uniform qep q hq32 δ_dh δ_spqr
+    hOK.dh_base_coll hSpqr
     (pure ()) (fun _ => idA) (fun _ => idB) (fun _ => s) (fun _ => A) (fun _ _ => hAq)
+    (fun _ _ => hHC)
     (WF' C qep q) hSlotWF' (Kc' C qep q) hKcSlot'
     (fun _ => R₀.toMaps P_args w q qep)
     (fun _ _ => hL'.congr C K idA idB Dh encPt encT decT qep q hOK.plain_bound hq32 hWRAM)
@@ -1159,7 +1214,7 @@ theorem sessionSecureAbstractAt_of_ramLink {Pt : Type} [DecidableEq Pt] [Zero Pt
     obtain ⟨WF, D, Kc, hLink, hLeaf⟩ := hHoles.exists_family hℓ hLaw hPtFixed
     exact sessionSecureAbstractAt_of_family D_sess ℓ WF D Kc
       (fun _ _ _ => hLink) hLeaf hLaw hPtFixed
-  · intro _ _ _ _ _ _ _ _ _ _ _ _ hOK
+  · intro _ _ _ _ _ _ _ _ _ _ _ _ _ hOK
     exact absurd hOK.plain_bound hℓ
 
 /-- **Abstract Word-RAM Session Security (Lemma 2, `SessionSecureAbstract ℓ`) from

@@ -10,12 +10,15 @@ limitations under the License.
 module
 
 public import VerifiedLibraries.Musl.Proofs.Interfaces
+import ProofLib.VDec.V2
 import VerifiedLibraries.Musl.Proofs.ErrnoLocation
+import VerifiedLibraries.Musl.Generated.SyscallRetDecomp
 
 /-!
 # Musl `__syscall_ret` Proofs (`VerifiedLibraries.Musl.Proofs.SyscallRet`)
 
-Verifies `syscall_retAtom` (`__syscall_ret`) against both:
+Verifies `syscall_retAtom` (`__syscall_ret`) via ProofLib V2 (`ProofLib.VDec.V2` + `CallSpec` +
+`ProofLib.IPM`) against both:
 1. `syscallRetOkSpec`: fast non-error path (`rb.x0 < Pure.syscallErrThreshold`), requiring `0` stack
    bytes, `0` callees, and no `ErrnoOwn` resource.
 2. `syscallRetSpec`: general contract across both non-error (`rb.x0 < Pure.syscallErrThreshold`) and
@@ -29,39 +32,108 @@ namespace VerifiedLibraries.Musl
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
-
-private theorem errnoOwn_intro (tp : BitVec 64) (val : BitVec 32) :
-    (tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa4#64) .full val) ⊢ ErrnoOwn := by
-  unfold ErrnoOwn
-  exact Entails.trans
-    (sepExists_intro (fun v => tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa4#64) .full v) val)
-    (sepExists_intro (fun tp' => ∃ₛ v, tpidrOwn .discarded tp' ∗ ptsToU32 (tp' - 0xa4#64) .full v) tp)
-
-private theorem errnoOwn_intro_ptsTo (tp : BitVec 64) (val : BitVec 32) :
-    (tpidrOwn .discarded tp ∗ ptsTo (tp - 0xa4#64) .full (leBytes32 val)) ⊢ ErrnoOwn :=
-  errnoOwn_intro tp val
+open AtomSep
+open AtomSep.ObjLink
+open AtomSep.ABI.V2
+open AtomSep.IPM
+open VDec.V2
+open VerifiedLibraries.Musl.Generated.SyscallRetDecomp
 
 /-! ## 1. Fast Non-Error Path (`syscall_ret_ok_fast`) -/
+
+private def fastMachCFG : VDec.Lift.FnMachCFG :=
+  { entry := 0
+    symSigs := []
+    blocks := [
+      muslSyscallRet_blk_0,
+      { startOff := 8, insts := [], term := none, isUnreachable := true },
+      muslSyscallRet_blk_2
+    ] }
+
+private def fastHints : VDec.Lift.FnHints :=
+  { muslSyscallRetHints with layout := { frameSize := 0, maxCalleeStack := 0, regions := [] } }
+
+private def fastIR : VDec.IR.IRFn :=
+  muslSyscallRetIR.markDeadBlocks [1]
+
+private theorem fast_decompiled :
+    VDec.Lift.checkFnDecompiled syscall_retAtom fastMachCFG fastHints fastIR = true := by
+  decide +kernel
+
+private theorem fast_all64 : fastHints.allBlockIn64 = true := by
+  decide +kernel
 
 /-- `syscall_retAtom` satisfies `syscallRetOkSpec` (`rb.x0 < Pure.syscallErrThreshold`, `0` stack). -/
 theorem syscall_ret_ok_fast (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) :
     AbiCallOk onExit (pl.atomAddr syscall_retAtom.id)
       (CodeAtomLoaded syscall_retAtom pl) syscallRetOkSpec := by
-  apply AbiCallOk.of_exact_stack
-  intro rb _hsp
-  dsimp only [syscallRetOkSpec]
-  apply Reaches.mono_pre (P' := ⌜rb.x0 < Pure.syscallErrThreshold⌝ ∗
-    (CodeAtomLoaded syscall_retAtom pl ∗ regsOwn rb ∗ StackBelow rb.sp 0))
-  · sep_perm
-  apply Reaches.pure_left
-  intro hlt
-  sym_steps
-  sym_branch hlo
-  · sym_steps
-    sym_ret
-  · exact absurd ((Pure.cmn_0xfff_no_carry_iff rb.x0).mpr hlt) (of_decide_eq_false hlo)
+  let cfg := CallCfg.ofFn pl fastMachCFG fastHints 0 .sysv
+  let callees := v2CalleeEnv onExit cfg
+  let irSpec : VDec.IR.IRCallSpec :=
+    { pre := fun args => ⌜∃ x0 : BitVec 64, args = [.i64 x0] ∧ x0 < Pure.syscallErrThreshold⌝
+      post := fun args rv => if cfg.validRets rv then ⌜rv = args⌝ else ∃ₛ R : SepProp, R }
+  have hcallees :
+      VDec.Lift.CalleeAbiEnv onExit syscall_retAtom pl (CodeAtomLoaded syscall_retAtom pl) 0
+        fastMachCFG.symSigs callees fastMachCFG.sretSyms .sysv :=
+    { call26_ok := by intro _ _ _ _ _ _ _ _ _ hsig; simp [fastMachCFG] at hsig
+      symAddr_ok := by intro _ _ _ _ hsig; simp [fastMachCFG] at hsig
+      selfCall_ok := by intro _ _ _ _ _ _ hsig; simp [fastMachCFG] at hsig }
+  have hbridge : VDec.Lift.FnAbiBridge fastHints muslSyscallRetHints.blockIns[0] irSpec syscallRetOkSpec .sysv :=
+    { stackEq := rfl
+      pre_ok := fun rb0 => by
+        dsimp only [syscallRetOkSpec, irSpec]
+        iStart as %hlt
+        iExists [.i64 rb0.x0]
+        iFrame!
+        simp [VDec.Lift.valsMatchEntryLocs, muslSyscallRetHints, MachineRegs.readReg64, MachineRegs.readGpr]
+      post_ok := fun rb0 rb' args retVals _ hvm hret => by
+        rcases args with _ | ⟨_ | x0 | _ | _, _ | _⟩ <;>
+          try (simp [VDec.Lift.valsMatchEntryLocs, muslSyscallRetHints] at hvm; done)
+        rcases retVals with _ | ⟨_ | rv | _ | _, _ | _⟩ <;>
+          try (simp [VDec.Lift.valsMatchRetRegs, fastHints, muslSyscallRetHints] at hret; done)
+        simp only [VDec.Lift.valsMatchEntryLocs, VDec.Lift.valsMatchRetRegs, fastHints,
+          muslSyscallRetHints, MachineRegs.readReg64, MachineRegs.readGpr,
+          List.getElem_cons_zero, and_true] at hvm hret
+        have hv : cfg.validRets [.i64 rv] = true := rfl
+        simp only [irSpec, syscallRetOkSpec, hv, ↓reduceIte]
+        iStart as %heq
+        iFrame!
+        cases heq
+        exact hret.trans hvm.symm }
+  have hok : VDec.IR.IRFnOk fastIR callees irSpec := by
+    intro allocaBase args
+    refine VDec.IR.IRReaches.pure_left fun ⟨a0, hargs, hlt⟩ => ?_
+    subst hargs
+    have hall : fastIR.allocas = [] := rfl
+    have hwp : VDec.IR.allocasUninit allocaBase [] 0 ⊢
+        wpBlock onExit cfg fastIR allocaBase
+          (fun rv => irSpec.post [.i64 a0] rv ∗ VDec.IR.allocasUninit allocaBase [] 0)
+          fastIR.entry [.i64 a0] := by
+      iStart as hall
+      wp_steps
+      wp_branch hlo
+      · wp_steps
+        wp_ret
+        have hv : cfg.validRets [.i64 a0] = true := rfl
+        simp only [irSpec, hv, ↓reduceIte]
+        iFrame!
+      · exfalso
+        simp only [conditionHolds_CC_addPState, decide_eq_false_iff_not] at hlo
+        exact hlo ((Pure.cmn_0xfff_no_carry_iff a0).mpr hlt)
+    have hir := wpBlock_sound hwp
+    rw [hall] at hir ⊢
+    refine VDec.IR.IRReaches.mono_posts (fun rv => ?_) (fun rv => ?_) hir
+    · cases hvr : cfg.validRets rv <;>
+        simp only [irSpec, hvr, List.isEmpty_nil, ↓reduceIte, Bool.false_eq_true,
+          VDec.IR.allocasUninit, sepConj_emp] <;>
+        exact Entails.rfl
+    · cases hvr : cfg.validRets rv <;>
+        simp only [irSpec, hvr, ↓reduceIte, Bool.false_eq_true,
+          VDec.IR.allocasUninit, sepConj_emp] <;>
+        exact Entails.rfl
+  exact VDec.Lift.liftFnAtom_sound syscall_retAtom fastMachCFG fastHints fastIR
+    callees irSpec syscallRetOkSpec muslSyscallRetHints.blockIns[0]
+    Entails.rfl fast_decompiled fast_all64 rfl hcallees hbridge hok v2CalleeEnv_calleeAddrOk
 
 @[fn_spec "__syscall_ret"]
 theorem syscall_ret_sym_fast_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -73,59 +145,40 @@ theorem syscall_ret_sym_fast_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
 
 /-! ## 2. General Success + Error Path (`syscall_ret_ok_full`) -/
 
-private def errnoLocationCtxSpec (tp : BitVec 64) : AbiSpec where
-  stackNeed := 0
-  pre := fun _ => emp
-  post := fun _ rb' => ⌜rb'.x0 = tp - 0xa4#64⌝
+private def errnoLocationCallSpec (tp : BitVec 64) : CallSpec :=
+  .fn0 (stackNeed := 0)
+    (pre := tpidrOwn .discarded tp)
+    (post := fun r => tpidrOwn .discarded tp ∗ ⌜r = tp - 0xa4#64⌝)
 
-private theorem errno_location_ctx_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+private theorem errno_location_v2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (tp : BitVec 64)
     (hsym_errno : pl.symAddr "___errno_location" = pl.atomAddr errno_locationAtom.id) :
-    AbiCallOk onExit (pl.symAddr "___errno_location")
-      (CodeAtomLoaded errno_locationAtom pl ∗ tpidrOwn .discarded tp)
-      (errnoLocationCtxSpec tp) := by
-  rw [hsym_errno]
-  apply AbiCallOk.of_exact_stack
-  intro rb _hsp
-  dsimp only [errnoLocationCtxSpec]
-  sym_steps
-  sym_ret
+    CodeAtomLoaded errno_locationAtom pl ⊢
+      FnSpecAt onExit (pl.symAddr "___errno_location") (errnoLocationCallSpec tp) :=
+  fnSpecAt_of_abiCallOk_conseq (Nat.le_refl 0)
+    (fun _ => Entails.rfl)
+    (fun _ _ _ => Entails.rfl)
+    (errno_location_alias_sym_ok tp hsym_errno)
 
-private theorem syscall_ret_ok_full_aux (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (hsym_errno : pl.symAddr "___errno_location" = pl.atomAddr errno_locationAtom.id)
-    (hven_errno : pl.veneerAt syscall_retAtom.id 0x10 = none)
-    (rb : MachineRegs) (hsp : rb.sp.toNat % 16 = 0)
-    (tp : BitVec 64) (errnoVal : BitVec 32) :
-    Reaches onExit (pl.atomAddr syscall_retAtom.id)
-      ((tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa4#64) .full errnoVal) ∗
-        ((CodeAtomLoaded syscall_retAtom pl ∗ CodeAtomLoaded errno_locationAtom pl) ∗
-          regsOwn rb ∗ StackBelow rb.sp 16))
-      (fun pc' => ⌜pc' = rb.x30⌝ ∗
-        ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗
-          regsOwn rb' ∗ StackBelow rb.sp 16 ∗ syscallRetSpec.post rb rb') := by
-  dsimp only [syscallRetSpec]
-  sym_steps
-  sym_branch hlo
-  · have hlt : rb.x0 < Pure.syscallErrThreshold :=
-      (Pure.cmn_0xfff_no_carry_iff rb.x0).mp (of_decide_eq_true hlo)
-    simp only [hlt, ↓reduceIte]
-    sep_rw [errnoOwn_intro tp errnoVal]
-    sym_steps
-    sym_ret
-  · have hnlt : ¬ rb.x0 < Pure.syscallErrThreshold :=
-      fun h => of_decide_eq_false hlo ((Pure.cmn_0xfff_no_carry_iff rb.x0).mpr h)
-    simp only [hnlt, ↓reduceIte]
-    sym_stack_alloc 16
-    sym_steps
-    sym_call (errno_location_ctx_ok tp hsym_errno)
-    apply Reaches.assert_pure (φ := rb_ret.x0 = tp - 0xa4#64) (by sep_frame)
-    intro hx0
-    dsimp only [ptsToU32]
-    rw [hx0]
-    sym_steps
-    sep_rw [errnoOwn_intro_ptsTo tp (BitVec.truncate 32 0#64 - BitVec.truncate 32 rb.x0)]
-    sym_stack_free
-    sym_ret
+private abbrev syscallRetCallSpec : CallSpec :=
+  .fn1 (stackNeed := 16)
+    (pre := fun _ => ErrnoOwn)
+    (post := fun x0 r =>
+      ErrnoOwn ∗ ⌜r = if x0 < Pure.syscallErrThreshold then x0 else -1#64⌝)
+
+private theorem errnoOwn_open :
+    ErrnoOwn ⊢ ∃ₛ (tp : BitVec 64) (errnoVal : BitVec 32),
+      tpidrOwn .discarded tp ∗ ptsTo (tp - 0xa4#64) .full (leBytes32 errnoVal) := by
+  unfold ErrnoOwn
+  exact Entails.rfl
+
+private theorem errnoOwn_pack (tp : BitVec 64) (val : BitVec 32) :
+    (tpidrOwn .discarded tp ∗ ptsTo (tp - 0xa4#64) .full (leBytes32 val)) ⊢ ErrnoOwn := by
+  unfold ErrnoOwn ptsToU32
+  iStart as [htp hmem]
+  iExists tp
+  iExists val
+  iFrame!
 
 /-- `syscall_retAtom` satisfies `syscallRetSpec` across both non-error and negative-errno inputs. -/
 theorem syscall_ret_ok_full (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -134,21 +187,47 @@ theorem syscall_ret_ok_full (onExit : ProcessOutcome → Prop) (pl : LinkPlaceme
     AbiCallOk onExit (pl.atomAddr syscall_retAtom.id)
       (CodeAtomLoaded syscall_retAtom pl ∗ CodeAtomLoaded errno_locationAtom pl)
       syscallRetSpec := by
-  apply AbiCallOk.of_exact_stack
-  intro rb hsp
-  dsimp only [syscallRetSpec]
-  apply Reaches.mono_pre (P' :=
-    (∃ₛ (tp : BitVec 64) (errnoVal : BitVec 32),
-      tpidrOwn .discarded tp ∗ ptsToU32 (tp - 0xa4#64) .full errnoVal) ∗
-    ((CodeAtomLoaded syscall_retAtom pl ∗ CodeAtomLoaded errno_locationAtom pl) ∗
-      regsOwn rb ∗ StackBelow rb.sp 16))
-  · unfold ErrnoOwn; sep_perm
-  simp only [sepExists_sepConj_left]
-  apply Reaches.exists_left
-  intro tp
-  apply Reaches.exists_left
-  intro errnoVal
-  exact syscall_ret_ok_full_aux onExit pl hsym_errno hven_errno rb hsp tp errnoVal
+  refine abiCallOk_of_fnSpecAt_conseq (spec := syscallRetCallSpec) (Nat.le_refl 16)
+    (fun _ => Entails.rfl)
+    (fun _ _ _ => Entails.rfl) ?_
+  have hven : (CodeAtomLoaded syscall_retAtom pl ∗ CodeAtomLoaded errno_locationAtom pl) ⊢
+      AtomVeneersLoaded syscall_retAtom pl :=
+    Entails.trans (affine_elim _) (atomVeneersLoaded_of_relocs (by
+      simp [muslSyscallRet_relocs_eq, hven_errno]))
+  refine liftFn_sound_decompiled syscall_retAtom muslSyscallRetMachCFG muslSyscallRetHints
+    muslSyscallRetIR syscallRetCallSpec
+    (sepConj_elim_left _ _) hven muslSyscallRet_decompiled ?_
+  v2_start
+  wp_steps
+  wp_branch hlo
+  · simp only [conditionHolds_CC_addPState, decide_eq_true_eq] at hlo
+    have hlt : a0 < Pure.syscallErrThreshold := (Pure.cmn_0xfff_no_carry_iff a0).mp hlo
+    wp_steps
+    wp_ret_raw
+    simp only [sepConj_emp, hlt, ↓reduceIte]
+    iFrame!
+  · simp only [conditionHolds_CC_addPState, decide_eq_false_iff_not] at hlo
+    have hnlt : ¬ a0 < Pure.syscallErrThreshold :=
+      fun h => hlo ((Pure.cmn_0xfff_no_carry_iff a0).mpr h)
+    iDestruct (errnoOwn_open) as ⟨tp, ⟨errnoVal, [htpidr herrno]⟩⟩
+    iDestruct (errno_location_v2_ok (onExit := onExit) tp hsym_errno) as #hspecErrno
+    wp_steps
+    wp_call (errnoLocationCallSpec tp)
+    iFrame
+    dsimp only [errnoLocationCallSpec, CallSpec.fn0]
+    iFrame
+    iIntros r0 [htpidr %hx0]
+    dsimp only [CallSpec.a64, CallSpec.listGetD, AbiVal.as64] at hx0
+    subst r0
+    wp_steps
+    wp_jump
+    wp_steps
+    wp_ret_raw
+    simp only [sepConj_emp, hnlt, ↓reduceIte]
+    iSplitL [htpidr herrno]
+    · iApply (errnoOwn_pack tp (0#32 - a0.truncate 32))
+      iFrame!
+    · iFrame!
 
 @[fn_spec "__syscall_ret"]
 theorem syscall_ret_sym_full_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}

@@ -19,7 +19,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Stack Requirement & Pure Parent-Slot / Bitfield Lemmas -/
 
@@ -481,7 +481,7 @@ theorem step_nested_get_meta_304a {vg : VaGranularity} {onExit : ProcessOutcome 
   rw [hgZero_sep, hsp_pg, show stMid.groups[hctx.pPosMid]'hctx.hpMid = pg from rfl, hpg_slot_sep,
       nestedHdr_split4 g.groupAddr _ _,
       show rb = { etaRegs rb with x19 := g.metaAddr } by
-        dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx19, Carbon.SimdRegs.eta_eq rb.simd]]
+        dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx19, AtomSep.SimdRegs.eta_eq rb.simd]]
   unfold ptsToU64 at hpg_fl8
   unfold ptsToU64 ptsToU32 ptsToU16
   sym_steps 2

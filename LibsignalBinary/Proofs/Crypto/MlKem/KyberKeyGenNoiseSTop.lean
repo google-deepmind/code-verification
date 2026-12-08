@@ -42,13 +42,13 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberKeyGenNoiseSTop
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac Entails MachineRegs Reaches SepProp StackBelow
   ptsTo ptsToUninit ptsToUninit_add ptsTo_uninit_of_full regsOwn subPState
   sepConj_elim_right sepConj_mono sepConj_mono_left sepConj_mono_right
   bupd_frame_l bupd_frame_r bupd_mono bupd_trans pers_dup
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open CryptoGames.SHA3 (shake256List)
 open CryptoGames.MLKEM (Poly Poly16 zeroPoly polyNtt samplePolyCbd2 sampleVecCbd2)
 open LibsignalBinary.Generated.Crypto (

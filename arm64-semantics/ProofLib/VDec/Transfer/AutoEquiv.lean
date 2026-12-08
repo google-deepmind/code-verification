@@ -21,7 +21,7 @@ import ProofLib.Sep.Tactics
 - **Purpose**: Provides automated equivalence tactics (`vdec_tv_pure`, `vdec_tv_pure_with`,
   `vdec_tv_mprog`), monadic normalization and atomic/memory congruence combinators, structured
   loop / fuel-monotonicity / `k`-way unrolling / read-only LICM / callee-inlining auto-combinators,
-  and one-line `CodeAtom → Carbon.AbiCallOk` transfer theorems for pure, state-passing, and
+  and one-line `CodeAtom → AtomSep.AbiCallOk` transfer theorems for pure, state-passing, and
   general monadic functions.
 -/
 
@@ -31,7 +31,7 @@ set_option autoImplicit false
 
 namespace VDec.Transfer
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
 
 /-! ## 1. Core Monadic Congruence, Failure, & Normalization Combinators -/
 
@@ -363,6 +363,17 @@ theorem sim_callIndirect_args_congr {α : Type} {callees : CalleeEnv} {ro : List
   subst htgt; subst hargs
   exact sim_callIndirect_congr hk
 
+/-- Indirect `x8`-`sret` call congruence allowing provably equal target addresses and argument lists. -/
+theorem sim_callIndirectSret_args_congr {α : Type} {callees : CalleeEnv} {ro : List SepRegion}
+    {target₁ target₂ : BitVec 64} {args₁ args₂ : List Val} {rc : Nat}
+    {kSrc kBin : List Val → MProg α}
+    (htgt : target₁ = target₂) (hargs : args₁ = args₂)
+    (hk : ∀ rv, MProgRefines callees ro (kSrc rv) (kBin rv)) :
+    MProgRefines callees ro (.callIndirectSret target₁ args₁ rc kSrc)
+      (.callIndirectSret target₂ args₂ rc kBin) := by
+  subst htgt; subst hargs
+  exact sim_callIndirectSret_congr hk
+
 /-- Direct tail-call congruence allowing provably equal argument lists. -/
 theorem sim_tailCall_congr {α : Type} {callees : CalleeEnv} {ro : List SepRegion}
     {sym : SymId} {args₁ args₂ : List Val} (hargs : args₁ = args₂) :
@@ -597,6 +608,9 @@ macro "vdec_tv_mprog_step" : tactic =>
       | (refine sim_callIndirect_congr (fun _ => ?_))
       | (refine sim_callIndirect_args_congr ?_ ?_ (fun _ => ?_);
            focus vdec_tv_pure; focus vdec_tv_pure)
+      | (refine sim_callIndirectSret_congr (fun _ => ?_))
+      | (refine sim_callIndirectSret_args_congr ?_ ?_ (fun _ => ?_);
+           focus vdec_tv_pure; focus vdec_tv_pure)
       | (refine sim_tailCall_congr ?_; focus vdec_tv_pure)
       | (refine sim_tailCallIndirect_congr ?_ ?_; focus vdec_tv_pure; focus vdec_tv_pure)
       | (refine sim_callNoRet_congr ?_; focus vdec_tv_pure)
@@ -606,11 +620,11 @@ macro "vdec_tv_mprog_step" : tactic =>
       | (refine MProgRefines.ite_prop_congr ?_ ?_ ?_; focus vdec_tv_pure_try_fast)
       | (simp only [MProg.load, MProg.load16, MProg.load32, MProg.store,
            MProg.loadAtomic, MProg.storeAtomic, MProg.atomicRmw, MProg.cas, MProg.stxr,
-           MProg.doCall, MProg.doCallIndirect, MProg.undef64M,
+           MProg.doCall, MProg.doCallIndirect, MProg.doCallIndirectSret, MProg.undef64M,
            MProg.undef64_bind, MProg.readMem_bind, MProg.readMem16_bind, MProg.readMem32_bind,
            MProg.writeMem_bind, MProg.readAtomic_bind, MProg.writeAtomic_bind,
            MProg.atomicRmwOp_bind, MProg.casOp_bind, MProg.stxrOp_bind,
-           MProg.call_bind, MProg.callIndirect_bind, MProg.tailCall_bind,
+           MProg.call_bind, MProg.callIndirect_bind, MProg.callIndirectSret_bind, MProg.tailCall_bind,
            MProg.tailCallIndirect_bind, MProg.callNoRet_bind, MProg.ret_bind])
       | (refine MProgRefines.bind ?_ (fun _ => ?_))
       | (refine MProgSim.ite ?_ ?_)
@@ -1012,9 +1026,9 @@ theorem sim_inline_callee_bind {α : Type} (callees : CalleeEnv) (ro : List SepR
     MProgRefines callees ro ((MProg.doCall sym args rc).bind kSrc) (bodyInlined.bind kBin) :=
   MProgRefines.bind (sim_inline_callee_auto callees ro sym args rc bodyInlined hbody) hk
 
-/-! ## 4. Top-Level One-Line `CodeAtom → Carbon.AbiCallOk` Transfer Theorems -/
+/-! ## 4. Top-Level One-Line `CodeAtom → AtomSep.AbiCallOk` Transfer Theorems -/
 
-/-- One-line `CodeAtom → Carbon.AbiCallOk` transfer for a pure register-only specification `srcFn`
+/-- One-line `CodeAtom → AtomSep.AbiCallOk` transfer for a pure register-only specification `srcFn`
     given the binary's emitted `evalPureFuel` equation (`hbinPure`) and a pure equivalence proof
     `hEquiv : ∀ rb, preP rb → srcFn rb = binPure rb`. -/
 theorem liftFnAtom_autoEquiv_pure_reg
@@ -1045,7 +1059,7 @@ theorem liftFnAtom_autoEquiv_pure_reg
     (fun rb hpre => by rw [hEquiv rb hpre]; exact hbinPure rb hpre)
     harg hnoAllocas
 
-/-- One-line `CodeAtom → Carbon.AbiCallOk` transfer for a pure read-only specification `srcFn`
+/-- One-line `CodeAtom → AtomSep.AbiCallOk` transfer for a pure read-only specification `srcFn`
     given the binary's emitted `evalPureFuel` equation (`hbinPure`) and a pure equivalence proof
     `hEquiv : ∀ rb, preP rb → srcFn rb = binPure rb`. -/
 theorem liftFnAtom_autoEquiv_pure
@@ -1110,7 +1124,7 @@ theorem liftFnAtom_autoEquiv_pure_opt
     (fun rb hpre => by rw [hbinPure rb hpre, hEquiv rb hpre]; rfl)
     harg hnoAllocas
 
-/-- One-line `CodeAtom → Carbon.AbiCallOk` transfer for call-free stateful functions (`retCount = 1`,
+/-- One-line `CodeAtom → AtomSep.AbiCallOk` transfer for call-free stateful functions (`retCount = 1`,
     `stateAbiSpec`) with arbitrary escaped stack `fn.allocas`, accepting an optional `hBinHigh`
     rewrite so an emitted `*MonadicHigh_eq` theorem plugs straight in. -/
 theorem liftFnAtom_autoEquiv_state
@@ -1154,7 +1168,7 @@ theorem liftFnAtom_autoEquiv_state
     (fun rb ab hpre => MProgPureRefines.of_eq_right (hBinHigh rb ab hpre) (href rb ab hpre))
     harg
 
-/-- One-line `CodeAtom → Carbon.AbiCallOk` transfer for call-free void stateful functions
+/-- One-line `CodeAtom → AtomSep.AbiCallOk` transfer for call-free void stateful functions
     (`retCount = 0`, `stateVoidAbiSpec`) with arbitrary escaped stack `fn.allocas`, accepting an
     optional `hBinHigh` rewrite so an emitted `*MonadicHigh_eq` theorem plugs straight in. -/
 theorem liftFnAtom_autoEquiv_state_void
@@ -1197,7 +1211,7 @@ theorem liftFnAtom_autoEquiv_state_void
     (fun rb ab hpre => MProgPureRefines.of_eq_right (hBinHigh rb ab hpre) (href rb ab hpre))
     harg
 
-/-- One-line `CodeAtom → Carbon.AbiCallOk` transfer for 0-alloca general monadic functions
+/-- One-line `CodeAtom → AtomSep.AbiCallOk` transfer for 0-alloca general monadic functions
     via `MProgRefines`, accepting an optional `hBinHigh` rewrite so an emitted `*MonadicHigh_eq`
     theorem plugs straight in without `allocasUninit` or `allocasToRWRegions` boilerplate. -/
 theorem liftFnAtom_autoEquiv_monadic
@@ -1219,7 +1233,7 @@ theorem liftFnAtom_autoEquiv_monadic
     (hrets : hints.retRegs = abiRetRegs retCount)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hsrc : ∀ rb : MachineRegs,
@@ -1248,7 +1262,7 @@ theorem liftFnAtom_autoEquiv_monadic
     (fun rb ab => MProgRefines.of_eq_right (hBinHigh rb ab) (href rb ab))
     harg hret hcallAddr
 
-/-- One-line `CodeAtom → Carbon.AbiCallOk` transfer for general monadic functions with arbitrary
+/-- One-line `CodeAtom → AtomSep.AbiCallOk` transfer for general monadic functions with arbitrary
     escaped stack `fn.allocas` via relational `MProgSim`, accepting an optional `hBinHigh` rewrite
     so an emitted `*MonadicHigh_eq` theorem plugs straight in. -/
 theorem liftFnAtom_autoEquiv_monadic_sim
@@ -1271,7 +1285,7 @@ theorem liftFnAtom_autoEquiv_monadic_sim
     (hrets : hints.retRegs = abiRetRegs retCount)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hsrc : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),

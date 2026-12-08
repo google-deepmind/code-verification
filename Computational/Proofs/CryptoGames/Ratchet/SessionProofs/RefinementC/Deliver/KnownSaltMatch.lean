@@ -54,7 +54,7 @@ private theorem dksm_fwdCPure_self (P : Params PQ PQC) (ℓ : ℕ) (Dh : DHFun (
   simp
 
 /-- Closes the known-chain `deliver` step when `c' = c`. -/
-theorem closeByStateC_deliver_known_saltMatch {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+theorem closeByStateCK_deliver_known_saltMatch (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -65,9 +65,8 @@ theorem closeByStateC_deliver_known_saltMatch {α : Type} (P : Params PQ PQC) (I
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -93,11 +92,9 @@ theorem closeByStateC_deliver_known_saltMatch {α : Type} (P : Params PQ PQC) (I
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inl (.inr (Q, w)))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inl (.inr (Q, w)))) E
       s_R sC s_fig8 false ec winBefore := by
   have hmeta := hinv.hsim.hmeta
   have hpq' : InvB Inv q r pq' := InvB.recv hS (hinv.hsim.hpqInv Q) hspqr
@@ -184,8 +181,8 @@ theorem closeByStateC_deliver_known_saltMatch {α : Type} (P : Params PQ PQC) (I
       unfold deliverPure
       simp only [hmeta.hwin_fig8, Bool.false_eq_true, ↓reduceIte, hr_fig8, hfig, SM.Config.h1,
         Bool.false_and]
-    refine closeByStateC_deliver_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀ Q w
-      cont s_R sC s_fig8 ec winBefore epExp hinv htr_mir
+    refine closeByStateCK_deliver_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀ Q w
+      E s_R sC s_fig8 ec winBefore epExp hinv htr_mir
       (fun rc => by
         have h2 := (hstep_all rc).2 hrej
         dsimp only at h2
@@ -289,8 +286,8 @@ theorem closeByStateC_deliver_known_saltMatch {α : Type} (P : Params PQ PQC) (I
       exact simInvCX_inject_known_accept P Inv ℓ Dh encPt encT idOf lam qep q r x₀ s_R sC s_fig8
         ec winBefore epExp hinv Q ci g i pq' hg_elem v' hsync' r_mir.pos hpos_mir_ep hpq' s' rfl
         s_fig8' rfl s_R' rfl kept' hkept' hsync8'
-    exact closeByStateC_inr_const_rc_same_amb P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (.inl (.inl (.inr (Q, w)))) cont s_R s_R' sC sC' s_fig8 s_fig8' false false ec ec winBefore
+    exact closeByStateCK_inr_const_rc_same_amb P ℓ Dh encPt encT decT idOf lam qep q δ
+      (.inl (.inl (.inr (Q, w)))) E s_R s_R' sC sC' s_fig8 s_fig8' false false ec ec winBefore
       ans (stepR_deliver_D0_eq_R1Inj P ℓ encPt decT encT lam qep Q w s_R) hstepR (hstepC none)
       (fun idx _ => hstepC (some idx)) rfl hrem
       (ih ans s_R' sC' s_fig8' false ec winBefore epExp hinv')

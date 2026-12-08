@@ -21,18 +21,6 @@ import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrSimSOKD
 # Generic send-arm `KCOK` (`HaltedKindSendArmKCOK`, #67 Tr / Ch)
 
 Untrusted, proofs only.
-
-The transmit and challenge arms `haltedDrTrArmC` / `haltedDrChArmC` share the shape
-
-`bind (ret e0) (bind (appLiftC I rfl stage argE) (bind (ret e2) (finishHaltedSendBodyC I q)))`
-
-and differ only in the send `stage` and the argument type. `sendArmKCOK_of_stage` composes, via
-`KCOK.bind` / `KCOK.ret` / `KCOK.appLiftC`, a stage `KCOK` (`hStage`, on the lifted stage
-`liftE2ECoinComp … stage` in the singleton frame `[liftTy a]`) and a finish-tail `KCOK` (`hFin`)
-into a `KCOK` for the whole arm. The finish premise is generic in its head predicate `FP`, so any
-`FinishSendKCOK` variant (e.g. `FinishPre ℓ k` or a `Wct`-parametric `FinishPre`) instantiates it
-after specialising its side conditions. `trArmKCOK_of_stage` / `chArmKCOK_of_stage` are the two
-arm bridges; `sendArmKCOK_of_finishSend` takes `FinishSendKCOK … Wct BFin` verbatim.
 -/
 
 public section
@@ -45,20 +33,22 @@ open _root_.MainSecurity (BitCodec Fits RAMWordWindow)
 open _root_.SignalPqxdh (Setup)
 open CryptoVerification.E2E.Costed (e2eOps e2eSig)
 open CryptoVerification.E2E.RAM (ModelPrimArgs)
-open _root_.ReductionDsl (BV512 Comp Env Expr GhostStT PlainT Ty atomicE2EOps atomicSig
+open _root_.ReductionDsl (BV512 Comp Env Expr PlainT Ty atomicE2EOps atomicSig
   e2eKeyIndTargetIface)
 open Computational.Proofs.E2E.Dsl.HaltedDrSessionLifter (emptyTargetE2EIface liftE2ECoinComp)
-open Computational.Proofs.E2E.Dsl.HaltedDrSessionSimAux (appLiftC)
+open Computational.Proofs.E2E.Dsl.HaltedDrSessionSimAux (appLiftC gsAtomicTy)
+open Computational.Proofs.E2E.Dsl.HaltedDrTrackerDsl (sessHTy)
 open Computational.Proofs.E2E.Dsl.PqxdhSimTypes (stepAIface)
 open Computational.Proofs.Game.PromotedCostedReds.AtomicSessionBridge (liftTy)
 open Computational.Proofs.WordRAM.Compile.ExtAssembleC (QueryCode)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSimExpr (KCOK KEOK)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrSimSOKD
-  (KCOK.appLiftC KCOK.bind KCOK.conseq KCOK.ret KEOK.conseq)
+  (KCOK.appLiftC KCOK.bind KCOK.conseq KCOK.ret)
 open Computational.Proofs.WordRAM.Form1.Composition.Inst1 (compKindIface hwPos)
-open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (envHd envTl)
+open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (envHd)
 open Computational.Proofs.E2E.Dsl.HaltedDrSessionSimSteps (sendJoinedTy finishHaltedSendBodyC
   haltedDrTrArmC haltedDrChArmC)
+open Computational.Proofs.E2E.Dsl.HaltedDrSessionSimStepsAux (drTrSendStageC drChSendStageC)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindFinishSendKCOK (FinishPre
   FinishSendKCOK)
 
@@ -68,28 +58,23 @@ variable {S : Setup} {ℓ w cap : ℕ} {Pt : Type} [BitCodec Pt]
   {Q_dom : ∀ g : (compKindIface S ℓ Pt MP w (hwPos hWin)).Tag,
     ((compKindIface S ℓ Pt MP w (hwPos hWin)).dom g).denote → Prop}
 
-/-- **Generic send arm.** `KCOK` of
-`bind (ret e0) (bind (appLiftC _ rfl stage argE) (bind (ret e2) (finishHaltedSendBodyC _ q)))`
-from KEOKs of the three pure glue expressions (`h0`, `harg`, `h2`), the stage `KCOK` `hStage`
-(singleton frame), the finish-tail `KCOK` `hFin` (any head predicate `FP`), and the frame-
-threading implications `hR0`, `hRs`, `hR2`, `hFP`. Cost: `B0 + ((Ba + Bs) + (B2 + BF))`. -/
+set_option hygiene false in
+local notation "KO" => atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT
+
+set_option hygiene false in
+local notation "EO" => e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT
+
 theorem sendArmKCOK_of_stage
     {Γ : List (Ty (atomicSig ℓ Pt))} {t0 : Ty (atomicSig ℓ Pt)} {a b : Ty (e2eSig ℓ)}
-    {stage : Comp (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
-      (stepAIface ℓ (emptyTargetE2EIface ℓ)) [a] b}
-    {e0 : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ t0}
-    {argE : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) (t0 :: Γ)
-      (liftTy (Pt := Pt) a)}
-    {e2 : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
-      (liftTy (Pt := Pt) b :: t0 :: Γ) (sendJoinedTy ℓ Pt)}
-    {q : ℕ}
+    {stage : Comp EO (stepAIface ℓ (emptyTargetE2EIface ℓ)) [a] b}
+    {e0 : Expr KO Γ t0} {argE : Expr KO (t0 :: Γ) (liftTy (Pt := Pt) a)}
+    {e2 : Expr KO (liftTy (Pt := Pt) b :: t0 :: Γ) (sendJoinedTy ℓ Pt)} {q : ℕ}
     {P : Env Γ → Prop} {R0 : Env (t0 :: Γ) → Prop} {Rs : Env [liftTy (Pt := Pt) a] → Prop}
     {R2 : Env (liftTy (Pt := Pt) b :: t0 :: Γ) → Prop}
     {Q0 : Env Γ → t0.denote → Prop} {Qa : Env (t0 :: Γ) → (liftTy (Pt := Pt) a).denote → Prop}
     {Qs : Env [liftTy (Pt := Pt) a] → (liftTy (Pt := Pt) b).denote → Prop}
     {Q2 : Env (liftTy (Pt := Pt) b :: t0 :: Γ) → (sendJoinedTy ℓ Pt).denote → Prop}
-    {FP : (sendJoinedTy ℓ Pt).denote → Prop}
-    {B0 Ba Bs B2 BF : ℕ}
+    {FP : (sendJoinedTy ℓ Pt).denote → Prop} {B0 Ba Bs B2 BF : ℕ}
     (h0 : KEOK S ℓ w cap MP hWin qc Q_dom P e0 Q0 B0)
     (hR0 : ∀ ρ x, P ρ → Q0 ρ x → R0 (.cons x ρ))
     (harg : KEOK S ℓ w cap MP hWin qc Q_dom R0 argE Qa Ba)
@@ -114,38 +99,25 @@ theorem sendArmKCOK_of_stage
               (decT := MP.sp.decT) (encT := MP.sp.encT) (e2eKeyIndTargetIface S ℓ Pt) q))))
       (fun _ _ => True) (B0 + ((Ba + Bs) + (B2 + BF))) := by
   refine KCOK.bind (KCOK.ret h0) ?_
-  -- stage application, in frame `t0 :: Γ` under `R0`
   have hApp : KCOK S ℓ w cap MP hWin qc Q_dom R0
       (appLiftC (e2eKeyIndTargetIface S ℓ Pt) rfl stage argE)
-      (fun ρ y => R0 ρ ∧ ∃ x, Qa ρ x ∧ Qs (.cons x .nil) y) (Ba + Bs) := by
-    refine KCOK.appLiftC harg (KCOK.conseq hStage ?_ (fun _ _ _ _ h => h) le_rfl) ?_
-    · intro ρ1 ⟨ρ, hR, hQa⟩ _
-      match ρ1, hQa with
-      | .cons x .nil, hQa => exact hRs ρ x hR hQa
-    · intro ρ x y hR hQa hQs
-      exact ⟨hR, x, hQa, hQs⟩
-  refine KCOK.bind (KCOK.conseq hApp ?_ (fun _ _ _ _ h => h) le_rfl) ?_
-  · intro ρ' ⟨hP, hQ0⟩ _
-    match ρ', hQ0 with
-    | .cons x ρ, hQ0 => exact hR0 ρ x hP hQ0
-  refine KCOK.conseq (P := R2)
-    (KCOK.bind (Qa := Q2) (KCOK.ret h2) (hFin _ fun ρ hρ => hFP _ _ hρ.1 hρ.2)) ?_
-    (fun _ _ _ _ h => h) le_rfl
-  intro ρ'' ⟨_, hR, x, hQa, hQs⟩ _
-  match ρ'', hR, hQs with
-  | .cons y ρ, hR, hQs => exact hR2 ρ x y hR hQa hQs
+      (fun ρ y => R0 ρ ∧ ∃ x, Qa ρ x ∧ Qs (.cons x .nil) y) (Ba + Bs) :=
+    KCOK.appLiftC harg
+      (KCOK.conseq hStage (fun | .cons x .nil, ⟨ρ, hR, hQa⟩, _ => hRs ρ x hR hQa)
+        (fun _ _ _ _ h => h) le_rfl)
+      (fun _ x _ hR hQa hQs => ⟨hR, x, hQa, hQs⟩)
+  refine KCOK.bind
+    (KCOK.conseq hApp (fun | .cons x ρ, ⟨hP, hQ0⟩, _ => hR0 ρ x hP hQ0) (fun _ _ _ _ h => h) le_rfl)
+    (KCOK.conseq (P := R2)
+      (KCOK.bind (Qa := Q2) (KCOK.ret h2) (hFin _ fun _ hρ => hFP _ _ hρ.1 hρ.2))
+      (fun | .cons y ρ, ⟨_, hR, x, hQa, hQs⟩, _ => hR2 ρ x y hR hQa hQs)
+      (fun _ _ _ _ h => h) le_rfl)
 
-/-- `sendArmKCOK_of_stage` with the finish premise taken verbatim as
-`FinishSendKCOK … Wct BFin` (pre `FinishPre ℓ k (Wct ℓ)`, bound `BFin ℓ q (Wct ℓ)`). -/
 theorem sendArmKCOK_of_finishSend
     {Γ : List (Ty (atomicSig ℓ Pt))} {t0 : Ty (atomicSig ℓ Pt)} {a b : Ty (e2eSig ℓ)}
-    {stage : Comp (e2eOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
-      (stepAIface ℓ (emptyTargetE2EIface ℓ)) [a] b}
-    {e0 : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ t0}
-    {argE : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) (t0 :: Γ)
-      (liftTy (Pt := Pt) a)}
-    {e2 : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT)
-      (liftTy (Pt := Pt) b :: t0 :: Γ) (sendJoinedTy ℓ Pt)}
+    {stage : Comp EO (stepAIface ℓ (emptyTargetE2EIface ℓ)) [a] b}
+    {e0 : Expr KO Γ t0} {argE : Expr KO (t0 :: Γ) (liftTy (Pt := Pt) a)}
+    {e2 : Expr KO (liftTy (Pt := Pt) b :: t0 :: Γ) (sendJoinedTy ℓ Pt)}
     {k q : ℕ} {Wct : ℕ → ℕ} {BFin : ℕ → ℕ → ℕ → ℕ}
     {P : Env Γ → Prop} {R0 : Env (t0 :: Γ) → Prop} {Rs : Env [liftTy (Pt := Pt) a] → Prop}
     {R2 : Env (liftTy (Pt := Pt) b :: t0 :: Γ) → Prop}
@@ -173,20 +145,13 @@ theorem sendArmKCOK_of_finishSend
       (fun _ _ => True) (B0 + ((Ba + Bs) + (B2 + BFin ℓ q (Wct ℓ)))) :=
   sendArmKCOK_of_stage h0 hR0 harg hRs hStage hR2 h2 hFP (hFin k q hcap hk hq _)
 
-/-- `Tr` bridge: `haltedDrTrArmC` unfolds to the `sendArmKCOK_of_stage` shape (feed it `h`). -/
 theorem trArmKCOK_of_stage (q Δ qep : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))}
-    {gsE : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ
-      (Computational.Proofs.E2E.Dsl.HaltedDrSessionSimAux.gsAtomicTy ℓ Pt)}
-    {shE : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ
-      (Computational.Proofs.E2E.Dsl.HaltedDrTrackerDsl.sessHTy ℓ Pt)}
-    {trArg : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ
-      (.prod .bool (.prod PlainT (.opt BV512)))}
-    {P : Env Γ → Prop} {BArm : ℕ}
+    {gsE : Expr KO Γ (gsAtomicTy ℓ Pt)} {shE : Expr KO Γ (sessHTy ℓ Pt)}
+    {trArg : Expr KO Γ (.prod .bool (.prod PlainT (.opt BV512)))} {P : Env Γ → Prop} {BArm : ℕ}
     (h : KCOK S ℓ w cap MP hWin qc Q_dom P
       (.bind (.ret (.pair gsE (.pair shE trArg)))
         (.bind (appLiftC (e2eKeyIndTargetIface S ℓ Pt) rfl
-            (Computational.Proofs.E2E.Dsl.HaltedDrSessionSimStepsAux.drTrSendStageC
-              MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT q Δ qep)
+            (drTrSendStageC MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT q Δ qep)
             (.pair (.fst .v0) (.snd (.snd .v0))))
           (.bind (.ret (.pair .v0 (.pair (.fst .v1)
               (.pair (.fst (.snd .v1)) (.fst (.snd (.snd .v1)))))))
@@ -197,20 +162,14 @@ theorem trArmKCOK_of_stage (q Δ qep : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))}
       (haltedDrTrArmC (e2eKeyIndTargetIface S ℓ Pt) rfl q Δ qep gsE shE trArg)
       (fun _ _ => True) BArm := h
 
-/-- `Ch` bridge: `haltedDrChArmC` unfolds to the `sendArmKCOK_of_stage` shape (feed it `h`). -/
 theorem chArmKCOK_of_stage (q Δ qep : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))}
-    {gsE : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ
-      (Computational.Proofs.E2E.Dsl.HaltedDrSessionSimAux.gsAtomicTy ℓ Pt)}
-    {shE : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ
-      (Computational.Proofs.E2E.Dsl.HaltedDrTrackerDsl.sessHTy ℓ Pt)}
-    {chArg : Expr (atomicE2EOps ℓ MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT) Γ
-      (.prod .bool (.prod PlainT (.prod PlainT (.opt BV512))))}
+    {gsE : Expr KO Γ (gsAtomicTy ℓ Pt)} {shE : Expr KO Γ (sessHTy ℓ Pt)}
+    {chArg : Expr KO Γ (.prod .bool (.prod PlainT (.prod PlainT (.opt BV512))))}
     {P : Env Γ → Prop} {BArm : ℕ}
     (h : KCOK S ℓ w cap MP hWin qc Q_dom P
       (.bind (.ret (.pair gsE (.pair shE chArg)))
         (.bind (appLiftC (e2eKeyIndTargetIface S ℓ Pt) rfl
-            (Computational.Proofs.E2E.Dsl.HaltedDrSessionSimStepsAux.drChSendStageC
-              MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT q Δ qep)
+            (drChSendStageC MP.P MP.sp.C MP.sp.K MP.sp.decT MP.sp.encT q Δ qep)
             (.pair (.fst .v0) (.snd (.snd .v0))))
           (.bind (.ret (.pair .v0 (.pair (.fst .v1)
               (.pair (.fst (.snd .v1)) (.fst (.snd (.snd .v1)))))))

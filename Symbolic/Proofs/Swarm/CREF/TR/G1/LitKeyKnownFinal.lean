@@ -44,8 +44,7 @@ attribute [local instance 2000]
 as is the ratchet key. -/
 theorem skippedSeedKnownTR_of_litJunk {tr : ExecTrace} (hreach : ReachableTrace tr)
     {evIdx : Nat} {ses : SessionInfo} {pk : DY.Bytes} {n : UInt32} {seed : DY.Bytes}
-    {rIdx src : Nat}
-    (hlog : tr.EventLoggedAt (TREvent.SkippedKeyStored ses pk n seed rIdx src) evIdx)
+    {rIdx src : Nat} (hlog : tr.EventLoggedAt (TREvent.SkippedKeyStored ses pk n seed rIdx src) evIdx)
     (hj : LitJunk pk) :
     pk.AttackerKnows tr ∧ seed.AttackerKnows tr :=
   skippedSeedKnownTR_of_sinv (sinvTR_reachable ckKnownCasesTR hreach) hlog hj

@@ -59,8 +59,7 @@ open DY.Libsignal.TripleRatchet
   (SessionInfo DRState KeyComponent KeyDir RecvChain findRecvChain setRecvChain recvChainFor consumeMessageKey chainKeyAt kdfCk kdfRk maxForwardJumps u32Max computeMac messageVersion createChain x25519LowOrder maxReceiverChains)
 open DY.Libsignal.TripleRatchet
 open Symbolic.Swarm.CREF.TR.RecvDec
-  (StEntry TREntry
-   at?_append_of_lt at?_eq_none_of_le at?_append_non_entry
+  (StEntry TREntry at?_append_of_lt at?_eq_none_of_le at?_append_non_entry
    logSkippedKeysTr logSkippedKeysTr_length logSkippedKeysTr_le
    at?_trEntry_logSkippedKeysTr_lt at?_trEntry_logSkippedKeysTr_add
    decTailTr
@@ -84,16 +83,14 @@ private theorem at?_eq_some_of_getLocalState_some {p : Participant} {stateIdx : 
 
 /-! ## `TRRecvCountersFresh` Preservation -/
 
-theorem eventLoggedAt_append_non_tr_rfb1 {E : Type} [ExecTraceTypes.Has E]
-    (tr : ExecTrace) (e : E)
+theorem eventLoggedAt_append_non_tr_rfb1 {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
     (hnone : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option TREntry) = none)
     (ev : TREvent) (i : Nat) :
     (tr.append e).EventLoggedAt ev i ↔ tr.EventLoggedAt ev i := by
   simp only [DY.Trace.EventLoggedAt_eq_1]
   rw [at?_append_non_entry tr e hnone]
 
-theorem eventLoggedAt_append_trEntry_iff_rfb1
-    (tr : ExecTrace) (e : TREntry) (ev : TREvent) (i : Nat) :
+theorem eventLoggedAt_append_trEntry_iff_rfb1 (tr : ExecTrace) (e : TREntry) (ev : TREvent) (i : Nat) :
     (tr.append e).EventLoggedAt ev i ↔ (tr.EventLoggedAt ev i ∨ (i = tr.length ∧ e.ev = ev)) := by
   simp only [DY.Trace.EventLoggedAt_eq_1]
   by_cases hlt : i < tr.length
@@ -110,15 +107,11 @@ theorem eventLoggedAt_append_trEntry_iff_rfb1
       rw [at?_eq_none_of_le (tr.append e) hgt, at?_eq_none_of_le tr (by omega)]
       simp [heq]
 
-theorem eventLoggedAt_logSkippedKeysTr_iff_rfb1
-    (s : SessionInfo) (pk : DY.Bytes) (rIdx stateIdx : Nat)
+theorem eventLoggedAt_logSkippedKeysTr_iff_rfb1 (s : SessionInfo) (pk : DY.Bytes) (rIdx stateIdx : Nat)
     (ck : DY.Bytes) (base : UInt32) (count : Nat) (tr : ExecTrace) (ev : TREvent) (i : Nat) :
-    (logSkippedKeysTr s pk rIdx stateIdx ck base count tr).EventLoggedAt ev i ↔
-      (tr.EventLoggedAt ev i ∨
-        ∃ j < count,
+    (logSkippedKeysTr s pk rIdx stateIdx ck base count tr).EventLoggedAt ev i ↔ (tr.EventLoggedAt ev i ∨ ∃ j < count,
           i = tr.length + j ∧
-          ev = TREvent.SkippedKeyStored s pk (base + UInt32.ofNat j)
-            (kdfCk (chainKeyAt ck j)).2 rIdx stateIdx) := by
+          ev = TREvent.SkippedKeyStored s pk (base + UInt32.ofNat j) (kdfCk (chainKeyAt ck j)).2 rIdx stateIdx) := by
   simp only [DY.Trace.EventLoggedAt_eq_1]
   by_cases hlt : i < tr.length
   · rw [at?_trEntry_logSkippedKeysTr_lt s pk rIdx stateIdx ck base count tr hlt]
@@ -153,15 +146,13 @@ theorem eventLoggedAt_logSkippedKeysTr_iff_rfb1
 theorem eventLoggedAt_decRatchetPreTr_messageKey_rfb1
     {tr : ExecTrace} {q : Participant} {st1 : TRState} {pk_dh key : DY.Bytes}
     {ses : SessionInfo} {seed pqSalt : DY.Bytes} {n : UInt32}
-    {r pIdx i : Nat}
-    (hlog : (decRatchetPreTr tr q st1 pk_dh key).EventLoggedAt
+    {r pIdx i : Nat} (hlog : (decRatchetPreTr tr q st1 pk_dh key).EventLoggedAt
       (TREvent.MessageKey ses .receiver seed pqSalt n r pIdx) i) :
     tr.EventLoggedAt (TREvent.MessageKey ses .receiver seed pqSalt n r pIdx) i := by
   unfold decRatchetPreTr at hlog
   rcases (eventLoggedAt_append_trEntry_iff_rfb1 _ _ _ i).mp hlog with hlog1 | ⟨_, heq⟩
   · rcases (eventLoggedAt_append_trEntry_iff_rfb1 _ _ _ i).mp hlog1 with hlog0 | ⟨_, heq⟩
-    · rw [eventLoggedAt_append_non_tr_rfb1 _ _ rfl,
-          eventLoggedAt_append_non_tr_rfb1 _ _ rfl] at hlog0
+    · rw [eventLoggedAt_append_non_tr_rfb1 _ _ rfl, eventLoggedAt_append_non_tr_rfb1 _ _ rfl] at hlog0
       exact hlog0
     · nomatch heq
   · nomatch heq
@@ -175,8 +166,7 @@ theorem eventLoggedAt_decRatchetPreTr_skippedKeyStored_rfb1
   unfold decRatchetPreTr at hlog
   rcases (eventLoggedAt_append_trEntry_iff_rfb1 _ _ _ i).mp hlog with hlog1 | ⟨_, heq⟩
   · rcases (eventLoggedAt_append_trEntry_iff_rfb1 _ _ _ i).mp hlog1 with hlog0 | ⟨_, heq⟩
-    · rw [eventLoggedAt_append_non_tr_rfb1 _ _ rfl,
-          eventLoggedAt_append_non_tr_rfb1 _ _ rfl] at hlog0
+    · rw [eventLoggedAt_append_non_tr_rfb1 _ _ rfl, eventLoggedAt_append_non_tr_rfb1 _ _ rfl] at hlog0
       exact hlog0
     · nomatch heq
   · nomatch heq
@@ -185,12 +175,10 @@ theorem eventLoggedAt_decTailTr_messageKey_rfb1
     {tr_pre : ExecTrace} {q : Participant} {stateIdx : Nat} {st1 : TRState} {c c' : RecvChain}
     {pk seed pqSalt ptTerm spqr' : DY.Bytes} {n : UInt32}
     {s : SessionInfo} {dir : KeyDir} {mk' pqSalt' : DY.Bytes} {n' : UInt32}
-    {r' pIdx' i : Nat}
-    (hlog : (decTailTr tr_pre q stateIdx st1 c c' pk seed pqSalt ptTerm spqr' n).EventLoggedAt
+    {r' pIdx' i : Nat} (hlog : (decTailTr tr_pre q stateIdx st1 c c' pk seed pqSalt ptTerm spqr' n).EventLoggedAt
       (TREvent.MessageKey s dir mk' pqSalt' n' r' pIdx') i) :
     tr_pre.EventLoggedAt (TREvent.MessageKey s dir mk' pqSalt' n' r' pIdx') i ∨
-      (s = st1.sessionInfo q ∧ dir = .receiver ∧ mk' = seed ∧ pqSalt' = pqSalt ∧
-        n' = n ∧ r' = c.rIdx) := by
+      (s = st1.sessionInfo q ∧ dir = .receiver ∧ mk' = seed ∧ pqSalt' = pqSalt ∧ n' = n ∧ r' = c.rIdx) := by
   unfold decTailTr at hlog
   rw [eventLoggedAt_append_non_tr_rfb1 _ _ rfl] at hlog
   rcases (eventLoggedAt_append_trEntry_iff_rfb1 _ _ _ i).mp hlog with hlog2 | ⟨_, heq⟩
@@ -209,8 +197,7 @@ theorem eventLoggedAt_decTailTr_skippedKeyStored_rfb1
     {s : SessionInfo} {pk' : DY.Bytes} {n' : UInt32} {seed' : DY.Bytes} {r' srcIdx' i : Nat}
     (hlog : (decTailTr tr_pre q stateIdx st1 c c' pk seed pqSalt ptTerm spqr' n).EventLoggedAt
       (TREvent.SkippedKeyStored s pk' n' seed' r' srcIdx') i) :
-    tr_pre.EventLoggedAt (TREvent.SkippedKeyStored s pk' n' seed' r' srcIdx') i ∨
-      (∃ j < n.toNat - c.index.toNat,
+    tr_pre.EventLoggedAt (TREvent.SkippedKeyStored s pk' n' seed' r' srcIdx') i ∨ (∃ j < n.toNat - c.index.toNat,
         s = st1.sessionInfo q ∧ pk' = pk ∧ n' = c.index + UInt32.ofNat j ∧ r' = c.rIdx) := by
   unfold decTailTr at hlog
   rw [eventLoggedAt_append_non_tr_rfb1 _ _ rfl] at hlog
@@ -228,8 +215,7 @@ theorem trRecvCountersFresh_decRatchetPreTr
     {tr : ExecTrace} {q p : Participant} {st1 st : TRState} {pk key : DY.Bytes}
     (hFresh : TRRecvCountersFresh tr p st) :
     TRRecvCountersFresh (decRatchetPreTr tr q st1 pk key) p st :=
-  trRecvCountersFresh_of_imp
-    (fun _ _ _ _ _ _ => eventLoggedAt_decRatchetPreTr_messageKey_rfb1)
+  trRecvCountersFresh_of_imp (fun _ _ _ _ _ _ => eventLoggedAt_decRatchetPreTr_messageKey_rfb1)
     (fun _ _ _ _ _ _ => eventLoggedAt_decRatchetPreTr_skippedKeyStored_rfb1)
     hFresh
 
@@ -267,8 +253,7 @@ theorem nodup_map_drop_rfb1 {α β : Type} (f : α → β) (l : List α) (k : Na
   exact hNodup.sublist (List.drop_sublist k (l.map f))
 
 theorem nodup_map_ratchetKey_trDhRatchetState {st : TRState} {peerDh : DY.Bytes} {rngIdx : Nat}
-    (hNodup : (st.recv.map RecvChain.ratchetKey).Nodup)
-    (hFindNone : findRecvChain st.recv peerDh = none) :
+    (hNodup : (st.recv.map RecvChain.ratchetKey).Nodup) (hFindNone : findRecvChain st.recv peerDh = none) :
     (((trDhRatchetState st peerDh rngIdx).1).recv.map RecvChain.ratchetKey).Nodup := by
   have hNotMem : peerDh ∉ st.recv.map RecvChain.ratchetKey :=
     (findRecvChain_eq_none_iff_rfb1 st.recv peerDh).mp hFindNone
@@ -285,8 +270,7 @@ theorem nodup_map_ratchetKey_trDhRatchetState {st : TRState} {peerDh : DY.Bytes}
     subst hy
     subst hxy
     exact hNotMem hx
-  simpa [trDhRatchetState, newChain] using
-    nodup_map_drop_rfb1 RecvChain.ratchetKey (st.recv ++ [newChain])
+  simpa [trDhRatchetState, newChain] using nodup_map_drop_rfb1 RecvChain.ratchetKey (st.recv ++ [newChain])
       (st.recv.length + 1 - maxReceiverChains) hAppNodup
 
 /-- `trDhRatchetState` preserves `TRRecvCountersFresh` on any trace `tr1` where `st` satisfies it. -/
@@ -305,12 +289,10 @@ theorem trRecvCountersFresh_trDhRatchetState
     · exact hF1 d hd_old
     · refine ⟨?_, ?_⟩
       · intro seed' pqSalt' n' pIdx' i hlog
-        have hr_le : ((trDhRatchetState st pk rngIdx).2).rIdx ≤ st.rIdx :=
-          hF2a seed' pqSalt' n' _ pIdx' i hlog
+        have hr_le : ((trDhRatchetState st pk rngIdx).2).rIdx ≤ st.rIdx := hF2a seed' pqSalt' n' _ pIdx' i hlog
         omega
       · intro pk' n' seed' srcIdx' i hlog
-        have hr_le : ((trDhRatchetState st pk rngIdx).2).rIdx ≤ st.rIdx :=
-          hF2b pk' n' seed' _ srcIdx' i hlog
+        have hr_le : ((trDhRatchetState st pk rngIdx).2).rIdx ≤ st.rIdx := hF2b pk' n' seed' _ srcIdx' i hlog
         omega
   · intro seed' pqSalt' n' r' pIdx' i hlog
     rw [hsinfo] at hlog
@@ -339,10 +321,8 @@ theorem trRecvCountersFresh_trDhRatchetState
 
 theorem trRecvCountersFresh_decTailTr_ratchet_consumeMessageKey
     {tr : ExecTrace} {p : Participant} {stateIdx rngIdx : Nat} {st : TRState} {c' : RecvChain}
-    {pk seed key pqSalt ptTerm spqr' : DY.Bytes} {n : UInt32}
-    (hFresh : TRRecvCountersFresh tr p st)
-    (hNodupRk : (st.recv.map RecvChain.ratchetKey).Nodup)
-    (hFindNone : findRecvChain st.recv pk = none)
+    {pk seed key pqSalt ptTerm spqr' : DY.Bytes} {n : UInt32} (hFresh : TRRecvCountersFresh tr p st)
+    (hNodupRk : (st.recv.map RecvChain.ratchetKey).Nodup) (hFindNone : findRecvChain st.recv pk = none)
     (hcons : consumeMessageKey (trDhRatchetState st pk rngIdx).2 n = some (seed, c'))
     (hn_bound : n.toNat + 1 < 2 ^ 32) :
     let st1 := (trDhRatchetState st pk rngIdx).1
@@ -365,15 +345,10 @@ theorem trRecvCountersFresh_decTailTr_ratchet_consumeMessageKey
 theorem trSkippedRIdxChainRel_ratchet
     {tr : ExecTrace} {p : Participant} {stateIdx : Nat} {st st1 st' : TRState}
     {pk_dh key : DY.Bytes} {c_new c' : RecvChain} {seed pqSalt pt spqr' : DY.Bytes} {n : UInt32}
-    (hF : TRRecvCountersFresh tr p st)
-    (hRel : TRSkippedRIdxChainRel tr p st)
-    (hrk : c'.ratchetKey = c_new.ratchetKey)
-    (hrIdx_new : c_new.rIdx = st.rIdx + 2)
-    (hrIdx' : c'.rIdx = st.rIdx + 2)
-    (hsinfo' : st'.sessionInfo p = st.sessionInfo p)
-    (hrecv : ∀ c_post ∈ st'.recv, c_post = c' ∨ c_post ∈ st.recv) :
-    TRSkippedRIdxChainRel
-      (decTailTr (decRatchetPreTr tr p st1 pk_dh key) p stateIdx st1 c_new c'
+    (hF : TRRecvCountersFresh tr p st) (hRel : TRSkippedRIdxChainRel tr p st) (hrk : c'.ratchetKey = c_new.ratchetKey)
+    (hrIdx_new : c_new.rIdx = st.rIdx + 2) (hrIdx' : c'.rIdx = st.rIdx + 2)
+    (hsinfo' : st'.sessionInfo p = st.sessionInfo p) (hrecv : ∀ c_post ∈ st'.recv, c_post = c' ∨ c_post ∈ st.recv) :
+    TRSkippedRIdxChainRel (decTailTr (decRatchetPreTr tr p st1 pk_dh key) p stateIdx st1 c_new c'
         c_new.ratchetKey seed pqSalt pt spqr' n)
       p st' := by
   refine ⟨?_, ?_⟩
@@ -410,8 +385,7 @@ theorem trSkippedRIdxChainRel_ratchet
 /-! ## `TRRecvFreshAll` Step Preservation -/
 
 theorem mem_setRecvChain_iff_of_nodup_rfb1 {chains : List RecvChain} {c c' d : RecvChain}
-    (h : d ∈ setRecvChain chains c')
-    (hrk : c'.ratchetKey = c.ratchetKey) :
+    (h : d ∈ setRecvChain chains c') (hrk : c'.ratchetKey = c.ratchetKey) :
     d = c' ∨ (d ∈ chains ∧ d ≠ c) := by
   unfold setRecvChain at h
   rw [List.mem_map] at h
@@ -423,10 +397,8 @@ theorem mem_setRecvChain_iff_of_nodup_rfb1 {chains : List RecvChain} {c c' d : R
     subst hEq
     exact hNe (beq_iff_eq.mpr hrk.symm)
 
-theorem consumeMessageKey_eq_some_iff_rfb1 (c : RecvChain) (counter : UInt32) (seed : DY.Bytes)
-    (c' : RecvChain) :
-    consumeMessageKey c counter = some (seed, c') ↔
-      ¬ counter < c.index ∧
+theorem consumeMessageKey_eq_some_iff_rfb1 (c : RecvChain) (counter : UInt32) (seed : DY.Bytes) (c' : RecvChain) :
+    consumeMessageKey c counter = some (seed, c') ↔ ¬ counter < c.index ∧
       counter.toNat - c.index.toNat ≤ maxForwardJumps ∧
       counter ≠ u32Max ∧
       seed = (kdfCk (chainKeyAt c.chainKey (counter.toNat - c.index.toNat))).2 ∧
@@ -514,8 +486,7 @@ theorem isCurrentSnapshot_of_le_rfb1 {t T : ExecTrace} (hle : t ≤ T) {j : Nat}
     rwa [at?_ext_lt_rfb1 hle (show k < t.length by omega)] at hk'
 
 theorem part_or_init_ne_of_current_rfb1 {T : ExecTrace} {j k : Nat} {q p : Participant} {s st : TRState}
-    (hcur : isCurrentSnapshot T j = true)
-    (hj : (T.at? j : Option StEntry) = some ⟨⟨q, s⟩⟩)
+    (hcur : isCurrentSnapshot T j = true) (hj : (T.at? j : Option StEntry) = some ⟨⟨q, s⟩⟩)
     (hk : (T.at? k : Option StEntry) = some ⟨⟨p, st⟩⟩) (hjk : j < k) :
     p ≠ q ∨ st.initiator ≠ s.initiator := by
   have hklt : k < T.length := by
@@ -542,13 +513,10 @@ theorem sinfo_ne_of_part_or_init_ne_rfb1 {p q : Participant} {s st : TRState}
   · exact h (congrArg SessionInfo.me heq).symm
   · exact h (congrArg SessionInfo.initiator heq).symm
 
-theorem decRatchetPreTr_le_rfb1 (tr : ExecTrace) (me : Participant) (st1 : TRState)
-    (pk key : DY.Bytes) :
+theorem decRatchetPreTr_le_rfb1 (tr : ExecTrace) (me : Participant) (st1 : TRState) (pk key : DY.Bytes) :
     tr ≤ decRatchetPreTr tr me st1 pk key := by
   unfold decRatchetPreTr
-  exact Trace.le_trans _ _ _
-    (Trace.le_trans _ _ _
-      (Trace.le_trans _ _ _ (Trace.append_le _ _) (Trace.append_le _ _))
+  exact Trace.le_trans _ _ _ (Trace.le_trans _ _ _ (Trace.le_trans _ _ _ (Trace.append_le _ _) (Trace.append_le _ _))
       (Trace.append_le _ _))
     (Trace.append_le _ _)
 
@@ -556,9 +524,7 @@ theorem decTailTr_le_rfb1 (tr_pre : ExecTrace) (me : Participant) (stateIdx : Na
     (st1 : TRState) (c c' : RecvChain) (pk seed pqSalt ptTerm spqr' : DY.Bytes) (n : UInt32) :
     tr_pre ≤ decTailTr tr_pre me stateIdx st1 c c' pk seed pqSalt ptTerm spqr' n := by
   unfold decTailTr
-  exact Trace.le_trans _ _ _
-    (Trace.le_trans _ _ _
-      (Trace.le_trans _ _ _
+  exact Trace.le_trans _ _ _ (Trace.le_trans _ _ _ (Trace.le_trans _ _ _
         (logSkippedKeysTr_le (st1.sessionInfo me) pk c.rIdx stateIdx c.chainKey c.index
           (n.toNat - c.index.toNat) tr_pre)
         (Trace.append_le _ _))

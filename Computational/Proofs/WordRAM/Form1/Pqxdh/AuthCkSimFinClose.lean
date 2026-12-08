@@ -241,110 +241,12 @@ theorem canonAuthPrimC_eq_self_noQ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomic
     canonAuthPrimC tightWidths c = c :=
   mapQueryComp_eq_self _ (fun _ => False) (fun _ _ hg => hg.elim) c h
 
-theorem ck_finish_queriesIn (S : Setup) (b : QueryBudget) :
-    QueriesIn CkFinTag (prfCk1KeyKindProgH S b).finish := by
-  refine ⟨trivial, (compRename_queriesIn _ _ _).2 ⟨trivial, (compRename_queriesIn _ _ _).2 ?_⟩⟩
-  simp [prfCkFinishDsl, mapComp, finalizeAuthFixedDsl, finalizeAuthFixedBodyDsl,
-    allHonestEcPksAuthDslK, queryPrim, QueriesIn, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.letV,
-    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.Comp.letC,
-    tlAuthPrim, Computational.Proofs.SignalPqxdh.AtomicLift.mapAuthPrimQuery,
-    Computational.Proofs.SignalPqxdh.AtomicLift.mapSampCast,
-    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.samplePrim, CkFinTag]
-  exact trivial
-
-theorem canonAuCkR_finish_eq_reSamp (S : Setup) (b : QueryBudget) (hw : 0 < w) :
-    (canonAuCkR S b w hw).finish =
-      reSampC (pqBaseSampFn w hw) (prfCk1KeyKindProgH S b).finish := by
-  change reSampC (pqBaseSampFn w hw) (canonAuthPrimC tightWidths (prfCk1KeyKindProgH S b).finish) = _
-  rw [canonAuthPrimC_eq_self _ (ck_finish_queriesIn S b)]
-
-/-! ## §4. The closed finish theorem -/
-
-theorem ck_finish_exactX_eq_inner (S : Setup) (b : QueryBudget)
-    (s : CkStTy.denote) (bo : (Ty.bool : Ty pqAtomicSig).denote) :
-    exactX (auCkAns w hw) (pqAuthEMF w) (pqECNatAuthPrimG w hw authAnsCap)
-        (reSampC (pqBaseSampFn w hw) (prfCk1KeyKindProgH S b).finish)
-        (.cons s (.cons bo .nil)) =
-      exactX (auCkAns w hw) (pqAuthEMF w) (pqECNatAuthPrimG w hw authAnsCap)
-        (reSampC (I := pqAuthPrimIface) (pqBaseSampFn w hw)
-          (mapComp tlAuthPrim (prfCkFinishDsl S (AuthKindFuels.ofBudget S b).K_on) :
-            Comp pqAtomicOps pqAuthPrimIface _ _))
-        (.cons s.1.1 (.cons bo .nil)) := by
-  change exactX _ _ _ (reSampC _ (shadowFstC (prfCkKindFinishC S (AuthKindFuels.ofBudget S b))))
-    _ = _
-  simp only [shadowFstC, prfCkKindFinishC, reSampC, reSampC_compRename]
-  rw [exactX_bind_ret, exactX_compRename _ _ _ _ _ (.cons s.1 (.cons bo .nil)) _
-    (fun v => by cases v <;> rfl)]
-  rw [exactX_bind_ret]
-  change 0 + (0 + _) = _
-  rw [Nat.zero_add, Nat.zero_add]
-  exact exactX_compRename _ _ _ _ _ _ _ (fun v => by cases v <;> rfl)
-
-/-- **Closed cap-free `exactX` bound on the `canonAuCkR` finish** (all `n`, no wire cap). -/
-theorem canonAuCk_finish_exactX_le {w : ℕ} (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
-    (S : Setup) (b : QueryBudget) (s : CkStTy.denote)
-    (bo : (Ty.bool : Ty pqAtomicSig).denote) (hs : MkFinShort s.1.1.2.2.2.1) :
-    exactX (auCkAns w (pos64 hw64)) (pqAuthEMF w) (pqECNatAuthPrimG w (pos64 hw64) authAnsCap)
-        (canonAuCkR S b w (pos64 hw64)).finish (.cons s (.cons bo .nil)) ≤
-      1000000000 + 500000000 * ((AuthKindFuels.ofBudget S b).K_on *
-        ((AuthKindFuels.ofBudget S b).K_on + 1)) := by
-  have hw : 0 < w := by omega
-  rw [canonAuCkR_finish_eq_reSamp S b hw]
-  refine (Eq.le (ck_finish_exactX_eq_inner hw S b s bo)).trans ?_
-  set K := (AuthKindFuels.ofBudget S b).K_on
-  unfold prfCkFinishDsl
-  change ckX hw (Γ := [prfCkStTy, .bool]) _ (.cons s.1.1 (.cons bo .nil)) ≤ _
-  refine ckX_bind_ret_le hw _ _ _ rfl ?_
-  refine ckX_bind_ret_le hw _ _ _ rfl ?_
-  refine ckX_bind_ret_le hw _ _ _ rfl ?_
-  refine (ckX_finalize_le hw hw64 hw192 S K s.1.1.2.2.2.1 _ hs).trans ?_
-  have hm : min K S.N_dh ≤ K := Nat.min_le_left _ _
-  have hfc : finCondX S K 30000 ≤ 1303820 * (K * K) := by
-    unfold finCondX
-    have h1 : (4 * min K S.N_dh) * ((4 * min K S.N_dh) * eqC 30000) ≤ (4 * K) * ((4 * K) * eqC 30000) :=
-      Nat.mul_le_mul (by omega) (Nat.mul_le_mul_right _ (by omega))
-    have he : eqC 30000 = 65191 := rfl
-    rw [he] at h1 ⊢
-    linarith [h1]
-  have hq : 5 * (min K S.N_dh * qX) ≤ 110835000 * K := by
-    have := Nat.mul_le_mul_right qX hm
-    simp only [qX] at this ⊢
-    omega
-  have hkk : K * (K + 1) = K * K + K := by ring
-  rw [hkk]
-  generalize K * K = KK at hfc ⊢
-  omega
-
-/-! ## §5. The init phase -/
+/-! ## §4. Init op-extra helpers -/
 
 theorem pqAuthEMF_opX_pbytesTakeK (hw64 : 64 ≤ w) (n k : ℕ+) (bs : Bytes) :
     (pqAuthEMF w).opX (.pbytesTakeK n k) bs = 38 * bs.length + 66 := by
   rw [Computational.Proofs.WordRAM.Form1.Pqxdh.AuthMkSimFinDynX.pqAuthEMF_opX_of_pqMFOpB hw64 _ rfl]
   exact Computational.Proofs.WordRAM.Form1.Pqxdh.PqSigDdhQueryXTight.pqEMF_opX_pbytesTakeK w n k bs
-
-theorem ck_init_queriesIn (S : Setup) (b : QueryBudget) :
-    QueriesIn (fun _ => False) (clampPhase1 (prfCk1KeyKindProgH S b).init) := by
-  simp only [clampPhase1, PqCanonClampIn.needsClamp, Bool.or_self, ite_true]
-  refine ⟨trivial, (compRename_queriesIn _ _ _).2 ?_⟩
-  simp only [prfCk1KeyKindProgH, shadowInitC, prfCkKindInitC]
-  refine ⟨⟨Computational.Proofs.WordRAM.Compile.PqQueriesInLift.qin_mapComp tlAuthPrim ?_, trivial⟩,
-    trivial⟩
-  simp [prfCkInitDslK, QueriesIn, _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.bindV,
-    _root_.SignalPqxdh.Security.ReductionDsl.AuthPrf.samplePrim]
-
-theorem canonAuCkR_init_eq_reSamp (S : Setup) (b : QueryBudget) (hw : 0 < w) :
-    (canonAuCkR S b w hw).init =
-      reSampC (pqBaseSampFn w hw) (clampPhase1 (prfCk1KeyKindProgH S b).init) := by
-  change reSampC (pqBaseSampFn w hw)
-    (canonAuthPrimC tightWidths (clampPhase1 (prfCk1KeyKindProgH S b).init)) = _
-  rw [canonAuthPrimC_eq_self_noQ _ (ck_init_queriesIn S b)]
-
-theorem ckX_initDslK_le (S : Setup) (K : ℕ) (ρ : Env (embedCtx [.prod (B 32) (B 32)])) :
-    ckX hw (prfCkInitDslK S K) ρ ≤ 6 + (6 + 0) := by
-  unfold prfCkInitDslK
-  refine ckX_bind_le hw _ _ _ (le_of_eq (ckX_sampleIndex hw _ _)) (fun _ _ => ?_)
-  refine ckX_bind_le hw _ _ _ (le_of_eq (ckX_sampleBool hw _)) (fun _ _ => ?_)
-  rw [ckX_ret, exprExtra_eq_zero_of_noOp _ _ rfl]
 
 /-- `pqAuthEMF` op cost via the `pqEMF` size table, for table-covered ops. -/
 theorem pqAuthEMF_opX_le_of_pqMFOpB (hw64 : 64 ≤ w) (o : _root_.ReductionDsl.AtomicPureOp)
@@ -377,23 +279,6 @@ theorem exprExtra_emptyRoBothAvlE_le (hw64 : 64 ≤ w) {Γ : List (Ty pqAtomicSi
     Expr.eval]
   omega
 
-/-- The unclamped init core (`shadowInitC (prfCkKindInitC S b) .nil`) costs at most `1000012`. -/
-theorem ck_initCore_exactX_le (hw64 : 64 ≤ w) (S : Setup) (b : QueryBudget)
-    (y : (@Ty.prod pqAtomicSig (_root_.ReductionDsl.PB 32) (_root_.ReductionDsl.PB 32)).denote) :
-    exactX (auCkAns w hw) (pqAuthEMF w) (pqECNatAuthPrimG w hw authAnsCap)
-        (reSampC (pqBaseSampFn w hw) (prfCk1KeyKindProgH S b).init) (.cons y .nil) ≤
-      12 + 1000000 := by
-  simp only [prfCk1KeyKindProgH, shadowInitC, prfCkKindInitC, reSampC]
-  refine (exactX_bind_le _ _ _ _ _ _ (B₁ := 12 + 1000000) (B₂ := 0) ?_ ?_).trans
-    (Nat.add_zero _).le
-  · refine exactX_bind_le _ _ _ _ _ _ (B₁ := 12) (B₂ := 1000000) ?_ (fun _ _ => ?_)
-    · exact (ckX_initDslK_le hw S _ _).trans (by norm_num)
-    · show exprExtra _ _ _ ≤ _
-      simp only [Expr.v0, exprExtra, Nat.zero_add]
-      exact exprExtra_emptyRoBothAvlE_le hw64 _
-  · intro _ _
-    exact (exprExtra_eq_zero_of_noOp _ _ rfl _).le
-
 theorem exprExtra_clampPair_eq (hw64 : 64 ≤ w)
     (x : (@Ty.prod pqAtomicSig (_root_.ReductionDsl.PB 32) (_root_.ReductionDsl.PB 32)).denote) :
     exprExtra (pqAuthEMF w)
@@ -401,41 +286,5 @@ theorem exprExtra_clampPair_eq (hw64 : 64 ≤ w)
           (.var .zero)) (.cons x .nil) =
       (38 * x.1.length + 66) + (38 * x.2.length + 66) := by
   simp [clampFixedE, exprExtra, pqAuthEMF_opX_pbytesTakeK hw64, Expr.eval, Env.get]
-
-theorem ck_init_inner_le (hw64 : 64 ≤ w) (S : Setup) (b : QueryBudget)
-    (x : (@Ty.prod pqAtomicSig (_root_.ReductionDsl.PB 32) (_root_.ReductionDsl.PB 32)).denote) :
-    exactX (auCkAns w hw) (pqAuthEMF w) (pqECNatAuthPrimG w hw authAnsCap)
-        (reSampC (pqBaseSampFn w hw) (clampPhase1 (prfCk1KeyKindProgH S b).init)) (.cons x .nil) ≤
-      2000000 + 38 * (x.1.length + x.2.length) := by
-  rw [reSampC_clampPhase1]
-  simp only [clampPhase1, PqCanonClampIn.needsClamp, Bool.or_self, ite_true]
-  rw [exactX_bind_ret, exactX_compRename _ _ _ _ _
-    (.cons ((clampFixedE _ (.var .zero)).eval (.cons x .nil)) .nil) _
-    (fun v => by cases v with | zero => rfl | succ v => nomatch v),
-    exprExtra_clampPair_eq hw64 x]
-  have h := ck_initCore_exactX_le hw hw64 S b ((clampFixedE _ (.var .zero)).eval (.cons x .nil))
-  omega
-
-/-- **Cap-free `exactX` bound on the `canonAuCkR` init**, linear in the challenger-input length
-(only the `clampPhase1` `pbytesTakeK` normalizer reads the input). -/
-theorem canonAuCk_init_exactX_le_len {w : ℕ} (hw64 : 64 ≤ w) (_hw192 : w ≤ 192)
-    (S : Setup) (b : QueryBudget)
-    (x : (@Ty.prod pqAtomicSig (_root_.ReductionDsl.PB 32) (_root_.ReductionDsl.PB 32)).denote) :
-    exactX (auCkAns w (pos64 hw64)) (pqAuthEMF w) (pqECNatAuthPrimG w (pos64 hw64) authAnsCap)
-        (canonAuCkR S b w (pos64 hw64)).init (.cons x .nil) ≤
-      2000000 + 38 * (x.1.length + x.2.length) := by
-  have hw : 0 < w := by omega
-  rw [canonAuCkR_init_eq_reSamp S b hw]
-  exact ck_init_inner_le hw hw64 S b x
-
-/-- **Closed init bound** for inputs of at most `2^20` bytes per component: `≤ 10^9`. -/
-theorem canonAuCk_init_exactX_le {w : ℕ} (hw64 : 64 ≤ w) (hw192 : w ≤ 192)
-    (S : Setup) (b : QueryBudget)
-    (x : (@Ty.prod pqAtomicSig (_root_.ReductionDsl.PB 32) (_root_.ReductionDsl.PB 32)).denote)
-    (hx : x.1.length ≤ 1048576 ∧ x.2.length ≤ 1048576) :
-    exactX (auCkAns w (pos64 hw64)) (pqAuthEMF w) (pqECNatAuthPrimG w (pos64 hw64) authAnsCap)
-        (canonAuCkR S b w (pos64 hw64)).init (.cons x .nil) ≤ 1000000000 := by
-  have h := canonAuCk_init_exactX_le_len hw64 hw192 S b x
-  omega
 
 end Computational.Proofs.WordRAM.Form1.Pqxdh.AuthCkSimFinClose

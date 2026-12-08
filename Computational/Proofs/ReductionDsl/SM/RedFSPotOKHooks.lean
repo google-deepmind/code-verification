@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import Computational.Proofs.ReductionDsl.SM.RedFS -- proof-setup: allow-public-import
+public import Computational.Proofs.ReductionDsl.SM.PotOKEngine -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Potential
 import Computational.Proofs.ReductionDsl.Notation
 import Computational.Proofs.ReductionDsl.SM.GameCosted
@@ -122,14 +123,14 @@ theorem fsPot_le_one (es : (esTyFS).denote) :
 
 theorem pGet_eval_st_fs {O' : Ops S} {vpT : Ty S} {Γ' : List (Ty S)}
     (st : Expr O' Γ' (.prod vpT vpT)) (p : Expr O' Γ' .bool) (ρ : Env Γ') :
-    (pGet st p).eval ρ = if p.eval ρ then (st.eval ρ).2 else (st.eval ρ).1 := by
-  cases hp : (p.eval ρ : Bool) <;> simp [pGet, Expr.eval, Expr.v0, hp]
+    (pGet st p).eval ρ = if p.eval ρ then (st.eval ρ).2 else (st.eval ρ).1 :=
+  PotOKEngine.pGet_eval_st st p ρ
 
 theorem pSet_eval_st_fs {O' : Ops S} {vpT : Ty S} {Γ' : List (Ty S)}
     (st : Expr O' Γ' (.prod vpT vpT)) (p : Expr O' Γ' .bool) (v : Expr O' Γ' vpT) (ρ : Env Γ') :
     (pSet st p v).eval ρ =
-      if p.eval ρ then ((st.eval ρ).1, v.eval ρ) else (v.eval ρ, (st.eval ρ).2) := by
-  cases hp : (p.eval ρ : Bool) <;> simp [pSet, Expr.eval, Expr.v0, hp]
+      if p.eval ρ then ((st.eval ρ).1, v.eval ρ) else (v.eval ρ, (st.eval ρ).2) :=
+  PotOKEngine.pSet_eval_st st p v ρ
 
 theorem fsVpInv_pGet (tStar : ℕ) (stAB : (vpTyFS).denote × (vpTyFS).denote) (p : Bool)
     (hAB : fsVpInv tStar stAB.1 ∧ fsVpInv tStar stAB.2) :
@@ -159,69 +160,54 @@ theorem fsVpInv_mk_tset (tStar : ℕ)
 
 theorem cLeakE_st_fs {O' : Ops S} {vpT : Ty S} {Γ' : List (Ty S)}
     (s : Expr O' Γ' (cGsTy vpT)) (l : Expr O' Γ' .nat) (ρ : Env Γ') :
-    ((cLeakE s l).eval ρ).1 = (s.eval ρ).1 := by
-  simp [cLeakE, cGsMk, cGsSt, Expr.eval, Expr.v0]
+    ((cLeakE s l).eval ρ).1 = (s.eval ρ).1 :=
+  PotOKEngine.cLeakE_st s l ρ
 
 theorem cEpMgmtE_some_st_fs {O' : Ops S} {vpT : Ty S} {Γ' : List (Ty S)}
     (Δ qep : ℕ) (s : Expr O' Γ' (cGsTy vpT)) (p bad : Expr O' Γ' .bool) (ρ : Env Γ')
     {s₁ : (cGsTy vpT).denote} (h : (cEpMgmtE Δ qep s p bad).eval ρ = some s₁) :
-    s₁.1 = (s.eval ρ).1 := by
-  simp only [cEpMgmtE, letE_eval, pair_eval, ite_eval] at h
-  set v0 : (Ty.prod (cGsTy vpT) (.prod .bool .bool)).denote := (s.eval ρ, p.eval ρ, bad.eval ρ)
-  change (if (sendsInE _ _).eval (Env.cons (t := .prod (cGsTy vpT) (.prod .bool .bool)) v0 ρ)
-    then _ else _) = some s₁ at h
-  split_ifs at h
-  · cases h
-  · simp only [some_eval, Option.some.injEq] at h
-    subst h
-    simp only [cGsMk, cGsSt, Expr.eval, Expr.v0, Env.get_cons_zero]
-    exact cLeakE_st_fs _ _ _
-  · simp only [some_eval, Option.some.injEq] at h; subst h; rfl
-  · cases h
-  · simp only [some_eval, Option.some.injEq] at h; subst h; rfl
+    s₁.1 = (s.eval ρ).1 :=
+  PotOKEngine.cEpMgmtE_some_st Δ qep s p bad ρ h
 
 theorem cDeleteE_st_fs {O' : Ops S} {vpT : Ty S} {Γ' : List (Ty S)}
     (L : ℕ) (s : Expr O' Γ' (cGsTy vpT)) (pos : Expr O' Γ' posTy) (ρ : Env Γ') :
-    ((cDeleteE L s pos).eval ρ).1 = (s.eval ρ).1 := by
-  simp [cDeleteE, cGsMk, cGsSt, Expr.eval, Expr.v0]
+    ((cDeleteE L s pos).eval ρ).1 = (s.eval ρ).1 :=
+  PotOKEngine.cDeleteE_st L s pos ρ
 
 theorem cAcceptE_st_fs {O' : Ops S} {vpT : Ty S} {Γ' : List (Ty S)}
     (L : ℕ) (s : Expr O' Γ' (cGsTy vpT)) (p : Expr O' Γ' .bool)
     (st' : Expr O' Γ' vpT) (pos : Expr O' Γ' posTy) (ρ : Env Γ') :
     ((cAcceptE L s p st' pos).eval ρ).1 =
-      if p.eval ρ then ((s.eval ρ).1.1, st'.eval ρ) else (st'.eval ρ, (s.eval ρ).1.2) := by
-  cases hp : (p.eval ρ : Bool) <;>
-    simp [cAcceptE, cGsMk, cGsSt, pSet_eval_st_fs, cDeleteE_st_fs, Expr.eval, Expr.v0, hp]
+      if p.eval ρ then ((s.eval ρ).1.1, st'.eval ρ) else (st'.eval ρ, (s.eval ρ).1.2) :=
+  PotOKEngine.cAcceptE_st L s p st' pos ρ
 
 theorem cGsSetStP_st_fs {O' : Ops S} {vpT : Ty S} {Γ' : List (Ty S)}
     (s : Expr O' Γ' (cGsTy vpT)) (p : Expr O' Γ' .bool) (st' : Expr O' Γ' vpT) (ρ : Env Γ') :
     ((cGsSetStP s p st').eval ρ).1 =
-      if p.eval ρ then ((s.eval ρ).1.1, st'.eval ρ) else (st'.eval ρ, (s.eval ρ).1.2) := by
-  cases hp : (p.eval ρ : Bool) <;>
-    simp [cGsSetStP, cGsMk, cGsSt, pSet_eval_st_fs, Expr.eval, Expr.v0, hp]
+      if p.eval ρ then ((s.eval ρ).1.1, st'.eval ρ) else (st'.eval ρ, (s.eval ρ).1.2) :=
+  PotOKEngine.cGsSetStP_st s p st' ρ
 
 theorem cGsSetWin_st_fs {O' : Ops S} {vpT : Ty S} {Γ' : List (Ty S)}
     (s : Expr O' Γ' (cGsTy vpT)) (w : Expr O' Γ' .bool) (ρ : Env Γ') :
-    ((cGsSetWin s w).eval ρ).1 = (s.eval ρ).1 := by
-  simp [cGsSetWin, cGsMk, cGsSt, Expr.eval, Expr.v0]
+    ((cGsSetWin s w).eval ρ).1 = (s.eval ρ).1 :=
+  PotOKEngine.cGsSetWin_st s w ρ
 
 theorem cRecordE_st_fs {O' : Ops S} {vpT : Ty S} {Γ' : List (Ty S)}
     (L Δ : ℕ) (s : Expr O' Γ' (cGsTy vpT)) (p : Expr O' Γ' .bool)
     (st' : Expr O' Γ' vpT) (r : Expr O' Γ' cRecTy) (isChall : Expr O' Γ' .bool) (ρ : Env Γ') :
     ((cRecordE L Δ s p st' r isChall).eval ρ).1 =
-      if p.eval ρ then ((s.eval ρ).1.1, st'.eval ρ) else (st'.eval ρ, (s.eval ρ).1.2) := by
-  cases hp : (p.eval ρ : Bool) <;>
-    simp [cRecordE, cGsMk, cGsSt, pSet_eval_st_fs, Expr.eval, Expr.v0, hp]
+      if p.eval ρ then ((s.eval ρ).1.1, st'.eval ρ) else (st'.eval ρ, (s.eval ρ).1.2) :=
+  PotOKEngine.cRecordE_st L Δ s p st' r isChall ρ
 
 theorem cAfterCorrE_st_fs {O' : Ops S} {vpT : Ty S} {Γ' : List (Ty S)}
     (L : ℕ) (s : Expr O' Γ' (cGsTy vpT)) (p : Expr O' Γ' .bool) (ρ : Env Γ') :
-    ((cAfterCorrE L s p).eval ρ).1 = (s.eval ρ).1 := by
-  simp [cAfterCorrE, cGsMk, cGsSt, cLeakE_st_fs, Expr.eval, Expr.v0]
+    ((cAfterCorrE L s p).eval ρ).1 = (s.eval ρ).1 :=
+  PotOKEngine.cAfterCorrE_st L s p ρ
 
 theorem ite_fst_eq_fs {α β : Type} {P_cond : Prop} [Decidable P_cond]
     {g1 g2 : α × β} {x : α} (h1 : g1.1 = x) (h2 : g2.1 = x) :
-    (if P_cond then g1 else g2).1 = x := by
-  by_cases hc : P_cond <;> simp [hc, h1, h2]
+    (if P_cond then g1 else g2).1 = x :=
+  PotOKEngine.ite_fst_eq h1 h2
 
 @[simp] theorem fsHPot_setCache {O' : Ops S} {Γ' : List (Ty S)}
     (hE : Expr O' Γ' hsTy) (cE : Expr O' Γ' _) (ρ : Env Γ') :
@@ -293,32 +279,22 @@ theorem extOfE_none_fst (L j : ℕ) {Γ' : List (Ty S)}
 theorem isQueryBoundP_min_fs {ι' : Type} {spec' : OracleSpec.{0, 0} ι'} {α : Type}
     {P : ι' → Prop} [DecidablePred P] {oa : OracleComp spec' α} {a b : ℕ}
     (ha : oa.IsQueryBoundP P a) (hb : oa.IsQueryBoundP P b) :
-    oa.IsQueryBoundP P (min a b) := by
-  rcases Nat.le_total a b with h | h
-  · rwa [Nat.min_eq_left h]
-  · rwa [Nat.min_eq_right h]
+    oa.IsQueryBoundP P (min a b) :=
+  PotOKEngine.isQueryBoundP_min ha hb
 
 theorem fsIface_fwdU_zero (n : ℕ) :
-    ((II).fwdU n).IsQueryBoundP P_fs 0 := by
-  change OracleComp.IsQueryBoundP
-    (liftM (OracleSpec.query (spec := unifSpec + CryptoGames.FSAEAD.spec SS RS (Header T) M E) (.inl n)))
-    P_fs 0
-  rw [← bind_pure (liftM _), isQueryBoundP_query_bind_iff]
-  exact ⟨Or.inl (by simp [isGameQuery]), fun _ => by simp⟩
+    ((II).fwdU n).IsQueryBoundP P_fs 0 :=
+  PotOKEngine.fwdU_inl_zero (fun _ => by simp [isGameQuery]) n
 
-/-- Invariant-carrying potential predicate for `OracleComp`. -/
-structure PotOKInvFS {ι' : Type} {T' : OracleSpec.{0, 0} ι'} {α : Type}
-    (P : ι' → Prop) [DecidablePred P] (Inv : α → Prop) (B : α → ℕ)
-    (oa : OracleComp T' α) (n : ℕ) : Prop where
-  run : ∀ {β : Type} (k : α → OracleComp T' β),
-    (∀ a, Inv a → (k a).IsQueryBoundP P (B a)) → (oa >>= k).IsQueryBoundP P n
+/-- Invariant-carrying potential predicate for `OracleComp` (alias of `PotOKEngine.PotOKInv`). -/
+abbrev PotOKInvFS := @PotOKEngine.PotOKInv
 
 theorem PotOKInvFS.mono {ι' : Type} {T' : OracleSpec.{0, 0} ι'} {α : Type}
     {P : ι' → Prop} [DecidablePred P] {Inv : α → Prop} {B : α → ℕ}
     {oa : OracleComp T' α} {n₁ n₂ : ℕ}
     (h : PotOKInvFS P Inv B oa n₁) (hn : n₁ ≤ n₂) :
     PotOKInvFS P Inv B oa n₂ :=
-  ⟨fun k hk => (h.run k hk).mono hn⟩
+  PotOKEngine.PotOKInv.mono h hn
 
 theorem PotOKInvFS.bindPot {ι' : Type} {T' : OracleSpec.{0, 0} ι'} {α γ : Type}
     {P : ι' → Prop} [DecidablePred P] {Inv₁ : α → Prop} {Inv₂ : γ → Prop}
@@ -327,18 +303,14 @@ theorem PotOKInvFS.bindPot {ι' : Type} {T' : OracleSpec.{0, 0} ι'} {α γ : Ty
     (h1 : PotOKInvFS P Inv₁ B₁ oa n)
     (h2 : ∀ a, Inv₁ a → PotOKInvFS P Inv₂ B₂ (f a) (B₁ a)) :
     PotOKInvFS P Inv₂ B₂ (oa >>= f) n :=
-  ⟨fun k hk => by
-    rw [bind_assoc]
-    exact h1.run (fun a => f a >>= k) (fun a ha => (h2 a ha).run k hk)⟩
+  PotOKEngine.PotOKInv.bindPot h1 h2
 
 theorem PotOKInvFS.bind' {ι' : Type} {T' : OracleSpec.{0, 0} ι'} {α γ : Type}
     {P : ι' → Prop} [DecidablePred P] {Inv : γ → Prop} {B : γ → ℕ}
     {oa : OracleComp T' α} {f : α → OracleComp T' γ} {m n r : ℕ}
     (hoa : oa.IsQueryBoundP P m) (hf : ∀ a, PotOKInvFS P Inv B (f a) r) (hmn : m + r ≤ n) :
     PotOKInvFS P Inv B (oa >>= f) n :=
-  ⟨fun k hk => by
-    rw [bind_assoc]
-    exact (isQueryBoundP_bind hoa (fun a _ => (hf a).run k hk)).mono hmn⟩
+  PotOKEngine.PotOKInv.bind' hoa hf hmn
 
 theorem potInvFS_ret {S' : Sig} {ι' : Type} {T' : OracleSpec.{0, 0} ι'}
     {O' : Ops S'} {I' : Iface S' T'} {P : ι' → Prop} [DecidablePred P]
@@ -346,7 +318,7 @@ theorem potInvFS_ret {S' : Sig} {ι' : Type} {T' : OracleSpec.{0, 0} ι'}
     {e : Expr O' Γ' τ} {ρ : Env Γ'} {n : ℕ}
     (hInv : Inv (e.eval ρ)) (hB : B (e.eval ρ) ≤ n) :
     PotOKInvFS P Inv B ((Comp.ret (I := I') e).eval ρ) n :=
-  ⟨fun k hk => by simpa [Comp.eval] using (hk (e.eval ρ) hInv).mono hB⟩
+  PotOKEngine.potInv_ret hInv hB
 
 theorem potInvFS_ite {S' : Sig} {ι' : Type} {T' : OracleSpec.{0, 0} ι'}
     {O' : Ops S'} {I' : Iface S' T'} {P : ι' → Prop} [DecidablePred P]
@@ -355,11 +327,7 @@ theorem potInvFS_ite {S' : Sig} {ι' : Type} {T' : OracleSpec.{0, 0} ι'}
     (ht : cond.eval ρ = true → PotOKInvFS P Inv B (t.eval ρ) n)
     (hf : cond.eval ρ = false → PotOKInvFS P Inv B (f.eval ρ) n) :
     PotOKInvFS P Inv B ((Comp.ite cond t f).eval ρ) n :=
-  ⟨fun k hk => by
-    simp only [Comp.eval]
-    cases hc : cond.eval ρ
-    · simp only [Bool.false_eq_true, ↓reduceIte]; exact (hf hc).run k hk
-    · simp only [↓reduceIte]; exact (ht hc).run k hk⟩
+  PotOKEngine.potInv_ite ht hf
 
 theorem potInvFS_caseOpt {S' : Sig} {ι' : Type} {T' : OracleSpec.{0, 0} ι'}
     {O' : Ops S'} {I' : Iface S' T'} {P : ι' → Prop} [DecidablePred P]
@@ -369,11 +337,7 @@ theorem potInvFS_caseOpt {S' : Sig} {ι' : Type} {T' : OracleSpec.{0, 0} ι'}
     (hNone : scrut.eval ρ = none → PotOKInvFS P Inv B (onNone.eval ρ) n)
     (hSome : ∀ v, scrut.eval ρ = some v → PotOKInvFS P Inv B (onSome.eval (.cons v ρ)) n) :
     PotOKInvFS P Inv B ((Comp.caseOpt scrut onNone onSome).eval ρ) n :=
-  ⟨fun k hk => by
-    simp only [Comp.eval]
-    split
-    · next h => exact (hNone h).run k hk
-    · next v h => exact (hSome v h).run k hk⟩
+  PotOKEngine.potInv_caseOpt hNone hSome
 
 theorem potInvFS_caseSum {S' : Sig} {ι' : Type} {T' : OracleSpec.{0, 0} ι'}
     {O' : Ops S'} {I' : Iface S' T'} {P : ι' → Prop} [DecidablePred P]
@@ -383,21 +347,13 @@ theorem potInvFS_caseSum {S' : Sig} {ι' : Type} {T' : OracleSpec.{0, 0} ι'}
     (hInl : ∀ v, scrut.eval ρ = .inl v → PotOKInvFS P Inv B (onInl.eval (.cons v ρ)) n)
     (hInr : ∀ v, scrut.eval ρ = .inr v → PotOKInvFS P Inv B (onInr.eval (.cons v ρ)) n) :
     PotOKInvFS P Inv B ((Comp.caseSum scrut onInl onInr).eval ρ) n :=
-  ⟨fun k hk => by
-    simp only [Comp.eval]
-    split
-    · next v h => exact (hInl v h).run k hk
-    · next v h => exact (hInr v h).run k hk⟩
+  PotOKEngine.potInv_caseSum hInl hInr
 
 theorem potInvFS_comp_const {Γ' : List (Ty S)} {τ : Ty S}
     (c : Comp OO II Γ' τ) (ρ : Env Γ') {B : τ.denote → ℕ} (r n : ℕ)
     (hB : ∀ a, B a ≤ r) (hq : c.queries (fun _ => 1) (fun _ => 0) + r ≤ n) :
     PotOKInvFS P_fs (fun _ => True) B (c.eval ρ) n :=
-  ⟨fun _k hk =>
-    (isQueryBoundP_bind
-      (Comp.queryBound_eval P_fs (fun _ => 1) (fun _ => 0)
-        (fun _ _ _ => Nat.le_refl 1) fsIface_fwdU_zero c ρ)
-      (fun a _ => (hk a trivial).mono (hB a))).mono hq⟩
+  PotOKEngine.potInv_comp_const fsIface_fwdU_zero c ρ r n hB hq
 
 theorem potOKInvFS_simulateQ_handlerImpl_step1
     {S' : Sig} {O' : Ops S'} {ι' : Type} {T' : OracleSpec.{0, 0} ι'} {I' : Iface S' T'}
@@ -412,30 +368,8 @@ theorem potOKInvFS_simulateQ_handlerImpl_step1
     (hq : mx.IsQueryBoundP (isGameQuery (G := G)) qAdv)
     (st : σ.denote) (hInv : Inv st) :
     PotOKInvFS P (fun x : α × σ.denote => Inv x.2) (fun _ : α × σ.denote => 0)
-      ((simulateQ (handlerImpl (C := C) h) mx).run st) (qAdv + B st) := by
-  induction mx using OracleComp.inductionOn generalizing qAdv st with
-  | pure a =>
-    simp only [simulateQ_pure, StateT.run_pure]
-    exact ⟨fun k hk => by simpa using (hk (a, st) hInv).mono (Nat.zero_le (qAdv + B st))⟩
-  | query_bind q k ih =>
-    rw [isQueryBoundP_query_bind_iff] at hq
-    rw [simulateQ_query_bind, StateT.run_bind]
-    rcases q with uq | gq
-    · change PotOKInvFS P _ _
-        ((do let u ← I'.fwdU uq; return (u, st)) >>=
-          fun x => (simulateQ (handlerImpl (C := C) h) (k x.1)).run x.2) (qAdv + B st)
-      rw [bind_assoc]
-      refine PotOKInvFS.bind' (m := 0) (r := qAdv + B st) (hU uq) (fun u => ?_) (by omega)
-      rw [pure_bind]; exact ih u (by simpa [isGameQuery] using hq.2 u) st hInv
-    · have hpos : 0 < qAdv := hq.1.resolve_left (by simp [isGameQuery])
-      obtain ⟨m, rfl⟩ : ∃ m, qAdv = m + 1 := ⟨qAdv - 1, by omega⟩
-      change PotOKInvFS P _ _
-        ((do let p ← h.eval (.cons st (.cons (C.qenc gq) .nil)); return (C.rdec gq p.1, p.2)) >>=
-          fun x => (simulateQ (handlerImpl (C := C) h) (k x.1)).run x.2) ((m + 1) + B st)
-      rw [show (m + 1) + B st = 1 + m + B st by omega, bind_assoc]
-      refine PotOKInvFS.bindPot (hStep m (C.qenc gq) st hInv) (fun p hpInv => ?_)
-      rw [pure_bind]
-      exact ih (C.rdec gq p.1) (by simpa [isGameQuery] using hq.2 (C.rdec gq p.1)) p.2 hpInv
+      ((simulateQ (handlerImpl (C := C) h) mx).run st) (qAdv + B st) :=
+  PotOKEngine.potInv_simulateQ_handlerImpl_step1 Inv B hU h hStep hq st hInv
 
 theorem lookupFC_potOKInv (L : ℕ) {Γ' : List (Ty S)}
     (hE : Expr OO Γ' hsTy) (ikE : Expr OO Γ' (.base .i)) (ρ : Env Γ') (m : ℕ) :

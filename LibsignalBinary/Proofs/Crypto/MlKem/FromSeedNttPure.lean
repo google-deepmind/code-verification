@@ -33,7 +33,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedNttPure
 
-open Carbon (SimdRegs)
+open AtomSep (SimdRegs)
 open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSubBase (poly32Bytes)
 open LibsignalBinary.Proofs.Crypto.MlKem.FromSeedPolyBase (
   vecBinomLayer7 vecStage8h vecStage4 vecStage2 vecBarrett

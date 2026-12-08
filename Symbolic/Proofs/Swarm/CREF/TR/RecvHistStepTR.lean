@@ -39,8 +39,7 @@ namespace G1
 /-- Every available `TRState` on `runTraceMoves r₀ ms` has `Nodup` concretized receiver ratchet keys. -/
 @[expose] def RecvHistInvTR (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (r₀ : ProtocolSetup) (ms : List Move) : Prop :=
-  ∀ st ∈ availableStates r₀ (runTraceMoves r₀ ms),
-    (st.recv.map fun c => gamma interpretation S g c.ratchetKey).Nodup
+  ∀ st ∈ availableStates r₀ (runTraceMoves r₀ ms), (st.recv.map fun c => gamma interpretation S g c.ratchetKey).Nodup
 
 end G1
 
@@ -48,8 +47,7 @@ namespace RecvHistStep
 
 theorem map_senderRatchetKey_of_stateRel
     {interpretation : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {st : TRState} {rec : RecordRec}
-    (hrel : StateRel interpretation S g st rec) :
+    {st : TRState} {rec : RecordRec} (hrel : StateRel interpretation S g st rec) :
     rec.current.receiverChains.map ChainRec.senderRatchetKey =
       (st.recv.map fun c => gamma interpretation S g c.ratchetKey).map serializedKey := by
   have hrc := congrArg (fun sr => sr.receiverChains.map ChainRec.senderRatchetKey) hrel.2
@@ -59,8 +57,7 @@ theorem map_senderRatchetKey_of_stateRel
 
 theorem recvRk_nodup_of_stateRel
     {interpretation : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost}
-    {st : TRState} {rec : RecordRec}
-    (hrel : StateRel interpretation S g st rec)
+    {st : TRState} {rec : RecordRec} (hrel : StateRel interpretation S g st rec)
     (hnd : (rec.current.receiverChains.map ChainRec.senderRatchetKey).Nodup) :
     (st.recv.map fun c => gamma interpretation S g c.ratchetKey).Nodup := by
   rw [map_senderRatchetKey_of_stateRel hrel] at hnd
@@ -70,8 +67,7 @@ theorem recvRk_nodup_of_stateRel
 available in `ms` or equals `newSt` with `Nodup` concretized receiver ratchet keys. -/
 theorem recvHistInvTR_step
     {interpretation : ExternInterpretation} {S : OpaqueSymbolSemantics} {g : Ghost} {r₀ : ProtocolSetup}
-    {ms ms' : List Move} {newSt : TRState}
-    (hhist : Symbolic.Swarm.CREF.TR.G1.RecvHistInvTR interpretation S g r₀ ms)
+    {ms ms' : List Move} {newSt : TRState} (hhist : Symbolic.Swarm.CREF.TR.G1.RecvHistInvTR interpretation S g r₀ ms)
     (havail : ∀ st ∈ availableStates r₀ (runTraceMoves r₀ ms'),
       st ∈ availableStates r₀ (runTraceMoves r₀ ms) ∨ st = newSt)
     (hnew : (newSt.recv.map fun c => gamma interpretation S g c.ratchetKey).Nodup) :

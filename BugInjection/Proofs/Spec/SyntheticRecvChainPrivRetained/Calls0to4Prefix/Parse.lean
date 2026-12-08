@@ -81,12 +81,6 @@ def ev (k : Nat) : RunEvent :=
 theorem rcprTrace_take5 :
     rcprTrace.take 5 = [.run (ev 0), .run (ev 1), .run (ev 2), .run (ev 3), .run (ev 4)] := rfl
 
-theorem rcprTrace_getElem?_eq_ev {k : Nat} (hk : k < 5) :
-    rcprTrace[k]? = some (.run (ev k)) := by
-  match k with
-  | 0 | 1 | 2 | 3 | 4 => rfl
-  | n + 5 => omega
-
 theorem rcprTrace_take_succ {k : Nat} (hk : k < 5) :
     rcprTrace.take (k + 1) = rcprTrace.take k ++ [.run (ev k)] := by
   match k with
@@ -236,21 +230,6 @@ theorem send_coins_ge_64 {s : Nat} (hs : s < 2) :
         hexBytes_ofList, hexBytes_go_length]; decide
   | n + 2 => omega
 
-theorem send_input_len_lt_16 {s : Nat} (hs : s < 2) :
-    (ev (sendCallOf s)).input.length < 16 := by
-  match s with
-  | 0 =>
-    change (ev 1).input.length < 16
-    rw [show (ev 1).input = hexBytes (nfe_str_of_hex (ev 1).input) from rfl,
-        show (nfe_str_of_hex (ev 1).input) = String.ofList (nfe_chars_of_hex (ev 1).input) from rfl,
-        hexBytes_ofList, hexBytes_go_length]; decide
-  | 1 =>
-    change (ev 3).input.length < 16
-    rw [show (ev 3).input = hexBytes (nfe_str_of_hex (ev 3).input) from rfl,
-        show (nfe_str_of_hex (ev 3).input) = String.ofList (nfe_chars_of_hex (ev 3).input) from rfl,
-        hexBytes_ofList, hexBytes_go_length]; decide
-  | n + 2 => omega
-
 private def ev2InFast : HwBytes := hexBytes.go hexDigit (nfe_chars_of_hex (ev 2).input)
 private theorem ev2In_eq : (ev 2).input = ev2InFast := by
   rw [show (ev 2).input = hexBytes (nfe_str_of_hex (ev 2).input) from rfl,
@@ -289,11 +268,6 @@ theorem ev3_runWrapped : runWrapped (ev 3) = false := by
   rw [ev3_party_cmd.2, ev3_to_ev4, ev4In_eq]
   decide +kernel
 
-theorem ev2_runWrapped : runWrapped (ev 2) = true := by
-  unfold runWrapped
-  rw [ev2_party_cmd.2, ev2In_eq]
-  decide +kernel
-
 theorem ev2_input_len_lt : (ev 2).input.length < 4096 := by
   rw [ev2In_eq]; decide +kernel
 
@@ -305,10 +279,6 @@ theorem ev2_coins_ge_32 : 32 ≤ (ev 2).coins.length := by
 
 theorem ev4_coins_ge_32 : 32 ≤ (ev 4).coins.length := by
   rw [ev4Coins_eq]; decide +kernel
-
-theorem ev2_coins_idx :
-    rcprSecretIdx (clamp (((ev 2).coins).take 32)) = some ⟨5, by decide⟩ := by
-  rw [ev2Coins_eq]; decide +kernel
 
 theorem ev4_coins_idx :
     rcprSecretIdx (clamp (((ev 4).coins).take 32)) = some ⟨6, by decide⟩ := by
@@ -358,24 +328,6 @@ theorem ev2_full_fields {p : PreKeyFields} (hp : parsePreKeyWire (ev 2).input = 
     hc.1.1.1.1.1.1.1.2, hc.1.1.1.1.1.1.2, hc.1.1.1.1.1.2, hc.1.1.1.1.2,
     hc.1.1.1.2, hc.1.1.2, hc.1.2, hc.2⟩
 
-theorem not_kyberMismatch_ev2 {r : ProtocolSetup} {p : PreKeyFields}
-    (hfit : rcprCompFitsPinned (rcprI0, rcprHooks0) r)
-    (hp : parsePreKeyWire (ev 2).input = some p) :
-    ¬ KyberMismatch rcprI0 r p := by
-  have hct := (ev2_full_fields hp).2.2.2.2.1
-  have hkyber := hfit.1.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-  rintro ⟨e, ct, ss, helen, hpct, henc, hndec⟩
-  rw [hct] at hpct
-  injection hpct with hkk
-  have hct_eq : ct = rcprSetup.kyberCts.headD [] := by
-    unfold kyberKey at hkk
-    exact (List.cons.inj hkk).2.symm
-  subst hct_eq
-  have hmem : rcprSetup.kyberCts.headD [] ∈ rcprSetup.kyberCts :=
-    List.mem_of_getElem? (rfl : rcprSetup.kyberCts[0]? = _)
-  exact hndec (hkyber _ hmem e ss helen henc)
-
-/-- Parsed specification of a Whisper `.recv` input `e.input` carrying `rcprPubOfIdx pkIdx`. -/
 def WhisperInputSpec (e : RunEvent) (pkIdx : Fin 7) : Prop :=
   runWrapped e = false ∧
   parsePreKeyWire e.input = none ∧

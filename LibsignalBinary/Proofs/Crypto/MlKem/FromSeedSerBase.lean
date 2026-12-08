@@ -36,7 +36,7 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSerBase
 
 open Arm64 (leBytes16 leBytes32)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac SepProp emp Entails Reaches ptsTo ptsTo_append ptsToUninit ptsToUninit_add
   ptsTo_uninit_of_full sepConj_mono_left bupd_frame_r
 )
@@ -261,7 +261,7 @@ theorem ser12Signed_eq_slice {p16 : Poly16} {f : Poly} {B : Int}
     (hb : PolyBounded16 B p16) (hB : B < 3329) (hr : PolyRepresents p16 f)
     (hcanon : ∀ idx < 256, f.getD idx 0 < mlkemQ) {c : Nat} (hc : c < 16) :
     ser12PairBytes (PolyVec128 p16 ⟨2 * c, by omega⟩) (PolyVec128 p16 ⟨2 * c + 1, by omega⟩) =
-      Carbon.Pure.readSlice (byteEncode 12 f) (24 * c) 24 := by
+      AtomSep.Pure.readSlice (byteEncode 12 f) (24 * c) 24 := by
   unfold ser12PairBytes
   dsimp only
   set v0 := PolyVec128 p16 ⟨2 * c, by omega⟩
@@ -297,7 +297,7 @@ theorem ser12Signed_eq_slice {p16 : Poly16} {f : Poly} {B : Int}
       neonSerialize12Bytes u0 u1 := by
     simp [neonSerialize12Bytes, neonSerialize12Half, List.append_assoc]
   rw [hlhs, neonSerialize12Bytes_eq u0 u1]
-  unfold Carbon.Pure.readSlice
+  unfold AtomSep.Pure.readSlice
   rw [show 24 * c = 2 * 12 * c by omega, show (24 : Nat) = 2 * 12 from rfl,
       byteEncode_chunk_slice_eq 12 (by decide) f c hc]
   unfold byteEncodeChunkVec byteEncodeChunk
@@ -361,7 +361,7 @@ theorem merge_ptsTo24_ser12 (dst : BitVec 64)
 @[expose] def ser12OutSlicesFrom (dst : BitVec 64) (bs : List (BitVec 8)) (c : Nat) : Nat → SepProp
   | 0 => emp
   | n + 1 =>
-    ptsTo (dst + BitVec.ofNat 64 (24 * c)) .full (Carbon.Pure.readSlice bs (24 * c) 24) ∗
+    ptsTo (dst + BitVec.ofNat 64 (24 * c)) .full (AtomSep.Pure.readSlice bs (24 * c) 24) ∗
       ser12OutSlicesFrom dst bs (c + 1) n
 
 theorem ptsTo_384_to_ser12OutSlicesFrom (dst : BitVec 64) (bs : List (BitVec 8))
@@ -380,11 +380,11 @@ theorem ptsTo_384_to_ser12OutSlicesFrom (dst : BitVec 64) (bs : List (BitVec 8))
     | succ m ih =>
       dsimp only [ser12OutSlicesFrom]
       have hsplit : bs.drop (24 * c) =
-          Carbon.Pure.readSlice bs (24 * c) 24 ++ bs.drop (24 * (c + 1)) := by
-        unfold Carbon.Pure.readSlice
+          AtomSep.Pure.readSlice bs (24 * c) 24 ++ bs.drop (24 * (c + 1)) := by
+        unfold AtomSep.Pure.readSlice
         rw [show 24 * (c + 1) = 24 * c + 24 by omega, ← List.drop_drop, List.take_append_drop]
-      have hsl_len : (Carbon.Pure.readSlice bs (24 * c) 24).length = 24 := by
-        simp [Carbon.Pure.readSlice, hlen]; omega
+      have hsl_len : (AtomSep.Pure.readSlice bs (24 * c) 24).length = 24 := by
+        simp [AtomSep.Pure.readSlice, hlen]; omega
       have hrem_len : (bs.drop (24 * (c + 1))).length = 24 * m := by
         simp [hlen]; omega
       rw [hsplit, ptsTo_append (by rw [hsl_len, hrem_len]; omega), hsl_len]
@@ -403,8 +403,8 @@ theorem ser12ZeroSlices_init (dst : BitVec 64) :
   ptsTo_384_to_ser12OutSlicesFrom dst _ (List.length_replicate)
 
 theorem ser12ZeroSlice_eq (c : Nat) (hc : c < 16) :
-    Carbon.Pure.readSlice (List.replicate 384 0#8) (24 * c) 24 = List.replicate 24 0#8 := by
-  unfold Carbon.Pure.readSlice
+    AtomSep.Pure.readSlice (List.replicate 384 0#8) (24 * c) 24 = List.replicate 24 0#8 := by
+  unfold AtomSep.Pure.readSlice
   rw [List.drop_replicate, List.take_replicate]
   congr 1
   omega

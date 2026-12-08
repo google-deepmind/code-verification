@@ -28,7 +28,7 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdPerm
 
 open Arm64 (VReg advSimdExpandImm getSimdLane simdLaneSInt simdLaneUInt intToSimdLane evalSimdThreeDiff)
-open Carbon (MachineRegs)
+open AtomSep (MachineRegs)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (
   lane8 lane16 lane32 lane64 pack8x16 pack4x32 pack2x64 pack16x8
   fin8_cases fin4_cases lane16_pack8x16 lane32_pack4x32 ext_lane16 ext_lane32
@@ -110,9 +110,9 @@ private theorem mask16_zext_eq (x : BitVec 128) :
   by_cases hk16 : k < 16 <;> simp [hk16]
 
 theorem evalPure_simdAddv4h (pc : BitVec 64) (rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdAcrossLanes false false 1#2 27#5 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdAcrossLanes false false 1#2 27#5 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd ((simdAddv4h (rb.readVReg128 rn)).zeroExtend 128)) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdAcrossLanesPure?]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdAcrossLanesPure?]
   simp (config := { decide := true }) only [↓reduceIte]
   refine some_writeVReg128_congr ?_
   simp only [Std.Legacy.Range.forIn_eq_forIn_range']
@@ -131,9 +131,9 @@ theorem evalPure_simdAddv4h (pc : BitVec 64) (rn rd : VReg) (rb : MachineRegs) :
   simp only [BitVec.toNat_setWidth, BitVec.toNat_add, BitVec.zeroExtend]; omega
 
 theorem evalPure_simdAddv8h (pc : BitVec 64) (rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdAcrossLanes true false 1#2 27#5 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdAcrossLanes true false 1#2 27#5 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd ((simdAddv8h (rb.readVReg128 rn)).zeroExtend 128)) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdAcrossLanesPure?]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdAcrossLanesPure?]
   simp (config := { decide := true }) only [↓reduceIte]
   refine some_writeVReg128_congr ?_
   simp only [Std.Legacy.Range.forIn_eq_forIn_range']
@@ -160,14 +160,14 @@ theorem evalPure_simdAddv8h (pc : BitVec 64) (rn rd : VReg) (rb : MachineRegs) :
   simp only [BitVec.toNat_setWidth, BitVec.toNat_add, BitVec.zeroExtend]; omega
 
 theorem evalPure_simdExt16b_8 (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdExt true rm 8#4 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdExt true rm 8#4 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdExt16b (rb.readVReg128 rn) (rb.readVReg128 rm) 8)) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdExtPure?]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdExtPure?]
   simp (config := { decide := true }) only [↓reduceIte]
   refine some_writeVReg128_congr ?_
-  apply Carbon.Pure.eq_of_lane8_eq; intro i hi
-  change Carbon.Pure.lane8 (Carbon.Pure.simdExt (rb.readVReg128 rn) (rb.readVReg128 rm) 8) i = _
-  rw [Carbon.Pure.lane8_simdExt _ _ 8 hi, pure_lane8_eq _ ⟨i, hi⟩]
+  apply AtomSep.Pure.eq_of_lane8_eq; intro i hi
+  change AtomSep.Pure.lane8 (AtomSep.Pure.simdExt (rb.readVReg128 rn) (rb.readVReg128 rm) 8) i = _
+  rw [AtomSep.Pure.lane8_simdExt _ _ 8 hi, pure_lane8_eq _ ⟨i, hi⟩]
   simp only [simdExt16b, lane8_pack16x8]
   by_cases hlt : i + 8 < 16
   · simp [hlt, pure_lane8_eq _ ⟨i + 8, hlt⟩]
@@ -177,13 +177,13 @@ theorem evalPure_simdExt16b_8 (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRe
     exact pure_lane8_eq _ ⟨i - 8, h3⟩
 
 theorem evalPure_simdTbl16b (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdTbl true rm 0#2 false rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdTbl true rm 0#2 false rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdTbl16b (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdTblPure?]
-  rw [Carbon.evalSimdTblVal_tbl1]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdTblPure?]
+  rw [AtomSep.evalSimdTblVal_tbl1]
   refine some_writeVReg128_congr ?_
-  apply Carbon.Pure.eq_of_lane8_eq; intro i hi
-  rw [Carbon.Pure.lane8_tbl1 _ _ hi, pure_lane8_eq _ ⟨i, hi⟩, pure_lane8_eq _ ⟨i, hi⟩]
+  apply AtomSep.Pure.eq_of_lane8_eq; intro i hi
+  rw [AtomSep.Pure.lane8_tbl1 _ _ hi, pure_lane8_eq _ ⟨i, hi⟩, pure_lane8_eq _ ⟨i, hi⟩]
   simp only [simdTbl16b, lane8_pack16x8]
   by_cases h16 : (lane8 (rb.readVReg128 rm) ⟨i, hi⟩).toNat < 16
   · simp only [h16, ↓reduceIte, ↓reduceDIte]
@@ -191,14 +191,14 @@ theorem evalPure_simdTbl16b (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs
   · simp [h16]
 
 theorem evalPure_simdTbl2_16b (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdTbl true rm 1#2 false rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdTbl true rm 1#2 false rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd
         (simdTbl2_16b (rb.readVReg128 rn) (rb.readVReg128 (rn + 1#5)) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdTblPure?]
-  rw [Carbon.evalSimdTblVal_tbl2]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdTblPure?]
+  rw [AtomSep.evalSimdTblVal_tbl2]
   refine some_writeVReg128_congr ?_
-  apply Carbon.Pure.eq_of_lane8_eq; intro i hi
-  rw [Carbon.Pure.lane8_tbl2 _ _ _ hi, pure_lane8_eq _ ⟨i, hi⟩, pure_lane8_eq _ ⟨i, hi⟩]
+  apply AtomSep.Pure.eq_of_lane8_eq; intro i hi
+  rw [AtomSep.Pure.lane8_tbl2 _ _ _ hi, pure_lane8_eq _ ⟨i, hi⟩, pure_lane8_eq _ ⟨i, hi⟩]
   dsimp only [simdTbl2_16b]
   rw [lane8_pack16x8, show (1#2 == 0#2) = false from rfl]
   by_cases h16 : (lane8 (rb.readVReg128 rm) ⟨i, hi⟩).toNat < 16
@@ -212,103 +212,103 @@ theorem evalPure_simdTbl2_16b (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRe
 /-! ## 2. Vector Permutes (`TRN1`, `TRN2`, `UZP1`, `UZP2`, `ZIP1`, `ZIP2`) -/
 
 theorem evalPure_simdTrn1_8h (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdPermute true 1#2 rm 2#3 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdPermute true 1#2 rm 2#3 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdTrn1_8h (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdPermutePure?]
-  rw [Carbon.evalSimdPermuteVal_trn1_8h]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdPermutePure?]
+  rw [AtomSep.evalSimdPermuteVal_trn1_8h]
   refine some_writeVReg128_congr ?_; apply ext_lane16; intro i
-  rw [← pure_lane16_eq, Carbon.Pure.lane16_trn1 _ _ i.isLt, lane16_simdTrn1_8h]
+  rw [← pure_lane16_eq, AtomSep.Pure.lane16_trn1 _ _ i.isLt, lane16_simdTrn1_8h]
   induction i using fin8_cases <;> exact pure_lane16_eq _ ⟨_, by decide⟩
 
 theorem evalPure_simdTrn2_8h (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdPermute true 1#2 rm 6#3 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdPermute true 1#2 rm 6#3 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdTrn2_8h (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdPermutePure?]
-  rw [Carbon.evalSimdPermuteVal_trn2_8h]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdPermutePure?]
+  rw [AtomSep.evalSimdPermuteVal_trn2_8h]
   refine some_writeVReg128_congr ?_; apply ext_lane16; intro i
-  rw [← pure_lane16_eq, Carbon.Pure.lane16_trn2 _ _ i.isLt, lane16_simdTrn2_8h]
+  rw [← pure_lane16_eq, AtomSep.Pure.lane16_trn2 _ _ i.isLt, lane16_simdTrn2_8h]
   induction i using fin8_cases <;> exact pure_lane16_eq _ ⟨_, by decide⟩
 
 theorem evalPure_simdTrn1_4s (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdPermute true 2#2 rm 2#3 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdPermute true 2#2 rm 2#3 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdTrn1_4s (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdPermutePure?]
-  rw [Carbon.evalSimdPermuteVal_trn1_4s]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdPermutePure?]
+  rw [AtomSep.evalSimdPermuteVal_trn1_4s]
   refine some_writeVReg128_congr ?_; apply ext_lane32; intro i
-  rw [← pure_lane32_eq, Carbon.Pure.lane32_trn1 _ _ i.isLt, lane32_simdTrn1_4s]
+  rw [← pure_lane32_eq, AtomSep.Pure.lane32_trn1 _ _ i.isLt, lane32_simdTrn1_4s]
   induction i using fin4_cases <;> exact pure_lane32_eq _ ⟨_, by decide⟩
 
 theorem evalPure_simdTrn2_4s (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdPermute true 2#2 rm 6#3 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdPermute true 2#2 rm 6#3 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdTrn2_4s (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdPermutePure?]
-  rw [Carbon.evalSimdPermuteVal_trn2_4s]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdPermutePure?]
+  rw [AtomSep.evalSimdPermuteVal_trn2_4s]
   refine some_writeVReg128_congr ?_; apply ext_lane32; intro i
-  rw [← pure_lane32_eq, Carbon.Pure.lane32_trn2 _ _ i.isLt, lane32_simdTrn2_4s]
+  rw [← pure_lane32_eq, AtomSep.Pure.lane32_trn2 _ _ i.isLt, lane32_simdTrn2_4s]
   induction i using fin4_cases <;> exact pure_lane32_eq _ ⟨_, by decide⟩
 
 theorem evalPure_simdUzp1_8h (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdPermute true 1#2 rm 1#3 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdPermute true 1#2 rm 1#3 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdUzp1_8h (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdPermutePure?]
-  rw [Carbon.evalSimdPermuteVal_uzp1_8h]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdPermutePure?]
+  rw [AtomSep.evalSimdPermuteVal_uzp1_8h]
   refine some_writeVReg128_congr ?_; apply ext_lane16; intro i
-  rw [← pure_lane16_eq, Carbon.Pure.lane16_uzp1 _ _ i.isLt, lane16_simdUzp1_8h]
+  rw [← pure_lane16_eq, AtomSep.Pure.lane16_uzp1 _ _ i.isLt, lane16_simdUzp1_8h]
   induction i using fin8_cases <;> exact pure_lane16_eq _ ⟨_, by decide⟩
 
 theorem evalPure_simdUzp2_8h (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdPermute true 1#2 rm 5#3 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdPermute true 1#2 rm 5#3 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdUzp2_8h (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdPermutePure?]
-  rw [Carbon.evalSimdPermuteVal_uzp2_8h]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdPermutePure?]
+  rw [AtomSep.evalSimdPermuteVal_uzp2_8h]
   refine some_writeVReg128_congr ?_; apply ext_lane16; intro i
-  rw [← pure_lane16_eq, Carbon.Pure.lane16_uzp2 _ _ i.isLt, lane16_simdUzp2_8h]
+  rw [← pure_lane16_eq, AtomSep.Pure.lane16_uzp2 _ _ i.isLt, lane16_simdUzp2_8h]
   induction i using fin8_cases <;> exact pure_lane16_eq _ ⟨_, by decide⟩
 
 theorem evalPure_simdUzp1_4s (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdPermute true 2#2 rm 1#3 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdPermute true 2#2 rm 1#3 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdUzp1_4s (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdPermutePure?]
-  rw [Carbon.evalSimdPermuteVal_uzp1_4s]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdPermutePure?]
+  rw [AtomSep.evalSimdPermuteVal_uzp1_4s]
   refine some_writeVReg128_congr ?_; apply ext_lane32; intro i
-  rw [← pure_lane32_eq, Carbon.Pure.lane32_uzp1 _ _ i.isLt, lane32_simdUzp1_4s]
+  rw [← pure_lane32_eq, AtomSep.Pure.lane32_uzp1 _ _ i.isLt, lane32_simdUzp1_4s]
   induction i using fin4_cases <;> exact pure_lane32_eq _ ⟨_, by decide⟩
 
 theorem evalPure_simdZip1_8h (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdPermute true 1#2 rm 3#3 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdPermute true 1#2 rm 3#3 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdZip1_8h (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdPermutePure?]
-  rw [Carbon.evalSimdPermuteVal_zip1_8h]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdPermutePure?]
+  rw [AtomSep.evalSimdPermuteVal_zip1_8h]
   refine some_writeVReg128_congr ?_; apply ext_lane16; intro i
-  rw [← pure_lane16_eq, Carbon.Pure.lane16_zip1 _ _ i.isLt, lane16_simdZip1_8h]
+  rw [← pure_lane16_eq, AtomSep.Pure.lane16_zip1 _ _ i.isLt, lane16_simdZip1_8h]
   induction i using fin8_cases <;> exact pure_lane16_eq _ ⟨_, by decide⟩
 
 theorem evalPure_simdZip2_8h (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdPermute true 1#2 rm 7#3 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdPermute true 1#2 rm 7#3 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdZip2_8h (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdPermutePure?]
-  rw [Carbon.evalSimdPermuteVal_zip2_8h]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdPermutePure?]
+  rw [AtomSep.evalSimdPermuteVal_zip2_8h]
   refine some_writeVReg128_congr ?_; apply ext_lane16; intro i
-  rw [← pure_lane16_eq, Carbon.Pure.lane16_zip2 _ _ i.isLt, lane16_simdZip2_8h]
+  rw [← pure_lane16_eq, AtomSep.Pure.lane16_zip2 _ _ i.isLt, lane16_simdZip2_8h]
   induction i using fin8_cases <;> exact pure_lane16_eq _ ⟨_, by decide⟩
 
 theorem evalPure_simdZip1_2d (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdPermute true 3#2 rm 3#3 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdPermute true 3#2 rm 3#3 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdZip1_2d (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdPermutePure?]
-  rw [Carbon.evalSimdPermuteVal_zip1_2d]
-  refine some_writeVReg128_congr ?_; apply Carbon.Pure.eq_of_lane64_eq; intro i hi
-  rw [Carbon.Pure.lane64_zip1 _ _ hi, pure_lane64_eq _ ⟨i, hi⟩, lane64_simdZip1_2d]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdPermutePure?]
+  rw [AtomSep.evalSimdPermuteVal_zip1_2d]
+  refine some_writeVReg128_congr ?_; apply AtomSep.Pure.eq_of_lane64_eq; intro i hi
+  rw [AtomSep.Pure.lane64_zip1 _ _ hi, pure_lane64_eq _ ⟨i, hi⟩, lane64_simdZip1_2d]
   rcases i with _ | _ | i <;> try omega
   all_goals exact pure_lane64_eq _ ⟨0, by decide⟩
 
 theorem evalPure_simdZip2_2d (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdPermute true 3#2 rm 7#3 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdPermute true 3#2 rm 7#3 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdZip2_2d (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdPermutePure?]
-  rw [Carbon.evalSimdPermuteVal_zip2_2d]
-  refine some_writeVReg128_congr ?_; apply Carbon.Pure.eq_of_lane64_eq; intro i hi
-  rw [Carbon.Pure.lane64_zip2 _ _ hi, pure_lane64_eq _ ⟨i, hi⟩, lane64_simdZip2_2d]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdPermutePure?]
+  rw [AtomSep.evalSimdPermuteVal_zip2_2d]
+  refine some_writeVReg128_congr ?_; apply AtomSep.Pure.eq_of_lane64_eq; intro i hi
+  rw [AtomSep.Pure.lane64_zip2 _ _ hi, pure_lane64_eq _ ⟨i, hi⟩, lane64_simdZip2_2d]
   rcases i with _ | _ | i <;> try omega
   all_goals exact pure_lane64_eq _ ⟨1, by decide⟩
 
@@ -392,9 +392,9 @@ private theorem getSimdLane16_half (q : Bool) (v : BitVec 128) (i : Fin 4) :
   )
 
 theorem evalPure_simdSmull4s (pc : BitVec 64) (q : Bool) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdThreeDiff q false 1#2 rm 12#4 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdThreeDiff q false 1#2 rm 12#4 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdSmull4s q (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdThreeDiffPure?, evalSimdThreeDiff]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdThreeDiffPure?, evalSimdThreeDiff]
   simp (config := { decide := true }) only [↓reduceIte]
   refine some_writeVReg128_congr ?_; apply ext_lane32; intro i
   rw [show 64 / (8 <<< (1#2 : BitVec 2).toNat) = 4 from rfl,
@@ -417,12 +417,12 @@ theorem evalPure_simdSmull4s (pc : BitVec 64) (q : Bool) (rm rn rd : VReg) (rb :
       BitVec.toInt_signExtend_of_le (by decide), BitVec.toInt_ofInt]
 
 theorem evalPure_simdSmlal4s (pc : BitVec 64) (q : Bool) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdThreeDiff q false 1#2 rm 8#4 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdThreeDiff q false 1#2 rm 8#4 rn rd) rb =
       some (pc + 4#64,
         rb.writeVReg128 rd (simdSmlal4s q (rb.readVReg128 rd) (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
   have hacc_cond : (q && (8#4 == 4#4 || 8#4 == 6#4) || 8#4 == 5#4 || 8#4 == 8#4 || 8#4 == 10#4) = true := by
     cases q <;> decide
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdThreeDiffPure?, evalSimdThreeDiff]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdThreeDiffPure?, evalSimdThreeDiff]
   simp (config := { decide := true }) only [hacc_cond, ↓reduceIte]
   refine some_writeVReg128_congr ?_; apply ext_lane32; intro i
   rw [show 64 / (8 <<< (1#2 : BitVec 2).toNat) = 4 from rfl,
@@ -449,10 +449,10 @@ theorem evalPure_simdSmlal4s (pc : BitVec 64) (q : Bool) (rm rn rd : VReg) (rb :
       BitVec.toInt_signExtend_of_le (by decide), BitVec.toInt_ofInt, Int.add_bmod_bmod]
 
 theorem evalPure_simdUmlal4s (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdThreeDiff false true 1#2 rm 8#4 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdThreeDiff false true 1#2 rm 8#4 rn rd) rb =
       some (pc + 4#64,
         rb.writeVReg128 rd (simdUmlal4s (rb.readVReg128 rd) (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdThreeDiffPure?, evalSimdThreeDiff]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdThreeDiffPure?, evalSimdThreeDiff]
   simp (config := { decide := true }) only [↓reduceIte]
   refine some_writeVReg128_congr ?_; apply ext_lane32; intro i
   rw [show 64 / (8 <<< (1#2 : BitVec 2).toNat) = 4 from rfl,
@@ -544,9 +544,9 @@ private theorem addhn_res64_lane16 (vn vm : BitVec 128) (j : Fin 4) :
   · omega
 
 theorem evalPure_simdAddhn4h (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdThreeDiff false false 1#2 rm 4#4 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdThreeDiff false false 1#2 rm 4#4 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdAddhn4h (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdThreeDiffPure?, evalSimdThreeDiff]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdThreeDiffPure?, evalSimdThreeDiff]
   simp (config := { decide := true }) only [↓reduceIte]
   refine some_writeVReg128_congr ?_
   rw [show List.range (64 / (8 <<< (1#2 : BitVec 2).toNat)) = [0, 1, 2, 3] from rfl]
@@ -579,10 +579,10 @@ theorem evalPure_simdAddhn4h (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineReg
     exact hex0 _
 
 theorem evalPure_simdAddhn2_8h (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdThreeDiff true false 1#2 rm 4#4 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdThreeDiff true false 1#2 rm 4#4 rn rd) rb =
       some (pc + 4#64,
         rb.writeVReg128 rd (simdAddhn2_8h (rb.readVReg128 rd) (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdThreeDiffPure?, evalSimdThreeDiff]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdThreeDiffPure?, evalSimdThreeDiff]
   simp (config := { decide := true }) only [↓reduceIte]
   refine some_writeVReg128_congr ?_
   rw [show List.range (64 / (8 <<< (1#2 : BitVec 2).toNat)) = [0, 1, 2, 3] from rfl]
@@ -656,7 +656,7 @@ theorem evalPure_simdModImm_const (pc : BitVec 64) (op : Bool) (immb : BitVec 3)
     (rn rd : VReg) (rb : MachineRegs) (c128 : BitVec 128)
     (hopc : isModImmConstOpc op opc = true)
     (hc : modImmConst128 op immb opc rn = c128) :
-    Carbon.evalPureInstr? pc (.simdImmShift true op 0#4 immb opc rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdImmShift true op 0#4 immb opc rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd c128) := by
   subst hc
   cases op
@@ -682,7 +682,7 @@ theorem evalPure_simdModImm_bic128 (pc : BitVec 64) (immb : BitVec 3) (opc : Bit
     (rn rd : VReg) (rb : MachineRegs) (c128 : BitVec 128)
     (hopc : isModImmBicOpc opc = true)
     (hc : modImmBicMask128 immb opc rn = c128) :
-    Carbon.evalPureInstr? pc (.simdImmShift true true 0#4 immb opc rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdImmShift true true 0#4 immb opc rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (rb.readVReg128 rd &&& c128)) := by
   have hcases : opc = 2#5 ∨ opc = 6#5 ∨ opc = 10#5 ∨ opc = 14#5 ∨ opc = 18#5 ∨ opc = 22#5 := by
     clear * - hopc; revert opc hopc; decide

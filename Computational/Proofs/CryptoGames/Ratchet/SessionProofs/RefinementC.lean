@@ -12,6 +12,7 @@ module
 public import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.CorrSend -- proof-setup: allow-public-import
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Deliver
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Inject
+import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.EvictedMismatch.Base
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Refinement
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.Refinement.Epoch0Events
 import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Coupling
@@ -99,15 +100,30 @@ theorem simInvCX_run_closeByStateC {α : Type} (P : Params PQ PQC) (Inv : ℕ �
         · exact closeByStateC_chall_step P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt
             hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q m₀ m₁ rc cont x₀ s_R sC s_fig8
             ec winBefore epExp hinv ih'
-        · exact closeByStateC_deliver_step P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt
-            hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q w cont x₀ s_R sC s_fig8 ec
-            winBefore epExp hinv ih'
-        · exact closeByStateC_inject_step P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt
-            hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q w cont x₀ s_R sC s_fig8 ec
-            winBefore epExp hinv ih'
-        · exact closeByStateC_corr_step P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt
-            hinj hdum hz hid lam qep q r hS hq32 δ hδ hr post Q cont x₀ s_R sC s_fig8 ec
-            winBefore epExp hinv ih'
+        · exact closeByStateC_of_closeByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ post
+            (.inl (.inl (.inr (Q, w)))) cont s_R sC s_fig8 false ec winBefore
+            (closeByStateCK_deliver_step P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt
+              hinj hdum hz hid lam qep q r hS hq32 δ hδ hr Q w _ x₀ s_R sC s_fig8 ec
+              winBefore epExp hinv fun ans s_R' sC' s_fig8' fl' ec' winBefore' epExp' hinv' =>
+                closeByPostK_unhalted_of_closeByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
+                  (.inl (.inl (.inr (Q, w)))) cont ans s_R' sC' s_fig8' fl' ec' winBefore'
+                  (ih' ans s_R' sC' s_fig8' fl' ec' winBefore' epExp' hinv'))
+        · exact closeByStateC_of_closeByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ post
+            (.inl (.inr (Q, w))) cont s_R sC s_fig8 false ec winBefore
+            (closeByStateCK_inject_step P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt
+              hinj hdum hz hid lam qep q r hS hq32 δ hδ hr Q w _ x₀ s_R sC s_fig8 ec
+              winBefore epExp hinv fun ans s_R' sC' s_fig8' fl' ec' winBefore' epExp' hinv' =>
+                closeByPostK_unhalted_of_closeByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
+                  (.inl (.inr (Q, w))) cont ans s_R' sC' s_fig8' fl' ec' winBefore'
+                  (ih' ans s_R' sC' s_fig8' fl' ec' winBefore' epExp' hinv'))
+        · exact closeByStateC_of_closeByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ post
+            (.inr Q) cont s_R sC s_fig8 false ec winBefore
+            (closeByStateCK_corr_step P Inv ℓ Dh hDh encPt encT decT idOf hX hdec hD hrt
+              hinj hdum hz hid lam qep q r hS hq32 δ hδ hr Q _ x₀ s_R sC s_fig8 ec
+              winBefore epExp hinv fun ans s_R' sC' s_fig8' fl' ec' winBefore' epExp' hinv' =>
+                closeByPostK_unhalted_of_closeByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
+                  (.inr Q) cont ans s_R' sC' s_fig8' fl' ec' winBefore'
+                  (ih' ans s_R' sC' s_fig8' fl' ec' winBefore' epExp' hinv'))
 
 theorem simCNoneWinEvent_le_auth (P : Params PQ PQC) (ℓ : ℕ) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)

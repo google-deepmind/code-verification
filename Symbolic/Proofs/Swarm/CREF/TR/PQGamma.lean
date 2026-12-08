@@ -36,6 +36,7 @@ import Symbolic.Specifications.Model.EquationalTheory.Spqr
 import Symbolic.Specifications.Model.EquationalTheory.TrWireMsg
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Symbolic.Proofs.SpecLemmas.Model.EquationalTheory.Spqr
+public import Symbolic.Proofs.Swarm.CREF.GammaBridge -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.Sem
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil
@@ -70,6 +71,8 @@ cref_hide_foreign_instances
 set_option autoImplicit false
 
 namespace Symbolic.Swarm.CREF.TR
+
+open DY.Libsignal.Refinement (torsionShift)
 
 cref_open
 open DY.DiffieHellman DY.Signature DY.PQKem DY.SymEnc
@@ -116,17 +119,14 @@ open DY.Libsignal.PQXDH.Refinement (kyberEncapsSymbol)
 @[expose] def pqxdhKdfBytes (F : ByteSpecs.ShaState → HwBytes → ByteSpecs.ShaState)
     (ikm : HwBytes) : HwBytes × HwBytes × HwBytes :=
   let prk := hmacWith F (List.replicate 32 0#8) ikm
-  (hkdfBlock1Bytes F prk pqxdhLabelBytes,
-   hkdfBlock2Bytes F prk pqxdhLabelBytes,
+  (hkdfBlock1Bytes F prk pqxdhLabelBytes, hkdfBlock2Bytes F prk pqxdhLabelBytes,
    hkdfBlock3Bytes F prk pqxdhLabelBytes)
 
-@[expose] def createChainKeyBytes (interpretation : ExternInterpretation)
-    (rk theirPk ourSk : HwBytes) : HwBytes :=
+@[expose] def createChainKeyBytes (interpretation : ExternInterpretation) (rk theirPk ourSk : HwBytes) : HwBytes :=
   let F := sha256CompressFunction interpretation
   hkdfBlock2Bytes F (hmacWith F rk (dhAgreeBytes interpretation ourSk theirPk)) whisperRatchetBytes
 
-@[expose] def chainKeyAtBytes (F : ByteSpecs.ShaState → HwBytes → ByteSpecs.ShaState)
-    (ck : HwBytes) : Nat → HwBytes
+@[expose] def chainKeyAtBytes (F : ByteSpecs.ShaState → HwBytes → ByteSpecs.ShaState) (ck : HwBytes) : Nat → HwBytes
   | 0 => ck
   | n + 1 => chainKeyAtBytes F (hmacWith F ck [0x02#8]) n
 
@@ -137,8 +137,7 @@ open DY.Libsignal.PQXDH.Refinement (kyberEncapsSymbol)
 @[expose] def spqrIdxBytes (idx : UInt32) : HwBytes :=
   ofByteArray ⟨#[idx.toUInt8, (idx >>> 8).toUInt8, (idx >>> 16).toUInt8, (idx >>> 24).toUInt8]⟩
 
-@[expose] def trMacKeyBytes (F : ByteSpecs.ShaState → HwBytes → ByteSpecs.ShaState)
-    (salt seed : HwBytes) : HwBytes :=
+@[expose] def trMacKeyBytes (F : ByteSpecs.ShaState → HwBytes → ByteSpecs.ShaState) (salt seed : HwBytes) : HwBytes :=
   hkdfBlock2Bytes F (hmacWith F salt seed) whisperMessageKeysBytes
 
 @[expose] def computeMacBytes (F : ByteSpecs.ShaState → HwBytes → ByteSpecs.ShaState)
@@ -149,8 +148,7 @@ open DY.Libsignal.PQXDH.Refinement (kyberEncapsSymbol)
     (salt seed : HwBytes) : HwBytes :=
   hkdfBlock1Bytes F (hmacWith F salt seed) whisperMessageKeysBytes
 
-@[expose] def trIvBytes (F : ByteSpecs.ShaState → HwBytes → ByteSpecs.ShaState)
-    (salt seed : HwBytes) : HwBytes :=
+@[expose] def trIvBytes (F : ByteSpecs.ShaState → HwBytes → ByteSpecs.ShaState) (salt seed : HwBytes) : HwBytes :=
   hkdfBlock3Bytes F (hmacWith F salt seed) whisperMessageKeysBytes
 
 /-- Bob's PQXDH handshake keys for pre-key message `p` and representation `x`. -/
@@ -162,10 +160,8 @@ open DY.Libsignal.PQXDH.Refinement (kyberEncapsSymbol)
   let ikBsk := setupSecret r 1
   let spk := setupSecret r 2
   let pqsk := setupSecret r 4
-  let ss := (errToOption (DY.PQKem.kemDecap pqsk x.ct)).getD
-    (DY.PQKem.kemRejKey pqsk x.ct)
-  pure (pqxdhKdf (pqxdhIkm (agree ikA spk) (agree x.ek ikBsk) (agree x.ek spk)
-    (opk.map (agree x.ek ·)) ss))
+  let ss := (errToOption (DY.PQKem.kemDecap pqsk x.ct)).getD (DY.PQKem.kemRejKey pqsk x.ct)
+  pure (pqxdhKdf (pqxdhIkm (agree ikA spk) (agree x.ek ikBsk) (agree x.ek spk) (opk.map (agree x.ek ·)) ss))
 
 /-- Bob's initial receiving chain for `msg` under handshake keys `keys`. -/
 @[expose] def bobChain (r : ProtocolSetup) (keys : HandshakeKeys) (msg : TRSignalMsg) : RecvChain :=
@@ -174,74 +170,24 @@ open DY.Libsignal.PQXDH.Refinement (kyberEncapsSymbol)
 
 /-! ## `SubFunction` Instances and Basic `gamma` Unfolding Lemmas -/
 
-unseal DY.Bytes in
-instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction concretizeLit (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction concretizeConcat (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, concatFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeDhPk interpretation) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeDh interpretation) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeKdf interpretation) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSym interpretation) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, symFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction concretizeTrunc (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, truncFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeVariant interpretation) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeKemPk S) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeKemEncap interpretation) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeKemSS interpretation S) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeSpqrChainKey S) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+section SubFuns
+variable (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
+instance : DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction concretizeLit (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction concretizeConcat (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeDhPk interpretation) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeDh interpretation) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeKdf interpretation) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeSym interpretation) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction concretizeTrunc (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeVariant interpretation) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeKemPk S) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeKemEncap interpretation) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeKemSS interpretation S) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeSpqrChainKey S) (concretizeAll interpretation S g) := inferInstance
+end SubFuns
 
-theorem gamma_rand (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (t n : Nat) :
+theorem gamma_rand (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (t n : Nat) :
     gamma interpretation S g (({timestamp := t, size := n} : DY.Random.Random DY.Bytes).pack) =
       if n = 0 then [] else g.σ t n := by
   unfold gamma gamma'
@@ -252,14 +198,12 @@ theorem gamma_rand (interpretation : ExternInterpretation) (S : OpaqueSymbolSema
 theorem gamma_lit (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (b : ByteArray) :
     gamma interpretation S g (DY.Literal.literalToBytes b) = ofByteArray b := by
   unfold gamma gamma' DY.Literal.literalToBytes
-  show ((({lit := b} : DY.Literal.Literal.SubF DY.Bytes).pack).rec
-    (concretizeAll interpretation S g)).bytes = _
+  show ((({lit := b} : DY.Literal.Literal.SubF DY.Bytes).pack).rec (concretizeAll interpretation S g)).bytes = _
   rw [DY.Bytes.rec_eq concretizeLit (concretizeAll interpretation S g)]; rfl
 
 theorem gamma_concat (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (l r : DY.Bytes) :
-    gamma interpretation S g (DY.Concat.concat l r) =
-      gamma interpretation S g l ++ gamma interpretation S g r := by
+    gamma interpretation S g (DY.Concat.concat l r) = gamma interpretation S g l ++ gamma interpretation S g r := by
   unfold gamma gamma'
   show ((({lhs := l, rhs := r} : DY.Concat.Concat.SubF DY.Bytes).pack).rec
     (concretizeAll interpretation S g)).bytes = _
@@ -268,14 +212,12 @@ theorem gamma_concat (interpretation : ExternInterpretation) (S : OpaqueSymbolSe
 theorem gamma_trunc8 (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (x : DY.Bytes) :
     gamma interpretation S g (DY.Trunc.trunc8 x) = (gamma interpretation S g x).take 8 := by
   unfold gamma gamma'
-  show ((({input := x} : DY.Trunc.Trunc8.SubF DY.Bytes).pack).rec
-    (concretizeAll interpretation S g)).bytes = _
+  show ((({input := x} : DY.Trunc.Trunc8.SubF DY.Bytes).pack).rec (concretizeAll interpretation S g)).bytes = _
   rw [DY.Bytes.rec_eq concretizeTrunc (concretizeAll interpretation S g)]; rfl
 
 theorem gamma_kdfExtract (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (salt ikm : DY.Bytes) :
-    gamma interpretation S g (DY.KdfExtract.kdfExtract salt ikm) =
-      hmacWith (sha256CompressFunction interpretation)
+    gamma interpretation S g (DY.KdfExtract.kdfExtract salt ikm) = hmacWith (sha256CompressFunction interpretation)
         (gamma interpretation S g salt) (gamma interpretation S g ikm) := by
   unfold gamma gamma'
   show ((({salt, ikm} : DY.KdfExtract.KdfExtract.SubF DY.Bytes).pack).rec
@@ -306,8 +248,7 @@ theorem gamma_dh_raw (interpretation : ExternInterpretation) (S : OpaqueSymbolSe
 
 theorem gamma_dh (interpretation : ExternInterpretation)
     (hEq : ExternCryptoLawsHold interpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (pk sk : DY.Bytes) :
-    gamma interpretation S g (DY.DiffieHellman.dh pk sk) =
-      (interpretation x25519AgreementSymbol
+    gamma interpretation S g (DY.DiffieHellman.dh pk sk) = (interpretation x25519AgreementSymbol
         [clamp (gamma interpretation S g sk), gamma interpretation S g pk]).getD [] := by
   have hv := DY.Bytes.pack_view? DY.DiffieHellman.DhPk.SubF pk
   simp only [DY.DiffieHellman.dh, DY.DiffieHellman.CanDH.dh]
@@ -321,8 +262,7 @@ theorem gamma_dh (interpretation : ExternInterpretation)
           [clamp (gamma interpretation S g sk2), gamma interpretation S g (dhPk sk)]).getD [] =
         (interpretation x25519AgreementSymbol
           [clamp (gamma interpretation S g sk), gamma interpretation S g (dhPk sk2)]).getD []
-      rw [gamma_dhPk, gamma_dhPk,
-        hEq.x25519_agreement_commutes (clamp (gamma interpretation S g sk2))
+      rw [gamma_dhPk, gamma_dhPk, hEq.x25519_agreement_commutes (clamp (gamma interpretation S g sk2))
           (clamp (gamma interpretation S g sk))]
   · rw [gamma_dh_raw]
 
@@ -334,8 +274,7 @@ theorem gamma_kemEncap_fst (interpretation : ExternInterpretation) (S : OpaqueSy
           [gamma interpretation S g pk, gamma interpretation S g e]).getD []).take 1568
       else [] := by
   unfold gamma gamma'
-  show ((({pk, entropy := e} : DY.PQKem.Encap.SubF DY.Bytes).pack).rec
-    (concretizeAll interpretation S g)).bytes = _
+  show ((({pk, entropy := e} : DY.PQKem.Encap.SubF DY.Bytes).pack).rec (concretizeAll interpretation S g)).bytes = _
   exact Symbolic.Swarm.CREF.Stage1Kyber.gamma_kemEncap_fst interpretation S g pk e
 
 theorem gamma_kemEncap_snd (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
@@ -352,9 +291,7 @@ theorem gamma_kemEncap_snd (interpretation : ExternInterpretation) (S : OpaqueSy
 
 theorem gamma_spqrChainKey (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (k p i : DY.Bytes) :
-    gamma interpretation S g (DY.Spqr.spqrChainKey k p i) =
-      spqrKeyBytes
-        (S.chainKey (gamma interpretation S g k)
+    gamma interpretation S g (DY.Spqr.spqrChainKey k p i) = spqrKeyBytes (S.chainKey (gamma interpretation S g k)
           (gamma interpretation S g p) (gamma interpretation S g i)) := by
   unfold gamma gamma'
   show ((({authKey := k, params := p, idx := i} : DY.Spqr.ChainKey.SubF DY.Bytes).pack).rec
@@ -378,14 +315,12 @@ theorem gamma_serializedIk (interpretation : ExternInterpretation) (S : OpaqueSy
 
 /-! ## Setup Trace, `setupSecret`, and `setupPublic` Under `gamma` -/
 
-theorem setupRandomsAt_eq (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    setupRandomsAt r =
+theorem setupRandomsAt_eq (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) : setupRandomsAt r =
       [(0, 32), (5, 32), (10, 32), (11, 64), (16, 64), (17, 64)] ++
         (if r.withOpk then [(22, 32)] else []) :=
   Symbolic.Swarm.CREF.b1_setupRandomsAt_eq r hNe
 
-theorem secretBytes_eq (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    secretBytes r 0 = r.fresh 0 32 ∧
+theorem secretBytes_eq (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) : secretBytes r 0 = r.fresh 0 32 ∧
     secretBytes r 1 = r.fresh 5 32 ∧
     secretBytes r 2 = r.fresh 10 32 ∧
     secretBytes r 4 = r.fresh 16 64 ∧
@@ -397,8 +332,7 @@ theorem secretBytes_eq (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
   · rw [secretBytes, setupRandomsAt_eq r hNe]; cases r.withOpk <;> rfl
   · rw [secretBytes, setupRandomsAt_eq r hNe, hopk]; rfl
 
-theorem setupSecret_eq (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
-    setupSecret r 0 = randTerm 0 32 ∧
+theorem setupSecret_eq (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) : setupSecret r 0 = randTerm 0 32 ∧
     setupSecret r 1 = randTerm 5 32 ∧
     setupSecret r 2 = randTerm 10 32 ∧
     setupSecret r 4 = randTerm 16 64 ∧
@@ -417,38 +351,25 @@ theorem setupPublic_eq (r : ProtocolSetup) (hNe : r.alice ≠ r.bob) :
   obtain ⟨hs0, hs1, _, hs4, -⟩ := setupSecret_eq r hNe
   rw [hs0, hs1, hs4]
   have hlen4 : (setupTr4 r.alice r.bob).length = 22 := by
-    simp only [setupTr4, setupTr3, setupTr2, setupTr1,
-      DY.Trace.append_eq_1,
-      DY.Trace.length_eq_1,
+    simp only [setupTr4, setupTr3, setupTr2, setupTr1, DY.Trace.append_eq_1, DY.Trace.length_eq_1,
       DY.Trace.length_eq_2]
   have hlen5 : (setupTr5 r.alice r.bob).length = 26 := by
-    simp only [setupTr5, setupTr4, setupTr3, setupTr2, setupTr1,
-      DY.Trace.append_eq_1,
-      DY.Trace.length_eq_1,
+    simp only [setupTr5, setupTr4, setupTr3, setupTr2, setupTr1, DY.Trace.append_eq_1, DY.Trace.length_eq_1,
       DY.Trace.length_eq_2]
-  have hr22 : List.range' 0 (22 - 0) =
-      [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21] := rfl
-  have hr26 : List.range' 0 (26 - 0) =
-      [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25] := rfl
+  have hr22 : List.range' 0 (22 - 0) = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21] := rfl
+  have hr26 : List.range' 0 (26 - 0) = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25] := rfl
   refine ⟨?_, ?_, ?_⟩ <;>
   · rw [setupPublic, setupSent, setupTrace_eq r hNe]
     cases r.withOpk
-    · simp only [Bool.false_eq_true, ↓reduceIte, newIndices,
-        DY.Trace.length_eq_1, hlen4, hr22,
+    · simp only [Bool.false_eq_true, ↓reduceIte, newIndices, DY.Trace.length_eq_1, hlen4, hr22,
         List.filterMap_cons, List.filterMap_nil]
-      simp [DY.Trace.getMessageSentAt_eq_1,
-        setupTr4, setupTr3, setupTr2, setupTr1,
-        DY.Trace.append_eq_1,
+      simp [DY.Trace.getMessageSentAt_eq_1, setupTr4, setupTr3, setupTr2, setupTr1, DY.Trace.append_eq_1,
         DY.Trace.at?, DY.Trace.at_eq_2,
         DY.Trace.length_eq_1,
         DY.Trace.length_eq_2]
       rfl
-    · simp only [↓reduceIte, newIndices,
-        DY.Trace.length_eq_1, hlen5, hr26,
-        List.filterMap_cons, List.filterMap_nil]
-      simp [DY.Trace.getMessageSentAt_eq_1,
-        setupTr5, setupTr4, setupTr3, setupTr2, setupTr1,
-        DY.Trace.append_eq_1,
+    · simp only [↓reduceIte, newIndices, DY.Trace.length_eq_1, hlen5, hr26, List.filterMap_cons, List.filterMap_nil]
+      simp [DY.Trace.getMessageSentAt_eq_1, setupTr5, setupTr4, setupTr3, setupTr2, setupTr1, DY.Trace.append_eq_1,
         DY.Trace.at?, DY.Trace.at_eq_2,
         DY.Trace.length_eq_1,
         DY.Trace.length_eq_2]
@@ -498,8 +419,7 @@ theorem gamma_setupPublic_0_2_6 (interpretation : ExternInterpretation) (r : Pro
 
 /-! ## Symmetric Encryption, HMAC, and Message-Key Concretization -/
 
-theorem length_flatMap_toBEBytes_is5 :
-    ∀ l : List (BitVec 32), (l.flatMap (toBEBytes 4)).length = 4 * l.length
+theorem length_flatMap_toBEBytes_is5 : ∀ l : List (BitVec 32), (l.flatMap (toBEBytes 4)).length = 4 * l.length
   | [] => rfl
   | _ :: xs => by
     simp [List.flatMap_cons, toBEBytes, length_flatMap_toBEBytes_is5 xs]
@@ -535,23 +455,20 @@ theorem gamma_whisperMessageKeys (interpretation : ExternInterpretation) (S : Op
 
 theorem gamma_hkdfBlock1 (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (prk info : DY.Bytes) :
-    gamma interpretation S g (hkdfBlock1 prk info) =
-      hkdfBlock1Bytes (sha256CompressFunction interpretation)
+    gamma interpretation S g (hkdfBlock1 prk info) = hkdfBlock1Bytes (sha256CompressFunction interpretation)
         (gamma interpretation S g prk) (gamma interpretation S g info) := by
   unfold hkdfBlock1 hkdfBlock1Bytes; rw [gamma_hmac, gamma_concat, gamma_litByte]; rfl
 
 theorem gamma_hkdfBlock2 (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (prk info : DY.Bytes) :
-    gamma interpretation S g (hkdfBlock2 prk info) =
-      hkdfBlock2Bytes (sha256CompressFunction interpretation)
+    gamma interpretation S g (hkdfBlock2 prk info) = hkdfBlock2Bytes (sha256CompressFunction interpretation)
         (gamma interpretation S g prk) (gamma interpretation S g info) := by
   unfold hkdfBlock2 hkdfBlock2Bytes
   rw [gamma_hmac, gamma_concat, gamma_hkdfBlock1, gamma_concat, gamma_litByte]; rfl
 
 theorem gamma_hkdfBlock3 (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (prk info : DY.Bytes) :
-    gamma interpretation S g (hkdfBlock3 prk info) =
-      hkdfBlock3Bytes (sha256CompressFunction interpretation)
+    gamma interpretation S g (hkdfBlock3 prk info) = hkdfBlock3Bytes (sha256CompressFunction interpretation)
         (gamma interpretation S g prk) (gamma interpretation S g info) := by
   unfold hkdfBlock3 hkdfBlock3Bytes
   rw [gamma_hmac, gamma_concat, gamma_hkdfBlock2, gamma_concat, gamma_litByte]; rfl
@@ -607,8 +524,7 @@ theorem p25519_lt : p25519 < 2 ^ 255 := by unfold p25519; omega
 theorem p25519_pos : 0 < p25519 := by unfold p25519; omega
 theorem uOf_lt (b : HwBytes) : x25519UCoord b < p25519 := Nat.mod_lt _ p25519_pos
 
-theorem uOf_leBytes (w : Nat) (hw : w < 2 ^ 256) :
-    x25519UCoord (leBytes 32 w) = w % 2 ^ 255 % p25519 := by
+theorem uOf_leBytes (w : Nat) (hw : w < 2 ^ 256) : x25519UCoord (leBytes 32 w) = w % 2 ^ 255 % p25519 := by
   unfold x25519UCoord DY.X25519.uCoord
   have hpow : w < 256 ^ 32 := by omega
   rw [leValue_leBytes, Nat.mod_eq_of_lt hpow]
@@ -635,8 +551,7 @@ theorem variantBytes_spec (b : HwBytes) (hb : b.length = 32) (v : Fin 4) :
 
 theorem gamma_agree (interpretation : ExternInterpretation)
     (hEq : ExternCryptoLawsHold interpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (pk sk : DY.Bytes) :
-    gamma interpretation S g (agree pk sk) =
-      (interpretation x25519AgreementSymbol
+    gamma interpretation S g (agree pk sk) = (interpretation x25519AgreementSymbol
         [clamp (gamma interpretation S g sk), gamma interpretation S g pk]).getD [] := by
   unfold agree
   rw [gamma_dh interpretation hEq]
@@ -648,16 +563,14 @@ theorem gamma_agree (interpretation : ExternInterpretation)
     have hpack : v.pack = pk := by
       have hp := DY.Bytes.pack_view? DY.X25519.Variant.SubF pk
       simpa [hview] using hp
-    have hgamma_pk : gamma interpretation S g pk =
-        variantBytes (DY.Libsignal.Refinement.torsionShift interpretation
+    have hgamma_pk : gamma interpretation S g pk = variantBytes (torsionShift interpretation
           (gamma interpretation S g v.key) v.torsion) v.variation := by
       rw [← hpack]; unfold gamma gamma'
       rw [DY.Bytes.rec_eq (concretizeVariant interpretation) (concretizeAll interpretation S g)]; rfl
     rw [hgamma_pk]
-    have htl : (DY.Libsignal.Refinement.torsionShift interpretation
-        (gamma interpretation S g v.key) v.torsion).length =
+    have htl : (torsionShift interpretation (gamma interpretation S g v.key) v.torsion).length =
           (gamma interpretation S g v.key).length := by
-      unfold DY.Libsignal.Refinement.torsionShift
+      unfold torsionShift
       split
       · rfl
       · rename_i h
@@ -673,16 +586,13 @@ theorem gamma_agree (interpretation : ExternInterpretation)
       have hspec := variantBytes_spec _ hlen' v.variation
       rw [← hEq.x25519_agreement_torsion_invariant (clamp (gamma interpretation S g sk))
           (gamma interpretation S g v.key) v.torsion,
-        hEq.x25519_agreement_reads_u_coordinate
-          (clamp (gamma interpretation S g sk))
-          (DY.Libsignal.Refinement.torsionShift interpretation
+        hEq.x25519_agreement_reads_u_coordinate (clamp (gamma interpretation S g sk)) (torsionShift interpretation
             (gamma interpretation S g v.key) v.torsion)
-          (variantBytes (DY.Libsignal.Refinement.torsionShift interpretation
-            (gamma interpretation S g v.key) v.torsion) v.variation)
+          (variantBytes (torsionShift interpretation (gamma interpretation S g v.key) v.torsion) v.variation)
           hlen' hspec.1 hspec.2.symm]
-    · have hts : DY.Libsignal.Refinement.torsionShift interpretation
+    · have hts : torsionShift interpretation
           (gamma interpretation S g v.key) v.torsion = gamma interpretation S g v.key := by
-        unfold DY.Libsignal.Refinement.torsionShift; simp [hlen]
+        unfold torsionShift; simp [hlen]
       rw [hts]
       unfold variantBytes
       simp [hlen]
@@ -713,12 +623,10 @@ theorem gamma_pqxdhKdf (interpretation : ExternInterpretation) (S : OpaqueSymbol
 theorem gamma_createChain_snd (interpretation : ExternInterpretation)
     (hEq : ExternCryptoLawsHold interpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (rk theirPk ourSk : DY.Bytes) :
-    gamma interpretation S g (createChain rk theirPk ourSk).2 =
-      createChainKeyBytes interpretation
+    gamma interpretation S g (createChain rk theirPk ourSk).2 = createChainKeyBytes interpretation
         (gamma interpretation S g rk) (gamma interpretation S g theirPk)
         (gamma interpretation S g ourSk) := by
-  have hcc : (createChain rk theirPk ourSk).2 =
-      hkdfBlock2 (DY.Libsignal.TripleRatchet.hmac rk (agree theirPk ourSk))
+  have hcc : (createChain rk theirPk ourSk).2 = hkdfBlock2 (DY.Libsignal.TripleRatchet.hmac rk (agree theirPk ourSk))
         (DY.Libsignal.TripleRatchet.lit "WhisperRatchet") := rfl
   rw [hcc, gamma_hkdfBlock2, gamma_hmac, gamma_agree interpretation hEq, gamma_whisperRatchet]; rfl
 
@@ -744,8 +652,7 @@ theorem gamma_chainKeyAt (interpretation : ExternInterpretation) (S : OpaqueSymb
 
 theorem consumeMessageKey_index_zero (rk ck : DY.Bytes) (counter : UInt32)
     (hle : counter.toNat ≤ maxForwardJumps) (rIdx : Nat := 0) :
-    ∃ c' : RecvChain,
-      consumeMessageKey { ratchetKey := rk, chainKey := ck, index := 0, rIdx := rIdx } counter =
+    ∃ c' : RecvChain, consumeMessageKey { ratchetKey := rk, chainKey := ck, index := 0, rIdx := rIdx } counter =
         some ((kdfCk (chainKeyAt ck counter.toNat)).2, c') := by
   unfold consumeMessageKey
   have h1 : ¬ (counter < (0 : UInt32)) := fun hlt => Nat.not_lt_zero counter.toNat hlt
@@ -775,8 +682,7 @@ theorem gamma_spqrParams_a2b (interpretation : ExternInterpretation) (S : Opaque
     gamma interpretation S g (DY.Spqr.encodeSpqrDirectionParams .a2b) = [0#8] := by
   unfold DY.Spqr.encodeSpqrDirectionParams; rw [gamma_lit]; decide
 
-theorem gamma_spqrIdx (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (idx : UInt32) :
+theorem gamma_spqrIdx (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (idx : UInt32) :
     gamma interpretation S g (DY.Spqr.encodeSpqrIndexTerm idx) = spqrIdxBytes idx := by
   unfold DY.Spqr.encodeSpqrIndexTerm spqrIdxBytes; rw [gamma_lit]
 
@@ -787,11 +693,9 @@ theorem gamma_spqrIdx (interpretation : ExternInterpretation) (S : OpaqueSymbolS
 theorem spqrRecv_init_b2a_of_gamma_ne_nil (interpretation : ExternInterpretation)
     (S : OpaqueSymbolSemantics) (g : Ghost) (pqr pq : DY.Bytes) (idx : UInt32)
     (hne : gamma interpretation S g pq ≠ []) :
-    ∃ st' salt : DY.Bytes,
-      DY.Spqr.spqrRecv (DY.Spqr.spqrInit pqr (DY.Spqr.encodeSpqrDirectionParams .b2a)) pq idx =
+    ∃ st' salt : DY.Bytes, DY.Spqr.spqrRecv (DY.Spqr.spqrInit pqr (DY.Spqr.encodeSpqrDirectionParams .b2a)) pq idx =
         some (st', salt) ∧
-      gamma interpretation S g salt =
-        spqrSaltBytes S (gamma interpretation S g pqr) idx := by
+      gamma interpretation S g salt = spqrSaltBytes S (gamma interpretation S g pqr) idx := by
   have hempty := spqrEmptyMsg_false_of_gamma_ne_nil interpretation S g pq hne
   refine ⟨({st := DY.Spqr.spqrInit pqr (DY.Spqr.encodeSpqrDirectionParams .b2a), msg := pq} :
       DY.Spqr.RecvState.SubF DY.Bytes).pack,
@@ -805,10 +709,8 @@ theorem spqrRecv_init_b2a_of_gamma_ne_nil (interpretation : ExternInterpretation
 
 /-! ## KEM Decapsulation Without Implicit Rejection or Mismatch -/
 
-theorem kemDecap_eq_some_iff (sk cipher ss : DY.Bytes) :
-    errToOption (DY.PQKem.kemDecap sk cipher) = some ss →
-    ∃ e : DY.Bytes,
-      cipher = (DY.PQKem.kemEncap (DY.PQKem.kemPk sk) e).1 ∧
+theorem kemDecap_eq_some_iff (sk cipher ss : DY.Bytes) : errToOption (DY.PQKem.kemDecap sk cipher) = some ss →
+    ∃ e : DY.Bytes, cipher = (DY.PQKem.kemEncap (DY.PQKem.kemPk sk) e).1 ∧
       ss = (DY.PQKem.kemEncap (DY.PQKem.kemPk sk) e).2 := by
   intro h
   simp only [errToOption, DY.PQKem.kemDecap, DY.PQKem.CanPQKem.kemDecap] at h
@@ -843,12 +745,9 @@ theorem gamma_bobKemShare_of_preKey
     (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (p : PreKeyFields) (x : PreKeyRep) (ct_wire : HwBytes)
     (hCompat : GhostAndSemMatchSetup interpretation r S g) (hNe : r.alice ≠ r.bob)
-    (hnk : ¬ KyberMismatchOn interpretation r S g p x)
-    (hct_p : p.kyberCiphertext = some (kyberKey ct_wire))
-    (hct_len : ct_wire.length = 1568)
-    (hct_x : gamma interpretation S g x.ct = ct_wire) :
-    gamma interpretation S g
-      ((errToOption (DY.PQKem.kemDecap (setupSecret r 4) x.ct)).getD
+    (hnk : ¬ KyberMismatchOn interpretation r S g p x) (hct_p : p.kyberCiphertext = some (kyberKey ct_wire))
+    (hct_len : ct_wire.length = 1568) (hct_x : gamma interpretation S g x.ct = ct_wire) :
+    gamma interpretation S g ((errToOption (DY.PQKem.kemDecap (setupSecret r 4) x.ct)).getD
         (DY.PQKem.kemRejKey (setupSecret r 4) x.ct)) =
       (kyberDecapsBytes interpretation r ct_wire).getD [] := by
   have h := Symbolic.Swarm.CREF.Stage1Kyber.gamma_bobKemShare
@@ -859,16 +758,12 @@ theorem gamma_kemSS_of_not_implicitReject
     (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
     (p : PreKeyFields) (x : PreKeyRep) (ct_wire : HwBytes)
     (hCompat : GhostAndSemMatchSetup interpretation r S g) (hNe : r.alice ≠ r.bob)
-    (hnk : ¬ KyberMismatchOn interpretation r S g p x)
-    (hct_p : p.kyberCiphertext = some (kyberKey ct_wire))
-    (hct_len : ct_wire.length = 1568)
-    (hct_x : gamma interpretation S g x.ct = ct_wire) :
-    ∃ ss : DY.Bytes,
-      (errToOption (DY.PQKem.kemDecap (setupSecret r 4) x.ct)).getD
+    (hnk : ¬ KyberMismatchOn interpretation r S g p x) (hct_p : p.kyberCiphertext = some (kyberKey ct_wire))
+    (hct_len : ct_wire.length = 1568) (hct_x : gamma interpretation S g x.ct = ct_wire) :
+    ∃ ss : DY.Bytes, (errToOption (DY.PQKem.kemDecap (setupSecret r 4) x.ct)).getD
         (DY.PQKem.kemRejKey (setupSecret r 4) x.ct) = ss ∧
       gamma interpretation S g ss = (kyberDecapsBytes interpretation r ct_wire).getD [] :=
-  ⟨_, rfl, gamma_bobKemShare_of_preKey interpretation r S g p x ct_wire
-    hCompat hNe hnk hct_p hct_len hct_x⟩
+  ⟨_, rfl, gamma_bobKemShare_of_preKey interpretation r S g p x ct_wire hCompat hNe hnk hct_p hct_len hct_x⟩
 
 /-! ## Bob Pre-Key Salt, Seed, and MAC Soundness -/
 
@@ -913,8 +808,7 @@ theorem gamma_kemSS_of_not_implicitReject
 
 /-- Bob's SPQR salt and message seed for the representation `x` of the pre-key message `p`
 over composed types (`bobKeys`, `parseTrSignalMsg`, `bobChain`). -/
-@[expose] def bobSaltSeed (r : ProtocolSetup) (p : PreKeyFields) (x : PreKeyRep) :
-    Option (DY.Bytes × DY.Bytes) := do
+@[expose] def bobSaltSeed (r : ProtocolSetup) (p : PreKeyFields) (x : PreKeyRep) : Option (DY.Bytes × DY.Bytes) := do
   let keys ← bobKeys r p x
   let msg ← parseTrSignalMsg x.msg
   let c := bobChain r keys msg
@@ -931,13 +825,11 @@ over composed types (`bobKeys`, `parseTrSignalMsg`, `bobChain`). -/
   let (seed, _) ← consumeMessageKey c msg.counter
   let (_, salt) ← DY.Spqr.spqrRecv (DY.Spqr.spqrInit keys.pqr spqrB2A) msg.pqRatchet (preKeySpqrIndex p)
   let mk := trMsgKeys salt seed
-  pure (computeMac mk.macKey (serializedIk (setupPublic r 0)) (serializedIk (setupPublic r 2))
-    msg.wire)
+  pure (computeMac mk.macKey (serializedIk (setupPublic r 0)) (serializedIk (setupPublic r 2)) msg.wire)
 
 theorem rep_ek_ct_gamma (interpretation : ExternInterpretation) (r : ProtocolSetup)
     (S : OpaqueSymbolSemantics) (g : Ghost) (ms' : List Move) (b : HwBytes) (p : PreKeyFields) (ct_wire : HwBytes)
-    (x : PreKeyRep) (hp : parsePreKeyWire b = some p)
-    (hct_p : p.kyberCiphertext = some (kyberKey ct_wire))
+    (x : PreKeyRep) (hp : parsePreKeyWire b = some p) (hct_p : p.kyberCiphertext = some (kyberKey ct_wire))
     (hx : x ∈ preKeyRepresentations interpretation r S g ms' b) :
     gamma interpretation S g x.ek = ekBytes p ∧
     gamma interpretation S g x.ct = ct_wire ∧
@@ -963,34 +855,27 @@ theorem bobSaltSeed_gamma (interpretation : ExternInterpretation)
     (hEq : ExternCryptoLawsHold interpretation) (r : ProtocolSetup) (hwf : ProtocolSetupWF r)
     (S : OpaqueSymbolSemantics) (g : Ghost)
     (hCompat : GhostAndSemMatchSetup interpretation r S g) (used : Bool) (b : HwBytes) (p : PreKeyFields)
-    (hp : parsePreKeyWire b = some p)
-    (ct_wire : HwBytes) (hct_p : p.kyberCiphertext = some (kyberKey ct_wire))
+    (hp : parsePreKeyWire b = some p) (ct_wire : HwBytes) (hct_p : p.kyberCiphertext = some (kyberKey ct_wire))
     (hct_len : ct_wire.length = 1568)
     (hopk : p.preKeyId = none ∨ (r.withOpk = true ∧ used = false ∧ p.preKeyId = some r.opkId))
     (hctr : p.inner.counter.toNat ≤ maxForwardJumps) (hpqne : p.inner.pqRatchet ≠ [])
-    (ms' : List Move) (x : PreKeyRep)
-    (hnk : ¬ KyberMismatchOn interpretation r S g p x)
-    (hx : x ∈ preKeyRepresentations interpretation r S g ms' b)
-    (msg : TRSignalMsg) (salt seed : DY.Bytes)
-    (hparse0 : parseTrSignalMsg x.msg = some msg)
-    (hss : bobSaltSeed r p x = some (salt, seed)) :
+    (ms' : List Move) (x : PreKeyRep) (hnk : ¬ KyberMismatchOn interpretation r S g p x)
+    (hx : x ∈ preKeyRepresentations interpretation r S g ms' b) (msg : TRSignalMsg) (salt seed : DY.Bytes)
+    (hparse0 : parseTrSignalMsg x.msg = some msg) (hss : bobSaltSeed r p x = some (salt, seed)) :
     gamma interpretation S g salt = (bobSaltSeedBytes interpretation r S p ct_wire).1 ∧
     gamma interpretation S g seed = (bobSaltSeedBytes interpretation r S p ct_wire).2 ∧
     gamma interpretation S g msg.ciphertext = p.inner.ciphertext := by
   have hNe : r.alice ≠ r.bob := hwf.1
-  obtain ⟨hek_gamma, hct_gamma, hFaith⟩ :=
-    rep_ek_ct_gamma interpretation r S g ms' b p ct_wire x hp hct_p hx
+  obtain ⟨hek_gamma, hct_gamma, hFaith⟩ := rep_ek_ct_gamma interpretation r S g ms' b p ct_wire x hp hct_p hx
   rcases hFaith with ⟨msg₁, hparse, _, _, _, hcipher, hrk_gamma, hpq_gamma, hctr_eq, _⟩
   rw [hparse0] at hparse
   cases Option.some.inj hparse
   obtain ⟨ss, hdec, hss_gamma⟩ :=
-    gamma_kemSS_of_not_implicitReject interpretation r S g p x ct_wire
-      hCompat hNe hnk hct_p hct_len hct_gamma
+    gamma_kemSS_of_not_implicitReject interpretation r S g p x ct_wire hCompat hNe hnk hct_p hct_len hct_gamma
   obtain ⟨_, hs1, hs2, _, hs6⟩ := gamma_setupSecret interpretation r S g hCompat hNe
   obtain ⟨hp0, _, _⟩ := gamma_setupPublic_0_2_6 interpretation r S g hCompat hNe
   let opk : Option DY.Bytes := p.preKeyId.map (fun _ => setupSecret r 6)
-  have hopk_gamma :
-      Option.map (gamma interpretation S g) (Option.map (agree x.ek ·) opk) =
+  have hopk_gamma : Option.map (gamma interpretation S g) (Option.map (agree x.ek ·) opk) =
         p.preKeyId.map (fun _ => dhAgreeBytes interpretation (secretBytes r 6) (ekBytes p)) := by
     rcases hopk with hnone | ⟨hw, _, hsome⟩
     · simp [opk, hnone]
@@ -998,8 +883,7 @@ theorem bobSaltSeed_gamma (interpretation : ExternInterpretation)
   set ikA := setupPublic r 0
   set ikBsk := setupSecret r 1
   set spk := setupSecret r 2
-  set keys := pqxdhKdf (pqxdhIkm (agree ikA spk) (agree x.ek ikBsk) (agree x.ek spk)
-    (opk.map (agree x.ek ·)) ss)
+  set keys := pqxdhKdf (pqxdhIkm (agree ikA spk) (agree x.ek ikBsk) (agree x.ek spk) (opk.map (agree x.ek ·)) ss)
   have hbobKeys : bobKeys r p x = some keys := by
     unfold bobKeys
     rcases hopk with hnone | ⟨hw, _, hsome⟩
@@ -1013,8 +897,7 @@ theorem bobSaltSeed_gamma (interpretation : ExternInterpretation)
   have hctr_le : msg.counter.toNat ≤ maxForwardJumps := by
     rw [hctr_eq]; exact hctr
   obtain ⟨c', hcmk⟩ :=
-    consumeMessageKey_index_zero msg.ratchetKey (createChain keys.rk msg.ratchetKey spk).2
-      msg.counter hctr_le 2
+    consumeMessageKey_index_zero msg.ratchetKey (createChain keys.rk msg.ratchetKey spk).2 msg.counter hctr_le 2
   have hpq_ne : gamma interpretation S g msg.pqRatchet ≠ [] := by
     rw [hpq_gamma]; exact hpqne
   obtain ⟨st', salt₀, hspqr, hsalt_gamma⟩ :=
@@ -1029,17 +912,14 @@ theorem bobSaltSeed_gamma (interpretation : ExternInterpretation)
   rw [hbss] at hss
   obtain ⟨hsalt_eq, hseed_eq⟩ := Prod.mk.inj (Option.some.inj hss)
   rw [← hsalt_eq, ← hseed_eq]
-  have hikm_gamma :
-      gamma interpretation S g
+  have hikm_gamma : gamma interpretation S g
         (pqxdhIkm (agree ikA spk) (agree x.ek ikBsk) (agree x.ek spk) (opk.map (agree x.ek ·)) ss) =
-      pqxdhIkmBytes
-        (dhAgreeBytes interpretation (secretBytes r 2) (pubBytes interpretation (secretBytes r 0)))
+      pqxdhIkmBytes (dhAgreeBytes interpretation (secretBytes r 2) (pubBytes interpretation (secretBytes r 0)))
         (dhAgreeBytes interpretation (secretBytes r 1) (ekBytes p))
         (dhAgreeBytes interpretation (secretBytes r 2) (ekBytes p))
         (p.preKeyId.map (fun _ => dhAgreeBytes interpretation (secretBytes r 6) (ekBytes p)))
         ((kyberDecapsBytes interpretation r ct_wire).getD []) := by
-    rw [gamma_pqxdhIkm, hopk_gamma,
-      gamma_agree interpretation hEq _ _ ikA spk,
+    rw [gamma_pqxdhIkm, hopk_gamma, gamma_agree interpretation hEq _ _ ikA spk,
       gamma_agree interpretation hEq _ _ x.ek ikBsk,
       gamma_agree interpretation hEq _ _ x.ek spk,
       hp0, hs1, hs2, hek_gamma, hss_gamma]
@@ -1049,11 +929,8 @@ theorem bobSaltSeed_gamma (interpretation : ExternInterpretation)
   dsimp only at hkdf
   rw [hikm_gamma] at hkdf
   obtain ⟨hrk_kdf, _, hpqr_kdf⟩ := hkdf
-  have hck0_gamma :
-      gamma interpretation S g (createChain keys.rk msg.ratchetKey spk).2 =
-      createChainKeyBytes interpretation
-        (pqxdhKdfBytes (sha256CompressFunction interpretation)
-          (pqxdhIkmBytes
+  have hck0_gamma : gamma interpretation S g (createChain keys.rk msg.ratchetKey spk).2 =
+      createChainKeyBytes interpretation (pqxdhKdfBytes (sha256CompressFunction interpretation) (pqxdhIkmBytes
             (dhAgreeBytes interpretation (secretBytes r 2) (pubBytes interpretation (secretBytes r 0)))
             (dhAgreeBytes interpretation (secretBytes r 1) (ekBytes p))
             (dhAgreeBytes interpretation (secretBytes r 2) (ekBytes p))
@@ -1062,9 +939,7 @@ theorem bobSaltSeed_gamma (interpretation : ExternInterpretation)
         p.inner.senderRatchetKey.bytes.toList
         (secretBytes r 2) := by
     rw [gamma_createChain_snd interpretation hEq, hrk_kdf, hrk_gamma, hs2]
-  have hseed_gamma :
-      gamma interpretation S g seed₀ =
-      recvSeedBytes (sha256CompressFunction interpretation)
+  have hseed_gamma : gamma interpretation S g seed₀ = recvSeedBytes (sha256CompressFunction interpretation)
         (gamma interpretation S g (createChain keys.rk msg.ratchetKey spk).2)
         p.inner.counter.toNat := by
     dsimp only [seed₀, recvSeedBytes]

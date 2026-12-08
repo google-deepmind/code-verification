@@ -11,6 +11,7 @@ module
 
 import Computational.Proofs.ReductionDsl.Fig8SourceCosts
 import Computational.Proofs.GameHop.ReductionDsl.CostUB
+import Computational.Proofs.Tactics.RdslBoundTactic
 public import Computational.Proofs.CryptoGames.SM.Engine -- proof-setup: allow-public-import
 public import Computational.Proofs.CryptoGames.SM.Reductions -- proof-setup: allow-public-import
 public import Computational.Proofs.ReductionDsl.PureAuxMacroLift -- proof-setup: allow-public-import
@@ -294,32 +295,13 @@ lemma thm1_simHandleC_excessUB_le (K qep : ℕ) (realEpoch : Option ℕ) :
         (eqMsg := eqMsg) (eqCt := eqCt) (blank := blank) (injOK := injOK) (stOK := stOK) (φ := φ)
         (stSort := stSort) (sampKey := sampKey) (sampCoins := sampCoins) (sampRCoins := sampRCoins)
         K 3 qep realEpoch) ≤ 200 * K + 800000 := by
-  cases realEpoch <;>
-  · simp only [SM.simHandleC, SM.simTransmitC, SM.simChallC, SM.simSendC,
-      SM.simDeliverC, SM.simInjectC, SM.simCorrC,
-      SM.mEpMgmtE, SM.mSafeChE, SM.mLeakE, SM.mRecordE, SM.mInTransitE,
-      SM.mDeleteE, SM.mAcceptE, SM.mChallContainsE, SM.mAfterCorrE,
-      SM.mMk, SM.mSt, SM.mB, SM.mWin, SM.mEpoch, SM.mIdx, SM.mTL, SM.mTrans, SM.mChall,
-      SM.mComp, SM.mMaxAcc, SM.mLeaks, SM.mCorrs, SM.recPos, SM.recCt,
-      SM.isSomeE, SM.otherE, SM.pGet, SM.pSet, SM.sendsInE, SM.healedByE,
-      SM.leN, SM.maxN, SM.maxOptE, SM.maxAccSet, SM.maxAccGet,
-      SM.posEq, SM.posSender, SM.posEpoch, SM.posIdx, SM.boolEq,
-      smOpC, smSampC, smQueryC,
-      exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_v4,
-      exprExcessUB_v5, exprExcessUB_v6, exprExcessUB_v7,
-      exprExcessUB_var, exprExcessUB_unit, exprExcessUB_bool, exprExcessUB_nat,
-      exprExcessUB_none, exprExcessUB_nil, exprExcessUB_add, exprExcessUB_sub,
-      exprExcessUB_mulK, exprExcessUB_divK, exprExcessUB_modK, exprExcessUB_lt,
-      exprExcessUB_eqN, exprExcessUB_not, exprExcessUB_and, exprExcessUB_ite,
-      exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_inl,
-      exprExcessUB_inr, exprExcessUB_some, exprExcessUB_caseOpt, exprExcessUB_caseSum,
-      exprExcessUB_letE, exprExcessUB_op, exprExcessUB_cons, exprExcessUB_len,
-      exprExcessUB_take, exprExcessUB_appendL, exprExcessUB_findB, exprExcessUB_anyB,
-      exprExcessUB_mapB, exprExcessUB_foldrB, exprExcessUB_tconst, exprExcessUB_tget,
-      exprExcessUB_tset, compExcessUB_ret, compExcessUB_bind, compExcessUB_ite,
-      compExcessUB_caseOpt, compExcessUB_caseSum, compExcessUB_sample, compExcessUB_query,
-      Nat.reduceAdd, Nat.zero_add, Nat.add_zero, Nat.mul_zero]
-    omega
+  cases realEpoch <;> (
+    dsimp only [SM.simHandleC, SM.simChallC]
+    rdsl_ub_step!
+    simp only [compExcessUB_ite, compExcessUB_query, exprExcessUB_pair, exprExcessUB_ite,
+      exprExcessUB_eqN, exprExcessUB_lt, exprExcessUB_op, exprExcessUB_nat, exprExcessUB_letE,
+      exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_v0, exprExcessUB_v1, SM.pGet, SM.mEpoch,
+      SM.mB, smOpC, smQueryC]; omega)
 
 end Thm1ExcessHelpers
 
@@ -502,14 +484,7 @@ lemma cInTransitE_excessUB {vpT : Ty S_cka} (B0 L : ℕ) {Γ'}
     exprExcessUB (ckaOpC B0) (SM.Engine.cInTransitE L s qParty c) ≤
       exprExcessUB (ckaOpC B0) s + exprExcessUB (ckaOpC B0) qParty +
         exprExcessUB (ckaOpC B0) c + 150 * L := by
-  simp only [SM.Engine.cInTransitE, SM.Engine.cGsTrans, SM.Engine.cRecPos, SM.Engine.cRecCt,
-    SM.Engine.hdrCtEqE, SM.Engine.optTEqE, SM.posSender, SM.boolEq, ckaOpC,
-    exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_v4,
-    exprExcessUB_var, exprExcessUB_bool, exprExcessUB_eqN,
-    exprExcessUB_not, exprExcessUB_and, exprExcessUB_ite, exprExcessUB_pair, exprExcessUB_fst,
-    exprExcessUB_snd, exprExcessUB_caseOpt, exprExcessUB_letE, exprExcessUB_op,
-    exprExcessUB_findB, Nat.reduceAdd, Nat.zero_add, Nat.add_zero]
-  omega
+  rdsl_ub!
 
 lemma pureEngineExprs_excessUB {O' : Ops S_cka} (opEx : O'.Op → ℕ) {vpT hsT : Ty S_cka}
     (L _qep _maxSkip : ℕ) (π : SM.Engine.Policy) {Γ'}
@@ -553,42 +528,9 @@ lemma vSendC_excessUB_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
       6 * (exprExcessUB (ckaOpC B0) h + exprExcessUB (ckaOpC B0) ctx + exprExcessUB (ckaOpC B0) p +
         exprExcessUB (ckaOpC B0) s + exprExcessUB (ckaOpC B0) m + exprExcessUB (ckaOpC B0) pair +
         exprExcessUB (ckaOpC B0) r) + Ho + Hs + 60 := by
-  let vpT := @SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
-  let Γ0 : List (Ty S_cka) :=
-    .prod hsT (.prod (SM.Engine.cGsTy vpT) (.prod .bool (.prod vpT (.opt (.base .ccoins))))) ::
-      .prod hsT (.prod (SM.Engine.cGsTy vpT) (.prod .bool (.prod vpT (.prod (.base .msg)
-        (.prod (.opt (.prod (.base .msg) (.base .msg))) (.opt (.base .ccoins))))))) :: Γ'
-  let Γ1 : List (Ty S_cka) :=
-    ssvT :: vpT :: .prod (.opt vpT) hsT ::
-      .prod hsT (.prod (SM.Engine.cGsTy vpT) (.prod .bool (.prod vpT (.prod (.base .msg)
-        (.prod (.opt (.prod (.base .msg) (.base .msg))) (.opt (.base .ccoins))))))) :: Γ'
-  have hss := hhk.startSend_le (Γ' := Γ0)
-    (.fst .v0) (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))
-    (.add (SM.Engine.vpTcurNat (.fst (.snd (.snd (.snd .v0))))) (.nat 1))
-    (SM.Engine.vpΓ (.fst (.snd (.snd (.snd .v0)))))
-    (SM.Engine.vpRoot (.fst (.snd (.snd (.snd .v0)))))
-    (.snd (.snd (.snd (.snd .v0))))
-  have hfs := hhk.fsSend_le (Γ' := Γ1)
-    (.snd .v2) (.fst (.snd .v3)) (.fst (.snd (.snd .v3)))
-    (SM.Engine.vpTcurNat .v1) .v0
-    (.pair (SM.Engine.vpTcurNat .v1) (SM.Engine.vpTcur .v1))
-    (.fst (.snd (.snd (.snd (.snd .v3)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd .v3))))))
-  simp only [SM.Engine.vpTcurNat, SM.Engine.vpTcur, SM.Engine.vpΓ, SM.Engine.vpRoot,
-    exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_var,
-    exprExcessUB_nat, exprExcessUB_add, exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd,
-    Nat.add_zero, Nat.mul_zero, Nat.zero_add] at hss hfs
-  simp only [SM.Engine.vSendC, SM.Engine.vSendStep1C, SM.sendsInE,
-    SM.Engine.vpMk, SM.Engine.vpId, SM.Engine.vpVS, SM.Engine.vpVR, SM.Engine.vpTcur,
-    SM.Engine.vpTcurNat, SM.Engine.vpSetVS, SM.Engine.vpΓ, SM.Engine.vpRoot, ckaOpC,
-    exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_v4,
-    exprExcessUB_var, exprExcessUB_unit, exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_add,
-    exprExcessUB_eqN, exprExcessUB_modK, exprExcessUB_lt, exprExcessUB_and,
-    exprExcessUB_not, exprExcessUB_ite, exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd,
-    exprExcessUB_none, exprExcessUB_some, exprExcessUB_caseOpt, exprExcessUB_letE, exprExcessUB_op,
-    compExcessUB_ret, compExcessUB_bind, compExcessUB_ite, compExcessUB_caseOpt,
-    Nat.add_zero, Nat.zero_add]
-  omega
+  have hss := @hhk.startSend_le
+  have hfs := @hhk.fsSend_le
+  rdsl_ub! using [hss, hfs]
 
 lemma vRecvC_excessUB_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : Iface S_cka (unifSpec + TSpec)} {B0 : ℕ} {sC : I'.smp.Samp → ℕ} {qC : I'.Tag → ℕ}
@@ -606,42 +548,9 @@ lemma vRecvC_excessUB_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
       6 * (exprExcessUB (ckaOpC B0) h + exprExcessUB (ckaOpC B0) ctx + exprExcessUB (ckaOpC B0) p +
         exprExcessUB (ckaOpC B0) s + exprExcessUB (ckaOpC B0) c + exprExcessUB (ckaOpC B0) rec_) +
         Ho + Hr := by
-  let vpT := @SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
-  let hdrCtT := CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E
-  let Γ0 : List (Ty S_cka) :=
-    .base .t :: .prod hsT (.prod (SM.Engine.cGsTy vpT) (.prod .bool (.prod vpT hdrCtT))) ::
-      .prod hsT (.prod (SM.Engine.cGsTy vpT) (.prod .bool (.prod vpT
-        (.prod hdrCtT (.opt SM.Engine.cRecTy))))) :: Γ'
-  let Γ1 : List (Ty S_cka) :=
-    rsvT :: vpT :: .opt vpT :: .prod (.opt (.opt vpT)) hsT ::
-      .prod hsT (.prod (SM.Engine.cGsTy vpT) (.prod .bool (.prod vpT
-        (.prod hdrCtT (.opt SM.Engine.cRecTy))))) :: Γ'
-  have hsr := hhk.startRecv_le (Γ' := Γ0)
-    (.fst .v1) (.fst (.snd .v1)) (.fst (.snd (.snd .v1)))
-    (.fst (.fst (.snd (.snd (.snd (.snd .v1))))))
-    (SM.Engine.vpΓ (.fst (.snd (.snd (.snd .v1)))))
-    (SM.Engine.vpRoot (.fst (.snd (.snd (.snd .v1))))) .v0
-  have hfr := hhk.fsRecv_le (Γ' := Γ1)
-    (.snd .v3) (.fst (.snd .v4)) (.fst (.snd (.snd .v4)))
-    (.fst (.fst (.fst (.snd (.snd (.snd (.snd .v4))))))) .v0
-    (.fst (.fst (.snd (.snd (.snd (.snd .v4))))))
-    (.snd (.fst (.snd (.snd (.snd (.snd .v4))))))
-    (.snd (.snd (.snd (.snd (.snd .v4)))))
-  simp only [SM.Engine.vpΓ, SM.Engine.vpRoot,
-    exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v3, exprExcessUB_v4, exprExcessUB_var,
-    exprExcessUB_fst, exprExcessUB_snd, Nat.add_zero, Nat.mul_zero, Nat.zero_add] at hsr hfr
-  simp only [SM.Engine.vRecvC, SM.Engine.vRecvStep1C, SM.orE, SM.sendsInE,
-    SM.Engine.vpMk, SM.Engine.vpId, SM.Engine.vpVS, SM.Engine.vpVR, SM.Engine.vpTcur,
-    SM.Engine.vpTcurNat, SM.Engine.vpSetVR, SM.Engine.vpΓ, SM.Engine.vpRoot,
-    exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_v4,
-    exprExcessUB_v5, exprExcessUB_v6, exprExcessUB_v7, exprExcessUB_var,
-    exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_add, exprExcessUB_lt,
-    exprExcessUB_eqN, exprExcessUB_modK, exprExcessUB_not, exprExcessUB_and, exprExcessUB_ite,
-    exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_none, exprExcessUB_some,
-    exprExcessUB_caseOpt, exprExcessUB_letE, exprExcessUB_tget, exprExcessUB_tset,
-    compExcessUB_ret, compExcessUB_bind, compExcessUB_ite, compExcessUB_caseOpt,
-    Nat.add_zero, Nat.zero_add]
-  omega
+  have hsr := @hhk.startRecv_le
+  have hfr := @hhk.fsRecv_le
+  rdsl_ub! using [hsr, hfr]
 
 lemma commitEC_excessUB_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : Iface S_cka (unifSpec + TSpec)} {B0 : ℕ} {sC : I'.smp.Samp → ℕ} {qC : I'.Tag → ℕ}
@@ -660,32 +569,8 @@ lemma commitEC_excessUB_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
       6 * (exprExcessUB (ckaOpC B0) es + exprExcessUB (ckaOpC B0) s + exprExcessUB (ckaOpC B0) p +
         exprExcessUB (ckaOpC B0) old + exprExcessUB (ckaOpC B0) new +
         exprExcessUB (ckaOpC B0) pos) + Ho := by
-  let vpT := @SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
-  let Γ0 : List (Ty S_cka) :=
-    .prod (SM.Engine.esTy vpT hsT) (.prod (SM.Engine.cGsTy vpT)
-      (.prod .bool (.prod vpT vpT))) :: Γ'
-  have hcm := hhk.commit_le (Γ' := Γ0)
-    (SM.Engine.esH (.fst .v0)) (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))
-    (.fst (.snd (.snd (.snd .v0)))) (.snd (.snd (.snd (.snd .v0))))
-  simp only [SM.Engine.esH, exprExcessUB_v0, exprExcessUB_var, exprExcessUB_fst, exprExcessUB_snd,
-    Nat.add_zero, Nat.mul_zero, Nat.zero_add] at hcm
-  simp only [SM.Engine.commitEC, SM.Engine.cAcceptE, SM.Engine.cDeleteE, SM.Engine.cGsSetStP,
-    SM.Engine.cCompDeleteE, SM.Engine.cCompSetE,
-    SM.Engine.cGsMk, SM.Engine.esMk, SM.Engine.esG, SM.Engine.esH, SM.Engine.esAbort,
-    SM.Engine.cRecPos, SM.Engine.cGsSt, SM.Engine.cGsB, SM.Engine.cGsWin, SM.Engine.cGsEpoch,
-    SM.Engine.cGsIdx, SM.Engine.cGsTL, SM.Engine.cGsTrans, SM.Engine.cGsChall, SM.Engine.cGsComp,
-    SM.Engine.cGsMaxAcc, SM.Engine.cGsLeaks, SM.Engine.cGsCorrs,
-    SM.pSet, SM.pGet, SM.maxAccSet, SM.maxAccGet, SM.maxN, SM.leN,
-    SM.posEq, SM.boolEq, SM.posSender, SM.posEpoch, SM.posIdx,
-    exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_var,
-    exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_add, exprExcessUB_lt, exprExcessUB_eqN,
-    exprExcessUB_not, exprExcessUB_and, exprExcessUB_ite, exprExcessUB_pair, exprExcessUB_fst,
-    exprExcessUB_snd, exprExcessUB_none, exprExcessUB_some, exprExcessUB_caseOpt,
-    exprExcessUB_nil, exprExcessUB_cons, exprExcessUB_letE, exprExcessUB_foldrB,
-    exprExcessUB_tget, exprExcessUB_tset,
-    compExcessUB_ret, compExcessUB_bind, compExcessUB_ite, compExcessUB_caseOpt,
-    Nat.add_zero, Nat.zero_add, Nat.mul_zero]
-  omega
+  have hcm := @hhk.commit_le
+  rdsl_ub! using [hcm]
 
 lemma implEC_excessUB_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : Iface S_cka (unifSpec + TSpec)} {B0 : ℕ} {sC : I'.smp.Samp → ℕ} {qC : I'.Tag → ℕ}
@@ -700,118 +585,21 @@ lemma implEC_excessUB_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
       60 * (exprExcessUB (ckaOpC B0) es + exprExcessUB (ckaOpC B0) q) +
         7 * Ho + 2 * Hs + 2 * Hr + 300 * L + 40000 := by
   let vpT := @SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
-  let esT := SM.Engine.esTy vpT hsT
-  let smqT := CKA.ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E
-  let hdrCtT := CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E
-  let trQ : Ty S_cka := .prod .bool (.prod (.base .msg) (.opt (.base .ccoins)))
-  let chQ : Ty S_cka := .prod .bool (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins))))
-  let dlQ : Ty S_cka := .prod .bool hdrCtT
-  let decT : Ty S_cka := .prod vpT (.prod .nat (.prod .nat (.base .msg)))
-  let Γ_base : List (Ty S_cka) := .prod esT smqT :: Γ'
-  let Γ_cr : List (Ty S_cka) := .bool :: Γ_base
-  let Γ_s1 : List (Ty S_cka) := .sum (.sum (.sum trQ chQ) dlQ) dlQ :: Γ_base
-  let Γ_ij : List (Ty S_cka) := dlQ :: Γ_s1
-  let Γ_s2 : List (Ty S_cka) := .sum (.sum trQ chQ) dlQ :: Γ_s1
-  let Γ_dl : List (Ty S_cka) := dlQ :: Γ_s2
-  let Γ_s3 : List (Ty S_cka) := .sum trQ chQ :: Γ_s2
-  let Γ_tr : List (Ty S_cka) := trQ :: Γ_s3
-  let Γ_ch : List (Ty S_cka) := chQ :: Γ_s3
-  have hvs_tr := vSendC_excessUB_le hk Ho Hs Hr hhk
-    (Γ' := SM.Engine.cGsTy vpT :: .prod esT trQ :: Γ_tr)
-    (SM.Engine.esH (.fst .v1)) .v0 (.fst (.snd .v1))
-    (SM.pGet (SM.Engine.cGsSt .v0) (.fst (.snd .v1)))
-    (.fst (.snd (.snd .v1))) .none (.snd (.snd (.snd .v1)))
-  have hvs_ch := vSendC_excessUB_le hk Ho Hs Hr hhk
-    (Γ' := SM.Engine.cGsTy vpT :: .prod esT chQ :: Γ_ch)
-    (SM.Engine.esH (.fst .v1)) .v0 (.fst (.snd .v1))
-    (SM.pGet (SM.Engine.cGsSt .v0) (.fst (.snd .v1)))
-    ((SM.Engine.modeCfgEC OO_cka mo).challMsgE
-      (SM.pGet (SM.Engine.cGsEpoch .v0) (.fst (.snd .v1)))
-      (SM.Engine.cGsB (SM.Engine.esG (.fst .v1)))
-      (.fst (.snd (.snd .v1))) (.fst (.snd (.snd (.snd .v1)))))
-    (.some (.pair (.fst (.snd (.snd .v1))) (.fst (.snd (.snd (.snd .v1))))))
-    (.snd (.snd (.snd (.snd .v1))))
-  have hok_ch := modeCfgEC_challOKE_excessUB (O' := OO_cka) (ckaOpC B0) mo
-    (Γ' := SM.Engine.cGsTy vpT :: .prod esT chQ :: Γ_ch)
-    (SM.pGet (SM.Engine.cGsEpoch .v0) (.fst (.snd .v1)))
-  let Γ_dl0 : List (Ty S_cka) := .prod esT dlQ :: Γ_dl
-  have hit_dl := cInTransitE_excessUB (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-    (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-    (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
-    (lam := lam) (defaultE := defaultE) (vpT := vpT) B0 L (Γ' := Γ_dl0)
-    (SM.Engine.esG (.fst .v0)) (SM.otherE (.fst (.snd .v0))) (.snd (.snd .v0))
-  have hvr_dl := vRecvC_excessUB_le hk Ho Hs Hr hhk (Γ' := SM.Engine.cRecTy :: Γ_dl0)
-    (SM.Engine.esH (.fst .v1)) (SM.Engine.esG (.fst .v1)) (.fst (.snd .v1))
-    (SM.pGet (SM.Engine.cGsSt (SM.Engine.esG (.fst .v1))) (.fst (.snd .v1)))
-    (.snd (.snd .v1)) (.some .v0)
-  have hcm_dl := commitEC_excessUB_le hk Ho Hs Hr L hhk
-    (Γ' := decT :: .opt decT :: .prod (.opt (.opt decT)) hsT :: SM.Engine.cRecTy :: Γ_dl0)
-    (SM.Engine.esSetH (.fst .v4) (.snd .v2)) (SM.Engine.esG (.fst .v4)) (.fst (.snd .v4))
-    (SM.pGet (SM.Engine.cGsSt (SM.Engine.esG (.fst .v4))) (.fst (.snd .v4)))
-    (.fst .v0) (SM.Engine.cRecPos .v3)
-  let Γ_ij0 : List (Ty S_cka) := .prod esT dlQ :: Γ_ij
-  have hit_ij := cInTransitE_excessUB (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-    (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-    (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
-    (lam := lam) (defaultE := defaultE) (vpT := vpT) B0 L (Γ' := Γ_ij0)
-    (SM.Engine.esG (.fst .v0)) (SM.otherE (.fst (.snd .v0))) (.snd (.snd .v0))
-  have hvr_ij := vRecvC_excessUB_le hk Ho Hs Hr hhk (Γ' := Γ_ij0)
-    (SM.Engine.esH (.fst .v0)) (SM.Engine.esG (.fst .v0)) (.fst (.snd .v0))
-    (SM.pGet (SM.Engine.cGsSt (SM.Engine.esG (.fst .v0))) (.fst (.snd .v0)))
-    (.snd (.snd .v0)) .none
-  have hcm_ij := commitEC_excessUB_le hk Ho Hs Hr L hhk
-    (Γ' := decT :: .opt decT :: .prod (.opt (.opt decT)) hsT :: Γ_ij0)
-    (SM.Engine.esSetH (.fst .v3) (.snd .v2)) (SM.Engine.esG (.fst .v3)) (.fst (.snd .v3))
-    (SM.pGet (SM.Engine.cGsSt (SM.Engine.esG (.fst .v3))) (.fst (.snd .v3)))
-    (.fst .v0) (.pair (SM.otherE (.fst (.snd .v3))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-  have hij_ij := modeCfgEC_injectFullE_excessUB (O' := OO_cka) (ckaOpC B0) mo
-    (Γ' := decT :: .opt decT :: .prod (.opt (.opt decT)) hsT :: Γ_ij0) (.fst (.snd .v0))
-  let Γ_cr0 : List (Ty S_cka) := .prod esT .bool :: Γ_cr
-  have hcd_cr := corrDoomE_excessUB (O' := OO_cka) (ckaOpC B0) mo.policy (Γ' := Γ_cr0)
-    (SM.Engine.esG (.fst .v0)) (.snd .v0)
-  have hrv_cr := hhk.reveal_le (Γ' := Γ_cr0)
-    (SM.Engine.esH (.fst .v0)) (SM.Engine.esG (.fst .v0)) (.snd .v0)
-    (SM.pGet (SM.Engine.cGsSt (SM.Engine.esG (.fst .v0))) (.snd .v0))
-  simp only [modeCfgEC_challMsgE_excessUB, SM.Engine.esG, SM.Engine.esH, SM.Engine.esSetH,
-    SM.Engine.esMk, SM.Engine.esAbort,
-    SM.Engine.cGsSt, SM.Engine.cGsEpoch, SM.Engine.cGsB, SM.Engine.cRecPos, SM.pGet, SM.otherE,
-    exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_v4,
-    exprExcessUB_var, exprExcessUB_not, exprExcessUB_ite, exprExcessUB_pair, exprExcessUB_fst,
-    exprExcessUB_snd, exprExcessUB_none, exprExcessUB_some, exprExcessUB_letE,
-    Nat.add_zero, Nat.zero_add, Nat.mul_zero]
-    at hvs_tr hvs_ch hok_ch hit_dl hvr_dl hcm_dl hit_ij hvr_ij hcm_ij hij_ij hcd_cr hrv_cr
-  simp only [SM.Engine.implEC, SM.Engine.transmitEC, SM.Engine.challEC, SM.Engine.deliverEC,
-    SM.Engine.injectEC, SM.Engine.corrEC,
-    SM.Engine.cEpMgmtE, SM.Engine.cSafeChE, SM.Engine.cSafeInjE, SM.Engine.cLeakE,
-    SM.Engine.cCompContainsE, SM.Engine.cCompInsertE, SM.Engine.cCompSetE,
-    SM.Engine.cRecordE, SM.Engine.cChallContainsE,
-    SM.Engine.cMustBeCorrectE, SM.Engine.cTrivialE, SM.Engine.cCorrAllowedE,
-    SM.Engine.cAfterCorrE, SM.Engine.leakDoomE,
-    SM.Engine.esMk, SM.Engine.esG, SM.Engine.esH, SM.Engine.esAbort,
-    SM.Engine.esSetG, SM.Engine.esSetH, SM.Engine.esSetAbort,
-    SM.Engine.cGsMk, SM.Engine.cGsSetWin, SM.Engine.cGsSt, SM.Engine.cGsB, SM.Engine.cGsWin,
-    SM.Engine.cGsEpoch, SM.Engine.cGsIdx, SM.Engine.cGsTL, SM.Engine.cGsTrans,
-    SM.Engine.cGsChall, SM.Engine.cGsComp, SM.Engine.cGsMaxAcc, SM.Engine.cGsLeaks,
-    SM.Engine.cGsCorrs, SM.Engine.cRecPos, SM.Engine.cRecMsg, modeCfgEC_challMsgE_excessUB,
-    optNatLit_excessUB, SM.sendsInE, SM.healedByE, SM.pGet, SM.pSet, SM.orE, SM.isSomeE,
-    SM.otherE, SM.leN, SM.minN, SM.maxN, SM.maxOptE, SM.maxAccGet, SM.ltOptE,
-    SM.posEq, SM.boolEq, SM.posSender, SM.posEpoch, SM.posIdx, ckaOpC,
-    exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_v4,
-    exprExcessUB_v5, exprExcessUB_v6, exprExcessUB_v7, exprExcessUB_var,
-    exprExcessUB_unit, exprExcessUB_bool, exprExcessUB_nat,
-    exprExcessUB_none, exprExcessUB_nil, exprExcessUB_add, exprExcessUB_sub, exprExcessUB_mulK,
-    exprExcessUB_divK, exprExcessUB_modK, exprExcessUB_lt, exprExcessUB_eqN, exprExcessUB_not,
-    exprExcessUB_and, exprExcessUB_ite, exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd,
-    exprExcessUB_inl, exprExcessUB_inr, exprExcessUB_some, exprExcessUB_caseOpt,
-    exprExcessUB_caseSum, exprExcessUB_letE, exprExcessUB_op, exprExcessUB_cons,
-    exprExcessUB_len, exprExcessUB_take, exprExcessUB_appendL, exprExcessUB_findB,
-    exprExcessUB_anyB, exprExcessUB_mapB, exprExcessUB_foldrB, exprExcessUB_tconst,
-    exprExcessUB_tget, exprExcessUB_tset,
-    compExcessUB_ret, compExcessUB_bind, compExcessUB_ite, compExcessUB_caseOpt,
-    compExcessUB_caseSum, Nat.reduceAdd, Nat.add_zero, Nat.zero_add, Nat.mul_zero]
-  omega
+  have hrv := @hhk.reveal_le
+  rdsl_ub! keeping [SM.Engine.vSendC, SM.Engine.vRecvC, SM.Engine.commitEC, SM.Engine.cInTransitE,
+      SM.Engine.corrDoomE, SM.Engine.optNatLit, SM.Engine.modeCfgEC]
+    using [vSendC_excessUB_le hk Ho Hs Hr hhk, vRecvC_excessUB_le hk Ho Hs Hr hhk,
+      commitEC_excessUB_le hk Ho Hs Hr L hhk,
+      cInTransitE_excessUB (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
+        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
+        (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
+        (lam := lam) (defaultE := defaultE) (vpT := vpT) B0 L,
+      corrDoomE_excessUB (O' := OO_cka) (ckaOpC B0) mo.policy,
+      optNatLit_excessUB (O' := OO_cka) (ckaOpC B0),
+      modeCfgEC_challOKE_excessUB (O' := OO_cka) (ckaOpC B0) mo,
+      modeCfgEC_injectFullE_excessUB (O' := OO_cka) (ckaOpC B0) mo,
+      modeCfgEC_challMsgE_excessUB (O' := OO_cka) (ckaOpC B0) mo, hrv]
 
 section HooksCKAAndPRNGExcess
 
@@ -828,57 +616,12 @@ lemma hooksCKAC_excessBounded (B0 B : ℕ) (mo : SM.Construction.Mode) :
         (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
         (sampI := sampI) (sampK := sampK) B 1 mo)
       2000 380000 (20 * B0 + 3 * ReductionDsl.bits B + 2710000) where
-  startSend_le h ctx p t γv σ r := by
-    simp only [SM.Construction.hooksCKAC, SM.Construction.ckaStartSendC, SM.leN,
-      ckaOpC, ckaSampC, ckaQueryC,
-      exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_v4,
-      exprExcessUB_v5, exprExcessUB_v6, exprExcessUB_v7, exprExcessUB_var,
-      exprExcessUB_unit, exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_lt, exprExcessUB_eqN,
-      exprExcessUB_not, exprExcessUB_and, exprExcessUB_ite, exprExcessUB_pair, exprExcessUB_fst,
-      exprExcessUB_snd, exprExcessUB_none, exprExcessUB_some, exprExcessUB_caseOpt,
-      exprExcessUB_letE, exprExcessUB_op, exprExcessUB_tget, exprExcessUB_tset,
-      compExcessUB_ret, compExcessUB_bind, compExcessUB_ite, compExcessUB_caseOpt,
-      compExcessUB_sample, compExcessUB_query, Nat.reduceAdd, Nat.add_zero, Nat.zero_add]
-    omega
-  startRecv_le h ctx p t γv σ tn := by
-    simp only [SM.Construction.hooksCKAC, SM.Construction.ckaStartRecvC,
-      SM.Construction.ckaStartRecvAnsE, ckaOpC,
-      exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_var,
-      exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_eqN, exprExcessUB_and, exprExcessUB_ite,
-      exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_none, exprExcessUB_some,
-      exprExcessUB_caseOpt, exprExcessUB_letE, exprExcessUB_op, exprExcessUB_tget,
-      compExcessUB_ret, Nat.reduceAdd, Nat.add_zero, Nat.zero_add]
-    omega
-  fsSend_le h ctx p t ss hdr m pair := by
-    simp only [SM.Construction.hooksCKAC, SM.Construction.ckaFsSendC, ckaOpC,
-      exprExcessUB_pair, exprExcessUB_some, exprExcessUB_op, compExcessUB_ret]
-    omega
-  fsRecv_le h ctx p t rs hdr e rec_ := by
-    simp only [SM.Construction.hooksCKAC, SM.Construction.ckaFsRecvC, ckaOpC,
-      exprExcessUB_pair, exprExcessUB_some, exprExcessUB_op, compExcessUB_ret]
-    omega
-  commit_le h ctx p old new := by
-    simp only [SM.Construction.hooksCKAC, SM.Construction.ckaCommitC, SM.isSomeE, SM.leN,
-      SM.Engine.vpSetΓ, SM.Engine.vpMk, SM.Engine.vpId, SM.Engine.vpRoot, SM.Engine.vpVS,
-      SM.Engine.vpVR, SM.Engine.vpΓ, SM.Engine.vpTcur, SM.Engine.vpTcurNat, ckaQueryC,
-      exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_v4,
-      exprExcessUB_var, exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_lt, exprExcessUB_eqN,
-      exprExcessUB_not, exprExcessUB_and, exprExcessUB_ite, exprExcessUB_pair, exprExcessUB_fst,
-      exprExcessUB_snd, exprExcessUB_none, exprExcessUB_some,
-      exprExcessUB_caseOpt, exprExcessUB_letE, compExcessUB_ret, compExcessUB_bind,
-      compExcessUB_ite, compExcessUB_caseOpt, compExcessUB_query,
-      Nat.reduceAdd, Nat.add_zero, Nat.zero_add]
-    omega
-  reveal_le h ctx p vp := by
-    simp only [SM.Construction.hooksCKAC, SM.Construction.ckaRevealC, SM.Engine.realPartyE,
-      SM.Engine.vpMk, SM.Engine.vpId, SM.Engine.vpRoot, SM.Engine.vpVS, SM.Engine.vpVR,
-      SM.Engine.vpΓ, SM.Engine.vpTcur, SM.Engine.vpTcurNat, ckaQueryC,
-      exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_var,
-      exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_none, exprExcessUB_some,
-      exprExcessUB_caseOpt, exprExcessUB_letE,
-      compExcessUB_ret, compExcessUB_bind, compExcessUB_caseOpt, compExcessUB_query,
-      Nat.reduceAdd, Nat.add_zero, Nat.zero_add]
-    omega
+  startSend_le h ctx p t γv σ r := by dsimp only [SM.Construction.hooksCKAC]; rdsl_ub!
+  startRecv_le h ctx p t γv σ tn := by dsimp only [SM.Construction.hooksCKAC]; rdsl_ub!
+  fsSend_le h ctx p t ss hdr m pair := by dsimp only [SM.Construction.hooksCKAC]; rdsl_ub!
+  fsRecv_le h ctx p t rs hdr e rec_ := by dsimp only [SM.Construction.hooksCKAC]; rdsl_ub!
+  commit_le h ctx p old new := by dsimp only [SM.Construction.hooksCKAC]; rdsl_ub!
+  reveal_le h ctx p vp := by dsimp only [SM.Construction.hooksCKAC]; rdsl_ub!
 
 lemma hooksPRNGC_excessBounded (B0 B : ℕ) (mo : SM.Construction.Mode) :
     HooksExcessBounded B0 ckaSampC prngQueryC
@@ -890,50 +633,12 @@ lemma hooksPRNGC_excessBounded (B0 B : ℕ) (mo : SM.Construction.Mode) :
         (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
         (sampI := sampI) (sampK := sampK) B mo)
       2000 380000 (20 * B0 + 3 * ReductionDsl.bits B + 2710000) where
-  startSend_le h ctx p t γv σ r := by
-    simp only [SM.Construction.hooksPRNGC, SM.Construction.prngStartSendC,
-      SM.Construction.rootPRNGC, SM.Construction.prngProcessCorrC,
-      ckaOpC, ckaSampC, prngQueryC,
-      exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_v4,
-      exprExcessUB_var, exprExcessUB_unit, exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_lt,
-      exprExcessUB_eqN, exprExcessUB_not, exprExcessUB_and, exprExcessUB_ite, exprExcessUB_pair,
-      exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_none, exprExcessUB_some,
-      exprExcessUB_caseOpt, exprExcessUB_letE, exprExcessUB_op, exprExcessUB_tget,
-      exprExcessUB_tset, compExcessUB_ret, compExcessUB_bind, compExcessUB_ite,
-      compExcessUB_caseOpt, compExcessUB_sample, compExcessUB_query,
-      Nat.reduceAdd, Nat.add_zero, Nat.zero_add]
-    omega
-  startRecv_le h ctx p t γv σ tn := by
-    simp only [SM.Construction.hooksPRNGC, SM.Construction.prngStartRecvC, ckaOpC, prngQueryC,
-      exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_var,
-      exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_eqN, exprExcessUB_and, exprExcessUB_ite,
-      exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_none, exprExcessUB_some,
-      exprExcessUB_caseOpt, exprExcessUB_letE, exprExcessUB_op, exprExcessUB_tget,
-      compExcessUB_ret, compExcessUB_bind, compExcessUB_ite, compExcessUB_caseOpt,
-      compExcessUB_query, Nat.reduceAdd, Nat.add_zero, Nat.zero_add]
-    omega
-  fsSend_le h ctx p t ss hdr m pair := by
-    simp only [SM.Construction.hooksPRNGC, SM.Construction.prngFsSendC, ckaOpC,
-      exprExcessUB_pair, exprExcessUB_some, exprExcessUB_op, compExcessUB_ret]
-    omega
-  fsRecv_le h ctx p t rs hdr e rec_ := by
-    simp only [SM.Construction.hooksPRNGC, SM.Construction.prngFsRecvC, ckaOpC,
-      exprExcessUB_pair, exprExcessUB_some, exprExcessUB_op, compExcessUB_ret]
-    omega
-  commit_le h ctx p old new := by
-    simp only [SM.Construction.hooksPRNGC, SM.Construction.prngCommitC,
-      exprExcessUB_pair, exprExcessUB_some, compExcessUB_ret]
-    omega
-  reveal_le h ctx p vp := by
-    simp only [SM.Construction.hooksPRNGC, SM.Construction.prngRevealC, SM.Engine.realPartyE,
-      SM.Engine.vpMk, SM.Engine.vpId, SM.Engine.vpRoot, SM.Engine.vpVS, SM.Engine.vpVR,
-      SM.Engine.vpΓ, SM.Engine.vpTcur, SM.Engine.vpTcurNat,
-      exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_var, exprExcessUB_pair,
-      exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_none, exprExcessUB_some,
-      exprExcessUB_caseOpt, exprExcessUB_letE,
-      compExcessUB_ret, compExcessUB_bind, compExcessUB_caseOpt,
-      Nat.add_zero, Nat.zero_add]
-    omega
+  startSend_le h ctx p t γv σ r := by dsimp only [SM.Construction.hooksPRNGC]; rdsl_ub!
+  startRecv_le h ctx p t γv σ tn := by dsimp only [SM.Construction.hooksPRNGC]; rdsl_ub!
+  fsSend_le h ctx p t ss hdr m pair := by dsimp only [SM.Construction.hooksPRNGC]; rdsl_ub!
+  fsRecv_le h ctx p t rs hdr e rec_ := by dsimp only [SM.Construction.hooksPRNGC]; rdsl_ub!
+  commit_le h ctx p old new := by dsimp only [SM.Construction.hooksPRNGC]; rdsl_ub!
+  reveal_le h ctx p vp := by dsimp only [SM.Construction.hooksPRNGC]; rdsl_ub!
 
 lemma initCKAEStateC_excessUB_le (B0 : ℕ) (mo : SM.Construction.Mode) {Γ'}
     (bE : Expr OO_cka Γ' .bool) :
@@ -945,15 +650,7 @@ lemma initCKAEStateC_excessUB_le (B0 : ℕ) (mo : SM.Construction.Mode) {Γ'}
         (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
         (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
         (sampI := sampI) (sampK := sampK) mo bE) ≤ exprExcessUB (ckaOpC B0) bE + 1500 := by
-  simp only [SM.Construction.initCKAEStateC, SM.Engine.mkPartiesE, SM.Engine.cGsInitE,
-    SM.Engine.cGsMk, SM.Engine.esMk, SM.Engine.vpMk, ckaOpC, ckaSampC,
-    exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_var,
-    exprExcessUB_unit, exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_none, exprExcessUB_nil,
-    exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_some, exprExcessUB_letE,
-    exprExcessUB_op, exprExcessUB_tconst, exprExcessUB_tget, exprExcessUB_tset,
-    compExcessUB_ret, compExcessUB_bind, compExcessUB_ite, compExcessUB_sample,
-    Nat.reduceAdd, Nat.add_zero, Nat.zero_add]
-  omega
+  rdsl_ub!
 
 lemma initPRNGEStateC_excessUB_le (B0 : ℕ) (mo : SM.Construction.Mode) {Γ'}
     (bE : Expr OO_cka Γ' .bool) :
@@ -965,20 +662,7 @@ lemma initPRNGEStateC_excessUB_le (B0 : ℕ) (mo : SM.Construction.Mode) {Γ'}
         (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
         (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
         (sampI := sampI) (sampK := sampK) mo bE) ≤ exprExcessUB (ckaOpC B0) bE + 3000 := by
-  simp only [SM.Construction.initPRNGEStateC, SM.Construction.rootPRNGC,
-    SM.Construction.prngProcessCorrC, SM.Construction.abortedPartiesE,
-    SM.Engine.mkPartiesE, SM.Engine.cGsInitE, SM.Engine.cGsMk, SM.Engine.esMk, SM.Engine.vpMk,
-    ckaOpC, ckaSampC, prngQueryC,
-    exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_v4,
-    exprExcessUB_var,
-    exprExcessUB_unit, exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_lt, exprExcessUB_eqN,
-    exprExcessUB_not, exprExcessUB_and, exprExcessUB_ite, exprExcessUB_none, exprExcessUB_nil,
-    exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_some,
-    exprExcessUB_caseOpt, exprExcessUB_letE, exprExcessUB_op, exprExcessUB_tconst,
-    exprExcessUB_tget, exprExcessUB_tset,
-    compExcessUB_ret, compExcessUB_bind, compExcessUB_ite, compExcessUB_caseOpt,
-    compExcessUB_sample, compExcessUB_query, Nat.reduceAdd, Nat.add_zero, Nat.zero_add]
-  omega
+  rdsl_ub!
 
 end HooksCKAAndPRNGExcess
 
@@ -990,70 +674,11 @@ variable {sampKR : ProbComp KR} {sampKC : ProbComp KC} {sampCCoins : ProbComp CC
 local notation "hsTy_fs" => SM.Construction.fsHsTy KC Γ CCoins T I KR RSt K SS RS M E
 local notation "vpTy_fs" => SM.Construction.fsVpTy KC Γ CCoins T I KR RSt K SS RS M E
 
-private lemma lookupFC_excessUB_le (B0 L : ℕ) {Γ'}
-    (hE : Expr OO_cka Γ' hsTy_fs) (ikE : Expr OO_cka Γ' (.base .i)) :
-    compExcessUB (ckaOpC B0) ckaSampC fsQueryC
-      (SM.Construction.lookupFC (sampKR := sampKR) (sampKC := sampKC)
-        (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) L hE ikE) ≤
-      exprExcessUB (ckaOpC B0) hE + exprExcessUB (ckaOpC B0) ikE + 10 * L + 250 := by
-  simp only [SM.Construction.lookupFC, SM.Construction.tableLookupE,
-    SM.Construction.fsHsSetTable, SM.Construction.fsHsMk,
-    SM.Construction.fsHsCache, SM.Construction.fsHsTable, SM.Construction.fsHsSessions,
-    SM.Construction.fsHsTrans, SM.Construction.fsHsCount, SM.Construction.fsHsSCorr,
-    SM.Construction.fsHsExt, ckaOpC, ckaSampC, fsQueryC,
-    exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_v4,
-    exprExcessUB_v5, exprExcessUB_v6, exprExcessUB_v7, exprExcessUB_var,
-    exprExcessUB_unit, exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_none, exprExcessUB_nil,
-    exprExcessUB_add, exprExcessUB_sub, exprExcessUB_mulK, exprExcessUB_divK, exprExcessUB_modK,
-    exprExcessUB_lt, exprExcessUB_eqN, exprExcessUB_not, exprExcessUB_and, exprExcessUB_ite,
-    exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_inl, exprExcessUB_inr,
-    exprExcessUB_some, exprExcessUB_caseOpt, exprExcessUB_caseSum, exprExcessUB_letE,
-    exprExcessUB_op, exprExcessUB_cons, exprExcessUB_len, exprExcessUB_take, exprExcessUB_appendL,
-    exprExcessUB_findB, exprExcessUB_anyB, exprExcessUB_mapB, exprExcessUB_foldrB,
-    exprExcessUB_tconst, exprExcessUB_tget, exprExcessUB_tset,
-    compExcessUB_ret, compExcessUB_bind, compExcessUB_ite, compExcessUB_caseOpt,
-    compExcessUB_caseSum, compExcessUB_sample, compExcessUB_query,
-    Nat.reduceAdd, Nat.add_zero, Nat.zero_add, Nat.mul_zero]
-  omega
-
-private lemma isExtE_excessUB_le (B0 L j : ℕ) {Γ'}
-    (hE : Expr OO_cka Γ' hsTy_fs) (ikE : Expr OO_cka Γ' (.base .i)) :
-    exprExcessUB (ckaOpC B0) (SM.Construction.isExtE L j hE ikE) ≤
-      exprExcessUB (ckaOpC B0) hE + exprExcessUB (ckaOpC B0) ikE + 20 * L := by
-  simp only [SM.Construction.isExtE, SM.Construction.sessionsMemE, SM.Construction.sessionsIdxOfE,
-    SM.Construction.sessionsLenE, SM.Construction.sessionsAppendOneE,
-    SM.Construction.fsHsSetSessions, SM.Construction.fsHsMk,
-    SM.Construction.fsHsCache, SM.Construction.fsHsTable, SM.Construction.fsHsSessions,
-    SM.Construction.fsHsTrans, SM.Construction.fsHsCount, SM.Construction.fsHsSCorr,
-    SM.Construction.fsHsExt, SM.orE, ckaOpC,
-    exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_v4,
-    exprExcessUB_v5, exprExcessUB_v6, exprExcessUB_v7, exprExcessUB_var,
-    exprExcessUB_unit, exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_none, exprExcessUB_nil,
-    exprExcessUB_add, exprExcessUB_sub, exprExcessUB_mulK, exprExcessUB_divK, exprExcessUB_modK,
-    exprExcessUB_lt, exprExcessUB_eqN, exprExcessUB_not, exprExcessUB_and, exprExcessUB_ite,
-    exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_inl, exprExcessUB_inr,
-    exprExcessUB_some, exprExcessUB_caseOpt, exprExcessUB_caseSum, exprExcessUB_letE,
-    exprExcessUB_op, exprExcessUB_cons, exprExcessUB_len, exprExcessUB_take, exprExcessUB_appendL,
-    exprExcessUB_findB, exprExcessUB_anyB, exprExcessUB_mapB, exprExcessUB_foldrB,
-    exprExcessUB_tconst, exprExcessUB_tget, exprExcessUB_tset,
-    Nat.reduceAdd, Nat.add_zero, Nat.zero_add, Nat.mul_zero]
-  omega
-
 private lemma extOfE_excessUB_le (B0 L j : ℕ) {Γ'}
     (hE : Expr OO_cka Γ' hsTy_fs) (sidE : Expr OO_cka Γ' (.opt (.base .i))) :
     exprExcessUB (ckaOpC B0) (SM.Construction.extOfE L j hE sidE) ≤
       exprExcessUB (ckaOpC B0) hE + exprExcessUB (ckaOpC B0) sidE + 20 * L := by
-  have hie := isExtE_excessUB_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-    (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-    (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
-    (lam := lam) (defaultE := defaultE) B0 L j
-    (Γ' := .base .i :: .prod hsTy_fs (.opt (.base .i)) :: Γ') (.fst .v1) .v0
-  simp only [exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_var, exprExcessUB_fst, Nat.add_zero] at hie
-  simp only [SM.Construction.extOfE, exprExcessUB_v0, exprExcessUB_var, exprExcessUB_bool,
-    exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_caseOpt, exprExcessUB_letE,
-    Nat.add_zero, Nat.zero_add]
-  omega
+  rdsl_ub!
 
 private lemma rootFSC_excessUB_le (B0 L : ℕ) (mo : SM.Construction.Mode) {Γ'}
     (hE : Expr OO_cka Γ' hsTy_fs) (tE : Expr OO_cka Γ' .nat)
@@ -1063,51 +688,7 @@ private lemma rootFSC_excessUB_le (B0 L : ℕ) (mo : SM.Construction.Mode) {Γ'}
         (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) L mo hE tE ikE σE) ≤
       exprExcessUB (ckaOpC B0) hE + exprExcessUB (ckaOpC B0) tE + exprExcessUB (ckaOpC B0) ikE +
         exprExcessUB (ckaOpC B0) σE + 10 * L + 1200 := by
-  have hlk := lookupFC_excessUB_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-    (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-    (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
-    (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-    (sampI := sampI) (sampK := sampK) B0 L
-    (Γ' := .prod hsTy_fs (.prod .nat (.prod (.base .i) (.base .sig))) :: Γ')
-    (.fst .v0) (.fst (.snd (.snd .v0)))
-  simp only [exprExcessUB_v0, exprExcessUB_var, exprExcessUB_fst, exprExcessUB_snd, Nat.add_zero] at hlk
-  simp only [SM.Construction.rootFSC, ckaOpC, ckaSampC, fsQueryC,
-    exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_v4,
-    exprExcessUB_v5, exprExcessUB_v6, exprExcessUB_v7, exprExcessUB_var,
-    exprExcessUB_unit, exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_none, exprExcessUB_nil,
-    exprExcessUB_add, exprExcessUB_sub, exprExcessUB_mulK, exprExcessUB_divK, exprExcessUB_modK,
-    exprExcessUB_lt, exprExcessUB_eqN, exprExcessUB_not, exprExcessUB_and, exprExcessUB_ite,
-    exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_inl, exprExcessUB_inr,
-    exprExcessUB_some, exprExcessUB_caseOpt, exprExcessUB_caseSum, exprExcessUB_letE,
-    exprExcessUB_op, exprExcessUB_cons, exprExcessUB_len, exprExcessUB_take, exprExcessUB_appendL,
-    exprExcessUB_findB, exprExcessUB_anyB, exprExcessUB_mapB, exprExcessUB_foldrB,
-    exprExcessUB_tconst, exprExcessUB_tget, exprExcessUB_tset,
-    compExcessUB_ret, compExcessUB_bind, compExcessUB_ite, compExcessUB_caseOpt,
-    compExcessUB_caseSum, compExcessUB_sample, compExcessUB_query,
-    Nat.reduceAdd, Nat.add_zero, Nat.zero_add]
-  omega
-
-private lemma fsTransFindE_excessUB_le (B0 L : ℕ) {Γ'}
-    (trE : Expr OO_cka Γ'
-      (.list (SM.Construction.fsTransEntryTy KC Γ CCoins T I KR RSt K SS RS M E)))
-    (hcE : Expr OO_cka Γ' (CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E)) :
-    exprExcessUB (ckaOpC B0) (SM.Construction.fsTransFindE L trE hcE) ≤
-      exprExcessUB (ckaOpC B0) trE + exprExcessUB (ckaOpC B0) hcE + 150 * L := by
-  simp only [SM.Construction.fsTransFindE, SM.Engine.hdrCtEqE, SM.Engine.optTEqE, ckaOpC,
-    exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_v4,
-    exprExcessUB_v5, exprExcessUB_v6, exprExcessUB_v7, exprExcessUB_var,
-    exprExcessUB_unit, exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_none, exprExcessUB_nil,
-    exprExcessUB_add, exprExcessUB_sub, exprExcessUB_mulK, exprExcessUB_divK, exprExcessUB_modK,
-    exprExcessUB_lt, exprExcessUB_eqN, exprExcessUB_not, exprExcessUB_and, exprExcessUB_ite,
-    exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_inl, exprExcessUB_inr,
-    exprExcessUB_some, exprExcessUB_caseOpt, exprExcessUB_caseSum, exprExcessUB_letE,
-    exprExcessUB_op, exprExcessUB_cons, exprExcessUB_len, exprExcessUB_take, exprExcessUB_appendL,
-    exprExcessUB_findB, exprExcessUB_anyB, exprExcessUB_mapB, exprExcessUB_foldrB,
-    exprExcessUB_tconst, exprExcessUB_tget, exprExcessUB_tset,
-    Nat.reduceAdd, Nat.add_zero, Nat.zero_add]
-  omega
+  rdsl_ub!
 
 lemma hooksFSC_excessBounded (B0 L B : ℕ) (mo : SM.Construction.Mode) (j : ℕ) :
     HooksExcessBounded B0 ckaSampC fsQueryC
@@ -1119,187 +700,33 @@ lemma hooksFSC_excessBounded (B0 L B : ℕ) (mo : SM.Construction.Mode) (j : ℕ
         (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
         (sampI := sampI) (sampK := sampK) L B 1 mo j)
       (300 * L + 250000) 2000000 (500 * L + 40 * B0 + 6 * ReductionDsl.bits B + 5700000) where
-  startSend_le {Γ'} hE ctxE pE tE γE σE rE := by
-    let Γ0 : List (Ty S_cka) :=
-      .base .ccoins :: .prod hsTy_fs (.prod .nat (.prod (.base .γ)
-        (.prod (.base .sig) (.opt (.base .ccoins))))) :: Γ'
-    let Γ1 : List (Ty S_cka) :=
-      .prod (.prod (.base .sig) (.prod (.base .k) (.opt (.base .i)))) hsTy_fs :: Γ0
-    have hrt := rootFSC_excessUB_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-      (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
-      (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) B0 L mo (Γ' := Γ0)
-      (.fst .v1) (.fst (.snd .v1))
-      (.snd (.snd (Expr.op (O := OO_cka) CKA.CKAOp.ckaSend (.pair (.fst (.snd (.snd .v1))) .v0))))
-      (.fst (.snd (.snd (.snd .v1))))
-    have hext := extOfE_excessUB_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-      (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
-      (lam := lam) (defaultE := defaultE) B0 L j (Γ' := Γ1) (.snd .v0) (.snd (.snd (.fst .v0)))
-    simp only [ckaOpC, exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_var, exprExcessUB_pair,
-      exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_op, Nat.add_zero, Nat.zero_add] at hrt hext
-    simp only [SM.Construction.hooksFSC, SM.Construction.fsStartSendC,
-      SM.Construction.fsHsSetCache, SM.Construction.fsHsMk,
-      SM.Construction.fsHsCache, SM.Construction.fsHsTable, SM.Construction.fsHsSessions,
-      SM.Construction.fsHsTrans, SM.Construction.fsHsCount, SM.Construction.fsHsSCorr,
-      SM.Construction.fsHsExt, ckaOpC, ckaSampC, fsQueryC,
-      exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_v4,
-      exprExcessUB_v5, exprExcessUB_v6, exprExcessUB_v7, exprExcessUB_var,
-      exprExcessUB_unit, exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_none, exprExcessUB_nil,
-      exprExcessUB_add, exprExcessUB_sub, exprExcessUB_mulK, exprExcessUB_divK, exprExcessUB_modK,
-      exprExcessUB_lt, exprExcessUB_eqN, exprExcessUB_not, exprExcessUB_and, exprExcessUB_ite,
-      exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_inl, exprExcessUB_inr,
-      exprExcessUB_some, exprExcessUB_caseOpt, exprExcessUB_caseSum, exprExcessUB_letE,
-      exprExcessUB_op, exprExcessUB_cons, exprExcessUB_len, exprExcessUB_take, exprExcessUB_appendL,
-      exprExcessUB_findB, exprExcessUB_anyB, exprExcessUB_mapB, exprExcessUB_foldrB,
-      exprExcessUB_tconst, exprExcessUB_tget, exprExcessUB_tset,
-      compExcessUB_ret, compExcessUB_bind, compExcessUB_ite, compExcessUB_caseOpt,
-      compExcessUB_caseSum, compExcessUB_sample, compExcessUB_query,
-      Nat.reduceAdd, Nat.add_zero, Nat.zero_add]
-    omega
-  startRecv_le {Γ'} hE ctxE pE tE γE σE tnE := by
-    let Γ0 : List (Ty S_cka) :=
-      .prod hsTy_fs (.prod .nat (.prod (.base .γ) (.prod (.base .sig) (.base .t)))) :: Γ'
-    let Γ1 : List (Ty S_cka) := .prod (.base .k) hsTy_fs :: Γ0
-    have hlk := lookupFC_excessUB_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-      (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
-      (lam := lam) (defaultE := defaultE)
-      (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) B0 L (Γ' := Γ0)
-      (.fst .v0) (.snd (Expr.op (O := OO_cka) CKA.CKAOp.ckaReceive
-        (.pair (.fst (.snd (.snd .v0))) (.snd (.snd (.snd (.snd .v0)))))))
-    have hie := isExtE_excessUB_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-      (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
-      (lam := lam) (defaultE := defaultE) B0 L j (Γ' := Γ1) (.snd .v0)
-      (.snd (Expr.op (O := OO_cka) CKA.CKAOp.ckaReceive
-        (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1)))))))
-    simp only [ckaOpC, exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_var, exprExcessUB_pair,
-      exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_op, Nat.add_zero, Nat.zero_add] at hlk hie
-    simp only [SM.Construction.hooksFSC, SM.Construction.fsStartRecvC, SM.Construction.fsHsCache,
-      ckaOpC, ckaSampC, fsQueryC,
-      exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_v4,
-      exprExcessUB_v5, exprExcessUB_v6, exprExcessUB_v7, exprExcessUB_var,
-      exprExcessUB_unit, exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_none, exprExcessUB_nil,
-      exprExcessUB_add, exprExcessUB_sub, exprExcessUB_mulK, exprExcessUB_divK, exprExcessUB_modK,
-      exprExcessUB_lt, exprExcessUB_eqN, exprExcessUB_not, exprExcessUB_and, exprExcessUB_ite,
-      exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_inl, exprExcessUB_inr,
-      exprExcessUB_some, exprExcessUB_caseOpt, exprExcessUB_caseSum, exprExcessUB_letE,
-      exprExcessUB_op, exprExcessUB_cons, exprExcessUB_len, exprExcessUB_take, exprExcessUB_appendL,
-      exprExcessUB_findB, exprExcessUB_anyB, exprExcessUB_mapB, exprExcessUB_foldrB,
-      exprExcessUB_tconst, exprExcessUB_tget, exprExcessUB_tset,
-      compExcessUB_ret, compExcessUB_bind, compExcessUB_ite, compExcessUB_caseOpt,
-      compExcessUB_caseSum, compExcessUB_sample, compExcessUB_query,
-      Nat.reduceAdd, Nat.add_zero, Nat.zero_add]
-    omega
-  fsSend_le hE ctxE pE tE ssvE hdrE mE pairE := by
-    simp only [SM.Construction.hooksFSC, SM.Construction.fsFsSendC, SM.Engine.cSafeChE,
-      SM.Construction.fsHsSetSCorr, SM.Construction.fsHsSetCountTrans, SM.Construction.fsHsSetExt,
-      SM.Construction.fsHsMk, SM.Construction.fsHsCache, SM.Construction.fsHsTable,
-      SM.Construction.fsHsSessions, SM.Construction.fsHsTrans, SM.Construction.fsHsCount,
-      SM.Construction.fsHsSCorr, SM.Construction.fsHsExt, SM.healedByE, SM.leN, SM.pGet,
-      SM.Engine.cGsTL, SM.Engine.cGsEpoch, ckaOpC, ckaSampC, fsQueryC,
-      exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_v4,
-      exprExcessUB_v5, exprExcessUB_v6, exprExcessUB_v7, exprExcessUB_var,
-      exprExcessUB_unit, exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_none, exprExcessUB_nil,
-      exprExcessUB_add, exprExcessUB_sub, exprExcessUB_mulK, exprExcessUB_divK, exprExcessUB_modK,
-      exprExcessUB_lt, exprExcessUB_eqN, exprExcessUB_not, exprExcessUB_and, exprExcessUB_ite,
-      exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_inl, exprExcessUB_inr,
-      exprExcessUB_some, exprExcessUB_caseOpt, exprExcessUB_caseSum, exprExcessUB_letE,
-      exprExcessUB_op, exprExcessUB_cons, exprExcessUB_len, exprExcessUB_take, exprExcessUB_appendL,
-      exprExcessUB_findB, exprExcessUB_anyB, exprExcessUB_mapB, exprExcessUB_foldrB,
-      exprExcessUB_tconst, exprExcessUB_tget, exprExcessUB_tset,
-      compExcessUB_ret, compExcessUB_bind, compExcessUB_ite, compExcessUB_caseOpt,
-      compExcessUB_caseSum, compExcessUB_sample, compExcessUB_query,
-      Nat.reduceAdd, Nat.add_zero, Nat.zero_add]
-    omega
-  fsRecv_le {Γ'} hE ctxE pE tE rsvE hdrE eE recE := by
-    let hdrT := CKA.ckaHdrTy KC Γ CCoins T I KR RSt K SS RS M E
-    let Γ0 : List (Ty S_cka) :=
-      .prod hsTy_fs (.prod (.opt (.base .rs)) (.prod hdrT
-        (.prod (.base .ct) (.opt SM.Engine.cRecTy)))) :: Γ'
-    let rrT : Ty S_cka := .sum .unit (.prod .nat (.opt (.base .msg)))
-    let Γ1 : List (Ty S_cka) := .prod .nat (.opt (.base .msg)) :: rrT :: .opt rrT :: Γ0
-    have htf0 := fsTransFindE_excessUB_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-      (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
-      (lam := lam) (defaultE := defaultE) B0 L (Γ' := Γ0)
-      (SM.Construction.fsHsTrans (.fst .v0))
-      (.pair (.fst (.snd (.snd .v0))) (.fst (.snd (.snd (.snd .v0)))))
-    have htf3 := fsTransFindE_excessUB_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-      (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
-      (lam := lam) (defaultE := defaultE) B0 L (Γ' := Γ1)
-      (SM.Construction.fsHsTrans (.fst .v3))
-      (.pair (.fst (.snd (.snd .v3))) (.fst (.snd (.snd (.snd .v3)))))
-    simp only [SM.Construction.fsHsTrans, exprExcessUB_v0, exprExcessUB_v3, exprExcessUB_var,
-      exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, Nat.add_zero] at htf0 htf3
-    simp only [SM.Construction.hooksFSC, SM.Construction.fsFsRecvC, SM.Construction.fsTransFilterE,
-      SM.Construction.fsHsSetTrans, SM.Construction.fsHsSetExt, SM.Construction.fsHsMk,
-      SM.Construction.fsHsCache, SM.Construction.fsHsTable, SM.Construction.fsHsSessions,
-      SM.Construction.fsHsTrans, SM.Construction.fsHsCount, SM.Construction.fsHsSCorr,
-      SM.Construction.fsHsExt, SM.Engine.cRecMsg, ckaOpC, ckaSampC, fsQueryC,
-      exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_v4,
-      exprExcessUB_v5, exprExcessUB_v6, exprExcessUB_v7, exprExcessUB_var,
-      exprExcessUB_unit, exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_none, exprExcessUB_nil,
-      exprExcessUB_add, exprExcessUB_sub, exprExcessUB_mulK, exprExcessUB_divK, exprExcessUB_modK,
-      exprExcessUB_lt, exprExcessUB_eqN, exprExcessUB_not, exprExcessUB_and, exprExcessUB_ite,
-      exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_inl, exprExcessUB_inr,
-      exprExcessUB_some, exprExcessUB_caseOpt, exprExcessUB_caseSum, exprExcessUB_letE,
-      exprExcessUB_op, exprExcessUB_cons, exprExcessUB_len, exprExcessUB_take, exprExcessUB_appendL,
-      exprExcessUB_findB, exprExcessUB_anyB, exprExcessUB_mapB, exprExcessUB_foldrB,
-      exprExcessUB_tconst, exprExcessUB_tget, exprExcessUB_tset,
-      compExcessUB_ret, compExcessUB_bind, compExcessUB_ite, compExcessUB_caseOpt,
-      compExcessUB_caseSum, compExcessUB_sample, compExcessUB_query,
-      Nat.reduceAdd, Nat.add_zero, Nat.zero_add, Nat.mul_zero]
-    omega
-  commit_le hE ctxE pE old new := by
-    simp only [SM.Construction.hooksFSC, SM.Construction.fsCommitC,
-      exprExcessUB_pair, exprExcessUB_some, compExcessUB_ret]
-    omega
-  reveal_le {Γ'} hE ctxE pE vpE := by
-    let Γ0 : List (Ty S_cka) := .prod hsTy_fs vpTy_fs :: Γ'
-    let Γ2 : List (Ty S_cka) := .opt (.base .ss) :: .prod (.opt (.opt (.base .ss))) hsTy_fs :: Γ0
-    let Γ4 : List (Ty S_cka) := .opt (.base .rs) :: .prod (.opt (.opt (.base .rs))) hsTy_fs :: Γ2
-    let Γ5 : List (Ty S_cka) := .list .nat :: Γ4
-    have huv := unliftVRE_excessUB (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-      (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-      (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-      (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
-      (lam := lam) (defaultE := defaultE) (ckaOpC B0) L (Γ' := Γ5)
-      (SM.Engine.vpVR (.snd .v5)) .v1 .v0
-    simp only [SM.Engine.vpVR, exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v5,
-      exprExcessUB_var, exprExcessUB_fst, exprExcessUB_snd, Nat.add_zero] at huv
-    simp only [SM.Construction.hooksFSC, SM.Construction.fsRevealC,
-      SM.Construction.fsHsSetSCorr, SM.Construction.fsHsSetExt, SM.Construction.fsHsMk,
-      SM.Construction.fsHsCache, SM.Construction.fsHsTable, SM.Construction.fsHsSessions,
-      SM.Construction.fsHsTrans, SM.Construction.fsHsCount, SM.Construction.fsHsSCorr,
-      SM.Construction.fsHsExt, SM.Engine.realPartyE, SM.Engine.vpMk, SM.Engine.vpId,
-      SM.Engine.vpRoot, SM.Engine.vpVS, SM.Engine.vpVR, SM.Engine.vpΓ, SM.Engine.vpTcur,
-      SM.Engine.vpTcurNat, ckaOpC, ckaSampC, fsQueryC, rangeListC_excessUB,
-      exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_v4,
-      exprExcessUB_v5, exprExcessUB_v6, exprExcessUB_v7, exprExcessUB_var,
-      exprExcessUB_unit, exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_none, exprExcessUB_nil,
-      exprExcessUB_add, exprExcessUB_sub, exprExcessUB_mulK, exprExcessUB_divK, exprExcessUB_modK,
-      exprExcessUB_lt, exprExcessUB_eqN, exprExcessUB_not, exprExcessUB_and, exprExcessUB_ite,
-      exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_inl, exprExcessUB_inr,
-      exprExcessUB_some, exprExcessUB_caseOpt, exprExcessUB_caseSum, exprExcessUB_letE,
-      exprExcessUB_op, exprExcessUB_cons, exprExcessUB_len, exprExcessUB_take, exprExcessUB_appendL,
-      exprExcessUB_findB, exprExcessUB_anyB, exprExcessUB_mapB, exprExcessUB_foldrB,
-      exprExcessUB_tconst, exprExcessUB_tget, exprExcessUB_tset,
-      compExcessUB_ret, compExcessUB_bind, compExcessUB_ite, compExcessUB_caseOpt,
-      compExcessUB_caseSum, compExcessUB_sample, compExcessUB_query,
-      Nat.reduceAdd, Nat.add_zero, Nat.zero_add]
-    omega
+  startSend_le hE ctxE pE tE γE σE rE := by
+    dsimp only [SM.Construction.hooksFSC]
+    rdsl_ub! keeping [SM.Construction.rootFSC, SM.Construction.extOfE]
+      using [rootFSC_excessUB_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
+          (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+          (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
+          (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
+          (lam := lam) (defaultE := defaultE) (sampKR := sampKR) (sampKC := sampKC)
+          (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) B0 L mo,
+        extOfE_excessUB_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
+          (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+          (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
+          (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
+          (lam := lam) (defaultE := defaultE) B0 L j]
+  startRecv_le hE ctxE pE tE γE σE tnE := by dsimp only [SM.Construction.hooksFSC]; rdsl_ub!
+  fsSend_le hE ctxE pE tE ssvE hdrE mE pairE := by dsimp only [SM.Construction.hooksFSC]; rdsl_ub!
+  fsRecv_le hE ctxE pE tE rsvE hdrE eE recE := by dsimp only [SM.Construction.hooksFSC]; rdsl_ub!
+  commit_le hE ctxE pE old new := by dsimp only [SM.Construction.hooksFSC]; rdsl_ub!
+  reveal_le hE ctxE pE vpE := by
+    dsimp only [SM.Construction.hooksFSC]
+    rdsl_ub_step! keeping [SM.Construction.unliftVRE, SM.Construction.rangeListC]
+      using [unliftVRE_excessUB (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
+          (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+          (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
+          (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
+          (lam := lam) (defaultE := defaultE) (ckaOpC B0) L]
+    simp only [rangeListC_excessUB]; omega
 
 lemma initFSEStateC_excessUB_le (B0 L : ℕ) (mo : SM.Construction.Mode) (j : ℕ) {Γ'}
     (bE : Expr OO_cka Γ' .bool) :
@@ -1312,45 +739,18 @@ lemma initFSEStateC_excessUB_le (B0 L : ℕ) (mo : SM.Construction.Mode) (j : �
         (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
         (sampI := sampI) (sampK := sampK) L mo j bE) ≤
       exprExcessUB (ckaOpC B0) bE + 200 * L + 5000 := by
-  let Γ0 : List (Ty S_cka) := .base .kc :: .base .kr :: .bool :: Γ'
-  let Γ1 : List (Ty S_cka) :=
-    .prod (.prod (.base .sig) (.prod (.base .k) (.opt (.base .i)))) hsTy_fs :: Γ0
-  have hrt := rootFSC_excessUB_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-    (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-    (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
-    (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-    (sampI := sampI) (sampK := sampK) B0 L mo (Γ' := Γ0)
-    SM.Construction.fsHsEmptyE (.nat 0)
-    (Expr.op (O := OO_cka) CKA.CKAOp.lamI .unit)
-    (Expr.op (O := OO_cka) CKA.CKAOp.prngInit .v1)
-  have hext := extOfE_excessUB_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
-    (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
-    (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
-    (lam := lam) (defaultE := defaultE) B0 L j (Γ' := Γ1) (.snd .v0) (.snd (.snd (.fst .v0)))
-  simp only [SM.Construction.fsHsEmptyE, SM.Construction.fsHsMk, ckaOpC,
-    exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_var, exprExcessUB_unit, exprExcessUB_bool,
-    exprExcessUB_nat, exprExcessUB_none, exprExcessUB_nil, exprExcessUB_pair, exprExcessUB_fst,
-    exprExcessUB_snd, exprExcessUB_op, exprExcessUB_tconst, Nat.add_zero, Nat.zero_add] at hrt hext
-  simp only [SM.Construction.initFSEStateC, SM.Engine.mkPartiesE, SM.Engine.cGsInitE,
-    SM.Engine.cGsMk, SM.Engine.esMk, SM.Engine.vpMk,
-    SM.Construction.fsHsEmptyE, SM.Construction.fsHsMk, ckaOpC, ckaSampC, fsQueryC,
-    exprExcessUB_v0, exprExcessUB_v1, exprExcessUB_v2, exprExcessUB_v3, exprExcessUB_v4,
-    exprExcessUB_v5, exprExcessUB_v6, exprExcessUB_v7, exprExcessUB_var,
-    exprExcessUB_unit, exprExcessUB_bool, exprExcessUB_nat, exprExcessUB_none, exprExcessUB_nil,
-    exprExcessUB_add, exprExcessUB_sub, exprExcessUB_mulK, exprExcessUB_divK, exprExcessUB_modK,
-    exprExcessUB_lt, exprExcessUB_eqN, exprExcessUB_not, exprExcessUB_and, exprExcessUB_ite,
-    exprExcessUB_pair, exprExcessUB_fst, exprExcessUB_snd, exprExcessUB_inl, exprExcessUB_inr,
-    exprExcessUB_some, exprExcessUB_caseOpt, exprExcessUB_caseSum, exprExcessUB_letE,
-    exprExcessUB_op, exprExcessUB_cons, exprExcessUB_len, exprExcessUB_take, exprExcessUB_appendL,
-    exprExcessUB_findB, exprExcessUB_anyB, exprExcessUB_mapB, exprExcessUB_foldrB,
-    exprExcessUB_tconst, exprExcessUB_tget, exprExcessUB_tset,
-    compExcessUB_ret, compExcessUB_bind, compExcessUB_ite, compExcessUB_caseOpt,
-    compExcessUB_caseSum, compExcessUB_sample, compExcessUB_query,
-    Nat.reduceAdd, Nat.add_zero, Nat.zero_add]
-  omega
+  rdsl_ub! keeping [SM.Construction.rootFSC, SM.Construction.extOfE]
+    using [rootFSC_excessUB_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
+        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
+        (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
+        (lam := lam) (defaultE := defaultE) (sampKR := sampKR) (sampKC := sampKC)
+        (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) B0 L mo,
+      extOfE_excessUB_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
+        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
+        (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
+        (lam := lam) (defaultE := defaultE) B0 L j]
 
 end HooksFSCExcess
 

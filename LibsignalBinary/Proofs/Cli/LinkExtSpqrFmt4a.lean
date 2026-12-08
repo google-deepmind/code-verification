@@ -33,12 +33,12 @@ namespace LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt4a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk CodeAtomLoaded Dfrac Entails
   RODataAtomLoaded Reaches SepPersistent SepProp StackBelow
   ptsTo pure_sepConj_elim_left pure_sepConj_intro_left regsOwn sepConj_mono_left
 )
-open Carbon.ObjLink (LinkPlacement ObjDataAtom roDataAtomLoaded_bounds roDataAtomLoaded_extract_slice)
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom roDataAtomLoaded_bounds roDataAtomLoaded_extract_slice)
 open VerifiedLibraries.RustStd (
   defaultFmtFlags formatterBytes rNvNtCs2kXltWtc1W_4core3fmt5writeAtom
 )
@@ -62,10 +62,7 @@ open LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt2 (BoundedFmtVtable bfmtArgSpec)
       strPtr.toNat + bs.length ≤ 2 ^ 64⌝ ∗ ptsTo strPtr dq bs ∗ curRecv
   post := fun _ rb' => ptsTo strPtr dq bs ∗ ⌜rb'.x0.truncate 32 = 0#32⌝ ∗ nextRecv
 
-@[simp] theorem fmtStepWsSpec_frameX16 (sn : Nat) (c n : SepProp) (dp sp : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
-    (fmtStepWsSpec sn c n dp sp dq bs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem fmtStepWsSpec_frameX30 (sn : Nat) (c n : SepProp) (dp sp : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8)) :
-    (fmtStepWsSpec sn c n dp sp dq bs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fmtStepWsSpec
 
 /-- One-step infallible `Arguments` callback transition spec (`curRecv → nextRecv`, `w0 = 0#32`). -/
 @[expose] def fmtStepArgSpec (stackNeed : Nat) (argRes curRecv nextRecv : SepProp)
@@ -78,10 +75,7 @@ open LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt2 (BoundedFmtVtable bfmtArgSpec)
     argRes ∗ ptsTo fmtPtr .full (formatterBytes dataPtr vtablePtr defaultFmtFlags 0#16 0#16) ∗
     ⌜rb'.x0.truncate 32 = 0#32⌝ ∗ nextRecv
 
-@[simp] theorem fmtStepArgSpec_frameX16 (sn : Nat) (ar c n : SepProp) (vp fp dp vtp : BitVec 64) :
-    (fmtStepArgSpec sn ar c n vp fp dp vtp).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem fmtStepArgSpec_frameX30 (sn : Nat) (ar c n : SepProp) (vp fp dp vtp : BitVec 64) :
-    (fmtStepArgSpec sn ar c n vp fp dp vtp).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fmtStepArgSpec
 
 /-- Custom `preRecv → midRecv → postRecv` contract for `core::fmt::write` on `fmtTemplate1Bytes lit0`. -/
 @[expose] def fmtWriteTpl1CustomSpec (wsStackNeed argStackNeed : Nat) (argRes preRecv postRecv : SepProp)
@@ -95,12 +89,7 @@ open LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt2 (BoundedFmtVtable bfmtArgSpec)
     ptsTo argsPtr adq (leBytes64 valPtr ++ leBytes64 fmtFn) ∗ argRes ∗
     ⌜rb'.x0.truncate 32 = 0#32⌝ ∗ postRecv
 
-@[simp] theorem fmtWriteTpl1CustomSpec_frameX16 (ws as_ : Nat) (ar pr qr : SepProp) (l : List (BitVec 8))
-    (dp vtp tp ap vp fn : BitVec 64) (adq : Dfrac) :
-    (fmtWriteTpl1CustomSpec ws as_ ar pr qr l dp vtp tp ap vp fn adq).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem fmtWriteTpl1CustomSpec_frameX30 (ws as_ : Nat) (ar pr qr : SepProp) (l : List (BitVec 8))
-    (dp vtp tp ap vp fn : BitVec 64) (adq : Dfrac) :
-    (fmtWriteTpl1CustomSpec ws as_ ar pr qr l dp vtp tp ap vp fn adq).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fmtWriteTpl1CustomSpec
 
 theorem list_drop_take_mid (a b c : List (BitVec 8)) :
     ((a ++ b ++ c).drop a.length).take b.length = b := by
@@ -143,15 +132,15 @@ theorem fmt_write_tpl1_custom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
   apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [fmtWriteTpl1CustomSpec]
   have hbnd_ctx : ctx ⊢ ⌜(pl.atomAddr atom.id).toNat + atom.size ≤ 2 ^ 48⌝ :=
     Entails.trans hro (Entails.trans (roDataAtomLoaded_bounds atom pl)
-      (Carbon.pure_elim fun ⟨_, hb⟩ => Carbon.pure_intro hb))
+      (AtomSep.pure_elim fun ⟨_, hb⟩ => AtomSep.pure_intro hb))
   refine Reaches.mono_pre (P' :=
     ⌜(pl.atomAddr atom.id).toNat + atom.size ≤ 2 ^ 48 ∧ rb.x0 = dataPtr ∧ rb.x1 = vtablePtr ∧
       rb.x2 = pl.atomAddr atom.id ∧ rb.x3 = argsPtr ∧ 1 ≤ lit0.length ∧ lit0.length < 128 ∧
       argsPtr.toNat % 8 = 0⌝ ∗
     (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ invRes ∗ preRecv))
     (by
-      refine Entails.trans (sepConj_mono_left _ (Entails.trans (Entails.of_eq (Carbon.pers_dup ctx))
-        (Carbon.sepConj_mono hbnd_ctx Entails.rfl))) ?_
+      refine Entails.trans (sepConj_mono_left _ (Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx))
+        (AtomSep.sepConj_mono hbnd_ctx Entails.rfl))) ?_
       refine Entails.trans (by dsimp only [invRes]; sep_perm : _ ⊢
         ⌜(pl.atomAddr atom.id).toNat + atom.size ≤ 2 ^ 48⌝ ∗
         ⌜rb.x0 = dataPtr ∧ rb.x1 = vtablePtr ∧ rb.x2 = pl.atomAddr atom.id ∧
@@ -179,7 +168,7 @@ theorem fmt_write_tpl1_custom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     simpa [BitVec.add_zero] using rodata_off_lit_bnd (off := 0) hb48 (by omega)
   have hcap112 : 112 ≤ cap := by dsimp [cap]; omega
   refine Reaches.mono_post (post' := DirectFmtPost rb cap invRes postRecv)
-    (fun _ => Carbon.sepConj_mono_right _ (Carbon.sepExists_mono fun _ => by dsimp only [cap, invRes]; sep_perm)) ?_
+    (fun _ => AtomSep.sepConj_mono_right _ (AtomSep.sepExists_mono fun _ => by dsimp only [cap, invRes]; sep_perm)) ?_
   refine direct_fmt_entry vtablePtr writeStrFn rb cap invRes preRecv postRecv dataPtr (pl.atomAddr atom.id) argsPtr
     (BitVec.ofNat 8 lit0.length) hsp hcap112 hargs_al htag0_ne hvt_al hvt_slot
     hx0 hx1 hx2 hx3 hcode htag0 fun rb1 hsp_b hx2_1 hx8_1 hregs1 => ?_
@@ -198,7 +187,7 @@ theorem fmt_write_tpl1_custom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
     (by dsimp only [cap]; rw [Nat.add_sub_cancel_left]; exact Nat.le_max_left _ _) (by decide)
     (by simpa using hargs_al)
     (by dsimp only [invRes]; rw [show BitVec.ofNat 64 (16 * 0) = 0#64 from rfl, BitVec.add_zero])
-    (by dsimp only [invRes]; exact Carbon.sepConj_comm _ _) hcode hfn hx2_3 hx8_3 hregs3 fun rb4 hx22_4 hregs4 => ?_
+    (by dsimp only [invRes]; exact AtomSep.sepConj_comm _ _) hcode hfn hx2_3 hx8_3 hregs3 fun rb4 hx22_4 hregs4 => ?_
   rw [add_off_1] at hx22_4
   exact direct_fmt_end_68 vtablePtr writeStrFn rb rb4 cap invRes postRecv dataPtr argsPtr
     atom (1 + lit0.length + 1) 1 hsp hsp_b hcap112 hcode htag_00 hx22_4 hregs4

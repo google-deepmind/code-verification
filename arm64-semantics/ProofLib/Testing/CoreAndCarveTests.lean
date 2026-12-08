@@ -21,7 +21,7 @@ meta import Lean
   1. Cross-module `@[abi_struct_pack]` and `#abi_struct_pack` `@[simp]` lemmas, `@[irreducible]`
      status, and negative `#guard_msgs` validation diagnostics.
   2. Bounded residual auto-closing via `sep_frame!`, `sym_ret!`, and
-     `carbon.sep.autoCloseResiduals`, backwards-compatible default `sep_frame` behavior, and
+     `atomsep.sep.autoCloseResiduals`, backwards-compatible default `sep_frame` behavior, and
      heartbeat-capped non-explosion on mismatched open recursive byte lists.
   3. Basic-update elimination and framing via `sym_bupd`, `Reaches.bupd_in_pre`, and
      `ExecAt.bupd_in_pre`, including positive and negative `#guard_msgs` tests.
@@ -29,7 +29,7 @@ meta import Lean
      dead-symbol masking (`maskDeadSyms` congruences across code, rodata, rwdata, bss, and GOT).
   5. Relocation-free sub-atom slicing via `CodeAtomLoaded.sliceRange_noReloc` and
      `CodeAtomLoaded.sliceSubAtom_noReloc`.
-  6. Loop link-register invariants (`AbiLoopPreserved`) and `carbon.symexec.lintX30` warning and
+  6. Loop link-register invariants (`AbiLoopPreserved`) and `atomsep.symexec.lintX30` warning and
      zero-false-positive checks.
   7. End-to-end `elab_static_carve ... masking [...]` positive synthesis (`*Pl`, `*Pl_masked_zero`,
      `*_carve_static`, `extract_loaded_ctx`, `extract_writable_init`) and negative `#guard_msgs`
@@ -40,11 +40,11 @@ public section
 
 set_option autoImplicit false
 
-namespace Carbon.Testing.CoreAndCarve
+namespace AtomSep.Testing.CoreAndCarve
 
-open Arm64 Arm64.Obj Arm64.Process Carbon Carbon.ObjLink Carbon.Process
-open Carbon.Pure
-open Carbon.Testing.StructPackFixtures
+open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.ObjLink AtomSep.Process
+open AtomSep.Pure
+open AtomSep.Testing.StructPackFixtures
 
 /-! ## Section 1: Cross-Module `@[abi_struct_pack]` & `#abi_struct_pack` -/
 
@@ -186,7 +186,7 @@ run_meta do
 
 -- 1g. Negative `#guard_msgs` validation tests
 /--
-error: `@[abi_struct_pack]` on `_private.ProofLib.Testing.CoreAndCarveTests.0.Carbon.Testing.CoreAndCarve.badPackReturnType`: return type must be `List (BitVec 8)`, got:
+error: `@[abi_struct_pack]` on `_private.ProofLib.Testing.CoreAndCarveTests.0.AtomSep.Testing.CoreAndCarve.badPackReturnType`: return type must be `List (BitVec 8)`, got:
   Nat
 -/
 #guard_msgs in
@@ -194,7 +194,7 @@ error: `@[abi_struct_pack]` on `_private.ProofLib.Testing.CoreAndCarveTests.0.Ca
 private def badPackReturnType (x : BitVec 64) : Nat := x.toNat
 
 /--
-error: `@[abi_struct_pack]` on `_private.ProofLib.Testing.CoreAndCarveTests.0.Carbon.Testing.CoreAndCarve.badPackUnknownChunk`: chunk has unknown static byte length:
+error: `@[abi_struct_pack]` on `_private.ProofLib.Testing.CoreAndCarveTests.0.AtomSep.Testing.CoreAndCarve.badPackUnknownChunk`: chunk has unknown static byte length:
   xs
 Hint: use fixed-width encoders (`Arm64.leBytes16`/`32`/`64`/`128`, `Arm64.Obj.bytesOfWordLE`, `Arm64.Obj.bytesLE n`, `[b]`, `List.replicate k v`), a nested `@[abi_struct_pack]` packer, a `@[simp]` lemma proving `(<chunk>).length = <lit>`, or an explicit length hypothesis.
 -/
@@ -206,7 +206,7 @@ private def badPackUnknownChunk (xs : List (BitVec 8)) : List (BitVec 8) :=
 private theorem badPackTheoremTarget : True := trivial
 
 /--
-error: `@[abi_struct_pack]`: `_private.ProofLib.Testing.CoreAndCarveTests.0.Carbon.Testing.CoreAndCarve.badPackTheoremTarget` is not a `def` returning `List (BitVec 8)` (definitions without an accessible body require `@[expose]` if imported from another module)
+error: `@[abi_struct_pack]`: `_private.ProofLib.Testing.CoreAndCarveTests.0.AtomSep.Testing.CoreAndCarve.badPackTheoremTarget` is not a `def` returning `List (BitVec 8)` (definitions without an accessible body require `@[expose]` if imported from another module)
 -/
 #guard_msgs in
 private #abi_struct_pack badPackTheoremTarget
@@ -223,14 +223,14 @@ private def dupPackWidget (x : BitVec 64) : List (BitVec 8) :=
 private #abi_struct_pack dupPackWidget
 
 /--
-error: `@[abi_struct_pack]` / `#abi_struct_pack`: `Carbon.Testing.CoreAndCarve.dupPackWidget_length` is already declared (was `@[abi_struct_pack]` already applied to `_private.ProofLib.Testing.CoreAndCarveTests.0.Carbon.Testing.CoreAndCarve.dupPackWidget`?)
+error: `@[abi_struct_pack]` / `#abi_struct_pack`: `AtomSep.Testing.CoreAndCarve.dupPackWidget_length` is already declared (was `@[abi_struct_pack]` already applied to `_private.ProofLib.Testing.CoreAndCarveTests.0.AtomSep.Testing.CoreAndCarve.dupPackWidget`?)
 -/
 #guard_msgs in
 private #abi_struct_pack dupPackWidget
 
 end StructPackTests
 
-/-! ## Section 2: `sep_frame!`, `sym_ret!`, & `carbon.sep.autoCloseResiduals` -/
+/-! ## Section 2: `sep_frame!`, `sym_ret!`, & `atomsep.sep.autoCloseResiduals` -/
 
 section SepFrameBangTests
 
@@ -271,8 +271,8 @@ theorem test_sep_frame_bang_user_pred_congr (base idx w0 w1 : BitVec 64) (n : Na
         (Arm64.leBytes64 w1) (2 + n) ∗ P) := by
   sep_frame!
 
--- 2e. Option-enabled `set_option carbon.sep.autoCloseResiduals true in sep_frame`
-set_option carbon.sep.autoCloseResiduals true in
+-- 2e. Option-enabled `set_option atomsep.sep.autoCloseResiduals true in sep_frame`
+set_option atomsep.sep.autoCloseResiduals true in
 theorem test_sep_frame_option_autoClose (base idx w0 w1 : BitVec 64) (n : Nat) (P : SepProp) :
     (P ∗ ptsToU64 (base + (idx <<< 2) + 4#64) .full w0 ∗
       widgetSlotPred (base + (idx <<< 3))
@@ -570,7 +570,7 @@ theorem test_sliceSubAtom_noReloc (pl pl' : LinkPlacement)
 
 end SubAtomSliceTests
 
-/-! ## Section 6: `AbiLoopPreserved` & `carbon.symexec.lintX30` -/
+/-! ## Section 6: `AbiLoopPreserved` & `atomsep.symexec.lintX30` -/
 
 section AbiLoopPreservedAndLintX30Tests
 
@@ -596,7 +596,7 @@ theorem test_abiLoopPreserved_with_x16_left (pre post : MachineRegs) (v : BitVec
 -- 6b. Positive `#guard_msgs` warning tests for `sym_generalize_regs` & `sym_latch_regs`
 set_option warningAsError false in
 /--
-warning: sym_generalize_regs: dropping `x30` (rb0.x30) which is referenced in the `Reaches` postcondition and not spilled in `pre`; include `x30` in `keeping [...]` or carry `AbiLoopPreserved` (silence with `set_option carbon.symexec.lintX30 false`).
+warning: sym_generalize_regs: dropping `x30` (rb0.x30) which is referenced in the `Reaches` postcondition and not spilled in `pre`; include `x30` in `keeping [...]` or carry `AbiLoopPreserved` (silence with `set_option atomsep.symexec.lintX30 false`).
 -/
 #guard_msgs in
 theorem test_lintX30_generalize_warns
@@ -609,7 +609,7 @@ theorem test_lintX30_generalize_warns
 
 set_option warningAsError false in
 /--
-warning: sym_latch_regs: generalizing `x30` (rb0.x30) which is referenced in the `Reaches` postcondition and not spilled in `pre`; omit `x30` from `[...]` or spill it first (silence with `set_option carbon.symexec.lintX30 false`).
+warning: sym_latch_regs: generalizing `x30` (rb0.x30) which is referenced in the `Reaches` postcondition and not spilled in `pre`; omit `x30` from `[...]` or spill it first (silence with `set_option atomsep.symexec.lintX30 false`).
 -/
 #guard_msgs in
 theorem test_lintX30_latch_warns
@@ -623,7 +623,7 @@ theorem test_lintX30_latch_warns
 
 -- 6c. Zero-warning checks
 #guard_msgs in
-set_option carbon.symexec.lintX30 false in
+set_option atomsep.symexec.lintX30 false in
 theorem test_lintX30_silenced_by_option
     (onExit : ProcessOutcome → Prop) (pc : BitVec 64) (rb0 : MachineRegs)
     (hloop : ∀ rbLoop : MachineRegs, rbLoop.sp = rb0.sp →
@@ -939,6 +939,6 @@ elab_static_carve badMaskOpaqueSym from maskElfBytes using maskStaticConfig
 
 end StaticCarveMaskingTests
 
-end Carbon.Testing.CoreAndCarve
+end AtomSep.Testing.CoreAndCarve
 
 end

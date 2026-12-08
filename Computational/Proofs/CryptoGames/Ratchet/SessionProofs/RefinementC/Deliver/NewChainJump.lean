@@ -45,7 +45,7 @@ variable {Pt PQ PQC : Type} [Zero Pt] [DecidableEq Pt] [SampleableType Pt] [Inha
   [SampleableType PQC] {ℓ : ℕ}
 
 /-- Closes the new-epoch `deliver` step when `25000 < h.counter.toNat`, where both sides reject. -/
-theorem closeByStateC_deliver_newChain_jump {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+theorem closeByStateCK_deliver_newChain_jump (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -56,9 +56,8 @@ theorem closeByStateC_deliver_newChain_jump {α : Type} (P : Params PQ PQC) (Inv
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -83,11 +82,9 @@ theorem closeByStateC_deliver_newChain_jump {α : Type} (P : Params PQ PQC) (Inv
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inl (.inr (Q, w)))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inl (.inr (Q, w)))) E
       s_R sC s_fig8 false ec winBefore := by
   set spkKey := encT (Dh.dh x₀ Dh.base)
   set i := h.counter.toNat + 1
@@ -181,8 +178,8 @@ theorem closeByStateC_deliver_newChain_jump {α : Type} (P : Params PQ PQC) (Inv
     fun k => simRecvUsesCoin_of_honestC_some P encT decT k Q w true (sC.base, s_fig8) c hhonC hc_sender
   cases hspk : (Q == Party.A && (sC.base.chains Q).any (·.key.isNone)) with
   | false =>
-    refine closeByStateC_deliver_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ post x₀
-      Q w cont s_R sC s_fig8 ec winBefore epExp hinv htr_mir hrcv huse_all ?_ ?_ ih
+    refine closeByStateCK_deliver_reject_same P Inv ℓ Dh encPt encT decT idOf lam qep q r δ x₀
+      Q w E s_R sC s_fig8 ec winBefore epExp hinv htr_mir hrcv huse_all ?_ ?_ ih
     · intro k
       unfold simRecvStep
       simp [hmeta.hstop, hmeta.hwin_mir, htr_mir, hhonC, hlen, hparse, haddrs, hspqr, hpan, hfind,
@@ -219,8 +216,8 @@ theorem closeByStateC_deliver_newChain_jump {α : Type} (P : Params PQ PQC) (Inv
           (sC.base, s_fig8) (by rw [hres_amb_none]; exact hmeta.hstop))
         (some .rejected, ({ sC with base := { sC.base with amb := sC.base.amb + 1 } }, s_fig8, false))
         hresC_amb rfl
-    exact closeByStateC_deliver_amb_reject (hnpW := recvPanicsW_eq_false_of P Q w sC.base hlen hparse hpan) P Inv ℓ Dh encPt encT decT idOf lam qep q r hr δ
-      post x₀ Q w cont s_R sC s_fig8 ec winBefore epExp hinv htr_mir hrcv hstop_amb hstep_none
+    exact closeByStateCK_deliver_amb_reject (hnpW := recvPanicsW_eq_false_of P Q w sC.base hlen hparse hpan) P Inv ℓ Dh encPt encT decT idOf lam qep q r hr δ
+      x₀ Q w E s_R sC s_fig8 ec winBefore epExp hinv htr_mir hrcv hstop_amb hstep_none
       (fun s_R' sC' s_fig8' fl' ec' winBefore' epExp' hinv' =>
         ih (some .rejected) s_R' sC' s_fig8' fl' ec' winBefore' epExp' hinv')
 

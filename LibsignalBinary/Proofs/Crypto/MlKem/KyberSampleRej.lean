@@ -18,7 +18,7 @@ import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Step
 # Kyber-1024 Decaps Outer 4-Lane `rej_sample` Wrappers & Top Re-Exports (`KyberSampleRej`)
 
 Proves `rejWrap_dec1_ok` (`21` chunks = `504` B/lane) and `rejWrap_dec2_ok` (`7` chunks = `168` B/lane)
-on `subAtom 1004..1005` and re-exports `KyberSampleRej3` and `KyberSampleRej4` (`LibsignalBinary`).
+on `subAtom 1004..1005` using `step_rejWrap4` and shared inner loop `rejInnerSegAtom` (`LibsignalBinary`).
 -/
 
 set_option autoImplicit false
@@ -29,14 +29,14 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej
 
 open Arm64 (leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp Dfrac MachineRegs Reaches regsOwn ptsTo)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (SepProp Dfrac MachineRegs Reaches regsOwn ptsTo)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.MLKEM (parseRej12Candidates)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec (
   packHalfwordsLE rejChunksFoldPure RejSlotRawInv
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base (
-  subAtom shiftPl codeAtomLoaded_subslice_noRelocs
+  shiftPl codeAtomLoaded_subslice_noRelocs
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej0 (
   rejInnerSegAtom rejInnerDec2SegAtom bind_regs_code
@@ -45,18 +45,13 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej3 (
   rejWrapDec1Atom rejWrapDec1Atom_len
   rejWrapDec2Atom rejWrapDec2Atom_len
   reaches_subslice_code cnts4 slots4 sqz4
-  simd_eta RejFoldKeep rejInner_chunks_ok rejInnerDec2_chunks_ok
+  RejFoldKeep rejInner_chunks_ok rejInnerDec2_chunks_ok
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej4 (
   RejWrapKeep rejWrapKeep_trans rejWrapKeep_of_fold
-  shift30_add10 shift30_sub2c slot_j_bnd cnt_j_bnd word64_leBytes64
+  shift30_add10 shift30_sub2c slot_j_bnd cnt_j_bnd word64_leBytes64 step_rejWrap4
 )
 
-macro "prove_wrap_keep" : tactic => `(tactic|
-  (unfold RejWrapKeep;
-   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-           ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-   first | rfl | (symm; assumption) | exact simd_eta _))
 private theorem rejWrap_dec1_sub (pl : LinkPlacement) :
     CodeAtomLoaded rejWrapDec1Atom pl ⊢
       CodeAtomLoaded rejInnerSegAtom (shiftPl pl (pl.atomAddr rejWrapDec1Atom.id + 0x30#64)) := by
@@ -73,7 +68,7 @@ private theorem rejWrap_dec1_lane {onExit : ProcessOutcome → Prop} {pl : LinkP
     {rb : MachineRegs} (R : SepProp) {post : BitVec 64 → SepProp}
     (hlane : rb.x8 = BitVec.ofNat 64 j)
     (hsqz : rb.x9 = (sqzBase + BitVec.ofNat 64 (504 * j)) + 11#64)
-    (hcntR : rb.x24 = cntPtr) (hslotR : rb.x22 = slotBase) (hx27 : rb.x27 = 544#64)
+    (hP : rb.x24 = cntPtr ∧ rb.x22 = slotBase ∧ rb.x27 = 544#64)
     (hcont : ∀ rb' : MachineRegs, RejWrapKeep rb rb' →
       let res := rejChunksFoldPure buf 21 s hws
       RejSlotRawInv (cands ++ parseRej12Candidates buf) res.1 res.2 →
@@ -89,6 +84,7 @@ private theorem rejWrap_dec1_lane {onExit : ProcessOutcome → Prop} {pl : LinkP
         ptsTo (cntPtr + (BitVec.ofNat 64 j <<< 3)) .full (leBytes64 (BitVec.ofNat 64 s)) ∗
         ptsTo (sqzBase + BitVec.ofNat 64 (504 * j)) dq buf ∗
         ptsTo (slotBase + BitVec.ofNat 64 j * 544#64) .full (packHalfwordsLE hws) ∗ R) post := by
+  rcases hP with ⟨hcntR, hslotR, hx27⟩
   have hcb := cnt_j_bnd hcnt j hj
   have hsb := slot_j_bnd hslot j hj
   have hrb : rb = { rb with x8 := BitVec.ofNat 64 j, x9 := (sqzBase + BitVec.ofNat 64 (504 * j)) + 11#64, x24 := cntPtr, x22 := slotBase, x27 := 544#64 } := by
@@ -112,58 +108,24 @@ private theorem rejWrap_dec1_lane {onExit : ProcessOutcome → Prop} {pl : LinkP
     (fun rb1 hk1 hinv1 hx11_1 => by
       have hk1' : RejFoldKeep rb0 rb1 := hk1
       rcases hk1 with ⟨_, _, _, _, _, _, _, hx8_1, hx9_1, hx10_1, _,
-        hx19_1, _, _, hx22_1, _, hx24_1, _, hx26_1, hx27_1, _, _, _, _, _, _⟩
-      rw [hrb0] at hx8_1 hx9_1 hx10_1 hx19_1 hx22_1 hx24_1 hx26_1 hx27_1
-      dsimp only at hx8_1 hx9_1 hx10_1 hx19_1 hx22_1 hx24_1 hx26_1 hx27_1
-      have hdrop :
-          (CodeAtomLoaded rejInnerSegAtom (shiftPl pl (pl.atomAddr rejWrapDec1Atom.id + 0x30#64)) ∗
-            regsOwn rb1 ∗ ptsTo (sqzBase + BitVec.ofNat 64 (504 * j)) dq buf ∗
-            ptsTo (slotBase + BitVec.ofNat 64 j * 544#64) .full (packHalfwordsLE (rejChunksFoldPure buf 21 s hws).2) ∗
-            (ptsTo (cntPtr + (BitVec.ofNat 64 j <<< 3)) .full (leBytes64 (BitVec.ofNat 64 s)) ∗
-              R ∗ CodeAtomLoaded rejWrapDec1Atom pl)) ⊢
-          (CodeAtomLoaded rejWrapDec1Atom pl ∗ regsOwn rb1 ∗
-            ptsTo (cntPtr + (BitVec.ofNat 64 j <<< 3)) .full (leBytes64 (BitVec.ofNat 64 s)) ∗
-            ptsTo (sqzBase + BitVec.ofNat 64 (504 * j)) dq buf ∗
-            ptsTo (slotBase + BitVec.ofNat 64 j * 544#64) .full (packHalfwordsLE (rejChunksFoldPure buf 21 s hws).2) ∗ R) :=
-        (Carbon.sepConj_elim_right _ _).trans (by sep_perm)
-      refine Carbon.Reaches.mono_pre hdrop ?_
+        _, _, _, hx22_1, _, hx24_1, _, _, hx27_1, _, _, _, _, _, _⟩
+      rw [hrb0] at hx8_1 hx9_1 hx10_1 hx22_1 hx24_1 hx27_1
+      dsimp only at hx8_1 hx9_1 hx10_1 hx22_1 hx24_1 hx27_1
+      refine AtomSep.Reaches.mono_pre ((AtomSep.sepConj_elim_right _ _).trans (by sep_perm)) ?_
       change Reaches onExit ((pl.atomAddr rejWrapDec1Atom.id + 0x30#64) - 44#64) _ post
       rw [shift30_sub2c]
       have hrb1 : rb1 = { rb1 with x8 := BitVec.ofNat 64 j + 1#64, x10 := BitVec.ofNat 64 j, x9 := (sqzBase + BitVec.ofNat 64 (504 * j)) + 11#64, x11 := BitVec.ofNat 64 (rejChunksFoldPure buf 21 s hws).1, x24 := cntPtr, x22 := slotBase, x27 := 544#64 } := by
-        cases rb1; dsimp only at *; subst hx8_1 hx9_1 hx10_1 hx11_1; try subst hx19_1; try subst hx22_1; try subst hx24_1; try subst hx26_1; subst hx27_1; rfl
+        cases rb1; dsimp only at *; subst hx8_1 hx9_1 hx10_1 hx11_1 hx22_1 hx24_1 hx27_1; rfl
       rw [hrb1]; clear hrb1
-      have hbtake : buf.take (24 * 21) = buf := List.take_of_length_le (by omega)
-      rw [hbtake] at hinv1
-      rcases (by omega : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3) with rfl | rfl | rfl | rfl
-      · sym_step; sym_step; sym_step; sym_branch hbeq
-        refine bind_regs_code fun rb' hrb' => Carbon.Reaches.mono_pre ?_
-          (hcont rb'
-            (rejWrapKeep_trans (rejWrapKeep_trans (by rw [hrb0]; prove_wrap_keep) (rejWrapKeep_of_fold hk1'))
-              (by rw [hrb']; prove_wrap_keep))
-            hinv1 (by rw [hrb']; rfl) (by rw [hrb']; dsimp only; repeat rw [BitVec.add_assoc]; rfl))
-        sep_perm
-      · sym_step; sym_step; sym_step; sym_branch hbeq
-        refine bind_regs_code fun rb' hrb' => Carbon.Reaches.mono_pre ?_
-          (hcont rb'
-            (rejWrapKeep_trans (rejWrapKeep_trans (by rw [hrb0]; prove_wrap_keep) (rejWrapKeep_of_fold hk1'))
-              (by rw [hrb']; prove_wrap_keep))
-            hinv1 (by rw [hrb']; rfl) (by rw [hrb']; dsimp only; repeat rw [BitVec.add_assoc]; rfl))
-        sep_perm
-      · sym_step; sym_step; sym_step; sym_branch hbeq
-        refine bind_regs_code fun rb' hrb' => Carbon.Reaches.mono_pre ?_
-          (hcont rb'
-            (rejWrapKeep_trans (rejWrapKeep_trans (by rw [hrb0]; prove_wrap_keep) (rejWrapKeep_of_fold hk1'))
-              (by rw [hrb']; prove_wrap_keep))
-            hinv1 (by rw [hrb']; rfl) (by rw [hrb']; dsimp only; repeat rw [BitVec.add_assoc]; rfl))
-        sep_perm
-      · sym_step; sym_step; sym_step; sym_branch hbeq
-        refine bind_regs_code fun rb' hrb' => Carbon.Reaches.mono_pre ?_
-          (hcont rb'
-            (rejWrapKeep_trans (rejWrapKeep_trans (by rw [hrb0]; prove_wrap_keep) (rejWrapKeep_of_fold hk1'))
-              (by rw [hrb']; prove_wrap_keep))
-            hinv1 (by rw [hrb']; rfl) (by rw [hrb']; dsimp only; repeat rw [BitVec.add_assoc]; rfl))
-        sep_perm)
-  refine Carbon.Reaches.mono_pre ?_ hinner; sep_perm
+      rw [List.take_of_length_le (by omega : buf.length ≤ 24 * 21)] at hinv1
+      rcases (by omega : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3) with rfl | rfl | rfl | rfl <;>
+        (sym_step; sym_step; sym_step; sym_branch hbeq
+         refine bind_regs_code fun rb' hrb' => AtomSep.Reaches.mono_pre (by sep_perm)
+           (hcont rb'
+             (rejWrapKeep_trans (rejWrapKeep_trans (by rw [hrb0]; prove_wrap_keep) (rejWrapKeep_of_fold hk1'))
+               (by rw [hrb']; prove_wrap_keep))
+             hinv1 (by rw [hrb']; rfl) (by rw [hrb']; dsimp only; repeat rw [BitVec.add_assoc]; rfl))))
+  refine AtomSep.Reaches.mono_pre ?_ hinner; sep_perm
 
 theorem rejWrap_dec1_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {cntPtr slotBase sqzBase : BitVec 64} {dq : Dfrac}
@@ -198,121 +160,16 @@ theorem rejWrap_dec1_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         slots4 slotBase h0 h1 h2 h3 ∗ R) post := by
   rw [← BitVec.add_zero (pl.atomAddr rejWrapDec1Atom.id)]
   sym_step
-  unfold cnts4 sqz4 slots4
   refine bind_regs_code fun rb0 hrb0 => ?_
-  let r0 := rejChunksFoldPure b0 21 s0 h0
-  let r1 := rejChunksFoldPure b1 21 s1 h1
-  let r2 := rejChunksFoldPure b2 21 s2 h2
-  have hz_sqz : (sqzBase + BitVec.ofNat 64 (504 * 0)) + 11#64 = sqzBase + 11#64 := by
-    rw [Nat.mul_zero, show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero]
-  have hl0 := rejWrap_dec1_lane (onExit := onExit) (pl := pl) (dq := dq) hcnt hslot 0 (by omega) hb0 hi0
-    (ptsTo (cntPtr + 8#64) .full (leBytes64 (BitVec.ofNat 64 s1)) ∗
-     ptsTo (cntPtr + 16#64) .full (leBytes64 (BitVec.ofNat 64 s2)) ∗
-     ptsTo (cntPtr + 24#64) .full (leBytes64 (BitVec.ofNat 64 s3)) ∗
-     ptsTo (sqzBase + 504#64) dq b1 ∗
-     ptsTo (sqzBase + 1008#64) dq b2 ∗
-     ptsTo (sqzBase + 1512#64) dq b3 ∗
-     ptsTo (slotBase + 544#64) .full (packHalfwordsLE h1) ∗
-     ptsTo (slotBase + 1088#64) .full (packHalfwordsLE h2) ∗
-     ptsTo (slotBase + 1632#64) .full (packHalfwordsLE h3) ∗ R)
-    (post := post)
-    (rb := rb0) (by rw [hrb0]; exact hlane) (by rw [hrb0, hz_sqz]; exact hsqz)
-    (by rw [hrb0]; exact hcntR) (by rw [hrb0]; exact hslotR) (by rw [hrb0]; exact hx27)
-    (fun rb1 hk1 hi0' hl1 hsq1 => by
-      have hl1_step := rejWrap_dec1_lane (onExit := onExit) (pl := pl) (dq := dq) hcnt hslot 1 (by omega) hb1 hi1
-        (ptsTo cntPtr .full (leBytes64 (BitVec.ofNat 64 r0.1)) ∗
-         ptsTo (cntPtr + 16#64) .full (leBytes64 (BitVec.ofNat 64 s2)) ∗
-         ptsTo (cntPtr + 24#64) .full (leBytes64 (BitVec.ofNat 64 s3)) ∗
-         ptsTo sqzBase dq b0 ∗
-         ptsTo (sqzBase + 1008#64) dq b2 ∗
-         ptsTo (sqzBase + 1512#64) dq b3 ∗
-         ptsTo slotBase .full (packHalfwordsLE r0.2) ∗
-         ptsTo (slotBase + 1088#64) .full (packHalfwordsLE h2) ∗
-         ptsTo (slotBase + 1632#64) .full (packHalfwordsLE h3) ∗ R)
-        (post := post)
-        (rb := rb1) hl1 hsq1
-        (by rcases hk1 with ⟨_, _, _, _, _, _, _, e19, _, _, e22, _, e24, _, e26, _, _, _, _, _, _, _⟩; exact e24.trans (by rw [hrb0]; exact hcntR))
-        (by rcases hk1 with ⟨_, _, _, _, _, _, _, e19, _, _, e22, _, e24, _, e26, _, _, _, _, _, _, _⟩; exact e22.trans (by rw [hrb0]; exact hslotR))
-        (by rcases hk1 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, e27, _, _, _, _, _, _⟩; exact e27.trans (by rw [hrb0]; exact hx27))
-        (fun rb2 hk2 hi1' hl2 hsq2 => by
-          have hk12 := rejWrapKeep_trans hk1 hk2
-          have hl2_step := rejWrap_dec1_lane (onExit := onExit) (pl := pl) (dq := dq) hcnt hslot 2 (by omega) hb2 hi2
-            (ptsTo cntPtr .full (leBytes64 (BitVec.ofNat 64 r0.1)) ∗
-             ptsTo (cntPtr + 8#64) .full (leBytes64 (BitVec.ofNat 64 r1.1)) ∗
-             ptsTo (cntPtr + 24#64) .full (leBytes64 (BitVec.ofNat 64 s3)) ∗
-             ptsTo sqzBase dq b0 ∗
-             ptsTo (sqzBase + 504#64) dq b1 ∗
-             ptsTo (sqzBase + 1512#64) dq b3 ∗
-             ptsTo slotBase .full (packHalfwordsLE r0.2) ∗
-             ptsTo (slotBase + 544#64) .full (packHalfwordsLE r1.2) ∗
-             ptsTo (slotBase + 1632#64) .full (packHalfwordsLE h3) ∗ R)
-            (post := post)
-            (rb := rb2) hl2 hsq2
-            (by rcases hk12 with ⟨_, _, _, _, _, _, _, e19, _, _, e22, _, e24, _, e26, _, _, _, _, _, _, _⟩; exact e24.trans (by rw [hrb0]; exact hcntR))
-            (by rcases hk12 with ⟨_, _, _, _, _, _, _, e19, _, _, e22, _, e24, _, e26, _, _, _, _, _, _, _⟩; exact e22.trans (by rw [hrb0]; exact hslotR))
-            (by rcases hk12 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, e27, _, _, _, _, _, _⟩; exact e27.trans (by rw [hrb0]; exact hx27))
-            (fun rb3 hk3 hi2' hl3 hsq3 => by
-              have hk13 := rejWrapKeep_trans hk12 hk3
-              have hl3_step := rejWrap_dec1_lane (onExit := onExit) (pl := pl) (dq := dq) hcnt hslot 3 (by omega) hb3 hi3
-                (ptsTo cntPtr .full (leBytes64 (BitVec.ofNat 64 r0.1)) ∗
-                 ptsTo (cntPtr + 8#64) .full (leBytes64 (BitVec.ofNat 64 r1.1)) ∗
-                 ptsTo (cntPtr + 16#64) .full (leBytes64 (BitVec.ofNat 64 r2.1)) ∗
-                 ptsTo sqzBase dq b0 ∗
-                 ptsTo (sqzBase + 504#64) dq b1 ∗
-                 ptsTo (sqzBase + 1008#64) dq b2 ∗
-                 ptsTo slotBase .full (packHalfwordsLE r0.2) ∗
-                 ptsTo (slotBase + 544#64) .full (packHalfwordsLE r1.2) ∗
-                 ptsTo (slotBase + 1088#64) .full (packHalfwordsLE r2.2) ∗ R)
-                (post := post)
-                (rb := rb3) hl3 hsq3
-                (by rcases hk13 with ⟨_, _, _, _, _, _, _, e19, _, _, e22, _, e24, _, e26, _, _, _, _, _, _, _⟩; exact e24.trans (by rw [hrb0]; exact hcntR))
-                (by rcases hk13 with ⟨_, _, _, _, _, _, _, e19, _, _, e22, _, e24, _, e26, _, _, _, _, _, _, _⟩; exact e22.trans (by rw [hrb0]; exact hslotR))
-                (by rcases hk13 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, e27, _, _, _, _, _, _⟩; exact e27.trans (by rw [hrb0]; exact hx27))
-                (fun rb4 hk4 hi3' _ _ => by
-                  have hk04 := rejWrapKeep_trans (by rw [hrb0]; prove_wrap_keep) (rejWrapKeep_trans hk13 hk4)
-                  refine Carbon.Reaches.mono_pre ?_ (hcont rb4 hk04 hi0' hi1' hi2' hi3')
-                  unfold cnts4 sqz4 slots4; dsimp only [r0, r1, r2]
-                  change (CodeAtomLoaded rejWrapDec1Atom pl ∗ regsOwn rb4 ∗
-                    ptsTo (cntPtr + 24#64) .full _ ∗ ptsTo (sqzBase + 1512#64) dq b3 ∗
-                    ptsTo (slotBase + 1632#64) .full _ ∗ _) ⊢
-                    (CodeAtomLoaded rejWrapDec1Atom pl ∗ regsOwn rb4 ∗
-                      (ptsTo cntPtr .full _ ∗ ptsTo (cntPtr + 8#64) .full _ ∗ ptsTo (cntPtr + 16#64) .full _ ∗ ptsTo (cntPtr + 24#64) .full _) ∗
-                      (ptsTo sqzBase dq b0 ∗ ptsTo (sqzBase + 504#64) dq b1 ∗ ptsTo (sqzBase + 1008#64) dq b2 ∗ ptsTo (sqzBase + 1512#64) dq b3) ∗
-                      (ptsTo slotBase .full _ ∗ ptsTo (slotBase + 544#64) .full _ ∗ ptsTo (slotBase + 1088#64) .full _ ∗ ptsTo (slotBase + 1632#64) .full _) ∗ R)
-                  sep_perm)
-              refine Carbon.Reaches.mono_pre ?_ hl3_step
-              dsimp only [r0, r1, r2]
-              change (CodeAtomLoaded rejWrapDec1Atom pl ∗ regsOwn rb3 ∗
-                ptsTo (cntPtr + 16#64) .full _ ∗ ptsTo (sqzBase + 1008#64) dq b2 ∗ ptsTo (slotBase + 1088#64) .full _ ∗ _) ⊢
-                (CodeAtomLoaded rejWrapDec1Atom pl ∗ regsOwn rb3 ∗
-                  ptsTo (cntPtr + 24#64) .full _ ∗ ptsTo (sqzBase + 1512#64) dq b3 ∗ ptsTo (slotBase + 1632#64) .full _ ∗ _)
-              sep_perm)
-          refine Carbon.Reaches.mono_pre ?_ hl2_step
-          dsimp only [r0, r1]
-          change (CodeAtomLoaded rejWrapDec1Atom pl ∗ regsOwn rb2 ∗
-            ptsTo (cntPtr + 8#64) .full _ ∗ ptsTo (sqzBase + 504#64) dq b1 ∗ ptsTo (slotBase + 544#64) .full _ ∗ _) ⊢
-            (CodeAtomLoaded rejWrapDec1Atom pl ∗ regsOwn rb2 ∗
-              ptsTo (cntPtr + 16#64) .full _ ∗ ptsTo (sqzBase + 1008#64) dq b2 ∗ ptsTo (slotBase + 1088#64) .full _ ∗ _)
-          sep_perm)
-      refine Carbon.Reaches.mono_pre ?_ hl1_step
-      dsimp only [r0]
-      have hz0a : cntPtr + (BitVec.ofNat 64 0 <<< 3) = cntPtr := BitVec.add_zero cntPtr
-      have hz0b : sqzBase + BitVec.ofNat 64 (504 * 0) = sqzBase := BitVec.add_zero sqzBase
-      have hz0c : slotBase + BitVec.ofNat 64 0 * 544#64 = slotBase := BitVec.add_zero slotBase
-      rw [hz0a, hz0b, hz0c]
-      change _ ⊢ (CodeAtomLoaded rejWrapDec1Atom pl ∗ regsOwn rb1 ∗
-        ptsTo (cntPtr + 8#64) .full _ ∗ ptsTo (sqzBase + 504#64) dq b1 ∗ ptsTo (slotBase + 544#64) .full _ ∗ _)
-      sep_perm)
-  refine Carbon.Reaches.mono_pre ?_ hl0
-  have hz0a : cntPtr + (BitVec.ofNat 64 0 <<< 3) = cntPtr := BitVec.add_zero cntPtr
-  have hz0b : sqzBase + BitVec.ofNat 64 (504 * 0) = sqzBase := BitVec.add_zero sqzBase
-  have hz0c : slotBase + BitVec.ofNat 64 0 * 544#64 = slotBase := BitVec.add_zero slotBase
-  rw [hz0a, hz0b, hz0c]
-  change (CodeAtomLoaded rejWrapDec1Atom pl ∗ regsOwn rb0 ∗
-    (ptsTo cntPtr .full _ ∗ ptsTo (cntPtr + 8#64) .full _ ∗ ptsTo (cntPtr + 16#64) .full _ ∗ ptsTo (cntPtr + 24#64) .full _) ∗
-    (ptsTo sqzBase dq b0 ∗ ptsTo (sqzBase + 504#64) dq b1 ∗ ptsTo (sqzBase + 1008#64) dq b2 ∗ ptsTo (sqzBase + 1512#64) dq b3) ∗
-    (ptsTo slotBase .full _ ∗ ptsTo (slotBase + 544#64) .full _ ∗ ptsTo (slotBase + 1088#64) .full _ ∗ ptsTo (slotBase + 1632#64) .full _) ∗ R) ⊢ _
-  sep_perm
+  refine step_rejWrap4 (atom := rejWrapDec1Atom) (nChunks := 21) (stride := 504)
+    (laneReg := MachineRegs.x8) (sqzReg := MachineRegs.x9)
+    (P := fun r => r.x24 = cntPtr ∧ r.x22 = slotBase ∧ r.x27 = 544#64)
+    (fun hk ⟨h1, h2, h3⟩ => ⟨hk.2.2.2.2.2.2.2.2.2.2.2.2.1.trans h1, hk.2.2.2.2.2.2.2.2.2.2.1.trans h2, hk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans h3⟩)
+    (fun j hj => rejWrap_dec1_lane hcnt hslot j hj)
+    hb0 hb1 hb2 hb3 hi0 hi1 hi2 hi3
+    (by rw [hrb0]; exact hlane) (by rw [hrb0]; exact hsqz)
+    ⟨by rw [hrb0]; exact hcntR, by rw [hrb0]; exact hslotR, by rw [hrb0]; exact hx27⟩
+    (fun rb' hk' => hcont rb' (rejWrapKeep_trans (by rw [hrb0]; prove_wrap_keep) hk'))
 
 private theorem rejWrap_dec2_sub (pl : LinkPlacement) :
     CodeAtomLoaded rejWrapDec2Atom pl ⊢
@@ -330,7 +187,7 @@ private theorem rejWrap_dec2_lane {onExit : ProcessOutcome → Prop} {pl : LinkP
     {rb : MachineRegs} (R : SepProp) {post : BitVec 64 → SepProp}
     (hlane : rb.x10 = BitVec.ofNat 64 j)
     (hsqz : rb.x8 = (sqzBase + BitVec.ofNat 64 (168 * j)) + 11#64)
-    (hcntR : rb.x24 = cntPtr) (hslotR : rb.x22 = slotBase) (hx27 : rb.x27 = 544#64)
+    (hP : rb.x24 = cntPtr ∧ rb.x22 = slotBase ∧ rb.x27 = 544#64)
     (hcont : ∀ rb' : MachineRegs, RejWrapKeep rb rb' →
       let res := rejChunksFoldPure buf 7 s hws
       RejSlotRawInv (cands ++ parseRej12Candidates buf) res.1 res.2 →
@@ -346,6 +203,7 @@ private theorem rejWrap_dec2_lane {onExit : ProcessOutcome → Prop} {pl : LinkP
         ptsTo (cntPtr + (BitVec.ofNat 64 j <<< 3)) .full (leBytes64 (BitVec.ofNat 64 s)) ∗
         ptsTo (sqzBase + BitVec.ofNat 64 (168 * j)) dq buf ∗
         ptsTo (slotBase + BitVec.ofNat 64 j * 544#64) .full (packHalfwordsLE hws) ∗ R) post := by
+  rcases hP with ⟨hcntR, hslotR, hx27⟩
   have hcb := cnt_j_bnd hcnt j hj
   have hsb := slot_j_bnd hslot j hj
   have hrb : rb = { rb with x10 := BitVec.ofNat 64 j, x8 := (sqzBase + BitVec.ofNat 64 (168 * j)) + 11#64, x24 := cntPtr, x22 := slotBase, x27 := 544#64 } := by
@@ -369,58 +227,24 @@ private theorem rejWrap_dec2_lane {onExit : ProcessOutcome → Prop} {pl : LinkP
     (fun rb1 hk1 hinv1 hx11_1 => by
       have hk1' : RejFoldKeep rb0 rb1 := hk1
       rcases hk1 with ⟨_, _, _, _, _, _, _, hx8_1, hx9_1, hx10_1, _,
-        hx19_1, _, _, hx22_1, _, hx24_1, _, hx26_1, hx27_1, _, _, _, _, _, _⟩
-      rw [hrb0] at hx8_1 hx9_1 hx10_1 hx19_1 hx22_1 hx24_1 hx26_1 hx27_1
-      dsimp only at hx8_1 hx9_1 hx10_1 hx19_1 hx22_1 hx24_1 hx26_1 hx27_1
-      have hdrop :
-          (CodeAtomLoaded rejInnerDec2SegAtom (shiftPl pl (pl.atomAddr rejWrapDec2Atom.id + 0x30#64)) ∗
-            regsOwn rb1 ∗ ptsTo (sqzBase + BitVec.ofNat 64 (168 * j)) dq buf ∗
-            ptsTo (slotBase + BitVec.ofNat 64 j * 544#64) .full (packHalfwordsLE (rejChunksFoldPure buf 7 s hws).2) ∗
-            (ptsTo (cntPtr + (BitVec.ofNat 64 j <<< 3)) .full (leBytes64 (BitVec.ofNat 64 s)) ∗
-              R ∗ CodeAtomLoaded rejWrapDec2Atom pl)) ⊢
-          (CodeAtomLoaded rejWrapDec2Atom pl ∗ regsOwn rb1 ∗
-            ptsTo (cntPtr + (BitVec.ofNat 64 j <<< 3)) .full (leBytes64 (BitVec.ofNat 64 s)) ∗
-            ptsTo (sqzBase + BitVec.ofNat 64 (168 * j)) dq buf ∗
-            ptsTo (slotBase + BitVec.ofNat 64 j * 544#64) .full (packHalfwordsLE (rejChunksFoldPure buf 7 s hws).2) ∗ R) :=
-        (Carbon.sepConj_elim_right _ _).trans (by sep_perm)
-      refine Carbon.Reaches.mono_pre hdrop ?_
+        _, _, _, hx22_1, _, hx24_1, _, _, hx27_1, _, _, _, _, _, _⟩
+      rw [hrb0] at hx8_1 hx9_1 hx10_1 hx22_1 hx24_1 hx27_1
+      dsimp only at hx8_1 hx9_1 hx10_1 hx22_1 hx24_1 hx27_1
+      refine AtomSep.Reaches.mono_pre ((AtomSep.sepConj_elim_right _ _).trans (by sep_perm)) ?_
       change Reaches onExit ((pl.atomAddr rejWrapDec2Atom.id + 0x30#64) - 44#64) _ post
       rw [shift30_sub2c]
       have hrb1 : rb1 = { rb1 with x10 := BitVec.ofNat 64 j + 1#64, x9 := BitVec.ofNat 64 j, x8 := (sqzBase + BitVec.ofNat 64 (168 * j)) + 11#64, x11 := BitVec.ofNat 64 (rejChunksFoldPure buf 7 s hws).1, x24 := cntPtr, x22 := slotBase, x27 := 544#64 } := by
-        cases rb1; dsimp only at *; subst hx8_1 hx9_1 hx10_1 hx11_1; try subst hx19_1; try subst hx22_1; try subst hx24_1; try subst hx26_1; subst hx27_1; rfl
+        cases rb1; dsimp only at *; subst hx8_1 hx9_1 hx10_1 hx11_1 hx22_1 hx24_1 hx27_1; rfl
       rw [hrb1]; clear hrb1
-      have hbtake : buf.take (24 * 7) = buf := List.take_of_length_le (by omega)
-      rw [hbtake] at hinv1
-      rcases (by omega : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3) with rfl | rfl | rfl | rfl
-      · sym_step; sym_step; sym_step; sym_branch hbeq
-        refine bind_regs_code fun rb' hrb' => Carbon.Reaches.mono_pre ?_
-          (hcont rb'
-            (rejWrapKeep_trans (rejWrapKeep_trans (by rw [hrb0]; prove_wrap_keep) (rejWrapKeep_of_fold hk1'))
-              (by rw [hrb']; prove_wrap_keep))
-            hinv1 (by rw [hrb']; rfl) (by rw [hrb']; dsimp only; repeat rw [BitVec.add_assoc]; rfl))
-        sep_perm
-      · sym_step; sym_step; sym_step; sym_branch hbeq
-        refine bind_regs_code fun rb' hrb' => Carbon.Reaches.mono_pre ?_
-          (hcont rb'
-            (rejWrapKeep_trans (rejWrapKeep_trans (by rw [hrb0]; prove_wrap_keep) (rejWrapKeep_of_fold hk1'))
-              (by rw [hrb']; prove_wrap_keep))
-            hinv1 (by rw [hrb']; rfl) (by rw [hrb']; dsimp only; repeat rw [BitVec.add_assoc]; rfl))
-        sep_perm
-      · sym_step; sym_step; sym_step; sym_branch hbeq
-        refine bind_regs_code fun rb' hrb' => Carbon.Reaches.mono_pre ?_
-          (hcont rb'
-            (rejWrapKeep_trans (rejWrapKeep_trans (by rw [hrb0]; prove_wrap_keep) (rejWrapKeep_of_fold hk1'))
-              (by rw [hrb']; prove_wrap_keep))
-            hinv1 (by rw [hrb']; rfl) (by rw [hrb']; dsimp only; repeat rw [BitVec.add_assoc]; rfl))
-        sep_perm
-      · sym_step; sym_step; sym_step; sym_branch hbeq
-        refine bind_regs_code fun rb' hrb' => Carbon.Reaches.mono_pre ?_
-          (hcont rb'
-            (rejWrapKeep_trans (rejWrapKeep_trans (by rw [hrb0]; prove_wrap_keep) (rejWrapKeep_of_fold hk1'))
-              (by rw [hrb']; prove_wrap_keep))
-            hinv1 (by rw [hrb']; rfl) (by rw [hrb']; dsimp only; repeat rw [BitVec.add_assoc]; rfl))
-        sep_perm)
-  refine Carbon.Reaches.mono_pre ?_ hinner; sep_perm
+      rw [List.take_of_length_le (by omega : buf.length ≤ 24 * 7)] at hinv1
+      rcases (by omega : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3) with rfl | rfl | rfl | rfl <;>
+        (sym_step; sym_step; sym_step; sym_branch hbeq
+         refine bind_regs_code fun rb' hrb' => AtomSep.Reaches.mono_pre (by sep_perm)
+           (hcont rb'
+             (rejWrapKeep_trans (rejWrapKeep_trans (by rw [hrb0]; prove_wrap_keep) (rejWrapKeep_of_fold hk1'))
+               (by rw [hrb']; prove_wrap_keep))
+             hinv1 (by rw [hrb']; rfl) (by rw [hrb']; dsimp only; repeat rw [BitVec.add_assoc]; rfl))))
+  refine AtomSep.Reaches.mono_pre ?_ hinner; sep_perm
 
 theorem rejWrap_dec2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {cntPtr slotBase sqzBase : BitVec 64} {dq : Dfrac}
@@ -455,120 +279,15 @@ theorem rejWrap_dec2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         slots4 slotBase h0 h1 h2 h3 ∗ R) post := by
   rw [← BitVec.add_zero (pl.atomAddr rejWrapDec2Atom.id)]
   sym_step
-  unfold cnts4 sqz4 slots4
   refine bind_regs_code fun rb0 hrb0 => ?_
-  let r0 := rejChunksFoldPure b0 7 s0 h0
-  let r1 := rejChunksFoldPure b1 7 s1 h1
-  let r2 := rejChunksFoldPure b2 7 s2 h2
-  have hz_sqz : (sqzBase + BitVec.ofNat 64 (168 * 0)) + 11#64 = sqzBase + 11#64 := by
-    rw [Nat.mul_zero, show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero]
-  have hl0 := rejWrap_dec2_lane (onExit := onExit) (pl := pl) (dq := dq) hcnt hslot 0 (by omega) hb0 hi0
-    (ptsTo (cntPtr + 8#64) .full (leBytes64 (BitVec.ofNat 64 s1)) ∗
-     ptsTo (cntPtr + 16#64) .full (leBytes64 (BitVec.ofNat 64 s2)) ∗
-     ptsTo (cntPtr + 24#64) .full (leBytes64 (BitVec.ofNat 64 s3)) ∗
-     ptsTo (sqzBase + 168#64) dq b1 ∗
-     ptsTo (sqzBase + 336#64) dq b2 ∗
-     ptsTo (sqzBase + 504#64) dq b3 ∗
-     ptsTo (slotBase + 544#64) .full (packHalfwordsLE h1) ∗
-     ptsTo (slotBase + 1088#64) .full (packHalfwordsLE h2) ∗
-     ptsTo (slotBase + 1632#64) .full (packHalfwordsLE h3) ∗ R)
-    (post := post)
-    (rb := rb0) (by rw [hrb0]; exact hlane) (by rw [hrb0, hz_sqz]; exact hsqz)
-    (by rw [hrb0]; exact hcntR) (by rw [hrb0]; exact hslotR) (by rw [hrb0]; exact hx27)
-    (fun rb1 hk1 hi0' hl1 hsq1 => by
-      have hl1_step := rejWrap_dec2_lane (onExit := onExit) (pl := pl) (dq := dq) hcnt hslot 1 (by omega) hb1 hi1
-        (ptsTo cntPtr .full (leBytes64 (BitVec.ofNat 64 r0.1)) ∗
-         ptsTo (cntPtr + 16#64) .full (leBytes64 (BitVec.ofNat 64 s2)) ∗
-         ptsTo (cntPtr + 24#64) .full (leBytes64 (BitVec.ofNat 64 s3)) ∗
-         ptsTo sqzBase dq b0 ∗
-         ptsTo (sqzBase + 336#64) dq b2 ∗
-         ptsTo (sqzBase + 504#64) dq b3 ∗
-         ptsTo slotBase .full (packHalfwordsLE r0.2) ∗
-         ptsTo (slotBase + 1088#64) .full (packHalfwordsLE h2) ∗
-         ptsTo (slotBase + 1632#64) .full (packHalfwordsLE h3) ∗ R)
-        (post := post)
-        (rb := rb1) hl1 hsq1
-        (by rcases hk1 with ⟨_, _, _, _, _, _, _, e19, _, _, e22, _, e24, _, e26, _, _, _, _, _, _, _⟩; exact e24.trans (by rw [hrb0]; exact hcntR))
-        (by rcases hk1 with ⟨_, _, _, _, _, _, _, e19, _, _, e22, _, e24, _, e26, _, _, _, _, _, _, _⟩; exact e22.trans (by rw [hrb0]; exact hslotR))
-        (by rcases hk1 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, e27, _, _, _, _, _, _⟩; exact e27.trans (by rw [hrb0]; exact hx27))
-        (fun rb2 hk2 hi1' hl2 hsq2 => by
-          have hk12 := rejWrapKeep_trans hk1 hk2
-          have hl2_step := rejWrap_dec2_lane (onExit := onExit) (pl := pl) (dq := dq) hcnt hslot 2 (by omega) hb2 hi2
-            (ptsTo cntPtr .full (leBytes64 (BitVec.ofNat 64 r0.1)) ∗
-             ptsTo (cntPtr + 8#64) .full (leBytes64 (BitVec.ofNat 64 r1.1)) ∗
-             ptsTo (cntPtr + 24#64) .full (leBytes64 (BitVec.ofNat 64 s3)) ∗
-             ptsTo sqzBase dq b0 ∗
-             ptsTo (sqzBase + 168#64) dq b1 ∗
-             ptsTo (sqzBase + 504#64) dq b3 ∗
-             ptsTo slotBase .full (packHalfwordsLE r0.2) ∗
-             ptsTo (slotBase + 544#64) .full (packHalfwordsLE r1.2) ∗
-             ptsTo (slotBase + 1632#64) .full (packHalfwordsLE h3) ∗ R)
-            (post := post)
-            (rb := rb2) hl2 hsq2
-            (by rcases hk12 with ⟨_, _, _, _, _, _, _, e19, _, _, e22, _, e24, _, e26, _, _, _, _, _, _, _⟩; exact e24.trans (by rw [hrb0]; exact hcntR))
-            (by rcases hk12 with ⟨_, _, _, _, _, _, _, e19, _, _, e22, _, e24, _, e26, _, _, _, _, _, _, _⟩; exact e22.trans (by rw [hrb0]; exact hslotR))
-            (by rcases hk12 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, e27, _, _, _, _, _, _⟩; exact e27.trans (by rw [hrb0]; exact hx27))
-            (fun rb3 hk3 hi2' hl3 hsq3 => by
-              have hk13 := rejWrapKeep_trans hk12 hk3
-              have hl3_step := rejWrap_dec2_lane (onExit := onExit) (pl := pl) (dq := dq) hcnt hslot 3 (by omega) hb3 hi3
-                (ptsTo cntPtr .full (leBytes64 (BitVec.ofNat 64 r0.1)) ∗
-                 ptsTo (cntPtr + 8#64) .full (leBytes64 (BitVec.ofNat 64 r1.1)) ∗
-                 ptsTo (cntPtr + 16#64) .full (leBytes64 (BitVec.ofNat 64 r2.1)) ∗
-                 ptsTo sqzBase dq b0 ∗
-                 ptsTo (sqzBase + 168#64) dq b1 ∗
-                 ptsTo (sqzBase + 336#64) dq b2 ∗
-                 ptsTo slotBase .full (packHalfwordsLE r0.2) ∗
-                 ptsTo (slotBase + 544#64) .full (packHalfwordsLE r1.2) ∗
-                 ptsTo (slotBase + 1088#64) .full (packHalfwordsLE r2.2) ∗ R)
-                (post := post)
-                (rb := rb3) hl3 hsq3
-                (by rcases hk13 with ⟨_, _, _, _, _, _, _, e19, _, _, e22, _, e24, _, e26, _, _, _, _, _, _, _⟩; exact e24.trans (by rw [hrb0]; exact hcntR))
-                (by rcases hk13 with ⟨_, _, _, _, _, _, _, e19, _, _, e22, _, e24, _, e26, _, _, _, _, _, _, _⟩; exact e22.trans (by rw [hrb0]; exact hslotR))
-                (by rcases hk13 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, e27, _, _, _, _, _, _⟩; exact e27.trans (by rw [hrb0]; exact hx27))
-                (fun rb4 hk4 hi3' _ _ => by
-                  have hk04 := rejWrapKeep_trans (by rw [hrb0]; prove_wrap_keep) (rejWrapKeep_trans hk13 hk4)
-                  refine Carbon.Reaches.mono_pre ?_ (hcont rb4 hk04 hi0' hi1' hi2' hi3')
-                  unfold cnts4 sqz4 slots4; dsimp only [r0, r1, r2]
-                  change (CodeAtomLoaded rejWrapDec2Atom pl ∗ regsOwn rb4 ∗
-                    ptsTo (cntPtr + 24#64) .full _ ∗ ptsTo (sqzBase + 504#64) dq b3 ∗
-                    ptsTo (slotBase + 1632#64) .full _ ∗ _) ⊢
-                    (CodeAtomLoaded rejWrapDec2Atom pl ∗ regsOwn rb4 ∗
-                      (ptsTo cntPtr .full _ ∗ ptsTo (cntPtr + 8#64) .full _ ∗ ptsTo (cntPtr + 16#64) .full _ ∗ ptsTo (cntPtr + 24#64) .full _) ∗
-                      (ptsTo sqzBase dq b0 ∗ ptsTo (sqzBase + 168#64) dq b1 ∗ ptsTo (sqzBase + 336#64) dq b2 ∗ ptsTo (sqzBase + 504#64) dq b3) ∗
-                      (ptsTo slotBase .full _ ∗ ptsTo (slotBase + 544#64) .full _ ∗ ptsTo (slotBase + 1088#64) .full _ ∗ ptsTo (slotBase + 1632#64) .full _) ∗ R)
-                  sep_perm)
-              refine Carbon.Reaches.mono_pre ?_ hl3_step
-              dsimp only [r0, r1, r2]
-              change (CodeAtomLoaded rejWrapDec2Atom pl ∗ regsOwn rb3 ∗
-                ptsTo (cntPtr + 16#64) .full _ ∗ ptsTo (sqzBase + 336#64) dq b2 ∗ ptsTo (slotBase + 1088#64) .full _ ∗ _) ⊢
-                (CodeAtomLoaded rejWrapDec2Atom pl ∗ regsOwn rb3 ∗
-                  ptsTo (cntPtr + 24#64) .full _ ∗ ptsTo (sqzBase + 504#64) dq b3 ∗ ptsTo (slotBase + 1632#64) .full _ ∗ _)
-              sep_perm)
-          refine Carbon.Reaches.mono_pre ?_ hl2_step
-          dsimp only [r0, r1]
-          change (CodeAtomLoaded rejWrapDec2Atom pl ∗ regsOwn rb2 ∗
-            ptsTo (cntPtr + 8#64) .full _ ∗ ptsTo (sqzBase + 168#64) dq b1 ∗ ptsTo (slotBase + 544#64) .full _ ∗ _) ⊢
-            (CodeAtomLoaded rejWrapDec2Atom pl ∗ regsOwn rb2 ∗
-              ptsTo (cntPtr + 16#64) .full _ ∗ ptsTo (sqzBase + 336#64) dq b2 ∗ ptsTo (slotBase + 1088#64) .full _ ∗ _)
-          sep_perm)
-      refine Carbon.Reaches.mono_pre ?_ hl1_step
-      dsimp only [r0]
-      have hz0a : cntPtr + (BitVec.ofNat 64 0 <<< 3) = cntPtr := BitVec.add_zero cntPtr
-      have hz0b : sqzBase + BitVec.ofNat 64 (168 * 0) = sqzBase := BitVec.add_zero sqzBase
-      have hz0c : slotBase + BitVec.ofNat 64 0 * 544#64 = slotBase := BitVec.add_zero slotBase
-      rw [hz0a, hz0b, hz0c]
-      change _ ⊢ (CodeAtomLoaded rejWrapDec2Atom pl ∗ regsOwn rb1 ∗
-        ptsTo (cntPtr + 8#64) .full _ ∗ ptsTo (sqzBase + 168#64) dq b1 ∗ ptsTo (slotBase + 544#64) .full _ ∗ _)
-      sep_perm)
-  refine Carbon.Reaches.mono_pre ?_ hl0
-  have hz0a : cntPtr + (BitVec.ofNat 64 0 <<< 3) = cntPtr := BitVec.add_zero cntPtr
-  have hz0b : sqzBase + BitVec.ofNat 64 (168 * 0) = sqzBase := BitVec.add_zero sqzBase
-  have hz0c : slotBase + BitVec.ofNat 64 0 * 544#64 = slotBase := BitVec.add_zero slotBase
-  rw [hz0a, hz0b, hz0c]
-  change (CodeAtomLoaded rejWrapDec2Atom pl ∗ regsOwn rb0 ∗
-    (ptsTo cntPtr .full _ ∗ ptsTo (cntPtr + 8#64) .full _ ∗ ptsTo (cntPtr + 16#64) .full _ ∗ ptsTo (cntPtr + 24#64) .full _) ∗
-    (ptsTo sqzBase dq b0 ∗ ptsTo (sqzBase + 168#64) dq b1 ∗ ptsTo (sqzBase + 336#64) dq b2 ∗ ptsTo (sqzBase + 504#64) dq b3) ∗
-    (ptsTo slotBase .full _ ∗ ptsTo (slotBase + 544#64) .full _ ∗ ptsTo (slotBase + 1088#64) .full _ ∗ ptsTo (slotBase + 1632#64) .full _) ∗ R) ⊢ _
-  sep_perm
+  refine step_rejWrap4 (atom := rejWrapDec2Atom) (nChunks := 7) (stride := 168)
+    (laneReg := MachineRegs.x10) (sqzReg := MachineRegs.x8)
+    (P := fun r => r.x24 = cntPtr ∧ r.x22 = slotBase ∧ r.x27 = 544#64)
+    (fun hk ⟨h1, h2, h3⟩ => ⟨hk.2.2.2.2.2.2.2.2.2.2.2.2.1.trans h1, hk.2.2.2.2.2.2.2.2.2.2.1.trans h2, hk.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans h3⟩)
+    (fun j hj => rejWrap_dec2_lane hcnt hslot j hj)
+    hb0 hb1 hb2 hb3 hi0 hi1 hi2 hi3
+    (by rw [hrb0]; exact hlane) (by rw [hrb0]; exact hsqz)
+    ⟨by rw [hrb0]; exact hcntR, by rw [hrb0]; exact hslotR, by rw [hrb0]; exact hx27⟩
+    (fun rb' hk' => hcont rb' (rejWrapKeep_trans (by rw [hrb0]; prove_wrap_keep) hk'))
 
 end LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej

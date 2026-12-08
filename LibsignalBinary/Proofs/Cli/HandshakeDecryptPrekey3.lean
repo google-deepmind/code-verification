@@ -61,8 +61,8 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk Reaches StackBelow regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_mono_left pure_sepConj_intro_left sepExists_intro)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk Reaches StackBelow regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit fdCredit fsEntries emp_sepConj sepConj_emp sepConj_mono_left pure_sepConj_intro_left sepExists_intro)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open CryptoGames.LibsignalSession (ShaCompress)
@@ -202,13 +202,16 @@ theorem mdpStageBSlots_le (pops : CliProtocolModelOps) (sops : CliStoresSpqrOps)
 /-- Pure Stage-B domain hypothesis bundle (no version-match restriction). -/
 @[expose] def MdpStageBDom (F : ShaCompress) (K : MlKem) (pops : CliProtocolModelOps)
     (a : MdpArgs) (entries : FsPath → Option FsEntry) (pm : PreKeySignalMessage)
-    (rName lName : List (BitVec 8)) (chIdPeers chKpkOt chKpkLr chOpk chSess : DirChanges)
+    (rName : List (BitVec 8)) (rDev : BitVec 8) (lName : List (BitVec 8)) (lDev : BitVec 8)
+    (chIdPeers chKpkOt chKpkLr chOpk chSess : DirChanges)
     (tape : List (BitVec 8)) (sd : ProtoSessionData) (kyberUsedOpt : Option (BitVec 32 × BitVec 32))
     (opkUsedOpt : Option (BitVec 32)) (pko20 : List (BitVec 8)) : Prop :=
   MdpArgsValid a ∧ a.identityStorePtr.toNat + 80 ≤ 2 ^ 64 ∧ a.kyberPreKeyStorePtr.toNat + 80 ≤ 2 ^ 64 ∧
   rName.length ≤ 8180 ∧ chIdPeers.length ≤ 64 ∧ chSess.length ≤ 64 ∧
   DirValidRead entries identitiesDirBytes chIdPeers rName ∧ (∃ peerOpt, evalPeerIdentity entries chIdPeers rName = some peerOpt) ∧
   SessionStructureCloneBounded sd ∧ TryDecryptWithStateBounded F K pops sd pm.message rName lName tape ∧
+  pops.tryDecryptPred sd pm.message .preKey rName rDev lName lDev tape ∧
+  pops.allowSetSessionState ∧
   MdpPkoValid kyberUsedOpt opkUsedOpt pko20 ∧ (kyberUsedOpt = none → opkUsedOpt = none) ∧
   (∀ kpkId spkId, kyberUsedOpt = some (kpkId, spkId) →
     chKpkOt.length ≤ 64 ∧ chKpkLr.length ≤ 64 ∧
@@ -237,7 +240,7 @@ theorem mdpStageBDom_of_processPrekeyEval {F : ShaCompress} {K : MlKem} {pops : 
     (hready : SessionTargetReady F K pops sd pm rName rDev lName lDev tape) (hpko : MdpPkoValid kyberUsedOpt opkUsedOpt pko20)
     (hpp : handshakeProcessPrekeyEval pops entries pm rName lName chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk curr =
       some (prev, sd, kyberUsedOpt, opkUsedOpt)) :
-    MdpStageBDom F K pops a entries pm rName lName chIdPeers chKpkOt chKpkLr chOpk chSess tape sd kyberUsedOpt opkUsedOpt pko20 := by
+    MdpStageBDom F K pops a entries pm rName rDev lName lDev chIdPeers chKpkOt chKpkLr chOpk chSess tape sd kyberUsedOpt opkUsedOpt pko20 := by
   unfold handshakeProcessPrekeyEval at hpp
   cases hpeer : evalPeerIdentity entries chIdPeers rName with
   | none => rw [hpeer] at hpp; cases hpp
@@ -270,7 +273,7 @@ theorem mdpStageBDom_of_processPrekeyEval {F : ShaCompress} {K : MlKem} {pops : 
                   rw [hik] at hpp; simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hpp
                   rcases hpp with ⟨rfl, rfl, rfl, rfl⟩
                   refine ⟨ha, hid_80, hkpk_80, hrn_len, hch_peers, hch_sess, hv_peers, hpeer_witness,
-                    hready.1, hready.2.2.2.2.1, hpko, fun _ => rfl, ?_, ?_⟩
+                    hready.1, hready.2.2.2.2.1, hready.2.2.2.2.2.1, hready.2.2.2.2.2.2.1, hpko, fun _ => rfl, ?_, ?_⟩
                   · intro _ _ h; cases h
                   · intro _ _ _ h _; cases h
         | false =>
@@ -312,7 +315,7 @@ theorem mdpStageBDom_of_processPrekeyEval {F : ShaCompress} {K : MlKem} {pops : 
                             cases hreg : evalGetLocalRegId entries chIdOwn with | none => rw [hreg] at hpp; cases hpp | some _ =>
                               rw [hreg] at hpp; simp only [Option.some.injEq, Prod.mk.injEq] at hpp; rcases hpp with ⟨rfl, rfl, rfl, rfl⟩
                               refine ⟨ha, hid_80, hkpk_80, hrn_len, hch_peers, hch_sess, hv_peers, hpeer_witness, hready.1,
-                                hready.2.2.2.2.1, hpko, ?_, hkpk_out, ?_⟩
+                                hready.2.2.2.2.1, hready.2.2.2.2.2.1, hready.2.2.2.2.2.2.1, hpko, ?_, hkpk_out, ?_⟩
                               · intro h; cases h
                               · intro _ _ _ _ h; cases h
                       | some opkId =>
@@ -332,7 +335,7 @@ theorem mdpStageBDom_of_processPrekeyEval {F : ShaCompress} {K : MlKem} {pops : 
                                 cases hreg : evalGetLocalRegId entries chIdOwn with | none => rw [hreg] at hpp; cases hpp | some _ =>
                                   rw [hreg] at hpp; simp only [Option.some.injEq, Prod.mk.injEq] at hpp; rcases hpp with ⟨rfl, rfl, rfl, rfl⟩
                                   refine ⟨ha, hid_80, hkpk_80, hrn_len, hch_peers, hch_sess, hv_peers, hpeer_witness,
-                                    hready.1, hready.2.2.2.2.1, hpko, ?_, hkpk_out, ?_⟩
+                                    hready.1, hready.2.2.2.2.1, hready.2.2.2.2.2.1, hready.2.2.2.2.2.2.1, hpko, ?_, hkpk_out, ?_⟩
                                   · intro h; cases h
                                   · intro _ _ oid _ ho; injection ho with ho'; subst ho'
                                     exact ⟨hch_opk, hv_opk opkId hopk_id, dirGetOpt_opk_nonempty_of_evalGetPreKey hgpk⟩
@@ -505,7 +508,7 @@ theorem mdp_stage_b_from_16b4_gen {onExit : ProcessOutcome → Prop} {pl : LinkP
     {kyberUsedOpt : Option (BitVec 32 × BitVec 32)} {opkUsedOpt : Option (BitVec 32)} {pko20 : List (BitVec 8)}
     (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHrmLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ m.Ctx) (hlog : ctx ⊢ MaxLogOffCtx pl)
-    (hdom : MdpStageBDom F K pops a entries pm rName lName chIdPeers chKpkOt chKpkLr chOpk chSess tape sd kyberUsedOpt opkUsedOpt pko20)
+    (hdom : MdpStageBDom F K pops a entries pm rName rDev lName lDev chIdPeers chKpkOt chKpkLr chOpk chSess tape sd kyberUsedOpt opkUsedOpt pko20)
     (hsm_addrs : innerAddrs = pm.message.addresses)
     (hser_bnd : ∀ pt sd'', evalTryDecryptWithState F K pops sd pm.message .preKey
       rName (rDev.zeroExtend 32) lName (lDev.zeroExtend 32) tape = .ok (pt, sd'') → sops.sessSerBounded prev (some sd''))
@@ -550,7 +553,7 @@ theorem mdp_stage_b_from_16b4_gen {onExit : ProcessOutcome → Prop} {pl : LinkP
   have ⟨hp_cl, hp_vm, hp_td, hp_ev, hp_et⟩ := mdpStageB_clone_le hpa
   have ⟨hs_cl, hs_vm, hs_td, hs_ev, hs_et⟩ := mdpStageB_clone_le hsa
   rcases hdom with ⟨ha, hid_80, hkpk_80, hrn_len, hch_peers_cap, hch_sess_cap, hv_peers,
-    hpeer_some, hcl_bnd, htry_bnd, hpko, hkyb_opk, hkpk_dom, hopk_dom⟩
+    hpeer_some, hcl_bnd, htry_bnd, htd_pred, hset_ok, hpko, hkyb_opk, hkpk_dom, hopk_dom⟩
   have hpko_len : pko20.length = 20 := hpko.1
   have hfut_bnd : a.futPtr.toNat + 0x7d8 ≤ 2 ^ 64 := ha.2.2.2.2.2.1
   let spF := rb0.sp - 0xcf0#64
@@ -639,7 +642,7 @@ theorem mdp_stage_b_from_16b4_gen {onExit : ProcessOutcome → Prop} {pl : LinkP
         (nextPtr := nextPtr) (dqCt := dqCt) (dqR := dqR) (dqL := dqL) (dqTape := dqTape) (pm := pm)
         (innerAddrs := innerAddrs) (rName := rName) (rDev := rDev) (lName := lName) (lDev := lDev)
         (tape := tape) (prev := prev) (sd := sd) (pko20 := pko20) (Frame := TryFrame) (Out := Out)
-        hpl hctx hrt hm hlog ha hsp0 hf_le hr_td hsm_addrs htry_bnd hp_td hs_td hpko_len c_sp c_19 c_20 c_27 c_simd
+        hpl hctx hrt hm hlog ha hsp0 hf_le hr_td hsm_addrs htry_bnd htd_pred hset_ok hp_td hs_td hpko_len c_sp c_19 c_20 c_27 c_simd
         (fun htry_err pa' sa' np' tp' hpa' hsa' => ?_)
         (fun pt sd'' pa1 sa1 np' tp' vecBs24 rOk htry_ok hpa1 hsa1 hvec24
           rok_sp rok_19 rok_20 rok_w22 _ rok_26 rok_27 rok_28 rok_simd => ?_))
@@ -751,7 +754,7 @@ theorem mdp_stage_b_from_16b4 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     {chIdOwn chIdPeers chSpk chKpkOt chKpkLr chOpk chSess : DirChanges} {tape : List (BitVec 8)} {prev : List (List (BitVec 8))} {sd : ProtoSessionData}
     {kyberUsedOpt : Option (BitVec 32 × BitVec 32)} {opkUsedOpt : Option (BitVec 32)} {pko20 : List (BitVec 8)}
     (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHrmLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) (hlog : ctx ⊢ MaxLogOffCtx pl)
-    (hdom : MdpStageBDom F K pops a entries pm rName lName chIdPeers chKpkOt chKpkLr chOpk chSess tape sd kyberUsedOpt opkUsedOpt pko20)
+    (hdom : MdpStageBDom F K pops a entries pm rName rDev lName lDev chIdPeers chKpkOt chKpkLr chOpk chSess tape sd kyberUsedOpt opkUsedOpt pko20)
     (hsm_addrs : innerAddrs = pm.message.addresses)
     (hser_bnd : ∀ pt sd'', evalTryDecryptWithState F K pops sd pm.message .preKey rName (rDev.zeroExtend 32) lName (lDev.zeroExtend 32) tape = .ok (pt, sd'') → sops.sessSerBounded prev (some sd''))
     (hsp0 : rb0.sp.toNat % 16 = 0) (hf_le : 3312 ≤ rb0.sp.toNat) (hrem : mdpStageBStack m pops sops ≤ rem)

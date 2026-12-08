@@ -48,13 +48,13 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberKeyGenTop
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk CalleeSavedPreserved Dfrac Entails MachineRegs Reaches SepPersistent SepProp StackBelow
   emp pers_dup ptsTo ptsToUninit ptsToUninit_add pure_sepConj_intro_left regsOwn
   sepConj_assoc sepConj_mono_left sepConj_mono_right sepExists_mono stackBelow_free_uninit
   step_atom_tail_jump26_conseq
 )
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
 open CryptoGames.MLKEM (
   mlkemQ Poly zeroPoly polyAdd polyNtt samplePolyCbd2 sampleVecCbd2 vecDotNtt
   Kyber1024KeyGenTerminates kyber1024KeyPair
@@ -201,7 +201,7 @@ private theorem step_kg_prologue_alloc {onExit : ProcessOutcome → Prop}
     exact ptsToUninit_eq_uninitSlots (rb0.sp - 160#64) 0 16 10 (by decide)
   sep_rw [hcs_split]
   dsimp only [uninitSlots]
-  simp only [Nat.zero_add, Nat.reduceAdd, BitVec.add_zero, Carbon.sepConj_emp]
+  simp only [Nat.zero_add, Nat.reduceAdd, BitVec.add_zero, AtomSep.sepConj_emp]
   sym_steps 11
   change Reaches onExit (pl.atomAddr kyberKeyGenNeonAtom.id + 0x2c#64) _ _
   refine Reaches.mono_pre
@@ -262,7 +262,7 @@ private theorem step_kg_prologue_alloc {onExit : ProcessOutcome → Prop}
       (ctx ∗ regsOwn { rbP with sp := spF } ∗
         StackBelow spF 1136 ∗ calleeSaveSlot160 sp1 rb0 ∗ R))
     (by dsimp only [spF]; sep_rw [hmerge_frame]; sep_frame) ?_
-  refine Carbon.Reaches_ptsToUninit_va_bound (by decide : 0 < 0x6360) fun hva => ?_
+  refine AtomSep.Reaches_ptsToUninit_va_bound (by decide : 0 < 0x6360) fun hva => ?_
   have hspF_bnd : spF.toNat + 0x6400 ≤ 2 ^ 64 := by
     have hlim : Arm64.USER_VA_LIMIT + 0xa0 ≤ 2 ^ 64 := by decide
     omega
@@ -315,7 +315,7 @@ private theorem step_kg_epilogue_ret {onExit : ProcessOutcome → Prop}
   sym_steps 10
   rw [hsp1_add]
   apply bind_regs; intro rbE hrbE
-  refine Carbon.Reaches.bupd_left
+  refine AtomSep.Reaches.bupd_left
     (Q := ptsToUninit sp1 160 ∗
       (CodeAtomLoaded segKgEpilogue (shiftPl pl (pl.atomAddr kyberKeyGenNeonAtom.id + 0x7270#64)) ∗
         regsOwn rbE ∗ StackBelow sp1 26576 ∗ ctx ∗ Q))
@@ -326,7 +326,7 @@ private theorem step_kg_epilogue_ret {onExit : ProcessOutcome → Prop}
           (CodeAtomLoaded segKgEpilogue (shiftPl pl (pl.atomAddr kyberKeyGenNeonAtom.id + 0x7270#64)) ∗
             regsOwn rbE ∗ StackBelow sp1 26576 ∗ ctx ∗ Q)) ?_
     exact Entails.trans (sepConj_mono_left _ (calleeSaveSlot160_to_uninit sp1 rb0))
-      (Carbon.bupd_frame_r _ _)
+      (AtomSep.bupd_frame_r _ _)
   have hfree_cs : (StackBelow sp1 26576 ∗ ptsToUninit sp1 160) = StackBelow rb0.sp 26736 :=
     stackBelow_free_uninit (sp := rb0.sp) (rem := 26576) (frame := 160) (by omega)
   refine Reaches.mono_pre

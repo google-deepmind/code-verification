@@ -50,9 +50,7 @@ theorem slot_reselect_pure (interpretation : ExternInterpretation)
     {r₀ : ProtocolSetup} (_hwf : ProtocolSetupWF r₀)
     {S : OpaqueSymbolSemantics} (_hS : S = compSemOf interpretation r₀)
     {who : List Participant} {ok : Nat → Bool}
-    {acc : List MachineEvent}
-    (g : Ghost) (ms : List Move)
-    (_hc : CleanBy interpretation r₀ S who ok g ms acc) :
+    {acc : List MachineEvent} (g : Ghost) (ms : List Move) (_hc : CleanBy interpretation r₀ S who ok g ms acc) :
     RcvByteChainReselectAt interpretation r₀ S g ms acc :=
   rcv_byteChainReselectAt_of_c16 interpretation r₀ S g ms acc
 

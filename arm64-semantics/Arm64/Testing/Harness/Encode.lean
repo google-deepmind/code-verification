@@ -817,6 +817,24 @@ def packSimdLdSt1Single (isLoad q postIdx : Bool) (rm : BitVec 5) (opcode : BitV
   (rn.zeroExtend 32 <<< 5) |||
   vt.zeroExtend 32
 
+/-- Assemble a 32-bit AdvSIMD `LD2`–`LD4` / `ST2`–`ST4` single-structure instruction word. -/
+def packSimdLdStSingle (isLoad q postIdx : Bool) (selem : Nat) (rm : BitVec 5)
+    (scale : BitVec 2) (sBit : Bool) (size : BitVec 2) (rn vt : BitVec 5) : BitVec 32 :=
+  let rBit : Bool := selem == 2 || selem == 4
+  let opcLo : BitVec 3 := if selem == 3 || selem == 4 then 1#3 else 0#3
+  let opcode : BitVec 3 := (scale.zeroExtend 3 <<< 1) ||| opcLo
+  (if q then 0x40000000#32 else 0#32) |||
+  0x0d000000#32 |||
+  (if postIdx then 0x00800000#32 else 0#32) |||
+  (if isLoad then 0x00400000#32 else 0#32) |||
+  (if rBit then 0x00200000#32 else 0#32) |||
+  (rm.zeroExtend 32 <<< 16) |||
+  (opcode.zeroExtend 32 <<< 13) |||
+  (if sBit then 0x00001000#32 else 0#32) |||
+  (size.zeroExtend 32 <<< 10) |||
+  (rn.zeroExtend 32 <<< 5) |||
+  vt.zeroExtend 32
+
 /-- Assemble the 32-bit `AESE`/`AESD`/`AESMC`/`AESIMC` AES cryptographic operation instruction word. -/
 def packAes (op : BitVec 2) (rn rd : BitVec 5) : BitVec 32 :=
   0x4e284800#32 |||
@@ -1043,6 +1061,110 @@ def packFpFixedConv (sf : Bool) (ftype rmode : BitVec 2) (opcode : BitVec 3) (sc
   (scale.zeroExtend 32 <<< 10) |||
   (rn.zeroExtend 32 <<< 5) |||
   rd.zeroExtend 32
+
+/-- Assemble a 32-bit AdvSIMD by-indexed-element instruction word. -/
+def packSimdElemRaw (scalar q u : Bool) (size : BitVec 2) (l m : Bool) (rm4 : BitVec 4)
+    (opcode : BitVec 4) (h : Bool) (rn rd : BitVec 5) : BitVec 32 :=
+  (if scalar then 0x5f000000#32 else (0x0f000000#32 ||| (if q then 0x40000000#32 else 0#32))) |||
+  (if u then 0x20000000#32 else 0#32) |||
+  (size.zeroExtend 32 <<< 22) |||
+  (if l then 0x00200000#32 else 0#32) |||
+  (if m then 0x00100000#32 else 0#32) |||
+  (rm4.zeroExtend 32 <<< 16) |||
+  (opcode.zeroExtend 32 <<< 12) |||
+  (if h then 0x00000800#32 else 0#32) |||
+  (rn.zeroExtend 32 <<< 5) |||
+  rd.zeroExtend 32
+
+/-- Encode a `SimdElemInstr` to its 32-bit machine word (when `validSimdElem op`). -/
+def encodeSimdElem (op : SimdElemInstr) : Option (BitVec 32) :=
+  if !validSimdElem op then none
+  else
+    match op with
+    | .int scalar q iop is32 index rm rn rd =>
+      let (u, opc) : Bool × BitVec 4 :=
+        match iop with
+        | .mlal false => (false, 0x2#4)
+        | .sqdmlal => (false, 0x3#4)
+        | .mlsl false => (false, 0x6#4)
+        | .sqdmlsl => (false, 0x7#4)
+        | .mul => (false, 0x8#4)
+        | .mull false => (false, 0xa#4)
+        | .sqdmull => (false, 0xb#4)
+        | .sqdmulh => (false, 0xc#4)
+        | .sqrdmulh => (false, 0xd#4)
+        | .mla => (true, 0x0#4)
+        | .mlal true => (true, 0x2#4)
+        | .mls => (true, 0x4#4)
+        | .mlsl true => (true, 0x6#4)
+        | .mull true => (true, 0xa#4)
+        | .sqrdmlah => (true, 0xd#4)
+        | .sqrdmlsh => (true, 0xf#4)
+      let rm4 : BitVec 4 := rm.extractLsb' 0 4
+      if is32 then
+        some (packSimdElemRaw scalar q u 2#2 (index.getLsbD 0) (rm.getLsbD 4) rm4 opc (index.getLsbD 1) rn rd)
+      else
+        some (packSimdElemRaw scalar q u 1#2 (index.getLsbD 1) (index.getLsbD 0) rm4 opc (index.getLsbD 2) rn rd)
+    | .dot q unsigned index rm rn rd =>
+      some (packSimdElemRaw false q unsigned 2#2 (index.getLsbD 0) (rm.getLsbD 4) (rm.extractLsb' 0 4)
+        0xe#4 (index.getLsbD 1) rn rd)
+    | .fp scalar q fop prec index rm rn rd =>
+      let (u, opc) : Bool × BitVec 4 :=
+        match fop with
+        | .fmla => (false, 0x1#4)
+        | .fmls => (false, 0x5#4)
+        | .fmul => (false, 0x9#4)
+        | .fmulx => (true, 0x9#4)
+      let rm4 : BitVec 4 := rm.extractLsb' 0 4
+      match prec with
+      | .h =>
+        some (packSimdElemRaw scalar q u 0#2 (index.getLsbD 1) (index.getLsbD 0) rm4 opc (index.getLsbD 2) rn rd)
+      | .s =>
+        some (packSimdElemRaw scalar q u 2#2 (index.getLsbD 0) (rm.getLsbD 4) rm4 opc (index.getLsbD 1) rn rd)
+      | .d =>
+        some (packSimdElemRaw scalar q u 3#2 false (rm.getLsbD 4) rm4 opc (index.getLsbD 0) rn rd)
+
+/-- Encode a `SimdScalarInstr` to its 32-bit machine word (when `validSimdScalar op`). -/
+def encodeSimdScalar (op : SimdScalarInstr) : Option (BitVec 32) :=
+  if !validSimdScalar op then none
+  else
+    match op with
+    | .shiftImm u immh immb opcode rn rd =>
+      some (0x5f000400#32 |||
+        (if u then 0x20000000#32 else 0#32) |||
+        (immh.zeroExtend 32 <<< 19) |||
+        (immb.zeroExtend 32 <<< 16) |||
+        (opcode.zeroExtend 32 <<< 11) |||
+        (rn.zeroExtend 32 <<< 5) |||
+        rd.zeroExtend 32)
+    | .threeSame u size rm opcode rn rd =>
+      some (0x5e200400#32 |||
+        (if u then 0x20000000#32 else 0#32) |||
+        (size.zeroExtend 32 <<< 22) |||
+        (rm.zeroExtend 32 <<< 16) |||
+        (opcode.zeroExtend 32 <<< 11) |||
+        (rn.zeroExtend 32 <<< 5) |||
+        rd.zeroExtend 32)
+    | .threeDiff size rm opcode rn rd =>
+      some (0x5e200000#32 |||
+        (size.zeroExtend 32 <<< 22) |||
+        (rm.zeroExtend 32 <<< 16) |||
+        (opcode.zeroExtend 32 <<< 12) |||
+        (rn.zeroExtend 32 <<< 5) |||
+        rd.zeroExtend 32)
+    | .twoRegMisc u size opcode rn rd =>
+      some (0x5e200800#32 |||
+        (if u then 0x20000000#32 else 0#32) |||
+        (size.zeroExtend 32 <<< 22) |||
+        (opcode.zeroExtend 32 <<< 12) |||
+        (rn.zeroExtend 32 <<< 5) |||
+        rd.zeroExtend 32)
+    | .pairwise size opcode rn rd =>
+      some (0x7e300800#32 |||
+        (size.zeroExtend 32 <<< 22) |||
+        (opcode.zeroExtend 32 <<< 12) |||
+        (rn.zeroExtend 32 <<< 5) |||
+        rd.zeroExtend 32)
 
 /-!
 ## Instruction Class Encoding Helpers
@@ -1695,6 +1817,12 @@ def encode (p : Instr) : Option (BitVec 32) :=
       some (packSimdLdSt1Single isLoad q postIdx rm opcode sBit size rn.toBits vt)
     else none
 
+  | .simdLdStSingle isLoad q postIdx selem rm scale sBit size rn vt =>
+    if rn.isValidSP && (selem == 2 || selem == 3 || selem == 4) &&
+       (postIdx || rm == 0#5) && validSimdLdStSingle scale sBit size then
+      some (packSimdLdStSingle isLoad q postIdx selem rm scale sBit size rn.toBits vt)
+    else none
+
   | .simdDupScalar imm5 rn rd =>
     some (packSimdDupScalar imm5 rn rd)
 
@@ -1707,6 +1835,16 @@ def encode (p : Instr) : Option (BitVec 32) :=
   | .simdLd1r q size rn postIdx rm vt =>
     if rn.isValidSP && (postIdx || rm == 0#5) then
       some (packSimdLdStStruct 0x0d000000#32 q postIdx true rm 12#4 size rn.toBits vt)
+    else none
+
+  | .simdLd2r q size rn postIdx rm vt =>
+    if rn.isValidSP && (postIdx || rm == 0#5) then
+      some (packSimdLdStStruct 0x0d200000#32 q postIdx true rm 12#4 size rn.toBits vt)
+    else none
+
+  | .simdLd3r q size rn postIdx rm vt =>
+    if rn.isValidSP && (postIdx || rm == 0#5) then
+      some (packSimdLdStStruct 0x0d000000#32 q postIdx true rm 14#4 size rn.toBits vt)
     else none
 
   | .simdLd4r q size rn postIdx rm vt =>
@@ -1747,6 +1885,10 @@ def encode (p : Instr) : Option (BitVec 32) :=
   | .simdFmulElem2s idx rm rn rd => some (packSimdFmulElem2s idx rm rn rd)
 
   | .simdFaddpScalar is64 rn rd => some (packSimdFaddpScalar is64 rn rd)
+
+  | .simdElem op => encodeSimdElem op
+
+  | .simdScalar op => encodeSimdScalar op
 
 /-- Decidable well-formedness predicate on `Instr`: `true` iff `encode p` succeeds. -/
 def Instr.wellFormed (p : Instr) : Bool :=

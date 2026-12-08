@@ -25,8 +25,8 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.DropGlue
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches ReachesAt regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit ptsTo_append ptsToUninit_add ptsTo_uninit_of_full sepExists_mono pure_sepConj_elim_left pure_sepConj_intro_left sepConj_assoc emp_sepConj sepConj_mono_left sepConj_mono_right sepConj_elim_left sepConj_elim_right pers_dup bupd_frame_r roDataAtomLoaded_extract_slice conditionHolds_CS_addPState)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches ReachesAt regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit ptsTo_append ptsToUninit_add ptsTo_uninit_of_full sepExists_mono pure_sepConj_elim_left pure_sepConj_intro_left sepConj_assoc emp_sepConj sepConj_mono_left sepConj_mono_right sepConj_elim_left sepConj_elim_right pers_dup bupd_frame_r roDataAtomLoaded_extract_slice conditionHolds_CS_addPState)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open CryptoGames.LibsignalSession (SignalProtocolError)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ)
@@ -44,14 +44,13 @@ abbrev dropGlueSpeAtom := rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCsaH01afIORO
 abbrev dropGlueSpeJtAtom := libsignal_protocol_rINvNtCs2kXltWtc1W_4core3ptr9drop_glueNtNtCsaH01afIOROt_18libsignal_protocol5error19SignalProtocolErrorEBEAtom
 /-! ## 1. Shared Deallocation, Uninit-Reclamation, & Tail-Call Helpers -/
 @[expose] def freeBlockNoRefundSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req physAvail slotsAvail stackNeed : Nat) : AbiSpec := { stackNeed := stackNeed, pre := fun rb => ⌜rb.x0 = ptr ∧ ptr ≠ 0#64⌝ ∗ ptsToUninit ptr req ∗ block ptr req ∗ heap physAvail slotsAvail, post := fun _ _ => heap physAvail slotsAvail }
-theorem freeBlockNoRefundSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) : (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem freeBlockNoRefundSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) : (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeBlockNoRefundSpec
 private theorem dealloc_no_refund_in_runtime_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (ptr : BitVec 64) (req pa sa : Nat) (hpl : ProtocolPlacementCore pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
     AbiCallOk onExit (pl.symAddr rustDeallocSym) ctx (freeBlockNoRefundSpec m.Heap m.Block ptr req pa sa m.freeStackNeed) := by
   refine AbiCallOk.conseq (spec := freeBlockBudgetSpec m.Heap m.Block ptr req pa sa m.freeStackNeed) (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => ?_) (rust_dealloc_block_in_runtime_ctx m ptr req pa sa hpl.runtime hrt hm)
   dsimp only [freeBlockBudgetSpec, freeBlockNoRefundSpec]; exact m.Heap_mono (Nat.le_add_right _ _) (Nat.le_refl _)
 private theorem pure_eq_true {P : Prop} (h : P) : (⌜P⌝ : SepProp) = ⌜True⌝ :=
-  congrArg Carbon.pure (propext ⟨fun _ => trivial, fun _ => h⟩)
+  congrArg AtomSep.pure (propext ⟨fun _ => trivial, fun _ => h⟩)
 private theorem reaches_bind_framed {onExit : ProcessOutcome → Prop} {pc nextPc : BitVec 64} {P A Q Frame : SepProp} {post : BitVec 64 → SepProp} (hperm : P ⊢ A ∗ Frame) (hstep : ReachesAt onExit pc nextPc A Q) (hcont : Reaches onExit nextPc (Q ∗ Frame) post) : Reaches onExit pc P post :=
   Reaches.mono_pre hperm (ReachesAt.to_reaches (ReachesAt.frame Frame hstep) hcont)
 private theorem reaches_finish_tail_dealloc {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx P R : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (rb0 rb1 : MachineRegs) (ptr : BitVec 64) (req pa sa stackCap : Nat) (hpl : ProtocolPlacementCore pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
@@ -116,8 +115,8 @@ local macro "prove_cs" : tactic => `(tactic|
    | exact Eq.trans ‹_› (Eq.trans ‹_› ‹_›)
    | exact Eq.trans ‹_› (Eq.trans ‹_› (Eq.trans ‹_› ‹_›))
    | exact Eq.trans ‹_› (Eq.trans ‹_› (Eq.trans ‹_› (Eq.trans ‹_› ‹_›)))
-   | simp only [Carbon.word64OfBytesLE_leBytes64, Carbon.word64OfBytesLE_append_leBytes64_zero,
-       Carbon.word64OfBytesLE_append_leBytes64_eight, BitVec.sub_add_cancel]))
+   | simp only [AtomSep.word64OfBytesLE_leBytes64, AtomSep.word64OfBytesLE_append_leBytes64_zero,
+       AtomSep.word64OfBytesLE_append_leBytes64_eight, BitVec.sub_add_cancel]))
 local macro "unpack_cs" h:ident : tactic => `(tactic|
   (dsimp only [CsAboveX22, CsAboveX19] at $h:ident;
    rcases $h:ident with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩))
@@ -132,7 +131,7 @@ local macro "drop_vec_cbz_step" atom:ident callOff:num nextOff:num vecPtr:term :
   · have hc_ne : cap ≠ 0 := fun h0 => by subst h0; simp at hcbz
     simp only [hc_ne, ↓reduceIte]
     refine reaches_forget_vec_data bufPtr cap _ (by omega) (by omega) (by sep_frame; exact Entails.rfl) ?_
-    have hven := hpl.no_veneers (Carbon.ObjLink.CodeAtom.id $atom) $callOff
+    have hven := hpl.no_veneers (AtomSep.ObjLink.CodeAtom.id $atom) $callOff
     sym_steps; sym_call (dealloc_no_refund_in_runtime_ctx m bufPtr cap pa sa hpl hrt hm)
     try sym_steps to $nextOff
     refine reaches_forget_vecHdr24 $vecPtr _ _ _ (by sep_frame; exact Entails.rfl) ?_
@@ -148,14 +147,14 @@ local macro "drop_vec_slt_step" atom:ident callOff:num nextOff:num vecPtr:term :
   · have hc_ne : cap ≠ 0 := fun h0 => by subst h0; simp [BitVec.slt] at hlt
     simp only [hc_ne, ↓reduceIte]
     refine reaches_forget_vec_data bufPtr cap _ (by omega) (by omega) (by sep_frame; exact Entails.rfl) ?_
-    have hven := hpl.no_veneers (Carbon.ObjLink.CodeAtom.id $atom) $callOff
+    have hven := hpl.no_veneers (AtomSep.ObjLink.CodeAtom.id $atom) $callOff
     sym_steps; sym_call (dealloc_no_refund_in_runtime_ctx m bufPtr cap pa sa hpl hrt hm)
     try sym_steps to $nextOff
     refine reaches_forget_vecHdr24 $vecPtr _ _ _ (by sep_frame; exact Entails.rfl) ?_
     sym_bind_regs rbCur; sym_pack_post [rbCur]; prove_cs })
 set_option hygiene false in
 local macro "seq_vec_cbz" "(" atom:ident "," callOff:num "," off2:num "," spE:term "," stCap:term "," vecPtr:term "," bs:term "," inv:term ")" : tactic => `(tactic|
-  refine reaches_bind_framed (nextPc := pl.atomAddr (Carbon.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $off2)
+  refine reaches_bind_framed (nextPc := pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $off2)
     (A := ctx ∗ regsOwn _ ∗ StackBelow $spE $stCap ∗ RustVecU8Own m.Block $vecPtr .full $bs ∗ m.Heap pa sa)
     (Q := ∃ₛ r : MachineRegs, ⌜$inv r⌝ ∗ regsOwn r ∗ StackBelow $spE $stCap ∗ ptsToUninit $vecPtr 24 ∗ m.Heap pa sa)
     (by sep_frame; exact Entails.rfl)
@@ -163,7 +162,7 @@ local macro "seq_vec_cbz" "(" atom:ident "," callOff:num "," off2:num "," spE:te
     ?_)
 set_option hygiene false in
 local macro "seq_vec_slt" "(" atom:ident "," callOff:num "," off2:num "," spE:term "," stCap:term "," vecPtr:term "," bs:term "," inv:term ")" : tactic => `(tactic|
-  refine reaches_bind_framed (nextPc := pl.atomAddr (Carbon.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $off2)
+  refine reaches_bind_framed (nextPc := pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $off2)
     (A := ctx ∗ regsOwn _ ∗ StackBelow $spE $stCap ∗ RustVecU8Own m.Block $vecPtr .full $bs ∗ m.Heap pa sa)
     (Q := ∃ₛ r : MachineRegs, ⌜$inv r⌝ ∗ regsOwn r ∗ StackBelow $spE $stCap ∗ ptsToUninit $vecPtr 24 ∗ m.Heap pa sa)
     (by sep_frame; exact Entails.rfl)
@@ -174,8 +173,7 @@ local macro "seq_vec_slt" "(" atom:ident "," callOff:num "," off2:num "," spE:te
   stackNeed := 48 + freeStackNeed
   pre := fun rb => ⌜rb.x0 = hdrPtr⌝ ∗ VecProtoMessageKeyOwn block hdrPtr .full mks ∗ heap physAvail slotsAvail
   post := fun _ _ => ptsToUninit hdrPtr 24 ∗ heap physAvail slotsAvail
-theorem dropGlueVecMkSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (hdrPtr : BitVec 64) (mks : List ProtoMessageKeyData) (pa sa fn : Nat) : (dropGlueVecMkSpec heap block hdrPtr mks pa sa fn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem dropGlueVecMkSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (hdrPtr : BitVec 64) (mks : List ProtoMessageKeyData) (pa sa fn : Nat) : (dropGlueVecMkSpec heap block hdrPtr mks pa sa fn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropGlueVecMkSpec
 private theorem drop_mk_elem {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (pa sa : Nat) (hpl : ProtocolPlacementCore pl) (hcode : ctx ⊢ CodeAtomLoaded dropGlueVecMkAtom pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (spFrame : BitVec 64) (rb0 : MachineRegs) (hsp_al : spFrame.toNat % 16 = 0) (x19v x20v x21v elemPtr : BitVec 64) (mk : ProtoMessageKeyData) (rb : MachineRegs) (hsp : rb.sp = spFrame) (hx19 : rb.x19 = x19v) (hx20 : rb.x20 = x20v) (hx21 : rb.x21 = x21v) (hx22 : rb.x22 = elemPtr + 0x30#64) (hcs0 : CsAboveX22 rb0 rb) :
     ReachesAt onExit (pl.atomAddr dropGlueVecMkAtom.id + 0x30#64) (pl.atomAddr dropGlueVecMkAtom.id + 0x24#64) (ctx ∗ regsOwn rb ∗ StackBelow spFrame m.freeStackNeed ∗ ProtoMessageKeyOwn m.Block elemPtr .full mk ∗ m.Heap pa sa)
@@ -242,8 +240,7 @@ theorem drop_glue_vec_message_key_sym_ok {onExit : ProcessOutcome → Prop} {pl 
   stackNeed := 96 + freeStackNeed
   pre := fun rb => ⌜rb.x0 = hdrPtr⌝ ∗ VecProtoChainOwn block hdrPtr .full chs ∗ heap physAvail slotsAvail
   post := fun _ _ => ptsToUninit hdrPtr 24 ∗ heap physAvail slotsAvail
-theorem dropGlueVecChainSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (hdrPtr : BitVec 64) (chs : List ProtoChainData) (pa sa fn : Nat) : (dropGlueVecChainSpec heap block hdrPtr chs pa sa fn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem dropGlueVecChainSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (hdrPtr : BitVec 64) (chs : List ProtoChainData) (pa sa fn : Nat) : (dropGlueVecChainSpec heap block hdrPtr chs pa sa fn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropGlueVecChainSpec
 private theorem drop_chain_elem {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (pa sa : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolAllocDropCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (spFrame : BitVec 64) (rb0 : MachineRegs) (hsp_al : spFrame.toNat % 16 = 0) (x19v x20v x22v elemPtr : BitVec 64) (ch : ProtoChainData) (rb : MachineRegs) (hsp : rb.sp = spFrame) (hx19 : rb.x19 = x19v) (hx20 : rb.x20 = x20v) (hx21 : rb.x21 = elemPtr + 0x30#64) (hx22 : rb.x22 = x22v) (hcs0 : CsAboveX22 rb0 rb) :
     ReachesAt onExit (pl.atomAddr dropGlueVecChainAtom.id + 0x38#64) (pl.atomAddr dropGlueVecChainAtom.id + 0x2c#64) (ctx ∗ regsOwn rb ∗ StackBelow spFrame (48 + m.freeStackNeed) ∗ ProtoChainOwn m.Block elemPtr .full ch ∗ m.Heap pa sa)
@@ -320,8 +317,7 @@ theorem drop_glue_vec_chain_sym_ok {onExit : ProcessOutcome → Prop} {pl : Link
   stackNeed := 128 + freeStackNeed
   pre := fun rb => ⌜rb.x0 = selfPtr⌝ ∗ SessionStructureOwn block selfPtr .full sd ∗ heap physAvail slotsAvail
   post := fun _ _ => ptsToUninit selfPtr 344 ∗ heap physAvail slotsAvail
-theorem dropGlueSessionStructureSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (sd : ProtoSessionData) (pa sa fn : Nat) : (dropGlueSessionStructureSpec heap block selfPtr sd pa sa fn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem dropGlueSessionStructureSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (sd : ProtoSessionData) (pa sa fn : Nat) : (dropGlueSessionStructureSpec heap block selfPtr sd pa sa fn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropGlueSessionStructureSpec
 private theorem uninit_of_ppk_tail_none (p : BitVec 64) {padId padEnd : List (BitVec 8)} (ts : BitVec 64) (spkId : BitVec 32) (hpadEnd : padEnd.length = 4) (hpad4 : padId.length = 4) :
     ((ptsToU32 (p + 24#64) .full 0#32 ∗ ptsTo (p + 28#64) .full padId) ∗ ptsToU64 (p + 32#64) .full ts ∗ ptsToU32 (p + 40#64) .full spkId ∗ ptsTo (p + 44#64) .full padEnd) ⊢ |==> ptsToUninit (p + 24#64) 24 := by
   have h1 : (ptsToU32 (p + 40#64) .full spkId ∗ ptsTo (p + 44#64) .full padEnd) = ptsTo (p + 40#64) .full (leBytes32 spkId ++ padEnd) := by
@@ -456,7 +452,7 @@ theorem drop_glue_session_structure_sym_ok {onExit : ProcessOutcome → Prop} {p
 /-! ## 5. `drop_glue<prost::error::DecodeError>` (`dropGlueDecodeErrorAtom`, 72B `Box<Inner>`) -/
 private theorem prostStackBytes_len : ∀ es : List ProstStackEntry, (prostStackBytes es).length = 32 * es.length
   | [] => rfl
-  | e :: es => by simp only [prostStackBytes, prostStackEntryBytes, List.length_append, List.length_cons, Carbon.length_leBytes64, prostStackBytes_len es]; omega
+  | e :: es => by simp only [prostStackBytes, prostStackEntryBytes, List.length_append, List.length_cons, AtomSep.length_leBytes64, prostStackBytes_len es]; omega
 private theorem speTag_decode_facts {k : Nat} (hk : k < 11) : (speTagBaseWord + BitVec.ofNat 64 k).msb = true ∧ (speTagBaseWord + BitVec.ofNat 64 k) ^^^ 0x8000000000000000#64 = BitVec.ofNat 64 k ∧ decide (11#64 ≤ BitVec.ofNat 64 k) = false := by
   match k with
   | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 => decide
@@ -466,10 +462,6 @@ private theorem lsl5_mul32 {cap : Nat} (h : 32 * cap ≤ MAX_MALLOC_REQ) : BitVe
   stackNeed := 32 + freeStackNeed
   pre := fun rb => ⌜rb.x0 = boxPtr ∧ ProstKindNonOwning kindBytes⌝ ∗ ProstDecodeErrorInnerOwn block boxPtr kindBytes cap es ∗ heap physAvail slotsAvail
   post := fun _ _ => heap physAvail slotsAvail
-theorem dropGlueDecodeErrorInnerSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (boxPtr : BitVec 64) (kindBytes : List (BitVec 8)) (cap : Nat) (es : List ProstStackEntry) (pa sa fn : Nat) :
-    (dropGlueDecodeErrorInnerSpec heap block boxPtr kindBytes cap es pa sa fn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem dropGlueDecodeErrorInnerSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (boxPtr : BitVec 64) (kindBytes : List (BitVec 8)) (cap : Nat) (es : List ProstStackEntry) (pa sa fn : Nat) :
-    (dropGlueDecodeErrorInnerSpec heap block boxPtr kindBytes cap es pa sa fn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 theorem drop_glue_decode_error_inner_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (boxPtr : BitVec 64) (kindBytes : List (BitVec 8)) (cap : Nat) (es : List ProstStackEntry)
     (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolAllocDropCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr dropGlueDecodeErrorAtom.id) ctx
     (dropGlueDecodeErrorInnerSpec m.Heap m.Block boxPtr kindBytes cap es physAvail slotsAvail m.freeStackNeed) := by
@@ -495,8 +487,7 @@ theorem drop_glue_decode_error_inner_sym_ok {onExit : ProcessOutcome → Prop} {
     (physAvail slotsAvail : Nat) (hsym : pl.symAddr sym = pl.atomAddr dropGlueDecodeErrorAtom.id) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolAllocDropCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
     AbiCallOk onExit (pl.symAddr sym) ctx (dropGlueDecodeErrorInnerSpec m.Heap m.Block boxPtr kindBytes cap es physAvail slotsAvail m.freeStackNeed) := by rw [hsym]; exact drop_glue_decode_error_inner_atom_ok m boxPtr kindBytes cap es physAvail slotsAvail hpl hctx hrt hm
 @[expose] def dropGlueDecodeErrorBoxSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (boxPtr : BitVec 64) (maxStackCap physAvail slotsAvail freeStackNeed : Nat) : AbiSpec := { stackNeed := 32 + freeStackNeed, pre := fun rb => ⌜rb.x0 = boxPtr⌝ ∗ ProstDecodeErrorBoxOwn block maxStackCap boxPtr ∗ heap physAvail slotsAvail, post := fun _ _ => heap physAvail slotsAvail }
-theorem dropGlueDecodeErrorBoxSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (boxPtr : BitVec 64) (maxStackCap pa sa fn : Nat) : (dropGlueDecodeErrorBoxSpec heap block boxPtr maxStackCap pa sa fn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem dropGlueDecodeErrorBoxSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (boxPtr : BitVec 64) (maxStackCap pa sa fn : Nat) : (dropGlueDecodeErrorBoxSpec heap block boxPtr maxStackCap pa sa fn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropGlueDecodeErrorBoxSpec
 theorem drop_glue_decode_error_box_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (boxPtr : BitVec 64) (maxStackCap physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolAllocDropCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr dropGlueDecodeErrorAtom.id) ctx (dropGlueDecodeErrorBoxSpec m.Heap m.Block boxPtr maxStackCap physAvail slotsAvail m.freeStackNeed) := by
   apply AbiCallOk.of_exact_stack; intro rb0 hsp0; dsimp only [dropGlueDecodeErrorBoxSpec]; sym_open_inv [ProstDecodeErrorBoxOwn]; have hcall := drop_glue_decode_error_inner_atom_ok m boxPtr kindBytes cap es physAvail slotsAvail hpl hctx hrt hm rb0 (32 + m.freeStackNeed) hsp0 (Nat.le_refl _)
@@ -526,12 +517,12 @@ private theorem spe_jt_slice_eq {idx : Nat} (hle : idx ≤ 27) : idx + 1 ≤ dro
   | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17
   | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 => decide
   | n + 28 => omega
-private theorem spe_snf_some_flags {cap : Nat} (h1 : 1 ≤ cap) (h63 : cap < 2 ^ 63) : ¬ ((BitVec.ofNat 64 cap ^^^ 0x8000000000000000#64) < 35#64) ∧ ConditionHolds .HI (Carbon.addPState (BitVec.ofNat 64 cap - 1#64) 3#64) = false := by
+private theorem spe_snf_some_flags {cap : Nat} (h1 : 1 ≤ cap) (h63 : cap < 2 ^ 63) : ¬ ((BitVec.ofNat 64 cap ^^^ 0x8000000000000000#64) < 35#64) ∧ ConditionHolds .HI (AtomSep.addPState (BitVec.ofNat 64 cap - 1#64) 3#64) = false := by
   have htn : (BitVec.ofNat 64 cap).toNat = cap := (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]); have hmsb : (BitVec.ofNat 64 cap ^^^ 0x8000000000000000#64).msb = true := (by rw [BitVec.msb_xor, BitVec.msb_eq_toNat, htn, decide_eq_false (by omega)]; rfl)
   have hx9_ge : 2 ^ 63 ≤ (BitVec.ofNat 64 cap ^^^ 0x8000000000000000#64).toNat := (by rw [BitVec.msb_eq_toNat, decide_eq_true_eq] at hmsb; exact hmsb); have hlt35 : ¬ ((BitVec.ofNat 64 cap ^^^ 0x8000000000000000#64) < 35#64) := (by rw [BitVec.lt_def, show (35#64 : BitVec 64).toNat = 35 from rfl]; omega)
   have hsub_tn : (BitVec.ofNat 64 cap - 1#64).toNat = cap - 1 := (by rw [ofNat64_sub_one h1 h63, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)])
-  have hcs : (Carbon.addPState (BitVec.ofNat 64 cap - 1#64) 3#64).c = false := by
-    change ConditionHolds .CS (Carbon.addPState (BitVec.ofNat 64 cap - 1#64) 3#64) = false; rw [conditionHolds_CS_addPState, hsub_tn, show (3#64 : BitVec 64).toNat = 3 from rfl]; exact decide_eq_false (by omega)
+  have hcs : (AtomSep.addPState (BitVec.ofNat 64 cap - 1#64) 3#64).c = false := by
+    change ConditionHolds .CS (AtomSep.addPState (BitVec.ofNat 64 cap - 1#64) 3#64) = false; rw [conditionHolds_CS_addPState, hsub_tn, show (3#64 : BitVec 64).toNat = 3 from rfl]; exact decide_eq_false (by omega)
   exact ⟨hlt35, by simp [ConditionHolds, hcs]⟩
 private theorem reaches_drop_3rd {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {A B C D : SepProp} {post : BitVec 64 → SepProp} (hk : Reaches onExit pc (A ∗ B ∗ D) post) : Reaches onExit pc (A ∗ B ∗ C ∗ D) post :=
   Reaches.mono_pre (sepConj_mono_right A (sepConj_mono_right B (sepConj_elim_right C D))) hk
@@ -549,10 +540,9 @@ private theorem jt_pc_27 (base : BitVec 64) : base + 64#64 + BitVec.zeroExtend 6
   stackNeed := 32 + freeStackNeed
   pre := fun rb => ⌜rb.x0 = selfPtr⌝ ∗ SignalProtocolErrorValOwn block selfPtr .full rv ∗ heap physAvail slotsAvail
   post := fun _ _ => ptsToUninit selfPtr 48 ∗ heap physAvail slotsAvail
-theorem dropGlueSpeValSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (rv : SpeRuntimeVal) (pa sa fn : Nat) : (dropGlueSpeValSpec heap block selfPtr rv pa sa fn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem dropGlueSpeValSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (rv : SpeRuntimeVal) (pa sa fn : Nat) : (dropGlueSpeValSpec heap block selfPtr rv pa sa fn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropGlueSpeValSpec
 private theorem spe_jt_19_const {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (hcode : ctx ⊢ CodeAtomLoaded dropGlueSpeAtom pl) (hro : ctx ⊢ RODataAtomLoaded dropGlueSpeJtAtom pl) (rb0 rbInit : MachineRegs) (w : BitVec 64)
-    (hsp : rbInit.sp = rb0.sp - 32#64) (hcs0 : CsAboveX19 rb0 rbInit) (hlt_f : ¬ ((w ^^^ 0x8000000000000000#64) < 35#64)) (hhi_t : ConditionHolds .HI (Carbon.addPState (w - 1#64) 3#64) = true) : ReachesAt onExit (pl.atomAddr dropGlueSpeAtom.id + 0x0c#64) (pl.atomAddr dropGlueSpeAtom.id + 0xac#64)
+    (hsp : rbInit.sp = rb0.sp - 32#64) (hcs0 : CsAboveX19 rb0 rbInit) (hlt_f : ¬ ((w ^^^ 0x8000000000000000#64) < 35#64)) (hhi_t : ConditionHolds .HI (AtomSep.addPState (w - 1#64) 3#64) = true) : ReachesAt onExit (pl.atomAddr dropGlueSpeAtom.id + 0x0c#64) (pl.atomAddr dropGlueSpeAtom.id + 0xac#64)
     (ctx ∗ (regsOwn rbInit ∗ ptsToU64 rbInit.x0 .full w)) (∃ₛ rb1, ⌜rb1.sp = rb0.sp - 32#64 ∧ CsAboveX19 rb0 rb1⌝ ∗ regsOwn rb1 ∗ ptsToU64 rbInit.x0 .full w) := by
   refine reaches_with_jt_byte hro 19 (by decide) ?_; unfold ReachesAt; rw [spe_jt_19_byte]; sym_steps to 0x20; simp only [hlt_f, decide_false, Bool.false_eq_true, ↓reduceIte]; sym_steps to 0x3c; sym_step; rw [jt_pc_19]; sym_steps to 0x94; sym_branch _hbhi
   sym_bind_regs rb1; refine reaches_drop_3rd ?_; sym_pack_post [rb1]; prove_cs
@@ -612,8 +602,7 @@ theorem drop_glue_spe_val_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
 theorem drop_glue_spe_val_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {sym : String} (m : MallocngIface onExit pl) (selfPtr : BitVec 64) (rv : SpeRuntimeVal) (physAvail slotsAvail : Nat) (hsym : pl.symAddr sym = pl.atomAddr dropGlueSpeAtom.id)
     (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolAllocDropCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.symAddr sym) ctx (dropGlueSpeValSpec m.Heap m.Block selfPtr rv physAvail slotsAvail m.freeStackNeed) := by rw [hsym]; exact drop_glue_spe_val_atom_ok m selfPtr rv physAvail slotsAvail hpl hctx hrt hm
 @[expose] def dropGlueSpeAnySpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (physAvail slotsAvail freeStackNeed : Nat) : AbiSpec := { stackNeed := 32 + freeStackNeed, pre := fun rb => ⌜rb.x0 = selfPtr⌝ ∗ SignalProtocolErrorAnyOwn block selfPtr .full ∗ heap physAvail slotsAvail, post := fun _ _ => ptsToUninit selfPtr 48 ∗ heap physAvail slotsAvail }
-theorem dropGlueSpeAnySpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (pa sa fn : Nat) : (dropGlueSpeAnySpec heap block selfPtr pa sa fn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem dropGlueSpeAnySpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (pa sa fn : Nat) : (dropGlueSpeAnySpec heap block selfPtr pa sa fn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames dropGlueSpeAnySpec
 theorem drop_glue_spe_any_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr : BitVec 64) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolAllocDropCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr dropGlueSpeAtom.id) ctx (dropGlueSpeAnySpec m.Heap m.Block selfPtr physAvail slotsAvail m.freeStackNeed) := by
   apply AbiCallOk.of_exact_stack; intro rb0 hsp0; dsimp only [dropGlueSpeAnySpec]; sym_open_inv [SignalProtocolErrorAnyOwn]; have hcall := drop_glue_spe_val_atom_ok m selfPtr rv physAvail slotsAvail hpl hctx hrt hm rb0 (32 + m.freeStackNeed) hsp0 (Nat.le_refl _); dsimp only [dropGlueSpeValSpec] at hcall
@@ -624,8 +613,6 @@ theorem drop_glue_spe_any_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
   stackNeed := 32 + freeStackNeed
   pre := fun rb => ⌜rb.x0 = selfPtr⌝ ∗ SignalProtocolErrorOwn block selfPtr .full err ∗ heap physAvail slotsAvail
   post := fun _ _ => ptsToUninit selfPtr 48 ∗ heap physAvail slotsAvail
-theorem dropGlueSpeSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (err : SignalProtocolError) (pa sa fn : Nat) : (dropGlueSpeSpec heap block selfPtr err pa sa fn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem dropGlueSpeSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (err : SignalProtocolError) (pa sa fn : Nat) : (dropGlueSpeSpec heap block selfPtr err pa sa fn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 theorem drop_glue_spe_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr : BitVec 64) (err : SignalProtocolError) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolAllocDropCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr dropGlueSpeAtom.id) ctx (dropGlueSpeSpec m.Heap m.Block selfPtr err physAvail slotsAvail m.freeStackNeed) := by
   apply AbiCallOk.of_exact_stack; intro rb0 hsp0; dsimp only [dropGlueSpeSpec]; sym_open_inv [SignalProtocolErrorOwn]; have hcall := drop_glue_spe_val_atom_ok m selfPtr rv physAvail slotsAvail hpl hctx hrt hm rb0 (32 + m.freeStackNeed) hsp0 (Nat.le_refl _); dsimp only [dropGlueSpeValSpec] at hcall

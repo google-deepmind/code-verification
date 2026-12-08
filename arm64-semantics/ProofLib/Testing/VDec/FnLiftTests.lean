@@ -31,7 +31,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift
 
 private def validFrame32 : FrameLayout := {
   frameSize := 32
@@ -814,6 +814,153 @@ private theorem blrCall_e2e_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     · rw [sepConj_emp]; exact Entails.rfl
     · intro v0; exact .nil (by rw [sepConj_emp]; exact Entails.rfl)
 
+/-- Positive test: indirect `x8` `sret` call (`add x8, sp, #16; blr x1; ldr x0, [sp, #16]`)
+    lifts `.blr 1 0 0#8 true` to `Op.callIndirect ... 0 true` with `[x8, x0]` arguments and proves
+    end-to-end `AbiCallOk` via `abiCallSpecAddrSret` + `calleeAddrOk_abiSret` + `ir_call`. -/
+private def blrSretCallAtom : CodeAtom := {
+  id := ⟨"test", 22⟩
+  debugName := "blr_sret_caller"
+  align := 4
+  bytes :=
+    leBytes32 0xa9be7bfd#32 ++ -- stp x29, x30, [sp, #-32]!
+    leBytes32 0x910043e8#32 ++ -- add x8, sp, #16
+    leBytes32 0xd63f0020#32 ++ -- blr x1
+    leBytes32 0xf9400be0#32 ++ -- ldr x0, [sp, #16]
+    leBytes32 0xa8c27bfd#32 ++ -- ldp x29, x30, [sp], #32
+    leBytes32 0xd65f03c0#32    -- ret
+  relocs := []
+}
+
+private def blrSretCallCfg : FnMachCFG := {
+  entry := 0
+  blocks := [
+    { startOff := 0
+      insts := [
+        { inst := .stp .W64 (.gpr 29#5) (.gpr 30#5) (.PreIndex .sp (BitVec.ofInt 64 (-32))) },
+        { inst := .addSubImm .W64 .ADD (.gpr 8#5) .sp 16#12 false },
+        { inst := .blr (.gpr 1#5), reloc := .blr 1 0 0#8 true },
+        { inst := .ldr .W64 .X64 false (.gpr 0#5) (.Offset .sp 16#64) },
+        { inst := .ldp .W64 false (.gpr 29#5) (.gpr 30#5) (.PostIndex .sp 32#64) }
+      ]
+      term := some { inst := .ret (.gpr 30#5) } }
+  ]
+}
+
+private def blrSretCallHints : FnHints := {
+  layout := { frameSize := 32, maxCalleeStack := 64,
+              regions := [.slot 0 0 8, .slot 1 8 8, .alloca 0 16 16] }
+  blockIns := [{ spOff := 0, symLocs := allCalleeSymLocs,
+                 ssaLocs := [(.gpr 0#5, .i64), (.gpr 1#5, .i64)] }]
+  retRegs := [(.gpr 0#5, .i64)]
+}
+
+private def blrSretCallIR : IRFn := {
+  name := ""
+  entry := 0
+  params := [.i64, .i64]
+  retTys := [.i64]
+  allocas := [16]
+  blocks := [{
+    params := [.i64, .i64]
+    ops := [
+      .pure (.allocaAddr 0 0) [],
+      .callIndirect 1 [0, 2] 0 true,
+      .pure (.allocaAddr 0 0) [],
+      .load .X64 false true 0
+    ]
+    term := .ret [0]
+  }]
+}
+
+private theorem blrSretCall_decompiled :
+    checkFnDecompiled blrSretCallAtom blrSretCallCfg blrSretCallHints blrSretCallIR = true := by
+  decide +kernel
+
+private theorem blrSretCall_all64 : blrSretCallHints.allBlockIn64 = true := by decide +kernel
+
+private theorem blrSretCall_e2e_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (fnPtr : BitVec 64)
+    (hcode : ctx ⊢ CodeAtomLoaded blrSretCallAtom pl)
+    (hcallee : AbiCallOk onExit fnPtr ctx
+      { stackNeed := 64
+        pre := fun rb => ptsToUninit rb.x8 16
+        post := fun rb _ => ptsToU64 rb.x8 .full (rb.x0 + 42#64) ∗ ptsToUninit (rb.x8 + 8#64) 8 }) :
+    AbiCallOk onExit (pl.atomAddr blrSretCallAtom.id) ctx
+      { stackNeed := 96
+        pre := fun rb => ⌜rb.x1 = fnPtr⌝
+        post := fun rb rb' => ⌜rb'.x0 = rb.x0 + 42#64⌝ } := by
+  let calleeSpec : AbiSpec :=
+    { stackNeed := 64
+      pre := fun rb => ptsToUninit rb.x8 16
+      post := fun rb _ => ptsToU64 rb.x8 .full (rb.x0 + 42#64) ∗ ptsToUninit (rb.x8 + 8#64) 8 }
+  let callerSpec : AbiSpec :=
+    { stackNeed := 96
+      pre := fun rb => ⌜rb.x1 = fnPtr⌝
+      post := fun rb rb' => ⌜rb'.x0 = rb.x0 + 42#64⌝ }
+  let callees : CalleeEnv :=
+    calleeEnvOfListWithAddr pl [] [] (fun tgt s => tgt = fnPtr ∧ s = abiCallSpecAddrSret 1 0 calleeSpec)
+  refine liftFnAtom_abi_sound blrSretCallAtom blrSretCallCfg blrSretCallHints blrSretCallIR
+    callees callerSpec 2 1
+    hcode blrSretCall_decompiled blrSretCall_all64 rfl rfl rfl rfl {}
+    (calleeAbiEnv_ofListWithAddr fun _ _ h => by cases h)
+    (irFnOk_abi2 fun ab a0 a1 => ?_)
+    (by decide)
+    (calleeAddrOk_abiSret fun tgt irSpec ⟨htgt, hsp⟩ =>
+      ⟨1, 0, calleeSpec, by decide, by decide, hsp, {}, Nat.le_refl 64, htgt ▸ hcallee⟩)
+  refine IRReaches.pure_left fun hfn => ?_
+  subst hfn
+  refine IRReaches.step rfl ?_
+  ir_steps
+  refine wpOps.conseq (Q := calleeSpec.pre { x0 := a0, x8 := ab 0 })
+    (by simp only [blrSretCallIR, allocasUninit, sepConj_emp, calleeSpec]; exact Entails.rfl) ?_
+  ir_call calleeSpec
+  · simp only [calleeSpec, sepConj_emp]
+    ir_pure
+    ir_step_mem
+    refine wpOps.conseq (Q := |==> ptsToUninit (ab 0) 16) ?_ (wpOps.bupd (.nil ?_))
+    · refine Entails.trans (sepConj_mono_left _ (by
+          rw [ptsToU64]
+          exact ptsTo_uninit_of_full (ab 0) _))
+        (Entails.trans (bupd_frame_r _ _) (bupd_mono (ptsToUninit_merge_at (m := 8) (n := 8) (k := 16) rfl rfl)))
+    · simp only [blrSretCallIR, allocasUninit, callerSpec]
+      ir_abi_simp
+      exact pure_sepConj_intro_left rfl (by sep_perm)
+  · exact ⟨rfl, rfl⟩
+
+/-- Negative test: `.blr` with `isSret = true` and clobbered/uninitialized `x8` fails lifting. -/
+private theorem blrSret_uninitX8_rejected :
+    (liftFn
+      { blrCallCfg with
+        blocks := [{ startOff := 0
+                     insts := [
+                       { inst := .stp .W64 (.gpr 29#5) (.gpr 30#5) (.PreIndex .sp (BitVec.ofInt 64 (-16))) },
+                       { inst := .blr (.gpr 1#5), reloc := .blr 1 0 0#8 true },
+                       { inst := .ldp .W64 false (.gpr 29#5) (.gpr 30#5) (.PostIndex .sp 16#64) }
+                     ]
+                     term := some { inst := .ret (.gpr 30#5) } }] }
+      blrCallHints).isNone = true := by
+  decide +kernel
+
+/-- Negative test: `wpOpStep` rejects `abiCallSpecAddr` (`isSret = false`) for `.callIndirect ... true`,
+    and rejects `abiCallSpecAddrSret` (`isSret = true`) for `.callIndirect ... false`. -/
+private theorem callIndirect_sret_mismatch_unsat (pl : LinkPlacement) (fnPtr : BitVec 64)
+    (calleeSpec : AbiSpec) (ab : AllocaId → BitVec 64) (env : List Val) (P : SepProp)
+    (k : List Val → SepProp → Prop) :
+    ¬ wpOpStep
+        (calleeEnvOfListWithAddr pl [] [] (fun tgt s => tgt = fnPtr ∧ s = abiCallSpecAddr 1 0 calleeSpec))
+        ab (.callIndirect 0 [1, 2] 0 true) env P k ∧
+    ¬ wpOpStep
+        (calleeEnvOfListWithAddr pl [] [] (fun tgt s => tgt = fnPtr ∧ s = abiCallSpecAddrSret 1 0 calleeSpec))
+        ab (.callIndirect 0 [1] 0 false) env P k := by
+  constructor
+  · rintro ⟨sp, _, ⟨_, hsp⟩, hsret, _, _⟩
+    subst hsp
+    simp [abiCallSpecAddr] at hsret
+  · rintro ⟨sp, _, ⟨_, hsp⟩, hsret, _, _⟩
+    subst hsp
+    simp [abiCallSpecAddrSret] at hsret
+
 /-- End-to-end `liftFnAtom_abi_sound` smoke test for `.tailBr` (`Term.tailCallIndirect` + `calleeAddrOk_abi`). -/
 private def tailBrIR : IRFn := {
   name := ""
@@ -874,7 +1021,7 @@ private theorem tailBr_e2e_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
           refine irReaches_noAllocas rfl (IRReaches.pure_left fun hfn => ?_)
           subst hfn
           refine IRReaches.step rfl (.nil ?_)
-          refine ⟨abiCallSpecAddr 2 1 calleeSpec, emp, ⟨rfl, rfl⟩, ?_, fun rv => ?_⟩
+          refine ⟨abiCallSpecAddr 2 1 calleeSpec, emp, ⟨rfl, rfl⟩, rfl, ?_, fun rv => ?_⟩
           · rw [sepConj_emp]; exact Entails.rfl
           · rw [sepConj_emp]
             cases rv with
@@ -1150,7 +1297,7 @@ private theorem ldstLo12_mismatchedWidth_rejected :
 
 /-- Positive test: direct `.jump26` tail call (`add x0, x0, #1; b helper`) lifts to `.tailCall`,
     passes both `checkFnDecompiled` and `checkFnDecompiled_of_perBlock`, and proves end-to-end
-    `Carbon.AbiCallOk` via `liftFnAtom_abi_sound`. -/
+    `AtomSep.AbiCallOk` via `liftFnAtom_abi_sound`. -/
 private def jump26TailBytes : List (BitVec 8) :=
   leBytes32 0x91000400#32 ++ -- add x0, x0, #1
   leBytes32 0x14000000#32    -- b helper (reloc .jump26)

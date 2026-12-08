@@ -40,7 +40,7 @@ namespace LibsignalBinary.Proofs.Protocol.CoreVerify3
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   CalleeSavedPreserved Dfrac Entails MachineRegs Reaches SepPersistent SepProp
   emp ptsTo ptsToU8 ptsToU64 ptsToUninit regsOwn
   ptsTo_nil ptsTo_append ptsToUninit_add ptsTo_uninit_of_full
@@ -48,7 +48,7 @@ open Carbon (
   sepExists_intro pure_sepConj_intro_left
   bupd_intro bupd_mono bupd_frame_l bupd_frame_r
 )
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (IdentityKey PrivateKey PublicKey SignalProtocolError)
 open CryptoVerification.RecordCodecs (IdentityKeyPairStructure)
@@ -144,21 +144,21 @@ private theorem zext64_trunc8 (b : BitVec 8) : BitVec.truncate 8 (BitVec.zeroExt
 private theorem trunc32_zext64 (w : BitVec 32) : BitVec.truncate 32 (BitVec.zeroExtend 64 w) = w := by bv_omega
 private theorem trunc16_zext64 (w : BitVec 16) : BitVec.truncate 16 (BitVec.zeroExtend 64 w) = w := by bv_omega
 private theorem trunc8_zero : BitVec.truncate 8 0#64 = 0#8 := rfl
-private theorem le16_w16 (b0 b1 : BitVec 8) (r : List (BitVec 8)) : leBytes16 (word16OfBytesLE (b0 :: b1 :: r) 0) = [b0, b1] := Carbon.Pure.leBytes16_word16OfBytesLE (xs := b0 :: b1 :: r) (off := 0) (by simp)
-private theorem le32_w32 (b0 b1 b2 b3 : BitVec 8) (r : List (BitVec 8)) : leBytes32 (word32OfBytesLE (b0 :: b1 :: b2 :: b3 :: r) 0) = [b0, b1, b2, b3] := Carbon.Pure.leBytes32_word32OfBytesLE (xs := b0 :: b1 :: b2 :: b3 :: r) (off := 0) (by simp)
-private theorem le64_w64 (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) (r : List (BitVec 8)) : leBytes64 (word64OfBytesLE (b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: r) 0) = [b0, b1, b2, b3, b4, b5, b6, b7] := Carbon.Pure.leBytes64_word64OfBytesLE (xs := b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: r) (off := 0) (by simp)
+private theorem le16_w16 (b0 b1 : BitVec 8) (r : List (BitVec 8)) : leBytes16 (word16OfBytesLE (b0 :: b1 :: r) 0) = [b0, b1] := AtomSep.Pure.leBytes16_word16OfBytesLE (xs := b0 :: b1 :: r) (off := 0) (by simp)
+private theorem le32_w32 (b0 b1 b2 b3 : BitVec 8) (r : List (BitVec 8)) : leBytes32 (word32OfBytesLE (b0 :: b1 :: b2 :: b3 :: r) 0) = [b0, b1, b2, b3] := AtomSep.Pure.leBytes32_word32OfBytesLE (xs := b0 :: b1 :: b2 :: b3 :: r) (off := 0) (by simp)
+private theorem le64_w64 (b0 b1 b2 b3 b4 b5 b6 b7 : BitVec 8) (r : List (BitVec 8)) : leBytes64 (word64OfBytesLE (b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: r) 0) = [b0, b1, b2, b3, b4, b5, b6, b7] := AtomSep.Pure.leBytes64_word64OfBytesLE (xs := b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: r) (off := 0) (by simp)
 private theorem le128_w128 (b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 : BitVec 8) (r : List (BitVec 8)) : leBytes128 (word128OfBytesLE (b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: b8 :: b9 :: b10 :: b11 :: b12 :: b13 :: b14 :: b15 :: r) 0) = [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15] :=
-  Carbon.Pure.leBytes128_word128OfBytesLE (xs := b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: b8 :: b9 :: b10 :: b11 :: b12 :: b13 :: b14 :: b15 :: r) (off := 0) (by simp)
+  AtomSep.Pure.leBytes128_word128OfBytesLE (xs := b0 :: b1 :: b2 :: b3 :: b4 :: b5 :: b6 :: b7 :: b8 :: b9 :: b10 :: b11 :: b12 :: b13 :: b14 :: b15 :: r) (off := 0) (by simp)
 private theorem w32_off4 (a0 a1 a2 a3 : BitVec 8) (r : List (BitVec 8)) : word32OfBytesLE (a0 :: a1 :: a2 :: a3 :: r) 4 = word32OfBytesLE r 0 := rfl
 private theorem w64_off8 (a0 a1 a2 a3 a4 a5 a6 a7 : BitVec 8) (r : List (BitVec 8)) : word64OfBytesLE (a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: a7 :: r) 8 = word64OfBytesLE r 0 := rfl
 private theorem w128_off16 (a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 : BitVec 8) (r : List (BitVec 8)) : word128OfBytesLE (a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: a7 :: a8 :: a9 :: a10 :: a11 :: a12 :: a13 :: a14 :: a15 :: r) 16 = word128OfBytesLE r 0 := rfl
 private theorem clamp_lo_eval (b : BitVec 8) : BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 b &&& 1065151889656#64))) = b &&& 0xf8#8 := by revert b; decide
 private theorem clamp_hi_eval (b : BitVec 8) : BitVec.truncate 8 (BitVec.zeroExtend 64 (BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 64#64) &&& ~~~BitVec.ofNat 64 (Nat.shiftLeft 1 6 - 1) ||| BitVec.zeroExtend 64 b &&& BitVec.ofNat 64 (Nat.shiftLeft 1 6 - 1)))) = (b &&& 0x7f#8) ||| 0x40#8 := by revert b; decide
 local macro "norm_slice" : tactic => `(tactic|
-  (try conv in (ptsTo _ .full (Carbon.Pure.writeSlice _ _ _)) =>
+  (try conv in (ptsTo _ .full (AtomSep.Pure.writeSlice _ _ _)) =>
     arg 3
-    (conv => arg 3; dsimp only [Carbon.Pure.readSlice, List.drop, List.take]; (try simp only [trunc8_zero, trunc32_zext64, trunc16_zext64, zext64_trunc8, w32_off4, w64_off8, w128_off16, Carbon.Pure.leBytes128_append, le16_w16, le32_w32, le64_w64, le128_w128, clamp_lo_eval, clamp_hi_eval, List.cons_append, List.nil_append]))
-    dsimp only [Carbon.Pure.writeSlice, List.length_cons, List.length_nil, List.drop, List.take, List.cons_append, List.nil_append]))
+    (conv => arg 3; dsimp only [AtomSep.Pure.readSlice, List.drop, List.take]; (try simp only [trunc8_zero, trunc32_zext64, trunc16_zext64, zext64_trunc8, w32_off4, w64_off8, w128_off16, AtomSep.Pure.leBytes128_append, le16_w16, le32_w32, le64_w64, le128_w128, clamp_lo_eval, clamp_hi_eval, List.cons_append, List.nil_append]))
+    dsimp only [AtomSep.Pure.writeSlice, List.length_cons, List.length_nil, List.drop, List.take, List.cons_append, List.nil_append]))
 
 private theorem list_len24_expand {bs : List (BitVec 8)} (h : bs.length = 24) :
     ∃ b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15

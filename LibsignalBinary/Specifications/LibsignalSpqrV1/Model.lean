@@ -37,9 +37,11 @@ def spqrV1 (F : CryptoGames.LibsignalSession.ShaCompress) (K : MlKem) : SpqrMode
 def spqrV1Recv (F : CryptoGames.LibsignalSession.ShaCompress) (K : MlKem) : SpqrRecvModel :=
   spqrV1RecvAssembled F K
 
+/-- Unfolds `spqrV1 F K` to `toSpqrModel (spqrDeps F K) (spqrHkdfWith F)`. -/
 theorem spqrV1_eq (F : CryptoGames.LibsignalSession.ShaCompress) (K : MlKem) :
     spqrV1 F K = toSpqrModel (spqrDeps F K) (spqrHkdfWith F) := rfl
 
+/-- Unfolds `spqrV1Recv F K` to `toSpqrRecvModel (spqrDeps F K) (spqrHkdfWith F)`. -/
 theorem spqrV1Recv_eq (F : CryptoGames.LibsignalSession.ShaCompress) (K : MlKem) :
     spqrV1Recv F K = toSpqrRecvModel (spqrDeps F K) (spqrHkdfWith F) := rfl
 

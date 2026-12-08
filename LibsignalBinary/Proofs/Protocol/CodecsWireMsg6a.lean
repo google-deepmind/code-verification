@@ -36,7 +36,7 @@ namespace LibsignalBinary.Proofs.Protocol.CodecsWireMsg6a
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open Classical
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs AbiSpec AbiCallOk Reaches
   CalleeSavedPreserved StackBelow regsOwn emp ptsTo ptsToU64 ptsToUninit
   ptsTo_append ptsTo_nil ptsTo_uninit_of_full ptsToUninit_zero bupd_intro bupd_frame_r
@@ -46,7 +46,7 @@ open Carbon (
   sepConj_mono sepConj_mono_left sepConj_mono_right
   pure_sepConj_intro_left pure_sepConj_elim_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (
   MallocngIface freeBlockBudgetSpec freeBlockBudgetSpec_frameX16 freeBlockBudgetSpec_frameX30
 )
@@ -89,17 +89,7 @@ open LibsignalBinary.Proofs.Protocol.AllocGrow (
         slotsAvail - reallocSlotsCost bs.length ≤ sa⌝ ∗
       ptsTo rb'.x0 .full bs ∗ block rb'.x0 bs.length ∗ heap pa sa
 
-@[simp] theorem rdlReallocShrinkBudgetSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (oc pa sa sn : Nat) :
-    (rdlReallocShrinkBudgetSpec heap block oldPtr bs oc pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem rdlReallocShrinkBudgetSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (oc pa sa sn : Nat) :
-    (rdlReallocShrinkBudgetSpec heap block oldPtr bs oc pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rdlReallocShrinkBudgetSpec
 
 /-- External shrink hypothesis for `___rust_realloc` (`0 < bs.length < oldCap`). -/
 @[expose] def RdlReallocShrinkOk {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -146,13 +136,7 @@ theorem rdlReallocShrinkOk_of_allocGrow {onExit : ProcessOutcome → Prop} {pl :
     ⌜rb.x0 = ptr ∧ ptr ≠ 0#64⌝ ∗ ptsToUninit ptr req ∗ block ptr req ∗ heap physAvail slotsAvail
   post := fun _ _ => heap physAvail slotsAvail
 
-@[simp] theorem freeBlockNoRefundSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem freeBlockNoRefundSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeBlockNoRefundSpec
 
 theorem dealloc_no_refund_in_runtime_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
@@ -181,17 +165,7 @@ theorem dealloc_no_refund_in_runtime_ctx {onExit : ProcessOutcome → Prop} {pl 
         slotsAvail - vecIntoBoxedSlotsCost bs ≤ sa⌝ ∗
       ptsToUninit selfPtr 24 ∗ BoxSliceRetOwn block rb'.x0 rb'.x1 bs ∗ heap pa sa
 
-@[simp] theorem vecIntoBoxedSliceBudgetSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (bs : List (BitVec 8))
-    (pa sa sn : Nat) :
-    (vecIntoBoxedSliceBudgetSpec heap block selfPtr bs pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem vecIntoBoxedSliceBudgetSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (bs : List (BitVec 8))
-    (pa sa sn : Nat) :
-    (vecIntoBoxedSliceBudgetSpec heap block selfPtr bs pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames vecIntoBoxedSliceBudgetSpec
 
 theorem max_malloc_req_lt_pow63 : MAX_MALLOC_REQ < 2 ^ 63 := by unfold MAX_MALLOC_REQ; decide
 

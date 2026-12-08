@@ -44,15 +44,13 @@ abbrev TRStateStoredAt (p : Participant) (st : TRState) (idx : Nat) (tr : ExecTr
   (tr.at? idx : Option StEntry) = some ⟨⟨p, st⟩⟩
 
 theorem mem_availableStates_of_trStateStoredAt (r₀ : ProtocolSetup) (ms : List Move)
-    {p : Participant} {st : TRState} {idx : Nat}
-    (h : TRStateStoredAt p st idx (runTraceMoves r₀ ms)) :
+    {p : Participant} {st : TRState} {idx : Nat} (h : TRStateStoredAt p st idx (runTraceMoves r₀ ms)) :
     st ∈ availableStates r₀ (runTraceMoves r₀ ms) :=
   RecvHistStep2.mem_availableStates_of_at? r₀ ms h
 
 @[expose] def RecvRkLensAll (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (r₀ : ProtocolSetup) (ms : List Move) : Prop :=
-  ∀ st ∈ availableStates r₀ (runTraceMoves r₀ ms), ∀ c ∈ st.recv,
-    (gamma interpretation S g c.ratchetKey).length = 32
+  ∀ st ∈ availableStates r₀ (runTraceMoves r₀ ms), ∀ c ∈ st.recv, (gamma interpretation S g c.ratchetKey).length = 32
 
 /-- At the source state `st₀` of any `SkippedKeyStored` event taking the fresh-chain branch
 (`recvChainFor st₀.toDRState pk = some (c₀, true)`), no existing chain `c ∈ st₀.recv` has the same
@@ -67,10 +65,8 @@ concretized ratchet-key bytes as `pk`. -/
     ∀ c ∈ st₀.recv, gamma interpretation S g c.ratchetKey ≠ gamma interpretation S g pk
 
 /-- Every receiver chain of `st` has a non-low-order concretized ratchet key. -/
-@[expose] def RecvRkNotLowP (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-    (st : TRState) : Prop :=
-  ∀ c ∈ st.recv,
-    DY.X25519.isLowOrderKey ((gamma interpretation S g c.ratchetKey).map BitVec.toNat) = false
+@[expose] def RecvRkNotLowP (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (st : TRState) : Prop :=
+  ∀ c ∈ st.recv, DY.X25519.isLowOrderKey ((gamma interpretation S g c.ratchetKey).map BitVec.toNat) = false
 
 theorem recvDetermined_recvRkNotLowP (interpretation : ExternInterpretation) (S : SpqrSem)
     (g : Ghost) : RecvHistStep2.RecvDetermined (RecvRkNotLowP interpretation S g) := by

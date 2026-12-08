@@ -38,9 +38,9 @@ namespace LibsignalBinary.Proofs.Spqr.Chain
 
 open Arm64 (USER_VA_LIMIT)
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac SepProp SepPersistent Entails Reaches
+open AtomSep (AbiSpec AbiCallOk Dfrac SepProp SepPersistent Entails Reaches
   ptsTo ptsToUninit regsOwn Reaches_ptsTo_va_bound pers_dup)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (rustNoAllocShimSym rustNoAllocShimSpec rustAllocSym rdlAllocSpec
   rustReallocSym rdlReallocGrowSpec rustDeallocSym)
@@ -163,7 +163,7 @@ theorem chain_new_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ct
         (Entails.trans hctx (chainLoadedCtx_to_spqrChainCodeCtx pl)) deps.ro_cst32 deps.hkdf_ok
         deps.shim_ok deps.alloc_ok deps.realloc_ok deps.memcpy_ok deps.memmove_ok)
     dsimp only [chainNewCallSpec, chainNewSpec]; sym_open_inv as ⟨h0, h1, h2, h3, h4, h5, hs0, hi, hp, hsl⟩
-    exact Carbon.pure_sepConj_intro_left ⟨h0, h1, h2, h3, h4, h5, hs0, hlt, hi, hp, hsl⟩ Entails.rfl
+    exact AtomSep.pure_sepConj_intro_left ⟨h0, h1, h2, h3, h4, h5, hs0, hlt, hi, hp, hsl⟩ Entails.rfl
   · apply AbiCallOk.of_exact_stack; intro _ _
     exact Reaches.mono_pre (by dsimp only [chainNewCallSpec]; sep_frame; exact Entails.rfl) (reaches_false_of_ptsTo_ge60 hlt)
 @[expose] def chainFromVnCallSpec (F : ShaState → List (BitVec 8) → ShaState) (heap : Nat → Nat → SepProp)
@@ -186,7 +186,7 @@ theorem chain_from_vn_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         (Entails.trans hctx (chainLoadedCtx_to_spqrChainCodeCtx pl)) deps.ro_cst32
         deps.hkdf_ok deps.shim_ok deps.alloc_ok deps.realloc_ok deps.memcpy_ok deps.memmove_ok)
     dsimp only [chainFromVnCallSpec, chainFromVnSpec]; sym_open_inv as ⟨h0, h8, hs0, hp, hsl⟩
-    exact Carbon.pure_sepConj_intro_left ⟨h0, h8, hs0, hlt, hp, hsl⟩ Entails.rfl
+    exact AtomSep.pure_sepConj_intro_left ⟨h0, h8, hs0, hlt, hp, hsl⟩ Entails.rfl
   · apply AbiCallOk.of_exact_stack; intro _ _; dsimp only [chainFromVnCallSpec]; sym_open_inv [VersionNegotiationPBOwn]
     exact Reaches.mono_pre (by sep_frame; exact Entails.rfl) (reaches_false_of_byteVec_ge60 hlt)
 theorem chain_from_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -262,7 +262,7 @@ theorem chain_send_key_nopanic_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       (Nat.le_refl _) (fun rb => ?_) (fun _ _ => Entails.rfl)
       (chain_send_key_ok F m selfPtr sretPtr ch epoch pa sa hpl hctx deps)
     dsimp only [chainSendKeyNoPanicSpec, chainSendKeySpec]; sym_open_inv as ⟨h0, h1, h8, hs0, hnoP, hp, hsl⟩
-    refine Carbon.pure_sepConj_intro_left ⟨h0, h1, h8, hs0, fun idx0 link hepoch hlink => ?_, hp, hsl⟩ Entails.rfl
+    refine AtomSep.pure_sepConj_intro_left ⟨h0, h1, h8, hs0, fun idx0 link hepoch hlink => ?_, hp, hsl⟩ Entails.rfl
     cases hnk : link.send.nextKey (spqrHkdfWith F) with
     | ok _ =>
       dsimp only [ChainEpochDirection.nextKey, ChainEpochDirection.nextKeyInternal] at hnk

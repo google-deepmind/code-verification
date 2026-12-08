@@ -11,7 +11,6 @@ module
 
 public import Computational.Proofs.WordRAM.Session.OuterDFSimSuppCCore -- proof-setup: allow-public-import SuppC appears in exported signatures
 public import Computational.Proofs.WordRAM.Session.OuterDFSimDFSOKLift -- proof-setup: allow-public-import liftSessReC appears in exported signatures
-import Computational.Proofs.WordRAM.Compile.GsuppFits
 import Computational.Proofs.WordRAM.Form1.Pqxdh.CanonGsuppTransfer
 
 /-!
@@ -39,15 +38,14 @@ open CryptoGames.LibsignalSession (Crypto PublicKey)
 open CryptoVerification.E2E (Bytes)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
 open MainSecurity (BitCodec)
-open ReductionDsl (Comp Env Expr Iface Ops Sig Ty Var atomicSessionOps atomicSig get_top2Ren
-  liftRen)
+open ReductionDsl (Comp Env Expr Iface Ops Sig Ty atomicSessionOps atomicSig get_top2Ren liftRen)
 open SessionPrim (sessPrimSpec)
 open Computational.Proofs.ReductionDsl.OpQuery (OpQ OpQTbl SampQTbl TEmbed guardQ liftC liftE qFree
   withOpQ)
 open Computational.Proofs.ReductionDsl.OpQuerySess (sessTblL)
 open Computational.Proofs.WordRAM.Compile.GsuppFits (mem_gsupp_bind mem_gsupp_pure)
 open Computational.Proofs.WordRAM.Compile.Interface (AnsPred gsupp wireEval)
-open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn reSampC reSampI)
+open Computational.Proofs.WordRAM.Compile.ReSamp (reSampI)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonGsuppTransfer (gsupp_reSampC_subset)
 open Computational.Proofs.WordRAM.Session.Fig8Compile (dropSamplePtC isSamplePt noSamp ptStbl
   sessBaseIface sessPtIface sessReSampFn withAtomicSmp withBaseSmp)
@@ -98,20 +96,24 @@ theorem gsupp_liftE_sub_suppE {S₀ : Sig} {O : Ops S₀} {ι ι' : Type}
       SuppE tbl e ρ v := by
   intro Γ t e
   induction e with
-  | var x =>
-      intro ρ v hv
-      exact mem_gsupp_pure hv
-  | none =>
-      intro ρ v hv
-      exact mem_gsupp_pure hv
+  | var _ | none => exact fun _ _ hv => mem_gsupp_pure hv
   | pair a b iha ihb =>
       intro ρ v hv
       by_cases hqf : qFree tbl (.pair a b) = true
       · rw [liftE_of_qFree' I E tbl stbl _ hqf] at hv
-        rw [mem_gsupp_pure hv]
-        exact suppE_eval_of_qFree tbl _ ρ hqf
-      · have hqf' : qFree tbl (.pair a b) = false := Bool.eq_false_iff.mpr hqf
-        rw [liftE, guardQ, hqf'] at hv
+        rw [mem_gsupp_pure hv]; exact suppE_eval_of_qFree tbl _ ρ hqf
+      · rw [liftE, guardQ, Bool.eq_false_iff.mpr hqf] at hv
+        simp only [Bool.false_eq_true, ↓reduceIte, wireEval] at hv
+        obtain ⟨va, hva, hv⟩ := mem_gsupp_bind hv
+        obtain ⟨vb, hvb, hv⟩ := mem_gsupp_bind hv
+        rw [wireEval_wk1_eq] at hvb
+        exact ⟨va, vb, iha ρ hva, ihb ρ hvb, mem_gsupp_pure hv⟩
+  | appendL k a b iha ihb =>
+      intro ρ v hv
+      by_cases hqf : qFree tbl (.appendL k a b) = true
+      · rw [liftE_of_qFree' I E tbl stbl _ hqf] at hv
+        rw [mem_gsupp_pure hv]; exact suppE_eval_of_qFree tbl _ ρ hqf
+      · rw [liftE, guardQ, Bool.eq_false_iff.mpr hqf] at hv
         simp only [Bool.false_eq_true, ↓reduceIte, wireEval] at hv
         obtain ⟨va, hva, hv⟩ := mem_gsupp_bind hv
         obtain ⟨vb, hvb, hv⟩ := mem_gsupp_bind hv
@@ -121,10 +123,8 @@ theorem gsupp_liftE_sub_suppE {S₀ : Sig} {O : Ops S₀} {ι ι' : Type}
       intro ρ v hv
       by_cases hqf : qFree tbl (.fst a) = true
       · rw [liftE_of_qFree' I E tbl stbl _ hqf] at hv
-        rw [mem_gsupp_pure hv]
-        exact suppE_eval_of_qFree tbl _ ρ hqf
-      · have hqf' : qFree tbl (.fst a) = false := Bool.eq_false_iff.mpr hqf
-        rw [liftE, guardQ, hqf'] at hv
+        rw [mem_gsupp_pure hv]; exact suppE_eval_of_qFree tbl _ ρ hqf
+      · rw [liftE, guardQ, Bool.eq_false_iff.mpr hqf] at hv
         simp only [Bool.false_eq_true, ↓reduceIte, wireEval] at hv
         obtain ⟨va, hva, hv⟩ := mem_gsupp_bind hv
         exact ⟨va, iha ρ hva, mem_gsupp_pure hv⟩
@@ -132,32 +132,26 @@ theorem gsupp_liftE_sub_suppE {S₀ : Sig} {O : Ops S₀} {ι ι' : Type}
       intro ρ v hv
       by_cases hqf : qFree tbl (.snd a) = true
       · rw [liftE_of_qFree' I E tbl stbl _ hqf] at hv
-        rw [mem_gsupp_pure hv]
-        exact suppE_eval_of_qFree tbl _ ρ hqf
-      · have hqf' : qFree tbl (.snd a) = false := Bool.eq_false_iff.mpr hqf
-        rw [liftE, guardQ, hqf'] at hv
+        rw [mem_gsupp_pure hv]; exact suppE_eval_of_qFree tbl _ ρ hqf
+      · rw [liftE, guardQ, Bool.eq_false_iff.mpr hqf] at hv
         simp only [Bool.false_eq_true, ↓reduceIte, wireEval] at hv
         obtain ⟨va, hva, hv⟩ := mem_gsupp_bind hv
         exact ⟨va, iha ρ hva, mem_gsupp_pure hv⟩
   | @inl _ _ u a iha =>
       intro ρ v hv
-      by_cases hqf : qFree tbl (Expr.inl (u := u) a) = true
+      by_cases hqf : qFree tbl (.inl (u := u) a) = true
       · rw [liftE_of_qFree' I E tbl stbl _ hqf] at hv
-        rw [mem_gsupp_pure hv]
-        exact suppE_eval_of_qFree tbl _ ρ hqf
-      · have hqf' : qFree tbl (Expr.inl (u := u) a) = false := Bool.eq_false_iff.mpr hqf
-        rw [liftE, guardQ, hqf'] at hv
+        rw [mem_gsupp_pure hv]; exact suppE_eval_of_qFree tbl _ ρ hqf
+      · rw [liftE, guardQ, Bool.eq_false_iff.mpr hqf] at hv
         simp only [Bool.false_eq_true, ↓reduceIte, wireEval] at hv
         obtain ⟨va, hva, hv⟩ := mem_gsupp_bind hv
         exact ⟨va, iha ρ hva, mem_gsupp_pure hv⟩
-  | @inr _ t0 _ a iha =>
+  | @inr _ t _ a iha =>
       intro ρ v hv
-      by_cases hqf : qFree tbl (Expr.inr (t := t0) a) = true
+      by_cases hqf : qFree tbl (.inr (t := t) a) = true
       · rw [liftE_of_qFree' I E tbl stbl _ hqf] at hv
-        rw [mem_gsupp_pure hv]
-        exact suppE_eval_of_qFree tbl _ ρ hqf
-      · have hqf' : qFree tbl (Expr.inr (t := t0) a) = false := Bool.eq_false_iff.mpr hqf
-        rw [liftE, guardQ, hqf'] at hv
+        rw [mem_gsupp_pure hv]; exact suppE_eval_of_qFree tbl _ ρ hqf
+      · rw [liftE, guardQ, Bool.eq_false_iff.mpr hqf] at hv
         simp only [Bool.false_eq_true, ↓reduceIte, wireEval] at hv
         obtain ⟨va, hva, hv⟩ := mem_gsupp_bind hv
         exact ⟨va, iha ρ hva, mem_gsupp_pure hv⟩
@@ -165,10 +159,8 @@ theorem gsupp_liftE_sub_suppE {S₀ : Sig} {O : Ops S₀} {ι ι' : Type}
       intro ρ v hv
       by_cases hqf : qFree tbl (.some a) = true
       · rw [liftE_of_qFree' I E tbl stbl _ hqf] at hv
-        rw [mem_gsupp_pure hv]
-        exact suppE_eval_of_qFree tbl _ ρ hqf
-      · have hqf' : qFree tbl (.some a) = false := Bool.eq_false_iff.mpr hqf
-        rw [liftE, guardQ, hqf'] at hv
+        rw [mem_gsupp_pure hv]; exact suppE_eval_of_qFree tbl _ ρ hqf
+      · rw [liftE, guardQ, Bool.eq_false_iff.mpr hqf] at hv
         simp only [Bool.false_eq_true, ↓reduceIte, wireEval] at hv
         obtain ⟨va, hva, hv⟩ := mem_gsupp_bind hv
         exact ⟨va, iha ρ hva, mem_gsupp_pure hv⟩
@@ -176,10 +168,8 @@ theorem gsupp_liftE_sub_suppE {S₀ : Sig} {O : Ops S₀} {ι ι' : Type}
       intro ρ v hv
       by_cases hqf : qFree tbl (.letE a b) = true
       · rw [liftE_of_qFree' I E tbl stbl _ hqf] at hv
-        rw [mem_gsupp_pure hv]
-        exact suppE_eval_of_qFree tbl _ ρ hqf
-      · have hqf' : qFree tbl (.letE a b) = false := Bool.eq_false_iff.mpr hqf
-        rw [liftE, guardQ, hqf'] at hv
+        rw [mem_gsupp_pure hv]; exact suppE_eval_of_qFree tbl _ ρ hqf
+      · rw [liftE, guardQ, Bool.eq_false_iff.mpr hqf] at hv
         simp only [Bool.false_eq_true, ↓reduceIte, wireEval] at hv
         obtain ⟨va, hva, hv⟩ := mem_gsupp_bind hv
         exact ⟨va, iha ρ hva, ihb (.cons va ρ) hv⟩
@@ -187,82 +177,48 @@ theorem gsupp_liftE_sub_suppE {S₀ : Sig} {O : Ops S₀} {ι ι' : Type}
       intro ρ v hv
       by_cases hqf : qFree tbl (.ite c a b) = true
       · rw [liftE_of_qFree' I E tbl stbl _ hqf] at hv
-        rw [mem_gsupp_pure hv]
-        exact suppE_eval_of_qFree tbl _ ρ hqf
-      · have hqf' : qFree tbl (.ite c a b) = false := Bool.eq_false_iff.mpr hqf
-        rw [liftE, guardQ, hqf'] at hv
+        rw [mem_gsupp_pure hv]; exact suppE_eval_of_qFree tbl _ ρ hqf
+      · rw [liftE, guardQ, Bool.eq_false_iff.mpr hqf] at hv
         simp only [Bool.false_eq_true, ↓reduceIte, wireEval] at hv
         obtain ⟨vc, hvc, hv⟩ := mem_gsupp_bind hv
         refine ⟨vc, ihc ρ hvc, ?_⟩
         cases vc
         · simp only [Expr.eval, Env.get, Bool.false_eq_true, ↓reduceIte] at hv ⊢
-          rw [wireEval_wk1_eq] at hv
-          exact ihb ρ hv
+          rw [wireEval_wk1_eq] at hv; exact ihb ρ hv
         · simp only [Expr.eval, Env.get, ↓reduceIte] at hv ⊢
-          rw [wireEval_wk1_eq] at hv
-          exact iha ρ hv
+          rw [wireEval_wk1_eq] at hv; exact iha ρ hv
   | caseOpt e n s ihe ihn ihs =>
       intro ρ v hv
       by_cases hqf : qFree tbl (.caseOpt e n s) = true
       · rw [liftE_of_qFree' I E tbl stbl _ hqf] at hv
-        rw [mem_gsupp_pure hv]
-        exact suppE_eval_of_qFree tbl _ ρ hqf
-      · have hqf' : qFree tbl (.caseOpt e n s) = false := Bool.eq_false_iff.mpr hqf
-        rw [liftE, guardQ, hqf'] at hv
+        rw [mem_gsupp_pure hv]; exact suppE_eval_of_qFree tbl _ ρ hqf
+      · rw [liftE, guardQ, Bool.eq_false_iff.mpr hqf] at hv
         simp only [Bool.false_eq_true, ↓reduceIte, wireEval] at hv
         obtain ⟨ve, hve, hv⟩ := mem_gsupp_bind hv
         refine ⟨ve, ihe ρ hve, ?_⟩
         cases ve with
-        | none =>
-            simp only [Expr.eval, Env.get] at hv
-            rw [wireEval_wk1_eq] at hv
-            exact ihn ρ hv
-        | some x =>
-            simp only [Expr.eval, Env.get] at hv
-            rw [wireEval_rn1_eq] at hv
-            exact ihs (.cons x ρ) hv
+        | none => simp only [Expr.eval, Env.get] at hv; rw [wireEval_wk1_eq] at hv; exact ihn ρ hv
+        | some x => simp only [Expr.eval, Env.get] at hv; rw [wireEval_rn1_eq] at hv; exact ihs (.cons x ρ) hv
   | caseSum e l r ihe ihl ihr =>
       intro ρ v hv
       by_cases hqf : qFree tbl (.caseSum e l r) = true
       · rw [liftE_of_qFree' I E tbl stbl _ hqf] at hv
-        rw [mem_gsupp_pure hv]
-        exact suppE_eval_of_qFree tbl _ ρ hqf
-      · have hqf' : qFree tbl (.caseSum e l r) = false := Bool.eq_false_iff.mpr hqf
-        rw [liftE, guardQ, hqf'] at hv
+        rw [mem_gsupp_pure hv]; exact suppE_eval_of_qFree tbl _ ρ hqf
+      · rw [liftE, guardQ, Bool.eq_false_iff.mpr hqf] at hv
         simp only [Bool.false_eq_true, ↓reduceIte, wireEval] at hv
         obtain ⟨ve, hve, hv⟩ := mem_gsupp_bind hv
         refine ⟨ve, ihe ρ hve, ?_⟩
         cases ve with
-        | inl x =>
-            simp only [Expr.eval, Env.get] at hv
-            rw [wireEval_rn1_eq] at hv
-            exact ihl (.cons x ρ) hv
-        | inr y =>
-            simp only [Expr.eval, Env.get] at hv
-            rw [wireEval_rn1_eq] at hv
-            exact ihr (.cons y ρ) hv
-  | appendL K a b iha ihb =>
-      intro ρ v hv
-      by_cases hqf : qFree tbl (.appendL K a b) = true
-      · rw [liftE_of_qFree' I E tbl stbl _ hqf] at hv
-        rw [mem_gsupp_pure hv]
-        exact suppE_eval_of_qFree tbl _ ρ hqf
-      · have hqf' : qFree tbl (.appendL K a b) = false := Bool.eq_false_iff.mpr hqf
-        rw [liftE, guardQ, hqf'] at hv
-        simp only [Bool.false_eq_true, ↓reduceIte, wireEval] at hv
-        obtain ⟨va, hva, hv⟩ := mem_gsupp_bind hv
-        obtain ⟨vb, hvb, hv⟩ := mem_gsupp_bind hv
-        rw [wireEval_wk1_eq] at hvb
-        exact ⟨va, vb, iha ρ hva, ihb ρ hvb, mem_gsupp_pure hv⟩
+        | inl x => simp only [Expr.eval, Env.get] at hv; rw [wireEval_rn1_eq] at hv; exact ihl (.cons x ρ) hv
+        | inr y => simp only [Expr.eval, Env.get] at hv; rw [wireEval_rn1_eq] at hv; exact ihr (.cons y ρ) hv
   | op o a _ =>
       intro ρ v hv
       by_cases hqf : qFree tbl (.op o a) = true
       · rw [liftE_of_qFree' I E tbl stbl _ hqf] at hv
         simp only [SuppE, hqf, ↓reduceIte]
         exact mem_gsupp_pure hv
-      · have hqf' : qFree tbl (.op o a) = false := Bool.eq_false_iff.mpr hqf
-        dsimp only [SuppE, OpPostVal]
-        rw [hqf']
+      · dsimp only [SuppE, OpPostVal]
+        rw [Bool.eq_false_iff.mpr hqf]
         simp only [Bool.false_eq_true, ↓reduceIte]
         by_cases ho : (tbl o).isSome = true
         · rw [liftE] at hv
@@ -270,14 +226,12 @@ theorem gsupp_liftE_sub_suppE {S₀ : Sig} {O : Ops S₀} {ι ι' : Type}
           dsimp only [wireEval, withOpQ, OpQ.postE] at hv
           obtain ⟨va, -, hv⟩ := mem_gsupp_bind hv
           obtain ⟨r, -, hv⟩ := mem_gsupp_bind hv
-          have hvEq := mem_gsupp_pure hv
-          exact ⟨va, r, hvEq.trans (Expr.renameM_eval ((tbl o).get ho).post (get_top2Ren r va ρ))⟩
+          exact ⟨va, r, (mem_gsupp_pure hv).trans (Expr.renameM_eval ((tbl o).get ho).post (get_top2Ren r va ρ))⟩
         · simp [ho]
   | unit | bool _ | nat _ | nil | add _ _ | sub _ _ | mulK _ _ | divK _ _ | modK _ _ | lt _ _
   | eqN _ _ | not _ | and _ _ | cons _ _ | len _ | take _ _ | findB _ _ _ | anyB _ _ _
   | mapB _ _ _ | foldrB _ _ _ _ | tconst _ | tget _ _ | tset _ _ _ =>
-      intro ρ v hv
-      exact gsupp_liftE_catchall I E tbl stbl A₀ _ ρ rfl hv
+      exact fun ρ _ hv => gsupp_liftE_catchall I E tbl stbl A₀ _ ρ rfl hv
 
 /-- **Computation engine**: the guarded support of a lifted computation lies in `SuppC`. -/
 theorem gsupp_liftC_sub_suppC {S₀ : Sig} {O : Ops S₀} {ι ι' : Type}
@@ -287,8 +241,7 @@ theorem gsupp_liftC_sub_suppC {S₀ : Sig} {O : Ops S₀} {ι ι' : Type}
     ∀ {Γ : List (Ty S₀)} {t : Ty S₀} (c : Comp O I Γ t) (ρ : Env Γ) {v : t.denote},
       v ∈ gsupp (withOpQ I E tbl stbl) A₀ (wireEval (liftC I E tbl stbl c) ρ) →
       SuppC tbl c ρ v
-  | _, _, .ret e, ρ, _, hv =>
-      gsupp_liftE_sub_suppE I E tbl stbl A₀ e ρ hv
+  | _, _, .ret e, ρ, _, hv => gsupp_liftE_sub_suppE I E tbl stbl A₀ e ρ hv
   | _, _, .bind c k, ρ, _, hv => by
       dsimp only [liftC, wireEval] at hv
       obtain ⟨vc, hvc, hv⟩ := mem_gsupp_bind hv
@@ -303,18 +256,15 @@ theorem gsupp_liftC_sub_suppC {S₀ : Sig} {O : Ops S₀} {ι ι' : Type}
         split_ifs at hv ⊢ <;>
           [exact gsupp_liftC_sub_suppC I E tbl stbl A₀ c ρ hv;
            exact gsupp_liftC_sub_suppC I E tbl stbl A₀ d ρ hv]
-      · have hqf' : qFree tbl b = false := Bool.eq_false_iff.mpr hqf
-        rw [hqf'] at hv
+      · rw [Bool.eq_false_iff.mpr hqf] at hv
         simp only [Bool.false_eq_true, ↓reduceIte, wireEval] at hv
         obtain ⟨vb, hvb, hv⟩ := mem_gsupp_bind hv
         refine ⟨vb, gsupp_liftE_sub_suppE I E tbl stbl A₀ b ρ hvb, ?_⟩
         cases vb
         · simp only [Expr.eval, Env.get, Bool.false_eq_true, ↓reduceIte] at hv ⊢
-          rw [wireEval_wk1_eq] at hv
-          exact gsupp_liftC_sub_suppC I E tbl stbl A₀ d ρ hv
+          rw [wireEval_wk1_eq] at hv; exact gsupp_liftC_sub_suppC I E tbl stbl A₀ d ρ hv
         · simp only [Expr.eval, Env.get, ↓reduceIte] at hv ⊢
-          rw [wireEval_wk1_eq] at hv
-          exact gsupp_liftC_sub_suppC I E tbl stbl A₀ c ρ hv
+          rw [wireEval_wk1_eq] at hv; exact gsupp_liftC_sub_suppC I E tbl stbl A₀ c ρ hv
   | _, _, .caseOpt e n s, ρ, _, hv => by
       dsimp only [liftC] at hv
       by_cases hqf : qFree tbl e = true
@@ -322,26 +272,15 @@ theorem gsupp_liftC_sub_suppC {S₀ : Sig} {O : Ops S₀} {ι ι' : Type}
         simp only [↓reduceIte, wireEval] at hv
         refine ⟨e.eval ρ, suppE_eval_of_qFree tbl e ρ hqf, ?_⟩
         cases hOpt : e.eval ρ with
-        | none =>
-            rw [hOpt] at hv
-            exact gsupp_liftC_sub_suppC I E tbl stbl A₀ n ρ hv
-        | some x =>
-            rw [hOpt] at hv
-            exact gsupp_liftC_sub_suppC I E tbl stbl A₀ s (.cons x ρ) hv
-      · have hqf' : qFree tbl e = false := Bool.eq_false_iff.mpr hqf
-        rw [hqf'] at hv
+        | none => rw [hOpt] at hv; exact gsupp_liftC_sub_suppC I E tbl stbl A₀ n ρ hv
+        | some x => rw [hOpt] at hv; exact gsupp_liftC_sub_suppC I E tbl stbl A₀ s (.cons x ρ) hv
+      · rw [Bool.eq_false_iff.mpr hqf] at hv
         simp only [Bool.false_eq_true, ↓reduceIte, wireEval] at hv
         obtain ⟨ve, hve, hv⟩ := mem_gsupp_bind hv
         refine ⟨ve, gsupp_liftE_sub_suppE I E tbl stbl A₀ e ρ hve, ?_⟩
         cases ve with
-        | none =>
-            simp only [Expr.eval, Env.get] at hv
-            rw [wireEval_wk1_eq] at hv
-            exact gsupp_liftC_sub_suppC I E tbl stbl A₀ n ρ hv
-        | some x =>
-            simp only [Expr.eval, Env.get] at hv
-            rw [wireEval_rn1_eq] at hv
-            exact gsupp_liftC_sub_suppC I E tbl stbl A₀ s (.cons x ρ) hv
+        | none => simp only [Expr.eval, Env.get] at hv; rw [wireEval_wk1_eq] at hv; exact gsupp_liftC_sub_suppC I E tbl stbl A₀ n ρ hv
+        | some x => simp only [Expr.eval, Env.get] at hv; rw [wireEval_rn1_eq] at hv; exact gsupp_liftC_sub_suppC I E tbl stbl A₀ s (.cons x ρ) hv
   | _, _, .caseSum e l r, ρ, _, hv => by
       dsimp only [liftC] at hv
       by_cases hqf : qFree tbl e = true
@@ -349,26 +288,15 @@ theorem gsupp_liftC_sub_suppC {S₀ : Sig} {O : Ops S₀} {ι ι' : Type}
         simp only [↓reduceIte, wireEval] at hv
         refine ⟨e.eval ρ, suppE_eval_of_qFree tbl e ρ hqf, ?_⟩
         cases hSum : e.eval ρ with
-        | inl x =>
-            rw [hSum] at hv
-            exact gsupp_liftC_sub_suppC I E tbl stbl A₀ l (.cons x ρ) hv
-        | inr y =>
-            rw [hSum] at hv
-            exact gsupp_liftC_sub_suppC I E tbl stbl A₀ r (.cons y ρ) hv
-      · have hqf' : qFree tbl e = false := Bool.eq_false_iff.mpr hqf
-        rw [hqf'] at hv
+        | inl x => rw [hSum] at hv; exact gsupp_liftC_sub_suppC I E tbl stbl A₀ l (.cons x ρ) hv
+        | inr y => rw [hSum] at hv; exact gsupp_liftC_sub_suppC I E tbl stbl A₀ r (.cons y ρ) hv
+      · rw [Bool.eq_false_iff.mpr hqf] at hv
         simp only [Bool.false_eq_true, ↓reduceIte, wireEval] at hv
         obtain ⟨ve, hve, hv⟩ := mem_gsupp_bind hv
         refine ⟨ve, gsupp_liftE_sub_suppE I E tbl stbl A₀ e ρ hve, ?_⟩
         cases ve with
-        | inl x =>
-            simp only [Expr.eval, Env.get] at hv
-            rw [wireEval_rn1_eq] at hv
-            exact gsupp_liftC_sub_suppC I E tbl stbl A₀ l (.cons x ρ) hv
-        | inr y =>
-            simp only [Expr.eval, Env.get] at hv
-            rw [wireEval_rn1_eq] at hv
-            exact gsupp_liftC_sub_suppC I E tbl stbl A₀ r (.cons y ρ) hv
+        | inl x => simp only [Expr.eval, Env.get] at hv; rw [wireEval_rn1_eq] at hv; exact gsupp_liftC_sub_suppC I E tbl stbl A₀ l (.cons x ρ) hv
+        | inr y => simp only [Expr.eval, Env.get] at hv; rw [wireEval_rn1_eq] at hv; exact gsupp_liftC_sub_suppC I E tbl stbl A₀ r (.cons y ρ) hv
   | _, _, .sample _ _, _, _, _ | _, _, .query _ _, _, _, _ | _, _, .iter _ _ _, _, _, _
   | _, _, .findM _ _ _, _, _, _ | _, _, .anyM _ _ _, _, _, _ | _, _, .mapM _ _ _, _, _, _
   | _, _, .consumeFirstM _ _ _ _, _, _, _ | _, _, .foldM _ _ _ _, _, _, _ => trivial
@@ -385,20 +313,11 @@ theorem wireEval_dropSamplePtC {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
     wireEval (dropSamplePtC c h) ρ = wireEval c ρ := by
   induction c with
   | ret _ | query _ _ => rfl
-  | sample s _ =>
-    rcases s with _ | _ | (_ | _ | _ | _)
-    · rfl
-    · rfl
-    · rfl
-    · rfl
-    · rfl
-    · exact nomatch h
+  | sample s _ => rcases s with _ | _ | (_ | _ | _ | _) <;> first | rfl | exact nomatch h
   | bind _ _ ihc ihk =>
     simp only [dropSamplePtC, wireEval, ihc _ ρ]
     exact bind_congr fun x => ihk _ (.cons x ρ)
-  | ite _ _ _ ihc ihd =>
-    simp only [dropSamplePtC, wireEval, ihc _ ρ, ihd _ ρ]
-    rfl
+  | ite _ _ _ ihc ihd => simp only [dropSamplePtC, wireEval, ihc _ ρ, ihd _ ρ]; rfl
   | caseOpt e _ _ ihn ihs =>
     simp only [dropSamplePtC, wireEval]
     cases e.eval ρ with
@@ -409,30 +328,12 @@ theorem wireEval_dropSamplePtC {ℓ : ℕ} {Pt : Type} [SampleableType Pt]
     cases e.eval ρ with
     | inl x => exact ihl _ (.cons x ρ)
     | inr y => exact ihr _ (.cons y ρ)
-  | iter _ _ _ ih =>
-    have hb := funext fun a => ih h (.cons a ρ)
-    simp only [dropSamplePtC, wireEval, hb]
-    rfl
-  | findM _ _ _ ih =>
-    have hp := funext fun x => ih h (.cons x ρ)
-    simp only [dropSamplePtC, wireEval, hp]
-    rfl
-  | anyM _ _ _ ih =>
-    have hp := funext fun x => ih h (.cons x ρ)
-    simp only [dropSamplePtC, wireEval, hp]
-    rfl
-  | mapM _ _ _ ih =>
-    have hf := funext fun x => ih h (.cons x ρ)
-    simp only [dropSamplePtC, wireEval, hf]
-    rfl
-  | consumeFirstM _ _ _ _ ih =>
-    have hp := funext fun x => ih h (.cons x ρ)
-    simp only [dropSamplePtC, wireEval, hp]
-    rfl
+  | iter _ _ _ ih | findM _ _ _ ih | anyM _ _ _ ih | mapM _ _ _ ih | consumeFirstM _ _ _ _ ih =>
+    have hb := funext fun x => ih h (.cons x ρ)
+    simp only [dropSamplePtC, wireEval, hb]; rfl
   | foldM _ _ _ _ ih =>
     have hf := funext fun x => funext fun acc => ih h (.cons x (.cons acc ρ))
-    simp only [dropSamplePtC, wireEval, hf]
-    rfl
+    simp only [dropSamplePtC, wireEval, hf]; rfl
 
 /-- `gsupp` ignores the sampler table. -/
 theorem gsupp_withBaseSmp {ℓ : ℕ} {Pt : Type} {ι : Type} {T : OracleSpec ι}
@@ -440,11 +341,8 @@ theorem gsupp_withBaseSmp {ℓ : ℕ} {Pt : Type} {ι : Type} {T : OracleSpec ι
     (oa : OracleComp (unifSpec + Computational.Proofs.WordRAM.Compile.Interface.wireSpec J) α) :
     gsupp (withBaseSmp J) A oa = gsupp J A oa := by
   have hg : Computational.Proofs.WordRAM.Compile.Interface.ansGuard (withBaseSmp J) A =
-      Computational.Proofs.WordRAM.Compile.Interface.ansGuard J A := by
-    funext q
-    rcases q with u | ⟨g, x⟩
-    · rfl
-    · rfl
+      Computational.Proofs.WordRAM.Compile.Interface.ansGuard J A :=
+    funext fun q => by rcases q with u | ⟨g, x⟩ <;> rfl
   unfold gsupp
   rw [hg]
   rfl
@@ -462,12 +360,11 @@ theorem sessReSampFn_support_sub' {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Decidab
   rcases s with _ | _ | (_ | _ | _)
   · exact fun _ hv => hv
   · exact fun _ hv => hv
-  · intro v _; simp [sessBaseIface, withBaseSmp, ReductionDsl.atomicBaseSamplers,
-      ReductionDsl.unifSamplers, ReductionDsl.AtomicBaseUnif.sort]; exact Set.mem_univ _
-  · intro v _; simp [sessBaseIface, withBaseSmp, ReductionDsl.atomicBaseSamplers,
-      ReductionDsl.unifSamplers, ReductionDsl.AtomicBaseUnif.sort]; exact Set.mem_univ _
-  · intro v _; simp [sessBaseIface, withBaseSmp, ReductionDsl.atomicBaseSamplers,
-      ReductionDsl.unifSamplers, ReductionDsl.AtomicBaseUnif.sort]; exact Set.mem_univ _
+  all_goals
+    intro v _
+    simp [sessBaseIface, withBaseSmp, ReductionDsl.atomicBaseSamplers, ReductionDsl.unifSamplers,
+      ReductionDsl.AtomicBaseUnif.sort]
+    exact Set.mem_univ _
 
 /-- **Bridge**: the guarded support of `liftSessReC … c` lies in `SuppC sessTblL c`. -/
 theorem gsupp_liftSessReC_sub_suppC {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]

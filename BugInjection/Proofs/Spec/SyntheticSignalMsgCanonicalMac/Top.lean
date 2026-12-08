@@ -81,7 +81,7 @@ theorem spec_half_real :
   intro (iw : cliCompShape.Interp) (r : ProtocolSetup) hfits
   have hwf : ProtocolSetupWF r := hfits.1.1.1
   have hc := hfits.1.2.1
-  have halign := hfits.2.2.2
+  have hReal := hfits.1.2.2
   refine ⟨hwf, fun (S : OpaqueSymbolSemantics) (hSpqr : RealSpqrMatch S) hdisj => ?_⟩
   change (∃ g ss vis, Explains iw.1 r S g ss vis SignalMsgCanonicalMacCli.trace) ∨
     CollisionAfterExplainedPrefix iw.1 r S SignalMsgCanonicalMacCli.trace at hdisj
@@ -93,13 +93,13 @@ theorem spec_half_real :
     apply not_collision_step_irrelevant rfl
     dsimp only [List.nil_append]
     apply not_collision_step_run (fun _ _ _ hex =>
-      not_nextEventCollides_ev1_real hc halign hwf hex)
+      not_nextEventCollides_ev1_real hc hReal hwf hex)
     dsimp only [List.cons_append, List.nil_append]
     apply not_collision_step_run (fun _ _ _ hex =>
       not_nextEventCollides_ev2_real ⟨hfits.1, hfits.2.1, hfits.2.2.1⟩ hSpqr hex)
     dsimp only [List.cons_append, List.nil_append]
     apply not_collision_step_run (fun _ _ _ hex =>
-      not_nextEventCollides_ev3_real hc halign hwf hex)
+      not_nextEventCollides_ev3_real hc hReal hwf hex)
     dsimp only [List.cons_append, List.nil_append]
     apply not_collision_step_run (fun _ _ _ hex =>
       not_nextEventCollides_ev4_real ⟨hfits.1, hfits.2.1, hfits.2.2.1⟩ hSpqr hex)

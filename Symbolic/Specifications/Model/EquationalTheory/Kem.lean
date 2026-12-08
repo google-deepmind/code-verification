@@ -17,6 +17,8 @@ import DY.Meta.CombineMacro
 /-!
 # Post-Quantum KEM Equational Theory
 
+**Trusted: definitions used by the statement.**
+
 DyLean term algebra and attacker deduction rules for Kyber-1024 / ML-KEM-1024. `SharedSecret`
 binds the target public key `pk` alongside `entropy`, `kemDecap` returns `none` on mismatch, and
 `kemRejKey` models Kyber-1024 round-3 secret-keyed implicit rejection.
@@ -24,6 +26,7 @@ binds the target public key `pk` alongside `entropy`, `kemDecap` returns `none` 
 
 namespace DY.PQKem
 
+/-- Typeclass for symbolic post-quantum KEM operations (`kemPk`, `kemEncap`, `kemDecap`, `kemRejKey`). -/
 public
 class CanPQKem.{u} (Bytes: Type u) where
   kemPk: (sk: Bytes) → Bytes
@@ -42,6 +45,7 @@ public structure SubF (Bytes: Type) where
 
 public instance: ALaCarte.FunctorSizeOf SubF := .unary SubF.sk
 public instance: SubBytesFunctor SubF := .unary SubF.sk SubF.mk
+/-- Constant 1568-byte length of a `Pk.SubF` public key term. -/
 @[expose] public def SubF.length [BytesFunctor]: Bytes.PartialLength SubF := fun _ _ => 1568
 
 end Pk
@@ -55,6 +59,7 @@ public structure SubF (Bytes: Type) where
 
 public instance: ALaCarte.FunctorSizeOf SubF := .binary SubF.pk SubF.entropy
 public instance: SubBytesFunctor SubF := .binary SubF.pk SubF.entropy SubF.mk
+/-- Constant 1568-byte length of an `Encap.SubF` ciphertext term. -/
 @[expose] public def SubF.length [BytesFunctor]: Bytes.PartialLength SubF := fun _ _ => 1568
 
 end Encap
@@ -68,6 +73,7 @@ public structure SubF (Bytes: Type) where
 
 public instance: ALaCarte.FunctorSizeOf SubF := .binary SubF.pk SubF.entropy
 public instance: SubBytesFunctor SubF := .binary SubF.pk SubF.entropy SubF.mk
+/-- Constant 32-byte length of a `SharedSecret.SubF` term. -/
 @[expose] public def SubF.length [BytesFunctor]: Bytes.PartialLength SubF := fun _ _ => 32
 
 end SharedSecret
@@ -100,6 +106,7 @@ public instance: ALaCarte.RepresentableDecidableEq SubF where
 public instance: ALaCarte.RepresentableOrd SubF where
 public instance: SubBytesFunctor SubF where
 
+/-- Constant 32-byte length of a `RejKey.SubF` implicit-rejection key term. -/
 @[expose] public
 def SubF.length [BytesFunctor]: Bytes.PartialLength SubF :=
   fun _ _ => 32
@@ -114,9 +121,13 @@ end RejKey
 
 variable [BytesFunctor] [BytesFunctor.Has SubF]
 
+/-- Packs a `Pk.SubF` constructor into `Bytes`. -/
 public abbrev Pk.SubF.pack (x: Pk.SubF Bytes) := BytesView.pack x
+/-- Packs an `Encap.SubF` constructor into `Bytes`. -/
 public abbrev Encap.SubF.pack (x: Encap.SubF Bytes) := BytesView.pack x
+/-- Packs a `SharedSecret.SubF` constructor into `Bytes`. -/
 public abbrev SharedSecret.SubF.pack (x: SharedSecret.SubF Bytes) := BytesView.pack x
+/-- Packs a `RejKey.SubF` constructor into `Bytes`. -/
 public abbrev RejKey.SubF.pack (x: RejKey.SubF Bytes) := BytesView.pack x
 
 public
@@ -144,22 +155,27 @@ def invertKemPublicKey (pk: Bytes): Err Bytes :=
   | some { sk } => some sk
   | none => none
 
+/-- Attacker deduction rule: derive `kemPk sk` from known `sk`. -/
 @[expose] public
 def kemPk.attackerKnowledge: SubAttackerKnowledge SubF where
   pred p out := ∃ sk, out = kemPk sk ∧ p sk
 
+/-- Attacker deduction rule: derive the ciphertext of `kemEncap pk entropy` from known `pk` and `entropy`. -/
 @[expose] public
 def kemEncapCipher.attackerKnowledge: SubAttackerKnowledge SubF where
   pred p out := ∃ pk entropy rhs, (out, rhs) = kemEncap pk entropy ∧ p pk ∧ p entropy
 
+/-- Attacker deduction rule: derive the shared secret of `kemEncap pk entropy` from known `pk` and `entropy`. -/
 @[expose] public
 def kemEncapSS.attackerKnowledge: SubAttackerKnowledge SubF where
   pred p out := ∃ pk entropy lhs, (lhs, out) = kemEncap pk entropy ∧ p pk ∧ p entropy
 
+/-- Attacker deduction rule: decapsulate `cipher` using known `sk`. -/
 @[expose] public
 def kemDecap.attackerKnowledge: SubAttackerKnowledge SubF where
   pred p out := ∃ sk cipher, some out = kemDecap sk cipher ∧ p sk ∧ p cipher
 
+/-- Attacker deduction rule: derive the implicit-rejection key `kemRejKey sk cipher` from known `sk` and `cipher`. -/
 @[expose] public
 def kemRejKey.attackerKnowledge: SubAttackerKnowledge SubF where
   pred p out := ∃ sk cipher, out = kemRejKey sk cipher ∧ p sk ∧ p cipher

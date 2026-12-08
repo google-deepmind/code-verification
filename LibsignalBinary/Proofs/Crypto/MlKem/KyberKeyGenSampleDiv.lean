@@ -42,7 +42,7 @@ Establishes `SampleNttStuckPostKeygen pl (pl.symAddr kyberKeyGenSym)` whenever
 - Steps header setup + Round-3 `SHA3-512(d)` (`KyberKeyGenSamplePrologue`), terminating prefix
   columns `0 .. i₀ - 1` (`step_kg_col_term` + `step_kg_col_hdr_cont`), and column `i₀`'s initial
   `SampleNTT` pass (`step_kg_col_init3`) into the extra-block refill header `+0x240c`.
-- Closes `Carbon.ExecAt.stop_diverge_loop` oscillating `+0x240c ↔ +0x2458` (`kg_sample_keccak3_ok`'s
+- Closes `AtomSep.ExecAt.stop_diverge_loop` oscillating `+0x240c ↔ +0x2458` (`kg_sample_keccak3_ok`'s
   two-point `refill_split`) when `¬ RowTerminates rho i₀`, and absorbs `R` via
   `sampleNttStuckPostKeygen_absorb`.
 -/
@@ -54,13 +54,13 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberKeyGenSampleDiv
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac Entails ExecAt MachineRegs Reaches SepPersistent SepProp StackBelow
   emp pers_dup ptsTo ptsToUninit ptsToUninit_add pure_sepConj_intro_left regsOwn
   sepConj_assoc sepConj_mono_left sepConj_mono_right sepExists_intro
   stackBelow_shrink step_atom_jump26 stopAllowed
 )
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
 open CryptoGames.SHA3 (sha3_512List)
 open CryptoGames.MLKEM (Kyber1024KeyGenTerminates)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs (sha3_512List_length)
@@ -176,7 +176,7 @@ private theorem step_keygen_prologue_alloc {onExit : ProcessOutcome → Prop}
     exact ptsToUninit_eq_uninitSlots (rb0.sp - 160#64) 0 16 10 (by decide)
   sep_rw [hcs_split]
   dsimp only [uninitSlots]
-  simp only [Nat.zero_add, Nat.reduceAdd, BitVec.add_zero, Carbon.sepConj_emp]
+  simp only [Nat.zero_add, Nat.reduceAdd, BitVec.add_zero, AtomSep.sepConj_emp]
   sym_steps 11
   change Reaches onExit (pl.atomAddr kyberKeyGenNeonAtom.id + 0x2c#64) _ _
   refine Reaches.mono_pre
@@ -314,7 +314,7 @@ private theorem kyber1024_keygen_execAt_of_loop {onExit : ProcessOutcome → Pro
       (KyberKeyGenLoadedCtx pl ∗ regsOwn rb ∗ StackBelow rb.sp stackNeed ∗
         ptsToUninit rb.x8 4736 ∗ ptsTo rb.x0 dqSeed seed.toList)) ⊢
       ExecAt onExit (pl.symAddr kyberKeyGenSym) := by
-  refine Carbon.ExecAt.stop_diverge_loop
+  refine AtomSep.ExecAt.stop_diverge_loop
     (pc_hdr := pc_hdr) (pc_mid := fun _ => pc_mid)
     (Inv := Inv) (Mid := fun r => LoopMid pc_mid pc_hdr (Inv (r + 1)))
     (rb := rb) (ptr := rb.x0) (dq := dqSeed) (bs := seed.toList)

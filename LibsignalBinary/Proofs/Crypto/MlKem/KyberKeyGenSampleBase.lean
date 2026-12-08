@@ -57,12 +57,12 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberKeyGenSampleBase
 
 open Arm64 (leBytes64 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac Entails SepProp MachineRegs StackBelow Reaches regsOwn ptsTo ptsToUninit
   ptsToUninit_add ptsTo_uninit_of_full sepConj_mono_left sepConj_mono_right
   bupd_frame_l bupd_frame_r bupd_mono bupd_trans
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.SHA3 (sha3_512List)
 open CryptoGames.MLKEM (
   Poly Poly16 zeroPoly Shake128SeedTerminates Shake128MatrixTerminates
@@ -297,7 +297,7 @@ private theorem bupd_sep_pair {P1 P2 Q1 Q2 : SepProp}
   have hc := Entails.trans ha (bupd_mono hb)
   rwa [bupd_trans] at hc
 
-private theorem bupd_refl_sep (P : SepProp) : P ⊢ |==> P := Carbon.bupd_intro P
+private theorem bupd_refl_sep (P : SepProp) : P ⊢ |==> P := AtomSep.bupd_intro P
 
 /-- Demotes all loop-invariant spills in `kgRowConsts sp rho` to `ptsToUninit (sp + 0x0040#64) 0x00d0`. -/
 theorem kgRowConsts_to_uninit (sp : BitVec 64) (rho : List (BitVec 8)) :

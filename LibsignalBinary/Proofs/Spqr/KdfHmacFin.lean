@@ -35,12 +35,12 @@ namespace LibsignalBinary.Proofs.Spqr.KdfHmacFin
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails
   ptsTo ptsToUninit Reaches
   pure_sepConj_elim_left pure_sepConj_intro_left sepExists_elim sepExists_intro
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded rebindPlSym codeAtomLoaded_rebindSym)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded rebindPlSym codeAtomLoaded_rebindSym)
 open VerifiedLibraries.MuslRust (memsetSpec memsetUninitSpec)
 open CryptoGames.HMAC (ShaState sha256IV chunks64 hmacWith)
 open LibsignalBinary.Proofs.Spqr.Defs (extMemsetSym extSha256CompressSym reaches_pull_pure_4)
@@ -74,8 +74,8 @@ theorem ofNat8_zeroExtend64_of_le {n : Nat} (h : n ≤ 63) :
 
 theorem copy32_exact {bs : List (BitVec 8)} (h : bs.length = 32) :
     leBytes128 (word128OfBytesLE bs 0) ++ leBytes128 (word128OfBytesLE bs 16) = bs := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-    Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero,
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+    AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero,
     List.take_of_length_le (by simp [h] : (bs.drop 16).length ≤ 16), List.take_append_drop]
 
 theorem ubfm_ite_dec {α : Sort _} (a b : α) :
@@ -99,15 +99,7 @@ writes 32-byte `hmacWith F key (processed ++ pending)` to `outPtr`. -/
   post := fun _ _ =>
     shaInv ∗ ptsTo outPtr .full (hmacWith F key (processed ++ pending)) ∗ ptsToUninit hmacPtr 144
 
-theorem hmacFinalizeFixedSpec_frameX16 (F : ShaState → List (BitVec 8) → ShaState)
-    (shaInv : SepProp) (outPtr hmacPtr : BitVec 64) (key processed pending : List (BitVec 8)) (csn : Nat) :
-    (hmacFinalizeFixedSpec F shaInv outPtr hmacPtr key processed pending csn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem hmacFinalizeFixedSpec_frameX30 (F : ShaState → List (BitVec 8) → ShaState)
-    (shaInv : SepProp) (outPtr hmacPtr : BitVec 64) (key processed pending : List (BitVec 8)) (csn : Nat) :
-    (hmacFinalizeFixedSpec F shaInv outPtr hmacPtr key processed pending csn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames hmacFinalizeFixedSpec
 
 private theorem spqr_to_proto_hmacOwn (F : ShaState → List (BitVec 8) → ShaState)
     (hmacPtr : BitVec 64) (key processed pending : List (BitVec 8))
@@ -165,7 +157,7 @@ private theorem memset_spec_to_proto {onExit : ProcessOutcome → Prop} {pc : Bi
   apply AbiCallOk.of_exact_stack; intro rb hsp
   dsimp only [memsetUninitSpec]
   refine reaches_pull_pure_4 fun hnw => ?_
-  refine Reaches.mono_pre (P' := ptsToUninit rb.x0 rb.x2.toNat ∗ (ctx ∗ Carbon.regsOwn rb ∗ Carbon.StackBelow rb.sp 0)) (by sep_perm) ?_
+  refine Reaches.mono_pre (P' := ptsToUninit rb.x0 rb.x2.toNat ∗ (ctx ∗ AtomSep.regsOwn rb ∗ AtomSep.StackBelow rb.sp 0)) (by sep_perm) ?_
   refine reaches_materialize_uninit fun oldBs hlen => ?_
   refine Reaches.mono_pre ?_ (hmemset oldBs rb 0 hsp (Nat.le_refl _))
   dsimp only [memsetSpec]
@@ -201,7 +193,7 @@ theorem hmac_finalize_fixed_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     (by simp [pl', hven_c2]) (by simp [pl', hven_c3])
     (sha256_spec_to_proto F shaInv compressStackNeed hcomp)
     (memset_spec_to_proto hmemset)
-  rw [Carbon.ObjLink.rebindPlSym_atomAddr_self] at hgen
+  rw [AtomSep.ObjLink.rebindPlSym_atomAddr_self] at hgen
   apply AbiCallOk.of_exact_stack; intro rb hsp
   refine Reaches.conseq ?_ (fun pc' => ?_) (hgen rb (144 + compressStackNeed) hsp (Nat.le_refl _))
   · dsimp only [hmacFinalizeFixedSpec, Protocol.CryptoHmacInit.hmacFinalizeFixedSpecGen]

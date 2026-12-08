@@ -26,7 +26,7 @@ public section
 namespace LibsignalBinary.Proofs.Spqr.TopApiV1Helpers
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp Dfrac Qp Entails
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit
   ptsTo_append ptsToUninit_add ptsTo_uninit_of_full ptsTo_split_own ptsTo_agree
@@ -35,7 +35,7 @@ open Carbon (
   pure_sepConj_intro_left pure_sepConj_elim_left
   bupd_mono bupd_frame_l bupd_frame_r bupd_trans
 )
-open Carbon.Pure (word64OfBytesLE_leBytes64)
+open AtomSep.Pure (word64OfBytesLE_leBytes64)
 open CryptoVerification.LibsignalSpqrV1 (
   ChainParamsPB VersionNegotiationPB
 )
@@ -254,9 +254,9 @@ theorem optVnWordOwn_split_ref (block : BitVec 64 → Nat → SepProp)
            ptsToUninit (bufPtr + BitVec.ofNat 64 vn.authKey.length) (cap - vn.authKey.length) ∗
            block bufPtr cap) := by
       by_cases hc0 : cap = 0
-      · simp only [hc0, ↓reduceIte, Carbon.emp_sepConj]; exact Entails.rfl
+      · simp only [hc0, ↓reduceIte, AtomSep.emp_sepConj]; exact Entails.rfl
       · dsimp only [hq]
-        simp only [hc0, ↓reduceIte, half_not_full, Carbon.sepConj_emp]
+        simp only [hc0, ↓reduceIte, half_not_full, AtomSep.sepConj_emp]
         rw [ptsTo_split_halves bufPtr vn.authKey]
         sep_perm
     apply Entails.trans _ (sepExists_intro _ ptr)
@@ -476,9 +476,9 @@ theorem optVnWordOwn_rejoin_ref (block : BitVec 64 → Nat → SepProp)
            block bufPtr cap) := by
       dsimp only [bHalf1, bHalf2]
       by_cases hc0 : cap = 0
-      · simp only [hc0, ↓reduceIte, Carbon.emp_sepConj]; exact Entails.rfl
+      · simp only [hc0, ↓reduceIte, AtomSep.emp_sepConj]; exact Entails.rfl
       · dsimp only [hq]
-        simp only [hc0, ↓reduceIte, half_not_full, Carbon.sepConj_emp]
+        simp only [hc0, ↓reduceIte, half_not_full, AtomSep.sepConj_emp]
         rw [← sepConj_assoc, ptsTo_join_halves]
         exact Entails.rfl
     refine Entails.trans (by sep_perm : _ ⊢
@@ -597,7 +597,7 @@ theorem optVnWordOwn_drop_lt1 (block : BitVec 64 → Nat → SepProp)
       have h1i : (1#64 : BitVec 64).toInt = 1 := rfl
       omega
     subst hc0
-    simp only [↓reduceIte, sepConj_comm emp, Carbon.sepConj_emp]
+    simp only [↓reduceIte, sepConj_comm emp, AtomSep.sepConj_emp]
     have ha16 : (ptr + 8#64) + 8#64 = ptr + 16#64 := by rw [BitVec.add_assoc]; rfl
     have h24 : (ptsToU64 ptr .full (BitVec.ofNat 64 0) ∗
         ptsToU64 (ptr + 8#64) .full bufPtr ∗

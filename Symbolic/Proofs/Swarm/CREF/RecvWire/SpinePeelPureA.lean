@@ -20,6 +20,7 @@ import DY.Actions.ProtocolEvent
 import DY.Actions.Random
 public import Symbolic.Proofs.Swarm.CREF.TR.G1.SpineRkKDefs
 public import Symbolic.Proofs.Swarm.CREF.Xpl.Faithful -- proof-setup: allow-public-import
+import Symbolic.Proofs.DyWP.CompStepWP
 import Symbolic.Proofs.SpecLemmas.Refinement.Composed.OpkSent
 import Symbolic.Proofs.Swarm.COMPOSED.CompPresPQXDH
 import Symbolic.Proofs.Swarm.CREF.ModelSplit
@@ -81,14 +82,12 @@ theorem rcv_resid_modelRun_pre {interpretation : ExternInterpretation}
   exact modelRun_prefix_of_reachable h hreach
 
 theorem memo_mem_of_computeMac_seed (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (salt seed peerIk myIk wire : DY.Bytes) {e : DY.Bytes × DY.Bytes × HwBytes}
-    (he : e ∈ (gamma' i S g seed).memo) :
+    (salt seed peerIk myIk wire : DY.Bytes) {e : DY.Bytes × DY.Bytes × HwBytes} (he : e ∈ (gamma' i S g seed).memo) :
     e ∈ (gamma' i S g (DY.Libsignal.TripleRatchet.computeMac (trMsgKeys salt seed).macKey peerIk myIk wire)).memo :=
   TR.RecvDecStepTiePure.a2b_memo_mem_computeMac_seed i S g salt seed peerIk myIk wire he
 
 theorem pqxdhIkm_tail_eq {a₁ b₁ e₁ a₂ b₂ e₂ : DY.Bytes} {d₁ d₂ : Option DY.Bytes}
-    {ss₁ ss₂ : DY.Bytes}
-    (h : DY.Libsignal.PQXDH.pqxdhIkm a₁ b₁ e₁ d₁ ss₁ =
+    {ss₁ ss₂ : DY.Bytes} (h : DY.Libsignal.PQXDH.pqxdhIkm a₁ b₁ e₁ d₁ ss₁ =
       DY.Libsignal.PQXDH.pqxdhIkm a₂ b₂ e₂ d₂ ss₂) :
     a₁ = a₂ ∧ b₁ = b₂ ∧ e₁ = e₂ := by
   unfold DY.Libsignal.PQXDH.pqxdhIkm at h
@@ -121,6 +120,7 @@ open Symbolic.Swarm.COMPOSED
 open Symbolic.Swarm.COMPOSED.CompTrace
 open Symbolic.Swarm.COMPOSED.CompInv
 open Symbolic.Swarm.COMPOSED.CompPresPQXDH
+open Symbolic.Proofs.DyWP
 
 attribute [local instance 2000]
   DY.Libsignal.Composed.instHasExecBytes
@@ -140,388 +140,169 @@ attribute [local instance 2000]
   | _ => false
 
 @[expose] def NoDoneEv {α : Type} (f : Traceful α) : Prop :=
-  ∀ tr ev idx, isDoneEv ev = true → ((f.run tr).2.val).EventLoggedAt ev idx →
-    tr.EventLoggedAt ev idx
+  ∀ tr ev idx, isDoneEv ev = true → ((f.run tr).2.val).EventLoggedAt ev idx → tr.EventLoggedAt ev idx
 
-theorem NoDoneEv.pure {α : Type} (x : α) : NoDoneEv (Pure.pure x) := by
-  intro _ _ _ _ h
-  simp only [DY.Traceful.run_pure] at h
-  exact h
+private abbrev NoNewDone (tr₀ tr : ExecTrace) : Prop :=
+  ∀ ev idx, isDoneEv ev = true → tr.EventLoggedAt ev idx → tr₀.EventLoggedAt ev idx
 
-theorem NoDoneEv.failure {α : Type} : NoDoneEv (Alternative.failure : Traceful α) := by
-  intro _ _ _ _ h
-  simp only [DY.Traceful.run_failure] at h
-  exact h
+private theorem NoDoneEv.of_preserves {α : Type} {f : Traceful α}
+    (h : ∀ tr₀, CompTrace.Preserves (NoNewDone tr₀) f) : NoDoneEv f :=
+  fun tr ev idx hd hev => h tr tr (fun _ _ _ h' => h') ev idx hd hev
+
+private theorem noNewDone_other {tr₀ tr : ExecTrace} {E : Type} [ExecTraceTypes.Has E] (e : E)
+    (hne : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) :
+      Option (ProtocolEvent.ExecEntryT PQXDHEvent)) = none := by rfl)
+    (h : NoNewDone tr₀ tr) : NoNewDone tr₀ (tr.append e) :=
+  fun ev idx hd hev => h ev idx hd (eventLoggedAt_append_other hev hne)
+
+private theorem noNewDone_pqEv {tr₀ tr : ExecTrace} {e : PQXDHEvent} (he : isDoneEv e = false)
+    (h : NoNewDone tr₀ tr) : NoNewDone tr₀ (tr.append (PQEvE e)) := by
+  intro ev idx hd hev
+  rcases eventLoggedAt_append_ev_iff.mp hev with ⟨_, h'⟩ | ⟨_, rfl⟩
+  · exact h ev idx hd h'
+  · rw [he] at hd; cases hd
+
+theorem NoDoneEv.pure {α : Type} (x : α) : NoDoneEv (Pure.pure x) :=
+  NoDoneEv.of_preserves fun _ => CompTrace.Preserves.pure x
+
+theorem NoDoneEv.failure {α : Type} : NoDoneEv (Alternative.failure : Traceful α) :=
+  NoDoneEv.of_preserves fun _ => CompTrace.Preserves.failure
 
 theorem run_bind_snd_nde {α β : Type} (f : Traceful α) (g : α → Traceful β) (tr : ExecTrace) :
     ((f >>= g).run tr).2.val =
       match (f.run tr).1 with
       | none => (f.run tr).2.val
       | some a => ((g a).run (f.run tr).2.val).2.val := by
-  rw [Traceful.run_bind]
-  rcases f.run tr with ⟨_ | a, tr1⟩
-  · rfl
-  · rcases (g a).run tr1.val with ⟨_, _⟩; rfl
+  rw [CompTrace.run_bind_snd]; cases (f.run tr).1 <;> rfl
 
 theorem NoDoneEv.bind {α β : Type} {f : Traceful α} {g : α → Traceful β}
     (hf : NoDoneEv f) (hg : ∀ x, NoDoneEv (g x)) : NoDoneEv (f >>= g) := by
   intro tr ev idx hd h
   rw [run_bind_snd_nde] at h
-  rcases hrun : (f.run tr).1 with _ | x
-  · rw [hrun] at h
-    exact hf tr ev idx hd h
-  · rw [hrun] at h
-    exact hf tr ev idx hd (hg x _ ev idx hd h)
+  rcases hrun : (f.run tr).1 with _ | x <;> rw [hrun] at h
+  · exact hf tr ev idx hd h
+  · exact hf tr ev idx hd (hg x _ ev idx hd h)
 
-theorem NoDoneEv.guardP (p : Prop) [Decidable p] : NoDoneEv (_root_.guard p) := by
-  intro tr ev idx hd h
-  by_cases hp : p <;> simp [_root_.guard, hp, DY.Traceful.run_pure, DY.Traceful.run_failure] at h
-  · exact h
-  · exact h
-
-theorem noDoneEv_guardTrace (p : ExecTrace → Bool) : NoDoneEv (guardTrace p) := by
-  intro _ _ _ _ h
-  unfold guardTrace at h
-  rw [DY.Traceful.run_mk] at h
-  exact h
-
-theorem noDoneEv_guardOnTrace (p : ExecTrace → Bool) :
-    NoDoneEv (DY.Libsignal.PQXDH.guardTrace p) := by
-  intro _ _ _ _ h
-  unfold DY.Libsignal.PQXDH.guardTrace at h
-  rw [DY.Traceful.run_mk] at h
-  exact h
-
-theorem noDoneEv_traceLength : NoDoneEv DY.Libsignal.TripleRatchet.traceLength := by
-  intro _ _ _ _ h
-  unfold DY.Libsignal.TripleRatchet.traceLength at h
-  rw [DY.Traceful.run_mk] at h
-  exact h
-
-theorem noDoneEv_getEntry (E : Type) [ExecTraceTypes.Has E] (j : Nat) :
-    NoDoneEv (DY.getEntry j : Traceful E) := by
-  intro tr ev idx _ h
-  simp only [DY.getEntry_eq_1] at h
-  rw [Traceful.run_mk] at h
-  dsimp only at h
-  cases (tr.at? j : Option E) <;> exact h
-
-theorem noDoneEv_receiveMessage (j : Nat) : NoDoneEv (DY.Network.receiveMessage j) := by
-  rw [DY.Network.receiveMessage_eq_1]
-  exact NoDoneEv.bind (noDoneEv_getEntry _ j) fun _ => NoDoneEv.pure _
-
-theorem noDoneEv_receiveSignalMsg (j : Nat) :
-    NoDoneEv (DY.Libsignal.TripleRatchet.receiveSignalMsg j) := by
-  unfold DY.Libsignal.TripleRatchet.receiveSignalMsg
-  refine NoDoneEv.bind (noDoneEv_receiveMessage j) fun raw => ?_
-  cases parseTrSignalMsg raw
-  · exact NoDoneEv.failure
-  · exact NoDoneEv.bind (NoDoneEv.guardP _) fun _ => NoDoneEv.pure _
-
-theorem noDoneEv_getLocalStateTR (p : Participant) (j : Nat) :
-    NoDoneEv (DY.PersistentLocalState.getLocalState p j : Traceful TRState) := by
-  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
-  exact NoDoneEv.bind (NoDoneEv.bind (noDoneEv_getEntry _ j) fun _ => NoDoneEv.pure _)
-    fun _ => NoDoneEv.bind (NoDoneEv.guardP _) fun _ => NoDoneEv.pure _
-
-theorem noDoneEv_getLocalStatePQ (p : Participant) (j : Nat) :
-    NoDoneEv (DY.PersistentLocalState.getLocalState p j : Traceful DY.Libsignal.PQXDH.PQXDHState) := by
-  simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
-  exact NoDoneEv.bind (NoDoneEv.bind (noDoneEv_getEntry _ j) fun _ => NoDoneEv.pure _)
-    fun _ => NoDoneEv.bind (NoDoneEv.guardP _) fun _ => NoDoneEv.pure _
-
-theorem noDoneEv_getKey (p : Participant) (j : Nat) (k : DY.Libsignal.PQXDH.KeyKind) :
-    NoDoneEv (DY.Libsignal.PQXDH.getKey p j k) :=
-  NoDoneEv.bind (noDoneEv_getLocalStatePQ p j) fun _ =>
-    NoDoneEv.bind (NoDoneEv.guardP _) fun _ => NoDoneEv.pure _
-
-theorem noDoneEv_genRand (n : Nat) : NoDoneEv (DY.Random.genRand n) := by
-  intro _ _ _ _ h
-  simp only [DY.Random.genRand_eq_1, DY.Traceful.run_bind,
-    DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure] at h
-  exact eventLoggedAt_append_other h rfl
-
-theorem noDoneEv_sendMessage (m : DY.Bytes) : NoDoneEv (DY.Network.sendMessage m) := by
-  intro _ _ _ _ h
-  simp only [DY.Network.sendMessage_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_mk] at h
-  exact eventLoggedAt_append_other h rfl
-
-theorem noDoneEv_logEventTR (e : TREvent) : NoDoneEv (DY.ProtocolEvent.logEvent e) := by
-  intro _ _ _ _ h
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-    DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure] at h
-  exact eventLoggedAt_append_other h rfl
-
-theorem noDoneEv_logEventC (e : DY.Libsignal.Composed.ComposedEvent) :
-    NoDoneEv (DY.ProtocolEvent.logEvent e) := by
-  intro _ _ _ _ h
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-    DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure] at h
-  exact eventLoggedAt_append_other h rfl
-
-theorem noDoneEv_storeTR (p : Participant) (st : TRState) :
-    NoDoneEv (DY.PersistentLocalState.storeLocalState p st) := by
-  intro _ _ _ _ h
-  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_mk] at h
-  exact eventLoggedAt_append_other h rfl
-
-theorem noDoneEv_storePQ (p : Participant) (st : DY.Libsignal.PQXDH.PQXDHState) :
-    NoDoneEv (DY.PersistentLocalState.storeLocalState p st) := by
-  intro _ _ _ _ h
-  simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
-    DY.appendEntry_eq_1, DY.Traceful.run_mk] at h
-  exact eventLoggedAt_append_other h rfl
-
-theorem noDoneEv_logEventPQ {e : PQXDHEvent} (he : isDoneEv e = false) :
-    NoDoneEv (DY.ProtocolEvent.logEvent e) := by
-  intro tr ev idx hd h
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.Traceful.run_bind,
-    DY.appendEntry_eq_1, DY.Traceful.run_mk, DY.Traceful.run_pure] at h
-  rcases eventLoggedAt_append_ev_iff.mp h with ⟨_, h⟩ | ⟨_, rfl⟩
-  · exact h
-  · rw [he] at hd; cases hd
-
-theorem noDoneEv_dhRatchetStep (st : TRState) (pk : DY.Bytes) :
-    NoDoneEv (dhRatchetStep st pk) := by
-  sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
-  exact NoDoneEv.bind (NoDoneEv.guardP _) fun _ =>
-    NoDoneEv.bind (noDoneEv_genRand 32) fun _ => NoDoneEv.pure _
-
-theorem noDoneEv_ensureReceiverChain (st : TRState) (pk : DY.Bytes) :
-    NoDoneEv (ensureReceiverChain st pk) := by
-  sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
-  split
-  · exact NoDoneEv.pure _
-  · exact NoDoneEv.bind (noDoneEv_dhRatchetStep st pk) fun _ => NoDoneEv.pure _
-  · exact NoDoneEv.failure
-
+theorem NoDoneEv.guardP (p : Prop) [Decidable p] : NoDoneEv (_root_.guard p) :=
+  NoDoneEv.of_preserves fun _ => CompTrace.Preserves.guardP p
+theorem noDoneEv_guardTrace (p : ExecTrace → Bool) : NoDoneEv (guardTrace p) :=
+  NoDoneEv.of_preserves fun _ => CompTrace.Preserves.guardTrace p
+theorem noDoneEv_guardOnTrace (p : ExecTrace → Bool) : NoDoneEv (DY.Libsignal.PQXDH.guardTrace p) :=
+  NoDoneEv.of_preserves fun _ => CompTrace.Preserves.requireTracePredicate p
+theorem noDoneEv_traceLength : NoDoneEv DY.Libsignal.TripleRatchet.traceLength :=
+  NoDoneEv.of_preserves fun _ => CompTrace.Preserves.traceLength
+theorem noDoneEv_getEntry (E : Type) [ExecTraceTypes.Has E] (j : Nat) : NoDoneEv (DY.getEntry j : Traceful E) :=
+  NoDoneEv.of_preserves fun _ => CompTrace.Preserves.getEntry j
+theorem noDoneEv_receiveMessage (j : Nat) : NoDoneEv (DY.Network.receiveMessage j) :=
+  NoDoneEv.of_preserves fun _ => CompTrace.Preserves.receiveMessage j
+theorem noDoneEv_receiveSignalMsg (j : Nat) : NoDoneEv (DY.Libsignal.TripleRatchet.receiveSignalMsg j) :=
+  NoDoneEv.of_preserves fun _ => CompTrace.Preserves.receiveSignalMsg j
+theorem noDoneEv_getLocalStateTR (p : Participant) (j : Nat) : NoDoneEv (DY.PersistentLocalState.getLocalState p j : Traceful TRState) :=
+  NoDoneEv.of_preserves fun _ => CompTrace.Preserves.getLocalState_tr p j
+theorem noDoneEv_getLocalStatePQ (p : Participant) (j : Nat) : NoDoneEv (DY.PersistentLocalState.getLocalState p j : Traceful DY.Libsignal.PQXDH.PQXDHState) :=
+  NoDoneEv.of_preserves fun _ => CompTrace.Preserves.getLocalState_pq p j
+theorem noDoneEv_getKey (p : Participant) (j : Nat) (k : DY.Libsignal.PQXDH.KeyKind) : NoDoneEv (DY.Libsignal.PQXDH.getKey p j k) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_getKey p j k
+theorem noDoneEv_genRand (n : Nat) : NoDoneEv (DY.Random.genRand n) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_genRand (fun _ _ h => noNewDone_other _ rfl h) n
+theorem noDoneEv_sendMessage (m : DY.Bytes) : NoDoneEv (DY.Network.sendMessage m) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_sendMessage (fun _ _ h => noNewDone_other _ rfl h) m
+theorem noDoneEv_logEventTR (e : TREvent) : NoDoneEv (DY.ProtocolEvent.logEvent e) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_logEvent_tr (fun _ h => noNewDone_other _ rfl h)
+theorem noDoneEv_logEventC (e : DY.Libsignal.Composed.ComposedEvent) : NoDoneEv (DY.ProtocolEvent.logEvent e) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_logEvent_c (fun _ h => noNewDone_other _ rfl h)
+theorem noDoneEv_storeTR (p : Participant) (st : TRState) : NoDoneEv (DY.PersistentLocalState.storeLocalState p st) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_storeLocalState_tr (fun _ h => noNewDone_other _ rfl h)
+theorem noDoneEv_storePQ (p : Participant) (st : DY.Libsignal.PQXDH.PQXDHState) : NoDoneEv (DY.PersistentLocalState.storeLocalState p st) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_storeLocalState_pq (fun _ h => noNewDone_other _ rfl h)
+theorem noDoneEv_logEventPQ {e : PQXDHEvent} (he : isDoneEv e = false) : NoDoneEv (DY.ProtocolEvent.logEvent e) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_logEvent_pq (fun _ h => noNewDone_pqEv he h)
+theorem noDoneEv_dhRatchetStep (st : TRState) (pk : DY.Bytes) : NoDoneEv (dhRatchetStep st pk) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_dhRatchetStep (fun _ _ h => noNewDone_other _ rfl h) st pk
+theorem noDoneEv_ensureReceiverChain (st : TRState) (pk : DY.Bytes) : NoDoneEv (ensureReceiverChain st pk) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_ensureReceiverChain (fun _ _ h => noNewDone_other _ rfl h) st pk
 theorem noDoneEv_logMessageKeyAndStore (me : Participant) (s : SessionInfo)
     (dir : KeyDir) (seed pqSalt : DY.Bytes) (n : UInt32) (rIdx par : Nat) (st : TRState) :
-    NoDoneEv (logMessageKeyAndStore me s dir seed pqSalt n rIdx par st) := by
-  unfold logMessageKeyAndStore
-  exact NoDoneEv.bind (noDoneEv_logEventTR _) fun _ => noDoneEv_storeTR me st
-
-theorem noDoneEv_logSkippedKeys (s : SessionInfo) (pk : DY.Bytes) (rIdx src : Nat) :
-    ∀ (ck : DY.Bytes) (n : UInt32) (k : Nat), NoDoneEv (logSkippedKeys s pk rIdx src ck n k)
-  | _, _, 0 => by unfold logSkippedKeys; exact NoDoneEv.pure _
-  | ck, n, k + 1 => by
-    unfold logSkippedKeys
-    exact NoDoneEv.bind (noDoneEv_logEventTR _) fun _ =>
-      noDoneEv_logSkippedKeys s pk rIdx src (kdfCk ck).1 (n + 1) k
-
+    NoDoneEv (logMessageKeyAndStore me s dir seed pqSalt n rIdx par st) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_logMessageKeyAndStore
+    (fun _ _ h => noNewDone_other _ rfl h) (fun _ _ _ h => noNewDone_other _ rfl h) me s dir seed pqSalt n rIdx par st
+theorem noDoneEv_logSkippedKeys (s : SessionInfo) (pk : DY.Bytes) (rIdx src : Nat)
+    (ck : DY.Bytes) (n : UInt32) (k : Nat) : NoDoneEv (logSkippedKeys s pk rIdx src ck n k) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_logSkippedKeys
+    (fun _ _ h => noNewDone_other _ rfl h) s pk rIdx src k ck n
 theorem noDoneEv_verifyMacAndDecrypt (st : TRState) (msg : TRSignalMsg)
-    (pqSalt seed : DY.Bytes) : NoDoneEv (verifyMacAndDecrypt st msg pqSalt seed) := by
-  unfold verifyMacAndDecrypt
-  refine NoDoneEv.bind (NoDoneEv.guardP _) fun _ => ?_
-  intro tr ev idx _ h
-  cases DY.SymEnc.symDec (DY.Libsignal.TripleRatchet.trMsgKeys pqSalt seed).cipherKey
-    (DY.Libsignal.TripleRatchet.trMsgKeys pqSalt seed).iv msg.ciphertext
-  · dsimp only [liftM, monadLift, MonadLift.monadLift] at h
-    erw [DY.Traceful.run_mk] at h
-    exact h
-  · dsimp only [liftM, monadLift, MonadLift.monadLift] at h
-    erw [DY.Traceful.run_mk] at h
-    exact h
-
+    (pqSalt seed : DY.Bytes) : NoDoneEv (verifyMacAndDecrypt st msg pqSalt seed) :=
+  NoDoneEv.of_preserves fun _ => CompTrace.Preserves.verifyMacAndDecrypt st msg pqSalt seed
 theorem noDoneEv_messageEncrypt (me : Participant) (stateIdx coinsLen pqIdx : Nat) :
-    NoDoneEv (DY.Libsignal.TripleRatchet.messageEncrypt me stateIdx coinsLen pqIdx) := by
-  unfold DY.Libsignal.TripleRatchet.messageEncrypt
-  exact NoDoneEv.bind (noDoneEv_getLocalStateTR me stateIdx) fun _ =>
-    NoDoneEv.bind (NoDoneEv.guardP _) fun _ =>
-    NoDoneEv.bind (noDoneEv_genRand 32) fun _ =>
-    NoDoneEv.bind (noDoneEv_genRand coinsLen) fun _ =>
-    NoDoneEv.bind (noDoneEv_sendMessage _) fun _ =>
-    NoDoneEv.bind (noDoneEv_receiveMessage pqIdx) fun _ =>
-    NoDoneEv.bind (noDoneEv_logEventTR _) fun _ =>
-    NoDoneEv.bind (noDoneEv_logMessageKeyAndStore me _ .sender _ _ _ _ _ _) fun _ =>
-    noDoneEv_sendMessage _
-
+    NoDoneEv (DY.Libsignal.TripleRatchet.messageEncrypt me stateIdx coinsLen pqIdx) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_messageEncrypt
+    (fun _ _ h => noNewDone_other _ rfl h) (fun _ _ h => noNewDone_other _ rfl h)
+    (fun _ _ h => noNewDone_other _ rfl h) (fun _ _ _ h => noNewDone_other _ rfl h) me stateIdx coinsLen pqIdx
 theorem noDoneEv_messageEncryptAbort (me : Participant) (stateIdx : Nat) :
-    NoDoneEv (DY.Libsignal.TripleRatchet.messageEncryptAbort me stateIdx) := by
-  unfold DY.Libsignal.TripleRatchet.messageEncryptAbort
-  exact NoDoneEv.bind (noDoneEv_getLocalStateTR me stateIdx) fun _ =>
-    NoDoneEv.bind (noDoneEv_genRand 32) fun _ => NoDoneEv.failure
-
-theorem noDoneEv_messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : Nat)
-    (spqrMsgIdx : UInt32) :
-    NoDoneEv (DY.Libsignal.TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx) := by
-  sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
-  refine NoDoneEv.bind (noDoneEv_getLocalStateTR me stateIdx) fun st₀ =>
-    NoDoneEv.bind (noDoneEv_receiveSignalMsg msgIdx) fun msg =>
-    NoDoneEv.bind (noDoneEv_ensureReceiverChain st₀ msg.ratchetKey) fun ⟨st, c, _⟩ => ?_
-  dsimp only
-  split
-  · split
-    · refine NoDoneEv.bind (noDoneEv_sendMessage _) fun _ =>
-        NoDoneEv.bind (noDoneEv_receiveMessage pqIdx) fun pqSalt =>
-        NoDoneEv.bind (noDoneEv_verifyMacAndDecrypt st msg pqSalt _) fun _ => ?_
-      split
-      · exact NoDoneEv.bind (noDoneEv_logEventTR _) fun _ =>
-          NoDoneEv.bind (noDoneEv_logEventTR _) fun _ =>
-          NoDoneEv.bind (noDoneEv_logSkippedKeys _ _ _ _ _ _ _) fun _ =>
-          NoDoneEv.bind (noDoneEv_logEventTR _) fun _ =>
-          noDoneEv_logMessageKeyAndStore me _ .receiver _ _ _ _ _ _
-      · exact NoDoneEv.bind (noDoneEv_logSkippedKeys _ _ _ _ _ _ _) fun _ =>
-          NoDoneEv.bind (noDoneEv_logEventTR _) fun _ =>
-          noDoneEv_logMessageKeyAndStore me _ .receiver _ _ _ _ _ _
-    · exact NoDoneEv.failure
-  · exact NoDoneEv.failure
-
+    NoDoneEv (DY.Libsignal.TripleRatchet.messageEncryptAbort me stateIdx) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_messageEncryptAbort
+    (fun _ _ h => noNewDone_other _ rfl h) me stateIdx
+theorem noDoneEv_messageDecrypt (me : Participant) (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) :
+    NoDoneEv (DY.Libsignal.TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_messageDecrypt
+    (fun _ _ h => noNewDone_other _ rfl h) (fun _ _ h => noNewDone_other _ rfl h)
+    (fun _ _ h => noNewDone_other _ rfl h) (fun _ _ _ h => noNewDone_other _ rfl h) me stateIdx msgIdx pqIdx spqrMsgIdx
 theorem noDoneEv_messageDecryptSkipped (me : Participant)
     (stateIdx msgIdx skippedKeyEventIdx pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    NoDoneEv (DY.Libsignal.TripleRatchet.messageDecryptSkipped
-      me stateIdx msgIdx skippedKeyEventIdx pqIdx spqrMsgIdx) := by
-  unfold DY.Libsignal.TripleRatchet.messageDecryptSkipped
-  refine NoDoneEv.bind (noDoneEv_getLocalStateTR me stateIdx) fun st =>
-    NoDoneEv.bind (noDoneEv_receiveSignalMsg msgIdx) fun msg =>
-    NoDoneEv.bind (noDoneEv_getEntry _ skippedKeyEventIdx) fun _ => ?_
-  split
-  · refine NoDoneEv.bind (NoDoneEv.guardP _) fun _ =>
-      NoDoneEv.bind (noDoneEv_guardTrace _) fun _ => ?_
-    split
-    · exact NoDoneEv.bind (noDoneEv_sendMessage _) fun _ =>
-        NoDoneEv.bind (noDoneEv_receiveMessage pqIdx) fun pqSalt =>
-        NoDoneEv.bind (noDoneEv_verifyMacAndDecrypt st msg pqSalt _) fun _ =>
-        NoDoneEv.bind (noDoneEv_logEventTR _) fun _ =>
-        NoDoneEv.bind (noDoneEv_logEventTR _) fun _ =>
-        noDoneEv_logMessageKeyAndStore me _ .receiver _ _ _ _ _ _
-    · exact NoDoneEv.failure
-  · exact NoDoneEv.failure
-
+    NoDoneEv (DY.Libsignal.TripleRatchet.messageDecryptSkipped me stateIdx msgIdx skippedKeyEventIdx pqIdx spqrMsgIdx) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_messageDecryptSkipped
+    (fun _ _ h => noNewDone_other _ rfl h) (fun _ _ h => noNewDone_other _ rfl h)
+    (fun _ _ _ h => noNewDone_other _ rfl h) me stateIdx msgIdx skippedKeyEventIdx pqIdx spqrMsgIdx
 theorem noDoneEv_exposeKey (me : Participant) (stateIdx : Nat) (k : KeyComponent) :
-    NoDoneEv (DY.Libsignal.TripleRatchet.exposeKey me stateIdx k) := by
-  unfold DY.Libsignal.TripleRatchet.exposeKey
-  refine NoDoneEv.bind (noDoneEv_getLocalStateTR me stateIdx) fun _ => ?_
-  cases k with
-  | rk => exact NoDoneEv.bind (noDoneEv_logEventTR _) fun _ => noDoneEv_sendMessage _
-  | dhs => exact NoDoneEv.bind (noDoneEv_logEventTR _) fun _ => noDoneEv_sendMessage _
-  | cks => exact NoDoneEv.bind (noDoneEv_logEventTR _) fun _ => noDoneEv_sendMessage _
-  | ckr _ =>
-    dsimp only
-    split
-    · exact NoDoneEv.bind (noDoneEv_logEventTR _) fun _ => noDoneEv_sendMessage _
-    · exact NoDoneEv.failure
-
+    NoDoneEv (DY.Libsignal.TripleRatchet.exposeKey me stateIdx k) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_exposeKey
+    (fun _ _ h => noNewDone_other _ rfl h) (fun _ _ h => noNewDone_other _ rfl h) me stateIdx k
 theorem noDoneEv_exposeSpqr (me : Participant) (stateIdx : Nat) :
-    NoDoneEv (DY.Libsignal.TripleRatchet.exposeSpqr me stateIdx) := by
-  unfold DY.Libsignal.TripleRatchet.exposeSpqr
-  exact NoDoneEv.bind (noDoneEv_getLocalStateTR me stateIdx) fun _ =>
-    NoDoneEv.bind (noDoneEv_logEventTR _) fun _ => noDoneEv_sendMessage _
-
+    NoDoneEv (DY.Libsignal.TripleRatchet.exposeSpqr me stateIdx) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_exposeSpqr
+    (fun _ _ h => noNewDone_other _ rfl h) (fun _ _ h => noNewDone_other _ rfl h) me stateIdx
 theorem noDoneEv_exposeSkipped (skippedKeyEventIdx : Nat) :
-    NoDoneEv (DY.Libsignal.TripleRatchet.exposeSkipped skippedKeyEventIdx) := by
-  unfold DY.Libsignal.TripleRatchet.exposeSkipped
-  refine NoDoneEv.bind (noDoneEv_getEntry _ skippedKeyEventIdx) fun _ => ?_
-  split
-  · exact NoDoneEv.bind (noDoneEv_guardTrace _) fun _ =>
-      NoDoneEv.bind (noDoneEv_logEventTR _) fun _ => noDoneEv_sendMessage _
-  · exact NoDoneEv.failure
-
-theorem noDoneEv_registerIdentity (p : Participant) :
-    NoDoneEv (DY.Libsignal.PQXDH.registerIdentity p) := by
-  unfold DY.Libsignal.PQXDH.registerIdentity
-  exact NoDoneEv.bind (noDoneEv_guardOnTrace _) fun _ =>
-    NoDoneEv.bind (noDoneEv_genRand 32) fun _ =>
-    NoDoneEv.bind (noDoneEv_logEventPQ rfl) fun _ =>
-    NoDoneEv.bind (noDoneEv_sendMessage _) fun _ =>
-    NoDoneEv.bind (noDoneEv_sendMessage _) fun _ =>
-    noDoneEv_storePQ p _
-
-theorem noDoneEv_genSignedPrekey (b : Participant) (j : Nat) :
-    NoDoneEv (DY.Libsignal.PQXDH.genSignedPrekey b j) := by
-  unfold DY.Libsignal.PQXDH.genSignedPrekey
-  exact NoDoneEv.bind (noDoneEv_getKey b j _) fun _ =>
-    NoDoneEv.bind (noDoneEv_genRand 32) fun _ =>
-    NoDoneEv.bind (noDoneEv_genRand 64) fun _ =>
-    NoDoneEv.bind (noDoneEv_logEventPQ rfl) fun _ =>
-    NoDoneEv.bind (noDoneEv_storePQ b _) fun _ =>
-    NoDoneEv.bind (noDoneEv_sendMessage _) fun _ =>
-    NoDoneEv.bind (noDoneEv_sendMessage _) fun _ => NoDoneEv.pure _
-
-theorem noDoneEv_genPQPrekey (b : Participant) (j : Nat) :
-    NoDoneEv (DY.Libsignal.PQXDH.genPQPrekey b j) := by
-  unfold DY.Libsignal.PQXDH.genPQPrekey
-  exact NoDoneEv.bind (noDoneEv_getKey b j _) fun _ =>
-    NoDoneEv.bind (noDoneEv_genRand 64) fun _ =>
-    NoDoneEv.bind (noDoneEv_genRand 64) fun _ =>
-    NoDoneEv.bind (noDoneEv_logEventPQ rfl) fun _ =>
-    NoDoneEv.bind (noDoneEv_storePQ b _) fun _ =>
-    NoDoneEv.bind (noDoneEv_sendMessage _) fun _ =>
-    NoDoneEv.bind (noDoneEv_sendMessage _) fun _ => NoDoneEv.pure _
-
-theorem noDoneEv_genOneTimePrekey (b : Participant) :
-    NoDoneEv (DY.Libsignal.PQXDH.genOneTimePrekey b) := by
-  unfold DY.Libsignal.PQXDH.genOneTimePrekey
-  exact NoDoneEv.bind (noDoneEv_genRand 32) fun _ =>
-    NoDoneEv.bind (noDoneEv_logEventPQ rfl) fun _ =>
-    NoDoneEv.bind (noDoneEv_storePQ b _) fun _ =>
-    NoDoneEv.bind (noDoneEv_sendMessage _) fun _ => NoDoneEv.pure _
-
-theorem noDoneEv_compromiseIK (b : Participant) (j : Nat) :
-    NoDoneEv (compromiseIK b j) := by
-  unfold compromiseIK
-  exact NoDoneEv.bind (noDoneEv_getKey b j _) fun _ =>
-    NoDoneEv.bind (noDoneEv_logEventPQ rfl) fun _ => noDoneEv_sendMessage _
-
-theorem noDoneEv_compromiseSPK (b : Participant) (j : Nat) :
-    NoDoneEv (compromiseSPK b j) := by
-  unfold compromiseSPK
-  exact NoDoneEv.bind (noDoneEv_getKey b j _) fun _ =>
-    NoDoneEv.bind (noDoneEv_logEventPQ rfl) fun _ => noDoneEv_sendMessage _
-
-theorem noDoneEv_compromisePQSPK (b : Participant) (j : Nat) :
-    NoDoneEv (compromisePQSPK b j) := by
-  unfold compromisePQSPK
-  exact NoDoneEv.bind (noDoneEv_getKey b j _) fun _ =>
-    NoDoneEv.bind (noDoneEv_logEventPQ rfl) fun _ => noDoneEv_sendMessage _
-
-theorem noDoneEv_compromiseOPK (b : Participant) (j : Nat) :
-    NoDoneEv (compromiseOPK b j) := by
-  unfold compromiseOPK
-  exact NoDoneEv.bind (noDoneEv_getKey b j _) fun _ =>
-    NoDoneEv.bind (noDoneEv_guardOnTrace _) fun _ =>
-    NoDoneEv.bind (noDoneEv_logEventPQ rfl) fun _ => noDoneEv_sendMessage _
-
+    NoDoneEv (DY.Libsignal.TripleRatchet.exposeSkipped skippedKeyEventIdx) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_exposeSkipped
+    (fun _ _ h => noNewDone_other _ rfl h) (fun _ _ h => noNewDone_other _ rfl h) skippedKeyEventIdx
+theorem noDoneEv_registerIdentity (p : Participant) : NoDoneEv (DY.Libsignal.PQXDH.registerIdentity p) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_registerIdentity
+    (fun _ _ h => noNewDone_other _ rfl h) (fun _ _ h => noNewDone_other _ rfl h)
+    (fun _ _ _ _ h => noNewDone_pqEv rfl h) (fun _ _ _ h => noNewDone_other _ rfl h) p
+theorem noDoneEv_genSignedPrekey (b : Participant) (j : Nat) : NoDoneEv (DY.Libsignal.PQXDH.genSignedPrekey b j) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_genSignedPrekey
+    (fun _ _ h => noNewDone_other _ rfl h) (fun _ _ h => noNewDone_other _ rfl h)
+    (fun _ _ _ h => noNewDone_pqEv rfl h) (fun _ _ _ h => noNewDone_other _ rfl h) b j
+theorem noDoneEv_genPQPrekey (b : Participant) (j : Nat) : NoDoneEv (DY.Libsignal.PQXDH.genPQPrekey b j) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_genPQPrekey
+    (fun _ _ h => noNewDone_other _ rfl h) (fun _ _ h => noNewDone_other _ rfl h)
+    (fun _ _ _ h => noNewDone_pqEv rfl h) (fun _ _ _ h => noNewDone_other _ rfl h) b j
+theorem noDoneEv_genOneTimePrekey (b : Participant) : NoDoneEv (DY.Libsignal.PQXDH.genOneTimePrekey b) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_genOneTimePrekey
+    (fun _ _ h => noNewDone_other _ rfl h) (fun _ _ h => noNewDone_other _ rfl h)
+    (fun _ _ _ h => noNewDone_pqEv rfl h) (fun _ _ _ h => noNewDone_other _ rfl h) b
+theorem noDoneEv_compromiseIK (b : Participant) (j : Nat) : NoDoneEv (compromiseIK b j) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_compromiseIK
+    (fun _ _ h => noNewDone_other _ rfl h) (fun _ _ _ h => noNewDone_pqEv rfl h) b j
+theorem noDoneEv_compromiseSPK (b : Participant) (j : Nat) : NoDoneEv (compromiseSPK b j) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_compromiseSPK
+    (fun _ _ h => noNewDone_other _ rfl h) (fun _ _ _ h => noNewDone_pqEv rfl h) b j
+theorem noDoneEv_compromisePQSPK (b : Participant) (j : Nat) : NoDoneEv (compromisePQSPK b j) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_compromisePQSPK
+    (fun _ _ h => noNewDone_other _ rfl h) (fun _ _ _ h => noNewDone_pqEv rfl h) b j
+theorem noDoneEv_compromiseOPK (b : Participant) (j : Nat) : NoDoneEv (compromiseOPK b j) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_compromiseOPK
+    (fun _ _ h => noNewDone_other _ rfl h) (fun _ _ _ h => noNewDone_pqEv rfl h) b j
 theorem noDoneEv_registerCorruptIdentity (p : Participant) (skIdx : Nat) :
-    NoDoneEv (DY.Libsignal.PQXDH.registerCorruptIdentity p skIdx) := by
-  unfold DY.Libsignal.PQXDH.registerCorruptIdentity
-  exact NoDoneEv.bind (noDoneEv_guardOnTrace _) fun _ =>
-    NoDoneEv.bind (noDoneEv_receiveMessage skIdx) fun _ =>
-    NoDoneEv.bind (noDoneEv_logEventPQ rfl) fun _ => noDoneEv_logEventPQ rfl
-
-theorem noDoneEv_breakDH : NoDoneEv DY.Libsignal.PQXDH.breakDH :=
-  noDoneEv_logEventPQ rfl
-
-theorem noDoneEv_breakKEM : NoDoneEv DY.Libsignal.PQXDH.breakKEM :=
-  noDoneEv_logEventPQ rfl
-
-theorem noDoneEv_invertDH (inp : Nat) :
-    NoDoneEv (DY.Libsignal.PQXDH.invertDH inp) := by
-  unfold DY.Libsignal.PQXDH.invertDH
-  refine NoDoneEv.bind (noDoneEv_guardOnTrace _) fun _ =>
-    NoDoneEv.bind (noDoneEv_receiveMessage inp) fun pk => ?_
-  cases DY.Libsignal.PQXDH.extractDhSecretKey (DY.X25519.normalizeX25519Key pk)
-  · exact NoDoneEv.failure
-  · exact noDoneEv_sendMessage _
-
-theorem noDoneEv_invertKEM (inp : Nat) :
-    NoDoneEv (DY.Libsignal.PQXDH.invertKEM inp) := by
-  unfold DY.Libsignal.PQXDH.invertKEM
-  refine NoDoneEv.bind (noDoneEv_guardOnTrace _) fun _ =>
-    NoDoneEv.bind (noDoneEv_receiveMessage inp) fun pk =>
-    NoDoneEv.bind (by
-      intro tr ev idx _ h
-      cases DY.PQKem.invertKemPublicKey pk
-      · dsimp only [liftM, monadLift, MonadLift.monadLift] at h
-        erw [DY.Traceful.run_mk] at h
-        exact h
-      · dsimp only [liftM, monadLift, MonadLift.monadLift] at h
-        erw [DY.Traceful.run_mk] at h
-        exact h) fun _ => noDoneEv_sendMessage _
+    NoDoneEv (DY.Libsignal.PQXDH.registerCorruptIdentity p skIdx) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_registerCorruptIdentity
+    (fun _ _ _ _ h => noNewDone_pqEv rfl h) (fun _ _ _ h => noNewDone_pqEv rfl h) p skIdx
+theorem noDoneEv_breakDH : NoDoneEv DY.Libsignal.PQXDH.breakDH := noDoneEv_logEventPQ rfl
+theorem noDoneEv_breakKEM : NoDoneEv DY.Libsignal.PQXDH.breakKEM := noDoneEv_logEventPQ rfl
+theorem noDoneEv_invertDH (inp : Nat) : NoDoneEv (DY.Libsignal.PQXDH.invertDH inp) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_invertDH (fun _ _ h => noNewDone_other _ rfl h) inp
+theorem noDoneEv_invertKEM (inp : Nat) : NoDoneEv (DY.Libsignal.PQXDH.invertKEM inp) :=
+  NoDoneEv.of_preserves fun _ => CompStepWP.preserves_invertKEM (fun _ _ h => noNewDone_other _ rfl h) inp
 
 theorem doneOpkEkAk_nil : DoneOpkEkAk Trace.nil :=
   ⟨fun _ _ _ _ _ _ _ _ _ _ _ h => by simp [DY.Trace.EventLoggedAt_eq_1, Trace.at?, DY.Trace.length_eq_1, DY.Trace.length_eq_2] at h,

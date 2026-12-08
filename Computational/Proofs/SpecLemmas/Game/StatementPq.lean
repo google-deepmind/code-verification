@@ -76,7 +76,8 @@ theorem cliPqSchemeM_cliRunPure_eq (run : CliRun) (l : Nat)
       cases bhDecodePreKeyMsgE c with
       | none =>
         dsimp only
-        cases (s.bin.bytes.isEmpty || s.bin.epochs.epoch == 0) <;>
+        cases bhMalformedPreKeyForBob (!s.bin.bytes.isEmpty) bi.hdr c <;>
+          cases (s.bin.bytes.isEmpty || s.bin.epochs.epoch == 0) <;>
           cases (c.head? == some wireWhisper) <;> rfl
       | some m =>
         dsimp only
@@ -365,7 +366,9 @@ end Dir
         else if bhHdrOfPreKeyMsg m == bi.hdr then call ()
         else none
       | none =>
-        if s.bytes.isEmpty || s.epochs.epoch == 0 then none
+        if bhMalformedPreKeyForBob (!s.bytes.isEmpty) bi.hdr c then
+          call ()
+        else if s.bytes.isEmpty || s.epochs.epoch == 0 then none
         else if c.head? == some wireWhisper then call ()
         else none
 
@@ -474,13 +477,16 @@ end Dir
     if (bhDecodePreKeyMsgE c).isSome then return none
     else cliRunStdSM S l run W qep decT encT ds i bi im gs (.inl (.inl (.inr (.A, c))))
   | .inl (.inr (.A, c)) => do
-    if (bhDecodePreKeyMsgE c).isSome then return none
+    if c.head? == some wirePrekey then return none
     else cliRunStdSM S l run W qep decT encT ds i bi im gs (.inl (.inr (.A, c)))
   | .inl (.inl (.inr (.B, c))) => do
     if (bhPartneredInnerBytes im.bobAccepted bi.meA.regId bi.hdr c).isNone then return none
     else cliRunStdSM S l run W qep decT encT ds i bi im gs (.inl (.inl (.inr (.B, c))))
   | .inl (.inr (.B, c)) => do
-    if !im.bobAccepted then return none
+    if bhMalformedPreKeyForBob im.bobAccepted bi.hdr c then
+      let r ← cliRunStdSM S l run W qep decT encT ds i bi im gs (.inl (.inr (.B, c)))
+      return match r with | some .rejected => none | _ => r
+    else if !im.bobAccepted then return none
     else if (bhPartneredInnerBytes true bi.meA.regId bi.hdr c).isNone ||
         bhPartneredInTransitA true bi.meA.regId bi.hdr c gs then return none
     else cliRunStdSM S l run W qep decT encT ds i bi im gs (.inl (.inr (.B, c)))
@@ -552,5 +558,77 @@ end Dir
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
     (A : CliGameAdversary S l (BitVec 512)) : ℝ≥0∞ :=
   𝒟[cliPqExpProj S run X W l qep decT encT A].boolBias
+
+/-! ## Malformed tag-3 pre-key rejection helpers -/
+
+theorem bhMalformedPreKeyForBob_imp_decode_none {bobAccepted : Bool}
+    {hdr : SignalPqxdh.HandshakeHdr} {c : Bytes}
+    (h : bhMalformedPreKeyForBob bobAccepted hdr c = true) :
+    bhDecodePreKeyMsgE c = none := by
+  unfold bhMalformedPreKeyForBob at h
+  cases hdec : bhDecodePreKeyMsgE c with
+  | none => rfl
+  | some _ => rw [hdec] at h; cases h
+
+theorem pksmRejectedAt_of_bhMalformedPreKeyForBob {bobAccepted : Bool}
+    {hdr : SignalPqxdh.HandshakeHdr} {c : Bytes} {st : PqParty}
+    (hmal : bhMalformedPreKeyForBob bobAccepted hdr c = true)
+    (hpre : bobAccepted = false → st.session = none)
+    (hpost : bobAccepted = true → ∀ x g, st.session = some (x, g) →
+      x.aliceBaseKey = djbKey (u8Vec 32 hdr.ekAPk) ∧ g.session.sessionVersion = 4#32) :
+    ∃ body, c = wirePrekey :: body ∧ PksmRejectedAt st body := by
+  unfold bhMalformedPreKeyForBob at hmal
+  cases hdec : bhDecodePreKeyMsgE c with
+  | some _ => rw [hdec] at hmal; cases hmal
+  | none =>
+    rw [hdec] at hmal
+    rcases c with _ | ⟨t, body⟩
+    · cases hmal
+    · simp only [Bool.and_eq_true, beq_iff_eq] at hmal
+      obtain ⟨rfl, hrej⟩ := hmal
+      refine ⟨body, rfl, ?_⟩
+      unfold pksmRejectedForBob at hrej
+      cases hp : pksmParse body with
+      | none => exact Or.inl hp
+      | some pm =>
+        rw [hp] at hrej
+        simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, Bool.or_eq_true,
+          Bool.not_eq_true', bne_iff_ne, ne_eq] at hrej
+        obtain ⟨hto, hcond⟩ := hrej
+        refine Or.inr ⟨pm, hp, hto, fun x g hsess hmatch => ?_⟩
+        cases hb : bobAccepted with
+        | false =>
+          rw [hpre hb] at hsess
+          cases hsess
+        | true =>
+          rw [hb] at hcond
+          obtain ⟨habk, hver⟩ := hpost hb x g hsess
+          rcases hcond with (hbad | hneVer) | hneBk
+          · cases hbad
+          · apply hneVer
+            have hze : pm.messageVersion.zeroExtend 32 = 4#32 :=
+              hmatch.2.symm.trans hver
+            have hnat : pm.messageVersion.toNat = 4 := by
+              have h := congrArg BitVec.toNat hze
+              simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat] at h
+              have hlt : pm.messageVersion.toNat < 256 := pm.messageVersion.isLt
+              omega
+            exact BitVec.eq_of_toNat_eq (by simpa using hnat)
+          · exact hneBk (hmatch.1.symm.trans habk)
+
+theorem bhMalformedPreKeyForBob_imp_partneredInnerBytes_none {bobAccepted b' : Bool}
+    {reg : BitVec 32} {hdr hdr' : SignalPqxdh.HandshakeHdr} {c : Bytes}
+    (h : bhMalformedPreKeyForBob bobAccepted hdr c = true) :
+    bhPartneredInnerBytes b' reg hdr' c = none := by
+  have hdec := bhMalformedPreKeyForBob_imp_decode_none h
+  unfold bhMalformedPreKeyForBob at h
+  rw [hdec] at h
+  rcases c with _ | ⟨t, body⟩
+  · cases h
+  · simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rcases h with ⟨rfl, _⟩
+    unfold bhPartneredInnerBytes
+    rw [hdec]
+    simp [wirePrekey, wireWhisper]
 
 end CryptoVerification.E2E

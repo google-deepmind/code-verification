@@ -1243,6 +1243,800 @@ theorem localAuthAtFixedDF_le_runFSDF (j : ℕ) (k_fs : K) (b_fs : Bool) (tL : O
     rw [hzero]
     exact zero_le
 
+/-! ## Generic `implEDF`-parametric Lemma 11 combinators -/
+
+section GenericDF
+
+set_option linter.unusedSectionVars false
+
+@[expose] def corrEG {tspec : OracleSpec.{0, 0} ι} {HS Γv Sv SSv RSv : Type}
+    (corrAllow : ∀ {St : Type}, GameState St M (Header T × E) → Party → Bool)
+    (afterC : ∀ {St : Type}, GameState St M (Header T × E) → Party → GameState St M (Header T × E))
+    (hk : Hooks tspec HS Γ T Sig SS RS M E CCoins Γv Sv SSv RSv) (π : Policy) :
+    QueryImpl (Party →ₒ Option (PartyState Γ T Sig SS RS))
+      (EM tspec Γv T Sv SSv RSv M E HS) := fun P => do
+  let es ← get
+  if es.abort || es.g.win || !(corrAllow es.g P) then return none
+  let s₁ := afterC es.g P
+  if π.leakDoom es.g s₁ || π.corrDoom es.g P then
+    abortE
+    return none
+  match ← liftH (hk.reveal es.g P (es.g.st P)) with
+  | none =>
+    abortE
+    return none
+  | some st =>
+    modify fun es => { es with g := s₁ }
+    return some st
+
+theorem runPDFG_abort
+    (implP : QueryImpl (SMSpecDF Γ T Sig SS RS M CCoins E)
+      (EM (PRFPRNG.spec Sig I K) Γ T (Option Sig) SS RS M E (PRNGState T Sig K)))
+    (π : Policy)
+    (hstep : ∀ q esP sp, esP.abort = true →
+      ∀ r ∈ support ((simulateQ (pImpl prng) ((implP q).run esP)).run sp), r.1.2.abort = true)
+    (oa : SMCompDF Γ T Sig SS RS M CCoins E Bool)
+    {esP : EStateP Γ T Sig SS RS M E K} {sp : PRFPRNG.GameState Sig I K} (hab : esP.abort = true) :
+    𝒟[(simulateQ (pImpl prng) ((simulateQ implP oa).run esP)).run sp >>=
+        fun r => pure (authOut (2 + Δcka) π r.1.2)] {true} = 0 := by
+  induction oa using OracleComp.inductionOn generalizing esP sp with
+  | pure b' => simp [authOut, hab, map_eq_bind_pure_comp]
+  | query_bind q k ih =>
+    simp only [simulateQ_bind, simulateQ_query, StateT.run_bind, map_eq_bind_pure_comp, bind_assoc]
+    exact evalDist_bind_eq_zero _ _ fun r hr => ih r.1.1 (hstep q esP sp hab r hr)
+
+theorem runPDFG_le_runLocDFG
+    (implP : QueryImpl (SMSpecDF Γ T Sig SS RS M CCoins E)
+      (EM (PRFPRNG.spec Sig I K) Γ T (Option Sig) SS RS M E (PRNGState T Sig K)))
+    (implL : QueryImpl (SMSpecDF Γ T Sig SS RS M CCoins E)
+      (EM nilSpec Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E (LState T Sig K I)))
+    (π : Policy)
+    (hstep_ab : ∀ q esP sp, esP.abort = true →
+      ∀ r ∈ support ((simulateQ (pImpl prng) ((implP q).run esP)).run sp), r.1.2.abort = true)
+    (hstep_le : ∀ q esP sp esL, SyncPL Δcka mo esP sp esL →
+      LeComp (StepRel Δcka mo)
+        ((simulateQ (pImpl prng) ((implP q).run esP)).run sp)
+        (simulateQ lImpl ((implL q).run esL)))
+    (oa : SMCompDF Γ T Sig SS RS M CCoins E Bool)
+    {esP : EStateP Γ T Sig SS RS M E K} {sp : PRFPRNG.GameState Sig I K}
+    {esL : EStateL Γ T Sig SS RS M E K I} (hsync : SyncPL Δcka mo esP sp esL) :
+    𝒟[(simulateQ (pImpl prng) ((simulateQ implP oa).run esP)).run sp >>=
+        fun r => pure (authOut (2 + Δcka) π r.1.2)] {true} ≤
+      𝒟[simulateQ lImpl ((simulateQ implL oa).run esL) >>=
+        fun r => pure (authOut (2 + Δcka) π r.2)] {true} := by
+  induction oa using OracleComp.inductionOn generalizing esP sp esL with
+  | pure b' =>
+    simp only [simulateQ_pure, StateT.run_pure, pure_bind]
+    have hout : authOut (2 + Δcka) π esP = authOut (2 + Δcka) π esL := by
+      unfold authOut
+      rw [hsync.abort_eq, eraseSt_win hsync.g_eq, eraseSt_authOK hsync.g_eq (2 + Δcka) π.tL π.tStar]
+    rw [hout]
+  | query_bind q k ih =>
+    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
+      Function.comp_apply, id_eq, StateT.run_bind,
+      map_eq_bind_pure_comp, pure_bind, bind_assoc]
+    refine hstep_le q esP sp esL hsync _ _ ?_
+    rintro ⟨⟨uP, esP'⟩, sp'⟩ ⟨uL, esL'⟩ (hab | ⟨rfl, hsync'⟩)
+    · rw [runPDFG_abort prng Δcka implP π hstep_ab (k uP) hab]; exact zero_le
+    · exact ih uP hsync'
+
+theorem branch_initPRNG_le_localAuthDFG
+    (implP : QueryImpl (SMSpecDF Γ T Sig SS RS M CCoins E)
+      (EM (PRFPRNG.spec Sig I K) Γ T (Option Sig) SS RS M E (PRNGState T Sig K)))
+    (implL : QueryImpl (SMSpecDF Γ T Sig SS RS M CCoins E)
+      (EM nilSpec Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E (LState T Sig K I)))
+    (π : Policy) (A : SchemeAdversaryDF Γ T Sig SS RS M CCoins E)
+    (hrun : ∀ esP sp esL, SyncPL Δcka mo esP sp esL →
+      𝒟[(simulateQ (pImpl prng) ((simulateQ implP A).run esP)).run sp >>=
+          fun r => pure (authOut (2 + Δcka) π r.1.2)] {true} ≤
+        𝒟[simulateQ lImpl ((simulateQ implL A).run esL) >>=
+          fun r => pure (authOut (2 + Δcka) π r.2)] {true}) :
+    𝒟[PRFPRNG.branch prng true
+        (show PRFPRNG.AdversaryComp Sig I K Bool from do
+          let (vpOpt, h₁) ← (initPRNG cka prng fs lam mo).run {}
+          match vpOpt with
+          | none => pure false
+          | some (vpA, vpB) => do
+            let g₀ : Ctx Γ T (Option Sig) SS RS M E :=
+              { st := fun | .A => vpA | .B => vpB, b := false }
+            let res ← (simulateQ implP A).run { g := g₀, h := h₁, abort := false }
+            pure (authOut (2 + Δcka) π res.2))] {true} ≤
+      𝒟[do
+        let (vs, h) ← simulateQ lImpl ((initLocal cka prng fs lam mo).run {})
+        match vs with
+        | none => pure false
+        | some (vA, vB) =>
+          let g : Ctx Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E :=
+            { st := fun P => match P with | .A => vA | .B => vB, b := false }
+          let r ← simulateQ lImpl ((simulateQ implL A).run { g, h })
+          pure (authOut (2 + Δcka) π r.2)] {true} := by
+  have hpImpl : (QueryImpl.ofLift unifSpec ProbComp).liftTarget
+      (StateT (PRFPRNG.GameState Sig I K) ProbComp) + prng.oracleImpl = pImpl prng := rfl
+  unfold PRFPRNG.branch initPRNG initLocal
+  simp only [hpImpl, StateT.run'_eq, map_eq_bind_pure_comp, StateT.run_bind, simulateQ_bind,
+    bind_assoc, simulateQ_pImpl_run_lift_sampleT, simulateQ_lImpl_run_lift_sampleT, pure_bind]
+  refine evalDist_bind_mono ($ᵗ KR) _ _ fun kr _ => evalDist_bind_mono ($ᵗ KC) _ _ fun kc _ => ?_
+  have hroot0 := leComp_rootPRNG_rootL prng mo
+    (t := 0) (Ik := lam) (σv := none) (σ := prng.init kr)
+    (hP := ({} : PRNGState T Sig K)) (sp := { σ := prng.init kr, b := true })
+    (hL := ({} : LState T Sig K I))
+    rfl rfl (fun h1 _ => Or.inr (by cases htl : mo.tL <;> simp [Mode.tH, healEpoch, htl] at h1 ⊢))
+    (by omega) (fun _ => rfl)
+  refine hroot0 _ _ ?_
+  rintro ⟨⟨res0, hP0⟩, sp0⟩ ⟨⟨σL, kL, sid0⟩, hL0⟩ hrel0
+  rcases hrel0 with hnone | ⟨σP, hres_eq, hhP0, hb0, htab0, hcorr0', hc0, _, hσ_rel, hlt0, _⟩
+  · dsimp only at hnone; subst hnone; simp
+  · dsimp only at hres_eq hhP0; subst hres_eq hhP0
+    have hreg_det : ∃ (idx? : Option ℕ) (hL1 : LState T Sig K I),
+        simulateQ lImpl ((regSessOf (T := T) (Sig := Sig) (K := K) sid0).run hL0) =
+          pure (idx?, hL1) ∧ hL1.table = hL0.table ∧ hL1.cache = hL0.cache := by
+      cases sid0 with
+      | none => exact ⟨none, hL0, rfl, rfl, rfl⟩
+      | some Ik =>
+        unfold regSessOf regSess
+        simp only [StateT.run_map, StateT.run_bind, StateT.run_get, pure_bind]
+        split
+        · exact ⟨some (hL0.sessions.idxOf Ik), hL0, rfl, rfl, rfl⟩
+        · exact ⟨some hL0.sessions.length, { hL0 with sessions := hL0.sessions ++ [Ik] },
+            rfl, rfl, rfl⟩
+    obtain ⟨idx?, hL1, hreg_eq, htab1, hc1⟩ := hreg_det
+    simp only [StateT.run_pure, simulateQ_pure, StateT.run_bind, simulateQ_bind, hreg_eq,
+      pure_bind, bind_assoc, Function.comp_apply]
+    refine hrun _ sp0 _ ?_
+    refine ⟨rfl, rfl, ?_, ?_, hb0, htab0.trans htab1.symm, hcorr0', ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · intro P; cases P
+      · refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun t' => ?_, hσ_rel⟩
+        dsimp only [mkParties]; split <;> rfl
+      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl, hσ_rel⟩
+    · intro t'; rw [hc1, hc0]; exact Or.inl ⟨rfl, rfl⟩
+    · intro _ h; cases h
+    · intro _ h; cases h
+    · intro P; simp
+    · intro P h; simp at h
+    · intro P _ h; cases P <;> exact (hlt0 h).symm
+    · intro h P _ _; cases P <;> exact (hlt0 h).symm
+    · intro Tc σc k idx' hc_eq _; rw [hc1, hc0] at hc_eq; cases hc_eq
+
+theorem runLocDFG_le_sum_runLocAtDFG
+    (implL : QueryImpl (SMSpecDF Γ T Sig SS RS M CCoins E)
+      (EM nilSpec Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E (LState T Sig K I)))
+    (π : Policy) {q rem : ℕ}
+    (hstep : ∀ {rem'} (q_sm : (SMSpecDF Γ T Sig SS RS M CCoins E).Domain)
+      (esL : EStateL Γ T Sig SS RS M E K I), SessInv mo q rem' esL →
+      (∀ t, q_sm = .inl t → ∀ r ∈ support (simulateQ lImpl ((implL (.inl t)).run esL)),
+        SessInv mo q rem' r.2) ∧
+      (∀ q_inr, q_sm = .inr q_inr → 0 < rem' →
+        ∀ r ∈ support (simulateQ lImpl ((implL (.inr q_inr)).run esL)),
+          SessInv mo q (rem' - 1) r.2))
+    {p : (SMSpecDF Γ T Sig SS RS M CCoins E).Domain → Prop} [DecidablePred p]
+    (hp_inl : ∀ t, ¬ p (.inl t)) (hp_inr : ∀ t, p (.inr t))
+    (oa : SMCompDF Γ T Sig SS RS M CCoins E Bool) (hq : oa.IsQueryBoundP p rem)
+    (esL : EStateL Γ T Sig SS RS M E K I) (hS : SessInv mo q rem esL) :
+    𝒟[simulateQ lImpl ((simulateQ implL oa).run esL) >>=
+        fun r => pure (authOut (2 + Δcka) π r.2)] {true} ≤
+      ∑ j ∈ Finset.range q,
+        𝒟[simulateQ lImpl ((simulateQ implL oa).run esL) >>=
+          fun r => pure (authOut (2 + Δcka) π r.2 && (r.2.h.lastIdx == some j))] {true} := by
+  induction oa using OracleComp.inductionOn generalizing rem esL with
+  | pure a =>
+    simp only [simulateQ_pure, StateT.run_pure, pure_bind, evalDist_pure]
+    by_cases hwin : authOut (2 + Δcka) π esL = true
+    · rw [hwin]; simp only [Bool.true_and]
+      have hwin_g : esL.g.win = true := by
+        unfold authOut at hwin; simp only [Bool.and_eq_true] at hwin; exact hwin.1.2
+      rcases hS.bound with ⟨_, j, hj, hlast⟩ | ⟨hnw, _⟩
+      · refine le_trans ?_ (Finset.single_le_sum (fun _ _ => zero_le) (Finset.mem_range.mpr hj))
+        simp [hlast]
+      · rw [hwin_g] at hnw; cases hnw
+    · simp [Bool.eq_false_iff.mpr hwin]
+  | query_bind t r ih =>
+    rw [isQueryBoundP_query_bind_iff] at hq
+    simp only [simulateQ_bind, simulateQ_query, StateT.run_bind, map_eq_bind_pure_comp, bind_assoc]
+    refine evalDist_bind_le_sum _ _ _ _ fun x hx => ?_
+    have hs := hstep t esL hS
+    cases t with
+    | inl c => exact ih x.1 (by simpa [hp_inl c] using hq.2 x.1) x.2 (hs.1 c rfl x hx)
+    | inr q_sm =>
+      have hpos : 0 < rem := hq.1.resolve_left (not_not.mpr (hp_inr q_sm))
+      exact ih x.1 (by simpa [hp_inr q_sm] using hq.2 x.1) x.2 (hs.2 q_sm rfl hpos x hx)
+
+theorem initLocal_sessInv {q : ℕ}
+    {vA vB : PartyState Γ T Sig (SS × Option ℕ) (RS × Option ℕ)} {h : LState T Sig K I}
+    (hx : (some (vA, vB), h) ∈ support (simulateQ lImpl ((initLocal cka prng fs lam mo).run {}))) :
+    SessInv mo q q
+      ({ g := { st := fun P => match P with | .A => vA | .B => vB, b := false }, h := h } :
+        EStateL Γ T Sig SS RS M E K I) := by
+  simp only [initLocal, StateT.run_bind, simulateQ_bind, simulateQ_lImpl_run_lift_sampleT,
+    MonadAttach.mem_support_bind] at hx
+  rcases hx with ⟨⟨kr, s1⟩, ⟨_, _, hs1⟩, ⟨kc, s2⟩, ⟨_, _, hs2⟩,
+    ⟨⟨σ, k, sid⟩, s3⟩, hroot, ⟨idx?, s4⟩, hreg, hpure⟩
+  injection hs1 with _ hs1; subst hs1; injection hs2 with _ hs2; subst hs2
+  simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hpure
+  injection hpure with hvAB hh; injection hvAB with hvAB; injection hvAB with hvA hvB
+  subst hvA hvB hh
+  obtain ⟨hl_r, hc_r, _, hsid_r1, hsid_r2⟩ := mem_support_rootL prng mo hroot
+  obtain ⟨hnone_reg, hsome_reg⟩ := mem_support_regSessOf hreg
+  refine ⟨?_, ?_, Or.inr ⟨rfl, ?_⟩⟩
+  · intro P rsv hrsv; cases P <;> dsimp only [mkParties] at hrsv
+    · split at hrsv
+      · rename_i ht0; injection hrsv with hrsv; subst hrsv
+        obtain ⟨I', hsid_some⟩ := hsid_r1 ht0.symm
+        obtain ⟨⟨idx, hlt, heq⟩, _⟩ := hsome_reg I' hsid_some
+        exact ⟨idx, hlt, heq⟩
+      · cases hrsv
+    · cases hrsv
+  · intro Tc σ' k' idx' hc; rcases sid with _ | Ik
+    · obtain ⟨_, hs4⟩ := hnone_reg rfl; rw [hs4, hc_r] at hc; cases hc
+    · obtain ⟨_, _, _, hc_reg, _⟩ := hsome_reg Ik rfl; rw [hc_reg, hc_r] at hc; cases hc
+  · by_cases ht0 : mo.tStar = 0
+    · refine Or.inl ⟨ht0, ?_, le_rfl⟩
+      obtain ⟨I', hsid_some⟩ := hsid_r1 ht0.symm
+      obtain ⟨_, _, hl2, _, _⟩ := hsome_reg I' hsid_some
+      have : h.sessions.length ≤ ({} : LState T Sig K I).sessions.length + 1 := by
+        rw [← hl_r]; exact hl2
+      exact this
+    · obtain ⟨_, hs4⟩ := hnone_reg (hsid_r2 (Ne.symm ht0))
+      have hlen0 : h.sessions.length = 0 := by rw [hs4, hl_r]; rfl
+      exact Or.inr ⟨Nat.pos_of_ne_zero ht0, by rw [hlen0, Nat.zero_add]⟩
+
+theorem localAuthDFG_le_sum_localAuthAtDFG
+    (implL : QueryImpl (SMSpecDF Γ T Sig SS RS M CCoins E)
+      (EM nilSpec Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E (LState T Sig K I)))
+    (π : Policy) {q : ℕ}
+    (hstep : ∀ {rem'} (q_sm : (SMSpecDF Γ T Sig SS RS M CCoins E).Domain)
+      (esL : EStateL Γ T Sig SS RS M E K I), SessInv mo q rem' esL →
+      (∀ t, q_sm = .inl t → ∀ r ∈ support (simulateQ lImpl ((implL (.inl t)).run esL)),
+        SessInv mo q rem' r.2) ∧
+      (∀ q_inr, q_sm = .inr q_inr → 0 < rem' →
+        ∀ r ∈ support (simulateQ lImpl ((implL (.inr q_inr)).run esL)),
+          SessInv mo q (rem' - 1) r.2))
+    (A : SchemeAdversaryDF Γ T Sig SS RS M CCoins E) (hq : MakesAtMostQueriesDF A q) :
+    𝒟[do
+        let (vs, h) ← simulateQ lImpl ((initLocal cka prng fs lam mo).run {})
+        match vs with
+        | none => pure false
+        | some (vA, vB) =>
+          let g : Ctx Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E :=
+            { st := fun P => match P with | .A => vA | .B => vB, b := false }
+          let r ← simulateQ lImpl ((simulateQ implL A).run { g, h })
+          pure (authOut (2 + Δcka) π r.2)] {true} ≤
+      ∑ j ∈ Finset.range q,
+        𝒟[do
+          let (vs, h) ← simulateQ lImpl ((initLocal cka prng fs lam mo).run {})
+          match vs with
+          | none => pure false
+          | some (vA, vB) =>
+            let g : Ctx Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E :=
+              { st := fun P => match P with | .A => vA | .B => vB, b := false }
+            let r ← simulateQ lImpl ((simulateQ implL A).run { g, h })
+            pure (authOut (2 + Δcka) π r.2 && (r.2.h.lastIdx == some j))] {true} := by
+  rw [MakesAtMostQueriesDF] at hq
+  refine evalDist_bind_le_sum (simulateQ lImpl ((initLocal cka prng fs lam mo).run {})) q
+    _ _ fun x hx => ?_
+  rcases x with ⟨_ | ⟨vA, vB⟩, h⟩
+  · simp
+  · exact runLocDFG_le_sum_runLocAtDFG Δcka mo implL π hstep (fun _ => by simp) (fun _ => by simp)
+      A hq _ (initLocal_sessInv cka prng fs lam mo hx)
+
+theorem evalDist_runLocAtDFG_eq_fixed_of_lt
+    (implL : QueryImpl (SMSpecDF Γ T Sig SS RS M CCoins E)
+      (EM nilSpec Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E (LState T Sig K I)))
+    (implLF : K → QueryImpl (SMSpecDF Γ T Sig SS RS M CCoins E)
+      (EM nilSpec Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E (LState T Sig K I)))
+    (π : Policy) {j : ℕ} (k_fs : K)
+    (heq_lt : ∀ q esL, j < esL.h.sessions.length →
+      simulateQ lImpl ((implLF k_fs q).run esL) = simulateQ lImpl ((implL q).run esL))
+    (hsess : ∀ q esL r, r ∈ support (simulateQ lImpl ((implL q).run esL)) →
+      esL.h.sessions.length ≤ r.2.h.sessions.length)
+    (oa : SMCompDF Γ T Sig SS RS M CCoins E Bool)
+    {esL : EStateL Γ T Sig SS RS M E K I} (hlt : j < esL.h.sessions.length) :
+    𝒟[simulateQ lImpl ((simulateQ implL oa).run esL) >>=
+        fun r => pure (authOut (2 + Δcka) π r.2 && (r.2.h.lastIdx == some j))] {true} =
+      𝒟[simulateQ lImpl ((simulateQ (implLF k_fs) oa).run esL) >>=
+        fun r => pure (authOut (2 + Δcka) π r.2 && (r.2.h.lastIdx == some j))] {true} := by
+  induction oa using OracleComp.inductionOn generalizing esL with
+  | pure b' => simp [map_eq_bind_pure_comp]
+  | query_bind q k ih =>
+    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
+      Function.comp_apply, id_eq, StateT.run_bind,
+      map_eq_bind_pure_comp, pure_bind, bind_assoc]
+    rw [heq_lt q esL hlt]
+    exact evalDist_bind_congr_true _ _ _ fun r hr => ih r.1 (lt_of_lt_of_le hlt (hsess q esL r hr))
+
+theorem evalDist_runLocAtDFG_le_fixed
+    (implL : QueryImpl (SMSpecDF Γ T Sig SS RS M CCoins E)
+      (EM nilSpec Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E (LState T Sig K I)))
+    (implLF : K → QueryImpl (SMSpecDF Γ T Sig SS RS M CCoins E)
+      (EM nilSpec Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E (LState T Sig K I)))
+    (π : Policy) {j : ℕ}
+    (heq_lt : ∀ k_fs q esL, j < esL.h.sessions.length →
+      simulateQ lImpl ((implLF k_fs q).run esL) = simulateQ lImpl ((implL q).run esL))
+    (hsess : ∀ q esL r, r ∈ support (simulateQ lImpl ((implL q).run esL)) →
+      esL.h.sessions.length ≤ r.2.h.sessions.length)
+    (hshift : ∀ q esL, esL.h.sessions.length ≤ j → TabSessInv mo esL.h →
+      ShiftLe mo j (fun r => r.2.h)
+        (simulateQ lImpl ((implL q).run esL))
+        (fun k_fs => simulateQ lImpl ((implLF k_fs q).run esL)))
+    (oa : SMCompDF Γ T Sig SS RS M CCoins E Bool)
+    {esL : EStateL Γ T Sig SS RS M E K I}
+    (hle : esL.h.sessions.length ≤ j) (hinv : TabSessInv mo esL.h) :
+    𝒟[simulateQ lImpl ((simulateQ implL oa).run esL) >>=
+        fun r => pure (authOut (2 + Δcka) π r.2 && (r.2.h.lastIdx == some j))] {true} ≤
+      𝒟[($ᵗ K : ProbComp K) >>= fun k_fs =>
+        simulateQ lImpl ((simulateQ (implLF k_fs) oa).run esL) >>=
+          fun r => pure (authOut (2 + Δcka) π r.2 && (r.2.h.lastIdx == some j))] {true} := by
+  induction oa using OracleComp.inductionOn generalizing esL with
+  | pure b' =>
+    simp only [simulateQ_pure, StateT.run_pure, pure_bind, OracleComp.evalDist_bind_const, le_rfl]
+  | query_bind q k ih =>
+    simp only [simulateQ_bind, simulateQ_query, StateT.run_bind, map_eq_bind_pure_comp, bind_assoc]
+    exact hshift q esL hle hinv _ _
+      (fun r hlt k_fs => (evalDist_runLocAtDFG_eq_fixed_of_lt Δcka implL implLF π k_fs
+        (heq_lt k_fs) hsess (k r.1) hlt).le)
+      (fun r hle' hinv' => ih r.1 hle' hinv')
+
+theorem localAuthAtDFG_le_localAuthAtFixedDFG
+    (implL : QueryImpl (SMSpecDF Γ T Sig SS RS M CCoins E)
+      (EM nilSpec Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E (LState T Sig K I)))
+    (implLF : K → QueryImpl (SMSpecDF Γ T Sig SS RS M CCoins E)
+      (EM nilSpec Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E (LState T Sig K I)))
+    (π : Policy) (j : ℕ)
+    (heq_lt : ∀ k_fs q esL, j < esL.h.sessions.length →
+      simulateQ lImpl ((implLF k_fs q).run esL) = simulateQ lImpl ((implL q).run esL))
+    (hsess : ∀ q esL r, r ∈ support (simulateQ lImpl ((implL q).run esL)) →
+      esL.h.sessions.length ≤ r.2.h.sessions.length)
+    (hshift : ∀ q esL, esL.h.sessions.length ≤ j → TabSessInv mo esL.h →
+      ShiftLe mo j (fun r => r.2.h)
+        (simulateQ lImpl ((implL q).run esL))
+        (fun k_fs => simulateQ lImpl ((implLF k_fs q).run esL)))
+    (A : SchemeAdversaryDF Γ T Sig SS RS M CCoins E) :
+    𝒟[do
+        let (vs, h) ← simulateQ lImpl ((initLocal cka prng fs lam mo).run {})
+        match vs with
+        | none => pure false
+        | some (vA, vB) =>
+          let g : Ctx Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E :=
+            { st := fun P => match P with | .A => vA | .B => vB, b := false }
+          let r ← simulateQ lImpl ((simulateQ implL A).run { g, h })
+          pure (authOut (2 + Δcka) π r.2 && (r.2.h.lastIdx == some j))] {true} ≤
+      𝒟[($ᵗ K : ProbComp K) >>= fun k_fs => do
+        let (vs, h) ← simulateQ lImpl ((initLocalFixed cka prng fs lam mo j k_fs).run {})
+        match vs with
+        | none => pure false
+        | some (vA, vB) =>
+          let g : Ctx Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E :=
+            { st := fun P => match P with | .A => vA | .B => vB, b := false }
+          let r ← simulateQ lImpl ((simulateQ (implLF k_fs) A).run { g, h })
+          pure (authOut (2 + Δcka) π r.2 && (r.2.h.lastIdx == some j))] {true} := by
+  refine shiftLe_initLocal cka prng fs lam mo (Nat.zero_le j) (fun _ _ => rfl) _ _ ?_ ?_
+  · rintro ⟨_ | ⟨vA, vB⟩, h⟩ hlt k_fs
+    · exact le_rfl
+    · exact (evalDist_runLocAtDFG_eq_fixed_of_lt Δcka implL implLF π k_fs (heq_lt k_fs) hsess A hlt).le
+  · rintro ⟨_ | ⟨vA, vB⟩, h⟩ hle hinv
+    · simp
+    · exact evalDist_runLocAtDFG_le_fixed Δcka mo implL implLF π heq_lt hsess hshift A hle hinv
+
+theorem evalDist_runFDFG_eq_one_of_win
+    (implF : QueryImpl (SMSpecDF Γ T Sig SS RS M CCoins E)
+      (EM (FSAEAD.spec SS RS (Header T) M E) Γ T Sig (Option SS) (Option RS) M E
+        (FSState T Sig K I SS RS E)))
+    (oa : SMCompDF Γ T Sig SS RS M CCoins E Bool)
+    (esF : EStateF Γ T Sig SS RS M E K I) (st : FSGameState SS RS T M E) (hwin : st.win = true) :
+    𝒟[(simulateQ (implFS fs) ((simulateQ implF oa).run esF)).run st >>=
+        fun r => pure r.2.win] {true} = 1 := by
+  refine evalDist_bind_eq_one _ _ fun r hr => ?_
+  rw [simulateQ_implFS_preserves_win fs _ st hwin r hr]; simp
+
+theorem evalDist_runLocAtFixedDFG_eq_zero_of_dead
+    (implLF : QueryImpl (SMSpecDF Γ T Sig SS RS M CCoins E)
+      (EM nilSpec Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E (LState T Sig K I)))
+    (j : ℕ)
+    (hstep : ∀ q esL, LHSDead Δcka mo j esL →
+      ∀ r ∈ support (simulateQ lImpl ((implLF q).run esL)), LHSDead Δcka mo j r.2)
+    (oa : SMCompDF Γ T Sig SS RS M CCoins E Bool)
+    (esL : EStateL Γ T Sig SS RS M E K I) (hdead : LHSDead Δcka mo j esL) :
+    𝒟[simulateQ lImpl ((simulateQ implLF oa).run esL) >>=
+        fun r => pure (authOut (2 + Δcka) mo.policy r.2 && (r.2.h.lastIdx == some j))] {true} = 0 := by
+  induction oa using OracleComp.inductionOn generalizing esL with
+  | pure b' =>
+    simp only [simulateQ_pure, StateT.run_pure, pure_bind]
+    rcases hdead with ⟨_, hout⟩ | ⟨_, hwin, _, _⟩
+    · simp [hout]
+    · simp [authOut, hwin]
+  | query_bind q k ih =>
+    simp only [simulateQ_bind, simulateQ_query, StateT.run_bind, map_eq_bind_pure_comp, bind_assoc]
+    exact evalDist_bind_eq_zero _ _ fun r hr => ih r.1 r.2 (hstep q esL hdead r hr)
+
+theorem evalDist_runLocAtFixedDFG_eq_zero_of_not_validGuess
+    (implLF : QueryImpl (SMSpecDF Γ T Sig SS RS M CCoins E)
+      (EM nilSpec Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E (LState T Sig K I)))
+    (π : Policy) (j : ℕ)
+    (hvg : lastLeakGuessAdmissible (2 + Δcka) π.tL π.tStar = false)
+    (oa : SMCompDF Γ T Sig SS RS M CCoins E Bool) (esL : EStateL Γ T Sig SS RS M E K I) :
+    𝒟[simulateQ lImpl ((simulateQ implLF oa).run esL) >>=
+        fun r => pure (authOut (2 + Δcka) π r.2 && (r.2.h.lastIdx == some j))] {true} = 0 := by
+  refine evalDist_bind_eq_zero _ _ fun r _ => ?_
+  have h : authOut (2 + Δcka) π r.2 = false := by simp [authOut, authLosingConditionsAvoided, hvg]
+  simp [h]
+
+theorem runLocAtFixedDFG_le_runFDFG
+    (implLF : QueryImpl (SMSpecDF Γ T Sig SS RS M CCoins E)
+      (EM nilSpec Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E (LState T Sig K I)))
+    (implF : QueryImpl (SMSpecDF Γ T Sig SS RS M CCoins E)
+      (EM (FSAEAD.spec SS RS (Header T) M E) Γ T Sig (Option SS) (Option RS) M E
+        (FSState T Sig K I SS RS E)))
+    (j : ℕ) (k_fs : K)
+    (hdead_step : ∀ q esL, LHSDead Δcka mo j esL →
+      ∀ r ∈ support (simulateQ lImpl ((implLF q).run esL)), LHSDead Δcka mo j r.2)
+    (hstep : ∀ q esL esF st, SyncLFS fs Δcka qep mo j k_fs esL esF st →
+      LeComp (StepRelFS fs Δcka qep mo j k_fs)
+        (simulateQ lImpl ((implLF q).run esL))
+        ((simulateQ (implFS fs) ((implF q).run esF)).run st))
+    (oa : SMCompDF Γ T Sig SS RS M CCoins E Bool)
+    {esL : EStateL Γ T Sig SS RS M E K I} {esF : EStateF Γ T Sig SS RS M E K I}
+    {st : FSGameState SS RS T M E} (hs : SyncLFS fs Δcka qep mo j k_fs esL esF st) :
+    𝒟[simulateQ lImpl ((simulateQ implLF oa).run esL) >>=
+        fun r => pure (authOut (2 + Δcka) mo.policy r.2 && (r.2.h.lastIdx == some j))] {true} ≤
+      𝒟[(simulateQ (implFS fs) ((simulateQ implF oa).run esF)).run st >>=
+        fun r => pure r.2.win] {true} := by
+  induction oa using OracleComp.inductionOn generalizing esL esF st with
+  | pure b' =>
+    have hout : (authOut (2 + Δcka) mo.policy esL && (esL.h.lastIdx == some j)) = false := by
+      simp [authOut, hs.hwinL]
+    simp only [simulateQ_pure, StateT.run_pure, pure_bind, hout]
+    have hzero : 𝒟[(pure false : ProbComp Bool)] {true} = 0 := by simp
+    rw [hzero]; exact zero_le
+  | query_bind q k ih =>
+    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
+      Function.comp_apply, id_eq, StateT.run_bind,
+      map_eq_bind_pure_comp, pure_bind, bind_assoc]
+    refine hstep q esL esF st hs _ _ ?_
+    rintro rL rF (hdead | hwin | ⟨heq_ans, hs'⟩)
+    · rw [evalDist_runLocAtFixedDFG_eq_zero_of_dead Δcka mo implLF j hdead_step (k rL.1) rL.2 hdead]
+      exact zero_le
+    · rw [evalDist_runFDFG_eq_one_of_win fs implF (k rF.1.1) rF.1.2 rF.2 hwin]; exact prob_le_one
+    · rw [heq_ans]; exact ih rF.1.1 hs'
+
+theorem localAuthAtFixedDFG_le_runFSDFG
+    (moInit : Mode) (j : ℕ) (k_fs : K) (b_fs : Bool)
+    (implLF : QueryImpl (SMSpecDF Γ T Sig SS RS M CCoins E)
+      (EM nilSpec Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E (LState T Sig K I)))
+    (implF : QueryImpl (SMSpecDF Γ T Sig SS RS M CCoins E)
+      (EM (FSAEAD.spec SS RS (Header T) M E) Γ T Sig (Option SS) (Option RS) M E
+        (FSState T Sig K I SS RS E)))
+    (htL_eq : moInit.tL = mo.tL) (htS_eq : moInit.tStar = mo.tStar)
+    (hdead_step : ∀ q esL, LHSDead Δcka mo j esL →
+      ∀ r ∈ support (simulateQ lImpl ((implLF q).run esL)), LHSDead Δcka mo j r.2)
+    (hstep : lastLeakGuessAdmissible (2 + Δcka) mo.tL mo.tStar = true →
+      ∀ q esL esF st, SyncLFS fs Δcka qep mo j k_fs esL esF st →
+        LeComp (StepRelFS fs Δcka qep mo j k_fs)
+          (simulateQ lImpl ((implLF q).run esL))
+          ((simulateQ (implFS fs) ((implF q).run esF)).run st))
+    (A : SchemeAdversaryDF Γ T Sig SS RS M CCoins E) :
+    𝒟[do
+        let (vs, h) ← simulateQ lImpl ((initLocalFixed cka prng fs lam moInit j k_fs).run {})
+        match vs with
+        | none => pure false
+        | some (vA, vB) =>
+          let g : Ctx Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E :=
+            { st := fun P => match P with | .A => vA | .B => vB, b := false }
+          let r ← simulateQ lImpl ((simulateQ implLF A).run { g, h })
+          pure (authOut (2 + Δcka) mo.policy r.2 && (r.2.h.lastIdx == some j))] {true} ≤
+      𝒟[(simulateQ (implFS fs) (do
+          let (vpOpt, h₁) ← (initFS cka prng fs lam moInit j).run {}
+          match vpOpt with
+          | none => pure none
+          | some (vpA, vpB) => do
+            let g₀ : Ctx Γ T Sig (Option SS) (Option RS) M E :=
+              { st := fun | .A => vpA | .B => vpB, b := false }
+            let res ← (simulateQ implF A).run { g := g₀, h := h₁, abort := false }
+            pure (some res))).run (FSAEAD.initState fs k_fs b_fs) >>= fun z => pure z.2.win] {true} := by
+  by_cases hvg : lastLeakGuessAdmissible (2 + Δcka) mo.tL mo.tStar = true
+  · simp only [simulateQ_bind, StateT.run_bind, bind_assoc]
+    refine leComp_init cka prng fs lam Δcka qep moInit j k_fs b_fs _ _ ?_
+    rintro ⟨vsL, hL⟩ ⟨⟨vsF, hF⟩, stF⟩ ⟨vAL, vBL, vAF, vBF, rfl, rfl, hdead | hs⟩
+    · let esL₀ : EStateL Γ T Sig SS RS M E K I :=
+        { g := { st := fun P => match P with | .A => vAL | .B => vBL, b := false }, h := hL }
+      have hdead' : LHSDead Δcka mo j esL₀ := by
+        rcases hdead with ⟨habw, _⟩ | ⟨hab, hwin, hid, hR⟩
+        · cases habw
+        · refine Or.inr ⟨hab, hwin, hid, ?_⟩
+          unfold RWrongSession at hR ⊢; rwa [← htS_eq]
+      exact le_of_eq_of_le
+        (evalDist_runLocAtFixedDFG_eq_zero_of_dead Δcka mo implLF j hdead_step A esL₀ hdead') zero_le
+    · have hs' : SyncLFS fs Δcka qep mo j k_fs
+          { g := { st := fun P => match P with | .A => vAL | .B => vBL, b := false }, h := hL }
+          { g := { st := fun P => match P with | .A => vAF | .B => vBF, b := false }, h := hF }
+          stF := by
+        rcases moInit with ⟨a₁, tL₁, tS₁⟩; rcases mo with ⟨a₂, tL₂, tS₂⟩
+        dsimp only at htL_eq htS_eq; subst htL_eq htS_eq
+        exact { hs with }
+      refine le_trans (runLocAtFixedDFG_le_runFDFG fs Δcka qep mo implLF implF j k_fs hdead_step
+        (hstep hvg) A hs') (le_of_eq (congrArg (fun p => 𝒟[p] {true}) ?_))
+      simp only [simulateQ_bind, simulateQ_pure, StateT.run_bind, StateT.run_pure, bind_assoc,
+        pure_bind]
+  · have hvg_f : lastLeakGuessAdmissible (2 + Δcka) mo.tL mo.tStar = false :=
+      Bool.eq_false_iff.mpr hvg
+    have hzero : 𝒟[do
+        let (vs, h) ← simulateQ lImpl ((initLocalFixed cka prng fs lam moInit j k_fs).run {})
+        match vs with
+        | none => pure false
+        | some (vA, vB) =>
+          let g : Ctx Γ T Sig (SS × Option ℕ) (RS × Option ℕ) M E :=
+            { st := fun P => match P with | .A => vA | .B => vB, b := false }
+          let r ← simulateQ lImpl ((simulateQ implLF A).run { g, h })
+          pure (authOut (2 + Δcka) mo.policy r.2 && (r.2.h.lastIdx == some j))] {true} = 0 := by
+      refine evalDist_bind_eq_zero _ _ fun r _ => ?_
+      rcases r with ⟨_ | ⟨vA, vB⟩, h⟩
+      · simp
+      · exact evalDist_runLocAtFixedDFG_eq_zero_of_not_validGuess Δcka implLF mo.policy j hvg_f A _
+    rw [hzero]; exact zero_le
+
+theorem localAuthAtDFG_le_fsWinDFG
+    (locAt : ProbComp Bool) (locFixed : K → ProbComp Bool)
+    (runFS : FSAEAD.AdversaryComp SS RS (Header T) M E
+      (Option (Bool × EState (PartyState Γ T Sig (Option SS) (Option RS)) M (Header T × E)
+        (FSState T Sig K I SS RS E))))
+    (h1 : 𝒟[locAt] {true} ≤ 𝒟[($ᵗ K : ProbComp K) >>= fun k_fs => locFixed k_fs] {true})
+    (h2 : ∀ k_fs b_fs, 𝒟[locFixed k_fs] {true} ≤
+      𝒟[(simulateQ (implFS fs) runFS).run (FSAEAD.initState fs k_fs b_fs) >>=
+        fun z => pure z.2.win] {true}) :
+    𝒟[locAt] {true} ≤
+      FSAEAD.advantage fs (show FSAEAD.AdversaryComp SS RS (Header T) M E Bool from
+        runFS >>= fun _ => sampleT Bool) := by
+  rw [advantage_bind_sampleT_bool]
+  refine le_trans h1 ?_
+  unfold fsWin
+  rw [← OracleComp.evalDist_bind_const ($ᵗ Bool) (($ᵗ K : ProbComp K) >>= fun k_fs => locFixed k_fs)]
+  exact evalDist_bind_mono ($ᵗ Bool) _ _ fun b_fs _ =>
+    evalDist_bind_mono ($ᵗ K) _ _ fun k_fs _ => h2 k_fs b_fs
+
+omit [Inhabited E] [SampleableType KR] [SampleableType KC] in
+theorem leComp_corrEG_PRNG_local
+    (corrAllow : ∀ {St : Type}, GameState St M (Header T × E) → Party → Bool)
+    (afterC : ∀ {St : Type}, GameState St M (Header T × E) → Party → GameState St M (Header T × E))
+    (P : Party)
+    {esP : EStateP Γ T Sig SS RS M E K} {sp : PRFPRNG.GameState Sig I K}
+    {esL : EStateL Γ T Sig SS RS M E K I} (hsync : SyncPL Δcka mo esP sp esL)
+    (hallow : corrAllow esP.g P = corrAllow esL.g P)
+    (hac_er : eraseSt (afterC esP.g P) = eraseSt (afterC esL.g P))
+    (hstP : (afterC esP.g P).st = esP.g.st) (hstL : (afterC esL.g P).st = esL.g.st)
+    (hepL : (afterC esL.g P).epoch = esL.g.epoch) (htrL : (afterC esL.g P).trans = esL.g.trans)
+    (hcomp : ∀ pos ∈ (afterC esL.g P).comp, healedBy (afterC esL.g P).tL (2 + Δcka) pos.epoch = false) :
+    LeComp (StepRel Δcka mo)
+      ((simulateQ (pImpl prng)
+        ((corrEG corrAllow afterC (hooksPRNG cka prng fs mo) mo.policy P).run esP)).run sp)
+      (simulateQ lImpl
+        ((corrEG corrAllow afterC (hooksLocal cka prng fs mo) mo.policy P).run esL)) := by
+  unfold corrEG
+  simp only [StateT.run_bind, StateT.run_get, pure_bind]
+  rw [hsync.abort_eq, eraseSt_win hsync.g_eq, hallow]
+  by_cases hguard : (esL.abort || esL.g.win || !(corrAllow esL.g P)) = true
+  · simp only [hguard, ↓reduceIte, StateT.run_pure, simulateQ_pure]
+    exact LeComp.pure (Or.inr ⟨rfl, hsync⟩)
+  · simp only [hguard, Bool.false_eq_true, ↓reduceIte]
+    rw [eraseSt_leakDoom hsync.g_eq hac_er mo.policy, eraseSt_corrDoom hsync.g_eq mo.policy P]
+    by_cases hdoom : (mo.policy.leakDoom esL.g (afterC esL.g P) || mo.policy.corrDoom esL.g P) = true
+    · simp only [hdoom, ↓reduceIte, abortE, StateT.run_bind, StateT.run_modify, pure_bind,
+        StateT.run_pure, simulateQ_pure]
+      exact LeComp.pure (Or.inl rfl)
+    · simp only [hdoom, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, run_liftH, hooksPRNG,
+        hooksLocal]
+      have hvp := hsync.vp_rel P
+      rcases hrootP : (esP.g.st P).root with _ | σ
+      · simp only [StateT.run_pure, pure_bind, abortE, StateT.run_bind, StateT.run_modify,
+          simulateQ_pure]
+        exact LeComp.pure (Or.inl rfl)
+      · have hσ_eq : σ = (esL.g.st P).root := hvp.root_eq σ hrootP
+        subst hσ_eq
+        simp only [StateT.run_pure, pure_bind]
+        refine LeComp.pure (Or.inr ⟨?_, ?_⟩)
+        · dsimp only [realParty]
+          rw [hvp.id_P, hvp.id_L, hvp.γ_eq, hvp.Tcur_eq, hvp.tcur_P, hvp.tcur_L, hvp.vS_eq]
+          congr 3; funext t'; exact hvp.vR_eq t'
+        · refine ⟨hsync.abort_eq, hac_er, ?_, hsync.cache_rel, hsync.sp_b, hsync.table_eq,
+            hsync.corr_tH, hcomp, ?_, ?_, ?_, ?_, ?_, ?_⟩
+          · intro Q; rw [hstP, hstL, hepL]; exact hsync.vp_rel Q
+          · intro r hr; rw [htrL] at hr; rw [hepL]; exact hsync.trans_epoch r hr
+          · intro Q; rw [hepL]; exact hsync.epoch_le Q
+          · intro Q hlt; rw [hepL] at hlt ⊢; exact hsync.epoch_sends Q hlt
+          · intro Q h1 h2; rw [hepL] at h1 h2; rw [hstL]; exact hsync.root_max Q h1 h2
+          · intro hpos Q h1 h2; rw [hepL] at h1; rw [hstL]; exact hsync.root_pred hpos Q h1 h2
+          · intro Tc σc k idx? h1 h2; rw [hepL] at h1 h2; exact hsync.cache_max Tc σc k idx? h1 h2
+
+theorem corrEG_sessInv {q rem : ℕ}
+    (corrAllow : ∀ {St : Type}, GameState St M (Header T × E) → Party → Bool)
+    (afterC : ∀ {St : Type}, GameState St M (Header T × E) → Party → GameState St M (Header T × E))
+    (P : Party) (esL : EStateL Γ T Sig SS RS M E K I) (hS : SessInv mo q rem esL) (hrem : 0 < rem)
+    (hst : (afterC esL.g P).st = esL.g.st) (hwin : (afterC esL.g P).win = esL.g.win)
+    {r : Option (PartyState Γ T Sig SS RS) × EStateL Γ T Sig SS RS M E K I}
+    (hr : r ∈ support (simulateQ lImpl ((corrEG corrAllow afterC (hooksLocal cka prng fs mo) mo.policy P).run esL))) :
+    SessInv mo q (rem - 1) r.2 := by
+  have hrem_mono :
+      (esL.g.win = true ∧ ∃ j, j < q ∧ esL.h.lastIdx = some j) ∨
+      (esL.g.win = false ∧
+        ((mo.tStar = 0 ∧ esL.h.sessions.length ≤ 1 ∧ rem - 1 ≤ q) ∨
+         (0 < mo.tStar ∧ esL.h.sessions.length + (rem - 1) ≤ q))) := by
+    rcases hS.bound with hwin' | ⟨hnw, ⟨ht0, hle1, _⟩ | hpos⟩
+    · exact Or.inl hwin'
+    · exact Or.inr ⟨hnw, Or.inl ⟨ht0, hle1, by omega⟩⟩
+    · exact Or.inr ⟨hnw, Or.inr ⟨hpos.1, by omega⟩⟩
+  have hS_noop : SessInv mo q (rem - 1) esL := ⟨hS.vR_idx, hS.cache_idx, hrem_mono⟩
+  simp only [corrEG, StateT.run_bind, StateT.run_get, pure_bind] at hr
+  split at hr
+  · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
+    subst hr; exact hS_noop
+  · split at hr
+    · simp only [abortE, StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
+        simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
+      subst hr; exact ⟨hS_noop.vR_idx, hS_noop.cache_idx, hS_noop.bound⟩
+    · simp only [hooksLocal, run_liftH, pure_bind, StateT.run_bind, StateT.run_pure,
+        StateT.run_modify, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
+      subst hr
+      refine ⟨fun Q rsv hq => hS_noop.vR_idx Q rsv (by simpa [hst] using hq), hS_noop.cache_idx, ?_⟩
+      simpa [hwin] using hS_noop.bound
+
+theorem corrEG_sessions_le
+    (corrAllow : ∀ {St : Type}, GameState St M (Header T × E) → Party → Bool)
+    (afterC : ∀ {St : Type}, GameState St M (Header T × E) → Party → GameState St M (Header T × E))
+    (P : Party) (esL : EStateL Γ T Sig SS RS M E K I)
+    {r : Option (PartyState Γ T Sig SS RS) × EStateL Γ T Sig SS RS M E K I}
+    (hr : r ∈ support (simulateQ lImpl ((corrEG corrAllow afterC (hooksLocal cka prng fs mo) mo.policy P).run esL))) :
+    esL.h.sessions.length ≤ r.2.h.sessions.length := by
+  simp only [corrEG, StateT.run_bind, StateT.run_get, pure_bind] at hr
+  split at hr
+  · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
+    subst hr; exact le_rfl
+  · split at hr
+    · simp only [abortE, StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
+        simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
+      subst hr; exact le_rfl
+    · simp only [hooksLocal, run_liftH, pure_bind, StateT.run_bind, StateT.run_pure,
+        StateT.run_modify, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
+      subst hr; exact le_rfl
+
+theorem corrEG_shiftLe {j : ℕ}
+    (corrAllow : ∀ {St : Type}, GameState St M (Header T × E) → Party → Bool)
+    (afterC : ∀ {St : Type}, GameState St M (Header T × E) → Party → GameState St M (Header T × E))
+    (P : Party) {esL : EStateL Γ T Sig SS RS M E K I}
+    (hle : esL.h.sessions.length ≤ j) (hinv : TabSessInv mo esL.h) :
+    ShiftLe mo j (fun r => r.2.h)
+      (simulateQ lImpl ((corrEG corrAllow afterC (hooksLocal cka prng fs mo) mo.policy P).run esL))
+      (fun k_fs => simulateQ lImpl ((corrEG corrAllow afterC (hooksLocalFixed cka prng fs mo j k_fs) mo.policy P).run esL)) := by
+  simp only [corrEG, StateT.run_bind, StateT.run_get, pure_bind, hooksLocal, hooksLocalFixed]
+  split
+  · simp only [StateT.run_pure, simulateQ_pure]; exact ShiftLe.pure mo _ hle hinv
+  · split
+    · simp only [abortE, StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
+        simulateQ_pure]
+      exact ShiftLe.pure mo _ hle hinv
+    · simp only [StateT.run_bind]; exact ShiftLe.pure mo _ hle hinv
+
+theorem corrEG_preserves_LHSDead (j : ℕ) (k_fs : K)
+    (corrAllow : ∀ {St : Type}, GameState St M (Header T × E) → Party → Bool)
+    (afterC : ∀ {St : Type}, GameState St M (Header T × E) → Party → GameState St M (Header T × E))
+    (P : Party) (esL : EStateL Γ T Sig SS RS M E K I) (hdead : LHSDead Δcka mo j esL)
+    (hst : (afterC esL.g P).st = esL.g.st) (hwin : (afterC esL.g P).win = esL.g.win)
+    {r : Option (PartyState Γ T Sig SS RS) × EStateL Γ T Sig SS RS M E K I}
+    (hr : r ∈ support (simulateQ lImpl ((corrEG corrAllow afterC (hooksLocalFixed cka prng fs mo j k_fs) mo.policy P).run esL))) :
+    LHSDead Δcka mo j r.2 := by
+  rcases hdead with ⟨habw, hout⟩ | ⟨hab, hwin0, hid, hR⟩
+  · simp only [corrEG, StateT.run_bind, StateT.run_get, pure_bind, habw, Bool.true_or, ↓reduceIte,
+      StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
+    subst hr; exact Or.inl ⟨habw, hout⟩
+  · simp only [corrEG, StateT.run_bind, StateT.run_get, pure_bind, hab, hwin0, Bool.false_or] at hr
+    split at hr
+    · simp only [StateT.run_pure, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
+      subst hr; exact Or.inr ⟨hab, hwin0, hid, hR⟩
+    · split at hr
+      · simp only [abortE, StateT.run_bind, StateT.run_modify, pure_bind, StateT.run_pure,
+          simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
+        subst hr; exact LHSDead.of_abort Δcka mo j rfl
+      · simp only [run_liftH, hooksLocalFixed, StateT.run_bind, StateT.run_pure, pure_bind,
+          StateT.run_modify, simulateQ_pure, support_pure, Set.mem_singleton_iff] at hr
+        subst hr
+        refine Or.inr ⟨hab, by simpa [hwin] using hwin0, fun Q => by simpa [hst] using hid Q, ?_⟩
+        simpa [RWrongSession, hst] using hR
+
+omit [SampleableType KR] [SampleableType KC] in
+theorem leComp_corrEG_LFS (j : ℕ) (k_fs : K)
+    (corrAllow : ∀ {St : Type}, GameState St M (Header T × E) → Party → Bool)
+    (afterC : ∀ {St : Type}, GameState St M (Header T × E) → Party → GameState St M (Header T × E))
+    (hauth : mo.auth = true)
+    (hvg : lastLeakGuessAdmissible (2 + Δcka) mo.tL mo.tStar = true) (P : Party)
+    {esL : EStateL Γ T Sig SS RS M E K I} {esF : EStateF Γ T Sig SS RS M E K I}
+    {st : FSGameState SS RS T M E} (hs : SyncLFS fs Δcka qep mo j k_fs esL esF st)
+    (hallow : corrAllow esF.g P = corrAllow esL.g P)
+    (hdoom_eq : (mo.policy.leakDoom esF.g (afterC esF.g P) || mo.policy.corrDoom esF.g P) =
+      (mo.policy.leakDoom esL.g (afterC esL.g P) || mo.policy.corrDoom esL.g P))
+    (hsync_loc : SyncLFS fs Δcka qep mo j k_fs
+      { esL with g := afterC esL.g P } { esF with g := afterC esF.g P } st)
+    (hcorr_heal : mo.tStar ≤ esL.g.epoch P → healedBy (afterC esL.g P).tL (2 + Δcka) mo.tStar = false)
+    (hcorr_trans : (afterC esL.g P).trans = esL.g.trans) :
+    LeComp (StepRelFS fs Δcka qep mo j k_fs)
+      (simulateQ lImpl ((corrEG corrAllow afterC (hooksLocalFixed cka prng fs mo j k_fs) mo.policy P).run esL))
+      ((simulateQ (implFS fs) ((corrEG corrAllow afterC (hooksFS cka prng fs Δcka mo j) mo.policy P).run esF)).run st) := by
+  unfold corrEG
+  simp only [StateT.run_bind, StateT.run_get, pure_bind,
+    hs.habortL, hs.habortF, hs.hwinL, hs.hwinF, Bool.false_or, hallow]
+  by_cases hallowT : corrAllow esL.g P = true
+  · simp only [hallowT, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hdoom_eq]
+    by_cases hdoom : (mo.policy.leakDoom esL.g (afterC esL.g P) || mo.policy.corrDoom esL.g P) = true
+    · simp only [hdoom, ↓reduceIte, abortE]
+      exact LeComp.pure (Or.inl (lhsDead_of_abort Δcka mo j esL))
+    · simp only [hdoom, Bool.false_eq_true, ↓reduceIte]
+      have hnot_cdoom : mo.policy.corrDoom esL.g P = false := by
+        cases h : mo.policy.corrDoom esL.g P <;> simp_all
+      have hvR_tStar : (esF.g.st P).vR mo.tStar ≠ some none := by
+        by_cases hP : P = Party.receiverOf mo.tStar
+        · subst hP
+          have hlt : (esL.g.st (Party.receiverOf mo.tStar)).tcur < mo.tStar := by
+            rw [hs.htcur_epoch]; by_contra hge
+            have := corrDoom_true_of_ge Δcka mo hauth hvg esL.g (Nat.le_of_not_lt hge)
+            rw [this] at hnot_cdoom; cases hnot_cdoom
+          rw [(hs.hvR_target_lt hlt).2.1]; intro h; cases h
+        · have hne : (P, mo.tStar) ≠ (Party.receiverOf mo.tStar, mo.tStar) :=
+            fun h => hP (Prod.ext_iff.mp h).1
+          rcases hs.hvR_other P mo.tStar hne with ⟨_, hF⟩ | ⟨rs, idx?, _, hF, _⟩ <;>
+            (rw [hF]; intro h; cases h)
+      have hvR_eq : ∀ t,
+          (match (esF.g.st P).vR t with
+            | some (some rs) => some rs | some none => none | none => none) =
+          ((esL.g.st P).vR t).map Prod.fst := by
+        intro t
+        by_cases hPt : (P, t) = (Party.receiverOf mo.tStar, mo.tStar)
+        · obtain ⟨rfl, rfl⟩ := Prod.ext_iff.mp hPt
+          have hlt : (esL.g.st (Party.receiverOf mo.tStar)).tcur < mo.tStar := by
+            rw [hs.htcur_epoch]; by_contra hge
+            have := corrDoom_true_of_ge Δcka mo hauth hvg esL.g (Nat.le_of_not_lt hge)
+            rw [this] at hnot_cdoom; cases hnot_cdoom
+          obtain ⟨hL, hF, _⟩ := hs.hvR_target_lt hlt; rw [hL, hF]; rfl
+        · rcases hs.hvR_other P t hPt with ⟨hL, hF⟩ | ⟨rs, idx?, hL, hF, _⟩ <;> (rw [hL, hF]; rfl)
+      rcases hs.hvS P with ⟨hvSL, hvSF⟩ | ⟨ss, idx?, hvSL, hvSF, _, _⟩ |
+          ⟨hP_s, hle_tcur, hqep_s, hsend_s, hsJ, hvSL, hvSF⟩
+      · simp only [run_liftH, hooksLocalFixed, hooksFS, hvSL, hvSF,
+          StateT.run_bind, StateT.run_pure, StateT.run_modify, pure_bind, simulateQ_pure]
+        refine LeComp.pure (Or.inr (Or.inr ⟨?_, hsync_loc⟩))
+        dsimp only [realParty, Option.map]
+        congr 2 <;> first | exact (hs.hidL P).trans (hs.hidF P).symm |
+          exact hs.hroot P | exact hs.hγ P |
+          exact hs.hTcur P | exact hs.htcur P | (funext t; exact (hvR_eq t).symm)
+      · simp only [run_liftH, hooksLocalFixed, hooksFS, hvSL, hvSF,
+          StateT.run_bind, StateT.run_pure, StateT.run_modify, pure_bind, simulateQ_pure]
+        refine LeComp.pure (Or.inr (Or.inr ⟨?_, hsync_loc⟩))
+        dsimp only [realParty, Option.map]
+        congr 2 <;> first | exact (hs.hidL P).trans (hs.hidF P).symm |
+          exact hs.hroot P | exact hs.hγ P |
+          exact hs.hTcur P | exact hs.htcur P | (funext t; exact (hvR_eq t).symm)
+      · simp only [run_liftH, hooksLocalFixed, hooksFS, hvSL, hvSF,
+          StateT.run_bind, StateT.run_get, hs.hextF, pure_bind,
+          simulateQ_bind, simulateQ_implFS_corruptSenderQuery, bind_assoc,
+          FSAEAD.corruptSender, hs.hendedFS, Bool.false_eq_true, ↓reduceIte,
+          StateT.run_modify, StateT.run_pure, simulateQ_pure]
+        refine LeComp.pure (Or.inr (Or.inr ⟨?_, ?_⟩))
+        · dsimp only [realParty, Option.map]
+          congr 2 <;> first | exact (hs.hidL P).trans (hs.hidF P).symm |
+            exact hs.hroot P | exact hs.hγ P |
+            exact hs.hTcur P | exact hs.htcur P | (funext t; exact (hvR_eq t).symm)
+        · refine { hsync_loc with
+            hendedFS := rfl, hextF := rfl, hfsSCorr := rfl
+            hnot_senderJ := fun hnot => False.elim (hnot hsJ)
+            hcorr_sync := ?_ }
+          intro corrAt hcorr; dsimp only at hcorr; injection hcorr with hcorr_eq; subst hcorr_eq
+          have hep : mo.tStar ≤ esL.g.epoch P := by rwa [← hs.htcur_epoch P]
+          refine ⟨hsJ, hqep_s, hcorr_heal hep, fun r hr hepoch_r hlt_r => ?_⟩
+          cases hsc : st.senderCorruptedAt with
+          | none =>
+            rw [hsc, Option.getD_none] at hlt_r
+            have hle_idx := (hs.htrans_wf r (hcorr_trans ▸ hr)).2.2.2.2 hepoch_r hsJ; omega
+          | some c₀ =>
+            rw [hsc, Option.getD_some] at hlt_r
+            exact (hsync_loc.hcorr_sync c₀ hsc).2.2.2 r hr hepoch_r hlt_r
+  · simp only [hallowT, Bool.not_false, ↓reduceIte, StateT.run_pure, simulateQ_pure]
+    exact LeComp.pure (Or.inr (Or.inr ⟨rfl, hs⟩))
+
+end GenericDF
+
 end CryptoGames.SM.Construction.AuthL11
 
 namespace CryptoGames.SM.Construction.DeliverForge

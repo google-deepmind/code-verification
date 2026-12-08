@@ -28,9 +28,9 @@ public import ProofLib.SymExec.BlockChunk
      - Direct composition via `Reaches.cut_at_off` and `Reaches.chunk_step_regs`.
   2. **Evaluator-to-`SimdLanes` Bridge Lemmas**:
      - `evalSimdPermuteVal` (`UZP1`, `TRN1`, `ZIP1`, `UZP2`, `TRN2`, `ZIP2` across `16B`, `8H`,
-       `4S`, `2D`, plus `8B`/`4H` `Q = false`) ↔ `Carbon.Pure.simd{Uzp,Trn,Zip}*`.
+       `4S`, `2D`, plus `8B`/`4H` `Q = false`) ↔ `AtomSep.Pure.simd{Uzp,Trn,Zip}*`.
      - `evalSimdTblVal` (`TBL`/`TBX` 1–4 register tables + `lane8_evalSimdTblVal` + `Q = false`) ↔
-       `Carbon.Pure.simdTbl{1..4}` / `simdTbx{1..4}`.
+       `AtomSep.Pure.simdTbl{1..4}` / `simdTbx{1..4}`.
      - `SQDMULH` / `SQRDMULH` (`evalSimdThreeSameExt_*`, `evalSimdThreeSamePure?_*`,
        `sLane16_simd{Sqdmulh,Sqrdmulh}16_of_abs_lt_either`,
        `sLane32_simd{Sqdmulh,Sqrdmulh}32_of_abs_lt_either`).
@@ -44,9 +44,9 @@ set_option autoImplicit false
 
 public section
 
-namespace Carbon.Testing.BlockChunk
+namespace AtomSep.Testing.BlockChunk
 
-open Arm64 Arm64.Obj Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.ObjLink
 
 @[expose] def wordsToBytes (ws : List (BitVec 32)) : List (BitVec 8) :=
   ws.flatMap Arm64.leBytes32
@@ -312,6 +312,6 @@ example (P : SepProp) : P ⊢ P := by
 example (P : SepProp) : P ⊢ P := by
   sym_cuts [0x04]
 
-end Carbon.Testing.BlockChunk
+end AtomSep.Testing.BlockChunk
 
 end

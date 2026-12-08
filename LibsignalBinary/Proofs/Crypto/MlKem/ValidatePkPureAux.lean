@@ -14,7 +14,7 @@ public import LibsignalBinary.Specifications.CryptoGames.KEM.MlKem
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.EncodeHigh -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase
+public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.Common
 import LibsignalBinary.Proofs.Crypto.MlKem.PortableDeserializeBase
 
@@ -55,7 +55,7 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Serialize.EncodeHigh 
   unpack16 unpack32 neonSerialize12Mix neonSerialize12Mix_unmasked
   neonSerialize12Half neonSerialize12Bytes neonSerialize12Bytes_eq
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase (dup4x32 mask32_getLsbD)
+open LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase (dup4x32 mask32_getLsbD)
 open LibsignalBinary.Proofs.Crypto.MlKem.PortableDeserializeBase (
   decodeCoeff16 getLsbD_decodeCoeff16 decodeCoeff16_chunk_toNat_eq_byteDecodeRaw
 )
@@ -261,10 +261,10 @@ private theorem deserModQHalfVec_eq_decodeCoeff16 (bs12 : List (BitVec 8)) (hlen
 theorem deserModQ_chunk_eq_polyVec128 (ekSlice : List (BitVec 8)) (c : Nat)
     (hc : c < 16) (hlen : ekSlice.length = 384) :
     let p16 := reducePoly16ModQ ekSlice
-    let s0 := Carbon.Pure.readSlice ekSlice (24 * c) 8
-    let s1 := Carbon.Pure.readSlice ekSlice (24 * c + 8) 4
-    let s2 := Carbon.Pure.readSlice ekSlice (24 * c + 12) 8
-    let s3 := Carbon.Pure.readSlice ekSlice (24 * c + 20) 4
+    let s0 := AtomSep.Pure.readSlice ekSlice (24 * c) 8
+    let s1 := AtomSep.Pure.readSlice ekSlice (24 * c + 8) 4
+    let s2 := AtomSep.Pure.readSlice ekSlice (24 * c + 12) 8
+    let s3 := AtomSep.Pure.readSlice ekSlice (24 * c + 20) 4
     deserModQHalfVec (word64OfBytesLE s0 0) (word32OfBytesLE s1 0) =
       PolyVec128 p16 ⟨2 * c, by omega⟩ ∧
     deserModQHalfVec (word64OfBytesLE s2 0) (word32OfBytesLE s3 0) =
@@ -272,41 +272,41 @@ theorem deserModQ_chunk_eq_polyVec128 (ekSlice : List (BitVec 8)) (c : Nat)
   dsimp only
   let ch24 := (ekSlice.drop (24 * c)).take 24
   have hch24_len : ch24.length = 24 := by simp [ch24, hlen]; omega
-  have hw0 : word64OfBytesLE (Carbon.Pure.readSlice ekSlice (24 * c) 8) 0 =
+  have hw0 : word64OfBytesLE (AtomSep.Pure.readSlice ekSlice (24 * c) 8) 0 =
       word64OfBytesLE (ch24.take 12) 0 := by
-    have hg : ∀ j < 8, (Carbon.Pure.readSlice ekSlice (24 * c) 8).getD j 0#8 =
+    have hg : ∀ j < 8, (AtomSep.Pure.readSlice ekSlice (24 * c) 8).getD j 0#8 =
         (ch24.take 12).getD j 0#8 := by
       intro j hj
-      simp [ch24, Carbon.Pure.readSlice, List.getD_eq_getElem?_getD,
+      simp [ch24, AtomSep.Pure.readSlice, List.getD_eq_getElem?_getD,
         hj, show j < 12 by omega, show j < 24 by omega]
     dsimp only [word64OfBytesLE, word32OfBytesLE]; simp only [Nat.zero_add]
     rw [hg 0 (by decide), hg 1 (by decide), hg 2 (by decide), hg 3 (by decide),
         hg 4 (by decide), hg 5 (by decide), hg 6 (by decide), hg 7 (by decide)]
-  have hw1 : word32OfBytesLE (Carbon.Pure.readSlice ekSlice (24 * c + 8) 4) 0 =
+  have hw1 : word32OfBytesLE (AtomSep.Pure.readSlice ekSlice (24 * c + 8) 4) 0 =
       word32OfBytesLE (ch24.take 12) 8 := by
-    have hg : ∀ j < 4, (Carbon.Pure.readSlice ekSlice (24 * c + 8) 4).getD j 0#8 =
+    have hg : ∀ j < 4, (AtomSep.Pure.readSlice ekSlice (24 * c + 8) 4).getD j 0#8 =
         (ch24.take 12).getD (8 + j) 0#8 := by
       intro j hj
-      simp [ch24, Carbon.Pure.readSlice, List.getD_eq_getElem?_getD,
+      simp [ch24, AtomSep.Pure.readSlice, List.getD_eq_getElem?_getD,
         hj, show 8 + j < 12 by omega, show 8 + j < 24 by omega, Nat.add_assoc]
     dsimp only [word32OfBytesLE]; simp only [Nat.zero_add]
     rw [hg 0 (by decide), hg 1 (by decide), hg 2 (by decide), hg 3 (by decide)]
-  have hw2 : word64OfBytesLE (Carbon.Pure.readSlice ekSlice (24 * c + 12) 8) 0 =
+  have hw2 : word64OfBytesLE (AtomSep.Pure.readSlice ekSlice (24 * c + 12) 8) 0 =
       word64OfBytesLE (ch24.drop 12) 0 := by
-    have hg : ∀ j < 8, (Carbon.Pure.readSlice ekSlice (24 * c + 12) 8).getD j 0#8 =
+    have hg : ∀ j < 8, (AtomSep.Pure.readSlice ekSlice (24 * c + 12) 8).getD j 0#8 =
         (ch24.drop 12).getD j 0#8 := by
       intro j hj
-      simp [ch24, Carbon.Pure.readSlice, List.getD_eq_getElem?_getD,
+      simp [ch24, AtomSep.Pure.readSlice, List.getD_eq_getElem?_getD,
         hj, show 12 + j < 24 by omega, Nat.add_assoc]
     dsimp only [word64OfBytesLE, word32OfBytesLE]; simp only [Nat.zero_add]
     rw [hg 0 (by decide), hg 1 (by decide), hg 2 (by decide), hg 3 (by decide),
         hg 4 (by decide), hg 5 (by decide), hg 6 (by decide), hg 7 (by decide)]
-  have hw3 : word32OfBytesLE (Carbon.Pure.readSlice ekSlice (24 * c + 20) 4) 0 =
+  have hw3 : word32OfBytesLE (AtomSep.Pure.readSlice ekSlice (24 * c + 20) 4) 0 =
       word32OfBytesLE (ch24.drop 12) 8 := by
-    have hg : ∀ j < 4, (Carbon.Pure.readSlice ekSlice (24 * c + 20) 4).getD j 0#8 =
+    have hg : ∀ j < 4, (AtomSep.Pure.readSlice ekSlice (24 * c + 20) 4).getD j 0#8 =
         (ch24.drop 12).getD (8 + j) 0#8 := by
       intro j hj
-      simp [ch24, Carbon.Pure.readSlice, List.getD_eq_getElem?_getD,
+      simp [ch24, AtomSep.Pure.readSlice, List.getD_eq_getElem?_getD,
         hj, show 12 + (8 + j) < 24 by omega,
         show 24 * c + 20 + j = 24 * c + (12 + (8 + j)) by omega]
     dsimp only [word32OfBytesLE]; simp only [Nat.zero_add]
@@ -408,7 +408,7 @@ theorem ser12StoreBytes_eq_slice (ekSlice : List (BitVec 8)) (c : Nat)
       leBytes32 (m0Hi.truncate 32) ++ leBytes16 (lane16 m0Hi 2) ++
       leBytes32 (m1.truncate 32) ++ leBytes16 (lane16 m1 2) ++
       leBytes32 (m1Hi.truncate 32) ++ leBytes16 (lane16 m1Hi 2) =
-      Carbon.Pure.readSlice (byteEncode 12 (reducePolyModQ ekSlice)) (24 * c) 24 := by
+      AtomSep.Pure.readSlice (byteEncode 12 (reducePolyModQ ekSlice)) (24 * c) 24 := by
   dsimp only
   set v0 := PolyVec128 (reducePoly16ModQ ekSlice) ⟨2 * c, by omega⟩
   set v1 := PolyVec128 (reducePoly16ModQ ekSlice) ⟨2 * c + 1, by omega⟩
@@ -430,7 +430,7 @@ theorem ser12StoreBytes_eq_slice (ekSlice : List (BitVec 8)) (c : Nat)
           neonSerialize12Bytes v0 v1 := by
     simp [neonSerialize12Bytes, neonSerialize12Half, List.append_assoc]
   rw [hlhs, hneon]
-  unfold Carbon.Pure.readSlice
+  unfold AtomSep.Pure.readSlice
   rw [show 24 * c = 2 * 12 * c by omega, show (24 : Nat) = 2 * 12 from rfl,
       byteEncode_chunk_slice_eq 12 (by decide) (reducePolyModQ ekSlice) c hc]
   unfold byteEncodeChunkVec byteEncodeChunk

@@ -51,21 +51,20 @@ namespace LibsignalBinary.Proofs.Cli.LinkExtSpqrSend1b
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp SepPersistent Dfrac GName Entails Reaches
+open AtomSep (AbiCallOk SepProp SepPersistent Dfrac GName Entails Reaches
   pure_sepConj_elim_left pure_sepConj_intro_left sepExists_intro sepExists_mono)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoVerification.LibsignalSpqrV1 (Poly Point SortedSetPt PolyEncoder PolyDecoder
   EncodingError Chunk)
 open CryptoVerification.SignalSession (Inputs Outcome OutcomeMatchesProcess)
-open LibsignalBinary.Proofs.LinkBase (LibsignalCliFullPlacement LibsignalCliStaticLoaded
-  libsignalCliStaticLoaded_to_spqrFull)
+open LibsignalBinary.Proofs.LinkBase (LibsignalCliFullPlacement)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeSatisfiesModule)
 open LibsignalBinary.Proofs.Spqr.Defs (spqrPolyEncoderEncodeBytesSym)
 open LibsignalBinary.Proofs.Spqr.PolyEncodeBytes (polyEncodeBytesVal encodeBytes_eq_ok
   SpqrPolyEncodeBytesCodeCtx encodeBytesPhysCost encodeBytesSlotsCost
   polyEncoderEncodeBytesTag64Spec spqr_poly_encoder_encode_bytes_tag64_sym_ok)
 open LibsignalBinary.Proofs.Spqr.Top (spqr_full_satisfies)
-open LibsignalBinary.Proofs.Cli.MainExecStartup (cliMkMallocngGib2)
+open LibsignalBinary.Proofs.Cli.MainExecStartup (cliMkMallocngGib2OnExit cliMkMallocngGib2)
 open LibsignalBinary.Proofs.Cli.SpqrSendDefs (PointSliceOwn PolySliceOwn SortedSetSliceOwn
   PolyEncoderOwn PolyDecoderOwn ChunkOwn PolyEncoderEncodeResOwn)
 open LibsignalBinary.Proofs.Cli.SpqrSendOwn (PolyEncoderTag64Own)
@@ -73,8 +72,9 @@ open LibsignalBinary.Proofs.Cli.SpqrSendExtSpqrSpecs (polyEncoderEncodeBytesCall
 open LibsignalBinary.Proofs.Cli.SpqrSendCutPoints (PolyEncoderEncodeResTag64Own
   polyEncoderEncodeBytesTag64CallSpec)
 open LibsignalBinary.Proofs.Cli.LinkBudgets (cliSpqrSendBudgets)
-open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (cliStartupPlacement_of_full)
-open LibsignalBinary.Proofs.Cli.LinkExtSpqrPool3 (cliSpqrPolyExtDeps)
+open LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv (CliNonProtocolLoaded CliNonProtocolNoMlKemLoaded
+  cliStartupPlacement_of_full nonProtocol_to_noMlKem noMlKem_to_spqrFull)
+open LibsignalBinary.Proofs.Cli.LinkExtSpqrPool3 (cliSpqrPolyExtDeps_of_nonProtocolNoMlKem)
 
 /-! ## 1. `Spqr.*` ↔ `Cli.SpqrSend*` `Poly` Ownership Equality Bridges -/
 
@@ -148,28 +148,27 @@ private theorem polyEncoderEncodeResTag64Own_eq (block : BitVec 64 → Nat → S
 
 /-! ## 2. Concrete `.gib2` `PolyEncoder::encode_bytes` Exports -/
 
-section WithCliEnv
-variable {pl : LinkPlacement}
+section WithCliEnvNoMlKem
+variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat} {phdrBytes tdataBytes : List (BitVec 8)}
   (hfull : LibsignalCliFullPlacement pl entryAddr) (hrt : RuntimeSatisfiesModule pl)
-  (i : Inputs) (Q : Outcome → Prop) (sp0 : BitVec 64) (γ : GName)
+  (i : Inputs) (sp0 : BitVec 64) (γ : GName)
   {ctx : SepProp} [SepPersistent ctx]
-  (hstat : ctx ⊢ LibsignalCliStaticLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
-  (hm : ctx ⊢ (cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ).Ctx)
+  (hstat : ctx ⊢ CliNonProtocolNoMlKemLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+  (hm : ctx ⊢ (cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ).Ctx)
 
 include hrt hstat hm in
-/-- `.gib2` `Tag64` contract matching `CliSpqrSendArmsExtraDeps.poly_encode_bytes_tag64_ok`. -/
-theorem cli_spqr_poly_encode_bytes_tag64_ok
+/-- `onExit`-polymorphic `Tag64` `PolyEncoder::encode_bytes` contract over `CliNonProtocolNoMlKemLoaded`. -/
+theorem cli_spqr_poly_encode_bytes_tag64_of_nonProtocolNoMlKem
     (sretPtr msgPtr : BitVec 64) (dqMsg : Dfrac) (msg : List (BitVec 8))
     (res : Except EncodingError PolyEncoder) (pa sa : Nat) :
-    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
-    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
     AbiCallOk onExit (pl.symAddr spqrPolyEncoderEncodeBytesSym) ctx
       (polyEncoderEncodeBytesTag64CallSpec m.Heap m.Block sretPtr msgPtr dqMsg msg res pa sa
         (cliSpqrSendBudgets.encodeBytesPhys msg.length)
         (cliSpqrSendBudgets.encodeBytesSlots msg.length)
         cliSpqrSendBudgets.encodeBytesStack) := by
-  intro onExit m rb cap hsp hcap
+  intro m rb cap hsp hcap
   dsimp only [polyEncoderEncodeBytesTag64CallSpec]
   refine Reaches.assert_pure
     (φ := rb.x8 = sretPtr ∧ rb.x0 = msgPtr ∧ rb.x1 = BitVec.ofNat 64 msg.length ∧
@@ -182,7 +181,7 @@ theorem cli_spqr_poly_encode_bytes_tag64_ok
     rw [encodeBytes_eq_ok msg] at henc; exact (Except.ok.inj henc).symm
   subst hres
   have hcode : ctx ⊢ SpqrPolyEncodeBytesCodeCtx pl :=
-    Entails.trans (libsignalCliStaticLoaded_to_spqrFull hstat) (by extract_loaded_ctx)
+    Entails.trans (noMlKem_to_spqrFull hstat) (by extract_loaded_ctx)
   have hms : m.mallocStackNeed = 4880 := rfl
   exact (AbiCallOk.conseq
     (spec := polyEncoderEncodeBytesTag64Spec m.Heap m.Block sretPtr msgPtr dqMsg msg pa sa m.mallocStackNeed)
@@ -200,21 +199,20 @@ theorem cli_spqr_poly_encode_bytes_tag64_ok
       exact pure_sepConj_intro_left ⟨Nat.le_refl _, Nat.le_refl _⟩ Entails.rfl)
     (spqr_poly_encoder_encode_bytes_tag64_sym_ok m sretPtr msgPtr dqMsg msg pa sa
       m.mallocStackNeed m.freeStackNeed m.reallocStackNeed hfull.spqrFull.poly.encode_bytes hcode
-      (cliSpqrPolyExtDeps hfull hrt i Q sp0 γ hstat hm))) rb cap hsp hcap
+      (cliSpqrPolyExtDeps_of_nonProtocolNoMlKem hfull hrt i sp0 γ hstat hm))) rb cap hsp hcap
 
 include hrt hstat hm in
-/-- `.gib2` contract matching `CliSpqrSendExtDeps.poly_encode_bytes_ok`. -/
-theorem cli_spqr_poly_encode_bytes_ok
+/-- `onExit`-polymorphic `PolyEncoder::encode_bytes` contract over `CliNonProtocolNoMlKemLoaded`. -/
+theorem cli_spqr_poly_encode_bytes_of_nonProtocolNoMlKem
     (sretPtr msgPtr : BitVec 64) (dqMsg : Dfrac) (msg : List (BitVec 8))
     (res : Except EncodingError PolyEncoder) (pa sa : Nat) :
-    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
-    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    let m := cliMkMallocngGib2OnExit onExit (cliStartupPlacement_of_full hfull) sp0 i phdrAddr phnum γ
     AbiCallOk onExit (pl.symAddr spqrPolyEncoderEncodeBytesSym) ctx
       (polyEncoderEncodeBytesCallSpec m.Heap m.Block sretPtr msgPtr dqMsg msg res pa sa
         (cliSpqrSendBudgets.encodeBytesPhys msg.length)
         (cliSpqrSendBudgets.encodeBytesSlots msg.length)
         cliSpqrSendBudgets.encodeBytesStack) := by
-  intro onExit m
+  intro m
   have hms : m.mallocStackNeed = 4880 := rfl
   exact AbiCallOk.conseq
     (spec := LibsignalBinary.Proofs.Spqr.ChunkedRecvDeps.polyEncoderEncodeBytesCallSpec
@@ -231,8 +229,49 @@ theorem cli_spqr_poly_encode_bytes_ok
     ((spqr_full_satisfies hfull.spqrFull).poly_encode_bytes_call_ok m sretPtr msgPtr dqMsg msg res pa sa
       (cliSpqrSendBudgets.encodeBytesPhys msg.length) (cliSpqrSendBudgets.encodeBytesSlots msg.length)
       cliSpqrSendBudgets.encodeBytesStack m.mallocStackNeed m.freeStackNeed m.reallocStackNeed
-      (libsignalCliStaticLoaded_to_spqrFull hstat) (cliSpqrPolyExtDeps hfull hrt i Q sp0 γ hstat hm)
+      (noMlKem_to_spqrFull hstat) (cliSpqrPolyExtDeps_of_nonProtocolNoMlKem hfull hrt i sp0 γ hstat hm)
       (Nat.le_refl _) (Nat.le_refl _) (by dsimp only [cliSpqrSendBudgets]; rw [hms]; decide))
+
+end WithCliEnvNoMlKem
+
+section WithCliEnv
+variable {pl : LinkPlacement}
+  {entryAddr phdrAddr tdataVaddr : BitVec 64} {phnum : Nat} {phdrBytes tdataBytes : List (BitVec 8)}
+  (hfull : LibsignalCliFullPlacement pl entryAddr) (hrt : RuntimeSatisfiesModule pl)
+  (i : Inputs) (Q : Outcome → Prop) (sp0 : BitVec 64) (γ : GName)
+  {ctx : SepProp} [SepPersistent ctx]
+  (hstat : ctx ⊢ CliNonProtocolLoaded pl phdrAddr tdataVaddr phdrBytes tdataBytes)
+  (hm : ctx ⊢ (cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ).Ctx)
+
+include hrt hstat hm in
+/-- `.gib2` `Tag64` contract matching `CliSpqrSendArmsExtraDeps.poly_encode_bytes_tag64_ok`. -/
+theorem cli_spqr_poly_encode_bytes_tag64_ok
+    (sretPtr msgPtr : BitVec 64) (dqMsg : Dfrac) (msg : List (BitVec 8))
+    (res : Except EncodingError PolyEncoder) (pa sa : Nat) :
+    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
+    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    AbiCallOk onExit (pl.symAddr spqrPolyEncoderEncodeBytesSym) ctx
+      (polyEncoderEncodeBytesTag64CallSpec m.Heap m.Block sretPtr msgPtr dqMsg msg res pa sa
+        (cliSpqrSendBudgets.encodeBytesPhys msg.length)
+        (cliSpqrSendBudgets.encodeBytesSlots msg.length)
+        cliSpqrSendBudgets.encodeBytesStack) :=
+  cli_spqr_poly_encode_bytes_tag64_of_nonProtocolNoMlKem hfull hrt i sp0 γ
+    (nonProtocol_to_noMlKem hstat) hm sretPtr msgPtr dqMsg msg res pa sa
+
+include hrt hstat hm in
+/-- `.gib2` contract matching `CliSpqrSendExtDeps.poly_encode_bytes_ok`. -/
+theorem cli_spqr_poly_encode_bytes_ok
+    (sretPtr msgPtr : BitVec 64) (dqMsg : Dfrac) (msg : List (BitVec 8))
+    (res : Except EncodingError PolyEncoder) (pa sa : Nat) :
+    let onExit := fun out => ∃ o, Q o ∧ OutcomeMatchesProcess o out
+    let m := cliMkMallocngGib2 (cliStartupPlacement_of_full hfull) sp0 i Q phdrAddr phnum γ
+    AbiCallOk onExit (pl.symAddr spqrPolyEncoderEncodeBytesSym) ctx
+      (polyEncoderEncodeBytesCallSpec m.Heap m.Block sretPtr msgPtr dqMsg msg res pa sa
+        (cliSpqrSendBudgets.encodeBytesPhys msg.length)
+        (cliSpqrSendBudgets.encodeBytesSlots msg.length)
+        cliSpqrSendBudgets.encodeBytesStack) :=
+  cli_spqr_poly_encode_bytes_of_nonProtocolNoMlKem hfull hrt i sp0 γ
+    (nonProtocol_to_noMlKem hstat) hm sretPtr msgPtr dqMsg msg res pa sa
 
 end WithCliEnv
 

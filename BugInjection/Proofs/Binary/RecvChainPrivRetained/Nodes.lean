@@ -17,6 +17,7 @@ public import BugInjection.Proofs.Binary.RecvChainPrivRetained.Files
 public import BugInjection.Proofs.Spec.Common.KeygenImplHalf
 public import BugInjection.Proofs.Spec.SyntheticRecvChainPrivRetained.DefsI0
 import BugInjection.Proofs.Binary.RecvChainPrivRetained.NodesHelper
+import BugInjection.Proofs.Binary.NodesCommon
 import BugInjection.Proofs.Spec.CliExec.CompHooks0RealKeccak
 import BugInjection.Proofs.Spec.Common.KeygenSpecBridge
 import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ForwardProj
@@ -365,31 +366,7 @@ private theorem rcpr_events_compat :
   rw [forceListBV8_eq, forceListBV8_eq, forceListBV8_eq, forceListBV8_eq] at h
   exact h
 
-private theorem checkEventsCompatAt_prefix_noClear
-    (ks : KeygenSetup) (w : PQXDHSpqrSetup) :
-    ∀ (xs ys : List CliEventKg) (xs0 ys0 : List CliEvent)
-      (idsKg : Option BundlePreKeyIdsKg) (ids0 : Option BundlePreKeyIds),
-      (∀ e ∈ xs, ∀ p, e ≠ .clear p) →
-      xs.length = xs0.length →
-      checkEventsCompatAt ks w idsKg ids0 (xs ++ ys) (xs0 ++ ys0) = true →
-      checkEventsCompatAt ks w idsKg ids0 xs xs0 = true
-  | [], _, [], _, _, _, _, _, _ => rfl
-  | [], _, _ :: _, _, _, _, _, hlen, _ => by simp at hlen
-  | _ :: _, _, [], _, _, _, _, hlen, _ => by simp at hlen
-  | .clear p :: _, _, _ :: _, _, _, _, hnc, _, _ =>
-      absurd rfl (hnc (.clear p) List.mem_cons_self p)
-  | .env eKg :: restKg, ys, .env e0 :: rest0, ys0, idsKg, ids0, hnc, hlen, h => by
-      simp only [List.cons_append, checkEventsCompatAt, Bool.and_eq_true] at h ⊢
-      exact ⟨h.1, checkEventsCompatAt_prefix_noClear ks w restKg ys rest0 ys0 idsKg ids0
-        (fun e he => hnc e (List.mem_cons_of_mem _ he)) (by simpa using hlen) h.2⟩
-  | .env _ :: _, _, .run _ :: _, _, _, _, _, _, h => by
-      simp [List.cons_append, checkEventsCompatAt] at h
-  | .run _ :: _, _, .env _ :: _, _, _, _, _, _, h => by
-      simp [List.cons_append, checkEventsCompatAt] at h
-  | .run evKg :: restKg, ys, .run ev0 :: rest0, ys0, idsKg, ids0, hnc, hlen, h => by
-      simp only [List.cons_append, checkEventsCompatAt, Bool.and_eq_true] at h ⊢
-      exact ⟨h.1, checkEventsCompatAt_prefix_noClear ks w restKg ys rest0 ys0 _ _
-        (fun e he => hnc e (List.mem_cons_of_mem _ he)) (by simpa using hlen) h.2⟩
+open BugInjection.Proofs.Binary.NodesCommon (checkEventsCompatAt_prefix_noClear)
 
 private theorem rcpr_events2_compat :
     checkEventsCompat keygenSetup rcprSetup evs2Kg (rcprTrace.take 2) = true := by

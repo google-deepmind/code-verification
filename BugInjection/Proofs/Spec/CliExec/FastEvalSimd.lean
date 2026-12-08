@@ -243,14 +243,14 @@ private theorem fmov_leaf_vreg64_fpsr {fs : FastState} {s : State} (h : fs.Agree
   FastState.advancePC_agrees (FastState.orFpsr_agrees (writeVReg64_agrees h rd v) f)
 
 theorem fastExecFmovGprVec_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {sf : Bool} {ftype rmode : BitVec 2} {opcode : BitVec 3}
+    {sf : Bool} {ftype rmode : BitVec 2} {opcode : BitVec 3}
     {rn rd : BitVec 5}
     (heval : fastExecFmovGprVec sf ftype rmode opcode rn rd fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.fmovGprVec sf ftype rmode opcode rn rd) s) := by
+    fs'.Agrees (execInstPure (.fmovGprVec sf ftype rmode opcode rn rd) s) := by
   unfold fastExecFmovGprVec at heval
   simp only [readVReg32_eq h, readVReg64_eq h, FastState.readVReg128_eq h,
       FastState.readReg32_eq h, FastState.readReg64_eq h] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   by_cases h1 : (opcode == 0b110#3) = true
   · simp only [h1, ↓reduceIte] at heval ⊢
     by_cases ha : ((!sf && ftype == 0b00#2) && rmode == 0b00#2) = true
@@ -362,13 +362,13 @@ def fastExecFpCompare (ftype : BitVec 2) (rm : BitVec 5) (op : BitVec 2)
     none
 
 theorem fastExecFpCompare_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {ftype : BitVec 2} {rm : BitVec 5} {op : BitVec 2}
+    {ftype : BitVec 2} {rm : BitVec 5} {op : BitVec 2}
     {rn opcode2 : BitVec 5}
     (heval : fastExecFpCompare ftype rm op rn opcode2 fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.fpCompare ftype rm op rn opcode2) s) := by
+    fs'.Agrees (execInstPure (.fpCompare ftype rm op rn opcode2) s) := by
   unfold fastExecFpCompare at heval
   rw [readVReg32_eq h rn, readVReg32_eq h rm, readVReg64_eq h rn, readVReg64_eq h rm] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   by_cases h1 : (op == 0b00#2 &&
       (opcode2 == 0b00000#5 || opcode2 == 0b01000#5 ||
        opcode2 == 0b10000#5 || opcode2 == 0b11000#5)) = true
@@ -514,15 +514,15 @@ def fastExecSimdImmShift (q op : Bool) (immh : BitVec 4) (immb : BitVec 3)
         (evalSimdImmShiftNonZeroExtSatFlags q op immh immb opc vn)
 
 theorem fastExecSimdImmShift_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {q op : Bool} {immh : BitVec 4} {immb : BitVec 3}
+    {q op : Bool} {immh : BitVec 4} {immb : BitVec 3}
     {opc rn rd : BitVec 5}
     (heval : fastExecSimdImmShift q op immh immb opc rn rd fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.simdImmShift q op immh immb opc rn rd) s) := by
+    fs'.Agrees (execInstPure (.simdImmShift q op immh immb opc rn rd) s) := by
   unfold fastExecSimdImmShift at heval
   simp only [fastMapSimdLanes_eq, fastZipSimdLanes_eq, fastRangeLoop_eq_forIn,
     fastEvalSimdImmShiftNonZeroExt_eq] at heval
   rw [FastState.readVReg128_eq h rd, FastState.readVReg128_eq h rn] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   by_cases h0 : (immh == 0#4) = true
   · simp only [h0, ↓reduceIte] at heval ⊢
     by_cases hopc0 : opc.getLsbD 0 = true
@@ -622,15 +622,15 @@ def fastExecSimdInsDup (q op : Bool) (imm5 : BitVec 5) (imm4 : BitVec 4)
       none
 
 theorem fastExecSimdInsDup_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {q op : Bool} {imm5 : BitVec 5} {imm4 : BitVec 4}
+    {q op : Bool} {imm5 : BitVec 5} {imm4 : BitVec 4}
     {rn rd : BitVec 5}
     (heval : fastExecSimdInsDup q op imm5 imm4 rn rd fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.simdInsDup q op imm5 imm4 rn rd) s) := by
+    fs'.Agrees (execInstPure (.simdInsDup q op imm5 imm4 rn rd) s) := by
   unfold fastExecSimdInsDup at heval
   simp only [fastMapSimdLanes_eq] at heval
   rw [FastState.readReg64_eq h, FastState.readVReg128_eq h rn,
       FastState.readVReg128_eq h rd] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   by_cases h0 : ((imm5.extractLsb' 0 4) == 0#4) = true
   · simp [h0] at heval
   · simp only [h0, Bool.false_eq_true, ↓reduceIte] at heval ⊢

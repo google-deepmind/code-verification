@@ -2335,6 +2335,16 @@ fn link_and_verify_asm_pagesep(
     for (k, d) in ext_data.iter().enumerate() {
         c.arg(format!("--redefine-sym={}={}", d.raw, ExternData::sym(k)));
     }
+    if objs[0]
+        .sections
+        .iter()
+        .any(|s| s.name == ".note.gnu.property")
+    {
+        c.arg(format!(
+            "--rename-section=.note.gnu.property={}",
+            crate::link::SNAP_GNU_PROPERTY_SEC
+        ));
+    }
     assert!(c.arg(&orig_o).arg(&img0_o).status().unwrap().success());
 
     let got_vals: Vec<u64> = li.got.iter().map(|g| g.value(base)).collect();
@@ -3216,4 +3226,125 @@ fn std_binary_reproducible_across_tempdirs_passes_checks_and_runs_in_qemu() {
         assert_eq!(run_img.status.code(), Some(0));
         assert_eq!(String::from_utf8_lossy(&run_img.stdout), "ok\n");
     }
+}
+
+#[test]
+fn pinned_layout_models_alloc_note_as_rodata_and_rejects_writable_note() {
+    use object::elf;
+    use rust_obj2lean::trusted_common::{
+        ObjObject, ObjSection, ObjSymbol, SymBind, SymKind, SymSection,
+    };
+
+    let code: Vec<u8> = [0xd503_233fu32, 0xd503_23bfu32, 0xd65f_03c0u32] // paciasp; autiasp; ret
+        .iter()
+        .flat_map(|w| w.to_le_bytes())
+        .collect();
+    let note: Vec<u8> = [
+        4u32,
+        16,
+        5,
+        0x0055_4e47,
+        0xc000_0000,
+        4,
+        3,
+        0,
+    ]
+    .iter()
+    .flat_map(|w| w.to_le_bytes())
+    .collect();
+    let make_obj = |note_flags: u64| ObjObject {
+        name: "bti.o".into(),
+        sections: vec![
+            ObjSection {
+                name: ".text.entry".into(),
+                sh_type: elf::SHT_PROGBITS,
+                sh_flags: (elf::SHF_ALLOC | elf::SHF_EXECINSTR) as u64,
+                addr: 0,
+                align: 4,
+                entsize: 0,
+                size: code.len() as u64,
+                file_offset: 0,
+                bytes: code.clone(),
+                relocs: vec![],
+                is_rel: false,
+                elf_index: 1,
+            },
+            ObjSection {
+                name: ".note.gnu.property".into(),
+                sh_type: elf::SHT_NOTE,
+                sh_flags: note_flags,
+                addr: 0,
+                align: 8,
+                entsize: 0,
+                size: note.len() as u64,
+                file_offset: 0,
+                bytes: note.clone(),
+                relocs: vec![],
+                is_rel: false,
+                elf_index: 2,
+            },
+        ],
+        symbols: vec![ObjSymbol {
+            name: "entry".into(),
+            raw_name: "entry".into(),
+            kind: SymKind::Func,
+            bind: SymBind::Global,
+            vis: 0,
+            sec: SymSection::Sec(0),
+            value: 0,
+            size: code.len() as u64,
+        }],
+        groups: vec![],
+        elf_bytes: vec![],
+    };
+
+    let li = pinned_layout::link_with_layout(
+        &[make_obj(elf::SHF_ALLOC as u64)],
+        &[],
+        0,
+        pinned_layout::DataLayout::PageSeparated,
+    )
+    .expect("allocated read-only SHT_NOTE section must load as Rodata");
+    assert_eq!(li.code, code);
+    assert_eq!(li.data, note);
+    assert_eq!(li.ro_data, vec![(li.data_off, note.len() as u64)]);
+
+    let err = pinned_layout::link_with_layout(
+        &[make_obj((elf::SHF_ALLOC | elf::SHF_WRITE) as u64)],
+        &[],
+        0,
+        pinned_layout::DataLayout::PageSeparated,
+    )
+    .expect_err("writable SHT_NOTE section must be rejected")
+    .to_string();
+    assert!(err.contains("unsupported allocated section"), "{err}");
+}
+
+#[test]
+fn pagesep_links_and_verifies_alloc_note_as_rodata() {
+    if !have_link_tools() {
+        return;
+    }
+    let asm = "\
+.section .text.entry,\"ax\",@progbits
+.globl entry
+entry:
+    paciasp
+    autiasp
+    ret
+.section .rodata.val,\"a\",@progbits
+.p2align 3
+.quad 0x1122334455667788
+.section .note.gnu.property,\"a\",@note
+.p2align 3
+.long 4, 16, 5, 0x00554e47, 0xc0000000, 4, 3, 0
+.section .note.nonalloc,\"\",@note
+.p2align 2
+.long 0xdeadbeef
+";
+    let (li, _elf) = link_and_verify_asm_pagesep(asm, &[], 0);
+    // `.rodata.val` (8 bytes) + `.note.gnu.property` (32 bytes) are both loaded in `:imgro`,
+    // while `.note.nonalloc` (no SHF_ALLOC) is ignored.
+    assert_eq!(li.data.len(), 40);
+    assert_eq!(li.ro_data.len(), 2);
 }

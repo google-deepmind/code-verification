@@ -26,6 +26,8 @@ the active hybrid slot count `fsSlotCount`, and the per-slot FS-AEAD terms and `
 
 @[expose] public section
 
+set_option autoImplicit false
+
 open OracleComp OracleSpec ENNReal
 
 /-- `A` makes at most `q` queries to the Fig. 3 CKA oracles (its own coins are unrestricted). -/
@@ -83,6 +85,7 @@ variable {Pt : Type} [DecidableEq Pt]
 /-- Per-message AEAD ciphertext pairing wire `(ser, tag)` with the 32-byte SPQR salt. -/
 abbrev LCt := LibsignalCiphertextWithSalt32
 
+/-- FS-AEAD ratchet adversary over libsignal message headers, public parts, `Plain ℓ`, and `LCt`. -/
 abbrev FsAdv (Pt : Type) (ℓ : ℕ) :=
   FSAEAD.RatchetAdversary (BitVec 256) (BitVec 256) (Header Pt) (LibsignalMsgPublicPart × Plain ℓ) LCt
 

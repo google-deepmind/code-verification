@@ -495,6 +495,9 @@ theorem deserPoolPred_mremap_tight_req (gid0 ma0 m0 totPhys totSlots6400 : Nat)
     hnp_bytes hold_le hge_mmap hmax hpc hsc_c hmin hmod hlim
   obtain ⟨hgid, hma, hm0, hmb, hop, hwf, tagOf, ru, cuL, cu15, cu19, m63, htwf, hcaps, hmc, hp, hs⟩ := h1
   unfold DeserReallocPost
+  have hvma_delta : AtomSep.vmaTokenSlotCost .gib2 (newPages * 4096) -
+      AtomSep.vmaTokenSlotCost .gib2 ((st.groups[gPos]'hgPos).mapPages * 4096) = 0 := rfl
+  rw [hvma_delta, Nat.sub_zero]
   refine ⟨⟨hgid, hma, hm0, hmb, hop, hwf, tagOf, ru, cuL, cu15, cu19, m63, htwf, hcaps, hmc,
     by omega, by omega⟩, ?_⟩
   unfold Gib2IfacePred at hg' ⊢; omega

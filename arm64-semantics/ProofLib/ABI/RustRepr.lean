@@ -52,16 +52,16 @@ set_option autoImplicit false
 @[expose] public section
 
 /-- Alias `readXReg` for `MachineRegs.readReg64` (`X0..X30`, `SP`, or `XZR`) used in `Instr.br` specs. -/
-abbrev Carbon.MachineRegs.readXReg (rb : Carbon.MachineRegs) (rn : Arm64.Reg) : BitVec 64 :=
+abbrev AtomSep.MachineRegs.readXReg (rb : AtomSep.MachineRegs) (rn : Arm64.Reg) : BitVec 64 :=
   rb.readReg64 rn
 
-namespace Carbon.ABI.Rust
+namespace AtomSep.ABI.Rust
 
 open Arm64
 open Arm64.Obj
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 private theorem pure_elim' {φ : Prop} {P : SepProp} (h : φ → (emp ⊢ P)) :
     (⌜φ⌝ : SepProp) ⊢ P :=
@@ -1700,7 +1700,7 @@ theorem SretSlotOwn_some {α : Type} (addr : BitVec 64) (size : Nat)
     (rep : BitVec 64 → α → SepProp) (x : α) :
     SretSlotOwn addr size rep (some x) = rep addr x := rfl
 
-/-- Typed `sret` `AbiSpec` built directly on `Carbon.AbiSpec.sretUninit`: consumes
+/-- Typed `sret` `AbiSpec` built directly on `AtomSep.AbiSpec.sretUninit`: consumes
     `SretSlotOwn rb.x8 outSize rep none` (`ptsToUninit rb.x8 outSize`) and establishes
     `SretSlotOwn rb.x8 outSize rep (some (outVal rb rb')) ∗ extraPost rb rb'`. -/
 def sretSlotSpec {α : Type} (stackNeed outSize : Nat)
@@ -1709,7 +1709,7 @@ def sretSlotSpec {α : Type} (stackNeed outSize : Nat)
     (outVal : MachineRegs → MachineRegs → α)
     (extraPost : MachineRegs → MachineRegs → SepProp := fun _ _ => emp)
     (frame : SepProp := emp) : AbiSpec :=
-  Carbon.AbiSpec.sretUninit stackNeed outSize argPre
+  AtomSep.AbiSpec.sretUninit stackNeed outSize argPre
     (fun sretAddr rb rb' => SretSlotOwn sretAddr outSize rep (some (outVal rb rb')) ∗ extraPost rb rb')
     frame
 
@@ -1724,7 +1724,7 @@ theorem sretSlotSpec_frameX16 {α : Type} {stackNeed outSize : Nat}
     (hextra : ∀ rb rb' v, extraPost { rb with x16 := v } rb' = extraPost rb rb' :=
       by intro _ _ _; rfl) :
     (sretSlotSpec stackNeed outSize argPre rep outVal extraPost frame).FrameX16 :=
-  Carbon.AbiSpec.sretUninit_frameX16 hpre fun rb rb' v => by
+  AtomSep.AbiSpec.sretUninit_frameX16 hpre fun rb rb' v => by
     rw [hout rb rb' v, hextra rb rb' v]
 
 theorem sretSlotSpec_frameX30 {α : Type} {stackNeed outSize : Nat}
@@ -1738,7 +1738,7 @@ theorem sretSlotSpec_frameX30 {α : Type} {stackNeed outSize : Nat}
     (hextra : ∀ rb rb' v, extraPost { rb with x30 := v } rb' = extraPost rb rb' :=
       by intro _ _ _; rfl) :
     (sretSlotSpec stackNeed outSize argPre rep outVal extraPost frame).FrameX30 :=
-  Carbon.AbiSpec.sretUninit_frameX30 hpre fun rb rb' v => by
+  AtomSep.AbiSpec.sretUninit_frameX30 hpre fun rb rb' v => by
     rw [hout rb rb' v, hextra rb rb' v]
 
 /-- Generic AAPCS64 contract for `core::ptr::drop_in_place<T>` (`x0 = slotAddr`):
@@ -2029,12 +2029,12 @@ meta def canonNestedAtomPc (g : MVarId) : TacticM MVarId := g.withContext do
   if !goalTy.isAppOfArity ``Reaches 4 then
     return g
   let pcExpr := (goalTy.getArg! 1).cleanupAnnotations
-  if let some (lhsRaw, c2Raw) := Carbon.SepTacImpl.asBv64Add? pcExpr then
+  if let some (lhsRaw, c2Raw) := AtomSep.SepTacImpl.asBv64Add? pcExpr then
     let lhs := lhsRaw.cleanupAnnotations
-    if let some (baseRaw, c1Raw) := Carbon.SepTacImpl.asBv64Add? lhs then
+    if let some (baseRaw, c1Raw) := AtomSep.SepTacImpl.asBv64Add? lhs then
       if (baseRaw.cleanupAnnotations).isAppOfArity ``ObjLink.LinkPlacement.atomAddr 2 then
-        if let some v1 ← Carbon.SymExecImpl.evalClosedBitVecNat? 64 c1Raw then
-          if let some v2 ← Carbon.SymExecImpl.evalClosedBitVecNat? 64 c2Raw then
+        if let some v1 ← AtomSep.SymExecImpl.evalClosedBitVecNat? 64 c1Raw then
+          if let some v2 ← AtomSep.SymExecImpl.evalClosedBitVecNat? 64 c2Raw then
             let off := (v1 + v2).toNat
             let hBool := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true)
             let hEq := mkApp5 (mkConst ``canon_atomAddr_add_add) baseRaw c1Raw c2Raw (mkNatLit off) hBool
@@ -2043,10 +2043,10 @@ meta def canonNestedAtomPc (g : MVarId) : TacticM MVarId := g.withContext do
   if pcExpr.isAppOfArity ``HSub.hSub 6 then
     let lhs := (pcExpr.getArg! 4).cleanupAnnotations
     let c2Raw := pcExpr.getArg! 5
-    if let some (baseRaw, c1Raw) := Carbon.SepTacImpl.asBv64Add? lhs then
+    if let some (baseRaw, c1Raw) := AtomSep.SepTacImpl.asBv64Add? lhs then
       if (baseRaw.cleanupAnnotations).isAppOfArity ``ObjLink.LinkPlacement.atomAddr 2 then
-        if let some v1 ← Carbon.SymExecImpl.evalClosedBitVecNat? 64 c1Raw then
-          if let some v2 ← Carbon.SymExecImpl.evalClosedBitVecNat? 64 c2Raw then
+        if let some v1 ← AtomSep.SymExecImpl.evalClosedBitVecNat? 64 c1Raw then
+          if let some v2 ← AtomSep.SymExecImpl.evalClosedBitVecNat? 64 c2Raw then
             let off := (v1 - v2).toNat
             let hBool := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true)
             let hEq := mkApp5 (mkConst ``canon_atomAddr_add_sub) baseRaw c1Raw c2Raw (mkNatLit off) hBool
@@ -2105,17 +2105,17 @@ meta def stepUntilAfterBr (g0 : MVarId) (maxSteps : Nat := 16) : TacticM MVarId 
         return false
       let pcExpr := goalTy.getArg! 1
       let P := goalTy.getArg! 2
-      let flat ← Carbon.flattenSepConj P
-      if let some (_, atomIdExpr, curOff, _) ← Carbon.SymExecImpl.parseAtomPc? pcExpr then
+      let flat ← AtomSep.flattenSepConj P
+      if let some (_, atomIdExpr, curOff, _) ← AtomSep.SymExecImpl.parseAtomPc? pcExpr then
         let mut foundAtom? : Option Expr := none
         for a in flat.atoms do
-          if let some ca ← Carbon.SymExecImpl.findCodeAtomInExpr? a atomIdExpr then
+          if let some ca ← AtomSep.SymExecImpl.findCodeAtomInExpr? a atomIdExpr then
             foundAtom? := some ca
             break
         if foundAtom?.isNone then
           for decl in (← getLCtx) do
             if !decl.isImplementationDetail then
-              if let some ca ← Carbon.SymExecImpl.findCodeAtomInExpr? decl.type atomIdExpr then
+              if let some ca ← AtomSep.SymExecImpl.findCodeAtomInExpr? decl.type atomIdExpr then
                 foundAtom? := some ca
                 break
         if let some atomExpr := foundAtom? then
@@ -2128,7 +2128,7 @@ meta def stepUntilAfterBr (g0 : MVarId) (maxSteps : Nat := 16) : TacticM MVarId 
         return false
       else
         return false
-    g ← Carbon.SymExecImpl.symStepCore g
+    g ← AtomSep.SymExecImpl.symStepCore g
     if isAtBr then
       return (← canonNestedAtomPc g)
   throwError "sym_br_table: did not reach an `Instr.br` (`BR`) instruction within {maxSteps} steps"
@@ -2155,7 +2155,7 @@ meta def evalCaseBrTable : Tactic := fun stx => withRef stx <| withMainContext d
   unless hTy.isAppOfArity ``LT.lt 4 do
     throwError "case_br_table: expected `{hStx}` to have type `<idx>.toNat < <N>`, got:\n  {hTyRaw}"
   let nExpr := hTy.getArg! 3
-  let some n ← Carbon.SymExecImpl.evalClosedNat? nExpr
+  let some n ← AtomSep.SymExecImpl.evalClosedNat? nExpr
     | throwError "case_br_table: upper bound `{nExpr}` is not a closed `Nat` literal"
   let gs ← splitBv64BoundGoals g xExpr hExpr n
   replaceMainGoal gs
@@ -2188,7 +2188,7 @@ meta def evalSymBrTable : Tactic := fun stx => withRef stx <| withMainContext do
     unless hTy.isAppOfArity ``LT.lt 4 do
       throwError "sym_br_table: expected `{hStx}` to have type `<idx>.toNat < <N>`, got:\n  {hTyRaw}"
     let nExpr := hTy.getArg! 3
-    let some n ← Carbon.SymExecImpl.evalClosedNat? nExpr
+    let some n ← AtomSep.SymExecImpl.evalClosedNat? nExpr
       | throwError "sym_br_table: upper bound `{nExpr}` is not a closed `Nat` literal"
     let caseGoals ← splitBv64BoundGoals g xExpr hExpr n
     let mut outGoals : List MVarId := []
@@ -2204,6 +2204,6 @@ meta def evalSymBrTable : Tactic := fun stx => withRef stx <| withMainContext do
 
 end JumpTableTactics
 
-end Carbon.ABI.Rust
+end AtomSep.ABI.Rust
 
 end

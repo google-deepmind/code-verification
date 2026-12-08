@@ -49,11 +49,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencV
 
 open Arm64 (leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails MachineRegs Reaches StackBelow
   regsOwn ptsTo ptsToUninit
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   AtomId CodeAtom RelocSite LinkPlacement CodeAtomLoaded RODataAtomLoaded roDataAtomLoaded_noRelocs
 )
 open LibsignalBinary.Generated.Crypto (
@@ -106,7 +106,7 @@ private theorem vec32SlotsFrom_add (base : BitVec 64) (dq : Dfrac)
     rw [hk]
     dsimp only [vec32SlotsFrom]
     have hs : s + (k + 1) = (s + 1) + k := by omega
-    rw [hs, ih (s + 1), Carbon.sepConj_assoc]
+    rw [hs, ih (s + 1), AtomSep.sepConj_assoc]
 
 private theorem merge_mPoly_slots (sp : BitVec 64) (v : Fin 32 → BitVec 128) :
     (vec32SlotsFrom (sp + 0x4b60#64) .full v 0 28 ∗
@@ -129,7 +129,7 @@ private theorem merge_mPoly_slots (sp : BitVec 64) (v : Fin 32 → BitVec 128) :
   have ha4 : (sp + 0x4b60#64) + BitVec.ofNat 64 (16 * 31) = sp + 0x4d50#64 := by
     rw [BitVec.add_assoc]; rfl
   rw [ha1, ha2, ha3, ha4]
-  simp [Carbon.sepConj_assoc]
+  simp [AtomSep.sepConj_assoc]
 
 private def addSetupBytes : List (BitVec 8) :=
   slice_atom_bytes% rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom 0xdafc 0x0034
@@ -175,7 +175,7 @@ private theorem cst5d0_word :
       0x000c000800040000000c000800040000#128 := by decide
 
 private theorem cp1_hrel :
-    Carbon.ObjLink.relocSiteAt decapsulateNeonAtom.relocs 0xdaf8 =
+    AtomSep.ObjLink.relocSiteAt decapsulateNeonAtom.relocs 0xdaf8 =
       some { offset := 0xdaf8, kind := .call26, target := .sym "memcpy" false, addend := 0 } := by
   decide
 
@@ -185,7 +185,7 @@ private theorem cp1_hw :
   decide
 
 private theorem cp2_hrel :
-    Carbon.ObjLink.relocSiteAt decapsulateNeonAtom.relocs 0xdce8 =
+    AtomSep.ObjLink.relocSiteAt decapsulateNeonAtom.relocs 0xdce8 =
       some { offset := 0xdce8, kind := .call26, target := .sym "memcpy" false, addend := 0 } := by
   decide
 
@@ -199,8 +199,8 @@ private theorem rodata16_facts {pl : LinkPlacement} (hpl : Decaps768Placement pl
     (pl.atomAddr id).toNat % 16 = 0 ∧ (pl.atomAddr id).toNat + 16 ≤ 2 ^ 64 :=
   of_decide_eq_true (List.all_eq_true.mp hpl.rodata16_ok id hmem)
 
-private theorem affine_emp (P : SepProp) : P ⊢ Carbon.emp := by
-  simpa [Carbon.sepConj_emp] using Carbon.sepConj_elim_right P Carbon.emp
+private theorem affine_emp (P : SepProp) : P ⊢ AtomSep.emp := by
+  simpa [AtomSep.sepConj_emp] using AtomSep.sepConj_elim_right P AtomSep.emp
 
 private theorem reaches_frame {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P P' : SepProp} {post : BitVec 64 → SepProp}
@@ -312,17 +312,17 @@ theorem step_reencV {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   have h4b60_s : ptsToUninit (sp + 0x4b60#64) 0x200 =
       (ptsToUninit (sp + 0x4b60#64) 0x1c0 ∗ ptsToUninit (sp + 0x4d20#64) 0x40) := by
     rw [show (0x200 : Nat) = 0x1c0 + 0x40 from rfl,
-        Carbon.ptsToUninit_add (addr := sp + 0x4b60#64) (by decide),
+        AtomSep.ptsToUninit_add (addr := sp + 0x4b60#64) (by decide),
         show (sp + 0x4b60#64) + 0x1c0#64 = sp + 0x4d20#64 by rw [BitVec.add_assoc]; rfl]
   have h5800_s : ptsToUninit (sp + 0x5800#64) 0x440 =
       (ptsToUninit (sp + 0x5800#64) 0x200 ∗ ptsToUninit (sp + 0x5a00#64) 0x240) := by
     rw [show (0x440 : Nat) = 0x200 + 0x240 from rfl,
-        Carbon.ptsToUninit_add (addr := sp + 0x5800#64) (by decide),
+        AtomSep.ptsToUninit_add (addr := sp + 0x5800#64) (by decide),
         show (sp + 0x5800#64) + 0x200#64 = sp + 0x5a00#64 by rw [BitVec.add_assoc]; rfl]
   have h5e00_s : ptsToUninit (sp + 0x5e00#64) 0x400 =
       (ptsToUninit (sp + 0x5e00#64) 0x200 ∗ ptsToUninit (sp + 0x6000#64) 0x200) := by
     rw [show (0x400 : Nat) = 0x200 + 0x200 from rfl,
-        Carbon.ptsToUninit_add (addr := sp + 0x5e00#64) (by decide),
+        AtomSep.ptsToUninit_add (addr := sp + 0x5e00#64) (by decide),
         show (sp + 0x5e00#64) + 0x200#64 = sp + 0x6000#64 by rw [BitVec.add_assoc]; rfl]
   rw [h4b60_s, h5800_s, h5e00_s]
   -- 1. `step_reencV_prep` (`+0xb814 -> +0xbc84`):
@@ -500,7 +500,7 @@ theorem step_reencV {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         ptsTo (sp + 0x46f0#64) .full (ct1' ++ ct2') := by
     have had : sp + 0x4ab0#64 = (sp + 0x46f0#64) + BitVec.ofNat 64 ct1'.length := by
       rw [hct1', BitVec.add_assoc]; rfl
-    rw [had, ← Carbon.ptsTo_append (by rw [hct1', hct2Len]; omega)]
+    rw [had, ← AtomSep.ptsTo_append (by rw [hct1', hct2Len]; omega)]
   -- 9. Prep `+0xdcd4 .. +0xdce8` + `memcpy(sp + 0x5800, sp + 0x46f0, 0x440)` at `+0xdce8`:
   refine with_decaps_subAtom (idx := 609) (start := 0xdcd4) (len := 0x0014) (endOff := 0xdce8)
     ct2CopyPrep_sub (by decide) fun plSubE exitSubE => ?_
@@ -544,8 +544,8 @@ theorem step_reencV {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       ← ptsTo_vec32ToBytes_eq_pairs32 (sp + 0x6000#64) .full (PolyVec128 e2),
       ← ptsTo_vec32ToBytes_eq_pairs32 (sp + 0x4b60#64) .full (PolyVec128 mPoly16)]
   open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Defs (reaches_forget_ptsTo) in
-  have h8e0 : (leBytes128 (dup8x16 20159#16)).length = 16 := Carbon.length_leBytes128 _
-  have h930 : (leBytes128 (dup8x16 3329#16)).length = 16 := Carbon.length_leBytes128 _
+  have h8e0 : (leBytes128 (dup8x16 20159#16)).length = 16 := AtomSep.length_leBytes128 _
+  have h930 : (leBytes128 (dup8x16 3329#16)).length = 16 := AtomSep.length_leBytes128 _
   have hlen512 : ∀ v : Fin 32 → BitVec 128, (Decaps768Defs.vec32ToBytes v).length = 0x200 :=
     Decaps768Defs.vec32ToBytes_length
   refine Decaps768Defs.reaches_forget_ptsTo (addr := sp + 0x8e0#64) (by sep_cancel; exact Entails.refl _) ?_
@@ -564,13 +564,13 @@ theorem step_reencV {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         ptsToUninit (sp + 0x940#64) 16) =
       ptsToUninit (sp + 0x880#64) 208 := by
     rw [show (208 : Nat) = 96 + (16 + (64 + (16 + 16))) from rfl,
-        Carbon.ptsToUninit_add (by decide),
+        AtomSep.ptsToUninit_add (by decide),
         show (sp + 0x880#64) + 96#64 = sp + 0x8e0#64 by rw [BitVec.add_assoc]; rfl,
-        Carbon.ptsToUninit_add (by decide),
+        AtomSep.ptsToUninit_add (by decide),
         show (sp + 0x8e0#64) + 16#64 = sp + 0x8f0#64 by rw [BitVec.add_assoc]; rfl,
-        Carbon.ptsToUninit_add (by decide),
+        AtomSep.ptsToUninit_add (by decide),
         show (sp + 0x8f0#64) + 64#64 = sp + 0x930#64 by rw [BitVec.add_assoc]; rfl,
-        Carbon.ptsToUninit_add (by decide),
+        AtomSep.ptsToUninit_add (by decide),
         show (sp + 0x930#64) + 16#64 = sp + 0x940#64 by rw [BitVec.add_assoc]; rfl]
   rw [← hm880, h5e00_s]
   sep_cancel

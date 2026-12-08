@@ -14,10 +14,9 @@ public import Symbolic.Specifications.Refinement.RefinementPreservation
 /-!
 # Comparator challenge: refinement preservation (`Symbolic/Theorems/RefinementPreservation.lean`)
 
-**Trusted: the statement.** The theorem below has the same name and the same statement, byte for
-byte, as the theorem of `Symbolic/Theorems/RefinementPreservation.lean`, with `sorry` as its proof.
-It imports only the specification module that `RefinementPreservation.lean` imports publicly. See
-`comparator/README.md`.
+**Trusted: the statement.** The theorem below has the same name and statement as in
+`Symbolic/Theorems/RefinementPreservation.lean`, with `sorry` as its proof, importing only the
+specification module. See `comparator/README.md`.
 -/
 
 @[expose] public section
@@ -27,10 +26,11 @@ set_option autoImplicit false
 namespace Proven.RefinementPreservation
 
 open CryptoVerification.SignalSession (Inputs Outcome)
-open DY.Libsignal.Composed.Refinement.Cli (CompRefinementPreservationCli)
+open DY.Libsignal.Composed.Refinement.Cli (CompRefinesCliFor)
+open DY.Libsignal.Composed.Security (AllModelSecurityQueriesHold SignalSessionSecureFor)
 
 theorem comp_refinement_preservation_cli (R : Inputs → Option Outcome → Prop) :
-    CompRefinementPreservationCli R :=
+    AllModelSecurityQueriesHold → CompRefinesCliFor R → SignalSessionSecureFor R :=
   sorry
 
 end Proven.RefinementPreservation

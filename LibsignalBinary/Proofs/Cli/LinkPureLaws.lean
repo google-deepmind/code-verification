@@ -36,7 +36,6 @@ import LibsignalBinary.Proofs.Cli.RatchetDefs
 import LibsignalBinary.Proofs.Cli.RatchetEncrypt4
 import LibsignalBinary.Proofs.Cli.RatchetTryDecrypt0
 import LibsignalBinary.Proofs.Cli.MainBridge3
-import LibsignalBinary.Proofs.Cli.MainBridge3c
 
 /-!
 # Concrete `CliProtocolFullLaws` Discharge (`Cli.LinkPureLaws`)
@@ -108,10 +107,10 @@ open LibsignalBinary.Proofs.Cli.RatchetTryDecrypt0 (applyTrProto_trSessionAfter_
 open LibsignalBinary.Proofs.Cli.Spec (SessMatchesPm noMatchRecordBytes pkVecTag? pqSessionOf)
 open LibsignalBinary.Proofs.Cli.AddressParamDefs (ReachablePqxdhSessionFor)
 open LibsignalBinary.Proofs.Cli.MainDeps (concreteStoresSpqrOps)
-open LibsignalBinary.Proofs.Cli.MainBridge3 (reachPqFor_encodeRecord_le_1209331_of_eq)
-open LibsignalBinary.Proofs.Cli.MainBridge3c (SessionDataBounded sessionDataBounded_of_parts
+open LibsignalBinary.Proofs.Cli.MainBridge3 (
+  reachPqFor_encodeRecord_le_1209331_of_eq SessionDataBounded sessionDataBounded_of_parts
   sessionDataParts_reachPqFor)
-open LibsignalBinary.Proofs.Cli.MainBridge5 (CliProtocolFullLaws CliProtocolFullLawsFor)
+open LibsignalBinary.Proofs.Cli.MainBridge5 (CliProtocolFullLawsFor)
 open LibsignalBinary.Proofs.Cli.LinkBudgets (cliProtocolOps cliSpqrInitB2A cliSpqrInitB2A_false_eq
   cliStoresSpqrOps)
 
@@ -706,6 +705,25 @@ private theorem cli_bobEval_typed_eq
 
 /-- Complete `0`-`sorry` proof of `CliProtocolFullLawsFor` for `(cliProtocolOps, cliStoresSpqrOps)`. -/
 theorem cliProtocolFullLawsFor_holds : CliProtocolFullLawsFor cliProtocolOps cliStoresSpqrOps where
+  allow_excuse := trivial
+  allow_verify_mac := trivial
+  dhRatchetEvict_eq := rfl
+  commitSpqrState_eq := rfl
+  allow_alloc_format := trivial
+  allow_set_session_state := trivial
+  allow_consume_mk := trivial
+  allow_pksm_try_from := trivial
+  allow_set_unack := trivial
+  allow_ml_kem := trivial
+  signalMsgTryFromDom_true := fun _ => trivial
+  signalMsgTryFromEval_eq := rfl
+  tryDecryptPred_true := fun _ _ _ _ _ _ _ _ => trivial
+  consumeMkDom_true := fun _ _ _ _ _ => trivial
+  bobPre_true := fun _ _ _ _ _ _ _ => trivial
+  otrSendPre_true := fun _ _ _ _ => trivial
+  consumeMkEval_eq := rfl
+  verifyMacEval_eq := rfl
+  otrEncryptEval_eq := rfl
   sessDec_record := cli_sessDec_record
   sessEnc_curr := fun _ _ => congrArg some (encodeRecordStructure_nil_pqSessionOf _ _)
   sessEnc_noMatch := fun _ _ _ _ => congrArg some (encodeRecordStructure_singleton_pqSessionOf _ _ _ _)
@@ -739,9 +757,5 @@ theorem cliProtocolFullLawsFor_holds : CliProtocolFullLawsFor cliProtocolOps cli
     have h := pqxdhDeriveKeys_eq_modelPrims X realPEParams (toU8 secretsBs); rw [ofU8_toU8] at h; exact h
   bobEval_untyped_err := cli_bobEval_untyped_err
   bobEval_typed_eq := cli_bobEval_typed_eq
-
-/-- Complete `0`-`sorry` proof of `CliProtocolFullLaws` for `(cliProtocolOps, cliStoresSpqrOps)`. -/
-theorem cliProtocolFullLaws_holds : CliProtocolFullLaws cliProtocolOps cliStoresSpqrOps :=
-  cliProtocolFullLawsFor_holds.toLegacy
 
 end LibsignalBinary.Proofs.Cli.LinkPureLaws

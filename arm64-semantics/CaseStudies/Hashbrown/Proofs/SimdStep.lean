@@ -17,7 +17,7 @@ public import ProofLib
 Provides closed-form evaluation functions, single-step soundness theorems, and `CodeAtomLoaded`
 `Reaches` continuation steppers for the three 8-lane AArch64 AdvSIMD instructions emitted by
 `hashbrown` v0.17.1 on `aarch64-unknown-linux-musl` (`Group::WIDTH = 8`) that are outside
-`Carbon.evalPureInstr?`:
+`AtomSep.evalPureInstr?`:
 1. `CMLT Vd.8B, Vn.8B, #0` (`.simdTwoRegMisc false false 0b00#2 0b01010#5 rn rd`) — `match_empty_or_deleted`,
 2. `CMGE Vd.8B, Vn.8B, #0` (`.simdTwoRegMisc false true  0b00#2 0b01000#5 rn rd`) — `match_full`,
 3. `UMAXV Bd, Vn.8B`       (`.simdAcrossLanes false true 0b00#2 0b01010#5 rn rd`) — `BitMask::any_bit_set`.
@@ -29,7 +29,7 @@ public section
 
 namespace CaseStudies.Hashbrown
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 /-! ## 1. Pure 8-Byte NEON Evaluators -/
 
@@ -58,34 +58,34 @@ open Arm64 Arm64.Process Carbon Carbon.ObjLink
 
 /-! ## 2. Single-Instruction ISA Evaluation Soundness -/
 
-theorem evalInst_cmltZero8b {prog : Program} {pc : BitVec 64} {s : State}
+theorem evalInst_cmltZero8b {pc : BitVec 64} {s : State}
     (hpc : s.pc = pc) (rn rd : VReg) :
-    prog.evalInst (.simdTwoRegMisc false false 0b00#2 0b01010#5 rn rd) s =
+    execInstPure (.simdTwoRegMisc false false 0b00#2 0b01010#5 rn rd) s =
       (((MachineRegs.ofState s).writeVReg128 rd
         (evalCmltZero8b ((MachineRegs.ofState s).readVReg128 rn))).applyToState s).setPC
           (pc + 4#64) := by
   rw [MachineRegs.readVReg128_ofState]
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc, evalCmltZero8b]
+  dsimp (config := { proj := false }) only [execInstPure, evalCmltZero8b]
   simp [CpuState.advancePC, CpuState.setPC, CpuState.writeVReg128, hpc]
 
-theorem evalInst_cmgeZero8b {prog : Program} {pc : BitVec 64} {s : State}
+theorem evalInst_cmgeZero8b {pc : BitVec 64} {s : State}
     (hpc : s.pc = pc) (rn rd : VReg) :
-    prog.evalInst (.simdTwoRegMisc false true 0b00#2 0b01000#5 rn rd) s =
+    execInstPure (.simdTwoRegMisc false true 0b00#2 0b01000#5 rn rd) s =
       (((MachineRegs.ofState s).writeVReg128 rd
         (evalCmgeZero8b ((MachineRegs.ofState s).readVReg128 rn))).applyToState s).setPC
           (pc + 4#64) := by
   rw [MachineRegs.readVReg128_ofState]
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc, evalCmgeZero8b]
+  dsimp (config := { proj := false }) only [execInstPure, evalCmgeZero8b]
   simp [CpuState.advancePC, CpuState.setPC, CpuState.writeVReg128, hpc]
 
-theorem evalInst_umaxv8b {prog : Program} {pc : BitVec 64} {s : State}
+theorem evalInst_umaxv8b {pc : BitVec 64} {s : State}
     (hpc : s.pc = pc) (rn rd : VReg) :
-    prog.evalInst (.simdAcrossLanes false true 0b00#2 0b01010#5 rn rd) s =
+    execInstPure (.simdAcrossLanes false true 0b00#2 0b01010#5 rn rd) s =
       (((MachineRegs.ofState s).writeVReg128 rd
         (evalUmaxv8b ((MachineRegs.ofState s).readVReg128 rn))).applyToState s).setPC
           (pc + 4#64) := by
   rw [MachineRegs.readVReg128_ofState]
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc, evalUmaxv8b]
+  dsimp (config := { proj := false }) only [execInstPure, evalUmaxv8b]
   simp [CpuState.advancePC, CpuState.setPC, CpuState.writeVReg128, hpc]
 
 /-! ## 3. `Reaches` & `CodeAtomLoaded` Continuation Steppers -/
@@ -105,10 +105,10 @@ theorem step_cmlt8b_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
       (regsOwn (rb.writeVReg128 rd (evalCmltZero8b (rb.readVReg128 rn)))) := by
     generalize hrb' : rb.writeVReg128 rd (evalCmltZero8b (rb.readVReg128 rn)) = rb'
     refine Reaches.step_pure_instr halign hdec (fun s hrun hpc hrb => ?_)
-    have heq : Program.pureMem.evalInst (.simdTwoRegMisc false false 0b00#2 0b01010#5 rn rd) s =
+    have heq : execInstPure (.simdTwoRegMisc false false 0b00#2 0b01010#5 rn rd) s =
         (rb'.applyToState s).setPC (pc + 4#64) := by
       rw [← hrb', ← hrb]
-      exact evalInst_cmltZero8b (prog := Program.pureMem) hpc rn rd
+      exact evalInst_cmltZero8b hpc rn rd
     dsimp only
     rw [heq]
     simp [hrun, CpuState.brkStart, CpuState.brk, CpuState.physMemAvail, CpuState.fs,
@@ -139,10 +139,10 @@ theorem step_cmge8b_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
       (regsOwn (rb.writeVReg128 rd (evalCmgeZero8b (rb.readVReg128 rn)))) := by
     generalize hrb' : rb.writeVReg128 rd (evalCmgeZero8b (rb.readVReg128 rn)) = rb'
     refine Reaches.step_pure_instr halign hdec (fun s hrun hpc hrb => ?_)
-    have heq : Program.pureMem.evalInst (.simdTwoRegMisc false true 0b00#2 0b01000#5 rn rd) s =
+    have heq : execInstPure (.simdTwoRegMisc false true 0b00#2 0b01000#5 rn rd) s =
         (rb'.applyToState s).setPC (pc + 4#64) := by
       rw [← hrb', ← hrb]
-      exact evalInst_cmgeZero8b (prog := Program.pureMem) hpc rn rd
+      exact evalInst_cmgeZero8b hpc rn rd
     dsimp only
     rw [heq]
     simp [hrun, CpuState.brkStart, CpuState.brk, CpuState.physMemAvail, CpuState.fs,
@@ -173,10 +173,10 @@ theorem step_umaxv8b_in_ctx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
       (regsOwn (rb.writeVReg128 rd (evalUmaxv8b (rb.readVReg128 rn)))) := by
     generalize hrb' : rb.writeVReg128 rd (evalUmaxv8b (rb.readVReg128 rn)) = rb'
     refine Reaches.step_pure_instr halign hdec (fun s hrun hpc hrb => ?_)
-    have heq : Program.pureMem.evalInst (.simdAcrossLanes false true 0b00#2 0b01010#5 rn rd) s =
+    have heq : execInstPure (.simdAcrossLanes false true 0b00#2 0b01010#5 rn rd) s =
         (rb'.applyToState s).setPC (pc + 4#64) := by
       rw [← hrb', ← hrb]
-      exact evalInst_umaxv8b (prog := Program.pureMem) hpc rn rd
+      exact evalInst_umaxv8b hpc rn rd
     dsimp only
     rw [heq]
     simp [hrun, CpuState.brkStart, CpuState.brk, CpuState.physMemAvail, CpuState.fs,

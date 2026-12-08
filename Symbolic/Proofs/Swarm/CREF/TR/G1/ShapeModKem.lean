@@ -48,8 +48,7 @@ open Symbolic.Swarm.CREF.TR.G1 (ShapeId)
 
 /-- A KEM shared-secret leaf term: either the `.2` of an encapsulation or an implicit-rejection
 `kemRejKey sk ct`. -/
-@[expose] def KemLeaf (ss : DY.Bytes) : Prop :=
-  (∃ pk e : DY.Bytes, ss = (DY.PQKem.kemEncap pk e).2) ∨
+@[expose] def KemLeaf (ss : DY.Bytes) : Prop := (∃ pk e : DY.Bytes, ss = (DY.PQKem.kemEncap pk e).2) ∨
   (∃ sk ct : DY.Bytes, ss = DY.PQKem.kemRejKey sk ct)
 
 section Functors
@@ -86,8 +85,7 @@ theorem shape_concat_inj {a₁ b₁ a₂ b₂ : DY.Bytes}
   rw [shape_concat_tr, shape_concat_tr] at h
   exact concat_injective h
 
-theorem shape_kdfExtract_inj {s₁ m₁ s₂ m₂ : DY.Bytes}
-    (h : (gamma' i S g (KdfExtract.kdfExtract s₁ m₁)).shape =
+theorem shape_kdfExtract_inj {s₁ m₁ s₂ m₂ : DY.Bytes} (h : (gamma' i S g (KdfExtract.kdfExtract s₁ m₁)).shape =
       (gamma' i S g (KdfExtract.kdfExtract s₂ m₂)).shape) :
     (gamma' i S g s₁).shape = (gamma' i S g s₂).shape ∧
     (gamma' i S g m₁).shape = (gamma' i S g m₂).shape := by
@@ -246,8 +244,7 @@ theorem shape_pqxdhKdf_ne_kdfCk (m c : DY.Bytes) :
     (gamma' i S g (pqxdhKdf m).rk).shape ≠ (gamma' i S g (kdfCk c).2).shape ∧
     (gamma' i S g (pqxdhKdf m).ck).shape ≠ (gamma' i S g (kdfCk c).1).shape ∧
     (gamma' i S g (pqxdhKdf m).ck).shape ≠ (gamma' i S g (kdfCk c).2).shape :=
-  ⟨shape_hkdfBlock1_ne_hmac_litByte i S g _ _ _ _,
-   shape_hkdfBlock1_ne_hmac_litByte i S g _ _ _ _,
+  ⟨shape_hkdfBlock1_ne_hmac_litByte i S g _ _ _ _, shape_hkdfBlock1_ne_hmac_litByte i S g _ _ _ _,
    shape_hkdfBlock2_ne_hmac_litByte i S g _ _ _ _,
    shape_hkdfBlock2_ne_hmac_litByte i S g _ _ _ _⟩
 
@@ -256,8 +253,7 @@ theorem shape_kdfRk_ne_kdfCk (r d c : DY.Bytes) :
     (gamma' i S g (kdfRk r d).1).shape ≠ (gamma' i S g (kdfCk c).2).shape ∧
     (gamma' i S g (kdfRk r d).2).shape ≠ (gamma' i S g (kdfCk c).1).shape ∧
     (gamma' i S g (kdfRk r d).2).shape ≠ (gamma' i S g (kdfCk c).2).shape :=
-  ⟨shape_hkdfBlock1_ne_hmac_litByte i S g _ _ _ _,
-   shape_hkdfBlock1_ne_hmac_litByte i S g _ _ _ _,
+  ⟨shape_hkdfBlock1_ne_hmac_litByte i S g _ _ _ _, shape_hkdfBlock1_ne_hmac_litByte i S g _ _ _ _,
    shape_hkdfBlock2_ne_hmac_litByte i S g _ _ _ _,
    shape_hkdfBlock2_ne_hmac_litByte i S g _ _ _ _⟩
 

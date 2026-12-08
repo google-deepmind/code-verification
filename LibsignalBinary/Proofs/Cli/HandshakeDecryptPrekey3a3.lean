@@ -54,11 +54,11 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3a3
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved
+open AtomSep (Dfrac SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved
   Reaches StackBelow regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit
   ptsTo_append emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_left sepConj_mono_right
   pure_sepConj_elim_left pure_sepConj_intro_left sepExists_intro sepExists_elim sepImp_intro)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (rustNoAllocShimSpec_frameX16 rustNoAllocShimSpec_frameX30
@@ -136,8 +136,8 @@ theorem peek_sessionRecord_prev_len (block : BitVec 64 → Nat → SepProp)
           SessionRecordRawOwn block recPtr .full prev curr) := by
   conv_lhs => dsimp only [SessionRecordRawOwn, RustVecVecU8Own]
   refine pure_sepConj_elim_left fun hrec => ?_
-  rw [Carbon.sepExists_sepConj_left]; refine sepExists_elim fun cap => ?_
-  rw [Carbon.sepExists_sepConj_left]; refine sepExists_elim fun bufPtr => ?_
+  rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun cap => ?_
+  rw [AtomSep.sepExists_sepConj_left]; refine sepExists_elim fun bufPtr => ?_
   conv_lhs => simp only [↓reduceIte, sepConj_assoc]
   refine pure_sepConj_elim_left fun ⟨hv24, hle, hc63, hbnz, hbbnd⟩ => ?_
   let rest := ptsToU64 recPtr .full (BitVec.ofNat 64 cap) ∗
@@ -287,7 +287,7 @@ theorem mdp_ver_mismatch_1db4 {onExit : ProcessOutcome → Prop} {pl : LinkPlace
   have hcs2 := ‹CalleeSavedPreserved _ _›
   sym_open_inv as ⟨errCap, errBuf, pa1, sa1, hcap_pos, _, hcap48, hbuf_nz, hbuf_al, hbuf_bnd, hpa1, hsa1⟩
   dsimp only [List.length_nil, Nat.sub_zero]
-  simp only [Carbon.ptsTo_nil, emp_sepConj]
+  simp only [AtomSep.ptsTo_nil, emp_sepConj]
   let msgVer32 := pm.message.messageVersion.zeroExtend 32
   have hl8_6 : (leBytes64 0x8000000000000006#64).length = 8 := rfl
   have hl4_v : (leBytes32 msgVer32).length = 4 := rfl
@@ -569,7 +569,7 @@ theorem mdp_try_decrypt_err_gen_2d30 {onExit : ProcessOutcome → Prop} {pl : Li
     have hcs2 := ‹CalleeSavedPreserved _ _›
     sym_open_inv as ⟨errCap, errBuf, pa1, sa1, hcap_pos, _, hcap48, hbuf_nz, hbuf_al, hbuf_bnd, hpa1, hsa1⟩
     dsimp only [List.length_nil, Nat.sub_zero]
-    simp only [Carbon.ptsTo_nil, emp_sepConj]
+    simp only [AtomSep.ptsTo_nil, emp_sepConj]
     have hrepack_spe : (ptsTo ((rb0.sp - 0xcf0#64) + 0x280#64) .full
           (leBytes128 (word128OfBytesLE spe48 0) ++ leBytes128 (word128OfBytesLE (spe48.drop 16) 0)) ∗
         ptsToU128 ((rb0.sp - 0xcf0#64) + 0x2a0#64) .full (word128OfBytesLE (spe48.drop 32) 0) ∗

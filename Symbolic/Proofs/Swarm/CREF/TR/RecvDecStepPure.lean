@@ -36,6 +36,9 @@ namespace Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure
 open Symbolic.Swarm.CREF.TR hiding at?_append_of_lt getLocalState_fst newRandoms_append_rnd runMoves_append runTrace_append runTrace_snoc runVis_append runVis_snoc run_bind_fst run_bind_snd
 open Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep hiding SpqrSem StEntry TREntry
 
+open CryptoGames.LibsignalSession (preKyberVersion)
+open Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure (purePinCoins)
+
 cref_open
 cref_open_tr
 
@@ -65,14 +68,14 @@ open Symbolic.Swarm.CREF.CliPure.TR.PureRecvEval (pureDrawsCoins pureDrawsCoins_
 
 private theorem tryFrom_preKyber_le_pure {b : List (BitVec 8)} {m : CryptoGames.LibsignalSession.SignalMessage}
     (h : CryptoGames.LibsignalSession.SignalMessage.tryFrom CryptoVerification.LibsignalProtoCodec.protoSignalCodec b = .ok m) :
-    CryptoGames.LibsignalSession.preKyberVersion ≤ m.messageVersion := by
+    preKyberVersion ≤ m.messageVersion := by
   unfold CryptoGames.LibsignalSession.SignalMessage.tryFrom at h
   dsimp only at h
   generalize hv : b.headD 0 >>> 4 = ver at h
   generalize hd : CryptoVerification.LibsignalProtoCodec.protoSignalCodec.decode ((b.take (b.length - CryptoGames.LibsignalSession.macLength)).drop 1) = od at h
   by_cases h1 : b.length < CryptoGames.LibsignalSession.macLength + 1
   · simp only [h1, ↓reduceIte] at h; cases h
-  by_cases h2 : ver < CryptoGames.LibsignalSession.preKyberVersion
+  by_cases h2 : ver < preKyberVersion
   · simp only [h1, h2, ↓reduceIte] at h; cases h
   by_cases h3 : CryptoGames.LibsignalSession.currentVersion < ver
   · simp only [h1, h2, h3, ↓reduceIte] at h; cases h
@@ -102,7 +105,7 @@ private theorem msgVersion_sessionVersion_of_version_pure {b : List (BitVec 8)} 
     (hv : m.messageVersion.toNat = st.version.toNat) :
     m.messageVersion.toNat = st.sessionVersion.toNat := by
   have hge := BitVec.le_def.mp (tryFrom_preKyber_le_pure hparse)
-  have h3 : (CryptoGames.LibsignalSession.preKyberVersion).toNat = 3 := rfl
+  have h3 : (preKyberVersion).toNat = 3 := rfl
   unfold CryptoGames.LibsignalSession.SessionState.version at hv
   split at hv
   · exfalso
@@ -112,8 +115,7 @@ private theorem msgVersion_sessionVersion_of_version_pure {b : List (BitVec 8)} 
   · exact hv
 
 abbrev recvWireMissFact (C : Crypto) (W : AesW) (S : SpqrModel) (g : RecvWireGhost) : Prop :=
-  ∀ r, pureEvalRecvWireWithCoinsW C W S g 0#256 = some r →
-    ∀ body msg, g.wireBytes = 2#8 :: body →
+  ∀ r, pureEvalRecvWireWithCoinsW C W S g 0#256 = some r → ∀ body msg, g.wireBytes = 2#8 :: body →
       SignalMessage.tryFrom protoSignalCodec body = .ok msg →
       msg.messageVersion.toNat = g.sess.state.sessionVersion.toNat →
       pureDrawsCoins C g.sess.state msg.senderRatchetKey = false
@@ -121,45 +123,33 @@ abbrev recvWireMissFact (C : Crypto) (W : AesW) (S : SpqrModel) (g : RecvWireGho
 /-- Splits a successful whisper evaluation `pureEvalRecvWireWithCoinsW` into its three mutually
 exclusive branches (`Skipped`, `NoRatchet`, and `RatchetDH`), pairing the randomness draw
 witness with the `RatchetDH` case. -/
-theorem evalRecvWireWithCoinsW_branch_cases_of_draw
-    (interpretation : ExternInterpretation)
-    (body : HwBytes) (mid : List MachineEvent)
-    (r : StateAndMessage) (g_rw : RecvWireGhost) (coins : BitVec 256)
-    (hwire : g_rw.wireBytes = wireWhisperTag :: body)
-    (hmid_cases :
-      (coins = 0#256 ∧ mid = [] ∧
-          recvWireMissFact (cryptoOf' interpretation)
-            (Proofs.libsignal.SR.interpW interpretation)
+theorem evalRecvWireWithCoinsW_branch_cases_of_draw (interpretation : ExternInterpretation)
+    (body : HwBytes) (mid : List MachineEvent) (r : StateAndMessage) (g_rw : RecvWireGhost) (coins : BitVec 256)
+    (hwire : g_rw.wireBytes = wireWhisperTag :: body) (hmid_cases : (coins = 0#256 ∧ mid = [] ∧
+          recvWireMissFact (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
             (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation) g_rw) ∨
-        (∃ rngBytes : HwBytes,
-          mid = [.rng rngBytes] ∧ rngBytes.length = 32 ∧ coins = Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.purePinCoins (some rngBytes) ∧
+        (∃ rngBytes : HwBytes, mid = [.rng rngBytes] ∧ rngBytes.length = 32 ∧ coins = purePinCoins (some rngBytes) ∧
           (∀ msg, SignalMessage.tryFrom protoSignalCodec body = .ok msg →
             pureDrawsCoins (cryptoOf' interpretation) g_rw.sess.state msg.senderRatchetKey = true)))
-    (heval :
-      pureEvalRecvWireWithCoinsW (cryptoOf' interpretation)
-        (Proofs.libsignal.SR.interpW interpretation)
+    (heval : pureEvalRecvWireWithCoinsW (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
         (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation) g_rw coins =
         some (r.state, r.message)) :
     ∃ (m : SignalMessage) (newPqrState : HwBytes) (pqrKey : HKDF.Salt),
       SignalMessage.tryFrom protoSignalCodec body = .ok m ∧
       (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation).recv
         g_rw.sess.state.pqRatchetState m.pqRatchet = .ok (newPqrState, pqrKey) ∧
-      ((∃ (ci : Nat) (rc : ReceiverChain) (ck : ChainKey),
-          mid = [] ∧ coins = 0#256 ∧
+      ((∃ (ci : Nat) (rc : ReceiverChain) (ck : ChainKey), mid = [] ∧ coins = 0#256 ∧
           g_rw.sess.state.receiverChains[ci]? = some rc ∧
           rc.senderRatchetKey = m.senderRatchetKey ∧
           rc.chainKey = some ck ∧
           m.counter < ck.index) ∨
-       (∃ (ci : Nat) (rc : ReceiverChain) (ck : ChainKey),
-          mid = [] ∧ coins = 0#256 ∧
+       (∃ (ci : Nat) (rc : ReceiverChain) (ck : ChainKey), mid = [] ∧ coins = 0#256 ∧
           g_rw.sess.state.receiverChains[ci]? = some rc ∧
           rc.senderRatchetKey = m.senderRatchetKey ∧
           rc.chainKey = some ck ∧
           ck.index ≤ m.counter) ∨
-       (∃ rngBytes : HwBytes,
-          mid = [.rng rngBytes] ∧ rngBytes.length = 32 ∧ coins = Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.purePinCoins (some rngBytes) ∧
-          ∀ rc ∈ g_rw.sess.state.receiverChains,
-            rc.senderRatchetKey ≠ m.senderRatchetKey)) := by
+       (∃ rngBytes : HwBytes, mid = [.rng rngBytes] ∧ rngBytes.length = 32 ∧ coins = purePinCoins (some rngBytes) ∧
+          ∀ rc ∈ g_rw.sess.state.receiverChains, rc.senderRatchetKey ≠ m.senderRatchetKey)) := by
   have heval0 := heval
   unfold pureEvalRecvWireWithCoinsW at heval
   rw [hwire] at heval
@@ -174,8 +164,7 @@ theorem evalRecvWireWithCoinsW_branch_cases_of_draw
     simp [evalOpen, hrole]
   rw [hopen] at heval
   dsimp only at heval
-  rcases hres : (messageDecryptSignalW (cryptoOf' interpretation)
-      (Proofs.libsignal.SR.interpW interpretation)
+  rcases hres : (messageDecryptSignalW (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
       (pureSpqr (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation)) pureSerializeRole
       (inMemAnswers g_rw.sess) m role.peer role coins) with ⟨res, calls⟩
   rw [hres] at heval
@@ -185,14 +174,12 @@ theorem evalRecvWireWithCoinsW_branch_cases_of_draw
   simp only [Option.some.injEq, Prod.mk.injEq] at heval
   obtain ⟨_hst, hpt⟩ := heval
   subst hpt
-  have h1 : (messageDecryptSignalW (cryptoOf' interpretation)
-      (Proofs.libsignal.SR.interpW interpretation)
+  have h1 : (messageDecryptSignalW (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
       (pureSpqr (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation)) pureSerializeRole
       (inMemAnswers g_rw.sess) m role.peer role coins).1 = .ok r.message := by
     rw [hres]
   obtain ⟨st', hdec, _hrid, _hstore⟩ :=
-    PureRecvEval.storedSession_of_decryptOk (cryptoOf' interpretation)
-      (Proofs.libsignal.SR.interpW interpretation)
+    PureRecvEval.storedSession_of_decryptOk (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
       (pureSpqr (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation)) pureSerializeRole m
       role.peer role coins g_rw.sess r.message h1
   obtain ⟨remIk, r2, mkGen, newPqrState, pqrKey, hVer, hRem, hSpqr, _hDec, _hSt', hBr⟩ :=
@@ -220,8 +207,7 @@ theorem evalRecvWireWithCoinsW_branch_cases_of_draw
       rw [hno] at hyes
       exact Bool.noConfusion hyes
   | ratchet ck _ck_adv _ck_next r1 _r_adv hFind hDh _hNotLt _hJump _hAdv _hNext _hSet _hMkGen _hMac =>
-    obtain ⟨sc, _newRootKey, _, _, hsc, hrc1, _, _⟩ :=
-      Proofs.libsignal.RngG.R3.dhRatchetStep_ok_inv hDh
+    obtain ⟨sc, _newRootKey, _, _, hsc, hrc1, _, _⟩ := Proofs.libsignal.RngG.R3.dhRatchetStep_ok_inv hDh
     have hyes : pureDrawsCoins (cryptoOf' interpretation) g_rw.sess.state m.senderRatchetKey = true :=
       pureDrawsCoins_true_of_ratchet hRem hFind hsc hrc1
     rcases hmid_cases with ⟨hcoins0, _hmid0, hmiss⟩ | ⟨rngBytes, hmid_rng, hrng_len, hcoins_rng, _⟩
@@ -237,8 +223,7 @@ theorem evalRecvWireWithCoinsW_branch_cases_of_draw
     · have hci : (Proofs.libsignal.RngG.R3.ratchetStateOf g_rw.sess.state).findReceiverChainIndex
           m.senderRatchetKey = none :=
         Proofs.libsignal.RngG.CliPure.R3.findReceiverChainKey_ok_none _ _ hFind
-      have hNone : ∀ rc ∈ g_rw.sess.state.receiverChains,
-          rc.senderRatchetKey ≠ m.senderRatchetKey := by
+      have hNone : ∀ rc ∈ g_rw.sess.state.receiverChains, rc.senderRatchetKey ≠ m.senderRatchetKey := by
         intro rc hMem hEq
         unfold RatchetState.findReceiverChainIndex at hci
         rw [List.findIdx?_eq_none_iff] at hci
@@ -246,46 +231,33 @@ theorem evalRecvWireWithCoinsW_branch_cases_of_draw
         simp [hEq] at hFalse
       exact Or.inr (Or.inr ⟨rngBytes, hmid_rng, hrng_len, hcoins_rng, hNone⟩)
 
-theorem evalRecvWireWithCoinsW_branch_cases
-    (interpretation : ExternInterpretation)
-    (body : HwBytes) (mid : List MachineEvent)
-    (r : StateAndMessage) (g_rw : RecvWireGhost) (coins : BitVec 256)
-    (hwire : g_rw.wireBytes = wireWhisperTag :: body)
-    (hmid_cases :
-      (coins = 0#256 ∧ mid = [] ∧
-          recvWireMissFact (cryptoOf' interpretation)
-            (Proofs.libsignal.SR.interpW interpretation)
+theorem evalRecvWireWithCoinsW_branch_cases (interpretation : ExternInterpretation)
+    (body : HwBytes) (mid : List MachineEvent) (r : StateAndMessage) (g_rw : RecvWireGhost) (coins : BitVec 256)
+    (hwire : g_rw.wireBytes = wireWhisperTag :: body) (hmid_cases : (coins = 0#256 ∧ mid = [] ∧
+          recvWireMissFact (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
             (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation) g_rw) ∨
-        (∃ rngBytes : HwBytes,
-          mid = [.rng rngBytes] ∧ rngBytes.length = 32 ∧ coins = Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.purePinCoins (some rngBytes) ∧
+        (∃ rngBytes : HwBytes, mid = [.rng rngBytes] ∧ rngBytes.length = 32 ∧ coins = purePinCoins (some rngBytes) ∧
           (∀ msg, SignalMessage.tryFrom protoSignalCodec body = .ok msg →
             pureDrawsCoins (cryptoOf' interpretation) g_rw.sess.state msg.senderRatchetKey = true)))
-    (heval :
-      pureEvalRecvWireWithCoinsW (cryptoOf' interpretation)
-        (Proofs.libsignal.SR.interpW interpretation)
+    (heval : pureEvalRecvWireWithCoinsW (cryptoOf' interpretation) (Proofs.libsignal.SR.interpW interpretation)
         (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation) g_rw coins =
         some (r.state, r.message)) :
     ∃ (m : SignalMessage) (newPqrState : HwBytes) (pqrKey : HKDF.Salt),
       SignalMessage.tryFrom protoSignalCodec body = .ok m ∧
       (Symbolic.Swarm.TRREF.SpqrSemOf.spqrModelOf interpretation).recv
         g_rw.sess.state.pqRatchetState m.pqRatchet = .ok (newPqrState, pqrKey) ∧
-      ((∃ (ci : Nat) (rc : ReceiverChain) (ck : ChainKey),
-          mid = [] ∧ coins = 0#256 ∧
+      ((∃ (ci : Nat) (rc : ReceiverChain) (ck : ChainKey), mid = [] ∧ coins = 0#256 ∧
           g_rw.sess.state.receiverChains[ci]? = some rc ∧
           rc.senderRatchetKey = m.senderRatchetKey ∧
           rc.chainKey = some ck ∧
           m.counter < ck.index) ∨
-       (∃ (ci : Nat) (rc : ReceiverChain) (ck : ChainKey),
-          mid = [] ∧ coins = 0#256 ∧
+       (∃ (ci : Nat) (rc : ReceiverChain) (ck : ChainKey), mid = [] ∧ coins = 0#256 ∧
           g_rw.sess.state.receiverChains[ci]? = some rc ∧
           rc.senderRatchetKey = m.senderRatchetKey ∧
           rc.chainKey = some ck ∧
           ck.index ≤ m.counter) ∨
-       (∃ rngBytes : HwBytes,
-          mid = [.rng rngBytes] ∧ rngBytes.length = 32 ∧ coins = Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure.purePinCoins (some rngBytes) ∧
-          ∀ rc ∈ g_rw.sess.state.receiverChains,
-            rc.senderRatchetKey ≠ m.senderRatchetKey)) :=
-  evalRecvWireWithCoinsW_branch_cases_of_draw interpretation body mid r g_rw coins
-    hwire hmid_cases heval
+       (∃ rngBytes : HwBytes, mid = [.rng rngBytes] ∧ rngBytes.length = 32 ∧ coins = purePinCoins (some rngBytes) ∧
+          ∀ rc ∈ g_rw.sess.state.receiverChains, rc.senderRatchetKey ≠ m.senderRatchetKey)) :=
+  evalRecvWireWithCoinsW_branch_cases_of_draw interpretation body mid r g_rw coins hwire hmid_cases heval
 
 end Symbolic.Swarm.CREF.CliPureRcv.TR.RecvDecStepPure

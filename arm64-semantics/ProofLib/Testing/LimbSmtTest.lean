@@ -83,9 +83,9 @@ theorem two_prod_column_mac (hIn y a z b : BitVec 64) :
     let lo2 := z * b
     let hi2 : BitVec 64 := ((z.zeroExtend 128 * b.zeroExtend 128) >>> 64).truncate 64
     let s1 := hIn + lo1
-    let c1 := (Carbon.addPState hIn lo1).c
+    let c1 := (AtomSep.addPState hIn lo1).c
     let s2 := s1 + lo2
-    let c2 := (Carbon.addPState s1 lo2).c
+    let c2 := (AtomSep.addPState s1 lo2).c
     let hOut : Nat := hi1.toNat + hi2.toNat + c1.toNat + c2.toNat
     hIn.toNat + y.toNat * a.toNat + z.toNat * b.toNat = s2.toNat + hOut * 2 ^ 64 := by
   limb_smt
@@ -94,13 +94,13 @@ theorem two_prod_column_mac (hIn y a z b : BitVec 64) :
 
 theorem adds_adc_128_no_overflow (hi1 lo1 hi2 lo2 : BitVec 64)
     (hnoov : hi1.toNat + hi2.toNat + 1 < 2 ^ 64) :
-    pair128 (Carbon.AddWithCarry hi1 hi2 (Carbon.addPState lo1 lo2).c).1 (lo1 + lo2) =
+    pair128 (AtomSep.AddWithCarry hi1 hi2 (AtomSep.addPState lo1 lo2).c).1 (lo1 + lo2) =
       pair128 hi1 lo1 + pair128 hi2 lo2 := by
   limb_smt [pair128]
 
 theorem adds_adc64_128_exact (hi1 lo1 hi2 lo2 : BitVec 64)
     (hnoov : pair128 hi1 lo1 + pair128 hi2 lo2 < 2 ^ 128) :
-    pair128 (Arm64.AddWithCarry64 hi1 hi2 (Carbon.addPState lo1 lo2).c).1 (lo1 + lo2) =
+    pair128 (Arm64.AddWithCarry64 hi1 hi2 (AtomSep.addPState lo1 lo2).c).1 (lo1 + lo2) =
       pair128 hi1 lo1 + pair128 hi2 lo2 := by
   limb_smt [pair128]
 
@@ -300,14 +300,14 @@ theorem unfold_pair128_syntax (hi1 lo1 hi2 lo2 : BitVec 64)
   limb_smt [pair128]
 
 /-- 3-limb `ADDS` + `ADCS` + `ADC` chain verifying canonical carry-flag sharing across
-    `Carbon.addPState`, `Carbon.adcVal`, and `Carbon.adcPState`. -/
+    `AtomSep.addPState`, `AtomSep.adcVal`, and `AtomSep.adcPState`. -/
 theorem adds_adcs_adc_192_chain (a0 a1 a2 b0 b1 b2 : BitVec 64)
     (hnoov : a2.toNat + b2.toNat + 1 < 2 ^ 64) :
     let s0 := a0 + b0
-    let c0 := (Carbon.addPState a0 b0).c
-    let s1 := Carbon.adcVal a1 b1 c0
-    let c1 := (Carbon.adcPState a1 b1 c0).c
-    let s2 := Carbon.adcVal a2 b2 c1
+    let c0 := (AtomSep.addPState a0 b0).c
+    let s1 := AtomSep.adcVal a1 b1 c0
+    let c1 := (AtomSep.adcPState a1 b1 c0).c
+    let s2 := AtomSep.adcVal a2 b2 c1
     s0.toNat + s1.toNat * 2 ^ 64 + s2.toNat * 2 ^ 128 =
       (a0.toNat + a1.toNat * 2 ^ 64 + a2.toNat * 2 ^ 128) +
       (b0.toNat + b1.toNat * 2 ^ 64 + b2.toNat * 2 ^ 128) := by

@@ -35,8 +35,8 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 /-! ## 1. `init_have_lse_atomics` -/
@@ -63,15 +63,7 @@ def initHaveLseAtomicsSpec (lseAddr libcAddr auxvPtr : BitVec 64) (dqLibc dqAuxv
     ErrnoOwn ∗
     ptsToU8 lseAddr .full (lseFlagOfHwcap (lookupAuxvFirst pairs 16#64))
 
-theorem initHaveLseAtomicsSpec_frameX16 (lseAddr libcAddr auxvPtr : BitVec 64)
-    (dqLibc dqAuxv : Dfrac) (pairs : List (BitVec 64 × BitVec 64)) (prevLse : BitVec 8) :
-    (initHaveLseAtomicsSpec lseAddr libcAddr auxvPtr dqLibc dqAuxv pairs prevLse).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem initHaveLseAtomicsSpec_frameX30 (lseAddr libcAddr auxvPtr : BitVec 64)
-    (dqLibc dqAuxv : Dfrac) (pairs : List (BitVec 64 × BitVec 64)) (prevLse : BitVec 8) :
-    (initHaveLseAtomicsSpec lseAddr libcAddr auxvPtr dqLibc dqAuxv pairs prevLse).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames initHaveLseAtomicsSpec
 
 /-- `init_have_lse_atomicsAtom` satisfies `initHaveLseAtomicsSpec`. -/
 theorem init_have_lse_atomics_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -164,15 +156,7 @@ def initCpuFeaturesSpec (featAddr libcAddr auxvPtr : BitVec 64) (dqLibc dqAuxv :
     ErrnoOwn ∗
     ∃ₛ featVal : BitVec 64, ⌜featVal ≠ 0#64⌝ ∗ ptsToU64 featAddr .full featVal
 
-theorem initCpuFeaturesSpec_frameX16 (featAddr libcAddr auxvPtr : BitVec 64)
-    (dqLibc dqAuxv : Dfrac) (pairs : List (BitVec 64 × BitVec 64)) (prevFeat : BitVec 64) :
-    (initCpuFeaturesSpec featAddr libcAddr auxvPtr dqLibc dqAuxv pairs prevFeat).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem initCpuFeaturesSpec_frameX30 (featAddr libcAddr auxvPtr : BitVec 64)
-    (dqLibc dqAuxv : Dfrac) (pairs : List (BitVec 64 × BitVec 64)) (prevFeat : BitVec 64) :
-    (initCpuFeaturesSpec featAddr libcAddr auxvPtr dqLibc dqAuxv pairs prevFeat).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames initCpuFeaturesSpec
 
 /-- `init_cpu_featuresAtom` satisfies `initCpuFeaturesSpec`. -/
 theorem init_cpu_features_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)

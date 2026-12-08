@@ -42,10 +42,10 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedThatSub
 
 open Arm64 (leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac SepProp MachineRegs Reaches regsOwn ptsTo ptsTo_append bv64_aligned16_iff_mod16
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon27generate_keypair_compressedKj3_Kj480_KB1A_Kj960_Kj4a0_KB1A_Kj2_Kj80_KB1L_EB8Atom
 )
@@ -100,7 +100,7 @@ private theorem ptsTo_slots8 (addr : BitVec 64) (dq : Dfrac)
       ptsTo_append (bs1 := leBytes128 v2) (by simp),
       ptsTo_append (bs1 := leBytes128 v4) (by simp),
       ptsTo_append (bs1 := leBytes128 v6) (by simp)]
-  simp only [Carbon.length_leBytes128, BitVec.add_assoc, BitVec.reduceAdd]
+  simp only [AtomSep.length_leBytes128, BitVec.add_assoc, BitVec.reduceAdd]
   sep_perm
 
 private theorem ptsTo_poly32_slots (addr : BitVec 64) (dq : Dfrac) (f : Fin 32 → BitVec 128) :
@@ -158,7 +158,7 @@ private theorem reaches_fold_slots32 {onExit : ProcessOutcome → Prop} {pc addr
         ptsTo (addr + 0x1a0#64) .full (leBytes128 v26) ∗ ptsTo (addr + 0x1b0#64) .full (leBytes128 v27) ∗
         ptsTo (addr + 0x1c0#64) .full (leBytes128 v28) ∗ ptsTo (addr + 0x1d0#64) .full (leBytes128 v29) ∗
         ptsTo (addr + 0x1e0#64) .full (leBytes128 v30) ∗ ptsTo (addr + 0x1f0#64) .full (leBytes128 v31))) ∗ Q := by
-        sep_cancel; exact Carbon.Entails.refl _) :
+        sep_cancel; exact AtomSep.Entails.refl _) :
     Reaches onExit pc P post := by
   refine Reaches.mono_pre hperm ?_
   have h1 := ptsTo_slots8 (addr + 0x80#64) .full v08 v09 v10 v11 v12 v13 v14 v15
@@ -240,7 +240,7 @@ private theorem step_zero_2730 {onExit : ProcessOutcome → Prop}
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
   ntt768_chunk_steps (latch := false) to 0x0e8
   refine reaches_fold_slots32 (addr := sp + 0x2730#64) (bs2 := poly32Bytes (fun _ => 0#128)) rfl ?_
-    (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_cancel; exact Carbon.Entails.refl _)
+    (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_cancel; exact AtomSep.Entails.refl _)
   refine with_goal_regs ?_; intro rb'
   exact Reaches.mono_pre (by sep_perm)
     (hcont rb' ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -313,7 +313,7 @@ private theorem step_col_add_body {onExit : ProcessOutcome → Prop}
   · subst_detached_lets; exact poly32Bytes_add_eq prod acc
   · refine reaches_fold_slots32 (addr := sp + 0x2730#64)
       (bs2 := poly32Bytes (PolyVec128 prod)) (poly32Bytes_def32 (PolyVec128 prod)) ?_
-      (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_cancel; exact Carbon.Entails.refl _)
+      (by simp only [BitVec.add_assoc, BitVec.reduceAdd]; sep_cancel; exact AtomSep.Entails.refl _)
     subst_detached_lets
     rcases hj_case with ⟨hx2_lt, hcont_lt⟩ | ⟨rfl, hcont_eq⟩
     · rcases hx2_lt with rfl | rfl

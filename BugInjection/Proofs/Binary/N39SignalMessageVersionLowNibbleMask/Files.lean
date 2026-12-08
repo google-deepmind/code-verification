@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.N39SignalMessageVersionLowNibbleMask.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `N39SignalMessageVersionLowNibbleMask`. -/
@@ -19,10 +21,23 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.N39SignalMessageVersionLowNibbleMask.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.N39SignalMessageVersionLowNibbleMask.FastInputs (
-  n39FastKgInpA n39KgFilesA n39FastKgInpB n39KgFilesB n39FastInp0 n39Files0
-  n39FastInp1 n39Files1 n39FastOut1 n39FastInp2 n39Files2 n39FastOut2
-  n39FastInp3 n39Files3 n39FastOut3
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.N39SignalMessageVersionLowNibbleMask.FastInputs (
+  n39FastKgInpARaw n39FastKgInpBRaw n39FastInp0Raw n39FastInp1Raw n39FastInp2Raw
+  n39FastInp3Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.N39SignalMessageVersionLowNibbleMask.FastInputs (
+  n39KgFilesA n39KgFilesB n39Files0 n39Files1 n39FastOut1 n39Files2 n39FastOut2 n39Files3
+  n39FastOut3
+)
+
+def n39FastKgInpA : Inputs := toCliInputs n39FastKgInpARaw
+def n39FastKgInpB : Inputs := toCliInputs n39FastKgInpBRaw
+def n39FastInp0 : Inputs := toCliInputs n39FastInp0Raw
+def n39FastInp1 : Inputs := toCliInputs n39FastInp1Raw
+def n39FastInp2 : Inputs := toCliInputs n39FastInp2Raw
+def n39FastInp3 : Inputs := toCliInputs n39FastInp3Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.N39SignalMessageVersionLowNibbleMask.Files

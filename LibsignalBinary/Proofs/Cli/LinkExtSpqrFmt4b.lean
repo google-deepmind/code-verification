@@ -33,12 +33,12 @@ namespace LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt4b
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk CodeAtomLoaded Dfrac Entails
   RODataAtomLoaded Reaches SepPersistent SepProp StackBelow
   ptsTo ptsTo_append pure_sepConj_elim_left pure_sepConj_intro_left regsOwn sepConj_mono_left
 )
-open Carbon.ObjLink (LinkPlacement ObjDataAtom roDataAtomLoaded_bounds roDataAtomLoaded_extract_slice)
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom roDataAtomLoaded_bounds roDataAtomLoaded_extract_slice)
 open VerifiedLibraries.RustStd (rNvNtCs2kXltWtc1W_4core3fmt5writeAtom)
 open LibsignalBinary.Proofs.Runtime.PanicHookSpec (
   PanicHookChunk4 PanicHookLoadedCtx PanicHookPlacement
@@ -68,16 +68,7 @@ open LibsignalBinary.Proofs.Cli.LinkExtSpqrFmt2 (BoundedFmtVtable bfmtArgSpec)
     argRes0 ∗ argRes1 ∗ ⌜rb'.x0.truncate 32 = 0#32⌝ ∗
     vt.recv dataPtr (rem - (lit0.length + b0 + lit1.length + b1 + lit2.length))
 
-@[simp] theorem fmtWriteTpl2BoundedSpec_frameX16 {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    (vt : BoundedFmtVtable onExit ctx) (s0 s1 b0 b1 : Nat) (r0 r1 : SepProp)
-    (l0 l1 l2 : List (BitVec 8)) (dp tp ap vp0 fn0 vp1 fn1 : BitVec 64) (adq : Dfrac) (rem : Nat) :
-    (fmtWriteTpl2BoundedSpec vt s0 s1 b0 b1 r0 r1 l0 l1 l2 dp tp ap vp0 fn0 vp1 fn1 adq rem).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem fmtWriteTpl2BoundedSpec_frameX30 {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    (vt : BoundedFmtVtable onExit ctx) (s0 s1 b0 b1 : Nat) (r0 r1 : SepProp)
-    (l0 l1 l2 : List (BitVec 8)) (dp tp ap vp0 fn0 vp1 fn1 : BitVec 64) (adq : Dfrac) (rem : Nat) :
-    (fmtWriteTpl2BoundedSpec vt s0 s1 b0 b1 r0 r1 l0 l1 l2 dp tp ap vp0 fn0 vp1 fn1 adq rem).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fmtWriteTpl2BoundedSpec
 
 private theorem drop_app (l r : List (BitVec 8)) (n : Nat) :
     (l ++ r).drop (l.length + n) = r.drop n := by
@@ -133,7 +124,7 @@ theorem bfmt_write2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [fmtWriteTpl2BoundedSpec]
   have hbnd_ctx : ctx ⊢ ⌜(pl.atomAddr atom.id).toNat + atom.size ≤ 2 ^ 48⌝ :=
     Entails.trans hro (Entails.trans (roDataAtomLoaded_bounds atom pl)
-      (Carbon.pure_elim fun ⟨_, hb⟩ => Carbon.pure_intro hb))
+      (AtomSep.pure_elim fun ⟨_, hb⟩ => AtomSep.pure_intro hb))
   refine Reaches.mono_pre (P' :=
     ⌜(pl.atomAddr atom.id).toNat + atom.size ≤ 2 ^ 48 ∧ rb.x0 = dataPtr ∧ rb.x1 = vt.vtablePtr ∧
       rb.x2 = pl.atomAddr atom.id ∧ rb.x3 = argsPtr ∧ 1 ≤ lit0.length ∧ lit0.length < 128 ∧
@@ -141,8 +132,8 @@ theorem bfmt_write2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       argsPtr.toNat + 32 ≤ 2 ^ 64⌝ ∗
     (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ invRes ∗ vt.recv dataPtr rem))
     (by
-      refine Entails.trans (sepConj_mono_left _ (Entails.trans (Entails.of_eq (Carbon.pers_dup ctx))
-        (Carbon.sepConj_mono hbnd_ctx Entails.rfl))) ?_
+      refine Entails.trans (sepConj_mono_left _ (Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx))
+        (AtomSep.sepConj_mono hbnd_ctx Entails.rfl))) ?_
       refine Entails.trans (by dsimp only [invRes, args0Bs, args1Bs]; sep_perm : _ ⊢
         ⌜(pl.atomAddr atom.id).toNat + atom.size ≤ 2 ^ 48⌝ ∗
         ⌜rb.x0 = dataPtr ∧ rb.x1 = vt.vtablePtr ∧ rb.x2 = pl.atomAddr atom.id ∧
@@ -187,7 +178,7 @@ theorem bfmt_write2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     rw [Nat.mod_eq_of_lt (by omega : argsPtr.toNat + 16 < 2 ^ 64)]; omega
   let postRecv := vt.recv dataPtr (rem - (lit0.length + b0 + lit1.length + b1 + lit2.length))
   refine Reaches.mono_post (post' := DirectFmtPost rb cap invRes postRecv)
-    (fun _ => Carbon.sepConj_mono_right _ (Carbon.sepExists_mono fun _ =>
+    (fun _ => AtomSep.sepConj_mono_right _ (AtomSep.sepExists_mono fun _ =>
       by dsimp only [cap, invRes, postRecv, args0Bs, args1Bs]; sep_perm)) ?_
   refine direct_fmt_entry vt.vtablePtr vt.writeStrFn rb cap invRes (vt.recv dataPtr rem) postRecv
     dataPtr (pl.atomAddr atom.id) argsPtr (BitVec.ofNat 8 lit0.length) hsp hcap112 hargs_al
@@ -213,8 +204,8 @@ theorem bfmt_write2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     valPtr0 fmtFn0 adq 0 hsp hsp_b hcap112
     (by dsimp only [cap]; rw [Nat.add_sub_cancel_left]; exact Nat.le_trans (Nat.le_max_left _ _) (Nat.le_max_left _ _))
     (by decide) (by simpa using hargs_al)
-    (by dsimp only [invRes]; rw [show BitVec.ofNat 64 (16 * 0) = 0#64 from rfl, BitVec.add_zero, hargs_split, Carbon.sepConj_assoc])
-    (by dsimp only [invRes]; exact Carbon.sepConj_left_comm _ _ _) hcode hfn0 hx2_3 hx8_3 hregs3 fun rb4 hx22_4 hregs4 => ?_
+    (by dsimp only [invRes]; rw [show BitVec.ofNat 64 (16 * 0) = 0#64 from rfl, BitVec.add_zero, hargs_split, AtomSep.sepConj_assoc])
+    (by dsimp only [invRes]; exact AtomSep.sepConj_left_comm _ _ _) hcode hfn0 hx2_3 hx8_3 hregs3 fun rb4 hx22_4 hregs4 => ?_
   have hx22_4' : rb4.x22 = pl.atomAddr atom.id + BitVec.ofNat 64 (2 + lit0.length) := by
     rw [hx22_4, add_off_1, show (1 + lit0.length) + 1 = 2 + lit0.length by omega]
   refine direct_fmt_step_68 vt.vtablePtr vt.writeStrFn rb rb4 cap invRes
@@ -245,8 +236,8 @@ theorem bfmt_write2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     valPtr1 fmtFn1 adq 1 hsp hsp_b hcap112
     (by dsimp only [cap]; rw [Nat.add_sub_cancel_left]; exact Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_left _ _))
     (by decide) hargs16_al
-    (by dsimp only [invRes]; rw [hargs_split, Carbon.sepConj_assoc, Carbon.sepConj_left_comm])
-    (by dsimp only [invRes]; rw [Carbon.sepConj_comm argRes0, Carbon.sepConj_left_comm]) hcode hfn1 hx2_7 hx8_7 hregs7 fun rb8 hx22_8 hregs8 => ?_
+    (by dsimp only [invRes]; rw [hargs_split, AtomSep.sepConj_assoc, AtomSep.sepConj_left_comm])
+    (by dsimp only [invRes]; rw [AtomSep.sepConj_comm argRes0, AtomSep.sepConj_left_comm]) hcode hfn1 hx2_7 hx8_7 hregs7 fun rb8 hx22_8 hregs8 => ?_
   have hx22_8' : rb8.x22 = pl.atomAddr atom.id + BitVec.ofNat 64 (4 + lit0.length + lit1.length) := by
     rw [hx22_8, add_off_1, show (3 + lit0.length + lit1.length) + 1 = 4 + lit0.length + lit1.length by omega]
   by_cases h2nil : lit2 = []

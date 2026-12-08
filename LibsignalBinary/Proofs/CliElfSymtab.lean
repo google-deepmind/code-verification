@@ -16,7 +16,7 @@ public import GeneratedLean.LibsignalCliBinPlacement -- proof-setup: allow-publi
 /-!
 # Concrete `cliElfBytes` `.symtab` + `.strtab` Certificate (`LibsignalBinary.Proofs.CliElfSymtab`)
 
-Discharges `fastCheckSampleNttSymtab cliElfBytes 1523448 0x144990 libsignalCliBinPl = true` via
+Discharges `fastCheckSampleNttSymtab cliElfBytes 1523448 0x124590 libsignalCliBinPl = true` via
 `exact_refl_true` in an isolated `CliElfLib` leaf module (`~8.5 GiB` peak RSS, `< 45s`, parallel
 with `CliElfCarve`).
 -/
@@ -35,7 +35,7 @@ set_option maxRecDepth 2000000 in
 /-- Kernel-verified `.symtab` + `.strtab` witness for the 5 `SampleNTT` entry points in
 `cliElfBytes` (`0-sorry`). -/
 theorem libsignalCliBin_symtab_ok :
-    fastCheckSampleNttSymtab cliElfBytes 1523448 0x144990 libsignalCliBinPl = true := by
+    fastCheckSampleNttSymtab cliElfBytes 1523448 0x124590 libsignalCliBinPl = true := by
   exact_refl_true
 
 end LibsignalBinary.Proofs.CliElfSymtab

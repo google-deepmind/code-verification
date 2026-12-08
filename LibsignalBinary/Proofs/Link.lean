@@ -31,7 +31,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Link
 
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open LibsignalBinary.Proofs.LinkBase (LibsignalCliFullPlacement)
 open LibsignalBinary.Proofs.LinkSpec (LibsignalCliLinkedContract)
 open LibsignalBinary.Proofs.Runtime.Top (runtime_satisfies)

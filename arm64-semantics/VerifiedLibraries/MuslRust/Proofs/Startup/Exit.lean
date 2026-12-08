@@ -35,7 +35,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.MuslRust
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 /-- Pure symbol-resolution, veneer-absence, and 1-entry `.fini_array` bounds for `exit` and its
     teardown callees on `pl : LinkPlacement`. Every field defaults to `by decide`. -/
@@ -103,25 +103,7 @@ def exitRustSpec (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     fsEntries dqFs entries
   post := fun _ _ => ⌜False⌝
 
-theorem exitRustSpec_frameX16 (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (sFini : Nat) (QFini0 : SepProp)
-    (dqOfl dqStdin dqStdout dqStderr dqFile : Dfrac)
-    (fPtr : BitVec 64) (fileBs : List (BitVec 8))
-    (outBytes errBytes : List (BitVec 8))
-    (dqFs : Dfrac) (entries : FsPath → Option FsEntry) :
-    (exitRustSpec onExit pl sFini QFini0 dqOfl dqStdin dqStdout dqStderr dqFile
-      fPtr fileBs outBytes errBytes dqFs entries).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem exitRustSpec_frameX30 (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
-    (sFini : Nat) (QFini0 : SepProp)
-    (dqOfl dqStdin dqStdout dqStderr dqFile : Dfrac)
-    (fPtr : BitVec 64) (fileBs : List (BitVec 8))
-    (outBytes errBytes : List (BitVec 8))
-    (dqFs : Dfrac) (entries : FsPath → Option FsEntry) :
-    (exitRustSpec onExit pl sFini QFini0 dqOfl dqStdin dqStdout dqStderr dqFile
-      fPtr fileBs outBytes errBytes dqFs entries).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames exitRustSpec
 
 private theorem exit_reaches_exact {onExit : ProcessOutcome → Prop}
     {ctx R : SepProp} [SepPersistent ctx]

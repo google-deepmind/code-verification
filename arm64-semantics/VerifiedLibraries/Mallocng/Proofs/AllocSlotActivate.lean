@@ -29,7 +29,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Page-Cross `active_idx` Bump (`0x150 .. 0x1bc`) -/
 
@@ -160,7 +160,7 @@ private theorem step_bump_loop_180 {onExit : ProcessOutcome → Prop}
     have hrb : rb = { etaRegs rb with
         x6 := stride.zeroExtend 64, x3 := (BitVec.ofNat 32 c).zeroExtend 64,
         x1 := w1.zeroExtend 64 } := by
-      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx6, hx3, hx1, Carbon.SimdRegs.eta_eq rb.simd]
+      dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb, hx6, hx3, hx1, AtomSep.SimdRegs.eta_eq rb.simd]
     rw [hrb]
     sym_steps 4
     have hw0 :
@@ -185,7 +185,7 @@ private theorem step_bump_loop_180 {onExit : ProcessOutcome → Prop}
           fun c' rb' hlo hhi hsp hx3' hx4 hx5 hx19 hx20 hx21 hx22 hx23 hx24 hx25 hx26 hx27 hx28 hx29 hx30 hsimd =>
             hcont c' rb' (by omega) (by omega) hsp hx3' hx4 hx5
               hx19 hx20 hx21 hx22 hx23 hx24 hx25 hx26 hx27 hx28 hx29 hx30
-              (hsimd.trans (Carbon.SimdRegs.eta_eq rb.simd).symm))
+              (hsimd.trans (AtomSep.SimdRegs.eta_eq rb.simd).symm))
       have hw1_mov : BitVec.truncate 32 (BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) ||| BitVec.zeroExtend 64 (stride + w1)) = stride + w1 := by simp
       dsimp only [rb_nx, etaRegs]
       rw [hw1_mov, hc1]; sep_frame
@@ -196,7 +196,7 @@ private theorem step_bump_loop_180 {onExit : ProcessOutcome → Prop}
         pstate := subPState ((stride + w1 - 1#32) ^^^ w1) (BitVec.truncate 32 0xfff#64) }
       refine Reaches.mono_pre ?_
         (hcont c rb_ex (Nat.le_refl c) (by omega) rfl rfl rfl rfl
-          rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (Carbon.SimdRegs.eta_eq rb.simd).symm)
+          rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (AtomSep.SimdRegs.eta_eq rb.simd).symm)
       dsimp only [rb_ex, etaRegs]; sep_frame
 
 private theorem reaches_bind_regs {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -300,7 +300,7 @@ theorem step_bump_150_to_1bc {vg : VaGranularity} {fastSmall : Bool} {onExit : P
       sp := sp', x3 := BitVec.ofNat 64 g.activeIdx, x4 := g.metaAddr,
       x5 := g.groupAddr, x22 := Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtom.id) } := by
     dsimp only [etaRegs]
-    conv => lhs; rw [MachineRegs.eta_eq rb, hsimd.sp_eq, hx3', hx4', hx5', hx22, Carbon.SimdRegs.eta_eq rb.simd]
+    conv => lhs; rw [MachineRegs.eta_eq rb, hsimd.sp_eq, hx3', hx4', hx5', hx22, AtomSep.SimdRegs.eta_eq rb.simd]
   rw [hrb]
   sym_steps 5
   have hubfx_sc : BitVec.zeroExtend 64 lo16 >>> 6 &&& BitVec.ofNat 64 (Nat.shiftLeft 1 6 - 1) =
@@ -378,7 +378,7 @@ theorem step_bump_150_to_1bc {vg : VaGranularity} {fastSmall : Bool} {onExit : P
         sp := sp', x3 := (BitVec.ofNat 32 c').zeroExtend 64, x4 := g.metaAddr,
         x5 := g.groupAddr, x22 := Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtom.id) } := by
       dsimp only [etaRegs]
-      conv => lhs; rw [MachineRegs.eta_eq rb1, hsp1, hx3_1, hx4_1, hx5_1, hx22_1, Carbon.SimdRegs.eta_eq rb1.simd]
+      conv => lhs; rw [MachineRegs.eta_eq rb1, hsp1, hx3_1, hx4_1, hx5_1, hx22_1, AtomSep.SimdRegs.eta_eq rb1.simd]
     rw [hrb1]
     sym_steps 8
     have hlo8_bits : lo8.zeroExtend 64 &&& 0x1f#64 = BitVec.ofNat 64 g.lastIdx := by
@@ -404,7 +404,7 @@ theorem step_bump_150_to_1bc {vg : VaGranularity} {fastSmall : Bool} {onExit : P
     have hsp_1bc : rb_1bc.sp = rb0.sp - 96#64 := by rw [hrb_1bc]
     have hx22_1bc : rb_1bc.x22 = Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtom.id) := by rw [hrb_1bc]
     have hsimd_1bc : AllocSlotSimd rb0 rb_1bc :=
-      allocSlotSimd_of_eq hsimd hsp_1bc (by rw [hrb_1bc]; exact (Carbon.SimdRegs.eta_eq rb1.simd).symm.trans hsimd1)
+      allocSlotSimd_of_eq hsimd hsp_1bc (by rw [hrb_1bc]; exact (AtomSep.SimdRegs.eta_eq rb1.simd).symm.trans hsimd1)
     have hx2_1bc : rb_1bc.x2 = (st1.groups[gPos]'hgPos).metaAddr := by rw [hrb_1bc, hg_def]
     refine Reaches.mono_pre ?_
       (step_llsc_108_to_204 (rb := rb_1bc) (newActive := newActive) (activeByte' := activeByte')
@@ -603,7 +603,7 @@ theorem step_activate_c8 {vg : VaGranularity} {fastSmall : Bool} {onExit : Proce
       sp := sp', x2 := g.metaAddr, x4 := g.freedMask.zeroExtend 64,
       x22 := Arm64.Obj.pageOf ctxAddr, x23 := BitVec.ofNat 64 sc } := by
     dsimp only [etaRegs]
-    conv => lhs; rw [MachineRegs.eta_eq rb, hsimd.sp_eq, hx2', hx4', hx22', hx23, Carbon.SimdRegs.eta_eq rb.simd]
+    conv => lhs; rw [MachineRegs.eta_eq rb, hsimd.sp_eq, hx2', hx4', hx22', hx23, AtomSep.SimdRegs.eta_eq rb.simd]
   have hflat :
       ((ctx ∗ regsOwn rb ∗ allocSlotFullStackSep rb0 sp' sc ∗
         allocMetaStateSepAt vg pl st1 physBudget' slotsBudget') ∗
@@ -635,7 +635,7 @@ theorem step_activate_c8 {vg : VaGranularity} {fastSmall : Bool} {onExit : Proce
       rw [hg_def]; intro hz; rw [hz] at htst; simp at htst
     refine reaches_bind_regs fun rb_cur hrb_cur => ?_
     have hsimd_cur : AllocSlotSimd rb0 rb_cur := by
-      subst hrb_cur; exact allocSlotSimd_of_eq hsimd rfl (Carbon.SimdRegs.eta_eq rb.simd).symm
+      subst hrb_cur; exact allocSlotSimd_of_eq hsimd rfl (AtomSep.SimdRegs.eta_eq rb.simd).symm
     have hx22_cur : rb_cur.x22 = Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtom.id) := by
       subst hrb_cur; dsimp only [etaRegs, ctxAddr]; rw [hmca]
     have hx2_cur : rb_cur.x2 = (st1.groups[gPos]'hgPos).metaAddr := by
@@ -675,7 +675,7 @@ theorem step_activate_c8 {vg : VaGranularity} {fastSmall : Bool} {onExit : Proce
         omega
       refine reaches_bind_regs fun rb_cur hrb_cur => ?_
       have hsimd_cur : AllocSlotSimd rb0 rb_cur := by
-        subst hrb_cur; exact allocSlotSimd_of_eq hsimd rfl (Carbon.SimdRegs.eta_eq rb.simd).symm
+        subst hrb_cur; exact allocSlotSimd_of_eq hsimd rfl (AtomSep.SimdRegs.eta_eq rb.simd).symm
       have hx22_cur : rb_cur.x22 = Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtom.id) := by
         subst hrb_cur; dsimp only [etaRegs, ctxAddr]; rw [hmca]
       have hx3_cur : rb_cur.x3 = BitVec.ofNat 64 (st1.groups[gPos]'hgPos).activeIdx := by
@@ -784,7 +784,7 @@ theorem step_activate_c8 {vg : VaGranularity} {fastSmall : Bool} {onExit : Proce
         have hg1_st2 : st2.groups[g1Pos]'hg1Pos2 = g1 := hg1_def
         refine reaches_bind_regs fun rb_cur hrb_cur => ?_
         have hsimd_cur : AllocSlotSimd rb0 rb_cur := by
-          subst hrb_cur; exact allocSlotSimd_of_eq hsimd rfl (Carbon.SimdRegs.eta_eq rb.simd).symm
+          subst hrb_cur; exact allocSlotSimd_of_eq hsimd rfl (AtomSep.SimdRegs.eta_eq rb.simd).symm
         have hx22_cur : rb_cur.x22 = Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtom.id) := by
           subst hrb_cur; dsimp only [etaRegs, ctxAddr]; rw [hmca]
         have hx2_cur : rb_cur.x2 = (st2.groups[g1Pos]'hg1Pos2).metaAddr := by
@@ -904,7 +904,7 @@ theorem allocSlot_activate_a8 {vg : VaGranularity} {fastSmall : Bool} {onExit : 
   have hrb : rb = { etaRegs rb with
       sp := sp', x2 := g.metaAddr, x22 := Arm64.Obj.pageOf ctxAddr, x23 := BitVec.ofNat 64 sc } := by
     dsimp only [etaRegs]
-    conv => lhs; rw [MachineRegs.eta_eq rb, hsimd.sp_eq, hx2', hx22', hx23, Carbon.SimdRegs.eta_eq rb.simd]
+    conv => lhs; rw [MachineRegs.eta_eq rb, hsimd.sp_eq, hx2', hx22', hx23, AtomSep.SimdRegs.eta_eq rb.simd]
   rw [hrb]
   have ⟨hlo8_last, hlo8_bit5⟩ :
       lo8.zeroExtend 64 &&& 0x1f#64 = BitVec.ofNat 64 g.lastIdx ∧ lo8.getLsbD 5 = true := by
@@ -1039,14 +1039,14 @@ theorem allocSlot_activate_a8 {vg : VaGranularity} {fastSmall : Bool} {onExit : 
         have hx2_148 : rb_148.x2 = g2.metaAddr := by
           subst hrb_148; dsimp only [etaRegs]; exact hnext_eq.trans (congrArg Pure.GroupDesc.metaAddr hg2_def)
         have hrb_148_rw : rb_148 = { etaRegs rb_148 with x2 := g2.metaAddr } := by
-          dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb_148, hx2_148, Carbon.SimdRegs.eta_eq rb_148.simd]
+          dsimp only [etaRegs]; conv => lhs; rw [MachineRegs.eta_eq rb_148, hx2_148, AtomSep.SimdRegs.eta_eq rb_148.simd]
         rw [hrb_148_rw]
         sym_steps 2
         refine reaches_bind_regs fun rb_c8 hrb_c8 => ?_
         have hsimd_c8 : AllocSlotSimd rb0 rb_c8 := by
           subst hrb_c8 hrb_148
           exact allocSlotSimd_of_eq hsimd rfl
-            ((Carbon.SimdRegs.eta_eq _).symm.trans (Carbon.SimdRegs.eta_eq rb.simd).symm)
+            ((AtomSep.SimdRegs.eta_eq _).symm.trans (AtomSep.SimdRegs.eta_eq rb.simd).symm)
         have hx22_c8 : rb_c8.x22 = Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtom.id) := by
           subst hrb_c8 hrb_148; dsimp only [etaRegs, ctxAddr]; rw [hmca]
         have hx23_c8 : rb_c8.x23 = BitVec.ofNat 64 sc := by
@@ -1068,7 +1068,7 @@ theorem allocSlot_activate_a8 {vg : VaGranularity} {fastSmall : Bool} {onExit : 
   · -- `b.eq 0x134` not taken: fall straight through to `0xc8`
     refine reaches_bind_regs fun rb_c8 hrb_c8 => ?_
     have hsimd_c8 : AllocSlotSimd rb0 rb_c8 := by
-      subst hrb_c8; exact allocSlotSimd_of_eq hsimd rfl (Carbon.SimdRegs.eta_eq rb.simd).symm
+      subst hrb_c8; exact allocSlotSimd_of_eq hsimd rfl (AtomSep.SimdRegs.eta_eq rb.simd).symm
     have hx22_c8 : rb_c8.x22 = Arm64.Obj.pageOf (pl.atomAddr malloc_contextAtom.id) := by
       subst hrb_c8; dsimp only [etaRegs, ctxAddr]; rw [hmca]
     have hx23_c8 : rb_c8.x23 = BitVec.ofNat 64 sc := by

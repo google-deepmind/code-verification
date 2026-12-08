@@ -40,12 +40,9 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvLoopsDecU
 
-open Arm64 (word32OfBytesLE word64OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
-  SepProp Reaches MachineRegs regsOwn ptsToU32 ptsToU64 ptsToU128 sepConj sepConj_assoc
-)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep (SepProp Reaches MachineRegs regsOwn sepConj)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open CryptoGames.MLKEM (Poly16 neonInvNttStage16)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (dup8x16 PolyVec128)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base (
@@ -53,19 +50,20 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base (
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Rodata (zetaAtom)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvBase (
-  polyPairRange polyVecSlots loopPairInv polyPairRange_snoc polyPairRange_uncons
-  loopPairInv_zero loopPairInv_sixteen
+  polyVecSlots loopPairInv polyPairRange_uncons
   tbl_zetaAtom_layer2 tbl_zetaAtom_layer4
   invNttLayer2VecPair_eq_asm invNttLayer4VecPair_eq_asm
   polyVec128_neonInvNttStage16_len2 polyVec128_neonInvNttStage16_len4
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvLoopsV (
-  zetaAtom_ptsToU64 zetaAtom_ptsToU32 reaches_cps_subslice_noRelocs
+  zetaAtom_ptsToU64 zetaAtom_ptsToU32 lift_invLoop_subslice step_invLoop16
+  inv_addr16 inv_neg16 inv_step32_16a inv_step32_16b inv_sub8a inv_sub8b inv_sub4a inv_sub4b
+  inv_bne_120_eq inv_bne_60_eq inv_mem_u64 inv_mem_u32
 )
 
 /-! ## 1. `dec u'` `len = 2` (`subAtom 4004`, `+0xa538..+0xa5a0`) -/
 
-@[expose] def decUL2Atom : Carbon.ObjLink.CodeAtom :=
+@[expose] def decUL2Atom : AtomSep.ObjLink.CodeAtom :=
   subAtom 4004 (lit_slice_bytes% kyberDecapsNeonAtom 0xa538 0x68)
 theorem decUL2Atom_len : decUL2Atom.bytes.length = 0x68 := by decide +kernel
 theorem decUL2Atom_norel : decUL2Atom.relocs = [] := rfl
@@ -86,147 +84,6 @@ theorem InvDecUL2RegsPreserved_refl (rb : MachineRegs) : InvDecUL2RegsPreserved 
 theorem InvDecUL2RegsPreserved_trans {a b c : MachineRegs} (h1 : InvDecUL2RegsPreserved a b) (h2 : InvDecUL2RegsPreserved b c) :
     InvDecUL2RegsPreserved a c := by simp only [InvDecUL2RegsPreserved] at h1 h2 ⊢; simp only [h2, h1, and_self]
 
-theorem decUL2Atom_iter_step
-    (onExit : ProcessOutcome → Prop) (plCode pl : LinkPlacement)
-    (uBase : BitVec 64) (dot : Poly16) (hdot : dot.size = 256)
-    (iter : Nat) (hiter : iter < 16)
-    (rb : MachineRegs) (R : SepProp) (post : BitVec 64 → SepProp)
-    (hw0 : rb.x0.truncate 16 = 20159#16) (hx1 : rb.x1 = pl.atomAddr zetaAtom.id)
-    (hx9 : rb.x9 = uBase + BitVec.ofNat 64 (32 * iter + 16))
-    (hx15 : rb.x15 = BitVec.ofNat 64 (248 - 8 * iter))
-    (hv11 : rb.simd.v11 = dup8x16 1024#16) (hv16 : rb.simd.v16 = dup8x16 3329#16)
-    (hv18 : rb.simd.v18 = dup8x16 62209#16)
-    (hv22 : rb.simd.v22 = 0x01000100050405040302030207060706#128)
-    (hv23 : rb.simd.v23 = dup8x16 0xf2ff#16)
-    (hnext : ∀ rb', InvDecUL2RegsPreserved rb rb' →
-      rb'.x9 = uBase + BitVec.ofNat 64 (32 * (iter + 1) + 16) →
-      rb'.x15 = BitVec.ofNat 64 (248 - 8 * (iter + 1)) →
-      rb'.simd.v17 = dup8x16 20159#16 →
-      Reaches onExit
-        (if iter + 1 < 16 then plCode.atomAddr decUL2Atom.id
-         else plCode.atomAddr decUL2Atom.id + 0x68#64)
-        (CodeAtomLoaded decUL2Atom plCode ∗ regsOwn rb' ∗ RODataAtomLoaded zetaAtom pl ∗
-          loopPairInv uBase .full dot (neonInvNttStage16 2 127 true dot).1 (iter + 1) ∗ R) post) :
-    Reaches onExit (plCode.atomAddr decUL2Atom.id)
-      (CodeAtomLoaded decUL2Atom plCode ∗ regsOwn rb ∗ RODataAtomLoaded zetaAtom pl ∗
-        loopPairInv uBase .full dot (neonInvNttStage16 2 127 true dot).1 iter ∗ R) post := by
-  rw [(BitVec.add_zero (plCode.atomAddr decUL2Atom.id)).symm]
-  dsimp only [loopPairInv]
-  have hneg16 : BitVec.ofNat 64 (32 * iter + 16 + 18446744073709551600) =
-      BitVec.ofNat 64 (32 * iter) := by
-    apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_ofNat]; omega
-  have haddr16 : uBase + BitVec.ofNat 64 (32 * iter + 16) =
-      (uBase + BitVec.ofNat 64 (32 * iter)) + 16#64 := by
-    rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-  rw [polyPairRange_uncons hiter, haddr16, ← hneg16, Carbon.extract_pers_eq (zetaAtom_ptsToU64 pl hiter)]
-  cases rb with
-  | mk x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15
-       x16 x17 x18 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30 sp pstate fpsr simd =>
-  cases simd
-  dsimp only at hw0 hx1 hx9 hx15 hv11 hv16 hv18 hv22 hv23 ⊢
-  subst hx1; subst hx9; subst hx15; subst hv11; subst hv16; subst hv18; subst hv22; subst hv23
-  sym_inv_seg decUL2Atom decUL2Atom_len decUL2Atom_norel decUL2Atom_align to 0x64
-  have hx9_a : (uBase + BitVec.ofNat 64 (32 * iter + 16)) + 32#64 =
-      uBase + BitVec.ofNat 64 (32 * (iter + 1) + 16) := by
-    rw [BitVec.add_assoc, ← BitVec.ofNat_add, show 32 * iter + 16 + 32 = 32 * (iter + 1) + 16 by omega]
-  have hx9_b : BitVec.ofNat 64 (32 * iter + 16 + 32) =
-      BitVec.ofNat 64 (32 * (iter + 1) + 16) := by
-    rw [show 32 * iter + 16 + 32 = 32 * (iter + 1) + 16 by omega]
-  have hx15_a : BitVec.ofNat 64 (248 - 8 * iter) - 8#64 =
-      BitVec.ofNat 64 (248 - 8 * (iter + 1)) := by
-    apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]; omega
-  have hx15_b : BitVec.ofNat 64 (248 - 8 * iter + 18446744073709551608) =
-      BitVec.ofNat 64 (248 - 8 * (iter + 1)) := by
-    apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_ofNat]; omega
-  have hasm := invNttLayer2VecPair_eq_asm
-    (PolyVec128 dot ⟨2 * iter % 32, Nat.mod_lt _ (by decide)⟩)
-    (PolyVec128 dot ⟨(2 * iter + 1) % 32, Nat.mod_lt _ (by decide)⟩) (127 - 4 * iter)
-  have hfst := congrArg Prod.fst hasm; have hsnd := congrArg Prod.snd hasm
-  dsimp only at hfst hsnd
-  have hpv := polyVec128_neonInvNttStage16_len2 hdot hiter; dsimp only at hpv
-  simp only [hw0, tbl_zetaAtom_layer2 hiter]
-  try rw [hx9_a]
-  try rw [hx9_b]
-  try rw [hx15_a]
-  try rw [hx15_b]
-  rw [hfst, hsnd, ← hpv.1, ← hpv.2, hneg16, ← haddr16]
-  have hmem :
-      (ptsToU128 (uBase + BitVec.ofNat 64 (32 * iter)) .full
-          (PolyVec128 (neonInvNttStage16 2 127 true dot).1 ⟨2 * iter % 32, Nat.mod_lt _ (by decide)⟩) ∗
-        ptsToU128 (uBase + BitVec.ofNat 64 (32 * iter + 16)) .full
-          (PolyVec128 (neonInvNttStage16 2 127 true dot).1 ⟨(2 * iter + 1) % 32, Nat.mod_lt _ (by decide)⟩) ∗
-        ptsToU64 (pl.atomAddr zetaAtom.id + BitVec.ofNat 64 (248 - 8 * iter)) .discarded
-          (word64OfBytesLE zetaAtom.bytes (248 - 8 * iter)) ∗
-        RODataAtomLoaded zetaAtom pl ∗
-        polyPairRange uBase .full (neonInvNttStage16 2 127 true dot).1 0 iter ∗
-        polyPairRange uBase .full dot (iter + 1) (15 - iter) ∗ R) =
-      (RODataAtomLoaded zetaAtom pl ∗
-        loopPairInv uBase .full dot (neonInvNttStage16 2 127 true dot).1 (iter + 1) ∗ R) := by
-    have hdrop := (Carbon.extract_pers_eq (zetaAtom_ptsToU64 pl hiter)).symm
-    rw [← sepConj_assoc (ptsToU64 _ _ _) (RODataAtomLoaded zetaAtom pl), hdrop]
-    dsimp only [loopPairInv]
-    rw [show 16 - (iter + 1) = 15 - iter by omega, ← polyPairRange_snoc]; sep_perm
-  rw [hmem]
-  sym_branch hbne
-  · have h15 : iter + 1 < 16 := by
-      by_contra hge
-      have hi15 : iter = 15 := by omega
-      subst hi15
-      cases hbne
-    simp only [h15, ↓reduceIte] at hnext
-    rw [BitVec.add_zero]
-    exact hnext _ (by simp [InvDecUL2RegsPreserved]) rfl rfl rfl
-  · have h15 : ¬ (iter + 1 < 16) := by
-      intro hlt
-      rcases (show iter = 0 ∨ iter = 1 ∨ iter = 2 ∨ iter = 3 ∨ iter = 4 ∨ iter = 5 ∨ iter = 6 ∨
-          iter = 7 ∨ iter = 8 ∨ iter = 9 ∨ iter = 10 ∨ iter = 11 ∨ iter = 12 ∨ iter = 13 ∨ iter = 14
-          by omega) with
-        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-        cases hbne
-    simp only [h15, ↓reduceIte] at hnext
-    exact hnext _ (by simp [InvDecUL2RegsPreserved]) rfl rfl rfl
-
-private theorem decUL2Atom_loop_from (rem : Nat) :
-    ∀ (iter : Nat), iter + rem = 16 → 0 < rem →
-    ∀ (onExit : ProcessOutcome → Prop) (plCode pl : LinkPlacement)
-      (uBase : BitVec 64) (dot : Poly16), dot.size = 256 →
-    ∀ (rb0 rb : MachineRegs) (R : SepProp) (post : BitVec 64 → SepProp),
-      InvDecUL2RegsPreserved rb0 rb →
-      rb.x0.truncate 16 = 20159#16 → rb.x1 = pl.atomAddr zetaAtom.id →
-      rb.x9 = uBase + BitVec.ofNat 64 (32 * iter + 16) →
-      rb.x15 = BitVec.ofNat 64 (248 - 8 * iter) →
-      rb.simd.v11 = dup8x16 1024#16 → rb.simd.v16 = dup8x16 3329#16 →
-      rb.simd.v18 = dup8x16 62209#16 →
-      rb.simd.v22 = 0x01000100050405040302030207060706#128 →
-      rb.simd.v23 = dup8x16 0xf2ff#16 →
-      (∀ rb', InvDecUL2RegsPreserved rb0 rb' →
-        rb'.x9 = uBase + 528#64 → rb'.x15 = 120#64 → rb'.simd.v17 = dup8x16 20159#16 →
-        Reaches onExit (plCode.atomAddr decUL2Atom.id + 0x68#64)
-          (CodeAtomLoaded decUL2Atom plCode ∗ regsOwn rb' ∗ RODataAtomLoaded zetaAtom pl ∗
-            loopPairInv uBase .full dot (neonInvNttStage16 2 127 true dot).1 16 ∗ R) post) →
-      Reaches onExit (plCode.atomAddr decUL2Atom.id)
-        (CodeAtomLoaded decUL2Atom plCode ∗ regsOwn rb ∗ RODataAtomLoaded zetaAtom pl ∗
-          loopPairInv uBase .full dot (neonInvNttStage16 2 127 true dot).1 iter ∗ R) post := by
-  induction rem with
-  | zero => intro _ _ hpos; omega
-  | succ rem' ih =>
-    intro iter hrem _ onExit plCode pl uBase dot hdot rb0 rb R post hpres0
-      hw0 hx1 hx9 hx15 hv11 hv16 hv18 hv22 hv23 hnext
-    refine decUL2Atom_iter_step onExit plCode pl uBase dot hdot iter (by omega) rb R post
-      hw0 hx1 hx9 hx15 hv11 hv16 hv18 hv22 hv23 (fun rb1 hp1 hx9_1 hx15_1 hv17_1 => ?_)
-    have hpres1 := InvDecUL2RegsPreserved_trans hpres0 hp1
-    rcases Nat.eq_zero_or_pos rem' with rfl | hpos'
-    · have hi15 : iter = 15 := by omega
-      subst hi15; simp only [show ¬ (15 + 1 < 16) by omega, ↓reduceIte]
-      exact hnext rb1 hpres1 hx9_1 hx15_1 hv17_1
-    · have hlt : iter + 1 < 16 := by omega
-      simp only [hlt, ↓reduceIte]
-      have hpf := hp1; simp only [InvDecUL2RegsPreserved] at hpf
-      exact ih (iter + 1) (by omega) hpos' onExit plCode pl uBase dot hdot rb0 rb1 R post hpres1
-        (by simp [hpf, hw0]) (by simp [hpf, hx1]) hx9_1 hx15_1
-        (by simp [hpf, hv11]) (by simp [hpf, hv16]) (by simp [hpf, hv18])
-        (by simp [hpf, hv22]) (by simp [hpf, hv23]) hnext
-
 theorem decUL2_spec
     (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (uBase : BitVec 64)
     (dot : Poly16) (hdot : dot.size = 256) (rb : MachineRegs) (R : SepProp) (post : BitVec 64 → SepProp)
@@ -244,33 +101,54 @@ theorem decUL2_spec
     Reaches onExit (pl.atomAddr kyberDecapsNeonAtom.id + 0xa538#64)
       (CodeAtomLoaded kyberDecapsNeonAtom pl ∗ regsOwn rb ∗ RODataAtomLoaded zetaAtom pl ∗
         polyVecSlots uBase .full dot ∗ R) post := by
-  refine reaches_cps_subslice_noRelocs kyberDecapsNeonAtom_bytes_len (bs := decUL2Atom.bytes)
-    (idx := 4004) (start := 0xa538) (len := 0x68) (endOff := 0xa5a0)
-    (by decide +kernel) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide +kernel) (fun plCode hback => ?_)
-  rw [← loopPairInv_zero uBase .full dot (neonInvNttStage16 2 127 true dot).1,
-      show (regsOwn rb ∗ RODataAtomLoaded zetaAtom pl ∗
-            loopPairInv uBase .full dot (neonInvNttStage16 2 127 true dot).1 0 ∗ R) ∗
-          CodeAtomLoaded kyberDecapsNeonAtom pl =
-        regsOwn rb ∗ RODataAtomLoaded zetaAtom pl ∗
-          loopPairInv uBase .full dot (neonInvNttStage16 2 127 true dot).1 0 ∗
-          (R ∗ CodeAtomLoaded kyberDecapsNeonAtom pl) by simp only [sepConj_assoc]]
-  refine decUL2Atom_loop_from 16 0 rfl (by decide) onExit plCode pl uBase dot hdot rb rb
-    (R ∗ CodeAtomLoaded kyberDecapsNeonAtom pl) post (InvDecUL2RegsPreserved_refl rb)
-    hw0 hx1 hx9 hx15 hv11 hv16 hv18 hv22 hv23 (fun rb' hp hx9' hx15' hv17' => ?_)
-  rw [loopPairInv_sixteen,
-      show CodeAtomLoaded decUL2Atom plCode ∗ regsOwn rb' ∗ RODataAtomLoaded zetaAtom pl ∗
-          polyVecSlots uBase .full (neonInvNttStage16 2 127 true dot).1 ∗
-          (R ∗ CodeAtomLoaded kyberDecapsNeonAtom pl) =
-        CodeAtomLoaded decUL2Atom plCode ∗
-          (regsOwn rb' ∗ RODataAtomLoaded zetaAtom pl ∗
-            polyVecSlots uBase .full (neonInvNttStage16 2 127 true dot).1 ∗ R) ∗
-          CodeAtomLoaded kyberDecapsNeonAtom pl by simp only [sepConj_assoc]]
-  exact hback _ (hnext rb' hp hx9' hx15' hv17')
+  refine lift_invLoop_subslice kyberDecapsNeonAtom_bytes_len (bs := decUL2Atom.bytes)
+    (idx := 4004) (start := 0xa538) (len := 0x68) (endOff := 0xa5a0) (hrun := fun plCode hback => ?_)
+  have hsub : subAtom 4004 decUL2Atom.bytes = decUL2Atom := rfl
+  rw [hsub] at hback ⊢
+  refine step_invLoop16 InvDecUL2RegsPreserved_refl (fun _ _ _ => InvDecUL2RegsPreserved_trans)
+    (Const := fun r => r.x0.truncate 16 = 20159#16 ∧ r.x1 = pl.atomAddr zetaAtom.id ∧
+      r.simd.v11 = dup8x16 1024#16 ∧ r.simd.v16 = dup8x16 3329#16 ∧ r.simd.v18 = dup8x16 62209#16 ∧
+      r.simd.v22 = 0x01000100050405040302030207060706#128 ∧ r.simd.v23 = dup8x16 0xf2ff#16)
+    (Var := fun i r => r.x9 = uBase + BitVec.ofNat 64 (32 * i + 16) ∧
+      r.x15 = BitVec.ofNat 64 (248 - 8 * i))
+    (Extra := fun _ r => r.simd.v17 = dup8x16 20159#16)
+    (fun _ _ hp hc => by simp only [InvDecUL2RegsPreserved] at hp; simp [hp, hc])
+    (fun iter hiter rb ⟨hw0, hx1, hv11, hv16, hv18, hv22, hv23⟩ ⟨hx9, hx15⟩ hstep => ?_)
+    ⟨hw0, hx1, hv11, hv16, hv18, hv22, hv23⟩ ⟨hx9, hx15⟩
+    (fun rb' hp ⟨hx9', hx15'⟩ hv17' => hback _ _ _ (hnext rb' hp hx9' hx15' hv17'))
+  rw [(BitVec.add_zero (plCode.atomAddr decUL2Atom.id)).symm]
+  dsimp only [loopPairInv]
+  rw [polyPairRange_uncons hiter, inv_addr16 uBase iter, ← inv_neg16 iter hiter,
+      AtomSep.extract_pers_eq (zetaAtom_ptsToU64 pl hiter)]
+  rcases rb with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, sv⟩
+  cases sv
+  dsimp only at hw0 hx1 hx9 hx15 hv11 hv16 hv18 hv22 hv23 ⊢
+  subst hx1; subst hx9; subst hx15; subst hv11; subst hv16; subst hv18; subst hv22; subst hv23
+  sym_inv_seg decUL2Atom decUL2Atom_len decUL2Atom_norel decUL2Atom_align to 0x64
+  have hasm := invNttLayer2VecPair_eq_asm
+    (PolyVec128 dot ⟨2 * iter % 32, Nat.mod_lt _ (by decide)⟩)
+    (PolyVec128 dot ⟨(2 * iter + 1) % 32, Nat.mod_lt _ (by decide)⟩) (127 - 4 * iter)
+  have hfst := congrArg Prod.fst hasm; have hsnd := congrArg Prod.snd hasm
+  dsimp only at hfst hsnd
+  have hpv := polyVec128_neonInvNttStage16_len2 hdot hiter; dsimp only at hpv
+  simp only [hw0, tbl_zetaAtom_layer2 hiter]
+  try rw [inv_step32_16a uBase iter]
+  try rw [inv_step32_16b iter]
+  try rw [inv_sub8a iter hiter]
+  try rw [inv_sub8b iter hiter]
+  rw [hfst, hsnd, ← hpv.1, ← hpv.2, inv_neg16 iter hiter, ← inv_addr16 uBase iter,
+      inv_mem_u64 pl uBase dot _ hiter _]
+  sym_branch hbne
+  · rw [inv_bne_120_eq hiter, decide_eq_true_eq] at hbne
+    simp only [hbne, ↓reduceIte] at hstep; rw [BitVec.add_zero]
+    exact hstep _ (by simp [InvDecUL2RegsPreserved]) ⟨rfl, rfl⟩ rfl
+  · rw [inv_bne_120_eq hiter, decide_eq_false_iff_not] at hbne
+    simp only [hbne, ↓reduceIte] at hstep
+    exact hstep _ (by simp [InvDecUL2RegsPreserved]) ⟨rfl, rfl⟩ rfl
 
 /-! ## 2. `dec u'` `len = 4` (`subAtom 4005`, `+0xa5ac..+0xa604`) -/
 
-@[expose] def decUL4Atom : Carbon.ObjLink.CodeAtom :=
+@[expose] def decUL4Atom : AtomSep.ObjLink.CodeAtom :=
   subAtom 4005 (lit_slice_bytes% kyberDecapsNeonAtom 0xa5ac 0x58)
 theorem decUL4Atom_len : decUL4Atom.bytes.length = 0x58 := by decide +kernel
 theorem decUL4Atom_norel : decUL4Atom.relocs = [] := rfl
@@ -291,141 +169,6 @@ theorem InvDecUL4RegsPreserved_refl (rb : MachineRegs) : InvDecUL4RegsPreserved 
 theorem InvDecUL4RegsPreserved_trans {a b c : MachineRegs} (h1 : InvDecUL4RegsPreserved a b) (h2 : InvDecUL4RegsPreserved b c) :
     InvDecUL4RegsPreserved a c := by simp only [InvDecUL4RegsPreserved] at h1 h2 ⊢; simp only [h2, h1, and_self]
 
-theorem decUL4Atom_iter_step
-    (onExit : ProcessOutcome → Prop) (plCode pl : LinkPlacement)
-    (uBase : BitVec 64) (p1 : Poly16) (hp1 : p1.size = 256)
-    (iter : Nat) (hiter : iter < 16)
-    (rb : MachineRegs) (R : SepProp) (post : BitVec 64 → SepProp)
-    (hx1 : rb.x1 = pl.atomAddr zetaAtom.id)
-    (hx9 : rb.x9 = uBase + BitVec.ofNat 64 (32 * iter + 16))
-    (hx15 : rb.x15 = BitVec.ofNat 64 (124 - 4 * iter))
-    (hv2 : rb.simd.v2 = 0x01000100010001000302030203020302#128)
-    (hv16 : rb.simd.v16 = dup8x16 3329#16) (hv18 : rb.simd.v18 = dup8x16 62209#16)
-    (hnext : ∀ rb', InvDecUL4RegsPreserved rb rb' →
-      rb'.x9 = uBase + BitVec.ofNat 64 (32 * (iter + 1) + 16) →
-      rb'.x15 = BitVec.ofNat 64 (124 - 4 * (iter + 1)) →
-      Reaches onExit
-        (if iter + 1 < 16 then plCode.atomAddr decUL4Atom.id
-         else plCode.atomAddr decUL4Atom.id + 0x58#64)
-        (CodeAtomLoaded decUL4Atom plCode ∗ regsOwn rb' ∗ RODataAtomLoaded zetaAtom pl ∗
-          loopPairInv uBase .full p1 (neonInvNttStage16 4 63 false p1).1 (iter + 1) ∗ R) post) :
-    Reaches onExit (plCode.atomAddr decUL4Atom.id)
-      (CodeAtomLoaded decUL4Atom plCode ∗ regsOwn rb ∗ RODataAtomLoaded zetaAtom pl ∗
-        loopPairInv uBase .full p1 (neonInvNttStage16 4 63 false p1).1 iter ∗ R) post := by
-  rw [(BitVec.add_zero (plCode.atomAddr decUL4Atom.id)).symm]
-  dsimp only [loopPairInv]
-  have hneg16 : BitVec.ofNat 64 (32 * iter + 16 + 18446744073709551600) =
-      BitVec.ofNat 64 (32 * iter) := by
-    apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_ofNat]; omega
-  have haddr16 : uBase + BitVec.ofNat 64 (32 * iter + 16) =
-      (uBase + BitVec.ofNat 64 (32 * iter)) + 16#64 := by
-    rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-  rw [polyPairRange_uncons hiter, haddr16, ← hneg16, Carbon.extract_pers_eq (zetaAtom_ptsToU32 pl hiter)]
-  cases rb with
-  | mk x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15
-       x16 x17 x18 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30 sp pstate fpsr simd =>
-  cases simd
-  dsimp only at hx1 hx9 hx15 hv2 hv16 hv18 ⊢
-  subst hx1; subst hx9; subst hx15; subst hv2; subst hv16; subst hv18
-  sym_inv_seg decUL4Atom decUL4Atom_len decUL4Atom_norel decUL4Atom_align to 0x54
-  have hx9_a : (uBase + BitVec.ofNat 64 (32 * iter + 16)) + 32#64 =
-      uBase + BitVec.ofNat 64 (32 * (iter + 1) + 16) := by
-    rw [BitVec.add_assoc, ← BitVec.ofNat_add, show 32 * iter + 16 + 32 = 32 * (iter + 1) + 16 by omega]
-  have hx9_b : BitVec.ofNat 64 (32 * iter + 16 + 32) =
-      BitVec.ofNat 64 (32 * (iter + 1) + 16) := by
-    rw [show 32 * iter + 16 + 32 = 32 * (iter + 1) + 16 by omega]
-  have hx15_a : BitVec.ofNat 64 (124 - 4 * iter) - 4#64 =
-      BitVec.ofNat 64 (124 - 4 * (iter + 1)) := by
-    apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]; omega
-  have hx15_b : BitVec.ofNat 64 (124 - 4 * iter + 18446744073709551612) =
-      BitVec.ofNat 64 (124 - 4 * (iter + 1)) := by
-    apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_ofNat]; omega
-  have hasm := invNttLayer4VecPair_eq_asm
-    (PolyVec128 p1 ⟨2 * iter % 32, Nat.mod_lt _ (by decide)⟩)
-    (PolyVec128 p1 ⟨(2 * iter + 1) % 32, Nat.mod_lt _ (by decide)⟩) (63 - 2 * iter)
-  have hfst := congrArg Prod.fst hasm; have hsnd := congrArg Prod.snd hasm
-  dsimp only at hfst hsnd
-  have hpv := polyVec128_neonInvNttStage16_len4 hp1 hiter; dsimp only at hpv
-  simp only [tbl_zetaAtom_layer4 hiter]
-  try rw [hx9_a]
-  try rw [hx9_b]
-  try rw [hx15_a]
-  try rw [hx15_b]
-  rw [hfst, hsnd, ← hpv.1, ← hpv.2, hneg16, ← haddr16]
-  have hmem :
-      (ptsToU128 (uBase + BitVec.ofNat 64 (32 * iter)) .full
-          (PolyVec128 (neonInvNttStage16 4 63 false p1).1 ⟨2 * iter % 32, Nat.mod_lt _ (by decide)⟩) ∗
-        ptsToU128 (uBase + BitVec.ofNat 64 (32 * iter + 16)) .full
-          (PolyVec128 (neonInvNttStage16 4 63 false p1).1 ⟨(2 * iter + 1) % 32, Nat.mod_lt _ (by decide)⟩) ∗
-        ptsToU32 (pl.atomAddr zetaAtom.id + BitVec.ofNat 64 (124 - 4 * iter)) .discarded
-          (word32OfBytesLE zetaAtom.bytes (124 - 4 * iter)) ∗
-        RODataAtomLoaded zetaAtom pl ∗
-        polyPairRange uBase .full (neonInvNttStage16 4 63 false p1).1 0 iter ∗
-        polyPairRange uBase .full p1 (iter + 1) (15 - iter) ∗ R) =
-      (RODataAtomLoaded zetaAtom pl ∗
-        loopPairInv uBase .full p1 (neonInvNttStage16 4 63 false p1).1 (iter + 1) ∗ R) := by
-    have hdrop := (Carbon.extract_pers_eq (zetaAtom_ptsToU32 pl hiter)).symm
-    rw [← sepConj_assoc (ptsToU32 _ _ _) (RODataAtomLoaded zetaAtom pl), hdrop]
-    dsimp only [loopPairInv]
-    rw [show 16 - (iter + 1) = 15 - iter by omega, ← polyPairRange_snoc]; sep_perm
-  rw [hmem]
-  sym_branch hbne
-  · have h15 : iter + 1 < 16 := by
-      by_contra hge
-      have hi15 : iter = 15 := by omega
-      subst hi15
-      cases hbne
-    simp only [h15, ↓reduceIte] at hnext
-    rw [BitVec.add_zero]
-    exact hnext _ (by simp [InvDecUL4RegsPreserved]) rfl rfl
-  · have h15 : ¬ (iter + 1 < 16) := by
-      intro hlt
-      rcases (show iter = 0 ∨ iter = 1 ∨ iter = 2 ∨ iter = 3 ∨ iter = 4 ∨ iter = 5 ∨ iter = 6 ∨
-          iter = 7 ∨ iter = 8 ∨ iter = 9 ∨ iter = 10 ∨ iter = 11 ∨ iter = 12 ∨ iter = 13 ∨ iter = 14
-          by omega) with
-        rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-        cases hbne
-    simp only [h15, ↓reduceIte] at hnext
-    exact hnext _ (by simp [InvDecUL4RegsPreserved]) rfl rfl
-
-private theorem decUL4Atom_loop_from (rem : Nat) :
-    ∀ (iter : Nat), iter + rem = 16 → 0 < rem →
-    ∀ (onExit : ProcessOutcome → Prop) (plCode pl : LinkPlacement)
-      (uBase : BitVec 64) (p1 : Poly16), p1.size = 256 →
-    ∀ (rb0 rb : MachineRegs) (R : SepProp) (post : BitVec 64 → SepProp),
-      InvDecUL4RegsPreserved rb0 rb →
-      rb.x1 = pl.atomAddr zetaAtom.id →
-      rb.x9 = uBase + BitVec.ofNat 64 (32 * iter + 16) →
-      rb.x15 = BitVec.ofNat 64 (124 - 4 * iter) →
-      rb.simd.v2 = 0x01000100010001000302030203020302#128 →
-      rb.simd.v16 = dup8x16 3329#16 → rb.simd.v18 = dup8x16 62209#16 →
-      (∀ rb', InvDecUL4RegsPreserved rb0 rb' →
-        rb'.x9 = uBase + 528#64 → rb'.x15 = 60#64 →
-        Reaches onExit (plCode.atomAddr decUL4Atom.id + 0x58#64)
-          (CodeAtomLoaded decUL4Atom plCode ∗ regsOwn rb' ∗ RODataAtomLoaded zetaAtom pl ∗
-            loopPairInv uBase .full p1 (neonInvNttStage16 4 63 false p1).1 16 ∗ R) post) →
-      Reaches onExit (plCode.atomAddr decUL4Atom.id)
-        (CodeAtomLoaded decUL4Atom plCode ∗ regsOwn rb ∗ RODataAtomLoaded zetaAtom pl ∗
-          loopPairInv uBase .full p1 (neonInvNttStage16 4 63 false p1).1 iter ∗ R) post := by
-  induction rem with
-  | zero => intro _ _ hpos; omega
-  | succ rem' ih =>
-    intro iter hrem _ onExit plCode pl uBase p1 hp1 rb0 rb R post hpres0
-      hx1 hx9 hx15 hv2 hv16 hv18 hnext
-    refine decUL4Atom_iter_step onExit plCode pl uBase p1 hp1 iter (by omega) rb R post
-      hx1 hx9 hx15 hv2 hv16 hv18 (fun rb1 hp1' hx9_1 hx15_1 => ?_)
-    have hpres1 := InvDecUL4RegsPreserved_trans hpres0 hp1'
-    rcases Nat.eq_zero_or_pos rem' with rfl | hpos'
-    · have hi15 : iter = 15 := by omega
-      subst hi15; simp only [show ¬ (15 + 1 < 16) by omega, ↓reduceIte]
-      exact hnext rb1 hpres1 hx9_1 hx15_1
-    · have hlt : iter + 1 < 16 := by omega
-      simp only [hlt, ↓reduceIte]
-      have hpf := hp1'; simp only [InvDecUL4RegsPreserved] at hpf
-      exact ih (iter + 1) (by omega) hpos' onExit plCode pl uBase p1 hp1 rb0 rb1 R post hpres1
-        (by simp [hpf, hx1]) hx9_1 hx15_1
-        (by simp [hpf, hv2]) (by simp [hpf, hv16]) (by simp [hpf, hv18]) hnext
-
 theorem decUL4_spec
     (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) (uBase : BitVec 64)
     (p1 : Poly16) (hp1 : p1.size = 256) (rb : MachineRegs) (R : SepProp) (post : BitVec 64 → SepProp)
@@ -439,28 +182,49 @@ theorem decUL4_spec
     Reaches onExit (pl.atomAddr kyberDecapsNeonAtom.id + 0xa5ac#64)
       (CodeAtomLoaded kyberDecapsNeonAtom pl ∗ regsOwn rb ∗ RODataAtomLoaded zetaAtom pl ∗
         polyVecSlots uBase .full p1 ∗ R) post := by
-  refine reaches_cps_subslice_noRelocs kyberDecapsNeonAtom_bytes_len (bs := decUL4Atom.bytes)
-    (idx := 4005) (start := 0xa5ac) (len := 0x58) (endOff := 0xa604)
-    (by decide +kernel) (by decide) (by decide) (by decide) (by decide) (by decide)
-    (by decide +kernel) (fun plCode hback => ?_)
-  rw [← loopPairInv_zero uBase .full p1 (neonInvNttStage16 4 63 false p1).1,
-      show (regsOwn rb ∗ RODataAtomLoaded zetaAtom pl ∗
-            loopPairInv uBase .full p1 (neonInvNttStage16 4 63 false p1).1 0 ∗ R) ∗
-          CodeAtomLoaded kyberDecapsNeonAtom pl =
-        regsOwn rb ∗ RODataAtomLoaded zetaAtom pl ∗
-          loopPairInv uBase .full p1 (neonInvNttStage16 4 63 false p1).1 0 ∗
-          (R ∗ CodeAtomLoaded kyberDecapsNeonAtom pl) by simp only [sepConj_assoc]]
-  refine decUL4Atom_loop_from 16 0 rfl (by decide) onExit plCode pl uBase p1 hp1 rb rb
-    (R ∗ CodeAtomLoaded kyberDecapsNeonAtom pl) post (InvDecUL4RegsPreserved_refl rb)
-    hx1 hx9 hx15 hv2 hv16 hv18 (fun rb' hp hx9' hx15' => ?_)
-  rw [loopPairInv_sixteen,
-      show CodeAtomLoaded decUL4Atom plCode ∗ regsOwn rb' ∗ RODataAtomLoaded zetaAtom pl ∗
-          polyVecSlots uBase .full (neonInvNttStage16 4 63 false p1).1 ∗
-          (R ∗ CodeAtomLoaded kyberDecapsNeonAtom pl) =
-        CodeAtomLoaded decUL4Atom plCode ∗
-          (regsOwn rb' ∗ RODataAtomLoaded zetaAtom pl ∗
-            polyVecSlots uBase .full (neonInvNttStage16 4 63 false p1).1 ∗ R) ∗
-          CodeAtomLoaded kyberDecapsNeonAtom pl by simp only [sepConj_assoc]]
-  exact hback _ (hnext rb' hp hx9' hx15')
+  refine lift_invLoop_subslice kyberDecapsNeonAtom_bytes_len (bs := decUL4Atom.bytes)
+    (idx := 4005) (start := 0xa5ac) (len := 0x58) (endOff := 0xa604) (hrun := fun plCode hback => ?_)
+  have hsub : subAtom 4005 decUL4Atom.bytes = decUL4Atom := rfl
+  rw [hsub] at hback ⊢
+  refine step_invLoop16 InvDecUL4RegsPreserved_refl (fun _ _ _ => InvDecUL4RegsPreserved_trans)
+    (Const := fun r => r.x1 = pl.atomAddr zetaAtom.id ∧
+      r.simd.v2 = 0x01000100010001000302030203020302#128 ∧
+      r.simd.v16 = dup8x16 3329#16 ∧ r.simd.v18 = dup8x16 62209#16)
+    (Var := fun i r => r.x9 = uBase + BitVec.ofNat 64 (32 * i + 16) ∧
+      r.x15 = BitVec.ofNat 64 (124 - 4 * i))
+    (Extra := fun _ _ => True)
+    (fun _ _ hp hc => by simp only [InvDecUL4RegsPreserved] at hp; simp [hp, hc])
+    (fun iter hiter rb ⟨hx1, hv2, hv16, hv18⟩ ⟨hx9, hx15⟩ hstep => ?_)
+    ⟨hx1, hv2, hv16, hv18⟩ ⟨hx9, hx15⟩
+    (fun rb' hp ⟨hx9', hx15'⟩ _ => hback _ _ _ (hnext rb' hp hx9' hx15'))
+  rw [(BitVec.add_zero (plCode.atomAddr decUL4Atom.id)).symm]
+  dsimp only [loopPairInv]
+  rw [polyPairRange_uncons hiter, inv_addr16 uBase iter, ← inv_neg16 iter hiter,
+      AtomSep.extract_pers_eq (zetaAtom_ptsToU32 pl hiter)]
+  rcases rb with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, sv⟩
+  cases sv
+  dsimp only at hx1 hx9 hx15 hv2 hv16 hv18 ⊢
+  subst hx1; subst hx9; subst hx15; subst hv2; subst hv16; subst hv18
+  sym_inv_seg decUL4Atom decUL4Atom_len decUL4Atom_norel decUL4Atom_align to 0x54
+  have hasm := invNttLayer4VecPair_eq_asm
+    (PolyVec128 p1 ⟨2 * iter % 32, Nat.mod_lt _ (by decide)⟩)
+    (PolyVec128 p1 ⟨(2 * iter + 1) % 32, Nat.mod_lt _ (by decide)⟩) (63 - 2 * iter)
+  have hfst := congrArg Prod.fst hasm; have hsnd := congrArg Prod.snd hasm
+  dsimp only at hfst hsnd
+  have hpv := polyVec128_neonInvNttStage16_len4 hp1 hiter; dsimp only at hpv
+  simp only [tbl_zetaAtom_layer4 hiter]
+  try rw [inv_step32_16a uBase iter]
+  try rw [inv_step32_16b iter]
+  try rw [inv_sub4a iter hiter]
+  try rw [inv_sub4b iter hiter]
+  rw [hfst, hsnd, ← hpv.1, ← hpv.2, inv_neg16 iter hiter, ← inv_addr16 uBase iter,
+      inv_mem_u32 pl uBase p1 _ hiter _]
+  sym_branch hbne
+  · rw [inv_bne_60_eq hiter, decide_eq_true_eq] at hbne
+    simp only [hbne, ↓reduceIte] at hstep; rw [BitVec.add_zero]
+    exact hstep _ (by simp [InvDecUL4RegsPreserved]) ⟨rfl, rfl⟩ trivial
+  · rw [inv_bne_60_eq hiter, decide_eq_false_iff_not] at hbne
+    simp only [hbne, ↓reduceIte] at hstep
+    exact hstep _ (by simp [InvDecUL4RegsPreserved]) ⟨rfl, rfl⟩ trivial
 
 end LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvLoopsDecU

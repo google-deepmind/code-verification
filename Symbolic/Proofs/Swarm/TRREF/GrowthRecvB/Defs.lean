@@ -36,8 +36,7 @@ either `Ordering::Equal` (`statePb = prenegotiatedStatePb`) or `Ordering::Less` 
 inductive PrenegotiatedStep (F : ShaCompress) (K : MlKem) (mac : HmacFn)
     (prenegotiatedStatePb : PqRatchetStatePB (spqrDepsWithMac F K mac).V1StatePB) :
     PqRatchetStatePB (spqrDepsWithMac F K mac).V1StatePB → Prop where
-  | equal :
-      PrenegotiatedStep F K mac prenegotiatedStatePb prenegotiatedStatePb
+  | equal : PrenegotiatedStep F K mac prenegotiatedStatePb prenegotiatedStatePb
   | less (vn : VersionNegotiationPB) (v : Version) (dir : Direction)
       (inner' : Option (spqrDepsWithMac F K mac).V1StatePB) (chain' : Chain) :
       prenegotiatedStatePb.versionNegotiation = some vn →
@@ -51,8 +50,7 @@ inductive PrenegotiatedStep (F : ShaCompress) (K : MlKem) (mac : HmacFn)
       }
 
 /-- Optional epoch addition in `Top.recv`. -/
-@[expose] def recvAddEpochOpt (hkdf : HkdfFn) (chain0 : Chain) (key : Option EpochSecret) :
-    SpqrApiResult Chain :=
+@[expose] def recvAddEpochOpt (hkdf : HkdfFn) (chain0 : Chain) (key : Option EpochSecret) : SpqrApiResult Chain :=
   match key with
   | some epochSecret => SpqrApiResult.ofChainPanic (chain0.addEpoch hkdf epochSecret)
   | none => pure chain0

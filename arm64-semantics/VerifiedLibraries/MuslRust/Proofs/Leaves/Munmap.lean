@@ -30,8 +30,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 private theorem with_atom_svc_word {onExit : ProcessOutcome → Prop}
     {Q : SepProp} (atom : CodeAtom) {pl : LinkPlacement} (off : Nat)

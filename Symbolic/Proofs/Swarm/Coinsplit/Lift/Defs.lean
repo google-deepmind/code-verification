@@ -69,14 +69,9 @@ open Symbolic.Swarm.Coinsplit.S1 (NoAdjRng)
 
 /-- Single-step hardware-cut shape for an appended block `blk_hw` at call index `k`. -/
 inductive GoodStepCut (ok : Nat → Bool) (k : Nat) : List MachineEvent → Prop where
-  | leaks {leaks : List MachineEvent} :
-      (∀ e ∈ leaks, ∃ x, e = .leak x) →
-      GoodStepCut ok k leaks
-  | callRecvFail {w : HwBytes} :
-      ok k = false →
-      GoodStepCut ok k [.recv w]
-  | callSendFail {pt : HwBytes} {mid : List MachineEvent} :
-      (∀ ev ∈ mid, eventKind ev ≠ .recv ∧ eventKind ev ≠ .pt) →
+  | leaks {leaks : List MachineEvent} : (∀ e ∈ leaks, ∃ x, e = .leak x) → GoodStepCut ok k leaks
+  | callRecvFail {w : HwBytes} : ok k = false → GoodStepCut ok k [.recv w]
+  | callSendFail {pt : HwBytes} {mid : List MachineEvent} : (∀ ev ∈ mid, eventKind ev ≠ .recv ∧ eventKind ev ≠ .pt) →
       ok k = false →
       GoodStepCut ok k (.pt pt :: mid)
   | callSendOk {pt : HwBytes} {mid : List MachineEvent} {out_ev : MachineEvent} :
@@ -89,16 +84,13 @@ inductive GoodStepCut (ok : Nat → Bool) (k : Nat) : List MachineEvent → Prop
       eventKind out_ev = .accept →
       ok k = true →
       GoodStepCut ok k (.recv w :: mid ++ [out_ev])
-  | callInit34 {blob : HwBytes} {ds : List HwBytes} :
-      ds.length = 34 →
-      ds[0]?.map List.length = some 32 →
+  | callInit34 {blob : HwBytes} {ds : List HwBytes} : ds.length = 34 → ds[0]?.map List.length = some 32 →
       ds[33]?.map List.length = some 32 →
       ok k = true →
       GoodStepCut ok k (.recv blob :: ds.map MachineEvent.rng)
 
 /-- Appending `ys` whose head (if any) is non-`.rng` to `NoAdjRng xs` preserves `NoAdjRng`. -/
-theorem noAdjRng_append_of_head_nonRng {xs ys : List MachineEvent}
-    (hxs : NoAdjRng xs) (hys : NoAdjRng ys)
+theorem noAdjRng_append_of_head_nonRng {xs ys : List MachineEvent} (hxs : NoAdjRng xs) (hys : NoAdjRng ys)
     (hhead : ∀ y, ys.head? = some y → eventKind y ≠ .rng) :
     NoAdjRng (xs ++ ys) := by
   induction xs with
@@ -121,19 +113,14 @@ structure CliLiveAtCli (interp : ExternInterpretation) (r : ProtocolSetup) (S : 
     (who : List Participant) (ok : Nat → Bool)
     (t_clean : CliTurn) (accepted : List HwBytes) (σ_acc : List MachineEvent) : Prop where
   noAdjRng : NoAdjRng σ_acc
-  witness : ∃ τ_acc g ms,
-    ExplainsCli interp r S who ok σ_acc τ_acc g ms ∧
-    ¬ ReadCollision interp r S g ms τ_acc
-  cutRel : ∀ τ',
-    (∃ g' ms', ExplainsCli interp r S who ok σ_acc τ' g' ms' ∧
-      ¬ ReadCollision interp r S g' ms' τ') →
+  witness : ∃ τ_acc g ms, ExplainsCli interp r S who ok σ_acc τ_acc g ms ∧ ¬ ReadCollision interp r S g ms τ_acc
+  cutRel : ∀ τ', (∃ g' ms', ExplainsCli interp r S who ok σ_acc τ' g' ms' ∧ ¬ ReadCollision interp r S g' ms' τ') →
     PureCRel interp r S who ok (t_clean.leakRecords r) t_clean.sent accepted τ' ∧
     COpkRelC interp r S who ok (t_clean.opkUsed r) τ'
 
 theorem explainsCli_toClean {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool} {σ τ : List MachineEvent} {g : Ghost} {ms : List Move}
-    (hex : ExplainsCli interp r S who ok σ τ g ms)
-    (hnrc : ¬ ReadCollision interp r S g ms τ) :
+    (hex : ExplainsCli interp r S who ok σ τ g ms) (hnrc : ¬ ReadCollision interp r S g ms τ) :
     Clean interp r S who ok g ms τ := by
   unfold ExplainsCli OutcomeFaithfulCli Clean ExplainsMoves at *
   tauto
@@ -143,8 +130,7 @@ theorem CliLiveAtCli.cliLiveAt_of_cut {interp : ExternInterpretation} {r : Proto
     {who : List Participant} {ok : Nat → Bool}
     {t_clean : CliTurn} {accepted : List HwBytes} {σ_acc τ' : List MachineEvent}
     (hlive : CliLiveAtCli interp r S who ok t_clean accepted σ_acc)
-    (hinh : ∃ g' ms', ExplainsCli interp r S who ok σ_acc τ' g' ms' ∧
-      ¬ ReadCollision interp r S g' ms' τ') :
+    (hinh : ∃ g' ms', ExplainsCli interp r S who ok σ_acc τ' g' ms' ∧ ¬ ReadCollision interp r S g' ms' τ') :
     CliLiveAt interp r S who ok t_clean accepted τ' := by
   obtain ⟨g', ms', hex', hnrc'⟩ := hinh
   obtain ⟨hrel, hopk⟩ := hlive.cutRel τ' ⟨g', ms', hex', hnrc'⟩
@@ -222,8 +208,7 @@ failed call (`ok (callStarts τ_pre).length = false`). -/
 /-- Binary session-decryption hypotheses for whisper or RPK-promote receive steps. -/
 @[expose] def BinarySessionDecryptOk (interp' : ExternInterpretation) (P : PEParams) (r : ProtocolSetup)
     (accepted sent : List HwBytes) (records : Participant → Option HwBytes)
-    (me : Participant) (st st' : PqParty) (d_me : DirectorySnapshot)
-    (x : RecordExtras) (g_st : GhostState HwBytes)
+    (me : Participant) (st st' : PqParty) (d_me : DirectorySnapshot) (x : RecordExtras) (g_st : GhostState HwBytes)
     (w inner_wire out : HwBytes) (inner : SignalMessage) (rc : BitVec 256) : Prop :=
   (me = r.alice ∨ me = r.bob) ∧
   PqPartyInv interp' P r accepted me st d_me ∧
@@ -233,10 +218,8 @@ failed call (`ok (callStarts τ_pre).length = false`). -/
   (encodeRecordUnderExtras (fun _ => x) g_st).length < 2 ^ 32 - 2 ^ 20 ∧
   PqFromHonest sent inner_wire ∧
   SignalMessage.tryFrom protoSignalCodec inner_wire = .ok inner ∧
-  ((w = wireWhisperTag :: inner_wire ∧
-      pqRecvWhisperModel P st inner_wire rc = some (some (st', out))) ∨
-    (∃ q, parsePreKeyWire w = some q ∧ inner_wire = q.message ∧
-      PqFieldsMatch x g_st q ∧
+  ((w = wireWhisperTag :: inner_wire ∧ pqRecvWhisperModel P st inner_wire rc = some (some (st', out))) ∨
+    (∃ q, parsePreKeyWire w = some q ∧ inner_wire = q.message ∧ PqFieldsMatch x g_st q ∧
       pqRecvMatchingFieldsModel P st x g_st q rc = some (some (st', out))))
 
 /-- Receive-collision extraction when `pureDrawsCoins = false` in the binary but the model cut
@@ -257,8 +240,7 @@ failed call (`ok (callStarts τ_pre).length = false`). -/
     who[(callStarts τ_pre).length]? = some me →
     PureCRel interp' r S who ok records sent accepted τ_pre →
     Clean interp' r S who ok g ms τ_pre →
-    BinarySessionDecryptOk interp' P r accepted sent records me st st' d_me x g_st
-      w inner_wire out inner rc →
+    BinarySessionDecryptOk interp' P r accepted sent records me st st' d_me x g_st w inner_wire out inner rc →
     pureDrawsCoins (cryptoOf' interp') (pqSession x g_st).state inner.senderRatchetKey = false →
     t_rep ∈ recvRepresentations interp' r S g ms inner_wire →
     CoinSplit (.rng (HMAC.keyToBytes32 rc) :: .accept out :: σ_rest) τ₂ →
@@ -284,8 +266,7 @@ failed call (`ok (callStarts τ_pre).length = false`). -/
     who[(callStarts τ_pre).length]? = some me →
     PureCRel interp' r S who ok records sent accepted τ_pre →
     Clean interp' r S who ok g ms τ_pre →
-    BinarySessionDecryptOk interp' P r accepted sent records me st st' d_me x g_st
-      w inner_wire out inner rc →
+    BinarySessionDecryptOk interp' P r accepted sent records me st st' d_me x g_st w inner_wire out inner rc →
     pureDrawsCoins (cryptoOf' interp') (pqSession x g_st).state inner.senderRatchetKey = true →
     t_rep ∈ recvRepresentations interp' r S g ms inner_wire →
     CoinSplit (.rng (HMAC.keyToBytes32 rc) :: .accept out :: σ_rest) τ₂ →

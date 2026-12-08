@@ -503,164 +503,84 @@ theorem env_leak_is_expose {cfg : ProjCfg} {trN tr0 : ExecTrace}
       | some sk =>
         dsimp only; rw [htr1]
         exact ⟨sk, hst sk rfl, (logEvent_sendMessage_run (mkEv sk) sk trN).2⟩
+  have hpq_at_append : ∀ (ev : PQXDHEvent) (sk : DY.Bytes),
+      ((trN.append (EvE ev)).append (NetE sk)).getEventAt PQXDHEvent trN.length = some ev ∧
+      ((trN.append (EvE ev)).append (NetE sk)).getMessageSentAt (trN.length + 1) = some sk := fun ev sk =>
+    ⟨by rw [DY.Trace.getEventAt_eq_1, at?_append_of_lt _ (NetE sk) (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]), at?_append_eq trN (EvE _)],
+     by have hlen1 : (trN.append (EvE ev)).length = trN.length + 1 := by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
+        rw [DY.Trace.getMessageSentAt_eq_1, ← hlen1, at?_append_eq _ (NetE sk)]⟩
   cases s with
   | exposeKey me idx kc => exact Or.inl ⟨me, idx, kc, rfl⟩
   | exposeSpqr me idx => exact Or.inr (Or.inl ⟨me, idx, rfl⟩)
   | exposeSkipped idx => exact Or.inr (Or.inr ⟨idx, rfl⟩)
   | compromiseIK q idx =>
     exfalso
-    have hne : (Step.compromiseIK q idx).next trN ≠ trN := by
-      intro heq; rw [hv_eq] at hvis; simp [stepView, heq] at hvis
+    have hne : (Step.compromiseIK q idx).next trN ≠ trN := fun heq => by rw [hv_eq] at hvis; simp [stepView, heq] at hvis
     have hne' : ((DY.Libsignal.PQXDH.compromiseIK q idx).run trN).2.val ≠ trN := by
-      unfold Step.next Step.toInput at hne
-      rwa [stepIn_next_eq DY.Libsignal.PQXDH.compromiseIK.reachability (q, idx) trN] at hne
+      unfold Step.next Step.toInput at hne; rwa [stepIn_next_eq DY.Libsignal.PQXDH.compromiseIK.reachability (q, idx) trN] at hne
     obtain ⟨sk, hst, htr_eq⟩ := hcomp_run (fun sk => .CompromisedIK q (DY.DiffieHellman.dhPk sk)) hne'
-    have hnext : (Step.compromiseIK q idx).next trN =
-        (trN.append (EvE (.CompromisedIK q (DY.DiffieHellman.dhPk sk)))).append (NetE sk) := by
-      unfold Step.next Step.toInput
-      rw [stepIn_next_eq DY.Libsignal.PQXDH.compromiseIK.reachability (q, idx) trN]
-      dsimp only [DY.Libsignal.PQXDH.compromiseIK.reachability, DY.Libsignal.PQXDH.compromiseIK]
-      exact htr_eq
-    refine hcomp_contradict (.CompromisedIK q (DY.DiffieHellman.dhPk sk)) sk false (by simp [stepView, hnext]) ?_ (fun _ => ?_)
-    · unfold pqExposureAt
-      have hev_at : ((trN.append (EvE (.CompromisedIK q (DY.DiffieHellman.dhPk sk)))).append (NetE sk)).getEventAt
-          PQXDHEvent trN.length = some (.CompromisedIK q (DY.DiffieHellman.dhPk sk)) := by
-        rw [DY.Trace.getEventAt_eq_1, at?_append_of_lt _ (NetE sk)
-            (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]),
-          at?_append_eq trN (EvE _)]
-      have hnet_at : ((trN.append (EvE (.CompromisedIK q (DY.DiffieHellman.dhPk sk)))).append (NetE sk)).getMessageSentAt
-          (trN.length + 1) = some sk := by
-        have hlen1 : (trN.append (EvE (.CompromisedIK q (DY.DiffieHellman.dhPk sk)))).length = trN.length + 1 := by
-          simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
-        rw [DY.Trace.getMessageSentAt_eq_1, ← hlen1, at?_append_eq _ (NetE sk)]
-      rw [hev_at, hnet_at]; rfl
-    · rcases hr.pqSt_trN idx _ hst with ⟨_, heq⟩ | ⟨_, heq⟩ | ⟨_, heq⟩ | ⟨_, heq⟩ |
-        ⟨_, _, heq⟩ | ⟨_, _, heq⟩ | ⟨_, heq⟩ | ⟨_, heq⟩ <;>
-        (try cases heq)
-      · rw [gamma_randTerm_fp _ _ _ 0 32 (by decide), hsig.1]
-        simp [setupLeakForbiddenBytes]
-      · rw [gamma_randTerm_fp _ _ _ 5 32 (by decide), hsig.2.1]
-        simp [setupLeakForbiddenBytes]
+    have hnext : (Step.compromiseIK q idx).next trN = (trN.append (EvE (.CompromisedIK q (DY.DiffieHellman.dhPk sk)))).append (NetE sk) :=
+      (stepIn_next_eq DY.Libsignal.PQXDH.compromiseIK.reachability (q, idx) trN).trans htr_eq
+    refine hcomp_contradict (.CompromisedIK q (DY.DiffieHellman.dhPk sk)) sk false (by simp [stepView, hnext])
+      (by unfold pqExposureAt; rw [(hpq_at_append _ sk).1, (hpq_at_append _ sk).2]; rfl) (fun _ => ?_)
+    rcases hr.pqSt_trN idx _ hst with ⟨_, heq⟩ | ⟨_, heq⟩ | ⟨_, heq⟩ | ⟨_, heq⟩ | ⟨_, _, heq⟩ | ⟨_, _, heq⟩ | ⟨_, heq⟩ | ⟨_, heq⟩ <;> (try cases heq)
+    · rw [gamma_randTerm_fp _ _ _ 0 32 (by decide), hsig.1]; simp [setupLeakForbiddenBytes]
+    · rw [gamma_randTerm_fp _ _ _ 5 32 (by decide), hsig.2.1]; simp [setupLeakForbiddenBytes]
   | compromiseSPK q idx =>
     exfalso
-    have hne : (Step.compromiseSPK q idx).next trN ≠ trN := by
-      intro heq; rw [hv_eq] at hvis; simp [stepView, heq] at hvis
+    have hne : (Step.compromiseSPK q idx).next trN ≠ trN := fun heq => by rw [hv_eq] at hvis; simp [stepView, heq] at hvis
     have hne' : ((DY.Libsignal.PQXDH.compromiseSPK q idx).run trN).2.val ≠ trN := by
-      unfold Step.next Step.toInput at hne
-      rwa [stepIn_next_eq DY.Libsignal.PQXDH.compromiseSPK.reachability (q, idx) trN] at hne
+      unfold Step.next Step.toInput at hne; rwa [stepIn_next_eq DY.Libsignal.PQXDH.compromiseSPK.reachability (q, idx) trN] at hne
     obtain ⟨sk, hst, htr_eq⟩ := hcomp_run (fun sk => .CompromisedSPK q (DY.DiffieHellman.dhPk sk)) hne'
-    have hnext : (Step.compromiseSPK q idx).next trN =
-        (trN.append (EvE (.CompromisedSPK q (DY.DiffieHellman.dhPk sk)))).append (NetE sk) := by
-      unfold Step.next Step.toInput
-      rw [stepIn_next_eq DY.Libsignal.PQXDH.compromiseSPK.reachability (q, idx) trN]
-      dsimp only [DY.Libsignal.PQXDH.compromiseSPK.reachability, DY.Libsignal.PQXDH.compromiseSPK]
-      exact htr_eq
-    refine hcomp_contradict (.CompromisedSPK q (DY.DiffieHellman.dhPk sk)) sk false (by simp [stepView, hnext]) ?_ (fun _ => ?_)
-    · unfold pqExposureAt
-      have hev_at : ((trN.append (EvE (.CompromisedSPK q (DY.DiffieHellman.dhPk sk)))).append (NetE sk)).getEventAt
-          PQXDHEvent trN.length = some (.CompromisedSPK q (DY.DiffieHellman.dhPk sk)) := by
-        rw [DY.Trace.getEventAt_eq_1, at?_append_of_lt _ (NetE sk)
-            (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]),
-          at?_append_eq trN (EvE _)]
-      have hnet_at : ((trN.append (EvE (.CompromisedSPK q (DY.DiffieHellman.dhPk sk)))).append (NetE sk)).getMessageSentAt
-          (trN.length + 1) = some sk := by
-        have hlen1 : (trN.append (EvE (.CompromisedSPK q (DY.DiffieHellman.dhPk sk)))).length = trN.length + 1 := by
-          simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
-        rw [DY.Trace.getMessageSentAt_eq_1, ← hlen1, at?_append_eq _ (NetE sk)]
-      rw [hev_at, hnet_at]; rfl
-    · rcases hr.pqSt_trN idx _ hst with ⟨_, heq⟩ | ⟨_, heq⟩ | ⟨_, heq⟩ | ⟨_, heq⟩ |
-        ⟨_, _, heq⟩ | ⟨_, _, heq⟩ | ⟨_, heq⟩ | ⟨_, heq⟩ <;>
-        (try cases heq)
-      · rw [gamma_randTerm_fp _ _ _ 10 32 (by decide), hsig.2.2.1]
-        simp [setupLeakForbiddenBytes]
-      · rw [gamma_randTerm_fp _ _ _ cfg.baseA 32 (by decide), hsig.2.2.2.2.2.2.1]
-        simp [setupLeakForbiddenBytes]
+    have hnext : (Step.compromiseSPK q idx).next trN = (trN.append (EvE (.CompromisedSPK q (DY.DiffieHellman.dhPk sk)))).append (NetE sk) :=
+      (stepIn_next_eq DY.Libsignal.PQXDH.compromiseSPK.reachability (q, idx) trN).trans htr_eq
+    refine hcomp_contradict (.CompromisedSPK q (DY.DiffieHellman.dhPk sk)) sk false (by simp [stepView, hnext])
+      (by unfold pqExposureAt; rw [(hpq_at_append _ sk).1, (hpq_at_append _ sk).2]; rfl) (fun _ => ?_)
+    rcases hr.pqSt_trN idx _ hst with ⟨_, heq⟩ | ⟨_, heq⟩ | ⟨_, heq⟩ | ⟨_, heq⟩ | ⟨_, _, heq⟩ | ⟨_, _, heq⟩ | ⟨_, heq⟩ | ⟨_, heq⟩ <;> (try cases heq)
+    · rw [gamma_randTerm_fp _ _ _ 10 32 (by decide), hsig.2.2.1]; simp [setupLeakForbiddenBytes]
+    · rw [gamma_randTerm_fp _ _ _ cfg.baseA 32 (by decide), hsig.2.2.2.2.2.2.1]; simp [setupLeakForbiddenBytes]
   | compromisePQSPK q idx =>
     exfalso
-    have hne : (Step.compromisePQSPK q idx).next trN ≠ trN := by
-      intro heq; rw [hv_eq] at hvis; simp [stepView, heq] at hvis
+    have hne : (Step.compromisePQSPK q idx).next trN ≠ trN := fun heq => by rw [hv_eq] at hvis; simp [stepView, heq] at hvis
     have hne' : ((DY.Libsignal.PQXDH.compromisePQSPK q idx).run trN).2.val ≠ trN := by
-      unfold Step.next Step.toInput at hne
-      rwa [stepIn_next_eq DY.Libsignal.PQXDH.compromisePQSPK.reachability (q, idx) trN] at hne
+      unfold Step.next Step.toInput at hne; rwa [stepIn_next_eq DY.Libsignal.PQXDH.compromisePQSPK.reachability (q, idx) trN] at hne
     obtain ⟨sk, _, htr_eq⟩ := hcomp_run (fun sk => .CompromisedPQSPK q (DY.PQKem.kemPk sk)) hne'
-    have hnext : (Step.compromisePQSPK q idx).next trN =
-        (trN.append (EvE (.CompromisedPQSPK q (DY.PQKem.kemPk sk)))).append (NetE sk) := by
-      unfold Step.next Step.toInput
-      rw [stepIn_next_eq DY.Libsignal.PQXDH.compromisePQSPK.reachability (q, idx) trN]
-      dsimp only [DY.Libsignal.PQXDH.compromisePQSPK.reachability, DY.Libsignal.PQXDH.compromisePQSPK]
-      exact htr_eq
-    refine hcomp_contradict (.CompromisedPQSPK q (DY.PQKem.kemPk sk)) sk true (by simp [stepView, hnext]) ?_ (fun h => by cases h)
-    unfold pqExposureAt
-    have hev_at : ((trN.append (EvE (.CompromisedPQSPK q (DY.PQKem.kemPk sk)))).append (NetE sk)).getEventAt
-        PQXDHEvent trN.length = some (.CompromisedPQSPK q (DY.PQKem.kemPk sk)) := by
-      rw [DY.Trace.getEventAt_eq_1, at?_append_of_lt _ (NetE sk)
-          (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]),
-        at?_append_eq trN (EvE _)]
-    have hnet_at : ((trN.append (EvE (.CompromisedPQSPK q (DY.PQKem.kemPk sk)))).append (NetE sk)).getMessageSentAt
-        (trN.length + 1) = some sk := by
-      have hlen1 : (trN.append (EvE (.CompromisedPQSPK q (DY.PQKem.kemPk sk)))).length = trN.length + 1 := by
-        simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
-      rw [DY.Trace.getMessageSentAt_eq_1, ← hlen1, at?_append_eq _ (NetE sk)]
-    rw [hev_at, hnet_at]; rfl
+    have hnext : (Step.compromisePQSPK q idx).next trN = (trN.append (EvE (.CompromisedPQSPK q (DY.PQKem.kemPk sk)))).append (NetE sk) :=
+      (stepIn_next_eq DY.Libsignal.PQXDH.compromisePQSPK.reachability (q, idx) trN).trans htr_eq
+    exact hcomp_contradict (.CompromisedPQSPK q (DY.PQKem.kemPk sk)) sk true (by simp [stepView, hnext])
+      (by unfold pqExposureAt; rw [(hpq_at_append _ sk).1, (hpq_at_append _ sk).2]; rfl) (fun h => by cases h)
   | compromiseOPK q idx =>
     exfalso
-    have hne : (Step.compromiseOPK q idx).next trN ≠ trN := by
-      intro heq; rw [hv_eq] at hvis; simp [stepView, heq] at hvis
+    have hne : (Step.compromiseOPK q idx).next trN ≠ trN := fun heq => by rw [hv_eq] at hvis; simp [stepView, heq] at hvis
     have hne' : ((DY.Libsignal.PQXDH.compromiseOPK q idx).run trN).2.val ≠ trN := by
-      unfold Step.next Step.toInput at hne
-      rwa [stepIn_next_eq DY.Libsignal.PQXDH.compromiseOPK.reachability (q, idx) trN] at hne
+      unfold Step.next Step.toInput at hne; rwa [stepIn_next_eq DY.Libsignal.PQXDH.compromiseOPK.reachability (q, idx) trN] at hne
     have hgk := getKey_run_cases q idx .oneTimePrekey trN
-    unfold DY.Libsignal.PQXDH.compromiseOPK at hne'
-    rw [DY.Traceful.run_bind] at hne'
+    unfold DY.Libsignal.PQXDH.compromiseOPK at hne'; rw [DY.Traceful.run_bind] at hne'
     cases h1 : (DY.Libsignal.PQXDH.getKey q idx .oneTimePrekey).run trN with
     | mk o tr1 =>
       rw [h1] at hgk hne'; dsimp only at hgk hne'; rcases hgk with ⟨htr1, hst⟩
       cases o with
       | none => exact absurd htr1 hne'
       | some sk =>
-        dsimp only at hne'; rw [htr1] at hne'
-        rw [DY.Traceful.run_bind] at hne'
+        dsimp only at hne'; rw [htr1, DY.Traceful.run_bind] at hne'
+        have hgt := guardTrace_run_eq (fun tr => !DY.Libsignal.PQXDH.opkUsedB tr q (DY.DiffieHellman.dhPk sk)) trN
         by_cases hu : (!DY.Libsignal.PQXDH.opkUsedB trN q (DY.DiffieHellman.dhPk sk)) = true
-        · have hgt := guardTrace_run_eq
-              (fun tr => !DY.Libsignal.PQXDH.opkUsedB tr q (DY.DiffieHellman.dhPk sk)) trN
-          simp only [hu, ↓reduceIte] at hgt
-          have hnext : (Step.compromiseOPK q idx).next trN =
-              (trN.append (EvE (.CompromisedOPK q (DY.DiffieHellman.dhPk sk)))).append (NetE sk) := by
-            unfold Step.next Step.toInput
-            rw [stepIn_next_eq DY.Libsignal.PQXDH.compromiseOPK.reachability (q, idx) trN]
+        · simp only [hu, ↓reduceIte] at hgt
+          have hnext : (Step.compromiseOPK q idx).next trN = (trN.append (EvE (.CompromisedOPK q (DY.DiffieHellman.dhPk sk)))).append (NetE sk) := by
+            unfold Step.next Step.toInput; rw [stepIn_next_eq DY.Libsignal.PQXDH.compromiseOPK.reachability (q, idx) trN]
             dsimp only [DY.Libsignal.PQXDH.compromiseOPK.reachability, DY.Libsignal.PQXDH.compromiseOPK]
-            rw [DY.Traceful.run_bind, h1]; dsimp only; rw [htr1]
-            rw [DY.Traceful.run_bind]
+            rw [DY.Traceful.run_bind, h1]; dsimp only; rw [htr1, DY.Traceful.run_bind]
             cases hgt' : (DY.Libsignal.TripleRatchet.guardTrace _).run trN with
             | mk o2 tr2 =>
-              rw [hgt'] at hgt; dsimp only at hgt; rcases hgt with ⟨rfl, htr2⟩
-              dsimp only; rw [htr2]
+              rw [hgt'] at hgt; dsimp only at hgt; rcases hgt with ⟨rfl, htr2⟩; dsimp only; rw [htr2]
               exact (logEvent_sendMessage_run (PQXDHEvent.CompromisedOPK q (DY.DiffieHellman.dhPk sk)) sk trN).2
-          refine hcomp_contradict (.CompromisedOPK q (DY.DiffieHellman.dhPk sk)) sk false (by simp [stepView, hnext]) ?_ (fun _ => ?_)
-          · unfold pqExposureAt
-            have hev_at : ((trN.append (EvE (.CompromisedOPK q (DY.DiffieHellman.dhPk sk)))).append (NetE sk)).getEventAt
-                PQXDHEvent trN.length = some (.CompromisedOPK q (DY.DiffieHellman.dhPk sk)) := by
-              rw [DY.Trace.getEventAt_eq_1, at?_append_of_lt _ (NetE sk)
-                  (by simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]),
-                at?_append_eq trN (EvE _)]
-            have hnet_at : ((trN.append (EvE (.CompromisedOPK q (DY.DiffieHellman.dhPk sk)))).append (NetE sk)).getMessageSentAt
-                (trN.length + 1) = some sk := by
-              have hlen1 : (trN.append (EvE (.CompromisedOPK q (DY.DiffieHellman.dhPk sk)))).length = trN.length + 1 := by
-                simp [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
-              rw [DY.Trace.getMessageSentAt_eq_1, ← hlen1, at?_append_eq _ (NetE sk)]
-            rw [hev_at, hnet_at]; rfl
-          · rcases hr.pqSt_trN idx _ (hst sk rfl) with ⟨_, heq⟩ | ⟨_, heq⟩ | ⟨_, heq⟩ | ⟨_, heq⟩ |
-              ⟨hw, _, heq⟩ | ⟨_, _, heq⟩ | ⟨_, heq⟩ | ⟨_, heq⟩ <;>
-              (try cases heq)
-            rw [gamma_randTerm_fp _ _ _ 22 32 (by decide), (hsig.2.2.2.2.2.2.2.2.2.2 hw).1]
-            simp [setupLeakForbiddenBytes, hw]
-        · have hgt := guardTrace_run_eq
-              (fun tr => !DY.Libsignal.PQXDH.opkUsedB tr q (DY.DiffieHellman.dhPk sk)) trN
-          simp only [hu] at hgt
+          refine hcomp_contradict (.CompromisedOPK q (DY.DiffieHellman.dhPk sk)) sk false (by simp [stepView, hnext])
+            (by unfold pqExposureAt; rw [(hpq_at_append _ sk).1, (hpq_at_append _ sk).2]; rfl) (fun _ => ?_)
+          rcases hr.pqSt_trN idx _ (hst sk rfl) with ⟨_, heq⟩ | ⟨_, heq⟩ | ⟨_, heq⟩ | ⟨_, heq⟩ | ⟨hw, _, heq⟩ | ⟨_, _, heq⟩ | ⟨_, heq⟩ | ⟨_, heq⟩ <;> (try cases heq)
+          rw [gamma_randTerm_fp _ _ _ 22 32 (by decide), (hsig.2.2.2.2.2.2.2.2.2.2 hw).1]; simp [setupLeakForbiddenBytes, hw]
+        · simp only [hu] at hgt
           cases hgt' : (DY.Libsignal.TripleRatchet.guardTrace _).run trN with
-          | mk o2 tr2 =>
-            rw [hgt'] at hgt hne'; dsimp only at hgt hne'; rcases hgt with ⟨rfl, htr2⟩
-            exact absurd htr2 hne'
+          | mk o2 tr2 => rw [hgt'] at hgt hne'; dsimp only at hgt hne'; rcases hgt with ⟨rfl, htr2⟩; exact absurd htr2 hne'
   | _ => cases hleak
 
 /-- Under `checkRunEventCompat`, an `.aliceStart` step matching `.init` cannot consume Bob's extra
@@ -1579,74 +1499,56 @@ theorem stepView_terms_safe {cfg : ProjCfg} {trN tr0 : ExecTrace} {s : Step}
     by_cases hlt : trN.length < (s.next trN).length
     · simp only [hlt, ↓reduceIte] at hw; exact termSafe_of_projKnowsInv cfg (traceRel_getMessageSentAt_inv hr' hw)
     · simp only [hlt, ↓reduceIte] at hw; cases hw
+  have hsh_ev_safe : ∀ {si : DY.Libsignal.TripleRatchet.SessionInfo} {ev : PQXDHEvent},
+      ev ∈ sessionHandshakeEvents trN si →
+      (∀ p k, ev ≠ .SignedPrekeyPublished p k) → (∀ p k, ev ≠ .PQPrekeyPublished p k) →
+      StepSim.PQXDHEventSafe cfg trN tr0 ev := by
+    intro si ev hev_mem hns hnp
+    obtain ⟨i, _, hi⟩ := List.mem_filterMap.mp hev_mem
+    cases hc : trN.getEventAt ComposedEvent i with
+    | none => rw [hc] at hi; cases hi
+    | some cev =>
+      rw [hc] at hi; cases cev with
+      | HandshakeSession s' d =>
+        by_cases hs : s' = si
+        · simp only [hs, ↓reduceIte] at hi
+          have hd_ok : d < baseLen cfg.w.withOpk ∨ baseTotal cfg.w.withOpk ≤ d := by
+            by_cases h1 : d < baseLen cfg.w.withOpk
+            · exact Or.inl h1
+            · by_cases h2 : d < baseTotal cfg.w.withOpk
+              · rcases (hr.pqEv_mid d (Nat.not_lt.mp h1) h2).2 _ hi with ⟨_, _, hc'⟩ | ⟨_, _, hc'⟩
+                · exact absurd hc' (hns _ _)
+                · exact absurd hc' (hnp _ _)
+              · exact Or.inr (Nat.not_lt.mp h2)
+          exact hr.pqEv_safe d _ hi hd_ok
+        · simp only [hs, ↓reduceIte] at hi; cases hi
   have hpend_safe : ∀ stateIdx ek ct, pendingPreKey trN stateIdx = some (ek, ct) →
       TermSafe cfg (s.next trN) ((projStep cfg s).next tr0) ek ∧
       TermSafe cfg (s.next trN) ((projStep cfg s).next tr0) ct := by
-    intro stateIdx ek ct hp
-    unfold pendingPreKey at hp
+    intro stateIdx ek ct hp; unfold pendingPreKey at hp
     cases hls : trN.getLocalStateAt TRState stateIdx with
     | none => rw [hls] at hp; cases hp
     | some ls =>
       rw [hls] at hp; dsimp only at hp
-      by_cases hdec : DY.Libsignal.Composed.Refinement.sessionHasDecrypted trN
-          (ls.state.sessionInfo ls.participant) stateIdx = true
-      · simp only [hdec, ↓reduceIte] at hp; cases hp
-      · simp only [hdec, Bool.false_eq_true, ↓reduceIte] at hp
-        obtain ⟨ev, hev_mem, hev_some⟩ := List.exists_of_findSome?_eq_some hp
+      split at hp
+      · cases hp
+      · obtain ⟨ev, hev_mem, hev_some⟩ := List.exists_of_findSome?_eq_some hp
         cases ev with
         | AliceDone _ _ _ _ _ _ _ ek' ct' _ =>
           injection hev_some with hp'; injection hp' with he1 he2; subst ek'; subst ct'
-          unfold sessionHandshakeEvents at hev_mem
-          obtain ⟨i, _, hi⟩ := List.mem_filterMap.mp hev_mem
-          cases hc : trN.getEventAt ComposedEvent i with
-          | none => rw [hc] at hi; cases hi
-          | some cev =>
-            rw [hc] at hi
-            cases cev with
-            | HandshakeSession s' d =>
-              by_cases hs : s' = ls.state.sessionInfo ls.participant
-              · simp only [hs, ↓reduceIte] at hi
-                have hd_ok : d < baseLen cfg.w.withOpk ∨ baseTotal cfg.w.withOpk ≤ d := by
-                  by_cases h1 : d < baseLen cfg.w.withOpk
-                  · exact Or.inl h1
-                  · by_cases h2 : d < baseTotal cfg.w.withOpk
-                    · rcases (hr.pqEv_mid d (Nat.not_lt.mp h1) h2).2 _ hi with
-                        ⟨_, _, hc'⟩ | ⟨_, _, hc'⟩ <;> cases hc'
-                    · exact Or.inr (Nat.not_lt.mp h2)
-                have hs_ev := hr.pqEv_safe d _ hi hd_ok
-                exact ⟨hmono _ hs_ev.2.2.2.2.2.1, hmono _ hs_ev.2.2.2.2.2.2.1⟩
-              · simp only [hs, ↓reduceIte] at hi; cases hi
+          have hs_ev := hsh_ev_safe hev_mem (fun _ _ h => by cases h) (fun _ _ h => by cases h)
+          exact ⟨hmono _ hs_ev.2.2.2.2.2.1, hmono _ hs_ev.2.2.2.2.2.2.1⟩
         | _ => cases hev_some
   have hsbk_safe : ∀ stateIdx ek, ek ∈ sessionBaseKeys trN stateIdx → SafeTerm cfg ek := by
-    intro stateIdx ek hek
-    unfold sessionBaseKeys at hek
+    intro stateIdx ek hek; unfold sessionBaseKeys at hek
     cases hls : trN.getLocalStateAt TRState stateIdx with
     | none => rw [hls] at hek; cases hek
     | some ls =>
-      rw [hls] at hek
-      obtain ⟨ev, hev_mem, hev_some⟩ := List.mem_filterMap.mp hek
+      rw [hls] at hek; obtain ⟨ev, hev_mem, hev_some⟩ := List.mem_filterMap.mp hek
       cases ev with
       | BobDone _ _ _ _ _ _ _ ek' _ _ =>
         injection hev_some with heq; subst ek'
-        unfold sessionHandshakeEvents at hev_mem
-        obtain ⟨i, _, hi⟩ := List.mem_filterMap.mp hev_mem
-        cases hc : trN.getEventAt ComposedEvent i with
-        | none => rw [hc] at hi; cases hi
-        | some cev =>
-          rw [hc] at hi
-          cases cev with
-          | HandshakeSession s' d =>
-            by_cases hs : s' = ls.state.sessionInfo ls.participant
-            · simp only [hs, ↓reduceIte] at hi
-              have hd_ok : d < baseLen cfg.w.withOpk ∨ baseTotal cfg.w.withOpk ≤ d := by
-                by_cases h1 : d < baseLen cfg.w.withOpk
-                · exact Or.inl h1
-                · by_cases h2 : d < baseTotal cfg.w.withOpk
-                  · rcases (hr.pqEv_mid d (Nat.not_lt.mp h1) h2).2 _ hi with
-                      ⟨_, _, hc'⟩ | ⟨_, _, hc'⟩ <;> cases hc'
-                  · exact Or.inr (Nat.not_lt.mp h2)
-              exact (hr.pqEv_safe d _ hi hd_ok).2.2.2.2.2.1.1
-            · simp only [hs, ↓reduceIte] at hi; cases hi
+        exact (hsh_ev_safe hev_mem (fun _ _ h => by cases h) (fun _ _ h => by cases h)).2.2.2.2.2.1.1
       | _ => cases hev_some
   have hexp_safe : ∀ v ∈ exposures trN (s.next trN),
       (∀ t ∈ v.terms, TermSafe cfg (s.next trN) ((projStep cfg s).next tr0) t) ∧
@@ -1789,50 +1691,22 @@ theorem stepView_terms_safe {cfg : ProjCfg} {trN tr0 : ExecTrace} {s : Step}
                 fun _ hl => (by cases hl), fun hk => (by cases hk)⟩
     | messageEncryptAbort me stateIdx =>
       rw [messageEncryptAbort_ok_false] at hokN; cases hokN
-    | messageDecrypt me stateIdx msgIdx pqIdx sI' =>
+    | messageDecrypt me stateIdx msgIdx pqIdx sI'
+    | messageDecryptSkipped me stateIdx msgIdx _ pqIdx sI' =>
       simp only [decVis, List.mem_append] at hv
       rcases hv with (hv | hv) | hv
       · cases hget : trN.getMessageSentAt msgIdx with
         | none => rw [hget] at hv; cases hv
         | some b =>
-          rw [hget] at hv; simp only [Option.map_some, Option.toList_some, List.mem_singleton] at hv
-          subst v
-          refine ⟨fun t ht => by
-              simp only [List.mem_singleton] at ht; subst t
-              exact hmono b (termSafe_of_projKnowsInv cfg (traceRel_getMessageSentAt_inv hr hget)),
-            fun eks hl ek hek => ?_, fun hk => (by cases hk)⟩
-          cases wrapped <;> simp at hl
-          subst hl; exact hsbk_safe stateIdx ek hek
-      · obtain ⟨⟨t, sz⟩, hm, rfl⟩ := List.mem_map.mp hv
-        exact hrngEntry_safe (anc := none) ⟨sz, hm⟩
-      · cases hpt : receivedPlaintext trN ((Step.messageDecrypt me stateIdx msgIdx pqIdx sI').next trN) with
+          rw [hget] at hv; simp only [Option.map_some, Option.toList_some, List.mem_singleton] at hv; subst v
+          refine ⟨fun t ht => by simp only [List.mem_singleton] at ht; subst t; exact hmono b (termSafe_of_projKnowsInv cfg (traceRel_getMessageSentAt_inv hr hget)),
+            fun eks hl ek hek => by cases wrapped <;> simp at hl; subst hl; exact hsbk_safe stateIdx ek hek,
+            fun hk => by cases hk⟩
+      · obtain ⟨⟨t, sz⟩, hm, rfl⟩ := List.mem_map.mp hv; exact hrngEntry_safe (anc := none) ⟨sz, hm⟩
+      · cases hpt : receivedPlaintext trN _ with
         | none => rw [hpt] at hv; cases hv
         | some m =>
-          rw [hpt] at hv; simp only [Option.map_some, Option.toList_some, List.mem_singleton] at hv
-          subst v
-          exact ⟨fun t ht => (by simp only [List.mem_singleton] at ht; subst t; exact hpt_safe m hpt),
-            fun _ hl => (by cases hl), fun hk => (by cases hk)⟩
-    | messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx sI' =>
-      simp only [decVis, List.mem_append] at hv
-      rcases hv with (hv | hv) | hv
-      · cases hget : trN.getMessageSentAt msgIdx with
-        | none => rw [hget] at hv; cases hv
-        | some b =>
-          rw [hget] at hv; simp only [Option.map_some, Option.toList_some, List.mem_singleton] at hv
-          subst v
-          refine ⟨fun t ht => by
-              simp only [List.mem_singleton] at ht; subst t
-              exact hmono b (termSafe_of_projKnowsInv cfg (traceRel_getMessageSentAt_inv hr hget)),
-            fun eks hl ek hek => ?_, fun hk => (by cases hk)⟩
-          cases wrapped <;> simp at hl
-          subst hl; exact hsbk_safe stateIdx ek hek
-      · obtain ⟨⟨t, sz⟩, hm, rfl⟩ := List.mem_map.mp hv
-        exact hrngEntry_safe (anc := none) ⟨sz, hm⟩
-      · cases hpt : receivedPlaintext trN ((Step.messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx sI').next trN) with
-        | none => rw [hpt] at hv; cases hv
-        | some m =>
-          rw [hpt] at hv; simp only [Option.map_some, Option.toList_some, List.mem_singleton] at hv
-          subst v
+          rw [hpt] at hv; simp only [Option.map_some, Option.toList_some, List.mem_singleton] at hv; subst v
           exact ⟨fun t ht => (by simp only [List.mem_singleton] at ht; subst t; exact hpt_safe m hpt),
             fun _ hl => (by cases hl), fun hk => (by cases hk)⟩
     | _ => cases hv
@@ -2269,8 +2143,7 @@ theorem runMatches_proj {cfg : ProjCfg} {trN tr0 : ExecTrace} {s : Step}
       obtain ⟨hpre0, hloc0, hok0, hr', hmsg_some, rawMsg, msg, hmsg_net, hp_msg, hp0_msg, hmac_msg⟩ :=
         sim_messageDecrypt (by omega) hr hpre hok hd_next
       have hsv := stepView_projStep (runWrappedKg evKg) (by omega) hr hd_trN hr' hok hok0
-        (fun _ _ _ _ _ hc => by cases hc)
-        (fun _ _ _ _ _ _ _ hc => by cases hc)
+        (fun _ _ _ _ _ hc => by cases hc) (fun _ _ _ _ _ _ _ hc => by cases hc)
         (fun _ _ _ _ _ heq => by injection heq with _ _ hmI _ _; subst hmI; exact hmsg_some)
         (fun _ _ _ _ _ _ hc => by cases hc)
       rw [← hvis] at hsv
@@ -2278,11 +2151,9 @@ theorem runMatches_proj {cfg : ProjCfg} {trN tr0 : ExecTrace} {s : Step}
           if runWrappedKg evKg then .preKeyInner (sessionBaseKeys trN stateIdx) else .whisper, none⟩ := by
         rw [hv_eq] at hvis
         simp only [stepView, hok, ↓reduceIte, decVis, hmsg_net, Option.map_some, Option.toList_some,
-          List.cons_append, List.nil_append] at hvis
-        injection hvis
-      have hdec_kinds : ∀ v' ∈ stepView (.messageDecrypt me stateIdx msgIdx pqIdx sI') trN (runWrappedKg evKg),
-          v'.kind ≠ .send ∧ (v'.kind = .accept → v'.layout = .single) := by
-        intro v' hv'
+          List.cons_append, List.nil_append] at hvis; injection hvis
+      have hdec_kinds : ∀ v' ∈ vis, v'.kind ≠ .send ∧ (v'.kind = .accept → v'.layout = .single) := by
+        intro v' hv'; rw [hvis] at hv'
         simp only [stepView, hok, ↓reduceIte, decVis, hmsg_net, Option.map_some, Option.toList_some,
           List.cons_append, List.nil_append, List.mem_append, List.mem_cons] at hv'
         rcases hv' with rfl | ((hv' | hv') | hv')
@@ -2291,19 +2162,18 @@ theorem runMatches_proj {cfg : ProjCfg} {trN tr0 : ExecTrace} {s : Step}
         · cases hpt : receivedPlaintext trN _ with
           | none => rw [hpt] at hv'; cases hv'
           | some m => rw [hpt] at hv'; simp at hv'; subst v'; exact ⟨fun hc => (by cases hc), fun _ => rfl⟩
-        · have hk := hexp_kind _ _ v' hv'; rw [hk]; exact ⟨fun hc => (by cases hc), fun hk' => (by cases hk')⟩
+        · rw [hexp_kind _ _ v' hv']; exact ⟨fun hc => (by cases hc), fun hk => (by cases hk)⟩
       refine ⟨hpre0, hloc0, hok0, hr', hsv, by rw [hinp_eq],
         fun t ht _ => by rw [hinp_eq] at ht; simp at ht; subst t; exact termSafe_of_projKnowsInv cfg (traceRel_getMessageSentAt_inv hr hmsg_net),
         by rw [hinp_eq]; cases runWrappedKg evKg <;> exact ⟨msg, hp_msg, hp0_msg, hmac_msg⟩,
-        fun v hv hks => absurd hks (hdec_kinds v (hvis ▸ hv)).1,
-        fun v hv hks => absurd hks (hdec_kinds v (houts_mem' v hv)).1,
-        fun v hv hka => (hdec_kinds v (houts_mem' v hv)).2 hka⟩
-    | messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx sI' =>
+        fun v hv hks => absurd hks (hdec_kinds v hv).1,
+        fun v hv hks => absurd hks (hdec_kinds v (hvis.symm ▸ houts_mem' v hv)).1,
+        fun v hv hka => (hdec_kinds v (hvis.symm ▸ houts_mem' v hv)).2 hka⟩
+    | messageDecryptSkipped me stateIdx msgIdx _ pqIdx sI' =>
       obtain ⟨hpre0, hloc0, hok0, hr', hmsg_some, rawMsg, msg, hmsg_net, hp_msg, hp0_msg, hmac_msg⟩ :=
         sim_messageDecryptSkipped hr hpre hok hd_next
       have hsv := stepView_projStep (runWrappedKg evKg) (by omega) hr hd_trN hr' hok hok0
-        (fun _ _ _ _ _ hc => by cases hc)
-        (fun _ _ _ _ _ _ _ hc => by cases hc)
+        (fun _ _ _ _ _ hc => by cases hc) (fun _ _ _ _ _ _ _ hc => by cases hc)
         (fun _ _ _ _ _ hc => by cases hc)
         (fun _ _ _ _ _ _ heq => by injection heq with _ _ hmI _ _ _; subst hmI; exact hmsg_some)
       rw [← hvis] at hsv
@@ -2311,11 +2181,9 @@ theorem runMatches_proj {cfg : ProjCfg} {trN tr0 : ExecTrace} {s : Step}
           if runWrappedKg evKg then .preKeyInner (sessionBaseKeys trN stateIdx) else .whisper, none⟩ := by
         rw [hv_eq] at hvis
         simp only [stepView, hok, ↓reduceIte, decVis, hmsg_net, Option.map_some, Option.toList_some,
-          List.cons_append, List.nil_append] at hvis
-        injection hvis
-      have hdec_kinds : ∀ v' ∈ stepView (.messageDecryptSkipped me stateIdx msgIdx skIdx pqIdx sI') trN
-          (runWrappedKg evKg), v'.kind ≠ .send ∧ (v'.kind = .accept → v'.layout = .single) := by
-        intro v' hv'
+          List.cons_append, List.nil_append] at hvis; injection hvis
+      have hdec_kinds : ∀ v' ∈ vis, v'.kind ≠ .send ∧ (v'.kind = .accept → v'.layout = .single) := by
+        intro v' hv'; rw [hvis] at hv'
         simp only [stepView, hok, ↓reduceIte, decVis, hmsg_net, Option.map_some, Option.toList_some,
           List.cons_append, List.nil_append, List.mem_append, List.mem_cons] at hv'
         rcases hv' with rfl | ((hv' | hv') | hv')
@@ -2324,13 +2192,13 @@ theorem runMatches_proj {cfg : ProjCfg} {trN tr0 : ExecTrace} {s : Step}
         · cases hpt : receivedPlaintext trN _ with
           | none => rw [hpt] at hv'; cases hv'
           | some m => rw [hpt] at hv'; simp at hv'; subst v'; exact ⟨fun hc => (by cases hc), fun _ => rfl⟩
-        · have hk := hexp_kind _ _ v' hv'; rw [hk]; exact ⟨fun hc => (by cases hc), fun hk' => (by cases hk')⟩
+        · rw [hexp_kind _ _ v' hv']; exact ⟨fun hc => (by cases hc), fun hk => (by cases hk)⟩
       refine ⟨hpre0, hloc0, hok0, hr', hsv, by rw [hinp_eq],
         fun t ht _ => by rw [hinp_eq] at ht; simp at ht; subst t; exact termSafe_of_projKnowsInv cfg (traceRel_getMessageSentAt_inv hr hmsg_net),
         by rw [hinp_eq]; cases runWrappedKg evKg <;> exact ⟨msg, hp_msg, hp0_msg, hmac_msg⟩,
-        fun v hv hks => absurd hks (hdec_kinds v (hvis ▸ hv)).1,
-        fun v hv hks => absurd hks (hdec_kinds v (houts_mem' v hv)).1,
-        fun v hv hka => (hdec_kinds v (houts_mem' v hv)).2 hka⟩
+        fun v hv hks => absurd hks (hdec_kinds v hv).1,
+        fun v hv hks => absurd hks (hdec_kinds v (hvis.symm ▸ houts_mem' v hv)).1,
+        fun v hv hka => (hdec_kinds v (hvis.symm ▸ houts_mem' v hv)).2 hka⟩
     | _ => cases hcls
   obtain ⟨hpre0, hloc0, hok0, hr', hsv_kg, hinp_shape, hinp_safe_pre, hmac_inp,
     hsend_wit, houts_send_lay, houts_acc_lay⟩ := hstep_sim
@@ -2385,15 +2253,7 @@ theorem runMatches_proj {cfg : ProjCfg} {trN tr0 : ExecTrace} {s : Step}
             rw [← hcompat.2.2]
         | _ => rw [hcmd] at hfits; cases hfits
       rw [hwrap]
-    | messageDecrypt _ _ _ _ _ =>
-      have hwrap : runWrapped ev0 = runWrappedKg evKg := by
-        cases hcmd : evKg.cmd with
-        | recv _ =>
-          unfold checkRunEventCompat at hcompat; rw [hcmd] at hcompat; simp only [Bool.and_eq_true, beq_iff_eq] at hcompat
-          exact hcompat.2.1.2.symm
-        | _ => rw [hcmd] at hfits; cases hfits
-      rw [hwrap]
-    | messageDecryptSkipped _ _ _ _ _ _ =>
+    | messageDecrypt _ _ _ _ _ | messageDecryptSkipped _ _ _ _ _ _ =>
       have hwrap : runWrapped ev0 = runWrappedKg evKg := by
         cases hcmd : evKg.cmd with
         | recv _ =>
@@ -2447,13 +2307,12 @@ theorem runMatches_proj {cfg : ProjCfg} {trN tr0 : ExecTrace} {s : Step}
       cases hcmd : evKg.cmd <;> (try rw [hcmd] at hfits; try cases hfits)
       unfold checkRunEventCompat at hcompat; rw [hcmd] at hcompat; simp only [Bool.and_eq_true, beq_iff_eq] at hcompat
       exact hcompat.2.1
-    | messageDecrypt _ sI _ _ _ =>
+    | messageDecrypt _ sI _ _ _ | messageDecryptSkipped _ sI _ _ _ _ =>
       cases hcmd : evKg.cmd <;> (try rw [hcmd] at hfits; try cases hfits)
       cases hw : runWrappedKg evKg with
       | false =>
         have hl : inp.layout = .whisper := by rw [hinp_shape, hw]; rfl
-        unfold BytesMatchEntryKeygen at hbme_inp
-        rw [hl] at hbme_inp ⊢
+        unfold BytesMatchEntryKeygen at hbme_inp; rw [hl] at hbme_inp ⊢
         obtain ⟨t, _, hevKg_eq⟩ := hbme_inp.2
         by_contra hne
         unfold checkRunEventCompat at hcompat; rw [hcmd] at hcompat
@@ -2462,35 +2321,7 @@ theorem runMatches_proj {cfg : ProjCfg} {trN tr0 : ExecTrace} {s : Step}
       | true =>
         have hl : inp.layout = .preKeyInner (sessionBaseKeys trN sI) := by rw [hinp_shape, hw]; rfl
         rw [hl]
-        refine ⟨fun ek hek => ⟨(hsafe_vis inp hinp_mem).2.1 _ hl ek hek,
-            (hvis_dep inp hinp_mem).2 _ hl ek hek⟩, fun pKg hpKg => ?_⟩
-        unfold checkRunEventCompat at hcompat; rw [hcmd] at hcompat; simp only [Bool.and_eq_true, beq_iff_eq] at hcompat
-        by_cases heq : evKg.input = ev0.input
-        · exact ⟨pKg, by rwa [← heq], rfl, rfl, rfl, rfl⟩
-        · simp only [heq, ↓reduceIte, hpKg] at hcompat
-          cases hp0 : parsePreKeyWire ev0.input with
-          | none => rw [hp0] at hcompat; cases hcompat.2.2
-          | some p0 =>
-            rw [hp0] at hcompat; simp only [Bool.and_eq_true, beq_iff_eq] at hcompat
-            obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_, hbk⟩, _⟩, hmsg⟩, hv⟩, hik⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := hcompat.2.2
-            exact ⟨p0, rfl, hv.symm, hik.symm, hbk.symm, hmsg.symm⟩
-    | messageDecryptSkipped _ sI _ _ _ _ =>
-      cases hcmd : evKg.cmd <;> (try rw [hcmd] at hfits; try cases hfits)
-      cases hw : runWrappedKg evKg with
-      | false =>
-        have hl : inp.layout = .whisper := by rw [hinp_shape, hw]; rfl
-        unfold BytesMatchEntryKeygen at hbme_inp
-        rw [hl] at hbme_inp ⊢
-        obtain ⟨t, _, hevKg_eq⟩ := hbme_inp.2
-        by_contra hne
-        unfold checkRunEventCompat at hcompat; rw [hcmd] at hcompat
-        simp only [hne, ↓reduceIte, Bool.and_eq_true, beq_iff_eq] at hcompat
-        rw [hevKg_eq, parsePreKeyWire_whisper_none] at hcompat; cases hcompat.2.2
-      | true =>
-        have hl : inp.layout = .preKeyInner (sessionBaseKeys trN sI) := by rw [hinp_shape, hw]; rfl
-        rw [hl]
-        refine ⟨fun ek hek => ⟨(hsafe_vis inp hinp_mem).2.1 _ hl ek hek,
-            (hvis_dep inp hinp_mem).2 _ hl ek hek⟩, fun pKg hpKg => ?_⟩
+        refine ⟨fun ek hek => ⟨(hsafe_vis inp hinp_mem).2.1 _ hl ek hek, (hvis_dep inp hinp_mem).2 _ hl ek hek⟩, fun pKg hpKg => ?_⟩
         unfold checkRunEventCompat at hcompat; rw [hcmd] at hcompat; simp only [Bool.and_eq_true, beq_iff_eq] at hcompat
         by_cases heq : evKg.input = ev0.input
         · exact ⟨pKg, by rwa [← heq], rfl, rfl, rfl, rfl⟩

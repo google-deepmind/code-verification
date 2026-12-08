@@ -13,19 +13,38 @@ public import Computational.Proofs.WordRAM.Compile.CompMFTable -- proof-setup: a
 public import Computational.Proofs.WordRAM.Compile.PqMFTable -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.PqAuthMFTable -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Composition.PureifyOps -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Compile.Touched.Templates.WordPrimitives -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Compile.Touched.Templates.BytesAndConv -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Compile.Touched.Templates.LoopAndListLoops -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.Templates.ListMap -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineFinVal -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineBytesOps -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineBytesAppend -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineBytesLt -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineConvOps -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineDeconvOps -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.Touched.Inline.BlobEq -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Compile.Touched.Inline.ScalarAndWord -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Compile.Touched.Inline.LiteralsAndKeys -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Compile.Touched.Inline.StandaloneWire -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Compile.Touched.Inline.SpqrPreamble -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Compile.Touched.Inline.GhostStateSplit -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Compile.Touched.Inline.VarintAndWrap -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Compile.Touched.Inline.PreKeyWire -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineWordOps2 -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineScalarOps -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineBvXor -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineCheckShortCt -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineLitOps -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineFixedLitOps -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineBv512Lit -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineBeConvOps -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineWordConvExtra -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineKeySerOps -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineKeyDeserOps -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineSplitWhisperOps -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlinePlainOps -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineGhostStateSplit -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineSpqrPreamble -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineVarintOps -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineWrapWhisper -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineSpqrAssemble -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineWrapPreKey -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineWireInner -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineParsePreKey -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlinePartneredInner -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.Touched.Inline.SignalMsgParse -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Compile.Touched.Inline.SpqrStateJoin -- proof-setup: allow-public-import
+public import Computational.Proofs.WordRAM.Compile.InlineSpqrStateJoin -- proof-setup: allow-public-import
 
 /-!
 # Touched-address sidecar for assembled macro-free op tables (`MFTables`)
@@ -71,29 +90,39 @@ open Computational.Proofs.WordRAM.Form1.Composition.PureifyOps (compOpSizeCap co
   compBaseMFTbl compFullTbl compFullEMF compFullTbl_covers_of_opSize_le_cap)
 open Computational.Proofs.WordRAM.Compile.Touched.Basic (GenOKT InlineTbl.OKT InlineTbl.empty_OKT
   InlineTbl.orElse_OKT ExtOKOnT extOKOnT_withInlineE_covers)
-open Computational.Proofs.WordRAM.Compile.Touched.Templates.WordPrimitives (atomicFinValTbl_OKT)
-open Computational.Proofs.WordRAM.Compile.Touched.Templates.BytesAndConv (atomicBytesTbl_OKT
-  atomicBytesAppendTbl_OKT atomicBytesLtTbl_OKT atomicConvTbl_OKT atomicDeconvTbl_OKT)
-open Computational.Proofs.WordRAM.Compile.Touched.Templates.LoopAndListLoops (
-  loopBase_extOKOnT_of_search)
+open Computational.Proofs.WordRAM.Compile.Templates.ListMap (gen_mapB_OKT gen_foldrB_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineFinVal (atomicFinValTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineBytesOps (atomicBytesTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineBytesAppend (atomicBytesAppendTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineBytesLt (atomicBytesLtTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineConvOps (atomicConvTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineDeconvOps (atomicDeconvTbl_OKT)
 open Computational.Proofs.WordRAM.Compile.Touched.Inline.BlobEq (blobEqTbl_OKT)
-open Computational.Proofs.WordRAM.Compile.Touched.Inline.ScalarAndWord (atomicL1bTbl_OKT
-  atomicScalarWordTbl_OKT atomicBvXorTbl_OKT atomicCheckShortCtTbl_OKT)
-open Computational.Proofs.WordRAM.Compile.Touched.Inline.LiteralsAndKeys (atomicLitTbl_OKT
-  atomicFixedLitTbl_OKT atomicBv512LitTbl_OKT atomicBeConvTbl_OKT atomicWordConvExtraTbl_OKT
-  atomicKeySerTbl_OKT atomicKeyDeserTbl_OKT)
-open Computational.Proofs.WordRAM.Compile.Touched.Inline.StandaloneWire (atomicSplitWhisperTbl_OKT
-  atomicPlainTbl_OKT)
-open Computational.Proofs.WordRAM.Compile.Touched.Inline.SpqrPreamble (atomicSpqrPreambleTbl_OKT)
-open Computational.Proofs.WordRAM.Compile.Touched.Inline.GhostStateSplit (
-  atomicGhostStateFullTbl_OKT)
-open Computational.Proofs.WordRAM.Compile.Touched.Inline.VarintAndWrap (atomicVarintTbl_OKT
-  atomicWrapWhisperTbl_OKT atomicSpqrAssembleTbl_OKT atomicWrapPreKeyTbl_OKT)
-open Computational.Proofs.WordRAM.Compile.Touched.Inline.PreKeyWire (atomicWireInnerTbl_OKT
-  atomicParsePreKeyTbl_OKT atomicPartneredInnerTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineWordOps2 (atomicL1bTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineScalarOps (atomicScalarWordTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineBvXor (atomicBvXorTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineCheckShortCt (atomicCheckShortCtTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineLitOps (atomicLitTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineFixedLitOps (atomicFixedLitTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineBv512Lit (atomicBv512LitTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineBeConvOps (atomicBeConvTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineWordConvExtra (atomicWordConvExtraTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineKeySerOps (atomicKeySerTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineKeyDeserOps (atomicKeyDeserTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineSplitWhisperOps (atomicSplitWhisperTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlinePlainOps (atomicPlainTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineSpqrPreamble (atomicSpqrPreambleTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineGhostStateSplit (atomicGhostStateFullTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineVarintOps (atomicVarintTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineWrapWhisper (atomicWrapWhisperTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineSpqrAssemble (atomicSpqrAssembleTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineWrapPreKey (atomicWrapPreKeyTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineWireInner (atomicWireInnerTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlineParsePreKey (atomicParsePreKeyTbl_OKT)
+open Computational.Proofs.WordRAM.Compile.InlinePartneredInner (atomicPartneredInnerTbl_OKT)
 open Computational.Proofs.WordRAM.Compile.Touched.Inline.SignalMsgParse (
   atomicSignalMsgParseTbl_OKT)
-open Computational.Proofs.WordRAM.Compile.Touched.Inline.SpqrStateJoin (
+open Computational.Proofs.WordRAM.Compile.InlineSpqrStateJoin (
   atomicSpqrStateJoinTbl_OKT)
 
 /-! ## 1. Generic `ExtOKOnT` and `inlineE` combinators -/
@@ -119,25 +148,43 @@ theorem inlineE_extOKOnT_of_loopBase {S : Sig} {O : Ops S} {w B : Nat} {M : RAMM
     ExtOKOnT t.Covers w M enc B (inlineE t) :=
   extOKOnT_withInlineE_covers (loopBase O) t hLoop ht
 
+abbrev FindBOkT {S : Sig} (O : Ops S) (w B : Nat) (M : RAMMacros)
+    (enc : (b : S.Base) → S.den b → List Bool) : Prop :=
+  ∀ {Γ : List (Ty S)} {t' : Ty S} (K : Nat) (l : Expr O Γ (.list t'))
+    (q : Expr O (t' :: Γ) .bool) (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat) (gq : Gen)
+    (lq rq : Nat) (Xq : Env (t' :: Γ) → Nat),
+    GenOKT w M enc B gl ll rl Xl l → GenOKT w M enc B gq lq rq Xq q →
+    GenOKT w M enc B ((loopBase O).findB K gl ll gq lq) ((loopBase O).findBLen K ll lq)
+      ((loopBase O).findBReq K rl rq)
+      (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.findB K l q)
+
+abbrev AnyBOkT {S : Sig} (O : Ops S) (w B : Nat) (M : RAMMacros)
+    (enc : (b : S.Base) → S.den b → List Bool) : Prop :=
+  ∀ {Γ : List (Ty S)} {t' : Ty S} (K : Nat) (l : Expr O Γ (.list t'))
+    (q : Expr O (t' :: Γ) .bool) (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat) (gq : Gen)
+    (lq rq : Nat) (Xq : Env (t' :: Γ) → Nat),
+    GenOKT w M enc B gl ll rl Xl l → GenOKT w M enc B gq lq rq Xq q →
+    GenOKT w M enc B ((loopBase O).anyB K gl ll gq lq) ((loopBase O).anyBLen K ll lq)
+      ((loopBase O).anyBReq K rl rq)
+      (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.anyB K l q)
+
+/-- `ExtOKOnT (fun _ => False) w M enc B (loopBase O)` at `28 ≤ B`, given `findB` and `anyB`
+touched generators (discharges `mapB_ok`, `foldrB_ok`, and vacuous `op_ok`). -/
+theorem loopBase_extOKOnT_of_search {S : Sig} {O : Ops S} {w B : Nat} {M : RAMMacros}
+    {enc : (b : S.Base) → S.den b → List Bool} (hB : 28 ≤ B)
+    (hFindB : FindBOkT O w B M enc) (hAnyB : AnyBOkT O w B M enc) :
+    ExtOKOnT (fun _ => False) w M enc B (loopBase O) where
+  findB_ok := hFindB
+  anyB_ok := hAnyB
+  mapB_ok K l f _ _ _ _ _ _ _ _ hl hf := gen_mapB_OKT K l f hl hf hB
+  foldrB_ok K l z f _ _ _ _ _ _ _ _ _ _ _ _ hl hz hf := gen_foldrB_OKT K l z f hl hz hf (by omega)
+  op_ok _ _ _ _ _ _ h := False.elim h
+
 /-- Upgrade an `InlineTbl.OKT` proof to `ExtOKOnT t.Covers ... (inlineE t)` at `28 ≤ B`, given
-`findB` and `anyB` touched generators on `loopBase O` (discharging `mapB_ok` and `foldrB_ok` via
-`LoopAndListLoops.loopBase_extOKOnT_of_search`). -/
+`findB` and `anyB` touched generators on `loopBase O`. -/
 theorem inlineE_extOKOnT_of_search {S : Sig} {O : Ops S} {w B : Nat} {M : RAMMacros}
     {enc : (b : S.Base) → S.den b → List Bool} (t : InlineTbl O) (hB : 28 ≤ B)
-    (hFindB : ∀ {Γ : List (Ty S)} {t' : Ty S} (K : Nat) (l : Expr O Γ (.list t'))
-      (q : Expr O (t' :: Γ) .bool) (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat) (gq : Gen)
-      (lq rq : Nat) (Xq : Env (t' :: Γ) → Nat),
-      GenOKT w M enc B gl ll rl Xl l → GenOKT w M enc B gq lq rq Xq q →
-      GenOKT w M enc B ((loopBase O).findB K gl ll gq lq) ((loopBase O).findBLen K ll lq)
-        ((loopBase O).findBReq K rl rq)
-        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.findB K l q))
-    (hAnyB : ∀ {Γ : List (Ty S)} {t' : Ty S} (K : Nat) (l : Expr O Γ (.list t'))
-      (q : Expr O (t' :: Γ) .bool) (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat) (gq : Gen)
-      (lq rq : Nat) (Xq : Env (t' :: Γ) → Nat),
-      GenOKT w M enc B gl ll rl Xl l → GenOKT w M enc B gq lq rq Xq q →
-      GenOKT w M enc B ((loopBase O).anyB K gl ll gq lq) ((loopBase O).anyBLen K ll lq)
-        ((loopBase O).anyBReq K rl rq)
-        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.anyB K l q))
+    (hFindB : FindBOkT O w B M enc) (hAnyB : AnyBOkT O w B M enc)
     (ht : InlineTbl.OKT w enc B t) :
     ExtOKOnT t.Covers w M enc B (inlineE t) :=
   inlineE_extOKOnT_of_loopBase t (loopBase_extOKOnT_of_search hB hFindB hAnyB) ht
@@ -219,50 +266,14 @@ theorem compEMF_extOKOnT_opB (w B : Nat) (hw : 64 ≤ w) (M : RAMMacros)
   extOKOnT_mono_pred (compEMF_extOKOnT ℓ Pt w B hw M hLoop) (compMFOpB_covers ℓ Pt w hw)
 
 theorem compEMF_extOKOnT_of_search (w B : Nat) (hw : 64 ≤ w) (hB : 28 ≤ B) (M : RAMMacros)
-    (hFindB : ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (K : Nat)
-      (l : Expr (atomicPureOps ℓ Pt) Γ (.list t)) (q : Expr (atomicPureOps ℓ Pt) (t :: Γ) .bool)
-      (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat) (gq : Gen) (lq rq : Nat)
-      (Xq : Env (t :: Γ) → Nat),
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B gl ll rl Xl l →
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B gq lq rq Xq q →
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B ((loopBase (atomicPureOps ℓ Pt)).findB K gl ll gq lq)
-        ((loopBase (atomicPureOps ℓ Pt)).findBLen K ll lq)
-        ((loopBase (atomicPureOps ℓ Pt)).findBReq K rl rq)
-        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.findB K l q))
-    (hAnyB : ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (K : Nat)
-      (l : Expr (atomicPureOps ℓ Pt) Γ (.list t)) (q : Expr (atomicPureOps ℓ Pt) (t :: Γ) .bool)
-      (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat) (gq : Gen) (lq rq : Nat)
-      (Xq : Env (t :: Γ) → Nat),
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B gl ll rl Xl l →
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B gq lq rq Xq q →
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B ((loopBase (atomicPureOps ℓ Pt)).anyB K gl ll gq lq)
-        ((loopBase (atomicPureOps ℓ Pt)).anyBLen K ll lq)
-        ((loopBase (atomicPureOps ℓ Pt)).anyBReq K rl rq)
-        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.anyB K l q)) :
+    (hFindB : FindBOkT (atomicPureOps ℓ Pt) w B M (@sEnc (atomicSig ℓ Pt) _))
+    (hAnyB : AnyBOkT (atomicPureOps ℓ Pt) w B M (@sEnc (atomicSig ℓ Pt) _)) :
     ExtOKOnT (compMFTbl ℓ Pt w).Covers w M (@sEnc (atomicSig ℓ Pt) _) B (compEMF ℓ Pt w) :=
   compEMF_extOKOnT ℓ Pt w B hw M (loopBase_extOKOnT_of_search hB hFindB hAnyB)
 
 theorem compEMF_extOKOnT_opB_of_search (w B : Nat) (hw : 64 ≤ w) (hB : 28 ≤ B) (M : RAMMacros)
-    (hFindB : ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (K : Nat)
-      (l : Expr (atomicPureOps ℓ Pt) Γ (.list t)) (q : Expr (atomicPureOps ℓ Pt) (t :: Γ) .bool)
-      (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat) (gq : Gen) (lq rq : Nat)
-      (Xq : Env (t :: Γ) → Nat),
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B gl ll rl Xl l →
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B gq lq rq Xq q →
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B ((loopBase (atomicPureOps ℓ Pt)).findB K gl ll gq lq)
-        ((loopBase (atomicPureOps ℓ Pt)).findBLen K ll lq)
-        ((loopBase (atomicPureOps ℓ Pt)).findBReq K rl rq)
-        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.findB K l q))
-    (hAnyB : ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (K : Nat)
-      (l : Expr (atomicPureOps ℓ Pt) Γ (.list t)) (q : Expr (atomicPureOps ℓ Pt) (t :: Γ) .bool)
-      (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat) (gq : Gen) (lq rq : Nat)
-      (Xq : Env (t :: Γ) → Nat),
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B gl ll rl Xl l →
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B gq lq rq Xq q →
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B ((loopBase (atomicPureOps ℓ Pt)).anyB K gl ll gq lq)
-        ((loopBase (atomicPureOps ℓ Pt)).anyBLen K ll lq)
-        ((loopBase (atomicPureOps ℓ Pt)).anyBReq K rl rq)
-        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.anyB K l q)) :
+    (hFindB : FindBOkT (atomicPureOps ℓ Pt) w B M (@sEnc (atomicSig ℓ Pt) _))
+    (hAnyB : AnyBOkT (atomicPureOps ℓ Pt) w B M (@sEnc (atomicSig ℓ Pt) _)) :
     ExtOKOnT (fun o => compMFOpB o = true) w M (@sEnc (atomicSig ℓ Pt) _) B (compEMF ℓ Pt w) :=
   compEMF_extOKOnT_opB ℓ Pt w B hw M (loopBase_extOKOnT_of_search hB hFindB hAnyB)
 
@@ -319,26 +330,8 @@ theorem compFullEMF_extOKOnT (w B : Nat) (hw : 64 ≤ w) (M : RAMMacros)
 
 theorem compFullEMF_extOKOnT_cap_of_search (w B : Nat) (hw : 64 ≤ w) (hB : 28 ≤ B) (M : RAMMacros)
     (extraTbl : InlineTbl (atomicPureOps ℓ Pt))
-    (hFindB : ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (K : Nat)
-      (l : Expr (atomicPureOps ℓ Pt) Γ (.list t)) (q : Expr (atomicPureOps ℓ Pt) (t :: Γ) .bool)
-      (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat) (gq : Gen) (lq rq : Nat)
-      (Xq : Env (t :: Γ) → Nat),
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B gl ll rl Xl l →
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B gq lq rq Xq q →
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B ((loopBase (atomicPureOps ℓ Pt)).findB K gl ll gq lq)
-        ((loopBase (atomicPureOps ℓ Pt)).findBLen K ll lq)
-        ((loopBase (atomicPureOps ℓ Pt)).findBReq K rl rq)
-        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.findB K l q))
-    (hAnyB : ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (K : Nat)
-      (l : Expr (atomicPureOps ℓ Pt) Γ (.list t)) (q : Expr (atomicPureOps ℓ Pt) (t :: Γ) .bool)
-      (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat) (gq : Gen) (lq rq : Nat)
-      (Xq : Env (t :: Γ) → Nat),
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B gl ll rl Xl l →
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B gq lq rq Xq q →
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B ((loopBase (atomicPureOps ℓ Pt)).anyB K gl ll gq lq)
-        ((loopBase (atomicPureOps ℓ Pt)).anyBLen K ll lq)
-        ((loopBase (atomicPureOps ℓ Pt)).anyBReq K rl rq)
-        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.anyB K l q))
+    (hFindB : FindBOkT (atomicPureOps ℓ Pt) w B M (@sEnc (atomicSig ℓ Pt) _))
+    (hAnyB : AnyBOkT (atomicPureOps ℓ Pt) w B M (@sEnc (atomicSig ℓ Pt) _))
     (hextra : InlineTbl.OKT w (@sEnc (atomicSig ℓ Pt) _) B extraTbl)
     (hCov : ∀ o, compUncoveredOp o = true → extraTbl.Covers o) :
     ExtOKOnT (fun o => (atomicPureOps ℓ Pt).opSize o ≤ compOpSizeCap)
@@ -348,26 +341,8 @@ theorem compFullEMF_extOKOnT_cap_of_search (w B : Nat) (hw : 64 ≤ w) (hB : 28 
 
 theorem compFullEMF_extOKOnT_of_search (w B : Nat) (hw : 64 ≤ w) (hB : 28 ≤ B) (M : RAMMacros)
     (extraTbl : InlineTbl (atomicPureOps ℓ Pt))
-    (hFindB : ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (K : Nat)
-      (l : Expr (atomicPureOps ℓ Pt) Γ (.list t)) (q : Expr (atomicPureOps ℓ Pt) (t :: Γ) .bool)
-      (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat) (gq : Gen) (lq rq : Nat)
-      (Xq : Env (t :: Γ) → Nat),
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B gl ll rl Xl l →
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B gq lq rq Xq q →
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B ((loopBase (atomicPureOps ℓ Pt)).findB K gl ll gq lq)
-        ((loopBase (atomicPureOps ℓ Pt)).findBLen K ll lq)
-        ((loopBase (atomicPureOps ℓ Pt)).findBReq K rl rq)
-        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.findB K l q))
-    (hAnyB : ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (K : Nat)
-      (l : Expr (atomicPureOps ℓ Pt) Γ (.list t)) (q : Expr (atomicPureOps ℓ Pt) (t :: Γ) .bool)
-      (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat) (gq : Gen) (lq rq : Nat)
-      (Xq : Env (t :: Γ) → Nat),
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B gl ll rl Xl l →
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B gq lq rq Xq q →
-      GenOKT w M (@sEnc (atomicSig ℓ Pt) _) B ((loopBase (atomicPureOps ℓ Pt)).anyB K gl ll gq lq)
-        ((loopBase (atomicPureOps ℓ Pt)).anyBLen K ll lq)
-        ((loopBase (atomicPureOps ℓ Pt)).anyBReq K rl rq)
-        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.anyB K l q))
+    (hFindB : FindBOkT (atomicPureOps ℓ Pt) w B M (@sEnc (atomicSig ℓ Pt) _))
+    (hAnyB : AnyBOkT (atomicPureOps ℓ Pt) w B M (@sEnc (atomicSig ℓ Pt) _))
     (hextra : InlineTbl.OKT w (@sEnc (atomicSig ℓ Pt) _) B extraTbl)
     (hCov : ∀ o, compUncoveredOp o = true → extraTbl.Covers o) :
     ExtOKOnT (fun o => (atomicPureOps ℓ Pt).opSize o ≤ reductionSizeBudget)
@@ -427,46 +402,14 @@ theorem pqEMF_extOKOnT_opB (w B : Nat) (hw : 64 ≤ w) (M : RAMMacros)
   extOKOnT_mono_pred (pqEMF_extOKOnT w B hw M hLoop) (pqMFOpB_covers w hw)
 
 theorem pqEMF_extOKOnT_of_search (w B : Nat) (hw : 64 ≤ w) (hB : 28 ≤ B) (M : RAMMacros)
-    (hFindB : ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (K : Nat)
-      (l : Expr pqAtomicOps Γ (.list t)) (q : Expr pqAtomicOps (t :: Γ) .bool)
-      (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat) (gq : Gen) (lq rq : Nat)
-      (Xq : Env (t :: Γ) → Nat),
-      GenOKT w M (@sEnc pqAtomicSig _) B gl ll rl Xl l →
-      GenOKT w M (@sEnc pqAtomicSig _) B gq lq rq Xq q →
-      GenOKT w M (@sEnc pqAtomicSig _) B ((loopBase pqAtomicOps).findB K gl ll gq lq)
-        ((loopBase pqAtomicOps).findBLen K ll lq) ((loopBase pqAtomicOps).findBReq K rl rq)
-        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.findB K l q))
-    (hAnyB : ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (K : Nat)
-      (l : Expr pqAtomicOps Γ (.list t)) (q : Expr pqAtomicOps (t :: Γ) .bool)
-      (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat) (gq : Gen) (lq rq : Nat)
-      (Xq : Env (t :: Γ) → Nat),
-      GenOKT w M (@sEnc pqAtomicSig _) B gl ll rl Xl l →
-      GenOKT w M (@sEnc pqAtomicSig _) B gq lq rq Xq q →
-      GenOKT w M (@sEnc pqAtomicSig _) B ((loopBase pqAtomicOps).anyB K gl ll gq lq)
-        ((loopBase pqAtomicOps).anyBLen K ll lq) ((loopBase pqAtomicOps).anyBReq K rl rq)
-        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.anyB K l q)) :
+    (hFindB : FindBOkT pqAtomicOps w B M (@sEnc pqAtomicSig _))
+    (hAnyB : AnyBOkT pqAtomicOps w B M (@sEnc pqAtomicSig _)) :
     ExtOKOnT (pqMFTbl w).Covers w M (@sEnc pqAtomicSig _) B (pqEMF w) :=
   pqEMF_extOKOnT w B hw M (loopBase_extOKOnT_of_search hB hFindB hAnyB)
 
 theorem pqEMF_extOKOnT_opB_of_search (w B : Nat) (hw : 64 ≤ w) (hB : 28 ≤ B) (M : RAMMacros)
-    (hFindB : ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (K : Nat)
-      (l : Expr pqAtomicOps Γ (.list t)) (q : Expr pqAtomicOps (t :: Γ) .bool)
-      (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat) (gq : Gen) (lq rq : Nat)
-      (Xq : Env (t :: Γ) → Nat),
-      GenOKT w M (@sEnc pqAtomicSig _) B gl ll rl Xl l →
-      GenOKT w M (@sEnc pqAtomicSig _) B gq lq rq Xq q →
-      GenOKT w M (@sEnc pqAtomicSig _) B ((loopBase pqAtomicOps).findB K gl ll gq lq)
-        ((loopBase pqAtomicOps).findBLen K ll lq) ((loopBase pqAtomicOps).findBReq K rl rq)
-        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.findB K l q))
-    (hAnyB : ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (K : Nat)
-      (l : Expr pqAtomicOps Γ (.list t)) (q : Expr pqAtomicOps (t :: Γ) .bool)
-      (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat) (gq : Gen) (lq rq : Nat)
-      (Xq : Env (t :: Γ) → Nat),
-      GenOKT w M (@sEnc pqAtomicSig _) B gl ll rl Xl l →
-      GenOKT w M (@sEnc pqAtomicSig _) B gq lq rq Xq q →
-      GenOKT w M (@sEnc pqAtomicSig _) B ((loopBase pqAtomicOps).anyB K gl ll gq lq)
-        ((loopBase pqAtomicOps).anyBLen K ll lq) ((loopBase pqAtomicOps).anyBReq K rl rq)
-        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.anyB K l q)) :
+    (hFindB : FindBOkT pqAtomicOps w B M (@sEnc pqAtomicSig _))
+    (hAnyB : AnyBOkT pqAtomicOps w B M (@sEnc pqAtomicSig _)) :
     ExtOKOnT (fun o => pqMFOpB o = true) w M (@sEnc pqAtomicSig _) B (pqEMF w) :=
   pqEMF_extOKOnT_opB w B hw M (loopBase_extOKOnT_of_search hB hFindB hAnyB)
 
@@ -495,46 +438,14 @@ theorem pqAuthEMF_extOKOnT_opB (w B : Nat) (hw : 64 ≤ w) (M : RAMMacros)
   extOKOnT_mono_pred (pqAuthEMF_extOKOnT w B hw M hLoop) (pqAuthMFOpB_covers w hw)
 
 theorem pqAuthEMF_extOKOnT_of_search (w B : Nat) (hw : 64 ≤ w) (hB : 28 ≤ B) (M : RAMMacros)
-    (hFindB : ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (K : Nat)
-      (l : Expr pqAtomicOps Γ (.list t)) (q : Expr pqAtomicOps (t :: Γ) .bool)
-      (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat) (gq : Gen) (lq rq : Nat)
-      (Xq : Env (t :: Γ) → Nat),
-      GenOKT w M (@sEnc pqAtomicSig _) B gl ll rl Xl l →
-      GenOKT w M (@sEnc pqAtomicSig _) B gq lq rq Xq q →
-      GenOKT w M (@sEnc pqAtomicSig _) B ((loopBase pqAtomicOps).findB K gl ll gq lq)
-        ((loopBase pqAtomicOps).findBLen K ll lq) ((loopBase pqAtomicOps).findBReq K rl rq)
-        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.findB K l q))
-    (hAnyB : ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (K : Nat)
-      (l : Expr pqAtomicOps Γ (.list t)) (q : Expr pqAtomicOps (t :: Γ) .bool)
-      (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat) (gq : Gen) (lq rq : Nat)
-      (Xq : Env (t :: Γ) → Nat),
-      GenOKT w M (@sEnc pqAtomicSig _) B gl ll rl Xl l →
-      GenOKT w M (@sEnc pqAtomicSig _) B gq lq rq Xq q →
-      GenOKT w M (@sEnc pqAtomicSig _) B ((loopBase pqAtomicOps).anyB K gl ll gq lq)
-        ((loopBase pqAtomicOps).anyBLen K ll lq) ((loopBase pqAtomicOps).anyBReq K rl rq)
-        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.anyB K l q)) :
+    (hFindB : FindBOkT pqAtomicOps w B M (@sEnc pqAtomicSig _))
+    (hAnyB : AnyBOkT pqAtomicOps w B M (@sEnc pqAtomicSig _)) :
     ExtOKOnT (pqAuthMFTbl w).Covers w M (@sEnc pqAtomicSig _) B (pqAuthEMF w) :=
   pqAuthEMF_extOKOnT w B hw M (loopBase_extOKOnT_of_search hB hFindB hAnyB)
 
 theorem pqAuthEMF_extOKOnT_opB_of_search (w B : Nat) (hw : 64 ≤ w) (hB : 28 ≤ B) (M : RAMMacros)
-    (hFindB : ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (K : Nat)
-      (l : Expr pqAtomicOps Γ (.list t)) (q : Expr pqAtomicOps (t :: Γ) .bool)
-      (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat) (gq : Gen) (lq rq : Nat)
-      (Xq : Env (t :: Γ) → Nat),
-      GenOKT w M (@sEnc pqAtomicSig _) B gl ll rl Xl l →
-      GenOKT w M (@sEnc pqAtomicSig _) B gq lq rq Xq q →
-      GenOKT w M (@sEnc pqAtomicSig _) B ((loopBase pqAtomicOps).findB K gl ll gq lq)
-        ((loopBase pqAtomicOps).findBLen K ll lq) ((loopBase pqAtomicOps).findBReq K rl rq)
-        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.findB K l q))
-    (hAnyB : ∀ {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig} (K : Nat)
-      (l : Expr pqAtomicOps Γ (.list t)) (q : Expr pqAtomicOps (t :: Γ) .bool)
-      (gl : Gen) (ll rl : Nat) (Xl : Env Γ → Nat) (gq : Gen) (lq rq : Nat)
-      (Xq : Env (t :: Γ) → Nat),
-      GenOKT w M (@sEnc pqAtomicSig _) B gl ll rl Xl l →
-      GenOKT w M (@sEnc pqAtomicSig _) B gq lq rq Xq q →
-      GenOKT w M (@sEnc pqAtomicSig _) B ((loopBase pqAtomicOps).anyB K gl ll gq lq)
-        ((loopBase pqAtomicOps).anyBLen K ll lq) ((loopBase pqAtomicOps).anyBReq K rl rq)
-        (fun ρ => Xl ρ + loopX K (l.eval ρ) (fun x => Xq (.cons x ρ))) (Expr.anyB K l q)) :
+    (hFindB : FindBOkT pqAtomicOps w B M (@sEnc pqAtomicSig _))
+    (hAnyB : AnyBOkT pqAtomicOps w B M (@sEnc pqAtomicSig _)) :
     ExtOKOnT (fun o => pqAuthMFOpB o = true) w M (@sEnc pqAtomicSig _) B (pqAuthEMF w) :=
   pqAuthEMF_extOKOnT_opB w B hw M (loopBase_extOKOnT_of_search hB hFindB hAnyB)
 

@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import ProofLib
+public import LibsignalBinary.Proofs.Cli.AutoCliEngine -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Cli.SpqrSendOwn -- proof-setup: allow-public-import
 
@@ -29,12 +30,12 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendReloc
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Entails Dfrac Reaches ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToUninit emp
   ptsTo_append ptsTo_nil sepConj_mono sepExists_intro sepExists_elim
   pure_sepConj_elim_left pure_sepConj_intro_left
 )
-open Carbon.Pure (leBytes64_word64OfBytesLE leBytes128_word128OfBytesLE)
+open AtomSep.Pure (leBytes64_word64OfBytesLE leBytes128_word128OfBytesLE)
 open CryptoVerification.LibsignalSpqrV1 (
   GF16 Pt Poly Point SortedSetPt PolyEncoder PolyDecoder Authenticator
   Chunk ChainParamsPB ChainPB VersionNegotiationPB Chain EpochSecret
@@ -51,177 +52,50 @@ open LibsignalBinary.Proofs.Cli.SpqrSendDefs (
 )
 
 private theorem pure_intro_left {φ : Prop} {P : SepProp} (hφ : φ) : P ⊢ ⌜φ⌝ ∗ P :=
-  pure_sepConj_intro_left hφ Entails.rfl
-/-! ## 1. `Relocatable` Combinator & Structural Closure Laws -/
-/-- `Relocatable sz P` witnesses that at any valid `ptr` (`ptr.toNat + sz ≤ 2 ^ 64`), `P ptr`
-decomposes into a flat `sz`-byte stack slice `ptsTo ptr .full bs` plus pointer-independent heap
-ownership `H` that reconstructs `P dst` at any `dst` (`dst.toNat + sz ≤ 2 ^ 64`). -/
-@[expose] def Relocatable (sz : Nat) (P : BitVec 64 → SepProp) : Prop :=
-  ∀ ptr : BitVec 64, ptr.toNat + sz ≤ 2 ^ 64 →
-    P ptr ⊢
-      ∃ₛ (bs : List (BitVec 8)) (H : SepProp),
-        ⌜bs.length = sz ∧
-          (∀ dst : BitVec 64, dst.toNat + sz ≤ 2 ^ 64 → (ptsTo dst .full bs ∗ H) ⊢ P dst)⌝ ∗
-        ptsTo ptr .full bs ∗ H
+  AutoCliEngine.pure_intro_left hφ
+/-! ## 1. `Relocatable` Combinator & Structural Closure Laws (re-exported from `AutoCliEngine`) -/
+abbrev Relocatable := AutoCliEngine.Relocatable
 theorem add_ofNat_bound {ptr : BitVec 64} {n1 n2 : Nat}
     (hbnd : ptr.toNat + (n1 + n2) ≤ 2 ^ 64) :
-    (ptr + BitVec.ofNat 64 n1).toNat + n2 ≤ 2 ^ 64 := by
-  by_cases hn2 : n2 = 0
-  · subst hn2
-    have hlt := (ptr + BitVec.ofNat 64 n1).isLt
-    omega
-  · have hn1_lt : n1 < 2 ^ 64 := by omega
-    have hsum_lt : ptr.toNat + n1 < 2 ^ 64 := by omega
-    have hmod1 : (BitVec.ofNat 64 n1).toNat = n1 := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn1_lt]
-    have hadd : (ptr + BitVec.ofNat 64 n1).toNat = ptr.toNat + n1 := by
-      rw [BitVec.toNat_add, hmod1, Nat.mod_eq_of_lt hsum_lt]
-    omega
-theorem relocatable_emp : Relocatable 0 (fun _ => emp) := by
-  intro ptr _
-  apply Entails.trans _ (sepExists_intro _ [])
-  apply Entails.trans _ (sepExists_intro _ emp)
-  have hrec : ∀ dst : BitVec 64, dst.toNat + 0 ≤ 2 ^ 64 → (ptsTo dst .full [] ∗ emp) ⊢ emp := by
-    intro _ _; rw [ptsTo_nil]; sep_cancel
-  refine Entails.trans ?_ (pure_intro_left ⟨rfl, hrec⟩)
-  rw [ptsTo_nil]; sep_cancel
+    (ptr + BitVec.ofNat 64 n1).toNat + n2 ≤ 2 ^ 64 :=
+  Common.AtomSepHoareBase.add_ofNat_bound hbnd
+theorem relocatable_emp : Relocatable 0 (fun _ => emp) := AutoCliEngine.relocatable_emp
 theorem relocatable_ptsTo {sz : Nat} (bs : List (BitVec 8)) (hlen : bs.length = sz) :
-    Relocatable sz (fun p => ptsTo p .full bs) := by
-  intro ptr _
-  apply Entails.trans _ (sepExists_intro _ bs)
-  apply Entails.trans _ (sepExists_intro _ emp)
-  have hrec : ∀ dst : BitVec 64, dst.toNat + sz ≤ 2 ^ 64 →
-      (ptsTo dst .full bs ∗ emp) ⊢ ptsTo dst .full bs := by
-    intro _ _; sep_cancel
-  refine Entails.trans ?_ (pure_intro_left ⟨hlen, hrec⟩)
-  sep_cancel
+    Relocatable sz (fun p => ptsTo p .full bs) := AutoCliEngine.relocatable_ptsTo bs hlen
 theorem relocatable_ptsToU8 (v : BitVec 8) : Relocatable 1 (fun p => ptsToU8 p .full v) :=
-  relocatable_ptsTo [v] rfl
+  AutoCliEngine.relocatable_ptsToU8 v
 theorem relocatable_ptsToU16 (v : BitVec 16) : Relocatable 2 (fun p => ptsToU16 p .full v) :=
-  relocatable_ptsTo (leBytes16 v) rfl
+  AutoCliEngine.relocatable_ptsToU16 v
 theorem relocatable_ptsToU32 (v : BitVec 32) : Relocatable 4 (fun p => ptsToU32 p .full v) :=
-  relocatable_ptsTo (leBytes32 v) rfl
+  AutoCliEngine.relocatable_ptsToU32 v
 theorem relocatable_ptsToU64 (v : BitVec 64) : Relocatable 8 (fun p => ptsToU64 p .full v) :=
-  relocatable_ptsTo (leBytes64 v) rfl
+  AutoCliEngine.relocatable_ptsToU64 v
 theorem Relocatable.congr {sz : Nat} {P Q : BitVec 64 → SepProp}
-    (hPQ : ∀ p, p.toNat + sz ≤ 2 ^ 64 → (P p ⊢ Q p) ∧ (Q p ⊢ P p))
-    (hP : Relocatable sz P) :
-    Relocatable sz Q := by
-  intro ptr hptr
-  refine Entails.trans (hPQ ptr hptr).2 (Entails.trans (hP ptr hptr) ?_)
-  apply sepExists_elim; intro bs
-  apply sepExists_elim; intro H
-  apply pure_sepConj_elim_left; rintro ⟨hlen, hrec⟩
-  apply Entails.trans _ (sepExists_intro _ bs)
-  apply Entails.trans _ (sepExists_intro _ H)
-  exact pure_intro_left ⟨hlen, fun dst hdst => Entails.trans (hrec dst hdst) (hPQ dst hdst).1⟩
+    (hPQ : ∀ p, p.toNat + sz ≤ 2 ^ 64 → (P p ⊢ Q p) ∧ (Q p ⊢ P p)) (hP : Relocatable sz P) :
+    Relocatable sz Q := AutoCliEngine.Relocatable.congr hPQ hP
 theorem Relocatable.frame_const {sz : Nat} {P : BitVec 64 → SepProp} (R : SepProp)
-    (hP : Relocatable sz P) :
-    Relocatable sz (fun p => P p ∗ R) := by
-  intro ptr hptr
-  refine Entails.trans (sepConj_mono (hP ptr hptr) Entails.rfl) ?_
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bs
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro H
-  let φ := bs.length = sz ∧
-    ∀ dst : BitVec 64, dst.toNat + sz ≤ 2 ^ 64 → (ptsTo dst .full bs ∗ H) ⊢ P dst
-  refine Entails.trans (by sep_perm :
-    ((⌜φ⌝ ∗ ptsTo ptr .full bs ∗ H) ∗ R) ⊢ ⌜φ⌝ ∗ (ptsTo ptr .full bs ∗ (H ∗ R))) ?_
-  apply pure_sepConj_elim_left; rintro ⟨hlen, hrec⟩
-  apply Entails.trans _ (sepExists_intro _ bs)
-  apply Entails.trans _ (sepExists_intro _ (H ∗ R))
-  refine pure_intro_left ⟨hlen, fun dst hdst => ?_⟩
-  refine Entails.trans (by sep_perm : (ptsTo dst .full bs ∗ (H ∗ R)) ⊢ (ptsTo dst .full bs ∗ H) ∗ R) ?_
-  exact sepConj_mono (hrec dst hdst) Entails.rfl
+    (hP : Relocatable sz P) : Relocatable sz (fun p => P p ∗ R) :=
+  AutoCliEngine.Relocatable.frame_const R hP
 theorem Relocatable.pure_left {sz : Nat} {P : BitVec 64 → SepProp} (φ : Prop)
-    (hP : φ → Relocatable sz P) :
-    Relocatable sz (fun p => ⌜φ⌝ ∗ P p) := by
-  intro ptr hptr
-  apply pure_sepConj_elim_left; intro hφ
-  refine Entails.trans (hP hφ ptr hptr) ?_
-  apply sepExists_elim; intro bs
-  apply sepExists_elim; intro H
-  apply pure_sepConj_elim_left; rintro ⟨hlen, hrec⟩
-  apply Entails.trans _ (sepExists_intro _ bs)
-  apply Entails.trans _ (sepExists_intro _ H)
-  exact pure_intro_left ⟨hlen, fun dst hdst => Entails.trans (hrec dst hdst) (pure_intro_left hφ)⟩
-theorem Relocatable.bound_left {sz : Nat} {P : BitVec 64 → SepProp}
-    (hP : Relocatable sz P) :
-    Relocatable sz (fun p => ⌜p.toNat + sz ≤ 2 ^ 64⌝ ∗ P p) := by
-  intro ptr hptr
-  apply pure_sepConj_elim_left; intro _
-  refine Entails.trans (hP ptr hptr) ?_
-  apply sepExists_elim; intro bs
-  apply sepExists_elim; intro H
-  apply pure_sepConj_elim_left; rintro ⟨hlen, hrec⟩
-  apply Entails.trans _ (sepExists_intro _ bs)
-  apply Entails.trans _ (sepExists_intro _ H)
-  exact pure_intro_left ⟨hlen, fun dst hdst => Entails.trans (hrec dst hdst) (pure_intro_left hdst)⟩
+    (hP : φ → Relocatable sz P) : Relocatable sz (fun p => ⌜φ⌝ ∗ P p) :=
+  AutoCliEngine.Relocatable.pure_left φ hP
+theorem Relocatable.bound_left {sz : Nat} {P : BitVec 64 → SepProp} (hP : Relocatable sz P) :
+    Relocatable sz (fun p => ⌜p.toNat + sz ≤ 2 ^ 64⌝ ∗ P p) :=
+  AutoCliEngine.Relocatable.bound_left hP
 theorem Relocatable.sepExists {α : Type} {sz : Nat} {P : α → BitVec 64 → SepProp}
-    (hP : ∀ x, Relocatable sz (P x)) :
-    Relocatable sz (fun p => ∃ₛ x : α, P x p) := by
-  intro ptr hptr
-  apply sepExists_elim; intro x
-  refine Entails.trans (hP x ptr hptr) ?_
-  apply sepExists_elim; intro bs
-  apply sepExists_elim; intro H
-  apply pure_sepConj_elim_left; rintro ⟨hlen, hrec⟩
-  apply Entails.trans _ (sepExists_intro _ bs)
-  apply Entails.trans _ (sepExists_intro _ H)
-  exact pure_intro_left ⟨hlen, fun dst hdst =>
-    Entails.trans (hrec dst hdst) (sepExists_intro (fun y => P y dst) x)⟩
+    (hP : ∀ x, Relocatable sz (P x)) : Relocatable sz (fun p => ∃ₛ x : α, P x p) :=
+  AutoCliEngine.Relocatable.sepExists hP
 theorem Relocatable.seq {n1 n2 : Nat} {P1 P2 : BitVec 64 → SepProp}
     (h1 : Relocatable n1 P1) (h2 : Relocatable n2 P2) :
-    Relocatable (n1 + n2) (fun p => P1 p ∗ P2 (p + BitVec.ofNat 64 n1)) := by
-  intro ptr hptr
-  have hp1 : ptr.toNat + n1 ≤ 2 ^ 64 := by omega
-  have hp2 : (ptr + BitVec.ofNat 64 n1).toNat + n2 ≤ 2 ^ 64 := add_ofNat_bound hptr
-  refine Entails.trans (sepConj_mono (h1 ptr hp1) (h2 (ptr + BitVec.ofNat 64 n1) hp2)) ?_
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bs1
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro H1
-  rw [Carbon.sepConj_comm]
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bs2
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro H2
-  let φ1 := bs1.length = n1 ∧
-    ∀ dst : BitVec 64, dst.toNat + n1 ≤ 2 ^ 64 → (ptsTo dst .full bs1 ∗ H1) ⊢ P1 dst
-  let φ2 := bs2.length = n2 ∧
-    ∀ dst : BitVec 64, dst.toNat + n2 ≤ 2 ^ 64 → (ptsTo dst .full bs2 ∗ H2) ⊢ P2 dst
-  refine Entails.trans (by sep_perm :
-    ((⌜φ2⌝ ∗ ptsTo (ptr + BitVec.ofNat 64 n1) .full bs2 ∗ H2) ∗
-      (⌜φ1⌝ ∗ ptsTo ptr .full bs1 ∗ H1)) ⊢
-    ⌜φ1⌝ ∗ ⌜φ2⌝ ∗
-      ((ptsTo ptr .full bs1 ∗ ptsTo (ptr + BitVec.ofNat 64 n1) .full bs2) ∗ (H1 ∗ H2))) ?_
-  apply pure_sepConj_elim_left; rintro ⟨hlen1, hrec1⟩
-  apply pure_sepConj_elim_left; rintro ⟨hlen2, hrec2⟩
-  have htot : bs1.length + bs2.length ≤ 2 ^ 64 := by omega
-  have happ_ptr :
-      (ptsTo ptr .full bs1 ∗ ptsTo (ptr + BitVec.ofNat 64 n1) .full bs2) =
-        ptsTo ptr .full (bs1 ++ bs2) := by
-    rw [ptsTo_append htot, hlen1]
-  rw [happ_ptr]
-  apply Entails.trans _ (sepExists_intro _ (bs1 ++ bs2))
-  apply Entails.trans _ (sepExists_intro _ (H1 ∗ H2))
-  refine pure_intro_left ⟨by simp [hlen1, hlen2], fun dst hdst => ?_⟩
-  have happ_dst :
-      ptsTo dst .full (bs1 ++ bs2) =
-        (ptsTo dst .full bs1 ∗ ptsTo (dst + BitVec.ofNat 64 n1) .full bs2) := by
-    rw [ptsTo_append htot, hlen1]
-  rw [happ_dst]
-  refine Entails.trans
-    (by sep_perm : _ ⊢ (ptsTo dst .full bs1 ∗ H1) ∗ (ptsTo (dst + BitVec.ofNat 64 n1) .full bs2 ∗ H2))
-    (sepConj_mono (hrec1 dst (by omega)) (hrec2 (dst + BitVec.ofNat 64 n1) (add_ofNat_bound hdst)))
+    Relocatable (n1 + n2) (fun p => P1 p ∗ P2 (p + BitVec.ofNat 64 n1)) :=
+  AutoCliEngine.Relocatable.seq h1 h2
 theorem relocatable_pad (n : Nat) :
     Relocatable n (fun p => ∃ₛ pad : List (BitVec 8), ⌜pad.length = n⌝ ∗ ptsTo p .full pad) :=
-  Relocatable.sepExists fun pad => Relocatable.pure_left _ fun hlen => relocatable_ptsTo pad hlen
+  AutoCliEngine.relocatable_pad n
 theorem relocatable_vecHdr24 (w0 w1 w2 : BitVec 64) :
     Relocatable 24 (fun p =>
-      ptsToU64 p .full w0 ∗ ptsToU64 (p + 8#64) .full w1 ∗ ptsToU64 (p + 16#64) .full w2) := by
-  have h16 := Relocatable.seq (relocatable_ptsToU64 w0) (relocatable_ptsToU64 w1)
-  have h24 := Relocatable.seq h16 (relocatable_ptsToU64 w2)
-  refine Relocatable.congr (fun p _ => ⟨?_, ?_⟩) h24
-  · change ((ptsToU64 p .full w0 ∗ ptsToU64 (p + 8#64) .full w1) ∗ ptsToU64 (p + 16#64) .full w2) ⊢ _
-    sep_perm
-  · change _ ⊢ ((ptsToU64 p .full w0 ∗ ptsToU64 (p + 8#64) .full w1) ∗ ptsToU64 (p + 16#64) .full w2)
-    sep_perm
+      ptsToU64 p .full w0 ∗ ptsToU64 (p + 8#64) .full w1 ∗ ptsToU64 (p + 16#64) .full w2) :=
+  AutoCliEngine.relocatable_vecHdr24 w0 w1 w2
 /-! ## 2. Core SPQR Representation `Relocatable` Instances -/
 theorem relocatable_spqrFlatVecOwn (block : BitVec 64 → Nat → SepProp)
     (elemSize elemAlign : Nat) (elemBytes : List (BitVec 8)) :
@@ -743,43 +617,29 @@ theorem relocatable_chainOwn (block : BitVec 64 → Nat → SepProp) (ch : Chain
     apply Entails.trans _ (sepExists_intro _ pad)
     exact Entails.trans (pure_intro_left hp) (pure_intro_left hb)
 
-/-! ## 4. 16-Byte NEON & 8-Byte Word Splitting Helpers -/
+/-! ## 4. 16-Byte NEON & 8-Byte Word Splitting Helpers (re-exported from `AutoCliEngine`) -/
 
 theorem bytes_split_16 {bs : List (BitVec 8)} (h16 : 16 ≤ bs.length) :
-    bs = leBytes128 (word128OfBytesLE bs 0) ++ bs.drop 16 := by
-  rw [leBytes128_word128OfBytesLE (by omega), List.drop_zero, List.take_append_drop]
+    bs = leBytes128 (word128OfBytesLE bs 0) ++ bs.drop 16 := AutoCliEngine.bytes_split_16 h16
 
 theorem bytes_eq_leBytes64 {bs : List (BitVec 8)} (h8 : bs.length = 8) :
-    bs = leBytes64 (word64OfBytesLE bs 0) := by
-  have htake : bs.take 8 = bs := List.take_of_length_le (by omega)
-  rw [leBytes64_word64OfBytesLE (by omega), List.drop_zero, htake]
+    bs = leBytes64 (word64OfBytesLE bs 0) := (AutoCliEngine.leBytes64_word64_exact h8).symm
 
 theorem ptsTo_split_16 (addr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
     (h16 : 16 ≤ bs.length) (hbnd : bs.length ≤ 2 ^ 64) :
     ptsTo addr dq bs =
       (ptsTo addr dq (leBytes128 (word128OfBytesLE bs 0)) ∗
-        ptsTo (addr + 16#64) dq (bs.drop 16)) := by
-  conv_lhs => rw [bytes_split_16 h16]
-  have hlen : (leBytes128 (word128OfBytesLE bs 0)).length + (bs.drop 16).length ≤ 2 ^ 64 := by
-    simp only [Carbon.Pure.leBytes128_length, List.length_drop]; omega
-  rw [ptsTo_append hlen]; rfl
+        ptsTo (addr + 16#64) dq (bs.drop 16)) := AutoCliEngine.ptsTo_split_16 addr dq bs h16 hbnd
 
 theorem ptsTo_split_8 (addr : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
     (h8 : 8 ≤ bs.length) (hbnd : bs.length ≤ 2 ^ 64) :
     ptsTo addr dq bs =
       (ptsTo addr dq (leBytes64 (word64OfBytesLE bs 0)) ∗
-        ptsTo (addr + 8#64) dq (bs.drop 8)) := by
-  have hsplit : bs = leBytes64 (word64OfBytesLE bs 0) ++ bs.drop 8 := by
-    rw [leBytes64_word64OfBytesLE (by omega), List.drop_zero, List.take_append_drop]
-  conv_lhs => rw [hsplit]
-  have hlen : (leBytes64 (word64OfBytesLE bs 0)).length + (bs.drop 8).length ≤ 2 ^ 64 := by
-    simp only [Carbon.Pure.leBytes64_length, List.length_drop]; omega
-  rw [ptsTo_append hlen]; rfl
+        ptsTo (addr + 8#64) dq (bs.drop 8)) := AutoCliEngine.ptsTo_split_8 addr dq bs h8 hbnd
 
 theorem ptsToUninit_split2 (base : BitVec 64) (n1 n2 : Nat) (h64 : n1 + n2 ≤ 2 ^ 64) :
     ptsToUninit base (n1 + n2) =
-      (ptsToUninit base n1 ∗ ptsToUninit (base + BitVec.ofNat 64 n1) n2) := by
-  simpa using Carbon.ptsToUninit_split_three (base := base) (totalLen := n1 + n2)
-    (off := 0) (width := n1) (by omega) h64
+      (ptsToUninit base n1 ∗ ptsToUninit (base + BitVec.ofNat 64 n1) n2) :=
+  AtomSep.ptsToUninit_add h64
 
 end LibsignalBinary.Proofs.Cli.SpqrSendReloc

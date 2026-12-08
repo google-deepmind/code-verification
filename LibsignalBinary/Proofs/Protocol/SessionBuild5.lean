@@ -41,14 +41,14 @@ namespace LibsignalBinary.Proofs.Protocol.SessionBuild5
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs AbiCallOk Reaches
   CalleeSavedPreserved StackBelow CodeAtomLoaded RODataAtomLoaded
   regsOwn ptsTo ptsToU32 ptsToU64 ptsToUninit
   ptsTo_append ptsToUninit_add
   sepExists_intro emp_sepConj
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open CryptoGames.HMAC (keyToBytes32)
@@ -59,7 +59,7 @@ open LibsignalBinary.Proofs.Runtime.AllocShims (
 )
 open LibsignalBinary.Proofs.Protocol.Placement (
   ProtocolPlacementCore
-  ProtocolAllocDropCtx ProtocolCoreCtx ProtocolSessionCtx
+  ProtocolAllocDropCtx ProtocolCoreCtx ProtocolSessionCoreCtx
   ro_alias_cst16_off1c0
 )
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
@@ -211,7 +211,7 @@ theorem session_state_with_sender_chain_atom_ok {onExit : ProcessOutcome → Pro
     (sd : ProtoSessionData) (ourKp : KeyPair) (ck : ChainKey)
     (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
     (hpl : ProtocolPlacementCore pl) (rt : RuntimeSatisfiesModule pl)
-    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
     (hdrop : ctx ⊢ ProtocolAllocDropCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (hpn : sessionStateWithSenderChainPhysNeed ≤ physNeed := by omega)
@@ -221,13 +221,13 @@ theorem session_state_with_sender_chain_atom_ok {onExit : ProcessOutcome → Pro
       (sessionStateWithSenderChainSpec m.Heap m.Block sretPtr selfPtr ourKpPtr ckPtr
         dqKp dqCk sd ourKp ck physAvail slotsAvail physNeed slotsNeed stackNeed) := by
   have hcode : ctx ⊢ CodeAtomLoaded sessionWithSenderChainAtom pl :=
-    Entails.trans hsess (by unfold ProtocolSessionCtx; sep_cancel)
+    Entails.trans hsess (by unfold ProtocolSessionCoreCtx; sep_cancel)
   have hro170 : ctx ⊢ RODataAtomLoaded cst16_off170Atom pl :=
-    Entails.trans hsess (by unfold ProtocolSessionCtx; sep_cancel)
+    Entails.trans hsess (by unfold ProtocolSessionCoreCtx; sep_cancel)
   have hro1c0 : ctx ⊢ RODataAtomLoaded cst16_off1c0Atom pl :=
     Entails.trans hro170 (ro_alias_cst16_off1c0 hpl)
   have hcst1c0 : ctx ⊢ ptsTo (pl.atomAddr cst16_off1c0AtomId) .discarded cst16_off1c0Atom.bytes :=
-    Entails.trans hro1c0 (Carbon.ObjLink.roDataAtomLoaded_noRelocs (by decide) (by decide))
+    Entails.trans hro1c0 (AtomSep.ObjLink.roDataAtomLoaded_noRelocs (by decide) (by decide))
   have hv34 := hpl.no_veneers sessionWithSenderChainAtom.id 0x34
   have hv40 := hpl.no_veneers sessionWithSenderChainAtom.id 0x40
   have hv58 := hpl.no_veneers sessionWithSenderChainAtom.id 0x58
@@ -394,7 +394,7 @@ theorem session_state_with_sender_chain_atom_ok {onExit : ProcessOutcome → Pro
           have hfree_le : m.freeStackNeed ≤ Nat.max m.mallocStackNeed m.freeStackNeed :=
             Nat.le_max_right _ _
           have h48 : 48 + m.freeStackNeed ≤ reqStack - 128 := by omega
-          rw [Carbon.stackBelow_split_bottom (sp := rb.sp - 128#64) h48]
+          rw [AtomSep.stackBelow_split_bottom (sp := rb.sp - 128#64) h48]
           refine reaches_extract_pure (φ := reqStack - 128 ≤ (rb.sp - 128#64).toNat)
             (by sep_frame; exact Entails.rfl) fun hsp_rem => ?_
           have hsb_back :
@@ -402,7 +402,7 @@ theorem session_state_with_sender_chain_atom_ok {onExit : ProcessOutcome → Pro
                 ptsToUninit (rb.sp - 128#64 - BitVec.ofNat 64 (reqStack - 128))
                   (reqStack - 128 - (48 + m.freeStackNeed))) ⊢
               StackBelow (rb.sp - 128#64) (reqStack - 128) := by
-            rw [Carbon.stackBelow_split_bottom (sp := rb.sp - 128#64) h48]
+            rw [AtomSep.stackBelow_split_bottom (sp := rb.sp - 128#64) h48]
             sep_cancel
           have hdrop_sc := with_sender_drop_old_sc m pa5 sa5 hpl hcode hdrop hrt hm
             (rb.sp - 128#64) rb.x0 rbPreDrop hsp_al sd.senderChain rfl rfl
@@ -454,9 +454,9 @@ theorem session_state_with_sender_chain_atom_ok {onExit : ProcessOutcome → Pro
             simp only [BitVec.add_assoc, BitVec.reduceAdd]
           rw [hsplit_sc104]
           sym_steps to 0x1bc
-          apply Carbon.Reaches.with_ctx_ptsTo_discarded hcst1c0
+          apply AtomSep.Reaches.with_ctx_ptsTo_discarded hcst1c0
           sym_step
-          apply Carbon.Reaches.drop_discarded_after_regs
+          apply AtomSep.Reaches.drop_discarded_after_regs
           sym_steps to 0x1f0
           refine reaches_mat_uninit (rb.x0 + 0xf4#64) 4 (by sep_frame; exact Entails.rfl)
             fun padCk hpadCk => ?_
@@ -524,7 +524,7 @@ theorem session_state_with_sender_chain_sym_ok {onExit : ProcessOutcome → Prop
     (sd : ProtoSessionData) (ourKp : KeyPair) (ck : ChainKey)
     (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
     (hpl : ProtocolPlacementCore pl) (rt : RuntimeSatisfiesModule pl)
-    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
     (hdrop : ctx ⊢ ProtocolAllocDropCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (hpn : sessionStateWithSenderChainPhysNeed ≤ physNeed := by omega)

@@ -51,11 +51,11 @@ namespace LibsignalBinary.Proofs.Spqr.PolyNextChunkPure
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   ptsToU8 ptsToUninit sepConj_assoc sepConj_mono_left sepConj_mono_right
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open CryptoVerification.LibsignalSpqrV1 (
@@ -591,26 +591,6 @@ theorem d11To15_of_cs {rb rb' : MachineRegs} (h : CalleeSavedPreserved rb rb') :
     (ptsToU8 lseAddr dqLse lseFlag ∗ SpqrOnceStorageInv pl ∗ hwcapInv ∗
      m.Heap (physAvail - nextChunkPhysCost enc) (slotsAvail - nextChunkSlotsCost enc))
 
-@[simp]
-theorem polyEncoderNextChunkSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (selfPtr sretPtr : BitVec 64) (enc : PolyEncoder)
-    (physAvail slotsAvail allocSN deallocSN reallocSN : Nat)
-    (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (hwcapStackNeed : Nat) (hwcapInv : SepProp) :
-    (polyEncoderNextChunkSpec m selfPtr sretPtr enc
-      physAvail slotsAvail allocSN deallocSN reallocSN
-      lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp]
-theorem polyEncoderNextChunkSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (selfPtr sretPtr : BitVec 64) (enc : PolyEncoder)
-    (physAvail slotsAvail allocSN deallocSN reallocSN : Nat)
-    (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (hwcapStackNeed : Nat) (hwcapInv : SepProp) :
-    (polyEncoderNextChunkSpec m selfPtr sretPtr enc
-      physAvail slotsAvail allocSN deallocSN reallocSN
-      lseAddr dqLse lseFlag hwcapStackNeed hwcapInv).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames polyEncoderNextChunkSpec
 
 end LibsignalBinary.Proofs.Spqr.PolyNextChunkPure

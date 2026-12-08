@@ -44,21 +44,21 @@ namespace LibsignalBinary.Proofs.Protocol.SessionRecord1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk
   emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit CodeAtomLoaded
   emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_right
   sepExists_intro sepExists_mono sepImp_intro sepImp_mp
   pure_sepConj_elim_left ptsTo_nil
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost
 )
 open CryptoVerification.LibsignalProtoCodec (WireType mergeBytes)
 open LibsignalBinary.Proofs.Runtime.Defs (rawVecGrowOne24Cap)
-open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPlacementCore ProtocolSessionCtx)
+open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPlacementCore ProtocolSessionCoreCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
   vecNoneNicheWord
   RustVecU8Own RustVecU8SliceOwn RustVecVecU8Own
@@ -441,21 +441,7 @@ first, then archives `curr`. -/
         ProstDecodeErrLeOwn m.Block 3 rb'.x0 ∗
         m.Heap pa sa
 
-@[simp] theorem sessionStructureMergeFieldSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (depth tag : Nat) (wt : WireType)
-    (selfPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (sd : ProtoSessionData) (bs : List (BitVec 8)) (pa sa : Nat) :
-    (sessionStructureMergeFieldSpec m depth tag wt selfPtr bufPtrPtr slicePtr dataPtr
-      dq sd bs pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeSessionStructureField depth sd tag wt bs <;> rfl⟩
-
-@[simp] theorem sessionStructureMergeFieldSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (depth tag : Nat) (wt : WireType)
-    (selfPtr bufPtrPtr slicePtr dataPtr : BitVec 64)
-    (dq : Dfrac) (sd : ProtoSessionData) (bs : List (BitVec 8)) (pa sa : Nat) :
-    (sessionStructureMergeFieldSpec m depth tag wt selfPtr bufPtrPtr slicePtr dataPtr
-      dq sd bs pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeSessionStructureField depth sd tag wt bs <;> rfl⟩
+#derive_abi_frames sessionStructureMergeFieldSpec
 
 /-- `AbiSpec` for `P030` `SessionStructure::encode_raw::<Vec<u8>>` (`0x2625dc`), appending
 `encodeSessionStructure sd` into pre-reserved `VecU8CapOwn vecPtr bufPtr cap bs`. -/
@@ -473,17 +459,7 @@ first, then archives `curr`. -/
     SessionStructureOwn block selfPtr dq sd ∗
     VecU8CapOwn vecPtr bufPtr cap (bs ++ encodeSessionStructure sd)
 
-@[simp] theorem sessionStructureEncodeRawSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (selfPtr vecPtr bufPtr : BitVec 64) (dq : Dfrac) (cap : Nat)
-    (sd : ProtoSessionData) (bs : List (BitVec 8)) :
-    (sessionStructureEncodeRawSpec block selfPtr vecPtr bufPtr dq cap sd bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sessionStructureEncodeRawSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (selfPtr vecPtr bufPtr : BitVec 64) (dq : Dfrac) (cap : Nat)
-    (sd : ProtoSessionData) (bs : List (BitVec 8)) :
-    (sessionStructureEncodeRawSpec block selfPtr vecPtr bufPtr dq cap sd bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionStructureEncodeRawSpec
 
 /-- Combined codec dependency bundle (`ProtocolProstPrimitives` + `Wire`/`Spqr` decode helpers +
 `P029` `SessionStructure::merge_field` + `P030` `SessionStructure::encode_raw`). -/
@@ -509,15 +485,7 @@ cells so `archive_current_state_inner` works even when `cap = 0` (`sd = emptySes
   post := fun _ _ =>
     SessionStructureOwn block selfPtr dq sd
 
-@[simp] theorem sessionStructureEncodeRawZeroSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (selfPtr vecPtr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData) :
-    (sessionStructureEncodeRawZeroSpec block selfPtr vecPtr dq sd).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem sessionStructureEncodeRawZeroSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (selfPtr vecPtr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData) :
-    (sessionStructureEncodeRawZeroSpec block selfPtr vecPtr dq sd).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sessionStructureEncodeRawZeroSpec
 
 private theorem encoded_len_zero_fields {sd : ProtoSessionData}
     (hz : sessionStructureEncodedLen sd = 0) :
@@ -654,11 +622,11 @@ private theorem encode_raw_zero_code_ok {onExit : ProcessOutcome → Prop} {pl :
 theorem encode_raw_zero_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp)
     (selfPtr vecPtr : BitVec 64) (dq : Dfrac) (sd : ProtoSessionData)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl) :
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl) :
     AbiCallOk onExit (pl.atomAddr sessionStructureEncodeRawAtom.id) ctx
       (sessionStructureEncodeRawZeroSpec block selfPtr vecPtr dq sd) :=
   encode_raw_zero_code_ok block selfPtr vecPtr dq sd
-    (Entails.trans hsess (by unfold ProtocolSessionCtx; sep_cancel))
+    (Entails.trans hsess (by unfold ProtocolSessionCoreCtx; sep_cancel))
 
 /-! ## 4. `RustVecU8SliceOwn` & `SessionRecordRawOwn` Relocation, Split, & Shift Lemmas -/
 
@@ -668,7 +636,7 @@ theorem reloc_vecU8Slice (block : BitVec 64 → Nat → SepProp) (dq : Dfrac) :
     intro src dst _
     dsimp only [RustVecU8SliceOwn, List.length_nil, Nat.mul_zero]
     refine Entails.trans ?_ (sepExists_intro _ [])
-    refine Carbon.pure_sepConj_intro_left rfl ?_
+    refine AtomSep.pure_sepConj_intro_left rfl ?_
     rw [← ptsTo_nil src dq]
     conv_lhs => rw [← sepConj_emp (ptsTo src dq [])]
     exact sepConj_mono_right _ (sepImp_intro (by simp [ptsTo_nil]; exact Entails.rfl))
@@ -761,13 +729,13 @@ theorem rustVecU8SliceOwn_split_at (block : BitVec 64 → Nat → SepProp) (dq :
 shifts `raw` forward by `24` bytes, leaving `raw.take 24` in the front slot. -/
 theorem writeSlice_prepend_24 {raw u24 : List (BitVec 8)}
     (hge : 24 ≤ raw.length) (hu24 : u24.length = 24) :
-    Carbon.Pure.writeSlice (raw ++ u24) 24
-      (Carbon.Pure.readSlice (raw ++ u24) 0 raw.length) =
+    AtomSep.Pure.writeSlice (raw ++ u24) 24
+      (AtomSep.Pure.readSlice (raw ++ u24) 0 raw.length) =
     raw.take 24 ++ raw ∧ (raw.take 24).length = 24 := by
-  have hr : Carbon.Pure.readSlice (raw ++ u24) 0 raw.length = raw := by
-    simp [Carbon.Pure.readSlice]
+  have hr : AtomSep.Pure.readSlice (raw ++ u24) 0 raw.length = raw := by
+    simp [AtomSep.Pure.readSlice]
   rw [hr]
-  unfold Carbon.Pure.writeSlice
+  unfold AtomSep.Pure.writeSlice
   have ht : (raw ++ u24).take 24 = raw.take 24 := List.take_append_of_le_length hge
   have hd : (raw ++ u24).drop (24 + raw.length) = [] := by
     apply List.drop_eq_nil_of_le; simp [hu24]; omega
@@ -778,16 +746,16 @@ theorem writeSlice_prepend_24 {raw u24 : List (BitVec 8)}
 `tailRaw` left by `24` bytes, leaving a `24`-byte trailing remainder. -/
 theorem writeSlice_erase_24 {hdr24 tailRaw : List (BitVec 8)} (hhdr : hdr24.length = 24) :
     ∃ rem24 : List (BitVec 8), rem24.length = 24 ∧
-      Carbon.Pure.writeSlice (hdr24 ++ tailRaw) 0
-        (Carbon.Pure.readSlice (hdr24 ++ tailRaw) 24 tailRaw.length) =
+      AtomSep.Pure.writeSlice (hdr24 ++ tailRaw) 0
+        (AtomSep.Pure.readSlice (hdr24 ++ tailRaw) 24 tailRaw.length) =
       tailRaw ++ rem24 := by
-  have hr : Carbon.Pure.readSlice (hdr24 ++ tailRaw) 24 tailRaw.length = tailRaw := by
-    unfold Carbon.Pure.readSlice
+  have hr : AtomSep.Pure.readSlice (hdr24 ++ tailRaw) 24 tailRaw.length = tailRaw := by
+    unfold AtomSep.Pure.readSlice
     rw [← hhdr, List.drop_left, List.take_length]
   rw [hr]
   refine ⟨(hdr24 ++ tailRaw).drop tailRaw.length, ?_, ?_⟩
   · simp [hhdr]
-  · unfold Carbon.Pure.writeSlice
+  · unfold AtomSep.Pure.writeSlice
     simp
 
 end LibsignalBinary.Proofs.Protocol.SessionRecord1

@@ -32,8 +32,7 @@ open DY.Libsignal
 open DY.Libsignal.Composed
 open DY.Libsignal.Composed.Refinement
 
-theorem move_next_le (m : Move) (tr : ExecTrace) : tr ≤ m.next tr :=
-  (m.act.run tr).2.property
+theorem move_next_le (m : Move) (tr : ExecTrace) : tr ≤ m.next tr := (m.act.run tr).2.property
 
 theorem runMoves_le : ∀ (ms : List Move) (tr : ExecTrace), tr ≤ (runMoves ms tr).1
   | [], tr => Trace.le_refl tr
@@ -72,8 +71,7 @@ theorem eventsMatch_append_split {interpretation : CryptoProofLib.Refinement.Ext
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms₀ ms₁ : List Move}
     {τ : List DY.Libsignal.HwEvents.MachineEvent}
     (h : List.Forall₂ (EventMatchesEntry interpretation r S g) τ (runVis r (ms₀ ++ ms₁))) :
-    List.Forall₂ (EventMatchesEntry interpretation r S g) (τ.take (runVis r ms₀).length)
-        (runVis r ms₀) ∧
+    List.Forall₂ (EventMatchesEntry interpretation r S g) (τ.take (runVis r ms₀).length) (runVis r ms₀) ∧
       List.Forall₂ (EventMatchesEntry interpretation r S g) (τ.drop (runVis r ms₀).length)
         (runMoves ms₁ (runTraceMoves r ms₀)).2 := by
   rw [runVis_append] at h

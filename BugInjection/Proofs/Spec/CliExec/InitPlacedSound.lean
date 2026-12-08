@@ -17,6 +17,7 @@ public import BugInjection.Proofs.Spec.CliExec.RadixMem
 public import BugInjection.Proofs.Spec.CliExec.FastFs
 public import BugInjection.Proofs.Spec.CliExec.FastState
 public import BugInjection.Proofs.Spec.CliExec.PlacedExecCore
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Spec.CliExec.PlacedExecSound
 public import BugInjection.Proofs.Spec.CliExec.ElfFullSpecPlacedCore
 public import BugInjection.Proofs.Spec.CliExec.PrebuildPlaced
@@ -45,8 +46,8 @@ open Symbolic.BugInjection.Proofs.CliExec.RadixMem (FastMem)
 open Symbolic.BugInjection.Proofs.CliExec.FastFs (initFastFs initFastFs_agrees)
 open Symbolic.BugInjection.Proofs.CliExec.FastState (FastState)
 open Symbolic.BugInjection.Proofs.CliExec.PlacedExecCore (PrebuiltElfPlaced
-  decodeStepFromLinePlaced initFastStateFromBasePlaced initFastStateFromBasePlacedProcess
-  lookupStepEntryPlaced)
+  decodeStepFromLinePlaced initFastStateFromBasePlacedProcess lookupStepEntryPlaced)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (initFastStateFromBasePlaced)
 open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSound (FastProgSoundPlaced
   decodeStepFromLinePlaced_fetchMem decodeStepFromLinePlaced_valid)
 open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore (ElfFullSpecPlaced
@@ -186,12 +187,10 @@ private theorem loadState_ok_of_checks
                (BitVec.ofNat 64 (pinputs.init.stackTop.toNat - pinputs.init.stackSize))
                pinputs.init.stackSize,
       tpidrEl0 := 0#64,
-      exclFails := pinputs.init.oracle.exclFails, status := .Running,
-      symtab := fun _ name => (elf.symbols.find? (·.1 == name)).map (·.2),
+      exclFails := pinputs.init.exclFails, status := .Running,
       os := {
         brkStart := elf.brkStart, brk := elf.brkStart,
         physMemAvail := pinputs.init.physMemAvail, fs := initFsState pinputs,
-        oracle := pinputs.init.oracle, oracleIdx := 0,
         trace := [], sigMask := 0#64, sigPending := 0#64 } } := by
   simp only [ElfImage.loadState, hwf, hdirs, hfiles, hstk,
     Bool.not_true, Bool.false_eq_true, ↓reduceIte]
@@ -407,7 +406,7 @@ theorem initFastStateFromBasePlacedProcess_sound
                 regs := FastRegs.empty_agrees, sp := rfl, pc := rfl, pstate := rfl,
                 mem := hmem_ag, tpidrEl0 := rfl, fpsr := rfl,
                 brkStart := rfl, brk := rfl, physMemAvail := rfl, fs := initFastFs_agrees pinputs,
-                oracle := rfl, oracleIdx := rfl, exclFails := rfl, trace := rfl,
+                exclFails := rfl, trace := rfl,
                 status := rfl, sigAltStack := rfl }
             · exact fastProgSoundPlaced_of_baseLines_agree hspec
                 (fun a ha_brk => hbelow_ag a (Nat.lt_of_lt_of_le ha_brk hbrk_sb))

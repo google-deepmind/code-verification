@@ -47,6 +47,8 @@ open DY.Libsignal.PQXDH hiding x25519LowOrder
 open DY.Libsignal.Composed DY.Libsignal.Composed.Security
 open Symbolic.Swarm.COMPOSED.CompTermAlgebra Symbolic.Swarm.COMPOSED.CompTrace
 
+open DY.Libsignal.TripleRatchet (logMessageKeyAndStore logSkippedKeys)
+
 /-! ## Role Parity and Diffie-Hellman Injectivity -/
 
 /-- Parity of `rIdx` for a given role: `1` for initiator (`aliceStart`), `0` for responder (`bobStart`). -/
@@ -157,8 +159,7 @@ theorem CompChainRootFrom1.eq_iff {dh₁ dh₂ ikm₁ ikm₂ ck₀ : Bytes} {m�
         (PQKem.kemEncap pqpk (mkRand (t₀ + 1) 32)).2 ∧
       dh₁ = DiffieHellman.dh (DY.X25519.normalizeX25519Key spk) (mkRand (t₀ + 2) 32)
   else
-    ∃ b a t_spk ikB ikA spkSk pqsk opk ek ct dh4 e,
-      spkSk = mkRand t_spk 32 ∧ RandAt tr (t_spk + 1) 64 ∧ ikB ≠ spkSk ∧
+    ∃ b a t_spk ikB ikA spkSk pqsk opk ek ct dh4 e, spkSk = mkRand t_spk 32 ∧ RandAt tr (t_spk + 1) 64 ∧ ikB ≠ spkSk ∧
       tr.EventLoggedAt (PQXDHEvent.BobDone b a (DiffieHellman.dhPk ikB) ikA
         (DiffieHellman.dhPk spkSk) (PQKem.kemPk pqsk) opk ek ct (pqxdhKdf ikm)) doneIdx ∧
       s.me = b ∧ s.peer = a ∧
@@ -347,8 +348,7 @@ theorem CompScheduleInv.append_pqxSt {tr : ExecTrace} {p₀ : Participant} {st�
     (hst₀ : CompPQXDHStateOK (tr.append (PQStE p₀ st₀)) st₀)
     (h : CompScheduleInv tr) : CompScheduleInv (tr.append (PQStE p₀ st₀)) := by
   have hle : tr ≤ tr.append (PQStE p₀ st₀) := Trace.append_le tr _
-  refine ⟨fun p st j hst => ?_,
-    fun p st j hst => (h.stateOK p st j (trStateStoredAt_append_other rfl hst)).mono hle,
+  refine ⟨fun p st j hst => ?_, fun p st j hst => (h.stateOK p st j (trStateStoredAt_append_other rfl hst)).mono hle,
     fun ev ⟨k, hk⟩ => (h.eventOK ev ⟨k, eventLoggedAt_append_other rfl hk⟩).mono hle⟩
   rcases pqxdhStoredAt_append_same hst with ⟨_, hst⟩ | ⟨_, rfl, rfl⟩
   · exact (h.pqxStOK p st j hst).mono hle
@@ -369,8 +369,7 @@ theorem CompScheduleInv.append_trSt {tr : ExecTrace} {p₀ : Participant} {st₀
     (hst₀ : CompStateScheduleOK (tr.append (TRStE p₀ st₀)) p₀ st₀)
     (h : CompScheduleInv tr) : CompScheduleInv (tr.append (TRStE p₀ st₀)) := by
   have hle : tr ≤ tr.append (TRStE p₀ st₀) := Trace.append_le tr _
-  refine ⟨fun p st j hst => (h.pqxStOK p st j (pqxdhStoredAt_append_other rfl hst)).mono hle,
-    fun p st j hst => ?_,
+  refine ⟨fun p st j hst => (h.pqxStOK p st j (pqxdhStoredAt_append_other rfl hst)).mono hle, fun p st j hst => ?_,
     fun ev ⟨k, hk⟩ => (h.eventOK ev ⟨k, eventLoggedAt_append_other rfl hk⟩).mono hle⟩
   rcases trStateStoredAt_append_same hst with ⟨_, hst⟩ | ⟨_, rfl, rfl⟩
   · exact (h.stateOK p st j hst).mono hle
@@ -393,16 +392,14 @@ theorem CompChainRootFrom1.of_step_pos {dh₁ ikm rk : Bytes} {d : Nat} (hpos : 
 private theorem uint32_toNat_add_one_of_lt {n : UInt32} (h : n.toNat + 1 < UInt32.size) :
     (n + 1).toNat = n.toNat + 1 := by rw [UInt32.toNat_add]; exact Nat.mod_eq_of_lt h
 
-private theorem uint32_toNat_add_one_of_ne_u32Max {n : UInt32} (h : n ≠ u32Max) :
-    (n + 1).toNat = n.toNat + 1 := by
+private theorem uint32_toNat_add_one_of_ne_u32Max {n : UInt32} (h : n ≠ u32Max) : (n + 1).toNat = n.toNat + 1 := by
   apply uint32_toNat_add_one_of_lt
   have hlt : n.toNat < UInt32.size := n.toBitVec.isLt
   have hne : n.toNat ≠ 4294967295 := fun heq => h (UInt32.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq heq))
   have hsize : UInt32.size = 4294967296 := rfl; omega
 
 theorem consumeMessageKey_compSchedule {dh₁ ikm : Bytes} {initiator : Bool} {stRIdx : Nat}
-    {c c' : RecvChain} {counter : UInt32} {seed : Bytes}
-    (hc : CompRecvChainScheduleOK dh₁ ikm initiator stRIdx c)
+    {c c' : RecvChain} {counter : UInt32} {seed : Bytes} (hc : CompRecvChainScheduleOK dh₁ ikm initiator stRIdx c)
     (hcons : consumeMessageKey c counter = some (seed, c')) :
     c'.ratchetKey = c.ratchetKey ∧ c'.rIdx = c.rIdx ∧ c.index.toNat ≤ counter.toNat ∧
     counter.toNat + 1 < UInt32.size ∧ CompRecvChainScheduleOK dh₁ ikm initiator stRIdx c' ∧
@@ -434,8 +431,7 @@ theorem consumeMessageKey_compSchedule {dh₁ ikm : Bytes} {initiator : Bool} {s
           ck₀, hroot, hck₀, by rw [hadv], hnext⟩
 
 theorem setRecvChain_compSchedule {dh₁ ikm : Bytes} {initiator : Bool} {stRIdx : Nat}
-    {recv : List RecvChain} {c' : RecvChain}
-    (hrecv : ∀ x ∈ recv, CompRecvChainScheduleOK dh₁ ikm initiator stRIdx x)
+    {recv : List RecvChain} {c' : RecvChain} (hrecv : ∀ x ∈ recv, CompRecvChainScheduleOK dh₁ ikm initiator stRIdx x)
     (hc' : CompRecvChainScheduleOK dh₁ ikm initiator stRIdx c') :
     ∀ x ∈ setRecvChain recv c', CompRecvChainScheduleOK dh₁ ikm initiator stRIdx x := by
   intro x hx; unfold setRecvChain at hx; rw [List.mem_map] at hx
@@ -449,10 +445,10 @@ private theorem findRecvChain_some {recv : List RecvChain} {pk : Bytes} {c : Rec
 
 private theorem logSkippedKeys_fst (s : SessionInfo) (pk : Bytes) (rIdx sourceStateIdx : Nat) :
     ∀ (ck : Bytes) (n : UInt32) (k : Nat) (t : ExecTrace),
-      ((DY.Libsignal.TripleRatchet.logSkippedKeys s pk rIdx sourceStateIdx ck n k).run t).1 = some ()
+      ((logSkippedKeys s pk rIdx sourceStateIdx ck n k).run t).1 = some ()
   | _, _, 0, _ => rfl
   | ck, n, k + 1, _ => by
-    unfold DY.Libsignal.TripleRatchet.logSkippedKeys; rw [run_bind_fst]
+    unfold logSkippedKeys; rw [run_bind_fst]
     exact logSkippedKeys_fst s pk rIdx sourceStateIdx (kdfCk ck).1 (n + 1) k _
 
 private theorem schedule_logSkippedKeys (s : SessionInfo) (pk : Bytes)
@@ -461,10 +457,10 @@ private theorem schedule_logSkippedKeys (s : SessionInfo) (pk : Bytes)
     (hroot : CompChainRootFrom1 dh₁ ikm (rIdx - 1) ck₀) :
     ∀ (ck : Bytes) (n : UInt32) (k : Nat), ck = chainKeyAt ck₀ n.toNat → n.toNat + k < UInt32.size →
       ∀ tr, CompSessionAt tr s doneIdx ikm dh₁ → CompScheduleInv tr →
-        CompScheduleInv (((DY.Libsignal.TripleRatchet.logSkippedKeys s pk rIdx sourceStateIdx ck n k).run tr).2.val)
+        CompScheduleInv (((logSkippedKeys s pk rIdx sourceStateIdx ck n k).run tr).2.val)
   | _, _, 0, _, _, _, _, hInv => hInv
   | ck, n, k + 1, hck, hlt, tr, hs, hInv => by
-    unfold DY.Libsignal.TripleRatchet.logSkippedKeys
+    unfold logSkippedKeys
     let ev := TREvent.SkippedKeyStored s pk n (kdfCk ck).2 rIdx sourceStateIdx
     have hle : tr ≤ tr.append (TREvE ev) := Trace.append_le tr (TREvE ev)
     have hs' : CompSessionAt (tr.append (TREvE ev)) s doneIdx ikm dh₁ := hs.mono hle
@@ -477,18 +473,14 @@ private theorem schedule_logSkippedKeys (s : SessionInfo) (pk : Bytes)
       (kdfCk ck).1 (n + 1) k hck1 (by omega) (tr.append (TREvE ev)) hs' hInv1
 
 private theorem schedule_logMessageKeyAndStore (me : Participant) (s : SessionInfo)
-    (dir : KeyDir) (seed pqSalt : Bytes) (n : UInt32) (rIdx parentStateIdx : Nat)
-    (st : TRState) (tr : ExecTrace)
-    (hev : CompEventScheduleOK tr
-      (.MessageKey s dir seed pqSalt n rIdx parentStateIdx))
+    (dir : KeyDir) (seed pqSalt : Bytes) (n : UInt32) (rIdx parentStateIdx : Nat) (st : TRState) (tr : ExecTrace)
+    (hev : CompEventScheduleOK tr (.MessageKey s dir seed pqSalt n rIdx parentStateIdx))
     (hst : CompStateScheduleOK tr me st) (hInv : CompScheduleInv tr) :
-    CompScheduleInv
-      (((DY.Libsignal.TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n rIdx parentStateIdx st).run tr).2.val) := by
-  unfold DY.Libsignal.TripleRatchet.logMessageKeyAndStore
+    CompScheduleInv (((logMessageKeyAndStore me s dir seed pqSalt n rIdx parentStateIdx st).run tr).2.val) := by
+  unfold logMessageKeyAndStore
   let ev := TREvent.MessageKey s dir seed pqSalt n rIdx parentStateIdx
   have hle1 : tr ≤ tr.append (TREvE ev) := Trace.append_le tr (TREvE ev)
-  have hInv1 : CompScheduleInv (tr.append (TREvE ev)) :=
-    hInv.append_trEv (hev.mono hle1)
+  have hInv1 : CompScheduleInv (tr.append (TREvE ev)) := hInv.append_trEv (hev.mono hle1)
   have hle2 : tr.append (TREvE ev) ≤ (tr.append (TREvE ev)).append (TRStE me st) :=
     Trace.append_le (tr.append (TREvE ev)) (TRStE me st)
   exact hInv1.append_trSt (hst.mono (Trace.le_trans _ _ _ hle1 hle2))
@@ -497,8 +489,7 @@ private theorem schedule_decryptTail (me : Participant) (_origIdx parIdx doneIdx
     (ikm dh₁ : Bytes) (st : TRState) (msg : TRSignalMsg) (c c' : RecvChain)
     (seed pqSalt m spqr' : Bytes) (tr : ExecTrace) (hInv : CompScheduleInv tr)
     (hpos_st : 1 ≤ st.rIdx) (hpar : st.rIdx % 2 = roleParity st.initiator)
-    (hrk_shape : ∃ r p sk, st.rk = (createChain r p sk).1)
-    (hs : CompSessionAt tr (st.sessionInfo me) doneIdx ikm dh₁)
+    (hrk_shape : ∃ r p sk, st.rk = (createChain r p sk).1) (hs : CompSessionAt tr (st.sessionInfo me) doneIdx ikm dh₁)
     (hrk : CompRkSteps dh₁ st.rIdx (pqxdhKdf ikm).rk st.rk)
     (hcks : ∃ ck₀, CompChainRootFrom1 dh₁ ikm st.rIdx ck₀ ∧ st.cks = chainKeyAt ck₀ st.ns.toNat)
     (hrecv : ∀ x ∈ st.recv, CompRecvChainScheduleOK dh₁ ikm st.initiator st.rIdx x)
@@ -506,16 +497,16 @@ private theorem schedule_decryptTail (me : Participant) (_origIdx parIdx doneIdx
     (hc : CompRecvChainScheduleOK dh₁ ikm st.initiator st.rIdx c)
     (hcons : consumeMessageKey c msg.counter = some (seed, c')) :
     CompScheduleInv ((do
-      DY.Libsignal.TripleRatchet.logSkippedKeys (st.sessionInfo me) msg.ratchetKey c.rIdx parIdx c.chainKey c.index
+      logSkippedKeys (st.sessionInfo me) msg.ratchetKey c.rIdx parIdx c.chainKey c.index
         (msg.counter.toNat - c.index.toNat)
       ProtocolEvent.logEvent (TREvent.Received me st.peer msg.ratchetKey msg.counter m)
-      DY.Libsignal.TripleRatchet.logMessageKeyAndStore me (st.sessionInfo me) .receiver seed pqSalt msg.counter c.rIdx parIdx { st with recv := setRecvChain st.recv c', spqr := spqr' }).run tr).2.val := by
+      logMessageKeyAndStore me (st.sessionInfo me) .receiver seed pqSalt msg.counter c.rIdx parIdx { st with recv := setRecvChain st.recv c', spqr := spqr' }).run tr).2.val := by
   rw [run_bind_snd, logSkippedKeys_fst]; dsimp only
   have hrpos : 1 ≤ c.rIdx := hc.1; have hrpar : c.rIdx % 2 = roleParity st.initiator := hc.2.2.1
   obtain ⟨_, _, hidx_le, hcnt_lt, hc', ck₀, hroot, hck_c, hseed, _⟩ := consumeMessageKey_compSchedule hc hcons
-  let tr₁ := ((DY.Libsignal.TripleRatchet.logSkippedKeys (st.sessionInfo me) msg.ratchetKey c.rIdx parIdx c.chainKey c.index
+  let tr₁ := ((logSkippedKeys (st.sessionInfo me) msg.ratchetKey c.rIdx parIdx c.chainKey c.index
     (msg.counter.toNat - c.index.toNat)).run tr).2.val
-  have hle₁ : tr ≤ tr₁ := (DY.Libsignal.TripleRatchet.logSkippedKeys (st.sessionInfo me) msg.ratchetKey c.rIdx parIdx c.chainKey
+  have hle₁ : tr ≤ tr₁ := (logSkippedKeys (st.sessionInfo me) msg.ratchetKey c.rIdx parIdx c.chainKey
     c.index (msg.counter.toNat - c.index.toNat)).run tr |>.2.property
   have hInv₁ : CompScheduleInv tr₁ :=
     schedule_logSkippedKeys (st.sessionInfo me) msg.ratchetKey c.rIdx parIdx doneIdx ikm dh₁ ck₀
@@ -781,8 +772,7 @@ theorem CompScheduleInv.preserves_bobStart (b a : Participant) (kh : BobKeyHandl
   obtain ⟨t_spk, hspk_eq, hr64_tr⟩ := hspk
   have hkeys := bobAgreement_eq_some_iff.mp hagree; subst hkeys
   let e := (DY.Libsignal.PQXDH.errToOption (PQKem.kemDecap pqsk ct)).getD (PQKem.kemRejKey pqsk ct)
-  let ikm := pqxdhIkm (agree ikA spkSk) (agree ek ikB) (agree ek spkSk)
-    (opkSk.map (agree ek ·)) e
+  let ikm := pqxdhIkm (agree ikA spkSk) (agree ek ikB) (agree ek spkSk) (opkSk.map (agree ek ·)) e
   rw [run_bind_snd]
   have htr1 : ((receiveSignalMsg mh.msg).run tr).2.val = tr := Preserves.receiveSignalMsg (Inv := fun t => t = tr) mh.msg tr rfl
   rcases ((receiveSignalMsg mh.msg).run tr).1 with _ | msg
@@ -802,8 +792,7 @@ theorem CompScheduleInv.preserves_bobStart (b a : Participant) (kh : BobKeyHandl
     · rw [ite_eq_left_iff.mpr fun h => absurd hlo h]; exact hInv
     · rw [ite_eq_right_iff.mpr fun h => absurd h hlo]; dsimp only; unfold _root_.guard
       have hlo' : (!x25519LowOrder msg.ratchetKey) = true := by cases h : x25519LowOrder msg.ratchetKey <;> simp_all
-      rw [ite_eq_left_iff.mpr fun h => absurd hlo' h,
-        run_bind_assoc_snd, run_bind_assoc_snd, run_pure_bind_snd,
+      rw [ite_eq_left_iff.mpr fun h => absurd hlo' h, run_bind_assoc_snd, run_bind_assoc_snd, run_pure_bind_snd,
         run_bind_assoc_snd, run_genRand_bind_snd, run_pure_bind_snd, run_pure_bind_snd]
       let tr2 := tr.append (RndE 32); have hle02 : tr ≤ tr2 := Trace.append_le tr (RndE 32)
       have hInv2 : CompScheduleInv tr2 := hInv.append_other rfl rfl rfl
@@ -835,8 +824,7 @@ theorem CompScheduleInv.preserves_bobStart (b a : Participant) (kh : BobKeyHandl
           | none => exact hInv3
           | some m =>
             dsimp only
-            have h_commit_opk : ∀ (t4 : ExecTrace), tr2 ≤ t4 → CompScheduleInv t4 →
-                CompScheduleInv ((do
+            have h_commit_opk : ∀ (t4 : ExecTrace), tr2 ≤ t4 → CompScheduleInv t4 → CompScheduleInv ((do
                   let doneIdx ← traceLength
                   ProtocolEvent.logEvent (PQXDHEvent.BobDone b a (DiffieHellman.dhPk ikB) ikA
                     (DiffieHellman.dhPk spkSk) (PQKem.kemPk pqsk) (opkSk.map DiffieHellman.dhPk)
@@ -847,10 +835,9 @@ theorem CompScheduleInv.preserves_bobStart (b a : Participant) (kh : BobKeyHandl
                   ProtocolEvent.logEvent (ComposedEvent.HandshakeSession (st.sessionInfo b) doneIdx)
                   let skipped := msg.counter.toNat - c.index.toNat
                   let childIdx := (← traceLength) + skipped + 2
-                  DY.Libsignal.TripleRatchet.logSkippedKeys (st.sessionInfo b) msg.ratchetKey c.rIdx childIdx c.chainKey c.index skipped
+                  logSkippedKeys (st.sessionInfo b) msg.ratchetKey c.rIdx childIdx c.chainKey c.index skipped
                   ProtocolEvent.logEvent (TREvent.Received b st.peer msg.ratchetKey msg.counter m)
-                  DY.Libsignal.TripleRatchet.logMessageKeyAndStore b (st.sessionInfo b) .receiver seed pqSalt
-                    msg.counter c.rIdx childIdx
+                  logMessageKeyAndStore b (st.sessionInfo b) .receiver seed pqSalt msg.counter c.rIdx childIdx
                     { st with recv := setRecvChain st.recv c', spqr := spqr' }).run t4).2.val := by
               intro t4 hle24 hInv4; let doneIdx := t4.length
               let evDone := PQXDHEvent.BobDone b a (DiffieHellman.dhPk ikB) ikA
@@ -878,8 +865,7 @@ theorem CompScheduleInv.preserves_bobStart (b a : Participant) (kh : BobKeyHandl
                   ek, ct, opkSk.map (agree ek ·), e,
                   hspk_eq, randAt_mono hle08 hr64_tr, hne_ik_spk, hevB8, rfl, rfl, rfl, msg.ratchetKey, rfl, rfl⟩
               have hr_dhs8 : RandAt t8 tr.length 32 := randAt_mono hle28 hr_dhs2
-              exact schedule_decryptTail b
-                (t8.length + (msg.counter.toNat - c.index.toNat) + 2)
+              exact schedule_decryptTail b (t8.length + (msg.counter.toNat - c.index.toNat) + 2)
                 (t8.length + (msg.counter.toNat - c.index.toNat) + 2)
                 doneIdx ikm dh₁ st msg c c' seed pqSalt m spqr' t8 hInv8
                 (Nat.le_succ 1) (rfl : (2 : Nat) % 2 = roleParity false) ⟨_, _, _, rfl⟩ hs8 hrk2 hcks hrecv
@@ -920,8 +906,7 @@ theorem CompScheduleInv.preserves_messageEncrypt (me : Participant) (stH coinsLe
     have hev_mk : CompEventScheduleOK tr₄
         (.MessageKey (st.sessionInfo me) .sender (kdfCk st.cks).2 pqSalt st.ns st.rIdx stH) :=
       ⟨hpos, hpar, doneIdx, ikm, dh₁, ck₀, hs, hroot, by rw [hck₀]⟩
-    exact (schedule_logMessageKeyAndStore me (st.sessionInfo me)
-      .sender (kdfCk st.cks).2 pqSalt st.ns st.rIdx stH
+    exact (schedule_logMessageKeyAndStore me (st.sessionInfo me) .sender (kdfCk st.cks).2 pqSalt st.ns st.rIdx stH
       { st with cks := (kdfCk st.cks).1, ns := st.ns + 1, spqr := (Spqr.spqrSend st.spqr coins).1 }
       tr₄ hev_mk hst' hInv₄).append_other rfl rfl rfl
   · rw [ite_eq_right_iff.mpr fun h => absurd h hns]; exact hInv₀

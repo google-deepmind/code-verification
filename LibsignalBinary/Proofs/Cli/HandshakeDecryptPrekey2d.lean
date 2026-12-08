@@ -46,11 +46,11 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey2d
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved
+open AtomSep (SepProp SepPersistent Entails MachineRegs CalleeSavedPreserved
   Reaches ReachesAt StackBelow regsOwn emp ptsTo ptsToU32 ptsToU64 ptsToUninit
   emp_sepConj sepConj_emp sepConj_mono_right
   pure_sepConj_elim_left sepExists_intro sepExists_elim sepImp_intro)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
@@ -117,11 +117,11 @@ private theorem unpack_rustVecU8_full (block : BitVec 64 → Nat → SepProp) (p
 
 private theorem word_self_bytes64 {p : BitVec 64} (bs : List (BitVec 8)) (h : bs.length = 8) :
     ptsTo p .full bs = ptsToU64 p .full (word64OfBytesLE bs 0) := by
-  rw [split_ptsTo_word64 p (n := 0) h, show bs.drop 8 = [] by simp [h], Carbon.ptsTo_nil, sepConj_emp]
+  rw [split_ptsTo_word64 p (n := 0) h, show bs.drop 8 = [] by simp [h], AtomSep.ptsTo_nil, sepConj_emp]
 
 private theorem word_self_bytes32 {p : BitVec 64} (bs : List (BitVec 8)) (h : bs.length = 4) :
     ptsTo p .full bs = ptsToU32 p .full (word32OfBytesLE bs 0) := by
-  rw [split_ptsTo_word32 p (n := 0) h, show bs.drop 4 = [] by simp [h], Carbon.ptsTo_nil, sepConj_emp]
+  rw [split_ptsTo_word32 p (n := 0) h, show bs.drop 4 = [] by simp [h], AtomSep.ptsTo_nil, sepConj_emp]
 
 /-! ## 1. Stage 2 Options (`+0x1a1c..+0x1ae0`) -/
 
@@ -236,7 +236,7 @@ private theorem mdp_clone_stage2_ppk {PoolHeap : Nat → Nat → SepProp} {onExi
       refine sepExists_elim fun padEnd => pure_sepConj_elim_left fun ⟨hb48, hpE⟩ => ?_
       rcases hpk : ppk.preKeyId with _ | id
       · simp only [Option.elim]
-        rw [Carbon.sepExists_sepConj_left, Carbon.sepExists_sepConj_right]
+        rw [AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_right]
         refine sepExists_elim fun padId => ?_
         refine Entails.trans (by sep_frame; exact Entails.rfl : _ ⊢ ⌜padId.length = 4⌝ ∗ _)
           (pure_sepConj_elim_left fun hpI => ?_)

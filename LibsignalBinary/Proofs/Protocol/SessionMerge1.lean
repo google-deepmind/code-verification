@@ -35,7 +35,7 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.SessionMerge1
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
   sepConj_assoc sepConj_comm sepConj_emp emp_sepConj
   sepConj_mono sepConj_mono_left sepConj_mono_right
@@ -598,9 +598,9 @@ theorem reloc_protoMessageKey (block : BitVec 64 → Nat → SepProp) (dq : Dfra
   dsimp only at h104
   simp only [hl32, Nat.reduceAdd, sepConj_assoc] at h104 ⊢
   refine Entails.trans h104 (sepExists_mono fun raw =>
-    sepConj_mono_right _ (sepConj_mono_right _ (Carbon.sepImp_intro ?_)))
+    sepConj_mono_right _ (sepConj_mono_right _ (AtomSep.sepImp_intro ?_)))
   rw [pure_eq_emp ⟨hdst, hpad⟩, emp_sepConj]
-  exact Carbon.sepImp_mp _ _
+  exact AtomSep.sepImp_mp _ _
 
 theorem protoMessageKeySliceOwn_nil (block : BitVec 64 → Nat → SepProp) (p : BitVec 64) (dq : Dfrac) :
     ProtoMessageKeySliceOwn block p dq [] = emp := rfl
@@ -626,8 +626,8 @@ theorem reloc_mkSlice (block : BitVec 64 → Nat → SepProp) (dq : Dfrac) :
     have hnil : ([] : List (BitVec 8)).length = 0 := rfl
     refine Entails.trans ?_ (sepExists_intro
       (fun bs => ⌜bs.length = 0⌝ ∗ ptsTo src dq bs ∗ (ptsTo dst dq bs -∗ emp)) [])
-    rw [pure_eq_emp hnil, emp_sepConj, Carbon.ptsTo_nil, emp_sepConj]
-    exact Carbon.sepImp_intro (by rw [Carbon.ptsTo_nil, emp_sepConj]; exact Entails.rfl)
+    rw [pure_eq_emp hnil, emp_sepConj, AtomSep.ptsTo_nil, emp_sepConj]
+    exact AtomSep.sepImp_intro (by rw [AtomSep.ptsTo_nil, emp_sepConj]; exact Entails.rfl)
   | mk :: mks => by
     have h := reloc_pair (reloc_protoMessageKey block dq mk) (reloc_mkSlice block dq mks)
     refine reloc_congr (fun p => ?_) (by simpa [List.length_cons, Nat.mul_succ, Nat.add_comm] using h)
@@ -641,8 +641,8 @@ theorem reloc_chainSlice (block : BitVec 64 → Nat → SepProp) (dq : Dfrac) :
     have hnil : ([] : List (BitVec 8)).length = 0 := rfl
     refine Entails.trans ?_ (sepExists_intro
       (fun bs => ⌜bs.length = 0⌝ ∗ ptsTo src dq bs ∗ (ptsTo dst dq bs -∗ emp)) [])
-    rw [pure_eq_emp hnil, emp_sepConj, Carbon.ptsTo_nil, emp_sepConj]
-    exact Carbon.sepImp_intro (by rw [Carbon.ptsTo_nil, emp_sepConj]; exact Entails.rfl)
+    rw [pure_eq_emp hnil, emp_sepConj, AtomSep.ptsTo_nil, emp_sepConj]
+    exact AtomSep.sepImp_intro (by rw [AtomSep.ptsTo_nil, emp_sepConj]; exact Entails.rfl)
   | ch :: chs => by
     have h := reloc_pair (reloc_protoChain block dq ch) (reloc_chainSlice block dq chs)
     refine reloc_congr (fun p => ?_) (by simpa [List.length_cons, Nat.mul_succ, Nat.add_comm] using h)
@@ -718,7 +718,7 @@ theorem ptsTo_split_at_drop {dataPtr : BitVec 64} {dq : Dfrac} {bs curBs : List 
   have htd := (List.take_append_drop (bs.length - curBs.length) bs).symm; rw [← hdrop] at htd
   have hlen_t : (bs.take (bs.length - curBs.length)).length = bs.length - curBs.length :=
     List.length_take_of_le (by omega)
-  have h := Carbon.ptsTo_append (addr := dataPtr) (dq := dq)
+  have h := AtomSep.ptsTo_append (addr := dataPtr) (dq := dq)
     (bs1 := bs.take (bs.length - curBs.length)) (bs2 := curBs) (by rw [hlen_t]; omega)
   rw [← htd, hlen_t] at h; exact h
 
@@ -726,7 +726,7 @@ theorem ptsToU64_pair_eq (p a b : BitVec 64) :
     ptsTo p .full (leBytes64 a ++ leBytes64 b) =
       (ptsToU64 p .full a ∗ ptsToU64 (p + 8#64) .full b) := by
   have hl8 : (leBytes64 a).length = 8 := by simp [leBytes64]
-  rw [Carbon.ptsTo_append (by simp [leBytes64]), hl8]; rfl
+  rw [AtomSep.ptsTo_append (by simp [leBytes64]), hl8]; rfl
 
 theorem prostKindNonOwning_of_word {w : BitVec 64} {k : Nat} (padBs : List (BitVec 8))
     (hpad : padBs.length = 40) (hk : k < 11)

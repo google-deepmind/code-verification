@@ -41,7 +41,7 @@ namespace LibsignalBinary.Proofs.Spqr.CpuCheck
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit regsOwn StackBelow Reaches ReachesAt
   sepExists sepExists_elim sepExists_sepConj_left
@@ -49,7 +49,7 @@ open Carbon (
   pure_sepConj_elim_left pure_sepConj_intro_left pers_dup
   rwDataAtomInit_realizes_bytes roDataAtomLoaded_extract_abs64
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   LinkPlacement CodeAtomLoaded RODataAtomLoaded RWDataAtomInit
   dataAtomRealizesSlice_bounds
 )
@@ -153,8 +153,8 @@ private theorem rwDataAtomInit_bounds_24 (pl : LinkPlacement) :
   rw [hsz] at hb
   refine pure_sepConj_intro_left hb.2.2 ?_
   exact Entails.trans (pure_sepConj_intro_left hreal Entails.rfl)
-    (Carbon.sepExists_intro
-      (fun sl => ⌜Carbon.ObjLink.dataAtomRealizesSlice storageAtom pl sl = true⌝ ∗
+    (AtomSep.sepExists_intro
+      (fun sl => ⌜AtomSep.ObjLink.dataAtomRealizesSlice storageAtom pl sl = true⌝ ∗
         ptsTo (pl.atomAddr storageAtom.id) .full sl)
       slice)
 
@@ -179,7 +179,7 @@ theorem spqrWritableInit_unpack (pl : LinkPlacement)
   have hlen_u32 :
       (Arm64.leBytes32 VerifiedLibraries.RustStd.Pure.ONCE_INCOMPLETE).length = 4 := rfl
   have hbytes :
-      Carbon.realizeRODataBytes storageAtom pl =
+      AtomSep.realizeRODataBytes storageAtom pl =
         ([0xff#8] ++ List.replicate 7 0#8) ++
           Arm64.leBytes64 (pl.atomAddr initAtom.id) ++
           (Arm64.leBytes32 VerifiedLibraries.RustStd.Pure.ONCE_INCOMPLETE ++
@@ -208,8 +208,8 @@ theorem spqrWritableInit_unpack (pl : LinkPlacement)
       (Arm64.leBytes32 VerifiedLibraries.RustStd.Pure.ONCE_INCOMPLETE).length +
         (List.replicate 4 0#8).length ≤ 2 ^ 64 := by
     simp [hlen_u32]
-  rw [Carbon.ptsTo_append h16_8, Carbon.ptsTo_append h8_8, Carbon.ptsTo_append h1_7,
-      Carbon.ptsTo_append h4_4]
+  rw [AtomSep.ptsTo_append h16_8, AtomSep.ptsTo_append h8_8, AtomSep.ptsTo_append h1_7,
+      AtomSep.ptsTo_append h4_4]
   simp only [List.length_append, List.length_singleton, List.length_replicate,
     hlen_u64, hlen_u32]
   have hadd20 : pl.atomAddr storageAtom.id + BitVec.ofNat 64 (1 + 7 + 8) + BitVec.ofNat 64 4 =
@@ -255,16 +255,6 @@ theorem storage_add16_align4 {base : BitVec 64}
     ptsToU8 (rb.x1 + 4#64) .full 0#8 ∗
     closurePost
 
-theorem onceStateClosureSpec_frameX16 (closurePtr : BitVec 64) (closureStack : Nat)
-    (closurePre closurePost : SepProp) :
-    (onceStateClosureSpec closurePtr closureStack closurePre closurePost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem onceStateClosureSpec_frameX30 (closurePtr : BitVec 64) (closureStack : Nat)
-    (closurePre closurePost : SepProp) :
-    (onceStateClosureSpec closurePtr closureStack closurePre closurePost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- First-initialization contract for `Once::call` using `onceStateClosureSpec`. -/
 @[expose] def onceCallStateIncompleteSpec (lseAddr oncePtr closurePtr vtablePtr fnPtr : BitVec 64)
     (dqLse dqVtab : Dfrac) (lseFlag : BitVec 8) (closureStack : Nat)
@@ -285,22 +275,6 @@ theorem onceStateClosureSpec_frameX30 (closurePtr : BitVec 64) (closureStack : N
     ptsToU64 (vtablePtr + 0x20#64) dqVtab fnPtr ∗
     closurePost
 
-theorem onceCallStateIncompleteSpec_frameX16
-    (lseAddr oncePtr closurePtr vtablePtr fnPtr : BitVec 64)
-    (dqLse dqVtab : Dfrac) (lseFlag : BitVec 8) (closureStack : Nat)
-    (closurePre closurePost : SepProp) :
-    (onceCallStateIncompleteSpec lseAddr oncePtr closurePtr vtablePtr fnPtr
-      dqLse dqVtab lseFlag closureStack closurePre closurePost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem onceCallStateIncompleteSpec_frameX30
-    (lseAddr oncePtr closurePtr vtablePtr fnPtr : BitVec 64)
-    (dqLse dqVtab : Dfrac) (lseFlag : BitVec 8) (closureStack : Nat)
-    (closurePre closurePost : SepProp) :
-    (onceCallStateIncompleteSpec lseAddr oncePtr closurePtr vtablePtr fnPtr
-      dqLse dqVtab lseFlag closureStack closurePre closurePost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 private theorem reaches_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {A B C rest : SepProp} {P : Prop} {post : BitVec 64 → SepProp}
     (hk : P → Reaches onExit pc (A ∗ B ∗ C ∗ rest) post) :
@@ -309,17 +283,17 @@ private theorem reaches_pure_4th {onExit : ProcessOutcome → Prop} {pc : BitVec
   sep_perm
 
 private theorem readSlice16_eq (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b :=
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b :=
   List.take_of_length_le (by simp [leBytes64])
 
 private theorem readSlice16_word0 (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
-  rw [readSlice16_eq, Carbon.word64OfBytesLE_append_leBytes64_zero]
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
+  rw [readSlice16_eq, AtomSep.word64OfBytesLE_append_leBytes64_zero]
 
 private theorem readSlice16_word8 (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
-  rw [readSlice16_eq, Carbon.word64OfBytesLE_append_leBytes64_eight]
-  exact (List.append_nil (leBytes64 b)) ▸ Carbon.word64OfBytesLE_append_leBytes64_zero b []
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
+  rw [readSlice16_eq, AtomSep.word64OfBytesLE_append_leBytes64_eight]
+  exact (List.append_nil (leBytes64 b)) ▸ AtomSep.word64OfBytesLE_append_leBytes64_zero b []
 
 private theorem sp_sub_aligned {sp : BitVec 64} (n : Nat) (hn16 : n % 16 = 0) (hnlt : n < 2 ^ 64)
     (hsp : sp.toNat % 16 = 0) (hbound : n ≤ sp.toNat) :
@@ -685,16 +659,6 @@ theorem once_call_incomplete_state_sym_ok {onExit : ProcessOutcome → Prop} {pl
   pre := fun _ => hwcapPre
   post := fun _ rb' => ⌜rb'.x0 = hwcapVal⌝ ∗ hwcapPost
 
-theorem hwcapCallSpec_frameX16 (hwcapVal : BitVec 64) (hwcapStackNeed : Nat)
-    (hwcapPre hwcapPost : SepProp) :
-    (hwcapCallSpec hwcapVal hwcapStackNeed hwcapPre hwcapPost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem hwcapCallSpec_frameX30 (hwcapVal : BitVec 64) (hwcapStackNeed : Nat)
-    (hwcapPre hwcapPost : SepProp) :
-    (hwcapCallSpec hwcapVal hwcapStackNeed hwcapPre hwcapPost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- AAPCS64 contract for `use_accelerated::init` when `STORAGE[0] = 0xff#8`. -/
 @[expose] def useAcceleratedInitSpec (pl : LinkPlacement)
     (hwcapVal : BitVec 64) (hwcapStackNeed : Nat)
@@ -704,16 +668,6 @@ theorem hwcapCallSpec_frameX30 (hwcapVal : BitVec 64) (hwcapStackNeed : Nat)
     ptsToU8 (pl.atomAddr storageAtom.id) .full 0xff#8 ∗ hwcapPre
   post := fun _ _ =>
     ptsToU8 (pl.atomAddr storageAtom.id) .full (accelFlagByte hwcapVal) ∗ hwcapPost
-
-theorem useAcceleratedInitSpec_frameX16 (pl : LinkPlacement)
-    (hwcapVal : BitVec 64) (hwcapStackNeed : Nat) (hwcapPre hwcapPost : SepProp) :
-    (useAcceleratedInitSpec pl hwcapVal hwcapStackNeed hwcapPre hwcapPost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem useAcceleratedInitSpec_frameX30 (pl : LinkPlacement)
-    (hwcapVal : BitVec 64) (hwcapStackNeed : Nat) (hwcapPre hwcapPost : SepProp) :
-    (useAcceleratedInitSpec pl hwcapVal hwcapStackNeed hwcapPre hwcapPost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 theorem use_accelerated_init_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -738,7 +692,7 @@ theorem use_accelerated_init_atom_ok {onExit : ProcessOutcome → Prop} {pl : Li
   sym_ret
   by_cases hz : (hwcapVal &&& 0x18#64) == 0#64 <;>
     · simp [accelFlagByte, hz]
-      exact Entails.trans (sepConj_elim_right _ _) (Carbon.bupd_intro _)
+      exact Entails.trans (sepConj_elim_right _ _) (AtomSep.bupd_intro _)
 
 /-- `call_once_force` closure contract for `use_accelerated::STORAGE`:
     takes `[closurePtr] = optSlotPtr`, `[optSlotPtr] = storageBase + 8` (`≠ 0`),
@@ -821,24 +775,6 @@ theorem call_once_force_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
     ptsToU64 optSlotPtr .full 0#64 ∗
     SpqrCpuStorageReadyAt pl (accelFlagByte hwcapVal) ∗
     hwcapPost
-
-theorem spqrOnceCallInitSpec_frameX16 (pl : LinkPlacement)
-    (closurePtr optSlotPtr lseAddr : BitVec 64)
-    (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (hwcapVal : BitVec 64) (hwcapStackNeed : Nat)
-    (hwcapPre hwcapPost : SepProp) :
-    (spqrOnceCallInitSpec pl closurePtr optSlotPtr lseAddr dqLse lseFlag
-      hwcapVal hwcapStackNeed hwcapPre hwcapPost).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem spqrOnceCallInitSpec_frameX30 (pl : LinkPlacement)
-    (closurePtr optSlotPtr lseAddr : BitVec 64)
-    (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (hwcapVal : BitVec 64) (hwcapStackNeed : Nat)
-    (hwcapPre hwcapPost : SepProp) :
-    (spqrOnceCallInitSpec pl closurePtr optSlotPtr lseAddr dqLse lseFlag
-      hwcapVal hwcapStackNeed hwcapPre hwcapPost).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Bundle of symbol/veneer/atomic/`getauxval_hwcap` hypotheses needed on first initialization of
     `use_accelerated::STORAGE`. -/
@@ -975,7 +911,7 @@ theorem use_accelerated_once_call_sym_ok {onExit : ProcessOutcome → Prop} {pl 
       x23 := rb.x23, x24 := rb.x24, x25 := rb.x25, x26 := rb.x26,
       x27 := rb.x27, x28 := rb.x28, x29 := rb.x29, sp := rb.sp }
     refine Entails.trans ?_
-      (Carbon.sepExists_intro
+      (AtomSep.sepExists_intro
         (fun r =>
           ⌜CalleeSavedPreserved rb r⌝ ∗ regsOwn r ∗ StackBelow rb.sp (128 + hwcapStackNeed) ∗
             (ptsToU8 lseAddr dqLse lseFlag ∗

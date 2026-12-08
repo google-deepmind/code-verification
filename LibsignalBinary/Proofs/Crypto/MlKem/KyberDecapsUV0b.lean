@@ -60,11 +60,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberDecapsUV0b
 
 open Arm64 (PState leBytes64 leBytes128 word64OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk AbiSpec CalleeSavedPreserved Dfrac Entails MachineRegs Reaches
+open AtomSep (AbiCallOk AbiSpec CalleeSavedPreserved Dfrac Entails MachineRegs Reaches
   SepProp StackBelow bupd_mono pers_dup ptsTo ptsTo_append ptsTo_uninit_of_full
   ptsToUninit ptsToUninit_add ptsToUninit_zero pure_intro regsOwn sepConj_assoc
   sepConj_elim_right sepConj_emp sepConj_mono sepConj_mono_left subPState)
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RODataAtomLoaded)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RODataAtomLoaded)
 open VerifiedLibraries.MuslRust (
   memcpyAtom memcpyUninitSpec memcpyUninitSpec_frameX30 bv64_eq_ofNat_toNat
 )
@@ -118,9 +118,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej0 (bind_regs_code)
     ptsTo rb.x0 .full srcBs ∗ ptsTo rb.x1 dq srcBs ∗
     ⌜rb'.x0 = rb.x0 ∧ rb'.simd = rb.simd⌝
 
-theorem memcpyUninitSimdSpec_frameX30 (dq : Dfrac) (srcBs : List (BitVec 8)) :
-    (memcpyUninitSimdSpec dq srcBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames memcpyUninitSimdSpec
 
 theorem extract_memcpy_simd_pure {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx : SepProp} {rb rb' : MachineRegs} {cap : Nat} {dq : Dfrac} {srcBs : List (BitVec 8)}
@@ -224,7 +222,7 @@ private theorem step_memcpy_ret_simd {onExit : ProcessOutcome → Prop}
             StackBelow rb.sp 0 ∗
             (ptsTo rb.x0 .full srcBs ∗ ptsTo rb.x1 dq srcBs ∗
               ⌜rb''.x0 = rb.x0 ∧ rb''.simd = rb.simd⌝)) := by
-  refine Carbon.step_atom_pure_noReloc (ctx := CodeAtomLoaded memcpyAtom pl)
+  refine AtomSep.step_atom_pure_noReloc (ctx := CodeAtomLoaded memcpyAtom pl)
     (inst := .ret .x30)
     Entails.rfl (by decide) (by decide) rfl rfl (by decide) rfl ?_
   dsimp only [MachineRegs.readReg64, MachineRegs.readGpr]
@@ -245,14 +243,14 @@ private theorem memcpy_epilogue_ge_129_simd {onExit : ProcessOutcome → Prop}
         regsOwn { rb with
           x1 := x1Init, x2 := x2Init, x3 := rb.x0 + BitVec.ofNat 64 curOff - 16#64,
           x4 := rb.x1 + BitVec.ofNat 64 srcBs.length, x5 := rb.x0 + BitVec.ofNat 64 srcBs.length,
-          x6 := word64OfBytesLE (Carbon.Pure.readSlice srcBs curOff 16) 0,
-          x7 := word64OfBytesLE (Carbon.Pure.readSlice srcBs curOff 16) 8,
-          x8 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 16) 16) 0,
-          x9 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 16) 16) 8,
-          x10 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 32) 16) 0,
-          x11 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 32) 16) 8,
-          x12 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 48) 16) 0,
-          x13 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 48) 16) 8,
+          x6 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs curOff 16) 0,
+          x7 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs curOff 16) 8,
+          x8 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 16) 16) 0,
+          x9 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 16) 16) 8,
+          x10 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 32) 16) 0,
+          x11 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 32) 16) 8,
+          x12 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 48) 16) 0,
+          x13 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 48) 16) 8,
           x14 := x14Init, pstate := psInit } ∗
         ptsTo rb.x1 dq srcBs ∗
         DstPrefix rb.x0 srcBs srcBs.length k ∗ StackBelow rb.sp 0)
@@ -295,14 +293,14 @@ private theorem memcpy_loop_ge_129_simd {onExit : ProcessOutcome → Prop}
           x1 := rb.x1 + BitVec.ofNat 64 (curOff + 48), x2 := BitVec.ofNat 64 curRem,
           x3 := rb.x0 + BitVec.ofNat 64 curOff - 16#64,
           x4 := rb.x1 + BitVec.ofNat 64 srcBs.length, x5 := rb.x0 + BitVec.ofNat 64 srcBs.length,
-          x6 := word64OfBytesLE (Carbon.Pure.readSlice srcBs curOff 16) 0,
-          x7 := word64OfBytesLE (Carbon.Pure.readSlice srcBs curOff 16) 8,
-          x8 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 16) 16) 0,
-          x9 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 16) 16) 8,
-          x10 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 32) 16) 0,
-          x11 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 32) 16) 8,
-          x12 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 48) 16) 0,
-          x13 := word64OfBytesLE (Carbon.Pure.readSlice srcBs (curOff + 48) 16) 8,
+          x6 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs curOff 16) 0,
+          x7 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs curOff 16) 8,
+          x8 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 16) 16) 0,
+          x9 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 16) 16) 8,
+          x10 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 32) 16) 0,
+          x11 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 32) 16) 8,
+          x12 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 48) 16) 0,
+          x13 := word64OfBytesLE (AtomSep.Pure.readSlice srcBs (curOff + 48) 16) 8,
           x14 := x14Init, pstate := psInit } ∗
         ptsTo rb.x1 dq srcBs ∗
         DstPrefix rb.x0 srcBs srcBs.length k ∗ StackBelow rb.sp 0)
@@ -742,7 +740,7 @@ theorem step_c1_copy_and_setup {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         x21 := spF + 0x38f0#64, x29 := spF + 0x8830#64 }
       by cases rbS; simp_all]
   refine Reaches.mono_pre
-    (Carbon.extract_pers ((by sep_cancel : _ ⊢ Kyber1024LoadedCtx pl).trans (ctx_c1Setup pl))) ?_
+    (AtomSep.extract_pers ((by sep_cancel : _ ⊢ Kyber1024LoadedCtx pl).trans (ctx_c1Setup pl))) ?_
   dsimp only [uninitSlots, Nat.reduceAdd, BitVec.ofNat_eq_ofNat]
   simp only [sepConj_emp, sepConj_assoc]
   ntt768_chunk_steps (chunk := 32, maxChunks := 2) to 0x80
@@ -750,7 +748,7 @@ theorem step_c1_copy_and_setup {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   have hpc_out : plSub.atomAddr c1SetupAtom.id + 0x80#64 =
       pl.atomAddr kyberDecapsNeonAtom.id + 0xbd00#64 := by
     dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self]
-    exact Carbon.atomAddr_add_off_add (pl.atomAddr kyberDecapsNeonAtom.id) 0xbc80 0x80
+    exact AtomSep.atomAddr_add_off_add (pl.atomAddr kyberDecapsNeonAtom.id) 0xbc80 0x80
   rw [hpc_out]
   refine Reaches.mono_pre (sepConj_elim_right (CodeAtomLoaded c1SetupAtom plSub) _) ?_
   refine Reaches.mono_pre

@@ -52,7 +52,7 @@ import DyLeanLemmas.DY.Actions.ProtocolEvent
 import DyLeanLemmas.DY.Actions.Random
 import Symbolic.Proofs.Swarm.CREF.TR.StoredRk
 public import LibsignalBinary.Proofs.TripleRatchetReprGhostDefs
-import Symbolic.Proofs.Swarm.CREF.RecvWire.SkippedProvBPureA
+public import Symbolic.Proofs.Swarm.CREF.RecvWire.SkippedProvBPureA -- proof-setup: allow-public-import
 
 /-!
 # Skipped-Key Provenance and `spb_ProvRIdx2Inv` Preservation Helpers
@@ -91,74 +91,31 @@ open Symbolic.Swarm.CREF.TR.RecvDecStep
 open Symbolic.Swarm.CREF.CliPure.TR.RecvDecStep hiding StEntry TREntry logSkippedKeysTr decTailTr run_bind_fst run_bind_snd at?_trEntry_logSkippedKeysTr_lt at?_trEntry_logSkippedKeysTr_add logSkippedKeysTr_length at?_eq_none_of_le
 open Symbolic.Swarm.CREF.TR.G1
 
-theorem good_of_skippedKeyStored {T : ExecTrace} (hT : ReachableTrace T)
-    {ses : SessionInfo} {pk seed : DY.Bytes} {n : UInt32} {rIdx srcIdx skIdx : Nat}
-    (hlog : T.EventLoggedAt (TREvent.SkippedKeyStored ses pk n seed rIdx srcIdx) skIdx) :
-    TR.G1.Spine.Good T seed :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.good_of_skippedKeyStored hT hlog
+abbrev good_of_skippedKeyStored := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.good_of_skippedKeyStored
 
-theorem exists_kdfCk_of_skippedKeyStored {T : ExecTrace} (hT : ReachableTrace T)
-    {ses : SessionInfo} {pk seed : DY.Bytes} {n : UInt32} {rIdx srcIdx skIdx : Nat}
-    (hlog : T.EventLoggedAt (TREvent.SkippedKeyStored ses pk n seed rIdx srcIdx) skIdx) :
-    ∃ ck, seed = (DY.Libsignal.TripleRatchet.kdfCk ck).2 :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.exists_kdfCk_of_skippedKeyStored hT hlog
+abbrev exists_kdfCk_of_skippedKeyStored := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.exists_kdfCk_of_skippedKeyStored
 
-theorem pk_attackerKnows_of_skippedKeyStored {T : ExecTrace} (hT : ReachableTrace T)
-    {ses : SessionInfo} {pk seed : DY.Bytes} {n : UInt32} {rIdx srcIdx skIdx : Nat}
-    (hlog : T.EventLoggedAt (TREvent.SkippedKeyStored ses pk n seed rIdx srcIdx) skIdx) :
-    pk.AttackerKnows T :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.pk_attackerKnows_of_skippedKeyStored hT hlog
+abbrev pk_attackerKnows_of_skippedKeyStored := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.pk_attackerKnows_of_skippedKeyStored
 
 /-- `SeedSepAK` for `Good T` holds on any reachable trace `T` satisfying `AliceKemLen32`. -/
-theorem seedSepAK_good_of_reachable
-    (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    {T : ExecTrace} (hT : ReachableTrace T)
-    (hKem32 : TR.G1.Spine.AliceKemLen32 interpretation S g T)
-    (t₁ t₂ : DY.Bytes) :
-    TR.G1.Spine.SeedSepAK interpretation S g T (TR.G1.Spine.Good T) t₁ t₂ :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.seedSepAK_good_of_reachable interpretation S g hT hKem32 t₁ t₂
+abbrev seedSepAK_good_of_reachable := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.seedSepAK_good_of_reachable
 
-theorem spineRkK_chainKeyAt {K : DY.Bytes → Prop} {B : Bool → DY.Bytes → Prop} {c : Bool} :
-    ∀ (n : Nat) {ck : DY.Bytes},
-      TR.G1.Spine.SpineRkK K B c ck →
-      TR.G1.Spine.SpineRkK K B c (chainKeyAt ck n) :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spineRkK_chainKeyAt
+abbrev spineRkK_chainKeyAt := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spineRkK_chainKeyAt
 
-theorem spineRkK_of_kdfCk_fst {K : DY.Bytes → Prop} {B : Bool → DY.Bytes → Prop}
-    {c : Bool} {ck : DY.Bytes}
-    (h : TR.G1.Spine.SpineRkK K B c (kdfCk ck).1) :
-    TR.G1.Spine.SpineRkK K B c ck :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spineRkK_of_kdfCk_fst h
+abbrev spineRkK_of_kdfCk_fst := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spineRkK_of_kdfCk_fst
 
-theorem spineRkK_of_chainKeyAt {K : DY.Bytes → Prop} {B : Bool → DY.Bytes → Prop}
-    {c : Bool} :
-    ∀ (n : Nat) {ck : DY.Bytes},
-      TR.G1.Spine.SpineRkK K B c (chainKeyAt ck n) →
-      TR.G1.Spine.SpineRkK K B c ck :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spineRkK_of_chainKeyAt
+abbrev spineRkK_of_chainKeyAt := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spineRkK_of_chainKeyAt
 
-theorem spb_compSessionAt_resp_ikm_dh_eq {tr : ExecTrace} {s : SessionInfo}
-    {d₁ d₂ : Nat} {ikm₁ ikm₂ dh₁ dh₂ : DY.Bytes}
-    (hs₁ : Symbolic.Swarm.COMPOSED.CompRatchet.CompSessionAt tr s d₁ ikm₁ dh₁)
-    (hs₂ : Symbolic.Swarm.COMPOSED.CompRatchet.CompSessionAt tr s d₂ ikm₂ dh₂)
-    (hinit : s.initiator = false) :
-    ikm₁ = ikm₂ ∧ dh₁ = dh₂ :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_compSessionAt_resp_ikm_dh_eq hs₁ hs₂ hinit
+abbrev spb_compSessionAt_resp_ikm_dh_eq := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_compSessionAt_resp_ikm_dh_eq
 
 @[expose] def spb_RecvKeysUnique (l : List RecvChain) : Prop :=
   ∀ c₁ ∈ l, ∀ c₂ ∈ l, c₁.ratchetKey = c₂.ratchetKey → c₁ = c₂
 
-theorem spb_recvKeysUnique_drop {l : List RecvChain} (k : Nat) (h : spb_RecvKeysUnique l) :
-    spb_RecvKeysUnique (l.drop k) :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_recvKeysUnique_drop k h
+abbrev spb_recvKeysUnique_drop := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_recvKeysUnique_drop
 
-theorem spb_recvKeysUnique_append_singleton {l : List RecvChain} {c1 : RecvChain}
-    (h : spb_RecvKeysUnique l) (hfind : findRecvChain l c1.ratchetKey = none) :
-    spb_RecvKeysUnique (l ++ [c1]) :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_recvKeysUnique_append_singleton h hfind
+abbrev spb_recvKeysUnique_append_singleton := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_recvKeysUnique_append_singleton
 
-theorem spb_recvKeysUnique_singleton (c : RecvChain) : spb_RecvKeysUnique [c] :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_recvKeysUnique_singleton c
+abbrev spb_recvKeysUnique_singleton := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_recvKeysUnique_singleton
 
 section ProvRIdx2Proof
 open Symbolic.Swarm.COMPOSED.CompTrace hiding run_bind_fst run_bind_snd NetE
@@ -174,74 +131,32 @@ open Symbolic.Swarm.CREF.TR.RecvDec (StEntry)
 
 @[expose] def spb_ProvRIdx2Inv (tr : ExecTrace) : Prop :=
   (∀ p st i, TR.G1.TRStateStoredAt p st i tr → spb_RecvKeysUnique st.recv) ∧
-  (∀ s pk n seed rIdx src skIdx,
-    tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed rIdx src) skIdx →
+  (∀ s pk n seed rIdx src skIdx, tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed rIdx src) skIdx →
     SkippedEventRIdx2At tr pk n rIdx src)
 
-theorem spb_provRIdx2Inv_nil : spb_ProvRIdx2Inv Trace.nil :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_provRIdx2Inv_nil
+abbrev spb_provRIdx2Inv_nil := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_provRIdx2Inv_nil
 
-theorem spb_provRIdx2Inv_append_other {E : Type} [ExecTraceTypes.Has E] {tr : ExecTrace} {x : E}
-    (hnone_st : (TraceEntryHas.proj (TraceEntryHas.inj x : ExecTrace.Entry) : Option StEntry) = none)
-    (hnone_tr : (TraceEntryHas.proj (TraceEntryHas.inj x : ExecTrace.Entry) : Option TREntry) = none)
-    (h : spb_ProvRIdx2Inv tr) : spb_ProvRIdx2Inv (tr.append x) :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_provRIdx2Inv_append_other hnone_st hnone_tr h
+abbrev spb_provRIdx2Inv_append_other := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_provRIdx2Inv_append_other
 
-theorem spb_provRIdx2Inv_append_tr {tr : ExecTrace} {ev : TREvent}
-    (hev : ∀ s pk n seed rIdx src, ev ≠ TREvent.SkippedKeyStored s pk n seed rIdx src)
-    (h : spb_ProvRIdx2Inv tr) : spb_ProvRIdx2Inv (tr.append (TREvE ev)) :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_provRIdx2Inv_append_tr hev h
+abbrev spb_provRIdx2Inv_append_tr := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_provRIdx2Inv_append_tr
 
-theorem spb_provRIdx2Inv_inertOnNonTR : InertOnNonTR spb_ProvRIdx2Inv :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_provRIdx2Inv_inertOnNonTR
+abbrev spb_provRIdx2Inv_inertOnNonTR := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_provRIdx2Inv_inertOnNonTR
 
-theorem spb_decTailTr_run_rIdx2 (me : Participant) (stH : Nat) (st1 : TRState) (c c' : RecvChain)
-    (pk seed pqSalt m spqr' : DY.Bytes) (n : UInt32) (tr : ExecTrace) :
-    ((do
-      let _ ← logSkippedKeys (st1.sessionInfo me) pk c.rIdx stH c.chainKey c.index (n.toNat - c.index.toNat)
-      let _ ← DY.ProtocolEvent.logEvent (TREvent.Received me st1.peer pk n m)
-      logMessageKeyAndStore me (st1.sessionInfo me) .receiver seed pqSalt n
-        c.rIdx stH { st1 with recv := setRecvChain st1.recv c', spqr := spqr' } : Traceful Nat).run tr).2.val =
-      decTailTr tr me stH st1 c c' pk seed pqSalt m spqr' n :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_decTailTr_run_rIdx2 me stH st1 c c' pk seed pqSalt m spqr' n tr
+abbrev spb_decTailTr_run_rIdx2 := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_decTailTr_run_rIdx2
 
-theorem spb_provRIdx2Inv_decTailTr {tr : ExecTrace} {me : Participant} {stH : Nat}
-    {st₀ st1 : TRState} {c c' : RecvChain} {fresh : Bool} {pk seed pqSalt m spqr' : DY.Bytes} {n : UInt32}
-    (hInv : spb_ProvRIdx2Inv tr) (hst₀ : TR.G1.TRStateStoredAt me st₀ stH tr)
-    (huniq1 : spb_RecvKeysUnique st1.recv)
-    (hrc : recvChainFor st₀.toDRState pk = some (c, fresh))
-    (hcons : consumeMessageKey c n = some (seed, c')) :
-    spb_ProvRIdx2Inv (decTailTr tr me stH st1 c c' pk seed pqSalt m spqr' n) :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_provRIdx2Inv_decTailTr hInv hst₀ huniq1 hrc hcons
+abbrev spb_provRIdx2Inv_decTailTr := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_provRIdx2Inv_decTailTr
 
-theorem spb_provRIdx2Inv_decTailTr_bob {tr : ExecTrace} {me : Participant} {stH : Nat}
-    {st1 : TRState} {c c' : RecvChain} {pk seed pqSalt m spqr' : DY.Bytes} {n : UInt32}
-    (hInv : spb_ProvRIdx2Inv tr) (huniq1 : spb_RecvKeysUnique st1.recv) (hrIdx2 : c.rIdx = 2) :
-    spb_ProvRIdx2Inv (decTailTr tr me stH st1 c c' pk seed pqSalt m spqr' n) :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_provRIdx2Inv_decTailTr_bob hInv huniq1 hrIdx2
+abbrev spb_provRIdx2Inv_decTailTr_bob := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_provRIdx2Inv_decTailTr_bob
 
-theorem spb_provRIdx2Inv_logMessageKeyAndStore (me : Participant) (s : SessionInfo) (dir : KeyDir)
-    (mk pqSalt : DY.Bytes) (n : UInt32) (rIdx par : Nat) (st : TRState)
-    {l : List RecvChain} (hrecv : st.recv = l) (huniq : spb_RecvKeysUnique l) :
-    Preserves spb_ProvRIdx2Inv (logMessageKeyAndStore me s dir mk pqSalt n rIdx par st) :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_provRIdx2Inv_logMessageKeyAndStore me s dir mk pqSalt n rIdx par st hrecv huniq
+abbrev spb_provRIdx2Inv_logMessageKeyAndStore := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_provRIdx2Inv_logMessageKeyAndStore
 
-theorem spb_provRIdx2Inv_aliceStart (a b : Participant) (idStateIdx regIdxB : Nat)
-    (bh : DY.Libsignal.PQXDH.BundleHandles) :
-    Preserves spb_ProvRIdx2Inv (DY.Libsignal.Composed.aliceStart a b idStateIdx regIdxB bh) :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_provRIdx2Inv_aliceStart a b idStateIdx regIdxB bh
+abbrev spb_provRIdx2Inv_aliceStart := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_provRIdx2Inv_aliceStart
 
-theorem spb_run_sendMessage_bind_snd_rIdx2 {α : Type} (msg : DY.Bytes) (f : Nat → Traceful α) (tr : ExecTrace) :
-    ((Network.sendMessage msg >>= f).run tr).2.val = ((f tr.length).run (tr.append (Symbolic.Swarm.COMPOSED.CompTrace.NetE msg))).2.val :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_run_sendMessage_bind_snd_rIdx2 msg f tr
+abbrev spb_run_sendMessage_bind_snd_rIdx2 := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_run_sendMessage_bind_snd_rIdx2
 
-theorem spb_receiveMessage_trace_rIdx2 (idx : Nat) (tr : ExecTrace) :
-    ((Network.receiveMessage idx).run tr).2.val = tr :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_receiveMessage_trace_rIdx2 idx tr
+abbrev spb_receiveMessage_trace_rIdx2 := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_receiveMessage_trace_rIdx2
 
-theorem spb_receiveSignalMsg_trace_rIdx2 (msgH : Nat) (tr : ExecTrace) :
-    ((DY.Libsignal.TripleRatchet.receiveSignalMsg msgH).run tr).2.val = tr :=
-  Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_receiveSignalMsg_trace_rIdx2 msgH tr
+abbrev spb_receiveSignalMsg_trace_rIdx2 := @Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.spb_receiveSignalMsg_trace_rIdx2
 
 end ProvRIdx2Proof
 

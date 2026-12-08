@@ -40,7 +40,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.CodegenFixes
 
-open Arm64 Arm64.Process Arm64.Obj Carbon Carbon.ObjLink
+open Arm64 Arm64.Process Arm64.Obj AtomSep AtomSep.ObjLink
 open VDec.IR VDec.Lift VDec.Extract VDec.High
 
 /-! ## 1. `StorePair64` Single 16-Byte Write & `vdec_coalesce` Past Non-Adjacent Prefix -/

@@ -44,8 +44,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768DecodeDeser10
 
 open Arm64 (PState leBytes128 word32OfBytesLE word64OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac Entails MachineRegs Reaches SepProp emp ptsTo regsOwn subPState)
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
+open AtomSep (Dfrac Entails MachineRegs Reaches SepProp emp ptsTo regsOwn subPState)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement)
 open LibsignalBinary.Generated.Crypto
   (cst8_off18Atom cst8_off20Atom cst8_off28Atom cst8_off30Atom
    rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom)
@@ -97,7 +97,7 @@ theorem cst8_off_words :
 @[expose] def deser10OutVecs (bs : List (BitVec 8)) (vIdx : Fin 32) : BitVec 128 :=
   let c := vIdx.val / 2
   let half := vIdx.val % 2
-  let chunk := Carbon.Pure.readSlice bs (20 * c) 20
+  let chunk := AtomSep.Pure.readSlice bs (20 * c) 20
   pack8x16 fun i => neonDecompressLane16 10 (decodeCoeff16 10 chunk (8 * half + i.val))
 
 /-! ## 2. Pure 16-Lane `deserialize_10 + decompress_10` Algebra -/
@@ -603,8 +603,8 @@ private theorem step_deser10_body {onExit : ProcessOutcome → Prop}
   refine Reaches.mono_pre ?_
     (hNext rbCur rfl rfl hx9_next hx10_next rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
       ⟨hv9, hv10, hv11, hv12, rfl, hv21⟩)
-  refine Entails.trans (Carbon.sepConj_mono (Entails.refl _) <| Carbon.sepConj_mono (Entails.refl _) <|
-    Carbon.sepConj_mono (P2 := ptsTo (rx27 + BitVec.ofNat 64 (32 * c)) .full
+  refine Entails.trans (AtomSep.sepConj_mono (Entails.refl _) <| AtomSep.sepConj_mono (Entails.refl _) <|
+    AtomSep.sepConj_mono (P2 := ptsTo (rx27 + BitVec.ofNat 64 (32 * c)) .full
       (leBytes128 (pack8x16 fun i => neonDecompressLane16 10 (decodeCoeff16 10 [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19] i.val)) ++
        leBytes128 (pack8x16 fun i => neonDecompressLane16 10 (decodeCoeff16 10 [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19] (8 + i.val))))) ?_ (Entails.refl _)) (by sep_perm)
   refine (show ∀ {p : BitVec 64} {u0 u1 w0 w1 : BitVec 128}, u0 = w0 → u1 = w1 →
@@ -644,7 +644,7 @@ private theorem step_deser10_sub_from {onExit : ProcessOutcome → Prop}
     | zero =>
       have hc15 : c = 15 := by omega
       subst hc15; dsimp only [sliceSlots, vec16PairsFrom]
-      have hchunk_len : (Carbon.Pure.readSlice bs (20 * 15) 20).length = 20 := by simp [Carbon.Pure.readSlice, hbs]
+      have hchunk_len : (AtomSep.Pure.readSlice bs (20 * 15) 20).length = 20 := by simp [AtomSep.Pure.readSlice, hbs]
       have hchunk_bnd : (inBase + BitVec.ofNat 64 (20 * 15)).toNat + 20 ≤ 2 ^ 64 := by
         rw [BitVec.toNat_add_of_lt (by simp; omega)]; simp; omega
       refine Reaches.mono_pre ?_
@@ -657,9 +657,9 @@ private theorem step_deser10_sub_from {onExit : ProcessOutcome → Prop}
         x16, x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, rsp, pst1, fpsr1, sr1⟩
       dsimp only at hpst_eq; subst hpst_eq
       sym_branch hbr
-      have hHeadLo : (pack8x16 fun i => neonDecompressLane16 10 (decodeCoeff16 10 (Carbon.Pure.readSlice bs (20 * 15) 20) i.val)) =
+      have hHeadLo : (pack8x16 fun i => neonDecompressLane16 10 (decodeCoeff16 10 (AtomSep.Pure.readSlice bs (20 * 15) 20) i.val)) =
           deser10OutVecs bs ⟨30, by decide⟩ := by dsimp only [deser10OutVecs]; simp
-      have hHeadHi : (pack8x16 fun i => neonDecompressLane16 10 (decodeCoeff16 10 (Carbon.Pure.readSlice bs (20 * 15) 20) (8 + i.val))) =
+      have hHeadHi : (pack8x16 fun i => neonDecompressLane16 10 (decodeCoeff16 10 (AtomSep.Pure.readSlice bs (20 * 15) 20) (8 + i.val))) =
           deser10OutVecs bs ⟨31, by decide⟩ := rfl
       refine (show ∀ {ctx rest : SepProp} {r : MachineRegs},
           (let rbCur := r; Reaches onExit _ (ctx ∗ regsOwn rbCur ∗ rest) post) →
@@ -671,7 +671,7 @@ private theorem step_deser10_sub_from {onExit : ProcessOutcome → Prop}
       have hc : c < 16 := by omega
       have hlt16 : c + 1 < 16 := by omega
       dsimp only [sliceSlots, vec16PairsFrom]
-      have hchunk_len : (Carbon.Pure.readSlice bs (20 * c) 20).length = 20 := by simp [Carbon.Pure.readSlice, hbs]; omega
+      have hchunk_len : (AtomSep.Pure.readSlice bs (20 * c) 20).length = 20 := by simp [AtomSep.Pure.readSlice, hbs]; omega
       have hchunk_bnd : (inBase + BitVec.ofNat 64 (20 * c)).toNat + 20 ≤ 2 ^ 64 := by
         have h20c : 20 * c < 2 ^ 64 := by omega
         rw [BitVec.toNat_add_of_lt (by simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h20c]; omega)]
@@ -694,17 +694,17 @@ private theorem step_deser10_sub_from {onExit : ProcessOutcome → Prop}
         rw [hin_next] at hx9_1; rw [hmul_next]
         refine Reaches.mono_pre ?_
           (ih (c + 1)
-            (R := ptsTo (inBase + BitVec.ofNat 64 (20 * c)) dq (Carbon.Pure.readSlice bs (20 * c) 20) ∗
+            (R := ptsTo (inBase + BitVec.ofNat 64 (20 * c)) dq (AtomSep.Pure.readSlice bs (20 * c) 20) ∗
               ptsTo (outBase + BitVec.ofNat 64 (32 * c)) .full
-                (leBytes128 (pack8x16 fun i => neonDecompressLane16 10 (decodeCoeff16 10 (Carbon.Pure.readSlice bs (20 * c) 20) i.val)) ++
-                 leBytes128 (pack8x16 fun i => neonDecompressLane16 10 (decodeCoeff16 10 (Carbon.Pure.readSlice bs (20 * c) 20) (8 + i.val)))) ∗ R)
+                (leBytes128 (pack8x16 fun i => neonDecompressLane16 10 (decodeCoeff16 10 (AtomSep.Pure.readSlice bs (20 * c) 20) i.val)) ++
+                 leBytes128 (pack8x16 fun i => neonDecompressLane16 10 (decodeCoeff16 10 (AtomSep.Pure.readSlice bs (20 * c) 20) (8 + i.val)))) ∗ R)
             (by omega) (by omega) h1 hx9_1 hx10_1 h13 hSimd1
             fun rb2 g1 g2 g5 g6 g7 g8 g9 g10 g11 g12 g13 g14 g15 g16 gSimd2 => ?_)
         · dsimp only [sliceSlots, vec16PairsFrom]; sep_perm
-        have hHeadLo : (pack8x16 fun i => neonDecompressLane16 10 (decodeCoeff16 10 (Carbon.Pure.readSlice bs (20 * c) 20) i.val)) =
+        have hHeadLo : (pack8x16 fun i => neonDecompressLane16 10 (decodeCoeff16 10 (AtomSep.Pure.readSlice bs (20 * c) 20) i.val)) =
             deser10OutVecs bs ⟨(2 * c) % 32, Nat.mod_lt _ (by decide)⟩ := by
           dsimp only [deser10OutVecs]; rw [show ((2 * c) % 32) / 2 = c by omega, show ((2 * c) % 32) % 2 = 0 by omega]; simp
-        have hHeadHi : (pack8x16 fun i => neonDecompressLane16 10 (decodeCoeff16 10 (Carbon.Pure.readSlice bs (20 * c) 20) (8 + i.val))) =
+        have hHeadHi : (pack8x16 fun i => neonDecompressLane16 10 (decodeCoeff16 10 (AtomSep.Pure.readSlice bs (20 * c) 20) (8 + i.val))) =
             deser10OutVecs bs ⟨(2 * c + 1) % 32, Nat.mod_lt _ (by decide)⟩ := by
           dsimp only [deser10OutVecs]; rw [show ((2 * c + 1) % 32) / 2 = c by omega, show ((2 * c + 1) % 32) % 2 = 1 by omega]
         refine Reaches.mono_pre (by dsimp only [sliceSlots, vec16PairsFrom]; rw [hmul_next, hHeadLo, hHeadHi]; sep_perm)
@@ -725,8 +725,8 @@ theorem deser10OutVecs_eq_polyVec128 (bs : List (BitVec 8)) (hbs : bs.length = 3
   set half := vIdx.val % 2
   have hc : c < 16 := by omega
   have hhalf : half < 2 := by omega
-  have hchunk_eq : Carbon.Pure.readSlice bs (20 * c) 20 = (bs.drop (2 * 10 * c)).take (2 * 10) := by
-    simp [Carbon.Pure.readSlice]
+  have hchunk_eq : AtomSep.Pure.readSlice bs (20 * c) 20 = (bs.drop (2 * 10 * c)).take (2 * 10) := by
+    simp [AtomSep.Pure.readSlice]
   rw [hchunk_eq]
   have hlt1024 : (decodeCoeff16 10 ((bs.drop (2 * 10 * c)).take (2 * 10)) (8 * half + i.val)).toNat < 2 ^ 10 := by
     have hlen : ((bs.drop (2 * 10 * c)).take (2 * 10)).length = 20 := by simp [hbs]; omega
@@ -767,14 +767,14 @@ theorem step_deser10_loop {onExit : ProcessOutcome → Prop}
       (by rw [decapsulateNeonAtom_len]; omega) (by decide)
   have hSlice : sliceSlots inBase dq bs 0 20 16 = ptsTo inBase dq bs := by
     rw [sliceSlots_eq_ptsTo inBase dq bs 0 20 16 (by omega) (by omega), BitVec.add_zero]
-    dsimp only [Carbon.Pure.readSlice, List.drop]; rw [List.take_of_length_le (by omega)]
+    dsimp only [AtomSep.Pure.readSlice, List.drop]; rw [List.take_of_length_le (by omega)]
   have hDup : (CodeAtomLoaded decapsulateNeonAtom pl0 ∗ regsOwn rb ∗ ptsTo inBase dq bs ∗
         vec16PairsFrom outBase .full (fun _ => 0#128) 0 16 ∗ R) ⊢
       (CodeAtomLoaded deser10SubAtom (shiftPl pl0 (pl0.atomAddr decapsulateNeonAtom.id + 0x05b0#64)) ∗
         regsOwn rb ∗ sliceSlots inBase dq bs (20 * 0) 20 16 ∗
         vec16PairsFrom outBase .full (fun _ => 0#128) 0 16 ∗ (R ∗ CodeAtomLoaded decapsulateNeonAtom pl0)) := by
-    rw [Nat.mul_zero, hSlice]; (conv => lhs; lhs; rw [Carbon.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl0)])
-    exact Entails.trans (Carbon.sepConj_mono (Carbon.sepConj_mono hSub (Entails.refl _)) (Entails.refl _)) (by sep_perm)
+    rw [Nat.mul_zero, hSlice]; (conv => lhs; lhs; rw [AtomSep.pers_dup (CodeAtomLoaded decapsulateNeonAtom pl0)])
+    exact Entails.trans (AtomSep.sepConj_mono (AtomSep.sepConj_mono hSub (Entails.refl _)) (Entails.refl _)) (by sep_perm)
   have hExitPc : (pl0.atomAddr decapsulateNeonAtom.id + 0x05b0#64) + 0x010c#64 =
       pl0.atomAddr decapsulateNeonAtom.id + 0x06bc#64 := by rw [BitVec.add_assoc]; rfl
   refine Reaches.mono_pre hDup <| step_deser10_sub_from

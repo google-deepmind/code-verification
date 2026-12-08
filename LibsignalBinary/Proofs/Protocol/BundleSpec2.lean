@@ -83,8 +83,8 @@ namespace LibsignalBinary.Proofs.Protocol.BundleSpec2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk Dfrac MachineRegs Reaches StackBelow SepProp SepPersistent emp regsOwn ptsToUninit)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (AbiCallOk Dfrac MachineRegs Reaches StackBelow SepProp SepPersistent emp regsOwn ptsToUninit)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (divergeSpec)
@@ -97,12 +97,20 @@ open CryptoGames.LibsignalSession (
 open CryptoGames.LibsignalSessionApi (Session SessionRecord)
 open CryptoVerification.SessionModel (ChainsOk)
 open LibsignalBinary.Proofs.Runtime.Defs (panicSym panicWithHookSym)
+open LibsignalBinary.Proofs.Crypto.Curve25519.Edwards (
+  EdwardsTorsionFreePlacement EdwardsTorsionFreeCtx
+)
 open LibsignalBinary.Proofs.Protocol.Placement2 (ProtocolExtRoCtx SampleNttStuckPost)
 open LibsignalBinary.Proofs.Protocol.BundleLoadedCtx (
-  ProtocolFullPlacement ProtocolFullLoadedCtx
+  ProtocolFullPlacement ProtocolFullLoadedCtx ProtocolPqxdhCanonPlacement
   protocolFullLoadedCtx_to_allocDrop protocolFullLoadedCtx_to_core
-  protocolFullLoadedCtx_to_crypto protocolFullLoadedCtx_to_codecs
-  protocolFullLoadedCtx_to_session protocolFullLoadedCtx_to_ratchetPqxdh
+  protocolFullLoadedCtx_to_pqxdhCanon
+  protocolFullLoadedCtx_to_crypto protocolFullLoadedCtx_to_codecsCoreNoTryFrom
+  protocolFullLoadedCtx_to_session protocolFullLoadedCtx_to_sessionCore
+  protocolFullLoadedCtx_to_ratchetPqxdh
+  protocolFullLoadedCtx_to_ratchetCore protocolFullLoadedCtx_to_setSessionState
+  protocolFullLoadedCtx_to_sessionSerialize protocolFullLoadedCtx_to_findRecvChain
+  protocolFullLoadedCtx_to_consumeMk
   protocolFullLoadedCtx_to_fmtAndErr protocolExtRoCtx_to_mergedRo
 )
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
@@ -406,8 +414,11 @@ theorem protocolSessionContracts_holds {onExit : ProcessOutcome → Prop} {pl : 
     (deps : ProtocolFullExtDeps onExit pl ctx m F Rep kyberDecaps spqrInitB2A) :
     ProtocolSessionContracts onExit pl ctx m :=
   have hcore := protocolFullLoadedCtx_to_core hctx
-  have hcodecs := protocolFullLoadedCtx_to_codecs hctx
+  have hcodecs := protocolFullLoadedCtx_to_codecsCoreNoTryFrom hctx
   have hsess := protocolFullLoadedCtx_to_session hctx
+  have hsessCore := protocolFullLoadedCtx_to_sessionCore hctx
+  have hset := protocolFullLoadedCtx_to_setSessionState hctx
+  have hser := protocolFullLoadedCtx_to_sessionSerialize hctx
   have halloc := protocolFullLoadedCtx_to_allocDrop hctx
   have hmro := protocolExtRoCtx_to_mergedRo hextRo
   have hfmt := protocolFullLoadedCtx_to_fmtAndErr hctx hextRo
@@ -417,19 +428,19 @@ theorem protocolSessionContracts_holds {onExit : ProcessOutcome → Prop} {pl : 
   { session_state_new_ok := fun sretPtr ourIkPtr theirIkPtr rkPtr baseKeyPtr pqVecPtr dqOik dqTik dqRk dqBk ver ourIk theirIk rk baseKey pqState pa sa pn sln sn hpn hsln hsn =>
       session_state_new_sym_ok m sretPtr ourIkPtr theirIkPtr rkPtr baseKeyPtr pqVecPtr
         dqOik dqTik dqRk dqBk ver ourIk theirIk rk baseKey pqState pa sa pn sln sn
-        hpl.core deps.ext.runtime hcore hsess deps.ext.runtimeCtx deps.ext.mallocCtx hpn hsln hsn
+        hpl.core deps.ext.runtime hcore hsessCore deps.ext.runtimeCtx deps.ext.mallocCtx hpn hsln hsn
     session_state_local_ik_exact_ok := fun block sretPtr selfPtr dq sd sn hsn =>
       session_state_local_ik_exact_sym_ok block sretPtr selfPtr dq sd sn
-        hpl.core hcore hsess halloc deps.ext.maxLogOff hsn hpl.log_align hpl.log_bnd
+        hpl.core hcore hsessCore halloc deps.ext.maxLogOff hsn hpl.log_align hpl.log_bnd
     session_state_local_ik_ok := fun block sretPtr selfPtr dq sd sn hok hal hsn =>
       session_state_local_ik_sym_ok block sretPtr selfPtr dq sd sn hok hal
-        hpl.core hcore hsess halloc deps.ext.maxLogOff hsn hpl.log_align hpl.log_bnd
+        hpl.core hcore hsessCore halloc deps.ext.maxLogOff hsn hpl.log_align hpl.log_bnd
     session_state_remote_ik_exact_ok := fun block sretPtr selfPtr dq sd sn hsn =>
       session_state_remote_ik_exact_sym_ok block sretPtr selfPtr dq sd sn
-        hpl.core hcore hsess halloc deps.ext.maxLogOff hsn hpl.log_align hpl.log_bnd
+        hpl.core hcore hsessCore halloc deps.ext.maxLogOff hsn hpl.log_align hpl.log_bnd
     session_state_remote_ik_ok := fun block sretPtr selfPtr dq sd sn hok hal hsn =>
       session_state_remote_ik_sym_ok block sretPtr selfPtr dq sd sn hok hal
-        hpl.core hcore hsess halloc deps.ext.maxLogOff hsn hpl.log_align hpl.log_bnd
+        hpl.core hcore hsessCore halloc deps.ext.maxLogOff hsn hpl.log_align hpl.log_bnd
     session_state_set_unack_secs_ok := fun selfPtr baseKeyPtr dqBk sd opkId spkId baseKey tvSec tvNsec pa sa pn sln sn hpn hsln hsn =>
       session_state_set_unack_secs_sym_ok m selfPtr baseKeyPtr dqBk sd opkId spkId baseKey tvSec tvNsec
         pa sa pn sln sn hpl.core deps.ext.runtime hcore hsess deps.ext.runtimeCtx deps.ext.mallocCtx hpn hsln hsn
@@ -439,55 +450,55 @@ theorem protocolSessionContracts_holds {onExit : ProcessOutcome → Prop} {pl : 
         deps.ext.runtimeCtx deps.ext.mallocCtx hpn hsln hsn
     session_state_unack_items_ts_ok := fun block sretPtr selfPtr dq sd sn hts hsn =>
       session_state_unack_items_ts_sym_ok block sretPtr selfPtr dq sd sn hts
-        hpl.core deps.ext.runtime hcore hsess hfmt deps.ext.runtimeCtx deps.ext.maxLogOff
+        hpl.core deps.ext.runtime hcore hsessCore hfmt deps.ext.runtimeCtx deps.ext.maxLogOff
         hsn hpl.ro320_nz hpl.log_align hpl.log_bnd
     session_state_unack_items_ok := fun block sretPtr selfPtr dq sd sn panicStack hpanic hsn =>
       session_state_unack_items_sym_ok block sretPtr selfPtr dq sd sn panicStack
-        hpl.core hpl.ext deps.ext.runtime hcore hsess hfmt deps.ext.runtimeCtx deps.ext.maxLogOff
+        hpl.core hpl.ext deps.ext.runtime hcore hsessCore hfmt deps.ext.runtimeCtx deps.ext.maxLogOff
         hpanic hsn hpl.ro320_nz hpl.log_align hpl.log_bnd
     session_state_with_sender_chain_ok := fun sretPtr selfPtr ourKpPtr ckPtr dqKp dqCk sd ourKp ck pa sa pn sln sn hpn hsln hsn =>
       session_state_with_sender_chain_sym_ok m sretPtr selfPtr ourKpPtr ckPtr dqKp dqCk sd ourKp ck
-        pa sa pn sln sn hpl.core deps.ext.runtime hcore hsess halloc
+        pa sa pn sln sn hpl.core deps.ext.runtime hcore hsessCore halloc
         deps.ext.runtimeCtx deps.ext.mallocCtx hpn hsln hsn
     session_state_with_receiver_chain_ok := fun sretPtr selfPtr theirEkPtr ckPtr dqEk dqCk sd theirEk ck pa sa pn sln sn hlen5 hpn hsln hsn =>
       session_state_with_receiver_chain_sym_ok m sretPtr selfPtr theirEkPtr ckPtr dqEk dqCk sd theirEk ck
-        pa sa pn sln sn hlen5 hpl.core deps.ext.runtime hcore hsess halloc
+        pa sa pn sln sn hlen5 hpl.core deps.ext.runtime hcore hsessCore halloc
         deps.ext.runtimeCtx deps.ext.mallocCtx deps.ext.maxLogOff deps.memmoveCode
         hpn hsln hsn hpl.sym_memmove deps.ndef_memcpy hpl.log_align hpl.log_bnd
     set_unack_kyber_pre_key_id_ok := fun block selfPtr sd p preKeyId =>
       set_unack_kyber_pre_key_id_sym_ok block selfPtr sd p preKeyId hpl.core hsess
     set_kyber_ciphertext_ok := fun selfPtr sd ct pa sa =>
-      set_kyber_ciphertext_sym_ok m selfPtr sd ct pa sa hpl.core hsess deps.ext.runtimeCtx deps.ext.mallocCtx
+      set_kyber_ciphertext_sym_ok m selfPtr sd ct pa sa hpl.core hsessCore deps.ext.runtimeCtx deps.ext.mallocCtx
     clear_unack_pre_key_msg_ok := fun selfPtr sd pa sa =>
-      clear_unack_pre_key_msg_sym_ok m selfPtr sd pa sa hpl.core hsess deps.ext.runtimeCtx deps.ext.mallocCtx
+      clear_unack_pre_key_msg_sym_ok m selfPtr sd pa sa hpl.core hsessCore deps.ext.runtimeCtx deps.ext.mallocCtx
     set_session_state_raw_ok := fun recPtr srcStatePtr prev curr newSd pa sa =>
       set_session_state_raw_sym_ok m recPtr srcStatePtr prev curr newSd pa sa
-        hpl.core halloc hsess deps.ext.runtimeCtx deps.ext.mallocCtx
+        hpl.core halloc hset deps.ext.runtimeCtx deps.ext.mallocCtx
     set_session_state_ok := fun recPtr srcStatePtr rec newSess pa sa =>
       set_session_state_sym_ok m recPtr srcStatePtr rec newSess pa sa
-        hpl.core halloc hsess deps.ext.runtimeCtx deps.ext.mallocCtx
+        hpl.core halloc hset deps.ext.runtimeCtx deps.ext.mallocCtx
     session_structure_clone_ok := fun srcBlock sretPtr srcPtr dq sd pa sa hsym =>
       session_structure_clone_sym_ok m srcBlock sretPtr srcPtr dq sd pa sa hsym
-        hpl.core hsess deps.ext.runtimeCtx deps.ext.mallocCtx
+        hpl.core hser deps.ext.runtimeCtx deps.ext.mallocCtx
     session_record_promote_state_ok := fun recPtr srcStatePtr prev curr newSd pa sa pn sln sn hnz hal hbnd hpn hsl hsn =>
       session_record_promote_state_sym_ok m hrc hmm recPtr srcStatePtr prev curr newSd pa sa pn sln sn
-        hnz hal hbnd hpn hsl hsn hpl.core halloc hsess deps.ext.runtimeCtx deps.ext.mallocCtx
+        hnz hal hbnd hpn hsl hsn hpl.core halloc hsessCore deps.ext.runtimeCtx deps.ext.mallocCtx
     session_record_promote_old_session_ok := fun recPtr srcStatePtr prev curr idx newSd pa sa pn sln sn hnz hal hbnd hpn hsl hsn =>
       session_record_promote_old_session_sym_ok m hrc hmm recPtr srcStatePtr prev curr idx newSd
-        pa sa pn sln sn hnz hal hbnd hpn hsl hsn hpl.core halloc hsess deps.ext.runtimeCtx deps.ext.mallocCtx
+        pa sa pn sln sn hnz hal hbnd hpn hsl hsn hpl.core halloc hsessCore deps.ext.runtimeCtx deps.ext.mallocCtx
     session_record_promote_matching_ok := fun sretPtr recPtr bkPtr dqBk prev curr ver bkBs pa sa pn sln sn hnz hal hbnd hpn hsl hsn =>
       session_record_promote_matching_sym_ok m hrc hmm deps.supp.subtle_black_box_hpke_ok
         sretPtr recPtr bkPtr dqBk prev curr ver bkBs pa sa pn sln sn hnz hal hbnd hpn hsl hsn
-        hpl.ro169_nz hpl.core halloc hsess hmro hfmt deps.ext.runtimeCtx deps.ext.mallocCtx
+        hpl.ro169_nz hpl.core halloc hsessCore hmro hfmt deps.ext.runtimeCtx deps.ext.mallocCtx
     session_record_deserialize_ok := fun sretPtr slicePtr dqSlice bs pa sa cp cs hcp hcs =>
       session_record_deserialize_sym_ok m hrc sretPtr slicePtr dqSlice bs pa sa cp cs hcp hcs
-        hpl.core halloc hsess hmro deps.ext.runtimeCtx deps.ext.mallocCtx
+        hpl.core halloc hsessCore hmro deps.ext.runtimeCtx deps.ext.mallocCtx
     session_record_serialize_budget_ok := fun pn sn st sretPtr recPtr dqRec prev curr pa sa hbnd hp hs hst =>
       session_record_serialize_budget_sym_ok m pn sn st sretPtr recPtr dqRec prev curr pa sa
-        hbnd hp hs hst hpl.core halloc hcodecs hsess deps.ext.runtimeCtx deps.ext.mallocCtx hprost
+        hbnd hp hs hst hpl.core halloc hcodecs hsessCore hser deps.ext.runtimeCtx deps.ext.mallocCtx hprost
     session_record_serialize_ok := fun sretPtr recPtr dqRec prev curr pa sa hbnd hp hs =>
       session_record_serialize_sym_ok m sretPtr recPtr dqRec prev curr pa sa hbnd hp hs
-        hpl.core halloc hcodecs hsess deps.ext.runtimeCtx deps.ext.mallocCtx hprost
+        hpl.core halloc hcodecs hsessCore hser deps.ext.runtimeCtx deps.ext.mallocCtx hprost
     grow_one_chain_fresh_ok := fun selfPtr oldPtr pa sa =>
       grow_one_chain_fresh_sym_ok m selfPtr oldPtr pa sa hpl.core halloc deps.ext.runtimeCtx deps.ext.mallocCtx
     grow_one_chain_grow_ok := fun selfPtr oldPtr oldCap bs pa sa =>
@@ -514,6 +525,8 @@ structure ProtocolRatchetPqxdhContracts (onExit : ProcessOutcome → Prop) (pl :
     ∀ sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp
       ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs
       ourOpkKp selfSess ourRatchetKp pa sa pn sln sn,
+      ProtocolPqxdhCanonPlacement pl → EdwardsTorsionFreePlacement pl →
+      (ctx ⊢ EdwardsTorsionFreeCtx pl) →
       pqxdhAcceptPhysNeed + initBobPostAcceptPhysNeed ≤ pn →
       pqxdhAcceptSlotsNeed + initBobPostAcceptSlotsNeed ≤ sln →
       768 + Nat.max (4944 + pqxdhAcceptSubStack m) (initBobPostAcceptSubStack m) ≤ sn →
@@ -524,6 +537,8 @@ structure ProtocolRatchetPqxdhContracts (onExit : ProcessOutcome → Prop) (pl :
           ourOpkKp selfSess ourRatchetKp pa sa pn sln sn)
   initialize_bob_session_pqxdh_stuck_ok :
     ∀ callPhys callSlots callStack,
+      ProtocolPqxdhCanonPlacement pl → EdwardsTorsionFreePlacement pl →
+      (ctx ⊢ EdwardsTorsionFreeCtx pl) →
       pqxdhAcceptPhysNeed ≤ callPhys → pqxdhAcceptSlotsNeed ≤ callSlots →
       768 + (4944 + pqxdhAcceptSubStack m) ≤ callStack →
       ∀ (rb : MachineRegs) sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp
@@ -640,37 +655,41 @@ theorem protocolRatchetPqxdhContracts_holds {onExit : ProcessOutcome → Prop} {
     (deps : ProtocolFullExtDeps onExit pl ctx m F Rep kyberDecaps spqrInitB2A) :
     ProtocolRatchetPqxdhContracts onExit pl ctx m F kyberDecaps spqrInitB2A :=
   have hcore := protocolFullLoadedCtx_to_core hctx
+  have hcanonCtx := protocolFullLoadedCtx_to_pqxdhCanon hctx
   have hcrypto := protocolFullLoadedCtx_to_crypto hctx
-  have hcodecs := protocolFullLoadedCtx_to_codecs hctx
-  have hsess := protocolFullLoadedCtx_to_session hctx
+  have hsess := protocolFullLoadedCtx_to_sessionCore hctx
   have hrat := protocolFullLoadedCtx_to_ratchetPqxdh hctx
+  have hratCore := protocolFullLoadedCtx_to_ratchetCore hctx
+  have hfind := protocolFullLoadedCtx_to_findRecvChain hctx
+  have hcmk := protocolFullLoadedCtx_to_consumeMk hctx
   have halloc := protocolFullLoadedCtx_to_allocDrop hctx
   have hmro := protocolExtRoCtx_to_mergedRo hextRo
   have hfmt := protocolFullLoadedCtx_to_fmtAndErr hctx hextRo
   have hmm := memmove_in_buf_of_deps hpl deps.ext.runtimeCtx deps.memmoveCode deps.ndef_memcpy
-  have hcanon := public_key_is_canonical_atom_of_deps hpl hctx deps
   { handshake_keys_derive_ok := fun sretPtr secretsPtr dqSec secretsBs pa sa sn hst =>
       handshake_keys_derive_sym_ok F m.Heap sretPtr secretsPtr dqSec secretsBs pa sa sn hst
         hpl.core hrat hcrypto deps.ext.runtimeCtx (deps.ext.crypto.sha256_compress_ok pa sa) deps.memset_ok
-    initialize_bob_session_pqxdh_ok := fun sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs ourOpkKp selfSess ourRatchetKp pa sa pn sln sn hpn hsln hsn =>
+    initialize_bob_session_pqxdh_ok := fun sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs ourOpkKp selfSess ourRatchetKp pa sa pn sln sn hplCanon hplTf hctxTf hpn hsln hsn =>
       initialize_bob_session_pqxdh_sym_ok F kyberDecaps spqrInitB2A m
         sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp
         ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs
         ourOpkKp selfSess ourRatchetKp pa sa pn sln sn
-        hpl.core deps.ext.runtime deps.ext.crypto deps.supp
-        hcore hcrypto hsess hrat halloc hcodecs hmro
-        deps.ext.runtimeCtx deps.ext.mallocCtx deps.ext.spqr deps.memset_ok hcanon hpn hsln hsn
-    initialize_bob_session_pqxdh_stuck_ok := fun cp cs cst hpn hsln hsn rb sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs ourOpkKp selfSess ourRatchetKp pa sa cap hsp hcap hx8 hx0 hx1 hal h344 hpre hdiv hpa hsa =>
-      initialize_bob_session_pqxdh_stuck F kyberDecaps m hpl.core deps.ext.crypto deps.supp
-        hrat hcore halloc hcodecs hmro deps.ext.runtimeCtx deps.ext.mallocCtx hcanon
+        hpl.core hplCanon deps.ext.runtime deps.ext.crypto deps.supp
+        hcore hcrypto hsess hrat halloc hcanonCtx hmro
+        deps.ext.runtimeCtx deps.ext.mallocCtx deps.ext.spqr deps.memset_ok
+        (public_key_is_canonical_atom_of_deps hpl hplCanon hplTf hctx hctxTf deps) hpn hsln hsn
+    initialize_bob_session_pqxdh_stuck_ok := fun cp cs cst hplCanon hplTf hctxTf hpn hsln hsn rb sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs ourOpkKp selfSess ourRatchetKp pa sa cap hsp hcap hx8 hx0 hx1 hal h344 hpre hdiv hpa hsa =>
+      initialize_bob_session_pqxdh_stuck F kyberDecaps m hpl.core hplCanon deps.ext.crypto deps.supp
+        hrat hcore halloc hcanonCtx hmro deps.ext.runtimeCtx deps.ext.mallocCtx
+        (public_key_is_canonical_atom_of_deps hpl hplCanon hplTf hctx hctxTf deps)
         cp cs cst hpn hsln hsn rb sretPtr paramsPtr ctBoxPtr ourRatchetKpPtr dqP dqCt dqRkp
         ourIk ourIdSk ourSpkKp theirIk theirEk kpkPub kpkSec ctBs ourOpkKp selfSess ourRatchetKp
         pa sa cap hsp hcap hx8 hx0 hx1 hal h344 hpre hdiv hpa hsa
-    spqr_chain_params_ok := fun selfConn => spqr_chain_params_sym_ok selfConn hpl.core hrat
+    spqr_chain_params_ok := fun selfConn => spqr_chain_params_sym_ok selfConn hpl.core hratCore
     chain_key_to_pb_ok := fun sretPtr ckPtr dq ck pa sa =>
-      chain_key_to_pb_sym_ok m sretPtr ckPtr dq ck pa sa hpl.core hrat deps.ext.runtimeCtx deps.ext.mallocCtx
+      chain_key_to_pb_sym_ok m sretPtr ckPtr dq ck pa sa hpl.core hratCore deps.ext.runtimeCtx deps.ext.mallocCtx
     otr_apply_to_session_state_ok := fun otrPtr statePtr otr sd pa sa =>
-      otr_apply_to_session_state_sym_ok m otrPtr statePtr otr sd pa sa hpl.core hrat deps.ext.runtimeCtx deps.ext.mallocCtx
+      otr_apply_to_session_state_sym_ok m otrPtr statePtr otr sd pa sa hpl.core hratCore deps.ext.runtimeCtx deps.ext.mallocCtx
     chain_key_message_keys_ok := fun ckPtr sretPtr dqCk ck pa sa sn hst =>
       chain_key_message_keys_sym_ok m F ckPtr sretPtr dqCk ck pa sa sn hst
         hpl.core hrat hcrypto deps.ext.runtimeCtx deps.ext.mallocCtx deps.ext.crypto deps.memset_ok
@@ -693,38 +712,38 @@ theorem protocolRatchetPqxdhContracts_holds {onExit : ProcessOutcome → Prop} {
         hpl.core hrat hcrypto deps.ext.runtimeCtx deps.ext.mallocCtx deps.ext.crypto deps.memset_ok
     ratchet_find_recv_chain_key_ok := fun block sretPtr rsPtr theirEkPtr dqRs dqEk rs theirEk sn hst =>
       ratchet_find_recv_chain_key_sym_ok block sretPtr rsPtr theirEkPtr dqRs dqEk rs theirEk sn hst
-        hpl.core hcore hrat hsess hmro hfmt deps.ext.maxLogOff
+        hpl.core hcore hfind hmro hfmt deps.ext.maxLogOff
         deps.supp.subtle_black_box_dalek_ok hpl.ro297_nz hpl.log_align hpl.log_bnd
     ratchet_consume_message_key_abort_ok := fun abortPre sretPtr rsPtr theirEkPtr ckPtr addrStrPtr dqEk dqCk dqAddr rs theirEk ck counter msgType addrStr pa sa pn sln panicStack sn hpn hsln hsn hpanic =>
       ratchet_consume_message_key_abort_sym_ok m F abortPre sretPtr rsPtr theirEkPtr ckPtr addrStrPtr
         dqEk dqCk dqAddr rs theirEk ck counter msgType addrStr pa sa pn sln panicStack sn
-        hpn hsln hsn hpl.core halloc hcore hcrypto hsess hrat hmro
+        hpn hsln hsn hpl.core halloc hcore hcrypto hsess hfind hcmk hmro
         deps.ext.runtimeCtx deps.ext.mallocCtx deps.ext.maxLogOff
         deps.ext.crypto deps.supp.subtle_black_box_dalek_ok deps.memset_ok hmm hpanic
         hpl.log_align hpl.log_bnd
     ratchet_consume_message_key_ok := fun sretPtr rsPtr theirEkPtr ckPtr addrStrPtr dqEk dqCk dqAddr rs theirEk ck counter msgType addrStr pa sa pn sln panicStack sn hdq hch hmj hpn hsln hsn hpanic =>
       ratchet_consume_message_key_sym_ok m F sretPtr rsPtr theirEkPtr ckPtr addrStrPtr
         dqEk dqCk dqAddr rs theirEk ck counter msgType addrStr pa sa pn sln panicStack sn
-        hdq hch hmj hpn hsln hsn hpl.core halloc hcore hcrypto hsess hrat hmro
+        hdq hch hmj hpn hsln hsn hpl.core halloc hcore hcrypto hsess hfind hcmk hmro
         deps.ext.runtimeCtx deps.ext.mallocCtx deps.ext.maxLogOff
         deps.ext.crypto deps.supp.subtle_black_box_dalek_ok deps.memset_ok hmm hpanic
         hpl.log_align hpl.log_bnd
     ratchet_consume_message_key_valid_ok := fun sretPtr rsPtr theirEkPtr ckPtr addrStrPtr dqEk dqCk dqAddr rs theirEk ck counter msgType addrStr pa sa pn sln sn hdq hch hmj hv hpn hsln hsn =>
       ratchet_consume_message_key_valid_sym_ok m F sretPtr rsPtr theirEkPtr ckPtr addrStrPtr
         dqEk dqCk dqAddr rs theirEk ck counter msgType addrStr pa sa pn sln sn
-        hdq hch hmj hv hpn hsln hsn hpl.core halloc hcore hcrypto hsess hrat hmro
+        hdq hch hmj hv hpn hsln hsn hpl.core halloc hcore hcrypto hsess hfind hcmk hmro
         deps.ext.runtimeCtx deps.ext.mallocCtx deps.ext.maxLogOff
         deps.ext.crypto deps.supp.subtle_black_box_dalek_ok deps.memset_ok hmm hpl.log_align hpl.log_bnd
     tr_apply_to_session_state_ok := fun trPtr statePtr tr sd pa sa pn sln sn hpn hsln hsn =>
       tr_apply_to_session_state_sym_ok m trPtr statePtr tr sd pa sa pn sln sn
-        hpl.core deps.ext.runtime hcore hsess hrat halloc deps.ext.runtimeCtx deps.ext.mallocCtx hpn hsln hsn
+        hpl.core deps.ext.runtime hcore hsess hratCore halloc deps.ext.runtimeCtx deps.ext.mallocCtx hpn hsln hsn
     otr_from_session_state_ok := fun sretPtr statePtr sd pa sa pn sln sn hpn hsln hsn =>
       otr_from_session_state_sym_ok m sretPtr statePtr sd pa sa pn sln sn
-        hpl.core hcore hsess hrat halloc hmro deps.ext.maxLogOff
+        hpl.core hcore hsess hratCore halloc hmro deps.ext.maxLogOff
         deps.ext.runtimeCtx deps.ext.mallocCtx hpl.log_align hpl.log_bnd hpn hsln hsn
     tr_from_session_state_ok := fun sretPtr statePtr sd selfSession pa sa pn sln sn hrcs hpn hsln hsn =>
       tr_from_session_state_sym_ok m sretPtr statePtr sd selfSession pa sa pn sln sn
-        hpl.core hcore hsess hrat halloc hmro deps.ext.maxLogOff
+        hpl.core hcore hsess hratCore halloc hmro deps.ext.maxLogOff
         deps.ext.runtimeCtx deps.ext.mallocCtx hrcs hpl.log_align hpl.log_bnd hpn hsln hsn }
 
 end LibsignalBinary.Proofs.Protocol.BundleSpec2

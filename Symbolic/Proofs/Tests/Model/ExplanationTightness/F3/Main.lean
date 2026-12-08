@@ -59,8 +59,7 @@ private theorem fTr_compromised_old_rk : (tracePredicatesOld fTr).Compromised ke
 private theorem fTr_fsExcuse_old_mkA : FSExcuse (tracePredicatesOld fTr) mkA :=
   Or.inr (Or.inr ⟨keys1.rk, stA0.cks, derivesChain_stA0, derivesMsgKey_stA0, fTr_compromised_old_rk⟩)
 
-private theorem not_compromised_fTr (k : Bytes) :
-    ¬ (mkTestTracePredicates fTr).Compromised k := by
+private theorem not_compromised_fTr (k : Bytes) : ¬ (mkTestTracePredicates fTr).Compromised k := by
   rintro (⟨s, i, h⟩ | ⟨s, i, h⟩ | ⟨s, n, i, h⟩ | ⟨s, n, i, h⟩ | ⟨s, n, i, h⟩ |
       ⟨⟨keys, j, hk, hkk⟩, hall⟩ | ⟨_, h⟩)
   · exact fTr_no_exposed h rfl
@@ -79,7 +78,6 @@ private theorem not_fsExcuse_fTr (mk : Bytes) : ¬ FSExcuse (mkTestTracePredicat
 /-- On `fTr`, the existential baseline `tracePredicatesOld` excuses `mkA` even though `mkA` is
 attacker-unknown and unexcused under `mkTestTracePredicates`. -/
 theorem oldOverExcuses_replay_witness : OldOverExcusesReplayWitness :=
-  ⟨fTr, fTr_reach, mkA, fTr_messageKey_mkA, fTr_not_knows_mkA, fTr_fsExcuse_old_mkA,
-    not_fsExcuse_fTr mkA⟩
+  ⟨fTr, fTr_reach, mkA, fTr_messageKey_mkA, fTr_not_knows_mkA, fTr_fsExcuse_old_mkA, not_fsExcuse_fTr mkA⟩
 
 end Symbolic.Proofs.Tests.Model.ExplanationTightness.F3.Main

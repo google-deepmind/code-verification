@@ -10,7 +10,6 @@ limitations under the License.
 module
 
 public import Arm64
-public import LibsignalBinary.Specifications.SignalSession.CliProcess
 public import BugInjection.Proofs.Spec.CliExec.RadixMemAux
 public import BugInjection.Proofs.Spec.CliExec.RadixMem
 public import BugInjection.Proofs.Spec.CliExec.RadixMemVm
@@ -38,20 +37,16 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Proofs.CliExec.PlacedExecBatched
 
-open Arm64 Arm64.Mem
-open CryptoVerification.SignalSession (Inputs)
+open Arm64 Arm64.Mem Arm64.Process
 open Symbolic.BugInjection.Proofs.CliExec.RadixMem (FastMem)
-open Symbolic.BugInjection.Proofs.CliExec.RadixMemVm (sanitizeMmapAddrFast)
-open Symbolic.BugInjection.Proofs.CliExec.RadixMemVmBatched (sanitizeMmapAddrFastB
-  sanitizeMmapAddrFast_eq_batched)
 open Symbolic.BugInjection.Proofs.CliExec.FastState (FastState)
 open Symbolic.BugInjection.Proofs.CliExec.PlacedExecCore (FastProgPlaced PrebuiltElfPlaced
-  fastSetBrk fastSetPhysMemAvail fastNextOracle fastExecFcntl fastExecOpenat
+  fastSetBrk fastSetPhysMemAvail fastExecFcntl fastExecOpenat
   fastExecClose fastExecRead fastExecWrite fastExecFstat fastExecFutex
   fastExecBrk fastExecMunmap fastExecMremap fastExecMmap fastExecMprotect
   fastExecSyscallPlaced fastExecStxr fastEvalInstPlaced
   fastStepMemPlaced fastStepPlacedSub fastRunChunkCachedPlacedCore fastRunChunkCachedPlaced
-  initFastStateFromBasePlaced checkFastExited0 checkFastExited checkFastAborted)
+  initFastStateFromBasePlacedProcess checkFastExited0 checkFastExited checkFastAborted)
 open Symbolic.BugInjection.Proofs.CliExec.ElfFullSpecPlacedCore (ElfFullSpecPlaced MkCkpt
   prebuiltOfFullPlaced headerElfOfFullPlaced runElfChunkPlacedLHS
   checkElfFinalChunkPlacedExited0 checkElfFinalChunkPlacedExited
@@ -144,54 +139,10 @@ theorem fastExecMunmap_eq_batched (fs : FastState) :
   simp only [FastMem.allPerm_eq_batched, FastMem.countRw_eq_batched,
     FastMem.unmapNonFrozen_eq_batched]
 
-def fastExecMremapB (fs : FastState) : Option FastState :=
-  let oldAddr := untaggedAddr (fs.readReg64 Reg.x0)
-  let oldLen := (fs.readReg64 Reg.x1).toNat
-  let newLen := (fs.readReg64 Reg.x2).toNat
-  let flags := fs.readReg64 Reg.x3
-  if flags != MREMAP_MAYMOVE then
-    none
-  else if oldAddr.toNat % PAGE_SIZE != 0 || newLen == 0 ||
-      !decide (newLen ≤ USER_VA_LIMIT) then
-    some ((fs.writeReg64 Reg.x0 (-EINVAL)).advancePC)
-  else if oldLen == 0 || !decide (oldLen ≤ 2 ^ 64 - PAGE_SIZE) then
-    none
-  else if fs.oracle.mremapRefusal fs.oracleIdx == some .enomem then
-    some (((fastNextOracle fs).writeReg64 Reg.x0 (-ENOMEM)).advancePC)
-  else
-    let oldAligned := Arm64.pageAlignUp oldLen
-    let newAligned := Arm64.pageAlignUp newLen
-    if !decide (oldAddr.toNat + oldAligned ≤ USER_VA_LIMIT) then
-      none
-    else if !fs.mem.allPermB (fun p => !p.frozen) oldAddr oldAligned then
-      none
-    else if fs.mem.canMapB oldAddr oldAligned then
-      some (((fastNextOracle fs).writeReg64 Reg.x0 EFAULT_RET).advancePC)
-    else if !fs.mem.allPermB (· == some Perm.rw) oldAddr oldAligned then
-      none
-    else if !fs.mem.allAnonB oldAddr oldAligned then
-      none
-    else if fs.oracle.mremapRefusal fs.oracleIdx == some .efault then
-      some (((fastNextOracle fs).writeReg64 Reg.x0 EFAULT_RET).advancePC)
-    else
-      let fmUnmapped := fs.mem.unmapNonFrozenB oldAddr oldAligned
-      match sanitizeMmapAddrFastB fmUnmapped (fs.oracle.mmap fs.oracleIdx) newAligned with
-      | none =>
-        some (((fastNextOracle fs).writeReg64 Reg.x0 (-ENOMEM)).advancePC)
-      | some newBase =>
-        if !decide (newAligned ≤ fs.physMemAvail + oldAligned) then
-          some (fs.setStatus .OutOfMemory)
-        else
-          let fm' := remapRwB fs.mem oldAddr oldAligned newBase newAligned
-          let st1 := fastSetPhysMemAvail (fs.setMem fm') (fs.physMemAvail + oldAligned - newAligned)
-          some (((fastNextOracle st1).writeReg64 Reg.x0 newBase).advancePC)
+def fastExecMremapB (_fs : FastState) : Option FastState := none
 
 theorem fastExecMremap_eq_batched (fs : FastState) :
-    fastExecMremap fs = fastExecMremapB fs := by
-  unfold fastExecMremap fastExecMremapB
-  simp only [FastMem.allPerm_eq_batched, FastMem.canMap_eq_batched, FastMem.allAnon_eq_batched,
-    FastMem.unmapNonFrozen_eq_batched, sanitizeMmapAddrFast_eq_batched, remapRw_eq_batched]
-  rfl
+    fastExecMremap fs = fastExecMremapB fs := rfl
 
 def fastExecMmapB (fs : FastState) : Option FastState :=
   let len := (fs.readReg64 Reg.x1).toNat
@@ -226,28 +177,14 @@ def fastExecMmapB (fs : FastState) : Option FastState :=
         some (((fastSetPhysMemAvail (fs.setMem fm')
           (fs.physMemAvail + reclaimed - size)).writeReg64 Reg.x0 addr).advancePC)
   else
-    let size := Arm64.pageAlignUp len
-    match sanitizeMmapAddrFastB fs.mem (fs.oracle.mmap fs.oracleIdx) size with
-    | some base =>
-      if prot == MMAP_PROT_NONE then
-        let fm' := (fs.mem.mapZeroB base size).setPermNonFrozenB base size Perm.protNone
-        some (((fastNextOracle (fs.setMem fm')).writeReg64 Reg.x0 base).advancePC)
-      else if !decide (size ≤ fs.physMemAvail) then
-        some (fs.setStatus .OutOfMemory)
-      else
-        let fm' := fs.mem.mapZeroB base size
-        let st1 := fastSetPhysMemAvail (fs.setMem fm') (fs.physMemAvail - size)
-        some (((fastNextOracle st1).writeReg64 Reg.x0 base).advancePC)
-    | none =>
-      some (fs.setStatus .OutOfMemory)
+    none
 
 theorem fastExecMmap_eq_batched (fs : FastState) :
     fastExecMmap fs = fastExecMmapB fs := by
   unfold fastExecMmap fastExecMmapB
   simp only [FastMem.allPerm_eq_batched, FastMem.countRw_eq_batched,
     FastMem.unmapNonFrozen_eq_batched, FastMem.mapZero_eq_batched,
-    FastMem.setPermNonFrozen_eq_batched, sanitizeMmapAddrFast_eq_batched]
-  rfl
+    FastMem.setPermNonFrozen_eq_batched]
 
 def fastExecMprotectB (fs : FastState) : Option FastState :=
   let addr := untaggedAddr (fs.readReg64 Reg.x0)
@@ -353,19 +290,20 @@ theorem fastRunChunkCachedPlaced_eq_batched (fp : FastProgPlaced) (k : Nat) (fs 
   rw [fastEvalInstPlaced_eq_batched]
 
 /-- Cache-line-batched counterpart of `runElfChunkPlacedLHS`. -/
-def runElfChunkPlacedLHSB (spec : ElfFullSpecPlaced) (inp : Inputs) (n : Nat) (ck : MkCkpt) :
-    Option FastState :=
+def runElfChunkPlacedLHSB (spec : ElfFullSpecPlaced) (pinputs : ProcessInputs) (n : Nat)
+    (ck : MkCkpt) : Option FastState :=
   let pb := prebuiltOfFullPlaced spec
-  match initFastStateFromBasePlaced (headerElfOfFullPlaced spec) pb inp with
+  match initFastStateFromBasePlacedProcess (headerElfOfFullPlaced spec) pb pinputs with
   | none => none
   | some fs0 => fastRunChunkCachedPlacedB pb.prog n (ck pb fs0)
 
-theorem runElfChunkPlacedLHS_eq_batched (spec : ElfFullSpecPlaced) (inp : Inputs) (n : Nat)
-    (ck : MkCkpt) :
-    runElfChunkPlacedLHS spec inp n ck = runElfChunkPlacedLHSB spec inp n ck := by
+theorem runElfChunkPlacedLHS_eq_batched (spec : ElfFullSpecPlaced) (pinputs : ProcessInputs)
+    (n : Nat) (ck : MkCkpt) :
+    runElfChunkPlacedLHS spec pinputs n ck = runElfChunkPlacedLHSB spec pinputs n ck := by
   unfold runElfChunkPlacedLHS runElfChunkPlacedLHSB
   dsimp only
-  cases initFastStateFromBasePlaced (headerElfOfFullPlaced spec) (prebuiltOfFullPlaced spec) inp with
+  cases initFastStateFromBasePlacedProcess (headerElfOfFullPlaced spec)
+      (prebuiltOfFullPlaced spec) pinputs with
   | none => rfl
   | some fs0 => exact fastRunChunkCachedPlaced_eq_batched _ n _
 

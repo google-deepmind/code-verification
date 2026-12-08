@@ -86,6 +86,7 @@ def cliPqPartyPaths (party : Party)
   otkIds.map oneTimeKyberPreKeyFile ++
   (lrkIds.map fun i => [lastResortKyberPreKeyFile i, baseKeysFile i]).flatten
 
+/-- Relative directory paths managed for the party described by `st : PqParty`. -/
 def cliPqPartyPathsOf (st : PqParty) : List String :=
   cliPqPartyPaths st.party
     (st.signed.map (·.1))
@@ -208,6 +209,7 @@ structure CliDriverState (S : SignalPqxdh.Setup) (l : Nat) extends ModelDriverSt
 abbrev CliDrvMT (S : SignalPqxdh.Setup) (l : Nat) (M : Type → Type) :=
   StateT (CliDriverState S l) (StateT (SignalPqxdh.KeyIndState S) M)
 
+/-- Probabilistic monad of the retained-directory CLI driver (`CliDrvMT S l ProbComp`). -/
 abbrev CliDrvM (S : SignalPqxdh.Setup) (l : Nat) :=
   CliDrvMT S l ProbComp
 
@@ -219,6 +221,7 @@ def bhLiftCliM {S : SignalPqxdh.Setup} {l : Nat} {M : Type → Type} [Monad M] [
   set { cds with toModelDriverState := ds' }
   return a
 
+/-- Lifts a `BHDrvM` computation into `CliDrvM`, leaving `instGs` unchanged. -/
 def bhLiftCli {S : SignalPqxdh.Setup} {l : Nat} {α : Type}
     (m : BHDrvM S l α) : CliDrvM S l α := do
   let cds ← get
@@ -226,12 +229,15 @@ def bhLiftCli {S : SignalPqxdh.Setup} {l : Nat} {α : Type}
   set { cds with toModelDriverState := ds' }
   return a
 
+/-- Lifts a pure `CliRun` function into `ProbComp (Option Outcome)`. -/
 def cliRunPure (run : CliRun) (i : Inputs) : ProbComp (Option Outcome) :=
   pure (run i)
 
+/-- Constructs the `Inputs` record for a CLI `send` invocation from party state `s`. -/
 abbrev cliPqSendInp (s : CliPartyState) (m : List (BitVec 8)) (rs : BitVec 512) : Inputs :=
   cliPqDirInputs s.dir (.send (partyAddress s.bin.party.other)) [] (LibsignalSpqrV1.coinBytes rs) m
 
+/-- Constructs the `Inputs` record for a CLI `recv` invocation from party state `s`. -/
 abbrev cliPqRecvInp (s : CliPartyState) (c : List (BitVec 8)) (rc : BitVec 256) : Inputs :=
   cliPqDirInputs s.dir (.recv (partyAddress s.bin.party.other)) [] (HMAC.keyToBytes32 rc) c
 
@@ -307,7 +313,9 @@ def cliPqReceive (run : CliRun) (l : Nat) {S : SignalPqxdh.Setup}
         else if bhHdrOfPreKeyMsg m == bi.hdr then call ()
         else none
       | none =>
-        if s.bin.bytes.isEmpty || s.bin.epochs.epoch == 0 then none
+        if bhMalformedPreKeyForBob (!s.bin.bytes.isEmpty) bi.hdr c then
+          call ()
+        else if s.bin.bytes.isEmpty || s.bin.epochs.epoch == 0 then none
         else if c.head? == some wireWhisper then call ()
         else none
 
@@ -320,21 +328,25 @@ def cliPqScheme (run : CliRun) (l : Nat) {S : SignalPqxdh.Setup}
   send s m rs := cliPqSend run s m.toList rs
   receive s c rc := cliPqReceive run l bi s c rc
 
+/-- Monadic `init` CLI call returning the initialized initiator `CliPartyState`. -/
 def cliPqInitM {M : Type → Type} [Monad M] (runM : Inputs → M (Option Outcome))
     (W : PEParams) (dA : PqParty) (b : PreKeyBundleFields)
     (t : List.Vector (BitVec 8) initiateTapeLen) : M (Option CliPartyState) :=
   (fun out => cliPqInit (fun _ => out) W dA b t) <$> runM (pqInitInputs W dA b t)
 
+/-- Monadic `send` CLI call returning the updated `CliPartyState` and wire ciphertext bytes. -/
 def cliPqSendM {M : Type → Type} [Monad M] (runM : Inputs → M (Option Outcome))
     (s : CliPartyState) (m : List (BitVec 8)) (rs : BitVec 512) :
     M (CliPartyState × List (BitVec 8)) :=
   (fun out => cliPqSend (fun _ => out) s m rs) <$> runM (cliPqSendInp s m rs)
 
+/-- Monadic raw `recv` CLI call returning `(state', epoch, index, plaintextBytes)` on success. -/
 def cliPqRecvM {M : Type → Type} [Monad M] (runM : Inputs → M (Option Outcome))
     (s : CliPartyState) (c : List (BitVec 8)) (rc : BitVec 256) :
     M (Option (CliPartyState × Nat × Nat × List (BitVec 8))) :=
   (fun out => cliPqRecv (fun _ => out) s c rc) <$> runM (cliPqRecvInp s c rc)
 
+/-- Monadic `receive` CLI step enforcing wire-length and pre-key header checks before `cliPqRecvM`. -/
 def cliPqReceiveM {M : Type → Type} [Monad M] (runM : Inputs → M (Option Outcome))
     (l : Nat) {S : SignalPqxdh.Setup} {l' : Nat} (bi : ModelDriverInstance S l')
     (s : CliPartyState) (c : List (BitVec 8)) (rc : BitVec 256) :
@@ -355,7 +367,9 @@ def cliPqReceiveM {M : Type → Type} [Monad M] (runM : Inputs → M (Option Out
         else if bhHdrOfPreKeyMsg m == bi.hdr then call ()
         else pure none
       | none =>
-        if s.bin.bytes.isEmpty || s.bin.epochs.epoch == 0 then pure none
+        if bhMalformedPreKeyForBob (!s.bin.bytes.isEmpty) bi.hdr c then
+          call ()
+        else if s.bin.bytes.isEmpty || s.bin.epochs.epoch == 0 then pure none
         else if c.head? == some wireWhisper then call ()
         else pure none
 
@@ -438,6 +452,7 @@ def cliDrvStartM {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
                 instGs := ds.instGs ++ [gsDir] }
   return some ds.bhInsts.length
 
+/-- Promotes `KeyInd` session `sid` into a live CLI SM instance under `run : CliRun`. -/
 def cliDrvStart (S : SignalPqxdh.Setup) (l : Nat) (P : SignalPqxdh.Primitives)
     (run : CliRun) (W : PEParams) (mode : BHDrvMode S) (sid : SignalPqxdh.SessionId S) :
     CliDrvM S l (Option Nat) :=
@@ -474,6 +489,7 @@ def cliRunStdSMM {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
                 instGs := ds.instGs.set i (some gs') }
   return r
 
+/-- Pure-`CliRun` specialization of `cliRunStdSMM`. -/
 def cliRunStdSM (S : SignalPqxdh.Setup) (l : Nat) {Pt : Type}
     (run : CliRun) (qep : Nat)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
@@ -497,18 +513,22 @@ def cliStepLocalSMM {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
     if (bhDecodePreKeyMsgE c).isSome then return none
     else cliRunStdSMM S l runM qep decT encT ds i bi im gs (.inl (.inl (.inr (.A, c))))
   | .inl (.inr (.A, c)) => do
-    if (bhDecodePreKeyMsgE c).isSome then return none
+    if c.head? == some wirePrekey then return none
     else cliRunStdSMM S l runM qep decT encT ds i bi im gs (.inl (.inr (.A, c)))
   | .inl (.inl (.inr (.B, c))) => do
     if (bhPartneredInnerBytes im.bobAccepted bi.meA.regId bi.hdr c).isNone then return none
     else cliRunStdSMM S l runM qep decT encT ds i bi im gs (.inl (.inl (.inr (.B, c))))
   | .inl (.inr (.B, c)) => do
-    if !im.bobAccepted then return none
+    if bhMalformedPreKeyForBob im.bobAccepted bi.hdr c then
+      let r ← cliRunStdSMM S l runM qep decT encT ds i bi im gs (.inl (.inr (.B, c)))
+      return match r with | some .rejected => none | _ => r
+    else if !im.bobAccepted then return none
     else if (bhPartneredInnerBytes true bi.meA.regId bi.hdr c).isNone ||
         bhPartneredInTransitA true bi.meA.regId bi.hdr c gs then return none
     else cliRunStdSMM S l runM qep decT encT ds i bi im gs (.inl (.inr (.B, c)))
   | q => cliRunStdSMM S l runM qep decT encT ds i bi im gs q
 
+/-- Pure-`CliRun` specialization of `cliStepLocalSMM`. -/
 def cliStepLocalSM (S : SignalPqxdh.Setup) (l : Nat) {Pt : Type}
     (run : CliRun) (qep : Nat)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
@@ -542,6 +562,7 @@ abbrev cliDrvSMM {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
           set { ds with instMeta := ds.instMeta.set i (bhMetaAfterSM ds.toModelDriverState bi im q r) }; return r
     | _, _ => return bhSmDefaultWithSpqr q
 
+/-- Pure-`CliRun` specialization of `cliDrvSMM`. -/
 def cliDrvSM (S : SignalPqxdh.Setup) (l : Nat) {Pt : Type}
     (run : CliRun) (qep : Nat)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
@@ -549,6 +570,7 @@ def cliDrvSM (S : SignalPqxdh.Setup) (l : Nat) {Pt : Type}
     QueryImpl (cliGameDrSpec l (BitVec 512)) (CliDrvM S l) :=
   cliDrvSMM S l (cliRunPure run) qep decT encT ext
 
+/-- Monadic control oracle handler dispatching `startDR` to `cliDrvStartM`. -/
 abbrev cliDrvCtlM {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
     (S : SignalPqxdh.Setup) (l : Nat) (P : SignalPqxdh.Primitives)
     (runM : Inputs → M (Option Outcome)) (W : PEParams) (mode : BHDrvMode S) :
@@ -572,6 +594,7 @@ abbrev cliDrvImplM {M : Type → Type} [Monad M] [MonadLiftT ProbComp M]
     (fun q => bhLiftCliM (M := M) (bhDrvKeyInd S l P false q)) +
     cliDrvCtlM S l P runM W mode + cliDrvSMM S l runM qep decT encT ext
 
+/-- Pure-`CliRun` specialization of `cliDrvImplM`. -/
 def cliDrvImpl (S : SignalPqxdh.Setup) (l : Nat) {Pt : Type}
     (P : SignalPqxdh.Primitives) (run : CliRun) (W : PEParams) (qep : Nat)
     (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)

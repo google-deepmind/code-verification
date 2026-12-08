@@ -45,8 +45,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsGlueInit
 
 open Arm64 (leBytes64 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac MachineRegs Reaches SepProp StackBelow ptsTo ptsToUninit regsOwn)
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement)
+open AtomSep (Dfrac MachineRegs Reaches SepProp StackBelow ptsTo ptsToUninit regsOwn)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement)
 open VerifiedLibraries.MuslRust (memsetUninitSpec memsetUninitSpec_frameX30)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak (sha3_256List sha3_512List)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs (
@@ -115,7 +115,7 @@ private theorem step_initC {onExit : ProcessOutcome → Prop}
   have h80b0_pre : ptsTo (rb.sp + 0x80b0#64) .full hPk = ptsTo (rb.x29 - 112#64) .full hPk := by
     rw [h80b0_to_x29]
   sep_rw [h70_split]; sep_rw [h9d0_split]; sep_rw [ha30_split]; sep_rw [h80b0_pre]
-  simp only [uninitSlots, Nat.reduceAdd, Carbon.sepConj_emp]
+  simp only [uninitSlots, Nat.reduceAdd, AtomSep.sepConj_emp]
   sym_kyber_seg segEncInitC segEncInitC_len segEncInitC_norel segEncInitC_al to 0x0054
   apply bind_regs; intro rb1 hrb1
   simp only [hx29, h80b0_from_x29] at hrb1 ⊢
@@ -140,8 +140,8 @@ private theorem step_initC {onExit : ProcessOutcome → Prop}
       (bs1 := leBytes128 (word128OfBytesLE hPk 0))
       (bs2 := leBytes128 (word128OfBytesLE hPk 16)) (by simp)
     have hp := leBytes128_pair_32 hhPk
-    rw [Carbon.readSlice_zero_full hhPk] at hp
-    simp only [Carbon.Pure.leBytes128_length, Nat.reduceAdd, hp] at h
+    rw [AtomSep.readSlice_zero_full hhPk] at hp
+    simp only [AtomSep.Pure.leBytes128_length, Nat.reduceAdd, hp] at h
     exact h
   have hm9b0 :
       (ptsTo (rb.sp + 0x9b0#64) .full m ∗ ptsTo (rb.sp + 0x9d0#64) .full hPk) =
@@ -184,31 +184,31 @@ private theorem step_initD {onExit : ProcessOutcome → Prop}
   have h5a50_split : ptsToUninit (rb.sp + 0x5a50#64) 32 = uninitSlots rb.sp 0x5a50 16 2 :=
     ptsToUninit_eq_uninitSlots rb.sp 0x5a50 16 2 (by decide)
   sep_rw [h9f0_split]; sep_rw [h5a50_split]
-  simp only [uninitSlots, Nat.reduceAdd, Carbon.sepConj_emp]
+  simp only [uninitSlots, Nat.reduceAdd, AtomSep.sepConj_emp]
   sym_kyber_seg segEncInitD segEncInitD_len segEncInitD_norel segEncInitD_al to 0x003c
   apply bind_regs; intro rb1 hrb1
   demote_ptsTo (rb.sp + 0xa30#64) 64 hkr
   have hm9f0 :
       (ptsTo (rb.sp + 0x9f0#64) .full
-         (leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice kr 0 16) 0)) ∗
+         (leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice kr 0 16) 0)) ∗
        ptsTo (rb.sp + 0xa00#64) .full
-         (leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice kr 16 16) 0))) =
+         (leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice kr 16 16) 0))) =
       ptsTo (rb.sp + 0x9f0#64) .full (kr.take 32) := by
     have h := ptsTo_merge_at (base := rb.sp) (off := 0x9f0) (dq := .full)
-      (bs1 := leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice kr 0 16) 0))
-      (bs2 := leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice kr 16 16) 0)) (by simp)
-    simp only [Carbon.Pure.leBytes128_length, Nat.reduceAdd, leBytes128_slice16_pair_take32 hkr] at h
+      (bs1 := leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice kr 0 16) 0))
+      (bs2 := leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice kr 16 16) 0)) (by simp)
+    simp only [AtomSep.Pure.leBytes128_length, Nat.reduceAdd, leBytes128_slice16_pair_take32 hkr] at h
     exact h
   have hma10 :
       (ptsTo (rb.sp + 0xa10#64) .full
-         (leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice kr 32 16) 0)) ∗
+         (leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice kr 32 16) 0)) ∗
        ptsTo (rb.sp + 0xa20#64) .full
-         (leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice kr 48 16) 0))) =
+         (leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice kr 48 16) 0))) =
       ptsTo (rb.sp + 0xa10#64) .full ((kr.drop 32).take 32) := by
     have h := ptsTo_merge_at (base := rb.sp) (off := 0xa10) (dq := .full)
-      (bs1 := leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice kr 32 16) 0))
-      (bs2 := leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice kr 48 16) 0)) (by simp)
-    simp only [Carbon.Pure.leBytes128_length, Nat.reduceAdd, leBytes128_slice16_pair_drop32 hkr] at h
+      (bs1 := leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice kr 32 16) 0))
+      (bs2 := leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice kr 48 16) 0)) (by simp)
+    simp only [AtomSep.Pure.leBytes128_length, Nat.reduceAdd, leBytes128_slice16_pair_drop32 hkr] at h
     exact h
   have hm5a50 :
       (ptsTo (rb.sp + 0x5a50#64) .full (leBytes128 0#128) ∗
@@ -216,7 +216,7 @@ private theorem step_initD {onExit : ProcessOutcome → Prop}
       ptsTo (rb.sp + 0x5a50#64) .full (List.replicate 32 0#8) := by
     have h := ptsTo_merge_at (base := rb.sp) (off := 0x5a50) (dq := .full)
       (bs1 := leBytes128 0#128) (bs2 := leBytes128 0#128) (by simp)
-    simp only [Carbon.Pure.leBytes128_length, Nat.reduceAdd] at h
+    simp only [AtomSep.Pure.leBytes128_length, Nat.reduceAdd] at h
     rw [h, show leBytes128 0#128 ++ leBytes128 0#128 = List.replicate 32 0#8 by decide]
   refine Reaches.mono_pre ?_
     (hcont rb1
@@ -327,13 +327,13 @@ theorem step_encaps_init {onExit : ProcessOutcome → Prop}
       (ptsTo randPtr dqRand rand.toList ∗
         (Kyber1024LoadedCtx pl ∗ regsOwn rb ∗ StackBelow spF 1136 ∗ ptsToUninit spF 0x80e0 ∗ R)))
     (by sep_frame) ?_
-  refine Carbon.Reaches_ptsTo_va_bound (by intro h; rw [h] at hpk_len; simp at hpk_len) fun hpk_va => ?_
+  refine AtomSep.Reaches_ptsTo_va_bound (by intro h; rw [h] at hpk_len; simp at hpk_len) fun hpk_va => ?_
   refine Reaches.mono_pre
     (P' := ptsTo randPtr dqRand rand.toList ∗
       (ptsTo pkPtr dqPk pk.toList ∗
         (Kyber1024LoadedCtx pl ∗ regsOwn rb ∗ StackBelow spF 1136 ∗ ptsToUninit spF 0x80e0 ∗ R)))
     (by sep_frame) ?_
-  refine Carbon.Reaches_ptsTo_va_bound (by intro h; rw [h] at hrand_len; simp at hrand_len) fun hrand_va => ?_
+  refine AtomSep.Reaches_ptsTo_va_bound (by intro h; rw [h] at hrand_len; simp at hrand_len) fun hrand_va => ?_
   have hframe_part :
       ptsToUninit spF 0x80e0 =
         (ptsToUninit spF 0x08 ∗ ptsToUninit (spF + 0x08#64) 8 ∗ ptsToUninit (spF + 0x10#64) 128 ∗
@@ -421,8 +421,8 @@ theorem step_encaps_init {onExit : ProcessOutcome → Prop}
       dsimp -zeta only [keccak2_136_06SingleSpec]
       have hφ : 32 < 2 ^ 32 ∧ randPtr.toNat + 32 ≤ 2 ^ 64 :=
         ⟨by decide, Nat.le_trans (m := Arm64.USER_VA_LIMIT) (by rwa [hrand_len] at hrand_va) (by decide)⟩
-      rw [hsp1, hx0_1, hx1_1, hx2_1, hrand_len, eq_true hφ, Carbon.pure_true, Carbon.emp_sepConj]
-      sep_cancel; exact Carbon.Entails.rfl)
+      rw [hsp1, hx0_1, hx1_1, hx2_1, hrand_len, eq_true hφ, AtomSep.pure_true, AtomSep.emp_sepConj]
+      sep_cancel; exact AtomSep.Entails.rfl)
     (hcont := fun rb2 hcs2 => ?_)
   dsimp only [keccak2_136_06SingleSpec]
   rw [hsp1, hx0_1, hx1_1, hx2_1, hrand_len]
@@ -610,8 +610,8 @@ theorem step_encaps_init {onExit : ProcessOutcome → Prop}
       dsimp -zeta only [keccak2_136_06SingleSpec]
       have hφ : 1568 < 2 ^ 32 ∧ pkPtr.toNat + 1568 ≤ 2 ^ 64 :=
         ⟨by decide, Nat.le_trans (m := Arm64.USER_VA_LIMIT) (by rwa [hpk_len] at hpk_va) (by decide)⟩
-      rw [hsp6, hx0_6', hx1_6', hx2_6', hpk_len, eq_true hφ, Carbon.pure_true, Carbon.emp_sepConj]
-      sep_cancel; exact Carbon.Entails.rfl)
+      rw [hsp6, hx0_6', hx1_6', hx2_6', hpk_len, eq_true hφ, AtomSep.pure_true, AtomSep.emp_sepConj]
+      sep_cancel; exact AtomSep.Entails.rfl)
     (hcont := fun rb7 hcs7 => ?_)
   dsimp only [keccak2_136_06SingleSpec]
   rw [hsp6, hx0_6', hx1_6', hx2_6', hpk_len]
@@ -696,8 +696,8 @@ theorem step_encaps_init {onExit : ProcessOutcome → Prop}
         ⟨by decide, by rw [List.length_append, hm_len, hhPk_len] at h9b0_va; exact h9b0_va⟩
       rw [hsp8, hx0_8, hx1_8, hx2_8,
           show (m ++ hPk).length = 64 by rw [List.length_append, hm_len, hhPk_len],
-          eq_true hφ, Carbon.pure_true, Carbon.emp_sepConj]
-      sep_cancel; exact Carbon.Entails.rfl)
+          eq_true hφ, AtomSep.pure_true, AtomSep.emp_sepConj]
+      sep_cancel; exact AtomSep.Entails.rfl)
     (hcont := fun rb9 hcs9 => ?_)
   dsimp -zeta only [keccak2_72_06SingleSpec]
   rw [hsp8, hx0_8, hx1_8, hx2_8]
@@ -788,8 +788,8 @@ theorem step_encaps_init {onExit : ProcessOutcome → Prop}
     (hpre := by
       dsimp only [memsetUninitSpec]
       rw [hsp10, hx0_10, show rb10.x2.toNat = 0x2800 by rw [hx2_10]; rfl,
-          eq_true h3250_va, Carbon.pure_true, Carbon.emp_sepConj]
-      sep_cancel; exact Carbon.Entails.rfl)
+          eq_true h3250_va, AtomSep.pure_true, AtomSep.emp_sepConj]
+      sep_cancel; exact AtomSep.Entails.rfl)
     (hcont := fun rb11 hcs11 => ?_)
   dsimp only [memsetUninitSpec]
   rw [hsp10, hx0_10, hx1_10, show rb10.x2.toNat = 0x2800 by rw [hx2_10]; rfl,

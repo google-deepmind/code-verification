@@ -10,6 +10,7 @@ limitations under the License.
 module
 
 public import LibsignalBinary.Proofs.Cli.IoBase
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Shared Models, Specifications, and Helpers for `libsignal_cli_io` (`LibsignalBinary.Proofs.Cli.IoDefs`)
@@ -28,10 +29,10 @@ namespace LibsignalBinary.Proofs.Cli.IoDefs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp Dfrac Entails AbiSpec MachineRegs CalleeSavedPreserved
+open AtomSep (SepProp Dfrac Entails AbiSpec MachineRegs CalleeSavedPreserved
   regsOwn ptsTo ptsToU64 ptsToUninit emp fdCredit fsEntries stdinStream
   ValidRelFilePath cStringOfBytes updateFsEntries spliceFileWrite Reaches)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (ErrnoOwn)
 open VerifiedLibraries.Mallocng (MallocngIface)
 
@@ -218,16 +219,16 @@ theorem rustVecU8Buf_dealloc (block : BitVec 64 → Nat → SepProp)
       |==> (⌜ptr ≠ 0#64⌝ ∗ ptsToUninit ptr cap ∗ block ptr cap) := by
   unfold RustVecU8Buf
   simp only [hcap, ↓reduceIte]
-  apply Carbon.pure_sepConj_elim_left
+  apply AtomSep.pure_sepConj_elim_left
   rintro ⟨hle, _, hnz, _, _, _⟩
   have hsplit : ptsToUninit ptr cap =
       (ptsToUninit ptr bs.length ∗
        ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (cap - bs.length)) := by
     conv => lhs; rw [show cap = bs.length + (cap - bs.length) from by omega]
-    exact Carbon.ptsToUninit_add (by omega)
+    exact AtomSep.ptsToUninit_add (by omega)
   rw [hsplit]
   refine Entails.trans ?_
-    (Carbon.bupd_mono (Carbon.pure_sepConj_intro_left hnz Entails.rfl))
+    (AtomSep.bupd_mono (AtomSep.pure_sepConj_intro_left hnz Entails.rfl))
   sep_frame
 
 theorem spliceFileWrite_nil_zero (bs : List (BitVec 8)) :
@@ -243,7 +244,7 @@ theorem spliceFileWrite_take_step (bytes : List (BitVec 8)) {written want : Nat}
     spliceFileWrite (bytes.take written) written ((bytes.drop written).take want) =
       bytes.take (written + want) := by
   have htl : (bytes.take written).length = written := List.length_take_of_le hw_le
-  have h1 := Carbon.spliceFileWrite_append [] 0 (bytes.take written) ((bytes.drop written).take want)
+  have h1 := AtomSep.spliceFileWrite_append [] 0 (bytes.take written) ((bytes.drop written).take want)
   rw [spliceFileWrite_nil_zero, Nat.zero_add, htl, spliceFileWrite_nil_zero] at h1
   rw [h1]
   exact (List.take_add (l := bytes) (i := written) (j := want)).symm
@@ -279,15 +280,7 @@ theorem spliceFileWrite_take_step (bytes : List (BitVec 8)) {written want : Nat}
     ptsTo pathPtr dqPath pathBytes ∗
     ptsTo bytesPtr dqBytes bytes
 
-theorem writeFileOkSpec_frameX16 (pathPtr bytesPtr : BitVec 64) (dqPath dqBytes : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes bytes : List (BitVec 8)) :
-    (writeFileOkSpec pathPtr bytesPtr dqPath dqBytes entries pathBytes bytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem writeFileOkSpec_frameX30 (pathPtr bytesPtr : BitVec 64) (dqPath dqBytes : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes bytes : List (BitVec 8)) :
-    (writeFileOkSpec pathPtr bytesPtr dqPath dqBytes entries pathBytes bytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames writeFileOkSpec
 
 /-- Overlong-path (`4096 ≤ rb.x1.toNat`) error contract for `libsignal_cli_io::write_file`. -/
 @[expose] def writeFileTooLongSpec : AbiSpec where
@@ -295,11 +288,7 @@ theorem writeFileOkSpec_frameX30 (pathPtr bytesPtr : BitVec 64) (dqPath dqBytes 
   pre := fun rb => ⌜4096 ≤ rb.x1.toNat⌝
   post := fun _ rb' => ⌜rb'.x0 = 1#64⌝
 
-theorem writeFileTooLongSpec_frameX16 : writeFileTooLongSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem writeFileTooLongSpec_frameX30 : writeFileTooLongSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames writeFileTooLongSpec
 
 /-- Interior-NUL (`0#8 ∈ pathBytes`, `pathBytes.length < 4096`) error contract for
 `libsignal_cli_io::write_file`. -/
@@ -317,15 +306,7 @@ theorem writeFileTooLongSpec_frameX30 : writeFileTooLongSpec.FrameX30 :=
     ⌜rb'.x0 = 1#64⌝ ∗
     ptsTo pathPtr dqPath pathBytes
 
-theorem writeFileNulSpec_frameX16 (pathPtr : BitVec 64) (dqPath : Dfrac)
-    (pathBytes : List (BitVec 8)) :
-    (writeFileNulSpec pathPtr dqPath pathBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem writeFileNulSpec_frameX30 (pathPtr : BitVec 64) (dqPath : Dfrac)
-    (pathBytes : List (BitVec 8)) :
-    (writeFileNulSpec pathPtr dqPath pathBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames writeFileNulSpec
 
 /-- `libsignal_cli_io::read_stdin(sretPtr)` contract across both `origStdin.length ≤ STDIN_CAP`
 (`Ok(vec)`) and `STDIN_CAP < origStdin.length` (`Err` `-1#64` after freeing its growth buffer). -/
@@ -364,17 +345,7 @@ theorem writeFileNulSpec_frameX30 (pathPtr : BitVec 64) (dqPath : Dfrac)
         stdinStream remStdin ∗
         m.Heap physAfter slotsAfter
 
-theorem readStdinSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr : BitVec 64) (origStdin : List (BitVec 8))
-    (physAvail slotsAvail : Nat) :
-    (readStdinSpec m sretPtr origStdin physAvail slotsAvail).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem readStdinSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr : BitVec 64) (origStdin : List (BitVec 8))
-    (physAvail slotsAvail : Nat) :
-    (readStdinSpec m sretPtr origStdin physAvail slotsAvail).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames readStdinSpec
 
 /-- Missing-file (`ENOENT`) contract for `libsignal_cli_io::read_file(pathPtr, pathLen) -> sretPtr`:
 writes `Ok(Vec::new())` (`[0#64, 1#64, 0#64]`) with zero heap allocation. -/
@@ -408,15 +379,7 @@ writes `Ok(Vec::new())` (`[0#64, 1#64, 0#64]`) with zero heap allocation. -/
     ptsTo pathPtr dqPath pathBytes ∗
     ErrnoOwn
 
-theorem readFileMissingSpec_frameX16 (sretPtr pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes : List (BitVec 8)) :
-    (readFileMissingSpec sretPtr pathPtr dqFs dqPath entries pathBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem readFileMissingSpec_frameX30 (sretPtr pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes : List (BitVec 8)) :
-    (readFileMissingSpec sretPtr pathPtr dqFs dqPath entries pathBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames readFileMissingSpec
 
 /-- Existing-file contract for `libsignal_cli_io::read_file(pathPtr, pathLen) -> sretPtr` across
 both `content.length ≤ FILE_CAP` (`Ok(vec)`) and `FILE_CAP < content.length` (`Err` `-1#64`). -/
@@ -467,21 +430,7 @@ both `content.length ≤ FILE_CAP` (`Ok(vec)`) and `FILE_CAP < content.length` (
         ptsToUninit (sretPtr + 8#64) 16 ∗
         m.Heap physAfter slotsAfter
 
-theorem readFileExistingSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes content : List (BitVec 8))
-    (physAvail slotsAvail : Nat) :
-    (readFileExistingSpec m sretPtr pathPtr dqFs dqPath entries pathBytes content
-      physAvail slotsAvail).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem readFileExistingSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes content : List (BitVec 8))
-    (physAvail slotsAvail : Nat) :
-    (readFileExistingSpec m sretPtr pathPtr dqFs dqPath entries pathBytes content
-      physAvail slotsAvail).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames readFileExistingSpec
 
 /-! ## 3. Shared Proof & Framing Helpers -/
 
@@ -535,13 +484,13 @@ theorem bv_shl1_nat64 {a : Nat} (ha2 : 2 * a < 2 ^ 64) :
   omega
 
 theorem readSlice_zero_leBytes64_pair (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice leBytes64; rfl
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice leBytes64; rfl
 
 theorem readSlice_zero_leBytes64_pair_append (a b : BitVec 64) (rest : List (BitVec 8)) :
-    Carbon.Pure.readSlice (leBytes64 a ++ (leBytes64 b ++ rest)) 0 16 =
+    AtomSep.Pure.readSlice (leBytes64 a ++ (leBytes64 b ++ rest)) 0 16 =
       leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice leBytes64; rfl
+  unfold AtomSep.Pure.readSlice leBytes64; rfl
 
 theorem ze32_zero_orr (x : BitVec 64) :
     BitVec.zeroExtend 64 (BitVec.truncate 32 0#64) ||| x = x := by
@@ -556,7 +505,7 @@ theorem fd_slt_zero_false {fd : Nat} (hfd_lt : fd < FsState.maxOpenFds) :
   have htoNat : (BitVec.ofNat 64 fd).toNat = fd := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   refine ⟨LibsignalBinary.Proofs.Cli.IoBase.fd_slt_zero_false (by rw [htoNat]; exact hfd_lt),
-    Carbon.zeroExtend_truncate32_of_lt (by rw [htoNat]; exact hlt32), ?_⟩
+    AtomSep.zeroExtend_truncate32_of_lt (by rw [htoNat]; exact hlt32), ?_⟩
   rw [BitVec.getLsbD_ofNat]
   exact Nat.testBit_lt_two_pow hlt31
 
@@ -567,7 +516,7 @@ theorem ptsTo_leBytes64_pair (addr a b : BitVec 64) :
   have hbnd : (leBytes64 a).length + (leBytes64 b).length ≤ 2 ^ 64 := by
     have h2 : (leBytes64 b).length = 8 := rfl
     omega
-  rw [Carbon.ptsTo_append hbnd, hlen]
+  rw [AtomSep.ptsTo_append hbnd, hlen]
   rfl
 
 theorem out24_to_uninit (outPtr a b c : BitVec 64) :
@@ -575,12 +524,12 @@ theorem out24_to_uninit (outPtr a b c : BitVec 64) :
       ptsToU64 (outPtr + 16#64) .full c) ⊢
       |==> ptsToUninit outPtr 24 := by
   have h1 : ptsToUninit outPtr 24 = (ptsToUninit outPtr 8 ∗ ptsToUninit (outPtr + 8#64) 16) :=
-    Carbon.ptsToUninit_add (m := 8) (n := 16) (by decide)
+    AtomSep.ptsToUninit_add (m := 8) (n := 16) (by decide)
   have h2 : ptsToUninit (outPtr + 8#64) 16 =
       (ptsToUninit (outPtr + 8#64) 8 ∗ ptsToUninit (outPtr + 16#64) 8) := by
     have ha : (outPtr + 8#64) + BitVec.ofNat 64 8 = outPtr + 16#64 := by
       rw [BitVec.add_assoc]; rfl
-    simpa [ha] using Carbon.ptsToUninit_add (addr := outPtr + 8#64) (m := 8) (n := 8) (by decide)
+    simpa [ha] using AtomSep.ptsToUninit_add (addr := outPtr + 8#64) (m := 8) (n := 8) (by decide)
   dsimp only [ptsToU64]
   rw [h1, h2]
   sep_frame
@@ -667,18 +616,18 @@ theorem reaches_bupd_focus {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     Reaches onExit pc pre post :=
   Reaches.bupd_left
     (Entails.trans hsplit
-      (Entails.trans (Entails.trans (Carbon.sepConj_mono hstep Entails.rfl) (Carbon.bupd_frame_r Q F))
-        (Carbon.bupd_mono hjoin))) hk
+      (Entails.trans (Entails.trans (AtomSep.sepConj_mono hstep Entails.rfl) (AtomSep.bupd_frame_r Q F))
+        (AtomSep.bupd_mono hjoin))) hk
 
 theorem rustVecU8Buf_zero_intro (block : BitVec 64 → Nat → SepProp) :
     emp ⊢ RustVecU8Buf block 0 1#64 [] := by
   dsimp only [RustVecU8Buf]
-  exact Carbon.pure_intro ⟨rfl, by decide⟩
+  exact AtomSep.pure_intro ⟨rfl, by decide⟩
 
 theorem rustVecU8Buf_zero_prepend (block : BitVec 64 → Nat → SepProp) (P : SepProp) :
     P ⊢ RustVecU8Buf block 0 1#64 [] ∗ P := by
   dsimp only [RustVecU8Buf]
-  exact Carbon.pure_sepConj_intro_left ⟨rfl, by decide⟩ Entails.rfl
+  exact AtomSep.pure_sepConj_intro_left ⟨rfl, by decide⟩ Entails.rfl
 
 theorem reaches_prepend_zero_vec {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {block : BitVec 64 → Nat → SepProp} {pre target : SepProp} {post : BitVec 64 → SepProp}
@@ -698,7 +647,7 @@ theorem reaches_extract_pure {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     (hpure : P ⊢ ⌜φ⌝)
     (hk : φ → Reaches onExit pc F post) :
     Reaches onExit pc pre post :=
-  Reaches.mono_pre (Entails.trans hsplit (Carbon.sepConj_mono hpure Entails.rfl))
+  Reaches.mono_pre (Entails.trans hsplit (AtomSep.sepConj_mono hpure Entails.rfl))
     (Reaches.pure_left hk)
 
 theorem reaches_open_vec_buf {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -744,8 +693,8 @@ theorem rustVecU8Buf_fresh_intro (block : BitVec 64 → Nat → SepProp)
       RustVecU8Buf block newCap newPtr [] := by
   unfold RustVecU8Buf
   simp only [hnc_nz, ↓reduceIte, List.length_nil, Nat.sub_zero,
-    BitVec.add_zero, Carbon.ptsTo_nil]
-  exact Carbon.pure_sepConj_intro_left
+    BitVec.add_zero, AtomSep.ptsTo_nil]
+  exact AtomSep.pure_sepConj_intro_left
     ⟨Nat.zero_le _, hnc63, hnp_nz, hnp_al, hnp_va, hnp_bnd⟩ (by sep_perm)
 
 theorem rustVecU8Buf_realloc_intro (block : BitVec 64 → Nat → SepProp)
@@ -759,7 +708,7 @@ theorem rustVecU8Buf_realloc_intro (block : BitVec 64 → Nat → SepProp)
       block newPtr newCap) ⊢
       RustVecU8Buf block newCap newPtr acc := by
   unfold RustVecU8Buf; simp only [hnc_nz, ↓reduceIte]
-  exact Carbon.pure_sepConj_intro_left ⟨hle, hnc63, hnp_nz, hnp_al, hnp_va, hnp_bnd⟩ (by sep_perm)
+  exact AtomSep.pure_sepConj_intro_left ⟨hle, hnc63, hnp_nz, hnp_al, hnp_va, hnp_bnd⟩ (by sep_perm)
 
 theorem rustVecU8Buf_append_intro (block : BitVec 64 → Nat → SepProp)
     {newCap : Nat} {newPtr : BitVec 64} {acc chunk : List (BitVec 8)}
@@ -774,8 +723,8 @@ theorem rustVecU8Buf_append_intro (block : BitVec 64 → Nat → SepProp)
       block newPtr newCap) ⊢
       RustVecU8Buf block newCap newPtr (acc ++ chunk) := by
   unfold RustVecU8Buf; simp only [hnc_nz, ↓reduceIte, List.length_append]
-  rw [Carbon.ptsTo_append (addr := newPtr) (dq := .full) (bs1 := acc) (bs2 := chunk) (by omega)]
-  exact Carbon.pure_sepConj_intro_left ⟨hle, hnc63, hnp_nz, hnp_al, hnp_va, hnp_bnd⟩ (by sep_perm)
+  rw [AtomSep.ptsTo_append (addr := newPtr) (dq := .full) (bs1 := acc) (bs2 := chunk) (by omega)]
+  exact AtomSep.pure_sepConj_intro_left ⟨hle, hnc63, hnp_nz, hnp_al, hnp_va, hnp_bnd⟩ (by sep_perm)
 
 theorem chunk_read_to_uninit4096 (bufPtr : BitVec 64) {want : Nat} (chunk : List (BitVec 8))
     (hchunk_le : chunk.length ≤ want) (hwant_le : want ≤ 4096) :
@@ -786,12 +735,12 @@ theorem chunk_read_to_uninit4096 (bufPtr : BitVec 64) {want : Nat} (chunk : List
   have hs1 : ptsToUninit bufPtr 4096 =
       (ptsToUninit bufPtr want ∗ ptsToUninit (bufPtr + BitVec.ofNat 64 want) (4096 - want)) := by
     conv => lhs; rw [show (4096 : Nat) = want + (4096 - want) from by omega]
-    exact Carbon.ptsToUninit_add (by omega)
+    exact AtomSep.ptsToUninit_add (by omega)
   have hs2 : ptsToUninit bufPtr want =
       (ptsToUninit bufPtr chunk.length ∗
        ptsToUninit (bufPtr + BitVec.ofNat 64 chunk.length) (want - chunk.length)) := by
     conv => lhs; rw [show want = chunk.length + (want - chunk.length) from by omega]
-    exact Carbon.ptsToUninit_add (by omega)
+    exact AtomSep.ptsToUninit_add (by omega)
   rw [hs1, hs2]; sep_frame
 
 end LibsignalBinary.Proofs.Cli.IoDefs

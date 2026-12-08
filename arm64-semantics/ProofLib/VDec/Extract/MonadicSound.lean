@@ -32,7 +32,7 @@ set_option autoImplicit false
 
 namespace VDec.Extract
 
-open Arm64 Carbon VDec.IR
+open Arm64 AtomSep VDec.IR
 
 /-! ## Scoped Stack-`alloca` & `rwRegionsOwn` Structural Lemmas -/
 
@@ -497,12 +497,12 @@ private theorem ptsTo_ptsTo_readSlice16_agree
     (ptsTo a1 dq1 bs1 ∗ ptsTo a2 dq2 bs2) ⊢
       ⌜∀ off2, off2 + 16 ≤ bs2.length →
         (a2 + BitVec.ofNat 64 off2 - a1).toNat + 16 ≤ bs1.length →
-        Carbon.Pure.readSlice bs1 (a2 + BitVec.ofNat 64 off2 - a1).toNat 16 =
-          Carbon.Pure.readSlice bs2 off2 16⌝ := by
+        AtomSep.Pure.readSlice bs1 (a2 + BitVec.ofNat 64 off2 - a1).toNat 16 =
+          AtomSep.Pure.readSlice bs2 off2 16⌝ := by
   by_cases h : ∀ off2, off2 + 16 ≤ bs2.length →
       (a2 + BitVec.ofNat 64 off2 - a1).toNat + 16 ≤ bs1.length →
-      Carbon.Pure.readSlice bs1 (a2 + BitVec.ofNat 64 off2 - a1).toNat 16 =
-        Carbon.Pure.readSlice bs2 off2 16
+      AtomSep.Pure.readSlice bs1 (a2 + BitVec.ofNat 64 off2 - a1).toNat 16 =
+        AtomSep.Pure.readSlice bs2 off2 16
   · exact pure_intro h
   · have ⟨off2, hnot⟩ := Classical.not_forall.mp h
     have ⟨hoff2, hnot1⟩ := Classical.not_imp.mp hnot
@@ -544,8 +544,8 @@ private theorem ptsTo_regionsOwn_readSlice16_agree
       ⌜∀ base dq bs, (base, dq, bs) ∈ rest →
         ∀ off, off + 16 ≤ bs.length →
           (base + BitVec.ofNat 64 off - a0).toNat + 16 ≤ bs0.length →
-          Carbon.Pure.readSlice bs0 (base + BitVec.ofNat 64 off - a0).toNat 16 =
-            Carbon.Pure.readSlice bs off 16⌝ := by
+          AtomSep.Pure.readSlice bs0 (base + BitVec.ofNat 64 off - a0).toNat 16 =
+            AtomSep.Pure.readSlice bs off 16⌝ := by
   induction rest with
   | nil => exact pure_intro fun _ _ _ h => nomatch h
   | cons hd tl ih =>
@@ -553,8 +553,8 @@ private theorem ptsTo_regionsOwn_readSlice16_agree
       have h1 : (ptsTo a0 dq0 bs0 ∗ regionsOwn ((a1, dq1, bs1) :: tl)) ⊢
           ⌜∀ off, off + 16 ≤ bs1.length →
             (a1 + BitVec.ofNat 64 off - a0).toNat + 16 ≤ bs0.length →
-            Carbon.Pure.readSlice bs0 (a1 + BitVec.ofNat 64 off - a0).toNat 16 =
-              Carbon.Pure.readSlice bs1 off 16⌝ := by
+            AtomSep.Pure.readSlice bs0 (a1 + BitVec.ofNat 64 off - a0).toNat 16 =
+              AtomSep.Pure.readSlice bs1 off 16⌝ := by
         refine Entails.trans (by simp only [regionsOwn]; sep_perm :
           ptsTo a0 dq0 bs0 ∗ regionsOwn ((a1, dq1, bs1) :: tl) ⊢
             (ptsTo a0 dq0 bs0 ∗ ptsTo a1 dq1 bs1) ∗ regionsOwn tl) ?_
@@ -563,8 +563,8 @@ private theorem ptsTo_regionsOwn_readSlice16_agree
           ⌜∀ base dq bs, (base, dq, bs) ∈ tl →
             ∀ off, off + 16 ≤ bs.length →
               (base + BitVec.ofNat 64 off - a0).toNat + 16 ≤ bs0.length →
-              Carbon.Pure.readSlice bs0 (base + BitVec.ofNat 64 off - a0).toNat 16 =
-                Carbon.Pure.readSlice bs off 16⌝ := by
+              AtomSep.Pure.readSlice bs0 (base + BitVec.ofNat 64 off - a0).toNat 16 =
+                AtomSep.Pure.readSlice bs off 16⌝ := by
         refine Entails.trans (by simp only [regionsOwn]; sep_perm :
           ptsTo a0 dq0 bs0 ∗ regionsOwn ((a1, dq1, bs1) :: tl) ⊢
             (ptsTo a0 dq0 bs0 ∗ regionsOwn tl) ∗ ptsTo a1 dq1 bs1) ?_
@@ -582,13 +582,13 @@ private theorem ptsTo_regionsOwn_readSlice16_agree
 
 /-- From `regionsOwn ro`, any 16-byte in-bounds read at offset `off` inside any `(base, dq, bs) ∈ ro`
     (even with multiple `.discarded` `.rodata` tables in `ro`) evaluates `readMemRegions16` to
-    `some (Carbon.Pure.readSlice bs off 16)` via `ptsTo_agree`. -/
+    `some (AtomSep.Pure.readSlice bs off 16)` via `ptsTo_agree`. -/
 theorem regionsOwn_readMemRegions16 (ro : List SepRegion) :
     regionsOwn ro ⊢
       ⌜∀ base dq bs, (base, dq, bs) ∈ ro →
         ∀ off, off + 16 ≤ bs.length →
           readMemRegions16 (sepRegionsToMem ro) (base + BitVec.ofNat 64 off) =
-            some (Carbon.Pure.readSlice bs off 16)⌝ := by
+            some (AtomSep.Pure.readSlice bs off 16)⌝ := by
   induction ro with
   | nil => exact pure_intro fun _ _ _ h => nomatch h
   | cons hd rest ih =>
@@ -600,7 +600,7 @@ theorem regionsOwn_readMemRegions16 (ro : List SepRegion) :
           ⌜∀ base dq bs, (base, dq, bs) ∈ rest →
             ∀ off, off + 16 ≤ bs.length →
               readMemRegions16 (sepRegionsToMem rest) (base + BitVec.ofNat 64 off) =
-                some (Carbon.Pure.readSlice bs off 16)⌝ := by
+                some (AtomSep.Pure.readSlice bs off 16)⌝ := by
         simp only [regionsOwn]
         exact Entails.trans (sepConj_elim_right _ _) ih
       have hagP := ptsTo_regionsOwn_readSlice16_agree a0 dq0 bs0 rest
@@ -669,13 +669,13 @@ theorem rwRegionsOwn_regionsOwn_readStateMem16 (rw : List RWRegion) (ro : List S
       ⌜∀ base dq bs, (base, dq, bs) ∈ ro →
         ∀ off, off + 16 ≤ bs.length →
           readStateMem16 (sepRegionsToMem ro) rw (base + BitVec.ofNat 64 off) =
-            some (Carbon.Pure.readSlice bs off 16)⌝ := by
+            some (AtomSep.Pure.readSlice bs off 16)⌝ := by
   have hmiss := rwRegionsOwn_regionsOwn_readRWRegions16_miss rw ro
   have hro : (rwRegionsOwn rw ∗ regionsOwn ro) ⊢
       ⌜∀ base dq bs, (base, dq, bs) ∈ ro →
         ∀ off, off + 16 ≤ bs.length →
           readMemRegions16 (sepRegionsToMem ro) (base + BitVec.ofNat 64 off) =
-            some (Carbon.Pure.readSlice bs off 16)⌝ :=
+            some (AtomSep.Pure.readSlice bs off 16)⌝ :=
     Entails.trans (sepConj_elim_right _ _) (regionsOwn_readMemRegions16 ro)
   refine Entails.trans (assert_pure_left hmiss) ?_
   apply pure_sepConj_elim_left; intro hmiss'
@@ -697,8 +697,8 @@ theorem rwRegionsOwn_regionsOwn_readStateMem16 (rw : List RWRegion) (ro : List S
     ∀ (addr : BitVec 64) (len : Nat),
       (addr - base1).toNat + len ≤ bs1.length →
       (addr - base2).toNat + len ≤ bs2.length →
-      Carbon.Pure.readSlice bs1 (addr - base1).toNat len =
-        Carbon.Pure.readSlice bs2 (addr - base2).toNat len)
+      AtomSep.Pure.readSlice bs1 (addr - base1).toNat len =
+        AtomSep.Pure.readSlice bs2 (addr - base2).toNat len)
 
 theorem ROConsistent.tail {hd : SepRegion} {rest : List SepRegion}
     (h : ROConsistent (hd :: rest)) : ROConsistent rest :=
@@ -713,13 +713,13 @@ private theorem ptsTo_ptsTo_readSlice_agree
       ⌜∀ (addr : BitVec 64) (len : Nat),
         (addr - a1).toNat + len ≤ bs1.length →
         (addr - a2).toNat + len ≤ bs2.length →
-        Carbon.Pure.readSlice bs1 (addr - a1).toNat len =
-          Carbon.Pure.readSlice bs2 (addr - a2).toNat len⌝ := by
+        AtomSep.Pure.readSlice bs1 (addr - a1).toNat len =
+          AtomSep.Pure.readSlice bs2 (addr - a2).toNat len⌝ := by
   by_cases h : ∀ (addr : BitVec 64) (len : Nat),
       (addr - a1).toNat + len ≤ bs1.length →
       (addr - a2).toNat + len ≤ bs2.length →
-      Carbon.Pure.readSlice bs1 (addr - a1).toNat len =
-        Carbon.Pure.readSlice bs2 (addr - a2).toNat len
+      AtomSep.Pure.readSlice bs1 (addr - a1).toNat len =
+        AtomSep.Pure.readSlice bs2 (addr - a2).toNat len
   · exact pure_intro h
   · have ⟨addr, hnot0⟩ := Classical.not_forall.mp h
     have ⟨len, hnot1⟩ := Classical.not_forall.mp hnot0
@@ -768,8 +768,8 @@ private theorem ptsTo_regionsOwn_readSlice_agree
         ∀ (addr : BitVec 64) (len : Nat),
           (addr - a0).toNat + len ≤ bs0.length →
           (addr - base).toNat + len ≤ bs.length →
-          Carbon.Pure.readSlice bs0 (addr - a0).toNat len =
-            Carbon.Pure.readSlice bs (addr - base).toNat len⌝ := by
+          AtomSep.Pure.readSlice bs0 (addr - a0).toNat len =
+            AtomSep.Pure.readSlice bs (addr - base).toNat len⌝ := by
   induction rest with
   | nil => exact pure_intro fun _ _ _ h => nomatch h
   | cons hd tl ih =>
@@ -778,8 +778,8 @@ private theorem ptsTo_regionsOwn_readSlice_agree
           ⌜∀ (addr : BitVec 64) (len : Nat),
             (addr - a0).toNat + len ≤ bs0.length →
             (addr - a1).toNat + len ≤ bs1.length →
-            Carbon.Pure.readSlice bs0 (addr - a0).toNat len =
-              Carbon.Pure.readSlice bs1 (addr - a1).toNat len⌝ := by
+            AtomSep.Pure.readSlice bs0 (addr - a0).toNat len =
+              AtomSep.Pure.readSlice bs1 (addr - a1).toNat len⌝ := by
         refine Entails.trans (by simp only [regionsOwn]; sep_perm :
           ptsTo a0 dq0 bs0 ∗ regionsOwn ((a1, dq1, bs1) :: tl) ⊢
             (ptsTo a0 dq0 bs0 ∗ ptsTo a1 dq1 bs1) ∗ regionsOwn tl) ?_
@@ -789,8 +789,8 @@ private theorem ptsTo_regionsOwn_readSlice_agree
             ∀ (addr : BitVec 64) (len : Nat),
               (addr - a0).toNat + len ≤ bs0.length →
               (addr - base).toNat + len ≤ bs.length →
-              Carbon.Pure.readSlice bs0 (addr - a0).toNat len =
-                Carbon.Pure.readSlice bs (addr - base).toNat len⌝ := by
+              AtomSep.Pure.readSlice bs0 (addr - a0).toNat len =
+                AtomSep.Pure.readSlice bs (addr - base).toNat len⌝ := by
         refine Entails.trans (by simp only [regionsOwn]; sep_perm :
           ptsTo a0 dq0 bs0 ∗ regionsOwn ((a1, dq1, bs1) :: tl) ⊢
             (ptsTo a0 dq0 bs0 ∗ regionsOwn tl) ∗ ptsTo a1 dq1 bs1) ?_
@@ -826,8 +826,8 @@ theorem regionsOwn_roConsistent_pure (ro : List SepRegion) :
             ∀ (addr : BitVec 64) (len : Nat),
               (addr - a0).toNat + len ≤ bs0.length →
               (addr - base).toNat + len ≤ bs.length →
-              Carbon.Pure.readSlice bs0 (addr - a0).toNat len =
-                Carbon.Pure.readSlice bs (addr - base).toNat len⌝ :=
+              AtomSep.Pure.readSlice bs0 (addr - a0).toNat len =
+                AtomSep.Pure.readSlice bs (addr - base).toNat len⌝ :=
         ptsTo_regionsOwn_readSlice_agree a0 dq0 bs0 rest
       refine Entails.trans (assert_pure_left hlen0) ?_
       apply pure_sepConj_elim_left; intro hb0
@@ -859,14 +859,14 @@ theorem regionsOwn_roConsistent (ro : List SepRegion) :
   assert_pure_left (regionsOwn_roConsistent_pure ro)
 
 /-- Under `ROConsistent ro`, any `w`-byte in-bounds read at `addr` inside ANY `(base, dq, bs) ∈ ro`
-    evaluates `readMemRegions` to `some (Carbon.Pure.readSlice bs (addr - base).toNat w.bytes)`
+    evaluates `readMemRegions` to `some (AtomSep.Pure.readSlice bs (addr - base).toNat w.bytes)`
     even when earlier `.discarded` regions overlap it. -/
 theorem ROConsistent.readMemRegions_mem {ro : List SepRegion}
     (hcon : ROConsistent ro) {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
     (hmem : (base, dq, bs) ∈ ro) {addr : BitVec 64} {w : MemWidth}
     (hbnd : (addr - base).toNat + w.bytes ≤ bs.length) :
     readMemRegions (sepRegionsToMem ro) addr w =
-      some (Carbon.Pure.readSlice bs (addr - base).toNat w.bytes) := by
+      some (AtomSep.Pure.readSlice bs (addr - base).toNat w.bytes) := by
   induction ro with
   | nil => exact False.elim (List.not_mem_nil hmem)
   | cons hd rest ih =>
@@ -889,7 +889,7 @@ theorem ROConsistent.readMemRegions16_mem {ro : List SepRegion}
     (hmem : (base, dq, bs) ∈ ro) {addr : BitVec 64}
     (hbnd : (addr - base).toNat + 16 ≤ bs.length) :
     readMemRegions16 (sepRegionsToMem ro) addr =
-      some (Carbon.Pure.readSlice bs (addr - base).toNat 16) := by
+      some (AtomSep.Pure.readSlice bs (addr - base).toNat 16) := by
   induction ro with
   | nil => exact False.elim (List.not_mem_nil hmem)
   | cons hd rest ih =>
@@ -912,7 +912,7 @@ theorem ROConsistent.readMemRegions32_mem {ro : List SepRegion}
     (hmem : (base, dq, bs) ∈ ro) {addr : BitVec 64}
     (hbnd : (addr - base).toNat + 32 ≤ bs.length) :
     readMemRegions32 (sepRegionsToMem ro) addr =
-      some (Carbon.Pure.readSlice bs (addr - base).toNat 32) := by
+      some (AtomSep.Pure.readSlice bs (addr - base).toNat 32) := by
   induction ro with
   | nil => exact False.elim (List.not_mem_nil hmem)
   | cons hd rest ih =>
@@ -935,7 +935,7 @@ theorem ROConsistent.readMemRegionsN_mem {ro : List SepRegion}
     (hmem : (base, dq, bs) ∈ ro) {addr : BitVec 64} {len : Nat}
     (hbnd : (addr - base).toNat + len ≤ bs.length) :
     readMemRegionsN (sepRegionsToMem ro) addr len =
-      some (Carbon.Pure.readSlice bs (addr - base).toNat len) := by
+      some (AtomSep.Pure.readSlice bs (addr - base).toNat len) := by
   induction ro with
   | nil => exact False.elim (List.not_mem_nil hmem)
   | cons hd rest ih =>
@@ -960,7 +960,7 @@ theorem ROConsistent.readStateMem_mem {ro : List SepRegion} {rw : List RWRegion}
     (hmiss : readRWRegions rw addr w = .miss)
     (hbnd : (addr - base).toNat + w.bytes ≤ bs.length) :
     readStateMem (sepRegionsToMem ro) rw addr w =
-      some (Carbon.Pure.readSlice bs (addr - base).toNat w.bytes) := by
+      some (AtomSep.Pure.readSlice bs (addr - base).toNat w.bytes) := by
   simp only [readStateMem, hmiss, hcon.readMemRegions_mem hmem hbnd]
 
 /-- 16-byte `readStateMem16` evaluation for any `(base, dq, bs) ∈ ro` given `ROConsistent ro`
@@ -971,8 +971,30 @@ theorem ROConsistent.readStateMem16_mem {ro : List SepRegion} {rw : List RWRegio
     (hmiss : readRWRegions16 rw addr = .miss)
     (hbnd : (addr - base).toNat + 16 ≤ bs.length) :
     readStateMem16 (sepRegionsToMem ro) rw addr =
-      some (Carbon.Pure.readSlice bs (addr - base).toNat 16) := by
+      some (AtomSep.Pure.readSlice bs (addr - base).toNat 16) := by
   simp only [readStateMem16, hmiss, hcon.readMemRegions16_mem hmem hbnd]
+
+/-- 32-byte `readStateMem32` evaluation for any `(base, dq, bs) ∈ ro` given `ROConsistent ro`
+    and `readRWRegions32 rw addr = .miss`. -/
+theorem ROConsistent.readStateMem32_mem {ro : List SepRegion} {rw : List RWRegion}
+    (hcon : ROConsistent ro) {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
+    (hmem : (base, dq, bs) ∈ ro) {addr : BitVec 64}
+    (hmiss : readRWRegions32 rw addr = .miss)
+    (hbnd : (addr - base).toNat + 32 ≤ bs.length) :
+    readStateMem32 (sepRegionsToMem ro) rw addr =
+      some (AtomSep.Pure.readSlice bs (addr - base).toNat 32) := by
+  simp only [readStateMem32, hmiss, hcon.readMemRegions32_mem hmem hbnd]
+
+/-- Arbitrary-length `readStateMemN` evaluation for any `(base, dq, bs) ∈ ro` given
+    `ROConsistent ro` and `readRWRegionsN rw addr len = .miss`. -/
+theorem ROConsistent.readStateMemN_mem {ro : List SepRegion} {rw : List RWRegion}
+    (hcon : ROConsistent ro) {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
+    (hmem : (base, dq, bs) ∈ ro) {addr : BitVec 64} {len : Nat}
+    (hmiss : readRWRegionsN rw addr len = .miss)
+    (hbnd : (addr - base).toNat + len ≤ bs.length) :
+    readStateMemN (sepRegionsToMem ro) rw addr len =
+      some (AtomSep.Pure.readSlice bs (addr - base).toNat len) := by
+  simp only [readStateMemN, hmiss, hcon.readMemRegionsN_mem hmem hbnd]
 
 /-- Direct arbitrary-width `readStateMem` evaluation law for ANY `(base, dq, bs) ∈ ro`
     co-occurring with mutable `rw` regions: combines `RWRODisjoint` and `ROConsistent` once and
@@ -983,7 +1005,7 @@ theorem rwRegionsOwn_regionsOwn_readStateMem (rw : List RWRegion) (ro : List Sep
         ∀ (addr : BitVec 64) (w : MemWidth),
           (addr - base).toNat + w.bytes ≤ bs.length →
           readStateMem (sepRegionsToMem ro) rw addr w =
-            some (Carbon.Pure.readSlice bs (addr - base).toNat w.bytes)⌝ := by
+            some (AtomSep.Pure.readSlice bs (addr - base).toNat w.bytes)⌝ := by
   have hdisj := rwRegionsOwn_regionsOwn_disjoint rw ro
   have hcon : (rwRegionsOwn rw ∗ regionsOwn ro) ⊢ ⌜ROConsistent ro⌝ :=
     Entails.trans (sepConj_elim_right _ _) (regionsOwn_roConsistent_pure ro)
@@ -1003,7 +1025,7 @@ theorem rwRegionsOwn_regionsOwn_readStateMem16_addr (rw : List RWRegion) (ro : L
         ∀ (addr : BitVec 64),
           (addr - base).toNat + 16 ≤ bs.length →
           readStateMem16 (sepRegionsToMem ro) rw addr =
-            some (Carbon.Pure.readSlice bs (addr - base).toNat 16)⌝ := by
+            some (AtomSep.Pure.readSlice bs (addr - base).toNat 16)⌝ := by
   have hdisj := rwRegionsOwn_regionsOwn_disjoint rw ro
   have hcon : (rwRegionsOwn rw ∗ regionsOwn ro) ⊢ ⌜ROConsistent ro⌝ :=
     Entails.trans (sepConj_elim_right _ _) (regionsOwn_roConsistent_pure ro)
@@ -1015,6 +1037,74 @@ theorem rwRegionsOwn_regionsOwn_readStateMem16_addr (rw : List RWRegion) (ro : L
     List.mem_map.mpr ⟨(base, dq, bs), hmem, rfl⟩
   have hmiss := readRWRegions16_miss_of_rwRODisjoint hd hmemRead hbnd
   exact hc.readStateMem16_mem hmem hmiss hbnd
+
+/-- Address-indexed 32-byte counterpart of `rwRegionsOwn_regionsOwn_readStateMem`. -/
+theorem rwRegionsOwn_regionsOwn_readStateMem32_addr (rw : List RWRegion) (ro : List SepRegion) :
+    (rwRegionsOwn rw ∗ regionsOwn ro) ⊢
+      ⌜∀ base dq bs, (base, dq, bs) ∈ ro →
+        ∀ (addr : BitVec 64),
+          (addr - base).toNat + 32 ≤ bs.length →
+          readStateMem32 (sepRegionsToMem ro) rw addr =
+            some (AtomSep.Pure.readSlice bs (addr - base).toNat 32)⌝ := by
+  have hdisj := rwRegionsOwn_regionsOwn_disjoint rw ro
+  have hcon : (rwRegionsOwn rw ∗ regionsOwn ro) ⊢ ⌜ROConsistent ro⌝ :=
+    Entails.trans (sepConj_elim_right _ _) (regionsOwn_roConsistent_pure ro)
+  refine Entails.trans (assert_pure_left hdisj) ?_
+  apply pure_sepConj_elim_left; intro hd
+  refine Entails.trans hcon ?_
+  refine pure_elim fun hc => pure_intro fun base dq bs hmem addr hbnd => ?_
+  have hmemRead : (base, bs) ∈ sepRegionsToMem ro :=
+    List.mem_map.mpr ⟨(base, dq, bs), hmem, rfl⟩
+  have hmiss := readRWRegions32_miss_of_rwRODisjoint hd hmemRead hbnd
+  exact hc.readStateMem32_mem hmem hmiss hbnd
+
+private theorem readRWRegionsN_miss_of_noOverlap {rw : List RWRegion} {addr : BitVec 64} {len : Nat}
+    (hno : ∀ r ∈ rw, ¬ ((addr - r.1).toNat + len ≤ r.2.length)) :
+    readRWRegionsN rw addr len = .miss := by
+  induction rw with
+  | nil => rfl
+  | cons r rest ih =>
+      rcases r with ⟨b, obs⟩
+      have hnot : ¬ ((addr - b).toNat + len ≤ obs.length) := hno (b, obs) (List.mem_cons_self ..)
+      simp only [readRWRegionsN, decide_eq_false hnot, Bool.false_eq_true, ↓reduceIte]
+      exact ih fun r' hr' => hno r' (List.mem_cons_of_mem _ hr')
+
+private theorem readRWRegionsN_zero_cases (rw : List RWRegion) (addr : BitVec 64) :
+    readRWRegionsN rw addr 0 = .hit [] ∨ readRWRegionsN rw addr 0 = .miss := by
+  induction rw with
+  | nil => exact Or.inr rfl
+  | cons r rest ih =>
+      rcases r with ⟨b, obs⟩
+      simp only [readRWRegionsN, Nat.add_zero]
+      by_cases h : (addr - b).toNat ≤ obs.length
+      · exact Or.inl (by simp only [decide_eq_true h, ↓reduceIte, readOptSlice, List.take_zero, readOptBytes])
+      · simp only [decide_eq_false h, Bool.false_eq_true, ↓reduceIte]
+        exact ih
+
+/-- Address-indexed arbitrary-length counterpart of `rwRegionsOwn_regionsOwn_readStateMem`. -/
+theorem rwRegionsOwn_regionsOwn_readStateMemN_addr (rw : List RWRegion) (ro : List SepRegion) :
+    (rwRegionsOwn rw ∗ regionsOwn ro) ⊢
+      ⌜∀ base dq bs, (base, dq, bs) ∈ ro →
+        ∀ (addr : BitVec 64) (len : Nat),
+          (addr - base).toNat + len ≤ bs.length →
+          readStateMemN (sepRegionsToMem ro) rw addr len =
+            some (AtomSep.Pure.readSlice bs (addr - base).toNat len)⌝ := by
+  have hdisj := rwRegionsOwn_regionsOwn_disjoint rw ro
+  have hcon : (rwRegionsOwn rw ∗ regionsOwn ro) ⊢ ⌜ROConsistent ro⌝ :=
+    Entails.trans (sepConj_elim_right _ _) (regionsOwn_roConsistent_pure ro)
+  refine Entails.trans (assert_pure_left hdisj) ?_
+  apply pure_sepConj_elim_left; intro hd
+  refine Entails.trans hcon ?_
+  refine pure_elim fun hc => pure_intro fun base dq bs hmem addr len hbnd => ?_
+  rcases Nat.eq_zero_or_pos len with rfl | hpos
+  · rcases readRWRegionsN_zero_cases rw addr with hhit | hmiss
+    · simp [readStateMemN, hhit, AtomSep.Pure.readSlice]
+    · exact hc.readStateMemN_mem hmem hmiss hbnd
+  · have hmemRead : (base, bs) ∈ sepRegionsToMem ro :=
+      List.mem_map.mpr ⟨(base, dq, bs), hmem, rfl⟩
+    have hmiss : readRWRegionsN rw addr len = .miss :=
+      readRWRegionsN_miss_of_noOverlap fun _ hr => hd.noOverlap_addr hr hmemRead hpos hbnd
+    exact hc.readStateMemN_mem hmem hmiss hbnd
 
 /-- Extract a single `ptsTo base dq bs` resource from `regionsOwn ro` (affine weakening). -/
 theorem regionsOwn_mem_elim {ro : List SepRegion} {base : BitVec 64} {dq : Dfrac}
@@ -1187,11 +1277,25 @@ inductive MProgOkCore (callees : CalleeEnv) (ro : List SepRegion)
       readStateMem32 (sepRegionsToMem ro) rw addr = some bs →
       MProgOkCore callees ro tailPost tailReclaim (k bs) rw P Q →
       MProgOkCore callees ro tailPost tailReclaim (.readMem32 addr k) rw P Q
+  | readMem32PtsTo {α : Type} {addr : BitVec 64} {k : List (BitVec 8) → MProg α}
+      {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+      {dq : Dfrac} {bs : List (BitVec 8)} :
+      bs.length = 32 →
+      (P ⊢ ptsTo addr dq bs ∗ R) →
+      MProgOkCore callees ro tailPost tailReclaim (k bs) rw (ptsTo addr dq bs ∗ R) Q →
+      MProgOkCore callees ro tailPost tailReclaim (.readMem32 addr k) rw P Q
   | readMemN {α : Type} {addr : BitVec 64} {len : Nat} {k : List (BitVec 8) → MProg α}
       {rw : List RWRegion} {P : SepProp} {Q : α → List RWRegion → SepProp}
       {bs : List (BitVec 8)} :
       readStateMemN (sepRegionsToMem ro) rw addr len = some bs →
       MProgOkCore callees ro tailPost tailReclaim (k bs) rw P Q →
+      MProgOkCore callees ro tailPost tailReclaim (.readMemN addr len k) rw P Q
+  | readMemNPtsTo {α : Type} {addr : BitVec 64} {len : Nat} {k : List (BitVec 8) → MProg α}
+      {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+      {dq : Dfrac} {bs : List (BitVec 8)} :
+      bs.length = len →
+      (P ⊢ ptsTo addr dq bs ∗ R) →
+      MProgOkCore callees ro tailPost tailReclaim (k bs) rw (ptsTo addr dq bs ∗ R) Q →
       MProgOkCore callees ro tailPost tailReclaim (.readMemN addr len k) rw P Q
   | writeMem {α : Type} {addr : BitVec 64} {patch : List (BitVec 8)} {k : MProg α}
       {rw rw' : List RWRegion} {P : SepProp} {Q : α → List RWRegion → SepProp} :
@@ -1256,12 +1360,25 @@ inductive MProgOkCore (callees : CalleeEnv) (ro : List SepRegion)
       {Q : α → List RWRegion → SepProp} {spec : IRCallSpec} {R : SepProp}
       {rwOf : List Val → List RWRegion} {pOf : List Val → SepProp} :
       callees.hasCallAddr target spec →
+      spec.isSret = false →
       (rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢ |==> (spec.pre args ∗ R)) →
       (∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
         spec.post args rv ∗ R ⊢ |==> (rwRegionsOwn (rwOf rv) ∗ regionsOwn ro ∗ pOf rv)) →
       (∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
         MProgOkCore callees ro tailPost tailReclaim (k rv) (rwOf rv) (pOf rv) Q) →
       MProgOkCore callees ro tailPost tailReclaim (.callIndirect target args rc k) rw P Q
+  | callIndirectSret {α : Type} {target : BitVec 64} {args : List Val} {rc : Nat}
+      {k : List Val → MProg α} {rw : List RWRegion} {P : SepProp}
+      {Q : α → List RWRegion → SepProp} {spec : IRCallSpec} {R : SepProp}
+      {rwOf : List Val → List RWRegion} {pOf : List Val → SepProp} :
+      callees.hasCallAddr target spec →
+      spec.isSret = true →
+      (rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢ |==> (spec.pre args ∗ R)) →
+      (∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
+        spec.post args rv ∗ R ⊢ |==> (rwRegionsOwn (rwOf rv) ∗ regionsOwn ro ∗ pOf rv)) →
+      (∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
+        MProgOkCore callees ro tailPost tailReclaim (k rv) (rwOf rv) (pOf rv) Q) →
+      MProgOkCore callees ro tailPost tailReclaim (.callIndirectSret target args rc k) rw P Q
   | tailCall {α : Type} {sym : SymId} {args : List Val} {rw : List RWRegion}
       {P : SepProp} {Q : α → List RWRegion → SepProp}
       {spec : IRCallSpec} {R : SepProp} :
@@ -1273,6 +1390,7 @@ inductive MProgOkCore (callees : CalleeEnv) (ro : List SepRegion)
       {P : SepProp} {Q : α → List RWRegion → SepProp}
       {spec : IRCallSpec} {R : SepProp} :
       callees.hasCallAddr target spec →
+      spec.isSret = false →
       (rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢ |==> tailPreWith (spec.pre args) R tailReclaim) →
       (∀ rv : List Val, spec.post args rv ∗ R ⊢ |==> tailPost rv) →
       MProgOkCore callees ro tailPost tailReclaim (.tailCallIndirect target args) rw P Q
@@ -1309,7 +1427,7 @@ inductive MProgOkCore (callees : CalleeEnv) (ro : List SepRegion)
 
     Straight-line `readMem` / `readMem16` / `writeMem` steps execute purely on `(ro, rw)` with
     zero separation-logic obligations; only `call` / `callIndirect` / `tailCall` /
-    `tailCallIndirect` / `callNoRet` and `ret` interface with `Carbon.SepProp`. -/
+    `tailCallIndirect` / `callNoRet` and `ret` interface with `AtomSep.SepProp`. -/
 abbrev MProgOk (callees : CalleeEnv) (ro : List SepRegion)
     (tailPost : List Val → SepProp := fun _ => ⌜False⌝)
     {α : Type} (p : MProg α) (rw : List RWRegion) (P : SepProp)
@@ -1385,6 +1503,17 @@ theorem MProgOk.readMem32 {callees : CalleeEnv} {ro : List SepRegion}
     MProgOk callees ro tailPost (.readMem32 addr k) rw P Q tailReclaim :=
   MProgOkCore.readMem32 hr hk
 
+theorem MProgOk.readMem32PtsTo {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {dq : Dfrac} {bs : List (BitVec 8)}
+    (hlen : bs.length = 32)
+    (hpre : P ⊢ ptsTo addr dq bs ∗ R)
+    (hk : MProgOk callees ro tailPost (k bs) rw (ptsTo addr dq bs ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem32 addr k) rw P Q tailReclaim :=
+  MProgOkCore.readMem32PtsTo hlen hpre hk
+
 theorem MProgOk.readMemN {callees : CalleeEnv} {ro : List SepRegion}
     {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
     {α : Type} {addr : BitVec 64} {len : Nat} {k : List (BitVec 8) → MProg α}
@@ -1394,6 +1523,17 @@ theorem MProgOk.readMemN {callees : CalleeEnv} {ro : List SepRegion}
     (hk : MProgOk callees ro tailPost (k bs) rw P Q tailReclaim) :
     MProgOk callees ro tailPost (.readMemN addr len k) rw P Q tailReclaim :=
   MProgOkCore.readMemN hr hk
+
+theorem MProgOk.readMemNPtsTo {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {len : Nat} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {dq : Dfrac} {bs : List (BitVec 8)}
+    (hlen : bs.length = len)
+    (hpre : P ⊢ ptsTo addr dq bs ∗ R)
+    (hk : MProgOk callees ro tailPost (k bs) rw (ptsTo addr dq bs ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMemN addr len k) rw P Q tailReclaim :=
+  MProgOkCore.readMemNPtsTo hlen hpre hk
 
 theorem MProgOk.writeMem {callees : CalleeEnv} {ro : List SepRegion}
     {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
@@ -1492,9 +1632,26 @@ theorem MProgOk.callIndirect {callees : CalleeEnv} {ro : List SepRegion}
     (hpost : ∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
       spec.post args rv ∗ R ⊢ |==> (rwRegionsOwn (rwOf rv) ∗ regionsOwn ro ∗ pOf rv))
     (hk : ∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
-      MProgOk callees ro tailPost (k rv) (rwOf rv) (pOf rv) Q tailReclaim) :
+      MProgOk callees ro tailPost (k rv) (rwOf rv) (pOf rv) Q tailReclaim)
+    (hsret : spec.isSret = false := by rfl) :
     MProgOk callees ro tailPost (.callIndirect target args rc k) rw P Q tailReclaim :=
-  MProgOkCore.callIndirect hcall hpre hpost hk
+  MProgOkCore.callIndirect hcall hsret hpre hpost hk
+
+theorem MProgOk.callIndirectSret {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {rc : Nat}
+    {k : List Val → MProg α} {rw : List RWRegion} {P : SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec} {R : SepProp}
+    {rwOf : List Val → List RWRegion} {pOf : List Val → SepProp}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢ |==> (spec.pre args ∗ R))
+    (hpost : ∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
+      spec.post args rv ∗ R ⊢ |==> (rwRegionsOwn (rwOf rv) ∗ regionsOwn ro ∗ pOf rv))
+    (hk : ∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
+      MProgOk callees ro tailPost (k rv) (rwOf rv) (pOf rv) Q tailReclaim)
+    (hsret : spec.isSret = true := by rfl) :
+    MProgOk callees ro tailPost (.callIndirectSret target args rc k) rw P Q tailReclaim :=
+  MProgOkCore.callIndirectSret hcall hsret hpre hpost hk
 
 theorem MProgOk.tailCall {callees : CalleeEnv} {ro : List SepRegion}
     {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
@@ -1514,9 +1671,10 @@ theorem MProgOk.tailCallIndirect {callees : CalleeEnv} {ro : List SepRegion}
     {spec : IRCallSpec} {R : SepProp}
     (hcall : callees.hasCallAddr target spec)
     (hpre : rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢ |==> tailPreWith (spec.pre args) R tailReclaim)
-    (hret : ∀ rv : List Val, spec.post args rv ∗ R ⊢ |==> tailPost rv) :
+    (hret : ∀ rv : List Val, spec.post args rv ∗ R ⊢ |==> tailPost rv)
+    (hsret : spec.isSret = false := by rfl) :
     MProgOk callees ro tailPost (.tailCallIndirect target args) rw P Q tailReclaim :=
-  MProgOkCore.tailCallIndirect hcall hpre hret
+  MProgOkCore.tailCallIndirect hcall hsret hpre hret
 
 theorem MProgOk.callNoRet {callees : CalleeEnv} {ro : List SepRegion}
     {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
@@ -1771,7 +1929,7 @@ theorem MProgOk.extract_ro_readStateMem {callees : CalleeEnv} {ro : List SepRegi
         ∀ (addr : BitVec 64) (w : MemWidth),
           (addr - base).toNat + w.bytes ≤ bs.length →
           readStateMem (sepRegionsToMem ro) rw addr w =
-            some (Carbon.Pure.readSlice bs (addr - base).toNat w.bytes)) →
+            some (AtomSep.Pure.readSlice bs (addr - base).toNat w.bytes)) →
       MProgOk callees ro tailPost p rw P Q tailReclaim) :
     MProgOk callees ro tailPost p rw P Q tailReclaim :=
   MProgOk.assert_pure
@@ -1801,7 +1959,9 @@ theorem MProgOk.conseq {callees : CalleeEnv} {ro : List SepRegion}
   | readMem16 hr _ ih => exact .readMem16 hr (ih hpost)
   | readMem16PtsTo hlen hpre' _ ih => exact .readMem16PtsTo hlen hpre' (ih hpost)
   | readMem32 hr _ ih => exact .readMem32 hr (ih hpost)
+  | readMem32PtsTo hlen hpre' _ ih => exact .readMem32PtsTo hlen hpre' (ih hpost)
   | readMemN hr _ ih => exact .readMemN hr (ih hpost)
+  | readMemNPtsTo hlen hpre' _ ih => exact .readMemNPtsTo hlen hpre' (ih hpost)
   | writeMem hw _ ih => exact .writeMem hw (ih hpost)
   | readAtomic hal hr _ ih => exact .readAtomic hal hr (ih hpost)
   | writeAtomic hal hlen hw _ ih => exact .writeAtomic hal hlen hw (ih hpost)
@@ -1811,12 +1971,14 @@ theorem MProgOk.conseq {callees : CalleeEnv} {ro : List SepRegion}
       exact .stxrOp hal hlen hr hw hfuel (ihS hpost) (fun hpos => ihF hpos hpost)
   | call hcall hpre' hpost' _ ih =>
       exact .call hcall hpre' hpost' fun rv hlen hvals => ih rv hlen hvals hpost
-  | callIndirect hcall hpre' hpost' _ ih =>
-      exact .callIndirect hcall hpre' hpost' fun rv hlen hvals => ih rv hlen hvals hpost
+  | callIndirect hcall hsret hpre' hpost' _ ih =>
+      exact .callIndirect hcall hpre' hpost' (fun rv hlen hvals => ih rv hlen hvals hpost) hsret
+  | callIndirectSret hcall hsret hpre' hpost' _ ih =>
+      exact .callIndirectSret hcall hpre' hpost' (fun rv hlen hvals => ih rv hlen hvals hpost) hsret
   | tailCall hcall hpre' hret =>
       exact .tailCall hcall hpre' fun rv => Entails.trans (hret rv) (bupd_mono (htail rv))
-  | tailCallIndirect hcall hpre' hret =>
-      exact .tailCallIndirect hcall hpre' fun rv => Entails.trans (hret rv) (bupd_mono (htail rv))
+  | tailCallIndirect hcall hsret hpre' hret =>
+      exact .tailCallIndirect hcall hpre' (fun rv => Entails.trans (hret rv) (bupd_mono (htail rv))) hsret
   | callNoRet hcall hpre' hfalse =>
       exact .callNoRet hcall hpre' hfalse
   | bupd hupd _ ih => exact .bupd hupd (ih hpost)
@@ -1862,8 +2024,12 @@ theorem MProgOk.bind {callees : CalleeEnv} {ro : List SepRegion}
       exact .readMem16PtsTo hlen hpre' (ih hQ)
   | readMem32 hr _ ih =>
       exact .readMem32 hr (ih hQ)
+  | readMem32PtsTo hlen hpre' _ ih =>
+      exact .readMem32PtsTo hlen hpre' (ih hQ)
   | readMemN hr _ ih =>
       exact .readMemN hr (ih hQ)
+  | readMemNPtsTo hlen hpre' _ ih =>
+      exact .readMemNPtsTo hlen hpre' (ih hQ)
   | writeMem hw _ ih =>
       exact .writeMem hw (ih hQ)
   | readAtomic hal hr _ ih =>
@@ -1878,12 +2044,14 @@ theorem MProgOk.bind {callees : CalleeEnv} {ro : List SepRegion}
       exact .stxrOp hal hlen hr hw hfuel (ihS hQ) (fun hpos => ihF hpos hQ)
   | call hcall hpre hpost _ ih =>
       exact .call hcall hpre hpost fun rv hlen hvals => ih rv hlen hvals hQ
-  | callIndirect hcall hpre hpost _ ih =>
-      exact .callIndirect hcall hpre hpost fun rv hlen hvals => ih rv hlen hvals hQ
+  | callIndirect hcall hsret hpre hpost _ ih =>
+      exact .callIndirect hcall hpre hpost (fun rv hlen hvals => ih rv hlen hvals hQ) hsret
+  | callIndirectSret hcall hsret hpre hpost _ ih =>
+      exact .callIndirectSret hcall hpre hpost (fun rv hlen hvals => ih rv hlen hvals hQ) hsret
   | tailCall hcall hpre hret =>
       exact .tailCall hcall hpre hret
-  | tailCallIndirect hcall hpre hret =>
-      exact .tailCallIndirect hcall hpre hret
+  | tailCallIndirect hcall hsret hpre hret =>
+      exact .tailCallIndirect hcall hpre hret hsret
   | callNoRet hcall hpre hfalse =>
       exact .callNoRet hcall hpre hfalse
   | bupd hupd _ ih =>
@@ -1920,7 +2088,15 @@ theorem MProgOk.frame {callees : CalleeEnv} {ro : List SepRegion}
         (Entails.trans (sepConj_mono_left F hpre') (Entails.of_eq (sepConj_assoc _ _ _)))
         (.conseq_pre (Entails.of_eq (sepConj_assoc _ _ _).symm) ih)
   | readMem32 hr _ ih => exact .readMem32 hr ih
+  | readMem32PtsTo hlen hpre' _ ih =>
+      exact .readMem32PtsTo hlen
+        (Entails.trans (sepConj_mono_left F hpre') (Entails.of_eq (sepConj_assoc _ _ _)))
+        (.conseq_pre (Entails.of_eq (sepConj_assoc _ _ _).symm) ih)
   | readMemN hr _ ih => exact .readMemN hr ih
+  | readMemNPtsTo hlen hpre' _ ih =>
+      exact .readMemNPtsTo hlen
+        (Entails.trans (sepConj_mono_left F hpre') (Entails.of_eq (sepConj_assoc _ _ _)))
+        (.conseq_pre (Entails.of_eq (sepConj_assoc _ _ _).symm) ih)
   | writeMem hw _ ih => exact .writeMem hw ih
   | readAtomic hal hr _ ih => exact .readAtomic hal hr ih
   | writeAtomic hal hlen hw _ ih => exact .writeAtomic hal hlen hw ih
@@ -1941,7 +2117,7 @@ theorem MProgOk.frame {callees : CalleeEnv} {ro : List SepRegion}
             (Entails.trans (sepConj_mono_left F (hpost rv hlen hvals))
               (Entails.trans (bupd_frame_r _ _) (bupd_mono (by sep_perm)))))
         ih
-  | callIndirect hcall hpre hpost _ ih =>
+  | callIndirect hcall hsret hpre hpost _ ih =>
       exact .callIndirect hcall
         (Entails.trans (by sep_perm)
           (Entails.trans (sepConj_mono_left F hpre)
@@ -1950,7 +2126,17 @@ theorem MProgOk.frame {callees : CalleeEnv} {ro : List SepRegion}
           Entails.trans (by sep_perm)
             (Entails.trans (sepConj_mono_left F (hpost rv hlen hvals))
               (Entails.trans (bupd_frame_r _ _) (bupd_mono (by sep_perm)))))
-        ih
+        ih hsret
+  | callIndirectSret hcall hsret hpre hpost _ ih =>
+      exact .callIndirectSret hcall
+        (Entails.trans (by sep_perm)
+          (Entails.trans (sepConj_mono_left F hpre)
+            (Entails.trans (bupd_frame_r _ _) (bupd_mono (by sep_perm)))))
+        (fun rv hlen hvals =>
+          Entails.trans (by sep_perm)
+            (Entails.trans (sepConj_mono_left F (hpost rv hlen hvals))
+              (Entails.trans (bupd_frame_r _ _) (bupd_mono (by sep_perm)))))
+        ih hsret
   | @tailCall _ _ _ _ _ _ R hcall hpre hret =>
       exact .tailCall (R := R ∗ F) hcall
         (Entails.trans (by sep_perm)
@@ -1958,13 +2144,14 @@ theorem MProgOk.frame {callees : CalleeEnv} {ro : List SepRegion}
             (Entails.trans (bupd_frame_r _ _)
               (bupd_mono (by cases tailReclaim <;> (simp only [tailPreWith]; sep_perm))))))
         (fun rv => Entails.trans (by sep_perm) (Entails.trans (sepConj_mono_left F (hret rv)) (bupd_frame_r _ _)))
-  | @tailCallIndirect _ _ _ _ _ _ R hcall hpre hret =>
+  | @tailCallIndirect _ _ _ _ _ _ R hcall hsret hpre hret =>
       exact .tailCallIndirect (R := R ∗ F) hcall
         (Entails.trans (by sep_perm)
           (Entails.trans (sepConj_mono_left F hpre)
             (Entails.trans (bupd_frame_r _ _)
               (bupd_mono (by cases tailReclaim <;> (simp only [tailPreWith]; sep_perm))))))
         (fun rv => Entails.trans (by sep_perm) (Entails.trans (sepConj_mono_left F (hret rv)) (bupd_frame_r _ _)))
+        hsret
   | callNoRet hcall hpre hfalse =>
       exact .callNoRet hcall
         (Entails.trans (by sep_perm)
@@ -2096,6 +2283,7 @@ theorem MProgOk.of_evalMProgPure {callees : CalleeEnv} {ro : List SepRegion}
   | stxrOp _ _ _ _ _ => simp [evalMProgPure] at heval
   | call _ _ _ _ => simp [evalMProgPure] at heval
   | callIndirect _ _ _ _ => simp [evalMProgPure] at heval
+  | callIndirectSret _ _ _ _ => simp [evalMProgPure] at heval
   | tailCall _ _ => simp [evalMProgPure] at heval
   | tailCallIndirect _ _ => simp [evalMProgPure] at heval
   | callNoRet _ _ => simp [evalMProgPure] at heval
@@ -2482,7 +2670,7 @@ theorem mprog_load_ro_mem {callees : CalleeEnv} {ro : List SepRegion}
     {rw : List RWRegion} {P : SepProp} {Q : α → List RWRegion → SepProp}
     (hmem : (base, dq, bs) ∈ ro)
     (hbnd : (addr - base).toNat + w.bytes ≤ bs.length)
-    (hk : MProgOk callees ro tailPost (k (Carbon.Pure.readSlice bs (addr - base).toNat w.bytes))
+    (hk : MProgOk callees ro tailPost (k (AtomSep.Pure.readSlice bs (addr - base).toNat w.bytes))
       rw P Q tailReclaim) :
     MProgOk callees ro tailPost (.readMem addr w k) rw P Q tailReclaim :=
   MProgOk.extract_ro_readStateMem fun hread =>
@@ -2498,7 +2686,7 @@ theorem mprog_load16_ro_mem {callees : CalleeEnv} {ro : List SepRegion}
     {rw : List RWRegion} {P : SepProp} {Q : α → List RWRegion → SepProp}
     (hmem : (base, dq, bs) ∈ ro)
     (hbnd : (addr - base).toNat + 16 ≤ bs.length)
-    (hk : MProgOk callees ro tailPost (k (Carbon.Pure.readSlice bs (addr - base).toNat 16))
+    (hk : MProgOk callees ro tailPost (k (AtomSep.Pure.readSlice bs (addr - base).toNat 16))
       rw P Q tailReclaim) :
     MProgOk callees ro tailPost (.readMem16 addr k) rw P Q tailReclaim :=
   MProgOk.assert_pure
@@ -2510,7 +2698,7 @@ theorem mprog_load16_ro_mem {callees : CalleeEnv} {ro : List SepRegion}
 /-- Step `MProg.readMem` at `[addr, addr + w.bytes)` using `ptsTo_agree` against a `ptsTo base dq bs`
     in the residual frame `P` whenever some region `s ∈ ro` covers `[addr, addr + w.bytes)`.
     Even if `ro` has overlapping `.discarded` entries ahead of `s`, the returned bytes equal
-    `Carbon.Pure.readSlice bs (addr - base).toNat w.bytes`. -/
+    `AtomSep.Pure.readSlice bs (addr - base).toNat w.bytes`. -/
 theorem mprog_load_ro_agree {callees : CalleeEnv} {ro : List SepRegion}
     {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
     {α : Type} {addr base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
@@ -2519,15 +2707,15 @@ theorem mprog_load_ro_agree {callees : CalleeEnv} {ro : List SepRegion}
     (hcov : ∃ s ∈ ro, (addr - s.1).toNat + w.bytes ≤ s.2.2.length)
     (hpre : P ⊢ ptsTo base dq bs ∗ R)
     (hbnd : (addr - base).toNat + w.bytes ≤ bs.length)
-    (hk : MProgOk callees ro tailPost (k (Carbon.Pure.readSlice bs (addr - base).toNat w.bytes))
+    (hk : MProgOk callees ro tailPost (k (AtomSep.Pure.readSlice bs (addr - base).toNat w.bytes))
       rw P Q tailReclaim) :
     MProgOk callees ro tailPost (.readMem addr w k) rw P Q tailReclaim := by
   obtain ⟨⟨rBase, rDq, rBs⟩, hmem, hrcov⟩ := hcov
   refine MProgOk.extract_ro_readStateMem fun hread => ?_
   have hr := hread rBase rDq rBs hmem addr w hrcov
   refine MProgOk.assert_pure (φ :=
-      Carbon.Pure.readSlice rBs (addr - rBase).toNat w.bytes =
-        Carbon.Pure.readSlice bs (addr - base).toNat w.bytes) ?_ fun hag => ?_
+      AtomSep.Pure.readSlice rBs (addr - rBase).toNat w.bytes =
+        AtomSep.Pure.readSlice bs (addr - base).toNat w.bytes) ?_ fun hag => ?_
   · have hpair : rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢
         ptsTo rBase rDq rBs ∗ ptsTo base dq bs :=
       Entails.trans (sepConj_elim_right _ _)
@@ -2548,7 +2736,7 @@ theorem mprog_load16_ro_agree {callees : CalleeEnv} {ro : List SepRegion}
     (hcov : ∃ s ∈ ro, (addr - s.1).toNat + 16 ≤ s.2.2.length)
     (hpre : P ⊢ ptsTo base dq bs ∗ R)
     (hbnd : (addr - base).toNat + 16 ≤ bs.length)
-    (hk : MProgOk callees ro tailPost (k (Carbon.Pure.readSlice bs (addr - base).toNat 16))
+    (hk : MProgOk callees ro tailPost (k (AtomSep.Pure.readSlice bs (addr - base).toNat 16))
       rw P Q tailReclaim) :
     MProgOk callees ro tailPost (.readMem16 addr k) rw P Q tailReclaim := by
   obtain ⟨⟨rBase, rDq, rBs⟩, hmem, hrcov⟩ := hcov
@@ -2559,8 +2747,8 @@ theorem mprog_load16_ro_agree {callees : CalleeEnv} {ro : List SepRegion}
     fun hread => ?_
   have hr := hread rBase rDq rBs hmem addr hrcov
   refine MProgOk.assert_pure (φ :=
-      Carbon.Pure.readSlice rBs (addr - rBase).toNat 16 =
-        Carbon.Pure.readSlice bs (addr - base).toNat 16) ?_ fun hag => ?_
+      AtomSep.Pure.readSlice rBs (addr - rBase).toNat 16 =
+        AtomSep.Pure.readSlice bs (addr - base).toNat 16) ?_ fun hag => ?_
   · have hpair : rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢
         ptsTo rBase rDq rBs ∗ ptsTo base dq bs :=
       Entails.trans (sepConj_elim_right _ _)
@@ -2612,9 +2800,9 @@ theorem mprog_load16_u64_pair_ro {callees : CalleeEnv} {ro : List SepRegion}
   have hpre' : P ⊢ ptsTo addr dq (Arm64.leBytes64 v1 ++ Arm64.leBytes64 v2) ∗ R := by
     rw [← heq]
     exact Entails.trans hpre (by sep_perm)
-  have hslice : Carbon.Pure.readSlice (Arm64.leBytes64 v1 ++ Arm64.leBytes64 v2)
+  have hslice : AtomSep.Pure.readSlice (Arm64.leBytes64 v1 ++ Arm64.leBytes64 v2)
       (addr - addr).toNat 16 = Arm64.leBytes64 v1 ++ Arm64.leBytes64 v2 := by
-    simp only [BitVec.sub_self, BitVec.toNat_zero, Carbon.Pure.readSlice, List.drop_zero]
+    simp only [BitVec.sub_self, BitVec.toNat_zero, AtomSep.Pure.readSlice, List.drop_zero]
     exact List.take_of_length_le (by omega)
   refine mprog_load16_ro_agree hcov hpre'
     (by simp [BitVec.sub_self, hlen]) ?_
@@ -2660,6 +2848,672 @@ theorem mprog_store16_u64_pair_uninit {callees : CalleeEnv} {ro : List SepRegion
   refine MProgOk.conseq_pre ?_ hk
   rw [← heqNew]
   sep_perm
+
+private theorem ptsToU128_pair_eq_ptsTo (addr : BitVec 64) (dq : Dfrac) (v1 v2 : BitVec 128) :
+    (ptsToU128 addr dq v1 ∗ ptsToU128 (addr + 16#64) dq v2) =
+      ptsTo addr dq (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) := by
+  have h := ptsTo_append (addr := addr) (dq := dq)
+    (bs1 := Arm64.leBytes128 v1) (bs2 := Arm64.leBytes128 v2)
+    (by rw [leBytes128_length, leBytes128_length]; omega)
+  have hlen : (Arm64.leBytes128 v1).length = 16 := rfl
+  simpa [ptsToU128, hlen] using h.symm
+
+private theorem ptsToU128_triple_eq_ptsTo (addr : BitVec 64) (dq : Dfrac) (v1 v2 v3 : BitVec 128) :
+    (ptsToU128 addr dq v1 ∗ ptsToU128 (addr + 16#64) dq v2 ∗ ptsToU128 (addr + 32#64) dq v3) =
+      ptsTo addr dq (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2 ++ Arm64.leBytes128 v3) := by
+  have h12 := ptsToU128_pair_eq_ptsTo addr dq v1 v2
+  have h123 := ptsTo_append (addr := addr) (dq := dq)
+    (bs1 := Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) (bs2 := Arm64.leBytes128 v3)
+    (by simp)
+  have hlen12 : (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2).length = 32 := rfl
+  rw [hlen12, ← h12] at h123
+  simpa [ptsToU128, sepConj_assoc] using h123.symm
+
+private theorem ptsToU128_quad_eq_ptsTo (addr : BitVec 64) (dq : Dfrac)
+    (v1 v2 v3 v4 : BitVec 128) :
+    (ptsToU128 addr dq v1 ∗ ptsToU128 (addr + 16#64) dq v2 ∗
+      ptsToU128 (addr + 32#64) dq v3 ∗ ptsToU128 (addr + 48#64) dq v4) =
+      ptsTo addr dq (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2 ++
+        Arm64.leBytes128 v3 ++ Arm64.leBytes128 v4) := by
+  have h123 := ptsToU128_triple_eq_ptsTo addr dq v1 v2 v3
+  have h1234 := ptsTo_append (addr := addr) (dq := dq)
+    (bs1 := Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2 ++ Arm64.leBytes128 v3)
+    (bs2 := Arm64.leBytes128 v4)
+    (by simp)
+  have hlen123 : (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2 ++ Arm64.leBytes128 v3).length = 48 := rfl
+  rw [hlen123, ← h123] at h1234
+  simpa [ptsToU128, sepConj_assoc] using h1234.symm
+
+private theorem encodeVecN_true_2 (v1 v2 : Val) :
+    encodeVecN true [v1, v2] = Arm64.leBytes128 v1.as128 ++ Arm64.leBytes128 v2.as128 := by
+  simp [encodeVecN]
+
+private theorem encodeVecN_true_3 (v1 v2 v3 : Val) :
+    encodeVecN true [v1, v2, v3] =
+      Arm64.leBytes128 v1.as128 ++ Arm64.leBytes128 v2.as128 ++ Arm64.leBytes128 v3.as128 := by
+  simp [encodeVecN, List.append_assoc]
+
+private theorem encodeVecN_true_4 (v1 v2 v3 v4 : Val) :
+    encodeVecN true [v1, v2, v3, v4] =
+      Arm64.leBytes128 v1.as128 ++ Arm64.leBytes128 v2.as128 ++
+        Arm64.leBytes128 v3.as128 ++ Arm64.leBytes128 v4.as128 := by
+  simp [encodeVecN, List.append_assoc]
+
+/-! ### 32-Byte (`loadPairQ` / `storePairQ`), `N`-Byte (`loadVecN` / `storeVecN`), and `D`-Register Load/Store Combinators -/
+
+/-- Step 32-byte `MProg.load32` / `MProg.readMem32` directly from an arbitrary-`Dfrac` (`dq`)
+    32-byte `ptsTo addr dq bs` resource in the residual frame `P`. -/
+theorem mprog_load32_ptsTo_dq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {dq : Dfrac} {bs : List (BitVec 8)}
+    (hlen : bs.length = 32)
+    (hpre : P ⊢ ptsTo addr dq bs ∗ R)
+    (hk : MProgOk callees ro tailPost (k bs) rw (ptsTo addr dq bs ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem32 addr k) rw P Q tailReclaim :=
+  MProgOk.readMem32PtsTo hlen hpre hk
+
+/-- Step 32-byte `MProg.load32` / `MProg.readMem32` directly from a 32-byte `ptsTo addr .full bs`
+    resource in the residual frame `P`. -/
+theorem mprog_load32_ptsTo {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {bs : List (BitVec 8)}
+    (hlen : bs.length = 32)
+    (hpre : P ⊢ ptsTo addr .full bs ∗ R)
+    (hk : MProgOk callees ro tailPost (k bs) rw (ptsTo addr .full bs ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem32 addr k) rw P Q tailReclaim :=
+  mprog_load32_ptsTo_dq (dq := .full) hlen hpre hk
+
+/-- Step 32-byte `MProg.readMem32` from two adjacent fractional 16-byte
+    `ptsTo addr dq bs1 ∗ ptsTo (addr + 16#64) dq bs2` cells in `P`, returning `bs1 ++ bs2`. -/
+theorem mprog_load32_ptsTo_pair_dq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {dq : Dfrac} {bs1 bs2 : List (BitVec 8)}
+    (hlen1 : bs1.length = 16)
+    (hlen2 : bs2.length = 16)
+    (hpre : P ⊢ ptsTo addr dq bs1 ∗ ptsTo (addr + 16#64) dq bs2 ∗ R)
+    (hk : MProgOk callees ro tailPost (k (bs1 ++ bs2)) rw
+      (ptsTo addr dq bs1 ∗ ptsTo (addr + 16#64) dq bs2 ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem32 addr k) rw P Q tailReclaim := by
+  have hjoin : ptsTo addr dq (bs1 ++ bs2) =
+      (ptsTo addr dq bs1 ∗ ptsTo (addr + 16#64) dq bs2) := by
+    have h := ptsTo_append (addr := addr) (dq := dq) (bs1 := bs1) (bs2 := bs2) (by omega)
+    simpa [hlen1] using h
+  refine mprog_load32_ptsTo_dq (dq := dq) (R := R) (bs := bs1 ++ bs2) (by simp [hlen1, hlen2]) ?_ ?_
+  · rw [hjoin]; exact Entails.trans hpre (by sep_perm)
+  · exact MProgOk.conseq_pre (by rw [hjoin]; sep_perm) hk
+
+/-- Step 32-byte `MProg.readMem32` from two adjacent exclusive 16-byte
+    `ptsTo addr .full bs1 ∗ ptsTo (addr + 16#64) .full bs2` cells in `P`. -/
+theorem mprog_load32_ptsTo_pair {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {bs1 bs2 : List (BitVec 8)}
+    (hlen1 : bs1.length = 16)
+    (hlen2 : bs2.length = 16)
+    (hpre : P ⊢ ptsTo addr .full bs1 ∗ ptsTo (addr + 16#64) .full bs2 ∗ R)
+    (hk : MProgOk callees ro tailPost (k (bs1 ++ bs2)) rw
+      (ptsTo addr .full bs1 ∗ ptsTo (addr + 16#64) .full bs2 ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem32 addr k) rw P Q tailReclaim :=
+  mprog_load32_ptsTo_pair_dq (dq := .full) hlen1 hlen2 hpre hk
+
+/-- Step 32-byte (`loadPairQ` / `readMem32`) load from two adjacent fractional
+    `ptsToU128 addr dq v1 ∗ ptsToU128 (addr + 16#64) dq v2` cells in `P`. -/
+theorem mprog_load32_u128_pair_dq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {dq : Dfrac} {v1 v2 : BitVec 128}
+    (hpre : P ⊢ ptsToU128 addr dq v1 ∗ ptsToU128 (addr + 16#64) dq v2 ∗ R)
+    (hk : MProgOk callees ro tailPost (k (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2)) rw
+      (ptsToU128 addr dq v1 ∗ ptsToU128 (addr + 16#64) dq v2 ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem32 addr k) rw P Q tailReclaim :=
+  mprog_load32_ptsTo_pair_dq (bs1 := Arm64.leBytes128 v1) (bs2 := Arm64.leBytes128 v2)
+    rfl rfl (by simpa [ptsToU128] using hpre) (by simpa [ptsToU128] using hk)
+
+/-- Step 32-byte (`loadPairQ` / `readMem32`) load from two adjacent exclusive
+    `ptsToU128 addr .full v1 ∗ ptsToU128 (addr + 16#64) .full v2` cells in `P`. -/
+theorem mprog_load32_u128_pair {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {v1 v2 : BitVec 128}
+    (hpre : P ⊢ ptsToU128 addr .full v1 ∗ ptsToU128 (addr + 16#64) .full v2 ∗ R)
+    (hk : MProgOk callees ro tailPost (k (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2)) rw
+      (ptsToU128 addr .full v1 ∗ ptsToU128 (addr + 16#64) .full v2 ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem32 addr k) rw P Q tailReclaim :=
+  mprog_load32_u128_pair_dq (dq := .full) hpre hk
+
+/-- Step 32-byte `MProg.readMem32` from ANY region `(base, dq, bs) ∈ ro`, automatically
+    discharging RW-vs-RO disjointness and RO overlap agreement (`ROConsistent`). -/
+theorem mprog_load32_ro_mem {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
+    {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P : SepProp} {Q : α → List RWRegion → SepProp}
+    (hmem : (base, dq, bs) ∈ ro)
+    (hbnd : (addr - base).toNat + 32 ≤ bs.length)
+    (hk : MProgOk callees ro tailPost (k (AtomSep.Pure.readSlice bs (addr - base).toNat 32))
+      rw P Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem32 addr k) rw P Q tailReclaim :=
+  MProgOk.assert_pure
+    (Entails.trans (by sep_perm : rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢
+        (rwRegionsOwn rw ∗ regionsOwn ro) ∗ P)
+      (Entails.trans (sepConj_elim_left _ _) (rwRegionsOwn_regionsOwn_readStateMem32_addr rw ro)))
+    fun hread => MProgOk.readMem32 (hread base dq bs hmem addr hbnd) hk
+
+/-- 32-byte counterpart of `mprog_load_ro_agree`. -/
+theorem mprog_load32_ro_agree {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
+    {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    (hcov : ∃ s ∈ ro, (addr - s.1).toNat + 32 ≤ s.2.2.length)
+    (hpre : P ⊢ ptsTo base dq bs ∗ R)
+    (hbnd : (addr - base).toNat + 32 ≤ bs.length)
+    (hk : MProgOk callees ro tailPost (k (AtomSep.Pure.readSlice bs (addr - base).toNat 32))
+      rw P Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem32 addr k) rw P Q tailReclaim := by
+  obtain ⟨⟨rBase, rDq, rBs⟩, hmem, hrcov⟩ := hcov
+  refine MProgOk.assert_pure
+    (Entails.trans (by sep_perm : rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢
+        (rwRegionsOwn rw ∗ regionsOwn ro) ∗ P)
+      (Entails.trans (sepConj_elim_left _ _) (rwRegionsOwn_regionsOwn_readStateMem32_addr rw ro)))
+    fun hread => ?_
+  have hr := hread rBase rDq rBs hmem addr hrcov
+  refine MProgOk.assert_pure (φ :=
+      AtomSep.Pure.readSlice rBs (addr - rBase).toNat 32 =
+        AtomSep.Pure.readSlice bs (addr - base).toNat 32) ?_ fun hag => ?_
+  · have hpair : rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢
+        ptsTo rBase rDq rBs ∗ ptsTo base dq bs :=
+      Entails.trans (sepConj_elim_right _ _)
+        (sepConj_mono (regionsOwn_mem_elim hmem)
+          (Entails.trans hpre (sepConj_elim_left _ _)))
+    exact Entails.trans hpair
+      (Entails.trans (ptsTo_ptsTo_readSlice_agree rBase rDq rBs base dq bs)
+        (pure_elim fun h => pure_intro (h addr 32 hrcov hbnd)))
+  · rw [hag] at hr
+    exact MProgOk.readMem32 hr hk
+
+/-- Fractional / `.discarded` RO counterpart of `mprog_load32_u128_pair`. -/
+theorem mprog_load32_u128_pair_ro {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {dq : Dfrac} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {v1 v2 : BitVec 128}
+    (hcov : ∃ s ∈ ro, (addr - s.1).toNat + 32 ≤ s.2.2.length)
+    (hpre : P ⊢ ptsToU128 addr dq v1 ∗ ptsToU128 (addr + 16#64) dq v2 ∗ R)
+    (hk : MProgOk callees ro tailPost
+      (k (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2)) rw P Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem32 addr k) rw P Q tailReclaim := by
+  have heq := ptsToU128_pair_eq_ptsTo addr dq v1 v2
+  have hlen : (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2).length = 32 := rfl
+  have hpre' : P ⊢ ptsTo addr dq (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) ∗ R := by
+    rw [← heq]
+    exact Entails.trans hpre (by sep_perm)
+  have hslice : AtomSep.Pure.readSlice (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2)
+      (addr - addr).toNat 32 = Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2 := by
+    simp only [BitVec.sub_self, BitVec.toNat_zero, AtomSep.Pure.readSlice, List.drop_zero]
+    exact List.take_of_length_le (by omega)
+  refine mprog_load32_ro_agree hcov hpre'
+    (by simp [BitVec.sub_self, hlen]) ?_
+  rw [hslice]
+  exact hk
+
+/-- Step `len`-byte `MProg.loadN` / `MProg.readMemN` directly from an arbitrary-`Dfrac` (`dq`)
+    `ptsTo addr dq bs` resource in the residual frame `P`. -/
+theorem mprog_loadN_ptsTo_dq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {len : Nat} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {dq : Dfrac} {bs : List (BitVec 8)}
+    (hlen : bs.length = len)
+    (hpre : P ⊢ ptsTo addr dq bs ∗ R)
+    (hk : MProgOk callees ro tailPost (k bs) rw (ptsTo addr dq bs ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMemN addr len k) rw P Q tailReclaim :=
+  MProgOk.readMemNPtsTo hlen hpre hk
+
+/-- Step `len`-byte `MProg.loadN` / `MProg.readMemN` directly from an exclusive
+    `ptsTo addr .full bs` resource in the residual frame `P`. -/
+theorem mprog_loadN_ptsTo {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {len : Nat} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {bs : List (BitVec 8)}
+    (hlen : bs.length = len)
+    (hpre : P ⊢ ptsTo addr .full bs ∗ R)
+    (hk : MProgOk callees ro tailPost (k bs) rw (ptsTo addr .full bs ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMemN addr len k) rw P Q tailReclaim :=
+  mprog_loadN_ptsTo_dq (dq := .full) hlen hpre hk
+
+/-- Step `len`-byte `MProg.readMemN` from ANY region `(base, dq, bs) ∈ ro`, automatically
+    discharging RW-vs-RO disjointness and RO overlap agreement (`ROConsistent`). -/
+theorem mprog_loadN_ro_mem {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
+    {len : Nat} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P : SepProp} {Q : α → List RWRegion → SepProp}
+    (hmem : (base, dq, bs) ∈ ro)
+    (hbnd : (addr - base).toNat + len ≤ bs.length)
+    (hk : MProgOk callees ro tailPost (k (AtomSep.Pure.readSlice bs (addr - base).toNat len))
+      rw P Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMemN addr len k) rw P Q tailReclaim :=
+  MProgOk.assert_pure
+    (Entails.trans (by sep_perm : rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢
+        (rwRegionsOwn rw ∗ regionsOwn ro) ∗ P)
+      (Entails.trans (sepConj_elim_left _ _) (rwRegionsOwn_regionsOwn_readStateMemN_addr rw ro)))
+    fun hread => MProgOk.readMemN (hread base dq bs hmem addr len hbnd) hk
+
+/-- Arbitrary-length counterpart of `mprog_load_ro_agree`. -/
+theorem mprog_loadN_ro_agree {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
+    {len : Nat} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    (hcov : ∃ s ∈ ro, (addr - s.1).toNat + len ≤ s.2.2.length)
+    (hpre : P ⊢ ptsTo base dq bs ∗ R)
+    (hbnd : (addr - base).toNat + len ≤ bs.length)
+    (hk : MProgOk callees ro tailPost (k (AtomSep.Pure.readSlice bs (addr - base).toNat len))
+      rw P Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMemN addr len k) rw P Q tailReclaim := by
+  obtain ⟨⟨rBase, rDq, rBs⟩, hmem, hrcov⟩ := hcov
+  refine MProgOk.assert_pure
+    (Entails.trans (by sep_perm : rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢
+        (rwRegionsOwn rw ∗ regionsOwn ro) ∗ P)
+      (Entails.trans (sepConj_elim_left _ _) (rwRegionsOwn_regionsOwn_readStateMemN_addr rw ro)))
+    fun hread => ?_
+  have hr := hread rBase rDq rBs hmem addr len hrcov
+  refine MProgOk.assert_pure (φ :=
+      AtomSep.Pure.readSlice rBs (addr - rBase).toNat len =
+        AtomSep.Pure.readSlice bs (addr - base).toNat len) ?_ fun hag => ?_
+  · have hpair : rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢
+        ptsTo rBase rDq rBs ∗ ptsTo base dq bs :=
+      Entails.trans (sepConj_elim_right _ _)
+        (sepConj_mono (regionsOwn_mem_elim hmem)
+          (Entails.trans hpre (sepConj_elim_left _ _)))
+    exact Entails.trans hpair
+      (Entails.trans (ptsTo_ptsTo_readSlice_agree rBase rDq rBs base dq bs)
+        (pure_elim fun h => pure_intro (h addr len hrcov hbnd)))
+  · rw [hag] at hr
+    exact MProgOk.readMemN hr hk
+
+/-- Step a 32-byte (`storePairQ` / `writeMem`) store into a single initialized 32-byte
+    `ptsTo addr .full oldBs` cell in `P`. -/
+theorem mprog_store32_ptsTo {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {v1 v2 : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {oldBs : List (BitVec 8)}
+    (hlen : oldBs.length = 32)
+    (hpre : P ⊢ ptsTo addr .full oldBs ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsTo addr .full (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) k) rw P Q tailReclaim :=
+  mprog_store_ptsTo (oldBs := oldBs) (by simp [hlen]) hpre hk
+
+/-- Step a 32-byte (`storePairQ` / `writeMem`) store into a single uninitialized 32-byte
+    `ptsToUninit addr 32` cell in `P`. -/
+theorem mprog_store32_ptsToUninit {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {v1 v2 : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    (hpre : P ⊢ ptsToUninit addr 32 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsTo addr .full (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) k) rw P Q tailReclaim :=
+  mprog_store_ptsToUninit (n := 32) rfl hpre hk
+
+/-- Step a 32-byte (`storePairQ` / `writeMem`) store into two adjacent initialized 16-byte
+    `ptsTo addr .full oldBs1 ∗ ptsTo (addr + 16#64) .full oldBs2` cells in `P`. -/
+theorem mprog_store32_ptsTo_pair {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {v1 v2 : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {oldBs1 oldBs2 : List (BitVec 8)}
+    (hlen1 : oldBs1.length = 16)
+    (hlen2 : oldBs2.length = 16)
+    (hpre : P ⊢ ptsTo addr .full oldBs1 ∗ ptsTo (addr + 16#64) .full oldBs2 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsTo addr .full (Arm64.leBytes128 v1) ∗
+        ptsTo (addr + 16#64) .full (Arm64.leBytes128 v2) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) k) rw P Q tailReclaim := by
+  have heqOld : ptsTo addr .full (oldBs1 ++ oldBs2) =
+      (ptsTo addr .full oldBs1 ∗ ptsTo (addr + 16#64) .full oldBs2) := by
+    have h := ptsTo_append (addr := addr) (dq := .full) (bs1 := oldBs1) (bs2 := oldBs2) (by omega)
+    simpa [hlen1] using h
+  have heqNew := ptsToU128_pair_eq_ptsTo addr .full v1 v2
+  refine mprog_store32_ptsTo (oldBs := oldBs1 ++ oldBs2) (R := R)
+    (by simp [hlen1, hlen2]) ?_ ?_
+  · rw [heqOld]; exact Entails.trans hpre (by sep_perm)
+  · refine MProgOk.conseq_pre ?_ hk
+    rw [← heqNew]
+    simp only [ptsToU128]
+    sep_perm
+
+/-- Step a 32-byte (`storePairQ` / `writeMem`) store into two adjacent uninitialized 16-byte
+    `ptsToUninit addr 16 ∗ ptsToUninit (addr + 16#64) 16` cells in `P`. -/
+theorem mprog_store32_ptsTo_pair_uninit_pair {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {v1 v2 : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    (hpre : P ⊢ ptsToUninit addr 16 ∗ ptsToUninit (addr + 16#64) 16 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsTo addr .full (Arm64.leBytes128 v1) ∗
+        ptsTo (addr + 16#64) .full (Arm64.leBytes128 v2) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) k) rw P Q tailReclaim := by
+  have hjoin : ptsToUninit addr 32 = (ptsToUninit addr 16 ∗ ptsToUninit (addr + 16#64) 16) :=
+    ptsToUninit_add (addr := addr) (m := 16) (n := 16) (by decide)
+  have heqNew := ptsToU128_pair_eq_ptsTo addr .full v1 v2
+  refine mprog_store32_ptsToUninit (R := R) ?_ ?_
+  · rw [hjoin]; exact Entails.trans hpre (by sep_perm)
+  · refine MProgOk.conseq_pre ?_ hk
+    rw [← heqNew]
+    simp only [ptsToU128]
+    sep_perm
+
+/-- Step a 32-byte (`storePairQ` / `writeMem`) store directly into two adjacent initialized
+    `ptsToU128 addr .full old1 ∗ ptsToU128 (addr + 16#64) .full old2` cells in `P`,
+    updating them to `v1` and `v2`. -/
+theorem mprog_store32_u128_pair {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {v1 v2 : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {old1 old2 : BitVec 128}
+    (hpre : P ⊢ ptsToU128 addr .full old1 ∗ ptsToU128 (addr + 16#64) .full old2 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsToU128 addr .full v1 ∗ ptsToU128 (addr + 16#64) .full v2 ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) k) rw P Q tailReclaim :=
+  mprog_store32_ptsTo_pair (oldBs1 := Arm64.leBytes128 old1) (oldBs2 := Arm64.leBytes128 old2)
+    rfl rfl (by simpa [ptsToU128] using hpre) (by simpa [ptsToU128] using hk)
+
+/-- Step a 32-byte (`storePairQ` / `writeMem`) store directly into an uninitialized
+    `ptsToUninit addr 32` cell in `P`, producing
+    `ptsToU128 addr .full v1 ∗ ptsToU128 (addr + 16#64) .full v2`. -/
+theorem mprog_store32_u128_pair_uninit {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {v1 v2 : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    (hpre : P ⊢ ptsToUninit addr 32 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsToU128 addr .full v1 ∗ ptsToU128 (addr + 16#64) .full v2 ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) k) rw P Q tailReclaim := by
+  have heqNew := ptsToU128_pair_eq_ptsTo addr .full v1 v2
+  refine mprog_store32_ptsToUninit (R := R) hpre ?_
+  refine MProgOk.conseq_pre ?_ hk
+  rw [← heqNew]
+  sep_perm
+
+/-- Step a 32-byte (`storePairQ` / `writeMem`) store directly into two adjacent uninitialized
+    `ptsToUninit addr 16 ∗ ptsToUninit (addr + 16#64) 16` cells in `P`, producing
+    `ptsToU128 addr .full v1 ∗ ptsToU128 (addr + 16#64) .full v2`. -/
+theorem mprog_store32_u128_pair_uninit_pair {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {v1 v2 : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    (hpre : P ⊢ ptsToUninit addr 16 ∗ ptsToUninit (addr + 16#64) 16 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsToU128 addr .full v1 ∗ ptsToU128 (addr + 16#64) .full v2 ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes128 v1 ++ Arm64.leBytes128 v2) k) rw P Q tailReclaim :=
+  mprog_store32_ptsTo_pair_uninit_pair hpre (by simpa [ptsToU128] using hk)
+
+/-- Step an `N`-vector (`storeVecN` / `writeMem addr (encodeVecN q vals)`) store into an
+    initialized `ptsTo addr .full oldBs` cell in `P`. -/
+theorem mprog_storeN_ptsTo {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {q : Bool} {vals : List Val} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {oldBs : List (BitVec 8)}
+    (hlen : oldBs.length = vals.length * (if q then 16 else 8))
+    (hpre : P ⊢ ptsTo addr .full oldBs ∗ R)
+    (hk : MProgOk callees ro tailPost k rw (ptsTo addr .full (encodeVecN q vals) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost (.writeMem addr (encodeVecN q vals) k) rw P Q tailReclaim :=
+  mprog_store_ptsTo (oldBs := oldBs) (by rw [length_encodeVecN, hlen]) hpre hk
+
+/-- Step an `N`-vector (`storeVecN` / `writeMem addr (encodeVecN q vals)`) store into an
+    uninitialized `ptsToUninit addr n` cell in `P`. -/
+theorem mprog_storeN_ptsToUninit {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {q : Bool} {vals : List Val} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {n : Nat}
+    (hlen : vals.length * (if q then 16 else 8) = n)
+    (hpre : P ⊢ ptsToUninit addr n ∗ R)
+    (hk : MProgOk callees ro tailPost k rw (ptsTo addr .full (encodeVecN q vals) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost (.writeMem addr (encodeVecN q vals) k) rw P Q tailReclaim :=
+  mprog_store_ptsToUninit (n := n) (by rw [length_encodeVecN, hlen]) hpre hk
+
+/-- Step a 2-vector 128-bit `storeVecN true` (`encodeVecN true [v1, v2]`) store into two adjacent
+    initialized `ptsToU128` cells at `addr` and `addr + 16#64`. -/
+theorem mprog_storeN_u128_pair {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {v1 v2 : Val} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {old1 old2 : BitVec 128}
+    (hpre : P ⊢ ptsToU128 addr .full old1 ∗ ptsToU128 (addr + 16#64) .full old2 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsToU128 addr .full v1.as128 ∗ ptsToU128 (addr + 16#64) .full v2.as128 ∗ R)
+      Q tailReclaim) :
+    MProgOk callees ro tailPost (.writeMem addr (encodeVecN true [v1, v2]) k) rw P Q tailReclaim := by
+  rw [encodeVecN_true_2]
+  exact mprog_store32_u128_pair hpre hk
+
+/-- Step a 2-vector 128-bit `storeVecN true` (`encodeVecN true [v1, v2]`) store into an
+    uninitialized `ptsToUninit addr 32` cell, producing two adjacent `ptsToU128` cells. -/
+theorem mprog_storeN_u128_pair_uninit {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {v1 v2 : Val} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    (hpre : P ⊢ ptsToUninit addr 32 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsToU128 addr .full v1.as128 ∗ ptsToU128 (addr + 16#64) .full v2.as128 ∗ R)
+      Q tailReclaim) :
+    MProgOk callees ro tailPost (.writeMem addr (encodeVecN true [v1, v2]) k) rw P Q tailReclaim := by
+  rw [encodeVecN_true_2]
+  exact mprog_store32_u128_pair_uninit hpre hk
+
+/-- Step a 3-vector 128-bit `storeVecN true` (`encodeVecN true [v1, v2, v3]`) store into three
+    adjacent initialized `ptsToU128` cells at `addr`, `addr + 16#64`, and `addr + 32#64`. -/
+theorem mprog_storeN_u128_triple {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {v1 v2 v3 : Val} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {old1 old2 old3 : BitVec 128}
+    (hpre : P ⊢ ptsToU128 addr .full old1 ∗ ptsToU128 (addr + 16#64) .full old2 ∗
+      ptsToU128 (addr + 32#64) .full old3 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsToU128 addr .full v1.as128 ∗ ptsToU128 (addr + 16#64) .full v2.as128 ∗
+        ptsToU128 (addr + 32#64) .full v3.as128 ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (encodeVecN true [v1, v2, v3]) k) rw P Q tailReclaim := by
+  rw [encodeVecN_true_3]
+  have heqOld := ptsToU128_triple_eq_ptsTo addr .full old1 old2 old3
+  have heqNew := ptsToU128_triple_eq_ptsTo addr .full v1.as128 v2.as128 v3.as128
+  refine mprog_store_ptsTo
+    (oldBs := Arm64.leBytes128 old1 ++ Arm64.leBytes128 old2 ++ Arm64.leBytes128 old3) (R := R)
+    rfl ?_ ?_
+  · rw [← heqOld]; exact Entails.trans hpre (by sep_perm)
+  · refine MProgOk.conseq_pre ?_ hk
+    rw [← heqNew]; sep_perm
+
+/-- Step a 3-vector 128-bit `storeVecN true` (`encodeVecN true [v1, v2, v3]`) store into an
+    uninitialized `ptsToUninit addr 48` cell, producing three adjacent `ptsToU128` cells. -/
+theorem mprog_storeN_u128_triple_uninit {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {v1 v2 v3 : Val} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    (hpre : P ⊢ ptsToUninit addr 48 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsToU128 addr .full v1.as128 ∗ ptsToU128 (addr + 16#64) .full v2.as128 ∗
+        ptsToU128 (addr + 32#64) .full v3.as128 ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (encodeVecN true [v1, v2, v3]) k) rw P Q tailReclaim := by
+  rw [encodeVecN_true_3]
+  have heqNew := ptsToU128_triple_eq_ptsTo addr .full v1.as128 v2.as128 v3.as128
+  refine mprog_store_ptsToUninit (n := 48) (R := R) rfl hpre ?_
+  refine MProgOk.conseq_pre ?_ hk
+  rw [← heqNew]; sep_perm
+
+/-- Step a 4-vector 128-bit `storeVecN true` (`encodeVecN true [v1, v2, v3, v4]`) store into four
+    adjacent initialized `ptsToU128` cells at `addr`, `addr + 16#64`, `addr + 32#64`, and
+    `addr + 48#64`. -/
+theorem mprog_storeN_u128_quad {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {v1 v2 v3 v4 : Val} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {old1 old2 old3 old4 : BitVec 128}
+    (hpre : P ⊢ ptsToU128 addr .full old1 ∗ ptsToU128 (addr + 16#64) .full old2 ∗
+      ptsToU128 (addr + 32#64) .full old3 ∗ ptsToU128 (addr + 48#64) .full old4 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsToU128 addr .full v1.as128 ∗ ptsToU128 (addr + 16#64) .full v2.as128 ∗
+        ptsToU128 (addr + 32#64) .full v3.as128 ∗ ptsToU128 (addr + 48#64) .full v4.as128 ∗ R)
+      Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (encodeVecN true [v1, v2, v3, v4]) k) rw P Q tailReclaim := by
+  rw [encodeVecN_true_4]
+  have heqOld := ptsToU128_quad_eq_ptsTo addr .full old1 old2 old3 old4
+  have heqNew := ptsToU128_quad_eq_ptsTo addr .full v1.as128 v2.as128 v3.as128 v4.as128
+  refine mprog_store_ptsTo
+    (oldBs := Arm64.leBytes128 old1 ++ Arm64.leBytes128 old2 ++
+      Arm64.leBytes128 old3 ++ Arm64.leBytes128 old4) (R := R)
+    (by simp) ?_ ?_
+  · rw [← heqOld]; exact Entails.trans hpre (by sep_perm)
+  · refine MProgOk.conseq_pre ?_ hk
+    rw [← heqNew]; sep_perm
+
+/-- Step a 4-vector 128-bit `storeVecN true` (`encodeVecN true [v1, v2, v3, v4]`) store into an
+    uninitialized `ptsToUninit addr 64` cell, producing four adjacent `ptsToU128` cells. -/
+theorem mprog_storeN_u128_quad_uninit {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {v1 v2 v3 v4 : Val} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    (hpre : P ⊢ ptsToUninit addr 64 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsToU128 addr .full v1.as128 ∗ ptsToU128 (addr + 16#64) .full v2.as128 ∗
+        ptsToU128 (addr + 32#64) .full v3.as128 ∗ ptsToU128 (addr + 48#64) .full v4.as128 ∗ R)
+      Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (encodeVecN true [v1, v2, v3, v4]) k) rw P Q tailReclaim := by
+  rw [encodeVecN_true_4]
+  have heqNew := ptsToU128_quad_eq_ptsTo addr .full v1.as128 v2.as128 v3.as128 v4.as128
+  refine mprog_store_ptsToUninit (n := 64) (R := R) (by simp) hpre ?_
+  refine MProgOk.conseq_pre ?_ hk
+  rw [← heqNew]; sep_perm
+
+/-- Step an 8-byte `D`-register (`loadD` / `readMem .X64`) load from an arbitrary-`Dfrac` (`dq`)
+    8-byte `ptsTo addr dq bs` cell in `P`. -/
+theorem mprog_loadD_ptsTo_dq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {dq : Dfrac} {bs : List (BitVec 8)}
+    (hlen : bs.length = 8)
+    (hpre : P ⊢ ptsTo addr dq bs ∗ R)
+    (hk : MProgOk callees ro tailPost (k bs) rw (ptsTo addr dq bs ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem addr .X64 k) rw P Q tailReclaim :=
+  mprog_load_ptsTo_dq hlen hpre hk
+
+/-- Step an 8-byte `D`-register (`loadD` / `readMem .X64`) load from an exclusive 8-byte
+    `ptsTo addr .full bs` cell in `P`. -/
+theorem mprog_loadD_ptsTo {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {bs : List (BitVec 8)}
+    (hlen : bs.length = 8)
+    (hpre : P ⊢ ptsTo addr .full bs ∗ R)
+    (hk : MProgOk callees ro tailPost (k bs) rw (ptsTo addr .full bs ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem addr .X64 k) rw P Q tailReclaim :=
+  mprog_load_ptsTo hlen hpre hk
+
+/-- Step an 8-byte `D`-register (`loadD` / `readMem .X64`) load from a fractional
+    `ptsToU64 addr dq v` cell in `P`. -/
+theorem mprog_loadD_u64_dq {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {dq : Dfrac} {v : BitVec 64}
+    (hpre : P ⊢ ptsToU64 addr dq v ∗ R)
+    (hk : MProgOk callees ro tailPost (k (Arm64.leBytes64 v)) rw (ptsToU64 addr dq v ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem addr .X64 k) rw P Q tailReclaim :=
+  mprog_load_u64_dq hpre hk
+
+/-- Step an 8-byte `D`-register (`loadD` / `readMem .X64`) load from an exclusive
+    `ptsToU64 addr .full v` cell in `P`. -/
+theorem mprog_loadD_u64 {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {k : List (BitVec 8) → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {v : BitVec 64}
+    (hpre : P ⊢ ptsToU64 addr .full v ∗ R)
+    (hk : MProgOk callees ro tailPost (k (Arm64.leBytes64 v)) rw (ptsToU64 addr .full v ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost (.readMem addr .X64 k) rw P Q tailReclaim :=
+  mprog_load_u64 hpre hk
+
+/-- Step an 8-byte `D`-register (`storeD` / `writeMem addr (leBytes64 (v.truncate 64))`) store into
+    an initialized 8-byte `ptsTo addr .full oldBs` cell in `P`. -/
+theorem mprog_storeD_ptsTo {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {v : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {oldBs : List (BitVec 8)}
+    (hlen : oldBs.length = 8)
+    (hpre : P ⊢ ptsTo addr .full oldBs ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsTo addr .full (Arm64.leBytes64 (v.truncate 64)) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes64 (v.truncate 64)) k) rw P Q tailReclaim :=
+  mprog_store_ptsTo (oldBs := oldBs) (by simp [hlen]) hpre hk
+
+/-- Step an 8-byte `D`-register (`storeD` / `writeMem addr (leBytes64 (v.truncate 64))`) store into
+    an uninitialized `ptsToUninit addr 8` cell in `P`. -/
+theorem mprog_storeD_ptsToUninit {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {v : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    (hpre : P ⊢ ptsToUninit addr 8 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw
+      (ptsTo addr .full (Arm64.leBytes64 (v.truncate 64)) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes64 (v.truncate 64)) k) rw P Q tailReclaim :=
+  mprog_store_ptsToUninit (n := 8) rfl hpre hk
+
+/-- Step an 8-byte `D`-register (`storeD` / `writeMem addr (leBytes64 (v.truncate 64))`) store into
+    an initialized `ptsToU64 addr .full oldV` cell in `P`, updating it to `v.truncate 64`. -/
+theorem mprog_storeD_u64 {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {v : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    {oldV : BitVec 64}
+    (hpre : P ⊢ ptsToU64 addr .full oldV ∗ R)
+    (hk : MProgOk callees ro tailPost k rw (ptsToU64 addr .full (v.truncate 64) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes64 (v.truncate 64)) k) rw P Q tailReclaim :=
+  mprog_store_u64 hpre hk
+
+/-- Step an 8-byte `D`-register (`storeD` / `writeMem addr (leBytes64 (v.truncate 64))`) store into
+    an uninitialized `ptsToUninit addr 8` cell in `P`, producing `ptsToU64 addr .full (v.truncate 64)`. -/
+theorem mprog_storeD_u64_uninit {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {addr : BitVec 64} {v : BitVec 128} {k : MProg α}
+    {rw : List RWRegion} {P R : SepProp} {Q : α → List RWRegion → SepProp}
+    (hpre : P ⊢ ptsToUninit addr 8 ∗ R)
+    (hk : MProgOk callees ro tailPost k rw (ptsToU64 addr .full (v.truncate 64) ∗ R) Q tailReclaim) :
+    MProgOk callees ro tailPost
+      (.writeMem addr (Arm64.leBytes64 (v.truncate 64)) k) rw P Q tailReclaim :=
+  mprog_store_u64_uninit hpre hk
 
 /-- Ergonomic 0-return direct-call bind rule (`rc = 0`): frames `rw` and `ro` automatically,
     eliminates `rv = []`, and supports arbitrary `tailReclaim`. -/
@@ -2889,6 +3743,158 @@ theorem mprog_call2_with_ro {callees : CalleeEnv} {ro : List SepRegion}
         exact hk r0 r1
     | [] | [_] | _ :: _ :: _ :: _ => simp at hlen
 
+/-- Ergonomic 0-return indirect-call bind rule (`blr`, `rc = 0`): frames `rw` and `ro`
+    automatically, eliminates `rv = []`, and supports arbitrary `tailReclaim`. -/
+theorem mprog_callIndirect0_bind {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {k : List Val → MProg α}
+    {rw : List RWRegion} {P R P' : SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ R))
+    (hpost : spec.post args [] ∗ R ⊢ |==> P')
+    (hk : MProgOk callees ro tailPost (k []) rw P' Q tailReclaim)
+    (hsret : spec.isSret = false := by rfl) :
+    MProgOk callees ro tailPost (.callIndirect target args 0 k) rw P Q tailReclaim := by
+  refine MProgOk.callIndirect hcall (R := rwRegionsOwn rw ∗ regionsOwn ro ∗ R)
+    (rwOf := fun _ => rw) (pOf := fun _ => P') ?_ ?_ ?_ hsret
+  · have h1 : rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢
+        (rwRegionsOwn rw ∗ regionsOwn ro) ∗ |==> (spec.pre args ∗ R) :=
+      Entails.trans (by sep_perm) (sepConj_mono_right (rwRegionsOwn rw ∗ regionsOwn ro) hpre)
+    exact Entails.trans h1 (Entails.trans (bupd_frame_l _ _) (bupd_mono (by sep_perm)))
+  · intro rv hlen _
+    cases rv with
+    | nil =>
+        have h1 : spec.post args [] ∗ (rwRegionsOwn rw ∗ regionsOwn ro ∗ R) ⊢
+            (rwRegionsOwn rw ∗ regionsOwn ro) ∗ (spec.post args [] ∗ R) := by sep_perm
+        have h2 : (rwRegionsOwn rw ∗ regionsOwn ro) ∗ (spec.post args [] ∗ R) ⊢
+            (rwRegionsOwn rw ∗ regionsOwn ro) ∗ |==> P' :=
+          sepConj_mono_right (rwRegionsOwn rw ∗ regionsOwn ro) hpost
+        exact Entails.trans h1 (Entails.trans h2 (Entails.trans (bupd_frame_l _ _) (bupd_mono (by sep_perm))))
+    | cons _ _ => simp at hlen
+  · intro rv hlen _
+    cases rv with
+    | nil => exact hk
+    | cons _ _ => simp at hlen
+
+/-- Ergonomic 1-return indirect-call bind rule (`blr`, `rc = 1`): frames `rw` and `ro`
+    automatically, unpacks `rv = [.i64 r0]` into `r0 : BitVec 64`, and supports arbitrary
+    `tailReclaim`. -/
+theorem mprog_callIndirect1_bind {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {k : List Val → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {P' : BitVec 64 → SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ R))
+    (hpost : ∀ r0 : BitVec 64, spec.post args [.i64 r0] ∗ R ⊢ |==> P' r0)
+    (hk : ∀ r0 : BitVec 64, MProgOk callees ro tailPost (k [.i64 r0]) rw (P' r0) Q tailReclaim)
+    (hsret : spec.isSret = false := by rfl) :
+    MProgOk callees ro tailPost (.callIndirect target args 1 k) rw P Q tailReclaim := by
+  refine MProgOk.callIndirect hcall (R := rwRegionsOwn rw ∗ regionsOwn ro ∗ R)
+    (rwOf := fun _ => rw)
+    (pOf := fun rv => match rv with | [.i64 r0] => P' r0 | _ => ⌜False⌝) ?_ ?_ ?_ hsret
+  · have h1 : rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢
+        (rwRegionsOwn rw ∗ regionsOwn ro) ∗ |==> (spec.pre args ∗ R) :=
+      Entails.trans (by sep_perm) (sepConj_mono_right (rwRegionsOwn rw ∗ regionsOwn ro) hpre)
+    exact Entails.trans h1 (Entails.trans (bupd_frame_l _ _) (bupd_mono (by sep_perm)))
+  · intro rv hlen hi64
+    match rv with
+    | [v] =>
+        obtain ⟨r0, rfl⟩ := hi64 v (by simp)
+        dsimp only
+        have h1 : spec.post args [.i64 r0] ∗ (rwRegionsOwn rw ∗ regionsOwn ro ∗ R) ⊢
+            (rwRegionsOwn rw ∗ regionsOwn ro) ∗ (spec.post args [.i64 r0] ∗ R) := by sep_perm
+        have h2 : (rwRegionsOwn rw ∗ regionsOwn ro) ∗ (spec.post args [.i64 r0] ∗ R) ⊢
+            (rwRegionsOwn rw ∗ regionsOwn ro) ∗ |==> P' r0 :=
+          sepConj_mono_right (rwRegionsOwn rw ∗ regionsOwn ro) (hpost r0)
+        exact Entails.trans h1 (Entails.trans h2 (Entails.trans (bupd_frame_l _ _) (bupd_mono (by sep_perm))))
+    | [] | _ :: _ :: _ => simp at hlen
+  · intro rv hlen hi64
+    match rv with
+    | [v] =>
+        obtain ⟨r0, rfl⟩ := hi64 v (by simp)
+        exact hk r0
+    | [] | _ :: _ :: _ => simp at hlen
+
+/-- Ergonomic 2-return indirect-call bind rule (`blr`, `rc = 2`): frames `rw` and `ro`
+    automatically, unpacks `rv = [.i64 r0, .i64 r1]` into `r0 r1 : BitVec 64`, and supports
+    arbitrary `tailReclaim`. -/
+theorem mprog_callIndirect2_bind {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {k : List Val → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {P' : BitVec 64 → BitVec 64 → SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ R))
+    (hpost : ∀ r0 r1 : BitVec 64, spec.post args [.i64 r0, .i64 r1] ∗ R ⊢ |==> P' r0 r1)
+    (hk : ∀ r0 r1 : BitVec 64,
+      MProgOk callees ro tailPost (k [.i64 r0, .i64 r1]) rw (P' r0 r1) Q tailReclaim)
+    (hsret : spec.isSret = false := by rfl) :
+    MProgOk callees ro tailPost (.callIndirect target args 2 k) rw P Q tailReclaim := by
+  refine MProgOk.callIndirect hcall (R := rwRegionsOwn rw ∗ regionsOwn ro ∗ R)
+    (rwOf := fun _ => rw)
+    (pOf := fun rv => match rv with | [.i64 r0, .i64 r1] => P' r0 r1 | _ => ⌜False⌝) ?_ ?_ ?_ hsret
+  · have h1 : rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢
+        (rwRegionsOwn rw ∗ regionsOwn ro) ∗ |==> (spec.pre args ∗ R) :=
+      Entails.trans (by sep_perm) (sepConj_mono_right (rwRegionsOwn rw ∗ regionsOwn ro) hpre)
+    exact Entails.trans h1 (Entails.trans (bupd_frame_l _ _) (bupd_mono (by sep_perm)))
+  · intro rv hlen hi64
+    match rv with
+    | [v0, v1] =>
+        obtain ⟨r0, rfl⟩ := hi64 v0 (by simp)
+        obtain ⟨r1, rfl⟩ := hi64 v1 (by simp)
+        dsimp only
+        have h1 : spec.post args [.i64 r0, .i64 r1] ∗ (rwRegionsOwn rw ∗ regionsOwn ro ∗ R) ⊢
+            (rwRegionsOwn rw ∗ regionsOwn ro) ∗ (spec.post args [.i64 r0, .i64 r1] ∗ R) := by sep_perm
+        have h2 : (rwRegionsOwn rw ∗ regionsOwn ro) ∗ (spec.post args [.i64 r0, .i64 r1] ∗ R) ⊢
+            (rwRegionsOwn rw ∗ regionsOwn ro) ∗ |==> P' r0 r1 :=
+          sepConj_mono_right (rwRegionsOwn rw ∗ regionsOwn ro) (hpost r0 r1)
+        exact Entails.trans h1 (Entails.trans h2 (Entails.trans (bupd_frame_l _ _) (bupd_mono (by sep_perm))))
+    | [] | [_] | _ :: _ :: _ :: _ => simp at hlen
+  · intro rv hlen hi64
+    match rv with
+    | [v0, v1] =>
+        obtain ⟨r0, rfl⟩ := hi64 v0 (by simp)
+        obtain ⟨r1, rfl⟩ := hi64 v1 (by simp)
+        exact hk r0 r1
+    | [] | [_] | _ :: _ :: _ :: _ => simp at hlen
+
+/-- Indirect 0-return call combinator (`blr`, `rc = 0`) that exposes `regionsOwn ro` to the
+    callee precondition and restores `regionsOwn ro` from the callee postcondition, while
+    framing `rwRegionsOwn rw` automatically. -/
+theorem mprog_callIndirect0_with_ro {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {k : List Val → MProg α}
+    {rw : List RWRegion} {P R P' : SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : regionsOwn ro ∗ P ⊢ |==> (spec.pre args ∗ R))
+    (hpost : spec.post args [] ∗ R ⊢ |==> (regionsOwn ro ∗ P'))
+    (hk : MProgOk callees ro tailPost (k []) rw P' Q tailReclaim)
+    (hsret : spec.isSret = false := by rfl) :
+    MProgOk callees ro tailPost (.callIndirect target args 0 k) rw P Q tailReclaim := by
+  refine MProgOk.callIndirect hcall (R := rwRegionsOwn rw ∗ R)
+    (rwOf := fun _ => rw) (pOf := fun _ => P') ?_ ?_ ?_ hsret
+  · have h1 : rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢
+        rwRegionsOwn rw ∗ |==> (spec.pre args ∗ R) :=
+      sepConj_mono_right (rwRegionsOwn rw) hpre
+    exact Entails.trans h1 (Entails.trans (bupd_frame_l _ _) (bupd_mono (by sep_perm)))
+  · intro rv hlen _
+    cases rv with
+    | nil =>
+        have h1 : spec.post args [] ∗ (rwRegionsOwn rw ∗ R) ⊢
+            rwRegionsOwn rw ∗ (spec.post args [] ∗ R) := by sep_perm
+        have h2 : rwRegionsOwn rw ∗ (spec.post args [] ∗ R) ⊢
+            rwRegionsOwn rw ∗ |==> (regionsOwn ro ∗ P') :=
+          sepConj_mono_right (rwRegionsOwn rw) hpost
+        exact Entails.trans h1 (Entails.trans h2 (Entails.trans (bupd_frame_l _ _) (bupd_mono (by sep_perm))))
+    | cons _ _ => simp at hlen
+  · intro rv hlen _
+    cases rv with
+    | nil => exact hk
+    | cons _ _ => simp at hlen
+
 /-- Indirect 1-return call combinator (`blr`, `rc = 1`) that exposes `regionsOwn ro` to the
     callee precondition and restores `regionsOwn ro` from the callee postcondition, while
     framing `rwRegionsOwn rw` automatically. -/
@@ -2900,11 +3906,12 @@ theorem mprog_callIndirect1_with_ro {callees : CalleeEnv} {ro : List SepRegion}
     (hcall : callees.hasCallAddr target spec)
     (hpre : regionsOwn ro ∗ P ⊢ |==> (spec.pre args ∗ R))
     (hpost : ∀ r0 : BitVec 64, spec.post args [.i64 r0] ∗ R ⊢ |==> (regionsOwn ro ∗ P' r0))
-    (hk : ∀ r0 : BitVec 64, MProgOk callees ro tailPost (k [.i64 r0]) rw (P' r0) Q tailReclaim) :
+    (hk : ∀ r0 : BitVec 64, MProgOk callees ro tailPost (k [.i64 r0]) rw (P' r0) Q tailReclaim)
+    (hsret : spec.isSret = false := by rfl) :
     MProgOk callees ro tailPost (.callIndirect target args 1 k) rw P Q tailReclaim := by
   refine MProgOk.callIndirect hcall (R := rwRegionsOwn rw ∗ R)
     (rwOf := fun _ => rw)
-    (pOf := fun rv => match rv with | [.i64 r0] => P' r0 | _ => ⌜False⌝) ?_ ?_ ?_
+    (pOf := fun rv => match rv with | [.i64 r0] => P' r0 | _ => ⌜False⌝) ?_ ?_ ?_ hsret
   · have h1 : rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢
         rwRegionsOwn rw ∗ |==> (spec.pre args ∗ R) :=
       sepConj_mono_right (rwRegionsOwn rw) hpre
@@ -2927,6 +3934,49 @@ theorem mprog_callIndirect1_with_ro {callees : CalleeEnv} {ro : List SepRegion}
         obtain ⟨r0, rfl⟩ := hi64 v (by simp)
         exact hk r0
     | [] | _ :: _ :: _ => simp at hlen
+
+/-- Indirect 2-return call combinator (`blr`, `rc = 2`) that exposes `regionsOwn ro` to the
+    callee precondition and restores `regionsOwn ro` from the callee postcondition, while
+    framing `rwRegionsOwn rw` automatically. -/
+theorem mprog_callIndirect2_with_ro {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {k : List Val → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {P' : BitVec 64 → BitVec 64 → SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : regionsOwn ro ∗ P ⊢ |==> (spec.pre args ∗ R))
+    (hpost : ∀ r0 r1 : BitVec 64, spec.post args [.i64 r0, .i64 r1] ∗ R ⊢ |==> (regionsOwn ro ∗ P' r0 r1))
+    (hk : ∀ r0 r1 : BitVec 64,
+      MProgOk callees ro tailPost (k [.i64 r0, .i64 r1]) rw (P' r0 r1) Q tailReclaim)
+    (hsret : spec.isSret = false := by rfl) :
+    MProgOk callees ro tailPost (.callIndirect target args 2 k) rw P Q tailReclaim := by
+  refine MProgOk.callIndirect hcall (R := rwRegionsOwn rw ∗ R)
+    (rwOf := fun _ => rw)
+    (pOf := fun rv => match rv with | [.i64 r0, .i64 r1] => P' r0 r1 | _ => ⌜False⌝) ?_ ?_ ?_ hsret
+  · have h1 : rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢
+        rwRegionsOwn rw ∗ |==> (spec.pre args ∗ R) :=
+      sepConj_mono_right (rwRegionsOwn rw) hpre
+    exact Entails.trans h1 (Entails.trans (bupd_frame_l _ _) (bupd_mono (by sep_perm)))
+  · intro rv hlen hi64
+    match rv with
+    | [v0, v1] =>
+        obtain ⟨r0, rfl⟩ := hi64 v0 (by simp)
+        obtain ⟨r1, rfl⟩ := hi64 v1 (by simp)
+        dsimp only
+        have h1 : spec.post args [.i64 r0, .i64 r1] ∗ (rwRegionsOwn rw ∗ R) ⊢
+            rwRegionsOwn rw ∗ (spec.post args [.i64 r0, .i64 r1] ∗ R) := by sep_perm
+        have h2 : rwRegionsOwn rw ∗ (spec.post args [.i64 r0, .i64 r1] ∗ R) ⊢
+            rwRegionsOwn rw ∗ |==> (regionsOwn ro ∗ P' r0 r1) :=
+          sepConj_mono_right (rwRegionsOwn rw) (hpost r0 r1)
+        exact Entails.trans h1 (Entails.trans h2 (Entails.trans (bupd_frame_l _ _) (bupd_mono (by sep_perm))))
+    | [] | [_] | _ :: _ :: _ :: _ => simp at hlen
+  · intro rv hlen hi64
+    match rv with
+    | [v0, v1] =>
+        obtain ⟨r0, rfl⟩ := hi64 v0 (by simp)
+        obtain ⟨r1, rfl⟩ := hi64 v1 (by simp)
+        exact hk r0 r1
+    | [] | [_] | _ :: _ :: _ :: _ => simp at hlen
 
 /-- Postcondition-reducing 0-return call step (used by `mprog_call`). -/
 theorem mprog_call0_step {callees : CalleeEnv} {ro : List SepRegion}
@@ -3007,6 +4057,290 @@ theorem mprog_call2_step_emp {callees : CalleeEnv} {ro : List SepRegion}
       MProgOk callees ro tailPost (k [.i64 r0, .i64 r1]) rw (postP r0 r1) Q tailReclaim) :
     MProgOk callees ro tailPost (.call sym args 2 k) rw P Q tailReclaim :=
   mprog_call2_bind hcall hpre (fun r0 r1 => by rw [hpostEq r0 r1, sepConj_emp]; exact bupd_intro _) hk
+
+/-- Postcondition-reducing 0-return indirect-call step (`blr`, `rc = 0`). -/
+theorem mprog_callIndirect0_step {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {k : List Val → MProg α}
+    {rw : List RWRegion} {P R postP : SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ R))
+    (hpostEq : spec.post args [] = postP)
+    (hk : MProgOk callees ro tailPost (k []) rw (postP ∗ R) Q tailReclaim)
+    (hsret : spec.isSret = false := by rfl) :
+    MProgOk callees ro tailPost (.callIndirect target args 0 k) rw P Q tailReclaim :=
+  mprog_callIndirect0_bind hcall hpre (by rw [hpostEq]; exact bupd_intro _) hk hsret
+
+/-- Empty-frame specialization of `mprog_callIndirect0_step` avoiding trailing `∗ emp`. -/
+theorem mprog_callIndirect0_step_emp {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {k : List Val → MProg α}
+    {rw : List RWRegion} {P postP : SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ emp))
+    (hpostEq : spec.post args [] = postP)
+    (hk : MProgOk callees ro tailPost (k []) rw postP Q tailReclaim)
+    (hsret : spec.isSret = false := by rfl) :
+    MProgOk callees ro tailPost (.callIndirect target args 0 k) rw P Q tailReclaim :=
+  mprog_callIndirect0_bind hcall hpre (by rw [hpostEq, sepConj_emp]; exact bupd_intro _) hk hsret
+
+/-- Postcondition-reducing 1-return indirect-call step (`blr`, `rc = 1`). -/
+theorem mprog_callIndirect1_step {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {k : List Val → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {postP : BitVec 64 → SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ R))
+    (hpostEq : ∀ r0 : BitVec 64, spec.post args [.i64 r0] = postP r0)
+    (hk : ∀ r0 : BitVec 64, MProgOk callees ro tailPost (k [.i64 r0]) rw (postP r0 ∗ R) Q tailReclaim)
+    (hsret : spec.isSret = false := by rfl) :
+    MProgOk callees ro tailPost (.callIndirect target args 1 k) rw P Q tailReclaim :=
+  mprog_callIndirect1_bind hcall hpre (fun r0 => by rw [hpostEq r0]; exact bupd_intro _) hk hsret
+
+/-- Empty-frame specialization of `mprog_callIndirect1_step` avoiding trailing `∗ emp`. -/
+theorem mprog_callIndirect1_step_emp {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {k : List Val → MProg α}
+    {rw : List RWRegion} {P : SepProp} {postP : BitVec 64 → SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ emp))
+    (hpostEq : ∀ r0 : BitVec 64, spec.post args [.i64 r0] = postP r0)
+    (hk : ∀ r0 : BitVec 64, MProgOk callees ro tailPost (k [.i64 r0]) rw (postP r0) Q tailReclaim)
+    (hsret : spec.isSret = false := by rfl) :
+    MProgOk callees ro tailPost (.callIndirect target args 1 k) rw P Q tailReclaim :=
+  mprog_callIndirect1_bind hcall hpre (fun r0 => by rw [hpostEq r0, sepConj_emp]; exact bupd_intro _) hk hsret
+
+/-- Postcondition-reducing 2-return indirect-call step (`blr`, `rc = 2`). -/
+theorem mprog_callIndirect2_step {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {k : List Val → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {postP : BitVec 64 → BitVec 64 → SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ R))
+    (hpostEq : ∀ r0 r1 : BitVec 64, spec.post args [.i64 r0, .i64 r1] = postP r0 r1)
+    (hk : ∀ r0 r1 : BitVec 64,
+      MProgOk callees ro tailPost (k [.i64 r0, .i64 r1]) rw (postP r0 r1 ∗ R) Q tailReclaim)
+    (hsret : spec.isSret = false := by rfl) :
+    MProgOk callees ro tailPost (.callIndirect target args 2 k) rw P Q tailReclaim :=
+  mprog_callIndirect2_bind hcall hpre (fun r0 r1 => by rw [hpostEq r0 r1]; exact bupd_intro _) hk hsret
+
+/-- Empty-frame specialization of `mprog_callIndirect2_step` avoiding trailing `∗ emp`. -/
+theorem mprog_callIndirect2_step_emp {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {k : List Val → MProg α}
+    {rw : List RWRegion} {P : SepProp} {postP : BitVec 64 → BitVec 64 → SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ emp))
+    (hpostEq : ∀ r0 r1 : BitVec 64, spec.post args [.i64 r0, .i64 r1] = postP r0 r1)
+    (hk : ∀ r0 r1 : BitVec 64,
+      MProgOk callees ro tailPost (k [.i64 r0, .i64 r1]) rw (postP r0 r1) Q tailReclaim)
+    (hsret : spec.isSret = false := by rfl) :
+    MProgOk callees ro tailPost (.callIndirect target args 2 k) rw P Q tailReclaim :=
+  mprog_callIndirect2_bind hcall hpre (fun r0 r1 => by rw [hpostEq r0 r1, sepConj_emp]; exact bupd_intro _) hk hsret
+
+/-- Ergonomic 0-return `x8`-`sret` indirect-call bind rule (`blr` sret, `rc = 0`). -/
+theorem mprog_callIndirectSret0_bind {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {k : List Val → MProg α}
+    {rw : List RWRegion} {P R P' : SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ R))
+    (hpost : spec.post args [] ∗ R ⊢ |==> P')
+    (hk : MProgOk callees ro tailPost (k []) rw P' Q tailReclaim)
+    (hsret : spec.isSret = true := by rfl) :
+    MProgOk callees ro tailPost (.callIndirectSret target args 0 k) rw P Q tailReclaim := by
+  refine MProgOk.callIndirectSret hcall (R := rwRegionsOwn rw ∗ regionsOwn ro ∗ R)
+    (rwOf := fun _ => rw) (pOf := fun _ => P') ?_ ?_ ?_ hsret
+  · have h1 : rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢
+        (rwRegionsOwn rw ∗ regionsOwn ro) ∗ |==> (spec.pre args ∗ R) :=
+      Entails.trans (by sep_perm) (sepConj_mono_right (rwRegionsOwn rw ∗ regionsOwn ro) hpre)
+    exact Entails.trans h1 (Entails.trans (bupd_frame_l _ _) (bupd_mono (by sep_perm)))
+  · intro rv hlen _
+    cases rv with
+    | nil =>
+        have h1 : spec.post args [] ∗ (rwRegionsOwn rw ∗ regionsOwn ro ∗ R) ⊢
+            (rwRegionsOwn rw ∗ regionsOwn ro) ∗ (spec.post args [] ∗ R) := by sep_perm
+        have h2 : (rwRegionsOwn rw ∗ regionsOwn ro) ∗ (spec.post args [] ∗ R) ⊢
+            (rwRegionsOwn rw ∗ regionsOwn ro) ∗ |==> P' :=
+          sepConj_mono_right (rwRegionsOwn rw ∗ regionsOwn ro) hpost
+        exact Entails.trans h1 (Entails.trans h2 (Entails.trans (bupd_frame_l _ _) (bupd_mono (by sep_perm))))
+    | cons _ _ => simp at hlen
+  · intro rv hlen _
+    cases rv with
+    | nil => exact hk
+    | cons _ _ => simp at hlen
+
+/-- Ergonomic 1-return `x8`-`sret` indirect-call bind rule (`blr` sret, `rc = 1`). -/
+theorem mprog_callIndirectSret1_bind {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {k : List Val → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {P' : BitVec 64 → SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ R))
+    (hpost : ∀ r0 : BitVec 64, spec.post args [.i64 r0] ∗ R ⊢ |==> P' r0)
+    (hk : ∀ r0 : BitVec 64, MProgOk callees ro tailPost (k [.i64 r0]) rw (P' r0) Q tailReclaim)
+    (hsret : spec.isSret = true := by rfl) :
+    MProgOk callees ro tailPost (.callIndirectSret target args 1 k) rw P Q tailReclaim := by
+  refine MProgOk.callIndirectSret hcall (R := rwRegionsOwn rw ∗ regionsOwn ro ∗ R)
+    (rwOf := fun _ => rw)
+    (pOf := fun rv => match rv with | [.i64 r0] => P' r0 | _ => ⌜False⌝) ?_ ?_ ?_ hsret
+  · have h1 : rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢
+        (rwRegionsOwn rw ∗ regionsOwn ro) ∗ |==> (spec.pre args ∗ R) :=
+      Entails.trans (by sep_perm) (sepConj_mono_right (rwRegionsOwn rw ∗ regionsOwn ro) hpre)
+    exact Entails.trans h1 (Entails.trans (bupd_frame_l _ _) (bupd_mono (by sep_perm)))
+  · intro rv hlen hi64
+    match rv with
+    | [v] =>
+        obtain ⟨r0, rfl⟩ := hi64 v (by simp)
+        dsimp only
+        have h1 : spec.post args [.i64 r0] ∗ (rwRegionsOwn rw ∗ regionsOwn ro ∗ R) ⊢
+            (rwRegionsOwn rw ∗ regionsOwn ro) ∗ (spec.post args [.i64 r0] ∗ R) := by sep_perm
+        have h2 : (rwRegionsOwn rw ∗ regionsOwn ro) ∗ (spec.post args [.i64 r0] ∗ R) ⊢
+            (rwRegionsOwn rw ∗ regionsOwn ro) ∗ |==> P' r0 :=
+          sepConj_mono_right (rwRegionsOwn rw ∗ regionsOwn ro) (hpost r0)
+        exact Entails.trans h1 (Entails.trans h2 (Entails.trans (bupd_frame_l _ _) (bupd_mono (by sep_perm))))
+    | [] | _ :: _ :: _ => simp at hlen
+  · intro rv hlen hi64
+    match rv with
+    | [v] =>
+        obtain ⟨r0, rfl⟩ := hi64 v (by simp)
+        exact hk r0
+    | [] | _ :: _ :: _ => simp at hlen
+
+/-- Ergonomic 2-return `x8`-`sret` indirect-call bind rule (`blr` sret, `rc = 2`). -/
+theorem mprog_callIndirectSret2_bind {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {k : List Val → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {P' : BitVec 64 → BitVec 64 → SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ R))
+    (hpost : ∀ r0 r1 : BitVec 64, spec.post args [.i64 r0, .i64 r1] ∗ R ⊢ |==> P' r0 r1)
+    (hk : ∀ r0 r1 : BitVec 64,
+      MProgOk callees ro tailPost (k [.i64 r0, .i64 r1]) rw (P' r0 r1) Q tailReclaim)
+    (hsret : spec.isSret = true := by rfl) :
+    MProgOk callees ro tailPost (.callIndirectSret target args 2 k) rw P Q tailReclaim := by
+  refine MProgOk.callIndirectSret hcall (R := rwRegionsOwn rw ∗ regionsOwn ro ∗ R)
+    (rwOf := fun _ => rw)
+    (pOf := fun rv => match rv with | [.i64 r0, .i64 r1] => P' r0 r1 | _ => ⌜False⌝) ?_ ?_ ?_ hsret
+  · have h1 : rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢
+        (rwRegionsOwn rw ∗ regionsOwn ro) ∗ |==> (spec.pre args ∗ R) :=
+      Entails.trans (by sep_perm) (sepConj_mono_right (rwRegionsOwn rw ∗ regionsOwn ro) hpre)
+    exact Entails.trans h1 (Entails.trans (bupd_frame_l _ _) (bupd_mono (by sep_perm)))
+  · intro rv hlen hi64
+    match rv with
+    | [v0, v1] =>
+        obtain ⟨r0, rfl⟩ := hi64 v0 (by simp)
+        obtain ⟨r1, rfl⟩ := hi64 v1 (by simp)
+        dsimp only
+        have h1 : spec.post args [.i64 r0, .i64 r1] ∗ (rwRegionsOwn rw ∗ regionsOwn ro ∗ R) ⊢
+            (rwRegionsOwn rw ∗ regionsOwn ro) ∗ (spec.post args [.i64 r0, .i64 r1] ∗ R) := by sep_perm
+        have h2 : (rwRegionsOwn rw ∗ regionsOwn ro) ∗ (spec.post args [.i64 r0, .i64 r1] ∗ R) ⊢
+            (rwRegionsOwn rw ∗ regionsOwn ro) ∗ |==> P' r0 r1 :=
+          sepConj_mono_right (rwRegionsOwn rw ∗ regionsOwn ro) (hpost r0 r1)
+        exact Entails.trans h1 (Entails.trans h2 (Entails.trans (bupd_frame_l _ _) (bupd_mono (by sep_perm))))
+    | [] | [_] | _ :: _ :: _ :: _ => simp at hlen
+  · intro rv hlen hi64
+    match rv with
+    | [v0, v1] =>
+        obtain ⟨r0, rfl⟩ := hi64 v0 (by simp)
+        obtain ⟨r1, rfl⟩ := hi64 v1 (by simp)
+        exact hk r0 r1
+    | [] | [_] | _ :: _ :: _ :: _ => simp at hlen
+
+/-- Postcondition-reducing 0-return `x8`-`sret` indirect-call step (`blr` sret, `rc = 0`). -/
+theorem mprog_callIndirectSret0_step {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {k : List Val → MProg α}
+    {rw : List RWRegion} {P R postP : SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ R))
+    (hpostEq : spec.post args [] = postP)
+    (hk : MProgOk callees ro tailPost (k []) rw (postP ∗ R) Q tailReclaim)
+    (hsret : spec.isSret = true := by rfl) :
+    MProgOk callees ro tailPost (.callIndirectSret target args 0 k) rw P Q tailReclaim :=
+  mprog_callIndirectSret0_bind hcall hpre (by rw [hpostEq]; exact bupd_intro _) hk hsret
+
+/-- Empty-frame specialization of `mprog_callIndirectSret0_step` avoiding trailing `∗ emp`. -/
+theorem mprog_callIndirectSret0_step_emp {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {k : List Val → MProg α}
+    {rw : List RWRegion} {P postP : SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ emp))
+    (hpostEq : spec.post args [] = postP)
+    (hk : MProgOk callees ro tailPost (k []) rw postP Q tailReclaim)
+    (hsret : spec.isSret = true := by rfl) :
+    MProgOk callees ro tailPost (.callIndirectSret target args 0 k) rw P Q tailReclaim :=
+  mprog_callIndirectSret0_bind hcall hpre (by rw [hpostEq, sepConj_emp]; exact bupd_intro _) hk hsret
+
+/-- Postcondition-reducing 1-return `x8`-`sret` indirect-call step (`blr` sret, `rc = 1`). -/
+theorem mprog_callIndirectSret1_step {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {k : List Val → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {postP : BitVec 64 → SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ R))
+    (hpostEq : ∀ r0 : BitVec 64, spec.post args [.i64 r0] = postP r0)
+    (hk : ∀ r0 : BitVec 64, MProgOk callees ro tailPost (k [.i64 r0]) rw (postP r0 ∗ R) Q tailReclaim)
+    (hsret : spec.isSret = true := by rfl) :
+    MProgOk callees ro tailPost (.callIndirectSret target args 1 k) rw P Q tailReclaim :=
+  mprog_callIndirectSret1_bind hcall hpre (fun r0 => by rw [hpostEq r0]; exact bupd_intro _) hk hsret
+
+/-- Empty-frame specialization of `mprog_callIndirectSret1_step` avoiding trailing `∗ emp`. -/
+theorem mprog_callIndirectSret1_step_emp {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {k : List Val → MProg α}
+    {rw : List RWRegion} {P : SepProp} {postP : BitVec 64 → SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ emp))
+    (hpostEq : ∀ r0 : BitVec 64, spec.post args [.i64 r0] = postP r0)
+    (hk : ∀ r0 : BitVec 64, MProgOk callees ro tailPost (k [.i64 r0]) rw (postP r0) Q tailReclaim)
+    (hsret : spec.isSret = true := by rfl) :
+    MProgOk callees ro tailPost (.callIndirectSret target args 1 k) rw P Q tailReclaim :=
+  mprog_callIndirectSret1_bind hcall hpre (fun r0 => by rw [hpostEq r0, sepConj_emp]; exact bupd_intro _) hk hsret
+
+/-- Postcondition-reducing 2-return `x8`-`sret` indirect-call step (`blr` sret, `rc = 2`). -/
+theorem mprog_callIndirectSret2_step {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {k : List Val → MProg α}
+    {rw : List RWRegion} {P R : SepProp} {postP : BitVec 64 → BitVec 64 → SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ R))
+    (hpostEq : ∀ r0 r1 : BitVec 64, spec.post args [.i64 r0, .i64 r1] = postP r0 r1)
+    (hk : ∀ r0 r1 : BitVec 64,
+      MProgOk callees ro tailPost (k [.i64 r0, .i64 r1]) rw (postP r0 r1 ∗ R) Q tailReclaim)
+    (hsret : spec.isSret = true := by rfl) :
+    MProgOk callees ro tailPost (.callIndirectSret target args 2 k) rw P Q tailReclaim :=
+  mprog_callIndirectSret2_bind hcall hpre (fun r0 r1 => by rw [hpostEq r0 r1]; exact bupd_intro _) hk hsret
+
+/-- Empty-frame specialization of `mprog_callIndirectSret2_step` avoiding trailing `∗ emp`. -/
+theorem mprog_callIndirectSret2_step_emp {callees : CalleeEnv} {ro : List SepRegion}
+    {tailPost : List Val → SepProp} {tailReclaim : Option SepProp}
+    {α : Type} {target : BitVec 64} {args : List Val} {k : List Val → MProg α}
+    {rw : List RWRegion} {P : SepProp} {postP : BitVec 64 → BitVec 64 → SepProp}
+    {Q : α → List RWRegion → SepProp} {spec : IRCallSpec}
+    (hcall : callees.hasCallAddr target spec)
+    (hpre : P ⊢ |==> (spec.pre args ∗ emp))
+    (hpostEq : ∀ r0 r1 : BitVec 64, spec.post args [.i64 r0, .i64 r1] = postP r0 r1)
+    (hk : ∀ r0 r1 : BitVec 64,
+      MProgOk callees ro tailPost (k [.i64 r0, .i64 r1]) rw (postP r0 r1) Q tailReclaim)
+    (hsret : spec.isSret = true := by rfl) :
+    MProgOk callees ro tailPost (.callIndirectSret target args 2 k) rw P Q tailReclaim :=
+  mprog_callIndirectSret2_bind hcall hpre (fun r0 r1 => by rw [hpostEq r0 r1, sepConj_emp]; exact bupd_intro _) hk hsret
 
 /-! ## `MProgOk` Separation-Logic & Return Combinators -/
 
@@ -3100,7 +4434,7 @@ theorem MProgOk.extract_ro_readStateMem16 {callees : CalleeEnv} {ro : List SepRe
     (hk : (∀ base dq bs, (base, dq, bs) ∈ ro →
         ∀ off, off + 16 ≤ bs.length →
           readStateMem16 (sepRegionsToMem ro) rw (base + BitVec.ofNat 64 off) =
-            some (Carbon.Pure.readSlice bs off 16)) →
+            some (AtomSep.Pure.readSlice bs off 16)) →
       MProgOk callees ro tailPost p rw P Q tailReclaim) :
     MProgOk callees ro tailPost p rw P Q tailReclaim :=
   MProgOk.assert_pure
@@ -3227,14 +4561,15 @@ theorem MProgOk.tailCallIndirect_reclaim {callees : CalleeEnv} {ro : List SepReg
     (hmatch : AllocaRegionsMatch ab allocas rw)
     (hcall : callees.hasCallAddr target spec)
     (hpre : rwRegionsOwn (rw.drop allocas.length) ∗ regionsOwn ro ∗ P ⊢ |==> (spec.pre args ∗ R))
-    (hret : ∀ rv : List Val, spec.post args rv ∗ R ⊢ |==> post rv) :
+    (hret : ∀ rv : List Val, spec.post args rv ∗ R ⊢ |==> post rv)
+    (hsret : spec.isSret = false := by rfl) :
     MProgOk callees ro (allocaTailPost ab allocas post)
       (.tailCallIndirect target args) rw P Q (allocaTailReclaim ab allocas) := by
   cases allocas with
   | nil =>
       simp only [allocaTailPost, allocaTailReclaim]
       simp only [List.length_nil, List.drop_zero] at hpre
-      refine .tailCallIndirect (R := R ∗ allocasUninit ab [] 0) hcall ?_ ?_
+      refine .tailCallIndirect (R := R ∗ allocasUninit ab [] 0) hcall ?_ ?_ hsret
       · simp only [tailPreWith, allocasUninit, sepConj_emp]
         exact hpre
       · intro rv
@@ -3242,7 +4577,7 @@ theorem MProgOk.tailCallIndirect_reclaim {callees : CalleeEnv} {ro : List SepReg
         exact hret rv
   | cons sz rest =>
       simp only [allocaTailPost, allocaTailReclaim]
-      refine .tailCallIndirect (R := R) hcall ?_ hret
+      refine .tailCallIndirect (R := R) hcall ?_ hret hsret
       simp only [tailPreWith]
       have hrec := AllocaRegionsMatch_reclaim hmatch
       have h1 : rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢
@@ -3279,11 +4614,15 @@ private def MProgOkStep (callees : CalleeEnv) (ro : List SepRegion)
       (∃ dq bs R, bs.length = 16 ∧ (P ⊢ ptsTo addr dq bs ∗ R) ∧
         MProgOk callees ro tailPost (k bs) rw (ptsTo addr dq bs ∗ R) Q tailReclaim)
   | .readMem32 addr k, rw, P, Q =>
-      ∃ bs, readStateMem32 (sepRegionsToMem ro) rw addr = some bs ∧
-        MProgOk callees ro tailPost (k bs) rw P Q tailReclaim
+      (∃ bs, readStateMem32 (sepRegionsToMem ro) rw addr = some bs ∧
+        MProgOk callees ro tailPost (k bs) rw P Q tailReclaim) ∨
+      (∃ dq bs R, bs.length = 32 ∧ (P ⊢ ptsTo addr dq bs ∗ R) ∧
+        MProgOk callees ro tailPost (k bs) rw (ptsTo addr dq bs ∗ R) Q tailReclaim)
   | .readMemN addr len k, rw, P, Q =>
-      ∃ bs, readStateMemN (sepRegionsToMem ro) rw addr len = some bs ∧
-        MProgOk callees ro tailPost (k bs) rw P Q tailReclaim
+      (∃ bs, readStateMemN (sepRegionsToMem ro) rw addr len = some bs ∧
+        MProgOk callees ro tailPost (k bs) rw P Q tailReclaim) ∨
+      (∃ dq bs R, bs.length = len ∧ (P ⊢ ptsTo addr dq bs ∗ R) ∧
+        MProgOk callees ro tailPost (k bs) rw (ptsTo addr dq bs ∗ R) Q tailReclaim)
   | .writeMem addr patch k, rw, P, Q =>
       ∃ rw', writeRWRegions rw addr patch = some rw' ∧
         MProgOk callees ro tailPost k rw' P Q tailReclaim
@@ -3325,6 +4664,17 @@ private def MProgOkStep (callees : CalleeEnv) (ro : List SepRegion)
       ∃ (spec : IRCallSpec) (R : SepProp) (rwOf : List Val → List RWRegion)
         (pOf : List Val → SepProp),
         callees.hasCallAddr target spec ∧
+        spec.isSret = false ∧
+        (rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢ |==> (spec.pre args ∗ R)) ∧
+        (∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
+          spec.post args rv ∗ R ⊢ |==> (rwRegionsOwn (rwOf rv) ∗ regionsOwn ro ∗ pOf rv)) ∧
+        (∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
+          MProgOk callees ro tailPost (k rv) (rwOf rv) (pOf rv) Q tailReclaim)
+  | .callIndirectSret target args rc k, rw, P, Q =>
+      ∃ (spec : IRCallSpec) (R : SepProp) (rwOf : List Val → List RWRegion)
+        (pOf : List Val → SepProp),
+        callees.hasCallAddr target spec ∧
+        spec.isSret = true ∧
         (rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢ |==> (spec.pre args ∗ R)) ∧
         (∀ rv : List Val, rv.length = rc → (∀ v ∈ rv, ∃ x : BitVec 64, v = .i64 x) →
           spec.post args rv ∗ R ⊢ |==> (rwRegionsOwn (rwOf rv) ∗ regionsOwn ro ∗ pOf rv)) ∧
@@ -3336,6 +4686,7 @@ private def MProgOkStep (callees : CalleeEnv) (ro : List SepRegion)
         (∀ rv : List Val, spec.post args rv ∗ R ⊢ |==> tailPost rv)
   | .tailCallIndirect target args, rw, P, _ =>
       ∃ spec R, callees.hasCallAddr target spec ∧
+        spec.isSret = false ∧
         (rwRegionsOwn rw ∗ regionsOwn ro ∗ P ⊢ |==> tailPreWith (spec.pre args) R tailReclaim) ∧
         (∀ rv : List Val, spec.post args rv ∗ R ⊢ |==> tailPost rv)
   | .callNoRet sym args, rw, P, _ =>
@@ -3364,8 +4715,10 @@ private theorem mprogOk_lift_wpOps
   | readMemPtsTo hlen hpre hk => exact hstep _ _ (Or.inr ⟨_, _, _, hlen, hpre, hk⟩)
   | readMem16 hr hk => exact hstep _ _ (Or.inl ⟨_, hr, hk⟩)
   | readMem16PtsTo hlen hpre hk => exact hstep _ _ (Or.inr ⟨_, _, _, hlen, hpre, hk⟩)
-  | readMem32 hr hk => exact hstep _ _ ⟨_, hr, hk⟩
-  | readMemN hr hk => exact hstep _ _ ⟨_, hr, hk⟩
+  | readMem32 hr hk => exact hstep _ _ (Or.inl ⟨_, hr, hk⟩)
+  | readMem32PtsTo hlen hpre hk => exact hstep _ _ (Or.inr ⟨_, _, _, hlen, hpre, hk⟩)
+  | readMemN hr hk => exact hstep _ _ (Or.inl ⟨_, hr, hk⟩)
+  | readMemNPtsTo hlen hpre hk => exact hstep _ _ (Or.inr ⟨_, _, _, hlen, hpre, hk⟩)
   | writeMem hw hk => exact hstep _ _ ⟨_, hw, hk⟩
   | readAtomic hal hr hk => exact hstep _ _ ⟨_, hal, hr, hk⟩
   | writeAtomic hal hlen hw hk => exact hstep _ _ ⟨_, hal, hlen, hw, hk⟩
@@ -3374,9 +4727,10 @@ private theorem mprogOk_lift_wpOps
   | stxrOp hal hlen hr hw hfuel hkS hkF =>
       exact hstep _ _ ⟨_, _, _, _, hal, hlen, hr, hw, hfuel, hkS, hkF⟩
   | call hc hp hpost hn => exact hstep _ _ ⟨_, _, _, _, hc, hp, hpost, hn⟩
-  | callIndirect hc hp hpost hn => exact hstep _ _ ⟨_, _, _, _, hc, hp, hpost, hn⟩
+  | callIndirect hc hsret hp hpost hn => exact hstep _ _ ⟨_, _, _, _, hc, hsret, hp, hpost, hn⟩
+  | callIndirectSret hc hsret hp hpost hn => exact hstep _ _ ⟨_, _, _, _, hc, hsret, hp, hpost, hn⟩
   | tailCall hc hp hr => exact hstep _ _ ⟨_, _, hc, hp, hr⟩
-  | tailCallIndirect hc hp hr => exact hstep _ _ ⟨_, _, hc, hp, hr⟩
+  | tailCallIndirect hc hsret hp hr => exact hstep _ _ ⟨_, _, hc, hsret, hp, hr⟩
   | callNoRet hc hp hf => exact hstep _ _ ⟨_, _, hc, hp, hf⟩
   | bupd hupd _ ih => exact wpOps_bupd hupd (ih hstep)
   | pure_left _ ih =>
@@ -3488,24 +4842,42 @@ theorem evalMonadicOps_sound
             · exact wpOps.conseq (by sep_perm) (ih hnext)
       | loadPairQ addrIdx =>
           simp only [evalMonadicOps, MProg.readMem32_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw' P' ⟨bs, hr, hnext⟩ => ?_
-          obtain ⟨dq, Rmem, hlen1, hlen2, hsplit, hunsplit⟩ := readStateMem32_sound hr
-          refine wpOps_step ⟨dq, bs.take 16, bs.drop 16, Rmem ∗ P', hlen1, hlen2, ?_, ?_⟩
-          · exact Entails.trans (by sep_perm)
-              (Entails.trans (sepConj_mono_left P' hsplit) (by sep_perm))
-          · refine wpOps.conseq ?_ (ih hnext)
-            exact Entails.trans (by sep_perm)
-              (Entails.trans (sepConj_mono_left P' hunsplit) (by sep_perm))
+          refine mprogOk_lift_wpOps hok fun rw' P' hstep => ?_
+          rcases hstep with ⟨bs, hr, hnext⟩ | ⟨dq, bs, R, hlen, hpre, hnext⟩
+          · obtain ⟨dq, Rmem, hlen1, hlen2, hsplit, hunsplit⟩ := readStateMem32_sound hr
+            refine wpOps_step ⟨dq, bs.take 16, bs.drop 16, Rmem ∗ P', hlen1, hlen2, ?_, ?_⟩
+            · exact Entails.trans (by sep_perm)
+                (Entails.trans (sepConj_mono_left P' hsplit) (by sep_perm))
+            · refine wpOps.conseq ?_ (ih hnext)
+              exact Entails.trans (by sep_perm)
+                (Entails.trans (sepConj_mono_left P' hunsplit) (by sep_perm))
+          · have hlen1 : (bs.take 16).length = 16 := by simp [hlen]
+            have hlen2 : (bs.drop 16).length = 16 := by simp [hlen]
+            have hjoin : ptsTo (envGet env addrIdx).as64 dq bs =
+                (ptsTo (envGet env addrIdx).as64 dq (bs.take 16) ∗
+                  ptsTo ((envGet env addrIdx).as64 + 16#64) dq (bs.drop 16)) := by
+              have h := ptsTo_append (addr := (envGet env addrIdx).as64) (dq := dq)
+                (bs1 := bs.take 16) (bs2 := bs.drop 16) (by simp [hlen1, hlen2])
+              simpa [List.take_append_drop, hlen1] using h
+            refine wpOps_step ⟨dq, bs.take 16, bs.drop 16, rwRegionsOwn rw' ∗ regionsOwn ro ∗ R,
+              hlen1, hlen2, ?_, ?_⟩
+            · exact Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ hpre))
+                (by rw [hjoin]; sep_perm)
+            · exact wpOps.conseq (by rw [hjoin]; sep_perm) (ih hnext)
       | loadVecN q n addrIdx =>
           simp only [evalMonadicOps, MProg.readMemN_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw' P' ⟨bs, hr, hnext⟩ => ?_
-          obtain ⟨dq, Rmem, hlen, hsplit, hunsplit⟩ := readStateMemN_sound hr
-          refine wpOps_step ⟨dq, bs, Rmem ∗ P', hlen, ?_, ?_⟩
-          · exact Entails.trans (by sep_perm)
-              (Entails.trans (sepConj_mono_left P' hsplit) (by sep_perm))
-          · refine wpOps.conseq ?_ (ih hnext)
-            exact Entails.trans (by sep_perm)
-              (Entails.trans (sepConj_mono_left P' hunsplit) (by sep_perm))
+          refine mprogOk_lift_wpOps hok fun rw' P' hstep => ?_
+          rcases hstep with ⟨bs, hr, hnext⟩ | ⟨dq, bs, R, hlen, hpre, hnext⟩
+          · obtain ⟨dq, Rmem, hlen, hsplit, hunsplit⟩ := readStateMemN_sound hr
+            refine wpOps_step ⟨dq, bs, Rmem ∗ P', hlen, ?_, ?_⟩
+            · exact Entails.trans (by sep_perm)
+                (Entails.trans (sepConj_mono_left P' hsplit) (by sep_perm))
+            · refine wpOps.conseq ?_ (ih hnext)
+              exact Entails.trans (by sep_perm)
+                (Entails.trans (sepConj_mono_left P' hunsplit) (by sep_perm))
+          · refine wpOps_step ⟨dq, bs, rwRegionsOwn rw' ∗ regionsOwn ro ∗ R, hlen, ?_, ?_⟩
+            · exact Entails.trans (sepConj_mono_right _ (sepConj_mono_right _ hpre)) (by sep_perm)
+            · exact wpOps.conseq (by sep_perm) (ih hnext)
       | store w addrIdx valIdx =>
           simp only [evalMonadicOps, MProg.writeMem_bind] at hok
           refine mprogOk_lift_wpOps hok fun rw1 P' ⟨rw2, hw, hnext⟩ => ?_
@@ -3684,20 +5056,44 @@ theorem evalMonadicOps_sound
             exact Entails.trans (by sep_perm)
               (Entails.trans (sepConj_mono_left (regionsOwn ro ∗ exclFuel (fuel - 1) ∗ R) hrest)
                 (by sep_perm))
-      | call sym argIdxs retCount =>
-          simp only [evalMonadicOps, MProg.call_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw' P' ⟨spec, R, rwOf, pOf, hc, hpre, hpost, hnext⟩ => ?_
-          refine wpOps_bupd hpre ?_
-          refine wpOps_call hc Entails.rfl ?_
-          intro retVals hlen hvals
-          exact wpOps_bupd (hpost retVals hlen hvals) (ih (hnext retVals hlen hvals))
-      | callIndirect targetIdx argIdxs retCount =>
-          simp only [evalMonadicOps, MProg.callIndirect_bind] at hok
-          refine mprogOk_lift_wpOps hok fun rw' P' ⟨spec, R, rwOf, pOf, hc, hpre, hpost, hnext⟩ => ?_
-          refine wpOps_bupd hpre ?_
-          refine wpOps_step ⟨spec, R, hc, Entails.rfl, ?_⟩
-          intro retVals hlen hvals
-          exact wpOps_bupd (hpost retVals hlen hvals) (ih (hnext retVals hlen hvals))
+      | call sym argIdxs retCount vretCount =>
+          cases vretCount with
+          | zero =>
+              simp only [evalMonadicOps, MProg.call_bind] at hok
+              refine mprogOk_lift_wpOps hok fun rw' P' ⟨spec, R, rwOf, pOf, hc, hpre, hpost, hnext⟩ => ?_
+              refine wpOps_bupd hpre ?_
+              refine wpOps_call hc Entails.rfl ?_
+              intro retVals hlen hvals
+              exact wpOps_bupd (hpost retVals hlen hvals) (ih (hnext retVals hlen hvals))
+          | succ _ =>
+              simp only [evalMonadicOps, MProg.fail_bind] at hok
+              exact mprogOk_lift_wpOps hok fun _ _ h => False.elim h
+      | callIndirect targetIdx argIdxs retCount isSret vargCount vretCount =>
+          cases vargCount with
+          | zero =>
+              cases vretCount with
+              | zero =>
+                  cases isSret with
+                  | false =>
+                      simp only [evalMonadicOps, MProg.callIndirect_bind] at hok
+                      refine mprogOk_lift_wpOps hok fun rw' P' ⟨spec, R, rwOf, pOf, hc, hsret, hpre, hpost, hnext⟩ => ?_
+                      refine wpOps_bupd hpre ?_
+                      refine wpOps_step ⟨spec, R, hc, hsret, Entails.rfl, ?_⟩
+                      intro retVals hlen hvals
+                      exact wpOps_bupd (hpost retVals hlen hvals) (ih (hnext retVals hlen hvals))
+                  | true =>
+                      simp only [evalMonadicOps, MProg.callIndirectSret_bind] at hok
+                      refine mprogOk_lift_wpOps hok fun rw' P' ⟨spec, R, rwOf, pOf, hc, hsret, hpre, hpost, hnext⟩ => ?_
+                      refine wpOps_bupd hpre ?_
+                      refine wpOps_step ⟨spec, R, hc, hsret, Entails.rfl, ?_⟩
+                      intro retVals hlen hvals
+                      exact wpOps_bupd (hpost retVals hlen hvals) (ih (hnext retVals hlen hvals))
+              | succ _ =>
+                  simp only [evalMonadicOps, MProg.fail_bind] at hok
+                  exact mprogOk_lift_wpOps hok fun _ _ h => False.elim h
+          | succ _ =>
+              simp only [evalMonadicOps, MProg.fail_bind] at hok
+              exact mprogOk_lift_wpOps hok fun _ _ h => False.elim h
 
 /-- Lift structural rules of `MProgOk` directly into `IRReaches` (used for `.fail` / `.none`
     branches in `evalMonadicFuel_sound`). -/
@@ -3718,7 +5114,9 @@ private theorem mprogOk_fail_irReaches
   | readMem16 _ _ => cases hp
   | readMem16PtsTo _ _ _ => cases hp
   | readMem32 _ _ => cases hp
+  | readMem32PtsTo _ _ _ => cases hp
   | readMemN _ _ => cases hp
+  | readMemNPtsTo _ _ _ => cases hp
   | writeMem _ _ => cases hp
   | readAtomic _ _ _ => cases hp
   | writeAtomic _ _ _ _ => cases hp
@@ -3726,9 +5124,10 @@ private theorem mprogOk_fail_irReaches
   | casOp _ _ _ _ => cases hp
   | stxrOp _ _ _ _ _ _ _ => cases hp
   | call _ _ _ _ => cases hp
-  | callIndirect _ _ _ _ => cases hp
+  | callIndirect _ _ _ _ _ => cases hp
+  | callIndirectSret _ _ _ _ _ => cases hp
   | tailCall _ _ _ => cases hp
-  | tailCallIndirect _ _ _ => cases hp
+  | tailCallIndirect _ _ _ _ => cases hp
   | callNoRet _ _ _ => cases hp
   | bupd hupd _ ih => exact .bupd hupd (ih hp)
   | pure_left _ ih =>
@@ -3805,26 +5204,36 @@ theorem evalMonadicFuel_sound_tail
               cases hall : fn.allocas with
               | nil =>
                   simp only [tailPreWith]
-                  exact ⟨spec, R, hc, Entails.rfl, fun rv =>
+                  exact ⟨spec, R, callees.hasCall_to_tail _ _ hc, Entails.rfl, fun rv =>
                     Entails.trans (hret rv) (bupd_mono (by simpa only [hall] using htail rv))⟩
               | cons sz rest =>
                   simp only [tailPreWith]
-                  exact ⟨spec, R, hc, Entails.rfl, fun rv =>
+                  exact ⟨spec, R, callees.hasCall_to_tail _ _ hc, Entails.rfl, fun rv =>
                     Entails.trans (hret rv) (bupd_mono (by simpa only [hall] using htail rv))⟩
-          | tailCallIndirect tgt argIdxs =>
-              simp only [hterm] at hkTerm
-              refine mprogOk_lift_wpOps hkTerm fun rw1 P1 ⟨spec, R, hc, hpre, hret⟩ => ?_
-              refine wpOps_bupd hpre (wpOps_nil_intro ?_)
-              simp only [wpTerm]
-              cases hall : fn.allocas with
-              | nil =>
-                  simp only [tailPreWith]
-                  exact ⟨spec, R, hc, Entails.rfl, fun rv =>
-                    Entails.trans (hret rv) (bupd_mono (by simpa only [hall] using htail rv))⟩
-              | cons sz rest =>
-                  simp only [tailPreWith]
-                  exact ⟨spec, R, hc, Entails.rfl, fun rv =>
-                    Entails.trans (hret rv) (bupd_mono (by simpa only [hall] using htail rv))⟩
+          | tailCallIndirect tgt argIdxs vargCount vretCount =>
+              cases vargCount with
+              | zero =>
+                  cases vretCount with
+                  | zero =>
+                      simp only [hterm] at hkTerm
+                      refine mprogOk_lift_wpOps hkTerm fun rw1 P1 ⟨spec, R, hc, hsret, hpre, hret⟩ => ?_
+                      refine wpOps_bupd hpre (wpOps_nil_intro ?_)
+                      simp only [wpTerm]
+                      cases hall : fn.allocas with
+                      | nil =>
+                          simp only [tailPreWith]
+                          exact ⟨spec, R, hc, hsret, Entails.rfl, fun rv =>
+                            Entails.trans (hret rv) (bupd_mono (by simpa only [hall] using htail rv))⟩
+                      | cons sz rest =>
+                          simp only [tailPreWith]
+                          exact ⟨spec, R, hc, hsret, Entails.rfl, fun rv =>
+                            Entails.trans (hret rv) (bupd_mono (by simpa only [hall] using htail rv))⟩
+                  | succ _ =>
+                      simp only [hterm] at hkTerm
+                      exact mprogOk_lift_wpOps hkTerm fun _ _ h => False.elim h
+              | succ _ =>
+                  simp only [hterm] at hkTerm
+                  exact mprogOk_lift_wpOps hkTerm fun _ _ h => False.elim h
           | callNoRet sym argIdxs =>
               simp only [hterm] at hkTerm
               refine mprogOk_lift_wpOps hkTerm fun rw1 P1 ⟨spec, R, hc, hpre, hfalse⟩ => ?_
@@ -4206,8 +5615,12 @@ meta partial def mprogStepCore (arg? : Option (TSyntax `term)) : TacticM Unit :=
           evalTactic (← `(tactic| rw [MProg.doCall_bind])); return
       | some ``VDec.Extract.MProg.callIndirect =>
           evalTactic (← `(tactic| rw [MProg.callIndirect_bind])); return
+      | some ``VDec.Extract.MProg.callIndirectSret =>
+          evalTactic (← `(tactic| rw [MProg.callIndirectSret_bind])); return
       | some ``VDec.Extract.MProg.doCallIndirect =>
           evalTactic (← `(tactic| rw [MProg.doCallIndirect_bind])); return
+      | some ``VDec.Extract.MProg.doCallIndirectSret =>
+          evalTactic (← `(tactic| rw [MProg.doCallIndirectSret_bind])); return
       | some ``VDec.Extract.MProg.tailCall =>
           evalTactic (← `(tactic| rw [MProg.tailCall_bind])); return
       | some ``VDec.Extract.MProg.tailCallIndirect =>

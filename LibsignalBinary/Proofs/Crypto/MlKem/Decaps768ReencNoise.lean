@@ -27,7 +27,6 @@ import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseNttA
 import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseNtt
 import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseCbdE1
-import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseCbdE2
 
 /-!
 # ML-KEM-768 Decapsulation Re-encryption Noise Sampling & `NTT` (`Decaps768ReencNoise`)
@@ -47,11 +46,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoise
 
 open Arm64 (leBytes64 leBytes128 word32OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac Entails MachineRegs Reaches SepProp StackBelow
   bupd_frame_r ptsTo ptsTo_append ptsTo_uninit_of_full ptsToUninit ptsToUninit_add regsOwn
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   AtomId CodeAtom CodeAtomLoaded LinkPlacement ObjDataAtom RelocSite RODataAtomLoaded relocSiteAt
 )
 open LibsignalBinary.Generated.Crypto (
@@ -83,8 +82,8 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseBase (
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseNttA (nttABaseRegs)
 open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseNtt (step_rhat_cbd2_ntt_loop)
-open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseCbdE1 (step_e1_cbd2_loop)
-open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseCbdE2 (step_e2_cbd2_and_spill)
+open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseCbdE1 (
+  step_e1_cbd2_loop step_e2_cbd2_and_spill)
 
 /-! ## 1. Stack Splitting, Byte-Slice, Reclamation, & `.rodata` Sub-Placement Helpers -/
 
@@ -111,7 +110,7 @@ private theorem sp_off_bnd {sp : BitVec 64} {off len : Nat}
 
 private theorem leBytes128_pair_32 {bs : List (BitVec 8)} (hbs : bs.length = 32) :
     leBytes128 (word128OfBytesLE bs 0) ++ leBytes128 (word128OfBytesLE bs 16) = bs := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
       List.drop_zero, show (bs.drop 16).take 16 = bs.drop 16 by apply List.take_of_length_le; simp [hbs], List.take_append_drop]
 
 private theorem coins_pair_sp (sp : BitVec 64) (off : Nat) (dq : Dfrac)
@@ -120,7 +119,7 @@ private theorem coins_pair_sp (sp : BitVec 64) (off : Nat) (dq : Dfrac)
       (ptsTo (sp + BitVec.ofNat 64 off) dq (leBytes128 (word128OfBytesLE coins 0)) ∗
        ptsTo (sp + BitVec.ofNat 64 (off + 16)) dq (leBytes128 (word128OfBytesLE coins 16))) := by
   conv => lhs; rw [← leBytes128_pair_32 hcoins, ptsTo_append (by simp)]
-  simp only [Carbon.length_leBytes128, BitVec.add_assoc, ← BitVec.ofNat_add]
+  simp only [AtomSep.length_leBytes128, BitVec.add_assoc, ← BitVec.ofNat_add]
 
 private theorem coins_msg33_sp (sp : BitVec 64) (off : Nat) {coins : List (BitVec 8)}
     (b : BitVec 8) (hcoins : coins.length = 32) :
@@ -136,7 +135,7 @@ private theorem slicePair_sp (sp : BitVec 64) (off : Nat) (p0 p1 : BitVec 64)
      ptsTo (sp + BitVec.ofNat 64 (off + 16)) .full (leBytes64 p1) ∗ ptsTo (sp + BitVec.ofNat 64 (off + 24)) .full (leBytes64 33#64)) =
     ptsTo (sp + BitVec.ofNat 64 off) .full (keccakSlicePairBytes p0 (coins.length + 1) p1 (coins.length + 1)) := by
   rw [hcoins]; unfold keccakSlicePairBytes
-  have h64_len : ∀ x : BitVec 64, (leBytes64 x).length = 8 := fun _ => Carbon.length_leBytes64 _
+  have h64_len : ∀ x : BitVec 64, (leBytes64 x).length = 8 := fun _ => AtomSep.length_leBytes64 _
   rw [ptsTo_append (by simp [h64_len]), ptsTo_append (by simp [h64_len]), ptsTo_append (by simp [h64_len])]
   simp only [List.length_append, h64_len, BitVec.add_assoc, ← BitVec.ofNat_add]; sep_perm
 
@@ -145,7 +144,7 @@ private theorem oct_128_bytes {bs : List (BitVec 8)} (hbs : bs.length = 128) :
     (leBytes128 (word128OfBytesLE bs 32) ++ (leBytes128 (word128OfBytesLE bs 48) ++
     (leBytes128 (word128OfBytesLE bs 64) ++ (leBytes128 (word128OfBytesLE bs 80) ++
     (leBytes128 (word128OfBytesLE bs 96) ++ leBytes128 (word128OfBytesLE bs 112))))))) = bs := by
-  repeat rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega)]
+  repeat rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)]
   apply List.ext_getElem; · simp [hbs]
   intro idx h1 _
   simp only [List.getElem_append, List.length_append, List.length_take, List.length_drop, hbs] at h1 ⊢
@@ -163,7 +162,7 @@ private theorem oct_128_ptsTo (sp : BitVec 64) (off : Nat) (dq : Dfrac) {bs : Li
        ptsTo (sp + BitVec.ofNat 64 (off + 112)) dq (leBytes128 (word128OfBytesLE bs 112))) := by
   conv => lhs; rw [← oct_128_bytes hbs]
   repeat rw [ptsTo_append (by simp)]
-  simp only [Carbon.length_leBytes128, BitVec.add_assoc, ← BitVec.ofNat_add]
+  simp only [AtomSep.length_leBytes128, BitVec.add_assoc, ← BitVec.ofNat_add]
 
 private theorem bv64_add_eq (x y : BitVec 64) : Add.add x y = x + y := rfl
 local macro "norm_sp" : tactic =>
@@ -179,7 +178,7 @@ private theorem forget_ptsTo_at {onExit : ProcessOutcome → Prop} {pc : BitVec 
     (hcont : Reaches onExit pc (ptsToUninit addr bs.length ∗ R) post)
     (hp : P ⊢ ptsTo addr .full bs ∗ R := by norm_sp; sep_cancel; exact Entails.refl _) : Reaches onExit pc P post :=
   Reaches.bupd_left
-    (hp.trans (Entails.trans (Carbon.sepConj_mono_left _ (ptsTo_uninit_of_full addr bs)) (bupd_frame_r _ _))) hcont
+    (hp.trans (Entails.trans (AtomSep.sepConj_mono_left _ (ptsTo_uninit_of_full addr bs)) (bupd_frame_r _ _))) hcont
 
 private theorem forget_zero8_sp {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P R : SepProp} (sp : BitVec 64) (off : Nat) {post : BitVec 64 → SepProp}
@@ -213,12 +212,12 @@ private theorem mono_step {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {P
 private theorem dataBytes_congr_pl {atom : ObjDataAtom} (pl pl' : LinkPlacement)
     {base : BitVec 64} (hnorel : atom.relocs = []) :
     ∀ (fuel off : Nat) (a s : List (BitVec 8)),
-      Carbon.ObjLink.dataAtomRealizesBytes atom pl base fuel off a s =
-        Carbon.ObjLink.dataAtomRealizesBytes atom pl' base fuel off a s := by
+      AtomSep.ObjLink.dataAtomRealizesBytes atom pl base fuel off a s =
+        AtomSep.ObjLink.dataAtomRealizesBytes atom pl' base fuel off a s := by
   intro fuel; induction fuel with
   | zero => intros; rfl
   | succ _ ih =>
-    intro off a s; unfold Carbon.ObjLink.dataAtomRealizesBytes
+    intro off a s; unfold AtomSep.ObjLink.dataAtomRealizesBytes
     split_ifs <;> simp only [relocSiteAt, hnorel, List.find?_nil, ih (off + 1)]
 
 private theorem roData_shiftPlSub {atom : ObjDataAtom} {pl : LinkPlacement} {idx : Nat} {parentId : AtomId} {start : Nat}
@@ -226,7 +225,7 @@ private theorem roData_shiftPlSub {atom : ObjDataAtom} {pl : LinkPlacement} {idx
     RODataAtomLoaded atom pl = RODataAtomLoaded atom (shiftPlSub pl (subRelId idx) parentId start) := by
   have haddr : (shiftPlSub pl (subRelId idx) parentId start).atomAddr atom.id = pl.atomAddr atom.id := by
     simp [shiftPlSub, beq_eq_false_iff_ne.mp hne]
-  unfold RODataAtomLoaded Carbon.ObjLink.dataAtomRealizesSlice; simp only [haddr]
+  unfold RODataAtomLoaded AtomSep.ObjLink.dataAtomRealizesSlice; simp only [haddr]
   congr 1; funext slice; rw [dataBytes_congr_pl pl (shiftPlSub pl (subRelId idx) parentId start) hnorel]
 
 private theorem cbdRo_shiftPlSub (pl : LinkPlacement) :
@@ -237,8 +236,8 @@ private theorem cbdRo_shiftPlSub (pl : LinkPlacement) :
 
 private theorem ctx_code_zetas (pl : LinkPlacement) :
     Decaps768LoadedCtx pl ⊢ CodeAtomLoaded decapsulateNeonAtom pl ∗ RODataAtomLoaded zetasAtom pl := by
-  conv => lhs; rw [Carbon.pers_dup (Decaps768LoadedCtx pl)]
-  exact Carbon.sepConj_mono (ctx_decapsNeon pl) (ctx_zetas pl)
+  conv => lhs; rw [AtomSep.pers_dup (Decaps768LoadedCtx pl)]
+  exact AtomSep.sepConj_mono (ctx_decapsNeon pl) (ctx_zetas pl)
 
 /-! ## 2. Sub-Atom Slices (`+0x70ec..+0x746c`, `+0x8a30..+0x8c3c`, `+0x92e4..+0x9358`) -/
 

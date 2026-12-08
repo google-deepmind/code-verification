@@ -53,10 +53,8 @@ open ShapeModKem in
 inductive SpineR (W : DY.Bytes → Prop) (B : Bool → DY.Bytes → Prop) : Bool → DY.Bytes → Prop
   | hsRk {b : Bool} {ikm : DY.Bytes} : B b ikm → SpineR W B b (pqxdhKdf ikm).rk
   | hsCk {b : Bool} {ikm : DY.Bytes} : B b ikm → SpineR W B b (pqxdhKdf ikm).ck
-  | rkStep1 {b : Bool} {rk dhOut : DY.Bytes} :
-      SpineR W B b rk → W dhOut → SpineR W B (!b) (kdfRk rk dhOut).1
-  | rkStep2 {b : Bool} {rk dhOut : DY.Bytes} :
-      SpineR W B b rk → W dhOut → SpineR W B (!b) (kdfRk rk dhOut).2
+  | rkStep1 {b : Bool} {rk dhOut : DY.Bytes} : SpineR W B b rk → W dhOut → SpineR W B (!b) (kdfRk rk dhOut).1
+  | rkStep2 {b : Bool} {rk dhOut : DY.Bytes} : SpineR W B b rk → W dhOut → SpineR W B (!b) (kdfRk rk dhOut).2
   | ckStep1 {b : Bool} {ck : DY.Bytes} : SpineR W B b ck → SpineR W B b (kdfCk ck).1
   | ckStep2 {b : Bool} {ck : DY.Bytes} : SpineR W B b ck → SpineR W B b (kdfCk ck).2
 
@@ -95,8 +93,7 @@ inductive Peel (u₀ v₀ : DY.Bytes) : DY.Bytes → DY.Bytes → Prop
   | ikmDh3 {a₁ b₁ c₁ a₂ b₂ c₂ s₁ s₂ : DY.Bytes} {d₁ d₂ : Option DY.Bytes} :
       Peel u₀ v₀ (pqxdhIkm a₁ b₁ c₁ d₁ s₁) (pqxdhIkm a₂ b₂ c₂ d₂ s₂) → Peel u₀ v₀ c₁ c₂
   | ikmDh4 {a₁ b₁ c₁ a₂ b₂ c₂ s₁ s₂ e₁ e₂ : DY.Bytes} :
-      Peel u₀ v₀ (pqxdhIkm a₁ b₁ c₁ (some e₁) s₁) (pqxdhIkm a₂ b₂ c₂ (some e₂) s₂) →
-        Peel u₀ v₀ e₁ e₂
+      Peel u₀ v₀ (pqxdhIkm a₁ b₁ c₁ (some e₁) s₁) (pqxdhIkm a₂ b₂ c₂ (some e₂) s₂) → Peel u₀ v₀ e₁ e₂
   | ikmKem {a₁ b₁ c₁ a₂ b₂ c₂ s₁ s₂ : DY.Bytes} {d₁ d₂ : Option DY.Bytes} :
       Peel u₀ v₀ (pqxdhIkm a₁ b₁ c₁ d₁ s₁) (pqxdhIkm a₂ b₂ c₂ d₂ s₂) → Peel u₀ v₀ s₁ s₂
 
@@ -104,15 +101,13 @@ inductive Peel (u₀ v₀ : DY.Bytes) : DY.Bytes → DY.Bytes → Prop
 def PeelKdf (u₀ v₀ m₁ m₂ : DY.Bytes) : Prop :=
   Peel u₀ v₀ (pqxdhKdf m₁).rk (pqxdhKdf m₂).rk ∨ Peel u₀ v₀ (pqxdhKdf m₁).ck (pqxdhKdf m₂).ck
 
-theorem PeelKdf.peel {u₀ v₀ m₁ m₂ : DY.Bytes} (h : PeelKdf u₀ v₀ m₁ m₂) : Peel u₀ v₀ m₁ m₂ :=
-  h.elim .hsRk .hsCk
+theorem PeelKdf.peel {u₀ v₀ m₁ m₂ : DY.Bytes} (h : PeelKdf u₀ v₀ m₁ m₂) : Peel u₀ v₀ m₁ m₂ := h.elim .hsRk .hsCk
 
 /-- DH hole of the honest spine: a DH output with a `ShapeId` secret and normalized public input. -/
 @[expose] def DhHole (d : DY.Bytes) : Prop :=
   ∃ pk sk : DY.Bytes, d = dh (DY.X25519.normalizeX25519Key pk) sk ∧ ShapeId sk
 
-theorem dhHole_agree {pk sk : DY.Bytes} (hsk : ShapeId sk) :
-    DhHole (DY.Libsignal.PQXDH.agree pk sk) :=
+theorem dhHole_agree {pk sk : DY.Bytes} (hsk : ShapeId sk) : DhHole (DY.Libsignal.PQXDH.agree pk sk) :=
   ⟨pk, sk, rfl, hsk⟩
 
 theorem xor_not_not (b b' : Bool) : ((!b) ^^ (!b')) = (b ^^ b') := by

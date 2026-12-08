@@ -54,12 +54,10 @@ export DY.Libsignal.Composed.Refinement.Cli (ModelAgree)
 
 /-! ## 34-piece `initiateDrawsOfCoins` and `CoinSplit` lemmas -/
 
-theorem initiateDrawsOfCoins_length (coins : HwBytes) :
-    (initiateDrawsOfCoins coins).length = 34 := by
+theorem initiateDrawsOfCoins_length (coins : HwBytes) : (initiateDrawsOfCoins coins).length = 34 := by
   simp [initiateDrawsOfCoins]
 
-theorem initiateDrawsOfCoins_getD_0 (coins : HwBytes) :
-    (initiateDrawsOfCoins coins).getD 0 [] = coins.take 32 := rfl
+theorem initiateDrawsOfCoins_getD_0 (coins : HwBytes) : (initiateDrawsOfCoins coins).getD 0 [] = coins.take 32 := rfl
 
 theorem initiateDrawsOfCoins_getD_33 (coins : HwBytes) :
     (initiateDrawsOfCoins coins).getD 33 [] = (coins.drop 160).take 32 := by
@@ -75,8 +73,7 @@ theorem entropyBytes_initiateDrawsOfCoins (t : List.Vector (BitVec 8) initiateTa
   apply List.ext_getElem?
   intro j
   by_cases hj1 : j < 32
-  · have hget_chunk : (initiateDrawsOfCoins t.toList).getD (j + 1) [] =
-        (t.toList.drop (32 + 4 * j)).take 4 := by
+  · have hget_chunk : (initiateDrawsOfCoins t.toList).getD (j + 1) [] = (t.toList.drop (32 + 4 * j)).take 4 := by
       unfold initiateDrawsOfCoins
       rw [List.append_assoc, List.getD_eq_getElem?_getD]
       dsimp only [List.singleton_append, List.getElem?_cons_succ]
@@ -89,27 +86,23 @@ theorem entropyBytes_initiateDrawsOfCoins (t : List.Vector (BitVec 8) initiateTa
         List.getElem?_drop, Nat.add_zero, List.getElem?_eq_getElem hidx, Option.getD_some]
     unfold initiateKemCoins
     simp only [List.Vector.toList_ofFn, List.getElem?_ofFn, hj1, ↓reduceDIte]
-    exact congrArg some
-      (List.Vector.get_eq_get_toList t ⟨32 + 4 * j, by unfold initiateTapeLen; omega⟩).symm
+    exact congrArg some (List.Vector.get_eq_get_toList t ⟨32 + 4 * j, by unfold initiateTapeLen; omega⟩).symm
   · have hl1 : (entropyBytes (initiateDrawsOfCoins t.toList)).length = 32 := by simp [entropyBytes]
     have hl2 : (initiateKemCoins t).toList.length = 32 := List.Vector.toList_length _
     rw [List.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)]
 
 theorem coinSplit_init_ok (bundle : HwBytes) {coins : HwBytes} (hlen : coins.length = 192) :
-    CoinSplit [.recv bundle, .rng coins]
-      (.recv bundle :: (initiateDrawsOfCoins coins).map MachineEvent.rng) :=
+    CoinSplit [.recv bundle, .rng coins] (.recv bundle :: (initiateDrawsOfCoins coins).map MachineEvent.rng) :=
   Symbolic.Swarm.CREF.CliPure.IniPure.coinSplit_initiate_full bundle hlen
 
-theorem coinSplit_init_reject (bundle coins : HwBytes) :
-    CoinSplit [.recv bundle, .rng coins] [.recv bundle] := by
+theorem coinSplit_init_reject (bundle coins : HwBytes) : CoinSplit [.recv bundle, .rng coins] [.recv bundle] := by
   refine .keep (fun _ h => nomatch h) ?_
   simpa using CoinSplit.split (coins := coins) (pieces := [])
     (by simp) (List.nil_prefix) CoinSplit.nil
 
 /-! ## `BundleTyped` and `PreKeyBundleFields` conversions -/
 
-theorem comp_le32_eq_toLEBytes4 (v : BitVec 32) :
-    DY.Libsignal.Composed.Refinement.le32 v =
+theorem comp_le32_eq_toLEBytes4 (v : BitVec 32) : DY.Libsignal.Composed.Refinement.le32 v =
       CryptoVerification.LibsignalAesCbc.toLEBytes 4 v := by
   simp [DY.Libsignal.Composed.Refinement.le32, CryptoVerification.SignalSession.le32,
     CryptoVerification.LibsignalAesCbc.toLEBytes, List.ofFn_succ, List.ofFn_zero]
@@ -126,14 +119,12 @@ def bundleEOfPublic (b : PublicBundle) : PreKeyBundleFields where
   kpkSig := fitVec 64 b.kyberSig
   idPub := fitVec 32 (b.identityKey.drop 1)
 
-theorem fitVec_toList_of_len {n : Nat} {bs : HwBytes} (h : bs.length = n) :
-    (fitVec n bs).toList = bs := by
+theorem fitVec_toList_of_len {n : Nat} {bs : HwBytes} (h : bs.length = n) : (fitVec n bs).toList = bs := by
   unfold fitVec
   dsimp only [List.Vector.toList]
   rw [List.take_append_of_le_length (Nat.le_of_eq h.symm), List.take_of_length_le (Nat.le_of_eq h)]
 
-private theorem djbKey_fitVec_drop1 {bs : HwBytes} (hlen : bs.length = 33)
-    (hhead : bs.head? = some 0x05#8) :
+private theorem djbKey_fitVec_drop1 {bs : HwBytes} (hlen : bs.length = 33) (hhead : bs.head? = some 0x05#8) :
     djbKey (fitVec 32 (bs.drop 1)) = bs := by
   cases bs with
   | nil => cases hlen
@@ -144,8 +135,7 @@ private theorem djbKey_fitVec_drop1 {bs : HwBytes} (hlen : bs.length = 33)
     unfold djbKey
     rw [List.drop_succ_cons, List.drop_zero, fitVec_toList_of_len hlen']
 
-private theorem kyberKey_fitVec_drop1 {bs : HwBytes} (hlen : bs.length = 1569)
-    (hhead : bs.head? = some 0x08#8) :
+private theorem kyberKey_fitVec_drop1 {bs : HwBytes} (hlen : bs.length = 1569) (hhead : bs.head? = some 0x08#8) :
     CryptoVerification.E2E.kyberKey (fitVec 1568 (bs.drop 1)) = bs := by
   cases bs with
   | nil => cases hlen
@@ -164,9 +154,7 @@ theorem publicBundleOf_bundleEOfPublic {b : PublicBundle} (ht : BundleTyped b) :
     dsimp only at hid_l hid_h hspk_l hspk_h hssig_l hkpk_l hkpk_h hksig_l hopk
     unfold publicBundleOf bundleEOfPublic
     dsimp only
-    rw [djbKey_fitVec_drop1 hid_l hid_h,
-        djbKey_fitVec_drop1 hspk_l hspk_h,
-        fitVec_toList_of_len hssig_l,
+    rw [djbKey_fitVec_drop1 hid_l hid_h, djbKey_fitVec_drop1 hspk_l hspk_h, fitVec_toList_of_len hssig_l,
         kyberKey_fitVec_drop1 hkpk_l hkpk_h,
         fitVec_toList_of_len hksig_l]
     congr 1
@@ -178,8 +166,7 @@ theorem publicBundleOf_bundleEOfPublic {b : PublicBundle} (ht : BundleTyped b) :
       dsimp only [Option.map]
       rw [djbKey_fitVec_drop1 hok_l hok_h]
 
-theorem bundleBlob_publicBundleOf (bE : PreKeyBundleFields) :
-    bundleBlob (publicBundleOf bE) = bE.bytes := by
+theorem bundleBlob_publicBundleOf (bE : PreKeyBundleFields) : bundleBlob (publicBundleOf bE) = bE.bytes := by
   unfold bundleBlob publicBundleOf PreKeyBundleFields.bytes
   simp only [comp_le32_eq_toLEBytes4]
   cases bE.opk with
@@ -230,13 +217,10 @@ theorem alicePqParty_aliceInitPqParty (interp : ExternInterpretation) (r : Proto
 /-- Peer identity trust check on Alice's pinned Bob identity key:
 `st.trusts ⟨⟨bE.idPub⟩⟩ = true` iff `bE.idPub.toList = pubBytes interp (secretBytes r 1)`. -/
 theorem alicePqParty_trusts_iff {interp : ExternInterpretation} {r : ProtocolSetup} {st : PqParty}
-    (halice : AlicePqParty interp r st) (hEq : ExternCryptoLawsHold interp)
-    (bE : PreKeyBundleFields) :
+    (halice : AlicePqParty interp r st) (hEq : ExternCryptoLawsHold interp) (bE : PreKeyBundleFields) :
     st.trusts ⟨⟨bE.idPub⟩⟩ = true ↔ bE.idPub.toList = pubBytes interp (secretBytes r 1) := by
-  have hpub_len : (pubBytes interp (secretBytes r 1)).length = 32 :=
-    hEq.x25519_public_key_length _
-  have hvec : (vec32 (pubBytes interp (secretBytes r 1))).toList =
-      pubBytes interp (secretBytes r 1) :=
+  have hpub_len : (pubBytes interp (secretBytes r 1)).length = 32 := hEq.x25519_public_key_length _
+  have hvec : (vec32 (pubBytes interp (secretBytes r 1))).toList = pubBytes interp (secretBytes r 1) :=
     Proofs.libsignal.Hooks2.vec32_toList_of_length_32' _ hpub_len
   unfold PqParty.trusts
   rw [halice.peerId_eq]
@@ -248,8 +232,7 @@ theorem alicePqParty_trusts_iff {interp : ExternInterpretation} {r : ProtocolSet
     apply List.Vector.eq
     rw [hvec, h]
 
-theorem secretBytes_0_length {r : ProtocolSetup} (hwf : ProtocolSetupWF r) :
-    (secretBytes r 0).length = 32 := by
+theorem secretBytes_0_length {r : ProtocolSetup} (hwf : ProtocolSetupWF r) : (secretBytes r 0).length = 32 := by
   have hmem : ((0 : Nat), (32 : Nat)) ∈ setupRandomsAt r := by
     rw [Symbolic.Swarm.CREF.b1_setupRandomsAt_eq r hwf.1]; simp
   simpa [secretBytes, Symbolic.Swarm.CREF.b1_setupRandomsAt_eq r hwf.1] using hwf.2.1 (0, 32) hmem
@@ -257,19 +240,16 @@ theorem secretBytes_0_length {r : ProtocolSetup} (hwf : ProtocolSetupWF r) :
 theorem clampScalar_toList_eq_composedClamp (v : List.Vector (BitVec 8) 32) :
     (Ratchet.clampScalar v).toList = DY.Libsignal.Composed.Refinement.clamp v.toList := by
   rcases v with ⟨l, hl⟩
-  unfold Ratchet.clampScalar DY.Libsignal.Composed.Refinement.clamp
-    DY.Libsignal.Composed.Refinement.clampByte
+  unfold Ratchet.clampScalar DY.Libsignal.Composed.Refinement.clamp DY.Libsignal.Composed.Refinement.clampByte
   dsimp only [List.Vector.toList, List.Vector.set, List.Vector.get, Fin.cast]
   simp only [hl, ↓reduceIte, List.get_eq_getElem]
   refine List.ext_getElem (by simp [hl]) fun i h1 h2 => ?_
   simp only [List.getElem_set, List.getElem_mapIdx]
   split_ifs <;> simp_all
 
-theorem keyPairOf_alice_pubKey_eq {interp : ExternInterpretation} {P : PEParams}
-    (hagree : ModelAgree interp P)
+theorem keyPairOf_alice_pubKey_eq {interp : ExternInterpretation} {P : PEParams} (hagree : ModelAgree interp P)
     {r : ProtocolSetup} (hwf : ProtocolSetupWF r) :
-    djbKey (keyPairOf P.C (vec32 (secretBytes r 0))).publicKey.bytes =
-      ecKey (pubBytes interp (secretBytes r 0)) := by
+    djbKey (keyPairOf P.C (vec32 (secretBytes r 0))).publicKey.bytes = ecKey (pubBytes interp (secretBytes r 0)) := by
   unfold djbKey ecKey keyPairOf pubBytes
   dsimp only
   have hpub := hagree.2.2.2.2.1 (Ratchet.clampScalar (vec32 (secretBytes r 0)))
@@ -281,11 +261,9 @@ theorem keyPairOf_alice_pubKey_eq {interp : ExternInterpretation} {P : PEParams}
   rw [hcl] at hpub
   rw [hpub, Option.getD_some]
 
-private theorem cli_textBytes_eq (s : String) :
-    CryptoVerification.SignalSession.textBytes s =
+private theorem cli_textBytes_eq (s : String) : CryptoVerification.SignalSession.textBytes s =
       DY.Libsignal.Composed.Refinement.Cli.textBytes s := by
-  unfold CryptoVerification.SignalSession.textBytes
-    DY.Libsignal.Composed.Refinement.Cli.textBytes
+  unfold CryptoVerification.SignalSession.textBytes DY.Libsignal.Composed.Refinement.Cli.textBytes
     CryptoVerification.LibsignalTripleRatchetRepr.utf8
   refine List.map_congr_left fun b _ => ?_
   apply BitVec.eq_of_toNat_eq
@@ -295,20 +273,16 @@ theorem encodeDirFor_of_alicePqParty {interp : ExternInterpretation} {P : PEPara
     (hagree : ModelAgree interp P) (hEq : ExternCryptoLawsHold interp)
     {r : ProtocolSetup} (hwf : ProtocolSetupWF r) (aA aB : Address)
     {st : PqParty} (halice : AlicePqParty interp r st) :
-    encodeDirFor P aA aB st =
-      [(addressFile, DY.Libsignal.Composed.Refinement.Cli.textBytes aA.text),
-       (identityKeyPairFile,
-         CryptoVerification.RecordCodecs.IdentityKeyPairStructure.encode
+    encodeDirFor P aA aB st = [(addressFile, DY.Libsignal.Composed.Refinement.Cli.textBytes aA.text),
+       (identityKeyPairFile, CryptoVerification.RecordCodecs.IdentityKeyPairStructure.encode
            ⟨ecKey (pubBytes interp (secretBytes r 0)), secretBytes r 0⟩),
        (registrationIdFile, CryptoVerification.SignalSession.le32 r.regIdA),
        (identityFile aB.name, ecKey (pubBytes interp (secretBytes r 1)))] ++
         match st.session with
         | some (x, g) => [(sessionFile aB, encodeRecordUnderExtras (fun _ => x) g)]
         | none => [] := by
-  have hpub1_len : (pubBytes interp (secretBytes r 1)).length = 32 :=
-    hEq.x25519_public_key_length _
-  have hvec1 : (vec32 (pubBytes interp (secretBytes r 1))).toList =
-      pubBytes interp (secretBytes r 1) :=
+  have hpub1_len : (pubBytes interp (secretBytes r 1)).length = 32 := hEq.x25519_public_key_length _
+  have hvec1 : (vec32 (pubBytes interp (secretBytes r 1))).toList = pubBytes interp (secretBytes r 1) :=
     Proofs.libsignal.Hooks2.vec32_toList_of_length_32' _ hpub1_len
   have hvec0 : (vec32 (secretBytes r 0)).toList = secretBytes r 0 :=
     Proofs.libsignal.Hooks2.vec32_toList_of_length_32' _ (secretBytes_0_length hwf)
@@ -329,8 +303,7 @@ theorem encodeDirFor_aliceInitPqParty {interp : ExternInterpretation} {P : PEPar
     (hagree : ModelAgree interp P) (hEq : ExternCryptoLawsHold interp)
     {r : ProtocolSetup} (hwf : ProtocolSetupWF r) (aA aB : Address) :
     encodeDirFor P aA aB (aliceInitPqParty interp r) =
-      [(addressFile, DY.Libsignal.Composed.Refinement.Cli.textBytes aA.text),
-       (identityKeyPairFile,
+      [(addressFile, DY.Libsignal.Composed.Refinement.Cli.textBytes aA.text), (identityKeyPairFile,
          CryptoVerification.RecordCodecs.IdentityKeyPairStructure.encode
            ⟨ecKey (pubBytes interp (secretBytes r 0)), secretBytes r 0⟩),
        (registrationIdFile, CryptoVerification.SignalSession.le32 r.regIdA),
@@ -341,8 +314,7 @@ theorem encodeDirFor_aliceInitPqParty {interp : ExternInterpretation} {P : PEPar
 theorem encodeDir_of_alicePqParty {interp : ExternInterpretation} {P : PEParams}
     (hagree : ModelAgree interp P) (hEq : ExternCryptoLawsHold interp)
     {r : ProtocolSetup} (hwf : ProtocolSetupWF r) {st : PqParty} (halice : AlicePqParty interp r st) :
-    encodeDir P st =
-      commonFiles interp r r.alice ++
+    encodeDir P st = commonFiles interp r r.alice ++
         match st.session with
         | some (x, g) => [(sessionPathOf r r.alice, encodeRecordUnderExtras (fun _ => x) g)]
         | none => [] := by
@@ -363,11 +335,9 @@ theorem encodeDir_aliceInitPqParty {interp : ExternInterpretation} {P : PEParams
     (hagree : ModelAgree interp P) (hEq : ExternCryptoLawsHold interp)
     {r : ProtocolSetup} (hwf : ProtocolSetupWF r) :
     encodeDir P (aliceInitPqParty interp r) = commonFiles interp r r.alice := by
-  simpa [aliceInitPqParty] using
-    encodeDir_of_alicePqParty hagree hEq hwf (alicePqParty_aliceInitPqParty interp r)
+  simpa [aliceInitPqParty] using encodeDir_of_alicePqParty hagree hEq hwf (alicePqParty_aliceInitPqParty interp r)
 
-theorem encodeVarintAux_length_le :
-    ∀ (fuel : Nat) (v : BitVec 64),
+theorem encodeVarintAux_length_le : ∀ (fuel : Nat) (v : BitVec 64),
       (CryptoVerification.LibsignalProtoCodec.encodeVarintAux fuel v).length ≤ fuel + 1
   | 0, _ => by simp [CryptoVerification.LibsignalProtoCodec.encodeVarintAux]
   | fuel + 1, v => by
@@ -382,14 +352,12 @@ theorem encodeVarint_length_le (v : BitVec 64) :
     (CryptoVerification.LibsignalProtoCodec.encodeVarint v).length ≤ 11 :=
   encodeVarintAux_length_le 10 v
 
-theorem encodeKey_length_le (tag : Nat)
-    (wt : CryptoVerification.LibsignalProtoCodec.WireType) :
+theorem encodeKey_length_le (tag : Nat) (wt : CryptoVerification.LibsignalProtoCodec.WireType) :
     (CryptoVerification.LibsignalProtoCodec.encodeKey tag wt).length ≤ 11 :=
   encodeVarint_length_le _
 
 theorem encodeBytesField_some_length_le (tag : Nat) (bs : HwBytes) :
-    (CryptoVerification.LibsignalProtoCodec.encodeBytesField tag (some bs)).length ≤
-      bs.length + 22 := by
+    (CryptoVerification.LibsignalProtoCodec.encodeBytesField tag (some bs)).length ≤ bs.length + 22 := by
   unfold CryptoVerification.LibsignalProtoCodec.encodeBytesField
   simp only [List.length_append]
   have h1 := encodeKey_length_le tag .lengthDelimited
@@ -485,8 +453,7 @@ theorem wfPqFor_aliceInitPqParty {interp : ExternInterpretation} {P : PEParams}
     (haA : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidCliAddress aA) :
     PqxdhPartyInSpecDomainFor P aA aB (aliceInitPqParty interp r) := by
   unfold PqxdhPartyInSpecDomainFor
-  refine ⟨(fun _ _ hs => nomatch hs), ?_,
-    by simp [aliceInitPqParty], by simp [aliceInitPqParty],
+  refine ⟨(fun _ _ hs => nomatch hs), ?_, by simp [aliceInitPqParty], by simp [aliceInitPqParty],
     by simp [aliceInitPqParty], by simp [aliceInitPqParty]⟩
   rw [encodeDirFor_aliceInitPqParty hagree hEq hwf aA aB]
   intro f hf
@@ -505,8 +472,7 @@ theorem wfPqFor_aliceInitPqParty {interp : ExternInterpretation} {P : PEParams}
     have hb2 := encodeBytes3_length_le 2 (secretBytes r 0)
     have hec : (ecKey (pubBytes interp (secretBytes r 0))).length = 33 := by
       simp [ecKey, hpub0]
-    have hlen_id :
-        (CryptoVerification.RecordCodecs.IdentityKeyPairStructure.encode
+    have hlen_id : (CryptoVerification.RecordCodecs.IdentityKeyPairStructure.encode
           ⟨ecKey (pubBytes interp (secretBytes r 0)), secretBytes r 0⟩).length ≤ 110 := by
       unfold CryptoVerification.RecordCodecs.IdentityKeyPairStructure.encode
       simp only [List.length_append]

@@ -185,11 +185,9 @@ anchor any logged completion event (`AliceDone`, `BobDone`) in `m.vis tr`. -/
 @[expose] def Move.LogsSessionCompletion (m : Move) (tr : ExecTrace) : Prop :=
   match m with
   | .aliceStart _ _ _ _ _ shown =>
-    1 ≤ shown ∧
-      ∀ i, eventIdx isAliceDone tr (m.next tr) = some i → ∃ v ∈ m.vis tr, v.anchor = some i
+    1 ≤ shown ∧ ∀ i, eventIdx isAliceDone tr (m.next tr) = some i → ∃ v ∈ m.vis tr, v.anchor = some i
   | .bobStart _ _ _ _ _ _ _ shown =>
-    1 ≤ shown ∧
-      ∀ i, eventIdx isBobDone tr (m.next tr) = some i → ∃ v ∈ m.vis tr, v.anchor = some i
+    1 ≤ shown ∧ ∀ i, eventIdx isBobDone tr (m.next tr) = some i → ∃ v ∈ m.vis tr, v.anchor = some i
   | _ => True
 
 @[expose] def MovesAnchored : List Move → ExecTrace → Prop
@@ -222,8 +220,7 @@ publishes (`tr.length + 2`). -/
   | _ => True
 
 /-- Every session-start move in `ms` names the peer provisioned in `r`. -/
-@[expose] def PeerFaithful (r : ProtocolSetup) (ms : List Move) : Prop :=
-  ∀ m ∈ ms, m.MatchesSetupPeer r
+@[expose] def PeerFaithful (r : ProtocolSetup) (ms : List Move) : Prop := ∀ m ∈ ms, m.MatchesSetupPeer r
 
 /-- Returns `(me, stateIdx, stores)` for moves calling `getLocalState me stateIdx`, where `stores`
 is `true` iff a successful execution stores a successor state. -/
@@ -238,8 +235,7 @@ is `true` iff a successful execution stores a successor state. -/
 /-- Linear session-state usage: once a move loads the state at index `k` and succeeds, no subsequent
 move loads `k`. -/
 @[expose] def StateFaithful (r : ProtocolSetup) (ms : List Move) : Prop :=
-  ∀ (i j : Nat) (mi mj : Move) (p : Participant) (k : Nat) (b : Bool), i < j →
-    ms[i]? = some mi → ms[j]? = some mj →
+  ∀ (i j : Nat) (mi mj : Move) (p : Participant) (k : Nat) (b : Bool), i < j → ms[i]? = some mi → ms[j]? = some mj →
     mi.stateLoad? = some (p, k, true) →
     (mi.act.run (runTraceMoves r (ms.take i))).1.isSome = true →
     mj.stateLoad? = some (p, k, b) → False

@@ -38,11 +38,11 @@ namespace LibsignalBinary.Proofs.Cli.StoresIdentity3
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved SepProp SepPersistent Entails Reaches ReachesAt
+open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved SepProp SepPersistent Entails Reaches ReachesAt
   regsOwn StackBelow emp emp_sepConj fdCredit fsEntries ptsTo ptsToU8 ptsToU64 ptsToUninit ptsTo_nil ptsTo_append
   ptsToUninit_add sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left sepConj_assoc sepConj_mono_left sepConj_mono_right)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
-open Carbon.Pure (readSlice writeSlice readSlice_length writeSlice_length readSlice_writeSlice_same readSlice_writeSlice_disjoint readSlice_append_left readSlice_append_right)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.Pure (readSlice writeSlice readSlice_length writeSlice_length readSlice_writeSlice_same readSlice_writeSlice_disjoint readSlice_append_left readSlice_append_right)
 open CryptoGames.LibsignalSession (IdentityKey)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (resultOkNeg2Word SignalProtocolErrorAnyOwn ResultNeg2Own ResultNeg2AnyErrOwn RustVecU8Own PublicKeyAt IdentityKeyAt ProtoSessionData)
@@ -97,7 +97,7 @@ theorem reaches_sep_apply {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {S
 
 theorem ws_len {s patch : List (BitVec 8)} {off n : Nat} (hs : s.length = n)
     (hb : off + patch.length ≤ n := by simp only [List.length_append, List.length_cons, List.length_nil,
-      Carbon.Pure.leBytes16_length, Carbon.Pure.leBytes32_length, Carbon.Pure.leBytes64_length, Carbon.Pure.leBytes128_length]; omega) :
+      AtomSep.Pure.leBytes16_length, AtomSep.Pure.leBytes32_length, AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes128_length]; omega) :
     (writeSlice s off patch).length = n := (writeSlice_length (hs ▸ hb)).trans hs
 
 theorem step_ws {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {P R : SepProp} (addr : BitVec 64) (len : Nat)
@@ -116,8 +116,8 @@ theorem cliAddressRef_open (block : BitVec 64 → Nat → SepProp) (addrPtr : Bi
           ptsTo namePtr dq nameBytes ∗ Hrest) ⊢ CliAddressRef block addrPtr dq nameBytes devId)⌝ ∗
       ptsTo (addrPtr + 8#64) dq (leBytes64 namePtr ++ leBytes64 (BitVec.ofNat 64 nameBytes.length)) ∗ ptsTo namePtr dq nameBytes ∗ Hrest := by
   change (⌜addrPtr.toNat + 32 ≤ 2 ^ 64⌝ ∗ RustVecU8Own block addrPtr dq nameBytes ∗ ptsToU8 (addrPtr + 24#64) dq devId) ⊢ _
-  unfold RustVecU8Own; apply pure_sepConj_elim_left; intro haddr; rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro cap
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bufPtr; rw [sepConj_assoc]; apply pure_sepConj_elim_left; rintro ⟨hhdr, hle, hc63, hne, hbuf⟩
+  unfold RustVecU8Own; apply pure_sepConj_elim_left; intro haddr; rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro cap
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro bufPtr; rw [sepConj_assoc]; apply pure_sepConj_elim_left; rintro ⟨hhdr, hle, hc63, hne, hbuf⟩
   let tail : SepProp := if cap = 0 then emp else if dq = .full then ptsToUninit (bufPtr + BitVec.ofNat 64 nameBytes.length) (cap - nameBytes.length) ∗ block bufPtr cap else emp
   let Hrest : SepProp := ptsToU64 addrPtr dq (BitVec.ofNat 64 cap) ∗ ptsToU8 (addrPtr + 24#64) dq devId ∗ tail
   have hclose : (ptsTo (addrPtr + 8#64) dq (leBytes64 bufPtr ++ leBytes64 (BitVec.ofNat 64 nameBytes.length)) ∗ ptsTo bufPtr dq nameBytes ∗ Hrest) ⊢ CliAddressRef block addrPtr dq nameBytes devId := by
@@ -170,7 +170,7 @@ theorem bfm_if_false {α : Type} (a b : α) : (if (BitfieldOp.BFM == BitfieldOp.
 
 theorem leBytes32_word32_exact {xs : List (BitVec 8)} (h : xs.length = 4) :
     leBytes32 (word32OfBytesLE xs 0) = xs := by
-  rw [Carbon.Pure.leBytes32_word32OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)]
+  rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)]
 
 theorem split_len4 {v : List (BitVec 8)} (hv : v.length = 4) : v = readSlice v 0 3 ++ [v.getD 3 0#8] := by
   rcases v with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩⟩ <;> simp_all [readSlice]
@@ -198,13 +198,13 @@ theorem writeSlice_zero_prefix {u patch : List (BitVec 8)} :
 theorem writeSlice_at_off (next : Nat) {pref u patch : List (BitVec 8)} {off : Nat}
     (ho : pref.length = off) (hn : off + patch.length = next) :
     writeSlice (pref ++ u.drop off) off patch = (pref ++ patch) ++ u.drop next := by
-  subst ho hn; rw [Carbon.Pure.writeSlice_append_right (Nat.le_refl _), Nat.sub_self,
+  subst ho hn; rw [AtomSep.Pure.writeSlice_append_right (Nat.le_refl _), Nat.sub_self,
     writeSlice_zero_prefix, List.drop_drop, List.append_assoc]
 
 theorem writeSlice_mid_exact {pref mid tail patch : List (BitVec 8)} {off : Nat}
     (ho : pref.length = off) (hm : mid.length = patch.length) :
     writeSlice (pref ++ (mid ++ tail)) off patch = (pref ++ patch) ++ tail := by
-  subst ho; rw [Carbon.Pure.writeSlice_append_right (Nat.le_refl _), Nat.sub_self,
+  subst ho; rw [AtomSep.Pure.writeSlice_append_right (Nat.le_refl _), Nat.sub_self,
     writeSlice_zero_prefix, ← hm, List.drop_append_length, List.append_assoc]
 
 theorem writeSlice_end_exact {pref rest patch : List (BitVec 8)} {off : Nat}
@@ -253,14 +253,14 @@ theorem reconstruct_pk32 {u32 pkBs : List (BitVec 8)} (hu : u32.length = 32) (hp
     rcases unpack_x26_bits (word32OfBytesLE (readSlice pkBs 0 4) 0) (word16OfBytesLE (readSlice pkBs 4 2) 0)
       ((readSlice pkBs 6 1).getD 0 0#8) with ⟨e0, e4, e6⟩
     refine ⟨by rw [e0, leBytes32_word32_exact l04],
-      by rw [e4, Carbon.Pure.leBytes16_word16OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)],
+      by rw [e4, AtomSep.Pure.leBytes16_word16OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)],
       by rw [e6]; rcases hr : readSlice pkBs 6 1 with _ | ⟨_, _ | _⟩ <;> simp_all⟩
   have hb31 : [(readSlice pkBs 31 1).getD 0 0#8] = readSlice pkBs 31 1 := by
     rcases hr : readSlice pkBs 31 1 with _ | ⟨_, _ | _⟩ <;> simp_all
   have hs3 : s3 = (readSlice pkBs 0 4 ++ readSlice pkBs 4 2 ++ readSlice pkBs 6 1) ++ u32.drop 7 := by
     have hs1 : s1 = readSlice pkBs 0 4 ++ u32.drop 4 := by dsimp only [s1]; rw [hx26.1, writeSlice_zero_prefix, l04]
     have hs2 : s2 = readSlice pkBs 0 4 ++ ((u32.drop 4).take 2 ++ (readSlice pkBs 6 1 ++ u32.drop 7)) := by
-      dsimp only [s2]; rw [hs1, hx26.2.2, Carbon.Pure.writeSlice_append_right (by omega), l04]
+      dsimp only [s2]; rw [hs1, hx26.2.2, AtomSep.Pure.writeSlice_append_right (by omega), l04]
       unfold writeSlice; simp [l61, List.drop_drop, List.append_assoc]
     dsimp only [s3]; rw [hs2, hx26.2.1, writeSlice_mid_exact l04 (by simp [hu, l42])]; simp [List.append_assoc]
   have hs6 : s6 = (readSlice pkBs 0 4 ++ readSlice pkBs 4 2 ++ readSlice pkBs 6 1 ++ readSlice pkBs 7 8 ++
@@ -313,11 +313,11 @@ theorem u48_copy_tail9 {u : List (BitVec 8)} {n : Nat} {w8 : BitVec 64} {b : Bit
       readSlice_writeSlice_disjoint (bs := writeSlice u (o1 + 8) [b]) (by simp [hl0, hwlen]; omega) (by omega)
     have hb : readSlice (writeSlice u (o1 + 8) [b]) (o1 + 8) 1 = [b] := readSlice_writeSlice_same (by simp [hu]; omega)
     rw [ha, hb]; rfl
-  dsimp only [u2]; rw [hr1, Carbon.Pure.word64OfBytesLE_leBytes64, hr2]; set v := writeSlice u1 o2 (leBytes64 w8)
+  dsimp only [u2]; rw [hr1, AtomSep.Pure.word64OfBytesLE_leBytes64, hr2]; set v := writeSlice u1 o2 (leBytes64 w8)
   have hlv : v.length = n := by dsimp only [v]; rw [writeSlice_length (by simp [hl1, hwlen]; omega)]; exact hl1
   have hv1 : readSlice v o2 8 = leBytes64 w8 := readSlice_writeSlice_same (by simp [hl1, hwlen]; omega)
   have hv2 : readSlice (writeSlice v (o2 + 8) [b]) (o2 + 8) 1 = [b] := readSlice_writeSlice_same (by simp [hlv]; omega)
-  refine ⟨?_, by rw [hv2]; rfl⟩; rw [readSlice_writeSlice_disjoint (bs := v) (by simp [hlv]; omega) (by omega), hv1, Carbon.Pure.word64OfBytesLE_leBytes64]
+  refine ⟨?_, by rw [hv2]; rfl⟩; rw [readSlice_writeSlice_disjoint (bs := v) (by simp [hlv]; omega) (by omega), hv1, AtomSep.Pure.word64OfBytesLE_leBytes64]
 
 theorem spill7_roundtrip {uSpill q16 : List (BitVec 8)} (off : Nat) (hsp : off + 7 ≤ uSpill.length) (hq : q16.length = 16) :
     let sp1 := writeSlice (writeSlice uSpill off (leBytes32 (word32OfBytesLE (readSlice q16 9 4) 0))) (off + 3)
@@ -330,7 +330,7 @@ theorem spill7_roundtrip {uSpill q16 : List (BitVec 8)} (off : Nat) (hsp : off +
   have hl1 : sp1.length = uSpill.length := (writeSlice_length (by change (off + 3) + 4 ≤ u0.length; omega)).trans hl0
   have h12 : leBytes32 (word32OfBytesLE (readSlice sp1 (off + 3) 4) 0) = readSlice q16 12 4 := by
     have hr : readSlice sp1 (off + 3) 4 = w12 := readSlice_writeSlice_same (by change (off + 3) + 4 ≤ u0.length; omega)
-    rw [hr]; dsimp only [w12]; rw [Carbon.Pure.word32OfBytesLE_leBytes32, leBytes32_word32_exact (readSlice_length (by omega))]
+    rw [hr]; dsimp only [w12]; rw [AtomSep.Pure.word32OfBytesLE_leBytes32, leBytes32_word32_exact (readSlice_length (by omega))]
   have h03 : readSlice (leBytes32 (word32OfBytesLE (readSlice sp1 off 4) 0)) 0 3 = readSlice q16 9 3 := by
     rw [leBytes32_word32_exact (readSlice_length (by omega))]
     have hs : readSlice (readSlice sp1 off 4) 0 3 = readSlice sp1 off 3 := by unfold readSlice; simp [List.take_take]
@@ -413,8 +413,8 @@ private theorem pack_trust_spe40 {uSret u48 uSpill bsTail : List (BitVec 8)} {w0
     have hb : [b32] = readSlice q16 8 1 := by
       dsimp only [b32]; rw [hq_sl 8 1]; rcases hr : readSlice q16 8 1 with _ | ⟨_, _ | _⟩ <;> simp_all
     refine ⟨?_, ?_⟩
-    · rw [hm_f, List.append_assoc, readSlice_append_left (by simp), Carbon.Pure.readSlice_zero_exact (by rfl),
-          Carbon.Pure.word64OfBytesLE_leBytes64, hx8]
+    · rw [hm_f, List.append_assoc, readSlice_append_left (by simp), AtomSep.Pure.readSlice_zero_exact (by rfl),
+          AtomSep.Pure.word64OfBytesLE_leBytes64, hx8]
     · rw [hm_f, List.append_assoc, readSlice_append_right (a := leBytes64 x8_24) (by simp),
           show 8 - (leBytes64 x8_24).length = 0 from rfl, readSlice_append_left (a := [b32]) (by simp)]; exact hb
   set p16 := (leBytes64 w0 ++ [BitVec.truncate 8 w23]) ++
@@ -425,7 +425,7 @@ private theorem pack_trust_spe40 {uSret u48 uSpill bsTail : List (BitVec 8)} {w0
       dsimp only [s2, s1]; rw [writeSlice_zero_prefix, show (leBytes64 w0).length = 8 from rfl, writeSlice_at_off 9 (by rfl) (by rfl)]
     have hs3 : s3 = ((leBytes64 w0 ++ [BitVec.truncate 8 w23]) ++ (uSret.drop 9).take 4) ++
         ((uSret.drop 13).take 2 ++ ([BitVec.truncate 8 (x26 >>> 48)] ++ uSret.drop 16)) := by
-      dsimp only [s3]; rw [hs2, Carbon.Pure.writeSlice_append_right (by simp),
+      dsimp only [s3]; rw [hs2, AtomSep.Pure.writeSlice_append_right (by simp),
         show 15 - (leBytes64 w0 ++ [BitVec.truncate 8 w23]).length = 6 from rfl]; unfold writeSlice
       have ht6 : (uSret.drop 9).take 6 = (uSret.drop 9).take 4 ++ (uSret.drop 13).take 2 := by
         simpa [List.take_take, List.drop_take, List.drop_drop] using (List.take_append_drop 4 ((uSret.drop 9).take 6)).symm
@@ -452,7 +452,7 @@ private theorem pack_trust_spe40 {uSret u48 uSpill bsTail : List (BitVec 8)} {w0
       have := unpack_lsr8_word (word64OfBytesLE (readSlice bsTail 0 8) 0)
       rw [leBytes64_word64_exact lb08] at this; simp only [List.append_assoc] at this ⊢; rw [this]
     simp only [← List.append_assoc] at hw08 ⊢; rw [hw08]
-  rcases (⟨_, (split_len4 (Carbon.Pure.leBytes32_length _)).trans (congrArg (· ++ _) hsp_rt.1)⟩ :
+  rcases (⟨_, (split_len4 (AtomSep.Pure.leBytes32_length _)).trans (congrArg (· ++ _) hsp_rt.1)⟩ :
       ∃ b44, leBytes32 (word32OfBytesLE (readSlice sp1 0 4) 0) = readSlice q16 9 3 ++ [b44]) with ⟨b44, hv4⟩
   have hs9 : s9 = (leBytes64 w0 ++ readSlice bsTail 0 8 ++ readSlice bsTail 8 8 ++ readSlice bsTail 16 8 ++
       readSlice q16 0 8 ++ readSlice q16 8 1 ++ readSlice q16 9 3) ++ ([b44] ++ uSret.drop 45) := by
@@ -584,7 +584,7 @@ private theorem identity_files_is_trusted_identity_poll_atom_ok {onExit : Proces
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
     {sessEnc : _} {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
-    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) (hintra : CliStoresIntraDeps onExit pl ctx m)
+    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut)
     (sretPtr futPtr selfPtr addrPtr namePtr keyPtr : BitVec 64) (dir : BitVec 8) (dqPeers dqAddr dqKey dqIdDir dqFs : Dfrac)
     (entries : FsPath → Option FsEntry) (chPeers : List (List (BitVec 8) × List (BitVec 8)))
     (nameBytes : List (BitVec 8)) (ik : IdentityKey) (physAvail slotsAvail : Nat) :
@@ -766,7 +766,7 @@ theorem poll_is_trusted_identity_ok {onExit : ProcessOutcome → Prop} {pl : Lin
     {m : MallocngIface onExit pl} {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
     {sessEnc : _} {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
-    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) (hintra : CliStoresIntraDeps onExit pl ctx m)
+    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut)
     (sretPtr futPtr selfPtr addrPtr keyPtr : BitVec 64) (dir : BitVec 8) (dqPeers dqAddr dqKey dqFs : Dfrac)
     (entries : FsPath → Option FsEntry) (chPeers : List (List (BitVec 8) × List (BitVec 8)))
     (nameBytes : List (BitVec 8)) (devId : BitVec 8) (ik : IdentityKey) (physAvail slotsAvail physNeed slotsNeed stackNeed : Nat)
@@ -786,7 +786,7 @@ theorem poll_is_trusted_identity_ok {onExit : ProcessOutcome → Prop} {pl : Lin
   · refine Entails.trans ?_ (sepConj_mono_left _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
       (pure_sepConj_intro_left ⟨hx8, hx0, hsret, hself, haddr, hnm_bnd, hiddir_bnd, hvread, by omega, by omega⟩ Entails.rfl)))))
     dsimp only [identitiesDirAtom]; sep_cancel
-  · intro pc'; rw [sepConj_assoc]; apply pure_sepConj_elim_left; intro hpc; rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro rb'
+  · intro pc'; rw [sepConj_assoc]; apply pure_sepConj_elim_left; intro hpc; rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro rb'
     rw [sepConj_assoc]; apply pure_sepConj_elim_left; intro hcs
     refine pure_sepConj_intro_left hpc (Entails.trans ?_ (sepExists_intro _ rb')); refine pure_sepConj_intro_left hcs ?_
     set pa' := physAvail - DIR_GET_PHYS; set sa' := slotsAvail - DIR_GET_SLOTS

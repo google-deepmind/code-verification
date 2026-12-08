@@ -30,8 +30,8 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-- Contract for `__aarch64_cas8_relax(expected : x0, desired : x1, ptr : x2)`:
     atomically compares 64-bit `[x2]` against `x0`, storing `x1` if equal, returning the
@@ -48,15 +48,7 @@ def aarch64Cas8RelaxSpec (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec
     ptsToU8 lseAddr dqLse lseFlag ∗
     ptsToU64 rb.x2 .full (if old0 == rb.x0 then rb.x1 else old0)
 
-theorem aarch64Cas8RelaxSpec_frameX16 (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (old0 : BitVec 64) :
-    (aarch64Cas8RelaxSpec lseAddr dqLse lseFlag old0).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem aarch64Cas8RelaxSpec_frameX30 (lseAddr : BitVec 64) (dqLse : Dfrac) (lseFlag : BitVec 8)
-    (old0 : BitVec 64) :
-    (aarch64Cas8RelaxSpec lseAddr dqLse lseFlag old0).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames aarch64Cas8RelaxSpec
 
 private theorem cas8_relax_llsc_loop (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (dqLse : Dfrac) (lseFlag : BitVec 8) (old0 expected : BitVec 64) :

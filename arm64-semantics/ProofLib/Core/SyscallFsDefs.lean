@@ -26,7 +26,7 @@ set_option autoImplicit false
 
 @[expose] public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64 Arm64.Process
 
@@ -187,7 +187,7 @@ def encodeIovecs (segs : List (BitVec 64 × List (BitVec 8))) : List (BitVec 8) 
   | cons p rest ih =>
     rcases p with ⟨base, bs⟩
     rw [encodeIovecs_cons, List.length_append, List.length_append,
-      Carbon.Pure.leBytes64_length, Carbon.Pure.leBytes64_length, ih, List.length_cons]
+      AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes64_length, ih, List.length_cons]
     omega
 
 /-- Concatenated payload bytes across all segments of an `iovec` list. -/
@@ -204,4 +204,4 @@ theorem concatIovecBytes_append (s1 s2 : List (BitVec 64 × List (BitVec 8))) :
     concatIovecBytes (s1 ++ s2) = concatIovecBytes s1 ++ concatIovecBytes s2 := by
   simp [concatIovecBytes, List.flatMap_append]
 
-end Carbon
+end AtomSep

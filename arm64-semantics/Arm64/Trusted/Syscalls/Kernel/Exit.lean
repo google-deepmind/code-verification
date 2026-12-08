@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Syscalls.Common
+public import Arm64.Trusted.Syscalls.Include.Uapi
 
 /-!
 # Linux Process Termination `exit` & `exit_group` Syscalls (`Arm64.Trusted.Syscalls.Kernel.Exit`)

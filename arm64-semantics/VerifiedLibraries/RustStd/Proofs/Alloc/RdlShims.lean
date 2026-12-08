@@ -31,7 +31,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng
 
 /-! ## 1. `__rdl_alloc` -/
@@ -72,15 +72,7 @@ def rdlAllocSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat →
     heap (physAvail - Mallocng.Pure.mallocPhysCost req)
       (slotsAvail - Mallocng.Pure.mallocSlotsCost req)
 
-theorem rdlAllocSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (physAvail slotsAvail stackNeed : Nat) :
-    (rdlAllocSpec heap block physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rdlAllocSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (physAvail slotsAvail stackNeed : Nat) :
-    (rdlAllocSpec heap block physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rdlAllocSpec
 
 theorem rdl_alloc_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (physAvail slotsAvail : Nat)
@@ -276,17 +268,7 @@ def rdlReallocGrowSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → N
     heap (physAvail - Mallocng.Pure.reallocPhysCost newReq + Mallocng.Pure.freePhysRefund oldReq)
       (slotsAvail - Mallocng.Pure.reallocSlotsCost newReq)
 
-theorem rdlReallocGrowSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (bs : List (BitVec 8))
-    (oldReq physAvail slotsAvail stackNeed : Nat) :
-    (rdlReallocGrowSpec heap block ptr bs oldReq physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rdlReallocGrowSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (bs : List (BitVec 8))
-    (oldReq physAvail slotsAvail stackNeed : Nat) :
-    (rdlReallocGrowSpec heap block ptr bs oldReq physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rdlReallocGrowSpec
 
 theorem rdl_realloc_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (m : MallocngIface onExit pl) (ptr : BitVec 64) (bs : List (BitVec 8))
@@ -352,13 +334,13 @@ theorem rdl_realloc_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     · sym_steps
       sym_stack_free
       have hx19_restore :
-          word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 rb.x20 ++ leBytes64 rb.x19) 0 16) 8 =
+          word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 rb.x20 ++ leBytes64 rb.x19) 0 16) 8 =
             rb.x19 := by
-        simp [Carbon.Pure.readSlice, List.take_of_length_le]
+        simp [AtomSep.Pure.readSlice, List.take_of_length_le]
       have hx20_restore :
-          word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 rb.x20 ++ leBytes64 rb.x19) 0 16) 0 =
+          word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 rb.x20 ++ leBytes64 rb.x19) 0 16) 0 =
             rb.x20 := by
-        simp [Carbon.Pure.readSlice, List.take_of_length_le]
+        simp [AtomSep.Pure.readSlice, List.take_of_length_le]
       rw [hx19_restore, hx20_restore]
       have hpre_exact :
           rb.x0 ≠ 0#64 ∧ bs.length ≤ oldReq ∧ oldReq ≤ rb.x3.toNat ∧
@@ -411,13 +393,7 @@ def outlinedFunction72Spec (pl : LinkPlacement) : AbiSpec where
       rb'.x17 = rb.x17 ∧
       rb'.x18 = rb.x18⌝
 
-theorem outlinedFunction72Spec_frameX16 (pl : LinkPlacement) :
-    (outlinedFunction72Spec pl).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem outlinedFunction72Spec_frameX30 (pl : LinkPlacement) :
-    (outlinedFunction72Spec pl).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames outlinedFunction72Spec
 
 theorem outlined_function_72_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) :
     AbiCallOk onExit (pl.atomAddr oUTLINED_FUNCTION_72Atom.id)

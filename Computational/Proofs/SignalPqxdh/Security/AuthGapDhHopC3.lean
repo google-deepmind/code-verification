@@ -589,6 +589,7 @@ theorem liftAuthFgHybrid_liftAuthBase_eq {S : Setup}
       pure ((r, c), st.rootRoCache)
     else
       liftM (evalRootKdfOrRo useRo P st.rootRoCache drKey.rootKey dhRatchet)
+  set { hst with base := { st with roCache := roCache', rootRoCache := rootRoCache' } }
   let (mkSeed, ck1_1) ←
     if isIdealSend && stage.idealCk then do
       let ms ← liftM sampleBytes32; let cn ← liftM sampleBytes32; pure (ms, cn)
@@ -710,7 +711,7 @@ theorem pqxdhAuthFgPreImpl_none_none_eq {S : Setup} (useDh1 : Bool) (targetIdx t
     evalRootKdfOrRo true P st.rootRoCache drKey.rootKey dhRatchet
   let (mkSeed, ck1_1) := (P.chainKdfSeed ck1_0, P.chainKdfNext ck1_0)
   let some (_pqrStA, spqrSalt?, pqRatchetMsg) := P.spqrInitSend drKey.pqrKey spqrCoins
-    | return (.noneResp, hst)
+    | return (.noneResp, { hst with base := { st with roCache := roCache', rootRoCache := rootRoCache' } })
   let deriveMessageKeys := P.deriveMsgKeys mkSeed spqrSalt?
   let ad := firstMsgAD uEntry.ikAPk bundle.ikB ephAPk pqRatchetMsg
   let aeadCt := P.aeadEnc deriveMessageKeys ad msgPlain
@@ -924,7 +925,7 @@ def SendHybridPost {S : Setup} (sid : SessionId S) (spkB : Bytes)
     (h h' : AuthHybridState S) : Prop :=
   h'.base.principals = h.base.principals ∧
   h'.base.spkBundles = h.base.spkBundles ∧
-  (h'.base = h.base ∨
+  ((h'.base.usedSendSessions = h.base.usedSendSessions ∧ h'.base.sessions = h.base.sessions) ∨
     (h.base.usedSendSessions.contains sid = false ∧
      h'.base.usedSendSessions = sid :: h.base.usedSendSessions ∧
      ∃ sessEntry : AuthInitiatorEntry S,
@@ -935,7 +936,7 @@ theorem fgPreAuthSendHybrid_satisfies (useDh1 : Bool) (targetIdx : ℕ) (optUsk 
     (bundle : PreKeyBundleInput) (m0 m1 : Bytes) (h : AuthHybridState S) :
     SatisfiesAt (SendHybridPost sid bundle.spkB h) h
       (fgPreAuthSendHybrid .g3 true useDh1 targetIdx optUsk S P sid u bundle m0 m1) := by
-  have h0 : SendHybridPost sid bundle.spkB h h := ⟨rfl, rfl, Or.inl rfl⟩
+  have h0 : SendHybridPost sid bundle.spkB h h := ⟨rfl, rfl, Or.inl ⟨rfl, rfl⟩⟩
   unfold fgPreAuthSendHybrid
   apply SatisfiesAt.get_bind; dsimp only
   apply SatisfiesAt.ite_return _ _ _ _ h0; intro _
@@ -962,10 +963,11 @@ theorem fgPreAuthSendHybrid_satisfies (useDh1 : Bool) (targetIdx : ℕ) (optUsk 
       apply SatisfiesAt.liftM_bind; rintro ⟨drKey, roCache'⟩
       simp only [AuthHybridStage.idealRk, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
       apply SatisfiesAt.liftM_bind; rintro ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
+      apply SatisfiesAt.set_bind_fg
       simp only [AuthHybridStage.idealCk, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
       rw [pure_bind]; dsimp only
       cases P.spqrInitSend drKey.pqrKey spqrCoins with
-      | none => exact SatisfiesAt.pure _ _ _ h0
+      | none => exact SatisfiesAt.pure _ _ _ ⟨rfl, rfl, Or.inl ⟨rfl, rfl⟩⟩
       | some spqr =>
         rcases spqr with ⟨_, spqrSalt?, pqRatchetMsg⟩; dsimp only
         simp only [AuthHybridStage.idealMsgKeys, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
@@ -980,7 +982,7 @@ theorem fgPreAuthSendHybrid_support (useDh1 : Bool) (targetIdx : ℕ) (optUsk : 
       (fgPreAuthSendHybrid .g3 true useDh1 targetIdx optUsk S P sid u bundle m0 m1)).run hst)) :
     x.2.base.principals = hst.base.principals ∧
     x.2.base.spkBundles = hst.base.spkBundles ∧
-    (x.2.base = hst.base ∨
+    ((x.2.base.usedSendSessions = hst.base.usedSendSessions ∧ x.2.base.sessions = hst.base.sessions) ∨
       (hst.base.usedSendSessions.contains sid = false ∧
        x.2.base.usedSendSessions = sid :: hst.base.usedSendSessions ∧
        ∃ sessEntry : AuthInitiatorEntry S,
@@ -1024,11 +1026,12 @@ theorem pqxdhAuthHybridKoskImpl_recvOPK_preserves {S : Setup} (P : Primitives)
         | some ss =>
           dsimp only
           apply SatisfiesAt.set_bind_fg
-          apply SatisfiesAt.liftM_bind; intro schedOut
-          cases schedOut with
+          apply SatisfiesAt.liftM_bind; rintro ⟨res?, roCache', rootRoCache'⟩; dsimp only
+          apply SatisfiesAt.set_bind_fg
+          cases res? with
           | none => exact SatisfiesAt.pure _ _ _ h0
           | some tup =>
-            rcases tup with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩; dsimp only
+            rcases tup with ⟨drKey, rk1, ck1_1, pt⟩; dsimp only
             cases findHonestPrincipal P h.base.principals msg.hdr.ikAPk with
             | none =>
               apply SatisfiesAt.set_bind_fg; exact SatisfiesAt.pure _ _ _ h0
@@ -1060,11 +1063,12 @@ theorem pqxdhAuthHybridKoskImpl_recvNoOPK_preserves {S : Setup} (P : Primitives)
       | some ss =>
         dsimp only
         apply SatisfiesAt.set_bind_fg
-        apply SatisfiesAt.liftM_bind; intro schedOut
-        cases schedOut with
+        apply SatisfiesAt.liftM_bind; rintro ⟨res?, roCache', rootRoCache'⟩; dsimp only
+        apply SatisfiesAt.set_bind_fg
+        cases res? with
         | none => exact SatisfiesAt.pure _ _ _ h0
         | some tup =>
-          rcases tup with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩; dsimp only
+          rcases tup with ⟨drKey, rk1, ck1_1, pt⟩; dsimp only
           cases findHonestPrincipal P h.base.principals msg.hdr.ikAPk with
           | none =>
             apply SatisfiesAt.set_bind_fg; exact SatisfiesAt.pure _ _ _ h0
@@ -1288,8 +1292,8 @@ theorem pqxdhAuthFgPreImpl_preserves_hasFired {S : Setup} (useDh1 : Bool)
       rw [hRunEq] at hx
       rcases fgPreAuthSendHybrid_support useDh1 targetIdx optUsk P
           (.sendOPK u i) u bundle m0 m1 hst x hx with
-        ⟨hP, hS, hBase | ⟨_, hSe, _⟩⟩
-      · exact unchanged (by rw [hBase]) (by rw [hBase]) (by rw [hBase])
+        ⟨hP, hS, ⟨hU, _⟩ | ⟨_, hSe, _⟩⟩
+      · exact unchanged hP hS hU
       · refine ⟨fun bIdx ⟨u₀, j₀, h1, h2⟩ => ⟨u₀, j₀, h1, by rw [hS]; exact h2⟩,
           fun uIdx h => by unfold hasFiredAuthPrin at h ⊢; rw [hP]; exact h,
           fun sIdx h => by unfold hasFiredAuthSess at h ⊢; rw [hSe]; simp [h]⟩
@@ -1312,8 +1316,8 @@ theorem pqxdhAuthFgPreImpl_preserves_hasFired {S : Setup} (useDh1 : Bool)
       rw [hRunEq] at hx
       rcases fgPreAuthSendHybrid_support useDh1 targetIdx optUsk P
           (.sendNoOPK u i) u bundle m0 m1 hst x hx with
-        ⟨hP, hS, hBase | ⟨_, hSe, _⟩⟩
-      · exact unchanged (by rw [hBase]) (by rw [hBase]) (by rw [hBase])
+        ⟨hP, hS, ⟨hU, _⟩ | ⟨_, hSe, _⟩⟩
+      · exact unchanged hP hS hU
       · refine ⟨fun bIdx ⟨u₀, j₀, h1, h2⟩ => ⟨u₀, j₀, h1, by rw [hS]; exact h2⟩,
           fun uIdx h => by unfold hasFiredAuthPrin at h ⊢; rw [hP]; exact h,
           fun sIdx h => by unfold hasFiredAuthSess at h ⊢; rw [hSe]; simp [h]⟩
@@ -1705,8 +1709,8 @@ theorem pqxdhAuthFgPreImpl_preserves_deadAuthDh3 {S : Setup} (P : Primitives)
         rw [hRunEq] at hx
         rcases fgPreAuthSendHybrid_support false sIdx (some uSk) P
             (.sendOPK u i) u bundle m0 m1 hst x hx with
-          ⟨_, hS, hBase | ⟨hNotUsed, hUsed, sessEntry, hSid, _, hSess⟩⟩
-        · exact hUnchanged x (by rw [hBase]) (by rw [hBase]) (by rw [hBase])
+          ⟨_, hS, ⟨hU, hSe⟩ | ⟨hNotUsed, hUsed, sessEntry, hSid, _, hSess⟩⟩
+        · exact hUnchanged x hS hU hSe
         · have hSlotF : (initSessionSlotIdx sessEntry.sid == sIdx) = false := by
             cases hSl : (initSessionSlotIdx sessEntry.sid == sIdx)
             · rfl
@@ -1736,8 +1740,8 @@ theorem pqxdhAuthFgPreImpl_preserves_deadAuthDh3 {S : Setup} (P : Primitives)
         rw [hRunEq] at hx
         rcases fgPreAuthSendHybrid_support false sIdx (some uSk) P
             (.sendNoOPK u i) u bundle m0 m1 hst x hx with
-          ⟨_, hS, hBase | ⟨hNotUsed, hUsed, sessEntry, hSid, _, hSess⟩⟩
-        · exact hUnchanged x (by rw [hBase]) (by rw [hBase]) (by rw [hBase])
+          ⟨_, hS, ⟨hU, hSe⟩ | ⟨hNotUsed, hUsed, sessEntry, hSid, _, hSess⟩⟩
+        · exact hUnchanged x hS hU hSe
         · have hSlotF : (initSessionSlotIdx sessEntry.sid == sIdx) = false := by
             cases hSl : (initSessionSlotIdx sessEntry.sid == sIdx)
             · rfl

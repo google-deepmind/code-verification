@@ -9,8 +9,10 @@ limitations under the License.
 
 module
 
--- proof-setup: allow-public-import (`ChArmKCOK`, `DrSendKCOK` in exported statements)
-public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindChArmKCOK
+-- proof-setup: allow-public-import (`ChArmKCOK` in exported statements)
+public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepKCOK
+-- proof-setup: allow-public-import (`DrSendKCOK` in exported statements)
+public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrSendKCOK
 -- proof-setup: allow-public-import (`finB`, `nextCandB`, `trArmBHon`, `postKemB` in exported statements)
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindTrArmClose
 -- proof-setup: allow-public-import (`finB` in exported statements)
@@ -18,6 +20,7 @@ public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindFinishSen
 -- proof-setup: allow-public-import (`drSendBds`, `sendArmHandleBudget` in exported statements)
 public import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSendArmClose
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrSendKCOKProof
+import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindV2Dr
 
 /-!
 # Closed challenge arm (`HaltedKindChArmClose`, #67 Ch, P3b-3)
@@ -50,10 +53,10 @@ open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindFinishSendKCOK (Fi
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindFinishSendKCOKProof (finB
   finishSend_kcok)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindPostKemKEOK (postKemB postKem_keok)
-open Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedKindTrAux (bFixK nextCandB)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindV2Tr (bFixK nextCandB)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindTrArmClose (trArmBHon
   trArm_bFixK_le trArm_candB_le trArm_nextCand17 trArm_hBraid17 trArm_hPt_x25519)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindChArmKCOK (chArmKCOK_of_drSend)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindV2Dr (chArmKCOK_of_drSend)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindSendArmClose (drSendBds candBound17
   postKemB17 bqBraidSend17 sendArmHandleBudget chArmKCOK_close_of_slots)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrSendKCOKProof (drSendKCOK_17_true)

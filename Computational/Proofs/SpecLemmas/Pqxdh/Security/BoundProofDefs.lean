@@ -460,10 +460,30 @@ theorem pqxdhAuthAdvantageBoundδ_mono_δ {S : Setup} {q_roRoot : ℕ}
   gcongr
   exact kemDecapsFailureTerm_mono h
 
+/-- Real-valued active KEM δ-correctness term matching `kemDecapsFailureTermActive`. -/
+@[expose] def kemDecapsFailureTermActiveReal (S : Setup) (q_on : Nat) (δ : ℝ) : ℝ :=
+  (activeSendCount S q_on : ℝ) * (activeSpkCount S q_on : ℝ) * δ
+
+theorem ofReal_kemDecapsFailureTermActiveReal (S : Setup) (q_on : Nat) {d : ℝ≥0∞} (hd : d ≠ ⊤) :
+    ENNReal.ofReal (kemDecapsFailureTermActiveReal S q_on d.toReal) =
+      kemDecapsFailureTermActive S q_on d := by
+  unfold kemDecapsFailureTermActiveReal kemDecapsFailureTermActive
+  have hcR : (activeSendCount S q_on : ℝ) * (activeSpkCount S q_on : ℝ) =
+      ((activeSendCount S q_on * activeSpkCount S q_on : ℕ) : ℝ) := by push_cast; rfl
+  have hcE : (activeSendCount S q_on : ℝ≥0∞) * (activeSpkCount S q_on : ℝ≥0∞) =
+      ((activeSendCount S q_on * activeSpkCount S q_on : ℕ) : ℝ≥0∞) := by push_cast; rfl
+  rw [hcR, hcE, ofReal_natCast_mul_toReal (activeSendCount S q_on * activeSpkCount S q_on) hd]
+
+theorem kemDecapsFailureTermActive_mono {S : Setup} {q_on : Nat} {δ₁ δ₂ : ℝ≥0∞} (h : δ₁ ≤ δ₂) :
+    kemDecapsFailureTermActive S q_on δ₁ ≤ kemDecapsFailureTermActive S q_on δ₂ := by
+  unfold kemDecapsFailureTermActive
+  gcongr
+
 /-- Real-valued activity-bounded δ-correctness `KeyInd` bound matching `pqxdhKeyIndAdvantageBoundActiveδ`. -/
 @[expose] noncomputable def pqxdhKeyIndAdvantageBoundActiveδReal (S : Setup) (q_on : Nat) (δ : ℝ)
     (epsSig epsKemShCr epsGapDh : ℝ) : ℝ :=
-  pqxdhKeyIndBoundActiveReal S q_on epsSig epsKemShCr epsGapDh + kemDecapsFailureTermReal S δ
+  pqxdhKeyIndBoundActiveReal S q_on epsSig epsKemShCr epsGapDh +
+    kemDecapsFailureTermActiveReal S q_on δ
 
 theorem ofReal_pqxdhKeyIndAdvantageBoundActiveδReal (S : Setup) (q_on : Nat) {d e1 e2 e3 : ℝ≥0∞}
     (hd : d ≠ ⊤) (he1 : e1 ≠ ⊤) (he2 : e2 ≠ ⊤) (he3 : e3 ≠ ⊤) :
@@ -472,11 +492,11 @@ theorem ofReal_pqxdhKeyIndAdvantageBoundActiveδReal (S : Setup) (q_on : Nat) {d
       pqxdhKeyIndAdvantageBoundActiveδ S q_on d e1 e2 e3 := by
   have h1 : 0 ≤ pqxdhKeyIndBoundActiveReal S q_on e1.toReal e2.toReal e3.toReal := by
     unfold pqxdhKeyIndBoundActiveReal; dsimp only; positivity
-  have h2 : 0 ≤ kemDecapsFailureTermReal S d.toReal := by
-    unfold kemDecapsFailureTermReal; positivity
+  have h2 : 0 ≤ kemDecapsFailureTermActiveReal S q_on d.toReal := by
+    unfold kemDecapsFailureTermActiveReal; positivity
   unfold pqxdhKeyIndAdvantageBoundActiveδReal pqxdhKeyIndAdvantageBoundActiveδ
   rw [ENNReal.ofReal_add h1 h2, ofReal_pqxdhKeyIndBoundActiveReal S q_on he1 he2 he3,
-    ofReal_kemDecapsFailureTermReal S hd]
+    ofReal_kemDecapsFailureTermActiveReal S q_on hd]
 
 theorem pqxdhKeyIndAdvantageBoundActiveδ_mono_δ {S : Setup} {q_on : Nat}
     {δ₁ δ₂ e1 e2 e3 : ℝ≥0∞} (h : δ₁ ≤ δ₂) :
@@ -484,12 +504,57 @@ theorem pqxdhKeyIndAdvantageBoundActiveδ_mono_δ {S : Setup} {q_on : Nat}
       pqxdhKeyIndAdvantageBoundActiveδ S q_on δ₂ e1 e2 e3 := by
   unfold pqxdhKeyIndAdvantageBoundActiveδ
   gcongr
-  exact kemDecapsFailureTerm_mono h
+  exact kemDecapsFailureTermActive_mono h
+
+/-- The active KEM decapsulation-failure term is at most the static capacity term. -/
+theorem kemDecapsFailureTermActive_le (S : Setup) (q_on : Nat) (δ : ℝ≥0∞) :
+    kemDecapsFailureTermActive S q_on δ ≤ kemDecapsFailureTerm S δ := by
+  unfold kemDecapsFailureTermActive kemDecapsFailureTerm
+    activeSendCount activeSpkCount
+  have hsend : ((min q_on S.N_send_tot : ℕ) : ℝ≥0∞) ≤ (S.N_send_tot : ℝ≥0∞) :=
+    Nat.cast_le.mpr (Nat.min_le_right _ _)
+  have hspk : ((min q_on S.N_spk_tot : ℕ) : ℝ≥0∞) ≤ (S.N_spk_tot : ℝ≥0∞) :=
+    Nat.cast_le.mpr (Nat.min_le_right _ _)
+  calc
+    ((min q_on S.N_send_tot : ℕ) : ℝ≥0∞) * ((min q_on S.N_spk_tot : ℕ) : ℝ≥0∞) * δ
+        ≤ 1 * (S.N_send_tot : ℝ≥0∞) * (S.N_spk_tot : ℝ≥0∞) * δ := by
+          rw [one_mul]
+          gcongr
+    _ ≤ 2 * (S.N_send_tot : ℝ≥0∞) * (S.N_spk_tot : ℝ≥0∞) * δ := by
+          gcongr
+          norm_num
+
+/-- The activity-bounded advantage bound is at most the static capacity bound. -/
+theorem _root_.SignalPqxdh.pqxdhKeyIndBoundActive_le
+    (S : Setup) (q_on : Nat)
+    (epsSig epsKemShCr epsGapDh : ℝ≥0∞) :
+    pqxdhKeyIndBoundActive S q_on epsSig epsKemShCr epsGapDh ≤
+      pqxdhKeyIndBound S epsSig epsKemShCr epsGapDh := by
+  unfold pqxdhKeyIndBoundActive pqxdhKeyIndBound
+    activeIdCount activeSpkCount activeOpkCount
+    activeSendCount activeSendOpkCount activeDhCount
+  dsimp only
+  have hid : min q_on S.N_id ≤ S.N_id := Nat.min_le_right _ _
+  have hspk : min q_on S.N_spk_tot ≤ S.N_spk_tot := Nat.min_le_right _ _
+  have hopk : min q_on S.N_opk_tot ≤ S.N_opk_tot := Nat.min_le_right _ _
+  have hsend : min q_on S.N_send_tot ≤ S.N_send_tot := Nat.min_le_right _ _
+  have hsopk : min q_on S.N_send_opk_tot ≤ S.N_send_opk_tot := Nat.min_le_right _ _
+  have hdh : min q_on S.N_dh ≤ S.N_dh := Nat.min_le_right _ _
+  have hec : min q_on S.N_dh * (min q_on S.N_dh - 1) +
+      min q_on S.N_send_tot * (min q_on S.N_send_tot - 1) ≤
+      S.N_dh * (S.N_dh - 1) + S.N_send_tot * (S.N_send_tot - 1) :=
+    Nat.add_le_add (Nat.mul_le_mul hdh (Nat.sub_le_sub_right hdh 1))
+      (Nat.mul_le_mul hsend (Nat.sub_le_sub_right hsend 1))
+  have hkem : min q_on S.N_spk_tot * (min q_on S.N_spk_tot - 1) ≤
+      S.N_spk_tot * (S.N_spk_tot - 1) :=
+    Nat.mul_le_mul hspk (Nat.sub_le_sub_right hspk 1)
+  gcongr
 
 theorem pqxdhKeyIndAdvantageBoundActiveδ_le
     (S : Setup) (q_on : Nat) (δ epsSig epsKemShCr epsGapDh : ℝ≥0∞) :
     pqxdhKeyIndAdvantageBoundActiveδ S q_on δ epsSig epsKemShCr epsGapDh ≤
       pqxdhKeyIndAdvantageBoundδ S δ epsSig epsKemShCr epsGapDh :=
-  add_le_add (pqxdhKeyIndBoundActive_le S q_on epsSig epsKemShCr epsGapDh) le_rfl
+  add_le_add (pqxdhKeyIndBoundActive_le S q_on epsSig epsKemShCr epsGapDh)
+    (kemDecapsFailureTermActive_le S q_on δ)
 
 end SignalPqxdh.Security

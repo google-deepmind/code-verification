@@ -30,9 +30,9 @@ public section
 
 set_option autoImplicit false
 
-namespace Carbon.Testing.FrictionUpgradesWave2
+namespace AtomSep.Testing.FrictionUpgradesWave2
 
-open Arm64 Arm64.Obj Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Obj Arm64.Process AtomSep AtomSep.ObjLink
 
 @[expose] def wordsToBytes (ws : List (BitVec 32)) : List (BitVec 8) :=
   ws.flatMap Arm64.leBytes32
@@ -541,4 +541,4 @@ error: `simp` made no progress
 example (x : BitVec 64) : Arm64.countLeadingZeros x = 0 := by
   simp
 
-end Carbon.Testing.FrictionUpgradesWave2
+end AtomSep.Testing.FrictionUpgradesWave2

@@ -14,6 +14,7 @@ public import VerifiedLibraries.Mallocng
 public import LibsignalBinary.Specifications.LibsignalSpqrV1.Proto -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsProstSpecs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsEncodedLen1 -- proof-setup: allow-public-import
@@ -42,20 +43,21 @@ namespace LibsignalBinary.Proofs.Protocol.SessionEncode3
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk CodeAtomLoaded
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit
   sepExists sepExists_intro sepExists_sepConj_left
   pure_sepConj_intro_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec)
 open CryptoVerification.LibsignalSpqrV1.Proto (encodeVarint)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.Placement (
-  ProtocolPlacementCore ProtocolCodecsCtx ProtocolSessionCtx
+  ProtocolPlacementCore ProtocolSessionCoreCtx
 )
+open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (ProtocolCodecsCoreNoTryFromCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
   vecNoneNicheWord RustVecU8Own ProtoMessageKeyData ProtoMessageKeyOwn
   ProtoMessageKeySliceOwn VecProtoMessageKeyOwn ProtoChainKeyData
@@ -132,17 +134,7 @@ open GeneratedLean.VDec.ProstEncodeChainDecomp (
     ProtoChainOwn block chainPtr dq ch ∗
     VecU8CapOwn vecPtr bufPtr cap (bs ++ encodeChainField tag ch)
 
-@[simp] theorem prostEncodeChainSpec_frameX16 (block : BitVec 64 → Nat → SepProp)
-    (tag : BitVec 32) (chainPtr vecPtr bufPtr : BitVec 64)
-    (dq : Dfrac) (ch : ProtoChainData) (cap : Nat) (bs : List (BitVec 8)) :
-    (prostEncodeChainSpec block tag chainPtr vecPtr bufPtr dq ch cap bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem prostEncodeChainSpec_frameX30 (block : BitVec 64 → Nat → SepProp)
-    (tag : BitVec 32) (chainPtr vecPtr bufPtr : BitVec 64)
-    (dq : Dfrac) (ch : ProtoChainData) (cap : Nat) (bs : List (BitVec 8)) :
-    (prostEncodeChainSpec block tag chainPtr vecPtr bufPtr dq ch cap bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames prostEncodeChainSpec
 
 theorem orr_tag_wire2_hw {x0 : BitVec 64} {tag : BitVec 32}
     (htag : x0.truncate 32 = tag) :
@@ -213,7 +205,7 @@ private theorem vecU8CapOwn_close_byte_u8 {vecPtr bufPtr : BitVec 64} {cap : Nat
      ptsToU64 (vecPtr + 8#64) .full bufPtr ∗
      ptsToU64 (vecPtr + 16#64) .full (BitVec.ofNat 64 bs.length + 1#64) ∗
      ptsTo bufPtr .full bs ∗
-     Carbon.ptsToU8 (bufPtr + BitVec.ofNat 64 bs.length) .full b ∗
+     AtomSep.ptsToU8 (bufPtr + BitVec.ofNat 64 bs.length) .full b ∗
      ptsToUninit (bufPtr + BitVec.ofNat 64 (bs.length + 1)) (cap - (bs.length + 1))) ⊢
     VecU8CapOwn vecPtr bufPtr cap (bs ++ [b]) :=
   vecU8CapOwn_close_byte bs b hv hle
@@ -299,13 +291,13 @@ local macro "ir_call_varint" val:term "," vecPtr:term "," bufPtr:term "," cap:te
       try simp only [List.length_append, List.length_singleton]
       omega⟩
     ir_pull_frame
-  intro _rv; ir_abi_simp; dsimp only [prostEncodeVarintCapSpec]))
+  intro _rvVarint; ir_abi_simp; dsimp only [prostEncodeVarintCapSpec]))
 
 private theorem drop_memcpy_post_pure {A B R : SepProp} {φ : Prop} :
     ((A ∗ B ∗ ⌜φ⌝) ∗ R) ⊢ A ∗ B ∗ R := by
   have h1 : (A ∗ B ∗ ⌜φ⌝) ⊢ A ∗ B ∗ emp :=
-    Carbon.sepConj_mono_right A (Carbon.sepConj_mono_right B (Carbon.pure_elim fun _ => Entails.rfl))
-  exact Entails.trans (Carbon.sepConj_mono_left R h1) (by sep_perm)
+    AtomSep.sepConj_mono_right A (AtomSep.sepConj_mono_right B (AtomSep.pure_elim fun _ => Entails.rfl))
+  exact Entails.trans (AtomSep.sepConj_mono_left R h1) (by sep_perm)
 
 /-- Step `memcpy(dst, src, len)` (callee `0`) inside `wpOps`. -/
 local macro "ir_call_memcpy" dq:term "," xs:term "," hpure:term : tactic => `(tactic| (
@@ -428,28 +420,29 @@ local macro "ir_bytes_field" bChk:term "," bCap:term "," bTag:term "," bCopy:ter
   · have hz : ($xs : List (BitVec 8)).length = 0 := (ofNat64_eq_zero_iff (by omega)).mp hz0
     have hnb : $curBs ++ encodeProto3Bytes $tagByte $xs = $curBs := by
       simp [encodeProto3Bytes, hz]
-    exact IRReaches.conseq (by rw [← hnb]; sep_rw [hrep]; sep_perm) ($hk _)
+    exact IRReaches.conseq (by rw [← hnb]; sep_rw [hrep]; sep_perm) $hk
   · have hnz : ($xs : List (BitVec 8)).length ≠ 0 := fun hz => by simp [hz] at hz0
     ir_bytes_body $bCap, $bTag, $bCopy, $block, $dq, $vecPtr, $bufPtr, $cap, $tagByte, $xs, $curBs, hnz, $hfitBs, $hv, $hc64, fCap, fBuf, hfLe, hf63, hfBnd
     have hnb : (($curBs ++ [$tagByte]) ++ encodeVarint (BitVec.ofNat 64 ($xs : List (BitVec 8)).length)) ++ $xs =
         $curBs ++ encodeProto3Bytes $tagByte $xs := by
       rw [encodeProto3Bytes, ite_eq_right (by simpa using hnz)]; simp [List.append_assoc]
-    exact IRReaches.conseq (by rw [hnb]; sep_rw [hrep]; sep_perm) ($hk _)))
+    exact IRReaches.conseq (by rw [hnb]; sep_rw [hrep]; sep_perm) $hk))
 
 /-! ## 3. `chain_key` Optional Submessage (`b8..b21`) & `MessageKey` Loop (`b26..b44, b24, b25`) -/
 
 private theorem prost_encode_chain_opt_ck (pl : LinkPlacement)
     (block : BitVec 64 → Nat → SepProp) (dq : Dfrac)
-    (chainPtr vecPtr bufPtr x0In : BitVec 64) (cap : Nat) (hv : VecCapFacts vecPtr bufPtr cap)
+    (chainPtr vecPtr bufPtr : BitVec 64) (cap : Nat) (hv : VecCapFacts vecPtr bufPtr cap)
     (optCk : Option ProtoChainKeyData) (curBs : List (BitVec 8)) (remBytes : Nat)
     (hfit : curBs.length + ((encodeOptChainKey optCk).length + remBytes) ≤ cap)
     (ab : VDec.IR.AllocaId → BitVec 64) (post : List VDec.IR.Val → SepProp) (Frame : SepProp)
-    (hk : ∀ x0Out : BitVec 64, IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab post 22
-      [.i64 chainPtr, .i64 x0Out, .i64 vecPtr]
+    (r0 : BitVec 64)
+    (hk : ∀ r0' : BitVec 64, IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab post 22
+      [.i64 chainPtr, .i64 r0', .i64 vecPtr]
       (OptProtoChainKeyOwn block (chainPtr + 72#64) dq optCk ∗
        VecU8CapOwn vecPtr bufPtr cap (curBs ++ encodeOptChainKey optCk) ∗ Frame)) :
     IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab post 8
-      [.i64 chainPtr, .i64 vecPtr, .i64 x0In]
+      [.i64 chainPtr, .i64 vecPtr, .i64 r0]
       (OptProtoChainKeyOwn block (chainPtr + 72#64) dq optCk ∗
        VecU8CapOwn vecPtr bufPtr cap curBs ∗ Frame) := by
   have hc63 := hv.2.2.1
@@ -548,8 +541,8 @@ private theorem prost_encode_chain_opt_ck (pl : LinkPlacement)
       rw [SessionEncode1.encodeVarint_length, encodeChainKey_length]; omega
     let bsHdr := curBs ++ [0x1a#8] ++ encodeVarint (BitVec.ofNat 64 (encodeChainKey ck).length)
     let bsIdx := bsHdr ++ encodeProto3U32 0x08#8 ck.index
-    suffices hk18 : ∀ x0Mid : BitVec 64, IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab post 18
-        [.i64 (BitVec.ofNat 64 ck.key.length), .i64 chainPtr, .i64 vecPtr, .i64 x0Mid]
+    suffices hk18 : ∀ r0' : BitVec 64, IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab post 18
+        [.i64 (BitVec.ofNat 64 ck.key.length), .i64 chainPtr, .i64 vecPtr, .i64 r0']
         (ptsToU64 (chainPtr + 72#64) dq (BitVec.ofNat 64 fCap) ∗
          ptsToU64 (chainPtr + 80#64) dq fBuf ∗
          ptsToU64 (chainPtr + 88#64) dq (BitVec.ofNat 64 ck.key.length) ∗
@@ -654,7 +647,7 @@ private theorem prost_encode_chain_opt_ck (pl : LinkPlacement)
                 simp [bsIdx, encodeProto3U32, hnz_idx, List.append_assoc]
               exact IRReaches.conseq (by rw [hbsIdx_eq]; sep_perm) (hk18 _)
     -- Tail `b18..b21`: encode `ck.key` bytes field
-    intro x0Mid
+    intro r0'
     have hfit_k0 : bsIdx.length + (encodeProto3Bytes 0x12#8 ck.key).length ≤ cap := by
       simp only [bsIdx, bsHdr, List.length_append, List.length_singleton,
         SessionEncode1.encodeVarint_length, encodeChainKey_length,
@@ -684,8 +677,8 @@ private theorem prost_encode_chain_mk_step (pl : LinkPlacement)
     (mk0 : ProtoMessageKeyData) (curBs : List (BitVec 8))
     (hfit : curBs.length + (encodeDelimited 0x22#8 (encodeMessageKey mk0)).length ≤ cap)
     (ab : VDec.IR.AllocaId → BitVec 64) (post : List VDec.IR.Val → SepProp) (Frame : SepProp)
-    (hk25 : ∀ x0Out : BitVec 64, IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab post 25
-      [.i64 curPtr, .i64 endPtr, .i64 x0Out, .i64 vecPtr,
+    (hk25 : ∀ r0' : BitVec 64, IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab post 25
+      [.i64 curPtr, .i64 endPtr, .i64 r0', .i64 vecPtr,
        .i64 0x22#64, .i64 0x08#64, .i64 0x12#64, .i64 0x1a#64]
       (ProtoMessageKeyOwn block curPtr dq mk0 ∗
        VecU8CapOwn vecPtr bufPtr cap (curBs ++ encodeDelimited 0x22#8 (encodeMessageKey mk0)) ∗
@@ -760,9 +753,9 @@ private theorem prost_encode_chain_mk_step (pl : LinkPlacement)
           SessionEncode1.encodeVarint_length, SessionEncode1.encodeProto3U32_length,
           SessionEncode1.encodeProto3Bytes_length]
         omega
-      suffices hk30 : ∀ x0m : BitVec 64, IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab post 30
+      suffices hk30 : ∀ r0' : BitVec 64, IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab post 30
           [.i64 curPtr, .i64 vecPtr, .i64 0x12#64, .i64 0x1a#64,
-           .i64 endPtr, .i64 0x22#64, .i64 x0m, .i64 0x08#64]
+           .i64 endPtr, .i64 0x22#64, .i64 r0', .i64 0x08#64]
           (RustVecU8Own block curPtr dq mk0.cipherKey ∗
            RustVecU8Own block (curPtr + 24#64) dq mk0.macKey ∗
            RustVecU8Own block (curPtr + 48#64) dq mk0.iv ∗
@@ -792,12 +785,12 @@ private theorem prost_encode_chain_mk_step (pl : LinkPlacement)
               simp [bs1, encodeProto3U32, hnz_i, List.append_assoc]
             exact IRReaches.conseq (by rw [this]; sep_perm) (hk30 _)
       -- 4 bytes fields: cipherKey (b30..33), macKey (b34..37), iv (b38..41), seed (b42..44, b24) -> b25
-      intro x0m
+      intro r0'
       let bs2 := bs1 ++ encodeProto3Bytes 0x12#8 mk0.cipherKey
       let bs3 := bs2 ++ encodeProto3Bytes 0x1a#8 mk0.macKey
       let bs4 := bs3 ++ encodeProto3Bytes 0x22#8 mk0.iv
-      suffices hk34 : ∀ x0m2 : BitVec 64, IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab post 34
-          [.i64 curPtr, .i64 vecPtr, .i64 0x1a#64, .i64 endPtr, .i64 0x22#64, .i64 x0m2, .i64 0x08#64, .i64 0x12#64]
+      suffices hk34 : ∀ r0' : BitVec 64, IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab post 34
+          [.i64 curPtr, .i64 vecPtr, .i64 0x1a#64, .i64 endPtr, .i64 0x22#64, .i64 r0', .i64 0x08#64, .i64 0x12#64]
           (RustVecU8Own block curPtr dq mk0.cipherKey ∗
            RustVecU8Own block (curPtr + 24#64) dq mk0.macKey ∗
            RustVecU8Own block (curPtr + 48#64) dq mk0.iv ∗
@@ -806,10 +799,10 @@ private theorem prost_encode_chain_mk_step (pl : LinkPlacement)
            ptsTo (curPtr + 100#64) dq mkPad ∗
            VecU8CapOwn vecPtr bufPtr cap bs2 ∗ Frame) by
         ir_bytes_field prostEncodeChain_ir_30, prostEncodeChain_ir_31, prostEncodeChain_ir_32, prostEncodeChain_ir_33,
-          block, dq, vecPtr, bufPtr, cap, curPtr, 0x12#8, mk0.cipherKey, bs1, (by omega), hv, hc64, hk34
-      intro x0m2
-      suffices hk38 : ∀ x0m3 : BitVec 64, IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab post 38
-          [.i64 curPtr, .i64 vecPtr, .i64 endPtr, .i64 0x22#64, .i64 x0m3, .i64 0x08#64, .i64 0x12#64, .i64 0x1a#64]
+          block, dq, vecPtr, bufPtr, cap, curPtr, 0x12#8, mk0.cipherKey, bs1, (by omega), hv, hc64, (hk34 _)
+      intro r0'
+      suffices hk38 : ∀ r0' : BitVec 64, IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab post 38
+          [.i64 curPtr, .i64 vecPtr, .i64 endPtr, .i64 0x22#64, .i64 r0', .i64 0x08#64, .i64 0x12#64, .i64 0x1a#64]
           (RustVecU8Own block curPtr dq mk0.cipherKey ∗
            RustVecU8Own block (curPtr + 24#64) dq mk0.macKey ∗
            RustVecU8Own block (curPtr + 48#64) dq mk0.iv ∗
@@ -820,10 +813,10 @@ private theorem prost_encode_chain_mk_step (pl : LinkPlacement)
         have hfit_mk : bs2.length + (encodeProto3Bytes 0x1a#8 mk0.macKey).length ≤ cap := by
           simp only [bs2, List.length_append]; omega
         ir_bytes_field prostEncodeChain_ir_34, prostEncodeChain_ir_35, prostEncodeChain_ir_36, prostEncodeChain_ir_37,
-          block, dq, vecPtr, bufPtr, cap, (curPtr + 24#64), 0x1a#8, mk0.macKey, bs2, hfit_mk, hv, hc64, hk38
-      intro x0m3
-      suffices hk42 : ∀ x0m4 : BitVec 64, IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab post 42
-          [.i64 curPtr, .i64 endPtr, .i64 vecPtr, .i64 x0m4, .i64 0x22#64, .i64 0x08#64, .i64 0x12#64, .i64 0x1a#64]
+          block, dq, vecPtr, bufPtr, cap, (curPtr + 24#64), 0x1a#8, mk0.macKey, bs2, hfit_mk, hv, hc64, (hk38 _)
+      intro r0'
+      suffices hk42 : ∀ r0' : BitVec 64, IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab post 42
+          [.i64 curPtr, .i64 endPtr, .i64 vecPtr, .i64 r0', .i64 0x22#64, .i64 0x08#64, .i64 0x12#64, .i64 0x1a#64]
           (RustVecU8Own block curPtr dq mk0.cipherKey ∗
            RustVecU8Own block (curPtr + 24#64) dq mk0.macKey ∗
            RustVecU8Own block (curPtr + 48#64) dq mk0.iv ∗
@@ -834,8 +827,8 @@ private theorem prost_encode_chain_mk_step (pl : LinkPlacement)
         have hfit_iv : bs3.length + (encodeProto3Bytes 0x22#8 mk0.iv).length ≤ cap := by
           simp only [bs3, bs2, List.length_append]; omega
         ir_bytes_field prostEncodeChain_ir_38, prostEncodeChain_ir_39, prostEncodeChain_ir_40, prostEncodeChain_ir_41,
-          block, dq, vecPtr, bufPtr, cap, (curPtr + 48#64), 0x22#8, mk0.iv, bs3, hfit_iv, hv, hc64, hk42
-      intro x0m4
+          block, dq, vecPtr, bufPtr, cap, (curPtr + 48#64), 0x22#8, mk0.iv, bs3, hfit_iv, hv, hc64, (hk42 _)
+      intro r0'
       have hbs4_len : bs4.length + (encodeProto3Bytes 0x2a#8 mk0.seed).length ≤ cap := by
         simp only [bs4, bs3, bs2, List.length_append]; omega
       have hout : bs4 ++ encodeProto3Bytes 0x2a#8 mk0.seed =
@@ -879,7 +872,7 @@ private theorem prost_encode_chain_mk_loop (pl : LinkPlacement)
       104 * (mk0 :: mks).length < 2 ^ 64 →
       curPtr.toNat + 104 * (mk0 :: mks).length ≤ 2 ^ 64 →
       curBs.length + (encodeMessageKeyList (mk0 :: mks)).length ≤ cap →
-      (∀ x0Out : BitVec 64, IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab post 59 [.i64 x0Out]
+      (∀ r0' : BitVec 64, IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab post 59 [.i64 r0']
         (ProtoMessageKeySliceOwn block curPtr dq (mk0 :: mks) ∗
          VecU8CapOwn vecPtr bufPtr cap (curBs ++ encodeMessageKeyList (mk0 :: mks)) ∗ Frame)) →
       IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab post 26
@@ -896,7 +889,7 @@ private theorem prost_encode_chain_mk_loop (pl : LinkPlacement)
     refine IRReaches.conseq (by dsimp only [ProtoMessageKeySliceOwn]; sep_perm) <|
       prost_encode_chain_mk_step pl block dq vecPtr bufPtr curPtr
         (curPtr + BitVec.ofNat 64 (104 * [mk0].length)) cap hv mk0 curBs hfit0 ab post
-        (emp ∗ Frame) (fun x0Out => ?_)
+        (emp ∗ Frame) (fun r0' => ?_)
     ir_blk prostEncodeChain_ir_25; ir_branch_bv hdone
     · refine IRReaches.conseq (by
         dsimp only [ProtoMessageKeySliceOwn, encodeMessageKeyList]; rw [List.append_nil]; sep_perm) (hk _)
@@ -910,7 +903,7 @@ private theorem prost_encode_chain_mk_loop (pl : LinkPlacement)
     refine IRReaches.conseq (by dsimp only [ProtoMessageKeySliceOwn]; sep_perm) <|
       prost_encode_chain_mk_step pl block dq vecPtr bufPtr curPtr
         (curPtr + BitVec.ofNat 64 (104 * (mk0 :: mk1 :: rest).length)) cap hv mk0 curBs hfit0 ab post
-        (ProtoMessageKeySliceOwn block (curPtr + 104#64) dq (mk1 :: rest) ∗ Frame) (fun x0Out => ?_)
+        (ProtoMessageKeySliceOwn block (curPtr + 104#64) dq (mk1 :: rest) ∗ Frame) (fun r0' => ?_)
     ir_blk prostEncodeChain_ir_25; ir_branch_bv hdone
     · exfalso
       have hne := step_ptr_104_ne_end (curPtr := curPtr) (restLen := (mk1 :: rest).length)
@@ -932,8 +925,8 @@ private theorem prost_encode_chain_mk_loop (pl : LinkPlacement)
           (step_ptr_104_bnd (curPtr := curPtr) (restLen := (mk1 :: rest).length)
             (by simp) (by simp at hbnd ⊢; omega))
           hfit_next
-          (fun x0End => IRReaches.conseq (by
-            rw [hcat]; dsimp only [ProtoMessageKeySliceOwn]; sep_perm) (hk x0End))
+          (fun r0' => IRReaches.conseq (by
+            rw [hcat]; dsimp only [ProtoMessageKeySliceOwn]; sep_perm) (hk r0'))
 
 /-! ## 4. Main `LowIR` Proof & Top-Level `P034` Contracts -/
 
@@ -1009,9 +1002,9 @@ private theorem prost_encode_chain_ir_ok (pl : LinkPlacement)
          (encodeProto3Bytes 0x12#8 ch.senderRatchetKeyPrivate).length +
          ((encodeOptChainKey ch.chainKey).length + (encodeMessageKeyList ch.messageKeys).length)) ≤ cap := by
       dsimp only [encodeChainRaw] at hfit_raw; simp only [List.length_append] at hfit_raw; omega
-    suffices hk4 : ∀ x0m : BitVec 64, IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab
+    suffices hk4 : ∀ r0' : BitVec 64, IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab
         (fun rv => VDec.Lift.abiCallPost (prostEncodeChainSpec block tag chainPtr vecPtr bufPtr dq ch cap bs)
-          [.i64 a0, .i64 chainPtr, .i64 vecPtr] 1 rv) 4 [.i64 chainPtr, .i64 vecPtr, .i64 x0m]
+          [.i64 a0, .i64 chainPtr, .i64 vecPtr] 1 rv) 4 [.i64 chainPtr, .i64 vecPtr, .i64 r0']
         (RustVecU8Own block chainPtr dq ch.senderRatchetKey ∗
          RustVecU8Own block (chainPtr + 24#64) dq ch.senderRatchetKeyPrivate ∗
          VecProtoMessageKeyOwn block (chainPtr + 48#64) dq ch.messageKeys ∗
@@ -1029,10 +1022,10 @@ private theorem prost_encode_chain_ir_ok (pl : LinkPlacement)
             ch.senderRatchetKey = bs1 := by simp [bs1, encodeProto3Bytes, hnz, List.append_assoc]
         exact IRReaches.conseq (by rw [hbs1]; sep_rw [hrepSrk]; sep_perm) (hk4 _)
     -- `b4..b7`: `senderRatchetKeyPrivate`
-    intro x0m
-    suffices hk8 : ∀ x0m2 : BitVec 64, IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab
+    intro r0'
+    suffices hk8 : ∀ r0' : BitVec 64, IRReaches prostEncodeChainIR (prostEncodeChainCallees pl) ab
         (fun rv => VDec.Lift.abiCallPost (prostEncodeChainSpec block tag chainPtr vecPtr bufPtr dq ch cap bs)
-          [.i64 a0, .i64 chainPtr, .i64 vecPtr] 1 rv) 8 [.i64 chainPtr, .i64 vecPtr, .i64 x0m2]
+          [.i64 a0, .i64 chainPtr, .i64 vecPtr] 1 rv) 8 [.i64 chainPtr, .i64 vecPtr, .i64 r0']
         (OptProtoChainKeyOwn block (chainPtr + 72#64) dq ch.chainKey ∗
          VecU8CapOwn vecPtr bufPtr cap bs2 ∗
          (RustVecU8Own block chainPtr dq ch.senderRatchetKey ∗
@@ -1042,14 +1035,14 @@ private theorem prost_encode_chain_ir_ok (pl : LinkPlacement)
         simp only [bs1, List.length_append]; omega
       ir_bytes_field prostEncodeChain_ir_4, prostEncodeChain_ir_5, prostEncodeChain_ir_6, prostEncodeChain_ir_7,
         block, dq, vecPtr, bufPtr, cap,
-        (chainPtr + 24#64), 0x12#8, ch.senderRatchetKeyPrivate, bs1, hfit_srkp, hv, hc64, hk8
+        (chainPtr + 24#64), 0x12#8, ch.senderRatchetKeyPrivate, bs1, hfit_srkp, hv, hc64, (hk8 _)
     -- `b8..b21`: `chainKey` optional submessage
-    intro x0m2
+    intro r0'
     have hfit_ck : bs2.length + ((encodeOptChainKey ch.chainKey).length +
         (encodeMessageKeyList ch.messageKeys).length) ≤ cap := by
       simp only [bs2, bs1, List.length_append]; omega
-    refine prost_encode_chain_opt_ck pl block dq chainPtr vecPtr bufPtr x0m2 cap hv ch.chainKey bs2
-      (encodeMessageKeyList ch.messageKeys).length hfit_ck ab _ _ (fun x0m3 => ?_)
+    refine prost_encode_chain_opt_ck pl block dq chainPtr vecPtr bufPtr cap hv ch.chainKey bs2
+      (encodeMessageKeyList ch.messageKeys).length hfit_ck ab _ _ r0' (fun r0' => ?_)
     let bs3 := bs2 ++ encodeOptChainKey ch.chainKey
     have hout_all : bs3 ++ encodeMessageKeyList ch.messageKeys = bs ++ encodeChainField tag ch := by
       simp [bs3, bs2, bs1, bs0, keyVal, encodeChainField, encodeChainRaw, List.append_assoc]
@@ -1155,7 +1148,7 @@ private theorem prost_encode_chain_ir_ok (pl : LinkPlacement)
              RustVecU8Own block chainPtr dq ch.senderRatchetKey ∗
              RustVecU8Own block (chainPtr + 24#64) dq ch.senderRatchetKeyPrivate ∗
              OptProtoChainKeyOwn block (chainPtr + 72#64) dq ch.chainKey)
-            (by simp at hmkBnd ⊢; omega) (by simp at hmkBnd ⊢; omega) hfit_mks (fun x0End => ?_)
+            (by simp at hmkBnd ⊢; omega) (by simp at hmkBnd ⊢; omega) hfit_mks (fun r0' => ?_)
         ir_blk prostEncodeChain_ir_59
         ir_abi_simp; dsimp only [prostEncodeChainSpec]
         rw [hout_all]; sep_rw [hpackCh]; sep_perm
@@ -1188,16 +1181,16 @@ theorem prost_encode_chain_ctx_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     (chainPtr vecPtr bufPtr : BitVec 64) (dq : Dfrac)
     (ch : ProtoChainData) (cap : Nat) (bs : List (BitVec 8))
     (hpl : ProtocolPlacementCore pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hext : ProtocolProstPrimitives onExit pl ctx m) :
     AbiCallOk onExit (pl.atomAddr prostEncodeChainAtom.id) ctx
       (prostEncodeChainSpec block tag chainPtr vecPtr bufPtr dq ch cap bs) :=
   prost_encode_chain_atom_ok m block tag chainPtr vecPtr bufPtr dq ch cap bs hpl
-    (Entails.trans hcodecs (by unfold ProtocolCodecsCtx; sep_cancel))
-    (Entails.trans hsess (by unfold ProtocolSessionCtx; sep_cancel))
-    (Entails.trans hsess (by unfold ProtocolSessionCtx; sep_cancel))
+    (Entails.trans hcodecs (by unfold ProtocolCodecsCoreNoTryFromCtx; sep_cancel))
+    (Entails.trans hsess (by unfold ProtocolSessionCoreCtx; sep_cancel))
+    (Entails.trans hsess (by unfold ProtocolSessionCoreCtx; sep_cancel))
     hrt hext
 
 theorem prost_encode_chain_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -1207,8 +1200,8 @@ theorem prost_encode_chain_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     (chainPtr vecPtr bufPtr : BitVec 64) (dq : Dfrac)
     (ch : ProtoChainData) (cap : Nat) (bs : List (BitVec 8))
     (hpl : ProtocolPlacementCore pl)
-    (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
-    (hsess : ctx ⊢ ProtocolSessionCtx pl)
+    (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
+    (hsess : ctx ⊢ ProtocolSessionCoreCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hext : ProtocolProstPrimitives onExit pl ctx m) :
     AbiCallOk onExit (pl.symAddr sym) ctx

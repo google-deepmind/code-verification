@@ -39,8 +39,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-- `48`-byte serialized `struct tls_module` for `main_tls` (`next = 0`, `image = tdataVaddr`,
     `len = 0x30`, `size = 0x50`, `align = 8`, `offset = 0x10`). -/
@@ -62,13 +62,13 @@ theorem mainTlsModuleBytes_def (tdataVaddr : BitVec 64) :
 /-- `200`-byte `struct __pthread` slice `[td, td + 0xc8)` produced by `__copy_tls(mem)` from
     zeroed `builtin_tls` (`td->dtv = mem + 0x130#64` stored at `+0xc0`, all other bytes `0#8`). -/
 def copyTlsRustTdBs (mem : BitVec 64) : List (BitVec 8) :=
-  Carbon.Pure.writeSlice (List.replicate 200 0#8) 192 (leBytes64 (Pure.copyTlsDtv1 mem))
+  AtomSep.Pure.writeSlice (List.replicate 200 0#8) 192 (leBytes64 (Pure.copyTlsDtv1 mem))
 
 @[simp] theorem copyTlsRustTdBs_length (mem : BitVec 64) :
     (copyTlsRustTdBs mem).length = Pure.pthreadPrefixBytes := by
   unfold copyTlsRustTdBs Pure.pthreadPrefixBytes
-  rw [Carbon.Pure.writeSlice_length
-    (by rw [List.length_replicate, Carbon.Pure.leBytes64_length]; decide)]
+  rw [AtomSep.Pure.writeSlice_length
+    (by rw [List.length_replicate, AtomSep.Pure.leBytes64_length]; decide)]
   exact List.length_replicate
 
 /-- AAPCS64 contract for `__copy_tls(mem)` (`stackNeed := 80`) on zeroed `builtin_tls` (`336` B)
@@ -83,9 +83,9 @@ def copyTlsRustTdBs (mem : BitVec 64) : List (BitVec 8) :=
       tdataVaddr.toNat + 48 ≤ 2 ^ 64 ∧
       tdataBytes.length = 48 ∧
       libcBs.length = libcAtom.size ∧
-      Carbon.Pure.readSlice libcBs 0x10 16 = leBytes64 mainTlsAddr ++ leBytes64 0x140#64 ∧
-      Carbon.Pure.readSlice libcBs 0x20 8 = leBytes64 8#64 ∧
-      Carbon.Pure.readSlice libcBs 0x28 8 = leBytes64 1#64⌝ ∗
+      AtomSep.Pure.readSlice libcBs 0x10 16 = leBytes64 mainTlsAddr ++ leBytes64 0x140#64 ∧
+      AtomSep.Pure.readSlice libcBs 0x20 8 = leBytes64 8#64 ∧
+      AtomSep.Pure.readSlice libcBs 0x28 8 = leBytes64 1#64⌝ ∗
     ptsTo rb.x0 .full (List.replicate Pure.builtinTlsBytes 0#8) ∗
     ptsTo mainTlsAddr mainTlsDq (mainTlsModuleBytes tdataVaddr) ∗
     ptsTo tdataVaddr tdataDq tdataBytes ∗
@@ -104,15 +104,7 @@ def copyTlsRustTdBs (mem : BitVec 64) : List (BitVec 8) :=
     ptsTo tdataVaddr tdataDq tdataBytes ∗
     ptsTo (pl.symAddr "__libc") libcDq libcBs
 
-theorem copyTlsRustSpec_frameX16 (pl : LinkPlacement) (mainTlsAddr tdataVaddr : BitVec 64)
-    (mainTlsDq tdataDq libcDq : Dfrac) (tdataBytes libcBs : List (BitVec 8)) :
-    (copyTlsRustSpec pl mainTlsAddr tdataVaddr mainTlsDq tdataDq libcDq tdataBytes libcBs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem copyTlsRustSpec_frameX30 (pl : LinkPlacement) (mainTlsAddr tdataVaddr : BitVec 64)
-    (mainTlsDq tdataDq libcDq : Dfrac) (tdataBytes libcBs : List (BitVec 8)) :
-    (copyTlsRustSpec pl mainTlsAddr tdataVaddr mainTlsDq tdataDq libcDq tdataBytes libcBs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames copyTlsRustSpec
 
 private theorem ofNat64_add (a b : Nat) :
     BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) :=
@@ -206,32 +198,32 @@ private theorem drop_append_exact {xs ys : List (BitVec 8)} {n : Nat} (h : xs.le
   rw [List.drop_append_of_le_length (by omega), ← h, List.drop_length, List.nil_append]
 
 private theorem readSlice_mainTls_0 (tdataVaddr : BitVec 64) :
-    Carbon.Pure.readSlice (mainTlsModuleBytes tdataVaddr) 0 8 = leBytes64 0#64 := by
-  unfold mainTlsModuleBytes Carbon.Pure.readSlice
+    AtomSep.Pure.readSlice (mainTlsModuleBytes tdataVaddr) 0 8 = leBytes64 0#64 := by
+  unfold mainTlsModuleBytes AtomSep.Pure.readSlice
   simp only [List.append_assoc, List.drop_zero]
-  exact take_append_exact (Carbon.Pure.leBytes64_length 0#64)
+  exact take_append_exact (AtomSep.Pure.leBytes64_length 0#64)
 
 private theorem readSlice_mainTls_8 (tdataVaddr : BitVec 64) :
-    Carbon.Pure.readSlice (mainTlsModuleBytes tdataVaddr) 8 16 =
+    AtomSep.Pure.readSlice (mainTlsModuleBytes tdataVaddr) 8 16 =
       leBytes64 tdataVaddr ++ leBytes64 0x30#64 := by
-  unfold mainTlsModuleBytes Carbon.Pure.readSlice
+  unfold mainTlsModuleBytes AtomSep.Pure.readSlice
   simp only [List.append_assoc]
-  rw [drop_append_exact (Carbon.Pure.leBytes64_length 0#64), ← List.append_assoc]
+  rw [drop_append_exact (AtomSep.Pure.leBytes64_length 0#64), ← List.append_assoc]
   exact take_append_exact
-    (by rw [List.length_append, Carbon.Pure.leBytes64_length, Carbon.Pure.leBytes64_length])
+    (by rw [List.length_append, AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes64_length])
 
 private theorem readSlice_mainTls_40 (tdataVaddr : BitVec 64) :
-    Carbon.Pure.readSlice (mainTlsModuleBytes tdataVaddr) 0x28 8 = leBytes64 0x10#64 := by
-  unfold mainTlsModuleBytes Carbon.Pure.readSlice
-  rw [drop_append_exact (by simp [Carbon.Pure.leBytes64_length] :
+    AtomSep.Pure.readSlice (mainTlsModuleBytes tdataVaddr) 0x28 8 = leBytes64 0x10#64 := by
+  unfold mainTlsModuleBytes AtomSep.Pure.readSlice
+  rw [drop_append_exact (by simp [AtomSep.Pure.leBytes64_length] :
     (leBytes64 0#64 ++ leBytes64 tdataVaddr ++ leBytes64 0x30#64 ++
       leBytes64 0x50#64 ++ leBytes64 8#64).length = 40)]
-  exact List.take_of_length_le (by rw [Carbon.Pure.leBytes64_length]; decide)
+  exact List.take_of_length_le (by rw [AtomSep.Pure.leBytes64_length]; decide)
 
 private theorem readSlice16_leBytes64_pair (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice
-  exact List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice
+  exact List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])
 
 private theorem x22_eq_copyTlsTd8 {c : BitVec 64} (hc : c = -0xc8#64) (mem : BitVec 64) :
     mem + (7#64 &&& (c - mem)) = Pure.copyTlsTd8 mem := by
@@ -274,7 +266,7 @@ private theorem copy_tls_rust_epilogue_at_0x78 (onExit : ProcessOutcome → Prop
     (htdBs_len : tdBs.length = 200)
     (htdata_len : tdataBytes.length = 48)
     (hlibc_len : libcBs.length = libcAtom.size)
-    (hlibc40 : Carbon.Pure.readSlice libcBs 0x28 8 = leBytes64 1#64)
+    (hlibc40 : AtomSep.Pure.readSlice libcBs 0x28 8 = leBytes64 1#64)
     (htp_def : td + 0xc8#64 = tp)
     (hdtv_def : rb.x0 + 0x130#64 = dtv)
     (htd_bound : td.toNat + Pure.pthreadPrefixBytes ≤ 2 ^ 64)
@@ -301,7 +293,7 @@ private theorem copy_tls_rust_epilogue_at_0x78 (onExit : ProcessOutcome → Prop
             td.toNat + Pure.pthreadPrefixBytes ≤ 2 ^ 64 ∧
             tp = td + 0xc8#64 ∧
             tp.toNat % 8 = 0⌝ ∗
-          ptsTo td .full (Carbon.Pure.writeSlice tdBs 192 (leBytes64 dtv)) ∗
+          ptsTo td .full (AtomSep.Pure.writeSlice tdBs 192 (leBytes64 dtv)) ∗
           ptsTo (tp + 0x10#64) .full (tdataBytes ++ List.replicate 32 0#8) ∗
           ptsTo mainTlsAddr mainTlsDq (mainTlsModuleBytes tdataVaddr) ∗
           ptsTo tdataVaddr tdataDq tdataBytes ∗
@@ -328,7 +320,7 @@ private theorem copy_tls_rust_epilogue_at_0x78 (onExit : ProcessOutcome → Prop
   simp only [readSlice_mainTls_0, word64OfBytesLE_leBytes64]
   sym_steps 4
   simp only [show ∀ x : BitVec 64, Add.add (Arm64.Obj.pageOf x) (Arm64.Obj.lo12Of x) = x from
-    Carbon.Pure.pageOf_add_lo12Of]
+    AtomSep.Pure.pageOf_add_lo12Of]
   sym_steps 1
   simp only [hlibc40, word64OfBytesLE_leBytes64]
   have hd_slot : ptsTo dtv .full (List.replicate 8 0#8) =
@@ -364,9 +356,9 @@ private theorem copy_tls_rust_body (onExit : ProcessOutcome → Prop) (pl : Link
     (htdata_bound : tdataVaddr.toNat + 48 ≤ 2 ^ 64)
     (htdata_len : tdataBytes.length = 48)
     (hlibc_len : libcBs.length = libcAtom.size)
-    (hlibc16 : Carbon.Pure.readSlice libcBs 0x10 16 = leBytes64 mainTlsAddr ++ leBytes64 0x140#64)
-    (hlibc32 : Carbon.Pure.readSlice libcBs 0x20 8 = leBytes64 8#64)
-    (hlibc40 : Carbon.Pure.readSlice libcBs 0x28 8 = leBytes64 1#64)
+    (hlibc16 : AtomSep.Pure.readSlice libcBs 0x10 16 = leBytes64 mainTlsAddr ++ leBytes64 0x140#64)
+    (hlibc32 : AtomSep.Pure.readSlice libcBs 0x20 8 = leBytes64 8#64)
+    (hlibc40 : AtomSep.Pure.readSlice libcBs 0x28 8 = leBytes64 1#64)
     (htd_def : Pure.copyTlsTd8 rb.x0 = td)
     (htp_def : td + 0xc8#64 = tp)
     (hdtv_def : rb.x0 + 0x130#64 = dtv)
@@ -390,7 +382,7 @@ private theorem copy_tls_rust_body (onExit : ProcessOutcome → Prop) (pl : Link
             td.toNat + Pure.pthreadPrefixBytes ≤ 2 ^ 64 ∧
             tp = td + 0xc8#64 ∧
             tp.toNat % 8 = 0⌝ ∗
-          ptsTo td .full (Carbon.Pure.writeSlice tdBs 192 (leBytes64 dtv)) ∗
+          ptsTo td .full (AtomSep.Pure.writeSlice tdBs 192 (leBytes64 dtv)) ∗
           ptsTo (tp + 0x10#64) .full (tdataBytes ++ List.replicate 32 0#8) ∗
           ptsTo mainTlsAddr mainTlsDq (mainTlsModuleBytes tdataVaddr) ∗
           ptsTo tdataVaddr tdataDq tdataBytes ∗
@@ -406,7 +398,7 @@ private theorem copy_tls_rust_body (onExit : ProcessOutcome → Prop) (pl : Link
   -- Step prologue (`0x00 .. 0x28`, 11 instructions) and fold `pageOf + lo12Of` in `x1`
   sym_steps 11
   simp only [show ∀ x : BitVec 64, Add.add (Arm64.Obj.pageOf x) (Arm64.Obj.lo12Of x) = x from
-    Carbon.Pure.pageOf_add_lo12Of]
+    AtomSep.Pure.pageOf_add_lo12Of]
   -- Step loads from `__libc` (`0x2c .. 0x40`, 6 instructions)
   sym_steps 6
   simp only [hlibc16, hlibc32, hlibc40,
@@ -465,9 +457,9 @@ theorem copy_tls_rust_ok_of_ctx (onExit : ProcessOutcome → Prop) (pl : LinkPla
       tdataVaddr.toNat + 48 ≤ 2 ^ 64 ∧
       tdataBytes.length = 48 ∧
       libcBs.length = libcAtom.size ∧
-      Carbon.Pure.readSlice libcBs 0x10 16 = leBytes64 mainTlsAddr ++ leBytes64 0x140#64 ∧
-      Carbon.Pure.readSlice libcBs 0x20 8 = leBytes64 8#64 ∧
-      Carbon.Pure.readSlice libcBs 0x28 8 = leBytes64 1#64)
+      AtomSep.Pure.readSlice libcBs 0x10 16 = leBytes64 mainTlsAddr ++ leBytes64 0x140#64 ∧
+      AtomSep.Pure.readSlice libcBs 0x20 8 = leBytes64 8#64 ∧
+      AtomSep.Pure.readSlice libcBs 0x28 8 = leBytes64 1#64)
     (by sep_cancel)
   rintro ⟨hmem_bound, hmain_ne, htdata_bound, htdata_len, hlibc_len, hlibc16, hlibc32, hlibc40⟩
   have ⟨_, _, _, htp10_toNat, _, htls_le, _, _, _⟩ := Pure.copyTls_rust_builtin_bounds hmem_bound
@@ -483,7 +475,7 @@ theorem copy_tls_rust_ok_of_ctx (onExit : ProcessOutcome → Prop) (pl : LinkPla
   dsimp only at hsplit
   have htdBs_def :
       copyTlsRustTdBs rb.x0 =
-        Carbon.Pure.writeSlice (List.replicate 200 0#8) 192 (leBytes64 (Pure.copyTlsDtv1 rb.x0)) := rfl
+        AtomSep.Pure.writeSlice (List.replicate 200 0#8) 192 (leBytes64 (Pure.copyTlsDtv1 rb.x0)) := rfl
   rw [htdBs_def]
   refine Reaches.mono_pre ?_
     (copy_tls_rust_body onExit pl ctx rb mainTlsAddr tdataVaddr

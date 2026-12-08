@@ -17,6 +17,7 @@ public import LibsignalBinary.Proofs.Wire.Spec
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Spqr.Varint -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsWire -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsPreKey1 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsPreKey2 -- proof-setup: allow-public-import
@@ -48,13 +49,13 @@ namespace LibsignalBinary.Proofs.Protocol.PoolAlloc4f4
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk AbiSpec CalleeSavedPreserved Dfrac Entails GName MachineRegs Reaches
   SepPersistent SepProp StackBelow
   ptsTo ptsToU64 ptsToUninit regsOwn sepExists sepExists_elim
   ptsToUninit_add pure_sepConj_elim_left pure_sepConj_intro_left sepConj_mono_right
 )
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (
   MallocngIface MallocngPlacement mkMallocngIfaceGib2 MallocngBlock MallocngHeapPAt Gib2IfacePred
@@ -71,8 +72,9 @@ open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Wire.Spec (WireSatisfiesModule WireLoadedCtx)
 open LibsignalBinary.Proofs.Spqr.Varint (decodeVarintSlowAtom spqrDecodeVarintSlowSym)
 open LibsignalBinary.Proofs.Protocol.Placement (
-  ProtocolAllocDropCtx ProtocolCodecsCtx ProtocolCoreCtx ProtocolPlacementCore maxLogLevelFilterSym
+  ProtocolAllocDropCtx ProtocolCoreCtx ProtocolPlacementCore maxLogLevelFilterSym
 )
+open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (ProtocolCodecsCoreNoTryFromCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
   ProstDecodeErrorBoxOwn ProstDecodeErrorInnerOwn RustVecU8Own speTagBaseWord
 )
@@ -173,7 +175,7 @@ private structure IdkpPoolEnv {onExit : ProcessOutcome → Prop} {pl : LinkPlace
   hpl : ProtocolPlacementCore pl
   halloc : ctx ⊢ ProtocolAllocDropCtx pl
   hcore : ctx ⊢ ProtocolCoreCtx pl
-  hcodecs : ctx ⊢ ProtocolCodecsCtx pl
+  hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl
   hrt : ctx ⊢ RuntimeLoadedCtx pl
   hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx
   hlog : ctx ⊢ MaxLogOffCtx pl
@@ -195,7 +197,7 @@ private def IdkpFieldsCapOwn (γ : GName) (sp0 : BitVec 64)
 private theorem idkpFieldsCap_to_own (γ : GName) (sp0 : BitVec 64)
     (s : Deser2State) (st : IdentityKeyPairStructure) :
     IdkpFieldsCapOwn γ sp0 s st ⊢ IdkpFieldsStackOwn (MallocngBlock γ) sp0 st :=
-  Carbon.sepConj_mono rustVecU8CapOwn_to_own rustVecU8CapOwn_to_own
+  AtomSep.sepConj_mono rustVecU8CapOwn_to_own rustVecU8CapOwn_to_own
 
 private theorem idkp_uninit48_split (sp0 : BitVec 64) (hbd : sp0.toNat + 224 ≤ 2 ^ 64) :
     ptsToUninit sp0 48 =
@@ -958,7 +960,7 @@ private theorem idkp_loop_step_pool_at_7c {r : MachineRegs}
     sym_open_inv [ProstBufCursorOwn] as ⟨hc168, hc32, hcData⟩
     have hsplit_head : ptsTo curPtr E.dqSlice (b0 :: rest0) =
         (ptsTo curPtr E.dqSlice [b0] ∗ ptsTo (curPtr + 1#64) E.dqSlice rest0) := by
-      have h := Carbon.ptsTo_append (addr := curPtr) (dq := E.dqSlice) (bs1 := [b0]) (bs2 := rest0)
+      have h := AtomSep.ptsTo_append (addr := curPtr) (dq := E.dqSlice) (bs1 := [b0]) (bs2 := rest0)
         (by simp at hcData ⊢; omega)
       rwa [show ([b0] : List (BitVec 8)).length = 1 from rfl] at h
     conv => arg 3; arg 2; arg 1; rw [show r = { r with
@@ -1055,7 +1057,7 @@ private theorem reaches_pull_exists {α : Type} {onExit : ProcessOutcome → Pro
     {ctx : SepProp} {r : MachineRegs} {Φ : α → SepProp} {R : SepProp} {post : BitVec 64 → SepProp}
     (hk : ∀ a, Reaches onExit pc (ctx ∗ regsOwn r ∗ (Φ a ∗ R)) post) :
     Reaches onExit pc ((∃ₛ a, Φ a) ∗ (ctx ∗ regsOwn r ∗ R)) post := by
-  rw [Carbon.sepExists_sepConj_left]
+  rw [AtomSep.sepExists_sepConj_left]
   exact Reaches.exists_left fun a => Reaches.mono_pre (by sep_perm) (hk a)
 
 private theorem reaches_with_stack_cap {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -1079,7 +1081,7 @@ theorem identity_key_pair_try_from_pool_atom_ok {onExit : ProcessOutcome → Pro
     (hst : 224 + prostDecodeSubStack
       (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ) ≤ stackNeed)
     (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
+    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
     (hlog : ctx ⊢ MaxLogOffCtx pl)
@@ -1205,7 +1207,7 @@ theorem identity_key_pair_try_from_pool_sym_ok {onExit : ProcessOutcome → Prop
     (hst : 224 + prostDecodeSubStack
       (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ) ≤ stackNeed)
     (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
+    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
     (hlog : ctx ⊢ MaxLogOffCtx pl)
@@ -1247,17 +1249,7 @@ and arbitrary `(codecPhys, codecSlots)`. -/
     ptsTo slicePtr dqSlice bs ∗
     m.Heap (physAvail - codecPhys) (slotsAvail - codecSlots)
 
-@[simp] theorem identityKeyPairTryFromDirectSpec_frameX16 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64)
-    (dq : Dfrac) (bs : List (BitVec 8)) (pa sa cp cs : Nat) :
-    (identityKeyPairTryFromDirectSpec m sretPtr slicePtr dq bs pa sa cp cs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem identityKeyPairTryFromDirectSpec_frameX30 {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} (m : MallocngIface onExit pl) (sretPtr slicePtr : BitVec 64)
-    (dq : Dfrac) (bs : List (BitVec 8)) (pa sa cp cs : Nat) :
-    (identityKeyPairTryFromDirectSpec m sretPtr slicePtr dq bs pa sa cp cs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames identityKeyPairTryFromDirectSpec
 
 theorem identity_key_pair_try_from_pool_32k_sym_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -1269,7 +1261,7 @@ theorem identity_key_pair_try_from_pool_32k_sym_ok {onExit : ProcessOutcome → 
     (hpn : KEY_CODEC_POOL_PHYS ≤ codecPhys)
     (hsn : KEY_CODEC_POOL_SLOTS ≤ codecSlots)
     (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl)
-    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
+    (hcore : ctx ⊢ ProtocolCoreCtx pl) (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
     (hlog : ctx ⊢ MaxLogOffCtx pl)

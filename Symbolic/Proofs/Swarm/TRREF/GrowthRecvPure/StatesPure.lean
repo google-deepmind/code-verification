@@ -11,14 +11,14 @@ module
 
 public import Symbolic.Proofs.Swarm.CREF.Grow.Defs
 public import Symbolic.Proofs.Swarm.TRREF.GrowthRecvB.Defs
-import Symbolic.Proofs.Swarm.TRREF.GrowthRecvPure.Helpers3BPure
+import Symbolic.Proofs.Swarm.TRREF.GrowthRecvPure.BranchesBPure
 import Symbolic.Proofs.Swarm.TRREF.GrowthRecvPure.Helpers3APure
+import Symbolic.Proofs.Swarm.TRREF.GrowthRecvPure.Helpers3BPure
 
 /-!
-# SPQR V1 Receive Growth Bounds: First Six V1 States
+# SPQR V1 Receive Growth Bound Across All 11 V1 States
 
-Proves `≤ st.length + 2^17` encoded state growth under `statesRecv` for `keysUnsampled`,
-`keysSampled`, `headerSent`, `ct1Received`, `ekSentCt1Received`, and `noHeaderReceived`.
+Unifies the per-constructor `States.recv` raw state bounds into `spqr_recv_v1_length_le`.
 -/
 
 public section
@@ -36,19 +36,16 @@ open Symbolic.Swarm.TRREF.SpqrSemOf
 open CryptoVerification.SpqrV1.Top.StateSize.SymP3
 open GrowthRecvPureB
 
-theorem spqr_recv_keysUnsampled_length_le
-    (F : ShaCompress) (K : MlKem) (mac : HmacFn) (st : Bytes)
+/-- Encoded state growth bound (`≤ st.length + 2^17`) across all 11 V1 states in `States.recv`. -/
+theorem spqr_recv_v1_length_le (F : ShaCompress) (K : MlKem) (mac : HmacFn) (st : Bytes)
     (prenegotiatedStatePb statePb : PqRatchetStatePB (spqrDepsWithMac F K mac).V1StatePB)
-    (pb : (spqrDepsWithMac F K mac).V1StatePB)
-    (s0 : Chunked.SendEk.KeysUnsampled (spqrAuthApiWithMac F mac))
+    (pb : (spqrDepsWithMac F K mac).V1StatePB) (st0 st1 : (spqrDepsWithMac F K mac).States)
     (sckaMsg : (spqrDepsWithMac F K mac).MessageV1) (key : Option EpochSecret)
-    (st1 : (spqrDepsWithMac F K mac).States) (chain0 chain1 chain2 : Chain)
-    (msgKeyEpoch : Epoch) (idx : BitVec 32) (msgKey : Bytes) (hb : SpqrOooBounded st)
+    (chain0 chain1 chain2 : Chain) (msgKeyEpoch : Epoch) (idx : BitVec 32) (msgKey : Bytes) (hb : SpqrOooBounded st)
     (hdec : decodeState (spqrDepsWithMac F K mac) st = .ok prenegotiatedStatePb)
-    (hpre : PrenegotiatedStep F K mac prenegotiatedStatePb statePb)
-    (hinner : statePb.inner = some pb)
-    (hfrom : (spqrDepsWithMac F K mac).statesFromPb pb = .ok (.keysUnsampled s0))
-    (hstep : (spqrDepsWithMac F K mac).statesRecv (.keysUnsampled s0) sckaMsg = .ok (key, st1))
+    (hpre : PrenegotiatedStep F K mac prenegotiatedStatePb statePb) (hinner : statePb.inner = some pb)
+    (hfrom : (spqrDepsWithMac F K mac).statesFromPb pb = .ok st0)
+    (hstep : (spqrDepsWithMac F K mac).statesRecv st0 sckaMsg = .ok (key, st1))
     (hcf : chainFrom (spqrHkdfWith F) statePb.chain statePb.versionNegotiation = .ok chain0)
     (hadd : recvAddEpochOpt (spqrHkdfWith F) chain0 key = .ok chain1)
     (hrk : chain1.recvKey (spqrHkdfWith F) msgKeyEpoch idx = .ok (chain2, msgKey)) :
@@ -62,153 +59,20 @@ theorem spqr_recv_keysUnsampled_length_le
   have henc := encodeState_v1_chain_length_le F K mac st1 chain2
   have hfrom_w := statesFromPb_raw_le_v1Weight hfrom
   rcases statesRecv_eq_ok _ st1 sckaMsg key hstep with ⟨recvOut, hrecv, rfl⟩
-  have hstep_w := recv_keysUnsampled_raw_le hrecv
-  omega
-
-theorem spqr_recv_keysSampled_length_le
-    (F : ShaCompress) (K : MlKem) (mac : HmacFn) (st : Bytes)
-    (prenegotiatedStatePb statePb : PqRatchetStatePB (spqrDepsWithMac F K mac).V1StatePB)
-    (pb : (spqrDepsWithMac F K mac).V1StatePB)
-    (s0 : Chunked.SendEk.KeysSampled spqrPolyApi (spqrAuthApiWithMac F mac))
-    (sckaMsg : (spqrDepsWithMac F K mac).MessageV1) (key : Option EpochSecret)
-    (st1 : (spqrDepsWithMac F K mac).States) (chain0 chain1 chain2 : Chain)
-    (msgKeyEpoch : Epoch) (idx : BitVec 32) (msgKey : Bytes) (hb : SpqrOooBounded st)
-    (hdec : decodeState (spqrDepsWithMac F K mac) st = .ok prenegotiatedStatePb)
-    (hpre : PrenegotiatedStep F K mac prenegotiatedStatePb statePb)
-    (hinner : statePb.inner = some pb)
-    (hfrom : (spqrDepsWithMac F K mac).statesFromPb pb = .ok (.keysSampled s0))
-    (hstep : (spqrDepsWithMac F K mac).statesRecv (.keysSampled s0) sckaMsg = .ok (key, st1))
-    (hcf : chainFrom (spqrHkdfWith F) statePb.chain statePb.versionNegotiation = .ok chain0)
-    (hadd : recvAddEpochOpt (spqrHkdfWith F) chain0 key = .ok chain1)
-    (hrk : chain1.recvKey (spqrHkdfWith F) msgKeyEpoch idx = .ok (chain2, msgKey)) :
-    ((spqrDepsWithMac F K mac).encodeState {
-      inner := some ((spqrDepsWithMac F K mac).statesIntoPb st1)
-      versionNegotiation := none
-      chain := some chain2.intoPb
-    }).length ≤ st.length + 2^17 := by
-  have hpre_w := recv_chain_and_pre_weight_le F K mac st prenegotiatedStatePb statePb pb key
-    chain0 chain1 chain2 msgKeyEpoch idx msgKey hb hdec hpre hinner hcf hadd hrk
-  have henc := encodeState_v1_chain_length_le F K mac st1 chain2
-  have hfrom_w := statesFromPb_raw_le_v1Weight hfrom
-  rcases statesRecv_eq_ok _ st1 sckaMsg key hstep with ⟨recvOut, hrecv, rfl⟩
-  have hstep_w := recv_keysSampled_raw_le hrecv
-  omega
-
-theorem spqr_recv_headerSent_length_le
-    (F : ShaCompress) (K : MlKem) (mac : HmacFn) (st : Bytes)
-    (prenegotiatedStatePb statePb : PqRatchetStatePB (spqrDepsWithMac F K mac).V1StatePB)
-    (pb : (spqrDepsWithMac F K mac).V1StatePB)
-    (s0 : Chunked.SendEk.HeaderSent spqrPolyApi (spqrAuthApiWithMac F mac))
-    (sckaMsg : (spqrDepsWithMac F K mac).MessageV1) (key : Option EpochSecret)
-    (st1 : (spqrDepsWithMac F K mac).States) (chain0 chain1 chain2 : Chain)
-    (msgKeyEpoch : Epoch) (idx : BitVec 32) (msgKey : Bytes) (hb : SpqrOooBounded st)
-    (hdec : decodeState (spqrDepsWithMac F K mac) st = .ok prenegotiatedStatePb)
-    (hpre : PrenegotiatedStep F K mac prenegotiatedStatePb statePb)
-    (hinner : statePb.inner = some pb)
-    (hfrom : (spqrDepsWithMac F K mac).statesFromPb pb = .ok (.headerSent s0))
-    (hstep : (spqrDepsWithMac F K mac).statesRecv (.headerSent s0) sckaMsg = .ok (key, st1))
-    (hcf : chainFrom (spqrHkdfWith F) statePb.chain statePb.versionNegotiation = .ok chain0)
-    (hadd : recvAddEpochOpt (spqrHkdfWith F) chain0 key = .ok chain1)
-    (hrk : chain1.recvKey (spqrHkdfWith F) msgKeyEpoch idx = .ok (chain2, msgKey)) :
-    ((spqrDepsWithMac F K mac).encodeState {
-      inner := some ((spqrDepsWithMac F K mac).statesIntoPb st1)
-      versionNegotiation := none
-      chain := some chain2.intoPb
-    }).length ≤ st.length + 2^17 := by
-  have hpre_w := recv_chain_and_pre_weight_le F K mac st prenegotiatedStatePb statePb pb key
-    chain0 chain1 chain2 msgKeyEpoch idx msgKey hb hdec hpre hinner hcf hadd hrk
-  have henc := encodeState_v1_chain_length_le F K mac st1 chain2
-  have hfrom_w := statesFromPb_raw_le_v1Weight hfrom
-  have hpts := statesFromPb_headerSent_ptsNeeded hfrom
-  rcases statesRecv_eq_ok _ st1 sckaMsg key hstep with ⟨recvOut, hrecv, rfl⟩
-  have hstep_w := recv_headerSent_raw_le hpts hrecv
-  omega
-
-theorem spqr_recv_ct1Received_length_le
-    (F : ShaCompress) (K : MlKem) (mac : HmacFn) (st : Bytes)
-    (prenegotiatedStatePb statePb : PqRatchetStatePB (spqrDepsWithMac F K mac).V1StatePB)
-    (pb : (spqrDepsWithMac F K mac).V1StatePB)
-    (s0 : Chunked.SendEk.Ct1Received spqrPolyApi (spqrAuthApiWithMac F mac))
-    (sckaMsg : (spqrDepsWithMac F K mac).MessageV1) (key : Option EpochSecret)
-    (st1 : (spqrDepsWithMac F K mac).States) (chain0 chain1 chain2 : Chain)
-    (msgKeyEpoch : Epoch) (idx : BitVec 32) (msgKey : Bytes) (hb : SpqrOooBounded st)
-    (hdec : decodeState (spqrDepsWithMac F K mac) st = .ok prenegotiatedStatePb)
-    (hpre : PrenegotiatedStep F K mac prenegotiatedStatePb statePb)
-    (hinner : statePb.inner = some pb)
-    (hfrom : (spqrDepsWithMac F K mac).statesFromPb pb = .ok (.ct1Received s0))
-    (hstep : (spqrDepsWithMac F K mac).statesRecv (.ct1Received s0) sckaMsg = .ok (key, st1))
-    (hcf : chainFrom (spqrHkdfWith F) statePb.chain statePb.versionNegotiation = .ok chain0)
-    (hadd : recvAddEpochOpt (spqrHkdfWith F) chain0 key = .ok chain1)
-    (hrk : chain1.recvKey (spqrHkdfWith F) msgKeyEpoch idx = .ok (chain2, msgKey)) :
-    ((spqrDepsWithMac F K mac).encodeState {
-      inner := some ((spqrDepsWithMac F K mac).statesIntoPb st1)
-      versionNegotiation := none
-      chain := some chain2.intoPb
-    }).length ≤ st.length + 2^17 := by
-  have hpre_w := recv_chain_and_pre_weight_le F K mac st prenegotiatedStatePb statePb pb key
-    chain0 chain1 chain2 msgKeyEpoch idx msgKey hb hdec hpre hinner hcf hadd hrk
-  have henc := encodeState_v1_chain_length_le F K mac st1 chain2
-  have hfrom_w := statesFromPb_raw_le_v1Weight hfrom
-  rcases statesRecv_eq_ok _ st1 sckaMsg key hstep with ⟨recvOut, hrecv, rfl⟩
-  have hstep_w := recv_ct1Received_raw_le hrecv
-  omega
-
-theorem spqr_recv_ekSentCt1Received_length_le
-    (F : ShaCompress) (K : MlKem) (mac : HmacFn) (st : Bytes)
-    (prenegotiatedStatePb statePb : PqRatchetStatePB (spqrDepsWithMac F K mac).V1StatePB)
-    (pb : (spqrDepsWithMac F K mac).V1StatePB)
-    (s0 : Chunked.SendEk.EkSentCt1Received spqrPolyApi (spqrAuthApiWithMac F mac))
-    (sckaMsg : (spqrDepsWithMac F K mac).MessageV1) (key : Option EpochSecret)
-    (st1 : (spqrDepsWithMac F K mac).States) (chain0 chain1 chain2 : Chain)
-    (msgKeyEpoch : Epoch) (idx : BitVec 32) (msgKey : Bytes) (hb : SpqrOooBounded st)
-    (hdec : decodeState (spqrDepsWithMac F K mac) st = .ok prenegotiatedStatePb)
-    (hpre : PrenegotiatedStep F K mac prenegotiatedStatePb statePb)
-    (hinner : statePb.inner = some pb)
-    (hfrom : (spqrDepsWithMac F K mac).statesFromPb pb = .ok (.ekSentCt1Received s0))
-    (hstep : (spqrDepsWithMac F K mac).statesRecv (.ekSentCt1Received s0) sckaMsg = .ok (key, st1))
-    (hcf : chainFrom (spqrHkdfWith F) statePb.chain statePb.versionNegotiation = .ok chain0)
-    (hadd : recvAddEpochOpt (spqrHkdfWith F) chain0 key = .ok chain1)
-    (hrk : chain1.recvKey (spqrHkdfWith F) msgKeyEpoch idx = .ok (chain2, msgKey)) :
-    ((spqrDepsWithMac F K mac).encodeState {
-      inner := some ((spqrDepsWithMac F K mac).statesIntoPb st1)
-      versionNegotiation := none
-      chain := some chain2.intoPb
-    }).length ≤ st.length + 2^17 := by
-  have hpre_w := recv_chain_and_pre_weight_le F K mac st prenegotiatedStatePb statePb pb key
-    chain0 chain1 chain2 msgKeyEpoch idx msgKey hb hdec hpre hinner hcf hadd hrk
-  have henc := encodeState_v1_chain_length_le F K mac st1 chain2
-  have hfrom_w := statesFromPb_raw_le_v1Weight hfrom
-  rcases statesRecv_eq_ok _ st1 sckaMsg key hstep with ⟨recvOut, hrecv, rfl⟩
-  have hstep_w := recv_ekSentCt1Received_raw_le hrecv
-  omega
-
-theorem spqr_recv_noHeaderReceived_length_le
-    (F : ShaCompress) (K : MlKem) (mac : HmacFn) (st : Bytes)
-    (prenegotiatedStatePb statePb : PqRatchetStatePB (spqrDepsWithMac F K mac).V1StatePB)
-    (pb : (spqrDepsWithMac F K mac).V1StatePB)
-    (s0 : Chunked.SendCt.NoHeaderReceived spqrPolyApi (spqrAuthApiWithMac F mac))
-    (sckaMsg : (spqrDepsWithMac F K mac).MessageV1) (key : Option EpochSecret)
-    (st1 : (spqrDepsWithMac F K mac).States) (chain0 chain1 chain2 : Chain)
-    (msgKeyEpoch : Epoch) (idx : BitVec 32) (msgKey : Bytes) (hb : SpqrOooBounded st)
-    (hdec : decodeState (spqrDepsWithMac F K mac) st = .ok prenegotiatedStatePb)
-    (hpre : PrenegotiatedStep F K mac prenegotiatedStatePb statePb)
-    (hinner : statePb.inner = some pb)
-    (hfrom : (spqrDepsWithMac F K mac).statesFromPb pb = .ok (.noHeaderReceived s0))
-    (hstep : (spqrDepsWithMac F K mac).statesRecv (.noHeaderReceived s0) sckaMsg = .ok (key, st1))
-    (hcf : chainFrom (spqrHkdfWith F) statePb.chain statePb.versionNegotiation = .ok chain0)
-    (hadd : recvAddEpochOpt (spqrHkdfWith F) chain0 key = .ok chain1)
-    (hrk : chain1.recvKey (spqrHkdfWith F) msgKeyEpoch idx = .ok (chain2, msgKey)) :
-    ((spqrDepsWithMac F K mac).encodeState {
-      inner := some ((spqrDepsWithMac F K mac).statesIntoPb st1)
-      versionNegotiation := none
-      chain := some chain2.intoPb
-    }).length ≤ st.length + 2^17 := by
-  have hpre_w := recv_chain_and_pre_weight_le F K mac st prenegotiatedStatePb statePb pb key
-    chain0 chain1 chain2 msgKeyEpoch idx msgKey hb hdec hpre hinner hcf hadd hrk
-  have henc := encodeState_v1_chain_length_le F K mac st1 chain2
-  have hfrom_w := statesFromPb_raw_le_v1Weight hfrom
-  rcases statesRecv_eq_ok _ st1 sckaMsg key hstep with ⟨recvOut, hrecv, rfl⟩
-  have hstep_w := recv_noHeaderReceived_raw_le hrecv
+  have hstep_w : rawV1State recvOut.state.into_pb ≤ rawV1State st0.into_pb + 1200 := by
+    cases st0 with
+    | keysUnsampled s0 => have := recv_keysUnsampled_raw_le hrecv; omega
+    | keysSampled s0 => have := recv_keysSampled_raw_le hrecv; omega
+    | headerSent s0 =>
+      have := recv_headerSent_raw_le (statesFromPb_headerSent_ptsNeeded hfrom) hrecv; omega
+    | ct1Received s0 => have := recv_ct1Received_raw_le hrecv; omega
+    | ekSentCt1Received s0 => have := recv_ekSentCt1Received_raw_le hrecv; omega
+    | noHeaderReceived s0 => have := recv_noHeaderReceived_raw_le hrecv; omega
+    | headerReceived s0 => exact recv_headerReceived_raw_le hrecv
+    | ct1Sampled s0 => exact recv_ct1Sampled_raw_le hrecv
+    | ekReceivedCt1Sampled s0 => exact recv_ekReceivedCt1Sampled_raw_le hrecv
+    | ct1Acknowledged s0 => exact recv_ct1Acknowledged_raw_le hrecv
+    | ct2Sampled s0 => exact recv_ct2Sampled_raw_le hrecv
   omega
 
 end Symbolic.Swarm.TRREF.GrowthRecvPure

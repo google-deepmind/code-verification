@@ -912,7 +912,7 @@ public theorem checkKbDisjoint_and_zero (w : Nat) (env : Pos → BitVec w) (ctx 
 public theorem checkKbDisjoint_or_eq_add (w : Nat) (env : Pos → BitVec w) (ctx : PosMap KnownBits)
     (a b : KbExpr) (hcheck : checkKbDisjoint w ctx a b = true) (hctx : KbEnvHolds w env ctx) :
     a.eval env ||| b.eval env = a.eval env + b.eval env :=
-  Carbon.BV.or_eq_add_of_and_eq_zero (checkKbDisjoint_and_zero w env ctx a b hcheck hctx)
+  AtomSep.BV.or_eq_add_of_and_eq_zero (checkKbDisjoint_and_zero w env ctx a b hcheck hctx)
 
 /-- Check if `e` has contradictory known bits (`z &&& o &&& M ≠ 0`). -/
 @[expose] public def checkKbContra (w : Nat) (ctx : PosMap KnownBits) (e : KbExpr) : Bool :=

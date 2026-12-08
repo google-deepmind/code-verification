@@ -18,7 +18,7 @@ import ProofLib.Sep.Tactics
 # Real-Binary Source-to-Binary Proof Transfer & Hybrid Functionalization Tests
 
 End-to-end verification suite exercising `VDec.Transfer.{Imperative,Sim,Functionalize}` on real
-`clang --target=aarch64-linux-gnu` compiled AArch64 `CodeAtom`s, ending in `Carbon.AbiCallOk`
+`clang --target=aarch64-linux-gnu` compiled AArch64 `CodeAtom`s, ending in `AtomSep.AbiCallOk`
 with strict `[propext, Classical.choice, Quot.sound]` axiom pins:
 
 1. **Benchmark 1 — Arbitrary-Trip-Count Loop Unrolling + Struct/Buffer Mutation**
@@ -26,7 +26,7 @@ with strict `[propext, Classical.choice, Quot.sound]` axiom pins:
    29 insns): verified ONCE on a clean high-level `MProg` source model using `forRangeM`,
    `readFieldM`, `readElem8M`/`writeElem8M`, and pure `forRangePure` functionalization, then
    transferred via `forRangeM_unroll_k` + `liftFnAtom_transfer_mprogPure_void_sound` to BOTH
-   compiled binaries against the exact same `Carbon.AbiSpec`.
+   compiled binaries against the exact same `AtomSep.AbiSpec`.
 2. **Benchmark 2 — Source `MProg.doCall` → `-O2` Inlined Binary Transfer**
    (`widget_apply_mix`, `-O2` 10 insns with `static inline widget_mix` inlined away): verified
    ONCE on a clean `MProg` making an explicit `MProg.doCall` to `widget_mix`'s `IRCallSpec`,
@@ -43,7 +43,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.Transfer
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
 open VDec.Transfer
 
 /-! ## Shared Callee-Saved Hint Table & Struct Codecs -/
@@ -78,12 +78,12 @@ namespace WidgetAcc
     none
 
 theorem toBytes_length (s : WidgetAcc) : (toBytes s).length = 16 := by
-  simp [toBytes, Carbon.Pure.leBytes64_length]
+  simp [toBytes, AtomSep.Pure.leBytes64_length]
 
 theorem fromBytes_toBytes (s : WidgetAcc) : fromBytes (toBytes s) = some s := by
   have hlen : (toBytes s).length = 16 := toBytes_length s
   simp only [fromBytes, toBytes]
-  have hs : (Arm64.leBytes64 s.sum).length = 8 := Carbon.Pure.leBytes64_length s.sum
+  have hs : (Arm64.leBytes64 s.sum).length = 8 := AtomSep.Pure.leBytes64_length s.sum
   have h1 : Arm64.word64OfBytesLE (Arm64.leBytes64 s.sum ++ Arm64.leBytes64 s.count) 0 = s.sum := by
     have hget : ∀ i, i < 8 →
         (Arm64.leBytes64 s.sum ++ Arm64.leBytes64 s.count).getD i 0#8 =
@@ -97,7 +97,7 @@ theorem fromBytes_toBytes (s : WidgetAcc) : fromBytes (toBytes s) = some s := by
       simp only [hget 0 (by decide), hget 1 (by decide), hget 2 (by decide), hget 3 (by decide),
         hget 4 (by decide), hget 5 (by decide), hget 6 (by decide), hget 7 (by decide)]
     rw [hw]
-    exact Carbon.Pure.word64OfBytesLE_leBytes64 s.sum
+    exact AtomSep.Pure.word64OfBytesLE_leBytes64 s.sum
   have h2 : Arm64.word64OfBytesLE (Arm64.leBytes64 s.sum ++ Arm64.leBytes64 s.count) 8 = s.count := by
     have hget : ∀ i,
         (Arm64.leBytes64 s.sum ++ Arm64.leBytes64 s.count).getD (8 + i) 0#8 =
@@ -110,7 +110,7 @@ theorem fromBytes_toBytes (s : WidgetAcc) : fromBytes (toBytes s) = some s := by
       simp only [Arm64.word64OfBytesLE, Arm64.word32OfBytesLE]
       simp only [hget 0, hget 1, hget 2, hget 3, hget 4, hget 5, hget 6, hget 7]
     rw [hw]
-    exact Carbon.Pure.word64OfBytesLE_leBytes64 s.count
+    exact AtomSep.Pure.word64OfBytesLE_leBytes64 s.count
   cases s
   simp [h1, h2]
 
@@ -778,10 +778,10 @@ theorem widgetAccumXorSrc_spec (ro : List ReadRegion)
     simp only [readOptSlice, List.drop_zero]
     have htake : ((Arm64.leBytes64 st.sum ++ Arm64.leBytes64 st.count).map some).take 8 =
         (Arm64.leBytes64 st.sum).map some := by
-      rw [← List.map_take, List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-          List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])]
+      rw [← List.map_take, List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+          List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])]
     rw [htake, readOptBytes_map_some]
-    simp [Carbon.Pure.word64OfBytesLE_leBytes64]
+    simp [AtomSep.Pure.word64OfBytesLE_leBytes64]
   rw [hreadSum]
   simp only [Option.bind_some]
   rw [widgetAccumXorLoop_eval ro buf (key.truncate 8) [(acc, WidgetAcc.codec.encode st)]
@@ -804,11 +804,11 @@ theorem widgetAccumXorSrc_spec (ro : List ReadRegion)
     simp only [hoff8, readOptSlice]
     have hdrop : ((Arm64.leBytes64 st.sum ++ Arm64.leBytes64 st.count).map some).drop 8 =
         (Arm64.leBytes64 st.count).map some := by
-      rw [← List.map_drop, List.drop_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-          List.drop_of_length_le (by simp [Carbon.Pure.leBytes64_length]), List.nil_append]
-    rw [hdrop, List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length]),
+      rw [← List.map_drop, List.drop_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+          List.drop_of_length_le (by simp [AtomSep.Pure.leBytes64_length]), List.nil_append]
+    rw [hdrop, List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length]),
         readOptBytes_map_some]
-    simp [Carbon.Pure.word64OfBytesLE_leBytes64]
+    simp [AtomSep.Pure.word64OfBytesLE_leBytes64]
   rw [hreadCnt]
   simp only [Option.bind_some]
   have hlenBv : len = BitVec.ofNat 64 bs.length := by
@@ -1261,7 +1261,7 @@ private theorem b1_o2_eq_unrolled (symAddr : SymId → BitVec 64) (ab : AllocaId
       rw [hbuf1, h0bv]
       exact b1_o2_loop_eq symAddr ab acc buf len key (len.toNat / 2) 0 _ (by omega) (by omega)
 
-/-! ### 1f. Shared `AbiSpec` & End-to-End `Carbon.AbiCallOk` for BOTH `-O1` and `-O2` -/
+/-! ### 1f. Shared `AbiSpec` & End-to-End `AtomSep.AbiCallOk` for BOTH `-O1` and `-O2` -/
 
 /-- Shared separation-logic ABI specification for `widget_accum_xor` (arbitrary runtime `len`,
     mutable byte buffer `buf`, mutable `WidgetAcc` struct `acc`). -/
@@ -1311,7 +1311,7 @@ private theorem widgetAccumXor_state_post (acc : WidgetAcc) (bs : List (BitVec 8
   sep_rw [h1]
   sep_frame
 
-/-- End-to-end `Carbon.AbiCallOk` for the real Clang `-O1` rolled binary (`widget_accum_xor_o1Atom`,
+/-- End-to-end `AtomSep.AbiCallOk` for the real Clang `-O1` rolled binary (`widget_accum_xor_o1Atom`,
     13 AArch64 instructions) transferred from `widgetAccumXorSrc_spec`. -/
 theorem widget_accum_xor_o1_abi_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx] (acc : WidgetAcc) (bs : List (BitVec 8))
@@ -1352,7 +1352,7 @@ theorem widget_accum_xor_o1_abi_ok (onExit : ProcessOutcome → Prop) (pl : Link
       intro rwIn a rwOut h
       exact ⟨rwOut, by simpa using h, rfl⟩)
 
-/-- End-to-end `Carbon.AbiCallOk` for the real Clang `-O2` 2-way unrolled binary
+/-- End-to-end `AtomSep.AbiCallOk` for the real Clang `-O2` 2-way unrolled binary
     (`widget_accum_xor_o2Atom`, 29 AArch64 instructions) transferred from the EXACT SAME
     `widgetAccumXorSrc_spec` via `VDec.Transfer.forRangeM_unroll_k` against the EXACT SAME
     `widgetAccumXorSpec`. -/
@@ -1533,7 +1533,7 @@ private theorem writeRWRegions_widgetAcc_head (acc : BitVec 64) (st st' : Widget
 private theorem widgetAcc_take8_drop8 (st : WidgetAcc) :
     Arm64.word64OfBytesLE ((WidgetAcc.toBytes st).take 8) 0 = st.sum ∧
     Arm64.word64OfBytesLE ((WidgetAcc.toBytes st).drop 8) 0 = st.count := by
-  have hs : (Arm64.leBytes64 st.sum).length = 8 := Carbon.Pure.leBytes64_length st.sum
+  have hs : (Arm64.leBytes64 st.sum).length = 8 := AtomSep.Pure.leBytes64_length st.sum
   have htake : (WidgetAcc.toBytes st).take 8 = Arm64.leBytes64 st.sum := by
     simp only [WidgetAcc.toBytes]
     rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
@@ -1541,7 +1541,7 @@ private theorem widgetAcc_take8_drop8 (st : WidgetAcc) :
     simp only [WidgetAcc.toBytes]
     rw [List.drop_append_of_le_length (by omega), List.drop_of_length_le (by omega), List.nil_append]
   rw [htake, hdrop]
-  exact ⟨Carbon.Pure.word64OfBytesLE_leBytes64 st.sum, Carbon.Pure.word64OfBytesLE_leBytes64 st.count⟩
+  exact ⟨AtomSep.Pure.word64OfBytesLE_leBytes64 st.sum, AtomSep.Pure.word64OfBytesLE_leBytes64 st.count⟩
 
 /-- Verify `widgetApplyMixSrc` ONCE via `MProgOk`, calling `widget_mix` against `widgetMixIRSpec`. -/
 theorem widgetApplyMixSrc_ok (tailPost : List Val → SepProp) (acc k : BitVec 64) (st : WidgetAcc) :
@@ -1639,7 +1639,7 @@ theorem widget_apply_mix_o2_refines (ro : List SepRegion) (symAddr : SymId → B
     ⟨rfl, fun v hv => by simp at hv; exact ⟨_, hv⟩⟩
   sep_frame
 
-/-- End-to-end `Carbon.AbiCallOk` for the real Clang `-O2` inlined binary
+/-- End-to-end `AtomSep.AbiCallOk` for the real Clang `-O2` inlined binary
     (`widget_apply_mix_o2Atom`, 10 AArch64 instructions) transferred from `widgetApplyMixSrc_ok`
     via `VDec.Transfer.sim_inline_callee` + `VDec.Transfer.liftFnAtom_transfer_monadic_sound`. -/
 theorem widget_apply_mix_o2_abi_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -1727,7 +1727,7 @@ namespace WidgetState
     none
 
 theorem toBytes_length (s : WidgetState) : (toBytes s).length = 16 := by
-  simp [toBytes, Carbon.Pure.leBytes64_length]
+  simp [toBytes, AtomSep.Pure.leBytes64_length]
 
 theorem fromBytes_toBytes (s : WidgetState) : fromBytes (toBytes s) = some s := by
   have h := WidgetAcc.fromBytes_toBytes { sum := s.acc, count := s.steps }
@@ -1920,10 +1920,10 @@ private theorem readMemRegions_cfg_mask (cfg : BitVec 64) (dq : Dfrac) (c : Widg
       some (Arm64.leBytes64 c.mask) := by
   simp only [sepRegionsToMem, List.map_cons, List.map_nil, readMemRegions, BitVec.sub_self,
     BitVec.toNat_zero, Nat.zero_add, MemWidth.bytes, WidgetCfg.toBytes, List.length_append,
-    Carbon.Pure.leBytes64_length, show (8 ≤ 8 + 8) = true by decide, decide_true, ↓reduceIte,
-    Carbon.Pure.readSlice, List.drop_zero]
-  rw [List.take_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-      List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])]
+    AtomSep.Pure.leBytes64_length, show (8 ≤ 8 + 8) = true by decide, decide_true, ↓reduceIte,
+    AtomSep.Pure.readSlice, List.drop_zero]
+  rw [List.take_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+      List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])]
 
 private theorem readMemRegions_cfg_bias (cfg : BitVec 64) (dq : Dfrac) (c : WidgetCfg) :
     readMemRegions (sepRegionsToMem [(cfg, dq, WidgetCfg.toBytes c)])
@@ -1931,11 +1931,11 @@ private theorem readMemRegions_cfg_bias (cfg : BitVec 64) (dq : Dfrac) (c : Widg
   have hoff8 : (cfg + 8#64 - cfg).toNat = 8 := by
     rw [show cfg + 8#64 - cfg = 8#64 by rw [BitVec.add_comm, BitVec.add_sub_cancel]]; rfl
   simp only [sepRegionsToMem, List.map_cons, List.map_nil, readMemRegions, hoff8, MemWidth.bytes,
-    WidgetCfg.toBytes, List.length_append, Carbon.Pure.leBytes64_length,
-    show (8 + 8 ≤ 8 + 8) = true by decide, decide_true, ↓reduceIte, Carbon.Pure.readSlice]
-  rw [List.drop_append_of_le_length (by simp [Carbon.Pure.leBytes64_length]),
-      List.drop_of_length_le (by simp [Carbon.Pure.leBytes64_length]), List.nil_append,
-      List.take_of_length_le (by simp [Carbon.Pure.leBytes64_length])]
+    WidgetCfg.toBytes, List.length_append, AtomSep.Pure.leBytes64_length,
+    show (8 + 8 ≤ 8 + 8) = true by decide, decide_true, ↓reduceIte, AtomSep.Pure.readSlice]
+  rw [List.drop_append_of_le_length (by simp [AtomSep.Pure.leBytes64_length]),
+      List.drop_of_length_le (by simp [AtomSep.Pure.leBytes64_length]), List.nil_append,
+      List.take_of_length_le (by simp [AtomSep.Pure.leBytes64_length])]
 
 /-- `widgetStateStepM` realizes the pure functional transformer `widgetStateUpdatePure cfg len`
     via `VDec.Transfer.FunctionalizesStruct` (zero separation logic!). -/
@@ -1972,7 +1972,7 @@ private theorem widgetStateStepM_functionalizes (st cfg len : BitVec 64) (dq : D
   simp only [widgetStateStepM, readWidgetStateM, writeWidgetStateM, MProg.load16, MProg.load,
     MProg.map, MProg.store, MProg.readMem16_bind, MProg.readMem_bind, MProg.ret_bind,
     evalMProgPure, hreadSt, haccSteps.1, haccSteps.2, hreadBias, hwriteSt,
-    Carbon.Pure.word64OfBytesLE_leBytes64, widgetStateUpdatePure]
+    AtomSep.Pure.word64OfBytesLE_leBytes64, widgetStateUpdatePure]
 
 private theorem b3_o2_blk3_eq (symAddr : SymId → BitVec 64) (ab : AllocaId → BitVec 64)
     (fuel : Nat) (st cfg len : BitVec 64) (maskBs : List (BitVec 8)) :
@@ -2149,7 +2149,7 @@ theorem widgetStepHoistSrc_ok (callees : CalleeEnv) (tailPost : List Val → Sep
       (fun i cur hi hcurLen => by
         constructor
         · simp only [evalMProgPure_bind, MProg.load, evalMProgPure, hreadMaskOnBuf cur hcurLen,
-            Option.bind_some, widgetXorByteStep, Carbon.Pure.word64OfBytesLE_leBytes64]
+            Option.bind_some, widgetXorByteStep, AtomSep.Pure.word64OfBytesLE_leBytes64]
           rw [evalMProgPure_readElem8_init (sepRegionsToMem ro) buf cur _ i (by omega) (by omega)]
           simp only [Option.bind_some]
           rw [evalMProgPure_writeElem8_init (sepRegionsToMem ro) buf cur _ i _ (by omega) (by omega)]
@@ -2233,7 +2233,7 @@ theorem widgetStepHoistSrc_ok (callees : CalleeEnv) (tailPost : List Val → Sep
       simp only [widgetStateStepM, readWidgetStateM, writeWidgetStateM, MProg.load16, MProg.load,
         MProg.map, MProg.store, MProg.readMem16_bind, MProg.readMem_bind, MProg.ret_bind,
         evalMProgPure, hreadSt, haccSteps.1, haccSteps.2, hreadBias, hwriteSt,
-        Carbon.Pure.word64OfBytesLE_leBytes64, widgetStateUpdatePure]
+        AtomSep.Pure.word64OfBytesLE_leBytes64, widgetStateUpdatePure]
     refine MProgOk.of_evalMProgPure_bind (hfunc ws) ?_
     apply MProgOk.ret
     dsimp only [rwRegionsOwn, regionsOwn, ro, RWRegion.init, VDec.High.structOwn]
@@ -2282,7 +2282,7 @@ theorem widgetStepHoist_licm_transfer (callees : CalleeEnv)
       MProg.readMem_bind] at hmid ⊢
     exact MProgOk.readMem hread0 hmid
 
-/-- End-to-end `Carbon.AbiCallOk` for the real Clang `-O2` LICM-hoisted binary
+/-- End-to-end `AtomSep.AbiCallOk` for the real Clang `-O2` LICM-hoisted binary
     (`widget_step_hoist_o2Atom`, 15 AArch64 instructions) combining `funcByteLoop_forRangeM`,
     `sim_licm_hoist`, and `sim_readMem_ro_elim`. -/
 theorem widget_step_hoist_o2_abi_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
@@ -2320,7 +2320,7 @@ theorem widget_step_hoist_o2_abi_ok (onExit : ProcessOutcome → Prop) (pl : Lin
         have h := rwBytesOwn_ptsTo_noOverlap rb.x2 (bs.map some) rb.x1 dq (WidgetCfg.toBytes cfg)
         have hl1 : (bs.map some).length = bs.length := List.length_map ..
         have hl2 : (WidgetCfg.toBytes cfg).length = 16 := by
-          simp [WidgetCfg.toBytes, Carbon.Pure.leBytes64_length]
+          simp [WidgetCfg.toBytes, AtomSep.Pure.leBytes64_length]
         rw [hl1, hl2] at h
         exact h
       have hno2 : (rwBytesOwn rb.x0 (WidgetState.codec.encode ws) ∗
@@ -2331,7 +2331,7 @@ theorem widget_step_hoist_o2_abi_ok (onExit : ProcessOutcome → Prop) (pl : Lin
           (WidgetCfg.toBytes cfg)
         have hl1 : (WidgetState.codec.encode ws).length = 16 := WidgetState.codec.encode_len ws
         have hl2 : (WidgetCfg.toBytes cfg).length = 16 := by
-          simp [WidgetCfg.toBytes, Carbon.Pure.leBytes64_length]
+          simp [WidgetCfg.toBytes, AtomSep.Pure.leBytes64_length]
         rw [hl1, hl2] at h
         exact h
       sep_rw [hbuf, extract_pers hno1, extract_pers hno2]
@@ -2546,7 +2546,7 @@ theorem hybrid_call_struct_licm_transfer_ok
         simp only [MProg.load, MProg.readMem_bind, MProg.ret_bind]
         refine MProgOk.readMem (hreadCfg ws') ?_
         apply MProgOk.ret
-        rw [Carbon.Pure.word64OfBytesLE_leBytes64]
+        rw [AtomSep.Pure.word64OfBytesLE_leBytes64]
         have hmul : widgetMixPure seed k + BitVec.ofNat 64 i * c.mask + c.mask =
             widgetMixPure seed k + BitVec.ofNat 64 (i + 1) * c.mask := by
           rw [BitVec.ofNat_add, BitVec.add_mul, BitVec.one_mul, BitVec.add_assoc]

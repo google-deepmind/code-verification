@@ -36,7 +36,7 @@ set_option autoImplicit false
 
 namespace VDec.Transfer
 
-open Arm64 Carbon VDec.IR VDec.Extract VDec.High
+open Arm64 AtomSep VDec.IR VDec.Extract VDec.High
 
 private instance : Trans Entails Entails Entails := ⟨Entails.trans⟩
 private instance : Trans Eq Entails Entails := ⟨fun h1 h2 => h1 ▸ h2⟩

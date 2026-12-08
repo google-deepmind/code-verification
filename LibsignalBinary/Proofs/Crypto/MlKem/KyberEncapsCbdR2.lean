@@ -44,9 +44,9 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsCbdR2
 
 open Arm64 (leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Entails MachineRegs Reaches SepProp ptsTo
+open AtomSep (Entails MachineRegs Reaches SepProp ptsTo
   ptsToUninit regsOwn sepConj_mono_left sepConj_mono_right)
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement ObjDataAtom RODataAtomLoaded)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement ObjDataAtom RODataAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca14instantiations4neon17kyber_encapsulateKj4_Kj620_KB1t_Kj600_Kj580_Kja0_Kjb_Kj5_Kj160_Kj2_Kj80_KB29_KB2d_EB8Atom
   cst16_off25a0Atom cst16_off25a0AtomId cst16_off25b0Atom cst16_off25b0AtomId
@@ -176,11 +176,11 @@ private theorem encRhatSetupAtom_ok :
   RODataAtomLoaded cst16_off2700Atom plSub ∗ RODataAtomLoaded cst16_off2710Atom plSub
 
 instance instSepPersistentEncRhatSetupRodataA (plSub : LinkPlacement) :
-    Carbon.SepPersistent (encRhatSetupRodataA plSub) := by
+    AtomSep.SepPersistent (encRhatSetupRodataA plSub) := by
   unfold encRhatSetupRodataA; infer_instance
 
 instance instSepPersistentEncRhatSetupRodataB (plSub : LinkPlacement) :
-    Carbon.SepPersistent (encRhatSetupRodataB plSub) := by
+    AtomSep.SepPersistent (encRhatSetupRodataB plSub) := by
   unfold encRhatSetupRodataB; infer_instance
 
 private theorem rodata_rhat_setup_sub (pl : LinkPlacement) :
@@ -239,7 +239,7 @@ private theorem encCbd2CstSlots_eq_encAtoms (sp : BitVec 64) :
        ptsTo (sp + 0x980#64) .full (leBytes128 (word128OfBytesLE cst16_off25a0Atom.bytes 0)) ∗
        ptsTo (sp + 0x990#64) .full (leBytes128 (word128OfBytesLE cst16_off2600Atom.bytes 0)) ∗
        ptsTo (sp + 0x9a0#64) .full (leBytes128 (word128OfBytesLE cst16_off25f0Atom.bytes 0))) := by
-  unfold encCbd2CstSlots
+  dsimp only [encCbd2CstSlots, AutoCbdEngine.cbd2CstSlotsEnc]
   have hw (a b : ObjDataAtom)
       (h : word128OfBytesLE a.bytes 0 = word128OfBytesLE b.bytes 0 := by decide +kernel) := h
   rw [hw libcrux_ml_kem_cst16_off5b0Atom cst16_off26f0Atom,
@@ -364,7 +364,7 @@ private theorem step_enc_rhat_setup_a {onExit : ProcessOutcome → Prop} {plSub 
       oct_128_ptsTo sp 0x7cf0 .full hp0, oct_128_ptsTo sp 0x7e50 .full hp1,
       oct_128_ptsTo sp 0x7ae0 .full hp2]
   dsimp only [uninitSlots, encRhatSetupRodataA, Nat.reduceAdd, BitVec.ofNat_eq_ofNat]
-  simp only [Carbon.sepConj_emp, Carbon.sepConj_assoc]
+  simp only [AtomSep.sepConj_emp, AtomSep.sepConj_assoc]
   rw [show rb = { rb with
         sp := sp, x19 := sp + 0x3250#64, x23 := sp + 0x60c0#64, x29 := sp + 0x8120#64 }
       by cases rb; simp_all]
@@ -436,7 +436,7 @@ private theorem step_enc_rhat_setup_b {onExit : ProcessOutcome → Prop} {plSub 
     hv0, hv1, hv2, hv3, hv4, hv8⟩
   rw [ptsToUninit_eq_uninitSlots sp 0x850 16 22 (by decide), oct_128_ptsTo sp 0x3250 .full hp3]
   dsimp only [uninitSlots, encRhatSetupRodataB, Nat.reduceAdd, BitVec.ofNat_eq_ofNat]
-  simp only [Carbon.sepConj_emp, Carbon.sepConj_assoc]
+  simp only [AtomSep.sepConj_emp, AtomSep.sepConj_assoc]
   cases rbMid with
   | mk rx0 rx1 rx2 rx3 rx4 rx5 rx6 rx7 rx8 rx9 rx10 rx11 rx12 rx13 rx14 rx15
        rx16 rx17 rx18 rx19 rx20 rx21 rx22 rx23 rx24 rx25 rx26 rx27 rx28 rx29 rx30 rsp pstate fpsr simd =>
@@ -501,8 +501,8 @@ theorem step_enc_rhat_setup {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
         ptsTo (sp + 0x7cf0#64) .full prf0 ∗ ptsToUninit (sp + 0x7d70#64) 0xe0 ∗
         ptsTo (sp + 0x7e50#64) .full prf1 ∗ ptsToUninit (sp + 0x7ed0#64) 0x210 ∗ R) post := by
   let plSub := shiftAtomPl pl kyberEncapsNeonAtom.id encRhatSetupAtom.id 0x3ec8
-  have hc := Carbon.extract_pers ((ctx_encNeon pl).trans (codeAtomLoaded_subAtom encRhatSetupAtom_ok))
-  have hr := Carbon.extract_pers ((ctx_rodata pl).trans (rodata_rhat_setup_sub pl))
+  have hc := AtomSep.extract_pers ((ctx_encNeon pl).trans (codeAtomLoaded_subAtom encRhatSetupAtom_ok))
+  have hr := AtomSep.extract_pers ((ctx_rodata pl).trans (rodata_rhat_setup_sub pl))
   have hpers : Kyber1024LoadedCtx pl ⊢
       CodeAtomLoaded encRhatSetupAtom plSub ∗ encRhatSetupRodataA plSub ∗
         encRhatSetupRodataB plSub ∗ Kyber1024LoadedCtx pl := by
@@ -515,8 +515,8 @@ theorem step_enc_rhat_setup {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     (Entails.trans (sepConj_mono_left _ hpers) (by sep_cancel; exact Entails.refl _))
     (step_enc_rhat_setup_a rb hsp_al hrb_sp hx19 hx23 hx29 hp0 hp1 hp2 hp3 fun rbMid hmid => ?_)
   refine Reaches.mono_pre
-    (Carbon.sepConj_mono_right (CodeAtomLoaded encRhatSetupAtom plSub)
-      (Carbon.sepConj_elim_right (encRhatSetupRodataA plSub) _)) ?_
+    (AtomSep.sepConj_mono_right (CodeAtomLoaded encRhatSetupAtom plSub)
+      (AtomSep.sepConj_elim_right (encRhatSetupRodataA plSub) _)) ?_
   refine forget_ptsTo_at (addr := sp + 0x7ae0#64) (bs := prf2) ?_
   refine forget_ptsTo_at (addr := sp + 0x7cf0#64) (bs := prf0) ?_
   refine forget_ptsTo_at (addr := sp + 0x7e50#64) (bs := prf1) ?_
@@ -533,10 +533,10 @@ theorem step_enc_rhat_setup {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   have hpc_out : plSub.atomAddr encRhatSetupAtom.id + 0x28c#64 =
       pl.atomAddr kyberEncapsNeonAtom.id + 0x4154#64 := by
     dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self]
-    exact Carbon.atomAddr_add_off_add (pl.atomAddr kyberEncapsNeonAtom.id) 0x3ec8 0x28c
+    exact AtomSep.atomAddr_add_off_add (pl.atomAddr kyberEncapsNeonAtom.id) 0x3ec8 0x28c
   rw [hpc_out]
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right (CodeAtomLoaded encRhatSetupAtom plSub) _) ?_
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right (encRhatSetupRodataB plSub) _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right (CodeAtomLoaded encRhatSetupAtom plSub) _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right (encRhatSetupRodataB plSub) _) ?_
   refine forget_ptsTo_at (addr := sp + 0x3250#64) (bs := prf3) ?_
   rw [hp3]
   refine merge_uninit_sp sp 0x3250 128 0x180 0x32d0 0x200 rfl rfl (by decide) ?_

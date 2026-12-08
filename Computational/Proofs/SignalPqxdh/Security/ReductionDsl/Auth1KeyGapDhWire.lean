@@ -15,6 +15,7 @@ import Computational.Proofs.SignalPqxdh.Security.Auth1KeyGapDhSigBound
 import Computational.Proofs.SignalPqxdh.Security.ReductionDsl.Auth1KeyGapDhSessionSplit
 import VCVio.EvalDist.Monad.Basic
 import VCVio.OracleComp.EvalDist.Measure
+public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyGapDhIdComb -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyGapDhIdSim -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Security.FgGapDh1KeyPre
 import Computational.Proofs.SpecLemmas.SignalPqxdh.Game
@@ -1068,5 +1069,199 @@ theorem fgAuth1KeyGapDhProg_gapDhWithSign_eq (P : Primitives)
     GapDhWithSign P isValidDhTriple pow8 (fgAuth1KeyGapDhDslAdv S b A) =
       GapDhWithSign P isValidDhTriple pow8 (fgAuth1KeyGapDhAdv4 S b A) := by
   simp only [GapDhWithSign, fgAuth1KeyGapDhDslAdv_eq]
+
+/-! ## Case-C (`DH3`-only) send-mixture adversary `fgAuth1KeyGapDhSendDslAdv` -/
+
+/-- Case-C (`DH3`-only) one-key `Auth` `GapDhWithSign` reduction `fgAuth1KeyGapDhSendProg S b.q_total`
+    packaged as a `GapDhWithSignAdv`. -/
+@[expose] def fgAuth1KeyGapDhSendDslAdv (S : Setup) (b : QueryBudget)
+    (A : BoundedAdv (AuthAdversary S) b) : GapDhWithSignAdv where
+  run U V := (fgAuth1KeyGapDhSendProg S b.q_total).eval (fun _ => A.1.run) (U, V)
+  q_ddh  := authGdhQueryBudget S b
+  q_sig  := 2 * min S.N_spk_tot S.N_recv
+  q_prim := gdhPrimQueryBudget S b
+
+section SendHelpers
+set_option allowUnsafeReducibility true in
+attribute [local implicit_reducible] sigAndDdhOracle gapDhDdhOracle
+
+private theorem fgAuth1KeyGapDhSendDslAdv_run (S : Setup) (b : QueryBudget)
+    (A : BoundedAdv (AuthAdversary S) b) (U V : Bytes) :
+    (fgAuth1KeyGapDhSendDslAdv S b A).run U V =
+      (fgAuth1KeyGapDhSendProg S b.q_total).eval (fun _ => A.1.run) (U, V) := rfl
+
+private theorem isQueryBoundP_fgAuth1KeyGapDhSendProg_of_runAt
+    (S : Setup) (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b) (U V : Bytes)
+    (P : (PrimBaseSpec + sigAndDdhOracle.spec).Domain → Prop) [DecidablePred P] (N : ℕ)
+    (hUnif : ∀ n : ℕ, ¬ P (Sum.inl (Sum.inl n)))
+    (hAt : ∀ t sIdx, IsQueryBoundP (fgAuth1KeyGapDhRunAt false t sIdx S b A U V) P N) :
+    IsQueryBoundP ((fgAuth1KeyGapDhSendProg S b.q_total).eval (fun _ => A.1.run) (U, V)) P N := by
+  have hA : IsQueryBoundP A.1.run (fun q : ℕ ⊕ AuthQuery S => q.isRight = true) b.q_total := by
+    have h := SignalPqxdh.QueryBounded.auth_total A.2
+    convert h using 1
+    funext q; cases q <;> rfl
+  unfold CostedReduction.eval CostedReduction.impl
+  dsimp only [fgAuth1KeyGapDhSendProg]
+  rw [a1g2SendInitDsl_eval]
+  simp only [bind_assoc, pure_bind]
+  refine (isQueryBoundP_bind (isQueryBoundP_unifGdhSign_zero _ P hUnif) fun role hRole => ?_).mono
+    (Nat.zero_add N).le
+  by_cases hSend0 : S.N_send_tot = 0
+  · have hOpk0 : S.N_send_opk_tot = 0 := by unfold Setup.N_send_tot at hSend0; omega
+    have hNoOpk0 : S.N_send_no_opk_tot = 0 := by unfold Setup.N_send_tot at hSend0; omega
+    have hRole0 : sampleRoleSend2Prob S = pure (.inr (.inl (0, 0))) := by
+      unfold sampleRoleSend2Prob
+      by_cases hId : S.N_id = 0 <;> simp [hId, hOpk0, hNoOpk0]
+    have hMem := mem_support_unifGdhSign hRole
+    rw [hRole0, support_pure, Set.mem_singleton_iff] at hMem
+    subst hMem
+    refine (isQueryBoundP_bind (isQueryBoundP_unifGdhSign_zero _ P hUnif) fun spk hSpk => ?_).mono
+      (Nat.zero_add N).le
+    obtain ⟨sIdx, rfl⟩ := sampleSpkPair2Prob_mem_support S (mem_support_unifGdhSign hSpk)
+    have hBody :
+        (unifGdhSign ($ᵗ Bool) >>= fun secb =>
+          ((simulateQ (handlerImpl (C := authCodec S) (a1g2HandleDsl S b.q_total)) A.1.run).run
+              (a1g2StToVal S b.q_total (U, (V, (.inr (.inl (0, 0)), paSpkOpt S sIdx)))
+                (FgAuth1KeySimState.empty S secb)) >>=
+            fun p => (a1g2FinishDsl S b.q_total).eval (.cons p.2 (.cons p.1 .nil)))) =
+          fgAuth1KeyGapDhRunAt false 0 sIdx S b A U V := by
+      unfold fgAuth1KeyGapDhRunAt
+      exact congrArg (unifGdhSign ($ᵗ Bool) >>= ·)
+        (funext fun secb => a1g2Run_eq_sendZero S b.q_total hSend0 U V sIdx A.1.run hA secb)
+    change IsQueryBoundP
+      (unifGdhSign ($ᵗ Bool) >>= fun secb =>
+        ((simulateQ (handlerImpl (C := authCodec S) (a1g2HandleDsl S b.q_total)) A.1.run).run
+            (a1g2StToVal S b.q_total (U, (V, (.inr (.inl (0, 0)), paSpkOpt S sIdx)))
+              (FgAuth1KeySimState.empty S secb)) >>=
+          fun p => (a1g2FinishDsl S b.q_total).eval (.cons p.2 (.cons p.1 .nil)))) P N
+    rw [hBody]
+    exact hAt 0 sIdx
+  · obtain ⟨t, rfl⟩ := sampleRoleSend2Prob_mem_support S (Nat.pos_of_ne_zero hSend0)
+      (mem_support_unifGdhSign hRole)
+    refine (isQueryBoundP_bind (isQueryBoundP_unifGdhSign_zero _ P hUnif) fun spk hSpk => ?_).mono
+      (Nat.zero_add N).le
+    obtain ⟨sIdx, rfl⟩ := sampleSpkPair2Prob_mem_support S (mem_support_unifGdhSign hSpk)
+    have hBody :
+        (unifGdhSign ($ᵗ Bool) >>= fun secb =>
+          ((simulateQ (handlerImpl (C := authCodec S) (a1g2HandleDsl S b.q_total)) A.1.run).run
+              (a1g2StToVal S b.q_total (pa2Val S U V false t sIdx)
+                (FgAuth1KeySimState.empty S secb)) >>=
+            fun p => (a1g2FinishDsl S b.q_total).eval (.cons p.2 (.cons p.1 .nil)))) =
+          fgAuth1KeyGapDhRunAt false t sIdx S b A U V := by
+      unfold fgAuth1KeyGapDhRunAt
+      exact congrArg (unifGdhSign ($ᵗ Bool) >>= ·)
+        (funext fun secb => a1g2Run_eq S b.q_total U V false t sIdx A.1.run hA secb)
+    change IsQueryBoundP
+      (unifGdhSign ($ᵗ Bool) >>= fun secb =>
+        ((simulateQ (handlerImpl (C := authCodec S) (a1g2HandleDsl S b.q_total)) A.1.run).run
+            (a1g2StToVal S b.q_total (pa2Val S U V false t sIdx)
+              (FgAuth1KeySimState.empty S secb)) >>=
+          fun p => (a1g2FinishDsl S b.q_total).eval (.cons p.2 (.cons p.1 .nil)))) P N
+    rw [hBody]
+    exact hAt t sIdx
+
+private theorem a1g2SendInitDsl_queries_zero (S : Setup) (K : Nat)
+    (w : pqSigAndDdhIface.Tag → Nat) :
+    (a1g2SendInitDsl S K).queries w SignalPqxdh.LegacyCosted.samplerZeroQueryWeight = 0 := by
+  unfold a1g2SendInitDsl fgInitSend2Dsl sampleRoleSend2C sampleSpkPair2C bernoulliRatioC
+  by_cases h0 : S.N_id = 0 <;> split_ifs <;>
+    simp [liftGdhComp, bindV, Comp.iteC, Comp.sampleIndexC, Comp.sampleBoolC,
+      SignalPqxdh.LegacyCosted.samplerZeroQueryWeight, Comp.queries]
+
+private theorem fgAuth1KeyGapDhSendProg_primBounded_gdhPrimQueryBudget (S : Setup) (K : Nat)
+    (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b) (U V : Bytes) :
+    ((fgAuth1KeyGapDhSendProg S K).eval (fun _ => A.1.run) (U, V)).IsQueryBoundP
+      (fun q => isPrimQuery q = true) (gdhPrimQueryBudget S b) := by
+  refine (CostedReduction.queryBound_eval₂ (fgAuth1KeyGapDhSendProg S K)
+    (fun q => isPrimQuery q = true)
+    SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight
+    SignalPqxdh.LegacyCosted.samplerZeroQueryWeight ?_ ?_
+    (fun t => isAuthSessionQ t = true) (kL := 32) (kH := 16 * (5 * S.N_dh + S.N_sess_tot + 12))
+    (by omega)
+    (fun t s _ => a1gHandle_primBound_heavy S K s t)
+    (fun t s ht => a1gHandle_primBound_light S K s t (by simpa using ht))
+    (fun _ => A.1.run) b.q_total (min b.q_on S.N_sess_tot)
+    (authAdv_gameBound S b A) (fun _ => authAdv_sessionBound_on S b A) (U, V)).mono ?_
+  · intro g x hx
+    cases g with
+    | inl t => simp [SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight]
+    | inr t => simp [pqSigAndDdhIface, pqChalIface, isPrimQuery] at hx
+  · intro k
+    change IsQueryBoundP
+      (liftM (OracleSpec.query (spec := PrimBaseSpec + sigAndDdhOracle.spec) (Sum.inl (Sum.inl k))))
+      (fun q => isPrimQuery q = true) 0
+    rw [isQueryBoundP_query_iff]
+    simp [isPrimQuery]
+  · have h0 : (fgAuth1KeyGapDhSendProg S K).init.queries
+        SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight
+        SignalPqxdh.LegacyCosted.samplerZeroQueryWeight = 0 :=
+      a1g2SendInitDsl_queries_zero S K SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight
+    have hF : (fgAuth1KeyGapDhSendProg S K).finish.queries
+        SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight
+        SignalPqxdh.LegacyCosted.samplerZeroQueryWeight ≤ S.N_dh * 4 + S.N_sess_tot * 2 :=
+      a1g_finish_prim_le S K
+    rw [h0, ← a1g_split_prim_eq_gdhPrimQueryBudget S b]
+    set q := b.q_total
+    set k := min q (min b.q_on S.N_sess_tot)
+    set X := 5 * S.N_dh + S.N_sess_tot + 12
+    have hk : k ≤ q := min_le_left _ _
+    have hF' : (fgAuth1KeyGapDhSendProg S K).finish.queries
+        SignalPqxdh.LegacyCosted.chalIfacePrimQueryWeight
+        SignalPqxdh.LegacyCosted.samplerZeroQueryWeight ≤ 16 * X := by omega
+    obtain ⟨r, hr⟩ : ∃ r, q = k + r := ⟨q - k, by omega⟩
+    obtain ⟨d, hd⟩ : ∃ d, 16 * X = 32 + d := ⟨16 * X - 32, by omega⟩
+    have h1 : 16 * X - 32 = d := by omega
+    have h2 : q - k = r := by omega
+    have h3 : 16 * (k + 1) * X = (k + 1) * (32 + d) := by rw [← hd]; ring
+    rw [h1, h2, h3]
+    nlinarith
+
+end SendHelpers
+
+set_option linter.style.haveILetI false in
+/-- `fgAuth1KeyGapDhSendDslAdv` and `fgAuth1KeyGapDhSendAdv` induce the same `gapDhWithSignExp`
+    distribution. -/
+theorem fgAuth1KeyGapDhSendDslAdv_eq (P : Primitives)
+    (isValidDhTriple : Bytes → Bytes → Bytes → Bool) (pow8 : Bytes → Bytes)
+    (S : Setup) (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b) :
+    𝒟[gapDhWithSignExp P isValidDhTriple pow8 (fgAuth1KeyGapDhSendDslAdv S b A)] =
+      𝒟[gapDhWithSignExp P isValidDhTriple pow8 (fgAuth1KeyGapDhSendAdv S b A)] := by
+  letI : DiscreteMeasurableSpace (List UInt8) := ⟨fun _ => trivial⟩
+  letI : DiscreteMeasurableSpace Bytes := ⟨fun _ => trivial⟩
+  letI : DiscreteMeasurableSpace (B 32).denote := ⟨fun _ => trivial⟩
+  unfold gapDhWithSignExp
+  rw [evalDist_bind_of_discrete, evalDist_bind_of_discrete]
+  refine congrArg (𝒟[sampleScalar32].bind ·) (funext fun u => ?_)
+  rw [evalDist_bind_of_discrete, evalDist_bind_of_discrete]
+  refine congrArg (𝒟[sampleScalar32].bind ·) (funext fun v => ?_)
+  dsimp only
+  rw [evalDist_bind_of_discrete, evalDist_bind_of_discrete, fgAuth1KeyGapDhSendDslAdv_run,
+    primBaseImpl_eq]
+  exact congrArg (fun μ : MeasureTheory.Measure Bytes => μ.bind _)
+    (fgAuth1KeyGapDhSendProg_eval_eq S b A (P.x25519Base u) (P.x25519Base v) (primImpl P) _)
+
+/-- `fgAuth1KeyGapDhSendDslAdv` satisfies `GapDhWithSignAdv.Bounded`. -/
+theorem fgAuth1KeyGapDhSendDslAdv_bounded (S : Setup) (b : QueryBudget)
+    (A : BoundedAdv (AuthAdversary S) b) :
+    (fgAuth1KeyGapDhSendDslAdv S b A).Bounded := by
+  refine ⟨fun U V => ?_, fun U V => ?_, fun U V => ?_⟩
+  · exact isQueryBoundP_fgAuth1KeyGapDhSendProg_of_runAt S b A U V
+      (fun q => isDdhChalQuery q = true) (authGdhQueryBudget S b)
+      (fun n => by simp [isDdhChalQuery])
+      (fun t sIdx => isQueryBoundP_fgAuth1KeyGapDhRunAt_ddh false t sIdx S b A U V)
+  · exact isQueryBoundP_fgAuth1KeyGapDhSendProg_of_runAt S b A U V
+      (fun q => isSigChalQuery q = true) (2 * min S.N_spk_tot S.N_recv)
+      (fun n => by simp [isSigChalQuery])
+      (fun t sIdx => isQueryBoundP_fgAuth1KeyGapDhRunAt_sig false t sIdx S b A U V)
+  · exact fgAuth1KeyGapDhSendProg_primBounded_gdhPrimQueryBudget S b.q_total b A U V
+
+/-- `fgAuth1KeyGapDhSendDslAdv` and `fgAuth1KeyGapDhSendAdv` have equal `GapDhWithSign`
+    advantage. -/
+theorem fgAuth1KeyGapDhSendProg_gapDhWithSign_eq (P : Primitives)
+    (isValidDhTriple : Bytes → Bytes → Bytes → Bool) (pow8 : Bytes → Bytes)
+    (S : Setup) (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b) :
+    GapDhWithSign P isValidDhTriple pow8 (fgAuth1KeyGapDhSendDslAdv S b A) =
+      GapDhWithSign P isValidDhTriple pow8 (fgAuth1KeyGapDhSendAdv S b A) := by
+  simp only [GapDhWithSign, fgAuth1KeyGapDhSendDslAdv_eq]
 
 end SignalPqxdh.Security.ReductionDsl.AuthHs

@@ -235,7 +235,8 @@ open Computational.Proofs.WordRAM.Form1.Pqxdh.Desc (dslCompSize_le_size)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.Link (AuthPrfCpaHElim AuthSigGdhHPrimCap KernelSim1
   KernelSim1Aux KernelSim2 KernelSim2Aux WireCompat a1g2KindProgH_ddh_sig_caps
   a1s2KindProgH_sig_ddh_caps aeadCpa1KeyKindProg_choose_len_le answersInSInv_keyIndGdhReal
-  answersInSInv_keyIndPrim_capChalS answersInSInv_keyIndSigReal capQ₀_eq_capQ coinUnif_gdhReal
+  answersInSInv_keyIndPrim_capChalS answersInSInv_keyIndSigReal authSigGdhHPrimCap_proved
+  capQ₀_eq_capQ coinUnif_gdhReal
   coinUnif_intReal coinUnif_mkReal coinUnif_primBaseImpl coinUnif_sigReal keyIndPrimAnsPred
   keyIndPrimAnsPred_default keyIndPrimAnsPred_primBaseImpl keyIndSigDdhAnsPred pqBaseSampFn
   pqBaseSampFn_deq pqPrimToAuthR2_totalQueries primBaseImpl_inl reSampR2_authPrim_primBounded
@@ -1745,7 +1746,7 @@ private theorem authNativeAns_primBaseImpl {P : Primitives} (hP : CryptoWellForm
   subst hu
   exact authPrim_word1_primVal hP hSpqr h16 hB_spqr hB_pt hB_ct g x hx
 
-private theorem authPrim_capChalS_of {k : ℕ} {P : Primitives} {B_msg B_pt B_ct : ℕ}
+theorem authPrim_capChalS_of {k : ℕ} {P : Primitives} {B_msg B_pt B_ct : ℕ}
     {AnsPrim : AnsPred pqAuthPrimIface}
     (hDef : ∀ g x, AuthDomShort B_msg B_pt B_ct g x →
       AnsPrim g x (pqAuthPrimIface.dec g x (capDefault PrimBaseSpec (pqAuthPrimIface.enc g x))))
@@ -2019,580 +2020,7 @@ private theorem authShcr_arm_gen {S : Setup} {b : QueryBudget}
       (shcrAuth1KeyKindProgH_eval2_elim S b P (pk, sk) cm.2 y b.q_total false)
   exact (((hStage.trans hCanon2).trans hSamp2).trans hClamp2).trans hElim2
 
-private theorem authCpa_arm_gen {S : Setup} {b : QueryBudget}
-    {w n B_msg B_pt B_ct : ℕ} (hw : 0 < w)
-    {AnsPrim : AnsPred pqAuthPrimIface}
-    {R : AuthReds} {A : BoundedAdv (AuthAdversary S) b}
-    {P : Primitives}
-    (hDef : ∀ g x, AuthDomShort B_msg B_pt B_ct g x →
-      AnsPrim g x (pqAuthPrimIface.dec g x (capDefault PrimBaseSpec (pqAuthPrimIface.enc g x))))
-    (hImp : ∀ g x u, AuthDomShort B_msg B_pt B_ct g x →
-      u ∈ support (primBaseImpl P (pqAuthPrimIface.enc g x)) →
-      AnsPrim g x (pqAuthPrimIface.dec g x u))
-    (hCpaK : KernelSim2Q (pqAuthPrimWireSecW tightWidths) (pqBaseSampFn w hw) AnsPrim
-      (AuthDomShort B_msg B_pt B_ct)
-      (canonAuthPrimR2 tightWidths (aeadCpa1KeyKindProgH S b))
-      (fun c? => ((cpaWire (authGame S)).cIn₂.encode c?).length ≤ authNIO n)
-      (cpaWire (authGame S)) R.cpa w b.q_total A.1.run ())
-    (hElimPC : AuthPrfCpaHElim S P b A) :
-    RunEqD2 (fun impl => impl = primBaseImpl P)
-      (fun σ impl s => HEq σ Unit ∧ HEq impl (liftImplS (primBaseImpl P)) ∧ HEq s ())
-      (fun c? => ((cpaWire (authGame S)).cIn₂.encode c?).length ≤ authNIO n)
-      (cpaSplit <$> (R.cpaAdv S b w A).choose) (R.cpaAdv S b w A).dist
-      (cpaSplit <$> ((auth1KeyKindDslFamily S).R.eval.cpa b A).choose)
-      ((auth1KeyKindDslFamily S).R.eval.cpa b A).dist := by
-  let fp : SampFn pqAuthPrimIface := pqBaseSampFn w hw
-  let Gp : ImplClass PrimBaseSpec := fun σ impl s =>
-    HEq σ Unit ∧ HEq impl (liftImplS (primBaseImpl P)) ∧ HEq s ()
-  let YOK : Option Bytes → Prop :=
-    fun c? => ((cpaWire (authGame S)).cIn₂.encode c?).length ≤ authNIO n
-  let Rd0 := aeadCpa1KeyKindProgH S b
-  let RdC := canonAuthPrimR2 tightWidths Rd0
-  obtain ⟨hY₁, hY₂⟩ := reSampR2_authPrim_primBounded (q := b.q_total)
-    (q_prim := primQueryBudget S b) fp RdC
-    ((CanonComp.canonAuthPrimR2_totalQueries tightWidths (fun _ => rfl) Rd0 b.q_total).le.trans
-      (aeadCpa1KeyKindProgH_q_prim S b))
-  have hStageC : RunEqD2 (fun impl => impl = primBaseImpl P) Gp YOK
-      (capQ ![isPrimQuery₀] ![primQueryBudget S b] (capDefault PrimBaseSpec)
-        (R.cpa.eval1 w RAMMacros.none (cpaWire (authGame S)) (fun _ => A.1.run) () b.q_total))
-      (fun st y => capQ ![isPrimQuery₀] ![primQueryBudget S b] (capDefault PrimBaseSpec)
-        (R.cpa.eval2 w RAMMacros.none (cpaWire (authGame S)) st y b.q_total))
-      ((reSampR2 fp RdC).eval1 (fun _ => A.1.run) () b.q_total false)
-      (fun m y => (reSampR2 fp RdC).eval2 m y b.q_total false) :=
-    runEqD2_wire_of_kernelSim2Q (pqAuthPrimWireSecW tightWidths)
-      (pqAuthPrimW_bridgeCompat tightWidths) fp AnsPrim
-      (AuthDomShort B_msg B_pt B_ct) RdC YOK (cpaWire (authGame S)) rfl rfl R.cpa w
-      b.q_total A.1.run () hCpaK
-      ![isPrimQuery₀] ![primQueryBudget S b] ![primQueryBudget S b] (capDefault PrimBaseSpec)
-      hDef (fun impl himpl g x' u hx hu => by subst himpl; exact hImp g x' u hx hu)
-      (fun σ impl₂ s ⟨hσ, himpl, hs⟩ => by
-        cases hσ; cases himpl; cases hs
-        exact ⟨fun _ => True, authPrim_capChalS_of hDef hImp _, trivial⟩)
-      (fun j => by fin_cases j; exact hY₁ _ _)
-      (fun m y _ j => by fin_cases j; exact hY₂ m y)
-  have hCanon2 : RunEqD2 (fun impl => impl = primBaseImpl P) Gp YOK
-      ((reSampR2 fp RdC).eval1 (fun _ => A.1.run) () b.q_total false)
-      (fun m y => (reSampR2 fp RdC).eval2 m y b.q_total false)
-      ((reSampR2 fp Rd0).eval1 (fun _ => A.1.run) () b.q_total false)
-      (fun m y => (reSampR2 fp Rd0).eval2 m y b.q_total false) :=
-    (reSampR2_canon_cpaH_runEqD2 S b fp (fun _ => A.1.run) () b.q_total b.q_total false).mono
-      (fun _ h => h) (fun _ _ _ h => h) (fun _ _ => trivial)
-  have hSamp2 : RunEqD2 (fun impl => impl = primBaseImpl P) Gp YOK
-      ((reSampR2 fp Rd0).eval1 (fun _ => A.1.run) () b.q_total false)
-      (fun m y => (reSampR2 fp Rd0).eval2 m y b.q_total false)
-      (Rd0.eval1 (fun _ => A.1.run) () b.q_total false)
-      (fun m y => Rd0.eval2 m y b.q_total false) :=
-    runEqD2_reSampR2 fp (pqBaseSampFn_deq w hw)
-      (fun impl himpl m => by subst himpl; dsimp only; rw [simulateQ_query_eq', primBaseImpl_inl])
-      (fun σ impl s ⟨hσ, himpl, hs⟩ => by
-        cases hσ; cases himpl; cases hs; exact coinUnif_primBaseImpl P)
-      Rd0 (fun _ => A.1.run) () b.q_total b.q_total false
-  have hElimY : RunEqD2 (fun impl => impl = primBaseImpl P) Gp YOK
-      (Rd0.eval1 (fun _ => A.1.run) () b.q_total false)
-      (fun m y => Rd0.eval2 m y b.q_total false)
-      ((aeadCpa1KeyKindProg S b).eval1 (fun _ => A.1.run) () b.q_total false)
-      (fun m y => (aeadCpa1KeyKindProg S b).eval2 m y b.q_total false) :=
-    hElimPC.cpa_elim.mono (fun _ h => h) (fun _ _ _ h => h) (fun _ _ => trivial)
-  exact runEqD2_cpa_family' (auth1KeyKindDslFamily S).R
-    (((hStageC.trans hCanon2).trans hSamp2).trans hElimY)
-
-private theorem authInt_arm_gen {S : Setup} {b : QueryBudget}
-    {w B_msg B_pt B_ct : ℕ} (hw : 0 < w)
-    {AnsHm : AnsPred pqPrfHmacIface}
-    {R : AuthReds} {A : BoundedAdv (AuthAdversary S) b}
-    {P : Primitives}
-    (hIntReal : ∀ (c : Bool) (key : Bytes) {k : ℕ}
-      (ps : Fin k → (ℕ ⊕ PrimQuery) ⊕ PrfHmacQuery → Bool),
-      AnswersInSInv (capChalS ps (capDefault (PrimBaseSpec + prfHmacSpec))
-        (intReal P c key) ∘ₛ wireBridge pqPrfHmacIface)
-        (fun g x y => AuthHmDomShort B_msg B_pt B_ct g x → AnsHm g x y)
-        (fun bs => IntCacheShort bs.2))
-    (hIntK : KernelSim1 (pqPrfHmacWireSecW tightWidths) (pqBaseSampFn w hw) AnsHm
-      (canonPrfHmacR tightWidths (prfHmac1KeyKindProgH S b))
-      (intWire (authGame S)) R.int w b.q_total A.1.run ())
-    (hIntD : CanonDom1 (pqBaseSampFn w hw) AnsHm (AuthHmDomShort B_msg B_pt B_ct)
-      (canonPrfHmacR tightWidths (prfHmac1KeyKindProgH S b)) A.1.run ())
-    (hElimPC : AuthPrfCpaHElim S P b A) :
-    PrfHmac P (R.intAdv S b w A) = PrfHmac P ((auth1KeyKindDslFamily S).R.eval.int b A) := by
-  let Gint : ImplClass (PrimBaseSpec + prfHmacSpec) := fun σ impl s =>
-    ∃ c k, HEq σ (List (Bytes × Bytes)) ∧
-      HEq impl (intReal P c k) ∧ HEq s ([] : List (Bytes × Bytes))
-  refine prfHmac_eq_of_runEqD (Good := Gint) P _ _ ?_ (fun c k => ⟨c, k, .rfl, .rfl, .rfl⟩)
-  have hWInt := runEqD_wire_canon1 (pqPrfHmacWireSecW tightWidths)
-    (pqPrfHmacW_bridgeCompat tightWidths) (pqBaseSampFn w hw) (pqBaseSampFn_deq w hw)
-    AnsHm (AuthHmDomShort B_msg B_pt B_ct)
-    (canonPrfHmacR tightWidths (prfHmac1KeyKindProgH S b)) (prfHmac1KeyKindProgH S b)
-    (intWire (authGame S)) rfl R.int w b.q_total A.1.run ()
-    hIntK hIntD (reSampR_canon_hmH_eval S b (pqBaseSampFn w hw) (fun _ => A.1.run) ())
-  have hIntPrf : IsQueryBoundP (simulateQ (primElimL prfHmacSpec P)
-        ((prfHmac1KeyKindProgH S b).eval (fun _ => A.1.run) ()))
-      (fun q => q.isRight = true) (S.N_recv_tot + 1) := by
-    rw [hElimPC.int_elim]
-    exact isQueryBoundP_simulateQ_primElimL P _ (fun _ h => Bool.noConfusion h) _ _
-      (((auth1KeyKindDslFamily S).queryBounds.int_bounded b A).1)
-  change RunEqD Gint
-    (capQ₀ ![fun q => q.isRight, isPrimQuery] ![S.N_recv_tot + 1, primQueryBudget S b]
-      (R.int.eval w RAMMacros.none (intWire (authGame S)) (fun _ => A.1.run) () b.q_total))
-    ((prfHmac1KeyKindProg S b).eval (fun _ => A.1.run) ())
-  rw [capQ₀_eq_capQ]
-  refine runEqD_capQ_primElim P ![fun q => q.isRight, isPrimQuery]
-    ![S.N_recv_tot + 1, primQueryBudget S b] (capDefault (PrimBaseSpec + prfHmacSpec))
-    hWInt ?_ ?_ prfCap_split' ?_ ?_ ?_
-  · rintro σ impl s ⟨c, k, hσ, himpl, hs⟩; cases hσ; cases himpl; cases hs
-    exact ⟨coinUnif_capChalS_primL _ _ prfCap_coin_false' _ (coinUnif_intReal P c k),
-      _, hIntReal c k _, intCacheShort_nil⟩
-  · rintro σ impl s ⟨c, k, hσ, himpl, hs⟩; cases hσ; cases himpl; cases hs
-    exact implS_prim_liftTarget_add P _
-  · intro j hj; fin_cases j
-    · rcases hj (.inr (.eval [])) rfl with ⟨_, h⟩; cases h
-    · exact prfHmac1KeyKindProgH_primBounded S b A ()
-  · intro j hj; fin_cases j
-    · exact hIntPrf
-    · exfalso; exact Bool.noConfusion (hj (.x25519Base []))
-  · refine runEqD_of_primElimL P (fun σ impl s ⟨c, k, hσ, himpl, hs⟩ => ?_) hElimPC.int_elim
-    cases hσ; cases himpl; cases hs; exact absorb_primBaseImpl_liftTarget_add P _
-
-/-- Generic 7-arm `Auth` advantage linker shared by `authAdvLinkAtP_of_canonKernelSim`,
-`authAdvLinkAtP_of_canonKernelSimAns`, and `CanonAuFuelsT.authAdvLinkAtP_of_canonKernelSimAnsT`. -/
-theorem authAdvLinkAtP_core {S : Setup} {b : QueryBudget}
-    {w n B_msg B_pt B_ct : ℕ} (hw : 0 < w)
-    {AnsPrim : AnsPred pqAuthPrimIface} {AnsMk : AnsPred pqPrfMkIface}
-    {AnsHm : AnsPred pqPrfHmacIface}
-    {GoodSig GoodGdh : ImplClass (PrimBaseSpec + sigAndDdhSpec)}
-    {R : AuthReds} {A : BoundedAdv (AuthAdversary S) b} (hFit : AllGameQueriesFit n A.1.run)
-    (hPrimSG : AuthSigGdhHPrimCap S b A)
-    {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
-    (hElimPC : AuthPrfCpaHElim S P b A)
-    (hDefPrim : ∀ g x, AuthDomShort B_msg B_pt B_ct g x →
-      AnsPrim g x (pqAuthPrimIface.dec g x (capDefault PrimBaseSpec (pqAuthPrimIface.enc g x))))
-    (hImpPrim : ∀ g x u, AuthDomShort B_msg B_pt B_ct g x →
-      u ∈ support (primBaseImpl P (pqAuthPrimIface.enc g x)) →
-      AnsPrim g x (pqAuthPrimIface.dec g x u))
-    (hSigWS : ∀ pk : Bytes, SigInHonest pk →
-      RunEqD GoodSig
-        (R.sig.eval w RAMMacros.none (sigWire (authGame S)) (fun _ => A.1.run) pk b.q_total)
-        ((a1s2KindProgH S b).eval (fun _ => A.1.run) pk))
-    (hSigG : ∀ sk : Bytes,
-      GoodSig ((Fin 3 → ℕ) × List Bytes)
-        (capChalS ![isSigChalQuery, isDdhChalQuery, isPrimQuery]
-          (capDefault (PrimBaseSpec + sigAndDdhSpec)) (sigReal P P.isValidDhTriple sk))
-        (![2 * min S.N_spk_tot S.N_recv, authGdhQueryBudget S b, gdhPrimQueryBudget S b], []))
-    (hGdhWG : ∀ U V : Bytes, GdhInHonest (U, V) →
-      RunEqD GoodGdh
-        (R.gdh.eval w RAMMacros.none (gdhWire (authGame S)) (fun _ => A.1.run) (U, V) b.q_total)
-        ((a1g2KindProgH S b).eval (fun _ => A.1.run) (U, V)))
-    (hGdhG : ∀ sc : Bytes,
-      GoodGdh ((Fin 3 → ℕ) × Unit)
-        (capChalS ![isDdhChalQuery, isSigChalQuery, isPrimQuery]
-          (capDefault (PrimBaseSpec + sigAndDdhSpec))
-          (liftImplS (gdhReal P P.isValidDhTriple sc)))
-        (![authGdhQueryBudget S b, 2 * min S.N_spk_tot S.N_recv, gdhPrimQueryBudget S b], ()))
-    (hMkReal : ∀ (c : Bool) (mkSeed : Bytes) {k : ℕ}
-      (ps : Fin k → (ℕ ⊕ PrimQuery) ⊕ PrfMsgKeysQuery → Bool),
-      AnswersInSInv (capChalS ps (capDefault (PrimBaseSpec + prfMsgKeysSpec))
-        (mkReal P c mkSeed) ∘ₛ wireBridge pqPrfMkIface)
-        (fun g x y => AuthMkDomShort B_msg B_pt B_ct g x → AnsMk g x y)
-        (fun bs => MkCacheShort bs.2))
-    (hIntReal : ∀ (c : Bool) (key : Bytes) {k : ℕ}
-      (ps : Fin k → (ℕ ⊕ PrimQuery) ⊕ PrfHmacQuery → Bool),
-      AnswersInSInv (capChalS ps (capDefault (PrimBaseSpec + prfHmacSpec))
-        (intReal P c key) ∘ₛ wireBridge pqPrfHmacIface)
-        (fun g x y => AuthHmDomShort B_msg B_pt B_ct g x → AnsHm g x y)
-        (fun bs => IntCacheShort bs.2))
-    (hShcrK : ∀ (pk sk : Bytes), ShcrIn₁Honest (pk, sk) →
-      KernelSim2Q (pqAuthPrimWireSecW tightWidths) (pqBaseSampFn w hw) AnsPrim
-        (AuthDomShort B_msg B_pt B_ct)
-        (canonAuthPrimR2 tightWidths (clampIn2 (shcrAuth1KeyKindProgH S b))) (shcrYOK P)
-        (shcrWire (authGame S)) R.shcr w b.q_total A.1.run (pk, sk))
-    (hCkK : ∀ a c : Bytes, CkInHonest (a, c) →
-      KernelSim1 (pqAuthPrimWireSecW tightWidths) (pqBaseSampFn w hw) AnsPrim
-        (canonAuthPrimR tightWidths (clampIn1 (prfCk1KeyKindProgH S b)))
-        (ckWire (authGame S)) R.ck w b.q_total A.1.run (a, c))
-    (hCkD : ∀ a c : Bytes, CkInHonest (a, c) →
-      CanonDom1 (pqBaseSampFn w hw) AnsPrim (AuthDomShort B_msg B_pt B_ct)
-        (canonAuthPrimR tightWidths (clampIn1 (prfCk1KeyKindProgH S b))) A.1.run (a, c))
-    (hMkK : KernelSim1 (pqPrfMkWireSecW tightWidths) (pqBaseSampFn w hw) AnsMk
-      (canonPrfMkR tightWidths (prfMsgKeys1KeyKindProgH S b))
-      (mkWire (authGame S)) R.msgk w b.q_total A.1.run ())
-    (hMkD : CanonDom1 (pqBaseSampFn w hw) AnsMk (AuthMkDomShort B_msg B_pt B_ct)
-      (canonPrfMkR tightWidths (prfMsgKeys1KeyKindProgH S b)) A.1.run ())
-    (hCpaK : KernelSim2Q (pqAuthPrimWireSecW tightWidths) (pqBaseSampFn w hw) AnsPrim
-      (AuthDomShort B_msg B_pt B_ct)
-      (canonAuthPrimR2 tightWidths (aeadCpa1KeyKindProgH S b))
-      (fun c? => ((cpaWire (authGame S)).cIn₂.encode c?).length ≤ authNIO n)
-      (cpaWire (authGame S)) R.cpa w b.q_total A.1.run ())
-    (hIntK : KernelSim1 (pqPrfHmacWireSecW tightWidths) (pqBaseSampFn w hw) AnsHm
-      (canonPrfHmacR tightWidths (prfHmac1KeyKindProgH S b))
-      (intWire (authGame S)) R.int w b.q_total A.1.run ())
-    (hIntD : CanonDom1 (pqBaseSampFn w hw) AnsHm (AuthHmDomShort B_msg B_pt B_ct)
-      (canonPrfHmacR tightWidths (prfHmac1KeyKindProgH S b)) A.1.run ()) :
-    let RD : Auth1KeyReductionFamily S := (auth1KeyKindDslFamily S).R.eval
-    GapSigEufCma P P.isValidDhTriple (R.sigAdv S b w A) =
-        GapSigEufCma P P.isValidDhTriple (RD.sig b A) ∧
-      KemShCr P (R.shcrAdv S b w A) = KemShCr P (RD.shcr b A) ∧
-      GapDhWithSign P P.isValidDhTriple P.pow8 (R.gdhAdv S b w A) =
-        GapDhWithSign P P.isValidDhTriple P.pow8 (RD.gdh b A) ∧
-      PrfChainKey P (R.ckAdv S b w A) = PrfChainKey P (RD.ck b A) ∧
-      PrfMsgKeys P (R.mkAdv S b w A) = PrfMsgKeys P (RD.mk b A) ∧
-      AeadIndCpa P (R.cpaAdv S b w A) = AeadIndCpa P (RD.cpa b A) ∧
-      PrfHmac P (R.intAdv S b w A) = PrfHmac P (RD.int b A) := by
-  let Gs : ImplClass (PrimBaseSpec + sigAndDdhSpec) := fun σ impl s =>
-    ∃ sk, HEq σ (List Bytes) ∧ HEq impl (sigReal P P.isValidDhTriple sk) ∧ HEq s ([] : List Bytes)
-  let Gg : ImplClass (PrimBaseSpec + sigAndDdhSpec) := fun σ impl s =>
-    ∃ sc, HEq σ Unit ∧ HEq impl (liftImplS (gdhReal P P.isValidDhTriple sc)) ∧ HEq s ()
-  let Gp : ImplClass PrimBaseSpec := fun σ impl s =>
-    HEq σ Unit ∧ HEq impl (liftImplS (primBaseImpl P)) ∧ HEq s ()
-  let Gmk : ImplClass (PrimBaseSpec + prfMsgKeysSpec) := fun σ impl s =>
-    ∃ c mkSeed, HEq σ (List (List.Vector UInt8 32 × MessageKeys)) ∧
-      HEq impl (mkReal P c mkSeed) ∧ HEq s ([] : List (List.Vector UInt8 32 × MessageKeys))
-  refine
-    ⟨gapSigEufCma_eq_of_runEqD_base (Good := Gs) P hP _ _ _ (fun pk hpk => ?_)
-        (fun sk => ⟨sk, .rfl, .rfl, .rfl⟩),
-      kemShCr_eq_of_runEqD2 (Good₂ := Gp) P hP _ _
-        (fun pk sk hkp => authShcr_arm_gen hw hP hDefPrim hImpPrim pk sk hkp (hShcrK pk sk hkp))
-        ⟨.rfl, .rfl, .rfl⟩,
-      gapDhWithSign_eq_of_runEqD_base (Good := Gg) P _ _ _ _ (fun U V hUV => ?_)
-        (fun u => ⟨u, .rfl, .rfl, .rfl⟩),
-      prfChainKey_eq_of_runEqD (Good := Gp) P hP _ _ (fun a c hac => ?_) ⟨.rfl, .rfl, .rfl⟩,
-      prfMsgKeys_eq_of_runEqD (Good := Gmk) P _ _ ?_
-        (fun c mkSeed => ⟨c, mkSeed, .rfl, .rfl, .rfl⟩),
-      aeadIndCpa_eq_of_runEqD2 (Good₂ := Gp) (maxIn2 := authNIO n) P _ _
-        (aeadEnc_length_le hP) (aeadCpa1KeyKindProg_choose_len_le hFit)
-        (authCpa_arm_gen hw hDefPrim hImpPrim hCpaK hElimPC) ⟨.rfl, .rfl, .rfl⟩,
-      authInt_arm_gen hw hIntReal hIntK hIntD hElimPC⟩
-  · -- Arm 1: `Auth.sig`
-    have hpkLen : pk.length ≤ 32 := by
-      obtain ⟨sk0, hsk0⟩ := hpk; exact hsk0 ▸ (hP.x25519Base_len sk0).le
-    obtain ⟨hSigCap, hDdhCap⟩ := a1s2KindProgH_sig_ddh_caps P S b A hP pk hpk
-    change RunEqD Gs
-      (capQ₀ ![isSigChalQuery, isDdhChalQuery, isPrimQuery]
-        ![2 * min S.N_spk_tot S.N_recv, authGdhQueryBudget S b, gdhPrimQueryBudget S b]
-        (R.sig.eval w RAMMacros.none (sigWire (authGame S)) (fun _ => A.1.run) pk b.q_total))
-      ((a1s2KindProg S b).eval (fun _ => A.1.run) pk)
-    rw [capQ₀_eq_capQ]
-    refine runEqD_capQ_primElim P ![isSigChalQuery, isDdhChalQuery, isPrimQuery]
-      ![2 * min S.N_spk_tot S.N_recv, authGdhQueryBudget S b, gdhPrimQueryBudget S b]
-      (capDefault (PrimBaseSpec + sigAndDdhSpec)) (hSigWS pk hpkLen) ?_ ?_ sigCap_split' ?_ ?_ ?_
-    · rintro σ impl s ⟨sk, hσ, himpl, hs⟩; cases hσ; cases himpl; cases hs; exact hSigG sk
-    · rintro σ impl s ⟨sk, hσ, himpl, hs⟩; cases hσ; cases himpl; cases hs
-      exact implS_prim_liftTarget_add P _
-    · intro j hj; fin_cases j
-      · rcases hj (.inr (.inl (.sign []))) rfl with ⟨_, h⟩; cases h
-      · rcases hj (.inr (.inr ([], [], []))) rfl with ⟨_, h⟩; cases h
-      · exact hPrimSG.sig_prim pk
-    · intro j hj; fin_cases j
-      · exact hSigCap
-      · exact hDdhCap
-      · exfalso; exact Bool.noConfusion (hj (.x25519Base []))
-    · refine runEqD_of_authCoinDropRel_primElimL P
-        (fun σ impl s ⟨sk, hσ, himpl, hs⟩ => by
-          cases hσ; cases himpl; cases hs; exact absorb_primBaseImpl_liftTarget_add P _)
-        (fun σ impl s ⟨sk, hσ, himpl, hs⟩ => by
-          cases hσ; cases himpl; cases hs; exact coinUnif_sigReal P P.isValidDhTriple sk)
-        (a1s2KindProgH_elim S b P hP (fun _ => A.1.run) pk hpk)
-  · -- Arm 3: `Auth.gdh`
-    have hUVLen : U.length ≤ 32 ∧ V.length ≤ 32 := by
-      obtain ⟨⟨u0, hu0⟩, ⟨v0, hv0⟩⟩ := hUV
-      exact ⟨hu0 ▸ (hP.x25519Base_len u0).le, hv0 ▸ (hP.x25519Base_len v0).le⟩
-    obtain ⟨hDdhCap, hSigCap⟩ := a1g2KindProgH_ddh_sig_caps P S b A hP U V hUV
-    change RunEqD Gg
-      (capQ₀ ![isDdhChalQuery, isSigChalQuery, isPrimQuery]
-        ![authGdhQueryBudget S b, 2 * min S.N_spk_tot S.N_recv, gdhPrimQueryBudget S b]
-        (R.gdh.eval w RAMMacros.none (gdhWire (authGame S)) (fun _ => A.1.run) (U, V) b.q_total))
-      ((a1g2KindProg S b).eval (fun _ => A.1.run) (U, V))
-    rw [capQ₀_eq_capQ]
-    refine runEqD_capQ_primElim P ![isDdhChalQuery, isSigChalQuery, isPrimQuery]
-      ![authGdhQueryBudget S b, 2 * min S.N_spk_tot S.N_recv, gdhPrimQueryBudget S b]
-      (capDefault (PrimBaseSpec + sigAndDdhSpec)) (hGdhWG U V hUVLen) ?_ ?_ gdhCap_split' ?_ ?_ ?_
-    · rintro σ impl s ⟨sc, hσ, himpl, hs⟩; cases hσ; cases himpl; cases hs; exact hGdhG sc
-    · rintro σ impl s ⟨sc, hσ, himpl, hs⟩ q; cases hσ; cases himpl; cases hs
-      exact implS_prim_liftImpl_gdhReal' P P.isValidDhTriple sc q
-    · intro j hj; fin_cases j
-      · rcases hj (.inr (.inr ([], [], []))) rfl with ⟨_, h⟩; cases h
-      · rcases hj (.inr (.inl (.sign []))) rfl with ⟨_, h⟩; cases h
-      · exact hPrimSG.gdh_prim U V
-    · intro j hj; fin_cases j
-      · exact hDdhCap
-      · exact hSigCap
-      · exfalso; exact Bool.noConfusion (hj (.x25519Base []))
-    · refine runEqD_of_authCoinDropRel_primElimL P
-        (fun σ impl s ⟨sc, hσ, himpl, hs⟩ t => by
-          cases hσ; cases himpl; cases hs; exact absorb_liftImpl_gdhReal' P P.isValidDhTriple sc t)
-        (fun σ impl s ⟨sc, hσ, himpl, hs⟩ => by
-          cases hσ; cases himpl; cases hs; exact coinUnif_gdhReal P P.isValidDhTriple sc)
-        (a1g2KindProgH_elim S b P hP (fun _ => A.1.run) (U, V) hUV)
-  · -- Arm 4: `Auth.ck`
-    have hWCk := runEqD_wire_canon1 (pqAuthPrimWireSecW tightWidths)
-      (pqAuthPrimW_bridgeCompat tightWidths) (pqBaseSampFn w hw) (pqBaseSampFn_deq w hw)
-      AnsPrim (AuthDomShort B_msg B_pt B_ct)
-      (canonAuthPrimR tightWidths (clampIn1 (prfCk1KeyKindProgH S b)))
-      (clampIn1 (prfCk1KeyKindProgH S b)) (ckWire (authGame S)) rfl R.ck w b.q_total A.1.run (a, c)
-      (hCkK a c hac) (hCkD a c hac)
-      (reSampR_canonAuthPrimR_eval tightWidths (pqBaseSampFn w hw)
-        (clampIn1 (prfCk1KeyKindProgH S b)) (redQueriesIn_clampIn1 _ _ (ckH_inRange S b))
-        (fun _ => A.1.run) (a, c))
-    rw [clampIn1_eval _ _ (clampFixedBounded_ck (mc := (a, c)) hac)] at hWCk
-    change RunEqD Gp
-      (capQ₀ ![isPrimQuery₀] ![primQueryBudget S b]
-        (R.ck.eval w RAMMacros.none (ckWire (authGame S)) (fun _ => A.1.run) (a, c) b.q_total))
-      ((prfCk1KeyKindProg S b).eval (fun _ => A.1.run) (a, c))
-    rw [capQ₀_eq_capQ]
-    refine RunEqD.capQ ![isPrimQuery₀] ![primQueryBudget S b] (capDefault PrimBaseSpec)
-      hWCk ?_ (fun j => by fin_cases j; exact prfCk1KeyKindProgH_primBounded S b A (a, c)) ?_
-    · rintro σ impl s ⟨hσ, himpl, hs⟩; cases hσ; cases himpl; cases hs
-      exact ⟨coinUnif_capChalS_prim0 _ _ prim0Cap_coin_false' _ (coinUnif_primBaseImpl P),
-        fun _ => True, authPrim_capChalS_of hDefPrim hImpPrim _, trivial⟩
-    · refine runEqD_of_primElim0 P (fun σ impl s ⟨hσ, himpl, hs⟩ t => ?_) (hElimPC.ck_elim a c)
-      cases hσ; cases himpl; cases hs; exact absorb_liftImpl_primBaseImpl' P t
-  · -- Arm 5: `Auth.mk`
-    have hWMk := runEqD_wire_canon1 (pqPrfMkWireSecW tightWidths)
-      (pqPrfMkW_bridgeCompat tightWidths) (pqBaseSampFn w hw) (pqBaseSampFn_deq w hw)
-      AnsMk (AuthMkDomShort B_msg B_pt B_ct)
-      (canonPrfMkR tightWidths (prfMsgKeys1KeyKindProgH S b)) (prfMsgKeys1KeyKindProgH S b)
-      (mkWire (authGame S)) rfl R.msgk w b.q_total A.1.run ()
-      hMkK hMkD (reSampR_canon_mkH_eval S b (pqBaseSampFn w hw) (fun _ => A.1.run) ())
-    have hMkPrf : IsQueryBoundP (simulateQ (primElimL prfMsgKeysSpec P)
-          ((prfMsgKeys1KeyKindProgH S b).eval (fun _ => A.1.run) ()))
-        (fun q => q.isRight = true) (S.N_recv_tot + 1) := by
-      rw [hElimPC.mk_elim]
-      exact isQueryBoundP_simulateQ_primElimL P _ (fun _ h => Bool.noConfusion h) _ _
-        (((auth1KeyKindDslFamily S).queryBounds.mk_bounded b A).1)
-    change RunEqD Gmk
-      (capQ₀ ![fun q => q.isRight, isPrimQuery] ![S.N_recv_tot + 1, primQueryBudget S b]
-        (R.msgk.eval w RAMMacros.none (mkWire (authGame S)) (fun _ => A.1.run) () b.q_total))
-      ((prfMsgKeys1KeyKindProg S b).eval (fun _ => A.1.run) ())
-    rw [capQ₀_eq_capQ]
-    refine runEqD_capQ_primElim P ![fun q => q.isRight, isPrimQuery]
-      ![S.N_recv_tot + 1, primQueryBudget S b] (capDefault (PrimBaseSpec + prfMsgKeysSpec))
-      hWMk ?_ ?_ prfCap_split' ?_ ?_ ?_
-    · rintro σ impl s ⟨c, mkSeed, hσ, himpl, hs⟩; cases hσ; cases himpl; cases hs
-      exact ⟨coinUnif_capChalS_primL _ _ prfCap_coin_false' _ (coinUnif_mkReal P c mkSeed),
-        _, hMkReal c mkSeed _, mkCacheShort_nil⟩
-    · rintro σ impl s ⟨c, mkSeed, hσ, himpl, hs⟩; cases hσ; cases himpl; cases hs
-      exact implS_prim_liftTarget_add P _
-    · intro j hj; fin_cases j
-      · rcases hj (.inr (.derive (List.Vector.replicate 32 0))) rfl with ⟨_, h⟩; cases h
-      · exact prfMsgKeys1KeyKindProgH_primBounded S b A ()
-    · intro j hj; fin_cases j
-      · exact hMkPrf
-      · exfalso; exact Bool.noConfusion (hj (.x25519Base []))
-    · refine runEqD_of_primElimL P (fun σ impl s ⟨c, mkSeed, hσ, himpl, hs⟩ => ?_) hElimPC.mk_elim
-      cases hσ; cases himpl; cases hs; exact absorb_primBaseImpl_liftTarget_add P _
-
-private theorem authAdvLinkAtP_canonSigGdh {S : Setup} {b : QueryBudget}
-    {w n B_msg B_pt B_ct : ℕ} (hw : 0 < w)
-    {AnsPrim : AnsPred pqAuthPrimIface} {AnsSigDdh : AnsPred pqAuthSigAndDdhIface}
-    {AnsMk : AnsPred pqPrfMkIface} {AnsHm : AnsPred pqPrfHmacIface}
-    {R : AuthReds} {A : BoundedAdv (AuthAdversary S) b} (hFit : AllGameQueriesFit n A.1.run)
-    (hPrimSG : AuthSigGdhHPrimCap S b A)
-    {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P) (hElimPC : AuthPrfCpaHElim S P b A)
-    (hDefPrim : ∀ g x, AuthDomShort B_msg B_pt B_ct g x →
-      AnsPrim g x (pqAuthPrimIface.dec g x (capDefault PrimBaseSpec (pqAuthPrimIface.enc g x))))
-    (hImpPrim : ∀ g x u, AuthDomShort B_msg B_pt B_ct g x →
-      u ∈ support (primBaseImpl P (pqAuthPrimIface.enc g x)) →
-      AnsPrim g x (pqAuthPrimIface.dec g x u))
-    (hSigReal : ∀ (sk : Bytes) {k : ℕ} (ps : Fin k → (ℕ ⊕ PrimQuery) ⊕ (SigQuery ⊕ DdhQuery) → Bool),
-      AnswersInSInv (capChalS ps (capDefault (PrimBaseSpec + sigAndDdhSpec))
-        (sigReal P P.isValidDhTriple sk) ∘ₛ wireBridge pqAuthSigAndDdhIface)
-        (fun g x y => AuthSigDdhDomShort B_msg B_pt B_ct g x → AnsSigDdh g x y) (fun _ => True))
-    (hGdhReal : ∀ (sc : Bytes) {k : ℕ} (ps : Fin k → (ℕ ⊕ PrimQuery) ⊕ (SigQuery ⊕ DdhQuery) → Bool),
-      AnswersInSInv (capChalS ps (capDefault (PrimBaseSpec + sigAndDdhSpec))
-        (liftImplS (gdhReal P P.isValidDhTriple sc)) ∘ₛ wireBridge pqAuthSigAndDdhIface)
-        (fun g x y => AuthSigDdhDomShort B_msg B_pt B_ct g x → AnsSigDdh g x y) (fun _ => True))
-    (hMkReal : ∀ (c : Bool) (mkSeed : Bytes) {k : ℕ} (ps : Fin k → (ℕ ⊕ PrimQuery) ⊕ PrfMsgKeysQuery → Bool),
-      AnswersInSInv (capChalS ps (capDefault (PrimBaseSpec + prfMsgKeysSpec))
-        (mkReal P c mkSeed) ∘ₛ wireBridge pqPrfMkIface)
-        (fun g x y => AuthMkDomShort B_msg B_pt B_ct g x → AnsMk g x y)
-        (fun bs => MkCacheShort bs.2))
-    (hIntReal : ∀ (c : Bool) (key : Bytes) {k : ℕ} (ps : Fin k → (ℕ ⊕ PrimQuery) ⊕ PrfHmacQuery → Bool),
-      AnswersInSInv (capChalS ps (capDefault (PrimBaseSpec + prfHmacSpec))
-        (intReal P c key) ∘ₛ wireBridge pqPrfHmacIface)
-        (fun g x y => AuthHmDomShort B_msg B_pt B_ct g x → AnsHm g x y)
-        (fun bs => IntCacheShort bs.2))
-    (hSigK : ∀ pk, SigInHonest pk → KernelSim1 (pqAuthSigDdhWireSecW tightWidths) (pqBaseSampFn w hw)
-      AnsSigDdh (canonAuthSigDdhR tightWidths (clampIn1 (a1s2KindProgH S b)))
-      (sigWire (authGame S)) R.sig w b.q_total A.1.run pk)
-    (hSigD : ∀ pk, SigInHonest pk → CanonDom1 (pqBaseSampFn w hw) AnsSigDdh
-      (AuthSigDdhDomShort B_msg B_pt B_ct)
-      (canonAuthSigDdhR tightWidths (clampIn1 (a1s2KindProgH S b))) A.1.run pk)
-    (hShcrK : ∀ pk sk, ShcrIn₁Honest (pk, sk) →
-      KernelSim2Q (pqAuthPrimWireSecW tightWidths) (pqBaseSampFn w hw) AnsPrim
-        (AuthDomShort B_msg B_pt B_ct)
-        (canonAuthPrimR2 tightWidths (clampIn2 (shcrAuth1KeyKindProgH S b))) (shcrYOK P)
-        (shcrWire (authGame S)) R.shcr w b.q_total A.1.run (pk, sk))
-    (hGdhK : ∀ U V, GdhInHonest (U, V) → KernelSim1 (pqAuthSigDdhWireSecW tightWidths) (pqBaseSampFn w hw)
-      AnsSigDdh (canonAuthSigDdhR tightWidths (clampIn1 (a1g2KindProgH S b)))
-      (gdhWire (authGame S)) R.gdh w b.q_total A.1.run (U, V))
-    (hGdhD : ∀ U V, GdhInHonest (U, V) → CanonDom1 (pqBaseSampFn w hw) AnsSigDdh
-      (AuthSigDdhDomShort B_msg B_pt B_ct)
-      (canonAuthSigDdhR tightWidths (clampIn1 (a1g2KindProgH S b))) A.1.run (U, V))
-    (hCkK : ∀ a c, CkInHonest (a, c) → KernelSim1 (pqAuthPrimWireSecW tightWidths) (pqBaseSampFn w hw)
-      AnsPrim (canonAuthPrimR tightWidths (clampIn1 (prfCk1KeyKindProgH S b)))
-      (ckWire (authGame S)) R.ck w b.q_total A.1.run (a, c))
-    (hCkD : ∀ a c, CkInHonest (a, c) → CanonDom1 (pqBaseSampFn w hw) AnsPrim
-      (AuthDomShort B_msg B_pt B_ct)
-      (canonAuthPrimR tightWidths (clampIn1 (prfCk1KeyKindProgH S b))) A.1.run (a, c))
-    (hMkK : KernelSim1 (pqPrfMkWireSecW tightWidths) (pqBaseSampFn w hw) AnsMk
-      (canonPrfMkR tightWidths (prfMsgKeys1KeyKindProgH S b))
-      (mkWire (authGame S)) R.msgk w b.q_total A.1.run ())
-    (hMkD : CanonDom1 (pqBaseSampFn w hw) AnsMk (AuthMkDomShort B_msg B_pt B_ct)
-      (canonPrfMkR tightWidths (prfMsgKeys1KeyKindProgH S b)) A.1.run ())
-    (hCpaK : KernelSim2Q (pqAuthPrimWireSecW tightWidths) (pqBaseSampFn w hw) AnsPrim
-      (AuthDomShort B_msg B_pt B_ct)
-      (canonAuthPrimR2 tightWidths (aeadCpa1KeyKindProgH S b))
-      (fun c? => ((cpaWire (authGame S)).cIn₂.encode c?).length ≤ authNIO n)
-      (cpaWire (authGame S)) R.cpa w b.q_total A.1.run ())
-    (hIntK : KernelSim1 (pqPrfHmacWireSecW tightWidths) (pqBaseSampFn w hw) AnsHm
-      (canonPrfHmacR tightWidths (prfHmac1KeyKindProgH S b))
-      (intWire (authGame S)) R.int w b.q_total A.1.run ())
-    (hIntD : CanonDom1 (pqBaseSampFn w hw) AnsHm (AuthHmDomShort B_msg B_pt B_ct)
-      (canonPrfHmacR tightWidths (prfHmac1KeyKindProgH S b)) A.1.run ()) :
-    let RD : Auth1KeyReductionFamily S := (auth1KeyKindDslFamily S).R.eval
-    GapSigEufCma P P.isValidDhTriple (R.sigAdv S b w A) =
-        GapSigEufCma P P.isValidDhTriple (RD.sig b A) ∧
-      KemShCr P (R.shcrAdv S b w A) = KemShCr P (RD.shcr b A) ∧
-      GapDhWithSign P P.isValidDhTriple P.pow8 (R.gdhAdv S b w A) =
-        GapDhWithSign P P.isValidDhTriple P.pow8 (RD.gdh b A) ∧
-      PrfChainKey P (R.ckAdv S b w A) = PrfChainKey P (RD.ck b A) ∧
-      PrfMsgKeys P (R.mkAdv S b w A) = PrfMsgKeys P (RD.mk b A) ∧
-      AeadIndCpa P (R.cpaAdv S b w A) = AeadIndCpa P (RD.cpa b A) ∧
-      PrfHmac P (R.intAdv S b w A) = PrfHmac P (RD.int b A) :=
-  authAdvLinkAtP_core hw hFit hPrimSG hP hElimPC hDefPrim hImpPrim
-    (fun pk hpkLen => clampIn1_eval _ _ (clampFixedBounded_sig hpkLen) ▸
-      runEqD_wire_canon1 (pqAuthSigDdhWireSecW tightWidths)
-        (pqAuthSigDdhW_bridgeCompat tightWidths) (pqBaseSampFn w hw) (pqBaseSampFn_deq w hw)
-        AnsSigDdh (AuthSigDdhDomShort B_msg B_pt B_ct)
-        (canonAuthSigDdhR tightWidths (clampIn1 (a1s2KindProgH S b))) (clampIn1 (a1s2KindProgH S b))
-        (sigWire (authGame S)) rfl R.sig w b.q_total A.1.run pk (hSigK pk hpkLen) (hSigD pk hpkLen)
-        (reSampR_canonAuthSigDdhR_eval tightWidths (pqBaseSampFn w hw)
-          (clampIn1 (a1s2KindProgH S b)) (redQueriesIn_clampIn1 _ _ (a1s2H_inRange S b))
-          (fun _ => A.1.run) pk))
-    (fun sk => ⟨coinUnif_capChalS_primL _ _ sigCap_coin_false' _
-        (coinUnif_sigReal P P.isValidDhTriple sk),
-      fun _ => True, hSigReal sk _, trivial⟩)
-    (fun U V hUVLen => clampIn1_eval _ _ (clampFixedBounded_gdh (uv := (U, V)) hUVLen) ▸
-      runEqD_wire_canon1 (pqAuthSigDdhWireSecW tightWidths)
-        (pqAuthSigDdhW_bridgeCompat tightWidths) (pqBaseSampFn w hw) (pqBaseSampFn_deq w hw)
-        AnsSigDdh (AuthSigDdhDomShort B_msg B_pt B_ct)
-        (canonAuthSigDdhR tightWidths (clampIn1 (a1g2KindProgH S b))) (clampIn1 (a1g2KindProgH S b))
-        (gdhWire (authGame S)) rfl R.gdh w b.q_total A.1.run (U, V) (hGdhK U V hUVLen)
-        (hGdhD U V hUVLen)
-        (reSampR_canonAuthSigDdhR_eval tightWidths (pqBaseSampFn w hw)
-          (clampIn1 (a1g2KindProgH S b)) (redQueriesIn_clampIn1 _ _ (a1g2H_inRange S b))
-          (fun _ => A.1.run) (U, V)))
-    (fun sc => ⟨coinUnif_capChalS_primL _ _ gdhCap_coin_false' _
-        (coinUnif_gdhReal P P.isValidDhTriple sc),
-      fun _ => True, hGdhReal sc _, trivial⟩)
-    hMkReal hIntReal hShcrK hCkK hCkD hMkK hMkD hCpaK hIntK hIntD
-
-/-- **Per-`P` `w`-free `Auth` advantage equalities from `AuthCanonKernelSim`** and
-`SpqrOutBounded2 P B_msg B_st` (directly discharges both `UnboundedAssembly.AuthAdvLinkSpqr` at a
-fixed `P` under `spqrOutBounded2_of_linear` with `B_msg = 8192, B_st = 16384` and `AuthAdvLink`
-when quantified over `P`). Requires **ZERO `12 * w ≤ nAns` or `w ≤ 192` hypothesis!** -/
-theorem authAdvLinkAtP_of_canonKernelSim {S : Setup} {b : QueryBudget}
-    {w n nAns B_msg B_st B_pt B_ct : ℕ} (hw : 0 < w) (h16 : 2 ^ 16 ≤ nAns)
-    (hB_spqr : 9 * (B_st + B_msg) + 296 ≤ nAns)
-    (hB_pt : 9 * (B_pt + 24) + 2 ≤ nAns) (hB_ct : 9 * B_ct + 3 ≤ nAns)
-    {R : AuthReds} {A : BoundedAdv (AuthAdversary S) b} (hFit : AllGameQueriesFit n A.1.run)
-    (hSim : AuthCanonKernelSim S b w n nAns B_msg B_pt B_ct hw R A)
-    (hPrimSG : AuthSigGdhHPrimCap S b A)
-    {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
-    (hSpqr : SpqrOutBounded2 P B_msg B_st)
-    (hElimPC : AuthPrfCpaHElim S P b A) :
-    let RD : Auth1KeyReductionFamily S := (auth1KeyKindDslFamily S).R.eval
-    GapSigEufCma P P.isValidDhTriple (R.sigAdv S b w A) =
-        GapSigEufCma P P.isValidDhTriple (RD.sig b A) ∧
-      KemShCr P (R.shcrAdv S b w A) = KemShCr P (RD.shcr b A) ∧
-      GapDhWithSign P P.isValidDhTriple P.pow8 (R.gdhAdv S b w A) =
-        GapDhWithSign P P.isValidDhTriple P.pow8 (RD.gdh b A) ∧
-      PrfChainKey P (R.ckAdv S b w A) = PrfChainKey P (RD.ck b A) ∧
-      PrfMsgKeys P (R.mkAdv S b w A) = PrfMsgKeys P (RD.mk b A) ∧
-      AeadIndCpa P (R.cpaAdv S b w A) = AeadIndCpa P (RD.cpa b A) ∧
-      PrfHmac P (R.intAdv S b w A) = PrfHmac P (RD.int b A) := by
-  have hBgSD : ∀ g : pqAuthSigAndDdhIface.Tag, authSigDdhBg 1 nAns g ≤ nAns := by
-    rintro (t | (_ | ⟨⟩))
-    · exact authBg1_le_nAns h16 t
-    · exact le_rfl
-    · dsimp only [authSigDdhBg]; omega
-  have hBgMk : ∀ g : pqPrfMkIface.Tag, authChalBg 1 nAns g ≤ nAns
-    | .inl t => authBg1_le_nAns h16 t
-    | .inr _ => le_rfl
-  have hBgHm : ∀ g : pqPrfHmacIface.Tag, authChalBg 1 nAns g ≤ nAns
-    | .inl t => authBg1_le_nAns h16 t
-    | .inr _ => le_rfl
-  exact authAdvLinkAtP_canonSigGdh hw hFit hPrimSG hP hElimPC
-    (authNativeAns_prim_default h16)
-    (authNativeAns_primBaseImpl hP hSpqr h16 hB_spqr hB_pt hB_ct)
-    (fun sk _ ps => authSigReal_capChalS_of P.isValidDhTriple sk
-      (fun g x => pqAuthSigDdhAnsBridge.nativeAnsA_of_wordCodec_le Nat.one_pos hBgSD
-        (authSigDdhBg_default Nat.one_pos (by omega) h16 g x))
-      (fun t x hx => authPrim_word1_primVal hP hSpqr h16 hB_spqr hB_pt hB_ct t x hx)
-      (fun c x s p hp => pqAuthSigDdhAnsBridge.nativeAnsA_of_wordCodec_le Nat.one_pos hBgSD
-        (authSigDdhBg_sigReal_inr hP P.isValidDhTriple sk Nat.one_pos (by omega) h16 c x s p hp)) ps)
-    (fun sc _ ps => authGdhReal_capChalS_of P.isValidDhTriple sc
-      (fun g x => pqAuthSigDdhAnsBridge.nativeAnsA_of_wordCodec_le Nat.one_pos hBgSD
-        (authSigDdhBg_default Nat.one_pos (by omega) h16 g x))
-      (fun t x hx => authPrim_word1_primVal hP hSpqr h16 hB_spqr hB_pt hB_ct t x hx)
-      (fun c x u hu => pqAuthSigDdhAnsBridge.nativeAnsA_of_wordCodec_le Nat.one_pos hBgSD
-        (authSigDdhBg_gdhReal_inr hP P.isValidDhTriple sc Nat.one_pos (by omega) h16 c x u hu)) ps)
-    (fun c mkSeed _ ps => authMkReal_capChalS_of c mkSeed
-      (fun g x => pqPrfMkAnsBridge.nativeAnsA_of_wordCodec_le Nat.one_pos hBgMk
-        (authChalBg_mk_default Nat.one_pos (by omega) h16 g x))
-      (fun t x hx => authPrim_word1_primVal hP hSpqr h16 hB_spqr hB_pt hB_ct t x hx)
-      (fun sTag x s hs p hp => pqPrfMkAnsBridge.nativeAnsA_of_wordCodec_le Nat.one_pos hBgMk
-        (authChalBg_mkReal_inr hP c mkSeed Nat.one_pos (by omega) h16 sTag x s hs p hp)) ps)
-    (fun c key _ ps => authIntReal_capChalS_of c key
-      (fun g x => pqPrfHmacAnsBridge.nativeAnsA_of_wordCodec_le Nat.one_pos hBgHm
-        (authChalBg_hm_default Nat.one_pos (by omega) h16 g x))
-      (fun t x hx => authPrim_word1_primVal hP hSpqr h16 hB_spqr hB_pt hB_ct t x hx)
-      (fun mTag x s hs p hp => pqPrfHmacAnsBridge.nativeAnsA_of_wordCodec_le Nat.one_pos hBgHm
-        (authChalBg_intReal_inr P c key Nat.one_pos (by omega) h16 mTag x s hs p hp)) ps)
-    hSim.sig_kernel hSim.sig_dom (fun pk sk hkp => hSim.shcr_kernel pk sk hkp P hP)
-    hSim.gdh_kernel hSim.gdh_dom hSim.ck_kernel hSim.ck_dom
-    hSim.mk_kernel hSim.mk_dom hSim.cpa_kernel hSim.int_kernel hSim.int_dom
-
-/-- **Quantified-`P` `w`-free `AuthAdvLink` from `AuthCanonKernelSim`** and `SpqrOutBounded2`. -/
-theorem authAdvLink_of_canonKernelSim {S : Setup} {b : QueryBudget}
-    {w n nAns B_msg B_st B_pt B_ct : ℕ} (hw : 0 < w) (h16 : 2 ^ 16 ≤ nAns)
-    (hB_spqr : 9 * (B_st + B_msg) + 296 ≤ nAns)
-    (hB_pt : 9 * (B_pt + 24) + 2 ≤ nAns) (hB_ct : 9 * B_ct + 3 ≤ nAns)
-    {R : AuthReds} {A : BoundedAdv (AuthAdversary S) b} (hFit : AllGameQueriesFit n A.1.run)
-    (hSim : AuthCanonKernelSim S b w n nAns B_msg B_pt B_ct hw R A)
-    (hSpqr : ∀ P : Primitives, CryptoWellFormedPrimitivesδ P → SpqrOutBounded2 P B_msg B_st)
-    (hPrimSG : AuthSigGdhHPrimCap S b A)
-    (hElimPC : ∀ P : Primitives, CryptoWellFormedPrimitivesδ P → AuthPrfCpaHElim S P b A) :
-    AuthAdvLink S (auth1KeyKindDslFamily S).R.eval b w R A :=
-  fun P hP => authAdvLinkAtP_of_canonKernelSim hw h16 hB_spqr hB_pt hB_ct hFit hSim hPrimSG hP
-    (hSpqr P hP) (hElimPC P hP)
-
-/-- **Linear-SPQR per-`P` specialization (`B_msg = 8192, B_st = 16384, B_pt = 8192, B_ct = 8192`):**
-discharges all numeric `nAns` inequalities automatically from `2 ^ 19 ≤ nAns` (`authWireMin = 2 ^ 19`
-or `authNIO n ≥ 2 ^ 20`), with **ZERO `w` upper bound** (`0 < w` only). -/
-theorem authAdvLinkAtP_linearSpqr_of_canonKernelSim {S : Setup} {b : QueryBudget}
-    {w n nAns : ℕ} (hw : 0 < w) (hn19 : 2 ^ 19 ≤ nAns)
-    {R : AuthReds} {A : BoundedAdv (AuthAdversary S) b} (hFit : AllGameQueriesFit n A.1.run)
-    (hSim : AuthCanonKernelSim S b w n nAns 8192 8192 8192 hw R A)
-    (hPrimSG : AuthSigGdhHPrimCap S b A)
-    {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
-    (hSend : ∀ k r stA salt? pqMsg, P.spqrInitSend k r = some (stA, salt?, pqMsg) →
-      stA.length ≤ k.length + r.length + 8128 ∧ pqMsg.length ≤ k.length + r.length + 8128)
-    (hRecv : ∀ k m stB salt?, P.spqrInitRecv k m = some (stB, salt?) →
-      stB.length ≤ k.length + m.length + 8160)
-    (hElimPC : AuthPrfCpaHElim S P b A) :
-    let RD : Auth1KeyReductionFamily S := (auth1KeyKindDslFamily S).R.eval
-    GapSigEufCma P P.isValidDhTriple (R.sigAdv S b w A) =
-        GapSigEufCma P P.isValidDhTriple (RD.sig b A) ∧
-      KemShCr P (R.shcrAdv S b w A) = KemShCr P (RD.shcr b A) ∧
-      GapDhWithSign P P.isValidDhTriple P.pow8 (R.gdhAdv S b w A) =
-        GapDhWithSign P P.isValidDhTriple P.pow8 (RD.gdh b A) ∧
-      PrfChainKey P (R.ckAdv S b w A) = PrfChainKey P (RD.ck b A) ∧
-      PrfMsgKeys P (R.mkAdv S b w A) = PrfMsgKeys P (RD.mk b A) ∧
-      AeadIndCpa P (R.cpaAdv S b w A) = AeadIndCpa P (RD.cpa b A) ∧
-      PrfHmac P (R.intAdv S b w A) = PrfHmac P (RD.int b A) :=
-  authAdvLinkAtP_of_canonKernelSim hw (by omega) (by omega) (by omega) (by omega) hFit hSim hPrimSG hP
-    (spqrOutBounded2_of_linear hSend hRecv) hElimPC
-
-/-! ### Per-tag `AnsPred`-parameterized `AuthCanonKernelSimAns` → `authAdvLinkAtP_of_canonKernelSimAns` -/
+/-! ### Per-tag `AnsPred`-parameterized `AuthCanonKernelSimAns` & standalone `sig`/`shcr` arm links -/
 
 /-- Tight `w = 1` per-tag `wordCodec 1` bit cap on `AuthPTag`: `1` on `.isCanonical`/`.sigVerify`,
 `2 ^ 17` on the remaining 13 fixed-output `AuthPTag`s, and `nAns` on the 4 variable-output
@@ -2855,103 +2283,84 @@ theorem authAns_intReal {k : ℕ} {P : Primitives}
       (authChalBg_intReal_inr P c key Nat.one_pos (by decide) (by decide) mTag x s hs p hp))
     ps
 
-theorem authAns_cpa_arm {S : Setup} {b : QueryBudget}
-    {w n nAns B_msg B_st B_pt B_ct : ℕ} (hw : 0 < w) (h17 : 2 ^ 17 ≤ nAns)
+/-- Standalone `Auth.sig` advantage link for `a1s2KindProgH` → `(auth1KeyKindDslFamily S).R.eval.sig`. -/
+theorem authAns_sig_adv_eq {S : Setup} {b : QueryBudget} {w : ℕ}
+    {GoodSig : ImplClass (PrimBaseSpec + sigAndDdhSpec)}
+    {Rsig : OracleRAMTransducer} {A : BoundedAdv (AuthAdversary S) b}
+    {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
+    (hSigWS : ∀ pk : Bytes, SigInHonest pk →
+      RunEqD GoodSig
+        (Rsig.eval w RAMMacros.none (sigWire (authGame S)) (fun _ => A.1.run) pk b.q_total)
+        ((a1s2KindProgH S b).eval (fun _ => A.1.run) pk))
+    (hSigG : ∀ sk : Bytes,
+      GoodSig ((Fin 3 → ℕ) × List Bytes)
+        (capChalS ![isSigChalQuery, isDdhChalQuery, isPrimQuery]
+          (capDefault (PrimBaseSpec + sigAndDdhSpec)) (sigReal P P.isValidDhTriple sk))
+        (![2 * min S.N_spk_tot S.N_recv, authGdhQueryBudget S b, gdhPrimQueryBudget S b], [])) :
+    GapSigEufCma P P.isValidDhTriple
+        (_root_.SignalPqxdh.Security.RAM.sigAdvOf w Rsig (authGame S) A.1.run b.q_total
+          (2 * min S.N_spk_tot S.N_recv) (authGdhQueryBudget S b) (gdhPrimQueryBudget S b)) =
+      GapSigEufCma P P.isValidDhTriple ((auth1KeyKindDslFamily S).R.eval.sig b A) := by
+  let Gs : ImplClass (PrimBaseSpec + sigAndDdhSpec) := fun σ impl s =>
+    ∃ sk, HEq σ (List Bytes) ∧ HEq impl (sigReal P P.isValidDhTriple sk) ∧ HEq s ([] : List Bytes)
+  refine gapSigEufCma_eq_of_runEqD_base (Good := Gs) P hP _ _ _ (fun pk hpk => ?_)
+    (fun sk => ⟨sk, .rfl, .rfl, .rfl⟩)
+  have hpkLen : pk.length ≤ 32 := by
+    obtain ⟨sk0, hsk0⟩ := hpk; exact hsk0 ▸ (hP.x25519Base_len sk0).le
+  obtain ⟨hSigCap, hDdhCap⟩ := a1s2KindProgH_sig_ddh_caps P S b A hP pk hpk
+  change RunEqD Gs
+    (capQ₀ ![isSigChalQuery, isDdhChalQuery, isPrimQuery]
+      ![2 * min S.N_spk_tot S.N_recv, authGdhQueryBudget S b, gdhPrimQueryBudget S b]
+      (Rsig.eval w RAMMacros.none (sigWire (authGame S)) (fun _ => A.1.run) pk b.q_total))
+    ((a1s2KindProg S b).eval (fun _ => A.1.run) pk)
+  rw [capQ₀_eq_capQ]
+  refine runEqD_capQ_primElim P ![isSigChalQuery, isDdhChalQuery, isPrimQuery]
+    ![2 * min S.N_spk_tot S.N_recv, authGdhQueryBudget S b, gdhPrimQueryBudget S b]
+    (capDefault (PrimBaseSpec + sigAndDdhSpec)) (hSigWS pk hpkLen) ?_ ?_ sigCap_split' ?_ ?_ ?_
+  · rintro σ impl s ⟨sk, hσ, himpl, hs⟩; cases hσ; cases himpl; cases hs; exact hSigG sk
+  · rintro σ impl s ⟨sk, hσ, himpl, hs⟩; cases hσ; cases himpl; cases hs
+    exact implS_prim_liftTarget_add P _
+  · intro j hj; fin_cases j
+    · rcases hj (.inr (.inl (.sign []))) rfl with ⟨_, h⟩; cases h
+    · rcases hj (.inr (.inr ([], [], []))) rfl with ⟨_, h⟩; cases h
+    · exact (authSigGdhHPrimCap_proved S b A).sig_prim pk
+  · intro j hj; fin_cases j
+    · exact hSigCap
+    · exact hDdhCap
+    · exfalso; exact Bool.noConfusion (hj (.x25519Base []))
+  · refine runEqD_of_authCoinDropRel_primElimL P
+      (fun σ impl s ⟨sk, hσ, himpl, hs⟩ => by
+        cases hσ; cases himpl; cases hs; exact absorb_primBaseImpl_liftTarget_add P _)
+      (fun σ impl s ⟨sk, hσ, himpl, hs⟩ => by
+        cases hσ; cases himpl; cases hs; exact coinUnif_sigReal P P.isValidDhTriple sk)
+      (a1s2KindProgH_elim S b P hP (fun _ => A.1.run) pk hpk)
+
+/-- Standalone `Auth.shcr` advantage link for `shcrAuth1KeyKindProgH` → `(auth1KeyKindDslFamily S).R.eval.shcr`. -/
+theorem authAns_shcr_adv_eq {S : Setup} {b : QueryBudget}
+    {w nAns B_msg B_st B_pt B_ct : ℕ} (hw : 0 < w) (h17 : 2 ^ 17 ≤ nAns)
     (hB_spqr : 9 * (B_st + B_msg) + 296 ≤ nAns)
     (hB_pt : 9 * (B_pt + 24) + 2 ≤ nAns) (hB_ct : 9 * B_ct + 3 ≤ nAns)
     {AnsPrim : AnsPred pqAuthPrimIface}
     (hPrim : ∀ g x y,
       (@BitCodec.encode _ ((pqAuthPrimIface.cod g).wordCodec 1) y).length ≤ auBg1 nAns g →
       AnsPrim g x y)
-    {R : AuthReds} {A : BoundedAdv (AuthAdversary S) b}
-    (hCpaK : KernelSim2Q (pqAuthPrimWireSecW tightWidths) (pqBaseSampFn w hw) AnsPrim
-      (AuthDomShort B_msg B_pt B_ct)
-      (canonAuthPrimR2 tightWidths (aeadCpa1KeyKindProgH S b))
-      (fun c? => ((cpaWire (authGame S)).cIn₂.encode c?).length ≤ authNIO n)
-      (cpaWire (authGame S)) R.cpa w b.q_total A.1.run ())
+    {Rshcr : TwoStageRAMTransducer} {A : BoundedAdv (AuthAdversary S) b}
     {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
     (hSpqr : SpqrOutBounded2 P B_msg B_st)
-    (hElimPC : AuthPrfCpaHElim S P b A) :
-    RunEqD2 (fun impl => impl = primBaseImpl P)
-      (fun σ impl s => HEq σ Unit ∧ HEq impl (liftImplS (primBaseImpl P)) ∧ HEq s ())
-      (fun c? => ((cpaWire (authGame S)).cIn₂.encode c?).length ≤ authNIO n)
-      (cpaSplit <$> (R.cpaAdv S b w A).choose) (R.cpaAdv S b w A).dist
-      (cpaSplit <$> ((auth1KeyKindDslFamily S).R.eval.cpa b A).choose)
-      ((auth1KeyKindDslFamily S).R.eval.cpa b A).dist :=
-  authCpa_arm_gen hw (authAns_primDef h17 hPrim)
-    (authAns_primImp hP hSpqr h17 hB_spqr hB_pt hB_ct hPrim) hCpaK hElimPC
-
-theorem authAns_int_arm {S : Setup} {b : QueryBudget}
-    {w nAns B_msg B_st B_pt B_ct : ℕ} (hw : 0 < w) (h17 : 2 ^ 17 ≤ nAns)
-    (hB_spqr : 9 * (B_st + B_msg) + 296 ≤ nAns)
-    (hB_pt : 9 * (B_pt + 24) + 2 ≤ nAns) (hB_ct : 9 * B_ct + 3 ≤ nAns)
-    {AnsHm : AnsPred pqPrfHmacIface}
-    (hHm : ∀ g x y,
-      (@BitCodec.encode _ ((pqPrfHmacIface.cod g).wordCodec 1) y).length ≤
-        (match g with | .inl t => auBg1 nAns t | .inr m => authChalBg 1 (2 ^ 17) (.inr m)) →
-      AnsHm g x y)
-    {R : AuthReds} {A : BoundedAdv (AuthAdversary S) b}
-    (hIntK : KernelSim1 (pqPrfHmacWireSecW tightWidths) (pqBaseSampFn w hw) AnsHm
-      (canonPrfHmacR tightWidths (prfHmac1KeyKindProgH S b))
-      (intWire (authGame S)) R.int w b.q_total A.1.run ())
-    (hIntD : CanonDom1 (pqBaseSampFn w hw) AnsHm (AuthHmDomShort B_msg B_pt B_ct)
-      (canonPrfHmacR tightWidths (prfHmac1KeyKindProgH S b)) A.1.run ())
-    {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
-    (hSpqr : SpqrOutBounded2 P B_msg B_st)
-    (hElimPC : AuthPrfCpaHElim S P b A) :
-    PrfHmac P (R.intAdv S b w A) = PrfHmac P ((auth1KeyKindDslFamily S).R.eval.int b A) :=
-  authInt_arm_gen hw
-    (fun c key _ ps => authAns_intReal hP hSpqr c key h17 hB_spqr hB_pt hB_ct hHm ps)
-    hIntK hIntD hElimPC
-
-/-- **Per-`P` `w`-free `Auth` advantage equalities from `AuthCanonKernelSimAns`** under per-tag
-`auBg1 nAns` answer bounds (directly discharging `AuthCanonKernelSimG` at `au*CapG authAnsCap`). -/
-theorem authAdvLinkAtP_of_canonKernelSimAns {S : Setup} {b : QueryBudget}
-    {w n nAns B_msg B_st B_pt B_ct : ℕ} (hw : 0 < w) (h17 : 2 ^ 17 ≤ nAns)
-    (hB_spqr : 9 * (B_st + B_msg) + 296 ≤ nAns)
-    (hB_pt : 9 * (B_pt + 24) + 2 ≤ nAns) (hB_ct : 9 * B_ct + 3 ≤ nAns)
-    {AnsPrim : AnsPred pqAuthPrimIface} {AnsSigDdh : AnsPred pqAuthSigAndDdhIface}
-    {AnsMk : AnsPred pqPrfMkIface} {AnsHm : AnsPred pqPrfHmacIface}
-    (hPrim : ∀ g x y,
-      (@BitCodec.encode _ ((pqAuthPrimIface.cod g).wordCodec 1) y).length ≤ auBg1 nAns g →
-      AnsPrim g x y)
-    (hSigDdh : ∀ g x y,
-      (@BitCodec.encode _ ((pqAuthSigAndDdhIface.cod g).wordCodec 1) y).length ≤
-        (match g with | .inl t => auBg1 nAns t | .inr c => authSigDdhBg 1 (2 ^ 17) (.inr c)) →
-      AnsSigDdh g x y)
-    (hMk : ∀ g x y,
-      (@BitCodec.encode _ ((pqPrfMkIface.cod g).wordCodec 1) y).length ≤
-        (match g with | .inl t => auBg1 nAns t | .inr s => authChalBg 1 (2 ^ 17) (.inr s)) →
-      AnsMk g x y)
-    (hHm : ∀ g x y,
-      (@BitCodec.encode _ ((pqPrfHmacIface.cod g).wordCodec 1) y).length ≤
-        (match g with | .inl t => auBg1 nAns t | .inr m => authChalBg 1 (2 ^ 17) (.inr m)) →
-      AnsHm g x y)
-    {R : AuthReds} {A : BoundedAdv (AuthAdversary S) b} (hFit : AllGameQueriesFit n A.1.run)
-    (hSim : AuthCanonKernelSimAns S b w n B_msg B_pt B_ct hw AnsPrim AnsSigDdh AnsMk AnsHm R A)
-    (hPrimSG : AuthSigGdhHPrimCap S b A)
-    {P : Primitives} (hP : CryptoWellFormedPrimitivesδ P)
-    (hSpqr : SpqrOutBounded2 P B_msg B_st)
-    (hElimPC : AuthPrfCpaHElim S P b A) :
-    let RD : Auth1KeyReductionFamily S := (auth1KeyKindDslFamily S).R.eval
-    GapSigEufCma P P.isValidDhTriple (R.sigAdv S b w A) =
-        GapSigEufCma P P.isValidDhTriple (RD.sig b A) ∧
-      KemShCr P (R.shcrAdv S b w A) = KemShCr P (RD.shcr b A) ∧
-      GapDhWithSign P P.isValidDhTriple P.pow8 (R.gdhAdv S b w A) =
-        GapDhWithSign P P.isValidDhTriple P.pow8 (RD.gdh b A) ∧
-      PrfChainKey P (R.ckAdv S b w A) = PrfChainKey P (RD.ck b A) ∧
-      PrfMsgKeys P (R.mkAdv S b w A) = PrfMsgKeys P (RD.mk b A) ∧
-      AeadIndCpa P (R.cpaAdv S b w A) = AeadIndCpa P (RD.cpa b A) ∧
-      PrfHmac P (R.intAdv S b w A) = PrfHmac P (RD.int b A) :=
-  authAdvLinkAtP_canonSigGdh hw hFit hPrimSG hP hElimPC
-    (authAns_primDef h17 hPrim) (authAns_primImp hP hSpqr h17 hB_spqr hB_pt hB_ct hPrim)
-    (fun sk _ ps => authAns_sigReal hP hSpqr P.isValidDhTriple sk h17 hB_spqr hB_pt hB_ct hSigDdh ps)
-    (fun sc _ ps => authAns_gdhReal hP hSpqr P.isValidDhTriple sc h17 hB_spqr hB_pt hB_ct hSigDdh ps)
-    (fun c mkSeed _ ps => authAns_mkReal hP hSpqr c mkSeed h17 hB_spqr hB_pt hB_ct hMk ps)
-    (fun c key _ ps => authAns_intReal hP hSpqr c key h17 hB_spqr hB_pt hB_ct hHm ps)
-    hSim.sig_kernel hSim.sig_dom (fun pk sk hkp => hSim.shcr_kernel pk sk hkp P hP)
-    hSim.gdh_kernel hSim.gdh_dom hSim.ck_kernel hSim.ck_dom
-    hSim.mk_kernel hSim.mk_dom hSim.cpa_kernel hSim.int_kernel hSim.int_dom
+    (hSim : ∀ pk sk, ShcrIn₁Honest (pk, sk) →
+      KernelSim2Q (pqAuthPrimWireSecW tightWidths) (pqBaseSampFn w hw)
+        AnsPrim (AuthDomShort B_msg B_pt B_ct)
+        (canonAuthPrimR2 tightWidths (clampIn2 (shcrAuth1KeyKindProgH S b))) (shcrYOK P)
+        (shcrWire (authGame S)) Rshcr w b.q_total A.1.run (pk, sk)) :
+    KemShCr P (_root_.SignalPqxdh.Security.RAM.shcrAdvOf w Rshcr (authGame S) A.1.run b.q_total
+        (primQueryBudget S b)) =
+      KemShCr P ((auth1KeyKindDslFamily S).R.eval.shcr b A) := by
+  let Gp : ImplClass PrimBaseSpec := fun σ impl s =>
+    HEq σ Unit ∧ HEq impl (liftImplS (primBaseImpl P)) ∧ HEq s ()
+  exact kemShCr_eq_of_runEqD2 (Good₂ := Gp) P hP _ _
+    (fun pk sk hkp => authAns_shcr_arm hw h17 hB_spqr hB_pt hB_ct hPrim hP hSpqr pk sk hkp
+      (hSim pk sk hkp))
+    ⟨.rfl, .rfl, .rfl⟩
 
 end ReadyLinks
 

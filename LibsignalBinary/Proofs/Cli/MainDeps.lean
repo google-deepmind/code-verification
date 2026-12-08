@@ -65,13 +65,14 @@ namespace LibsignalBinary.Proofs.Cli.MainDeps
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiCallOk Reaches StackBelow regsOwn ptsToUninit false_elim
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (mallocPhysCost mallocSlotsCost)
-open CryptoGames.LibsignalSession (ShaCompress)
+open CryptoGames.LibsignalSession (ShaCompress SignalMessage OutgoingTripleRatchet)
+open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open CryptoVerification.LibsignalSpqrV1 (MlKem spqrDeps spqrHkdfWith recv)
 open CryptoVerification.SignalSession (realCrypto realPqxdhPrims)
 open LibsignalBinary.Proofs.SignalSession.SessionCap.TopStateTight (TopStateTight)
@@ -89,7 +90,7 @@ open LibsignalBinary.Proofs.Cli.StoresSpecs (
   sessionRecordDeserializeSym sessionRecordSerializeSym preKeyRecordDeserializeSym
   identityKeyDecodeSpec publicKeyEqSpec publicKeySerializeSpec identityKeyPairTryFromSpec
   sessionRecordDeserializeSpec sessionRecordSerializeSpec preKeyRecordDeserializeSpec
-  CliStoresExtDeps
+  CliStoresDirPutCtx CliStoresExtDeps CliStoresIntraDeps
 )
 open LibsignalBinary.Proofs.Cli.Stores1 (
   CliStoresTraitSymPlacement STORES_POLL_FIXED_PHYS STORES_POLL_FIXED_SLOTS
@@ -101,7 +102,9 @@ open LibsignalBinary.Proofs.Cli.ParseDefs (
   CliParseExtDeps
 )
 open LibsignalBinary.Proofs.Cli.SpqrSendOwn (SpqrSendSampleNttTerminates)
-open LibsignalBinary.Proofs.Cli.SpqrSendExtDeps (CliSpqrSendBudgets CliSpqrSendExtDeps)
+open LibsignalBinary.Proofs.Cli.SpqrSendExtDeps (
+  SpqrSendMlKemOk CliSpqrSendBudgets CliSpqrSendExtDeps SignalMessageBuilder MkgGenerator otrEncryptPureWith
+)
 open LibsignalBinary.Proofs.Cli.SpqrSendArmKeysUnsampled1 (keysUnsampledArmStack)
 open LibsignalBinary.Proofs.Cli.SpqrSendArmHeaderReceived1 (headerReceivedArmStack)
 open LibsignalBinary.Proofs.Cli.SpqrSendChainPure (sendChainCalleeStack)
@@ -118,7 +121,7 @@ open LibsignalBinary.Proofs.Cli.ExtDepsStoresSpqr (
   protocolAddressFmtSym protocolAddressFmtSpec CliStoresSpqrOps CliExtStoresSpqr
 )
 open LibsignalBinary.Proofs.Cli.HrmSpecs (
-  CliAllPlacement CliAllLoadedCtx cliAllLoadedCtx_to_hrm cliAllLoadedCtx_to_parse
+  CliAllPlacement CliAllLoadedCtx cliAllLoadedCtx_to_mainCore cliAllLoadedCtx_to_parse
   cliAllLoadedCtx_to_stores
 )
 open LibsignalBinary.Proofs.Cli.HandshakeInitiate0 (handshakeInitStack)
@@ -160,7 +163,13 @@ open LibsignalBinary.Proofs.Cli.RatchetDefs (ratchetStack)
     (sessSerBounded : List (List (BitVec 8)) → Option ProtoSessionData → Prop)
     (B : CliSpqrSendBudgets)
     (sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat)
-    (decodeMaxPhys decodeMaxSlots addEpochMaxPhys addEpochMaxSlots callocStack hookStack : Nat) :
+    (decodeMaxPhys decodeMaxSlots addEpochMaxPhys addEpochMaxSlots callocStack hookStack : Nat)
+    (smBuild : ShaCompress → SignalMessageBuilder :=
+      fun F => SignalMessage.new F protoSignalCodec)
+    (mkgGen : ShaCompress → MkgGenerator :=
+      fun F g s => g.generateKeys F s)
+    (otrSendPre : OutgoingTripleRatchet (List (BitVec 8)) → List (BitVec 8) →
+      Option (List (BitVec 8)) → List (BitVec 8) → Prop := fun _ _ _ _ => True) :
     CliStoresSpqrOps where
   sessDec := sessDec
   sessEnc := sessEnc
@@ -168,6 +177,9 @@ open LibsignalBinary.Proofs.Cli.RatchetDefs (ratchetStack)
   sessSerBounded := sessSerBounded
   otrPqrValid := TopStateTight realCrypto.F realPqxdhPrims.K
   spqrSendTerminates := SpqrSendSampleNttTerminates realCrypto.F
+  otrSendPre := otrSendPre
+  otrEncryptEval := fun F K otr ptext addrs tape =>
+    otrEncryptPureWith F K (smBuild F) otr ptext addrs tape (mkgGen F)
   sessPollPhys := storesSessPollPhys sessCodecPhys
   sessPollSlots := storesSessPollSlots sessCodecSlots
   spkPollPhys := STORES_SPK_POLL_PHYS
@@ -269,15 +281,18 @@ structure CliExternalSubsystemDeps (onExit : ProcessOutcome → Prop) (pl : Link
     (ctx : SepProp) [SepPersistent ctx] (m : MallocngIface onExit pl)
     (F : ShaCompress) (K : MlKem) (pops : CliProtocolModelOps) (sops : CliStoresSpqrOps)
     (B : CliSpqrSendBudgets) (sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat)
-    (callocStack hookStack : Nat) (abortPre : SepProp) : Prop where
+    (callocStack hookStack : Nat) (abortPre : SepProp)
+    (smBuild : SignalMessageBuilder := SignalMessage.new F protoSignalCodec)
+    (mkgGen : MkgGenerator := fun g s => g.generateKeys F s)
+    (allowMlKem : Prop := True) : Prop where
   runtime : RuntimeSatisfiesModule pl
   runtimeCtx : ctx ⊢ RuntimeLoadedCtx pl
   wire : WireSatisfiesModule pl
   wireCtx : ctx ⊢ WireLoadedCtx pl
   protocolWire : ProtocolExtWire onExit pl ctx m
   protocol : CliExtProtocol onExit pl ctx m F K pops abortPre
-  spqrSend : CliSpqrSendExtDeps onExit pl ctx m F K B
-  spqrSendPanic : CliSpqrSendPanicExtDeps onExit pl ctx m F B callocStack hookStack abortPre
+  spqrSend : CliSpqrSendExtDeps onExit pl ctx m F K B smBuild True mkgGen allowMlKem
+  spqrSendPanic : CliSpqrSendPanicExtDeps onExit pl ctx m F B callocStack hookStack abortPre True allowMlKem
   decode_varint_slow_ok : ∀ outerPtr sliceCellPtr dataPtr dqOuter dqData bs physAvail slotsAvail,
     AbiCallOk onExit (pl.symAddr decodeVarintSlowSym) ctx
       (decodeVarintSlowCallSpec (96 + m.mallocStackNeed) outerPtr sliceCellPtr dataPtr
@@ -336,11 +351,13 @@ theorem mkCliParseExtDeps {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     {F : ShaCompress} {K : MlKem} {pops : CliProtocolModelOps} {sops : CliStoresSpqrOps}
     {B : CliSpqrSendBudgets} {scp scs kcp kcs cs hs : Nat} {abortPre : SepProp}
+    {smBuild : SignalMessageBuilder} {mkgGen : MkgGenerator} {allowMlKem : Prop}
     (hpl : CliAllPlacement pl) (hctx : ctx ⊢ CliAllLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
-    (ext : CliExternalSubsystemDeps onExit pl ctx m F K pops sops B scp scs kcp kcs cs hs abortPre) :
+    (ext : CliExternalSubsystemDeps onExit pl ctx m F K pops sops B scp scs kcp kcs cs hs abortPre smBuild mkgGen allowMlKem) :
     CliParseExtDeps onExit pl ctx m :=
   have hioCtx : ctx ⊢ IoBase.IoLoadedCtx pl :=
-    Entails.trans (cliAllLoadedCtx_to_hrm hctx) (by unfold ExtDepsPlacement.CliHrmLoadedCtx; sep_cancel)
+    Entails.trans (cliAllLoadedCtx_to_mainCore hctx)
+      (by unfold ExtDepsPlacement.CliMainCoreLoadedCtx; sep_cancel)
   { runtime := ext.runtime, runtimeCtx := ext.runtimeCtx, mallocCtx := hm
     wire := ext.protocolWire, decode_varint_slow_ok := ext.decode_varint_slow_ok
     kem_pub_key_len_ok := ext.kem_pub_key_len_ok, service_id_parse_ok := ext.service_id_parse_ok
@@ -352,12 +369,14 @@ theorem mkCliStoresExtDeps {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     {F : ShaCompress} {K : MlKem} {pops : CliProtocolModelOps} {sops : CliStoresSpqrOps}
     {B : CliSpqrSendBudgets} {scp scs kcp kcs cs hs : Nat} {abortPre : SepProp}
+    {smBuild : SignalMessageBuilder} {mkgGen : MkgGenerator} {allowMlKem : Prop}
     (hpl : CliAllPlacement pl) (hctx : ctx ⊢ CliAllLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
-    (ext : CliExternalSubsystemDeps onExit pl ctx m F K pops sops B scp scs kcp kcs cs hs abortPre) :
+    (ext : CliExternalSubsystemDeps onExit pl ctx m F K pops sops B scp scs kcp kcs cs hs abortPre smBuild mkgGen allowMlKem) :
     CliStoresExtDeps onExit pl ctx m sops.sessDec sops.sessEnc sops.sessDeserBounded
       sops.sessSerBounded scp scs kcp kcs :=
   have hioCtx : ctx ⊢ IoBase.IoLoadedCtx pl :=
-    Entails.trans (cliAllLoadedCtx_to_hrm hctx) (by unfold ExtDepsPlacement.CliHrmLoadedCtx; sep_cancel)
+    Entails.trans (cliAllLoadedCtx_to_mainCore hctx)
+      (by unfold ExtDepsPlacement.CliMainCoreLoadedCtx; sep_cancel)
   { runtime := ext.runtime, runtimeCtx := ext.runtimeCtx, mallocCtx := hm
     read_file_missing_ok := fun sr pp df dp ent pb => Io.read_file_missing_sym_ok sr pp df dp ent pb hpl.io hioCtx
     read_file_existing_ok := fun sr pp df dp ent pb ct pa sa =>
@@ -370,7 +389,10 @@ theorem mkCliStoresExtDeps {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     session_record_serialize_ok := ext.session_record_serialize_ok
     pre_key_record_deserialize_ok := ext.pre_key_record_deserialize_ok }
 
-theorem mkCliExtStoresSpqr {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+/-- Generalized `CliExtStoresSpqr` assembly accepting any `CliStoresIntraDeps` (so mutants that
+patch `Dir::put` can supply custom `dir_put_string_ok` / `dir_put_str_ok` without duplicating
+`Stores` / `SpqrSend` wiring). -/
+theorem mkCliExtStoresSpqr_of_intra {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     {pops : CliProtocolModelOps} {B : CliSpqrSendBudgets}
     {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
@@ -378,6 +400,11 @@ theorem mkCliExtStoresSpqr {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     {sessDeserBounded : List (BitVec 8) → Prop}
     {sessSerBounded : List (List (BitVec 8)) → Option ProtoSessionData → Prop}
     {scp scs kcp kcs dmp dms amp ams cs hs : Nat} {abortPre : SepProp}
+    {smBuild : ShaCompress → SignalMessageBuilder}
+    {mkgGen : ShaCompress → MkgGenerator}
+    {otrSendPre : OutgoingTripleRatchet (List (BitVec 8)) → List (BitVec 8) →
+      Option (List (BitVec 8)) → List (BitVec 8) → Prop}
+    {allowMlKem : Prop}
     (hpl : CliAllPlacement pl) (hsyms : CliStoresTraitSymPlacement pl)
     (hctx : ctx ⊢ CliAllLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
     (hlog_al : (pl.symAddr maxLogLevelFilterSym).toNat % 8 = 0)
@@ -386,19 +413,17 @@ theorem mkCliExtStoresSpqr {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     (hadd_p : ∀ n, n ≤ 300000 → B.chainAddEpochPhys n ≤ amp)
     (hadd_s : ∀ n, n ≤ 300000 → B.chainAddEpochSlots n ≤ ams)
     (ext : CliExternalSubsystemDeps onExit pl ctx m realCrypto.F realPqxdhPrims.K pops
-      (concreteStoresSpqrOps sessDec sessEnc sessDeserBounded sessSerBounded B scp scs kcp kcs dmp dms amp ams cs hs)
-      B scp scs kcp kcs cs hs abortPre) :
+      (concreteStoresSpqrOps sessDec sessEnc sessDeserBounded sessSerBounded B scp scs kcp kcs dmp dms amp ams cs hs smBuild mkgGen otrSendPre)
+      B scp scs kcp kcs cs hs abortPre (smBuild realCrypto.F) (mkgGen realCrypto.F) allowMlKem)
+    (hintra : CliStoresIntraDeps onExit pl ctx m)
+    (hmlkem_exc : pops.allowSampleNttExcuse → allowMlKem := by intro _; trivial)
+    (hmlkem_send : ∀ otr pt sa tape, otrSendPre otr pt sa tape →
+      SpqrSendMlKemOk realCrypto.F allowMlKem otr.pqrState := by intro _ _ _ _ _; exact Or.inl trivial) :
     CliExtStoresSpqr onExit pl ctx m realCrypto.F realPqxdhPrims.K pops
-      (concreteStoresSpqrOps sessDec sessEnc sessDeserBounded sessSerBounded B scp scs kcp kcs dmp dms amp ams cs hs)
+      (concreteStoresSpqrOps sessDec sessEnc sessDeserBounded sessSerBounded B scp scs kcp kcs dmp dms amp ams cs hs smBuild mkgGen otrSendPre)
       abortPre := by
-  let sops := concreteStoresSpqrOps sessDec sessEnc sessDeserBounded sessSerBounded B scp scs kcp kcs dmp dms amp ams cs hs
-  have hpExt := mkCliParseExtDeps hpl hctx hm ext
+  let sops := concreteStoresSpqrOps sessDec sessEnc sessDeserBounded sessSerBounded B scp scs kcp kcs dmp dms amp ams cs hs smBuild mkgGen otrSendPre
   have hsExt := mkCliStoresExtDeps hpl hctx hm ext
-  have hintra := Stores1.cliStoresIntraDeps_mk hpl.stores (cliAllLoadedCtx_to_stores hctx) hsExt
-    (fun s dP nP dqD dqN d n pa sa =>
-      Parse.path_stores_ok m s dP nP dqD dqN d n pa sa hpl.stores (cliAllLoadedCtx_to_stores hctx) ext.runtimeCtx hm)
-    (fun s sP dq bs pa sa hne =>
-      Stores1.decode_kyber_pre_key_ok m hpl.parse (cliAllLoadedCtx_to_parse hctx) hpExt s sP dq bs pa sa hne)
   have hstores := Stores.cliStoresContracts_of_intra hpl.stores hsyms (cliAllLoadedCtx_to_stores hctx)
     hsExt hintra (storesPollStack_le m) (Nat.le_refl _) (Nat.le_refl _) (Nat.le_refl _)
     (Nat.le_refl _) (Nat.le_refl _) (Nat.le_refl _) (Nat.le_refl _) (Nat.le_refl _)
@@ -407,6 +432,7 @@ theorem mkCliExtStoresSpqr {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     B dmp dms amp ams cs hs abortPre
     hpl.spqrSend (HrmSpecs.cliAllLoadedCtx_to_spqrSend hctx) ext.runtimeCtx hm
     ext.spqrSend ext.spqrSendPanic hdec_p hdec_s hadd_p hadd_s hlog_al
+    (smBuild := smBuild realCrypto.F) (mkgGen := mkgGen realCrypto.F) (allowMlKem := allowMlKem)
   have hotr_stk := otrEncryptStackNeed_le_max m B cs hs
   exact
     { runtime := ext.runtime, runtimeCtx := ext.runtimeCtx, wire := ext.wire, wireCtx := ext.wireCtx
@@ -426,33 +452,79 @@ theorem mkCliExtStoresSpqr {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
       get_opk_ok := hstores.get_opk_ok, remove_opk_ok := hstores.remove_opk_ok
       get_kpk_ok := hstores.get_kpk_ok, mark_kpk_ok := hstores.mark_kpk_ok
       poll_load_session_ok := hstores.poll_load_session_ok
-      poll_store_session_ok := hstores.poll_store_session_ok
+      poll_store_session_ok := hstores.poll_store_session_ok trivial
       poll_get_id_kp_ok := hstores.poll_get_id_kp_ok
       poll_get_local_reg_ok := hstores.poll_get_local_reg_ok
-      poll_save_identity_ok := hstores.poll_save_identity_ok
+      poll_save_identity_ok := hstores.poll_save_identity_ok trivial
       poll_is_trusted_id_ok := hstores.poll_is_trusted_id_ok
       poll_get_identity_ok := hstores.poll_get_identity_ok
       poll_get_spk_ok := hstores.poll_get_spk_ok
       poll_get_opk_ok := hstores.poll_get_opk_ok
-      poll_remove_opk_ok := hstores.poll_remove_opk_ok
+      poll_remove_opk_ok := hstores.poll_remove_opk_ok trivial
       poll_get_kpk_ok := hstores.poll_get_kpk_ok
-      poll_mark_kpk_ok := hstores.poll_mark_kpk_ok
+      poll_mark_kpk_ok := hstores.poll_mark_kpk_ok trivial
       otr_encrypt_coins_ok := fun sr sfp ptp lap rap np dqp dqt otr pt ao sa_opt tape pa sa haddr =>
         AbiCallOk.conseq
           (spec := SpqrSendExtDeps.otrEncryptCoinsSpec pl realCrypto.F realPqxdhPrims.K m.Heap m.Block
             sr sfp ptp lap rap np dqp dqt otr pt ao sa_opt tape pa sa
             (sops.otrPhys pt.length) (sops.otrSlots pt.length)
-            (otrEncryptStackNeed B m (spqrSendStackNeed m B cs hs)))
-          hotr_stk (fun _ => Entails.rfl) (fun _ _ => Entails.rfl)
+            (otrEncryptStackNeed B m (spqrSendStackNeed m B cs hs)) (smBuild realCrypto.F) (mkgGen realCrypto.F) allowMlKem)
+          hotr_stk
+          (fun _ => by
+            dsimp only [ExtDepsStoresSpqr.otrEncryptCoinsSpec, SpqrSendExtDeps.otrEncryptCoinsSpec, sops, concreteStoresSpqrOps]
+            exact AtomSep.sepConj_mono_left _ (AtomSep.pure_elim fun
+              ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20⟩ =>
+              AtomSep.pure_intro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
+                hmlkem_send otr pt sa_opt (SpqrSendExtSpqrSpecs.coinsTapePad tape) h18, h19, h20⟩))
+          (fun _ _ => Entails.rfl)
           (hspqr.otr_encrypt_coins_ok sr sfp ptp lap rap np dqp dqt otr pt ao sa_opt tape pa sa haddr)
-      otr_encrypt_coins_stuck := fun rb sr sfp ptp lap rap np dqp dqt otr pt ao tape pa sa cap
+      otr_encrypt_coins_stuck := fun hexc rb sr sfp ptp lap rap np dqp dqt otr pt ao tape pa sa cap
           hsp hcap hx0 hx1 hx2 hx3 hx4 hx5 hsr1 hsr2 hsf1 hsf2 hpt1 hpt2 hotr_len hvalid hnt hp_in hs_in =>
-        hspqr.otr_encrypt_coins_stuck rb sr sfp ptp lap rap np dqp dqt otr pt ao tape pa sa cap
+        hspqr.otr_encrypt_coins_stuck (hmlkem_exc hexc) rb sr sfp ptp lap rap np dqp dqt otr pt ao tape pa sa cap
           hsp (Nat.le_trans hotr_stk hcap) hx0 hx1 hx2 hx3 hx4 hx5 hsr1 hsr2 hsf1 hsf2 hpt1 hpt2 hotr_len hvalid hnt hp_in hs_in
       otr_encrypt_coins_panic := fun rb sr sfp ptp lap rap np dqp dqt otr pt ao sa_opt tape pa sa cap
-          haddr hsp hcap hx0 hx1 hx2 hx3 hx4 hx5 hsr1 hsr2 hsf1 hsf2 hpt1 hpt2 hotr_len hvalid ht hpan hp_in hs_in =>
+          haddr hsp hcap hx0 hx1 hx2 hx3 hx4 hx5 hsr1 hsr2 hsf1 hsf2 hpt1 hpt2 hotr_len hvalid ht hpan hpre hp_in hs_in =>
         hspqr.otr_encrypt_coins_panic rb sr sfp ptp lap rap np dqp dqt otr pt ao sa_opt tape pa sa cap
           haddr hsp (Nat.le_trans hotr_stk hcap) hx0 hx1 hx2 hx3 hx4 hx5 hsr1 hsr2 hsf1 hsf2 hpt1 hpt2 hotr_len hvalid ht hpan hp_in hs_in
+          (hmlkem_send otr pt sa_opt (SpqrSendExtSpqrSpecs.coinsTapePad tape) hpre)
       spqr_recv_panic := ext.spqr_recv_panic }
+
+theorem mkCliExtStoresSpqr {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
+    {pops : CliProtocolModelOps} {B : CliSpqrSendBudgets}
+    {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
+    {sessEnc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8))}
+    {sessDeserBounded : List (BitVec 8) → Prop}
+    {sessSerBounded : List (List (BitVec 8)) → Option ProtoSessionData → Prop}
+    {scp scs kcp kcs dmp dms amp ams cs hs : Nat} {abortPre : SepProp}
+    {smBuild : ShaCompress → SignalMessageBuilder}
+    {mkgGen : ShaCompress → MkgGenerator}
+    {otrSendPre : OutgoingTripleRatchet (List (BitVec 8)) → List (BitVec 8) →
+      Option (List (BitVec 8)) → List (BitVec 8) → Prop}
+    {allowMlKem : Prop}
+    (hpl : CliAllPlacement pl) (hsyms : CliStoresTraitSymPlacement pl)
+    (hctx : ctx ⊢ CliAllLoadedCtx pl) (hdirPut : ctx ⊢ CliStoresDirPutCtx pl) (hm : ctx ⊢ m.Ctx)
+    (hlog_al : (pl.symAddr maxLogLevelFilterSym).toNat % 8 = 0)
+    (hdec_p : ∀ n, n ≤ 300000 → B.decodeStatePhys n ≤ dmp)
+    (hdec_s : ∀ n, n ≤ 300000 → B.decodeStateSlots n ≤ dms)
+    (hadd_p : ∀ n, n ≤ 300000 → B.chainAddEpochPhys n ≤ amp)
+    (hadd_s : ∀ n, n ≤ 300000 → B.chainAddEpochSlots n ≤ ams)
+    (ext : CliExternalSubsystemDeps onExit pl ctx m realCrypto.F realPqxdhPrims.K pops
+      (concreteStoresSpqrOps sessDec sessEnc sessDeserBounded sessSerBounded B scp scs kcp kcs dmp dms amp ams cs hs smBuild mkgGen otrSendPre)
+      B scp scs kcp kcs cs hs abortPre (smBuild realCrypto.F) (mkgGen realCrypto.F) allowMlKem)
+    (hmlkem_exc : pops.allowSampleNttExcuse → allowMlKem := by intro _; trivial)
+    (hmlkem_send : ∀ otr pt sa tape, otrSendPre otr pt sa tape →
+      SpqrSendMlKemOk realCrypto.F allowMlKem otr.pqrState := by intro _ _ _ _ _; exact Or.inl trivial) :
+    CliExtStoresSpqr onExit pl ctx m realCrypto.F realPqxdhPrims.K pops
+      (concreteStoresSpqrOps sessDec sessEnc sessDeserBounded sessSerBounded B scp scs kcp kcs dmp dms amp ams cs hs smBuild mkgGen otrSendPre)
+      abortPre :=
+  have hpExt := mkCliParseExtDeps hpl hctx hm ext
+  have hsExt := mkCliStoresExtDeps hpl hctx hm ext
+  have hintra := Stores1.cliStoresIntraDeps_mk hpl.stores (cliAllLoadedCtx_to_stores hctx) hdirPut hsExt
+    (fun s dP nP dqD dqN d n pa sa =>
+      Parse.path_stores_ok m s dP nP dqD dqN d n pa sa hpl.stores (cliAllLoadedCtx_to_stores hctx) ext.runtimeCtx hm)
+    (fun s sP dq bs pa sa hne =>
+      Stores1.decode_kyber_pre_key_ok m hpl.parse (cliAllLoadedCtx_to_parse hctx) hpExt s sP dq bs pa sa hne)
+  mkCliExtStoresSpqr_of_intra hpl hsyms hctx hm hlog_al hdec_p hdec_s hadd_p hadd_s ext hintra hmlkem_exc hmlkem_send
 
 end LibsignalBinary.Proofs.Cli.MainDeps

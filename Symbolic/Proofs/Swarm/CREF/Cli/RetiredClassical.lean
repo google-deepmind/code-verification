@@ -42,8 +42,7 @@ open DY.Libsignal.HwEvents (RunEvent EnvEvent CliEvent)
     (tr : ExecTrace) (s : Step) (ev : EnvEvent) (vis : List VisEntry) : Prop :=
   match ev with
   | .leak p k =>
-    s.cls = .env ∧ s.IsLeak ∧ (∀ q, s.party? = some q → q = p) ∧
-      vis = stepView s tr false ∧
+    s.cls = .env ∧ s.IsLeak ∧ (∀ q, s.party? = some q → q = p) ∧ vis = stepView s tr false ∧
       ∃ v, vis = [v] ∧ BytesMatchEntry interpretation r S g .leak k v
   | .breakDH | .breakKEM | .invertDH .. | .invertKEM .. | .registerCorrupt .. => False
 
@@ -51,8 +50,7 @@ open DY.Libsignal.HwEvents (RunEvent EnvEvent CliEvent)
 pre-key IDs `initIds`. -/
 inductive MatchesEventsClassicalAt (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
     (g : Ghost) : Option BundlePreKeyIds → ExecTrace → List Step → List CliEvent → List VisEntry → Prop
-  | nil {initIds : Option BundlePreKeyIds} {tr : ExecTrace} {ss : List Step} :
-      (∀ x ∈ ss, x.cls = .invisible) →
+  | nil {initIds : Option BundlePreKeyIds} {tr : ExecTrace} {ss : List Step} : (∀ x ∈ ss, x.cls = .invisible) →
       MatchesEventsClassicalAt interpretation r S g initIds tr ss [] []
   | run1 {initIds : Option BundlePreKeyIds} {tr : ExecTrace} {pre : List Step} {s : Step} {ss : List Step} {ev : RunEvent}
       {evs : List CliEvent} {v vs : List VisEntry} :
@@ -141,10 +139,8 @@ inductive CliTracesClassical (Rel : Inputs → Option Outcome → Prop) (interp 
   let salts := honestSaltsOf r ss'
   let reps := recvRepresentationsOn interp S g' tr b
   let accepts := ModelAcceptsTermAfterAttackerSendsClassical interp r S g' ss' evs₁ ev
-  (∀ t ∈ reps, RecvCollisionOn interp r S g' tr vis' salts t ∨
-      ReselectCollisionOn interp r S g' tr vis' salts t) ∨
-    ((∃ t ∈ reps, accepts t) ∧
-      ∀ t ∈ reps, accepts t → RecvCollisionOn interp r S g' tr vis' salts t)
+  (∀ t ∈ reps, RecvCollisionOn interp r S g' tr vis' salts t ∨ ReselectCollisionOn interp r S g' tr vis' salts t) ∨
+    ((∃ t ∈ reps, accepts t) ∧ ∀ t ∈ reps, accepts t → RecvCollisionOn interp r S g' tr vis' salts t)
 
 @[expose] def SignalMsgAcceptedOnlyViaCollisionClassical (interp : ExternInterpretation) (r : ProtocolSetup)
     (S : OpaqueSymbolSemantics) (g : Ghost) (ss : List Step) (evs₁ : List CliEvent) (ev : RunEvent)
@@ -177,8 +173,7 @@ inductive CliTracesClassical (Rel : Inputs → Option Outcome → Prop) (interp 
     match ev.input with
     | tag :: body =>
       (tag = wireWhisperTag ∧ SignalMsgAcceptedOnlyViaCollisionClassical interp r S g ss evs₁ ev body) ∨
-      (∃ p, parsePreKeyWire (tag :: body) = some p ∧
-        ((KnownBaseKeyOn interp S g tr p ∧ p.version = 4 ∧
+      (∃ p, parsePreKeyWire (tag :: body) = some p ∧ ((KnownBaseKeyOn interp S g tr p ∧ p.version = 4 ∧
             p.identityKey.take 33 = ecKey (pubBytes interp (secretBytes r 0)) ∧
             SignalMsgAcceptedOnlyViaCollisionClassical interp r S g ss evs₁ ev p.message) ∨
          (¬ KnownBaseKeyOn interp S g tr p ∧
@@ -186,8 +181,7 @@ inductive CliTracesClassical (Rel : Inputs → Option Outcome → Prop) (interp 
     | [] => False
   | .send _ =>
     let v := ptEntryAt tr
-    BytesMatchEntry interp r S g .pt ev.input v ∧
-      ∀ g' ∈ PrefixExplainingGhostsClassical interp r S g ss evs₁,
+    BytesMatchEntry interp r S g .pt ev.input v ∧ ∀ g' ∈ PrefixExplainingGhostsClassical interp r S g ss evs₁,
         MemoCollisionOn interp r S g' (fun u => u.AttackerKnows tr) tr vis v.terms v.terms
   | .init _ _ => False
   | .keygen _ _ => False
@@ -196,8 +190,7 @@ inductive CliTracesClassical (Rel : Inputs → Option Outcome → Prop) (interp 
 `NextEventCollidesClassical`. -/
 @[expose] def CollisionAfterExplainedPrefixClassical (interp : ExternInterpretation) (r : ProtocolSetup)
     (S : OpaqueSymbolSemantics) (evs : List CliEvent) : Prop :=
-  ∃ (evs₁ : List CliEvent) (ev : RunEvent) (evs₂ : List CliEvent) (g : Ghost) (ss : List Step)
-    (vis : List VisEntry),
+  ∃ (evs₁ : List CliEvent) (ev : RunEvent) (evs₂ : List CliEvent) (g : Ghost) (ss : List Step) (vis : List VisEntry),
     evs = evs₁ ++ .run ev :: evs₂ ∧
     ExplainsClassical interp r S g ss vis evs₁ ∧
     NextEventCollidesClassical interp r S g ss vis evs₁ ev

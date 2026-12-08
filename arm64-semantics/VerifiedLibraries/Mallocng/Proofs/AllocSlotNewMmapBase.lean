@@ -35,7 +35,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. Consolidation Invariant Preservation Lemmas -/
 
@@ -100,17 +100,23 @@ theorem insertRootMmapGroupState_sc48_stride {st : Pure.MallocngState}
 
 /-! ## 2. Shared Group Body Predicate & Bitfield Helpers -/
 
-def etaSimd (s : Carbon.SimdRegs) : Carbon.SimdRegs :=
-  Carbon.SimdRegs.mk s.v0 s.v1 s.v2 s.v3 s.v4 s.v5 s.v6 s.v7
+def etaSimd (s : AtomSep.SimdRegs) : AtomSep.SimdRegs :=
+  AtomSep.SimdRegs.mk s.v0 s.v1 s.v2 s.v3 s.v4 s.v5 s.v6 s.v7
     s.v8 s.v9 s.v10 s.v11 s.v12 s.v13 s.v14 s.v15
     s.v16 s.v17 s.v18 s.v19 s.v20 s.v21 s.v22 s.v23
     s.v24 s.v25 s.v26 s.v27 s.v28 s.v29 s.v30 s.v31
 
-/-- Spatial body + end-canary + backing-tail predicate of `groupSepAt vg newG` beyond `[g, g + 12)`. -/
+/-- Spatial body + end-canary + backing-tail predicate of `groupSepAt vg newG` beyond `[g, g + 12)`.
+    When `isTrimmedSingleMmapGroup newG = true`, slot 0 is preserved as freshly `mmap`-ed zero bytes
+    `[g + 12 .. g + mapPages * 4096 - 4)` for zero-preserving `enframe` / `calloc`. -/
 @[irreducible] def newGroupBodyTailSepAt (vg : VaGranularity) (newG : Pure.GroupDesc) : SepProp :=
   let cnt := newG.lastIdx + 1
   let endAll := newG.groupAddr + BitVec.ofNat 64 (12 + cnt * newG.stride)
-  sepList (slotSep newG) newG.slots.zipIdx ∗
+  (if isTrimmedSingleMmapGroup newG then
+     ptsTo (newG.groupAddr + 12#64) .full ([0#8, 0#8] ++ leBytes16 0#16) ∗
+     ptsTo (newG.groupAddr + 16#64) .full (List.replicate (newG.mapPages * 4096 - 20) 0#8)
+   else
+     sepList (slotSep newG) newG.slots.zipIdx) ∗
   (if 0 < newG.mapPages then
     let mapBytes := newG.mapPages * 4096
     ptsTo endAll .full [0#8] ∗
@@ -319,7 +325,7 @@ private theorem allocSlot_group_init_4fc {vg : VaGranularity} {fastSmall : Bool}
       ctxAddr (BitVec.ofNat 64 sc) rb.x24 rb.x25 rb.x26 rb.x27
       rb.x28 rb.x29 rb.x30 sp' rb.pstate rb.fpsr (etaSimd rb.simd) := by
     dsimp only [ctxAddr, m, sp', etaSimd]
-    conv => lhs; rw [MachineRegs.eta_eq rb, hx0, hx1, hx2, hx3, hx19, hx22, hx23, hsimd.sp_eq, Carbon.SimdRegs.eta_eq rb.simd]
+    conv => lhs; rw [MachineRegs.eta_eq rb, hx0, hx1, hx2, hx3, hx19, hx22, hx23, hsimd.sp_eq, AtomSep.SimdRegs.eta_eq rb.simd]
   rw [hrb]
   sym_steps 10; sym_branch hcbz_next
   sym_steps 1; sym_branch hcbz_prev
@@ -411,21 +417,12 @@ private theorem allocSlot_group_init_4fc {vg : VaGranularity} {fastSmall : Bool}
       dsimp only [abOut]; sep_frame) ?_
   sym_steps 6
   refine cnt_reaches_with_regs fun rb_end hrb_end => ?_
-  have hset_app : ∀ (xs : List Pure.GroupDesc) (x y : Pure.GroupDesc),
-      (xs ++ [x]).set xs.length y = xs ++ [y] := fun xs x y => by
-    induction xs with
-    | nil => rfl
-    | cons _ _ ih => exact congrArg (_ :: ·) ih
   have hgPos : prevGroups.length < st'.groups.length := by rw [hgrps', List.length_append]; simp
   have hg_at : st'.groups[prevGroups.length]'hgPos = newG := by simp [hgrps']
   have hpost_grps : allocSlotGroupsPostSepAt vg st' prevGroups.length =
-      (sepList (groupSepAt vg) prevGroups ∗
-        groupSepAt vg { newG with availMask := Pure.popLowestBit32 newG.availMask }) := by
-    unfold allocSlotGroupsPostSepAt
-    rw [List.getElem?_eq_getElem hgPos, hg_at]
-    dsimp only
-    rw [hgrps', hset_app, sepList_append, sepList_cons, sepList_nil, sepConj_emp]
-  have hnewG_pop : groupSepAt vg { newG with availMask := Pure.popLowestBit32 newG.availMask } =
+      (sepList (groupSepAt vg) prevGroups ∗ groupSepPoppedForSlotAt vg newG) :=
+    allocSlotGroupsPostSepAt_eq_append_singleton vg st' prevGroups newG hgrps'
+  have hnewG_pop : groupSepPoppedForSlotAt vg newG =
       (ptsTo m .full (leBytes64 m ++ leBytes64 m) ∗
         ptsToU64 (m + 16#64) .full newG.groupAddr ∗
         ptsToU32 (m + 24#64) .full (Pure.popLowestBit32 (Pure.fullSlotMask32 newG.activeIdx)) ∗
@@ -436,14 +433,25 @@ private theorem allocSlot_group_init_4fc {vg : VaGranularity} {fastSmall : Bool}
           ⌜activeByte &&& 0x1f#8 = BitVec.ofNat 8 (newG.activeIdx % 32)⌝ ∗
           ptsTo (newG.groupAddr + 8#64) .full [activeByte]) ∗
         ptsToUninit (newG.groupAddr + 9#64) 3 ∗ newGroupBodyTailSepAt vg newG) := by
-    unfold groupSepAt newGroupBodyTailSepAt
-    rw [slotSep_with_availMask]
-    have hstr_eq : ({ newG with availMask := Pure.popLowestBit32 newG.availMask }).stride = newG.stride := rfl
-    rw [hstr_eq]
-    dsimp only [m]
-    rw [ptsTo_pair64 newG.metaAddr .full newG.metaAddr newG.metaAddr, hprev, hnext, hfreeable,
-        hg_sc, hav_eq, hfm_eq]
-    sep_perm
+    unfold groupSepPoppedForSlotAt groupSepPoppedAt groupSepAt newGroupBodyTailSepAt
+    by_cases htr : isTrimmedSingleMmapGroup newG = true
+    · have hmp_pos : 0 < newG.mapPages := (by simpa [isTrimmedSingleMmapGroup] using htr :
+        newG.sc < 48 ∧ newG.lastIdx = 0 ∧ 0 < newG.mapPages ∧ _).2.2.1
+      simp only [htr, ↓reduceIte, hmp_pos]
+      have hstr_eq : ({ newG with availMask := Pure.popLowestBit32 newG.availMask }).stride = newG.stride := rfl
+      rw [hstr_eq]
+      dsimp only [m]
+      rw [ptsTo_pair64 newG.metaAddr .full newG.metaAddr newG.metaAddr, hprev, hnext, hfreeable,
+          hg_sc, hav_eq, hfm_eq]
+      sep_perm
+    · simp only [htr, Bool.false_eq_true, ↓reduceIte]
+      rw [slotSep_with_availMask]
+      have hstr_eq : ({ newG with availMask := Pure.popLowestBit32 newG.availMask }).stride = newG.stride := rfl
+      rw [hstr_eq]
+      dsimp only [m]
+      rw [ptsTo_pair64 newG.metaAddr .full newG.metaAddr newG.metaAddr, hprev, hnext, hfreeable,
+          hg_sc, hav_eq, hfm_eq]
+      sep_perm
   refine Reaches.bupd_left (Q := ctx ∗ regsOwn rb_end ∗
       allocSlotFastStackSep rb0 sp' sc ∗
       allocMetaStateSepAt vg pl st' physBudget' slotsBudget' ∗
@@ -469,7 +477,7 @@ private theorem allocSlot_group_init_4fc {vg : VaGranularity} {fastSmall : Bool}
     -> `allocSlot_epilogue_240`), used by both root `mmap` (`AllocSlotNewMmap`) and nested child
     group creation (`AllocSlotNewNested`). -/
 theorem allocSlot_group_init_4a4 {vg : VaGranularity} {fastSmall : Bool} {onExit : ProcessOutcome → Prop} {ctx : SepProp} [SepPersistent ctx]
-    {pl : LinkPlacement} (deps : MallocngDepsIfaceAt vg onExit pl)
+    {pl : LinkPlacement} (deps : MallocngCoreDepsIfaceAt vg onExit pl)
     {rb0 rb : MachineRegs} {sc req : Nat} {st0 st_in st' : Pure.MallocngState}
     {prevGroups : List Pure.GroupDesc} {newG : Pure.GroupDesc} {w_flags0 : BitVec 64}
     {physBudget slotsBudget physBudget' slotsBudget' : Nat}
@@ -553,7 +561,7 @@ theorem allocSlot_group_init_4a4 {vg : VaGranularity} {fastSmall : Bool} {onExit
       (Arm64.Obj.pageOf ctxAddr) (BitVec.ofNat 64 sc) rb.x24 rb.x25 rb.x26 rb.x27
       (BitVec.ofNat 64 (newG.lastIdx + 1)) rb.x29 rb.x30 rb.sp rb.pstate rb.fpsr (etaSimd rb.simd) := by
     dsimp only [ctxAddr, m, etaSimd]
-    conv => lhs; rw [MachineRegs.eta_eq rb, hx0, hx1, hx2, hx19, hx22, hmca, hx23, hx28, Carbon.SimdRegs.eta_eq rb.simd]
+    conv => lhs; rw [MachineRegs.eta_eq rb, hx0, hx1, hx2, hx19, hx22, hmca, hx23, hx28, AtomSep.SimdRegs.eta_eq rb.simd]
   have hsh1 : (BitVec.truncate 32 (BitVec.ofNat 64 newG.activeIdx)).toNat % 32 = (BitVec.ofNat 32 newG.activeIdx).toNat :=
     (by decide : ∀ a : Fin 32, (BitVec.truncate 32 (BitVec.ofNat 64 a.val)).toNat % 32 = (BitVec.ofNat 32 a.val).toNat) ⟨newG.activeIdx, by omega⟩
   have hsh2 : (BitVec.truncate 32 (BitVec.ofNat 64 newG.lastIdx)).toNat % 32 = (BitVec.ofNat 32 newG.lastIdx).toNat :=
@@ -597,9 +605,9 @@ theorem allocSlot_group_init_4a4 {vg : VaGranularity} {fastSmall : Bool} {onExit
   have hdec4f8 : Arm64.decode (word32OfBytesLE alloc_slotAtom.bytes 0x4f8) = some inst4f8 := by
     have hw : word32OfBytesLE alloc_slotAtom.bytes 0x4f8 = 0x39402003#32 := by decide +kernel
     rw [hw]; decide
-  have had4f8 : Carbon.evalMemReadAddr? (pl.atomAddr alloc_slotAtom.id + BitVec.ofNat 64 0x4f8)
+  have had4f8 : AtomSep.evalMemReadAddr? (pl.atomAddr alloc_slotAtom.id + BitVec.ofNat 64 0x4f8)
       inst4f8 rb_4f8 = some (newG.groupAddr + 8#64, 1) := by
-    dsimp only [inst4f8, Carbon.evalMemReadAddr?, Carbon.evalAddrModePure, MemWidth.bytes]
+    dsimp only [inst4f8, AtomSep.evalMemReadAddr?, AtomSep.evalAddrModePure, MemWidth.bytes]
     have hr0 : rb_4f8.readReg64 (.gpr 0#5) = rb_4f8.x0 := rfl; rw [hr0, hx0_4f8]
   refine step_noReloc_read_uninit deps hcode (off := 0x4f8) (inst := inst4f8)
     (by decide) (by decide +kernel) (by decide +kernel) (by decide) hdec4f8 rfl had4f8 ?_
@@ -621,7 +629,7 @@ theorem allocSlot_group_init_4a4 {vg : VaGranularity} {fastSmall : Bool} {onExit
           BitVec.ofNat 32 sc := by
         rw [← hx21]; ext i hi; simp [BitVec.truncate, BitVec.zeroExtend]
       rw [hrb_4fc, hrb_4f8]
-      dsimp only [Carbon.applyAddrWritebackPure, MachineRegs.writeReg, MachineRegs.writeGpr]
+      dsimp only [AtomSep.applyAddrWritebackPure, MachineRegs.writeReg, MachineRegs.writeGpr]
       rw [hx21_w]
       exact (by decide : ∀ (l : Fin 32) (s : Fin 48),
         BitVec.zeroExtend 64 (BitVec.truncate 32
@@ -635,7 +643,7 @@ theorem allocSlot_group_init_4a4 {vg : VaGranularity} {fastSmall : Bool} {onExit
     exact allocSlot_group_init_4fc (st₁ := st₁) (b0 := b0) hpl hcode hsp0 hsp_bound hf_4fc hsc hm_al hm_lim hg_lim
       hprev hnext hfreeable hg_sc hact_le hlast hmp52 hav_eq hfm_eq hw_flags
       (by rw [hrb_4fc, hrb_4f8]; rfl) (by rw [hrb_4fc, hrb_4f8]; rfl) hx2_4fc
-      (by rw [hrb_4fc, hrb_4f8]; dsimp only [Carbon.applyAddrWritebackPure, MachineRegs.writeReg, MachineRegs.writeGpr]; exact (by decide : ∀ b : BitVec 8, BitVec.zeroExtend 64 (BitVec.truncate 32 (Carbon.decodeMemSizedPure .B8 false [b] 0)) = BitVec.zeroExtend 64 (BitVec.zeroExtend 32 b)) b0)
+      (by rw [hrb_4fc, hrb_4f8]; dsimp only [AtomSep.applyAddrWritebackPure, MachineRegs.writeReg, MachineRegs.writeGpr]; exact (by decide : ∀ b : BitVec 8, BitVec.zeroExtend 64 (BitVec.truncate 32 (AtomSep.decodeMemSizedPure .B8 false [b] 0)) = BitVec.zeroExtend 64 (BitVec.zeroExtend 32 b)) b0)
       (by rw [hrb_4fc, hrb_4f8]; rfl) (by rw [hrb_4fc, hrb_4f8]; rfl) (by rw [hrb_4fc, hrb_4f8]; rfl)
       (by dsimp only [st₁]; exact hring_in) hgrps' hok hmono hring' hring_lt htbl hact_head hnon_act
       hextra hphys_hi hslots_hi hphys_cap

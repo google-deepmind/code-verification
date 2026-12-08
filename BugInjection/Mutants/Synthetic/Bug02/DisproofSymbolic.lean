@@ -35,7 +35,7 @@ matching `cliElfBytes`) with this bug's patch applied and pinned by SHA-256 via 
 Elaborated under `CV_BUG_INJECTION=synthetic-unack-prekey-omitted`; the `#guard`s reject any other image or ELF. Nothing
 imports this file; it is in no default target or audit.
 
-**Proof.** Delegates to the bug's carrier theorem `Symbolic.BugInjection.Disproofs.Impl.UnackPrekeyOmittedCli.disproof` (`BugInjection/Proofs/Binary/UnackPrekeyOmittedCli.lean`), proved from this witness via the split lemma in `BugInjection/Framework/KeygenShape.lean` by combining the machine-free specification refutation `(S)` (proved at CliSetupMatches and CliSetupMatchesReal (BugInjection.Proofs.Spec.SyntheticUnackPrekeyOmitted.Top)), the direct-ELF execution proof `(I)` across the recorded CLI runs (`BugInjection/Proofs/Binary/UnackPrekeyOmitted/`), and `CoinsFresh`.
+**Proof.** Delegates to the bug's carrier theorem `Symbolic.BugInjection.Disproofs.Impl.UnackPrekeyOmittedCli.disproof` (`BugInjection/Proofs/Binary/UnackPrekeyOmittedCli.lean`), proved from this witness via the split lemma in `BugInjection/Framework/KeygenShape.lean` by combining the machine-free specification refutation `(S)` (proved at CliSetupMatches and CliSetupMatchesReal (BugInjection.Proofs.Spec.SyntheticUnackPrekeyOmitted.Top)), the direct-ELF execution proof `(I)` across the recorded CLI runs (`BugInjection/Proofs/Binary/UnackPrekeyOmitted/`), and `CoinsFreshKeygen`.
 
 **Witness and refutation summary:**
 Alice initiates from Bob's honest bundle and sends `"hello bob"`. Because the mutant omits

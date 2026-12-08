@@ -20,10 +20,19 @@ public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024DotCommon -- proof-setu
 public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024FwdCommon -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Ntt
-import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024FwdGen0a
 import GeneratedLean.CryptoAtoms
+import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
+import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedPolyBase
+import LibsignalBinary.Proofs.Crypto.MlKem.FromSeedNttPure
+import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNtt37Step
+import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1NoiseR18hStep
+import LibsignalBinary.Proofs.Crypto.MlKem.AutoFastNttStepper
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024FwdStep
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024FwdExit
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleMeta
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNtt37Step
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1NoiseR18hStep
+meta import LibsignalBinary.Proofs.Crypto.MlKem.AutoFastNttStepper
 
 /-!
 # Kyber-1024 Decaps General Forward NTT Setup & Layers `128..8` (`Ntt1024FwdGen0`)
@@ -44,11 +53,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024FwdGen0
 
 open Arm64 (leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac SepProp Reaches regsOwn MachineRegs SimdRegs ptsTo ptsToUninit
   sepConj_assoc sepConj_comm sepConj_left_comm bv64_aligned16_iff_mod16
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open LibsignalBinary.Generated.Crypto (cst16_off2120Atom cst16_off2130Atom)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (dup8x16)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps (
@@ -67,28 +76,24 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024DotCommon (
   reaches_enter_named_subAtom reaches_exit_named_subAtom ptsTo_poly32_slots
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024FwdCommon (
-  trunc16_bv64_ofNat simdAdd8h_mont_left
-  montPre_01 montPre_02 montPre_03 montPre_04 montPre_05 montPre_06 montPre_07 montPre_08
-  montPre_09 montPre_10 montPre_11 montPre_12 montPre_13 montPre_14 montPre_15 montPre_16
-  montPre_17 montPre_18 montPre_19 montPre_20 montPre_21 montPre_22 montPre_23 montPre_24
-  montPre_25 montPre_26 montPre_27 montPre_28 montPre_29 montPre_30 montPre_31
-  finish_poly32_out_via fin32_mk_ofNat
-  pts16Prefix pts16Prefix_append pts16Prefix_eq_slots16 polySlot8_sp_eq
+  trunc16_bv64_ofNat pts16Prefix pts16Prefix_append pts16Prefix_eq_slots16 polySlot8_sp_eq
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024FwdGen0a (
-  decFwdGenLayersAtom decFwdGenLayersAtom_len decFwdGenLayersAtom_norel decFwdGenLayersAtom_align
-  dec_gen_seg0_ok dec_gen_seg1_ok dec_gen_seg2_ok dec_gen_seg3_ok dec_gen_seg4_ok dec_gen_seg5_ok
+open LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase (shiftPl codeAtomLoaded_subslice_noRelocs)
+open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1InvNtt37Step (
+  with_sub_front drop_sub_front bind_regs2
 )
+open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1NoiseR18hStep (bnAt)
+open LibsignalBinary.Proofs.Crypto.MlKem.AutoFastNttStepper (sub_pc_adv_gen sub_pc_enter_gen)
 
 /-! ## 1. Sub-Atoms `3200..3201`, Stack Constants & GPR Preservation -/
 
-@[expose] def decFwdGenSetupAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def decFwdGenSetupAtom : AtomSep.ObjLink.CodeAtom :=
   subAtom 3200 (slice_atom_bytes% kyberDecapsNeonAtom 0x04bc 0x118)
 theorem decFwdGenSetupAtom_len : decFwdGenSetupAtom.bytes.length = 0x118 := by decide +kernel
 theorem decFwdGenSetupAtom_norel : decFwdGenSetupAtom.relocs = [] := rfl
 theorem decFwdGenSetupAtom_align : Nat.max decFwdGenSetupAtom.align 4 % 4 = 0 := rfl
 
-@[expose] def decFwdGenEntryAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def decFwdGenEntryAtom : AtomSep.ObjLink.CodeAtom :=
   subAtom 3201 (slice_atom_bytes% kyberDecapsNeonAtom 0x0720 0x18)
 theorem decFwdGenEntryAtom_len : decFwdGenEntryAtom.bytes.length = 0x18 := by decide +kernel
 theorem decFwdGenEntryAtom_norel : decFwdGenEntryAtom.relocs = [] := rfl
@@ -350,216 +355,57 @@ theorem kyber_decaps_fwd_gen_setup_ok {onExit : ProcessOutcome → Prop}
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-! ## 3. Segments `6..7` & Unrolled General Forward NTT Layers `128..8` (`+0x0720..+0x14c4`) -/
 
-set_option maxHeartbeats 300000 in
-private theorem dec_gen_seg6_ok {onExit : ProcessOutcome → Prop}
-    {pl' : LinkPlacement} {dC : Dfrac}
-    { x0 x1 x2 x3 x4 x5 x6 x7 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x19 x20 x21 x23 x25 x26 x27
-     x28 x29 x30 sp uPtr : BitVec 64}
-    {pstate : Arm64.PState} {fpsr : BitVec 32}
-    { v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v13 v14 v15 v16 v17 v18 v19 v20 v21 v22 v23 v24
-     v25 v26 v27 v28 v29 v30 v31 : BitVec 128}
-    { o0 o1 o2 o3 o4 o5 o6 o7 o8 o9 o10 o11 o12 o13 o14 o15 o16 o17 o18 o19 o20 o21 o22 o23 o24
-     o25 o26 o27 o28 o29 o30 o31 : BitVec 128}
-    {R : SepProp} {post : BitVec 64 → SepProp}
-    (_hsp_al : ((sp &&& 0b1111#64) == 0#64) = true)
-    (hcont : ∀
-      (fpsr' : BitVec 32)
-      (vd1 : BitVec 128)
-      (sv_129 : BitVec 128)
-      (_hsv_129 : sv_129 = (simdSub8h (simdSshr8h (simdSqdmulh8h o11 (dup8x16 (BitVec.truncate 16 0x5b2#64))) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h o11 (dup8x16 (BitVec.truncate 16 0xfbb2#64))) v10) 1)))
-      (sv_130 : BitVec 128)
-      (_hsv_130 : sv_130 = (simdSshr8h (simdSqdmulh8h o13 (dup8x16 (BitVec.truncate 16 0xf9be#64))) 1))
-      (sv_131 : BitVec 128)
-      (_hsv_131 : sv_131 = (simdSshr8h (simdSqdmulh8h (simdMul8h o13 (dup8x16 (BitVec.truncate 16 0x53be#64))) v10) 1))
-      (sv_132 : BitVec 128)
-      (_hsv_132 : sv_132 = (simdSqdmulh8h o17 (dup8x16 (BitVec.truncate 16 0xfd57#64))))
-      (sv_133 : BitVec 128)
-      (_hsv_133 : sv_133 = (simdSshr8h (simdSqdmulh8h (simdMul8h o15 (dup8x16 (BitVec.truncate 16 0x997e#64))) v10) 1))
-      (sv_134 : BitVec 128)
-      (_hsv_134 : sv_134 = (simdSshr8h (simdSqdmulh8h o15 (dup8x16 0xff7e#16)) 1))
-      (sv_135 : BitVec 128)
-      (_hsv_135 : sv_135 = (simdMul8h o17 (dup8x16 (BitVec.truncate 16 0x9257#64))))
-      (vd22 : BitVec 128)
-      (sv_136 : BitVec 128)
-      (_hsv_136 : sv_136 = (simdAdd8h (simdSub8h (simdSshr8h (simdSqdmulh8h o11 (dup8x16 (BitVec.truncate 16 0x5b2#64))) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h o11 (dup8x16 (BitVec.truncate 16 0xfbb2#64))) v10) 1)) o10))
-      (sv_137 : BitVec 128)
-      (_hsv_137 : sv_137 = (simdAdd8h (simdSub8h (simdSshr8h (simdSqdmulh8h v20 v3) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h v20 v18) v10) 1)) v1))
-      (sv_138 : BitVec 128)
-      (_hsv_138 : sv_138 = (simdSub8h v1 (simdSub8h (simdSshr8h (simdSqdmulh8h v20 v3) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h v20 v18) v10) 1))))
-      (sv_139 : BitVec 128)
-      (_hsv_139 : sv_139 = (simdAdd8h (simdSub8h (simdSshr8h (simdSqdmulh8h v22 v23) 1) (simdSshr8h (simdSqdmulh8h v21 v10) 1)) v2))
-      (sv_140 : BitVec 128)
-      (_hsv_140 : sv_140 = (simdSub8h v2 (simdSub8h (simdSshr8h (simdSqdmulh8h v22 v23) 1) (simdSshr8h (simdSqdmulh8h v21 v10) 1))))
-      (sv_141 : BitVec 128)
-      (_hsv_141 : sv_141 = (simdAdd8h (simdSub8h (simdSshr8h (simdSqdmulh8h o5 (dup8x16 (BitVec.truncate 16 0x108#64))) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h o5 v24) v10) 1)) o4))
-      (sv_142 : BitVec 128)
-      (_hsv_142 : sv_142 = (simdSub8h o4 (simdSub8h (simdSshr8h (simdSqdmulh8h o5 (dup8x16 (BitVec.truncate 16 0x108#64))) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h o5 v24) v10) 1))))
-      (sv_143 : BitVec 128)
-      (_hsv_143 : sv_143 = (simdAdd8h (simdSub8h (simdSshr8h (simdSqdmulh8h o7 (dup8x16 (BitVec.truncate 16 0x17f#64))) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h o7 (dup8x16 (BitVec.truncate 16 0x8e7f#64))) v10) 1)) o6))
-      (sv_144 : BitVec 128)
-      (_hsv_144 : sv_144 = (simdSub8h o6 (simdSub8h (simdSshr8h (simdSqdmulh8h o7 (dup8x16 (BitVec.truncate 16 0x17f#64))) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h o7 (dup8x16 (BitVec.truncate 16 0x8e7f#64))) v10) 1))))
-      (sv_145 : BitVec 128)
-      (_hsv_145 : sv_145 = (simdAdd8h (simdSub8h (simdSshr8h (simdSqdmulh8h o9 (dup8x16 (BitVec.truncate 16 0xfcc3#64))) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h o9 (dup8x16 (BitVec.truncate 16 0x15c3#64))) v10) 1)) o8))
-      (sv_146 : BitVec 128)
-      (_hsv_146 : sv_146 = (simdSub8h o8 (simdSub8h (simdSshr8h (simdSqdmulh8h o9 (dup8x16 (BitVec.truncate 16 0xfcc3#64))) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h o9 (dup8x16 (BitVec.truncate 16 0x15c3#64))) v10) 1)))),
-      Reaches onExit (pl'.atomAddr decFwdGenLayersAtom.id + 0xbd0#64)
-        (CodeAtomLoaded decFwdGenLayersAtom pl' ∗
-         regsOwn (MachineRegs.mk x0 x1 x2 x3 x4 x5 x6 x7 0#64 0xd6dc#64 x10 x11 x12 x13 x14 x15 x16 x17 x18 x19
-          x20 x21 uPtr x23 (uPtr + 0x10#64) x25 x26 x27 x28 x29 x30 sp pstate fpsr'
-          (SimdRegs.mk o10 vd1 o12 o14 o16 sv_129 (dup8x16 (BitVec.truncate 16 0x5ef9#64)) sv_130 v8 v9
-          v10 v11 v12 v13 v14 v15 sv_131 sv_132 o19 sv_133 sv_134 sv_135 vd22 o18 sv_136
-          (dup8x16 (BitVec.truncate 16 0x3f9#64)) v26 v27 v28 v29 v30 v31)) ∗
-         polySlot8 uPtr .full sv_137 sv_138 sv_139 sv_140 sv_141 sv_142 sv_143 sv_144 ∗
-         polySlot8 (uPtr + 0x80#64) .full sv_145 sv_146 o10 o11 o12 o13 o14 o15 ∗
-         polySlot8 (uPtr + 0x100#64) .full o16 o17 o18 o19 o20 o21 o22 o23 ∗
-         polySlot8 (uPtr + 0x180#64) .full o24 o25 o26 o27 (simdAdd8h v16 v4) (simdAdd8h (simdSub8h v19 v7) v0) (simdSub8h v4 v16) (simdSub8h v0 (simdSub8h v19 v7)) ∗
-         ptsTo (sp + 0x180#64) dC (leBytes128 0x07060706030203020504050401000100#128) ∗
-         ptsTo (sp + 0x190#64) dC (leBytes128 0x03020302030203020100010001000100#128) ∗
-         polySlot8 (sp + 0x8b0#64) dC (dup8x16 0x03c2#16) (dup8x16 0xc2b6#16) (dup8x16 0xf129#16) (dup8x16 0x0629#16) (dup8x16 0x6c6e#16) (dup8x16 0x026e#16) (dup8x16 0xae55#16) (dup8x16 0xbeca#16) ∗
-         polySlot8 (sp + 0x930#64) dC (dup8x16 0x6e1f#16) (dup8x16 0x011f#16) (dup8x16 0xcf8e#16) (dup8x16 0x058e#16) (dup8x16 0x34d5#16) (dup8x16 0x05d5#16) (dup8x16 0x0313#16) (dup8x16 0xfa13#16) ∗
-         ptsTo (sp + 0x9b0#64) dC (leBytes128 (dup8x16 0x3999#16)) ∗
-         ptsTo (sp + 0x9c0#64) dC (leBytes128 (dup8x16 0xfe99#16)) ∗
-         ptsTo (sp + 0x9d0#64) dC (leBytes128 (dup8x16 0x0d01#16)) ∗
-         ptsTo (sp + 0x9e0#64) dC (leBytes128 (dup8x16 0x7b0a#16)) ∗
-         ptsTo (sp + 0x9f0#64) dC (leBytes128 (dup8x16 0xfd0a#16)) ∗
-         R) post) :
-    Reaches onExit (pl'.atomAddr decFwdGenLayersAtom.id + 0xa20#64)
-      (CodeAtomLoaded decFwdGenLayersAtom pl' ∗
-       regsOwn (MachineRegs.mk x0 x1 x2 x3 x4 x5 x6 x7 0#64 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x19 x20 x21
-          uPtr x23 (uPtr + 0x10#64) x25 x26 x27 x28 x29 x30 sp pstate fpsr
-          (SimdRegs.mk v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v13 v14 v15 v16 v17 v18 v19 v20 v21 v22
-          v23 v24 v25 v26 v27 v28 v29 v30 v31)) ∗
-       polySlot8 uPtr .full o0 o1 o2 o3 o4 o5 o6 o7 ∗
-         polySlot8 (uPtr + 0x80#64) .full o8 o9 o10 o11 o12 o13 o14 o15 ∗
-         polySlot8 (uPtr + 0x100#64) .full o16 o17 o18 o19 o20 o21 o22 o23 ∗
-         polySlot8 (uPtr + 0x180#64) .full o24 o25 o26 o27 o28 o29 o30 o31 ∗
-         ptsTo (sp + 0x180#64) dC (leBytes128 0x07060706030203020504050401000100#128) ∗
-         ptsTo (sp + 0x190#64) dC (leBytes128 0x03020302030203020100010001000100#128) ∗
-         polySlot8 (sp + 0x8b0#64) dC (dup8x16 0x03c2#16) (dup8x16 0xc2b6#16) (dup8x16 0xf129#16) (dup8x16 0x0629#16) (dup8x16 0x6c6e#16) (dup8x16 0x026e#16) (dup8x16 0xae55#16) (dup8x16 0xbeca#16) ∗
-         polySlot8 (sp + 0x930#64) dC (dup8x16 0x6e1f#16) (dup8x16 0x011f#16) (dup8x16 0xcf8e#16) (dup8x16 0x058e#16) (dup8x16 0x34d5#16) (dup8x16 0x05d5#16) (dup8x16 0x0313#16) (dup8x16 0xfa13#16) ∗
-         ptsTo (sp + 0x9b0#64) dC (leBytes128 (dup8x16 0x3999#16)) ∗
-         ptsTo (sp + 0x9c0#64) dC (leBytes128 (dup8x16 0xfe99#16)) ∗
-         ptsTo (sp + 0x9d0#64) dC (leBytes128 (dup8x16 0x0d01#16)) ∗
-         ptsTo (sp + 0x9e0#64) dC (leBytes128 (dup8x16 0x7b0a#16)) ∗
-         ptsTo (sp + 0x9f0#64) dC (leBytes128 (dup8x16 0xfd0a#16)) ∗
-         R) post := by
-  sym_ntt_seg decFwdGenLayersAtom decFwdGenLayersAtom_len decFwdGenLayersAtom_norel decFwdGenLayersAtom_align to 0xbd0
-  exact hcont _ _ _ rfl _ rfl _ rfl _ rfl _ rfl _ rfl _ rfl _ _ rfl _ rfl _ rfl _ rfl _ rfl _
-    rfl _ rfl _ rfl _ rfl _ rfl _ rfl
+/-! ## 3. 4-Slice Fast General Forward NTT Layers `128..8` (`+0x0720..+0x14c4`) -/
 
-set_option maxHeartbeats 300000 in
-private theorem dec_gen_seg7_ok {onExit : ProcessOutcome → Prop}
-    {pl' : LinkPlacement} {dC : Dfrac}
-    { x0 x1 x2 x3 x4 x5 x6 x7 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x19 x20 x21 x23 x25 x26 x27
-     x28 x29 x30 sp uPtr : BitVec 64}
-    {pstate : Arm64.PState} {fpsr : BitVec 32}
-    { v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v13 v14 v15 v16 v17 v18 v19 v20 v21 v22 v23 v24
-     v25 v26 v27 v28 v29 v30 v31 : BitVec 128}
-    { o0 o1 o2 o3 o4 o5 o6 o7 o8 o9 o10 o11 o12 o13 o14 o15 o16 o17 o18 o19 o20 o21 o22 o23 o24
-     o25 o26 o27 o28 o29 o30 o31 : BitVec 128}
-    {R : SepProp} {post : BitVec 64 → SepProp}
-    (_hsp_al : ((sp &&& 0b1111#64) == 0#64) = true)
-    (hcont : ∀
-      (fpsr' : BitVec 32)
-      (vd0 : BitVec 128)
-      (vd1 : BitVec 128)
-      (vd2 : BitVec 128)
-      (vd3 : BitVec 128)
-      (vd4 : BitVec 128)
-      (vd5 : BitVec 128)
-      (vd7 : BitVec 128)
-      (vd16 : BitVec 128)
-      (vd17 : BitVec 128)
-      (vd18 : BitVec 128)
-      (vd19 : BitVec 128)
-      (vd20 : BitVec 128)
-      (vd21 : BitVec 128)
-      (vd22 : BitVec 128)
-      (vd23 : BitVec 128)
-      (vd24 : BitVec 128)
-      (vd25 : BitVec 128)
-      (vd26 : BitVec 128)
-      (sv_147 : BitVec 128)
-      (_hsv_147 : sv_147 = (simdAdd8h (simdSub8h (simdSshr8h v17 1) (simdSshr8h (simdSqdmulh8h v21 v10) 1)) v4))
-      (sv_148 : BitVec 128)
-      (_hsv_148 : sv_148 = (simdSub8h v4 (simdSub8h (simdSshr8h v17 1) (simdSshr8h (simdSqdmulh8h v21 v10) 1))))
-      (sv_149 : BitVec 128)
-      (_hsv_149 : sv_149 = (simdAdd8h (simdSub8h (simdSshr8h (simdSqdmulh8h v18 v25) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h v18 v6) v10) 1)) v23))
-      (sv_150 : BitVec 128)
-      (_hsv_150 : sv_150 = (simdSub8h v23 (simdSub8h (simdSshr8h (simdSqdmulh8h v18 v25) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h v18 v6) v10) 1))))
-      (sv_151 : BitVec 128)
-      (_hsv_151 : sv_151 = (simdAdd8h (simdSub8h (simdSshr8h (simdSqdmulh8h o21 (dup8x16 (BitVec.truncate 16 0x2dc#64))) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h o21 (dup8x16 (BitVec.truncate 16 x9))) v10) 1)) o20))
-      (sv_152 : BitVec 128)
-      (_hsv_152 : sv_152 = (simdSub8h o20 (simdSub8h (simdSshr8h (simdSqdmulh8h o21 (dup8x16 (BitVec.truncate 16 0x2dc#64))) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h o21 (dup8x16 (BitVec.truncate 16 x9))) v10) 1))))
-      (sv_153 : BitVec 128)
-      (_hsv_153 : sv_153 = (simdAdd8h (simdSub8h (simdSshr8h (simdSqdmulh8h o23 (dup8x16 (BitVec.truncate 16 0x260#64))) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h o23 (dup8x16 (BitVec.truncate 16 0x2260#64))) v10) 1)) o22))
-      (sv_154 : BitVec 128)
-      (_hsv_154 : sv_154 = (simdSub8h o22 (simdSub8h (simdSshr8h (simdSqdmulh8h o23 (dup8x16 (BitVec.truncate 16 0x260#64))) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h o23 (dup8x16 (BitVec.truncate 16 0x2260#64))) v10) 1))))
-      (sv_155 : BitVec 128)
-      (_hsv_155 : sv_155 = (simdAdd8h (simdSub8h (simdSshr8h (simdSqdmulh8h o25 (dup8x16 (BitVec.truncate 16 0xf9fa#64))) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h o25 (dup8x16 (BitVec.truncate 16 0x47fa#64))) v10) 1)) o24))
-      (sv_156 : BitVec 128)
-      (_hsv_156 : sv_156 = (simdSub8h o24 (simdSub8h (simdSshr8h (simdSqdmulh8h o25 (dup8x16 (BitVec.truncate 16 0xf9fa#64))) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h o25 (dup8x16 (BitVec.truncate 16 0x47fa#64))) v10) 1))))
-      (sv_157 : BitVec 128)
-      (_hsv_157 : sv_157 = (simdAdd8h (simdSub8h (simdSshr8h (simdSqdmulh8h o27 (dup8x16 (BitVec.truncate 16 0x19b#64))) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h o27 (dup8x16 (BitVec.truncate 16 0x229b#64))) v10) 1)) o26))
-      (sv_158 : BitVec 128)
-      (_hsv_158 : sv_158 = (simdSub8h o26 (simdSub8h (simdSshr8h (simdSqdmulh8h o27 (dup8x16 (BitVec.truncate 16 0x19b#64))) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h o27 (dup8x16 (BitVec.truncate 16 0x229b#64))) v10) 1))))
-      (sv_159 : BitVec 128)
-      (_hsv_159 : sv_159 = (simdAdd8h (simdSub8h (simdSshr8h (simdSqdmulh8h o29 v27) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h o29 (dup8x16 (BitVec.truncate 16 0x6833#64))) v10) 1)) o28))
-      (sv_160 : BitVec 128)
-      (_hsv_160 : sv_160 = (simdSub8h o28 (simdSub8h (simdSshr8h (simdSqdmulh8h o29 v27) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h o29 (dup8x16 (BitVec.truncate 16 0x6833#64))) v10) 1))))
-      (sv_161 : BitVec 128)
-      (_hsv_161 : sv_161 = (simdAdd8h (simdSub8h (simdSshr8h (simdSqdmulh8h o31 (dup8x16 (BitVec.truncate 16 0xf9dd#64))) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h o31 (dup8x16 (BitVec.truncate 16 0xc0dd#64))) v10) 1)) o30))
-      (sv_162 : BitVec 128)
-      (_hsv_162 : sv_162 = (simdSub8h o30 (simdSub8h (simdSshr8h (simdSqdmulh8h o31 (dup8x16 (BitVec.truncate 16 0xf9dd#64))) 1) (simdSshr8h (simdSqdmulh8h (simdMul8h o31 (dup8x16 (BitVec.truncate 16 0xc0dd#64))) v10) 1)))),
-      Reaches onExit (pl'.atomAddr decFwdGenLayersAtom.id + 0xd84#64)
-        (CodeAtomLoaded decFwdGenLayersAtom pl' ∗
-         regsOwn (MachineRegs.mk x0 x1 x2 x3 x4 x5 x6 x7 0#64 (uPtr + 0x10#64) x10 x11 x12 x13 x14 x15 x16 x17
-          x18 x19 x20 x21 uPtr x23 (uPtr + 0x10#64) x25 x26 x27 x28 x29 x30 sp pstate fpsr'
-          (SimdRegs.mk vd0 vd1 vd2 vd3 vd4 vd5 0x03020302030203020100010001000100#128 vd7 v8 v9 v10 v11
-          v12 v13 v14 v15 vd16 vd17 vd18 vd19 vd20 vd21 vd22 vd23 vd24 vd25 vd26 v27 v28 v29
-          v30 v31)) ∗
-         polySlot8 uPtr .full o0 o1 o2 o3 o4 o5 o6 o7 ∗
-         polySlot8 (uPtr + 0x80#64) .full o8 o9 v24 (simdSub8h v0 v5) (simdAdd8h (simdSub8h v7 v16) v2) (simdSub8h v2 (simdSub8h v7 v16)) (simdAdd8h (simdSub8h v20 v19) v3) (simdSub8h v3 (simdSub8h v20 v19)) ∗
-         polySlot8 (uPtr + 0x100#64) .full sv_147 sv_148 sv_149 sv_150 sv_151 sv_152 sv_153 sv_154 ∗
-         polySlot8 (uPtr + 0x180#64) .full sv_155 sv_156 sv_157 sv_158 sv_159 sv_160 sv_161 sv_162 ∗
-         ptsTo (sp + 0x180#64) dC (leBytes128 0x07060706030203020504050401000100#128) ∗
-         ptsTo (sp + 0x190#64) dC (leBytes128 0x03020302030203020100010001000100#128) ∗
-         polySlot8 (sp + 0x8b0#64) dC (dup8x16 0x03c2#16) (dup8x16 0xc2b6#16) (dup8x16 0xf129#16) (dup8x16 0x0629#16) (dup8x16 0x6c6e#16) (dup8x16 0x026e#16) (dup8x16 0xae55#16) (dup8x16 0xbeca#16) ∗
-         polySlot8 (sp + 0x930#64) dC (dup8x16 0x6e1f#16) (dup8x16 0x011f#16) (dup8x16 0xcf8e#16) (dup8x16 0x058e#16) (dup8x16 0x34d5#16) (dup8x16 0x05d5#16) (dup8x16 0x0313#16) (dup8x16 0xfa13#16) ∗
-         ptsTo (sp + 0x9b0#64) dC (leBytes128 (dup8x16 0x3999#16)) ∗
-         ptsTo (sp + 0x9c0#64) dC (leBytes128 (dup8x16 0xfe99#16)) ∗
-         ptsTo (sp + 0x9d0#64) dC (leBytes128 (dup8x16 0x0d01#16)) ∗
-         ptsTo (sp + 0x9e0#64) dC (leBytes128 (dup8x16 0x7b0a#16)) ∗
-         ptsTo (sp + 0x9f0#64) dC (leBytes128 (dup8x16 0xfd0a#16)) ∗
-         R) post) :
-    Reaches onExit (pl'.atomAddr decFwdGenLayersAtom.id + 0xbd0#64)
-      (CodeAtomLoaded decFwdGenLayersAtom pl' ∗
-       regsOwn (MachineRegs.mk x0 x1 x2 x3 x4 x5 x6 x7 0#64 x9 x10 x11 x12 x13 x14 x15 x16 x17 x18 x19 x20 x21
-          uPtr x23 (uPtr + 0x10#64) x25 x26 x27 x28 x29 x30 sp pstate fpsr
-          (SimdRegs.mk v0 v1 v2 v3 v4 v5 v6 v7 v8 v9 v10 v11 v12 v13 v14 v15 v16 v17 v18 v19 v20 v21 v22
-          v23 v24 v25 v26 v27 v28 v29 v30 v31)) ∗
-       polySlot8 uPtr .full o0 o1 o2 o3 o4 o5 o6 o7 ∗
-         polySlot8 (uPtr + 0x80#64) .full o8 o9 o10 o11 o12 o13 o14 o15 ∗
-         polySlot8 (uPtr + 0x100#64) .full o16 o17 o18 o19 o20 o21 o22 o23 ∗
-         polySlot8 (uPtr + 0x180#64) .full o24 o25 o26 o27 o28 o29 o30 o31 ∗
-         ptsTo (sp + 0x180#64) dC (leBytes128 0x07060706030203020504050401000100#128) ∗
-         ptsTo (sp + 0x190#64) dC (leBytes128 0x03020302030203020100010001000100#128) ∗
-         polySlot8 (sp + 0x8b0#64) dC (dup8x16 0x03c2#16) (dup8x16 0xc2b6#16) (dup8x16 0xf129#16) (dup8x16 0x0629#16) (dup8x16 0x6c6e#16) (dup8x16 0x026e#16) (dup8x16 0xae55#16) (dup8x16 0xbeca#16) ∗
-         polySlot8 (sp + 0x930#64) dC (dup8x16 0x6e1f#16) (dup8x16 0x011f#16) (dup8x16 0xcf8e#16) (dup8x16 0x058e#16) (dup8x16 0x34d5#16) (dup8x16 0x05d5#16) (dup8x16 0x0313#16) (dup8x16 0xfa13#16) ∗
-         ptsTo (sp + 0x9b0#64) dC (leBytes128 (dup8x16 0x3999#16)) ∗
-         ptsTo (sp + 0x9c0#64) dC (leBytes128 (dup8x16 0xfe99#16)) ∗
-         ptsTo (sp + 0x9d0#64) dC (leBytes128 (dup8x16 0x0d01#16)) ∗
-         ptsTo (sp + 0x9e0#64) dC (leBytes128 (dup8x16 0x7b0a#16)) ∗
-         ptsTo (sp + 0x9f0#64) dC (leBytes128 (dup8x16 0xfd0a#16)) ∗
-         R) post := by
-  sym_ntt_seg decFwdGenLayersAtom decFwdGenLayersAtom_len decFwdGenLayersAtom_norel decFwdGenLayersAtom_align to 0xd84
-  exact hcont _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ rfl _ rfl _ rfl _ rfl _ rfl _ rfl _ rfl _
-    rfl _ rfl _ rfl _ rfl _ rfl _ rfl _ rfl _ rfl _ rfl
+private def gnSlotsFrom (base : BitVec 64) (dq : Dfrac) (u : Fin 32 → BitVec 128)
+    (startOff k : Nat) : Nat → SepProp
+  | 0 => AtomSep.emp
+  | n + 1 =>
+    ptsTo (base + BitVec.ofNat 64 startOff) dq (leBytes128 (bnAt u k)) ∗
+    gnSlotsFrom base dq u (startOff + 16) (k + 1) n
 
-set_option maxRecDepth 8000 in
-set_option maxHeartbeats 300000 in
+private theorem ptsTo_poly32_gn_eq (uPtr : BitVec 64) (u : Fin 32 → BitVec 128) :
+    ptsTo uPtr .full (poly32Bytes u) = gnSlotsFrom uPtr .full u 0 0 32 := by
+  rw [ptsTo_poly32_slots]
+  dsimp only [polySlot8, gnSlotsFrom, bnAt]
+  simp only [AtomSep.sepConj_assoc, AtomSep.sepConj_emp, BitVec.add_assoc, BitVec.add_zero,
+    BitVec.reduceAdd, Nat.reduceAdd, Nat.reduceMod]
+  rfl
+
+private theorem vecGenAfter8_eq (f : Fin 32 → BitVec 128) :
+    FromSeedPolyBase.vecStage8h 1 16
+      (FromSeedPolyBase.vecStage8h 2 8
+        (FromSeedPolyBase.vecStage8h 4 4
+          (FromSeedPolyBase.vecStage8h 8 2
+            (FromSeedPolyBase.vecStage8h 16 1 f)))) = vecGenAfter8 f := rfl
+
+set_option maxRecDepth 8192 in
+private def g0e : List (BitVec 8) := slice_atom_bytes% kyberDecapsNeonAtom 0x0720 0x18
+set_option maxRecDepth 8192 in
+private def g0s0 : List (BitVec 8) := slice_atom_bytes% kyberDecapsNeonAtom 0x0740 0x360
+set_option maxRecDepth 8192 in
+private def g0s1 : List (BitVec 8) := slice_atom_bytes% kyberDecapsNeonAtom 0x0aa0 0x360
+set_option maxRecDepth 8192 in
+private def g0s2 : List (BitVec 8) := slice_atom_bytes% kyberDecapsNeonAtom 0x0e00 0x360
+set_option maxRecDepth 8192 in
+private def g0s3 : List (BitVec 8) := slice_atom_bytes% kyberDecapsNeonAtom 0x1160 0x364
+
+private theorem cal_g0e (pl : LinkPlacement) : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢ CodeAtomLoaded (Ntt768SimdBase.subAtom 3209 g0e) (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x0720#64)) :=
+  codeAtomLoaded_subslice_noRelocs (idx := 3209) (start := 0x0720) (len := 0x18) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberDecapsNeonAtom_bytes_len]; omega) (by decide +kernel)
+private theorem cal_g0s0 (pl : LinkPlacement) : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢ CodeAtomLoaded (Ntt768SimdBase.subAtom 3210 g0s0) (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x0740#64)) :=
+  codeAtomLoaded_subslice_noRelocs (idx := 3210) (start := 0x0740) (len := 0x360) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberDecapsNeonAtom_bytes_len]; omega) (by decide +kernel)
+private theorem cal_g0s1 (pl : LinkPlacement) : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢ CodeAtomLoaded (Ntt768SimdBase.subAtom 3211 g0s1) (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x0aa0#64)) :=
+  codeAtomLoaded_subslice_noRelocs (idx := 3211) (start := 0x0aa0) (len := 0x360) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberDecapsNeonAtom_bytes_len]; omega) (by decide +kernel)
+private theorem cal_g0s2 (pl : LinkPlacement) : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢ CodeAtomLoaded (Ntt768SimdBase.subAtom 3212 g0s2) (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x0e00#64)) :=
+  codeAtomLoaded_subslice_noRelocs (idx := 3212) (start := 0x0e00) (len := 0x360) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberDecapsNeonAtom_bytes_len]; omega) (by decide +kernel)
+private theorem cal_g0s3 (pl : LinkPlacement) : CodeAtomLoaded kyberDecapsNeonAtom pl ⊢ CodeAtomLoaded (Ntt768SimdBase.subAtom 3213 g0s3) (shiftPl pl (pl.atomAddr kyberDecapsNeonAtom.id + 0x1160#64)) :=
+  codeAtomLoaded_subslice_noRelocs (idx := 3213) (start := 0x1160) (len := 0x364) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [kyberDecapsNeonAtom_bytes_len]; omega) (by decide +kernel)
+
+attribute [local irreducible] bnAt FromSeedPolyBase.vecStage8h
+
+set_option maxRecDepth 262144 in
+set_option maxHeartbeats 600000 in
 theorem dec_fwd_gen_layers8_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {uPtr : BitVec 64} {dC : Dfrac}
     {f : Fin 32 → BitVec 128}
@@ -579,125 +425,43 @@ theorem dec_fwd_gen_layers8_ok {onExit : ProcessOutcome → Prop}
       (CodeAtomLoaded kyberDecapsNeonAtom pl ∗ regsOwn rb ∗
        DecGenStackConsts rb.sp dC ∗
        ptsTo uPtr .full (poly32Bytes f) ∗ R) post := by
-  have hsp_al : ((rb.sp &&& 0b1111#64) == 0#64) = true :=
-    (bv64_aligned16_iff_mod16 rb.sp).mpr hsp
-  refine reaches_enter_named_subAtom decFwdGenEntryAtom rfl (start := 0x0720) (len := 0x18)
-    kyberDecapsNeonAtom_bytes_len (by decide +kernel) fun pl1 hlink1 => ?_
-  rw [show (CodeAtomLoaded decFwdGenEntryAtom pl1 ∗ regsOwn rb ∗
-       CodeAtomLoaded kyberDecapsNeonAtom pl ∗
-       (DecGenStackConsts rb.sp dC ∗ ptsTo uPtr .full (poly32Bytes f) ∗ R)) =
-      (CodeAtomLoaded decFwdGenEntryAtom pl1 ∗ regsOwn rb ∗
-       ptsTo uPtr .full (poly32Bytes f) ∗
-       DecGenStackConsts rb.sp dC ∗
-       (CodeAtomLoaded kyberDecapsNeonAtom pl ∗ R)) by sep_perm]
-  dsimp only [DecGenStackConsts, DecGenZetaSlots]
-  rw [ptsTo_poly32_slots uPtr]
-  simp only [sepConj_assoc]
-  cases rb; rename_i sp pstate fpsr simd; cases simd
-  dsimp only at hsp hsp_al hx22 hx24 ⊢
+  rw [ptsTo_poly32_gn_eq uPtr f]
+  dsimp only [DecGenStackConsts, DecGenZetaSlots, polySlot8, gnSlotsFrom, Nat.reduceAdd, Nat.add_zero]
+  simp only [AtomSep.sepConj_assoc, AtomSep.sepConj_emp, BitVec.add_assoc, BitVec.reduceAdd]
+  rcases rb with ⟨x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15,
+    x16, x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, sp, pst, fpsr,
+    ⟨v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15,
+     v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31⟩⟩
+  dsimp only at hsp hx22 hx24 ⊢
   cases hx22.symm; cases hx24
-  sym_ntt_seg decFwdGenEntryAtom decFwdGenEntryAtom_len decFwdGenEntryAtom_norel
-    decFwdGenEntryAtom_align to 0x18
-  have hperm_e1 : ∀ (reg : SepProp),
-      (CodeAtomLoaded decFwdGenEntryAtom pl1 ∗ reg ∗
-       polySlot8 uPtr .full (f 0) (f 1) (f 2) (f 3) (f 4) (f 5) (f 6) (f 7) ∗
-       polySlot8 (uPtr + 0x80#64) .full (f 8) (f 9) (f 10) (f 11) (f 12) (f 13) (f 14) (f 15) ∗
-       polySlot8 (uPtr + 0x100#64) .full (f 16) (f 17) (f 18) (f 19) (f 20) (f 21) (f 22) (f 23) ∗
-       polySlot8 (uPtr + 0x180#64) .full (f 24) (f 25) (f 26) (f 27) (f 28) (f 29) (f 30) (f 31) ∗
-       ptsTo (sp + 0x180#64) dC (leBytes128 0x07060706030203020504050401000100#128) ∗
-       ptsTo (sp + 0x190#64) dC (leBytes128 0x03020302030203020100010001000100#128) ∗
-       polySlot8 (sp + 0x8b0#64) dC
-         (dup8x16 0x03c2#16) (dup8x16 0xc2b6#16) (dup8x16 0xf129#16) (dup8x16 0x0629#16)
-         (dup8x16 0x6c6e#16) (dup8x16 0x026e#16) (dup8x16 0xae55#16) (dup8x16 0xbeca#16) ∗
-       polySlot8 (sp + 0x930#64) dC
-         (dup8x16 0x6e1f#16) (dup8x16 0x011f#16) (dup8x16 0xcf8e#16) (dup8x16 0x058e#16)
-         (dup8x16 0x34d5#16) (dup8x16 0x05d5#16) (dup8x16 0x0313#16) (dup8x16 0xfa13#16) ∗
-       ptsTo (sp + 0x9b0#64) dC (leBytes128 (dup8x16 0x3999#16)) ∗
-       ptsTo (sp + 0x9c0#64) dC (leBytes128 (dup8x16 0xfe99#16)) ∗
-       ptsTo (sp + 0x9d0#64) dC (leBytes128 (dup8x16 0x0d01#16)) ∗
-       ptsTo (sp + 0x9e0#64) dC (leBytes128 (dup8x16 0x7b0a#16)) ∗
-       ptsTo (sp + 0x9f0#64) dC (leBytes128 (dup8x16 0xfd0a#16)) ∗
-       (CodeAtomLoaded kyberDecapsNeonAtom pl ∗ R)) =
-      (CodeAtomLoaded decFwdGenEntryAtom pl1 ∗ reg ∗
-       (CodeAtomLoaded kyberDecapsNeonAtom pl ∗
-        ptsTo uPtr .full (poly32Bytes f) ∗
-        DecGenStackConsts sp dC ∗ R)) := by
-    intro reg; rw [ptsTo_poly32_slots uPtr]; dsimp only [DecGenStackConsts, DecGenZetaSlots]; sep_perm
-  rw [hperm_e1]
-  refine reaches_exit_named_subAtom decFwdGenEntryAtom rfl hlink1 (endOff := 0x0738) (by decide) ?_ rfl
+  apply with_sub_front (cal_g0e pl); conv => arg 2; rw [sub_pc_enter_gen kyberDecapsNeonAtom pl 3209 g0e 0x0720#64]
+  fast_binom_steps to 0x18
+  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen kyberDecapsNeonAtom pl 3209 g0e 0x0720#64 0x18#64 0x0738#64 rfl]
   mlkem_step_big
-  refine reaches_enter_named_subAtom decFwdGenLayersAtom rfl (start := 0x0740) (len := 0xd84)
-    kyberDecapsNeonAtom_bytes_len (by decide +kernel) fun pl2 hlink2 => ?_
-  have hperm_e2 : ∀ (reg : SepProp),
-      (CodeAtomLoaded decFwdGenLayersAtom pl2 ∗ reg ∗
-       CodeAtomLoaded kyberDecapsNeonAtom pl ∗
-       (ptsTo uPtr .full (poly32Bytes f) ∗ DecGenStackConsts sp dC ∗ R)) =
-      (CodeAtomLoaded decFwdGenLayersAtom pl2 ∗ reg ∗
-       ptsTo uPtr .full (poly32Bytes f) ∗
-       DecGenStackConsts sp dC ∗
-       (CodeAtomLoaded kyberDecapsNeonAtom pl ∗ R)) := by
-    intro reg; sep_perm
-  rw [hperm_e2]
-  dsimp only [DecGenStackConsts, DecGenZetaSlots]
-  rw [ptsTo_poly32_slots uPtr]
-  simp only [sepConj_assoc]
-  refine dec_gen_seg0_ok hsp_al ?_; intros
-  refine dec_gen_seg1_ok hsp_al ?_; intros
-  refine dec_gen_seg2_ok hsp_al ?_; intros
-  refine dec_gen_seg3_ok hsp_al ?_; intros
-  refine dec_gen_seg4_ok hsp_al ?_; intros
-  refine dec_gen_seg5_ok hsp_al ?_; intros
-  refine dec_gen_seg6_ok hsp_al ?_; intros
-  refine dec_gen_seg7_ok hsp_al ?_; intros
-  refine finish_poly32_out_via (vecGenAfter8 f) (vecGenAfter8 f) rfl ?_ ?_
-  · have hst : ∀ (vCnt kInit : Nat) (v : Fin 32 → BitVec 128) (n : Nat),
-        vecStage8h vCnt kInit v (OfNat.ofNat n) =
-          (if (n % 32) % (2 * vCnt) < vCnt then
-            if h : n % 32 + vCnt < 32 then
-              (nttLayer8hVecPair (v (OfNat.ofNat n))
-                (v ⟨n % 32 + vCnt, h⟩) (kInit + (n % 32) / (2 * vCnt))).1
-            else v (OfNat.ofNat n)
-           else
-            (nttLayer8hVecPair (v ⟨n % 32 - vCnt, by
-                have := Nat.mod_lt n (by decide : 0 < 32); omega⟩)
-              (v (OfNat.ofNat n)) (kInit + (n % 32) / (2 * vCnt))).2) :=
-      fun _ _ _ _ => rfl
-    simp only [vecGenAfter8, ↓hst, nttLayer8hVecPair, ↓fin32_mk_ofNat, Nat.reduceAdd,
-      Nat.reduceSub, Nat.reduceMul, Nat.reduceDiv, Nat.reduceMod, Nat.reduceLT,
-      ↓reduceDIte, ↓reduceIte]
-    simp_ntt_out [trunc16_bv64_ofNat, Nat.reduceMod,
-      montPre_01, montPre_02, montPre_03, montPre_04, montPre_05, montPre_06, montPre_07,
-      montPre_08, montPre_09, montPre_10, montPre_11, montPre_12, montPre_13, montPre_14,
-      montPre_15, montPre_16, montPre_17, montPre_18, montPre_19, montPre_20, montPre_21,
-      montPre_22, montPre_23, montPre_24, montPre_25, montPre_26, montPre_27, montPre_28,
-      montPre_29, montPre_30, montPre_31, simdAdd8h_mont_left]
-  · have hperm_e3 : ∀ (reg : SepProp),
-        (CodeAtomLoaded decFwdGenLayersAtom pl2 ∗ reg ∗
-         ptsTo uPtr .full (poly32Bytes (vecGenAfter8 f)) ∗
-         (ptsTo (sp + 0x180#64) dC (leBytes128 0x07060706030203020504050401000100#128) ∗
-          (ptsTo (sp + 0x190#64) dC (leBytes128 0x03020302030203020100010001000100#128) ∗
-           (polySlot8 (sp + 0x8b0#64) dC
-              (dup8x16 0x03c2#16) (dup8x16 0xc2b6#16) (dup8x16 0xf129#16) (dup8x16 0x0629#16)
-              (dup8x16 0x6c6e#16) (dup8x16 0x026e#16) (dup8x16 0xae55#16) (dup8x16 0xbeca#16) ∗
-            (polySlot8 (sp + 0x930#64) dC
-               (dup8x16 0x6e1f#16) (dup8x16 0x011f#16) (dup8x16 0xcf8e#16) (dup8x16 0x058e#16)
-               (dup8x16 0x34d5#16) (dup8x16 0x05d5#16) (dup8x16 0x0313#16) (dup8x16 0xfa13#16) ∗
-             (ptsTo (sp + 0x9b0#64) dC (leBytes128 (dup8x16 0x3999#16)) ∗
-              (ptsTo (sp + 0x9c0#64) dC (leBytes128 (dup8x16 0xfe99#16)) ∗
-               (ptsTo (sp + 0x9d0#64) dC (leBytes128 (dup8x16 0x0d01#16)) ∗
-                (ptsTo (sp + 0x9e0#64) dC (leBytes128 (dup8x16 0x7b0a#16)) ∗
-                 (ptsTo (sp + 0x9f0#64) dC (leBytes128 (dup8x16 0xfd0a#16)) ∗
-                  (CodeAtomLoaded kyberDecapsNeonAtom pl ∗ R))))))))))) =
-        (CodeAtomLoaded decFwdGenLayersAtom pl2 ∗ reg ∗
-         (CodeAtomLoaded kyberDecapsNeonAtom pl ∗
-          DecGenStackConsts sp dC ∗
-          ptsTo uPtr .full (poly32Bytes (vecGenAfter8 f)) ∗ R)) := by
-      intro reg; dsimp only [DecGenStackConsts, DecGenZetaSlots]; sep_perm
-    rw [hperm_e3]
-    refine reaches_exit_named_subAtom decFwdGenLayersAtom rfl hlink2 (endOff := 0x14c4) (by decide)
-      (hcont _ ?_ rfl rfl rfl rfl rfl) rfl
-    unfold DecFwdGenPost; dsimp -zeta only
-    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-      rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  apply with_sub_front (cal_g0s0 pl); conv => arg 2; rw [sub_pc_enter_gen kyberDecapsNeonAtom pl 3210 g0s0 0x0740#64]
+  fast_binom_steps to 0x360
+  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen kyberDecapsNeonAtom pl 3210 g0s0 0x0740#64 0x360#64 0x0aa0#64 rfl]
+  apply with_sub_front (cal_g0s1 pl); conv => arg 2; rw [sub_pc_enter_gen kyberDecapsNeonAtom pl 3211 g0s1 0x0aa0#64]
+  fast_binom_steps to 0x360
+  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen kyberDecapsNeonAtom pl 3211 g0s1 0x0aa0#64 0x360#64 0x0e00#64 rfl]
+  apply with_sub_front (cal_g0s2 pl); conv => arg 2; rw [sub_pc_enter_gen kyberDecapsNeonAtom pl 3212 g0s2 0x0e00#64]
+  fast_binom_steps to 0x360
+  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen kyberDecapsNeonAtom pl 3212 g0s2 0x0e00#64 0x360#64 0x1160#64 rfl]
+  apply with_sub_front (cal_g0s3 pl); conv => arg 2; rw [sub_pc_enter_gen kyberDecapsNeonAtom pl 3213 g0s3 0x1160#64]
+  fast_binom_steps to 0x364
+  apply drop_sub_front; conv => arg 2; rw [sub_pc_adv_gen kyberDecapsNeonAtom pl 3213 g0s3 0x1160#64 0x364#64 0x14c4#64 rfl]
+  apply bind_regs2; intro rb' hrb'
+  have hfin_out := ptsTo_poly32_gn_eq uPtr
+    (FromSeedPolyBase.vecStage8h 1 16 (FromSeedPolyBase.vecStage8h 2 8 (FromSeedPolyBase.vecStage8h 4 4 (FromSeedPolyBase.vecStage8h 8 2 (FromSeedPolyBase.vecStage8h 16 1 f)))))
+  dsimp only [gnSlotsFrom, Nat.reduceAdd, Nat.add_zero] at hfin_out
+  simp only [AtomSep.sepConj_emp] at hfin_out
+  refine Reaches.mono_pre ?_
+    (hcont rb'
+      (by subst hrb'; dsimp only [DecFwdGenPost]; ((repeat refine ⟨rfl, ?_⟩); rfl))
+      (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; rfl) (by subst hrb'; rfl))
+  rw [show rb'.sp = sp by subst hrb'; rfl, ← vecGenAfter8_eq f, hfin_out]
+  dsimp only [DecGenStackConsts, DecGenZetaSlots, polySlot8]
+  simp only [AtomSep.sepConj_assoc, BitVec.add_assoc, BitVec.reduceAdd]
+  invntt_frame
 
 end LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024FwdGen0

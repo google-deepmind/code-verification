@@ -30,7 +30,7 @@ public section
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 /-- AAPCS64 contract for `<u32 as core::fmt::Display>::fmt` on an unpadded `Formatter`
     (`SIGN_PLUS` bit 21 = 0, `ALTERNATE` bit 23 = 0, `width = 0#16`). -/
@@ -59,21 +59,7 @@ open Arm64 Arm64.Process Carbon Carbon.ObjLink
         rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
       vt.recv dataPtr s' failed
 
-@[simp] theorem displayU32Spec_frameX16 {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    {σ : Type} (vt : FmtWriteVtable onExit ctx σ)
-    (valPtr : BitVec 64) (vdq : Dfrac) (v : BitVec 32)
-    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16)
-    (s : σ) :
-    (displayU32Spec vt valPtr vdq v fmtPtr dataPtr fdq flags prec s).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem displayU32Spec_frameX30 {onExit : ProcessOutcome → Prop} {ctx : SepProp}
-    {σ : Type} (vt : FmtWriteVtable onExit ctx σ)
-    (valPtr : BitVec 64) (vdq : Dfrac) (v : BitVec 32)
-    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16)
-    (s : σ) :
-    (displayU32Spec vt valPtr vdq v fmtPtr dataPtr fdq flags prec s).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames displayU32Spec
 
 /-! ## LUT Extraction & Pure Arithmetic Helpers -/
 
@@ -234,7 +220,7 @@ private theorem mod100_msub_w32 (r : Nat) :
 
 private theorem leBytes16_word16_twoDigits {k : Nat} (_hk : k < 100) :
     leBytes16 (word16OfBytesLE (Pure.twoDigitsAscii k) 0) = Pure.twoDigitsAscii k := by
-  have h := Carbon.Pure.leBytes16_word16OfBytesLE (xs := Pure.twoDigitsAscii k) (off := 0)
+  have h := AtomSep.Pure.leBytes16_word16OfBytesLE (xs := Pure.twoDigitsAscii k) (off := 0)
     (by simp)
   rw [List.drop_zero, List.take_of_length_le (by simp)] at h
   exact h

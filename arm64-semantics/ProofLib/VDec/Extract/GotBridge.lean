@@ -28,7 +28,7 @@ set_option autoImplicit false
 
 namespace VDec.Lift
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR
 
 /-! ## 1. `GotSlotsOk` Builders -/
 
@@ -83,7 +83,7 @@ theorem liftFnAtom_abi_sound_got
     (hrets : hints.retRegs = abiRetRegs retCount)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms flavor)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms flavor m.symSimdSigs)
     (hok : IRFnOk fn callees (abiCallSpec argCount retCount abiSpec))
     (hret : retCount ≤ 2 := by decide)
     (hcallAddr : CalleeAddrOk onExit ctx hints.layout.maxCalleeStack callees.hasCallAddr flavor :=
@@ -104,7 +104,7 @@ theorem liftFnAtom_abi_sound_tail_got
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
     (hcallees : CalleeAbiEnvTail onExit atom pl ctx hints.layout.maxCalleeStack
-      (hints.layout.frameSize + hints.layout.maxCalleeStack) m.symSigs callees m.sretSyms flavor)
+      (hints.layout.frameSize + hints.layout.maxCalleeStack) m.symSigs callees m.sretSyms flavor m.symSimdSigs)
     (hok : IRFnOk fn callees (abiCallSpec argCount retCount abiSpec))
     (hret : retCount ≤ 2 := by decide)
     (hcallAddr : CalleeAddrOk onExit ctx hints.layout.maxCalleeStack callees.hasCallAddr flavor :=
@@ -124,7 +124,7 @@ theorem liftFnAtom_abi_sound_withMaxCalleeStack_got (mcs : Nat)
     (hrets : hints.retRegs = abiRetRegs retCount)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms flavor)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms flavor m.symSimdSigs)
     (hok : IRFnOk fn callees (abiCallSpec argCount retCount abiSpec))
     (hret : retCount ≤ 2 := by decide)
     (hcallAddr : CalleeAddrOk onExit ctx mcs callees.hasCallAddr flavor :=
@@ -145,7 +145,7 @@ theorem liftFnAtom_abi_sound_tail_withMaxCalleeStack_got (mcs : Nat)
     (hrets : hints.retRegs = abiRetRegs retCount)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnvTail onExit atom pl ctx mcs (hints.layout.frameSize + mcs) m.symSigs callees m.sretSyms flavor)
+    (hcallees : CalleeAbiEnvTail onExit atom pl ctx mcs (hints.layout.frameSize + mcs) m.symSigs callees m.sretSyms flavor m.symSimdSigs)
     (hok : IRFnOk fn callees (abiCallSpec argCount retCount abiSpec))
     (hret : retCount ≤ 2 := by decide)
     (hcallAddr : CalleeAddrOk onExit ctx mcs callees.hasCallAddr flavor :=
@@ -161,7 +161,7 @@ end VDec.Lift
 
 namespace VDec.Extract
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift
 
 /-! ## 3. GOT-Aware `MonadicBridge` Wrappers -/
 
@@ -184,7 +184,7 @@ theorem liftFnAtom_monadic_sound_got
     (hrets : hints.retRegs = abiRetRegs retCount)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -227,7 +227,7 @@ theorem liftFnAtom_monadic_sound_tail_got
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
     (hcallees : CalleeAbiEnvTail onExit atom pl ctx hints.layout.maxCalleeStack
-      (hints.layout.frameSize + hints.layout.maxCalleeStack) m.symSigs callees m.sretSyms)
+      (hints.layout.frameSize + hints.layout.maxCalleeStack) m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -269,7 +269,7 @@ theorem liftFnAtom_monadic_sound_withMaxCalleeStack_got
     (hrets : hints.retRegs = abiRetRegs retCount)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx mcs m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -312,7 +312,7 @@ theorem liftFnAtom_monadic_sound_tail_withMaxCalleeStack_got
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
     (hcallees : CalleeAbiEnvTail onExit atom pl ctx mcs (hints.layout.frameSize + mcs)
-      m.symSigs callees m.sretSyms)
+      m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -354,7 +354,7 @@ theorem liftFnAtom_monadic_sound_ctx_got
     (hrets : hints.retRegs = abiRetRegs retCount)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       ctx ∗ abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -407,7 +407,7 @@ theorem liftFnAtom_monadic_sound_ctx_tail_withMaxCalleeStack_got
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + mcs := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
     (hcallees : CalleeAbiEnvTail onExit atom pl ctx mcs (hints.layout.frameSize + mcs)
-      m.symSigs callees m.sretSyms)
+      m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       ctx ∗ abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hmprog : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),

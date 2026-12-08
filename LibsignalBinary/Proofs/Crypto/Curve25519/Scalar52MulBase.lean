@@ -31,11 +31,11 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.Scalar52MulBase
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec Dfrac MachineRegs Reaches SepProp SepPersistent StackBelow
   CalleeSavedAt regsOwn ptsTo ptsToU64 ptsToUninit sepExists
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Common (edOrderL)
 open LibsignalBinary.Proofs.Crypto.Curve25519.Field51Base (subtleBlackBoxU8Sym)
 open LibsignalBinary.Proofs.Crypto.Curve25519.Scalar52Base (
@@ -98,15 +98,7 @@ for `subtle::black_box::<u8>` (`stackNeed := 288`). -/
     ptsTo aPtr dqA (scalar52Bytes a) ∗
     ptsTo bPtr dqB (scalar52Bytes b)
 
-@[simp] theorem scalar52MulSpec_frameX16 (outPtr aPtr bPtr : BitVec 64)
-    (dqA dqB : Dfrac) (a b : Scalar52) :
-    (scalar52MulSpec outPtr aPtr bPtr dqA dqB a b).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem scalar52MulSpec_frameX30 (outPtr aPtr bPtr : BitVec 64)
-    (dqA dqB : Dfrac) (a b : Scalar52) :
-    (scalar52MulSpec outPtr aPtr bPtr dqA dqB a b).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames scalar52MulSpec
 
 /-! ## 3. Midpoint Cut (`+0x0494`) & Segment Contracts -/
 
@@ -214,7 +206,7 @@ structure Scalar52MulHalf2Spec : Prop where
         (fun pc' =>
           ⌜pc' = rb0.x30⌝ ∗
           (sepExists fun rb' : MachineRegs =>
-            ⌜Carbon.CalleeSavedPreserved rb0 rb'⌝ ∗
+            ⌜AtomSep.CalleeSavedPreserved rb0 rb'⌝ ∗
             Scalar52MulLoadedCtx pl ∗ regsOwn rb' ∗ StackBelow rb0.sp 288 ∗
             (scalar52MulSpec outPtr aPtr bPtr dqA dqB a b).post rb0 rb' ∗ R))
 

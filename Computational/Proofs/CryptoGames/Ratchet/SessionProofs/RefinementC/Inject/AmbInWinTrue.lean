@@ -18,7 +18,7 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Inject
 /-!
 # Ambiguous new-chain inject inside the receive-only window
 
-Proves `closeByStateC_inject_newChain_amb_inWin_true_find_none`, closing the inject step when an
+Proves `closeByStateCK_inject_newChain_amb_inWin_true_find_none`, closing the inject step when an
 ambiguous new ratchet key arrives inside the receive-only window and no resolved chain is found.
 -/
 
@@ -43,7 +43,7 @@ variable {Pt PQ PQC : Type} [Zero Pt] [DecidableEq Pt] [SampleableType Pt] [Inha
 
 /-- Closes `CloseByStateC` for an ambiguous new-chain injection with `inReceiveOnlyEpoch = true` and
 no matching resolved chain. -/
-theorem closeByStateC_inject_newChain_amb_inWin_true_find_none {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+theorem closeByStateCK_inject_newChain_amb_inWin_true_find_none (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -54,9 +54,8 @@ theorem closeByStateC_inject_newChain_amb_inWin_true_find_none {α : Type} (P : 
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -83,11 +82,9 @@ theorem closeByStateC_inject_newChain_amb_inWin_true_find_none {α : Type} (P : 
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inr (Q, w))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inr (Q, w))) E
       s_R sC s_fig8 false ec winBefore := by
   letI : DecidableEq PQ := Classical.decEq PQ
   let spkKey := encT (Dh.dh x₀ Dh.base)
@@ -99,18 +96,9 @@ theorem closeByStateC_inject_newChain_amb_inWin_true_find_none {α : Type} (P : 
   cases hspur_pt : spurPtStep P Dh encPt decT Q w false (ec Q) (sC.base, s_fig8) with
   | true =>
     rw [hspur_pt] at hw0_if
-    unfold CloseByStateC
-    refine closeByRefinesH_of_win_eq_one (k₀ := sC.base.amb + 1)
-      (Finset.mem_range.mpr (by have := hinv.hsim.hamb; omega)) ?_
-    unfold runWinAtC
-    have hnlt : ¬ sC.base.amb < sC.base.amb := Nat.lt_irrefl _
-    simp only [hnlt, ↓reduceIte, runSimCEager_inr_bind, bind_assoc]
-    rw [evalDist_stepSimCEager_inject_stopped P ℓ Dh encPt encT decT idOf lam qep
-          (some sC.base.amb) Q w cont (sC, s_fig8, false) ec hstop0 (recvPanicsW_eq_false_of P Q w sC.base hlen hparse hpan)]
-    change 𝒟[(pure (simRecvStepEager P ℓ Dh encPt encT decT idOf lam qep (some sC.base.amb) Q w false
-      (sC.base, s_fig8) ec).2.2.win : ProbComp Bool)] {true} = 1
-    rw [hw0_if]
-    simp
+    exact closeByStateCK_inject_amb_win P ℓ Dh encPt encT decT idOf lam qep q δ Q w E
+      s_R sC s_fig8 ec winBefore (by have := hinv.hsim.hamb; omega) hstop0
+      (recvPanicsW_eq_false_of P Q w sC.base hlen hparse hpan) hw0_if
   | false =>
     have hno_none_res : ∀ g ∈ s_res.chains Q, g.key.isNone = false :=
       resolveSim_chains_no_none' spkKey sC.base Q hinv.hsim.hchainsB_none
@@ -186,8 +174,8 @@ theorem closeByStateC_inject_newChain_amb_inWin_true_find_none {α : Type} (P : 
         pure (some .rejected, (({ sC with base := { sC.base with amb := sC.base.amb + 1 } }, s_fig8, false), ec)) :=
       stepSimCEager_inject_of_not_stops P ℓ Dh encPt encT decT idOf lam qep none Q w
         (sC, s_fig8, false) ec hinv.hsim.hec huse_none hstops_none _ hstepC_none rfl
-    exact closeByStateC_inject_amb_reject (hnpW := recvPanicsW_eq_false_of P Q w sC.base hlen hparse hpan) P Inv ℓ Dh encPt encT decT idOf lam qep q r hr δ post x₀
-      Q w cont s_R sC s_fig8 ec winBefore epExp hinv hguard hrcv_R hstop0 hnone_eager
+    exact closeByStateCK_inject_amb_reject (hnpW := recvPanicsW_eq_false_of P Q w sC.base hlen hparse hpan) P Inv ℓ Dh encPt encT decT idOf lam qep q r hr δ x₀
+      Q w E s_R sC s_fig8 ec winBefore epExp hinv hguard hrcv_R hstop0 hnone_eager
       (ih (some .rejected))
 
 end CryptoGames.LibsignalSM.Proofs.Refinement

@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.AddrKeyLeak.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `AddrKeyLeak`. -/
@@ -19,9 +21,19 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.AddrKeyLeak.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.AddrKeyLeak.FastInputs (
-  akFastKgInpA akKgFilesA akFastKgInpB akKgFilesB akFastInp0 akFiles0
-  akFastInp1 akFiles1 akFastOut1
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.AddrKeyLeak.FastInputs (
+  akFastKgInpARaw akFastKgInpBRaw akFastInp0Raw akFastInp1Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.AddrKeyLeak.FastInputs (
+  akKgFilesA akKgFilesB akFiles0 akFiles1 akFastOut1
+)
+
+def akFastKgInpA : Inputs := toCliInputs akFastKgInpARaw
+def akFastKgInpB : Inputs := toCliInputs akFastKgInpBRaw
+def akFastInp0 : Inputs := toCliInputs akFastInp0Raw
+def akFastInp1 : Inputs := toCliInputs akFastInp1Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.AddrKeyLeak.Files

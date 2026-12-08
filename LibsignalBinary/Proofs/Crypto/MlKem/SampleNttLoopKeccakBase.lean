@@ -35,8 +35,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopKeccakBase
 
 open Arm64 (leBytes64 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac SepProp Entails MachineRegs Reaches regsOwn ptsTo)
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep (Dfrac SepProp Entails MachineRegs Reaches regsOwn ptsTo)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak (
   KeccakState keccakRoundConstants keccakF1600Round keccakF1600
 )
@@ -76,12 +76,12 @@ open LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopDefs (
 
 theorem ptsTo_to_scratchSlot (addr : BitVec 64) (v : BitVec 128) :
     ptsTo addr .full (leBytes128 v) ⊢ scratchSlot addr :=
-  Carbon.sepExists_intro (fun y => ptsTo addr .full (leBytes128 y)) v
+  AtomSep.sepExists_intro (fun y => ptsTo addr .full (leBytes128 y)) v
 
 theorem ptsTo16_to_scratchSlot {addr : BitVec 64} {bs : List (BitVec 8)} (h : bs.length = 16) :
     ptsTo addr .full bs ⊢ scratchSlot addr := by
   have heq : bs = leBytes128 (word128OfBytesLE bs 0) := by
-    rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero,
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero,
       List.take_of_length_le (by omega)]
   rw [heq]
   exact ptsTo_to_scratchSlot addr (word128OfBytesLE bs 0)
@@ -89,11 +89,11 @@ theorem ptsTo16_to_scratchSlot {addr : BitVec 64} {bs : List (BitVec 8)} (h : bs
 theorem scratchSlot_to_ptsTo16 (addr : BitVec 64) :
     scratchSlot addr ⊢ ∃ₛ bs : List (BitVec 8), ⌜bs.length = 16⌝ ∗ ptsTo addr .full bs := by
   unfold scratchSlot
-  refine Carbon.sepExists_elim fun v => ?_
-  refine Carbon.Entails.trans ?_
-    (Carbon.sepExists_intro
+  refine AtomSep.sepExists_elim fun v => ?_
+  refine AtomSep.Entails.trans ?_
+    (AtomSep.sepExists_intro
       (fun bs => ⌜bs.length = 16⌝ ∗ ptsTo addr .full bs) (leBytes128 v))
-  exact Carbon.pure_sepConj_intro_left (Carbon.length_leBytes128 v) (Entails.refl _)
+  exact AtomSep.pure_sepConj_intro_left (AtomSep.length_leBytes128 v) (Entails.refl _)
 
 theorem regsOwn_entails_of_eq {r1 r2 : MachineRegs} (h : r1 = r2) :
     regsOwn r1 ⊢ regsOwn r2 := by
@@ -104,23 +104,23 @@ theorem ptsTo_leBytes128_eq (addr : BitVec 64) {a b : BitVec 128} (h : a = b) :
   subst h; exact Entails.refl _
 
 theorem drop_discarded_ptsTo (addr : BitVec 64) (bs : List (BitVec 8)) :
-    ptsTo addr .discarded bs ⊢ Carbon.emp := by
+    ptsTo addr .discarded bs ⊢ AtomSep.emp := by
   sep_perm
 
 theorem pull_exists_left {P Q : SepProp} {P' : BitVec 128 → SepProp}
     (h : P ⊢ ∃ₛ v : BitVec 128, P' v) :
     P ∗ Q ⊢ ∃ₛ v : BitVec 128, P' v ∗ Q := by
-  refine Entails.trans (Carbon.sepConj_mono h (Entails.refl Q)) ?_
-  rw [Carbon.sepExists_sepConj_left P' Q]
+  refine Entails.trans (AtomSep.sepConj_mono h (Entails.refl Q)) ?_
+  rw [AtomSep.sepExists_sepConj_left P' Q]
   exact Entails.refl _
 
 theorem pull_exists_right {P Q : SepProp} {Q' : BitVec 128 → SepProp}
     (h : Q ⊢ ∃ₛ v : BitVec 128, Q' v) :
     P ∗ Q ⊢ ∃ₛ v : BitVec 128, P ∗ Q' v := by
-  refine Entails.trans (Carbon.sepConj_mono (Entails.refl P) h) ?_
+  refine Entails.trans (AtomSep.sepConj_mono (Entails.refl P) h) ?_
   have heq : (P ∗ ∃ₛ v : BitVec 128, Q' v) = (∃ₛ v : BitVec 128, P ∗ Q' v) := by
-    rw [Carbon.sepConj_comm P, Carbon.sepExists_sepConj_left Q' P]
-    congr 1; funext v; exact Carbon.sepConj_comm (Q' v) P
+    rw [AtomSep.sepConj_comm P, AtomSep.sepExists_sepConj_left Q' P]
+    congr 1; funext v; exact AtomSep.sepConj_comm (Q' v) P
   rw [heq]
   exact Entails.refl _
 
@@ -141,8 +141,8 @@ theorem step_with_keccakRc {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     Reaches onExit pc (C ∗ RODataAtomLoaded keccakRcAtom pl0 ∗ Rest) post := by
   refine Reaches.mono_pre ?_ h
   refine Entails.trans
-    (Carbon.sepConj_mono (Entails.refl C)
-      (Carbon.sepConj_mono (roData_keccakRc_ptsTo pl0 hr) (Entails.refl Rest))) ?_
+    (AtomSep.sepConj_mono (Entails.refl C)
+      (AtomSep.sepConj_mono (roData_keccakRc_ptsTo pl0 hr) (Entails.refl Rest))) ?_
   sep_perm
 
 /-! ## 2. Generic 24-Round Loop Induction & Sub-Atom Parent Lift -/
@@ -268,9 +268,9 @@ theorem step_keccak_parent_lift
       (CodeAtomLoaded (subAtom idx bs)
         (shiftPl pl0 (pl0.atomAddr parentAtom.id + BitVec.ofNat 64 start)) ∗
         PreRest ∗ CodeAtomLoaded parentAtom pl0) := by
-    conv => lhs; lhs; rw [Carbon.pers_dup (CodeAtomLoaded parentAtom pl0)]
+    conv => lhs; lhs; rw [AtomSep.pers_dup (CodeAtomLoaded parentAtom pl0)]
     refine Entails.trans
-      (Carbon.sepConj_mono (Carbon.sepConj_mono hSub (Entails.refl _)) (Entails.refl _)) ?_
+      (AtomSep.sepConj_mono (AtomSep.sepConj_mono hSub (Entails.refl _)) (Entails.refl _)) ?_
     sep_perm
   refine Reaches.mono_pre hDup ?_
   refine hLoop (CodeAtomLoaded parentAtom pl0) fun rbS' => ?_
@@ -284,10 +284,10 @@ theorem keccak_branch_back {C D R : SepProp} {r1 r2 : MachineRegs} {S1 S2 : SepP
     (C ∗ regsOwn r1 ∗ D ∗ S1 ∗ R) ⊢ (C ∗ D ∗ regsOwn r2 ∗ S2 ∗ R) := by
   subst hrg
   refine Entails.trans
-    (Carbon.sepConj_mono (Entails.refl _)
-      (Carbon.sepConj_mono (Entails.refl _)
-        (Carbon.sepConj_mono (Entails.refl _)
-          (Carbon.sepConj_mono hst (Entails.refl _))))) ?_
+    (AtomSep.sepConj_mono (Entails.refl _)
+      (AtomSep.sepConj_mono (Entails.refl _)
+        (AtomSep.sepConj_mono (Entails.refl _)
+          (AtomSep.sepConj_mono hst (Entails.refl _))))) ?_
   sep_perm
 
 theorem keccak_branch_exit {C D R : SepProp} {r1 r2 : MachineRegs} {S : SepProp}
@@ -494,20 +494,20 @@ open Lean Meta Elab Tactic
 
 private meta partial def collectSepAtoms (e : Expr) (acc : Array Expr := #[]) : Array Expr :=
   let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
+  if ec.isAppOfArity ``AtomSep.sepConj 2 then
     collectSepAtoms (ec.getArg! 1) (collectSepAtoms (ec.getArg! 0) acc)
   else
     acc.push ec
 
 private meta def mkSepChain (atoms : Array Expr) : Expr :=
   if h : atoms.size = 0 then
-    mkConst ``Carbon.emp
+    mkConst ``AtomSep.emp
   else
     let last := atoms[atoms.size - 1]'(by omega)
     (List.range (atoms.size - 1)).foldr
       (fun i acc =>
         if hi : i < atoms.size then
-          mkApp2 (mkConst ``Carbon.sepConj) atoms[i] acc
+          mkApp2 (mkConst ``AtomSep.sepConj) atoms[i] acc
         else acc)
       last
 
@@ -518,23 +518,23 @@ private meta partial def pullFirstScratch? (e : Expr) :
     let addr := ec.getArg! 0
     let bv128Ty := mkApp (mkConst ``BitVec) (mkNatLit 128)
     let pLam := Expr.lam `v bv128Ty
-      (mkApp3 (mkConst ``Carbon.ptsTo) addr (mkConst ``Carbon.Dfrac.full)
+      (mkApp3 (mkConst ``AtomSep.ptsTo) addr (mkConst ``AtomSep.Dfrac.full)
         (mkApp (mkConst ``Arm64.leBytes128) (.bvar 0))) .default
-    let h := mkApp (mkConst ``Carbon.Entails.refl) e
+    let h := mkApp (mkConst ``AtomSep.Entails.refl) e
     some (pLam, h)
-  else if ec.isAppOfArity ``Carbon.sepConj 2 then
+  else if ec.isAppOfArity ``AtomSep.sepConj 2 then
     let p := ec.getArg! 0
     let q := ec.getArg! 1
     if let some (pLam, hp) := pullFirstScratch? p then
       let bv128Ty := mkApp (mkConst ``BitVec) (mkNatLit 128)
       let pqLam := Expr.lam `v bv128Ty
-        (mkApp2 (mkConst ``Carbon.sepConj) (pLam.beta #[.bvar 0]) q) .default
+        (mkApp2 (mkConst ``AtomSep.sepConj) (pLam.beta #[.bvar 0]) q) .default
       let h := mkAppN (mkConst ``pull_exists_left) #[p, q, pLam, hp]
       some (pqLam, h)
     else if let some (qLam, hq) := pullFirstScratch? q then
       let bv128Ty := mkApp (mkConst ``BitVec) (mkNatLit 128)
       let pqLam := Expr.lam `v bv128Ty
-        (mkApp2 (mkConst ``Carbon.sepConj) p (qLam.beta #[.bvar 0])) .default
+        (mkApp2 (mkConst ``AtomSep.sepConj) p (qLam.beta #[.bvar 0])) .default
       let h := mkAppN (mkConst ``pull_exists_right) #[p, q, qLam, hq]
       some (pqLam, h)
     else none
@@ -547,7 +547,7 @@ elab "keccak_open_scratches" : tactic => withMainContext do
   while idx < 32 do
     let found? ← curGoal.withContext do
       let tgt := (← instantiateMVars (← curGoal.getType)).cleanupAnnotations
-      unless tgt.isAppOfArity ``Carbon.Reaches 4 do
+      unless tgt.isAppOfArity ``AtomSep.Reaches 4 do
         throwError "keccak_open_scratches: expected `Reaches` goal"
       let onExit := tgt.getArg! 0
       let pc := tgt.getArg! 1
@@ -556,7 +556,7 @@ elab "keccak_open_scratches" : tactic => withMainContext do
       let some (pLam, hPull) := pullFirstScratch? pre | return none
       let bv128Ty := mkApp (mkConst ``BitVec) (mkNatLit 128)
       let bodyTy ← withLocalDeclD (Name.mkSimple s!"st_{idx}") bv128Ty fun v => do
-        let rTy := mkApp4 (mkConst ``Carbon.Reaches) onExit pc (pLam.beta #[v]) post
+        let rTy := mkApp4 (mkConst ``AtomSep.Reaches) onExit pc (pLam.beta #[v]) post
         mkForallFVars #[v] rTy
       let mBody ← mkFreshExprSyntheticOpaqueMVar bodyTy
       let prf := mkAppN (mkConst ``reaches_open_exists)
@@ -573,19 +573,19 @@ elab "keccak_open_scratches" : tactic => withMainContext do
 
 private meta partial def findRegsOwnRb? (e : Expr) : Option Expr :=
   let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
+  if ec.isAppOfArity ``AtomSep.sepConj 2 then
     (findRegsOwnRb? (ec.getArg! 0)).orElse fun _ => findRegsOwnRb? (ec.getArg! 1)
-  else if ec.isAppOfArity ``Carbon.regsOwn 1 then
+  else if ec.isAppOfArity ``AtomSep.regsOwn 1 then
     some (ec.getArg! 0)
   else
     none
 
 private meta def parsePtsToLeBytes128? (e : Expr) : Option (Expr × Expr) :=
   let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.ptsTo 3 then
+  if ec.isAppOfArity ``AtomSep.ptsTo 3 then
     let dq := (ec.getArg! 1).cleanupAnnotations
     let bs := (ec.getArg! 2).cleanupAnnotations
-    if dq.isConstOf ``Carbon.Dfrac.full && bs.isAppOfArity ``Arm64.leBytes128 1 then
+    if dq.isConstOf ``AtomSep.Dfrac.full && bs.isAppOfArity ``Arm64.leBytes128 1 then
       some (ec.getArg! 0, bs.getArg! 0)
     else
       none
@@ -597,19 +597,19 @@ private meta partial def rewriteActualTree
     (scratchAddrs : Array Expr) (laneTargets : Array (Expr × Expr)) :
     MetaM (Expr × Expr × Array MVarId) := do
   let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
+  if ec.isAppOfArity ``AtomSep.sepConj 2 then
     let p := ec.getArg! 0
     let q := ec.getArg! 1
     let (p', hp, gs1) ← rewriteActualTree p rbTarget scratchAddrs laneTargets
     let (q', hq, gs2) ← rewriteActualTree q rbTarget scratchAddrs laneTargets
-    let outE := mkApp2 (mkConst ``Carbon.sepConj) p' q'
-    let outPrf := mkAppN (mkConst ``Carbon.sepConj_mono) #[p, p', q, q', hp, hq]
+    let outE := mkApp2 (mkConst ``AtomSep.sepConj) p' q'
+    let outPrf := mkAppN (mkConst ``AtomSep.sepConj_mono) #[p, p', q, q', hp, hq]
     return (outE, outPrf, gs1 ++ gs2)
-  else if ec.isAppOfArity ``Carbon.regsOwn 1 then
+  else if ec.isAppOfArity ``AtomSep.regsOwn 1 then
     let rbAct := ec.getArg! 0
     let eqTy ← mkEq rbAct rbTarget
     let mEq ← mkFreshExprSyntheticOpaqueMVar eqTy
-    let outE := mkApp (mkConst ``Carbon.regsOwn) rbTarget
+    let outE := mkApp (mkConst ``AtomSep.regsOwn) rbTarget
     let outPrf := mkAppN (mkConst ``regsOwn_entails_of_eq) #[rbAct, rbTarget, mEq]
     return (outE, outPrf, #[mEq.mvarId!])
   else if let some (addr, actVal) := parsePtsToLeBytes128? ec then
@@ -622,41 +622,41 @@ private meta partial def rewriteActualTree
       if addr == lAddr || (← withReducible (isDefEq addr lAddr)) then
         let eqTy ← mkEq actVal tgtVal
         let mEq ← mkFreshExprSyntheticOpaqueMVar eqTy
-        let outE := mkApp3 (mkConst ``Carbon.ptsTo) lAddr
-          (mkConst ``Carbon.Dfrac.full) (mkApp (mkConst ``Arm64.leBytes128) tgtVal)
+        let outE := mkApp3 (mkConst ``AtomSep.ptsTo) lAddr
+          (mkConst ``AtomSep.Dfrac.full) (mkApp (mkConst ``Arm64.leBytes128) tgtVal)
         let outPrf := mkAppN (mkConst ``ptsTo_leBytes128_eq) #[addr, actVal, tgtVal, mEq]
         return (outE, outPrf, #[mEq.mvarId!])
-    return (e, mkApp (mkConst ``Carbon.Entails.refl) e, #[])
-  else if ec.isAppOfArity ``Carbon.ptsTo 3 &&
-          (ec.getArg! 1).cleanupAnnotations.isConstOf ``Carbon.Dfrac.discarded then
-    return (mkConst ``Carbon.emp,
+    return (e, mkApp (mkConst ``AtomSep.Entails.refl) e, #[])
+  else if ec.isAppOfArity ``AtomSep.ptsTo 3 &&
+          (ec.getArg! 1).cleanupAnnotations.isConstOf ``AtomSep.Dfrac.discarded then
+    return (mkConst ``AtomSep.emp,
       mkApp2 (mkConst ``drop_discarded_ptsTo) (ec.getArg! 0) (ec.getArg! 2), #[])
   else
-    return (e, mkApp (mkConst ``Carbon.Entails.refl) e, #[])
+    return (e, mkApp (mkConst ``AtomSep.Entails.refl) e, #[])
 
 private meta partial def collectDistinctSepLeaves (e : Expr) (acc : Array Expr) : Array Expr :=
   let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
+  if ec.isAppOfArity ``AtomSep.sepConj 2 then
     collectDistinctSepLeaves (ec.getArg! 1) (collectDistinctSepLeaves (ec.getArg! 0) acc)
-  else if ec.isConstOf ``Carbon.emp then acc
+  else if ec.isConstOf ``AtomSep.emp then acc
   else if acc.any (fun x => x == ec) then acc
   else acc.push ec
 
 private meta partial def substSepLeaves (e : Expr) (leaves fvars : Array Expr) : Expr :=
   let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
-    mkApp2 (mkConst ``Carbon.sepConj)
+  if ec.isAppOfArity ``AtomSep.sepConj 2 then
+    mkApp2 (mkConst ``AtomSep.sepConj)
       (substSepLeaves (ec.getArg! 0) leaves fvars)
       (substSepLeaves (ec.getArg! 1) leaves fvars)
-  else if ec.isConstOf ``Carbon.emp then ec
+  else if ec.isConstOf ``AtomSep.emp then ec
   else match leaves.idxOf? ec with
     | some idx => fvars[idx]!
     | none => e
 
 private meta partial def expandStackInSep (stackDefName : Name) (s : Expr) : MetaM Expr := do
   let sc := s.cleanupAnnotations
-  if sc.isAppOfArity ``Carbon.sepConj 2 then
-    return mkApp2 (mkConst ``Carbon.sepConj)
+  if sc.isAppOfArity ``AtomSep.sepConj 2 then
+    return mkApp2 (mkConst ``AtomSep.sepConj)
       (← expandStackInSep stackDefName (sc.getArg! 0))
       (← expandStackInSep stackDefName (sc.getArg! 1))
   else if sc.getAppFn.isConstOf stackDefName then
@@ -670,7 +670,7 @@ elab "keccak_match_state" ppSpace stackDefId:ident ppSpace targetFnStx:term : ta
     let g ← getMainGoal
     g.withContext do
       let tgt := (← instantiateMVars (← g.getType)).cleanupAnnotations
-      unless tgt.isAppOfArity ``Carbon.Reaches 4 do
+      unless tgt.isAppOfArity ``AtomSep.Reaches 4 do
         throwError "keccak_match_state: expected `Reaches` goal"
       let onExit := tgt.getArg! 0
       let pc := tgt.getArg! 1
@@ -678,7 +678,7 @@ elab "keccak_match_state" ppSpace stackDefId:ident ppSpace targetFnStx:term : ta
       let post := tgt.getArg! 3
       let some rbActual := findRegsOwnRb? preActual
         | throwError "keccak_match_state: no `regsOwn` found in precondition"
-      let fnTy ← mkArrow (mkConst ``Carbon.MachineRegs) (mkConst ``Carbon.SepProp)
+      let fnTy ← mkArrow (mkConst ``AtomSep.MachineRegs) (mkConst ``AtomSep.SepProp)
       let targetFn ← elabTermEnsuringType targetFnStx (some fnTy)
       let targetPre := (mkApp targetFn rbActual).headBeta
       let stackDefName ← resolveGlobalConstNoOverload stackDefId
@@ -696,23 +696,23 @@ elab "keccak_match_state" ppSpace stackDefId:ident ppSpace targetFnStx:term : ta
       let (preNorm, hNorm, eqGoals) ←
         rewriteActualTree preActual rbTarget scratchAddrs laneTargets
       let leaves := collectDistinctSepLeaves targetUnfolded (collectDistinctSepLeaves preNorm #[])
-      let sepPropTy := mkConst ``Carbon.SepProp
+      let sepPropTy := mkConst ``AtomSep.SepProp
       let declInfos := (List.range leaves.size).toArray.map fun k =>
         (Name.mkSimple s!"_sa{k}", fun (_ : Array Expr) => Pure.pure sepPropTy)
       let hPerm ← withLocalDeclsD declInfos fun fvars => do
         let preAbs := substSepLeaves preNorm leaves fvars
         let tgtAbs := substSepLeaves targetUnfolded leaves fvars
-        let permAbsTy := mkApp2 (mkConst ``Carbon.Entails) preAbs tgtAbs
+        let permAbsTy := mkApp2 (mkConst ``AtomSep.Entails) preAbs tgtAbs
         let mPerm ← mkFreshExprSyntheticOpaqueMVar permAbsTy
-        Carbon.sepPermCore mPerm.mvarId!
+        AtomSep.sepPermCore mPerm.mvarId!
         let prfAbs ← instantiateMVars mPerm
         let lam ← mkLambdaFVars fvars prfAbs
         return mkAppN lam leaves
-      let hFull := mkAppN (mkConst ``Carbon.Entails.trans)
+      let hFull := mkAppN (mkConst ``AtomSep.Entails.trans)
         #[preActual, preNorm, targetPre, hNorm, hPerm]
-      let contTy := mkApp4 (mkConst ``Carbon.Reaches) onExit pc targetPre post
+      let contTy := mkApp4 (mkConst ``AtomSep.Reaches) onExit pc targetPre post
       let mCont ← mkFreshExprSyntheticOpaqueMVar contTy
-      let prf := mkAppN (mkConst ``Carbon.Reaches.mono_pre)
+      let prf := mkAppN (mkConst ``AtomSep.Reaches.mono_pre)
         #[onExit, pc, preActual, targetPre, post, hFull, mCont]
       g.assign prf
       replaceMainGoal (eqGoals.toList ++ [mCont.mvarId!])

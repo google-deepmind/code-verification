@@ -23,7 +23,7 @@ import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.RefinementC.Recv -
 /-!
 # Deliver step: known chain, case 3a resync accept
 
-Closes the accepting half of `closeByStateC_deliver_known_resync`, where `resyncC` delivers the
+Closes the accepting half of `closeByStateCK_deliver_known_resync`, where `resyncC` delivers the
 honest record to Fig. 8 and both sides accept with matching plaintext.
 -/
 
@@ -48,7 +48,7 @@ variable {Pt PQ PQC : Type} [Zero Pt] [DecidableEq Pt] [SampleableType Pt] [Inha
   [SampleableType PQC] {ℓ : ℕ}
 
 /-- Closes `deliver` on a known chain in case 3a when `predictReceive` and Fig. 8 both accept. -/
-theorem closeByStateC_deliver_known_resync_accept {α : Type} (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
+theorem closeByStateCK_deliver_known_resync_accept (P : Params PQ PQC) (Inv : ℕ → PQ → Prop) (ℓ : ℕ)
     (Dh : DHFun (BitVec 256) Pt) (hDh : Dh.Commutes)
     (encPt : Pt → List (BitVec 8)) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (idOf : Party → IdentityKey)
@@ -59,9 +59,8 @@ theorem closeByStateC_deliver_known_resync_accept {α : Type} (P : Params PQ PQC
     (lam : Pt) (qep q r : ℕ) (hS : SpqrCLocal P.spqr q Inv) (hq32 : q < 2 ^ 32) (δ : ℝ≥0∞)
     (hδ : ∀ Q : Pt, 𝒟[($ᵗ BitVec 256 : ProbComp (BitVec 256))] {x | Dh.dh x Dh.base = Q} ≤ δ)
     (hr : 0 < r)
-    (post : α → Bool)
     (Q : Party) (w : List (BitVec 8))
-    (cont : Option (RecvResult (Plain ℓ)) → SM.AdversaryComp (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)) α)
+    (E : StepEnvC PQ Pt ℓ (Option (RecvResult (Plain ℓ))))
     (x₀ : BitVec 256)
     (s_R : SM.GameState (GhostState PQ) (Plain ℓ) (List (BitVec 8)))
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)
@@ -97,11 +96,9 @@ theorem closeByStateC_deliver_known_resync_accept {α : Type} (P : Params PQ PQC
     (ih : ∀ ans s_R' sC' s_fig8' fl' ec' winBefore' epExp',
       SimInvCX P Inv ℓ Dh encPt encT idOf lam qep q (r - 1) x₀ s_R' sC' s_fig8' ec' winBefore'
         epExp' →
-      CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post (cont ans) s_R' sC' s_fig8' fl'
+      CloseByPostK P ℓ Dh encPt qep q δ E ans s_R' sC' s_fig8' fl'
         ec' winBefore') :
-    CloseByStateC P ℓ Dh encPt encT decT idOf lam qep q δ post
-      (liftM (OracleSpec.query (spec := unifSpec + SM.spec (GhostState PQ) (Plain ℓ) PQC (List (BitVec 8)))
-        (.inr (.inl (.inl (.inr (Q, w)))))) >>= cont)
+    CloseByStateCK P ℓ Dh encPt encT decT idOf lam qep q δ (.inl (.inl (.inr (Q, w)))) E
       s_R sC s_fig8 false ec winBefore := by
   have hmeta := hinv.hsim.hmeta
   let spkKey := encT (Dh.dh x₀ Dh.base)
@@ -273,8 +270,8 @@ theorem closeByStateC_deliver_known_resync_accept {α : Type} (P : Params PQ PQC
     exact simInvCX_inject_known_accept P Inv ℓ Dh encPt encT idOf lam qep q r x₀ s_R sC s_fig8
       ec winBefore epExp hinv Q ci g i pq' hg_elem v' hsync' pos hpos_ep hpq' s' rfl s_fig8' rfl
       s_R' rfl kept' hkept' hsync8'
-  exact closeByStateC_inr_const_rc_same_amb P ℓ Dh encPt encT decT idOf lam qep q δ post
-    (.inl (.inl (.inr (Q, w)))) cont s_R s_R' sC sC' s_fig8 s_fig8' false false ec ec winBefore
+  exact closeByStateCK_inr_const_rc_same_amb P ℓ Dh encPt encT decT idOf lam qep q δ
+    (.inl (.inl (.inr (Q, w)))) E s_R s_R' sC sC' s_fig8 s_fig8' false false ec ec winBefore
     ans (stepR_deliver_D0_eq_R1Inj P ℓ encPt decT encT lam qep Q w s_R)
     hstepR (hstepC none) (fun idx _ => hstepC (some idx)) rfl hrem_le
     (ih ans s_R' sC' s_fig8' false ec winBefore epExp hinv')

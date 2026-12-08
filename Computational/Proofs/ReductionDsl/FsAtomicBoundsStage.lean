@@ -12,6 +12,7 @@ module
 public import Computational.Proofs.ReductionDsl.FsAtomicBoundsBase -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.AtomicTablesHonest
 import Computational.Proofs.ReductionDsl.FsSpkIoFacts
+import Computational.Proofs.Tactics.RdslBoundTactic
 import Computational.Proofs.ReductionDsl.GRedBoundedOfBounds
 import Computational.Proofs.ReductionDsl.SizeBudgetBridge
 import Mathlib.Tactic.Linarith
@@ -99,6 +100,9 @@ open Computational.Proofs.ReductionDsl.FsAtomicBundles
 local macro "unfold_vars" : tactic =>
   `(tactic| try dsimp only [Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4, Expr.v5, Expr.v6, Expr.v7])
 
+private lemma sum_elim_zero {α β : Type} (x : α ⊕ β) :
+    Sum.elim (fun _ : α => (0 : ℕ)) (fun _ : β => 0) x = 0 := by cases x <;> rfl
+
 section HybProgBounds
 
 open CryptoGames.FSAEAD.Thm5.Costed
@@ -155,24 +159,9 @@ lemma genUpToC_ub_le {ι : Type} {T : OracleSpec ι}
       (genUpToC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos i s) ≤
       exprCostBoundUB hybOpCU i + exprCostBoundUB hybOpCU s + 45500000 + 5 * qR := by
   have hbJ := bits_le_qR_add_15 hj
-  have hb1 : bits 1 = 1 := rfl
-  have hstep : ∀ {Δ}, compCostBoundUB hybOpCU sC qC
-      (genStepKcBody (I₀ := I₀) (Γ := Δ) (lAE C ℓ encT idOf) (lG C) 1 1) ≤ 1800 := by
-    intro Δ
-    dsimp only [genStepKcBody, appendKcE, prgGenE, Ops.sum,
-      CryptoGames.PRG.Costed.prgOps, CryptoGames.OTCCA.Costed.otccaOps, Iface.withSamp]
-    unfold_vars
-    dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU]
-    simp only [hb1]
-    omega
-  have hmfj : maxForwardJumps = 25000 := rfl
-  dsimp only [genUpToC, genUpToBody, withKcE, hsNKeys, hsKeysT, callC]
-  generalize hbs : genStepKcBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 (Γ := _) = bs
-  have hstep' : compCostBoundUB hybOpCU sC qC bs ≤ 1800 := by rw [← hbs]; exact hstep
-  unfold_vars
-  dsimp only [compCostBoundUB, exprCostBoundUB]
-  simp only [hmfj]
-  omega
+  change compCostBoundUB hybOpCU sC qC
+    (genUpToC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 25000 jPos i s) ≤ _
+  rdsl_ub!
 
 lemma chainFromC_ub_le {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T} {Γ}
@@ -184,13 +173,7 @@ lemma chainFromC_ub_le {ι : Type} {T : OracleSpec ι}
         (lAE C ℓ encT idOf) (lG C) 1 1 fuel c w m) ≤
       exprCostBoundUB hybOpCU c + exprCostBoundUB hybOpCU w + exprCostBoundUB hybOpCU m +
         20 + 100 * fuel := by
-  have hb0 : bits 0 = 1 := rfl
-  have hb1 : bits 1 = 1 := rfl
-  dsimp only [chainFromC, chainFromBody, callC, prgGenE]
-  unfold_vars
-  dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU]
-  simp only [hb0, hb1, Nat.reduceAdd]
-  omega
+  rdsl_ub!
 
 lemma senderKeyBody_ub_le {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T} {Γ}
@@ -200,15 +183,58 @@ lemma senderKeyBody_ub_le {ι : Type} {T : OracleSpec ι}
     compCostBoundUB hybOpCU sC qC
       (senderKeyBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 qR (Γ := Γ)) ≤
       2000 + 150 * qR := by
-  have hb0 : bits 0 = 1 := rfl
-  have hb1 : bits 1 = 1 := rfl
-  dsimp only [senderKeyBody, revealBody, chainFromC, chainFromBody, hsCorrAt, hsCorrKey,
-    hsLastSent, prgGenE, callC, Ops.sum,
-    CryptoGames.PRG.Costed.prgOps, CryptoGames.OTCCA.Costed.otccaOps, Iface.withSamp]
-  unfold_vars
-  dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU]
-  simp only [hb0, hb1, Nat.reduceAdd]
-  omega
+  rdsl_ub!
+
+private lemma decIdxBody_ub_le {ι : Type} {T : OracleSpec ι} {I₀ : Iface (HSig' Pt ℓ) T} {Γ}
+    {sC : (I₀.withSamp (HSamp' Pt ℓ)).smp.Samp → ℕ} {qC : (I₀.withSamp (HSamp' Pt ℓ)).Tag → ℕ}
+    {mSlot qR : ℕ} (hm : mSlot ≤ qR + 25002)
+    (specialDec : Option (∀ {Δ}, Expr _ Δ _ → Comp _ (I₀.withSamp (HSamp' Pt ℓ)) Δ _))
+    (hDec : match specialDec with
+      | none => True
+      | some f => ∀ {Δ} (x : Expr _ Δ _), compCostBoundUB hybOpCU sC qC (f x) ≤ exprCostBoundUB hybOpCU x + 70000) :
+    compCostBoundUB hybOpCU sC qC
+      (decIdxBody (I := I₀.withSamp (HSamp' Pt ℓ)) (lAE C ℓ encT idOf) (lG C) 1 1 mSlot specialDec (Γ := Γ)) ≤
+      1000000 + 10 * qR := by
+  have hbM := bits_le_qR_add_15 hm
+  cases specialDec with
+  | none => dsimp only [decIdxBody]; rdsl_ub!
+  | some sD => dsimp only [decIdxBody]; rdsl_ub! using [hDec]
+
+private lemma encIdxBody_ub_le {ι : Type} {T : OracleSpec ι} {I₀ : Iface (HSig' Pt ℓ) T} {Γ}
+    {sC : (I₀.withSamp (HSamp' Pt ℓ)).smp.Samp → ℕ} {qC : (I₀.withSamp (HSamp' Pt ℓ)).Tag → ℕ}
+    {mSlot qR : ℕ} (hm : mSlot ≤ qR + 25002)
+    (sampleIdeal : ∀ {Δ}, Expr _ Δ _ → Comp _ (I₀.withSamp (HSamp' Pt ℓ)) Δ _)
+    (specialEnc : Option (∀ {Δ}, Expr _ Δ _ → Comp _ (I₀.withSamp (HSamp' Pt ℓ)) Δ _))
+    (hId : ∀ {Δ} (ia : Expr _ Δ _), compCostBoundUB hybOpCU sC qC (sampleIdeal ia) ≤ exprCostBoundUB hybOpCU ia + 2500000)
+    (hEnc : match specialEnc with
+      | none => True
+      | some f => ∀ {Δ} (x : Expr _ Δ _), compCostBoundUB hybOpCU sC qC (f x) ≤ exprCostBoundUB hybOpCU x + 2600000) :
+    compCostBoundUB hybOpCU sC qC
+      (encIdxBody (I := I₀.withSamp (HSamp' Pt ℓ)) (lAE C ℓ encT idOf) (lG C) 1 1 mSlot sampleIdeal specialEnc (Γ := Γ)) ≤
+      8500000 + 10 * qR := by
+  have hbM := bits_le_qR_add_15 hm
+  cases specialEnc with
+  | none => dsimp only [encIdxBody]; rdsl_ub! using [hId]
+  | some sE => dsimp only [encIdxBody]; rdsl_ub! using [hId, hEnc]
+
+private lemma receiveBody_ub_le {ι : Type} {T : OracleSpec ι} {I₀ : Iface (HSig' Pt ℓ) T} {Γ}
+    {sC : (I₀.withSamp (HSamp' Pt ℓ)).smp.Samp → ℕ} {qC : (I₀.withSamp (HSamp' Pt ℓ)).Tag → ℕ}
+    (hsMK : sC (Sum.inr (UniformSamplerTag.base false)) ≤ 260)
+    (hsCK : sC (Sum.inr (UniformSamplerTag.base true)) ≤ 260)
+    {jPos mSlot qR : ℕ} (hj : jPos ≤ qR + 25002) (hm : mSlot ≤ qR + 25002) (la : Bool)
+    (specialDec : Option (∀ {Δ}, Expr _ Δ _ → Comp _ (I₀.withSamp (HSamp' Pt ℓ)) Δ _))
+    (hDec : match specialDec with
+      | none => True
+      | some f => ∀ {Δ} (x : Expr _ Δ _), compCostBoundUB hybOpCU sC qC (f x) ≤ exprCostBoundUB hybOpCU x + 70000) :
+    compCostBoundUB hybOpCU sC qC
+      (receiveBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos mSlot la specialDec (Γ := Γ)) ≤
+      52000000 + 100 * qR := by
+  have hbS : bits 25000 ≤ qR + 15 := bits_le_qR_add_15 (by omega)
+  have hgu := fun {Δ} i s => genUpToC_ub_le (I₀ := I₀) (sC := sC) (qC := qC) C ℓ encT idOf hsMK hsCK hj (Γ := Δ) i s
+  have hdec := fun {Δ} => decIdxBody_ub_le (I₀ := I₀) (sC := sC) (qC := qC) C ℓ encT idOf hm specialDec hDec (Γ := Δ)
+  have hmfj : maxForwardJumps = 25000 := rfl
+  rdsl_ub_step! keeping [genUpToC, decIdxBody] using [hgu, hdec]
+  simp only [hmfj]; omega
 
 lemma hybHandlePreC_cost_le {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T}
@@ -234,208 +260,27 @@ lemma hybHandlePreC_cost_le {ι : Type} {T : OracleSpec ι}
       (hybHandlePreC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps qR jPos mSlot la
         sampleIdeal specialEnc specialDec) ≤
       60000000 + 2000 * qR := by
-  have hmfj : maxForwardJumps = 25000 := rfl
-  have hb0 : bits 0 = 1 := rfl
-  have hb1 : bits 1 = 1 := rfl
-  have hb2 : bits 2 = 2 := rfl
-  have hbM := bits_le_qR_add_15 hm
-  have hbS : bits 25000 ≤ qR + 15 := bits_le_qR_add_15 (by omega)
-  have hdecB : ∀ {Δ}, compCostBoundUB hybOpCU sC qC
-      (decIdxBody (I := I₀.withSamp (HSamp' Pt ℓ))
-        (lAE C ℓ encT idOf) (lG C) 1 1 mSlot specialDec (Γ := Δ)) ≤ 1000000 + 10 * qR := by
-    intro Δ
-    dsimp only [decIdxBody, hsKeysT, isCompromisedE, isCompromisedBody, hsCorrAt, aeadDecE, callE]
-    cases specialDec with
-    | none =>
-      unfold_vars
-      dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU]
-      simp only [hb0, hb1]; omega
-    | some sD =>
-      have hs := hDec (Δ := .prod (.prod (.opt (CryptoGames.FSAEAD.Costed.bt .msg))
-        (.prod .nat (.prod (CryptoGames.FSAEAD.Costed.bt .ad)
-          (CryptoGames.FSAEAD.Costed.bt .ct)))) hsTy :: Δ)
-        (.pair (.pair (.fst (.snd (.fst .v0))) (.fst (.snd (.snd (.fst .v0)))))
-          (.snd (.snd (.snd (.fst .v0)))))
-      dsimp only [Expr.v0, exprCostBoundUB] at hs
-      unfold_vars
-      dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU]
-      simp only [hb0, hb1]
-      generalize hsdx : compCostBoundUB hybOpCU sC qC (sD _) = sdx at hs ⊢
-      omega
-  have hencB : ∀ {Δ}, compCostBoundUB hybOpCU sC qC
-      (encIdxBody (I := I₀.withSamp (HSamp' Pt ℓ))
-        (lAE C ℓ encT idOf) (lG C) 1 1 mSlot sampleIdeal specialEnc (Γ := Δ)) ≤
-      8500000 + 10 * qR := by
-    intro Δ
-    let Δ0 : List (Ty (HSig' Pt ℓ)) :=
-      .prod (.prod .nat (.prod (CryptoGames.FSAEAD.Costed.bt .ad)
-        (CryptoGames.FSAEAD.Costed.bt .msg))) hsTy :: Δ
-    have hi1 := hId (Δ := Δ0) (.pair (.fst (.fst .v0)) (.fst (.snd (.fst .v0))))
-    dsimp only [Δ0, encIdxBody, hsKeysT, isCompromisedE, isCompromisedBody, hsCorrAt,
-      aeadEncE, callE, Expr.v0, exprCostBoundUB] at hi1 ⊢
-    cases specialEnc with
-    | none =>
-      unfold_vars
-      dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU]
-      generalize hidx : compCostBoundUB hybOpCU sC qC (sampleIdeal _) = idx at hi1 ⊢
-      simp only [hb0, hb1]; omega
-    | some sE =>
-      have hs := hEnc (Δ := Δ0) (.pair (.pair (.fst (.fst .v0)) (.fst (.snd (.fst .v0))))
-        (.snd (.snd (.fst .v0))))
-      dsimp only [Δ0, Expr.v0, exprCostBoundUB] at hs
-      unfold_vars
-      dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU]
-      generalize hidx : compCostBoundUB hybOpCU sC qC (sampleIdeal _) = idx at hi1 ⊢
-      generalize hsex : compCostBoundUB hybOpCU sC qC (sE _) = sex at hs ⊢
-      simp only [hb0, hb1]; omega
-  have hrcv : ∀ {Δ}, compCostBoundUB hybOpCU sC qC
-      (receiveBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos mSlot la
-        specialDec (Γ := Δ)) ≤ 52000000 + 100 * qR := by
-    intro Δ
-    dsimp only [receiveBody, skippedContainsE, skippedRemoveE, skippedRemoveBody, withSkippedE,
-      isCompromisedE, isCompromisedBody, prependNewSkippedBody,
-      orE, hsLastSent, hsCorrAt, hsRecvIdx, hsSkipped, callE, callC]
-    generalize hgc :
-      genUpToC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos _ _ = gc
-    have hg' : compCostBoundUB hybOpCU sC qC gc ≤ 45500050 + 5 * qR := by
-      rw [← hgc]
-      refine (genUpToC_ub_le (I₀ := I₀) (sC := sC) (qC := qC) C ℓ encT idOf hsMK hsCK hj _ _).trans ?_
-      unfold_vars; dsimp only [Expr.v0, exprCostBoundUB]; omega
-    unfold_vars
-    dsimp only [Expr.v0, compCostBoundUB, exprCostBoundUB]
-    generalize hd1x : compCostBoundUB hybOpCU sC qC
-      (decIdxBody (I := I₀.withSamp (HSamp' Pt ℓ)) (lAE C ℓ encT idOf) (lG C) 1 1 mSlot specialDec
-        (Γ := stTy :: _)) = d1x
-    have hd1 : d1x ≤ 1000000 + 10 * qR := by rw [← hd1x]; exact hdecB
-    generalize hd2x : compCostBoundUB hybOpCU sC qC
-      (decIdxBody (I := I₀.withSamp (HSamp' Pt ℓ)) (lAE C ℓ encT idOf) (lG C) 1 1 mSlot specialDec
-        (Γ := _)) = d2x
-    have hd2 : d2x ≤ 1000000 + 10 * qR := by rw [← hd2x]; exact hdecB
-    simp only [hmfj, hb1, Nat.reduceAdd]
-    omega
-  have hsk : ∀ {Δ}, compCostBoundUB hybOpCU sC qC
-      (senderKeyBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 qR (Γ := Δ)) ≤
-      2000 + 150 * qR :=
-    fun {Δ} => senderKeyBody_ub_le (I₀ := I₀) C ℓ encT idOf hsCK qR (Γ := Δ)
-  have htr : ∀ {Δ}, compCostBoundUB hybOpCU sC qC
-      (transmitBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos mSlot
-        sampleIdeal specialEnc (Γ := Δ)) ≤ 54500000 + 100 * qR := by
-    intro Δ
-    dsimp only [transmitBody, mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf,
-      hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, callC]
-    generalize hgc :
-      genUpToC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos _ _ = gc
-    have hg' : compCostBoundUB hybOpCU sC qC gc ≤ 45500050 + 5 * qR := by
-      rw [← hgc]
-      refine (genUpToC_ub_le (I₀ := I₀) (sC := sC) (qC := qC) C ℓ encT idOf hsMK hsCK hj _ _).trans ?_
-      unfold_vars; dsimp only [Expr.v0, hsLastSent, exprCostBoundUB]; simp only [hb1]; omega
-    unfold_vars
-    dsimp only [Expr.v0, hsLastSent, compCostBoundUB, exprCostBoundUB]
-    generalize hex : compCostBoundUB hybOpCU sC qC (encIdxBody _ _ _ _ _ _ _) = ex
-    have he' : ex ≤ 8500000 + 10 * qR := by rw [← hex]; exact hencB
-    simp only [hb1]; omega
-  have hch : ∀ {Δ}, compCostBoundUB hybOpCU sC qC
-      (challengeBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos mSlot
-        sampleIdeal specialEnc (Γ := Δ)) ≤ 54500000 + 100 * qR := by
-    intro Δ
-    dsimp only [challengeBody, isSomeE, orE, mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded,
-      hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, callC]
-    generalize hgc :
-      genUpToC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos _ _ = gc
-    have hg' : compCostBoundUB hybOpCU sC qC gc ≤ 45500050 + 5 * qR := by
-      rw [← hgc]
-      refine (genUpToC_ub_le (I₀ := I₀) (sC := sC) (qC := qC) C ℓ encT idOf hsMK hsCK hj _ _).trans ?_
-      unfold_vars; dsimp only [Expr.v0, hsLastSent, exprCostBoundUB]; simp only [hb1]; omega
-    unfold_vars
-    dsimp only [Expr.v0, hsLastSent, compCostBoundUB, exprCostBoundUB, hybOpCU]
-    generalize hex : compCostBoundUB hybOpCU sC qC (encIdxBody _ _ _ _ _ _ _) = ex
-    have he' : ex ≤ 8500000 + 10 * qR := by rw [← hex]; exact hencB
-    simp only [hb1]; omega
-  have hcs : ∀ {Δ}, compCostBoundUB hybOpCU sC qC
-      (corruptSenderBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 qR la (Γ := Δ)) ≤
-      5000 + 200 * qR := by
-    intro Δ
-    dsimp only [corruptSenderBody, mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin,
-      hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, callC]
-    unfold_vars
-    dsimp only [compCostBoundUB, exprCostBoundUB]
-    generalize hsx : compCostBoundUB hybOpCU sC qC (senderKeyBody _ _ _ _ _) = sx
-    have hs1 : sx ≤ 2000 + 150 * qR := by rw [← hsx]; exact hsk
-    omega
-  have hdl : ∀ {Δ}, compCostBoundUB hybOpCU sC qC
-      (deliverBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps qR jPos mSlot la
-        specialDec (Γ := Δ)) ≤ 56000000 + 1000 * qR := by
-    intro Δ
-    dsimp only [deliverBody, findInTransitE, findInTransitBody, recMatchesE, challsContainsE,
-      challsContainsBody, removeFromTransitE, removeFromTransitBody, isCompromisedE,
-      isCompromisedBody, eqAdE, eqME, eqCE, orE, maxNatE, mkHS, hsB, hsLastSent, hsCorrAt,
-      hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey,
-      hsSkipped, recIdx, recAd, recMsg, recCt, callE, callC]
-    unfold_vars
-    dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU]
-    generalize hrx : compCostBoundUB hybOpCU sC qC (receiveBody _ _ _ _ _ _ _ _ _) = rx
-    have hr1 : rx ≤ 52000000 + 100 * qR := by rw [← hrx]; exact hrcv
-    simp only [hmfj, hb1, hb2, Nat.reduceAdd]; omega
-  have hij : ∀ {Δ}, compCostBoundUB hybOpCU sC qC
-      (injectBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps qR jPos mSlot la
-        specialDec (Γ := Δ)) ≤ 56000000 + 1000 * qR := by
-    intro Δ
-    dsimp only [injectBody, anyInTransitE, anyInTransitBody, recMatchesE, removeFromTransitE,
-      removeFromTransitBody, isCompromisedE, isCompromisedBody, eqAdE, eqCE, orE, maxNatE,
-      mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls,
-      hsNKeys, hsKeysT, hsCorrKey, hsSkipped, recIdx, recAd, recCt, callE, callC]
-    unfold_vars
-    dsimp only [compCostBoundUB, exprCostBoundUB, hybOpCU]
-    generalize hrx : compCostBoundUB hybOpCU sC qC (receiveBody _ _ _ _ _ _ _ _ _) = rx
-    have hr1 : rx ≤ 52000000 + 100 * qR := by rw [← hrx]; exact hrcv
-    simp only [hb1, Nat.reduceAdd]; omega
-  dsimp only [hybHandlePreC]
-  refine (caseSum_compCostBound_le _ _ _ _ _ _ (b := 59000020 + 2000 * qR)
-    (by unfold_vars; dsimp only [exprCostBoundUB]; omega) ?_ ?_).trans (by omega)
-  · refine (compCostBound_le_UB _ _ _ _).trans ?_
-    dsimp only [callC]
-    unfold_vars; dsimp only [compCostBoundUB, exprCostBoundUB]
-    generalize hx : compCostBoundUB hybOpCU sC qC (transmitBody _ _ _ _ _ _ _ _ _) = x
-    have hx' : x ≤ 54500000 + 100 * qR := by rw [← hx]; exact htr
-    omega
-  · refine (caseSum_compCostBound_le _ _ _ _ _ _ (b := 59000015 + 2000 * qR)
-      (by unfold_vars; dsimp only [exprCostBoundUB]; omega) ?_ ?_).trans (by omega)
-    · refine (compCostBound_le_UB _ _ _ _).trans ?_
-      dsimp only [callC]
-      unfold_vars; dsimp only [compCostBoundUB, exprCostBoundUB]
-      generalize hx : compCostBoundUB hybOpCU sC qC (challengeBody _ _ _ _ _ _ _ _ _) = x
-      have hx' : x ≤ 54500000 + 100 * qR := by rw [← hx]; exact hch
-      omega
-    · refine (caseSum_compCostBound_le _ _ _ _ _ _ (b := 59000010 + 2000 * qR)
-        (by unfold_vars; dsimp only [exprCostBoundUB]; omega) ?_ ?_).trans (by omega)
-      · refine (compCostBound_le_UB _ _ _ _).trans ?_
-        dsimp only [callC]
-        unfold_vars; dsimp only [compCostBoundUB, exprCostBoundUB]
-        generalize hx : compCostBoundUB hybOpCU sC qC (corruptSenderBody _ _ _ _ _ _) = x
-        have hx' : x ≤ 5000 + 200 * qR := by rw [← hx]; exact hcs
-        omega
-      · refine (caseSum_compCostBound_le _ _ _ _ _ _ (b := 59000005 + 2000 * qR)
-          (by unfold_vars; dsimp only [exprCostBoundUB]; omega) ?_ ?_).trans (by omega)
-        · refine (compCostBound_le_UB _ _ _ _).trans ?_
-          dsimp only [orE, anyUncompInTransitE, anyUncompInTransitBody, isCompromisedE,
-            isCompromisedBody, hsEnded, hsChalls, hsInTransit, hsCorrAt, recIdx, callE]
-          unfold_vars
-          dsimp only [compCostBoundUB, exprCostBoundUB]
-          simp only [hb0]; omega
-        · refine (caseSum_compCostBound_le _ _ _ _ _ _ (b := 59000000 + 2000 * qR)
-            (by unfold_vars; dsimp only [exprCostBoundUB]; omega) ?_ ?_).trans (by omega)
-          · refine (compCostBound_le_UB _ _ _ _).trans ?_
-            dsimp only [callC]
-            unfold_vars; dsimp only [compCostBoundUB, exprCostBoundUB]
-            generalize hx : compCostBoundUB hybOpCU sC qC (deliverBody _ _ _ _ _ _ _ _ _ _) = x
-            have hx' : x ≤ 56000000 + 1000 * qR := by rw [← hx]; exact hdl
-            omega
-          · refine (compCostBound_le_UB _ _ _ _).trans ?_
-            dsimp only [callC]
-            unfold_vars; dsimp only [compCostBoundUB, exprCostBoundUB]
-            generalize hx : compCostBoundUB hybOpCU sC qC (injectBody _ _ _ _ _ _ _ _ _ _) = x
-            have hx' : x ≤ 56000000 + 1000 * qR := by rw [← hx]; exact hij
-            omega
+  have hgu := fun {Δ} i s => genUpToC_ub_le (I₀ := I₀) (sC := sC) (qC := qC) C ℓ encT idOf hsMK hsCK hj (Γ := Δ) i s
+  have henc := fun {Δ} => encIdxBody_ub_le (I₀ := I₀) (sC := sC) (qC := qC) C ℓ encT idOf hm sampleIdeal specialEnc hId hEnc (Γ := Δ)
+  have hrcv := fun {Δ} => receiveBody_ub_le (I₀ := I₀) (sC := sC) (qC := qC) C ℓ encT idOf hsMK hsCK hj hm la specialDec hDec (Γ := Δ)
+  have hsk := fun {Δ} => senderKeyBody_ub_le (I₀ := I₀) (sC := sC) (qC := qC) C ℓ encT idOf hsCK qR (Γ := Δ)
+  have htr : ∀ {Δ}, compCostBound hybOpCU sC qC
+      (transmitBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos mSlot sampleIdeal specialEnc (Γ := Δ)) ≤ 54500000 + 100 * qR :=
+    fun {_} => (compCostBound_le_UB _ _ _ _).trans (by rdsl_ub! keeping [genUpToC, encIdxBody] using [hgu, henc])
+  have hch : ∀ {Δ}, compCostBound hybOpCU sC qC
+      (challengeBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos mSlot sampleIdeal specialEnc (Γ := Δ)) ≤ 54500000 + 100 * qR :=
+    fun {_} => (compCostBound_le_UB _ _ _ _).trans (by rdsl_ub! keeping [genUpToC, encIdxBody] using [hgu, henc])
+  have hcs : ∀ {Δ}, compCostBound hybOpCU sC qC
+      (corruptSenderBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 qR la (Γ := Δ)) ≤ 5000 + 200 * qR :=
+    fun {_} => (compCostBound_le_UB _ _ _ _).trans (by rdsl_ub! keeping [senderKeyBody] using [hsk])
+  have hdl : ∀ {Δ}, compCostBound hybOpCU sC qC
+      (deliverBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps qR jPos mSlot la specialDec (Γ := Δ)) ≤ 56000000 + 1000 * qR :=
+    fun {_} => (compCostBound_le_UB _ _ _ _).trans (by rdsl_ub! keeping [receiveBody] using [hrcv])
+  have hij : ∀ {Δ}, compCostBound hybOpCU sC qC
+      (injectBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps qR jPos mSlot la specialDec (Γ := Δ)) ≤ 56000000 + 1000 * qR :=
+    fun {_} => (compCostBound_le_UB _ _ _ _).trans (by rdsl_ub! keeping [receiveBody] using [hrcv])
+  rdsl_ub! keeping [transmitBody, challengeBody, corruptSenderBody, deliverBody, injectBody]
+    using [htr, hch, hcs, hdl, hij]
 
 lemma hybResumeC_cost_le {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T}
@@ -447,30 +292,11 @@ lemma hybResumeC_cost_le {ι : Type} {T : OracleSpec ι}
       (hybResumeC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps qR la) ≤
       20000 + 12000000 * qR := by
   have hmfj : maxForwardJumps = 25000 := rfl
-  have hb0 : bits 0 = 1 := rfl
-  have hb1 : bits 1 = 1 := rfl
-  have hsk : ∀ {Δ}, compCostBoundUB hybOpCU sC qC
-      (senderKeyBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 qR (Γ := Δ)) ≤
-      2000 + 150 * qR :=
-    fun {Δ} => senderKeyBody_ub_le (I₀ := I₀) C ℓ encT idOf hsCK qR (Γ := Δ)
+  have hcc := fun {Δ} f c w m => chainFromC_ub_le (I₀ := I₀) (sC := sC) (qC := qC) C ℓ encT idOf f (Γ := Δ) c w m
+  have hsk := fun {Δ} => senderKeyBody_ub_le (I₀ := I₀) (sC := sC) (qC := qC) C ℓ encT idOf hsCK qR (Γ := Δ)
   refine (compCostBound_le_UB _ _ _ _).trans ?_
-  dsimp only [hybResumeC, corruptReceiverResumeBody, corruptReceiverDBody,
-    mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf,
-    hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, callC]
-  generalize hcc :
-    chainFromC (I := I₀.withSamp (HSamp' Pt ℓ))
-      (lAE C ℓ encT idOf) (lG C) 1 1 ((maxForwardJumps + 1) * qR) _ _ _ = cc
-  have hc1' : compCostBoundUB hybOpCU sC qC cc ≤ 50 + 2500100 * qR := by
-    rw [← hcc]
-    refine (chainFromC_ub_le (I₀ := I₀) (sC := sC) (qC := qC) C ℓ encT idOf
-      ((maxForwardJumps + 1) * qR) _ _ _).trans ?_
-    unfold_vars; dsimp only [hsRecvIdx, exprCostBoundUB]; simp only [hmfj]; omega
-  unfold_vars
-  dsimp only [hsRecvIdx, compCostBoundUB, exprCostBoundUB]
-  generalize hsx : compCostBoundUB hybOpCU sC qC (senderKeyBody _ _ _ _ _) = sx
-  have hs1 : sx ≤ 2000 + 150 * qR := by rw [← hsx]; exact hsk
-  simp only [hmfj, hb0, hb1, Nat.reduceAdd]
-  omega
+  rdsl_ub_step! keeping [chainFromC, senderKeyBody] using [hcc, hsk]
+  simp only [hmfj]; omega
 
 private lemma genUpToC_size_le {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T} {Γ}
@@ -479,25 +305,10 @@ private lemma genUpToC_size_le {ι : Type} {T : OracleSpec ι}
     (genUpToC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos i s).size ≤
       i.size + s.size + 800 + 2 * bits qR := by
   have hbJ := bits_le_bits_add_16 hj
-  have hb1 : bits 1 = 1 := rfl
   have hb25000 := bits_25000_le
   have hb25001 := bits_25001_le
-  have hstep : ∀ {Δ},
-      (genStepKcBody (I₀ := I₀) (Γ := Δ) (lAE C ℓ encT idOf) (lG C) 1 1).size ≤ 300 := by
-    intro Δ
-    dsimp only [genStepKcBody, appendKcE, prgGenE]
-    unfold_vars
-    dsimp only [Comp.size, Expr.size, Ops.sum, Sum.elim, CryptoGames.PRG.Costed.prgOps]
-    simp only [hb1]
-    omega
-  have hmfj : maxForwardJumps = 25000 := rfl
-  dsimp only [genUpToC, genUpToBody, withKcE, hsNKeys, hsKeysT, callC]
-  generalize hbs : genStepKcBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 (Γ := _) = bs
-  have hstep' : bs.size ≤ 300 := by rw [← hbs]; exact hstep
-  unfold_vars
-  dsimp only [Comp.size, Expr.size]
-  simp only [hmfj, Nat.reduceAdd]
-  omega
+  rdsl_ub_step!
+  simp only [sum_elim_zero]; omega
 
 private lemma chainFromC_size_le {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T} {Γ}
@@ -505,45 +316,20 @@ private lemma chainFromC_size_le {ι : Type} {T : OracleSpec ι}
     (chainFromC (I := I₀.withSamp (HSamp' Pt ℓ))
       (lAE C ℓ encT idOf) (lG C) 1 1 fuel c w m).size ≤
       c.size + w.size + m.size + 120 + bits fuel := by
-  have hb0 : bits 0 = 1 := rfl
-  have hb1 : bits 1 = 1 := rfl
-  dsimp only [chainFromC, chainFromBody, callC, prgGenE]
-  unfold_vars
-  dsimp only [Comp.size, Expr.size, Ops.sum, Sum.elim, CryptoGames.PRG.Costed.prgOps]
-  simp only [hb0, hb1, Nat.reduceAdd]
-  omega
+  rdsl_ub_step!; simp only [sum_elim_zero]; omega
 
 private lemma senderKeyBody_size_le {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T} {Γ} (qR : ℕ) :
     (senderKeyBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 qR (Γ := Γ)).size ≤
       250 + 2 * bits qR := by
-  have hb0 : bits 0 = 1 := rfl
-  have hb1 : bits 1 = 1 := rfl
-  dsimp only [senderKeyBody, revealBody, chainFromC, chainFromBody, hsCorrAt, hsCorrKey,
-    hsLastSent, prgGenE, callC]
-  unfold_vars
-  dsimp only [Comp.size, Expr.size, Ops.sum, Sum.elim, CryptoGames.PRG.Costed.prgOps]
-  simp only [hb0, hb1, Nat.reduceAdd]
-  omega
+  rdsl_ub_step!; simp only [sum_elim_zero]; omega
 
 private lemma genUpToC_nodes_le {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T} {Γ} (jPos : ℕ)
     (i : Expr _ Γ .nat) (s : Expr _ Γ stTy) :
     (genUpToC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos i s).nodes ≤
       i.nodes + s.nodes + 800 := by
-  have hstep : ∀ {Δ},
-      (genStepKcBody (I₀ := I₀) (Γ := Δ) (lAE C ℓ encT idOf) (lG C) 1 1).nodes ≤ 300 := by
-    intro Δ
-    dsimp only [genStepKcBody, appendKcE, prgGenE]
-    unfold_vars
-    dsimp only [Comp.nodes, Expr.nodes]
-    omega
-  dsimp only [genUpToC, genUpToBody, withKcE, hsNKeys, hsKeysT, callC]
-  generalize hbs : genStepKcBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 (Γ := _) = bs
-  have hstep' : bs.nodes ≤ 300 := by rw [← hbs]; exact hstep
-  unfold_vars
-  dsimp only [Comp.nodes, Expr.nodes]
-  omega
+  rdsl_ub!
 
 private lemma chainFromC_nodes_le {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T} {Γ}
@@ -551,20 +337,13 @@ private lemma chainFromC_nodes_le {ι : Type} {T : OracleSpec ι}
     (chainFromC (I := I₀.withSamp (HSamp' Pt ℓ))
       (lAE C ℓ encT idOf) (lG C) 1 1 fuel c w m).nodes ≤
       c.nodes + w.nodes + m.nodes + 120 := by
-  dsimp only [chainFromC, chainFromBody, callC, prgGenE]
-  unfold_vars
-  dsimp only [Comp.nodes, Expr.nodes]
-  omega
+  rdsl_ub!
 
 private lemma senderKeyBody_nodes_le {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T} {Γ} (qR : ℕ) :
     (senderKeyBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 qR (Γ := Γ)).nodes ≤
       250 := by
-  dsimp only [senderKeyBody, revealBody, chainFromC, chainFromBody, hsCorrAt, hsCorrKey,
-    hsLastSent, prgGenE, callC]
-  unfold_vars
-  dsimp only [Comp.nodes, Expr.nodes]
-  omega
+  rdsl_ub!
 
 private lemma receiveBody_size_le {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T} {Γ}
@@ -575,52 +354,16 @@ private lemma receiveBody_size_le {ι : Type} {T : OracleSpec ι}
       | some f => ∀ {Δ} (x : Expr _ Δ _), (f x).size ≤ x.size + 20) :
     (receiveBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos mSlot la
       specialDec (Γ := Γ)).size ≤ 2500 + 10 * bits qR := by
-  have hmfj : maxForwardJumps = 25000 := rfl
-  have hb0 : bits 0 = 1 := rfl
-  have hb1 : bits 1 = 1 := rfl
   have hbM := bits_le_bits_add_16 hm
   have hbS := bits_25000_le
-  have hdecB : ∀ {Δ},
-      (decIdxBody (I := I₀.withSamp (HSamp' Pt ℓ))
-        (lAE C ℓ encT idOf) (lG C) 1 1 mSlot specialDec (Γ := Δ)).size ≤ 300 + 2 * bits qR := by
-    intro Δ
-    dsimp only [decIdxBody, hsKeysT, isCompromisedE, isCompromisedBody, hsCorrAt, aeadDecE, callE]
-    cases specialDec with
-    | none =>
-      unfold_vars
-      dsimp only [Comp.size, Expr.size, Ops.sum, Sum.elim, CryptoGames.OTCCA.Costed.otccaOps]
-      simp only [hb0, hb1]; omega
-    | some sD =>
-      have hs := hDec (Δ := .prod (.prod (.opt (CryptoGames.FSAEAD.Costed.bt .msg))
-        (.prod .nat (.prod (CryptoGames.FSAEAD.Costed.bt .ad)
-          (CryptoGames.FSAEAD.Costed.bt .ct)))) hsTy :: Δ)
-        (.pair (.pair (.fst (.snd (.fst .v0))) (.fst (.snd (.snd (.fst .v0)))))
-          (.snd (.snd (.snd (.fst .v0)))))
-      dsimp only [Expr.v0, Expr.size] at hs
-      unfold_vars
-      dsimp only [Comp.size, Expr.size]
-      simp only [hb0, hb1]
-      generalize hsdx : (sD _).size = sdx at hs ⊢
-      dsimp only [Ops.sum, Sum.elim, CryptoGames.OTCCA.Costed.otccaOps]; omega
-  dsimp only [receiveBody, skippedContainsE, skippedRemoveE, skippedRemoveBody, withSkippedE,
-    isCompromisedE, isCompromisedBody, prependNewSkippedBody,
-    orE, hsLastSent, hsCorrAt, hsRecvIdx, hsSkipped, callE, callC]
-  generalize hgc :
-    genUpToC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos _ _ = gc
-  have hg' : gc.size ≤ 820 + 2 * bits qR := by
-    rw [← hgc]
-    refine (genUpToC_size_le (I₀ := I₀) C ℓ encT idOf hj _ _).trans ?_
-    unfold_vars; dsimp only [Expr.v0, Expr.size]; omega
-  unfold_vars; dsimp only [Expr.v0, Comp.size, Expr.size]
-  generalize hd1x :
-    (decIdxBody (I := I₀.withSamp (HSamp' Pt ℓ)) (lAE C ℓ encT idOf) (lG C) 1 1 mSlot specialDec
-      (Γ := stTy :: _)).size = d1x
-  have hd1 : d1x ≤ 300 + 2 * bits qR := by rw [← hd1x]; exact hdecB
-  generalize hd2x :
-    (decIdxBody (I := I₀.withSamp (HSamp' Pt ℓ)) (lAE C ℓ encT idOf) (lG C) 1 1 mSlot specialDec
-      (Γ := _)).size = d2x
-  have hd2 : d2x ≤ 300 + 2 * bits qR := by rw [← hd2x]; exact hdecB
-  simp only [hmfj, hb1, Nat.reduceAdd]; omega
+  have hgu := fun {Δ} i s => genUpToC_size_le (I₀ := I₀) C ℓ encT idOf hj (Γ := Δ) i s
+  cases specialDec with
+  | none =>
+    dsimp only [receiveBody, decIdxBody]
+    rdsl_ub_step! keeping [genUpToC] using [hgu]; simp only [sum_elim_zero]; omega
+  | some sD =>
+    dsimp only [receiveBody, decIdxBody]
+    rdsl_ub_step! keeping [genUpToC] using [hgu, hDec]; simp only [sum_elim_zero]; omega
 
 private lemma hybHandlePreC_size_le {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T}
@@ -638,128 +381,20 @@ private lemma hybHandlePreC_size_le {ι : Type} {T : OracleSpec ι}
     (hybHandlePreC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps qR jPos mSlot la
       sampleIdeal specialEnc specialDec).size ≤
       14000 + 60 * bits qR := by
-  have hmfj : maxForwardJumps = 25000 := rfl
-  have hb0 : bits 0 = 1 := rfl
-  have hb1 : bits 1 = 1 := rfl
-  have hb2 : bits 2 = 2 := rfl
   have hbM := bits_le_bits_add_16 hm
   have hbS := bits_25000_le
-  have hencB : ∀ {Δ},
-      (encIdxBody (I := I₀.withSamp (HSamp' Pt ℓ))
-        (lAE C ℓ encT idOf) (lG C) 1 1 mSlot sampleIdeal specialEnc (Γ := Δ)).size ≤
-      300 + 2 * bits qR := by
-    intro Δ
-    let Δ0 : List (Ty (HSig' Pt ℓ)) :=
-      .prod (.prod .nat (.prod (CryptoGames.FSAEAD.Costed.bt .ad)
-        (CryptoGames.FSAEAD.Costed.bt .msg))) hsTy :: Δ
-    have hi1 := hId (Δ := Δ0) (.pair (.fst (.fst .v0)) (.fst (.snd (.fst .v0))))
-    dsimp only [Δ0, encIdxBody, hsKeysT, isCompromisedE, isCompromisedBody, hsCorrAt,
-      aeadEncE, callE, Expr.v0, Expr.size] at hi1 ⊢
-    cases specialEnc with
-    | none =>
-      unfold_vars
-      dsimp only [Comp.size, Expr.size]
-      generalize hidx : (sampleIdeal _).size = idx at hi1 ⊢
-      dsimp only [Ops.sum, Sum.elim, CryptoGames.OTCCA.Costed.otccaOps]
-      simp only [hb0, hb1]; omega
-    | some sE =>
-      have hs := hEnc (Δ := Δ0) (.pair (.pair (.fst (.fst .v0)) (.fst (.snd (.fst .v0))))
-        (.snd (.snd (.fst .v0))))
-      dsimp only [Δ0, Expr.v0, Expr.size] at hs
-      unfold_vars
-      dsimp only [Comp.size, Expr.size]
-      generalize hidx : (sampleIdeal _).size = idx at hi1 ⊢
-      generalize hsex : (sE _).size = sex at hs ⊢
-      dsimp only [Ops.sum, Sum.elim, CryptoGames.OTCCA.Costed.otccaOps]
-      simp only [hb0, hb1]; omega
-  have hrcv : ∀ {Δ}, _ ≤ 2500 + 10 * bits qR :=
-    fun {Δ} => receiveBody_size_le (I₀ := I₀) C ℓ encT idOf hj hm la specialDec hDec (Γ := Δ)
-  have hsk : ∀ {Δ}, _ ≤ 250 + 2 * bits qR :=
-    fun {Δ} => senderKeyBody_size_le (I₀ := I₀) C ℓ encT idOf qR (Γ := Δ)
-  have htr : ∀ {Δ},
-      (transmitBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos mSlot
-        sampleIdeal specialEnc (Γ := Δ)).size ≤ 1600 + 5 * bits qR := by
-    intro Δ; dsimp only [transmitBody, mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin,
-      hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, callC]
-    generalize hgc : genUpToC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos _ _ = gc
-    have hg' : gc.size ≤ 820 + 2 * bits qR := by
-      rw [← hgc]; refine (genUpToC_size_le (I₀ := I₀) C ℓ encT idOf hj _ _).trans ?_
-      unfold_vars; dsimp only [Expr.v0, hsLastSent, Expr.size]; simp only [hb1]; omega
-    unfold_vars; dsimp only [Expr.v0, hsLastSent, Comp.size, Expr.size]
-    generalize hex :
-      (encIdxBody (I := I₀.withSamp (HSamp' Pt ℓ)) (lAE C ℓ encT idOf) (lG C) 1 1 mSlot sampleIdeal
-        specialEnc (Γ := _)).size = ex
-    have he' : ex ≤ 300 + 2 * bits qR := by rw [← hex]; exact hencB
-    simp only [hb1]; omega
-  have hch : ∀ {Δ},
-      (challengeBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos mSlot
-        sampleIdeal specialEnc (Γ := Δ)).size ≤ 1600 + 5 * bits qR := by
-    intro Δ; dsimp only [challengeBody, isSomeE, orE, mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx,
-      hsEnded, hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, callC]
-    generalize hgc : genUpToC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos _ _ = gc
-    have hg' : gc.size ≤ 820 + 2 * bits qR := by
-      rw [← hgc]; refine (genUpToC_size_le (I₀ := I₀) C ℓ encT idOf hj _ _).trans ?_
-      unfold_vars; dsimp only [Expr.v0, hsLastSent, Expr.size]; simp only [hb1]; omega
-    unfold_vars
-    dsimp only [Expr.v0, hsLastSent, Comp.size, Expr.size]
-    generalize hex :
-      (encIdxBody (I := I₀.withSamp (HSamp' Pt ℓ)) (lAE C ℓ encT idOf) (lG C) 1 1 mSlot sampleIdeal
-        specialEnc (Γ := _)).size = ex
-    have he' : ex ≤ 300 + 2 * bits qR := by rw [← hex]; exact hencB
-    simp only [hb1]; omega
-  have hcs : ∀ {Δ},
-      (corruptSenderBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 qR la (Γ := Δ)).size ≤
-      700 + 3 * bits qR := by
-    intro Δ; dsimp only [corruptSenderBody, mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded,
-      hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, callC]
-    unfold_vars; dsimp only [Comp.size, Expr.size]
-    generalize hsx :
-      (senderKeyBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 qR (Γ := _)).size = sx
-    have hs1 : sx ≤ 250 + 2 * bits qR := by rw [← hsx]; exact hsk
-    omega
-  have hdl : ∀ {Δ},
-      (deliverBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps qR jPos mSlot la
-        specialDec (Γ := Δ)).size ≤ 3800 + 16 * bits qR := by
-    intro Δ; dsimp only [deliverBody, findInTransitE, findInTransitBody, recMatchesE, challsContainsE,
-      challsContainsBody, removeFromTransitE, removeFromTransitBody, isCompromisedE,
-      isCompromisedBody, eqAdE, eqME, eqCE, orE, maxNatE, mkHS, hsB, hsLastSent, hsCorrAt,
-      hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey,
-      hsSkipped, recIdx, recAd, recMsg, recCt, callE, callC]
-    unfold_vars
-    dsimp only [Comp.size, Expr.size]
-    generalize hrx :
-      (receiveBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _ _ _ _).size = rx
-    have hr1 : rx ≤ 2500 + 10 * bits qR := by rw [← hrx]; exact hrcv
-    dsimp only [Ops.sum, Sum.elim, CryptoGames.OTCCA.Costed.otccaOps]
-    simp only [hmfj, hb1, hb2, Nat.reduceAdd]; omega
-  have hij : ∀ {Δ},
-      (injectBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps qR jPos mSlot la
-        specialDec (Γ := Δ)).size ≤ 3800 + 16 * bits qR := by
-    intro Δ; dsimp only [injectBody, anyInTransitE, anyInTransitBody, recMatchesE, removeFromTransitE,
-      removeFromTransitBody, isCompromisedE, isCompromisedBody, eqAdE, eqCE, orE, maxNatE,
-      mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls,
-      hsNKeys, hsKeysT, hsCorrKey, hsSkipped, recIdx, recAd, recCt, callE, callC]
-    unfold_vars
-    dsimp only [Comp.size, Expr.size]
-    generalize hrx :
-      (receiveBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _ _ _ _).size = rx
-    have hr1 : rx ≤ 2500 + 10 * bits qR := by rw [← hrx]; exact hrcv
-    dsimp only [Ops.sum, Sum.elim, CryptoGames.OTCCA.Costed.otccaOps]
-    simp only [hb1, Nat.reduceAdd]; omega
-  dsimp only [hybHandlePreC, orE, anyUncompInTransitE, anyUncompInTransitBody, isCompromisedE,
-    isCompromisedBody, hsEnded, hsChalls, hsInTransit, hsCorrAt, recIdx, callE, callC]
-  unfold_vars; dsimp only [Comp.size, Expr.size]
-  generalize hx1 : (transmitBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _ _ _ _).size = x1
-  generalize hx2 : (challengeBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _ _ _ _).size = x2
-  generalize hx3 : (corruptSenderBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _).size = x3
-  generalize hx5 : (deliverBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _ _ _ _ _).size = x5
-  generalize hx6 : (injectBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _ _ _ _ _).size = x6
-  have h1 : x1 ≤ 1600 + 5 * bits qR := by rw [← hx1]; exact htr
-  have h2 : x2 ≤ 1600 + 5 * bits qR := by rw [← hx2]; exact hch
-  have h3 : x3 ≤ 700 + 3 * bits qR := by rw [← hx3]; exact hcs
-  have h5 : x5 ≤ 3800 + 16 * bits qR := by rw [← hx5]; exact hdl
-  have h6 : x6 ≤ 3800 + 16 * bits qR := by rw [← hx6]; exact hij
-  simp only [hb0]; omega
+  have hgu := fun {Δ} i s => genUpToC_size_le (I₀ := I₀) C ℓ encT idOf hj (Γ := Δ) i s
+  have hrcv := fun {Δ} => receiveBody_size_le (I₀ := I₀) C ℓ encT idOf hj hm la specialDec hDec (Γ := Δ)
+  have hsk := fun {Δ} => senderKeyBody_size_le (I₀ := I₀) C ℓ encT idOf qR (Γ := Δ)
+  cases specialEnc with
+  | none =>
+    dsimp only [hybHandlePreC, transmitBody, challengeBody, encIdxBody]
+    rdsl_ub_step! keeping [genUpToC, receiveBody, senderKeyBody] using [hgu, hrcv, hsk, hId]
+    simp only [sum_elim_zero]; omega
+  | some sE =>
+    dsimp only [hybHandlePreC, transmitBody, challengeBody, encIdxBody]
+    rdsl_ub_step! keeping [genUpToC, receiveBody, senderKeyBody] using [hgu, hrcv, hsk, hId, hEnc]
+    simp only [sum_elim_zero]; omega
 
 private lemma hybResumeC_size_le {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T}
@@ -767,28 +402,13 @@ private lemma hybResumeC_size_le {ι : Type} {T : OracleSpec ι}
     (hybResumeC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps qR la).size ≤
       1500 + 10 * bits qR := by
   have hmfj : maxForwardJumps = 25000 := rfl
-  have hb0 : bits 0 = 1 := rfl
-  have hb1 : bits 1 = 1 := rfl
   have hbMul : bits (25001 * qR) ≤ bits qR + 16 := by
     have := Computational.Proofs.ReductionDsl.SizeBudgetBridge.bits_mul_le 25001 qR
     have := bits_25001_le; omega
-  have hsk : ∀ {Δ}, _ ≤ 250 + 2 * bits qR :=
-    fun {Δ} => senderKeyBody_size_le (I₀ := I₀) C ℓ encT idOf qR (Γ := Δ)
-  dsimp only [hybResumeC, corruptReceiverResumeBody, corruptReceiverDBody,
-    mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf,
-    hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, callC]
-  generalize hcc : chainFromC (I := I₀.withSamp (HSamp' Pt ℓ))
-    (lAE C ℓ encT idOf) (lG C) 1 1 ((maxForwardJumps + 1) * qR) _ _ _ = cc
-  have hc1' : cc.size ≤ 170 + 2 * bits qR := by
-    rw [← hcc]
-    refine (chainFromC_size_le (I₀ := I₀) C ℓ encT idOf
-      ((maxForwardJumps + 1) * qR) _ _ _).trans ?_
-    unfold_vars; dsimp only [hsRecvIdx, Expr.size]; simp only [hmfj, Nat.reduceAdd]; omega
-  unfold_vars; dsimp only [hsRecvIdx, Comp.size, Expr.size]
-  generalize hsx :
-    (senderKeyBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 qR (Γ := _)).size = sx
-  have hs1 : sx ≤ 250 + 2 * bits qR := by rw [← hsx]; exact hsk
-  simp only [hmfj, hb0, hb1, Nat.reduceAdd]; omega
+  have hcc := fun {Δ} f c w m => chainFromC_size_le (I₀ := I₀) C ℓ encT idOf f (Γ := Δ) c w m
+  have hsk := fun {Δ} => senderKeyBody_size_le (I₀ := I₀) C ℓ encT idOf qR (Γ := Δ)
+  rdsl_ub_step! keeping [chainFromC, senderKeyBody] using [hcc, hsk]
+  simp only [hmfj, Nat.reduceAdd]; omega
 
 private lemma receiveBody_nodes_le {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T} {Γ}
@@ -799,41 +419,10 @@ private lemma receiveBody_nodes_le {ι : Type} {T : OracleSpec ι}
       | some f => ∀ {Δ} (x : Expr _ Δ _), (f x).nodes ≤ x.nodes + 20) :
     (receiveBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos mSlot la
       specialDec (Γ := Γ)).nodes ≤ 2500 := by
-  have hdecB : ∀ {Δ},
-      (decIdxBody (I := I₀.withSamp (HSamp' Pt ℓ))
-        (lAE C ℓ encT idOf) (lG C) 1 1 mSlot specialDec (Γ := Δ)).nodes ≤ 300 := by
-    intro Δ
-    dsimp only [decIdxBody, hsKeysT, isCompromisedE, isCompromisedBody, hsCorrAt, aeadDecE, callE]
-    cases specialDec with
-    | none => unfold_vars; dsimp only [Comp.nodes, Expr.nodes]; omega
-    | some sD =>
-      have hs := hDec (Δ := .prod (.prod (.opt (CryptoGames.FSAEAD.Costed.bt .msg))
-        (.prod .nat (.prod (CryptoGames.FSAEAD.Costed.bt .ad)
-          (CryptoGames.FSAEAD.Costed.bt .ct)))) hsTy :: Δ)
-        (.pair (.pair (.fst (.snd (.fst .v0))) (.fst (.snd (.snd (.fst .v0)))))
-          (.snd (.snd (.snd (.fst .v0)))))
-      dsimp only [Expr.v0, Expr.nodes] at hs
-      unfold_vars; dsimp only [Comp.nodes, Expr.nodes]
-      generalize hsdx : (sD _).nodes = sdx at hs ⊢; omega
-  dsimp only [receiveBody, skippedContainsE, skippedRemoveE, skippedRemoveBody, withSkippedE,
-    isCompromisedE, isCompromisedBody, prependNewSkippedBody,
-    orE, hsLastSent, hsCorrAt, hsRecvIdx, hsSkipped, callE, callC]
-  generalize hgc :
-    genUpToC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos _ _ = gc
-  have hg' : gc.nodes ≤ 820 := by
-    rw [← hgc]
-    refine (genUpToC_nodes_le (I₀ := I₀) C ℓ encT idOf jPos _ _).trans ?_
-    unfold_vars; dsimp only [Expr.v0, Expr.nodes]; omega
-  unfold_vars; dsimp only [Expr.v0, Comp.nodes, Expr.nodes]
-  generalize hd1x :
-    (decIdxBody (I := I₀.withSamp (HSamp' Pt ℓ)) (lAE C ℓ encT idOf) (lG C) 1 1 mSlot specialDec
-      (Γ := stTy :: _)).nodes = d1x
-  have hd1 : d1x ≤ 300 := by rw [← hd1x]; exact hdecB
-  generalize hd2x :
-    (decIdxBody (I := I₀.withSamp (HSamp' Pt ℓ)) (lAE C ℓ encT idOf) (lG C) 1 1 mSlot specialDec
-      (Γ := _)).nodes = d2x
-  have hd2 : d2x ≤ 300 := by rw [← hd2x]; exact hdecB
-  omega
+  have hgu := fun {Δ} i s => genUpToC_nodes_le (I₀ := I₀) C ℓ encT idOf jPos (Γ := Δ) i s
+  cases specialDec with
+  | none => dsimp only [receiveBody, decIdxBody]; rdsl_ub! keeping [genUpToC] using [hgu]
+  | some sD => dsimp only [receiveBody, decIdxBody]; rdsl_ub! keeping [genUpToC] using [hgu, hDec]
 
 private lemma hybHandlePreC_nodes_le {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T}
@@ -850,162 +439,42 @@ private lemma hybHandlePreC_nodes_le {ι : Type} {T : OracleSpec ι}
       | some f => ∀ {Δ} (x : Expr _ Δ _), (f x).nodes ≤ x.nodes + 20) :
     (hybHandlePreC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps qR jPos mSlot la
       sampleIdeal specialEnc specialDec).nodes ≤ 14000 := by
-  have hencB : ∀ {Δ},
-      (encIdxBody (I := I₀.withSamp (HSamp' Pt ℓ))
-        (lAE C ℓ encT idOf) (lG C) 1 1 mSlot sampleIdeal specialEnc (Γ := Δ)).nodes ≤ 300 := by
-    intro Δ
-    let Δ0 : List (Ty (HSig' Pt ℓ)) :=
-      .prod (.prod .nat (.prod (CryptoGames.FSAEAD.Costed.bt .ad)
-        (CryptoGames.FSAEAD.Costed.bt .msg))) hsTy :: Δ
-    have hi1 := hId (Δ := Δ0) (.pair (.fst (.fst .v0)) (.fst (.snd (.fst .v0))))
-    dsimp only [Δ0, encIdxBody, hsKeysT, isCompromisedE, isCompromisedBody, hsCorrAt,
-      aeadEncE, callE, Expr.v0, Expr.nodes] at hi1 ⊢
-    cases specialEnc with
-    | none =>
-      unfold_vars; dsimp only [Comp.nodes, Expr.nodes]
-      generalize hidx : (sampleIdeal _).nodes = idx at hi1 ⊢; omega
-    | some sE =>
-      have hs := hEnc (Δ := Δ0) (.pair (.pair (.fst (.fst .v0)) (.fst (.snd (.fst .v0))))
-        (.snd (.snd (.fst .v0))))
-      dsimp only [Δ0, Expr.v0, Expr.nodes] at hs
-      unfold_vars; dsimp only [Comp.nodes, Expr.nodes]
-      generalize hidx : (sampleIdeal _).nodes = idx at hi1 ⊢
-      generalize hsex : (sE _).nodes = sex at hs ⊢; omega
-  have hrcv : ∀ {Δ}, _ ≤ 2500 :=
-    fun {Δ} => receiveBody_nodes_le (I₀ := I₀) C ℓ encT idOf jPos mSlot la specialDec hDec (Γ := Δ)
-  have hsk : ∀ {Δ}, _ ≤ 250 :=
-    fun {Δ} => senderKeyBody_nodes_le (I₀ := I₀) C ℓ encT idOf qR (Γ := Δ)
-  have htr : ∀ {Δ},
-      (transmitBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos mSlot
-        sampleIdeal specialEnc (Γ := Δ)).nodes ≤ 1600 := by
-    intro Δ; dsimp only [transmitBody, mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin,
-      hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, callC]
-    generalize hgc : genUpToC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos _ _ = gc
-    have hg' : gc.nodes ≤ 820 := by
-      rw [← hgc]; refine (genUpToC_nodes_le (I₀ := I₀) C ℓ encT idOf jPos _ _).trans ?_
-      unfold_vars; dsimp only [Expr.v0, hsLastSent, Expr.nodes]; omega
-    unfold_vars; dsimp only [Expr.v0, hsLastSent, Comp.nodes, Expr.nodes]
-    generalize hex :
-      (encIdxBody (I := I₀.withSamp (HSamp' Pt ℓ)) (lAE C ℓ encT idOf) (lG C) 1 1 mSlot sampleIdeal
-        specialEnc (Γ := _)).nodes = ex
-    have he' : ex ≤ 300 := by rw [← hex]; exact hencB
-    omega
-  have hch : ∀ {Δ},
-      (challengeBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos mSlot
-        sampleIdeal specialEnc (Γ := Δ)).nodes ≤ 1600 := by
-    intro Δ; dsimp only [challengeBody, isSomeE, orE, mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx,
-      hsEnded, hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, callC]
-    generalize hgc : genUpToC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos _ _ = gc
-    have hg' : gc.nodes ≤ 820 := by
-      rw [← hgc]; refine (genUpToC_nodes_le (I₀ := I₀) C ℓ encT idOf jPos _ _).trans ?_
-      unfold_vars; dsimp only [Expr.v0, hsLastSent, Expr.nodes]; omega
-    unfold_vars; dsimp only [Expr.v0, hsLastSent, Comp.nodes, Expr.nodes]
-    generalize hex :
-      (encIdxBody (I := I₀.withSamp (HSamp' Pt ℓ)) (lAE C ℓ encT idOf) (lG C) 1 1 mSlot sampleIdeal
-        specialEnc (Γ := _)).nodes = ex
-    have he' : ex ≤ 300 := by rw [← hex]; exact hencB
-    omega
-  have hcs : ∀ {Δ},
-      (corruptSenderBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 qR la (Γ := Δ)).nodes ≤
-      700 := by
-    intro Δ; dsimp only [corruptSenderBody, mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded,
-      hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, callC]
-    unfold_vars; dsimp only [Comp.nodes, Expr.nodes]
-    generalize hsx :
-      (senderKeyBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 qR (Γ := _)).nodes = sx
-    have hs1 : sx ≤ 250 := by rw [← hsx]; exact hsk
-    omega
-  have hdl : ∀ {Δ},
-      (deliverBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps qR jPos mSlot la
-        specialDec (Γ := Δ)).nodes ≤ 3800 := by
-    intro Δ; dsimp only [deliverBody, findInTransitE, findInTransitBody, recMatchesE, challsContainsE,
-      challsContainsBody, removeFromTransitE, removeFromTransitBody, isCompromisedE,
-      isCompromisedBody, eqAdE, eqME, eqCE, orE, maxNatE, mkHS, hsB, hsLastSent, hsCorrAt,
-      hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey,
-      hsSkipped, recIdx, recAd, recMsg, recCt, callE, callC]
-    unfold_vars; dsimp only [Comp.nodes, Expr.nodes]
-    generalize hrx :
-      (receiveBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _ _ _ _).nodes = rx
-    have hr1 : rx ≤ 2500 := by rw [← hrx]; exact hrcv
-    omega
-  have hij : ∀ {Δ},
-      (injectBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps qR jPos mSlot la
-        specialDec (Γ := Δ)).nodes ≤ 3800 := by
-    intro Δ; dsimp only [injectBody, anyInTransitE, anyInTransitBody, recMatchesE, removeFromTransitE,
-      removeFromTransitBody, isCompromisedE, isCompromisedBody, eqAdE, eqCE, orE, maxNatE,
-      mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf, hsInTransit, hsChalls,
-      hsNKeys, hsKeysT, hsCorrKey, hsSkipped, recIdx, recAd, recCt, callE, callC]
-    unfold_vars; dsimp only [Comp.nodes, Expr.nodes]
-    generalize hrx :
-      (receiveBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _ _ _ _).nodes = rx
-    have hr1 : rx ≤ 2500 := by rw [← hrx]; exact hrcv
-    omega
-  dsimp only [hybHandlePreC, orE, anyUncompInTransitE, anyUncompInTransitBody, isCompromisedE,
-    isCompromisedBody, hsEnded, hsChalls, hsInTransit, hsCorrAt, recIdx, callE, callC]
-  unfold_vars; dsimp only [Comp.nodes, Expr.nodes]
-  generalize hx1 : (transmitBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _ _ _ _).nodes = x1
-  generalize hx2 : (challengeBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _ _ _ _).nodes = x2
-  generalize hx3 : (corruptSenderBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _).nodes = x3
-  generalize hx5 : (deliverBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _ _ _ _ _).nodes = x5
-  generalize hx6 : (injectBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _ _ _ _ _).nodes = x6
-  have h1 : x1 ≤ 1600 := by rw [← hx1]; exact htr
-  have h2 : x2 ≤ 1600 := by rw [← hx2]; exact hch
-  have h3 : x3 ≤ 700 := by rw [← hx3]; exact hcs
-  have h5 : x5 ≤ 3800 := by rw [← hx5]; exact hdl
-  have h6 : x6 ≤ 3800 := by rw [← hx6]; exact hij
-  omega
+  have hgu := fun {Δ} i s => genUpToC_nodes_le (I₀ := I₀) C ℓ encT idOf jPos (Γ := Δ) i s
+  have hrcv := fun {Δ} => receiveBody_nodes_le (I₀ := I₀) C ℓ encT idOf jPos mSlot la specialDec hDec (Γ := Δ)
+  have hsk := fun {Δ} => senderKeyBody_nodes_le (I₀ := I₀) C ℓ encT idOf qR (Γ := Δ)
+  cases specialEnc with
+  | none =>
+    dsimp only [hybHandlePreC, transmitBody, challengeBody, encIdxBody]
+    rdsl_ub! keeping [genUpToC, receiveBody, senderKeyBody] using [hgu, hrcv, hsk, hId]
+  | some sE =>
+    dsimp only [hybHandlePreC, transmitBody, challengeBody, encIdxBody]
+    rdsl_ub! keeping [genUpToC, receiveBody, senderKeyBody] using [hgu, hrcv, hsk, hId, hEnc]
 
 private lemma hybResumeC_nodes_le {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T}
     (qR : ℕ) (la : Bool) :
     (hybResumeC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps qR la).nodes ≤ 1500 := by
-  have hsk : ∀ {Δ}, _ ≤ 250 :=
-    fun {Δ} => senderKeyBody_nodes_le (I₀ := I₀) C ℓ encT idOf qR (Γ := Δ)
-  dsimp only [hybResumeC, corruptReceiverResumeBody, corruptReceiverDBody,
-    mkHS, hsB, hsLastSent, hsCorrAt, hsRecvIdx, hsEnded, hsWin, hsLf,
-    hsInTransit, hsChalls, hsNKeys, hsKeysT, hsCorrKey, hsSkipped, callC]
-  generalize hcc : chainFromC (I := I₀.withSamp (HSamp' Pt ℓ))
-    (lAE C ℓ encT idOf) (lG C) 1 1 ((maxForwardJumps + 1) * qR) _ _ _ = cc
-  have hc1' : cc.nodes ≤ 150 := by
-    rw [← hcc]
-    refine (chainFromC_nodes_le (I₀ := I₀) C ℓ encT idOf
-      ((maxForwardJumps + 1) * qR) _ _ _).trans ?_
-    unfold_vars; dsimp only [hsRecvIdx, Expr.nodes]; omega
-  unfold_vars; dsimp only [hsRecvIdx, Comp.nodes, Expr.nodes]
-  generalize hsx :
-    (senderKeyBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 qR (Γ := _)).nodes = sx
-  have hs1 : sx ≤ 250 := by rw [← hsx]; exact hsk
-  omega
+  have hcc := fun {Δ} f c w m => chainFromC_nodes_le (I₀ := I₀) C ℓ encT idOf f (Γ := Δ) c w m
+  have hsk := fun {Δ} => senderKeyBody_nodes_le (I₀ := I₀) C ℓ encT idOf qR (Γ := Δ)
+  rdsl_ub! keeping [chainFromC, senderKeyBody] using [hcc, hsk]
 
 private lemma genUpToC_queries {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T} {Γ} (w : (I₀.withSamp (HSamp' Pt ℓ)).Tag → ℕ) (jPos : ℕ)
     (i : Expr _ Γ .nat) (s : Expr _ Γ stTy) :
     (genUpToC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos i s).queries
       w (fun _ => 0) = 0 := by
-  have hstep : ∀ {Δ},
-      (genStepKcBody (I₀ := I₀) (Γ := Δ) (lAE C ℓ encT idOf) (lG C) 1 1).queries
-        w (fun _ => 0) = 0 := by
-    intro Δ; dsimp only [genStepKcBody, Comp.queries]; omega
-  dsimp only [genUpToC, genUpToBody, callC, Comp.queries]
-  generalize hbs : (genStepKcBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 (Γ := _)).queries
-    w (fun _ => 0) = bs
-  have hstep' : bs = 0 := by rw [← hbs]; exact hstep
-  rw [hstep']; rfl
+  simp [genUpToC, genUpToBody, genStepKcBody, callC, Comp.queries]
 
 private lemma chainFromC_queries {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T} {Γ} (w : (I₀.withSamp (HSamp' Pt ℓ)).Tag → ℕ)
     (fuel : ℕ) (c : Expr _ Γ .nat) (wk : Expr _ Γ _) (m : Expr _ Γ .nat) :
     (chainFromC (I := I₀.withSamp (HSamp' Pt ℓ))
-      (lAE C ℓ encT idOf) (lG C) 1 1 fuel c wk m).queries w (fun _ => 0) = 0 := by
-  dsimp only [chainFromC, chainFromBody, callC, Comp.queries]
-  rfl
+      (lAE C ℓ encT idOf) (lG C) 1 1 fuel c wk m).queries w (fun _ => 0) = 0 := rfl
 
 private lemma senderKeyBody_queries {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T} {Γ} (w : (I₀.withSamp (HSamp' Pt ℓ)).Tag → ℕ) (qR : ℕ) :
     (senderKeyBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 qR (Γ := Γ)).queries
-      w (fun _ => 0) = 0 := by
-  dsimp only [senderKeyBody, revealBody, chainFromC, chainFromBody, callC, Comp.queries]
-  rfl
+      w (fun _ => 0) = 0 := rfl
 
 private lemma receiveBody_queries_le {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T} {Γ} (w : (I₀.withSamp (HSamp' Pt ℓ)).Tag → ℕ)
@@ -1016,33 +485,13 @@ private lemma receiveBody_queries_le {ι : Type} {T : OracleSpec ι}
       | some f => ∀ {Δ} (x : Expr _ Δ _), (f x).queries w (fun _ => 0) ≤ 1) :
     (receiveBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos mSlot la
       specialDec (Γ := Γ)).queries w (fun _ => 0) ≤ 1 := by
-  have hdecB : ∀ {Δ},
-      (decIdxBody (I := I₀.withSamp (HSamp' Pt ℓ))
-        (lAE C ℓ encT idOf) (lG C) 1 1 mSlot specialDec (Γ := Δ)).queries w (fun _ => 0) ≤ 1 := by
-    intro Δ; dsimp only [decIdxBody]
-    cases specialDec with
-    | none => dsimp only [Comp.queries]; omega
-    | some sD =>
-      have hs := hDec (Δ := .prod (.prod (.opt (CryptoGames.FSAEAD.Costed.bt .msg))
-        (.prod .nat (.prod (CryptoGames.FSAEAD.Costed.bt .ad)
-          (CryptoGames.FSAEAD.Costed.bt .ct)))) hsTy :: Δ)
-        (.pair (.pair (.fst (.snd (.fst .v0))) (.fst (.snd (.snd (.fst .v0)))))
-          (.snd (.snd (.snd (.fst .v0)))))
-      dsimp only [Comp.queries]
-      generalize hsdx : (sD _).queries w (fun _ => 0) = sdx at hs ⊢; omega
-  dsimp only [receiveBody, prependNewSkippedBody, callC, Comp.queries]
-  generalize hgc : (genUpToC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos _ _).queries
-    w (fun _ => 0) = gc
-  have hg' : gc = 0 := by rw [← hgc]; exact genUpToC_queries C ℓ encT idOf w jPos _ _
-  generalize hd1x :
-    (decIdxBody (I := I₀.withSamp (HSamp' Pt ℓ)) (lAE C ℓ encT idOf) (lG C) 1 1 mSlot specialDec
-      (Γ := stTy :: _)).queries w (fun _ => 0) = d1x
-  have hd1 : d1x ≤ 1 := by rw [← hd1x]; exact hdecB
-  generalize hd2x :
-    (decIdxBody (I := I₀.withSamp (HSamp' Pt ℓ)) (lAE C ℓ encT idOf) (lG C) 1 1 mSlot specialDec
-      (Γ := _)).queries w (fun _ => 0) = d2x
-  have hd2 : d2x ≤ 1 := by rw [← hd2x]; exact hdecB
-  simp only [Nat.mul_zero]; omega
+  have hg := fun {Δ} i s => genUpToC_queries (I₀ := I₀) C ℓ encT idOf w jPos (Γ := Δ) i s
+  cases specialDec with
+  | none => simp [receiveBody, decIdxBody, prependNewSkippedBody, callC, Comp.queries, hg]
+  | some sD =>
+    simp only [receiveBody, decIdxBody, prependNewSkippedBody, callC, Comp.queries, hg,
+      Nat.mul_zero, Nat.add_zero, Nat.zero_add, Nat.zero_max, Nat.max_zero, max_le_iff]
+    exact ⟨hDec _, hDec _⟩
 
 private lemma hybHandlePreC_queries_le {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T} (w : (I₀.withSamp (HSamp' Pt ℓ)).Tag → ℕ)
@@ -1059,109 +508,28 @@ private lemma hybHandlePreC_queries_le {ι : Type} {T : OracleSpec ι}
       | some f => ∀ {Δ} (x : Expr _ Δ _), (f x).queries w (fun _ => 0) ≤ 1) :
     (hybHandlePreC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps qR jPos mSlot la
       sampleIdeal specialEnc specialDec).queries w (fun _ => 0) ≤ 1 := by
-  have hencB : ∀ {Δ},
-      (encIdxBody (I := I₀.withSamp (HSamp' Pt ℓ))
-        (lAE C ℓ encT idOf) (lG C) 1 1 mSlot sampleIdeal specialEnc (Γ := Δ)).queries
-        w (fun _ => 0) ≤ 1 := by
-    intro Δ
-    let Δ0 : List (Ty (HSig' Pt ℓ)) :=
-      .prod (.prod .nat (.prod (CryptoGames.FSAEAD.Costed.bt .ad)
-        (CryptoGames.FSAEAD.Costed.bt .msg))) hsTy :: Δ
-    have hi1 := hId (Δ := Δ0) (.pair (.fst (.fst .v0)) (.fst (.snd (.fst .v0))))
-    dsimp only [Δ0, encIdxBody] at hi1 ⊢
-    cases specialEnc with
-    | none =>
-      dsimp only [Comp.queries]
-      generalize hidx : (sampleIdeal _).queries w (fun _ => 0) = idx at hi1 ⊢; omega
-    | some sE =>
-      have hs := hEnc (Δ := Δ0) (.pair (.pair (.fst (.fst .v0)) (.fst (.snd (.fst .v0))))
-        (.snd (.snd (.fst .v0))))
-      dsimp only [Δ0, Comp.queries] at hs ⊢
-      generalize hidx : (sampleIdeal _).queries w (fun _ => 0) = idx at hi1 ⊢
-      generalize hsex : (sE _).queries w (fun _ => 0) = sex at hs ⊢; omega
-  have hrcv : ∀ {Δ}, _ ≤ 1 :=
-    fun {Δ} => receiveBody_queries_le (I₀ := I₀) C ℓ encT idOf w jPos mSlot la specialDec hDec (Γ := Δ)
-  have hsk : ∀ {Δ}, _ = 0 :=
-    fun {Δ} => senderKeyBody_queries (I₀ := I₀) C ℓ encT idOf w qR (Γ := Δ)
-  have htr : ∀ {Δ},
-      (transmitBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos mSlot
-        sampleIdeal specialEnc (Γ := Δ)).queries w (fun _ => 0) ≤ 1 := by
-    intro Δ; dsimp only [transmitBody, callC, Comp.queries]
-    generalize hgc : (genUpToC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos _ _).queries
-      w (fun _ => 0) = gc
-    have hg' : gc = 0 := by rw [← hgc]; exact genUpToC_queries C ℓ encT idOf w jPos _ _
-    generalize hex :
-      (encIdxBody (I := I₀.withSamp (HSamp' Pt ℓ)) (lAE C ℓ encT idOf) (lG C) 1 1 mSlot sampleIdeal
-        specialEnc (Γ := _)).queries w (fun _ => 0) = ex
-    have he' : ex ≤ 1 := by rw [← hex]; exact hencB
-    omega
-  have hch : ∀ {Δ},
-      (challengeBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos mSlot
-        sampleIdeal specialEnc (Γ := Δ)).queries w (fun _ => 0) ≤ 1 := by
-    intro Δ; dsimp only [challengeBody, callC, Comp.queries]
-    generalize hgc : (genUpToC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps jPos _ _).queries
-      w (fun _ => 0) = gc
-    have hg' : gc = 0 := by rw [← hgc]; exact genUpToC_queries C ℓ encT idOf w jPos _ _
-    generalize hex :
-      (encIdxBody (I := I₀.withSamp (HSamp' Pt ℓ)) (lAE C ℓ encT idOf) (lG C) 1 1 mSlot sampleIdeal
-        specialEnc (Γ := _)).queries w (fun _ => 0) = ex
-    have he' : ex ≤ 1 := by rw [← hex]; exact hencB
-    omega
-  have hcs : ∀ {Δ},
-      (corruptSenderBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 qR la (Γ := Δ)).queries
-        w (fun _ => 0) = 0 := by
-    intro Δ; dsimp only [corruptSenderBody, callC, Comp.queries]
-    generalize hsx :
-      (senderKeyBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 qR (Γ := _)).queries
-        w (fun _ => 0) = sx
-    have hs1 : sx = 0 := by rw [← hsx]; exact hsk
-    omega
-  have hdl : ∀ {Δ},
-      (deliverBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps qR jPos mSlot la
-        specialDec (Γ := Δ)).queries w (fun _ => 0) ≤ 1 := by
-    intro Δ; dsimp only [deliverBody, callC, Comp.queries]
-    generalize hrx :
-      (receiveBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _ _ _ _).queries
-        w (fun _ => 0) = rx
-    have hr1 : rx ≤ 1 := by rw [← hrx]; exact hrcv
-    omega
-  have hij : ∀ {Δ},
-      (injectBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps qR jPos mSlot la
-        specialDec (Γ := Δ)).queries w (fun _ => 0) ≤ 1 := by
-    intro Δ; dsimp only [injectBody, callC, Comp.queries]
-    generalize hrx :
-      (receiveBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _ _ _ _).queries
-        w (fun _ => 0) = rx
-    have hr1 : rx ≤ 1 := by rw [← hrx]; exact hrcv
-    omega
-  dsimp only [hybHandlePreC, callC, Comp.queries]
-  generalize hx1 : (transmitBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _ _ _ _).queries w (fun _ => 0) = x1
-  generalize hx2 : (challengeBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _ _ _ _).queries w (fun _ => 0) = x2
-  generalize hx3 : (corruptSenderBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _).queries w (fun _ => 0) = x3
-  generalize hx5 : (deliverBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _ _ _ _ _).queries w (fun _ => 0) = x5
-  generalize hx6 : (injectBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) _ _ _ _ _ _ _ _).queries w (fun _ => 0) = x6
-  have h1 : x1 ≤ 1 := by rw [← hx1]; exact htr
-  have h2 : x2 ≤ 1 := by rw [← hx2]; exact hch
-  have h3 : x3 = 0 := by rw [← hx3]; exact hcs
-  have h5 : x5 ≤ 1 := by rw [← hx5]; exact hdl
-  have h6 : x6 ≤ 1 := by rw [← hx6]; exact hij
-  omega
+  have hg := fun {Δ} i s => genUpToC_queries (I₀ := I₀) C ℓ encT idOf w jPos (Γ := Δ) i s
+  have hr := fun {Δ} => receiveBody_queries_le (I₀ := I₀) C ℓ encT idOf w jPos mSlot la specialDec hDec (Γ := Δ)
+  have hsk := fun {Δ} => senderKeyBody_queries (I₀ := I₀) C ℓ encT idOf w qR (Γ := Δ)
+  cases specialEnc with
+  | none =>
+    simp only [hybHandlePreC, transmitBody, challengeBody, corruptSenderBody, deliverBody, injectBody,
+      encIdxBody, callC, Comp.queries, hg, hsk, hId, Nat.add_zero, Nat.zero_add, max_le_iff,
+      Nat.zero_le, true_and, and_true]
+    exact ⟨hr, hr⟩
+  | some sE =>
+    simp only [hybHandlePreC, transmitBody, challengeBody, corruptSenderBody, deliverBody, injectBody,
+      encIdxBody, callC, Comp.queries, hg, hsk, hId, Nat.add_zero, Nat.zero_add, max_le_iff,
+      Nat.zero_le, true_and, and_true]
+    exact ⟨hEnc _, hEnc _, hr, hr⟩
 
 private lemma hybResumeC_queries {ι : Type} {T : OracleSpec ι}
     {I₀ : Iface (HSig' Pt ℓ) T} (w : (I₀.withSamp (HSamp' Pt ℓ)).Tag → ℕ)
     (qR : ℕ) (la : Bool) :
     (hybResumeC (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 maxForwardJumps qR la).queries
       w (fun _ => 0) = 0 := by
-  have hsk : ∀ {Δ}, _ = 0 :=
-    fun {Δ} => senderKeyBody_queries (I₀ := I₀) C ℓ encT idOf w qR (Γ := Δ)
-  dsimp only [hybResumeC, corruptReceiverResumeBody, corruptReceiverDBody, callC, Comp.queries]
-  generalize hcc : (chainFromC (I := I₀.withSamp (HSamp' Pt ℓ))
-    (lAE C ℓ encT idOf) (lG C) 1 1 ((maxForwardJumps + 1) * qR) _ _ _).queries w (fun _ => 0) = cc
-  have hc1' : cc = 0 := by rw [← hcc]; exact chainFromC_queries C ℓ encT idOf w _ _ _ _
-  generalize hsx :
-    (senderKeyBody (I₀ := I₀) (lAE C ℓ encT idOf) (lG C) 1 1 qR (Γ := _)).queries w (fun _ => 0) = sx
-  have hs1 : sx = 0 := by rw [← hsx]; exact hsk
-  simp only [Nat.mul_zero]; omega
+  simp [hybResumeC, corruptReceiverResumeBody, corruptReceiverDBody, callC, Comp.queries,
+    chainFromC_queries, senderKeyBody_queries]
 
 end HybProgBounds
 

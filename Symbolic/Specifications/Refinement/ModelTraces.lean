@@ -20,6 +20,10 @@ public import Symbolic.Specifications.Refinement.Concretization
 /-!
 # Composed Model Steps, Traces, and Visible Entries
 
+**Trusted in part.** See `Computational/docs/TRUSTED_BASE.md`. The active `Step` / `stepView` /
+`setupTrace` definitions are used by the symbolic refinement and binary-security statements; legacy
+single-setup helpers (`ProtocolSetup`, `setupAct`, `runTrace`, `ModelRunWF`) are checked by Lean.
+
 First-order step representation (`Step`), initial PKI/pre-key setup (`ProtocolSetup`, `setupTrace`),
 observable entry projection (`stepView`), and faithful run predicate (`ModelRunWF`) for the
 composed symbolic state machine `Composed.reachability`.

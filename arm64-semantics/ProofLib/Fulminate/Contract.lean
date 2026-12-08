@@ -12,10 +12,10 @@ module
 public meta import ProofLib.Fulminate.Sep
 
 /-!
-# Curried `Carbon.AbiSpec` Contract & `@[fulminate_loop]` Cutpoint Compiler (`ProofLib.Fulminate.Contract`)
+# Curried `AtomSep.AbiSpec` Contract & `@[fulminate_loop]` Cutpoint Compiler (`ProofLib.Fulminate.Contract`)
 
 - **Layer / Role**: Untrusted dynamic contract compiler (`ProofLib.Fulminate`, `0` TCB LOC).
-- **Purpose**: Compiles curried `Carbon.AbiSpec` declarations directly into
+- **Purpose**: Compiles curried `AtomSep.AbiSpec` declarations directly into
   `fulminate_rt::SubroutineContract` harnesses and `UC_HOOK_MEM_WRITE` `stackNeed` guard builders,
   and lowers `@[fulminate_loop "sym" byteOff]` mid-function loop invariants into
   `fulminate_rt::CutpointAnchor` + checker functions (zero legacy `PlacedWitness` wrappers).
@@ -25,48 +25,48 @@ public meta section
 
 set_option autoImplicit false
 
-namespace Carbon.Fulminate
+namespace AtomSep.Fulminate
 
 open Lean Meta
 
 /-! ## 1. `AbiSpec` Decomposition -/
 
-/-- Decomposed fields of a `Carbon.AbiSpec` expression. -/
+/-- Decomposed fields of a `AtomSep.AbiSpec` expression. -/
 structure AbiSpecParts where
   stackNeed : Expr
   pre : Expr
   post : Expr
   deriving Inhabited
 
-/-- Extract `(stackNeed, pre, post)` from an expression of type `Carbon.AbiSpec`, handling
+/-- Extract `(stackNeed, pre, post)` from an expression of type `AtomSep.AbiSpec`, handling
     `AbiSpec.mk`, `AbiSpec.withPersCtx`, `AbiSpec.frame`, `AbiSpec.withOptVeneerCtx`, and 1-step
     unfolding of `AbiSpec`-returning wrappers. -/
 partial def extractAbiSpecParts (e : Expr) (depth : Nat := 0) : MetaM AbiSpecParts := do
   if depth > 16 then
-    throwError "Fulminate: recursion limit while decomposing `Carbon.AbiSpec` expression `{e}`"
+    throwError "Fulminate: recursion limit while decomposing `AtomSep.AbiSpec` expression `{e}`"
   let e := e.consumeMData
   let fn := e.getAppFn
   let args := e.getAppArgs
   match fn with
-  | .const `Carbon.AbiSpec.mk _ =>
+  | .const `AtomSep.AbiSpec.mk _ =>
     if args.size == 3 then
       return { stackNeed := args[0]!, pre := args[1]!, post := args[2]! }
-  | .const `Carbon.AbiSpec.withPersCtx _ =>
+  | .const `AtomSep.AbiSpec.withPersCtx _ =>
     if args.size == 2 then
       let calleeCtx := args[0]!
       let inner ← extractAbiSpecParts args[1]! (depth + 1)
-      let pre' := mkLambda `rb .default (mkConst `Carbon.MachineRegs)
-        (mkApp2 (mkConst `Carbon.sepConj) calleeCtx (Expr.headBeta (mkApp inner.pre (.bvar 0))))
+      let pre' := mkLambda `rb .default (mkConst `AtomSep.MachineRegs)
+        (mkApp2 (mkConst `AtomSep.sepConj) calleeCtx (Expr.headBeta (mkApp inner.pre (.bvar 0))))
       return { inner with pre := pre' }
-  | .const `Carbon.AbiSpec.frame _ =>
+  | .const `AtomSep.AbiSpec.frame _ =>
     if args.size == 2 then
       let frameP := args[0]!
       let inner ← extractAbiSpecParts args[1]! (depth + 1)
-      let pre' := mkLambda `rb .default (mkConst `Carbon.MachineRegs)
-        (mkApp2 (mkConst `Carbon.sepConj) (Expr.headBeta (mkApp inner.pre (.bvar 0))) frameP)
-      let post' := mkLambda `rb .default (mkConst `Carbon.MachineRegs)
-        (mkLambda `rb' .default (mkConst `Carbon.MachineRegs)
-          (mkApp2 (mkConst `Carbon.sepConj)
+      let pre' := mkLambda `rb .default (mkConst `AtomSep.MachineRegs)
+        (mkApp2 (mkConst `AtomSep.sepConj) (Expr.headBeta (mkApp inner.pre (.bvar 0))) frameP)
+      let post' := mkLambda `rb .default (mkConst `AtomSep.MachineRegs)
+        (mkLambda `rb' .default (mkConst `AtomSep.MachineRegs)
+          (mkApp2 (mkConst `AtomSep.sepConj)
             (Expr.headBeta (mkApp2 inner.post (.bvar 1) (.bvar 0))) frameP))
       return { inner with pre := pre', post := post' }
   | .const cName _ =>
@@ -77,36 +77,36 @@ partial def extractAbiSpecParts (e : Expr) (depth : Nat := 0) : MetaM AbiSpecPar
   | _ => pure ()
   -- Fallback: apply projections `AbiSpec.stackNeed`, `AbiSpec.pre`, `AbiSpec.post` via `whnf`.
   let ew ← whnf e
-  if ew.getAppFn.isConstOf `Carbon.AbiSpec.mk && ew.getAppArgs.size == 3 then
+  if ew.getAppFn.isConstOf `AtomSep.AbiSpec.mk && ew.getAppArgs.size == 3 then
     return {
       stackNeed := ew.getAppArgs[0]!
       pre := ew.getAppArgs[1]!
       post := ew.getAppArgs[2]!
     }
-  throwError "Fulminate: expected `Carbon.AbiSpec.mk` (or `AbiSpec` wrapper), got `{e}`"
+  throwError "Fulminate: expected `AtomSep.AbiSpec.mk` (or `AbiSpec` wrapper), got `{e}`"
 
 /-- Check whether a Lean declaration's final codomain (after peeling all `∀` binders) is
-    `Carbon.AbiSpec`. -/
+    `AtomSep.AbiSpec`. -/
 def isAbiSpecDecl (declName : Name) : MetaM Bool := do
   let env ← getEnv
   let some (.defnInfo dval) := env.find? declName | return false
   forallTelescopeReducing dval.type fun _ retTy => do
-    if retTy.getAppFn.isConstOf `Carbon.AbiSpec then return true
+    if retTy.getAppFn.isConstOf `AtomSep.AbiSpec then return true
     let rw ← whnf retTy
-    return rw.getAppFn.isConstOf `Carbon.AbiSpec
+    return rw.getAppFn.isConstOf `AtomSep.AbiSpec
 
-/-- Check whether a Lean declaration's final codomain is `Carbon.SepProp`. -/
+/-- Check whether a Lean declaration's final codomain is `AtomSep.SepProp`. -/
 def isSepPropDecl (declName : Name) : MetaM Bool := do
   let env ← getEnv
   let some (.defnInfo dval) := env.find? declName | return false
   forallTelescopeReducing dval.type fun _ retTy => do
-    if retTy.getAppFn.isConstOf `Carbon.SepProp then return true
+    if retTy.getAppFn.isConstOf `AtomSep.SepProp then return true
     let rw ← whnf retTy
-    return rw.getAppFn.isConstOf `Carbon.SepProp
+    return rw.getAppFn.isConstOf `AtomSep.SepProp
 
 /-! ## 2. Curried `AbiSpec` Contract Compiler -/
 
-/-- Compile a curried `Carbon.AbiSpec` declaration into:
+/-- Compile a curried `AtomSep.AbiSpec` declaration into:
     - `<Name>Args` struct (carrying non-erased ghost/input parameters),
     - `stack_need_<name>(&<Name>Args) -> u64`,
     - `check_pre_<name>(ctx, s0, pl, args) -> Result<(), String>`,
@@ -181,7 +181,7 @@ def compileAbiSpecDecl (declName : Name) : CompileM String := do
     }
 
     -- Compile `pre : MachineRegs → SepProp` with `s0: &GuestState`.
-    let preStmts ← withLocalDeclD `rb (mkConst `Carbon.MachineRegs) fun rbFVar => do
+    let preStmts ← withLocalDeclD `rb (mkConst `AtomSep.MachineRegs) fun rbFVar => do
       bindLocalVar rbFVar.fvarId! "s0" (.ref .guestState)
       let preBody := Expr.headBeta (mkApp parts.pre rbFVar)
       let sctx : SepLowerCtx := {
@@ -213,8 +213,8 @@ def compileAbiSpecDecl (declName : Name) : CompileM String := do
 
     -- Compile `post : MachineRegs → MachineRegs → SepProp` with `s0`, `s1: &GuestState`.
     let postStmts ←
-      withLocalDeclD `rb (mkConst `Carbon.MachineRegs) fun rb0FVar =>
-      withLocalDeclD `rb' (mkConst `Carbon.MachineRegs) fun rb1FVar => do
+      withLocalDeclD `rb (mkConst `AtomSep.MachineRegs) fun rb0FVar =>
+      withLocalDeclD `rb' (mkConst `AtomSep.MachineRegs) fun rb1FVar => do
         bindLocalVar rb0FVar.fvarId! "s0" (.ref .guestState)
         bindLocalVar rb1FVar.fvarId! "s1" (.ref .guestState)
         let postBody := Expr.headBeta (mkApp2 parts.post rb0FVar rb1FVar)
@@ -397,7 +397,7 @@ def compileLoopCutpointDecl (declName : Name) (entry : LoopEntry) : CompileM Str
 
 /-! ## 4. Unified Declaration Dispatcher -/
 
-/-- Compile any supported Lean declaration (`AbiSpec`, `@[fulminate_loop]`, `Carbon.SepProp`,
+/-- Compile any supported Lean declaration (`AbiSpec`, `@[fulminate_loop]`, `AtomSep.SepProp`,
     `Prop` invariant, or pure helper) into the active `CompileState`. -/
 def compileDecl (declName : Name) : CompileM Unit := do
   let env ← getEnv
@@ -422,4 +422,4 @@ def compileDeclsToRust (declNames : Array Name) (withLicense : Bool := false) : 
         compileDecl d).run {}
     return st.rustMod.render withLicense
 
-end Carbon.Fulminate
+end AtomSep.Fulminate

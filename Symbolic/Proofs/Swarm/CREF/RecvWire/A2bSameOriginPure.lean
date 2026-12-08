@@ -68,9 +68,7 @@ open Symbolic.Swarm.COMPOSED.CompRatchet
 /-! ## Same-`SessionInfo` Uniqueness -/
 
 theorem compSessionAt_same_sinfo_eq {tr : ExecTrace} {s : SessionInfo} {d₁ d₂ : Nat}
-    {ikm₁ ikm₂ dh₁ dh₂ : DY.Bytes}
-    (hs₁ : CompSessionAt tr s d₁ ikm₁ dh₁)
-    (hs₂ : CompSessionAt tr s d₂ ikm₂ dh₂) :
+    {ikm₁ ikm₂ dh₁ dh₂ : DY.Bytes} (hs₁ : CompSessionAt tr s d₁ ikm₁ dh₁) (hs₂ : CompSessionAt tr s d₂ ikm₂ dh₂) :
     ikm₁ = ikm₂ ∧ dh₁ = dh₂ := by
   have hrole₁ := hs₁.2.2
   have hrole₂ := hs₂.2.2
@@ -143,8 +141,7 @@ theorem a2b_saltDepth_shape_pqxdhKdf_ck_eq_rk (ikm : DY.Bytes) :
     a2b_saltDepth_shape_hmac' i S g (hmac zeroSalt ikm) _
   exact h1.trans h2.symm
 
-theorem a2b_saltDepth_shape_compRkSteps {dh₁ rk₀ rk : DY.Bytes} {d : Nat}
-    (h : CompRkSteps dh₁ d rk₀ rk) :
+theorem a2b_saltDepth_shape_compRkSteps {dh₁ rk₀ rk : DY.Bytes} {d : Nat} (h : CompRkSteps dh₁ d rk₀ rk) :
     sd (gamma' i S g rk).shape = sd (gamma' i S g rk₀).shape + 2 * d := by
   induction h with
   | zero => simp
@@ -168,13 +165,11 @@ theorem a2b_saltDepth_shape_compChainRootFrom1 {dh₁ ikm ck₀ : DY.Bytes} {m :
     omega
 
 theorem compChainRootFrom1_depth_eq_of_shape_eq {dh₁ ikm ck₁ ck₂ : DY.Bytes} {m₁ m₂ : Nat}
-    (h₁ : CompChainRootFrom1 dh₁ ikm m₁ ck₁)
-    (h₂ : CompChainRootFrom1 dh₁ ikm m₂ ck₂)
+    (h₁ : CompChainRootFrom1 dh₁ ikm m₁ ck₁) (h₂ : CompChainRootFrom1 dh₁ ikm m₂ ck₂)
     (hsh : (gamma' i S g ck₁).shape = (gamma' i S g ck₂).shape) :
     m₁ = m₂ := by
   have hd := congrArg (fun b => sd b) hsh
-  rw [a2b_saltDepth_shape_compChainRootFrom1 i S g h₁,
-      a2b_saltDepth_shape_compChainRootFrom1 i S g h₂] at hd
+  rw [a2b_saltDepth_shape_compChainRootFrom1 i S g h₁, a2b_saltDepth_shape_compChainRootFrom1 i S g h₂] at hd
   omega
 
 private theorem shape_hmac_inj' {k₁ m₁ k₂ m₂ : DY.Bytes}
@@ -207,8 +202,7 @@ theorem shape_chainKeyAt_inj' (n : Nat) : ∀ {ck₁ ck₂ : DY.Bytes},
 theorem stored_dhs_eq_of_createChain_snd_shape_eq
     {tr : ExecTrace} (hInv : CompScheduleInv tr)
     {p₁ p₂ : Participant} {st₁ st₂ : TRState} {i₁ i₂ : Nat} {pk : DY.Bytes}
-    (hst₁ : CompTrace.TRStateStoredAt p₁ st₁ i₁ tr)
-    (hst₂ : CompTrace.TRStateStoredAt p₂ st₂ i₂ tr)
+    (hst₁ : CompTrace.TRStateStoredAt p₁ st₁ i₁ tr) (hst₂ : CompTrace.TRStateStoredAt p₂ st₂ i₂ tr)
     (hsh : (gamma' i S g (createChain st₁.rk pk st₁.dhs).2).shape =
       (gamma' i S g (createChain st₂.rk pk st₂.dhs).2).shape) :
     st₁.dhs = st₂.dhs := by
@@ -235,13 +229,11 @@ end SaltDepthSchedule
 abbrev LocalRecvRoot (tr : ExecTrace) (pk R : DY.Bytes) : Prop :=
   (∃ (p : Participant) (st₀ : TRState) (i₀ : Nat), CompTrace.TRStateStoredAt p st₀ i₀ tr ∧
     R = (createChain st₀.rk pk st₀.dhs).2) ∨
-  (∃ (keys : HandshakeKeys) (t : Nat) (b : Participant) (idx : Nat),
-    (∃ b' a ikB ikA spk pqpk opk ek ct j,
+  (∃ (keys : HandshakeKeys) (t : Nat) (b : Participant) (idx : Nat), (∃ b' a ikB ikA spk pqpk opk ek ct j,
       tr.EventLoggedAt (PQXDHEvent.BobDone b' a ikB ikA spk pqpk opk ek ct keys) j) ∧
     CompTrace.PQXDHStoredAt tr b { kind := .signedPrekey, sk := randTerm t 32 } idx ∧
     R = (createChain keys.rk pk (randTerm t 32)).2) ∨
-  (∃ keys : HandshakeKeys,
-    (∃ a b ikA ikB spk pqpk opk ek ct j,
+  (∃ keys : HandshakeKeys, (∃ a b ikA ikB spk pqpk opk ek ct j,
       tr.EventLoggedAt (PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) j) ∧
     R = keys.ck)
 
@@ -268,8 +260,7 @@ private theorem getLocalState_some_iff_trStateStoredAt' {p : Participant} {st : 
     · subst hq; simp
     · simp [hq]
 
-theorem recvRoot_isChainRoot {tr : ExecTrace}
-    (hreach : tr.Reachable DY.Libsignal.Composed.reachability)
+theorem recvRoot_isChainRoot {tr : ExecTrace} (hreach : tr.Reachable DY.Libsignal.Composed.reachability)
     {pk R : DY.Bytes} (hR : LocalRecvRoot tr pk R) :
     IsChainRoot R := by
   rcases hR with ⟨_, st₀, _, _, rfl⟩ | ⟨keys, t, _, _, _, _, rfl⟩ | ⟨keys, halice, rfl⟩
@@ -282,8 +273,7 @@ theorem recvRoot_isChainRoot {tr : ExecTrace}
 
 theorem recvRoot_of_compChainRootFrom1_succ_succ {tr : ExecTrace}
     (hreach : tr.Reachable DY.Libsignal.Composed.reachability)
-    {dh₁ ikm pk ck₀ : DY.Bytes} {k : Nat}
-    (hroot : CompChainRootFrom1 dh₁ ikm (k + 2) ck₀)
+    {dh₁ ikm pk ck₀ : DY.Bytes} {k : Nat} (hroot : CompChainRootFrom1 dh₁ ikm (k + 2) ck₀)
     (hR : LocalRecvRoot tr pk ck₀) :
     ∃ p₁ st₁ i₁, CompTrace.TRStateStoredAt p₁ st₁ i₁ tr ∧ ck₀ = (createChain st₁.rk pk st₁.dhs).2 := by
   have hsd : saltDepth ck₀ = 2 + 2 * (k + 2) := hroot.saltDepth_eq
@@ -302,8 +292,7 @@ theorem recvRoot_of_compChainRootFrom1_succ_succ {tr : ExecTrace}
     rw [hck, saltDepth_pqxdhKdf_ck] at hsd
     omega
 
-theorem a2b_sameOrigin_seed_eq_core
-    (interpretation : ExternInterpretation)
+theorem a2b_sameOrigin_seed_eq_core (interpretation : ExternInterpretation)
     (S : OpaqueSymbolSemantics) (g : Ghost) {tr : ExecTrace}
     (hreach : tr.Reachable DY.Libsignal.Composed.reachability)
     (hlink : ∀ {p : Participant} {st : TRState} {i₀ : Nat}, CompTrace.TRStateStoredAt p st i₀ tr →
@@ -316,36 +305,30 @@ theorem a2b_sameOrigin_seed_eq_core
     {seed_c seed_s : DY.Bytes}
     (hst : ((PersistentLocalState.getLocalState p stIdx : Traceful TRState).run tr).1 = some st)
     (hfind : findRecvChain st.recv msg.ratchetKey = some c)
-    (hcons : consumeMessageKey c msg.counter = some (seed_c, c'))
-    (hsk : (tr.at? skIdx : Option TREntry) =
+    (hcons : consumeMessageKey c msg.counter = some (seed_c, c')) (hsk : (tr.at? skIdx : Option TREntry) =
       some ⟨TREvent.SkippedKeyStored (st.sessionInfo p) msg.ratchetKey msg.counter seed_s rIdx_s srcIdx⟩)
     (hshape : (gamma' interpretation S g seed_c).shape = (gamma' interpretation S g seed_s).shape)
     (hst₀ : ((PersistentLocalState.getLocalState p₀ k₀ : Traceful TRState).run tr).1 = some st₀)
     (hc₀_rk : c₀.ratchetKey = msg.ratchetKey)
-    (hc₀_seed : (consumeMessageKey c₀ msg.counter).map Prod.fst = some seed_s)
-    (hc₀_origin : c₀ ∈ st₀.recv ∨
+    (hc₀_seed : (consumeMessageKey c₀ msg.counter).map Prod.fst = some seed_s) (hc₀_origin : c₀ ∈ st₀.recv ∨
       c₀ = { ratchetKey := msg.ratchetKey, chainKey := (createChain st₀.rk msg.ratchetKey st₀.dhs).2,
              index := 0, rIdx := st₀.rIdx + 2 } ∨
       (rIdx_s = 2 ∧ c₀.index = 0)) :
     seed_s = seed_c ∧ rIdx_s = c.rIdx := by
   have hInv := compScheduleInv_reachable hreach
-  have hst_at : CompTrace.TRStateStoredAt p st stIdx tr :=
-    getLocalState_some_iff_trStateStoredAt'.mp hst
+  have hst_at : CompTrace.TRStateStoredAt p st stIdx tr := getLocalState_some_iff_trStateStoredAt'.mp hst
   have hfind' : st.recv.find? (·.ratchetKey == msg.ratchetKey) = some c := hfind
   have hc_mem : c ∈ st.recv := List.mem_of_find?_eq_some hfind'
   have hc_rk : c.ratchetKey = msg.ratchetKey := by simpa using List.find?_some hfind'
-  obtain ⟨_, _, _, ⟨doneIdx_c, ikm_c, dh₁_c, hs_c, _, _, hrecv_c⟩, _⟩ :=
-    hInv.stateOK p st stIdx hst_at
+  obtain ⟨_, _, _, ⟨doneIdx_c, ikm_c, dh₁_c, hs_c, _, _, hrecv_c⟩, _⟩ := hInv.stateOK p st stIdx hst_at
   have hc_sched := hrecv_c c hc_mem
   have hc_pos : 1 ≤ c.rIdx := hc_sched.1
-  obtain ⟨_, _, _, _, _, ck₀_c, hroot_c, hck_c, hseed_c, _⟩ :=
-    consumeMessageKey_compSchedule hc_sched hcons
+  obtain ⟨_, _, _, _, _, ck₀_c, hroot_c, hck_c, hseed_c, _⟩ := consumeMessageKey_compSchedule hc_sched hcons
   obtain ⟨hs_pos, _, doneIdx_s, ikm_s, dh₁_s, ck₀_s, hs_s, hroot_s, hseed_s⟩ :=
     hInv.eventOK (TREvent.SkippedKeyStored (st.sessionInfo p) msg.ratchetKey msg.counter seed_s rIdx_s srcIdx)
       ⟨skIdx, by rwa [DY.Trace.EventLoggedAt_eq_1]⟩
   obtain ⟨rfl, rfl⟩ := compSessionAt_same_sinfo_eq hs_c hs_s
-  have hsh_ck₀ :
-      (gamma' interpretation S g ck₀_c).shape = (gamma' interpretation S g ck₀_s).shape :=
+  have hsh_ck₀ : (gamma' interpretation S g ck₀_c).shape = (gamma' interpretation S g ck₀_s).shape :=
     shape_chainKeyAt_inj' interpretation S g msg.counter.toNat
       (shape_kdfCk_snd_inj' interpretation S g (by rwa [← hseed_c, ← hseed_s]))
   have hm_eq : c.rIdx - 1 = rIdx_s - 1 :=
@@ -367,13 +350,10 @@ theorem a2b_sameOrigin_seed_eq_core
     obtain ⟨R_c, j_c, hck_Rc, hR_c⟩ := hlink hst_at c hc_mem
     rw [hc_rk] at hR_c
     have hck₀_c_eq : ck₀_c = R_c :=
-      (chainKeyAt_root_inj hroot_c.isChainRoot (recvRoot_isChainRoot hreach hR_c)
-        (hck_c.symm.trans hck_Rc)).1
+      (chainKeyAt_root_inj hroot_c.isChainRoot (recvRoot_isChainRoot hreach hR_c) (hck_c.symm.trans hck_Rc)).1
     subst hck₀_c_eq
-    obtain ⟨p₁, st₁, i₁, hst₁, hck₀_c⟩ :=
-      recvRoot_of_compChainRootFrom1_succ_succ hreach hroot_c hR_c
-    have hst₀_at : CompTrace.TRStateStoredAt p₀ st₀ k₀ tr :=
-      getLocalState_some_iff_trStateStoredAt'.mp hst₀
+    obtain ⟨p₁, st₁, i₁, hst₁, hck₀_c⟩ := recvRoot_of_compChainRootFrom1_succ_succ hreach hroot_c hR_c
+    have hst₀_at : CompTrace.TRStateStoredAt p₀ st₀ k₀ tr := getLocalState_some_iff_trStateStoredAt'.mp hst₀
     have hR_s_link : ∃ R_s j_s, c₀.chainKey = chainKeyAt R_s j_s ∧ LocalRecvRoot tr msg.ratchetKey R_s := by
       rcases hc₀_origin with hc₀_mem | hc₀_fresh | ⟨hr2, _⟩
       · obtain ⟨R_s, j_s, hck_Rs, hR_s⟩ := hlink hst₀_at c₀ hc₀_mem
@@ -391,16 +371,14 @@ theorem a2b_sameOrigin_seed_eq_core
       simp only [Option.map_some, Option.some.injEq] at hc₀_seed
       subst hc₀_seed
       have hseed_s_c₀ := consume_seed_eq_at' hcons₀
-      have hchain_s :
-          chainKeyAt ck₀_s msg.counter.toNat =
+      have hchain_s : chainKeyAt ck₀_s msg.counter.toNat =
           chainKeyAt R_s (j_s + (msg.counter.toNat - c₀.index.toNat)) := by
         apply kdfCk_snd_inj
         rw [← hseed_s, hseed_s_c₀, hck_Rs, ← CompTermAlgebra.chainKeyAt_add]
       have hck₀_s_eq : ck₀_s = R_s :=
         (chainKeyAt_root_inj hroot_s.isChainRoot (recvRoot_isChainRoot hreach hR_s) hchain_s).1
       subst hck₀_s_eq
-      obtain ⟨p₂, st₂, i₂, hst₂, hck₀_s⟩ :=
-        recvRoot_of_compChainRootFrom1_succ_succ hreach hroot_s hR_s
+      obtain ⟨p₂, st₂, i₂, hst₂, hck₀_s⟩ := recvRoot_of_compChainRootFrom1_succ_succ hreach hroot_s hR_s
       rw [hck₀_c, hck₀_s] at hsh_ck₀
       have hdhs_eq : st₁.dhs = st₂.dhs :=
         stored_dhs_eq_of_createChain_snd_shape_eq interpretation S g hInv hst₁ hst₂ hsh_ck₀

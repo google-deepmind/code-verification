@@ -36,8 +36,8 @@ namespace LibsignalBinary.Proofs.Cli.StoresKyber2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
-open Carbon (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches ReachesAt regsOwn emp fdCredit fsEntries ptsTo ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_append sepExists_intro pure_sepConj_intro_left)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches ReachesAt regsOwn emp fdCredit fsEntries ptsTo ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_append sepExists_intro pure_sepConj_intro_left)
 open CryptoVerification.RecordCodecs (SignedPreKeyRecordStructure KyberPreKeyRecord)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord resultOkNeg2Word speTagBaseWord SignalProtocolErrorAnyOwn ResultNeg2AnyErrOwn RustVecU8Own ProtoSessionData)
@@ -87,13 +87,13 @@ theorem ptsTo_split80_at (p0 p8 p16 p24 p32 p48 p64 : BitVec 64) {bs : List (Bit
 private theorem leBytes64_len (w : BitVec 64) : (leBytes64 w).length = 8 := rfl
 private theorem leBytes128_len (q : BitVec 128) : (leBytes128 q).length = 16 := rfl
 private theorem readSlice_leBytes64_pair (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by unfold Carbon.Pure.readSlice Arm64.leBytes64; rfl
-private theorem ldp_pair_fst (a b : BitVec 64) : word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by rw [readSlice_leBytes64_pair]; simp
-private theorem ldp_pair_snd (a b : BitVec 64) : word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by rw [readSlice_leBytes64_pair]; simp
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by unfold AtomSep.Pure.readSlice Arm64.leBytes64; rfl
+private theorem ldp_pair_fst (a b : BitVec 64) : word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by rw [readSlice_leBytes64_pair]; simp
+private theorem ldp_pair_snd (a b : BitVec 64) : word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by rw [readSlice_leBytes64_pair]; simp
 private theorem readSlice_leBytes128_pair (a b : BitVec 128) :
-    Carbon.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 32 = leBytes128 a ++ leBytes128 b := by unfold Carbon.Pure.readSlice Arm64.leBytes128; rfl
-private theorem ldp128_pair_fst (a b : BitVec 128) : word128OfBytesLE (Carbon.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 32) 0 = a := by rw [readSlice_leBytes128_pair]; simp
-private theorem ldp128_pair_snd (a b : BitVec 128) : word128OfBytesLE (Carbon.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 32) 16 = b := by rw [readSlice_leBytes128_pair]; simp
+    AtomSep.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 32 = leBytes128 a ++ leBytes128 b := by unfold AtomSep.Pure.readSlice Arm64.leBytes128; rfl
+private theorem ldp128_pair_fst (a b : BitVec 128) : word128OfBytesLE (AtomSep.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 32) 0 = a := by rw [readSlice_leBytes128_pair]; simp
+private theorem ldp128_pair_snd (a b : BitVec 128) : word128OfBytesLE (AtomSep.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 32) 16 = b := by rw [readSlice_leBytes128_pair]; simp
 
 private theorem ptsTo_append_full (p : BitVec 64) (bs1 bs2 : List (BitVec 8)) (hbnd : bs1.length + bs2.length ≤ 2 ^ 64) :
     ptsTo p .full (bs1 ++ bs2) = (ptsTo p .full bs1 ∗ ptsTo (p + BitVec.ofNat 64 bs1.length) .full bs2) :=
@@ -204,12 +204,7 @@ private theorem pack_spk_err (block : BitVec 64 → Nat → SepProp) (p : BitVec
     m.Heap (physAvail - (2 * DECIMAL_PHYS + 2 * DIR_GET_PHYS + DECODE_SPK_PHYS))
       (slotsAvail - (2 * DECIMAL_SLOTS + 2 * DIR_GET_SLOTS + DECODE_SPK_SLOTS))
 
-theorem getKyberPreKeyPollSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr pb sf p0 p1 : BitVec 64) (d0 d1 dp0 dp1 dF : Dfrac) (ent : _) (db0 db1 : _) (ch0 ch1 : _) (id : BitVec 32) (pa sa : Nat) :
-    (getKyberPreKeyPollSpec m sr pb sf p0 p1 d0 d1 dp0 dp1 dF ent db0 db1 ch0 ch1 id pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem getKyberPreKeyPollSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr pb sf p0 p1 : BitVec 64) (d0 d1 dp0 dp1 dF : Dfrac) (ent : _) (db0 db1 : _) (ch0 ch1 : _) (id : BitVec 32) (pa sa : Nat) :
-    (getKyberPreKeyPollSpec m sr pb sf p0 p1 d0 d1 dp0 dp1 dF ent db0 db1 ch0 ch1 id pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames getKyberPreKeyPollSpec
 
 private theorem reaches_init_slots_432 {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P R : SepProp} {post : BitVec 64 → SepProp} (spF : BitVec 64) (_hspF : spF.toNat + 432 ≤ 2 ^ 64)
@@ -239,7 +234,7 @@ private theorem eq_regs_058 {r : MachineRegs} {x19v x20v x21v x24v x25v x29v spv
 
 set_option maxHeartbeats 400000 in
 private theorem reaches_get_028_to_058 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
-    (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl) (hintra : CliStoresIntraDeps onExit pl ctx m)
+    (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl) {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut)
     (rb0 : MachineRegs) (spF sretPtr pinBoxPtr selfPtr pathPtr0 : BitVec 64) (dqOt dqPath0 dqFs : Dfrac) (entries : FsPath → Option FsEntry)
     (dirBytes0 : List (BitVec 8)) (ch0 : List (List (BitVec 8) × List (BitVec 8))) (id : BitVec 32) (pa0 sa0 : Nat)
     (hrb : rb0.x0 = pinBoxPtr ∧ rb0.x8 = sretPtr ∧ rb0.x29 = spF + 336#64 ∧ rb0.sp = spF) (hsp_al : spF.toNat % 16 = 0) (hspF : spF.toNat + 432 ≤ 2 ^ 64)
@@ -277,7 +272,7 @@ private theorem reaches_get_028_to_058 {onExit : ProcessOutcome → Prop} {pl : 
   unfold RustVecU8Own; sym_open_inv as ⟨capD, bufD, _, hleD, h63D, hneD, hbufD⟩
   have hcapD_ne : capD ≠ 0 := by have := decimalBytes_length_pos id.toNat; omega
   simp only [hcapD_ne, ↓reduceIte]; sym_steps; simp only [ldp_pair_fst, ldp_pair_snd]
-  rw [show spF + 336#64 - 96#64 = spF + 240#64 by bv_omega, Carbon.ptsToUninit_add (addr := spF + 240#64) (m := 48) (n := 40) (by decide), show (spF + 240#64) + BitVec.ofNat 64 48 = spF + 288#64 by bv_omega]
+  rw [show spF + 336#64 - 96#64 = spF + 240#64 by bv_omega, AtomSep.ptsToUninit_add (addr := spF + 240#64) (m := 48) (n := 40) (by decide), show (spF + 240#64) + BitVec.ofNat 64 48 = spF + 288#64 by bv_omega]
   have hget0_pre : (spF + 240#64).toNat + 48 ≤ 2 ^ 64 ∧ pathPtr0.toNat + dirBytes0.length ≤ 2 ^ 64 ∧ bufD.toNat + (decimalBytes id.toNat).length ≤ 2 ^ 64 ∧
       DirValidRead entries dirBytes0 ch0 (decimalBytes id.toNat) ∧ DIR_GET_PHYS ≤ pa0 - DECIMAL_PHYS ∧ DIR_GET_SLOTS ≤ sa0 - DECIMAL_SLOTS := ⟨by omega, hp0, by omega, hvr0, by omega, by omega⟩
   sym_call (hintra.dir_get_ok (spF + 240#64) selfPtr pathPtr0 bufD dqOt dqPath0 .full dqFs entries dirBytes0 ch0 (decimalBytes id.toNat) (pa0 - DECIMAL_PHYS) (sa0 - DECIMAL_SLOTS))
@@ -319,7 +314,7 @@ set_option maxHeartbeats 400000 in
 private theorem get_kyber_poll_ot_none_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     {m : MallocngIface onExit pl} {sessDec : _} {sessEnc : _} {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl) (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots)
-    (hintra : CliStoresIntraDeps onExit pl ctx m) (sretPtr pinBoxPtr selfPtr pathPtr0 pathPtr1 : BitVec 64)
+    {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut) (sretPtr pinBoxPtr selfPtr pathPtr0 pathPtr1 : BitVec 64)
     (dqOt dqLr dqPath0 dqPath1 dqFs : Dfrac) (entries : _) (dirBytes0 dirBytes1 : _) (ch0 ch1 : _) (id : BitVec 32) (physAvail slotsAvail : Nat)
     (hget0 : dirGetOpt entries dirBytes0 ch0 (decimalBytes id.toNat) = none) :
     AbiCallOk onExit (pl.atomAddr getKyberPreKeyPollAtom.id) ctx
@@ -379,7 +374,7 @@ set_option maxHeartbeats 400000 in
 private theorem get_kyber_poll_ot_err_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     {m : MallocngIface onExit pl} {sessDec : _} {sessEnc : _} {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl) (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots)
-    (hintra : CliStoresIntraDeps onExit pl ctx m) (sretPtr pinBoxPtr selfPtr pathPtr0 pathPtr1 : BitVec 64)
+    {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut) (sretPtr pinBoxPtr selfPtr pathPtr0 pathPtr1 : BitVec 64)
     (dqOt dqLr dqPath0 dqPath1 dqFs : Dfrac) (entries : _) (dirBytes0 dirBytes1 : _) (ch0 ch1 : _) (id : BitVec 32)
     (b0 : BitVec 8) (bs0 : List (BitVec 8)) (err : _) (physAvail slotsAvail : Nat)
     (hget0 : dirGetOpt entries dirBytes0 ch0 (decimalBytes id.toNat) = some (b0 :: bs0)) (hdec0 : KyberPreKeyRecord.deserialize (b0 :: bs0) = .error err) :
@@ -440,7 +435,7 @@ set_option maxHeartbeats 400000 in
 private theorem get_kyber_poll_ot_ok_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     {m : MallocngIface onExit pl} {sessDec : _} {sessEnc : _} {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl) (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots)
-    (hintra : CliStoresIntraDeps onExit pl ctx m) (sretPtr pinBoxPtr selfPtr pathPtr0 pathPtr1 : BitVec 64)
+    {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut) (sretPtr pinBoxPtr selfPtr pathPtr0 pathPtr1 : BitVec 64)
     (dqOt dqLr dqPath0 dqPath1 dqFs : Dfrac) (entries : _) (dirBytes0 dirBytes1 : _) (ch0 ch1 : _) (id : BitVec 32)
     (b0 : BitVec 8) (bs0 : List (BitVec 8)) (rec : KyberPreKeyRecord) (physAvail slotsAvail : Nat)
     (hget0 : dirGetOpt entries dirBytes0 ch0 (decimalBytes id.toNat) = some (b0 :: bs0)) (hdec0 : KyberPreKeyRecord.deserialize (b0 :: bs0) = .ok rec) :
@@ -485,7 +480,7 @@ set_option maxHeartbeats 400000 in
 private theorem reaches_lr_0fc_to_140 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     {m : MallocngIface onExit pl} {sessDec : _} {sessEnc : _} {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl) (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots)
-    (hintra : CliStoresIntraDeps onExit pl ctx m) (rbPre : MachineRegs) (spF selfPtr pathPtr1 bufD bufB0 : BitVec 64)
+    {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut) (rbPre : MachineRegs) (spF selfPtr pathPtr1 bufD bufB0 : BitVec 64)
     (capD capB0 p2 s2 : Nat) (dqLr dqPath1 dqFs : Dfrac) (entries : _) (dirBytes1 : _) (ch1 : _) (keyId : BitVec 32) (pad16_0 : List (BitVec 8))
     (hrb : rbPre.x1 = BitVec.ofNat 64 capB0 ∧ rbPre.x21 = bufD ∧ rbPre.x22 = bufB0 ∧ rbPre.x24 = selfPtr ∧ rbPre.x25 = BitVec.zeroExtend 64 keyId ∧ rbPre.x29 = spF + 336#64 ∧ rbPre.sp = spF)
     (hsp_al : spF.toNat % 16 = 0) (h168_bnd : (spF + 168#64).toNat + 24 ≤ 2 ^ 64) (h240_bnd : (spF + 240#64).toNat + 88 ≤ 2 ^ 64)
@@ -586,7 +581,7 @@ set_option maxHeartbeats 400000 in
 private theorem get_kyber_poll_lr_none_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     {m : MallocngIface onExit pl} {sessDec : _} {sessEnc : _} {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl) (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots)
-    (hintra : CliStoresIntraDeps onExit pl ctx m) (sretPtr pinBoxPtr selfPtr pathPtr0 pathPtr1 : BitVec 64)
+    {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut) (sretPtr pinBoxPtr selfPtr pathPtr0 pathPtr1 : BitVec 64)
     (dqOt dqLr dqPath0 dqPath1 dqFs : Dfrac) (entries : _) (dirBytes0 dirBytes1 : _) (ch0 ch1 : _) (id : BitVec 32) (physAvail slotsAvail : Nat)
     (hget0 : dirGetOpt entries dirBytes0 ch0 (decimalBytes id.toNat) = some []) (hget1 : dirGetOpt entries dirBytes1 ch1 (decimalBytes id.toNat) = none) :
     AbiCallOk onExit (pl.atomAddr getKyberPreKeyPollAtom.id) ctx
@@ -612,7 +607,7 @@ set_option maxHeartbeats 400000 in
 private theorem get_kyber_poll_lr_empty_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     {m : MallocngIface onExit pl} {sessDec : _} {sessEnc : _} {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl) (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots)
-    (hintra : CliStoresIntraDeps onExit pl ctx m) (sretPtr pinBoxPtr selfPtr pathPtr0 pathPtr1 : BitVec 64)
+    {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut) (sretPtr pinBoxPtr selfPtr pathPtr0 pathPtr1 : BitVec 64)
     (dqOt dqLr dqPath0 dqPath1 dqFs : Dfrac) (entries : _) (dirBytes0 dirBytes1 : _) (ch0 ch1 : _) (id : BitVec 32) (physAvail slotsAvail : Nat)
     (hget0 : dirGetOpt entries dirBytes0 ch0 (decimalBytes id.toNat) = some []) (hget1 : dirGetOpt entries dirBytes1 ch1 (decimalBytes id.toNat) = some []) :
     AbiCallOk onExit (pl.atomAddr getKyberPreKeyPollAtom.id) ctx
@@ -652,7 +647,7 @@ private theorem eq_regs_168 {r : MachineRegs} {x19v x20v x21v x22v x29v spv : Bi
 set_option maxHeartbeats 400000 in
 private theorem reaches_lr_140_to_168 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
-    (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl) (hintra : CliStoresIntraDeps onExit pl ctx m)
+    (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl) {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut)
     (rb0 : MachineRegs) (spF pinBoxPtr sretPtr bufD1 v8 : BitVec 64) (p4 s4 : Nat) (b1 : BitVec 8) (bs1 : List (BitVec 8))
     (hrb : rb0.x19 = pinBoxPtr ∧ rb0.x20 = sretPtr ∧ rb0.x21 = bufD1 ∧ rb0.x29 = spF + 336#64 ∧ rb0.sp = spF)
     (hsp_al : spF.toNat % 16 = 0) (h240_bnd : (spF + 240#64).toNat + 88 ≤ 2 ^ 64)
@@ -704,7 +699,7 @@ set_option maxHeartbeats 400000 in
 private theorem get_kyber_poll_lr_err_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     {m : MallocngIface onExit pl} {sessDec : _} {sessEnc : _} {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl) (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots)
-    (hintra : CliStoresIntraDeps onExit pl ctx m) (sretPtr pinBoxPtr selfPtr pathPtr0 pathPtr1 : BitVec 64)
+    {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut) (sretPtr pinBoxPtr selfPtr pathPtr0 pathPtr1 : BitVec 64)
     (dqOt dqLr dqPath0 dqPath1 dqFs : Dfrac) (entries : _) (dirBytes0 dirBytes1 : _) (ch0 ch1 : _) (id : BitVec 32)
     (b1 : BitVec 8) (bs1 : List (BitVec 8)) (err : _) (physAvail slotsAvail : Nat)
     (hget0 : dirGetOpt entries dirBytes0 ch0 (decimalBytes id.toNat) = some []) (hget1 : dirGetOpt entries dirBytes1 ch1 (decimalBytes id.toNat) = some (b1 :: bs1))
@@ -730,7 +725,7 @@ set_option maxHeartbeats 400000 in
 private theorem get_kyber_poll_lr_ok_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     {m : MallocngIface onExit pl} {sessDec : _} {sessEnc : _} {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl) (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots)
-    (hintra : CliStoresIntraDeps onExit pl ctx m) (sretPtr pinBoxPtr selfPtr pathPtr0 pathPtr1 : BitVec 64)
+    {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut) (sretPtr pinBoxPtr selfPtr pathPtr0 pathPtr1 : BitVec 64)
     (dqOt dqLr dqPath0 dqPath1 dqFs : Dfrac) (entries : _) (dirBytes0 dirBytes1 : _) (ch0 ch1 : _) (id : BitVec 32)
     (b1 : BitVec 8) (bs1 : List (BitVec 8)) (rec : KyberPreKeyRecord) (physAvail slotsAvail : Nat)
     (hget0 : dirGetOpt entries dirBytes0 ch0 (decimalBytes id.toNat) = some []) (hget1 : dirGetOpt entries dirBytes1 ch1 (decimalBytes id.toNat) = some (b1 :: bs1))
@@ -767,7 +762,7 @@ theorem kyber_pre_key_files_get_kyber_pre_key_poll_atom_ok {onExit : ProcessOutc
     {m : MallocngIface onExit pl} {sessDec : List (BitVec 8) → Option (List (List (BitVec 8)) × Option ProtoSessionData)}
     {sessEnc : _} {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl) (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots)
-    (hintra : CliStoresIntraDeps onExit pl ctx m) (sretPtr pinBoxPtr selfPtr pathPtr0 pathPtr1 : BitVec 64) (dqOt dqLr dqPath0 dqPath1 dqFs : Dfrac)
+    {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut) (sretPtr pinBoxPtr selfPtr pathPtr0 pathPtr1 : BitVec 64) (dqOt dqLr dqPath0 dqPath1 dqFs : Dfrac)
     (entries : FsPath → Option FsEntry) (dirBytes0 dirBytes1 : List (BitVec 8)) (ch0 ch1 : List (List (BitVec 8) × List (BitVec 8))) (id : BitVec 32) (physAvail slotsAvail : Nat) :
     AbiCallOk onExit (pl.atomAddr getKyberPreKeyPollAtom.id) ctx
       (getKyberPreKeyPollSpec m sretPtr pinBoxPtr selfPtr pathPtr0 pathPtr1 dqOt dqLr dqPath0 dqPath1 dqFs entries dirBytes0 dirBytes1 ch0 ch1 id physAvail slotsAvail) := by

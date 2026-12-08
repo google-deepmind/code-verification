@@ -154,6 +154,7 @@ theorem bhDrvGuard_eq_bhE2EGuard_of_cliRel {S : SignalPqxdh.Setup} {ℓ : ℕ}
       rw [hEkAny, congrArg ModelDriverBase.bundles hRel.base_e2e_eq,
         congrArg ModelDriverBase.prins hRel.base_e2e_eq, hRel.base_e2e_eq, hRel.corrPrins_eq,
         hRel.instMeta_eq, hRel.consumedOpks_eq]
+      rfl
   · rfl
 
 theorem stepMirrorGuard_of_bhDrvGuard_eq_some {S : SignalPqxdh.Setup} {ℓ : ℕ} {Pt : Type}

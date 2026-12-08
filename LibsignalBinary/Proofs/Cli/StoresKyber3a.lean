@@ -45,8 +45,8 @@ namespace LibsignalBinary.Proofs.Cli.StoresKyber3a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches ReachesAt regsOwn fdCredit fsEntries ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_append ptsToUninit_zero ptsToUninit_add sepExists_intro pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches ReachesAt regsOwn fdCredit fsEntries ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_append ptsToUninit_zero ptsToUninit_add sepExists_intro pure_sepConj_intro_left)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.LibsignalSession (PublicKey)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost)
@@ -119,12 +119,7 @@ attribute [local simp] bcmpSpec_frameX16 bcmpSpec_frameX30 decimalSpec_frameX16 
     fdCredit 1 ∗ fsEntries dqFs entries ∗
     m.Heap (physAvail - (MARK_KYBER_AUX_PHYS + putPhys)) (slotsAvail - (MARK_KYBER_AUX_SLOTS + putSlots))
 
-theorem markKyberPreKeyUsedPollSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr pb sf p0 p1 bk : BitVec 64) (dp0 dp1 dbk dF : Dfrac) (ent : _) (db0 db1 : _) (ch0 ch1 : _) (id sid : BitVec 32) (pk : PublicKey) (pa sa : Nat) :
-    (markKyberPreKeyUsedPollSpec m sr pb sf p0 p1 bk dp0 dp1 dbk dF ent db0 db1 ch0 ch1 id sid pk pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem markKyberPreKeyUsedPollSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr pb sf p0 p1 bk : BitVec 64) (dp0 dp1 dbk dF : Dfrac) (ent : _) (db0 db1 : _) (ch0 ch1 : _) (id sid : BitVec 32) (pk : PublicKey) (pa sa : Nat) :
-    (markKyberPreKeyUsedPollSpec m sr pb sf p0 p1 bk dp0 dp1 dbk dF ent db0 db1 ch0 ch1 id sid pk pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames markKyberPreKeyUsedPollSpec
 
 /-! ## 2. Arithmetic, Byte-Split, `.rodata` Overlap, & `sret48` Packing Helpers -/
 
@@ -151,9 +146,9 @@ theorem reallocPhysCost_le_two_io_step {req : Nat} (hle : req ≤ 2 * (FILE_CAP 
 
 private theorem leBytes64_len (w : BitVec 64) : (leBytes64 w).length = 8 := rfl
 private theorem readSlice_leBytes32_pair (a b : BitVec 32) :
-    Carbon.Pure.readSlice (leBytes32 a ++ leBytes32 b) 0 8 = leBytes32 a ++ leBytes32 b := by unfold Carbon.Pure.readSlice Arm64.leBytes32; rfl
-theorem ldp32_pair_fst (a b : BitVec 32) : word32OfBytesLE (Carbon.Pure.readSlice (leBytes32 a ++ leBytes32 b) 0 8) 0 = a := by rw [readSlice_leBytes32_pair]; simp
-theorem ldp32_pair_snd (a b : BitVec 32) : word32OfBytesLE (Carbon.Pure.readSlice (leBytes32 a ++ leBytes32 b) 0 8) 4 = b := by rw [readSlice_leBytes32_pair]; simp
+    AtomSep.Pure.readSlice (leBytes32 a ++ leBytes32 b) 0 8 = leBytes32 a ++ leBytes32 b := by unfold AtomSep.Pure.readSlice Arm64.leBytes32; rfl
+theorem ldp32_pair_fst (a b : BitVec 32) : word32OfBytesLE (AtomSep.Pure.readSlice (leBytes32 a ++ leBytes32 b) 0 8) 0 = a := by rw [readSlice_leBytes32_pair]; simp
+theorem ldp32_pair_snd (a b : BitVec 32) : word32OfBytesLE (AtomSep.Pure.readSlice (leBytes32 a ++ leBytes32 b) 0 8) 4 = b := by rw [readSlice_leBytes32_pair]; simp
 
 theorem ptsTo_append_full (p : BitVec 64) (bs1 bs2 : List (BitVec 8)) (hbnd : bs1.length + bs2.length ≤ 2 ^ 64) :
     ptsTo p .full (bs1 ++ bs2) = (ptsTo p .full bs1 ∗ ptsTo (p + BitVec.ofNat 64 bs1.length) .full bs2) :=
@@ -177,7 +172,7 @@ private theorem split_ptsTo_word16 (p : BitVec 64) {bs : List (BitVec 8)} {n : N
     (hlen : bs.length = 2 + n) (_hbnd : 2 + n ≤ 2 ^ 64 := by decide) :
     ptsTo p .full bs = (ptsToU16 p .full (word16OfBytesLE bs 0) ∗ ptsTo (p + 2#64) .full (bs.drop 2)) := by
   have hbs := (List.take_append_drop 2 bs).symm
-  have hw : leBytes16 (word16OfBytesLE bs 0) = bs.take 2 := by rw [Carbon.Pure.leBytes16_word16OfBytesLE (by omega), List.drop_zero]
+  have hw : leBytes16 (word16OfBytesLE bs 0) = bs.take 2 := by rw [AtomSep.Pure.leBytes16_word16OfBytesLE (by omega), List.drop_zero]
   have happ := ptsTo_append_full p (bs.take 2) (bs.drop 2) (by simp [hlen]; omega)
   unfold ptsToU16; rw [← hbs, show (bs.take 2).length = 2 by simp [hlen], ← hw] at happ; exact happ
 
@@ -185,7 +180,7 @@ private theorem split_ptsTo_word32 (p : BitVec 64) {bs : List (BitVec 8)} {n : N
     (hlen : bs.length = 4 + n) (_hbnd : 4 + n ≤ 2 ^ 64 := by decide) :
     ptsTo p .full bs = (ptsToU32 p .full (word32OfBytesLE bs 0) ∗ ptsTo (p + 4#64) .full (bs.drop 4)) := by
   have hbs := (List.take_append_drop 4 bs).symm
-  have hw : leBytes32 (word32OfBytesLE bs 0) = bs.take 4 := by rw [Carbon.Pure.leBytes32_word32OfBytesLE (by omega), List.drop_zero]
+  have hw : leBytes32 (word32OfBytesLE bs 0) = bs.take 4 := by rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by omega), List.drop_zero]
   have happ := ptsTo_append_full p (bs.take 4) (bs.drop 4) (by simp [hlen]; omega)
   unfold ptsToU32; rw [← hbs, show (bs.take 4).length = 4 by simp [hlen], ← hw] at happ; exact happ
 

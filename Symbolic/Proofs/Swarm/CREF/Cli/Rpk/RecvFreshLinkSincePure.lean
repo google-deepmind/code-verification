@@ -45,8 +45,7 @@ open Symbolic.Swarm.CREF.TR.RecvDec
    at?_trEntry_logSkippedKeysTr_add decTailTr decSkippedTr decRatchetPreTr trDhRatchetState)
 
 theorem receiverKeyUsedB_false_of_no_messageKey_tr {tr : ExecTrace} {s : SessionInfo} {seed : DY.Bytes}
-    (hno : ∀ pqSalt n r pIdx i,
-      ¬ tr.EventLoggedAt (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i)
+    (hno : ∀ pqSalt n r pIdx i, ¬ tr.EventLoggedAt (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i)
     (n : UInt32) (r : Nat) :
     receiverKeyUsedB tr s seed n r = false := by
   rcases hb : receiverKeyUsedB tr s seed n r with _ | _

@@ -31,7 +31,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 /-! ## `RefCell<LineWriter<StdoutRaw>>` Layout & `<StdoutLock as Write>::write_all` Spec -/
@@ -83,17 +83,7 @@ def stdoutLockWriteAllSpec (lockPtr : BitVec 64) (ldq : Dfrac)
     stdoutRefCellWriter reentrantPtr cap bufPtr res.2 ∗
     stdoutStream res.1
 
-theorem stdoutLockWriteAllSpec_frameX16 (lockPtr : BitVec 64) (ldq : Dfrac)
-    (reentrantPtr cap bufPtr strPtr : BitVec 64) (dq : Dfrac)
-    (bs bufBytes outBytes : List (BitVec 8)) :
-    (stdoutLockWriteAllSpec lockPtr ldq reentrantPtr cap bufPtr strPtr dq bs bufBytes outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdoutLockWriteAllSpec_frameX30 (lockPtr : BitVec 64) (ldq : Dfrac)
-    (reentrantPtr cap bufPtr strPtr : BitVec 64) (dq : Dfrac)
-    (bs bufBytes outBytes : List (BitVec 8)) :
-    (stdoutLockWriteAllSpec lockPtr ldq reentrantPtr cap bufPtr strPtr dq bs bufBytes outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdoutLockWriteAllSpec
 
 abbrev lockWriteAllAtom :=
   rNvXsi_NtNtCsiKaSbYLw9fL_3std2io5stdioNtB5_10StdoutLockNtB7_5Write9write_allAtom

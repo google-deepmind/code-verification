@@ -206,7 +206,7 @@ theorem pqxdhAuthImpl_ec_step1Key (useRo checkAuth : Bool) (S : Setup) (P : Prim
         | with_reducible apply PreservesAt.pure
         | with_reducible apply PreservesAt.get_bind
         | (with_reducible apply PreservesAt.liftM_bind; intro _)
-        | (with_reducible apply PreservesAt.set_bind; exact h_step1 _ _ _ _ _ _ _ _)
+        | (with_reducible apply PreservesAt.set_bind; first | rfl | exact h_step1 _ _ _ _ _ _ _ _)
         | split)
     suffices h_supp : ∀ x ∈ support ((pqxdhAuthImpl1KeyG useRo checkAuth S P (.recvOPK k j o msg)).run
         st),

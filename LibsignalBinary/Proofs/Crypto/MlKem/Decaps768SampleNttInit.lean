@@ -10,22 +10,23 @@ limitations under the License.
 module
 
 public import ProofLib
+public import LibsignalBinary.Proofs.Crypto.MlKem.AutoSampleRateMeta -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Defs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768SampleNttSponge -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768SampleNttUnpack -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleDefs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejEncDecTriples -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejEncDec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.Keccak -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec.MlKem -- proof-setup: allow-public-import
 public meta import Lean
 public meta import ProofLib
+public meta import LibsignalBinary.Proofs.Crypto.MlKem.AutoSampleRateMeta -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Defs -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768SampleNttSponge -- proof-setup: allow-public-import
 public meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleMeta -- proof-setup: allow-public-import
-public meta import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejEncDecTriples -- proof-setup: allow-public-import
 meta import GeneratedLean.CryptoAtoms
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768SampleNttUnpack
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleBase
@@ -37,7 +38,6 @@ import LibsignalBinary.Proofs.Crypto.MlKem.Decaps768DecodePure
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopKeccakBase
-import LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejEncDec
 
 /-!
 # `Decaps768` `SampleNTT` Initial 3-Column `rej_uniform` & Clamping (`Decaps768SampleNttInit`)
@@ -48,110 +48,27 @@ the 3-column initial `rej_uniform` pass (`+0x5fe4 .. +0x6318`), and the clamping
 -/
 
 set_option autoImplicit false
-set_option maxHeartbeats 400000
-set_option maxRecDepth 262144
 
 public section
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768SampleNttInit
 
 section InitHelpersMeta
-open Lean Meta Elab Tactic
-open Carbon.ObjLink (CodeAtomLoaded)
+open AtomSep.ObjLink (CodeAtomLoaded)
+open LibsignalBinary.Proofs.Crypto.MlKem.AutoSampleRateMeta (runFocusOffs)
 open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Defs (Decaps768LoadedCtx)
-open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleMeta (
-  collectAtomsI mkSepChainI proveDirectPermI parseSpAddOffExt?
-)
-open LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejEncDecTriples (rejEncDecSubAtom)
-
-meta partial def normUninitSpine (e : Expr) : MetaM Expr := do
-  let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
-    return mkApp2 (mkConst ``Carbon.sepConj)
-      (← normUninitSpine (ec.getArg! 0)) (← normUninitSpine (ec.getArg! 1))
-  else if ec.isAppOfArity ``Carbon.ptsToUninit 2 then
-    let bvE := mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) (ec.getArg! 1)
-    if let some bv ← Carbon.SymExecImpl.evalClosedBitVecNat? 64 bvE then
-      return mkApp2 (mkConst ``Carbon.ptsToUninit) (ec.getArg! 0) (mkRawNatLit bv.toNat)
-  return e
-
-elab "sponge_norm_uninit_lits" : tactic => withMainContext do
-  let g ← getMainGoal
-  g.withContext do
-    let tgt := (← instantiateMVars (← g.getType)).cleanupAnnotations
-    let pre' ← normUninitSpine (tgt.getArg! 2)
-    let tgt' := mkApp4 (mkConst ``Carbon.Reaches) (tgt.getArg! 0) (tgt.getArg! 1) pre' (tgt.getArg! 3)
-    replaceMainGoal [← g.replaceTargetDefEq tgt']
-
-elab "sponge_perm" : tactic => withMainContext do
-  let g ← getMainGoal
-  g.withContext do
-    let tgt := (← instantiateMVars (← g.getType)).cleanupAnnotations
-    g.assign (← proveDirectPermI (tgt.getArg! 0) (tgt.getArg! 1))
-    replaceMainGoal []
-
-meta def isRejSubLoaded (e : Expr) : Bool :=
-  let ec := e.cleanupAnnotations
-  ec.isAppOfArity ``CodeAtomLoaded 2 && (ec.getArg! 0).cleanupAnnotations.isConstOf ``rejEncDecSubAtom
-
-meta partial def dropRejSubInTree (e : Expr) : MetaM (Expr × Expr) := do
-  let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
-    let l := ec.getArg! 0; let r := ec.getArg! 1
-    let (l', hl) ← dropRejSubInTree l; let (r', hr) ← dropRejSubInTree r
-    let mid := mkApp2 (mkConst ``Carbon.sepConj) l' r'
-    let hMono := mkAppN (mkConst ``Carbon.sepConj_mono) #[l, l', r, r', hl, hr]
-    if isRejSubLoaded l' then
-      return (r', mkAppN (mkConst ``Carbon.Entails.trans) #[e, mid, r', hMono, mkApp2 (mkConst ``Carbon.sepConj_elim_right) l' r'])
-    if isRejSubLoaded r' then
-      return (l', mkAppN (mkConst ``Carbon.Entails.trans) #[e, mid, l', hMono, mkApp2 (mkConst ``Carbon.sepConj_elim_left) l' r'])
-    return (mid, hMono)
-  return (e, mkApp (mkConst ``Carbon.Entails.refl) e)
-
-elab "sponge_drop_rej_sub" : tactic => withMainContext do
-  let g ← getMainGoal
-  g.withContext do
-    let tgt := (← instantiateMVars (← g.getType)).cleanupAnnotations
-    let onExit := tgt.getArg! 0; let pc := tgt.getArg! 1; let pre := tgt.getArg! 2; let post := tgt.getArg! 3
-    let (pre', hEnt) ← dropRejSubInTree pre
-    let mCont ← mkFreshExprSyntheticOpaqueMVar (mkApp4 (mkConst ``Carbon.Reaches) onExit pc pre' post)
-    g.assign (mkAppN (mkConst ``Carbon.Reaches.mono_pre) #[onExit, pc, pre, pre', post, hEnt, mCont])
-    replaceMainGoal [mCont.mvarId!]
+open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleMeta (proveDirectPermI)
 
 elab "decaps_focus_with_ctx" ppSpace spStx:term:max ppSpace "[" offsStx:num,* "]" : tactic =>
-  withMainContext do
-    let g ← getMainGoal
-    g.withContext do
-      let sp ← elabTerm spStx (some (mkApp (mkConst ``BitVec) (mkNatLit 64)))
-      let keepOffs : Array Nat := offsStx.getElems.map (·.getNat)
-      let tgt := (← instantiateMVars (← g.getType)).cleanupAnnotations
-      let onExit := tgt.getArg! 0; let pc := tgt.getArg! 1; let preActual := tgt.getArg! 2; let post := tgt.getArg! 3
-      let mut keepAtoms : Array Expr := #[]; let mut frameAtoms : Array Expr := #[]
-      for a in collectAtomsI preActual do
-        let ac := a.cleanupAnnotations
-        let keep ←
-          if ac.isAppOfArity ``Decaps768LoadedCtx 1 || ac.isAppOfArity ``CodeAtomLoaded 2 || ac.isAppOfArity ``Carbon.regsOwn 1 then pure true
-          else if ac.isAppOfArity ``Carbon.ptsTo 3 || ac.isAppOfArity ``Carbon.ptsToUninit 2 then
-            match ← parseSpAddOffExt? sp (ac.getArg! 0) with
-            | some offN => pure (keepOffs.contains offN)
-            | none => pure true
-          else pure false
-        if keep then keepAtoms := keepAtoms.push a else frameAtoms := frameAtoms.push a
-      let rChain := mkSepChainI frameAtoms; let targetPre := mkSepChainI (keepAtoms.push rChain)
-      let hPerm ← proveDirectPermI preActual targetPre
-      let subTy ← withLocalDeclD `R_bg (mkConst ``Carbon.SepProp) fun rVar => do
-        withLocalDeclD `hR_bg (← mkEq rVar rChain) fun hEqVar =>
-          mkForallFVars #[rVar, hEqVar] (mkApp4 (mkConst ``Carbon.Reaches) onExit pc (mkSepChainI (keepAtoms.push rVar)) post)
-      let mSub ← mkFreshExprSyntheticOpaqueMVar subTy
-      g.assign (mkAppN (mkConst ``Carbon.Reaches.mono_pre)
-        #[onExit, pc, preActual, targetPre, post, hPerm, mkApp2 mSub rChain (← mkEqRefl rChain)])
-      replaceMainGoal [mSub.mvarId!]
+  runFocusOffs proveDirectPermI
+    (fun ac => ac.isAppOfArity ``Decaps768LoadedCtx 1 || ac.isAppOfArity ``CodeAtomLoaded 2)
+    spStx (offsStx.getElems.map (·.getNat))
 end InitHelpersMeta
 
 open Arm64 (PState leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (MachineRegs SepProp Reaches regsOwn ptsTo ptsToUninit)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (MachineRegs SepProp Reaches regsOwn ptsTo ptsToUninit)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768DecodePure (decapsCtx_neonCode)
 open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Defs (
   decapsulateNeonAtom zetasAtom Decaps768LoadedCtx decapsulateNeonAtom_len
@@ -170,7 +87,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1SampleDefs (
 open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs (keccakRcAtom dualLane)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase (subAtom shiftPl codeAtomLoaded_subslice_noRelocs)
 open LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejEncDec (step_rej_chunks_ed)
-open LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejEncDecTriples (
+open LibsignalBinary.Proofs.Crypto.MlKem.SampleNttLoopRejEncDec (
   rejEncDecSubAtom codeAtomLoaded_rejDec_init rejEncDecRegs
 )
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec (
@@ -200,10 +117,10 @@ private def clampInitBytes : List (BitVec 8) :=
 
 private theorem cal_rej_hdr (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢
     CodeAtomLoaded (subAtom 356 rejInitHdrBytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x5fe4#64)) :=
-  (decapsCtx_neonCode pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 356) (start := 0x5fe4) (len := 0x30) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide))
+  (decapsCtx_neonCode pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 356) (start := 0x5fe4) (len := 0x30) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
 private theorem cal_clamp_init (pl : LinkPlacement) : Decaps768LoadedCtx pl ⊢
     CodeAtomLoaded (subAtom 357 clampInitBytes) (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x6318#64)) :=
-  (decapsCtx_neonCode pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 357) (start := 0x6318) (len := 0x68) rfl (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide))
+  (decapsCtx_neonCode pl).trans (codeAtomLoaded_subslice_noRelocs (idx := 357) (start := 0x6318) (len := 0x68) (by decide +kernel) (by decide) (by decide) (by decide) (by rw [decapsulateNeonAtom_len]; omega) (by decide +kernel))
 
 /-! ## 2. Shared `+0x6378` Tail Branch & Full `step_sample_init` (`+0x59e8 -> +0x4060 ∨ +0x6380`) -/
 
@@ -229,7 +146,7 @@ theorem step_clamp_c0_tail {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   intro R_bg hR_bg
   ntt768_chunk_steps (latch := false) to 0x64
   sym_branch hbr <;> try simp only [readReg64_gpr9] at hbr
-  · refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  · refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
     subst hR_bg
     rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x6318#64)).atomAddr (subAtom 357 clampInitBytes).id - 0x22b8#64 =
       pl.atomAddr decapsulateNeonAtom.id + 0x4060#64 by
@@ -237,7 +154,7 @@ theorem step_clamp_c0_tail {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         rw [BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl]
     grab_regs_own rbP
     refine Reaches.mono_pre (by subst rbP; sep_perm) (hall256 rbP.pstate (clamp_eq256_of_bhi hraw0 hbr))
-  · refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  · refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
     subst hR_bg
     rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x6318#64)).atomAddr (subAtom 357 clampInitBytes).id + 0x68#64 =
       pl.atomAddr decapsulateNeonAtom.id + 0x6380#64 by
@@ -245,34 +162,10 @@ theorem step_clamp_c0_tail {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     grab_regs_own rbP
     refine Reaches.mono_pre (by subst rbP; sep_perm) (hlt256 rbP.pstate (clamp_lt256_of_not_bhi hraw0 hbr))
 
-theorem step_rej_chunks_ed_aligned {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (rb : MachineRegs) {dq : Carbon.Dfrac} {slotPtr bufPtr : BitVec 64}
-    (rem : Nat) {sampled : Nat} {hws : List (BitVec 16)} {buf : List (BitVec 8)}
-    {R : SepProp} {post : BitVec 64 → SepProp}
-    (hx12 : rb.x12 = BitVec.ofNat 64 sampled) (hx13 : rb.x13 = slotPtr)
-    (hx14 : rb.x14 = bufPtr + 11#64) (hx15 : rb.x15 = BitVec.ofNat 64 (rem + 1))
-    (hs_le : sampled ≤ 271) (hrem : rem < 21) (hhws : hws.length = 272)
-    (hbuf : 24 * (rem + 1) ≤ buf.length) (hbuf64 : buf.length ≤ 2 ^ 64)
-    (hnext : ∀ (wbase' acc' x0' x1' x18' : BitVec 64) (pst' : PState),
-      let res := rejChunksFoldPure buf (rem + 1) sampled hws
-      Reaches onExit (pl.atomAddr rejEncDecSubAtom.id - 0x2c#64)
-        (CodeAtomLoaded rejEncDecSubAtom pl ∗
-          regsOwn (rejEncDecRegs rb (BitVec.ofNat 64 res.1) slotPtr
-            ((bufPtr + BitVec.ofNat 64 (24 * (rem + 1))) + 11#64)
-            0#64 wbase' acc' x0' x1' x18' pst') ∗
-          ptsTo bufPtr dq buf ∗ ptsTo slotPtr .full (packHalfwordsLE res.2) ∗ R) post) :
-    Reaches onExit (pl.atomAddr rejEncDecSubAtom.id + 0x10#64)
-      (CodeAtomLoaded rejEncDecSubAtom pl ∗ regsOwn rb ∗
-        ptsTo bufPtr dq buf ∗ ptsTo slotPtr .full (packHalfwordsLE hws) ∗ R) post := by
-  have hrb : rb = rejEncDecRegs rb (BitVec.ofNat 64 sampled) slotPtr (bufPtr + 11#64)
-      (BitVec.ofNat 64 (rem + 1)) rb.x16 rb.x17 rb.x0 rb.x1 rb.x18 rb.pstate := by
-    cases rb; simp_all [rejEncDecRegs]
-  refine Reaches.mono_pre ?_
-    (step_rej_chunks_ed (x16 := rb.x16) (x17 := rb.x17) (x0 := rb.x0) (x1 := rb.x1)
-      (x18 := rb.x18) (pst := rb.pstate) rb rem hs_le hrem hhws hbuf hbuf64 hnext)
-  conv => lhs; rw [hrb]
-  exact Carbon.Entails.refl _
+export AutoSampleRateMeta (step_rej_chunks_ed_aligned)
 
+set_option maxHeartbeats 400000 in
+set_option maxRecDepth 262144 in
 attribute [local irreducible] dualLane keccakF1600 sAbs in
 /-- Steps `UnpackInit` (`+0x59e8 .. +0x5fe4`), 3-col initial `rej_uniform` (`+0x5fe4 .. +0x6318`),
     and `ClampInit` (`+0x6318 .. +0x6380`), branching to `+0x4060` (`c0 = c1 = c2 = 256`) or
@@ -357,7 +250,7 @@ theorem step_sample_init {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   intro R_rh0 hR_rh0
   ntt768_chunk_steps to 0x2c
   sym_step
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
   subst hR_rh0
   rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x5fe4#64)).atomAddr (subAtom 356 rejInitHdrBytes).id + 0x40#64 =
     (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x6014#64)).atomAddr rejEncDecSubAtom.id + 0x10#64 by
@@ -378,7 +271,7 @@ theorem step_sample_init {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       (by dsimp only [rbRej0]; bv_omega) (by dsimp only [rbRej0]; rfl)
       (by decide) (by decide) (by simp)
       (by rw [shake128FirstBlocks_length]) (by rw [shake128FirstBlocks_length]; decide)
-      fun wb0 ac0 t00 t01 t02 pst0 => ?_) (by sep_cancel; exact Carbon.Entails.refl _)
+      fun wb0 ac0 t00 t01 t02 pst0 => ?_) (by sep_cancel; exact AtomSep.Entails.refl _)
   dsimp only [rejEncDecRegs, rbRej0]; repeat rw [add_eq_hadd]
   repeat rw [BitVec.add_assoc]; try dsimp only [BitVec.reduceAdd]
   have hraw0_inv : RejSlotRawInv
@@ -411,7 +304,7 @@ theorem step_sample_init {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     try rw [show (sp + 0x4b60#64) + (1#64 <<< 3) = sp + 0x4b68#64 by
       change (sp + 0x4b60#64) + 8#64 = sp + 0x4b68#64; rw [BitVec.add_assoc]; rfl]
     sym_step
-    refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+    refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
     subst hR_rh1
     rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x5fe4#64)).atomAddr (subAtom 356 rejInitHdrBytes).id + 0x40#64 =
       (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x6014#64)).atomAddr rejEncDecSubAtom.id + 0x10#64 by
@@ -429,7 +322,7 @@ theorem step_sample_init {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         (by dsimp only [rbRej1]; bv_omega) (by dsimp only [rbRej1]; rfl)
         (by decide) (by decide) (by simp)
         (by rw [shake128FirstBlocks_length]) (by rw [shake128FirstBlocks_length]; decide)
-        fun wb1 ac1 t10 t11 t12 pst1 => ?_) (by sep_cancel; exact Carbon.Entails.refl _)
+        fun wb1 ac1 t10 t11 t12 pst1 => ?_) (by sep_cancel; exact AtomSep.Entails.refl _)
     dsimp only [rejEncDecRegs, rbRej1]
     repeat rw [BitVec.add_assoc]
     have hraw1_inv : RejSlotRawInv
@@ -466,7 +359,7 @@ theorem step_sample_init {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       try rw [show (sp + 0x4b60#64) + (2#64 <<< 3) = sp + 0x4b70#64 by
         change (sp + 0x4b60#64) + 16#64 = sp + 0x4b70#64; rw [BitVec.add_assoc]; rfl]
       sym_step
-      refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
       subst hR_rh2
       rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x5fe4#64)).atomAddr (subAtom 356 rejInitHdrBytes).id + 0x40#64 =
         (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x6014#64)).atomAddr rejEncDecSubAtom.id + 0x10#64 by
@@ -484,7 +377,7 @@ theorem step_sample_init {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
           (by dsimp only [rbRej2]; bv_omega) (by dsimp only [rbRej2]; rfl)
           (by decide) (by decide) (by simp)
           (by rw [shake128FirstBlocks_length]) (by rw [shake128FirstBlocks_length]; decide)
-          fun wb2 ac2 t20 t21 t22 pst2 => ?_) (by sep_cancel; exact Carbon.Entails.refl _)
+          fun wb2 ac2 t20 t21 t22 pst2 => ?_) (by sep_cancel; exact AtomSep.Entails.refl _)
       dsimp only [rejEncDecRegs, rbRej2]
       repeat rw [BitVec.add_assoc]
       have hraw2_inv : RejSlotRawInv
@@ -514,7 +407,7 @@ theorem step_sample_init {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       try rw [show (sp + 0x4b60#64) + (2#64 <<< 3) = sp + 0x4b70#64 by
         change (sp + 0x4b60#64) + 16#64 = sp + 0x4b70#64; rw [BitVec.add_assoc]; rfl]
       sym_branch hbr_c3
-      · refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+      · refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
         subst hR_rh3
         sponge_drop_rej_sub
         subst hR_rej
@@ -541,7 +434,7 @@ theorem step_sample_init {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         sym_branch hbr_cl2 <;> repeat rw [readReg64_gpr11] at hbr_cl2
         · -- `raw2 < 256` -> `+0x6370 .. +0x6374 -> +0x6380`
           ntt768_chunk_steps (latch := false) to 0x68
-          refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+          refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
           subst hR_cl
           rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x6318#64)).atomAddr (subAtom 357 clampInitBytes).id + 0x68#64 =
             pl.atomAddr decapsulateNeonAtom.id + 0x6380#64 by
@@ -575,7 +468,7 @@ theorem step_sample_init {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
           sym_branch hbr_cl1 <;> repeat rw [readReg64_gpr10] at hbr_cl1
           · -- `raw1 ≥ 256` -> `+0x6378`
             have hc1_eq := clamp_eq256_of_bhs hraw1_le hbr_cl1
-            refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+            refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
             subst hR_cl
             rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x6318#64)).atomAddr (subAtom 357 clampInitBytes).id + 0x60#64 =
               pl.atomAddr decapsulateNeonAtom.id + 0x6378#64 by
@@ -619,7 +512,7 @@ theorem step_sample_init {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
           · -- `raw1 < 256` -> `+0x636c: b +0x6380`
             have hc1_lt := clamp_lt256_of_not_bhs hraw1_le hbr_cl1
             ntt768_chunk_steps (latch := false) to 0x68
-            refine Reaches.mono_pre (Carbon.sepConj_elim_right _ _) ?_
+            refine Reaches.mono_pre (AtomSep.sepConj_elim_right _ _) ?_
             subst hR_cl
             rw [show (shiftPl pl (pl.atomAddr decapsulateNeonAtom.id + 0x6318#64)).atomAddr (subAtom 357 clampInitBytes).id + 0x68#64 =
               pl.atomAddr decapsulateNeonAtom.id + 0x6380#64 by

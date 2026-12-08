@@ -38,6 +38,9 @@ open Proofs.libsignal.SR (AesW)
 open Symbolic.Swarm.TRREF.SpqrSemOf
 open Symbolic.Swarm.CREF.Cli
 
+open Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure (recordBytes_sessionToRecordRecPending_of_canonical_Q
+  sessionToRecordRecPending)
+
 /-! ## `PureRecPending` and `SingleSession` on `encodeRecordUnderExtras` -/
 
 theorem recPending_iff_pureRecPending {b : HwBytes} :
@@ -49,9 +52,7 @@ theorem singleSession_encodeRecordX_of_wfPq {W : PEParams} {st : PqParty}
     (hwf : PqxdhPartyInSpecDomain W st) (hsess : st.session = some (x, g)) :
     DY.Libsignal.Composed.Refinement.SingleSession (encodeRecordUnderExtras (fun _ => x) g) := by
   have hrc := recordCanonical_Q_of_wfPq hwf hsess
-  exact ⟨Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.sessionToRecordRecPending (pqSession x g),
-    hrc.1.trans
-      (Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.recordBytes_sessionToRecordRecPending_of_canonical_Q
+  exact ⟨sessionToRecordRecPending (pqSession x g), hrc.1.trans (recordBytes_sessionToRecordRecPending_of_canonical_Q
         hrc).symm,
     rfl⟩
 
@@ -67,23 +68,17 @@ theorem recPending_encodeRecordX_iff {W : PEParams} {st : PqParty}
     | true => rfl
     | false =>
       exfalso
-      have hb₁ : encodeRecordUnderExtras (fun _ => x) g =
-          DY.Libsignal.Composed.Refinement.recordBytes
-            (Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.sessionToRecordRecPending sess) :=
-        hrc.1.trans
-          (Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.recordBytes_sessionToRecordRecPending_of_canonical_Q
-            hrc).symm
-      have hb₂ : encodeRecordUnderExtras (fun _ => x) g =
-          DY.Libsignal.Composed.Refinement.recordBytes
-            (Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.sessionToRecordRecPending (pqSession x g)) :=
-        hrc_pq.1.trans
-          (Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.recordBytes_sessionToRecordRecPending_of_canonical_Q
-            hrc_pq).symm
+      have hb₁ : encodeRecordUnderExtras (fun _ => x) g = DY.Libsignal.Composed.Refinement.recordBytes
+            (sessionToRecordRecPending sess) :=
+        hrc.1.trans (recordBytes_sessionToRecordRecPending_of_canonical_Q hrc).symm
+      have hb₂ : encodeRecordUnderExtras (fun _ => x) g = DY.Libsignal.Composed.Refinement.recordBytes
+            (sessionToRecordRecPending (pqSession x g)) :=
+        hrc_pq.1.trans (recordBytes_sessionToRecordRecPending_of_canonical_Q hrc_pq).symm
       have hinj := Symbolic.Swarm.CREF.TR.recordBytes_injective (hb₁.symm.trans hb₂)
       have hcur := congrArg (fun r => r.current.pendingPreKey) hinj
       obtain ⟨p, hp_some⟩ := Option.isSome_iff_exists.mp his
       simp [Symbolic.Swarm.CREF.TR.normPending, Symbolic.Swarm.CREF.TR.normPendingS,
-        Symbolic.Swarm.CREF.CliPure.TR.SendRetCoinsCliPure.sessionToRecordRecPending, hp_some] at hcur
+        sessionToRecordRecPending, hp_some] at hcur
       rw [hppk] at hcur
       exact Bool.noConfusion hcur.1
   · intro hppk
@@ -121,18 +116,15 @@ open DY.Libsignal.Refinement (sha256CompressFunction)
 abbrev trSendDrawSizeOf (i : ExternInterpretation) : List (BitVec 8) → Nat :=
   trSendDrawSize (sha256CompressFunction i) (mlkemOf i) (hmacFnOf i)
 
-private theorem generate_eq_match_sd (K : MlKem) (tape : List (BitVec 8)) :
-    generate K tape =
+private theorem generate_eq_match_sd (K : MlKem) (tape : List (BitVec 8)) : generate K tape =
       match (if h : (tape.take KEY_GENERATION_SEED_SIZE).length = KEY_GENERATION_SEED_SIZE
              then some ⟨tape.take KEY_GENERATION_SEED_SIZE, h⟩ else none) with
       | none => .error (.rngExhausted KEY_GENERATION_SEED_SIZE tape.length)
       | some seed =>
         let (hdr, ek, dk) := K.fromSeed seed
-        .ok ({ ek := ek.toList, dk := dk.toList, hdr := hdr.toList },
-          tape.drop KEY_GENERATION_SEED_SIZE) := rfl
+        .ok ({ ek := ek.toList, dk := dk.toList, hdr := hdr.toList }, tape.drop KEY_GENERATION_SEED_SIZE) := rfl
 
-private theorem encaps1_eq_match_sd (K : MlKem) (hdr : Header) (tape : List (BitVec 8)) :
-    encaps1 K hdr tape =
+private theorem encaps1_eq_match_sd (K : MlKem) (hdr : Header) (tape : List (BitVec 8)) : encaps1 K hdr tape =
       match (if h1 : (tape.take SHARED_SECRET_SIZE).length = SHARED_SECRET_SIZE
              then some ⟨tape.take SHARED_SECRET_SIZE, h1⟩ else none) with
       | none => .error (.rngExhausted SHARED_SECRET_SIZE tape.length)
@@ -146,8 +138,7 @@ private def keysOf_sd (K : MlKem) (seed : List.Vector (BitVec 8) 64) : Keys :=
   let (hdr, ek, dk) := K.fromSeed seed
   { ek := ek.toList, dk := dk.toList, hdr := hdr.toList }
 
-private def encaps1Out_sd (K : MlKem) (hdr : Header) (rand : List.Vector (BitVec 8) 32)
-    (rest : List (BitVec 8)) :
+private def encaps1Out_sd (K : MlKem) (hdr : Header) (rand : List.Vector (BitVec 8) 32) (rest : List (BitVec 8)) :
     Except StatesPanic ((Ciphertext1 × EncapsulationState × Secret) × List (BitVec 8)) :=
   match K.encaps1 hdr rand with
   | none => .error .encaps1Failed
@@ -159,8 +150,7 @@ private theorem length_take_of_le_sd {n : Nat} {tape : List (BitVec 8)} (h : n �
 private theorem generate_of_le_sd (K : MlKem) {tape : List (BitVec 8)} (h : 64 ≤ tape.length) :
     generate K tape = .ok (keysOf_sd K ⟨tape.take 64, length_take_of_le_sd h⟩, tape.drop 64) := by
   rw [generate_eq_match_sd]
-  have hlen : (tape.take KEY_GENERATION_SEED_SIZE).length = KEY_GENERATION_SEED_SIZE :=
-    length_take_of_le_sd h
+  have hlen : (tape.take KEY_GENERATION_SEED_SIZE).length = KEY_GENERATION_SEED_SIZE := length_take_of_le_sd h
   rw [dite_eq_left hlen]; rfl
 
 private theorem generate_take_sd (K : MlKem) {tape : List (BitVec 8)} (h : 64 ≤ tape.length) :
@@ -171,26 +161,21 @@ private theorem generate_take_sd (K : MlKem) {tape : List (BitVec 8)} (h : 64 �
       ⟨tape.take 64, length_take_of_le_sd h⟩ := Subtype.ext (by simp)
   rw [hv]
 
-private theorem encaps1_of_le_sd (K : MlKem) (hdr : Header) {tape : List (BitVec 8)}
-    (h : 32 ≤ tape.length) :
-    encaps1 K hdr tape =
-      encaps1Out_sd K hdr ⟨tape.take 32, length_take_of_le_sd h⟩ (tape.drop 32) := by
+private theorem encaps1_of_le_sd (K : MlKem) (hdr : Header) {tape : List (BitVec 8)} (h : 32 ≤ tape.length) :
+    encaps1 K hdr tape = encaps1Out_sd K hdr ⟨tape.take 32, length_take_of_le_sd h⟩ (tape.drop 32) := by
   rw [encaps1_eq_match_sd]
   have hlen : (tape.take SHARED_SECRET_SIZE).length = SHARED_SECRET_SIZE := length_take_of_le_sd h
   rw [dite_eq_left hlen]; rfl
 
-private theorem encaps1_take_sd (K : MlKem) (hdr : Header) {tape : List (BitVec 8)}
-    (h : 32 ≤ tape.length) :
-    encaps1 K hdr (tape.take 32) =
-      encaps1Out_sd K hdr ⟨tape.take 32, length_take_of_le_sd h⟩ [] := by
+private theorem encaps1_take_sd (K : MlKem) (hdr : Header) {tape : List (BitVec 8)} (h : 32 ≤ tape.length) :
+    encaps1 K hdr (tape.take 32) = encaps1Out_sd K hdr ⟨tape.take 32, length_take_of_le_sd h⟩ [] := by
   have h' : 32 ≤ (tape.take 32).length := by rw [length_take_of_le_sd h]
   rw [encaps1_of_le_sd K hdr h']; simp only [List.drop_take, Nat.sub_self, List.take_zero]
   have hv : (⟨(tape.take 32).take 32, length_take_of_le_sd h'⟩ : List.Vector (BitVec 8) 32) =
       ⟨tape.take 32, length_take_of_le_sd h⟩ := Subtype.ext (by simp)
   rw [hv]
 
-private theorem ok_bind_sd {ε α β : Type} (x : α) (f : α → Except ε β) :
-    (Except.ok x : Except ε α) >>= f = f x := rfl
+private theorem ok_bind_sd {ε α β : Type} (x : α) (f : α → Except ε β) : (Except.ok x : Except ε α) >>= f = f x := rfl
 
 private theorem liftM_spqr_ok_sd {α : Type} (v : α) :
     (liftM (Except.ok v : Except SpqrPanic α) : Except StatesPanic α) = .ok v := rfl
@@ -200,8 +185,7 @@ private def statesSendCore_sd {P : PolyApi} {Au : AuthApi} (K : MlKem) (s : Stat
 
 private theorem states_send_eq_sd {P : PolyApi} {Au : AuthApi} (K : MlKem) (s : States P Au)
     (tape : List (BitVec 8)) (h : statesDrawSize s ≤ tape.length) :
-    s.send K tape =
-      (statesSendCore_sd K s (tape.take (statesDrawSize s))).map
+    s.send K tape = (statesSendCore_sd K s (tape.take (statesDrawSize s))).map
         (fun o => (o, tape.drop (statesDrawSize s))) := by
   unfold statesSendCore_sd; cases s
   case keysUnsampled st =>
@@ -256,8 +240,7 @@ private def sendPost_sd (D : SpqrApiDeps) (hkdf : HkdfFn) (statePb : PqRatchetSt
 
 private theorem sendPost_eq_sd (D : SpqrApiDeps) (hkdf : HkdfFn) (statePb : PqRatchetStatePB D.V1StatePB)
     (q : SpqrApiResult (D.MessageV1 × Option EpochSecret × D.States) × List (BitVec 8)) :
-    sendPost_sd D hkdf statePb q =
-      ((match q.1 with
+    sendPost_sd D hkdf statePb q = ((match q.1 with
         | .error e => .error e
         | .ok (msg, key, st1) => sendAfterStates D hkdf statePb msg key st1), q.2) := by
   rcases q with ⟨r, t⟩; rcases r with _ | ⟨_, _, _⟩ <;> rfl
@@ -275,8 +258,7 @@ private theorem send_eq_preSend_sd (D : SpqrApiDeps) (hkdf : HkdfFn) (state tape
 private theorem send_of_preSend_ok_sd (D : SpqrApiDeps) (hkdf : HkdfFn) {st : List (BitVec 8)}
     {statePb : PqRatchetStatePB D.V1StatePB} {st0 : D.States}
     (hp : preSend_sd D st = .ok (statePb, st0)) (tape : List (BitVec 8)) :
-    CryptoVerification.LibsignalSpqrV1.send D hkdf st tape =
-      ((match (D.statesSend st0 tape).1 with
+    CryptoVerification.LibsignalSpqrV1.send D hkdf st tape = ((match (D.statesSend st0 tape).1 with
         | .error e => .error e
         | .ok (msg, key, st1) => sendAfterStates D hkdf statePb msg key st1),
        (D.statesSend st0 tape).2) := by
@@ -284,8 +266,7 @@ private theorem send_of_preSend_ok_sd (D : SpqrApiDeps) (hkdf : HkdfFn) {st : Li
   rw [hp] at h1
   exact h1.trans (sendPost_eq_sd D hkdf statePb (D.statesSend st0 tape))
 
-private theorem trSendDrawSize_eq_sd (F : ShaCompress) (K : MlKem) (mac : HmacFn)
-    (st : List (BitVec 8)) :
+private theorem trSendDrawSize_eq_sd (F : ShaCompress) (K : MlKem) (mac : HmacFn) (st : List (BitVec 8)) :
     trSendDrawSize F K mac st =
       match preSend_sd (spqrDepsWithMac F K mac) st with
       | .error _ => 0
@@ -317,8 +298,7 @@ private theorem statesSend_fst_take_sd (F : ShaCompress) (K : MlKem) (mac : Hmac
     rw [length_take_of_le_sd h]
   rw [spqrDepsWithMac_statesSend_sd, spqrDepsWithMac_statesSend_sd]
   unfold statesSendBody_sd
-  rw [states_send_eq_sd K st0 (tape.take _) h', List.take_take, Nat.min_self,
-      states_send_eq_sd K st0 tape h]
+  rw [states_send_eq_sd K st0 (tape.take _) h', List.take_take, Nat.min_self, states_send_eq_sd K st0 tape h]
   rcases statesSendCore_sd K st0 (tape.take (statesDrawSize st0)) with e | _
   · cases e <;> rfl
   · rfl
@@ -333,16 +313,13 @@ theorem trSendDrawSizeOf_cases (i : ExternInterpretation) (st : List (BitVec 8))
 theorem send_take_trSendDrawSize_spqrModelOf (i : ExternInterpretation)
     (st tape : List (BitVec 8)) (hlen : trSendDrawSizeOf i st ≤ tape.length) :
     (spqrModelOf i).send st (tape.take (trSendDrawSizeOf i st)) = (spqrModelOf i).send st tape ∧
-      ((spqrModelOf i).sendPanics st (tape.take (trSendDrawSizeOf i st)) ↔
-        (spqrModelOf i).sendPanics st tape) := by
+      ((spqrModelOf i).sendPanics st (tape.take (trSendDrawSizeOf i st)) ↔ (spqrModelOf i).sendPanics st tape) := by
   let F := sha256CompressFunction i
   let K := mlkemOf i
   let mac := hmacFnOf i
-  have hfst :
-      (CryptoVerification.LibsignalSpqrV1.send (spqrDepsWithMac F K mac) (spqrHkdfWith F)
+  have hfst : (CryptoVerification.LibsignalSpqrV1.send (spqrDepsWithMac F K mac) (spqrHkdfWith F)
         st (tape.take (trSendDrawSize F K mac st))).1 =
-      (CryptoVerification.LibsignalSpqrV1.send (spqrDepsWithMac F K mac) (spqrHkdfWith F)
-        st tape).1 := by
+      (CryptoVerification.LibsignalSpqrV1.send (spqrDepsWithMac F K mac) (spqrHkdfWith F) st tape).1 := by
     change trSendDrawSize F K mac st ≤ tape.length at hlen
     rw [trSendDrawSize_eq_sd] at hlen ⊢
     rcases hp : preSend_sd (spqrDepsWithMac F K mac) st with r | ⟨statePb, st0⟩
@@ -370,16 +347,14 @@ end SpqrDraw
 @[expose] def sendMidOf (coins : HwBytes) : List MachineEvent :=
   if coins = [] then [] else [.rng coins]
 
-theorem trSendDrawSizeOf_le_64 (interp : ExternInterpretation) (pq : HwBytes) :
-    trSendDrawSizeOf interp pq ≤ 64 := by
+theorem trSendDrawSizeOf_le_64 (interp : ExternInterpretation) (pq : HwBytes) : trSendDrawSizeOf interp pq ≤ 64 := by
   rcases trSendDrawSizeOf_cases interp pq with h | h | h <;> omega
 
 theorem sendCoinsOf_prefix (interp : ExternInterpretation) (pq r_coins : HwBytes) :
     sendCoinsOf interp pq r_coins <+: r_coins :=
   List.take_prefix _ _
 
-theorem sendMidOf_cases (coins : HwBytes) :
-    (coins = [] ∧ sendMidOf coins = []) ∨
+theorem sendMidOf_cases (coins : HwBytes) : (coins = [] ∧ sendMidOf coins = []) ∨
       (coins ≠ [] ∧ sendMidOf coins = [.rng coins]) := by
   unfold sendMidOf
   split_ifs with h
@@ -388,8 +363,7 @@ theorem sendMidOf_cases (coins : HwBytes) :
 
 theorem spqrModelOf_send_sendCoinsOf (interp : ExternInterpretation)
     (pq : HwBytes) {r_coins : HwBytes} (hr : r_coins.length = 64) :
-    (spqrModelOf interp).send pq (sendCoinsOf interp pq r_coins) =
-        (spqrModelOf interp).send pq r_coins ∧
+    (spqrModelOf interp).send pq (sendCoinsOf interp pq r_coins) = (spqrModelOf interp).send pq r_coins ∧
       ((spqrModelOf interp).sendPanics pq (sendCoinsOf interp pq r_coins) ↔
         (spqrModelOf interp).sendPanics pq r_coins) :=
   send_take_trSendDrawSize_spqrModelOf interp pq r_coins
@@ -404,8 +378,7 @@ theorem outgoingTripleRatchet_encryptW_sendCoinsOf
       Mut.exec (Proofs.libsignal.SR.OutgoingTripleRatchet.encryptW C W_aes codec
         (pureSpqrOf interp) m addrs r_coins) otr := by
   obtain ⟨hsend, hpan⟩ := spqrModelOf_send_sendCoinsOf interp otr.pqrState hr
-  have hpan_eq : (spqrModelOf interp).sendPanics otr.pqrState
-      (sendCoinsOf interp otr.pqrState r_coins) =
+  have hpan_eq : (spqrModelOf interp).sendPanics otr.pqrState (sendCoinsOf interp otr.pqrState r_coins) =
       (spqrModelOf interp).sendPanics otr.pqrState r_coins :=
     Bool.eq_iff_iff.mpr hpan
   unfold Proofs.libsignal.SR.OutgoingTripleRatchet.encryptW pureSpqrOf
@@ -417,8 +390,7 @@ theorem sessionState_messageEncryptW_sendCoinsOf
     (st : SessionState HwBytes) :
     Proofs.libsignal.SR.SessionState.messageEncryptW C W_aes codec (pureSpqrOf interp)
         addrs m (sendCoinsOf interp st.pqRatchetState r_coins) st =
-      Proofs.libsignal.SR.SessionState.messageEncryptW C W_aes codec (pureSpqrOf interp)
-        addrs m r_coins st := by
+      Proofs.libsignal.SR.SessionState.messageEncryptW C W_aes codec (pureSpqrOf interp) addrs m r_coins st := by
   unfold Proofs.libsignal.SR.SessionState.messageEncryptW
   rcases hfrom : Mut.exec OutgoingTripleRatchet.fromSessionState st with ⟨e | otr, taken⟩
   · rfl

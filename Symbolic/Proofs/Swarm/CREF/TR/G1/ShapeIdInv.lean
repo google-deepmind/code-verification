@@ -34,6 +34,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF.TR.G1
 
+open DY.Bytes.PartialFunction (combine_eq)
+
 cref_open
 open DY.Libsignal.TripleRatchet (TRState)
 
@@ -46,55 +48,51 @@ unseal DY.Bytes in
 private instance subRandomSId (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subLit0SId (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction concretizeLit (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, litFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subConcat0SId (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction concretizeConcat (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, concatFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, concatFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subDhPkSId (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeDhPk i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, dhFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subDhSId (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeDh i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, dhFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subKdf0SId (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKdf i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, kdfFuns, combine_eq]; rfl⟩
 unseal DY.Bytes in
 private instance subVariant0SId (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeVariant i) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, x25519Funs, combine_eq]; rfl⟩
 
 /-- A term `u : DY.Bytes` whose `.shape` under `gamma'` is identically `u` for all `(i, S, g)`. -/
-abbrev TermShapeId (u : DY.Bytes) : Prop :=
-  ∀ i S g, (gamma' i S g u).shape = u
+abbrev TermShapeId (u : DY.Bytes) : Prop := ∀ i S g, (gamma' i S g u).shape = u
 
-theorem termShapeId_literalToBytes (b : ByteArray) :
-    TermShapeId (Literal.literalToBytes b) := by
+theorem termShapeId_literalToBytes (b : ByteArray) : TermShapeId (Literal.literalToBytes b) := by
   intro i S g
   unfold gamma'
   show ((({ lit := b } : DY.Literal.Literal.SubF DY.Bytes).pack).rec (concretizeAll i S g)).shape = _
   rw [DY.Bytes.rec_eq concretizeLit (concretizeAll i S g)]
   rfl
 
-theorem termShapeId_litOf (v : HwBytes) : TermShapeId (litOf v) :=
-  termShapeId_literalToBytes _
+theorem termShapeId_litOf (v : HwBytes) : TermShapeId (litOf v) := termShapeId_literalToBytes _
 
-theorem termShapeId_randTerm_of_ne_zero (t n : Nat) (hn : n ≠ 0) :
-    TermShapeId (randTerm t n) := by
+theorem termShapeId_randTerm_of_ne_zero (t n : Nat) (hn : n ≠ 0) : TermShapeId (randTerm t n) := by
   intro i S g
   unfold gamma' randTerm
   rw [DY.Bytes.rec_eq (concretizeRandom g) (concretizeAll i S g)]
@@ -138,8 +136,7 @@ theorem termShapeId_of_dhPk {sk : DY.Bytes} (h : TermShapeId (dhPk sk)) : TermSh
   have h3 := congrArg (fun u : DY.Bytes => u.view? DY.DiffieHellman.DhPk.SubF) h2
   change DY.Bytes.view? (({ sk := (gamma' i S g sk).shape } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack)
       DY.DiffieHellman.DhPk.SubF =
-    DY.Bytes.view? (({ sk := sk } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack)
-      DY.DiffieHellman.DhPk.SubF at h3
+    DY.Bytes.view? (({ sk := sk } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack) DY.DiffieHellman.DhPk.SubF at h3
   rw [DY.BytesView.view_pack, DY.BytesView.view_pack, Option.some.injEq] at h3
   exact congrArg DY.DiffieHellman.DhPk.SubF.sk h3
 

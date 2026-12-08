@@ -109,8 +109,7 @@ theorem stateRel_sessionToRecordRec_advance_TR
 
 abbrev spqrSemOf := compSemOf
 
-theorem spqrSendOf_compSemOf_of_send_some (i : ExternInterpretation)
-    (hEq : ExternCryptoLawsHold i)
+theorem spqrSendOf_compSemOf_of_send_some (i : ExternInterpretation) (hEq : ExternCryptoLawsHold i)
     {stBytes coinsBytes st' msg : HwBytes} {salt? : Salt}
     (hsend : (spqrModelOf i).send stBytes coinsBytes = some (st', salt?, msg)) :
     Symbolic.Swarm.SHARED.SpqrBytes.spqrSendStateOf i stBytes coinsBytes = st' ∧
@@ -124,13 +123,11 @@ theorem spqrSendOf_compSemOf_of_send_some (i : ExternInterpretation)
   exact ⟨h1, h2, h3⟩
 
 @[expose] def SpqrInitA2BKdf (b : DY.Bytes) : Prop :=
-  ∀ authKey params,
-    b.view? DY.Spqr.InitState.SubF = some ⟨authKey, params⟩ →
+  ∀ authKey params, b.view? DY.Spqr.InitState.SubF = some ⟨authKey, params⟩ →
     params = spqrA2B ∧ ∃ s m, authKey = DY.KdfExtract.kdfExtract s m
 
 def SpqrInitA2B32 (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) (b : DY.Bytes) : Prop :=
-  ∀ authKey params,
-    b.view? DY.Spqr.InitState.SubF = some ⟨authKey, params⟩ →
+  ∀ authKey params, b.view? DY.Spqr.InitState.SubF = some ⟨authKey, params⟩ →
     (gamma i S g authKey).length = 32 ∧ gamma i S g params = [0#8]
 
 theorem spqrInitA2B32_of_kdf (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
@@ -138,15 +135,12 @@ theorem spqrInitA2B32_of_kdf (i : ExternInterpretation) (S : SpqrSem) (g : Ghost
     SpqrInitA2B32 i S g b := by
   intro authKey params hx
   obtain ⟨rfl, s, m, rfl⟩ := h authKey params hx
-  exact ⟨by rw [gamma_kdfExtract_tr]; exact length_hmacWith _ _ _,
-    Symbolic.Swarm.CREF.TR.gamma_spqrParams_a2b i S g⟩
+  exact ⟨by rw [gamma_kdfExtract_tr]; exact length_hmacWith _ _ _, Symbolic.Swarm.CREF.TR.gamma_spqrParams_a2b i S g⟩
 
-theorem spqrSendB_compSemOf_of_send_some (i : ExternInterpretation)
-    (hEq : ExternCryptoLawsHold i)
+theorem spqrSendB_compSemOf_of_send_some (i : ExternInterpretation) (hEq : ExternCryptoLawsHold i)
     {stBytes coinsBytes st' msg : HwBytes} {salt? : Salt}
     (hsend : (spqrModelOf i).send stBytes coinsBytes = some (st', salt?, msg)) :
-    Symbolic.Swarm.SHARED.SpqrBytes.spqrSendB (sha256CompressFunction i)
-      (Symbolic.Swarm.SHARED.HookAuth.mlkemOf i)
+    Symbolic.Swarm.SHARED.SpqrBytes.spqrSendB (sha256CompressFunction i) (Symbolic.Swarm.SHARED.HookAuth.mlkemOf i)
       (Symbolic.Swarm.SHARED.HookAuth.hmacFnOf i) stBytes coinsBytes =
       some (st', saltToBytes salt?, msg) := by
   have hlen := Symbolic.Swarm.SHARED.HmacLen.hmacLen_of_ceh hEq
@@ -158,8 +152,7 @@ theorem spqrSendB_compSemOf_of_send_some (i : ExternInterpretation)
   rw [hsend]
 
 theorem gamma_spqrSend_bridge (i : ExternInterpretation) (hEq : ExternCryptoLawsHold i)
-    (r₀ : ProtocolSetup) (g : Ghost)
-    (stSpqr coinsTerm : DY.Bytes) {newPqState pqMsgBytes : HwBytes} {salt? : Salt}
+    (r₀ : ProtocolSetup) (g : Ghost) (stSpqr coinsTerm : DY.Bytes) {newPqState pqMsgBytes : HwBytes} {salt? : Salt}
     (hinit : SpqrInitA2B32 i (spqrSemOf i r₀) g stSpqr)
     (hsend : (spqrModelOf i).send (gamma i (spqrSemOf i r₀) g stSpqr)
       (gamma i (spqrSemOf i r₀) g coinsTerm) = some (newPqState, salt?, pqMsgBytes)) :
@@ -193,8 +186,7 @@ theorem mut_exec_encryptW_of_send_some (C : Crypto) (W : AesW) (S : SpqrModel)
     (o : OutgoingTripleRatchet (List (BitVec 8))) (ptext : List (BitVec 8))
     (addresses : Option (List (BitVec 8))) (coins newPqState pqMsgBytes : List (BitVec 8))
     (salt? : Salt) (hsend : S.send o.pqrState coins = some (newPqState, salt?, pqMsgBytes))
-    (hidx : o.senderChainKey.index ≠ BitVec.allOnes 32)
-    (hnp : ¬ S.sendPanics o.pqrState coins) :
+    (hidx : o.senderChainKey.index ≠ BitVec.allOnes 32) (hnp : ¬ S.sendPanics o.pqrState coins) :
     Mut.exec (OutgoingTripleRatchet.encryptW C W protoSignalCodec (spqrOfModel S) ptext addresses coins) o =
       (.ok (SignalMessage.new C.F protoSignalCodec o.sessionVersion
           ((o.senderChainKey.messageKeys C.F).generateKeys C.F salt?).macKey
@@ -236,8 +228,7 @@ private theorem applyToSessionState_taken_eq (st : SessionState HwBytes) (sc : S
   rw [hsc]; rfl
 
 theorem pureEvalSendWire_exec (C : Crypto) (W : AesW) (S : SpqrModel)
-    (sess : Session HwBytes) (pendingAddrs : Option HwBytes) (ptext coins : HwBytes)
-    (out : HwBytes × HwBytes)
+    (sess : Session HwBytes) (pendingAddrs : Option HwBytes) (ptext coins : HwBytes) (out : HwBytes × HwBytes)
     (sc : SenderChain) (remote : IdentityKey) (newPqState pqMsgBytes : HwBytes) (salt? : Salt)
     (hev : pureEvalSendWire C W S sess pendingAddrs ptext coins = some out)
     (hppk : sess.pendingPreKey = none) (hver : sess.state.sessionVersion = 4#32)
@@ -274,17 +265,12 @@ theorem pureEvalSendWire_exec (C : Crypto) (W : AesW) (S : SpqrModel)
     exact (Option.some.inj hev).symm
 
 theorem pureEvalSendWire_exec_pending (C : Crypto) (W : AesW) (S : SpqrModel)
-    (sess : Session HwBytes) (pendingAddrs : Option HwBytes) (ptext coins : HwBytes)
-    (out : HwBytes × HwBytes)
-    (sc : SenderChain) (remote : IdentityKey)
-    (items : PendingPreKey) (kpk : PendingKyberPreKey)
+    (sess : Session HwBytes) (pendingAddrs : Option HwBytes) (ptext coins : HwBytes) (out : HwBytes × HwBytes)
+    (sc : SenderChain) (remote : IdentityKey) (items : PendingPreKey) (kpk : PendingKyberPreKey)
     (newPqState pqMsgBytes : HwBytes) (salt? : Salt)
-    (hev : pureEvalSendWire C W S sess pendingAddrs ptext coins = some out)
-    (hver : sess.state.sessionVersion = 4#32)
-    (hsc : sess.state.senderChain = some sc)
-    (hrem : sess.state.remoteIdentity = some remote)
-    (hppk : sess.pendingPreKey = some items)
-    (hkpk : sess.pendingKyberPreKey = some kpk)
+    (hev : pureEvalSendWire C W S sess pendingAddrs ptext coins = some out) (hver : sess.state.sessionVersion = 4#32)
+    (hsc : sess.state.senderChain = some sc) (hrem : sess.state.remoteIdentity = some remote)
+    (hppk : sess.pendingPreKey = some items) (hkpk : sess.pendingKyberPreKey = some kpk)
     (hsend : S.send sess.state.pqRatchetState coins = some (newPqState, salt?, pqMsgBytes)) :
     let mkg := sc.chainKey.messageKeys C.F
     let mk := mkg.generateKeys C.F salt?
@@ -300,8 +286,7 @@ theorem pureEvalSendWire_exec_pending (C : Crypto) (W : AesW) (S : SpqrModel)
         (CryptoGames.Ratchet.chainHmac C.F sc.chainKey.key CryptoGames.Ratchet.chainKeySeed),
        sc.chainKey.index + 1⟩
     sc.chainKey.index ≠ BitVec.allOnes 32 ∧
-    out = (CryptoVerification.E2E.Record.encodeRecord
-      ⟨some { sess with state :=
+    out = (CryptoVerification.E2E.Record.encodeRecord ⟨some { sess with state :=
         { sess.state with
           senderChain := some { sc with chainKey := nextCk }
           pqRatchetState := newPqState } }⟩,

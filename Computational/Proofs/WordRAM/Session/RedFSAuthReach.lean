@@ -487,6 +487,30 @@ end Reachability
 
 section QinUnpack
 
+private theorem pub_bytes_le_of_len {ℓ : ℕ} {pub : LibsignalMsgPublicPart}
+    (hpubLen : (BitCodec.encode pub).length ≤ sessSendMaxF8 ℓ) :
+    (BitCodec.encode pub.pqmsg).length ≤ sessSendMaxF8 ℓ ∧
+    (BitCodec.encode pub.addrs).length ≤ sessSendMaxF8 ℓ ∧
+    pub.pqmsg.length ≤ 4 * ℓ + 2 ^ 17 ∧
+    optBytesLen pub.addrs ≤ 4 * ℓ + 2 ^ 17 := by
+  rcases pub with ⟨pn, pq, salt, addrs⟩
+  have hpubEq : (BitCodec.encode ({ pn, pqmsg := pq, salt, addrs } : LibsignalMsgPublicPart)).length =
+      (BitCodec.encode pn).length + (BitCodec.encode pq).length +
+      (BitCodec.encode salt).length + (BitCodec.encode addrs).length := by
+    change (BitCodec.encode (pn, pq, salt, addrs)).length = _
+    simp only [encode_prod_length]; omega
+  rw [hpubEq] at hpubLen
+  have hpqEnc : (BitCodec.encode pq).length ≤ sessSendMaxF8 ℓ := by omega
+  have hadEnc : (BitCodec.encode addrs).length ≤ sessSendMaxF8 ℓ := by omega
+  refine ⟨hpqEnc, hadEnc, ?_, ?_⟩
+  · dsimp only; rw [bv8List_encode_length] at hpqEnc; dsimp only [sessSendMaxF8] at hpqEnc; omega
+  · dsimp only
+    cases hAd : addrs with
+    | none => simp [optBytesLen]
+    | some a =>
+      rw [hAd, encode_option_some_length, bv8List_encode_length] at hadEnc
+      dsimp only [optBytesLen, sessSendMaxF8] at hadEnc ⊢; omega
+
 /-- Exact `.tr` query unpacking under `fig8QinOf Pt ℓ w n`: bounds `(BitCodec.encode (pub, m))` by
 `sessSendMaxF8 ℓ`, `pqmsg.length` and `optBytesLen addrs` by `4 * ℓ + 2 ^ 17`, and establishes
 `Sat (aEnc ℓ Pt)` at `fsAuthCapK ℓ`. -/
@@ -502,40 +526,11 @@ theorem fig8Qin_tr_unpack {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
   have hfit : (BitCodec.encode
       ((.inl (.inl (.inl (.inl (p, (pub, m), rOpt))))) : (Fig8G Pt ℓ).Domain)).length ≤
       sessSendMaxF8 ℓ := hQin.2
-  have h4 : (BitCodec.encode
-      ((.inl (.inl (.inl (.inl (p, (pub, m), rOpt))))) : (Fig8G Pt ℓ).Domain)).length =
-      4 + (BitCodec.encode (p, (pub, m), rOpt)).length := by
-    simp only [encode_sum_inl, List.length_cons]
-    omega
-  rw [h4] at hfit
-  simp only [encode_prod_length] at hfit
+  simp only [encode_sum_inl, List.length_cons, encode_prod_length] at hfit
   have hpm : (BitCodec.encode (pub, m)).length ≤ sessSendMaxF8 ℓ := by
     simp only [encode_prod_length]; omega
-  have hpubLen : (BitCodec.encode pub).length ≤ sessSendMaxF8 ℓ := by
-    rw [encode_prod_length] at hpm; omega
-  have hpubEq : (BitCodec.encode pub).length =
-      (BitCodec.encode pub.pn).length + (BitCodec.encode pub.pqmsg).length +
-      (BitCodec.encode pub.salt).length + (BitCodec.encode pub.addrs).length := by
-    rcases pub with ⟨pn, pq, salt, addrs⟩
-    change (BitCodec.encode (pn, pq, salt, addrs)).length = _
-    rw [encode_prod_length]; dsimp only
-    rw [encode_prod_length]; dsimp only
-    rw [encode_prod_length]; dsimp only
-    omega
-  rw [hpubEq] at hpubLen
-  have hpqEnc : (BitCodec.encode pub.pqmsg).length ≤ sessSendMaxF8 ℓ := by omega
-  have hadEnc : (BitCodec.encode pub.addrs).length ≤ sessSendMaxF8 ℓ := by omega
-  have hpqBytes : pub.pqmsg.length ≤ 4 * ℓ + 2 ^ 17 := by
-    rw [bv8List_encode_length] at hpqEnc
-    dsimp only [sessSendMaxF8] at hpqEnc
-    omega
-  have hadBytes : optBytesLen pub.addrs ≤ 4 * ℓ + 2 ^ 17 := by
-    cases hAd : pub.addrs with
-    | none => simp [optBytesLen]
-    | some a =>
-      rw [hAd, encode_option_some_length, bv8List_encode_length] at hadEnc
-      dsimp only [optBytesLen, sessSendMaxF8] at hadEnc ⊢
-      omega
+  obtain ⟨hpqEnc, hadEnc, hpqBytes, hadBytes⟩ :=
+    pub_bytes_le_of_len (ℓ := ℓ) (pub := pub) (by rw [encode_prod_length] at hpm; omega)
   have hCapK : sessSendMaxF8 ℓ ≤ fsAuthCapK ℓ := sessSendMaxF8_le_fsAuthCapK ℓ
   have hpqSat := (valFitsW_bytes_of_len (ℓ := ℓ) (Pt := Pt) hK 32 pub.pqmsg
     (hpqEnc.trans hCapK)).2
@@ -545,14 +540,10 @@ theorem fig8Qin_tr_unpack {ℓ w n : ℕ} {Pt : Type} [BitCodec Pt] [Zero Pt]
     | some a =>
       rw [hAd, encode_option_some_length] at hadEnc
       exact (valFitsW_bytes_of_len (ℓ := ℓ) (Pt := Pt) hK 32 a (by omega)).2
-  have hlpubSat : Sat (aEnc ℓ Pt) lpubT (lpubShp (fsAuthCapK ℓ)) (lpubV pub) :=
-    ⟨sat_u32 (by dsimp only [fsAuthCapK]; omega) pub.pn,
-     hpqSat,
-     sat_bv256 (by dsimp only [fsAuthCapK]; omega) _,
-     hadSat⟩
-  have hmSat : Sat (aEnc ℓ Pt) PlainT (fsAuthCapK ℓ + 2, fsAuthCapK ℓ) m :=
-    sat_plain (by dsimp only [fsAuthCapK]; omega) m
-  exact ⟨hpm, hpqBytes, hadBytes, hlpubSat, hmSat⟩
+  exact ⟨hpm, hpqBytes, hadBytes,
+    ⟨sat_u32 (by dsimp only [fsAuthCapK]; omega) pub.pn, hpqSat,
+     sat_bv256 (by dsimp only [fsAuthCapK]; omega) _, hadSat⟩,
+    sat_plain (by dsimp only [fsAuthCapK]; omega) m⟩
 
 /-- Unpacks any `(pv, m)` satisfying `(BitCodec.encode (lpubOfV pv, m)).length ≤ sessSendMaxF8 ℓ`
 (from `FsAuthReach.trans_ok`) into `pqmsg.length ≤ 4 * ℓ + 2 ^ 17` and
@@ -561,28 +552,11 @@ theorem trans_msg_bytes_le {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
     {pv : (lpubT (ℓ := ℓ) (Pt := Pt)).denote} {m : Plain ℓ}
     (hpm : (BitCodec.encode (lpubOfV (ℓ := ℓ) (Pt := Pt) pv, m)).length ≤ sessSendMaxF8 ℓ) :
     pv.2.1.length ≤ 4 * ℓ + 2 ^ 17 ∧ optBytesLen pv.2.2.2 ≤ 4 * ℓ + 2 ^ 17 := by
-  rcases pv with ⟨pn, pq, sv, addrs⟩
-  dsimp only
   rw [encode_prod_length] at hpm
   dsimp only at hpm
-  have hpubEq : (BitCodec.encode (lpubOfV (ℓ := ℓ) (Pt := Pt) (pn, (pq, (sv, addrs))))).length =
-      (BitCodec.encode pn).length + (BitCodec.encode pq).length +
-      (BitCodec.encode (ReductionDsl.salt32OfV sv)).length + (BitCodec.encode addrs).length := by
-    change (BitCodec.encode (pn, pq, ReductionDsl.salt32OfV sv, addrs)).length = _
-    rw [encode_prod_length]; dsimp only
-    rw [encode_prod_length]; dsimp only
-    rw [encode_prod_length]; dsimp only
-    omega
-  rw [hpubEq] at hpm
-  have hpqEnc : (BitCodec.encode pq).length ≤ sessSendMaxF8 ℓ := by omega
-  have hadEnc : (BitCodec.encode addrs).length ≤ sessSendMaxF8 ℓ := by omega
-  refine ⟨by rw [bv8List_encode_length] at hpqEnc; dsimp only [sessSendMaxF8] at hpqEnc; omega, ?_⟩
-  cases hAd : addrs with
-  | none => simp [optBytesLen]
-  | some a =>
-    rw [hAd, encode_option_some_length, bv8List_encode_length] at hadEnc
-    dsimp only [optBytesLen, sessSendMaxF8] at hadEnc ⊢
-    omega
+  obtain ⟨_, _, hpq, had⟩ := pub_bytes_le_of_len (ℓ := ℓ) (pub := lpubOfV (ℓ := ℓ) (Pt := Pt) pv)
+    (by omega)
+  exact ⟨hpq, had⟩
 
 /-- Shared `.dl` / `.ij` ciphertext unpacking from `(BitCodec.encode c).length ≤ sessQueryMaxF8 ℓ n`
 and `Fits w c.1.1`, `Fits w c.2.1`. -/
@@ -746,22 +720,12 @@ private theorem substNoQueryComp_renameM {S : Sig} {O : Ops S}
     | zero => simp [Comp.renameM, substNoQueryComp, substExpr_renameM]
     | succ K =>
       simp only [Comp.renameM, substNoQueryComp, substExpr_renameM, ih, liftEnv2_comp_liftRen]
-  | findM K l p ih =>
+  | findM K l p ih | anyM K l p ih =>
     cases K with
     | zero => simp [Comp.renameM, substNoQueryComp, substExpr_renameM]
     | succ K =>
       simp only [Comp.renameM, substNoQueryComp, substExpr_renameM, ih, liftEnv1_comp_liftRen]
-  | anyM K l p ih =>
-    cases K with
-    | zero => simp [Comp.renameM, substNoQueryComp, substExpr_renameM]
-    | succ K =>
-      simp only [Comp.renameM, substNoQueryComp, substExpr_renameM, ih, liftEnv1_comp_liftRen]
-  | mapM K l f ih =>
-    cases K with
-    | zero => rfl
-    | succ K =>
-      simp only [Comp.renameM, substNoQueryComp, substExpr_renameM, ih, liftEnv1_comp_liftRen]
-  | consumeFirstM K l p mk ih =>
+  | mapM K l f ih | consumeFirstM K l f _ ih =>
     cases K with
     | zero => rfl
     | succ K =>
@@ -798,39 +762,63 @@ theorem substQueryComp_renameM {S : Sig} {O : Ops S}
     simp only [Comp.renameM, substQueryComp, substExpr_renameM, ih, liftEnvFst_comp_liftRen]
   | foldM K l z f ih =>
     simp only [Comp.renameM, substQueryComp, substExpr_renameM, ih, liftEnvFold_comp_liftRen]
-  | findM K l p ih | anyM K l p ih | mapM K l p ih | consumeFirstM K l p mk ih =>
+  | findM K l p ih =>
     cases K with
     | zero => rfl
     | succ K =>
-      first
-      | (have hq := comp_queries_renameM (fun _ => 1) (fun _ => 0) ren (.findM (K + 1) l p)
-         by_cases hc0 : (Comp.findM (K + 1) l p).queries (fun _ => 1) (fun _ => 0) = 0
-         · have hc0r : ((Comp.findM (K + 1) l p).renameM ren).queries (fun _ => 1) (fun _ => 0) = 0 := hq.trans hc0
-           simp only [Comp.renameM, substQueryComp, show (Comp.findM (K + 1) (l.renameM ren) (p.renameM (liftRen ren))).queries (fun _ => 1) (fun _ => 0) = 0 from hc0r, hc0, ↓reduceDIte]
-           exact congrArg (fun c => Comp.bind c _) (substNoQueryComp_renameM mapSamp envMap ren _ hc0r)
-         · have hc0' : ¬ (Comp.findM (K + 1) (l.renameM ren) (p.renameM (liftRen ren))).queries (fun _ => 1) (fun _ => 0) = 0 := fun h => hc0 (hq.symm.trans h)
-           simp only [Comp.renameM, substQueryComp, hc0', hc0, ↓reduceDIte, substExpr_renameM, ih, liftEnvPred2_comp_liftRen])
-      | (have hq := comp_queries_renameM (fun _ => 1) (fun _ => 0) ren (.anyM (K + 1) l p)
-         by_cases hc0 : (Comp.anyM (K + 1) l p).queries (fun _ => 1) (fun _ => 0) = 0
-         · have hc0r : ((Comp.anyM (K + 1) l p).renameM ren).queries (fun _ => 1) (fun _ => 0) = 0 := hq.trans hc0
-           simp only [Comp.renameM, substQueryComp, show (Comp.anyM (K + 1) (l.renameM ren) (p.renameM (liftRen ren))).queries (fun _ => 1) (fun _ => 0) = 0 from hc0r, hc0, ↓reduceDIte]
-           exact congrArg (fun c => Comp.bind c _) (substNoQueryComp_renameM mapSamp envMap ren _ hc0r)
-         · have hc0' : ¬ (Comp.anyM (K + 1) (l.renameM ren) (p.renameM (liftRen ren))).queries (fun _ => 1) (fun _ => 0) = 0 := fun h => hc0 (hq.symm.trans h)
-           simp only [Comp.renameM, substQueryComp, hc0', hc0, ↓reduceDIte, substExpr_renameM, ih, liftEnvPred2_comp_liftRen])
-      | (have hq := comp_queries_renameM (fun _ => 1) (fun _ => 0) ren (.mapM (K + 1) l p)
-         by_cases hc0 : (Comp.mapM (K + 1) l p).queries (fun _ => 1) (fun _ => 0) = 0
-         · have hc0r : ((Comp.mapM (K + 1) l p).renameM ren).queries (fun _ => 1) (fun _ => 0) = 0 := hq.trans hc0
-           simp only [Comp.renameM, substQueryComp, show (Comp.mapM (K + 1) (l.renameM ren) (p.renameM (liftRen ren))).queries (fun _ => 1) (fun _ => 0) = 0 from hc0r, hc0, ↓reduceDIte]
-           exact congrArg (fun c => Comp.bind c _) (substNoQueryComp_renameM mapSamp envMap ren _ hc0r)
-         · have hc0' : ¬ (Comp.mapM (K + 1) (l.renameM ren) (p.renameM (liftRen ren))).queries (fun _ => 1) (fun _ => 0) = 0 := fun h => hc0 (hq.symm.trans h)
-           simp only [Comp.renameM, substQueryComp, hc0', hc0, ↓reduceDIte, substExpr_renameM, ih, liftEnvPred2_comp_liftRen])
-      | (have hq := comp_queries_renameM (fun _ => 1) (fun _ => 0) ren (.consumeFirstM (K + 1) l p mk)
-         by_cases hc0 : (Comp.consumeFirstM (K + 1) l p mk).queries (fun _ => 1) (fun _ => 0) = 0
-         · have hc0r : ((Comp.consumeFirstM (K + 1) l p mk).renameM ren).queries (fun _ => 1) (fun _ => 0) = 0 := hq.trans hc0
-           simp only [Comp.renameM, substQueryComp, show (Comp.consumeFirstM (K + 1) (l.renameM ren) (p.renameM (liftRen ren)) (mk.renameM (liftRen ren))).queries (fun _ => 1) (fun _ => 0) = 0 from hc0r, hc0, ↓reduceDIte]
-           exact congrArg (fun c => Comp.bind c _) (substNoQueryComp_renameM mapSamp envMap ren _ hc0r)
-         · have hc0' : ¬ (Comp.consumeFirstM (K + 1) (l.renameM ren) (p.renameM (liftRen ren)) (mk.renameM (liftRen ren))).queries (fun _ => 1) (fun _ => 0) = 0 := fun h => hc0 (hq.symm.trans h)
-           simp only [Comp.renameM, substQueryComp, hc0', hc0, ↓reduceDIte, substExpr_renameM, ih, liftEnvPred2_comp_liftRen, liftEnvMk3_comp_liftRen])
+      have hq := comp_queries_renameM (fun _ => 1) (fun _ => 0) ren (.findM (K + 1) l p)
+      by_cases hc0 : (Comp.findM (K + 1) l p).queries (fun _ => 1) (fun _ => 0) = 0
+      · have hc0r : ((Comp.findM (K + 1) l p).renameM ren).queries (fun _ => 1) (fun _ => 0) = 0 := hq.trans hc0
+        simp only [Comp.renameM, substQueryComp,
+          show (Comp.findM (K + 1) (l.renameM ren) (p.renameM (liftRen ren))).queries (fun _ => 1) (fun _ => 0) = 0 from hc0r,
+          hc0, ↓reduceDIte]
+        exact congrArg (fun c => Comp.bind c _) (substNoQueryComp_renameM mapSamp envMap ren _ hc0r)
+      · have hc0' : ¬ (Comp.findM (K + 1) (l.renameM ren) (p.renameM (liftRen ren))).queries (fun _ => 1) (fun _ => 0) = 0 :=
+          fun h => hc0 (hq.symm.trans h)
+        simp only [Comp.renameM, substQueryComp, hc0', hc0, ↓reduceDIte, substExpr_renameM, ih, liftEnvPred2_comp_liftRen]
+  | anyM K l p ih =>
+    cases K with
+    | zero => rfl
+    | succ K =>
+      have hq := comp_queries_renameM (fun _ => 1) (fun _ => 0) ren (.anyM (K + 1) l p)
+      by_cases hc0 : (Comp.anyM (K + 1) l p).queries (fun _ => 1) (fun _ => 0) = 0
+      · have hc0r : ((Comp.anyM (K + 1) l p).renameM ren).queries (fun _ => 1) (fun _ => 0) = 0 := hq.trans hc0
+        simp only [Comp.renameM, substQueryComp,
+          show (Comp.anyM (K + 1) (l.renameM ren) (p.renameM (liftRen ren))).queries (fun _ => 1) (fun _ => 0) = 0 from hc0r,
+          hc0, ↓reduceDIte]
+        exact congrArg (fun c => Comp.bind c _) (substNoQueryComp_renameM mapSamp envMap ren _ hc0r)
+      · have hc0' : ¬ (Comp.anyM (K + 1) (l.renameM ren) (p.renameM (liftRen ren))).queries (fun _ => 1) (fun _ => 0) = 0 :=
+          fun h => hc0 (hq.symm.trans h)
+        simp only [Comp.renameM, substQueryComp, hc0', hc0, ↓reduceDIte, substExpr_renameM, ih, liftEnvPred2_comp_liftRen]
+  | mapM K l p ih =>
+    cases K with
+    | zero => rfl
+    | succ K =>
+      have hq := comp_queries_renameM (fun _ => 1) (fun _ => 0) ren (.mapM (K + 1) l p)
+      by_cases hc0 : (Comp.mapM (K + 1) l p).queries (fun _ => 1) (fun _ => 0) = 0
+      · have hc0r : ((Comp.mapM (K + 1) l p).renameM ren).queries (fun _ => 1) (fun _ => 0) = 0 := hq.trans hc0
+        simp only [Comp.renameM, substQueryComp,
+          show (Comp.mapM (K + 1) (l.renameM ren) (p.renameM (liftRen ren))).queries (fun _ => 1) (fun _ => 0) = 0 from hc0r,
+          hc0, ↓reduceDIte]
+        exact congrArg (fun c => Comp.bind c _) (substNoQueryComp_renameM mapSamp envMap ren _ hc0r)
+      · have hc0' : ¬ (Comp.mapM (K + 1) (l.renameM ren) (p.renameM (liftRen ren))).queries (fun _ => 1) (fun _ => 0) = 0 :=
+          fun h => hc0 (hq.symm.trans h)
+        simp only [Comp.renameM, substQueryComp, hc0', hc0, ↓reduceDIte, substExpr_renameM, ih, liftEnvPred2_comp_liftRen]
+  | consumeFirstM K l p mk ih =>
+    cases K with
+    | zero => rfl
+    | succ K =>
+      have hq := comp_queries_renameM (fun _ => 1) (fun _ => 0) ren (.consumeFirstM (K + 1) l p mk)
+      by_cases hc0 : (Comp.consumeFirstM (K + 1) l p mk).queries (fun _ => 1) (fun _ => 0) = 0
+      · have hc0r : ((Comp.consumeFirstM (K + 1) l p mk).renameM ren).queries (fun _ => 1) (fun _ => 0) = 0 := hq.trans hc0
+        simp only [Comp.renameM, substQueryComp,
+          show (Comp.consumeFirstM (K + 1) (l.renameM ren) (p.renameM (liftRen ren)) (mk.renameM (liftRen ren))).queries (fun _ => 1) (fun _ => 0) = 0 from hc0r,
+          hc0, ↓reduceDIte]
+        exact congrArg (fun c => Comp.bind c _) (substNoQueryComp_renameM mapSamp envMap ren _ hc0r)
+      · have hc0' : ¬ (Comp.consumeFirstM (K + 1) (l.renameM ren) (p.renameM (liftRen ren)) (mk.renameM (liftRen ren))).queries (fun _ => 1) (fun _ => 0) = 0 :=
+          fun h => hc0 (hq.symm.trans h)
+        simp only [Comp.renameM, substQueryComp, hc0', hc0, ↓reduceDIte, substExpr_renameM, ih,
+          liftEnvPred2_comp_liftRen, liftEnvMk3_comp_liftRen]
 
 /-- **Universal `SubstOK.renameM` rule** (including `Comp.wkTop2` & `Comp.wkTop3`!):
 replaces `c.renameM ren` with `c` and composes `ren` into `envMap` with **ZERO** overhead! -/
@@ -935,18 +923,22 @@ theorem isWireOnly_envInitTop2 {S : Sig} {O : Ops S} {auxT rStTy : Ty S} :
   | _, .zero => rfl
   | _, .succ .zero => rfl
 
+section SubstBase
+
+variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  {ιW : Type} {W : OracleSpec ιW}
+  {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
+  {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+  {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {hw0 : 0 < w}
+  {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+    (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
+  {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+    (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
+      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
+
 /-- Strips `Comp.wkTop2` off `R.init`, reducing the `RedFSAuth4ArmCert` `init` goal directly to
 a `SubstSrcOK` goal on `R.init`! -/
-theorem substOK_wkTop2_of_src {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {hw0 : 0 < w}
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-        (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
+theorem substOK_wkTop2_of_src
     {S₀ : Sig} {O₀ : Ops S₀} {ι₀ : Type} {T₀ : OracleSpec ι₀}
     {I₀ : Iface S₀ T₀} {I₁ : Iface (atomicSig ℓ Pt) T₀}
     {auxT rStTy : Ty (atomicSig ℓ Pt)} {outT : Ty S₀}
@@ -977,16 +969,7 @@ theorem substOK_wkTop2_of_src {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Decidable
     hSrc.substOK
     (by funext u v; rcases v with _ | _ | ⟨⟨⟩⟩ <;> rfl)
 
-private theorem peelSumWire_inl {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
-    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {hw0 : 0 < w}
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-        (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
+private theorem peelSumWire_inl
     {ι₁ : Type} {T₁ : OracleSpec ι₁} {I₁ : Iface (atomicSig ℓ Pt) T₁}
     {rStTy : Ty (atomicSig ℓ Pt)}
     {mapSamp : ∀ (s : I₁.smp.Samp) {Δ : List (Ty (atomicSig ℓ Pt))},
@@ -1012,16 +995,7 @@ private theorem peelSumWire_inl {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
       fun _ hy => (by rw [hEq ρ hp] at hy; cases hy)⟩)
     hL (SubstOK.of_false (fun _ h => h.2) _ B)
 
-private theorem peelSumWire_inr {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
-    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {hw0 : 0 < w}
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-        (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
+private theorem peelSumWire_inr
     {ι₁ : Type} {T₁ : OracleSpec ι₁} {I₁ : Iface (atomicSig ℓ Pt) T₁}
     {rStTy : Ty (atomicSig ℓ Pt)}
     {mapSamp : ∀ (s : I₁.smp.Samp) {Δ : List (Ty (atomicSig ℓ Pt))},
@@ -1047,68 +1021,124 @@ private theorem peelSumWire_inr {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
       fun _ hy => (by rw [hEq ρ hp] at hy; cases hy; rfl)⟩)
     (SubstOK.of_false (fun _ h => h.2) _ B) hR
 
+section Handle5Arm
+
+variable {S₀ : Sig} {O₀ : Ops S₀}
+  {ι₀ : Type} {T₀ : OracleSpec ι₀} {I₀ : Iface S₀ T₀} {I₁ : Iface (atomicSig ℓ Pt) T₀}
+  {auxT rStTy adσ bQ : Ty (atomicSig ℓ Pt)}
+  (M : PureAuxBundle S₀ (atomicSig ℓ Pt) O₀ (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
+    I₀ I₁ auxT)
+  (mapSamp : ∀ (s : I₁.smp.Samp) {Δ : List (Ty (atomicSig ℓ Pt))},
+    Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (I₁.smp.sDom s) →
+      Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) Δ (I₁.smp.sTy s))
+  (qImpl : (g : I₁.Tag) → Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
+    [I₁.dom g, rStTy] (.prod (I₁.cod g) rStTy))
+  {esT q0T q1T q2T q3T q4T r0T r1T r2T r3T r4T : Ty S₀}
+  (cTr : Comp O₀ I₀
+    [q0T, .sum q0T q1T, .sum (.sum q0T q1T) q2T, .sum (.sum (.sum q0T q1T) q2T) q3T,
+      .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
+      .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
+    (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
+  (cDl : Comp O₀ I₀
+    [q2T, .sum (.sum q0T q1T) q2T, .sum (.sum (.sum q0T q1T) q2T) q3T,
+      .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
+      .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
+    (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
+  (cIj : Comp O₀ I₀
+    [q3T, .sum (.sum (.sum q0T q1T) q2T) q3T,
+      .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
+      .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
+    (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
+  (cCr : Comp O₀ I₀
+    [q4T,
+      .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
+      .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
+    (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
+
+set_option quotPrecheck false in
+local notation "qSumT" => Ty.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T
+set_option quotPrecheck false in
+local notation "rSumT" => Ty.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T
+set_option quotPrecheck false in
+local notation "envTop5" => envTop3 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
+  (a := mapTy M.fSort (.prod esT (.opt .nat))) (b := mapTy M.fSort qSumT) (d := auxT)
+  (x := adσ) (y := bQ) (rStTy := rStTy)
+set_option quotPrecheck false in
+local notation "env3_5" => liftEnvFst (a := mapTy M.fSort (.prod esT (.opt .nat))) (rStTy := rStTy)
+  (liftEnvFst (a := mapTy M.fSort qSumT) (rStTy := rStTy)
+    (liftEnvFst (a := auxT) (rStTy := rStTy)
+      (envFst2 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
+        (a := adσ) (b := bQ) (r := rStTy))))
+
+/-- Shared `wkTop3` + `bind` + `ret` preamble for all 4 `mkHandle5Arm_*_substOK` peelers. -/
+private theorem mkHandle5Arm_preamble (axVal : auxT.denote) (qVal : (mapTy M.fSort qSumT).denote)
+    (Pre Post : ((mapTy M.fSort (.prod esT (.opt .nat))).denote × auxT.denote) × rStTy.denote → Prop)
+    (QOut : (mapTy M.fSort rSumT).denote → Prop) (B : ℕ)
+    (hBody :
+      SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl
+        (liftEnvFst (rStTy := rStTy) envTop5) (.snd (.var .zero))
+        (fun (ρ1 : Env [.prod (mapTy M.fSort (.prod esT (.prod (.opt .nat) qSumT))) rStTy,
+            .prod (mapTy M.fSort (.prod esT (.opt .nat))) rStTy,
+            .prod (mapTy M.fSort qSumT) rStTy, .prod auxT rStTy, .prod adσ rStTy, bQ]) =>
+          (Pre (((envHd (envTl ρ1)).1, (envHd (envTl (envTl (envTl ρ1)))).1),
+              (envHd (envTl ρ1)).2) ∧
+            (envHd (envTl (envTl ρ1))).1 = qVal ∧
+            (envHd (envTl (envTl (envTl ρ1)))).1 = axVal) ∧
+          (envHd ρ1).1.1 = (envHd (envTl ρ1)).1.1 ∧
+          (envHd ρ1).1.2.1 = (envHd (envTl ρ1)).1.2 ∧
+          (envHd ρ1).1.2.2 = qVal ∧
+          (envHd ρ1).2 = (envHd (envTl ρ1)).2)
+        (compilePureAuxComp M
+          (.caseSum (.snd (.snd (.var .zero)))
+            (.caseSum (.var .zero)
+              (.caseSum (.var .zero) (.caseSum (.var .zero) cTr (.ret (.pair (.inl (.inl (.inl (.inr .none)))) (.pair (.fst (.var (.succ (.succ (.succ (.succ .zero)))))) (.fst (.snd (.var (.succ (.succ (.succ (.succ .zero))))))))))) cDl)
+              cIj)
+            cCr))
+        (fun _ (v : (Ty.prod (.prod (mapTy M.fSort rSumT) (mapTy M.fSort (.prod esT (.opt .nat))))
+            rStTy).denote) =>
+          Post ((v.1.2, axVal), v.2) ∧ QOut v.1.1) B) :
+    SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl env3_5 (.snd (.var .zero))
+      (fun ρ =>
+        Pre (((envHd ρ).1, (envHd (envTl (envTl ρ))).1), (envHd ρ).2) ∧
+        (envHd (envTl ρ)).1 = qVal ∧
+        (envHd (envTl (envTl ρ))).1 = axVal)
+      (Comp.wkTop3 (compilePureAuxComp M
+        (mkHandle5Arm (esT := esT) (q0T := q0T) (q1T := q1T) (q2T := q2T) (q3T := q3T)
+          (q4T := q4T) (r0T := r0T) (r1T := r1T) (r2T := r2T) (r3T := r3T) (r4T := r4T)
+          cTr cDl cIj cCr)))
+      (fun _ (v : (Ty.prod (.prod (mapTy M.fSort rSumT) (mapTy M.fSort (.prod esT (.opt .nat))))
+          rStTy).denote) =>
+        Post ((v.1.2, axVal), v.2) ∧ QOut v.1.1) B := by
+  refine SubstOK.wkTop3 ?_
+  have hW3 := isWireOnly_envTop3 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
+    (a := mapTy M.fSort (.prod esT (.opt .nat))) (b := mapTy M.fSort qSumT) (d := auxT)
+    (x := adσ) (y := bQ) (rStTy := rStTy)
+  dsimp only [mapTy, mkHandle5Arm, compilePureAuxComp, compilePureAuxExpr,
+    ReductionDsl.MacroLift.mapVarAux]
+  refine SubstOK.conseq ?_ (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add B).le
+  refine SubstOK.bind (Bc := 0) (Bk := B)
+    (fun ρ v =>
+      v.1.1 = (envHd ρ).1.1 ∧ v.1.2.1 = (envHd ρ).1.2 ∧
+      v.1.2.2 = qVal ∧ v.2 = (envHd ρ).2)
+    (.ret (lExprOK_substPair_wire (rExpr := .snd (.var .zero)) hW3 rfl rfl
+      (fun ρ hp => by
+        simp only [envTop3, substExpr, Expr.eval, env_get_succ, env_get_zero]
+        exact ⟨trivial, trivial, hp.2.1, trivial⟩)))
+    hBody
+
 /-- Polymorphic 5-arm **`.tr` (`arm 0`)** `SubstOK` peeler (`< 500` heartbeats, zero unfolding of
 `cDl, cIj, cCr`!): reduces `Comp.wkTop3 (compilePureAuxComp M (mkHandle5Arm cTr cDl cIj cCr))` on
 `.inl (.inl (.inl (.inl xTr)))` directly to a `SubstSrcOK` on `cTr`! -/
-theorem mkHandle5Arm_tr_substOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
-    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {hw0 : 0 < w}
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-        (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {S₀ : Sig} {O₀ : Ops S₀}
-    {ι₀ : Type} {T₀ : OracleSpec ι₀} {I₀ : Iface S₀ T₀} {I₁ : Iface (atomicSig ℓ Pt) T₀}
-    {auxT rStTy adσ bQ : Ty (atomicSig ℓ Pt)}
-    (M : PureAuxBundle S₀ (atomicSig ℓ Pt) O₀ (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      I₀ I₁ auxT)
-    (mapSamp : ∀ (s : I₁.smp.Samp) {Δ : List (Ty (atomicSig ℓ Pt))},
-      Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (I₁.smp.sDom s) →
-        Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) Δ (I₁.smp.sTy s))
-    (qImpl : (g : I₁.Tag) → Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
-      [I₁.dom g, rStTy] (.prod (I₁.cod g) rStTy))
-    {esT q0T q1T q2T q3T q4T r0T r1T r2T r3T r4T : Ty S₀}
-    (cTr : Comp O₀ I₀
-      [q0T, .sum q0T q1T, .sum (.sum q0T q1T) q2T, .sum (.sum (.sum q0T q1T) q2T) q3T,
-        .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
-        .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
-      (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
-    (cDl : Comp O₀ I₀
-      [q2T, .sum (.sum q0T q1T) q2T, .sum (.sum (.sum q0T q1T) q2T) q3T,
-        .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
-        .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
-      (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
-    (cIj : Comp O₀ I₀
-      [q3T, .sum (.sum (.sum q0T q1T) q2T) q3T,
-        .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
-        .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
-      (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
-    (cCr : Comp O₀ I₀
-      [q4T,
-        .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
-        .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
-      (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
+theorem mkHandle5Arm_tr_substOK
     (axVal : auxT.denote) (xTr : (mapTy M.fSort q0T).denote)
     (Pre Post : ((mapTy M.fSort (.prod esT (.opt .nat))).denote × auxT.denote) × rStTy.denote → Prop)
-    (QOut : (mapTy M.fSort (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T)).denote → Prop)
-    (B : ℕ)
+    (QOut : (mapTy M.fSort rSumT).denote → Prop) (B : ℕ)
     (hArm :
-      let qSumT : Ty S₀ := .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T
-      let rSumT : Ty S₀ := .sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T
-      let envArm := liftEnv1 (liftEnv1 (liftEnv1 (liftEnv1
-        (liftEnvFst (rStTy := rStTy)
-          (envTop3 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-            (a := mapTy M.fSort (.prod esT (.opt .nat)))
-            (b := mapTy M.fSort qSumT) (d := auxT)
-            (x := adσ) (y := bQ) (rStTy := rStTy))))))
-      let rArm := exprWk1 (exprWk1 (exprWk1 (exprWk1 (.snd (.var .zero)))))
       SubstSrcOK K decT hw0 (aEnc ℓ Pt) Ans Wd M mapSamp qImpl
         (Γ := [q0T, .sum q0T q1T, .sum (.sum q0T q1T) q2T, .sum (.sum (.sum q0T q1T) q2T) q3T,
           .prod esT (.prod (.opt .nat) qSumT), .prod esT (.opt .nat), qSumT])
-        envArm rArm
+        (liftEnv1 (liftEnv1 (liftEnv1 (liftEnv1 (liftEnvFst (rStTy := rStTy) envTop5)))))
+        (exprWk1 (exprWk1 (exprWk1 (exprWk1 (.snd (.var .zero))))))
         (fun ρ5 =>
           let ρ1 := envTl (envTl (envTl (envTl ρ5)))
           Pre ((((envHd ρ1).1.1, (envHd ρ1).1.2.1), axVal), (envHd ρ1).2) ∧
@@ -1118,41 +1148,24 @@ theorem mkHandle5Arm_tr_substOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
         (fun _ (v : (Ty.prod (.prod (mapTy M.fSort rSumT) (mapTy M.fSort (.prod esT (.opt .nat))))
             rStTy).denote) =>
           Post ((v.1.2, axVal), v.2) ∧ QOut v.1.1) B) :
-    let qSumT : Ty S₀ := .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T
-    let rSumT : Ty S₀ := .sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T
-    let cH := mkHandle5Arm (esT := esT) (q0T := q0T) (q1T := q1T) (q2T := q2T) (q3T := q3T)
-      (q4T := q4T) (r0T := r0T) (r1T := r1T) (r2T := r2T) (r3T := r3T) (r4T := r4T)
-      cTr cDl cIj cCr
-    let env3 := liftEnvFst (a := mapTy M.fSort (.prod esT (.opt .nat))) (rStTy := rStTy)
-      (liftEnvFst (a := mapTy M.fSort qSumT) (rStTy := rStTy)
-        (liftEnvFst (a := auxT) (rStTy := rStTy)
-          (envFst2 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-            (a := adσ) (b := bQ) (r := rStTy))))
-    SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl env3 (.snd (.var .zero))
+    SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl env3_5 (.snd (.var .zero))
       (fun ρ =>
         Pre (((envHd ρ).1, (envHd (envTl (envTl ρ))).1), (envHd ρ).2) ∧
         (envHd (envTl ρ)).1 = .inl (.inl (.inl (.inl xTr))) ∧
         (envHd (envTl (envTl ρ))).1 = axVal)
-      (Comp.wkTop3 (compilePureAuxComp M cH))
+      (Comp.wkTop3 (compilePureAuxComp M
+        (mkHandle5Arm (esT := esT) (q0T := q0T) (q1T := q1T) (q2T := q2T) (q3T := q3T)
+          (q4T := q4T) (r0T := r0T) (r1T := r1T) (r2T := r2T) (r3T := r3T) (r4T := r4T)
+          cTr cDl cIj cCr)))
       (fun _ (v : (Ty.prod (.prod (mapTy M.fSort rSumT) (mapTy M.fSort (.prod esT (.opt .nat))))
           rStTy).denote) =>
         Post ((v.1.2, axVal), v.2) ∧ QOut v.1.1) B := by
-  intro qSumT rSumT cH env3
-  refine SubstOK.wkTop3 ?_
   have hW3 := isWireOnly_envTop3 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
     (a := mapTy M.fSort (.prod esT (.opt .nat))) (b := mapTy M.fSort qSumT) (d := auxT)
     (x := adσ) (y := bQ) (rStTy := rStTy)
-  dsimp only [mapTy, qSumT, rSumT, cH, mkHandle5Arm, compilePureAuxComp, compilePureAuxExpr,
-    ReductionDsl.MacroLift.mapVarAux]
-  refine SubstOK.conseq ?_ (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add B).le
-  refine SubstOK.bind (Bc := 0) (Bk := B)
-    (fun ρ v =>
-      v.1.1 = (envHd ρ).1.1 ∧ v.1.2.1 = (envHd ρ).1.2 ∧
-      v.1.2.2 = .inl (.inl (.inl (.inl xTr))) ∧ v.2 = (envHd ρ).2)
-    (.ret (lExprOK_substPair_wire (rExpr := .snd (.var .zero)) hW3 rfl rfl
-      (fun ρ hp => by
-        simp only [envTop3, substExpr, Expr.eval, env_get_succ, env_get_zero]
-        exact ⟨trivial, trivial, hp.2.1, trivial⟩))) ?_
+  refine mkHandle5Arm_preamble M mapSamp qImpl cTr cDl cIj cCr axVal
+    (.inl (.inl (.inl (.inl xTr)))) Pre Post QOut B ?_
+  dsimp only [compilePureAuxComp, compilePureAuxExpr, ReductionDsl.MacroLift.mapVarAux]
   refine peelSumWire_inl (Sum.inl (Sum.inl (Sum.inl xTr))) B (isWireOnly_liftEnvFst hW3) rfl
     (fun _ hp => by simpa only [substExpr, liftEnvFst, Expr.eval, env_get_zero] using hp.2.2.2.1) ?_
   refine peelSumWire_inl (Sum.inl (Sum.inl xTr)) B (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hW3)) rfl
@@ -1168,65 +1181,16 @@ theorem mkHandle5Arm_tr_substOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
 
 /-- Polymorphic 5-arm **`.dl` (`arm 2`)** `SubstOK` peeler (`< 500` heartbeats, zero unfolding of
 `cTr, cIj, cCr`!). -/
-theorem mkHandle5Arm_dl_substOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
-    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {hw0 : 0 < w}
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-        (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {S₀ : Sig} {O₀ : Ops S₀}
-    {ι₀ : Type} {T₀ : OracleSpec ι₀} {I₀ : Iface S₀ T₀} {I₁ : Iface (atomicSig ℓ Pt) T₀}
-    {auxT rStTy adσ bQ : Ty (atomicSig ℓ Pt)}
-    (M : PureAuxBundle S₀ (atomicSig ℓ Pt) O₀ (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      I₀ I₁ auxT)
-    (mapSamp : ∀ (s : I₁.smp.Samp) {Δ : List (Ty (atomicSig ℓ Pt))},
-      Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (I₁.smp.sDom s) →
-        Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) Δ (I₁.smp.sTy s))
-    (qImpl : (g : I₁.Tag) → Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
-      [I₁.dom g, rStTy] (.prod (I₁.cod g) rStTy))
-    {esT q0T q1T q2T q3T q4T r0T r1T r2T r3T r4T : Ty S₀}
-    (cTr : Comp O₀ I₀
-      [q0T, .sum q0T q1T, .sum (.sum q0T q1T) q2T, .sum (.sum (.sum q0T q1T) q2T) q3T,
-        .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
-        .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
-      (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
-    (cDl : Comp O₀ I₀
-      [q2T, .sum (.sum q0T q1T) q2T, .sum (.sum (.sum q0T q1T) q2T) q3T,
-        .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
-        .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
-      (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
-    (cIj : Comp O₀ I₀
-      [q3T, .sum (.sum (.sum q0T q1T) q2T) q3T,
-        .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
-        .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
-      (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
-    (cCr : Comp O₀ I₀
-      [q4T,
-        .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
-        .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
-      (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
+theorem mkHandle5Arm_dl_substOK
     (axVal : auxT.denote) (xDl : (mapTy M.fSort q2T).denote)
     (Pre Post : ((mapTy M.fSort (.prod esT (.opt .nat))).denote × auxT.denote) × rStTy.denote → Prop)
-    (QOut : (mapTy M.fSort (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T)).denote → Prop)
-    (B : ℕ)
+    (QOut : (mapTy M.fSort rSumT).denote → Prop) (B : ℕ)
     (hArm :
-      let qSumT : Ty S₀ := .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T
-      let rSumT : Ty S₀ := .sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T
-      let envArm := liftEnv1 (liftEnv1 (liftEnv1
-        (liftEnvFst (rStTy := rStTy)
-          (envTop3 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-            (a := mapTy M.fSort (.prod esT (.opt .nat)))
-            (b := mapTy M.fSort qSumT) (d := auxT)
-            (x := adσ) (y := bQ) (rStTy := rStTy)))))
-      let rArm := exprWk1 (exprWk1 (exprWk1 (.snd (.var .zero))))
       SubstSrcOK K decT hw0 (aEnc ℓ Pt) Ans Wd M mapSamp qImpl
         (Γ := [q2T, .sum (.sum q0T q1T) q2T, .sum (.sum (.sum q0T q1T) q2T) q3T,
           .prod esT (.prod (.opt .nat) qSumT), .prod esT (.opt .nat), qSumT])
-        envArm rArm
+        (liftEnv1 (liftEnv1 (liftEnv1 (liftEnvFst (rStTy := rStTy) envTop5))))
+        (exprWk1 (exprWk1 (exprWk1 (.snd (.var .zero)))))
         (fun ρ4 =>
           let ρ1 := envTl (envTl (envTl ρ4))
           Pre ((((envHd ρ1).1.1, (envHd ρ1).1.2.1), axVal), (envHd ρ1).2) ∧
@@ -1236,41 +1200,24 @@ theorem mkHandle5Arm_dl_substOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
         (fun _ (v : (Ty.prod (.prod (mapTy M.fSort rSumT) (mapTy M.fSort (.prod esT (.opt .nat))))
             rStTy).denote) =>
           Post ((v.1.2, axVal), v.2) ∧ QOut v.1.1) B) :
-    let qSumT : Ty S₀ := .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T
-    let rSumT : Ty S₀ := .sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T
-    let cH := mkHandle5Arm (esT := esT) (q0T := q0T) (q1T := q1T) (q2T := q2T) (q3T := q3T)
-      (q4T := q4T) (r0T := r0T) (r1T := r1T) (r2T := r2T) (r3T := r3T) (r4T := r4T)
-      cTr cDl cIj cCr
-    let env3 := liftEnvFst (a := mapTy M.fSort (.prod esT (.opt .nat))) (rStTy := rStTy)
-      (liftEnvFst (a := mapTy M.fSort qSumT) (rStTy := rStTy)
-        (liftEnvFst (a := auxT) (rStTy := rStTy)
-          (envFst2 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-            (a := adσ) (b := bQ) (r := rStTy))))
-    SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl env3 (.snd (.var .zero))
+    SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl env3_5 (.snd (.var .zero))
       (fun ρ =>
         Pre (((envHd ρ).1, (envHd (envTl (envTl ρ))).1), (envHd ρ).2) ∧
         (envHd (envTl ρ)).1 = .inl (.inl (.inr xDl)) ∧
         (envHd (envTl (envTl ρ))).1 = axVal)
-      (Comp.wkTop3 (compilePureAuxComp M cH))
+      (Comp.wkTop3 (compilePureAuxComp M
+        (mkHandle5Arm (esT := esT) (q0T := q0T) (q1T := q1T) (q2T := q2T) (q3T := q3T)
+          (q4T := q4T) (r0T := r0T) (r1T := r1T) (r2T := r2T) (r3T := r3T) (r4T := r4T)
+          cTr cDl cIj cCr)))
       (fun _ (v : (Ty.prod (.prod (mapTy M.fSort rSumT) (mapTy M.fSort (.prod esT (.opt .nat))))
           rStTy).denote) =>
         Post ((v.1.2, axVal), v.2) ∧ QOut v.1.1) B := by
-  intro qSumT rSumT cH env3
-  refine SubstOK.wkTop3 ?_
   have hW3 := isWireOnly_envTop3 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
     (a := mapTy M.fSort (.prod esT (.opt .nat))) (b := mapTy M.fSort qSumT) (d := auxT)
     (x := adσ) (y := bQ) (rStTy := rStTy)
-  dsimp only [mapTy, qSumT, rSumT, cH, mkHandle5Arm, compilePureAuxComp, compilePureAuxExpr,
-    ReductionDsl.MacroLift.mapVarAux]
-  refine SubstOK.conseq ?_ (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add B).le
-  refine SubstOK.bind (Bc := 0) (Bk := B)
-    (fun ρ v =>
-      v.1.1 = (envHd ρ).1.1 ∧ v.1.2.1 = (envHd ρ).1.2 ∧
-      v.1.2.2 = .inl (.inl (.inr xDl)) ∧ v.2 = (envHd ρ).2)
-    (.ret (lExprOK_substPair_wire (rExpr := .snd (.var .zero)) hW3 rfl rfl
-      (fun ρ hp => by
-        simp only [envTop3, substExpr, Expr.eval, env_get_succ, env_get_zero]
-        exact ⟨trivial, trivial, hp.2.1, trivial⟩))) ?_
+  refine mkHandle5Arm_preamble M mapSamp qImpl cTr cDl cIj cCr axVal
+    (.inl (.inl (.inr xDl))) Pre Post QOut B ?_
+  dsimp only [compilePureAuxComp, compilePureAuxExpr, ReductionDsl.MacroLift.mapVarAux]
   refine peelSumWire_inl (Sum.inl (Sum.inr xDl)) B (isWireOnly_liftEnvFst hW3) rfl
     (fun _ hp => by simpa only [substExpr, liftEnvFst, Expr.eval, env_get_zero] using hp.2.2.2.1) ?_
   refine peelSumWire_inl (Sum.inr xDl) B (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hW3)) rfl
@@ -1284,65 +1231,16 @@ theorem mkHandle5Arm_dl_substOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
 
 /-- Polymorphic 5-arm **`.ij` (`arm 3`)** `SubstOK` peeler (`< 500` heartbeats, zero unfolding of
 `cTr, cDl, cCr`!). -/
-theorem mkHandle5Arm_ij_substOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
-    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {hw0 : 0 < w}
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-        (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {S₀ : Sig} {O₀ : Ops S₀}
-    {ι₀ : Type} {T₀ : OracleSpec ι₀} {I₀ : Iface S₀ T₀} {I₁ : Iface (atomicSig ℓ Pt) T₀}
-    {auxT rStTy adσ bQ : Ty (atomicSig ℓ Pt)}
-    (M : PureAuxBundle S₀ (atomicSig ℓ Pt) O₀ (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      I₀ I₁ auxT)
-    (mapSamp : ∀ (s : I₁.smp.Samp) {Δ : List (Ty (atomicSig ℓ Pt))},
-      Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (I₁.smp.sDom s) →
-        Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) Δ (I₁.smp.sTy s))
-    (qImpl : (g : I₁.Tag) → Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
-      [I₁.dom g, rStTy] (.prod (I₁.cod g) rStTy))
-    {esT q0T q1T q2T q3T q4T r0T r1T r2T r3T r4T : Ty S₀}
-    (cTr : Comp O₀ I₀
-      [q0T, .sum q0T q1T, .sum (.sum q0T q1T) q2T, .sum (.sum (.sum q0T q1T) q2T) q3T,
-        .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
-        .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
-      (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
-    (cDl : Comp O₀ I₀
-      [q2T, .sum (.sum q0T q1T) q2T, .sum (.sum (.sum q0T q1T) q2T) q3T,
-        .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
-        .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
-      (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
-    (cIj : Comp O₀ I₀
-      [q3T, .sum (.sum (.sum q0T q1T) q2T) q3T,
-        .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
-        .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
-      (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
-    (cCr : Comp O₀ I₀
-      [q4T,
-        .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
-        .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
-      (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
+theorem mkHandle5Arm_ij_substOK
     (axVal : auxT.denote) (xIj : (mapTy M.fSort q3T).denote)
     (Pre Post : ((mapTy M.fSort (.prod esT (.opt .nat))).denote × auxT.denote) × rStTy.denote → Prop)
-    (QOut : (mapTy M.fSort (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T)).denote → Prop)
-    (B : ℕ)
+    (QOut : (mapTy M.fSort rSumT).denote → Prop) (B : ℕ)
     (hArm :
-      let qSumT : Ty S₀ := .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T
-      let rSumT : Ty S₀ := .sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T
-      let envArm := liftEnv1 (liftEnv1
-        (liftEnvFst (rStTy := rStTy)
-          (envTop3 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-            (a := mapTy M.fSort (.prod esT (.opt .nat)))
-            (b := mapTy M.fSort qSumT) (d := auxT)
-            (x := adσ) (y := bQ) (rStTy := rStTy))))
-      let rArm := exprWk1 (exprWk1 (.snd (.var .zero)))
       SubstSrcOK K decT hw0 (aEnc ℓ Pt) Ans Wd M mapSamp qImpl
         (Γ := [q3T, .sum (.sum (.sum q0T q1T) q2T) q3T,
           .prod esT (.prod (.opt .nat) qSumT), .prod esT (.opt .nat), qSumT])
-        envArm rArm
+        (liftEnv1 (liftEnv1 (liftEnvFst (rStTy := rStTy) envTop5)))
+        (exprWk1 (exprWk1 (.snd (.var .zero))))
         (fun ρ3 =>
           let ρ1 := envTl (envTl ρ3)
           Pre ((((envHd ρ1).1.1, (envHd ρ1).1.2.1), axVal), (envHd ρ1).2) ∧
@@ -1352,41 +1250,24 @@ theorem mkHandle5Arm_ij_substOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
         (fun _ (v : (Ty.prod (.prod (mapTy M.fSort rSumT) (mapTy M.fSort (.prod esT (.opt .nat))))
             rStTy).denote) =>
           Post ((v.1.2, axVal), v.2) ∧ QOut v.1.1) B) :
-    let qSumT : Ty S₀ := .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T
-    let rSumT : Ty S₀ := .sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T
-    let cH := mkHandle5Arm (esT := esT) (q0T := q0T) (q1T := q1T) (q2T := q2T) (q3T := q3T)
-      (q4T := q4T) (r0T := r0T) (r1T := r1T) (r2T := r2T) (r3T := r3T) (r4T := r4T)
-      cTr cDl cIj cCr
-    let env3 := liftEnvFst (a := mapTy M.fSort (.prod esT (.opt .nat))) (rStTy := rStTy)
-      (liftEnvFst (a := mapTy M.fSort qSumT) (rStTy := rStTy)
-        (liftEnvFst (a := auxT) (rStTy := rStTy)
-          (envFst2 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-            (a := adσ) (b := bQ) (r := rStTy))))
-    SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl env3 (.snd (.var .zero))
+    SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl env3_5 (.snd (.var .zero))
       (fun ρ =>
         Pre (((envHd ρ).1, (envHd (envTl (envTl ρ))).1), (envHd ρ).2) ∧
         (envHd (envTl ρ)).1 = .inl (.inr xIj) ∧
         (envHd (envTl (envTl ρ))).1 = axVal)
-      (Comp.wkTop3 (compilePureAuxComp M cH))
+      (Comp.wkTop3 (compilePureAuxComp M
+        (mkHandle5Arm (esT := esT) (q0T := q0T) (q1T := q1T) (q2T := q2T) (q3T := q3T)
+          (q4T := q4T) (r0T := r0T) (r1T := r1T) (r2T := r2T) (r3T := r3T) (r4T := r4T)
+          cTr cDl cIj cCr)))
       (fun _ (v : (Ty.prod (.prod (mapTy M.fSort rSumT) (mapTy M.fSort (.prod esT (.opt .nat))))
           rStTy).denote) =>
         Post ((v.1.2, axVal), v.2) ∧ QOut v.1.1) B := by
-  intro qSumT rSumT cH env3
-  refine SubstOK.wkTop3 ?_
   have hW3 := isWireOnly_envTop3 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
     (a := mapTy M.fSort (.prod esT (.opt .nat))) (b := mapTy M.fSort qSumT) (d := auxT)
     (x := adσ) (y := bQ) (rStTy := rStTy)
-  dsimp only [mapTy, qSumT, rSumT, cH, mkHandle5Arm, compilePureAuxComp, compilePureAuxExpr,
-    ReductionDsl.MacroLift.mapVarAux]
-  refine SubstOK.conseq ?_ (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add B).le
-  refine SubstOK.bind (Bc := 0) (Bk := B)
-    (fun ρ v =>
-      v.1.1 = (envHd ρ).1.1 ∧ v.1.2.1 = (envHd ρ).1.2 ∧
-      v.1.2.2 = .inl (.inr xIj) ∧ v.2 = (envHd ρ).2)
-    (.ret (lExprOK_substPair_wire (rExpr := .snd (.var .zero)) hW3 rfl rfl
-      (fun ρ hp => by
-        simp only [envTop3, substExpr, Expr.eval, env_get_succ, env_get_zero]
-        exact ⟨trivial, trivial, hp.2.1, trivial⟩))) ?_
+  refine mkHandle5Arm_preamble M mapSamp qImpl cTr cDl cIj cCr axVal
+    (.inl (.inr xIj)) Pre Post QOut B ?_
+  dsimp only [compilePureAuxComp, compilePureAuxExpr, ReductionDsl.MacroLift.mapVarAux]
   refine peelSumWire_inl (Sum.inr xIj) B (isWireOnly_liftEnvFst hW3) rfl
     (fun _ hp => by simpa only [substExpr, liftEnvFst, Expr.eval, env_get_zero] using hp.2.2.2.1) ?_
   refine peelSumWire_inr xIj B (isWireOnly_liftEnv1 (isWireOnly_liftEnvFst hW3)) rfl
@@ -1398,64 +1279,15 @@ theorem mkHandle5Arm_ij_substOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
 
 /-- Polymorphic 5-arm **`.cr` (`arm 4`)** `SubstOK` peeler (`< 500` heartbeats, zero unfolding of
 `cTr, cDl, cIj`!). -/
-theorem mkHandle5Arm_cr_substOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
-    [DecidableEq Pt] [Zero Pt] [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {I : Iface (atomicSig ℓ Pt) (unifSpec + W)} {hw0 : 0 < w}
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-      (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (reSampI (sessBaseIface ℓ Pt W C K Dh encPt encT decT lam I)
-        (sessReSampFn ℓ Pt W C K Dh encPt encT decT lam I w hw0))}
-    {S₀ : Sig} {O₀ : Ops S₀}
-    {ι₀ : Type} {T₀ : OracleSpec ι₀} {I₀ : Iface S₀ T₀} {I₁ : Iface (atomicSig ℓ Pt) T₀}
-    {auxT rStTy adσ bQ : Ty (atomicSig ℓ Pt)}
-    (M : PureAuxBundle S₀ (atomicSig ℓ Pt) O₀ (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-      I₀ I₁ auxT)
-    (mapSamp : ∀ (s : I₁.smp.Samp) {Δ : List (Ty (atomicSig ℓ Pt))},
-      Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (I₁.smp.sDom s) →
-        Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I) Δ (I₁.smp.sTy s))
-    (qImpl : (g : I₁.Tag) → Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I)
-      [I₁.dom g, rStTy] (.prod (I₁.cod g) rStTy))
-    {esT q0T q1T q2T q3T q4T r0T r1T r2T r3T r4T : Ty S₀}
-    (cTr : Comp O₀ I₀
-      [q0T, .sum q0T q1T, .sum (.sum q0T q1T) q2T, .sum (.sum (.sum q0T q1T) q2T) q3T,
-        .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
-        .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
-      (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
-    (cDl : Comp O₀ I₀
-      [q2T, .sum (.sum q0T q1T) q2T, .sum (.sum (.sum q0T q1T) q2T) q3T,
-        .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
-        .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
-      (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
-    (cIj : Comp O₀ I₀
-      [q3T, .sum (.sum (.sum q0T q1T) q2T) q3T,
-        .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
-        .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
-      (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
-    (cCr : Comp O₀ I₀
-      [q4T,
-        .prod esT (.prod (.opt .nat) (.sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T)),
-        .prod esT (.opt .nat), .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T]
-      (.prod (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T) (.prod esT (.opt .nat))))
+theorem mkHandle5Arm_cr_substOK
     (axVal : auxT.denote) (xCr : (mapTy M.fSort q4T).denote)
     (Pre Post : ((mapTy M.fSort (.prod esT (.opt .nat))).denote × auxT.denote) × rStTy.denote → Prop)
-    (QOut : (mapTy M.fSort (.sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T)).denote → Prop)
-    (B : ℕ)
+    (QOut : (mapTy M.fSort rSumT).denote → Prop) (B : ℕ)
     (hArm :
-      let qSumT : Ty S₀ := .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T
-      let rSumT : Ty S₀ := .sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T
-      let envArm := liftEnv1
-        (liftEnvFst (rStTy := rStTy)
-          (envTop3 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-            (a := mapTy M.fSort (.prod esT (.opt .nat)))
-            (b := mapTy M.fSort qSumT) (d := auxT)
-            (x := adσ) (y := bQ) (rStTy := rStTy)))
-      let rArm := exprWk1 (.snd (.var .zero))
       SubstSrcOK K decT hw0 (aEnc ℓ Pt) Ans Wd M mapSamp qImpl
         (Γ := [q4T, .prod esT (.prod (.opt .nat) qSumT), .prod esT (.opt .nat), qSumT])
-        envArm rArm
+        (liftEnv1 (liftEnvFst (rStTy := rStTy) envTop5))
+        (exprWk1 (.snd (.var .zero)))
         (fun ρ2 =>
           let ρ1 := envTl ρ2
           Pre ((((envHd ρ1).1.1, (envHd ρ1).1.2.1), axVal), (envHd ρ1).2) ∧
@@ -1465,41 +1297,24 @@ theorem mkHandle5Arm_cr_substOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
         (fun _ (v : (Ty.prod (.prod (mapTy M.fSort rSumT) (mapTy M.fSort (.prod esT (.opt .nat))))
             rStTy).denote) =>
           Post ((v.1.2, axVal), v.2) ∧ QOut v.1.1) B) :
-    let qSumT : Ty S₀ := .sum (.sum (.sum (.sum q0T q1T) q2T) q3T) q4T
-    let rSumT : Ty S₀ := .sum (.sum (.sum (.sum r0T (.opt r1T)) r2T) r3T) r4T
-    let cH := mkHandle5Arm (esT := esT) (q0T := q0T) (q1T := q1T) (q2T := q2T) (q3T := q3T)
-      (q4T := q4T) (r0T := r0T) (r1T := r1T) (r2T := r2T) (r3T := r3T) (r4T := r4T)
-      cTr cDl cIj cCr
-    let env3 := liftEnvFst (a := mapTy M.fSort (.prod esT (.opt .nat))) (rStTy := rStTy)
-      (liftEnvFst (a := mapTy M.fSort qSumT) (rStTy := rStTy)
-        (liftEnvFst (a := auxT) (rStTy := rStTy)
-          (envFst2 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
-            (a := adσ) (b := bQ) (r := rStTy))))
-    SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl env3 (.snd (.var .zero))
+    SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl env3_5 (.snd (.var .zero))
       (fun ρ =>
         Pre (((envHd ρ).1, (envHd (envTl (envTl ρ))).1), (envHd ρ).2) ∧
         (envHd (envTl ρ)).1 = .inr xCr ∧
         (envHd (envTl (envTl ρ))).1 = axVal)
-      (Comp.wkTop3 (compilePureAuxComp M cH))
+      (Comp.wkTop3 (compilePureAuxComp M
+        (mkHandle5Arm (esT := esT) (q0T := q0T) (q1T := q1T) (q2T := q2T) (q3T := q3T)
+          (q4T := q4T) (r0T := r0T) (r1T := r1T) (r2T := r2T) (r3T := r3T) (r4T := r4T)
+          cTr cDl cIj cCr)))
       (fun _ (v : (Ty.prod (.prod (mapTy M.fSort rSumT) (mapTy M.fSort (.prod esT (.opt .nat))))
           rStTy).denote) =>
         Post ((v.1.2, axVal), v.2) ∧ QOut v.1.1) B := by
-  intro qSumT rSumT cH env3
-  refine SubstOK.wkTop3 ?_
   have hW3 := isWireOnly_envTop3 (O := atomicFig8Ops ℓ Pt C Dh encPt encT lam)
     (a := mapTy M.fSort (.prod esT (.opt .nat))) (b := mapTy M.fSort qSumT) (d := auxT)
     (x := adσ) (y := bQ) (rStTy := rStTy)
-  dsimp only [mapTy, qSumT, rSumT, cH, mkHandle5Arm, compilePureAuxComp, compilePureAuxExpr,
-    ReductionDsl.MacroLift.mapVarAux]
-  refine SubstOK.conseq ?_ (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add B).le
-  refine SubstOK.bind (Bc := 0) (Bk := B)
-    (fun ρ v =>
-      v.1.1 = (envHd ρ).1.1 ∧ v.1.2.1 = (envHd ρ).1.2 ∧
-      v.1.2.2 = .inr xCr ∧ v.2 = (envHd ρ).2)
-    (.ret (lExprOK_substPair_wire (rExpr := .snd (.var .zero)) hW3 rfl rfl
-      (fun ρ hp => by
-        simp only [envTop3, substExpr, Expr.eval, env_get_succ, env_get_zero]
-        exact ⟨trivial, trivial, hp.2.1, trivial⟩))) ?_
+  refine mkHandle5Arm_preamble M mapSamp qImpl cTr cDl cIj cCr axVal
+    (.inr xCr) Pre Post QOut B ?_
+  dsimp only [compilePureAuxComp, compilePureAuxExpr, ReductionDsl.MacroLift.mapVarAux]
   refine peelSumWire_inr xCr B (isWireOnly_liftEnvFst hW3) rfl
     (fun _ hp => by simpa only [substExpr, liftEnvFst, Expr.eval, env_get_zero] using hp.2.2.2.1) ?_
   exact hArm.substOK.conseq
@@ -1507,25 +1322,83 @@ theorem mkHandle5Arm_cr_substOK {ℓ w : ℕ} {Pt : Type} [BitCodec Pt]
       ⟨by rw [show ((envHd (envTl ρ2)).1.1, (envHd (envTl ρ2)).1.2.1) = _ from Prod.ext hesEq hwinEq, hrEq, ← hAx]; exact hPre, hxEq, hAx⟩)
     (fun _ _ _ hq => hq) le_rfl
 
+end Handle5Arm
+
+end SubstBase
+
 private theorem envFitsW_tl {w : ℕ} {S : Sig} {enc : (b : S.Base) → S.den b → List Bool}
     {a : Ty S} {Γ : List (Ty S)} {ρ : Env (a :: Γ)} (h : EnvFitsW w enc ρ) :
     EnvFitsW w enc (envTl ρ) := by
   rcases ρ with _ | ⟨_, _⟩
   exact h.2
 
+section FsMultiSrcRules
+
+variable {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+  {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
+  {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
+  {idOf : Party → IdentityKey} {hw0 : 0 < w}
+  {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
+      (fsaeadHeaderIface ℓ Pt))
+    (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0))}
+  {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
+    (reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt))
+      (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0))}
+
+local notation "fsMultiSrcIface" =>
+  CryptoGames.SM.Construction.fsaeadMultiHeaderAdIface
+    (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
+    (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
+    (CryptoGames.FSAEAD.RatchetSenderState (BitVec 256))
+    (CryptoGames.FSAEAD.RatchetReceiverState (BitVec 256) (BitVec 256))
+    (LibsignalMsgPublicPart × Plain ℓ)
+    (ℕ × LibsignalCiphertextWithSalt32)
+    ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))
+
+/-- Shared `SubstOK.sample` tail for unit-domain `CKASamp` draws on `fsMultiPureAuxBundle`. -/
+private theorem substOK_sample_unit_fsMulti
+    (stage la : Bool) (sIdx qep' qR B0 : ℕ)
+    {Γ' Δ : List (Ty (atomicSig ℓ Pt))}
+    (envMap : ∀ ⦃u⦄, Var Γ' u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u)
+    (rExpr : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ (routerStTy ℓ Pt))
+    {P : Env Δ → Prop}
+    {s' : (fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.Samp}
+    {B : ℕ}
+    {Q : Env Δ → (Ty.prod ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sTy s')
+      (routerStTy ℓ Pt)).denote → Prop}
+    (hSamp : SessOK w (aEnc ℓ Pt) Ans Wd
+      (fun ρ' : Env (.prod .unit (routerStTy ℓ Pt) :: Δ) =>
+        P (envTl ρ') ∧ envHd ρ' = ((), rExpr.eval (envTl ρ')))
+      (Computational.Proofs.WordRAM.Session.LiftReC.liftReC C K Dh encPt encT decT lam
+        (fsaeadHeaderIface ℓ Pt) hw0
+        (.sample (I := withAtomicSmp (fsaeadHeaderIface ℓ Pt)) s' .unit))
+      (fun ρ' y => Q (envTl ρ') (y, rExpr.eval (envTl ρ'))) B) :
+    let mapSamp : ∀ (s : (fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.Samp)
+        {Δ : List (Ty (atomicSig ℓ Pt))},
+        Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ
+          ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sDom s) →
+          Comp (atomicFig8Ops ℓ Pt C Dh encPt encT lam)
+            (withAtomicSmp (fsaeadHeaderIface ℓ Pt)) Δ
+            ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sTy s) :=
+      fun s {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s e
+    let qImpl := routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR
+    SubstOK K decT hw0 (aEnc ℓ Pt) Ans Wd mapSamp qImpl
+      (liftEnvFst (a := .unit) (rStTy := routerStTy ℓ Pt) envMap) (.snd (.var .zero))
+      (fun ρ' : Env (.prod .unit (routerStTy ℓ Pt) :: Δ) =>
+        P (envTl ρ') ∧ envHd ρ' = ((), rExpr.eval (envTl ρ')))
+      (.sample (I := fsaeadMultiAtomicIface ℓ Pt qep' qR B0) s' .unit)
+      (fun ρ' y => Q (envTl ρ') y) B := by
+  refine SubstOK.conseq ?_ (fun _ h => h) (fun _ _ _ h => h) (Nat.add_zero _).le
+  exact SubstOK.sample _ (fun ρ' y => Q (envTl ρ') (y, rExpr.eval (envTl ρ'))) hSamp
+    ⟨rfl, fun ρ'' hp'' _ => ⟨And.intro trivial trivial, le_rfl, by
+      rcases ρ'' with _ | ⟨y, _ | ⟨⟨_, rVal⟩, ρ⟩⟩
+      have hrEq : rVal = rExpr.eval ρ := congrArg Prod.snd hp''.1.2
+      subst hrEq
+      exact hp''.2⟩⟩
+
 /-- Direct `SubstSrcOK` rule for `CKASamp` `BitVec 256` samplers (`.kr`, `.kc`, `.ccoins`, `.k`) on
 `fsMultiPureAuxBundle` (**zero** overhead beyond `Bbv`!). -/
-theorem SubstSrcOK.sample_bv256_fsMulti {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {idOf : Party → IdentityKey} {hw0 : 0 < w}
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-        (fsaeadHeaderIface ℓ Pt))
-      (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0))}
-    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt))
-        (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0))}
+theorem SubstSrcOK.sample_bv256_fsMulti
     (stage la : Bool) (sIdx qep' qR B0 : ℕ)
     {Γ : List _} {Δ : List (Ty (atomicSig ℓ Pt))}
     (envMap : ∀ ⦃u⦄, Var _ u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u)
@@ -1554,70 +1427,46 @@ theorem SubstSrcOK.sample_bv256_fsMulti {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] 
             ((fsaeadMultiAtomicIface ℓ Pt qep' qR B0).smp.sTy s') :=
       fun s' {_} e => Comp.sample (I := fsaeadHeaderIface ℓ Pt) s' e
     let qImpl := routerQueryMacro ℓ Pt C Dh encPt encT (idOf := idOf) (lam := lam) stage la sIdx qR
-    ∀ (hTy : mapTy M.fSort
-        ((CryptoGames.SM.Construction.fsaeadMultiHeaderAdIface
-          (BitVec 256) (CryptoGames.CKA.DDH.State (BitVec 256) Pt)
-          (BitVec 256) Pt Pt (BitVec 256) (BitVec 256) (BitVec 256)
-          (CryptoGames.FSAEAD.RatchetSenderState (BitVec 256))
-          (CryptoGames.FSAEAD.RatchetReceiverState (BitVec 256) (BitVec 256))
-          (LibsignalMsgPublicPart × Plain ℓ)
-          (ℕ × LibsignalCiphertextWithSalt32)
-          ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ (BitVec 256)) ($ᵗ Pt) ($ᵗ (BitVec 256))).smp.sTy s) =
-        BV256),
+    ∀ (hTy : mapTy M.fSort ((fsMultiSrcIface).smp.sTy s) = BV256),
       SubstSrcOK K decT hw0 (aEnc ℓ Pt) Ans Wd M mapSamp qImpl (Γ := Γ) envMap rExpr P
         (.sample s .unit) (fun ρ v => Q ρ (cast (congrArg Ty.denote hTy) v.1, v.2)) Bbv := by
   intro M mapSamp qImpl hTy
   have hPairNo : noOpExpr (.pair (substExpr envMap (compilePureAuxExpr M .unit)) rExpr) = true := by
     simp [compilePureAuxExpr, substExpr, noOpExpr, hrNo]
-  let P1 : Env (.prod .unit (routerStTy ℓ Pt) :: Δ) → Prop :=
-    fun ρ' => P (envTl ρ') ∧ envHd ρ' = ((), rExpr.eval (envTl ρ'))
+  have he : SessOK w (aEnc ℓ Pt) Ans Wd P
+      (liftReE C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
+        (.pair (substExpr envMap (compilePureAuxExpr M .unit)) rExpr))
+      (fun ρ v => v = ((), rExpr.eval ρ)) 0 :=
+    SessOK.liftRe_ret _ (liftQFree_of_noOpExpr _ hPairNo)
+      (fun ρ hp _ => ⟨trivial, hrFit ρ hp⟩)
+      (fun _ _ _ => rfl)
+      (fun ρ _ _ => le_of_eq (exprWork_of_noOpExpr _ _ hPairNo ρ))
+  have hSamp : SessOK w (aEnc ℓ Pt) Ans Wd
+      (fun ρ' : Env (.prod .unit (routerStTy ℓ Pt) :: Δ) =>
+        P (envTl ρ') ∧ envHd ρ' = ((), rExpr.eval (envTl ρ')))
+      (Computational.Proofs.WordRAM.Session.LiftReC.liftReC C K Dh encPt encT decT lam
+        (fsaeadHeaderIface ℓ Pt) hw0
+        (.sample (I := withAtomicSmp (fsaeadHeaderIface ℓ Pt))
+          (UniformSamplerTag.base AtomicUnifBase.bv256) .unit))
+      (fun ρ' y => Q (envTl ρ') (y, rExpr.eval (envTl ρ'))) Bbv :=
+    (Computational.Proofs.WordRAM.Session.LiftReTabledSOK.SessOK.liftRe_sample_bv256
+      (Be := 0) .unit rfl
+      (fun ρ' hp hρ' =>
+        ⟨by simp [exprFitsW], Nat.zero_le _, (hBv (envTl ρ') hp.1 (envFitsW_tl hρ')).1⟩)
+      (fun ρ' hp hρ' y hy =>
+        ⟨(hBv (envTl ρ') hp.1 (envFitsW_tl hρ')).2 y hy,
+         hQ (envTl ρ') y hp.1 (envFitsW_tl hρ')⟩)).conseq
+      (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add Bbv).le
   rcases hs with rfl | rfl | rfl | rfl
   all_goals
-    have he : SessOK w (aEnc ℓ Pt) Ans Wd P
-        (liftReE C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) hw0
-          (.pair (substExpr envMap (compilePureAuxExpr M .unit)) rExpr))
-        (fun ρ v => v = ((), rExpr.eval ρ)) 0 :=
-      SessOK.liftRe_ret _ (liftQFree_of_noOpExpr _ hPairNo)
-        (fun ρ hp _ => ⟨trivial, hrFit ρ hp⟩)
-        (fun _ _ _ => rfl)
-        (fun ρ _ _ => le_of_eq (exprWork_of_noOpExpr _ _ hPairNo ρ))
     refine SubstSrcOK.conseq ?_ (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add Bbv).le
-    refine SubstSrcOK.sample _ (fun ρ v => v = ((), rExpr.eval ρ)) he ?_
-    have hSamp : SessOK w (aEnc ℓ Pt) Ans Wd P1
-        (Computational.Proofs.WordRAM.Session.LiftReC.liftReC C K Dh encPt encT decT lam
-          (fsaeadHeaderIface ℓ Pt) hw0
-          (.sample (I := withAtomicSmp (fsaeadHeaderIface ℓ Pt))
-            (UniformSamplerTag.base AtomicUnifBase.bv256) .unit))
-        (fun ρ' y => Q (envTl ρ') (y, rExpr.eval (envTl ρ'))) Bbv :=
-      (Computational.Proofs.WordRAM.Session.LiftReTabledSOK.SessOK.liftRe_sample_bv256
-        (Be := 0) .unit rfl
-        (fun ρ' hp hρ' =>
-          ⟨by simp [exprFitsW], Nat.zero_le _, (hBv (envTl ρ') hp.1 (envFitsW_tl hρ')).1⟩)
-        (fun ρ' hp hρ' y hy =>
-          ⟨(hBv (envTl ρ') hp.1 (envFitsW_tl hρ')).2 y hy,
-           hQ (envTl ρ') y hp.1 (envFitsW_tl hρ')⟩)).conseq
-        (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add Bbv).le
-    refine SubstOK.conseq ?_ (fun _ h => h) (fun _ _ _ h => h) (Nat.add_zero _).le
-    exact SubstOK.sample _ (fun ρ' y => Q (envTl ρ') (y, rExpr.eval (envTl ρ'))) hSamp
-      ⟨rfl, fun ρ'' hp'' _ => ⟨And.intro trivial trivial, le_rfl, by
-        rcases ρ'' with _ | ⟨y, _ | ⟨⟨_, rVal⟩, ρ⟩⟩
-        have hrEq : rVal = rExpr.eval ρ := congrArg Prod.snd hp''.1.2
-        subst hrEq
-        exact hp''.2⟩⟩
+    exact SubstSrcOK.sample _ (fun ρ v => v = ((), rExpr.eval ρ)) he
+      (substOK_sample_unit_fsMulti (idOf := idOf) (Ans := Ans) (Wd := Wd) stage la sIdx qep' qR B0
+        envMap rExpr hSamp)
 
 /-- Direct `SubstSrcOK` rule for `CKASamp.i` (`Pt` sampler) on `fsMultiPureAuxBundle`
 (**zero** overhead beyond `Bpt`!). -/
-theorem SubstSrcOK.sample_pt_fsMulti {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
-    [Zero Pt] [SampleableType Pt]
-    {C : Crypto} {K : MlKem} {Dh : DHFun (BitVec 256) Pt}
-    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
-    {idOf : Party → IdentityKey} {hw0 : 0 < w}
-    {Ans : AnsPred (reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-        (fsaeadHeaderIface ℓ Pt))
-      (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0))}
-    {Wd : SiteD (atomicSessionOps ℓ Pt C K Dh encPt encT decT lam)
-      (reSampI (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt))
-        (sessReSampFn ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt) w hw0))}
+theorem SubstSrcOK.sample_pt_fsMulti
     (stage la : Bool) (sIdx qep' qR B0 : ℕ)
     {Γ : List _} {Δ : List (Ty (atomicSig ℓ Pt))}
     (envMap : ∀ ⦃u⦄, Var _ u → Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Δ u)
@@ -1660,9 +1509,9 @@ theorem SubstSrcOK.sample_pt_fsMulti {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [De
   refine SubstSrcOK.conseq ?_ (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add Bpt).le
   refine SubstSrcOK.sample (M := M) (mapSamp := mapSamp) (qImpl := qImpl) (e := .unit)
     CKASamp.i (fun ρ v => v = ((), rExpr.eval ρ)) he ?_
-  let P1 : Env (.prod .unit (routerStTy ℓ Pt) :: Δ) → Prop :=
-    fun ρ' => P (envTl ρ') ∧ envHd ρ' = ((), rExpr.eval (envTl ρ'))
-  have hSamp : SessOK w (aEnc ℓ Pt) Ans Wd P1
+  have hSamp : SessOK w (aEnc ℓ Pt) Ans Wd
+      (fun ρ' : Env (.prod .unit (routerStTy ℓ Pt) :: Δ) =>
+        P (envTl ρ') ∧ envHd ρ' = ((), rExpr.eval (envTl ρ')))
       (Computational.Proofs.WordRAM.Session.LiftReC.liftReC C K Dh encPt encT decT lam
         (fsaeadHeaderIface ℓ Pt) hw0
         (.sample (I := withAtomicSmp (fsaeadHeaderIface ℓ Pt))
@@ -1676,13 +1525,10 @@ theorem SubstSrcOK.sample_pt_fsMulti {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [De
         ⟨(hPt (envTl ρ') hp.1 (envFitsW_tl hρ')).2 y hy,
          hQ (envTl ρ') y hp.1 (envFitsW_tl hρ') hy⟩)).conseq
       (fun _ h => h) (fun _ _ _ h => h) (Nat.zero_add Bpt).le
-  refine SubstOK.conseq ?_ (fun _ h => h) (fun _ _ _ h => h) (Nat.add_zero _).le
-  exact SubstOK.sample _ (fun ρ' y => Q (envTl ρ') (y, rExpr.eval (envTl ρ'))) hSamp
-    ⟨rfl, fun ρ'' hp'' _ => ⟨And.intro trivial trivial, le_rfl, by
-      rcases ρ'' with _ | ⟨y, _ | ⟨⟨_, rVal⟩, ρ⟩⟩
-      have hrEq : rVal = rExpr.eval ρ := congrArg Prod.snd hp''.1.2
-      subst hrEq
-      exact hp''.2⟩⟩
+  exact substOK_sample_unit_fsMulti (idOf := idOf) (Ans := Ans) (Wd := Wd) stage la sIdx qep' qR B0
+    envMap rExpr hSamp
+
+end FsMultiSrcRules
 
 theorem fsMultiDomEq (ℓ : ℕ) (Pt : Type) [BitCodec Pt] [SampleableType Pt] (g : FSHdrTag) :
     mapTy (fSortCKA ℓ Pt)

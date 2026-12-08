@@ -34,14 +34,14 @@ namespace LibsignalBinary.Proofs.Crypto.Sha2.HaclApiBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac MachineRegs AbiSpec AbiCallOk Reaches CalleeSavedPreserved
   StackBelow regsOwn emp ptsTo ptsToU32 ptsToU64 ptsToUninit Entails ptsTo_append
   sepConj sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
   sepExists_elim sepExists_intro sepExists_sepConj_left
   pure_sepConj_elim_left pure_sepConj_intro_left pers_dup
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
   dataAtomRealizesBytes dataAtomRealizesSlice dataAtomRealizesSlice_bounds roDataAtomLoaded_noRelocs
 )
@@ -253,7 +253,7 @@ private theorem leBytes128_pack4_32 (a b c d : BitVec 32) :
   have h1 : d ++ c ++ b ++ a = (d ++ c) ++ (b ++ a) := by
     apply BitVec.eq_of_getLsbD_eq; intro i hi
     simp only [BitVec.getLsbD_append]; interval_cases i <;> rfl
-  rw [h1, Carbon.Pure.leBytes128_append (d ++ c) (b ++ a), leBytes64_pair32 b a, leBytes64_pair32 d c]
+  rw [h1, AtomSep.Pure.leBytes128_append (d ++ c) (b ++ a), leBytes64_pair32 b a, leBytes64_pair32 d c]
   simp only [List.append_assoc]
 
 private theorem extract32_word128_quad (w0 w1 w2 w3 : BitVec 32) :
@@ -262,7 +262,7 @@ private theorem extract32_word128_quad (w0 w1 w2 w3 : BitVec 32) :
       v.extractLsb' 64 32 = w2 ∧ v.extractLsb' 96 32 = w3 := by
   have hv : word128OfBytesLE (leBytes32 w0 ++ leBytes32 w1 ++ leBytes32 w2 ++ leBytes32 w3) 0 =
       w3 ++ w2 ++ w1 ++ w0 := by
-    rw [← leBytes128_pack4_32 w0 w1 w2 w3]; exact Carbon.Pure.word128OfBytesLE_leBytes128 _
+    rw [← leBytes128_pack4_32 w0 w1 w2 w3]; exact AtomSep.Pure.word128OfBytesLE_leBytes128 _
   dsimp only; rw [hv]
   refine ⟨extractLsb'_append_lo_gen _ w0, ?_, ?_, ?_⟩
   · rw [extractLsb'_append_hi_gen _ w0 32 32 (by omega), extractLsb'_append_lo_gen]
@@ -275,7 +275,7 @@ private theorem extract32_word128_quad (w0 w1 w2 w3 : BitVec 32) :
 
 theorem drop_step16 {bs : List (BitVec 8)} {off : Nat} (h : off + 16 ≤ bs.length) :
     bs.drop off = leBytes128 (word128OfBytesLE bs off) ++ bs.drop (off + 16) := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE h, ← List.drop_drop, List.take_append_drop]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE h, ← List.drop_drop, List.take_append_drop]
 
 theorem bytes32_chunks2 (bs : List (BitVec 8)) (h : bs.length = 32) :
     bs = leBytes128 (word128OfBytesLE bs 0) ++ leBytes128 (word128OfBytesLE bs 16) := by
@@ -302,18 +302,18 @@ theorem shaStateBytes_rev32_pair_eq (st : ShaState) :
       [w0, w1, w2, w3, w4, w5, w6, w7].flatMap (toBEBytes 4)
   set lo := leBytes32 w0 ++ leBytes32 w1 ++ leBytes32 w2 ++ leBytes32 w3
   set hi := leBytes32 w4 ++ leBytes32 w5 ++ leBytes32 w6 ++ leBytes32 w7
-  have hlen_lo : lo.length = 16 := by simp [lo, Carbon.Pure.leBytes32_length]
-  have hlen_hi : hi.length = 16 := by simp [hi, Carbon.Pure.leBytes32_length]
+  have hlen_lo : lo.length = 16 := by simp [lo, AtomSep.Pure.leBytes32_length]
+  have hlen_hi : hi.length = 16 := by simp [hi, AtomSep.Pure.leBytes32_length]
   have hxs : [w0, w1, w2, w3, w4, w5, w6, w7].flatMap leBytes32 = lo ++ hi := by
     simp [lo, hi, List.append_assoc]
   rw [hxs]
   have hw0 : word128OfBytesLE (lo ++ hi) 0 = word128OfBytesLE lo 0 := by
-    rw [← Carbon.Pure.word128OfBytesLE_leBytes128 (word128OfBytesLE (lo ++ hi) 0),
-        Carbon.Pure.leBytes128_word128OfBytesLE (by rw [List.length_append, hlen_lo, hlen_hi]; omega),
+    rw [← AtomSep.Pure.word128OfBytesLE_leBytes128 (word128OfBytesLE (lo ++ hi) 0),
+        AtomSep.Pure.leBytes128_word128OfBytesLE (by rw [List.length_append, hlen_lo, hlen_hi]; omega),
         List.drop_zero, List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
   have hw16 : word128OfBytesLE (lo ++ hi) 16 = word128OfBytesLE hi 0 := by
-    rw [← Carbon.Pure.word128OfBytesLE_leBytes128 (word128OfBytesLE (lo ++ hi) 16),
-        Carbon.Pure.leBytes128_word128OfBytesLE (by rw [List.length_append, hlen_lo, hlen_hi]),
+    rw [← AtomSep.Pure.word128OfBytesLE_leBytes128 (word128OfBytesLE (lo ++ hi) 16),
+        AtomSep.Pure.leBytes128_word128OfBytesLE (by rw [List.length_append, hlen_lo, hlen_hi]),
         List.drop_append_of_le_length (by omega), List.drop_eq_nil_of_le (by omega), List.nil_append,
         List.take_of_length_le (by omega)]
   rw [hw0, hw16]
@@ -350,14 +350,14 @@ theorem ubfm32_lsr_eq (w : BitVec 32) (s : Nat) (hs : s ≤ 32) :
   simp [hi, show s + i < 64 by omega]
 
 theorem word64_readSlice_pair_lo (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
-  have hr : Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := rfl
-  rw [hr]; exact Carbon.word64OfBytesLE_append_leBytes64_zero a (leBytes64 b)
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
+  have hr : AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := rfl
+  rw [hr]; exact AtomSep.word64OfBytesLE_append_leBytes64_zero a (leBytes64 b)
 
 theorem word64_readSlice_pair_hi (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
-  have hr : Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := rfl
-  rw [hr, Carbon.word64OfBytesLE_append_leBytes64_eight, Carbon.word64OfBytesLE_leBytes64]
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
+  have hr : AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := rfl
+  rw [hr, AtomSep.word64OfBytesLE_append_leBytes64_eight, AtomSep.word64OfBytesLE_leBytes64]
 
 theorem lsr6_zext32_of_lt32 {len : Nat} (hlen : len < 2 ^ 32) {x : BitVec 64}
     (hx : x.truncate 32 = BitVec.ofNat 32 len) :
@@ -389,11 +389,6 @@ theorem pos_div64_beq_zero_false {n : Nat} (hge : 64 ≤ n) (hmax : n + 64 < 2 ^
   post := fun _ _ =>
     ptsTo stA .full (shaStateBytes sha256IV)
 
-theorem haclSha256InitUninitSpec_frameX16 (stA : BitVec 64) :
-    (haclSha256InitUninitSpec stA).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem haclSha256InitUninitSpec_frameX30 (stA : BitVec 64) :
-    (haclSha256InitUninitSpec stA).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 @[expose] def haclSha256InitSpec (stA : BitVec 64) (old : List (BitVec 8)) : AbiSpec where
   stackNeed := 16
   pre := fun rb =>
@@ -402,10 +397,7 @@ theorem haclSha256InitUninitSpec_frameX30 (stA : BitVec 64) :
   post := fun _ _ =>
     ptsTo stA .full (shaStateBytes sha256IV)
 
-theorem haclSha256InitSpec_frameX16 (stA : BitVec 64) (old : List (BitVec 8)) :
-    (haclSha256InitSpec stA old).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem haclSha256InitSpec_frameX30 (stA : BitVec 64) (old : List (BitVec 8)) :
-    (haclSha256InitSpec stA old).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames haclSha256InitSpec
 
 local macro "step_beq_gt" hx:term : tactic =>
   `(tactic| ((try sym_steps); sym_branch hb; · exact False.elim (not_beq64_of_ge $hx (heq := hb))))
@@ -466,12 +458,7 @@ theorem hacl_sha256_init_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
   post := fun _ _ =>
     ptsTo stA dqSt (shaStateBytes st) ∗ ptsTo dstA .full (st.toList.flatMap (toBEBytes 4))
 
-theorem haclSha256FinishUninitSpec_frameX16 (stA : BitVec 64) (dqSt : Dfrac) (st : ShaState)
-    (dstA : BitVec 64) : (haclSha256FinishUninitSpec stA dqSt st dstA).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem haclSha256FinishUninitSpec_frameX30 (stA : BitVec 64) (dqSt : Dfrac) (st : ShaState)
-    (dstA : BitVec 64) : (haclSha256FinishUninitSpec stA dqSt st dstA).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames haclSha256FinishUninitSpec
 
 @[expose] def haclSha256FinishSpec (stA : BitVec 64) (dqSt : Dfrac) (st : ShaState)
     (dstA : BitVec 64) (dst : List (BitVec 8)) : AbiSpec where
@@ -484,12 +471,7 @@ theorem haclSha256FinishUninitSpec_frameX30 (stA : BitVec 64) (dqSt : Dfrac) (st
     ptsTo stA dqSt (shaStateBytes st) ∗
     ptsTo dstA .full (st.toList.flatMap (toBEBytes 4) ++ dst.drop 32)
 
-theorem haclSha256FinishSpec_frameX16 (stA : BitVec 64) (dqSt : Dfrac) (st : ShaState)
-    (dstA : BitVec 64) (dst : List (BitVec 8)) :
-    (haclSha256FinishSpec stA dqSt st dstA dst).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem haclSha256FinishSpec_frameX30 (stA : BitVec 64) (dqSt : Dfrac) (st : ShaState)
-    (dstA : BitVec 64) (dst : List (BitVec 8)) :
-    (haclSha256FinishSpec stA dqSt st dstA dst).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames haclSha256FinishSpec
 
 private theorem ptsTo_beState_eq_rev32_pairs (dstA : BitVec 64) (st : ShaState) :
     ptsTo dstA .full (st.toList.flatMap (toBEBytes 4)) =
@@ -516,10 +498,10 @@ private theorem ptsTo_beState_eq_rev32_pairs (dstA : BitVec 64) (st : ShaState) 
   rw [hassoc]
   generalize hp0 : b w0 ++ b w1 = p0; generalize hp1 : b w2 ++ b w3 = p1
   generalize hp2 : b w4 ++ b w5 = p2; generalize hp3 : b w6 ++ b w7 = p3
-  have hl0 : p0.length = 8 := by subst hp0; simp [b, Carbon.Pure.leBytes32_length]
-  have hl1 : p1.length = 8 := by subst hp1; simp [b, Carbon.Pure.leBytes32_length]
-  have hl2 : p2.length = 8 := by subst hp2; simp [b, Carbon.Pure.leBytes32_length]
-  have hl3 : p3.length = 8 := by subst hp3; simp [b, Carbon.Pure.leBytes32_length]
+  have hl0 : p0.length = 8 := by subst hp0; simp [b, AtomSep.Pure.leBytes32_length]
+  have hl1 : p1.length = 8 := by subst hp1; simp [b, AtomSep.Pure.leBytes32_length]
+  have hl2 : p2.length = 8 := by subst hp2; simp [b, AtomSep.Pure.leBytes32_length]
+  have hl3 : p3.length = 8 := by subst hp3; simp [b, AtomSep.Pure.leBytes32_length]
   rw [ptsTo_append (by simp [hl0, hl1, hl2, hl3]), hl0,
       ptsTo_append (by simp [hl1, hl2, hl3]), hl1,
       ptsTo_append (by simp [hl2, hl3]), hl2]
@@ -625,12 +607,7 @@ theorem hacl_sha256_finish_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     ptsTo stA .full (shaStateBytes
       ((chunks64 (bs.take (64 * (len / 64)))).foldl sha256CompressState st))
 
-theorem haclSha256UpdateNblocksSpec_frameX16 (len : Nat)
-    (blkA : BitVec 64) (dqBlk : Dfrac) (bs : List (BitVec 8)) (stA : BitVec 64) (st : ShaState) :
-    (haclSha256UpdateNblocksSpec len blkA dqBlk bs stA st).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem haclSha256UpdateNblocksSpec_frameX30 (len : Nat)
-    (blkA : BitVec 64) (dqBlk : Dfrac) (bs : List (BitVec 8)) (stA : BitVec 64) (st : ShaState) :
-    (haclSha256UpdateNblocksSpec len blkA dqBlk bs stA st).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames haclSha256UpdateNblocksSpec
 
 private def nblocksCallees (pl : LinkPlacement) : VDec.IR.CalleeEnv :=
   VDec.Lift.calleeEnvOfList pl

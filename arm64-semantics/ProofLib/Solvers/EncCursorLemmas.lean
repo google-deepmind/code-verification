@@ -35,7 +35,7 @@ register_simp_attr enc_cursor_simp
 
 public section
 
-namespace Carbon.Solvers
+namespace AtomSep.Solvers
 
 open Specs.Codec
 
@@ -315,4 +315,4 @@ theorem option_cursor_telescoping {α β γ : Type u}
   rw [List.append_assoc, h₁]
   exact h₂
 
-end Carbon.Solvers
+end AtomSep.Solvers

@@ -310,14 +310,6 @@ def findMappedByteFast (fm : FastMem) (base : BitVec 64) (curOff : Nat) : Nat �
     if (fm.perm (base + BitVec.ofNat 64 curOff)).mapped then some curOff
     else findMappedByteFast fm base (curOff + 1) rem
 
-theorem findMappedByteFast_eq {fm : FastMem} {m : Memory} (h : fm.Agrees m) :
-    ∀ (rem : Nat) (base : BitVec 64) (curOff : Nat),
-      findMappedByteFast fm base curOff rem = findMappedByte m base curOff rem
-  | 0, _, _ => rfl
-  | rem + 1, base, curOff => by
-    simp only [findMappedByteFast, findMappedByte, fm.perm_eq h,
-      findMappedByteFast_eq h rem base (curOff + 1)]
-
 def findUnmappedAreaLoopFast (fm : FastMem) (size : Nat) : Nat → Nat → Option (BitVec 64)
   | 0, _ => none
   | fuel + 1, addr =>
@@ -331,27 +323,11 @@ def findUnmappedAreaLoopFast (fm : FastMem) (size : Nat) : Nat → Nat → Optio
         let nextPage := ((addr + off) / PAGE_SIZE + 1) * PAGE_SIZE
         findUnmappedAreaLoopFast fm size fuel nextPage
 
-theorem findUnmappedAreaLoopFast_eq {fm : FastMem} {m : Memory} (h : fm.Agrees m) (size : Nat) :
-    ∀ (fuel addr : Nat),
-      findUnmappedAreaLoopFast fm size fuel addr = findUnmappedAreaLoop m size fuel addr
-  | 0, _ => rfl
-  | fuel + 1, addr => by
-    simp only [findUnmappedAreaLoopFast, findUnmappedAreaLoop, findMappedByteFast_eq h]
-    split
-    · rfl
-    · cases findMappedByte m (BitVec.ofNat 64 addr) 0 size with
-      | none => rfl
-      | some off => exact findUnmappedAreaLoopFast_eq h size fuel _
-
 def findUnmappedAreaFast (fm : FastMem) (size : Nat) : Option (BitVec 64) :=
   if size == 0 || size % PAGE_SIZE != 0 then
     none
   else
     findUnmappedAreaLoopFast fm size ((USER_VA_LIMIT - MMAP_MIN_ADDR) / PAGE_SIZE + 1) MMAP_MIN_ADDR
-
-theorem findUnmappedAreaFast_eq {fm : FastMem} {m : Memory} (h : fm.Agrees m) (size : Nat) :
-    findUnmappedAreaFast fm size = findUnmappedArea m size := by
-  simp only [findUnmappedAreaFast, findUnmappedArea, findUnmappedAreaLoopFast_eq h]
 
 def sanitizeMmapAddrFast (fm : FastMem) (cand : BitVec 64) (size : Nat) : Option (BitVec 64) :=
   if size == 0 || size % PAGE_SIZE != 0 then
@@ -361,11 +337,6 @@ def sanitizeMmapAddrFast (fm : FastMem) (cand : BitVec 64) (size : Nat) : Option
     some cand
   else
     findUnmappedAreaFast fm size
-
-theorem sanitizeMmapAddrFast_eq {fm : FastMem} {m : Memory} (h : fm.Agrees m)
-    (cand : BitVec 64) (size : Nat) :
-    sanitizeMmapAddrFast fm cand size = sanitizeMmapAddr m cand size := by
-  simp only [sanitizeMmapAddrFast, sanitizeMmapAddr, fm.canMap_eq h, findUnmappedAreaFast_eq h]
 
 def readCStringAuxFast (fm : FastMem) (ptr : BitVec 64) : Nat → List Char → FsResolve String
   | 0, _ => .errno ENAMETOOLONG

@@ -50,12 +50,12 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoDecodeStateBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp Dfrac Entails MachineRegs CalleeSavedPreserved
+open AtomSep (AbiCallOk SepProp Dfrac Entails MachineRegs CalleeSavedPreserved
   Reaches emp ptsTo ptsToU8 ptsToU64 ptsToUninit
   emp_sepConj sepConj_emp sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right
   sepExists_intro sepExists_elim pure_sepConj_intro_left pure_sepConj_elim_left
   ptsTo_append ptsToUninit_merge_step length_leBytes64)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ reallocPhysCost)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec)
@@ -278,44 +278,6 @@ theorem pqRatchetStatePBOwn_default_of_niche_pts (block : BitVec 64 → Nat → 
   unfold PqRatchetStatePBOwn
   exact pure_sepConj_intro_left hb (sepConj_mono hvn (sepConj_mono hch hin))
 
-/-- Materializes uninitialized padding slices around the three niche sentinel words written by the
-empty-slice fast path (`0x660..0x674`) or prologue (`0x4c..0x74`) of `spqr::decode_state`. -/
-theorem reaches_pqRatchetStatePBOwn_default_of_niche_strs {onExit : ProcessOutcome → Prop}
-    {pc : BitVec 64} {P R : SepProp} {post : BitVec 64 → SepProp}
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (hb : ptr.toNat + 0x160 ≤ 2 ^ 64)
-    (hsplit : P ⊢
-      (ptsToU64 ptr .full vecNoneNicheWord ∗
-       ptsToUninit (ptr + 8#64) 40 ∗
-       ptsToU64 (ptr + 0x30#64) .full vecNoneNicheWord ∗
-       ptsToUninit (ptr + 0x38#64) 72 ∗
-       ptsToU64 (ptr + 0x80#64) .full nicheMinus3Word ∗
-       ptsToUninit (ptr + 0x88#64) 216) ∗ R)
-    (hk : Reaches onExit pc
-      (PqRatchetStatePBOwn block ptr .full
-        { versionNegotiation := none, chain := none, inner := none } ∗ R) post) :
-    Reaches onExit pc P post := by
-  refine reaches_materialize_uninit (R :=
-      ptsToU64 ptr .full vecNoneNicheWord ∗ ptsToU64 (ptr + 0x30#64) .full vecNoneNicheWord ∗
-      ptsToUninit (ptr + 0x38#64) 72 ∗ ptsToU64 (ptr + 0x80#64) .full nicheMinus3Word ∗
-      ptsToUninit (ptr + 0x88#64) 216 ∗ R)
-    (ptr + 8#64) 40 (Entails.trans hsplit (by sep_perm)) fun t1 ht1 => ?_
-  refine reaches_materialize_uninit (R :=
-      ptsTo (ptr + 8#64) .full t1 ∗ ptsToU64 ptr .full vecNoneNicheWord ∗
-      ptsToU64 (ptr + 0x30#64) .full vecNoneNicheWord ∗
-      ptsToU64 (ptr + 0x80#64) .full nicheMinus3Word ∗
-      ptsToUninit (ptr + 0x88#64) 216 ∗ R)
-    (ptr + 0x38#64) 72 (by sep_perm) fun t2 ht2 => ?_
-  refine reaches_materialize_uninit (R :=
-      ptsTo (ptr + 0x38#64) .full t2 ∗ ptsTo (ptr + 8#64) .full t1 ∗
-      ptsToU64 ptr .full vecNoneNicheWord ∗ ptsToU64 (ptr + 0x30#64) .full vecNoneNicheWord ∗
-      ptsToU64 (ptr + 0x80#64) .full nicheMinus3Word ∗ R)
-    (ptr + 0x88#64) 216 (by sep_perm) fun t3 ht3 => ?_
-  refine Reaches.mono_pre (Entails.trans (by sep_perm : _ ⊢
-    ((ptsToU64 ptr .full vecNoneNicheWord ∗ ptsTo (ptr + 8#64) .full t1) ∗
-     (ptsToU64 (ptr + 0x30#64) .full vecNoneNicheWord ∗ ptsTo (ptr + 0x38#64) .full t2) ∗
-     (ptsToU64 (ptr + 0x80#64) .full nicheMinus3Word ∗ ptsTo (ptr + 0x88#64) .full t3)) ∗ R) ?_) hk
-  exact sepConj_mono_left _ (pqRatchetStatePBOwn_default_of_niche_pts block ptr hb ht1 ht2 ht3)
-
 theorem pqRatchetStateResultOwn_err_stateDecode_of_pts (block : BitVec 64 → Nat → SepProp)
     (sretPtr : BitVec 64) {errPad tail : List (BitVec 8)}
     (hb : sretPtr.toNat + 0x160 ≤ 2 ^ 64) (herrPad : errPad.length = 23) (htail : tail.length = 320) :
@@ -344,39 +306,6 @@ theorem pqRatchetStateResultOwn_err_stateDecode_of_pts (block : BitVec 64 → Na
   refine Entails.trans ?_ (sepExists_intro _ tail)
   exact pure_sepConj_intro_left ⟨hb, htail⟩
     (sepConj_mono_right _ (sepConj_mono_left _ herr))
-
-/-- Materializes `PqRatchetStateResultOwn block sretPtr .full (.error .stateDecode)` after writing
-`nicheMinus2Word` at `sretPtr` and `0#8` at `sretPtr + 8` (`0x9d8..0x9dc` of `spqr::decode_state`). -/
-theorem reaches_pqRatchetStateResultOwn_err_stateDecode {onExit : ProcessOutcome → Prop}
-    {pc : BitVec 64} {P R : SepProp} {post : BitVec 64 → SepProp}
-    (block : BitVec 64 → Nat → SepProp) (sretPtr : BitVec 64) (hb : sretPtr.toNat + 0x160 ≤ 2 ^ 64)
-    (hsplit : P ⊢
-      (ptsToU64 sretPtr .full nicheMinus2Word ∗
-       ptsToU8 (sretPtr + 8#64) .full 0#8 ∗
-       ptsToUninit (sretPtr + 9#64) 343) ∗ R)
-    (hk : Reaches onExit pc
-      (PqRatchetStateResultOwn block sretPtr .full (.error .stateDecode) ∗ R) post) :
-    Reaches onExit pc P post := by
-  have hsplit343 : ptsToUninit (sretPtr + 9#64) 343 =
-      (ptsToUninit (sretPtr + 9#64) 23 ∗ ptsToUninit (sretPtr + 0x20#64) 320) := by
-    have hm := (ptsToUninit_merge_step (base := sretPtr + 9#64) (m := 23) (n := 320) (by decide)).symm
-    rw [show (23 + 320 : Nat) = 343 from rfl,
-        show (sretPtr + 9#64) + BitVec.ofNat 64 23 = sretPtr + 0x20#64 by
-          rw [BitVec.add_assoc]; rfl] at hm
-    exact hm
-  refine reaches_materialize_uninit (R :=
-      ptsToU64 sretPtr .full nicheMinus2Word ∗ ptsToU8 (sretPtr + 8#64) .full 0#8 ∗
-      ptsToUninit (sretPtr + 0x20#64) 320 ∗ R)
-    (sretPtr + 9#64) 23 (Entails.trans hsplit (by rw [hsplit343]; sep_perm)) fun errPad herrPad => ?_
-  refine reaches_materialize_uninit (R :=
-      ptsTo (sretPtr + 9#64) .full errPad ∗ ptsToU64 sretPtr .full nicheMinus2Word ∗
-      ptsToU8 (sretPtr + 8#64) .full 0#8 ∗ R)
-    (sretPtr + 0x20#64) 320 (by sep_perm) fun tail htail => ?_
-  refine Reaches.mono_pre (Entails.trans (by sep_perm : _ ⊢
-    (ptsToU64 sretPtr .full nicheMinus2Word ∗
-     (ptsToU8 (sretPtr + 8#64) .full 0#8 ∗ ptsTo (sretPtr + 9#64) .full errPad) ∗
-     ptsTo (sretPtr + 0x20#64) .full tail) ∗ R) ?_) hk
-  exact sepConj_mono_left _ (pqRatchetStateResultOwn_err_stateDecode_of_pts block sretPtr hb herrPad htail)
 
 /-! ## 5. `spqr::decode_state` Dependencies, Stack Frame, Loop Registers, & `.ok` Unpack -/
 
@@ -497,71 +426,7 @@ variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp}
 @[expose] def stackNeed (d : SpqrDecodeStateDeps onExit pl ctx m) : Nat :=
   0x580 + d.calleeStack
 
-theorem calleeStack_bounds (d : SpqrDecodeStateDeps onExit pl ctx m) :
-    d.codec.levelStackNeed 0 ≤ d.calleeStack ∧
-    d.codec.baseCalleeStack ≤ d.calleeStack ∧
-    d.dropPqStack ≤ d.calleeStack ∧
-    d.dropInnerStack ≤ d.calleeStack ∧
-    d.v1MergeStack ≤ d.calleeStack := by
-  have h0 : d.codec.baseCalleeStack ≤ d.codec.levelStackNeed 0 := by
-    dsimp only [SpqrProtoCodecDeps.levelStackNeed]; omega
-  unfold calleeStack; simp only [Nat.max_def]; split_ifs <;> omega
-
 end SpqrDecodeStateDeps
-
-/-- Saved callee-saved registers (`d8` at `+0x510`, `x29..x19` at `+0x520..+0x580`) for
-`spqr::decode_state` (`sp = rb0.sp - 0x580`). -/
-@[expose] def SavedFrameDecodeState (sp : BitVec 64) (rb0 : MachineRegs) : SepProp :=
-  ptsTo (sp + 0x510#64) .full (leBytes64 (rb0.simd.v8.truncate 64)) ∗
-  ptsTo (sp + 0x520#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-  ptsTo (sp + 0x530#64) .full (leBytes64 rb0.x28 ++ leBytes64 rb0.x27) ∗
-  ptsTo (sp + 0x540#64) .full (leBytes64 rb0.x26 ++ leBytes64 rb0.x25) ∗
-  ptsTo (sp + 0x550#64) .full (leBytes64 rb0.x24 ++ leBytes64 rb0.x23) ∗
-  ptsTo (sp + 0x560#64) .full (leBytes64 rb0.x22 ++ leBytes64 rb0.x21) ∗
-  ptsTo (sp + 0x570#64) .full (leBytes64 rb0.x20 ++ leBytes64 rb0.x19)
-
-/-- Preservation of `d9..d15` across `spqr::decode_state` (which only saves/clobbers `d8`). -/
-@[expose] def CsAboveD9 (rb0 rb : MachineRegs) : Prop :=
-  rb.simd.v9.truncate 64 = rb0.simd.v9.truncate 64 ∧
-  rb.simd.v10.truncate 64 = rb0.simd.v10.truncate 64 ∧
-  rb.simd.v11.truncate 64 = rb0.simd.v11.truncate 64 ∧
-  rb.simd.v12.truncate 64 = rb0.simd.v12.truncate 64 ∧
-  rb.simd.v13.truncate 64 = rb0.simd.v13.truncate 64 ∧
-  rb.simd.v14.truncate 64 = rb0.simd.v14.truncate 64 ∧
-  rb.simd.v15.truncate 64 = rb0.simd.v15.truncate 64
-
-theorem CsAboveD9.refl (rb0 : MachineRegs) : CsAboveD9 rb0 rb0 :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-
-theorem CsAboveD9.of_sym_call {rb0 rb1 : MachineRegs} (rb2 : MachineRegs)
-    (h1 : CsAboveD9 rb0 rb1) (hcs : CalleeSavedPreserved rb1 rb2) : CsAboveD9 rb0 rb2 := by
-  rcases h1 with ⟨h9, h10, h11, h12, h13, h14, h15⟩
-  exact ⟨hcs.d9_eq.trans h9, hcs.d10_eq.trans h10, hcs.d11_eq.trans h11, hcs.d12_eq.trans h12,
-    hcs.d13_eq.trans h13, hcs.d14_eq.trans h14, hcs.d15_eq.trans h15⟩
-
-/-- Callee-saved loop-invariant registers held across `0x7c`, `0x204`, and `0x500` of
-`spqr::decode_state` (all preserved across `AbiCallOk` calls via `of_sym_call`). -/
-@[expose] def DecodeStateCoreRegs (rb0 rb : MachineRegs) (sretPtr : BitVec 64) : Prop :=
-  rb.sp = rb0.sp - 0x580#64 ∧
-  rb.x29 = rb0.sp - 0x60#64 ∧
-  rb.x19 = sretPtr ∧
-  rb.x21 = 0x8000000000000006#64 ∧
-  rb.x22 = (rb0.sp - 0x580#64) + 0x160#64 ∧
-  rb.x23 = vecNoneNicheWord ∧
-  rb.x24 = (rb0.sp - 0x580#64) + 0x1e0#64 ∧
-  rb.x26 = nicheMinus2Word ∧
-  rb.x28 = 1#64 ∧
-  rb.simd.v8.truncate 64 = 1#64 ∧
-  CsAboveD9 rb0 rb
-
-theorem DecodeStateCoreRegs.of_sym_call {rb0 rb1 : MachineRegs} (rb2 : MachineRegs)
-    {sretPtr : BitVec 64} (h : DecodeStateCoreRegs rb0 rb1 sretPtr)
-    (hcs : CalleeSavedPreserved rb1 rb2) : DecodeStateCoreRegs rb0 rb2 sretPtr := by
-  rcases h with ⟨hsp, hx29, hx19, hx21, hx22, hx23, hx24, hx26, hx28, hd8, hd9⟩
-  exact ⟨hcs.sp_eq.trans hsp, hcs.x29_eq.trans hx29, hcs.x19_eq.trans hx19,
-    hcs.x21_eq.trans hx21, hcs.x22_eq.trans hx22, hcs.x23_eq.trans hx23,
-    hcs.x24_eq.trans hx24, hcs.x26_eq.trans hx26, hcs.x28_eq.trans hx28,
-    hcs.d8_eq.trans hd8, hd9.of_sym_call rb2 hcs⟩
 
 /-! ## 6. Unified Two-Mode `SpqrDecodeStateDepsU` & `TopLoopBudgetU` -/
 
@@ -579,7 +444,7 @@ theorem DecodeStateCoreRegs.of_sym_call {rb0 rb1 : MachineRegs} (rb2 : MachineRe
 (`links = []`) growth so `.canon` preserves `cap = 4` across `ChainFlexOwn`. -/
 @[expose] def chainEpochGrowOneSpecU (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
     (hdrPtr bufPtr : BitVec 64) (links : List ChainEpochPB)
-    (pa sa growPhys growSlots stackNeed : Nat) : Carbon.AbiSpec where
+    (pa sa growPhys growSlots stackNeed : Nat) : AtomSep.AbiSpec where
   stackNeed := stackNeed
   pre := fun rb =>
     ⌜rb.x0 = hdrPtr ∧ hdrPtr.toNat + 24 ≤ 2 ^ 64 ∧
@@ -597,17 +462,7 @@ theorem DecodeStateCoreRegs.of_sym_call {rb0 rb1 : MachineRegs} (rb2 : MachineRe
       ptsToUninit (newPtr + BitVec.ofNat 64 (links.length * 112)) ((newCap - links.length) * 112) ∗
       block newPtr (newCap * 112) ∗ heap pa' sa'
 
-@[simp] theorem chainEpochGrowOneSpecU_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (hdrPtr bufPtr : BitVec 64) (links : List ChainEpochPB)
-    (pa sa gp gs sn : Nat) :
-    (chainEpochGrowOneSpecU heap block hdrPtr bufPtr links pa sa gp gs sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem chainEpochGrowOneSpecU_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (hdrPtr bufPtr : BitVec 64) (links : List ChainEpochPB)
-    (pa sa gp gs sn : Nat) :
-    (chainEpochGrowOneSpecU heap block hdrPtr bufPtr links pa sa gp gs sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainEpochGrowOneSpecU
 
 /-- Unified dependency bundle for `spqr::decode_state`, parameterized by `BudgetMode` and
 `(heap, block)` so both `MallocngIface` (`.linear`) and pooled `DeserHeap0` (`.canon`) share

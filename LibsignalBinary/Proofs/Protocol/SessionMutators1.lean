@@ -15,6 +15,7 @@ public import VerifiedLibraries.RustStd
 public import VerifiedLibraries.MuslRust
 public import LibsignalBinary.Proofs.Runtime.Spec
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.RatchetCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsLayout -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.AllocGrow -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DropGlue -- proof-setup: allow-public-import
@@ -32,8 +33,8 @@ namespace LibsignalBinary.Proofs.Protocol.SessionMutators1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches ReachesAt regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit ptsToUninit_zero ptsTo_uninit_of_full sepExists_intro sepExists_elim sepExists_mono sepExists_sepConj_left sepImp_intro sepImp_mp_symm pure_intro pure_sepConj_elim_left sepConj_assoc emp_sepConj sepConj_emp sepConj_mono_left sepConj_mono_right bupd_intro bupd_mono bupd_frame_l bupd_frame_r conditionHolds_CS_addPState)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent Entails Reaches ReachesAt regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit ptsToUninit_zero ptsTo_uninit_of_full sepExists_intro sepExists_elim sepExists_mono sepExists_sepConj_left sepImp_intro sepImp_mp_symm pure_intro pure_sepConj_elim_left sepConj_assoc emp_sepConj sepConj_emp sepConj_mono_left sepConj_mono_right bupd_intro bupd_mono bupd_frame_l bupd_frame_r conditionHolds_CS_addPState)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.HMAC (keyToBytes32)
 open CryptoGames.LibsignalSession (ChainKey)
 open CryptoGames.LibsignalSessionApi (Session SessionRecord)
@@ -43,7 +44,8 @@ open VerifiedLibraries.MuslRust (memcpyUninitSpec memcpy_uninit_sym_ok)
 open VerifiedLibraries.RustStd (rustDeallocSym)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Runtime.AllocShims (rust_no_alloc_shim_in_runtime_ctx rust_alloc_in_runtime_ctx rust_dealloc_block_in_runtime_ctx)
-open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPlacementCore ProtocolAllocDropCtx ProtocolSessionCtx ProtocolRatchetPqxdhCtx)
+open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPlacementCore ProtocolAllocDropCtx ProtocolSessionCoreCtx ProtocolSessionCtx)
+open LibsignalBinary.Proofs.Protocol.RatchetCoreCtx (ProtocolRatchetCoreCtx ProtocolSetSessionStateCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord RustVecU8Own RustVecVecU8Own ProtoMessageKeySliceOwn VecProtoMessageKeyOwn ProtoChainKeyData OptProtoChainKeyOwn ProtoChainData ProtoChainOwn VecProtoChainOwn OptProtoChainOwn ProtoPendingPreKeyData OptPendingPreKeyOwn ProtoPendingKyberData OptPendingKyberOwn ProtoSessionData SessionStructureOwn OptSessionStructureOwn SessionRecordRawOwn ChainKeyAt)
 open LibsignalBinary.Proofs.Protocol.AllocGrow (BoxSliceRetOwn)
 open LibsignalBinary.Proofs.Protocol.DropGlue (freeBlockNoRefundSpec drop_glue_session_structure_atom_ok)
@@ -83,24 +85,24 @@ theorem ofNat64_sub_one {n : Nat} (h1 : 1 ≤ n) (hlt : n < 2 ^ 63) : BitVec.ofN
   have htn : (BitVec.ofNat 64 n).toNat = n := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hle : 1#64 ≤ BitVec.ofNat 64 n := by rw [BitVec.le_def, htn]; exact h1
   rw [BitVec.toNat_sub_of_le hle, htn, show (1#64 : BitVec 64).toNat = 1 from rfl, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-theorem cmn3_hi_false {cap : Nat} (h1 : 1 ≤ cap) (h63 : cap < 2 ^ 63) : ConditionHolds .HI (Carbon.addPState (BitVec.ofNat 64 cap - 1#64) 3#64) = false := by
+theorem cmn3_hi_false {cap : Nat} (h1 : 1 ≤ cap) (h63 : cap < 2 ^ 63) : ConditionHolds .HI (AtomSep.addPState (BitVec.ofNat 64 cap - 1#64) 3#64) = false := by
   have hsub_tn : (BitVec.ofNat 64 cap - 1#64).toNat = cap - 1 := by rw [ofNat64_sub_one h1 h63, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hcs : (Carbon.addPState (BitVec.ofNat 64 cap - 1#64) 3#64).c = false := by
-    change ConditionHolds .CS (Carbon.addPState (BitVec.ofNat 64 cap - 1#64) 3#64) = false
+  have hcs : (AtomSep.addPState (BitVec.ofNat 64 cap - 1#64) 3#64).c = false := by
+    change ConditionHolds .CS (AtomSep.addPState (BitVec.ofNat 64 cap - 1#64) 3#64) = false
     rw [conditionHolds_CS_addPState, hsub_tn, show (3#64 : BitVec 64).toNat = 3 from rfl]; exact decide_eq_false (by omega)
   simp [ConditionHolds, hcs]
 theorem leBytes128_pair_of_len32 {bs : List (BitVec 8)} (h : bs.length = 32) : leBytes128 (word128OfBytesLE bs 0) ++ leBytes128 (word128OfBytesLE bs 16) = bs := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 0) (by omega), Carbon.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 16) (by omega)]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 0) (by omega), AtomSep.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 16) (by omega)]
   have ht : (bs.drop 16).take 16 = bs.drop 16 := List.take_of_length_le (by simp [h])
   rw [List.drop_zero, ht, List.take_append_drop]
 theorem leBytes128_readSlice32 {bs : List (BitVec 8)} (h : bs.length = 32) :
-    leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs 0 16) 0) ++ leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs 16 16) 0) = bs := by
-  dsimp only [Carbon.Pure.readSlice]
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (xs := (bs.drop 0).take 16) (off := 0) (by simp [h]), Carbon.Pure.leBytes128_word128OfBytesLE (xs := (bs.drop 16).take 16) (off := 0) (by simp [h])]
+    leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs 0 16) 0) ++ leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs 16 16) 0) = bs := by
+  dsimp only [AtomSep.Pure.readSlice]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (xs := (bs.drop 0).take 16) (off := 0) (by simp [h]), AtomSep.Pure.leBytes128_word128OfBytesLE (xs := (bs.drop 16).take 16) (off := 0) (by simp [h])]
   have ht : (bs.drop 16).take 16 = bs.drop 16 := List.take_of_length_le (by simp [h])
   simp only [List.drop_zero, List.take_take, Nat.min_self, ht, List.take_append_drop]
 theorem leBytes128_pair64 (w0 w1 : BitVec 64) : leBytes128 (word128OfBytesLE (leBytes64 w0 ++ leBytes64 w1) 0) = leBytes64 w0 ++ leBytes64 w1 := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (xs := leBytes64 w0 ++ leBytes64 w1) (off := 0) (by simp)]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (xs := leBytes64 w0 ++ leBytes64 w1) (off := 0) (by simp)]
   exact List.take_of_length_le (by simp)
 
 @[expose] def SessionCoreFrame (block : BitVec 64 → Nat → SepProp) (p : BitVec 64) (sd : ProtoSessionData) : SepProp :=
@@ -114,15 +116,14 @@ theorem leBytes128_pair64 (w0 w1 : BitVec 64) : leBytes128 (word128OfBytesLE (le
 
 @[expose] def spqrChainParamsSpec (selfConn : Bool) : AbiSpec :=
   { stackNeed := 0, pre := fun rb => ⌜(rb.x0.truncate 32 != 0#32) = selfConn⌝, post := fun _ rb' => ⌜rb'.x0 = (if selfConn then 0xffffffff#64 else 25000#64) ∧ rb'.x1 = 2000#64⌝ }
-theorem spqrChainParamsSpec_frameX16 (selfConn : Bool) : (spqrChainParamsSpec selfConn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem spqrChainParamsSpec_frameX30 (selfConn : Bool) : (spqrChainParamsSpec selfConn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem spqr_chain_params_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (selfConn : Bool) (hctx : ctx ⊢ ProtocolRatchetPqxdhCtx pl) : AbiCallOk onExit (pl.atomAddr spqrChainParamsAtom.id) ctx (spqrChainParamsSpec selfConn) := by
-  have hcode : ctx ⊢ CodeAtomLoaded spqrChainParamsAtom pl := Entails.trans hctx (by unfold ProtocolRatchetPqxdhCtx; sep_cancel)
+#derive_abi_frames spqrChainParamsSpec
+theorem spqr_chain_params_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (selfConn : Bool) (hctx : ctx ⊢ ProtocolRatchetCoreCtx pl) : AbiCallOk onExit (pl.atomAddr spqrChainParamsAtom.id) ctx (spqrChainParamsSpec selfConn) := by
+  have hcode : ctx ⊢ CodeAtomLoaded spqrChainParamsAtom pl := Entails.trans hctx (by unfold ProtocolRatchetCoreCtx; sep_cancel)
   apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [spqrChainParamsSpec]
   have hperm : (ctx ∗ regsOwn rb ∗ StackBelow rb.sp 0 ∗ ⌜(rb.x0.truncate 32 != 0#32) = selfConn⌝) = (⌜(rb.x0.truncate 32 != 0#32) = selfConn⌝ ∗ (ctx ∗ regsOwn rb ∗ StackBelow rb.sp 0)) := by sep_perm
   rw [hperm]; refine Reaches.pure_left fun hsc => ?_; sym_steps; sym_ret; subst hsc
   by_cases hz : rb.x0.truncate 32 = 0#32 <;> simp [BitVec.truncate, hz]
-theorem spqr_chain_params_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (selfConn : Bool) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolRatchetPqxdhCtx pl) : AbiCallOk onExit (pl.symAddr spqrChainParamsSym) ctx (spqrChainParamsSpec selfConn) := by
+theorem spqr_chain_params_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (selfConn : Bool) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolRatchetCoreCtx pl) : AbiCallOk onExit (pl.symAddr spqrChainParamsSym) ctx (spqrChainParamsSpec selfConn) := by
   unfold spqrChainParamsSym; rw [hpl.sym_49]; exact spqr_chain_params_atom_ok selfConn hctx
 
 /-! ## 2. `SessionState::set_unacknowledged_kyber_pre_key_id` (`setUnackKyberPreKeyIdAtom`) -/
@@ -131,8 +132,7 @@ theorem spqr_chain_params_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
   { stackNeed := 0
     pre := fun rb => ⌜rb.x0 = selfPtr ∧ rb.x1.truncate 32 = preKeyId ∧ sd.pendingKyberPreKey = some p⌝ ∗ SessionStructureOwn block selfPtr .full sd
     post := fun _ _ => SessionStructureOwn block selfPtr .full { sd with pendingKyberPreKey := some { p with preKeyId := preKeyId } } }
-theorem setUnackKyberPreKeyIdSpec_frameX16 (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (sd : ProtoSessionData) (p : ProtoPendingKyberData) (preKeyId : BitVec 32) : (setUnackKyberPreKeyIdSpec block selfPtr sd p preKeyId).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem setUnackKyberPreKeyIdSpec_frameX30 (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (sd : ProtoSessionData) (p : ProtoPendingKyberData) (preKeyId : BitVec 32) : (setUnackKyberPreKeyIdSpec block selfPtr sd p preKeyId).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames setUnackKyberPreKeyIdSpec
 private def setUnackFieldSpec (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (p : ProtoPendingKyberData) (preKeyId : BitVec 32) : AbiSpec :=
   { stackNeed := 0, pre := fun rb => ⌜rb.x0 = selfPtr ∧ rb.x1.truncate 32 = preKeyId ∧ selfPtr.toNat + 344 ≤ 2 ^ 64⌝ ∗ OptPendingKyberOwn block (selfPtr + 0x128#64) .full (some p), post := fun _ _ => OptPendingKyberOwn block (selfPtr + 0x128#64) .full (some { p with preKeyId := preKeyId }) }
 private theorem set_unack_field_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (p : ProtoPendingKyberData) (preKeyId : BitVec 32) (hctx : ctx ⊢ ProtocolSessionCtx pl) : AbiCallOk onExit (pl.atomAddr setUnackKyberPreKeyIdAtom.id) ctx (setUnackFieldSpec block selfPtr p preKeyId) := by
@@ -164,14 +164,13 @@ theorem set_unack_kyber_pre_key_id_sym_ok {onExit : ProcessOutcome → Prop} {pl
   { stackNeed := 48 + freeStackNeed
     pre := fun rb => ⌜rb.x0 = selfPtr⌝ ∗ SessionStructureOwn block selfPtr .full sd ∗ BoxSliceRetOwn block rb.x1 rb.x2 ct ∗ heap physAvail slotsAvail
     post := fun _ _ => SessionStructureOwn block selfPtr .full { sd with pendingKyberPreKey := some { ciphertext := ct, preKeyId := 0xffffffff#32 } } ∗ heap physAvail slotsAvail }
-theorem setKyberCiphertextSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (sd : ProtoSessionData) (ct : List (BitVec 8)) (pa sa fn : Nat) : (setKyberCiphertextSpec heap block selfPtr sd ct pa sa fn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem setKyberCiphertextSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (sd : ProtoSessionData) (ct : List (BitVec 8)) (pa sa fn : Nat) : (setKyberCiphertextSpec heap block selfPtr sd ct pa sa fn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames setKyberCiphertextSpec
 private def setKyberFieldSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (oldOpt : Option ProtoPendingKyberData) (ct : List (BitVec 8)) (pa sa fn : Nat) : AbiSpec :=
   { stackNeed := 48 + fn
     pre := fun rb => ⌜rb.x0 = selfPtr ∧ selfPtr.toNat + 344 ≤ 2 ^ 64⌝ ∗ OptPendingKyberOwn block (selfPtr + 0x128#64) .full oldOpt ∗ BoxSliceRetOwn block rb.x1 rb.x2 ct ∗ heap pa sa
     post := fun _ _ => OptPendingKyberOwn block (selfPtr + 0x128#64) .full (some { ciphertext := ct, preKeyId := 0xffffffff#32 }) ∗ heap pa sa }
-private theorem set_kyber_field_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr : BitVec 64) (oldOpt : Option ProtoPendingKyberData) (ct : List (BitVec 8)) (pa sa : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr setKyberCiphertextAtom.id) ctx (setKyberFieldSpec m.Heap m.Block selfPtr oldOpt ct pa sa m.freeStackNeed) := by
-  have hcode : ctx ⊢ CodeAtomLoaded setKyberCiphertextAtom pl := Entails.trans hctx (by unfold ProtocolSessionCtx; sep_cancel)
+private theorem set_kyber_field_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr : BitVec 64) (oldOpt : Option ProtoPendingKyberData) (ct : List (BitVec 8)) (pa sa : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCoreCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr setKyberCiphertextAtom.id) ctx (setKyberFieldSpec m.Heap m.Block selfPtr oldOpt ct pa sa m.freeStackNeed) := by
+  have hcode : ctx ⊢ CodeAtomLoaded setKyberCiphertextAtom pl := Entails.trans hctx (by unfold ProtocolSessionCoreCtx; sep_cancel)
   have hven := hpl.no_veneers setKyberCiphertextAtom.id 0x34
   apply AbiCallOk.of_exact_stack; intro rb0 hsp0; dsimp only [setKyberFieldSpec, BoxSliceRetOwn]
   refine reaches_pure_4th fun ⟨hx0, hbnd344⟩ => ?_; subst hx0
@@ -232,14 +231,14 @@ private theorem set_kyber_field_ok {onExit : ProcessOutcome → Prop} {pl : Link
       rcases hcs with ⟨_, _, _, _, _, _, _, _, _, _, _, _, hd8, hd9, hd10, hd11, hd12, hd13, hd14, hd15⟩
       dsimp only at hd8 hd9 hd10 hd11 hd12 hd13 hd14 hd15
       exact Reaches.mono_pre (by simp only [Nat.add_sub_cancel_left]; sep_frame) (hfinish rb1 rfl rfl hx2 rfl ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hd8, hd9, hd10, hd11, hd12, hd13, hd14, hd15⟩)
-theorem set_kyber_ciphertext_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr : BitVec 64) (sd : ProtoSessionData) (ct : List (BitVec 8)) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr setKyberCiphertextAtom.id) ctx (setKyberCiphertextSpec m.Heap m.Block selfPtr sd ct physAvail slotsAvail m.freeStackNeed) := by
+theorem set_kyber_ciphertext_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr : BitVec 64) (sd : ProtoSessionData) (ct : List (BitVec 8)) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCoreCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr setKyberCiphertextAtom.id) ctx (setKyberCiphertextSpec m.Heap m.Block selfPtr sd ct physAvail slotsAvail m.freeStackNeed) := by
   let R := SessionCoreFrame m.Block selfPtr sd ∗ RustVecU8Own m.Block (selfPtr + 0x78#64) .full sd.pqRatchetState ∗ OptProtoChainOwn m.Block (selfPtr + 0x90#64) .full sd.senderChain ∗ OptPendingPreKeyOwn m.Block (selfPtr + 0xf8#64) .full sd.pendingPreKey
   refine AbiCallOk.conseq (spec := (setKyberFieldSpec m.Heap m.Block selfPtr sd.pendingKyberPreKey ct physAvail slotsAvail m.freeStackNeed).frame R) (Nat.le_refl _) (fun rb => ?_) (fun _ _ => ?_) ((set_kyber_field_ok m selfPtr sd.pendingKyberPreKey ct physAvail slotsAvail hpl hctx hrt hm).frame R)
   · dsimp only [setKyberCiphertextSpec, setKyberFieldSpec, AbiSpec.frame, SessionStructureOwn, R, SessionCoreFrame]
     simp only [sepConj_assoc]; refine pure_sepConj_elim_left fun hx0 => pure_sepConj_elim_left fun hbnd => ?_
     rw [pure_eq_emp ⟨hx0, hbnd⟩, pure_eq_emp hbnd, emp_sepConj]; sep_frame
   · dsimp only [setKyberCiphertextSpec, setKyberFieldSpec, AbiSpec.frame, SessionStructureOwn, R, SessionCoreFrame]; sep_frame
-theorem set_kyber_ciphertext_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr : BitVec 64) (sd : ProtoSessionData) (ct : List (BitVec 8)) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.symAddr setKyberCiphertextSym) ctx (setKyberCiphertextSpec m.Heap m.Block selfPtr sd ct physAvail slotsAvail m.freeStackNeed) := by
+theorem set_kyber_ciphertext_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr : BitVec 64) (sd : ProtoSessionData) (ct : List (BitVec 8)) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCoreCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.symAddr setKyberCiphertextSym) ctx (setKyberCiphertextSpec m.Heap m.Block selfPtr sd ct physAvail slotsAvail m.freeStackNeed) := by
   unfold setKyberCiphertextSym; rw [hpl.sym_11]; exact set_kyber_ciphertext_atom_ok m selfPtr sd ct physAvail slotsAvail hpl hctx hrt hm
 
 /-! ## 4. `SessionState::clear_unacknowledged_pre_key_message` (`clearUnackPreKeyMsgAtom`) -/
@@ -248,8 +247,7 @@ theorem set_kyber_ciphertext_sym_ok {onExit : ProcessOutcome → Prop} {pl : Lin
   { stackNeed := 32 + freeStackNeed
     pre := fun rb => ⌜rb.x0 = selfPtr⌝ ∗ SessionStructureOwn block selfPtr .full sd ∗ heap physAvail slotsAvail
     post := fun _ _ => SessionStructureOwn block selfPtr .full { sd with pendingPreKey := none, pendingKyberPreKey := none } ∗ heap physAvail slotsAvail }
-theorem clearUnackPreKeyMsgSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (sd : ProtoSessionData) (pa sa fn : Nat) : (clearUnackPreKeyMsgSpec heap block selfPtr sd pa sa fn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem clearUnackPreKeyMsgSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (sd : ProtoSessionData) (pa sa fn : Nat) : (clearUnackPreKeyMsgSpec heap block selfPtr sd pa sa fn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames clearUnackPreKeyMsgSpec
 private def clearUnackFieldSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (selfPtr : BitVec 64) (oldPpk : Option ProtoPendingPreKeyData) (oldPkp : Option ProtoPendingKyberData) (pa sa fn : Nat) : AbiSpec :=
   { stackNeed := 32 + fn
     pre := fun rb => ⌜rb.x0 = selfPtr ∧ selfPtr.toNat + 344 ≤ 2 ^ 64⌝ ∗ OptPendingPreKeyOwn block (selfPtr + 0xf8#64) .full oldPpk ∗ OptPendingKyberOwn block (selfPtr + 0x128#64) .full oldPkp ∗ heap pa sa
@@ -302,8 +300,8 @@ private theorem clear_ppk_step {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       dsimp only at hd8 hd9 hd10 hd11 hd12 hd13 hd14 hd15
       sym_pack_post [rb1]
       exact ⟨rfl, rfl, a21, a22, a23, a24, a25, a26, a27, a28, rfl, rfl, hd8.trans a8, hd9.trans a9, hd10.trans a10, hd11.trans a11, hd12.trans a12, hd13.trans a13, hd14.trans a14, hd15.trans a15⟩
-private theorem clear_unack_field_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr : BitVec 64) (oldPpk : Option ProtoPendingPreKeyData) (oldPkp : Option ProtoPendingKyberData) (pa sa : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr clearUnackPreKeyMsgAtom.id) ctx (clearUnackFieldSpec m.Heap m.Block selfPtr oldPpk oldPkp pa sa m.freeStackNeed) := by
-  have hcode : ctx ⊢ CodeAtomLoaded clearUnackPreKeyMsgAtom pl := Entails.trans hctx (by unfold ProtocolSessionCtx; sep_cancel)
+private theorem clear_unack_field_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr : BitVec 64) (oldPpk : Option ProtoPendingPreKeyData) (oldPkp : Option ProtoPendingKyberData) (pa sa : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCoreCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr clearUnackPreKeyMsgAtom.id) ctx (clearUnackFieldSpec m.Heap m.Block selfPtr oldPpk oldPkp pa sa m.freeStackNeed) := by
+  have hcode : ctx ⊢ CodeAtomLoaded clearUnackPreKeyMsgAtom pl := Entails.trans hctx (by unfold ProtocolSessionCoreCtx; sep_cancel)
   have hven2 := hpl.no_veneers clearUnackPreKeyMsgAtom.id 0x44
   apply AbiCallOk.of_exact_stack; intro rb0 hsp0; dsimp only [clearUnackFieldSpec]; refine reaches_pure_4th fun ⟨hx0, hbnd344⟩ => ?_; subst hx0
   have hp48 : (rb0.x0 + 0xf8#64).toNat + 48 ≤ 2 ^ 64 := by rw [BitVec.toNat_add, show (0xf8#64 : BitVec 64).toNat = 248 from rfl, Nat.mod_eq_of_lt (by omega)]; omega
@@ -366,14 +364,14 @@ private theorem clear_unack_field_ok {onExit : ProcessOutcome → Prop} {pl : Li
       rcases hcs with ⟨_, _, _, _, _, _, _, _, _, _, _, _, hd8, hd9, hd10, hd11, hd12, hd13, hd14, hd15⟩
       dsimp only at hd8 hd9 hd10 hd11 hd12 hd13 hd14 hd15
       exact Reaches.mono_pre (by sep_frame) (hfinish rb2 rfl rfl rfl (cs20_call (cs20_upd hcs1 (r2 := { rb1 with x19 := rb2.x19, x20 := rb2.x20, x29 := rb2.x29, sp := rb2.sp })) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hd8, hd9, hd10, hd11, hd12, hd13, hd14, hd15⟩))
-theorem clear_unack_pre_key_msg_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr : BitVec 64) (sd : ProtoSessionData) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr clearUnackPreKeyMsgAtom.id) ctx (clearUnackPreKeyMsgSpec m.Heap m.Block selfPtr sd physAvail slotsAvail m.freeStackNeed) := by
+theorem clear_unack_pre_key_msg_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr : BitVec 64) (sd : ProtoSessionData) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCoreCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr clearUnackPreKeyMsgAtom.id) ctx (clearUnackPreKeyMsgSpec m.Heap m.Block selfPtr sd physAvail slotsAvail m.freeStackNeed) := by
   let R := SessionCoreFrame m.Block selfPtr sd ∗ RustVecU8Own m.Block (selfPtr + 0x78#64) .full sd.pqRatchetState ∗ OptProtoChainOwn m.Block (selfPtr + 0x90#64) .full sd.senderChain
   refine AbiCallOk.conseq (spec := (clearUnackFieldSpec m.Heap m.Block selfPtr sd.pendingPreKey sd.pendingKyberPreKey physAvail slotsAvail m.freeStackNeed).frame R) (Nat.le_refl _) (fun rb => ?_) (fun _ _ => ?_) ((clear_unack_field_ok m selfPtr sd.pendingPreKey sd.pendingKyberPreKey physAvail slotsAvail hpl hctx hrt hm).frame R)
   · dsimp only [clearUnackPreKeyMsgSpec, clearUnackFieldSpec, AbiSpec.frame, SessionStructureOwn, R, SessionCoreFrame]
     simp only [sepConj_assoc]; refine pure_sepConj_elim_left fun hx0 => pure_sepConj_elim_left fun hbnd => ?_
     rw [pure_eq_emp ⟨hx0, hbnd⟩, pure_eq_emp hbnd, emp_sepConj]; sep_frame
   · dsimp only [clearUnackPreKeyMsgSpec, clearUnackFieldSpec, AbiSpec.frame, SessionStructureOwn, R, SessionCoreFrame]; sep_frame
-theorem clear_unack_pre_key_msg_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr : BitVec 64) (sd : ProtoSessionData) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.symAddr clearUnackPreKeyMsgSym) ctx (clearUnackPreKeyMsgSpec m.Heap m.Block selfPtr sd physAvail slotsAvail m.freeStackNeed) := by
+theorem clear_unack_pre_key_msg_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (selfPtr : BitVec 64) (sd : ProtoSessionData) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolSessionCoreCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.symAddr clearUnackPreKeyMsgSym) ctx (clearUnackPreKeyMsgSpec m.Heap m.Block selfPtr sd physAvail slotsAvail m.freeStackNeed) := by
   unfold clearUnackPreKeyMsgSym; rw [hpl.sym_14]; exact clear_unack_pre_key_msg_atom_ok m selfPtr sd physAvail slotsAvail hpl hctx hrt hm
 
 /-! ## 5. `SessionRecord::set_session_state` (`setSessionStateAtom`) -/
@@ -382,10 +380,9 @@ theorem clear_unack_pre_key_msg_sym_ok {onExit : ProcessOutcome → Prop} {pl : 
   { stackNeed := 160 + freeStackNeed
     pre := fun rb => ⌜rb.x0 = recPtr ∧ rb.x1 = srcStatePtr⌝ ∗ SessionRecordRawOwn block recPtr .full prev curr ∗ SessionStructureOwn block srcStatePtr .full newSd ∗ heap physAvail slotsAvail
     post := fun _ _ => SessionRecordRawOwn block recPtr .full prev (some newSd) ∗ ptsToUninit srcStatePtr 344 ∗ heap physAvail slotsAvail }
-theorem setSessionStateRawSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (recPtr srcStatePtr : BitVec 64) (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData) (newSd : ProtoSessionData) (pa sa fn : Nat) : (setSessionStateRawSpec heap block recPtr srcStatePtr prev curr newSd pa sa fn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem setSessionStateRawSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (recPtr srcStatePtr : BitVec 64) (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData) (newSd : ProtoSessionData) (pa sa fn : Nat) : (setSessionStateRawSpec heap block recPtr srcStatePtr prev curr newSd pa sa fn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem set_session_state_raw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (recPtr srcStatePtr : BitVec 64) (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData) (newSd : ProtoSessionData) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl) (hsess : ctx ⊢ ProtocolSessionCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr setSessionStateAtom.id) ctx (setSessionStateRawSpec m.Heap m.Block recPtr srcStatePtr prev curr newSd physAvail slotsAvail m.freeStackNeed) := by
-  have hcode : ctx ⊢ CodeAtomLoaded setSessionStateAtom pl := Entails.trans hsess (by unfold ProtocolSessionCtx; sep_cancel)
+#derive_abi_frames setSessionStateRawSpec
+theorem set_session_state_raw_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (recPtr srcStatePtr : BitVec 64) (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData) (newSd : ProtoSessionData) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl) (hset : ctx ⊢ ProtocolSetSessionStateCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr setSessionStateAtom.id) ctx (setSessionStateRawSpec m.Heap m.Block recPtr srcStatePtr prev curr newSd physAvail slotsAvail m.freeStackNeed) := by
+  have hcode : ctx ⊢ CodeAtomLoaded setSessionStateAtom pl := hset
   have hven_drop := hpl.no_veneers setSessionStateAtom.id 0x20; have hven_mc := hpl.no_veneers setSessionStateAtom.id 0x38
   apply AbiCallOk.of_exact_stack; intro rb0 hsp0; dsimp only [setSessionStateRawSpec, SessionRecordRawOwn]; refine reaches_pure_4th fun ⟨hx0, hx1⟩ => ?_; subst hx0 hx1
   have hp0 : (ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp (160 + m.freeStackNeed) ∗ (⌜rb0.x0.toNat + 368 ≤ 2 ^ 64⌝ ∗ RustVecVecU8Own m.Block rb0.x0 .full prev ∗ OptSessionStructureOwn m.Block (rb0.x0 + 0x18#64) .full curr) ∗ SessionStructureOwn m.Block rb0.x1 .full newSd ∗ m.Heap physAvail slotsAvail) =
@@ -451,17 +448,16 @@ theorem set_session_state_raw_atom_ok {onExit : ProcessOutcome → Prop} {pl : L
       sym_steps to 0x34; sym_stack_free; sym_bind_regs rb1
       exact Reaches.mono_pre (by rw [show 128 + m.freeStackNeed + 32 = 160 + m.freeStackNeed by omega]; sep_frame)
         (htail_mc rb1 rfl rfl rfl rfl ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hd8, hd9, hd10, hd11, hd12, hd13, hd14, hd15⟩)
-theorem set_session_state_raw_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (recPtr srcStatePtr : BitVec 64) (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData) (newSd : ProtoSessionData) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl) (hsess : ctx ⊢ ProtocolSessionCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.symAddr setSessionStateSym) ctx (setSessionStateRawSpec m.Heap m.Block recPtr srcStatePtr prev curr newSd physAvail slotsAvail m.freeStackNeed) := by
-  unfold setSessionStateSym; rw [hpl.sym_31]; exact set_session_state_raw_atom_ok m recPtr srcStatePtr prev curr newSd physAvail slotsAvail hpl halloc hsess hrt hm
+theorem set_session_state_raw_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (recPtr srcStatePtr : BitVec 64) (prev : List (List (BitVec 8))) (curr : Option ProtoSessionData) (newSd : ProtoSessionData) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl) (hset : ctx ⊢ ProtocolSetSessionStateCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.symAddr setSessionStateSym) ctx (setSessionStateRawSpec m.Heap m.Block recPtr srcStatePtr prev curr newSd physAvail slotsAvail m.freeStackNeed) := by
+  unfold setSessionStateSym; rw [hpl.sym_31]; exact set_session_state_raw_atom_ok m recPtr srcStatePtr prev curr newSd physAvail slotsAvail hpl halloc hset hrt hm
 
 @[expose] def setSessionStateSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (recPtr srcStatePtr : BitVec 64) (rec : SessionRecord (List (BitVec 8))) (newSess : Session (List (BitVec 8))) (physAvail slotsAvail freeStackNeed : Nat) : AbiSpec :=
   setSessionStateRawSpec heap block recPtr srcStatePtr [] (rec.currentSession.map .ofSession) (.ofSession newSess) physAvail slotsAvail freeStackNeed
-theorem setSessionStateSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (recPtr srcStatePtr : BitVec 64) (rec : SessionRecord (List (BitVec 8))) (newSess : Session (List (BitVec 8))) (pa sa fn : Nat) : (setSessionStateSpec heap block recPtr srcStatePtr rec newSess pa sa fn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem setSessionStateSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (recPtr srcStatePtr : BitVec 64) (rec : SessionRecord (List (BitVec 8))) (newSess : Session (List (BitVec 8))) (pa sa fn : Nat) : (setSessionStateSpec heap block recPtr srcStatePtr rec newSess pa sa fn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem set_session_state_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (recPtr srcStatePtr : BitVec 64) (rec : SessionRecord (List (BitVec 8))) (newSess : Session (List (BitVec 8))) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl) (hsess : ctx ⊢ ProtocolSessionCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr setSessionStateAtom.id) ctx (setSessionStateSpec m.Heap m.Block recPtr srcStatePtr rec newSess physAvail slotsAvail m.freeStackNeed) :=
-  set_session_state_raw_atom_ok m recPtr srcStatePtr [] (rec.currentSession.map .ofSession) (.ofSession newSess) physAvail slotsAvail hpl halloc hsess hrt hm
-theorem set_session_state_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (recPtr srcStatePtr : BitVec 64) (rec : SessionRecord (List (BitVec 8))) (newSess : Session (List (BitVec 8))) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl) (hsess : ctx ⊢ ProtocolSessionCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.symAddr setSessionStateSym) ctx (setSessionStateSpec m.Heap m.Block recPtr srcStatePtr rec newSess physAvail slotsAvail m.freeStackNeed) := by
-  unfold setSessionStateSym; rw [hpl.sym_31]; exact set_session_state_atom_ok m recPtr srcStatePtr rec newSess physAvail slotsAvail hpl halloc hsess hrt hm
+#derive_abi_frames setSessionStateSpec
+theorem set_session_state_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (recPtr srcStatePtr : BitVec 64) (rec : SessionRecord (List (BitVec 8))) (newSess : Session (List (BitVec 8))) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl) (hset : ctx ⊢ ProtocolSetSessionStateCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr setSessionStateAtom.id) ctx (setSessionStateSpec m.Heap m.Block recPtr srcStatePtr rec newSess physAvail slotsAvail m.freeStackNeed) :=
+  set_session_state_raw_atom_ok m recPtr srcStatePtr [] (rec.currentSession.map .ofSession) (.ofSession newSess) physAvail slotsAvail hpl halloc hset hrt hm
+theorem set_session_state_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (recPtr srcStatePtr : BitVec 64) (rec : SessionRecord (List (BitVec 8))) (newSess : Session (List (BitVec 8))) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (halloc : ctx ⊢ ProtocolAllocDropCtx pl) (hset : ctx ⊢ ProtocolSetSessionStateCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.symAddr setSessionStateSym) ctx (setSessionStateSpec m.Heap m.Block recPtr srcStatePtr rec newSess physAvail slotsAvail m.freeStackNeed) := by
+  unfold setSessionStateSym; rw [hpl.sym_31]; exact set_session_state_atom_ok m recPtr srcStatePtr rec newSess physAvail slotsAvail hpl halloc hset hrt hm
 
 /-! ## 6. `ChainKey::to_pb` (`chainKeyToPbAtom`) -/
 
@@ -469,10 +465,9 @@ theorem set_session_state_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPl
   { stackNeed := 48 + allocStackNeed
     pre := fun rb => ⌜rb.x8 = sretPtr ∧ rb.x0 = ckPtr ∧ sretPtr.toNat + 32 ≤ 2 ^ 64 ∧ mallocPhysCost 32 ≤ physAvail ∧ mallocSlotsCost 32 ≤ slotsAvail⌝ ∗ ptsToUninit sretPtr 32 ∗ ChainKeyAt ckPtr dq ck ∗ heap physAvail slotsAvail
     post := fun _ _ => OptProtoChainKeyOwn block sretPtr .full (some (.ofChainKey ck)) ∗ ChainKeyAt ckPtr dq ck ∗ heap (physAvail - mallocPhysCost 32) (slotsAvail - mallocSlotsCost 32) }
-theorem chainKeyToPbSpec_frameX16 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (sretPtr ckPtr : BitVec 64) (dq : Dfrac) (ck : ChainKey) (pa sa sn : Nat) : (chainKeyToPbSpec heap block sretPtr ckPtr dq ck pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem chainKeyToPbSpec_frameX30 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (sretPtr ckPtr : BitVec 64) (dq : Dfrac) (ck : ChainKey) (pa sa sn : Nat) : (chainKeyToPbSpec heap block sretPtr ckPtr dq ck pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem chain_key_to_pb_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (sretPtr ckPtr : BitVec 64) (dq : Dfrac) (ck : ChainKey) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolRatchetPqxdhCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr chainKeyToPbAtom.id) ctx (chainKeyToPbSpec m.Heap m.Block sretPtr ckPtr dq ck physAvail slotsAvail m.mallocStackNeed) := by
-  have hcode : ctx ⊢ CodeAtomLoaded chainKeyToPbAtom pl := Entails.trans hctx (by unfold ProtocolRatchetPqxdhCtx; sep_cancel)
+#derive_abi_frames chainKeyToPbSpec
+theorem chain_key_to_pb_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (sretPtr ckPtr : BitVec 64) (dq : Dfrac) (ck : ChainKey) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolRatchetCoreCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.atomAddr chainKeyToPbAtom.id) ctx (chainKeyToPbSpec m.Heap m.Block sretPtr ckPtr dq ck physAvail slotsAvail m.mallocStackNeed) := by
+  have hcode : ctx ⊢ CodeAtomLoaded chainKeyToPbAtom pl := Entails.trans hctx (by unfold ProtocolRatchetCoreCtx; sep_cancel)
   have hven_shim := hpl.no_veneers chainKeyToPbAtom.id 0x1c; have hven_alloc := hpl.no_veneers chainKeyToPbAtom.id 0x28
   have hshim := rust_no_alloc_shim_in_runtime_ctx (onExit := onExit) hpl.runtime hrt
   have halloc := rust_alloc_in_runtime_ctx m physAvail slotsAvail hpl.runtime hrt hm
@@ -502,7 +497,7 @@ theorem chain_key_to_pb_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
       rw [pure_eq_emp ⟨by omega, by simp [hkey32], by decide, hnewNe, hnewBnd⟩, emp_sepConj, hkey32]; simp only [h32z, ↓reduceIte, Nat.sub_self, ptsToUninit_zero, emp_sepConj]; sep_frame
     rw [show BitVec.zeroExtend 64 (BitVec.truncate 32 32#64) = 32#64 from rfl]
     sep_rw [hpack]; sep_frame
-theorem chain_key_to_pb_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (sretPtr ckPtr : BitVec 64) (dq : Dfrac) (ck : ChainKey) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolRatchetPqxdhCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.symAddr chainKeyToPbSym) ctx (chainKeyToPbSpec m.Heap m.Block sretPtr ckPtr dq ck physAvail slotsAvail m.mallocStackNeed) := by
+theorem chain_key_to_pb_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl) (sretPtr ckPtr : BitVec 64) (dq : Dfrac) (ck : ChainKey) (physAvail slotsAvail : Nat) (hpl : ProtocolPlacementCore pl) (hctx : ctx ⊢ ProtocolRatchetCoreCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) : AbiCallOk onExit (pl.symAddr chainKeyToPbSym) ctx (chainKeyToPbSpec m.Heap m.Block sretPtr ckPtr dq ck physAvail slotsAvail m.mallocStackNeed) := by
   unfold chainKeyToPbSym; rw [hpl.sym_04]; exact chain_key_to_pb_atom_ok m sretPtr ckPtr dq ck physAvail slotsAvail hpl hctx hrt hm
 
 

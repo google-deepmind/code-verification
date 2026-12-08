@@ -144,66 +144,39 @@ attribute [local implicit_reducible]
 
 private theorem mem_support_embedPrim {ι : Type} {spec : OracleSpec.{0, 0} ι} {α : Type}
     {mx : OracleComp _root_.SignalPqxdh.PrimBaseSpec α} {a : α}
-    (h : a ∈ support (_root_.SignalPqxdh.Security.embedPrim (spec := spec) mx)) :
-    a ∈ support mx := by
+    (h : a ∈ support (_root_.SignalPqxdh.Security.embedPrim (spec := spec) mx)) : a ∈ support mx := by
   induction mx using OracleComp.inductionOn with
   | pure x => simpa [_root_.SignalPqxdh.Security.embedPrim] using h
   | query_bind t mx ih =>
-    change a ∈ support
-      (liftM (OracleSpec.query (spec := _root_.SignalPqxdh.PrimBaseSpec + spec) (Sum.inl t)) >>=
-        fun u => _root_.SignalPqxdh.Security.embedPrim (spec := spec) (mx u)) at h
-    rw [mem_support_bind_iff] at h
-    obtain ⟨u, _, h⟩ := h
-    rw [mem_support_bind_iff]
-    exact ⟨u, by simp, ih u h⟩
+    change a ∈ support (liftM (OracleSpec.query (spec := _root_.SignalPqxdh.PrimBaseSpec + spec) (Sum.inl t)) >>=
+      fun u => _root_.SignalPqxdh.Security.embedPrim (spec := spec) (mx u)) at h
+    rw [mem_support_bind_iff] at h; obtain ⟨u, _, h⟩ := h; rw [mem_support_bind_iff]; exact ⟨u, by simp, ih u h⟩
 
 private theorem mem_support_fgEmbedPrim {ι : Type} {spec : OracleSpec.{0, 0} ι} {α : Type}
     {mx : OracleComp _root_.SignalPqxdh.PrimBaseSpec α} {a : α}
-    (h : a ∈ support (_root_.SignalPqxdh.Security.FgGapDh.embedPrim (spec := spec) mx)) :
-    a ∈ support mx := by
-  induction mx using OracleComp.inductionOn with
-  | pure x => simpa [_root_.SignalPqxdh.Security.FgGapDh.embedPrim] using h
-  | query_bind t mx ih =>
-    change a ∈ support
-      (liftM (OracleSpec.query (spec := _root_.SignalPqxdh.PrimBaseSpec + spec) (Sum.inl t)) >>=
-        fun u => _root_.SignalPqxdh.Security.FgGapDh.embedPrim (spec := spec) (mx u)) at h
-    rw [mem_support_bind_iff] at h
-    obtain ⟨u, _, h⟩ := h
-    rw [mem_support_bind_iff]
-    exact ⟨u, by simp, ih u h⟩
+    (h : a ∈ support (_root_.SignalPqxdh.Security.FgGapDh.embedPrim (spec := spec) mx)) : a ∈ support mx :=
+  mem_support_embedPrim h
 
 private theorem fixSent_zero (S : Setup) (b : QueryBudget) : fixSent S b 0 = 0 := by
-  unfold fixSent keyIndSentinel
-  split_ifs with h
-  · omega
-  · rfl
+  unfold fixSent keyIndSentinel; split_ifs <;> [omega; rfl]
 
 private theorem activeIdCount_le_N_dh (S : Setup) (q : ℕ) : activeIdCount S q ≤ S.N_dh := by
   simp only [activeIdCount, Setup.N_dh]; omega
-
 private theorem activeSpkCount_le_N_dh (S : Setup) (q : ℕ) : activeSpkCount S q ≤ S.N_dh := by
   simp only [activeSpkCount, Setup.N_dh]; omega
-
 private theorem activeOpkCount_le_N_dh (S : Setup) (q : ℕ) : activeOpkCount S q ≤ S.N_dh := by
   simp only [activeOpkCount, Setup.N_dh]; omega
-
 private theorem activeSendCount_le_N_dh (S : Setup) (q : ℕ) : activeSendCount S q ≤ S.N_dh := by
   simp only [activeSendCount, Setup.N_dh]; omega
-
-private theorem activeSendOpkCount_le_N_dh (S : Setup) (q : ℕ) :
-    activeSendOpkCount S q ≤ S.N_dh := by
+private theorem activeSendOpkCount_le_N_dh (S : Setup) (q : ℕ) : activeSendOpkCount S q ≤ S.N_dh := by
   simp only [activeSendOpkCount, Setup.N_dh, Setup.N_send_tot]; omega
 
 private theorem sigActive_init_unsupported (S : Setup) (b : QueryBudget) :
-    (sigKeyInd1KeyActiveDslProg S b).init.queries tlSigDdhKeyInd.unsupportedW (fun _ => 0) = 0 :=
-  rfl
-
+    (sigKeyInd1KeyActiveDslProg S b).init.queries tlSigDdhKeyInd.unsupportedW (fun _ => 0) = 0 := rfl
 private theorem sigActive_finish_unsupported (S : Setup) (b : QueryBudget) :
-    (sigKeyInd1KeyActiveDslProg S b).finish.queries tlSigDdhKeyInd.unsupportedW (fun _ => 0) = 0 :=
-  rfl
-
-private theorem embedVal_unit_prod {τ : PT} (r : (Ty.prod .unit τ).denote) :
-    embedVal (.prod .unit τ) r = (r.1, embedVal τ r.2) := rfl
+    (sigKeyInd1KeyActiveDslProg S b).finish.queries tlSigDdhKeyInd.unsupportedW (fun _ => 0) = 0 := rfl
+private theorem embedVal_unit_prod {τ : PT} (r : (Ty.prod .unit τ).denote) : embedVal (.prod .unit τ) r = (r.1,
+    embedVal τ r.2) := rfl
 
 /-- `StepSim.ForgetSim.hInit` for `sigKeyInd1KeyKindAtomicProg` vs `sigKeyInd1KeyActiveAtomicProg`. -/
 theorem sigKeyInd1KeyKindAtomicProg_hInit (S : Setup) (b : QueryBudget) (pk : (PB 32).denote) :
@@ -303,86 +276,30 @@ private theorem initParams1KeyKindC_legacy_sim (S : Setup) (b : QueryBudget) {Γ
     (uv : Var Γ₁ (.prod (B 32) (B 32))) (env : Env Δ) :
     fixParamsSentLeg S b <$> (initParams1KeyKindC S b uv).eval env =
       (initParams1KeyActiveC S b uv).eval env := by
-  unfold initParams1KeyKindC initParams1KeyActiveC
-  dsimp only
+  unfold initParams1KeyKindC initParams1KeyActiveC; dsimp only
+  have hSIdxLt : ∀ {Δ' : List PT} {n : ℕ} (hPos : 0 < n) (hLe : n ≤ S.N_dh) (ρ : Env Δ') {k : ℕ},
+      k ∈ support ((gPrim (Γ := Δ') (_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.sIndex n)).eval ρ) →
+      k < S.N_dh := fun {Δ' n} hPos hLe ρ {k} hk =>
+    Nat.lt_of_lt_of_le (mem_support_sIndex_lt (Γ := Δ') n hPos ρ (mem_support_fgEmbedPrim (by
+      simpa [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.gPrim,
+        _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.liftBase, Comp.eval] using hk))) hLe
   by_cases hTot : fgActiveTotalIndexCount S b.q_on = 0
   · simp [hTot, Comp.eval, paMk, fixParamsSentLeg, fixSent_keyIndSentinel, Expr.eval]
   · simp only [hTot, ↓reduceIte]
     refine chooseArm2C_map_eval (fixParamsSentLeg S b) _ _ _ _ _ _
       (fun {_} [_] ρ => chooseArm2C_map_eval (fixParamsSentLeg S b) _ _ _ _ _ _ ?_ ?_ ρ)
-      (fun {_} [_] ρ => chooseArm2C_map_eval (fixParamsSentLeg S b) _ _ _ _ _ _ ?_ ?_ ρ) env
-    · intro Δ' _ ρ
-      by_cases hnA : activeIdCount S b.q_on * activeSpkCount S b.q_on = 0
-      · simp [hnA, Comp.eval, paMk, fixParamsSentLeg, fixSent_keyIndSentinel, fixSent_zero, Expr.eval]
-      · have hPos1 : 0 < activeIdCount S b.q_on := Nat.pos_of_ne_zero (fun h => hnA (by simp [h]))
-        have hPos2 : 0 < activeSpkCount S b.q_on := Nat.pos_of_ne_zero (fun h => hnA (by simp [h]))
-        simp only [hnA, ↓reduceIte, bindV, Comp.eval, map_eq_bind_pure_comp, Function.comp_def, bind_assoc]
-        refine Computational.Proofs.ReductionDsl.StepSim.bind_congr_support _ _ _ fun pOrd hP => ?_
-        refine Computational.Proofs.ReductionDsl.StepSim.bind_congr_support _ _ _ fun spkOrd hSpk => ?_
-        have hP' : pOrd ∈ support ((_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.sIndex (activeIdCount S b.q_on)).eval ρ) :=
-          mem_support_fgEmbedPrim (by simpa [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.gPrim,
-            _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.liftBase, Comp.eval] using hP)
-        have hSpk' : spkOrd ∈ support ((_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.sIndex (activeSpkCount S b.q_on)).eval (.cons pOrd ρ)) :=
-          mem_support_fgEmbedPrim (by simpa [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.gPrim,
-            _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.liftBase, Comp.eval] using hSpk)
-        have hLt1 := Nat.lt_of_lt_of_le (mem_support_sIndex_lt _ hPos1 _ hP') (activeIdCount_le_N_dh S b.q_on)
-        have hLt2 := Nat.lt_of_lt_of_le (mem_support_sIndex_lt _ hPos2 _ hSpk') (activeSpkCount_le_N_dh S b.q_on)
-        simp [paMk, v, fixParamsSentLeg, fixSent_keyIndSentinel, fixSent_of_lt_N_dh hLt1,
-          fixSent_of_lt_N_dh hLt2, Expr.eval]
-    · intro Δ' _ ρ
-      by_cases hnC : activeSendCount S b.q_on * activeSpkCount S b.q_on = 0
-      · simp [hnC, Comp.eval, paMk, fixParamsSentLeg, fixSent_keyIndSentinel, fixSent_zero, Expr.eval]
-      · have hPos1 : 0 < activeSendCount S b.q_on := Nat.pos_of_ne_zero (fun h => hnC (by simp [h]))
-        have hPos2 : 0 < activeSpkCount S b.q_on := Nat.pos_of_ne_zero (fun h => hnC (by simp [h]))
-        simp only [hnC, ↓reduceIte, bindV, Comp.eval, map_eq_bind_pure_comp, Function.comp_def, bind_assoc]
-        refine Computational.Proofs.ReductionDsl.StepSim.bind_congr_support _ _ _ fun ephOrd hEph => ?_
-        refine Computational.Proofs.ReductionDsl.StepSim.bind_congr_support _ _ _ fun spkOrd hSpk => ?_
-        have hEph' : ephOrd ∈ support ((_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.sIndex (activeSendCount S b.q_on)).eval ρ) :=
-          mem_support_fgEmbedPrim (by simpa [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.gPrim,
-            _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.liftBase, Comp.eval] using hEph)
-        have hSpk' : spkOrd ∈ support ((_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.sIndex (activeSpkCount S b.q_on)).eval (.cons ephOrd ρ)) :=
-          mem_support_fgEmbedPrim (by simpa [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.gPrim,
-            _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.liftBase, Comp.eval] using hSpk)
-        have hLt1 := Nat.lt_of_lt_of_le (mem_support_sIndex_lt _ hPos1 _ hEph') (activeSendCount_le_N_dh S b.q_on)
-        have hLt2 := Nat.lt_of_lt_of_le (mem_support_sIndex_lt _ hPos2 _ hSpk') (activeSpkCount_le_N_dh S b.q_on)
-        simp [paMk, v, fixParamsSentLeg, fixSent_keyIndSentinel, fixSent_of_lt_N_dh hLt1,
-          fixSent_of_lt_N_dh hLt2, Expr.eval]
-    · intro Δ' _ ρ
-      by_cases hnB : activeSendCount S b.q_on * activeIdCount S b.q_on = 0
-      · simp [hnB, Comp.eval, paMk, fixParamsSentLeg, fixSent_keyIndSentinel, fixSent_zero, Expr.eval]
-      · have hPos1 : 0 < activeSendCount S b.q_on := Nat.pos_of_ne_zero (fun h => hnB (by simp [h]))
-        have hPos2 : 0 < activeIdCount S b.q_on := Nat.pos_of_ne_zero (fun h => hnB (by simp [h]))
-        simp only [hnB, ↓reduceIte, bindV, Comp.eval, map_eq_bind_pure_comp, Function.comp_def, bind_assoc]
-        refine Computational.Proofs.ReductionDsl.StepSim.bind_congr_support _ _ _ fun ephOrd hEph => ?_
-        refine Computational.Proofs.ReductionDsl.StepSim.bind_congr_support _ _ _ fun pOrd hP => ?_
-        have hEph' : ephOrd ∈ support ((_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.sIndex (activeSendCount S b.q_on)).eval ρ) :=
-          mem_support_fgEmbedPrim (by simpa [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.gPrim,
-            _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.liftBase, Comp.eval] using hEph)
-        have hP' : pOrd ∈ support ((_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.sIndex (activeIdCount S b.q_on)).eval (.cons ephOrd ρ)) :=
-          mem_support_fgEmbedPrim (by simpa [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.gPrim,
-            _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.liftBase, Comp.eval] using hP)
-        have hLt1 := Nat.lt_of_lt_of_le (mem_support_sIndex_lt _ hPos1 _ hEph') (activeSendCount_le_N_dh S b.q_on)
-        have hLt2 := Nat.lt_of_lt_of_le (mem_support_sIndex_lt _ hPos2 _ hP') (activeIdCount_le_N_dh S b.q_on)
-        simp [paMk, v, fixParamsSentLeg, fixSent_keyIndSentinel, fixSent_of_lt_N_dh hLt1,
-          fixSent_of_lt_N_dh hLt2, Expr.eval]
-    · intro Δ' _ ρ
-      by_cases hnD : activeSendOpkCount S b.q_on * activeOpkCount S b.q_on = 0
-      · simp [hnD, Comp.eval, paMk, fixParamsSentLeg, fixSent_keyIndSentinel, fixSent_zero, Expr.eval]
-      · have hPos1 : 0 < activeSendOpkCount S b.q_on := Nat.pos_of_ne_zero (fun h => hnD (by simp [h]))
-        have hPos2 : 0 < activeOpkCount S b.q_on := Nat.pos_of_ne_zero (fun h => hnD (by simp [h]))
-        simp only [hnD, ↓reduceIte, bindV, Comp.eval, map_eq_bind_pure_comp, Function.comp_def, bind_assoc]
-        refine Computational.Proofs.ReductionDsl.StepSim.bind_congr_support _ _ _ fun ephOrd hEph => ?_
-        refine Computational.Proofs.ReductionDsl.StepSim.bind_congr_support _ _ _ fun opkOrd hOpk => ?_
-        have hEph' : ephOrd ∈ support ((_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.sIndex (activeSendOpkCount S b.q_on)).eval ρ) :=
-          mem_support_fgEmbedPrim (by simpa [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.gPrim,
-            _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.liftBase, Comp.eval] using hEph)
-        have hOpk' : opkOrd ∈ support ((_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.sIndex (activeOpkCount S b.q_on)).eval (.cons ephOrd ρ)) :=
-          mem_support_fgEmbedPrim (by simpa [_root_.SignalPqxdh.Security.ReductionDsl.KeyInd.gPrim,
-            _root_.SignalPqxdh.Security.ReductionDsl.KeyInd.liftBase, Comp.eval] using hOpk)
-        have hLt1 := Nat.lt_of_lt_of_le (mem_support_sIndex_lt _ hPos1 _ hEph') (activeSendOpkCount_le_N_dh S b.q_on)
-        have hLt2 := Nat.lt_of_lt_of_le (mem_support_sIndex_lt _ hPos2 _ hOpk') (activeOpkCount_le_N_dh S b.q_on)
-        simp [paMk, v, fixParamsSentLeg, fixSent_keyIndSentinel, fixSent_of_lt_N_dh hLt1,
-          fixSent_of_lt_N_dh hLt2, Expr.eval]
+      (fun {_} [_] ρ => chooseArm2C_map_eval (fixParamsSentLeg S b) _ _ _ _ _ _ ?_ ?_ ρ) env <;>
+    · intro Δ' _ ρ; split_ifs with hn
+      · simp [Comp.eval, paMk, fixParamsSentLeg, fixSent_keyIndSentinel, fixSent_zero, Expr.eval]
+      · simp only [bindV, Comp.eval, map_eq_bind_pure_comp, Function.comp_def, bind_assoc]
+        refine Computational.Proofs.ReductionDsl.StepSim.bind_congr_support _ _ _ fun x hx =>
+          Computational.Proofs.ReductionDsl.StepSim.bind_congr_support _ _ _ fun y hy => ?_
+        have hx' := hSIdxLt (Nat.pos_of_ne_zero (left_ne_zero_of_mul hn))
+          (by first | exact activeIdCount_le_N_dh S b.q_on | exact activeSendCount_le_N_dh S b.q_on | exact activeSendOpkCount_le_N_dh S b.q_on) ρ hx
+        have hy' := hSIdxLt (Nat.pos_of_ne_zero (right_ne_zero_of_mul hn))
+          (by first | exact activeSpkCount_le_N_dh S b.q_on | exact activeIdCount_le_N_dh S b.q_on | exact activeOpkCount_le_N_dh S b.q_on) (.cons x ρ) hy
+        simp [paMk, v, fixParamsSentLeg, fixSent_keyIndSentinel, fixSent_of_lt_N_dh hx', fixSent_of_lt_N_dh hy',
+            Expr.eval]
 
 private theorem chooseArm2C_unsup_local {Γ₁ Δ : List PT} {α : PT} [Ext Γ₁ Δ] (w1 w2 : Nat)
     (c1 c2 : ∀ {Δ' : List PT} [Ext Γ₁ Δ'], Comp pqxdhOps pqGapDhIface Δ' α)

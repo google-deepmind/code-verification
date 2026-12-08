@@ -16,7 +16,7 @@ public import Computational.Specifications.Pqxdh.Game
 
 **Trusted: definitions used by the statement.** `kemHonestExchangeFails`, `KemDeltaCorrect`,
 `CryptoWellFormedDh`, `CryptoWellFormedKemδ` and `CryptoWellFormedPrimitivesδ` are read by the
-δ-statement (`Security/HeadlineDelta.lean` under `Computational/Specifications/Pqxdh/`); see
+δ-statement (`Pqxdh/Security/HeadlineClean.lean`); see
 `Computational/docs/TRUSTED_BASE.md`.
 
 Kyber-1024 (`libcrux_ml_kem::kyber1024` in libsignal) has a small nonzero decapsulation-failure
@@ -93,10 +93,12 @@ structure CryptoWellFormedDh (P : Primitives) : Prop where
 /-- Cryptographic Kyber-1024 laws on `P`: public-key collision bound and wire-length rejection for
     ciphertexts and public keys. -/
 structure CryptoWellFormedKemδ (P : Primitives) : Prop where
-  /-- Public-key collision bound `2^-255` under uniform 64-byte seed sampling: Kyber-1024 key
-      generation hashes only the 32-byte seed half `d` via `G = SHA3-512`, where a random
-      `G : {0,1}^256 → {0,1}^512` has 2-collisions with probability `1 - e^{-1/2} ≈ 0.39` (ruling
-      out `2^-256`) while 3-collisions have probability `≈ 2^-258.6`. -/
+  /-- Public-key collision bound `2^-255` under uniform 64-byte seed sampling (`sampleKemKeyGen P`
+      unfolds to `let seed ← sampleRandom64; pure (P.kemKeyGen seed)`, matching the
+      `seed → keyGen → compare` shape of `ec_coll_bound`): Kyber-1024 key generation hashes only the
+      32-byte seed half `d` via `G = SHA3-512`, where a random `G : {0,1}^256 → {0,1}^512` has
+      2-collisions with probability `1 - e^{-1/2} ≈ 0.39` (ruling out `2^-256`) while 3-collisions
+      have probability `≈ 2^-258.6`. -/
   kem_coll_bound :
     ∀ (targetPk : Bytes),
       𝒟[do let (pk, _) ← sampleKemKeyGen P; pure (pk == targetPk)] {true}

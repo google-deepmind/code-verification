@@ -14,7 +14,7 @@ public import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleDecaps2a -- proof-s
 import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej0
 import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleRej
 import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleClamp
-import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak8
+import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccakDec
 meta import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleStep
 meta import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleBridge
 meta import LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleDecaps1a
@@ -35,8 +35,8 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleDecaps2
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent MachineRegs Reaches regsOwn ptsToUninit)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (SepProp SepPersistent MachineRegs Reaches regsOwn ptsToUninit)
+open AtomSep.ObjLink (LinkPlacement)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (
   KeccakState keccakF1600 keccakAbsorb keccakPermuteN
   shake128BlockAt Shake128MatrixTerminates
@@ -67,7 +67,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleBridge0 (
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak (
   shake128Seed shake128BlockAt_of_permute_succ
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak8 (
+open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccakDec (
   decK6Atom_sub decK6ExitMem decK6_ok
   decK7Atom_sub decK7ExitMem decK7_ok
 )
@@ -250,7 +250,7 @@ theorem dec_extra_step_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       KyberSampleStep0.uninit8Range sp 0x6f50 84 :=
     ptsToUninit_eq_uninit8Range (sp := sp) 0x6f50 84 (by decide)
   simp only [KyberSampleStep0.uninit8Range, Nat.reduceAdd] at hu84
-  unfold decK7ExitMem
+  unfold decK7ExitMem KyberSampleKeccakDec.decK7Mem
   flat_sp
   pull_sp sp [0x6f50]
   rw [hu84]; clear hu84
@@ -326,7 +326,7 @@ theorem dec_extra_step_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
     flat_sp
     prep_sp16 sp [] [0x110, 0x120, 0x1a0, 0x1b0, 0x1c0, 0x1d0, 0x1e0, 0x1f0, 0x200, 0x210, 0x220, 0x230, 0x240, 0x250, 0x260, 0x270, 0x280, 0x290, 0x2a0, 0x2b0, 0x2c0, 0x2d0, 0x2e0, 0x2f0, 0x300, 0x310, 0x320, 0x330, 0x340, 0x350, 0x360, 0x370, 0x380, 0x390, 0x3a0, 0x3b0, 0x3c0, 0x3d0, 0x3e0, 0x3f0, 0x400, 0x410, 0x420, 0x430, 0x440, 0x450, 0x460, 0x470, 0x480, 0x490, 0x4a0, 0x4b0, 0x4c0, 0x4d0, 0x4e0, 0x4f0, 0x500, 0x510, 0x520, 0x530, 0x540, 0x550, 0x560, 0x570, 0x580, 0x590, 0x5a0, 0x5b0, 0x5c0, 0x5d0, 0x5e0, 0x5f0, 0x600, 0x610, 0x620, 0x630, 0x640, 0x650, 0x660, 0x670, 0x680, 0x690, 0x6a0, 0x6b0, 0x6c0, 0x6d0, 0x6e0, 0x6f0, 0x700, 0x710, 0x720, 0x730, 0x740, 0x750, 0x760, 0x770, 0x780, 0x790, 0x7a0, 0x7b0, 0x7c0, 0x7d0, 0x7e0, 0x7f0, 0x800, 0x810, 0x830, 0x850, 0x870, 0x880, 0x890, 0x8a0, 0x8b0, 0x8c0, 0x8d0, 0x8e0, 0x8f0, 0x900, 0x910, 0x920, 0x930, 0x940, 0x950, 0x960, 0x970, 0x980, 0x990, 0x9a0, 0x9b0, 0x9c0, 0x9d0, 0x9e0, 0x9f0]
     change Reaches onExit _ (ctx ∗ (regsOwn rbD ∗ (decRowScratchUninit sp ∗ _))) post
-    refine Carbon.Reaches.mono_pre ?_
+    refine AtomSep.Reaches.mono_pre ?_
       (hcontDone rbD _ _ _ _ (hpsW.of_clampKeep hkD) ⟨hc0, hc1, hc2, hc3⟩)
     sep_perm
   · -- `hcontMore` (`+0x632c`, loop back for next extra block!):
@@ -358,7 +358,7 @@ theorem dec_extra_step_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement
       (decExtraHdrSpills sp
         (keccakPermuteN ((extra + 1) + 2) s0_0) (keccakPermuteN ((extra + 1) + 2) s1_0)
         (keccakPermuteN ((extra + 1) + 2) s2_0) (keccakPermuteN ((extra + 1) + 2) s3_0) ∗ _))) post
-    refine Carbon.Reaches.mono_pre ?_
+    refine AtomSep.Reaches.mono_pre ?_
       (hcontMore rbM _ _ _ _ _ _ _ _ (hpsW.of_clampKeep hkM) hvM hltM
         ⟨rej_extra1_clamped i 0 extra hinv.1 rfl,
          rej_extra1_clamped i 1 extra hinv.2.1 rfl,

@@ -9,18 +9,18 @@ limitations under the License.
 
 module
 
-public import BugInjection.Proofs.Spec.Common.CoinsFresh
-public import BugInjection.Proofs.Spec.Natural33PrekeyOmittedOtpkRemoval.RealSetup
-public import BugInjection.Proofs.Spec.Natural33PrekeyOmittedOtpkRemoval.PtNoCollision
-public import BugInjection.Proofs.Spec.Natural33PrekeyOmittedOtpkRemoval.NoFullExplains
-public import BugInjection.Proofs.Spec.Natural33PrekeyOmittedOtpkRemoval.RecvNoCollision
+meta import LibsignalBinary.Proofs.Common.RflKernel
+public import BugInjection.Mutants.Natural.Bug33.Witness
+public import BugInjection.Proofs.Spec.SyntheticKeepOpk.Top
 
 /-!
 # Top-Level Real-Primitive + Real-SPQR Spec-Half Disproof for `natural-33-prekey-omitted-otpk-removal`
 
-Exports `CliSetupMatchesRealPinned` / `n33CompFitsRealPinned`, `cliSetupMatchesRealPinned_satisfiable`,
-`coinsFresh_real`, `not_kyberMismatchOn_2_real`, `not_kyberMismatchOn_5_real`, `spec_half_real`,
-and `not_signalSessionSecureReal_of_implHalf` for `N33PrekeyOmittedOtpkRemovalCli`.
+Transports `CliSetupMatchesRealPinned` / `n33CompFitsRealPinned`,
+`cliSetupMatchesRealPinned_satisfiable`, `coinsFresh_real`, `not_kyberMismatchOn_2_real`,
+`not_kyberMismatchOn_5_real`, `spec_half_real`, and `not_signalSessionSecureReal_of_implHalf`
+directly from `Symbolic.BugInjection.Proofs.SyntheticKeepOpk.Top`, whose `setup` and `trace` are
+byte-for-byte identical.
 -/
 
 @[expose] public section
@@ -29,81 +29,75 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Proofs.Natural33PrekeyOmittedOtpkRemoval.Top
 
-open DY.Libsignal.Composed.Refinement
-  (ProtocolSetup OpaqueSymbolSemantics)
-open DY.Libsignal.Composed.Refinement.Cli
-  (CoinsFresh NextEventCollides realCliHooks)
+open scoped LibsignalBinary.Proofs.Common.RflKernel
+open DY.Libsignal.Composed.Refinement (ProtocolSetup OpaqueSymbolSemantics)
+open DY.Libsignal.Composed.Refinement.Cli (CoinsFresh)
 open Symbolic.BugInjection
-  (cliCompShape cliCompShapeReal cliCompShapeRealSpec
+  (PQXDHSpqrSetup cliCompShape cliCompShapeReal cliCompShapeRealSpec
    not_signalSessionSecureReal_of_realSpec_witness)
-open Symbolic.BugInjection.Proofs.Natural33PrekeyOmittedOtpkRemoval.RealSetup
-  (CliSetupMatchesRealPinned n33CompFitsRealPinned)
-open Symbolic.BugInjection.Proofs.Natural33PrekeyOmittedOtpkRemoval.RecvNoCollision.RealTableBridge
+open Symbolic.BugInjection.NaturalMutants.Witnesses.N33PrekeyOmittedOtpkRemovalCli (setup trace)
+open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.RecvNoCollision.RealTableBridge
   (KyberMismatchOn)
 open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.RecvNoCollision.WitnessParse (p2 p5)
 open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.RecvNoCollision.CleanTrace (cleanPreKeyRep)
-open Symbolic.BugInjection.Proofs.Natural33PrekeyOmittedOtpkRemoval.RecvNoCollision.CleanGhost
-  (gClean not_kyberMismatchOn_2 not_kyberMismatchOn_5)
-open Symbolic.BugInjection.Proofs.Natural33PrekeyOmittedOtpkRemoval.PtNoCollision
-  (not_nextEventCollides_send_real)
-open Symbolic.BugInjection.Proofs.Natural33PrekeyOmittedOtpkRemoval.NoFullExplains
-  (not_explains_full_real)
-open Symbolic.BugInjection.Proofs.Natural33PrekeyOmittedOtpkRemoval.RecvNoCollision
-  (not_nextEventCollides_recv_real_c2)
+open Symbolic.BugInjection.Proofs.SyntheticKeepOpk.RecvNoCollision.CleanGhost (gClean)
+
+abbrev CliSetupMatchesRealPinned (w : PQXDHSpqrSetup) :
+    cliCompShape.Interp → ProtocolSetup → Prop :=
+  Symbolic.BugInjection.Proofs.SyntheticKeepOpk.RealSetup.CliSetupMatchesRealPinned w
+
+abbrev n33CompFitsRealPinned : cliCompShape.Interp → ProtocolSetup → Prop :=
+  CliSetupMatchesRealPinned setup
+
+private theorem n33_setup_eq :
+    setup = Symbolic.BugInjection.Synthetic.Witnesses.KeepOpkCli.setup := by
+  rfl_kernel
+
+private theorem n33_trace_eq :
+    trace = Symbolic.BugInjection.Synthetic.Witnesses.KeepOpkCli.trace := by
+  rfl_kernel
 
 /-- Satisfiability of `n33CompFitsRealPinned`
 (`CliSetupMatchesRealPinned N33PrekeyOmittedOtpkRemovalCli.setup`). -/
 theorem cliSetupMatchesRealPinned_satisfiable :
     ∃ iw r, n33CompFitsRealPinned iw r := by
-  obtain ⟨interp, _, _, hfit⟩ :=
-    Symbolic.BugInjection.Proofs.Natural33PrekeyOmittedOtpkRemoval.RealSetup.n33CompFitsRealPinned_satisfiable
-  exact ⟨(interp, realCliHooks), _, hfit⟩
+  unfold n33CompFitsRealPinned
+  rw [n33_setup_eq]
+  exact Symbolic.BugInjection.Proofs.SyntheticKeepOpk.Top.cliSetupMatchesRealPinned_satisfiable
 
 /-- `CoinsFresh` for `N33PrekeyOmittedOtpkRemovalCli.trace` under `n33CompFitsRealPinned`
 (`withOpk = true`). -/
 theorem coinsFresh_real :
-    ∀ iw r, n33CompFitsRealPinned iw r →
-      CoinsFresh r
-        Symbolic.BugInjection.NaturalMutants.Witnesses.N33PrekeyOmittedOtpkRemovalCli.trace :=
-  fun _ _ hf =>
-    Symbolic.BugInjection.Proofs.Common.CoinsFresh.coinsFresh_of_compFits_withOpk
-      hf.1.1 (by decide +kernel)
+    ∀ iw r, n33CompFitsRealPinned iw r → CoinsFresh r trace := by
+  unfold n33CompFitsRealPinned
+  rw [n33_setup_eq, n33_trace_eq]
+  exact Symbolic.BugInjection.Proofs.SyntheticKeepOpk.Top.coinsFresh_keepOpkCli_real
 
 /-- Unconditional refutation of scoped `KyberMismatchOn` at Call 2 (`ev 2`, `p2`). -/
 theorem not_kyberMismatchOn_2_real {iw : cliCompShape.Interp} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} (cls : Nat → Nat)
     (hfit : n33CompFitsRealPinned iw r) :
-    ¬ KyberMismatchOn iw.1 r S (gClean r cls) p2 (cleanPreKeyRep cls 2) :=
-  not_kyberMismatchOn_2 p2 hfit
+    ¬ KyberMismatchOn iw.1 r S (gClean r cls) p2 (cleanPreKeyRep cls 2) := by
+  unfold n33CompFitsRealPinned at hfit
+  rw [n33_setup_eq] at hfit
+  exact Symbolic.BugInjection.Proofs.SyntheticKeepOpk.Top.not_kyberMismatchOn_2_real cls hfit
 
 /-- Unconditional refutation of scoped `KyberMismatchOn` at Call 5 (`ev 5`, `p5`). -/
 theorem not_kyberMismatchOn_5_real {iw : cliCompShape.Interp} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} (cls : Nat → Nat)
     (hfit : n33CompFitsRealPinned iw r) :
-    ¬ KyberMismatchOn iw.1 r S (gClean r cls) p5 (cleanPreKeyRep cls 5) :=
-  not_kyberMismatchOn_5 p5 hfit
+    ¬ KyberMismatchOn iw.1 r S (gClean r cls) p5 (cleanPreKeyRep cls 5) := by
+  unfold n33CompFitsRealPinned at hfit
+  rw [n33_setup_eq] at hfit
+  exact Symbolic.BugInjection.Proofs.SyntheticKeepOpk.Top.not_kyberMismatchOn_5_real cls hfit
 
 /-- Unconditional real-primitive + real-SPQR specification-half disproof for
 `N33PrekeyOmittedOtpkRemovalCli.trace`. -/
 theorem spec_half_real :
-    cliCompShapeRealSpec.SpecHalf n33CompFitsRealPinned
-      Symbolic.BugInjection.NaturalMutants.Witnesses.N33PrekeyOmittedOtpkRemovalCli.trace := by
-  intro iw r hfit
-  refine ⟨hfit.1.1.1, ?_⟩
-  intro S hSpqr hor
-  rcases hor with ⟨g, ss, vis, hex⟩ | ⟨evs₁, ev, evs₂, g, ss, vis, hsplit, hex, hcol⟩
-  · exact not_explains_full_real hfit.1 g ss vis hex
-  · cases hcmd : ev.cmd with
-    | init _ _ | keygen _ _ =>
-      unfold NextEventCollides at hcol
-      rw [hcmd] at hcol
-      exact hcol
-    | send peer =>
-      exact not_nextEventCollides_send_real iw r S g ss vis evs₁ ev evs₂
-        hfit hsplit hex ⟨peer, hcmd⟩ hcol
-    | recv peer =>
-      exact not_nextEventCollides_recv_real_c2 iw r S g ss vis evs₁ ev evs₂
-        hfit hSpqr hsplit hex ⟨peer, hcmd⟩ hcol
+    cliCompShapeRealSpec.SpecHalf n33CompFitsRealPinned trace := by
+  unfold n33CompFitsRealPinned
+  rw [n33_setup_eq, n33_trace_eq]
+  exact Symbolic.BugInjection.Proofs.SyntheticKeepOpk.Top.spec_half_real_c2
 
 /-- Refutes `SignalSessionSecureLegacy` on `bytes` from a real-primitive direct-ELF `ImplHalf` for
 `N33PrekeyOmittedOtpkRemovalCli.trace`. -/
@@ -111,8 +105,7 @@ theorem not_signalSessionSecureReal_of_implHalf {bytes : List (BitVec 8)}
     (hi : ∀ (elf : Arm64.Process.ElfImage) (addrs : CryptoVerification.SignalSession.CliElfAddrs),
       Arm64.Process.ElfImage.parse bytes = .ok elf →
       CryptoVerification.SignalSession.resolveCliElfAddrs bytes elf = .ok addrs →
-      (cliCompShapeReal addrs).ImplHalf n33CompFitsRealPinned elf
-        Symbolic.BugInjection.NaturalMutants.Witnesses.N33PrekeyOmittedOtpkRemovalCli.trace) :
+      (cliCompShapeReal addrs).ImplHalf n33CompFitsRealPinned elf trace) :
     ¬ DY.Libsignal.Composed.Security.SignalSessionSecureLegacy bytes :=
   not_signalSessionSecureReal_of_realSpec_witness spec_half_real hi coinsFresh_real
 

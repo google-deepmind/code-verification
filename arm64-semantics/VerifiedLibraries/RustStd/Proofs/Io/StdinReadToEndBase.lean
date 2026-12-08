@@ -25,7 +25,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
 
 attribute [local simp]
@@ -38,13 +38,13 @@ abbrev bufReaderStdinReadToEndSym : String :=
   "_RNvXs3_NtNtNtCsiKaSbYLw9fL_3std2io8buffered9bufreaderINtB5_9BufReaderNtNtB9_5stdio8StdinRawENtB9_4Read11read_to_endBb_"
 
 theorem readSlice16_word0 (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
-  rw [show Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
+  rw [show AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
     List.take_of_length_le (by simp [leBytes64]), word64OfBytesLE_append_leBytes64_zero]
 
 theorem readSlice16_word8 (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
-  rw [show Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
+  rw [show AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
     List.take_of_length_le (by simp [leBytes64]), word64OfBytesLE_append_leBytes64_eight]
   exact (List.append_nil (leBytes64 b)) ▸ word64OfBytesLE_append_leBytes64_zero b []
 
@@ -111,21 +111,7 @@ def bufreaderStdinReadToEndSpec {onExit : ProcessOutcome → Prop} (pl : LinkPla
       stdinStream [] ∗
       m.Heap physFinal slotsFinal
 
-theorem bufreaderStdinReadToEndSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (brPtr bufPtr vecPtr oldPtr : BitVec 64)
-    (dqBr : Dfrac) (origStdin : List (BitVec 8))
-    (physAvail slotsAvail allocStackNeed reallocStackNeed : Nat) :
-    (bufreaderStdinReadToEndSpec pl m brPtr bufPtr vecPtr oldPtr dqBr origStdin
-      physAvail slotsAvail allocStackNeed reallocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem bufreaderStdinReadToEndSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (brPtr bufPtr vecPtr oldPtr : BitVec 64)
-    (dqBr : Dfrac) (origStdin : List (BitVec 8))
-    (physAvail slotsAvail allocStackNeed reallocStackNeed : Nat) :
-    (bufreaderStdinReadToEndSpec pl m brPtr bufPtr vecPtr oldPtr dqBr origStdin
-      physAvail slotsAvail allocStackNeed reallocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames bufreaderStdinReadToEndSpec
 
 attribute [local simp]
   bufreaderStdinReadToEndSpec_frameX16 bufreaderStdinReadToEndSpec_frameX30

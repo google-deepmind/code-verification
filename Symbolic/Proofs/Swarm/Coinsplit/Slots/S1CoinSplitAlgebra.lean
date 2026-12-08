@@ -42,8 +42,7 @@ open CryptoVerification.SignalSession (Inputs Outcome)
   | e₁ :: e₂ :: es => (eventKind e₁ ≠ .rng ∨ eventKind e₂ ≠ .rng) ∧ NoAdjRng (e₂ :: es)
 
 /-- Inversion of `CoinSplit` on a non-`.rng` head event. -/
-theorem coinSplit_cons_nonRng_iff {e : MachineEvent} {σ τ : List MachineEvent}
-    (he : eventKind e ≠ .rng) :
+theorem coinSplit_cons_nonRng_iff {e : MachineEvent} {σ τ : List MachineEvent} (he : eventKind e ≠ .rng) :
     CoinSplit (e :: σ) τ ↔ ∃ τ', τ = e :: τ' ∧ CoinSplit σ τ' := by
   constructor
   · intro h
@@ -54,10 +53,8 @@ theorem coinSplit_cons_nonRng_iff {e : MachineEvent} {σ τ : List MachineEvent}
     exact .keep (fun b hb => he (by subst hb; rfl)) hcs
 
 /-- Inversion of `CoinSplit` on an `.rng coins` head event. -/
-theorem coinSplit_cons_rng_iff {coins : HwBytes} {σ τ : List MachineEvent} :
-    CoinSplit (.rng coins :: σ) τ ↔
-      ∃ (pieces : List HwBytes) (τ' : List MachineEvent),
-        (∀ p ∈ pieces, p ≠ []) ∧ pieces.flatten <+: coins ∧
+theorem coinSplit_cons_rng_iff {coins : HwBytes} {σ τ : List MachineEvent} : CoinSplit (.rng coins :: σ) τ ↔
+      ∃ (pieces : List HwBytes) (τ' : List MachineEvent), (∀ p ∈ pieces, p ≠ []) ∧ pieces.flatten <+: coins ∧
         τ = pieces.map MachineEvent.rng ++ τ' ∧ CoinSplit σ τ' := by
   constructor
   · intro h

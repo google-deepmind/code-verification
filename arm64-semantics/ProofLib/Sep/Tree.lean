@@ -25,7 +25,7 @@ public meta import ProofLib.Logic.World
 
 public section
 
-namespace Carbon
+namespace AtomSep
 
 /-! ## 1. Balanced Binary Spatial Tree (`SepTree`) & Kernel Combinators -/
 
@@ -514,7 +514,7 @@ theorem byteReplicate_drop_take_eq (n k m mR : Nat) (x y : BitVec 8)
   have hmLe : m ≤ n - k := by omega
   rw [List.drop_replicate, List.take_replicate, Nat.min_eq_left hmLe]
 
-end Carbon
+end AtomSep
 
 end
 
@@ -522,13 +522,13 @@ end
 
 public meta section
 
-namespace Carbon.SepTacImpl
+namespace AtomSep.SepTacImpl
 
 open Lean Meta
 
 /-! ### `MetaSepTree` Representation & `O(log n)` Path Operations -/
 
-/-- Meta-level mirror of `Carbon.SepTree` caching the reflected tree `Expr` and MVar presence. -/
+/-- Meta-level mirror of `AtomSep.SepTree` caching the reflected tree `Expr` and MVar presence. -/
 inductive MetaSepTree where
   | empty : MetaSepTree
   | leaf (atom : Expr) (treeExpr : Expr) (hasMVar : Bool) : MetaSepTree
@@ -1010,7 +1010,7 @@ partial def fastDisjointGround (env : Environment) (a b : Expr) (fuel : Nat := 4
                   false
                 else if nmA != nmB then
                   true
-                else if ciA.induct == ``Subtype || ciA.induct == ``Carbon.Qp then
+                else if ciA.induct == ``Subtype || ciA.induct == ``AtomSep.Qp then
                   false
                 else
                   let argsA := ca.getAppArgs
@@ -1323,7 +1323,7 @@ def decodeAtomIdMinimal? (idExpr : Expr) : MetaM (Option (String × Nat)) := do
     return none
   let c := idExpr.cleanupAnnotations
   let ew ←
-    if c.isAppOfArity `Carbon.ObjLink.AtomId.mk 2 then
+    if c.isAppOfArity `AtomSep.ObjLink.AtomId.mk 2 then
       Pure.pure c
     else
       -- Guard against open projections that cannot reduce to a concrete `AtomId.mk`
@@ -1331,7 +1331,7 @@ def decodeAtomIdMinimal? (idExpr : Expr) : MetaM (Option (String × Nat)) := do
         return none
       else
         Pure.pure (← whnf c).cleanupAnnotations
-  if !ew.isAppOfArity `Carbon.ObjLink.AtomId.mk 2 then
+  if !ew.isAppOfArity `AtomSep.ObjLink.AtomId.mk 2 then
     return none
   let uArg := (ew.getArg! 0).cleanupAnnotations
   let iArg := (ew.getArg! 1).cleanupAnnotations
@@ -1359,9 +1359,9 @@ private def decodeAtomIdFull? (idExpr : Expr) : MetaM (Option (String × Nat)) :
   if idExpr.hasExprMVar || idExpr.hasLooseBVars || idExpr.hasFVar then
     return none
   let c := idExpr.cleanupAnnotations
-  let ew ← if c.isAppOfArity `Carbon.ObjLink.AtomId.mk 2 then Pure.pure c else whnf c
+  let ew ← if c.isAppOfArity `AtomSep.ObjLink.AtomId.mk 2 then Pure.pure c else whnf c
   let ew := ew.cleanupAnnotations
-  if !ew.isAppOfArity `Carbon.ObjLink.AtomId.mk 2 then
+  if !ew.isAppOfArity `AtomSep.ObjLink.AtomId.mk 2 then
     return none
   let uE := (← whnf (ew.getArg! 0)).cleanupAnnotations
   let .lit (.strVal u) := uE | return none
@@ -1377,8 +1377,8 @@ private def isIndexPrimBv64Head (nm : Name) : Bool :=
   r == `BitVec || r == `HAdd || r == `Add || r == `HSub || r == `Sub ||
   r == `Neg || r == `OfNat || r == `HMul || r == `Mul || r == `HShiftLeft ||
   r == `HShiftRight || r == `HAnd || r == `HOr || r == `HXor ||
-  nm == `Carbon.ObjLink.LinkPlacement.atomAddr ||
-  nm == `Carbon.ObjLink.LinkPlacement.symAddr
+  nm == `AtomSep.ObjLink.LinkPlacement.atomAddr ||
+  nm == `AtomSep.ObjLink.LinkPlacement.symAddr
 
 partial def isDataTypeExpr (env : Environment) (ty : Expr) (fuel : Nat := 4) : Bool :=
   if fuel == 0 then false else
@@ -1444,7 +1444,7 @@ def classifyBv64AddrKey (env : Environment) (lctx : LocalContext) (addr : Expr) 
             curRoot := val.cleanupAnnotations
             continue
     if let some (structNm, fldIdx, sub) := asStructFieldProj? env curRoot then
-      if structNm != `Carbon.ObjLink.LinkPlacement then
+      if structNm != `AtomSep.ObjLink.LinkPlacement then
         if let some fid := sub.cleanupAnnotations.fvarId? then
           if let some decl := lctx.find? fid then
             if let some val ← nonPropLetValueM? decl then
@@ -1467,14 +1467,14 @@ def classifyBv64AddrKey (env : Environment) (lctx : LocalContext) (addr : Expr) 
   if let some fid := isRigidCDeclFVar? lctx root then
     return .rigidFVar fid off
   if let some (structNm, fldIdx, sub) := asStructFieldProj? env root then
-    if structNm != `Carbon.ObjLink.LinkPlacement then
+    if structNm != `AtomSep.ObjLink.LinkPlacement then
       if let some fid := isRigidCDeclFVar? lctx sub then
         return .rigidStructProj fid structNm fldIdx off
-  if root.isAppOfArity `Carbon.ObjLink.LinkPlacement.atomAddr 2 then
+  if root.isAppOfArity `AtomSep.ObjLink.LinkPlacement.atomAddr 2 then
     if let some fid := isRigidCDeclFVar? lctx (root.getArg! 0) then
       if let some (u, idx) ← decodeAtomIdFull? (root.getArg! 1) then
         return .rigidPlAtom fid u idx off
-  if root.isAppOfArity `Carbon.ObjLink.LinkPlacement.symAddr 2 then
+  if root.isAppOfArity `AtomSep.ObjLink.LinkPlacement.symAddr 2 then
     if let some fid := isRigidCDeclFVar? lctx (root.getArg! 0) then
       let symArg := (root.getArg! 1).cleanupAnnotations
       if let .lit (.strVal sym) := symArg then
@@ -1576,13 +1576,13 @@ def classifyAtomForIndex
     if isAddrPredFn expNm && pe.getAppNumArgs > 0 then
       let aKey ← classifyBv64AddrKey env lctx (pe.getArg! 0)
       return (some fam, aKey)
-    if isObjPredFn expNm && pe.getAppNumArgs >= 2 && expNm != `Carbon.ObjLink.BssDataAtomInit then
+    if isObjPredFn expNm && pe.getAppNumArgs >= 2 && expNm != `AtomSep.ObjLink.BssDataAtomInit then
       let atomArg := pe.getArg! 0
       let idProjNm :=
-        if expNm == `Carbon.ObjLink.CodeAtomLoaded || expNm == `Carbon.ObjLink.CodeAtomRangeLoaded then
-          `Carbon.ObjLink.CodeAtom.id
+        if expNm == `AtomSep.ObjLink.CodeAtomLoaded || expNm == `AtomSep.ObjLink.CodeAtomRangeLoaded then
+          `AtomSep.ObjLink.CodeAtom.id
         else
-          `Carbon.ObjLink.ObjDataAtom.id
+          `AtomSep.ObjLink.ObjDataAtom.id
       if env.contains idProjNm && !atomArg.hasFVar && !atomArg.hasExprMVar then
         if let some (u, idx) ← decodeAtomIdFull? (mkApp (mkConst idProjNm) atomArg) then
           return (some fam, .objAtomId u idx)
@@ -1795,6 +1795,6 @@ def AtomIndex.liveInFamily (idx : AtomIndex) (fam : Name) : Array Nat := Id.run 
       dedup := dedup.push sId
   return dedup
 
-end Carbon.SepTacImpl
+end AtomSep.SepTacImpl
 
 end

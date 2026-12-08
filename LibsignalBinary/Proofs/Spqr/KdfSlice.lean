@@ -38,13 +38,13 @@ namespace LibsignalBinary.Proofs.Spqr.KdfSlice
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails StackBelow
   emp ptsTo ptsToU64 ptsToUninit ptsTo_nil
   regsOwn Reaches bupd_intro sepExists_intro pure_sepConj_intro_left
   sepExists_sepConj_left sepExists_sepConj_right
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (
@@ -92,12 +92,6 @@ abbrev authFromPbAtom :=
   post := fun rb rb' =>
     ⌜rb'.x0 = (isNonZero (rb.x0.truncate 8)).zeroExtend 64⌝
 
-theorem isNonZeroSpec_frameX16 : isNonZeroSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem isNonZeroSpec_frameX30 : isNonZeroSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 theorem is_non_zero_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
     (hcode : ctx ⊢ CodeAtomLoaded isNonZeroAtom pl) :
@@ -142,18 +136,6 @@ theorem is_non_zero_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     ProtoAuthenticatorOwn block pbPtr dqPb pb ∗
     heap (physAvail - costP) (slotsAvail - costS)
 
-theorem authFromPbSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sret pbPtr : BitVec 64) (dqPb : Dfrac)
-    (pb : ProtoAuthenticator) (physAvail slotsAvail allocStackNeed : Nat) :
-    (authFromPbSpec heap block sret pbPtr dqPb pb physAvail slotsAvail allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem authFromPbSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sret pbPtr : BitVec 64) (dqPb : Dfrac)
-    (pb : ProtoAuthenticator) (physAvail slotsAvail allocStackNeed : Nat) :
-    (authFromPbSpec heap block sret pbPtr dqPb pb physAvail slotsAvail allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 private theorem spqrByteVec_expose_ptsTo {block : BitVec 64 → Nat → SepProp}
     {hdrPtr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} :
     SpqrByteVecOwn block hdrPtr dq bs ⊢
@@ -170,11 +152,11 @@ private theorem spqrByteVec_expose_ptsTo {block : BitVec 64 → Nat → SepProp}
            ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block bufPtr cap
          else emp) := by
   unfold SpqrByteVecOwn
-  apply Carbon.sepExists_elim; intro cap
-  apply Carbon.sepExists_elim; intro bufPtr
+  apply AtomSep.sepExists_elim; intro cap
+  apply AtomSep.sepExists_elim; intro bufPtr
   refine Entails.trans ?_ (sepExists_intro _ cap)
   refine Entails.trans ?_ (sepExists_intro _ bufPtr)
-  apply Carbon.pure_sepConj_elim_left; intro hpure
+  apply AtomSep.pure_sepConj_elim_left; intro hpure
   refine pure_sepConj_intro_left hpure ?_
   by_cases hcap : cap = 0
   · have hbs0 : bs = [] := List.eq_nil_of_length_eq_zero (by omega)
@@ -410,9 +392,9 @@ theorem auth_from_pb_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     have hp : (A ∗ B ∗ C ∗ D ∗ ⌜P0⌝ ∗ (⌜P1⌝ ∗ E) ∗ (⌜P2⌝ ∗ F) ∗ G) =
         (⌜P0⌝ ∗ ⌜P1⌝ ∗ ⌜P2⌝ ∗ (A ∗ B ∗ C ∗ D ∗ E ∗ F ∗ G)) := by sep_perm
     rw [hp]
-    apply Carbon.pure_sepConj_elim_left; intro h0
-    apply Carbon.pure_sepConj_elim_left; intro h1
-    apply Carbon.pure_sepConj_elim_left; intro h2
+    apply AtomSep.pure_sepConj_elim_left; intro h0
+    apply AtomSep.pure_sepConj_elim_left; intro h1
+    apply AtomSep.pure_sepConj_elim_left; intro h2
     exact pure_sepConj_intro_left ⟨h0, h1, h2⟩ Entails.rfl
   refine Reaches.mono_pre hpull_pures ?_
   refine Reaches.pure_left fun ⟨hpb48, hp0, hp1⟩ => ?_

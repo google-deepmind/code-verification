@@ -41,12 +41,12 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSampleNttBase
 
 open Arm64 (leBytes64 leBytes128 word64OfBytesLE word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   MachineRegs SepProp SepPersistent Dfrac Reaches
   ptsTo ptsToUninit ptsTo_append ptsToUninit_add ptsTo_uninit_of_full
   sepConj_mono_left
 )
-open Carbon.ObjLink (ObjDataAtom LinkPlacement RODataAtomLoaded roDataAtomLoaded_bounds)
+open AtomSep.ObjLink (ObjDataAtom LinkPlacement RODataAtomLoaded roDataAtomLoaded_bounds)
 open LibsignalBinary.Generated.Crypto (
   cst16_offbe0Atom cst16_offbf0Atom cst16_offc00Atom cst16_offc10Atom
 )
@@ -118,11 +118,11 @@ theorem reaches_with_ro_cst16 {onExit : ProcessOutcome → Prop} {pc : BitVec 64
   have hbnd : (ctx ∗ Rest) ⊢
       ⌜(pl.atomAddr atom.id).toNat % 16 = 0 ∧
         (pl.atomAddr atom.id).toNat + 16 ≤ 2 ^ 64⌝ := by
-    refine (Carbon.sepConj_elim_left ctx Rest).trans
+    refine (AtomSep.sepConj_elim_left ctx Rest).trans
       (hctx.trans ((roDataAtomLoaded_bounds atom pl).trans ?_))
-    refine Carbon.pure_elim fun ⟨ha, hb⟩ => ?_
+    refine AtomSep.pure_elim fun ⟨ha, hb⟩ => ?_
     rw [halign] at ha; rw [hsz] at hb
-    exact Carbon.pure_intro ⟨ha, Nat.le_trans hb (by decide)⟩
+    exact AtomSep.pure_intro ⟨ha, Nat.le_trans hb (by decide)⟩
   refine Reaches.assert_pure hbnd fun ⟨ha, hb⟩ => ?_
   have hpts : ctx ⊢ ptsTo (pl.atomAddr atom.id) .discarded (leBytes128 val) :=
     hctx.trans (roData_cst16_ptsTo hnorel hlen hval)
@@ -136,7 +136,7 @@ theorem cstC10_ptsTo_split8 (addr : BitVec 64) :
       (ptsTo addr .full (leBytes64 0#64) ∗
        ptsTo (addr + 8#64) .full (leBytes64 3#64)) := by
   have hbytes : leBytes128 cstC10Val = leBytes64 0#64 ++ leBytes64 3#64 := by decide +kernel
-  rw [hbytes, ptsTo_append (by decide), Carbon.Pure.leBytes64_length]
+  rw [hbytes, ptsTo_append (by decide), AtomSep.Pure.leBytes64_length]
 
 /-! ## 2. Stack Frame Helpers & Constant Spills (`kpConstLowSlots`, `kpConstHighSlots`, `kpOuterRegs`) -/
 
@@ -174,26 +174,26 @@ theorem ptsTo_uninit_len {addr : BitVec 64} {bs : List (BitVec 8)} {n : Nat}
 private theorem bupd_pair {P1 P2 Q1 Q2 : SepProp}
     (h1 : P1 ⊢ |==> Q1) (h2 : P2 ⊢ |==> Q2) :
     (P1 ∗ P2) ⊢ |==> (Q1 ∗ Q2) :=
-  (Carbon.sepConj_mono h1 h2).trans (Carbon.bupd_sepConj Q1 Q2)
+  (AtomSep.sepConj_mono h1 h2).trans (AtomSep.bupd_sepConj Q1 Q2)
 
 theorem word128OfBytesLE_readSlice_16 {bs : List (BitVec 8)} {off : Nat}
     (h : off + 16 ≤ bs.length) :
-    word128OfBytesLE (Carbon.Pure.readSlice bs off 16) 0 = word128OfBytesLE bs off := by
-  have h1 : leBytes128 (word128OfBytesLE (Carbon.Pure.readSlice bs off 16) 0) =
+    word128OfBytesLE (AtomSep.Pure.readSlice bs off 16) 0 = word128OfBytesLE bs off := by
+  have h1 : leBytes128 (word128OfBytesLE (AtomSep.Pure.readSlice bs off 16) 0) =
       (bs.drop off).take 16 := by
-    dsimp only [Carbon.Pure.readSlice]
-    rw [Carbon.Pure.leBytes128_word128OfBytesLE (by simp; omega), List.drop_zero,
+    dsimp only [AtomSep.Pure.readSlice]
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by simp; omega), List.drop_zero,
         List.take_take, Nat.min_self]
   have h2 : leBytes128 (word128OfBytesLE bs off) = (bs.drop off).take 16 :=
-    Carbon.Pure.leBytes128_word128OfBytesLE h
+    AtomSep.Pure.leBytes128_word128OfBytesLE h
   have hc := congrArg (fun l => word128OfBytesLE l 0) (h1.trans h2.symm)
-  rw [Carbon.Pure.word128OfBytesLE_leBytes128, Carbon.Pure.word128OfBytesLE_leBytes128] at hc
+  rw [AtomSep.Pure.word128OfBytesLE_leBytes128, AtomSep.Pure.word128OfBytesLE_leBytes128] at hc
   exact hc
 
 theorem leBytes128_pair_32 {bs : List (BitVec 8)} (h : bs.length = 32) :
     leBytes128 (word128OfBytesLE bs 0) ++ leBytes128 (word128OfBytesLE bs 16) = bs := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-      Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero,
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero,
       show (bs.drop 16).take 16 = bs.drop 16 by simp [h]]
   exact List.take_append_drop 16 bs
 
@@ -217,30 +217,30 @@ private theorem word128_leBytes_split (w : BitVec 128) :
 theorem lane64_word128_0 {bs : List (BitVec 8)} (h : 16 ≤ bs.length) :
     lane64 (word128OfBytesLE bs 0) ⟨0, by decide⟩ = word64OfBytesLE bs 0 := by
   have heq : leBytes128 (word128OfBytesLE bs 0) = (bs.drop 0).take 16 :=
-    Carbon.Pure.leBytes128_word128OfBytesLE (by omega)
+    AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)
   have h64 : leBytes64 (lane64 (word128OfBytesLE bs 0) ⟨0, by decide⟩) =
       leBytes64 (word64OfBytesLE bs 0) := by
     have ht1 : (leBytes128 (word128OfBytesLE bs 0)).take 8 =
         leBytes64 (lane64 (word128OfBytesLE bs 0) ⟨0, by decide⟩) := by
       rw [word128_leBytes_split, List.take_left' (by simp)]
     rw [← ht1, heq, List.drop_zero, List.take_take, Nat.min_eq_left (by decide),
-        Carbon.Pure.leBytes64_word64OfBytesLE (by omega), List.drop_zero]
+        AtomSep.Pure.leBytes64_word64OfBytesLE (by omega), List.drop_zero]
   exact congrArg (fun l => word64OfBytesLE l 0) h64 |> fun hc => by
-    simpa [Carbon.Pure.word64OfBytesLE_leBytes64] using hc
+    simpa [AtomSep.Pure.word64OfBytesLE_leBytes64] using hc
 
 theorem lane64_word128_1 {bs : List (BitVec 8)} (h : 16 ≤ bs.length) :
     lane64 (word128OfBytesLE bs 0) ⟨1, by decide⟩ = word64OfBytesLE bs 8 := by
   have heq : leBytes128 (word128OfBytesLE bs 0) = (bs.drop 0).take 16 :=
-    Carbon.Pure.leBytes128_word128OfBytesLE (by omega)
+    AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)
   have h64 : leBytes64 (lane64 (word128OfBytesLE bs 0) ⟨1, by decide⟩) =
       leBytes64 (word64OfBytesLE bs 8) := by
     have hd1 : (leBytes128 (word128OfBytesLE bs 0)).drop 8 =
         leBytes64 (lane64 (word128OfBytesLE bs 0) ⟨1, by decide⟩) := by
       rw [word128_leBytes_split, List.drop_left' (by simp)]
     rw [← hd1, heq, List.drop_zero, List.drop_take,
-        Carbon.Pure.leBytes64_word64OfBytesLE (by omega)]
+        AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)]
   exact congrArg (fun l => word64OfBytesLE l 0) h64 |> fun hc => by
-    simpa [Carbon.Pure.word64OfBytesLE_leBytes64] using hc
+    simpa [AtomSep.Pure.word64OfBytesLE_leBytes64] using hc
 
 /-- Duplicated 64-bit `rho` lane `dup2x64 (word64OfBytesLE rho (8 * idx))` (`idx ∈ {0..3}`). -/
 @[expose] def rhoDupVec (rho : List (BitVec 8)) (idx : Nat) : BitVec 128 :=
@@ -279,7 +279,7 @@ theorem kpConstLowSlots_to_uninit (sp : BitVec 64) :
   have d50 := ptsTo_uninit_len (addr := sp + 0x0050#64) (bs := leBytes128 cstC10Val) (n := 16) rfl
   have d60 := ptsTo_uninit_len (addr := sp + 0x0060#64) (bs := leBytes128 cstC00Val) (n := 16) rfl
   have d70 := ptsTo_uninit_len (addr := sp + 0x0070#64) (bs := leBytes128 cstBf0Val) (n := 16) rfl
-  have d80 : ptsToUninit (sp + 0x0080#64) 8 ⊢ |==> ptsToUninit (sp + 0x0080#64) 8 := Carbon.bupd_intro _
+  have d80 : ptsToUninit (sp + 0x0080#64) 8 ⊢ |==> ptsToUninit (sp + 0x0080#64) 8 := AtomSep.bupd_intro _
   have d88 := ptsTo_uninit_len (addr := sp + 0x0088#64) (bs := leBytes64 ((sp + 0x6cf0#64) + 11#64)) (n := 8) rfl
   have d90 := ptsTo_uninit_len (addr := sp + 0x0090#64) (bs := leBytes64 ((sp + 0x2730#64) + 11#64)) (n := 8) rfl
   have d98 := ptsTo_uninit_len (addr := sp + 0x0098#64) (bs := leBytes64 (sp + 0x2c48#64)) (n := 8) rfl
@@ -513,7 +513,7 @@ theorem keccakExtractRate_21_len (s : KeccakState) :
     (keccakExtractRate 21 s).length = 168 := by
   rw [keccakExtractRate_21_eq]
   have hl : ∀ w : BitVec 64, (unpackLane64 w).length = 8 := by
-    intro w; rw [← leBytes64_eq_unpackLane64]; exact Carbon.Pure.leBytes64_length w
+    intro w; rw [← leBytes64_eq_unpackLane64]; exact AtomSep.Pure.leBytes64_length w
   simp [hl]
 
 theorem rate168Slots_eq_extract (base : BitVec 64) (s : KeccakState) :
@@ -530,7 +530,7 @@ theorem rate168Slots_eq_extract (base : BitVec 64) (s : KeccakState) :
      ptsTo (base + 160#64) .full (unpackLane64 (s.getD 20 0#64))) =
     ptsTo base .full (keccakExtractRate 21 s) := by
   have hlen8 : ∀ w : BitVec 64, (unpackLane64 w).length = 8 := by
-    intro w; rw [← leBytes64_eq_unpackLane64]; exact Carbon.Pure.leBytes64_length w
+    intro w; rw [← leBytes64_eq_unpackLane64]; exact AtomSep.Pure.leBytes64_length w
   let p0 := unpackLane64 (s.getD 0 0#64) ++ unpackLane64 (s.getD 1 0#64)
   let p1 := unpackLane64 (s.getD 2 0#64) ++ unpackLane64 (s.getD 3 0#64)
   let p2 := unpackLane64 (s.getD 4 0#64) ++ unpackLane64 (s.getD 5 0#64)
@@ -757,7 +757,7 @@ theorem sampleMatrixPoly3_of_clamped256 {rho : List (BitVec 8)} (hrho : rho.leng
 
 /-- `n` consecutive `16`-byte `leBytes128` stack slots starting at `base + startOff`. -/
 @[expose] def genSlots16 (base : BitVec 64) (startOff : Nat) (f : Nat → BitVec 128) : Nat → SepProp
-  | 0 => Carbon.emp
+  | 0 => AtomSep.emp
   | n + 1 =>
     ptsTo (base + BitVec.ofNat 64 startOff) .full (leBytes128 (f 0)) ∗
       genSlots16 base (startOff + 16) (fun i => f (i + 1)) n
@@ -770,7 +770,7 @@ theorem reaches_with_genSlots16 {onExit : ProcessOutcome → Prop} {pc base : Bi
     Reaches onExit pc (ptsToUninit (base + BitVec.ofNat 64 startOff) (16 * n) ∗ P) post := by
   induction n generalizing startOff P with
   | zero =>
-    have he : ptsToUninit (base + BitVec.ofNat 64 startOff) 0 = Carbon.emp := Carbon.ptsToUninit_zero _
+    have he : ptsToUninit (base + BitVec.ofNat 64 startOff) 0 = AtomSep.emp := AtomSep.ptsToUninit_zero _
     simpa [genSlots16, he] using h (fun _ => 0#128)
   | succ m ih =>
     have hsp : ptsToUninit (base + BitVec.ofNat 64 startOff) (16 * (m + 1)) =
@@ -778,12 +778,12 @@ theorem reaches_with_genSlots16 {onExit : ProcessOutcome → Prop} {pc base : Bi
          ptsToUninit (base + BitVec.ofNat 64 (startOff + 16)) (16 * m)) := by
       rw [show 16 * (m + 1) = 16 + 16 * m by omega]
       exact uninit_split_at base startOff 16 (16 * m) (by omega)
-    rw [hsp, Carbon.sepConj_assoc]
+    rw [hsp, AtomSep.sepConj_assoc]
     refine Reaches.materialize_uninit (base + BitVec.ofNat 64 startOff) 16 fun bs hbs => ?_
     have hbs128 : bs = leBytes128 (word128OfBytesLE bs 0) := by
-      rw [Carbon.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 0) (by omega),
+      rw [AtomSep.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 0) (by omega),
           List.drop_zero, List.take_of_length_le (by omega)]
-    rw [hbs128, Carbon.sepConj_comm (ptsTo _ _ _), Carbon.sepConj_assoc]
+    rw [hbs128, AtomSep.sepConj_comm (ptsTo _ _ _), AtomSep.sepConj_assoc]
     refine ih (startOff + 16) (by omega) fun g => ?_
     have hg := h (fun i => match i with | 0 => word128OfBytesLE bs 0 | k + 1 => g k)
     dsimp only [genSlots16] at hg

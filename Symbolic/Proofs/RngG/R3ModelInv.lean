@@ -29,27 +29,25 @@ namespace Proofs.libsignal.RngG.R3
 open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
 open Proofs.libsignal.SR
 
+open CryptoGames.HKDF (Salt)
+open CryptoGames.LibsignalSession (maxForwardJumps)
+
 /-! ## `Mut.exec` lemmas -/
 
-private theorem exec_bind {σ α β : Type} (m : Mut σ α) (k : α → Mut σ β) (s : σ) :
-    Mut.exec (m >>= k) s =
+private theorem exec_bind {σ α β : Type} (m : Mut σ α) (k : α → Mut σ β) (s : σ) : Mut.exec (m >>= k) s =
       match Mut.exec m s with
       | (.error e, s') => (.error e, s')
       | (.ok a, s') => Mut.exec (k a) s' := by
   unfold Mut.exec
-  simp only [ExceptT.run, StateT.run, bind, ExceptT.bind, ExceptT.mk, StateT.bind,
-    ExceptT.bindCont]
+  simp only [ExceptT.run, StateT.run, bind, ExceptT.bind, ExceptT.mk, StateT.bind, ExceptT.bindCont]
   cases m s with
   | mk res s' => cases res <;> rfl
 
-private theorem exec_pure {σ α : Type} (a : α) (s : σ) :
-    Mut.exec (pure a : Mut σ α) s = (.ok a, s) := rfl
+private theorem exec_pure {σ α : Type} (a : α) (s : σ) : Mut.exec (pure a : Mut σ α) s = (.ok a, s) := rfl
 
-private theorem exec_get {σ : Type} (s : σ) :
-    Mut.exec (get : Mut σ σ) s = (.ok s, s) := rfl
+private theorem exec_get {σ : Type} (s : σ) : Mut.exec (get : Mut σ σ) s = (.ok s, s) := rfl
 
-private theorem exec_set {σ : Type} (s' s : σ) :
-    Mut.exec (set s' : Mut σ PUnit) s = (.ok (), s') := rfl
+private theorem exec_set {σ : Type} (s' s : σ) : Mut.exec (set s' : Mut σ PUnit) s = (.ok (), s') := rfl
 
 private theorem exec_modify {σ : Type} (f : σ → σ) (s : σ) :
     Mut.exec (modify f : Mut σ PUnit) s = (.ok ⟨⟩, f s) := rfl
@@ -83,19 +81,16 @@ theorem tryDecryptFromRecordW_ok_inv {PQ PQC : Type} [Inhabited PQ]
     {C : Crypto} {W : AesW} {spqr : Spqr PQ PQC}
     {expected : Option (List (BitVec 8))} {msg : SignalMessage} {msgType : MessageType}
     {coins : BitVec 256} {st st' : SessionState PQ} {ptext : List (BitVec 8)}
-    (hok : SessionState.tryDecryptFromRecordW C W spqr expected msg msgType coins st =
-      (.ok ptext, st')) :
+    (hok : SessionState.tryDecryptFromRecordW C W spqr expected msg msgType coins st = (.ok ptext, st')) :
     st.version.toNat = msg.messageVersion.toNat ∧
-    Mut.exec (SessionState.tryDecryptWithStateW C W spqr expected msg msgType coins) st =
-      (.ok ptext, st') := by
+    Mut.exec (SessionState.tryDecryptWithStateW C W spqr expected msg msgType coins) st = (.ok ptext, st') := by
   unfold SessionState.tryDecryptFromRecordW at hok
   split at hok
   · cases hok
   · rename_i hver
     rw [Classical.not_not] at hver
     refine ⟨hver, ?_⟩
-    rcases hexec : Mut.exec (SessionState.tryDecryptWithStateW C W spqr expected msg msgType coins)
-      st with ⟨res, u⟩
+    rcases hexec : Mut.exec (SessionState.tryDecryptWithStateW C W spqr expected msg msgType coins) st with ⟨res, u⟩
     rw [hexec] at hok
     cases res with
     | error e => cases hok
@@ -109,13 +104,10 @@ theorem tryDecryptWithStateW_ok_inv {PQ PQC : Type} [Inhabited PQ]
     {C : Crypto} {W : AesW} {spqr : Spqr PQ PQC}
     {expected : Option (List (BitVec 8))} {msg : SignalMessage} {msgType : MessageType}
     {coins : BitVec 256} {st st' : SessionState PQ} {ptext : List (BitVec 8)}
-    (hok : Mut.exec (SessionState.tryDecryptWithStateW C W spqr expected msg msgType coins) st =
-      (.ok ptext, st')) :
-    ∃ (remIk : IdentityKey) (tr_out : TripleRatchet PQ),
-      st.remoteIdentity = some remIk ∧
+    (hok : Mut.exec (SessionState.tryDecryptWithStateW C W spqr expected msg msgType coins) st = (.ok ptext, st')) :
+    ∃ (remIk : IdentityKey) (tr_out : TripleRatchet PQ), st.remoteIdentity = some remIk ∧
       Mut.exec (TripleRatchet.decryptW C W spqr expected msg msgType coins)
-        ⟨⟨st.rootKey, st.senderChain, st.receiverChains, st.previousCounter,
-          CryptoGames.LibsignalSession.maxForwardJumps⟩,
+        ⟨⟨st.rootKey, st.senderChain, st.receiverChains, st.previousCounter, maxForwardJumps⟩,
          st.pqRatchetState, st.localIdentity, remIk⟩ = (.ok ptext, tr_out) ∧
       st' = { st with
         rootKey := tr_out.ratchet.rootKey
@@ -144,10 +136,8 @@ theorem tryDecryptWithStateW_ok_inv {PQ PQC : Type} [Inhabited PQ]
     dsimp only at hok
     rw [exec_pure] at hok
     dsimp only at hok
-    rcases hdec :
-      Mut.exec (TripleRatchet.decryptW C W spqr expected msg msgType coins)
-        ⟨⟨st.rootKey, st.senderChain, st.receiverChains, st.previousCounter,
-          CryptoGames.LibsignalSession.maxForwardJumps⟩,
+    rcases hdec : Mut.exec (TripleRatchet.decryptW C W spqr expected msg msgType coins)
+        ⟨⟨st.rootKey, st.senderChain, st.receiverChains, st.previousCounter, maxForwardJumps⟩,
          st.pqRatchetState, st.localIdentity, remIk⟩ with ⟨res, tr_out⟩
     rw [hdec] at hok
     cases res with
@@ -171,24 +161,18 @@ theorem tripleRatchet_decryptW_ok_inv {PQ PQC : Type}
     {C : Crypto} {W : AesW} {spqr : Spqr PQ PQC}
     {expected : Option (List (BitVec 8))} {msg : SignalMessage} {msgType : MessageType}
     {coins : BitVec 256} {tr0 tr_out : TripleRatchet PQ} {ptext : List (BitVec 8)}
-    (hok : Mut.exec (TripleRatchet.decryptW C W spqr expected msg msgType coins) tr0 =
-      (.ok ptext, tr_out)) :
-    ∃ (ck : ChainKey) (r1 r2 : RatchetState) (mkGen : MessageKeyGenerator)
-      (newPqrState : PQ) (pqrKey : CryptoGames.HKDF.Salt),
-      Mut.exec (RatchetState.ensureReceiverChain C msg.senderRatchetKey coins) tr0.ratchet =
-        (.ok ck, r1) ∧
-      Mut.exec (RatchetState.consumeMessageKey C.F msg.senderRatchetKey ck msg.counter msgType) r1 =
-        (.ok mkGen, r2) ∧
+    (hok : Mut.exec (TripleRatchet.decryptW C W spqr expected msg msgType coins) tr0 = (.ok ptext, tr_out)) :
+    ∃ (ck : ChainKey) (r1 r2 : RatchetState) (mkGen : MessageKeyGenerator) (newPqrState : PQ) (pqrKey : Salt),
+      Mut.exec (RatchetState.ensureReceiverChain C msg.senderRatchetKey coins) tr0.ratchet = (.ok ck, r1) ∧
+      Mut.exec (RatchetState.consumeMessageKey C.F msg.senderRatchetKey ck msg.counter msgType) r1 = (.ok mkGen, r2) ∧
       spqr.recv tr0.pqrState msg.pqRatchet = .ok (newPqrState, pqrKey) ∧
       msg.verifyMacWithAddresses C.F expected tr0.remoteIdentityKey tr0.localIdentityKey
         (mkGen.generateKeys C.F pqrKey).macKey = true ∧
-      W.dec (mkGen.generateKeys C.F pqrKey).cipherKey (mkGen.generateKeys C.F pqrKey).iv
-        msg.ciphertext = some ptext ∧
+      W.dec (mkGen.generateKeys C.F pqrKey).cipherKey (mkGen.generateKeys C.F pqrKey).iv msg.ciphertext = some ptext ∧
       tr_out = { tr0 with ratchet := r2, pqrState := newPqrState } := by
   unfold TripleRatchet.decryptW at hok
   rw [exec_bind, exec_onRatchet] at hok
-  rcases hens : Mut.exec (RatchetState.ensureReceiverChain C msg.senderRatchetKey coins) tr0.ratchet
-    with ⟨res1, r1⟩
+  rcases hens : Mut.exec (RatchetState.ensureReceiverChain C msg.senderRatchetKey coins) tr0.ratchet with ⟨res1, r1⟩
   rw [hens] at hok
   cases res1 with
   | error e => cases hok
@@ -286,13 +270,11 @@ theorem dhRatchetStep_ok_inv
     ∃ (sc : SenderChain) (newRootKey finalRootKey : BitVec 256) (senderChainKey : ChainKey),
       r0.senderChain = some sc ∧
       rootCreateChain C r0.rootKey their sc.ratchetKey.privateKey = .ok (newRootKey, ck) ∧
-      rootCreateChain C newRootKey their (KeyPair.generate C coins).privateKey =
-        .ok (finalRootKey, senderChainKey) ∧
+      rootCreateChain C newRootKey their (KeyPair.generate C coins).privateKey = .ok (finalRootKey, senderChainKey) ∧
       r1 = { r0 with
         previousCounter := if sc.chainKey.index = 0 then 0 else sc.chainKey.index - 1
         rootKey := finalRootKey
-        receiverChains := RatchetState.evictReceiverChains
-          (r0.receiverChains ++ [⟨their, some ck, []⟩])
+        receiverChains := RatchetState.evictReceiverChains (r0.receiverChains ++ [⟨their, some ck, []⟩])
         senderChain := some ⟨KeyPair.generate C coins, senderChainKey⟩ } := by
   unfold RatchetState.dhRatchetStep RatchetState.takeRootKey at hok
   rw [exec_bind, exec_get] at hok
@@ -338,15 +320,11 @@ theorem consumeMessageKey_ok_inv
     {F : CryptoGames.LibsignalSession.ShaCompress} {their : PublicKey}
     {ck : ChainKey} {counter : BitVec 32} {msgType : MessageType}
     {r1 r2 : RatchetState} {mkGen : MessageKeyGenerator}
-    (hok : Mut.exec (RatchetState.consumeMessageKey F their ck counter msgType) r1 =
-      (.ok mkGen, r2)) :
-    (counter < ck.index ∧
-      Mut.exec (RatchetState.takeSkippedKey their counter) r1 = (.ok (some mkGen), r2)) ∨
-    (¬ (counter < ck.index) ∧
-      (counter - ck.index).toNat ≤ r1.maxForwardJumps ∧
+    (hok : Mut.exec (RatchetState.consumeMessageKey F their ck counter msgType) r1 = (.ok mkGen, r2)) :
+    (counter < ck.index ∧ Mut.exec (RatchetState.takeSkippedKey their counter) r1 = (.ok (some mkGen), r2)) ∨
+    (¬ (counter < ck.index) ∧ (counter - ck.index).toNat ≤ r1.maxForwardJumps ∧
       ∃ (ck_adv ck_next : ChainKey) (r_adv : RatchetState),
-        Mut.exec (RatchetState.advanceChain F their counter (counter - ck.index).toNat ck) r1 =
-          (.ok ck_adv, r_adv) ∧
+        Mut.exec (RatchetState.advanceChain F their counter (counter - ck.index).toNat ck) r1 = (.ok ck_adv, r_adv) ∧
         ck_adv.nextChainKey F = .ok ck_next ∧
         Mut.exec (RatchetState.setReceiverChainKey their ck_next) r_adv = (.ok (), r2) ∧
         mkGen = ck_adv.messageKeys F) := by
@@ -437,23 +415,16 @@ theorem dhRatchetStep_ok_index_eq_zero
   exact rootCreateChain_ok_index_eq_zero hrc1
 
 @[expose] def ratchetStateOf {PQ : Type} (st : SessionState PQ) : RatchetState :=
-  ⟨st.rootKey, st.senderChain, st.receiverChains, st.previousCounter,
-    CryptoGames.LibsignalSession.maxForwardJumps⟩
+  ⟨st.rootKey, st.senderChain, st.receiverChains, st.previousCounter, maxForwardJumps⟩
 
 /-- Exclusive ratchet branches of `ensureReceiverChain` followed by `consumeMessageKey` on a
 successful decrypt: cached skipped key, existing receiver chain, or DH ratchet step. -/
-inductive DecryptOkBranch
-    (C : Crypto) (r0 : RatchetState) (remIk locIk : IdentityKey)
+inductive DecryptOkBranch (C : Crypto) (r0 : RatchetState) (remIk locIk : IdentityKey)
     (expected : Option (List (BitVec 8))) (msg : SignalMessage) (msgType : MessageType)
-    (coins : BitVec 256) (pqrKey : CryptoGames.HKDF.Salt)
-    (r2 : RatchetState) (mkGen : MessageKeyGenerator) : Prop where
-  | skipped (ck : ChainKey) :
-      r0.findReceiverChainKey msg.senderRatchetKey = .ok (some ck) →
-      msg.counter < ck.index →
-      Mut.exec (RatchetState.takeSkippedKey msg.senderRatchetKey msg.counter) r0 =
-        (.ok (some mkGen), r2) →
-      msg.verifyMacWithAddresses C.F expected remIk locIk (mkGen.generateKeys C.F pqrKey).macKey =
-        true →
+    (coins : BitVec 256) (pqrKey : Salt) (r2 : RatchetState) (mkGen : MessageKeyGenerator) : Prop where
+  | skipped (ck : ChainKey) : r0.findReceiverChainKey msg.senderRatchetKey = .ok (some ck) → msg.counter < ck.index →
+      Mut.exec (RatchetState.takeSkippedKey msg.senderRatchetKey msg.counter) r0 = (.ok (some mkGen), r2) →
+      msg.verifyMacWithAddresses C.F expected remIk locIk (mkGen.generateKeys C.F pqrKey).macKey = true →
       DecryptOkBranch C r0 remIk locIk expected msg msgType coins pqrKey r2 mkGen
   | existing (ck ck_adv ck_next : ChainKey) (r_adv : RatchetState) :
       r0.findReceiverChainKey msg.senderRatchetKey = .ok (some ck) →
@@ -462,11 +433,9 @@ inductive DecryptOkBranch
       Mut.exec (RatchetState.advanceChain C.F msg.senderRatchetKey msg.counter
         (msg.counter - ck.index).toNat ck) r0 = (.ok ck_adv, r_adv) →
       ck_adv.nextChainKey C.F = .ok ck_next →
-      Mut.exec (RatchetState.setReceiverChainKey msg.senderRatchetKey ck_next) r_adv =
-        (.ok (), r2) →
+      Mut.exec (RatchetState.setReceiverChainKey msg.senderRatchetKey ck_next) r_adv = (.ok (), r2) →
       mkGen = ck_adv.messageKeys C.F →
-      msg.verifyMacWithAddresses C.F expected remIk locIk (mkGen.generateKeys C.F pqrKey).macKey =
-        true →
+      msg.verifyMacWithAddresses C.F expected remIk locIk (mkGen.generateKeys C.F pqrKey).macKey = true →
       DecryptOkBranch C r0 remIk locIk expected msg msgType coins pqrKey r2 mkGen
   | ratchet (ck ck_adv ck_next : ChainKey) (r1 r_adv : RatchetState) :
       r0.findReceiverChainKey msg.senderRatchetKey = .ok none →
@@ -476,24 +445,20 @@ inductive DecryptOkBranch
       Mut.exec (RatchetState.advanceChain C.F msg.senderRatchetKey msg.counter
         (msg.counter - ck.index).toNat ck) r1 = (.ok ck_adv, r_adv) →
       ck_adv.nextChainKey C.F = .ok ck_next →
-      Mut.exec (RatchetState.setReceiverChainKey msg.senderRatchetKey ck_next) r_adv =
-        (.ok (), r2) →
+      Mut.exec (RatchetState.setReceiverChainKey msg.senderRatchetKey ck_next) r_adv = (.ok (), r2) →
       mkGen = ck_adv.messageKeys C.F →
-      msg.verifyMacWithAddresses C.F expected remIk locIk (mkGen.generateKeys C.F pqrKey).macKey =
-        true →
+      msg.verifyMacWithAddresses C.F expected remIk locIk (mkGen.generateKeys C.F pqrKey).macKey = true →
       DecryptOkBranch C r0 remIk locIk expected msg msgType coins pqrKey r2 mkGen
 
 theorem decryptOkBranch_of_ensure_consume
     {C : Crypto} {r0 r1 r2 : RatchetState} {remIk locIk : IdentityKey}
     {expected : Option (List (BitVec 8))} {msg : SignalMessage} {msgType : MessageType}
-    {coins : BitVec 256} {pqrKey : CryptoGames.HKDF.Salt}
+    {coins : BitVec 256} {pqrKey : Salt}
     {ck : ChainKey} {mkGen : MessageKeyGenerator}
-    (hEnsure : Mut.exec (RatchetState.ensureReceiverChain C msg.senderRatchetKey coins) r0 =
-      (.ok ck, r1))
+    (hEnsure : Mut.exec (RatchetState.ensureReceiverChain C msg.senderRatchetKey coins) r0 = (.ok ck, r1))
     (hConsume : Mut.exec (RatchetState.consumeMessageKey C.F msg.senderRatchetKey ck msg.counter
       msgType) r1 = (.ok mkGen, r2))
-    (hMac : msg.verifyMacWithAddresses C.F expected remIk locIk
-      (mkGen.generateKeys C.F pqrKey).macKey = true) :
+    (hMac : msg.verifyMacWithAddresses C.F expected remIk locIk (mkGen.generateKeys C.F pqrKey).macKey = true) :
     DecryptOkBranch C r0 remIk locIk expected msg msgType coins pqrKey r2 mkGen := by
   rcases ensureReceiverChain_ok_inv hEnsure with ⟨hFind, rfl⟩ | ⟨hFind, hDh⟩
   · rcases consumeMessageKey_ok_inv hConsume with
@@ -513,15 +478,12 @@ theorem decryptW_ok_branch {PQ PQC : Type} [Inhabited PQ]
     {C : Crypto} {W : AesW} {spqr : Spqr PQ PQC}
     {expected : Option (List (BitVec 8))} {msg : SignalMessage} {msgType : MessageType}
     {coins : BitVec 256} {st st' : SessionState PQ} {ptext : List (BitVec 8)}
-    (hok : SessionState.tryDecryptFromRecordW C W spqr expected msg msgType coins st =
-      (.ok ptext, st')) :
-    ∃ (remIk : IdentityKey) (r2 : RatchetState) (mkGen : MessageKeyGenerator)
-      (newPqrState : PQ) (pqrKey : CryptoGames.HKDF.Salt),
+    (hok : SessionState.tryDecryptFromRecordW C W spqr expected msg msgType coins st = (.ok ptext, st')) :
+    ∃ (remIk : IdentityKey) (r2 : RatchetState) (mkGen : MessageKeyGenerator) (newPqrState : PQ) (pqrKey : Salt),
       st.version.toNat = msg.messageVersion.toNat ∧
       st.remoteIdentity = some remIk ∧
       spqr.recv st.pqRatchetState msg.pqRatchet = .ok (newPqrState, pqrKey) ∧
-      W.dec (mkGen.generateKeys C.F pqrKey).cipherKey (mkGen.generateKeys C.F pqrKey).iv
-        msg.ciphertext = some ptext ∧
+      W.dec (mkGen.generateKeys C.F pqrKey).cipherKey (mkGen.generateKeys C.F pqrKey).iv msg.ciphertext = some ptext ∧
       st' = { st with
         rootKey := r2.rootKey
         previousCounter := r2.previousCounter
@@ -529,8 +491,7 @@ theorem decryptW_ok_branch {PQ PQC : Type} [Inhabited PQ]
         receiverChains := r2.receiverChains
         pqRatchetState := newPqrState
         pendingPreKey := false } ∧
-      DecryptOkBranch C (ratchetStateOf st) remIk st.localIdentity expected msg msgType coins
-        pqrKey r2 mkGen := by
+      DecryptOkBranch C (ratchetStateOf st) remIk st.localIdentity expected msg msgType coins pqrKey r2 mkGen := by
   obtain ⟨hVer, hWithState⟩ := tryDecryptFromRecordW_ok_inv hok
   obtain ⟨remIk, tr_out, hRem, hTr, hSt2⟩ := tryDecryptWithStateW_ok_inv hWithState
   obtain ⟨ck, r1, r2, mkGen, newPqrState, pqrKey, hEnsure, hConsume, hSpqr, hMac, hDec, hTrOut⟩ :=

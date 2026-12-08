@@ -48,8 +48,7 @@ open DY.Libsignal.Refinement (PbValue encodeField readVarint paddedVarint readVa
 /-- `normPendingS` on the current session of a record. -/
 @[expose] def normPending (rec : RecordRec) : RecordRec := { rec with current := normPendingS rec.current }
 
-private def pbFields (l : List (Nat × PbValue)) : HwBytes :=
-  l.flatMap (fun p => encodeField p.1 0 0 p.2)
+private def pbFields (l : List (Nat × PbValue)) : HwBytes := l.flatMap (fun p => encodeField p.1 0 0 p.2)
 
 private def PbOk (p : Nat × PbValue) : Prop :=
   match p.2 with
@@ -92,14 +91,12 @@ private theorem u32FieldList_inj {tag₁ tag₂ : Nat} {v₁ v₂ : BitVec 32}
   · simp only [h₁, h₂, ↓reduceIte, List.cons.injEq, Prod.mk.injEq, PbValue.varint.injEq, and_true] at h
     exact BitVec.eq_of_toNat_eq h.2
 
-private theorem pbOk_bytesFieldList (tag : Nat) (b : HwBytes) :
-    ∀ x ∈ bytesFieldList tag b, PbOk x := by
+private theorem pbOk_bytesFieldList (tag : Nat) (b : HwBytes) : ∀ x ∈ bytesFieldList tag b, PbOk x := by
   intro x hx; unfold bytesFieldList at hx; split at hx
   · cases hx
   · simp only [List.mem_singleton] at hx; subst hx; trivial
 
-private theorem pbOk_u32FieldList (tag : Nat) (v : BitVec 32) :
-    ∀ x ∈ u32FieldList tag v, PbOk x := by
+private theorem pbOk_u32FieldList (tag : Nat) (v : BitVec 32) : ∀ x ∈ u32FieldList tag v, PbOk x := by
   intro x hx; unfold u32FieldList at hx; split at hx
   · cases hx
   · simp only [List.mem_singleton] at hx; subst hx; trivial
@@ -147,8 +144,7 @@ private theorem filter_option_bytes_self {α : Type} (tag : Nat) (f : α → HwB
     (o.map fun x => [(tag, PbValue.bytes (f x))]).getD [] := by
   cases o <;> simp
 
-private theorem filter_map_bytes_ne {α : Type} {tag t : Nat} (h : (tag == t) = false)
-    (f : α → HwBytes) (l : List α) :
+private theorem filter_map_bytes_ne {α : Type} {tag t : Nat} (h : (tag == t) = false) (f : α → HwBytes) (l : List α) :
     (l.map fun x => (tag, PbValue.bytes (f x))).filter (fun p => p.1 == t) = [] := by
   induction l with
   | nil => rfl
@@ -162,8 +158,7 @@ private theorem filter_map_bytes_self {α : Type} (tag : Nat) (f : α → HwByte
   | cons _ _ ih => simp [ih]
 
 private theorem option_bytes_inj {α : Type} {tag : Nat} {f : α → HwBytes}
-    (hf : ∀ x y, f x = f y → x = y) {o₁ o₂ : Option α}
-    (h : (o₁.map fun x => [(tag, PbValue.bytes (f x))]).getD [] =
+    (hf : ∀ x y, f x = f y → x = y) {o₁ o₂ : Option α} (h : (o₁.map fun x => [(tag, PbValue.bytes (f x))]).getD [] =
          (o₂.map fun x => [(tag, PbValue.bytes (f x))]).getD []) : o₁ = o₂ := by
   cases o₁ with
   | none => cases o₂ <;> first | rfl | cases h
@@ -182,8 +177,7 @@ private theorem pbFields_chainKeyFields (k : BitVec 32 × List (BitVec 8)) :
     pbFields (chainKeyFields k) = u32Field 1 k.1 ++ bytesField 2 k.2 := by
   simp [chainKeyFields, pbFields_append, pbFields_u32FieldList, pbFields_bytesFieldList]
 
-private theorem pbOk_chainKeyFields (k : BitVec 32 × List (BitVec 8)) :
-    ∀ x ∈ chainKeyFields k, PbOk x :=
+private theorem pbOk_chainKeyFields (k : BitVec 32 × List (BitVec 8)) : ∀ x ∈ chainKeyFields k, PbOk x :=
   pbOk_append (pbOk_u32FieldList 1 k.1) (pbOk_bytesFieldList 2 k.2)
 
 private theorem chainKey_injective {k₁ k₂ : BitVec 32 × List (BitVec 8)}
@@ -205,8 +199,7 @@ private theorem pbFields_msgKeyFields (k : BitVec 32 × List (BitVec 8)) :
     pbFields (msgKeyFields k) = u32Field 1 k.1 ++ bytesField 5 k.2 := by
   simp [msgKeyFields, pbFields_append, pbFields_u32FieldList, pbFields_bytesFieldList]
 
-private theorem pbOk_msgKeyFields (k : BitVec 32 × List (BitVec 8)) :
-    ∀ x ∈ msgKeyFields k, PbOk x :=
+private theorem pbOk_msgKeyFields (k : BitVec 32 × List (BitVec 8)) : ∀ x ∈ msgKeyFields k, PbOk x :=
   pbOk_append (pbOk_u32FieldList 1 k.1) (pbOk_bytesFieldList 5 k.2)
 
 private theorem msgKey_injective {k₁ k₂ : BitVec 32 × List (BitVec 8)}
@@ -251,8 +244,7 @@ private theorem pbOk_chainFields (c : ChainRec) : ∀ x ∈ chainFields c, PbOk 
     | some _ => intro x hx; simp only [Option.map_some, Option.getD_some, List.mem_singleton] at hx; subst hx; trivial
   · intro x hx; rcases List.mem_map.mp hx with ⟨_, _, rfl⟩; trivial
 
-private theorem chainBytes_injective {c₁ c₂ : ChainRec}
-    (h : chainBytes c₁ = chainBytes c₂) : c₁ = c₂ := by
+private theorem chainBytes_injective {c₁ c₂ : ChainRec} (h : chainBytes c₁ = chainBytes c₂) : c₁ = c₂ := by
   have h1 : pbFields (chainFields c₁) = pbFields (chainFields c₂) := by
     rw [pbFields_chainFields, pbFields_chainFields, h]
   have h2 := pbFields_inj (pbOk_chainFields c₁) (pbOk_chainFields c₂) h1
@@ -288,8 +280,7 @@ private theorem pbFields_map_msgField7 (l : List ChainRec) :
   | cons _ _ ih =>
     simp only [List.map_cons, pbFields, List.flatMap_cons, msgField, Function.comp_apply]; congr 1
 
-private def sessionFields (s : SessionRec) : List (Nat × PbValue) :=
-  u32FieldList 1 s.sessionVersion ++
+private def sessionFields (s : SessionRec) : List (Nat × PbValue) := u32FieldList 1 s.sessionVersion ++
   bytesFieldList 2 s.localIdentityPublic ++
   bytesFieldList 3 s.remoteIdentityPublic ++
   bytesFieldList 4 s.rootKey ++
@@ -303,8 +294,7 @@ private def sessionFields (s : SessionRec) : List (Nat × PbValue) :=
   ((s.pendingKyberPreKey.map (fun p => [(14, PbValue.bytes (p.1 ++ p.2))])).getD []) ++
   bytesFieldList 15 s.pqRatchetState
 
-private theorem pbFields_sessionFields (s : SessionRec) :
-    pbFields (sessionFields s) = sessionBytes s := by
+private theorem pbFields_sessionFields (s : SessionRec) : pbFields (sessionFields s) = sessionBytes s := by
   unfold sessionFields sessionBytes
   repeat rw [pbFields_append]
   rw [pbFields_u32FieldList, pbFields_bytesFieldList, pbFields_bytesFieldList,
@@ -373,8 +363,7 @@ private theorem sessionBytes_injective {s₁ s₂ : SessionRec}
   have hf13 := congrArg (List.filter (fun p => p.1 == 13)) h2
   have hf14 := congrArg (List.filter (fun p => p.1 == 14)) h2
   have hf15 := congrArg (List.filter (fun p => p.1 == 15)) h2
-  simp [sessionFields, List.filter_append,
-    filter_u32FieldList_ne, filter_u32FieldList_self,
+  simp [sessionFields, List.filter_append, filter_u32FieldList_ne, filter_u32FieldList_self,
     filter_bytesFieldList_ne, filter_bytesFieldList_self,
     filter_option_bytes_ne, filter_option_bytes_self,
     filter_map_bytes_ne, filter_map_bytes_self] at hf1 hf2 hf3 hf4 hf5 hf6 hf7 hf9 hf10 hf11 hf13 hf14 hf15
@@ -391,8 +380,7 @@ private theorem sessionBytes_injective {s₁ s₂ : SessionRec}
 private def recordFields (rec : RecordRec) : List (Nat × PbValue) :=
   (1, PbValue.bytes (sessionBytes rec.current)) :: rec.previous.map (fun p => (2, PbValue.bytes p))
 
-private theorem pbFields_recordFields (rec : RecordRec) :
-    pbFields (recordFields rec) = recordBytes rec := by
+private theorem pbFields_recordFields (rec : RecordRec) : pbFields (recordFields rec) = recordBytes rec := by
   unfold recordFields recordBytes sessionBytes
   simp only [pbFields, List.flatMap_cons, msgField]
   congr 1
@@ -412,8 +400,7 @@ theorem recordBytes_injective {r₁ r₂ : RecordRec} (h : recordBytes r₁ = re
   have h2 := pbFields_inj (pbOk_recordFields r₁) (pbOk_recordFields r₂) h1
   simp only [recordFields, List.cons.injEq, Prod.mk.injEq, PbValue.bytes.injEq] at h2
   have hcurr := sessionBytes_injective h2.1.2
-  have hprev := list_map_inj (f := fun p => (2, PbValue.bytes p))
-    (fun _ _ hxy => by simpa using hxy) h2.2
+  have hprev := list_map_inj (f := fun p => (2, PbValue.bytes p)) (fun _ _ hxy => by simpa using hxy) h2.2
   cases r₁; cases r₂; simp only [normPending, RecordRec.mk.injEq]; exact ⟨hcurr, hprev⟩
 
 theorem keyInRecord_normPending (rec : RecordRec) (k : HwBytes) :
@@ -427,8 +414,7 @@ theorem keyInRecord_of_recordBytes_eq {r₁ r₂ : RecordRec} {k : HwBytes}
   rw [← hn]; exact hk
 
 /-- `recordBytes` is invariant under `normPending`. -/
-theorem recordBytes_normPending (rec : RecordRec) :
-    recordBytes (normPending rec) = recordBytes rec := by
+theorem recordBytes_normPending (rec : RecordRec) : recordBytes (normPending rec) = recordBytes rec := by
   obtain ⟨⟨_, _, _, _, _, _, _, pp, pk, _, _, _, _⟩, _⟩ := rec
   cases pp <;> cases pk <;> simp [recordBytes, normPending, normPendingS]
 

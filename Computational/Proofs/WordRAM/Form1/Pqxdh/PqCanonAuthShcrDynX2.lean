@@ -1413,11 +1413,11 @@ private def recvTailAfterRk (S : Setup) (K_on : Nat) (opk : Bool)
   bindV (.queryPrim .chainKdfSeed (.snd (.fst (v rkOut)))) fun mkSeed =>
   bindV (.queryPrim .chainKdfNext (.snd (.fst (v rkOut)))) fun ck11 =>
   bindV (.queryPrim (.spqrInitRecv 32 authMaxWireLen) (.pair (.snd (.snd (.fst (v dr)))) (pmPqMsg (v msg)))) fun sp? =>
-  caseOptV (v sp?) (.ret (rs aNone (v st))) fun sp =>
+  caseOptV (v sp?) (.ret (rs aNone (stUpd (v st) (ro := .snd (v dr)) (root := .snd (v rkOut))))) fun sp =>
   bindV (.queryPrim (.deriveMsgKeys 32) (.pair (v mkSeed) (.snd (v sp)))) fun mk =>
   bindV (.queryPrim (.aeadDec 8318 authMaxWireLen authMaxWireLen)
       (.pair (v mk) (.pair (firstMsgADE (hdIkAPk (v hdr)) (peIkAPk (v kE)) (pmEphAPk (v msg)) (pmPqMsg (v msg))) (pmAeadCt (v msg))))) fun pt? =>
-  caseOptV (v pt?) (.ret (rs aNone (v st))) fun pt =>
+  caseOptV (v pt?) (.ret (rs aNone (stUpd (v st) (ro := .snd (v dr)) (root := .snd (v rkOut))))) fun pt =>
   bindV (findHonestC S K_on st (hdIkAPk (v hdr))) fun snd? =>
   letV (if opk then
       stUpd (v st) (opks := eMap K_on (stOpks (v st)) fun e =>
@@ -1480,10 +1480,20 @@ private theorem gsupp_recvTailAfterRk_core (S : Setup) (K_on : Nat) (opk : Bool)
   have hck11L := gsupp_q_chainKdfNext_len hw0 capG _ _ hck11.mem
   obtain ⟨_, _, hout⟩ := step_bindV hw0 capG hout
   rcases step_caseOptV hw0 capG hout with ⟨_, h⟩ | ⟨_, _, hout⟩
-  · exact ⟨.inl (congrArg Prod.fst (inGsuppL_ret hw0 capG _ _ h)), fun _ _ => stBaseStay hw0 capG st _ _ (by shcr_ev hst) h⟩
+  · have hret := inGsuppL_ret hw0 capG _ _ h
+    refine ⟨.inl (congrArg Prod.fst hret), fun hro hrt => ?_⟩
+    have hs := congrArg Prod.snd hret; rw [rs, eval_mapExpr_pair] at hs; dsimp only at hs
+    rw [hs]; dsimp only [stUpd]
+    exact shcrBaseKeyBounds_stMk' _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (by shcr_evf stPrin, hst.prin_ok)
+      (by shcr_evf stSpks, hst.spks_ok) (by shcr_evf stOpks, hst.opks_ok) (by shcr_ev hro) (by shcr_ev hrt)
   obtain ⟨_, _, hout⟩ := step_bindV hw0 capG hout; obtain ⟨pt?, hpt?, hout⟩ := step_bindV hw0 capG hout
   rcases step_caseOptV hw0 capG hout with ⟨_, h⟩ | ⟨pt, hptEq, hout⟩
-  · exact ⟨.inl (congrArg Prod.fst (inGsuppL_ret hw0 capG _ _ h)), fun _ _ => stBaseStay hw0 capG st _ _ (by shcr_ev hst) h⟩
+  · have hret := inGsuppL_ret hw0 capG _ _ h
+    refine ⟨.inl (congrArg Prod.fst hret), fun hro hrt => ?_⟩
+    have hs := congrArg Prod.snd hret; rw [rs, eval_mapExpr_pair] at hs; dsimp only at hs
+    rw [hs]; dsimp only [stUpd]
+    exact shcrBaseKeyBounds_stMk' _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (by shcr_evf stPrin, hst.prin_ok)
+      (by shcr_evf stSpks, hst.spks_ok) (by shcr_evf stOpks, hst.opks_ok) (by shcr_ev hro) (by shcr_ev hrt)
   simp only [eval_mapExpr_v_vz] at hptEq
   have hptL := gsupp_q_aeadDec_len hw0 capG _ _ (transport_prop (InGsuppL hw0 capG _ _) hptEq.symm hpt?).mem
   obtain ⟨snd?, _, hout⟩ := step_bindV hw0 capG hout; obtain ⟨st'V, hst'V, hout⟩ := step_letV hw0 capG hout

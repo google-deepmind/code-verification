@@ -783,12 +783,12 @@ public theorem bv_not_toNat_int {w : Nat} (x : BitVec w) :
   have hx : x.toNat < 2 ^ w := x.isLt
   omega
 
-/-- Exact `Carbon.AddWithCarry` sum-and-carry relation over `Int` for any bitwidth `w`. -/
+/-- Exact `AtomSep.AddWithCarry` sum-and-carry relation over `Int` for any bitwidth `w`. -/
 public theorem bv_addWithCarry_toNat_int {w : Nat} (x y : BitVec w) (cin : Bool) :
-    ((Carbon.AddWithCarry x y cin).1.toNat : Int) +
-      (if (Carbon.AddWithCarry x y cin).2.c then (1 : Int) else 0) * ((2 ^ w : Nat) : Int) =
+    ((AtomSep.AddWithCarry x y cin).1.toNat : Int) +
+      (if (AtomSep.AddWithCarry x y cin).2.c then (1 : Int) else 0) * ((2 ^ w : Nat) : Int) =
       (x.toNat : Int) + (y.toNat : Int) + (if cin then (1 : Int) else 0) := by
-  dsimp only [Carbon.AddWithCarry]
+  dsimp only [AtomSep.AddWithCarry]
   have hx : x.toNat < 2 ^ w := x.isLt
   have hy : y.toNat < 2 ^ w := y.isLt
   have hpow : 2 ^ (w + 1) = 2 * 2 ^ w := by rw [Nat.pow_succ]; omega

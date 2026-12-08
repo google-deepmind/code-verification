@@ -123,7 +123,7 @@ open Computational.Proofs.WordRAM.Session.TightAdviceSitesFig8Core (ckaOpQ ckaQC
   fig8RedQCount_elimDynRed_compileFsMultiAtomicExt_of_srcBounds
   fig8RedQCount_elimDynRed_liftStaticRed_dummyFig8SmRed_eq queryCountsOK_ckaSessQueryCode_opCap
   queryCountsOK_f8SessQueryCode_opCap queryCountsOK_fsSessQueryCode_opCap
-  queryCountsOK_prngSessQueryCode_opCap smOpQ smQCount_le_qfCompLen)
+  queryCountsOK_prngSessQueryCode_opCap smOpQ smQCount_le_qfCompLen smRedQCount_le_of_qfLen)
 open Computational.Proofs.WordRAM.Session.TightAdviceWeight (cWeight)
 
 namespace Computational.Proofs.WordRAM.Session.TightAdviceSitesFig8
@@ -155,41 +155,24 @@ structure Fig8RedsRelocCapsAt (P : StageRelocPolicy) (B : SessRelocBudget P) (qe
 
 section SampHelpers
 
-private theorem ite_true_eq {α : Sort _} {P : Prop} [Decidable P] (h : P) (a b : α) :
-    (if P then a else b) = a := ite_eq_left_of_eq_true a b (eq_true h)
-
-private theorem ite_false_eq {α : Sort _} {P : Prop} [Decidable P] (h : ¬P) (a b : α) :
-    (if P then a else b) = b := ite_eq_right_of_eq_false a b (eq_false h)
-
 private theorem q_add_three_lt_pow75 {ℓ w n_red qep q : ℕ} (hWin : RAMWordWindow w)
     (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n_red) n_red) :
     q + 3 < 2 ^ 75 := by
   have hT := lt_two_pow_of_ramWidthOK hW
   have hw2 : 2 ^ w ≤ 2 ^ 192 := Nat.pow_le_pow_right (by decide) hWin.2
-  have hK : ramTimeK = 65536 := rfl
   have hTime : 65536 * ratchetCostBudgetN (q + 2) (qep + 1) ≤ sessionRAMTimeMax ℓ qep q n_red := by
-    simp only [sessionRAMTimeMax, ramTime, hK]
-    omega
+    simp only [sessionRAMTimeMax, ramTime, ramTimeK]; omega
   have hRat : 2 ^ 26 * (q + 3) ^ 2 ≤ ratchetCostBudgetN (q + 2) (qep + 1) := by
-    have hEq : ratchetCostBudgetN (q + 2) (qep + 1) =
-        2 ^ 12 * (q + 3) ^ 2 * (maxForwardJumps + bits (qep + 1)) := rfl
-    rw [hEq]
-    have hM : 2 ^ 14 ≤ maxForwardJumps + bits (qep + 1) := by
-      dsimp only [maxForwardJumps]; omega
-    have h1 : 2 ^ 12 * (q + 3) ^ 2 * 2 ^ 14 ≤
-        2 ^ 12 * (q + 3) ^ 2 * (maxForwardJumps + bits (qep + 1)) :=
-      Nat.mul_le_mul_left _ hM
+    have hM : 2 ^ 14 ≤ maxForwardJumps + bits (qep + 1) := by dsimp only [maxForwardJumps]; omega
+    have h1 := Nat.mul_le_mul_left (2 ^ 12 * (q + 3) ^ 2) hM
     have h2 : 2 ^ 26 * (q + 3) ^ 2 = 2 ^ 12 * (q + 3) ^ 2 * 2 ^ 14 := by ring
-    omega
+    change _ ≤ 2 ^ 12 * (q + 3) ^ 2 * (maxForwardJumps + bits (qep + 1)); omega
   have hSq : 2 ^ 43 * (q + 3) ^ 2 < 2 ^ 192 := by
     have h1 : 2 * (65536 * (2 ^ 26 * (q + 3) ^ 2)) = 2 ^ 43 * (q + 3) ^ 2 := by ring
-    have h2 : 2 * (65536 * (2 ^ 26 * (q + 3) ^ 2)) ≤ 2 * (65536 * ratchetCostBudgetN (q + 2) (qep + 1)) :=
-      Nat.mul_le_mul_left 2 (Nat.mul_le_mul_left 65536 hRat)
+    have h2 := Nat.mul_le_mul_left 2 (Nat.mul_le_mul_left 65536 hRat)
     omega
   by_contra hge
-  have hle : 2 ^ 75 ≤ q + 3 := Nat.le_of_not_lt hge
-  have hsq_le : (2 ^ 75) ^ 2 ≤ (q + 3) ^ 2 := Nat.pow_le_pow_left hle 2
-  have hpow : 2 ^ 43 * (2 ^ 75) ^ 2 ≤ 2 ^ 43 * (q + 3) ^ 2 := Nat.mul_le_mul_left _ hsq_le
+  have hpow := Nat.mul_le_mul_left (2 ^ 43) (Nat.pow_le_pow_left (Nat.le_of_not_lt hge) 2)
   have hbig : 2 ^ 192 ≤ 2 ^ 43 * (2 ^ 75) ^ 2 := by norm_num
   omega
 
@@ -351,33 +334,25 @@ private theorem ckaRedQCount_le_of_cw_and_samp {S : Sig} {O : Ops S} {ι κ : Ty
     exact h123.trans hCW
   omega
 
-private theorem smRedQCount_le_of_qfLen {S : Sig} {O : Ops S} {ι κ : Type} {T : OracleSpec ι}
-    {I : Iface S T} {G : OracleSpec κ} {Cd : ReductionDsl.GameCodec S G}
-    {rIn aIn aOut out : Ty S} (hOpEq : O.Op = CryptoGames.SM.SMOp)
-    (sW : I.smp.Samp → ℕ) (qW : I.Tag → ℕ) (hqW : ∀ g, 1115 ≤ qW g)
-    (R : ReductionDsl.CostedReduction O I G Cd rIn aIn aOut out) (W : ℕ)
-    (hQF : qfCompLen (fun o => TightAdviceFig8Macros.smQOp (hOpEq ▸ o))
-          (fun o => TightAdviceFig8Macros.smTOpL (hOpEq ▸ o))
-          (fun o => TightAdviceFig8Macros.smMOpL (hOpEq ▸ o)) sW qW R.init +
-        qfCompLen (fun o => TightAdviceFig8Macros.smQOp (hOpEq ▸ o))
-          (fun o => TightAdviceFig8Macros.smTOpL (hOpEq ▸ o))
-          (fun o => TightAdviceFig8Macros.smMOpL (hOpEq ▸ o)) sW qW R.handle +
-        qfCompLen (fun o => TightAdviceFig8Macros.smQOp (hOpEq ▸ o))
-          (fun o => TightAdviceFig8Macros.smTOpL (hOpEq ▸ o))
-          (fun o => TightAdviceFig8Macros.smMOpL (hOpEq ▸ o)) sW qW R.finish ≤ W) :
-    compQCount (fun o => smOpQ (hOpEq ▸ o)) (fun _ => 0) (fun _ => 1) R.init +
-      compQCount (fun o => smOpQ (hOpEq ▸ o)) (fun _ => 0) (fun _ => 1) R.handle +
-      compQCount (fun o => smOpQ (hOpEq ▸ o)) (fun _ => 0) (fun _ => 1) R.finish ≤ W / 1115 := by
-  have h1 := smQCount_le_qfCompLen hOpEq sW qW hqW R.init
-  have h2 := smQCount_le_qfCompLen hOpEq sW qW hqW R.handle
-  have h3 := smQCount_le_qfCompLen hOpEq sW qW hqW R.finish
-  have hSum : 1115 * (compQCount (fun o => smOpQ (hOpEq ▸ o)) (fun _ => 0) (fun _ => 1) R.init +
-      compQCount (fun o => smOpQ (hOpEq ▸ o)) (fun _ => 0) (fun _ => 1) R.handle +
-      compQCount (fun o => smOpQ (hOpEq ▸ o)) (fun _ => 0) (fun _ => 1) R.finish) ≤ W := by
-    have h123 := Nat.add_le_add (Nat.add_le_add h1 h2) h3
-    rw [← Nat.mul_add, ← Nat.mul_add] at h123
-    exact h123.trans hQF
-  omega
+private theorem fig8RedQCount_dynFig8SingleRed_ite_dummy_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt]
+    [Zero Pt] [SampleableType Pt] {C : Crypto} {Dh : DHFun (BitVec 256) Pt}
+    {encPt : Pt → Bytes} {encT : Pt → PublicKey} {lam : Pt}
+    {ι : Type} {T : OracleSpec ι} (I : Iface (ReductionDsl.atomicSig ℓ Pt) T)
+    {P : Prop} [Decidable P] {K : ℕ}
+    (R : ReductionDsl.CostedReduction (ReductionDsl.atomicFig8Ops ℓ Pt C Dh encPt encT lam)
+      (Computational.Proofs.WordRAM.Session.Fig8Compile.withAtomicSmp I)
+      (CryptoVerification.E2E.RAM.Fig8G Pt ℓ)
+      (ReductionDsl.fig8SmCodec ℓ Pt) .unit .unit .bool .bool)
+    (hR : Computational.Proofs.WordRAM.Session.TightAdviceSitesFig8Core.fig8RedQCount (I := I)
+      (dynFig8SingleRed (I₂ := Computational.Proofs.WordRAM.Session.Fig8Compile.withAtomicSmp I) R) ≤ K) :
+    Computational.Proofs.WordRAM.Session.TightAdviceSitesFig8Core.fig8RedQCount (I := I)
+      (dynFig8SingleRed (I₂ := Computational.Proofs.WordRAM.Session.Fig8Compile.withAtomicSmp I)
+        (if P then R else dummyFig8SmRed ℓ C Dh encPt encT lam
+          (Computational.Proofs.WordRAM.Session.Fig8Compile.withAtomicSmp I))) ≤ K := by
+  split_ifs
+  · exact hR
+  · exact (fig8RedQCount_dynFig8SingleRed_le _).trans
+      (by rw [fig8RedQCount_dummyFig8SmRed_eq]; exact Nat.zero_le _)
 
 end SampHelpers
 
@@ -421,9 +396,9 @@ theorem dynFig8ChallSim_sites_le
   rw [v1SessionRedsHaltedClamped_eq]
   unfold clampSessionCostedReductionFamily
   by_cases hcl : qep ≤ q + 4
-  · rw [ite_true_eq hcl, v1SessionRedsHaltedRaw_fig8]
+  · simp only [hcl, ↓reduceIte]; rw [v1SessionRedsHaltedRaw_fig8]
     exact hCore (qep + 1) (by omega)
-  · rw [ite_false_eq hcl]
+  · simp only [hcl, ↓reduceIte]
     dsimp only [clampSessionCostedReductions, clampFig8CostedReds]
     rw [v1SessionRedsHaltedRaw_fig8]
     exact hCore (q + 4 + 1) (by omega)
@@ -479,9 +454,9 @@ theorem dynFig8PrivRedB_sites_le
   rw [v1SessionRedsHaltedClamped_eq]
   unfold clampSessionCostedReductionFamily
   by_cases hcl : qep ≤ q + 4
-  · rw [ite_true_eq hcl, v1SessionRedsHaltedRaw_fig8]
+  · simp only [hcl, ↓reduceIte]; rw [v1SessionRedsHaltedRaw_fig8]
     exact hReal (qep + 1) (by omega) (by omega)
-  · rw [ite_false_eq hcl]
+  · simp only [hcl, ↓reduceIte]
     dsimp only [clampSessionCostedReductions, clampFig8CostedReds, dummyFig8CostedReds]
     rw [v1SessionRedsHaltedRaw_fig8]
     split_ifs with hci
@@ -524,24 +499,24 @@ theorem dynFig8RedCKAAuth_sites_le
   dsimp only [dynFig8RedCKAAuth]
   rw [v1SessionRedsHaltedClamped_eq]
   unfold clampSessionCostedReductionFamily
-  by_cases hcl : qep ≤ q + 4
-  · rw [ite_true_eq hcl, v1SessionRedsHaltedRaw_fig8]
-    exact (fig8RedQCount_dynFig8SingleRed_le _).trans
+  have hCore : ∀ qepR,
+      Computational.Proofs.WordRAM.Session.TightAdviceSitesFig8Core.fig8RedQCount
+        (I := ckaTargetIface ℓ Pt)
+        (dynFig8SingleRed (I₂ := ckaTargetIface ℓ Pt)
+          (Computational.Proofs.SessionCostedFig8.Bundles.compileCkaAtomic ℓ Pt C Dh encPt encT
+            (idsOf defaultIdKey defaultIdKey) lam ((q + 1) * (maxForwardJumps + 1))
+            (CryptoGames.SM.Construction.redCKAAuthBucketProg (q + 1)
+              ((q + 1) * (maxForwardJumps + 1)) 1 qepR maxForwardJumps tL))) ≤ 3205 :=
+    fun _ => (fig8RedQCount_dynFig8SingleRed_le _).trans
       ((fig8RedQCount_compileCkaAtomic_le _ _ _).trans
         ((ckaRedQCount_le_of_cw rfl rfl _ 320000000
           (redCKAAuthBucketProg_cw_le _ _ _ _ _ _)).trans (by decide)))
-  · rw [ite_false_eq hcl]
+  by_cases hcl : qep ≤ q + 4
+  · simp only [hcl, ↓reduceIte]; rw [v1SessionRedsHaltedRaw_fig8]; exact hCore (qep + 1)
+  · simp only [hcl, ↓reduceIte]
     dsimp only [clampSessionCostedReductions, clampFig8CostedReds, dummyFig8CostedReds]
     rw [v1SessionRedsHaltedRaw_fig8]
-    by_cases hm : tL ∈ admissibleLastLeakGuesses (2 + 1) (q + 4 + 1 + 1)
-    · rw [ite_true_eq hm]
-      exact (fig8RedQCount_dynFig8SingleRed_le _).trans
-        ((fig8RedQCount_compileCkaAtomic_le _ _ _).trans
-          ((ckaRedQCount_le_of_cw rfl rfl _ 320000000
-            (redCKAAuthBucketProg_cw_le _ _ _ _ _ _)).trans (by decide)))
-    · rw [ite_false_eq hm]
-      exact (fig8RedQCount_dynFig8SingleRed_le _).trans
-        (by rw [fig8RedQCount_dummyFig8SmRed_eq]; exact Nat.zero_le _)
+    exact fig8RedQCount_dynFig8SingleRed_ite_dummy_le _ _ (hCore (q + 4 + 1))
 
 theorem dynFig8RedCKAAuth_tight33
     (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
@@ -579,27 +554,22 @@ theorem dynFig8RedPRNGAuth_sites_le
   rw [v1SessionRedsHaltedClamped_eq]
   unfold clampSessionCostedReductionFamily
   by_cases hcl : qep ≤ q + 4
-  · rw [ite_true_eq hcl, v1SessionRedsHaltedRaw_fig8]
+  · simp only [hcl, ↓reduceIte]; rw [v1SessionRedsHaltedRaw_fig8]
     exact (fig8RedQCount_dynFig8SingleRed_le _).trans
       ((fig8RedQCount_compilePrngAtomic_le _ _ _).trans
         ((ckaRedQCount_le_of_cw_and_samp rfl rfl _ 630000000 0
           (redPRNGAuthBucketHybridProg_cw_le _ _ _ _ _ _ _)
           (compSampCount_redPRNGAuthBucketHybridProg_eq_zero _ _ _ _ _ _ _).le).trans (by decide)))
-  · rw [ite_false_eq hcl]
+  · simp only [hcl, ↓reduceIte]
     dsimp only [clampSessionCostedReductions, clampFig8CostedReds, dummyFig8CostedReds]
     rw [v1SessionRedsHaltedRaw_fig8]
-    by_cases hm : tL ∈ admissibleLastLeakGuesses (2 + 1) (q + 4 + 1 + 1) ∧
-        t ∈ Finset.Ico (healEpoch tL) (q + 4 + 1 + 2)
-    · rw [ite_true_eq hm]
-      exact (fig8RedQCount_dynFig8SingleRed_le _).trans
+    exact fig8RedQCount_dynFig8SingleRed_ite_dummy_le _ _
+      ((fig8RedQCount_dynFig8SingleRed_le _).trans
         ((fig8RedQCount_compilePrngAtomic_le _ _ _).trans
           ((ckaRedQCount_le_of_cw_and_samp rfl rfl _ 630000000 0
             (redPRNGAuthBucketHybridProg_cw_le _ _ _ _ _ _ _)
             (compSampCount_redPRNGAuthBucketHybridProg_eq_zero _ _ _ _ _ _ _).le).trans
-            (by decide)))
-    · rw [ite_false_eq hm]
-      exact (fig8RedQCount_dynFig8SingleRed_le _).trans
-        (by rw [fig8RedQCount_dummyFig8SmRed_eq]; exact Nat.zero_le _)
+            (by decide))))
 
 theorem dynFig8RedPRNGAuth_tight33
     (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
@@ -634,37 +604,24 @@ theorem dynFig8RedFSAuth_sites_le
     red1QSites T ≤ 3010 ∧ red1HSites T ≤ 3013 := by
   refine compileDynFig8Red_sites_le hWin (pos_of_ramWordWindow hWin) C K Dh encPt encT decT lam
     (fsaeadHeaderIface ℓ Pt) _ (queryCountsOK_fsSessQueryCode_opCap _ _ _) _ xS ?_
-  dsimp only [dynFig8RedFSAuth, dynFig8RedFSAuthExt]
-  by_cases hqep : qep ≤ q + 4
-  · rw [ite_true_eq hqep]
-    have hEq : fig8RedFSAuthRawExt (Pt := Pt) ℓ C Dh encPt encT lam (qep + 1) q stage la j tL t =
-        compileFsMultiAtomicExt ℓ Pt C Dh encPt encT lam stage la
-          ((q + 1) * (t - healEpoch tL) + j) (qep + 1) (min (2 * q) (q + 2))
-          ((q + 1) * (maxForwardJumps + 1)) _ := rfl
-    rw [hEq]
+  have hCore : ∀ qepR,
+      Computational.Proofs.WordRAM.Session.TightAdviceSitesFig8Core.fig8RedQCount
+        (I := fsaeadHeaderIface ℓ Pt)
+        (elimDynRed (pureOpLiftFig8 ℓ Pt C Dh encPt encT lam)
+          (fig8RedFSAuthRawExt (Pt := Pt) ℓ C Dh encPt encT lam qepR q stage la j tL t)) ≤ 3010 := by
+    intro qepR
+    dsimp only [fig8RedFSAuthRawExt]
     exact (fig8RedQCount_elimDynRed_compileFsMultiAtomicExt_of_srcBounds stage la
-      ((q + 1) * (t - healEpoch tL) + j) (qep + 1) (min (2 * q) (q + 2))
+      ((q + 1) * (t - healEpoch tL) + j) qepR (min (2 * q) (q + 2))
       ((q + 1) * (maxForwardJumps + 1)) 450000 200000 927000 2820000 6050 460 1 _
-      (redFSAuthMultiBucketProg_srcBounds (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 (qep + 1)
+      (redFSAuthMultiBucketProg_srcBounds (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1 qepR
         maxForwardJumps ((q + 1) * (maxForwardJumps + 1)) (decide (j = 0)) la tL
         (decide (CryptoGames.Party.senderOf t == .A)))).trans (by decide)
-  · rw [ite_false_eq hqep]
-    by_cases hcl : tL ∈ admissibleLastLeakGuesses (2 + 1) ((q + 4 + 1) + 1) ∧
-        t ∈ Finset.Ico (healEpoch tL) ((q + 4 + 1) + 2)
-    · rw [ite_true_eq hcl]
-      have hEq : fig8RedFSAuthRawExt (Pt := Pt) ℓ C Dh encPt encT lam (q + 4 + 1) q stage la j tL t =
-          compileFsMultiAtomicExt ℓ Pt C Dh encPt encT lam stage la
-            ((q + 1) * (t - healEpoch tL) + j) (q + 4 + 1) (min (2 * q) (q + 2))
-            ((q + 1) * (maxForwardJumps + 1)) _ := rfl
-      rw [hEq]
-      exact (fig8RedQCount_elimDynRed_compileFsMultiAtomicExt_of_srcBounds stage la
-        ((q + 1) * (t - healEpoch tL) + j) (q + 4 + 1) (min (2 * q) (q + 2))
-        ((q + 1) * (maxForwardJumps + 1)) 450000 200000 927000 2820000 6050 460 1 _
-        (redFSAuthMultiBucketProg_srcBounds (q + 1) ((q + 1) * (maxForwardJumps + 1)) 1
-          (q + 4 + 1) maxForwardJumps ((q + 1) * (maxForwardJumps + 1)) (decide (j = 0)) la tL
-          (decide (CryptoGames.Party.senderOf t == .A)))).trans (by decide)
-    · rw [ite_false_eq hcl, fig8RedQCount_elimDynRed_liftStaticRed_dummyFig8SmRed_eq]
-      exact Nat.zero_le _
+  dsimp only [dynFig8RedFSAuth, dynFig8RedFSAuthExt]
+  split_ifs
+  · exact hCore (qep + 1)
+  · exact hCore (q + 4 + 1)
+  · rw [fig8RedQCount_elimDynRed_liftStaticRed_dummyFig8SmRed_eq]; exact Nat.zero_le _
 
 theorem dynFig8RedFSAuth_tight33
     (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
@@ -706,23 +663,19 @@ theorem dynFig8RedCKAPriv_sites_le
   rw [v1SessionRedsHaltedClamped_eq]
   unfold clampSessionCostedReductionFamily
   by_cases hcl : qep ≤ q + 4
-  · rw [ite_true_eq hcl, v1SessionRedsHaltedRaw_fig8]
+  · simp only [hcl, ↓reduceIte]; rw [v1SessionRedsHaltedRaw_fig8]
     exact (fig8RedQCount_dynFig8SingleRed_le _).trans
       ((fig8RedQCount_compileCkaAtomic_le _ _ _).trans
         ((ckaRedQCount_le_of_cw rfl rfl _ 370000000
           (redCKAPrivProg_cw_le _ _ _ _ _ _ _)).trans (by decide)))
-  · rw [ite_false_eq hcl]
+  · simp only [hcl, ↓reduceIte]
     dsimp only [clampSessionCostedReductions, clampFig8CostedReds, dummyFig8CostedReds]
     rw [v1SessionRedsHaltedRaw_fig8]
-    by_cases hm : i < q + 4 + 1 + 1
-    · rw [ite_true_eq hm]
-      exact (fig8RedQCount_dynFig8SingleRed_le _).trans
+    exact fig8RedQCount_dynFig8SingleRed_ite_dummy_le _ _
+      ((fig8RedQCount_dynFig8SingleRed_le _).trans
         ((fig8RedQCount_compileCkaAtomic_le _ _ _).trans
           ((ckaRedQCount_le_of_cw rfl rfl _ 370000000
-            (redCKAPrivProg_cw_le _ _ _ _ _ _ _)).trans (by decide)))
-    · rw [ite_false_eq hm]
-      exact (fig8RedQCount_dynFig8SingleRed_le _).trans
-        (by rw [fig8RedQCount_dummyFig8SmRed_eq]; exact Nat.zero_le _)
+            (redCKAPrivProg_cw_le _ _ _ _ _ _ _)).trans (by decide))))
 
 theorem dynFig8RedCKAPriv_tight33
     (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
@@ -762,23 +715,19 @@ theorem dynFig8RedCKAPrivU_sites_le
   rw [v1SessionRedsHaltedClamped_eq]
   unfold clampSessionCostedReductionFamily
   by_cases hcl : qep ≤ q + 4
-  · rw [ite_true_eq hcl, v1SessionRedsHaltedRaw_fig8]
+  · simp only [hcl, ↓reduceIte]; rw [v1SessionRedsHaltedRaw_fig8]
     exact (fig8RedQCount_dynFig8SingleRed_le _).trans
       ((fig8RedQCount_compileCkaAtomic_le _ _ _).trans
         ((ckaRedQCount_le_of_cw rfl rfl _ 370000000
           (redCKAPrivUProg_cw_le _ _ _ _ _ _ _)).trans (by decide)))
-  · rw [ite_false_eq hcl]
+  · simp only [hcl, ↓reduceIte]
     dsimp only [clampSessionCostedReductions, clampFig8CostedReds, dummyFig8CostedReds]
     rw [v1SessionRedsHaltedRaw_fig8]
-    by_cases hm : i < q + 4 + 1 + 1
-    · rw [ite_true_eq hm]
-      exact (fig8RedQCount_dynFig8SingleRed_le _).trans
+    exact fig8RedQCount_dynFig8SingleRed_ite_dummy_le _ _
+      ((fig8RedQCount_dynFig8SingleRed_le _).trans
         ((fig8RedQCount_compileCkaAtomic_le _ _ _).trans
           ((ckaRedQCount_le_of_cw rfl rfl _ 370000000
-            (redCKAPrivUProg_cw_le _ _ _ _ _ _ _)).trans (by decide)))
-    · rw [ite_false_eq hm]
-      exact (fig8RedQCount_dynFig8SingleRed_le _).trans
-        (by rw [fig8RedQCount_dummyFig8SmRed_eq]; exact Nat.zero_le _)
+            (redCKAPrivUProg_cw_le _ _ _ _ _ _ _)).trans (by decide))))
 
 theorem dynFig8RedCKAPrivU_tight33
     (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
@@ -817,23 +766,19 @@ theorem dynFig8RedPRNGPriv_sites_le
   rw [v1SessionRedsHaltedClamped_eq]
   unfold clampSessionCostedReductionFamily
   by_cases hcl : qep ≤ q + 4
-  · rw [ite_true_eq hcl, v1SessionRedsHaltedRaw_fig8]
+  · simp only [hcl, ↓reduceIte]; rw [v1SessionRedsHaltedRaw_fig8]
     exact (fig8RedQCount_dynFig8SingleRed_le _).trans
       ((fig8RedQCount_compilePrngAtomic_le _ _ _).trans
         ((ckaRedQCount_le_of_cw rfl rfl _ 350000000
           (redPRNGPrivProg_cw_le _ _ _ _ _ _ _)).trans (by decide)))
-  · rw [ite_false_eq hcl]
+  · simp only [hcl, ↓reduceIte]
     dsimp only [clampSessionCostedReductions, clampFig8CostedReds, dummyFig8CostedReds]
     rw [v1SessionRedsHaltedRaw_fig8]
-    by_cases hm : i < q + 4 + 1 + 1
-    · rw [ite_true_eq hm]
-      exact (fig8RedQCount_dynFig8SingleRed_le _).trans
+    exact fig8RedQCount_dynFig8SingleRed_ite_dummy_le _ _
+      ((fig8RedQCount_dynFig8SingleRed_le _).trans
         ((fig8RedQCount_compilePrngAtomic_le _ _ _).trans
           ((ckaRedQCount_le_of_cw rfl rfl _ 350000000
-            (redPRNGPrivProg_cw_le _ _ _ _ _ _ _)).trans (by decide)))
-    · rw [ite_false_eq hm]
-      exact (fig8RedQCount_dynFig8SingleRed_le _).trans
-        (by rw [fig8RedQCount_dummyFig8SmRed_eq]; exact Nat.zero_le _)
+            (redPRNGPrivProg_cw_le _ _ _ _ _ _ _)).trans (by decide))))
 
 theorem dynFig8RedPRNGPriv_tight33
     (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
@@ -872,25 +817,21 @@ theorem dynFig8RedFSPriv_sites_le
   rw [v1SessionRedsHaltedClamped_eq]
   unfold clampSessionCostedReductionFamily
   by_cases hcl : qep ≤ q + 4
-  · rw [ite_true_eq hcl, v1SessionRedsHaltedRaw_fig8]
+  · simp only [hcl, ↓reduceIte]; rw [v1SessionRedsHaltedRaw_fig8]
     exact (fig8RedQCount_dynFig8SingleRed_le _).trans
       ((fig8RedQCount_compileFsAtomic_le _ _ _).trans
         ((ckaRedQCount_le_of_cw_and_samp rfl rfl _ 610000000 6
           (redFSPrivUniProg_cw_le _ _ _ _ _ _)
           (compSampCount_redFSPrivUniProg_le _ _ _ _ _ _)).trans (by decide)))
-  · rw [ite_false_eq hcl]
+  · simp only [hcl, ↓reduceIte]
     dsimp only [clampSessionCostedReductions, clampFig8CostedReds, dummyFig8CostedReds]
     rw [v1SessionRedsHaltedRaw_fig8]
-    by_cases hm : i < q + 4 + 1 + 1
-    · rw [ite_true_eq hm]
-      exact (fig8RedQCount_dynFig8SingleRed_le _).trans
+    exact fig8RedQCount_dynFig8SingleRed_ite_dummy_le _ _
+      ((fig8RedQCount_dynFig8SingleRed_le _).trans
         ((fig8RedQCount_compileFsAtomic_le _ _ _).trans
           ((ckaRedQCount_le_of_cw_and_samp rfl rfl _ 610000000 6
             (redFSPrivUniProg_cw_le _ _ _ _ _ _)
-            (compSampCount_redFSPrivUniProg_le _ _ _ _ _ _)).trans (by decide)))
-    · rw [ite_false_eq hm]
-      exact (fig8RedQCount_dynFig8SingleRed_le _).trans
-        (by rw [fig8RedQCount_dummyFig8SmRed_eq]; exact Nat.zero_le _)
+            (compSampCount_redFSPrivUniProg_le _ _ _ _ _ _)).trans (by decide))))
 
 theorem dynFig8RedFSPriv_tight33
     (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)
@@ -928,25 +869,21 @@ theorem dynFig8RedFSPrivCoin_sites_le
   rw [v1SessionRedsHaltedClamped_eq]
   unfold clampSessionCostedReductionFamily
   by_cases hcl : qep ≤ q + 4
-  · rw [ite_true_eq hcl, v1SessionRedsHaltedRaw_fig8]
+  · simp only [hcl, ↓reduceIte]; rw [v1SessionRedsHaltedRaw_fig8]
     exact (fig8RedQCount_dynFig8SingleRed_le _).trans
       ((fig8RedQCount_compileFsAtomic_le _ _ _).trans
         ((ckaRedQCount_le_of_cw_and_samp rfl rfl _ 610000000 6
           (redFSPrivUniCoinProg_cw_le _ _ _ _ _ _)
           (compSampCount_redFSPrivUniCoinProg_le _ _ _ _ _ _)).trans (by decide)))
-  · rw [ite_false_eq hcl]
+  · simp only [hcl, ↓reduceIte]
     dsimp only [clampSessionCostedReductions, clampFig8CostedReds, dummyFig8CostedReds]
     rw [v1SessionRedsHaltedRaw_fig8]
-    by_cases hm : i < q + 4 + 1 + 1
-    · rw [ite_true_eq hm]
-      exact (fig8RedQCount_dynFig8SingleRed_le _).trans
+    exact fig8RedQCount_dynFig8SingleRed_ite_dummy_le _ _
+      ((fig8RedQCount_dynFig8SingleRed_le _).trans
         ((fig8RedQCount_compileFsAtomic_le _ _ _).trans
           ((ckaRedQCount_le_of_cw_and_samp rfl rfl _ 610000000 6
             (redFSPrivUniCoinProg_cw_le _ _ _ _ _ _)
-            (compSampCount_redFSPrivUniCoinProg_le _ _ _ _ _ _)).trans (by decide)))
-    · rw [ite_false_eq hm]
-      exact (fig8RedQCount_dynFig8SingleRed_le _).trans
-        (by rw [fig8RedQCount_dummyFig8SmRed_eq]; exact Nat.zero_le _)
+            (compSampCount_redFSPrivUniCoinProg_le _ _ _ _ _ _)).trans (by decide))))
 
 theorem dynFig8RedFSPrivCoin_tight33
     (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6)

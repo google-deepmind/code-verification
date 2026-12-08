@@ -31,18 +31,18 @@ namespace LibsignalBinary.Proofs.ExecveLink
 
 open Arm64
 open Arm64.Process (ElfImage ProcessInputs STACK_BASE_MIN initFsState)
-open Carbon (
+open AtomSep (
   SepProp Entails VaGranularity fullStateWorldAt memPool bupd_bind bupd_frame_r bupd_mono
   sepConj_mono sepConj_mono_left sepExists_elim pure_sepConj_elim_left ptsTo ptsToU64 ptsTo_append
   regsOwn tpidrOwn brkOwn physMem fdCredit vaSlotsAt sigActionsOwn sigAltStackOwn
   sigMaskOwn sigPendingOwn
   stdinStream fdOwn stdioOutFdEntry stdoutStream stderrStream fsEntries StackBelow
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   LinkPlacement ObjDataAtom TargetRef RODataAtomLoaded relocSiteAt dataAtomRealizesSlice
   dataAtomRealizesBytes
 )
-open Carbon.Process (
+open AtomSep.Process (
   ExecveStackLayout execveStackBaseNat initMachineRegs loadState_world_init_with_sigs_at
 )
 open VerifiedLibraries.MuslRust (

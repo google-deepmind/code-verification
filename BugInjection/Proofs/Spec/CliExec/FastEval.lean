@@ -123,14 +123,14 @@ private theorem bv2_eq_3_of_ne {s : BitVec 2}
   omega
 
 theorem fastExecSimdThreeSame_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {q u : Bool} {size : BitVec 2} {rm opcode rn rd : BitVec 5}
+    {q u : Bool} {size : BitVec 2} {rm opcode rn rd : BitVec 5}
     (heval : fastExecSimdThreeSame q u size rm opcode rn rd fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.simdThreeSame q u size rm opcode rn rd) s) := by
+    fs'.Agrees (execInstPure (.simdThreeSame q u size rm opcode rn rd) s) := by
   unfold fastExecSimdThreeSame at heval
   simp only [fastZipSimdLanes_eq, fastRangeLoop_eq_forIn, fastEvalSimdThreeSameExt_eq] at heval
   rw [FastState.readVReg128_eq h rn, FastState.readVReg128_eq h rm,
       FastState.readVReg128_eq h rd] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   by_cases h1 : (opcode == 0b00011#5) = true
   · simp only [h1, ↓reduceIte] at heval ⊢
     cases u with
@@ -252,13 +252,13 @@ def fastExecSimdTwoRegMisc (q u : Bool) (size : BitVec 2) (opcode rn rd : BitVec
       (evalSimdTwoRegMiscExtSatFlags q u size opcode vd vn)
 
 theorem fastExecSimdTwoRegMisc_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {q u : Bool} {size : BitVec 2} {opcode rn rd : BitVec 5}
+    {q u : Bool} {size : BitVec 2} {opcode rn rd : BitVec 5}
     (heval : fastExecSimdTwoRegMisc q u size opcode rn rd fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.simdTwoRegMisc q u size opcode rn rd) s) := by
+    fs'.Agrees (execInstPure (.simdTwoRegMisc q u size opcode rn rd) s) := by
   unfold fastExecSimdTwoRegMisc at heval
   simp only [fastMapSimdLanes_eq, fastRangeLoop_eq_forIn, fastEvalSimdTwoRegMiscExt_eq] at heval
   rw [FastState.readVReg128_eq h rn, FastState.readVReg128_eq h rd] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   by_cases h1 : ((!u && opcode == 0b00000#5) && size != 0b11#2) = true
   · simp only [h1, ↓reduceIte, Option.some.injEq] at heval ⊢; subst heval
     exact FastState.advancePC_agrees (FastState.writeVReg128_agrees h rd _)
@@ -341,13 +341,13 @@ def fastExecSimdAcrossLanes (q u : Bool) (size : BitVec 2) (opcode rn rd : BitVe
     none
 
 theorem fastExecSimdAcrossLanes_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {q u : Bool} {size : BitVec 2} {opcode rn rd : BitVec 5}
+    {q u : Bool} {size : BitVec 2} {opcode rn rd : BitVec 5}
     (heval : fastExecSimdAcrossLanes q u size opcode rn rd fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.simdAcrossLanes q u size opcode rn rd) s) := by
+    fs'.Agrees (execInstPure (.simdAcrossLanes q u size opcode rn rd) s) := by
   unfold fastExecSimdAcrossLanes at heval
   simp only [fastRangeLoop_eq_forIn, pure_yield_ite] at heval
   rw [FastState.readVReg128_eq h rn] at heval
-  simp only [execInstWithSvc]
+  simp only [execInstPure]
   by_cases h1 : (((u && opcode == 0b01010#5) && !(size == 0b10#2 && !q)) &&
       size != 0b11#2) = true
   · simp only [h1, ↓reduceIte, Option.some.injEq] at heval ⊢; subst heval
@@ -374,12 +374,12 @@ def fastExecSimdPmull (q is64 : Bool) (rm rn rd : BitVec 5) (fs : FastState) : O
     (evalPmull q is64 (fs.readVReg128 rn) (fs.readVReg128 rm))).advancePC
 
 theorem fastExecSimdPmull_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {q is64 : Bool} {rm rn rd : BitVec 5}
+    {q is64 : Bool} {rm rn rd : BitVec 5}
     (heval : fastExecSimdPmull q is64 rm rn rd fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.simdPmull q is64 rm rn rd) s) := by
+    fs'.Agrees (execInstPure (.simdPmull q is64 rm rn rd) s) := by
   simp only [fastExecSimdPmull, Option.some.injEq] at heval
   subst heval
-  simp only [execInstWithSvc, FastState.readVReg128_eq h rn, FastState.readVReg128_eq h rm]
+  simp only [execInstPure, FastState.readVReg128_eq h rn, FastState.readVReg128_eq h rm]
   exact FastState.advancePC_agrees (FastState.writeVReg128_agrees h rd _)
 
 def fastExecAddSubCarry (w : Width) (op : AddSubOp) (rd rn rm : Reg) (fs : FastState) :
@@ -390,12 +390,12 @@ def fastExecAddSubCarry (w : Width) (op : AddSubOp) (rd rn rm : Reg) (fs : FastS
   some (applyOptPState (fs.writeReg w rd res) optPs).advancePC
 
 theorem fastExecAddSubCarry_sound {fs fs' : FastState} {s : State} (h : fs.Agrees s)
-    (svc : State → State) {w : Width} {op : AddSubOp} {rd rn rm : Reg}
+    {w : Width} {op : AddSubOp} {rd rn rm : Reg}
     (heval : fastExecAddSubCarry w op rd rn rm fs = some fs') :
-    fs'.Agrees (execInstWithSvc svc (.addSubCarry w op rd rn rm) s) := by
+    fs'.Agrees (execInstPure (.addSubCarry w op rd rn rm) s) := by
   simp only [fastExecAddSubCarry, Option.some.injEq] at heval
   subst heval
-  simp only [execInstWithSvc, execAddSubCarry, FastState.readReg_eq h, h.pstate]
+  simp only [execInstPure, execAddSubCarry, FastState.readReg_eq h, h.pstate]
   exact FastState.advancePC_agrees (applyOptPState_agrees (FastState.writeReg_agrees h w rd _) _)
 
 /-- Evaluates a single AArch64 instruction on `FastState` without closure allocation. -/
@@ -474,86 +474,91 @@ def fastEvalInst (inst : Arm64.Instr) (fs : FastState) : Option FastState :=
   | _ =>
     fastEvalScalar inst fs
 
+private theorem pureInstStep {prog : Arm64.Program} {inst : Arm64.Instr} {fs' : FastState} {s : Arm64.State}
+    (hnot : inst ≠ .system false 0#16) (hag : fs'.Agrees (execInstPure inst s)) :
+    ∃ s' : Arm64.State, InstStepDet prog inst s s' ∧ fs'.Agrees s' :=
+  ⟨execInstPure inst s, InstStepDet.of_pure hnot, hag⟩
+
 theorem fastEvalInst_sound {prog : Arm64.Program}
     (hsvc : prog.svc = Arm64.Syscall.standard)
     {inst : Arm64.Instr} {fs fs' : FastState} {s : Arm64.State}
     (hag : fs.Agrees s)
     (heval : fastEvalInst inst fs = some fs') :
-    fs'.Agrees (prog.evalInst inst s) := by
+    ∃ s' : Arm64.State, InstStepDet prog inst s s' ∧ fs'.Agrees s' := by
   cases inst with
   | addSubCarry w op rd rn rm =>
-    exact fastExecAddSubCarry_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecAddSubCarry_sound hag heval)
   | cas sz acq rel rs rn rt =>
-    exact fastExecCas_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecCas_sound hag heval)
   | atomicRmw op sz acq rel rs rn rt =>
-    exact fastExecAtomicRmw_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecAtomicRmw_sound hag heval)
   | ldapr sz rn rt =>
-    exact fastExecLdapr_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecLdapr_sound hag heval)
   | ldrLit w signed rt offset =>
-    exact fastExecLdrLit_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecLdrLit_sound hag heval)
   | ldrSimdLit sz vt offset =>
-    exact fastExecLdrSimdLit_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecLdrSimdLit_sound hag heval)
   | hint _ =>
     injection heval with heval; subst heval
-    simpa only [CpuProgram.evalInst, execInstWithSvc] using FastState.advancePC_agrees hag
+    exact pureInstStep (by nofun) (by simpa only [execInstPure] using FastState.advancePC_agrees hag)
   | prfm _ _ =>
     injection heval with heval; subst heval
-    simpa only [CpuProgram.evalInst, execInstWithSvc] using FastState.advancePC_agrees hag
+    exact pureInstStep (by nofun) (by simpa only [execInstPure] using FastState.advancePC_agrees hag)
   | prfmLit _ _ =>
     injection heval with heval; subst heval
-    simpa only [CpuProgram.evalInst, execInstWithSvc] using FastState.advancePC_agrees hag
+    exact pureInstStep (by nofun) (by simpa only [execInstPure] using FastState.advancePC_agrees hag)
   | aes op vd vn =>
-    exact fastExecAes_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecAes_sound hag heval)
   | cryptoSha2Reg opcode rn rd =>
-    exact fastExecCryptoSha2Reg_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecCryptoSha2Reg_sound hag heval)
   | cryptoSha3Reg opcode rm rn rd =>
-    exact fastExecCryptoSha3Reg_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecCryptoSha3Reg_sound hag heval)
   | cryptoSha512Reg2 rn rd =>
-    exact fastExecCryptoSha512Reg2_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecCryptoSha512Reg2_sound hag heval)
   | cryptoSha512Reg3 opcode rm rn rd =>
-    exact fastExecCryptoSha512Reg3_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecCryptoSha512Reg3_sound hag heval)
   | cryptoSha3FourReg isBcax rm ra rn rd =>
-    exact fastExecCryptoSha3FourReg_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecCryptoSha3FourReg_sound hag heval)
   | cryptoXar rm imm6 rn rd =>
-    exact fastExecCryptoXar_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecCryptoXar_sound hag heval)
   | fmovGprVec sf ftype rmode opcode rn rd =>
-    exact fastExecFmovGprVec_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecFmovGprVec_sound hag heval)
   | fpCompare ftype rm op rn opcode2 =>
-    exact fastExecFpCompare_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecFpCompare_sound hag heval)
   | simdImmShift q op immh immb opc rn rd =>
-    exact fastExecSimdImmShift_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecSimdImmShift_sound hag heval)
   | simdInsDup q op imm5 imm4 rn rd =>
-    exact fastExecSimdInsDup_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecSimdInsDup_sound hag heval)
   | simdThreeSame q u size rm opcode rn rd =>
-    exact fastExecSimdThreeSame_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecSimdThreeSame_sound hag heval)
   | simdTwoRegMisc q u size opcode rn rd =>
-    exact fastExecSimdTwoRegMisc_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecSimdTwoRegMisc_sound hag heval)
   | simdAcrossLanes q u size opcode rn rd =>
-    exact fastExecSimdAcrossLanes_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecSimdAcrossLanes_sound hag heval)
   | simdPmull q is64 rm rn rd =>
-    exact fastExecSimdPmull_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecSimdPmull_sound hag heval)
   | simdExt q rm imm4 rn rd =>
-    exact fastExecSimdExt_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecSimdExt_sound hag heval)
   | simdTbl q rm len isTbx rn rd =>
-    exact fastExecSimdTbl_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecSimdTbl_sound hag heval)
   | simdPermute q size rm opcode rn rd =>
-    exact fastExecSimdPermute_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecSimdPermute_sound hag heval)
   | simdThreeDiff q u size rm opcode rn rd =>
-    exact fastExecSimdThreeDiff_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecSimdThreeDiff_sound hag heval)
   | simdAddpScalar rn rd =>
-    exact fastExecSimdAddpScalar_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecSimdAddpScalar_sound hag heval)
   | simdDupScalar imm5 rn rd =>
-    exact fastExecSimdDupScalar_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecSimdDupScalar_sound hag heval)
   | simdShlScalar shift rn rd =>
-    exact fastExecSimdShlScalar_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecSimdShlScalar_sound hag heval)
   | simdLdSt1Single isLoad q postIdx rm opcode sBit size rn vt =>
-    exact fastExecSimdLdSt1Single_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecSimdLdSt1Single_sound hag heval)
   | simdLdSt1Multi isLoad q size nregs rn postIdx rm vt =>
-    exact fastExecSimdLdSt1Multi_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecSimdLdSt1Multi_sound hag heval)
   | simdLdStMulti isLoad q size selem rn postIdx rm vt =>
-    exact fastExecSimdLdStMulti_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecSimdLdStMulti_sound hag heval)
   | simdLd1r q size rn postIdx rm vt =>
-    exact fastExecSimdLd1r_sound hag (evalSvc prog.svc) heval
+    exact pureInstStep (by nofun) (fastExecSimdLd1r_sound hag heval)
   | _ =>
     exact fastEvalScalar_sound hsvc hag heval
 

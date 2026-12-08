@@ -64,8 +64,7 @@ open CryptoProofLib.Refinement (ExternInterpretation)
 open DY.Libsignal.Composed.Refinement (opkRemovedIdx)
 open DY.Libsignal.HwEvents (MachineEvent StateAndMessage)
 
-theorem rpkRel_invisible_nil :
-    ∀ (δ : List Move) (tr : ExecTrace), MovesFrom InvisibleNoEffect tr δ →
+theorem rpkRel_invisible_nil : ∀ (δ : List Move) (tr : ExecTrace), MovesFrom InvisibleNoEffect tr δ →
       (runMoves δ tr).2 = [] ∧ visActorsFrom δ tr = []
   | [], _, _ => ⟨rfl, rfl⟩
   | m :: δ, tr, ⟨⟨hv, _⟩, hδ⟩ => by
@@ -111,8 +110,7 @@ theorem rpk_deltaFaithful_of_roleFaithful {interpretation : ExternInterpretation
 
 theorem rpk_peer_eq_of_peerFaithful {r : ProtocolSetup} {ms₀ pre post : List Move}
     {a : Participant} {kh : PQXDH.BobKeyHandles} {regA : Nat}
-    {mh : PQXDH.PreKeyMsgHandles} {pqIdx : Nat} {spqrMsgIdx : UInt32} {shown : Nat}
-    (hpeer : PeerFaithful r
+    {mh : PQXDH.PreKeyMsgHandles} {pqIdx : Nat} {spqrMsgIdx : UInt32} {shown : Nat} (hpeer : PeerFaithful r
       (ms₀ ++ (pre ++ Move.bobStart r.bob a kh regA mh pqIdx spqrMsgIdx shown :: post))) :
     a = r.alice := by
   have h := hpeer _ (List.mem_append_right ms₀ (List.mem_append_right pre (List.mem_cons_self ..)))
@@ -139,20 +137,17 @@ theorem rpkRel_decVis_absurd {interpretation : ExternInterpretation} {r : Protoc
       obtain ⟨t, _, hb⟩ := hme.2
       change b = TripleRatchet.Refinement.wireWhisperTag :: gamma interpretation S g t at hb
       rw [hb] at hparse
-      simp [parsePreKeyWire, TripleRatchet.Refinement.wireWhisperTag,
-        PQXDH.Refinement.wirePrekeyTag] at hparse
+      simp [parsePreKeyWire, TripleRatchet.Refinement.wireWhisperTag, PQXDH.Refinement.wirePrekeyTag] at hparse
 
 theorem rpk_noDecrypt_of_pathFaithful {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {who : List Participant} {sent accepted : List HwBytes}
-    {acc : List MachineEvent} {b d pt : HwBytes} {pf : PreKeyFields}
-    (hparse : parsePreKeyWire b = some pf)
+    {acc : List MachineEvent} {b d pt : HwBytes} {pf : PreKeyFields} (hparse : parsePreKeyWire b = some pf)
     (hfresh : ∀ q, parsePreKeyWire b = some q → q.baseKey.take 33 ∉ accepted)
     {g : Ghost} {ms₀ pre post : List Move} {m : Move}
     (hB : XplBlock interpretation r S who g ms₀ (pre ++ m :: post) acc [.recv b, .rng d, .accept pt])
     (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
     (hpost : MovesFrom InvisibleNoEffect (m.next (runMoves pre (runTraceMoves r ms₀)).1) post)
-    (hpath : PathFaithful interpretation r S g (ms₀ ++ (pre ++ m :: post))
-      (acc ++ [.recv b, .rng d, .accept pt]))
+    (hpath : PathFaithful interpretation r S g (ms₀ ++ (pre ++ m :: post)) (acc ++ [.recv b, .rng d, .accept pt]))
     (hbook : CBook interpretation r S g ms₀ sent accepted acc) :
     ¬ DecryptBy r.bob m := by
   intro hdec
@@ -162,13 +157,11 @@ theorem rpk_noDecrypt_of_pathFaithful {interpretation : ExternInterpretation}
     rw [← List.append_assoc]; exact List.take_left' (by simp)
   obtain ⟨hpreV, _⟩ := rpkRel_invisible_nil pre (runTraceMoves r ms₀) hpre
   obtain ⟨hpostV, _⟩ := rpkRel_invisible_nil post (m.next (runMoves pre (runTraceMoves r ms₀)).1) hpost
-  have htr_pre : runTraceMoves r (ms₀ ++ pre) = (runMoves pre (runTraceMoves r ms₀)).1 :=
-    TR.runTrace_append r ms₀ pre
+  have htr_pre : runTraceMoves r (ms₀ ++ pre) = (runMoves pre (runTraceMoves r ms₀)).1 := TR.runTrace_append r ms₀ pre
   have hvis : List.Forall₂ (EventMatchesEntry interpretation r S g)
       [.recv b, .rng d, .accept pt] (m.vis (runTraceMoves r (ms₀ ++ pre))) := by
     have hm := hB.matched
-    rw [b5_runMoves_append_snd, hpreV, List.nil_append, runMoves_cons_snd, hpostV,
-      List.append_nil, ← htr_pre] at hm
+    rw [b5_runMoves_append_snd, hpreV, List.nil_append, runMoves_cons_snd, hpostV, List.append_nil, ← htr_pre] at hm
     exact hm
   obtain ⟨v, hv, hvk, _⟩ := xpl_head_entry hvis (e := .recv b) rfl
   have hcc : callCount (runVis r ((ms₀ ++ (pre ++ m :: post)).take (ms₀.length + pre.length))) =
@@ -187,8 +180,7 @@ theorem rpk_noDecrypt_of_pathFaithful {interpretation : ExternInterpretation}
     rw [htake, XplQuiet.quiet_bobDoneBaseKeys (b2_quietPre hpre)]; exact hbook.2.2.2
   have hnot_true : m.prekeyPath? ≠ some true := by
     intro hpath_m
-    obtain ⟨ek, hek, heq⟩ := (hpath (ms₀.length + pre.length) m true b pf
-      hi hpath_m hcall hparse).1 rfl
+    obtain ⟨ek, hek, heq⟩ := (hpath (ms₀.length + pre.length) m true b pf hi hpath_m hcall hparse).1 rfl
     exact hfresh pf hparse (heq ▸ hbook_done ek hek)
   cases m with
   | decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped =>
@@ -205,12 +197,10 @@ theorem rpk_roleSnapshots_accept {interpretation : ExternInterpretation} {r : Pr
     (hwf : ProtocolSetupWF r) {S : OpaqueSymbolSemantics} {who : List Participant} {g : Ghost} {ms₀ δ : List Move}
     {acc : List MachineEvent} {b d pt : HwBytes}
     (hB : XplBlock interpretation r S who g ms₀ δ acc [.recv b, .rng d, .accept pt])
-    (hdf : DeltaFaithful r.bob (runTraceMoves r ms₀) δ)
-    (hrole₀ : RoleSnapshots r (runTraceMoves r ms₀)) :
+    (hdf : DeltaFaithful r.bob (runTraceMoves r ms₀) δ) (hrole₀ : RoleSnapshots r (runTraceMoves r ms₀)) :
     RoleSnapshots r (runTraceMoves r (ms₀ ++ δ)) := by
   rw [TR.runTrace_append]
-  exact roleSnapshots_of_oneMove
-    (fun _ _ ⟨hact, hkind, _⟩ => roleSnapshots_of_rpkMove hwf.1 hact hkind)
+  exact roleSnapshots_of_oneMove (fun _ _ ⟨hact, hkind, _⟩ => roleSnapshots_of_rpkMove hwf.1 hact hkind)
     (xplInv_rpk hB hdf (rpkA2_blockShape b d pt)) hrole₀
 
 theorem rpkRel_attackerKnows_of_at? {tr : ExecTrace} {i : Nat} {b : DY.Bytes}
@@ -230,8 +220,7 @@ theorem rpk_rep_of_readFaithful {interpretation : ExternInterpretation} {r : Pro
     (hB : XplBlock interpretation r S who g ms₀
       (pre ++ Move.bobStart r.bob r.alice kh regA mh pqIdx spqrMsgIdx shown :: post) acc
       [.recv b, .rng d, .accept pt])
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
-    (hpost : MovesFrom InvisibleNoEffect
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre) (hpost : MovesFrom InvisibleNoEffect
       ((Move.bobStart r.bob r.alice kh regA mh pqIdx spqrMsgIdx shown).next
         (runMoves pre (runTraceMoves r ms₀)).1) post)
     (w : BobStartOk (runTraceMoves r (ms₀ ++ pre)) r.bob r.alice kh regA mh pqIdx spqrMsgIdx)
@@ -242,13 +231,11 @@ theorem rpk_rep_of_readFaithful {interpretation : ExternInterpretation} {r : Pro
   let m := Move.bobStart r.bob r.alice kh regA mh pqIdx spqrMsgIdx shown
   obtain ⟨hpreV, _⟩ := rpkRel_invisible_nil pre (runTraceMoves r ms₀) hpre
   obtain ⟨hpostV, _⟩ := rpkRel_invisible_nil post (m.next (runMoves pre (runTraceMoves r ms₀)).1) hpost
-  have htr_pre : runTraceMoves r (ms₀ ++ pre) = (runMoves pre (runTraceMoves r ms₀)).1 :=
-    TR.runTrace_append r ms₀ pre
+  have htr_pre : runTraceMoves r (ms₀ ++ pre) = (runMoves pre (runTraceMoves r ms₀)).1 := TR.runTrace_append r ms₀ pre
   have hm_vis : List.Forall₂ (EventMatchesEntry interpretation r S g)
       [.recv b, .rng d, .accept pt] (m.vis (runTraceMoves r (ms₀ ++ pre))) := by
     have hm := hB.matched
-    rw [b5_runMoves_append_snd, hpreV, List.nil_append, runMoves_cons_snd, hpostV,
-      List.append_nil, ← htr_pre] at hm
+    rw [b5_runMoves_append_snd, hpreV, List.nil_append, runMoves_cons_snd, hpostV, List.append_nil, ← htr_pre] at hm
     exact hm
   obtain ⟨v₀, vrng, hhead_match, _, hvis_eq⟩ := List.forall₂_cons_left_iff.mp hm_vis
   have hshown : 0 < shown := by
@@ -275,8 +262,7 @@ theorem rpk_rep_of_readFaithful {interpretation : ExternInterpretation} {r : Pro
       rpkRel_getMessageSentAt_of_at? w.hek, rpkRel_getMessageSentAt_of_at? w.hct,
       rpkRel_getMessageSentAt_of_at? w.hmsg, List.cons_append] at hv
     exact (List.cons.inj hv).1.symm
-  have hrunVis : runVis r (ms₀ ++ (pre ++ m :: post)) =
-      runVis r ms₀ ++ m.vis (runTraceMoves r (ms₀ ++ pre)) := by
+  have hrunVis : runVis r (ms₀ ++ (pre ++ m :: post)) = runVis r ms₀ ++ m.vis (runTraceMoves r (ms₀ ++ pre)) := by
     rw [TR.runVis_append, b5_runMoves_append_snd, hpreV, List.nil_append, runMoves_cons_snd,
       hpostV, List.append_nil, ← htr_pre]
   have hzip_mem : (MachineEvent.recv b, v₀) ∈
@@ -294,17 +280,14 @@ theorem rpk_not_kyberMismatchOn_of_clean {interpretation : ExternInterpretation}
     {g : Ghost} {ms₀ pre post : List Move} {acc : List MachineEvent}
     {b d pt : HwBytes} {kh : PQXDH.BobKeyHandles} {regA : Nat}
     {mh : PQXDH.PreKeyMsgHandles} {pqIdx : Nat} {spqrMsgIdx : UInt32} {shown : Nat}
-    {pf : PreKeyFields}
-    (hB : XplBlock interpretation r S who g ms₀
+    {pf : PreKeyFields} (hB : XplBlock interpretation r S who g ms₀
       (pre ++ Move.bobStart r.bob r.alice kh regA mh pqIdx spqrMsgIdx shown :: post) acc
       [.recv b, .rng d, .accept pt])
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
-    (hpost : MovesFrom InvisibleNoEffect
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre) (hpost : MovesFrom InvisibleNoEffect
       ((Move.bobStart r.bob r.alice kh regA mh pqIdx spqrMsgIdx shown).next
         (runMoves pre (runTraceMoves r ms₀)).1) post)
     (w : BobStartOk (runTraceMoves r (ms₀ ++ pre)) r.bob r.alice kh regA mh pqIdx spqrMsgIdx)
-    (hparse : parsePreKeyWire b = some pf)
-    (hnrc : ¬ ReadCollision interpretation r S g
+    (hparse : parsePreKeyWire b = some pf) (hnrc : ¬ ReadCollision interpretation r S g
       (ms₀ ++ (pre ++ Move.bobStart r.bob r.alice kh regA mh pqIdx spqrMsgIdx shown :: post))
       (acc ++ [.recv b, .rng d, .accept pt])) :
     ¬ KyberMismatchOn interpretation r S g pf ⟨w.ek, w.ct, w.raw⟩ := by
@@ -312,13 +295,11 @@ theorem rpk_not_kyberMismatchOn_of_clean {interpretation : ExternInterpretation}
   let m := Move.bobStart r.bob r.alice kh regA mh pqIdx spqrMsgIdx shown
   obtain ⟨hpreV, _⟩ := rpkRel_invisible_nil pre (runTraceMoves r ms₀) hpre
   obtain ⟨hpostV, _⟩ := rpkRel_invisible_nil post (m.next (runMoves pre (runTraceMoves r ms₀)).1) hpost
-  have htr_pre : runTraceMoves r (ms₀ ++ pre) = (runMoves pre (runTraceMoves r ms₀)).1 :=
-    TR.runTrace_append r ms₀ pre
+  have htr_pre : runTraceMoves r (ms₀ ++ pre) = (runMoves pre (runTraceMoves r ms₀)).1 := TR.runTrace_append r ms₀ pre
   have hm_vis : List.Forall₂ (EventMatchesEntry interpretation r S g)
       [.recv b, .rng d, .accept pt] (m.vis (runTraceMoves r (ms₀ ++ pre))) := by
     have hm := hB.matched
-    rw [b5_runMoves_append_snd, hpreV, List.nil_append, runMoves_cons_snd, hpostV,
-      List.append_nil, ← htr_pre] at hm
+    rw [b5_runMoves_append_snd, hpreV, List.nil_append, runMoves_cons_snd, hpostV, List.append_nil, ← htr_pre] at hm
     exact hm
   obtain ⟨v₀, vrng, hhead_match, _, hvis_eq⟩ := List.forall₂_cons_left_iff.mp hm_vis
   have hshown : 0 < shown := by
@@ -339,16 +320,14 @@ theorem rpk_not_kyberMismatchOn_of_clean {interpretation : ExternInterpretation}
     rw [← List.append_assoc]; exact List.take_left' (by simp)
   have hm_at : (ms₀ ++ (pre ++ m :: post))[ms₀.length + pre.length]? = some m := by
     rw [← List.append_assoc, List.getElem?_append_right (by simp)]; simp
-  have hpre_f2 : List.Forall₂ (EventMatchesEntry interpretation r S g) acc
-      (runVis r (ms₀ ++ pre)) := by
+  have hpre_f2 : List.Forall₂ (EventMatchesEntry interpretation r S g) acc (runVis r (ms₀ ++ pre)) := by
     rw [TR.runVis_append, hpreV, List.append_nil]
     exact hB.pre.2.2.2.2.2
   apply hnrc
   refine ⟨ms₀.length + pre.length, acc, .recv b, [.rng d, .accept pt], m, rfl, hm_at, ?_, ⟨pt, rfl⟩, ?_⟩
   · rw [htk]; exact hpre_f2
   · rw [htk]
-    exact ⟨hshown, b, pf, w.ek, w.ct, w.raw, rfl, hparse,
-      rpkRel_getMessageSentAt_of_at? w.hek,
+    exact ⟨hshown, b, pf, w.ek, w.ct, w.raw, rfl, hparse, rpkRel_getMessageSentAt_of_at? w.hek,
       rpkRel_getMessageSentAt_of_at? w.hct,
       rpkRel_getMessageSentAt_of_at? w.hmsg, hkm⟩
 
@@ -375,8 +354,7 @@ theorem rpkRel_sanitize_clean {interpretation : ExternInterpretation} {r : Proto
       subst hi
       simp only [ms_s, Sanitize.sanitizeMoves_take, Sanitize.runVis_sanitizeMoves,
         Sanitize.runTrace_sanitizeMoves] at hcall ⊢
-      exact hc.matched.2.2.2.1 i m promote b' p hmi
-        (rpkRel_clearStuckWrap_prekeyPath?_imp hpath) hcall hparse
+      exact hc.matched.2.2.2.1 i m promote b' p hmi (rpkRel_clearStuckWrap_prekeyPath?_imp hpath) hcall hparse
   exact ⟨⟨⟨hc.matched.1, Sanitize.modelRun_sanitizeMoves hc.matched.2.1,
     Sanitize.roleFaithful_sanitizeMoves hc.matched.2.2.1, hpath_s,
     Sanitize.readFaithful_sanitizeMoves hc.matched.2.2.2.2.1,
@@ -386,29 +364,24 @@ theorem rpkRel_sanitize_clean {interpretation : ExternInterpretation} {r : Proto
 
 theorem rpkRel_sanitize_path_fail {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool} {g : Ghost} {ms : List Move}
-    {acc : List MachineEvent} (b : HwBytes) (ds : List HwBytes)
-    (hc : Clean interpretation r S who ok g ms acc) :
+    {acc : List MachineEvent} (b : HwBytes) (ds : List HwBytes) (hc : Clean interpretation r S who ok g ms acc) :
     PathFaithful interpretation r S g (Sanitize.sanitizeMoves (setupTrace r) ms)
       (acc ++ (.recv b :: ds.map MachineEvent.rng)) := by
   have hc_s := rpkRel_sanitize_clean hc
   intro i m' promote b' p hi hpath hcall hparse
   have hk := Sanitize.callCount_take_lt_of_sanitizeMoves_prekeyPath? hc.matched hi hpath
-  have hcs_app : callStarts (acc ++ (.recv b :: ds.map MachineEvent.rng)) =
-      callStarts acc ++ [.recv b] := by
+  have hcs_app : callStarts (acc ++ (.recv b :: ds.map MachineEvent.rng)) = callStarts acc ++ [.recv b] := by
     unfold callStarts; rw [List.filter_append]
-    exact congrArg (callStarts acc ++ ·)
-      (show MachineEvent.recv b :: callStarts (ds.map MachineEvent.rng) = [.recv b]
+    exact congrArg (callStarts acc ++ ·) (show MachineEvent.recv b :: callStarts (ds.map MachineEvent.rng) = [.recv b]
         by rw [rpk_callStarts_map_rng])
   rw [hcs_app, List.getElem?_append_left hk] at hcall
   exact hc_s.matched.2.2.2.1 i m' promote b' p hi hpath hcall hparse
 
 theorem rpk_clean_reject {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool} {g : Ghost} {ms : List Move}
-    {acc : List MachineEvent} (b : HwBytes) (ds : List HwBytes)
-    (hc : Clean interpretation r S who ok g ms acc)
+    {acc : List MachineEvent} (b : HwBytes) (ds : List HwBytes) (hc : Clean interpretation r S who ok g ms acc)
     (hok : ok (callStarts acc).length = false) :
-    Clean interpretation r S who ok g
-      (Sanitize.sanitizeMoves (setupTrace r) ms ++ [.reject (ds.map List.length)])
+    Clean interpretation r S who ok g (Sanitize.sanitizeMoves (setupTrace r) ms ++ [.reject (ds.map List.length)])
       (acc ++ (.recv b :: ds.map MachineEvent.rng)) :=
   clean_snoc_reject b ds (rpkRel_sanitize_clean hc) (rpkRel_sanitize_path_fail b ds hc) hok
 
@@ -418,8 +391,7 @@ theorem rpk_accept_cOpk {interpretation : ExternInterpretation} {r : ProtocolSet
     {acc : List MachineEvent}
     {b : HwBytes} {sm : StateAndMessage} {pf : PreKeyFields} {d ct_wire pt : HwBytes}
     (hA : RpkAcceptHypsPure interpretation r S who ok records sent accepted opkUsed acc b sm pf d ct_wire pt) :
-    COpkRelC interpretation r S who ok
-      (opkUsed || (sm.message[opkRemovedIdx]?).any (· != 0#8))
+    COpkRelC interpretation r S who ok (opkUsed || (sm.message[opkRemovedIdx]?).any (· != 0#8))
       (acc ++ [.recv b, .rng d, .accept pt]) := by
   cases hu : (opkUsed || (sm.message[opkRemovedIdx]?).any (· != 0#8)) with
   | true => intro _ h; exact Bool.noConfusion h

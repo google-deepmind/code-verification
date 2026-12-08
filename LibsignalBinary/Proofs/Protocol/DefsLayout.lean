@@ -35,7 +35,7 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.DefsLayout
 
 open Arm64
-open Carbon (SepProp Dfrac emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit)
+open AtomSep (SepProp Dfrac emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ)
 open CryptoGames.HMAC (keyToBytes32)
 open CryptoGames.LibsignalSession (

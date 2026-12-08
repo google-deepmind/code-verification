@@ -33,12 +33,12 @@ namespace LibsignalBinary.Proofs.Spqr.KdfConcat3
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails
   ptsTo ptsToU64 ptsToUninit ptsTo_append ptsToUninit_zero ptsToUninit_add
   Reaches bupd_intro
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (
@@ -93,17 +93,7 @@ attribute [local simp]
     ptsTo p0 dq0 s0 ∗ ptsTo p1 dq1 s1 ∗ ptsTo p2 dq2 s2 ∗
     heap (physAvail - optAllocPhysCost tot) (slotsAvail - optAllocSlotsCost tot)
 
-theorem sliceConcat3ExactSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sret slicesPtr p0 p1 p2 : BitVec 64)
-    (dqArr dq0 dq1 dq2 : Dfrac) (s0 s1 s2 : List (BitVec 8)) (pa sa asn : Nat) :
-    (sliceConcat3ExactSpec heap block sret slicesPtr p0 p1 p2 dqArr dq0 dq1 dq2 s0 s1 s2 pa sa asn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem sliceConcat3ExactSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sret slicesPtr p0 p1 p2 : BitVec 64)
-    (dqArr dq0 dq1 dq2 : Dfrac) (s0 s1 s2 : List (BitVec 8)) (pa sa asn : Nat) :
-    (sliceConcat3ExactSpec heap block sret slicesPtr p0 p1 p2 dqArr dq0 dq1 dq2 s0 s1 s2 pa sa asn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames sliceConcat3ExactSpec
 
 /-- `SpqrByteVecOwn` `AbiSpec` for `<[&[u8]] as Concat<u8>>::concat` over 3 slices `[s0, s1, s2]`. -/
 @[expose] def sliceConcat3Spec (heap : Nat → Nat → SepProp)
@@ -121,18 +111,6 @@ theorem sliceConcat3ExactSpec_frameX30 (heap : Nat → Nat → SepProp)
     ptsToU64 (slicesPtr + 32#64) dqArr p2 ∗ ptsToU64 (slicesPtr + 40#64) dqArr (BitVec.ofNat 64 s2.length) ∗
     ptsTo p0 dq0 s0 ∗ ptsTo p1 dq1 s1 ∗ ptsTo p2 dq2 s2 ∗
     heap (physAvail - optAllocPhysCost tot) (slotsAvail - optAllocSlotsCost tot)
-
-theorem sliceConcat3Spec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sret slicesPtr p0 p1 p2 : BitVec 64)
-    (dqArr dq0 dq1 dq2 : Dfrac) (s0 s1 s2 : List (BitVec 8)) (pa sa asn : Nat) :
-    (sliceConcat3Spec heap block sret slicesPtr p0 p1 p2 dqArr dq0 dq1 dq2 s0 s1 s2 pa sa asn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem sliceConcat3Spec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sret slicesPtr p0 p1 p2 : BitVec 64)
-    (dqArr dq0 dq1 dq2 : Dfrac) (s0 s1 s2 : List (BitVec 8)) (pa sa asn : Nat) :
-    (sliceConcat3Spec heap block sret slicesPtr p0 p1 p2 dqArr dq0 dq1 dq2 s0 s1 s2 pa sa asn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 private theorem ptsTo_opt_merge {buf : BitVec 64} {a b : List (BitVec 8)}
     (hbnd : buf.toNat + (a.length + b.length) ≤ 2 ^ 64) :

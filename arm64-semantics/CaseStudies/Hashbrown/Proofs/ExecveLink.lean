@@ -30,7 +30,7 @@ public import VerifiedLibraries.RustStd
 # Layout-Generic Whole-Binary `ElfRunsTo` Bridge (`CaseStudies.Hashbrown.Proofs.ExecveLink`)
 
 Composes:
-1. `Carbon.Process.world_init_with_sigs_of_carve_static` (`execve(2)` initial state + static ELF
+1. `AtomSep.Process.world_init_with_sigs_of_carve_static` (`execve(2)` initial state + static ELF
    lower-memory carving with initial `sigActionsOwn`),
 2. `HashbrownHeapPoolInit` + `VerifiedLibraries.RustStd.mkHashbrownTableAllocOfHeap` (`InitHeap 0`
    and `HashbrownTableAlloc` assembly over `brkOwn` + `physMem` + `vaSlots`),
@@ -54,9 +54,9 @@ namespace CaseStudies.Hashbrown
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
-open Carbon.Process
+open AtomSep
+open AtomSep.ObjLink
+open AtomSep.Process
 open VerifiedLibraries
 open VerifiedLibraries.MuslRust
 open VerifiedLibraries.Mallocng
@@ -1113,14 +1113,7 @@ private def hashbrownMainExSpec {onExit : ProcessOutcome → Prop} (pl : LinkPla
         lseFlag thrByte auxPairs origStdin [] [] stdioOutFdEntry stdioOutFdEntry
         physInit slotsInit).post rb rb'
 
-private theorem hashbrownMainExSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (ta : HashbrownTableAlloc onExit pl m)
-    (rs : RustStdIface onExit pl m)
-    (tp auxvPtr : BitVec 64) (lseFlag : BitVec 8)
-    (auxPairs : List (BitVec 64 × BitVec 64))
-    (origStdin : List (BitVec 8)) (physInit slotsInit : Nat) :
-    (hashbrownMainExSpec pl m ta rs tp auxvPtr lseFlag auxPairs origStdin physInit slotsInit).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+private #derive_abi_frames hashbrownMainExSpec
 
 private theorem main_ex_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]

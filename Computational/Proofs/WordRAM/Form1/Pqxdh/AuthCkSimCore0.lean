@@ -9,18 +9,10 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthCkSimBase5 -- proof-setup: allow-public-import
-public import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthCkSimDynClose -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonHeadline -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonTouchedAt -- proof-setup: allow-public-import
 public import Computational.Proofs.WordRAM.Compile.CompXBExact -- proof-setup: allow-public-import
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthCkSimInv
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthCkSimFinClose
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthCkSimStepDynXCore
-import Computational.Proofs.WordRAM.Compile.PqMFTightAuth
 import Computational.Proofs.WordRAM.Compile.QueryG
-import Computational.Proofs.WordRAM.Compile.Touched.RunOrHalt
-import Computational.Proofs.WordRAM.Form1.Pqxdh.PhaseQueriesLe
 
 /-!
 # `Auth.ck` (`#17 PQ-AU-SIM-ck`) Compiler Core Helpers (`AuthCkSimCore0`)

@@ -15,6 +15,7 @@ import DY.Bytes.Basic
 import DyLeanLemmas.DY.Bytes.Basic
 import DyLeanLemmas.DY.Trace.Basic
 import DyLeanLemmas.DY.Actions.Network
+import Symbolic.Proofs.Swarm.CREF.GammaBridge
 import Symbolic.Proofs.Swarm.CREF.TR.PQModelRunNil
 
 /-!
@@ -39,19 +40,20 @@ open DY.Libsignal.PQXDH.Refinement (kyberEncapsSymbol)
 open DY.Libsignal.Composed
 open DY.Libsignal.Composed.Refinement
 
+open DY.Libsignal.PQXDH (errToOption)
+open Symbolic.Swarm.CREF.TR (setupTr1 setupTr2 setupTr3 setupTr4 setupTr5)
+
 /-! ## `PQKem` Term-Algebra Pack, View, and Injectivity Lemmas -/
 
 theorem kemEncap_fst_eq_pack (pk e : DY.Bytes) :
     (DY.PQKem.kemEncap pk e).1 = ({ pk := pk, entropy := e } : DY.PQKem.Encap.SubF DY.Bytes).pack :=
   rfl
 
-theorem kemEncap_snd_eq_pack (pk e : DY.Bytes) :
-    (DY.PQKem.kemEncap pk e).2 =
+theorem kemEncap_snd_eq_pack (pk e : DY.Bytes) : (DY.PQKem.kemEncap pk e).2 =
       ({ pk := pk, entropy := e } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack := rfl
 
 @[simp]
-theorem view_kemEncap_pack (x : DY.PQKem.Encap.SubF DY.Bytes) :
-    x.pack.view? DY.PQKem.Encap.SubF = some x :=
+theorem view_kemEncap_pack (x : DY.PQKem.Encap.SubF DY.Bytes) : x.pack.view? DY.PQKem.Encap.SubF = some x :=
   DY.BytesView.view_pack x
 
 @[simp]
@@ -63,8 +65,7 @@ theorem kemEncap_pack_inj {x y : DY.PQKem.Encap.SubF DY.Bytes} (h : x.pack = y.p
   have hv := congrArg (fun b : DY.Bytes => b.view? DY.PQKem.Encap.SubF) h
   simpa using hv
 
-theorem kemSS_pack_inj {x y : DY.PQKem.SharedSecret.SubF DY.Bytes} (h : x.pack = y.pack) :
-    x = y := by
+theorem kemSS_pack_inj {x y : DY.PQKem.SharedSecret.SubF DY.Bytes} (h : x.pack = y.pack) : x = y := by
   have hv := congrArg (fun b : DY.Bytes => b.view? DY.PQKem.SharedSecret.SubF) h
   simpa using hv
 
@@ -78,25 +79,20 @@ theorem kemEncap_snd_inj {pk₁ e₁ pk₂ e₂ : DY.Bytes}
     pk₁ = pk₂ ∧ e₁ = e₂ := by
   cases kemSS_pack_inj h; exact ⟨rfl, rfl⟩
 
-theorem randTerm_inj {ts₁ sz₁ ts₂ sz₂ : Nat} (h : randTerm ts₁ sz₁ = randTerm ts₂ sz₂) :
-    ts₁ = ts₂ ∧ sz₁ = sz₂ := by
+theorem randTerm_inj {ts₁ sz₁ ts₂ sz₂ : Nat} (h : randTerm ts₁ sz₁ = randTerm ts₂ sz₂) : ts₁ = ts₂ ∧ sz₁ = sz₂ := by
   have hv := congrArg (fun b : DY.Bytes => b.view? DY.Random.Random) h
   dsimp only [randTerm] at hv
   rw [DY.BytesView.view_pack, DY.BytesView.view_pack] at hv
   injection hv with hr; cases hr; exact ⟨rfl, rfl⟩
 
 @[simp]
-theorem kemDecap_kemEncap (sk e : DY.Bytes) :
-    DY.PQKem.kemDecap sk (DY.PQKem.kemEncap (DY.PQKem.kemPk sk) e).1 =
+theorem kemDecap_kemEncap (sk e : DY.Bytes) : DY.PQKem.kemDecap sk (DY.PQKem.kemEncap (DY.PQKem.kemPk sk) e).1 =
       some (DY.PQKem.kemEncap (DY.PQKem.kemPk sk) e).2 := by
-  simp only [DY.PQKem.kemDecap, DY.PQKem.CanPQKem.kemDecap,
-    DY.PQKem.kemEncap, DY.PQKem.CanPQKem.kemEncap,
+  simp only [DY.PQKem.kemDecap, DY.PQKem.CanPQKem.kemDecap, DY.PQKem.kemEncap, DY.PQKem.CanPQKem.kemEncap,
     DY.PQKem.kemPk, DY.PQKem.CanPQKem.kemPk, DY.BytesView.view_pack, ↓reduceIte]
 
 /-- Exact destructor inversion for `DY.PQKem.kemDecap`. -/
-theorem kemDecap_eq_some_iff {sk ct ss : DY.Bytes} :
-    DY.PQKem.kemDecap sk ct = some ss ↔
-      ∃ e : DY.Bytes,
+theorem kemDecap_eq_some_iff {sk ct ss : DY.Bytes} : DY.PQKem.kemDecap sk ct = some ss ↔ ∃ e : DY.Bytes,
         ct = (DY.PQKem.kemEncap (DY.PQKem.kemPk sk) e).1 ∧
         ss = (DY.PQKem.kemEncap (DY.PQKem.kemPk sk) e).2 := by
   constructor
@@ -116,101 +112,83 @@ theorem kemDecap_eq_some_iff {sk ct ss : DY.Bytes} :
         · cases h
   · rintro ⟨e, rfl, rfl⟩; exact kemDecap_kemEncap sk e
 
-theorem errToOption_kemDecap_eq_some_iff {sk ct ss : DY.Bytes} :
-    DY.Libsignal.PQXDH.errToOption (DY.PQKem.kemDecap sk ct) = some ss ↔
-      ∃ e : DY.Bytes,
-        ct = (DY.PQKem.kemEncap (DY.PQKem.kemPk sk) e).1 ∧
+theorem errToOption_kemDecap_eq_some_iff {sk ct ss : DY.Bytes} : errToOption (DY.PQKem.kemDecap sk ct) = some ss ↔
+      ∃ e : DY.Bytes, ct = (DY.PQKem.kemEncap (DY.PQKem.kemPk sk) e).1 ∧
         ss = (DY.PQKem.kemEncap (DY.PQKem.kemPk sk) e).2 :=
   kemDecap_eq_some_iff
 
 unseal DY.Bytes in
 @[simp]
-theorem view_litOf_kemPk_eq_none (v : HwBytes) :
-    (litOf v).view? DY.PQKem.Pk.SubF = none := by
+theorem view_litOf_kemPk_eq_none (v : HwBytes) : (litOf v).view? DY.PQKem.Pk.SubF = none := by
   unfold litOf
   exact DY.BytesView.view?_pack_eq_none DY.PQKem.Pk.SubF _
 
 unseal DY.Bytes in
 @[simp]
-theorem view_litOf_kemEncap_eq_none (v : HwBytes) :
-    (litOf v).view? DY.PQKem.Encap.SubF = none := by
+theorem view_litOf_kemEncap_eq_none (v : HwBytes) : (litOf v).view? DY.PQKem.Encap.SubF = none := by
   unfold litOf
   exact DY.BytesView.view?_pack_eq_none DY.PQKem.Encap.SubF _
 
 unseal DY.Bytes in
 @[simp]
-theorem view_litOf_kemSS_eq_none (v : HwBytes) :
-    (litOf v).view? DY.PQKem.SharedSecret.SubF = none := by
+theorem view_litOf_kemSS_eq_none (v : HwBytes) : (litOf v).view? DY.PQKem.SharedSecret.SubF = none := by
   unfold litOf
   exact DY.BytesView.view?_pack_eq_none DY.PQKem.SharedSecret.SubF _
 
 unseal DY.Bytes in
 @[simp]
-theorem view_litOf_random_eq_none (v : HwBytes) :
-    (litOf v).view? DY.Random.Random = none := by
+theorem view_litOf_random_eq_none (v : HwBytes) : (litOf v).view? DY.Random.Random = none := by
   unfold litOf
   exact DY.BytesView.view?_pack_eq_none DY.Random.Random _
 
-theorem litOf_ne_kemEncap_pack (v : HwBytes) (x : DY.PQKem.Encap.SubF DY.Bytes) :
-    litOf v ≠ x.pack := by
+theorem litOf_ne_kemEncap_pack (v : HwBytes) (x : DY.PQKem.Encap.SubF DY.Bytes) : litOf v ≠ x.pack := by
   intro h
   have hv := congrArg (fun b : DY.Bytes => b.view? DY.PQKem.Encap.SubF) h
   simp at hv
 
-theorem litOf_ne_kemSS_pack (v : HwBytes) (x : DY.PQKem.SharedSecret.SubF DY.Bytes) :
-    litOf v ≠ x.pack := by
+theorem litOf_ne_kemSS_pack (v : HwBytes) (x : DY.PQKem.SharedSecret.SubF DY.Bytes) : litOf v ≠ x.pack := by
   intro h
   have hv := congrArg (fun b : DY.Bytes => b.view? DY.PQKem.SharedSecret.SubF) h
   simp at hv
 
-theorem kemPk_eq_pack (sk : DY.Bytes) :
-    DY.PQKem.kemPk sk = ({ sk := sk } : DY.PQKem.Pk.SubF DY.Bytes).pack := rfl
+theorem kemPk_eq_pack (sk : DY.Bytes) : DY.PQKem.kemPk sk = ({ sk := sk } : DY.PQKem.Pk.SubF DY.Bytes).pack := rfl
 
-theorem kemRejKey_eq_pack (sk ct : DY.Bytes) :
-    DY.PQKem.kemRejKey sk ct =
+theorem kemRejKey_eq_pack (sk ct : DY.Bytes) : DY.PQKem.kemRejKey sk ct =
       ({ sk := sk, cipher := ct } : DY.PQKem.RejKey.SubF DY.Bytes).pack := rfl
 
 @[simp]
-theorem view_kemRejKey_pack (x : DY.PQKem.RejKey.SubF DY.Bytes) :
-    x.pack.view? DY.PQKem.RejKey.SubF = some x :=
+theorem view_kemRejKey_pack (x : DY.PQKem.RejKey.SubF DY.Bytes) : x.pack.view? DY.PQKem.RejKey.SubF = some x :=
   DY.BytesView.view_pack x
 
-theorem kemRejKey_pack_inj {x y : DY.PQKem.RejKey.SubF DY.Bytes} (h : x.pack = y.pack) :
-    x = y := by
+theorem kemRejKey_pack_inj {x y : DY.PQKem.RejKey.SubF DY.Bytes} (h : x.pack = y.pack) : x = y := by
   have hv := congrArg (fun b : DY.Bytes => b.view? DY.PQKem.RejKey.SubF) h
   simpa using hv
 
-theorem kemRejKey_inj {sk₁ ct₁ sk₂ ct₂ : DY.Bytes}
-    (h : DY.PQKem.kemRejKey sk₁ ct₁ = DY.PQKem.kemRejKey sk₂ ct₂) :
+theorem kemRejKey_inj {sk₁ ct₁ sk₂ ct₂ : DY.Bytes} (h : DY.PQKem.kemRejKey sk₁ ct₁ = DY.PQKem.kemRejKey sk₂ ct₂) :
     sk₁ = sk₂ ∧ ct₁ = ct₂ := by
   cases kemRejKey_pack_inj h; exact ⟨rfl, rfl⟩
 
 unseal DY.Bytes in
 @[simp]
-theorem view_litOf_kemRejKey_eq_none (v : HwBytes) :
-    (litOf v).view? DY.PQKem.RejKey.SubF = none := by
+theorem view_litOf_kemRejKey_eq_none (v : HwBytes) : (litOf v).view? DY.PQKem.RejKey.SubF = none := by
   unfold litOf
   exact DY.BytesView.view?_pack_eq_none DY.PQKem.RejKey.SubF _
 
-theorem litOf_ne_kemRejKey_pack (v : HwBytes) (x : DY.PQKem.RejKey.SubF DY.Bytes) :
-    litOf v ≠ x.pack := by
+theorem litOf_ne_kemRejKey_pack (v : HwBytes) (x : DY.PQKem.RejKey.SubF DY.Bytes) : litOf v ≠ x.pack := by
   intro h
   have hv := congrArg (fun b : DY.Bytes => b.view? DY.PQKem.RejKey.SubF) h
   simp at hv
 
 unseal DY.Bytes in
 @[simp]
-theorem rejKey_length_eq_32 (sk ct : DY.Bytes) :
-    (DY.PQKem.kemRejKey sk ct).length = 32 := by
-  rw [kemRejKey_eq_pack, DY.Bytes.length_eq_1,
-      DY.Bytes.rec_eq DY.PQKem.RejKey.SubF.length DY.BytesLength.funs]
+theorem rejKey_length_eq_32 (sk ct : DY.Bytes) : (DY.PQKem.kemRejKey sk ct).length = 32 := by
+  rw [kemRejKey_eq_pack, DY.Bytes.length_eq_1, DY.Bytes.rec_eq DY.PQKem.RejKey.SubF.length DY.BytesLength.funs]
   rfl
 
 unseal DY.Bytes in
 /-- Constructor disjointness for `DY.PQKem.kemRejKey`: its `.view?` projection on every other
 functor of the composed term algebra is `none`. -/
-theorem view?_kemRejKey_disjoint (sk ct : DY.Bytes) :
-    (DY.PQKem.kemRejKey sk ct).view? DY.Concat.Concat.SubF = none ∧
+theorem view?_kemRejKey_disjoint (sk ct : DY.Bytes) : (DY.PQKem.kemRejKey sk ct).view? DY.Concat.Concat.SubF = none ∧
     (DY.PQKem.kemRejKey sk ct).view? DY.DiffieHellman.DhPk.SubF = none ∧
     (DY.PQKem.kemRejKey sk ct).view? DY.DiffieHellman.Dh.SubF = none ∧
     (DY.PQKem.kemRejKey sk ct).view? DY.KdfExtract.KdfExtract.SubF = none ∧
@@ -243,51 +221,7 @@ section SubFunctions
 variable (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
 
 unseal DY.Bytes in
-private instance subRandom : DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subLit : DY.Bytes.SubFunction concretizeLit (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subConcat : DY.Bytes.SubFunction concretizeConcat (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, concatFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subDhPk : DY.Bytes.SubFunction (concretizeDhPk i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subDh : DY.Bytes.SubFunction (concretizeDh i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subKdf : DY.Bytes.SubFunction (concretizeKdf i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSym : DY.Bytes.SubFunction (concretizeSym i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, symFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subTrunc : DY.Bytes.SubFunction concretizeTrunc (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, truncFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subVariant : DY.Bytes.SubFunction (concretizeVariant i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subKemPk : DY.Bytes.SubFunction (concretizeKemPk S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subKemEncap : DY.Bytes.SubFunction (concretizeKemEncap i) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subKemSS : DY.Bytes.SubFunction (concretizeKemSS i S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
 instance subKemRej : DY.Bytes.SubFunction (concretizeKemRej S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, kemFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subVk : DY.Bytes.SubFunction (concretizeVk S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, sigFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSign : DY.Bytes.SubFunction (concretizeSign S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, sigFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrInit : DY.Bytes.SubFunction (concretizeSpqrInit S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrSendState : DY.Bytes.SubFunction (concretizeSpqrSendState S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrSendKey : DY.Bytes.SubFunction (concretizeSpqrSendKey S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrSendMsg : DY.Bytes.SubFunction (concretizeSpqrSendMsg S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrRecvState : DY.Bytes.SubFunction (concretizeSpqrRecvState S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrRecvKey : DY.Bytes.SubFunction (concretizeSpqrRecvKey S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subSpqrChainKey : DY.Bytes.SubFunction (concretizeSpqrChainKey S) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-private instance subTrWire : DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll i S g) := @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by simp only [concretizeAll, allFuns, trWireFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
 theorem gamma'_pack_kemEncap (x : DY.PQKem.Encap.SubF DY.Bytes) :
     gamma' i S g x.pack = concretizeKemEncap i x (fun y _ => gamma' i S g y) := by
@@ -312,8 +246,7 @@ theorem gamma'_pack_random (x : DY.Random.Random DY.Bytes) :
 /-- `gamma'` on `Encap` in the 32-byte entropy branch: emits a non-opaque `node`. -/
 theorem gamma'_kemEncap_of_len32 {pk e : DY.Bytes} (h32 : (gamma i S g e).length = 32) :
     gamma' i S g (DY.PQKem.kemEncap pk e).1 =
-      node (((i kyberEncapsSymbol [gamma i S g pk, gamma i S g e]).getD []).take 1568)
-        (DY.PQKem.kemEncap pk e).1
+      node (((i kyberEncapsSymbol [gamma i S g pk, gamma i S g e]).getD []).take 1568) (DY.PQKem.kemEncap pk e).1
         ({ pk := (gamma' i S g pk).shape,
            entropy := (gamma' i S g e).shape } : DY.PQKem.Encap.SubF DY.Bytes).pack
         [gamma' i S g pk, gamma' i S g e] := by
@@ -324,8 +257,7 @@ theorem gamma'_kemEncap_of_len32 {pk e : DY.Bytes} (h32 : (gamma i S g e).length
 
 /-- `gamma'` on `Encap` in the non-32-byte entropy branch: emits `opaqueNode []`. -/
 theorem gamma'_kemEncap_of_len_ne32 {pk e : DY.Bytes} (hne : (gamma i S g e).length ≠ 32) :
-    gamma' i S g (DY.PQKem.kemEncap pk e).1 =
-      opaqueNode [] [gamma' i S g pk, gamma' i S g e] := by
+    gamma' i S g (DY.PQKem.kemEncap pk e).1 = opaqueNode [] [gamma' i S g pk, gamma' i S g e] := by
   rw [kemEncap_fst_eq_pack, gamma'_pack_kemEncap]
   dsimp only [concretizeKemEncap]
   change (if (gamma i S g e).length = 32 then _ else _) = _
@@ -334,8 +266,7 @@ theorem gamma'_kemEncap_of_len_ne32 {pk e : DY.Bytes} (hne : (gamma i S g e).len
 /-- `gamma'` on `SharedSecret` in the 32-byte entropy branch: emits a non-opaque `node`. -/
 theorem gamma'_kemSS_of_len32 {pk e : DY.Bytes} (h32 : (gamma i S g e).length = 32) :
     gamma' i S g (DY.PQKem.kemEncap pk e).2 =
-      node (((i kyberEncapsSymbol [gamma i S g pk, gamma i S g e]).getD []).drop 1568)
-        (DY.PQKem.kemEncap pk e).2
+      node (((i kyberEncapsSymbol [gamma i S g pk, gamma i S g e]).getD []).drop 1568) (DY.PQKem.kemEncap pk e).2
         ({ pk := (gamma' i S g pk).shape,
            entropy := (gamma' i S g e).shape } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack
         [gamma' i S g pk, gamma' i S g e] := by
@@ -346,17 +277,14 @@ theorem gamma'_kemSS_of_len32 {pk e : DY.Bytes} (h32 : (gamma i S g e).length = 
 
 /-- `gamma'` on `SharedSecret` in the non-32-byte entropy branch: emits `opaqueNode []`. -/
 theorem gamma'_kemSS_of_len_ne32 {pk e : DY.Bytes} (hne : (gamma i S g e).length ≠ 32) :
-    gamma' i S g (DY.PQKem.kemEncap pk e).2 =
-      opaqueNode []
-        [gamma' i S g pk, gamma' i S g e] := by
+    gamma' i S g (DY.PQKem.kemEncap pk e).2 = opaqueNode [] [gamma' i S g pk, gamma' i S g e] := by
   rw [kemEncap_snd_eq_pack, gamma'_pack_kemSS]
   dsimp only [concretizeKemSS]
   change (if (gamma i S g e).length = 32 then _ else _) = _
   simp only [hne, ↓reduceIte]
 
 /-- Byte-level concretization `γ` on `(kemEncap pk e).1`. -/
-theorem gamma_kemEncap_fst (pk e : DY.Bytes) :
-    gamma i S g (DY.PQKem.kemEncap pk e).1 =
+theorem gamma_kemEncap_fst (pk e : DY.Bytes) : gamma i S g (DY.PQKem.kemEncap pk e).1 =
       if (gamma i S g e).length = 32 then
         ((i kyberEncapsSymbol [gamma i S g pk, gamma i S g e]).getD []).take 1568
       else [] := by
@@ -367,8 +295,7 @@ theorem gamma_kemEncap_fst (pk e : DY.Bytes) :
     exact congrArg ConcretizedTerm.bytes (gamma'_kemEncap_of_len_ne32 i S g (pk := pk) h32)
 
 /-- Byte-level concretization `γ` on `(kemEncap pk e).2`. -/
-theorem gamma_kemEncap_snd (pk e : DY.Bytes) :
-    gamma i S g (DY.PQKem.kemEncap pk e).2 =
+theorem gamma_kemEncap_snd (pk e : DY.Bytes) : gamma i S g (DY.PQKem.kemEncap pk e).2 =
       if (gamma i S g e).length = 32 then
         ((i kyberEncapsSymbol [gamma i S g pk, gamma i S g e]).getD []).drop 1568
       else [] := by
@@ -381,17 +308,13 @@ theorem gamma_kemEncap_snd (pk e : DY.Bytes) :
 /-! ## Memo Membership and Self-Memo Entries -/
 
 theorem mem_memo_kemEncap_self_of_len32 {pk e : DY.Bytes} (h32 : (gamma i S g e).length = 32) :
-    ((DY.PQKem.kemEncap pk e).1,
-     (gamma' i S g (DY.PQKem.kemEncap pk e).1).shape,
-     gamma i S g (DY.PQKem.kemEncap pk e).1) ∈
-      (gamma' i S g (DY.PQKem.kemEncap pk e).1).memo := by
+    ((DY.PQKem.kemEncap pk e).1, (gamma' i S g (DY.PQKem.kemEncap pk e).1).shape,
+     gamma i S g (DY.PQKem.kemEncap pk e).1) ∈ (gamma' i S g (DY.PQKem.kemEncap pk e).1).memo := by
   unfold gamma; rw [gamma'_kemEncap_of_len32 i S g h32]; exact List.Mem.head _
 
 theorem mem_memo_kemSS_self_of_len32 {pk e : DY.Bytes} (h32 : (gamma i S g e).length = 32) :
-    ((DY.PQKem.kemEncap pk e).2,
-     (gamma' i S g (DY.PQKem.kemEncap pk e).2).shape,
-     gamma i S g (DY.PQKem.kemEncap pk e).2) ∈
-      (gamma' i S g (DY.PQKem.kemEncap pk e).2).memo := by
+    ((DY.PQKem.kemEncap pk e).2, (gamma' i S g (DY.PQKem.kemEncap pk e).2).shape,
+     gamma i S g (DY.PQKem.kemEncap pk e).2) ∈ (gamma' i S g (DY.PQKem.kemEncap pk e).2).memo := by
   unfold gamma; rw [gamma'_kemSS_of_len32 i S g h32]; exact List.Mem.head _
 
 /-- If `x.pack` (`Encap`) equals its own shape, `(x.pack, x.pack, gamma i S g x.pack)` lies in its memo. -/
@@ -418,33 +341,27 @@ theorem self_mem_memo_kemSS_of_shape_eq_self {x : DY.PQKem.SharedSecret.SubF DY.
     dsimp only [kemEncap_snd_eq_pack] at hopq; rw [hopq] at hsh
     exact False.elim (litOf_ne_kemSS_pack _ ⟨pk, e⟩ hsh)
 
-theorem gamma_kemPk_eq (sk : DY.Bytes) :
-    gamma i S g (DY.PQKem.kemPk sk) = S.kemPk (gamma i S g sk) := by
+theorem gamma_kemPk_eq (sk : DY.Bytes) : gamma i S g (DY.PQKem.kemPk sk) = S.kemPk (gamma i S g sk) := by
   unfold gamma
   rw [kemPk_eq_pack, gamma'_pack_kemPk]
   rfl
 
 /-- `gamma'` on `kemRejKey`: unconditionally emits a transparent `node` with shape
 `kemRejKey s.shape c.shape`. -/
-theorem gamma'_kemRejKey_eq (sk ct : DY.Bytes) :
-    gamma' i S g (DY.PQKem.kemRejKey sk ct) =
+theorem gamma'_kemRejKey_eq (sk ct : DY.Bytes) : gamma' i S g (DY.PQKem.kemRejKey sk ct) =
       let s := gamma' i S g sk; let c := gamma' i S g ct
-      node (S.kemDecap s.bytes c.bytes) (DY.PQKem.kemRejKey sk ct)
-        (DY.PQKem.kemRejKey s.shape c.shape) [s, c] := by
+      node (S.kemDecap s.bytes c.bytes) (DY.PQKem.kemRejKey sk ct) (DY.PQKem.kemRejKey s.shape c.shape) [s, c] := by
   rw [kemRejKey_eq_pack, gamma'_pack_kemRej]
   rfl
 
 /-- Byte-level concretization `γ` on `kemRejKey sk ct`. -/
-theorem gamma_kemRejKey_eq (sk ct : DY.Bytes) :
-    gamma i S g (DY.PQKem.kemRejKey sk ct) =
+theorem gamma_kemRejKey_eq (sk ct : DY.Bytes) : gamma i S g (DY.PQKem.kemRejKey sk ct) =
       S.kemDecap (gamma i S g sk) (gamma i S g ct) := by
   exact congrArg ConcretizedTerm.bytes (gamma'_kemRejKey_eq i S g sk ct)
 
-theorem mem_memo_kemRejKey_self (sk ct : DY.Bytes) :
-    (DY.PQKem.kemRejKey sk ct,
+theorem mem_memo_kemRejKey_self (sk ct : DY.Bytes) : (DY.PQKem.kemRejKey sk ct,
      (gamma' i S g (DY.PQKem.kemRejKey sk ct)).shape,
-     gamma i S g (DY.PQKem.kemRejKey sk ct)) ∈
-      (gamma' i S g (DY.PQKem.kemRejKey sk ct)).memo := by
+     gamma i S g (DY.PQKem.kemRejKey sk ct)) ∈ (gamma' i S g (DY.PQKem.kemRejKey sk ct)).memo := by
   unfold gamma; rw [gamma'_kemRejKey_eq i S g sk ct]; exact List.Mem.head _
 
 end SubFunctions
@@ -453,12 +370,10 @@ end SubFunctions
 
 unseal DY.Bytes in
 @[simp]
-theorem assumedInjective_kemPk_eq_false (sk : DY.Bytes) :
-    assumedInjective (DY.PQKem.kemPk sk) = false := by
+theorem assumedInjective_kemPk_eq_false (sk : DY.Bytes) : assumedInjective (DY.PQKem.kemPk sk) = false := by
   change assumedInjective (({ sk := sk } : DY.PQKem.Pk.SubF DY.Bytes).pack) = false
   unfold assumedInjective
-  rw [DY.BytesView.view?_pack_eq_none DY.Random.Random,
-      DY.BytesView.view?_pack_eq_none DY.DiffieHellman.DhPk.SubF,
+  rw [DY.BytesView.view?_pack_eq_none DY.Random.Random, DY.BytesView.view?_pack_eq_none DY.DiffieHellman.DhPk.SubF,
       DY.BytesView.view?_pack_eq_none DY.DiffieHellman.Dh.SubF,
       DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF,
       DY.BytesView.view?_pack_eq_none DY.SymEnc.Enc.SubF,
@@ -469,11 +384,9 @@ theorem assumedInjective_kemPk_eq_false (sk : DY.Bytes) :
 
 unseal DY.Bytes in
 @[simp]
-theorem assumedInjective_litOf_eq_false (v : HwBytes) :
-    assumedInjective (litOf v) = false := by
+theorem assumedInjective_litOf_eq_false (v : HwBytes) : assumedInjective (litOf v) = false := by
   unfold litOf assumedInjective
-  rw [DY.BytesView.view?_pack_eq_none DY.Random.Random,
-      DY.BytesView.view?_pack_eq_none DY.DiffieHellman.DhPk.SubF,
+  rw [DY.BytesView.view?_pack_eq_none DY.Random.Random, DY.BytesView.view?_pack_eq_none DY.DiffieHellman.DhPk.SubF,
       DY.BytesView.view?_pack_eq_none DY.DiffieHellman.Dh.SubF,
       DY.BytesView.view?_pack_eq_none DY.KdfExtract.KdfExtract.SubF,
       DY.BytesView.view?_pack_eq_none DY.SymEnc.Enc.SubF,
@@ -483,8 +396,7 @@ theorem assumedInjective_litOf_eq_false (v : HwBytes) :
   rfl
 
 /-- Eight-way inversion of `assumedInjective t = true`. -/
-theorem assumedInjective_eq_true_iff (t : DY.Bytes) :
-    assumedInjective t = true ↔
+theorem assumedInjective_eq_true_iff (t : DY.Bytes) : assumedInjective t = true ↔
       (∃ r : DY.Random.Random DY.Bytes, t.view? DY.Random.Random = some r ∧ r.size ≠ 0) ∨
       (t.view? DY.DiffieHellman.DhPk.SubF).isSome = true ∨
       (t.view? DY.DiffieHellman.Dh.SubF).isSome = true ∨
@@ -568,16 +480,13 @@ theorem shape_kemSS_heads_none (pk e : DY.Bytes) :
            DY.BytesView.view?_pack_eq_none DY.Trunc.Trunc8.SubF _,
            DY.BytesView.view?_pack_eq_none DY.Random.Random _⟩
 
-private theorem shape_concat (a b : DY.Bytes) :
-    (gamma' i S g (DY.Concat.concat a b)).shape =
-      ({ lhs := (gamma' i S g a).shape, rhs := (gamma' i S g b).shape } :
-        DY.Concat.Concat.SubF DY.Bytes).pack := by
+private theorem shape_concat (a b : DY.Bytes) : (gamma' i S g (DY.Concat.concat a b)).shape =
+      ({ lhs := (gamma' i S g a).shape, rhs := (gamma' i S g b).shape } : DY.Concat.Concat.SubF DY.Bytes).pack := by
   have hc : DY.Concat.concat a b = ({ lhs := a, rhs := b } : DY.Concat.Concat.SubF DY.Bytes).pack := rfl
   rw [hc]; unfold gamma'; rw [DY.Bytes.rec_eq concretizeConcat (concretizeAll i S g)]; rfl
 
 /-- `(gamma' i S g (kemEncap pk e).2).shape` is never a `Concat` shape. -/
-theorem shape_kemSS_ne_concat (pk e a b : DY.Bytes) :
-    (gamma' i S g (DY.PQKem.kemEncap pk e).2).shape ≠
+theorem shape_kemSS_ne_concat (pk e a b : DY.Bytes) : (gamma' i S g (DY.PQKem.kemEncap pk e).2).shape ≠
       (gamma' i S g (DY.Concat.concat a b)).shape := by
   intro h
   have hv := congrArg (fun t : DY.Bytes => t.view? DY.Concat.Concat.SubF) h
@@ -606,8 +515,7 @@ theorem shape_kemRejKey_heads_none (sk ct : DY.Bytes) :
          DY.BytesView.view?_pack_eq_none DY.Random.Random _⟩
 
 /-- `(gamma' i S g (kemRejKey sk ct)).shape` is never a `Concat` shape. -/
-theorem shape_kemRejKey_ne_concat (sk ct a b : DY.Bytes) :
-    (gamma' i S g (DY.PQKem.kemRejKey sk ct)).shape ≠
+theorem shape_kemRejKey_ne_concat (sk ct a b : DY.Bytes) : (gamma' i S g (DY.PQKem.kemRejKey sk ct)).shape ≠
       (gamma' i S g (DY.Concat.concat a b)).shape := by
   intro h
   have hv := congrArg (fun t : DY.Bytes => t.view? DY.Concat.Concat.SubF) h
@@ -618,9 +526,7 @@ unseal DY.Bytes in
 private theorem partialFunDep_shape_cases_step
     {F : Type → Type} [DY.SubBytesFunctor F] [DY.BytesFunctor.Has F] {M : DY.Bytes → Prop}
     (pf : DY.Bytes.PartialFunction F ConcretizedTerm) [DY.Bytes.SubFunction pf (concretizeAll i S g)]
-    (hstep : ∀ x : F DY.Bytes,
-      (gamma' i S g (DY.BytesView.pack x)).shape =
-        (pf x (fun y _ => gamma' i S g y)).shape →
+    (hstep : ∀ x : F DY.Bytes, (gamma' i S g (DY.BytesView.pack x)).shape = (pf x (fun y _ => gamma' i S g y)).shape →
       M (DY.BytesView.pack x)) :
     DY.ALaCarte.Container.PartialFunDep F (g := DY.BytesF) M := by
   intro x _
@@ -630,10 +536,8 @@ private theorem partialFunDep_shape_cases_step
   rw [DY.Bytes.rec_eq pf (concretizeAll i S g) x]; rfl
 
 /-- Canonical top-level forms of `(gamma' i S g u).shape`. -/
-@[expose] def Gamma'ShapeClass (u : DY.Bytes) : Prop :=
-  (∃ v : HwBytes, (gamma' i S g u).shape = litOf v) ∨
-  (∃ x : DY.Literal.Literal.SubF DY.Bytes,
-      u = DY.BytesView.pack x ∧ (gamma' i S g u).shape = DY.BytesView.pack x) ∨
+@[expose] def Gamma'ShapeClass (u : DY.Bytes) : Prop := (∃ v : HwBytes, (gamma' i S g u).shape = litOf v) ∨
+  (∃ x : DY.Literal.Literal.SubF DY.Bytes, u = DY.BytesView.pack x ∧ (gamma' i S g u).shape = DY.BytesView.pack x) ∨
   (∃ r : DY.Random.Random DY.Bytes,
       r.size ≠ 0 ∧ u = DY.BytesView.pack r ∧ (gamma' i S g u).shape = DY.BytesView.pack r) ∨
   (∃ y : DY.Concat.Concat.SubF DY.Bytes, (gamma' i S g u).shape = DY.BytesView.pack y) ∨
@@ -643,19 +547,14 @@ private theorem partialFunDep_shape_cases_step
   (∃ y : DY.SymEnc.Enc.SubF DY.Bytes, (gamma' i S g u).shape = DY.BytesView.pack y) ∨
   (∃ y : DY.Trunc.Trunc8.SubF DY.Bytes, (gamma' i S g u).shape = DY.BytesView.pack y) ∨
   (∃ y : DY.X25519.Variant.SubF DY.Bytes, (gamma' i S g u).shape = DY.BytesView.pack y) ∨
-  (∃ x : DY.PQKem.Encap.SubF DY.Bytes,
-    u = x.pack ∧ (gamma i S g x.entropy).length = 32 ∧
-    (gamma' i S g u).shape =
+  (∃ x : DY.PQKem.Encap.SubF DY.Bytes, u = x.pack ∧ (gamma i S g x.entropy).length = 32 ∧ (gamma' i S g u).shape =
       ({ pk := (gamma' i S g x.pk).shape, entropy := (gamma' i S g x.entropy).shape } :
         DY.PQKem.Encap.SubF DY.Bytes).pack) ∨
-  (∃ x : DY.PQKem.SharedSecret.SubF DY.Bytes,
-    u = x.pack ∧ (gamma i S g x.entropy).length = 32 ∧
+  (∃ x : DY.PQKem.SharedSecret.SubF DY.Bytes, u = x.pack ∧ (gamma i S g x.entropy).length = 32 ∧
     (gamma' i S g u).shape =
       ({ pk := (gamma' i S g x.pk).shape, entropy := (gamma' i S g x.entropy).shape } :
         DY.PQKem.SharedSecret.SubF DY.Bytes).pack) ∨
-  (∃ x : DY.PQKem.RejKey.SubF DY.Bytes,
-    u = x.pack ∧
-    (gamma' i S g u).shape =
+  (∃ x : DY.PQKem.RejKey.SubF DY.Bytes, u = x.pack ∧ (gamma' i S g u).shape =
       ({ sk := (gamma' i S g x.sk).shape, cipher := (gamma' i S g x.cipher).shape } :
         DY.PQKem.RejKey.SubF DY.Bytes).pack) ∨
   (∃ y : DY.TrWire.TrWireMsg.SubF DY.Bytes, (gamma' i S g u).shape = DY.BytesView.pack y)
@@ -738,16 +637,14 @@ theorem gamma'_shape_cases (u : DY.Bytes) : Gamma'ShapeClass i S g u := by
       refine hpack _ (partialFunDep_shape_cases_step i S g (concretizeKemEncap i) (fun x _ => ?_) v rec)
       by_cases h32 : (gamma i S g x.entropy).length = 32
       · have heq := congrArg ConcretizedTerm.shape (gamma'_kemEncap_of_len32 i S g (pk := x.pk) h32)
-        exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl
-          ⟨x, rfl, h32, heq⟩))))))))))
+        exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨x, rfl, h32, heq⟩))))))))))
       · have heq := congrArg ConcretizedTerm.shape (gamma'_kemEncap_of_len_ne32 i S g (pk := x.pk) h32)
         exact .inl ⟨[], heq⟩
     | 2 =>
       refine hpack _ (partialFunDep_shape_cases_step i S g (concretizeKemSS i S) (fun x _ => ?_) v rec)
       by_cases h32 : (gamma i S g x.entropy).length = 32
       · have heq := congrArg ConcretizedTerm.shape (gamma'_kemSS_of_len32 i S g (pk := x.pk) h32)
-        exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl
-          ⟨x, rfl, h32, heq⟩)))))))))))
+        exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨x, rfl, h32, heq⟩)))))))))))
       · have heq := congrArg ConcretizedTerm.shape (gamma'_kemSS_of_len_ne32 i S g (pk := x.pk) h32)
         exact .inl ⟨_, heq⟩
     | 3 =>
@@ -781,11 +678,9 @@ theorem gamma'_shape_cases (u : DY.Bytes) : Gamma'ShapeClass i S g u := by
 unseal DY.Bytes in
 /-- `(gamma' i S g u).shape` equals a packed `Encap` shape `{ pk := sh_p, entropy := sh_e }` iff
 `u` is an `Encap` term in the 32-byte entropy branch with matching child shapes. -/
-theorem shape_eq_kemEncap_pack_iff (u : DY.Bytes) (sh_p sh_e : DY.Bytes) :
-    (gamma' i S g u).shape =
+theorem shape_eq_kemEncap_pack_iff (u : DY.Bytes) (sh_p sh_e : DY.Bytes) : (gamma' i S g u).shape =
       ({ pk := sh_p, entropy := sh_e } : DY.PQKem.Encap.SubF DY.Bytes).pack ↔
-      ∃ pk' e' : DY.Bytes,
-        u = ({ pk := pk', entropy := e' } : DY.PQKem.Encap.SubF DY.Bytes).pack ∧
+      ∃ pk' e' : DY.Bytes, u = ({ pk := pk', entropy := e' } : DY.PQKem.Encap.SubF DY.Bytes).pack ∧
         (gamma i S g e').length = 32 ∧
         (gamma' i S g pk').shape = sh_p ∧
         (gamma' i S g e').shape = sh_e := by
@@ -809,11 +704,9 @@ theorem shape_eq_kemEncap_pack_iff (u : DY.Bytes) (sh_p sh_e : DY.Bytes) :
 unseal DY.Bytes in
 /-- `(gamma' i S g u).shape` equals a packed `SharedSecret` shape `{ pk := sh_p, entropy := sh_e }`
 iff `u` is a `SharedSecret` term in the 32-byte entropy branch with matching child shapes. -/
-theorem shape_eq_kemSS_pack_iff (u : DY.Bytes) (sh_p sh_e : DY.Bytes) :
-    (gamma' i S g u).shape =
+theorem shape_eq_kemSS_pack_iff (u : DY.Bytes) (sh_p sh_e : DY.Bytes) : (gamma' i S g u).shape =
       ({ pk := sh_p, entropy := sh_e } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack ↔
-      ∃ pk' e' : DY.Bytes,
-        u = ({ pk := pk', entropy := e' } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack ∧
+      ∃ pk' e' : DY.Bytes, u = ({ pk := pk', entropy := e' } : DY.PQKem.SharedSecret.SubF DY.Bytes).pack ∧
         (gamma i S g e').length = 32 ∧
         (gamma' i S g pk').shape = sh_p ∧
         (gamma' i S g e').shape = sh_e := by
@@ -866,9 +759,7 @@ unseal DY.Bytes in
 with matching child shapes. -/
 theorem shape_eq_kemRejKey_pack_iff {interp : ExternInterpretation} {S : OpaqueSymbolSemantics}
     {g : Ghost} {t skSh ctSh : DY.Bytes} :
-    (gamma' interp S g t).shape = DY.PQKem.kemRejKey skSh ctSh ↔
-      ∃ sk ct : DY.Bytes,
-        t = DY.PQKem.kemRejKey sk ct ∧
+    (gamma' interp S g t).shape = DY.PQKem.kemRejKey skSh ctSh ↔ ∃ sk ct : DY.Bytes, t = DY.PQKem.kemRejKey sk ct ∧
         (gamma' interp S g sk).shape = skSh ∧
         (gamma' interp S g ct).shape = ctSh := by
   constructor
@@ -897,12 +788,9 @@ variable (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
 
 /-- Shape equality against a 32-byte `SharedSecret` forces the other term to be a 32-byte
 `SharedSecret` with matching `pk` and `entropy` shapes. -/
-theorem eq_kemSS_of_shape_eq_kemSS_len32 {u pk₁ e₁ : DY.Bytes}
-    (h32 : (gamma i S g e₁).length = 32)
+theorem eq_kemSS_of_shape_eq_kemSS_len32 {u pk₁ e₁ : DY.Bytes} (h32 : (gamma i S g e₁).length = 32)
     (hsh : (gamma' i S g u).shape = (gamma' i S g (DY.PQKem.kemEncap pk₁ e₁).2).shape) :
-    ∃ pk₂ e₂ : DY.Bytes,
-      u = (DY.PQKem.kemEncap pk₂ e₂).2 ∧
-      (gamma i S g e₂).length = 32 ∧
+    ∃ pk₂ e₂ : DY.Bytes, u = (DY.PQKem.kemEncap pk₂ e₂).2 ∧ (gamma i S g e₂).length = 32 ∧
       (gamma' i S g pk₂).shape = (gamma' i S g pk₁).shape ∧
       (gamma' i S g e₂).shape = (gamma' i S g e₁).shape := by
   rw [gamma'_kemSS_of_len32 i S g h32] at hsh
@@ -915,13 +803,11 @@ theorem kemSS_rand32_twin_ts_eq {pk₁ pk₂ : DY.Bytes} {ts₁ ts₂ : Nat}
     (hsh : (gamma' i S g (DY.PQKem.kemEncap pk₁ (randTerm ts₁ 32)).2).shape =
            (gamma' i S g (DY.PQKem.kemEncap pk₂ (randTerm ts₂ 32)).2).shape) :
     ts₁ = ts₂ := by
-  obtain ⟨pk', e₂', hu_eq, _, _, he_sh⟩ :=
-    eq_kemSS_of_shape_eq_kemSS_len32 i S g h32₁ hsh.symm
+  obtain ⟨pk', e₂', hu_eq, _, _, he_sh⟩ := eq_kemSS_of_shape_eq_kemSS_len32 i S g h32₁ hsh.symm
   obtain ⟨_, rfl⟩ := kemEncap_snd_inj hu_eq
   have hsz : (32 : Nat) ≠ 0 := by decide
   rw [(shape_eq_randTerm_iff i S g (randTerm ts₁ 32) hsz).mpr rfl] at he_sh
-  have he_eq : randTerm ts₂ 32 = randTerm ts₁ 32 :=
-    (shape_eq_randTerm_iff i S g (randTerm ts₂ 32) hsz).mp he_sh
+  have he_eq : randTerm ts₂ 32 = randTerm ts₁ 32 := (shape_eq_randTerm_iff i S g (randTerm ts₂ 32) hsz).mp he_sh
   exact (randTerm_inj he_eq).1.symm
 
 end TwinAndCollision
@@ -932,83 +818,52 @@ private theorem setupPublic_6_eq_kemPk (r : ProtocolSetup) (halice : r.alice ≠
     rw [setupSecret, Symbolic.Swarm.CREF.TR.setupRandoms_eq r halice]
     cases r.withOpk <;> rfl
   rw [hs4]
-  have hlen4 : (Symbolic.Swarm.CREF.TR.setupTr4 r.alice r.bob).length = 22 := by
-    simp only [Symbolic.Swarm.CREF.TR.setupTr4, Symbolic.Swarm.CREF.TR.setupTr3,
-      Symbolic.Swarm.CREF.TR.setupTr2, Symbolic.Swarm.CREF.TR.setupTr1,
-      DY.Trace.append_eq_1,
-      DY.Trace.length_eq_1,
+  have hlen4 : (setupTr4 r.alice r.bob).length = 22 := by
+    simp only [setupTr4, setupTr3, setupTr2, setupTr1, DY.Trace.append_eq_1, DY.Trace.length_eq_1,
       DY.Trace.length_eq_2]
-  have hlen5 : (Symbolic.Swarm.CREF.TR.setupTr5 r.alice r.bob).length = 26 := by
-    simp only [Symbolic.Swarm.CREF.TR.setupTr5, Symbolic.Swarm.CREF.TR.setupTr4,
-      Symbolic.Swarm.CREF.TR.setupTr3, Symbolic.Swarm.CREF.TR.setupTr2,
-      Symbolic.Swarm.CREF.TR.setupTr1,
-      DY.Trace.append_eq_1,
-      DY.Trace.length_eq_1,
+  have hlen5 : (setupTr5 r.alice r.bob).length = 26 := by
+    simp only [setupTr5, setupTr4, setupTr3, setupTr2, setupTr1, DY.Trace.append_eq_1, DY.Trace.length_eq_1,
       DY.Trace.length_eq_2]
-  have hr22 : List.range' 0 (22 - 0) =
-      [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21] := rfl
-  have hr26 : List.range' 0 (26 - 0) =
-      [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25] := rfl
+  have hr22 : List.range' 0 (22 - 0) = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21] := rfl
+  have hr26 : List.range' 0 (26 - 0) = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25] := rfl
   rw [setupPublic, setupSent, Symbolic.Swarm.CREF.TR.setupTrace_eq r halice]
   cases r.withOpk
-  · simp only [Bool.false_eq_true, ↓reduceIte, newIndices,
-      DY.Trace.length_eq_1, hlen4, hr22,
+  · simp only [Bool.false_eq_true, ↓reduceIte, newIndices, DY.Trace.length_eq_1, hlen4, hr22,
       List.filterMap_cons, List.filterMap_nil]
-    simp [DY.Trace.getMessageSentAt_eq_1,
-      Symbolic.Swarm.CREF.TR.setupTr4, Symbolic.Swarm.CREF.TR.setupTr3,
-      Symbolic.Swarm.CREF.TR.setupTr2, Symbolic.Swarm.CREF.TR.setupTr1,
-      DY.Trace.append_eq_1,
+    simp [DY.Trace.getMessageSentAt_eq_1, setupTr4, setupTr3, setupTr2, setupTr1, DY.Trace.append_eq_1,
       DY.Trace.at?, DY.Trace.at_eq_2,
       DY.Trace.length_eq_1,
       DY.Trace.length_eq_2]
     rfl
-  · simp only [↓reduceIte, newIndices,
-      DY.Trace.length_eq_1, hlen5, hr26,
-      List.filterMap_cons, List.filterMap_nil]
-    simp [DY.Trace.getMessageSentAt_eq_1,
-      Symbolic.Swarm.CREF.TR.setupTr5, Symbolic.Swarm.CREF.TR.setupTr4,
-      Symbolic.Swarm.CREF.TR.setupTr3, Symbolic.Swarm.CREF.TR.setupTr2,
-      Symbolic.Swarm.CREF.TR.setupTr1,
-      DY.Trace.append_eq_1,
+  · simp only [↓reduceIte, newIndices, DY.Trace.length_eq_1, hlen5, hr26, List.filterMap_cons, List.filterMap_nil]
+    simp [DY.Trace.getMessageSentAt_eq_1, setupTr5, setupTr4, setupTr3, setupTr2, setupTr1, DY.Trace.append_eq_1,
       DY.Trace.at?, DY.Trace.at_eq_2,
       DY.Trace.length_eq_1,
       DY.Trace.length_eq_2]
     rfl
 
-private theorem setupRandomsAt_eq (r : ProtocolSetup) (halice : r.alice ≠ r.bob) :
-    setupRandomsAt r =
+private theorem setupRandomsAt_eq (r : ProtocolSetup) (halice : r.alice ≠ r.bob) : setupRandomsAt r =
       if r.withOpk then
         [(0, 32), (5, 32), (10, 32), (11, 64), (16, 64), (17, 64), (22, 32)]
       else
         [(0, 32), (5, 32), (10, 32), (11, 64), (16, 64), (17, 64)] := by
-  have hlen4 : (Symbolic.Swarm.CREF.TR.setupTr4 r.alice r.bob).length = 22 := by
-    simp only [Symbolic.Swarm.CREF.TR.setupTr4, Symbolic.Swarm.CREF.TR.setupTr3,
-      Symbolic.Swarm.CREF.TR.setupTr2, Symbolic.Swarm.CREF.TR.setupTr1,
+  have hlen4 : (setupTr4 r.alice r.bob).length = 22 := by
+    simp only [setupTr4, setupTr3, setupTr2, setupTr1,
       DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2]
-  have hlen5 : (Symbolic.Swarm.CREF.TR.setupTr5 r.alice r.bob).length = 26 := by
-    simp only [Symbolic.Swarm.CREF.TR.setupTr5, Symbolic.Swarm.CREF.TR.setupTr4,
-      Symbolic.Swarm.CREF.TR.setupTr3, Symbolic.Swarm.CREF.TR.setupTr2,
-      Symbolic.Swarm.CREF.TR.setupTr1,
+  have hlen5 : (setupTr5 r.alice r.bob).length = 26 := by
+    simp only [setupTr5, setupTr4, setupTr3, setupTr2, setupTr1,
       DY.Trace.append_eq_1, DY.Trace.length_eq_1, DY.Trace.length_eq_2]
-  have hr22 : List.range' 0 (22 - 0) =
-      [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21] := rfl
-  have hr26 : List.range' 0 (26 - 0) =
-      [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25] := rfl
+  have hr22 : List.range' 0 (22 - 0) = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21] := rfl
+  have hr26 : List.range' 0 (26 - 0) = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25] := rfl
   rw [setupRandomsAt, Symbolic.Swarm.CREF.TR.setupTrace_eq r halice]
   cases r.withOpk
   · simp only [Bool.false_eq_true, ↓reduceIte, newIndices,
       DY.Trace.length_eq_1, hlen4, hr22, List.filterMap_cons, List.filterMap_nil]
-    simp [Symbolic.Swarm.CREF.TR.setupTr4, Symbolic.Swarm.CREF.TR.setupTr3,
-      Symbolic.Swarm.CREF.TR.setupTr2, Symbolic.Swarm.CREF.TR.setupTr1,
-      DY.Trace.append_eq_1, DY.Trace.at?, DY.Trace.at_eq_2,
+    simp [setupTr4, setupTr3, setupTr2, setupTr1, DY.Trace.append_eq_1, DY.Trace.at?, DY.Trace.at_eq_2,
       DY.Trace.length_eq_1, DY.Trace.length_eq_2]
     rfl
-  · simp only [↓reduceIte, newIndices,
-      DY.Trace.length_eq_1, hlen5, hr26, List.filterMap_cons, List.filterMap_nil]
-    simp [Symbolic.Swarm.CREF.TR.setupTr5, Symbolic.Swarm.CREF.TR.setupTr4,
-      Symbolic.Swarm.CREF.TR.setupTr3, Symbolic.Swarm.CREF.TR.setupTr2,
-      Symbolic.Swarm.CREF.TR.setupTr1,
-      DY.Trace.append_eq_1, DY.Trace.at?, DY.Trace.at_eq_2,
+  · simp only [↓reduceIte, newIndices, DY.Trace.length_eq_1, hlen5, hr26, List.filterMap_cons, List.filterMap_nil]
+    simp [setupTr5, setupTr4, setupTr3, setupTr2, setupTr1, DY.Trace.append_eq_1, DY.Trace.at?, DY.Trace.at_eq_2,
       DY.Trace.length_eq_1, DY.Trace.length_eq_2]
     rfl
 
@@ -1018,19 +873,16 @@ whenever `GhostAndSemMatchSetup`, `¬ KyberMismatchOn`, and `(gamma interp S g x
 theorem gamma_bobKemShare {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {p : PreKeyFields} {x : PreKeyRep}
     (halice : r.alice ≠ r.bob) (hsetup : GhostAndSemMatchSetup interp r S g)
-    (hnkm : ¬ KyberMismatchOn interp r S g p x)
-    (hct_p : p.kyberCiphertext = some (kyberKey (gamma interp S g x.ct)))
+    (hnkm : ¬ KyberMismatchOn interp r S g p x) (hct_p : p.kyberCiphertext = some (kyberKey (gamma interp S g x.ct)))
     (hct_len : (gamma interp S g x.ct).length = 1568) :
-    gamma interp S g ((DY.Libsignal.PQXDH.errToOption (DY.PQKem.kemDecap (setupSecret r 4) x.ct)).getD
+    gamma interp S g ((errToOption (DY.PQKem.kemDecap (setupSecret r 4) x.ct)).getD
         (DY.PQKem.kemRejKey (setupSecret r 4) x.ct)) =
       (kyberDecapsBytes interp r (gamma interp S g x.ct)).getD [] := by
-  have hp6 : setupPublic r 6 = DY.PQKem.kemPk (setupSecret r 4) :=
-    setupPublic_6_eq_kemPk r halice
-  have hpk_gamma : gamma interp S g (DY.PQKem.kemPk (setupSecret r 4)) =
-      r.opaqueBytes (setupPublic r 6) := by
+  have hp6 : setupPublic r 6 = DY.PQKem.kemPk (setupSecret r 4) := setupPublic_6_eq_kemPk r halice
+  have hpk_gamma : gamma interp S g (DY.PQKem.kemPk (setupSecret r 4)) = r.opaqueBytes (setupPublic r 6) := by
     rw [← hp6]
     exact hsetup.2.1 r.pqpkPubTerm (by simp)
-  cases hdec : DY.Libsignal.PQXDH.errToOption (DY.PQKem.kemDecap (setupSecret r 4) x.ct) with
+  cases hdec : errToOption (DY.PQKem.kemDecap (setupSecret r 4) x.ct) with
   | none =>
     dsimp only [Option.getD]
     have hs4 : setupSecret r 4 = randTerm 16 64 := by
@@ -1055,14 +907,12 @@ theorem gamma_bobKemShare {interp : ExternInterpretation} {r : ProtocolSetup}
     obtain ⟨eTerm, hct_eq, hss_eq⟩ := errToOption_kemDecap_eq_some_iff.mp hdec
     have hct_gamma :
         (if (gamma interp S g eTerm).length = 32 then
-          ((interp kyberEncapsSymbol
-            [r.opaqueBytes (setupPublic r 6), gamma interp S g eTerm]).getD []).take 1568
+          ((interp kyberEncapsSymbol [r.opaqueBytes (setupPublic r 6), gamma interp S g eTerm]).getD []).take 1568
          else []) = gamma interp S g x.ct := by
       conv_rhs => rw [hct_eq, gamma_kemEncap_fst, hpk_gamma]
     have hss_gamma : gamma interp S g ss =
         if (gamma interp S g eTerm).length = 32 then
-          ((interp kyberEncapsSymbol
-            [r.opaqueBytes (setupPublic r 6), gamma interp S g eTerm]).getD []).drop 1568
+          ((interp kyberEncapsSymbol [r.opaqueBytes (setupPublic r 6), gamma interp S g eTerm]).getD []).drop 1568
         else [] := by
       rw [hss_eq, gamma_kemEncap_snd, hpk_gamma]
     have he_len : (gamma interp S g eTerm).length = 32 := by
@@ -1076,8 +926,7 @@ theorem gamma_bobKemShare {interp : ExternInterpretation} {r : ProtocolSetup}
         some (gamma interp S g x.ct, gamma interp S g ss) := by
       unfold kyberEncapsBytes
       rw [show r.pqpkPubTerm = setupPublic r 6 from rfl]
-      cases hout : interp kyberEncapsSymbol
-          [r.opaqueBytes (setupPublic r 6), gamma interp S g eTerm] with
+      cases hout : interp kyberEncapsSymbol [r.opaqueBytes (setupPublic r 6), gamma interp S g eTerm] with
       | none =>
         rw [hout] at hct_gamma
         simp at hct_gamma
@@ -1088,18 +937,15 @@ theorem gamma_bobKemShare {interp : ExternInterpretation} {r : ProtocolSetup}
         dsimp only [Option.getD] at hct_gamma hss_gamma
         rw [← hct_gamma, hss_gamma]
         rfl
-    have hdec_eq : kyberDecapsBytes interp r (gamma interp S g x.ct) =
-        some (gamma interp S g ss) := by
+    have hdec_eq : kyberDecapsBytes interp r (gamma interp S g x.ct) = some (gamma interp S g ss) := by
       refine Classical.byContradiction fun hne => hnkm ?_
       have hx_ct : x.ct = (DY.PQKem.kemEncap r.pqpkPubTerm eTerm).1 := by
         rw [hct_eq, ← hp6]; rfl
-      exact ⟨eTerm, gamma interp S g x.ct, gamma interp S g ss,
-        hx_ct, he_len, hct_p, henc, hne⟩
+      exact ⟨eTerm, gamma interp S g x.ct, gamma interp S g ss, hx_ct, he_len, hct_p, henc, hne⟩
     rw [hdec_eq]
 
 theorem kyberMismatchOn_congr_ct {interp : ExternInterpretation} {r : ProtocolSetup}
-    {S : OpaqueSymbolSemantics} {g : Ghost} {p : PreKeyFields} {x y : PreKeyRep}
-    (h : x.ct = y.ct) :
+    {S : OpaqueSymbolSemantics} {g : Ghost} {p : PreKeyFields} {x y : PreKeyRep} (h : x.ct = y.ct) :
     KyberMismatchOn interp r S g p x ↔ KyberMismatchOn interp r S g p y := by
   unfold KyberMismatchOn
   rw [h]

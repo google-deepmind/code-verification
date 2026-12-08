@@ -30,7 +30,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon
 
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonDefs (KeccakNeonPlacement)
 open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeonSpec (KeccakNeonContracts)
 open LibsignalBinary.Proofs.Crypto.MlKem.KeccakNeon136_06 (

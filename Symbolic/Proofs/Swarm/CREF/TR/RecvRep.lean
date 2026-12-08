@@ -71,6 +71,8 @@ set_option autoImplicit false
 
 namespace Symbolic.Swarm.CREF.TR.RecvRep
 
+open DY.Bytes.PartialFunction (combine_eq)
+
 cref_open
 
 open CryptoProofLib.Refinement (ExternInterpretation)
@@ -157,13 +159,13 @@ unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction concretizeLit (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, litFuns, combine_eq]; rfl⟩
 
 unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, trWireFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, trWireFuns, combine_eq]; rfl⟩
 
 theorem gamma_litOf (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (b : HwBytes) :
     gamma interpretation S g (litOf b) = b := by
@@ -176,8 +178,7 @@ theorem gamma_trWireMsg (interpretation : ExternInterpretation) (S : OpaqueSymbo
     let w : DY.TrWire.TrWireMsg.SubF DY.Bytes :=
       { version := v, senderRatchetKey := rk, counter := c, previousCounter := pc,
         ciphertext := ct, pqRatchet := pq, encodingVariation := ev }
-    gamma interpretation S g (DY.TrWire.trWireMsg v rk c pc ct pq ev) =
-      trWireBytes (g.addr w.pack) ev
+    gamma interpretation S g (DY.TrWire.trWireMsg v rk c pc ct pq ev) = trWireBytes (g.addr w.pack) ev
         { version := v.toNat
           ratchetKey := gamma interpretation S g rk
           counter := c.toNat
@@ -194,18 +195,17 @@ unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction concretizeConcat (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, concatFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, concatFuns, combine_eq]; rfl⟩
 
 unseal DY.Bytes in
 instance (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeVariant interpretation) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, x25519Funs, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    simp only [concretizeAll, allFuns, x25519Funs, combine_eq]; rfl⟩
 
 theorem gamma_concat (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (l r : DY.Bytes) :
-    gamma interpretation S g (Concat.concat l r) =
-      gamma interpretation S g l ++ gamma interpretation S g r := by
+    gamma interpretation S g (Concat.concat l r) = gamma interpretation S g l ++ gamma interpretation S g r := by
   unfold gamma gamma'
   show ((({lhs := l, rhs := r} : DY.Concat.Concat.SubF DY.Bytes).pack).rec (concretizeAll interpretation S g)).bytes = _
   rw [DY.Bytes.rec_eq concretizeConcat (concretizeAll interpretation S g)]; rfl
@@ -217,8 +217,7 @@ theorem gamma_x25519Variant_raw (interpretation : ExternInterpretation) (S : Opa
   unfold gamma gamma'
   rw [DY.Bytes.rec_eq (concretizeVariant interpretation) (concretizeAll interpretation S g)]; rfl
 
-theorem knows_litOf (bs : HwBytes) (tr : ExecTrace) :
-    (litOf bs).AttackerKnows tr :=
+theorem knows_litOf (bs : HwBytes) (tr : ExecTrace) : (litOf bs).AttackerKnows tr :=
   Literal.attacker_knows_literalToBytes _ _
 
 theorem length_litOf (bs : HwBytes) : (litOf bs).length = bs.length := by
@@ -233,8 +232,7 @@ theorem gamma_canonKeyLit (interpretation : ExternInterpretation) (S : OpaqueSym
 
 theorem gamma_variant_canon (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (b : HwBytes) (v : Fin 4) (hv : v ≠ 0) :
-    gamma interpretation S g (x25519Variant (canonKeyLit b) v) =
-      leBytes 32 (if v.val % 2 = 1 then
+    gamma interpretation S g (x25519Variant (canonKeyLit b) v) = leBytes 32 (if v.val % 2 = 1 then
         (if v.val / 2 = 1 ∧ x25519UCoord b + p25519 < 2 ^ 255 then x25519UCoord b + p25519 else x25519UCoord b) + 2 ^ 255
       else (if v.val / 2 = 1 ∧ x25519UCoord b + p25519 < 2 ^ 255 then x25519UCoord b + p25519 else x25519UCoord b)) := by
   simp only [x25519Variant, x25519Key_canonKeyLit, hv, ↓reduceIte]
@@ -290,8 +288,7 @@ theorem gamma_x25519KeyTerm (interpretation : ExternInterpretation) (S : OpaqueS
     generalize x25519UCoord b = u at *
     omega
 
-theorem knows_x25519KeyTerm (b : HwBytes) (tr : ExecTrace) :
-    (x25519KeyTerm b).AttackerKnows tr := by
+theorem knows_x25519KeyTerm (b : HwBytes) (tr : ExecTrace) : (x25519KeyTerm b).AttackerKnows tr := by
   apply DY.Bytes.AttackerKnows.prove X25519.x25519Variant.attackerKnowledge
   exact ⟨canonKeyLit b, keyVariation b, 0, by simp [x25519KeyTerm, x25519Variant, x25519TorsionVariant], Literal.attacker_knows_literalToBytes _ _⟩
 
@@ -299,20 +296,17 @@ theorem knows_x25519KeyTerm (b : HwBytes) (tr : ExecTrace) :
 
 theorem u8OfNat_mod16_toNat : ∀ v < 16, (UInt8.ofNat v % 16).toNat = v := by decide
 
-theorem parseTrSignalMsg_concat_trWireMsg
-    (v : Nat) (rk : DY.Bytes) (c pc : Nat) (ct pq : DY.Bytes)
-    (ev : DY.TrWire.EncodingVariation) (mac : DY.Bytes)
-    (hmac : mac.length = Trunc.trunc8Length) :
-    let wire := DY.TrWire.trWireMsg (UInt8.ofNat v) rk (UInt32.ofNat c)
-      (UInt32.ofNat pc) ct pq ev
-    parseTrSignalMsg (Concat.concat wire mac) =
-      some { wire := wire
-             mac := mac
-             version := UInt8.ofNat v % 16
-             ratchetKey := rk
-             counter := UInt32.ofNat c
-             ciphertext := ct
-             pqRatchet := pq } := by
+theorem parseTrSignalMsg_concat_trWireMsg (v : Nat) (rk : DY.Bytes) (c pc : Nat) (ct pq : DY.Bytes)
+    (ev : DY.TrWire.EncodingVariation) (mac : DY.Bytes) (hmac : mac.length = Trunc.trunc8Length) :
+    let wire := DY.TrWire.trWireMsg (UInt8.ofNat v) rk (UInt32.ofNat c) (UInt32.ofNat pc) ct pq ev
+    parseTrSignalMsg (Concat.concat wire mac) = some
+      { wire := wire
+        mac := mac
+        version := UInt8.ofNat v % 16
+        ratchetKey := rk
+        counter := UInt32.ofNat c
+        ciphertext := ct
+        pqRatchet := pq } := by
   intro wire; unfold parseTrSignalMsg
   have hlen : (Concat.concat wire mac).length - Trunc.trunc8Length = wire.length := by
     rw [Concat.length_concat, hmac]; omega
@@ -325,19 +319,15 @@ theorem parseTrSignalMsg_concat_trWireMsg
 representation `t ∈ recvRepresentations interpretation r₀ S g ms b` built from `DY.TrWire.trWireMsg`
 and `Concat.concat` with `msg.ratchetKey = x25519KeyTerm parsed.senderRatchetKey.bytes.toList`,
 `msg.ciphertext = litOf parsed.ciphertext`, and `msg.pqRatchet = litOf parsed.pqRatchet`. -/
-theorem decrypt_recvRepresentations_nonempty_of_tryFrom
-    (interpretation : ExternInterpretation)
+theorem decrypt_recvRepresentations_nonempty_of_tryFrom (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move) (b : HwBytes)
-    (parsed : SignalMessage)
-    (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed) :
-    ∃ (t : DY.Bytes) (msg : TRSignalMsg),
-      t ∈ recvRepresentations interpretation r₀ S g ms b ∧
+    (parsed : SignalMessage) (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed) :
+    ∃ (t : DY.Bytes) (msg : TRSignalMsg), t ∈ recvRepresentations interpretation r₀ S g ms b ∧
       parseTrSignalMsg t = some msg ∧
       msg.ratchetKey = x25519KeyTerm parsed.senderRatchetKey.bytes.toList ∧
       msg.ciphertext = litOf parsed.ciphertext ∧
       msg.pqRatchet = litOf parsed.pqRatchet := by
-  obtain ⟨v, f, mac, _hv, hb, hmac_len, hv3, hv4, hrk_len, hc_lt, hpc_lt,
-          hver_m, hrk_m, hctr_m, _hpc_m, hct_m⟩ :=
+  obtain ⟨v, f, mac, _hv, hb, hmac_len, hv3, hv4, hrk_len, hc_lt, hpc_lt, hver_m, hrk_m, hctr_m, _hpc_m, hct_m⟩ :=
     DY.Libsignal.TripleRatchet.Refinement.trWireBytes_covered_uniform b parsed hTryFrom
   let rk_term := x25519KeyTerm f.ratchetKey
   let ct_term := litOf f.ciphertext
@@ -357,12 +347,10 @@ theorem decrypt_recvRepresentations_nonempty_of_tryFrom
       pqRatchet := pq_term }
   have hrk_gamma : gamma interpretation S g rk_term = f.ratchetKey :=
     gamma_x25519KeyTerm interpretation S g f.ratchetKey hrk_len
-  have hct_gamma : gamma interpretation S g ct_term = f.ciphertext :=
-    gamma_litOf interpretation S g f.ciphertext
+  have hct_gamma : gamma interpretation S g ct_term = f.ciphertext := gamma_litOf interpretation S g f.ciphertext
   have hpq_gamma : gamma interpretation S g pq_term = parsed.pqRatchet :=
     gamma_litOf interpretation S g parsed.pqRatchet
-  have hmac_gamma : gamma interpretation S g mac_term = mac :=
-    gamma_litOf interpretation S g mac
+  have hmac_gamma : gamma interpretation S g mac_term = mac := gamma_litOf interpretation S g mac
   have hmac_sym_len : mac_term.length = Trunc.trunc8Length := by
     dsimp only [mac_term]
     rw [length_litOf, hmac_len]
@@ -370,19 +358,14 @@ theorem decrypt_recvRepresentations_nonempty_of_tryFrom
   have hparse : parseTrSignalMsg t = some msg :=
     parseTrSignalMsg_concat_trWireMsg f.version rk_term f.counter f.previousCounter
       ct_term pq_term v mac_term hmac_sym_len
-  have hv_toNat : (UInt8.ofNat f.version).toNat = f.version :=
-    Nat.mod_eq_of_lt (by omega)
-  have hc_toNat : (UInt32.ofNat f.counter).toNat = f.counter :=
-    Nat.mod_eq_of_lt hc_lt
-  have hpc_toNat : (UInt32.ofNat f.previousCounter).toNat = f.previousCounter :=
-    Nat.mod_eq_of_lt hpc_lt
-  have hwire_gamma : gamma interpretation S g wire =
-      trWireBytes (g.addr wire) v f parsed.pqRatchet := by
+  have hv_toNat : (UInt8.ofNat f.version).toNat = f.version := Nat.mod_eq_of_lt (by omega)
+  have hc_toNat : (UInt32.ofNat f.counter).toNat = f.counter := Nat.mod_eq_of_lt hc_lt
+  have hpc_toNat : (UInt32.ofNat f.previousCounter).toNat = f.previousCounter := Nat.mod_eq_of_lt hpc_lt
+  have hwire_gamma : gamma interpretation S g wire = trWireBytes (g.addr wire) v f parsed.pqRatchet := by
     dsimp only [wire]
     rw [gamma_trWireMsg, hrk_gamma, hct_gamma, hpq_gamma, hv_toNat, hc_toNat, hpc_toNat]
     cases f; rfl
-  have hb_inst : b = trWireBytes (g.addr wire) v f parsed.pqRatchet ++ mac :=
-    hb (g.addr wire) parsed.pqRatchet
+  have hb_inst : b = trWireBytes (g.addr wire) v f parsed.pqRatchet ++ mac := hb (g.addr wire) parsed.pqRatchet
   have ht_gamma : gamma interpretation S g t = b := by
     dsimp only [t]
     rw [gamma_concat, hwire_gamma, hmac_gamma, ← hb_inst]
@@ -402,8 +385,7 @@ theorem decrypt_recvRepresentations_nonempty_of_tryFrom
     refine ⟨hknows, ht_gamma, by rw [hparse]; rfl, fun msg' hmsg' => ?_⟩
     have hmsg_eq : msg' = msg := by rw [hparse] at hmsg'; exact (Option.some.inj hmsg').symm
     subst hmsg_eq
-    refine ⟨by dsimp only [msg]; rw [hwire_gamma, htake],
-            by dsimp only [msg]; rw [hmac_gamma, hdrop],
+    refine ⟨by dsimp only [msg]; rw [hwire_gamma, htake], by dsimp only [msg]; rw [hmac_gamma, hdrop],
             by
               dsimp only [msg, mac_term]
               unfold spqrHeaded litOf
@@ -418,8 +400,7 @@ theorem decrypt_recvRepresentations_nonempty_of_tryFrom
             fun m hm_try => ?_⟩
     have hm_parsed : m = parsed := by rw [hTryFrom] at hm_try; exact (Except.ok.inj hm_try).symm
     subst hm_parsed
-    refine ⟨by dsimp only [msg]; rw [hct_gamma, hct_m],
-            by dsimp only [msg]; rw [hrk_gamma, hrk_m],
+    refine ⟨by dsimp only [msg]; rw [hct_gamma, hct_m], by dsimp only [msg]; rw [hrk_gamma, hrk_m],
             by dsimp only [msg]; rw [hpq_gamma],
             ?_, ?_⟩
     · dsimp only [msg]
@@ -432,14 +413,11 @@ theorem decrypt_recvRepresentations_nonempty_of_tryFrom
 
 /-- Any byte sequence `b` parsed by `SignalMessage.tryFrom` has a symbolic representation in
 `recvRepresentations`. -/
-theorem recvRepresentations_nonempty_of_tryFrom
-    (interpretation : ExternInterpretation)
+theorem recvRepresentations_nonempty_of_tryFrom (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move) (b : HwBytes)
-    (parsed : SignalMessage)
-    (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed) :
+    (parsed : SignalMessage) (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed) :
     ∃ t, t ∈ recvRepresentations interpretation r₀ S g ms b := by
-  obtain ⟨t, _, ht, -⟩ :=
-    decrypt_recvRepresentations_nonempty_of_tryFrom interpretation r₀ S g ms b parsed hTryFrom
+  obtain ⟨t, _, ht, -⟩ := decrypt_recvRepresentations_nonempty_of_tryFrom interpretation r₀ S g ms b parsed hTryFrom
   exact ⟨t, ht⟩
 
 end Symbolic.Swarm.CREF.TR.RecvRep

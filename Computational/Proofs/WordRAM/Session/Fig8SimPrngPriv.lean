@@ -16,59 +16,8 @@ public import Computational.Proofs.WordRAM.Session.Fig8PrngHooksSOK  -- proof-se
 public import Computational.Proofs.WordRAM.Session.Fig8SimPrngHooks  -- proof-setup: allow-public-import PrngShallowIface, prngMB, and hook state types appear in shared callback signatures
 public import Computational.Proofs.WordRAM.Session.Fig8SimPrngOps  -- proof-setup: allow-public-import prngSiteD, prngReAns, and PRNG cap definitions appear in shared combinator signatures
 public import Computational.Proofs.WordRAM.Session.Fig8SimResidualInst  -- proof-setup: allow-public-import Fig8SimPkg and SessAdvUnliftSimHoles target types for #45 and #46
-import Computational.Proofs.ReductionDsl.CostAlg.Work
-import Computational.Proofs.ReductionDsl.Fig8Atomic
-import Computational.Proofs.ReductionDsl.MacroLift
-import Computational.Proofs.ReductionDsl.Notation
-import Computational.Proofs.ReductionDsl.OpQuery
-import Computational.Proofs.ReductionDsl.OpQuerySess
-import Computational.Proofs.ReductionDsl.PureAuxMacroLift
-import Computational.Proofs.SessionCostedFig8.Bundles
-import Computational.Proofs.SessionCostedHalt
-import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
-import Computational.Proofs.WordRAM.Compile.CodeSizeDepth
-import Computational.Proofs.WordRAM.Compile.CompFitsVal
-import Computational.Proofs.WordRAM.Compile.CompMFTable
-import Computational.Proofs.WordRAM.Compile.DynSites
-import Computational.Proofs.WordRAM.Compile.ExprCompile
-import Computational.Proofs.WordRAM.Compile.Fits
-import Computational.Proofs.WordRAM.Compile.GsuppFiniteA
-import Computational.Proofs.WordRAM.Compile.Interface
-import Computational.Proofs.WordRAM.Compile.NatRange
-import Computational.Proofs.WordRAM.Compile.ReSamp
-import Computational.Proofs.WordRAM.Compile.Spec
-import Computational.Proofs.WordRAM.Native.PqLay
-import Computational.Proofs.WordRAM.Native.SessAnsBridge
-import Computational.Proofs.WordRAM.Session.Fig8AstOps
-import Computational.Proofs.WordRAM.Session.Fig8CkaAdaptersSOK
-import Computational.Proofs.WordRAM.Session.Fig8CkaEngineSOK
-import Computational.Proofs.WordRAM.Session.Fig8CkaFsRecvLift
-import Computational.Proofs.WordRAM.Session.Fig8CkaLiftE
-import Computational.Proofs.WordRAM.Session.Fig8CkaOpLift
-import Computational.Proofs.WordRAM.Session.Fig8Compile
-import Computational.Proofs.WordRAM.Session.Fig8ExtCode
-import Computational.Proofs.WordRAM.Session.Fig8LiftCostsClamped
-import Computational.Proofs.WordRAM.Session.Fig8LiftReSOK
-import Computational.Proofs.WordRAM.Session.Fig8LiftSOK
-import Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs
 import Computational.Proofs.WordRAM.Session.Fig8PhaseCost
-import Computational.Proofs.WordRAM.Session.Fig8PrngQueryCerts
-import Computational.Proofs.WordRAM.Session.Fig8ProtoLen
-import Computational.Proofs.WordRAM.Session.Fig8RedParamsInst
-import Computational.Proofs.WordRAM.Session.Fig8SimAssembler
-import Computational.Proofs.WordRAM.Session.Fig8SimBridge
-import Computational.Proofs.WordRAM.Session.Fig8SimCertOfPkgCka
 import Computational.Proofs.WordRAM.Session.Fig8SimHCost
-import Computational.Proofs.WordRAM.Session.Fig8WireBij
-import Computational.Proofs.WordRAM.Session.KitLiftRe
-import Computational.Proofs.WordRAM.Session.LiftReC
-import Computational.Proofs.WordRAM.Session.LinkInst
-import Computational.Proofs.WordRAM.Session.LinkSlices
-import Computational.Proofs.WordRAM.Session.OuterDFPrngOps
-import Computational.Proofs.WordRAM.Session.OuterDFPrngOpsOpCap
-import Computational.Proofs.WordRAM.Session.OuterDFSimHooks
-import Computational.Proofs.WordRAM.Session.SessLiftSOK
-import Computational.Proofs.WordRAM.Session.SessOpAnsCap
 
 /-!
 # Shared PRNG Engine First-Order Combinators, Hook Callbacks, & `#46 redPRNGPriv` Package
@@ -88,150 +37,76 @@ set_option autoImplicit false
 open OracleComp OracleSpec
 open CryptoGames (Party)
 open CryptoGames.CBC (Plain)
-open CryptoGames.CKA (CKAOp CKASamp DHFun ckaHdrCtTy ckaHdrTy ckaPsTy ckaSMQ ckaSMR)
+open CryptoGames.CKA (CKASamp DHFun ckaSMQ ckaSMR)
 open CryptoGames.FSAEAD (RatchetReceiverState RatchetSenderState)
-open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey currentVersion maxForwardJumps)
-open CryptoGames.PRFPRNG (PRNGTag prngIface prngOps prngSig)
-open CryptoGames.Ratchet (chainKeySeed messageKeySeed rootPRNG)
-open CryptoGames.Ratchet.LibsignalInst (LibsignalCiphertextWithSalt32 LibsignalMsgPublicPart
-  dummyKey)
+open CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey maxForwardJumps)
+open CryptoGames.Ratchet.LibsignalInst (LibsignalCiphertextWithSalt32 LibsignalMsgPublicPart)
 open CryptoGames.Ratchet.LibsignalSim (Fig8C Fig8St)
-open CryptoGames.SM (admissibleLastLeakGuesses isSomeE maxN orE otherE pGet posEpoch posIdx posTy
-  sendsInE validGuessE)
-open CryptoGames.SM.Engine (ConfigEC HooksC Policy authOutE cAfterCorrE cAuthOKE cChallContainsE
-  cCorrAllowedE cEpMgmtE cGsB cGsEpoch cGsIdx cGsSetWin cGsSt cGsTy cGsWin cInTransitE
-  cMustBeCorrectE cRecMsg cRecPos cRecTy cRecordE cSafeInjE cTrivialE challEC commitEC corrDoomE
-  corrEC deliverEC esAbort esG esH esMk esSetG esSetH esTy implEC injectEC leakDoomE modeCfgEC
-  optNatLit privOutC transmitEC vRecvC vRecvStep1C vSendC vpId vpRoot vpSetVR vpTcur vpTcurNat
-  vpTblTy vpTy vpVR vpVS vpΓ)
-open CryptoGames.SM.Construction (Mode bucketAuthCfgEC healEpoch hooksPRNGC initPRNGEStateC
-  prngCommitC prngEsTy prngFsRecvC prngFsSendC prngHsTy prngRevealC prngStartRecvC prngStartSendC
-  prngVpTy redPRNGPrivProg)
-open CryptoVerification.E2E (Bytes idsOf v1SessionRedsHaltedClamped vecU8)
+open CryptoGames.SM (admissibleLastLeakGuesses orE)
+open CryptoGames.SM.Engine (HooksC cGsB cGsTy challEC corrEC deliverEC esG injectEC modeCfgEC
+  transmitEC)
+open CryptoGames.SM.Construction (Mode healEpoch hooksPRNGC redPRNGPrivProg)
+open CryptoVerification.E2E (Bytes idsOf v1SessionRedsHaltedClamped)
 open CryptoVerification.E2E.RAM (Fig8G PrngG gameOf sessionRAMTimeMax)
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
-open CryptoVerification.LibsignalSession (Fig8CostedReds)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
-open MainSecurity (BitCodec Fits LawfulBitCodec RAMMacros RAMWidthOK RAMWordWindow)
-open ReductionDsl (AtomicPureOp BV256 Comp CostedReduction Env Expr IdKey Iface Ops PlainT PtT Sig
-  Ty Var atomicFig8Ops atomicPureOps atomicSessionOps atomicSig boolToParty ckaStOfV ckaStT
-  fig8CtT fig8HdrT fig8SmCodec fsRecvStOfV fsRecvStT fsSendStOfV fsSendStT lctOfV lctT liftRen
-  lpubOfV lpubT prngTargetIface toLEBytes wireSaltCtT)
-open SessionPrim (sessPrimSpec)
+open MainSecurity (BitCodec Fits LawfulBitCodec RAMWidthOK RAMWordWindow)
+open ReductionDsl (Comp CostedReduction Env Expr IdKey Ty atomicFig8Ops atomicSessionOps atomicSig
+  fig8SmCodec fsRecvStT fsSendStT lctT prngTargetIface)
 
 
 namespace Computational.Proofs.WordRAM.Session.Fig8SimPrngPriv
 
-open scoped Computational.Proofs.ReductionDsl.Notation
 open Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs
-  (hooksPRNGBucketAuthForgedHdrC hooksPRNGBucketAuthMainC initPRNGBucketAuthEStateC
-   isHonestHdrPRNGBucketE prngBucketAuthCommitC prngBucketAuthEsTy
-   prngBucketAuthForgedHdrRevealC prngBucketAuthFsRecvC prngBucketAuthFsSendC
-   prngBucketAuthHsTy prngBucketAuthMainStartRecvC prngBucketAuthRevealC
-   prngBucketAuthStage2RedEsTy prngBucketAuthStartRecvC prngBucketAuthStartSendC
-   redPRNGAuthBucketHybridProg)
-open Computational.Proofs.ReductionDsl.CostAlg.Work (exprWork foldrX)
-open Computational.Proofs.ReductionDsl.Fig8Atomic (aeadDecExpr aeadEncExpr chainGenExpr
-  ckaInitAExpr ckaInitBExpr ckaRecvExpr ckaSendExpr defaultEExpr dhSchemeFb eqEExpr eqMExpr
-  eqPtExpr fsAtomicB fsInitRecvExpr fsInitSendExpr fsRecvExpr fsSendExpr lPubOfExpr lamIExpr
-  opPtEncPk pkLitExpr prngInitExpr prngUpExpr toLEBytes8_length unitsPowExpr)
-open Computational.Proofs.ReductionDsl.MacroLift (auxVar dummyRed guardRed mapCtx mapTy)
-open Computational.Proofs.ReductionDsl.OpQuery (OpQ OpQTbl SampQTbl TEmbed guardQ liftC liftE qFree)
-open Computational.Proofs.ReductionDsl.OpQuerySess (sessTblL)
+  (hooksPRNGBucketAuthForgedHdrC hooksPRNGBucketAuthMainC prngBucketAuthCommitC
+   prngBucketAuthFsSendC prngBucketAuthStage2RedEsTy prngBucketAuthStartSendC)
+open Computational.Proofs.ReductionDsl.MacroLift (guardRed mapCtx mapTy)
 open Computational.Proofs.ReductionDsl.PureAuxMacroLift (PureAuxBundle compilePureAuxComp
   compilePureAuxExpr compilePureAuxRed)
-open Computational.Proofs.SessionCostedFig8.Bundles (ckaOpMacro ckaToFig8Adapters
-  compilePrngAtomic fSortCKA fig8CkaOpsShallow fig8RedsInst fig8SplitIn fig8SrcQT fig8SrcRT
-  prngPureAuxBundle)
-open Computational.Proofs.SessionCostedHalt (clampFig8CostedReds dummyFig8SmRed)
-open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (encode_bitvec_len encode_bv8_list_len
-  encode_option_none_len encode_option_some_len encode_plain_len)
+open Computational.Proofs.SessionCostedFig8.Bundles (ckaToFig8Adapters compilePrngAtomic fSortCKA
+  fig8CkaOpsShallow fig8RedsInst fig8SrcRT)
+open Computational.Proofs.SessionCostedHalt (clampFig8CostedReds)
 open Computational.Proofs.WordRAM.Compile.CodeSizeDepth (RedOps)
-open Computational.Proofs.WordRAM.Compile.CompFitsVal (compFitsW_val)
-open Computational.Proofs.WordRAM.Compile.CompMFTable (compSz encode_plain_length)
-open Computational.Proofs.WordRAM.Compile.DynSites (SiteD dynX)
-open Computational.Proofs.WordRAM.Compile.ExprCompile (loopX)
-open Computational.Proofs.WordRAM.Compile.Fits (exprFitsW_val)
-open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW ValFitsW exprFitsW gsupp
-  opFitsK wireEval)
-open Computational.Proofs.WordRAM.Compile.NatRange (Sat)
-open Computational.Proofs.WordRAM.Compile.ReSamp (SampFn reSampC reSampI)
-open Computational.Proofs.WordRAM.Compile.Spec (compFitsW)
+open Computational.Proofs.WordRAM.Compile.DynSites (SiteD)
+open Computational.Proofs.WordRAM.Compile.Interface (AnsPred EnvFitsW ValFitsW exprFitsW)
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
-open Computational.Proofs.WordRAM.Session.OuterDFCkaDFAdapters (encode_ckaStOfV_len_le encode_fsRecvStOfV_len_le encode_fsSendStOfV_len_eq encode_lctOfV_len_eq encode_lpubOfV_len_eq encode_nat_len_le_of_lt_pow encode_optRecv_list_len_eq encode_opt_pt_len_le fig8SmRTSer_bits_arm0_some_le_of_lct fig8SmRTSer_bits_arm2_some_eq fig8SplitIn_sessOK_sessDynKit)
-open Computational.Proofs.WordRAM.Session.Fig8AstOps (fig8RedsInst_redPRNGAuth_redOps
-  fig8RedsInst_redPRNGPriv_redOps redOps_compilePrngAtomic sessDynKit)
-open Computational.Proofs.WordRAM.Session.Fig8CkaAdaptersSOK (adaptQVal adaptRVal ckaCompilePureAuxRed_finish_sessOK ckaCompilePureAuxRed_handle_sessOK ckaCompilePureAuxRed_init_sessOK fig8AdaptR_match_and_outBound fig8ROutBound_arm0_of_le fig8ROutBound_arm1_rejected)
-open Computational.Proofs.WordRAM.Session.Fig8CkaEngineHandlers (deliverEC_hsMid_sessOK injectEC_hsMid_sessOK CES CPS CRR CSMQ CSMR CVP EsInv
-  InvMono VpInv cpaC_bind cpaC_caseOpt cpaC_caseSum cpaC_ite cpaC_ite_u cpaC_let cpaC_ret
-  cpaE_pair cpaMB_and₀ cpaMB_bind₀ cpaMB_bool₀ cpaMB_caseOpt₀ cpaMB_caseSum₀ cpaMB_inl₀ cpaMB_inr₀
-  cpaMB_iteE_u₀ cpaMB_ite_u₀ cpaMB_ite₀ cpaMB_let₀ cpaMB_noOp_eq₀ cpaMB_noOp₀ cpaMB_none₀
-  cpaMB_not₀ cpaMB_orE₀ cpaMB_pair₀ cpaMB_ret₀ cpaMB_some₀ cpaMB_unit₀ challEC_sessOK
-  commitEC_sessOK corrEC_sessOK deliverEC_sessOK esMk_sessOK esSetAbort_esInv esSetAbort_sessOK
-  esSetG_sessOK esSetH_sessOK exposeGoalP implEC_sessOK injectEC_sessOK modeCfgEC_challMsgE_sessOK
-  modeCfgEC_challOKE_sessOK modeCfgEC_injectFullE_sessOK sessOK_conseqQE₀ sessOK_conseqQ₀
-  sessOK_leE₀ sessOK_le₀ transmitEC_sessOK vSendC_sessOK validGuessE_optNatLit_sessOK vpSetVR_sessOK
-  vrCostSum vrCostSum_tset_le vrCostSum_tset_succ_zero vrCostSum_zero_none vrCostSum_zero_tset0)
-open Computational.Proofs.WordRAM.Session.Fig8CkaEngineSOK (CGs CHdrCt CM CRec CgsInv EngineFits
-  Fig8CkaSig RecInv authOutE_sessOK cAfterCorrE_sessOK cAuthOKE_sessOK cChallContainsE_sessOK
-  cCorrAllowedE_sessOK cEpMgmtE_sessOK cGsSetWin_sessOK cInTransitE_sessOK cMustBeCorrectE_sessOK
-  cRecordE_sessOK cSafeInjE_sessOK cTrivialE_sessOK corrDoomE_sessOK cpaC cpaE cpaE_orE cpaE_orE_eq
-  exprFitsW_optNatLit_cpa exprFitsW_pGet_eval exprFitsW_sendsInE exprHasNoOps fits_small_of_hw64
-  leakDoomE_sessOK liftReE_cpa_noOp mkCkaBundle optNatLit_compile_eval optNatLit_hasNoOps
+open Computational.Proofs.WordRAM.Session.Fig8AstOps (redOps_compilePrngAtomic)
+open Computational.Proofs.WordRAM.Session.Fig8CkaAdaptersSOK (adaptQVal adaptRVal
+  ckaCompilePureAuxRed_finish_sessOK ckaCompilePureAuxRed_handle_sessOK
+  ckaCompilePureAuxRed_init_sessOK fig8AdaptR_match_and_outBound fig8ROutBound_arm1_rejected)
+open Computational.Proofs.WordRAM.Session.Fig8CkaEngineHandlers (CSMR EsInv VpInv challEC_sessOK
+  corrEC_sessOK cpaC_bind cpaC_caseOpt cpaC_caseSum cpaC_ite_u cpaC_let cpaE_pair
+  deliverEC_hsMid_sessOK implEC_sessOK injectEC_hsMid_sessOK modeCfgEC_challMsgE_sessOK
+  modeCfgEC_challOKE_sessOK modeCfgEC_injectFullE_sessOK transmitEC_sessOK)
+open Computational.Proofs.WordRAM.Session.Fig8CkaEngineSOK (CHdrCt CM CRec CgsInv EngineFits
+  Fig8CkaSig RecInv cpaC cpaE exprHasNoOps fits_small_of_hw64 liftReE_cpa_noOp mkCkaBundle
   privOutC_sessOK)
-open Computational.Proofs.WordRAM.Session.Fig8CkaFsRecvLift (aeadDecExpr_sessOK
-  eqEExpr_sessOK_asym eqMExpr_sessOK_asym fsRecvExpr_sessOK)
-open Computational.Proofs.WordRAM.Session.Fig8CkaLiftE (liftReC_caseOpt liftReC_caseSum
-  liftReC_compilePureAuxComp_sample liftReC_ite liftReE_and liftReE_bool liftReE_caseOpt
-  liftReE_compilePureAuxExpr_op liftReE_eqN liftReE_findB liftReE_foldrB liftReE_fst liftReE_inl
-  liftReE_inr liftReE_ite liftReE_ite_u liftReE_letE liftReE_nat liftReE_none liftReE_not
-  liftReE_of_qFree liftReE_pair liftReE_snd liftReE_some liftReE_take liftReE_unit liftReE_var)
-open Computational.Proofs.WordRAM.Session.Fig8CkaOpLift (bits_le_of_fits chainGenExpr_sessOK
-  ckaInitAExpr_sessOK ckaInitBExpr_sessOK ckaRecvExpr_sessOK ckaSendExpr_sessOK ckaStBitsLe
-  defaultEExpr_sessOK eqPtExpr_sessOK fsInitRecvExpr_sessOK fsInitSendExpr_sessOK
-  fsSendExpr_sessOK grpTag lPubOfExpr_sessOK lamIExpr_sessOK liftReE_appAux optPtBitsLe
-  prngInitExpr_sessOK prngUpExpr_sessOK ptEncTag pureOpSite symTag unitsPowExpr_sessOK)
-open Computational.Proofs.WordRAM.Session.Fig8Compile (dropSamplePtC fig8ToSessOps inlOpsC inlOpsE
-  isSamplePt noSamp ptStbl sessBaseIface sessReSampFn withAtomicSmp)
+open Computational.Proofs.WordRAM.Session.Fig8CkaLiftE (liftReC_compilePureAuxComp_sample
+  liftReE_and liftReE_bool liftReE_ite_u liftReE_not liftReE_unit)
+open Computational.Proofs.WordRAM.Session.Fig8CkaOpLift (optPtBitsLe)
+open Computational.Proofs.WordRAM.Session.Fig8Compile (fig8ToSessOps sessReSampFn withAtomicSmp)
 open Computational.Proofs.WordRAM.Session.Fig8ExtCode (fig8UnliftedOpB)
 open Computational.Proofs.WordRAM.Session.Fig8LiftCostsClamped (SessAdvUnliftSimHoles)
 open Computational.Proofs.WordRAM.Session.Fig8LiftReSOK (Fig8SimPkg.of_sessOK
-  dummyFig8SmRed_fig8SimPkg dummyRed_inlNone_fig8SimPkg)
+  dummyFig8SmRed_fig8SimPkg)
 open Computational.Proofs.WordRAM.Session.Fig8LiftSOK (SessOK envHd envTl)
-open Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs (Fig8RMatch
-  fig8RMatch_inl_none fig8SmRTSer fig8SmRTSer_bits_arm1)
+open Computational.Proofs.WordRAM.Session.Fig8PhaseCodecs (Fig8RMatch)
 open Computational.Proofs.WordRAM.Session.Fig8PhaseCost (clamped_fig8_cases)
-open Computational.Proofs.WordRAM.Session.Fig8PrngHooksSOK (fits_zero initPRNGBucketAuthEStateC_sessOK initPRNGEStateC_sessOK isHonestHdrPRNGBucketE_sessOK liftReC_eq_kitLiftC liftReE_eq_kitLiftE pbaRootBudget pbaStartRecvBranchBudget prngBucketAuthCommitC_sessOK prngBucketAuthForgedHdrRevealC_sessOK prngBucketAuthFsRecvC_sessOK prngBucketAuthFsSendC_sessOK prngBucketAuthMainStartRecvC_sessOK prngBucketAuthRevealC_sessOK prngBucketAuthStartRecvC_sessOK prngBucketAuthStartSendC_sessOK prngCommitC_sessOK prngFsRecvC_sessOK prngFsSendC_sessOK prngRevealC_sessOK prngStartRecvC_sessOK prngStartSendC_sessOK)
-open Computational.Proofs.WordRAM.Session.Fig8PrngQueryCerts (prngCertAns_gsuppFiniteAll
-  prngChalXQBound prngQueryMacro_sessOK_prngQC_opCap prngReI prngSampMacro_sessOK_prngQC_opCap
-  toTargetPRNGTag)
-open Computational.Proofs.WordRAM.Session.Fig8ProtoLen (optBytesLen signalMsgParse_eval_sum_le)
-open Computational.Proofs.WordRAM.Session.Fig8RedParamsInst (fig8RedParamsInst
-  fig8XF fig8XI fig8XS prngQC witness_regimeA_fig8XS witness_regimeB_fig8XS)
-open Computational.Proofs.WordRAM.Session.Fig8SimAssembler (fig8QinOf fig8QinOf_hQin)
-open Computational.Proofs.WordRAM.Session.Fig8SimBridge (Fig8ROutBound Fig8SimPkg
-  fig8RMatch_inr_inl_none fig8RMatch_inr_inr_none fig8ROutBound_inl_none fig8ROutBound_inr_inl_none
-  fig8ROutBound_inr_inr_none fig8_valFitsW_qenc_of_natFieldsFit_and_fits)
+open Computational.Proofs.WordRAM.Session.Fig8PrngHooksSOK (liftReC_eq_kitLiftC liftReE_eq_kitLiftE)
+open Computational.Proofs.WordRAM.Session.Fig8PrngQueryCerts (prngCertAns_gsuppFiniteAll)
+open Computational.Proofs.WordRAM.Session.Fig8ProtoLen (optBytesLen)
+open Computational.Proofs.WordRAM.Session.Fig8RedParamsInst (fig8RedParamsInst fig8XF fig8XI fig8XS
+  prngQC)
+open Computational.Proofs.WordRAM.Session.Fig8SimAssembler (fig8QinOf)
+open Computational.Proofs.WordRAM.Session.Fig8SimBridge (Fig8ROutBound Fig8SimPkg)
 open Computational.Proofs.WordRAM.Session.Fig8SimCertOfPkgCka (prngCertAns)
-open Computational.Proofs.WordRAM.Session.Fig8SimHCost (fig8SimHCost_redPRNGAuth
-  fig8SimHCost_redPRNGPriv)
+open Computational.Proofs.WordRAM.Session.Fig8SimHCost (fig8SimHCost_redPRNGPriv)
 open Computational.Proofs.WordRAM.Session.Fig8SimResidualInst (fig8SimInst_redPRNGPriv)
 open Computational.Proofs.WordRAM.Session.Fig8WireBij (prngWireBij)
-open Computational.Proofs.WordRAM.Session.KitLiftRe (kitLiftC kitLiftE)
+open Computational.Proofs.WordRAM.Session.KitLiftRe (kitLiftC)
 open Computational.Proofs.WordRAM.Session.LiftReC (liftReC liftReE)
 open Computational.Proofs.WordRAM.Session.LinkInst (pos_of_ramWordWindow)
-open Computational.Proofs.WordRAM.Session.LinkSlices (fig8QueryFit sessQueryMaxF8
-  sessQueryMaxSlot sessQueryMaxSlot_fits_headroom48 sessSendMaxF8 sessionClassesAbs)
-open Computational.Proofs.WordRAM.Session.OuterDFPrngOps (FitsBytesHead PrimAnsOk PrimQueryBnd
-  bytesEq_work_le ckaInitAExpr_ok ckaInitBExpr_ok ckaRecvExpr_ok ckaSendExpr_ok
-  defaultEExpr_ok eqPtExpr_ok fsInitRecvExpr_ok fsInitSendExpr_ok lamIExpr_ok prngInitExpr_ok
-  prngUpExpr_ok)
-open Computational.Proofs.WordRAM.Session.OuterDFPrngOpsOpCap (primAnsOk_prng_opCap
-  primQueryBnd_of_sessDynKit_opCap primQueryBnd_opCap_eqs primQueryBnd_prng_opCap sessOpByteCap
-  sessOpByteCap_eq)
-open Computational.Proofs.WordRAM.Session.OuterDFSimHooks (sessionRAMTimeMax_fits_headroom64)
-open Computational.Proofs.WordRAM.Session.SessLiftSOK (ofCapAndNat)
-open Computational.Proofs.WordRAM.Session.SessOpAnsCap (ckaPrngAnsCap sessOpAnsCap)
+open Computational.Proofs.WordRAM.Session.LinkSlices (sessionClassesAbs)
 open Computational.Proofs.WordRAM.Session.Fig8SimPrngOps (adaptQVal_qenc_bounds
   engineFits_of_prngSlice fig8QinOf_valFitsW fig8ROutBound_arm0_lt192
   fig8ROutBound_arm1_accepted_lt192 fig8ROutBound_arm2_lt192 fig8SplitIn_sessOK_prngQC
@@ -280,32 +155,23 @@ theorem prng_adaptR_match_and_outBound {ℓ w n q : ℕ} {Pt : Type} [BitCodec P
       Fig8ROutBound (ℓ := ℓ) (Pt := Pt) w n q (adaptRVal r ((fig8SmCodec ℓ Pt).qenc t)) := by
   have hpow : (2 : ℕ) ^ w ≤ 2 ^ 192 := Nat.pow_le_pow_right (by decide) hw192
   refine fig8AdaptR_match_and_outBound t r ?_ ?_ ?_ ?_ ?_
-  · rintro ⟨⟨ep, t?⟩, lc⟩ hr
-    subst hr
-    have h1 := hOut.1 ((ep, t?), lc) rfl
+  · rintro ⟨⟨ep, t?⟩, lc⟩ rfl
     exact fig8ROutBound_arm0_lt192 hPt t? lc
-      (lt_of_lt_of_le hVal.1.1 hpow) (lt_of_lt_of_le hVal.2.1 hpow) h1.2.2
-  · rintro ⟨⟨ep, t?⟩, lc⟩ hr
-    subst hr
-    have h2 := hOut.2.1 ((ep, t?), lc) rfl
+      (lt_of_lt_of_le hVal.1.1 hpow) (lt_of_lt_of_le hVal.2.1 hpow) (hOut.1 _ rfl).2.2
+  · rintro ⟨⟨ep, t?⟩, lc⟩ rfl
     exact fig8ROutBound_arm0_lt192 hPt t? lc
-      (lt_of_lt_of_le hVal.1.1 hpow) (lt_of_lt_of_le hVal.2.1 hpow) h2.2.2
-  · rintro (_ | ⟨ep, i, mo'⟩) hr
+      (lt_of_lt_of_le hVal.1.1 hpow) (lt_of_lt_of_le hVal.2.1 hpow) (hOut.2.1 _ rfl).2.2
+  · rintro (_ | ⟨ep, i, mo'⟩) rfl
     · exact fig8ROutBound_arm1_rejected w n q
-    · subst hr
-      have h3 := hOut.2.2.1 (.inr (ep, i, mo')) ep i mo' rfl rfl
-      exact fig8ROutBound_arm1_accepted_lt192 mo'
+    · exact fig8ROutBound_arm1_accepted_lt192 mo'
         (lt_of_lt_of_le hVal.1 hpow) (lt_of_lt_of_le hVal.2.1 hpow)
-        (fun m' hm' => (h3.2.2 m' hm').2)
-  · rintro (_ | ⟨ep, i, mo'⟩) hr
+        fun m' hm' => ((hOut.2.2.1 _ ep i mo' rfl rfl).2.2 m' hm').2
+  · rintro (_ | ⟨ep, i, mo'⟩) rfl
     · exact fig8ROutBound_arm1_rejected w n q
-    · subst hr
-      have h4 := hOut.2.2.2.1 (.inr (ep, i, mo')) ep i mo' rfl rfl
-      exact fig8ROutBound_arm1_accepted_lt192 mo'
+    · exact fig8ROutBound_arm1_accepted_lt192 mo'
         (lt_of_lt_of_le hVal.1 hpow) (lt_of_lt_of_le hVal.2.1 hpow)
-        (fun m' hm' => (h4.2.2 m' hm').2)
-  · rintro ⟨p, rk, vs?, vrTbl, γv, cur?, (tc : ℕ)⟩ hr
-    subst hr
+        fun m' hm' => ((hOut.2.2.2.1 _ ep i mo' rfl rfl).2.2 m' hm').2
+  · rintro ⟨p, rk, vs?, vrTbl, γv, cur?, (tc : ℕ)⟩ rfl
     obtain ⟨htcQ, hvrNone, hSkSum⟩ := hOut.2.2.2.2 _ rfl
     have htcQ' : tc ≤ q := htcQ
     have htcFit : Fits w tc := hVal.2.2.2.2.2.2
@@ -313,14 +179,12 @@ theorem prng_adaptR_match_and_outBound {ℓ w n q : ℕ} {Pt : Type} [BitCodec P
       (lt_of_lt_of_le htcFit hpow) ?_ hSkSum⟩
     · intro ss hss
       have hv : ValFitsW w (aEnc ℓ Pt) (.opt fsSendStT) vs? := hVal.2.2.1
-      rw [hss] at hv
-      exact lt_of_lt_of_le hv.2 hpow
+      rw [hss] at hv; exact lt_of_lt_of_le hv.2 hpow
     · intro k hk rck (ri : ℕ) sk hvr
-      have hkFit : Fits w k := lt_of_le_of_lt hk htcFit
-      have hv : ValFitsW w (aEnc ℓ Pt) (.opt fsRecvStT) (vrTbl k) := hVal.2.2.2.1 k hkFit
+      have hv : ValFitsW w (aEnc ℓ Pt) (.opt fsRecvStT) (vrTbl k) :=
+        hVal.2.2.2.1 k (lt_of_le_of_lt hk htcFit)
       rw [hvr] at hv
-      exact ⟨lt_of_lt_of_le hv.2.1 hpow,
-        fun e he => lt_of_lt_of_le (hv.2.2.2 e he).1 hpow⟩
+      exact ⟨lt_of_lt_of_le hv.2.1 hpow, fun e he => lt_of_lt_of_le (hv.2.2.2 e he).1 hpow⟩
 
 /-- Reachable state invariant for `#46` (`redPRNGPrivProg`) at countdown fuel `m ≤ q`
 (`q - m` queries elapsed) and `Bmax = prngBmax q` (`= (q + 1) * (maxForwardJumps + 1)`, SAUD-9). -/
@@ -730,7 +594,13 @@ theorem prngRrMsgOK_split {Pt : Type} {q ℓ n : ℕ} (idx : ℕ) (mOut : CM ℓ
   ⟨h.1, le_trans (Nat.le_add_right _ _) h.2, le_trans (Nat.le_add_left _ _) h.2⟩
 
 private def prngStepCap (ℓ n q : ℕ) : ℕ := 500 * n + 200000 * ℓ + 2 ^ 38 * (q + 2)
-private theorem prngStepCap_le_fig8XS {ℓ n q : ℕ} : prngStepCap ℓ n q ≤ fig8XS ℓ n q := by dsimp only [prngStepCap, fig8XS]; norm_num; linarith
+
+private theorem prngStepCap_le_fig8XS {ℓ n q : ℕ} : prngStepCap ℓ n q ≤ fig8XS ℓ n q := by
+  dsimp only [prngStepCap, fig8XS]; omega
+
+private theorem prng_k_mul_le {ℓ q k : ℕ} (hℓ : ℓ < 10 ^ 6) (hk : k ≤ q) :
+    k * (3250000 + (44 * ℓ + 130000) + 10000 + 10000) ≤ q * 48000000 :=
+  Nat.mul_le_mul hk (by omega)
 
 private theorem prngPrivStep_le_fig8XS {ℓ n q k : ℕ} (hℓ : ℓ < 10 ^ 6) (hk : k ≤ q) :
     0 + 0 + max (52000000 + max (50000 + 10000 + 10000) (prngFsSendBudget ℓ))
@@ -739,33 +609,30 @@ private theorem prngPrivStep_le_fig8XS {ℓ n q k : ℕ} (hℓ : ℓ < 10 ^ 6) (
             (10000 + (87 * ℓ + 2600000) + 10000 + (87 * ℓ + 2600000) + (130 * ℓ + 10000)))
           (max (k * (3250000 + (44 * ℓ + 130000) + 10000 + 10000) + 11000000 + prngFsRecvBudget ℓ n) 0))) ≤
       fig8XS ℓ n q := by
-  have hkB : k * (3250000 + (44 * ℓ + 130000) + 10000 + 10000) ≤ q * 48000000 := by norm_num at hℓ ⊢; nlinarith
-  have hSend : 52000000 + max (50000 + 10000 + 10000) (prngFsSendBudget ℓ) ≤ prngStepCap ℓ n q := by
-    have hm : max (50000 + 10000 + 10000) (prngFsSendBudget ℓ) ≤ prngFsSendBudget ℓ := Nat.max_le.mpr ⟨by dsimp only [prngFsSendBudget]; omega, le_rfl⟩
-    dsimp only [prngStepCap, prngFsSendBudget] at hm ⊢; norm_num; linarith
-  have hDl : k * (3250000 + (44 * ℓ + 130000) + 10000 + 10000) + 11000000 + prngFsRecvBudget ℓ n +
-      (10000 + (87 * ℓ + 2600000) + 10000 + (87 * ℓ + 2600000) + (130 * ℓ + 10000)) ≤ prngStepCap ℓ n q := by
-    dsimp only [prngStepCap, prngFsRecvBudget]; norm_num; linarith
-  simp only [Nat.zero_add]
-  exact le_trans (Nat.max_le.mpr ⟨hSend, Nat.max_le.mpr ⟨hSend, Nat.max_le.mpr ⟨hDl, Nat.max_le.mpr ⟨le_trans (Nat.le_add_right _ _) hDl, Nat.zero_le _⟩⟩⟩⟩) prngStepCap_le_fig8XS
+  have hkB := prng_k_mul_le hℓ hk
+  refine le_trans ?_ prngStepCap_le_fig8XS
+  dsimp only [prngStepCap, prngFsSendBudget, prngFsRecvBudget]
+  omega
 
 theorem prngAuthStep_le_fig8XS {ℓ n q k : ℕ} (hℓ : ℓ < 10 ^ 6) (hk : k ≤ q) :
     max (3250000 * (q + 1) + 55000000 + max (50000 + 10000 + 10000) (prngFsSendBudget ℓ))
-      (k * (3250000 + (44 * ℓ + 130000) + 10000 + 10000) + 3250000 * (q + 1) + 33250000 + prngFsRecvBudget ℓ n +
-        (10000 + (87 * ℓ + 2600000) + 10000 + (87 * ℓ + 2600000) + (130 * ℓ + 10000))) ≤ fig8XS ℓ n q := by
-  have hkB : k * (3250000 + (44 * ℓ + 130000) + 10000 + 10000) ≤ q * 48000000 := by norm_num at hℓ ⊢; nlinarith
-  have hSend : 3250000 * (q + 1) + 55000000 + max (50000 + 10000 + 10000) (prngFsSendBudget ℓ) ≤ prngStepCap ℓ n q := by
-    have hm : max (50000 + 10000 + 10000) (prngFsSendBudget ℓ) ≤ prngFsSendBudget ℓ := Nat.max_le.mpr ⟨by dsimp only [prngFsSendBudget]; omega, le_rfl⟩
-    dsimp only [prngStepCap, prngFsSendBudget] at hm ⊢; norm_num; linarith
-  have hRecv : k * (3250000 + (44 * ℓ + 130000) + 10000 + 10000) + 3250000 * (q + 1) + 33250000 + prngFsRecvBudget ℓ n +
-      (10000 + (87 * ℓ + 2600000) + 10000 + (87 * ℓ + 2600000) + (130 * ℓ + 10000)) ≤ prngStepCap ℓ n q := by
-    dsimp only [prngStepCap, prngFsRecvBudget]; norm_num; linarith
-  exact le_trans (Nat.max_le.mpr ⟨hSend, hRecv⟩) prngStepCap_le_fig8XS
+      (k * (3250000 + (44 * ℓ + 130000) + 10000 + 10000) + 3250000 * (q + 1) + 33250000 +
+        prngFsRecvBudget ℓ n +
+        (10000 + (87 * ℓ + 2600000) + 10000 + (87 * ℓ + 2600000) + (130 * ℓ + 10000))) ≤
+      fig8XS ℓ n q := by
+  have hkB := prng_k_mul_le hℓ hk
+  refine le_trans ?_ prngStepCap_le_fig8XS
+  dsimp only [prngStepCap, prngFsSendBudget, prngFsRecvBudget]
+  omega
 
-theorem prngPrivInit_le_fig8XI {ℓ q : ℕ} : 560000 + 30000250 ≤ fig8XI ℓ q := by dsimp only [fig8XI]; norm_num; linarith
-theorem prngAuthInit_le_fig8XI {ℓ q : ℕ} : 560000 + (3250000 * (q + 1) + 35000250) ≤ fig8XI ℓ q := by dsimp only [fig8XI]; norm_num; linarith
-private theorem prngFin250_le_fig8XF : 0 + 0 + (0 + 250) ≤ fig8XF := by dsimp only [fig8XF]; norm_num
-theorem prngFin0_le_fig8XF : 0 + 0 ≤ fig8XF := by dsimp only [fig8XF]; norm_num
+theorem prngPrivInit_le_fig8XI {ℓ q : ℕ} : 560000 + 30000250 ≤ fig8XI ℓ q := by
+  dsimp only [fig8XI]; omega
+theorem prngAuthInit_le_fig8XI {ℓ q : ℕ} : 560000 + (3250000 * (q + 1) + 35000250) ≤ fig8XI ℓ q := by
+  dsimp only [fig8XI]; omega
+private theorem prngFin250_le_fig8XF : 0 + 0 + (0 + 250) ≤ fig8XF := by
+  dsimp only [fig8XF]; omega
+theorem prngFin0_le_fig8XF : 0 + 0 ≤ fig8XF := by
+  dsimp only [fig8XF]; omega
 
 section PrngHookCallbacks
 
@@ -778,11 +645,6 @@ local notation "OO_q" => fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam (prng
 local notation "EnvP" Γ:max => Env (mapCtx (fSortCKA ℓ Pt) (Ty.prod IdKey IdKey) Γ)
 local notation "PMkE" => PrngMkESOK hWin hLawfulPt C K Dh encPt encT decT idOf lam (prngBmax q)
 local notation "PMkC" => PrngMkCSOK hWin hLawfulPt C K Dh encPt encT decT idOf lam (prngBmax q)
-local notation "PSOK" =>
-  SessOK w (aEnc ℓ Pt) (prngSpecAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
-    (prngSpecSiteD hWin hLawfulPt C K Dh encPt encT decT lam)
-local notation "PE" => prngE hWin C K Dh encPt encT decT idOf lam (prngBmax q)
-local notation "PC" => prngC hWin C K Dh encPt encT decT idOf lam (prngBmax q)
 local notation "MkBndQ" => prngMkBnd ℓ Pt C Dh encPt encT idOf lam (prngBmax q)
 
 include hWin hLawfulPt C K idOf Dh encPt encT decT lam
@@ -979,14 +841,14 @@ theorem pba_forgedFsRecv_cb (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hW :
     (_ : PrngMkESOK hWin hLawfulPt C K Dh encPt encT decT idOf lam (prngBmax q) Ph pE (fun _ _ => True) 0)
     (_ : PrngMkESOK hWin hLawfulPt C K Dh encPt encT decT idOf lam (prngBmax q) Ph tE (fun _ tv => tv ≤ k + 1) 0)
     (hrs : PrngMkESOK hWin hLawfulPt C K Dh encPt encT decT idOf lam (prngBmax q) Ph rsE
-      (fun ρ rsv => prngRsvOK k rsv ∧ rsv = (compilePureAuxExpr (mkCkaBundle (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (idOf := idOf) (lam := lam) (B0 := prngBmax q) (I := prngTargetIface ℓ Pt) (I₁ := PrngShallowIface ℓ Pt) (prngMB ℓ Pt C Dh encPt encT idOf lam (prngBmax q)).sampMacro (prngMB ℓ Pt C Dh encPt encT idOf lam (prngBmax q)).queryMacro) rsE).eval ρ) 0)
+      (fun ρ rsv => prngRsvOK k rsv ∧ rsv = (compilePureAuxExpr (prngMkBnd ℓ Pt C Dh encPt encT idOf lam (prngBmax q)) rsE).eval ρ) 0)
     (hhdr : PrngMkESOK hWin hLawfulPt C K Dh encPt encT decT idOf lam (prngBmax q) Ph hdrE (fun _ (hd : ℕ × Option Pt) => hd.1 ≤ k + 1 ∧ optPtBitsLe 512 hd.2) 0)
     (he : PrngMkESOK hWin hLawfulPt C K Dh encPt encT decT idOf lam (prngBmax q) Ph eE (fun _ (ev : (lctT (ℓ := ℓ) (Pt := Pt)).denote) => ev.2.1.1.length ≤ prngWLen ℓ n) 0)
     (_ : PrngMkESOK hWin hLawfulPt C K Dh encPt encT decT idOf lam (prngBmax q) Ph recE (fun _ (ro : Option (CRec ℓ Pt)) => ∀ r1, ro = some r1 → RecInv qep' k (prngRawCap ℓ) (prngMCap ℓ) 512 r1) 0) :
     PrngMkCSOK hWin hLawfulPt C K Dh encPt encT decT idOf lam (prngBmax q) Ph
       ((hooksPRNGBucketAuthForgedHdrC (q + 1) (prngBmax q) 1 qep' tL t).fsRecv hE ctxE pE tE rsE hdrE eE recE)
       (fun ρh y => pbaHsOK (k + 1) y.2 ∧ ∀ inner v' idx mOut, y.1 = some inner → inner = some (v', idx, mOut) →
-        prngRsvOK (k + 1) v' ∧ prngRsvCost v' ≤ prngRsvCost ((compilePureAuxExpr (mkCkaBundle (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (idOf := idOf) (lam := lam) (B0 := prngBmax q) (I := prngTargetIface ℓ Pt) (I₁ := PrngShallowIface ℓ Pt) (prngMB ℓ Pt C Dh encPt encT idOf lam (prngBmax q)).sampMacro (prngMB ℓ Pt C Dh encPt encT idOf lam (prngBmax q)).queryMacro) rsE).eval ρh) + maxForwardJumps ∧ prngRrMsgOK q ℓ n (idx, mOut))
+        prngRsvOK (k + 1) v' ∧ prngRsvCost v' ≤ prngRsvCost ((compilePureAuxExpr (prngMkBnd ℓ Pt C Dh encPt encT idOf lam (prngBmax q)) rsE).eval ρh) + maxForwardJumps ∧ prngRrMsgOK q ℓ n (idx, mOut))
       (prngFsRecvBudget ℓ n) :=
   hook_out ((prngBucketAuthFsRecvC_sessOK_prngQC hWin hℓ hW hLawfulPt hPt C K Dh encPt encT decT idOf lam hk_le hE ctxE pE tE rsE hdrE eE recE (hook_in hh) (hook_in hrs) (hook_in hhdr) (hook_in he)).conseq (fun _ h => h) (fun _ _ _ h => h) (by omega))
 
@@ -1004,14 +866,14 @@ theorem pba_mainFsRecv_cb (hWin : RAMWordWindow w) (hℓ : ℓ < 10 ^ 6) (hW : R
     (_ : PrngMkESOK hWin hLawfulPt C K Dh encPt encT decT idOf lam (prngBmax q) Ph pE (fun _ _ => True) 0)
     (_ : PrngMkESOK hWin hLawfulPt C K Dh encPt encT decT idOf lam (prngBmax q) Ph tE (fun _ tv => tv ≤ k + 1) 0)
     (hrs : PrngMkESOK hWin hLawfulPt C K Dh encPt encT decT idOf lam (prngBmax q) Ph rsE
-      (fun ρ rsv => prngRsvOK k rsv ∧ rsv = (compilePureAuxExpr (mkCkaBundle (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (idOf := idOf) (lam := lam) (B0 := prngBmax q) (I := prngTargetIface ℓ Pt) (I₁ := PrngShallowIface ℓ Pt) (prngMB ℓ Pt C Dh encPt encT idOf lam (prngBmax q)).sampMacro (prngMB ℓ Pt C Dh encPt encT idOf lam (prngBmax q)).queryMacro) rsE).eval ρ) 0)
+      (fun ρ rsv => prngRsvOK k rsv ∧ rsv = (compilePureAuxExpr (prngMkBnd ℓ Pt C Dh encPt encT idOf lam (prngBmax q)) rsE).eval ρ) 0)
     (hhdr : PrngMkESOK hWin hLawfulPt C K Dh encPt encT decT idOf lam (prngBmax q) Ph hdrE (fun _ (hd : ℕ × Option Pt) => hd.1 ≤ k + 1 ∧ optPtBitsLe 512 hd.2) 0)
     (he : PrngMkESOK hWin hLawfulPt C K Dh encPt encT decT idOf lam (prngBmax q) Ph eE (fun _ (ev : (lctT (ℓ := ℓ) (Pt := Pt)).denote) => ev.2.1.1.length ≤ prngWLen ℓ n) 0)
     (_ : PrngMkESOK hWin hLawfulPt C K Dh encPt encT decT idOf lam (prngBmax q) Ph recE (fun _ (ro : Option (CRec ℓ Pt)) => ∀ r1, ro = some r1 → RecInv qep' k (prngRawCap ℓ) (prngMCap ℓ) 512 r1) 0) :
     PrngMkCSOK hWin hLawfulPt C K Dh encPt encT decT idOf lam (prngBmax q) Ph
       ((hooksPRNGBucketAuthMainC (q + 1) (prngBmax q) 1 qep' tL t).fsRecv hE ctxE pE tE rsE hdrE eE recE)
       (fun ρh y => pbaHsOK (k + 1) y.2 ∧ ∀ inner v' idx mOut, y.1 = some inner → inner = some (v', idx, mOut) →
-        prngRsvOK (k + 1) v' ∧ prngRsvCost v' ≤ prngRsvCost ((compilePureAuxExpr (mkCkaBundle (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (idOf := idOf) (lam := lam) (B0 := prngBmax q) (I := prngTargetIface ℓ Pt) (I₁ := PrngShallowIface ℓ Pt) (prngMB ℓ Pt C Dh encPt encT idOf lam (prngBmax q)).sampMacro (prngMB ℓ Pt C Dh encPt encT idOf lam (prngBmax q)).queryMacro) rsE).eval ρh) + maxForwardJumps ∧ prngRrMsgOK q ℓ n (idx, mOut))
+        prngRsvOK (k + 1) v' ∧ prngRsvCost v' ≤ prngRsvCost ((compilePureAuxExpr (prngMkBnd ℓ Pt C Dh encPt encT idOf lam (prngBmax q)) rsE).eval ρh) + maxForwardJumps ∧ prngRrMsgOK q ℓ n (idx, mOut))
       (prngFsRecvBudget ℓ n) :=
   hook_out ((prngBucketAuthFsRecvC_sessOK_prngQC hWin hℓ hW hLawfulPt hPt C K Dh encPt encT decT idOf lam hk_le hE ctxE pE tE rsE hdrE eE recE (hook_in hh) (hook_in hrs) (hook_in hhdr) (hook_in he)).conseq (fun _ h => h) (fun _ _ _ ⟨hh', hrest⟩ => ⟨pbaInvMono.hs_mono (Nat.le_succ k) hh', hrest⟩) (by omega))
 
@@ -1049,12 +911,8 @@ local notation "EnvP" Γ:max => Env (mapCtx (fSortCKA ℓ Pt) (Ty.prod IdKey IdK
 local notation "PSOK" =>
   SessOK w (aEnc ℓ Pt) (prngSpecAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
     (prngSpecSiteD hWin hLawfulPt C K Dh encPt encT decT lam)
-local notation "RSOK" =>
-  SessOK w (aEnc ℓ Pt) (prngReAns (ℓ := ℓ) hWin C K Dh encPt encT decT lam)
-    (prngSiteD hWin hLawfulPt C K Dh encPt encT decT lam)
 local notation "PE" => prngE hWin C K Dh encPt encT decT idOf lam (prngBmax q)
 local notation "PC" => prngC hWin C K Dh encPt encT decT idOf lam (prngBmax q)
-local notation "PNoOp" => prngNoOp (ℓ := ℓ) hWin hLawfulPt C K Dh encPt encT decT idOf lam (prngBmax q)
 
 include hWin hLawfulPt C K idOf Dh encPt encT decT lam
 
@@ -1316,7 +1174,7 @@ noncomputable def active_redPRNGPriv_fig8SimPkg_impl {ℓ w n qep q qep' i : ℕ
   have htLΔFit : ∀ l, mo.policy.tL = some l → Fits w (l + (2 + 1)) := fun l hl =>
     lt_of_le_of_lt (by have := htL_lt l hl; omega) hB
   have hL : Fits w (q + 1) := lt_of_le_of_lt (by omega) hB
-  have hΔ : Fits w (2 + 1) := fits_small_of_hw64 hWin.1 (by norm_num)
+  have hΔ : Fits w (2 + 1) := fits_small_of_hw64 hWin.1 (by omega)
   change Fig8SimPkg C K Dh encPt encT decT lam (prngTargetIface ℓ Pt) w hw0 n q
     (prngCertAns C K Dh encPt encT decT lam) qc (fig8QinOf Pt ℓ w n) q
     (fig8XI ℓ q) (fig8XS ℓ n q) fig8XF

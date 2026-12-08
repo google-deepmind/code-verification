@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.Exit1EagerSessionCommit.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `Exit1EagerSessionCommit`. -/
@@ -19,10 +21,23 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.Exit1EagerSessionCommit.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.Exit1EagerSessionCommit.FastInputs (
-  eescFastKgInpA eescKgFilesA eescFastKgInpB eescKgFilesB eescFastInp0 eescFiles0
-  eescFastInp1 eescFiles1 eescFastOut1 eescFastInp2 eescFiles2 eescFastInp3
-  eescFiles3 eescFastOut3
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.Exit1EagerSessionCommit.FastInputs (
+  eescFastKgInpARaw eescFastKgInpBRaw eescFastInp0Raw eescFastInp1Raw eescFastInp2Raw
+  eescFastInp3Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.Exit1EagerSessionCommit.FastInputs (
+  eescKgFilesA eescKgFilesB eescFiles0 eescFiles1 eescFastOut1 eescFiles2 eescFiles3
+  eescFastOut3
+)
+
+def eescFastKgInpA : Inputs := toCliInputs eescFastKgInpARaw
+def eescFastKgInpB : Inputs := toCliInputs eescFastKgInpBRaw
+def eescFastInp0 : Inputs := toCliInputs eescFastInp0Raw
+def eescFastInp1 : Inputs := toCliInputs eescFastInp1Raw
+def eescFastInp2 : Inputs := toCliInputs eescFastInp2Raw
+def eescFastInp3 : Inputs := toCliInputs eescFastInp3Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.Exit1EagerSessionCommit.Files

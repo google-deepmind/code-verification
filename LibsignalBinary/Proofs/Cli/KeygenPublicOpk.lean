@@ -37,7 +37,7 @@ namespace LibsignalBinary.Proofs.Cli.KeygenPublicOpk
 
 open Arm64 (leBytes32 leBytes64 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac GName Entails Reaches AbiCallOk MachineRegs
   CodeAtomLoaded RODataAtomLoaded regsOwn
   emp ptsTo ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_nil ptsTo_append ptsTo_split_at_eq
@@ -46,7 +46,7 @@ open Carbon (
   bupd_intro bupd_mono bupd_sepConj bupd_frame_r emp_sepConj sepConj_emp pure_true
   roDataAtomLoaded_bounds roDataAtomLoaded_noRelocs
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngBlock)
 open CryptoGames.LibsignalSession (PublicKey)
 open CryptoVerification.SignalSession (le32)
@@ -112,23 +112,23 @@ attribute [local simp]
     BitVec.truncate 32 (BitVec.zeroExtend 64 x) = x := by bv_omega
 
 @[local simp] private theorem readSlice_leBytes128_pair_0 (a b : BitVec 128) :
-    Carbon.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 16 = leBytes128 a := by
-  unfold Carbon.Pure.readSlice
+    AtomSep.Pure.readSlice (leBytes128 a ++ leBytes128 b) 0 16 = leBytes128 a := by
+  unfold AtomSep.Pure.readSlice
   simp [List.take_left' (by simp : (leBytes128 a).length = 16)]
 
 @[local simp] private theorem readSlice_leBytes128_pair_16 (a b : BitVec 128) :
-    Carbon.Pure.readSlice (leBytes128 a ++ leBytes128 b) 16 16 = leBytes128 b := by
-  unfold Carbon.Pure.readSlice
+    AtomSep.Pure.readSlice (leBytes128 a ++ leBytes128 b) 16 16 = leBytes128 b := by
+  unfold AtomSep.Pure.readSlice
   simp [List.drop_left' (by simp : (leBytes128 a).length = 16)]
 
 @[local simp] private theorem leBytes128_word128_pair_0 (a b : BitVec 128) :
     leBytes128 (word128OfBytesLE (leBytes128 a ++ leBytes128 b) 0) = leBytes128 a := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (xs := leBytes128 a ++ leBytes128 b) (off := 0) (by simp)]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (xs := leBytes128 a ++ leBytes128 b) (off := 0) (by simp)]
   simp [List.take_left' (by simp : (leBytes128 a).length = 16)]
 
 @[local simp] private theorem leBytes128_word128_pair_16 (a b : BitVec 128) :
     leBytes128 (word128OfBytesLE (leBytes128 a ++ leBytes128 b) 16) = leBytes128 b := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (xs := leBytes128 a ++ leBytes128 b) (off := 16) (by simp)]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (xs := leBytes128 a ++ leBytes128 b) (off := 16) (by simp)]
   simp [List.drop_left' (by simp : (leBytes128 a).length = 16)]
 
 private theorem publicKey_serialize_length (pk : PublicKey) : pk.serialize.length = 33 := by
@@ -185,16 +185,16 @@ private theorem rodata_opk_dir_ptsTo (pl : LinkPlacement) :
   have hsz : lanon_003f00a79e91920624d59726495b7b90_47Atom.size = oneTimePreKeysDirBytes.length := by
     decide
   refine Entails.trans hro ?_
-  rw [Carbon.pers_dup (RODataAtomLoaded lanon_003f00a79e91920624d59726495b7b90_47Atom pl)]
-  refine Entails.trans (Carbon.sepConj_mono
+  rw [AtomSep.pers_dup (RODataAtomLoaded lanon_003f00a79e91920624d59726495b7b90_47Atom pl)]
+  refine Entails.trans (AtomSep.sepConj_mono
     (roDataAtomLoaded_bounds lanon_003f00a79e91920624d59726495b7b90_47Atom pl)
     (roDataAtomLoaded_noRelocs (atom := lanon_003f00a79e91920624d59726495b7b90_47Atom) (pl := pl))) ?_
   rw [hbytes, hsz]
-  exact Carbon.pure_sepConj_elim_left fun ⟨_, hbnd⟩ =>
+  exact AtomSep.pure_sepConj_elim_left fun ⟨_, hbnd⟩ =>
     pure_sepConj_intro_left (by omega) Entails.rfl
 
 private theorem pure_eq_emp {P : Prop} (h : P) : (⌜P⌝ : SepProp) = emp :=
-  (congrArg Carbon.pure (propext ⟨fun _ => trivial, fun _ => h⟩)).trans pure_true
+  (congrArg AtomSep.pure (propext ⟨fun _ => trivial, fun _ => h⟩)).trans pure_true
 
 private theorem publicKeyAt_as_qq (p : BitVec 64) (pk : PublicKey) (hp : p.toNat + 32 ≤ 2 ^ 64) :
     PublicKeyAt p .full pk =
@@ -205,12 +205,12 @@ private theorem publicKeyAt_as_qq (p : BitVec 64) (pk : PublicKey) (hp : p.toNat
   have hsplit := ptsTo_split_at_eq (base := p) (dq := .full) (bs := pk.bytes.toList) (k := 16)
     (by omega) (by omega)
   have h0 : leBytes128 (word128OfBytesLE pk.bytes.toList 0) = pk.bytes.toList.take 16 := by
-    have := Carbon.Pure.leBytes128_word128OfBytesLE (xs := pk.bytes.toList) (off := 0) (by omega)
-    simpa [Carbon.Pure.readSlice] using this
+    have := AtomSep.Pure.leBytes128_word128OfBytesLE (xs := pk.bytes.toList) (off := 0) (by omega)
+    simpa [AtomSep.Pure.readSlice] using this
   have h1 : leBytes128 (word128OfBytesLE (pk.bytes.toList.drop 16) 0) = pk.bytes.toList.drop 16 := by
     have hlen16 : (pk.bytes.toList.drop 16).length = 16 := by simp [hlen]
-    have := Carbon.Pure.leBytes128_word128OfBytesLE (xs := pk.bytes.toList.drop 16) (off := 0) (by omega)
-    simpa [Carbon.Pure.readSlice, List.take_of_length_le (Nat.le_of_eq hlen16)] using this
+    have := AtomSep.Pure.leBytes128_word128OfBytesLE (xs := pk.bytes.toList.drop 16) (off := 0) (by omega)
+    simpa [AtomSep.Pure.readSlice, List.take_of_length_le (Nat.le_of_eq hlen16)] using this
   rw [pure_eq_emp hp, emp_sepConj, hsplit]
   unfold ptsToU128
   rw [h0, h1]
@@ -392,13 +392,13 @@ theorem cli_pub_one_time_pre_key_deser_atom_ok
         oneTimePreKeysDirBytes.length ≤ 2 ^ 64⌝ ∗
       ptsTo (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) .discarded
         oneTimePreKeysDirBytes) ∗ ctx :=
-    Entails.trans (Entails.of_eq (Carbon.pers_dup ctx))
+    Entails.trans (Entails.of_eq (AtomSep.pers_dup ctx))
       (sepConj_mono_left ctx (Entails.trans hctxS (rodata_opk_dir_ptsTo pl)))
   refine Reaches.mono_pre (P' :=
       ⌜(pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id).toNat +
         oneTimePreKeysDirBytes.length ≤ 2 ^ 64⌝ ∗
       (ptsTo (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) .discarded
-        oneTimePreKeysDirBytes ∗ ctx ∗ regsOwn rb0 ∗ Carbon.StackBelow rb0.sp (1400 + 4960) ∗
+        oneTimePreKeysDirBytes ∗ ctx ∗ regsOwn rb0 ∗ AtomSep.StackBelow rb0.sp (1400 + 4960) ∗
         ptsToUninit rb0.x0 48 ∗
         LibsignalBinary.Proofs.Cli.ExtDepsTypes.DirOwn (MallocngBlock γ) rb0.x1 pathPtr pathLen .full changed ∗
         PreKeyRecordOwn (MallocngBlock γ) rb0.x2 dqRec pk.serialize privBytes preKeyId ∗
@@ -407,7 +407,7 @@ theorem cli_pub_one_time_pre_key_deser_atom_ok
   refine Reaches.pure_left fun hopkDirBnd => ?_
   have hctx_with_ro :
       (ctx ∗ ptsTo (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) .discarded
-        oneTimePreKeysDirBytes) ⊢ ctx := Carbon.sepConj_elim_left _ _
+        oneTimePreKeysDirBytes) ⊢ ctx := AtomSep.sepConj_elim_left _ _
   have hcode_with_ro :
       (ctx ∗ ptsTo (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_47Atom.id) .discarded
         oneTimePreKeysDirBytes) ⊢ CodeAtomLoaded cliPublicFilesOneTimePreKeyAtom pl :=

@@ -47,13 +47,13 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedWrap
 
 open Arm64 (leBytes64 word32OfBytesLE USER_VA_LIMIT)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac SepProp MachineRegs StackBelow CalleeSavedAt CalleeSavedPreserved AbiCallOk Entails Reaches
   regsOwn ptsTo ptsTo_append ptsToUninit ptsToUninit_add
   stackBelow_alloc stackBelow_free_uninit CalleeSavedAt_to_ptsToUninit
   Reaches_ptsToUninit_va_bound sepConj_mono_right
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement RelocSite CodeAtomLoaded relocSiteAt step_atom_call26_frameX30)
+open AtomSep.ObjLink (CodeAtom LinkPlacement RelocSite CodeAtomLoaded relocSiteAt step_atom_call26_frameX30)
 open VerifiedLibraries.MuslRust (
   memsetUninitSpec memsetUninitSpec_frameX30 memcpyUninitSpec memcpyUninitSpec_frameX30
 )
@@ -155,7 +155,7 @@ private theorem kpSaveArea_merge (sp : BitVec 64) (rb0 : MachineRegs) :
        ptsTo (sp + 0x7580#64) .full (leBytes64 rb0.x24 ++ leBytes64 rb0.x23) ∗
        ptsTo (sp + 0x7590#64) .full (leBytes64 rb0.x22 ++ leBytes64 rb0.x21) ∗
        ptsTo (sp + 0x75a0#64) .full (leBytes64 rb0.x20 ++ leBytes64 rb0.x19)) := by
-  dsimp only [kpSaveArea, CalleeSavedAt, Carbon.CalleeSavedBytes, List.append_nil]
+  dsimp only [kpSaveArea, CalleeSavedAt, AtomSep.CalleeSavedBytes, List.append_nil]
   have hgrp : ∀ (a0 a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 : List (BitVec 8)),
       a0 ++ (a1 ++ (a2 ++ (a3 ++ (a4 ++ (a5 ++ (a6 ++ (a7 ++ (a8 ++ (a9 ++
       (a10 ++ (a11 ++ (a12 ++ (a13 ++ (a14 ++ (a15 ++ (a16 ++ (a17 ++ (a18 ++ a19)))))))))))))))))) =
@@ -163,8 +163,8 @@ private theorem kpSaveArea_merge (sp : BitVec 64) (rb0 : MachineRegs) :
       ((a10 ++ a11) ++ ((a12 ++ a13) ++ ((a14 ++ a15) ++ ((a16 ++ a17) ++ (a18 ++ a19))))))))) := by
     intros; simp only [List.append_assoc]
   rw [hgrp]
-  repeat rw [ptsTo_append (by simp [Carbon.Pure.leBytes64_length])]
-  simp only [List.length_append, Carbon.Pure.leBytes64_length, BitVec.add_assoc]; rfl
+  repeat rw [ptsTo_append (by simp [AtomSep.Pure.leBytes64_length])]
+  simp only [List.length_append, AtomSep.Pure.leBytes64_length, BitVec.add_assoc]; rfl
 
 private theorem truncate64_zext128 (x : BitVec 64) :
     (x.zeroExtend 128).truncate 64 = x := by
@@ -196,7 +196,7 @@ theorem generate_keypair_compressed_of_tracks
        ptsTo seedPtr dqSeed seed.toList ∗ ptsToUninit outPtr 2400))
     (by
       refine Entails.trans (by sep_cancel; exact Entails.refl _ : _ ⊢ StackBelow rb0.sp 31264 ∗ _) ?_
-      refine Entails.trans (Carbon.sepConj_mono_left _ (stackBelow_sp_bound rb0.sp 31264)) ?_
+      refine Entails.trans (AtomSep.sepConj_mono_left _ (stackBelow_sp_bound rb0.sp 31264)) ?_
       sep_frame)
     (Reaches.pure_left fun hsp0_cap => ?_)
   let spSave := rb0.sp - 0xa0#64
@@ -221,7 +221,7 @@ theorem generate_keypair_compressed_of_tracks
     (by
       refine Entails.trans (by sep_cancel; exact Entails.refl _ : _ ⊢ StackBelow rb0.sp 31264 ∗ _) ?_
       refine Entails.trans
-        (Carbon.sepConj_mono_left _ (stackBelow_alloc (sp := rb0.sp) (by decide : 160 ≤ 31264))) ?_
+        (AtomSep.sepConj_mono_left _ (stackBelow_alloc (sp := rb0.sp) (by decide : 160 ≤ 31264))) ?_
       dsimp only [spSave]; sep_frame)
     (Reaches.pure_left fun _ => ?_)
   rw [show pl.atomAddr generateKeypairAtom.id = pl.atomAddr generateKeypairAtom.id + 0#64 by simp]
@@ -267,7 +267,7 @@ theorem generate_keypair_compressed_of_tracks
     (by
       refine Entails.trans (by sep_cancel; exact Entails.refl _ : _ ⊢ StackBelow spProbe 2432 ∗ _) ?_
       refine Entails.trans
-        (Carbon.sepConj_mono_left _ (stackBelow_alloc (sp := spProbe) (by decide : 1296 ≤ 2432))) ?_
+        (AtomSep.sepConj_mono_left _ (stackBelow_alloc (sp := spProbe) (by decide : 1296 ≤ 2432))) ?_
       have hm7510 : (ptsToUninit sp 1296 ∗ ptsToUninit spProbe 28672) = ptsToUninit sp 0x7510 := by
         rw [show (0x7510 : Nat) = 1296 + 28672 from rfl, ptsToUninit_add (by decide)]
         dsimp only [sp, spProbe, spSave]
@@ -400,7 +400,7 @@ theorem generate_keypair_compressed_of_tracks
       d12_eq := truncate64_zext128 _, d13_eq := truncate64_zext128 _,
       d14_eq := truncate64_zext128 _, d15_eq := truncate64_zext128 _
     }
-  refine Carbon.Reaches.ret (by subst hrbRetKp; rfl) hcsKp ?_
+  refine AtomSep.Reaches.ret (by subst hrbRetKp; rfl) hcsKp ?_
   sep_frame
 
 /-! ## 2. Wrapper `fromSeedAtom` (`24` Instructions, `+0x0000 .. +0x0060`) -/
@@ -455,7 +455,7 @@ theorem mlkem_from_seed_atom_of_tracks
        ptsToUninit sretPtr 2400 ∗ ptsTo seedPtr dqSeed seed.toList))
     (by
       refine Entails.trans (by sep_cancel; exact Entails.refl _ : _ ⊢ StackBelow rb0.sp 33712 ∗ _) ?_
-      refine Entails.trans (Carbon.sepConj_mono_left _ (stackBelow_sp_bound rb0.sp 33712)) ?_
+      refine Entails.trans (AtomSep.sepConj_mono_left _ (stackBelow_sp_bound rb0.sp 33712)) ?_
       sep_frame)
     (Reaches.pure_left fun hsp0_cap => ?_)
   let spBuf := rb0.sp - 0x990#64
@@ -474,7 +474,7 @@ theorem mlkem_from_seed_atom_of_tracks
     (by
       refine Entails.trans (by sep_cancel; exact Entails.refl _ : _ ⊢ StackBelow rb0.sp 33712 ∗ _) ?_
       refine Entails.trans
-        (Carbon.sepConj_mono_left _ (stackBelow_alloc (sp := rb0.sp) (by decide : 2448 ≤ 33712))) ?_
+        (AtomSep.sepConj_mono_left _ (stackBelow_alloc (sp := rb0.sp) (by decide : 2448 ≤ 33712))) ?_
       have hsplit : ptsToUninit spBuf 2448 =
           (ptsToUninit spBuf 8 ∗ ptsToUninit (spBuf + 8#64) 2392 ∗
            ptsToUninit spSave 16 ∗
@@ -486,7 +486,7 @@ theorem mlkem_from_seed_atom_of_tracks
         rw [show (2400 : Nat) = 8 + 2392 from rfl, ptsToUninit_add (by decide)]
         rw [show (48 : Nat) = 16 + (8 + (8 + 16)) from rfl]
         repeat rw [ptsToUninit_add (by decide)]
-        simp only [Carbon.sepConj_assoc, BitVec.add_assoc]; rfl
+        simp only [AtomSep.sepConj_assoc, BitVec.add_assoc]; rfl
       dsimp only [spBuf] at hsplit ⊢
       rw [show rb0.sp - BitVec.ofNat 64 2448 = rb0.sp - 0x990#64 from rfl, hsplit]
       sep_frame)
@@ -495,14 +495,14 @@ theorem mlkem_from_seed_atom_of_tracks
   refine Reaches.dupl_pers ?_
   rw [show (FromSeedLoadedCtx pl ∗ FromSeedLoadedCtx pl ∗ regsOwn rb0 ∗ _) =
       (FromSeedLoadedCtx pl ∗ regsOwn rb0 ∗ FromSeedLoadedCtx pl ∗ _) by sep_perm]
-  refine Reaches.mono_pre (Carbon.sepConj_mono_left _ (ctx_fromSeed pl)) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ (ctx_fromSeed pl)) ?_
   rw [show pl.atomAddr fromSeedAtom.id = pl.atomAddr fromSeedAtom.id + 0#64 by simp]
   -- Step `+0x0000 .. +0x002c` (`11` insns):
   dsimp only [spBuf, spSave]
   ntt768_chunk_steps to 0x2c
   -- Forget the `str xzr, [sp]` touch at `spBuf` and merge back to `ptsToUninit spBuf 2400`:
   simp only [bv64_add_eq, wrap_sp_buf_eq rb0.sp, BitVec.add_zero]
-  refine reaches_forget_at (Carbon.Pure.leBytes64_length 0#64) (addr := rb0.sp - 0x990#64) ?_
+  refine reaches_forget_at (AtomSep.Pure.leBytes64_length 0#64) (addr := rb0.sp - 0x990#64) ?_
   have hm_buf : (ptsToUninit spBuf 8 ∗ ptsToUninit (spBuf + 8#64) 2392) = ptsToUninit spBuf 2400 := by
     rw [show (2400 : Nat) = 8 + 2392 from rfl, ptsToUninit_add (by decide)]
   -- 1. `+0x002c: bl memset(spBuf, 0, 2400)` (`ven_wrap_002c`):
@@ -522,15 +522,15 @@ theorem mlkem_from_seed_atom_of_tracks
        ptsToUninit sretPtr 2400 ∗ ptsTo seedPtr dqSeed seed.toList))
     (by
       refine Entails.trans ?_
-        (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _
-          (Carbon.sepConj_mono_left _ (Carbon.pure_sepConj_intro_left hspBuf_bnd Entails.rfl)))))
+        (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _
+          (AtomSep.sepConj_mono_left _ (AtomSep.pure_sepConj_intro_left hspBuf_bnd Entails.rfl)))))
       dsimp only [spBuf, spSave] at hm_buf ⊢
       rw [← hm_buf]; sep_frame) ?_
   refine step_atom_call26_frameX30 memsetUninitSpec_frameX30 (ctx_fromSeed pl)
     (r := { offset := 0x2c, kind := .call26, target := .sym "memset" false, addend := 0 })
     (by decide) rfl rfl rfl (by decide) (by decide) hspBuf16 (Nat.zero_le _) hok_memset ?_
   intro rbM hcsM
-  rw [Carbon.atomAddr_add_off_add4]
+  rw [AtomSep.atomAddr_add_off_add4]
   dsimp only [memsetUninitSpec]
   refine Reaches.mono_pre
     (P' := ⌜rbM.x0 = spBuf⌝ ∗
@@ -570,15 +570,15 @@ theorem mlkem_from_seed_atom_of_tracks
        ptsToUninit sretPtr 2400))
     (by
       refine Entails.trans ?_
-        (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _
-          (Carbon.sepConj_mono_left _ (Carbon.pure_sepConj_intro_left ⟨rfl, rfl⟩ Entails.rfl)))))
+        (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _
+          (AtomSep.sepConj_mono_left _ (AtomSep.pure_sepConj_intro_left ⟨rfl, rfl⟩ Entails.rfl)))))
       sep_frame) ?_
   refine step_atom_call26_frameX30
     (generateKeypairCompressedSpec_frameX30 dqSeed seedPtr spBuf seed) (ctx_fromSeed pl)
     (r := { offset := 0x38, kind := .call26, target := .atom generateKeypairAtom.id 0, addend := 0 })
     (by decide) rfl rfl rfl (by decide) (by decide) hspBuf16 (Nat.le_refl _) hok_kp ?_
   intro rbG hcsG
-  rw [Carbon.atomAddr_add_off_add4]
+  rw [AtomSep.atomAddr_add_off_add4]
   dsimp only [generateKeypairCompressedSpec]
   -- 3. `+0x003c .. +0x0048`: `mov x1, sp; mov x0, x20; mov w2, #0x960; bl memcpy`:
   have hspG : rbG.sp = spBuf := hcsG.sp_eq
@@ -616,15 +616,15 @@ theorem mlkem_from_seed_atom_of_tracks
        ptsTo (spSave + 0x20#64) .full (leBytes64 rb0.x20 ++ leBytes64 rb0.x19)))
     (by
       refine Entails.trans ?_
-        (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _
-          (Carbon.sepConj_mono_left _
-            (Carbon.pure_sepConj_intro_left ⟨hkpBs_len, hsret_bnd, hspBuf_bnd⟩ Entails.rfl)))))
+        (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _
+          (AtomSep.sepConj_mono_left _
+            (AtomSep.pure_sepConj_intro_left ⟨hkpBs_len, hsret_bnd, hspBuf_bnd⟩ Entails.rfl)))))
       sep_frame) ?_
   refine step_atom_call26_frameX30 (memcpyUninitSpec_frameX30 .full kpBs) (ctx_fromSeed pl)
     (r := { offset := 0x48, kind := .call26, target := .sym "memcpy" false, addend := 0 })
     (by decide) rfl rfl rfl (by decide) (by decide) hspBuf16 (Nat.zero_le _) hok_memcpy ?_
   intro rbC hcsC
-  rw [Carbon.atomAddr_add_off_add4]
+  rw [AtomSep.atomAddr_add_off_add4]
   dsimp only [memcpyUninitSpec]
   refine Reaches.mono_pre
     (P' := ⌜rbC.x0 = sretPtr⌝ ∗
@@ -674,7 +674,7 @@ theorem mlkem_from_seed_atom_of_tracks
   ntt768_chunk_steps (chunk := 16, latch := false) to 0x5c
   refine reaches_forget_at hkpBs_len (addr := spBuf) ?_
   refine reaches_forget_at (hl16 rb0.x29 rb0.x30) (addr := spSave) ?_
-  refine reaches_forget_at (Carbon.Pure.leBytes64_length rb0.x28) (addr := spSave + 0x10#64) ?_
+  refine reaches_forget_at (AtomSep.Pure.leBytes64_length rb0.x28) (addr := spSave + 0x10#64) ?_
   refine reaches_forget_at (hl16 rb0.x20 rb0.x19) (addr := spSave + 0x20#64) ?_
   have hfree_wrap :
       (StackBelow spBuf 31264 ∗ ptsToUninit spBuf 2400 ∗
@@ -714,7 +714,7 @@ theorem mlkem_from_seed_atom_of_tracks
       d8_eq := hd8C, d9_eq := hd9C, d10_eq := hd10C, d11_eq := hd11C,
       d12_eq := hd12C, d13_eq := hd13C, d14_eq := hd14C, d15_eq := hd15C
     }
-  refine Carbon.Reaches.ret (by subst hrbRet; rfl) hcsRet ?_
+  refine AtomSep.Reaches.ret (by subst hrbRet; rfl) hcsRet ?_
   sep_frame
 
 theorem mlkem_from_seed_sym_of_tracks

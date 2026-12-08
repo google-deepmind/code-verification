@@ -39,14 +39,11 @@ open Symbolic.Swarm.CREF.CliPure.RpkCli
 
 theorem bobKyberNone_post_promoteWireRecCanon
     {r : ProtocolSetup} {records : Participant → Option HwBytes}
-    {rec newState : HwBytes} {sess sess' : Session HwBytes} {rr : RecordRec}
-    (hbob : PureBobKyberNone r records)
+    {rec newState : HwBytes} {sess sess' : Session HwBytes} {rr : RecordRec} (hbob : PureBobKyberNone r records)
     (hrec : records r.bob = some rec)
     (hrc : Symbolic.Swarm.CREF.TR.Pure.slots_RecordCanonical_Q Symbolic.Swarm.CREF.TR.Pure.slots_NonEmptyV1Q rec sess)
-    (hkyb : sess'.pendingKyberPreKey = sess.pendingKyberPreKey)
-    (henc : newState = encodeRecord ⟨some sess'⟩)
-    (hwc : WireRecCanon newState)
-    (hrr : newState = recordBytes rr) :
+    (hkyb : sess'.pendingKyberPreKey = sess.pendingKyberPreKey) (henc : newState = encodeRecord ⟨some sess'⟩)
+    (hwc : WireRecCanon newState) (hrr : newState = recordBytes rr) :
     rr.current.pendingKyberPreKey = none := by
   have ⟨_, hbs_in⟩ := RpkCli.recordBytes_sessionToRecordRecPending_of_canonical_Q hrc
   have hkyb0 : sess.pendingKyberPreKey = none :=

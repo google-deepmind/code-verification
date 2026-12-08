@@ -50,10 +50,10 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekey3b1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk
+open AtomSep (SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved AbiCallOk
   CodeAtomLoaded Reaches StackBelow regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128
   ptsToUninit emp_sepConj sepConj_emp sepConj_assoc sepConj_mono_left sepConj_elim_right)
-open Carbon.ObjLink (CodeAtom ObjDataAtom LinkPlacement)
+open AtomSep.ObjLink (CodeAtom ObjDataAtom LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoGames.LibsignalSession (ShaCompress)
 open CryptoVerification.LibsignalSpqrV1 (MlKem)
@@ -183,7 +183,7 @@ theorem split_vec24_4_16_4 (p : BitVec 64) {bs : List (BitVec 8)} (h : bs.length
   rw [split_ptsTo_word32 p (n := 20) h, split_ptsTo_word128 (p + 4#64) (n := 4) (by simp [h]),
       split_ptsTo_word32 ((p + 4#64) + 16#64) (n := 0) (by simp [h])]
   have hnil : List.drop 4 (List.drop 16 (List.drop 4 bs)) = [] := by simp [h]
-  rw [hnil, Carbon.ptsTo_nil, sepConj_emp]
+  rw [hnil, AtomSep.ptsTo_nil, sepConj_emp]
   simp only [List.drop_drop, Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
 
 /-- Identifies the 4 structurally identical `dyn Future` drop blocks inside `mdpWin025cAtom`. -/
@@ -634,7 +634,7 @@ theorem mdp_store_err_free_pt_0544 {onExit : ProcessOutcome → Prop} {pl : Link
     have hpt_u : (ptsTo ptBuf .full pt ∗ ptsToUninit (ptBuf + BitVec.ofNat 64 pt.length) (ptCap - pt.length)) ⊢
         |==> ptsToUninit ptBuf ptCap := by
       refine Entails.trans (sepConj_mono_left _ (forget_ptsTo_len ptBuf pt pt.length rfl)) ?_
-      refine Entails.trans (Carbon.bupd_frame_r _ _) (Carbon.bupd_mono ?_)
+      refine Entails.trans (AtomSep.bupd_frame_r _ _) (AtomSep.bupd_mono ?_)
       rw [uninit_merge ptBuf pt.length (ptCap - pt.length) ptCap (by omega) (by omega)]
       exact Entails.rfl
     refine reaches_bupd_sub hpt_u (by sep_frame; exact Entails.rfl) ?_

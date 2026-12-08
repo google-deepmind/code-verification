@@ -40,10 +40,10 @@ namespace LibsignalBinary.Proofs.Runtime.Defs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac MachineRegs AbiSpec AbiCallOk CalleeSavedPreserved
+open AtomSep (SepProp SepPersistent Dfrac MachineRegs AbiSpec AbiCallOk CalleeSavedPreserved
   OPEN_AUX_MASK OPEN_WRONLY_CREAT_TRUNC_BASE ValidRelFilePath cStringOfBytes updateFsEntries
   ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit fdOwn fdCredit fsEntries emp)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (ErrnoOwn)
 open VerifiedLibraries.Mallocng (MallocngIface)
 
@@ -233,18 +233,6 @@ abbrev fmtDisplayU32Sym : String :=
       heap (physAvail - VerifiedLibraries.Mallocng.Pure.mallocPhysCost newReq)
         (slotsAvail - VerifiedLibraries.Mallocng.Pure.mallocSlotsCost newReq)
 
-theorem finishGrowU8FreshSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (outPtr : BitVec 64)
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (finishGrowU8FreshSpec heap block outPtr physAvail slotsAvail allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem finishGrowU8FreshSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (outPtr : BitVec 64)
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (finishGrowU8FreshSpec heap block outPtr physAvail slotsAvail allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- Non-OOM growth contract for `alloc_cli`'s specialized `RawVecInner<u8>::finish_grow`
 (`elemSize = 1, align = 1`, `rb.x0 = outPtr`, `rb.x1 ≠ 0#64`, `rb.x2 = oldPtr`, `rb.x3 = newCap`). -/
 @[expose] def finishGrowU8ReallocSpec (heap : Nat → Nat → SepProp)
@@ -290,20 +278,6 @@ theorem finishGrowU8FreshSpec_frameX30 (heap : Nat → Nat → SepProp)
           VerifiedLibraries.Mallocng.Pure.freePhysRefund oldReq)
         (slotsAvail - VerifiedLibraries.Mallocng.Pure.reallocSlotsCost newReq)
 
-theorem finishGrowU8ReallocSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (physAvail slotsAvail reallocStackNeed : Nat) :
-    (finishGrowU8ReallocSpec heap block outPtr oldPtr bs physAvail slotsAvail
-      reallocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem finishGrowU8ReallocSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (physAvail slotsAvail reallocStackNeed : Nat) :
-    (finishGrowU8ReallocSpec heap block outPtr oldPtr bs physAvail slotsAvail
-      reallocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- Fresh (`oldCap = 0 → newCap = 8`) contract for `RawVec<u8>::grow_one(selfPtr)`. -/
 @[expose] def rawVecGrowOneU8FreshSpec (heap : Nat → Nat → SepProp)
     (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
@@ -331,20 +305,6 @@ theorem finishGrowU8ReallocSpec_frameX30 (heap : Nat → Nat → SepProp)
       block newPtr 8 ∗
       heap (physAvail - VerifiedLibraries.Mallocng.Pure.mallocPhysCost 8)
         (slotsAvail - VerifiedLibraries.Mallocng.Pure.mallocSlotsCost 8)
-
-theorem rawVecGrowOneU8FreshSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (rawVecGrowOneU8FreshSpec heap block selfPtr oldPtr physAvail slotsAvail
-      allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rawVecGrowOneU8FreshSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (rawVecGrowOneU8FreshSpec heap block selfPtr oldPtr physAvail slotsAvail
-      allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Reallocating (`0 < oldCap → newCap = max (2 * oldCap) 8`) contract for `RawVec<u8>::grow_one`. -/
 @[expose] def rawVecGrowOneU8ReallocSpec (heap : Nat → Nat → SepProp)
@@ -386,22 +346,6 @@ theorem rawVecGrowOneU8FreshSpec_frameX30 (heap : Nat → Nat → SepProp)
           VerifiedLibraries.Mallocng.Pure.freePhysRefund oldCap)
         (slotsAvail - VerifiedLibraries.Mallocng.Pure.reallocSlotsCost newCap)
 
-theorem rawVecGrowOneU8ReallocSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
-    (oldCap : Nat) (bs : List (BitVec 8))
-    (physAvail slotsAvail reallocStackNeed : Nat) :
-    (rawVecGrowOneU8ReallocSpec heap block selfPtr oldPtr oldCap bs physAvail slotsAvail
-      reallocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rawVecGrowOneU8ReallocSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
-    (oldCap : Nat) (bs : List (BitVec 8))
-    (physAvail slotsAvail reallocStackNeed : Nat) :
-    (rawVecGrowOneU8ReallocSpec heap block selfPtr oldPtr oldCap bs physAvail slotsAvail
-      reallocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- Fresh (`oldCap = 0 → newCap = 4`, `96` bytes) contract for `RawVec<Vec<u8>>::grow_one` and
 `RawVec<String>::grow_one` (`elemSize = 24, align = 8`). -/
 @[expose] def rawVecGrowOne24FreshSpec (heap : Nat → Nat → SepProp)
@@ -430,20 +374,6 @@ theorem rawVecGrowOneU8ReallocSpec_frameX30 (heap : Nat → Nat → SepProp)
       block newPtr 96 ∗
       heap (physAvail - VerifiedLibraries.Mallocng.Pure.mallocPhysCost 96)
         (slotsAvail - VerifiedLibraries.Mallocng.Pure.mallocSlotsCost 96)
-
-theorem rawVecGrowOne24FreshSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (rawVecGrowOne24FreshSpec heap block selfPtr oldPtr physAvail slotsAvail
-      allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rawVecGrowOne24FreshSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (rawVecGrowOne24FreshSpec heap block selfPtr oldPtr physAvail slotsAvail
-      allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Reallocating (`0 < oldCap → newCap = max (2 * oldCap) 4`, `24 * newCap` bytes) contract for
 `RawVec<Vec<u8>>::grow_one` and `RawVec<String>::grow_one`. -/
@@ -490,22 +420,6 @@ theorem rawVecGrowOne24FreshSpec_frameX30 (heap : Nat → Nat → SepProp)
           VerifiedLibraries.Mallocng.Pure.freePhysRefund oldReq)
         (slotsAvail - VerifiedLibraries.Mallocng.Pure.reallocSlotsCost newReq)
 
-theorem rawVecGrowOne24ReallocSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
-    (oldCap : Nat) (bs : List (BitVec 8))
-    (physAvail slotsAvail reallocStackNeed : Nat) :
-    (rawVecGrowOne24ReallocSpec heap block selfPtr oldPtr oldCap bs physAvail slotsAvail
-      reallocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rawVecGrowOne24ReallocSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
-    (oldCap : Nat) (bs : List (BitVec 8))
-    (physAvail slotsAvail reallocStackNeed : Nat) :
-    (rawVecGrowOne24ReallocSpec heap block selfPtr oldPtr oldCap bs physAvail slotsAvail
-      reallocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- Empty-string (`len = 0`) contract for `<String as Clone>::clone(srcPtr)` (`sret` in `rb.x8`):
 writes `[0#64, 1#64, 0#64]` into `[sretPtr .. sretPtr + 24)` with zero heap allocation. -/
 @[expose] def stringCloneEmptySpec (srcPtr sretPtr : BitVec 64) (dqHdr : Dfrac) : AbiSpec where
@@ -526,14 +440,6 @@ writes `[0#64, 1#64, 0#64]` into `[sretPtr .. sretPtr + 24)` with zero heap allo
     ptsToU64 sretPtr .full 0#64 ∗
     ptsToU64 (sretPtr + 8#64) .full 1#64 ∗
     ptsToU64 (sretPtr + 16#64) .full 0#64
-
-theorem stringCloneEmptySpec_frameX16 (srcPtr sretPtr : BitVec 64) (dqHdr : Dfrac) :
-    (stringCloneEmptySpec srcPtr sretPtr dqHdr).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stringCloneEmptySpec_frameX30 (srcPtr sretPtr : BitVec 64) (dqHdr : Dfrac) :
-    (stringCloneEmptySpec srcPtr sretPtr dqHdr).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Non-empty (`1 ≤ bs.length`) contract for `<String as Clone>::clone(srcPtr)` (`sret` in `rb.x8`):
 allocates an exact-capacity buffer `newPtr` of `bs.length` bytes, copies `bs` via `memcpy`, and
@@ -582,22 +488,6 @@ writes `[bs.length, newPtr, bs.length]` into `[sretPtr .. sretPtr + 24)`. -/
       heap (physAvail - VerifiedLibraries.Mallocng.Pure.mallocPhysCost n)
         (slotsAvail - VerifiedLibraries.Mallocng.Pure.mallocSlotsCost n)
 
-theorem stringCloneNonemptySpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (srcPtr srcBufPtr sretPtr : BitVec 64)
-    (dqHdr dqBuf : Dfrac) (bs : List (BitVec 8))
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (stringCloneNonemptySpec heap block srcPtr srcBufPtr sretPtr dqHdr dqBuf bs
-      physAvail slotsAvail allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stringCloneNonemptySpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (srcPtr srcBufPtr sretPtr : BitVec 64)
-    (dqHdr dqBuf : Dfrac) (bs : List (BitVec 8))
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (stringCloneNonemptySpec heap block srcPtr srcBufPtr sretPtr dqHdr dqBuf bs
-      physAvail slotsAvail allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-! ## 3. `bcmp`, `memcmp`, and `strlen` Contracts -/
 
 /-- `bcmp(p1, p2, len) -> i32` (`memcmp`) equality-test contract (`w0 = 0 ↔ bs1 = bs2`). -/
@@ -618,13 +508,7 @@ theorem stringCloneNonemptySpec_frameX30 (heap : Nat → Nat → SepProp)
     ptsTo p1 dq1 bs1 ∗
     ptsTo p2 dq2 bs2
 
-theorem bcmpSpec_frameX16 (p1 p2 : BitVec 64) (dq1 dq2 : Dfrac) (bs1 bs2 : List (BitVec 8)) :
-    (bcmpSpec p1 p2 dq1 dq2 bs1 bs2).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem bcmpSpec_frameX30 (p1 p2 : BitVec 64) (dq1 dq2 : Dfrac) (bs1 bs2 : List (BitVec 8)) :
-    (bcmpSpec p1 p2 dq1 dq2 bs1 bs2).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames bcmpSpec
 
 /-- NUL-terminated C string `s` (`0#8 ∉ s`) at `ptr` followed by `pad` (`7 ≤ pad.length`),
 accommodating musl's 8-byte aligned word-at-a-time `ldr x2, [x1]` inside `strlen`. -/
@@ -646,13 +530,7 @@ instance instSepPersistentCstrPaddedPtsTo_discarded (ptr : BitVec 64) (s pad : L
     ⌜rb'.x0 = BitVec.ofNat 64 s.length⌝ ∗
     cstrPaddedPtsTo ptr dq s pad
 
-theorem strlenPaddedSpec_frameX16 (ptr : BitVec 64) (dq : Dfrac) (s pad : List (BitVec 8)) :
-    (strlenPaddedSpec ptr dq s pad).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem strlenPaddedSpec_frameX30 (ptr : BitVec 64) (dq : Dfrac) (s pad : List (BitVec 8)) :
-    (strlenPaddedSpec ptr dq s pad).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames strlenPaddedSpec
 
 /-! ## 4. Musl `close` & `open` Contracts -/
 
@@ -661,12 +539,6 @@ theorem strlenPaddedSpec_frameX30 (ptr : BitVec 64) (dq : Dfrac) (s pad : List (
   stackNeed := 0
   pre := fun _ => emp
   post := fun rb rb' => ⌜rb'.x0 = rb.x0⌝
-
-theorem aioCloseNoopSpec_frameX16 : aioCloseNoopSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem aioCloseNoopSpec_frameX30 : aioCloseNoopSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Contract for musl `close(fd)` on an open local file or directory descriptor `3 ≤ fd < maxOpenFds`:
 consumes `fdOwn fd .full entry`, restores `fdCredit 1`, and returns `0#64` (`stackNeed := 48`). -/
@@ -682,14 +554,6 @@ consumes `fdOwn fd .full entry`, restores `fdCredit 1`, and returns `0#64` (`sta
   post := fun _ rb' =>
     ⌜rb'.x0 = 0#64⌝ ∗
     fdCredit 1
-
-theorem muslCloseSpec_frameX16 (fd : BitVec 64) (entry : FdEntry) :
-    (muslCloseSpec fd entry).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem muslCloseSpec_frameX30 (fd : BitVec 64) (entry : FdEntry) :
-    (muslCloseSpec fd entry).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Contract for musl `open(pathPtr, flags, mode)` opening an existing relative file read-only
 (`flags &&& ~~~OPEN_AUX_MASK = 0#32`, handling both `O_CLOEXEC` set and clear; `stackNeed := 112`). -/
@@ -718,16 +582,6 @@ theorem muslCloseSpec_frameX30 (fd : BitVec 64) (entry : FdEntry) :
       fsEntries dqFs entries ∗
       ptsTo pathPtr dqPath (pathBytes ++ [0#8])
 
-theorem muslOpenRdonlySpec_frameX16 (pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes content : List (BitVec 8)) :
-    (muslOpenRdonlySpec pathPtr dqFs dqPath entries pathBytes content).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem muslOpenRdonlySpec_frameX30 (pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes content : List (BitVec 8)) :
-    (muslOpenRdonlySpec pathPtr dqFs dqPath entries pathBytes content).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- Contract for musl `open(pathPtr, flags, mode)` on a missing path without `O_CREAT`
 (`flags &&& ~~~OPEN_AUX_MASK = 0#32`): updates `ErrnoOwn` and returns `-1#64` (`stackNeed := 112`). -/
 @[expose] def muslOpenEnoentSpec (pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
@@ -751,16 +605,6 @@ theorem muslOpenRdonlySpec_frameX30 (pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
     fsEntries dqFs entries ∗
     ptsTo pathPtr dqPath (pathBytes ++ [0#8]) ∗
     ErrnoOwn
-
-theorem muslOpenEnoentSpec_frameX16 (pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes : List (BitVec 8)) :
-    (muslOpenEnoentSpec pathPtr dqFs dqPath entries pathBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem muslOpenEnoentSpec_frameX30 (pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes : List (BitVec 8)) :
-    (muslOpenEnoentSpec pathPtr dqFs dqPath entries pathBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Contract for musl `open(pathPtr, O_WRONLY | O_CREAT | O_TRUNC [| O_CLOEXEC], mode)` creating or
 truncating a relative file (`mode &&& 0600 == 0600`; `stackNeed := 112`). -/
@@ -790,16 +634,6 @@ truncating a relative file (`mode &&& 0600 == 0600`; `stackNeed := 112`). -/
       fsEntries .full
         (updateFsEntries entries (normalizePath (cStringOfBytes pathBytes)) (some (.file []))) ∗
       ptsTo pathPtr dqPath (pathBytes ++ [0#8])
-
-theorem muslOpenWronlyCreatTruncSpec_frameX16 (pathPtr : BitVec 64) (dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes : List (BitVec 8)) :
-    (muslOpenWronlyCreatTruncSpec pathPtr dqPath entries pathBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem muslOpenWronlyCreatTruncSpec_frameX30 (pathPtr : BitVec 64) (dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes : List (BitVec 8)) :
-    (muslOpenWronlyCreatTruncSpec pathPtr dqPath entries pathBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-! ## 5. Out-of-Line Atomics (`cas8_acq_rel`, `ldadd8_rel`, `ldadd8_relax`) -/
 
@@ -863,15 +697,7 @@ atomically adds `rb.x0` to `[rb.x1]`, returns `old0` in `x0`, and preserves `x1.
     ptsToU8 lseAddr dqLse lseFlag ∗
     ptsToU64 rb.x1 .full (old0 + rb.x0)
 
-theorem aarch64Ldadd8Spec_frameX16 (lseAddr : BitVec 64) (dqLse : Dfrac)
-    (lseFlag : BitVec 8) (old0 : BitVec 64) :
-    (aarch64Ldadd8Spec lseAddr dqLse lseFlag old0).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem aarch64Ldadd8Spec_frameX30 (lseAddr : BitVec 64) (dqLse : Dfrac)
-    (lseFlag : BitVec 8) (old0 : BitVec 64) :
-    (aarch64Ldadd8Spec lseAddr dqLse lseFlag old0).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames aarch64Ldadd8Spec
 
 /-! ## 6. UTF-8 Validation & `SystemTime` Pure Models and Contracts -/
 
@@ -1040,15 +866,7 @@ termination_by _ bs => bs.length
     ptsTo slicePtr dq bs ∗
     FromUtf8ResultOwn sretPtr slicePtr bs.length (utf8Validate bs)
 
-theorem fromUtf8Spec_frameX16 (slicePtr sretPtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) :
-    (fromUtf8Spec slicePtr sretPtr dq bs).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem fromUtf8Spec_frameX30 (slicePtr sretPtr : BitVec 64) (dq : Dfrac)
-    (bs : List (BitVec 8)) :
-    (fromUtf8Spec slicePtr sretPtr dq bs).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames fromUtf8Spec
 
 /-- Rust `Timespec` / `SystemTime` value `(tv_sec : i64, tv_nsec : u32)` (`tv_nsec < 1_000_000_000`). -/
 structure TimespecVal where
@@ -1126,16 +944,6 @@ or `Sum.inr (secs, nanos)` (`Err`) when `t1 < t2`. -/
     TimespecMemOwn otherPtr dqOther tOther ∗
     DurationResultOwn sretPtr (.inl (subTimespecDiff tSelf tOther))
 
-theorem subTimespecOkSpec_frameX16 (sretPtr selfPtr otherPtr : BitVec 64)
-    (dqSelf dqOther : Dfrac) (tSelf tOther : TimespecVal) :
-    (subTimespecOkSpec sretPtr selfPtr otherPtr dqSelf dqOther tSelf tOther).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem subTimespecOkSpec_frameX30 (sretPtr selfPtr otherPtr : BitVec 64)
-    (dqSelf dqOther : Dfrac) (tSelf tOther : TimespecVal) :
-    (subTimespecOkSpec sretPtr selfPtr otherPtr dqSelf dqOther tSelf tOther).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- Full (`Ok` + `Err`) contract for `Timespec::sub_timespec(sretPtr, selfPtr, otherPtr)`
 (`stackNeed := 128`, covering the 1-deep swapped self-call on `self < other`). -/
 @[expose] def subTimespecSpec (sretPtr selfPtr otherPtr : BitVec 64)
@@ -1158,16 +966,6 @@ theorem subTimespecOkSpec_frameX30 (sretPtr selfPtr otherPtr : BitVec 64)
     TimespecMemOwn selfPtr dqSelf tSelf ∗
     TimespecMemOwn otherPtr dqOther tOther ∗
     DurationResultOwn sretPtr (subTimespecPure tSelf tOther)
-
-theorem subTimespecSpec_frameX16 (sretPtr selfPtr otherPtr : BitVec 64)
-    (dqSelf dqOther : Dfrac) (tSelf tOther : TimespecVal) :
-    (subTimespecSpec sretPtr selfPtr otherPtr dqSelf dqOther tSelf tOther).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem subTimespecSpec_frameX30 (sretPtr selfPtr otherPtr : BitVec 64)
-    (dqSelf dqOther : Dfrac) (tSelf tOther : TimespecVal) :
-    (subTimespecSpec sretPtr selfPtr otherPtr dqSelf dqOther tSelf tOther).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Non-negative (`self ≥ earlier`) contract for `SystemTime::duration_since(&self, earlier)`
 (`rb.x0 = selfPtr`, `rb.x1 = earlier.sec`, `rb.x2.truncate 32 = earlier.nsec`, `rb.x8 = sretPtr`,
@@ -1192,15 +990,7 @@ theorem subTimespecSpec_frameX30 (sretPtr selfPtr otherPtr : BitVec 64)
     TimespecMemOwn selfPtr dqSelf tSelf ∗
     DurationResultOwn sretPtr (.inl (subTimespecDiff tSelf tEarlier))
 
-theorem durationSinceOkSpec_frameX16 (selfPtr sretPtr : BitVec 64) (dqSelf : Dfrac)
-    (tSelf tEarlier : TimespecVal) :
-    (durationSinceOkSpec selfPtr sretPtr dqSelf tSelf tEarlier).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem durationSinceOkSpec_frameX30 (selfPtr sretPtr : BitVec 64) (dqSelf : Dfrac)
-    (tSelf tEarlier : TimespecVal) :
-    (durationSinceOkSpec selfPtr sretPtr dqSelf tSelf tEarlier).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames durationSinceOkSpec
 
 /-- Full (`Ok` + `Err`) contract for `SystemTime::duration_since(&self, earlier)`
 (`stackNeed := 208`). -/
@@ -1222,16 +1012,6 @@ theorem durationSinceOkSpec_frameX30 (selfPtr sretPtr : BitVec 64) (dqSelf : Dfr
   post := fun _ _ =>
     TimespecMemOwn selfPtr dqSelf tSelf ∗
     DurationResultOwn sretPtr (subTimespecPure tSelf tEarlier)
-
-theorem durationSinceSpec_frameX16 (selfPtr sretPtr : BitVec 64) (dqSelf : Dfrac)
-    (tSelf tEarlier : TimespecVal) :
-    (durationSinceSpec selfPtr sretPtr dqSelf tSelf tEarlier).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem durationSinceSpec_frameX30 (selfPtr sretPtr : BitVec 64) (dqSelf : Dfrac)
-    (tSelf tEarlier : TimespecVal) :
-    (durationSinceSpec selfPtr sretPtr dqSelf tSelf tEarlier).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Pure `<SystemTime as Add<Duration>>::add(t, durSecs, durNanos)` when the resulting `tv_sec`
 fits in signed `i64`. -/
@@ -1262,15 +1042,7 @@ fits in signed `i64`. -/
     let out := systemTimeAddPure t durSecs durNanos
     ⌜rb'.x0 = out.sec ∧ rb'.x1.truncate 32 = out.nsec⌝
 
-theorem systemTimeAddSpec_frameX16 (t : TimespecVal) (durSecs : BitVec 64)
-    (durNanos : BitVec 32) :
-    (systemTimeAddSpec t durSecs durNanos).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem systemTimeAddSpec_frameX30 (t : TimespecVal) (durSecs : BitVec 64)
-    (durNanos : BitVec 32) :
-    (systemTimeAddSpec t durSecs durNanos).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames systemTimeAddSpec
 
 /-! ## 7. `SIGABRT` Abort & Rust Panic Entry Contracts -/
 
@@ -1287,14 +1059,6 @@ theorem systemTimeAddSpec_frameX30 (t : TimespecVal) (durSecs : BitVec 64)
   stackNeed := stackNeed
   pre := fun rb => ⌜(rb.x0.truncate 8).toNat < 3⌝ ∗ P
   post := fun _ _ => ⌜False⌝
-
-theorem assertFailedInnerSpec_frameX16 (stackNeed : Nat) (P : SepProp) :
-    (assertFailedInnerSpec stackNeed P).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem assertFailedInnerSpec_frameX30 (stackNeed : Nat) (P : SepProp) :
-    (assertFailedInnerSpec stackNeed P).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Divergent `AbiSpec` (`post := False`) for `rust_begin_unwind(infoPtr : x0)` reading the
 `PanicInfo` header (`+0..+18`) at `infoPtr` and its 16-byte `fmt::Arguments` payload at `argsPtr`
@@ -1317,15 +1081,5 @@ theorem assertFailedInnerSpec_frameX30 (stackNeed : Nat) (P : SepProp) :
     ptsTo argsPtr dqArgs argsBytes ∗
     P
   post := fun _ _ => ⌜False⌝
-
-theorem rustBeginUnwindSpec_frameX16 (hookStack : Nat) (infoPtr argsPtr : BitVec 64)
-    (dqInfo dqArgs : Dfrac) (infoBytes argsBytes : List (BitVec 8)) (P : SepProp) :
-    (rustBeginUnwindSpec hookStack infoPtr argsPtr dqInfo dqArgs infoBytes argsBytes P).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rustBeginUnwindSpec_frameX30 (hookStack : Nat) (infoPtr argsPtr : BitVec 64)
-    (dqInfo dqArgs : Dfrac) (infoBytes argsBytes : List (BitVec 8)) (P : SepProp) :
-    (rustBeginUnwindSpec hookStack infoPtr argsPtr dqInfo dqArgs infoBytes argsBytes P).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 end LibsignalBinary.Proofs.Runtime.Defs

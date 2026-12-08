@@ -121,7 +121,7 @@ structure EvalOutcome where
     (`IsaTestCase.fromJson`, `IsaTestCase.toInitialState`, `execUntilPC`). -/
 def evalTestCase (tcJson : Json) : EvalOutcome := Id.run do
   let tc := IsaTestCase.fromJson tcJson
-  let (prog, st) := tc.toInitialState
+  let st := tc.toInitialState
 
   let mut decodeErrors : Array String := #[]
   let mut inputHexArr : Array Json := #[]
@@ -137,7 +137,7 @@ def evalTestCase (tcJson : Json) : EvalOutcome := Id.run do
       decodeErrors := decodeErrors.push msg
       mismatches := mismatches.push s!"decode_error: {msg}"
 
-  let sf := execUntilPC tc.maxSteps prog tc.exitPC st
+  let sf := execUntilPC tc.maxSteps tc.exitPC st
   if sf.status != .Running then
     mismatches := mismatches.push s!"exec_exception at pc={hex64 sf.pc}"
 

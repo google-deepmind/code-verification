@@ -144,6 +144,7 @@ pub struct IndirectCallSite {
     pub arg_types: Vec<String>,
     pub arg_count: usize,
     pub ret_count: usize,
+    pub uses_sret: bool,
     pub is_tail: bool,
     pub vtable_byte_offset: Option<u64>,
     pub vtable_slot: Option<usize>,
@@ -206,6 +207,25 @@ impl LlFunction {
     /// Look up the [`ParamKind`] assigned to AAPCS64 integer register `reg` (`0..=8`).
     pub fn param_kind_for_reg(&self, reg: u8) -> Option<&ParamKind> {
         self.param_for_reg(reg).map(|p| &p.kind)
+    }
+
+    /// True if any parameter might be passed in AAPCS64 FP/SIMD registers (`v0..v7`).
+    pub fn may_use_simd_args(&self) -> bool {
+        self.params
+            .iter()
+            .any(|p| !matches!(p.kind, ParamKind::Pointer | ParamKind::Integer(_)))
+    }
+
+    /// True if the return type might be returned in AAPCS64 FP/SIMD registers (`v0..v7`).
+    pub fn may_use_simd_ret(&self) -> bool {
+        let t = self.ret_ty.trim();
+        if t == "void" {
+            return false;
+        }
+        !matches!(
+            classify_llvm_type(t),
+            ParamKind::Pointer | ParamKind::Integer(_)
+        )
     }
 
     /// Pairwise pointer-alias summary `(noalias_disjoint_pairs, may_alias_ptr_pairs)`.
@@ -1186,6 +1206,7 @@ fn parse_call_site(
             arg_types,
             arg_count: max_gpr_count,
             ret_count,
+            uses_sret: has_sret,
             is_tail,
             vtable_byte_offset,
             vtable_slot,
@@ -2624,23 +2645,36 @@ impl OracleIndex {
         out
     }
 
-    /// Resolve the `(arg_count, ret_count)` ABI hint for an LLVM indirect call site,
+    /// Resolve the `(arg_count, ret_count, uses_sret)` ABI hint for an LLVM indirect call site,
     /// cross-checking against joined vtable method signatures when a unique slot target exists.
-    pub fn resolve_indirect_call_sig(&self, site: &IndirectCallSite) -> (usize, usize) {
+    pub fn resolve_indirect_call_sig_with_sret(
+        &self,
+        site: &IndirectCallSite,
+    ) -> (usize, usize, bool) {
         if let Some(slot) = site.vtable_slot {
             let methods = self.vtable_methods_at_slot(slot);
             let known: Vec<&LlFunction> = methods.iter().filter_map(|(_, _, f)| *f).collect();
             if !known.is_empty() {
-                let first = (known[0].positional_arg_count(), known[0].ret_regs.len());
-                if known
-                    .iter()
-                    .all(|f| (f.positional_arg_count(), f.ret_regs.len()) == first)
-                {
-                    return (first.0.min(8), first.1.min(2));
+                let first = (
+                    known[0].positional_arg_count(),
+                    known[0].ret_regs.len(),
+                    known[0].uses_sret,
+                );
+                if known.iter().all(|f| {
+                    (f.positional_arg_count(), f.ret_regs.len(), f.uses_sret) == first
+                }) {
+                    return (first.0.min(8), first.1.min(2), first.2);
                 }
             }
         }
-        (site.arg_count.min(8), site.ret_count.min(2))
+        (site.arg_count.min(8), site.ret_count.min(2), site.uses_sret)
+    }
+
+    /// Resolve the `(arg_count, ret_count)` ABI hint for an LLVM indirect call site,
+    /// cross-checking against joined vtable method signatures when a unique slot target exists.
+    pub fn resolve_indirect_call_sig(&self, site: &IndirectCallSite) -> (usize, usize) {
+        let (a, r, _) = self.resolve_indirect_call_sig_with_sret(site);
+        (a, r)
     }
 }
 

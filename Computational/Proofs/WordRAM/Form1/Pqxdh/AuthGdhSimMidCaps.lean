@@ -86,7 +86,7 @@ open _root_.ReductionDsl (AtomicPureOp Comp CostedReduction Env Expr GameCodec I
   pqAtomicOps pqAtomicSig)
 open _root_.SignalPqxdh (AuthAdversary BoundedAdv Bytes PrimBaseSpec QueryBudget Setup authSpec
   primSpec sigAndDdhSpec)
-open _root_.SignalPqxdh.Costed (FirstMsgPTag pqAuthSigAndDdhIface sigAndDdhOracle)
+open _root_.SignalPqxdh.Costed (FirstMsgPTag authCodec pqAuthSigAndDdhIface sigAndDdhOracle)
 open _root_.SignalPqxdh.Security (authGdhQueryBudget gdhPrimQueryBudget)
 open _root_.SignalPqxdh.Security.RAM (authGame gdhWire)
 open Computational.Proofs.SignalPqxdh.Security.ReductionDsl.KindSplit.AuthGapDhKH (a1g2KindProgH)
@@ -441,7 +441,7 @@ private theorem simulateQ_liftM_query_eq {ι₁ ι₂ : Type} {spec₁ : OracleS
     simulateQ impl (liftM (spec₁.query q) : OracleComp spec₁ (spec₁.Range q)) = impl q := by
   simp
 
-private theorem isQueryBoundP_simulateQ_truncChalImpl
+theorem isQueryBoundP_simulateQ_truncChalImpl
     (p : (PrimBaseSpec + sigAndDdhSpec).Domain → Bool)
     (hpCan : ∀ x, p (.inl (.inr (.isCanonical x))) = p (.inl (.inr (.isCanonical []))))
     (hpDdh : ∀ X Y Z, p (.inr (.inr (X, Y, Z))) = p (.inr (.inr ([], [], Z))))
@@ -795,7 +795,7 @@ private theorem canonKiTruncC_eval_eq_simulateQ_trunc (W : CanonWidths) :
       exact foldML_simulateQ_trunc _ _ (fun x acc => ih (.cons x (.cons acc ρ)))
         (z.eval ρ) ((l.eval ρ).take K)
 
-private theorem canonKiTruncR_eval_eq_simulateQ_trunc {κ : Type} {G : OracleSpec.{0, 0} κ}
+theorem canonKiTruncR_eval_eq_simulateQ_trunc {κ : Type} {G : OracleSpec.{0, 0} κ}
     {Cd : GameCodec pqAtomicSig G} {rIn aIn aOut out : Ty pqAtomicSig} (W : CanonWidths)
     (R : CostedReduction pqAtomicOps pqAuthSigAndDdhIface G Cd rIn aIn aOut out)
     (Adv : aIn.denote → OracleComp (unifSpec + G) aOut.denote) (x : rIn.denote) :
@@ -864,13 +864,26 @@ attribute [local implicit_reducible] _root_.SignalPqxdh.Costed.sigAndDdhOracle
   _root_.SignalPqxdh.Costed.pqAuthChalIface
   _root_.SignalPqxdh.Costed.pqAuthSigAndDdhIface
 
-/-- Unconditional `wireRedR` challenger-query bounds for `canonAuTGdhR` under `AuthAdvOK S b oa`. -/
-theorem au_tgdh_wireRedR_queryCaps (S : Setup) (b : QueryBudget) {w : ℕ} (hw : 0 < w)
+/-- Polymorphic `wireRedR` challenger-query bounds for any `Auth.gdh`-typed `CostedReduction` `PH`. -/
+theorem au_tgdh_wireRedR_queryCaps_of (S : Setup) (b : QueryBudget) {w : ℕ} (hw : 0 < w)
+    (PH : CostedReduction pqAtomicOps pqAuthSigAndDdhIface (authSpec S) (authCodec S)
+      (.prod (PB 32) (PB 32)) .unit .bool (PB 32))
+    (hInR : Computational.Proofs.WordRAM.Compile.CompileSimOn.RedQueriesIn
+      (Computational.Proofs.WordRAM.Form1.Pqxdh.CanonComp.AuthSigDdhTagInRange tightWidths) PH)
     {oa : OracleComp (unifSpec + authSpec S) Bool} (hAdvOK : AuthAdvOK S b oa)
+    (hDdh : ∀ (A : BoundedAdv (AuthAdversary S) b) (U V : Bytes),
+      IsQueryBoundP (PH.eval (fun _ => A.1.run) (U, V))
+        (fun q => _root_.SignalPqxdh.isDdhChalQuery q = true) (authGdhQueryBudget S b))
+    (hSig : ∀ (A : BoundedAdv (AuthAdversary S) b) (U V : Bytes),
+      IsQueryBoundP (PH.eval (fun _ => A.1.run) (U, V))
+        (fun q => _root_.SignalPqxdh.isSigChalQuery q = true) (2 * min S.N_spk_tot S.N_recv))
+    (hPrim : ∀ (A : BoundedAdv (AuthAdversary S) b) (U V : Bytes),
+      IsQueryBoundP (PH.eval (fun _ => A.1.run) (U, V))
+        (fun q => _root_.SignalPqxdh.isPrimQuery q = true) (gdhPrimQueryBudget S b))
     (x : Bytes × Bytes) (j : Fin 3) :
     IsQueryBoundP
       (wireRedR (reSampR (pqBaseSampFn w hw)
-        (canonAuTruncR tightWidths (clampIn1 (a1g2KindProgH S b)))) (fun _ => oa) x)
+        (canonAuTruncR tightWidths (clampIn1 PH))) (fun _ => oa) x)
       (fun q => wirePred ((pqAuthSigDdhWireSecW tightWidths).reSamp (pqBaseSampFn w hw))
         (gdhChalPreds j) q = true)
       (![authGdhQueryBudget S b, 2 * min S.N_spk_tot S.N_recv, gdhPrimQueryBudget S b] j) := by
@@ -883,26 +896,81 @@ theorem au_tgdh_wireRedR_queryCaps (S : Setup) (b : QueryBudget) {w : ℕ} (hw :
   rw [simulateQ_wireRedR]
   refine (isQueryBoundP_eval_reSampR_sigDdh_iff
     (pqBaseSampFn w hw : SampFn pqAuthSigAndDdhIface) hf
-    (canonAuTruncR tightWidths (clampIn1 (a1g2KindProgH S b)))
+    (canonAuTruncR tightWidths (clampIn1 PH))
     (fun _ => oa) x _ (fun _ => by simp [assocSigDdhPred]) _).mpr ?_
   rw [canonKiTruncR_eval_eq_simulateQ_trunc]
   refine isQueryBoundP_simulateQ_truncChalImpl (assocSigDdhPred (gdhChalPreds j))
     (fun _ => by fin_cases j <;> rfl) (fun _ _ _ => by fin_cases j <;> rfl) _ ?_
-  rw [canonAuthSigDdhR_eval tightWidths _ (redQueriesIn_clampIn1 _ _ (a1g2H_inRange S b)),
+  rw [canonAuthSigDdhR_eval tightWidths _ (redQueriesIn_clampIn1 _ _ hInR),
     clampIn1_eval_eq_clamped]
   let A : BoundedAdv (AuthAdversary S) b := ⟨⟨oa⟩, hAdvOK⟩
   let uv' := clampFixedVal (.prod (PB 32) (PB 32)) x
   rcases j with ⟨_ | _ | _ | k, hk⟩
-  · refine isQueryBoundP_mono_pred _ (fun q hq => ?_)
-      (a1g2KindProgH_ddhBounded S b A uv'.1 uv'.2)
+  · refine isQueryBoundP_mono_pred _ (fun q hq => ?_) (hDdh A uv'.1 uv'.2)
     rcases q with (_ | _) | (_ | _) <;> exact hq
-  · refine isQueryBoundP_mono_pred _ (fun q hq => ?_)
-      (a1g2KindProgH_sigBounded S b A uv'.1 uv'.2)
+  · refine isQueryBoundP_mono_pred _ (fun q hq => ?_) (hSig A uv'.1 uv'.2)
     rcases q with (_ | _) | (_ | _) <;> exact hq
-  · refine isQueryBoundP_mono_pred _ (fun q hq => ?_)
-      (a1g2KindProgH_primBounded_gdhPrimQueryBudget S b A uv'.1 uv'.2)
+  · refine isQueryBoundP_mono_pred _ (fun q hq => ?_) (hPrim A uv'.1 uv'.2)
     rcases q with (_ | _) | (_ | _) <;> exact hq
   · omega
+
+/-- Unconditional `wireRedR` challenger-query bounds for `canonAuTGdhR` under `AuthAdvOK S b oa`. -/
+theorem au_tgdh_wireRedR_queryCaps (S : Setup) (b : QueryBudget) {w : ℕ} (hw : 0 < w)
+    {oa : OracleComp (unifSpec + authSpec S) Bool} (hAdvOK : AuthAdvOK S b oa)
+    (x : Bytes × Bytes) (j : Fin 3) :
+    IsQueryBoundP
+      (wireRedR (reSampR (pqBaseSampFn w hw)
+        (canonAuTruncR tightWidths (clampIn1 (a1g2KindProgH S b)))) (fun _ => oa) x)
+      (fun q => wirePred ((pqAuthSigDdhWireSecW tightWidths).reSamp (pqBaseSampFn w hw))
+        (gdhChalPreds j) q = true)
+      (![authGdhQueryBudget S b, 2 * min S.N_spk_tot S.N_recv, gdhPrimQueryBudget S b] j) :=
+  au_tgdh_wireRedR_queryCaps_of S b hw (a1g2KindProgH S b) (a1g2H_inRange S b) hAdvOK
+    (a1g2KindProgH_ddhBounded S b) (a1g2KindProgH_sigBounded S b)
+    (a1g2KindProgH_primBounded_gdhPrimQueryBudget S b) x j
+
+/-- **Polymorphic-`PH` `queryCaps` closer** for any `Auth.gdh`-typed `CostedReduction` `PH`. -/
+theorem au_tgdh_queryCaps_of_ans_of {S : Setup} {b : QueryBudget} {w : ℕ} (hw : 0 < w)
+    (PH : CostedReduction pqAtomicOps pqAuthSigAndDdhIface (authSpec S) (authCodec S)
+      (.prod (PB 32) (PB 32)) .unit .bool (PB 32))
+    (hInR : Computational.Proofs.WordRAM.Compile.CompileSimOn.RedQueriesIn
+      (Computational.Proofs.WordRAM.Form1.Pqxdh.CanonComp.AuthSigDdhTagInRange tightWidths) PH)
+    (hDdh : ∀ (A : BoundedAdv (AuthAdversary S) b) (U V : Bytes),
+      IsQueryBoundP (PH.eval (fun _ => A.1.run) (U, V))
+        (fun q => _root_.SignalPqxdh.isDdhChalQuery q = true) (authGdhQueryBudget S b))
+    (hSig : ∀ (A : BoundedAdv (AuthAdversary S) b) (U V : Bytes),
+      IsQueryBoundP (PH.eval (fun _ => A.1.run) (U, V))
+        (fun q => _root_.SignalPqxdh.isSigChalQuery q = true) (2 * min S.N_spk_tot S.N_recv))
+    (hPrim : ∀ (A : BoundedAdv (AuthAdversary S) b) (U V : Bytes),
+      IsQueryBoundP (PH.eval (fun _ => A.1.run) (U, V))
+        (fun q => _root_.SignalPqxdh.isPrimQuery q = true) (gdhPrimQueryBudget S b))
+    (Ans : AnsPred pqAuthSigAndDdhIface)
+    (Q : ∀ g : pqAuthSigAndDdhIface.Tag, (pqAuthSigAndDdhIface.dom g).denote → Prop)
+    (hAns : ∀ g x' (a : (primSpec + sigAndDdhSpec).Range
+        ((pqAuthSigDdhWireSecW tightWidths).toQ g x')),
+      Q g x' → ShortAnsAt (primSpec + sigAndDdhSpec) pqChalAnsBudget
+        ((pqAuthSigDdhWireSecW tightWidths).toQ g x') a →
+      Ans g x' ((pqAuthSigDdhWireSecW tightWidths).ansBack g x' a))
+    {Rgdh : OracleRAMTransducer} {x : Bytes × Bytes}
+    {oa : OracleComp (unifSpec + authSpec S) Bool}
+    (hAdvOK : AuthAdvOK S b oa)
+    (hSim : KernelSim1 (pqAuthSigDdhWireSecW tightWidths) (pqBaseSampFn w hw) Ans
+      (canonAuTruncR tightWidths (clampIn1 PH))
+      (gdhWire (authGame S)) Rgdh w b.q_total oa x)
+    (hDom : CanonDom1 (pqBaseSampFn w hw) Ans Q
+      (canonAuTruncR tightWidths (clampIn1 PH)) oa x) :
+    ∀ j : Fin 3,
+      IsQueryBoundP
+        (simulateQ (restrictAnsAt (spec := primSpec + sigAndDdhSpec) pqChalAnsBudget)
+          (Rgdh.evalKernel w RAMMacros.none (gdhWire (authGame S)) (fun _ => oa) x b.q_total))
+        (fun q => liftChalPred (W := specAnsAt (primSpec + sigAndDdhSpec) pqChalAnsBudget)
+          (gdhChalPreds j) q = true)
+        (![authGdhQueryBudget S b, 2 * min S.N_spk_tot S.N_recv, gdhPrimQueryBudget S b] j) :=
+  fun j =>
+    isQueryBoundP_evalKernel_restrictAnsAt_of_kernelSim1_q (pqAuthSigDdhWireSecW tightWidths)
+      (pqBaseSampFn w hw) Ans Q pqChalAnsBudget (gdhChalPreds j)
+      (canonAuTruncR tightWidths (clampIn1 PH)) (gdhWire (authGame S))
+      Rgdh w b.q_total oa x hAns hSim hDom
+      (au_tgdh_wireRedR_queryCaps_of S b hw PH hInR hAdvOK hDdh hSig hPrim x j)
 
 /-- **Option-(b) polymorphic-`(Ans, Q)` `queryCaps` closer for `canonAuTGdhR` (`#5`, `PQ-AU-RES-gdh`):**
 zero external `PqCanonAuthQueryCaps` dependency. -/
@@ -929,11 +997,9 @@ theorem au_tgdh_queryCaps_of_ans {S : Setup} {b : QueryBudget} {w : ℕ} (hw : 0
         (fun q => liftChalPred (W := specAnsAt (primSpec + sigAndDdhSpec) pqChalAnsBudget)
           (gdhChalPreds j) q = true)
         (![authGdhQueryBudget S b, 2 * min S.N_spk_tot S.N_recv, gdhPrimQueryBudget S b] j) :=
-  fun j =>
-    isQueryBoundP_evalKernel_restrictAnsAt_of_kernelSim1_q (pqAuthSigDdhWireSecW tightWidths)
-      (pqBaseSampFn w hw) Ans Q pqChalAnsBudget (gdhChalPreds j)
-      (canonAuTruncR tightWidths (clampIn1 (a1g2KindProgH S b))) (gdhWire (authGame S))
-      Rgdh w b.q_total oa x hAns hSim hDom (au_tgdh_wireRedR_queryCaps S b hw hAdvOK x j)
+  au_tgdh_queryCaps_of_ans_of hw (a1g2KindProgH S b) (a1g2H_inRange S b)
+    (a1g2KindProgH_ddhBounded S b) (a1g2KindProgH_sigBounded S b)
+    (a1g2KindProgH_primBounded_gdhPrimQueryBudget S b) Ans Q hAns hAdvOK hSim hDom
 
 end TruncQueryCaps
 

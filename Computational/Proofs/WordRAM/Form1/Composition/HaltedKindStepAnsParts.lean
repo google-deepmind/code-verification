@@ -56,7 +56,7 @@ open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrRecvTailSem (Rec
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindPrepGhostSem (appLiftPrep_inl_ansSem)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepWalk (KO stOps stepCtx topT
   prepOutAT stepOutT outT armCtx topE prepE inlRetE finRetE)
-open Computational.Proofs.WordRAM.Form1.Composition.AutoCompHaltedKindReachSem (stCtx)
+open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindV2Base (stCtx)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindReachInst (kindQTot)
 open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindP6Obligations (p6SmStep KindStepSem
   KindStepAnsSem kindQh)

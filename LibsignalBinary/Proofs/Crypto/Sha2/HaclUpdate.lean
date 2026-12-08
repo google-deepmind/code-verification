@@ -17,6 +17,7 @@ import ProofLib.VDec.Lift.AbiBridge
 import GeneratedLean.VDec.HaclSha256UpdateDecomp
 meta import ProofLib.VDec.IR.Tactics
 meta import LibsignalBinary.Proofs.Crypto.Sha2.HaclUpdateDefs
+import ProofLib.ABI.FrameAuto
 
 /-!
 # Verification of `libcrux_sha2::hacl::sha256_update` (`LibsignalBinary.Proofs.Crypto.Sha2.HaclUpdate`)
@@ -34,9 +35,9 @@ namespace LibsignalBinary.Proofs.Crypto.Sha2.HaclUpdate
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac MachineRegs AbiSpec AbiCallOk
+open AtomSep (SepProp SepPersistent Dfrac MachineRegs AbiSpec AbiCallOk
   CodeAtomLoaded emp ptsTo ptsToU32 ptsToU64 ptsToUninit Entails sepConj sepConj_assoc)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.HMAC (ShaState)
 open LibsignalBinary.Generated.Crypto (rNvNtCs5as1v7OStEH_12libcrux_sha24hacl13sha256_updateAtom)
 open LibsignalBinary.Proofs.HookDischarge.CryptoSha256.Sha256Math (
@@ -72,13 +73,7 @@ compresses `bs.take 64` (`64 ≤ bs.length`) into the 8-word little-endian state
     ptsTo blkA dqBlk bs ∗
     ptsTo stA .full (shaStateBytes (sha256CompressState st (bs.take 64)))
 
-theorem haclSha256UpdateSpec_frameX16 (blkA : BitVec 64) (dqBlk : Dfrac) (bs : List (BitVec 8))
-    (stA : BitVec 64) (st : ShaState) : (haclSha256UpdateSpec blkA dqBlk bs stA st).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem haclSha256UpdateSpec_frameX30 (blkA : BitVec 64) (dqBlk : Dfrac) (bs : List (BitVec 8))
-    (stA : BitVec 64) (st : ShaState) : (haclSha256UpdateSpec blkA dqBlk bs stA st).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames haclSha256UpdateSpec
 
 /-! ## 1. `LowIR` Memory-Cell & Scratch-Alloca Helpers -/
 
@@ -123,7 +118,7 @@ private theorem ptsTo_drop_split4 (addr : BitVec 64) (dq : Dfrac) (bs : List (Bi
     exact List.take_append_drop 4 (bs.drop off)
   have htlen : ((bs.drop off).take 4).length = 4 := by rw [List.length_take, List.length_drop]; omega
   conv_lhs => rw [← htake]
-  rw [Carbon.ptsTo_append (by rw [htlen, List.length_drop]; omega), htlen,
+  rw [AtomSep.ptsTo_append (by rw [htlen, List.length_drop]; omega), htlen,
       ← leBytes32_word32_take4 bs off h, BitVec.add_assoc, ← BitVec.ofNat_add]; rfl
 
 private theorem ptsTo_block64_eq_cells32 (a : BitVec 64) (dq : Dfrac) (b : List (BitVec 8))
@@ -140,7 +135,7 @@ private theorem ptsTo_block64_eq_cells32 (a : BitVec 64) (dq : Dfrac) (b : List 
   have h0 : ptsTo a dq b = ptsTo (a + BitVec.ofNat 64 0) dq (b.drop 0) := by simp [BitVec.add_zero]
   rw [h0]; iterate 16 (rw [ptsTo_drop_split4 a dq b _ (by omega) (by omega)])
   rw [show b.drop 64 = [] by rw [List.drop_eq_nil_iff]; omega,
-      Carbon.ptsTo_nil, Carbon.sepConj_emp, show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero]
+      AtomSep.ptsTo_nil, AtomSep.sepConj_emp, show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero]
 
 private theorem uninit56_split (p : BitVec 64) :
     ptsToUninit p 56 =
@@ -150,7 +145,7 @@ private theorem uninit56_split (p : BitVec 64) :
        ptsToUninit (p + 40#64) 4 ∗ ptsToUninit (p + 44#64) 4 ∗ ptsToUninit (p + 48#64) 4 ∗
        ptsToUninit (p + 52#64) 4) := by
   rw [show (56 : Nat) = 4 + (4 + (8 + (4 + (4 + (4 + (4 + (4 + (4 + (4 + (4 + (4 + 4))))))))))) from rfl]
-  iterate 12 (rw [Carbon.ptsToUninit_add (by omega)])
+  iterate 12 (rw [AtomSep.ptsToUninit_add (by omega)])
   simp only [BitVec.add_assoc, BitVec.reduceAdd]
 
 private theorem wpOps_store32_k {callees ab aIdx vIdx rest env P R oldV newV k}
@@ -182,10 +177,10 @@ private theorem wpOps_storePair32_uninit4 {callees ab aIdx vIdx rest env P R add
       rw [decide_eq_true (by omega), Bool.true_and]; try (congr 1; omega)
   refine VDec.IR.wpOps_step ⟨R, Or.inl ?_, ?_⟩
   · dsimp only [Arm64.MemWidth.bytes]
-    rw [haddr1, show (8 : Nat) = 4 + 4 from rfl, Carbon.ptsToUninit_add (by omega), haddr2, sepConj_assoc]; exact hent
+    rw [haddr1, show (8 : Nat) = 4 + 4 from rfl, AtomSep.ptsToUninit_add (by omega), haddr2, sepConj_assoc]; exact hent
   · rw [haddr1]; dsimp only [VDec.IR.encodeStoreVal]
-    rw [hle, Carbon.ptsTo_append (by simp [Carbon.Pure.leBytes32_length]),
-        Carbon.Pure.leBytes32_length, haddr2, sepConj_assoc]; exact hnext
+    rw [hle, AtomSep.ptsTo_append (by simp [AtomSep.Pure.leBytes32_length]),
+        AtomSep.Pure.leBytes32_length, haddr2, sepConj_assoc]; exact hnext
 
 /-! ## 2. `LowIR` SHA-256 Meta Stepper & Folder -/
 
@@ -220,7 +215,7 @@ private meta def mkTrueRefl : Expr := mkRefl (mkConst ``Bool) (mkConst ``Bool.tr
 private meta def bv32Ty : Expr := mkApp (mkConst ``BitVec) (mkNatLit 32)
 private meta def bv64Ty : Expr := mkApp (mkConst ``BitVec) (mkNatLit 64)
 private meta def valTy : Expr := mkConst ``VDec.IR.Val
-private meta def mkSep (a b : Expr) : Expr := mkApp2 (mkConst ``Carbon.sepConj) a b
+private meta def mkSep (a b : Expr) : Expr := mkApp2 (mkConst ``AtomSep.sepConj) a b
 private meta def mkValCons (v env : Expr) : Expr := mkApp3 (mkConst ``List.cons [0]) valTy v env
 
 private meta partial def envNth? (e : Expr) (idx : Nat) : Option Expr :=
@@ -239,8 +234,8 @@ private meta partial def getNatList? (e : Expr) : Option (List Nat) :=
 
 private meta partial def collectAtoms (e : Expr) (acc : Array Expr := #[]) : Array Expr :=
   let e := e.cleanupAnnotations
-  if e.isAppOfArity ``Carbon.sepConj 2 then collectAtoms (e.getArg! 1) (collectAtoms (e.getArg! 0) acc)
-  else if e.isConstOf ``Carbon.emp then acc else acc.push e
+  if e.isAppOfArity ``AtomSep.sepConj 2 then collectAtoms (e.getArg! 1) (collectAtoms (e.getArg! 0) acc)
+  else if e.isConstOf ``AtomSep.emp then acc else acc.push e
 
 private meta def unpackI64 (v : Expr) : Expr :=
   let v := v.cleanupAnnotations
@@ -411,15 +406,15 @@ private meta def stepPureOp (callees ab po argsE rest env P k hblock : Expr) (g 
   setGoals [next.mvarId!]
 
 private meta def pull1 (P a : Expr) : MetaM (Expr × Expr) := do
-  let res ← Carbon.pullAtomsToFront P a (dupPersistent := false)
-  return (res.frameExpr, mkApp3 (mkConst ``Carbon.Entails.of_eq) P (mkSep a res.frameExpr) res.eqProof)
+  let res ← AtomSep.pullAtomsToFront P a (dupPersistent := false)
+  return (res.frameExpr, mkApp3 (mkConst ``AtomSep.Entails.of_eq) P (mkSep a res.frameExpr) res.eqProof)
 
 private meta def pull2 (P a1 a2 : Expr) : MetaM (Expr × Expr) := do
-  let pair := mkSep a1 a2; let res ← Carbon.pullAtomsToFront P pair (dupPersistent := false)
+  let pair := mkSep a1 a2; let res ← AtomSep.pullAtomsToFront P pair (dupPersistent := false)
   let r := res.frameExpr; let rhs := mkSep a1 (mkSep a2 r)
-  let eqF := mkApp6 (mkConst ``Eq.trans [1]) (mkConst ``Carbon.SepProp) P (mkSep pair r) rhs
-    res.eqProof (mkApp3 (mkConst ``Carbon.sepConj_assoc) a1 a2 r)
-  return (r, mkApp3 (mkConst ``Carbon.Entails.of_eq) P rhs eqF)
+  let eqF := mkApp6 (mkConst ``Eq.trans [1]) (mkConst ``AtomSep.SepProp) P (mkSep pair r) rhs
+    res.eqProof (mkApp3 (mkConst ``AtomSep.sepConj_assoc) a1 a2 r)
+  return (r, mkApp3 (mkConst ``AtomSep.Entails.of_eq) P rhs eqF)
 
 private meta def findAtom (atoms : Array Expr) (head : Name) (arity : Nat)
     (target : Expr) (extra? : Option Nat := none) : MetaM (Option Expr) := do
@@ -439,23 +434,23 @@ private meta def stepMemOp (callees ab op rest env P k : Expr) (g : MVarId) : Ta
   let commit (newEnv newP : Expr) (mkPrf : Expr → MetaM Expr) : TacticM Unit := do
     let next ← mkFreshExprSyntheticOpaqueMVar (mkApp6 (mkConst ``VDec.IR.wpOps) callees ab rest newEnv newP k)
     g.assign (← mkPrf next); setGoals [next.mvarId!]
-  let mkU32 (addr v : Expr) := mkApp3 (mkConst ``Carbon.ptsToU32) addr (mkConst ``Carbon.Dfrac.full) v
+  let mkU32 (addr v : Expr) := mkApp3 (mkConst ``AtomSep.ptsToU32) addr (mkConst ``AtomSep.Dfrac.full) v
   if op.isAppOfArity ``VDec.IR.Op.load 4 then
     let w := (op.getArg! 0).cleanupAnnotations; let aIdxE := op.getArg! 3
     let target := unpackI64 (envNth? env (getNat? aIdxE).get!).get!
     if w.isConstOf ``Arm64.MemWidth.W32 then
-      let some a ← findAtom atoms ``Carbon.ptsToU32 3 target | throwError "ir_hacl: load32 @ {target}"
+      let some a ← findAtom atoms ``AtomSep.ptsToU32 3 target | throwError "ir_hacl: load32 @ {target}"
       let (r, hent) ← pull1 P a
       commit (mkValCons (mkApp (mkConst ``VDec.IR.Val.i32) (a.getArg! 2)) env) (mkSep a r)
         fun next => mkAppOptM ``VDec.IR.wpOps_load32_u32 #[callees, ab, aIdxE, rest, env, P, r, a.getArg! 1, a.getArg! 2, k, hent, next]
-    else if let some a ← findAtom atoms ``Carbon.ptsToU64 3 target then
+    else if let some a ← findAtom atoms ``AtomSep.ptsToU64 3 target then
       let (r, hent) ← pull1 P a
       commit (mkValCons (mkApp (mkConst ``VDec.IR.Val.i64) (a.getArg! 2)) env) (mkSep a r)
         fun next => mkAppOptM ``VDec.IR.wpOps_load64 #[callees, ab, aIdxE, rest, env, P, r, a.getArg! 1, a.getArg! 2, k, hent, next]
     else
       let (base, off) := splitAddr target; let target2 ← mkAddC64 base (off + 4)
-      let some a1 ← findAtom atoms ``Carbon.ptsToU32 3 target | throwError "ir_hacl: loadP1 @ {target}"
-      let some a2 ← findAtom atoms ``Carbon.ptsToU32 3 target2 | throwError "ir_hacl: loadP2 @ {target2}"
+      let some a1 ← findAtom atoms ``AtomSep.ptsToU32 3 target | throwError "ir_hacl: loadP1 @ {target}"
+      let some a2 ← findAtom atoms ``AtomSep.ptsToU32 3 target2 | throwError "ir_hacl: loadP2 @ {target2}"
       let (r, hent) ← pull2 P a1 a2; let v1 := a1.getArg! 2; let v2 := a2.getArg! 2
       let packed ← mkAppM ``HOr.hOr #[mkApp3 (mkConst ``BitVec.zeroExtend) (mkNatLit 32) (mkNatLit 64) v1,
         ← mkAppM ``HShiftLeft.hShiftLeft #[mkApp3 (mkConst ``BitVec.zeroExtend) (mkNatLit 32) (mkNatLit 64) v2, mkNatLit 32]]
@@ -469,31 +464,31 @@ private meta def stepMemOp (callees ab op rest env P k : Expr) (g : MVarId) : Ta
     if w.isConstOf ``Arm64.MemWidth.W32 then
       let (_, newV, hv?) := unpackI32Eq (envNth? env (getNat? vIdxE).get!).get!
       let hvPrf := hv?.getD (mkRefl bv32Ty newV)
-      if let some a ← findAtom atoms ``Carbon.ptsToU32 3 target then
+      if let some a ← findAtom atoms ``AtomSep.ptsToU32 3 target then
         let (r, hent) ← pull1 P a
         commit env (mkSep (mkU32 (a.getArg! 0) newV) r) fun next => mkAppOptM ``wpOps_store32_k
           #[callees, ab, aIdxE, vIdxE, rest, env, P, r, a.getArg! 2, newV, k, hvPrf, hent, next]
-      else if let some a ← findAtom atoms ``Carbon.ptsToUninit 2 target (some 4) then
+      else if let some a ← findAtom atoms ``AtomSep.ptsToUninit 2 target (some 4) then
         let (r, hent) ← pull1 P a
         commit env (mkSep (mkU32 (a.getArg! 0) newV) r) fun next => mkAppOptM ``wpOps_store32_uninit_k
           #[callees, ab, aIdxE, vIdxE, rest, env, P, r, newV, k, hvPrf, hent, next]
       else throwError "ir_hacl: store32 @ {target}"
     else
       let val64 := unpackI64 (envNth? env (getNat? vIdxE).get!).get!
-      if let some a ← findAtom atoms ``Carbon.ptsToUninit 2 target (some 8) then
+      if let some a ← findAtom atoms ``AtomSep.ptsToUninit 2 target (some 8) then
         let (r, hent) ← pull1 P a
-        commit env (mkSep (mkApp3 (mkConst ``Carbon.ptsToU64) (a.getArg! 0) (mkConst ``Carbon.Dfrac.full) val64) r)
+        commit env (mkSep (mkApp3 (mkConst ``AtomSep.ptsToU64) (a.getArg! 0) (mkConst ``AtomSep.Dfrac.full) val64) r)
           fun next => mkAppOptM ``VDec.IR.wpOps_store64_uninit #[callees, ab, aIdxE, vIdxE, rest, env, P, r, k, hent, next]
       else
         let some (v1, v2) := unpackPackedPair? val64 | throwError "ir_hacl: storePair32 val {val64}"
         let hv1 := mkApp2 (mkConst ``VDec.IR.packPair32_lo) v1 v2; let hv2 := mkApp2 (mkConst ``VDec.IR.packPair32_hi) v1 v2
         let (base, off) := splitAddr target; let target2 ← mkAddC64 base (off + 4)
-        if let (some a1, some a2) := (← findAtom atoms ``Carbon.ptsToU32 3 target, ← findAtom atoms ``Carbon.ptsToU32 3 target2) then
+        if let (some a1, some a2) := (← findAtom atoms ``AtomSep.ptsToU32 3 target, ← findAtom atoms ``AtomSep.ptsToU32 3 target2) then
           let (r, hent) ← pull2 P a1 a2; let ad1 := a1.getArg! 0; let ad2 := a2.getArg! 0
           commit env (mkSep (mkU32 ad1 v1) (mkSep (mkU32 ad2 v2) r)) fun next => mkAppOptM ``VDec.IR.wpOps_storePair32_as64_pair
             #[callees, ab, aIdxE, vIdxE, rest, env, P, r, ad1, ad2, a1.getArg! 2, a2.getArg! 2, v1, v2, k,
               mkRefl bv64Ty ad1, mkAdd4Eq ad1 ad2, hv1, hv2, hent, next]
-        else if let (some a1, some a2) := (← findAtom atoms ``Carbon.ptsToUninit 2 target (some 4), ← findAtom atoms ``Carbon.ptsToUninit 2 target2 (some 4)) then
+        else if let (some a1, some a2) := (← findAtom atoms ``AtomSep.ptsToUninit 2 target (some 4), ← findAtom atoms ``AtomSep.ptsToUninit 2 target2 (some 4)) then
           let (r, hent) ← pull2 P a1 a2; let ad1 := a1.getArg! 0; let ad2 := a2.getArg! 0
           commit env (mkSep (mkU32 ad1 v1) (mkSep (mkU32 ad2 v2) r)) fun next => mkAppOptM ``wpOps_storePair32_uninit4
             #[callees, ab, aIdxE, vIdxE, rest, env, P, r, ad1, ad2, v1, v2, k,
@@ -519,16 +514,16 @@ local elab "ir_hacl_run " hb:ident : tactic => withMainContext do
       let envE := revVals.foldr mkValCons (mkApp (mkConst ``List.nil [0]) valTy)
       let onJ ← withLocalDeclD `nextBid (mkConst ``VDec.IR.BlockId) fun nextBid =>
         withLocalDeclD `nextArgs (mkApp (mkConst ``List [0]) valTy) fun nextArgs =>
-        withLocalDeclD `P' (mkConst ``Carbon.SepProp) fun P' =>
+        withLocalDeclD `P' (mkConst ``AtomSep.SepProp) fun P' =>
           mkLambdaFVars #[nextBid, nextArgs, P']
             (mkAppN (mkConst ``VDec.IR.IRReaches) #[fn, callees, ab, post, nextBid, nextArgs, P', tailPost])
       let onR ← withLocalDeclD `rv (mkApp (mkConst ``List [0]) valTy) fun rv =>
-        withLocalDeclD `Q (mkConst ``Carbon.SepProp) fun Q => mkLambdaFVars #[rv, Q] (mkApp2 (mkConst ``Carbon.Entails) Q (mkApp post rv))
+        withLocalDeclD `Q (mkConst ``AtomSep.SepProp) fun Q => mkLambdaFVars #[rv, Q] (mkApp2 (mkConst ``AtomSep.Entails) Q (mkApp post rv))
       let onTR ← withLocalDeclD `rv (mkApp (mkConst ``List [0]) valTy) fun rv =>
-        withLocalDeclD `Q (mkConst ``Carbon.SepProp) fun Q => mkLambdaFVars #[rv, Q] (mkApp2 (mkConst ``Carbon.Entails) Q (mkApp tailPost rv))
+        withLocalDeclD `Q (mkConst ``AtomSep.SepProp) fun Q => mkLambdaFVars #[rv, Q] (mkApp2 (mkConst ``AtomSep.Entails) Q (mkApp tailPost rv))
       let allocas := mkApp (mkConst ``VDec.IR.IRFn.allocas) fn
       let k ← withLocalDeclD `e (mkApp (mkConst ``List [0]) valTy) fun e =>
-        withLocalDeclD `Q (mkConst ``Carbon.SepProp) fun Q =>
+        withLocalDeclD `Q (mkConst ``AtomSep.SepProp) fun Q =>
           mkLambdaFVars #[e, Q] (mkAppN (mkConst ``VDec.IR.wpTerm) #[callees, onJ, onR, blkVal.getArg! 2, e, Q, allocas, ab, onTR])
       let next ← mkFreshExprSyntheticOpaqueMVar (mkApp6 (mkConst ``VDec.IR.wpOps) callees ab (blkVal.getArg! 1) envE P k)
       g.assign (← mkAppOptM ``VDec.IR.IRReaches.step #[fn, callees, ab, post, tailPost, bidE, args, P, blkConst, hbPrf, next])
@@ -588,7 +583,7 @@ theorem hacl_sha256_update_atom_ok {onExit : ProcessOutcome → Prop} {pl : Link
   have hblock : block.length = 64 := by dsimp [block]; rw [List.length_take]; omega
   have hbs_split : ptsTo a0 dqBlk bs = (ptsTo a0 dqBlk block ∗ ptsTo (a0 + 64#64) dqBlk (bs.drop 64)) := by
     conv_lhs => rw [← List.take_append_drop 64 bs]
-    rw [Carbon.ptsTo_append (by rw [List.length_take, List.length_drop]; omega), hblock]
+    rw [AtomSep.ptsTo_append (by rw [List.length_take, List.length_drop]; omega), hblock]
   iterate 17 (ir_enter; ir_branch_bv hls; · exfalso; rw [decide_eq_true_eq] at hls; simp only [BitVec.toNat_ofNat] at hls; omega)
   conv => arg 7; rw [hbs_split, ptsTo_block64_eq_cells32 a0 dqBlk block hblock,
       ptsTo_shaStateBytes_eq_cells32 a2 .full st, uninit56_split (ab 0),

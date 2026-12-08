@@ -83,25 +83,21 @@ private theorem run_bind_pure_unit_val_tr32 {α : Type} (x : Traceful α) (tr : 
   cases o <;> (simp -failIfUnchanged only [DY.Traceful.run_eq_1]; try rfl)
 
 private def Draws32First (tr tr' : ExecTrace) : Prop :=
-  tr' = tr ∨ ∃ e : DY.Random.ExecEntryT, (tr'.at? tr.length : Option DY.Random.ExecEntryT) = some e ∧
-    e.length = 32
+  tr' = tr ∨ ∃ e : DY.Random.ExecEntryT, (tr'.at? tr.length : Option DY.Random.ExecEntryT) = some e ∧ e.length = 32
 
 private theorem genRand_bind_draws32_tr32 {α : Type} (f : DY.Bytes → Traceful α) (tr : ExecTrace) :
     Draws32First tr ((Random.genRand 32 >>= f).run tr).2.val := by
   refine .inr ?_
   rw [run_bind_snd_smc_tr32]
   have h1 : ((Random.genRand 32 : Traceful DY.Bytes).run tr).1 = some (randTerm tr.length 32) := by
-    simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
-      DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
+    simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
   have h2 : ((Random.genRand 32 : Traceful DY.Bytes).run tr).2.val =
       tr.append ({ length := 32 } : DY.Random.ExecEntryT) := by
-    simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
-      DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
+    simp only [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, DY.Traceful.mk_eq_1, DY.Traceful.run_eq_1]; rfl
   rw [h1, h2]
   dsimp only
   let tr₁ := tr.append ({ length := 32 } : DY.Random.ExecEntryT)
-  have hle : tr₁ ≤ ((f (randTerm tr.length 32)).run tr₁).2.val :=
-    ((f (randTerm tr.length 32)).run tr₁).2.property
+  have hle : tr₁ ≤ ((f (randTerm tr.length 32)).run tr₁).2.val := ((f (randTerm tr.length 32)).run tr₁).2.property
   have hlt1 : tr.length < tr₁.length := by
     simp [tr₁, DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   have hlt2 : tr.length < ((f (randTerm tr.length 32)).run tr₁).2.val.length :=
@@ -115,30 +111,24 @@ private theorem genRand_bind_draws32_tr32 {α : Type} (f : DY.Bytes → Traceful
   rw [hat1, TraceEntryHas.inj_proj_eq]
 
 private theorem preservesTrace_bind_draws32_tr32 {α β : Type} {x : Traceful α} {f : α → Traceful β}
-    {tr : ExecTrace} (hx : (x.run tr).2.val = tr)
-    (hf : ∀ a, Draws32First tr ((f a).run tr).2.val) :
+    {tr : ExecTrace} (hx : (x.run tr).2.val = tr) (hf : ∀ a, Draws32First tr ((f a).run tr).2.val) :
     Draws32First tr ((x >>= f).run tr).2.val := by
   rw [run_bind_snd_smc_tr32, hx]
   split
   · exact hf _
   · exact .inl rfl
 
-private theorem messageEncrypt_draws32_tr32 (me : Participant) (stateIdx coinsLen pqIdx : Nat)
-    (tr : ExecTrace) :
+private theorem messageEncrypt_draws32_tr32 (me : Participant) (stateIdx coinsLen pqIdx : Nat) (tr : ExecTrace) :
     Draws32First tr ((TripleRatchet.messageEncrypt me stateIdx coinsLen pqIdx).run tr).2.val := by
   unfold TripleRatchet.messageEncrypt
-  refine preservesTrace_bind_draws32_tr32 (preservesTrace_getLocalState_tr32 me stateIdx tr)
-    fun st => ?_
-  refine preservesTrace_bind_draws32_tr32
-    (preservesTrace_guard_tr32 (st.ns ≠ TripleRatchet.u32Max) tr) fun _ => ?_
+  refine preservesTrace_bind_draws32_tr32 (preservesTrace_getLocalState_tr32 me stateIdx tr) fun st => ?_
+  refine preservesTrace_bind_draws32_tr32 (preservesTrace_guard_tr32 (st.ns ≠ TripleRatchet.u32Max) tr) fun _ => ?_
   exact genRand_bind_draws32_tr32 _ tr
 
-private theorem messageEncryptAbort_draws32_tr32 (me : Participant) (stateIdx : Nat)
-    (tr : ExecTrace) :
+private theorem messageEncryptAbort_draws32_tr32 (me : Participant) (stateIdx : Nat) (tr : ExecTrace) :
     Draws32First tr ((TripleRatchet.messageEncryptAbort me stateIdx).run tr).2.val := by
   unfold TripleRatchet.messageEncryptAbort
-  refine preservesTrace_bind_draws32_tr32 (preservesTrace_getLocalState_tr32 me stateIdx tr)
-    fun _ => ?_
+  refine preservesTrace_bind_draws32_tr32 (preservesTrace_getLocalState_tr32 me stateIdx tr) fun _ => ?_
   exact genRand_bind_draws32_tr32 _ tr
 
 private theorem newRandoms_head_tr32 {tr tr' : ExecTrace} (hd : Draws32First tr tr')
@@ -232,8 +222,7 @@ private theorem moveVis_pt_tr32 (m : Move) (tr : ExecTrace) {v : VisEntry}
   unfold Move.vis at hv
   rcases List.mem_append.mp hv with h | h
   · have henc : ∀ {wrap : Option (Nat × Nat)} {ws : Bool},
-        Draws32First tr (m.next tr) → v ∈ encVis tr (m.next tr) wrap ws →
-          ∃ i, v.terms = [randTerm i 32] := by
+        Draws32First tr (m.next tr) → v ∈ encVis tr (m.next tr) wrap ws → ∃ i, v.terms = [randTerm i 32] := by
       intro wrap ws hd h
       obtain ⟨m', k, rest, hnr, hterms⟩ := encVis_pt_tr32 h hk
       exact ⟨tr.length, by rw [hterms, newRandoms_head_tr32 hd hnr]⟩
@@ -292,8 +281,7 @@ private theorem runMoves_pt_tr32 : ∀ (L : List Move) (tr : ExecTrace) {v : Vis
 /-- Every plaintext atom `p ∈ plaintextTerms (runVis r₀ ms ++ extra)` is `randTerm i 32` when
 `extra` contains no `.pt` entries. -/
 theorem ptAtoms_runVis_mem_inv_tr32 (r₀ : ProtocolSetup) (ms : List Move) (extra : List VisEntry)
-    (hextra : ∀ v ∈ extra, v.kind ≠ .pt) {p : DY.Bytes}
-    (hp : p ∈ plaintextTerms (runVis r₀ ms ++ extra)) :
+    (hextra : ∀ v ∈ extra, v.kind ≠ .pt) {p : DY.Bytes} (hp : p ∈ plaintextTerms (runVis r₀ ms ++ extra)) :
     ∃ i, p = randTerm i 32 := by
   unfold plaintextTerms at hp
   obtain ⟨v, hv_filt, hpv⟩ := List.mem_flatMap.mp hp
@@ -339,8 +327,7 @@ theorem split_eq_some_concat_and_length_tr32 {t : DY.Bytes} {n : Nat} {l r : DY.
     · cases hsp
 
 theorem parseTrSignalMsg_eq_some_concat_and_mac_length_le_8_tr32
-    {t₀ : DY.Bytes} {msg₀ : TRSignalMsg}
-    (hparse : parseTrSignalMsg t₀ = some msg₀) :
+    {t₀ : DY.Bytes} {msg₀ : TRSignalMsg} (hparse : parseTrSignalMsg t₀ = some msg₀) :
     t₀ = Concat.concat msg₀.wire msg₀.mac ∧ msg₀.mac.length ≤ 8 := by
   unfold parseTrSignalMsg at hparse
   simp only [Bind.bind, Option.bind_eq_some_iff, Pure.pure, Option.some.injEq] at hparse
@@ -358,8 +345,7 @@ theorem parseTrSignalMsg_eq_some_concat_and_mac_length_le_8_tr32
 /-- The MAC of a parsed Triple Ratchet message has symbolic length at most 8, hence is never in
 `plaintextTerms (runVis r₀ ms ++ extra)`. -/
 theorem g1_rep_ptAtoms_tr (r₀ : ProtocolSetup) (ms : List Move) {t₀ : DY.Bytes} {msg₀ : TRSignalMsg}
-    (extra : List VisEntry) (hextra : ∀ v ∈ extra, v.kind ≠ .pt)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀) :
+    (extra : List VisEntry) (hextra : ∀ v ∈ extra, v.kind ≠ .pt) (hparse₀ : parseTrSignalMsg t₀ = some msg₀) :
     msg₀.mac ∉ plaintextTerms (runVis r₀ ms ++ extra) :=
   not_mem_ptAtoms_of_length_lt_32_tr32 r₀ ms extra hextra
     (Nat.lt_of_le_of_lt (parseTrSignalMsg_eq_some_concat_and_mac_length_le_8_tr32 hparse₀).2

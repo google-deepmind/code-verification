@@ -38,7 +38,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.MuslRust
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink Carbon.Process
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.Process
 
 /-- Combined pure symbol-resolution, weak-binding, veneer-absence, `.init_array`/`.fini_array`
     size, `.bss` bound, and untouched-stdio side conditions for the complete Musl+Rust CRT startup

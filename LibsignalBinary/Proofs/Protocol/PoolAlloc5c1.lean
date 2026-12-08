@@ -14,6 +14,7 @@ public import LibsignalBinary.Proofs.Runtime.Spec -- proof-setup: allow-public-i
 public import LibsignalBinary.Proofs.Wire.Spec -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Spqr.Varint -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.DefsSpecsWire -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsProstSpecs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.CodecsProst4 -- proof-setup: allow-public-import
@@ -41,9 +42,9 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.PoolAlloc5c1
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Entails GName AbiCallOk
+open AtomSep (SepProp SepPersistent Entails GName AbiCallOk
   ptsTo sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt LibcPostInitCtx)
 open VerifiedLibraries.Mallocng (MallocngPlacement MallocngDepsIfaceAt MallocngIface
   Gib2IfacePred MallocngBlock MallocngHeapPAt MallocngHeapCorePAt
@@ -60,7 +61,8 @@ open LibsignalBinary.Proofs.Runtime.Spec (RuntimePlacement RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Wire.Spec (WireSatisfiesModule WireLoadedCtx)
 open LibsignalBinary.Proofs.Spqr.Varint (spqrDecodeVarintSlowSym decodeVarintSlowAtom)
 open LibsignalBinary.Proofs.Protocol.Placement (ProtocolPlacementCore ProtocolAllocDropCtx
-  ProtocolCodecsCtx)
+)
+open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (ProtocolCodecsCoreNoTryFromCtx)
 open LibsignalBinary.Proofs.Protocol.DefsSpecsWire (ProtocolExtWire)
 open LibsignalBinary.Proofs.Protocol.CodecsProstSpecs (ProtocolProstPrimitives)
 open LibsignalBinary.Proofs.Protocol.CodecsProst4 (DecodeVarintSlowOk)
@@ -470,7 +472,7 @@ theorem protocolProstPrimitives_deser {onExit : ProcessOutcome → Prop} {pl : L
     (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64)) (randPtr : BitVec 64)
     (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
     (gid0 ma0 m0 paFloor saFloor bPhys bSlots remPhys remSlots6400 : Nat)
-    (hpl : ProtocolPlacementCore pl) (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
+    (hpl : ProtocolPlacementCore pl) (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
     (halloc : ctx ⊢ ProtocolAllocDropCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
     (hwire : ProtocolExtWire onExit pl ctx m)
@@ -495,7 +497,7 @@ theorem protocolMergeExtDeps_deser {onExit : ProcessOutcome → Prop} {pl : Link
     (auxvPtr : BitVec 64) (pairs : List (BitVec 64 × BitVec 64)) (randPtr : BitVec 64)
     (rand16 : List (BitVec 8)) (secureByte : BitVec 8) (γ : GName)
     (gid0 ma0 m0 paFloor saFloor bPhys bSlots remPhys remSlots6400 : Nat)
-    (hpl : ProtocolPlacementCore pl) (hcodecs : ctx ⊢ ProtocolCodecsCtx pl)
+    (hpl : ProtocolPlacementCore pl) (hcodecs : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl)
     (halloc : ctx ⊢ ProtocolAllocDropCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl)
     (hm : ctx ⊢ (mkMallocngIfaceGib2 hplM muslDeps auxvPtr pairs randPtr rand16 secureByte γ).Ctx)
     (hwire : ProtocolExtWire onExit pl ctx m)

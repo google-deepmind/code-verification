@@ -202,29 +202,21 @@ theorem hop2DHC_eval_and_inv
       match decT msg.senderRatchetKey with
       | none => none
       | some T => if T = 0 ∨ encT T ≠ msg.senderRatchetKey then none else some T := by
-    rw [eval_dhTargetPtAtomicE, hsrkE]
-    cases decT msg.senderRatchetKey <;> simp
+    rw [eval_dhTargetPtAtomicE, hsrkE]; cases decT msg.senderRatchetKey <;> simp
   have hscB :
-      (Expr.letE gE
-        (wk1Expr
-          (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-            (encT := encT) (decT := decT) (lam := lam)
-            (hasSenderChainE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT)
-              (encT := encT))))).eval ρ = g.session.senderChain.isSome := by
+      (Expr.letE gE (wk1Expr (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
+        (encT := encT) (decT := decT) (lam := lam)
+        (hasSenderChainE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))))).eval ρ =
+      g.session.senderChain.isSome := by
     rw [letE_eval, wk1Expr_eval, hgE]
     have hl := liftExpr_eval (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
       (encT := encT) (decT := decT) (lam := lam)
-      (hasSenderChainE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-      (.cons g .nil)
-    have he := eval_hasSenderChainE2EE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
-      (decT := decT) (encT := encT) g hg.receiverChains_le
-    change (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (decT := decT) (lam := lam)
-        (hasSenderChainE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))).eval
-        (liftEnv (Pt := Pt) (.cons g .nil)) = _
+      (hasSenderChainE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)) (.cons g .nil)
+    have he := eval_hasSenderChainE2EE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (decT := decT) (encT := encT) g hg.receiverChains_le
+    change (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+      (hasSenderChainE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))).eval (liftEnv (Pt := Pt) (.cons g .nil)) = _
     rw [hl, he]; rfl
-  have hdecM_run : ∀ (sc : SenderChain) (rk2 ckR ckS : BitVec 256) (upd : Hop2Upd Pt)
-        (aux' : Hop2Aux Pt),
+  have hdecM_run : ∀ (sc : SenderChain) (rk2 ckR ckS : BitVec 256) (upd : Hop2Upd Pt) (aux' : Hop2Aux Pt),
       (let sess' : SessionState Bytes :=
         { g.session with
           previousCounter := if sc.chainKey.index = 0 then 0 else sc.chainKey.index - 1
@@ -232,25 +224,20 @@ theorem hop2DHC_eval_and_inv
           receiverChains := RatchetState.evictReceiverChains
             (g.session.receiverChains ++ [⟨msg.senderRatchetKey, some ⟨ckR, 0⟩, []⟩])
           senderChain := some ⟨KeyPair.generate P.C rc, ⟨ckS, 0⟩⟩ }
-       match SessionState.tryDecryptFromRecord P.C P.spqr (P.expectedAddrs g.party) msg .whisper
-           rc sess' with
+       match SessionState.tryDecryptFromRecord P.C P.spqr (P.expectedAddrs g.party) msg .whisper rc sess' with
        | (.error _, _) => return (none : Hop2Out Pt ℓ)
        | (.ok m, s_out) =>
-         let epochs := (g.chainEpochs ++ [g.epoch + 1]).drop
-           ((g.chainEpochs.length + 1) - s_out.receiverChains.length)
+         let epochs := (g.chainEpochs ++ [g.epoch + 1]).drop ((g.chainEpochs.length + 1) - s_out.receiverChains.length)
          return some (({ g with session := s_out, epoch := g.epoch + 1, chainEpochs := epochs },
-           g.epoch + 1, msg.counter.toNat + 1, padOrTruncatePlain ℓ m), some upd) : Hop2M Pt ℓ _).run
-        (gs, aux') =
+           g.epoch + 1, msg.counter.toNat + 1, padOrTruncatePlain ℓ m), some upd) : Hop2M Pt ℓ _).run (gs, aux') =
       pure (hop2DecryptOut P g sc msg rc rk2 ckR ckS upd, (gs, aux')) := by
-    intro sc rk2 ckR ckS upd aux'
-    dsimp only [hop2DecryptOut, prepHop2DHState]
+    intro sc rk2 ckR ckS upd aux'; dsimp only [hop2DecryptOut, prepHop2DHState]
     cases SessionState.tryDecryptFromRecord P.C P.spqr (P.expectedAddrs g.party) msg .whisper rc _ with
     | mk res s_out => cases res <;> simp [StateT.run_pure]
   have htail_none : ∀ (sc : SenderChain) (rkM ckR : BitVec 256) (aux' : Hop2Aux Pt) (T : Pt),
       (do
         let newKey := KeyPair.generate P.C rc
-        match ← StateT.lift (hop2SendHalf P hyb none rkM msg.senderRatchetKey newKey.privateKey
-            (Dh.dh rc T)) with
+        match ← StateT.lift (hop2SendHalf P hyb none rkM msg.senderRatchetKey newKey.privateKey (Dh.dh rc T)) with
         | none => return (none : Hop2Out Pt ℓ)
         | some (idx2, rk2, ckS, pend) =>
           let sess' : SessionState Bytes :=
@@ -260,432 +247,211 @@ theorem hop2DHC_eval_and_inv
               receiverChains := RatchetState.evictReceiverChains
                 (g.session.receiverChains ++ [⟨msg.senderRatchetKey, some ⟨ckR, 0⟩, []⟩])
               senderChain := some ⟨newKey, ⟨ckS, 0⟩⟩ }
-          match SessionState.tryDecryptFromRecord P.C P.spqr (P.expectedAddrs g.party) msg .whisper
-              rc sess' with
+          match SessionState.tryDecryptFromRecord P.C P.spqr (P.expectedAddrs g.party) msg .whisper rc sess' with
           | (.error _, _) => return none
           | (.ok m, s_out) =>
-            let epochs := (g.chainEpochs ++ [g.epoch + 1]).drop
-              ((g.chainEpochs.length + 1) - s_out.receiverChains.length)
+            let epochs := (g.chainEpochs ++ [g.epoch + 1]).drop ((g.chainEpochs.length + 1) - s_out.receiverChains.length)
             return some (({ g with session := s_out, epoch := g.epoch + 1, chainEpochs := epochs },
-              g.epoch + 1, msg.counter.toNat + 1, padOrTruncatePlain ℓ m),
-              some ⟨idx2, rc, pend⟩) : Hop2M Pt ℓ _).run
-          (gs, aux') =
+              g.epoch + 1, msg.counter.toNat + 1, padOrTruncatePlain ℓ m), some ⟨idx2, rc, pend⟩) : Hop2M Pt ℓ _).run (gs, aux') =
       pure (hop2FinishNoneOut P g sc msg rc rkM ckR, (gs, aux')) := by
-    intro sc rkM ckR aux' T
-    dsimp only [hop2SendHalf, hop2FinishNoneOut]
+    intro sc rkM ckR aux' T; dsimp only [hop2SendHalf, hop2FinishNoneOut]
     cases rootCreateChain P.C rkM msg.senderRatchetKey (KeyPair.generate P.C rc).privateKey with
     | error _ => simp [StateT.run_bind, StateT.run_lift, StateT.run_pure]
-    | ok pair =>
-      rcases pair with ⟨rk', ck⟩
-      rw [StateT.run_bind, StateT.run_lift, pure_bind]
-      exact hdecM_run sc rk' ckR ck.key ⟨none, rc, none⟩ aux'
+    | ok pair => rcases pair with ⟨rk', ck⟩; rw [StateT.run_bind, StateT.run_lift, pure_bind]; exact hdecM_run sc rk' ckR ck.key ⟨none, rc, none⟩ aux'
+  have hNoneInv : ∀ r ∈ support (pure ((none : Hop2Out Pt ℓ), (gs, aux)) : Hop2Comp Pt _),
+      r.2.1 = gs ∧ r.2.2.lazy.length ≤ aux.lazy.length + 1 ∧ r.2.2.made = aux.made ∧
+      (∀ st' t' i' m' uOpt, r.1 = some ((st', t', i', m'), uOpt) → PartyReachInv C K st') := fun r hr => by
+    simp only [support_pure, Set.mem_singleton_iff] at hr; subst hr; exact ⟨rfl, Nat.le_succ _, rfl, fun _ _ _ _ _ h => by cases h⟩
   set dtVal : Option Pt :=
     match decT msg.senderRatchetKey with
-    | none => none
-    | some T => if T = 0 ∨ encT T ≠ msg.senderRatchetKey then none else some T
+    | none => none | some T => if T = 0 ∨ encT T ≠ msg.senderRatchetKey then none else some T
   let t0 : Ty ASig :=
-    .prod (.opt PtT)
-      (.prod .bool
-        (.prod (hop2ChallTy ℓ Pt)
-          (.prod (hop2AuxTy ℓ Pt)
-            (.prod .nat (.prod BV256 (.prod GhostStT (.prod PK (.prod (B 32) BV256))))))))
+    .prod (.opt PtT) (.prod .bool (.prod (hop2ChallTy ℓ Pt) (.prod (hop2AuxTy ℓ Pt)
+      (.prod .nat (.prod BV256 (.prod GhostStT (.prod PK (.prod (B 32) BV256))))))))
   let v0Val : t0.denote :=
-    (dtVal, (g.session.senderChain.isSome,
-      (chall, (hop2AuxEnc (ℓ := ℓ) aux, (t, (coins, (g, (msg.senderRatchetKey, (c, rc)))))))))
-  unfold hop2DHC hop2DH
-  rw [comp_eval_bind_ret]
-  have houter :
-      (Expr.pair (dhTargetPtAtomicE srkE)
-        (.pair
-          (Expr.letE gE
-            (wk1Expr
-              (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-                (encT := encT) (decT := decT) (lam := lam)
-                (hasSenderChainE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))))
-          (.pair challE
-            (.pair auxE (.pair tE (.pair coinsE (.pair gE (.pair srkE (.pair cE rcE))))))))).eval ρ =
-      v0Val :=
-    Prod.ext hdt (Prod.ext hscB (Prod.ext hchallE (Prod.ext hauxE
-      (Prod.ext htE (Prod.ext hcoinsE (Prod.ext hgE (Prod.ext hsrkE (Prod.ext hcE hrcE))))))))
+    (dtVal, (g.session.senderChain.isSome, (chall, (hop2AuxEnc (ℓ := ℓ) aux, (t, (coins, (g, (msg.senderRatchetKey, (c, rc)))))))))
+  unfold hop2DHC hop2DH; rw [comp_eval_bind_ret]
+  have houter : (Expr.pair (dhTargetPtAtomicE srkE) (.pair (Expr.letE gE (wk1Expr (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (hasSenderChainE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)))))
+      (.pair challE (.pair auxE (.pair tE (.pair coinsE (.pair gE (.pair srkE (.pair cE rcE))))))))).eval ρ = v0Val :=
+    Prod.ext hdt (Prod.ext hscB (Prod.ext hchallE (Prod.ext hauxE (Prod.ext htE (Prod.ext hcoinsE (Prod.ext hgE (Prod.ext hsrkE (Prod.ext hcE hrcE))))))))
   rw [houter, comp_eval_caseOpt]
   have hscrut0 : (Expr.fst (Expr.v0 (O := AOps))).eval (.cons v0Val ρ) = dtVal := rfl
-  rw [hscrut0]
-  dsimp only [dtVal]
+  rw [hscrut0]; dsimp only [dtVal]
   cases hdec : decT msg.senderRatchetKey with
-  | none =>
-    refine ⟨?_, ?_⟩
-    · simp only [comp_eval_ret, StateT.run_pure]; rfl
-    · intro r hr; simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hr
-      subst hr; exact ⟨rfl, Nat.le_succ _, rfl, fun _ _ _ _ _ h => by cases h⟩
+  | none => exact ⟨by simp only [comp_eval_ret, StateT.run_pure]; rfl, by simpa only [StateT.run_pure] using hNoneInv⟩
   | some T =>
-    dsimp only
-    by_cases hbad : T = 0 ∨ encT T ≠ msg.senderRatchetKey
-    · refine ⟨?_, ?_⟩
-      · simp only [hbad, ↓reduceIte, comp_eval_ret, StateT.run_pure]; rfl
-      · intro r hr
-        simp only [hbad, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hr
-        subst hr; exact ⟨rfl, Nat.le_succ _, rfl, fun _ _ _ _ _ h => by cases h⟩
+    dsimp only; by_cases hbad : T = 0 ∨ encT T ≠ msg.senderRatchetKey
+    · exact ⟨by simp only [hbad, ↓reduceIte, comp_eval_ret, StateT.run_pure]; rfl, by simpa only [hbad, ↓reduceIte, StateT.run_pure] using hNoneInv⟩
     · simp only [hbad, ↓reduceIte]
-      have hv0 : v0Val = (some T, (g.session.senderChain.isSome,
-          (chall, (hop2AuxEnc (ℓ := ℓ) aux,
-            (t, (coins, (g, (msg.senderRatchetKey, (c, rc))))))))) := by
-        simp [v0Val, dtVal, hdec, hbad]
+      have hv0 : v0Val = (some T, (g.session.senderChain.isSome, (chall, (hop2AuxEnc (ℓ := ℓ) aux,
+          (t, (coins, (g, (msg.senderRatchetKey, (c, rc))))))))) := by simp [v0Val, dtVal, hdec, hbad]
       rw [hv0]
       let ρT : Env ([PtT, t0] ++ Γ) :=
         .cons T (.cons (some T, (g.session.senderChain.isSome,
           (chall, (hop2AuxEnc (ℓ := ℓ) aux, (t, (coins, (g, (msg.senderRatchetKey, (c, rc))))))))) ρ)
-      change (Comp.ite _ _ _).eval ρT = _ ∧ _
-      rw [comp_eval_ite]
-      have hscCond : (Expr.fst (.snd (Expr.v1 (O := AOps)))).eval ρT =
-          g.session.senderChain.isSome := rfl
+      change (Comp.ite _ _ _).eval ρT = _ ∧ _; rw [comp_eval_ite]
+      have hscCond : (Expr.fst (.snd (Expr.v1 (O := AOps)))).eval ρT = g.session.senderChain.isSome := rfl
       rw [hscCond]
       cases hsc : g.session.senderChain with
-      | none =>
-        refine ⟨?_, ?_⟩
-        · simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
-            comp_eval_ret, StateT.run_pure]
-          rfl
-        · intro r hr
-          simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hr
-          subst hr; exact ⟨rfl, Nat.le_succ _, rfl, fun _ _ _ _ _ h => by cases h⟩
+      | none => exact ⟨by simp only [Option.isSome_none, Bool.false_eq_true, ↓reduceIte, comp_eval_ret, StateT.run_pure]; rfl,
+          by simpa only [StateT.run_pure] using hNoneInv⟩
       | some sc =>
-        simp only [Option.isSome_some, ↓reduceIte]
-        set Q := Dh.dh coins T
-        rw [comp_eval_ite]
-        have hQ0_eval :
-            (sGroupOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-              (decT := decT) (lam := lam) .ptIsZero
-              (sGroupOp .ptDh (.pair (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))) .v0))).eval ρT =
-            decide (Q = 0) := rfl
-        rw [hQ0_eval]
-        dsimp only [hop2RecvHalf]
+        simp only [Option.isSome_some, ↓reduceIte]; set Q := Dh.dh coins T; rw [comp_eval_ite]
+        have hQ0_eval : (sGroupOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) .ptIsZero
+            (sGroupOp .ptDh (.pair (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))) .v0))).eval ρT = decide (Q = 0) := rfl
+        rw [hQ0_eval]; dsimp only [hop2RecvHalf]
         by_cases hQ0 : Q = 0
-        · refine ⟨?_, ?_⟩
-          · simp [hQ0, comp_eval_ret, StateT.run_pure,
-              Expr.eval, Expr.v1, ρT, hop2OutEnc]
-          · intro r hr
-            simp only [hQ0, ↓reduceIte, StateT.run_pure, pure_bind,
-              support_pure, Set.mem_singleton_iff] at hr
-            subst hr; exact ⟨rfl, Nat.le_succ _, rfl, fun _ _ _ _ _ h => by cases h⟩
-        · simp only [hQ0, decide_false, Bool.false_eq_true, ↓reduceIte]
-          rw [comp_eval_ite]
-          have htk_eval : (Expr.lt (.fst (.snd (.snd (.snd (.snd (Expr.v1 (O := AOps)))))))
-              (.nat (k + 1))).eval ρT = decide (t ≤ k) := by
-            change decide (t < k + 1) = decide (t ≤ k)
-            exact decide_eq_decide.mpr Nat.lt_succ_iff
-          rw [htk_eval]
-          have hhybk : hyb.k = k := rfl
-          rw [hhybk]
+        · exact ⟨by simp [hQ0, comp_eval_ret, StateT.run_pure, Expr.eval, Expr.v1, ρT, hop2OutEnc],
+            by simpa only [hQ0, ↓reduceIte, StateT.run_pure, pure_bind] using hNoneInv⟩
+        · simp only [hQ0, decide_false, Bool.false_eq_true, ↓reduceIte]; rw [comp_eval_ite]
+          have htk_eval : (Expr.lt (.fst (.snd (.snd (.snd (.snd (Expr.v1 (O := AOps))))))) (.nat (k + 1))).eval ρT = decide (t ≤ k) := by
+            change decide (t < k + 1) = decide (t ≤ k); exact decide_eq_decide.mpr Nat.lt_succ_iff
+          have hhybk : hyb.k = k := rfl; rw [htk_eval, hhybk]
+          let rhsOf (rOptM : Hop2M Pt ℓ (Option (Option ℕ × BitVec 256 × BitVec 256))) : Hop2M Pt ℓ (Hop2Out Pt ℓ) := do
+            match ← rOptM with
+            | none => return (none : Hop2Out Pt ℓ)
+            | some (idx1, rkM, ckR) =>
+              let newKey := KeyPair.generate P.C rc
+              match ← StateT.lift (hop2SendHalf P hyb idx1 rkM msg.senderRatchetKey newKey.privateKey (Dh.dh rc T)) with
+              | none => return none
+              | some (idx2, rk2, ckS, pend) =>
+                let sess' : SessionState Bytes :=
+                  { g.session with
+                    previousCounter := if sc.chainKey.index = 0 then 0 else sc.chainKey.index - 1
+                    rootKey := rk2
+                    receiverChains := RatchetState.evictReceiverChains
+                      (g.session.receiverChains ++ [⟨msg.senderRatchetKey, some ⟨ckR, 0⟩, []⟩])
+                    senderChain := some ⟨newKey, ⟨ckS, 0⟩⟩ }
+                match SessionState.tryDecryptFromRecord P.C P.spqr (P.expectedAddrs g.party) msg .whisper rc sess' with
+                | (.error _, _) => return none
+                | (.ok m, s_out) =>
+                  let epochs := (g.chainEpochs ++ [g.epoch + 1]).drop ((g.chainEpochs.length + 1) - s_out.receiverChains.length)
+                  return some (({ g with session := s_out, epoch := g.epoch + 1, chainEpochs := epochs },
+                    g.epoch + 1, msg.counter.toNat + 1, padOrTruncatePlain ℓ m), some ⟨idx2, rc, pend⟩)
+          have hfnInv : ∀ (u : BitVec 256) (st' : GhostState Bytes) (t' i' : ℕ) (m' : Plain ℓ) (uOpt : Option (Hop2Upd Pt)),
+              let (rk', ck) := rootExpand P.C.F (keyToBytes32 u)
+              hop2FinishNoneOut P g sc msg rc rk' ck = some ((st', t', i', m'), uOpt) → PartyReachInv C K st' := by
+            intro u st' t' i' m' uOpt hout
+            let ρSt := Env.cons (t := .prod BV256 BV256) ((expandPRG C.F).gen u) (Env.cons (t := BV256) u ρT)
+            exact (hop2FinishNoneC_eval_and_inv M hM
+              (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v3))))))) (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3))))))))
+              (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3))))))))) (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))))
+              (.fst .v0) (.snd .v0) (.fst (.snd (.snd (.snd .v3))))
+              ρSt idA idB g sc c msg rc ((expandPRG C.F).gen u).1 ((expandPRG C.F).gen u).2 aux
+              rfl rfl rfl rfl rfl rfl rfl hg hsc htry hnone).2 st' t' i' m' uOpt hout
           by_cases htk : t ≤ k
           · simp only [htk, decide_true, ↓reduceIte]
-            have hlkMade :
-                (hop2LookupE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-                  (decT := decT) (lam := lam) (q + 1)
-                  (auxMade (.fst (.snd (.snd (.snd .v1)))))
-                  (.fst (.snd (.snd (.snd (.snd .v1)))))
-                  (sGroupOp .ptDh
-                    (.pair (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))) .v0))).eval ρT =
-                aux.made.lookup (t, Q) :=
-              eval_hop2LookupE (q + 1) _ _ _ ρT aux.made t Q hmade rfl rfl rfl
+            have hlkMade := eval_hop2LookupE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+              (q + 1) (auxMade (.fst (.snd (.snd (.snd .v1))))) (.fst (.snd (.snd (.snd (.snd .v1)))))
+              (sGroupOp .ptDh (.pair (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))) .v0)) ρT aux.made t Q hmade rfl rfl rfl
             rw [comp_eval_caseOpt, hlkMade]
             have hgetMade : (get : Hop2M Pt ℓ _).run (gs, aux) = pure ((gs, aux), (gs, aux)) := rfl
+            let rOptLe : Hop2M Pt ℓ _ := do
+              match (← get).2.made.lookup (t, Dh.dh coins T) with
+              | some ck => return some (some (t + 1), (0 : BitVec 256), ck)
+              | none => let u ← hop2Lazy t (Dh.dh coins T); let (rk', ck) := rootExpand P.C.F (keyToBytes32 u); return some (none, rk', ck)
             cases hmadeLk : aux.made.lookup (t, Q) with
             | none =>
-              have hlz := hop2LazyC_eval M hM q
-                (.fst (.snd (.snd (.snd .v1))))
-                (.fst (.snd (.snd (.snd (.snd .v1)))))
-                (sGroupOp .ptDh (.pair (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))) .v0))
-                ρT gs aux t Q hlazy rfl rfl rfl
+              have hlz := hop2LazyC_eval M hM q (.fst (.snd (.snd (.snd .v1)))) (.fst (.snd (.snd (.snd (.snd .v1)))))
+                (sGroupOp .ptDh (.pair (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))) .v0)) ρT gs aux t Q hlazy rfl rfl rfl
               rw [comp_eval_bind, hlz.1]
-              let rhsM : Hop2M Pt ℓ (Hop2Out Pt ℓ) := do
-                let rOpt ← (do
-                  match (← get).2.made.lookup (t, Dh.dh coins T) with
-                  | some ck => return some (some (t + 1), (0 : BitVec 256), ck)
-                  | none =>
-                    let u ← hop2Lazy t (Dh.dh coins T)
-                    let (rk', ck) := rootExpand P.C.F (keyToBytes32 u)
-                    return some (none, rk', ck) : Hop2M Pt ℓ _)
-                match rOpt with
-                | none => return (none : Hop2Out Pt ℓ)
-                | some (idx1, rkM, ckR) =>
-                  let newKey := KeyPair.generate P.C rc
-                  match ← StateT.lift (hop2SendHalf P hyb idx1 rkM msg.senderRatchetKey
-                      newKey.privateKey (Dh.dh rc T)) with
-                  | none => return none
-                  | some (idx2, rk2, ckS, pend) =>
-                    let sess' : SessionState Bytes :=
-                      { g.session with
-                        previousCounter := if sc.chainKey.index = 0 then 0 else sc.chainKey.index - 1
-                        rootKey := rk2
-                        receiverChains := RatchetState.evictReceiverChains
-                          (g.session.receiverChains ++ [⟨msg.senderRatchetKey, some ⟨ckR, 0⟩, []⟩])
-                        senderChain := some ⟨newKey, ⟨ckS, 0⟩⟩ }
-                    match SessionState.tryDecryptFromRecord P.C P.spqr (P.expectedAddrs g.party) msg .whisper
-                        rc sess' with
-                    | (.error _, _) => return none
-                    | (.ok m, s_out) =>
-                      let epochs := (g.chainEpochs ++ [g.epoch + 1]).drop
-                        ((g.chainEpochs.length + 1) - s_out.receiverChains.length)
-                      return some (({ g with session := s_out, epoch := g.epoch + 1, chainEpochs := epochs },
-                        g.epoch + 1, msg.counter.toNat + 1, padOrTruncatePlain ℓ m), some ⟨idx2, rc, pend⟩)
-              have hrhs_none :
-                  rhsM.run (gs, aux) =
+              have hrhs_none : (rhsOf rOptLe).run (gs, aux) =
                   ((hop2Lazy (Pt := Pt) (ℓ := ℓ) t Q).run (gs, aux) >>= fun r =>
                     let (rk', ck) := rootExpand P.C.F (keyToBytes32 r.1)
                     pure (hop2FinishNoneOut P g sc msg rc rk' ck, (r.2.1, r.2.2))) := by
-                dsimp only [rhsM]
-                rw [StateT.run_bind, StateT.run_bind, hgetMade, pure_bind]
-                dsimp only
+                dsimp only [rhsOf, rOptLe]; rw [StateT.run_bind, StateT.run_bind, hgetMade, pure_bind]; dsimp only
                 rw [show Dh.dh coins T = Q from rfl, hmadeLk, StateT.run_bind, bind_assoc]
-                refine bind_congr_of_mem_support' ((hop2Lazy (Pt := Pt) (ℓ := ℓ) t Q).run (gs, aux)) ?_
-                intro ⟨u, gs1, aux1⟩ hr
-                have hgs1 : gs1 = gs := (hlz.2 _ hr).1
-                subst hgs1
-                rw [StateT.run_pure, pure_bind]
-                exact htail_none sc _ _ aux1 T
-              change _ = _ <$> rhsM.run (gs, aux) ∧ ∀ r ∈ support (rhsM.run (gs, aux)), _
-              rw [hrhs_none]
-              refine ⟨?_, ?_⟩
+                refine bind_congr_of_mem_support' ((hop2Lazy (Pt := Pt) (ℓ := ℓ) t Q).run (gs, aux)) fun ⟨u, gs1, aux1⟩ hr => ?_
+                have hgs1 : gs1 = gs := (hlz.2 _ hr).1; subst hgs1; rw [StateT.run_pure, pure_bind]; exact htail_none sc _ _ aux1 T
+              change _ = _ <$> (rhsOf rOptLe).run (gs, aux) ∧ ∀ r ∈ support ((rhsOf rOptLe).run (gs, aux)), _
+              rw [hrhs_none]; refine ⟨?_, ?_⟩
               · simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-                refine bind_congr fun ⟨u, gs1, aux1⟩ => ?_
-                rw [comp_eval_bind_ret]
-                let ρLz := Env.cons (t := .prod BV256 BV256)
-                  ((expandPRG C.F).gen u)
-                  (Env.cons (t := .prod BV256 (hop2AuxTy ℓ Pt))
-                    (u, hop2AuxEnc (ℓ := ℓ) aux1) ρT)
-                have hfn := hop2FinishNoneC_eval_and_inv M hM
-                  (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))
-                  (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3))))))))
-                  (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))))
-                  (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))))
-                  (.fst .v0) (.snd .v0) (.snd .v1)
-                  ρLz idA idB g sc c msg rc
-                  ((expandPRG C.F).gen u).1 ((expandPRG C.F).gen u).2 aux1
-                  rfl rfl rfl rfl rfl rfl rfl hg hsc htry hnone
-                exact hfn.1
-              · intro r hr
-                rw [mem_support_bind_iff] at hr
-                obtain ⟨⟨u, gs1, aux1⟩, hlz_mem, hr⟩ := hr
-                rw [support_pure, Set.mem_singleton_iff] at hr
-                subst hr
-                obtain ⟨hgs1, hlazy1, hmade1⟩ := hlz.2 _ hlz_mem
-                refine ⟨hgs1, hlazy1, hmade1, ?_⟩
-                intro st' t' i' m' uOpt hout
-                let ρLz := Env.cons (t := .prod BV256 BV256)
-                  ((expandPRG C.F).gen u)
-                  (Env.cons (t := .prod BV256 (hop2AuxTy ℓ Pt))
-                    (u, hop2AuxEnc (ℓ := ℓ) aux1) ρT)
+                refine bind_congr fun ⟨u, gs1, aux1⟩ => ?_; rw [comp_eval_bind_ret]
+                let ρLz := Env.cons (t := .prod BV256 BV256) ((expandPRG C.F).gen u) (Env.cons (t := .prod BV256 (hop2AuxTy ℓ Pt)) (u, hop2AuxEnc (ℓ := ℓ) aux1) ρT)
                 exact (hop2FinishNoneC_eval_and_inv M hM
-                  (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))
-                  (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3))))))))
-                  (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))))
-                  (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))))
-                  (.fst .v0) (.snd .v0) (.snd .v1)
-                  ρLz idA idB g sc c msg rc
-                  ((expandPRG C.F).gen u).1 ((expandPRG C.F).gen u).2 aux1
-                  rfl rfl rfl rfl rfl rfl rfl hg hsc htry hnone).2 st' t' i' m' uOpt hout
+                  (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v3))))))) (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3))))))))
+                  (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3))))))))) (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))))
+                  (.fst .v0) (.snd .v0) (.snd .v1) ρLz idA idB g sc c msg rc
+                  ((expandPRG C.F).gen u).1 ((expandPRG C.F).gen u).2 aux1 rfl rfl rfl rfl rfl rfl rfl hg hsc htry hnone).1
+              · intro r hr; rw [mem_support_bind_iff] at hr; obtain ⟨⟨u, gs1, aux1⟩, hlz_mem, hr⟩ := hr
+                rw [support_pure, Set.mem_singleton_iff] at hr; subst hr
+                obtain ⟨hgs1, hlazy1, hmade1⟩ := hlz.2 _ hlz_mem
+                exact ⟨hgs1, hlazy1, hmade1, hfnInv u⟩
             | some ckR =>
               let ρCk : Env ([BV256, PtT, t0] ++ Γ) := .cons ckR ρT
-              have hsh := hop2SendHalfSomeC_eval M hM k
-                (.fst (.snd (.snd .v2)))
-                (.add (.fst (.snd (.snd (.snd (.snd .v2))))) (.nat 1))
-                (sGroupOp .ptDh
-                  (.pair (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v2))))))))) .v1))
-                ρCk P hPC chall (t + 1) (Dh.dh rc T) msg.senderRatchetKey
-                (KeyPair.generate P.C rc).privateKey rfl rfl rfl
-              dsimp only
-              rw [comp_eval_bind, hsh]
-              let rhsM : Hop2M Pt ℓ (Hop2Out Pt ℓ) := do
-                let rOpt ← (do
-                  match (← get).2.made.lookup (t, Dh.dh coins T) with
-                  | some ck => return some (some (t + 1), (0 : BitVec 256), ck)
-                  | none =>
-                    let u ← hop2Lazy t (Dh.dh coins T)
-                    let (rk', ck) := rootExpand P.C.F (keyToBytes32 u)
-                    return some (none, rk', ck) : Hop2M Pt ℓ _)
-                match rOpt with
-                | none => return (none : Hop2Out Pt ℓ)
-                | some (idx1, rkM, ckR) =>
-                  let newKey := KeyPair.generate P.C rc
-                  match ← StateT.lift (hop2SendHalf P hyb idx1 rkM msg.senderRatchetKey
-                      newKey.privateKey (Dh.dh rc T)) with
-                  | none => return none
-                  | some (idx2, rk2, ckS, pend) =>
-                    let sess' : SessionState Bytes :=
-                      { g.session with
-                        previousCounter := if sc.chainKey.index = 0 then 0 else sc.chainKey.index - 1
-                        rootKey := rk2
-                        receiverChains := RatchetState.evictReceiverChains
-                          (g.session.receiverChains ++ [⟨msg.senderRatchetKey, some ⟨ckR, 0⟩, []⟩])
-                        senderChain := some ⟨newKey, ⟨ckS, 0⟩⟩ }
-                    match SessionState.tryDecryptFromRecord P.C P.spqr (P.expectedAddrs g.party) msg .whisper
-                        rc sess' with
-                    | (.error _, _) => return none
-                    | (.ok m, s_out) =>
-                      let epochs := (g.chainEpochs ++ [g.epoch + 1]).drop
-                        ((g.chainEpochs.length + 1) - s_out.receiverChains.length)
-                      return some (({ g with session := s_out, epoch := g.epoch + 1, chainEpochs := epochs },
-                        g.epoch + 1, msg.counter.toNat + 1, padOrTruncatePlain ℓ m), some ⟨idx2, rc, pend⟩)
-              have hrhs_some :
-                  rhsM.run (gs, aux) =
-                  (hop2SendHalf P hyb (some (t + 1)) 0 msg.senderRatchetKey
-                    (KeyPair.generate P.C rc).privateKey (Dh.dh rc T) >>= fun shOpt =>
-                    match shOpt with
-                    | none => pure (none, (gs, aux))
-                    | some (idx2, rk2, ckS, pend) =>
-                      pure (hop2DecryptOut P g sc msg rc rk2 ckR ckS ⟨idx2, rc, pend⟩,
-                        (gs, aux))) := by
-                dsimp only [rhsM]
-                rw [StateT.run_bind, StateT.run_bind, hgetMade, pure_bind]
-                dsimp only
-                rw [show Dh.dh coins T = Q from rfl, hmadeLk, StateT.run_pure, pure_bind,
-                  StateT.run_bind, StateT.run_lift, bind_assoc]
-                refine bind_congr fun shOpt => ?_
-                rcases shOpt with _ | ⟨idx2, rk2, ckS, pend⟩
+              have hsh := hop2SendHalfSomeC_eval M hM k (.fst (.snd (.snd .v2))) (.add (.fst (.snd (.snd (.snd (.snd .v2))))) (.nat 1))
+                (sGroupOp .ptDh (.pair (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v2))))))))) .v1))
+                ρCk P hPC chall (t + 1) (Dh.dh rc T) msg.senderRatchetKey (KeyPair.generate P.C rc).privateKey rfl rfl rfl
+              dsimp only; rw [comp_eval_bind, hsh]
+              have hrhs_some : (rhsOf rOptLe).run (gs, aux) =
+                  (hop2SendHalf P hyb (some (t + 1)) 0 msg.senderRatchetKey (KeyPair.generate P.C rc).privateKey (Dh.dh rc T) >>= fun shOpt =>
+                    match shOpt with | none => pure (none, (gs, aux)) | some (idx2, rk2, ckS, pend) => pure (hop2DecryptOut P g sc msg rc rk2 ckR ckS ⟨idx2, rc, pend⟩, (gs, aux))) := by
+                dsimp only [rhsOf, rOptLe]; rw [StateT.run_bind, StateT.run_bind, hgetMade, pure_bind]; dsimp only
+                rw [show Dh.dh coins T = Q from rfl, hmadeLk, StateT.run_pure, pure_bind, StateT.run_bind, StateT.run_lift, bind_assoc]
+                refine bind_congr fun shOpt => ?_; rcases shOpt with _ | ⟨idx2, rk2, ckS, pend⟩
                 · simp [StateT.run_pure]
                 · exact hdecM_run sc rk2 ckR ckS ⟨idx2, rc, pend⟩ aux
-              change _ = _ <$> rhsM.run (gs, aux) ∧ ∀ r ∈ support (rhsM.run (gs, aux)), _
-              rw [hrhs_some]
-              refine ⟨?_, ?_⟩
+              let tShInner : Ty ASig := .prod (.opt .nat) (.prod BV256 (.prod BV256 (.opt (hop2EntryTy ℓ Pt))))
+              have hfdOf : ∀ idx2 rk2 ckS pend,
+                  let ρSh : Env ([tShInner, hop2SendHalfResTy ℓ Pt, BV256, PtT, t0] ++ Γ) :=
+                    .cons (idx2, (rk2, (ckS, pend))) (.cons (some (idx2, (rk2, (ckS, pend)))) ρCk)
+                  (finishHop2DHAtomicC M
+                    (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v4))))))) (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v4))))))))
+                    (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v4))))))))) (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v4)))))))))
+                    (.fst (.snd .v0)) .v2 (.fst (.snd (.snd .v0)))
+                    (.pair (.fst .v0) (.pair (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v4))))))))) (.snd (.snd (.snd .v0)))))).eval ρSh =
+                    pure (hop2OutEnc (ℓ := ℓ) (hop2DecryptOut P g sc msg rc rk2 ckR ckS ⟨idx2, rc, pend⟩)) ∧
+                  ∀ st' t' i' (m' : Plain ℓ) (uOpt : Option (Hop2Upd Pt)), hop2DecryptOut P g sc msg rc rk2 ckR ckS ⟨idx2, rc, pend⟩ = some ((st', t', i', m'), uOpt) → PartyReachInv C K st' :=
+                fun idx2 rk2 ckS pend =>
+                  let ρSh : Env ([tShInner, hop2SendHalfResTy ℓ Pt, BV256, PtT, t0] ++ Γ) :=
+                    .cons (idx2, (rk2, (ckS, pend))) (.cons (some (idx2, (rk2, (ckS, pend)))) ρCk)
+                  finishHop2DHAtomicC_eval_and_inv M hM
+                    (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v4))))))) (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v4))))))))
+                    (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v4))))))))) (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v4)))))))))
+                    (.fst (.snd .v0)) .v2 (.fst (.snd (.snd .v0)))
+                    (.pair (.fst .v0) (.pair (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v4))))))))) (.snd (.snd (.snd .v0)))))
+                    ρSh idA idB g sc c msg rc rk2 ckR ckS ⟨idx2, rc, pend⟩ rfl rfl rfl rfl rfl rfl rfl rfl hg hsc htry hnone
+              change _ = _ <$> (rhsOf rOptLe).run (gs, aux) ∧ ∀ r ∈ support ((rhsOf rOptLe).run (gs, aux)), _
+              rw [hrhs_some]; refine ⟨?_, ?_⟩
               · simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc]
-                refine bind_congr fun shOpt => ?_
-                rw [comp_eval_caseOpt]
+                refine bind_congr fun shOpt => ?_; rw [comp_eval_caseOpt]
                 rcases shOpt with _ | ⟨idx2, rk2, ckS, pend⟩
                 · simp [comp_eval_ret, Expr.eval, Expr.v0, Expr.v3, ρT, hop2OutEnc]
                 · dsimp only [Expr.eval, Expr.v0]; rw [env_get_zero]; dsimp only
-                  let tShInner : Ty ASig :=
-                    .prod (.opt .nat) (.prod BV256 (.prod BV256 (.opt (hop2EntryTy ℓ Pt))))
-                  let ρSh : Env ([tShInner, hop2SendHalfResTy ℓ Pt, BV256, PtT, t0] ++ Γ) :=
-                    .cons (idx2, (rk2, (ckS, pend)))
-                      (.cons (some (idx2, (rk2, (ckS, pend)))) ρCk)
-                  have hfd := finishHop2DHAtomicC_eval_and_inv M hM
-                    (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v4)))))))
-                    (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v4))))))))
-                    (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v4)))))))))
-                    (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v4)))))))))
-                    (.fst (.snd .v0)) .v2 (.fst (.snd (.snd .v0)))
-                    (.pair (.fst .v0)
-                      (.pair (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v4)))))))))
-                        (.snd (.snd (.snd .v0)))))
-                    ρSh idA idB g sc c msg rc rk2 ckR ckS ⟨idx2, rc, pend⟩
-                    rfl rfl rfl rfl rfl rfl rfl rfl hg hsc htry hnone
-                  rw [comp_eval_bind]; erw [hfd.1]; rw [pure_bind]
-                  simp [comp_eval_ret, Expr.eval, Expr.v5, ρT]; rfl
-              · intro r hr
-                rw [mem_support_bind_iff] at hr
-                obtain ⟨shOpt, -, hr⟩ := hr
+                  rw [comp_eval_bind]; erw [(hfdOf idx2 rk2 ckS pend).1]; rw [pure_bind]
+                  simp [comp_eval_ret, Expr.eval, Expr.v5, ρT]
+              · intro r hr; rw [mem_support_bind_iff] at hr; obtain ⟨shOpt, -, hr⟩ := hr
                 rcases shOpt with _ | ⟨idx2, rk2, ckS, pend⟩
-                · rw [support_pure, Set.mem_singleton_iff] at hr
-                  subst hr
-                  exact ⟨rfl, Nat.le_succ _, rfl, fun _ _ _ _ _ h => by cases h⟩
-                · rw [support_pure, Set.mem_singleton_iff] at hr
-                  subst hr
-                  refine ⟨rfl, Nat.le_succ _, rfl, ?_⟩
-                  intro st' t' i' m' uOpt hout
-                  let tShInner : Ty ASig :=
-                    .prod (.opt .nat) (.prod BV256 (.prod BV256 (.opt (hop2EntryTy ℓ Pt))))
-                  let ρSh : Env ([tShInner, hop2SendHalfResTy ℓ Pt, BV256, PtT, t0] ++ Γ) :=
-                    .cons (idx2, (rk2, (ckS, pend)))
-                      (.cons (some (idx2, (rk2, (ckS, pend)))) ρCk)
-                  exact (finishHop2DHAtomicC_eval_and_inv M hM
-                    (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v4)))))))
-                    (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v4))))))))
-                    (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v4)))))))))
-                    (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v4)))))))))
-                    (.fst (.snd .v0)) .v2 (.fst (.snd (.snd .v0)))
-                    (.pair (.fst .v0)
-                      (.pair (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v4)))))))))
-                        (.snd (.snd (.snd .v0)))))
-                    ρSh idA idB g sc c msg rc rk2 ckR ckS ⟨idx2, rc, pend⟩
-                    rfl rfl rfl rfl rfl rfl rfl rfl hg hsc htry hnone).2
-                    st' t' i' m' uOpt hout
+                · exact hNoneInv r hr
+                · rw [support_pure, Set.mem_singleton_iff] at hr; subst hr
+                  exact ⟨rfl, Nat.le_succ _, rfl, (hfdOf idx2 rk2 ckS pend).2⟩
           · simp only [htk, decide_false, Bool.false_eq_true, ↓reduceIte]
-            have hstep := hM.stepC_eval
-              (.fst (.fst (.snd (.snd .v1))))
+            have hstep := hM.stepC_eval (.fst (.fst (.snd (.snd .v1))))
               (sGroupOp .ptDh (.pair (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))) .v0)) ρT
             have hc1 : (Expr.fst (.fst (.snd (.snd (Expr.v1 (O := AOps)))))).eval ρT = chall.1 := rfl
-            have hq1 : (sGroupOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT)
-                (decT := decT) (lam := lam) .ptDh
+            have hq1 : (sGroupOp (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) .ptDh
                 (.pair (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))) .v0)).eval ρT = Q := rfl
-            rw [hc1, hq1] at hstep
-            rw [comp_eval_bind, hstep]
-            let rhsM : Hop2M Pt ℓ (Hop2Out Pt ℓ) := do
-              let rOpt ← (do
-                let u ← StateT.lift (hyb.step (Dh.dh coins T))
-                let (rk', ck) := rootExpand P.C.F (keyToBytes32 u)
-                return some (none, rk', ck) : Hop2M Pt ℓ _)
-              match rOpt with
-              | none => return (none : Hop2Out Pt ℓ)
-              | some (idx1, rkM, ckR) =>
-                let newKey := KeyPair.generate P.C rc
-                match ← StateT.lift (hop2SendHalf P hyb idx1 rkM msg.senderRatchetKey
-                    newKey.privateKey (Dh.dh rc T)) with
-                | none => return none
-                | some (idx2, rk2, ckS, pend) =>
-                  let sess' : SessionState Bytes :=
-                    { g.session with
-                      previousCounter := if sc.chainKey.index = 0 then 0 else sc.chainKey.index - 1
-                      rootKey := rk2
-                      receiverChains := RatchetState.evictReceiverChains
-                        (g.session.receiverChains ++ [⟨msg.senderRatchetKey, some ⟨ckR, 0⟩, []⟩])
-                      senderChain := some ⟨newKey, ⟨ckS, 0⟩⟩ }
-                  match SessionState.tryDecryptFromRecord P.C P.spqr (P.expectedAddrs g.party) msg .whisper
-                      rc sess' with
-                  | (.error _, _) => return none
-                  | (.ok m, s_out) =>
-                    let epochs := (g.chainEpochs ++ [g.epoch + 1]).drop
-                      ((g.chainEpochs.length + 1) - s_out.receiverChains.length)
-                    return some (({ g with session := s_out, epoch := g.epoch + 1, chainEpochs := epochs },
-                      g.epoch + 1, msg.counter.toNat + 1, padOrTruncatePlain ℓ m), some ⟨idx2, rc, pend⟩)
-            have hrhs_gt :
-                rhsM.run (gs, aux) =
-                (stepOf chall.1 Q >>= fun u =>
-                  let (rk', ck) := rootExpand P.C.F (keyToBytes32 u)
-                  pure (hop2FinishNoneOut P g sc msg rc rk' ck, (gs, aux))) := by
-              dsimp only [rhsM]
-              rw [StateT.run_bind, StateT.run_bind, StateT.run_lift]
-              simp only [bind_assoc, pure_bind]
-              refine bind_congr fun u => ?_
-              rw [StateT.run_pure, pure_bind]
-              exact htail_none sc _ _ aux T
-            change _ = _ <$> rhsM.run (gs, aux) ∧ ∀ r ∈ support (rhsM.run (gs, aux)), _
-            rw [hrhs_gt]
-            refine ⟨?_, ?_⟩
+            rw [hc1, hq1] at hstep; rw [comp_eval_bind, hstep]
+            let rOptGt : Hop2M Pt ℓ (Option (Option ℕ × BitVec 256 × BitVec 256)) := do
+              let u ← StateT.lift (hyb.step (Dh.dh coins T)); let (rk', ck) := rootExpand P.C.F (keyToBytes32 u); return some (none, rk', ck)
+            have hrhs_gt : (rhsOf rOptGt).run (gs, aux) =
+                (stepOf chall.1 Q >>= fun u => let (rk', ck) := rootExpand P.C.F (keyToBytes32 u); pure (hop2FinishNoneOut P g sc msg rc rk' ck, (gs, aux))) := by
+              dsimp only [rhsOf, rOptGt]; rw [StateT.run_bind, StateT.run_bind, StateT.run_lift]
+              simp only [bind_assoc, pure_bind]; refine bind_congr fun u => ?_; rw [StateT.run_pure, pure_bind]; exact htail_none sc _ _ aux T
+            change _ = _ <$> (rhsOf rOptGt).run (gs, aux) ∧ ∀ r ∈ support ((rhsOf rOptGt).run (gs, aux)), _
+            rw [hrhs_gt]; refine ⟨?_, ?_⟩
             · simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
-              refine bind_congr fun u => ?_
-              rw [comp_eval_bind_ret]
-              let ρSt := Env.cons (t := .prod BV256 BV256)
-                ((expandPRG C.F).gen u)
-                (Env.cons (t := BV256) u ρT)
-              have hfn := hop2FinishNoneC_eval_and_inv M hM
-                (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))
-                (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3))))))))
-                (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))))
-                (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))))
-                (.fst .v0) (.snd .v0) (.fst (.snd (.snd (.snd .v3))))
-                ρSt idA idB g sc c msg rc
-                ((expandPRG C.F).gen u).1 ((expandPRG C.F).gen u).2 aux
-                rfl rfl rfl rfl rfl rfl rfl hg hsc htry hnone
-              exact hfn.1
-            · intro r hr
-              rw [mem_support_bind_iff] at hr
-              obtain ⟨u, -, hr⟩ := hr
-              rw [support_pure, Set.mem_singleton_iff] at hr
-              subst hr
-              refine ⟨rfl, Nat.le_succ _, rfl, ?_⟩
-              intro st' t' i' m' uOpt hout
-              let ρSt := Env.cons (t := .prod BV256 BV256)
-                ((expandPRG C.F).gen u)
-                (Env.cons (t := BV256) u ρT)
+              refine bind_congr fun u => ?_; rw [comp_eval_bind_ret]
+              let ρSt := Env.cons (t := .prod BV256 BV256) ((expandPRG C.F).gen u) (Env.cons (t := BV256) u ρT)
               exact (hop2FinishNoneC_eval_and_inv M hM
-                (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))
-                (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3))))))))
-                (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))))
-                (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))))
-                (.fst .v0) (.snd .v0) (.fst (.snd (.snd (.snd .v3))))
-                ρSt idA idB g sc c msg rc
-                ((expandPRG C.F).gen u).1 ((expandPRG C.F).gen u).2 aux
-                rfl rfl rfl rfl rfl rfl rfl hg hsc htry hnone).2 st' t' i' m' uOpt hout
+                (.fst (.snd (.snd (.snd (.snd (.snd (.snd .v3))))))) (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3))))))))
+                (.fst (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3))))))))) (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd (.snd .v3)))))))))
+                (.fst .v0) (.snd .v0) (.fst (.snd (.snd (.snd .v3)))) ρSt idA idB g sc c msg rc
+                ((expandPRG C.F).gen u).1 ((expandPRG C.F).gen u).2 aux rfl rfl rfl rfl rfl rfl rfl hg hsc htry hnone).1
+            · intro r hr; rw [mem_support_bind_iff] at hr; obtain ⟨u, -, hr⟩ := hr
+              rw [support_pure, Set.mem_singleton_iff] at hr; subst hr
+              exact ⟨rfl, Nat.le_succ _, rfl, hfnInv u⟩
 
 theorem hop2RecvC_eval_and_inv
     (M : Hop2Mode (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
@@ -942,196 +708,93 @@ theorem hop2DlArmC_eval_and_inv
   set P := paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB
   set hyb : Hop2Hyb Pt := ⟨k, chall, stepOf chall.1⟩
   let t0 : Ty ASig := .prod (hop2FullStTy ℓ Pt) (.prod .bool (B 32))
-  let ρ₀ : Env [t0] :=
-    .cons (hop2FullEnc s chall (st, aux), (partyEnc party, c)) .nil
+  let ρ₀ : Env [t0] := .cons (hop2FullEnc s chall (st, aux), (partyEnc party, c)) .nil
   unfold hop2DlArmC hop2Deliver
-  have hpreL := liftExpr_eval (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
-    (.cons (e2eGsEnc st, (partyEnc party, c)) .nil)
-  have hpreE := eval_dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q
-    st party c hQ.lists.trans_le
-  rw [comp_eval_caseSum]
-  have hpreStep :
-      (Expr.letE (O := AOps) (.pair (stGs C K Dh encPt encT decT lam (.fst .v0)) (.snd .v0))
-        (wk1Expr
-          (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-            (encT := encT) (decT := decT) (lam := lam)
-            (dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)))).eval ρ₀ =
-      liftVal (Pt := Pt)
-        ((dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q).eval
-          (.cons (e2eGsEnc st, (partyEnc party, c)) .nil)) := by
-    rw [letE_eval, wk1Expr_eval]; exact hpreL
-  rw [hpreStep, hpreE, StateT.run_bind, StateT.run_get, pure_bind]
-  dsimp only
+  have hpreStep : (Expr.letE (O := AOps) (.pair (stGs C K Dh encPt encT decT lam (.fst .v0)) (.snd .v0))
+      (wk1Expr (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+        (dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)))).eval ρ₀ =
+      liftVal (Pt := Pt) ((dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q).eval (.cons (e2eGsEnc st, (partyEnc party, c)) .nil)) := by
+    rw [letE_eval, wk1Expr_eval]; exact liftExpr_eval (dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q) (.cons (e2eGsEnc st, (partyEnc party, c)) .nil)
+  rw [comp_eval_caseSum, hpreStep, eval_dlPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q st party c hQ.lists.trans_le,
+    StateT.run_bind, StateT.run_get, pure_bind]; dsimp only
+  have hSkip : ∀ (x : Option (RecvResult (Plain ℓ))),
+      (pure ((liftVal (Pt := Pt) (t := CryptoVerification.E2E.Costed.smRT CryptoVerification.E2E.Costed.GhostStT) (none, (x.map recvResultEnc, none))),
+          hop2FullEnc s chall (st, aux)) : Hop2Comp Pt _) =
+        (fun out : Option (RecvResult (Plain ℓ)) × _ => (liftVal (Pt := Pt) (t := CryptoVerification.E2E.Costed.smRT CryptoVerification.E2E.Costed.GhostStT)
+          (none, (out.1.map recvResultEnc, none)), hop2FullEnc s chall out.2)) <$> pure (x, (st, aux)) ∧
+      ∀ r ∈ support (pure (x, (st, aux)) : Hop2Comp Pt _), SmReachBounded C K (qRem + 1) r.2.1 ∧ Hop2AuxBounded (qRem + 1) r.2.2 := fun _ =>
+    ⟨by rw [map_pure], fun r hr => by simp only [support_pure, Set.mem_singleton_iff] at hr; subst hr; exact ⟨hRem.mono (Nat.le_succ _), hAuxRem.mono (Nat.le_succ _)⟩⟩
   by_cases hwin : st.win
-  · simp only [hwin, ↓reduceIte]
-    dsimp only [liftVal]
-    rw [comp_eval_ret, StateT.run_pure, map_pure]
-    refine ⟨rfl, fun r hr => ?_⟩
-    simp only [support_pure, Set.mem_singleton_iff] at hr
-    subst hr
-    exact ⟨hRem.mono (Nat.le_succ qRem), hAuxRem.mono (Nat.le_succ qRem)⟩
+  · simp only [hwin, ↓reduceIte, liftVal, comp_eval_ret, StateT.run_pure]; exact hSkip none
   · simp only [hwin, Bool.false_eq_true, ↓reduceIte]
     cases htr : st.inTransit party.other c with
-    | none =>
-      dsimp only [liftVal]
-      rw [comp_eval_ret, StateT.run_pure, map_pure]
-      refine ⟨rfl, fun r hr => ?_⟩
-      simp only [support_pure, Set.mem_singleton_iff] at hr
-      subst hr
-      exact ⟨hRem.mono (Nat.le_succ qRem), hAuxRem.mono (Nat.le_succ qRem)⟩
+    | none => simp only [liftVal, comp_eval_ret, StateT.run_pure]; exact hSkip none
     | some rec_ =>
-      dsimp only [liftVal]
-      rw [StateT.run_bind, StateT.run_lift, bind_assoc]
+      dsimp only [liftVal]; rw [StateT.run_bind, StateT.run_lift, bind_assoc]
       let tInr : Ty ASig := .prod GhostStT (liftTy (Pt := Pt) posTy)
-      let ρ₁ : Env [tInr, t0] :=
-        .cons (st.st party, liftVal (Pt := Pt) (posEnc rec_.pos)) ρ₀
-      have hunif :
-          (liftM ($ᵗ (BitVec 256) : ProbComp (BitVec 256)) : Hop2Comp Pt (BitVec 256)) =
-          hop2Unif (Pt := Pt) := rfl
+      let ρ₁ : Env [tInr, t0] := .cons (st.st party, liftVal (Pt := Pt) (posEnc rec_.pos)) ρ₀
+      have hunif : (liftM ($ᵗ (BitVec 256) : ProbComp (BitVec 256)) : Hop2Comp Pt (BitVec 256)) = hop2Unif (Pt := Pt) := rfl
+      have hrecvOf := fun rc => hop2RecvC_eval_and_inv M hM q k
+        (stChall C K Dh encPt encT decT lam (.fst .v2)) (stAux C K Dh encPt encT decT lam (.fst .v2))
+        (.fst .v1) (.snd (.snd .v2)) .v0 (.cons rc ρ₁ : Env [BV256, tInr, t0])
+        idA idB st chall aux (st.st party) c rc rfl rfl rfl rfl rfl (hQ.reach.party party) hAuxQ.1 hAuxQ.2
       refine ⟨?_, ?_⟩
-      · rw [map_eq_bind_pure_comp]
-        simp only [Function.comp_def, bind_assoc]
+      · rw [map_eq_bind_pure_comp]; simp only [Function.comp_def, bind_assoc]
         rw [comp_eval_bind, hM.embedCoin_eq, compCoinToPrf_eval_eq_liftM, draw256Coin_eval, hunif]
         refine bind_congr fun rc => ?_
         let ρ₂ : Env [BV256, tInr, t0] := .cons rc ρ₁
-        have hrecv := hop2RecvC_eval_and_inv M hM q k
-          (stChall C K Dh encPt encT decT lam (.fst .v2))
-          (stAux C K Dh encPt encT decT lam (.fst .v2))
-          (.fst .v1) (.snd (.snd .v2)) .v0
-          ρ₂ idA idB st chall aux (st.st party) c rc
-          rfl rfl rfl rfl rfl (hQ.reach.party party) hAuxQ.1 hAuxQ.2
         rw [comp_eval_bind, pure_bind, StateT.run_bind, bind_assoc]
-        dsimp only; erw [hrecv.1]; rw [bind_map_left]
-        refine bind_congr_of_mem_support'
-          ((hop2Recv P Dh encT decT hyb (st.st party) c rc).run (st, aux)) ?_
-        intro ⟨res, gs2, aux2⟩ hr
-        have hgs2 : gs2 = st := (hrecv.2 _ hr).1
-        have hgs2_eq : gs2 = st := hgs2; subst gs2
+        dsimp only; erw [(hrecvOf rc).1]; rw [bind_map_left]
+        refine bind_congr_of_mem_support' ((hop2Recv P Dh encT decT hyb (st.st party) c rc).run (st, aux)) fun ⟨res, gs2, aux2⟩ hr => ?_
+        have hgs2 : gs2 = st := ((hrecvOf rc).2 _ hr).1; subst gs2
         rcases res with _ | ⟨⟨st', t', i', m'⟩, uOpt⟩
-        · dsimp only [hop2OutEnc, Option.map]
-          rw [comp_eval_caseOpt]
-          dsimp only [Expr.eval, Expr.v0]; rw [env_get_zero]
-          rw [comp_eval_ret]
-          have hpostL := liftExpr_eval (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-            (encT := encT) (decT := decT) (lam := lam)
-            (dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
-            (.cons ((e2eGsEnc st, (partyEnc party, c)), (posEnc rec_.pos, none)) .nil)
-          have hpostE := eval_dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-            q st party c rec_.pos none hQ.lists
-          dsimp only [stS, stGs, stChall, stMk, hop2FullEnc, Expr.eval,
-            Expr.v0, Expr.v2, Expr.v3, ρ₂, ρ₁, ρ₀]
-          simp only [env_get_zero, env_get_succ]
-          rw [wk1Expr_eval]; erw [hpostL]; rw [hpostE]
+        · dsimp only [hop2OutEnc, Option.map]; rw [comp_eval_caseOpt]; dsimp only [Expr.eval, Expr.v0]; rw [env_get_zero, comp_eval_ret]
+          have hpostL := liftExpr_eval (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+            (dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q) (.cons ((e2eGsEnc st, (partyEnc party, c)), (posEnc rec_.pos, none)) .nil)
+          dsimp only [stS, stGs, stChall, stMk, hop2FullEnc, Expr.eval, Expr.v0, Expr.v2, Expr.v3, ρ₂, ρ₁, ρ₀]
+          simp only [env_get_zero, env_get_succ]; rw [wk1Expr_eval]; erw [hpostL]
+          rw [eval_dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q st party c rec_.pos none hQ.lists]
           simp [StateT.run_pure, liftVal]
-        · dsimp only [hop2OutEnc, Option.map]
-          rw [comp_eval_caseOpt]
-          dsimp only [Expr.eval, Expr.v0]; rw [env_get_zero]
-          rw [comp_eval_ret]
+        · dsimp only [hop2OutEnc, Option.map]; rw [comp_eval_caseOpt]; dsimp only [Expr.eval, Expr.v0]; rw [env_get_zero, comp_eval_ret]
           let outE2E : (drRecvOutT ℓ).denote := some (st', (t', (i', m')))
-          have hpostL := liftExpr_eval (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-            (encT := encT) (decT := decT) (lam := lam)
-            (dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)
-            (.cons ((e2eGsEnc st, (partyEnc party, c)), (posEnc rec_.pos, outE2E)) .nil)
-          have hpostE := eval_dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-            q st party c rec_.pos outE2E hQ.lists
-          have hbadL := liftExpr_eval (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-            (encT := encT) (decT := decT) (lam := lam)
-            (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-            (.cons (s, (st.st party, c)) .nil)
-          have hpartyQ := hQ.reach.party party
-          have hbadE := eval_hop2BadAtE2EE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
-            (decT := decT) (encT := encT) P rfl rfl s (st.st party) c
-            hpartyQ.receiverChains_le (hpartyQ.aligned.trans_le hpartyQ.receiverChains_le)
-          let tQuad : Ty ASig :=
-            .prod (.prod GhostStT (.prod .nat (.prod .nat PlainT))) (.opt (hop2UpdTy ℓ Pt))
+          let tQuad : Ty ASig := .prod (.prod GhostStT (.prod .nat (.prod .nat PlainT))) (.opt (hop2UpdTy ℓ Pt))
           let ρ₄ : Env [tQuad, hop2RecvResTy ℓ Pt, BV256, tInr, t0] :=
-            .cons ((st', (t', (i', m'))), uOpt.map (hop2UpdEnc (ℓ := ℓ)))
-              (.cons (some ((st', (t', (i', m'))), uOpt.map (hop2UpdEnc (ℓ := ℓ))),
-                hop2AuxEnc (ℓ := ℓ) aux2) ρ₂)
-          have hbadAtEval :
-              (Expr.letE
-                (.pair (stS C K Dh encPt encT decT lam (.fst .v4))
-                  (.pair (.fst .v3) (.snd (.snd .v4))))
-                (wk1Expr
-                  (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-                    (encT := encT) (decT := decT) (lam := lam)
-                    (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT)
-                      (encT := encT))))).eval ρ₄ =
-              hop2BadAt P s (st.st party) c := by
+            .cons ((st', (t', (i', m'))), uOpt.map (hop2UpdEnc (ℓ := ℓ))) (.cons (some ((st', (t', (i', m'))), uOpt.map (hop2UpdEnc (ℓ := ℓ))), hop2AuxEnc (ℓ := ℓ) aux2) ρ₂)
+          have hpartyQ := hQ.reach.party party
+          let eBadAt : Expr AOps [tQuad, hop2RecvResTy ℓ Pt, BV256, tInr, t0] .bool :=
+            Expr.letE (.pair (stS C K Dh encPt encT decT lam (.fst .v4)) (.pair (.fst .v3) (.snd (.snd .v4))))
+            (wk1Expr (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+              (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))))
+          have hbadAtEval : eBadAt.eval ρ₄ = hop2BadAt P s (st.st party) c := by
             rw [letE_eval, wk1Expr_eval]
-            exact hbadL.trans hbadE
-          have hcommEval := eval_hop2CommitE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-            (encT := encT) (decT := decT) (lam := lam)
-            (.snd .v1) (.fst (.snd .v4)) (.snd .v0) ρ₄ aux2 party
-            (uOpt.map (hop2UpdEnc (ℓ := ℓ))) rfl rfl rfl
-          have huRound :
-              (uOpt.map (hop2UpdEnc (ℓ := ℓ))).map (hop2UpdDec (ℓ := ℓ)) = uOpt := by
-            cases uOpt <;> simp
-          rw [huRound] at hcommEval
-          have horEval :
-              (orE (auxBad (.snd .v1))
-                (.letE
-                  (.pair (stS C K Dh encPt encT decT lam (.fst .v4))
-                    (.pair (.fst .v3) (.snd (.snd .v4))))
-                  (wk1Expr
-                    (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-                      (encT := encT) (decT := decT) (lam := lam)
-                      (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT)
-                        (encT := encT)))))).eval ρ₄ =
-              (aux2.bad || hop2BadAt P s (st.st party) c) := by
-            rw [orE_eval, eval_auxBad C K Dh encPt encT decT lam _ ρ₄ aux2 rfl, hbadAtEval]
-          have hauxEval := eval_auxSetBad C K Dh encPt encT decT lam
-            (hop2CommitE (.snd .v1) (.fst (.snd .v4)) (.snd .v0)) _ ρ₄
-            (hop2Commit aux2 party uOpt) (aux2.bad || hop2BadAt P s (st.st party) c)
-            hcommEval horEval
-          have hpostEval :
-              (Expr.letE
-                (.pair (.pair (stGs C K Dh encPt encT decT lam (.fst .v4)) (.snd .v4))
-                  (.pair (.snd .v3) (.some (.fst .v0))))
-                (wk1Expr
-                  (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-                    (encT := encT) (decT := decT) (lam := lam)
-                    (dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT)
-                      (encT := encT) q)))).eval ρ₄ =
-              liftVal (Pt := Pt)
-                ((dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q).eval
-                  (.cons ((e2eGsEnc st, (partyEnc party, c)), (posEnc rec_.pos, outE2E)) .nil)) := by
-            rw [letE_eval, wk1Expr_eval]; exact hpostL
-          change pure ((Expr.pair _ _).eval ρ₄) = _
-          dsimp only [Expr.v0] at hpostEval hauxEval
-          simp only [pair_eval, stMk, fst_eval, snd_eval, hpostEval, hpostE, hauxEval, outE2E,
-            StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure, pure_bind]
-          rfl
-      · intro fin hfin
-        rw [mem_support_bind_iff] at hfin
-        obtain ⟨rc, -, hfin⟩ := hfin
-        rw [pure_bind, StateT.run_bind, mem_support_bind_iff] at hfin
-        obtain ⟨⟨res, gs2, aux2⟩, hr, hfin⟩ := hfin
-        let ρ₂ : Env [BV256, tInr, t0] := .cons rc ρ₁
-        have hrecv := hop2RecvC_eval_and_inv M hM q k
-          (stChall C K Dh encPt encT decT lam (.fst .v2))
-          (stAux C K Dh encPt encT decT lam (.fst .v2))
-          (.fst .v1) (.snd (.snd .v2)) .v0
-          ρ₂ idA idB st chall aux (st.st party) c rc
-          rfl rfl rfl rfl rfl (hQ.reach.party party) hAuxQ.1 hAuxQ.2
-        have ⟨hgs2, hlazy2, hmade2, hstInv⟩ := hrecv.2 _ hr
-        have hgs2_eq : gs2 = st := hgs2; subst gs2
-        have hlazyRem : aux2.lazy.length ≤ qRem + 1 :=
-          Nat.le_trans hlazy2 (Nat.add_le_add_right hAuxRem.1 1)
+            exact (liftExpr_eval (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)) (.cons (s, (st.st party, c)) .nil)).trans
+              (eval_hop2BadAtE2EE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (decT := decT) (encT := encT) P rfl rfl s (st.st party) c
+                hpartyQ.receiverChains_le (hpartyQ.aligned.trans_le hpartyQ.receiverChains_le))
+          have hcommEval := eval_hop2CommitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+            (.snd .v1) (.fst (.snd .v4)) (.snd .v0) ρ₄ aux2 party (uOpt.map (hop2UpdEnc (ℓ := ℓ))) rfl rfl rfl
+          rw [show (uOpt.map (hop2UpdEnc (ℓ := ℓ))).map (hop2UpdDec (ℓ := ℓ)) = uOpt by cases uOpt <;> simp] at hcommEval
+          have hauxEval := eval_auxSetBad C K Dh encPt encT decT lam (hop2CommitE (.snd .v1) (.fst (.snd .v4)) (.snd .v0))
+            (orE (auxBad (.snd .v1)) eBadAt) ρ₄
+            (hop2Commit aux2 party uOpt) (aux2.bad || hop2BadAt P s (st.st party) c) hcommEval
+            (by rw [orE_eval, eval_auxBad C K Dh encPt encT decT lam (.snd .v1) ρ₄ aux2 rfl, hbadAtEval])
+          have hpostEval : (Expr.letE (.pair (.pair (stGs C K Dh encPt encT decT lam (.fst .v4)) (.snd .v4)) (.pair (.snd .v3) (.some (.fst .v0))))
+              (wk1Expr (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+                (dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q)))).eval ρ₄ =
+              liftVal (Pt := Pt) ((dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q).eval (.cons ((e2eGsEnc st, (partyEnc party, c)), (posEnc rec_.pos, outE2E)) .nil)) := by
+            rw [letE_eval, wk1Expr_eval]; exact liftExpr_eval (dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q) (.cons ((e2eGsEnc st, (partyEnc party, c)), (posEnc rec_.pos, outE2E)) .nil)
+          change pure ((Expr.pair _ _).eval ρ₄) = _; dsimp only [Expr.v0, eBadAt] at hpostEval hauxEval
+          simp only [pair_eval, stMk, fst_eval, snd_eval, hpostEval, eval_dlPostE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q st party c rec_.pos outE2E hQ.lists,
+            hauxEval, outE2E, StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure, pure_bind]; rfl
+      · intro fin hfin; rw [mem_support_bind_iff] at hfin; obtain ⟨rc, -, hfin⟩ := hfin
+        rw [pure_bind, StateT.run_bind, mem_support_bind_iff] at hfin; obtain ⟨⟨res, gs2, aux2⟩, hr, hfin⟩ := hfin
+        have ⟨hgs2, hlazy2, hmade2, hstInv⟩ := (hrecvOf rc).2 _ hr; dsimp only at hgs2 hlazy2 hmade2 hstInv; subst gs2
+        have hlazyRem : aux2.lazy.length ≤ qRem + 1 := Nat.le_trans hlazy2 (Nat.add_le_add_right hAuxRem.1 1)
         have hmadeRem : aux2.made.length ≤ qRem + 1 := hmade2.symm ▸ hAuxRem.2
         rcases res with _ | ⟨⟨st', t', i', m'⟩, uOpt⟩
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hfin
-          subst hfin
+        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hfin; subst hfin
           exact ⟨hRem.mono (Nat.le_succ qRem), ⟨hlazyRem, Nat.le_succ_of_le hmadeRem⟩⟩
-        · simp only [StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure,
-            pure_bind, support_pure, Set.mem_singleton_iff] at hfin
-          subst hfin
-          refine ⟨smReachBounded_accept C K hRem party (hstInv st' t' i' m' uOpt rfl) rec_.pos,
-            ?_⟩
-          have hcommB := hop2AuxBounded_commit party uOpt hlazyRem hmadeRem
-          exact ⟨hcommB.1, hcommB.2⟩
+        · simp only [StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hfin; subst hfin
+          exact ⟨smReachBounded_accept C K hRem party (hstInv st' t' i' m' uOpt rfl) rec_.pos, hop2AuxBounded_commit party uOpt hlazyRem hmadeRem⟩
 
 
 theorem hop2IjArmC_eval_and_inv
@@ -1162,213 +825,91 @@ theorem hop2IjArmC_eval_and_inv
   set P := paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB
   set hyb : Hop2Hyb Pt := ⟨k, chall, stepOf chall.1⟩
   let t0 : Ty ASig := .prod (hop2FullStTy ℓ Pt) (.prod .bool (B 32))
-  let ρ₀ : Env [t0] :=
-    .cons (hop2FullEnc s chall (st, aux), (partyEnc party, c)) .nil
+  let ρ₀ : Env [t0] := .cons (hop2FullEnc s chall (st, aux), (partyEnc party, c)) .nil
   unfold hop2IjArmC hop2Inject
-  have hpreL := liftExpr_eval (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (decT := decT) (lam := lam)
-    (ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1))
-    (.cons (e2eGsEnc st, (partyEnc party, c)) .nil)
-  have hpreE := eval_ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1)
-    st party c hQ.lists.trans_le
-  rw [comp_eval_caseSum]
-  have hpreStep :
-      (Expr.letE (O := AOps) (.pair (stGs C K Dh encPt encT decT lam (.fst .v0)) (.snd .v0))
-        (wk1Expr
-          (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-            (encT := encT) (decT := decT) (lam := lam)
-            (ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)
-              q (2 + 1))))).eval ρ₀ =
-      liftVal (Pt := Pt)
-        ((ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1)).eval
-          (.cons (e2eGsEnc st, (partyEnc party, c)) .nil)) := by
-    rw [letE_eval, wk1Expr_eval]; exact hpreL
-  rw [hpreStep, hpreE, StateT.run_bind, StateT.run_get, pure_bind]
-  dsimp only [Nat.reduceAdd]
-  by_cases href :
-      st.win || (st.inTransit party.other c).isSome || !(st.safeInj 3) ||
-        !(ratchetKeyAdmissible protoSignalCodec decT encT c)
-  · simp only [href, ↓reduceIte]
-    dsimp only [liftVal]
-    rw [comp_eval_ret, StateT.run_pure, map_pure]
-    refine ⟨rfl, fun r hr => ?_⟩
-    simp only [support_pure, Set.mem_singleton_iff] at hr
-    subst hr
-    exact ⟨hRem.mono (Nat.le_succ qRem), hAuxRem.mono (Nat.le_succ qRem)⟩
-  · simp only [href, Bool.false_eq_true, ↓reduceIte]
-    dsimp only [liftVal]
-    rw [StateT.run_bind, StateT.run_lift, bind_assoc]
+  have hpreStep : (Expr.letE (O := AOps) (.pair (stGs C K Dh encPt encT decT lam (.fst .v0)) (.snd .v0))
+      (wk1Expr (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+        (ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1))))).eval ρ₀ =
+      liftVal (Pt := Pt) ((ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1)).eval (.cons (e2eGsEnc st, (partyEnc party, c)) .nil)) := by
+    rw [letE_eval, wk1Expr_eval]; exact liftExpr_eval (ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1)) (.cons (e2eGsEnc st, (partyEnc party, c)) .nil)
+  rw [comp_eval_caseSum, hpreStep, eval_ijPreE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q (2 + 1) st party c hQ.lists.trans_le,
+    StateT.run_bind, StateT.run_get, pure_bind]; dsimp only [Nat.reduceAdd]
+  by_cases href : st.win || (st.inTransit party.other c).isSome || !(st.safeInj 3) || !(ratchetKeyAdmissible protoSignalCodec decT encT c)
+  · simp only [href, ↓reduceIte, liftVal, comp_eval_ret, StateT.run_pure, map_pure]
+    exact ⟨rfl, fun r hr => by simp only [support_pure, Set.mem_singleton_iff] at hr; subst hr; exact ⟨hRem.mono (Nat.le_succ _), hAuxRem.mono (Nat.le_succ _)⟩⟩
+  · simp only [href, Bool.false_eq_true, ↓reduceIte, liftVal]; rw [StateT.run_bind, StateT.run_lift, bind_assoc]
     let ρ₁ : Env [GhostStT, t0] := .cons (st.st party) ρ₀
-    have hunif :
-        (liftM ($ᵗ (BitVec 256) : ProbComp (BitVec 256)) : Hop2Comp Pt (BitVec 256)) =
-        hop2Unif (Pt := Pt) := rfl
+    have hunif : (liftM ($ᵗ (BitVec 256) : ProbComp (BitVec 256)) : Hop2Comp Pt (BitVec 256)) = hop2Unif (Pt := Pt) := rfl
+    have hrecvOf := fun rc => hop2RecvC_eval_and_inv M hM q k
+      (stChall C K Dh encPt encT decT lam (.fst .v2)) (stAux C K Dh encPt encT decT lam (.fst .v2))
+      .v1 (.snd (.snd .v2)) .v0 (.cons rc ρ₁ : Env [BV256, GhostStT, t0])
+      idA idB st chall aux (st.st party) c rc rfl rfl rfl rfl rfl (hQ.reach.party party) hAuxQ.1 hAuxQ.2
     refine ⟨?_, ?_⟩
-    · rw [map_eq_bind_pure_comp]
-      simp only [Function.comp_def, bind_assoc]
+    · rw [map_eq_bind_pure_comp]; simp only [Function.comp_def, bind_assoc]
       rw [comp_eval_bind, hM.embedCoin_eq, compCoinToPrf_eval_eq_liftM, draw256Coin_eval, hunif]
       refine bind_congr fun rc => ?_
       let ρ₂ : Env [BV256, GhostStT, t0] := .cons rc ρ₁
-      have hrecv := hop2RecvC_eval_and_inv M hM q k
-        (stChall C K Dh encPt encT decT lam (.fst .v2))
-        (stAux C K Dh encPt encT decT lam (.fst .v2))
-        .v1 (.snd (.snd .v2)) .v0
-        ρ₂ idA idB st chall aux (st.st party) c rc
-        rfl rfl rfl rfl rfl (hQ.reach.party party) hAuxQ.1 hAuxQ.2
       rw [comp_eval_bind, pure_bind, StateT.run_bind, bind_assoc]
-      dsimp only; erw [hrecv.1]; rw [bind_map_left]
-      refine bind_congr_of_mem_support'
-        ((hop2Recv P Dh encT decT hyb (st.st party) c rc).run (st, aux)) ?_
-      intro ⟨res, gs2, aux2⟩ hr
-      have hgs2 : gs2 = st := (hrecv.2 _ hr).1
-      have hgs2_eq : gs2 = st := hgs2; subst gs2
+      dsimp only; erw [(hrecvOf rc).1]; rw [bind_map_left]
+      refine bind_congr_of_mem_support' ((hop2Recv P Dh encT decT hyb (st.st party) c rc).run (st, aux)) fun ⟨res, gs2, aux2⟩ hr => ?_
+      have hgs2 : gs2 = st := ((hrecvOf rc).2 _ hr).1; subst gs2
       rcases res with _ | ⟨⟨st', t', i', m'⟩, uOpt⟩
-      · dsimp only [hop2OutEnc, Option.map]
-        rw [comp_eval_caseOpt]
-        dsimp only [Expr.eval, Expr.v0]; rw [env_get_zero]
-        rw [comp_eval_ret]
-        have hpostL := liftExpr_eval (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam)
-          (ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q 3 qep)
-          (.cons ((e2eGsEnc st, (partyEnc party, c)), none) .nil)
-        have hpostE := eval_ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT)
-          (encT := encT) q 3 qep st party c none hQ.lists
-        dsimp only [stS, stGs, stChall, stMk, hop2FullEnc, Expr.eval,
-          Expr.v0, Expr.v3, ρ₂, ρ₁, ρ₀]
-        simp only [env_get_zero, env_get_succ]
-        rw [wk1Expr_eval]; erw [hpostL]; rw [hpostE]
+      · dsimp only [hop2OutEnc, Option.map]; rw [comp_eval_caseOpt]; dsimp only [Expr.eval, Expr.v0]; rw [env_get_zero, comp_eval_ret]
+        have hpostL := liftExpr_eval (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+          (ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q 3 qep) (.cons ((e2eGsEnc st, (partyEnc party, c)), none) .nil)
+        dsimp only [stS, stGs, stChall, stMk, hop2FullEnc, Expr.eval, Expr.v0, Expr.v3, ρ₂, ρ₁, ρ₀]
+        simp only [env_get_zero, env_get_succ]; rw [wk1Expr_eval]; erw [hpostL]
+        rw [eval_ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q 3 qep st party c none hQ.lists]
         simp [StateT.run_pure, liftVal]
-      · dsimp only [hop2OutEnc, Option.map]
-        rw [comp_eval_caseOpt]
-        dsimp only [Expr.eval, Expr.v0]; rw [env_get_zero]
-        rw [comp_eval_ret]
+      · dsimp only [hop2OutEnc, Option.map]; rw [comp_eval_caseOpt]; dsimp only [Expr.eval, Expr.v0]; rw [env_get_zero, comp_eval_ret]
         let outE2E : (drRecvOutT ℓ).denote := some (st', (t', (i', m')))
-        have hpostL := liftExpr_eval (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam)
-          (ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q 3 qep)
-          (.cons ((e2eGsEnc st, (partyEnc party, c)), outE2E) .nil)
-        have hpostE := eval_ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT)
-          (encT := encT) q 3 qep st party c outE2E hQ.lists
-        have hbadL := liftExpr_eval (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam)
-          (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))
-          (.cons (s, (st.st party, c)) .nil)
-        have hpartyQ := hQ.reach.party party
-        have hbadE := eval_hop2BadAtE2EE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K)
-          (decT := decT) (encT := encT) P rfl rfl s (st.st party) c
-          hpartyQ.receiverChains_le (hpartyQ.aligned.trans_le hpartyQ.receiverChains_le)
-        let tQuad : Ty ASig :=
-          .prod (.prod GhostStT (.prod .nat (.prod .nat PlainT))) (.opt (hop2UpdTy ℓ Pt))
+        let tQuad : Ty ASig := .prod (.prod GhostStT (.prod .nat (.prod .nat PlainT))) (.opt (hop2UpdTy ℓ Pt))
         let ρ₄ : Env [tQuad, hop2RecvResTy ℓ Pt, BV256, GhostStT, t0] :=
-          .cons ((st', (t', (i', m'))), uOpt.map (hop2UpdEnc (ℓ := ℓ)))
-            (.cons (some ((st', (t', (i', m'))), uOpt.map (hop2UpdEnc (ℓ := ℓ))),
-              hop2AuxEnc (ℓ := ℓ) aux2) ρ₂)
-        have hbadAtEval :
-            (Expr.letE
-              (.pair (stS C K Dh encPt encT decT lam (.fst .v4))
-                (.pair .v3 (.snd (.snd .v4))))
-              (wk1Expr
-                (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-                  (encT := encT) (decT := decT) (lam := lam)
-                  (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT)
-                    (encT := encT))))).eval ρ₄ =
-            hop2BadAt P s (st.st party) c := by
+          .cons ((st', (t', (i', m'))), uOpt.map (hop2UpdEnc (ℓ := ℓ))) (.cons (some ((st', (t', (i', m'))), uOpt.map (hop2UpdEnc (ℓ := ℓ))), hop2AuxEnc (ℓ := ℓ) aux2) ρ₂)
+        have hpartyQ := hQ.reach.party party
+        let eBadAt : Expr AOps [tQuad, hop2RecvResTy ℓ Pt, BV256, GhostStT, t0] .bool :=
+          Expr.letE (.pair (stS C K Dh encPt encT decT lam (.fst .v4)) (.pair .v3 (.snd (.snd .v4))))
+          (wk1Expr (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+            (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT))))
+        have hbadAtEval : eBadAt.eval ρ₄ = hop2BadAt P s (st.st party) c := by
           rw [letE_eval, wk1Expr_eval]
-          exact hbadL.trans hbadE
+          exact (liftExpr_eval (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT)) (.cons (s, (st.st party, c)) .nil)).trans
+            (eval_hop2BadAtE2EE (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (decT := decT) (encT := encT) P rfl rfl s (st.st party) c
+              hpartyQ.receiverChains_le (hpartyQ.aligned.trans_le hpartyQ.receiverChains_le))
         let aux1 : Hop2Aux Pt := { aux2 with bad := aux2.bad || hop2BadAt P s (st.st party) c }
-        have horEval :
-            (orE (auxBad (.snd .v1))
-              (.letE
-                (.pair (stS C K Dh encPt encT decT lam (.fst .v4))
-                  (.pair .v3 (.snd (.snd .v4))))
-                (wk1Expr
-                  (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-                    (encT := encT) (decT := decT) (lam := lam)
-                    (hop2BadAtE2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT)
-                      (encT := encT)))))).eval ρ₄ =
-            (aux2.bad || hop2BadAt P s (st.st party) c) := by
-          rw [orE_eval, eval_auxBad C K Dh encPt encT decT lam _ ρ₄ aux2 rfl, hbadAtEval]
-        have haux1Eval := eval_auxSetBad C K Dh encPt encT decT lam
-          (.snd .v1) _ ρ₄ aux2 (aux2.bad || hop2BadAt P s (st.st party) c) rfl horEval
-        have hcommEval := eval_hop2CommitE (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-          (encT := encT) (decT := decT) (lam := lam)
-          _ (.fst (.snd .v4)) (.snd .v0) ρ₄ aux1 party
-          (uOpt.map (hop2UpdEnc (ℓ := ℓ))) haux1Eval rfl rfl
-        have huRound :
-            (uOpt.map (hop2UpdEnc (ℓ := ℓ))).map (hop2UpdDec (ℓ := ℓ)) = uOpt := by
-          cases uOpt <;> simp
-        rw [huRound] at hcommEval
-        have hpostEval :
-            (Expr.letE
-              (.pair (.pair (stGs C K Dh encPt encT decT lam (.fst .v4)) (.snd .v4))
-                (.some (.fst .v0)))
-              (wk1Expr
-                (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt)
-                  (encT := encT) (decT := decT) (lam := lam)
-                  (ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT)
-                    (encT := encT) q 3 qep)))).eval ρ₄ =
-            liftVal (Pt := Pt)
-              ((ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT)
-                (encT := encT) q 3 qep).eval
-                (.cons ((e2eGsEnc st, (partyEnc party, c)), outE2E) .nil)) := by
-          rw [letE_eval, wk1Expr_eval]; exact hpostL
-        change pure ((Expr.pair _ _).eval ρ₄) = _
-        dsimp only [Expr.v0] at hpostEval hcommEval
-        simp only [pair_eval, stMk, fst_eval, snd_eval, ite_eval,
-          hpostEval, hpostE, haux1Eval, hcommEval, outE2E]
-        by_cases hqep : qep + 1 < t'
-        · simp only [hqep, ↓reduceIte, StateT.run_bind, StateT.run_get, StateT.run_set,
-            StateT.run_pure, pure_bind]
-          rfl
-        · simp only [hqep, ↓reduceIte]
-          by_cases htriv : st.trivial 3 ⟨party.other, t', i'⟩
-          · simp only [htriv, ↓reduceIte, StateT.run_bind, StateT.run_get, StateT.run_set,
-              StateT.run_pure, pure_bind]
-            rfl
-          · simp only [htriv, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
-              StateT.run_set, StateT.run_pure, pure_bind]
-            rfl
-    · intro fin hfin
-      rw [mem_support_bind_iff] at hfin
-      obtain ⟨rc, -, hfin⟩ := hfin
-      rw [pure_bind, StateT.run_bind, mem_support_bind_iff] at hfin
-      obtain ⟨⟨res, gs2, aux2⟩, hr, hfin⟩ := hfin
-      let ρ₂ : Env [BV256, GhostStT, t0] := .cons rc ρ₁
-      have hrecv := hop2RecvC_eval_and_inv M hM q k
-        (stChall C K Dh encPt encT decT lam (.fst .v2))
-        (stAux C K Dh encPt encT decT lam (.fst .v2))
-        .v1 (.snd (.snd .v2)) .v0
-        ρ₂ idA idB st chall aux (st.st party) c rc
-        rfl rfl rfl rfl rfl (hQ.reach.party party) hAuxQ.1 hAuxQ.2
-      have ⟨hgs2, hlazy2, hmade2, hstInv⟩ := hrecv.2 _ hr
-      have hgs2_eq : gs2 = st := hgs2; subst gs2
-      have hlazyRem : aux2.lazy.length ≤ qRem + 1 :=
-        Nat.le_trans hlazy2 (Nat.add_le_add_right hAuxRem.1 1)
+        let eAux1 := auxSetBad (.snd .v1) (orE (auxBad (.snd .v1)) eBadAt)
+        have haux1Eval := eval_auxSetBad C K Dh encPt encT decT lam (.snd .v1)
+          (orE (auxBad (.snd .v1)) eBadAt) ρ₄ aux2 (aux2.bad || hop2BadAt P s (st.st party) c) rfl
+          (by rw [orE_eval, eval_auxBad C K Dh encPt encT decT lam (.snd .v1) ρ₄ aux2 rfl, hbadAtEval])
+        have hcommEval := eval_hop2CommitE (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+          eAux1 (.fst (.snd .v4)) (.snd .v0) ρ₄ aux1 party (uOpt.map (hop2UpdEnc (ℓ := ℓ))) haux1Eval rfl rfl
+        rw [show (uOpt.map (hop2UpdEnc (ℓ := ℓ))).map (hop2UpdDec (ℓ := ℓ)) = uOpt by cases uOpt <;> simp] at hcommEval
+        have hpostEval : (Expr.letE (.pair (.pair (stGs C K Dh encPt encT decT lam (.fst .v4)) (.snd .v4)) (.some (.fst .v0)))
+            (wk1Expr (liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+              (ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q 3 qep)))).eval ρ₄ =
+            liftVal (Pt := Pt) ((ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q 3 qep).eval (.cons ((e2eGsEnc st, (partyEnc party, c)), outE2E) .nil)) := by
+          rw [letE_eval, wk1Expr_eval]; exact liftExpr_eval (ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q 3 qep) (.cons ((e2eGsEnc st, (partyEnc party, c)), outE2E) .nil)
+        change pure ((Expr.pair _ _).eval ρ₄) = _; dsimp only [Expr.v0, eAux1, eBadAt] at hpostEval haux1Eval hcommEval
+        simp only [pair_eval, stMk, fst_eval, snd_eval, ite_eval, hpostEval,
+          eval_ijPostHop2E2EE (ℓ := ℓ) (C := C) (K := K) (decT := decT) (encT := encT) q 3 qep st party c outE2E hQ.lists,
+          haux1Eval, hcommEval, outE2E, StateT.run_bind, StateT.run_get, pure_bind]
+        by_cases h1 : qep + 1 < t'
+        · simp only [h1, ↓reduceIte, liftVal, Bool.false_eq_true, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind]; rfl
+        · by_cases h2 : st.trivial 3 ⟨party.other, t', i'⟩ = true <;>
+            (simp only [h1, h2, ↓reduceIte, Bool.false_eq_true, liftVal, StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind]; rfl)
+    · intro fin hfin; rw [mem_support_bind_iff] at hfin; obtain ⟨rc, -, hfin⟩ := hfin
+      rw [pure_bind, StateT.run_bind, mem_support_bind_iff] at hfin; obtain ⟨⟨res, gs2, aux2⟩, hr, hfin⟩ := hfin
+      have ⟨hgs2, hlazy2, hmade2, hstInv⟩ := (hrecvOf rc).2 _ hr; dsimp only at hgs2 hlazy2 hmade2 hstInv; subst gs2
+      have hlazyRem : aux2.lazy.length ≤ qRem + 1 := Nat.le_trans hlazy2 (Nat.add_le_add_right hAuxRem.1 1)
       have hmadeRem : aux2.made.length ≤ qRem + 1 := hmade2.symm ▸ hAuxRem.2
       rcases res with _ | ⟨⟨st', t', i', m'⟩, uOpt⟩
-      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hfin
-        subst hfin
+      · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hfin; subst hfin
         exact ⟨hRem.mono (Nat.le_succ qRem), ⟨hlazyRem, Nat.le_succ_of_le hmadeRem⟩⟩
-      · dsimp only at hfin
-        by_cases hqep : qep + 1 < t'
-        · simp only [hqep, ↓reduceIte, StateT.run_bind, StateT.run_get, StateT.run_set,
-            StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hfin
-          subst hfin
-          exact ⟨hRem.mono (Nat.le_succ qRem), ⟨hlazyRem, Nat.le_succ_of_le hmadeRem⟩⟩
-        · simp only [hqep, ↓reduceIte] at hfin
-          by_cases htriv : st.trivial 3 ⟨party.other, t', i'⟩
-          · simp only [htriv, ↓reduceIte, StateT.run_bind, StateT.run_get, StateT.run_set,
-              StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hfin
-            subst hfin
-            refine ⟨smReachBounded_accept C K hRem party
-              (hstInv st' t' i' m' uOpt rfl) ⟨party.other, t', i'⟩, ?_⟩
-            exact hop2AuxBounded_commit party uOpt hlazyRem hmadeRem
-          · simp only [htriv, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_get,
-              StateT.run_set, StateT.run_pure, pure_bind, support_pure,
-              Set.mem_singleton_iff] at hfin
-            subst hfin
-            exact ⟨⟨⟨hRem.reach.alice, hRem.reach.bob⟩,
-              (hRem.lists.setWin true).mono (Nat.le_succ qRem)⟩,
-              ⟨hlazyRem, Nat.le_succ_of_le hmadeRem⟩⟩
+      · simp only [StateT.run_bind, StateT.run_get, pure_bind] at hfin; split_ifs at hfin <;>
+          (simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind, support_pure, Set.mem_singleton_iff] at hfin; subst hfin)
+        · exact ⟨hRem.mono (Nat.le_succ qRem), ⟨hlazyRem, Nat.le_succ_of_le hmadeRem⟩⟩
+        · exact ⟨smReachBounded_accept C K hRem party (hstInv st' t' i' m' uOpt rfl) ⟨party.other, t', i'⟩, hop2AuxBounded_commit party uOpt hlazyRem hmadeRem⟩
+        · exact ⟨⟨⟨hRem.reach.alice, hRem.reach.bob⟩, (hRem.lists.setWin true).mono (Nat.le_succ qRem)⟩, ⟨hlazyRem, Nat.le_succ_of_le hmadeRem⟩⟩
 
 
 omit [DecidableEq Pt] [Zero Pt] in

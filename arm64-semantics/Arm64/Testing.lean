@@ -14,6 +14,7 @@ public import Arm64.Testing.Harness.TestCase
 public import Arm64.Testing.Harness.FpEval
 public import Arm64.Testing.Harness.Compare
 public import Arm64.Testing.Harness.Serve
+public import Arm64.Testing.Harness.SyscallRelCheck
 public import Arm64.Testing.Generators.ExternalSuites
 public import Arm64.Testing.Generators.HandWrittenVectors
 public import Arm64.Testing.Generators.RandomFuzz
@@ -22,6 +23,7 @@ public import Arm64.Testing.Generators.SyscallTraces
 public import Arm64.Testing.Generators.TrustedSuite
 public import Arm64.Testing.Conformance.IsaConformance
 public import Arm64.Testing.Regression.SyscallFamilies
+public import Arm64.Testing.Regression.RelationalSyscalls
 public import Arm64.Testing.Regression.StdSyscalls
 public import Arm64.Testing.Regression.MadvFree
 public import Arm64.Testing.Regression.ReadWritev

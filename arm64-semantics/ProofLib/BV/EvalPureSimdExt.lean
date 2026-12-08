@@ -18,7 +18,7 @@ public import ProofLib.BV.Flags
 
 - **Layer / Role**: Untrusted proof infrastructure (`ProofLib:Proof`, `Init`-only).
 - **Purpose**: Total computable pure evaluators `eval*Pure?` over `(pc, MachineRegs)` and
-  `Arm64.CpuProgram.evalInst` soundness/completeness theorems for:
+  `Arm64.execInstPure` soundness/completeness theorems for:
   - AdvSIMD vector permute (`simdPermute`: `UZP1`, `TRN1`, `ZIP1`, `UZP2`, `TRN2`, `ZIP2`),
   - AdvSIMD three-different (`simdThreeDiff`: `SADDL`/`UADDL`, `SADDW`/`UADDW`, `SSUBL`/`USUBL`,
     `SSUBW`/`USUBW`, `ADDHN`/`RADDHN`, `SABAL`/`UABAL`, `SUBHN`/`RSUBHN`, `SABDL`/`UABDL`,
@@ -35,7 +35,7 @@ public import ProofLib.BV.Flags
 
 public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 
@@ -476,16 +476,16 @@ private theorem forIn_halfLanes_eq_foldl (q : Bool) (size : BitVec 2)
   cases q <;> cases size using fin4_elim <;>
     simp only [Bool.false_eq_true, ↓reduceIte, Std.Legacy.Range.forIn_eq_forIn_range'] <;> rfl
 
-/-- Soundness of `evalSimdPermutePure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalSimdPermutePure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalSimdPermutePure?` with respect to `execInstPure`. -/
+theorem evalSimdPermutePure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {q : Bool} {size : BitVec 2} {rm : VReg} {opcode : BitVec 3} {rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdPermutePure? pc q size rm opcode rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    prog.evalInst (.simdPermute q size rm opcode rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdPermute q size rm opcode rn rd) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalSimdPermutePure?] at h
   simp only [MachineRegs.readVReg128_ofState] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   by_cases hsz : (size == 0b11#2 && !q) = true
   · cases opcode using fin8_elim <;>
       (simp only [hsz, Bool.or_true, ↓reduceIte] at h; cases h)
@@ -497,13 +497,13 @@ theorem evalSimdPermutePure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : C
         (forIn_halfLanes_eq_foldl q size _)
 
 /-- Completeness of `evalSimdPermutePure?`: `none` occurs only on `.Exception` encodings. -/
-theorem evalSimdPermutePure?_complete {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+theorem evalSimdPermutePure?_complete {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {q : Bool} {size : BitVec 2} {rm : VReg} {opcode : BitVec 3} {rn rd : VReg}
     (h : evalSimdPermutePure? pc q size rm opcode rn rd (MachineRegs.ofState s) = none) :
-    ∃ msg, prog.evalInst (.simdPermute q size rm opcode rn rd) s =
+    ∃ msg, execInstPure (.simdPermute q size rm opcode rn rd) s =
       { s with status := .Exception msg } := by
   dsimp only [evalSimdPermutePure?] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   by_cases hsz : (size == 0b11#2 && !q) = true
   · simp only [hsz, Bool.not_true, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
     exact ⟨_, rfl⟩
@@ -526,13 +526,13 @@ private theorem evalSimdThreeDiff_vd_irrel (q u : Bool) (size : BitVec 2) (opcod
       evalSimdThreeDiff q u size opcode vd vn vm := by
   cases q <;> cases opcode using fin16_elim <;> cases h <;> rfl
 
-/-- Soundness of `evalSimdThreeDiffPure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalSimdThreeDiffPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalSimdThreeDiffPure?` with respect to `execInstPure`. -/
+theorem evalSimdThreeDiffPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {q u : Bool} {size : BitVec 2} {rm : VReg} {opcode : BitVec 4} {rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdThreeDiffPure? pc q u size rm opcode rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    prog.evalInst (.simdThreeDiff q u size rm opcode rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdThreeDiff q u size rm opcode rn rd) s = (rb'.applyToState s).setPC nextPc := by
   have hguard :
       (size == 3#2 || opcode == 9#4 || opcode == 11#4 ||
         opcode == 13#4 || opcode == 14#4 || opcode == 15#4) =
@@ -541,7 +541,7 @@ theorem evalSimdThreeDiffPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog :
   dsimp only [evalSimdThreeDiffPure?] at h
   rw [hguard] at h
   simp only [MachineRegs.readVReg128_ofState] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   split at h
   · cases h
   · rename_i hvalid
@@ -559,10 +559,10 @@ theorem evalSimdThreeDiffPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog :
       exact simdWrite128_advancePC_sound hpc rd _
 
 /-- Completeness of `evalSimdThreeDiffPure?`: `none` occurs only on `.Exception` encodings. -/
-theorem evalSimdThreeDiffPure?_complete {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+theorem evalSimdThreeDiffPure?_complete {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {q u : Bool} {size : BitVec 2} {rm : VReg} {opcode : BitVec 4} {rn rd : VReg}
     (h : evalSimdThreeDiffPure? pc q u size rm opcode rn rd (MachineRegs.ofState s) = none) :
-    ∃ msg, prog.evalInst (.simdThreeDiff q u size rm opcode rn rd) s =
+    ∃ msg, execInstPure (.simdThreeDiff q u size rm opcode rn rd) s =
       { s with status := .Exception msg } := by
   have hguard :
       (size == 3#2 || opcode == 9#4 || opcode == 11#4 ||
@@ -571,7 +571,7 @@ theorem evalSimdThreeDiffPure?_complete {OsExt VmExt : Type} [VmMeta VmExt] {pro
     cases size using fin4_elim <;> cases opcode using fin16_elim <;> rfl
   dsimp only [evalSimdThreeDiffPure?] at h
   rw [hguard] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   split at h
   · rename_i hinv
     simp only [hinv]
@@ -631,17 +631,17 @@ private theorem idRun_for_eq_foldl_8_16 (q : Bool) (step : BitVec 128 → Nat �
     (List.range (if q then 16 else 8)).foldl step 0#128 := by
   cases q <;> simp only [↓reduceIte, Std.Legacy.Range.forIn_eq_forIn_range'] <;> rfl
 
-/-- Soundness of `evalSimdTblPure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalSimdTblPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalSimdTblPure?` with respect to `execInstPure`. -/
+theorem evalSimdTblPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {q : Bool} {rm : VReg} {len : BitVec 2} {isTbx : Bool} {rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdTblPure? pc q rm len isTbx rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    prog.evalInst (.simdTbl q rm len isTbx rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdTbl q rm len isTbx rn rd) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalSimdTblPure?] at h
   simp only [MachineRegs.readVReg128_ofState] at h
   injection h with hp; injection hp with h1 h2; subst h1 h2
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   have hval :
       (Id.run do
         let mut acc : BitVec 128 := 0#128
@@ -668,28 +668,28 @@ theorem evalSimdTblPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuPr
   rw [hval]
   exact simdWrite128_advancePC_sound hpc rd _
 
-/-- Soundness of `evalSimdPmullPure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalSimdPmullPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalSimdPmullPure?` with respect to `execInstPure`. -/
+theorem evalSimdPmullPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {q is64 : Bool} {rm rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdPmullPure? pc q is64 rm rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    prog.evalInst (.simdPmull q is64 rm rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdPmull q is64 rm rn rd) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalSimdPmullPure?] at h
   simp only [MachineRegs.readVReg128_ofState] at h
   injection h with hp; injection hp with h1 h2; subst h1 h2
   exact simdWrite128_advancePC_sound hpc rd _
 
-/-- Soundness of `evalFpComparePure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalFpComparePure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalFpComparePure?` with respect to `execInstPure`. -/
+theorem evalFpComparePure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {ftype : BitVec 2} {rm : VReg} {op : BitVec 2} {rn : VReg} {opcode2 : BitVec 5}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalFpComparePure? pc ftype rm op rn opcode2 (MachineRegs.ofState s) = some (nextPc, rb')) :
-    prog.evalInst (.fpCompare ftype rm op rn opcode2) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.fpCompare ftype rm op rn opcode2) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalFpComparePure?] at h
   simp only [MachineRegs.readVReg32_ofState, MachineRegs.readVReg64_ofState] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   split at h
   · rename_i hop
     simp only [hop, ↓reduceIte]
@@ -709,13 +709,13 @@ theorem evalFpComparePure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : Cpu
   · cases h
 
 /-- Completeness of `evalFpComparePure?`: `none` occurs only on `.Exception` encodings. -/
-theorem evalFpComparePure?_complete {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+theorem evalFpComparePure?_complete {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {ftype : BitVec 2} {rm : VReg} {op : BitVec 2} {rn : VReg} {opcode2 : BitVec 5}
     (h : evalFpComparePure? pc ftype rm op rn opcode2 (MachineRegs.ofState s) = none) :
-    ∃ msg, prog.evalInst (.fpCompare ftype rm op rn opcode2) s =
+    ∃ msg, execInstPure (.fpCompare ftype rm op rn opcode2) s =
       { s with status := .Exception msg } := by
   dsimp only [evalFpComparePure?] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   split at h
   · rename_i hop
     simp only [hop, ↓reduceIte]
@@ -732,17 +732,17 @@ theorem evalFpComparePure?_complete {OsExt VmExt : Type} [VmMeta VmExt] {prog : 
     simp only [hop, Bool.false_eq_true, ↓reduceIte]
     exact ⟨_, rfl⟩
 
-/-- Soundness of `evalAesPure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalAesPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalAesPure?` with respect to `execInstPure`. -/
+theorem evalAesPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {op : AesOp} {rd rn : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalAesPure? pc op rd rn (MachineRegs.ofState s) = some (nextPc, rb')) :
-    prog.evalInst (.aes op rd rn) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.aes op rd rn) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalAesPure?] at h
   simp only [MachineRegs.readVReg128_ofState] at h
   injection h with hp; injection hp with h1 h2; subst h1 h2
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   cases op <;> exact simdWrite128_advancePC_sound hpc rd _
 
 private theorem applySimdResult_error_exists {OsExt VmExt : Type} (s : CpuState OsExt VmExt) (rd : BitVec 5)
@@ -750,114 +750,114 @@ private theorem applySimdResult_error_exists {OsExt VmExt : Type} (s : CpuState 
     ∃ m, applySimdResult s rd r = { s with status := .Exception m } := by
   subst hr; exact ⟨msg, rfl⟩
 
-/-- Soundness of `evalCryptoSha2RegPure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalCryptoSha2RegPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalCryptoSha2RegPure?` with respect to `execInstPure`. -/
+theorem evalCryptoSha2RegPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {opcode : BitVec 5} {rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalCryptoSha2RegPure? pc opcode rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    prog.evalInst (.cryptoSha2Reg opcode rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.cryptoSha2Reg opcode rn rd) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalCryptoSha2RegPure?] at h
   simp only [MachineRegs.readVReg128_ofState] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   cases opcode using fin32_elim <;> cases h <;>
     exact eq_setPC_of_advancePC hpc rd rfl
 
 /-- Completeness of `evalCryptoSha2RegPure?`: `none` occurs only on `.Exception` encodings. -/
-theorem evalCryptoSha2RegPure?_complete {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+theorem evalCryptoSha2RegPure?_complete {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {opcode : BitVec 5} {rn rd : VReg}
     (h : evalCryptoSha2RegPure? pc opcode rn rd (MachineRegs.ofState s) = none) :
-    ∃ msg, prog.evalInst (.cryptoSha2Reg opcode rn rd) s =
+    ∃ msg, execInstPure (.cryptoSha2Reg opcode rn rd) s =
       { s with status := .Exception msg } := by
   dsimp only [evalCryptoSha2RegPure?] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   cases opcode using fin32_elim <;> cases h <;>
     exact applySimdResult_error_exists s rd rfl
 
-/-- Soundness of `evalCryptoSha3RegPure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalCryptoSha3RegPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalCryptoSha3RegPure?` with respect to `execInstPure`. -/
+theorem evalCryptoSha3RegPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {opcode : BitVec 3} {rm rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalCryptoSha3RegPure? pc opcode rm rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    prog.evalInst (.cryptoSha3Reg opcode rm rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.cryptoSha3Reg opcode rm rn rd) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalCryptoSha3RegPure?] at h
   simp only [MachineRegs.readVReg128_ofState] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   cases opcode using fin8_elim <;> cases h <;>
     exact eq_setPC_of_advancePC hpc rd rfl
 
 /-- Completeness of `evalCryptoSha3RegPure?`: `none` occurs only on `.Exception` encodings. -/
-theorem evalCryptoSha3RegPure?_complete {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+theorem evalCryptoSha3RegPure?_complete {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {opcode : BitVec 3} {rm rn rd : VReg}
     (h : evalCryptoSha3RegPure? pc opcode rm rn rd (MachineRegs.ofState s) = none) :
-    ∃ msg, prog.evalInst (.cryptoSha3Reg opcode rm rn rd) s =
+    ∃ msg, execInstPure (.cryptoSha3Reg opcode rm rn rd) s =
       { s with status := .Exception msg } := by
   dsimp only [evalCryptoSha3RegPure?] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   cases opcode using fin8_elim <;> cases h <;>
     exact applySimdResult_error_exists s rd rfl
 
-/-- Soundness of `evalCryptoSha512Reg2Pure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalCryptoSha512Reg2Pure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalCryptoSha512Reg2Pure?` with respect to `execInstPure`. -/
+theorem evalCryptoSha512Reg2Pure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalCryptoSha512Reg2Pure? pc rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    prog.evalInst (.cryptoSha512Reg2 rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.cryptoSha512Reg2 rn rd) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalCryptoSha512Reg2Pure?] at h
   simp only [MachineRegs.readVReg128_ofState] at h
   injection h with hp; injection hp with h1 h2; subst h1 h2
   exact simdWrite128_advancePC_sound hpc rd _
 
-/-- Soundness of `evalCryptoSha512Reg3Pure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalCryptoSha512Reg3Pure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalCryptoSha512Reg3Pure?` with respect to `execInstPure`. -/
+theorem evalCryptoSha512Reg3Pure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {opcode : BitVec 2} {rm rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalCryptoSha512Reg3Pure? pc opcode rm rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    prog.evalInst (.cryptoSha512Reg3 opcode rm rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.cryptoSha512Reg3 opcode rm rn rd) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalCryptoSha512Reg3Pure?] at h
   simp only [MachineRegs.readVReg128_ofState] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   cases opcode using fin4_elim <;>
     (injection h with hp; injection hp with h1 h2; subst h1 h2
      exact simdWrite128_advancePC_sound hpc rd _)
 
-/-- Soundness of `evalCryptoSha3FourRegPure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalCryptoSha3FourRegPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalCryptoSha3FourRegPure?` with respect to `execInstPure`. -/
+theorem evalCryptoSha3FourRegPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {isBcax : Bool} {rm ra rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalCryptoSha3FourRegPure? pc isBcax rm ra rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    prog.evalInst (.cryptoSha3FourReg isBcax rm ra rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.cryptoSha3FourReg isBcax rm ra rn rd) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalCryptoSha3FourRegPure?] at h
   simp only [MachineRegs.readVReg128_ofState] at h
   injection h with hp; injection hp with h1 h2; subst h1 h2
   exact simdWrite128_advancePC_sound hpc rd _
 
-/-- Soundness of `evalCryptoXarPure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalCryptoXarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalCryptoXarPure?` with respect to `execInstPure`. -/
+theorem evalCryptoXarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {rm : VReg} {imm6 : BitVec 6} {rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalCryptoXarPure? pc rm imm6 rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    prog.evalInst (.cryptoXar rm imm6 rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.cryptoXar rm imm6 rn rd) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalCryptoXarPure?] at h
   simp only [MachineRegs.readVReg128_ofState] at h
   injection h with hp; injection hp with h1 h2; subst h1 h2
   exact simdWrite128_advancePC_sound hpc rd _
 
-/-- Soundness of `evalSimdFabdScalarPure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalSimdFabdScalarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalSimdFabdScalarPure?` with respect to `execInstPure`. -/
+theorem evalSimdFabdScalarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {is64 : Bool} {rm rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdFabdScalarPure? pc is64 rm rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    prog.evalInst (.simdFabdScalar is64 rm rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdFabdScalar is64 rm rn rd) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalSimdFabdScalarPure?] at h
   simp only [MachineRegs.readVReg32_ofState, MachineRegs.readVReg64_ofState] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   cases is64
   · simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
     injection h with hp; injection hp with h1 h2; subst h1 h2
@@ -866,16 +866,16 @@ theorem evalSimdFabdScalarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog 
     injection h with hp; injection hp with h1 h2; subst h1 h2
     exact writeVReg64_orFpsr_advancePC_sound hpc rd _ _
 
-/-- Soundness of `evalSimdIntToFpScalarPure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalSimdIntToFpScalarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalSimdIntToFpScalarPure?` with respect to `execInstPure`. -/
+theorem evalSimdIntToFpScalarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {unsigned is64 : Bool} {rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdIntToFpScalarPure? pc unsigned is64 rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    prog.evalInst (.simdIntToFpScalar unsigned is64 rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdIntToFpScalar unsigned is64 rn rd) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalSimdIntToFpScalarPure?] at h
   simp only [MachineRegs.readVReg32_ofState, MachineRegs.readVReg64_ofState] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   cases is64
   · simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
     injection h with hp; injection hp with h1 h2; subst h1 h2
@@ -884,16 +884,16 @@ theorem evalSimdIntToFpScalarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pr
     injection h with hp; injection hp with h1 h2; subst h1 h2
     exact writeVReg64_orFpsr_advancePC_sound hpc rd _ _
 
-/-- Soundness of `evalSimdFpToIntScalarPure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalSimdFpToIntScalarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalSimdFpToIntScalarPure?` with respect to `execInstPure`. -/
+theorem evalSimdFpToIntScalarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {unsigned is64 : Bool} {rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdFpToIntScalarPure? pc unsigned is64 rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    prog.evalInst (.simdFpToIntScalar unsigned is64 rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdFpToIntScalar unsigned is64 rn rd) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalSimdFpToIntScalarPure?] at h
   simp only [MachineRegs.readVReg32_ofState, MachineRegs.readVReg64_ofState] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   cases is64
   · simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
     injection h with hp; injection hp with h1 h2; subst h1 h2
@@ -902,29 +902,29 @@ theorem evalSimdFpToIntScalarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pr
     injection h with hp; injection hp with h1 h2; subst h1 h2
     exact writeVReg64_orFpsr_advancePC_sound hpc rd _ _
 
-/-- Soundness of `evalSimdFmulElem2sPure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalSimdFmulElem2sPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalSimdFmulElem2sPure?` with respect to `execInstPure`. -/
+theorem evalSimdFmulElem2sPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {idx : BitVec 2} {rm rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdFmulElem2sPure? pc idx rm rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    prog.evalInst (.simdFmulElem2s idx rm rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdFmulElem2s idx rm rn rd) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalSimdFmulElem2sPure?] at h
   simp only [MachineRegs.readVReg64_ofState, MachineRegs.readVReg128_ofState] at h
   injection h with hp; injection hp with h1 h2; subst h1 h2
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   exact writeVReg64_orFpsr_advancePC_sound hpc rd _ _
 
-/-- Soundness of `evalSimdFaddpScalarPure?` with respect to `CpuProgram.evalInst`. -/
-theorem evalSimdFaddpScalarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog : CpuProgram OsExt VmExt} {pc : BitVec 64} {s : CpuState OsExt VmExt}
+/-- Soundness of `evalSimdFaddpScalarPure?` with respect to `execInstPure`. -/
+theorem evalSimdFaddpScalarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {pc : BitVec 64} {s : CpuState OsExt VmExt}
     {is64 : Bool} {rn rd : VReg}
     {nextPc : BitVec 64} {rb' : MachineRegs}
     (hpc : s.pc = pc)
     (h : evalSimdFaddpScalarPure? pc is64 rn rd (MachineRegs.ofState s) = some (nextPc, rb')) :
-    prog.evalInst (.simdFaddpScalar is64 rn rd) s = (rb'.applyToState s).setPC nextPc := by
+    execInstPure (.simdFaddpScalar is64 rn rd) s = (rb'.applyToState s).setPC nextPc := by
   dsimp only [evalSimdFaddpScalarPure?] at h
   simp only [MachineRegs.readVReg64_ofState, MachineRegs.readVReg128_ofState] at h
-  dsimp (config := { proj := false }) only [CpuProgram.evalInst, execInstWithSvc]
+  dsimp (config := { proj := false }) only [execInstPure]
   cases is64
   · simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
     injection h with hp; injection hp with h1 h2; subst h1 h2
@@ -933,4 +933,4 @@ theorem evalSimdFaddpScalarPure?_sound {OsExt VmExt : Type} [VmMeta VmExt] {prog
     injection h with hp; injection hp with h1 h2; subst h1 h2
     exact writeVReg64_orFpsr_advancePC_sound hpc rd _ _
 
-end Carbon
+end AtomSep

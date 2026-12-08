@@ -13,9 +13,162 @@
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Deserializer};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+
+/// Parsed ABI register list split into GPR indices (`x0..x30`) and FP/SIMD indices (`v0..v7`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ParsedRegList {
+    pub gprs: Vec<u8>,
+    pub vregs: Vec<u8>,
+}
+
+impl ParsedRegList {
+    pub fn is_empty(&self) -> bool {
+        self.gprs.is_empty() && self.vregs.is_empty()
+    }
+}
+
+/// Parse a comma-separated list of AAPCS64 ABI registers:
+/// - GPRs: `x0..x30`, `w0..w30` (case-insensitive)
+/// - FP/SIMD: `v0..v7`, `d0..d7`, `s0..s7`, `q0..q7` (case-insensitive; canonicalized to VReg `0..7`)
+pub fn parse_reg_list(s: &str) -> Result<ParsedRegList> {
+    let mut out = ParsedRegList::default();
+    for tok in s.split(',') {
+        let t = tok.trim();
+        if t.is_empty() {
+            continue;
+        }
+        if let Some(num_str) = t
+            .strip_prefix('x')
+            .or_else(|| t.strip_prefix('X'))
+            .or_else(|| t.strip_prefix('w'))
+            .or_else(|| t.strip_prefix('W'))
+        {
+            let idx: u8 = num_str
+                .parse()
+                .with_context(|| format!("invalid register number `{}`", t))?;
+            if idx >= 31 {
+                bail!("register index {} out of range (expected 0..30)", idx);
+            }
+            if !out.gprs.contains(&idx) {
+                out.gprs.push(idx);
+            }
+        } else if let Some(num_str) = t
+            .strip_prefix('v')
+            .or_else(|| t.strip_prefix('V'))
+            .or_else(|| t.strip_prefix('d'))
+            .or_else(|| t.strip_prefix('D'))
+            .or_else(|| t.strip_prefix('s'))
+            .or_else(|| t.strip_prefix('S'))
+            .or_else(|| t.strip_prefix('q'))
+            .or_else(|| t.strip_prefix('Q'))
+        {
+            let idx: u8 = num_str
+                .parse()
+                .with_context(|| format!("invalid FP/SIMD register number `{}`", t))?;
+            if idx >= 8 {
+                bail!(
+                    "FP/SIMD ABI register `{}` out of range (expected v0..v7 / d0..d7 / s0..s7 / q0..q7)",
+                    t
+                );
+            }
+            if !out.vregs.contains(&idx) {
+                out.vregs.push(idx);
+            }
+        } else {
+            bail!(
+                "invalid register `{}` (expected x0..x30/w0..w30 or v0..v7/d0..d7/s0..s7/q0..q7)",
+                t
+            );
+        }
+    }
+    Ok(out)
+}
+
+/// Table form of a single `call_sigs` entry: `{ args = ..., rets = ..., vargs = ..., vrets = ..., sret = ... }`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CallSigTable {
+    #[serde(default)]
+    pub args: usize,
+    #[serde(default)]
+    pub rets: usize,
+    #[serde(default)]
+    pub vargs: usize,
+    #[serde(default)]
+    pub vrets: usize,
+    #[serde(default)]
+    pub sret: Option<bool>,
+}
+
+/// Single value in a table-style `call_sigs = { "<sym>" = ... }` entry in `decompile.toml`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum CallSigEntry {
+    /// `[gpr_args, gpr_rets]`
+    Tuple2([usize; 2]),
+    /// `[gpr_args, gpr_rets, v_args, v_rets]`
+    Tuple4([usize; 4]),
+    /// `{ args = ..., rets = ..., vargs = ..., vrets = ..., sret = ... }`
+    Table(CallSigTable),
+}
+
+/// Declarative `call_sigs` field in `decompile.toml`, accepting either the legacy array of
+/// `"sym:args:rets[:vargs:vrets][:sret|:nosret]"` strings or a map `{ "<sym>" = [a, r] | [a, r, va, vr] | { ... } }`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum CallSigsConfig {
+    List(Vec<String>),
+    Map(BTreeMap<String, CallSigEntry>),
+}
+
+impl Default for CallSigsConfig {
+    fn default() -> Self {
+        CallSigsConfig::List(Vec::new())
+    }
+}
+
+impl CallSigsConfig {
+    /// Normalize into canonical `--call-sig` strings understood by `parse_call_sigs`.
+    pub fn into_cli_strings(self) -> Vec<String> {
+        match self {
+            CallSigsConfig::List(v) => v,
+            CallSigsConfig::Map(m) => m
+                .into_iter()
+                .map(|(sym, entry)| match entry {
+                    CallSigEntry::Tuple2([a, r]) => format!("{}:{}:{}", sym, a, r),
+                    CallSigEntry::Tuple4([a, r, va, vr]) => {
+                        if va == 0 && vr == 0 {
+                            format!("{}:{}:{}", sym, a, r)
+                        } else {
+                            format!("{}:{}:{}:{}:{}", sym, a, r, va, vr)
+                        }
+                    }
+                    CallSigEntry::Table(CallSigTable {
+                        args,
+                        rets,
+                        vargs,
+                        vrets,
+                        sret,
+                    }) => {
+                        let base = if vargs == 0 && vrets == 0 {
+                            format!("{}:{}:{}", sym, args, rets)
+                        } else {
+                            format!("{}:{}:{}:{}:{}", sym, args, rets, vargs, vrets)
+                        };
+                        match sret {
+                            Some(true) => format!("{}:sret", base),
+                            Some(false) => format!("{}:nosret", base),
+                            None => base,
+                        }
+                    }
+                })
+                .collect(),
+        }
+    }
+}
 
 /// Deserialize an optional register list accepting either a TOML array (`["x0", "x1"]`, `[]`)
 /// or a comma-separated string (`"x0,x1"`, `""`).
@@ -58,6 +211,17 @@ pub enum ConfigMode {
     Fn,
 }
 
+/// Configuration for CFG arm splitting (`split_arms`) in `decompile.toml`.
+///
+/// Accepts either a boolean (`true` = `<Stem>Arms` sibling directory next to `out`, `false` = off)
+/// or an explicit directory path resolved relative to `out_dir`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum SplitArmsConfig {
+    Bool(bool),
+    Dir(PathBuf),
+}
+
 /// Top-level `decompile.toml` schema.
 ///
 /// Relative paths (`atoms`, `out_dir`, `dwarf`, `layout_json`) are resolved against `base_dir`
@@ -96,7 +260,12 @@ pub struct DecompileConfig {
     /// Default maximum instructions per basic block (default: `64`).
     #[serde(default)]
     pub max_block_insns: Option<usize>,
-    /// Default `VDec.Extract` policy: omitted = auto, `true` = require, `false` = disable.
+    /// Default ProofLib V2 mode (default: `false`). When `true`, suppresses V1 `VDec.Extract.*`
+    /// emission unless explicitly opted in (`emit_pure`/`emit_monadic`/`emit_high = true`) and
+    /// switches `--emit-skeleton` / `--split-arms` to ProofLib V2 output.
+    #[serde(default)]
+    pub v2: Option<bool>,
+    /// Default `VDec.Extract` policy: omitted = auto (or disabled when `v2 = true`), `true` = require, `false` = disable.
     #[serde(default)]
     pub emit_pure: Option<bool>,
     #[serde(default)]
@@ -104,7 +273,15 @@ pub struct DecompileConfig {
     #[serde(default)]
     pub emit_high: Option<bool>,
     #[serde(default)]
+    pub typed_calls: Option<bool>,
+    #[serde(default)]
     pub emit_lenses: Option<bool>,
+    /// Emit proof skeletons by default (default: `false`).
+    #[serde(default)]
+    pub emit_skeleton: Option<bool>,
+    /// Default proof skeleton output path relative to `out_dir`.
+    #[serde(default)]
+    pub skeleton_out: Option<PathBuf>,
     /// Optional shared crate-level lenses output path relative to `out_dir` (e.g. `"CrateLenses.lean"`).
     /// When set, `--config` emits a single shared lenses module and imports it into every `[[fn]]` target.
     #[serde(default)]
@@ -118,6 +295,12 @@ pub struct DecompileConfig {
     pub struct_specs: Vec<String>,
     #[serde(default)]
     pub shards: Option<usize>,
+    /// Default CFG arm-splitting directory (relative to `out_dir`) or `true`/`false` toggle.
+    #[serde(default)]
+    pub split_arms: Option<SplitArmsConfig>,
+    /// Default maximum number of parallel arm modules emitted by `split_arms` (default: `8`).
+    #[serde(default)]
+    pub max_arms: Option<usize>,
     /// Extra symbol/atom names treated as noreturn cold terminators (merged with per-target `noreturn_syms`).
     #[serde(default)]
     pub noreturn_syms: Vec<String>,
@@ -207,7 +390,7 @@ pub struct FnTargetConfig {
     #[serde(default, deserialize_with = "deserialize_opt_reg_list")]
     pub ret: Option<Vec<String>>,
     #[serde(default)]
-    pub call_sigs: Vec<String>,
+    pub call_sigs: CallSigsConfig,
     #[serde(default)]
     pub indirect_sigs: Vec<String>,
     #[serde(default)]
@@ -224,7 +407,10 @@ pub struct FnTargetConfig {
     pub allocas: Vec<String>,
     #[serde(default)]
     pub max_block_insns: Option<usize>,
-    /// `VDec.Extract` policy: omitted = inherit/auto, `true` = require, `false` = disable.
+    /// Per-target ProofLib V2 override (inherits top-level `v2`).
+    #[serde(default)]
+    pub v2: Option<bool>,
+    /// `VDec.Extract` policy: omitted = inherit/auto (or disabled when `v2 = true`), `true` = require, `false` = disable.
     #[serde(default)]
     pub emit_pure: Option<bool>,
     #[serde(default)]
@@ -232,7 +418,15 @@ pub struct FnTargetConfig {
     #[serde(default)]
     pub emit_high: Option<bool>,
     #[serde(default)]
+    pub typed_calls: Option<bool>,
+    #[serde(default)]
     pub emit_lenses: Option<bool>,
+    /// Emit proof skeleton for this target (inherits top-level `emit_skeleton`).
+    #[serde(default)]
+    pub emit_skeleton: Option<bool>,
+    /// Optional proof skeleton output path relative to `out_dir` (implies `emit_skeleton = true`).
+    #[serde(default)]
+    pub skeleton_out: Option<PathBuf>,
     #[serde(default)]
     pub dwarf_fn: Option<String>,
     #[serde(default)]
@@ -245,6 +439,12 @@ pub struct FnTargetConfig {
     pub param_structs: Vec<String>,
     #[serde(default)]
     pub shards: Option<usize>,
+    /// Optional CFG arm-splitting output directory (relative to `out_dir`) or `true`/`false` toggle.
+    #[serde(default)]
+    pub split_arms: Option<SplitArmsConfig>,
+    /// Optional maximum number of parallel arm modules emitted by `split_arms` (default: `8`).
+    #[serde(default)]
+    pub max_arms: Option<usize>,
     /// Extra symbol/atom names treated as noreturn cold terminators for this target.
     #[serde(default)]
     pub noreturn_syms: Vec<String>,
@@ -285,16 +485,22 @@ pub struct ResolvedTarget {
     pub max_callee_stack: usize,
     pub allocas: String,
     pub max_block_insns: usize,
+    pub v2: bool,
     pub pure_policy: PurePolicy,
     pub emit_monadic: bool,
     pub emit_high: bool,
+    pub typed_calls: bool,
     pub emit_lenses: bool,
+    pub emit_skeleton: bool,
+    pub skeleton_out: Option<PathBuf>,
     pub dwarf_fn: Option<String>,
     pub names: Option<String>,
     pub layout_json: Option<PathBuf>,
     pub struct_specs: Vec<String>,
     pub param_structs: Vec<String>,
     pub shards: usize,
+    pub split_arms: Option<PathBuf>,
+    pub max_arms: usize,
     pub noreturn_syms: Vec<String>,
     pub entry_offset: usize,
     pub unreachable_blocks: Vec<usize>,
@@ -581,6 +787,28 @@ pub fn resolve_config(
                 t.atom
             );
         }
+        let max_arms = t
+            .max_arms
+            .or(cfg.max_arms)
+            .unwrap_or(crate::arm_split::DEFAULT_MAX_ARMS);
+        if max_arms == 0 {
+            bail!(
+                "target #{idx} (`{}`) has `max_arms = 0` (must be >= 1)",
+                t.atom
+            );
+        }
+        let split_arms = match t.split_arms.or_else(|| cfg.split_arms.clone()) {
+            None | Some(SplitArmsConfig::Bool(false)) => None,
+            Some(SplitArmsConfig::Bool(true)) => {
+                let stem = out
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(&t.atom);
+                let base = stem.strip_suffix("Decomp").unwrap_or(stem);
+                Some(out.with_file_name(format!("{}Arms", base)))
+            }
+            Some(SplitArmsConfig::Dir(rel)) => Some(resolve_rel(&out_dir, &rel)),
+        };
         let max_callee_stack = t.max_callee_stack.unwrap_or(0);
         if max_callee_stack % 16 != 0 {
             bail!(
@@ -590,11 +818,24 @@ pub fn resolve_config(
             );
         }
 
+        let v2 = t.v2.or(cfg.v2).unwrap_or(false);
         let pure_policy = match t.emit_pure.or(cfg.emit_pure) {
-            None => PurePolicy::Auto,
+            None => {
+                if v2 {
+                    PurePolicy::Disable
+                } else {
+                    PurePolicy::Auto
+                }
+            }
             Some(true) => PurePolicy::Require,
             Some(false) => PurePolicy::Disable,
         };
+        let skeleton_out = t
+            .skeleton_out
+            .or_else(|| cfg.skeleton_out.clone())
+            .map(|p| resolve_rel(&out_dir, &p));
+        let emit_skeleton =
+            t.emit_skeleton.or(cfg.emit_skeleton).unwrap_or(false) || skeleton_out.is_some();
         let dwarf_raw = t.dwarf.unwrap_or_else(|| cfg.dwarf.clone());
         let dwarf_paths: Vec<PathBuf> = dwarf_raw.iter().map(|p| resolve_rel(&base_dir, p)).collect();
         let layout_json = t
@@ -638,6 +879,11 @@ pub fn resolve_config(
             t.emit_lenses.or(cfg.emit_lenses).unwrap_or(false)
         };
 
+        let emit_monadic = t.emit_monadic.or(cfg.emit_monadic).unwrap_or(false);
+        let typed_calls = t.typed_calls.or(cfg.typed_calls).unwrap_or(false);
+        let emit_high =
+            t.emit_high.or(cfg.emit_high).unwrap_or(false) || (typed_calls && emit_monadic);
+
         targets.push(ResolvedTarget {
             mode: t.mode.or(cfg.mode).unwrap_or(ConfigMode::Fn),
             atoms,
@@ -648,7 +894,7 @@ pub fn resolve_config(
             fn_name: t.fn_name,
             args: t.args.map(|v| v.join(",")),
             ret: t.ret.map(|v| v.join(",")),
-            call_sigs: t.call_sigs,
+            call_sigs: t.call_sigs.into_cli_strings(),
             indirect_sigs: t.indirect_sigs,
             dwarf_paths,
             no_dwarf: t.no_dwarf.or(cfg.no_dwarf).unwrap_or(false),
@@ -657,16 +903,22 @@ pub fn resolve_config(
             max_callee_stack,
             allocas: t.allocas.join(","),
             max_block_insns: t.max_block_insns.or(cfg.max_block_insns).unwrap_or(64),
+            v2,
             pure_policy,
-            emit_monadic: t.emit_monadic.or(cfg.emit_monadic).unwrap_or(false),
-            emit_high: t.emit_high.or(cfg.emit_high).unwrap_or(false),
+            emit_monadic,
+            emit_high,
+            typed_calls,
             emit_lenses,
+            emit_skeleton,
+            skeleton_out,
             dwarf_fn: t.dwarf_fn,
             names: t.names.map(|v| v.join(",")),
             layout_json,
             struct_specs: merge_dedup(&cfg.struct_specs, &t.struct_specs),
             param_structs: t.param_structs,
             shards,
+            split_arms,
+            max_arms,
             noreturn_syms: merge_dedup(&cfg.noreturn_syms, &t.noreturn_syms),
             entry_offset: t.entry_offset.unwrap_or(0),
             unreachable_blocks: t.unreachable_blocks,
@@ -1281,5 +1533,111 @@ unreachable_blocks = [3, 5]
         let batch = resolve_config(cfg, Path::new("decompile.toml"), None).unwrap();
         assert_eq!(batch.targets[0].entry_offset, 20);
         assert_eq!(batch.targets[0].unreachable_blocks, vec![3, 5]);
+    }
+
+    #[test]
+    fn parse_split_arms_and_max_arms_toml_options() {
+        let toml_str = r#"
+base_dir = "../.."
+out_dir = "Generated"
+atoms = "Generated/WidgetAtoms.lean"
+split_arms = true
+max_arms = 6
+
+[[fn]]
+atom = "dispatch_auto"
+out = "DispatchAutoDecomp.lean"
+
+[[fn]]
+atom = "dispatch_custom"
+out = "DispatchCustomDecomp.lean"
+split_arms = "CustomArms"
+max_arms = 3
+
+[[fn]]
+atom = "dispatch_off"
+out = "DispatchOffDecomp.lean"
+split_arms = false
+"#;
+        let cfg: DecompileConfig = toml::from_str(toml_str).unwrap();
+        let batch = resolve_config(
+            cfg,
+            Path::new("CaseStudies/Widget/Proofs/Build/decompile.toml"),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            batch.targets[0].split_arms.as_deref(),
+            Some(Path::new("CaseStudies/Widget/Generated/DispatchAutoArms"))
+        );
+        assert_eq!(batch.targets[0].max_arms, 6);
+        assert_eq!(
+            batch.targets[1].split_arms.as_deref(),
+            Some(Path::new("CaseStudies/Widget/Generated/CustomArms"))
+        );
+        assert_eq!(batch.targets[1].max_arms, 3);
+        assert_eq!(batch.targets[2].split_arms, None);
+        assert_eq!(batch.targets[2].max_arms, 6);
+
+        let bad_toml = r#"
+atoms = "Generated/WidgetAtoms.lean"
+[[fn]]
+atom = "bad"
+max_arms = 0
+"#;
+        let err = resolve_config(
+            toml::from_str(bad_toml).unwrap(),
+            Path::new("decompile.toml"),
+            None,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("max_arms = 0"));
+    }
+
+    #[test]
+    fn parse_typed_calls_default_and_per_fn_override() {
+        let toml_str = r#"
+atoms = "Generated/WidgetAtoms.lean"
+emit_high = true
+typed_calls = true
+
+[[fn]]
+atom = "inherit_on"
+
+[[fn]]
+atom = "override_off"
+typed_calls = false
+"#;
+        let cfg: DecompileConfig = toml::from_str(toml_str).unwrap();
+        let batch = resolve_config(cfg, Path::new("decompile.toml"), None).unwrap();
+        assert!(batch.targets[0].typed_calls);
+        assert!(!batch.targets[1].typed_calls);
+    }
+
+    #[test]
+    fn typed_calls_with_emit_monadic_implies_emit_high() {
+        let toml_str = r#"
+atoms = "Generated/WidgetAtoms.lean"
+emit_monadic = true
+typed_calls = true
+
+[[fn]]
+atom = "monadic_typed"
+
+[[fn]]
+atom = "monadic_untyped"
+typed_calls = false
+"#;
+        let cfg: DecompileConfig = toml::from_str(toml_str).unwrap();
+        let batch = resolve_config(cfg, Path::new("decompile.toml"), None).unwrap();
+        assert!(batch.targets[0].emit_monadic);
+        assert!(batch.targets[0].typed_calls);
+        assert!(
+            batch.targets[0].emit_high,
+            "typed_calls = true with emit_monadic = true must imply emit_high = true"
+        );
+        assert!(batch.targets[1].emit_monadic);
+        assert!(!batch.targets[1].typed_calls);
+        assert!(!batch.targets[1].emit_high);
     }
 }

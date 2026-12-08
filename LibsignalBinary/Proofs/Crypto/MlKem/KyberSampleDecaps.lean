@@ -45,11 +45,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleDecaps
 
 open Arm64 (leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac MachineRegs Reaches
   regsOwn ptsTo ptsTo_append ptsToUninit
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoGames.MLKEM (
   Shake128MatrixTerminates Kyber1024DecapsTerminates
   bytesToPoly16 sampleNtt sampleMatrixWith zeroPoly
@@ -138,9 +138,9 @@ theorem dec_row_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
          ptsTo (sp + BitVec.ofNat 64 (0x3ae0 + 0x800 * i)) .full (List.replicate 512 0#8) ∗
          ptsTo (sp + BitVec.ofNat 64 (0x3ce0 + 0x800 * i)) .full (List.replicate 512 0#8) ∗
          ptsTo (sp + BitVec.ofNat 64 (0x3ee0 + 0x800 * i)) .full (List.replicate 512 0#8) ∗ R))) post := by
-  rw [← Carbon.sepConj_assoc (ptsToUninit (sp + 0x6f50#64) 672) (ptsToUninit (sp + 0x7770#64) 2016),
-      Carbon.sepConj_comm (ptsToUninit (sp + 0x6f50#64) 672) (ptsToUninit (sp + 0x7770#64) 2016),
-      Carbon.sepConj_assoc]
+  rw [← AtomSep.sepConj_assoc (ptsToUninit (sp + 0x6f50#64) 672) (ptsToUninit (sp + 0x7770#64) 2016),
+      AtomSep.sepConj_comm (ptsToUninit (sp + 0x6f50#64) 672) (ptsToUninit (sp + 0x7770#64) 2016),
+      AtomSep.sepConj_assoc]
   refine dec_absorb6_ok hpl hctx hsp16 hspBnd hrho hi hregs fun rbA hmA hvA => ?_
   refine dec_init3_ok hctx hsp16 hspBnd rfl rfl rfl rfl hmA hvA
     (fun rbD hdr8 h0 h1 h2 h3 hhdr8 hpsD hinvD => ?_)
@@ -165,14 +165,14 @@ theorem dec_row_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
            ptsTo (sp + BitVec.ofNat 64 (0x3ce0 + 0x800 * i)) .full (List.replicate 512 0#8) ∗
            ptsTo (sp + BitVec.ofNat 64 (0x3ee0 + 0x800 * i)) .full (List.replicate 512 0#8) ∗
            (decRowScratchUninit sp ∗ R)))) := by sep_perm
-    refine Carbon.Reaches.mono_pre hpreD
+    refine AtomSep.Reaches.mono_pre hpreD
       (dec_row_copy_ok hpl hctx hsp16 hspBnd hrho hhdr8 hi hinvD hpsD
         fun rbOut p0 p1 p2 p3 hspO hx1O hx19O hx20O hx22O hx24O hx27O hx29O hp0 hp1 hp2 hp3 => ?_)
-    refine Carbon.Reaches.mono_pre ?_
+    refine AtomSep.Reaches.mono_pre ?_
       (hcont rbOut p0 p1 p2 p3 hspO hx1O hx19O hx20O hx22O hx24O hx27O hx29O hp0 hp1 hp2 hp3)
     sep_perm
   · -- Extra-block `while` loop (`+0x632c -> +0x70f0`):
-    refine Carbon.Reaches.mono_pre (swap_loop_pre _ _ _ _ _ _ _ _ _ _)
+    refine AtomSep.Reaches.mono_pre (swap_loop_pre _ _ _ _ _ _ _ _ _ _)
       (dec_extra_loop_ok hctx hsp16 hspBnd hmat hrho hi rfl rfl rfl rfl hpsM hvM hltM hinvM
         fun rbE extra h0' h1' h2' h3' hpsE hinvE => ?_)
     have hpreE :
@@ -194,10 +194,10 @@ theorem dec_row_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
            ptsTo (sp + BitVec.ofNat 64 (0x3ce0 + 0x800 * i)) .full (List.replicate 512 0#8) ∗
            ptsTo (sp + BitVec.ofNat 64 (0x3ee0 + 0x800 * i)) .full (List.replicate 512 0#8) ∗
            (decRowScratchUninit sp ∗ R)))) := by sep_perm
-    refine Carbon.Reaches.mono_pre hpreE
+    refine AtomSep.Reaches.mono_pre hpreE
       (dec_row_copy_ok hpl hctx hsp16 hspBnd hrho hhdr8 hi hinvE hpsE
         fun rbOut p0 p1 p2 p3 hspO hx1O hx19O hx20O hx22O hx24O hx27O hx29O hp0 hp1 hp2 hp3 => ?_)
-    refine Carbon.Reaches.mono_pre ?_
+    refine AtomSep.Reaches.mono_pre ?_
       (hcont rbOut p0 p1 p2 p3 hspO hx1O hx19O hx20O hx22O hx24O hx27O hx29O hp0 hp1 hp2 hp3)
     sep_perm
 
@@ -213,11 +213,11 @@ private theorem replicate_row_split (sp : BitVec 64) (off : Nat) :
       List.replicate m 0#8 ++ List.replicate n 0#8 := fun m n => List.replicate_add m n 0#8
   rw [show (0x800 : Nat) = 512 + (512 + (512 + 512)) from rfl,
       hr 512 _, ptsTo_append (by simp only [List.length_replicate]; decide),
-      List.length_replicate, Carbon.atomAddr_add_off_add sp off 512,
+      List.length_replicate, AtomSep.atomAddr_add_off_add sp off 512,
       hr 512 _, ptsTo_append (by simp only [List.length_replicate]; decide),
-      List.length_replicate, Carbon.atomAddr_add_off_add sp (off + 512) 512,
+      List.length_replicate, AtomSep.atomAddr_add_off_add sp (off + 512) 512,
       hr 512 512, ptsTo_append (by simp only [List.length_replicate]; decide),
-      List.length_replicate, Carbon.atomAddr_add_off_add sp (off + 512 + 512) 512,
+      List.length_replicate, AtomSep.atomAddr_add_off_add sp (off + 512 + 512) 512,
       show off + 512 = off + 0x200 from rfl,
       show off + 0x200 + 512 = off + 0x400 by omega,
       show off + 0x400 + 512 = off + 0x600 by omega]
@@ -244,14 +244,14 @@ private theorem replicate_8192_split16 (sp : BitVec 64) :
       List.replicate m 0#8 ++ List.replicate n 0#8 := fun m n => List.replicate_add m n 0#8
   rw [show (0x2000 : Nat) = 0x800 + (0x800 + (0x800 + 0x800)) from rfl,
       hr 0x800 _, ptsTo_append (by simp only [List.length_replicate]; decide),
-      List.length_replicate, Carbon.atomAddr_add_off_add sp 0x38e0 0x800,
+      List.length_replicate, AtomSep.atomAddr_add_off_add sp 0x38e0 0x800,
       hr 0x800 _, ptsTo_append (by simp only [List.length_replicate]; decide),
-      List.length_replicate, Carbon.atomAddr_add_off_add sp 0x40e0 0x800,
+      List.length_replicate, AtomSep.atomAddr_add_off_add sp 0x40e0 0x800,
       hr 0x800 0x800, ptsTo_append (by simp only [List.length_replicate]; decide),
-      List.length_replicate, Carbon.atomAddr_add_off_add sp 0x48e0 0x800,
+      List.length_replicate, AtomSep.atomAddr_add_off_add sp 0x48e0 0x800,
       replicate_row_split sp 0x38e0, replicate_row_split sp 0x40e0,
       replicate_row_split sp 0x48e0, replicate_row_split sp 0x50e0]
-  simp only [Carbon.sepConj_assoc]
+  simp only [AtomSep.sepConj_assoc]
 
 private theorem swap_row_pre (ctx reg c s u10c0 u6750 u6f50 u7770 p0 p1 p2 p3 tail : SepProp) :
     (ctx ∗ (reg ∗ (u10c0 ∗ (u6750 ∗ (u6f50 ∗ (u7770 ∗ (p0 ∗ (p1 ∗ (p2 ∗ (p3 ∗ (c ∗ (s ∗ tail)))))))))))) ⊢
@@ -313,10 +313,10 @@ theorem step_decaps_samplentt_core {onExit : ProcessOutcome → Prop} {pl : Link
   flat_sp
   pull_sp sp [0x10c0, 0x6750, 0x6f50, 0x7770, 0x38e0, 0x3ae0, 0x3ce0, 0x3ee0]
   have hsk_swap : ∀ (a b c d : SepProp), (a ∗ (b ∗ (c ∗ d))) = (b ∗ (c ∗ (a ∗ d))) := by
-    intro a b c d; apply Carbon.Entails.antisymm <;> sep_perm
+    intro a b c d; apply AtomSep.Entails.antisymm <;> sep_perm
   rw [hsk_swap (ptsTo (skPtr + 0xc00#64) dqSk rho) (decRowConsts sp .full rho) (decRowScratchUninit sp)]
   -- Row 0 (`i = 0`):
-  refine Carbon.Reaches.mono_pre (swap_row_pre _ _ _ _ _ _ _ _ _ _ _ _ _)
+  refine AtomSep.Reaches.mono_pre (swap_row_pre _ _ _ _ _ _ _ _ _ _ _ _ _)
     (dec_row_ok (i := 0) hpl hctx hsp16 hspBnd hmat hrho (by decide) hr0
       fun rb0' a00 a01 a02 a03 hs0 hx1_0 h19_0 h20_0 h22_0 h24_0 h27_0 h29_0
           ha00 ha01 ha02 ha03 => ?_)
@@ -325,7 +325,7 @@ theorem step_decaps_samplentt_core {onExit : ProcessOutcome → Prop} {pl : Link
   flat_sp
   pull_sp sp [0x10c0, 0x6750, 0x6f50, 0x7770, 0x40e0, 0x42e0, 0x44e0, 0x46e0]
   -- Row 1 (`i = 1`):
-  refine Carbon.Reaches.mono_pre (swap_row_pre _ _ _ _ _ _ _ _ _ _ _ _ _)
+  refine AtomSep.Reaches.mono_pre (swap_row_pre _ _ _ _ _ _ _ _ _ _ _ _ _)
     (dec_row_ok (i := 1) hpl hctx hsp16 hspBnd hmat hrho (by decide) hr1
       fun rb1' a10 a11 a12 a13 hs1 hx1_1 h19_1 h20_1 h22_1 h24_1 h27_1 h29_1
           ha10 ha11 ha12 ha13 => ?_)
@@ -334,7 +334,7 @@ theorem step_decaps_samplentt_core {onExit : ProcessOutcome → Prop} {pl : Link
   flat_sp
   pull_sp sp [0x10c0, 0x6750, 0x6f50, 0x7770, 0x48e0, 0x4ae0, 0x4ce0, 0x4ee0]
   -- Row 2 (`i = 2`):
-  refine Carbon.Reaches.mono_pre (swap_row_pre _ _ _ _ _ _ _ _ _ _ _ _ _)
+  refine AtomSep.Reaches.mono_pre (swap_row_pre _ _ _ _ _ _ _ _ _ _ _ _ _)
     (dec_row_ok (i := 2) hpl hctx hsp16 hspBnd hmat hrho (by decide) hr2
       fun rb2' a20 a21 a22 a23 hs2 hx1_2 h19_2 h20_2 h22_2 h24_2 h27_2 h29_2
           ha20 ha21 ha22 ha23 => ?_)
@@ -343,13 +343,13 @@ theorem step_decaps_samplentt_core {onExit : ProcessOutcome → Prop} {pl : Link
   flat_sp
   pull_sp sp [0x10c0, 0x6750, 0x6f50, 0x7770, 0x50e0, 0x52e0, 0x54e0, 0x56e0]
   -- Row 3 (`i = 3`):
-  refine Carbon.Reaches.mono_pre (swap_row_pre _ _ _ _ _ _ _ _ _ _ _ _ _)
+  refine AtomSep.Reaches.mono_pre (swap_row_pre _ _ _ _ _ _ _ _ _ _ _ _ _)
     (dec_row_ok (i := 3) hpl hctx hsp16 hspBnd hmat hrho (by decide) hr3
       fun rb3' a30 a31 a32 a33 hs3 hx1_3 _ _ _ h24_3 _ h29_3
           ha30 ha31 ha32 ha33 => ?_)
   refine dec_row_hdr_eq4 hctx hsp16 hs3 hx1_3 h24_3 h29_3
     fun rbOut hspOut hx24Out hx26Out hx29Out => ?_
-  refine Carbon.Reaches.mono_pre ?_
+  refine AtomSep.Reaches.mono_pre ?_
     (bupd_decLow_to_uninit (rho := rho)
       (hcont rbOut a00 a01 a02 a03 a10 a11 a12 a13 a20 a21 a22 a23 a30 a31 a32 a33
         hspOut hx24Out hx26Out hx29Out
@@ -433,7 +433,7 @@ theorem step_decaps_samplentt {onExit : ProcessOutcome → Prop}
     rw [ptsTo_append (by rw [ht3072, List.length_append, hrho_len, hd3104]; decide),
         ht3072, show BitVec.ofNat 64 3072 = 0xc00#64 from rfl,
         ptsTo_append (by rw [hrho_len, hd3104]; decide),
-        hrho_len, Carbon.atomAddr_add_off_add skPtr 0xc00 32]
+        hrho_len, AtomSep.atomAddr_add_off_add skPtr 0xc00 32]
   have ha80_split : ptsToUninit (spF + 0xa80#64) 0x2e60 =
       (ptsToUninit (spF + 0xa80#64) 0x640 ∗
        ptsToUninit (spF + 0x10c0#64) 2176 ∗
@@ -456,7 +456,7 @@ theorem step_decaps_samplentt {onExit : ProcessOutcome → Prop}
   change Reaches onExit _ (Kyber1024LoadedCtx pl ∗ (regsOwn rb ∗ (decLowInitPre spF skPtr ∗ _))) post
   pull_sp spF [0x6750, 0x10c0, 0x6f50, 0x7770, 0x38e0]
   pull_sp skPtr [0xc00]
-  refine Carbon.Reaches.mono_pre (swap_core_pre _ _ _ _ _ _ _ _ _ _)
+  refine AtomSep.Reaches.mono_pre (swap_core_pre _ _ _ _ _ _ _ _ _ _)
     (step_decaps_samplentt_core
       (KyberSampleDecapsPlacement.of_kyber1024 hpl) (DecapsSampleCtx.of_loadedCtx pl)
       hspF_al (by omega) hmat hrho_len hsp hx20 hx22 hx26 hx29
@@ -472,7 +472,7 @@ theorem step_decaps_samplentt {onExit : ProcessOutcome → Prop}
     0x48e0, 0x4ae0, 0x4ce0, 0x4ee0, 0x50e0, 0x52e0, 0x54e0, 0x56e0,
     0x6100]
   pull_sp skPtr [0]
-  refine Carbon.Reaches.mono_pre ?_
+  refine AtomSep.Reaches.mono_pre ?_
     (hcont rbOut a00 a01 a02 a03 a10 a11 a12 a13 a20 a21 a22 a23 a30 a31 a32 a33
       hspOut hx29Out hx24Out hx26Out
       ha00 ha01 ha02 ha03 ha10 ha11 ha12 ha13 ha20 ha21 ha22 ha23 ha30 ha31 ha32 ha33)

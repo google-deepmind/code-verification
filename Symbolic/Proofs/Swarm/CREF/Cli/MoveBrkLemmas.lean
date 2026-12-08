@@ -70,8 +70,7 @@ theorem nonSessionPQAt_le {tr₁ tr₂ : ExecTrace} (hle : tr₁ ≤ tr₂) {i :
 
 /-- Appending a break event (`isBreakPQEv ev = true`) adds no `TRState`, non-break `PQXDHEvent`,
 `TREvent`, or `ComposedEvent` on `newIndices`. -/
-theorem break_append_noSessionAt (tr : ExecTrace) (ev : PQXDHEvent)
-    (hb : isBreakPQEv ev = true) :
+theorem break_append_noSessionAt (tr : ExecTrace) (ev : PQXDHEvent) (hb : isBreakPQEv ev = true) :
     ∀ i ∈ newIndices tr (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent)),
       ((tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent)).at? i :
           Option (ExecEntryT (LocalState TRState))) = none ∧
@@ -90,8 +89,7 @@ theorem break_append_noSessionAt (tr : ExecTrace) (ev : PQXDHEvent)
     obtain ⟨k, hk, rfl⟩ := hi
     omega
   subst hi'
-  have hat_len :
-      (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent)).at tr.length hlt =
+  have hat_len : (tr.append (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent)).at tr.length hlt =
         TraceEntryHas.inj (⟨ev⟩ : DY.ProtocolEvent.ExecEntryT PQXDHEvent) := by
     simp only [DY.Trace.append_eq_1, DY.Trace.at_eq_2, ↓reduceDIte]
   refine ⟨?_, ?_, ?_, ?_⟩
@@ -119,8 +117,7 @@ theorem bobDoneBaseKeys_eq_of_nonSessionPQExt {tr tr' : ExecTrace} (hle : tr ≤
     (hnew : ∀ i, tr.length ≤ i → i < tr'.length → NonSessionPQAt tr' i) :
     bobDoneBaseKeys tr' = bobDoneBaseKeys tr := by
   have hlen : tr.length ≤ tr'.length := Trace.length_le tr tr' hle
-  have hpre : ∀ i ∈ List.range tr.length,
-      tr'.getEventAt PQXDHEvent i = tr.getEventAt PQXDHEvent i := by
+  have hpre : ∀ i ∈ List.range tr.length, tr'.getEventAt PQXDHEvent i = tr.getEventAt PQXDHEvent i := by
     intro i hi
     have hlt : i < tr.length := List.mem_range.mp hi
     have hlt' : i < tr'.length := Nat.lt_of_lt_of_le hlt hlen
@@ -145,8 +142,7 @@ theorem bobDoneBaseKeys_eq_of_nonSessionPQExt {tr tr' : ExecTrace} (hle : tr ≤
 /-- Extending `tr ≤ tr'` with `NonSessionPQAt` at all new indices yields `eventIdx p tr tr' = none`
 whenever `p` rejects `BrokenDH` and `BrokenKEM`. -/
 theorem eventIdx_eq_none_of_nonSessionPQExt {tr tr' : ExecTrace}
-    {p : PQXDHEvent → Bool} (hle : tr ≤ tr')
-    (hnew : ∀ i, tr.length ≤ i → i < tr'.length → NonSessionPQAt tr' i)
+    {p : PQXDHEvent → Bool} (hle : tr ≤ tr') (hnew : ∀ i, tr.length ≤ i → i < tr'.length → NonSessionPQAt tr' i)
     (hp : p .BrokenDH = false ∧ p .BrokenKEM = false := by exact ⟨rfl, rfl⟩) :
     eventIdx p tr tr' = none := by
   have hlen : tr.length ≤ tr'.length := Trace.length_le tr tr' hle

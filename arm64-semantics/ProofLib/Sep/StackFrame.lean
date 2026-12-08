@@ -28,7 +28,7 @@ lemmas, and the declarative multi-slot `stack_frame split` / `stack_frame join` 
 
 public section
 
-namespace Carbon
+namespace AtomSep
 
 /-! ## `CalleeSavedBytes` & `CalleeSavedAt` Prologue/Epilogue Combinators -/
 
@@ -91,7 +91,7 @@ theorem CalleeSavedBytes_length (vals : List (BitVec 64)) :
   induction vals with
   | nil => rfl
   | cons v vs ih =>
-    rw [CalleeSavedBytes_cons, List.length_append, Carbon.Pure.leBytes64_length, ih,
+    rw [CalleeSavedBytes_cons, List.length_append, AtomSep.Pure.leBytes64_length, ih,
         List.length_cons, Nat.mul_add, Nat.mul_one, Nat.add_comm]
 
 /-- Empty callee-saved register save area `CalleeSavedAt base []` equals `emp`. -/
@@ -112,9 +112,9 @@ theorem CalleeSavedAt_pair {base : BitVec 64} {v0 v1 : BitVec 64} :
   unfold CalleeSavedAt ptsToU64
   rw [CalleeSavedBytes_pair]
   have h16 : (Arm64.leBytes64 v0).length + (Arm64.leBytes64 v1).length ≤ 2 ^ 64 := by
-    rw [Carbon.Pure.leBytes64_length, Carbon.Pure.leBytes64_length]
+    rw [AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes64_length]
     decide
-  rw [ptsTo_append h16, Carbon.Pure.leBytes64_length]
+  rw [ptsTo_append h16, AtomSep.Pure.leBytes64_length]
 
 /-- Split the leading 64-bit register slot off `CalleeSavedAt base (v :: vs)` as `ptsToU64 base .full v`. -/
 theorem CalleeSavedAt_cons {base : BitVec 64} {v : BitVec 64} {vs : List (BitVec 64)}
@@ -124,9 +124,9 @@ theorem CalleeSavedAt_cons {base : BitVec 64} {v : BitVec 64} {vs : List (BitVec
   unfold CalleeSavedAt ptsToU64
   rw [CalleeSavedBytes_cons]
   have hlen : (Arm64.leBytes64 v).length + (CalleeSavedBytes vs).length ≤ 2 ^ 64 := by
-    rw [Carbon.Pure.leBytes64_length, CalleeSavedBytes_length]
+    rw [AtomSep.Pure.leBytes64_length, CalleeSavedBytes_length]
     omega
-  rw [ptsTo_append hlen, Carbon.Pure.leBytes64_length]
+  rw [ptsTo_append hlen, AtomSep.Pure.leBytes64_length]
 
 /-- Split `CalleeSavedAt base (xs ++ ys)` into adjacent `CalleeSavedAt` regions for `xs` and `ys`. -/
 theorem CalleeSavedAt_append {base : BitVec 64} {xs ys : List (BitVec 64)}
@@ -259,7 +259,71 @@ theorem stackFrame_next_addr (root : BitVec 64) (k sz sum : Nat) (h : k + sz = s
   subst h
   rw [BitVec.add_assoc, ← BitVec.ofNat_add]
 
-end Carbon
+/-- Chain a single `stack_frame split` entailment step with a multi-slot remainder entailment. -/
+theorem stackFrame_split_chain {R S R' T : SepProp}
+    (h1 : R ⊢ S ∗ R') (h2 : R' ⊢ T) :
+    R ⊢ S ∗ T :=
+  Entails.trans h1 (sepConj_mono_right S h2)
+
+/-- Chain a single `stack_frame split` equality step with a multi-slot remainder equality. -/
+theorem stackFrame_split_chain_eq {R S R' T : SepProp}
+    (h1 : R = S ∗ R') (h2 : R' = T) :
+    R = S ∗ T := by
+  rw [h1, h2]
+
+/-- Split a stack slot when the remainder capacity is zero (entailment form). -/
+theorem stackFrame_split_step_zero {base : BitVec 64} {sz cap : Nat}
+    (hle : sz ≤ cap) (hrem : cap - sz = 0) :
+    ptsToUninit base cap ⊢ ptsToUninit base sz := by
+  have heq : sz = cap := by omega
+  rw [heq]; exact Entails.rfl
+
+/-- Split a stack slot when the remainder capacity is zero (equality form). -/
+theorem stackFrame_split_step_zero_eq {base : BitVec 64} {sz cap : Nat}
+    (hle : sz ≤ cap) (hrem : cap - sz = 0) :
+    ptsToUninit base cap = ptsToUninit base sz := by
+  have heq : sz = cap := by omega
+  rw [heq]
+
+/-- Rewrite the base address of a `ptsToUninit` slot along an address equality. -/
+theorem stackFrame_uninit_addr_eq {a b : BitVec 64} {n : Nat} (h : a = b) :
+    ptsToUninit a n = ptsToUninit b n := by
+  rw [h]
+
+/-- Extend an accumulated `stack_frame join` equality by one adjacent uninitialized slot. -/
+theorem stackFrame_join_eq_step {L M S R : SepProp}
+    (hAcc : L = M) (hPair : (M ∗ S) = R) :
+    (L ∗ S) = R := by
+  rw [hAcc, hPair]
+
+/-- Lift a `SepProp` equality into a basic update (`|==>`) entailment. -/
+theorem stackFrame_bupd_of_eq {A B : SepProp} (h : A = B) :
+    A ⊢ |==> B := by
+  rw [h]; exact bupd_intro B
+
+/-- Rewrite the target of a basic update (`|==>`) entailment along an equality. -/
+theorem stackFrame_bupd_rhs_eq {A B C : SepProp}
+    (h : A ⊢ |==> B) (heq : B = C) :
+    A ⊢ |==> C := by
+  rw [← heq]; exact h
+
+/-- Extend an accumulated `stack_frame join` basic update by one adjacent uninitialized slot. -/
+theorem stackFrame_join_bupd_uninit {L M U R : SepProp}
+    (hAcc : L ⊢ |==> M) (hPair : (M ∗ U) = R) :
+    (L ∗ U) ⊢ |==> R := by
+  refine Entails.trans (sepConj_mono_left U hAcc) ?_
+  refine Entails.trans (bupd_frame_r M U) ?_
+  rw [hPair]; exact Entails.rfl
+
+/-- Extend an accumulated `stack_frame join` basic update by one adjacent initialized slot. -/
+theorem stackFrame_join_bupd_init {L M S U R : SepProp}
+    (hAcc : L ⊢ |==> M) (hConv : S ⊢ |==> U) (hPair : (M ∗ U) = R) :
+    (L ∗ S) ⊢ |==> R := by
+  refine Entails.trans (sepConj_mono hAcc hConv) ?_
+  refine Entails.trans (bupd_sepConj M U) ?_
+  rw [hPair]; exact Entails.rfl
+
+end AtomSep
 
 end
 
@@ -267,7 +331,7 @@ end
 
 @[expose] public meta section
 
-namespace Carbon.StackFrameImpl
+namespace AtomSep.StackFrameImpl
 
 open Arm64 Lean Meta Elab Tactic
 
@@ -340,15 +404,15 @@ partial def proveStackBytesLen? (bs : Expr) (fuel : Nat := 32) :
       let hLit := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit outLen)
       return some (outLen, ← mkEqTrans hCons (← mkEqTrans hCong hLit))
   if c.isAppOfArity ``Arm64.leBytes16 1 then
-    return some (2, mkApp (mkConst ``Carbon.Pure.leBytes16_length) (c.getArg! 0))
+    return some (2, mkApp (mkConst ``AtomSep.Pure.leBytes16_length) (c.getArg! 0))
   if c.isAppOfArity ``Arm64.leBytes32 1 then
-    return some (4, mkApp (mkConst ``Carbon.Pure.leBytes32_length) (c.getArg! 0))
+    return some (4, mkApp (mkConst ``AtomSep.Pure.leBytes32_length) (c.getArg! 0))
   if c.isAppOfArity ``Arm64.Obj.bytesOfWordLE 1 then
-    return some (4, mkApp (mkConst ``Carbon.Pure.bytesOfWordLE_length) (c.getArg! 0))
+    return some (4, mkApp (mkConst ``AtomSep.Pure.bytesOfWordLE_length) (c.getArg! 0))
   if c.isAppOfArity ``Arm64.leBytes64 1 then
-    return some (8, mkApp (mkConst ``Carbon.Pure.leBytes64_length) (c.getArg! 0))
+    return some (8, mkApp (mkConst ``AtomSep.Pure.leBytes64_length) (c.getArg! 0))
   if c.isAppOfArity ``Arm64.leBytes128 1 then
-    return some (16, mkApp (mkConst ``Carbon.Pure.leBytes128_length) (c.getArg! 0))
+    return some (16, mkApp (mkConst ``AtomSep.Pure.leBytes128_length) (c.getArg! 0))
   if c.isAppOfArity ``CalleeSavedBytes 1 then
     let vals := (← instantiateMVars (c.getArg! 0)).cleanupAnnotations
     let k? ← match countConcreteListSpine? vals with
@@ -437,7 +501,8 @@ def matchConstOffsetFromBase? (base candAddr : Expr) : MetaM (Option (Nat × Exp
     if let some (spCand, remN) ← asBv64SubConst? candAddr then
       if remN ≤ frameN && (← SepTacImpl.matchSubexprControlled spBase spCand) then
         let offN := frameN - remN
-        let hLe ← mkDecideProof (← mkAppM ``LE.le #[mkNatLit offN, mkNatLit frameN])
+        let hLe := mkApp3 (mkConst ``Nat.le_of_ble_eq_true) (mkNatLit offN) (mkNatLit frameN)
+          (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true))
         let hRem := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit remN)
         let hSub := mkApp6 (mkConst ``stackFrame_addr_sub_add_cancel)
           spBase (mkNatLit frameN) (mkNatLit offN) (mkNatLit remN) hLe hRem
@@ -449,37 +514,92 @@ def matchConstOffsetFromBase? (base candAddr : Expr) : MetaM (Option (Nat × Exp
           return some (offN, hSym)
   return none
 
+/-- O(1) kernel proof of `a ≤ b` when `a` and `b` are syntactic `Nat` literals with `a ≤ b`. -/
+def mkNatLeLitProof (a b : Expr) : Expr :=
+  mkApp3 (mkConst ``Nat.le_of_ble_eq_true) a b
+    (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Bool) (mkConst ``Bool.true))
+
+/-- Prove `a ≤ b` on `Nat`: O(1) via `Nat.le_of_ble_eq_true (Eq.refl true)` for concrete literals,
+    falling back to `tryCloseSideObligation` only for symbolic or non-literal expressions. -/
+def proveNatLeFast (a b : Expr) (tag : Name) : MetaM (Expr × Option MVarId) := do
+  if let (some aN, some bN) := (SepTacImpl.asNatLitVal? a, SepTacImpl.asNatLitVal? b) then
+    if aN ≤ bN then
+      return (mkNatLeLitProof a b, none)
+  let leTy ← mkAppM ``LE.le #[a, b]
+  let mLe ← mkFreshExprSyntheticOpaqueMVar leTy tag
+  let sg? ← SepTacImpl.tryCloseSideObligation mLe.mvarId!
+  return (← instantiateMVars mLe, sg?)
+
+/-- Prove `a = b` on `Nat`: O(1) via `Eq.refl` for identical expressions or equal syntactic literals,
+    falling back to `tryCloseSideObligation` otherwise. -/
+def proveNatEqFast? (a b : Expr) : MetaM (Option Expr) := do
+  if a == b then
+    return some (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) a)
+  if let (some aN, some bN) := (SepTacImpl.asNatLitVal? a, SepTacImpl.asNatLitVal? b) then
+    if aN == bN then
+      return some (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit aN))
+  let eqTy ← mkEq a b
+  let mEq ← mkFreshExprSyntheticOpaqueMVar eqTy
+  if (← SepTacImpl.tryCloseSideObligation mEq.mvarId!).isNone then
+    return some (← instantiateMVars mEq)
+  return none
+
+/-- Prove `a + b = sumLit` on `Nat` where `sumLit = mkNatLit (aN + bN)`: O(1) via `Eq.refl` for
+    syntactic literals, falling back to `tryCloseSideObligation` for closed non-literal expressions. -/
+def proveNatAddEqFast? (a b sumLit : Expr) : MetaM (Option Expr) := do
+  if (SepTacImpl.asNatLitVal? a).isSome && (SepTacImpl.asNatLitVal? b).isSome then
+    return some (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) sumLit)
+  let addTy ← mkEq (← mkAppM ``HAdd.hAdd #[a, b]) sumLit
+  let mAdd ← mkFreshExprSyntheticOpaqueMVar addTy
+  if (← SepTacImpl.tryCloseSideObligation mAdd.mvarId!).isNone then
+    return some (← instantiateMVars mAdd)
+  return none
+
+/-- Prove `a - b = remLit` on `Nat` where `bN ≤ aN` and `remLit = mkNatLit (aN - bN)`: O(1) via
+    `Eq.refl` for syntactic literals, falling back to `tryCloseSideObligation` otherwise. -/
+def proveNatSubEqFast? (a b remLit : Expr) : MetaM (Option Expr) := do
+  if (SepTacImpl.asNatLitVal? a).isSome && (SepTacImpl.asNatLitVal? b).isSome then
+    return some (mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) remLit)
+  let subTy ← mkEq (← mkAppM ``HSub.hSub #[a, b]) remLit
+  let mSub ← mkFreshExprSyntheticOpaqueMVar subTy
+  if (← SepTacImpl.tryCloseSideObligation mSub.mvarId!).isNone then
+    return some (← instantiateMVars mSub)
+  return none
+
 /-- Compute `(nextAddr, hNext : curBase + BitVec.ofNat 64 sz = nextAddr)` folding `(root + c) + sz`. -/
 def mkNextSlotAddr (curBase szExpr : Expr) : MetaM (Expr × Expr) := do
   if let some (root, kExpr) := SepTacImpl.asBv64Add? curBase then
-    if let (some kArg, some szN) := (SepTacImpl.asBv64OfNatArg? kExpr, ← evalNatClosed? szExpr) then
-      if let some kN ← evalNatClosed? kArg then
-        let sumN := kN + szN
-        let sumLit := mkNatLit sumN
+    if let some kArg := SepTacImpl.asBv64OfNatArg? kExpr then
+      let kN? ← match SepTacImpl.asNatLitVal? kArg with
+        | some n => Pure.pure (some n)
+        | none => evalNatClosed? kArg
+      let szN? ← match SepTacImpl.asNatLitVal? szExpr with
+        | some n => Pure.pure (some n)
+        | none => evalNatClosed? szExpr
+      if let (some kN, some szN) := (kN?, szN?) then
+        let sumLit := mkNatLit (kN + szN)
         let nextAddr ← mkAppM ``HAdd.hAdd
           #[root, mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) sumLit]
-        let addTy ← mkEq (← mkAppM ``HAdd.hAdd #[kArg, szExpr]) sumLit
-        let mAdd ← mkFreshExprSyntheticOpaqueMVar addTy
-        if (← SepTacImpl.tryCloseSideObligation mAdd.mvarId!).isNone then
+        if let some hAdd ← proveNatAddEqFast? kArg szExpr sumLit then
           let hPrf := mkApp5 (mkConst ``stackFrame_next_addr)
-            root kArg szExpr sumLit (← instantiateMVars mAdd)
+            root kArg szExpr sumLit hAdd
           return (nextAddr, hPrf)
   let nextAddr ← mkAppM ``HAdd.hAdd
     #[curBase, mkApp2 (mkConst ``BitVec.ofNat) (mkNatLit 64) szExpr]
   return (nextAddr, mkApp2 (mkConst ``Eq.refl [Level.one]) bv64Ty nextAddr)
 
-/-- Core implementation of `stack_frame split base [sz_1, ..., sz_k]`. -/
+/-- Core implementation of `stack_frame split base [sz_1, ..., sz_k]`.
+    Composes the entire multi-slot split entailment/equality locally in one pass and applies
+    `sepRwStepCore` once. -/
 def stackFrameSplitCore (mvarId : MVarId) (baseUser : Expr) (sizes : Array Expr) :
     MetaM (List MVarId) := do
   if sizes.isEmpty then
     return [mvarId]
-  let mut curGoal := mvarId
-  let mut sideGoals : Array MVarId := #[]
-  -- Locate `ptsToUninit candBase capExpr` in the current precondition
-  let (initBase, initCap) ← curGoal.withContext do
-    let goalTy := (← instantiateMVars (← curGoal.getType)).cleanupAnnotations
+  mvarId.withContext do
+    let goalTy := (← instantiateMVars (← mvarId.getType)).cleanupAnnotations
     let some preExpr := getGoalSpatialPre? goalTy
       | throwError "stack_frame split: expected a `Reaches`, `Entails` (`⊢`), or `SepProp` equality goal"
+    let needEq := isEqSepPropGoal goalTy
     let flat ← flattenSepConj preExpr
     let mut hit? : Option (Expr × Expr) := none
     for atom in flat.atoms do
@@ -488,78 +608,110 @@ def stackFrameSplitCore (mvarId : MVarId) (baseUser : Expr) (sizes : Array Expr)
         if c.isAppOfArity ``ptsToUninit 2 then
           if (← SepTacImpl.matchSubexprControlled (c.getArg! 0) baseUser) then
             hit? := some (c.getArg! 0, c.getArg! 1)
-    let some h := hit?
+    let some (initBase, initCap) := hit?
       | throwError "stack_frame split: could not find `ptsToUninit {baseUser} _` in spatial precondition"
-    Pure.pure h
 
-  let mut curBase := initBase
-  let mut curCap := initCap
-  for idx in [0 : sizes.size] do
-    let szExpr := sizes[idx]!
-    let isLast := idx + 1 == sizes.size
-    let (nextGoal, extraSgs, nextBase, nextCap, doneEarly) ← curGoal.withContext do
-      let goalTy := (← instantiateMVars (← curGoal.getType)).cleanupAnnotations
-      let needEq := isEqSepPropGoal goalTy
-      let szN? ← evalNatClosed? szExpr
-      let capN? ← evalNatClosed? curCap
-      -- If on the last slot and `sz == curCap` statically (or via side check), no remainder!
+    let cap264Lit := mkNatLit (2 ^ 64)
+    let mut curBase := initBase
+    let mut curCap := initCap
+    let mut sideGoals : Array MVarId := #[]
+    -- Each intermediate step records `(R_i, S_i, R_{i+1}, hStep_i : R_i (⊢ or =) S_i ∗ R_{i+1})`.
+    let mut steps : Array (Expr × Expr × Expr × Expr) := #[]
+    -- Final step `(R_last, T_last, hLast : R_last (⊢ or =) T_last)`.
+    let mut tail? : Option (Expr × Expr × Expr) := none
+
+    for idx in [0 : sizes.size] do
+      let szExpr := sizes[idx]!
+      let isLast := idx + 1 == sizes.size
+      let szN? ← match SepTacImpl.asNatLitVal? szExpr with
+        | some n => Pure.pure (some n)
+        | none => evalNatClosed? szExpr
+      let capN? ← match SepTacImpl.asNatLitVal? curCap with
+        | some n => Pure.pure (some n)
+        | none => evalNatClosed? curCap
+      let curAtom := mkApp2 (mkConst ``ptsToUninit) curBase curCap
+      let slotAtom := mkApp2 (mkConst ``ptsToUninit) curBase szExpr
+
+      -- Last slot consuming exact remaining capacity: no remainder atom.
       if isLast && szN?.isSome && szN? == capN? then
         if szExpr == curCap then
-          return (curGoal, #[], curBase, mkNatLit 0, true)
-        else
-          let eqTy ← mkEq szExpr curCap
-          let mEq ← mkFreshExprSyntheticOpaqueMVar eqTy
-          if (← SepTacImpl.tryCloseSideObligation mEq.mvarId!).isNone then
-            let prf := mkApp4 (mkConst ``stackFrame_split_exact) curBase szExpr curCap
-              (← instantiateMVars mEq)
-            let gs ← sepRwStepCore curGoal prf
-            return (gs.head!, gs.tail.toArray, curBase, mkNatLit 0, true)
-      -- General split step: `ptsToUninit curBase curCap` -> `ptsToUninit curBase sz ∗ ptsToUninit next rem`
-      let mut stepSgs : Array MVarId := #[]
-      let leTy ← mkAppM ``LE.le #[szExpr, curCap]
-      let mLe ← mkFreshExprSyntheticOpaqueMVar leTy `hslot_bound
-      if let some sg ← SepTacImpl.tryCloseSideObligation mLe.mvarId! then
-        stepSgs := stepSgs.push sg
-      let hLe ← instantiateMVars mLe
-      let (remExpr, hRem) ← (do
+          if steps.isEmpty then
+            return [mvarId]
+          let hId :=
+            if needEq then
+              mkApp2 (mkConst ``Eq.refl [Level.one]) SepTacImpl.sepPropConst curAtom
+            else
+              mkApp (mkConst ``Entails.rfl) curAtom
+          tail? := some (curAtom, curAtom, hId)
+          break
+        else if let some hEq ← proveNatEqFast? szExpr curCap then
+          let hEx := mkApp4 (mkConst ``stackFrame_split_exact) curBase szExpr curCap hEq
+          let hFinal :=
+            if needEq then hEx
+            else mkApp3 (mkConst ``Entails.of_eq) curAtom slotAtom hEx
+          tail? := some (curAtom, slotAtom, hFinal)
+          break
+
+      -- General split step: `ptsToUninit curBase curCap -> ptsToUninit curBase sz ∗ ptsToUninit next rem`
+      let (hLe, sgLe?) ← proveNatLeFast szExpr curCap `hslot_bound
+      if let some sg := sgLe? then
+        sideGoals := sideGoals.push sg
+      let (remExpr, hRem, remIsZero) ← (do
         if let (some sN, some cN) := (szN?, capN?) then
           if sN ≤ cN then
-            let rLit := mkNatLit (cN - sN)
-            let subE ← mkAppM ``HSub.hSub #[curCap, szExpr]
-            let eqTy ← mkEq subE rLit
-            let mR ← mkFreshExprSyntheticOpaqueMVar eqTy
-            if (← SepTacImpl.tryCloseSideObligation mR.mvarId!).isNone then
-              return (rLit, ← instantiateMVars mR)
+            let rN := cN - sN
+            let rLit := mkNatLit rN
+            if let some hR ← proveNatSubEqFast? curCap szExpr rLit then
+              return (rLit, hR, rN == 0)
         let subE ← mkAppM ``HSub.hSub #[curCap, szExpr]
-        return (subE, mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) subE))
+        return (subE, mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) subE, false))
+
+      if remIsZero then
+        let hZero :=
+          if needEq then
+            mkApp5 (mkConst ``stackFrame_split_step_zero_eq) curBase szExpr curCap hLe hRem
+          else
+            mkApp5 (mkConst ``stackFrame_split_step_zero) curBase szExpr curCap hLe hRem
+        tail? := some (curAtom, slotAtom, hZero)
+        break
+
       let (nextAddr, hNext) ← mkNextSlotAddr curBase szExpr
-      let prf ←
+      let remAtom := mkApp2 (mkConst ``ptsToUninit) nextAddr remExpr
+      let stepPrf ←
         if needEq then
-          let b264Ty ← mkAppM ``LE.le #[curCap, mkNatLit (2 ^ 64)]
-          let m264 ← mkFreshExprSyntheticOpaqueMVar b264Ty `hcap_264
-          if let some sg ← SepTacImpl.tryCloseSideObligation m264.mvarId! then
-            stepSgs := stepSgs.push sg
+          let (h264, sg264?) ← proveNatLeFast curCap cap264Lit `hcap_264
+          if let some sg := sg264? then
+            sideGoals := sideGoals.push sg
           Pure.pure (mkAppN (mkConst ``stackFrame_split_step_eq)
-            #[curBase, nextAddr, szExpr, curCap, remExpr, hLe, hRem, ← instantiateMVars m264, hNext])
+            #[curBase, nextAddr, szExpr, curCap, remExpr, hLe, hRem, h264, hNext])
         else
           Pure.pure (mkAppN (mkConst ``stackFrame_split_step)
             #[curBase, nextAddr, szExpr, curCap, remExpr, hLe, hRem, hNext])
-      let gs ← sepRwStepCore curGoal prf
-      -- Clean up trailing `ptsToUninit nextAddr 0` if `remExpr == 0`
-      let mainAfter := gs.head!
-      let mut allGs := gs.tail.toArray ++ stepSgs
-      if (← evalNatClosed? remExpr) == some 0 then
-        let zeroPrf := mkApp (mkConst ``ptsToUninit_zero) nextAddr
-        let gsZ ← sepRwStepCore mainAfter zeroPrf
-        return (gsZ.head!, gsZ.tail.toArray ++ allGs, nextAddr, remExpr, true)
-      return (mainAfter, allGs, nextAddr, remExpr, false)
-    curGoal := nextGoal
-    sideGoals := sideGoals ++ extraSgs
-    curBase := nextBase
-    curCap := nextCap
-    if doneEarly then
-      break
-  return curGoal :: sideGoals.toList
+
+      if isLast then
+        let rhsAtom := mkApp2 (mkConst ``sepConj) slotAtom remAtom
+        tail? := some (curAtom, rhsAtom, stepPrf)
+        break
+      else
+        steps := steps.push (curAtom, slotAtom, remAtom, stepPrf)
+        curBase := nextAddr
+        curCap := remExpr
+
+    -- Fold right-to-left into one combined split entailment/equality.
+    let some (_, tailRhs, tailPrf) := tail?
+      | return mvarId :: sideGoals.toList
+    let chainConst := mkConst (if needEq then ``stackFrame_split_chain_eq else ``stackFrame_split_chain)
+    let mut accRhs := tailRhs
+    let mut accPrf := tailPrf
+    let mut i := steps.size
+    while i > 0 do
+      i := i - 1
+      let (rI, sI, rNext, hI) := steps[i]!
+      accPrf := mkApp6 chainConst rI sI rNext accRhs hI accPrf
+      accRhs := mkApp2 (mkConst ``sepConj) sI accRhs
+
+    let gs ← sepRwStepCore mvarId accPrf
+    return gs.head! :: (gs.tail ++ sideGoals.toList)
 
 /-- Slot entry discovered for `stack_frame join`. -/
 structure JoinSlotInfo where
@@ -567,6 +719,7 @@ structure JoinSlotInfo where
   len : Nat
   atom : Expr
   addr : Expr
+  hOffset : Expr
   isUninit : Bool
   bs? : Option Expr
   hLen? : Option Expr
@@ -593,13 +746,26 @@ def inspectStackPiece? (atom : Expr) : MetaM (Option (Expr × Nat × Bool × Opt
           return some (addr, len, false, some bs, some hLen)
   return none
 
-/-- Core implementation of `stack_frame join [base]`. -/
+/-- Build `(origAtom, hConv : origAtom ⊢ |==> ptsToUninit s.addr s.len)` for an initialized slot. -/
+def mkInitSlotConv (s : JoinSlotInfo) : Expr × Expr :=
+  let c := s.atom.cleanupAnnotations
+  let lenLit := mkNatLit s.len
+  let hLen := s.hLen?.get!
+  if c.isAppOfArity ``CalleeSavedAt 2 then
+    let vals := c.getArg! 1
+    (c, mkApp4 (mkConst ``stackFrame_calleeSaved_to_uninit_len) s.addr vals lenLit hLen)
+  else
+    let bs := s.bs?.get!
+    (mkApp3 (mkConst ``ptsTo) s.addr (mkConst ``Dfrac.full) bs,
+     mkApp4 (mkConst ``stackFrame_ptsTo_to_uninit_len) s.addr bs lenLit hLen)
+
+/-- Core implementation of `stack_frame join [base]`.
+    Composes the entire multi-slot reclamation/merge chain locally in one pass and applies
+    `sepRwStepCore` once. -/
 def stackFrameJoinCore (mvarId : MVarId) (baseUser? : Option Expr) :
     MetaM (List MVarId) := do
-  let mut curGoal := mvarId
-  let mut sideGoals : Array MVarId := #[]
-  let (chosenBase, slots) ← curGoal.withContext do
-    let goalTy := (← instantiateMVars (← curGoal.getType)).cleanupAnnotations
+  mvarId.withContext do
+    let goalTy := (← instantiateMVars (← mvarId.getType)).cleanupAnnotations
     let some preExpr := getGoalSpatialPre? goalTy
       | throwError "stack_frame join: expected a `Reaches`, `Entails` (`⊢`), or `SepProp` equality goal"
     let flat ← flattenSepConj preExpr
@@ -614,8 +780,8 @@ def stackFrameJoinCore (mvarId : MVarId) (baseUser? : Option Expr) :
     let collectChainAt (baseCand : Expr) : MetaM (Array JoinSlotInfo) := do
       let mut found : Array JoinSlotInfo := #[]
       for (atom, addr, len, isUninit, bs?, hLen?) in rawPieces do
-        if let some (off, _) ← matchConstOffsetFromBase? baseCand addr then
-          found := found.push { off, len, atom, addr, isUninit, bs?, hLen? }
+        if let some (off, hOffset) ← matchConstOffsetFromBase? baseCand addr then
+          found := found.push { off, len, atom, addr, hOffset, isUninit, bs?, hLen? }
       let sorted := found.qsort (fun a b => a.off < b.off)
       -- Keep maximal contiguous prefix starting at `off = 0`
       let mut chain : Array JoinSlotInfo := #[]
@@ -626,109 +792,156 @@ def stackFrameJoinCore (mvarId : MVarId) (baseUser? : Option Expr) :
           curEnd := curEnd + s.len
       return chain
 
-    if let some bUser := baseUser? then
-      -- Prefer exact atom base in `rawPieces` matching `bUser` so `pullAtomsToFront` sees exact term
-      let mut baseAtom := bUser
+    let (chosenBase, slots) ← (do
+      if let some bUser := baseUser? then
+        -- Prefer exact atom base in `rawPieces` matching `bUser` so `pullAtomsToFront` sees exact term
+        let mut baseAtom := bUser
+        for (_, addr, _, _, _, _) in rawPieces do
+          if (← SepTacImpl.matchSubexprControlled addr bUser) then
+            baseAtom := addr
+            break
+        let ch ← collectChainAt baseAtom
+        if ch.isEmpty then
+          throwError "stack_frame join: no stack slot starting at `{bUser}` found in spatial precondition"
+        return (baseAtom, ch)
+
+      -- Auto-detect `base`: first check `StackBelow (sp - frame) _`
+      for atom in flat.atoms do
+        let c := atom.cleanupAnnotations
+        if c.isAppOfArity ``StackBelow 2 then
+          let sbAddr := c.getArg! 0
+          if (← asBv64SubConst? sbAddr).isSome then
+            let ch ← collectChainAt sbAddr
+            if !ch.isEmpty then
+              return (sbAddr, ch)
+
+      -- Otherwise pick the candidate slot base with the largest contiguous byte span,
+      -- skipping interior addresses already covered at `off > 0` by an earlier chain.
+      let mut bestBase? : Option Expr := none
+      let mut bestChain : Array JoinSlotInfo := #[]
+      let mut bestBytes : Nat := 0
+      let mut interiorCovered : Std.HashSet Expr := {}
       for (_, addr, _, _, _, _) in rawPieces do
-        if (← SepTacImpl.matchSubexprControlled addr bUser) then
-          baseAtom := addr
-          break
-      let ch ← collectChainAt baseAtom
-      if ch.isEmpty then
-        throwError "stack_frame join: no stack slot starting at `{bUser}` found in spatial precondition"
-      return (baseAtom, ch)
+        if interiorCovered.contains addr then
+          continue
+        let ch ← collectChainAt addr
+        for idx in [1 : ch.size] do
+          interiorCovered := interiorCovered.insert ch[idx]!.addr
+        let span := ch.foldl (fun acc s => acc + s.len) 0
+        if ch.size > bestChain.size || (ch.size == bestChain.size && span > bestBytes) then
+          bestBase? := some addr
+          bestChain := ch
+          bestBytes := span
+      let some bFound := bestBase?
+        | throwError "stack_frame join: could not determine stack frame base address"
+      return (bFound, bestChain))
 
-    -- Auto-detect `base`: first check `StackBelow (sp - frame) _`
-    for atom in flat.atoms do
-      let c := atom.cleanupAnnotations
-      if c.isAppOfArity ``StackBelow 2 then
-        let sbAddr := c.getArg! 0
-        if (← asBv64SubConst? sbAddr).isSome then
-          let ch ← collectChainAt sbAddr
-          if !ch.isEmpty then
-            return (sbAddr, ch)
+    let needsBupd := slots.any (fun s => !s.isUninit)
+    if needsBupd && !supportsBupdUpdate goalTy then
+      throwError "stack_frame join: converting initialized `ptsTo .full` to `ptsToUninit` requires a `Reaches` or `|==>` goal"
 
-    -- Otherwise pick the candidate slot base with the largest contiguous byte span
-    let mut bestBase? : Option Expr := none
-    let mut bestChain : Array JoinSlotInfo := #[]
-    let mut bestBytes : Nat := 0
-    for (_, addr, _, _, _, _) in rawPieces do
-      let ch ← collectChainAt addr
-      let span := ch.foldl (fun acc s => acc + s.len) 0
-      if ch.size > bestChain.size || (ch.size == bestChain.size && span > bestBytes) then
-        bestBase? := some addr
-        bestChain := ch
-        bestBytes := span
-    let some bFound := bestBase?
-      | throwError "stack_frame join: could not determine stack frame base address"
-    return (bFound, bestChain)
+    let firstSlot := slots[0]!
+    if !needsBupd && slots.size == 1 && firstSlot.addr == chosenBase then
+      return [mvarId]
 
-  -- Step 1: Convert any initialized `ptsTo .full` / `CalleeSavedAt` slots in `slots` to `ptsToUninit`
-  for s in slots do
-    if !s.isUninit then
-      let (nextG, sgs) ← curGoal.withContext do
-        let goalTy := (← instantiateMVars (← curGoal.getType)).cleanupAnnotations
-        unless supportsBupdUpdate goalTy do
-          throwError "stack_frame join: converting initialized `ptsTo .full` to `ptsToUninit` requires a `Reaches` or `|==>` goal"
-        let bs := s.bs?.get!
-        let hLen := s.hLen?.get!
-        let prf :=
-          if s.atom.cleanupAnnotations.isAppOfArity ``CalleeSavedAt 2 then
-            mkApp4 (mkConst ``stackFrame_calleeSaved_to_uninit_len)
-              s.addr (s.atom.cleanupAnnotations.getArg! 1) (mkNatLit s.len) hLen
-          else
-            mkApp4 (mkConst ``stackFrame_ptsTo_to_uninit_len)
-              s.addr bs (mkNatLit s.len) hLen
-        let gs ← sepRwStepCore curGoal prf
-        return (gs.head!, gs.tail.toArray)
-      curGoal := nextG
-      sideGoals := sideGoals ++ sgs
+    let cap264Lit := mkNatLit (2 ^ 64)
+    let mut sideGoals : Array MVarId := #[]
 
-  -- Ensure slot 0's address is written as `chosenBase` if needed, then merge slots `1 .. k-1`
-  let firstSlot := slots[0]!
-  if firstSlot.addr != chosenBase then
-    curGoal ← curGoal.withContext do
-      let some (_, h0) ← matchConstOffsetFromBase? chosenBase firstSlot.addr
-        | Pure.pure curGoal
-      let hZeroAdd := mkApp (mkConst ``stackFrame_addr_zero_fwd) chosenBase
-      let hAddrEq ← mkEqTrans h0 hZeroAdd
-      let fUn ← withLocalDeclD `a bv64Ty fun a => do
-        mkLambdaFVars #[a] (mkApp2 (mkConst ``ptsToUninit) a (mkNatLit firstSlot.len))
-      let hSlotEq ← mkCongrArg fUn hAddrEq
-      let gs ← sepRwStepCore curGoal hSlotEq
-      Pure.pure gs.head!
-
-  let mut accLen : Nat := firstSlot.len
-  for idx in [1 : slots.size] do
-    let s := slots[idx]!
-    let newTotal := accLen + s.len
-    let (nextG, sgs) ← curGoal.withContext do
-      let some (_, hAddr) ← matchConstOffsetFromBase? chosenBase s.addr
-        | throwError "stack_frame join: internal offset mismatch at `{s.addr}`"
-      let hOut := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) (mkNatLit newTotal)
-      let mut stepSgs : Array MVarId := #[]
-      let b264Ty ← mkAppM ``LE.le #[mkNatLit newTotal, mkNatLit (2 ^ 64)]
-      let h264 ←
+    let mkPairJoinPrf (accLen : Nat) (s : JoinSlotInfo) : MetaM (Nat × Expr × Option MVarId) := do
+      let newTotal := accLen + s.len
+      let newTotalLit := mkNatLit newTotal
+      let hOut := mkApp2 (mkConst ``Eq.refl [Level.one]) (mkConst ``Nat) newTotalLit
+      let (h264, sg?) ←
         if newTotal ≤ 2 ^ 64 then
-          mkDecideProof b264Ty
+          Pure.pure (mkNatLeLitProof newTotalLit cap264Lit, none)
         else
-          let m264 ← mkFreshExprSyntheticOpaqueMVar b264Ty `hframe_264
-          if let some sg ← SepTacImpl.tryCloseSideObligation m264.mvarId! then
-            stepSgs := stepSgs.push sg
-          instantiateMVars m264
-      let prf := mkAppN (mkConst ``stackFrame_join_uninit_pair)
-        #[chosenBase, s.addr, mkNatLit accLen, mkNatLit s.len, mkNatLit newTotal, hAddr, hOut, h264]
-      let gs ← sepRwStepCore curGoal prf
-      return (gs.head!, gs.tail.toArray ++ stepSgs)
-    curGoal := nextG
-    sideGoals := sideGoals ++ sgs
-    accLen := newTotal
+          proveNatLeFast newTotalLit cap264Lit `hframe_264
+      let hPair := mkAppN (mkConst ``stackFrame_join_uninit_pair)
+        #[chosenBase, s.addr, mkNatLit accLen, mkNatLit s.len, newTotalLit, s.hOffset, hOut, h264]
+      return (newTotal, hPair, sg?)
 
-  return curGoal :: sideGoals.toList
+    let mkFirstAddrEq (s0 : JoinSlotInfo) : MetaM Expr := do
+      let hZeroAdd := mkApp (mkConst ``stackFrame_addr_zero_fwd) chosenBase
+      let hAddrEq ← mkEqTrans s0.hOffset hZeroAdd
+      return mkApp4 (mkConst ``stackFrame_uninit_addr_eq) s0.addr chosenBase (mkNatLit s0.len) hAddrEq
 
-end Carbon.StackFrameImpl
+    let combinedPrf ←
+      if !needsBupd then
+        let firstLenLit := mkNatLit firstSlot.len
+        let firstTarget := mkApp2 (mkConst ``ptsToUninit) chosenBase firstLenLit
+        let mut accLhs := mkApp2 (mkConst ``ptsToUninit) firstSlot.addr firstLenLit
+        let mut accTarget := firstTarget
+        let mut accLen := firstSlot.len
+        let mut accPrf? : Option Expr ←
+          if firstSlot.addr == chosenBase then
+            Pure.pure none
+          else
+            some <$> mkFirstAddrEq firstSlot
+        for idx in [1 : slots.size] do
+          let s := slots[idx]!
+          let sAtom := mkApp2 (mkConst ``ptsToUninit) s.addr (mkNatLit s.len)
+          let (newTotal, hPair, sg?) ← mkPairJoinPrf accLen s
+          if let some sg := sg? then
+            sideGoals := sideGoals.push sg
+          let newTarget := mkApp2 (mkConst ``ptsToUninit) chosenBase (mkNatLit newTotal)
+          let nextPrf := match accPrf? with
+            | none => hPair
+            | some hAcc =>
+              mkApp6 (mkConst ``stackFrame_join_eq_step) accLhs accTarget sAtom newTarget hAcc hPair
+          accLhs := mkApp2 (mkConst ``sepConj) accLhs sAtom
+          accTarget := newTarget
+          accLen := newTotal
+          accPrf? := some nextPrf
+        Pure.pure accPrf?.get!
+      else
+        let firstLenLit := mkNatLit firstSlot.len
+        let firstTarget := mkApp2 (mkConst ``ptsToUninit) chosenBase firstLenLit
+        let (accLhs0, accPrf0) ←
+          if firstSlot.isUninit then
+            let u0 := mkApp2 (mkConst ``ptsToUninit) firstSlot.addr firstLenLit
+            if firstSlot.addr == chosenBase then
+              Pure.pure (u0, mkApp (mkConst ``bupd_intro) u0)
+            else
+              let hEq ← mkFirstAddrEq firstSlot
+              Pure.pure (u0, mkApp3 (mkConst ``stackFrame_bupd_of_eq) u0 firstTarget hEq)
+          else
+            let (orig0, hConv0) := mkInitSlotConv firstSlot
+            if firstSlot.addr == chosenBase then
+              Pure.pure (orig0, hConv0)
+            else
+              let u0 := mkApp2 (mkConst ``ptsToUninit) firstSlot.addr firstLenLit
+              let hEq ← mkFirstAddrEq firstSlot
+              Pure.pure (orig0, mkApp5 (mkConst ``stackFrame_bupd_rhs_eq) orig0 u0 firstTarget hConv0 hEq)
+        let mut accLhs := accLhs0
+        let mut accTarget := firstTarget
+        let mut accLen := firstSlot.len
+        let mut accPrf := accPrf0
+        for idx in [1 : slots.size] do
+          let s := slots[idx]!
+          let uAtom := mkApp2 (mkConst ``ptsToUninit) s.addr (mkNatLit s.len)
+          let (newTotal, hPair, sg?) ← mkPairJoinPrf accLen s
+          if let some sg := sg? then
+            sideGoals := sideGoals.push sg
+          let newTarget := mkApp2 (mkConst ``ptsToUninit) chosenBase (mkNatLit newTotal)
+          if s.isUninit then
+            accPrf := mkApp6 (mkConst ``stackFrame_join_bupd_uninit)
+              accLhs accTarget uAtom newTarget accPrf hPair
+            accLhs := mkApp2 (mkConst ``sepConj) accLhs uAtom
+          else
+            let (origS, hConvS) := mkInitSlotConv s
+            accPrf := mkAppN (mkConst ``stackFrame_join_bupd_init)
+              #[accLhs, accTarget, origS, uAtom, newTarget, accPrf, hConvS, hPair]
+            accLhs := mkApp2 (mkConst ``sepConj) accLhs origS
+          accTarget := newTarget
+          accLen := newTotal
+        Pure.pure accPrf
 
-namespace Carbon
+    let gs ← sepRwStepCore mvarId combinedPrf
+    return gs.head! :: (gs.tail ++ sideGoals.toList)
+
+end AtomSep.StackFrameImpl
+
+namespace AtomSep
 
 open Lean Elab Tactic
 
@@ -784,7 +997,7 @@ def evalStackFrameJoin : Tactic := fun stx => do
       replaceMainGoal gs
   | _ => throwUnsupportedSyntax
 
-end Carbon
+end AtomSep
 
 end
 
@@ -792,7 +1005,7 @@ end
 
 section SmokeTests
 
-open Carbon
+open AtomSep
 
 private theorem test_callee_saved_slots_and_uninit (base : BitVec 64)
     (x29 x30 x19 x20 : BitVec 64) :

@@ -62,13 +62,13 @@ export LibsignalBinary.Proofs.Spqr.AutoArm64W1S3Canon (
 )
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk Dfrac Entails GName Reaches SepPersistent SepProp StackBelow VaGranularity
   pers_and_eq_sepConj ptsToUninit pure_intro pure_sepConj_elim_left
   pure_sepConj_intro_left regsOwn sepAnd_intro sepConj_mono_right
   sepExists_elim sepExists_intro sepExists_sepConj_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (
   Gib2IfacePred MallocngBlock MallocngHeapPAt
 )

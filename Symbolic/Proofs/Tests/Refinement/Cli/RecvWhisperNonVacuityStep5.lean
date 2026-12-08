@@ -30,6 +30,8 @@ open CryptoGames CryptoGames.LibsignalSession CryptoGames.LibsignalSessionApi
 open CryptoVerification.E2E CryptoVerification.LibsignalProtoCodec
 open CryptoVerification.SignalSession
 
+open CryptoVerification.LibsignalSpqrV1 (spqrDeps spqrHkdfWith)
+
 set_option maxRecDepth 8192
 
 def nvChA1FromPb : CryptoVerification.LibsignalSpqrV1.Chain :=
@@ -38,14 +40,12 @@ def nvChA1FromPb : CryptoVerification.LibsignalSpqrV1.Chain :=
   | .error _ => default
 
 def nvChA2Key : CryptoVerification.LibsignalSpqrV1.Chain × HwBytes :=
-  stepChainRecv0 (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith nvCrypto.F) nvChA1FromPb
+  stepChainRecv0 (spqrHkdfWith nvCrypto.F) nvChA1FromPb
 
-def nvPbA2 : CryptoVerification.LibsignalSpqrV1.PqRatchetStatePB
-    CryptoVerification.LibsignalSpqrV1.V1State :=
+def nvPbA2 : CryptoVerification.LibsignalSpqrV1.PqRatchetStatePB CryptoVerification.LibsignalSpqrV1.V1State :=
   { nvPbA1 with versionNegotiation := none, chain := some nvChA2Key.1.intoPb }
 
-def nvPqA2 : HwBytes :=
-  (CryptoVerification.LibsignalSpqrV1.spqrDeps nvCrypto.F nvMlKem).encodeState nvPbA2
+def nvPqA2 : HwBytes := (spqrDeps nvCrypto.F nvMlKem).encodeState nvPbA2
 
 theorem nvPqA2_ne_nil : nvPqA2 ≠ [] := by
   intro h
@@ -53,21 +53,18 @@ theorem nvPqA2_ne_nil : nvPqA2 ≠ [] := by
   rw [h] at hhead
   cases hhead
 
-theorem nv_spqrRecv2 :
-    (pqxdhSpqrSession nvW).recv nvPqA1 nvPqMsg2 = .ok (nvPqA2, nvSalt2) ∧
+theorem nv_spqrRecv2 : (pqxdhSpqrSession nvW).recv nvPqA1 nvPqMsg2 = .ok (nvPqA2, nvSalt2) ∧
     (pqxdhSpqrSession nvW).recvPanics nvPqA1 nvPqMsg2 = false := by
-  let D := CryptoVerification.LibsignalSpqrV1.spqrDeps nvCrypto.F nvMlKem
+  let D := spqrDeps nvCrypto.F nvMlKem
   let pbInnerA1 : D.V1StatePB :=
     { innerState := some (.keysSampled
         { uc := some { epoch := 1#64, auth := some nvAuth0.intoPb,
                        ek := nvEk1152, dk := nvDk2400 }
-          sendingHdr := some (CryptoVerification.LibsignalSpqrV1.protoPolyEncoderToPb
-            nvPe1Chunk.1.intoPb) }) }
+          sendingHdr := some (CryptoVerification.LibsignalSpqrV1.protoPolyEncoderToPb nvPe1Chunk.1.intoPb) }) }
   let stSampledA1 : D.States :=
     .keysSampled
       { uc := { epoch := 1#64
-                auth := (CryptoVerification.LibsignalSpqrV1.spqrAuthApi nvCrypto.F).from_pb
-                  nvAuth0.intoPb
+                auth := (CryptoVerification.LibsignalSpqrV1.spqrAuthApi nvCrypto.F).from_pb nvAuth0.intoPb
                 ek := nvEk1152
                 dk := nvDk2400 }
         sending_hdr := nvPe1Chunk.1 }
@@ -78,36 +75,29 @@ theorem nv_spqrRecv2 :
       (CryptoVerification.LibsignalSpqrV1.protoPolyEncoderToPb nvPe1Chunk.1.intoPb) =
       .ok (.ok nvPe1Chunk.1) := rfl
   have hfromPb : D.statesFromPb pbInnerA1 = .ok stSampledA1 := by
-    dsimp only [D, CryptoVerification.LibsignalSpqrV1.spqrDeps,
-      CryptoVerification.LibsignalSpqrV1.liftStatesResult,
+    dsimp only [D, spqrDeps, CryptoVerification.LibsignalSpqrV1.liftStatesResult,
       CryptoVerification.LibsignalSpqrV1.States.from_pb,
       CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.KeysSampled.from_pb,
       CryptoVerification.LibsignalSpqrV1.Unchunked.SendEk.HeaderSent.from_pb,
       CryptoVerification.LibsignalSpqrV1.encoderFromPbStateDecode,
       Functor.map, Except.map, Bind.bind, Except.bind, Pure.pure, Except.pure,
       pbInnerA1, stSampledA1]
-    simp only [nvDk2400_len, nvEk1152_len,
-      CryptoVerification.LibsignalSpqrV1.DECAPSULATION_KEY_SIZE,
+    simp only [nvDk2400_len, nvEk1152_len, CryptoVerification.LibsignalSpqrV1.DECAPSULATION_KEY_SIZE,
       CryptoVerification.LibsignalSpqrV1.ENCAPSULATION_KEY_SIZE,
       beq_self_eq_true, Bool.and_self, ↓reduceIte, hpeFrom]
     rfl
-  have hrecv2 : D.statesRecv stSampledA1 { epoch := 1#64, payload := .none } =
-      .ok (none, stSampledA1) := rfl
-  have hchFrom : CryptoVerification.LibsignalSpqrV1.chainFrom
-      (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith nvCrypto.F)
+  have hrecv2 : D.statesRecv stSampledA1 { epoch := 1#64, payload := .none } = .ok (none, stSampledA1) := rfl
+  have hchFrom : CryptoVerification.LibsignalSpqrV1.chainFrom (spqrHkdfWith nvCrypto.F)
       (some nvChA1Key.1.intoPb) (some nvVnA) = .ok nvChA1FromPb := rfl
-  have hchRecv : nvChA1FromPb.recvKey
-      (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith nvCrypto.F) (1#64 - 1#64) 1#32 =
+  have hchRecv : nvChA1FromPb.recvKey (spqrHkdfWith nvCrypto.F) (1#64 - 1#64) 1#32 =
       .ok (nvChA2Key.1, nvChA2Key.2) := by
-    change nvChA1FromPb.recvKey (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith nvCrypto.F)
-      0#64 1#32 = .ok nvChA2Key
+    change nvChA1FromPb.recvKey (spqrHkdfWith nvCrypto.F) 0#64 1#32 = .ok nvChA2Key
     unfold CryptoVerification.LibsignalSpqrV1.Chain.recvKey nvChA2Key stepChainRecv0
     have hep : nvChA1FromPb.epochIdx 0#64 = .ok 0 := rfl
     simp only [show (0#64 == (0#64 : BitVec 64) && 1#32 == (0#32 : BitVec 32)) = false from rfl,
       Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind, Pure.pure, Except.pure,
       CryptoVerification.LibsignalSpqrV1.ChainResult.ofError, hep]
-    have hlinksA : ∃ linkA nextBytesA,
-        nvChA1FromPb.links = [linkA] ∧
+    have hlinksA : ∃ linkA nextBytesA, nvChA1FromPb.links = [linkA] ∧
         linkA.recv = { ctr := 0#32, next := nextBytesA, prev := { data := [] } } ∧
         nextBytesA.length = 32 ∧
         nvChA1FromPb.params = CryptoVerification.LibsignalSpqrV1.ChainParams.default.intoPb :=
@@ -115,12 +105,10 @@ theorem nv_spqrRecv2 :
     obtain ⟨linkA, nextBytesA, hlA, hrA, hnA, hpA⟩ := hlinksA
     simp only [hlA, List.getElem?_cons_zero, List.set, hrA, hpA]
     rw [ced_key_zero_one _ _ hnA]
-  have hkeyEq : CryptoVerification.LibsignalSpqrV1.recvKeyToSalt? (some nvChA2Key.2) =
-      some nvSalt2 := rfl
-  have htop : CryptoVerification.LibsignalSpqrV1.recv D
-      (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith nvCrypto.F) nvPqA1 nvPqMsg2 =
+  have hkeyEq : CryptoVerification.LibsignalSpqrV1.recvKeyToSalt? (some nvChA2Key.2) = some nvSalt2 := rfl
+  have htop : CryptoVerification.LibsignalSpqrV1.recv D (spqrHkdfWith nvCrypto.F) nvPqA1 nvPqMsg2 =
       .ok { state := nvPqA2, key := some nvChA2Key.2 } :=
-    spqr_recv_v1_none_key D (CryptoVerification.LibsignalSpqrV1.spqrHkdfWith nvCrypto.F)
+    spqr_recv_v1_none_key D (spqrHkdfWith nvCrypto.F)
       nvPqA1 nvPqMsg2 [0#8] 1#32 pbInnerA1 (some nvChA1Key.1.intoPb) nvVnA _
       stSampledA1 stSampledA1 nvChA1FromPb nvChA2Key.1 nvChA2Key.2
       hpre nv_decode_nvPbA1 rfl hdeser hfromPb hrecv2 hchFrom hchRecv rfl
@@ -143,9 +131,7 @@ theorem nv_spqrRecv2 :
 theorem nvSpkB_ne_nvEphB : (⟨nvSpkB.publicKey.bytes⟩ == nvEphB.publicKey) = false := by
   decide
 
-theorem nv_step5_recvA :
-    ∃ sA2,
-      pqRecvWhisperModel nvW nvStA2 nvBody2 9#256 =
+theorem nv_step5_recvA : ∃ sA2, pqRecvWhisperModel nvW nvStA2 nvBody2 9#256 =
         some (some ({ nvStA2 with peerId := some ⟨nvIdB.publicKey⟩,
                                   session := some (nvXA, ⟨.A, sA2, 0, [0]⟩) }, nvPt2)) ∧
       sA2.pqRatchetState = nvPqA2 := by
@@ -171,24 +157,19 @@ theorem nv_step5_recvA :
       (.ok ⟨rState0, nvPqA1, ⟨nvIdA.publicKey⟩, ⟨nvIdB.publicKey⟩⟩,
        { sBase with receiverChains := [], pqRatchetState := [] }) := rfl
   let newSenderKeyA : KeyPair := KeyPair.generate nvW.C 9#256
-  let nvPA2 : BitVec 256 × BitVec 256 :=
-    Ratchet.rootKdf nvCrypto.F nvPB.1 (List.replicate 32 1#8)
-  let ckAfter : ChainKey :=
-    ⟨HKDF.bytesToKey32 (Ratchet.chainHmac nvCrypto.F nvPB.2 Ratchet.chainKeySeed), 1#32⟩
+  let nvPA2 : BitVec 256 × BitVec 256 := Ratchet.rootKdf nvCrypto.F nvPB.1 (List.replicate 32 1#8)
+  let ckAfter : ChainKey := ⟨HKDF.bytesToKey32 (Ratchet.chainHmac nvCrypto.F nvPB.2 Ratchet.chainKeySeed), 1#32⟩
   let rStateDh : RatchetState :=
     { rootKey := nvPA2.1
       senderChain := some ⟨newSenderKeyA, ⟨nvPA2.2, 0#32⟩⟩
-      receiverChains :=
-        [ ⟨⟨nvSpkB.publicKey.bytes⟩, some ⟨nvKey0, 0#32⟩, []⟩
+      receiverChains := [ ⟨⟨nvSpkB.publicKey.bytes⟩, some ⟨nvKey0, 0#32⟩, []⟩
         , ⟨nvEphB.publicKey, some ⟨nvPB.2, 0#32⟩, []⟩ ]
       previousCounter := 0#32
       maxForwardJumps := maxForwardJumps }
   let rState1 : RatchetState :=
     { rootKey := nvPA2.1
       senderChain := some ⟨newSenderKeyA, ⟨nvPA2.2, 0#32⟩⟩
-      receiverChains :=
-        [ ⟨⟨nvSpkB.publicKey.bytes⟩, some ⟨nvKey0, 0#32⟩, []⟩
-        , ⟨nvEphB.publicKey, some ckAfter, []⟩ ]
+      receiverChains := [ ⟨⟨nvSpkB.publicKey.bytes⟩, some ⟨nvKey0, 0#32⟩, []⟩ , ⟨nvEphB.publicKey, some ckAfter, []⟩ ]
       previousCounter := 0#32
       maxForwardJumps := maxForwardJumps }
   have hfind0 : rState0.findReceiverChainKey nvInnerMsg2.senderRatchetKey = .ok none := by
@@ -214,12 +195,9 @@ theorem nv_step5_recvA :
     exact hdhStep
   have hidx1 : rStateDh.findReceiverChainIndex nvEphB.publicKey = some 1 := by
     change List.findIdx? (fun (c : ReceiverChain) => c.senderRatchetKey == nvEphB.publicKey)
-      [⟨⟨nvSpkB.publicKey.bytes⟩, some ⟨nvKey0, 0#32⟩, []⟩,
-       ⟨nvEphB.publicKey, some ⟨nvPB.2, 0#32⟩, []⟩] = some 1
-    simp only [List.findIdx?, List.findIdx?.go, nvSpkB_ne_nvEphB, beq_self_eq_true,
-      Bool.false_eq_true, ↓reduceIte]
-  have hset1 : Mut.exec (RatchetState.setReceiverChainKey nvEphB.publicKey ckAfter) rStateDh =
-      (.ok (), rState1) := by
+      [⟨⟨nvSpkB.publicKey.bytes⟩, some ⟨nvKey0, 0#32⟩, []⟩, ⟨nvEphB.publicKey, some ⟨nvPB.2, 0#32⟩, []⟩] = some 1
+    simp only [List.findIdx?, List.findIdx?.go, nvSpkB_ne_nvEphB, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
+  have hset1 : Mut.exec (RatchetState.setReceiverChainKey nvEphB.publicKey ckAfter) rStateDh = (.ok (), rState1) := by
     unfold RatchetState.setReceiverChainKey
     rw [mut_exec_bind, mut_exec_get]
     dsimp only
@@ -236,8 +214,7 @@ theorem nv_step5_recvA :
     simp only [hlt0, ↓reduceIte]
     rw [mut_exec_bind, mut_exec_get]
     dsimp only
-    have hgt0 : ¬ (rStateDh.maxForwardJumps < (0#32 - 0#32 : BitVec 32).toNat) :=
-      fun h => nomatch h
+    have hgt0 : ¬ (rStateDh.maxForwardJumps < (0#32 - 0#32 : BitVec 32).toNat) := fun h => nomatch h
     simp only [hgt0, ↓reduceIte]
     have hadv0 : Mut.exec (RatchetState.advanceChain nvCrypto.F nvEphB.publicKey 0#32
         (0#32 - 0#32 : BitVec 32).toNat ⟨nvPB.2, 0#32⟩) rStateDh =
@@ -247,14 +224,12 @@ theorem nv_step5_recvA :
     rw [mut_exec_bind, mut_exec_liftE, hnck]
     dsimp only
     rw [mut_exec_bind, hset1]; rfl
-  have hstepR2 :
-      (ChainKey.messageKeys nvCrypto.F ⟨nvPB.2, 0#32⟩).generateKeys nvCrypto.F nvSalt2 = nvMk2 :=
+  have hstepR2 : (ChainKey.messageKeys nvCrypto.F ⟨nvPB.2, 0#32⟩).generateKeys nvCrypto.F nvSalt2 = nvMk2 :=
     rfl
   have hmac : nvInnerMsg2.verifyMacWithAddresses nvCrypto.F
       ((pqxdhSessionParams nvW).expectedAddrs .A) ⟨nvIdB.publicKey⟩ ⟨nvIdA.publicKey⟩ nvMk2.macKey = true :=
     verifyMacWithAddresses_new_nv _ _ _ _ _ _ _ _ _ _ rfl
-  have hcbc : aesCbcDecrypt nvCrypto.D nvMk2.cipherKey nvMk2.iv nvInnerMsg2.ciphertext =
-      some nvPt2 := rfl
+  have hcbc : aesCbcDecrypt nvCrypto.D nvMk2.cipherKey nvMk2.iv nvInnerMsg2.ciphertext = some nvPt2 := rfl
   let sEmpty : SessionState HwBytes :=
     { sBase with receiverChains := [], pqRatchetState := [] }
   let sRestored : SessionState HwBytes :=
@@ -291,22 +266,15 @@ theorem nv_step5_recvA :
   rw [htr2]
   rfl
 
-theorem mock_nonvacuous_spqr_on :
-    nvStA0.session = none ∧
-    nvStB0.session = none ∧
+theorem mock_nonvacuous_spqr_on : nvStA0.session = none ∧ nvStB0.session = none ∧
     ∃ (stA1 stA2 stB1 stB2 stA3 : PqParty) (m1 : PreKeyMessageFields) (wire1 wire2 body2 : HwBytes),
-      pqInitModel nvX nvW nvStA0 nvBundleB nvTapeA =
-        some (some (stA1, [])) ∧
-      pqSendModel nvW stA1 nvPt1 nvCoins64A =
-        some (some (stA2, wire1)) ∧
+      pqInitModel nvX nvW nvStA0 nvBundleB nvTapeA = some (some (stA1, [])) ∧
+      pqSendModel nvW stA1 nvPt1 nvCoins64A = some (some (stA2, wire1)) ∧
       wire1 = wirePrekey :: m1.bytes ∧
-      pqRecvPrekeyModel nvX nvW nvStB0 m1 8#256 =
-        some (some (stB1, nvPt1)) ∧
-      pqSendModel nvW stB1 nvPt2 nvCoins64B =
-        some (some (stB2, wire2)) ∧
+      pqRecvPrekeyModel nvX nvW nvStB0 m1 8#256 = some (some (stB1, nvPt1)) ∧
+      pqSendModel nvW stB1 nvPt2 nvCoins64B = some (some (stB2, wire2)) ∧
       wire2 = wireWhisper :: body2 ∧
-      pqRecvWhisperModel nvW stA2 body2 9#256 =
-        some (some (stA3, nvPt2)) ∧
+      pqRecvWhisperModel nvW stA2 body2 9#256 = some (some (stA3, nvPt2)) ∧
       ∃ x3 g3, stA3.session = some (x3, g3) ∧ g3.session.pqRatchetState ≠ [] := by
   refine ⟨rfl, rfl, ?_⟩
   obtain ⟨sA2, hstep5, hsA2pq⟩ := nv_step5_recvA

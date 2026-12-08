@@ -41,11 +41,11 @@ open Arm64 (
   leBytes128 word16OfBytesLE word32OfBytesLE word64OfBytesLE word128OfBytesLE
 )
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Entails Dfrac MachineRegs Reaches AbiSpec AbiCallOk
   regsOwn ptsTo ptsToUninit emp
 )
-open Carbon.ObjLink (AtomId CodeAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (AtomId CodeAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.MuslRust (
   memcpyAtom memsetAtom
   memcpySpec memcpyUninitSpec memcpy_sym_ok memcpy_uninit_sym_ok
@@ -371,9 +371,9 @@ theorem reaches_with_subCtx {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     (h : Reaches onExit pc (subCtx ∗ ctx ∗ R) post) :
     Reaches onExit pc (ctx ∗ R) post := by
   refine Reaches.mono_pre ?_ h
-  conv => lhs; rw [Carbon.pers_dup ctx]
-  rw [Carbon.sepConj_assoc]
-  exact Carbon.sepConj_mono hsub (Entails.refl _)
+  conv => lhs; rw [AtomSep.pers_dup ctx]
+  rw [AtomSep.sepConj_assoc]
+  exact AtomSep.sepConj_mono hsub (Entails.refl _)
 
 /-- Reclaim `ptsTo addr .full bs` into `ptsToUninit addr bs.length` inside a `Reaches` goal. -/
 theorem reaches_forget_ptsTo {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -384,8 +384,8 @@ theorem reaches_forget_ptsTo {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
   refine Reaches.mono_pre hpull ?_
   refine Reaches.bupd_left ?_ hcont
   exact Entails.trans
-    (Carbon.sepConj_mono (Carbon.ptsTo_uninit_of_full addr bs) (Entails.refl _))
-    (Carbon.bupd_frame_r _ R)
+    (AtomSep.sepConj_mono (AtomSep.ptsTo_uninit_of_full addr bs) (Entails.refl _))
+    (AtomSep.bupd_frame_r _ R)
 
 /-- Reclaim `scratchSlot addr` into `ptsToUninit addr 16` inside a `Reaches` goal. -/
 theorem reaches_forget_scratchSlot {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -395,14 +395,14 @@ theorem reaches_forget_scratchSlot {onExit : ProcessOutcome → Prop} {pc : BitV
     Reaches onExit pc P post := by
   refine Reaches.mono_pre hpull ?_
   unfold scratchSlot
-  rw [Carbon.sepExists_sepConj_left]
+  rw [AtomSep.sepExists_sepConj_left]
   refine Reaches.exists_left fun v => ?_
   refine Reaches.bupd_left ?_ hcont
-  have h16 : (leBytes128 v).length = 16 := Carbon.length_leBytes128 v
+  have h16 : (leBytes128 v).length = 16 := AtomSep.length_leBytes128 v
   rw [← h16]
   exact Entails.trans
-    (Carbon.sepConj_mono (Carbon.ptsTo_uninit_of_full addr (leBytes128 v)) (Entails.refl _))
-    (Carbon.bupd_frame_r _ R)
+    (AtomSep.sepConj_mono (AtomSep.ptsTo_uninit_of_full addr (leBytes128 v)) (Entails.refl _))
+    (AtomSep.bupd_frame_r _ R)
 
 /-- Lift a relocation-free `subAtom` proof over `[start .. start + len]` back to `parentAtom`. -/
 theorem step_subAtom_lift {onExit : ProcessOutcome → Prop}
@@ -433,9 +433,9 @@ theorem step_subAtom_lift {onExit : ProcessOutcome → Prop}
       (CodeAtomLoaded (subAtom idx bs)
         (shiftPl pl0 (pl0.atomAddr parentAtom.id + BitVec.ofNat 64 start)) ∗
         Pre ∗ CodeAtomLoaded parentAtom pl0) := by
-    conv => lhs; rw [Carbon.pers_dup (CodeAtomLoaded parentAtom pl0)]
-    rw [Carbon.sepConj_assoc]
-    refine Entails.trans (Carbon.sepConj_mono hSub (Entails.refl _)) ?_
+    conv => lhs; rw [AtomSep.pers_dup (CodeAtomLoaded parentAtom pl0)]
+    rw [AtomSep.sepConj_assoc]
+    refine Entails.trans (AtomSep.sepConj_mono hSub (Entails.refl _)) ?_
     sep_perm
   refine Reaches.mono_pre hdup (hSubProof (CodeAtomLoaded parentAtom pl0) ?_)
   change Reaches onExit
@@ -487,7 +487,7 @@ theorem zetasAtom_u16_zext32_ne_0x8000 {k : Nat} (hk : k < 128) :
 @[simp] theorem vec32ToBytes_length (vecs : Fin 32 → BitVec 128) :
     (vec32ToBytes vecs).length = 512 := by
   unfold vec32ToBytes
-  have h16 : ∀ x : BitVec 128, (leBytes128 x).length = 16 := Carbon.length_leBytes128
+  have h16 : ∀ x : BitVec 128, (leBytes128 x).length = 16 := AtomSep.length_leBytes128
   simp [List.length_flatten, List.map_map, Function.comp_def, h16]
 
 @[simp] theorem poly16ToBytes_length (p : Poly16) :
@@ -500,7 +500,7 @@ private theorem map_leBytes128_flatten_length (vecs : Fin 32 → BitVec 128) :
   | [] => rfl
   | k :: xs => by
     simp only [List.map_cons, List.flatten_cons, List.length_append,
-      Carbon.length_leBytes128, map_leBytes128_flatten_length vecs xs, List.length_cons]
+      AtomSep.length_leBytes128, map_leBytes128_flatten_length vecs xs, List.length_cons]
     omega
 
 theorem vec32ToBytes_slice16 (vecs : Fin 32 → BitVec 128) (k : Fin 32) :
@@ -520,8 +520,8 @@ theorem vec32ToBytes_slice16 (vecs : Fin 32 → BitVec 128) (k : Fin 32) :
     rw [map_leBytes128_flatten_length, List.length_take, List.length_finRange,
       Nat.min_eq_left (by omega)]
   rw [List.drop_left' hlen_pre, List.map_cons, List.flatten_cons,
-    List.take_append_of_le_length (by rw [Carbon.length_leBytes128]),
-    List.take_of_length_le (by rw [Carbon.length_leBytes128])]
+    List.take_append_of_le_length (by rw [AtomSep.length_leBytes128]),
+    List.take_of_length_le (by rw [AtomSep.length_leBytes128])]
 
 private theorem readLE8_eq_word64 (bs : List (BitVec 8)) (off : Nat) :
     readLE bs off 8 = word64OfBytesLE bs off := by
@@ -547,7 +547,7 @@ theorem bytesToPoly16_vec32ToBytes (vecs : Fin 32 → BitVec 128) :
     funext k
     rw [polyVec128_bytesToPoly16_word128,
       word128OfBytesLE_eq_slice16 (vec32ToBytes vecs) (16 * k.val),
-      vec32ToBytes_slice16 vecs k, Carbon.word128OfBytesLE_leBytes128]
+      vec32ToBytes_slice16 vecs k, AtomSep.word128OfBytesLE_leBytes128]
   conv => rhs; rw [← hpv]
   exact (vec128ToPoly16_polyVec128 (by simp [bytesToPoly16])).symm
 
@@ -566,7 +566,7 @@ theorem poly16ToBytes_bytesToPoly16 {bs : List (BitVec 8)} (hbs : bs.length = 51
         (bs.drop (16 * k.val)).take 16 := by
       unfold poly16ToBytes
       rw [vec32ToBytes_slice16, polyVec128_bytesToPoly16_word128,
-        Carbon.Pure.leBytes128_word128OfBytesLE (by omega)]
+        AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)]
     have hget := congrArg (fun l => l.getD (i % 16) 0#8) hsl
     simp only [List.getD_eq_getElem?_getD, List.getElem?_take, List.getElem?_drop,
       show i % 16 < 16 by omega, ↓reduceIte] at hget
@@ -619,7 +619,7 @@ theorem vec32SlotsFrom_eq_ptsTo_slice (base : BitVec 64) (dq : Dfrac)
         (base + BitVec.ofNat 64 (16 * startIdx)) +
           BitVec.ofNat 64 (((vec32ToBytes vecs).drop (16 * startIdx)).take 16).length := by
       rw [hlen1, BitVec.add_assoc, ← BitVec.ofNat_add, Nat.mul_succ]
-    rw [hadd, ← Carbon.ptsTo_append (by rw [hlen1, hlen2]; omega)]
+    rw [hadd, ← AtomSep.ptsTo_append (by rw [hlen1, hlen2]; omega)]
     congr 1
     have hmul : 16 * (m + 1) = 16 + 16 * m := by omega
     rw [hmul]
@@ -650,16 +650,16 @@ theorem vec16PairsFrom_eq_slots16 (base : BitVec 64) (dq : Dfrac)
     rw [hm2]
     dsimp only [vec16PairsFrom, vec32SlotsFrom]
     have hp1 : 2 * pairIdx + 1 + 1 = 2 * (pairIdx + 1) := by omega
-    rw [hp1, ih (pairIdx + 1) (by omega), ← Carbon.sepConj_assoc]
+    rw [hp1, ih (pairIdx + 1) (by omega), ← AtomSep.sepConj_assoc]
     congr 1
     have h32 : 32 * pairIdx = 16 * (2 * pairIdx) := by omega
     have h16 : base + BitVec.ofNat 64 (16 * (2 * pairIdx + 1)) =
         (base + BitVec.ofNat 64 (16 * (2 * pairIdx))) +
           BitVec.ofNat 64 (leBytes128 (vecs ⟨(2 * pairIdx) % 32, Nat.mod_lt _ (by decide)⟩)).length := by
-      rw [Carbon.length_leBytes128, BitVec.add_assoc, ← BitVec.ofNat_add]
+      rw [AtomSep.length_leBytes128, BitVec.add_assoc, ← BitVec.ofNat_add]
       congr 2
-    rw [h32, h16, Carbon.ptsTo_append
-      (by rw [Carbon.length_leBytes128, Carbon.length_leBytes128]; omega)]
+    rw [h32, h16, AtomSep.ptsTo_append
+      (by rw [AtomSep.length_leBytes128, AtomSep.length_leBytes128]; omega)]
 
 theorem ptsTo_vec32ToBytes_eq_pairs32 (base : BitVec 64) (dq : Dfrac)
     (vecs : Fin 32 → BitVec 128) :
@@ -683,7 +683,7 @@ theorem ptsToUninit_eq_uninitSlots (base : BitVec 64) (startOff stride n : Nat)
   | succ k ih =>
     have hmul : stride * (k + 1) = stride + stride * k := by rw [Nat.mul_succ, Nat.add_comm]
     rw [hmul] at hbnd ⊢
-    rw [Carbon.ptsToUninit_add (by omega)]
+    rw [AtomSep.ptsToUninit_add (by omega)]
     have hadd : (base + BitVec.ofNat 64 startOff) + BitVec.ofNat 64 stride =
         base + BitVec.ofNat 64 (startOff + stride) := by
       rw [BitVec.add_assoc, ← BitVec.ofNat_add]
@@ -695,7 +695,7 @@ theorem ptsToUninit_eq_uninitSlots (base : BitVec 64) (startOff stride n : Nat)
     (startOff stride : Nat) : Nat → SepProp
   | 0 => emp
   | n + 1 =>
-    ptsTo (base + BitVec.ofNat 64 startOff) dq (Carbon.Pure.readSlice bs startOff stride) ∗
+    ptsTo (base + BitVec.ofNat 64 startOff) dq (AtomSep.Pure.readSlice bs startOff stride) ∗
       sliceSlots base dq bs (startOff + stride) stride n
 
 theorem sliceSlots_eq_ptsTo (base : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8))
@@ -703,25 +703,25 @@ theorem sliceSlots_eq_ptsTo (base : BitVec 64) (dq : Dfrac) (bs : List (BitVec 8
     (hlen : startOff + stride * n ≤ bs.length) (hbnd64 : bs.length ≤ 2 ^ 64) :
     sliceSlots base dq bs startOff stride n =
       ptsTo (base + BitVec.ofNat 64 startOff) dq
-        (Carbon.Pure.readSlice bs startOff (stride * n)) := by
+        (AtomSep.Pure.readSlice bs startOff (stride * n)) := by
   induction n generalizing startOff with
-  | zero => simp [sliceSlots, Carbon.Pure.readSlice]
+  | zero => simp [sliceSlots, AtomSep.Pure.readSlice]
   | succ k ih =>
     have hmul : stride * (k + 1) = stride + stride * k := by rw [Nat.mul_succ, Nat.add_comm]
     rw [hmul] at hlen
     dsimp only [sliceSlots]
     rw [ih (startOff + stride) (by omega)]
-    have hlen1 : (Carbon.Pure.readSlice bs startOff stride).length = stride :=
-      Carbon.Pure.readSlice_length (by omega)
-    have hlen2 : (Carbon.Pure.readSlice bs (startOff + stride) (stride * k)).length = stride * k :=
-      Carbon.Pure.readSlice_length (by omega)
+    have hlen1 : (AtomSep.Pure.readSlice bs startOff stride).length = stride :=
+      AtomSep.Pure.readSlice_length (by omega)
+    have hlen2 : (AtomSep.Pure.readSlice bs (startOff + stride) (stride * k)).length = stride * k :=
+      AtomSep.Pure.readSlice_length (by omega)
     have hadd : base + BitVec.ofNat 64 (startOff + stride) =
         (base + BitVec.ofNat 64 startOff) +
-          BitVec.ofNat 64 (Carbon.Pure.readSlice bs startOff stride).length := by
+          BitVec.ofNat 64 (AtomSep.Pure.readSlice bs startOff stride).length := by
       rw [hlen1, BitVec.add_assoc, ← BitVec.ofNat_add]
-    rw [hadd, ← Carbon.ptsTo_append (by rw [hlen1, hlen2]; omega)]
+    rw [hadd, ← AtomSep.ptsTo_append (by rw [hlen1, hlen2]; omega)]
     congr 1
-    dsimp only [Carbon.Pure.readSlice]
+    dsimp only [AtomSep.Pure.readSlice]
     rw [hmul]
     have h1 : ((bs.drop startOff).take (stride + stride * k)).take stride =
         (bs.drop startOff).take stride := by

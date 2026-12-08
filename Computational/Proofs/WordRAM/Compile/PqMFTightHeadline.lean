@@ -9,24 +9,24 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.IntermediateSpecs.LegacyHeadlines.Pqxdh
+public import Computational.Proofs.IntermediateSpecs.LegacyHeadlines.Pqxdh  -- proof-setup: allow-public-import
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindBundle
 import Computational.Proofs.SpecLemmas.Pqxdh.Security.HeadlineDelta
 import Computational.Proofs.WordRAM.Compile.PqMFTightLink
-import Computational.Proofs.WordRAM.Compile.PqMFTightRawAuth
 import Computational.Proofs.WordRAM.Compile.PqMFTightRawKeyInd
 import Computational.Proofs.WordRAM.Form1.Pqxdh.AbstractBridge
 import Computational.Proofs.WordRAM.Form1.Pqxdh.Assembly
-import Computational.Proofs.WordRAM.Form1.Pqxdh.AssemblyKind
-import Computational.Proofs.WordRAM.Form1.Pqxdh.CanonAuFuelsT
-import Computational.Proofs.WordRAM.Form1.Pqxdh.CanonAuHeadlineClosed
-import Computational.Proofs.WordRAM.Form1.Pqxdh.CanonAuHeadlineT
+import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5GdhRecvCert
+import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5GdhSendCert
+import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5SigShcrCert
+import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WCpaCert
+import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WIntCert
+import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WInterface
+import Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCert
 import Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiCompInst
 import Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiHeadlineClosed
 import Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiResT
 import Computational.Proofs.WordRAM.Form1.Pqxdh.Desc
-import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonAuthCpaFlip
-import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonAuthCpaSimClose
 import Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonRes
 import Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly
 import Computational.Proofs.WordRAM.Link.PqxdhLink2Witness
@@ -37,6 +37,10 @@ import Computational.Proofs.WordRAM.Link.PqxdhLink2Witness
 Untrusted, proofs only (`Computational/Proofs/WordRAM/Compile/`, `std3` axioms only).
 Does **not** modify any specification or theorem file under `Computational/Specifications/` or
 `Computational/Theorems/`.
+
+Assembles Lemma 1a (`KeyInd` at `2 ^ 27`) from `CanonKiHeadlineClosed` + `PqMFTightRawKeyInd`
+and Lemma 1b (`Auth` at `2 ^ 30`, Audit-M5 RO-cache-persisting 10-arm split) from the 10
+unconditional per-arm Word-RAM certificates via `AuthM5WInterface.pqxdhAuth1KeyAbstractδAt_30_of_10arms`.
 -/
 
 public section
@@ -54,37 +58,35 @@ open _root_.SignalPqxdh.Security.Abstract (PqxdhAbstractδAt PqxdhAuth1KeyAbstra
   PqxdhCorrectAndSecureAbstractδAt PqxdhKeyIndAbstractδAt pqxdhKeyIndInSecBoundδ)
 open Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindBundle
   (pqxdhKeyInd1KeyKindCostedSims_securityδ)
-open Computational.Proofs.WordRAM.Compile.PqMFTightLink (TightCert1 TightCert2 auth_ck_link_tight
-  auth_cpa_link_tight auth_int_link_tight auth_mk_link_tight gdh_link_tight mkAuthCtx mkKeyIndCtx
-  shcr_link_tight sig_link_tight)
-open Computational.Proofs.WordRAM.Compile.PqMFTightRawAuth (auth_ck_rawStats auth_cpa_rawStats
-  auth_gdh_rawStats auth_int_rawStats auth_msgk_rawStats auth_shcr_rawStats auth_sig_rawStats)
+open Computational.Proofs.WordRAM.Compile.PqMFTightLink (TightCert1 TightCert2 gdh_link_tight
+  mkKeyIndCtx shcr_link_tight sig_link_tight)
 open Computational.Proofs.WordRAM.Compile.PqMFTightRawKeyInd (keyInd_gdh_rawStats
   keyInd_shcr_rawStats keyInd_sig_rawStats)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.AbstractBridge (allGameQueriesFit_of_extGameAdvRAM
-  le_inSecAeadCpa le_inSecGapDh le_inSecGapSig le_inSecKemShCr le_inSecPrfCk le_inSecPrfHmac
-  le_inSecPrfMsgKeys pqxdhAuthAdvantageBoundδ_mono pqxdhKeyIndAdvantageBoundActiveδ_mono
-  spqrOutBoundedLinear_of_abstract unboundedAuthSide_of_abstract unboundedSide_of_abstract)
+  le_inSecGapDh le_inSecGapSig le_inSecKemShCr pqxdhKeyIndAdvantageBoundActiveδ_mono
+  spqrOutBoundedLinear_of_abstract unboundedSide_of_abstract)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.Assembly (KeyIndReds)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.AssemblyKind (auth1KeyKind_boundδ)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonAuFuelsT (authAdvLinkSpqr_of_canonKernelSimT)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonAuHeadlineT (authCanonExecHypsT_of_leaves)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5GdhRecvCert (authM5GdhRecvCert_closed)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5GdhSendCert (authM5GdhSendCert_closed)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5SigShcrCert (authM5ShcrCert_closed
+  authM5SigCert_closed)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WCpaCert (authM5CpaCert_closed)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WIntCert (authM5IntCert_closed)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WInterface
+  (pqxdhAuth1KeyAbstractδAt_30_of_10arms)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.AuthM5WPrfCert (authM5CkRecvCert_closed
+  authM5CkSendCert_closed authM5MkRecvCert_closed authM5MkSendCert_closed)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiCompInst
   (keyIndAdvLinkSpqr_of_canonKernelSimHT)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiHeadlineClosed (keyIndCanonExecHypsT_closed)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiResT (clampBoundedAdvKeyIndT
   clampKeyIndFamilyT clampKeyIndFamilyT_securityδ)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.Desc (natFieldBits_two_pow_20_le
-  natFieldBits_two_pow_22_le)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.Desc (natFieldBits_two_pow_20_le)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonRes (clampBudget clampBudget_idem
   gdhPrimQueryBudget_clampBudget gdhQueryBudget_clampBudget keyIndAdvOK_clampBudget
   keyIndBudgetClamped_clampBudget keyIndKindCounts_clampBudget pqxdhRAMTimeSplit_clampBudget_ki
-  res1ForAbstract_of_canonArm1 res2ForAbstract_of_canonArm2 two_pow_18_le_authNIO
-  two_pow_18_le_keyIndNIO unboundedSide_clampBudget)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonAuHeadlineClosed (AuCpaKernelSimClosed
-  authChainHonestHypsT_of_cpaCH authQueryCapHypsT_of_cpaKernel authSimHoleHypsT_of_cpaKernel)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonAuthCpaFlip (authCpaCH)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonAuthCpaSimClose (auCpa_kernel_closed)
+  res1ForAbstract_of_canonArm1 res2ForAbstract_of_canonArm2 two_pow_18_le_keyIndNIO
+  unboundedSide_clampBudget)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.UnboundedAssembly (KeyIndAdvLinkSpqr
   Res1ForAbstract Res2ForAbstract)
 open Computational.Proofs.WordRAM.Link.PqxdhLink2Witness (link2ExecSound)
@@ -178,54 +180,13 @@ theorem pqxdhKeyIndAbstractδAt_27_closed (S : Setup) :
 /-- **Tightened unconditional Lemma 1b (`PqxdhAuth1KeyAbstractδAt (2 ^ 30) S`, 128 MiB — 256× below
 `authAdviceBudget = 2 ^ 38`, zero open hypotheses).** -/
 theorem pqxdhAuth1KeyAbstractδAt_30_closed (S : Setup) :
-    PqxdhAuth1KeyAbstractδAt (2 ^ 30) S := by
-  let hCpaKern : AuCpaKernelSimClosed S := fun b _ _ hs A hFit => auCpa_kernel_closed S b hs A hFit
-  let H := (authCanonExecHypsT_of_leaves (authChainHonestHypsT_of_cpaCH S (authCpaCH S))
-    (authQueryCapHypsT_of_cpaKernel S hCpaKern)
-    (authSimHoleHypsT_of_cpaKernel S hCpaKern)).toPhaseHyps
-  intro hS P hP hSpqr δ hδ b w n T_A D_A _nIO hw hn hnMax hOK hDA A hA _T_H _D_H
-  have hUnb := unboundedAuthSide_of_abstract hS hw hn hnMax hOK
-  have hFit := allGameQueriesFit_of_extGameAdvRAM hA
-  have ctx := mkAuthCtx hP hSpqr hw hn hnMax hOK hDA A hA
-  have hRawSig := auth_sig_rawStats hUnb (H.fuels b w n)
-  have hRawGdh := auth_gdh_rawStats hUnb (H.fuels b w n)
-  have hRawCk := auth_ck_rawStats hUnb (H.fuels b w n)
-  have hRawMk := auth_msgk_rawStats hUnb (H.fuels b w n)
-  have hRawInt := auth_int_rawStats hUnb (H.fuels b w n)
-  have hRawShcr := auth_shcr_rawStats hUnb (H.fuels b w n)
-  have hRawCpa := auth_cpa_rawStats hUnb (H.fuels b w n)
-  obtain ⟨_, hSigB, hSigR, hSigLe⟩ := sig_link_tight ctx
-    (TightCert1.of_raw (D_tight := 2 ^ 30) (nfbN₀ := 48) (K_pc := 23) hRawSig natFieldBits_two_pow_22_le)
-    ((res1ForAbstract_of_canonArm1 le_rfl (by rw [hRawSig.r_eq]; decide) (two_pow_18_le_authNIO n) le_rfl le_rfl (H.sig_phase b w n hUnb)).ok_sig _)
-  obtain ⟨_, hGdhB, hGdhR, hGdhLe⟩ := gdh_link_tight ctx
-    (TightCert1.of_raw (D_tight := 2 ^ 30) (nfbN₀ := 48) (K_pc := 23) hRawGdh natFieldBits_two_pow_22_le)
-    ((res1ForAbstract_of_canonArm1 le_rfl (by rw [hRawGdh.r_eq]; decide) (two_pow_18_le_authNIO n) le_rfl le_rfl (H.gdh_phase b w n hUnb)).ok_gdh _)
-  obtain ⟨_, hCkB, hCkR, hCkLe⟩ := auth_ck_link_tight ctx
-    (TightCert1.of_raw (D_tight := 2 ^ 30) (nfbN₀ := 48) (K_pc := 23) hRawCk natFieldBits_two_pow_22_le)
-    ((res1ForAbstract_of_canonArm1 le_rfl (by rw [hRawCk.r_eq]; decide) (two_pow_18_le_authNIO n) le_rfl le_rfl (H.ck_phase b w n hUnb)).ok_ck _)
-  obtain ⟨_, hMkB, hMkR, hMkLe⟩ := auth_mk_link_tight ctx
-    (TightCert1.of_raw (D_tight := 2 ^ 30) (nfbN₀ := 48) (K_pc := 23) hRawMk natFieldBits_two_pow_22_le)
-    ((res1ForAbstract_of_canonArm1 le_rfl (by rw [hRawMk.r_eq]; decide) (two_pow_18_le_authNIO n) le_rfl le_rfl (H.mk_phase b w n hUnb)).ok_mk _)
-  obtain ⟨_, hHmB, hHmR, hHmLe⟩ := auth_int_link_tight ctx
-    (TightCert1.of_raw (D_tight := 2 ^ 30) (nfbN₀ := 48) (K_pc := 23) hRawInt natFieldBits_two_pow_22_le)
-    ((res1ForAbstract_of_canonArm1 le_rfl (by rw [hRawInt.r_eq]; decide) (two_pow_18_le_authNIO n) le_rfl le_rfl (H.int_phase b w n hUnb)).ok_int _)
-  obtain ⟨_, hShcrB, hShcrR, hShcrLe⟩ := shcr_link_tight (link2ExecSound S) ctx
-    (TightCert2.of_raw (D_tight := 2 ^ 30) (nfbN₀ := 48) (K_pc1 := 23) (K_pc2 := 23) hRawShcr natFieldBits_two_pow_22_le)
-    (res2ForAbstract_of_canonArm2 le_rfl (by rw [hRawShcr.r_eq]; decide) (two_pow_18_le_authNIO n) le_rfl le_rfl (H.shcr_phase b w n hUnb)).ok
-  obtain ⟨_, hCpaB, hCpaR, hCpaLe⟩ := auth_cpa_link_tight (link2ExecSound S) hn ctx
-    (TightCert2.of_raw (D_tight := 2 ^ 30) (nfbN₀ := 48) (K_pc1 := 23) (K_pc2 := 23) hRawCpa natFieldBits_two_pow_22_le)
-    (res2ForAbstract_of_canonArm2 le_rfl (by rw [hRawCpa.r_eq]; decide) (two_pow_18_le_authNIO n) le_rfl le_rfl (H.cpa_phase b w n hUnb)).ok
-  obtain ⟨hL1, hL2, hL3, hL4, hL5, hL6, hL7⟩ :=
-    authAdvLinkSpqr_of_canonKernelSimT hUnb.1 hFit (H.kernel_sim b w n hUnb A hFit)
-      P hP (spqrOutBoundedLinear_of_abstract hSpqr)
-  have hBound := (auth1KeyKind_boundδ S P hP δ hδ b A).trans_eq
-    (by rw [← hL1, ← hL2, ← hL3, ← hL4, ← hL5, ← hL6, ← hL7])
-  refine hBound.trans ?_
-  exact pqxdhAuthAdvantageBoundδ_mono
-    (hSigLe.trans (le_inSecGapSig hSigB hSigR)) (hShcrLe.trans (le_inSecKemShCr hShcrB hShcrR))
-    (hGdhLe.trans (le_inSecGapDh hGdhB hGdhR)) (hCkLe.trans (le_inSecPrfCk hCkB hCkR))
-    (hMkLe.trans (le_inSecPrfMsgKeys hMkB hMkR)) (hCpaLe.trans (le_inSecAeadCpa hCpaB hCpaR))
-    (hHmLe.trans (le_inSecPrfHmac hHmB hHmR))
+    PqxdhAuth1KeyAbstractδAt (2 ^ 30) S :=
+  pqxdhAuth1KeyAbstractδAt_30_of_10arms
+    (authM5SigCert_closed S) (authM5ShcrCert_closed S)
+    (authM5GdhSendCert_closed S) (authM5GdhRecvCert_closed S)
+    (authM5CkSendCert_closed S) (authM5CkRecvCert_closed S)
+    (authM5MkSendCert_closed S) (authM5MkRecvCert_closed S)
+    (authM5CpaCert_closed S) (authM5IntCert_closed S)
 
 /-- **Tightened unconditional combined Lemma 1 (`PqxdhAbstractδAt (2 ^ 27) (2 ^ 30) S`,
 16 MiB `KeyInd` + 128 MiB `Auth`, zero open hypotheses).** -/

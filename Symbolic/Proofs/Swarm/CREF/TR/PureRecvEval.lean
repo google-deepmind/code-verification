@@ -84,8 +84,7 @@ open Symbolic.Swarm.TRREF.GrowthRecordPure (pureSpqr)
     | _ => false
 
 theorem pureDrawsCoins_false_of_found {PQ : Type} {C : Crypto} {st : SessionState PQ}
-    {their : PublicKey} {ck : ChainKey}
-    (hfind : RatchetState.findReceiverChainKey
+    {their : PublicKey} {ck : ChainKey} (hfind : RatchetState.findReceiverChainKey
         ⟨st.rootKey, st.senderChain, st.receiverChains, st.previousCounter, maxForwardJumps⟩
         their = .ok (some ck)) :
     pureDrawsCoins C st their = false := by
@@ -94,8 +93,7 @@ theorem pureDrawsCoins_false_of_found {PQ : Type} {C : Crypto} {st : SessionStat
 
 theorem pureDrawsCoins_true_of_ratchet {PQ : Type} {C : Crypto} {st : SessionState PQ}
     {their : PublicKey} {remIk : IdentityKey} {sc : SenderChain} {rk1 : BitVec 256} {ck : ChainKey}
-    (hrem : st.remoteIdentity = some remIk)
-    (hfind : RatchetState.findReceiverChainKey
+    (hrem : st.remoteIdentity = some remIk) (hfind : RatchetState.findReceiverChainKey
         ⟨st.rootKey, st.senderChain, st.receiverChains, st.previousCounter, maxForwardJumps⟩
         their = .ok none)
     (hsc : st.senderChain = some sc)
@@ -110,8 +108,7 @@ theorem pureDrawsCoins_cases {PQ : Type} (C : Crypto) (st : SessionState PQ) (th
     RatchetState.findReceiverChainKey
         ⟨st.rootKey, st.senderChain, st.receiverChains, st.previousCounter, maxForwardJumps⟩
         their = .ok none ∧
-      ∃ sc r, st.senderChain = some sc ∧
-        rootCreateChain C st.rootKey their sc.ratchetKey.privateKey = .ok r := by
+      ∃ sc r, st.senderChain = some sc ∧ rootCreateChain C st.rootKey their sc.ratchetKey.privateKey = .ok r := by
   unfold pureDrawsCoins at h
   rw [Bool.and_eq_true] at h; obtain ⟨_, h⟩ := h
   split at h
@@ -128,8 +125,7 @@ theorem pureDrawsCoins_cases {PQ : Type} (C : Crypto) (st : SessionState PQ) (th
 def PureDecryptCoinsOk {PQ : Type} (C : Crypto) (st : SessionState PQ) (their : PublicKey)
     (coins : BitVec 256) : Prop :=
   (pureDrawsCoins C st their = false → coins = 0#256) ∧
-  (pureDrawsCoins C st their = true →
-    ∃ bs : List (BitVec 8), bs.length = 32 ∧ coins = pureCoinsOf bs)
+  (pureDrawsCoins C st their = true → ∃ bs : List (BitVec 8), bs.length = 32 ∧ coins = pureCoinsOf bs)
 
 theorem pureDecryptCoinsOk_of_draws_false {PQ : Type} {C : Crypto} {st : SessionState PQ}
     {their : PublicKey} (h : pureDrawsCoins C st their = false) :
@@ -137,19 +133,16 @@ theorem pureDecryptCoinsOk_of_draws_false {PQ : Type} {C : Crypto} {st : Session
   ⟨fun _ => rfl, fun ht => by rw [h] at ht; cases ht⟩
 
 theorem pureDecryptCoinsOk_of_draws_true {PQ : Type} {C : Crypto} {st : SessionState PQ}
-    {their : PublicKey} {bs : List (BitVec 8)}
-    (h : pureDrawsCoins C st their = true) (hlen : bs.length = 32) :
+    {their : PublicKey} {bs : List (BitVec 8)} (h : pureDrawsCoins C st their = true) (hlen : bs.length = 32) :
     PureDecryptCoinsOk C st their (pureCoinsOf bs) :=
   ⟨(by intro hf; rw [h] at hf; cases hf), fun _ => ⟨bs, hlen, rfl⟩⟩
 
 @[local simp] private theorem exec_pure {σ α : Type} (a : α) (s : σ) :
     Mut.exec (pure a : Mut σ α) s = (.ok a, s) := rfl
 
-@[local simp] private theorem exec_get {σ : Type} (s : σ) :
-    Mut.exec (get : Mut σ σ) s = (.ok s, s) := rfl
+@[local simp] private theorem exec_get {σ : Type} (s : σ) : Mut.exec (get : Mut σ σ) s = (.ok s, s) := rfl
 
-@[local simp] private theorem exec_set {σ : Type} (s' s : σ) :
-    Mut.exec (set s' : Mut σ PUnit) s = (.ok (), s') := rfl
+@[local simp] private theorem exec_set {σ : Type} (s' s : σ) : Mut.exec (set s' : Mut σ PUnit) s = (.ok (), s') := rfl
 
 @[local simp] private theorem exec_modify {σ : Type} (f : σ → σ) (s : σ) :
     Mut.exec (modify f : Mut σ PUnit) s = (.ok (), f s) := rfl
@@ -168,8 +161,7 @@ theorem pureDecryptCoinsOk_of_draws_true {PQ : Type} {C : Crypto} {st : SessionS
       | (.error e, s') => (.error e, s') :=
   _root_.Symbolic.Swarm.CREF.CliPureRcv.RecvWirePure.exec_bind_hw m f s
 
-@[local simp] private theorem exec_onRatchet {PQ α : Type} (m : Mut RatchetState α)
-    (t : TripleRatchet PQ) :
+@[local simp] private theorem exec_onRatchet {PQ α : Type} (m : Mut RatchetState α) (t : TripleRatchet PQ) :
     Mut.exec (TripleRatchet.onRatchet m) t =
       ((Mut.exec m t.ratchet).1, { t with ratchet := (Mut.exec m t.ratchet).2 }) := by
   unfold TripleRatchet.onRatchet zoom
@@ -177,10 +169,8 @@ theorem pureDecryptCoinsOk_of_draws_true {PQ : Type} {C : Crypto} {st : SessionS
 
 theorem ensureReceiverChain_coins_irrel_of_pureDrawsCoins_false {PQ : Type}
     (C : Crypto) (st : SessionState PQ) (their : PublicKey) (c₁ c₂ : BitVec 256)
-    (hrem : st.remoteIdentity.isSome = true)
-    (hno : pureDrawsCoins C st their = false) :
-    let r0 : RatchetState :=
-      ⟨st.rootKey, st.senderChain, st.receiverChains, st.previousCounter, maxForwardJumps⟩
+    (hrem : st.remoteIdentity.isSome = true) (hno : pureDrawsCoins C st their = false) :
+    let r0 : RatchetState := ⟨st.rootKey, st.senderChain, st.receiverChains, st.previousCounter, maxForwardJumps⟩
     Mut.exec (RatchetState.ensureReceiverChain C their c₁) r0 =
       Mut.exec (RatchetState.ensureReceiverChain C their c₂) r0 := by
   intro r0
@@ -215,8 +205,7 @@ theorem ensureReceiverChain_coins_irrel_of_pureDrawsCoins_false {PQ : Type}
 theorem tryDecryptFromRecordW_coins_irrel_of_pureDrawsCoins_false {PQ PQC : Type} [Inhabited PQ]
     (C : Crypto) (W_aes : AesW) (spqr : Spqr PQ PQC)
     (expected : Option (List (BitVec 8))) (msg : SignalMessage) (msgType : MessageType)
-    (c₁ c₂ : BitVec 256) (st : SessionState PQ)
-    (hrem : st.remoteIdentity.isSome = true)
+    (c₁ c₂ : BitVec 256) (st : SessionState PQ) (hrem : st.remoteIdentity.isSome = true)
     (hno : pureDrawsCoins C st msg.senderRatchetKey = false) :
     Proofs.libsignal.SR.SessionState.tryDecryptFromRecordW C W_aes spqr expected msg msgType c₁ st =
       Proofs.libsignal.SR.SessionState.tryDecryptFromRecordW C W_aes spqr expected msg msgType c₂ st := by
@@ -225,14 +214,12 @@ theorem tryDecryptFromRecordW_coins_irrel_of_pureDrawsCoins_false {PQ PQC : Type
   · rfl
   · suffices h : Mut.exec (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW C W_aes spqr
         expected msg msgType c₁) st =
-        Mut.exec (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW C W_aes spqr
-          expected msg msgType c₂) st by
+        Mut.exec (Proofs.libsignal.SR.SessionState.tryDecryptWithStateW C W_aes spqr expected msg msgType c₂) st by
       rw [h]
     cases hrem_opt : st.remoteIdentity with
     | none => rw [hrem_opt] at hrem; cases hrem
     | some remIk =>
-      have hens := ensureReceiverChain_coins_irrel_of_pureDrawsCoins_false C st msg.senderRatchetKey
-        c₁ c₂ hrem hno
+      have hens := ensureReceiverChain_coins_irrel_of_pureDrawsCoins_false C st msg.senderRatchetKey c₁ c₂ hrem hno
       unfold Proofs.libsignal.SR.SessionState.tryDecryptWithStateW
         TripleRatchet.fromSessionState SessionState.takeRatchetState SessionState.takePqRatchetState
       simp only [exec_bind, exec_get, exec_modifyGet, exec_liftE, exec_modify, exec_pure, hrem_opt]
@@ -271,8 +258,7 @@ theorem tryDecryptFromRecordW_coins_irrel_of_pureDrawsCoins_false {PQ PQC : Type
 theorem pureEvalRecvWireWithCoinsW_some_inv {C : Crypto} {W : AesW} {S : SpqrModel}
     {g : RecvWireGhost} {coins : BitVec 256} {out : List (BitVec 8) × List (BitVec 8)}
     (h : pureEvalRecvWireWithCoinsW C W S g coins = some out) :
-    ∃ (body : List (BitVec 8)) (msg : SignalMessage) (role : Role),
-      g.wireBytes = 2#8 :: body ∧
+    ∃ (body : List (BitVec 8)) (msg : SignalMessage) (role : Role), g.wireBytes = 2#8 :: body ∧
       SignalMessage.tryFrom protoSignalCodec body = .ok msg ∧
       evalOpen g.who g.sess = some (role, g.sess) ∧
       out.1 = encodeRecord ⟨some (storedSession g.sess
@@ -307,8 +293,7 @@ private theorem encReceiverChain_length_le_encSession_pure (s : Session HwBytes)
   _root_.Symbolic.Proofs.Swarm.SharedHelpers.encReceiverChain_le_encSession s rc hrc
 
 theorem recordBytes_sessionToRecordRecPending_of_pureCanonical_Q
-    {Q : HwBytes → Prop} {bs : HwBytes} {s : Session HwBytes}
-    (hc : TR.Pure.slots_RecordCanonical_Q Q bs s) :
+    {Q : HwBytes → Prop} {bs : HwBytes} {s : Session HwBytes} (hc : TR.Pure.slots_RecordCanonical_Q Q bs s) :
     recordBytes (sessionToRecordRecPending s) = encodeRecord ⟨some s⟩ ∧
       bs = recordBytes (sessionToRecordRecPending s) := by
   obtain ⟨henc_eq, _, ⟨_, _, hchains_sc, halice_lt, _, hpq_lt, hsess_lt⟩⟩ := hc
@@ -322,8 +307,7 @@ theorem recordBytes_sessionToRecordRecPending_of_pureCanonical_Q
   exact ⟨hrec, henc_eq.trans hrec.symm⟩
 
 theorem pqStateOf_of_pureCanonical_Q
-    {Q : HwBytes → Prop} {bs : HwBytes} {s : Session HwBytes}
-    (hc : TR.Pure.slots_RecordCanonical_Q Q bs s) :
+    {Q : HwBytes → Prop} {bs : HwBytes} {s : Session HwBytes} (hc : TR.Pure.slots_RecordCanonical_Q Q bs s) :
     pqStateOf bs = s.state.pqRatchetState := by
   have ⟨_, hbs⟩ := recordBytes_sessionToRecordRecPending_of_pureCanonical_Q hc
   rw [hbs, pqStateOf_recordBytes, sessionToRecordRecPending_pqRatchetState]
@@ -338,9 +322,7 @@ theorem pqStateOf_eq_of_pureWireRecCanon {bs : List (BitVec 8)} {s : Session (Li
 
 theorem trRecordCanon_of_pureWireRecCanon_pqInj
     (r₀ : ProtocolSetup) (p : Participant) {bs : List (BitVec 8)} {s : Session (List (BitVec 8))}
-    (hwc : TR.Pure.WireRecCanon bs)
-    (henc : bs = encodeRecord ⟨some s⟩)
-    (hooo : SpqrOooBounded s.state.pqRatchetState)
+    (hwc : TR.Pure.WireRecCanon bs) (henc : bs = encodeRecord ⟨some s⟩) (hooo : SpqrOooBounded s.state.pqRatchetState)
     (hreclen : bs.length < 2 ^ 32 - 2 ^ 20) :
     TR.Pure.TRRecordCanon r₀ p bs := by
   obtain ⟨sess, hrc, hrin, hrq, hrem, hlen62, hnp⟩ := hwc
@@ -360,18 +342,14 @@ local macro "api_simp" " [" xs:Lean.Parser.Tactic.simpLemma,* "]"
 
 /-- A successful in-memory `messageDecryptSignalW` decrypted at the session level and stored the
 updated session (pending pre-keys cleared). -/
-theorem storedSession_of_decryptOk {Addr Key : Type}
-    (C : Crypto) (W : AesW) (spqr : Spqr (List (BitVec 8)) Key)
-    (ser : Addr → Addr → Option (List (BitVec 8)))
-    (msg : SignalMessage) (remote loc : Addr) (coins : BitVec 256)
+theorem storedSession_of_decryptOk {Addr Key : Type} (C : Crypto) (W : AesW) (spqr : Spqr (List (BitVec 8)) Key)
+    (ser : Addr → Addr → Option (List (BitVec 8))) (msg : SignalMessage) (remote loc : Addr) (coins : BitVec 256)
     (sess : Session (List (BitVec 8))) (ptBytes : List (BitVec 8))
-    (hres : (messageDecryptSignalW C W spqr ser (inMemAnswers sess) msg remote loc coins).1 =
-      .ok ptBytes) :
+    (hres : (messageDecryptSignalW C W spqr ser (inMemAnswers sess) msg remote loc coins).1 = .ok ptBytes) :
     ∃ st', SessionState.tryDecryptFromRecordW C W spqr (ser remote loc) msg .whisper coins
         sess.state = (.ok ptBytes, st') ∧
       st'.remoteIdentity.isSome ∧
-      storedSession sess (messageDecryptSignalW C W spqr ser (inMemAnswers sess) msg remote loc
-          coins).2 =
+      storedSession sess (messageDecryptSignalW C W spqr ser (inMemAnswers sess) msg remote loc coins).2 =
         { sess with state := st', pendingPreKey := none, pendingKyberPreKey := none } := by
   unfold messageDecryptSignalW inMemAnswers at hres ⊢
   unfold SessionRecord.tryDecryptFromRecordW at hres ⊢

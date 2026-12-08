@@ -61,8 +61,10 @@ impl fmt::Display for InferSource {
 #[derive(Debug, Clone)]
 pub struct ResolvedAbi {
     pub entry_args: Vec<u8>,
+    pub entry_vargs: Vec<u8>,
     pub args_source: InferSource,
     pub ret_regs: Vec<u8>,
+    pub ret_vregs: Vec<u8>,
     pub ret_source: InferSource,
     pub call_sigs: Vec<CallSig>,
     pub call_sig_sources: BTreeMap<TargetRef, InferSource>,
@@ -70,6 +72,9 @@ pub struct ResolvedAbi {
     pub inferred_blr: BTreeMap<usize, (usize, usize)>,
     pub inferred_tail_br: BTreeMap<usize, usize>,
     pub extra_noreturn: BTreeSet<TargetRef>,
+    /// Targets with explicit user `--call-sig` overrides that suppress heuristic
+    /// `is_noreturn_target` pruning (unless also listed in user `--noreturn`).
+    pub override_returning: BTreeSet<TargetRef>,
     pub matched_dwarf: Option<DwarfFnSig>,
     pub matched_oracle: Option<LlFunction>,
     pub varargs_fixed_args: Option<usize>,
@@ -146,13 +151,18 @@ pub fn infer_lean_module(path: &Path) -> Result<String> {
     };
 
     let no_ext = rel_path.with_extension("");
-    let segments: Vec<String> = no_ext
+    let mut segments: Vec<String> = no_ext
         .components()
         .filter_map(|c| match c {
             Component::Normal(s) => s.to_str().map(str::to_string),
             _ => None,
         })
         .collect();
+    // Hidden directories (such as a Lake `srcDir` like `.GeneratedLean`) are never valid Lean 4
+    // dotted module segments; strip any prefix up through the last dot-prefixed component.
+    if let Some(dot_idx) = segments.iter().rposition(|s| s.starts_with('.')) {
+        segments.drain(..=dot_idx);
+    }
     if segments.is_empty() {
         bail!(
             "cannot infer Lean module name from `{}`; pass `--atom-import` / `--namespace` explicitly",
@@ -297,9 +307,14 @@ fn inst_gpr_effects(mi: &FnMachInst) -> (Vec<u8>, Vec<u8>, bool, bool) {
             }
             (reads, writes, false, true)
         }
-        RelocExpect::Blr { arg_count, .. } => {
+        RelocExpect::Blr {
+            arg_count, is_sret, ..
+        } => {
             if let Instr::Blr(rn) = mi.inst {
                 push_gpr(&mut reads, rn);
+            }
+            if *is_sret {
+                reads.push(8);
             }
             for i in 0..(*arg_count).min(8) {
                 reads.push(i as u8);
@@ -310,7 +325,7 @@ fn inst_gpr_effects(mi: &FnMachInst) -> (Vec<u8>, Vec<u8>, bool, bool) {
             writes.push(30);
             (reads, writes, true, true)
         }
-        RelocExpect::TailBr { arg_count } => {
+        RelocExpect::TailBr { arg_count, .. } => {
             if let Instr::Br(rn) = mi.inst {
                 push_gpr(&mut reads, rn);
             }
@@ -553,6 +568,13 @@ fn inst_gpr_effects(mi: &FnMachInst) -> (Vec<u8>, Vec<u8>, bool, bool) {
                     side_effect = true;
                 }
                 Instr::SimdLdSt1Single {
+                    is_load,
+                    post_idx,
+                    rm,
+                    rn,
+                    ..
+                }
+                | Instr::SimdLdStSingle {
                     is_load,
                     post_idx,
                     rm,
@@ -1553,7 +1575,9 @@ struct PostCallRets {
     direct_strict: BTreeMap<TargetRef, usize>,
     /// Post-call reads including `ret` forwarding (for `Static` unknown callees).
     direct_fwd: BTreeMap<TargetRef, usize>,
-    /// Per `blr` byte offset: inferred return count.
+    /// Per `blr` byte offset: strict intra-procedural post-call reads of `x0` / `x1`.
+    blr_strict: BTreeMap<usize, usize>,
+    /// Per `blr` byte offset: inferred return count including `ret` forwarding.
     blr_fwd: BTreeMap<usize, usize>,
 }
 
@@ -1562,6 +1586,7 @@ struct CallPrepSummary {
     direct_k_dead: BTreeMap<TargetRef, usize>,
     direct_sret: BTreeMap<TargetRef, bool>,
     blr_k: BTreeMap<usize, usize>,
+    blr_sret: BTreeMap<usize, bool>,
     tail_br: BTreeMap<usize, usize>,
 }
 
@@ -1616,6 +1641,7 @@ fn infer_call_prep(cfg: &FnMachCfg, succs: &[Vec<usize>]) -> CallPrepSummary {
     let mut direct_k_dead: BTreeMap<TargetRef, usize> = BTreeMap::new();
     let mut direct_sret: BTreeMap<TargetRef, bool> = BTreeMap::new();
     let mut blr_k = BTreeMap::new();
+    let mut blr_sret = BTreeMap::new();
     let mut tail_br = BTreeMap::new();
 
     for bid in 0..n {
@@ -1665,12 +1691,15 @@ fn infer_call_prep(cfg: &FnMachCfg, succs: &[Vec<usize>]) -> CallPrepSummary {
                 }
                 RelocExpect::Blr { .. } => {
                     let (mut kd, km) = infer_k(&st);
+                    let target_is_x8 = matches!(mi.inst, Instr::Blr(Reg::Gpr(8)));
                     if let Instr::Blr(Reg::Gpr(r)) = mi.inst {
                         if r < 31 && st.vtable_fn_x0[r as usize] && st.valid[0] {
                             kd = kd.max(1);
                         }
                     }
+                    let site_sret = !target_is_x8 && st.valid[8] && st.dead_written[8];
                     blr_k.insert(inst_off, kd.min(km));
+                    blr_sret.insert(inst_off, site_sret);
                 }
                 _ => {}
             }
@@ -1737,6 +1766,7 @@ fn infer_call_prep(cfg: &FnMachCfg, succs: &[Vec<usize>]) -> CallPrepSummary {
         direct_k_dead,
         direct_sret,
         blr_k,
+        blr_sret,
         tail_br,
     }
 }
@@ -1759,6 +1789,7 @@ fn infer_post_call_rets(
 
     let mut direct_strict: BTreeMap<TargetRef, usize> = BTreeMap::new();
     let mut direct_fwd: BTreeMap<TargetRef, usize> = BTreeMap::new();
+    let mut blr_strict: BTreeMap<usize, usize> = BTreeMap::new();
     let mut blr_fwd: BTreeMap<usize, usize> = BTreeMap::new();
 
     for bid in 0..n {
@@ -1830,6 +1861,7 @@ fn infer_post_call_rets(
                     }
                 }
                 RelocExpect::Blr { .. } => {
+                    blr_strict.insert(offs[idx], strict_rc);
                     blr_fwd.insert(offs[idx], fwd_rc);
                 }
                 _ => {}
@@ -1851,6 +1883,7 @@ fn infer_post_call_rets(
     PostCallRets {
         direct_strict,
         direct_fwd,
+        blr_strict,
         blr_fwd,
     }
 }
@@ -1858,8 +1891,8 @@ fn infer_post_call_rets(
 struct CallerSiteInference {
     /// Per direct target: inferred argument/return/sret bounds from caller sites.
     direct: BTreeMap<TargetRef, DirectSiteInf>,
-    /// Per `blr` byte offset: `(inferred_args, inferred_rets)`.
-    blr: BTreeMap<usize, (usize, usize)>,
+    /// Per `blr` byte offset: `(inferred_args, inferred_rets, inferred_sret)`.
+    blr: BTreeMap<usize, (usize, usize, bool)>,
     /// Per tail `br` byte offset: `inferred_args`.
     tail_br: BTreeMap<usize, usize>,
 }
@@ -1895,8 +1928,12 @@ fn infer_caller_site_sigs(
 
     let mut blr = BTreeMap::new();
     for (off, k) in prep.blr_k {
-        let rc = post.blr_fwd.get(&off).copied().unwrap_or(0);
-        blr.insert(off, (k, rc));
+        let strict_rc = post.blr_strict.get(&off).copied().unwrap_or(0);
+        let fwd_rc = post.blr_fwd.get(&off).copied().unwrap_or(0);
+        // Never infer AAPCS64 `sret` (void return) when the caller reads `x0`/`w0` after `blr`.
+        let uses_sret = prep.blr_sret.get(&off).copied().unwrap_or(false) && strict_rc == 0;
+        let rc = if uses_sret { 0 } else { fwd_rc };
+        blr.insert(off, (k, rc, uses_sret));
     }
 
     CallerSiteInference {
@@ -1904,6 +1941,644 @@ fn infer_caller_site_sigs(
         blr,
         tail_br: prep.tail_br,
     }
+}
+
+/// Infer static FP/SIMD (`v0..v7`) callee arguments and return counts across all call sites.
+struct SimdCallSiteInf {
+    direct_vargs: BTreeMap<TargetRef, usize>,
+    direct_vrets: BTreeMap<TargetRef, usize>,
+    blr_vargs: BTreeMap<usize, usize>,
+    blr_vrets: BTreeMap<usize, usize>,
+    tail_br_vargs: BTreeMap<usize, usize>,
+}
+
+fn infer_simd_call_sites(
+    cfg: &FnMachCfg,
+    succs: &[Vec<usize>],
+    entry_v_valid: [bool; 8],
+) -> SimdCallSiteInf {
+    let n = cfg.blocks.len();
+
+    // 1. Forward pass: track `v0..v7` guaranteed initialized (intrinsically live-in or full-written
+    // on every path) and written without subsequent local consumption before a call.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    struct VPrep {
+        valid: [bool; 8],
+        dead_written: [bool; 8],
+    }
+    impl VPrep {
+        fn entry(valid: [bool; 8]) -> Self {
+            Self {
+                valid,
+                dead_written: [false; 8],
+            }
+        }
+        fn step(&mut self, mi: &FnMachInst) {
+            let eff = fn_lift::simd_vreg_effects(mi);
+            if eff.is_call {
+                self.valid = [false; 8];
+                self.dead_written = [false; 8];
+                for &(w, wm) in &eff.writes {
+                    if (w as usize) < 8 && wm == 0xffff {
+                        self.valid[w as usize] = true;
+                        self.dead_written[w as usize] = true;
+                    }
+                }
+                return;
+            }
+            for &(r, _) in &eff.reads {
+                if (r as usize) < 8 {
+                    self.dead_written[r as usize] = false;
+                }
+            }
+            for &(w, wm) in &eff.writes {
+                if (w as usize) < 8 {
+                    if wm == 0xffff {
+                        self.valid[w as usize] = true;
+                    }
+                    self.dead_written[w as usize] = true;
+                }
+            }
+        }
+        fn join_with(&mut self, other: &Self) -> bool {
+            let mut changed = false;
+            for i in 0..8 {
+                let nv = self.valid[i] && other.valid[i];
+                let nd = self.dead_written[i] || other.dead_written[i];
+                if nv != self.valid[i] || nd != self.dead_written[i] {
+                    self.valid[i] = nv;
+                    self.dead_written[i] = nd;
+                    changed = true;
+                }
+            }
+            changed
+        }
+        fn inferred_vargs_bounds(&self) -> (usize, usize) {
+            let k_max = (0..8).take_while(|&i| self.valid[i]).count();
+            let k_dead = (0..k_max)
+                .filter(|&i| self.dead_written[i])
+                .map(|i| i + 1)
+                .max()
+                .unwrap_or(0);
+            (k_dead, k_max)
+        }
+    }
+
+    let mut in_st: Vec<Option<VPrep>> = vec![None; n];
+    in_st[cfg.entry] = Some(VPrep::entry(entry_v_valid));
+    loop {
+        let mut changed = false;
+        for bid in 0..n {
+            let Some(mut st) = in_st[bid] else { continue };
+            if cfg.blocks[bid].is_unreachable {
+                continue;
+            }
+            for mi in &cfg.blocks[bid].insts {
+                st.step(mi);
+            }
+            if let Some(t) = &cfg.blocks[bid].term {
+                st.step(t);
+            }
+            for &s in &succs[bid] {
+                match &mut in_st[s] {
+                    None => {
+                        in_st[s] = Some(st);
+                        changed = true;
+                    }
+                    Some(prev) => {
+                        if prev.join_with(&st) {
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    let mut direct_k_max: BTreeMap<TargetRef, usize> = BTreeMap::new();
+    let mut direct_k_dead: BTreeMap<TargetRef, usize> = BTreeMap::new();
+    let mut blr_vargs: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut tail_br_vargs: BTreeMap<usize, usize> = BTreeMap::new();
+
+    let record_direct = |target: TargetRef,
+                         kd: usize,
+                         km: usize,
+                         direct_k_max: &mut BTreeMap<TargetRef, usize>,
+                         direct_k_dead: &mut BTreeMap<TargetRef, usize>| {
+        direct_k_max
+            .entry(target.clone())
+            .and_modify(|e| *e = (*e).min(km))
+            .or_insert(km);
+        direct_k_dead
+            .entry(target)
+            .and_modify(|e| *e = (*e).max(kd))
+            .or_insert(kd);
+    };
+
+    for bid in 0..n {
+        let Some(mut st) = in_st[bid] else { continue };
+        if cfg.blocks[bid].is_unreachable {
+            continue;
+        }
+        let mut off = cfg.blocks[bid].start_off;
+        for mi in &cfg.blocks[bid].insts {
+            match &mi.reloc {
+                RelocExpect::Call26 { target, addend, .. }
+                | RelocExpect::Call26Sret { target, addend, .. } => {
+                    let (kd, km) = st.inferred_vargs_bounds();
+                    let eff = fn_lift::effective_call_target(target, *addend)
+                        .unwrap_or_else(|| target.clone());
+                    record_direct(eff, kd, km, &mut direct_k_max, &mut direct_k_dead);
+                }
+                RelocExpect::SelfCall { sym_id, .. } => {
+                    if let Some(sig) = cfg.sym_sigs.get(*sym_id) {
+                        let (kd, km) = st.inferred_vargs_bounds();
+                        record_direct(
+                            sig.target.clone(),
+                            kd,
+                            km,
+                            &mut direct_k_max,
+                            &mut direct_k_dead,
+                        );
+                    }
+                }
+                RelocExpect::Blr { .. } => {
+                    let (kd, km) = st.inferred_vargs_bounds();
+                    blr_vargs.insert(off, kd.min(km));
+                }
+                _ => {}
+            }
+            st.step(mi);
+            off += mi.byte_len();
+        }
+        if let Some(term) = &cfg.blocks[bid].term {
+            match &term.reloc {
+                RelocExpect::Jump26 { target, addend, .. }
+                | RelocExpect::Jump26Sret { target, addend, .. }
+                | RelocExpect::Call26 { target, addend, .. }
+                | RelocExpect::Call26Sret { target, addend, .. } => {
+                    let (kd, km) = st.inferred_vargs_bounds();
+                    let eff = fn_lift::effective_call_target(target, *addend)
+                        .unwrap_or_else(|| target.clone());
+                    record_direct(eff, kd, km, &mut direct_k_max, &mut direct_k_dead);
+                }
+                RelocExpect::SelfTailCall { sym_id, .. } => {
+                    if let Some(sig) = cfg.sym_sigs.get(*sym_id) {
+                        let (kd, km) = st.inferred_vargs_bounds();
+                        record_direct(
+                            sig.target.clone(),
+                            kd,
+                            km,
+                            &mut direct_k_max,
+                            &mut direct_k_dead,
+                        );
+                    }
+                }
+                RelocExpect::TailBr { .. } => {
+                    let (kd, km) = st.inferred_vargs_bounds();
+                    tail_br_vargs.insert(cfg.blocks[bid].term_off(), kd.min(km));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let direct_vargs: BTreeMap<TargetRef, usize> = direct_k_max
+        .into_iter()
+        .map(|(target, km)| {
+            let kd = direct_k_dead.get(&target).copied().unwrap_or(0);
+            (target, kd.min(km))
+        })
+        .collect();
+
+    // 2. Backward liveness over `v0..v7` to detect post-call reads of returned SIMD registers.
+    let mut live_in: Vec<[bool; 8]> = vec![[false; 8]; n];
+    let mut live_out: Vec<[bool; 8]> = vec![[false; 8]; n];
+    loop {
+        let mut changed = false;
+        for bid in (0..n).rev() {
+            if cfg.blocks[bid].is_unreachable {
+                continue;
+            }
+            let mut cur = [false; 8];
+            for &s in &succs[bid] {
+                for i in 0..8 {
+                    cur[i] |= live_in[s][i];
+                }
+            }
+            live_out[bid] = cur;
+            if let Some(t) = &cfg.blocks[bid].term {
+                let eff = fn_lift::simd_vreg_effects(t);
+                if eff.is_call {
+                    cur = [false; 8];
+                } else {
+                    for &(w, wm) in &eff.writes {
+                        if (w as usize) < 8 && wm == 0xffff {
+                            cur[w as usize] = false;
+                        }
+                    }
+                }
+                for &(r, _) in &eff.reads {
+                    if (r as usize) < 8 {
+                        cur[r as usize] = true;
+                    }
+                }
+            }
+            for mi in cfg.blocks[bid].insts.iter().rev() {
+                let eff = fn_lift::simd_vreg_effects(mi);
+                if eff.is_call {
+                    cur = [false; 8];
+                } else {
+                    for &(w, wm) in &eff.writes {
+                        if (w as usize) < 8 && wm == 0xffff {
+                            cur[w as usize] = false;
+                        }
+                    }
+                }
+                for &(r, _) in &eff.reads {
+                    if (r as usize) < 8 {
+                        cur[r as usize] = true;
+                    }
+                }
+            }
+            if cur != live_in[bid] {
+                live_in[bid] = cur;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    let mut direct_vrets: BTreeMap<TargetRef, usize> = BTreeMap::new();
+    let mut blr_vrets: BTreeMap<usize, usize> = BTreeMap::new();
+    for bid in 0..n {
+        if cfg.blocks[bid].is_unreachable {
+            continue;
+        }
+        let mut cur = live_out[bid];
+        if let Some(t) = &cfg.blocks[bid].term {
+            let eff = fn_lift::simd_vreg_effects(t);
+            if eff.is_call {
+                cur = [false; 8];
+            } else {
+                for &(w, wm) in &eff.writes {
+                    if (w as usize) < 8 && wm == 0xffff {
+                        cur[w as usize] = false;
+                    }
+                }
+            }
+            for &(r, _) in &eff.reads {
+                if (r as usize) < 8 {
+                    cur[r as usize] = true;
+                }
+            }
+        }
+        let mut offs = Vec::with_capacity(cfg.blocks[bid].insts.len());
+        let mut cur_off = cfg.blocks[bid].start_off;
+        for mi in &cfg.blocks[bid].insts {
+            offs.push(cur_off);
+            cur_off += mi.byte_len();
+        }
+        for (idx, mi) in cfg.blocks[bid].insts.iter().enumerate().rev() {
+            let eff = fn_lift::simd_vreg_effects(mi);
+            if eff.is_call {
+                let vr = (0..8)
+                    .filter(|&i| cur[i])
+                    .map(|i| i + 1)
+                    .max()
+                    .unwrap_or(0);
+                match &mi.reloc {
+                    RelocExpect::Call26 { target, addend, .. }
+                    | RelocExpect::Call26Sret { target, addend, .. } => {
+                        let eff_t = fn_lift::effective_call_target(target, *addend)
+                            .unwrap_or_else(|| target.clone());
+                        direct_vrets
+                            .entry(eff_t)
+                            .and_modify(|e| *e = (*e).max(vr))
+                            .or_insert(vr);
+                    }
+                    RelocExpect::SelfCall { sym_id, .. } => {
+                        if let Some(sig) = cfg.sym_sigs.get(*sym_id) {
+                            direct_vrets
+                                .entry(sig.target.clone())
+                                .and_modify(|e| *e = (*e).max(vr))
+                                .or_insert(vr);
+                        }
+                    }
+                    RelocExpect::Blr { .. } => {
+                        blr_vrets.insert(offs[idx], vr);
+                    }
+                    _ => {}
+                }
+                cur = [false; 8];
+            } else {
+                for &(w, wm) in &eff.writes {
+                    if (w as usize) < 8 && wm == 0xffff {
+                        cur[w as usize] = false;
+                    }
+                }
+            }
+            for &(r, _) in &eff.reads {
+                if (r as usize) < 8 {
+                    cur[r as usize] = true;
+                }
+            }
+        }
+    }
+
+    SimdCallSiteInf {
+        direct_vargs,
+        direct_vrets,
+        blr_vargs,
+        blr_vrets,
+        tail_br_vargs,
+    }
+}
+
+/// Infer FP/SIMD return registers (`v0..v{k-1}`) via forward must-defined + dead-under-void write check.
+fn infer_ret_vregs_static(
+    cfg: &FnMachCfg,
+    succs: &[Vec<usize>],
+    entry_args: &[u8],
+    tail_target_vrets: &[Option<usize>],
+) -> Vec<u8> {
+    if entry_args.contains(&8) {
+        return Vec::new();
+    }
+    let n = cfg.blocks.len();
+    let ret_blocks: Vec<usize> = (0..n)
+        .filter(|&b| {
+            !cfg.blocks[b].is_unreachable
+                && matches!(cfg.blocks[b].term.as_ref().map(|t| t.inst), Some(Instr::Ret(_)))
+        })
+        .collect();
+    if ret_blocks.is_empty() {
+        if let Some(vrc) = tail_target_vrets.iter().flatten().copied().max() {
+            return (0..vrc.min(8) as u8).collect();
+        }
+        return Vec::new();
+    }
+
+    // Forward must-defined + dead-write (written and never subsequently read) on `v0..v7`.
+    let mut def_in: Vec<Option<[bool; 8]>> = vec![None; n];
+    let mut dead_in: Vec<Option<[bool; 8]>> = vec![None; n];
+    def_in[cfg.entry] = Some([false; 8]);
+    dead_in[cfg.entry] = Some([false; 8]);
+
+    let step = |def: &mut [bool; 8], dead: &mut [bool; 8], mi: &FnMachInst| {
+        let eff = fn_lift::simd_vreg_effects(mi);
+        if eff.is_call {
+            *def = [false; 8];
+            *dead = [false; 8];
+            for &(w, _) in &eff.writes {
+                if (w as usize) < 8 {
+                    def[w as usize] = true;
+                    dead[w as usize] = true;
+                }
+            }
+            return;
+        }
+        for &(r, _) in &eff.reads {
+            if (r as usize) < 8 {
+                dead[r as usize] = false;
+            }
+        }
+        for &(w, _) in &eff.writes {
+            if (w as usize) < 8 {
+                def[w as usize] = true;
+                dead[w as usize] = true;
+            }
+        }
+    };
+
+    loop {
+        let mut changed = false;
+        for bid in 0..n {
+            let (Some(mut d), Some(mut dw)) = (def_in[bid], dead_in[bid]) else {
+                continue;
+            };
+            if cfg.blocks[bid].is_unreachable {
+                continue;
+            }
+            for mi in &cfg.blocks[bid].insts {
+                step(&mut d, &mut dw, mi);
+            }
+            for &s in &succs[bid] {
+                match (&mut def_in[s], &mut dead_in[s]) {
+                    (None, _) => {
+                        def_in[s] = Some(d);
+                        dead_in[s] = Some(dw);
+                        changed = true;
+                    }
+                    (Some(pd), Some(pdw)) => {
+                        for i in 0..8 {
+                            let nd = pd[i] && d[i];
+                            let ndw = pdw[i] || dw[i];
+                            if nd != pd[i] || ndw != pdw[i] {
+                                pd[i] = nd;
+                                pdw[i] = ndw;
+                                changed = true;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    let mut must_def_all = [true; 8];
+    let mut dead_any = [false; 8];
+    let mut saw_reachable_ret = false;
+    for &bid in &ret_blocks {
+        let (Some(mut d), Some(mut dw)) = (def_in[bid], dead_in[bid]) else {
+            continue;
+        };
+        saw_reachable_ret = true;
+        for mi in &cfg.blocks[bid].insts {
+            step(&mut d, &mut dw, mi);
+        }
+        for i in 0..8 {
+            must_def_all[i] &= d[i];
+            dead_any[i] |= dw[i];
+        }
+    }
+    if !saw_reachable_ret {
+        return Vec::new();
+    }
+    let count = (0..8)
+        .take_while(|&i| must_def_all[i] && dead_any[i])
+        .count();
+    (0..count as u8).collect()
+}
+
+/// Compute the bitmask of `v0..v7` live-in at `cfg.entry` via backward liveness.
+fn compute_simd_entry_live(
+    cfg: &FnMachCfg,
+    succs: &[Vec<usize>],
+    ret_vregs: &[u8],
+) -> [bool; 8] {
+    let n = cfg.blocks.len();
+    let mut live_in: Vec<[bool; 8]> = vec![[false; 8]; n];
+    loop {
+        let mut changed = false;
+        for bid in (0..n).rev() {
+            if cfg.blocks[bid].is_unreachable {
+                continue;
+            }
+            let mut cur = [false; 8];
+            if matches!(cfg.blocks[bid].term.as_ref().map(|t| t.inst), Some(Instr::Ret(_))) {
+                for &v in ret_vregs {
+                    if (v as usize) < 8 {
+                        cur[v as usize] = true;
+                    }
+                }
+            }
+            for &s in &succs[bid] {
+                for i in 0..8 {
+                    cur[i] |= live_in[s][i];
+                }
+            }
+            if let Some(t) = &cfg.blocks[bid].term {
+                let eff = fn_lift::simd_vreg_effects(t);
+                if eff.is_call {
+                    cur = [false; 8];
+                } else {
+                    for &(w, wm) in &eff.writes {
+                        if (w as usize) < 8 && wm == 0xffff {
+                            cur[w as usize] = false;
+                        }
+                    }
+                }
+                for &(r, _) in &eff.reads {
+                    if (r as usize) < 8 {
+                        cur[r as usize] = true;
+                    }
+                }
+            }
+            for mi in cfg.blocks[bid].insts.iter().rev() {
+                let eff = fn_lift::simd_vreg_effects(mi);
+                if eff.is_call {
+                    cur = [false; 8];
+                } else {
+                    for &(w, wm) in &eff.writes {
+                        if (w as usize) < 8 && wm == 0xffff {
+                            cur[w as usize] = false;
+                        }
+                    }
+                }
+                for &(r, _) in &eff.reads {
+                    if (r as usize) < 8 {
+                        cur[r as usize] = true;
+                    }
+                }
+            }
+            if cur != live_in[bid] {
+                live_in[bid] = cur;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    live_in[cfg.entry]
+}
+
+/// Infer live-in FP/SIMD entry argument registers (`v0..v7`) via backward liveness.
+fn infer_entry_vargs_static(
+    cfg: &FnMachCfg,
+    succs: &[Vec<usize>],
+    ret_vregs: &[u8],
+) -> Vec<u8> {
+    let entry_live = compute_simd_entry_live(cfg, succs, ret_vregs);
+    let max_v = (0..8)
+        .filter(|&i| entry_live[i])
+        .map(|i| i + 1)
+        .max()
+        .unwrap_or(0);
+    (0..max_v as u8).collect()
+}
+
+/// Detect direct `BL` callees inferred with `0` args (and `0` vargs) despite caller-saved argument
+/// registers (`x0..x7` / `v0..v7`) being written earlier in the same basic block since the last call.
+pub fn detect_suspicious_zero_arg_calls(cfg: &FnMachCfg) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    for blk in &cfg.blocks {
+        if blk.is_unreachable {
+            continue;
+        }
+        let mut gpr_written = [false; 8];
+        let mut vreg_written = [false; 8];
+        for mi in &blk.insts {
+            if let RelocExpect::Call26 {
+                target,
+                arg_count,
+                varg_count,
+                ..
+            }
+            | RelocExpect::Call26Sret {
+                target,
+                arg_count,
+                varg_count,
+                ..
+            } = &mi.reloc
+            {
+                if *arg_count == 0 && *varg_count == 0 {
+                    let mut regs = Vec::new();
+                    for (i, &w) in gpr_written.iter().enumerate() {
+                        if w {
+                            regs.push(format!("x{}", i));
+                        }
+                    }
+                    for (i, &w) in vreg_written.iter().enumerate() {
+                        if w {
+                            regs.push(format!("v{}", i));
+                        }
+                    }
+                    if !regs.is_empty() {
+                        let name = match target {
+                            TargetRef::Sym { name, .. } => name.clone(),
+                            TargetRef::Atom { id_expr, .. } => id_expr.clone(),
+                        };
+                        if seen.insert(name.clone()) {
+                            out.push((name, regs));
+                        }
+                    }
+                }
+                gpr_written = [false; 8];
+                vreg_written = [false; 8];
+                continue;
+            }
+            let (_, writes, is_call, _) = inst_gpr_effects(mi);
+            if is_call {
+                gpr_written = [false; 8];
+                vreg_written = [false; 8];
+                continue;
+            }
+            for w in writes {
+                if (w as usize) < 8 {
+                    gpr_written[w as usize] = true;
+                }
+            }
+            let veff = fn_lift::simd_vreg_effects(mi);
+            for (vw, _) in veff.writes {
+                if (vw as usize) < 8 {
+                    vreg_written[vw as usize] = true;
+                }
+            }
+        }
+    }
+    out
 }
 
 // ============================================================================
@@ -2140,6 +2815,8 @@ fn infer_same_file_caller_rets(
                             target: t,
                             arg_count: 0,
                             ret_count: 1,
+                            varg_count: 0,
+                            vret_count: 0,
                             uses_sret: false,
                             sret_override: None,
                         });
@@ -2160,6 +2837,8 @@ fn infer_same_file_caller_rets(
             },
             arg_count: 0,
             ret_count: 1,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         };
@@ -2222,6 +2901,8 @@ fn passthrough_arg_count_for_rets(
                         target: t,
                         arg_count: 0,
                         ret_count: 1,
+                        varg_count: 0,
+                        vret_count: 0,
                         uses_sret: false,
                         sret_override: None,
                     });
@@ -2290,6 +2971,8 @@ fn atom_reads_x8_upward_exposed(
                         target: t,
                         arg_count: 0,
                         ret_count: 1,
+                        varg_count: 0,
+                        vret_count: 0,
                         uses_sret: false,
                         sret_override: None,
                     });
@@ -2305,6 +2988,8 @@ fn atom_reads_x8_upward_exposed(
         },
         arg_count: 0,
         ret_count: 1,
+        varg_count: 0,
+        vret_count: 0,
         uses_sret: false,
         sret_override: None,
     };
@@ -2709,8 +3394,17 @@ fn is_single_insn_tail_jump_shim(atom: &ParsedCodeAtom, lean_dir: &Path) -> bool
         .is_some_and(|bs| is_single_insn_tail_jump_bytes(&bs, &atom.relocs))
 }
 
-/// Infer `(arg_count_or_fixed, ret_count, uses_sret, is_varargs)` for a sibling callee atom
-/// inside the same `*Atoms.lean` file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SiblingAtomSig {
+    args: usize,
+    rets: usize,
+    vargs: usize,
+    vrets: usize,
+    uses_sret: bool,
+    is_varargs: bool,
+}
+
+/// Infer GPR + FP/SIMD signature for a sibling callee atom inside the same `*Atoms.lean` file.
 #[allow(clippy::too_many_arguments)]
 fn infer_sibling_atom_sig(
     callee: &ParsedCodeAtom,
@@ -2722,21 +3416,35 @@ fn infer_sibling_atom_sig(
     dwarf: &DwarfIndex,
     oracle: &OracleIndex,
     visiting: &mut BTreeSet<(String, usize)>,
-    memo: &mut BTreeMap<(String, usize), Option<(usize, usize, bool, bool)>>,
-) -> Option<(usize, usize, bool, bool)> {
+    memo: &mut BTreeMap<(String, usize), Option<SiblingAtomSig>>,
+) -> Option<SiblingAtomSig> {
     let key = (callee.ident.clone(), entry_off);
     if let Some(&cached) = memo.get(&key) {
         return cached;
     }
     if entry_off == 0 {
         if let Some((ba, br)) = well_known_rust_alloc_atom_sig(callee, export_map) {
-            let res = Some((ba, br, false, false));
+            let res = Some(SiblingAtomSig {
+                args: ba,
+                rets: br,
+                vargs: 0,
+                vrets: 0,
+                uses_sret: false,
+                is_varargs: false,
+            });
             memo.insert(key, res);
             return res;
         }
         if is_single_insn_tail_jump_shim(callee, lean_dir) {
             if let Some((ba, br)) = well_known_atom_sig(callee, export_map) {
-                let res = Some((ba, br, false, false));
+                let res = Some(SiblingAtomSig {
+                    args: ba,
+                    rets: br,
+                    vargs: 0,
+                    vrets: 0,
+                    uses_sret: false,
+                    is_varargs: false,
+                });
                 memo.insert(key, res);
                 return res;
             }
@@ -2757,6 +3465,8 @@ fn infer_sibling_atom_sig(
         oracle,
         None,
         None,
+        None,
+        None,
         &[],
         &IndirectSigs::default(),
         0,
@@ -2769,8 +3479,24 @@ fn infer_sibling_atom_sig(
     .ok()
     .map(|abi| {
         let uses_sret = abi.entry_args.contains(&8);
+        let vargs = abi
+            .entry_vargs
+            .iter()
+            .filter(|&&v| v < 8)
+            .map(|&v| (v as usize) + 1)
+            .max()
+            .unwrap_or(0)
+            .min(8);
+        let vrets = abi.ret_vregs.len().min(8);
         if let Some(fixed) = abi.varargs_fixed_args {
-            (fixed, abi.ret_regs.len(), uses_sret, true)
+            SiblingAtomSig {
+                args: fixed,
+                rets: abi.ret_regs.len(),
+                vargs,
+                vrets,
+                uses_sret,
+                is_varargs: true,
+            }
         } else {
             let arg_cnt = abi
                 .entry_args
@@ -2779,7 +3505,14 @@ fn infer_sibling_atom_sig(
                 .map(|&r| (r as usize) + 1)
                 .max()
                 .unwrap_or(0);
-            (arg_cnt, abi.ret_regs.len(), uses_sret, false)
+            SiblingAtomSig {
+                args: arg_cnt,
+                rets: abi.ret_regs.len(),
+                vargs,
+                vrets,
+                uses_sret,
+                is_varargs: false,
+            }
         }
     });
     visiting.remove(&key);
@@ -2916,6 +3649,50 @@ pub fn infer_fn_abi_ex(
     entry_off: usize,
     unreachable_blocks: &BTreeSet<usize>,
 ) -> Result<ResolvedAbi> {
+    infer_fn_abi_with_vregs(
+        atom,
+        bytes,
+        all_atoms,
+        export_map,
+        rodata,
+        lean_dir,
+        dwarf,
+        oracle,
+        explicit_args,
+        None,
+        explicit_ret,
+        None,
+        explicit_call_sigs,
+        explicit_indirect_sigs,
+        max_block_insns,
+        user_noreturn_syms,
+        entry_off,
+        unreachable_blocks,
+    )
+}
+
+/// Resolve all ABI parameters for `--mode fn`, including explicit FP/SIMD `v0..v7` overrides.
+#[allow(clippy::too_many_arguments)]
+pub fn infer_fn_abi_with_vregs(
+    atom: &ParsedCodeAtom,
+    bytes: &[u8],
+    all_atoms: &[ParsedCodeAtom],
+    export_map: &BTreeMap<String, String>,
+    rodata: &RodataStore,
+    lean_dir: &Path,
+    dwarf: &DwarfIndex,
+    oracle: &OracleIndex,
+    explicit_args: Option<Vec<u8>>,
+    explicit_vargs: Option<Vec<u8>>,
+    explicit_ret: Option<Vec<u8>>,
+    explicit_ret_vregs: Option<Vec<u8>>,
+    explicit_call_sigs: &[CallSig],
+    explicit_indirect_sigs: &IndirectSigs,
+    max_block_insns: usize,
+    user_noreturn_syms: &[String],
+    entry_off: usize,
+    unreachable_blocks: &BTreeSet<usize>,
+) -> Result<ResolvedAbi> {
     let mut visiting = BTreeSet::from([(atom.ident.clone(), entry_off)]);
     let mut memo = BTreeMap::new();
     infer_fn_abi_inner(
@@ -2928,7 +3705,9 @@ pub fn infer_fn_abi_ex(
         dwarf,
         oracle,
         explicit_args,
+        explicit_vargs,
         explicit_ret,
+        explicit_ret_vregs,
         explicit_call_sigs,
         explicit_indirect_sigs,
         max_block_insns,
@@ -2951,7 +3730,9 @@ fn infer_fn_abi_inner(
     dwarf: &DwarfIndex,
     oracle: &OracleIndex,
     explicit_args: Option<Vec<u8>>,
+    explicit_vargs: Option<Vec<u8>>,
     explicit_ret: Option<Vec<u8>>,
+    explicit_ret_vregs: Option<Vec<u8>>,
     explicit_call_sigs: &[CallSig],
     explicit_indirect_sigs: &IndirectSigs,
     max_block_insns: usize,
@@ -2959,7 +3740,7 @@ fn infer_fn_abi_inner(
     entry_off: usize,
     unreachable_blocks: &BTreeSet<usize>,
     visiting: &mut BTreeSet<(String, usize)>,
-    memo: &mut BTreeMap<(String, usize), Option<(usize, usize, bool, bool)>>,
+    memo: &mut BTreeMap<(String, usize), Option<SiblingAtomSig>>,
 ) -> Result<ResolvedAbi> {
     let self_names = candidate_names_for_atom(atom, export_map);
     let self_name_refs: Vec<&str> = self_names.iter().map(String::as_str).collect();
@@ -2986,12 +3767,7 @@ fn infer_fn_abi_inner(
         .or_else(|| self_shim_sig.map(|(_, br)| br));
     let mut extra_noreturn = collect_dwarf_noreturn(atom, all_atoms, export_map, dwarf);
     extra_noreturn.extend(collect_oracle_noreturn(atom, all_atoms, export_map, oracle));
-    extra_noreturn.extend(collect_user_noreturn(
-        atom,
-        all_atoms,
-        export_map,
-        user_noreturn_syms,
-    ));
+    let user_noreturn = collect_user_noreturn(atom, all_atoms, export_map, user_noreturn_syms);
 
     // Normalize bare-symbol explicit `call_sigs` overrides (`TargetRef::Sym { name, weak: false }`)
     // so they match regardless of whether the relocation in `atom.relocs` has `weak = true` or
@@ -3022,11 +3798,18 @@ fn infer_fn_abi_inner(
     }
     let explicit_call_sigs: &[CallSig] = &normalized_explicit;
 
-    // Collect explicit call-sig map (CLI always wins).
+    // Collect explicit call-sig map (CLI always wins). Explicit `--call-sig` targets suppress
+    // heuristic `is_noreturn_target` and DWARF/oracle noreturn classification, while explicit
+    // user `--noreturn` entries still win.
     let mut explicit_call_map: BTreeMap<TargetRef, (usize, usize)> = BTreeMap::new();
     for cs in explicit_call_sigs {
         explicit_call_map.insert(cs.target.clone(), (cs.arg_count, cs.ret_count));
     }
+    let override_returning: BTreeSet<TargetRef> = explicit_call_map.keys().cloned().collect();
+    for t in &override_returning {
+        extra_noreturn.remove(t);
+    }
+    extra_noreturn.extend(user_noreturn);
 
     // Build placeholder sigs for every direct call/jump target in `atom.relocs` so we can
     // construct the reachable CFG (with cold noreturn blocks already pruned).
@@ -3046,6 +3829,8 @@ fn infer_fn_abi_inner(
                         target,
                         arg_count: 0,
                         ret_count: 1,
+                        varg_count: 0,
+                        vret_count: 0,
                         uses_sret: false,
                         sret_override: None,
                     });
@@ -3070,17 +3855,20 @@ fn infer_fn_abi_inner(
         target: self_target.clone(),
         arg_count: 0,
         ret_count: 1,
+        varg_count: 0,
+        vret_count: 0,
         uses_sret: false,
         sret_override: None,
     };
 
-    let probe_cfg = fn_lift::build_fn_mach_cfg_ex(
+    let probe_cfg = fn_lift::build_fn_mach_cfg_with_overrides(
         bytes,
         &atom.relocs,
         &probe_call_sigs,
         &probe_indirect,
         max_block_insns,
         &extra_noreturn,
+        &override_returning,
         rodata,
         Some(&probe_self_sig),
         entry_off,
@@ -3088,6 +3876,15 @@ fn infer_fn_abi_inner(
     )?;
     let probe_succs = fn_lift::build_succs(&probe_cfg)?;
     let site_inf = infer_caller_site_sigs(&probe_cfg, &probe_succs, known_ret_count);
+    let mut probe_entry_v_valid = compute_simd_entry_live(&probe_cfg, &probe_succs, &[]);
+    if let Some(cli_vargs) = &explicit_vargs {
+        for &v in cli_vargs {
+            if (v as usize) < 8 {
+                probe_entry_v_valid[v as usize] = true;
+            }
+        }
+    }
+    let simd_site_inf = infer_simd_call_sites(&probe_cfg, &probe_succs, probe_entry_v_valid);
 
     // Collect reachable direct targets (preserving explicit order first, then deterministic sorted).
     let mut reachable_direct: BTreeSet<TargetRef> = BTreeSet::new();
@@ -3185,7 +3982,7 @@ fn infer_fn_abi_inner(
                                 visiting,
                                 memo,
                             )
-                            .map(|(_, _, su, _)| su)
+                            .map(|sib| sib.uses_sret)
                             .unwrap_or(fallback_sret)
                         } else {
                             fallback_sret
@@ -3209,26 +4006,110 @@ fn infer_fn_abi_inner(
             continue;
         }
         let site = site_inf.direct.get(target).copied().unwrap_or_default();
+        let site_vargs = simd_site_inf
+            .direct_vargs
+            .get(target)
+            .copied()
+            .unwrap_or(0)
+            .min(8);
+        let site_vrets = simd_site_inf
+            .direct_vrets
+            .get(target)
+            .copied()
+            .unwrap_or(0)
+            .min(8);
 
-        let (arg_count, ret_count, uses_sret, src) =
+        let (arg_count, ret_count, varg_count, vret_count, uses_sret, src) =
             if let Some(ll) = oracle_lookup_target(target, all_atoms, export_map, oracle) {
+                let sib_simd = if ll.may_use_simd_args() || ll.may_use_simd_ret() {
+                    resolve_target_atom_with_off(target, all_atoms, export_map).and_then(
+                        |(sibling, sib_off)| {
+                            infer_sibling_atom_sig(
+                                sibling,
+                                sib_off,
+                                all_atoms,
+                                export_map,
+                                rodata,
+                                lean_dir,
+                                dwarf,
+                                oracle,
+                                visiting,
+                                memo,
+                            )
+                        },
+                    )
+                } else {
+                    None
+                };
+                let va = if !ll.may_use_simd_args() {
+                    0
+                } else if let Some(sib) = sib_simd {
+                    if sib.is_varargs {
+                        site_vargs.max(sib.vargs)
+                    } else {
+                        sib.vargs
+                    }
+                } else {
+                    site_vargs
+                };
+                let vr = if !ll.may_use_simd_ret() || ll.uses_sret {
+                    0
+                } else if let Some(sib) = sib_simd {
+                    sib.vrets.max(site_vrets)
+                } else {
+                    site_vrets
+                };
                 (
                     ll.positional_arg_count(),
                     ll.ret_regs.len(),
+                    va,
+                    vr,
                     ll.uses_sret,
                     InferSource::LlvmOracle,
                 )
             } else if let Some(dw) = dwarf_lookup_target(target, all_atoms, export_map, dwarf) {
+                let sib_simd = resolve_target_atom_with_off(target, all_atoms, export_map)
+                    .and_then(|(sibling, sib_off)| {
+                        infer_sibling_atom_sig(
+                            sibling,
+                            sib_off,
+                            all_atoms,
+                            export_map,
+                            rodata,
+                            lean_dir,
+                            dwarf,
+                            oracle,
+                            visiting,
+                            memo,
+                        )
+                    });
+                let (va, vr) = if let Some(sib) = sib_simd {
+                    let eff_va = if sib.is_varargs {
+                        site_vargs.max(sib.vargs)
+                    } else {
+                        sib.vargs
+                    };
+                    let eff_vr = if dw.uses_sret {
+                        0
+                    } else {
+                        sib.vrets.max(site_vrets)
+                    };
+                    (eff_va, eff_vr)
+                } else {
+                    (site_vargs, if dw.uses_sret { 0 } else { site_vrets })
+                };
                 (
                     dw.positional_arg_count(),
                     dw.ret_count(),
+                    va,
+                    vr,
                     dw.uses_sret,
                     InferSource::Dwarf,
                 )
             } else if let Some((ba, br)) =
                 well_known_rust_alloc_target_sig(target, all_atoms, export_map)
             {
-                (ba, br, false, InferSource::Builtin)
+                (ba, br, 0, 0, false, InferSource::Builtin)
             } else if let Some((sibling, sib_off)) =
                 resolve_target_atom_with_off(target, all_atoms, export_map)
             {
@@ -3236,8 +4117,8 @@ fn infer_fn_abi_inner(
                     && is_single_insn_tail_jump_shim(sibling, lean_dir)
                     && let Some((ba, br)) = well_known_atom_sig(sibling, export_map)
                 {
-                    (ba, br, false, InferSource::Builtin)
-                } else if let Some((sa, sr, su, is_varargs)) = infer_sibling_atom_sig(
+                    (ba, br, 0, 0, false, InferSource::Builtin)
+                } else if let Some(sib) = infer_sibling_atom_sig(
                     sibling,
                     sib_off,
                     all_atoms,
@@ -3249,11 +4130,15 @@ fn infer_fn_abi_inner(
                     visiting,
                     memo,
                 ) {
-                    let eff_sret = su && site.strict_rets == 0;
-                    let eff_rets = if eff_sret { 0 } else { sr.max(site.strict_rets) };
-                    let eff_args = if is_varargs {
-                        site.args.max(sa).min(site.max_args)
-                    } else if !eff_sret && eff_rets > sr {
+                    let eff_sret = sib.uses_sret && site.strict_rets == 0;
+                    let eff_rets = if eff_sret {
+                        0
+                    } else {
+                        sib.rets.max(site.strict_rets)
+                    };
+                    let eff_args = if sib.is_varargs {
+                        site.args.max(sib.args).min(site.max_args)
+                    } else if !eff_sret && eff_rets > sib.rets {
                         // Pass-through callees (e.g. a 1-instruction `ret` returning `(x0, x1)`
                         // from `(x0, x1)` without writing them) also read `x0..x{k-1}` as live-in
                         // arguments when callers observe `eff_rets` return registers.
@@ -3264,23 +4149,56 @@ fn infer_fn_abi_inner(
                             lean_dir,
                             eff_rets,
                         );
-                        sa.max(pt_args)
+                        sib.args.max(pt_args)
                     } else {
-                        sa
+                        sib.args
                     };
-                    (eff_args, eff_rets, eff_sret, InferSource::SameAtoms)
+                    let eff_vrets = if eff_sret {
+                        0
+                    } else {
+                        sib.vrets.max(site_vrets)
+                    };
+                    let eff_vargs = if sib.is_varargs {
+                        site_vargs.max(sib.vargs)
+                    } else {
+                        sib.vargs
+                    };
+                    (
+                        eff_args,
+                        eff_rets,
+                        eff_vargs,
+                        eff_vrets,
+                        eff_sret,
+                        InferSource::SameAtoms,
+                    )
                 } else {
                     let eff_sret = site.uses_sret
                         && atom_reads_x8_upward_exposed(sibling, sib_off, rodata, lean_dir)
                             .unwrap_or(true);
                     let eff_rets = if eff_sret { 0 } else { site.fwd_rets };
-                    (site.args, eff_rets, eff_sret, InferSource::Static)
+                    let eff_vrets = if eff_sret { 0 } else { site_vrets };
+                    (
+                        site.args,
+                        eff_rets,
+                        site_vargs,
+                        eff_vrets,
+                        eff_sret,
+                        InferSource::Static,
+                    )
                 }
             } else if let Some((ba, br)) = well_known_target_sig(target, all_atoms, export_map) {
-                (ba, br, false, InferSource::Builtin)
+                (ba, br, 0, 0, false, InferSource::Builtin)
             } else {
                 let eff_rets = if site.uses_sret { 0 } else { site.fwd_rets };
-                (site.args, eff_rets, site.uses_sret, InferSource::Static)
+                let eff_vrets = if site.uses_sret { 0 } else { site_vrets };
+                (
+                    site.args,
+                    eff_rets,
+                    site_vargs,
+                    eff_vrets,
+                    site.uses_sret,
+                    InferSource::Static,
+                )
             };
 
         // Never exceed `site.max_args` for `Static` callees (Pass 2 clamps `SameAtoms` against
@@ -3297,6 +4215,8 @@ fn infer_fn_abi_inner(
             target: target.clone(),
             arg_count: safe_args,
             ret_count: ret_count.min(2),
+            varg_count: varg_count.min(8),
+            vret_count: vret_count.min(8),
             uses_sret,
             sret_override: None,
         });
@@ -3307,27 +4227,28 @@ fn infer_fn_abi_inner(
     let mut final_indirect = explicit_indirect_sigs.clone();
     let mut inferred_blr = BTreeMap::new();
     let mut inferred_tail_br = BTreeMap::new();
-    let oracle_ic_entries: Vec<((usize, usize), bool)> = matched_oracle
+    let oracle_ic_entries: Vec<((usize, usize, bool), bool)> = matched_oracle
         .as_ref()
         .map(|ll| {
             ll.indirect_calls
                 .iter()
-                .map(|ic| (oracle.resolve_indirect_call_sig(ic), ic.is_tail))
+                .map(|ic| (oracle.resolve_indirect_call_sig_with_sret(ic), ic.is_tail))
                 .collect()
         })
         .unwrap_or_default();
-    let oracle_ic_sigs: Vec<(usize, usize)> = oracle_ic_entries.iter().map(|&(s, _)| s).collect();
-    let oracle_non_tail_sigs: Vec<(usize, usize)> = oracle_ic_entries
+    let oracle_ic_sigs: Vec<(usize, usize, bool)> =
+        oracle_ic_entries.iter().map(|&(s, _)| s).collect();
+    let oracle_non_tail_sigs: Vec<(usize, usize, bool)> = oracle_ic_entries
         .iter()
         .filter(|&&(_, is_tail)| !is_tail)
         .map(|&(s, _)| s)
         .collect();
-    let oracle_tail_sigs: Vec<(usize, usize)> = oracle_ic_entries
+    let oracle_tail_sigs: Vec<(usize, usize, bool)> = oracle_ic_entries
         .iter()
         .filter(|&&(_, is_tail)| is_tail)
         .map(|&(s, _)| s)
         .collect();
-    let oracle_uniform_ic: Option<(usize, usize)> =
+    let oracle_uniform_ic: Option<(usize, usize, bool)> =
         if !oracle_ic_sigs.is_empty() && oracle_ic_sigs.iter().all(|&s| s == oracle_ic_sigs[0]) {
             Some(oracle_ic_sigs[0])
         } else {
@@ -3356,8 +4277,17 @@ fn infer_fn_abi_inner(
         && oracle_non_tail_sigs.len() == unresolved_blr.len()
         && oracle_tail_sigs.len() == unresolved_tail_br.len();
 
+    // For explicit `--indirect-sig <off>:args:0` without `:sret`/`:nosret`, preserve static `sret`.
+    for (&off, &(_, _, site_sret)) in &site_inf.blr {
+        if let Some((_, rets)) = final_indirect.lookup_blr(off) {
+            if rets == 0 && final_indirect.lookup_blr_sret(off).is_none() && site_sret {
+                final_indirect.blr_sret_by_off.insert(off, true);
+            }
+        }
+    }
+
     for (idx, &off) in unresolved_blr.iter().enumerate() {
-        let (args, rets) = if let Some(sig) = oracle_uniform_ic {
+        let (args, rets, uses_sret) = if let Some(sig) = oracle_uniform_ic {
             sig
         } else if positional_blr_only {
             oracle_ic_sigs[idx]
@@ -3367,10 +4297,18 @@ fn infer_fn_abi_inner(
             site_inf.blr[&off]
         };
         final_indirect.blr_by_off.insert(off, (args, rets));
+        let va = simd_site_inf.blr_vargs.get(&off).copied().unwrap_or(0).min(8);
+        let vr = simd_site_inf.blr_vrets.get(&off).copied().unwrap_or(0).min(8);
+        if va > 0 || vr > 0 {
+            final_indirect.blr_v_by_off.insert(off, (va, vr));
+        }
+        if final_indirect.lookup_blr_sret(off).is_none() && uses_sret {
+            final_indirect.blr_sret_by_off.insert(off, true);
+        }
         inferred_blr.insert(off, (args, rets));
     }
     for (idx, &off) in unresolved_tail_br.iter().enumerate() {
-        let args = if let Some((a, _)) = oracle_uniform_ic {
+        let args = if let Some((a, _, _)) = oracle_uniform_ic {
             a
         } else if positional_tail_only {
             oracle_ic_sigs[idx].0
@@ -3380,6 +4318,15 @@ fn infer_fn_abi_inner(
             site_inf.tail_br[&off]
         };
         final_indirect.tail_br_by_off.insert(off, args);
+        let va = simd_site_inf
+            .tail_br_vargs
+            .get(&off)
+            .copied()
+            .unwrap_or(0)
+            .min(8);
+        if va > 0 {
+            final_indirect.tail_br_v_by_off.insert(off, va);
+        }
         inferred_tail_br.insert(off, args);
     }
 
@@ -3389,13 +4336,14 @@ fn infer_fn_abi_inner(
         .iter()
         .find(|cs| cs.target == self_target)
         .cloned();
-    let mut cfg = fn_lift::build_fn_mach_cfg_ex(
+    let mut cfg = fn_lift::build_fn_mach_cfg_with_overrides(
         bytes,
         &atom.relocs,
         &resolved_call_sigs,
         &final_indirect,
         max_block_insns,
         &extra_noreturn,
+        &override_returning,
         rodata,
         resolved_self_sig.as_ref().or(Some(&probe_self_sig)),
         entry_off,
@@ -3431,6 +4379,9 @@ fn infer_fn_abi_inner(
         }
     }
     for (&off, entry) in &mut inferred_blr {
+        if final_indirect.lookup_blr_sret(off).unwrap_or(false) {
+            continue;
+        }
         if let Some(&rc2) = post2.blr_fwd.get(&off) {
             let upgraded = entry.1.max(rc2).min(2);
             if upgraded != entry.1 {
@@ -3445,13 +4396,14 @@ fn infer_fn_abi_inner(
             .iter()
             .find(|cs| cs.target == self_target)
             .cloned();
-        cfg = fn_lift::build_fn_mach_cfg_ex(
+        cfg = fn_lift::build_fn_mach_cfg_with_overrides(
             bytes,
             &atom.relocs,
             &resolved_call_sigs,
             &final_indirect,
             max_block_insns,
             &extra_noreturn,
+            &override_returning,
             rodata,
             updated_self_sig.as_ref().or(Some(&probe_self_sig)),
             entry_off,
@@ -3483,13 +4435,14 @@ fn infer_fn_abi_inner(
             .iter()
             .find(|cs| cs.target == self_target)
             .cloned();
-        cfg = fn_lift::build_fn_mach_cfg_ex(
+        cfg = fn_lift::build_fn_mach_cfg_with_overrides(
             bytes,
             &atom.relocs,
             &resolved_call_sigs,
             &final_indirect,
             max_block_insns,
             &extra_noreturn,
+            &override_returning,
             rodata,
             updated_self_sig.as_ref().or(Some(&probe_self_sig)),
             entry_off,
@@ -3602,6 +4555,7 @@ fn infer_fn_abi_inner(
         })
         .collect();
 
+    let has_explicit_ret = explicit_ret.is_some();
     let (ret_regs, ret_source) = if let Some(cli_ret) = explicit_ret {
         (cli_ret, InferSource::Cli)
     } else if let Some(ll) = &matched_oracle {
@@ -3631,6 +4585,44 @@ fn infer_fn_abi_inner(
         )
     };
 
+    let tail_target_vrets: Vec<Option<usize>> = resolved_call_sigs
+        .iter()
+        .filter(|cs| reachable_jump_targets.contains(&cs.target))
+        .map(|cs| {
+            if explicit_call_map.contains_key(&cs.target) || cs.vret_count > 0 {
+                Some(cs.vret_count)
+            } else {
+                None
+            }
+        })
+        .collect();
+    let ret_vregs = if let Some(cli_vret) = explicit_ret_vregs {
+        cli_vret
+    } else if has_explicit_ret {
+        // Explicit `--ret` without any `v*` registers specifies GPR-only or void return.
+        Vec::new()
+    } else if matched_oracle
+        .as_ref()
+        .is_some_and(|ll| !ll.may_use_simd_ret())
+    {
+        Vec::new()
+    } else {
+        infer_ret_vregs_static(&cfg, &succs, &entry_args, &tail_target_vrets)
+    };
+    let entry_vargs = if let Some(cli_vargs) = explicit_vargs {
+        cli_vargs
+    } else {
+        infer_entry_vargs_static(&cfg, &succs, &ret_vregs)
+    };
+    let self_varg_count = entry_vargs
+        .iter()
+        .copied()
+        .filter(|&v| v < 8)
+        .map(|v| v as usize + 1)
+        .max()
+        .unwrap_or(0)
+        .min(8);
+
     // Ensure every auto-inferred `.jump26` tail callee matches the caller's return count
     // (required by `fn_lift::lift_fn`), and every auto-inferred `.selfCall` matches this
     // function's own ABI signature.
@@ -3648,6 +4640,7 @@ fn infer_fn_abi_inner(
             && !explicit_call_map.contains_key(&cs.target)
         {
             cs.ret_count = ret_regs.len();
+            cs.vret_count = ret_vregs.len().min(8);
             if let Some((ba, _)) = self_shim_sig {
                 if call_sig_sources.get(&cs.target) == Some(&InferSource::Static) {
                     cs.arg_count = cs.arg_count.max(ba).min(8);
@@ -3658,6 +4651,8 @@ fn infer_fn_abi_inner(
             if !explicit_call_map.contains_key(&cs.target) {
                 cs.arg_count = self_arg_count;
                 cs.ret_count = ret_regs.len().min(2);
+                cs.varg_count = self_varg_count;
+                cs.vret_count = ret_vregs.len().min(8);
                 cs.uses_sret = self_uses_sret;
             } else if cs.sret_override.is_none() {
                 cs.uses_sret |= self_uses_sret;
@@ -3667,8 +4662,10 @@ fn infer_fn_abi_inner(
 
     Ok(ResolvedAbi {
         entry_args,
+        entry_vargs,
         args_source,
         ret_regs,
+        ret_vregs,
         ret_source,
         call_sigs: resolved_call_sigs,
         call_sig_sources,
@@ -3676,6 +4673,7 @@ fn infer_fn_abi_inner(
         inferred_blr,
         inferred_tail_br,
         extra_noreturn,
+        override_returning,
         matched_dwarf,
         matched_oracle,
         varargs_fixed_args,
@@ -3738,6 +4736,16 @@ pub fn fmt_reg_list(regs: &[u8], empty_label: &str) -> String {
     }
 }
 
+/// Format GPR + FP/SIMD ABI register slices as `x0, x1, v0` or `(void)` / `(none)`.
+pub fn fmt_abi_reg_list(gprs: &[u8], vregs: &[u8], empty_label: &str) -> String {
+    if gprs.is_empty() && vregs.is_empty() {
+        return empty_label.to_string();
+    }
+    let mut parts: Vec<String> = gprs.iter().map(|r| format!("x{}", r)).collect();
+    parts.extend(vregs.iter().map(|v| format!("v{}", v)));
+    parts.join(", ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3778,6 +4786,21 @@ mod tests {
             infer_lean_module(Path::new("./MyPkg/Proofs/WidgetDecomp.lean")).unwrap(),
             "MyPkg.Proofs.WidgetDecomp"
         );
+        assert_eq!(
+            infer_lean_module(Path::new(
+                "../../../.GeneratedLean/GeneratedLean/VDec/BigAtomDecomp.lean"
+            ))
+            .unwrap(),
+            "GeneratedLean.VDec.BigAtomDecomp"
+        );
+        assert_eq!(
+            infer_lean_module(Path::new(
+                ".GeneratedLean/GeneratedLean/VDec/BigAtomDecomp.lean"
+            ))
+            .unwrap(),
+            "GeneratedLean.VDec.BigAtomDecomp"
+        );
+        assert!(infer_lean_module(Path::new(".hidden.lean")).is_err());
     }
 
     #[test]
@@ -4765,6 +5788,8 @@ slow_blr:
             target: target.clone(),
             arg_count: 3,
             ret_count: 0,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         }];
@@ -4800,6 +5825,8 @@ slow_blr:
             target: target.clone(),
             arg_count: 3,
             ret_count: 0,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: Some(false),
         }];
@@ -4840,6 +5867,8 @@ slow_blr:
             target: ext_target.clone(),
             arg_count: 2,
             ret_count: 0,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: true,
             sret_override: Some(true),
         }];
@@ -4870,6 +5899,8 @@ slow_blr:
             target: ext_target,
             arg_count: 3,
             ret_count: 0,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         }];
@@ -5005,6 +6036,8 @@ slow_blr:
             target: alloc_target,
             arg_count: 2,
             ret_count: 1,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         }];
@@ -5056,6 +6089,8 @@ slow_blr:
             target: lookup_target,
             arg_count: 1,
             ret_count: 1,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         }];
@@ -5131,6 +6166,8 @@ slow_blr:
             },
             arg_count: 3,
             ret_count: 1,
+            varg_count: 0,
+            vret_count: 0,
             uses_sret: false,
             sret_override: None,
         }];
@@ -5475,5 +6512,541 @@ slow_blr:
         )
         .unwrap();
         assert_eq!(abi.ret_regs, vec![0]);
+    }
+
+    #[test]
+    fn explicit_call_sig_overrides_noreturn_heuristic_without_disabling_panic_pruning() {
+        let abort_name = "_ZN4redb16WriteTransaction5abort17h0123456789abcdefE";
+        let abort_weak = TargetRef::Sym {
+            name: abort_name.to_string(),
+            weak: true,
+        };
+        let abort_cli = TargetRef::Sym {
+            name: abort_name.to_string(),
+            weak: false,
+        };
+        let panic_sym = TargetRef::Sym {
+            name: "rust_begin_unwind".to_string(),
+            weak: false,
+        };
+        let words = [
+            0xa9bf_7bfdu32, // 0x00: stp x29, x30, [sp, #-16]!
+            0xb400_0080,    // 0x04: cbz x0, +0x10 -> 0x14 (real panic)
+            0x9400_0000,    // 0x08: bl WriteTransaction::abort (weak reloc)
+            0xa8c1_7bfd,    // 0x0c: ldp x29, x30, [sp], #16
+            0xd65f_03c0,    // 0x10: ret
+            0x9400_0000,    // 0x14: bl rust_begin_unwind
+        ];
+        let caller = mk_atom(
+            "caller_abort",
+            &words,
+            vec![
+                ParsedReloc {
+                    offset: 0x08,
+                    kind: RelocKind::Call26,
+                    target: Some(abort_weak.clone()),
+                    addend: 0,
+                },
+                ParsedReloc {
+                    offset: 0x14,
+                    kind: RelocKind::Call26,
+                    target: Some(panic_sym.clone()),
+                    addend: 0,
+                },
+            ],
+        );
+        let bytes = words_to_bytes(&words);
+
+        // 1. Without explicit --call-sig, placeholder probe_call_sigs must NOT prevent pruning.
+        let abi_default = infer_fn_abi(
+            &caller,
+            &bytes,
+            std::slice::from_ref(&caller),
+            &BTreeMap::new(),
+            Path::new("."),
+            &DwarfIndex::default(),
+            None,
+            None,
+            &[],
+            &IndirectSigs::default(),
+            64,
+        )
+        .unwrap();
+        assert!(abi_default.override_returning.is_empty());
+        assert!(!abi_default.call_sigs.iter().any(|c| c.target == abort_weak));
+        assert!(!abi_default.call_sigs.iter().any(|c| c.target == panic_sym));
+
+        // 2. Bare-symbol explicit --call-sig (weak=false) normalizes to weak=true, records
+        //    override_returning, retains WriteTransaction::abort, and still prunes panic.
+        let explicit = vec![CallSig {
+            sym_id: 0,
+            target: abort_cli,
+            arg_count: 1,
+            ret_count: 1,
+            varg_count: 0,
+            vret_count: 0,
+            uses_sret: false,
+            sret_override: None,
+        }];
+        let abi_over = infer_fn_abi(
+            &caller,
+            &bytes,
+            std::slice::from_ref(&caller),
+            &BTreeMap::new(),
+            Path::new("."),
+            &DwarfIndex::default(),
+            None,
+            None,
+            &explicit,
+            &IndirectSigs::default(),
+            64,
+        )
+        .unwrap();
+        assert!(abi_over.override_returning.contains(&abort_weak));
+        assert!(abi_over.call_sigs.iter().any(|c| c.target == abort_weak));
+        assert!(!abi_over.call_sigs.iter().any(|c| c.target == panic_sym));
+        let cfg_over = fn_lift::build_fn_mach_cfg_with_overrides(
+            &bytes,
+            &caller.relocs,
+            &abi_over.call_sigs,
+            &abi_over.indirect_sigs,
+            64,
+            &abi_over.extra_noreturn,
+            &abi_over.override_returning,
+            &RodataStore::default(),
+            None,
+            0,
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        assert!(!cfg_over.blocks.iter().find(|b| b.start_off == 0x08).unwrap().is_unreachable);
+        assert!(cfg_over.blocks.iter().find(|b| b.start_off == 0x14).unwrap().is_unreachable);
+
+        // 3. Explicit user --noreturn still wins over explicit --call-sig.
+        let mut visiting = BTreeSet::from([(caller.ident.clone(), 0usize)]);
+        let mut memo = BTreeMap::new();
+        let abi_noret = infer_fn_abi_inner(
+            &caller,
+            &bytes,
+            std::slice::from_ref(&caller),
+            &BTreeMap::new(),
+            &RodataStore::default(),
+            Path::new("."),
+            &DwarfIndex::default(),
+            &OracleIndex::default(),
+            None,
+            None,
+            None,
+            None,
+            &explicit,
+            &IndirectSigs::default(),
+            64,
+            &[abort_name.to_string()],
+            0,
+            &BTreeSet::new(),
+            &mut visiting,
+            &mut memo,
+        )
+        .unwrap();
+        assert!(abi_noret.extra_noreturn.contains(&abort_weak));
+        let cfg_noret = fn_lift::build_fn_mach_cfg_with_overrides(
+            &bytes,
+            &caller.relocs,
+            &abi_noret.call_sigs,
+            &abi_noret.indirect_sigs,
+            64,
+            &abi_noret.extra_noreturn,
+            &abi_noret.override_returning,
+            &RodataStore::default(),
+            None,
+            0,
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        assert!(cfg_noret.blocks.iter().find(|b| b.start_off == 0x08).unwrap().is_unreachable);
+    }
+
+    #[test]
+    fn blr_sret_inference_detects_x8_buffer_and_rejects_blr_x8_and_x0_return() {
+        // 1. `add x8, sp, #8; mov x9, x2; blr x9; ldr x0, [sp, #8]; ret`
+        //    must infer `blr` at +0x10 as `2 args, 0 rets, is_sret = true`.
+        let sret_words = [
+            0xd100_c3ffu32, // 0x00: sub sp, sp, #48
+            0xa902_7bfd,    // 0x04: stp x29, x30, [sp, #32]
+            0x9100_23e8,    // 0x08: add x8, sp, #8
+            0xaa02_03e9,    // 0x0c: mov x9, x2
+            0xd63f_0120,    // 0x10: blr x9
+            0xf940_07e0,    // 0x14: ldr x0, [sp, #8]
+            0xa942_7bfd,    // 0x18: ldp x29, x30, [sp, #32]
+            0x9100_c3ff,    // 0x1c: add sp, sp, #48
+            0xd65f_03c0,    // 0x20: ret
+        ];
+        let sret_atom = mk_atom("blr_sret_caller", &sret_words, vec![]);
+        let sret_bytes = words_to_bytes(&sret_words);
+        let abi = infer_fn_abi(
+            &sret_atom,
+            &sret_bytes,
+            std::slice::from_ref(&sret_atom),
+            &BTreeMap::new(),
+            Path::new("."),
+            &DwarfIndex::default(),
+            None,
+            None,
+            &[],
+            &IndirectSigs::default(),
+            64,
+        )
+        .unwrap();
+        assert_eq!(abi.indirect_sigs.lookup_blr(0x10), Some((0, 0)));
+        assert_eq!(abi.indirect_sigs.lookup_blr_sret(0x10), Some(true));
+
+        // 1b. With explicit `--indirect-sig 0x10:2:0` (omitting `:sret`/`:nosret`),
+        //     static `sret` detection is preserved; `:nosret` suppresses it.
+        let mut exp_omitted = IndirectSigs::default();
+        exp_omitted.blr_by_off.insert(0x10, (2, 0));
+        let abi_omitted = infer_fn_abi(
+            &sret_atom,
+            &sret_bytes,
+            std::slice::from_ref(&sret_atom),
+            &BTreeMap::new(),
+            Path::new("."),
+            &DwarfIndex::default(),
+            None,
+            None,
+            &[],
+            &exp_omitted,
+            64,
+        )
+        .unwrap();
+        assert_eq!(abi_omitted.indirect_sigs.lookup_blr(0x10), Some((2, 0)));
+        assert_eq!(abi_omitted.indirect_sigs.lookup_blr_sret(0x10), Some(true));
+
+        let mut exp_nosret = IndirectSigs::default();
+        exp_nosret.blr_by_off.insert(0x10, (2, 0));
+        exp_nosret.blr_sret_by_off.insert(0x10, false);
+        let abi_nosret = infer_fn_abi(
+            &sret_atom,
+            &sret_bytes,
+            std::slice::from_ref(&sret_atom),
+            &BTreeMap::new(),
+            Path::new("."),
+            &DwarfIndex::default(),
+            None,
+            None,
+            &[],
+            &exp_nosret,
+            64,
+        )
+        .unwrap();
+        assert_eq!(abi_nosret.indirect_sigs.lookup_blr_sret(0x10), Some(false));
+
+        // 2. `blr x8` (target itself in `x8`, even when void) must NEVER infer `is_sret = true`.
+        let blr_x8_words = [
+            0xa9bf_7bfdu32, // 0x00: stp x29, x30, [sp, #-16]!
+            0xf940_0008,    // 0x04: ldr x8, [x0]
+            0xd63f_0100,    // 0x08: blr x8
+            0xa8c1_7bfd,    // 0x0c: ldp x29, x30, [sp], #16
+            0xd65f_03c0,    // 0x10: ret
+        ];
+        let blr_x8_atom = mk_atom("blr_x8_target", &blr_x8_words, vec![]);
+        let blr_x8_bytes = words_to_bytes(&blr_x8_words);
+        let abi_x8 = infer_fn_abi(
+            &blr_x8_atom,
+            &blr_x8_bytes,
+            std::slice::from_ref(&blr_x8_atom),
+            &BTreeMap::new(),
+            Path::new("."),
+            &DwarfIndex::default(),
+            None,
+            None,
+            &[],
+            &IndirectSigs::default(),
+            64,
+        )
+        .unwrap();
+        assert_ne!(abi_x8.indirect_sigs.lookup_blr_sret(0x08), Some(true));
+
+        // 3. Reading `x0` after `blr x9` (`add x0, x0, #1`) suppresses `is_sret` even if `x8` was written.
+        let ret_x0_words = [
+            0xd100_c3ffu32, // 0x00: sub sp, sp, #48
+            0xa902_7bfd,    // 0x04: stp x29, x30, [sp, #32]
+            0x9100_23e8,    // 0x08: add x8, sp, #8
+            0xaa02_03e9,    // 0x0c: mov x9, x2
+            0xd63f_0120,    // 0x10: blr x9
+            0x9100_0400,    // 0x14: add x0, x0, #1
+            0xa942_7bfd,    // 0x18: ldp x29, x30, [sp, #32]
+            0x9100_c3ff,    // 0x1c: add sp, sp, #48
+            0xd65f_03c0,    // 0x20: ret
+        ];
+        let ret_x0_atom = mk_atom("blr_ret_x0", &ret_x0_words, vec![]);
+        let ret_x0_bytes = words_to_bytes(&ret_x0_words);
+        let abi_ret_x0 = infer_fn_abi(
+            &ret_x0_atom,
+            &ret_x0_bytes,
+            std::slice::from_ref(&ret_x0_atom),
+            &BTreeMap::new(),
+            Path::new("."),
+            &DwarfIndex::default(),
+            None,
+            None,
+            &[],
+            &IndirectSigs::default(),
+            64,
+        )
+        .unwrap();
+        assert_eq!(abi_ret_x0.indirect_sigs.lookup_blr(0x10), Some((0, 1)));
+        assert_ne!(abi_ret_x0.indirect_sigs.lookup_blr_sret(0x10), Some(true));
+    }
+
+    #[test]
+    fn simd_caller_pure_gpr_sibling_and_static_callees_do_not_hallucinate_vargs() {
+        // 1. Same-file pure-GPR sibling `scalar_fallback(x0, x1) = x0 + x1`.
+        let fallback_words = [
+            0x8b01_0000u32, // add x0, x0, x1
+            0xd65f_03c0,    // ret
+        ];
+        let fallback_atom = mk_atom("scalar_fallback", &fallback_words, vec![]);
+
+        // SIMD caller `simd_scan(x0, x1)`:
+        // - Short path (`cbz x1, 0x28`): loads v0..v2 and consumes them via fmov, never writes v3..v7.
+        // - Long path: loads scratch v0..v7 (leaving v3..v7 dead-written) and branches to tail call.
+        // - Tail block (`0x40`): `b target`.
+        let scan_words = [
+            0xb400_0141u32, // 0x00: cbz x1, +10 insns -> 0x28
+            0x3dc0_0000,    // 0x04: ldr q0, [x0]
+            0x3dc0_0001,    // 0x08: ldr q1, [x0]
+            0x3dc0_0002,    // 0x0c: ldr q2, [x0]
+            0x3dc0_0003,    // 0x10: ldr q3, [x0]
+            0x3dc0_0004,    // 0x14: ldr q4, [x0]
+            0x3dc0_0005,    // 0x18: ldr q5, [x0]
+            0x3dc0_0006,    // 0x1c: ldr q6, [x0]
+            0x3dc0_0007,    // 0x20: ldr q7, [x0]
+            0x1400_0007,    // 0x24: b +7 insns -> 0x40
+            0x3dc0_0000,    // 0x28: ldr q0, [x0]
+            0x3dc0_0001,    // 0x2c: ldr q1, [x0]
+            0x3dc0_0002,    // 0x30: ldr q2, [x0]
+            0x9e66_0002,    // 0x34: fmov x2, d0
+            0x9e66_0023,    // 0x38: fmov x3, d1
+            0x9e66_0044,    // 0x3c: fmov x4, d2
+            0x1400_0000,    // 0x40: b target
+        ];
+        let scan_bytes = words_to_bytes(&scan_words);
+        let scan_sib_atom = mk_atom(
+            "simd_scan",
+            &scan_words,
+            vec![crate::atoms::ParsedReloc {
+                offset: 0x40,
+                kind: RelocKind::Jump26,
+                target: Some(TargetRef::Atom {
+                    id_expr: "scalar_fallbackAtomId".to_string(),
+                    sec_off: 0,
+                }),
+                addend: 0,
+            }],
+        );
+        let all_atoms = vec![scan_sib_atom.clone(), fallback_atom.clone()];
+        let abi_sib = infer_fn_abi(
+            &scan_sib_atom,
+            &scan_bytes,
+            &all_atoms,
+            &BTreeMap::new(),
+            Path::new("."),
+            &DwarfIndex::default(),
+            None,
+            None,
+            &[],
+            &IndirectSigs::default(),
+            64,
+        )
+        .unwrap();
+        assert_eq!(abi_sib.entry_args, vec![0, 1]);
+        assert!(
+            abi_sib.entry_vargs.is_empty(),
+            "SIMD caller tail-calling pure-GPR sibling must not hallucinate entry_vargs: {:?}",
+            abi_sib.entry_vargs
+        );
+        assert_eq!(abi_sib.call_sigs.len(), 1);
+        assert_eq!(abi_sib.call_sigs[0].arg_count, 2);
+        assert_eq!(abi_sib.call_sigs[0].varg_count, 0);
+        assert_eq!(abi_sib.call_sigs[0].vret_count, 0);
+
+        // 2. Same SIMD caller tail-calling an EXTERNAL (`Static`) pure-GPR helper:
+        //    even without sibling visibility, `v3..v7` are not written on the short path, so
+        //    `VPrep` must not infer `varg_count > 3` or hallucinate any `entry_vargs`.
+        let scan_ext_atom = mk_atom(
+            "simd_scan_ext",
+            &scan_words,
+            vec![crate::atoms::ParsedReloc {
+                offset: 0x40,
+                kind: RelocKind::Jump26,
+                target: Some(TargetRef::Sym {
+                    name: "ext_scalar_fallback".to_string(),
+                    weak: false,
+                }),
+                addend: 0,
+            }],
+        );
+        let abi_ext = infer_fn_abi(
+            &scan_ext_atom,
+            &scan_bytes,
+            std::slice::from_ref(&scan_ext_atom),
+            &BTreeMap::new(),
+            Path::new("."),
+            &DwarfIndex::default(),
+            None,
+            None,
+            &[],
+            &IndirectSigs::default(),
+            64,
+        )
+        .unwrap();
+        assert!(
+            abi_ext.entry_vargs.is_empty(),
+            "Static tail-callee must never hallucinate entry_vargs: {:?}",
+            abi_ext.entry_vargs
+        );
+        assert_eq!(abi_ext.call_sigs.len(), 1);
+        assert_eq!(abi_ext.call_sigs[0].varg_count, 3);
+
+        // 3. SIMD caller calling a builtin libc function (`memcpy`) after writing `v0..v7`
+        //    must keep `memcpy` at `varg_count == 0, vret_count == 0`.
+        let memcpy_caller_words = [
+            0xa9bf_7bfdu32, // 0x00: stp x29, x30, [sp, #-16]!
+            0x3dc0_0000,    // 0x04: ldr q0, [x0]
+            0x3dc0_0001,    // 0x08: ldr q1, [x0]
+            0x9400_0000,    // 0x0c: bl memcpy
+            0xa8c1_7bfd,    // 0x10: ldp x29, x30, [sp], #16
+            0xd65f_03c0,    // 0x14: ret
+        ];
+        let memcpy_caller_bytes = words_to_bytes(&memcpy_caller_words);
+        let memcpy_caller_atom = mk_atom(
+            "simd_calls_memcpy",
+            &memcpy_caller_words,
+            vec![crate::atoms::ParsedReloc {
+                offset: 0x0c,
+                kind: RelocKind::Call26,
+                target: Some(TargetRef::Sym {
+                    name: "memcpy".to_string(),
+                    weak: false,
+                }),
+                addend: 0,
+            }],
+        );
+        let abi_memcpy = infer_fn_abi(
+            &memcpy_caller_atom,
+            &memcpy_caller_bytes,
+            std::slice::from_ref(&memcpy_caller_atom),
+            &BTreeMap::new(),
+            Path::new("."),
+            &DwarfIndex::default(),
+            None,
+            None,
+            &[],
+            &IndirectSigs::default(),
+            64,
+        )
+        .unwrap();
+        assert!(abi_memcpy.entry_vargs.is_empty());
+        assert_eq!(abi_memcpy.call_sigs.len(), 1);
+        assert_eq!(abi_memcpy.call_sigs[0].arg_count, 3);
+        assert_eq!(abi_memcpy.call_sigs[0].ret_count, 1);
+        assert_eq!(abi_memcpy.call_sigs[0].varg_count, 0);
+        assert_eq!(abi_memcpy.call_sigs[0].vret_count, 0);
+    }
+
+    #[test]
+    fn genuine_simd_arg_callees_are_preserved_for_sibling_and_static_targets() {
+        // 1. Same-file sibling taking `(v0, v1)` and returning `v0`:
+        //    `orr v0.16b, v0.16b, v1.16b; ret`
+        let simd_helper_words = [
+            0x4ea1_1c00u32, // orr v0.16b, v0.16b, v1.16b
+            0xd65f_03c0,    // ret
+        ];
+        let simd_helper_atom = mk_atom("simd_combine", &simd_helper_words, vec![]);
+
+        // Pure tail-call wrapper `b simd_combine` must inherit `varg_count == 2`, `entry_vargs == [0, 1]`,
+        // and `ret_vregs == [0]` from the sibling atom.
+        let wrapper_words = [0x1400_0000u32];
+        let wrapper_bytes = words_to_bytes(&wrapper_words);
+        let wrapper_atom = mk_atom(
+            "simd_combine_wrapper",
+            &wrapper_words,
+            vec![crate::atoms::ParsedReloc {
+                offset: 0x00,
+                kind: RelocKind::Jump26,
+                target: Some(TargetRef::Atom {
+                    id_expr: "simd_combineAtomId".to_string(),
+                    sec_off: 0,
+                }),
+                addend: 0,
+            }],
+        );
+        let all_atoms = vec![wrapper_atom.clone(), simd_helper_atom.clone()];
+        let abi_wrap = infer_fn_abi(
+            &wrapper_atom,
+            &wrapper_bytes,
+            &all_atoms,
+            &BTreeMap::new(),
+            Path::new("."),
+            &DwarfIndex::default(),
+            None,
+            None,
+            &[],
+            &IndirectSigs::default(),
+            64,
+        )
+        .unwrap();
+        assert_eq!(abi_wrap.entry_vargs, vec![0, 1]);
+        assert_eq!(abi_wrap.ret_vregs, vec![0]);
+        assert_eq!(abi_wrap.call_sigs.len(), 1);
+        assert_eq!(abi_wrap.call_sigs[0].varg_count, 2);
+        assert_eq!(abi_wrap.call_sigs[0].vret_count, 1);
+
+        // 2. External (`Static`) genuine SIMD-arg callee where caller prepares `q0, q1`
+        //    on all paths before `bl ext_vec_op` and reads `d0` afterwards.
+        let ext_simd_caller_words = [
+            0xa9bf_7bfdu32, // 0x00: stp x29, x30, [sp, #-16]!
+            0x3dc0_0000,    // 0x04: ldr q0, [x0]
+            0x3dc0_0001,    // 0x08: ldr q1, [x0]
+            0x9400_0000,    // 0x0c: bl ext_vec_op
+            0x9e66_0000,    // 0x10: fmov x0, d0
+            0xa8c1_7bfd,    // 0x14: ldp x29, x30, [sp], #16
+            0xd65f_03c0,    // 0x18: ret
+        ];
+        let ext_simd_caller_bytes = words_to_bytes(&ext_simd_caller_words);
+        let ext_simd_caller_atom = mk_atom(
+            "call_ext_vec_op",
+            &ext_simd_caller_words,
+            vec![crate::atoms::ParsedReloc {
+                offset: 0x0c,
+                kind: RelocKind::Call26,
+                target: Some(TargetRef::Sym {
+                    name: "ext_vec_op".to_string(),
+                    weak: false,
+                }),
+                addend: 0,
+            }],
+        );
+        let abi_ext_simd = infer_fn_abi(
+            &ext_simd_caller_atom,
+            &ext_simd_caller_bytes,
+            std::slice::from_ref(&ext_simd_caller_atom),
+            &BTreeMap::new(),
+            Path::new("."),
+            &DwarfIndex::default(),
+            None,
+            None,
+            &[],
+            &IndirectSigs::default(),
+            64,
+        )
+        .unwrap();
+        assert_eq!(abi_ext_simd.entry_args, vec![0]);
+        assert!(abi_ext_simd.entry_vargs.is_empty());
+        assert_eq!(abi_ext_simd.ret_regs, vec![0]);
+        assert!(abi_ext_simd.ret_vregs.is_empty());
+        assert_eq!(abi_ext_simd.call_sigs.len(), 1);
+        assert_eq!(abi_ext_simd.call_sigs[0].varg_count, 2);
+        assert_eq!(abi_ext_simd.call_sigs[0].vret_count, 1);
     }
 }

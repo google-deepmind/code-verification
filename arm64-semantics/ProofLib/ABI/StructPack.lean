@@ -37,9 +37,9 @@ public meta import ProofLib.Pure.Bytes
 - **Generated `@[simp]` theorems** (for packer `<name>`, all proved directly in the Lean kernel
   before marking `<name>` `@[irreducible]`):
   - `<name>_length`: `(<name> params...).length = <totalLen>`
-  - `<name>_readSlice_<off>`: `Carbon.Pure.readSlice (<name> params...) <off> <w> = <chunk_i>`
+  - `<name>_readSlice_<off>`: `AtomSep.Pure.readSlice (<name> params...) <off> <w> = <chunk_i>`
     for each positive-width chunk at cumulative decimal byte offset `<off>`
-  - `<name>_writeSlice_<off>`: `Carbon.Pure.writeSlice (<name> params...) <off> <patch> = <name> <updatedParams>`
+  - `<name>_writeSlice_<off>`: `AtomSep.Pure.writeSlice (<name> params...) <off> <patch> = <name> <updatedParams>`
     for each chunk encoding an independent curried parameter or non-dependent structure field
     projection (`leBytes{16,32,64,128}`, `bytesOfWordLE`, `bytesLE`, `[b]`, or nested fixed-width
     packers). Constant/padding chunks omit `_writeSlice_<off>` cleanly.
@@ -49,7 +49,7 @@ public section
 
 set_option autoImplicit false
 
-namespace Carbon.StructPack
+namespace AtomSep.StructPack
 
 /-! ## 1. Direct Kernel Proof Combinators -/
 
@@ -76,43 +76,43 @@ theorem length_append_eq {a b : List (BitVec 8)} {la lb tot : Nat}
 
 theorem readSlice_append_left_eq {a b res : List (BitVec 8)} {la off len : Nat}
     (ha : a.length = la) (hle : off + len ≤ la)
-    (hsub : Carbon.Pure.readSlice a off len = res) :
-    Carbon.Pure.readSlice (a ++ b) off len = res := by
-  rw [Carbon.Pure.readSlice_append_left (ha ▸ hle), hsub]
+    (hsub : AtomSep.Pure.readSlice a off len = res) :
+    AtomSep.Pure.readSlice (a ++ b) off len = res := by
+  rw [AtomSep.Pure.readSlice_append_left (ha ▸ hle), hsub]
 
 theorem readSlice_append_right_eq {a b res : List (BitVec 8)} {la off off' len : Nat}
     (ha : a.length = la) (hle : la ≤ off) (hsub_off : off - la = off')
-    (hsub : Carbon.Pure.readSlice b off' len = res) :
-    Carbon.Pure.readSlice (a ++ b) off len = res := by
-  rw [Carbon.Pure.readSlice_append_right (ha ▸ hle), ha, hsub_off, hsub]
+    (hsub : AtomSep.Pure.readSlice b off' len = res) :
+    AtomSep.Pure.readSlice (a ++ b) off len = res := by
+  rw [AtomSep.Pure.readSlice_append_right (ha ▸ hle), ha, hsub_off, hsub]
 
 theorem writeSlice_zero_eq {a patch : List (BitVec 8)} {len : Nat}
     (ha : a.length = len) (hp : patch.length = len) :
-    Carbon.Pure.writeSlice a 0 patch = patch := by
-  unfold Carbon.Pure.writeSlice
+    AtomSep.Pure.writeSlice a 0 patch = patch := by
+  unfold AtomSep.Pure.writeSlice
   have hdrop : a.drop (0 + patch.length) = [] := by
     rw [Nat.zero_add, hp, ← ha, List.drop_length]
   rw [List.take_zero, List.nil_append, hdrop, List.append_nil]
 
 theorem writeSlice_append_left_eq {a b patch a' : List (BitVec 8)} {la lp off : Nat}
     (ha : a.length = la) (hp : patch.length = lp) (hle : off + lp ≤ la)
-    (hsub : Carbon.Pure.writeSlice a off patch = a') :
-    Carbon.Pure.writeSlice (a ++ b) off patch = a' ++ b := by
-  rw [Carbon.Pure.writeSlice_append_left (by rw [ha, hp]; exact hle), hsub]
+    (hsub : AtomSep.Pure.writeSlice a off patch = a') :
+    AtomSep.Pure.writeSlice (a ++ b) off patch = a' ++ b := by
+  rw [AtomSep.Pure.writeSlice_append_left (by rw [ha, hp]; exact hle), hsub]
 
 theorem writeSlice_append_right_eq {a b patch b' : List (BitVec 8)} {la off off' : Nat}
     (ha : a.length = la) (hle : la ≤ off) (hsub_off : off - la = off')
-    (hsub : Carbon.Pure.writeSlice b off' patch = b') :
-    Carbon.Pure.writeSlice (a ++ b) off patch = a ++ b' := by
-  rw [Carbon.Pure.writeSlice_append_right (ha ▸ hle), ha, hsub_off, hsub]
+    (hsub : AtomSep.Pure.writeSlice b off' patch = b') :
+    AtomSep.Pure.writeSlice (a ++ b) off patch = a ++ b' := by
+  rw [AtomSep.Pure.writeSlice_append_right (ha ▸ hle), ha, hsub_off, hsub]
 
-end Carbon.StructPack
+end AtomSep.StructPack
 
 end
 
 @[expose] public meta section
 
-namespace Carbon.StructPack
+namespace AtomSep.StructPack
 
 open Lean Meta Elab Command
 
@@ -263,18 +263,18 @@ partial def proveLeafLength? (e : Expr) (fuel : Nat := 32) : MetaM (Option (Nat 
   if fuel == 0 then return none
   let c := (← instantiateMVars e).cleanupAnnotations
   if c.isAppOfArity ``Arm64.leBytes16 1 then
-    return some (2, mkApp (mkConst ``Carbon.Pure.leBytes16_length) (c.getArg! 0))
+    return some (2, mkApp (mkConst ``AtomSep.Pure.leBytes16_length) (c.getArg! 0))
   if c.isAppOfArity ``Arm64.leBytes32 1 then
-    return some (4, mkApp (mkConst ``Carbon.Pure.leBytes32_length) (c.getArg! 0))
+    return some (4, mkApp (mkConst ``AtomSep.Pure.leBytes32_length) (c.getArg! 0))
   if c.isAppOfArity ``Arm64.Obj.bytesOfWordLE 1 then
-    return some (4, mkApp (mkConst ``Carbon.Pure.bytesOfWordLE_length) (c.getArg! 0))
+    return some (4, mkApp (mkConst ``AtomSep.Pure.bytesOfWordLE_length) (c.getArg! 0))
   if c.isAppOfArity ``Arm64.leBytes64 1 then
-    return some (8, mkApp (mkConst ``Carbon.Pure.leBytes64_length) (c.getArg! 0))
+    return some (8, mkApp (mkConst ``AtomSep.Pure.leBytes64_length) (c.getArg! 0))
   if c.isAppOfArity ``Arm64.leBytes128 1 then
-    return some (16, mkApp (mkConst ``Carbon.Pure.leBytes128_length) (c.getArg! 0))
+    return some (16, mkApp (mkConst ``AtomSep.Pure.leBytes128_length) (c.getArg! 0))
   if c.isAppOfArity ``Arm64.Obj.bytesLE 2 then
     if let some n ← evalNatClosed? (c.getArg! 0) then
-      let hRaw := mkApp2 (mkConst ``Carbon.Pure.bytesLE_length) (c.getArg! 0) (c.getArg! 1)
+      let hRaw := mkApp2 (mkConst ``AtomSep.Pure.bytesLE_length) (c.getArg! 0) (c.getArg! 1)
       let eqTy ← mkEq (mkLenExpr c) (mkNatExpr n)
       if (← isDefEq (← inferType hRaw) eqTy) then
         return some (n, ← mkExpectedTypeHint hRaw eqTy)
@@ -373,13 +373,13 @@ partial def parsePackTree (declName : Name) (e : Expr) (fuel : Nat := 256) : Met
 
 /-! ## 4. Direct Tree Proof Builders for `readSlice` & `writeSlice` -/
 
-/-- Build a direct kernel proof of `Carbon.Pure.readSlice t.expr off w = targetExpr`. -/
+/-- Build a direct kernel proof of `AtomSep.Pure.readSlice t.expr off w = targetExpr`. -/
 partial def proveReadSlice (t : PackTree) (off w : Nat) (targetExpr : Expr) : MetaM Expr := do
   match t with
   | .leaf e lw hLen =>
     unless off == 0 && lw == w do
       throwError "`@[abi_struct_pack]`: internal offset mismatch in `proveReadSlice` (off={off}, w={w}, leafW={lw})"
-    return mkApp3 (mkConst ``Carbon.Pure.readSlice_zero_exact) e (mkNatExpr w) hLen
+    return mkApp3 (mkConst ``AtomSep.Pure.readSlice_zero_exact) e (mkNatExpr w) hLen
   | .append _ _ l r _ _ =>
     if off + w ≤ l.width then
       let hSub ← proveReadSlice l off w targetExpr
@@ -395,7 +395,7 @@ partial def proveReadSlice (t : PackTree) (off w : Nat) (targetExpr : Expr) : Me
     else
       throwError "`@[abi_struct_pack]`: internal span mismatch in `proveReadSlice`"
 
-/-- Build `(rebuiltExpr, hEq)` where `hEq : Carbon.Pure.writeSlice t.expr off patch = rebuiltExpr`. -/
+/-- Build `(rebuiltExpr, hEq)` where `hEq : AtomSep.Pure.writeSlice t.expr off patch = rebuiltExpr`. -/
 partial def proveWriteSlice (t : PackTree) (off : Nat) (patch : Expr) (patchW : Nat)
     (hPatchLen : Expr) : MetaM (Expr × Expr) := do
   match t with
@@ -439,31 +439,31 @@ def extractChunkWrapper? (chunk : LeafChunk) : MetaM (Option ChunkWrapper) := do
     return some {
       inner := c.getArg! 0
       mkPatch := fun v => mkApp (mkConst ``Arm64.leBytes16) v
-      mkPatchLen := fun v => pure (some (mkApp (mkConst ``Carbon.Pure.leBytes16_length) v))
+      mkPatchLen := fun v => pure (some (mkApp (mkConst ``AtomSep.Pure.leBytes16_length) v))
     }
   if c.isAppOfArity ``Arm64.leBytes32 1 then
     return some {
       inner := c.getArg! 0
       mkPatch := fun v => mkApp (mkConst ``Arm64.leBytes32) v
-      mkPatchLen := fun v => pure (some (mkApp (mkConst ``Carbon.Pure.leBytes32_length) v))
+      mkPatchLen := fun v => pure (some (mkApp (mkConst ``AtomSep.Pure.leBytes32_length) v))
     }
   if c.isAppOfArity ``Arm64.Obj.bytesOfWordLE 1 then
     return some {
       inner := c.getArg! 0
       mkPatch := fun v => mkApp (mkConst ``Arm64.Obj.bytesOfWordLE) v
-      mkPatchLen := fun v => pure (some (mkApp (mkConst ``Carbon.Pure.bytesOfWordLE_length) v))
+      mkPatchLen := fun v => pure (some (mkApp (mkConst ``AtomSep.Pure.bytesOfWordLE_length) v))
     }
   if c.isAppOfArity ``Arm64.leBytes64 1 then
     return some {
       inner := c.getArg! 0
       mkPatch := fun v => mkApp (mkConst ``Arm64.leBytes64) v
-      mkPatchLen := fun v => pure (some (mkApp (mkConst ``Carbon.Pure.leBytes64_length) v))
+      mkPatchLen := fun v => pure (some (mkApp (mkConst ``AtomSep.Pure.leBytes64_length) v))
     }
   if c.isAppOfArity ``Arm64.leBytes128 1 then
     return some {
       inner := c.getArg! 0
       mkPatch := fun v => mkApp (mkConst ``Arm64.leBytes128) v
-      mkPatchLen := fun v => pure (some (mkApp (mkConst ``Carbon.Pure.leBytes128_length) v))
+      mkPatchLen := fun v => pure (some (mkApp (mkConst ``AtomSep.Pure.leBytes128_length) v))
     }
   if c.isAppOfArity ``Arm64.Obj.bytesLE 2 then
     let nExpr := c.getArg! 0
@@ -472,7 +472,7 @@ def extractChunkWrapper? (chunk : LeafChunk) : MetaM (Option ChunkWrapper) := do
         inner := c.getArg! 1
         mkPatch := fun v => mkApp2 (mkConst ``Arm64.Obj.bytesLE) nExpr v
         mkPatchLen := fun v => do
-          let hRaw := mkApp2 (mkConst ``Carbon.Pure.bytesLE_length) nExpr v
+          let hRaw := mkApp2 (mkConst ``AtomSep.Pure.bytesLE_length) nExpr v
           let eqTy ← mkEq (mkLenExpr (mkApp2 (mkConst ``Arm64.Obj.bytesLE) nExpr v))
             (mkNatExpr chunk.width)
           if (← isDefEq (← inferType hRaw) eqTy) then
@@ -722,7 +722,7 @@ def deriveStructPack (declName : Name) (exportDecl : Bool) : CoreM Unit := do
           if chunk.width == 0 then
             continue
           -- 4a. `<name>_readSlice_<off>`.
-          let rsLhs := mkApp3 (mkConst ``Carbon.Pure.readSlice)
+          let rsLhs := mkApp3 (mkConst ``AtomSep.Pure.readSlice)
             packerApp (mkNatExpr chunk.offset) (mkNatExpr chunk.width)
           let rsTy ← mkForallFVars params (← mkEq rsLhs chunk.expr)
           let rsBody ← proveReadSlice tree chunk.offset chunk.width chunk.expr
@@ -749,7 +749,7 @@ def deriveStructPack (declName : Name) (exportDecl : Bool) : CoreM Unit := do
                 let rhsOk ← withTransparency .all (isDefEq rebuiltBody rhsApp)
                 unless rhsOk do
                   return none
-                let wsLhs := mkApp3 (mkConst ``Carbon.Pure.writeSlice)
+                let wsLhs := mkApp3 (mkConst ``AtomSep.Pure.writeSlice)
                   packerApp (mkNatExpr chunk.offset) patchExpr
                 let allParams := params.push v
                 let wsTy ← mkForallFVars allParams (← mkEq wsLhs rhsApp)
@@ -769,8 +769,8 @@ def deriveStructPack (declName : Name) (exportDecl : Bool) : CoreM Unit := do
 
 /-- `@[abi_struct_pack]` marks a fixed-width `List (BitVec 8)` struct byte packer `@[irreducible]`
     after automatically proving and registering `@[simp]` theorems for its `.length`,
-    `Carbon.Pure.readSlice` at every chunk offset (`<name>_readSlice_<off>`), and
-    `Carbon.Pure.writeSlice` field updaters (`<name>_writeSlice_<off>`).
+    `AtomSep.Pure.readSlice` at every chunk offset (`<name>_readSlice_<off>`), and
+    `AtomSep.Pure.writeSlice` field updaters (`<name>_writeSlice_<off>`).
 
     - Works on curried parameters, structure parameters (emitting `{ s with field := v }` updaters
       for non-dependent fields), padding/constant chunks (`List.replicate k v`), and nested
@@ -815,6 +815,6 @@ def elabAbiStructPackCmd : CommandElab := fun stx => do
     liftCoreM (deriveStructPack declName exportDecl)
   | _ => throwUnsupportedSyntax
 
-end Carbon.StructPack
+end AtomSep.StructPack
 
 end

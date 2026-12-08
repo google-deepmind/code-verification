@@ -23,8 +23,8 @@ namespace VerifiedLibraries.Musl
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-- `set_thread_areaAtom` satisfies `setThreadAreaSpec oldTp`. -/
 theorem set_thread_area_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)

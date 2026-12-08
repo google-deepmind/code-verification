@@ -45,11 +45,11 @@ export LibsignalBinary.Proofs.Spqr.PoolAlloc3b1 (
 )
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Dfrac Entails GName Reaches
   sepConj_mono_right pure_sepConj_intro_left sepExists_intro sepExists_mono
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngBlock)
 open CryptoVerification.LibsignalSpqrV1 (PolyEncoder EncodingError)
 open LibsignalBinary.Proofs.Spqr.Defs (spqrPolyEncoderEncodeBytesSym reaches_pull_pure_4)

@@ -36,7 +36,7 @@ public section
 
 set_option autoImplicit false
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64 Arm64.Process
 
@@ -1224,4 +1224,4 @@ theorem linuxMachineModel_safeForever_to_processPartialRunsTo
     ProcessPartialRunsTo Program.pureMem s0 onExit :=
   linuxMachine_safeForever_to_processPartialRunsTo h
 
-end Carbon
+end AtomSep

@@ -158,7 +158,7 @@ theorem pqxdhAuthSimImpl_validAuthSim_step1Key (S : Setup) (P : Primitives)
         | with_reducible apply PreservesAt.pure
         | with_reducible apply PreservesAt.get_bind
         | (with_reducible apply PreservesAt.liftM_bind; intro _)
-        | ((with_reducible apply PreservesAt.set_bind); exact h_step _ _ _ _ _)
+        | ((with_reducible apply PreservesAt.set_bind); first | rfl | exact h_step _ _ _ _ _)
         | split)
     intro x hx
     have h_eq := hp x hx

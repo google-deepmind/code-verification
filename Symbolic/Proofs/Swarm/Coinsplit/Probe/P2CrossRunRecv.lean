@@ -49,6 +49,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.Coinsplit.P2
 
+open Symbolic.Swarm.CREF (isReadMove)
+
 cref_open
 open CryptoProofLib.Refinement (ExternInterpretation)
 open _root_.DY (Participant ExecTrace Trace Traceful)
@@ -61,8 +63,7 @@ open _root_.DY.Libsignal.Composed.Refinement
 open _root_.DY.Libsignal.Composed.Refinement.Cli
 open Symbolic.Swarm.CREF
 open Symbolic.Swarm.CREF.TR.RecvDec
-  (run_bind_snd run_bind_pure_val at?_eq_none_of_le at?_append_non_entry
-   logSkippedKeysTr logSkippedKeys_run)
+  (run_bind_snd run_bind_pure_val at?_eq_none_of_le at?_append_non_entry logSkippedKeysTr logSkippedKeys_run)
 
 private abbrev StEntryP :=
   _root_.DY.PersistentGlobalState.State.ExecEntryT (_root_.DY.PersistentLocalState.LocalState TRState)
@@ -71,11 +72,9 @@ private abbrev PQEvEntryP := _root_.DY.ProtocolEvent.ExecEntryT _root_.DY.Libsig
 private abbrev CEvEntryP := _root_.DY.ProtocolEvent.ExecEntryT _root_.DY.Libsignal.Composed.ComposedEvent
 
 private def NoRand (t t' : ExecTrace) : Prop :=
-  ∀ i : Nat, (t'.at? i : Option _root_.DY.Random.ExecEntryT) =
-    (t.at? i : Option _root_.DY.Random.ExecEntryT)
+  ∀ i : Nat, (t'.at? i : Option _root_.DY.Random.ExecEntryT) = (t.at? i : Option _root_.DY.Random.ExecEntryT)
 
-private def NoRandOp {α : Type} (x : Traceful α) : Prop :=
-  ∀ tr : ExecTrace, NoRand tr (x.run tr).2.val
+private def NoRandOp {α : Type} (x : Traceful α) : Prop := ∀ tr : ExecTrace, NoRand tr (x.run tr).2.val
 
 private theorem NoRandOp.of_id {α : Type} {x : Traceful α} (h : ∀ tr, (x.run tr).2.val = tr) :
     NoRandOp x := fun tr _ => by rw [h tr]
@@ -88,8 +87,7 @@ private theorem NoRandOp.bind {α β : Type} {x : Traceful α} {f : α → Trace
   · exact hx tr i
   · exact (hf a (x.run tr).2.val i).trans (hx tr i)
 
-private theorem NoRandOp.sendMessage (m : _root_.DY.Bytes) :
-    NoRandOp (_root_.DY.Network.sendMessage m) :=
+private theorem NoRandOp.sendMessage (m : _root_.DY.Bytes) : NoRandOp (_root_.DY.Network.sendMessage m) :=
   fun tr i => at?_append_non_entry tr (⟨m⟩ : _root_.DY.Network.ExecEntryT) rfl i
 
 private theorem NoRandOp.storeLocalState (p : Participant) (st : TRState) :
@@ -104,8 +102,7 @@ private theorem NoRandOp.logEventC (ev : _root_.DY.Libsignal.Composed.ComposedEv
     NoRandOp (_root_.DY.ProtocolEvent.logEvent ev) :=
   fun tr i => at?_append_non_entry tr (⟨ev⟩ : CEvEntryP) rfl i
 
-private theorem NoRandOp.logEventTR (ev : TREvent) :
-    NoRandOp (_root_.DY.ProtocolEvent.logEvent ev) :=
+private theorem NoRandOp.logEventTR (ev : TREvent) : NoRandOp (_root_.DY.ProtocolEvent.logEvent ev) :=
   fun tr i => at?_append_non_entry tr (⟨ev⟩ : TREntryP) rfl i
 
 private theorem NoRandOp.logSkippedKeys (s : SessionInfo) (pk : _root_.DY.Bytes)
@@ -122,13 +119,11 @@ private theorem NoRandOp.logSkippedKeys (s : SessionInfo) (pk : _root_.DY.Bytes)
 private theorem NoRandOp.logMessageKeyAndStore (me : Participant) (s : SessionInfo)
     (dir : _root_.DY.Libsignal.TripleRatchet.KeyDir) (seed pqSalt : _root_.DY.Bytes)
     (n : UInt32) (r par : Nat) (st : TRState) :
-    NoRandOp (_root_.DY.Libsignal.TripleRatchet.logMessageKeyAndStore
-      me s dir seed pqSalt n r par st) := by
+    NoRandOp (_root_.DY.Libsignal.TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n r par st) := by
   unfold _root_.DY.Libsignal.TripleRatchet.logMessageKeyAndStore
   exact NoRandOp.bind (NoRandOp.logEventTR _) fun _ => NoRandOp.storeLocalState _ _
 
-private theorem xfix_receiveMessage (idx : Nat) :
-    XplSteps.XFix (_root_.DY.Network.receiveMessage idx) := by
+private theorem xfix_receiveMessage (idx : Nat) : XplSteps.XFix (_root_.DY.Network.receiveMessage idx) := by
   unfold _root_.DY.Network.receiveMessage
   exact XplSteps.xfix_bind (XplSteps.xfix_getEntry idx)
     (fun (e : _root_.DY.Network.ExecEntryT) => XplSteps.xfix_pure e.msg)
@@ -141,8 +136,7 @@ private theorem xfix_lookupIdentity (p : Participant) (h : Nat) :
     | exact fun _ => rfl
     | exact XplSteps.xfix_bind (XplSteps.xfix_guard _) fun _ _ => rfl
 
-private theorem xfix_bobOpk (b : Participant) (opk : Option Nat) :
-    XplSteps.XFix (match opk with
+private theorem xfix_bobOpk (b : Participant) (opk : Option Nat) : XplSteps.XFix (match opk with
       | some i => do
           let opkSk ← _root_.DY.Libsignal.PQXDH.getKey b i .oneTimePrekey
           pure (some opkSk)
@@ -192,8 +186,7 @@ private theorem atMost1Rand32_of_noRand {tr t t' : ExecTrace}
   ⟨by rw [h2 tr.length]; exact h1.1, fun i hi => (h2 i).trans (h1.2 i hi)⟩
 
 private theorem atMost1Rand32_bind_noRandOp {α β : Type} {tr : ExecTrace}
-    {x : Traceful α} {f : α → Traceful β}
-    (hx : AtMost1Rand32 tr (x.run tr).2.val) (hf : ∀ a, NoRandOp (f a)) :
+    {x : Traceful α} {f : α → Traceful β} (hx : AtMost1Rand32 tr (x.run tr).2.val) (hf : ∀ a, NoRandOp (f a)) :
     AtMost1Rand32 tr ((x >>= f).run tr).2.val := by
   rw [run_bind_snd]
   rcases (x.run tr).1 with _ | a
@@ -201,27 +194,23 @@ private theorem atMost1Rand32_bind_noRandOp {α β : Type} {tr : ExecTrace}
   · exact atMost1Rand32_of_noRand hx (hf a _)
 
 private theorem at?_append_rnd_length (tr : ExecTrace) (n : Nat) :
-    ((tr.append (⟨n⟩ : _root_.DY.Random.ExecEntryT)).at? tr.length :
-      Option _root_.DY.Random.ExecEntryT) = some ⟨n⟩ :=
+    ((tr.append (⟨n⟩ : _root_.DY.Random.ExecEntryT)).at? tr.length : Option _root_.DY.Random.ExecEntryT) = some ⟨n⟩ :=
   Trace.at?_append tr (⟨n⟩ : _root_.DY.Random.ExecEntryT)
 
-private theorem atMost1Rand32_ensureReceiverChain (st : TRState) (pk : _root_.DY.Bytes)
-    (tr : ExecTrace) :
+private theorem atMost1Rand32_ensureReceiverChain (st : TRState) (pk : _root_.DY.Bytes) (tr : ExecTrace) :
     AtMost1Rand32 tr ((_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain st pk).run tr).2.val := by
   sym_zeta_simp [_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
   split
   · exact atMost1Rand32_refl tr
   · refine atMost1Rand32_bind_noRandOp ?_ (fun _ => NoRandOp.of_id fun _ => rfl)
     sym_zeta_simp [_root_.DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
-    refine XplSteps.xbind_fix (AtMost1Rand32 tr) (XplSteps.xfix_guard _ tr) (atMost1Rand32_refl tr)
-      fun _ => ?_
+    refine XplSteps.xbind_fix (AtMost1Rand32 tr) (XplSteps.xfix_guard _ tr) (atMost1Rand32_refl tr) fun _ => ?_
     refine atMost1Rand32_bind_noRandOp ?_ (fun _ => NoRandOp.of_id fun _ => rfl)
     exact ⟨Or.inr (at?_append_rnd_length tr 32),
       fun _ hi => at?_eq_none_of_le (tr.append (⟨32⟩ : _root_.DY.Random.ExecEntryT)) hi⟩
   · exact atMost1Rand32_refl tr
 
-private theorem newRandoms_of_noRand {tr t : ExecTrace} (h : NoRand tr t) :
-    newRandoms tr t = [] := by
+private theorem newRandoms_of_noRand {tr t : ExecTrace} (h : NoRand tr t) : newRandoms tr t = [] := by
   unfold newRandoms newIndices
   rw [List.filterMap_eq_nil_iff]
   intro i hi
@@ -235,8 +224,7 @@ private theorem newRandoms_of_atMost1Rand32 {tr t : ExecTrace} (h : AtMost1Rand3
   rcases hdiff : t.length - tr.length with _ | k
   · exact Or.inl rfl
   · rw [List.range'_succ, List.filterMap_cons]
-    have hnil : List.filterMap
-        (fun i => (t.at? i : Option _root_.DY.Random.ExecEntryT).map
+    have hnil : List.filterMap (fun i => (t.at? i : Option _root_.DY.Random.ExecEntryT).map
           fun e => (randTerm i e.length, e.length))
         (List.range' (tr.length + 1) k) = [] := by
       rw [List.filterMap_eq_nil_iff]
@@ -284,8 +272,7 @@ private theorem atMost1Rand32_decrypt (me : Participant) (sIdx mIdx pqIdx : Nat)
   sym_zeta_simp [_root_.DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine XplSteps.xbind_fix (AtMost1Rand32 tr) (XplSteps.xfix_getLocalState me sIdx tr)
     (atMost1Rand32_refl tr) fun st => ?_
-  refine XplSteps.xbind_fix (AtMost1Rand32 tr) (xfix_receiveSignalMsg mIdx tr)
-    (atMost1Rand32_refl tr) fun msg => ?_
+  refine XplSteps.xbind_fix (AtMost1Rand32 tr) (xfix_receiveSignalMsg mIdx tr) (atMost1Rand32_refl tr) fun msg => ?_
   refine atMost1Rand32_bind_noRandOp (atMost1Rand32_ensureReceiverChain _ _ tr) fun x => ?_
   rcases x with ⟨st', c, ratcheted⟩
   dsimp only
@@ -300,8 +287,7 @@ private theorem exact1Rand32_of_noRand {tr t t' : ExecTrace}
   ⟨by rw [h2 tr.length]; exact h1.1, fun i hi => (h2 i).trans (h1.2 i hi)⟩
 
 private theorem exact1Rand32_bind_noRandOp {α β : Type} {tr : ExecTrace}
-    {x : Traceful α} {f : α → Traceful β}
-    (hx : Exact1Rand32 tr (x.run tr).2.val) (hf : ∀ a, NoRandOp (f a)) :
+    {x : Traceful α} {f : α → Traceful β} (hx : Exact1Rand32 tr (x.run tr).2.val) (hf : ∀ a, NoRandOp (f a)) :
     Exact1Rand32 tr ((x >>= f).run tr).2.val := by
   rw [run_bind_snd]
   rcases (x.run tr).1 with _ | a
@@ -313,13 +299,11 @@ private theorem newRandoms_of_exact1Rand32 {tr t : ExecTrace} (h : Exact1Rand32 
   unfold newRandoms newIndices
   rcases hdiff : t.length - tr.length with _ | k
   · exfalso
-    have hnone : (t.at? tr.length : Option _root_.DY.Random.ExecEntryT) = none :=
-      at?_eq_none_of_le t (by omega)
+    have hnone : (t.at? tr.length : Option _root_.DY.Random.ExecEntryT) = none := at?_eq_none_of_le t (by omega)
     rw [h.1] at hnone
     cases hnone
   · rw [List.range'_succ, List.filterMap_cons]
-    have hnil : List.filterMap
-        (fun i => (t.at? i : Option _root_.DY.Random.ExecEntryT).map
+    have hnil : List.filterMap (fun i => (t.at? i : Option _root_.DY.Random.ExecEntryT).map
           fun e => (randTerm i e.length, e.length))
         (List.range' (tr.length + 1) k) = [] := by
       rw [List.filterMap_eq_nil_iff]
@@ -332,8 +316,7 @@ private theorem newRandoms_of_exact1Rand32 {tr t : ExecTrace} (h : Exact1Rand32 
 
 private theorem ensureReceiverChain_empty_bind_lowOrder {α : Type} {st : TRState}
     {pk : _root_.DY.Bytes}
-    {f : TRState × _root_.DY.Libsignal.TripleRatchet.RecvChain × Bool → Traceful α}
-    (hrecv : st.recv = [])
+    {f : TRState × _root_.DY.Libsignal.TripleRatchet.RecvChain × Bool → Traceful α} (hrecv : st.recv = [])
     (hlow : _root_.DY.X25519.x25519LowOrder pk = true) (tr : ExecTrace) :
     ((_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain st pk >>= f).run tr).2.val = tr := by
   have h1 : ((_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain st pk).run tr).1 = none := by
@@ -348,8 +331,7 @@ private theorem ensureReceiverChain_empty_bind_lowOrder {α : Type} {st : TRStat
     rfl
   rw [run_bind_snd, h1, h2]
 
-private theorem ensureReceiverChain_empty_exact1Rand32 {st : TRState} {pk : _root_.DY.Bytes}
-    (hrecv : st.recv = [])
+private theorem ensureReceiverChain_empty_exact1Rand32 {st : TRState} {pk : _root_.DY.Bytes} (hrecv : st.recv = [])
     (hlow : _root_.DY.X25519.x25519LowOrder pk = false) (tr : ExecTrace) :
     Exact1Rand32 tr ((_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain st pk).run tr).2.val := by
   sym_zeta_simp [_root_.DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]; unfold _root_.DY.Libsignal.TripleRatchet.recvChainFor
@@ -365,8 +347,7 @@ private theorem ensureReceiverChain_empty_exact1Rand32 {st : TRState} {pk : _roo
 
 private theorem bobStart_next_eq_or_exact1Rand32 (b a : Participant)
     (kh : _root_.DY.Libsignal.PQXDH.BobKeyHandles) (regA : Nat)
-    (mh : _root_.DY.Libsignal.PQXDH.PreKeyMsgHandles) (pq : Nat) (sp : UInt32)
-    (sh : Nat) (tr : ExecTrace) :
+    (mh : _root_.DY.Libsignal.PQXDH.PreKeyMsgHandles) (pq : Nat) (sp : UInt32) (sh : Nat) (tr : ExecTrace) :
     (Move.bobStart b a kh regA mh pq sp sh).next tr = tr ∨
       Exact1Rand32 tr ((Move.bobStart b a kh regA mh pq sp sh).next tr) := by
   unfold Move.next Move.act
@@ -383,8 +364,7 @@ private theorem bobStart_next_eq_or_exact1Rand32 (b a : Participant)
     refine ensureReceiverChain_empty_bind_lowOrder ?_ hlow tr
     rfl
   · right
-    have hlow_f : _root_.DY.X25519.x25519LowOrder msg.ratchetKey = false :=
-      Bool.eq_false_iff.mpr hlow
+    have hlow_f : _root_.DY.X25519.x25519LowOrder msg.ratchetKey = false := Bool.eq_false_iff.mpr hlow
     refine exact1Rand32_bind_noRandOp (ensureReceiverChain_empty_exact1Rand32 ?_ hlow_f tr) fun x => ?_
     · rfl
     · rcases x with ⟨st', c, ratcheted⟩
@@ -404,11 +384,8 @@ private theorem gamma_randTerm32 (interpretation : ExternInterpretation) (S : Op
   rfl
 
 private theorem coinSplit_recv_rng_accept_inv {w coins pt : HwBytes}
-    {blk_hw : List MachineEvent}
-    (hcs : CoinSplit [.recv w, .rng coins, .accept pt] blk_hw) :
-    ∃ pieces : List HwBytes,
-      (∀ p ∈ pieces, p ≠ []) ∧
-      pieces.flatten <+: coins ∧
+    {blk_hw : List MachineEvent} (hcs : CoinSplit [.recv w, .rng coins, .accept pt] blk_hw) :
+    ∃ pieces : List HwBytes, (∀ p ∈ pieces, p ≠ []) ∧ pieces.flatten <+: coins ∧
       blk_hw = .recv w :: (pieces.map MachineEvent.rng ++ [.accept pt]) := by
   cases hcs with
   | keep _ hcs1 =>
@@ -428,17 +405,13 @@ private theorem prefix_eq_of_length_eq {α : Type} {p coins : List α}
   subst hr
   exact (List.append_nil p).symm
 
-private theorem receivedPlaintext_self_none (tr : ExecTrace) :
-    receivedPlaintext tr tr = none := by
+private theorem receivedPlaintext_self_none (tr : ExecTrace) : receivedPlaintext tr tr = none := by
   simp [receivedPlaintext, newIndices]
 
 private theorem match_3_elem_rng32 {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {ts : Nat} {w coins pt : HwBytes} {pieces : List HwBytes}
-    {v_recv v_acc : VisEntry}
-    (hcoins : coins.length = 32)
-    (hσ : (g.σ ts 32).length = 32)
-    (hpref : pieces.flatten <+: coins)
-    (hmatch : List.Forall₂ (EventMatchesEntry interp r S g)
+    {v_recv v_acc : VisEntry} (hcoins : coins.length = 32) (hσ : (g.σ ts 32).length = 32)
+    (hpref : pieces.flatten <+: coins) (hmatch : List.Forall₂ (EventMatchesEntry interp r S g)
       (.recv w :: (pieces.map MachineEvent.rng ++ [.accept pt]))
       [v_recv, rngEntry (randTerm ts 32), v_acc]) :
     pieces = [coins] := by
@@ -463,8 +436,7 @@ private theorem match_3_elem_rng32 {interp : ExternInterpretation} {r : Protocol
 
 private theorem match_2_elem_no_rng {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {w pt : HwBytes} {pieces : List HwBytes}
-    {v_recv v_acc : VisEntry}
-    (hmatch : List.Forall₂ (EventMatchesEntry interp r S g)
+    {v_recv v_acc : VisEntry} (hmatch : List.Forall₂ (EventMatchesEntry interp r S g)
       (.recv w :: (pieces.map MachineEvent.rng ++ [.accept pt]))
       [v_recv, v_acc]) :
     pieces = [] := by
@@ -489,12 +461,9 @@ private theorem forall2_mem_left {α β : Type} {R : α → β → Prop} {xs : L
 
 private theorem accepted_recv_blk_dichotomy_core {interp : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {tr : ExecTrace} {m : Move} {w coins pt : HwBytes}
-    {blk_hw : List MachineEvent}
-    (hcoins : coins.length = 32)
-    (hσ : rngEntry (randTerm tr.length 32) ∈ m.vis tr → (g.σ tr.length 32).length = 32)
-    (hread : Symbolic.Swarm.CREF.isReadMove m = true)
-    (_hanc : m.LogsSessionCompletion tr)
-    (hexp : exposures tr (m.next tr) = [])
+    {blk_hw : List MachineEvent} (hcoins : coins.length = 32)
+    (hσ : rngEntry (randTerm tr.length 32) ∈ m.vis tr → (g.σ tr.length 32).length = 32) (hread : isReadMove m = true)
+    (_hanc : m.LogsSessionCompletion tr) (hexp : exposures tr (m.next tr) = [])
     (hcs : CoinSplit [.recv w, .rng coins, .accept pt] blk_hw)
     (hmatch : List.Forall₂ (EventMatchesEntry interp r S g) blk_hw (m.vis tr)) :
     (blk_hw = [.recv w, .accept pt] ∨ blk_hw = [.recv w, .rng coins, .accept pt]) ∧
@@ -507,24 +476,21 @@ private theorem accepted_recv_blk_dichotomy_core {interp : ExternInterpretation}
       simp
     obtain ⟨v, hv, hrv⟩ := forall2_mem_left hmatch hmem
     exact ⟨v, hv, hrv.1.symm⟩
-  cases m <;> simp only [Symbolic.Swarm.CREF.isReadMove, Bool.false_eq_true] at hread
+  cases m <;> simp only [isReadMove, Bool.false_eq_true] at hread
   case bobStart b a kh regA mh pq sp sh =>
     have hvis_eq : (Move.bobStart b a kh regA mh pq sp sh).vis tr =
-        (bobVis tr ((Move.bobStart b a kh regA mh pq sp sh).next tr) mh
-          (bobOpkPk b kh tr)).take sh := by
+        (bobVis tr ((Move.bobStart b a kh regA mh pq sp sh).next tr) mh (bobOpkPk b kh tr)).take sh := by
       unfold Move.vis; dsimp only; rw [hexp, List.append_nil]
     rw [hvis_eq] at hmatch hacc_mem
     have hpt_some : ∃ ptTerm, receivedPlaintext tr
         ((Move.bobStart b a kh regA mh pq sp sh).next tr) = some ptTerm := by
-      rcases hpt : receivedPlaintext tr
-          ((Move.bobStart b a kh regA mh pq sp sh).next tr) with _ | ptTerm
+      rcases hpt : receivedPlaintext tr ((Move.bobStart b a kh regA mh pq sp sh).next tr) with _ | ptTerm
       · exfalso
         obtain ⟨v, hv, hvk⟩ := hacc_mem
         have hv' := List.mem_of_mem_take hv
         unfold bobVis at hv'
         rw [hpt] at hv'
-        simp only [Option.map_none, Option.toList_none, List.append_nil, List.mem_cons,
-          List.mem_map] at hv'
+        simp only [Option.map_none, Option.toList_none, List.append_nil, List.mem_cons, List.mem_map] at hv'
         rcases hv' with rfl | ⟨_, _, rfl⟩ <;> cases hvk
       · exact ⟨ptTerm, rfl⟩
     obtain ⟨ptTerm, hpt⟩ := hpt_some
@@ -532,17 +498,14 @@ private theorem accepted_recv_blk_dichotomy_core {interp : ExternInterpretation}
       intro heq
       rw [heq, receivedPlaintext_self_none] at hpt
       cases hpt
-    have hnr : newRandoms tr ((Move.bobStart b a kh regA mh pq sp sh).next tr) =
-        [(randTerm tr.length 32, 32)] := by
+    have hnr : newRandoms tr ((Move.bobStart b a kh regA mh pq sp sh).next tr) = [(randTerm tr.length 32, 32)] := by
       rcases bobStart_next_eq_or_exact1Rand32 b a kh regA mh pq sp sh tr with heq | hex1
       · exact absurd heq hne_tr
       · exact newRandoms_of_exact1Rand32 hex1
-    have hbvis : bobVis tr ((Move.bobStart b a kh regA mh pq sp sh).next tr) mh
-        (bobOpkPk b kh tr) =
+    have hbvis : bobVis tr ((Move.bobStart b a kh regA mh pq sp sh).next tr) mh (bobOpkPk b kh tr) =
         [⟨.recv, received tr [mh.ek, mh.ct, mh.msg] ++ (bobOpkPk b kh tr).toList, .preKeyRecv, none⟩,
          rngEntry (randTerm tr.length 32),
-         ⟨.accept, [ptTerm], .single,
-           eventIdx isBobDone tr ((Move.bobStart b a kh regA mh pq sp sh).next tr)⟩] := by
+         ⟨.accept, [ptTerm], .single, eventIdx isBobDone tr ((Move.bobStart b a kh regA mh pq sp sh).next tr)⟩] := by
       unfold bobVis
       rw [hnr, hpt]
       rfl
@@ -554,20 +517,16 @@ private theorem accepted_recv_blk_dichotomy_core {interp : ExternInterpretation}
       · simp at hv; subst hv; cases hvk
       · simp at hv; rcases hv with rfl | rfl <;> cases hvk
       · omega
-    have htake3 : [⟨.recv, received tr [mh.ek, mh.ct, mh.msg] ++ (bobOpkPk b kh tr).toList,
-          .preKeyRecv, none⟩,
+    have htake3 : [⟨.recv, received tr [mh.ek, mh.ct, mh.msg] ++ (bobOpkPk b kh tr).toList, .preKeyRecv, none⟩,
         rngEntry (randTerm tr.length 32),
         ⟨.accept, [ptTerm], .single,
           eventIdx isBobDone tr ((Move.bobStart b a kh regA mh pq sp sh).next tr)⟩].take sh =
-        [⟨.recv, received tr [mh.ek, mh.ct, mh.msg] ++ (bobOpkPk b kh tr).toList,
-          .preKeyRecv, none⟩,
+        [⟨.recv, received tr [mh.ek, mh.ct, mh.msg] ++ (bobOpkPk b kh tr).toList, .preKeyRecv, none⟩,
         rngEntry (randTerm tr.length 32),
-        ⟨.accept, [ptTerm], .single,
-          eventIdx isBobDone tr ((Move.bobStart b a kh regA mh pq sp sh).next tr)⟩] :=
+        ⟨.accept, [ptTerm], .single, eventIdx isBobDone tr ((Move.bobStart b a kh regA mh pq sp sh).next tr)⟩] :=
       List.take_of_length_le hsh3
     rw [htake3] at hmatch
-    have hσ32 : (g.σ tr.length 32).length = 32 :=
-      hσ (by rw [hvis_eq, hbvis, htake3]; simp)
+    have hσ32 : (g.σ tr.length 32).length = 32 := hσ (by rw [hvis_eq, hbvis, htake3]; simp)
     have hp_eq := match_3_elem_rng32 hcoins hσ32 hpref hmatch
     subst hp_eq
     exact ⟨Or.inr rfl, fun _ => rfl⟩
@@ -578,14 +537,12 @@ private theorem accepted_recv_blk_dichotomy_core {interp : ExternInterpretation}
     rw [hvis_eq] at hmatch hacc_mem
     have hpt_some : ∃ ptTerm, receivedPlaintext tr
         ((Move.decrypt me sIdx mIdx pqIdx spIdx wr).next tr) = some ptTerm := by
-      rcases hpt : receivedPlaintext tr
-          ((Move.decrypt me sIdx mIdx pqIdx spIdx wr).next tr) with _ | ptTerm
+      rcases hpt : receivedPlaintext tr ((Move.decrypt me sIdx mIdx pqIdx spIdx wr).next tr) with _ | ptTerm
       · exfalso
         obtain ⟨v, hv, hvk⟩ := hacc_mem
         unfold decVis at hv
         rw [hpt] at hv
-        simp only [Option.map_none, Option.toList_none, List.append_nil, List.mem_append,
-          List.mem_map] at hv
+        simp only [Option.map_none, Option.toList_none, List.append_nil, List.mem_append, List.mem_map] at hv
         rcases hv with hv | ⟨_, _, rfl⟩
         · cases hmsg : tr.getMessageSentAt mIdx <;> simp [hmsg] at hv
           subst hv; cases hvk
@@ -612,8 +569,7 @@ private theorem accepted_recv_blk_dichotomy_core {interp : ExternInterpretation}
     rcases newRandoms_of_atMost1Rand32 (atMost1Rand32_decrypt me sIdx mIdx pqIdx spIdx wr tr) with
       hnr0 | hnr32
     · have hdvis : decVis tr ((Move.decrypt me sIdx mIdx pqIdx spIdx wr).next tr) sIdx mIdx wr =
-          [⟨.recv, [msgTerm], if wr then .preKeyInner (sessionBaseKeys tr sIdx) else .whisper,
-            none⟩,
+          [⟨.recv, [msgTerm], if wr then .preKeyInner (sessionBaseKeys tr sIdx) else .whisper, none⟩,
            ⟨.accept, [ptTerm], .single, none⟩] := by
         unfold decVis; rw [hmsg, hnr0, hpt]; rfl
       rw [hdvis] at hmatch
@@ -621,14 +577,12 @@ private theorem accepted_recv_blk_dichotomy_core {interp : ExternInterpretation}
       subst hp_eq
       exact ⟨Or.inl rfl, by rintro ⟨_, _, _, _, _, _, _, _, h⟩; cases h⟩
     · have hdvis : decVis tr ((Move.decrypt me sIdx mIdx pqIdx spIdx wr).next tr) sIdx mIdx wr =
-          [⟨.recv, [msgTerm], if wr then .preKeyInner (sessionBaseKeys tr sIdx) else .whisper,
-            none⟩,
+          [⟨.recv, [msgTerm], if wr then .preKeyInner (sessionBaseKeys tr sIdx) else .whisper, none⟩,
            rngEntry (randTerm tr.length 32),
            ⟨.accept, [ptTerm], .single, none⟩] := by
         unfold decVis; rw [hmsg, hnr32, hpt]; rfl
       rw [hdvis] at hmatch
-      have hσ32 : (g.σ tr.length 32).length = 32 :=
-        hσ (by rw [hvis_eq, hdvis]; simp)
+      have hσ32 : (g.σ tr.length 32).length = 32 := hσ (by rw [hvis_eq, hdvis]; simp)
       have hp_eq := match_3_elem_rng32 hcoins hσ32 hpref hmatch
       subst hp_eq
       exact ⟨Or.inr rfl, by rintro ⟨_, _, _, _, _, _, _, _, h⟩; cases h⟩
@@ -660,10 +614,8 @@ private theorem accepted_recv_blk_dichotomy_core {interp : ExternInterpretation}
         | cons hhd _ => cases hhd.1
       · exact ⟨msgTerm, rfl⟩
     obtain ⟨msgTerm, hmsg⟩ := hmsg_some
-    have hdvis : decVis tr ((Move.decryptSkipped me sIdx mIdx skIdx pqIdx spIdx wr).next tr)
-        sIdx mIdx wr =
-        [⟨.recv, [msgTerm], if wr then .preKeyInner (sessionBaseKeys tr sIdx) else .whisper,
-          none⟩,
+    have hdvis : decVis tr ((Move.decryptSkipped me sIdx mIdx skIdx pqIdx spIdx wr).next tr) sIdx mIdx wr =
+        [⟨.recv, [msgTerm], if wr then .preKeyInner (sessionBaseKeys tr sIdx) else .whisper, none⟩,
          ⟨.accept, [ptTerm], .single, none⟩] := by
       unfold decVis; rw [hmsg, hnr0, hpt]; rfl
     rw [hdvis] at hmatch
@@ -672,31 +624,22 @@ private theorem accepted_recv_blk_dichotomy_core {interp : ExternInterpretation}
     exact ⟨Or.inl rfl, by rintro ⟨_, _, _, _, _, _, _, _, h⟩; cases h⟩
 
 unseal _root_.DY.Bytes in
-private theorem x25519LowOrder_dhPk_randTerm0 :
-    _root_.DY.X25519.x25519LowOrder
-      (dhPk (randTerm 0 32)) = false := by
+private theorem x25519LowOrder_dhPk_randTerm0 : _root_.DY.X25519.x25519LowOrder (dhPk (randTerm 0 32)) = false := by
   rfl
 
 unseal _root_.DY.Bytes in
-private theorem spqrRecv_randTerm0 :
-    _root_.DY.Spqr.spqrRecv (randTerm 0 32) (randTerm 0 32) 0 =
-      some (({ st := randTerm 0 32, msg := randTerm 0 32 } :
-          _root_.DY.Spqr.RecvState.SubF _root_.DY.Bytes).pack,
-        ({ st := randTerm 0 32, msg := randTerm 0 32 } :
-          _root_.DY.Spqr.RecvKey.SubF _root_.DY.Bytes).pack) := by
+private theorem spqrRecv_randTerm0 : _root_.DY.Spqr.spqrRecv (randTerm 0 32) (randTerm 0 32) 0 =
+      some (({ st := randTerm 0 32, msg := randTerm 0 32 } : _root_.DY.Spqr.RecvState.SubF _root_.DY.Bytes).pack,
+        ({ st := randTerm 0 32, msg := randTerm 0 32 } : _root_.DY.Spqr.RecvKey.SubF _root_.DY.Bytes).pack) := by
   rfl
 
 /-- Accepted-`recv` cut dichotomy under move-level `.single` `.rng` length faithfulness. -/
 theorem accepted_recv_blk_dichotomy_of_rngLengths {interp : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {tr : ExecTrace} {m : Move} {w coins pt : HwBytes}
-    {blk_hw : List MachineEvent}
-    (hcoins : coins.length = 32)
-    (hrng : ∀ (v : VisEntry) (t : _root_.DY.Bytes),
+    {blk_hw : List MachineEvent} (hcoins : coins.length = 32) (hrng : ∀ (v : VisEntry) (t : _root_.DY.Bytes),
       v ∈ m.vis tr → v.kind = .rng → v.layout = .single → v.terms = [t] →
       (gamma interp S g t).length = 32)
-    (hread : Symbolic.Swarm.CREF.isReadMove m = true)
-    (hanc : m.LogsSessionCompletion tr)
-    (hexp : exposures tr (m.next tr) = [])
+    (hread : isReadMove m = true) (hanc : m.LogsSessionCompletion tr) (hexp : exposures tr (m.next tr) = [])
     (hcs : CoinSplit [.recv w, .rng coins, .accept pt] blk_hw)
     (hmatch : List.Forall₂ (EventMatchesEntry interp r S g) blk_hw (m.vis tr)) :
     (blk_hw = [.recv w, .accept pt] ∨ blk_hw = [.recv w, .rng coins, .accept pt]) ∧

@@ -35,7 +35,7 @@ public section
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng VerifiedLibraries.MuslRust
 
 attribute [local simp]
@@ -63,13 +63,13 @@ abbrev stdinConsumeAtom : CodeAtom :=
 /-! ## 1. Shared Byte-Slice & Stack-Alignment Helpers -/
 
 theorem stdio_readSlice16_word0 (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
-  rw [show Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
+  rw [show AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
     List.take_of_length_le (by simp [leBytes64]), word64OfBytesLE_append_leBytes64_zero]
 
 theorem stdio_readSlice16_word8 (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
-  rw [show Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
+  rw [show AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b from
     List.take_of_length_le (by simp [leBytes64]), word64OfBytesLE_append_leBytes64_eight]
   exact (List.append_nil (leBytes64 b)) ▸ word64OfBytesLE_append_leBytes64_zero b []
 
@@ -191,17 +191,7 @@ theorem stdin_field_aligns {base : BitVec 64}
     ptsToU64 (pl.symAddr globalPanicCountSym) dqPanic 0#64 ∗
     ∃ₛ bufPtr : BitVec 64, StdinLockedEmptyAt pl m bufPtr
 
-theorem stdinLockSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (stdinPtr : BitVec 64)
-    (dqPtr dqLse dqPanic : Dfrac) (lseFlag : BitVec 8) :
-    (stdinLockSpec pl m stdinPtr dqPtr dqLse dqPanic lseFlag).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdinLockSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (stdinPtr : BitVec 64)
-    (dqPtr dqLse dqPanic : Dfrac) (lseFlag : BitVec 8) :
-    (stdinLockSpec pl m stdinPtr dqPtr dqLse dqPanic lseFlag).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdinLockSpec
 
 theorem stdin_lock_atom_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -273,17 +263,7 @@ theorem stdin_lock_atom_ok {onExit : ProcessOutcome → Prop}
     ptsToUninit (bufPtr + BitVec.ofNat 64 chunk.length) (8192 - chunk.length) ∗
     stdinStream (rem.drop 8192)
 
-theorem stdinFillBufSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (lockPtr sretPtr bufPtr : BitVec 64)
-    (dqLock : Dfrac) (rem : List (BitVec 8)) :
-    (stdinFillBufSpec pl m lockPtr sretPtr bufPtr dqLock rem).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdinFillBufSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (lockPtr sretPtr bufPtr : BitVec 64)
-    (dqLock : Dfrac) (rem : List (BitVec 8)) :
-    (stdinFillBufSpec pl m lockPtr sretPtr bufPtr dqLock rem).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdinFillBufSpec
 
 theorem stdin_fill_buf_atom_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -378,17 +358,7 @@ theorem stdin_fill_buf_atom_ok {onExit : ProcessOutcome → Prop}
     ptsToU64 lockPtr dqLock (stdinInstanceAddr pl) ∗
     StdinLockedEmptyAt pl m bufPtr
 
-theorem stdinConsumeFullSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (lockPtr bufPtr : BitVec 64)
-    (dqLock : Dfrac) (chunk : List (BitVec 8)) :
-    (stdinConsumeFullSpec pl m lockPtr bufPtr dqLock chunk).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stdinConsumeFullSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (lockPtr bufPtr : BitVec 64)
-    (dqLock : Dfrac) (chunk : List (BitVec 8)) :
-    (stdinConsumeFullSpec pl m lockPtr bufPtr dqLock chunk).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stdinConsumeFullSpec
 
 theorem stdin_consume_full_atom_ok {onExit : ProcessOutcome → Prop}
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]

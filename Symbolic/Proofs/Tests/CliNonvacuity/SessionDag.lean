@@ -41,6 +41,11 @@ namespace Symbolic.Proofs.Tests.CliNonvacuity.SessionDag
 
 open scoped DY.Libsignal.Composed
 
+open Comparse.BytesLike (empty)
+open Comparse.ExtensibleMessageFormat (list)
+open Comparse.NonExtensibleMessageFormat (bool slowBytes slowNat slowString uint32)
+open DY.PersistentLocalState (LocalState)
+
 attribute [local instance]
   DY.Libsignal.Composed.instBytesFunctor_symbolic
   DY.Libsignal.Composed.instBytesLength_symbolic
@@ -61,12 +66,10 @@ open CryptoVerification.E2E (pqxdhSessionParams)
 open DY.Libsignal (HwBytes)
 open DY.Libsignal.TripleRatchet (TRState RecvChain TRSignalMsg trMsgKeys computeMac)
 open DY.Libsignal.Composed.Refinement
-  (ProtocolSetup OpaqueSymbolSemantics Ghost TrialCtx
-   node clamp pubBytes kyberDecapsBytes setupPublic randTerm
+  (ProtocolSetup OpaqueSymbolSemantics Ghost TrialCtx node clamp pubBytes kyberDecapsBytes setupPublic randTerm
    concretizeConcat concretizeAll gamma' gamma assumedInjective)
 open Symbolic.Swarm.SHARED.SpqrBytes
-  (spqrInitOf spqrChainKeyOf spqrSendStateOf spqrSendKeyOf spqrSendMsgOf
-   spqrRecvStateOf spqrRecvKeyOf)
+  (spqrInitOf spqrChainKeyOf spqrSendStateOf spqrSendKeyOf spqrSendMsgOf spqrRecvStateOf spqrRecvKeyOf)
 open Symbolic.Swarm.CREF (compSemOf b1_setupPublic_5 b1_setupPublic_6 b1_setupPublic_7)
 open Symbolic.Proofs.Tests.CliNonvacuity.Witness
   (myParams myInterp mySigBytes freshBytes myKyberPubBytes myKyberSecField
@@ -80,55 +83,46 @@ unseal DY.Bytes
 /-! ## `TRState` Proxy Roots and Memo Extraction -/
 
 @[expose] def recvTailTerm (c : RecvChain) : DY.Bytes :=
-  Comparse.concatPrefixes
-    (Comparse.NonExtensibleMessageFormat.uint32.serialize c.index ++
-     Comparse.NonExtensibleMessageFormat.slowNat.serialize c.rIdx)
-    Comparse.BytesLike.empty
+  Comparse.concatPrefixes (uint32.serialize c.index ++ slowNat.serialize c.rIdx) empty
 
-@[expose] def stateAnchorPair (ls : DY.PersistentLocalState.LocalState TRState) : DY.Bytes × DY.Bytes :=
+@[expose] def stateAnchorPair (ls : LocalState TRState) : DY.Bytes × DY.Bytes :=
   match ls.state.recv.getLast? with
-  | none => (ls.state.spqr, Comparse.BytesLike.empty)
+  | none => (ls.state.spqr, empty)
   | some cLast => (cLast.chainKey, recvTailTerm cLast)
 
-@[expose] def trStateProxyRoots (ls : DY.PersistentLocalState.LocalState TRState) : List DY.Bytes :=
+@[expose] def trStateProxyRoots (ls : LocalState TRState) : List DY.Bytes :=
   let st := ls.state
   let (a, s) := stateAnchorPair ls
-  Comparse.NonExtensibleMessageFormat.bool.serialize true ++
-  Comparse.NonExtensibleMessageFormat.bool.serialize false ++
-  Comparse.NonExtensibleMessageFormat.slowString.serialize ls.participant ++
-  Comparse.NonExtensibleMessageFormat.slowString.serialize st.peer ++
+  bool.serialize true ++
+  bool.serialize false ++
+  slowString.serialize ls.participant ++
+  slowString.serialize st.peer ++
   [st.myIk, st.peerIk, st.rk, st.dhs, st.cks] ++
-  Comparse.NonExtensibleMessageFormat.uint32.serialize st.ns ++
-  Comparse.NonExtensibleMessageFormat.uint32.serialize st.pn ++
+  uint32.serialize st.ns ++
+  uint32.serialize st.pn ++
   [st.sid] ++
-  Comparse.NonExtensibleMessageFormat.slowNat.serialize st.rIdx ++
-  [st.spqr, Comparse.BytesLike.empty, a, s] ++
+  slowNat.serialize st.rIdx ++
+  [st.spqr, empty, a, s] ++
   st.recv.flatMap fun c =>
     [c.ratchetKey, c.chainKey] ++
-    Comparse.NonExtensibleMessageFormat.uint32.serialize c.index ++
-    Comparse.NonExtensibleMessageFormat.slowNat.serialize c.rIdx
+    uint32.serialize c.index ++
+    slowNat.serialize c.rIdx
 
-private theorem mem_slowNat_serialize :
-    ∀ (n : Nat) {p : DY.Bytes},
-      p ∈ (Comparse.NonExtensibleMessageFormat.slowNat.serialize n : List DY.Bytes) →
-      p ∈ (Comparse.NonExtensibleMessageFormat.bool.serialize true : List DY.Bytes) ++
-        Comparse.NonExtensibleMessageFormat.bool.serialize false
+private theorem mem_slowNat_serialize : ∀ (n : Nat) {p : DY.Bytes}, p ∈ (slowNat.serialize n : List DY.Bytes) →
+      p ∈ (bool.serialize true : List DY.Bytes) ++ bool.serialize false
   | 0, _, hp => List.mem_append_right _ hp
   | n + 1, _, hp => by
     rcases List.mem_append.mp hp with h1 | h2
     · exact List.mem_append_left _ h1
     · exact mem_slowNat_serialize n h2
 
-private theorem concat_gamma' (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (a b : DY.Bytes) :
-    gamma' i S g (DY.Concat.concat a b) =
-      concretizeConcat ({ lhs := a, rhs := b } : DY.Concat.Concat.SubF DY.Bytes)
+private theorem concat_gamma' (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) (a b : DY.Bytes) :
+    gamma' i S g (DY.Concat.concat a b) = concretizeConcat ({ lhs := a, rhs := b } : DY.Concat.Concat.SubF DY.Bytes)
         (fun y _ => gamma' i S g y) :=
   DY.Bytes.rec_eq concretizeConcat (concretizeAll i S g)
     ({ lhs := a, rhs := b } : DY.Concat.Concat.SubF DY.Bytes)
 
-private theorem concatPrefixes_append :
-    ∀ (xs ys : List DY.Bytes) (s : DY.Bytes),
+private theorem concatPrefixes_append : ∀ (xs ys : List DY.Bytes) (s : DY.Bytes),
       Comparse.concatPrefixes (xs ++ ys) s = Comparse.concatPrefixes xs (Comparse.concatPrefixes ys s)
   | [], _, _ => rfl
   | x :: xs, ys, s => congrArg (DY.Concat.concat x) (concatPrefixes_append xs ys s)
@@ -138,8 +132,7 @@ private theorem memo_concatPrefixes_anchor (i : ExternInterpretation)
     ∀ (ps : List DY.Bytes),
       let t := Comparse.concatPrefixes (ps ++ [a]) s
       (gamma i S g a ++ gamma i S g s) <:+ (gamma' i S g t).bytes ∧
-      ∀ x ∈ (gamma' i S g t).memo,
-        (∃ r ∈ ps ++ [a, s], x ∈ (gamma' i S g r).memo) ∨
+      ∀ x ∈ (gamma' i S g t).memo, (∃ r ∈ ps ++ [a, s], x ∈ (gamma' i S g r).memo) ∨
         (assumedInjective x.1 = false ∧ (gamma i S g a ++ gamma i S g s) <:+ x.2.2)
   | [] => by
     change (gamma i S g a ++ gamma i S g s) <:+ (gamma' i S g (DY.Concat.concat a s)).bytes ∧
@@ -175,72 +168,56 @@ private theorem memo_concatPrefixes_anchor (i : ExternInterpretation)
         · exact Or.inl ⟨r, List.mem_cons_of_mem p hr, hxr⟩
         · exact Or.inr hcat
 
-private theorem serialize_recvList_append_singleton :
-    ∀ (csInit : List RecvChain) (cLast : RecvChain),
-      (Comparse.ExtensibleMessageFormat.list
+private theorem serialize_recvList_append_singleton : ∀ (csInit : List RecvChain) (cLast : RecvChain), (list
         (DY.Comparse.ParseableSerializeableNE.mf (a := RecvChain))).serialize (csInit ++ [cLast]) =
-      Comparse.concatPrefixes
-        (csInit.flatMap (DY.Comparse.ParseableSerializeableNE.mf (a := RecvChain)).serialize)
-        (Comparse.concatPrefixes
-          ((DY.Comparse.ParseableSerializeableNE.mf (a := RecvChain)).serialize cLast)
-          Comparse.BytesLike.empty)
+      Comparse.concatPrefixes (csInit.flatMap (DY.Comparse.ParseableSerializeableNE.mf (a := RecvChain)).serialize)
+        (Comparse.concatPrefixes ((DY.Comparse.ParseableSerializeableNE.mf (a := RecvChain)).serialize cLast) empty)
   | [], _ => rfl
   | d :: csInit, cLast => by
-    show Comparse.concatPrefixes
-        ((DY.Comparse.ParseableSerializeableNE.mf (a := RecvChain)).serialize d)
-        ((Comparse.ExtensibleMessageFormat.list _).serialize (csInit ++ [cLast])) = _
+    show Comparse.concatPrefixes ((DY.Comparse.ParseableSerializeableNE.mf (a := RecvChain)).serialize d)
+        ((list _).serialize (csInit ++ [cLast])) = _
     rw [serialize_recvList_append_singleton csInit cLast, List.flatMap_cons, concatPrefixes_append]
 
-private theorem slowBytes_serialize_eq (b : DY.Bytes) :
-    Comparse.NonExtensibleMessageFormat.slowBytes.serialize b =
-      Comparse.NonExtensibleMessageFormat.slowNat.serialize (Comparse.BytesLike.length b) ++ [b] :=
+private theorem slowBytes_serialize_eq (b : DY.Bytes) : slowBytes.serialize b =
+      slowNat.serialize (Comparse.BytesLike.length b) ++ [b] :=
   rfl
 
 private theorem serialize_recvChain_eq (c : RecvChain) :
     (DY.Comparse.ParseableSerializeableNE.mf (a := RecvChain)).serialize c =
-      (Comparse.NonExtensibleMessageFormat.slowNat.serialize (Comparse.BytesLike.length c.ratchetKey) ++
-       [c.ratchetKey] ++
-       Comparse.NonExtensibleMessageFormat.slowNat.serialize (Comparse.BytesLike.length c.chainKey)) ++
+      (slowNat.serialize (Comparse.BytesLike.length c.ratchetKey) ++ [c.ratchetKey] ++
+       slowNat.serialize (Comparse.BytesLike.length c.chainKey)) ++
       [c.chainKey] ++
-      (Comparse.NonExtensibleMessageFormat.uint32.serialize c.index ++
-       Comparse.NonExtensibleMessageFormat.slowNat.serialize c.rIdx) := by
+      (uint32.serialize c.index ++ slowNat.serialize c.rIdx) := by
   have h0 : (DY.Comparse.ParseableSerializeableNE.mf (a := RecvChain)).serialize c =
-      Comparse.NonExtensibleMessageFormat.slowBytes.serialize c.ratchetKey ++
-      (Comparse.NonExtensibleMessageFormat.slowBytes.serialize c.chainKey ++
-      (Comparse.NonExtensibleMessageFormat.uint32.serialize c.index ++
-       Comparse.NonExtensibleMessageFormat.slowNat.serialize c.rIdx)) := rfl
+      slowBytes.serialize c.ratchetKey ++
+      (slowBytes.serialize c.chainKey ++
+      (uint32.serialize c.index ++ slowNat.serialize c.rIdx)) := rfl
   rw [h0, slowBytes_serialize_eq, slowBytes_serialize_eq]
   simp only [List.append_assoc]
 
 theorem serialize_localTR_memo (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
-    (ls : DY.PersistentLocalState.LocalState TRState)
+    (ls : LocalState TRState)
     {x : DY.Bytes × DY.Bytes × HwBytes} (hx : x ∈ (gamma' i S g (DY.Comparse.serialize ls)).memo) :
-    (∃ r ∈ trStateProxyRoots ls, x ∈ (gamma' i S g r).memo) ∨
-      (assumedInjective x.1 = false ∧
+    (∃ r ∈ trStateProxyRoots ls, x ∈ (gamma' i S g r).memo) ∨ (assumedInjective x.1 = false ∧
         (gamma i S g (stateAnchorPair ls).1 ++ gamma i S g (stateAnchorPair ls).2) <:+ x.2.2) := by
   let st := ls.state
-  let psBase : List DY.Bytes :=
-    Comparse.NonExtensibleMessageFormat.slowString.serialize ls.participant ++
-    Comparse.NonExtensibleMessageFormat.slowString.serialize st.peer ++
-    Comparse.NonExtensibleMessageFormat.slowBytes.serialize st.myIk ++
-    Comparse.NonExtensibleMessageFormat.slowBytes.serialize st.peerIk ++
-    Comparse.NonExtensibleMessageFormat.slowBytes.serialize st.rk ++
-    Comparse.NonExtensibleMessageFormat.slowBytes.serialize st.dhs ++
-    Comparse.NonExtensibleMessageFormat.slowBytes.serialize st.cks ++
-    Comparse.NonExtensibleMessageFormat.uint32.serialize st.ns ++
-    Comparse.NonExtensibleMessageFormat.uint32.serialize st.pn ++
-    Comparse.NonExtensibleMessageFormat.slowBytes.serialize st.sid ++
-    Comparse.NonExtensibleMessageFormat.bool.serialize st.initiator ++
-    Comparse.NonExtensibleMessageFormat.slowNat.serialize st.rIdx ++
-    Comparse.NonExtensibleMessageFormat.slowNat.serialize (Comparse.BytesLike.length st.spqr)
-  have hsn : ∀ {r : DY.Bytes} (n : Nat),
-      r ∈ (Comparse.NonExtensibleMessageFormat.slowNat.serialize n : List DY.Bytes) →
-      r ∈ trStateProxyRoots ls := by
+  let psBase : List DY.Bytes := slowString.serialize ls.participant ++ slowString.serialize st.peer ++
+    slowBytes.serialize st.myIk ++
+    slowBytes.serialize st.peerIk ++
+    slowBytes.serialize st.rk ++
+    slowBytes.serialize st.dhs ++
+    slowBytes.serialize st.cks ++
+    uint32.serialize st.ns ++
+    uint32.serialize st.pn ++
+    slowBytes.serialize st.sid ++
+    bool.serialize st.initiator ++
+    slowNat.serialize st.rIdx ++
+    slowNat.serialize (Comparse.BytesLike.length st.spqr)
+  have hsn : ∀ {r : DY.Bytes} (n : Nat), r ∈ (slowNat.serialize n : List DY.Bytes) → r ∈ trStateProxyRoots ls := by
     intro r n h
     have := List.mem_append.mp (mem_slowNat_serialize n h)
     dsimp only [trStateProxyRoots]; simp only [List.mem_append]; tauto
-  have hsb : ∀ {r b : DY.Bytes},
-      r ∈ (Comparse.NonExtensibleMessageFormat.slowBytes.serialize b : List DY.Bytes) →
+  have hsb : ∀ {r b : DY.Bytes}, r ∈ (slowBytes.serialize b : List DY.Bytes) →
       b ∈ trStateProxyRoots ls → r ∈ trStateProxyRoots ls := by
     intro r b h hb
     rw [slowBytes_serialize_eq] at h
@@ -266,39 +243,33 @@ theorem serialize_localTR_memo (i : ExternInterpretation) (S : OpaqueSymbolSeman
         (dsimp only [trStateProxyRoots]; simp only [List.mem_append]; tauto)
     · dsimp only [trStateProxyRoots]; simp only [List.mem_append]; tauto
     · exact hsn _ h13
-  have hls0 : (DY.Comparse.serialize ls : DY.Bytes) =
-      Comparse.concatPrefixes
-        (Comparse.NonExtensibleMessageFormat.slowString.serialize ls.participant)
+  have hls0 : (DY.Comparse.serialize ls : DY.Bytes) = Comparse.concatPrefixes (slowString.serialize ls.participant)
         (DY.Comparse.serialize st) := rfl
-  have hst0 : (DY.Comparse.serialize st : DY.Bytes) =
-      Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.slowString.serialize st.peer)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.slowBytes.serialize st.myIk)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.slowBytes.serialize st.peerIk)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.slowBytes.serialize st.rk)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.slowBytes.serialize st.dhs)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.slowBytes.serialize st.cks)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.uint32.serialize st.ns)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.uint32.serialize st.pn)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.slowBytes.serialize st.sid)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.bool.serialize st.initiator)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.slowNat.serialize st.rIdx)
-      (Comparse.concatPrefixes (Comparse.NonExtensibleMessageFormat.slowBytes.serialize st.spqr)
-      ((Comparse.ExtensibleMessageFormat.list
-        (DY.Comparse.ParseableSerializeableNE.mf (a := RecvChain))).serialize st.recv)))))))))))) := rfl
-  have h0 : (DY.Comparse.serialize ls : DY.Bytes) =
-      Comparse.concatPrefixes (psBase ++ [st.spqr])
-        ((Comparse.ExtensibleMessageFormat.list
+  have hst0 : (DY.Comparse.serialize st : DY.Bytes) = Comparse.concatPrefixes (slowString.serialize st.peer)
+      (Comparse.concatPrefixes (slowBytes.serialize st.myIk)
+      (Comparse.concatPrefixes (slowBytes.serialize st.peerIk)
+      (Comparse.concatPrefixes (slowBytes.serialize st.rk)
+      (Comparse.concatPrefixes (slowBytes.serialize st.dhs)
+      (Comparse.concatPrefixes (slowBytes.serialize st.cks)
+      (Comparse.concatPrefixes (uint32.serialize st.ns)
+      (Comparse.concatPrefixes (uint32.serialize st.pn)
+      (Comparse.concatPrefixes (slowBytes.serialize st.sid)
+      (Comparse.concatPrefixes (bool.serialize st.initiator)
+      (Comparse.concatPrefixes (slowNat.serialize st.rIdx)
+      (Comparse.concatPrefixes (slowBytes.serialize st.spqr)
+      ((list (DY.Comparse.ParseableSerializeableNE.mf (a := RecvChain))).serialize st.recv)))))))))))) := rfl
+  have h0 : (DY.Comparse.serialize ls : DY.Bytes) = Comparse.concatPrefixes (psBase ++ [st.spqr]) ((list
           (DY.Comparse.ParseableSerializeableNE.mf (a := RecvChain))).serialize st.recv) := by
     rw [hls0, hst0, slowBytes_serialize_eq st.spqr]
     simp only [psBase, List.append_assoc, concatPrefixes_append]
   rcases List.eq_nil_or_concat st.recv with hnil | ⟨csInit, cLast, hcat⟩
   · have hcat' : ls.state.recv = [] := hnil
-    have hanc : stateAnchorPair ls = (st.spqr, Comparse.BytesLike.empty) := by
+    have hanc : stateAnchorPair ls = (st.spqr, empty) := by
       simp [stateAnchorPair, hcat', st]
     rw [h0, hnil] at hx
-    change x ∈ (gamma' i S g (Comparse.concatPrefixes (psBase ++ [st.spqr]) Comparse.BytesLike.empty)).memo at hx
+    change x ∈ (gamma' i S g (Comparse.concatPrefixes (psBase ++ [st.spqr]) empty)).memo at hx
     rw [hanc]
-    rcases (memo_concatPrefixes_anchor i S g st.spqr Comparse.BytesLike.empty psBase).2 x hx with
+    rcases (memo_concatPrefixes_anchor i S g st.spqr empty psBase).2 x hx with
       ⟨r, hr, hxr⟩ | hspine
     · refine Or.inl ⟨r, ?_, hxr⟩
       rcases List.mem_append.mp hr with hpb | htail
@@ -311,12 +282,9 @@ theorem serialize_localTR_memo (i : ExternInterpretation) (S : OpaqueSymbolSeman
     have hanc : stateAnchorPair ls = (cLast.chainKey, recvTailTerm cLast) := by
       simp [stateAnchorPair, hcat']
     let serC := (DY.Comparse.ParseableSerializeableNE.mf (a := RecvChain)).serialize
-    let psRecv :=
-      (psBase ++ [st.spqr]) ++
-      csInit.flatMap serC ++
-      (Comparse.NonExtensibleMessageFormat.slowNat.serialize (Comparse.BytesLike.length cLast.ratchetKey) ++
-       [cLast.ratchetKey] ++
-       Comparse.NonExtensibleMessageFormat.slowNat.serialize (Comparse.BytesLike.length cLast.chainKey))
+    let psRecv := (psBase ++ [st.spqr]) ++ csInit.flatMap serC ++
+      (slowNat.serialize (Comparse.BytesLike.length cLast.ratchetKey) ++ [cLast.ratchetKey] ++
+       slowNat.serialize (Comparse.BytesLike.length cLast.chainKey))
     have hser : (DY.Comparse.serialize ls : DY.Bytes) =
         Comparse.concatPrefixes (psRecv ++ [cLast.chainKey]) (recvTailTerm cLast) := by
       rw [h0, hcat', serialize_recvList_append_singleton, serialize_recvChain_eq cLast]
@@ -465,7 +433,6 @@ theorem myGhost_eq_comp : myGhost = myGhostComp := by
 
 theorem attackerKnows_of_getMessageSentAt {tr : ExecTrace} {idx : Nat} {t : DY.Bytes}
     (h : tr.getMessageSentAt idx = some t) : t.AttackerKnows tr :=
-  Trace.MessageSentAt_implies_AttackerKnows tr t idx
-    ((Trace.MessageSentAt_eq_getMessageSentAt t idx tr).mpr h)
+  Trace.MessageSentAt_implies_AttackerKnows tr t idx ((Trace.MessageSentAt_eq_getMessageSentAt t idx tr).mpr h)
 
 end Symbolic.Proofs.Tests.CliNonvacuity.SessionDag

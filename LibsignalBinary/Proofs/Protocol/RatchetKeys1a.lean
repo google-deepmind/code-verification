@@ -31,7 +31,7 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.RatchetKeys1a
 
 open Arm64
-open Carbon (
+open AtomSep (
   Dfrac SepProp ptsTo ptsToU32 ptsToU64
 )
 open CryptoGames.HMAC (keyToBytes32)
@@ -161,8 +161,8 @@ theorem slt_one_eq_true_iff {cap : Nat} (h63 : cap < 2 ^ 63) :
 
 theorem leBytes128_pair_of_len32 {bs : List (BitVec 8)} (h : bs.length = 32) :
     leBytes128 (word128OfBytesLE bs 0) ++ leBytes128 (word128OfBytesLE bs 16) = bs := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 0) (by omega),
-      Carbon.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 16) (by omega)]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 0) (by omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (xs := bs) (off := 16) (by omega)]
   have ht : (bs.drop 16).take 16 = bs.drop 16 := List.take_of_length_le (by simp [h])
   rw [List.drop_zero, ht, List.take_append_drop]
 

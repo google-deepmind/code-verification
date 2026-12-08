@@ -35,9 +35,9 @@ namespace LibsignalBinary.Proofs.Cli.StoresSessionPreKey4
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac SepProp SepPersistent Entails Reaches fdCredit fsEntries
+open AtomSep (AbiSpec AbiCallOk Dfrac SepProp SepPersistent Entails Reaches fdCredit fsEntries
   ptsTo ptsToU64 ptsToU128 ptsToUninit ptsTo_append sepExists_intro pure_sepConj_intro_left)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoVerification.RecordCodecs (PreKeyRecord SignedPreKeyRecordStructure KyberPreKeyRecord)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord resultOkNeg2Word speTagBaseWord
@@ -102,23 +102,18 @@ attribute [local simp]
     m.Heap (physAvail - (DECIMAL_PHYS + DIR_GET_PHYS + codecPhys))
       (slotsAvail - (DECIMAL_SLOTS + DIR_GET_SLOTS + codecSlots))
 
-theorem getPreKeyPollSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr pb sf pp : BitVec 64) (dD dP dF : Dfrac) (ent : _) (db : _) (ch : _) (id : BitVec 32) (pa sa cp cs : Nat) :
-    (getPreKeyPollSpec m sr pb sf pp dD dP dF ent db ch id pa sa cp cs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-theorem getPreKeyPollSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sr pb sf pp : BitVec 64) (dD dP dF : Dfrac) (ent : _) (db : _) (ch : _) (id : BitVec 32) (pa sa cp cs : Nat) :
-    (getPreKeyPollSpec m sr pb sf pp dD dP dF ent db ch id pa sa cp cs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames getPreKeyPollSpec
 
 private theorem leBytes64_len (w : BitVec 64) : (leBytes64 w).length = 8 := rfl
 private theorem leBytes128_len (q : BitVec 128) : (leBytes128 q).length = 16 := rfl
 private theorem readSlice_leBytes64_pair (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice Arm64.leBytes64; rfl
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice Arm64.leBytes64; rfl
 private theorem ldp_pair_fst (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 0 = a := by
   rw [readSlice_leBytes64_pair]; simp
 private theorem ldp_pair_snd (a b : BitVec 64) :
-    word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
+    word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16) 8 = b := by
   rw [readSlice_leBytes64_pair]; simp
 
 private theorem ptsTo_append_full (p : BitVec 64) (bs1 bs2 : List (BitVec 8)) (hbnd : bs1.length + bs2.length ≤ 2 ^ 64) :
@@ -283,7 +278,7 @@ private theorem get_pre_key_poll_none_ok {onExit : ProcessOutcome → Prop} {pl 
     {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
     (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots)
-    (hintra : CliStoresIntraDeps onExit pl ctx m) (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64)
+    {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut) (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64)
     (dqDir dqPath dqFs : Dfrac) (entries : _) (dirBytes : _) (changed : _) (id : BitVec 32)
     (physAvail slotsAvail : Nat) (hget : dirGetOpt entries dirBytes changed (decimalBytes id.toNat) = none) :
     AbiCallOk onExit (pl.atomAddr getPreKeyPollAtom.id) ctx
@@ -321,7 +316,7 @@ private theorem get_pre_key_poll_empty_ok {onExit : ProcessOutcome → Prop} {pl
     {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
     (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots)
-    (hintra : CliStoresIntraDeps onExit pl ctx m) (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64)
+    {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut) (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64)
     (dqDir dqPath dqFs : Dfrac) (entries : _) (dirBytes : _) (changed : _) (id : BitVec 32)
     (physAvail slotsAvail : Nat) (hget : dirGetOpt entries dirBytes changed (decimalBytes id.toNat) = some []) :
     AbiCallOk onExit (pl.atomAddr getPreKeyPollAtom.id) ctx
@@ -381,7 +376,7 @@ private theorem get_pre_key_poll_err_ok {onExit : ProcessOutcome → Prop} {pl :
     {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
     (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots)
-    (hintra : CliStoresIntraDeps onExit pl ctx m) (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64)
+    {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut) (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64)
     (dqDir dqPath dqFs : Dfrac) (entries : _) (dirBytes : _) (changed : _) (id : BitVec 32)
     (b0 : BitVec 8) (bsRest : List (BitVec 8)) (err : _) (physAvail slotsAvail : Nat)
     (hget : dirGetOpt entries dirBytes changed (decimalBytes id.toNat) = some (b0 :: bsRest))
@@ -426,7 +421,7 @@ private theorem get_pre_key_poll_ok_ok {onExit : ProcessOutcome → Prop} {pl : 
     {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
     (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots)
-    (hintra : CliStoresIntraDeps onExit pl ctx m) (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64)
+    {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut) (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64)
     (dqDir dqPath dqFs : Dfrac) (entries : _) (dirBytes : _) (changed : _) (id : BitVec 32)
     (b0 : BitVec 8) (bsRest : List (BitVec 8)) (rec : PreKeyRecord) (physAvail slotsAvail : Nat)
     (hget : dirGetOpt entries dirBytes changed (decimalBytes id.toNat) = some (b0 :: bsRest))
@@ -473,7 +468,7 @@ theorem one_time_pre_key_files_get_pre_key_poll_atom_ok {onExit : ProcessOutcome
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl} {sessDec : _} {sessEnc : _}
     {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
-    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) (hintra : CliStoresIntraDeps onExit pl ctx m)
+    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut)
     (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64) (dqDir dqPath dqFs : Dfrac)
     (entries : FsPath → Option FsEntry) (dirBytes : List (BitVec 8))
     (changed : List (List (BitVec 8) × List (BitVec 8))) (id : BitVec 32) (physAvail slotsAvail : Nat) :
@@ -519,15 +514,7 @@ theorem one_time_pre_key_files_get_pre_key_poll_atom_ok {onExit : ProcessOutcome
     m.Heap (physAvail - (DECIMAL_PHYS + DIR_GET_PHYS + DECODE_SPK_PHYS))
       (slotsAvail - (DECIMAL_SLOTS + DIR_GET_SLOTS + DECODE_SPK_SLOTS))
 
-theorem getSignedPreKeyPollSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64)
-    (dqD dqP dqF : Dfrac) (ent : _) (db : _) (ch : _) (id : BitVec 32) (pa sa : Nat) :
-    (getSignedPreKeyPollSpec m sretPtr pinBoxPtr selfPtr pathPtr dqD dqP dqF ent db ch id pa sa).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem getSignedPreKeyPollSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64)
-    (dqD dqP dqF : Dfrac) (ent : _) (db : _) (ch : _) (id : BitVec 32) (pa sa : Nat) :
-    (getSignedPreKeyPollSpec m sretPtr pinBoxPtr selfPtr pathPtr dqD dqP dqF ent db ch id pa sa).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames getSignedPreKeyPollSpec
 
 set_option hygiene false in
 local macro "get_signed_pre_key_prologue" : tactic => `(tactic| (
@@ -585,7 +572,7 @@ private theorem get_signed_pre_key_poll_none_ok {onExit : ProcessOutcome → Pro
     {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
     (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots)
-    (hintra : CliStoresIntraDeps onExit pl ctx m) (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64)
+    {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut) (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64)
     (dqDir dqPath dqFs : Dfrac) (entries : _) (dirBytes : _) (changed : _) (id : BitVec 32)
     (physAvail slotsAvail : Nat) (hget : dirGetOpt entries dirBytes changed (decimalBytes id.toNat) = none) :
     AbiCallOk onExit (pl.atomAddr getSignedPreKeyPollAtom.id) ctx
@@ -623,7 +610,7 @@ private theorem get_signed_pre_key_poll_empty_ok {onExit : ProcessOutcome → Pr
     {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
     (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots)
-    (hintra : CliStoresIntraDeps onExit pl ctx m) (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64)
+    {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut) (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64)
     (dqDir dqPath dqFs : Dfrac) (entries : _) (dirBytes : _) (changed : _) (id : BitVec 32)
     (physAvail slotsAvail : Nat) (hget : dirGetOpt entries dirBytes changed (decimalBytes id.toNat) = some []) :
     AbiCallOk onExit (pl.atomAddr getSignedPreKeyPollAtom.id) ctx
@@ -682,7 +669,7 @@ private theorem get_signed_pre_key_poll_err_ok {onExit : ProcessOutcome → Prop
     {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
     (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots)
-    (hintra : CliStoresIntraDeps onExit pl ctx m) (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64)
+    {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut) (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64)
     (dqDir dqPath dqFs : Dfrac) (entries : _) (dirBytes : _) (changed : _) (id : BitVec 32)
     (b0 : BitVec 8) (bsRest : List (BitVec 8)) (err : _) (physAvail slotsAvail : Nat)
     (hget : dirGetOpt entries dirBytes changed (decimalBytes id.toNat) = some (b0 :: bsRest))
@@ -727,7 +714,7 @@ private theorem get_signed_pre_key_poll_ok_ok {onExit : ProcessOutcome → Prop}
     {sessDeserBounded : _} {sessSerBounded : _} {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat}
     (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
     (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots)
-    (hintra : CliStoresIntraDeps onExit pl ctx m) (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64)
+    {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut) (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64)
     (dqDir dqPath dqFs : Dfrac) (entries : _) (dirBytes : _) (changed : _) (id : BitVec 32)
     (b0 : BitVec 8) (bsRest : List (BitVec 8)) (rec : KyberPreKeyRecord) (physAvail slotsAvail : Nat)
     (hget : dirGetOpt entries dirBytes changed (decimalBytes id.toNat) = some (b0 :: bsRest))
@@ -774,7 +761,7 @@ theorem signed_pre_key_files_get_signed_pre_key_poll_atom_ok {onExit : ProcessOu
     {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     {sessDec : _} {sessEnc : _} {sessDeserBounded : _} {sessSerBounded : _}
     {sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots : Nat} (hpl : CliStoresPlacement pl) (hctx : ctx ⊢ CliStoresLoadedCtx pl)
-    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) (hintra : CliStoresIntraDeps onExit pl ctx m)
+    (hext : CliStoresExtDeps onExit pl ctx m sessDec sessEnc sessDeserBounded sessSerBounded sessCodecPhys sessCodecSlots keyCodecPhys keyCodecSlots) {allowDirPut : Prop} (hintra : CliStoresIntraDeps onExit pl ctx m allowDirPut)
     (sretPtr pinBoxPtr selfPtr pathPtr : BitVec 64) (dqDir dqPath dqFs : Dfrac)
     (entries : FsPath → Option FsEntry) (dirBytes : List (BitVec 8))
     (changed : List (List (BitVec 8) × List (BitVec 8))) (id : BitVec 32) (physAvail slotsAvail : Nat) :

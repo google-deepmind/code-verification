@@ -17,6 +17,7 @@ import DyLeanLemmas.DY.Bytes.Basic
 import Init.Data.String
 public import Symbolic.Proofs.Swarm.CREF.SendWire.Ghosts -- proof-setup: allow-public-import
 import Symbolic.Proofs.Refinement.ExecBridgeSendCtOS
+public import Symbolic.Proofs.Swarm.CREF.GammaBridge -- proof-setup: allow-public-import
 import Symbolic.Proofs.Swarm.CREF.Prelude
 import Symbolic.Proofs.Swarm.CREF.TR.PQGamma
 import Symbolic.Proofs.Refinement.TripleRatchet.WireCovered
@@ -55,11 +56,8 @@ attribute [local simp] mut_exec_pure mut_exec_throw mut_exec_get mut_exec_set mu
 open Swarm.Phase0WholeFunctionBridge (sessionToSessionRec senderChainToChainRec
   receiverChainToChainRec)
 
-unseal DY.Bytes in
 instance subFunction_gRandom_src (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) :
-    DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+    DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll interpretation S g) := inferInstance
 
 theorem gamma_sendGhost_coins_all (interpretation : ExternInterpretation) (S : SpqrSem)
     (g : Ghost) (ts : Nat) (pt coins : HwBytes) :
@@ -71,54 +69,18 @@ theorem gamma_sendGhost_coins_all (interpretation : ExternInterpretation) (S : S
 
 section FoldInstances
 variable (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction concretizeLit (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, litFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction concretizeConcat (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, concatFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction (concretizeSym interpretation) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, symFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction (concretizeKdf interpretation) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, kdfFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction (concretizeDhPk interpretation) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, dhFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction concretizeTrunc (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, truncFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction (concretizeSpqrInit S) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction (concretizeSpqrSendState S) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction (concretizeSpqrSendKey S) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction (concretizeSpqrSendMsg S) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction (concretizeSpqrChainKey S) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
-unseal DY.Bytes in
-instance : DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll interpretation S g) :=
-  @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns, trWireFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
+instance : DY.Bytes.SubFunction concretizeLit (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction concretizeConcat (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeSym interpretation) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeKdf interpretation) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeDhPk interpretation) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction concretizeTrunc (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeSpqrInit S) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeSpqrSendState S) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeSpqrSendKey S) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeSpqrSendMsg S) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeSpqrChainKey S) (concretizeAll interpretation S g) := inferInstance
+instance : DY.Bytes.SubFunction (concretizeTrWire g) (concretizeAll interpretation S g) := inferInstance
 end FoldInstances
 
 theorem gamma_litOf (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (bs : HwBytes) :

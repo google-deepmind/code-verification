@@ -66,17 +66,14 @@ open Symbolic.Swarm.CREF.TR.RecvDec
 private abbrev TREntryBH := DY.ProtocolEvent.ExecEntryT TREvent
 
 private theorem rpkBH_length_preSkip (tr : ExecTrace) (b a : Participant)
-    (o : PQXDH.BobHandshakeOut) (msg : DY.Libsignal.TripleRatchet.TRSignalMsg)
-    (key : DY.Bytes) :
+    (o : PQXDH.BobHandshakeOut) (msg : DY.Libsignal.TripleRatchet.TRSignalMsg) (key : DY.Bytes) :
     tr.length ≤ (bobStartPreSkipTr tr b a o msg key).length :=
   _root_.Symbolic.Swarm.CREF.bksS_length_preSkip tr b a o msg key
 
 theorem rpkBH_eventLoggedAt_skippedKeyStored_preSkip (tr : ExecTrace) (b a : Participant)
     (o : PQXDH.BobHandshakeOut) (msg : DY.Libsignal.TripleRatchet.TRSignalMsg)
-    (key : DY.Bytes) (s : SessionInfo) (pk : DY.Bytes) (n : UInt32) (seed : DY.Bytes)
-    (rIdx src i : Nat) :
-    (bobStartPreSkipTr tr b a o msg key).EventLoggedAt
-      (TREvent.SkippedKeyStored s pk n seed rIdx src) i →
+    (key : DY.Bytes) (s : SessionInfo) (pk : DY.Bytes) (n : UInt32) (seed : DY.Bytes) (rIdx src i : Nat) :
+    (bobStartPreSkipTr tr b a o msg key).EventLoggedAt (TREvent.SkippedKeyStored s pk n seed rIdx src) i →
     tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed rIdx src) i := by
   intro hlog
   rw [DY.Trace.EventLoggedAt_eq_1] at hlog ⊢
@@ -104,8 +101,7 @@ theorem rpkBH_eventLoggedAt_skippedKeyStored_preSkip (tr : ExecTrace) (b a : Par
   rcases hopk : o.opk with _ | opkPk
   · rw [hopk, at?_append_non_entry _ _ rfl, at?_append_non_entry _ _ rfl] at hlog3
     exact hlog3
-  · rw [hopk, at?_append_non_entry _ _ rfl, at?_append_non_entry _ _ rfl,
-      at?_append_non_entry _ _ rfl] at hlog3
+  · rw [hopk, at?_append_non_entry _ _ rfl, at?_append_non_entry _ _ rfl, at?_append_non_entry _ _ rfl] at hlog3
     exact hlog3
 
 theorem rpkBH_availableStates_bobStart {r : ProtocolSetup} {ms : List Move} {b a : Participant}
@@ -133,18 +129,15 @@ theorem rpkBH_skippedInstallByteFresh_bobStart {interpretation : ExternInterpret
     {pqIdx : Nat} {spqrMsgIdx : UInt32} (shown : Nat)
     (w : BobStartOk (runTraceMoves r ms) b a kh regA mh pqIdx spqrMsgIdx)
     (hbf : SkippedInstallByteFresh interpretation S g r ms) :
-    SkippedInstallByteFresh interpretation S g r
-      (ms ++ [.bobStart b a kh regA mh pqIdx spqrMsgIdx shown]) := by
+    SkippedInstallByteFresh interpretation S g r (ms ++ [.bobStart b a kh regA mh pqIdx spqrMsgIdx shown]) := by
   intro s' pk' n' seed' rIdx' src' i' p₀ st₀ c₀ hlog hst₀ hrc c_m hc_m
   let tr := runTraceMoves r ms
   let c := bobRatchetedChain w.out.keys w.msg.ratchetKey w.out.spkSk
-  let st_r := bobRatchetedSt a w.out.ikB w.out.ikA w.out.keys w.out.spkSk w.msg.ratchetKey
-    (randTerm tr.length 32)
+  let st_r := bobRatchetedSt a w.out.ikB w.out.ikA w.out.keys w.out.spkSk w.msg.ratchetKey (randTerm tr.length 32)
   let tr_hs := bobStartPreSkipTr tr b a w.out w.msg w.key
   let skipped := w.msg.counter.toNat - c.index.toNat
   let childIdx := tr_hs.length + skipped + 2
-  let tr1 := logSkippedKeysTr (st_r.sessionInfo b) w.msg.ratchetKey c.rIdx childIdx c.chainKey c.index
-    skipped tr_hs
+  let tr1 := logSkippedKeysTr (st_r.sessionInfo b) w.msg.ratchetKey c.rIdx childIdx c.chainKey c.index skipped tr_hs
   rw [TR.runTrace_snoc, w.next_eq] at hlog hst₀
   have hlog_tr1 : tr1.EventLoggedAt (TREvent.SkippedKeyStored s' pk' n' seed' rIdx' src') i' := by
     rw [DY.Trace.EventLoggedAt_eq_1]
@@ -163,8 +156,7 @@ theorem rpkBH_skippedInstallByteFresh_bobStart {interpretation : ExternInterpret
         rw [DY.Trace.at?_append] at hlog'
         nomatch hlog'
     · rcases Nat.eq_or_lt_of_le hge1 with heq1 | hgt1
-      · have hlen_rcv : tr1.length + 1 =
-            (tr1.append (Symbolic.Swarm.COMPOSED.CompTrace.TREvE
+      · have hlen_rcv : tr1.length + 1 = (tr1.append (Symbolic.Swarm.COMPOSED.CompTrace.TREvE
               (.Received b st_r.peer w.msg.ratchetKey w.msg.counter w.m))).length := by
           simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
         rw [← heq1, hlen_rcv, DY.Trace.at?_append] at hlog'
@@ -175,15 +167,13 @@ theorem rpkBH_skippedInstallByteFresh_bobStart {interpretation : ExternInterpret
           omega)] at hlog'
         nomatch hlog'
   rcases Nat.lt_or_ge i' tr_hs.length with hi_lt | hi_ge
-  · have hlog_hs : tr_hs.EventLoggedAt
-        (TREvent.SkippedKeyStored s' pk' n' seed' rIdx' src') i' := by
+  · have hlog_hs : tr_hs.EventLoggedAt (TREvent.SkippedKeyStored s' pk' n' seed' rIdx' src') i' := by
       rw [DY.Trace.EventLoggedAt_eq_1]
       have hlog_tr1' := (DY.Trace.EventLoggedAt_eq_1 _ _ _).mp hlog_tr1
       rwa [at?_trEntry_logSkippedKeysTr_lt _ _ _ _ _ _ _ _ hi_lt] at hlog_tr1'
     have hlog0 := rpkBH_eventLoggedAt_skippedKeyStored_preSkip tr b a w.out w.msg w.key
       s' pk' n' seed' rIdx' src' i' hlog_hs
-    have hsrc_lt : src' < tr.length :=
-      skippedKeySrcLt_runTrace r ms s' pk' n' seed' rIdx' src' i' hlog0
+    have hsrc_lt : src' < tr.length := skippedKeySrcLt_runTrace r ms s' pk' n' seed' rIdx' src' i' hlog0
     rcases rpkBH_trStateStoredAt_bobStartTr w hst₀ with ⟨_, hst_tr⟩ | ⟨hsrc_eq, _, _⟩
     · exact hbf s' pk' n' seed' rIdx' src' i' p₀ st₀ c₀ hlog0 hst_tr hrc c_m hc_m
     · have hle_hs := rpkBH_length_preSkip (runTraceMoves r ms) b a w.out w.msg w.key
@@ -193,8 +183,7 @@ theorem rpkBH_skippedInstallByteFresh_bobStart {interpretation : ExternInterpret
     have hi_lt1 : i' < tr1.length := by
       have hlen := DY.Trace.at?_eq_some_implies_length_le (EntryT := TREntryBH) tr1 i'
       rwa [hlog_tr1'] at hlen
-    have htr1_len : tr1.length = tr_hs.length + skipped :=
-      logSkippedKeysTr_length _ _ _ _ _ _ _ _
+    have htr1_len : tr1.length = tr_hs.length + skipped := logSkippedKeysTr_length _ _ _ _ _ _ _ _
     have hj_lt : i' - tr_hs.length < skipped := by omega
     have hi_eq : i' = tr_hs.length + (i' - tr_hs.length) := by omega
     have hat_add := at?_trEntry_logSkippedKeysTr_add
@@ -211,11 +200,9 @@ theorem rpkBH_skippedInstallByteFresh_bobStart {interpretation : ExternInterpret
     · have hrk : w.c'.ratchetKey = w.msg.ratchetKey :=
         RecRecvRkOkStart.consumeMessageKey_ratchetKey c w.c' w.msg.counter w.seed w.hcons
       have hfind : findRecvChain (rpkR_finalSt w).recv w.msg.ratchetKey = some w.c' := by
-        dsimp only [rpkR_finalSt, bobRatchetedSt, setRecvChain, findRecvChain, List.map,
-          bobRatchetedChain]
+        dsimp only [rpkR_finalSt, bobRatchetedSt, setRecvChain, findRecvChain, List.map, bobRatchetedChain]
         simp [hrk]
-      have hrc_false : recvChainFor (rpkR_finalSt w).toDRState w.msg.ratchetKey =
-          some (w.c', false) :=
+      have hrc_false : recvChainFor (rpkR_finalSt w).toDRState w.msg.ratchetKey = some (w.c', false) :=
         recvChainFor_eq_some_false_of_findRecvChain_some hfind
       rw [hrc_false] at hrc
       nomatch hrc
@@ -225,11 +212,9 @@ theorem rpkBH_cHist_bobStart_of_recRecvRkOk {interpretation : ExternInterpretati
     {kh : PQXDH.BobKeyHandles} {regA : Nat} {mh : PQXDH.PreKeyMsgHandles}
     {pqIdx : Nat} {spqrMsgIdx : UInt32} (shown : Nat)
     (w : BobStartOk (runTraceMoves r ms) b a kh regA mh pqIdx spqrMsgIdx)
-    {rec' : RecordRec}
-    (hch : TR.CHistStep.CHist interpretation r S g ms)
+    {rec' : RecordRec} (hch : TR.CHistStep.CHist interpretation r S g ms)
     (hrel' : StateRel interpretation S g (rpkR_finalSt w) rec')
-    (hnd' : (rec'.current.receiverChains.map ChainRec.senderRatchetKey).Nodup)
-    (hok' : RecRecvRkOk rec') :
+    (hnd' : (rec'.current.receiverChains.map ChainRec.senderRatchetKey).Nodup) (hok' : RecRecvRkOk rec') :
     TR.CHistStep.CHist interpretation r S g (ms ++ [.bobStart b a kh regA mh pqIdx spqrMsgIdx shown]) :=
   cHist_step hch (rpkBH_availableStates_bobStart shown w) hrel' hnd' hok'
     (rpkBH_skippedInstallByteFresh_bobStart shown w)
@@ -241,12 +226,10 @@ theorem rpkBH_cHist_bobStart {interpretation : ExternInterpretation}
     {kh : PQXDH.BobKeyHandles} {regA : Nat} {mh : PQXDH.PreKeyMsgHandles}
     {pqIdx : Nat} {spqrMsgIdx : UInt32} (shown : Nat)
     (w : BobStartOk (runTraceMoves r ms) b a kh regA mh pqIdx spqrMsgIdx)
-    {rec' : RecordRec}
-    (hch : TR.CHistStep.CHist interpretation r S g ms)
+    {rec' : RecordRec} (hch : TR.CHistStep.CHist interpretation r S g ms)
     (hrel' : StateRel interpretation S g (rpkR_finalSt w) rec')
     (hnd' : (rec'.current.receiverChains.map ChainRec.senderRatchetKey).Nodup)
-    (hlen : (gamma interpretation S g w.msg.ratchetKey).length = 32)
-    (hlow : DY.X25519.isLowOrderKey
+    (hlen : (gamma interpretation S g w.msg.ratchetKey).length = 32) (hlow : DY.X25519.isLowOrderKey
       ((gamma interpretation S g w.msg.ratchetKey).map BitVec.toNat) = false) :
     TR.CHistStep.CHist interpretation r S g (ms ++ [.bobStart b a kh regA mh pqIdx spqrMsgIdx shown]) := by
   refine rpkBH_cHist_bobStart_of_recRecvRkOk shown w hch hrel' hnd' ?_
@@ -259,14 +242,11 @@ not low-order. -/
 theorem rpkBH_senderRatchetKey_len_notLow {interpretation : ExternInterpretation}
     (hEq : DY.Libsignal.Refinement.ExternCryptoLawsHold interpretation)
     {r : ProtocolSetup} {pf : PreKeyFields} {d pt : HwBytes}
-    {sm : StateAndMessage}
-    (hD : AcceptD.AcceptTieD interpretation r pf d pt sm) :
+    {sm : StateAndMessage} (hD : AcceptD.AcceptTieD interpretation r pf d pt sm) :
     pf.inner.senderRatchetKey.bytes.toList.length = 32 ∧
     DY.X25519.isLowOrderKey (pf.inner.senderRatchetKey.bytes.toList.map BitVec.toNat) = false := by
-  obtain ⟨st0, _, _, _, ck, _, _, r1, _, _, _, _, _, _, -, -, _, _, hDh, -⟩ :=
-    AcceptD.rpkI_acceptTieD_ratchet_inv hD
-  obtain ⟨sc, newRk, _, _, _, hrc1, -, -⟩ :=
-    Proofs.libsignal.RngG.R3.dhRatchetStep_ok_inv hDh
+  obtain ⟨st0, _, _, _, ck, _, _, r1, _, _, _, _, _, _, -, -, _, _, hDh, -⟩ := AcceptD.rpkI_acceptTieD_ratchet_inv hD
+  obtain ⟨sc, newRk, _, _, _, hrc1, -, -⟩ := Proofs.libsignal.RngG.R3.dhRatchetStep_ok_inv hDh
   exact RecRecvRkOkStart.notLowOrder_of_rootCreateChain_cryptoOf' interpretation hEq
     st0.rootKey pf.inner.senderRatchetKey sc.ratchetKey.privateKey (newRk, ck) hrc1
 

@@ -34,7 +34,7 @@ register_simp_attr bv_norm
 
 public section
 
-namespace Carbon.BV
+namespace AtomSep.BV
 
 /-! ## 1. Width-Cast Normalization (`setWidth` / `zeroExtend` / `truncate` / `signExtend`) -/
 
@@ -556,7 +556,7 @@ theorem nat_div_mod_eq_mod_div (x a b : Nat) :
         exact Nat.lt_of_lt_of_eq (Nat.mod_lt x (Nat.mul_pos haPos hbPos)) (Nat.mul_comm a b)
       rw [hdiv, Nat.mul_add_mod, Nat.mod_eq_of_lt hlt]
 
-end Carbon.BV
+end AtomSep.BV
 
 end
 
@@ -564,7 +564,7 @@ end
 
 public meta section
 
-namespace Carbon.BV
+namespace AtomSep.BV
 
 open Lean Meta Simp
 
@@ -870,6 +870,6 @@ simproc_decl bvUmulhToNatSimproc (BitVec.toNat _) := fun e => do
   let prf ← mkExpectedTypeHint prf (← mkEq e resExpr)
   return .done { expr := resExpr, proof? := some prf }
 
-end Carbon.BV
+end AtomSep.BV
 
 end

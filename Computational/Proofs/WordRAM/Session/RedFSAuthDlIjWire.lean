@@ -772,6 +772,40 @@ end SubstWire
 
 section FsQCOps
 
+private theorem fsQC_prim_le {ℓ w n q : ℕ} {Pt : Type} [BitCodec Pt]
+    [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (hWin : RAMWordWindow w) (hLawfulPt : LawfulBitCodec Pt)
+    (C : Crypto) (K : MlKem) (Dh : DHFun (BitVec 256) Pt)
+    (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt)
+    (g : (sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt)).Tag)
+    (so : SessionPrim.SessOp)
+    (hTag : Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpOfBaseTag
+      (C := C) (K := K) (Dh := Dh) (encPt := encPt) (encT := encT) (decT := decT) (lam := lam)
+      (I := fsaeadHeaderIface ℓ Pt) g = some so)
+    (x : ((sessBaseIface ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam (fsaeadHeaderIface ℓ Pt)).dom g).denote)
+    (L B : ℕ)
+    (hLen : (BitCodec.encode ((sessBaseWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
+      (fsaeadHeaderIface ℓ Pt) (fsaeadHeaderWireBij ℓ Pt)).toQ g x)).length ≤ L)
+    (hB : 97 * L + (3002 * Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap ℓ so + w + 8000) ≤ B) :
+    (sessDynKit (A := fsCertAns (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam w n q)
+      hWin.1 hWin.2 RAMMacros.none
+      (fsCertAns_gsuppFiniteAll (ℓ := ℓ) (n := n) (q := q) (pos_of_ramWordWindow hWin) hLawfulPt
+        C K Dh encPt encT decT lam)
+      (fsQC (ℓ := ℓ) (Pt := Pt) C K Dh encPt encT decT lam w (pos_of_ramWordWindow hWin) n q)).W.q g x ≤ B :=
+  (fsQC_prim_XQ_le_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+    (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (pos_of_ramWordWindow hWin) n q
+    g so hTag x).trans ((Nat.add_le_add_right (Nat.mul_le_mul_left 97 hLen) _).trans hB)
+
+private theorem primSumInl_len_le {ℓ : ℕ} {Pt : Type} [BitCodec Pt]
+    (so : SessionPrim.SessOp) (x : SessionPrim.SessOp.Dom ℓ Pt so) {L : ℕ}
+    (h : (BitCodec.encode so).length + (BitCodec.encode (α := SessionPrim.SessOp.Dom ℓ Pt so) x).length + 1 ≤ L) :
+    (BitCodec.encode (Sum.inl ⟨so, x⟩ : (sessPrimSpec ℓ Pt + FsG Pt ℓ).Domain)).length ≤ L := by
+  rw [encode_sum_inl, List.length_cons]
+  have hql : (BitCodec.encode (⟨so, x⟩ : SessionPrim.SessPrimQuery ℓ Pt)).length =
+      (BitCodec.encode so).length + (BitCodec.encode (α := SessionPrim.SessOp.Dom ℓ Pt so) x).length :=
+    List.length_append
+  omega
+
 /-- Explicit per-tag `PrimQueryBnd` on `(sessDynKit … fsQC).W` under `SessOpAnsCap.fsSessQueryCode_opCap`:
 fixed-size primitive/sampler tags pay `sessOpAnsCap = 1024` (`0 * ℓ`, `0 * n`), while
 variable-length symmetric tags pay `sessOpAnsCap = 18 * ℓ + 2 ^ 14`. -/
@@ -807,327 +841,108 @@ variable-length symmetric tags pay `sessOpAnsCap = 18 * ℓ + 2 ^ 14`. -/
   qSamplePt := 149 * 1024 + w + 2000
   ok_pure _ _ := le_rfl
   ok_ptEnc x := by
-    have h := fsQC_prim_XQ_le_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (pos_of_ramWordWindow hWin) n q
-      (.inl ⟨.inl (.inl (.inl (.inr (.inl .ptEncPk)))), rfl⟩) .ptEnc rfl x
-    have hlen : (BitCodec.encode ((sessBaseWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-        (fsaeadHeaderIface ℓ Pt) (fsaeadHeaderWireBij ℓ Pt)).toQ
-        (.inl ⟨.inl (.inl (.inl (.inr (.inl .ptEncPk)))), rfl⟩) x)).length ≤ 809 := by
-      change (BitCodec.encode (Sum.inl ⟨SessionPrim.SessOp.ptEnc, x⟩ :
-        (sessPrimSpec ℓ Pt + FsG Pt ℓ).Domain)).length ≤ 809
-      rw [encode_sum_inl, List.length_cons]
-      have hql : (BitCodec.encode (⟨SessionPrim.SessOp.ptEnc, (x : Pt)⟩ :
-          SessionPrim.SessPrimQuery ℓ Pt)).length =
-          (BitCodec.encode SessionPrim.SessOp.ptEnc).length +
-          (BitCodec.encode (α := Pt) x).length :=
-        List.length_append
-      have ht := sessOpTag_len_ptEnc
-      have hx := hPt x
-      omega
-    exact h.trans (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
+    exact fsQC_prim_le hWin hLawfulPt C K Dh encPt encT decT lam
+      (.inl ⟨.inl (.inl (.inl (.inr (.inl .ptEncPk)))), rfl⟩) .ptEnc rfl x 809 _
+      (primSumInl_len_le .ptEnc x (by have := sessOpTag_len_ptEnc; have := hPt x; omega))
+      (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
   ok_hmac1 ck bs hbs := by
-    have h := fsQC_prim_XQ_le_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (pos_of_ramWordWindow hWin) n q
-      (.inl ⟨.inl (.inl (.inl (.inr (.inr (.hmacSha256Op 1))))), rfl⟩) (.sym (.hmacSha256Op 1)) rfl (ck, bs)
-    have hlen : (BitCodec.encode ((sessBaseWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-        (fsaeadHeaderIface ℓ Pt) (fsaeadHeaderWireBij ℓ Pt)).toQ
-        (.inl ⟨.inl (.inl (.inl (.inr (.inr (.hmacSha256Op 1))))), rfl⟩) (ck, bs))).length ≤ 310 := by
-      change (BitCodec.encode (Sum.inl ⟨SessionPrim.SessOp.sym (.hmacSha256Op 1), (ck, bs)⟩ :
-        (sessPrimSpec ℓ Pt + FsG Pt ℓ).Domain)).length ≤ 310
-      rw [encode_sum_inl, List.length_cons]
-      have hql : (BitCodec.encode (⟨SessionPrim.SessOp.sym (.hmacSha256Op 1), (ck, bs)⟩ :
-          SessionPrim.SessPrimQuery ℓ Pt)).length =
-          (BitCodec.encode (SessionPrim.SessOp.sym (.hmacSha256Op 1))).length +
-          ((BitCodec.encode ck).length + (BitCodec.encode bs).length) := by
-        show (BitCodec.encode (SessionPrim.SessOp.sym (.hmacSha256Op 1)) ++
-          BitCodec.encode (ck, bs)).length = _
-        rw [List.length_append, encode_prod_length]
-      have ht := sessOpTag_len_sym_hmac1
-      have hck := encode_bitVec_length ck
-      have hbs' := bv8List_encode_length bs
-      omega
-    exact h.trans (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
-  ok_derive x := by
-    rcases x with ⟨seed, idx, salt⟩
-    have h := fsQC_prim_XQ_le_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (pos_of_ramWordWindow hWin) n q
-      (.inl ⟨.inl (.inl (.inl (.inr (.inr .deriveMsgKeys)))), rfl⟩) (.sym .deriveMsgKeys) rfl
-      (seed, idx, salt)
-    have hlen : (BitCodec.encode ((sessBaseWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-        (fsaeadHeaderIface ℓ Pt) (fsaeadHeaderWireBij ℓ Pt)).toQ
-        (.inl ⟨.inl (.inl (.inl (.inr (.inr .deriveMsgKeys)))), rfl⟩) (seed, idx, salt))).length ≤ 590 := by
-      change (BitCodec.encode (Sum.inl ⟨SessionPrim.SessOp.sym .deriveMsgKeys,
-        (seed, idx, salt)⟩ : (sessPrimSpec ℓ Pt + FsG Pt ℓ).Domain)).length ≤ 590
-      rw [encode_sum_inl, List.length_cons]
-      have hql : (BitCodec.encode (⟨SessionPrim.SessOp.sym .deriveMsgKeys,
-          (seed, idx, salt)⟩ : SessionPrim.SessPrimQuery ℓ Pt)).length =
-          (BitCodec.encode (SessionPrim.SessOp.sym .deriveMsgKeys)).length +
-          ((BitCodec.encode seed).length +
-            ((BitCodec.encode idx).length + (BitCodec.encode salt).length)) := by
-        show (BitCodec.encode (SessionPrim.SessOp.sym .deriveMsgKeys) ++
-          BitCodec.encode (seed, idx, salt)).length = _
-        simp only [List.length_append, encode_prod_length]
-      have ht := sessOpTag_len_sym_nonHmac .deriveMsgKeys (fun _ h => by cases h)
-      have hs := encode_opt_bv_length salt
-      have h1 := encode_bitVec_length seed
-      have h2 := encode_bitVec_length idx
-      omega
-    exact h.trans (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
-  ok_aesEnc x := by
-    rcases x with ⟨k, iv, m⟩
-    have h := fsQC_prim_XQ_le_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (pos_of_ramWordWindow hWin) n q
-      (.inl ⟨.inl (.inl (.inl (.inr (.inr .aes256CbcEnc)))), rfl⟩) (.sym .aes256CbcEnc) rfl (k, iv, m)
-    have hlen : (BitCodec.encode ((sessBaseWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-        (fsaeadHeaderIface ℓ Pt) (fsaeadHeaderWireBij ℓ Pt)).toQ
-        (.inl ⟨.inl (.inl (.inl (.inr (.inr .aes256CbcEnc)))), rfl⟩) (k, iv, m))).length ≤
-        8 * ℓ + 430 := by
-      change (BitCodec.encode (Sum.inl ⟨SessionPrim.SessOp.sym .aes256CbcEnc, (k, iv, m)⟩ :
-        (sessPrimSpec ℓ Pt + FsG Pt ℓ).Domain)).length ≤ 8 * ℓ + 430
-      rw [encode_sum_inl, List.length_cons]
-      have hql : (BitCodec.encode (⟨SessionPrim.SessOp.sym .aes256CbcEnc, (k, iv, m)⟩ :
-          SessionPrim.SessPrimQuery ℓ Pt)).length =
-          (BitCodec.encode (SessionPrim.SessOp.sym .aes256CbcEnc)).length +
-          ((BitCodec.encode k).length + ((BitCodec.encode iv).length +
-            (BitCodec.encode m).length)) := by
-        show (BitCodec.encode (SessionPrim.SessOp.sym .aes256CbcEnc) ++
-          BitCodec.encode (k, iv, m)).length = _
-        simp only [List.length_append, encode_prod_length]
-      have ht := sessOpTag_len_sym_nonHmac .aes256CbcEnc (fun _ h => by cases h)
-      have h1 := encode_bitVec_length k
-      have h2 := encode_bitVec_length iv
-      have h3 := encode_plain_length ℓ m
-      omega
-    exact h.trans (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
-  ok_sigEnc hdr ct pq addr idA idB mk := by
-    rcases hdr with ⟨ver, rk, cnt, prev⟩
-    have h := fsQC_prim_XQ_le_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (pos_of_ramWordWindow hWin) n q
+    exact fsQC_prim_le hWin hLawfulPt C K Dh encPt encT decT lam
+      (.inl ⟨.inl (.inl (.inl (.inr (.inr (.hmacSha256Op 1))))), rfl⟩) (.sym (.hmacSha256Op 1)) rfl (ck, bs) 310 _
+      (primSumInl_len_le (.sym (.hmacSha256Op 1)) (ck, bs) (by
+        have := sessOpTag_len_sym_hmac1; have := encode_bitVec_length ck; have := bv8List_encode_length bs
+        dsimp only [SessionPrim.SessOp.Dom]; simp only [encode_prod_length]; omega))
+      (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
+  ok_derive := fun ⟨seed, idx, salt⟩ => by
+    exact fsQC_prim_le hWin hLawfulPt C K Dh encPt encT decT lam
+      (.inl ⟨.inl (.inl (.inl (.inr (.inr .deriveMsgKeys)))), rfl⟩) (.sym .deriveMsgKeys) rfl (seed, idx, salt) 590 _
+      (primSumInl_len_le (.sym .deriveMsgKeys) (seed, idx, salt) (by
+        have := sessOpTag_len_sym_nonHmac .deriveMsgKeys (fun _ h => by cases h)
+        have := encode_bitVec_length seed; have := encode_bitVec_length idx; have := encode_opt_bv_length salt
+        dsimp only [SessionPrim.SessOp.Dom]; simp only [encode_prod_length]; omega))
+      (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
+  ok_aesEnc := fun ⟨k, iv, m⟩ => by
+    exact fsQC_prim_le hWin hLawfulPt C K Dh encPt encT decT lam
+      (.inl ⟨.inl (.inl (.inl (.inr (.inr .aes256CbcEnc)))), rfl⟩) (.sym .aes256CbcEnc) rfl (k, iv, m) (8 * ℓ + 430) _
+      (primSumInl_len_le (.sym .aes256CbcEnc) (k, iv, m) (by
+        have := sessOpTag_len_sym_nonHmac .aes256CbcEnc (fun _ h => by cases h)
+        have := encode_bitVec_length k; have := encode_bitVec_length iv; have := encode_plain_length ℓ m
+        dsimp only [SessionPrim.SessOp.Dom]; simp only [encode_prod_length]; omega))
+      (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
+  ok_sigEnc := fun ⟨ver, rk, cnt, prev⟩ ct pq addr idA idB mk => by
+    have hoaddr : OuterDFPrngOps.optBytesLen addr = optBytesLen addr := by cases addr <;> rfl
+    exact fsQC_prim_le hWin hLawfulPt C K Dh encPt encT decT lam
       (.inl ⟨.inl (.inl (.inl (.inr (.inr .signalMsgEncode)))), rfl⟩) (.sym .signalMsgEncode) rfl
-      ((ver, rk, cnt, prev), ct, pq, addr, idA, idB, mk)
-    have hlen : (BitCodec.encode ((sessBaseWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-        (fsaeadHeaderIface ℓ Pt) (fsaeadHeaderWireBij ℓ Pt)).toQ
-        (.inl ⟨.inl (.inl (.inl (.inr (.inr .signalMsgEncode)))), rfl⟩)
-        ((ver, rk, cnt, prev), ct, pq, addr, idA, idB, mk))).length ≤
-        9 * (ct.length + pq.length + optBytesLen addr) + 1200 := by
-      change (BitCodec.encode (Sum.inl ⟨SessionPrim.SessOp.sym .signalMsgEncode,
-        ((ver, rk, cnt, prev), ct, pq, addr, idA, idB, mk)⟩ :
-        (sessPrimSpec ℓ Pt + FsG Pt ℓ).Domain)).length ≤ _
-      rw [encode_sum_inl, List.length_cons]
-      have hql : (BitCodec.encode (⟨SessionPrim.SessOp.sym .signalMsgEncode,
-          ((ver, rk, cnt, prev), ct, pq, addr, idA, idB, mk)⟩ :
-          SessionPrim.SessPrimQuery ℓ Pt)).length =
-          (BitCodec.encode (SessionPrim.SessOp.sym .signalMsgEncode)).length +
-          (((BitCodec.encode ver).length + ((BitCodec.encode rk).length +
-            ((BitCodec.encode cnt).length + (BitCodec.encode prev).length))) +
-          ((BitCodec.encode ct).length + ((BitCodec.encode pq).length +
-            ((BitCodec.encode addr).length + ((BitCodec.encode idA).length +
-              ((BitCodec.encode idB).length + (BitCodec.encode mk).length)))))) := by
-        show (BitCodec.encode (SessionPrim.SessOp.sym .signalMsgEncode) ++
-          BitCodec.encode ((ver, rk, cnt, prev), ct, pq, addr, idA, idB, mk)).length = _
-        simp only [List.length_append, encode_prod_length]
-      have ht := sessOpTag_len_sym_nonHmac .signalMsgEncode (fun _ h => by cases h)
-      have hct := bv8List_encode_length ct
-      have hpq := bv8List_encode_length pq
-      have ha := encode_opt_bytes_le addr
-      have hv := encode_bitVec_length ver
-      have hrk := encode_publicKey_length rk
-      have hc := encode_bitVec_length cnt
-      have hp := encode_bitVec_length prev
-      have hiA := encode_idKey_length idA
-      have hiB := encode_idKey_length idB
-      have hmk := encode_bitVec_length mk
-      have hOptEq : Computational.Proofs.WordRAM.Session.OuterDFPrngOps.optBytesLen addr =
-          optBytesLen addr := by cases addr <;> rfl
-      omega
-    have hOptEq : Computational.Proofs.WordRAM.Session.OuterDFPrngOps.optBytesLen addr =
-        optBytesLen addr := by cases addr <;> rfl
-    exact h.trans (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
+      ((ver, rk, cnt, prev), ct, pq, addr, idA, idB, mk) (9 * (ct.length + pq.length + optBytesLen addr) + 1200) _
+      (primSumInl_len_le (.sym .signalMsgEncode) ((ver, rk, cnt, prev), ct, pq, addr, idA, idB, mk) (by
+        have := sessOpTag_len_sym_nonHmac .signalMsgEncode (fun _ h => by cases h)
+        have := bv8List_encode_length ct; have := bv8List_encode_length pq; have := encode_opt_bytes_le addr
+        have := encode_bitVec_length ver; have := encode_publicKey_length rk; have := encode_bitVec_length cnt
+        have := encode_bitVec_length prev; have := encode_idKey_length idA; have := encode_idKey_length idB
+        have := encode_bitVec_length mk
+        dsimp only [SessionPrim.SessOp.Dom]; simp only [encode_prod_length]; omega))
+      (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
   ok_mac wire addr idA idB mk := by
-    have h := fsQC_prim_XQ_le_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (pos_of_ramWordWindow hWin) n q
+    have hoaddr : OuterDFPrngOps.optBytesLen addr = optBytesLen addr := by cases addr <;> rfl
+    exact fsQC_prim_le hWin hLawfulPt C K Dh encPt encT decT lam
       (.inl ⟨.inl (.inl (.inl (.inr (.inr .signalMsgVerifyMac)))), rfl⟩) (.sym .signalMsgVerifyMac) rfl
-      (wire, addr, idA, idB, mk)
-    have hlen : (BitCodec.encode ((sessBaseWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-        (fsaeadHeaderIface ℓ Pt) (fsaeadHeaderWireBij ℓ Pt)).toQ
-        (.inl ⟨.inl (.inl (.inl (.inr (.inr .signalMsgVerifyMac)))), rfl⟩)
-        (wire, addr, idA, idB, mk))).length ≤ 9 * (wire.length + optBytesLen addr) + 820 := by
-      change (BitCodec.encode (Sum.inl ⟨SessionPrim.SessOp.sym .signalMsgVerifyMac,
-        (wire, addr, idA, idB, mk)⟩ : (sessPrimSpec ℓ Pt + FsG Pt ℓ).Domain)).length ≤ _
-      rw [encode_sum_inl, List.length_cons]
-      have hql : (BitCodec.encode (⟨SessionPrim.SessOp.sym .signalMsgVerifyMac,
-          (wire, addr, idA, idB, mk)⟩ : SessionPrim.SessPrimQuery ℓ Pt)).length =
-          (BitCodec.encode (SessionPrim.SessOp.sym .signalMsgVerifyMac)).length +
-          ((BitCodec.encode wire).length + ((BitCodec.encode addr).length +
-            ((BitCodec.encode idA).length + ((BitCodec.encode idB).length +
-              (BitCodec.encode mk).length)))) := by
-        show (BitCodec.encode (SessionPrim.SessOp.sym .signalMsgVerifyMac) ++
-          BitCodec.encode (wire, addr, idA, idB, mk)).length = _
-        simp only [List.length_append, encode_prod_length]
-      have ht := sessOpTag_len_sym_nonHmac .signalMsgVerifyMac (fun _ h => by cases h)
-      have hw := bv8List_encode_length wire
-      have ha := encode_opt_bytes_le addr
-      have hiA := encode_idKey_length idA
-      have hiB := encode_idKey_length idB
-      have hmk := encode_bitVec_length mk
-      have hOptEq : Computational.Proofs.WordRAM.Session.OuterDFPrngOps.optBytesLen addr =
-          optBytesLen addr := by cases addr <;> rfl
-      omega
-    have hOptEq : Computational.Proofs.WordRAM.Session.OuterDFPrngOps.optBytesLen addr =
-        optBytesLen addr := by cases addr <;> rfl
-    exact h.trans (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
+      (wire, addr, idA, idB, mk) (9 * (wire.length + optBytesLen addr) + 820) _
+      (primSumInl_len_le (.sym .signalMsgVerifyMac) (wire, addr, idA, idB, mk) (by
+        have := sessOpTag_len_sym_nonHmac .signalMsgVerifyMac (fun _ h => by cases h)
+        have := bv8List_encode_length wire; have := encode_opt_bytes_le addr
+        have := encode_idKey_length idA; have := encode_idKey_length idB; have := encode_bitVec_length mk
+        dsimp only [SessionPrim.SessOp.Dom]; simp only [encode_prod_length]; omega))
+      (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
   ok_aesDec k iv ct := by
-    have h := fsQC_prim_XQ_le_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (pos_of_ramWordWindow hWin) n q
-      (.inl ⟨.inl (.inl (.inl (.inr (.inr .aes256CbcDec)))), rfl⟩) (.sym .aes256CbcDec) rfl (k, iv, ct)
-    have hlen : (BitCodec.encode ((sessBaseWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-        (fsaeadHeaderIface ℓ Pt) (fsaeadHeaderWireBij ℓ Pt)).toQ
-        (.inl ⟨.inl (.inl (.inl (.inr (.inr .aes256CbcDec)))), rfl⟩) (k, iv, ct))).length ≤
-        9 * ct.length + 430 := by
-      change (BitCodec.encode (Sum.inl ⟨SessionPrim.SessOp.sym .aes256CbcDec, (k, iv, ct)⟩ :
-        (sessPrimSpec ℓ Pt + FsG Pt ℓ).Domain)).length ≤ _
-      rw [encode_sum_inl, List.length_cons]
-      have hql : (BitCodec.encode (⟨SessionPrim.SessOp.sym .aes256CbcDec, (k, iv, ct)⟩ :
-          SessionPrim.SessPrimQuery ℓ Pt)).length =
-          (BitCodec.encode (SessionPrim.SessOp.sym .aes256CbcDec)).length +
-          ((BitCodec.encode k).length + ((BitCodec.encode iv).length +
-            (BitCodec.encode ct).length)) := by
-        show (BitCodec.encode (SessionPrim.SessOp.sym .aes256CbcDec) ++
-          BitCodec.encode (k, iv, ct)).length = _
-        simp only [List.length_append, encode_prod_length]
-      have ht := sessOpTag_len_sym_nonHmac .aes256CbcDec (fun _ h => by cases h)
-      have h1 := encode_bitVec_length k
-      have h2 := encode_bitVec_length iv
-      have h3 := bv8List_encode_length ct
-      omega
-    exact h.trans (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
+    exact fsQC_prim_le hWin hLawfulPt C K Dh encPt encT decT lam
+      (.inl ⟨.inl (.inl (.inl (.inr (.inr .aes256CbcDec)))), rfl⟩) (.sym .aes256CbcDec) rfl
+      (k, iv, ct) (9 * ct.length + 430) _
+      (primSumInl_len_le (.sym .aes256CbcDec) (k, iv, ct) (by
+        have := sessOpTag_len_sym_nonHmac .aes256CbcDec (fun _ h => by cases h)
+        have := encode_bitVec_length k; have := encode_bitVec_length iv; have := bv8List_encode_length ct
+        dsimp only [SessionPrim.SessOp.Dom]; simp only [encode_prod_length]; omega))
+      (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
   ok_ptBase x := by
-    have h := fsQC_prim_XQ_le_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (pos_of_ramWordWindow hWin) n q
-      (.inl ⟨.inl (.inl (.inr .ptBase)), rfl⟩) (.grp .ptBase) rfl x
-    have hlen : (BitCodec.encode ((sessBaseWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-        (fsaeadHeaderIface ℓ Pt) (fsaeadHeaderWireBij ℓ Pt)).toQ
-        (.inl ⟨.inl (.inl (.inr .ptBase)), rfl⟩) x)).length ≤ 41 := by
-      change (BitCodec.encode (Sum.inl ⟨SessionPrim.SessOp.grp .ptBase, x⟩ :
-        (sessPrimSpec ℓ Pt + FsG Pt ℓ).Domain)).length ≤ 41
-      rw [encode_sum_inl, List.length_cons]
-      have hql : (BitCodec.encode (⟨SessionPrim.SessOp.grp .ptBase, (x : Unit)⟩ :
-          SessionPrim.SessPrimQuery ℓ Pt)).length =
-          (BitCodec.encode (SessionPrim.SessOp.grp .ptBase)).length +
-          (BitCodec.encode (α := Unit) x).length := List.length_append
-      have ht := sessOpTag_len_grp .ptBase
-      have hx := encode_unit_length x
-      omega
-    exact h.trans (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
+    exact fsQC_prim_le hWin hLawfulPt C K Dh encPt encT decT lam
+      (.inl ⟨.inl (.inl (.inr .ptBase)), rfl⟩) (.grp .ptBase) rfl x 41 _
+      (primSumInl_len_le (.grp .ptBase) x (by have := sessOpTag_len_grp .ptBase; have := encode_unit_length x; omega))
+      (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
   ok_ptLam x := by
-    have h := fsQC_prim_XQ_le_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (pos_of_ramWordWindow hWin) n q
-      (.inl ⟨.inl (.inl (.inr .ptLam)), rfl⟩) (.grp .ptLam) rfl x
-    have hlen : (BitCodec.encode ((sessBaseWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-        (fsaeadHeaderIface ℓ Pt) (fsaeadHeaderWireBij ℓ Pt)).toQ
-        (.inl ⟨.inl (.inl (.inr .ptLam)), rfl⟩) x)).length ≤ 41 := by
-      change (BitCodec.encode (Sum.inl ⟨SessionPrim.SessOp.grp .ptLam, x⟩ :
-        (sessPrimSpec ℓ Pt + FsG Pt ℓ).Domain)).length ≤ 41
-      rw [encode_sum_inl, List.length_cons]
-      have hql : (BitCodec.encode (⟨SessionPrim.SessOp.grp .ptLam, (x : Unit)⟩ :
-          SessionPrim.SessPrimQuery ℓ Pt)).length =
-          (BitCodec.encode (SessionPrim.SessOp.grp .ptLam)).length +
-          (BitCodec.encode (α := Unit) x).length := List.length_append
-      have ht := sessOpTag_len_grp .ptLam
-      have hx := encode_unit_length x
-      omega
-    exact h.trans (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
-  ok_ptDh x := by
-    rcases x with ⟨sk, p⟩
-    have h := fsQC_prim_XQ_le_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (pos_of_ramWordWindow hWin) n q
-      (.inl ⟨.inl (.inl (.inr .ptDh)), rfl⟩) (.grp .ptDh) rfl (sk, p)
-    have hlen : (BitCodec.encode ((sessBaseWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-        (fsaeadHeaderIface ℓ Pt) (fsaeadHeaderWireBij ℓ Pt)).toQ
-        (.inl ⟨.inl (.inl (.inr .ptDh)), rfl⟩) (sk, p))).length ≤ 1065 := by
-      change (BitCodec.encode (Sum.inl ⟨SessionPrim.SessOp.grp .ptDh, (sk, p)⟩ :
-        (sessPrimSpec ℓ Pt + FsG Pt ℓ).Domain)).length ≤ _
-      rw [encode_sum_inl, List.length_cons]
-      have hql : (BitCodec.encode (⟨SessionPrim.SessOp.grp .ptDh, (sk, p)⟩ :
-          SessionPrim.SessPrimQuery ℓ Pt)).length =
-          (BitCodec.encode (SessionPrim.SessOp.grp .ptDh)).length +
-          ((BitCodec.encode sk).length + (BitCodec.encode p).length) := by
-        show (BitCodec.encode (SessionPrim.SessOp.grp .ptDh) ++
-          BitCodec.encode (sk, p)).length = _
-        simp only [List.length_append, encode_prod_length]
-      have ht := sessOpTag_len_grp .ptDh
-      have hp := hPt p
-      have hsk := encode_bitVec_length sk
-      omega
-    exact h.trans (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
-  ok_extractPrf x := by
-    rcases x with ⟨sk, p⟩
-    have h := fsQC_prim_XQ_le_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (pos_of_ramWordWindow hWin) n q
-      (.inl ⟨.inl (.inl (.inr .extractPrfTag)), rfl⟩) (.grp .extractPrfTag) rfl (sk, p)
-    have hlen : (BitCodec.encode ((sessBaseWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-        (fsaeadHeaderIface ℓ Pt) (fsaeadHeaderWireBij ℓ Pt)).toQ
-        (.inl ⟨.inl (.inl (.inr .extractPrfTag)), rfl⟩) (sk, p))).length ≤ 1065 := by
-      change (BitCodec.encode (Sum.inl ⟨SessionPrim.SessOp.grp .extractPrfTag, (sk, p)⟩ :
-        (sessPrimSpec ℓ Pt + FsG Pt ℓ).Domain)).length ≤ _
-      rw [encode_sum_inl, List.length_cons]
-      have hql : (BitCodec.encode (⟨SessionPrim.SessOp.grp .extractPrfTag, (sk, p)⟩ :
-          SessionPrim.SessPrimQuery ℓ Pt)).length =
-          (BitCodec.encode (SessionPrim.SessOp.grp .extractPrfTag)).length +
-          ((BitCodec.encode sk).length + (BitCodec.encode p).length) := by
-        show (BitCodec.encode (SessionPrim.SessOp.grp .extractPrfTag) ++
-          BitCodec.encode (sk, p)).length = _
-        simp only [List.length_append, encode_prod_length]
-      have ht := sessOpTag_len_grp .extractPrfTag
-      have hp := hPt p
-      have hsk := encode_bitVec_length sk
-      omega
-    exact h.trans (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
+    exact fsQC_prim_le hWin hLawfulPt C K Dh encPt encT decT lam
+      (.inl ⟨.inl (.inl (.inr .ptLam)), rfl⟩) (.grp .ptLam) rfl x 41 _
+      (primSumInl_len_le (.grp .ptLam) x (by have := sessOpTag_len_grp .ptLam; have := encode_unit_length x; omega))
+      (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
+  ok_ptDh := fun ⟨sk, p⟩ => by
+    exact fsQC_prim_le hWin hLawfulPt C K Dh encPt encT decT lam
+      (.inl ⟨.inl (.inl (.inr .ptDh)), rfl⟩) (.grp .ptDh) rfl (sk, p) 1065 _
+      (primSumInl_len_le (.grp .ptDh) (sk, p) (by
+        have := sessOpTag_len_grp .ptDh; have := hPt p; have := encode_bitVec_length sk
+        dsimp only [SessionPrim.SessOp.Dom]; simp only [encode_prod_length]; omega))
+      (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
+  ok_extractPrf := fun ⟨sk, p⟩ => by
+    exact fsQC_prim_le hWin hLawfulPt C K Dh encPt encT decT lam
+      (.inl ⟨.inl (.inl (.inr .extractPrfTag)), rfl⟩) (.grp .extractPrfTag) rfl (sk, p) 1065 _
+      (primSumInl_len_le (.grp .extractPrfTag) (sk, p) (by
+        have := sessOpTag_len_grp .extractPrfTag; have := hPt p; have := encode_bitVec_length sk
+        dsimp only [SessionPrim.SessOp.Dom]; simp only [encode_prod_length]; omega))
+      (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
   ok_rootExpand x := by
-    have h := fsQC_prim_XQ_le_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
+    exact fsQC_prim_le hWin hLawfulPt C K Dh encPt encT decT lam
+      (.inl ⟨.inl (.inl (.inr .rootExpandPrg)), rfl⟩) (.grp .rootExpandPrg) rfl x 297 _
+      (primSumInl_len_le (.grp .rootExpandPrg) x (by have := sessOpTag_len_grp .rootExpandPrg; have := encode_bitVec_length x; omega))
+      (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
+  ok_ptEq := fun ⟨a, b⟩ => by
+    exact fsQC_prim_le hWin hLawfulPt C K Dh encPt encT decT lam
+      (.inl ⟨.inl (.inl (.inr .ptEq)), rfl⟩) (.grp .ptEq) rfl (a, b) 1580 _
+      (primSumInl_len_le (.grp .ptEq) (a, b) (by
+        have := sessOpTag_len_grp .ptEq; have := hPt a; have := hPt b
+        dsimp only [SessionPrim.SessOp.Dom]; simp only [encode_prod_length]; omega))
+      (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
+  ok_samplePt := fun () =>
+    fsQC_samplePt_XQ_le_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
       (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (pos_of_ramWordWindow hWin) n q
-      (.inl ⟨.inl (.inl (.inr .rootExpandPrg)), rfl⟩) (.grp .rootExpandPrg) rfl x
-    have hlen : (BitCodec.encode ((sessBaseWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-        (fsaeadHeaderIface ℓ Pt) (fsaeadHeaderWireBij ℓ Pt)).toQ
-        (.inl ⟨.inl (.inl (.inr .rootExpandPrg)), rfl⟩) x)).length ≤ 297 := by
-      change (BitCodec.encode (Sum.inl ⟨SessionPrim.SessOp.grp .rootExpandPrg, x⟩ :
-        (sessPrimSpec ℓ Pt + FsG Pt ℓ).Domain)).length ≤ _
-      rw [encode_sum_inl, List.length_cons]
-      have hql : (BitCodec.encode (⟨SessionPrim.SessOp.grp .rootExpandPrg, (x : BitVec 256)⟩ :
-          SessionPrim.SessPrimQuery ℓ Pt)).length =
-          (BitCodec.encode (SessionPrim.SessOp.grp .rootExpandPrg)).length +
-          (BitCodec.encode (α := BitVec 256) x).length := List.length_append
-      have ht := sessOpTag_len_grp .rootExpandPrg
-      have hx := encode_bitVec_length x
-      omega
-    exact h.trans (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
-  ok_ptEq x := by
-    rcases x with ⟨a, b⟩
-    have h := fsQC_prim_XQ_le_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (pos_of_ramWordWindow hWin) n q
-      (.inl ⟨.inl (.inl (.inr .ptEq)), rfl⟩) (.grp .ptEq) rfl (a, b)
-    have hlen : (BitCodec.encode ((sessBaseWireBij ℓ Pt (FsG Pt ℓ) C K Dh encPt encT decT lam
-        (fsaeadHeaderIface ℓ Pt) (fsaeadHeaderWireBij ℓ Pt)).toQ
-        (.inl ⟨.inl (.inl (.inr .ptEq)), rfl⟩) (a, b))).length ≤ 1580 := by
-      change (BitCodec.encode (Sum.inl ⟨SessionPrim.SessOp.grp .ptEq, (a, b)⟩ :
-        (sessPrimSpec ℓ Pt + FsG Pt ℓ).Domain)).length ≤ _
-      rw [encode_sum_inl, List.length_cons]
-      have hql : (BitCodec.encode (⟨SessionPrim.SessOp.grp .ptEq, (a, b)⟩ :
-          SessionPrim.SessPrimQuery ℓ Pt)).length =
-          (BitCodec.encode (SessionPrim.SessOp.grp .ptEq)).length +
-          ((BitCodec.encode a).length + (BitCodec.encode b).length) := by
-        show (BitCodec.encode (SessionPrim.SessOp.grp .ptEq) ++
-          BitCodec.encode (a, b)).length = _
-        simp only [List.length_append, encode_prod_length]
-      have ht := sessOpTag_len_grp .ptEq
-      have ha := hPt a
-      have hb := hPt b
-      omega
-    exact h.trans (by dsimp only [Computational.Proofs.WordRAM.Session.SessOpAnsCap.sessOpAnsCap]; omega)
-  ok_samplePt x := by
-    cases x
-    exact fsQC_samplePt_XQ_le_opCap (ℓ := ℓ) (Pt := Pt) (C := C) (K := K) (Dh := Dh)
-      (encPt := encPt) (encT := encT) (decT := decT) (lam := lam) (pos_of_ramWordWindow hWin) n q
+
+private theorem dummyKey_vecU8_len : (vecU8 dummyKey.bytes).length = 32 := by
+  simp [vecU8, CryptoVerification.E2E.toU8, dummyKey.bytes.toList_length]
 
 /-- Concrete `SessOK` wrapper for `fsRecvExpr B0 B` under any `PrimQueryBnd` (combining
 `Fig8CkaFsRecvLift.fsRecvExpr_sessOK` so `c0.1` needs **no** `< 2 ^ 60` bound at `w = 192`!). -/
@@ -1161,231 +976,56 @@ theorem fsRecvExpr_of_primQueryBnd {ℓ w : ℕ} {Pt : Type} [BitCodec Pt] [Deci
         (qb.qMacSlope + max qb.qMacSlope qb.qAesDecSlope) * (wLen + 8) +
         25001 * (2 * qb.qHmac1 + 20000) +
         qb.qDerive + max 160000 qb.qPtEnc + qb.qMacBase + qb.qAesDecBase + 650000) := by
-  have hℓ : Fits w (8 * ℓ) := fitsBytesHead_plain hw hHead
-  have hWLenFit : Fits w (9 * (wLen + 8) + 1) := fitsBytesHead_bytes hw hHead (by omega)
-  have hIoApp : Fits w (opFitsK * w * (2 * ((wLen + 8 + 31) / 32 + 1) + 8)) :=
-    fitsBytesHead_io hHead (by omega)
-  have hIoParse : Fits w (opFitsK * w * (4 * ((wLen + 8 + 31) / 32 + 1) + 20)) :=
-    fitsBytesHead_io hHead (by omega)
-  have hIoBytesEq : Fits w (opFitsK * w * (1 + ((wLen + 8 + 31) / 32 + 1) +
-      ((wLen + 8 + 31) / 32 + 1) + 1 + 1)) :=
-    fitsBytesHead_io hHead (by omega)
-  have hdiv_add : ∀ a b c : ℕ, a / c + b / c ≤ (a + b) / c := by
-    intro a b c
-    rcases c with _ | c
-    · simp
-    · rw [Nat.le_div_iff_mul_le (Nat.succ_pos c), Nat.add_mul]
-      exact Nat.add_le_add (Nat.div_mul_le_self a (c + 1)) (Nat.div_mul_le_self b (c + 1))
-  have hBe : ∀ x y : List (BitVec 8),
-      Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesEq 32 32)) (x, y) ≤
-        1377 * (min x.length y.length / w) + 90000 :=
-    OuterDFPrngOps.bytesEq_work_le qb
   refine (fsRecvExpr_fits_sessOK (ptCap := 768) (wLen := wLen) hw B0 B hB0 hB01 hB
-    hℓ hWLenFit hIoApp hIoParse hIoBytesEq
+    (fitsBytesHead_plain hw hHead)
+    (fitsBytesHead_bytes hw hHead (by omega))
+    (fitsBytesHead_io hHead (by omega))
+    (fitsBytesHead_io hHead (by omega))
+    (fitsBytesHead_io hHead (by omega))
     (bLitC := 10000) (bLitM := 10000) (bHmac := qb.qHmac1) (bBvEq := 10000)
     (bLit8 := 28000) (bApp0 := 1377 * (2 * (wLen / 32)) + 16000)
-    (bParse := 1377 * (ℓ / 32) + 1377 * (2 * (wLen / 32)) + 70000)
+    (bParse := 1377 * (ℓ / 32) + 1377 * (2 * (wLen / 32)) + 66000)
     (bU32Lit := 5000) (bDerive := qb.qDerive) (bU64Le := 16000)
     (bAppTag := 1377 * (2 * (wLen / 32)) + 16000)
-    (bPkLit := 100000) (bPkOf := 65000) (bPtEnc := qb.qPtEnc)
+    (bPkLit := 95000) (bPkOf := 65000) (bPtEnc := qb.qPtEnc)
     (bU8Lit := 5000) (bU8Eq := 8000) (bPkEq := 12000) (bU32Eq := 8000) (bU32OfNat := 5000)
     (bJoint := 1377 * ((wLen + 8) / w) +
       (qb.qMacSlope + max qb.qMacSlope qb.qAesDecSlope) * (wLen + 8) +
-      qb.qMacBase + qb.qAesDecBase + 200000)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_).conseq
+      qb.qMacBase + qb.qAesDecBase + 180000)
+    (OuterDFPrngOps.qb_bytesLit1_le qb _) (OuterDFPrngOps.qb_bytesLit1_le qb _)
+    (fun ck s hs => qb.ok_hmac1 ck s hs.le)
+    (fun p => OuterDFPrngOps.qb_bv256Eq_le qb p)
+    (OuterDFPrngOps.qb_bytesLit8_le qb)
+    (fun ser hser => OuterDFPrngOps.qb_bytesAppend8_le qb ser (List.replicate 8 0#8) hser List.length_replicate)
+    (fun ser hser => OuterDFPrngOps.qb_signalMsgParse_le qb ser hser)
+    (OuterDFPrngOps.qb_u32Lit0_le qb)
+    (fun x => qb.ok_derive x)
+    (fun tag => OuterDFPrngOps.qb_u64LeBytes_le qb tag)
+    (fun ser tag hser => OuterDFPrngOps.qb_bytesAppend8_le qb ser (toLEBytes 8 tag) hser
+      (Computational.Proofs.ReductionDsl.Fig8Atomic.toLEBytes8_length tag))
+    (OuterDFPrngOps.qb_pbytesLit32_le qb _ dummyKey_vecU8_len)
+    (OuterDFPrngOps.qb_pkOfPbytes_le qb _ dummyKey_vecU8_len)
+    (fun p _ => qb.ok_ptEnc p)
+    (OuterDFPrngOps.qb_u8Lit_le qb currentVersion)
+    (fun p => OuterDFPrngOps.qb_u8Eq_le qb p)
+    (fun p => OuterDFPrngOps.qb_pkEq_le qb p)
+    (fun p => OuterDFPrngOps.qb_u32Eq_le qb p)
+    (fun n hn => by
+      have hn192 : n < 2 ^ 192 := lt_of_lt_of_le hn (Nat.pow_le_pow_right (by decide) hw192)
+      have hbt : ReductionDsl.bits n ≤ 192 := by
+        dsimp only [ReductionDsl.bits]; by_cases h0 : n = 0
+        · subst h0; simp
+        · have := Nat.log_lt_of_lt_pow h0 hn192; omega
+      have h := qb.ok_pure .u32OfNat n
+      have hc : (atomicPureOps ℓ Pt).cost .u32OfNat = 1 := rfl
+      have hs : compSz ℓ Pt w .u32OfNat n = ReductionDsl.bits n / 256 + 2 := rfl
+      have hdiv : ReductionDsl.bits n / 256 = 0 := by omega
+      rw [hc, hs, hdiv] at h; exact h.trans (by omega))
+    (fun ser tag ct pqP adP? pqPub adPub? idS idR macKey encKey iv hser hsum _ _ =>
+      OuterDFPrngOps.qb_aeadDec_joint_le qb ser tag ct pqP adP? pqPub adPub? idS idR macKey encKey iv hser hsum)).conseq
     (fun _ h => h) (fun _ _ _ h => h) ?_
-  · exact (qb.ok_pure (.bytesLit 1 [chainKeySeed]) ()).trans (by
-      change 1377 * 2 + 1377 * (1 + ((1 + 31) / 32 + 1)) ≤ 10000; norm_num)
-  · exact (qb.ok_pure (.bytesLit 1 [messageKeySeed]) ()).trans (by
-      change 1377 * 2 + 1377 * (1 + ((1 + 31) / 32 + 1)) ≤ 10000; norm_num)
-  · intro ck s hs; exact qb.ok_hmac1 ck s (le_of_eq hs)
-  · intro p; exact (qb.ok_pure .bv256Eq p).trans (by change 1377 * 2 + 1377 * 4 ≤ 10000; norm_num)
-  · exact (qb.ok_pure (.bytesLit 8 (List.replicate 8 0#8)) ()).trans (by
-      have : (List.replicate 8 (0#8 : BitVec 8)).length = 8 := List.length_replicate
-      dsimp only [atomicPureOps, AtomicPureOp.cost, compSz, ReductionDsl.Ops.ioW,
-        AtomicPureOp.cod, ReductionDsl.Ty.io, ReductionDsl.AtomicSort.io, AtomicPureOp.eval]
-      rw [this]; norm_num)
-  · intro ser hser
-    have h := qb.ok_pure .bytesAppend8 (ser, List.replicate 8 0#8)
-    have h1 : (List.replicate 8 (0#8 : BitVec 8)).length = 8 := List.length_replicate
-    have h2 : (ser ++ (List.replicate 8 (0#8 : BitVec 8)).take 8).length ≤ wLen + 8 := by
-      rw [List.length_append, List.length_take]; omega
-    have hc : (atomicPureOps ℓ Pt).cost .bytesAppend8 = 2 := rfl
-    have hs : compSz ℓ Pt w .bytesAppend8 (ser, List.replicate 8 0#8) =
-        (1 + ((ser.length + 31) / 32 + 1) + ((8 + 31) / 32 + 1)) +
-          (((ser ++ (List.replicate 8 0#8).take 8).length + 31) / 32 + 1) := by
-      change (1 + ((ser.length + 31) / 32 + 1) +
-        (((List.replicate 8 (0#8 : BitVec 8)).length + 31) / 32 + 1)) +
-          (((ser ++ (List.replicate 8 0#8).take 8).length + 31) / 32 + 1) = _
-      rw [h1]
-    rw [hc, hs] at h
-    exact le_trans h (by omega)
-  · intro ser hser
-    have h := qb.ok_pure .signalMsgParse (ser ++ List.replicate 8 0#8)
-    have hlen : (ser ++ List.replicate 8 0#8).length ≤ wLen + 8 := by
-      rw [List.length_append, List.length_replicate]; omega
-    have hio : (atomicPureOps ℓ Pt).ioW .signalMsgParse (ser ++ List.replicate 8 0#8) ≤
-        2 * ((ser ++ List.replicate 8 0#8).length / 32) + 28 := by
-      dsimp only [atomicPureOps, ReductionDsl.Ops.ioW, AtomicPureOp.dom, AtomicPureOp.cod]
-      cases hm : AtomicPureOp.eval ℓ Pt .signalMsgParse (ser ++ List.replicate 8 0#8) with
-      | none =>
-        change ((ser ++ List.replicate 8 0#8).length + 31) / 32 + 1 + 1 ≤ _; omega
-      | some parsed =>
-        rcases parsed with ⟨⟨v, rk, cnt, pn⟩, ct, pq, addr?⟩
-        have hsum := Fig8ProtoLen.signalMsgParse_eval_sum_le ℓ Pt _ hm
-        have haio : (Ty.opt (ReductionDsl.B 32) : Ty (atomicSig ℓ Pt)).io addr? ≤
-            (optBytesLen addr? + 31) / 32 + 2 := by
-          cases addr? with
-          | none => change 1 ≤ _; dsimp only [optBytesLen]; omega
-          | some a => change 1 + ((a.length + 31) / 32 + 1) ≤ _; dsimp only [optBytesLen]; omega
-        change ((ser ++ List.replicate 8 0#8).length + 31) / 32 + 1 +
-          (1 + (1 + (1 + 1 + (1 + 2 + (1 + 1 + 1))) +
-            (1 + ((ct.length + 31) / 32 + 1) +
-              (1 + ((pq.length + 31) / 32 + 1) +
-                (Ty.opt (ReductionDsl.B 32) : Ty (atomicSig ℓ Pt)).io addr?)))) ≤ _
-        omega
-    have hc : (atomicPureOps ℓ Pt).cost .signalMsgParse = ℓ / 32 + 18 := rfl
-    have hcsz : compSz ℓ Pt w .signalMsgParse (ser ++ List.replicate 8 0#8) =
-        (atomicPureOps ℓ Pt).ioW .signalMsgParse (ser ++ List.replicate 8 0#8) := rfl
-    rw [hc, hcsz] at h
-    exact le_trans h (by omega)
-  · exact (qb.ok_pure (.u32Lit 0#32) ()).trans (by change 1377 * 1 + 1377 * 2 ≤ 5000; norm_num)
-  · intro x; exact qb.ok_derive x
-  · intro tag
-    let tg : BitVec 64 := tag
-    have h := qb.ok_pure .u64LeBytes tg
-    have hl : (AtomicPureOp.eval ℓ Pt .u64LeBytes tg).length = 8 :=
-      Computational.Proofs.ReductionDsl.Fig8Atomic.toLEBytes8_length tg
-    have hio : (atomicPureOps ℓ Pt).ioW .u64LeBytes tg = 3 := by
-      change 1 + (((AtomicPureOp.eval ℓ Pt .u64LeBytes tg).length + 31) / 32 + 1) = 3; rw [hl]
-    have hc : (atomicPureOps ℓ Pt).cost .u64LeBytes = 8 := rfl
-    have hs : compSz ℓ Pt w .u64LeBytes tg = 3 := hio
-    rw [hc, hs] at h
-    exact le_trans h (by omega)
-  · intro ser tag hser
-    have h := qb.ok_pure .bytesAppend8 (ser, toLEBytes 8 tag)
-    have h1 : (toLEBytes 8 tag).length = 8 :=
-      Computational.Proofs.ReductionDsl.Fig8Atomic.toLEBytes8_length tag
-    have h2 : (ser ++ (toLEBytes 8 tag).take 8).length ≤ wLen + 8 := by
-      rw [List.length_append, List.length_take]; omega
-    have hc : (atomicPureOps ℓ Pt).cost .bytesAppend8 = 2 := rfl
-    have hs : compSz ℓ Pt w .bytesAppend8 (ser, toLEBytes 8 tag) =
-        (1 + ((ser.length + 31) / 32 + 1) + ((8 + 31) / 32 + 1)) +
-          (((ser ++ (toLEBytes 8 tag).take 8).length + 31) / 32 + 1) := by
-      change (1 + ((ser.length + 31) / 32 + 1) + (((toLEBytes 8 tag).length + 31) / 32 + 1)) +
-        (((ser ++ (toLEBytes 8 tag).take 8).length + 31) / 32 + 1) = _
-      rw [h1]
-    rw [hc, hs] at h
-    exact le_trans h (by omega)
-  · have hl : (vecU8 dummyKey.bytes).length = 32 := by
-      simp [vecU8, CryptoVerification.E2E.toU8, dummyKey.bytes.toList_length]
-    have h := qb.ok_pure (.pbytesLit 32 (vecU8 dummyKey.bytes)) ()
-    have hio : (atomicPureOps ℓ Pt).ioW (.pbytesLit 32 (vecU8 dummyKey.bytes)) () = 3 := by
-      change 1 + ((32 + 31) / 32 + 1) = 3; rfl
-    have hc : (atomicPureOps ℓ Pt).cost (.pbytesLit 32 (vecU8 dummyKey.bytes)) = 64 := by
-      dsimp only [atomicPureOps, AtomicPureOp.cost]; rw [hl]; rfl
-    have hs : compSz ℓ Pt w (.pbytesLit 32 (vecU8 dummyKey.bytes)) () = 3 := hio
-    rw [hc, hs] at h
-    exact le_trans h (by omega)
-  · have hl : (vecU8 dummyKey.bytes).length = 32 := by
-      simp [vecU8, CryptoVerification.E2E.toU8, dummyKey.bytes.toList_length]
-    have h := qb.ok_pure .pkOfPbytes (vecU8 dummyKey.bytes)
-    have hio : (atomicPureOps ℓ Pt).ioW .pkOfPbytes (vecU8 dummyKey.bytes) = 4 := by
-      change (((vecU8 dummyKey.bytes).length + 31) / 32 + 1) + 2 = 4; rw [hl]
-    have hc : (atomicPureOps ℓ Pt).cost .pkOfPbytes = 33 := rfl
-    have hs : compSz ℓ Pt w .pkOfPbytes (vecU8 dummyKey.bytes) = 4 := hio
-    rw [hc, hs] at h
-    exact le_trans h (by omega)
-  · intro p _; exact qb.ok_ptEnc p
-  · have h := qb.ok_pure (.u8Lit currentVersion) ()
-    have hc : (atomicPureOps ℓ Pt).cost (.u8Lit currentVersion) = 1 := rfl
-    have hs : compSz ℓ Pt w (.u8Lit currentVersion) () = 2 := rfl
-    rw [hc, hs] at h
-    exact le_trans h (by omega)
-  · intro p
-    let p' : BitVec 8 × BitVec 8 := p
-    have h := qb.ok_pure .u8Eq p'
-    have hc : (atomicPureOps ℓ Pt).cost .u8Eq = 1 := rfl
-    have hs : compSz ℓ Pt w .u8Eq p' = 4 := rfl
-    rw [hc, hs] at h
-    exact le_trans h (by omega)
-  · intro p
-    let p' : PublicKey × PublicKey := p
-    have h := qb.ok_pure .pkEq p'
-    have hc : (atomicPureOps ℓ Pt).cost .pkEq = 2 := rfl
-    have hs : compSz ℓ Pt w .pkEq p' = 6 := rfl
-    rw [hc, hs] at h
-    exact le_trans h (by omega)
-  · intro p
-    let p' : BitVec 32 × BitVec 32 := p
-    have h := qb.ok_pure .u32Eq p'
-    have hc : (atomicPureOps ℓ Pt).cost .u32Eq = 1 := rfl
-    have hs : compSz ℓ Pt w .u32Eq p' = 4 := rfl
-    rw [hc, hs] at h
-    exact le_trans h (by omega)
-  · intro n hn
-    have hn192 : n < 2 ^ 192 := lt_of_lt_of_le hn (Nat.pow_le_pow_right (by decide) hw192)
-    have hbt : ReductionDsl.bits n ≤ 192 := by
-      dsimp only [ReductionDsl.bits]
-      by_cases h0 : n = 0
-      · subst h0; simp
-      · have := Nat.log_lt_of_lt_pow h0 hn192; omega
-    have h := qb.ok_pure .u32OfNat n
-    have hc : (atomicPureOps ℓ Pt).cost .u32OfNat = 1 := rfl
-    have hs : compSz ℓ Pt w .u32OfNat n = ReductionDsl.bits n / 256 + 2 := rfl
-    have hdiv : ReductionDsl.bits n / 256 = 0 := by omega
-    rw [hc, hs, hdiv] at h
-    exact le_trans h (by omega)
-  · intro ser tag ct pqP adP? pqPub adPub? idS idR macKey encKey iv hser hsum _ _
-    have hmac : Wd.q (symTag C K Dh encPt encT decT lam I .signalMsgVerifyMac)
-        (ser ++ toLEBytes 8 tag, (adP?, (idS, (idR, macKey)))) ≤
-        qb.qMacSlope * ((ser ++ toLEBytes 8 tag).length + optBytesLen adP?) + qb.qMacBase := by
-      have hm := qb.ok_mac (ser ++ toLEBytes 8 tag) adP? idS idR macKey
-      have ho : OuterDFPrngOps.optBytesLen adP? = optBytesLen adP? := by cases adP? <;> rfl
-      rw [ho] at hm
-      exact hm
-    have htagLen : (ser ++ toLEBytes 8 tag).length = ser.length + 8 := by
-      rw [List.length_append, Computational.Proofs.ReductionDsl.Fig8Atomic.toLEBytes8_length]
-    rw [htagLen] at hmac
-    have hdec : Wd.q (symTag C K Dh encPt encT decT lam I .aes256CbcDec) (encKey, (iv, ct)) ≤
-        qb.qAesDecSlope * ct.length + qb.qAesDecBase := qb.ok_aesDec encKey iv ct
-    have hpq := hBe pqP pqPub
-    have hpqMin : min pqP.length pqPub.length ≤ pqP.length := Nat.min_le_left _ _
-    have had : (Option.elim adP? 0 fun a => Option.elim adPub? 0 fun b =>
-        Wd.f (pureOpSite C K Dh encPt encT decT lam (.bytesEq 32 32)) (a, b)) ≤
-        1377 * (optBytesLen adP? / w) + 90000 := by
-      cases adP? with
-      | none => simp
-      | some a =>
-        cases adPub? with
-        | none => simp
-        | some b =>
-          have hb := hBe a b
-          have hm : min a.length b.length ≤ optBytesLen (some a) := Nat.min_le_left _ _
-          have hd := Nat.div_le_div_right (c := w) hm
-          dsimp only [Option.elim]
-          omega
-    have hdivSum : min pqP.length pqPub.length / w + optBytesLen adP? / w ≤ (wLen + 8) / w := by
-      have h1 := Nat.div_le_div_right (c := w) hpqMin
-      have h2 := hdiv_add pqP.length (optBytesLen adP?) w
-      have h3 := Nat.div_le_div_right (c := w) (show pqP.length + optBytesLen adP? ≤ wLen + 8 by omega)
-      omega
-    have hSlope : qb.qMacSlope * (ser.length + 8 + optBytesLen adP?) + qb.qAesDecSlope * ct.length ≤
-        (qb.qMacSlope + max qb.qMacSlope qb.qAesDecSlope) * (wLen + 8) := by
-      have hc1 : qb.qMacSlope * (ser.length + 8) ≤ qb.qMacSlope * (wLen + 8) :=
-        Nat.mul_le_mul_left _ (by omega)
-      have hc2 : qb.qMacSlope * optBytesLen adP? + qb.qAesDecSlope * ct.length ≤
-          max qb.qMacSlope qb.qAesDecSlope * (optBytesLen adP? + ct.length) := by
-        have m1 : qb.qMacSlope ≤ max qb.qMacSlope qb.qAesDecSlope := le_max_left _ _
-        have m2 : qb.qAesDecSlope ≤ max qb.qMacSlope qb.qAesDecSlope := le_max_right _ _
-        nlinarith
-      have hc3 : max qb.qMacSlope qb.qAesDecSlope * (optBytesLen adP? + ct.length) ≤
-          max qb.qMacSlope qb.qAesDecSlope * (wLen + 8) :=
-        Nat.mul_le_mul_left _ (by omega)
-      nlinarith
-    omega
-  · have hJ : maxForwardJumps + 1 = 25001 := rfl
-    rw [hJ]; omega
+  have hJ : maxForwardJumps + 1 = 25001 := rfl
+  rw [hJ]; omega
 
 end FsQCOps
 

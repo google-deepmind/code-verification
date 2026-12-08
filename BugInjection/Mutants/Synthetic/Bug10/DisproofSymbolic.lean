@@ -35,7 +35,7 @@ matching `cliElfBytes`) with this bug's patch applied and pinned by SHA-256 via 
 Elaborated under `CV_BUG_INJECTION=synthetic-pqxdh-kem-ss-omitted`; the `#guard`s reject any other image or ELF. Nothing
 imports this file; it is in no default target or audit.
 
-**Proof.** Delegates to the bug's carrier theorem `Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmittedCli.disproof` (`BugInjection/Proofs/Binary/PqxdhKemSsOmittedCli.lean`), proved from this witness via the split lemma in `BugInjection/Framework/KeygenShape.lean` by combining the machine-free specification refutation `(S)` (proved at CliSetupMatchesRealPinned (BugInjection.Proofs.Spec.SyntheticPqxdhKemSsOmitted.Top)), the direct-ELF execution proof `(I)` across the recorded CLI runs (`BugInjection/Proofs/Binary/PqxdhKemSsOmitted/`), and `CoinsFresh`.
+**Proof.** Delegates to the bug's carrier theorem `Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmittedCli.disproof` (`BugInjection/Proofs/Binary/PqxdhKemSsOmittedCli.lean`), proved from this witness via the split lemma in `BugInjection/Framework/KeygenShape.lean` by combining the machine-free specification refutation `(S)` (lifted to `KeygenFitsPinned` from `BugInjection.Proofs.Spec.SyntheticPqxdhKemSsOmitted.Top`), the direct-ELF execution proof `(I)` across the recorded CLI runs (`BugInjection/Proofs/Binary/PqxdhKemSsOmitted/`), and `CoinsFreshKeygen`.
 
 **Witness and refutation summary:**
 Alice initiates from Bob's honest bundle and sends an initial `PreKeySignalMessage`; in the mutant,

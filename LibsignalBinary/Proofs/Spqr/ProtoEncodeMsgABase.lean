@@ -19,9 +19,8 @@ import LibsignalBinary.Proofs.Spqr.ProtoVarint
 /-!
 # SPQR v1.6.0 `prost::encoding::message::encode` Leaf A Base (`LibsignalBinary.Proofs.Spqr.ProtoEncodeMsgABase`)
 
-Shared hardware `CLZ` / wire-encoding / `SpqrByteVecCapOwn` helpers, 64-byte frame
-invariants, and the `0-sorry` pre-reserved `AbiCallOk` contract
-`prost_msg_encode_chain_params_cap_atom_ok` (`ChainParams::encode`) in `LibsignalBinary`.
+Shared hardware `CLZ` / wire-encoding / `SpqrByteVecCapOwn` helpers and 64-byte frame
+invariants for `ProtoEncodeMsgA` and `Cli.SpqrSendMsgEncode*` in `LibsignalBinary`.
 -/
 
 set_option autoImplicit false
@@ -32,33 +31,25 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoEncodeMsgABase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
-  AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
+open AtomSep (
+  SepProp Dfrac Entails MachineRegs CalleeSavedPreserved
   emp ptsTo ptsToU64 ptsToUninit Reaches StackBelow regsOwn
   sepExists_intro pure_sepConj_intro_left pure_sepConj_elim_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
-open CryptoVerification.LibsignalSpqrV1 (ChainParamsPB)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoVerification.LibsignalSpqrV1.Proto (
-  WireType encodeVarint encodeKey encodeUint32Field encodeBytesUncond encodeBytesField encodeMessage
+  WireType encodeVarint encodeKey encodeUint32Field encodeBytesUncond encodeBytesField
 )
 open CryptoVerification.SpqrV1.ProtoRepr (
-  varintLen u32VarintFieldEncodedLen bytesFieldEncodedLen chainParamsPBEncodedLen
-  varintLen_bounds hwVarintLen_eq_ofNat_varintLen u32VarintFieldEncodedLen_le_six
-  chainParamsPBEncodedLen_eq_proto
+  varintLen u32VarintFieldEncodedLen bytesFieldEncodedLen
+  varintLen_bounds hwVarintLen_eq_ofNat_varintLen
 )
-open LibsignalBinary.Proofs.Spqr.Defs (
-  SpqrByteVecOwn reaches_pull_pure_4 reaches_perm_from_2nd
-)
+open LibsignalBinary.Proofs.Spqr.Defs (SpqrByteVecOwn reaches_pull_pure_4)
 open LibsignalBinary.Proofs.Spqr.ProtoVarintBase (
   encodeVarintAtom msgEncChainParamsAtom msgEncAuthenticatorAtom msgEncEpochDirectionAtom
-  veneer_none_of_all ProtoEncodePlacement ProtoVarintCodeCtx ProtoEncodeCodeCtx
-  reaches_pull_exists_4 SpqrByteVecCapOwn uninit_split_at ptsTo_append_at
-  prostMsgEncodeChainParamsCapSpec
+  ProtoVarintCodeCtx ProtoEncodeCodeCtx reaches_pull_exists_4 SpqrByteVecCapOwn ptsTo_append_at
 )
-open LibsignalBinary.Proofs.Spqr.ProtoVarint (
-  encodeVarint_len_pos bv64_cap_ne_len bv64_ofNat_add_one prost_encode_varint_cap_atom_ok
-)
+open LibsignalBinary.Proofs.Spqr.ProtoVarint (encodeVarint_len_pos bv64_ofNat_add_one)
 
 /-! ## 1. Hardware `CLZ`, `Proto` Wire Identities, & Ownership Helpers -/
 
@@ -388,324 +379,7 @@ theorem reaches_unpack_twoVec {onExit : ProcessOutcome → Prop} {pc : BitVec 64
   refine Reaches.mono_pre (by dsimp only [TwoVecFrame, VecBody]; sep_perm)
     (hk cap1 bufPtr1 cap2 bufPtr2 hp1 hp2)
 
-/-! ## 2. `ChainParams::encode` Pre-Reserved (`prost_msg_encode_chain_params_cap_atom_ok`) -/
-
-private abbrev CpStackFrame (rb : MachineRegs) : SepProp :=
-  StackBelow (rb.sp - 48#64) 48 ∗
-  ptsTo (rb.sp - 48#64) .full (leBytes64 rb.x29 ++ leBytes64 rb.x30) ∗
-  ptsTo (rb.sp - 48#64 + 16#64) .full (leBytes64 rb.x21) ∗
-  ptsToUninit (rb.sp - 48#64 + 24#64) 8 ∗
-  ptsTo (rb.sp - 48#64 + 32#64) .full (leBytes64 rb.x20 ++ leBytes64 rb.x19)
-
-private abbrev SavedRegs48 (rb rCur : MachineRegs) : Prop :=
-  rCur.sp = rb.sp - 48#64 ∧ CalleeSavedPreserved
-    { rb with sp := rb.sp - 48#64, x19 := rCur.x19, x20 := rCur.x20,
-              x21 := rCur.x21, x29 := rCur.x29 } rCur
-
-private theorem savedRegs48_step {rb rCur rNext : MachineRegs} (hs : SavedRegs48 rb rCur)
-    (hsp : rNext.sp = rb.sp - 48#64 := by rfl)
-    (hnext : CalleeSavedPreserved
-      { rCur with sp := rNext.sp, x19 := rNext.x19, x20 := rNext.x20,
-                  x21 := rNext.x21, x29 := rNext.x29 } rNext := by exact {}) :
-    SavedRegs48 rb rNext :=
-  ⟨hsp, {
-    x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x29_eq := rfl, sp_eq := hsp,
-    x22_eq := hnext.x22_eq.trans hs.2.x22_eq, x23_eq := hnext.x23_eq.trans hs.2.x23_eq,
-    x24_eq := hnext.x24_eq.trans hs.2.x24_eq, x25_eq := hnext.x25_eq.trans hs.2.x25_eq,
-    x26_eq := hnext.x26_eq.trans hs.2.x26_eq, x27_eq := hnext.x27_eq.trans hs.2.x27_eq,
-    x28_eq := hnext.x28_eq.trans hs.2.x28_eq,
-    d8_eq := hnext.d8_eq.trans hs.2.d8_eq, d9_eq := hnext.d9_eq.trans hs.2.d9_eq,
-    d10_eq := hnext.d10_eq.trans hs.2.d10_eq, d11_eq := hnext.d11_eq.trans hs.2.d11_eq,
-    d12_eq := hnext.d12_eq.trans hs.2.d12_eq, d13_eq := hnext.d13_eq.trans hs.2.d13_eq,
-    d14_eq := hnext.d14_eq.trans hs.2.d14_eq, d15_eq := hnext.d15_eq.trans hs.2.d15_eq }⟩
-
-private theorem savedRegs48_norm {rb rPrev rMid rRet rNorm : MachineRegs}
-    (hs : SavedRegs48 rb rPrev) (hcall : CalleeSavedPreserved rMid rRet)
-    (hmid : CalleeSavedPreserved
-      { rPrev with sp := rMid.sp, x19 := rMid.x19, x20 := rMid.x20,
-                   x21 := rMid.x21, x29 := rMid.x29 } rMid := by exact {})
-    (hsp : rNorm.sp = rb.sp - 48#64 := by rfl)
-    (hx22 : rNorm.x22 = rMid.x22 := by rfl) (hx23 : rNorm.x23 = rMid.x23 := by rfl)
-    (hx24 : rNorm.x24 = rMid.x24 := by rfl) (hx25 : rNorm.x25 = rMid.x25 := by rfl)
-    (hx26 : rNorm.x26 = rMid.x26 := by rfl) (hx27 : rNorm.x27 = rMid.x27 := by rfl)
-    (hx28 : rNorm.x28 = rMid.x28 := by rfl)
-    (hd8 : rNorm.simd.v8 = rRet.simd.v8 := by rfl) (hd9 : rNorm.simd.v9 = rRet.simd.v9 := by rfl)
-    (hd10 : rNorm.simd.v10 = rRet.simd.v10 := by rfl) (hd11 : rNorm.simd.v11 = rRet.simd.v11 := by rfl)
-    (hd12 : rNorm.simd.v12 = rRet.simd.v12 := by rfl) (hd13 : rNorm.simd.v13 = rRet.simd.v13 := by rfl)
-    (hd14 : rNorm.simd.v14 = rRet.simd.v14 := by rfl) (hd15 : rNorm.simd.v15 = rRet.simd.v15 := by rfl) :
-    SavedRegs48 rb rNorm :=
-  ⟨hsp, {
-    x19_eq := rfl, x20_eq := rfl, x21_eq := rfl, x29_eq := rfl, sp_eq := hsp,
-    x22_eq := hx22.trans (hmid.x22_eq.trans hs.2.x22_eq),
-    x23_eq := hx23.trans (hmid.x23_eq.trans hs.2.x23_eq),
-    x24_eq := hx24.trans (hmid.x24_eq.trans hs.2.x24_eq),
-    x25_eq := hx25.trans (hmid.x25_eq.trans hs.2.x25_eq),
-    x26_eq := hx26.trans (hmid.x26_eq.trans hs.2.x26_eq),
-    x27_eq := hx27.trans (hmid.x27_eq.trans hs.2.x27_eq),
-    x28_eq := hx28.trans (hmid.x28_eq.trans hs.2.x28_eq),
-    d8_eq := (congrArg (BitVec.truncate 64) hd8).trans (hcall.d8_eq.trans (hmid.d8_eq.trans hs.2.d8_eq)),
-    d9_eq := (congrArg (BitVec.truncate 64) hd9).trans (hcall.d9_eq.trans (hmid.d9_eq.trans hs.2.d9_eq)),
-    d10_eq := (congrArg (BitVec.truncate 64) hd10).trans (hcall.d10_eq.trans (hmid.d10_eq.trans hs.2.d10_eq)),
-    d11_eq := (congrArg (BitVec.truncate 64) hd11).trans (hcall.d11_eq.trans (hmid.d11_eq.trans hs.2.d11_eq)),
-    d12_eq := (congrArg (BitVec.truncate 64) hd12).trans (hcall.d12_eq.trans (hmid.d12_eq.trans hs.2.d12_eq)),
-    d13_eq := (congrArg (BitVec.truncate 64) hd13).trans (hcall.d13_eq.trans (hmid.d13_eq.trans hs.2.d13_eq)),
-    d14_eq := (congrArg (BitVec.truncate 64) hd14).trans (hcall.d14_eq.trans (hmid.d14_eq.trans hs.2.d14_eq)),
-    d15_eq := (congrArg (BitVec.truncate 64) hd15).trans (hcall.d15_eq.trans (hmid.d15_eq.trans hs.2.d15_eq)) }⟩
-
-private abbrev CpPost (vecPtr bufPtr : BitVec 64) (cap : Nat) (outFull : List (BitVec 8))
-    (rb : MachineRegs) : BitVec 64 → SepProp :=
-  fun pc' => ⌜pc' = rb.x30⌝ ∗ ∃ₛ rb',
-    ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp 96 ∗
-    SpqrByteVecCapOwn vecPtr bufPtr cap outFull
-
-section ChainParamsStages
-variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-  (vecPtr bufPtr : BitVec 64) (cap : Nat) (outFull : List (BitVec 8)) (rb : MachineRegs)
-  (hsp : rb.sp.toNat % 16 = 0) (hsp_bound : 48 ≤ rb.sp.toNat) (hvf : VecCapFacts vecPtr bufPtr cap)
-  (hpl : ProtoEncodePlacement pl) (hctx : ctx ⊢ ProtoEncodeCodeCtx pl)
-include hsp hsp_bound hvf hpl hctx
-
-private theorem cp_at_80 (maxOooKeys : BitVec 32) (curBs : List (BitVec 8)) {rCur : MachineRegs}
-    (hooo_ne : maxOooKeys ≠ 0#32)
-    (hfit_ooo : curBs.length + (encodeUint32Field 2#32 maxOooKeys).length ≤ cap)
-    (hout : curBs ++ encodeUint32Field 2#32 maxOooKeys = outFull)
-    (hs : SavedRegs48 rb rCur) (hx19 : rCur.x19 = vecPtr) (hx20 : rCur.x20 = maxOooKeys.zeroExtend 64) :
-    Reaches onExit (pl.atomAddr msgEncChainParamsAtom.id + 0x80#64)
-      (ctx ∗ regsOwn rCur ∗ (CpStackFrame rb ∗ SpqrByteVecCapOwn vecPtr bufPtr cap curBs))
-      (CpPost vecPtr bufPtr cap outFull rb) := by
-  have hcode := ctx_msg_enc_cp hctx; have hvarint := ctx_encode_varint hctx
-  have hvb8 := veneer_none_of_all hpl.ven_msg_enc_cp (off := 0xb8)
-  rcases hvf with ⟨hv24, hc63, hbne, hbbd⟩
-  have henc_ooo : encodeUint32Field 2#32 maxOooKeys =
-      [0x10#8] ++ encodeVarint (maxOooKeys.zeroExtend 64) := by
-    rw [encodeUint32Field_ne_zero 2#32 maxOooKeys hooo_ne, encodeKey_2_varint]
-  have hvpos := encodeVarint_len_pos (maxOooKeys.zeroExtend 64)
-  have hlen2 : curBs.length + 1 + (encodeVarint (maxOooKeys.zeroExtend 64)).length ≤ cap := by
-    rw [henc_ooo, List.length_append, List.length_singleton] at hfit_ooo; omega
-  have hsp_cur := hs.1; have hcs := hs.2
-  have hrcur : rCur = { rCur with x19 := vecPtr, x20 := maxOooKeys.zeroExtend 64,
-                                  sp := rb.sp - 48#64 } := by
-    cases rCur; dsimp at hx19 hx20 hsp_cur; subst hx19 hx20 hsp_cur; rfl
-  conv => arg 3; arg 2; arg 1; rw [hrcur]
-  sep_rw [spqrByteVecCapOwn_drop_pure cap curBs (by omega)]
-  dsimp only [CpStackFrame, CpPost]; sym_steps; sym_branch hcap_eq
-  · exfalso; exact bv64_cap_ne_len (by omega) hc63 hcap_eq
-  · rw [uninit_split_at bufPtr curBs.length 1 cap (by omega) hbbd]
-    sym_steps to 0xb8; sym_stack_free
-    sep_rw [spqrByteVecCapOwn_close_byte curBs 0x10#8 ⟨hv24, hc63, hbne, hbbd⟩ (by omega)]
-    have hout_eq : (curBs ++ [0x10#8]) ++ encodeVarint (maxOooKeys.zeroExtend 64) = outFull := by
-      rw [List.append_assoc, ← henc_ooo, hout]
-    rw [← hout_eq]
-    sym_call (prost_encode_varint_cap_atom_ok (maxOooKeys.zeroExtend 64) vecPtr bufPtr cap
-      (curBs ++ [0x10#8]) hvarint)
-
-private theorem cp_at_7c (p : ChainParamsPB) (curBs : List (BitVec 8)) {rCur : MachineRegs}
-    (hj0 : p.maxJump = 0#32)
-    (hfit_raw : curBs.length + (ChainParamsPB.encodeRaw p).length ≤ cap)
-    (hout : curBs ++ ChainParamsPB.encodeRaw p = outFull)
-    (hs : SavedRegs48 rb rCur) (hx19 : rCur.x19 = vecPtr)
-    (hx20 : rCur.x20 = p.maxOooKeys.zeroExtend 64) (hx21 : rCur.x21 = p.maxJump.zeroExtend 64) :
-    Reaches onExit (pl.atomAddr msgEncChainParamsAtom.id + 0x7c#64)
-      (ctx ∗ regsOwn rCur ∗ (CpStackFrame rb ∗ SpqrByteVecCapOwn vecPtr bufPtr cap curBs))
-      (CpPost vecPtr bufPtr cap outFull rb) := by
-  have hcode := ctx_msg_enc_cp hctx; have hsp_cur := hs.1; have hcs := hs.2
-  have hrcur : rCur = { rCur with x19 := vecPtr, x20 := p.maxOooKeys.zeroExtend 64,
-                                  x21 := p.maxJump.zeroExtend 64, sp := rb.sp - 48#64 } := by
-    cases rCur; dsimp at hx19 hx20 hx21 hsp_cur; subst hx19 hx20 hx21 hsp_cur; rfl
-  conv => arg 3; arg 2; arg 1; rw [hrcur]
-  have hraw_j0 : ChainParamsPB.encodeRaw p = encodeUint32Field 2#32 p.maxOooKeys := by
-    unfold ChainParamsPB.encodeRaw; simp [hj0, encodeUint32Field_zero]
-  sym_branch hbr_ooo
-  · have hooo0 : p.maxOooKeys = 0#32 := beq_iff_eq.mp (by simpa using hbr_ooo)
-    rw [hraw_j0, hooo0, encodeUint32Field_zero, List.append_nil] at hout
-    subst hout; dsimp only [CpStackFrame, CpPost]; sym_steps; sym_stack_free; sym_ret
-  · have hooo_ne : p.maxOooKeys ≠ 0#32 := beq_eq_false_iff_ne.mp (by simpa using hbr_ooo)
-    apply reaches_perm_from_2nd
-    · refine cp_at_80 vecPtr bufPtr cap outFull rb hsp hsp_bound hvf hpl hctx p.maxOooKeys curBs
-        hooo_ne (by rw [← hraw_j0]; exact hfit_raw) (by rw [← hraw_j0]; exact hout) ?_ ?_ ?_
-      · exact savedRegs48_step hs
-      all_goals rfl
-    · dsimp only [CpStackFrame]; sep_perm
-
-private theorem cp_at_d4 (p : ChainParamsPB) (curBs : List (BitVec 8)) {rCur : MachineRegs}
-    (hj_ne : p.maxJump ≠ 0#32)
-    (hfit_raw : curBs.length + (ChainParamsPB.encodeRaw p).length ≤ cap)
-    (hout : curBs ++ ChainParamsPB.encodeRaw p = outFull)
-    (hs : SavedRegs48 rb rCur) (hx19 : rCur.x19 = vecPtr)
-    (hx20 : rCur.x20 = p.maxOooKeys.zeroExtend 64) (hx21 : rCur.x21 = p.maxJump.zeroExtend 64) :
-    Reaches onExit (pl.atomAddr msgEncChainParamsAtom.id + 0xd4#64)
-      (ctx ∗ regsOwn rCur ∗ (CpStackFrame rb ∗ SpqrByteVecCapOwn vecPtr bufPtr cap curBs))
-      (CpPost vecPtr bufPtr cap outFull rb) := by
-  have hcode := ctx_msg_enc_cp hctx; have hvarint := ctx_encode_varint hctx
-  have hv100 := veneer_none_of_all hpl.ven_msg_enc_cp (off := 0x100); have hsp_cur := hs.1
-  rcases hvf with ⟨hv24, hc63, hbne, hbbd⟩
-  have hrcur : rCur = { rCur with x19 := vecPtr, x20 := p.maxOooKeys.zeroExtend 64,
-                                  x21 := p.maxJump.zeroExtend 64, sp := rb.sp - 48#64 } := by
-    cases rCur; dsimp at hx19 hx20 hx21 hsp_cur; subst hx19 hx20 hx21 hsp_cur; rfl
-  conv => arg 3; arg 2; arg 1; rw [hrcur]
-  have henc_j : encodeUint32Field 1#32 p.maxJump =
-      [0x08#8] ++ encodeVarint (p.maxJump.zeroExtend 64) := by
-    rw [encodeUint32Field_ne_zero 1#32 p.maxJump hj_ne, encodeKey_1_varint]
-  have hraw_eq : ChainParamsPB.encodeRaw p =
-      ([0x08#8] ++ encodeVarint (p.maxJump.zeroExtend 64)) ++
-        encodeUint32Field 2#32 p.maxOooKeys := by unfold ChainParamsPB.encodeRaw; rw [henc_j]
-  have hvpos := encodeVarint_len_pos (p.maxJump.zeroExtend 64)
-  have hfit_j : curBs.length + 1 + (encodeVarint (p.maxJump.zeroExtend 64)).length +
-      (encodeUint32Field 2#32 p.maxOooKeys).length ≤ cap := by
-    rw [hraw_eq, List.length_append, List.length_append, List.length_singleton] at hfit_raw; omega
-  sep_rw [spqrByteVecCapOwn_drop_pure cap curBs (by omega)]
-  dsimp only [CpStackFrame, CpPost]; sym_steps; sym_branch hcap_eq
-  · exfalso; exact bv64_cap_ne_len (by omega) hc63 hcap_eq
-  · rw [uninit_split_at bufPtr curBs.length 1 cap (by omega) hbbd]; sym_steps
-    sep_rw [spqrByteVecCapOwn_close_byte curBs 0x08#8 ⟨hv24, hc63, hbne, hbbd⟩ (by omega)]
-    sym_call (prost_encode_varint_cap_atom_ok (p.maxJump.zeroExtend 64) vecPtr bufPtr cap
-      (curBs ++ [0x08#8]) hvarint)
-    let bsAfterJ := (curBs ++ [0x08#8]) ++ encodeVarint (p.maxJump.zeroExtend 64)
-    have hout_after : bsAfterJ ++ encodeUint32Field 2#32 p.maxOooKeys = outFull := by
-      dsimp only [bsAfterJ]
-      rw [List.append_assoc, List.append_assoc, ← List.append_assoc [0x08#8], ← hraw_eq, hout]
-    sym_branch hbr_ooo
-    · have hooo_ne : p.maxOooKeys ≠ 0#32 := beq_eq_false_iff_ne.mp (by simpa using hbr_ooo)
-      apply reaches_perm_from_2nd
-      · refine cp_at_80 vecPtr bufPtr cap outFull rb hsp hsp_bound ⟨hv24, hc63, hbne, hbbd⟩ hpl
-          hctx p.maxOooKeys bsAfterJ hooo_ne
-          (by dsimp only [bsAfterJ]; simp only [List.length_append, List.length_singleton]; omega)
-          hout_after ?_ ?_ ?_
-        · exact savedRegs48_norm hs hcs
-        all_goals rfl
-      · dsimp only [CpStackFrame, bsAfterJ]; sep_perm
-    · have hooo0 : p.maxOooKeys = 0#32 := beq_iff_eq.mp (by simpa using hbr_ooo)
-      have hout0 : (curBs ++ [0x08#8]) ++ encodeVarint (p.maxJump.zeroExtend 64) = outFull := by
-        rw [hooo0, encodeUint32Field_zero, List.append_nil] at hout_after; exact hout_after
-      rw [hout0]; sym_steps; sym_stack_free
-      have _ := (savedRegs48_norm hs hcs
-        (rNorm := { rCur with sp := rb.sp - 48#64, simd := rb_ret.simd })).2
-      sym_ret
-end ChainParamsStages
-
-/-- Pre-reserved `prost::encoding::message::encode<ChainParams, Vec<u8>>`. -/
-theorem prost_msg_encode_chain_params_cap_atom_ok {onExit : ProcessOutcome → Prop}
-    {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (tag : BitVec 32) (p : ChainParamsPB) (vecPtr bufPtr : BitVec 64)
-    (cap : Nat) (bs : List (BitVec 8))
-    (hpl : ProtoEncodePlacement pl) (hctx : ctx ⊢ ProtoEncodeCodeCtx pl) :
-    AbiCallOk onExit (pl.atomAddr msgEncChainParamsAtom.id) ctx
-      (prostMsgEncodeChainParamsCapSpec tag p vecPtr bufPtr cap bs) := by
-  have hcode := ctx_msg_enc_cp hctx; have hvarint := ctx_encode_varint hctx
-  have hv28 := veneer_none_of_all hpl.ven_msg_enc_cp (off := 0x28)
-  have hv74 := veneer_none_of_all hpl.ven_msg_enc_cp (off := 0x74)
-  have hvcc := veneer_none_of_all hpl.ven_msg_enc_cp (off := 0xcc)
-  apply AbiCallOk.of_exact_stack; intro rb hsp; dsimp only [prostMsgEncodeChainParamsCapSpec]
-  refine reaches_pull_pure_4 fun ⟨hx0, hx1, hx2, hx3, _, _, hfit⟩ => ?_
-  refine reaches_extract_vecCapFacts fun ⟨hv24, hc63, hbne, hbbd⟩ => ?_
-  have hvf : VecCapFacts vecPtr bufPtr cap := ⟨hv24, hc63, hbne, hbbd⟩
-  have hmsg_eq : encodeMessage ChainParamsPB.encodeRaw tag p =
-      encodeKey tag .lengthDelimited ++
-        encodeVarint (BitVec.ofNat 64 (ChainParamsPB.encodeRaw p).length) ++
-        ChainParamsPB.encodeRaw p := rfl
-  have hmsg_len : (encodeMessage ChainParamsPB.encodeRaw tag p).length =
-      (encodeKey tag .lengthDelimited).length +
-        (encodeVarint (BitVec.ofNat 64 (ChainParamsPB.encodeRaw p).length)).length +
-        (ChainParamsPB.encodeRaw p).length := by rw [hmsg_eq, List.length_append, List.length_append]
-  have hraw_len_eq : (ChainParamsPB.encodeRaw p).length = chainParamsPBEncodedLen p :=
-    chainParamsPBEncodedLen_eq_proto p
-  have hul_j := u32VarintFieldEncodedLen_le_six p.maxJump
-  have hul_o := u32VarintFieldEncodedLen_le_six p.maxOooKeys
-  sym_stack_alloc 48; sym_steps; rw [hx0, hx1, hx2, hx3]
-  conv => arg 3; arg 2; arg 1; simp only [orr_tag_w_eq, mov_w_eq]
-  simp only [BitVec.add_assoc]
-  rw [show (16#64 : BitVec 64) + 8#64 = 24#64 from rfl]
-  have hs0 : SavedRegs48 rb { rb with
-      x0 := ((tag <<< 3) ||| WireType.lengthDelimited.toU32).zeroExtend 64,
-      x1 := vecPtr, x3 := vecPtr, x8 := 2#64, x19 := vecPtr,
-      x20 := p.maxOooKeys.zeroExtend 64, x21 := p.maxJump.zeroExtend 64,
-      x29 := rb.sp - 48#64, sp := rb.sp - 48#64 } := ⟨rfl, {}⟩
-  have _ : bs.length + (encodeKey tag .lengthDelimited).length ≤ cap := by
-    rw [hmsg_len] at hfit; omega
-  sym_call (prost_encode_varint_cap_atom_ok
-    (((tag <<< 3) ||| WireType.lengthDelimited.toU32).zeroExtend 64) vecPtr bufPtr cap bs hvarint)
-  have hs1 : SavedRegs48 rb { rb with sp := rb.sp - 48#64, simd := rb_ret.simd } :=
-    savedRegs48_norm hs0 hcs
-  let bs1 := bs ++ encodeKey tag .lengthDelimited
-  let bs2 := bs1 ++ encodeVarint (BitVec.ofNat 64 (ChainParamsPB.encodeRaw p).length)
-  let outFull := bs ++ encodeMessage ChainParamsPB.encodeRaw tag p
-  have hout2 : bs2 ++ ChainParamsPB.encodeRaw p = outFull := by
-    dsimp only [bs2, bs1, outFull]; rw [hmsg_eq, List.append_assoc, List.append_assoc, List.append_assoc]
-  have _ : bs1.length +
-      (encodeVarint (BitVec.ofNat 64 (ChainParamsPB.encodeRaw p).length)).length ≤ cap := by
-    dsimp only [bs1]; rw [List.length_append]; rw [hmsg_len] at hfit; omega
-  have hfit_raw : bs2.length + (ChainParamsPB.encodeRaw p).length ≤ cap := by
-    dsimp only [bs2, bs1]; rw [List.length_append, List.length_append]; rw [hmsg_len] at hfit; omega
-  sym_branch hbr_j
-  · have hj0 : p.maxJump = 0#32 := beq_iff_eq.mp (by simpa using hbr_j)
-    sym_steps; sym_branch hbr_o
-    · have ho_ne : p.maxOooKeys ≠ 0#32 := beq_eq_false_iff_ne.mp (by simpa using hbr_o)
-      sym_steps
-      have hx0_eq : BitVec.ofNat 64 (u32VarintFieldEncodedLen p.maxOooKeys) =
-          BitVec.ofNat 64 (ChainParamsPB.encodeRaw p).length := by
-        rw [hraw_len_eq]; unfold chainParamsPBEncodedLen; simp [hj0, u32VarintFieldEncodedLen]
-      conv => arg 3; arg 2; arg 1; simp only [orr_w_one_eq, countLeadingZeros64_bitvec_eq_clz,
-        ubfm_eq_true, ↓reduceIte, BitVec.add_zero, hw_u32_field_len_64 ho_ne, hx0_eq]
-      sym_call (prost_encode_varint_cap_atom_ok
-        (BitVec.ofNat 64 (ChainParamsPB.encodeRaw p).length) vecPtr bufPtr cap bs1 hvarint)
-      sym_branch
-      apply reaches_perm_from_2nd
-      · refine cp_at_7c vecPtr bufPtr cap outFull rb hsp hsp_bound hvf hpl hctx p bs2 hj0
-          hfit_raw hout2 ?_ ?_ ?_ ?_
-        · exact savedRegs48_norm hs1 hcs
-        all_goals rfl
-      · dsimp only [CpStackFrame, bs2, bs1]; sep_perm
-    · have ho0 : p.maxOooKeys = 0#32 := beq_iff_eq.mp (by simpa using hbr_o)
-      sym_steps
-      have hraw0 : (ChainParamsPB.encodeRaw p).length = 0 := by
-        rw [hraw_len_eq]; unfold chainParamsPBEncodedLen; simp [hj0, ho0, u32VarintFieldEncodedLen]
-      conv => arg 3; arg 2; arg 1; simp only [BitVec.zero_add, ← hraw0]
-      sym_call (prost_encode_varint_cap_atom_ok
-        (BitVec.ofNat 64 (ChainParamsPB.encodeRaw p).length) vecPtr bufPtr cap bs1 hvarint)
-      sym_branch
-      apply reaches_perm_from_2nd
-      · refine cp_at_7c vecPtr bufPtr cap outFull rb hsp hsp_bound hvf hpl hctx p bs2 hj0
-          hfit_raw hout2 ?_ ?_ ?_ ?_
-        · exact savedRegs48_norm hs1 hcs
-        all_goals rfl
-      · dsimp only [CpStackFrame, bs2, bs1]; sep_perm
-  · have hj_ne : p.maxJump ≠ 0#32 := beq_eq_false_iff_ne.mp (by simpa using hbr_j)
-    sym_steps; sym_branch hbr_o
-    · have ho0 : p.maxOooKeys = 0#32 := beq_iff_eq.mp (by simpa using hbr_o)
-      sym_steps
-      have hx0_eq : BitVec.ofNat 64 (u32VarintFieldEncodedLen p.maxJump) =
-          BitVec.ofNat 64 (ChainParamsPB.encodeRaw p).length := by
-        rw [hraw_len_eq]; unfold chainParamsPBEncodedLen; simp [ho0, u32VarintFieldEncodedLen]
-      conv => arg 3; arg 2; arg 1; simp only [orr_w_one_eq, countLeadingZeros64_bitvec_eq_clz,
-        ubfm_eq_true, ↓reduceIte, BitVec.zero_add, hw_u32_field_len_64 hj_ne, hx0_eq]
-      sym_call (prost_encode_varint_cap_atom_ok
-        (BitVec.ofNat 64 (ChainParamsPB.encodeRaw p).length) vecPtr bufPtr cap bs1 hvarint)
-      sym_branch
-      apply reaches_perm_from_2nd
-      · refine cp_at_d4 vecPtr bufPtr cap outFull rb hsp hsp_bound hvf hpl hctx p bs2 hj_ne
-          hfit_raw hout2 ?_ ?_ ?_ ?_
-        · exact savedRegs48_norm hs1 hcs
-        all_goals rfl
-      · dsimp only [CpStackFrame, bs2, bs1]; sep_perm
-    · have ho_ne : p.maxOooKeys ≠ 0#32 := beq_eq_false_iff_ne.mp (by simpa using hbr_o)
-      sym_steps
-      have hx0_eq : BitVec.ofNat 64 (u32VarintFieldEncodedLen p.maxOooKeys) +
-          BitVec.ofNat 64 (u32VarintFieldEncodedLen p.maxJump) =
-          BitVec.ofNat 64 (ChainParamsPB.encodeRaw p).length := by
-        rw [bv64_ofNat_add (by omega), hraw_len_eq]; unfold chainParamsPBEncodedLen; rw [Nat.add_comm]
-      conv => arg 3; arg 2; arg 1; simp only [orr_w_one_eq, countLeadingZeros64_bitvec_eq_clz,
-        ubfm_eq_true, ↓reduceIte, hw_u32_field_len_64 ho_ne, hw_u32_field_len_64 hj_ne, hx0_eq]
-      sym_call (prost_encode_varint_cap_atom_ok
-        (BitVec.ofNat 64 (ChainParamsPB.encodeRaw p).length) vecPtr bufPtr cap bs1 hvarint)
-      sym_branch
-      apply reaches_perm_from_2nd
-      · refine cp_at_d4 vecPtr bufPtr cap outFull rb hsp hsp_bound hvf hpl hctx p bs2 hj_ne
-          hfit_raw hout2 ?_ ?_ ?_ ?_
-        · exact savedRegs48_norm hs1 hcs
-        all_goals rfl
-      · dsimp only [CpStackFrame, bs2, bs1]; sep_perm
-
-/-! ## 3. Shared 64-Byte Frame Invariants (`StackFrame64`, `SavedRegs64`, `MsgPost112`) -/
+/-! ## 2. Shared 64-Byte Frame Invariants (`StackFrame64`, `SavedRegs64`, `MsgPost112`) -/
 
 abbrev StackFrame64 (rb : MachineRegs) : SepProp :=
   StackBelow (rb.sp - 64#64) 48 ∗

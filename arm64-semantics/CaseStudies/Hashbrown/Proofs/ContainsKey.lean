@@ -12,16 +12,17 @@ module
 public import CaseStudies.Hashbrown.Proofs.MapSpecs
 import CaseStudies.Hashbrown.Proofs.Pure.ControlGroup
 import CaseStudies.Hashbrown.Generated.ContainsKeyDecomp
-import ProofLib.VDec.Extract.Bridge
+import ProofLib.VDec.V2
 import ProofLib.VDec.IR.SimdLib
 
 /-!
 # Machine Verification of `hashbrown_contains_key` (`CaseStudies.Hashbrown.Proofs.ContainsKey`)
 
-Verifies `hashbrown_contains_key(&map, k)` against `hbContainsKeySpec` via `ProofLib.VDec.Extract`:
+Verifies `hashbrown_contains_key(&map, k)` against `hbContainsKeySpec` via ProofLib V2
+(`ProofLib.VDec.V2` + `ProofLib.ABI.V2` + `ProofLib.IPM`):
 - Fast exit (`items == 0`): returns `0` immediately (`m = []`, so `cliMapLookup k m = none`).
-- Triangular 8-byte NEON probe loop over the cyclic `--emit-pure` shallow evaluator
-  `hbContainsKeyPureFuelBlk0..8`, lifted to `AbiCallOk` via `liftFnAtom_pure_sound`.
+- Triangular 8-byte NEON SwissTable probe loop over `hbContainsKeyIR`, lifted directly to
+  `AbiCallOk` via `VDec.V2.liftFn_abiCallOk_decompiled_noRelocs`.
 -/
 
 set_option autoImplicit false
@@ -30,10 +31,10 @@ public section
 
 namespace CaseStudies.Hashbrown
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ABI.V2 AtomSep.IPM AtomSep.ObjLink
 open CaseStudies.Hashbrown.Pure
 open CaseStudies.Hashbrown.Generated.ContainsKeyDecomp
-open VDec.Lift VDec.Extract
+open VDec.IR VDec.Lift VDec.V2
 
 /-! ## 1. Pure Probe-Termination, Refinement, & Arithmetic Lemmas -/
 
@@ -381,10 +382,10 @@ private theorem probeGroupPos_step_succ (hash : BitVec 64) {k step : Nat}
   exact htri.symm
 
 private theorem word64OfBytesLE_readSlice_eq (bs : List (BitVec 8)) (pos : Nat) :
-    Arm64.word64OfBytesLE (Carbon.Pure.readSlice bs pos 8) 0 = leWord64 bs pos := by
-  have hget : ∀ i < 8, (Carbon.Pure.readSlice bs pos 8).getD i 0#8 = bs.getD (pos + i) 0#8 := by
+    Arm64.word64OfBytesLE (AtomSep.Pure.readSlice bs pos 8) 0 = leWord64 bs pos := by
+  have hget : ∀ i < 8, (AtomSep.Pure.readSlice bs pos 8).getD i 0#8 = bs.getD (pos + i) 0#8 := by
     intro i hi
-    simp only [List.getD_eq_getElem?_getD, Carbon.Pure.readSlice]
+    simp only [List.getD_eq_getElem?_getD, AtomSep.Pure.readSlice]
     rw [List.getElem?_take_of_lt hi, List.getElem?_drop]
   unfold leWord64 Arm64.word64OfBytesLE Arm64.word32OfBytesLE
   simp only [Nat.zero_add, Nat.add_zero,
@@ -435,309 +436,416 @@ private theorem fxState_h2Tag_trunc (key : BitVec 64) :
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp [hi]
 
-/-! ## 2. Spatial `regionsOwn` & `readMemRegions` Helpers -/
+/-! ## 2. Spatial Slot Focusing on `TableBucketsOwn` -/
 
-private def rawMapHdrBytes (h : RawMapHdr) : List (BitVec 8) :=
-  leBytes64 h.ctrl ++ leBytes64 h.bucketMask ++ leBytes64 h.growthLeft ++ leBytes64 h.items
+private theorem tableBucketsPrefixOwn_focus (ctrl : BitVec 64) (entries : List BucketEntry)
+    {idx : Nat} : ∀ n, idx < n →
+      TableBucketsPrefixOwn ctrl entries n ⊢
+        BucketSlotOwn (bucketSlotAddr ctrl idx) (entries[idx]?.getD .empty) ∗
+        (BucketSlotOwn (bucketSlotAddr ctrl idx) (entries[idx]?.getD .empty) -∗
+          TableBucketsPrefixOwn ctrl entries n)
+  | 0, h => by omega
+  | n + 1, h => by
+      dsimp only [TableBucketsPrefixOwn]
+      by_cases heq : idx = n
+      · subst heq
+        iStart
+        iSplitL [H1]
+        · iExact H1
+        · iIntros hs
+          iFrame
+      · iStart
+        iDestruct (tableBucketsPrefixOwn_focus ctrl entries (idx := idx) n (by omega)) as [hslot hback]
+        iSplitL [hslot]
+        · iExact hslot
+        · iIntros hslot
+          iCombine hback hslot as hpair
+          iDestruct (sepImp_mp
+            (BucketSlotOwn (bucketSlotAddr ctrl idx) (entries[idx]?.getD .empty))
+            (TableBucketsPrefixOwn ctrl entries n)) as hp
+          iFrame
 
-private theorem rawMapHdrOwn_eq_ptsTo (mapPtr : BitVec 64) (h : RawMapHdr) :
-    rawMapHdrOwn mapPtr .full h = ptsTo mapPtr .full (rawMapHdrBytes h) := by
-  unfold rawMapHdrOwn rawMapHdrBytes ptsToU64
-  rw [ptsTo_append (by simp), ptsTo_append (by simp), ptsTo_append (by simp),
-      show (leBytes64 h.ctrl).length = 8 from rfl, show (leBytes64 h.ctrl ++ leBytes64 h.bucketMask).length = 16 from rfl,
-      show (leBytes64 h.ctrl ++ leBytes64 h.bucketMask ++ leBytes64 h.growthLeft).length = 24 from rfl]; sep_perm
-
-private def fullSlotRegions (ctrl : BitVec 64) (entries : List BucketEntry) : Nat → List SepRegion
-  | 0 => []
-  | n + 1 => match entries[n]?.getD .empty with
-    | .full k v => (bucketSlotAddr ctrl n, .full, leBytes64 k ++ leBytes64 v) :: fullSlotRegions ctrl entries n
-    | _ => fullSlotRegions ctrl entries n
-
-private def uninitSlots (ctrl : BitVec 64) (entries : List BucketEntry) : Nat → SepProp
-  | 0 => emp
-  | n + 1 => match entries[n]?.getD .empty with
-    | .full _ _ => uninitSlots ctrl entries n
-    | _ => uninitSlots ctrl entries n ∗ ptsToUninit (bucketSlotAddr ctrl n) 16
-
-private theorem tableBucketsPrefixOwn_split (ctrl : BitVec 64) (entries : List BucketEntry) :
-    ∀ n, TableBucketsPrefixOwn ctrl entries n = (regionsOwn (fullSlotRegions ctrl entries n) ∗ uninitSlots ctrl entries n)
-  | 0 => by simp [TableBucketsPrefixOwn, fullSlotRegions, uninitSlots, regionsOwn]
-  | n + 1 => by
-      simp only [TableBucketsPrefixOwn, fullSlotRegions, uninitSlots]; rw [tableBucketsPrefixOwn_split ctrl entries n]
-      cases entries[n]?.getD .empty <;> simp only [BucketSlotOwn, regionsOwn] <;> sep_perm
-
-private theorem ptsTo_full_disjoint {a1 a2 : BitVec 64} {dq2 : Dfrac} {bs1 bs2 : List (BitVec 8)}
-    (hb1 : a1.toNat + bs1.length ≤ 2 ^ 64) (hb2 : a2.toNat + bs2.length ≤ 2 ^ 64) :
-    ptsTo a1 .full bs1 ∗ ptsTo a2 dq2 bs2 ⊢
-      ⌜bs1.length = 0 ∨ bs2.length = 0 ∨ a1.toNat + bs1.length ≤ a2.toNat ∨ a2.toNat + bs2.length ≤ a1.toNat⌝ ∗
-        ptsTo a1 .full bs1 ∗ ptsTo a2 dq2 bs2 := by
-  by_cases h : bs1.length = 0 ∨ bs2.length = 0 ∨ a1.toNat + bs1.length ≤ a2.toNat ∨ a2.toNat + bs2.length ≤ a1.toNat
-  · exact pure_sepConj_intro_left h Entails.rfl
-  · let x := max a1.toNat a2.toNat
-    have hx {a : BitVec 64} (hle : a.toNat ≤ x) (hlt : x < 2 ^ 64) : a + BitVec.ofNat 64 (x - a.toNat) = BitVec.ofNat 64 x :=
-      BitVec.eq_of_toNat_eq (by simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega)
-    rw [ptsTo_split_three_eq (base := a1) (bs := bs1) (off := x - a1.toNat) (len := 1) (by omega) (by omega),
-        ptsTo_split_three_eq (base := a2) (bs := bs2) (off := x - a2.toNat) (len := 1) (by omega) (by omega),
-        hx (by omega) (by omega), hx (by omega) (by omega)]
-    exact Entails.trans (Entails.trans (by sep_perm) (sepConj_mono_left _
-      (ptsTo_disjoint_full (addr := BitVec.ofNat 64 x) (dq := dq2)
-        (bs1 := (bs1.drop (x - a1.toNat)).take 1) (bs2 := (bs2.drop (x - a2.toNat)).take 1)
-        (by simp; omega) (by simp; omega)))) (pure_sepConj_elim_left False.elim)
-
-private theorem readMemRegions_cons_skip {base addr : BitVec 64} {bs : List (BitVec 8)} {rest : List ReadRegion}
-    (hb : base.toNat + bs.length ≤ 2 ^ 64) (hout : addr.toNat < base.toNat ∨ base.toNat + bs.length ≤ addr.toNat) :
-    readMemRegions ((base, bs) :: rest) addr .X64 = readMemRegions rest addr .X64 := by
-  have hfail : ¬ ((addr - base).toNat + 8 ≤ bs.length) := by rw [BitVec.toNat_sub]; omega
-  conv => lhs; unfold readMemRegions
-  simp only [MemWidth.bytes, hfail, decide_false, Bool.false_eq_true, ↓reduceIte]
-
-private theorem bucketSlotAddr_toNat {ctrl allocBase : BitVec 64} {buckets idx : Nat}
-    (hctrl : ctrl.toNat = allocBase.toNat + 16 * buckets) (hidx : idx < buckets) :
-    (bucketSlotAddr ctrl idx).toNat = allocBase.toNat + 16 * (buckets - 1 - idx) := by
-  unfold bucketSlotAddr; rw [BitVec.toNat_sub, BitVec.toNat_ofNat]; have := ctrl.isLt; omega
-
-private theorem fullSlots_disjoint_read (mapPtr ctrl allocBase : BitVec 64) (hdrBs : List (BitVec 8))
-    (entries : List BucketEntry) (hmap : mapPtr.toNat + hdrBs.length ≤ 2 ^ 64) (hhdr : 0 < hdrBs.length)
-    (hctrl : ctrl.toNat = allocBase.toNat + 16 * entries.length) :
-    ∀ n ≤ entries.length,
-      ptsTo mapPtr .full hdrBs ∗ regionsOwn (fullSlotRegions ctrl entries n) ⊢
-        ⌜∀ idx k' v', idx < n → entries[idx]? = some (.full k' v') →
-          (mapPtr.toNat + hdrBs.length ≤ (bucketSlotAddr ctrl idx).toNat ∨ (bucketSlotAddr ctrl idx).toNat + 16 ≤ mapPtr.toNat) ∧
-          readMemRegions (sepRegionsToMem (fullSlotRegions ctrl entries n)) (bucketSlotAddr ctrl idx) .X64 = some (leBytes64 k')⌝ ∗
-        ptsTo mapPtr .full hdrBs ∗ regionsOwn (fullSlotRegions ctrl entries n)
-  | 0, _ => pure_sepConj_intro_left (fun _ _ _ h => by omega) Entails.rfl
-  | n + 1, hn => by
-      simp only [fullSlotRegions]; cases hcur : entries[n]?.getD .empty with
-      | empty | deleted =>
-          exact Entails.trans (fullSlots_disjoint_read mapPtr ctrl allocBase hdrBs entries hmap hhdr hctrl n (by omega))
-            (pure_sepConj_elim_left fun hr => pure_sepConj_intro_left (fun idx k' v' hlt hget =>
-              hr idx k' v' (Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hlt) fun h => by subst h; simp [hget] at hcur) hget) Entails.rfl)
-      | full k0 v0 =>
-          have han := bucketSlotAddr_toNat hctrl (by omega : n < entries.length)
-          have hctrl_lt := ctrl.isLt; have hlen16 : (leBytes64 k0 ++ leBytes64 v0).length = 16 := rfl
-          dsimp only [regionsOwn]
-          refine Entails.trans (by sep_perm) (Entails.trans (sepConj_mono_left (regionsOwn (fullSlotRegions ctrl entries n))
-            (ptsTo_full_disjoint (dq2 := .full) hmap (by omega : (bucketSlotAddr ctrl n).toNat + (leBytes64 k0 ++ leBytes64 v0).length ≤ 2 ^ 64))) ?_)
-          rw [sepConj_assoc]; refine pure_sepConj_elim_left fun hdn => Entails.trans (by sep_perm) (Entails.trans
-            (sepConj_mono_left (ptsTo (bucketSlotAddr ctrl n) .full (leBytes64 k0 ++ leBytes64 v0))
-              (fullSlots_disjoint_read mapPtr ctrl allocBase hdrBs entries hmap hhdr hctrl n (by omega))) ?_)
-          rw [sepConj_assoc]; refine pure_sepConj_elim_left fun hrest => pure_sepConj_intro_left (fun idx k' v' hlt hget => ?_) (by sep_perm)
-          by_cases heq : n = idx
-          · subst heq; simp only [hget, Option.getD_some, BucketEntry.full.injEq] at hcur; rcases hcur with ⟨rfl, rfl⟩
-            exact ⟨by omega, by
-              simp only [sepRegionsToMem, List.map_cons, readMemRegions, MemWidth.bytes, BitVec.sub_self,
-                BitVec.toNat_zero, Nat.zero_add, hlen16, show 8 ≤ 16 by omega, decide_true, ↓reduceIte]
-              rw [Carbon.Pure.readSlice, List.drop_zero, List.take_left' (show (leBytes64 k').length = 8 from rfl)]⟩
-          · have hai := bucketSlotAddr_toNat hctrl (by omega : idx < entries.length)
-            have ⟨hd, hr⟩ := hrest idx k' v' (by omega) hget
-            exact ⟨hd, by simp only [sepRegionsToMem, List.map_cons]; rw [readMemRegions_cons_skip (by omega) (by omega)]; exact hr⟩
-
-private theorem readMemRegions_hdr (mapPtr : BitVec 64) (h : RawMapHdr) (rest : List ReadRegion) :
-    readMemRegions ((mapPtr, rawMapHdrBytes h) :: rest) (mapPtr + 0x18#64) .X64 = some (leBytes64 h.items) ∧
-    readMemRegions16 ((mapPtr, rawMapHdrBytes h) :: rest) mapPtr = some (leBytes64 h.ctrl ++ leBytes64 h.bucketMask) := by
-  have hlen32 : (rawMapHdrBytes h).length = 32 := by simp [rawMapHdrBytes]
-  have hsub : (mapPtr + 0x18#64 - mapPtr).toNat = 24 := by rw [BitVec.add_comm, BitVec.add_sub_cancel]; rfl
-  refine ⟨by
-    simp only [readMemRegions, MemWidth.bytes, hsub, hlen32, show 24 + 8 ≤ 32 by omega, decide_true, ↓reduceIte]
-    unfold Carbon.Pure.readSlice rawMapHdrBytes
-    rw [List.drop_left' (show (leBytes64 h.ctrl ++ leBytes64 h.bucketMask ++ leBytes64 h.growthLeft).length = 24 from rfl),
-        List.take_of_length_le (show (leBytes64 h.items).length ≤ 8 by simp)], by
-    simp only [readMemRegions16, BitVec.sub_self, BitVec.toNat_zero, Nat.zero_add, hlen32, show 16 ≤ 32 by omega, decide_true, ↓reduceIte]
-    unfold Carbon.Pure.readSlice rawMapHdrBytes
-    rw [List.drop_zero, List.append_assoc (leBytes64 h.ctrl ++ leBytes64 h.bucketMask),
-        List.take_left' (show (leBytes64 h.ctrl ++ leBytes64 h.bucketMask).length = 16 from rfl)]⟩
-
-/-! ## 3. Pure Fuel-Evaluation Proofs over `hbContainsKeyPureFuelBlk*` -/
+private theorem tableBucketsOwn_focus_key {ctrl : BitVec 64} {entries : List BucketEntry}
+    {idx : Nat} {k' v' : BitVec 64}
+    (hidx : idx < entries.length) (hget : entries[idx]? = some (.full k' v')) :
+    TableBucketsOwn ctrl entries ⊢
+      ptsTo (bucketSlotAddr ctrl idx) .full (leBytes64 k') ∗
+      (ptsTo (bucketSlotAddr ctrl idx) .full (leBytes64 k') -∗ TableBucketsOwn ctrl entries) := by
+  unfold TableBucketsOwn
+  iStart
+  iDestruct (tableBucketsPrefixOwn_focus ctrl entries entries.length hidx) as [hslot hback1]
+  simp only [hget, Option.getD_some, BucketSlotOwn]
+  have hslice : AtomSep.Pure.readSlice (leBytes64 k' ++ leBytes64 v') 0 8 = leBytes64 k' := by
+    simp only [AtomSep.Pure.readSlice, List.drop_zero]
+    exact List.take_left' (show (leBytes64 k').length = 8 from rfl)
+  have hfocus : ptsTo (bucketSlotAddr ctrl idx) .full (leBytes64 k' ++ leBytes64 v') ⊢
+      ptsTo (bucketSlotAddr ctrl idx) .full (leBytes64 k') ∗
+      (ptsTo (bucketSlotAddr ctrl idx) .full (leBytes64 k') -∗
+        ptsTo (bucketSlotAddr ctrl idx) .full (leBytes64 k' ++ leBytes64 v')) := by
+    simpa [hslice] using ptsTo_focus_ro (base := bucketSlotAddr ctrl idx)
+      (addr := bucketSlotAddr ctrl idx) (dq := .full)
+      (fullBs := leBytes64 k' ++ leBytes64 v') (off := 0) (len := 8)
+      (by simp) (by simp)
+  iDestruct (hfocus) as [hkey hback2]
+  iSplitL [hkey]
+  · iExact hkey
+  · iIntros hkey
+    iCombine hback2 hkey as hp2
+    iDestruct (sepImp_mp _ _) as hslot
+    iCombine hback1 hslot as hp1
+    iDestruct (sepImp_mp _ _) as htbl
+    iExact htbl
 
 private abbrev allFF128 : BitVec 128 := 0xffffffffffffffffffffffffffffffff#128
-private abbrev retOf (key : BitVec 64) (m : CliMap) : BitVec 64 := if (cliMapLookup key m).isSome then 1#64 else 0#64
+private abbrev retOf (key : BitVec 64) (m : CliMap) : BitVec 64 :=
+  if (cliMapLookup key m).isSome then 1#64 else 0#64
 private abbrev ctrlWord (entries : List BucketEntry) (k pos : Nat) : BitVec 128 :=
   (leWord64 (mirrorCtrlBytes (2 ^ k) (entries.map BucketEntry.ctrlByte)) pos).zeroExtend 128
 private abbrev NoMatchAt (entries : List BucketEntry) (k pos : Nat) (key : BitVec 64) (l : Nat) : Prop :=
-  groupLaneByte entries pos l = h2Tag key → ∀ val : BitVec 64, entries[(pos + l) % (2 ^ k)]? ≠ some (.full key val)
-private abbrev TableMemOk (mem : List ReadRegion) (ctrl : BitVec 64) (k : Nat) (entries : List BucketEntry) : Prop :=
-  (∀ pos < 2 ^ k, readMemRegions mem (ctrl + BitVec.ofNat 64 pos) .X64 =
-    some (Carbon.Pure.readSlice (mirrorCtrlBytes (2 ^ k) (entries.map BucketEntry.ctrlByte)) pos 8)) ∧
-  (∀ idx k' v', idx < 2 ^ k → entries[idx]? = some (.full k' v') →
-    readMemRegions mem (bucketSlotAddr ctrl idx) .X64 = some (leBytes64 k'))
+  groupLaneByte entries pos l = h2Tag key → ∀ val : BitVec 64,
+    entries[(pos + l) % (2 ^ k)]? ≠ some (.full key val)
 
-private theorem contains_inner_loop_ok {mem : List ReadRegion}
-    {ctrl key : BitVec 64} {v0 : BitVec 128} {k pos step contFuel : Nat} {entries : List BucketEntry} {m : CliMap}
-    (hk30 : k ≤ 30) (hlen : entries.length = 2 ^ k) (hpos : pos < 2 ^ k) (href : RefinesAssocMap entries m)
-    (hread_slot : ∀ idx k' v', idx < 2 ^ k → entries[idx]? = some (.full k' v') →
-      readMemRegions mem (bucketSlotAddr ctrl idx) .X64 = some (leBytes64 k'))
-    (hcont : (∀ l < 8, NoMatchAt entries k pos key l) → ∀ f, contFuel ≤ f →
-      hbContainsKeyPureFuelBlk5 mem f (ctrlWord entries k pos) allFF128 (BitVec.ofNat 64 (step * 8))
-        (BitVec.ofNat 64 pos) (BitVec.ofNat 64 (2 ^ k - 1)) ctrl v0 key = some (retOf key m)) :
-    ∀ (n fuel : Nat) (curMask : BitVec 8), 2 * n + contFuel ≤ fuel → curMask.toNat < n → curMask ≠ 0#8 →
+
+
+/-! ## 3. Machine-Level Contracts (`hb_contains_key_atom_ok` & `hb_contains_key_ok`) -/
+
+private theorem u64MapOwn_open (block : BitVec 64 → Nat → SepProp) (mapPtr : BitVec 64)
+    (entries : List BucketEntry) (m : CliMap) :
+    U64MapOwn block mapPtr entries m =
+      (∃ₛ h : RawMapHdr,
+        ⌜mapPtr ≠ 0#64 ∧
+          mapPtr.toNat % 8 = 0 ∧
+          mapPtr.toNat + 32 ≤ 2 ^ 64 ∧
+          SwissTableInv entries h.growthLeft.toNat h.items.toNat ∧
+          RefinesAssocMap entries m⌝ ∗
+        (ptsTo mapPtr .full (leBytes64 h.ctrl) ∗
+          ptsTo (mapPtr + 8#64) .full (leBytes64 h.bucketMask) ∗
+          ptsTo (mapPtr + 16#64) .full (leBytes64 h.growthLeft) ∗
+          ptsTo (mapPtr + 24#64) .full (leBytes64 h.items)) ∗
+        TableBackingOwn block h entries) := rfl
+
+private theorem tableBackingOwn_allocated (block : BitVec 64 → Nat → SepProp)
+    (h : RawMapHdr) (entries : List BucketEntry) {k : Nat} (hlen : entries.length = 2 ^ k) :
+    TableBackingOwn block h entries =
+      (⌜h.bucketMask = BitVec.ofNat 64 (2 ^ k - 1) ∧
+        h.growthLeft = BitVec.ofNat 64 h.growthLeft.toNat ∧
+        h.items = BitVec.ofNat 64 h.items.toNat ∧
+        h.ctrl - BitVec.ofNat 64 (16 * 2 ^ k) ≠ 0#64 ∧
+        (h.ctrl - BitVec.ofNat 64 (16 * 2 ^ k)).toNat % 16 = 0 ∧
+        h.ctrl.toNat = (h.ctrl - BitVec.ofNat 64 (16 * 2 ^ k)).toNat + 16 * 2 ^ k ∧
+        (h.ctrl - BitVec.ofNat 64 (16 * 2 ^ k)).toNat + tableAllocBytes (2 ^ k) ≤ USER_VA_LIMIT ∧
+        (h.ctrl - BitVec.ofNat 64 (16 * 2 ^ k)).toNat + tableAllocBytes (2 ^ k) ≤ 2 ^ 64⌝ ∗
+      block (h.ctrl - BitVec.ofNat 64 (16 * 2 ^ k)) (tableAllocBytes (2 ^ k)) ∗
+      TableBucketsOwn h.ctrl entries ∗
+      ptsTo h.ctrl .full (mirrorCtrlBytes (2 ^ k) (entries.map BucketEntry.ctrlByte))) := by
+  have hne : entries.isEmpty = false := by
+    cases entries with
+    | nil => simp at hlen; have := Nat.two_pow_pos k; omega
+    | cons _ _ => rfl
+  unfold TableBackingOwn
+  simp only [hne, Bool.false_eq_true, ↓reduceIte, hlen]
+
+/-- Inner loop (Blocks 3 ↔ 4 → Block 8 or Block 5): scans set match-mask lanes in a group. -/
+private theorem hb_contains_key_inner_loop {onExit : ProcessOutcome → Prop} {cfg : CallCfg}
+    {allocaBase : AllocaId → BitVec 64} {post tailPost : List Val → SepProp}
+    {Frame : SepProp} {ctrl key : BitVec 64} {v0 : BitVec 128} {k pos step : Nat}
+    {entries : List BucketEntry} {m : CliMap}
+    (hk30 : k ≤ 30) (hlen : entries.length = 2 ^ k) (hpos : pos < 2 ^ k)
+    (href : RefinesAssocMap entries m)
+    (hret1 : (∃ v', cliMapLookup key m = some v') →
+      Frame ∗ TableBucketsOwn ctrl entries ∗
+        ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries.map BucketEntry.ctrlByte)) ⊢
+      post [.i64 1#64])
+    (hcont : (∀ l < 8, NoMatchAt entries k pos key l) →
+      Frame ∗ TableBucketsOwn ctrl entries ∗
+        ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries.map BucketEntry.ctrlByte)) ⊢
+      wpBlock onExit cfg hbContainsKeyIR allocaBase post 5
+        [.v128 (ctrlWord entries k pos), .v128 allFF128,
+         .i64 (BitVec.ofNat 64 (step * 8)), .i64 (BitVec.ofNat 64 pos),
+         .i64 (BitVec.ofNat 64 (2 ^ k - 1)), .i64 ctrl, .v128 v0, .i64 key] tailPost) :
+    ∀ (n : Nat) (curMask : BitVec 8), curMask.toNat < n → curMask ≠ 0#8 →
       (∀ l < 8, curMask.getLsbD l = true → groupLaneByte entries pos l = h2Tag key) →
       (∀ l < 8, curMask.getLsbD l = false → NoMatchAt entries k pos key l) →
-      hbContainsKeyPureFuelBlk3 mem fuel (VDec.IR.expandByteMask curMask &&& 0x8080808080808080#64)
-        (BitVec.ofNat 64 pos) (BitVec.ofNat 64 (2 ^ k - 1)) ctrl key
-        (ctrlWord entries k pos) allFF128 (BitVec.ofNat 64 (step * 8)) v0 = some (retOf key m)
-  | 0, _, _, _, hn, _, _, _ => by omega
-  | n + 1, 0, _, hfuel, _, _, _, _ => by omega
-  | n + 1, fuel' + 1, curMask, hfuel, hn, hcur_ne, hsub, hdels => by
+      Frame ∗ TableBucketsOwn ctrl entries ∗
+        ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries.map BucketEntry.ctrlByte)) ⊢
+      wpBlock onExit cfg hbContainsKeyIR allocaBase post 3
+        [.i64 (VDec.IR.expandByteMask curMask &&& 0x8080808080808080#64),
+         .i64 (BitVec.ofNat 64 pos), .i64 (BitVec.ofNat 64 (2 ^ k - 1)),
+         .i64 ctrl, .i64 key, .v128 (ctrlWord entries k pos),
+         .v128 allFF128, .i64 (BitVec.ofNat 64 (step * 8)), .v128 v0] tailPost
+  | 0, _, hn, _, _, _ => by omega
+  | n + 1, curMask, hn, hcur_ne, hsub, hdels => by
       have hpow_le : 2 ^ k ≤ 2 ^ 30 := Nat.pow_le_pow_right (by omega) hk30
       let mask64 := VDec.IR.expandByteMask curMask &&& 0x8080808080808080#64
       let laneBv := BitVec.ofNat 64 (Arm64.countLeadingZeros (Arm64.reverseBits mask64)) >>> 3
       let lane := laneBv.toNat
       obtain ⟨hlane_lt, hlane_set, _, hclr⟩ := VDec.IR.rbit_clz_lsr3_msbMask_spec curMask hcur_ne
-      change lane < 8 at hlane_lt; change curMask.getLsbD lane = true at hlane_set
+      change lane < 8 at hlane_lt
+      change curMask.getLsbD lane = true at hlane_set
       have hgl := hsub lane hlane_lt hlane_set
-      have hnot_pad : ¬ (entries.length = 4 ∧ 4 ≤ pos + lane ∧ pos + lane < 8) := fun ⟨hb4, hlo, hhi⟩ =>
-        h2Tag_ne_tagEmpty key (hgl.symm.trans (groupLaneByte_of_four_pad hb4 hlo hhi))
+      have hnot_pad : ¬ (entries.length = 4 ∧ 4 ≤ pos + lane ∧ pos + lane < 8) :=
+        fun ⟨hb4, hlo, hhi⟩ =>
+          h2Tag_ne_tagEmpty key (hgl.symm.trans (groupLaneByte_of_four_pad hb4 hlo hhi))
       let idx := (pos + lane) % (2 ^ k)
       have hidx_lt : idx < 2 ^ k := Nat.mod_lt _ (Nat.two_pow_pos k)
       have hctrl_idx : (entries[idx]'(by omega)).ctrlByte = h2Tag key := by
         unfold groupLaneByte at hgl; dsimp only at hgl; simp only [hnot_pad, ↓reduceIte] at hgl
-        rwa [show entries[(pos + lane) % entries.length]? = some (entries[idx]'(by omega)) by simp only [hlen]; exact List.getElem?_eq_getElem (by omega)] at hgl
+        rwa [show entries[(pos + lane) % entries.length]? = some (entries[idx]'(by omega)) by
+          simp only [hlen]; exact List.getElem?_eq_getElem (by omega)] at hgl
       obtain ⟨k', v', hent_eq, _⟩ := isFull_of_ctrlByte_eq_h2Tag hctrl_idx
-      have hget_kv : entries[idx]? = some (.full k' v') := by rw [List.getElem?_eq_getElem (by omega), hent_eq]
-      have haddr_eq : (ctrl - (((BitVec.ofNat 64 pos + laneBv) &&& BitVec.ofNat 64 (2 ^ k - 1)) <<< 4)) + 0xfffffffffffffff0#64 = bucketSlotAddr ctrl idx := by
+      have hget_kv : entries[idx]? = some (.full k' v') := by
+        rw [List.getElem?_eq_getElem (by omega), hent_eq]
+      have haddr_eq :
+          (ctrl - (((BitVec.ofNat 64 pos +
+            BitVec.ofNat 64 (Arm64.countLeadingZeros (Arm64.reverseBits
+              (VDec.IR.expandByteMask curMask &&& 0x8080808080808080#64))) >>> 3) &&&
+            BitVec.ofNat 64 (2 ^ k - 1)) <<< 4)) + 0xfffffffffffffff0#64 =
+          bucketSlotAddr ctrl idx := by
         rw [and_two_pow_sub_one_eq _ hk30, show (BitVec.ofNat 64 pos + laneBv).toNat = pos + lane by
-          rw [BitVec.toNat_add, BitVec.toNat_ofNat]; change (pos % 2 ^ 64 + laneBv.toNat) % 2 ^ 64 = _; omega]; exact inner_slot_addr_eq ctrl
-      rw [hbContainsKeyPureFuelBlk3_succ]; dsimp only [bind]
-      rw [show (ctrl - (((BitVec.ofNat 64 pos + BitVec.ofNat 64 (Arm64.countLeadingZeros (Arm64.reverseBits mask64)) >>> 3) &&&
-        BitVec.ofNat 64 (2 ^ k - 1)) <<< 4)) + 0xfffffffffffffff0#64 = bucketSlotAddr ctrl idx from haddr_eq, hread_slot idx k' v' hidx_lt hget_kv]
-      simp only [Option.bind_some, word64OfBytesLE_leBytes64, conditionHolds_EQ_subPState]
-      by_cases hk_eq : key = k'
-      · subst hk_eq; have hlook : cliMapLookup key m = some v' := (assocLookup_eq_cliMapLookup key m).symm.trans ((href.2.2 key v').mpr ⟨idx, hget_kv⟩)
-        cases fuel' with | zero => omega | succ _ => simp [retOf, hlook, hbContainsKeyPureFuelBlk8]
-      · simp only [beq_false_of_ne hk_eq, Bool.false_eq_true, ↓reduceIte]
-        cases fuel' with | zero => omega | succ fuel'' =>
-          rw [hbContainsKeyPureFuelBlk4_succ, conditionHolds_NE_logicalPState]
-          let nextMask := curMask &&& ~~~(1#8 <<< lane)
-          obtain ⟨hnext_lt, hnext_bits⟩ := clearBit8_spec hlane_lt hlane_set
-          change nextMask.toNat < curMask.toNat at hnext_lt
-          change ((mask64 - 1#64) &&& mask64) = VDec.IR.expandByteMask nextMask &&& 0x8080808080808080#64 at hclr
-          have hdels' : ∀ l < 8, nextMask.getLsbD l = false → NoMatchAt entries k pos key l := fun l hl hnb hgl_l val hbad => by
+          rw [BitVec.toNat_add, BitVec.toNat_ofNat]
+          change (pos % 2 ^ 64 + laneBv.toNat) % 2 ^ 64 = _; omega]
+        exact inner_slot_addr_eq ctrl
+      iStart
+      iDestruct (tableBucketsOwn_focus_key (by omega) hget_kv) as [hslotKey hback_bk]
+      wp_block
+      repeat wp_pure
+      rw [haddr_eq]
+      wp_steps
+      iCombine hback_bk hslotKey as hpair_bk
+      iDestruct (sepImp_mp (ptsTo (bucketSlotAddr ctrl idx) .full (leBytes64 k'))
+        (TableBucketsOwn ctrl entries)) as hbuckets
+      wp_branch
+      · intro hkeq
+        have hk_eq : key = k' := by
+          dsimp only [evalCond, envGet, Val.asFlags] at hkeq
+          rw [conditionHolds_EQ_subPState, beq_iff_eq] at hkeq
+          exact hkeq
+        subst hk_eq
+        have hlook : cliMapLookup key m = some v' :=
+          (assocLookup_eq_cliMapLookup key m).symm.trans ((href.2.2 key v').mpr ⟨idx, hget_kv⟩)
+        wp_steps
+        refine EnvsEntails.conseq_goal VDec.V2.wpTerm_ret ?_
+        dsimp only [envGetList, envGet]
+        refine EnvsEntails.conseq_goal (hret1 ⟨v', hlook⟩) ?_
+        iFrame
+      · intro hkne
+        have hk_ne : key ≠ k' := fun heq => by
+          dsimp only [evalCond, envGet, Val.asFlags] at hkne
+          rw [conditionHolds_EQ_subPState, heq, beq_self_eq_true] at hkne
+          cases hkne
+        wp_steps
+        let nextMask := curMask &&& ~~~(1#8 <<< lane)
+        obtain ⟨hnext_lt, hnext_bits⟩ := clearBit8_spec hlane_lt hlane_set
+        change nextMask.toNat < curMask.toNat at hnext_lt
+        have hclr' :
+            ((VDec.IR.expandByteMask curMask &&& 0x8080808080808080#64) - 1#64) &&&
+              (VDec.IR.expandByteMask curMask &&& 0x8080808080808080#64) =
+            VDec.IR.expandByteMask nextMask &&& 0x8080808080808080#64 := hclr
+        have hdels' : ∀ l < 8, nextMask.getLsbD l = false → NoMatchAt entries k pos key l :=
+          fun l hl hnb hgl_l val hbad => by
             rw [hnext_bits l hl] at hnb
             by_cases hll : l = lane
-            · subst hll; change entries[idx]? = some (.full key val) at hbad; rw [hget_kv] at hbad; injection hbad with hf; injection hf with hke _; exact hk_eq hke.symm
-            · rw [decide_eq_true hll, Bool.true_and] at hnb; exact hdels l hl hnb hgl_l val hbad
-          change (if (((mask64 - 1#64) &&& mask64) != 0#64) = true then _ else _) = _; rw [hclr]
-          by_cases hnext_zero : nextMask = 0#8
-          · simp only [(VDec.IR.expandByteMask_and_msb_eq_zero_iff nextMask).mpr hnext_zero, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-            exact hcont (fun l hl => hdels' l hl (by rw [hnext_zero]; simp)) fuel'' (by omega)
-          · have hne0 : VDec.IR.expandByteMask nextMask &&& 0x8080808080808080#64 ≠ 0#64 := fun hz =>
-              hnext_zero ((VDec.IR.expandByteMask_and_msb_eq_zero_iff nextMask).mp hz)
-            simp only [bne_iff_ne.mpr hne0, ↓reduceIte]
-            exact contains_inner_loop_ok hk30 hlen hpos href hread_slot hcont n fuel'' nextMask (by omega) (by omega) hnext_zero
-              (fun l hl hnb => hsub l hl (by rw [hnext_bits l hl, Bool.and_eq_true] at hnb; exact hnb.2)) hdels'
+            · subst hll
+              change entries[idx]? = some (.full key val) at hbad
+              rw [hget_kv] at hbad; injection hbad with hf; injection hf with hke _
+              exact hk_ne hke.symm
+            · rw [decide_eq_true hll, Bool.true_and] at hnb
+              exact hdels l hl hnb hgl_l val hbad
+        wp_branch
+        · intro hnext_nz
+          have hnext_ne : nextMask ≠ 0#8 := fun hz => by
+            dsimp only [evalCond, envGet, Val.asFlags] at hnext_nz
+            rw [conditionHolds_NE_logicalPState, hclr',
+                (VDec.IR.expandByteMask_and_msb_eq_zero_iff nextMask).mpr hz] at hnext_nz
+            simp at hnext_nz
+          rw [hclr']
+          refine EnvsEntails.conseq_goal
+            (hb_contains_key_inner_loop hk30 hlen hpos href hret1 hcont n nextMask
+              (by omega) hnext_ne
+              (fun l hl hnb => hsub l hl (by rw [hnext_bits l hl, Bool.and_eq_true] at hnb; exact hnb.2))
+              hdels') ?_
+          iFrame
+        · intro hnext_z
+          have hnext_zero : nextMask = 0#8 := by
+            dsimp only [evalCond, envGet, Val.asFlags] at hnext_z
+            rw [conditionHolds_NE_logicalPState, hclr'] at hnext_z
+            exact (VDec.IR.expandByteMask_and_msb_eq_zero_iff nextMask).mp
+              (by simpa [bne_iff_ne] using hnext_z)
+          refine EnvsEntails.conseq_goal
+            (hcont (fun l hl => hdels' l hl (by rw [hnext_zero]; simp))) ?_
+          iFrame
 
-private theorem contains_probe_loop_ok {mem : List ReadRegion}
-    {ctrl key : BitVec 64} {k growthLeft items : Nat} {entries : List BucketEntry} {m : CliMap}
+/-- Outer triangular NEON probe loop (Blocks 2 → 3/4/5 → 6 → 2 or 7/8). -/
+private theorem hb_contains_key_outer_loop {onExit : ProcessOutcome → Prop} {cfg : CallCfg}
+    {allocaBase : AllocaId → BitVec 64} {post tailPost : List Val → SepProp}
+    {Frame : SepProp} {ctrl key : BitVec 64} {k growthLeft items : Nat}
+    {entries : List BucketEntry} {m : CliMap}
     (hk2 : 2 ≤ k) (hk30 : k ≤ 30) (hlen : entries.length = 2 ^ k)
-    (hinv : SwissTableInv entries growthLeft items) (href : RefinesAssocMap entries m) (hmem : TableMemOk mem ctrl k entries) :
-    ∀ (rem step fuel : Nat) (rawPos : BitVec 64), rem * 520 ≤ fuel → step + rem = 2 ^ k →
-      rawPos &&& BitVec.ofNat 64 (2 ^ k - 1) = BitVec.ofNat 64 (probeGroupPos (fxHash key) (2 ^ k) step) →
-      (∀ s l : Nat, s < step → l < 8 → groupLaneByte entries (probeGroupPos (fxHash key) (2 ^ k) s) l ≠ TAG_EMPTY) →
-      (∀ s l : Nat, s < step → l < 8 → NoMatchAt entries k (probeGroupPos (fxHash key) (2 ^ k) s) key l) →
-      hbContainsKeyPureFuelBlk2 mem fuel rawPos (BitVec.ofNat 64 (2 ^ k - 1)) ctrl
-        (VDec.IR.evalDup8b ((fxState key >>> 57).truncate 32)) allFF128 key (BitVec.ofNat 64 (step * 8)) = some (retOf key m)
-  | 0, step, _, _, _, hrem, _, hno_empty, _ => by
-      exfalso; rcases hinv with ⟨rfl, _, _⟩ | ⟨k', _, _, hlen', hitems, hcap, _⟩
+    (hinv : SwissTableInv entries growthLeft items) (href : RefinesAssocMap entries m)
+    (hret0 : cliMapLookup key m = none →
+      Frame ∗ TableBucketsOwn ctrl entries ∗
+        ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries.map BucketEntry.ctrlByte)) ⊢
+      post [.i64 0#64])
+    (hret1 : (∃ v', cliMapLookup key m = some v') →
+      Frame ∗ TableBucketsOwn ctrl entries ∗
+        ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries.map BucketEntry.ctrlByte)) ⊢
+      post [.i64 1#64]) :
+    ∀ (rem step : Nat) (rawPos : BitVec 64), step + rem = 2 ^ k →
+      rawPos &&& BitVec.ofNat 64 (2 ^ k - 1) =
+        BitVec.ofNat 64 (probeGroupPos (fxHash key) (2 ^ k) step) →
+      (∀ s l : Nat, s < step → l < 8 →
+        groupLaneByte entries (probeGroupPos (fxHash key) (2 ^ k) s) l ≠ TAG_EMPTY) →
+      (∀ s l : Nat, s < step → l < 8 →
+        NoMatchAt entries k (probeGroupPos (fxHash key) (2 ^ k) s) key l) →
+      Frame ∗ TableBucketsOwn ctrl entries ∗
+        ptsTo ctrl .full (mirrorCtrlBytes (2 ^ k) (entries.map BucketEntry.ctrlByte)) ⊢
+      wpBlock onExit cfg hbContainsKeyIR allocaBase post 2
+        [.i64 rawPos, .i64 (BitVec.ofNat 64 (2 ^ k - 1)), .i64 ctrl,
+         .v128 (VDec.IR.evalDup8b ((fxState key >>> 57).truncate 32)),
+         .v128 allFF128, .i64 key, .i64 (BitVec.ofNat 64 (step * 8))] tailPost
+  | 0, step, _, hrem, _, hno_empty, _ => by
+      exfalso
+      rcases hinv with ⟨rfl, _, _⟩ | ⟨k', _, _, hlen', hitems, hcap, _⟩
       · simp at hlen; have := Nat.two_pow_pos k; omega
       · have hk_eq : k' = k := Classical.byContradiction fun hne => by
           have := hlen'.symm.trans hlen
-          rcases Nat.lt_or_gt_of_ne hne with h | h <;> have := Nat.pow_lt_pow_right (by omega : 1 < 2) h <;> omega
-        subst hk_eq; obtain ⟨s, l, hs, hl, hem⟩ := exists_probe_empty_group (fxHash key) hk2 hlen hitems hcap
+          rcases Nat.lt_or_gt_of_ne hne with hlt | hlt <;>
+            have := Nat.pow_lt_pow_right (by omega : 1 < 2) hlt <;> omega
+        subst hk_eq
+        obtain ⟨s, l, hs, hl, hem⟩ := exists_probe_empty_group (fxHash key) hk2 hlen hitems hcap
         exact hno_empty s l (by omega) hl hem
-  | rem + 1, _, 0, _, hfuel, _, _, _, _ => by omega
-  | rem + 1, step, fuel' + 1, rawPos, hfuel, hrem, hraw, hno_empty, hno_match_prev => by
+  | rem + 1, step, rawPos, hrem, hraw, hno_empty, hno_match_prev => by
       let pos := probeGroupPos (fxHash key) (2 ^ k) step
+      let v0 : BitVec 128 := VDec.IR.evalDup8b ((fxState key >>> 57).truncate 32)
+      let ctrlBs := mirrorCtrlBytes (2 ^ k) (entries.map BucketEntry.ctrlByte)
       have hpow_le : 2 ^ k ≤ 2 ^ 30 := Nat.pow_le_pow_right (by omega) hk30
       have hpos_lt : pos < 2 ^ k := Nat.mod_lt _ (Nat.two_pow_pos k)
       have hb_shape : entries.length = 4 ∨ 8 ≤ entries.length :=
-        if hk2' : k = 2 then Or.inl (by subst hk2'; exact hlen) else Or.inr (by have := Nat.pow_le_pow_right (by omega : 0 < 2) (show 3 ≤ k by omega); omega)
-      let ctrlBs := mirrorCtrlBytes (2 ^ k) (entries.map BucketEntry.ctrlByte)
-      have hlane_ctrl : ∀ i < 8, VDec.IR.byteLane64 (leWord64 ctrlBs pos) i = groupLaneByte entries pos i := fun i hi => by
-        change Pure.byteLane64 (leWord64 ctrlBs pos) i = _; dsimp only [ctrlBs]; rw [← hlen]; exact byteLane64_leWord64_mirrorCtrlBytes hb_shape (by omega) hi
+        if hk2' : k = 2 then Or.inl (by subst hk2'; exact hlen)
+        else Or.inr (by have := Nat.pow_le_pow_right (by omega : 0 < 2) (show 3 ≤ k by omega); omega)
+      have hctrlBs_len : ctrlBs.length = 2 ^ k + 8 := by
+        dsimp only [ctrlBs]; rw [← hlen]
+        exact mirrorCtrlBytes_length (List.length_map _) hb_shape
+      have hlane_ctrl : ∀ i < 8, VDec.IR.byteLane64 (leWord64 ctrlBs pos) i =
+          groupLaneByte entries pos i := fun i hi => by
+        change Pure.byteLane64 (leWord64 ctrlBs pos) i = _
+        dsimp only [ctrlBs]; rw [← hlen]
+        exact byteLane64_leWord64_mirrorCtrlBytes hb_shape (by omega) hi
       let matchMask := VDec.IR.packMask8 (fun i => groupLaneByte entries pos i == h2Tag key)
       let emptyMask := VDec.IR.packMask8 (fun i => groupLaneByte entries pos i == TAG_EMPTY)
-      have hmatch_eq : (VDec.IR.evalCmeq8b (ctrlWord entries k pos) (VDec.IR.evalDup8b ((fxState key >>> 57).truncate 32))).truncate 64 &&&
-          0x8080808080808080#64 = VDec.IR.expandByteMask matchMask &&& 0x8080808080808080#64 := by
+      have hmatch_eq :
+          BitVec.truncate 64 (evalCmeq8b (BitVec.zeroExtend 128 (leWord64 ctrlBs pos)) v0) &&&
+            0x8080808080808080#64 =
+          VDec.IR.expandByteMask matchMask &&& 0x8080808080808080#64 := by
+        dsimp only [v0]
         rw [VDec.IR.evalCmeq8b_dup8b_eq, fxState_h2Tag_trunc, Pure.truncate64_zeroExtend128]
-        exact congrArg (fun x => VDec.IR.expandByteMask x &&& 0x8080808080808080#64) (VDec.IR.packMask8_congr fun i hi => by rw [hlane_ctrl i hi])
-      have hafter : (∀ l < 8, NoMatchAt entries k pos key l) → ∀ f, rem * 520 + 2 ≤ f →
-          hbContainsKeyPureFuelBlk5 mem f (ctrlWord entries k pos) allFF128 (BitVec.ofNat 64 (step * 8)) (BitVec.ofNat 64 pos)
-            (BitVec.ofNat 64 (2 ^ k - 1)) ctrl (VDec.IR.evalDup8b ((fxState key >>> 57).truncate 32)) key = some (retOf key m) := fun hgroup f hf => by
-        cases f with | zero => omega | succ f' =>
-          have hempty_eq : VDec.IR.evalCmeq8b (ctrlWord entries k pos) allFF128 = (VDec.IR.expandByteMask emptyMask).zeroExtend 128 := by
-            rw [VDec.IR.evalCmeq8b_allFF_eq]; exact congrArg (fun x => (VDec.IR.expandByteMask x).zeroExtend 128) (VDec.IR.packMask8_congr fun i hi => by rw [hlane_ctrl i hi]; rfl)
-          have hno_match_le : ∀ s l : Nat, s ≤ step → l < 8 → NoMatchAt entries k (probeGroupPos (fxHash key) (2 ^ k) s) key l :=
-            fun s l hs hl => if hlt : s < step then hno_match_prev s l hlt hl else (show s = step by omega) ▸ hgroup l hl
-          rw [hbContainsKeyPureFuelBlk5_succ, hempty_eq, VDec.IR.evalUmaxv8b_expandByteMask_zext64_bit0]
-          by_cases hem_zero : emptyMask = 0#8
-          · simp only [hem_zero, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-            cases f' with | zero => omega | succ f'' =>
-              rw [hbContainsKeyPureFuelBlk6_succ, show BitVec.ofNat 64 (step * 8) + 8#64 = BitVec.ofNat 64 ((step + 1) * 8) from
-                BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat]; omega)]
-              exact contains_probe_loop_ok hk2 hk30 hlen hinv href hmem rem (step + 1) f''
-                (BitVec.ofNat 64 pos + BitVec.ofNat 64 ((step + 1) * 8)) (Nat.le_of_add_le_add_right hf) (by omega)
-                (probeGroupPos_step_succ (fxHash key) hk30 (by omega))
-                (fun s l hs hl => by
-                  by_cases hlt : s < step
-                  · exact hno_empty s l hlt hl
-                  · have hs_eq : s = step := by omega
-                    subst hs_eq; intro hbad; have h0 := (VDec.IR.packMask8_eq_zero_iff _).mp hem_zero l hl; rw [hbad, beq_self_eq_true] at h0; cases h0)
-                (fun s l hs => hno_match_le s l (by omega))
-          · simp only [bne_iff_ne.mpr hem_zero, ↓reduceIte]
-            obtain ⟨eLane, heLane_lt, heLane_eq⟩ := packMask8_ne_zero_exists _ hem_zero
-            have hnone := cliMapLookup_none_of_probe_empty key hlen hinv href heLane_lt (eq_of_beq heLane_eq) hno_empty hno_match_le
-            cases f' with | zero => omega | succ _ => simp [retOf, hnone, hbContainsKeyPureFuelBlk7]
-      rw [hbContainsKeyPureFuelBlk2_succ]; dsimp only [bind, Option.bind]; rw [hraw, hmem.1 pos hpos_lt]; dsimp only
-      rw [word64OfBytesLE_readSlice_eq ctrlBs pos, conditionHolds_EQ_logicalPState, hmatch_eq]
-      by_cases hm_zero : matchMask = 0#8
-      · simp only [(VDec.IR.expandByteMask_and_msb_eq_zero_iff matchMask).mpr hm_zero, beq_self_eq_true, ↓reduceIte]
-        exact hafter (fun l hl hgl => by exfalso; have h0 := (VDec.IR.packMask8_eq_zero_iff _).mp hm_zero l hl; rw [hgl, beq_self_eq_true] at h0; cases h0) fuel' (by omega)
-      · have hne0 : VDec.IR.expandByteMask matchMask &&& 0x8080808080808080#64 ≠ 0#64 := fun hz =>
-          hm_zero ((VDec.IR.expandByteMask_and_msb_eq_zero_iff matchMask).mp hz)
-        simp only [beq_false_of_ne hne0, Bool.false_eq_true, ↓reduceIte]
-        exact contains_inner_loop_ok hk30 hlen hpos_lt href hmem.2 hafter 256 fuel' matchMask (by omega) matchMask.isLt hm_zero
-          (fun l hl hbit => eq_of_beq (by rwa [VDec.IR.packMask8_getLsbD _ hl] at hbit))
-          (fun l hl hbit hgl => by exfalso; rw [VDec.IR.packMask8_getLsbD _ hl, hgl, beq_self_eq_true] at hbit; cases hbit)
-
-private theorem hb_contains_key_pure_nonempty (mem : List ReadRegion) (mapPtr key : BitVec 64)
-    (h : RawMapHdr) (k : Nat) (entries : List BucketEntry) (m : CliMap)
-    (hk2 : 2 ≤ k) (hk30 : k ≤ 30) (hlen : entries.length = 2 ^ k)
-    (hinv : SwissTableInv entries h.growthLeft.toNat h.items.toNat) (href : RefinesAssocMap entries m)
-    (hitems_ne : h.items ≠ 0#64) (hbmask : h.bucketMask = BitVec.ofNat 64 (2 ^ k - 1))
-    (hhdr : readMemRegions mem (mapPtr + 0x18#64) .X64 = some (leBytes64 h.items) ∧
-            readMemRegions16 mem mapPtr = some (leBytes64 h.ctrl ++ leBytes64 h.bucketMask))
-    (hmem : TableMemOk mem h.ctrl k entries) :
-    hbContainsKeyPureFuel mem (2 ^ k * 520 + 3) mapPtr key = some (retOf key m) := by
-  unfold hbContainsKeyPureFuel; rw [hbContainsKeyPureFuelBlk0_succ]; dsimp only [bind]; rw [hhdr.1]
-  simp only [Option.bind_some, word64OfBytesLE_leBytes64, beq_false_of_ne hitems_ne, Bool.false_eq_true, ↓reduceIte]
-  rw [hbContainsKeyPureFuelBlk1_succ]; dsimp only [bind]; rw [hhdr.2]; simp only [Option.bind_some]
-  rw [List.take_left' (show (leBytes64 h.ctrl).length = 8 from rfl), List.drop_left' (show (leBytes64 h.ctrl).length = 8 from rfl),
-      word64OfBytesLE_leBytes64, word64OfBytesLE_leBytes64, hbmask]
-  change hbContainsKeyPureFuelBlk2 mem (2 ^ k * 520 + 1) ((key * _) ^^^ ((key * _) >>> 32)) _ _
-    (VDec.IR.evalDup8b (((key * _) >>> 57).truncate 32)) _ _ (0#64 ||| 0#64) = _
-  rw [show ((((((0xa95#64 &&& 0xffffffff0000ffff#64) ||| 0x27220000#64) &&& 0xffff0000ffffffff#64) |||
-      0xc1b700000000#64) &&& 0xffffffffffff#64) ||| 0x517c000000000000#64) = 0x517cc1b727220a95#64 from rfl]
-  exact contains_probe_loop_ok hk2 hk30 hlen hinv href hmem (2 ^ k) 0 (2 ^ k * 520 + 1) (fxHash key) (by omega) (by omega)
-    (by rw [and_two_pow_sub_one_eq _ hk30]; unfold probeGroupPos; simp) (fun _ _ hs => by omega) (fun _ _ hs => by omega)
-
-/-! ## 4. Machine-Level Contracts (`hb_contains_key_atom_ok` & `hb_contains_key_ok`) -/
-
-private theorem reaches_pure_call {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx F Rpost : SepProp} [SepPersistent ctx] (hcode : ctx ⊢ CodeAtomLoaded hbContainsKeyAtom pl)
-    {rb : MachineRegs} {cap : Nat} (hsp : rb.sp.toNat % 16 = 0) (hle : 0 ≤ cap)
-    {mapPtr key ret : BitVec 64} (hx : rb.x0 = mapPtr ∧ rb.x1 = key) (regs : List SepRegion) (fuel : Nat)
-    (heval : hbContainsKeyPureFuel (sepRegionsToMem regs) fuel mapPtr key = some ret) (hpost : regionsOwn regs ∗ F ⊢ Rpost) :
-    Reaches onExit (pl.atomAddr hbContainsKeyAtom.id) (ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap ∗ regionsOwn regs ∗ F)
-      (fun pc' => ⌜pc' = rb.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb rb'⌝ ∗ regsOwn rb' ∗ StackBelow rb.sp cap ∗ ⌜rb'.x0 = ret⌝ ∗ Rpost) :=
-  Reaches.conseq (by dsimp only [pureAbiSpec]; exact Entails.trans (pure_sepConj_intro_left hx Entails.rfl) (by sep_perm))
-    (fun _ => by
-      dsimp only [pureAbiSpec]; rw [sepConj_assoc, sepExists_sepConj_left]
-      exact sepConj_mono_right _ (sepExists_mono fun _ => Entails.trans (by sep_perm)
-        (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ hpost))))))
-    (Reaches.frame F ((liftFnAtom_pure_sound (onExit := onExit) hbContainsKeyAtom hbContainsKeyMachCFG hbContainsKeyHints hbContainsKeyIR
-      2 (fun rb' => rb'.x0 = mapPtr ∧ rb'.x1 = key) (fun _ => regs) (fun _ => ret) (fun _ => fuel)
-      hcode hbContainsKey_decompiled hbContainsKey_all64 rfl rfl rfl {}
-      (fun rb' ⟨hx0, hx1⟩ => by change evalPureFuel _ _ _ _ _ [.i64 rb'.x0, .i64 rb'.x1] = _; rw [hx0, hx1]; exact hbContainsKeyPureFuel_eq_some _ _ _ _ _ heval)) rb cap hsp hle))
+        exact congrArg (fun x => VDec.IR.expandByteMask x &&& 0x8080808080808080#64)
+          (VDec.IR.packMask8_congr fun i hi => by rw [hlane_ctrl i hi])
+      have hempty_eq :
+          VDec.IR.evalCmeq8b (ctrlWord entries k pos) allFF128 =
+            (VDec.IR.expandByteMask emptyMask).zeroExtend 128 := by
+        rw [VDec.IR.evalCmeq8b_allFF_eq]
+        exact congrArg (fun x => (VDec.IR.expandByteMask x).zeroExtend 128)
+          (VDec.IR.packMask8_congr fun i hi => by rw [hlane_ctrl i hi]; rfl)
+      have hafter :
+          (∀ l < 8, NoMatchAt entries k pos key l) →
+          Frame ∗ TableBucketsOwn ctrl entries ∗ ptsTo ctrl .full ctrlBs ⊢
+            wpBlock onExit cfg hbContainsKeyIR allocaBase post 5
+              [.v128 (ctrlWord entries k pos), .v128 allFF128,
+               .i64 (BitVec.ofNat 64 (step * 8)), .i64 (BitVec.ofNat 64 pos),
+               .i64 (BitVec.ofNat 64 (2 ^ k - 1)), .i64 ctrl, .v128 v0, .i64 key] tailPost := by
+        intro hgroup
+        have hno_match_le : ∀ s l : Nat, s ≤ step → l < 8 →
+            NoMatchAt entries k (probeGroupPos (fxHash key) (2 ^ k) s) key l :=
+          fun s l hs hl =>
+            if hlt : s < step then hno_match_prev s l hlt hl
+            else (show s = step by omega) ▸ hgroup l hl
+        iStart
+        wp_steps
+        rw [hempty_eq]
+        wp_branch
+        · intro hem_nz
+          dsimp only [evalCond, envGet, Val.as64] at hem_nz
+          rw [VDec.IR.evalUmaxv8b_expandByteMask_zext64_bit0] at hem_nz
+          have hem_ne : emptyMask ≠ 0#8 := bne_iff_ne.mp hem_nz
+          obtain ⟨eLane, heLane_lt, heLane_eq⟩ := packMask8_ne_zero_exists _ hem_ne
+          have hnone := cliMapLookup_none_of_probe_empty key hlen hinv href
+            heLane_lt (eq_of_beq heLane_eq) hno_empty hno_match_le
+          wp_steps
+          refine EnvsEntails.conseq_goal VDec.V2.wpTerm_ret ?_
+          dsimp only [envGetList, envGet]
+          refine EnvsEntails.conseq_goal (hret0 hnone) ?_
+          iFrame
+        · intro hem_z
+          dsimp only [evalCond, envGet, Val.as64] at hem_z
+          rw [VDec.IR.evalUmaxv8b_expandByteMask_zext64_bit0] at hem_z
+          have hem_zero : emptyMask = 0#8 := by simpa [bne_iff_ne] using hem_z
+          wp_steps
+          wp_jump
+          have hstep8 : BitVec.ofNat 64 (step * 8) + 8#64 = BitVec.ofNat 64 ((step + 1) * 8) :=
+            BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat]; omega)
+          rw [hstep8]
+          refine EnvsEntails.conseq_goal
+            (hb_contains_key_outer_loop hk2 hk30 hlen hinv href hret0 hret1
+              rem (step + 1) (BitVec.ofNat 64 pos + BitVec.ofNat 64 ((step + 1) * 8))
+              (by omega) (probeGroupPos_step_succ (fxHash key) hk30 (by omega))
+              (fun s l hs hl => by
+                by_cases hlt : s < step
+                · exact hno_empty s l hlt hl
+                · have hs_eq : s = step := by omega
+                  subst hs_eq; intro hbad
+                  have h0 := (VDec.IR.packMask8_eq_zero_iff _).mp hem_zero l hl
+                  rw [hbad, beq_self_eq_true] at h0; cases h0)
+              (fun s l hs => hno_match_le s l (by omega))) ?_
+          iFrame
+      -- Step Block 2: load 8-byte control group & branch on match mask
+      let grpBs := AtomSep.Pure.readSlice ctrlBs pos 8
+      have hgrp_len : grpBs.length = 8 := by
+        simp [grpBs, AtomSep.Pure.readSlice, hctrlBs_len]; omega
+      have hfocus_ctrl : ptsTo ctrl .full ctrlBs ⊢
+          ptsTo (ctrl + BitVec.ofNat 64 pos) .full grpBs ∗
+          (ptsTo (ctrl + BitVec.ofNat 64 pos) .full grpBs -∗ ptsTo ctrl .full ctrlBs) :=
+        ptsTo_focus_ro rfl (by omega)
+      have hgrp_word : Arm64.word64OfBytesLE grpBs 0 = leWord64 ctrlBs pos :=
+        word64OfBytesLE_readSlice_eq ctrlBs pos
+      iStart
+      iDestruct (hfocus_ctrl) as [hgrp hback_ctrl]
+      wp_block
+      wp_pure
+      wp_pure
+      rw [hraw]
+      wp_steps
+      iCombine hback_ctrl hgrp as hpair_ctrl
+      iDestruct (sepImp_mp (ptsTo (ctrl + BitVec.ofNat 64 pos) .full grpBs)
+        (ptsTo ctrl .full ctrlBs)) as hctrlBytes
+      rw [hgrp_word]
+      wp_branch
+      · intro hno_m
+        have hm_zero : matchMask = 0#8 := by
+          dsimp only [evalCond, envGet, Val.asFlags] at hno_m
+          rw [conditionHolds_EQ_logicalPState, hmatch_eq] at hno_m
+          exact (VDec.IR.expandByteMask_and_msb_eq_zero_iff matchMask).mp (eq_of_beq hno_m)
+        refine EnvsEntails.conseq_goal (hafter (fun l hl hgl => by
+          exfalso
+          have h0 := (VDec.IR.packMask8_eq_zero_iff _).mp hm_zero l hl
+          rw [hgl, beq_self_eq_true] at h0; cases h0)) ?_
+        iFrame
+      · intro hhas_m
+        have hm_ne : matchMask ≠ 0#8 := fun hz => by
+          dsimp only [evalCond, envGet, Val.asFlags] at hhas_m
+          rw [conditionHolds_EQ_logicalPState, hmatch_eq,
+              (VDec.IR.expandByteMask_and_msb_eq_zero_iff matchMask).mpr hz] at hhas_m
+          simp at hhas_m
+        rw [hmatch_eq]
+        refine EnvsEntails.conseq_goal
+          (hb_contains_key_inner_loop hk30 hlen hpos_lt href hret1 hafter
+            256 matchMask matchMask.isLt hm_ne
+            (fun l hl hbit => eq_of_beq (by rwa [VDec.IR.packMask8_getLsbD _ hl] at hbit))
+            (fun l hl hbit hgl => by
+              exfalso
+              rw [VDec.IR.packMask8_getLsbD _ hl, hgl, beq_self_eq_true] at hbit
+              cases hbit)) ?_
+        iFrame
 
 /-- Atom-level contract for `hbContainsKeyAtom` (`hashbrown_contains_key`). -/
 theorem hb_contains_key_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -747,65 +855,103 @@ theorem hb_contains_key_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
     (hcode : ctx ⊢ CodeAtomLoaded hbContainsKeyAtom pl) :
     AbiCallOk onExit (pl.atomAddr hbContainsKeyAtom.id) ctx
       (hbContainsKeySpec block mapPtr key entries m) := by
-  intro rb cap hsp hle; dsimp only [hbContainsKeySpec]
-  refine Reaches.mono_pre (P' := ⌜rb.x0 = mapPtr ∧ rb.x1 = key⌝ ∗ (U64MapOwn block mapPtr entries m ∗ ctx ∗ regsOwn rb ∗ StackBelow rb.sp cap))
-    (by sep_perm) (Reaches.pure_left fun hx => ?_)
-  conv => arg 3; arg 1; unfold U64MapOwn
-  rw [sepExists_sepConj_left]; refine Reaches.exists_left fun h => ?_
-  rw [sepConj_assoc]; refine Reaches.pure_left fun hmap => ?_
-  have ⟨_, _, hmap_bnd, hinv, href⟩ := hmap
-  have hhdr_len32 : (rawMapHdrBytes h).length = 32 := by simp [rawMapHdrBytes]
-  have hpack_u64 : rawMapHdrOwn mapPtr .full h ∗ TableBackingOwn block h entries ⊢ U64MapOwn block mapPtr entries m := by
-    dsimp only [U64MapOwn]; refine Entails.trans ?_ (sepExists_intro _ h); exact pure_sepConj_intro_left hmap Entails.rfl
-  by_cases hitems0 : h.items = 0#64
-  · have hlook : cliMapLookup key m = none := cliMapLookup_empty_of_items_zero key ((show h.items.toNat = 0 by rw [hitems0]; rfl) ▸ hinv) href
-    have heval : hbContainsKeyPureFuel (sepRegionsToMem [(mapPtr, .full, rawMapHdrBytes h)]) 2 mapPtr key = some 0#64 := by
-      change hbContainsKeyPureFuel [(mapPtr, rawMapHdrBytes h)] 2 mapPtr key = some 0#64
-      unfold hbContainsKeyPureFuel; rw [hbContainsKeyPureFuelBlk0_succ]; dsimp only [bind]
-      rw [(readMemRegions_hdr mapPtr h []).1, hitems0]; simp [hbContainsKeyPureFuelBlk7]
-    rw [hlook]
-    exact Reaches.mono_pre (by rw [rawMapHdrOwn_eq_ptsTo]; dsimp only [regionsOwn]; sep_perm)
-      (reaches_pure_call hcode hsp hle hx [(mapPtr, .full, rawMapHdrBytes h)] 2 heval
-        (by dsimp only [regionsOwn]; rw [← rawMapHdrOwn_eq_ptsTo]; exact Entails.trans (by sep_perm) hpack_u64))
-  · obtain ⟨k, hk2, hk30, hlen⟩ := allocated_of_items_ne_zero_ck hinv (fun hz => hitems0 (BitVec.eq_of_toNat_eq hz))
-    have hne : entries.isEmpty = false := by cases entries with | nil => simp at hlen; have := Nat.two_pow_pos k; omega | cons _ _ => rfl
+  refine VDec.V2.liftFn_abiCallOk_decompiled_noRelocs
+    hbContainsKeyAtom hbContainsKeyMachCFG hbContainsKeyHints hbContainsKeyIR
+    (.fn2
+      (pre := fun x0 x1 => ⌜x0 = mapPtr ∧ x1 = key⌝ ∗ U64MapOwn block mapPtr entries m)
+      (post := fun _ _ r0 => ⌜r0 = retOf key m⌝ ∗ U64MapOwn block mapPtr entries m))
+    hcode hbContainsKey_decompiled ?_ hbContainsKey_relocs_eq
+    (hchkSpec := by dsimp only [CallSpec.fn2]; decide)
+  v2_start
+  iDestruct H1 as %hx
+  rcases hx with ⟨hx0, hx1⟩
+  subst a0 a1
+  iDestruct (u64MapOwn_open block mapPtr entries m) as
+    ⟨%h, %hmeta, ⟨hctrl, hmask, hgl, hitems⟩, hback⟩
+  have ⟨_, _, _, hinv, href⟩ := hmeta
+  wp_steps
+  wp_branch
+  · intro hz
+    have hitems0 : h.items = 0#64 := by simpa [evalCond, envGet, Val.as64, beq_iff_eq] using hz
+    have hlook : cliMapLookup key m = none :=
+      cliMapLookup_empty_of_items_zero key ((show h.items.toNat = 0 by rw [hitems0]; rfl) ▸ hinv) href
+    wp_steps
+    wp_ret
+    simp only [retOf, hlook, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+    iSplitL []
+    · iPureIntro; decide
+    · rw [u64MapOwn_open]
+      iExists h
+      iSplitL []
+      · iPureIntro; exact hmeta
+      · iFrame
+  · intro hnz
+    have hitems_ne : h.items ≠ 0#64 := fun h0 => by
+      simp [evalCond, Val.as64, h0] at hnz
+    obtain ⟨k, hk2, hk30, hlen⟩ :=
+      allocated_of_items_ne_zero_ck hinv (fun hz => hitems_ne (BitVec.eq_of_toNat_eq hz))
     let ctrlBs := mirrorCtrlBytes (2 ^ k) (entries.map BucketEntry.ctrlByte)
-    have hctrlBs_len : ctrlBs.length = 2 ^ k + 8 := by
-      dsimp only [ctrlBs]; rw [← hlen]; exact mirrorCtrlBytes_length (List.length_map _)
-        (if hk2' : k = 2 then Or.inl (by subst hk2'; exact hlen) else Or.inr (by have := Nat.pow_le_pow_right (by omega : 0 < 2) (show 3 ≤ k by omega); omega))
-    let allocBase := h.ctrl - BitVec.ofNat 64 (16 * entries.length)
-    let regs := (mapPtr, .full, rawMapHdrBytes h) :: (h.ctrl, .full, ctrlBs) :: fullSlotRegions h.ctrl entries entries.length
-    unfold TableBackingOwn; simp only [hne, Bool.false_eq_true, ↓reduceIte, hlen]
-    rw [sepConj_assoc, ← sepConj_assoc (rawMapHdrOwn _ _ _), sepConj_comm (rawMapHdrOwn _ _ _), sepConj_assoc, sepConj_assoc]
-    refine Reaches.pure_left fun hbp => ?_
-    have hctrl_eq : h.ctrl.toNat = allocBase.toNat + 16 * entries.length := by dsimp only [allocBase]; rw [hlen]; exact hbp.2.2.2.2.2.1
-    have hctrl_bnd : h.ctrl.toNat + ctrlBs.length ≤ 2 ^ 64 := by
-      have := hbp.2.2.2.2.2.1; have := hbp.2.2.2.2.2.2.2; unfold tableAllocBytes at *; rw [hctrlBs_len]; omega
-    rw [rawMapHdrOwn_eq_ptsTo, TableBucketsOwn, tableBucketsPrefixOwn_split]
-    refine Reaches.mono_pre (Entails.trans (by sep_perm) (sepConj_mono_left _
-      (ptsTo_full_disjoint (a1 := mapPtr) (a2 := h.ctrl) (bs1 := rawMapHdrBytes h) (dq2 := .full) (by omega) hctrl_bnd))) ?_
-    rw [sepConj_assoc]; refine Reaches.pure_left fun hd_ctrl => ?_
-    refine Reaches.mono_pre (Entails.trans (by sep_perm) (sepConj_mono_left _
-      (fullSlots_disjoint_read mapPtr h.ctrl allocBase (rawMapHdrBytes h) entries (by omega) (by omega) hctrl_eq entries.length (Nat.le_refl _)))) ?_
-    rw [sepConj_assoc]; refine Reaches.pure_left fun hslots => ?_
-    have hmem : TableMemOk (sepRegionsToMem regs) h.ctrl k entries := ⟨fun pos hpos => by
-        have ha : (h.ctrl + BitVec.ofNat 64 pos).toNat = h.ctrl.toNat + pos := by rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-        simp only [regs, sepRegionsToMem, List.map_cons]; rw [readMemRegions_cons_skip (by omega) (by omega)]
-        have hsub : (h.ctrl + BitVec.ofNat 64 pos - h.ctrl).toNat = pos := by rw [BitVec.add_comm, BitVec.add_sub_cancel, BitVec.toNat_ofNat]; omega
-        simp [readMemRegions, MemWidth.bytes, hsub, hctrlBs_len, show pos + 8 ≤ 2 ^ k + 8 by omega, ctrlBs],
-      fun idx k' v' hidx hget => by
-        have ⟨hd, hr⟩ := hslots idx k' v' (by omega) hget; have ha := bucketSlotAddr_toNat hctrl_eq (by omega : idx < entries.length)
-        simp only [regs, sepRegionsToMem, List.map_cons]
-        rw [readMemRegions_cons_skip (by omega) (by omega), readMemRegions_cons_skip hctrl_bnd (by omega)]; exact hr⟩
-    refine Reaches.mono_pre (by dsimp only [regs, regionsOwn, ctrlBs]; rw [hlen]; sep_perm)
-      (reaches_pure_call hcode hsp hle hx regs (2 ^ k * 520 + 3)
-        (hb_contains_key_pure_nonempty (sepRegionsToMem regs) mapPtr key h k entries m hk2 hk30 hlen hinv href hitems0 hbp.1 (readMemRegions_hdr mapPtr h _) hmem)
-        (by
-          refine Entails.trans ?_ hpack_u64
-          unfold TableBackingOwn; simp only [hne, Bool.false_eq_true, ↓reduceIte, hlen]
-          rw [rawMapHdrOwn_eq_ptsTo, TableBucketsOwn, tableBucketsPrefixOwn_split]
-          dsimp only [regs, regionsOwn, ctrlBs]; rw [hlen]
-          exact Entails.trans (pure_sepConj_intro_left hbp Entails.rfl) (by sep_perm)))
+    iDestruct (tableBackingOwn_allocated block h entries hlen) as
+      ⟨%hbp, hblk, hbuckets, hctrlBytes⟩
+    wp_steps
+    wp_jump
+    simp only [hbp.1]
+    rw [show ((((((0xa95#64 &&& 0xffffffff0000ffff#64) ||| 0x27220000#64) &&& 0xffff0000ffffffff#64) |||
+        0xc1b700000000#64) &&& 0xffffffffffff#64) ||| 0x517c000000000000#64) = 0x517cc1b727220a95#64 from rfl]
+    let Frame : SepProp :=
+      ptsTo mapPtr .full (leBytes64 h.ctrl) ∗
+      ptsTo (mapPtr + 8#64) .full (leBytes64 (BitVec.ofNat 64 (2 ^ k - 1))) ∗
+      ptsTo (mapPtr + 16#64) .full (leBytes64 h.growthLeft) ∗
+      ptsTo (mapPtr + 24#64) .full (leBytes64 h.items) ∗
+      block (h.ctrl - BitVec.ofNat 64 (16 * 2 ^ k)) (tableAllocBytes (2 ^ k))
+    have hpack : Frame ∗ TableBucketsOwn h.ctrl entries ∗ ptsTo h.ctrl .full ctrlBs ⊢
+        U64MapOwn block mapPtr entries m := by
+      rw [u64MapOwn_open]
+      iStart
+      dsimp only [Frame]
+      iDestruct H as [h0 h1 h2 h3 hb]
+      iExists h
+      iSplitL []
+      · iPureIntro; exact hmeta
+      · iSplitL [h0 h1 h2 h3]
+        · rw [hbp.1]; iFrame
+        · rw [tableBackingOwn_allocated block h entries hlen]
+          iSplitL []
+          · iPureIntro; exact hbp
+          · iFrame
+    have hret0 : cliMapLookup key m = none →
+        Frame ∗ TableBucketsOwn h.ctrl entries ∗ ptsTo h.ctrl .full ctrlBs ⊢
+          (⌜(match CallSpec.listGetD (List.map abiValOfVal [.i64 0#64]) 0 (AbiVal.gpr 0#64) with
+              | AbiVal.gpr v => v
+              | AbiVal.simd v => BitVec.truncate 64 v) = retOf key m⌝ ∗
+            U64MapOwn block mapPtr entries m) ∗ emp := by
+      intro hnone
+      simp only [List.map, abiValOfVal, CallSpec.listGetD, retOf, hnone, Option.isSome_none,
+        Bool.false_eq_true, ↓reduceIte, sepConj_emp]
+      iStart
+      iSplitL []
+      · iPureIntro; trivial
+      · iApply (hpack); iFrame
+    have hret1 : (∃ v', cliMapLookup key m = some v') →
+        Frame ∗ TableBucketsOwn h.ctrl entries ∗ ptsTo h.ctrl .full ctrlBs ⊢
+          (⌜(match CallSpec.listGetD (List.map abiValOfVal [.i64 1#64]) 0 (AbiVal.gpr 0#64) with
+              | AbiVal.gpr v => v
+              | AbiVal.simd v => BitVec.truncate 64 v) = retOf key m⌝ ∗
+            U64MapOwn block mapPtr entries m) ∗ emp := by
+      rintro ⟨v', hsome⟩
+      simp only [List.map, abiValOfVal, CallSpec.listGetD, retOf, hsome, Option.isSome_some,
+        ↓reduceIte, sepConj_emp]
+      iStart
+      iSplitL []
+      · iPureIntro; trivial
+      · iApply (hpack); iFrame
+    refine EnvsEntails.conseq_goal
+      (hb_contains_key_outer_loop hk2 hk30 hlen hinv href hret0 hret1
+        (2 ^ k) 0 (fxHash key) (by omega)
+        (by rw [and_two_pow_sub_one_eq _ hk30]; unfold probeGroupPos; simp)
+        (fun _ _ hs => by omega) (fun _ _ hs => by omega)) ?_
+    dsimp only [Frame]
+    iFrame
 
 /-- Symbol-level contract for `hashbrown_contains_key` matching `HashbrownMapOps.contains_key_ok`. -/
 @[fn_spec "hashbrown_contains_key"]

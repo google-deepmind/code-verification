@@ -30,7 +30,7 @@ public section
 
 namespace LibsignalBinary.Proofs.Protocol.PoolAlloc1
 
-open Carbon (VaGranularity)
+open AtomSep (VaGranularity)
 open VerifiedLibraries.Mallocng.Pure (reallocPhysCost mmapAllocPageBytes)
 
 export LibsignalBinary.Proofs.Common.PoolPotentialCore

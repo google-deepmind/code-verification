@@ -19,13 +19,10 @@ public import Arm64.Trusted.Syscalls.FileIo
 - **Purpose & Key Exports**: Linux-faithful, decidable preconditions on `ProcessInit` and
   `ProcessInputs` (`ArgsValid` `A1`–`A5`, `AuxvValid` `X1`–`X5`, `StackValid` `S1`–`S5`,
   `ProcessInit.Valid` incl. loader environment assumption `E1`, `SegValid`, `InputPathValid`,
-  `FsValid` `F1`–`F6`, `ProcessInputs.Valid`) and kernel-reducible boolean mirrors
-  (`ArgsValid.check`, `AuxvValid.check`, `StackValid.check`, `ProcessInit.check`, `SegValid.check`,
-  `InputPathValid.check`, `FsValid.check`, `ProcessInputs.check`). Every limit constant cites its
-  Linux kernel source. Program-specific hypotheses (`stdin` budgets, `argv` shapes, file-size
-  budgets, engine-scope argument path bounds) and `Oracle` fields are deliberately excluded.
-  Equivalences `ProcessInit.check_iff_valid` and `ProcessInputs.check_iff_valid` and
-  loader/filesystem consequences live in `ProofLib.Process`.
+  `FsValid` `F1`–`F6`, `ProcessInputs.Valid`) and their kernel `Decidable` instances. Every limit
+  constant cites its Linux kernel source. Program-specific hypotheses (`stdin` budgets, `argv`
+  shapes, file-size budgets, engine-scope argument path bounds) and `exclFails` are deliberately
+  excluded. Loader/filesystem consequences live in `ProofLib.Process`.
 - **When to read**: Read when writing or auditing whole-binary process specifications
   (`∀ inputs, inputs.Valid → …`).
 -/
@@ -182,7 +179,7 @@ structure StackValid (init : ProcessInit) : Prop where
   base_floor   : STACK_BASE_MIN ≤ init.stackTop.toNat - init.stackSize
 
 /-- Shared trusted Linux-validity predicate on process-initialization choices `init : ProcessInit`
-    (`AuxvValid init.auxv ∧ StackValid init`; `init.oracle` is intentionally unconstrained).
+    (`AuxvValid init.auxv ∧ StackValid init`; `init.exclFails` is intentionally unconstrained).
     - `E1` (post-`execve` inherited signal state in `ElfImage.loadState`): Linux `execve` resets
       caught signal handlers to `SIG_DFL` (`flush_signal_handlers` in `fs/exec.c:1303`,
       `kernel/signal.c:526`) and zeroes `sas_ss_sp` and `sas_ss_size` (`fs/exec.c:1260`), but
@@ -231,81 +228,11 @@ structure FsValid (i : ProcessInputs) : Prop where
                 normalizePath f.1 <+: normalizePath g.1 → normalizePath f.1 = normalizePath g.1
 
 /-- Shared trusted Linux-validity predicate on `execve(2)` `ProcessInputs`.
-    `stdin` and `init.oracle` are intentionally unconstrained. -/
+    `stdin` and `init.exclFails` are intentionally unconstrained. -/
 def ProcessInputs.Valid (i : ProcessInputs) : Prop :=
   ArgsValid i ∧ i.init.Valid ∧ FsValid i
 
-/-! ## 3. Boolean Mirrors (`*.check`) & Kernel `Decidable` Instances -/
-
-/-- Recursive boolean pairwise check matching `List.Pairwise (· ≠ ·)`. -/
-def nodupCheck {α : Type} [DecidableEq α] : List α → Bool
-  | [] => true
-  | x :: xs => (!xs.contains x) && nodupCheck xs
-
-/-- Boolean mirror of `ArgsValid`. -/
-def ArgsValid.check (i : ProcessInputs) : Bool :=
-  !i.argv.isEmpty &&
-  i.argv.all (fun s => !s.contains 0#8) &&
-  i.envp.all (fun s => !s.contains 0#8) &&
-  !i.execfn.contains 0#8 &&
-  (i.argv ++ i.envp).all (fun s => decide (s.length + 1 ≤ MAX_ARG_STRLEN)) &&
-  decide (i.execfn.length < PATH_MAX) &&
-  decide (argBytes i ≤ argLimit i.init.stackSize)
-
-/-- Boolean mirror of `AuxvValid`. -/
-def AuxvValid.check (a : AuxvConfig) : Bool :=
-  (a.randomBytes.length == 16) &&
-  (a.secure == 0#64) &&
-  (a.uid == a.euid) &&
-  (a.gid == a.egid) &&
-  decide (a.extra.length ≤ 6) &&
-  nodupCheck (a.extra.map Prod.fst) &&
-  a.extra.all (fun e => !AuxvTag.fixedTags.contains e.1 && (e.1 != 0#64)) &&
-  a.extra.all (fun e => e.1 != 33#64) &&
-  (a.hwcap &&& 0x3#64 == 0x3#64) &&
-  a.extra.all (fun e => (e.1 != 51#64) || decide (e.2.toNat ≤ 524288))
-
-/-- Boolean mirror of `StackValid`. -/
-def StackValid.check (init : ProcessInit) : Bool :=
-  (init.stackTop.toNat % Obj.pageSize == 0) &&
-  decide (init.stackTop.toNat ≤ TASK_SIZE) &&
-  (init.stackSize % Obj.pageSize == 0) &&
-  decide (init.stackSize ≤ init.stackTop.toNat) &&
-  decide (STK_LIM ≤ init.stackSize) &&
-  decide (init.stackSize ≤ STACK_SIZE_MAX) &&
-  decide (STACK_BASE_MIN ≤ init.stackTop.toNat - init.stackSize)
-
-/-- Kernel-reducible `Bool` mirror of `ProcessInit.Valid` (equivalence `ProcessInit.check_iff_valid`
-    is proved in `ProofLib.Process`). -/
-def ProcessInit.check (init : ProcessInit) : Bool :=
-  AuxvValid.check init.auxv && StackValid.check init
-
-/-- Boolean mirror of `SegValid`. -/
-def SegValid.check (seg : String) : Bool :=
-  (seg != "") && (seg != ".") && (seg != "..") &&
-  seg.toList.all (fun c => (c != '/') && (c.toNat != 0) && decide (c.toNat < 256)) &&
-  decide (seg.length ≤ NAME_MAX)
-
-/-- Boolean mirror of `InputPathValid`. -/
-def InputPathValid.check (p : String) : Bool :=
-  !hasLeadingSlash p &&
-  !(splitSlash p).isEmpty &&
-  (splitSlash p).all SegValid.check
-
-/-- Boolean mirror of `FsValid`. -/
-def FsValid.check (i : ProcessInputs) : Bool :=
-  i.dirs.all InputPathValid.check &&
-  i.files.all (fun f => InputPathValid.check f.1) &&
-  nodupCheck (i.files.map (fun f => normalizePath f.1)) &&
-  i.files.all (fun f => decide (f.2.length ≤ MAX_LFS_FILESIZE)) &&
-  i.files.all (fun f => i.dirs.all (fun d => !(normalizePath f.1).isPrefixOf (normalizePath d))) &&
-  i.files.all (fun f => i.files.all (fun g =>
-    !(normalizePath f.1).isPrefixOf (normalizePath g.1) || (normalizePath f.1 == normalizePath g.1)))
-
-/-- Kernel-reducible `Bool` mirror of `ProcessInputs.Valid` (equivalence `ProcessInputs.check_iff_valid`
-    is proved in `ProofLib.Process`). -/
-def ProcessInputs.check (i : ProcessInputs) : Bool :=
-  ArgsValid.check i && i.init.check && FsValid.check i
+/-! ## 3. Kernel `Decidable` Instances -/
 
 instance (seg : String) : Decidable (SegValid seg) :=
   inferInstanceAs (Decidable (_ ∧ _ ∧ _ ∧ _ ∧ _))

@@ -49,7 +49,7 @@ pub struct SyscallCount {
 pub enum CaseCategory {
     /// Linux and Lean `runElf` agree completely on exit code, `stdout`, `stderr`, and watched files.
     Match,
-    /// Host OS returns live entropy on QEMU; Lean `runElf` replays deterministic `Oracle.getrandom`.
+    /// Host OS returns live entropy on QEMU; Lean `runElf` replays deterministic `execGetrandomWith`.
     EntropyNondeterministic,
     /// Program uses an unmodeled syscall/flag or instruction and fails closed in Lean (`Exception`).
     UnmodeledTrap,
@@ -122,7 +122,7 @@ pub struct VectorCase {
 
 /// Map QEMU `-strace` AArch64 syscall names to `(aarch64_nr, modeled_in_lean_eval)`.
 ///
-/// Matches `Arm64/Trusted/Syscalls.lean` (`execSyscall` / `ModeledSyscall` — 32 modeled syscalls).
+/// Matches `Arm64/Trusted/Syscalls.lean` (`Syscall.standard` — 32 modeled syscalls).
 /// Note that `mmap` (`222`; anonymous private `PROT_READ | PROT_WRITE` or `PROT_NONE` with
 /// optional `MAP_STACK = 0x20022`, plus `MAP_FIXED` (`0x32`) with `PROT_NONE` or `PROT_READ |
 /// PROT_WRITE`), `mremap` (`216`; `flags = 0` in-place resize and `MREMAP_MAYMOVE` on uniform

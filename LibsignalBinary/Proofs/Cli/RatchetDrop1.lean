@@ -39,7 +39,7 @@ namespace LibsignalBinary.Proofs.Cli.RatchetDrop1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow
   SepProp SepPersistent Entails Reaches ReachesAt
   regsOwn emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit
@@ -48,23 +48,25 @@ open Carbon (
   sepConj_assoc sepConj_mono_left sepConj_mono_right
   sepConj_elim_right pers_dup bupd_frame_r false_elim
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (rustDeallocSym)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec memcpy_uninit_sym_ok)
-open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
+open LibsignalBinary.Proofs.Runtime.Spec (RuntimePlacement RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Runtime.AllocShims (
   rust_no_alloc_shim_in_runtime_ctx rust_alloc_in_runtime_ctx rust_dealloc_block_in_runtime_ctx
 )
 open LibsignalBinary.Proofs.Protocol.Placement (maxLogLevelFilterSym)
 open LibsignalBinary.Proofs.Protocol.DefsSpecsWire (MaxLogOffCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (RustBoxSliceOwn)
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmPlacement CliHrmLoadedCtx)
+open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (
+  CliHrmPlacement CliHrmLoadedCtx CliRatchetDecryptLoadedCtx cliHrmLoadedCtx_to_ratchetDecrypt
+)
 open LibsignalBinary.Proofs.Cli.ExtDepsTypes (OptPreKeyIdAt OptKyberPayloadOwn)
 open LibsignalBinary.Proofs.Cli.RatchetDefs (
   optMapKyberAtom closure0Atom
-  ctx_memcpy_code ctx_opt_map_kyber_code ctx_closure0_code
+  rd_ctx_memcpy_code rd_ctx_opt_map_kyber_code rd_ctx_closure0_code
 )
 
 /-! ## 1. Shared Deallocation, Uninit-Reclamation, & Arithmetic Helpers -/
@@ -77,30 +79,30 @@ open LibsignalBinary.Proofs.Cli.RatchetDefs (
     ⌜rb.x0 = ptr ∧ ptr ≠ 0#64⌝ ∗ ptsToUninit ptr req ∗ block ptr req ∗ heap physAvail slotsAvail
   post := fun _ _ => heap physAvail slotsAvail
 
-@[simp] theorem freeBlockNoRefundSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames freeBlockNoRefundSpec
 
-@[simp] theorem freeBlockNoRefundSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (req pa sa sn : Nat) :
-    (freeBlockNoRefundSpec heap block ptr req pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+theorem dealloc_no_refund_in_rt_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
+    (ptr : BitVec 64) (req pa sa : Nat)
+    (hpl : RuntimePlacement pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
+    AbiCallOk onExit (pl.symAddr rustDeallocSym) ctx
+      (freeBlockNoRefundSpec m.Heap m.Block ptr req pa sa m.freeStackNeed) := by
+  refine AbiCallOk.conseq (spec := freeBlockBudgetSpec m.Heap m.Block ptr req pa sa m.freeStackNeed)
+    (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => ?_)
+    (rust_dealloc_block_in_runtime_ctx m ptr req pa sa hpl hrt hm)
+  dsimp only [freeBlockBudgetSpec, freeBlockNoRefundSpec]
+  exact m.Heap_mono (Nat.le_add_right _ _) (Nat.le_refl _)
 
 theorem dealloc_no_refund_in_hrm_ctx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
     (ptr : BitVec 64) (req pa sa : Nat)
     (hpl : CliHrmPlacement pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
     AbiCallOk onExit (pl.symAddr rustDeallocSym) ctx
-      (freeBlockNoRefundSpec m.Heap m.Block ptr req pa sa m.freeStackNeed) := by
-  refine AbiCallOk.conseq (spec := freeBlockBudgetSpec m.Heap m.Block ptr req pa sa m.freeStackNeed)
-    (Nat.le_refl _) (fun _ => Entails.rfl) (fun _ _ => ?_)
-    (rust_dealloc_block_in_runtime_ctx m ptr req pa sa hpl.runtime hrt hm)
-  dsimp only [freeBlockBudgetSpec, freeBlockNoRefundSpec]
-  exact m.Heap_mono (Nat.le_add_right _ _) (Nat.le_refl _)
+      (freeBlockNoRefundSpec m.Heap m.Block ptr req pa sa m.freeStackNeed) :=
+  dealloc_no_refund_in_rt_ctx m ptr req pa sa hpl.runtime hrt hm
 
 theorem pure_eq_true {P : Prop} (h : P) : (⌜P⌝ : SepProp) = ⌜True⌝ :=
-  congrArg Carbon.pure (propext ⟨fun _ => trivial, fun _ => h⟩)
+  congrArg AtomSep.pure (propext ⟨fun _ => trivial, fun _ => h⟩)
 
 theorem pure_eq_emp {P : Prop} (h : P) : (⌜P⌝ : SepProp) = emp :=
   (pure_eq_true h).trans pure_true
@@ -131,6 +133,44 @@ theorem reaches_bind_framed {onExit : ProcessOutcome → Prop} {pc nextPc : BitV
     (hcont : Reaches onExit nextPc (Q ∗ Frame) post) : Reaches onExit pc P post :=
   Reaches.mono_pre hperm (ReachesAt.to_reaches (ReachesAt.frame Frame hstep) hcont)
 
+theorem reaches_finish_tail_dealloc_gen {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx P R : SepProp} [SepPersistent ctx]
+    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (freeStackNeed : Nat)
+    (rb0 rb1 : MachineRegs) (ptr : BitVec 64) (req pa sa stackCap : Nat)
+    (hdealloc : AbiCallOk onExit (pl.symAddr rustDeallocSym) ctx
+      (freeBlockNoRefundSpec heap block ptr req pa sa freeStackNeed))
+    (hsp0 : rb0.sp.toNat % 16 = 0) (hcap : freeStackNeed ≤ stackCap)
+    (hx30 : rb1.x30 = rb0.x30) (hcs01 : CalleeSavedPreserved rb0 rb1)
+    (hpre : ptr ≠ 0#64 ∧ rb1.x0 = ptr)
+    (hframe : P ⊢ ctx ∗ regsOwn rb1 ∗ StackBelow rb0.sp stackCap ∗
+      ((ptsToUninit ptr req ∗ block ptr req ∗ heap pa sa) ∗ R)) :
+    Reaches onExit (pl.symAddr rustDeallocSym) P
+      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
+        regsOwn rb' ∗ StackBelow rb0.sp stackCap ∗ (R ∗ heap pa sa)) := by
+  have hsp1 : rb1.sp = rb0.sp := hcs01.sp_eq
+  have hcall := (hdealloc.frame R) rb1 stackCap (hsp1 ▸ hsp0) hcap
+  dsimp only [AbiSpec.frame, freeBlockNoRefundSpec] at hcall
+  rw [hsp1, hx30, pure_eq_true ⟨hpre.2, hpre.1⟩] at hcall
+  refine Reaches.mono_pre (Entails.trans hframe (by sep_frame)) (Reaches.mono_post ?_ hcall)
+  intro pc'; refine sepConj_mono_right _ (sepExists_mono fun rb2 => ?_)
+  exact pure_sepConj_elim_left fun hcs12 =>
+    pure_sepConj_intro_left (CalleeSavedPreserved.trans hcs01 hcs12) (by sep_perm)
+
+theorem reaches_finish_tail_dealloc_rt {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx P R : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
+    (rb0 rb1 : MachineRegs) (ptr : BitVec 64) (req pa sa stackCap : Nat)
+    (hpl : RuntimePlacement pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx)
+    (hsp0 : rb0.sp.toNat % 16 = 0) (hcap : m.freeStackNeed ≤ stackCap)
+    (hx30 : rb1.x30 = rb0.x30) (hcs01 : CalleeSavedPreserved rb0 rb1)
+    (hpre : ptr ≠ 0#64 ∧ rb1.x0 = ptr)
+    (hframe : P ⊢ ctx ∗ regsOwn rb1 ∗ StackBelow rb0.sp stackCap ∗
+      ((ptsToUninit ptr req ∗ m.Block ptr req ∗ m.Heap pa sa) ∗ R)) :
+    Reaches onExit (pl.symAddr rustDeallocSym) P
+      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
+        regsOwn rb' ∗ StackBelow rb0.sp stackCap ∗ (R ∗ m.Heap pa sa)) :=
+  reaches_finish_tail_dealloc_gen m.Heap m.Block m.freeStackNeed rb0 rb1 ptr req pa sa stackCap
+    (dealloc_no_refund_in_rt_ctx m ptr req pa sa hpl hrt hm) hsp0 hcap hx30 hcs01 hpre hframe
+
 theorem reaches_finish_tail_dealloc {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx P R : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
     (rb0 rb1 : MachineRegs) (ptr : BitVec 64) (req pa sa stackCap : Nat)
@@ -142,16 +182,9 @@ theorem reaches_finish_tail_dealloc {onExit : ProcessOutcome → Prop} {pl : Lin
       ((ptsToUninit ptr req ∗ m.Block ptr req ∗ m.Heap pa sa) ∗ R)) :
     Reaches onExit (pl.symAddr rustDeallocSym) P
       (fun pc' => ⌜pc' = rb0.x30⌝ ∗ ∃ₛ rb', ⌜CalleeSavedPreserved rb0 rb'⌝ ∗
-        regsOwn rb' ∗ StackBelow rb0.sp stackCap ∗ (R ∗ m.Heap pa sa)) := by
-  have hsp1 : rb1.sp = rb0.sp := hcs01.sp_eq
-  have hdealloc := dealloc_no_refund_in_hrm_ctx m ptr req pa sa hpl hrt hm
-  have hcall := (hdealloc.frame R) rb1 stackCap (hsp1 ▸ hsp0) hcap
-  dsimp only [AbiSpec.frame, freeBlockNoRefundSpec] at hcall
-  rw [hsp1, hx30, pure_eq_true ⟨hpre.2, hpre.1⟩] at hcall
-  refine Reaches.mono_pre (Entails.trans hframe (by sep_frame)) (Reaches.mono_post ?_ hcall)
-  intro pc'; refine sepConj_mono_right _ (sepExists_mono fun rb2 => ?_)
-  exact pure_sepConj_elim_left fun hcs12 =>
-    pure_sepConj_intro_left (CalleeSavedPreserved.trans hcs01 hcs12) (by sep_perm)
+        regsOwn rb' ∗ StackBelow rb0.sp stackCap ∗ (R ∗ m.Heap pa sa)) :=
+  reaches_finish_tail_dealloc_rt m rb0 rb1 ptr req pa sa stackCap hpl.runtime hrt hm
+    hsp0 hcap hx30 hcs01 hpre hframe
 
 theorem reaches_forget_ptsTo {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {P R : SepProp} {bs : List (BitVec 8)} (p : BitVec 64) (n : Nat)
@@ -272,7 +305,7 @@ private theorem uninit_of_opt_pre_key_id (p : BitVec 64) (opt : Option (BitVec 3
   cases opt with
   | none =>
     dsimp only [OptPreKeyIdAt]
-    refine Carbon.sepExists_elim fun tail4 => Carbon.pure_sepConj_elim_left fun ⟨_, hlen⟩ => ?_
+    refine AtomSep.sepExists_elim fun tail4 => AtomSep.pure_sepConj_elim_left fun ⟨_, hlen⟩ => ?_
     have heq : (ptsToU32 p .full 0#32 ∗ ptsTo (p + 4#64) .full tail4) =
         ptsTo p .full (leBytes32 0#32 ++ tail4) := by
       have h := ptsTo_append (addr := p) (dq := .full) (bs1 := leBytes32 0#32) (bs2 := tail4) (by simp [hlen])
@@ -282,7 +315,7 @@ private theorem uninit_of_opt_pre_key_id (p : BitVec 64) (opt : Option (BitVec 3
     rwa [show (leBytes32 0#32 ++ tail4).length = 8 by simp [hlen]] at hu
   | some id =>
     dsimp only [OptPreKeyIdAt]
-    refine Carbon.pure_sepConj_elim_left fun _ => ?_
+    refine AtomSep.pure_sepConj_elim_left fun _ => ?_
     have heq : (ptsToU32 p .full 1#32 ∗ ptsToU32 (p + 4#64) .full id) =
         ptsTo p .full (leBytes32 1#32 ++ leBytes32 id) := by
       have h := ptsTo_append (addr := p) (dq := .full) (bs1 := leBytes32 1#32) (bs2 := leBytes32 id) (by simp)
@@ -353,17 +386,13 @@ theorem ofNat64_add_one_ne_zero {n : Nat} (h : n < 2 ^ 63) :
   pre := fun _ => emp
   post := fun _ _ => emp
 
-@[simp] theorem closure0Spec_frameX16 : closure0Spec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames closure0Spec
 
-@[simp] theorem closure0Spec_frameX30 : closure0Spec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem closure0_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+theorem closure0_atom_rd_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
-    (hctx : ctx ⊢ CliHrmLoadedCtx pl) (hlog : ctx ⊢ MaxLogOffCtx pl) :
+    (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl) (hlog : ctx ⊢ MaxLogOffCtx pl) :
     AbiCallOk onExit (pl.atomAddr closure0Atom.id) ctx closure0Spec := by
-  have hcode : ctx ⊢ CodeAtomLoaded closure0Atom pl := ctx_closure0_code hctx
+  have hcode : ctx ⊢ CodeAtomLoaded closure0Atom pl := rd_ctx_closure0_code hctx
   apply AbiCallOk.of_exact_stack
   intro rb0 _hsp0
   dsimp only [closure0Spec]
@@ -376,8 +405,14 @@ theorem closure0_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   sym_steps
   sym_stack_free
   refine Reaches.mono_pre
-    (sepConj_mono_right _ (sepConj_mono_right _ (Carbon.sepConj_elim_left _ _))) ?_
+    (sepConj_mono_right _ (sepConj_mono_right _ (AtomSep.sepConj_elim_left _ _))) ?_
   sym_ret
+
+theorem closure0_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx]
+    (hctx : ctx ⊢ CliHrmLoadedCtx pl) (hlog : ctx ⊢ MaxLogOffCtx pl) :
+    AbiCallOk onExit (pl.atomAddr closure0Atom.id) ctx closure0Spec :=
+  closure0_atom_rd_ok (cliHrmLoadedCtx_to_ratchetDecrypt hctx) hlog
 
 /-! ## 3. `Option::map<KyberPayload>` (`optMapKyberAtom`) -/
 
@@ -417,17 +452,7 @@ theorem closure0_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     OptKyberSrcOwn srcPtr dqSrc dqSlice opt ∗
     heap (physAvail - optMapKyberPhysCost opt) (slotsAvail - optMapKyberSlotsCost opt)
 
-@[simp] theorem optMapKyberSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr srcPtr : BitVec 64) (dqSrc dqSlice : Dfrac)
-    (opt : Option (BitVec 32 × BitVec 64 × List (BitVec 8))) (pa sa sn : Nat) :
-    (optMapKyberSpec heap block sretPtr srcPtr dqSrc dqSlice opt pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem optMapKyberSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (sretPtr srcPtr : BitVec 64) (dqSrc dqSlice : Dfrac)
-    (opt : Option (BitVec 32 × BitVec 64 × List (BitVec 8))) (pa sa sn : Nat) :
-    (optMapKyberSpec heap block sretPtr srcPtr dqSrc dqSlice opt pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames optMapKyberSpec
 
 theorem max_malloc_req_lt_pow63 : MAX_MALLOC_REQ < 2 ^ 63 := by
   dsimp [MAX_MALLOC_REQ]; omega
@@ -446,17 +471,17 @@ private theorem reaches_strip_alloc_pure {onExit : ProcessOutcome → Prop} {pc 
   Reaches.mono_pre hperm (Reaches.pure_left fun ⟨h1, h2, _, h4⟩ => hk h1 h2 h4)
 
 set_option maxHeartbeats 400000 in
-theorem opt_map_kyber_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+theorem opt_map_kyber_rd_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
     (sretPtr srcPtr : BitVec 64) (dqSrc dqSlice : Dfrac)
     (opt : Option (BitVec 32 × BitVec 64 × List (BitVec 8)))
     (physAvail slotsAvail : Nat)
-    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHrmLoadedCtx pl)
+    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl)
     (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
     AbiCallOk onExit (pl.atomAddr optMapKyberAtom.id) ctx
       (optMapKyberSpec m.Heap m.Block sretPtr srcPtr dqSrc dqSlice opt
         physAvail slotsAvail m.mallocStackNeed) := by
-  have hcode : ctx ⊢ CodeAtomLoaded optMapKyberAtom pl := ctx_opt_map_kyber_code hctx
+  have hcode : ctx ⊢ CodeAtomLoaded optMapKyberAtom pl := rd_ctx_opt_map_kyber_code hctx
   have hven_shim := hpl.no_veneers optMapKyberAtom.id 0x2c
   have hven_alloc := hpl.no_veneers optMapKyberAtom.id 0x38
   have hven_memcpy := hpl.no_veneers optMapKyberAtom.id 0x4c
@@ -504,7 +529,7 @@ theorem opt_map_kyber_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
         have hl_pos : 1 ≤ bs.length := Nat.pos_of_ne_zero hl_ne
         simp only [hl_ne, ↓reduceIte] at hphys hslots ⊢
         have hmemcpy : AbiCallOk onExit (pl.symAddr "memcpy") ctx (memcpyUninitSpec dqSlice bs) :=
-          AbiCallOk.mono_ctx (ctx_memcpy_code hctx) (memcpy_uninit_sym_ok dqSlice bs hpl.sym_memcpy)
+          AbiCallOk.mono_ctx (rd_ctx_memcpy_code hctx) (memcpy_uninit_sym_ok dqSlice bs hpl.sym_memcpy)
         sym_call hshim
         sym_steps
         have halign1 : (BitVec.zeroExtend 64 (BitVec.truncate 32 1#64)).toNat = 1 := rfl
@@ -546,5 +571,18 @@ theorem opt_map_kyber_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
           sym_pack_post [pad4, allocPtr]
           simp only [hl_ne, ↓reduceIte]
           sep_frame
+
+theorem opt_map_kyber_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
+    {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
+    (sretPtr srcPtr : BitVec 64) (dqSrc dqSlice : Dfrac)
+    (opt : Option (BitVec 32 × BitVec 64 × List (BitVec 8)))
+    (physAvail slotsAvail : Nat)
+    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliHrmLoadedCtx pl)
+    (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hm : ctx ⊢ m.Ctx) :
+    AbiCallOk onExit (pl.atomAddr optMapKyberAtom.id) ctx
+      (optMapKyberSpec m.Heap m.Block sretPtr srcPtr dqSrc dqSlice opt
+        physAvail slotsAvail m.mallocStackNeed) :=
+  opt_map_kyber_rd_ok m sretPtr srcPtr dqSrc dqSlice opt physAvail slotsAvail hpl
+    (cliHrmLoadedCtx_to_ratchetDecrypt hctx) hrt hm
 
 end LibsignalBinary.Proofs.Cli.RatchetDrop1

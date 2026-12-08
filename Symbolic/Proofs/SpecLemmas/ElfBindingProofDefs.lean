@@ -43,8 +43,7 @@ open CryptoVerification.SignalSession (CliHooks CliReachesSampleNttStuck Inputs 
 /-- Agreement of `S : OpaqueSymbolSemantics` on the seven SPQR operations (`init`, `chainKey`,
 `sendState`, `sendKey`, `sendMsg`, `recvState`, `recvKey`) with the SPQR V1 byte model
 (`realSpqr*`). -/
-@[expose] def RealSpqrMatch (S : OpaqueSymbolSemantics) : Prop :=
-  S.init = realSpqrInit ∧
+@[expose] def RealSpqrMatch (S : OpaqueSymbolSemantics) : Prop := S.init = realSpqrInit ∧
   S.chainKey = realSpqrChainKey ∧
   S.sendState = realSpqrSendState ∧
   S.sendKey = realSpqrSendKey ∧
@@ -56,30 +55,26 @@ theorem realSpqrMatch_withRealSpqr (interp : ExternInterpretation) (T : SetupSym
     RealSpqrMatch (withRealSpqr interp T) :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-theorem exists_withRealSpqr_iff (interp : ExternInterpretation)
-    (P : OpaqueSymbolSemantics → Prop) :
+theorem exists_withRealSpqr_iff (interp : ExternInterpretation) (P : OpaqueSymbolSemantics → Prop) :
     (∃ T : SetupSymbolSemantics, P (withRealSpqr interp T)) ↔
       (∃ S : OpaqueSymbolSemantics, RealSpqrMatch S ∧ S.vk = pubBytes interp ∧ P S) := by
   constructor
   · rintro ⟨T, hP⟩
     exact ⟨withRealSpqr interp T, realSpqrMatch_withRealSpqr interp T, rfl, hP⟩
-  · rintro ⟨⟨_, _, _, _, _, _, _, kemPk, kemDecap, _, sign⟩,
-      ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, hP⟩
+  · rintro ⟨⟨_, _, _, _, _, _, _, kemPk, kemDecap, _, sign⟩, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, hP⟩
     exact ⟨⟨kemPk, kemDecap, sign⟩, hP⟩
 
 /-- `ExternInterpretation`-indexed variant of `CompRefinesCliForLegacy` for model and guarded-ELF
 relations that depend on `interp` (`PqModelRel`, `PqModelRelB2`, `elfRelPlainPanPlaced`,
 `elfRelGuarded`). -/
-@[expose] def CompRefinesCliForAt
-    (R : ExternInterpretation → Inputs → Option Outcome → Prop) : Prop :=
+@[expose] def CompRefinesCliForAt (R : ExternInterpretation → Inputs → Option Outcome → Prop) : Prop :=
   ∀ interp : ExternInterpretation, ExternContractsHoldCli interp → RealPrimsMatch interp →
   ∀ r : ProtocolSetup, ProtocolSetupWF r →
   ∃ T : SetupSymbolSemantics,
     let S := withRealSpqr interp T
     ∀ evs : List DY.Libsignal.HwEvents.CliEvent,
       CliTraces (R interp) interp r (CliTurn.init (initDirs interp r)) evs →
-      InvertsGuarded interp r evs →
-        (∃ g ss vis, Explains interp r S g ss vis evs) ∨
+      InvertsGuarded interp r evs → (∃ g ss vis, Explains interp r S g ss vis evs) ∨
           CollisionAfterExplainedPrefix interp r S evs
 
 abbrev CompRefinesCliRealAt := @CompRefinesCliForAt
@@ -111,8 +106,7 @@ namespace ElfGuard
 
 /-- Equivalence of CLI `Inputs` up to directory-snapshot extensionality under `filesOf`. -/
 @[expose] def InputsEquiv (i i' : Inputs) : Prop :=
-  i.argv = i'.argv ∧ i.dirs = i'.dirs ∧ i.stdin = i'.stdin ∧
-    ∀ p, filesOf i.files p = filesOf i'.files p
+  i.argv = i'.argv ∧ i.dirs = i'.dirs ∧ i.stdin = i'.stdin ∧ ∀ p, filesOf i.files p = filesOf i'.files p
 
 /-- Extracts `PreKeyMessageFields` from a pre-key message body when `parsePreKey` succeeds at
 version 4 with a 1568-byte Kyber ciphertext prefixed by `0x08`. -/
@@ -179,12 +173,10 @@ abbrev ModelAgreesOnInput (P P₀ : PEParams) (i : Inputs) : Prop :=
     PqxdhPartyInSpecDomain P st → m.length < 2 ^ 32 →
     InputsEquiv i (pqSendInputs P st m coins) →
     pqSendModel P st m coins.toList = pqSendModel P₀ st m coins.toList) ∧
-  (∀ (st : PqParty) (body : HwBytes) (rc : BitVec 256),
-    PqxdhPartyInSpecDomain P st → body.length < 2 ^ 32 →
+  (∀ (st : PqParty) (body : HwBytes) (rc : BitVec 256), PqxdhPartyInSpecDomain P st → body.length < 2 ^ 32 →
     InputsEquiv i (pqRecvInputs P st (wireWhisper :: body) rc) →
     pqRecvWhisperModel P st body rc = pqRecvWhisperModel P₀ st body rc) ∧
-  (∀ (X : UnreachedPqxdhPrimitives) (st : PqParty) (body : HwBytes) (m : PreKeyMessageFields)
-      (rc : BitVec 256),
+  (∀ (X : UnreachedPqxdhPrimitives) (st : PqParty) (body : HwBytes) (m : PreKeyMessageFields) (rc : BitVec 256),
     PqxdhPartyInSpecDomain P st → m.inner.length + 2048 < 2 ^ 32 →
     (body = m.bytes ∨ (body.length < 2 ^ 32 ∧ preKeyOfBody? body = some m)) →
     InputsEquiv i (pqRecvInputs P st (wirePrekey :: body) rc) →
@@ -193,13 +185,11 @@ abbrev ModelAgreesOnInput (P P₀ : PEParams) (i : Inputs) : Prop :=
     (∀ x g, st.session = some (x, g) → ¬ PqSessionMatches x g m →
       pqRecvPrekeyModel X P { st with session := none } m rc =
         pqRecvPrekeyModel X P₀ { st with session := none } m rc)) ∧
-  (∀ (st : PqParty) (x : RecordExtras) (g : GhostState HwBytes) (body : HwBytes)
-      (q : PreKeyFields) (rc : BitVec 256),
+  (∀ (st : PqParty) (x : RecordExtras) (g : GhostState HwBytes) (body : HwBytes) (q : PreKeyFields) (rc : BitVec 256),
     PqxdhPartyInSpecDomain P st → st.session = some (x, g) → body.length < 2 ^ 32 →
     parsePreKey body = some q → PqFieldsMatch x g q →
     InputsEquiv i (pqRecvInputs P st (wirePrekey :: body) rc) →
-    pqRecvMatchingFieldsModel P st x g q rc =
-      pqRecvMatchingFieldsModel P₀ st x g q rc)
+    pqRecvMatchingFieldsModel P st x g q rc = pqRecvMatchingFieldsModel P₀ st x g q rc)
 
 end ElfGuard
 
@@ -222,9 +212,7 @@ per-call agreement with the executed primitives (`RealHooksAgreeOnInput W i`). -
   ∀ interp : ExternInterpretation, ExternContractsHoldCli interp →
   ∀ W : CliHooks, HooksMatchPlaced interp W →
   ∀ r : ProtocolSetup, ProtocolSetupWF r →
-  ∀ t : CliTurn,
-    CliReachable (elfRelGuarded elf interp W) interp r
-      (CliTurn.init (initDirs interp r)) t →
+  ∀ t : CliTurn, CliReachable (elfRelGuarded elf interp W) interp r (CliTurn.init (initDirs interp r)) t →
   ∀ (c : CliCall) (i : CryptoVerification.SignalSession.Inputs),
     ValidCall interp r t c → InputsFor c (t.dirs c.party) i →
     RealHooksAgreeOnInput W i →

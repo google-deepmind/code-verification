@@ -43,12 +43,12 @@ namespace LibsignalBinary.Proofs.Cli.RatchetTryDecrypt0
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails AbiSpec emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit Reaches
   emp_sepConj sepConj_mono_right pure_sepConj_elim_left sepExists_intro sepExists_elim
   sepExists_mono sepImp_intro sepImp_mp ptsTo_append
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open CryptoGames.AES256 (aes256Dec)
@@ -124,7 +124,7 @@ attribute [local irreducible] CliHwStorageInv
     | none => .err
     | some (rs1, ck) =>
       let (mkRes, rs2) :=
-        RatchetState.consumeMessageKey F sm.senderRatchetKey ck sm.counter msgType rs1
+        pops.consumeMkEval F sm.senderRatchetKey ck sm.counter msgType rs1
       match mkRes with
       | .error .panic => .panic
       | .error _ => .err
@@ -140,7 +140,7 @@ attribute [local irreducible] CliHwStorageInv
             let serAddrs :=
               serializeProtocolAddresses uuidTryParse
                 senderName senderDev32 recipientName recipientDev32
-            if !sm.verifyMacWithAddresses F serAddrs tr.remoteIdentityKey tr.localIdentityKey mks.macKey then
+            if !pops.verifyMacEval F sm serAddrs tr.remoteIdentityKey tr.localIdentityKey mks.macKey then
               .err
             else
               match aesCbcDecrypt aes256Dec
@@ -150,7 +150,9 @@ attribute [local irreducible] CliHwStorageInv
               | none => .err
               | some pt =>
                 let tr' : TripleRatchet (List (BitVec 8)) :=
-                  { tr with ratchet := rs2, pqrState := spqrOut.state }
+                  { tr with
+                    ratchet := rs2
+                    pqrState := if pops.commitSpqrState then spqrOut.state else tr.pqrState }
                 let sd'' : ProtoSessionData :=
                   { applyTrProto tr' sd with
                     pendingPreKey := none
@@ -215,8 +217,8 @@ theorem evalTryDecryptWithState_ok_trExtract
     | none => simp [hcs] at hok
     | some p =>
       rcases p with ⟨rs1, ck⟩; rw [hcs] at hok; dsimp only at hok
-      rcases hmk : RatchetState.consumeMessageKey F sm.senderRatchetKey ck sm.counter .whisper rs1 with ⟨mkRes, rs2⟩
-      rw [hmk] at hok; dsimp only at hok
+      rcases hmk : pops.consumeMkEval F sm.senderRatchetKey ck sm.counter .whisper rs1 with ⟨mkRes, rs2⟩
+      simp only [hmk] at hok
       cases mkRes with
       | error e => cases e <;> simp at hok
       | ok mkg =>
@@ -281,7 +283,16 @@ theorem evalTryDecryptWithState_ok_trExtract
     tr.ratchet.receiverChains.length ≤ 999 ∧
     (∀ rc ∈ tr.ratchet.receiverChains, ∀ g ∈ rc.messageKeys, g.seed.length < 2 ^ 61) ∧
     ((tr.ratchet.findReceiverChainKey sm.senderRatchetKey).toOption = some none →
-      32 ≤ tape.length))
+      32 ≤ tape.length) ∧
+    (pops.allowSampleNttExcuse ∨ pops.spqrRecvTerminates tr.pqrState sm.pqRatchet) ∧
+    pops.allowSignalMsgVerifyMac ∧
+    pops.allowAllocFormat ∧
+    pops.allowConsumeMk ∧
+    (∀ ck mt, (tr.ratchet.findReceiverChainKey sm.senderRatchetKey).toOption = some (some ck) →
+      pops.consumeMkDom sm.senderRatchetKey ck sm.counter mt tr.ratchet) ∧
+    ((tr.ratchet.findReceiverChainKey sm.senderRatchetKey).toOption = some none →
+      ∀ rs1 ck mt, evalDhRatchetStep pops tr.ratchet sm.senderRatchetKey tape = some (rs1, ck) →
+        pops.consumeMkDom sm.senderRatchetKey ck sm.counter mt rs1))
 
 /-- AAPCS64 contract for `try_decrypt_with_state<Coins>` (`RatchetDefs.tryDecryptWithStateAtom`). -/
 @[expose] def tryDecryptWithStateSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -307,6 +318,7 @@ theorem evalTryDecryptWithState_ok_trExtract
       smPtr ≠ 0#64 ∧ smPtr.toNat % 8 = 0 ∧
       smAddrs = sm.addresses ∧
       TryDecryptWithStateBounded F K pops sd sm senderName recipientName tape ∧
+      pops.tryDecryptPred sd sm msgType senderName (senderDev32.truncate 8) recipientName (recipientDev32.truncate 8) tape ∧
       tryDecryptPhysCost pops sm.ciphertext.length ≤ physAvail ∧
       tryDecryptSlotsCost pops sm.ciphertext.length ≤ slotsAvail⌝ ∗
     ptsToUninit sretPtr 48 ∗
@@ -348,25 +360,7 @@ theorem evalTryDecryptWithState_ok_trExtract
         CliHwStorageInv pl ∗
         m.Heap pa sa
 
-@[simp] theorem tryDecryptWithStateSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (F : ShaCompress) (K : MlKem) (pops : CliProtocolModelOps)
-    (abortPre : SepProp) (sr st sn rc smPtr np : BitVec 64) (d1 d2 d3 d4 : Dfrac)
-    (sd : ProtoSessionData) (sm : SignalMessage) (smA : Option (List (BitVec 8)))
-    (mt : MessageType) (stB : BitVec 64) (sNm : List (BitVec 8)) (sDv : BitVec 32)
-    (rNm : List (BitVec 8)) (rDv : BitVec 32) (tp : List (BitVec 8)) (pa sa : Nat) :
-    (tryDecryptWithStateSpec m F K pops abortPre sr st sn rc smPtr np d1 d2 d3 d4
-      sd sm smA mt stB sNm sDv rNm rDv tp pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem tryDecryptWithStateSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (F : ShaCompress) (K : MlKem) (pops : CliProtocolModelOps)
-    (abortPre : SepProp) (sr st sn rc smPtr np : BitVec 64) (d1 d2 d3 d4 : Dfrac)
-    (sd : ProtoSessionData) (sm : SignalMessage) (smA : Option (List (BitVec 8)))
-    (mt : MessageType) (stB : BitVec 64) (sNm : List (BitVec 8)) (sDv : BitVec 32)
-    (rNm : List (BitVec 8)) (rDv : BitVec 32) (tp : List (BitVec 8)) (pa sa : Nat) :
-    (tryDecryptWithStateSpec m F K pops abortPre sr st sn rc smPtr np d1 d2 d3 d4
-      sd sm smA mt stB sNm sDv rNm rDv tp pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames tryDecryptWithStateSpec
 
 /-- Views `CliAddressOwn` (`NonZeroU8` at `+24`, `pad7` at `+25..+32`) as `ProtocolAddressOwn`
 (`u32` at `+24`, `pad4` at `+28..+32`) with `dev32.truncate 8 = devId` and a restore wand. -/
@@ -385,7 +379,7 @@ theorem cliAddressOwn_as_protocolAddr (block : BitVec 64 → Nat → SepProp)
     have hl4 : pad4.length = 4 := by simp only [List.length_cons] at hl7; omega
     let dev32 := word32OfBytesLE [devId, p1, p2, p3] 0
     have hle32 : leBytes32 dev32 = [devId, p1, p2, p3] := by
-      simpa using Carbon.Pure.leBytes32_word32OfBytesLE (xs := [devId, p1, p2, p3]) (off := 0) (by simp)
+      simpa using AtomSep.Pure.leBytes32_word32OfBytesLE (xs := [devId, p1, p2, p3]) (off := 0) (by simp)
     have htrunc : dev32.truncate 8 = devId := by
       have hhead : some (dev32.truncate 8) = some devId := by
         change (leBytes32 dev32).head? = some devId; rw [hle32]; rfl
@@ -410,7 +404,7 @@ theorem cliAddressOwn_as_protocolAddr (block : BitVec 64 → Nat → SepProp)
     have hpack : (RustVecU8Own block ptr dq nameBytes ∗
         (ptsToU32 (ptr + 24#64) dq dev32 ∗ ptsTo (ptr + 28#64) dq pad4)) ⊢
         ProtocolAddressOwn block ptr dq nameBytes dev32 ∗ emp := by
-      rw [Carbon.sepConj_emp]; unfold ProtocolAddressOwn; refine Entails.trans ?_ (sepExists_intro _ pad4)
+      rw [AtomSep.sepConj_emp]; unfold ProtocolAddressOwn; refine Entails.trans ?_ (sepExists_intro _ pad4)
       rw [pure_eq_emp ⟨hbnd, hl4⟩, emp_sepConj]; sep_perm
     refine Entails.trans hpack (sepConj_mono_right _ (sepImp_intro ?_))
     rw [emp_sepConj]; unfold ProtocolAddressOwn
@@ -464,7 +458,10 @@ theorem dhRatchetStep_seed_len_lt {pops : CliProtocolModelOps}
           have hrs' := congrArg Prod.fst hpair
           subst hrs'
           intro rc hrc g hg
-          have hmem := List.mem_of_mem_drop hrc
+          have hmem : rc ∈ rs.receiverChains ++ [⟨theirEk, some recvCk, []⟩] := by
+            by_cases hev : pops.dhRatchetEvict
+            · simp only [hev, ↓reduceIte] at hrc; exact List.mem_of_mem_drop hrc
+            · simp only [hev, Bool.false_eq_true, ↓reduceIte] at hrc; exact hrc
           rw [List.mem_append] at hmem
           rcases hmem with hmem | hmem
           · exact hseed rc hmem g hg
@@ -472,131 +469,12 @@ theorem dhRatchetStep_seed_len_lt {pops : CliProtocolModelOps}
             subst hmem; simp at hg
       · rw [dite_eq_right h32] at hstep; nomatch hstep
 
-private theorem rt_exec_pure {σ α : Type} (a : α) (s : σ) :
-    CryptoGames.LibsignalSession.Mut.exec (pure a : CryptoGames.LibsignalSession.Mut σ α) s = (.ok a, s) := rfl
-
-private theorem rt_exec_throw {σ α : Type} (e : SignalProtocolError) (s : σ) :
-    CryptoGames.LibsignalSession.Mut.exec (throw e : CryptoGames.LibsignalSession.Mut σ α) s = (.error e, s) := rfl
-
-private theorem rt_exec_get {σ : Type} (s : σ) :
-    CryptoGames.LibsignalSession.Mut.exec (get : CryptoGames.LibsignalSession.Mut σ σ) s = (.ok s, s) := rfl
-
-private theorem rt_exec_set {σ : Type} (s' s : σ) :
-    CryptoGames.LibsignalSession.Mut.exec (set s' : CryptoGames.LibsignalSession.Mut σ Unit) s = (.ok (), s') := rfl
-
-private theorem rt_exec_liftE {σ α : Type} (r : Except SignalProtocolError α) (s : σ) :
-    CryptoGames.LibsignalSession.Mut.exec
-      (CryptoGames.LibsignalSession.liftE r : CryptoGames.LibsignalSession.Mut σ α) s = (r, s) := by
-  cases r <;> rfl
-
-private theorem rt_exec_bind {σ α β : Type}
-    (m : CryptoGames.LibsignalSession.Mut σ α) (f : α → CryptoGames.LibsignalSession.Mut σ β) (s : σ) :
-    CryptoGames.LibsignalSession.Mut.exec (m >>= f) s =
-      match CryptoGames.LibsignalSession.Mut.exec m s with
-      | (.ok a, s') => CryptoGames.LibsignalSession.Mut.exec (f a) s'
-      | (.error e, s') => (.error e, s') := by
-  unfold CryptoGames.LibsignalSession.Mut.exec
-  simp only [Bind.bind, ExceptT.bind, ExceptT.mk]
-  unfold ExceptT.run StateT.run StateT.bind ExceptT.bindCont
-  rcases m s with ⟨res, s'⟩
-  cases res <;> rfl
-
-private theorem takeSkippedKey_seed_len_lt {their : PublicKey} {ctr : BitVec 32}
-    {rs : RatchetState} {mkg : MessageKeyGenerator} {rs' : RatchetState}
-    (hseed : ∀ rc ∈ rs.receiverChains, ∀ g ∈ rc.messageKeys, g.seed.length < 2 ^ 61)
-    (hok : CryptoGames.LibsignalSession.Mut.exec (RatchetState.takeSkippedKey their ctr) rs =
-      (.ok (some mkg), rs')) :
-    mkg.seed.length < 2 ^ 61 := by
-  unfold RatchetState.takeSkippedKey at hok
-  rw [rt_exec_bind, rt_exec_get] at hok; dsimp only at hok
-  cases hci : rs.findReceiverChainIndex their <;> rw [hci] at hok <;> dsimp only at hok
-  · rw [rt_exec_pure] at hok; nomatch hok
-  · rename_i ci
-    cases hch : rs.receiverChains[ci]? <;> rw [hch] at hok <;> dsimp only at hok
-    · rw [rt_exec_throw] at hok; nomatch hok
-    · rename_i ch
-      cases hpos : ch.messageKeys.findIdx? (fun mk => mk.counter == ctr) <;>
-        rw [hpos] at hok <;> dsimp only at hok
-      · rw [rt_exec_pure] at hok; nomatch hok
-      · rename_i pos
-        cases hkey : ch.messageKeys[pos]? <;> rw [hkey] at hok <;> dsimp only at hok
-        · rw [rt_exec_throw] at hok; nomatch hok
-        · rename_i key
-          rw [rt_exec_bind, rt_exec_set] at hok; dsimp only at hok
-          rw [rt_exec_pure] at hok
-          injection hok with h1 _
-          injection h1 with h2
-          injection h2 with hmkg
-          subst hmkg
-          exact hseed ch (List.mem_of_getElem? hch) key (List.mem_of_getElem? hkey)
-
-private theorem rt_flatMap_toBEBytes4_length :
-    ∀ l : List (BitVec 32), (l.flatMap (CryptoGames.HMAC.toBEBytes 4)).length = 4 * l.length
-  | [] => rfl
-  | hd :: tl => by
-    simp only [List.flatMap_cons, List.length_append, List.length_cons,
-      rt_flatMap_toBEBytes4_length tl]
-    have h4 : (CryptoGames.HMAC.toBEBytes 4 hd).length = 4 := rfl
-    omega
-
 theorem consumeMessageKey_seed_len_lt (F : ShaCompress) (theirEk : PublicKey) (ck : ChainKey)
     (counter : BitVec 32) (msgType : MessageType) {rs rs' : RatchetState} {mkg : MessageKeyGenerator}
     (hseed : ∀ rc ∈ rs.receiverChains, ∀ g ∈ rc.messageKeys, g.seed.length < 2 ^ 61)
     (hok : RatchetState.consumeMessageKey F theirEk ck counter msgType rs = (.ok mkg, rs')) :
-    mkg.seed.length < 2 ^ 61 := by
-  change CryptoGames.LibsignalSession.Mut.exec
-    (RatchetState.consumeMessageKey F theirEk ck counter msgType) rs = (.ok mkg, rs') at hok
-  unfold RatchetState.consumeMessageKey at hok
-  dsimp only at hok
-  by_cases hlt : counter < ck.index
-  · rw [ite_eq_left hlt, rt_exec_bind] at hok
-    cases hts : CryptoGames.LibsignalSession.Mut.exec (RatchetState.takeSkippedKey theirEk counter) rs with
-    | mk res st1 =>
-      rw [hts] at hok
-      cases res with
-      | error _ => nomatch hok
-      | ok opt =>
-        cases opt with
-        | none => dsimp only at hok; rw [rt_exec_bind, rt_exec_throw] at hok; nomatch hok
-        | some k =>
-          dsimp only at hok; rw [rt_exec_pure] at hok
-          injection hok with h1 _
-          injection h1 with hk
-          subst hk
-          exact takeSkippedKey_seed_len_lt hseed hts
-  · rw [ite_eq_right hlt, rt_exec_bind, rt_exec_get] at hok; dsimp only at hok
-    by_cases hj : rs.maxForwardJumps < (counter - ck.index).toNat
-    · rw [ite_eq_left hj, rt_exec_bind, rt_exec_throw] at hok; nomatch hok
-    · rw [ite_eq_right hj, rt_exec_bind] at hok
-      cases hadv : CryptoGames.LibsignalSession.Mut.exec
-          (RatchetState.advanceChain F theirEk counter (counter - ck.index).toNat ck) rs with
-      | mk ares st1 =>
-        rw [hadv] at hok
-        cases ares with
-        | error _ => nomatch hok
-        | ok ck' =>
-          dsimp only at hok; rw [rt_exec_bind, rt_exec_liftE] at hok
-          cases hnxt : ck'.nextChainKey F with
-          | error _ => rw [hnxt] at hok; nomatch hok
-          | ok nck =>
-            rw [hnxt] at hok; dsimp only at hok; rw [rt_exec_bind] at hok
-            cases hset : CryptoGames.LibsignalSession.Mut.exec
-                (RatchetState.setReceiverChainKey theirEk nck) st1 with
-            | mk sres st2 =>
-              rw [hset] at hok
-              cases sres with
-              | error _ => nomatch hok
-              | ok _ =>
-                dsimp only at hok; rw [rt_exec_pure] at hok
-                injection hok with h1 _
-                injection h1 with hk
-                subst hk
-                have hlen32 : (ck'.messageKeys F).seed.length = 32 := by
-                  unfold ChainKey.messageKeys CryptoGames.Ratchet.chainHmac CryptoGames.HMAC.hmacWith
-                  dsimp only
-                  unfold CryptoGames.HMAC.sha256With
-                  rw [rt_flatMap_toBEBytes4_length, List.Vector.toList_length]
-                rw [hlen32]; decide
+    mkg.seed.length < 2 ^ 61 :=
+  ExtDepsProtocol3.consumeMessageKey_seed_len_lt F theirEk ck counter msgType hseed hok
 
 /-! ## 3. Byte-Relocation (`RelocAt`) & Error-Tag Helpers -/
 

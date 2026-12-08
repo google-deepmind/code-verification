@@ -21,7 +21,7 @@ import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.MlKemCorrectProofs
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Rodata
-import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot3
+import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvLoopsV
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvV0
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvV
@@ -40,7 +40,7 @@ meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768Step
 # `v = NTT⁻¹(t̂ᵀ ∘ r̂) + e₂ + mPoly` & `compress_5 + serialize_5` (`+0x8c4c .. +0xabe8`) (`KyberEncapsUV3`)
 
 Verifies `kyberEncapsNeonAtom` `+0x8c4c .. +0xabe8`:
-1. `Ntt1024Dot3.kyber_encaps_dot_v_ok` (`+0x8c4c .. +0x8ffc`): `t̂ᵀ ∘ r̂` inner product.
+1. `Ntt1024Dot.kyber_encaps_dot_v_ok` (`+0x8c4c .. +0x8ffc`): `t̂ᵀ ∘ r̂` inner product.
 2. `Ntt1024InvLoopsV.encVL2_spec` (`+0x9028 .. +0x9098`), `encVL4_spec` (`+0x90c0 .. +0x9118`),
    and `Ntt1024InvV0.encVUnrolled_spec` (`+0x9118 .. +0xa978`): `InvNTT` to `neonInvNttMontgomery16 dot`.
 3. `memcpy` (`+0xa978`) + `Ntt1024InvV.encVPost_spec` (`+0xa9b4 .. +0xaa40`): `Mont1441 + e2 + mPoly + Barrett`.
@@ -59,12 +59,12 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsUV3
 
 open Arm64 (leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac Entails MachineRegs Reaches SepProp StackBelow pers_dup
   ptsTo ptsTo_append ptsToU128 ptsToUninit ptsTo_uninit_of_full
   bupd_frame_r bupd_sepConj regsOwn sepConj_mono_left sepConj_mono_right
 )
-open Carbon.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RODataAtomLoaded)
+open AtomSep.ObjLink (CodeAtom CodeAtomLoaded LinkPlacement RODataAtomLoaded)
 open CryptoGames.MLKEM (
   Poly Poly16 zeroPoly polyAdd polyInvNtt vecDotNtt bytesToPoly16 compressAndEncode
   neonInvNttStage16 neonInvNttMontgomery16
@@ -90,7 +90,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvBase (
   polyVecSlots ptsTo_poly16Bytes_eq_polyVecSlots neonInvNttStage16_size vEncPostPoly16
 )
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024DotCommon (HybridZeroRegs)
-open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot3 (kyber_encaps_dot_v_ok)
+open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot (kyber_encaps_dot_v_ok)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvLoopsV (encVL2_spec encVL4_spec)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvV0 (encVUnrolled_spec)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvV (encVPost_spec)
@@ -216,7 +216,7 @@ private theorem step_enc_vl2_prep {onExit : ProcessOutcome → Prop} {pl : LinkP
         ptsToU128 (spF + 0x7d0#64) .full 0x01000100050405040302030207060706#128 ∗ R) post := by
   let plSub := shiftAtomPl pl kyberEncapsNeonAtom.id encVL2PrepAtom.id 0x8ffc
   have hpers : Kyber1024LoadedCtx pl ⊢ CodeAtomLoaded encVL2PrepAtom plSub ∗ Kyber1024LoadedCtx pl :=
-    Carbon.extract_pers ((ctx_encNeon pl).trans (codeAtomLoaded_subAtom encVL2PrepAtom_ok))
+    AtomSep.extract_pers ((ctx_encNeon pl).trans (codeAtomLoaded_subAtom encVL2PrepAtom_ok))
   have hpc_in : pl.atomAddr kyberEncapsNeonAtom.id + 0x8ffc#64 =
       plSub.atomAddr encVL2PrepAtom.id + 0#64 := by
     dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self, BitVec.add_zero]
@@ -232,9 +232,9 @@ private theorem step_enc_vl2_prep {onExit : ProcessOutcome → Prop} {pl : LinkP
   have hpc_out : plSub.atomAddr encVL2PrepAtom.id + 0x2c#64 =
       pl.atomAddr kyberEncapsNeonAtom.id + 0x9028#64 := by
     dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self]
-    exact Carbon.atomAddr_add_off_add (pl.atomAddr kyberEncapsNeonAtom.id) 0x8ffc 0x2c
+    exact AtomSep.atomAddr_add_off_add (pl.atomAddr kyberEncapsNeonAtom.id) 0x8ffc 0x2c
   rw [hpc_out]
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right (CodeAtomLoaded encVL2PrepAtom plSub) _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right (CodeAtomLoaded encVL2PrepAtom plSub) _) ?_
   have hx9O : rbOut.x9 = pl.atomAddr zetaAtom.id + 248#64 := by
     rw [hrbOut]; dsimp only [LinkPlacement.resolveTarget, LinkPlacement.targetBase]
     rw [BitVec.add_zero]; change plSub.atomAddr zetaAtom.id + 248#64 = _; rw [hz_ne]
@@ -264,7 +264,7 @@ private theorem step_enc_vl4_prep {onExit : ProcessOutcome → Prop} {pl : LinkP
         ptsToU128 (spF + 0x7f0#64) .full 0x01000100010001000302030203020302#128 ∗ R) post := by
   let plSub := shiftAtomPl pl kyberEncapsNeonAtom.id encVL4PrepAtom.id 0x9098
   have hpers : Kyber1024LoadedCtx pl ⊢ CodeAtomLoaded encVL4PrepAtom plSub ∗ Kyber1024LoadedCtx pl :=
-    Carbon.extract_pers ((ctx_encNeon pl).trans (codeAtomLoaded_subAtom encVL4PrepAtom_ok))
+    AtomSep.extract_pers ((ctx_encNeon pl).trans (codeAtomLoaded_subAtom encVL4PrepAtom_ok))
   have hpc_in : pl.atomAddr kyberEncapsNeonAtom.id + 0x9098#64 =
       plSub.atomAddr encVL4PrepAtom.id + 0#64 := by
     dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self, BitVec.add_zero]
@@ -280,9 +280,9 @@ private theorem step_enc_vl4_prep {onExit : ProcessOutcome → Prop} {pl : LinkP
   have hpc_out : plSub.atomAddr encVL4PrepAtom.id + 0x28#64 =
       pl.atomAddr kyberEncapsNeonAtom.id + 0x90c0#64 := by
     dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self]
-    exact Carbon.atomAddr_add_off_add (pl.atomAddr kyberEncapsNeonAtom.id) 0x9098 0x28
+    exact AtomSep.atomAddr_add_off_add (pl.atomAddr kyberEncapsNeonAtom.id) 0x9098 0x28
   rw [hpc_out]
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right (CodeAtomLoaded encVL4PrepAtom plSub) _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right (CodeAtomLoaded encVL4PrepAtom plSub) _) ?_
   have hx9O : rbOut.x9 = pl.atomAddr zetaAtom.id + 124#64 := by
     rw [hrbOut]; dsimp only [LinkPlacement.resolveTarget, LinkPlacement.targetBase]
     rw [BitVec.add_zero]; change plSub.atomAddr zetaAtom.id + 124#64 = _; rw [hz_ne]
@@ -352,8 +352,8 @@ private theorem step_enc_ser5_prep {onExit : ProcessOutcome → Prop} {pl : Link
     Reaches onExit (pl.atomAddr kyberEncapsNeonAtom.id + 0xaa40#64)
       (Kyber1024LoadedCtx pl ∗ regsOwn rb ∗ R) post := by
   let plSub := shiftAtomPl pl kyberEncapsNeonAtom.id encSer5PrepAtom.id 0xaa40
-  have hc := Carbon.extract_pers ((ctx_encNeon pl).trans (codeAtomLoaded_subAtom encSer5PrepAtom_ok))
-  have hr := Carbon.extract_pers ((ctx_rodata pl).trans (rodata_cst150_sub pl))
+  have hc := AtomSep.extract_pers ((ctx_encNeon pl).trans (codeAtomLoaded_subAtom encSer5PrepAtom_ok))
+  have hr := AtomSep.extract_pers ((ctx_rodata pl).trans (rodata_cst150_sub pl))
   have hpers : Kyber1024LoadedCtx pl ⊢
       CodeAtomLoaded encSer5PrepAtom plSub ∗
       RODataAtomLoaded cst8_off150Atom plSub ∗ Kyber1024LoadedCtx pl := by
@@ -371,12 +371,12 @@ private theorem step_enc_ser5_prep {onExit : ProcessOutcome → Prop} {pl : Link
   have hpc_out : plSub.atomAddr encSer5PrepAtom.id + 0x48#64 =
       pl.atomAddr kyberEncapsNeonAtom.id + 0xaa88#64 := by
     dsimp only [plSub]; rw [shiftAtomPl_atomAddr_self]
-    exact Carbon.atomAddr_add_off_add (pl.atomAddr kyberEncapsNeonAtom.id) 0xaa40 0x48
+    exact AtomSep.atomAddr_add_off_add (pl.atomAddr kyberEncapsNeonAtom.id) 0xaa40 0x48
   rw [hpc_out]
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right (CodeAtomLoaded encSer5PrepAtom plSub) _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right (CodeAtomLoaded encSer5PrepAtom plSub) _) ?_
   refine Reaches.mono_pre (P' := RODataAtomLoaded cst8_off150Atom plSub ∗ _)
     (by sep_cancel; exact Entails.refl _) ?_
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right (RODataAtomLoaded cst8_off150Atom plSub) _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right (RODataAtomLoaded cst8_off150Atom plSub) _) ?_
   have hx9O : rbOut.x9 = (spF + 0x78e0#64) + 16#64 := by
     rw [hrbOut]; change ((spF + 0x7000#64) + 0x8e0#64) + 0x10#64 = _
     rw [sp_off_add spF 0x7000 0x8e0 0x78e0]
@@ -415,12 +415,12 @@ attribute [local irreducible]
 private theorem bupd_ptsTo_cons {addr : BitVec 64} {bs : List (BitVec 8)} {n : Nat} {P Q : SepProp}
     (hlen : bs.length = n) (h : P ⊢ |==> Q) :
     (ptsTo addr .full bs ∗ P) ⊢ |==> (ptsToUninit addr n ∗ Q) :=
-  (Carbon.sepConj_mono (hlen ▸ ptsTo_uninit_of_full addr bs) h).trans (bupd_sepConj _ _)
+  (AtomSep.sepConj_mono (hlen ▸ ptsTo_uninit_of_full addr bs) h).trans (bupd_sepConj _ _)
 
 private theorem bupd_ptsTo_frame {addr : BitVec 64} {bs : List (BitVec 8)} {n : Nat} {R : SepProp}
     (hlen : bs.length = n) :
     (ptsTo addr .full bs ∗ R) ⊢ |==> (ptsToUninit addr n ∗ R) :=
-  (Carbon.sepConj_mono_left R (hlen ▸ ptsTo_uninit_of_full addr bs)).trans (bupd_frame_r _ _)
+  (AtomSep.sepConj_mono_left R (hlen ▸ ptsTo_uninit_of_full addr bs)).trans (bupd_frame_r _ _)
 
 private theorem demote_12_slots {onExit : ProcessOutcome → Prop} {pc spF : BitVec 64}
     {v7d0 v7f0 v940 v990 : BitVec 128}
@@ -534,8 +534,8 @@ private theorem step_enc_v_dot_to_inv {onExit : ProcessOutcome → Prop} {pl : L
   have hr3 := sp_off_add rb.sp 0x3250 0x600 0x3850
   have hcz : Kyber1024LoadedCtx pl ⊢
       CodeAtomLoaded kyberEncapsNeonAtom pl ∗ RODataAtomLoaded zetaAtom pl ∗ Kyber1024LoadedCtx pl := by
-    have h1 := Carbon.extract_pers (ctx_encNeon pl)
-    have h2 := Carbon.extract_pers (ctx_zeta pl)
+    have h1 := AtomSep.extract_pers (ctx_encNeon pl)
+    have h2 := AtomSep.extract_pers (ctx_zeta pl)
     refine Entails.trans h1 (Entails.trans (sepConj_mono_right _ h2) ?_); sep_perm
   rw [← ht1, ← ht2, ← ht3, ← hr1, ← hr2, ← hr3]
   refine Reaches.mono_pre
@@ -688,10 +688,10 @@ theorem step_enc_v_and_ser5 {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
     hpres89.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans (hx29_8.trans hx29_7)
   refine Reaches.mono_pre (P' := CodeAtomLoaded kyberEncapsNeonAtom pl ∗ _)
     (by sep_cancel; exact Entails.refl _) ?_
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right (CodeAtomLoaded kyberEncapsNeonAtom pl) _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right (CodeAtomLoaded kyberEncapsNeonAtom pl) _) ?_
   refine Reaches.mono_pre (P' := RODataAtomLoaded zetaAtom pl ∗ _)
     (by sep_cancel; exact Entails.refl _) ?_
-  refine Reaches.mono_pre (Carbon.sepConj_elim_right (RODataAtomLoaded zetaAtom pl) _) ?_
+  refine Reaches.mono_pre (AtomSep.sepConj_elim_right (RODataAtomLoaded zetaAtom pl) _) ?_
   let vOut := vEncPostPoly16 inv e2 mPoly16
   let vSpec := polyAdd (polyAdd (polyInvNtt (vecDotNtt 4 tHat rHat)) e2Spec) mSpec
   rw [← ptsTo_poly16Bytes_eq_polyVecSlots (rb.sp + 0x78e0#64) .full vOut]

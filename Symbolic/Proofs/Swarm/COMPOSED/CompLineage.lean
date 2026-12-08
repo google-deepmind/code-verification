@@ -22,6 +22,7 @@ import all DY.Trace.BaseAttackerKnowledge
 import all DY.Actions.PersistentLocalState
 import all DY.Actions.PersistentGlobalState
 import all DY.Actions.Random
+import Symbolic.Proofs.DyWP.CompStepWP
 import Symbolic.Proofs.Swarm.SharedTactics
 
 /-!
@@ -74,19 +75,16 @@ theorem handshakeKeysAt_mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {doneIdx : 
 theorem handshakeKeysAt_append_other {E : Type} [ExecTraceTypes.Has E]
     {tr : ExecTrace} {e : E}
     (hnone : (TraceEntryHas.proj (TraceEntryHas.inj e : ExecTrace.Entry) : Option PQXDHEntry) = none)
-    {doneIdx : Nat} {keys : HandshakeKeys}
-    (h : HandshakeKeysAt (tr.append e) doneIdx keys) :
+    {doneIdx : Nat} {keys : HandshakeKeys} (h : HandshakeKeysAt (tr.append e) doneIdx keys) :
     HandshakeKeysAt tr doneIdx keys := by
   rcases h with ⟨a, b, ikA, ikB, spk, pqpk, opk, ⟨ek, ct, hev⟩ | ⟨ek, ct, hev⟩⟩
   · exact ⟨a, b, ikA, ikB, spk, pqpk, opk, .inl ⟨ek, ct, eventLoggedAt_append_other hnone hev⟩⟩
   · exact ⟨a, b, ikA, ikB, spk, pqpk, opk, .inr ⟨ek, ct, eventLoggedAt_append_other hnone hev⟩⟩
 
 theorem handshakeKeysAt_append_nonDone {tr : ExecTrace} {ev : PQXDHEvent}
-    (hne : ∀ a b ikA ikB spk pqpk opk ek ct keys,
-      ev ≠ .AliceDone a b ikA ikB spk pqpk opk ek ct keys ∧
+    (hne : ∀ a b ikA ikB spk pqpk opk ek ct keys, ev ≠ .AliceDone a b ikA ikB spk pqpk opk ek ct keys ∧
       ev ≠ .BobDone a b ikA ikB spk pqpk opk ek ct keys)
-    {doneIdx : Nat} {keys : HandshakeKeys}
-    (h : HandshakeKeysAt (tr.append (PQEvE ev)) doneIdx keys) :
+    {doneIdx : Nat} {keys : HandshakeKeys} (h : HandshakeKeysAt (tr.append (PQEvE ev)) doneIdx keys) :
     HandshakeKeysAt tr doneIdx keys := by
   rcases h with ⟨a, b, ikA, ikB, spk, pqpk, opk, ⟨ek, ct, hev⟩ | ⟨ek, ct, hev⟩⟩
   · rcases eventLoggedAt_append_same hev with ⟨_, hev⟩ | ⟨_, heq⟩
@@ -97,11 +95,9 @@ theorem handshakeKeysAt_append_nonDone {tr : ExecTrace} {ev : PQXDHEvent}
     · exact absurd heq (hne b a ikB ikA spk pqpk opk ek ct keys).2
 
 theorem handshakeKeysAt_append_done {tr : ExecTrace} {ev : PQXDHEvent}
-    {doneIdx : Nat} {keys : HandshakeKeys}
-    (h : HandshakeKeysAt (tr.append (PQEvE ev)) doneIdx keys) :
+    {doneIdx : Nat} {keys : HandshakeKeys} (h : HandshakeKeysAt (tr.append (PQEvE ev)) doneIdx keys) :
     HandshakeKeysAt tr doneIdx keys ∨
-    (doneIdx = tr.length ∧
-      ((∃ a b ikA ikB spk pqpk opk ek ct, ev = .AliceDone a b ikA ikB spk pqpk opk ek ct keys) ∨
+    (doneIdx = tr.length ∧ ((∃ a b ikA ikB spk pqpk opk ek ct, ev = .AliceDone a b ikA ikB spk pqpk opk ek ct keys) ∨
        (∃ b a ikB ikA spk pqpk opk ek ct, ev = .BobDone b a ikB ikA spk pqpk opk ek ct keys))) := by
   rcases h with ⟨a, b, ikA, ikB, spk, pqpk, opk, ⟨ek, ct, hev⟩ | ⟨ek, ct, hev⟩⟩
   · rcases eventLoggedAt_append_same hev with ⟨_, hev⟩ | ⟨rfl, heq⟩
@@ -124,172 +120,105 @@ structure InertOnPQXDH (Inv : ExecTrace → Prop) : Prop where
   append_net : ∀ tr m, Inv tr → Inv (tr.append (NetE m))
   append_rnd : ∀ tr n, Inv tr → Inv (tr.append (RndE n))
   append_pqxSt : ∀ tr p st, Inv tr → Inv (tr.append (PQStE p st))
-  append_pqxEv_nonDone : ∀ tr (ev : PQXDHEvent),
-    (∀ a b ikA ikB spk pqpk opk ek ct keys,
+  append_pqxEv_nonDone : ∀ tr (ev : PQXDHEvent), (∀ a b ikA ikB spk pqpk opk ek ct keys,
       ev ≠ .AliceDone a b ikA ikB spk pqpk opk ek ct keys ∧
       ev ≠ .BobDone a b ikA ikB spk pqpk opk ek ct keys) →
     Inv tr → Inv (tr.append (PQEvE ev))
 
 namespace InertOnPQXDH
+open Symbolic.Proofs.DyWP
 
 variable {Inv : ExecTrace → Prop} (hI : InertOnPQXDH Inv)
 
 include hI
 
 theorem preserves_sendMessage (m : Bytes) : Preserves Inv (Network.sendMessage m) :=
-  fun tr h => hI.append_net tr m h
+  CompStepWP.preserves_sendMessage hI.append_net m
 
-theorem preserves_genRand (n : Nat) : Preserves Inv (Random.genRand n) :=
-  fun tr h => hI.append_rnd tr n h
+theorem preserves_genRand (n : Nat) : Preserves Inv (Random.genRand n) := CompStepWP.preserves_genRand hI.append_rnd n
 
 theorem preserves_storePQX (p : Participant) (st : PQXDHState) :
     Preserves Inv (PersistentLocalState.storeLocalState p st) :=
-  fun tr h => hI.append_pqxSt tr p st h
+  CompStepWP.preserves_storeLocalState_pq (hI.append_pqxSt · p st)
 
-theorem preserves_logPQX_nonDone (ev : PQXDHEvent)
-    (hne : ∀ a b ikA ikB spk pqpk opk ek ct keys,
+theorem preserves_logPQX_nonDone (ev : PQXDHEvent) (hne : ∀ a b ikA ikB spk pqpk opk ek ct keys,
       ev ≠ .AliceDone a b ikA ikB spk pqpk opk ek ct keys ∧
       ev ≠ .BobDone a b ikA ikB spk pqpk opk ek ct keys) :
     Preserves Inv (ProtocolEvent.logEvent ev) :=
-  fun tr h => hI.append_pqxEv_nonDone tr ev hne h
+  CompStepWP.preserves_logEvent_pq (hI.append_pqxEv_nonDone · ev hne)
 
-theorem preserves_registerIdentity (p : Participant) :
-    Preserves Inv (registerIdentity p) := by
-  unfold DY.Libsignal.PQXDH.registerIdentity
-  refine Preserves.bind (Preserves.requireTracePredicate _) fun _ => ?_
-  refine Preserves.bind (hI.preserves_genRand 32) fun _ => ?_
-  refine Preserves.bind (hI.preserves_logPQX_nonDone _
-    (fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h))) fun _ => ?_
-  refine Preserves.bind (hI.preserves_sendMessage _) fun _ => ?_
-  refine Preserves.bind (hI.preserves_sendMessage _) fun _ => ?_
-  exact hI.preserves_storePQX p _
+theorem preserves_registerIdentity (p : Participant) : Preserves Inv (registerIdentity p) :=
+  CompStepWP.preserves_registerIdentity hI.append_net hI.append_rnd
+    (fun _ _ _ _ => hI.append_pqxEv_nonDone _ _ fun _ _ _ _ _ _ _ _ _ _ => ⟨nofun, nofun⟩)
+    (fun tr p sk => hI.append_pqxSt tr p { kind := .identity, sk }) p
 
 theorem preserves_registerCorruptIdentity (p : Participant) (skIdx : Nat) :
-    Preserves Inv (registerCorruptIdentity p skIdx) := by
-  unfold DY.Libsignal.PQXDH.registerCorruptIdentity
-  refine Preserves.bind (Preserves.requireTracePredicate _) fun _ => ?_
-  refine Preserves.bind (Preserves.receiveMessage _) fun _ => ?_
-  refine Preserves.bind (hI.preserves_logPQX_nonDone _
-    (fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h))) fun _ => ?_
-  exact hI.preserves_logPQX_nonDone _
-    (fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h))
+    Preserves Inv (registerCorruptIdentity p skIdx) :=
+  CompStepWP.preserves_registerCorruptIdentity
+    (fun tr p ik vk => hI.append_pqxEv_nonDone tr (.IdentityRegistered p ik vk false)
+      fun _ _ _ _ _ _ _ _ _ _ => ⟨nofun, nofun⟩)
+    (fun tr p ik => hI.append_pqxEv_nonDone tr (.CompromisedIK p ik)
+      fun _ _ _ _ _ _ _ _ _ _ => ⟨nofun, nofun⟩) p skIdx
 
 theorem preserves_genSignedPrekey (b : Participant) (idStateIdx : Nat) :
-    Preserves Inv (genSignedPrekey b idStateIdx) := by
-  unfold DY.Libsignal.PQXDH.genSignedPrekey
-  refine Preserves.bind (Preserves.getKey _ _ _) fun _ => ?_
-  refine Preserves.bind (hI.preserves_genRand 32) fun _ => ?_
-  refine Preserves.bind (hI.preserves_genRand 64) fun _ => ?_
-  refine Preserves.bind (hI.preserves_logPQX_nonDone _
-    (fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h))) fun _ => ?_
-  refine Preserves.bind (hI.preserves_storePQX b _) fun _ => ?_
-  refine Preserves.bind (hI.preserves_sendMessage _) fun _ => ?_
-  refine Preserves.bind (hI.preserves_sendMessage _) fun _ => ?_
-  exact Preserves.pure _
+    Preserves Inv (genSignedPrekey b idStateIdx) :=
+  CompStepWP.preserves_genSignedPrekey hI.append_net hI.append_rnd
+    (fun _ _ _ => hI.append_pqxEv_nonDone _ _ fun _ _ _ _ _ _ _ _ _ _ => ⟨nofun, nofun⟩)
+    (fun tr b sk => hI.append_pqxSt tr b { kind := .signedPrekey, sk }) b idStateIdx
 
-theorem preserves_genPQPrekey (b : Participant) (idStateIdx : Nat) :
-    Preserves Inv (genPQPrekey b idStateIdx) := by
-  unfold DY.Libsignal.PQXDH.genPQPrekey
-  refine Preserves.bind (Preserves.getKey _ _ _) fun _ => ?_
-  refine Preserves.bind (hI.preserves_genRand 64) fun _ => ?_
-  refine Preserves.bind (hI.preserves_genRand 64) fun _ => ?_
-  refine Preserves.bind (hI.preserves_logPQX_nonDone _
-    (fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h))) fun _ => ?_
-  refine Preserves.bind (hI.preserves_storePQX b _) fun _ => ?_
-  refine Preserves.bind (hI.preserves_sendMessage _) fun _ => ?_
-  refine Preserves.bind (hI.preserves_sendMessage _) fun _ => ?_
-  exact Preserves.pure _
+theorem preserves_genPQPrekey (b : Participant) (idStateIdx : Nat) : Preserves Inv (genPQPrekey b idStateIdx) :=
+  CompStepWP.preserves_genPQPrekey hI.append_net hI.append_rnd
+    (fun _ _ _ => hI.append_pqxEv_nonDone _ _ fun _ _ _ _ _ _ _ _ _ _ => ⟨nofun, nofun⟩)
+    (fun tr b sk => hI.append_pqxSt tr b { kind := .pqPrekey, sk }) b idStateIdx
 
-theorem preserves_genOneTimePrekey (b : Participant) :
-    Preserves Inv (genOneTimePrekey b) := by
-  unfold DY.Libsignal.PQXDH.genOneTimePrekey
-  refine Preserves.bind (hI.preserves_genRand 32) fun _ => ?_
-  refine Preserves.bind (hI.preserves_logPQX_nonDone _
-    (fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h))) fun _ => ?_
-  refine Preserves.bind (hI.preserves_storePQX b _) fun _ => ?_
-  refine Preserves.bind (hI.preserves_sendMessage _) fun _ => ?_
-  exact Preserves.pure _
+theorem preserves_genOneTimePrekey (b : Participant) : Preserves Inv (genOneTimePrekey b) :=
+  CompStepWP.preserves_genOneTimePrekey hI.append_net hI.append_rnd
+    (fun _ _ _ => hI.append_pqxEv_nonDone _ _ fun _ _ _ _ _ _ _ _ _ _ => ⟨nofun, nofun⟩)
+    (fun tr b sk => hI.append_pqxSt tr b { kind := .oneTimePrekey, sk }) b
 
-theorem preserves_compromiseIK (p : Participant) (stateIdx : Nat) :
-    Preserves Inv (compromiseIK p stateIdx) := by
-  unfold DY.Libsignal.PQXDH.compromiseIK
-  refine Preserves.bind (Preserves.getKey _ _ _) fun _ => ?_
-  refine Preserves.bind (hI.preserves_logPQX_nonDone _
-    (fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h))) fun _ => ?_
-  exact hI.preserves_sendMessage _
+theorem preserves_compromiseIK (p : Participant) (stateIdx : Nat) : Preserves Inv (compromiseIK p stateIdx) :=
+  CompStepWP.preserves_compromiseIK hI.append_net
+    (fun _ _ _ => hI.append_pqxEv_nonDone _ _ fun _ _ _ _ _ _ _ _ _ _ => ⟨nofun, nofun⟩) p stateIdx
 
-theorem preserves_compromiseSPK (b : Participant) (stateIdx : Nat) :
-    Preserves Inv (compromiseSPK b stateIdx) := by
-  unfold DY.Libsignal.PQXDH.compromiseSPK
-  refine Preserves.bind (Preserves.getKey _ _ _) fun _ => ?_
-  refine Preserves.bind (hI.preserves_logPQX_nonDone _
-    (fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h))) fun _ => ?_
-  exact hI.preserves_sendMessage _
+theorem preserves_compromiseSPK (b : Participant) (stateIdx : Nat) : Preserves Inv (compromiseSPK b stateIdx) :=
+  CompStepWP.preserves_compromiseSPK hI.append_net
+    (fun _ _ _ => hI.append_pqxEv_nonDone _ _ fun _ _ _ _ _ _ _ _ _ _ => ⟨nofun, nofun⟩) b stateIdx
 
-theorem preserves_compromisePQSPK (b : Participant) (stateIdx : Nat) :
-    Preserves Inv (compromisePQSPK b stateIdx) := by
-  unfold DY.Libsignal.PQXDH.compromisePQSPK
-  refine Preserves.bind (Preserves.getKey _ _ _) fun _ => ?_
-  refine Preserves.bind (hI.preserves_logPQX_nonDone _
-    (fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h))) fun _ => ?_
-  exact hI.preserves_sendMessage _
+theorem preserves_compromisePQSPK (b : Participant) (stateIdx : Nat) : Preserves Inv (compromisePQSPK b stateIdx) :=
+  CompStepWP.preserves_compromisePQSPK hI.append_net
+    (fun _ _ _ => hI.append_pqxEv_nonDone _ _ fun _ _ _ _ _ _ _ _ _ _ => ⟨nofun, nofun⟩) b stateIdx
 
-theorem preserves_compromiseOPK (b : Participant) (stateIdx : Nat) :
-    Preserves Inv (compromiseOPK b stateIdx) := by
-  unfold DY.Libsignal.PQXDH.compromiseOPK
-  refine Preserves.bind (Preserves.getKey _ _ _) fun _ => ?_
-  refine Preserves.bind (Preserves.requireTracePredicate _) fun _ => ?_
-  refine Preserves.bind (hI.preserves_logPQX_nonDone _
-    (fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h))) fun _ => ?_
-  exact hI.preserves_sendMessage _
+theorem preserves_compromiseOPK (b : Participant) (stateIdx : Nat) : Preserves Inv (compromiseOPK b stateIdx) :=
+  CompStepWP.preserves_compromiseOPK hI.append_net
+    (fun _ _ _ => hI.append_pqxEv_nonDone _ _ fun _ _ _ _ _ _ _ _ _ _ => ⟨nofun, nofun⟩) b stateIdx
 
 theorem preserves_breakDH : Preserves Inv breakDH :=
-  hI.preserves_logPQX_nonDone _
-    (fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h))
+  hI.preserves_logPQX_nonDone _ fun _ _ _ _ _ _ _ _ _ _ => ⟨nofun, nofun⟩
 
 theorem preserves_breakKEM : Preserves Inv breakKEM :=
-  hI.preserves_logPQX_nonDone _
-    (fun _ _ _ _ _ _ _ _ _ _ => And.intro (fun h => by cases h) (fun h => by cases h))
+  hI.preserves_logPQX_nonDone _ fun _ _ _ _ _ _ _ _ _ _ => ⟨nofun, nofun⟩
 
-theorem preserves_invertDH (pkIdx : Nat) : Preserves Inv (invertDH pkIdx) := by
-  unfold DY.Libsignal.PQXDH.invertDH
-  refine Preserves.bind (Preserves.requireTracePredicate _) fun _ => ?_
-  refine Preserves.bind (Preserves.receiveMessage _) fun _ => ?_
-  split
-  · exact hI.preserves_sendMessage _
-  · exact Preserves.failure
+theorem preserves_invertDH (pkIdx : Nat) : Preserves Inv (invertDH pkIdx) :=
+  CompStepWP.preserves_invertDH hI.append_net pkIdx
 
-theorem preserves_invertKEM (pkIdx : Nat) : Preserves Inv (invertKEM pkIdx) := by
-  unfold DY.Libsignal.PQXDH.invertKEM
-  refine Preserves.bind (Preserves.requireTracePredicate _) fun _ => ?_
-  refine Preserves.bind (Preserves.receiveMessage _) fun _ => ?_
-  refine Preserves.bind (Preserves.monadLiftErr _) fun _ => ?_
-  exact hI.preserves_sendMessage _
+theorem preserves_invertKEM (pkIdx : Nat) : Preserves Inv (invertKEM pkIdx) :=
+  CompStepWP.preserves_invertKEM hI.append_net pkIdx
 
-theorem preserves_messageEncryptAbort (me : Participant) (stH : Nat) :
-    Preserves Inv (messageEncryptAbort me stH) := by
-  unfold DY.Libsignal.TripleRatchet.messageEncryptAbort
-  refine Preserves.bind (Preserves.getLocalState_tr _ _) fun _ => ?_
-  exact Preserves.bind (hI.preserves_genRand 32) fun _ => Preserves.failure
+theorem preserves_messageEncryptAbort (me : Participant) (stH : Nat) : Preserves Inv (messageEncryptAbort me stH) :=
+  CompStepWP.preserves_messageEncryptAbort hI.append_rnd me stH
 
-theorem reachable_induction
-    (hBase : Inv Trace.nil)
+theorem reachable_induction (hBase : Inv Trace.nil)
     (hAliceStart : ∀ a b idStateIdx regIdxB bh, Preserves Inv (aliceStart a b idStateIdx regIdxB bh))
-    (hBobStart : ∀ b a kh regIdxA mh pqIdx spqrMsgIdx,
-      Preserves Inv (bobStart b a kh regIdxA mh pqIdx spqrMsgIdx))
+    (hBobStart : ∀ b a kh regIdxA mh pqIdx spqrMsgIdx, Preserves Inv (bobStart b a kh regIdxA mh pqIdx spqrMsgIdx))
     (hMsgEnc : ∀ me stH coinsLen pqIdx, Preserves Inv (messageEncrypt me stH coinsLen pqIdx))
-    (hMsgDec : ∀ me stH msgH pqIdx spqrMsgIdx,
-      Preserves Inv (messageDecrypt me stH msgH pqIdx spqrMsgIdx))
+    (hMsgDec : ∀ me stH msgH pqIdx spqrMsgIdx, Preserves Inv (messageDecrypt me stH msgH pqIdx spqrMsgIdx))
     (hMsgDecSkip : ∀ me stH msgH evH pqIdx spqrMsgIdx,
       Preserves Inv (messageDecryptSkipped me stH msgH evH pqIdx spqrMsgIdx))
     (hExpKey : ∀ me stH k, Preserves Inv (exposeKey me stH k))
-    (hExpSpqr : ∀ me stH, Preserves Inv (exposeSpqr me stH))
-    (hExpSkip : ∀ evH, Preserves Inv (exposeSkipped evH))
+    (hExpSpqr : ∀ me stH, Preserves Inv (exposeSpqr me stH)) (hExpSkip : ∀ evH, Preserves Inv (exposeSkipped evH))
     {tr : ExecTrace} (hReach : tr.Reachable DY.Libsignal.Composed.reachability) :
     Inv tr :=
-  composed_reachable_induction hBase
-    (fun msg t _ hInv => hI.append_net t msg hInv)
-    hI.preserves_registerIdentity
+  composed_reachable_induction hBase (fun msg t _ hInv => hI.append_net t msg hInv) hI.preserves_registerIdentity
     hI.preserves_registerCorruptIdentity
     hI.preserves_genSignedPrekey
     hI.preserves_genPQPrekey
@@ -320,9 +249,7 @@ end InertOnPQXDH
 /-- Session `s` on `tr` was started by a PQXDH handshake at `doneIdx` (`ComposedEvent.HandshakeSession s doneIdx`)
 with `HandshakeKeysAt tr doneIdx keys`. -/
 @[expose] def CompSessionOrigin (tr : ExecTrace) (s : SessionInfo) : Prop :=
-  ∃ doneIdx keys,
-    tr.EventLogged (ComposedEvent.HandshakeSession s doneIdx) ∧
-    HandshakeKeysAt tr doneIdx keys
+  ∃ doneIdx keys, tr.EventLogged (ComposedEvent.HandshakeSession s doneIdx) ∧ HandshakeKeysAt tr doneIdx keys
 
 theorem CompSessionOrigin.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {s : SessionInfo}
     (h : CompSessionOrigin tr s) : CompSessionOrigin tr' s := by
@@ -332,8 +259,7 @@ theorem CompSessionOrigin.mono {tr tr' : ExecTrace} (hle : tr ≤ tr') {s : Sess
 /-- A receiver chain `(pk, i)` of session `s` is held by some stored snapshot of `s.me` on `tr`,
 with `1 ≤ i`. -/
 def ChainHeldOnTrace (tr : ExecTrace) (s : SessionInfo) (pk : Bytes) (i : Nat) : Prop :=
-  1 ≤ i ∧ ∃ st j, StateStoredAt s.me st j tr ∧ st.sessionInfo s.me = s ∧
-    ∃ c ∈ st.recv, c.ratchetKey = pk ∧ c.rIdx = i
+  1 ≤ i ∧ ∃ st j, StateStoredAt s.me st j tr ∧ st.sessionInfo s.me = s ∧ ∃ c ∈ st.recv, c.ratchetKey = pk ∧ c.rIdx = i
 
 theorem ChainHeldOnTrace.mono {tr tr' : ExecTrace} (hle : tr ≤ tr')
     {s : SessionInfo} {pk : Bytes} {i : Nat} (h : ChainHeldOnTrace tr s pk i) :
@@ -346,18 +272,13 @@ origins, `ExposedRK` root-key structure, `HonestDH` randomness, `SkippedKeyStore
 and `MessageKey` session origins. -/
 structure CompSessionOriginInv (tr : ExecTrace) : Prop where
   handshakeKdf : ∀ doneIdx keys, HandshakeKeysAt tr doneIdx keys → ∃ ikm, keys = pqxdhKdf ikm
-  storedOK : ∀ p st j, StateStoredAt p st j tr →
-    1 ≤ st.rIdx ∧ (∃ r₀ p₀ s₀, st.rk = (createChain r₀ p₀ s₀).1) ∧
+  storedOK : ∀ p st j, StateStoredAt p st j tr → 1 ≤ st.rIdx ∧ (∃ r₀ p₀ s₀, st.rk = (createChain r₀ p₀ s₀).1) ∧
     CompSessionOrigin tr (st.sessionInfo p) ∧ (∀ c ∈ st.recv, 1 ≤ c.rIdx)
-  exposedRK : ∀ s rk r, tr.EventLogged (TREvent.ExposedRK s rk r) →
-    1 ≤ r ∧ ∃ r₀ p₀ s₀, rk = (createChain r₀ p₀ s₀).1
-  honestDH : ∀ s dhs rIdx, tr.EventLogged (TREvent.HonestDH s dhs rIdx) →
-    ∃ t < tr.length, dhs = mkRand t 32
-  skippedOK : ∀ s pk n seed i src,
-    tr.EventLogged (TREvent.SkippedKeyStored s pk n seed i src) →
+  exposedRK : ∀ s rk r, tr.EventLogged (TREvent.ExposedRK s rk r) → 1 ≤ r ∧ ∃ r₀ p₀ s₀, rk = (createChain r₀ p₀ s₀).1
+  honestDH : ∀ s dhs rIdx, tr.EventLogged (TREvent.HonestDH s dhs rIdx) → ∃ t < tr.length, dhs = mkRand t 32
+  skippedOK : ∀ s pk n seed i src, tr.EventLogged (TREvent.SkippedKeyStored s pk n seed i src) →
     ChainHeldOnTrace tr s pk i ∧ CompSessionOrigin tr s
-  mkSession : ∀ s dir seed pqSalt n i par,
-    tr.EventLogged (TREvent.MessageKey s dir seed pqSalt n i par) →
+  mkSession : ∀ s dir seed pqSalt n i par, tr.EventLogged (TREvent.MessageKey s dir seed pqSalt n i par) →
     CompSessionOrigin tr s
 
 theorem CompSessionOriginInv.nil : CompSessionOriginInv Trace.nil where
@@ -389,18 +310,15 @@ theorem CompSessionOriginInv.append_other {E : Type} [ExecTraceTypes.Has E]
     exact ⟨t, by omega, hdhs⟩
   · obtain ⟨hc, hs⟩ := h.skippedOK s pk n seed i src ⟨k, eventLoggedAt_append_other hnone_tr hk⟩
     exact ⟨hc.mono hle, hs.mono hle⟩
-  · exact (h.mkSession s dir seed pqSalt n i par
-      ⟨k, eventLoggedAt_append_other hnone_tr hk⟩).mono hle
+  · exact (h.mkSession s dir seed pqSalt n i par ⟨k, eventLoggedAt_append_other hnone_tr hk⟩).mono hle
 
-theorem CompSessionOriginInv.append_pqx_done {tr : ExecTrace} {ev : PQXDHEvent}
-    (hdone : ∀ doneIdx keys,
+theorem CompSessionOriginInv.append_pqx_done {tr : ExecTrace} {ev : PQXDHEvent} (hdone : ∀ doneIdx keys,
       HandshakeKeysAt (tr.append (PQEvE ev)) doneIdx keys →
       HandshakeKeysAt tr doneIdx keys ∨ ∃ ikm, keys = pqxdhKdf ikm)
     (h : CompSessionOriginInv tr) : CompSessionOriginInv (tr.append (PQEvE ev)) := by
   have hle : tr ≤ tr.append (PQEvE ev) := Trace.append_le tr _
   have hlen : tr.length < (tr.append (PQEvE ev)).length := by simp [Trace.append, Trace.length]
-  refine ⟨fun doneIdx keys hhk => ?_,
-    fun p st j hst => ?_,
+  refine ⟨fun doneIdx keys hhk => ?_, fun p st j hst => ?_,
     fun s rk r ⟨k, hk⟩ => h.exposedRK s rk r ⟨k, eventLoggedAt_append_other rfl hk⟩,
     fun s dhs rIdx ⟨k, hk⟩ => ?_,
     fun s pk n seed i src ⟨k, hk⟩ => ?_,
@@ -414,12 +332,10 @@ theorem CompSessionOriginInv.append_pqx_done {tr : ExecTrace} {ev : PQXDHEvent}
     exact ⟨t, by omega, hdhs⟩
   · obtain ⟨hc, hs⟩ := h.skippedOK s pk n seed i src ⟨k, eventLoggedAt_append_other rfl hk⟩
     exact ⟨hc.mono hle, hs.mono hle⟩
-  · exact (h.mkSession s dir seed pqSalt n i par
-      ⟨k, eventLoggedAt_append_other rfl hk⟩).mono hle
+  · exact (h.mkSession s dir seed pqSalt n i par ⟨k, eventLoggedAt_append_other rfl hk⟩).mono hle
 
 theorem CompSessionOriginInv.append_pqx_nonDone {tr : ExecTrace} {ev : PQXDHEvent}
-    (hne : ∀ a b ikA ikB spk pqpk opk ek ct keys,
-      ev ≠ .AliceDone a b ikA ikB spk pqpk opk ek ct keys ∧
+    (hne : ∀ a b ikA ikB spk pqpk opk ek ct keys, ev ≠ .AliceDone a b ikA ikB spk pqpk opk ek ct keys ∧
       ev ≠ .BobDone a b ikA ikB spk pqpk opk ek ct keys)
     (h : CompSessionOriginInv tr) : CompSessionOriginInv (tr.append (PQEvE ev)) :=
   h.append_pqx_done fun _ _ hhk => .inl (handshakeKeysAt_append_nonDone hne hhk)
@@ -435,9 +351,7 @@ theorem CompSessionOriginInv.append_trEv {tr : ExecTrace} {ev : TREvent}
     (hdh : ∀ s dhs rIdx, ev = .HonestDH s dhs rIdx → ∃ t < tr.length, dhs = mkRand t 32)
     (hsk : ∀ s pk n seed i src, ev = .SkippedKeyStored s pk n seed i src →
       ChainHeldOnTrace tr s pk i ∧ CompSessionOrigin tr s)
-    (hmk : ∀ s dir seed pqSalt n i par,
-      ev = .MessageKey s dir seed pqSalt n i par →
-      CompSessionOrigin tr s)
+    (hmk : ∀ s dir seed pqSalt n i par, ev = .MessageKey s dir seed pqSalt n i par → CompSessionOrigin tr s)
     (h : CompSessionOriginInv tr) : CompSessionOriginInv (tr.append (TREvE ev)) := by
   have hle : tr ≤ tr.append (TREvE ev) := Trace.append_le tr _
   have hlen : tr.length < (tr.append (TREvE ev)).length := by simp [Trace.append, Trace.length]
@@ -467,40 +381,31 @@ theorem CompSessionOriginInv.append_trEv {tr : ExecTrace} {ev : TREvent}
     · exact (hmk s dir seed pqSalt n i par heq).mono hle
 
 theorem CompSessionOriginInv.append_tr_inert {tr : ExecTrace} {ev : TREvent}
-    (hne_rk : ∀ s rk r, ev ≠ .ExposedRK s rk r)
-    (hne_dh : ∀ s dhs rIdx, ev ≠ .HonestDH s dhs rIdx)
-    (hne_sk : ∀ s pk n seed i src, ev ≠ .SkippedKeyStored s pk n seed i src)
-    (hne_mk : ∀ s dir seed pqSalt n i par,
+    (hne_rk : ∀ s rk r, ev ≠ .ExposedRK s rk r) (hne_dh : ∀ s dhs rIdx, ev ≠ .HonestDH s dhs rIdx)
+    (hne_sk : ∀ s pk n seed i src, ev ≠ .SkippedKeyStored s pk n seed i src) (hne_mk : ∀ s dir seed pqSalt n i par,
       ev ≠ .MessageKey s dir seed pqSalt n i par)
     (h : CompSessionOriginInv tr) : CompSessionOriginInv (tr.append (TREvE ev)) :=
-  h.append_trEv (fun s rk r he => absurd he (hne_rk s rk r))
-    (fun s dhs r he => absurd he (hne_dh s dhs r))
-    (fun s pk n seed i src he => absurd he (hne_sk s pk n seed i src))
-    (fun s dir seed pqSalt n i par he =>
+  h.append_trEv (fun s rk r he => absurd he (hne_rk s rk r)) (fun s dhs r he => absurd he (hne_dh s dhs r))
+    (fun s pk n seed i src he => absurd he (hne_sk s pk n seed i src)) (fun s dir seed pqSalt n i par he =>
       absurd he (hne_mk s dir seed pqSalt n i par))
 
 theorem CompSessionOriginInv.append_honestDH {tr : ExecTrace} {s₀ : SessionInfo} {dhs₀ : Bytes}
-    {r₀ : Nat} (hdhs₀ : ∃ t < tr.length, dhs₀ = mkRand t 32)
-    (h : CompSessionOriginInv tr) :
+    {r₀ : Nat} (hdhs₀ : ∃ t < tr.length, dhs₀ = mkRand t 32) (h : CompSessionOriginInv tr) :
     CompSessionOriginInv (tr.append (TREvE (.HonestDH s₀ dhs₀ r₀))) :=
   h.append_trEv (fun _ _ _ he => by cases he)
     (fun _ _ _ he => by cases he; exact hdhs₀)
     (fun _ _ _ _ _ _ he => by cases he) (fun _ _ _ _ _ _ _ he => by cases he)
 
 theorem CompSessionOriginInv.append_exposedRK {tr : ExecTrace} {s₀ : SessionInfo} {rk₀ : Bytes}
-    {r₀ : Nat} (hrk₀ : 1 ≤ r₀ ∧ ∃ a b c, rk₀ = (createChain a b c).1)
-    (h : CompSessionOriginInv tr) :
+    {r₀ : Nat} (hrk₀ : 1 ≤ r₀ ∧ ∃ a b c, rk₀ = (createChain a b c).1) (h : CompSessionOriginInv tr) :
     CompSessionOriginInv (tr.append (TREvE (.ExposedRK s₀ rk₀ r₀))) :=
   h.append_trEv (fun _ _ _ he => by cases he; exact hrk₀)
     (fun _ _ _ he => by cases he) (fun _ _ _ _ _ _ he => by cases he)
     (fun _ _ _ _ _ _ _ he => by cases he)
 
-theorem CompSessionOriginInv.append_storeTR {tr : ExecTrace} {p₀ : Participant} {st₀ : TRState}
-    (hrIdx : 1 ≤ st₀.rIdx)
-    (hrk : ∃ r₀ p₀ s₀, st₀.rk = (createChain r₀ p₀ s₀).1)
-    (hsess : CompSessionOrigin tr (st₀.sessionInfo p₀))
-    (hrecv : ∀ c ∈ st₀.recv, 1 ≤ c.rIdx)
-    (h : CompSessionOriginInv tr) :
+theorem CompSessionOriginInv.append_storeTR {tr : ExecTrace} {p₀ : Participant} {st₀ : TRState} (hrIdx : 1 ≤ st₀.rIdx)
+    (hrk : ∃ r₀ p₀ s₀, st₀.rk = (createChain r₀ p₀ s₀).1) (hsess : CompSessionOrigin tr (st₀.sessionInfo p₀))
+    (hrecv : ∀ c ∈ st₀.recv, 1 ≤ c.rIdx) (h : CompSessionOriginInv tr) :
     CompSessionOriginInv (tr.append (TRStE p₀ st₀)) := by
   have hle : tr ≤ tr.append (TRStE p₀ st₀) := Trace.append_le tr _
   have hlen : tr.length < (tr.append (TRStE p₀ st₀)).length := by simp [Trace.append, Trace.length]
@@ -518,25 +423,20 @@ theorem CompSessionOriginInv.append_storeTR {tr : ExecTrace} {p₀ : Participant
     exact ⟨t, by omega, hdhs⟩
   · obtain ⟨hc, hs⟩ := h.skippedOK s pk n seed i src ⟨k, eventLoggedAt_append_other rfl hk⟩
     exact ⟨hc.mono hle, hs.mono hle⟩
-  · exact (h.mkSession s dir seed pqSalt n i par
-      ⟨k, eventLoggedAt_append_other rfl hk⟩).mono hle
+  · exact (h.mkSession s dir seed pqSalt n i par ⟨k, eventLoggedAt_append_other rfl hk⟩).mono hle
 
 theorem CompSessionOriginInv.append_sendMK {tr : ExecTrace}
-    {s₀ : SessionInfo} {seed₀ pqSalt₀ : Bytes} {n₀ : UInt32} {i₀ par₀ : Nat}
-    (hsess : CompSessionOrigin tr s₀)
+    {s₀ : SessionInfo} {seed₀ pqSalt₀ : Bytes} {n₀ : UInt32} {i₀ par₀ : Nat} (hsess : CompSessionOrigin tr s₀)
     (h : CompSessionOriginInv tr) :
-    CompSessionOriginInv
-      (tr.append (TREvE (.MessageKey s₀ .sender seed₀ pqSalt₀ n₀ i₀ par₀))) :=
+    CompSessionOriginInv (tr.append (TREvE (.MessageKey s₀ .sender seed₀ pqSalt₀ n₀ i₀ par₀))) :=
   h.append_trEv (fun _ _ _ he => by cases he) (fun _ _ _ he => by cases he)
     (fun _ _ _ _ _ _ he => by cases he)
     (fun _ _ _ _ _ _ _ he => by cases he; exact hsess)
 
 theorem CompSessionOriginInv.append_recvMK {tr : ExecTrace}
-    {s₀ : SessionInfo} {seed₀ pqSalt₀ : Bytes} {n₀ : UInt32} {i₀ par₀ : Nat}
-    (hsess : CompSessionOrigin tr s₀)
+    {s₀ : SessionInfo} {seed₀ pqSalt₀ : Bytes} {n₀ : UInt32} {i₀ par₀ : Nat} (hsess : CompSessionOrigin tr s₀)
     (h : CompSessionOriginInv tr) :
-    CompSessionOriginInv
-      (tr.append (TREvE (.MessageKey s₀ .receiver seed₀ pqSalt₀ n₀ i₀ par₀))) :=
+    CompSessionOriginInv (tr.append (TREvE (.MessageKey s₀ .receiver seed₀ pqSalt₀ n₀ i₀ par₀))) :=
   h.append_trEv (fun _ _ _ he => by cases he) (fun _ _ _ he => by cases he)
     (fun _ _ _ _ _ _ he => by cases he)
     (fun _ _ _ _ _ _ _ he => by cases he; exact hsess)
@@ -587,13 +487,10 @@ private def OnlySkippedFor (s : SessionInfo) (pk : Bytes) (rIdx : Nat) (t t' : E
   t ≤ t' ∧ t.length ≤ t'.length ∧ ∀ i (h : i < t'.length), t.length ≤ i →
     (TraceEntryHas.proj (t'.at i h) : Option PQXDHEntry) = none ∧
     (TraceEntryHas.proj (t'.at i h) : Option TRStEntry) = none ∧
-    ∀ e : TREntry, TraceEntryHas.proj (t'.at i h) = some e →
-      (∀ s' rk' r', e.ev ≠ .ExposedRK s' rk' r') ∧
+    ∀ e : TREntry, TraceEntryHas.proj (t'.at i h) = some e → (∀ s' rk' r', e.ev ≠ .ExposedRK s' rk' r') ∧
       (∀ s' dhs' r', e.ev ≠ .HonestDH s' dhs' r') ∧
-      (∀ s' pk' n' seed' r' src', e.ev = .SkippedKeyStored s' pk' n' seed' r' src' →
-        s' = s ∧ pk' = pk ∧ r' = rIdx) ∧
-      (∀ s' dir' seed' pqSalt' n' r' par',
-        e.ev = .MessageKey s' dir' seed' pqSalt' n' r' par' →
+      (∀ s' pk' n' seed' r' src', e.ev = .SkippedKeyStored s' pk' n' seed' r' src' → s' = s ∧ pk' = pk ∧ r' = rIdx) ∧
+      (∀ s' dir' seed' pqSalt' n' r' par', e.ev = .MessageKey s' dir' seed' pqSalt' n' r' par' →
         s' = s ∧ dir' = .receiver ∧ r' = rIdx)
 
 private theorem OnlySkippedFor.refl (s : SessionInfo) (pk : Bytes) (rIdx : Nat) (t : ExecTrace) :
@@ -608,14 +505,10 @@ private theorem OnlySkippedFor.trans {s : SessionInfo} {pk : Bytes} {rIdx : Nat}
   · rw [← Trace.at_le t1 t2 i hl b.1]; exact a.2.2 i hl hi
   · exact b.2.2 i h (by omega)
 
-private theorem OnlySkippedFor.append_tr (s : SessionInfo) (pk : Bytes) (rIdx : Nat)
-    (t : ExecTrace) (ev : TREvent)
-    (hrk : ∀ s' rk' r', ev ≠ .ExposedRK s' rk' r')
-    (hdh : ∀ s' dhs' r', ev ≠ .HonestDH s' dhs' r')
-    (hsk : ∀ s' pk' n' seed' r' src', ev = .SkippedKeyStored s' pk' n' seed' r' src' →
-      s' = s ∧ pk' = pk ∧ r' = rIdx)
-    (hmk : ∀ s' dir' seed' pqSalt' n' r' par',
-      ev = .MessageKey s' dir' seed' pqSalt' n' r' par' →
+private theorem OnlySkippedFor.append_tr (s : SessionInfo) (pk : Bytes) (rIdx : Nat) (t : ExecTrace) (ev : TREvent)
+    (hrk : ∀ s' rk' r', ev ≠ .ExposedRK s' rk' r') (hdh : ∀ s' dhs' r', ev ≠ .HonestDH s' dhs' r')
+    (hsk : ∀ s' pk' n' seed' r' src', ev = .SkippedKeyStored s' pk' n' seed' r' src' → s' = s ∧ pk' = pk ∧ r' = rIdx)
+    (hmk : ∀ s' dir' seed' pqSalt' n' r' par', ev = .MessageKey s' dir' seed' pqSalt' n' r' par' →
       s' = s ∧ dir' = .receiver ∧ r' = rIdx) :
     OnlySkippedFor s pk rIdx t (t.append (TREvE ev)) := by
   refine ⟨Trace.append_le _ _, by simp [Trace.append, Trace.length], fun i h hi => ?_⟩
@@ -627,8 +520,7 @@ private theorem OnlySkippedFor.append_tr (s : SessionInfo) (pk : Bytes) (rIdx : 
   rcases he with ⟨⟩
   exact ⟨hrk, hdh, hsk, hmk⟩
 
-private theorem logSkippedKeys_onlySkippedFor (s : SessionInfo) (pk : Bytes)
-    (rIdx sourceStateIdx : Nat) :
+private theorem logSkippedKeys_onlySkippedFor (s : SessionInfo) (pk : Bytes) (rIdx sourceStateIdx : Nat) :
     ∀ (ck : Bytes) (n : UInt32) (k : Nat) (t : ExecTrace),
       OnlySkippedFor s pk rIdx t ((logSkippedKeys s pk rIdx sourceStateIdx ck n k).run t).2.val
   | _, _, 0, t => OnlySkippedFor.refl s pk rIdx t
@@ -641,8 +533,7 @@ private theorem logSkippedKeys_onlySkippedFor (s : SessionInfo) (pk : Bytes)
         (by intro _ _ _ h; cases h) (by intro _ _ _ h; cases h)
         (by intro _ _ _ _ _ _ h; injection h with h1 h2 _ _ h3 _; exact ⟨h1.symm, h2.symm, h3.symm⟩)
         (by intro _ _ _ _ _ _ _ h; cases h)
-    exact OnlySkippedFor.trans h1
-      (logSkippedKeys_onlySkippedFor s pk rIdx sourceStateIdx _ _ k _)
+    exact OnlySkippedFor.trans h1 (logSkippedKeys_onlySkippedFor s pk rIdx sourceStateIdx _ _ k _)
 
 private theorem logSkippedKeys_fst (s : SessionInfo) (pk : Bytes) (rIdx sourceStateIdx : Nat) :
     ∀ (ck : Bytes) (n : UInt32) (k : Nat) (t : ExecTrace),
@@ -656,12 +547,9 @@ private theorem logSkippedKeys_fst (s : SessionInfo) (pk : Bytes) (rIdx sourceSt
 private theorem CompSessionOriginInv.of_onlySkippedFor {s : SessionInfo} {pk : Bytes} {rIdx : Nat}
     {t t1 : ExecTrace} {me : Participant} {stOut : TRState}
     (hInv : CompSessionOriginInv t) (hos : OnlySkippedFor s pk rIdx t t1)
-    (hme : s.me = me) (hs : stOut.sessionInfo me = s) (hrIdx : 1 ≤ rIdx)
-    (hst_rIdx : 1 ≤ stOut.rIdx)
-    (hst_rk : ∃ r₀ p₀ s₀, stOut.rk = (createChain r₀ p₀ s₀).1)
-    (hsess : CompSessionOrigin t s)
-    (hchain : ∃ c ∈ stOut.recv, c.ratchetKey = pk ∧ c.rIdx = rIdx)
-    (hpos : ∀ x ∈ stOut.recv, 1 ≤ x.rIdx) :
+    (hme : s.me = me) (hs : stOut.sessionInfo me = s) (hrIdx : 1 ≤ rIdx) (hst_rIdx : 1 ≤ stOut.rIdx)
+    (hst_rk : ∃ r₀ p₀ s₀, stOut.rk = (createChain r₀ p₀ s₀).1) (hsess : CompSessionOrigin t s)
+    (hchain : ∃ c ∈ stOut.recv, c.ratchetKey = pk ∧ c.rIdx = rIdx) (hpos : ∀ x ∈ stOut.recv, 1 ≤ x.rIdx) :
     CompSessionOriginInv (t1.append (TRStE me stOut)) := by
   have hheld : ChainHeldOnTrace (t1.append (TRStE me stOut)) s pk rIdx := by
     obtain ⟨c, hc, hpk, hr⟩ := hchain
@@ -671,10 +559,7 @@ private theorem CompSessionOriginInv.of_onlySkippedFor {s : SessionInfo} {pk : B
   have hsess' : CompSessionOrigin (t1.append (TRStE me stOut)) s := hsess.mono hle
   have hlen : t.length < (t1.append (TRStE me stOut)).length := by
     have := hos.2.1; simp [Trace.append, Trace.length]; omega
-  refine ⟨fun doneIdx keys hhk => ?_,
-    fun p st j hst => ?_,
-    fun s' rk' r' ⟨k, hk⟩ => ?_,
-    fun s' dhs' r' ⟨k, hk⟩ => ?_,
+  refine ⟨fun doneIdx keys hhk => ?_, fun p st j hst => ?_, fun s' rk' r' ⟨k, hk⟩ => ?_, fun s' dhs' r' ⟨k, hk⟩ => ?_,
     fun s' pk' n' seed' r' src' ⟨k, hk⟩ => ?_,
     fun s' dir' seed' pqSalt' n' r' par' ⟨k, hk⟩ => ?_⟩
   · have hhk1 := handshakeKeysAt_append_other rfl hhk
@@ -682,10 +567,8 @@ private theorem CompSessionOriginInv.of_onlySkippedFor {s : SessionInfo} {pk : B
     by_cases hjt : doneIdx < t.length
     · have hhk_t : HandshakeKeysAt t doneIdx keys := by
         rcases hhk1 with ⟨a, b, ikA, ikB, spk, pqpk, opk, ⟨ek, ct, hev⟩ | ⟨ek, ct, hev⟩⟩
-        · exact ⟨a, b, ikA, ikB, spk, pqpk, opk, .inl ⟨ek, ct,
-            Trace.EventLoggedAt_le' _ doneIdx t t1 hjt hos.1 hev⟩⟩
-        · exact ⟨a, b, ikA, ikB, spk, pqpk, opk, .inr ⟨ek, ct,
-            Trace.EventLoggedAt_le' _ doneIdx t t1 hjt hos.1 hev⟩⟩
+        · exact ⟨a, b, ikA, ikB, spk, pqpk, opk, .inl ⟨ek, ct, Trace.EventLoggedAt_le' _ doneIdx t t1 hjt hos.1 hev⟩⟩
+        · exact ⟨a, b, ikA, ikB, spk, pqpk, opk, .inr ⟨ek, ct, Trace.EventLoggedAt_le' _ doneIdx t t1 hjt hos.1 hev⟩⟩
       exact hInv.handshakeKdf doneIdx keys hhk_t
     · rcases hhk1 with ⟨a, b, ikA, ikB, spk, pqpk, opk, ⟨ek, ct, hev⟩ | ⟨ek, ct, hev⟩⟩ <;> {
         unfold Trace.EventLoggedAt Trace.at? at hev
@@ -713,20 +596,17 @@ private theorem CompSessionOriginInv.of_onlySkippedFor {s : SessionInfo} {pk : B
   · have hk1 := eventLoggedAt_append_other rfl hk
     have hk_lt : k < t1.length := Trace.EventLoggedAt_implies_i_le_length _ k t1 hk1
     by_cases hkt : k < t.length
-    · obtain ⟨t₀, ht₀, hdhs₀⟩ :=
-        hInv.honestDH s' dhs' r' ⟨k, Trace.EventLoggedAt_le' _ k t t1 hkt hos.1 hk1⟩
+    · obtain ⟨t₀, ht₀, hdhs₀⟩ := hInv.honestDH s' dhs' r' ⟨k, Trace.EventLoggedAt_le' _ k t t1 hkt hos.1 hk1⟩
       exact ⟨t₀, by omega, hdhs₀⟩
     · unfold Trace.EventLoggedAt Trace.at? at hk1; simp only [hk_lt, ↓reduceDIte] at hk1
       exact absurd rfl (((hos.2.2 k hk_lt (by omega)).2.2 _ hk1).2.1 s' dhs' r')
   · have hk1 := eventLoggedAt_append_other rfl hk
     have hk_lt : k < t1.length := Trace.EventLoggedAt_implies_i_le_length _ k t1 hk1
     by_cases hkt : k < t.length
-    · obtain ⟨hc, hs'⟩ :=
-        hInv.skippedOK s' pk' n' seed' r' src' ⟨k, Trace.EventLoggedAt_le' _ k t t1 hkt hos.1 hk1⟩
+    · obtain ⟨hc, hs'⟩ := hInv.skippedOK s' pk' n' seed' r' src' ⟨k, Trace.EventLoggedAt_le' _ k t t1 hkt hos.1 hk1⟩
       exact ⟨hc.mono hle, hs'.mono hle⟩
     · unfold Trace.EventLoggedAt Trace.at? at hk1; simp only [hk_lt, ↓reduceDIte] at hk1
-      obtain ⟨rfl, rfl, rfl⟩ :=
-        ((hos.2.2 k hk_lt (by omega)).2.2 _ hk1).2.2.1 s' pk' n' seed' r' src' rfl
+      obtain ⟨rfl, rfl, rfl⟩ := ((hos.2.2 k hk_lt (by omega)).2.2 _ hk1).2.2.1 s' pk' n' seed' r' src' rfl
       exact ⟨hheld, hsess'⟩
   · have hk1 := eventLoggedAt_append_other rfl hk
     have hk_lt : k < t1.length := Trace.EventLoggedAt_implies_i_le_length _ k t1 hk1
@@ -734,8 +614,7 @@ private theorem CompSessionOriginInv.of_onlySkippedFor {s : SessionInfo} {pk : B
     · exact (hInv.mkSession s' dir' seed' pqSalt' n' r' par'
           ⟨k, Trace.EventLoggedAt_le' _ k t t1 hkt hos.1 hk1⟩).mono hle
     · unfold Trace.EventLoggedAt Trace.at? at hk1; simp only [hk_lt, ↓reduceDIte] at hk1
-      obtain ⟨rfl, rfl, rfl⟩ :=
-        ((hos.2.2 k hk_lt (by omega)).2.2 _ hk1).2.2.2 s' dir' seed' pqSalt' n' r' par' rfl
+      obtain ⟨rfl, rfl, rfl⟩ := ((hos.2.2 k hk_lt (by omega)).2.2 _ hk1).2.2.2 s' dir' seed' pqSalt' n' r' par' rfl
       exact hsess'
 
 private theorem CompSessionOriginInv.decryptTail (me : Participant) (_origIdx parIdx : Nat)
@@ -744,8 +623,7 @@ private theorem CompSessionOriginInv.decryptTail (me : Participant) (_origIdx pa
     (hc_pos : 1 ≤ c.rIdx) (hpos_st : ∀ x ∈ st.recv, 1 ≤ x.rIdx)
     (hc'_pk : c'.ratchetKey = c.ratchetKey) (hc'_rIdx : c'.rIdx = c.rIdx)
     (hst_rIdx : 1 ≤ st.rIdx) (hst_rk : ∃ r₀ p₀ s₀, st.rk = (createChain r₀ p₀ s₀).1)
-    (tr5 : ExecTrace) (hInv5 : CompSessionOriginInv tr5)
-    (hsess5 : CompSessionOrigin tr5 (st.sessionInfo me)) :
+    (tr5 : ExecTrace) (hInv5 : CompSessionOriginInv tr5) (hsess5 : CompSessionOrigin tr5 (st.sessionInfo me)) :
     CompSessionOriginInv ((do
       logSkippedKeys (st.sessionInfo me) msg.ratchetKey c.rIdx parIdx c.chainKey c.index
         (msg.counter.toNat - c.index.toNat)
@@ -766,10 +644,8 @@ private theorem CompSessionOriginInv.decryptTail (me : Participant) (_origIdx pa
       (by intro _ _ _ h; cases h) (by intro _ _ _ h; cases h)
       (by intro _ _ _ _ _ _ h; cases h) (by intro _ _ _ _ _ _ _ h; cases h))
   let tr7 := tr6.append (TREvE (.Received me st.peer msg.ratchetKey msg.counter m))
-  have hos8 : OnlySkippedFor (st.sessionInfo me) msg.ratchetKey c.rIdx tr5
-      (tr7.append
-        (TREvE (.MessageKey (st.sessionInfo me) .receiver seed pqSalt msg.counter
-          c.rIdx parIdx))) :=
+  have hos8 : OnlySkippedFor (st.sessionInfo me) msg.ratchetKey c.rIdx tr5 (tr7.append
+        (TREvE (.MessageKey (st.sessionInfo me) .receiver seed pqSalt msg.counter c.rIdx parIdx))) :=
     hos7.trans (OnlySkippedFor.append_tr _ _ _ _ _
       (by intro _ _ _ h; cases h) (by intro _ _ _ h; cases h)
       (by intro _ _ _ _ _ _ h; cases h)
@@ -780,18 +656,15 @@ private theorem CompSessionOriginInv.decryptTail (me : Participant) (_origIdx pa
     (pos_setRecvChain hpos_st (hc'_rIdx ▸ hc_pos))
 
 private theorem bobAgreement_eq_pqxdhKdf {ikB spkSk pqsk : Bytes} {opkSk : Option Bytes}
-    {ikA ek ct : Bytes} {keys : HandshakeKeys}
-    (h : bobAgreement ikB spkSk pqsk opkSk ikA ek ct = some keys) :
+    {ikA ek ct : Bytes} {keys : HandshakeKeys} (h : bobAgreement ikB spkSk pqsk opkSk ikA ek ct = some keys) :
     ∃ ikm, keys = pqxdhKdf ikm := by
   unfold DY.Libsignal.PQXDH.bobAgreement at h
   change some (pqxdhKdf _) = some keys at h
   injection h with h
   exact ⟨_, h.symm⟩
 
-private theorem run_sendMessage_bind_snd {α : Type} (msg : Bytes) (f : Nat → Traceful α)
-    (tr : ExecTrace) :
-    ((Network.sendMessage msg >>= f).run tr).2.val =
-      ((f tr.length).run (tr.append (NetE msg))).2.val :=
+private theorem run_sendMessage_bind_snd {α : Type} (msg : Bytes) (f : Nat → Traceful α) (tr : ExecTrace) :
+    ((Network.sendMessage msg >>= f).run tr).2.val = ((f tr.length).run (tr.append (NetE msg))).2.val :=
   rfl
 
 theorem CompSessionOriginInv.preserves_aliceStart
@@ -799,13 +672,11 @@ theorem CompSessionOriginInv.preserves_aliceStart
     Preserves CompSessionOriginInv (aliceStart a b idStateIdx regIdxB bh) := by
   intro tr hInv
   sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
-  refine bind_aliceHandshake_at a b idStateIdx regIdxB bh tr hInv
-    (hInv.append_other rfl rfl rfl)
+  refine bind_aliceHandshake_at a b idStateIdx regIdxB bh tr hInv (hInv.append_other rfl rfl rfl)
     fun ikA ikB vkB spk spkSig pqpk pqpkSig opk honest _ _ _ _ _ _ _ _ _ _ _ => ?_
   let o := aliceOut tr ikA ikB spk pqpk opk
   let tr2 := (tr.append (RndE 32)).append (RndE 32)
-  have hInv2 : CompSessionOriginInv tr2 :=
-    (hInv.append_other rfl rfl rfl).append_other rfl rfl rfl
+  have hInv2 : CompSessionOriginInv tr2 := (hInv.append_other rfl rfl rfl).append_other rfl rfl rfl
   let dhsA := mkRand tr2.length 32
   let tr3 := tr2.append (RndE 32)
   have hInv3 : CompSessionOriginInv tr3 := hInv2.append_other rfl rfl rfl
@@ -826,8 +697,7 @@ theorem CompSessionOriginInv.preserves_aliceStart
         exact .inr ⟨_, hkeys.symm⟩
       · dsimp [evDone] at hEq; nomatch hEq
   have hhk6 : HandshakeKeysAt tr6 doneIdx o.keys :=
-    ⟨a, b, o.ikA, o.ikB, o.spk, o.pqpk, o.opk, .inl ⟨o.ek, o.ct,
-      Trace.at?_append tr5 (PQEvE evDone)⟩⟩
+    ⟨a, b, o.ikA, o.ikB, o.spk, o.pqpk, o.opk, .inl ⟨o.ek, o.ct, Trace.at?_append tr5 (PQEvE evDone)⟩⟩
   let tr7 := tr6.append (TREvE (.InitSession a b (dhPk dhsA) o.spk))
   have hInv7 : CompSessionOriginInv tr7 :=
     hInv6.append_tr_inert (by intro _ _ _ h; cases h) (by intro _ _ _ h; cases h)
@@ -841,18 +711,15 @@ theorem CompSessionOriginInv.preserves_aliceStart
     spqr := Spqr.spqrInit o.keys.pqr spqrA2B }
   let tr8 := tr7.append (CEvE (.HandshakeSession (stA.sessionInfo a) doneIdx))
   have hInv8 : CompSessionOriginInv tr8 := hInv7.append_other rfl rfl rfl
-  have hle68 : tr6 ≤ tr8 :=
-    Trace.le_trans _ _ _ (Trace.append_le tr6 _) (Trace.append_le tr7 _)
+  have hle68 : tr6 ≤ tr8 := Trace.le_trans _ _ _ (Trace.append_le tr6 _) (Trace.append_le tr7 _)
   have hsess8 : CompSessionOrigin tr8 (stA.sessionInfo a) :=
     ⟨doneIdx, o.keys, ⟨tr7.length, Trace.at?_append tr7 _⟩, handshakeKeysAt_mono hle68 hhk6⟩
   exact hInv8.append_storeTR (Nat.le_refl 1) ⟨_, _, _, rfl⟩ hsess8
     (by intro c hc; rw [List.mem_singleton] at hc; subst hc; exact Nat.le_refl 1)
 
 private theorem Preserves.bind_ensureReceiverChain_origin {α : Type}
-    (me : Participant) (st₀ : TRState) (pk : Bytes) (tr₀ : ExecTrace)
-    (hpos₀ : ∀ x ∈ st₀.recv, 1 ≤ x.rIdx)
-    {f : TRState × RecvChain × Bool → Traceful α}
-    (hf : ∀ st c ratcheted t,
+    (me : Participant) (st₀ : TRState) (pk : Bytes) (tr₀ : ExecTrace) (hpos₀ : ∀ x ∈ st₀.recv, 1 ≤ x.rIdx)
+    {f : TRState × RecvChain × Bool → Traceful α} (hf : ∀ st c ratcheted t,
       c ∈ st.recv → c.ratchetKey = pk → 1 ≤ c.rIdx → (∀ x ∈ st.recv, 1 ≤ x.rIdx) →
       st.sessionInfo me = st₀.sessionInfo me →
       ((ratcheted = false ∧ t = tr₀ ∧ st = st₀) ∨
@@ -913,8 +780,7 @@ theorem CompSessionOriginInv.preserves_bobStart
     sid := Concat.concat (X25519.normalizeX25519Key msg.ratchetKey) keys.rk,
     initiator := false, rIdx := 0, recv := [], spqr := Spqr.spqrInit keys.pqr spqrB2A }
   refine Preserves.bind_ensureReceiverChain_origin b st0 msg.ratchetKey tr
-    (by intro x hx; nomatch hx)
-    (fun st c ratcheted tr2 hc_mem hc_pk hc_pos hpos_st _ hcases hInv2 => ?_)
+    (by intro x hx; nomatch hx) (fun st c ratcheted tr2 hc_mem hc_pk hc_pos hpos_st _ hcases hInv2 => ?_)
     hInv
   rcases hcases with ⟨_, _, hst⟩ | ⟨hrat, htr2, hst_rIdx, hdhs, hst_rk⟩
   · subst hst; nomatch hc_mem
@@ -939,8 +805,7 @@ theorem CompSessionOriginInv.preserves_bobStart
       rcases hdec : ((verifyMacAndDecrypt st msg pqSalt seed).run tr3).1 with _ | m
       · exact hInv3
       dsimp only
-      have h_commit_opk : ∀ (t : ExecTrace), tr.length < t.length → CompSessionOriginInv t →
-          CompSessionOriginInv ((do
+      have h_commit_opk : ∀ (t : ExecTrace), tr.length < t.length → CompSessionOriginInv t → CompSessionOriginInv ((do
             let doneIdx ← traceLength
             ProtocolEvent.logEvent (PQXDHEvent.BobDone b a (dhPk ikB) ikA (dhPk spkSk) (PQKem.kemPk pqsk)
               (opkSk.map dhPk) ek ct keys)
@@ -952,8 +817,7 @@ theorem CompSessionOriginInv.preserves_bobStart
             let childIdx := (← traceLength) + skipped + 2
             logSkippedKeys (st.sessionInfo b) msg.ratchetKey c.rIdx childIdx c.chainKey c.index skipped
             ProtocolEvent.logEvent (TREvent.Received b st.peer msg.ratchetKey msg.counter m)
-            logMessageKeyAndStore b (st.sessionInfo b) .receiver seed pqSalt
-              msg.counter c.rIdx childIdx
+            logMessageKeyAndStore b (st.sessionInfo b) .receiver seed pqSalt msg.counter c.rIdx childIdx
               { st with recv := setRecvChain st.recv c', spqr := spqr' }).run t).2.val := by
         intro t4 hlt4 hInv4
         let doneIdx := t4.length
@@ -986,8 +850,7 @@ theorem CompSessionOriginInv.preserves_bobStart
             (Trace.le_trans _ _ _ (Trace.append_le t6 _) (Trace.append_le t7 _))
         have hsess8 : CompSessionOrigin t8 (st.sessionInfo b) :=
           ⟨doneIdx, keys, ⟨t7.length, Trace.at?_append t7 _⟩, handshakeKeysAt_mono hle58 hhk5⟩
-        exact CompSessionOriginInv.decryptTail b
-          (t8.length + (msg.counter.toNat - c.index.toNat) + 2)
+        exact CompSessionOriginInv.decryptTail b (t8.length + (msg.counter.toNat - c.index.toNat) + 2)
           (t8.length + (msg.counter.toNat - c.index.toNat) + 2)
           st msg c c' seed pqSalt m spqr'
           hc_mem hc_pk hc_pos hpos_st hc'_pk hc'_rIdx hst_pos hst_rk t8 hInv8 hsess8
@@ -1025,11 +888,9 @@ private theorem bind_getEntry_tr_at {Inv : ExecTrace → Prop} {α : Type}
   · exact hInv
   · exact hf e ⟨evH, he⟩
 
-theorem CompSessionOriginInv.preserves_messageEncrypt
-    (me : Participant) (stH coinsLen pqIdx : Nat) :
+theorem CompSessionOriginInv.preserves_messageEncrypt (me : Participant) (stH coinsLen pqIdx : Nat) :
     Preserves CompSessionOriginInv (messageEncrypt me stH coinsLen pqIdx) := by
-  unfold DY.Libsignal.TripleRatchet.messageEncrypt
-    DY.Libsignal.TripleRatchet.logMessageKeyAndStore
+  unfold DY.Libsignal.TripleRatchet.messageEncrypt DY.Libsignal.TripleRatchet.logMessageKeyAndStore
   refine Preserves.bind_getLocalState_tr me stH fun st tr₀ hInv₀ hst₀ => ?_
   obtain ⟨hrIdx, hrk, hsess₀, hpos⟩ := hInv₀.storedOK me st stH hst₀
   let s := st.sessionInfo me
@@ -1042,15 +903,11 @@ theorem CompSessionOriginInv.preserves_messageEncrypt
     (Preserves.and (fun _ h => h.append_other rfl rfl rfl) (Preserves.sessionOrigin s _)) fun _ => ?_
   refine Preserves.bind
     (Preserves.and (fun _ h => h.append_other rfl rfl rfl) (Preserves.sessionOrigin s _)) fun _ => ?_
-  refine Preserves.bind
-    (Preserves.and (Preserves.receiveMessage _) (Preserves.sessionOrigin s _)) fun _ => ?_
-  refine Preserves.bind
-    (Preserves.and (fun _ h => h.append_tr_inert (by intro _ _ _ h; cases h)
+  refine Preserves.bind (Preserves.and (Preserves.receiveMessage _) (Preserves.sessionOrigin s _)) fun _ => ?_
+  refine Preserves.bind (Preserves.and (fun _ h => h.append_tr_inert (by intro _ _ _ h; cases h)
       (by intro _ _ _ h; cases h) (by intro _ _ _ _ _ _ h; cases h)
       (by intro _ _ _ _ _ _ _ h; cases h)) (Preserves.sessionOrigin s _)) fun _ => ?_
-  refine Preserves.bind
-    (Preserves.bind
-      (fun t ⟨hI, hS⟩ => ⟨hI.append_sendMK hS, hS.mono (Trace.append_le t _)⟩)
+  refine Preserves.bind (Preserves.bind (fun t ⟨hI, hS⟩ => ⟨hI.append_sendMK hS, hS.mono (Trace.append_le t _)⟩)
       (fun _ t ⟨hI, hS⟩ => ⟨hI.append_storeTR hrIdx hrk hS hpos, hS.mono (Trace.append_le t _)⟩))
     fun _ => ?_
   exact Preserves.and (fun _ h => h.append_other rfl rfl rfl) (Preserves.sessionOrigin s _)

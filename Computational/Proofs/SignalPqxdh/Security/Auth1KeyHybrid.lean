@@ -83,9 +83,11 @@ open SignalPqxdh
     let dh3 := P.x25519 bEntry.spkSk msg.hdr.ekAPk
     let dh4 := P.x25519 oEntry.opkSk msg.hdr.ekAPk
     let secrets := buildSecrets dh1 dh2 dh3 (some dh4) ss
-    let some (drKey, rk1, ck1_1, pt, roCache', rootRoCache') ←
+    let (res?, roCache', rootRoCache') ←
       liftM (evalAuthHybridRecvSchedule stage useRo P hstDec kEntry bEntry
         (some oEntry.opkPk) secrets msg)
+    set { hstDec with base := { st with roCache := roCache', rootRoCache := rootRoCache' } }
+    let some (drKey, rk1, ck1_1, pt) := res?
       | return .noneResp
     let opkEntries' := st.opkEntries.map (fun (idx, e) =>
       if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true }) else (idx, e))
@@ -156,8 +158,10 @@ open SignalPqxdh
     let dh2 := P.x25519 kEntry.secIKA0 msg.hdr.ekAPk
     let dh3 := P.x25519 bEntry.spkSk msg.hdr.ekAPk
     let secrets := buildSecrets dh1 dh2 dh3 none ss
-    let some (drKey, rk1, ck1_1, pt, roCache', rootRoCache') ←
+    let (res?, roCache', rootRoCache') ←
       liftM (evalAuthHybridRecvSchedule stage useRo P hstDec kEntry bEntry none secrets msg)
+    set { hstDec with base := { st with roCache := roCache', rootRoCache := rootRoCache' } }
+    let some (drKey, rk1, ck1_1, pt) := res?
       | return .noneResp
     match findHonestPrincipal P st.principals msg.hdr.ikAPk with
     | some (_, senderEntry) =>

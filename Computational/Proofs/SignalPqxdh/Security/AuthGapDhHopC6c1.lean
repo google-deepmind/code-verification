@@ -330,11 +330,11 @@ theorem fgAuthStepCoupling_cutoff_latched_initPrin
     (s35 s3 : AuthAdvLatchedState S) (hInv : AuthG3G3_5CoupledInv P s35 s3) : RelProbUpToBad
       (fun y35 y3 => (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl .g3_5 S P (.initPrin u)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl .g3 S P (.initPrin u)).run s3) :=
   relProbUpToBad_of_withAuthAdvLatchedRoCache_comm P (.initPrin u)
-    (AuthG3G3_5CoupledInv P) (badAuthFgAnyLatchedMono P maxRo) s35 s3 hInv.1
+    (AuthG3G3_5CoupledInv P) (badAuthFgDh3AnyMono P maxRo) s35 s3 hInv.1
     (pqxdhAuthAdvLatchedStageImpl_initPrin_withAuthAdvLatchedRoCache S P u _ s3)
     (fun _ hy3 _ => Or.inl
       (authG3G3_5CoupledInv_of_nonRo_query P (.initPrin u) s35 s3 rfl hInv hy3))
@@ -343,11 +343,11 @@ theorem fgAuthStepCoupling_cutoff_latched_corruptIK
     (s35 s3 : AuthAdvLatchedState S) (hInv : AuthG3G3_5CoupledInv P s35 s3) : RelProbUpToBad
       (fun y35 y3 => (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl .g3_5 S P (.corruptIK u)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl .g3 S P (.corruptIK u)).run s3) :=
   relProbUpToBad_of_withAuthAdvLatchedRoCache_comm P (.corruptIK u)
-    (AuthG3G3_5CoupledInv P) (badAuthFgAnyLatchedMono P maxRo) s35 s3 hInv.1
+    (AuthG3G3_5CoupledInv P) (badAuthFgDh3AnyMono P maxRo) s35 s3 hInv.1
     (pqxdhAuthAdvLatchedStageImpl_corruptIK_withAuthAdvLatchedRoCache S P u _ s3)
     (fun _ hy3 _ => Or.inl
       (authG3G3_5CoupledInv_of_nonRo_query P (.corruptIK u) s35 s3 rfl hInv hy3))
@@ -356,11 +356,11 @@ theorem fgAuthStepCoupling_cutoff_latched_genSPK
     (s35 s3 : AuthAdvLatchedState S) (hInv : AuthG3G3_5CoupledInv P s35 s3) : RelProbUpToBad
       (fun y35 y3 => (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl .g3_5 S P (.genSPK u j)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl .g3 S P (.genSPK u j)).run s3) :=
   relProbUpToBad_of_withAuthAdvLatchedRoCache_comm P (.genSPK u j)
-    (AuthG3G3_5CoupledInv P) (badAuthFgAnyLatchedMono P maxRo) s35 s3 hInv.1
+    (AuthG3G3_5CoupledInv P) (badAuthFgDh3AnyMono P maxRo) s35 s3 hInv.1
     (pqxdhAuthAdvLatchedStageImpl_genSPK_withAuthAdvLatchedRoCache S P u j _ s3)
     (fun _ hy3 _ => Or.inl
       (authG3G3_5CoupledInv_of_nonRo_query P (.genSPK u j) s35 s3 rfl hInv hy3))
@@ -369,11 +369,11 @@ theorem fgAuthStepCoupling_cutoff_latched_genOPK
     (s35 s3 : AuthAdvLatchedState S) (hInv : AuthG3G3_5CoupledInv P s35 s3) : RelProbUpToBad
       (fun y35 y3 => (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl .g3_5 S P (.genOPK u j o)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl .g3 S P (.genOPK u j o)).run s3) :=
   relProbUpToBad_of_withAuthAdvLatchedRoCache_comm P (.genOPK u j o)
-    (AuthG3G3_5CoupledInv P) (badAuthFgAnyLatchedMono P maxRo) s35 s3 hInv.1
+    (AuthG3G3_5CoupledInv P) (badAuthFgDh3AnyMono P maxRo) s35 s3 hInv.1
     (pqxdhAuthAdvLatchedStageImpl_genOPK_withAuthAdvLatchedRoCache S P u j o _ s3)
     (fun _ hy3 _ => Or.inl
       (authG3G3_5CoupledInv_of_nonRo_query P (.genOPK u j o) s35 s3 rfl hInv hy3))
@@ -382,11 +382,11 @@ theorem fgAuthStepCoupling_cutoff_latched_registerKey
     (s35 s3 : AuthAdvLatchedState S) (hInv : AuthG3G3_5CoupledInv P s35 s3) : RelProbUpToBad
       (fun y35 y3 => (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl .g3_5 S P (.registerKey sk)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl .g3 S P (.registerKey sk)).run s3) :=
   relProbUpToBad_of_withAuthAdvLatchedRoCache_comm P (.registerKey sk)
-    (AuthG3G3_5CoupledInv P) (badAuthFgAnyLatchedMono P maxRo) s35 s3 hInv.1
+    (AuthG3G3_5CoupledInv P) (badAuthFgDh3AnyMono P maxRo) s35 s3 hInv.1
     (pqxdhAuthAdvLatchedStageImpl_registerKey_withAuthAdvLatchedRoCache S P sk _ s3)
     (fun _ hy3 _ => Or.inl
       (authG3G3_5CoupledInv_of_nonRo_query P (.registerKey sk) s35 s3 rfl hInv hy3))
@@ -395,11 +395,11 @@ theorem fgAuthStepCoupling_cutoff_latched_roRootQuery
     (s35 s3 : AuthAdvLatchedState S) (hInv : AuthG3G3_5CoupledInv P s35 s3) : RelProbUpToBad
       (fun y35 y3 => (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl .g3_5 S P (.roRootQuery rk dh)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl .g3 S P (.roRootQuery rk dh)).run s3) :=
   relProbUpToBad_of_withAuthAdvLatchedRoCache_comm P (.roRootQuery rk dh)
-    (AuthG3G3_5CoupledInv P) (badAuthFgAnyLatchedMono P maxRo) s35 s3 hInv.1
+    (AuthG3G3_5CoupledInv P) (badAuthFgDh3AnyMono P maxRo) s35 s3 hInv.1
     (pqxdhAuthAdvLatchedStageImpl_roRootQuery_withAuthAdvLatchedRoCache S P rk dh _ s3)
     (fun _ hy3 _ => Or.inl
       (authG3G3_5CoupledInv_of_nonRo_query P (.roRootQuery rk dh) s35 s3 rfl hInv hy3))
@@ -407,11 +407,11 @@ theorem fgAuthStepCoupling_cutoff_latched_revealDhSecrets (S : Setup) (P : Primi
     (s35 s3 : AuthAdvLatchedState S) (hInv : AuthG3G3_5CoupledInv P s35 s3) : RelProbUpToBad
       (fun y35 y3 => (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl .g3_5 S P .revealDhSecrets).run s35)
       ((pqxdhAuthAdvLatchedStageImpl .g3 S P .revealDhSecrets).run s3) :=
   relProbUpToBad_of_withAuthAdvLatchedRoCache_comm P .revealDhSecrets
-    (AuthG3G3_5CoupledInv P) (badAuthFgAnyLatchedMono P maxRo) s35 s3 hInv.1
+    (AuthG3G3_5CoupledInv P) (badAuthFgDh3AnyMono P maxRo) s35 s3 hInv.1
     (pqxdhAuthAdvLatchedStageImpl_revealDhSecrets_withAuthAdvLatchedRoCache S P _ s3)
     (fun _ hy3 _ => Or.inl
       (authG3G3_5CoupledInv_of_nonRo_query P .revealDhSecrets s35 s3 rfl hInv hy3))
@@ -481,8 +481,8 @@ theorem badAuthFgAnyLatched_true_of_advRoLog_dh3 {S : Setup} (P : Primitives)
     (hPowSpk : P.pow8 sessEntry.peerSpkPk = P.pow8 b_s.spkPk)
     {sec : Bytes} (hSecTake : sec ∈ s.advRoLog.take maxRo)
     (hDh3 : extractDh3 sec = P.x25519 sessEntry.ekASk sessEntry.peerSpkPk) :
-    badAuthFgAnyLatchedMono P maxRo s = true := by
-  refine badAuthFgAnyLatchedMono_of_exists_badAuthFgDh3AtMono P maxRo s
+    badAuthFgDh3AnyMono P maxRo s = true := by
+  refine badAuthFgDh3AnyMono_of_exists_badAuthFgDh3AtMono P maxRo s
     ⟨initSessionSlotIdx sessEntry.sid, initSessionSlotIdx_mem_range_of_mem_sessions hV hsMem,
      spkBundleFlatIdxVal S (k_s, j_s), spkBundleFlatIdxVal_mem_range hV.1.2.1 hbMem, ?_⟩
   unfold badAuthFgDh3AtMono
@@ -515,14 +515,14 @@ theorem fgAuthStepCoupling_cutoff_latched_roQuery
     (hRoStep : s3.adv.advRoLog.length + 1 ≤ maxRo) : RelProbUpToBad (fun y35 y3 =>
         (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl .g3_5 S P (.roQuery secrets)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl .g3 S P (.roQuery secrets)).run s3) := by
   have hw := hP.toWellFormedPrimitivesδ
   rcases hInv with ⟨hAg, hRun, hSub35, hIdealIn3, hOrigin3, hDiffIdeal⟩
   refine relProbUpToBad_roQuery_of_cache_agree_or_bad P secrets
-    (AuthG3G3_5CoupledInv P) (badAuthFgAnyLatchedMono P maxRo) s35 s3 hAg
-    (fun c' => badAuthFgAnyLatchedMono_updateRoQueryLatched P maxRo secrets c' s3)
+    (AuthG3G3_5CoupledInv P) (badAuthFgDh3AnyMono P maxRo) s35 s3 hAg
+    (fun c' => badAuthFgDh3AnyMono_updateRoQueryLatched P maxRo secrets c' s3)
     (hSub35 secrets) ?_ ?_ ?_
   · intro _
     refine ⟨?_, hRun, hSub35, hIdealIn3, ?_, hDiffIdeal⟩
@@ -629,9 +629,9 @@ theorem badAuthFgAnyLatched_true_of_session_dh3 {S : Setup} (P : Primitives)
     {s_old : AuthInitiatorEntry S} (hsOldMem : s_old ∈ s.base.sessions)
     (hSlotNe : initSessionSlotIdx s_old.sid ≠ initSessionSlotIdx sessEntry.sid)
     (hDh3 : P.x25519 s_old.ekASk s_old.peerSpkPk = P.x25519 sessEntry.ekASk sessEntry.peerSpkPk) :
-    badAuthFgAnyLatchedMono P maxRo s = true := by
+    badAuthFgDh3AnyMono P maxRo s = true := by
   have hLen := validAuthEc_lengths_le_fg S P s.base ⟨hV.1.1, hV.1.2.1, hV.1.2.2.1, hV.2.1, hV.2.2⟩
-  refine badAuthFgAnyLatchedMono_of_exists_badAuthFgDh3AtMono P maxRo s
+  refine badAuthFgDh3AnyMono_of_exists_badAuthFgDh3AtMono P maxRo s
     ⟨initSessionSlotIdx sessEntry.sid, initSessionSlotIdx_mem_range_of_mem_sessions hV hsMem,
      spkBundleFlatIdxVal S (k_s, j_s), spkBundleFlatIdxVal_mem_range hV.1.2.1 hbMem, ?_⟩
   unfold badAuthFgDh3AtMono
@@ -666,9 +666,9 @@ theorem badAuthFgAnyLatched_true_of_respRec_dh3 {S : Setup} (P : Primitives)
     (hrTake : r_rec ∈ s.respRecs.take S.N_sess_tot) (hrKey : r_rec.bKey = (k_r, j_r))
     (hFlatNe : spkBundleFlatIdxVal S (k_r, j_r) ≠ spkBundleFlatIdxVal S (k_s, j_s))
     (hDh3 : P.x25519 bEntry_r.spkSk r_rec.ekAPk = P.x25519 sessEntry.ekASk sessEntry.peerSpkPk) :
-    badAuthFgAnyLatchedMono P maxRo s = true := by
+    badAuthFgDh3AnyMono P maxRo s = true := by
   have hLen := validAuthEc_lengths_le_fg S P s.base ⟨hV.1.1, hV.1.2.1, hV.1.2.2.1, hV.2.1, hV.2.2⟩
-  refine badAuthFgAnyLatchedMono_of_exists_badAuthFgDh3AtMono P maxRo s
+  refine badAuthFgDh3AnyMono_of_exists_badAuthFgDh3AtMono P maxRo s
     ⟨initSessionSlotIdx sessEntry.sid, initSessionSlotIdx_mem_range_of_mem_sessions hV hsMem,
      spkBundleFlatIdxVal S (k_s, j_s), spkBundleFlatIdxVal_mem_range hV.1.2.1 hbMem, ?_⟩
   unfold badAuthFgDh3AtMono
@@ -711,7 +711,7 @@ theorem idealSend_respOrigin_imp_badDh3_or_respEkColl {S : Setup} (P : Primitive
     (hbMemR : ((k_r, j_r), bEntry_r) ∈ s.base.spkBundles)
     (hrTake : r_rec ∈ s.respRecs.take S.N_sess_tot) (hrKey : r_rec.bKey = (k_r, j_r))
     (hrEkLen : r_rec.ekAPk.length = 32) (hDh3 : P.x25519 bEntry_r.spkSk r_rec.ekAPk =
-      P.x25519 sessEntry.ekASk sessEntry.peerSpkPk) : badAuthFgAnyLatchedMono P maxRo s = true ∨
+      P.x25519 sessEntry.ekASk sessEntry.peerSpkPk) : badAuthFgDh3AnyMono P maxRo s = true ∨
       latchRespEkCollAtSend P s.respRecs sessEntry.ekASk = true := by
   by_cases hFlatEq : spkBundleFlatIdxVal S (k_r, j_r) = spkBundleFlatIdxVal S (k_s, j_s)
   · right
@@ -795,15 +795,13 @@ theorem validAuthKeyStoresFull_sendPostFgState {S : Setup} {P : Primitives}
   · unfold sessPksAuth sendPostFgState; dsimp only [List.map]; rw [hSid]; exact hCons.1
   · unfold sessPksAuth sendPostFgState; dsimp only [List.map]; rw [hSid, hV.2.2]; rfl
 theorem badAuthFgAnyLatched_eq_of_fields {S : Setup} (P : Primitives) (maxRo : ℕ)
-    {s1 s2 : AuthFgCutoffState S} (hPrin : s1.base.principals = s2.base.principals)
-    (hSpk : s1.base.spkBundles = s2.base.spkBundles) (hAdv : s1.base.advKeys = s2.base.advKeys)
+    {s1 s2 : AuthFgCutoffState S} (_hPrin : s1.base.principals = s2.base.principals)
+    (hSpk : s1.base.spkBundles = s2.base.spkBundles) (_hAdv : s1.base.advKeys = s2.base.advKeys)
     (hSess : s1.base.sessions = s2.base.sessions) (hLog : s1.advRoLog = s2.advRoLog)
-    (hResp : s1.respRecs = s2.respRecs) (hLatch : s1.latchedDh1 = s2.latchedDh1) :
-    badAuthFgAnyLatchedMono P maxRo s1 = badAuthFgAnyLatchedMono P maxRo s2 := by
-  unfold badAuthFgAnyLatchedMono badAuthFgDh1LatchedAtMono badAuthFgDh1AtMono badAuthFgDh3AtMono
-    initAuthDh1CandGuard initAuthDh1Cand lookupAuthSpkSkTake respAuthCandGuard
-    respAuthDh1Cand respAuthDh3Cand respAuthCand
-  simp only [hPrin, hSpk, hAdv, hSess, hLog, hResp, hLatch]
+    (hResp : s1.respRecs = s2.respRecs) (_hLatch : s1.latchedDh1 = s2.latchedDh1) :
+    badAuthFgDh3AnyMono P maxRo s1 = badAuthFgDh3AnyMono P maxRo s2 := by
+  unfold badAuthFgDh3AnyMono badAuthFgDh3AtMono respAuthCandGuard respAuthDh3Cand respAuthCand
+  simp only [hSpk, hSess, hLog, hResp]
 theorem latchRespEkCollSendStep_eq_of_agree {S : Setup} (P : Primitives)
     {s35 s3 y35 y3 : AuthAdvLatchedState S} {prev35 prev3 : Bool}
     (hAg0 : AuthAdvLatchedAgreeOffRo s35 s3) (hAg1 : AuthAdvLatchedAgreeOffRo y35 y3)
@@ -893,7 +891,8 @@ private theorem exists_pqspkBundle_of_checkBundleProvenanceExact_thd (P : Primit
   let isIdealSend : Bool := isFreshPeer || (peerPrincipal?.isSome && spkHonIdeal && pqspkHon)
   let (mkSeed, ck1_1) := (P.chainKdfSeed ck1_0, P.chainKdfNext ck1_0)
   match P.spqrInitSend drKey.pqrKey spqrCoins with
-  | none => (.noneResp, hst)
+  | none =>
+    (.noneResp, { hst with base := { st with roCache := roCache', rootRoCache := rootRoCache' } })
   | some (_pqrStA, spqrSalt?, pqRatchetMsg) =>
     let deriveMessageKeys := P.deriveMsgKeys mkSeed spqrSalt?
     let ad := firstMsgAD uEntry.ikAPk bundle.ikB ephAPk pqRatchetMsg
@@ -1023,8 +1022,9 @@ theorem runAuthHybridSendLatched_eq {S : Setup} (stage : AuthHybridStage)
                     StateT.run_bind, StateT.run_monadLift,
                     monadLift_self, bind_assoc, pure_bind]
                   congr 1; funext ⟨drKey, roCache'⟩; congr 1; funext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
+                  simp only [StateT.run_set, pure_bind]
                   cases P.spqrInitSend drKey.pqrKey spqrCoins with
-                  | none => dsimp only; simp only [StateT.run_pure, pure_bind, withLatchedHyb_self]
+                  | none => dsimp only; simp only [StateT.run_pure, pure_bind]
                   | some pqr =>
                     rcases pqr with ⟨_pqrStA, spqrSalt?, pqRatchetMsg⟩; dsimp only
                     simp only [
@@ -1066,9 +1066,10 @@ theorem runAuthHybridSendLatched_eq {S : Setup} (stage : AuthHybridStage)
                         StateT.run_bind, StateT.run_monadLift, monadLift_self, 
                         bind_assoc, pure_bind]
                       congr 1; funext dk; congr 1; funext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
+                      simp only [StateT.run_set, pure_bind]
                       cases P.spqrInitSend dk.pqrKey spqrCoins with
                       | none =>
-                        dsimp only; simp only [StateT.run_pure, pure_bind, withLatchedHyb_self]
+                        dsimp only; simp only [StateT.run_pure, pure_bind]
                       | some pqr =>
                         rcases pqr with ⟨_pqrStA, spqrSalt?, pqRatchetMsg⟩; dsimp only
                         simp only [
@@ -1080,9 +1081,10 @@ theorem runAuthHybridSendLatched_eq {S : Setup} (stage : AuthHybridStage)
                         bind_assoc, pure_bind]
                       congr 1; funext ⟨drKey, roCache'⟩
                       congr 1; funext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
+                      simp only [StateT.run_set, pure_bind]
                       cases P.spqrInitSend drKey.pqrKey spqrCoins with
                       | none =>
-                        dsimp only; simp only [StateT.run_pure, pure_bind, withLatchedHyb_self]
+                        dsimp only; simp only [StateT.run_pure, pure_bind]
                       | some pqr =>
                         rcases pqr with ⟨_pqrStA, spqrSalt?, pqRatchetMsg⟩; dsimp only
                         simp only [
@@ -1114,9 +1116,10 @@ theorem runAuthHybridSendLatched_eq {S : Setup} (stage : AuthHybridStage)
                       StateT.run_bind, StateT.run_monadLift, monadLift_self, 
                       bind_assoc, pure_bind]
                     congr 1; funext dk; congr 1; funext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
+                    simp only [StateT.run_set, pure_bind]
                     cases P.spqrInitSend dk.pqrKey spqrCoins with
                     | none =>
-                      dsimp only; simp only [StateT.run_pure, pure_bind, withLatchedHyb_self]
+                      dsimp only; simp only [StateT.run_pure, pure_bind]
                     | some pqr =>
                       rcases pqr with ⟨_pqrStA, spqrSalt?, pqRatchetMsg⟩; dsimp only
                       simp only [
@@ -1127,9 +1130,10 @@ theorem runAuthHybridSendLatched_eq {S : Setup} (stage : AuthHybridStage)
                       StateT.run_bind, StateT.run_monadLift, monadLift_self, 
                       bind_assoc, pure_bind]
                     congr 1; funext ⟨drKey, roCache'⟩; congr 1; funext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
+                    simp only [StateT.run_set, pure_bind]
                     cases P.spqrInitSend drKey.pqrKey spqrCoins with
                     | none =>
-                      dsimp only; simp only [StateT.run_pure, pure_bind, withLatchedHyb_self]
+                      dsimp only; simp only [StateT.run_pure, pure_bind]
                     | some pqr =>
                       rcases pqr with ⟨_pqrStA, spqrSalt?, pqRatchetMsg⟩; dsimp only
                       simp only [
@@ -1301,8 +1305,8 @@ theorem mem_support_bind_finishAuthHybridSendPost {S : Setup} (P : Primitives)
       | some (_, pEntry) => !pEntry.corrupted
       | none             => false
     let sessEntry := mkSendSessEntry P s.hyb.base sid bundle m0 m1 isFreshPeer ekASk ephASk
-    badAuthFgAnyLatchedMono P maxRo y.2.toFg =
-      badAuthFgAnyLatchedMono P maxRo (sendPostFgState s sid sessEntry) ∧
+    badAuthFgDh3AnyMono P maxRo y.2.toFg =
+      badAuthFgDh3AnyMono P maxRo (sendPostFgState s sid sessEntry) ∧
     latchRespEkCollSendStep P s y.2 false =
       latchRespEkCollAtSend P s.adv.respRecs sessEntry.ekASk ∧
     sessEntry ∈ y.2.hyb.base.sessions := by
@@ -1330,7 +1334,7 @@ private theorem relProbUpToBad_finishAuthHybridSendPost_of_roCoupled {S : Setup}
       (fun y35 y3 =>
         (y35.1 = y3.1 ∧ AuthAdvLatchedAgreeOffRo y35.2 y3.2 ∧ AuthRoCacheCoupled P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg ||
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg ||
                  latchRespEkCollSendStep P s3 y3.2 false)
       (finishAuthHybridSendPost true P sid bundle m0 m1 uEntry
         ekASk ephASk spqrCoins ss kemCt s35 drKey roCache35')
@@ -1422,7 +1426,7 @@ theorem relProbUpToBad_evalSendDrKey_and_finish {S : Setup} (P : Primitives)
       (fun y35 y3 =>
         (y35.1 = y3.1 ∧ AuthAdvLatchedAgreeOffRo y35.2 y3.2 ∧ AuthRoCacheCoupled P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg ||
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg ||
                  latchRespEkCollSendStep P s3 y3.2 false)
       (do
         let (drKey, roCache') ←
@@ -1541,7 +1545,7 @@ theorem relProbUpToBad_evalSendDrKey_and_finish {S : Setup} (P : Primitives)
           · exact exists_spkBundle_of_checkBundleProvenanceExact_fst P s3.hyb.base.principals
               s3.hyb.base.spkBundles s3.hyb.base.opkEntries bundle hSpkEx
         rcases hSpkWitness with ⟨k_s, j_s, b_s, hbMem, hPowSpk⟩
-        have hBadPost : badAuthFgAnyLatchedMono P maxRo (sendPostFgState s3 sid sessEntry) = true ∨
+        have hBadPost : badAuthFgDh3AnyMono P maxRo (sendPostFgState s3 sid sessEntry) = true ∨
             latchRespEkCollAtSend P s3.adv.respRecs sessEntry.ekASk = true := by
           rcases hRc.2.2.1 secrets p hF3 with ⟨_, hInLog | hSess | hResp⟩
           · left
@@ -1729,7 +1733,7 @@ theorem relProbUpToBad_evalSendDrKey_and_finish {S : Setup} (P : Primitives)
           rw [← hDh3Sec, hSecId, hViId.2.2.2.2.2.1, extractDh3_idealSessionSecrets P hw]
         have hSlotNe := slotIdx_ne_of_mem_sessions_cons s3 hRun.1 hSend hNotUsed
           sessEntry rfl hViId.1
-        have hBadPost : badAuthFgAnyLatchedMono P maxRo (sendPostFgState s3 sid sessEntry) = true :=
+        have hBadPost : badAuthFgDh3AnyMono P maxRo (sendPostFgState s3 sid sessEntry) = true :=
           badAuthFgAnyLatched_true_of_session_dh3 P hP maxRo
             (sendPostFgState s3 sid sessEntry) hPostV
             (List.mem_cons_of_mem _ hViId.1) hbMemId hPowSessId
@@ -1747,7 +1751,7 @@ theorem relProbUpToBad_runAuthHybridSendKosk_latched {S : Setup} (P : Primitives
     (hRespLen : s3.adv.respRecs.length ≤ S.N_sess_tot) : RelProbUpToBad (fun y35 y3 =>
         (y35.1 = y3.1 ∧ AuthAdvLatchedAgreeOffRo y35.2 y3.2 ∧ AuthRoCacheCoupled P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg ||
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg ||
                  latchRespEkCollSendStep P s3 y3.2 false)
       (runAuthHybridSendLatched .g3_5 S P sid u bundle m0 m1 s35)
       (runAuthHybridSendLatched .g3 S P sid u bundle m0 m1 s3) := by
@@ -1811,7 +1815,7 @@ theorem fgAuthStepCoupling_cutoff_latched_sendOPK_or_respEkColl
     (hRespLen : s3.adv.respRecs.length ≤ S.N_sess_tot) : RelProbUpToBad (fun y35 y3 =>
         (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg ||
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg ||
                  latchRespEkCollSendStep P s3 y3.2 false)
       ((pqxdhAuthAdvLatchedStageImpl .g3_5 S P (.sendOPK u i bundle m0 m1)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl .g3 S P (.sendOPK u i bundle m0 m1)).run s3) := by
@@ -1820,7 +1824,7 @@ theorem fgAuthStepCoupling_cutoff_latched_sendOPK_or_respEkColl
         (fun y35 y3 =>
           (y35.1 = y3.1 ∧ AuthAdvLatchedAgreeOffRo y35.2 y3.2 ∧ AuthRoCacheCoupled P y35.2 y3.2) ∨
           (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-        (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg ||
+        (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg ||
                    latchRespEkCollSendStep P s3 y3.2 false)
         ((pqxdhAuthAdvLatchedStageImpl .g3_5 S P (.sendOPK u i bundle m0 m1)).run s35)
         ((pqxdhAuthAdvLatchedStageImpl .g3 S P (.sendOPK u i bundle m0 m1)).run s3) := by
@@ -1851,7 +1855,7 @@ theorem fgAuthStepCoupling_cutoff_latched_sendNoOPK_or_respEkColl
     (hLogLen : s3.adv.advRoLog.length ≤ maxRo) (hRespLen : s3.adv.respRecs.length ≤ S.N_sess_tot) :
     RelProbUpToBad (fun y35 y3 => (y35.1 = y3.1 ∧ AuthG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg ||
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg ||
                  latchRespEkCollSendStep P s3 y3.2 false)
       ((pqxdhAuthAdvLatchedStageImpl .g3_5 S P (.sendNoOPK u i bundle m0 m1)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl .g3 S P (.sendNoOPK u i bundle m0 m1)).run s3) := by
@@ -1860,7 +1864,7 @@ theorem fgAuthStepCoupling_cutoff_latched_sendNoOPK_or_respEkColl
         (fun y35 y3 =>
           (y35.1 = y3.1 ∧ AuthAdvLatchedAgreeOffRo y35.2 y3.2 ∧ AuthRoCacheCoupled P y35.2 y3.2) ∨
           (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-        (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg ||
+        (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg ||
                    latchRespEkCollSendStep P s3 y3.2 false)
         ((pqxdhAuthAdvLatchedStageImpl .g3_5 S P (.sendNoOPK u i bundle m0 m1)).run s35)
         ((pqxdhAuthAdvLatchedStageImpl .g3 S P (.sendNoOPK u i bundle m0 m1)).run s3) := by

@@ -10,23 +10,12 @@ limitations under the License.
 module
 
 public import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedShallow -- proof-setup: allow-public-import
-import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedInr
 import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedSendRec
-import Computational.Proofs.SessionCostedFig8.ProgSizeBounds
-import Computational.Proofs.SessionCostedFig8.BucketFSAuthZeroQueries
-import Computational.Proofs.SessionCostedFig8.BucketFSAuthCostA
-import Computational.Proofs.SessionCostedFig8.BucketFSAuthShort
-import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeShallow
 import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeHopShallow
 import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedAux
 import Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedSeed
-import Computational.Proofs.CryptoGames.SM.Theorem8.Lemma11
-import Computational.Proofs.ReductionDsl.SM.Engine
-import Computational.Proofs.E2E.SessionAuthPubToAD
-import Computational.Proofs.SignalWireRoundTrip
-import Computational.Proofs.Fig8SchemeBridge
 import Computational.Proofs.SessionCostedFig8.BucketFSAuthShallowBase
-import Computational.Proofs.CryptoGames.Ratchet.SessionProofs.IndexRestrictions
+import Computational.Proofs.CryptoGames.SM.Theorem8.Lemma11
 
 set_option autoImplicit false
 set_option linter.unusedSectionVars false
@@ -37,116 +26,38 @@ public section
 
 open scoped ENNReal
 open OracleSpec OracleComp
-open _root_.CryptoGames (Party CKAScheme PRFPRNG FSAEADScheme)
+open _root_.CryptoGames (Party)
 open _root_.CryptoGames.CBC (Plain)
 open _root_.CryptoGames.CKA (DHFun dhScheme)
-open _root_.CryptoGames.PRFPRNG (prngSMCodec)
 open _root_.CryptoGames.Ratchet (rootPRNG)
-open _root_.CryptoGames.FSAEAD (MakesAtMostQueries RatchetSenderState RatchetReceiverState
-  ReceiveResult withPub transmitQuery deliverQuery injectQuery corruptSenderQuery fromAEADPRG)
-open _root_.CryptoGames.FSAEAD.Thm5 (hp hInit HSt DG SpecialOps transmitHWith deliverH injectH
-  corruptSenderH)
-open _root_.CryptoGames.SM (GameState Pos Record RecvResult authLosingConditionsAvoided healedBy
-  lastLeakGuessAdmissible ltOpt maxOpt)
-open _root_.CryptoGames.SM.Engine (Ctx Hooks EState VP vSend vSendStep1 vSend_eq_bind vRecv
-  vRecvStep1 vRecv_eq_bind deliverE injectE commitE abortE liftH run_liftH_bind HooksVRInv
-  SMEngineInv SMVRInv Policy transmitE challE corrE coinsE implE implE_inv implE_vrInv)
-open _root_.CryptoGames.SM.Construction (Header PartyState mkParties realParty SchemeAdversary
-  healEpoch sampleT fsaeadMultiHeaderAdIface fsClamp FSMultiSpec FSMultiBook)
-open _root_.CryptoGames.SM.Construction.AuthL11 (nilSpec lImpl)
-open _root_.CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart
-  LibsignalCiphertextWithSalt32 dummyKey lChainPRG lAeadR lIdeal lFS lPubOf GuardedFSInjectShort
-  lAead)
+open _root_.CryptoGames.FSAEAD.Thm5 (hp)
+open _root_.CryptoGames.SM (GameState Record)
+open _root_.CryptoGames.SM.Engine (VP vSend)
+open _root_.CryptoGames.SM.Construction (PartyState realParty healEpoch sampleT FSMultiSpec)
+open _root_.CryptoGames.Ratchet.LibsignalInst (LibsignalMsgPublicPart lAeadR lChainPRG lIdeal lFS)
 open _root_.CryptoGames.Ratchet.LibsignalSim (Fig8St Fig8C)
-open _root_.CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey SignalMessageProtoCodec
-  maxForwardJumps rustLenBound)
-open _root_.CryptoVerification.E2E.Signed.SessionRouter (sessLift lazyInit sessOffRange
-  multiSessSpec)
-open _root_.CryptoVerification.E2E.Signed.SessionFS (fsInit fsImpl)
-open _root_.CryptoVerification.E2E.Signed.SessionWire (sessQueryAt)
+open _root_.CryptoGames.LibsignalSession (Crypto IdentityKey PublicKey maxForwardJumps)
+open _root_.CryptoVerification.E2E.Signed.SessionRouter (multiSessSpec)
+open _root_.CryptoVerification.E2E.Signed.SessionFS (fsImpl)
 open _root_.CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
-open _root_.CryptoVerification.LibsignalSession (FsAdv fsCostedRedsInst fsAuthCompBoundMix
-  fsAuthPrgMix fsAuthSWMix fsAuthCompBoundWith macForgeryTerm ratchetCostBudget GRedBounded
-  signalRoundTripShort_proto)
-open Computational.Proofs.ReductionDsl.FsAtomicMacros (atomicShortB)
-open Computational.Proofs.E2E.SessionAuthBridge (authHopCutoff MultiSessFsAdv multiSessPubToAD
-  MultiSessPubFsAdv TwoModeMultiSessBounds RouterAdvCompat)
-open Computational.Proofs.E2E.SessionAuthPubToAD (multiSessPubToAD_isQueryBoundP_sessQueryAt)
-open _root_.ReductionDsl (CostedReduction fsaeadHeaderIface fig8SmCodec atomicFig8Ops bits
-  reductionSizeBudget isGameQuery)
-open Computational.Proofs.ReductionDsl.PureAuxMacroLift (compCostW)
-open Computational.Proofs.ReductionDsl.Fig8Atomic (dhSchemeFb atomicShortPubB
-  atomicShortPubB_imp_shortB fsAtomicB)
-open Computational.Proofs.ReductionDsl.Fig8ExcessCosts (ckaOpC ckaSampC)
-open Computational.Proofs.ReductionDsl.Fig8WeightedParts (fig8AtomicStepBound)
-open Computational.Proofs.ReductionDsl.SizeBudgetBridge (bits_mono bits_pos bits_succ_le)
-open Computational.Proofs.SessionCostedFig8.BundlesCompilers (fig8CkaOpsShallow)
-open Computational.Proofs.SessionCostedFig8.BundlesAuxSize (compSizeW ckaOpS ckaSampS)
-open Computational.Proofs.SessionCostedFig8.BundlesMultiFs (compileFsMultiAtomic
-  compileFsMultiAtomic_gRedBounded compileFsMultiAtomic_routerAdvCompat
-  compileFsMultiAtomic_isQueryBoundP compileFsMultiAtomic_makesAtMostQueries
-  compileFsMultiAtomic_encMsgsOk compileFsMultiAtomic_guardedFSInjectShort fsMultiQueryC
-  fsMultiQueryS)
-open Computational.Proofs.SessionCostedFig8.TopAssembly (multiSessRealWinProb multiSessEndWinProb
-  bucket_four_branch_fs_le)
-open Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs (postLeak bucketAuthCfg
-  LocalBucketAuthState isHonestHdrLocalBucket hooksLocalBucketAuth hooksLocalBucketAuthForgedHdr
-  implLocalBucketAuthGen)
-open Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuth (redFSAuthMultiBucketProg
-  redFSAuthMultiBucketProg_totalQueries localAuthBucketMain localAuthBucketForgedHdr
-  localAuthBucketMainPar localAuthBucketForgedHdrPar localAuthBucketMain_le_par_false_add_true
-  localAuthBucketForgedHdr_le_par_false_add_true)
+open Computational.Proofs.CryptoGames.SM.Theorem8.BucketPRNGAuthDefs (postLeak hooksLocalBucketAuthForgedHdr)
 open Computational.Proofs.SessionCostedFig8.BucketFSAuthShallowBase (FSMultiBucketAuthState
-  FSMultiBucketAuthEState liftFSMultiBucket lookupMultiBucketF regSessMultiBucket
-  regSessOptMultiBucket validGuessBucketParAuth rootFSMultiBucketAuth isHonestHdrMultiBucket
-  hooksFSMultiBucketAuth initFSMultiBucketAuth implFSMultiBucketAuth redFSAuthMultiBucket)
-open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeBase (redFSAuthMultiBucketShallow
-  redFSAuthMultiBucketProg_inactive_isQueryBoundP_zero)
-open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeShallow (redFSAuthMultiBucketShallow_eval_eq)
+  regSessOptMultiBucket rootFSMultiBucketAuth hooksFSMultiBucketAuth implFSMultiBucketAuth)
 open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeHopShallow (mSessMain
-  healedBy_imp_healEpoch_le healedBy_of_not_postLeak LeAdd LeOne leAdd_of_lhs_zero
-  leAdd_of_le_main leAdd_of_la_one leAdd_bind leAdd_bind_dummy_loc leOne_bind sampleVec
-  multiFsEager_le_real keySlotSpec keySlotImpl keySlot_lazy_eq_eager
-  isQueryBoundP_sessOffRange_of_ge_zero pubFsMultiImpl
-  simulateQ_sessLift_multiSessPubToAD_eq_pubFsMultiImpl lFS_receive_eq pubFsMultiImpl_inl_run
-  pubFsMultiImpl_transmit_run pubFsMultiImpl_corruptSender_run pubFsMultiImpl_deliver_some_run
-  pubFsMultiImpl_inject_none_run pubFsMultiImpl_inject_some_run)
+  LeAdd leAdd_of_lhs_zero leAdd_bind keySlotSpec pubFsMultiImpl pubFsMultiImpl_inl_run)
 open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedAux (sIdxForged
-  sIdxForged_lt_mSessMain sIdxForged_inj not_isSome_and_eq_healEpoch_of_validGuess CompUnhealed
-  compUnhealed_init compUnhealed_epMgmt compUnhealed_record compUnhealed_accept
-  compUnhealed_afterCorr trivial_eq_false_of_healed forgedParOut LocEpochInv locEpochInv_init
-  vSend_support_id_tcur locEpochInv_send vRecv_support_id_tcur locEpochInv_accept LocDeadForged
-  locDeadForged_of_postLeak leak_postLeak_witness evalDist_locForged_eq_zero_of_dead SessHSt
-  ForgedSessInv forgedSessInv_init forgedSessInv_transmit forgedSessInv_deliver
-  forgedSessInv_inject)
+  compUnhealed_afterCorr LocEpochInv vSend_support_id_tcur locEpochInv_send locDeadForged_of_postLeak
+  evalDist_locForged_eq_zero_of_dead SessHSt)
 open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedSeed (forgedOut
-  LocalForgedSlotState ForgedSlotHM sampleOrSlotF lookupLocalForgedSlotF rootLocalForgedSlot
-  hooksLocalForgedSlot initLocalForgedSlot LocalForgedSlotEState implLocalForgedSlot
-  localAuthBucketForgedSlot keySlotFixedImplF forged_halted_leOne forged_lfWin_aborted_eq_one
-  localAuthBucketForgedHdrPar_eq_eager_ks forgedSlot_fixed_eq_localGen_of_halted_or_postLeak)
-open _root_.CryptoVerification.LibsignalSession.Fig8SchemeBridge (badSendMsg_chall_false
-  badSendMsg_query_bind_step badSendMsg_transmit_false)
-open _root_.CryptoGames.LibsignalSM.Proofs.IndexRestrictions (query_eq_liftM)
-open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedShallow (isTargetEp
-  isTargetEp_zero isTargetEp_imp sendsIn_succ_false_imp sendsIn_exclusive sendsIn_false_unique
-  sim_sampleT_fixedF run_sampleT_fixedF sim_sampleT_inl_gen run_sampleT_inl_gen eraseCtxSt
-  eraseCtxSt_postLeak eraseCtxSt_safeCh eraseCtxSt_safeInj eraseCtxSt_inTransit eraseCtxSt_trivial
-  eraseCtxSt_corrAllowed eraseCtxSt_epMgmt eraseCtxSt_record eraseCtxSt_accept eraseCtxSt_afterCorr
-  VSAlign VRAlign VPAlign Fig8Γ Fig8Sig Fig8K Fig8SS Fig8RS Fig8E SlotES MultiES HookTableInv
-  stateT_lift_run modify_run liftH_run hookTableInv_empty hookTableInv_mono_rem ForgedPhase1Inv
-  isHonestHdr_eq_of_inv forgedPhase1_exit_halted forgedPhase1_exit_lfWin forgedPhase1_exit_postLeak
-  sampleOrSlotF_false_run sampleOrSlotF_true_run lookup_off_step hmTargetM lookup_target_step
-  forgedPhase1Inv_mono_rem makesAtMostQueries_inl makesAtMostQueries_inr sendMsgsOk_query_bind
-  runLocForged runSideForged epMgmt_align epMgmt_leaks_tL mkParties_forgedPhase1Inv)
-open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedInr (
-  redFSAuthMultiBucket_atomic_eq_lFS hℓ_rust run_lift_transmit run_lift_deliver_some
-  run_lift_inject_none run_lift_inject_some fsSend_inr_step fsRecv_inr_step
-  liftFSMultiBucket_transmit_run liftFSMultiBucket_deliver_some_run
-  liftFSMultiBucket_inject_none_run liftFSMultiBucket_inject_some_run)
-
+  LocalForgedSlotState ForgedSlotHM rootLocalForgedSlot hooksLocalForgedSlot implLocalForgedSlot
+  keySlotFixedImplF forgedSlot_fixed_eq_localGen_of_halted_or_postLeak)
+open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedShallow (sendsIn_succ_false_imp
+  run_sampleT_fixedF run_sampleT_inl_gen eraseCtxSt_postLeak eraseCtxSt_corrAllowed
+  eraseCtxSt_afterCorr Fig8Γ Fig8Sig Fig8K Fig8SS Fig8RS Fig8E SlotES MultiES stateT_lift_run
+  modify_run hookTableInv_mono_rem ForgedPhase1Inv forgedPhase1_exit_halted forgedPhase1_exit_postLeak
+  forgedPhase1Inv_mono_rem runLocForged runSideForged epMgmt_align epMgmt_leaks_tL)
 open Computational.Proofs.SessionCostedFig8.BucketFSAuthBridgeForgedSendRec (
-  locFsOf hkLocOf hkMOf pubImplOf fsSendStepSlot fsSendStepM
-  fsSend_record_coupled vSend_start_coins_forged)
+  locFsOf hkLocOf hkMOf pubImplOf fsSendStepSlot fsSendStepM fsSend_record_coupled vSend_start_coins_forged)
 
 theorem step_corrupt_forged
     {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
@@ -666,6 +577,8 @@ theorem step_vSend_forged
           dsimp only [postContM]
           simp only [StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure,
             bind_assoc, pure_bind]
+        simp only [pure_bind]
+        have htcur_m : vpM.tcur + 1 = t0 := by dsimp only [t0]; rw [hvp.tcur_eq]
         refine hleAdd_congr0
           (congrArg (· >>= _) (congrArg (simulateQ _)
             (show _ = ((hkLoc.startSend s₁Loc P t0 vpLoc.γ vpLoc.root r).run esLoc.h >>= fun q0 =>
@@ -673,139 +586,119 @@ theorem step_vSend_forged
               | none => pure (none, q0.2)
               | some (γ', T', σ', ss) =>
                 (fsSendStepSlot C Dh encPt encT idOf ℓ q qep tL par s₁Loc P m
-                  { vpLoc with tcur := t0, γ := γ', curCkaMsg := some T', root := σ',
-                               vS := some ss }).run q0.2) from by
-              dsimp only [t0, fsSendStepSlot, hkLocOf, locFsOf, hkLoc, locFs]
-              simp only [StateT.run_bind, pure_bind]
-              refine congrArg (Bind.bind _) (funext fun ⟨res, h0⟩ => ?_)
-              rcases res with _ | ⟨γ', T', σ', ss⟩
-              · simp only [StateT.run_pure]
-              · simp only [StateT.run_bind]
-                refine congrArg (Bind.bind _) (funext fun p => ?_)
-                rcases p.1 with _ | ⟨v', e⟩ <;> rfl)))
+                  { vpLoc with tcur := t0, γ := γ', curCkaMsg := some T', root := σ', vS := some ss }).run q0.2) from by
+              dsimp only [t0, fsSendStepSlot, hkLocOf, locFsOf, hkLoc, locFs]; simp only [StateT.run_bind]
+              exact congrArg (Bind.bind _) (funext fun ⟨res, h0⟩ => by
+                rcases res with _ | ⟨γ', T', σ', ss⟩
+                · simp only [StateT.run_pure]
+                · simp only [StateT.run_bind]; exact congrArg (Bind.bind _) (funext fun p => by rcases p.1 with _ | ⟨_, _⟩ <;> rfl)))))
           (congrArg (· >>= _) (congrFun (congrArg StateT.run (congrArg (simulateQ _)
             (show _ = (((hkM false).startSend s₁M P t0 vpM.γ vpM.root r).run esM.h >>= postContM false) from by
-              have htcur_m : vpM.tcur + 1 = t0 := by dsimp only [t0]; rw [hvp.tcur_eq]
-              rw [htcur_m]
-              dsimp only [postContM, fsSendStepM, hkMOf, locFsOf, hkM, locFs]
-              simp only [StateT.run_bind, pure_bind]
-              refine congrArg (Bind.bind _) (funext fun ⟨res, h0⟩ => ?_)
-              rcases res with _ | ⟨γ', T', σ', ss⟩
-              · simp only [StateT.run_pure]
-              · simp only [StateT.run_bind]
-                refine congrArg (Bind.bind _) (funext fun p => ?_)
-                rcases p.1 with _ | ⟨v', e⟩ <;> rfl))) _))
+              rw [htcur_m]; dsimp only [postContM, fsSendStepM, hkMOf, locFsOf, hkM, locFs]; simp only [StateT.run_bind]
+              exact congrArg (Bind.bind _) (funext fun ⟨res, h0⟩ => by
+                rcases res with _ | ⟨γ', T', σ', ss⟩
+                · simp only [StateT.run_pure]
+                · simp only [StateT.run_bind]; exact congrArg (Bind.bind _) (funext fun p => by rcases p.1 with _ | ⟨_, _⟩ <;> rfl))))) _))
           (congrArg (· >>= _) (congrFun (congrArg StateT.run (congrArg (simulateQ _)
             (show _ = (((hkM true).startSend s₁M P t0 vpM.γ vpM.root r).run esM.h >>= postContM true) from by
-              have htcur_m : vpM.tcur + 1 = t0 := by dsimp only [t0]; rw [hvp.tcur_eq]
-              rw [htcur_m]
-              dsimp only [postContM, fsSendStepM, hkMOf, locFsOf, hkM, locFs]
-              simp only [StateT.run_bind, pure_bind]
-              refine congrArg (Bind.bind _) (funext fun ⟨res, h0⟩ => ?_)
-              rcases res with _ | ⟨γ', T', σ', ss⟩
-              · simp only [StateT.run_pure]
-              · simp only [StateT.run_bind]
-                refine congrArg (Bind.bind _) (funext fun p => ?_)
-                rcases p.1 with _ | ⟨v', e⟩ <;> rfl))) _))
-          ?_
-        have hleAdd_of_eq : ∀ {a1 a2 b1 b2 c1 c2 : ProbComp Bool},
-            LeAdd a2 b2 c2 → a1 = a2 → b1 = b2 → c1 = c2 → LeAdd a1 b1 c1 := by
+              rw [htcur_m]; dsimp only [postContM, fsSendStepM, hkMOf, locFsOf, hkM, locFs]; simp only [StateT.run_bind]
+              exact congrArg (Bind.bind _) (funext fun ⟨res, h0⟩ => by
+                rcases res with _ | ⟨γ', T', σ', ss⟩
+                · simp only [StateT.run_pure]
+                · simp only [StateT.run_bind]; exact congrArg (Bind.bind _) (funext fun p => by rcases p.1 with _ | ⟨_, _⟩ <;> rfl))))) _)) ?_
+        have hleAdd_of_eq : ∀ {a1 a2 b1 b2 c1 c2 : ProbComp Bool}, LeAdd a2 b2 c2 → a1 = a2 → b1 = b2 → c1 = c2 → LeAdd a1 b1 c1 := by
           rintro _ _ _ _ _ _ h rfl rfl rfl; exact h
-        have helim_some : ∀ {α β : Sort _} (x : α) (d : β) (f : α → β), Option.elim (some x) d f = f x :=
-          fun _ _ _ => rfl
-        have helim_none : ∀ {α β : Sort _} (d : β) (f : α → β), Option.elim (none : Option α) d f = d :=
-          fun _ _ => rfl
+        have hcoins_close : ∀ c0 : BitVec 256,
+            LeAdd
+              (simulateQ (keySlotFixedImplF ks)
+                ((rootLocalForgedSlot (rootPRNG C.F encPt) (sIdxForged q tL) 1 qep
+                  (mSessMain q qep tL) tL par t0 false ((dhScheme Dh).send vpLoc.γ c0).2.2 vpLoc.root).run esLoc.h >>=
+                  fun r0 => (fsSendStepSlot C Dh encPt encT idOf ℓ q qep tL par s₁Loc P m
+                    { vpLoc with tcur := t0, γ := ((dhScheme Dh).send vpLoc.γ c0).1, curCkaMsg := some ((dhScheme Dh).send vpLoc.γ c0).2.1, root := r0.1.1, vS := some (locFs.initSender r0.1.2) }).run
+                    { r0.2 with loc := { r0.2.loc with cache := Function.update r0.2.loc.cache t0 (some (((dhScheme Dh).send vpLoc.γ c0).2.1, r0.1.1, r0.1.2)) } }) >>=
+                fun p => match p.1 with
+                  | none => runLocForged C Dh encPt encT idOf ℓ q qep tL par ks (k none) { esLoc with h := p.2, abort := true } none
+                  | some (st', ct) => runLocForged C Dh encPt encT idOf ℓ q qep tL par ks (k (some ct))
+                      { esLoc with g := s₁Loc.record 3 P st' ⟨⟨P, s₁Loc.epoch P, s₁Loc.idx P + 1⟩, m, ct⟩ false, h := p.2 } none)
+              ((simulateQ (pubImpl false) (StateT.run (do
+                  let (σ', kVal, sid) ← rootFSMultiBucketAuth (rootPRNG C.F encPt) 1 qep tL par t0 false ((dhScheme Dh).send vpLoc.γ c0).2.2 vpLoc.root
+                  let s1 ← get; let (optIdx, s2) := regSessOptMultiBucket (q + 1) false tL t0 sid s1
+                  set ({ s2 with cache := Function.update s2.cache t0 (some (((dhScheme Dh).send vpLoc.γ c0).2.1, σ', kVal, optIdx)) })
+                  let ssv : Fig8SS ⊕ ℕ := match optIdx with | none => .inl (locFs.initSender kVal) | some sIdx => .inr sIdx
+                  return (some (((dhScheme Dh).send vpLoc.γ c0).1, ((dhScheme Dh).send vpLoc.γ c0).2.1, σ', ssv) :
+                    Option (Fig8Γ Pt × Pt × Fig8Sig × (Fig8SS ⊕ ℕ)))) esM.h >>= postContM false)).run (fun _ => false, tblM) >>=
+                fun q0 => Prod.fst <$> (simulateQ (pubImpl false) do
+                  let (u, es1, we1) := match q0.1.1 with
+                    | none => (none, { esM with h := q0.1.2, abort := true }, none)
+                    | some (st', ct) => (some ct, { esM with g := s₁M.record 3 P st' ⟨⟨P, s₁M.epoch P, s₁M.idx P + 1⟩, m, ct⟩ false, h := q0.1.2 }, none)
+                  let (_, es, winEp) ← (simulateQ (implFSMultiBucketAuth (hkM false) 1 qep locFs.maxSkip false tL) (k u)).run (es1, we1)
+                  if false then return es.h.lfWin else return forgedOut 3 tL par es winEp).run q0.2)
+              ((simulateQ (pubImpl true) (StateT.run (do
+                  let (σ', kVal, sid) ← rootFSMultiBucketAuth (rootPRNG C.F encPt) 1 qep tL par t0 false ((dhScheme Dh).send vpLoc.γ c0).2.2 vpLoc.root
+                  let s1 ← get; let (optIdx, s2) := regSessOptMultiBucket (q + 1) false tL t0 sid s1
+                  set ({ s2 with cache := Function.update s2.cache t0 (some (((dhScheme Dh).send vpLoc.γ c0).2.1, σ', kVal, optIdx)) })
+                  let ssv : Fig8SS ⊕ ℕ := match optIdx with | none => .inl (locFs.initSender kVal) | some sIdx => .inr sIdx
+                  return (some (((dhScheme Dh).send vpLoc.γ c0).1, ((dhScheme Dh).send vpLoc.γ c0).2.1, σ', ssv) :
+                    Option (Fig8Γ Pt × Pt × Fig8Sig × (Fig8SS ⊕ ℕ)))) esM.h >>= postContM true)).run (fun _ => false, tblL) >>=
+                fun q0 => Prod.fst <$> (simulateQ (pubImpl true) do
+                  let (u, es1, we1) := match q0.1.1 with
+                    | none => (none, { esM with h := q0.1.2, abort := true }, none)
+                    | some (st', ct) => (some ct, { esM with g := s₁M.record 3 P st' ⟨⟨P, s₁M.epoch P, s₁M.idx P + 1⟩, m, ct⟩ false, h := q0.1.2 }, none)
+                  let (_, es, winEp) ← (simulateQ (implFSMultiBucketAuth (hkM true) 1 qep locFs.maxSkip false tL) (k u)).run (es1, we1)
+                  if true then return es.h.lfWin else return forgedOut 3 tL par es winEp).run q0.2) := fun c0 => by
+          rw [hpostM false, hpostM true, hrun_sim_bind false, hrun_sim_bind true, simulateQ_bind]
+          simp only [bind_assoc]
+          refine hleAdd_of_eq (hstart_coins c0)
+            (congrArg (Bind.bind _) (funext fun r0 => congrArg (Bind.bind _) (funext fun p => by rcases p.1 with _ | ⟨_, _⟩ <;> rfl)))
+            (congrArg₂ Bind.bind
+              (congrFun (congrArg StateT.run (congrArg (simulateQ _) (by
+                simp only [StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure, pure_bind]
+                refine congrArg (Bind.bind _) (funext fun ⟨⟨σ', kVal, sid⟩, s1⟩ => ?_)
+                rcases regSessOptMultiBucket (q + 1) false tL t0 sid s1 with ⟨_ | sIdx, s2⟩ <;> rfl))) _)
+              (funext fun p1 => congrArg (Bind.bind _) (funext fun q0 => by
+                rcases q0.1.1 with _ | ⟨_, _⟩ <;>
+                  exact congrArg (Prod.fst <$> ·) (congrFun (congrArg StateT.run
+                    (congrArg (simulateQ _) (congrArg (Bind.bind _) (funext fun ⟨_, _, _⟩ => rfl)))) q0.2))))
+            (congrArg₂ Bind.bind
+              (congrFun (congrArg StateT.run (congrArg (simulateQ _) (by
+                simp only [StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure, pure_bind]
+                refine congrArg (Bind.bind _) (funext fun ⟨⟨σ', kVal, sid⟩, s1⟩ => ?_)
+                rcases regSessOptMultiBucket (q + 1) false tL t0 sid s1 with ⟨_ | sIdx, s2⟩ <;> rfl))) _)
+              (funext fun p1 => congrArg (Bind.bind _) (funext fun q0 => by
+                rcases q0.1.1 with _ | ⟨_, _⟩ <;>
+                  exact congrArg (Prod.fst <$> ·) (congrFun (congrArg StateT.run
+                    (congrArg (simulateQ _) (congrArg (Bind.bind _) (funext fun ⟨_, _, _⟩ => rfl)))) q0.2))))
         rw [hstartL, hstartM false, hstartM true]
         cases r with
         | some c0 =>
-          rw [helim_some, helim_some, StateT.run_pure, StateT.run_pure,
-            pure_bind (m := OracleComp _), pure_bind (m := OracleComp _)]
-          rw [hpostM false, hpostM true, hrun_sim_bind false, hrun_sim_bind true]
-          rw [bind_assoc (m := OracleComp _), simulateQ_bind]
-          simp only [bind_assoc, pure_bind]
-          refine hleAdd_of_eq (hstart_coins c0)
-            (congrArg (Bind.bind _) (funext fun r0 =>
-              congrArg (Bind.bind _) (funext fun p => by rcases p.1 with _ | ⟨st', ct⟩ <;> rfl)))
-            (congrArg₂ Bind.bind
-              (congrFun (congrArg StateT.run (congrArg (simulateQ _) (by
-                simp only [StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure, pure_bind]
-                refine congrArg (Bind.bind _) (funext fun ⟨⟨σ', kVal, sid⟩, s1⟩ => ?_)
-                rcases regSessOptMultiBucket (q + 1) false tL t0 sid s1 with ⟨_ | sIdx, s2⟩ <;> rfl))) _)
-              (funext fun p1 =>
-                congrArg (Bind.bind _) (funext fun q0 => by
-                  rcases q0.1.1 with _ | ⟨st', ct⟩ <;>
-                    exact congrArg (Prod.fst <$> ·) (congrFun (congrArg StateT.run
-                      (congrArg (simulateQ _) (congrArg (Bind.bind _) (funext fun ⟨_, _, _⟩ => rfl)))) q0.2))))
-            (congrArg₂ Bind.bind
-              (congrFun (congrArg StateT.run (congrArg (simulateQ _) (by
-                simp only [StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure, pure_bind]
-                refine congrArg (Bind.bind _) (funext fun ⟨⟨σ', kVal, sid⟩, s1⟩ => ?_)
-                rcases regSessOptMultiBucket (q + 1) false tL t0 sid s1 with ⟨_ | sIdx, s2⟩ <;> rfl))) _)
-              (funext fun p1 =>
-                congrArg (Bind.bind _) (funext fun q0 => by
-                  rcases q0.1.1 with _ | ⟨st', ct⟩ <;>
-                    exact congrArg (Prod.fst <$> ·) (congrFun (congrArg StateT.run
-                      (congrArg (simulateQ _) (congrArg (Bind.bind _) (funext fun ⟨_, _, _⟩ => rfl)))) q0.2))))
+          simp only [Option.elim, StateT.run_pure, pure_bind (m := OracleComp _), bind_assoc (m := OracleComp _)]
+          exact hcoins_close c0
         | none =>
-          rw [helim_none, helim_none]
-          rw [bind_assoc (m := OracleComp (unifSpec + multiSessSpec (keySlotSpec Fig8K))),
-            simulateQ_bind, run_sampleT_fixedF]
+          simp only [Option.elim]
+          rw [bind_assoc (m := OracleComp (unifSpec + multiSessSpec (keySlotSpec Fig8K))), simulateQ_bind, run_sampleT_fixedF]
           rw [bind_assoc (m := OracleComp (unifSpec + FSMultiSpec Fig8SS Fig8RS Pt (LibsignalMsgPublicPart × Plain ℓ) Fig8E)),
             bind_assoc (m := OracleComp (unifSpec + FSMultiSpec Fig8SS Fig8RS Pt (LibsignalMsgPublicPart × Plain ℓ) Fig8E)),
             hrun_sim_bind false, hrun_sim_bind true,
             run_sampleT_inl_gen (pubImpl false) (pubFsMultiImpl_inl_run _),
             run_sampleT_inl_gen (pubImpl true) (pubFsMultiImpl_inl_run _)]
-          simp (config := { zeta := false, iota := false, proj := false }) only
-            [bind_assoc (m := ProbComp), pure_bind (m := ProbComp)]
+          simp (config := { zeta := false, iota := false, proj := false }) only [bind_assoc (m := ProbComp), pure_bind (m := ProbComp)]
           refine leAdd_bind ($ᵗ (BitVec 256) : ProbComp (BitVec 256)) fun c0 _ => ?_
-          rw [hpostM false, hpostM true, hrun_sim_bind false, hrun_sim_bind true]
-          rw [bind_assoc (m := OracleComp (unifSpec + multiSessSpec (keySlotSpec Fig8K))), simulateQ_bind]
-          simp only [bind_assoc, pure_bind]
-          refine hleAdd_of_eq (hstart_coins c0)
-            (congrArg (Bind.bind _) (funext fun r0 =>
-              congrArg (Bind.bind _) (funext fun p => by rcases p.1 with _ | ⟨st', ct⟩ <;> rfl)))
-            (congrArg₂ Bind.bind
-              (congrFun (congrArg StateT.run (congrArg (simulateQ _) (by
-                simp only [StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure, pure_bind]
-                refine congrArg (Bind.bind _) (funext fun ⟨⟨σ', kVal, sid⟩, s1⟩ => ?_)
-                rcases regSessOptMultiBucket (q + 1) false tL t0 sid s1 with ⟨_ | sIdx, s2⟩ <;> rfl))) _)
-              (funext fun p1 =>
-                congrArg (Bind.bind _) (funext fun q0 => by
-                  rcases q0.1.1 with _ | ⟨st', ct⟩ <;>
-                    exact congrArg (Prod.fst <$> ·) (congrFun (congrArg StateT.run
-                      (congrArg (simulateQ _) (congrArg (Bind.bind _) (funext fun ⟨_, _, _⟩ => rfl)))) q0.2))))
-            (congrArg₂ Bind.bind
-              (congrFun (congrArg StateT.run (congrArg (simulateQ _) (by
-                simp only [StateT.run_bind, StateT.run_get, StateT.run_set, StateT.run_pure, pure_bind]
-                refine congrArg (Bind.bind _) (funext fun ⟨⟨σ', kVal, sid⟩, s1⟩ => ?_)
-                rcases regSessOptMultiBucket (q + 1) false tL t0 sid s1 with ⟨_ | sIdx, s2⟩ <;> rfl))) _)
-              (funext fun p1 =>
-                congrArg (Bind.bind _) (funext fun q0 => by
-                  rcases q0.1.1 with _ | ⟨st', ct⟩ <;>
-                    exact congrArg (Prod.fst <$> ·) (congrFun (congrArg StateT.run
-                      (congrArg (simulateQ _) (congrArg (Bind.bind _) (funext fun ⟨_, _, _⟩ => rfl)))) q0.2))))
+          rw [bind_assoc (m := OracleComp (unifSpec + multiSessSpec (keySlotSpec Fig8K)))]
+          exact hcoins_close c0
       · have hsendsF : P.sendsIn (vpLoc.tcur + 1) = false := Bool.eq_false_iff.mpr hsends
-        have hnsendsL : ¬(vpLoc.id.sendsIn (vpLoc.tcur + 1) = true) := by
-          rw [hcond_loc]; exact hsends
-        have hnsendsM : ¬(vpM.id.sendsIn (vpM.tcur + 1) = true) := by
-          rw [hcond_m]; exact hsends
+        have hnsendsL : ¬(vpLoc.id.sendsIn (vpLoc.tcur + 1) = true) := by rw [hcond_loc]; exact hsends
+        have hnsendsM : ¬(vpM.id.sendsIn (vpM.tcur + 1) = true) := by rw [hcond_m]; exact hsends
         rw [ite_eq_right hnsendsL, ite_eq_right hnsendsM, ite_eq_right hnsendsM]
         have hsends_cur : P.sendsIn vpLoc.tcur = true := sendsIn_succ_false_imp P hsendsF
-        have hep_cur : vpLoc.tcur = s₁Loc.epoch P := by
-          rw [hep1_eq, ← htcur_ep0, hsendsF]; simp
+        have hep_cur : vpLoc.tcur = s₁Loc.epoch P := by rw [hep1_eq, ← htcur_ep0, hsendsF]; simp
         simp only [pure_bind]
-        have hleAdd_of_eq : ∀ {a1 a2 b1 b2 c1 c2 : ProbComp Bool},
-            LeAdd a2 b2 c2 → a1 = a2 → b1 = b2 → c1 = c2 → LeAdd a1 b1 c1 := by
+        have hleAdd_of_eq : ∀ {a1 a2 b1 b2 c1 c2 : ProbComp Bool}, LeAdd a2 b2 c2 → a1 = a2 → b1 = b2 → c1 = c2 → LeAdd a1 b1 c1 := by
           rintro _ _ _ _ _ _ h rfl rfl rfl; exact h
         refine hleAdd_of_eq
           (fsSend_record_coupled C Dh encPt encT idOf ℓ hℓ q qep rem' tL par ks hinv P m r hshort
             hepLoc hctx₁ hstLoc1 hstM1 hpl₁ vpLoc vpM esLoc.h esM.h
             { hvp with tcur_rem := Nat.le_trans (Nat.add_le_add_left (Nat.le_succ rem') _) hvp.tcur_rem }
-            hep_cur hsends_cur le_rfl
-            (by
-              dsimp only [vpLoc] at hsendsF ⊢
-              rw [hstLoc1]
-              simp only [hsendsF, Bool.false_eq_true, ↓reduceIte])
+            hep_cur hsends_cur le_rfl (by dsimp only [vpLoc] at hsendsF ⊢; rw [hstLoc1]; simp only [hsendsF, Bool.false_eq_true, ↓reduceIte])
             (hookTableInv_mono_rem (Nat.le_succ rem') hinv.htbl) rfl k ih)
           (by
             refine (congrArg (· >>= _) (congrArg (simulateQ _)
@@ -813,12 +706,8 @@ theorem step_vSend_forged
                 dsimp only [fsSendStepSlot, hkLocOf, locFsOf, hkLoc, locFs]
                 cases vpLoc.vS with
                 | none => rfl
-                | some v =>
-                  simp only [StateT.run_bind]
-                  refine congrArg (Bind.bind _) (funext fun p => ?_)
-                  rcases p.1 with _ | ⟨v', e⟩ <;> rfl))).trans ?_
-            refine congrArg (Bind.bind _) (funext fun x => ?_)
-            rcases x.1 with _ | ⟨st', ct⟩ <;> rfl)
+                | some v => simp only [StateT.run_bind]; exact congrArg (Bind.bind _) (funext fun p => by rcases p.1 with _ | ⟨_, _⟩ <;> rfl)))).trans ?_
+            exact congrArg (Bind.bind _) (funext fun x => by rcases x.1 with _ | ⟨_, _⟩ <;> rfl))
           (by
             refine (congrArg (· >>= _) (congrFun (congrArg StateT.run (congrArg (simulateQ _)
               (show _ = (fsSendStepM C Dh encPt encT idOf ℓ q qep tL par false s₁M P m vpM).run esM.h from by
@@ -827,12 +716,11 @@ theorem step_vSend_forged
                 | none => rfl
                 | some v =>
                   simp only [StateT.run_bind]
-                  refine congrArg (Bind.bind _) (funext fun p => ?_)
-                  rcases p.1 with _ | ⟨v', e⟩ <;> rfl))) _)).trans ?_
-            refine congrArg (Bind.bind _) (funext fun q0 => ?_)
-            rcases q0.1.1 with _ | ⟨st', ct⟩ <;>
-              exact congrArg (Prod.fst <$> ·) (congrFun (congrArg StateT.run
-                (congrArg (simulateQ _) (congrArg (Bind.bind _) (funext fun ⟨_, _, _⟩ => by simp)))) q0.2))
+                  exact congrArg (Bind.bind _) (funext fun p => by rcases p.1 with _ | ⟨_, _⟩ <;> rfl)))) _)).trans ?_
+            exact congrArg (Bind.bind _) (funext fun q0 => by
+              rcases q0.1.1 with _ | ⟨_, _⟩ <;>
+                exact congrArg (Prod.fst <$> ·) (congrFun (congrArg StateT.run
+                  (congrArg (simulateQ _) (congrArg (Bind.bind _) (funext fun ⟨_, _, _⟩ => by simp)))) q0.2)))
           (by
             refine (congrArg (· >>= _) (congrFun (congrArg StateT.run (congrArg (simulateQ _)
               (show _ = (fsSendStepM C Dh encPt encT idOf ℓ q qep tL par true s₁M P m vpM).run esM.h from by
@@ -841,12 +729,11 @@ theorem step_vSend_forged
                 | none => rfl
                 | some v =>
                   simp only [StateT.run_bind]
-                  refine congrArg (Bind.bind _) (funext fun p => ?_)
-                  rcases p.1 with _ | ⟨v', e⟩ <;> rfl))) _)).trans ?_
-            refine congrArg (Bind.bind _) (funext fun q0 => ?_)
-            rcases q0.1.1 with _ | ⟨st', ct⟩ <;>
-              exact congrArg (Prod.fst <$> ·) (congrFun (congrArg StateT.run
-                (congrArg (simulateQ _) (congrArg (Bind.bind _) (funext fun ⟨_, _, _⟩ => by simp)))) q0.2))
+                  exact congrArg (Bind.bind _) (funext fun p => by rcases p.1 with _ | ⟨_, _⟩ <;> rfl)))) _)).trans ?_
+            exact congrArg (Bind.bind _) (funext fun q0 => by
+              rcases q0.1.1 with _ | ⟨_, _⟩ <;>
+                exact congrArg (Prod.fst <$> ·) (congrFun (congrArg StateT.run
+                  (congrArg (simulateQ _) (congrArg (Bind.bind _) (funext fun ⟨_, _, _⟩ => by simp)))) q0.2)))
 
 end
 

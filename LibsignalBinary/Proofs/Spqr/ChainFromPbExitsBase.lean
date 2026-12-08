@@ -36,12 +36,12 @@ namespace LibsignalBinary.Proofs.Spqr.ChainFromPbExitsBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk SepProp SepPersistent Entails Reaches ReachesAt
   emp ptsTo regsOwn
 )
-open Carbon.Pure (leBytes32_word32OfBytesLE leBytes64_word64OfBytesLE)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.Pure (leBytes32_word32OfBytesLE leBytes64_word64OfBytesLE)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.RustStd (rustDeallocSym)
 open CryptoVerification.LibsignalSpqrV1 (
@@ -113,9 +113,9 @@ theorem reaches_prep_vec_dealloc {onExit : ProcessOutcome → Prop} {pc : BitVec
     (hperm : P ⊢
       (if cap = 0 then emp
       else ptsTo ptr .full bs ∗
-        Carbon.ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗
+        AtomSep.ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗
         block ptr cap) ∗ R)
-    (hk : Reaches onExit pc ((Carbon.ptsToUninit ptr cap ∗ block ptr cap) ∗ R) post) :
+    (hk : Reaches onExit pc ((AtomSep.ptsToUninit ptr cap ∗ block ptr cap) ∗ R) post) :
     Reaches onExit pc P post := by
   refine Reaches.mono_pre hperm ?_
   simp only [hcap_ne0, ite_false]
@@ -129,11 +129,11 @@ theorem reaches_prep_vec_dealloc {onExit : ProcessOutcome → Prop} {pc : BitVec
 @[expose] def FromPbAt318 (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp)
     (spF pbPtr sretPtr bufPtr nrBufPtr : BitVec 64)
     (nrCap i N physAvail slotsAvail : Nat)
-    (rem : List ChainEpochPB) (rbRef : Carbon.MachineRegs) : SepProp :=
+    (rem : List ChainEpochPB) (rbRef : AtomSep.MachineRegs) : SepProp :=
   let endPtr := bufPtr + BitVec.ofNat 64 (N * 112)
   match Chain.linksFromPb rem with
   | .ok ces =>
-    ∃ₛ (rb' : Carbon.MachineRegs) (sp0Bs' : List (BitVec 8)),
+    ∃ₛ (rb' : AtomSep.MachineRegs) (sp0Bs' : List (BitVec 8)),
       ⌜ces.length = rem.length ∧ sp0Bs'.length = 8 ∧
         rb'.sp = spF ∧ rb'.x29 = spF + 0x60#64 ∧
         rb'.x0 = endPtr ∧ rb'.x20 = endPtr ∧ rb'.x23 = endPtr ∧
@@ -151,7 +151,7 @@ theorem reaches_prep_vec_dealloc {onExit : ProcessOutcome → Prop} {pc : BitVec
       ChainEpochSliceOwn block (bufPtr + BitVec.ofNat 64 (i * 112)) .full ces ∗
       heap physAvail slotsAvail
   | .error _ =>
-    ∃ₛ (rb' : Carbon.MachineRegs) (sp0Bs' : List (BitVec 8))
+    ∃ₛ (rb' : AtomSep.MachineRegs) (sp0Bs' : List (BitVec 8))
        (validPref : List ChainEpoch) (remSuffix : List ChainEpochPB),
       ⌜validPref.length + 1 + remSuffix.length = rem.length ∧ sp0Bs'.length = 8 ∧
         rb'.sp = spF ∧ rb'.x29 = spF + 0x60#64 ∧
@@ -170,7 +170,7 @@ theorem reaches_prep_vec_dealloc {onExit : ProcessOutcome → Prop} {pc : BitVec
         (leBytes64 sretPtr ++ (leBytes64 nrBufPtr ++ leBytes64 (BitVec.ofNat 64 nrCap))) ∗
       ptsTo (spF + 0x58#64) .full (leBytes64 bufPtr) ∗
       ChainEpochSliceOwn block (bufPtr + BitVec.ofNat 64 (i * 112)) .full validPref ∗
-      Carbon.ptsToUninit (bufPtr + BitVec.ofNat 64 ((i + validPref.length) * 112)) 112 ∗
+      AtomSep.ptsToUninit (bufPtr + BitVec.ofNat 64 ((i + validPref.length) * 112)) 112 ∗
       ChainEpochPBSliceOwn block (bufPtr + BitVec.ofNat 64 ((i + validPref.length + 1) * 112))
         .full remSuffix ∗
       heap physAvail slotsAvail
@@ -193,7 +193,7 @@ structure FromPbExitCtx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   freeStackNeed : Nat
   ep : ChainEpochPB
   rest : List ChainEpochPB
-  rbRef : Carbon.MachineRegs
+  rbRef : AtomSep.MachineRegs
   hpl : SpqrChainPlacement pl
   hcode : ctx ⊢ CodeAtomLoaded chainFromPbAtom pl
   hdealloc : ∀ (ptr : BitVec 64) (req pa sa : Nat),
@@ -220,7 +220,7 @@ abbrev FromPbExitCtx.fixedSlots {onExit pl ctx m} (c : @FromPbExitCtx onExit pl 
   ptsTo (c.spF + 0x58#64) .full (leBytes64 c.bufPtr)
 
 abbrev FromPbExitCtx.post318 {onExit pl ctx m} (c : @FromPbExitCtx onExit pl ctx m) : SepProp :=
-  ctx ∗ Carbon.StackBelow c.spF c.freeStackNeed ∗
+  ctx ∗ AtomSep.StackBelow c.spF c.freeStackNeed ∗
     FromPbAt318 m.Heap m.Block c.spF c.pbPtr c.sretPtr c.bufPtr c.nrBufPtr
       c.nrCap c.i c.N c.physAvail c.slotsAvail (c.ep :: c.rest) c.rbRef
 
@@ -228,7 +228,7 @@ abbrev VecBufOwn (block : BitVec 64 → Nat → SepProp) (cap : Nat) (ptr : BitV
     (bs : List (BitVec 8)) : SepProp :=
   if cap = 0 then emp
   else ptsTo ptr .full bs ∗
-    Carbon.ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block ptr cap
+    AtomSep.ptsToUninit (ptr + BitVec.ofNat 64 bs.length) (cap - bs.length) ∗ block ptr cap
 
 abbrev RecvOptCase (ep : ChainEpochPB) (x20 x19 x26 x12 : BitVec 64) : Prop :=
   (ep.recv = none ∧ x20 = vecNoneNicheWord) ∨
@@ -275,7 +275,7 @@ local macro "fp_err_done" c:ident rb:ident sp0:term : tactic =>
       | by_cs_preserved
       | (dsimp only [$rb:term, FromPbExitCtx.curPtr, FromPbExitCtx.endPtr, FromPbExitCtx.fixedSlots] at *
          simp (config := { failIfUnchanged := false }) only [
-           ChainEpochSliceOwn, List.length_nil, Nat.add_zero, ← hcur_next, Carbon.emp_sepConj]
+           ChainEpochSliceOwn, List.length_nil, Nat.add_zero, ← hcur_next, AtomSep.emp_sepConj]
          first | trivial | omega | sep_perm | bv_omega)))
 
 local macro "fp_dealloc_step" m:ident c:ident cap:ident ptr:ident "(" bs:term ")" hln:ident hb:ident
@@ -299,7 +299,7 @@ set_option maxHeartbeats 400000 in
 theorem fromPb_exit_208 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     (c : FromPbExitCtx ctx m) (sp0Bs elemBs : List (BitVec 8))
-    (rb : Carbon.MachineRegs) (x20 x19 x26 x12 : BitVec 64)
+    (rb : AtomSep.MachineRegs) (x20 x19 x26 x12 : BitVec 64)
     (hsp0 : sp0Bs.length = 8) (helem : elemBs.length = 112)
     (hsp : rb.sp = c.spF) (hx29 : rb.x29 = c.spF + 0x60#64)
     (hx11 : rb.x11 = c.bufPtr) (hx23 : rb.x23 = c.curPtr)
@@ -308,7 +308,7 @@ theorem fromPb_exit_208 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hrecv_case : RecvOptCase c.ep x20 x19 x26 x12) :
     ReachesAt onExit (pl.atomAddr chainFromPbAtom.id + 0x208#64)
       (pl.atomAddr chainFromPbAtom.id + 0x318#64)
-      (ctx ∗ regsOwn rb ∗ Carbon.StackBelow c.spF c.freeStackNeed ∗
+      (ctx ∗ regsOwn rb ∗ AtomSep.StackBelow c.spF c.freeStackNeed ∗
         ptsTo c.spF .full sp0Bs ∗ c.fixedSlots ∗ ptsTo c.curPtr .full elemBs ∗
         RecvOptHeap m.Block c.ep x20 x19 x26 x12 ∗
         ChainEpochPBSliceOwn m.Block (c.curPtr + 0x70#64) .full c.rest ∗
@@ -352,7 +352,7 @@ theorem fromPb_exit_1c4 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     (c : FromPbExitCtx ctx m) (s : EpochDirectionPB)
     (capSN capSP : Nat) (ptrSN ptrSP : BitVec 64)
-    (sp0Bs elemBs : List (BitVec 8)) (rb : Carbon.MachineRegs) (x20 x19 x26 x12 : BitVec 64)
+    (sp0Bs elemBs : List (BitVec 8)) (rb : AtomSep.MachineRegs) (x20 x19 x26 x12 : BitVec 64)
     (hsp0 : sp0Bs.length = 8) (helem : elemBs.length = 112)
     (hlnSN : s.next.length ≤ capSN) (hcapSN : capSN < 2 ^ 63)
     (hneSN : ptrSN ≠ 0#64) (hbSN : ptrSN.toNat + capSN ≤ 2 ^ 64)
@@ -368,7 +368,7 @@ theorem fromPb_exit_1c4 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hrecv_case : RecvOptCase c.ep x20 x19 x26 x12) :
     ReachesAt onExit (pl.atomAddr chainFromPbAtom.id + 0x1c4#64)
       (pl.atomAddr chainFromPbAtom.id + 0x318#64)
-      (ctx ∗ regsOwn rb ∗ Carbon.StackBelow c.spF c.freeStackNeed ∗
+      (ctx ∗ regsOwn rb ∗ AtomSep.StackBelow c.spF c.freeStackNeed ∗
         ptsTo c.spF .full sp0Bs ∗ c.fixedSlots ∗ ptsTo c.curPtr .full elemBs ∗
         DirVecHeaps m.Block capSN ptrSN s.next capSP ptrSP s.prev ∗
         RecvOptHeap m.Block c.ep x20 x19 x26 x12 ∗
@@ -386,14 +386,14 @@ theorem fromPb_exit_1c4 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     cases rb; dsimp only at *; simp only [hsp, hx29, hx11, hx23, hx24, hx21, hx9, hx27, hx28]
   conv in regsOwn rb => rw [hrb]
   refine reaches_forget_ptsTo c.spF 8 (by sep_frame; exact Entails.rfl) hsp0 ?_
-  suffices h1e8 : ∀ rb1 : Carbon.MachineRegs,
+  suffices h1e8 : ∀ rb1 : AtomSep.MachineRegs,
       rb1.sp = c.spF → rb1.x29 = c.spF + 0x60#64 → rb1.x11 = c.bufPtr → rb1.x23 = c.curPtr →
       rb1.x27 = BitVec.ofNat 64 capSP → rb1.x28 = ptrSP →
       rb1.x20 = x20 → rb1.x19 = x19 → rb1.x26 = x26 → rb1.x12 = x12 →
       SimdPreserved c.rbRef rb1 →
       ReachesAt onExit (pl.atomAddr chainFromPbAtom.id + 0x1e8#64)
         (pl.atomAddr chainFromPbAtom.id + 0x318#64)
-        (ctx ∗ regsOwn rb1 ∗ Carbon.StackBelow c.spF c.freeStackNeed ∗
+        (ctx ∗ regsOwn rb1 ∗ AtomSep.StackBelow c.spF c.freeStackNeed ∗
           ptsTo c.spF .full (leBytes64 (BitVec.ofNat 64 s.next.length)) ∗ c.fixedSlots ∗
           ptsTo c.curPtr .full elemBs ∗ VecBufOwn m.Block capSP ptrSP s.prev ∗
           RecvOptHeap m.Block c.ep x20 x19 x26 x12 ∗
@@ -422,7 +422,7 @@ theorem fromPb_exit_17c {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     (c : FromPbExitCtx ctx m) (s : EpochDirectionPB)
     (capSN capSP : Nat) (ptrSN ptrSP : BitVec 64)
-    (sp0Bs elemBs : List (BitVec 8)) (rb : Carbon.MachineRegs)
+    (sp0Bs elemBs : List (BitVec 8)) (rb : AtomSep.MachineRegs)
     (hsp0 : sp0Bs.length = 8) (helem : elemBs.length = 112)
     (hlnSN : s.next.length ≤ capSN) (hcapSN : capSN < 2 ^ 63)
     (hneSN : ptrSN ≠ 0#64) (hbSN : ptrSN.toNat + capSN ≤ 2 ^ 64)
@@ -435,7 +435,7 @@ theorem fromPb_exit_17c {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hsimd : SimdPreserved c.rbRef rb) :
     ReachesAt onExit (pl.atomAddr chainFromPbAtom.id + 0x17c#64)
       (pl.atomAddr chainFromPbAtom.id + 0x318#64)
-      (ctx ∗ regsOwn rb ∗ Carbon.StackBelow c.spF c.freeStackNeed ∗
+      (ctx ∗ regsOwn rb ∗ AtomSep.StackBelow c.spF c.freeStackNeed ∗
         ptsTo c.spF .full sp0Bs ∗ c.fixedSlots ∗ ptsTo c.curPtr .full elemBs ∗
         DirVecHeaps m.Block capSN ptrSN s.next capSP ptrSP s.prev ∗
         ChainEpochPBSliceOwn m.Block (c.curPtr + 0x70#64) .full c.rest ∗
@@ -452,14 +452,14 @@ theorem fromPb_exit_17c {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     cases rb; dsimp only at *; simp only [hsp, hx29, hx11, hx25, hx24, hx21, hx27, hx28]
   conv in regsOwn rb => rw [hrb]
   refine reaches_forget_ptsTo c.curPtr 112 (by sep_frame; exact Entails.rfl) helem ?_
-  suffices h1a0 : ∀ rb1 : Carbon.MachineRegs,
+  suffices h1a0 : ∀ rb1 : AtomSep.MachineRegs,
       rb1.sp = c.spF → rb1.x29 = c.spF + 0x60#64 → rb1.x11 = c.bufPtr →
       rb1.x23 = c.curPtr → rb1.x20 = c.endPtr → rb1.x25 = c.pbPtr →
       rb1.x27 = BitVec.ofNat 64 capSP → rb1.x28 = ptrSP → SimdPreserved c.rbRef rb1 →
       ReachesAt onExit (pl.atomAddr chainFromPbAtom.id + 0x1a0#64)
         (pl.atomAddr chainFromPbAtom.id + 0x318#64)
-        (ctx ∗ regsOwn rb1 ∗ Carbon.StackBelow c.spF c.freeStackNeed ∗
-          ptsTo c.spF .full sp0Bs ∗ c.fixedSlots ∗ Carbon.ptsToUninit c.curPtr 112 ∗
+        (ctx ∗ regsOwn rb1 ∗ AtomSep.StackBelow c.spF c.freeStackNeed ∗
+          ptsTo c.spF .full sp0Bs ∗ c.fixedSlots ∗ AtomSep.ptsToUninit c.curPtr 112 ∗
           VecBufOwn m.Block capSP ptrSP s.prev ∗
           ChainEpochPBSliceOwn m.Block (c.curPtr + 0x70#64) .full c.rest ∗
           m.Heap c.physAvail c.slotsAvail) c.post318 by
@@ -480,7 +480,7 @@ theorem fromPb_exit_284 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
     (c : FromPbExitCtx ctx m) (s r : EpochDirectionPB)
     (capSN capSP capRN capRP : Nat) (ptrSN ptrSP ptrRN ptrRP : BitVec 64)
-    (sp0Bs elemBs : List (BitVec 8)) (rb : Carbon.MachineRegs)
+    (sp0Bs elemBs : List (BitVec 8)) (rb : AtomSep.MachineRegs)
     (hsp0 : sp0Bs.length = 8) (helem : elemBs.length = 112)
     (hlnSN : s.next.length ≤ capSN) (hcapSN : capSN < 2 ^ 63)
     (hneSN : ptrSN ≠ 0#64) (hbSN : ptrSN.toNat + capSN ≤ 2 ^ 64)
@@ -500,7 +500,7 @@ theorem fromPb_exit_284 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hsimd : SimdPreserved c.rbRef rb) :
     ReachesAt onExit (pl.atomAddr chainFromPbAtom.id + 0x284#64)
       (pl.atomAddr chainFromPbAtom.id + 0x318#64)
-      (ctx ∗ regsOwn rb ∗ Carbon.StackBelow c.spF c.freeStackNeed ∗
+      (ctx ∗ regsOwn rb ∗ AtomSep.StackBelow c.spF c.freeStackNeed ∗
         ptsTo c.spF .full sp0Bs ∗ c.fixedSlots ∗ ptsTo c.curPtr .full elemBs ∗
         DirVecHeaps m.Block capSN ptrSN s.next capSP ptrSP s.prev ∗
         DirVecHeaps m.Block capRN ptrRN r.next capRP ptrRP r.prev ∗
@@ -521,11 +521,11 @@ theorem fromPb_exit_284 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   conv in regsOwn rb => rw [hrb]
   refine reaches_forget_ptsTo c.curPtr 112 (by sep_frame; exact Entails.rfl) helem ?_
   refine reaches_forget_ptsTo c.spF 8 (by sep_frame; exact Entails.rfl) hsp0 ?_
-  let base284 := fun (r0 : Carbon.MachineRegs) (extra : SepProp) =>
-    ctx ∗ regsOwn r0 ∗ Carbon.StackBelow c.spF c.freeStackNeed ∗ Carbon.ptsToUninit c.spF 8 ∗
-    c.fixedSlots ∗ Carbon.ptsToUninit c.curPtr 112 ∗ extra ∗
+  let base284 := fun (r0 : AtomSep.MachineRegs) (extra : SepProp) =>
+    ctx ∗ regsOwn r0 ∗ AtomSep.StackBelow c.spF c.freeStackNeed ∗ AtomSep.ptsToUninit c.spF 8 ∗
+    c.fixedSlots ∗ AtomSep.ptsToUninit c.curPtr 112 ∗ extra ∗
     ChainEpochPBSliceOwn m.Block (c.curPtr + 0x70#64) .full c.rest ∗ m.Heap c.physAvail c.slotsAvail
-  suffices h2a8 : ∀ rbA : Carbon.MachineRegs,
+  suffices h2a8 : ∀ rbA : AtomSep.MachineRegs,
       rbA.sp = c.spF → rbA.x29 = c.spF + 0x60#64 → rbA.x11 = c.bufPtr → rbA.x23 = c.curPtr →
       rbA.x24 = BitVec.ofNat 64 capSN → rbA.x21 = ptrSN → rbA.x27 = BitVec.ofNat 64 capSP →
       rbA.x28 = ptrSP → rbA.x22 = BitVec.ofNat 64 r.next.length →
@@ -538,7 +538,7 @@ theorem fromPb_exit_284 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       exact Reaches.mono_pre (by dsimp only [base284, FromPbExitCtx.fixedSlots, FromPbExitCtx.endPtr]; sep_perm)
         (h2a8 rbA rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (by by_cs_preserved))
   intro rbA hspA hx29A hx11A hx23A hx24A hx21A hx27A hx28A hx22A hx26A hx12A hsimdA
-  suffices h2c0 : ∀ rbB : Carbon.MachineRegs,
+  suffices h2c0 : ∀ rbB : AtomSep.MachineRegs,
       rbB.sp = c.spF → rbB.x29 = c.spF + 0x60#64 → rbB.x11 = c.bufPtr → rbB.x23 = c.curPtr →
       rbB.x24 = BitVec.ofNat 64 capSN → rbB.x21 = ptrSN → rbB.x27 = BitVec.ofNat 64 capSP →
       rbB.x28 = ptrSP → rbB.x22 = BitVec.ofNat 64 r.next.length → SimdPreserved c.rbRef rbB →
@@ -554,7 +554,7 @@ theorem fromPb_exit_284 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       exact Reaches.mono_pre (by dsimp only [base284, FromPbExitCtx.fixedSlots, FromPbExitCtx.endPtr]; sep_perm)
         (h2c0 rbB rfl rfl rfl rfl hx24A hx21A hx27A hx28A hx22A (by by_cs_preserved))
   intro rbB hspB hx29B hx11B hx23B hx24B hx21B hx27B hx28B hx22B hsimdB
-  suffices h2dc : ∀ rbC : Carbon.MachineRegs,
+  suffices h2dc : ∀ rbC : AtomSep.MachineRegs,
       rbC.sp = c.spF → rbC.x29 = c.spF + 0x60#64 → rbC.x11 = c.bufPtr →
       rbC.x20 = c.endPtr → rbC.x23 = c.curPtr → rbC.x27 = BitVec.ofNat 64 capSP →
       rbC.x28 = ptrSP → rbC.x22 = BitVec.ofNat 64 r.next.length → SimdPreserved c.rbRef rbC →

@@ -151,7 +151,7 @@ provable advice budgets `(2 ^ 29, 2 ^ 31, 2 ^ 33)` = `64 MiB / 256 MiB / 1 GiB` 
 theorem cliKeygenAbstractLinks_closed (S : Setup) (ℓ : ℕ) :
     CliKeygenAbstractLinks S ℓ := by
   intro hS hℓ P hP δ_kem hKem qep b qStart qs hqs w n T_A D_A hWin hnMin nIO qDR qInst qTot
-    hW hFitsD A hA_inst hA_ram MP b_ki T_ki T_prim T_sess cAdvK cSess Re
+    hW hFitsD A hA_inst hCoins hA_ram MP b_ki T_ki T_prim T_sess cAdvK cSess Re
   rw [cliKeygenGameAnsBudget_eq] at hA_ram
   let X := realPEParamsWithKeygen.toUnreachedPrims realMathOracles
   let hw0 := hwPos hWin
@@ -191,7 +191,8 @@ theorem cliKeygenAbstractLinks_closed (S : Setup) (ℓ : ℕ) :
   have hFitIO := cliDslBA_hop1Keygen_allGameQueriesFit S ℓ qep n b qStart A hA_ram.2
   have hFitKi := allBhKiQueriesFit_cliDslBA_hop1Keygen S ℓ n b qStart A hA_ram.2
   refine ⟨cliDslBA_hop1Keygen S ℓ b qStart A, hBh,
-    cliHaltedPointwiseCoupledKeygen_cliDslBA_hop1Keygen S ℓ hS hP qep hℓ b qStart qs hqs A hA_inst,
+    cliHaltedPointwiseCoupledKeygen_cliDslBA_hop1Keygen S ℓ hS hP qep hℓ b qStart qs hqs A hA_inst
+      hCoins,
     ?_, ?_, ?_⟩
   · obtain ⟨_, _, _, advK_ram, _, _, _, _, _, hRamK, hDeqK, _, _, _, hSharedK⟩ :=
       flatLink_cli_clause1_of_stage1 S ℓ hS.1 X hP qep hℓ b qStart qs hqs

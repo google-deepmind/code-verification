@@ -20,6 +20,7 @@ import Computational.Proofs.ReductionDsl.OpQuerySess
 import Computational.Proofs.ReductionDsl.PureAuxMacroLift
 import Computational.Proofs.SessionCostedFig8.BundlesAdapters
 import Computational.Proofs.SessionCostedHalt
+import Computational.Proofs.WordRAM.Compile.AutoAbsInt.SessionWalker
 import Computational.Proofs.WordRAM.Compile.CodeSize
 import Computational.Proofs.WordRAM.Compile.CodeSizeDepth
 import Computational.Proofs.WordRAM.Compile.LiftOpsOn
@@ -282,101 +283,69 @@ private theorem exprOps_fig8AdaptRDF_sh :
     ExprOps (SmHmac ℓ Pt C Dh encPt encT lam) (fig8AdaptRDF ℓ Pt C Dh encPt encT lam) := by
   dsimp only [fig8AdaptRDF, ExprOps]; repeat' constructor
 
-theorem redOps_compileSmAtomic_smallHmac [SampleableType Pt] (idOf : Party → IdentityKey) (R) :
+private theorem redOps_compileAtomic_sh [SampleableType Pt]
+    {S₁ : Sig} {O₁ : Ops S₁} {ι κ : Type} {T : OracleSpec ι} {G : OracleSpec κ}
+    {I₁ : Iface S₁ T} {I₂ : Iface (atomicSig ℓ Pt) T} {C₁ : GameCodec S₁ G} {C₂ : GameCodec (atomicSig ℓ Pt) G}
+    {auxT aIn aOut out : Ty (atomicSig ℓ Pt)} {aIn₁ aOut₁ out₁ : Ty S₁}
+    (M : PureAuxBundle S₁ (atomicSig ℓ Pt) O₁ (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ I₂ auxT)
+    (A : PureAuxAdapters M.fSort (atomicFig8Ops ℓ Pt C Dh encPt encT lam) C₁ C₂ auxT .unit aIn₁ aOut₁ out₁ .unit aIn aOut out)
+    (R : CostedReduction O₁ I₁ G C₁ .unit aIn₁ aOut₁ out₁)
+    (hOp : ∀ o, ExprOps (SmHmac ℓ Pt C Dh encPt encT lam) (M.opMacro o))
+    (hS : ∀ s, CompOps (SmHmac ℓ Pt C Dh encPt encT lam) (M.sampMacro s))
+    (hQ : ∀ g, CompOps (SmHmac ℓ Pt C Dh encPt encT lam) (M.queryMacro g))
+    (hSp : ExprOps (SmHmac ℓ Pt C Dh encPt encT lam) A.splitIn)
+    (hAIn : ExprOps (SmHmac ℓ Pt C Dh encPt encT lam) A.adaptAIn)
+    (hAQ : ExprOps (SmHmac ℓ Pt C Dh encPt encT lam) A.adaptQ)
+    (hAR : ExprOps (SmHmac ℓ Pt C Dh encPt encT lam) A.adaptR)
+    (hAO : ExprOps (SmHmac ℓ Pt C Dh encPt encT lam) A.adaptAOut)
+    (hO : ExprOps (SmHmac ℓ Pt C Dh encPt encT lam) A.adaptOut)
+    (hG : Prop) [Decidable hG] (eI eH eF)
+    (heI : ExprOps (SmHmac ℓ Pt C Dh encPt encT lam) eI)
+    (heH : ExprOps (SmHmac ℓ Pt C Dh encPt encT lam) eH)
+    (heF : ExprOps (SmHmac ℓ Pt C Dh encPt encT lam) eF) :
     RedOps (fun o => fig8SmallHmacOpB o = true)
-      (compileSmAtomic ℓ Pt C Dh encPt encT idOf lam R) :=
-  redOps_guardRed _ _ _ _ _
-    (redOps_compilePureAuxRed _ _ R
-      exprOps_smOpMacro_sh
-      (fun s => by cases s <;> trivial)
-      (fun g => by cases g <;> trivial)
-      (exprOps_fig8SplitIn_sh idOf) trivial exprOps_fig8AdaptQ_sh exprOps_fig8AdaptR_sh
-      trivial trivial)
-    trivial trivial trivial
+      (guardRed hG (compilePureAuxRed M A R) eI eH eF) :=
+  redOps_guardRed _ _ _ _ _ (redOps_compilePureAuxRed _ _ R hOp hS hQ hSp hAIn hAQ hAR hAO hO) heI heH heF
+
+theorem redOps_compileSmAtomic_smallHmac [SampleableType Pt] (idOf : Party → IdentityKey) (R) :
+    RedOps (fun o => fig8SmallHmacOpB o = true) (compileSmAtomic ℓ Pt C Dh encPt encT idOf lam R) := by
+  dsimp only [compileSmAtomic]; apply redOps_compileAtomic_sh
+  all_goals first | exact exprOps_smOpMacro_sh | exact exprOps_fig8SplitIn_sh idOf | exact exprOps_fig8AdaptQ_sh | exact exprOps_fig8AdaptR_sh | (intro x; cases x <;> trivial) | trivial
 
 theorem redOps_compileSmDFAtomic_smallHmac [SampleableType Pt] (idOf : Party → IdentityKey) (R) :
-    RedOps (fun o => fig8SmallHmacOpB o = true)
-      (compileSmDFAtomic ℓ Pt C Dh encPt encT idOf lam R) :=
-  redOps_guardRed _ _ _ _ _
-    (redOps_compilePureAuxRed _ _ R
-      exprOps_smOpMacro_sh
-      (fun s => by cases s <;> trivial)
-      (fun g => by cases g <;> trivial)
-      (exprOps_fig8SplitIn_sh idOf) trivial exprOps_fig8AdaptQDF_sh exprOps_fig8AdaptRDF_sh
-      trivial trivial)
-    trivial trivial trivial
+    RedOps (fun o => fig8SmallHmacOpB o = true) (compileSmDFAtomic ℓ Pt C Dh encPt encT idOf lam R) := by
+  dsimp only [compileSmDFAtomic]; apply redOps_compileAtomic_sh
+  all_goals first | exact exprOps_smOpMacro_sh | exact exprOps_fig8SplitIn_sh idOf | exact exprOps_fig8AdaptQDF_sh | exact exprOps_fig8AdaptRDF_sh | (intro x; cases x <;> trivial) | trivial
 
 theorem redOps_compileCkaAtomic_smallHmac [SampleableType Pt] (idOf : Party → IdentityKey) (B0 : ℕ) (R) :
-    RedOps (fun o => fig8SmallHmacOpB o = true)
-      (compileCkaAtomic ℓ Pt C Dh encPt encT idOf lam B0 R) :=
-  redOps_guardRed _ _ _ _ _
-    (redOps_compilePureAuxRed _ _ R
-      (exprOps_ckaOpMacro_smallHmac idOf B0)
-      (fun s => by cases s <;> trivial)
-      (fun g => by cases g <;> trivial)
-      (exprOps_fig8SplitIn_sh idOf) trivial exprOps_fig8AdaptQ_sh exprOps_fig8AdaptR_sh
-      trivial trivial)
-    trivial trivial trivial
+    RedOps (fun o => fig8SmallHmacOpB o = true) (compileCkaAtomic ℓ Pt C Dh encPt encT idOf lam B0 R) := by
+  dsimp only [compileCkaAtomic]; apply redOps_compileAtomic_sh
+  all_goals first | exact exprOps_ckaOpMacro_smallHmac idOf B0 | exact exprOps_fig8SplitIn_sh idOf | exact exprOps_fig8AdaptQ_sh | exact exprOps_fig8AdaptR_sh | (intro x; cases x <;> trivial) | trivial
 
 theorem redOps_compileCkaDFAtomic_smallHmac [SampleableType Pt] (idOf : Party → IdentityKey) (B0 : ℕ) (R) :
-    RedOps (fun o => fig8SmallHmacOpB o = true)
-      (compileCkaDFAtomic ℓ Pt C Dh encPt encT idOf lam B0 R) :=
-  redOps_guardRed _ _ _ _ _
-    (redOps_compilePureAuxRed _ _ R
-      (exprOps_ckaOpMacro_smallHmac idOf B0)
-      (fun s => by cases s <;> trivial)
-      (fun g => by cases g <;> trivial)
-      (exprOps_fig8SplitIn_sh idOf) trivial exprOps_fig8AdaptQDF_sh exprOps_fig8AdaptRDF_sh
-      trivial trivial)
-    trivial trivial trivial
+    RedOps (fun o => fig8SmallHmacOpB o = true) (compileCkaDFAtomic ℓ Pt C Dh encPt encT idOf lam B0 R) := by
+  dsimp only [compileCkaDFAtomic]; apply redOps_compileAtomic_sh
+  all_goals first | exact exprOps_ckaOpMacro_smallHmac idOf B0 | exact exprOps_fig8SplitIn_sh idOf | exact exprOps_fig8AdaptQDF_sh | exact exprOps_fig8AdaptRDF_sh | (intro x; cases x <;> trivial) | trivial
 
 theorem redOps_compilePrngAtomic_smallHmac [SampleableType Pt] (idOf : Party → IdentityKey) (B0 : ℕ) (R) :
-    RedOps (fun o => fig8SmallHmacOpB o = true)
-      (compilePrngAtomic ℓ Pt C Dh encPt encT idOf lam B0 R) :=
-  redOps_guardRed _ _ _ _ _
-    (redOps_compilePureAuxRed _ _ R
-      (exprOps_ckaOpMacro_smallHmac idOf B0)
-      (fun s => by cases s <;> trivial)
-      (fun g => by cases g <;> trivial)
-      (exprOps_fig8SplitIn_sh idOf) trivial exprOps_fig8AdaptQ_sh exprOps_fig8AdaptR_sh
-      trivial trivial)
-    trivial trivial trivial
+    RedOps (fun o => fig8SmallHmacOpB o = true) (compilePrngAtomic ℓ Pt C Dh encPt encT idOf lam B0 R) := by
+  dsimp only [compilePrngAtomic]; apply redOps_compileAtomic_sh
+  all_goals first | exact exprOps_ckaOpMacro_smallHmac idOf B0 | exact exprOps_fig8SplitIn_sh idOf | exact exprOps_fig8AdaptQ_sh | exact exprOps_fig8AdaptR_sh | (intro x; cases x <;> trivial) | trivial
 
 theorem redOps_compilePrngDFAtomic_smallHmac [SampleableType Pt] (idOf : Party → IdentityKey) (B0 : ℕ) (R) :
-    RedOps (fun o => fig8SmallHmacOpB o = true)
-      (compilePrngDFAtomic ℓ Pt C Dh encPt encT idOf lam B0 R) :=
-  redOps_guardRed _ _ _ _ _
-    (redOps_compilePureAuxRed _ _ R
-      (exprOps_ckaOpMacro_smallHmac idOf B0)
-      (fun s => by cases s <;> trivial)
-      (fun g => by cases g <;> trivial)
-      (exprOps_fig8SplitIn_sh idOf) trivial exprOps_fig8AdaptQDF_sh exprOps_fig8AdaptRDF_sh
-      trivial trivial)
-    trivial trivial trivial
+    RedOps (fun o => fig8SmallHmacOpB o = true) (compilePrngDFAtomic ℓ Pt C Dh encPt encT idOf lam B0 R) := by
+  dsimp only [compilePrngDFAtomic]; apply redOps_compileAtomic_sh
+  all_goals first | exact exprOps_ckaOpMacro_smallHmac idOf B0 | exact exprOps_fig8SplitIn_sh idOf | exact exprOps_fig8AdaptQDF_sh | exact exprOps_fig8AdaptRDF_sh | (intro x; cases x <;> trivial) | trivial
 
 theorem redOps_compileFsAtomic_smallHmac [SampleableType Pt] (idOf : Party → IdentityKey) (B0 : ℕ) (R) :
-    RedOps (fun o => fig8SmallHmacOpB o = true)
-      (compileFsAtomic ℓ Pt C Dh encPt encT idOf lam B0 R) :=
-  redOps_guardRed _ _ _ _ _
-    (redOps_compilePureAuxRed _ _ R
-      (exprOps_ckaOpMacro_smallHmac idOf B0)
-      (fun s => by cases s <;> trivial)
-      (fun g => by cases g <;> trivial)
-      (exprOps_fig8SplitIn_sh idOf) trivial exprOps_fig8AdaptQ_sh exprOps_fig8AdaptR_sh
-      trivial trivial)
-    trivial trivial trivial
+    RedOps (fun o => fig8SmallHmacOpB o = true) (compileFsAtomic ℓ Pt C Dh encPt encT idOf lam B0 R) := by
+  dsimp only [compileFsAtomic]; apply redOps_compileAtomic_sh
+  all_goals first | exact exprOps_ckaOpMacro_smallHmac idOf B0 | exact exprOps_fig8SplitIn_sh idOf | exact exprOps_fig8AdaptQ_sh | exact exprOps_fig8AdaptR_sh | (intro x; cases x <;> trivial) | trivial
 
 theorem redOps_compileFsDFAtomic_smallHmac [SampleableType Pt] (idOf : Party → IdentityKey) (B0 : ℕ) (R) :
-    RedOps (fun o => fig8SmallHmacOpB o = true)
-      (compileFsDFAtomic ℓ Pt C Dh encPt encT idOf lam B0 R) :=
-  redOps_guardRed _ _ _ _ _
-    (redOps_compilePureAuxRed _ _ R
-      (exprOps_ckaOpMacro_smallHmac idOf B0)
-      (fun s => by cases s <;> trivial)
-      (fun g => by cases g <;> trivial)
-      (exprOps_fig8SplitIn_sh idOf) trivial exprOps_fig8AdaptQDF_sh exprOps_fig8AdaptRDF_sh
-      trivial trivial)
-    trivial trivial trivial
+    RedOps (fun o => fig8SmallHmacOpB o = true) (compileFsDFAtomic ℓ Pt C Dh encPt encT idOf lam B0 R) := by
+  dsimp only [compileFsDFAtomic]; apply redOps_compileAtomic_sh
+  all_goals first | exact exprOps_ckaOpMacro_smallHmac idOf B0 | exact exprOps_fig8SplitIn_sh idOf | exact exprOps_fig8AdaptQDF_sh | exact exprOps_fig8AdaptRDF_sh | (intro x; cases x <;> trivial) | trivial
 
 theorem redOps_dummyFig8SmRed_smallHmac {ι : Type} {T : OracleSpec ι}
     (I : Iface (atomicSig ℓ Pt) T) :
@@ -428,29 +397,12 @@ private theorem exprOpW_compilePureAuxExpr_le {S₁ S₂ : Sig} {O₁ : Ops S₁
     (M : PureAuxBundle S₁ S₂ O₁ O₂ I₁ I₂ auxT) (opW₂ : O₂.Op → ℕ) (opW₁ : O₁.Op → ℕ)
     (hOp : ∀ o, exprOpW opW₂ (M.opMacro o) ≤ opW₁ o) :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t),
-      exprOpW opW₂ (compilePureAuxExpr M e) ≤ exprOpW opW₁ e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => le_rfl
-  | _, _, .op o a => by
-      have iha := exprOpW_compilePureAuxExpr_le M opW₂ opW₁ hOp a
-      have ho := hOp o
-      dsimp only [compilePureAuxExpr, callPureMacroAux, exprOpW]
-      rw [exprOpW_renameM]; omega
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a | _, _, .tconst a =>
-      exprOpW_compilePureAuxExpr_le M opW₂ opW₁ hOp a
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      have := exprOpW_compilePureAuxExpr_le M opW₂ opW₁ hOp a
-      have := exprOpW_compilePureAuxExpr_le M opW₂ opW₁ hOp b
-      dsimp only [compilePureAuxExpr, exprOpW]; omega
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      have := exprOpW_compilePureAuxExpr_le M opW₂ opW₁ hOp a
-      have := exprOpW_compilePureAuxExpr_le M opW₂ opW₁ hOp b
-      have := exprOpW_compilePureAuxExpr_le M opW₂ opW₁ hOp c
-      dsimp only [compilePureAuxExpr, exprOpW]; omega
+      exprOpW opW₂ (compilePureAuxExpr M e) ≤ exprOpW opW₁ e := by
+  intro Γ t e
+  induction e <;> (
+    dsimp only [compilePureAuxExpr, callPureMacroAux, exprOpW]
+    try (rename_i o _ _; have := hOp o; rw [exprOpW_renameM])
+    omega)
 
 theorem compOpW_compilePureAuxComp_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
@@ -459,67 +411,32 @@ theorem compOpW_compilePureAuxComp_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ 
     (hSamp : ∀ s, compOpW opW₂ (M.sampMacro s) = 0)
     (hQuery : ∀ g, compOpW opW₂ (M.queryMacro g) = 0) :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t),
-      compOpW opW₂ (compilePureAuxComp M c) ≤ compOpW opW₁ c
-  | _, _, .ret e => exprOpW_compilePureAuxExpr_le M opW₂ opW₁ hOp e
-  | _, _, .bind c k => by
-      have := compOpW_compilePureAuxComp_le M opW₂ opW₁ hOp hSamp hQuery c
-      have := compOpW_compilePureAuxComp_le M opW₂ opW₁ hOp hSamp hQuery k
-      dsimp only [compilePureAuxComp, compOpW]; omega
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      have := exprOpW_compilePureAuxExpr_le M opW₂ opW₁ hOp b
-      have := compOpW_compilePureAuxComp_le M opW₂ opW₁ hOp hSamp hQuery c
-      have := compOpW_compilePureAuxComp_le M opW₂ opW₁ hOp hSamp hQuery d
-      dsimp only [compilePureAuxComp, compOpW]; omega
-  | _, _, .sample s e => by
-      have := exprOpW_compilePureAuxExpr_le M opW₂ opW₁ hOp e
-      have hs := hSamp s
-      dsimp only [compilePureAuxComp, callMacroAux, compOpW]
-      rw [compOpW_renameM]; omega
-  | _, _, .query g e => by
-      have := exprOpW_compilePureAuxExpr_le M opW₂ opW₁ hOp e
-      have hq := hQuery g
-      dsimp only [compilePureAuxComp, callMacroAux, compOpW]
-      rw [compOpW_renameM]; omega
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      have := exprOpW_compilePureAuxExpr_le M opW₂ opW₁ hOp e
-      have := compOpW_compilePureAuxComp_le M opW₂ opW₁ hOp hSamp hQuery b
-      dsimp only [compilePureAuxComp, compOpW]; omega
-  | _, _, .consumeFirstM _ l p mk => by
-      have := exprOpW_compilePureAuxExpr_le M opW₂ opW₁ hOp l
-      have := compOpW_compilePureAuxComp_le M opW₂ opW₁ hOp hSamp hQuery p
-      have := exprOpW_compilePureAuxExpr_le M opW₂ opW₁ hOp mk
-      dsimp only [compilePureAuxComp, compOpW]; omega
-  | _, _, .foldM _ l z f => by
-      have := exprOpW_compilePureAuxExpr_le M opW₂ opW₁ hOp l
-      have := exprOpW_compilePureAuxExpr_le M opW₂ opW₁ hOp z
-      have := compOpW_compilePureAuxComp_le M opW₂ opW₁ hOp hSamp hQuery f
-      dsimp only [compilePureAuxComp, compOpW]; omega
+      compOpW opW₂ (compilePureAuxComp M c) ≤ compOpW opW₁ c := by
+  intro Γ t c
+  have hE := @exprOpW_compilePureAuxExpr_le _ _ _ _ _ _ _ _ _ M opW₂ opW₁ hOp
+  induction c with
+  | sample s e | query s e =>
+    dsimp only [compilePureAuxComp, callMacroAux, compOpW]; rw [compOpW_renameM]
+    have := hE e; first | (have := hSamp s; omega) | (have := hQuery s; omega)
+  | ret e => exact hE e
+  | bind _ _ ih₁ ih₂ => dsimp only [compilePureAuxComp, compOpW]; omega
+  | ite b _ _ ih₁ ih₂ | caseOpt b _ _ ih₁ ih₂ | caseSum b _ _ ih₁ ih₂ =>
+    have := hE b; dsimp only [compilePureAuxComp, compOpW]; omega
+  | iter _ e _ ih | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
+    have := hE e; dsimp only [compilePureAuxComp, compOpW]; omega
+  | consumeFirstM _ l _ mk ih | foldM _ l mk _ ih =>
+    have := hE l; have := hE mk; dsimp only [compilePureAuxComp, compOpW]; omega
 
 private theorem exprLitW_compilePureAuxExpr_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
     (M : PureAuxBundle S₁ S₂ O₁ O₂ I₁ I₂ auxT)
     (hOp : ∀ o, exprLitW (M.opMacro o) = 0) :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t),
-      exprLitW (compilePureAuxExpr M e) = exprLitW e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .op o a => by
-      dsimp only [compilePureAuxExpr, callPureMacroAux, exprLitW]
-      rw [exprLitW_renameM, hOp o, exprLitW_compilePureAuxExpr_le M hOp a]; omega
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a => by
-      dsimp only [compilePureAuxExpr, exprLitW]; rw [exprLitW_compilePureAuxExpr_le M hOp a]
-  | _, _, .not a | _, _, .fst a | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a
-  | _, _, .len a | _, _, .tconst a => exprLitW_compilePureAuxExpr_le M hOp a
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b
-  | _, _, .letE a b => by
-      dsimp only [compilePureAuxExpr, exprLitW]
-      rw [exprLitW_compilePureAuxExpr_le M hOp a, exprLitW_compilePureAuxExpr_le M hOp b]
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c | _, _, .foldrB _ a b c
-  | _, _, .tset a b c => by
-      dsimp only [compilePureAuxExpr, exprLitW]
-      rw [exprLitW_compilePureAuxExpr_le M hOp a, exprLitW_compilePureAuxExpr_le M hOp b,
-        exprLitW_compilePureAuxExpr_le M hOp c]
+      exprLitW (compilePureAuxExpr M e) = exprLitW e := by
+  intro Γ t e
+  induction e with
+  | op o _ ih => dsimp only [compilePureAuxExpr, callPureMacroAux, exprLitW]; rw [exprLitW_renameM, hOp o]; omega
+  | _ => dsimp only [compilePureAuxExpr, exprLitW]; try omega
 
 private theorem compLitW_compilePureAuxComp_eq {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
@@ -528,36 +445,21 @@ private theorem compLitW_compilePureAuxComp_eq {S₁ S₂ : Sig} {O₁ : Ops S�
     (hSamp : ∀ s, compLitW (M.sampMacro s) = 0)
     (hQuery : ∀ g, compLitW (M.queryMacro g) = 0) :
     ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t),
-      compLitW (compilePureAuxComp M c) = compLitW c
-  | _, _, .ret e => exprLitW_compilePureAuxExpr_le M hOp e
-  | _, _, .bind c k => by
-      dsimp only [compilePureAuxComp, compLitW]
-      rw [compLitW_compilePureAuxComp_eq M hOp hSamp hQuery c,
-        compLitW_compilePureAuxComp_eq M hOp hSamp hQuery k]
-  | _, _, .ite b c d | _, _, .caseOpt b c d | _, _, .caseSum b c d => by
-      dsimp only [compilePureAuxComp, compLitW]
-      rw [exprLitW_compilePureAuxExpr_le M hOp b,
-        compLitW_compilePureAuxComp_eq M hOp hSamp hQuery c,
-        compLitW_compilePureAuxComp_eq M hOp hSamp hQuery d]
-  | _, _, .sample s e => by
-      dsimp only [compilePureAuxComp, callMacroAux, compLitW]
-      rw [exprLitW_compilePureAuxExpr_le M hOp e, compLitW_renameM', hSamp s]; omega
-  | _, _, .query g e => by
-      dsimp only [compilePureAuxComp, callMacroAux, compLitW]
-      rw [exprLitW_compilePureAuxExpr_le M hOp e, compLitW_renameM', hQuery g]; omega
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      dsimp only [compilePureAuxComp, compLitW]
-      rw [exprLitW_compilePureAuxExpr_le M hOp e,
-        compLitW_compilePureAuxComp_eq M hOp hSamp hQuery b]
-  | _, _, .consumeFirstM _ l p mk => by
-      dsimp only [compilePureAuxComp, compLitW]
-      rw [exprLitW_compilePureAuxExpr_le M hOp l,
-        compLitW_compilePureAuxComp_eq M hOp hSamp hQuery p,
-        exprLitW_compilePureAuxExpr_le M hOp mk]
-  | _, _, .foldM _ l z f => by
-      dsimp only [compilePureAuxComp, compLitW]
-      rw [exprLitW_compilePureAuxExpr_le M hOp l, exprLitW_compilePureAuxExpr_le M hOp z,
-        compLitW_compilePureAuxComp_eq M hOp hSamp hQuery f]
+      compLitW (compilePureAuxComp M c) = compLitW c := by
+  intro Γ t c
+  have hE := @exprLitW_compilePureAuxExpr_le _ _ _ _ _ _ _ _ _ M hOp
+  induction c with
+  | sample s e | query s e =>
+    dsimp only [compilePureAuxComp, callMacroAux, compLitW]; rw [hE e, compLitW_renameM']
+    first | (rw [hSamp s]; omega) | (rw [hQuery s]; omega)
+  | ret e => exact hE e
+  | bind _ _ ih₁ ih₂ => dsimp only [compilePureAuxComp, compLitW]; omega
+  | ite b _ _ ih₁ ih₂ | caseOpt b _ _ ih₁ ih₂ | caseSum b _ _ ih₁ ih₂ =>
+    have := hE b; dsimp only [compilePureAuxComp, compLitW]; omega
+  | iter _ e _ ih | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
+    have := hE e; dsimp only [compilePureAuxComp, compLitW]; omega
+  | consumeFirstM _ l _ mk ih | foldM _ l mk _ ih =>
+    have := hE l; have := hE mk; dsimp only [compilePureAuxComp, compLitW]; omega
 
 private theorem liftCompLen_dynPureAuxInit_le {ℓ : ℕ} {Pt : Type}
     {O₂ : Ops (atomicSig ℓ Pt)} {ι₂ ι' : Type} {T₂ : OracleSpec ι₂} {T' : OracleSpec ι'}
@@ -568,19 +470,12 @@ private theorem liftCompLen_dynPureAuxInit_le {ℓ : ℕ} {Pt : Type}
       liftCompLen I₂ E tbl stbl opL sL qL c + 50 := by
   cases c with
   | bind c₁ tail =>
-      cases c₁ with
-      | ret e₁ =>
-          dsimp only [dynPureAuxInit]; unfold dynPureAuxBind; split
-          · simp only [liftCompLen, liftExprLen, qFree, tightExprLen, Expr.v0, Bool.and_true,
-              ↓reduceIte, liftCompLen_renameM]; omega
-          · simp only [liftCompLen, liftExprLen, qFree, tightExprLen, Expr.v0,
-              ↓reduceIte, liftCompLen_renameM]; omega
-      | _ =>
-          simp only [dynPureAuxInit, liftCompLen, liftExprLen, qFree, tightExprLen, Expr.v0,
-            ↓reduceIte, liftCompLen_renameM]; omega
-  | _ =>
-      simp only [dynPureAuxInit, liftCompLen, liftExprLen, qFree, tightExprLen, Expr.v0,
-        ↓reduceIte, liftCompLen_renameM]; omega
+    cases c₁ with
+    | ret e₁ =>
+      dsimp only [dynPureAuxInit]; unfold dynPureAuxBind
+      split <;> (simp only [liftCompLen, liftExprLen, qFree, tightExprLen, Expr.v0, Bool.and_true, ↓reduceIte, liftCompLen_renameM]; omega)
+    | _ => simp only [dynPureAuxInit, liftCompLen, liftExprLen, qFree, tightExprLen, Expr.v0, ↓reduceIte, liftCompLen_renameM]; omega
+  | _ => simp only [dynPureAuxInit, liftCompLen, liftExprLen, qFree, tightExprLen, Expr.v0, ↓reduceIte, liftCompLen_renameM]; omega
 
 private theorem compOpW_dynPureAuxInit_le' {ℓ : ℕ} {Pt : Type}
     {O₂ : Ops (atomicSig ℓ Pt)} {ι₂ : Type} {T₂ : OracleSpec ι₂} {I₂ : Iface (atomicSig ℓ Pt) T₂}
@@ -588,44 +483,12 @@ private theorem compOpW_dynPureAuxInit_le' {ℓ : ℕ} {Pt : Type}
     compOpW opW (dynPureAuxInit c) ≤ compOpW opW c := by
   cases c with
   | bind c₁ tail =>
-      cases c₁ with
-      | ret e₁ =>
-          dsimp only [dynPureAuxInit]; unfold dynPureAuxBind; split
-          · simp only [compOpW, exprOpW, Expr.v0, compOpW_renameM]; omega
-          · simp only [compOpW, exprOpW, Expr.v0, compOpW_renameM]; omega
-      | _ => simp only [dynPureAuxInit, compOpW, exprOpW, Expr.v0, compOpW_renameM]; omega
+    cases c₁ with
+    | ret e₁ =>
+      dsimp only [dynPureAuxInit]; unfold dynPureAuxBind
+      split <;> (simp only [compOpW, exprOpW, Expr.v0, compOpW_renameM]; omega)
+    | _ => simp only [dynPureAuxInit, compOpW, exprOpW, Expr.v0, compOpW_renameM]; omega
   | _ => simp only [dynPureAuxInit, compOpW, exprOpW, Expr.v0, compOpW_renameM]; omega
-
-private theorem eWeight_compilePureAuxExpr_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
-    {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
-    (M : PureAuxBundle S₁ S₂ O₁ O₂ I₁ I₂ auxT) (opL₂ opW₂ : O₂.Op → ℕ) (opL₁ opW₁ : O₁.Op → ℕ)
-    (hOpL : ∀ o, macroExprLen opL₂ (M.opMacro o) + 6 ≤ opL₁ o)
-    (hOpW : ∀ o, exprOpW opW₂ (M.opMacro o) ≤ opW₁ o) :
-    ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t),
-      eWeight opL₂ opW₂ (compilePureAuxExpr M e) ≤ eWeight opL₁ opW₁ e := by
-  have hL : ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t),
-      macroExprLen opL₂ (compilePureAuxExpr M e) ≤ macroExprLen opL₁ e := by
-    intro Γ t e
-    induction e with
-    | var _ | unit | bool _ | nat _ | none | nil => exact le_rfl
-    | op o a iha =>
-        have ho := hOpL o
-        dsimp only [compilePureAuxExpr, callPureMacroAux, macroExprLen]
-        rw [macroExprLen_renameM]; omega
-    | mulK _ _ iha | divK _ _ iha | modK _ _ iha | not _ iha | fst _ iha | snd _ iha | inl _ iha
-    | inr _ iha | some _ iha | len _ iha | tconst _ iha =>
-        dsimp only [compilePureAuxExpr, macroExprLen]; omega
-    | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
-    | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
-    | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb | tget _ _ iha ihb
-    | letE _ _ iha ihb => dsimp only [compilePureAuxExpr, macroExprLen]; omega
-    | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
-    | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
-        dsimp only [compilePureAuxExpr, macroExprLen]; omega
-  intro Γ t e
-  have hl := hL e
-  have hw := exprOpW_compilePureAuxExpr_le M opW₂ opW₁ hOpW e
-  dsimp only [eWeight]; omega
 
 private theorem cWeight_compilePureAuxComp_le {S₁ S₂ : Sig} {O₁ : Ops S₁} {O₂ : Ops S₂}
     {ι : Type} {T : OracleSpec ι} {I₁ : Iface S₁ T} {I₂ : Iface S₂ T} {auxT : Ty S₂}
@@ -642,44 +505,26 @@ private theorem cWeight_compilePureAuxComp_le {S₁ S₂ : Sig} {O₁ : Ops S₁
   have hEL : ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (e : Expr O₁ Γ t),
       macroExprLen opL₂ (compilePureAuxExpr M e) ≤ macroExprLen opL₁ e := by
     intro Γ t e
-    induction e with
-    | var _ | unit | bool _ | nat _ | none | nil => exact le_rfl
-    | op o a iha =>
-        have ho := hOpL o
-        dsimp only [compilePureAuxExpr, callPureMacroAux, macroExprLen]
-        rw [macroExprLen_renameM]; omega
-    | mulK _ _ iha | divK _ _ iha | modK _ _ iha | not _ iha | fst _ iha | snd _ iha | inl _ iha
-    | inr _ iha | some _ iha | len _ iha | tconst _ iha =>
-        dsimp only [compilePureAuxExpr, macroExprLen]; omega
-    | add _ _ iha ihb | sub _ _ iha ihb | lt _ _ iha ihb | eqN _ _ iha ihb | and _ _ iha ihb
-    | pair _ _ iha ihb | cons _ _ iha ihb | take _ _ iha ihb | appendL _ _ _ iha ihb
-    | findB _ _ _ iha ihb | anyB _ _ _ iha ihb | mapB _ _ _ iha ihb | tget _ _ iha ihb
-    | letE _ _ iha ihb => dsimp only [compilePureAuxExpr, macroExprLen]; omega
-    | ite _ _ _ iha ihb ihc | caseOpt _ _ _ iha ihb ihc | caseSum _ _ _ iha ihb ihc
-    | foldrB _ _ _ _ iha ihb ihc | tset _ _ _ iha ihb ihc =>
-        dsimp only [compilePureAuxExpr, macroExprLen]; omega
+    induction e <;> (
+      dsimp only [compilePureAuxExpr, callPureMacroAux, macroExprLen]
+      try (rename_i o _ _; have := hOpL o; rw [macroExprLen_renameM])
+      omega)
   have hCL : ∀ {Γ : List (Ty S₁)} {t : Ty S₁} (c : Comp O₁ I₁ Γ t),
       macroCompLen opL₂ sL₂ qL₂ (compilePureAuxComp M c) ≤ macroCompLen opL₁ sL₁ qL₁ c := by
     intro Γ t c
     induction c with
+    | sample s e | query s e =>
+      dsimp only [compilePureAuxComp, callMacroAux, macroCompLen]
+      rw [Computational.Proofs.WordRAM.Session.TightAdviceMacro.macroCompLen_renameM]
+      have := hEL e; first | (have := hSL s; omega) | (have := hQL s; omega)
     | ret e => exact hEL e
-    | bind _ _ ihc ihk => dsimp only [compilePureAuxComp, macroCompLen]; omega
-    | ite b _ _ ihc ihd | caseOpt b _ _ ihc ihd | caseSum b _ _ ihc ihd =>
-        have := hEL b; dsimp only [compilePureAuxComp, macroCompLen]; omega
-    | sample s e =>
-        have := hEL e; have := hSL s
-        dsimp only [compilePureAuxComp, callMacroAux, macroCompLen]
-        rw [Computational.Proofs.WordRAM.Session.TightAdviceMacro.macroCompLen_renameM]; omega
-    | query g e =>
-        have := hEL e; have := hQL g
-        dsimp only [compilePureAuxComp, callMacroAux, macroCompLen]
-        rw [Computational.Proofs.WordRAM.Session.TightAdviceMacro.macroCompLen_renameM]; omega
-    | iter _ e _ ihb | findM _ e _ ihb | anyM _ e _ ihb | mapM _ e _ ihb =>
-        have := hEL e; dsimp only [compilePureAuxComp, macroCompLen]; omega
-    | consumeFirstM _ l _ mk ihp =>
-        have := hEL l; have := hEL mk; dsimp only [compilePureAuxComp, macroCompLen]; omega
-    | foldM _ l z _ ihf =>
-        have := hEL l; have := hEL z; dsimp only [compilePureAuxComp, macroCompLen]; omega
+    | bind _ _ ih₁ ih₂ => dsimp only [compilePureAuxComp, macroCompLen]; omega
+    | ite b _ _ ih₁ ih₂ | caseOpt b _ _ ih₁ ih₂ | caseSum b _ _ ih₁ ih₂ =>
+      have := hEL b; dsimp only [compilePureAuxComp, macroCompLen]; omega
+    | iter _ e _ ih | findM _ e _ ih | anyM _ e _ ih | mapM _ e _ ih =>
+      have := hEL e; dsimp only [compilePureAuxComp, macroCompLen]; omega
+    | consumeFirstM _ l _ mk ih | foldM _ l mk _ ih =>
+      have := hEL l; have := hEL mk; dsimp only [compilePureAuxComp, macroCompLen]; omega
   intro Γ t c
   have hl := hCL c
   have hw := compOpW_compilePureAuxComp_le M opW₂ opW₁ hOpW hSW hQW c
@@ -728,193 +573,66 @@ abbrev f8Tbl {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
   | .inl (.inr (.inr o)) => sessSymTagLenSharp o
   | .inr o => sessGrpTagLenSharp o
 
-private theorem qFree_pkLitExpr {ιW : Type} {W : OracleSpec ιW}
-    {Γ : List (Ty (atomicSig ℓ Pt))} (pk : PublicKey) :
-    qFree (f8Tbl (ℓ := ℓ) (Pt := Pt) (W := W) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam))
-      (pkLitExpr ℓ Pt C Dh encPt encT lam (Γ := Γ) pk) = true := by
-  dsimp only [pkLitExpr, opPure, qFree, f8Tbl, fig8Tbl,
-    Computational.Proofs.ReductionDsl.OpQuerySess.fsTbl,
-    Computational.Proofs.ReductionDsl.OpQuerySess.OpQTbl.sum,
-    Computational.Proofs.ReductionDsl.OpQuerySess.OpQTbl.none']
-  rfl
-
-private theorem tightExprLen_pkLitExpr {Γ : List (Ty (atomicSig ℓ Pt))} (pk : PublicKey) :
-    tightExprLen (f8OpL (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam))
-      (pkLitExpr ℓ Pt C Dh encPt encT lam (Γ := Γ) pk) = 192 := by
-  dsimp only [pkLitExpr, opPure, tightExprLen, f8OpL, pureOpLenTight, isCompMFTbl0Op]
-  rfl
+private theorem qFree_pkLitExpr {ιW : Type} {W : OracleSpec ιW} {Γ : List (Ty (atomicSig ℓ Pt))} (pk : PublicKey) :
+    qFree (f8Tbl (ℓ := ℓ) (Pt := Pt) (W := W) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
+      (pkLitExpr ℓ Pt C Dh encPt encT lam (Γ := Γ) pk) = true := rfl
 
 private theorem macroExprLen_pkLitExpr {Γ : List (Ty (atomicSig ℓ Pt))} (pk : PublicKey) :
-    macroExprLen (fig8SharpOpMacroLDyn (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam))
+    macroExprLen (fig8SharpOpMacroLDyn (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
       (pkLitExpr ℓ Pt C Dh encPt encT lam (Γ := Γ) pk) = 216 := by
-  dsimp only [pkLitExpr, opPure, macroExprLen, fig8SharpOpMacroLDyn, sharpPureOpMacroLDyn,
-    pureOpLenTight, isCompMFTbl0Op]
-  rfl
-
-private theorem exprOpW_pkLitExpr {Γ : List (Ty (atomicSig ℓ Pt))} (pk : PublicKey) :
-    exprOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam))
-      (pkLitExpr ℓ Pt C Dh encPt encT lam (Γ := Γ) pk) = 7010 := by
-  dsimp only [pkLitExpr, opPure, exprOpW, f8OpW, pureOpWTight]
+  dsimp only [pkLitExpr, opPure, macroExprLen, fig8SharpOpMacroLDyn, sharpPureOpMacroLDyn, pureOpLenTight, isCompMFTbl0Op]; rfl
 
 private theorem exprOpW_sharp_pkLitExpr {Γ : List (Ty (atomicSig ℓ Pt))} (pk : PublicKey) :
-    exprOpW (fig8SharpOpWCap (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam))
+    exprOpW (fig8SharpOpWCap (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
       (pkLitExpr ℓ Pt C Dh encPt encT lam (Γ := Γ) pk) = 7010 := by
   dsimp only [pkLitExpr, opPure, exprOpW, fig8SharpOpWCap, sharpPureOpWCap, pureOpWTight]
 
-private theorem exprVarCount_pkLitExpr {Γ : List (Ty (atomicSig ℓ Pt))} (pk : PublicKey) :
-    exprVarCount (pkLitExpr ℓ Pt C Dh encPt encT lam (Γ := Γ) pk) = 0 := rfl
-
-private theorem qFree_idKeyLitExpr {ιW : Type} {W : OracleSpec ιW}
-    {Γ : List (Ty (atomicSig ℓ Pt))} (ik : IdentityKey) :
-    qFree (f8Tbl (ℓ := ℓ) (Pt := Pt) (W := W) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam))
-      (idKeyLitExpr ℓ Pt C Dh encPt encT lam (Γ := Γ) ik) = true := by
-  dsimp only [idKeyLitExpr, opPure, qFree, f8Tbl, fig8Tbl,
-    Computational.Proofs.ReductionDsl.OpQuerySess.fsTbl,
-    Computational.Proofs.ReductionDsl.OpQuerySess.OpQTbl.sum,
-    Computational.Proofs.ReductionDsl.OpQuerySess.OpQTbl.none']
-  rfl
+private theorem qFree_idKeyLitExpr {ιW : Type} {W : OracleSpec ιW} {Γ : List (Ty (atomicSig ℓ Pt))} (ik : IdentityKey) :
+    qFree (f8Tbl (ℓ := ℓ) (Pt := Pt) (W := W) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
+      (idKeyLitExpr ℓ Pt C Dh encPt encT lam (Γ := Γ) ik) = true := rfl
 
 private theorem tightExprLen_idKeyLitExpr {Γ : List (Ty (atomicSig ℓ Pt))} (ik : IdentityKey) :
-    tightExprLen (f8OpL (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam))
+    tightExprLen (f8OpL (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
       (idKeyLitExpr ℓ Pt C Dh encPt encT lam (Γ := Γ) ik) = 192 := by
-  dsimp only [idKeyLitExpr, opPure, tightExprLen, f8OpL, pureOpLenTight, isCompMFTbl0Op]
-  rfl
+  dsimp only [idKeyLitExpr, opPure, tightExprLen, f8OpL, pureOpLenTight, isCompMFTbl0Op]; rfl
 
 private theorem macroExprLen_idKeyLitExpr {Γ : List (Ty (atomicSig ℓ Pt))} (ik : IdentityKey) :
-    macroExprLen (fig8SharpOpMacroLDyn (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam))
+    macroExprLen (fig8SharpOpMacroLDyn (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
       (idKeyLitExpr ℓ Pt C Dh encPt encT lam (Γ := Γ) ik) = 216 := by
-  dsimp only [idKeyLitExpr, opPure, macroExprLen, fig8SharpOpMacroLDyn, sharpPureOpMacroLDyn,
-    pureOpLenTight, isCompMFTbl0Op]
-  rfl
+  dsimp only [idKeyLitExpr, opPure, macroExprLen, fig8SharpOpMacroLDyn, sharpPureOpMacroLDyn, pureOpLenTight, isCompMFTbl0Op]; rfl
 
 private theorem exprOpW_idKeyLitExpr {Γ : List (Ty (atomicSig ℓ Pt))} (ik : IdentityKey) :
-    exprOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam))
+    exprOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
       (idKeyLitExpr ℓ Pt C Dh encPt encT lam (Γ := Γ) ik) = 7010 := by
   dsimp only [idKeyLitExpr, opPure, exprOpW, f8OpW, pureOpWTight]
 
 private theorem exprOpW_sharp_idKeyLitExpr {Γ : List (Ty (atomicSig ℓ Pt))} (ik : IdentityKey) :
-    exprOpW (fig8SharpOpWCap (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam))
+    exprOpW (fig8SharpOpWCap (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
       (idKeyLitExpr ℓ Pt C Dh encPt encT lam (Γ := Γ) ik) = 7010 := by
   dsimp only [idKeyLitExpr, opPure, exprOpW, fig8SharpOpWCap, sharpPureOpWCap, pureOpWTight]
 
-private theorem qFree_optBytesEqExpr {ιW : Type} {W : OracleSpec ιW}
-    {Γ : List (Ty (atomicSig ℓ Pt))}
+private theorem qFree_optBytesEqExpr {ιW : Type} {W : OracleSpec ιW} {Γ : List (Ty (atomicSig ℓ Pt))}
     (x y : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ (.opt (ReductionDsl.B 32)))
-    (hx : qFree (f8Tbl (W := W)) x = true)
-    (hy : qFree (f8Tbl (W := W)) y = true) :
+    (hx : qFree (f8Tbl (W := W)) x = true) (hy : qFree (f8Tbl (W := W)) y = true) :
     qFree (f8Tbl (W := W)) (optBytesEqExpr ℓ Pt C Dh encPt encT lam x y) = true := by
-  dsimp only [optBytesEqExpr, opPure, qFree]
-  rw [qFree_renameM, hx, hy]; rfl
+  dsimp only [optBytesEqExpr, opPure, qFree]; rw [qFree_renameM, hx, hy]; rfl
 
-private theorem tightExprLen_optBytesEqExpr {Γ : List (Ty (atomicSig ℓ Pt))}
-    (x y : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ (.opt (ReductionDsl.B 32))) :
-    tightExprLen f8OpL (optBytesEqExpr ℓ Pt C Dh encPt encT lam x y) ≤
-      tightExprLen f8OpL x + 2 * tightExprLen f8OpL y + 220 := by
-  dsimp only [optBytesEqExpr, opPure, tightExprLen, f8OpL, pureOpLenTight, isCompMFTbl0Op]
-  rw [tightExprLen_renameM]; simp only [↓reduceIte]; omega
-
-private theorem macroExprLen_optBytesEqExpr {Γ : List (Ty (atomicSig ℓ Pt))}
-    (x y : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ (.opt (ReductionDsl.B 32))) :
-    macroExprLen fig8SharpOpMacroLDyn (optBytesEqExpr ℓ Pt C Dh encPt encT lam x y) ≤
-      macroExprLen fig8SharpOpMacroLDyn x + 2 * macroExprLen fig8SharpOpMacroLDyn y + 320 := by
-  dsimp only [optBytesEqExpr, opPure, macroExprLen, fig8SharpOpMacroLDyn, sharpPureOpMacroLDyn,
-    pureOpLenTight, isCompMFTbl0Op]
-  rw [macroExprLen_renameM]; simp only [↓reduceIte]; omega
-
-private theorem exprOpW_optBytesEqExpr {Γ : List (Ty (atomicSig ℓ Pt))}
-    (x y : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ (.opt (ReductionDsl.B 32))) :
-    exprOpW f8OpW (optBytesEqExpr ℓ Pt C Dh encPt encT lam x y) =
-      exprOpW f8OpW x + 2 * exprOpW f8OpW y + 88 := by
-  dsimp only [optBytesEqExpr, opPure, exprOpW, f8OpW, pureOpWTight]
-  rw [exprOpW_renameM]; omega
-
-private theorem exprOpW_sharp_optBytesEqExpr {Γ : List (Ty (atomicSig ℓ Pt))}
-    (x y : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ (.opt (ReductionDsl.B 32))) :
-    exprOpW fig8SharpOpWCap (optBytesEqExpr ℓ Pt C Dh encPt encT lam x y) =
-      exprOpW fig8SharpOpWCap x + 2 * exprOpW fig8SharpOpWCap y + 88 := by
-  dsimp only [optBytesEqExpr, opPure, exprOpW, fig8SharpOpWCap, sharpPureOpWCap, pureOpWTight]
-  rw [exprOpW_renameM]; omega
-
-private theorem exprVarCount_optBytesEqExpr {Γ : List (Ty (atomicSig ℓ Pt))}
-    (x y : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ (.opt (ReductionDsl.B 32))) :
-    exprVarCount (optBytesEqExpr ℓ Pt C Dh encPt encT lam x y) =
-      exprVarCount x + 2 * exprVarCount y + 2 := by
-  dsimp only [optBytesEqExpr, opPure, exprVarCount]
-  rw [exprVarCount_renameM]; omega
-
-private theorem qFree_lctEqBody {ιW : Type} {W : OracleSpec ιW}
-    {Γ : List (Ty (atomicSig ℓ Pt))}
+private theorem qFree_lctEqBody {ιW : Type} {W : OracleSpec ιW} {Γ : List (Ty (atomicSig ℓ Pt))}
     (c1 c2 : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ ReductionDsl.lctT)
-    (h1 : qFree (f8Tbl (W := W)) c1 = true)
-    (h2 : qFree (f8Tbl (W := W)) c2 = true) :
+    (h1 : qFree (f8Tbl (W := W)) c1 = true) (h2 : qFree (f8Tbl (W := W)) c2 = true) :
     qFree (f8Tbl (W := W)) (lctEqBody ℓ Pt C Dh encPt encT lam c1 c2) = true := by
   dsimp only [lctEqBody, opPure, qFree]; rw [h1, h2]; rfl
 
-private theorem tightExprLen_lctEqBody {Γ : List (Ty (atomicSig ℓ Pt))}
-    (c1 c2 : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ ReductionDsl.lctT) :
-    tightExprLen f8OpL (lctEqBody ℓ Pt C Dh encPt encT lam c1 c2) ≤
-      4 * tightExprLen f8OpL c1 + 4 * tightExprLen f8OpL c2 + 560 := by
-  dsimp only [lctEqBody, opPure, tightExprLen, f8OpL, pureOpLenTight, isCompMFTbl0Op]
-  simp only [↓reduceIte]; omega
-
-private theorem macroExprLen_lctEqBody {Γ : List (Ty (atomicSig ℓ Pt))}
-    (c1 c2 : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ ReductionDsl.lctT) :
-    macroExprLen fig8SharpOpMacroLDyn (lctEqBody ℓ Pt C Dh encPt encT lam c1 c2) ≤
-      4 * macroExprLen fig8SharpOpMacroLDyn c1 + 4 * macroExprLen fig8SharpOpMacroLDyn c2 + 960 := by
-  dsimp only [lctEqBody, opPure, macroExprLen, fig8SharpOpMacroLDyn, sharpPureOpMacroLDyn,
-    pureOpLenTight, isCompMFTbl0Op]
-  simp only [↓reduceIte]; omega
-
-private theorem exprOpW_lctEqBody {Γ : List (Ty (atomicSig ℓ Pt))}
-    (c1 c2 : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ ReductionDsl.lctT) :
-    exprOpW f8OpW (lctEqBody ℓ Pt C Dh encPt encT lam c1 c2) =
-      4 * exprOpW f8OpW c1 + 4 * exprOpW f8OpW c2 + 264 := by
-  dsimp only [lctEqBody, opPure, exprOpW, f8OpW, pureOpWTight]; omega
-
-private theorem exprOpW_sharp_lctEqBody {Γ : List (Ty (atomicSig ℓ Pt))}
-    (c1 c2 : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ ReductionDsl.lctT) :
-    exprOpW fig8SharpOpWCap (lctEqBody ℓ Pt C Dh encPt encT lam c1 c2) =
-      4 * exprOpW fig8SharpOpWCap c1 + 4 * exprOpW fig8SharpOpWCap c2 + 264 := by
-  dsimp only [lctEqBody, opPure, exprOpW, fig8SharpOpWCap, sharpPureOpWCap, pureOpWTight]; omega
-
-private theorem exprVarCount_lctEqBody {Γ : List (Ty (atomicSig ℓ Pt))}
-    (c1 c2 : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ ReductionDsl.lctT) :
-    exprVarCount (lctEqBody ℓ Pt C Dh encPt encT lam c1 c2) =
-      4 * exprVarCount c1 + 4 * exprVarCount c2 := by
-  dsimp only [lctEqBody, opPure, exprVarCount]; omega
-
 private theorem macroExprLen_unitsPowExpr :
     ∀ (k : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))},
-      macroExprLen (fig8SharpOpMacroLDyn (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (lam := lam))
+      macroExprLen (fig8SharpOpMacroLDyn (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
         (unitsPowExpr ℓ Pt C Dh encPt encT lam (Γ := Γ) k) = 79 * k + 67
   | 0, _ => rfl
-  | k + 1, _ => by
-      dsimp only [unitsPowExpr, macroExprLen]
-      rw [macroExprLen_unitsPowExpr k]; omega
-
-private theorem exprOpW_unitsPowExpr :
-    ∀ (k : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))},
-      exprOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (lam := lam))
-        (unitsPowExpr ℓ Pt C Dh encPt encT lam (Γ := Γ) k) = 0
-  | 0, _ => rfl
-  | k + 1, _ => by dsimp only [unitsPowExpr, exprOpW]; rw [exprOpW_unitsPowExpr k]
+  | k + 1, _ => by dsimp only [unitsPowExpr, macroExprLen]; rw [macroExprLen_unitsPowExpr k]; omega
 
 private theorem exprOpW_sharp_unitsPowExpr :
     ∀ (k : ℕ) {Γ : List (Ty (atomicSig ℓ Pt))},
-      exprOpW (fig8SharpOpWCap (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (lam := lam))
+      exprOpW (fig8SharpOpWCap (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
         (unitsPowExpr ℓ Pt C Dh encPt encT lam (Γ := Γ) k) = 0
   | 0, _ => rfl
   | k + 1, _ => by dsimp only [unitsPowExpr, exprOpW]; rw [exprOpW_sharp_unitsPowExpr k]
@@ -925,147 +643,46 @@ private theorem exprVarCount_unitsPowExpr :
   | 0, _ => rfl
   | k + 1, _ => by dsimp only [unitsPowExpr, exprVarCount]; rw [exprVarCount_unitsPowExpr k]; omega
 
-private theorem macroExprLen_lPubOfExpr {Γ : List (Ty (atomicSig ℓ Pt))}
-    (cV : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ ReductionDsl.wireSaltCtT) :
-    macroExprLen fig8SharpOpMacroLDyn (lPubOfExpr ℓ Pt C Dh encPt encT lam cV) ≤
-      macroExprLen fig8SharpOpMacroLDyn cV + 1800 := by
-  dsimp only [lPubOfExpr, opPure, macroExprLen, fig8SharpOpMacroLDyn, sharpPureOpMacroLDyn,
-    pureOpLenTight, isCompMFTbl0Op]
-  simp only [Bool.false_eq_true, ↓reduceIte]; omega
-
-private theorem exprOpW_lPubOfExpr {Γ : List (Ty (atomicSig ℓ Pt))}
-    (cV : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ ReductionDsl.wireSaltCtT) :
-    exprOpW f8OpW (lPubOfExpr ℓ Pt C Dh encPt encT lam cV) =
-      exprOpW f8OpW cV + 7098 := by
-  dsimp only [lPubOfExpr, opPure, exprOpW, f8OpW, pureOpWTight]
-
-private theorem exprOpW_sharp_lPubOfExpr {Γ : List (Ty (atomicSig ℓ Pt))}
-    (cV : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ ReductionDsl.wireSaltCtT) :
-    exprOpW fig8SharpOpWCap (lPubOfExpr ℓ Pt C Dh encPt encT lam cV) =
-      exprOpW fig8SharpOpWCap cV + 7098 := by
-  have hb8 : sharpPureOpWCap (.bytesLit 8 (List.replicate 8 0#8)) = 6922 := rfl
-  dsimp only [lPubOfExpr, opPure, exprOpW, fig8SharpOpWCap]; rw [hb8]
-  dsimp only [sharpPureOpWCap, pureOpWTight]
-
-private theorem exprVarCount_lPubOfExpr {Γ : List (Ty (atomicSig ℓ Pt))}
-    (cV : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ ReductionDsl.wireSaltCtT) :
-    exprVarCount (lPubOfExpr ℓ Pt C Dh encPt encT lam cV) = exprVarCount cV + 5 := by
-  dsimp only [lPubOfExpr, opPure, exprVarCount]
-
-private theorem macroExprLen_chainGenExpr {Γ : List (Ty (atomicSig ℓ Pt))}
-    (ck : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ ReductionDsl.BV256) :
-    macroExprLen fig8SharpOpMacroLDyn (chainGenExpr ℓ Pt C Dh encPt encT lam ck) ≤
-      macroExprLen fig8SharpOpMacroLDyn ck + 1500 := by
-  have h1 : sessSymTagLenSharp (.hmacSha256Op 1) = 500 := rfl
-  dsimp only [chainGenExpr, opSym, opPure, macroExprLen, fig8SharpOpMacroLDyn, sharpPureOpMacroLDyn,
-    pureOpLenTight, isCompMFTbl0Op]
-  rw [h1]; simp only [Bool.false_eq_true, ↓reduceIte]; omega
-
-private theorem exprOpW_chainGenExpr {Γ : List (Ty (atomicSig ℓ Pt))}
-    (ck : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ ReductionDsl.BV256) :
-    exprOpW f8OpW (chainGenExpr ℓ Pt C Dh encPt encT lam ck) =
-      exprOpW f8OpW ck + 13844 := by
-  dsimp only [chainGenExpr, opSym, opPure, exprOpW, f8OpW, pureOpWTight]
-
-private theorem exprOpW_sharp_chainGenExpr {Γ : List (Ty (atomicSig ℓ Pt))}
-    (ck : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ ReductionDsl.BV256) :
-    exprOpW fig8SharpOpWCap (chainGenExpr ℓ Pt C Dh encPt encT lam ck) =
-      exprOpW fig8SharpOpWCap ck + 13844 := by
-  have hb1 : sharpPureOpWCap (.bytesLit 1 [CryptoGames.Ratchet.chainKeySeed]) = 6922 := rfl
-  have hb2 : sharpPureOpWCap (.bytesLit 1 [CryptoGames.Ratchet.messageKeySeed]) = 6922 := rfl
-  dsimp only [chainGenExpr, opSym, opPure, exprOpW, fig8SharpOpWCap]; rw [hb1, hb2]
-
-private theorem exprVarCount_chainGenExpr {Γ : List (Ty (atomicSig ℓ Pt))}
-    (ck : Expr (atomicFig8Ops ℓ Pt C Dh encPt encT lam) Γ ReductionDsl.BV256) :
-    exprVarCount (chainGenExpr ℓ Pt C Dh encPt encT lam ck) = exprVarCount ck + 2 := by
-  dsimp only [chainGenExpr, opSym, opPure, exprVarCount]
-
 private theorem macroExprLen_aeadEncExpr :
-    macroExprLen (fig8SharpOpMacroLDyn (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam))
+    macroExprLen (fig8SharpOpMacroLDyn (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
       (aeadEncExpr ℓ Pt C Dh encPt encT lam) ≤ 6500 := by
-  have hpk := macroExprLen_pkLitExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (lam := lam) (Γ := [.prod ReductionDsl.BV256 (.prod ReductionDsl.BV256
-      (.prod ReductionDsl.BV128 ReductionDsl.U32)),
-      .prod ReductionDsl.BV256 (.prod (.prod (.prod .nat ReductionDsl.fig8HdrT) ReductionDsl.lpubT)
-        ReductionDsl.PlainT), .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-    CryptoGames.Ratchet.LibsignalInst.dummyKey
-  dsimp only [aeadEncExpr, opSym, opPure, opPtEncPk, macroExprLen, fig8SharpOpMacroLDyn,
-    sharpPureOpMacroLDyn, pureOpLenTight, isCompMFTbl0Op, sessSymTagLenSharp, PNat.val_ofNat] at hpk ⊢
+  dsimp only [aeadEncExpr, opSym, opPure, opPtEncPk, macroExprLen]
+  rw [macroExprLen_pkLitExpr]
+  dsimp only [fig8SharpOpMacroLDyn, sharpPureOpMacroLDyn, pureOpLenTight, isCompMFTbl0Op, sessSymTagLenSharp, PNat.val_ofNat]
   simp only [Bool.false_eq_true, ↓reduceIte]; omega
 
 private theorem exprOpW_sharp_aeadEncExpr :
-    exprOpW (fig8SharpOpWCap (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam))
+    exprOpW (fig8SharpOpWCap (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
       (aeadEncExpr ℓ Pt C Dh encPt encT lam) ≤ 14000 := by
-  have hpk := exprOpW_sharp_pkLitExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (lam := lam) (Γ := [.prod ReductionDsl.BV256 (.prod ReductionDsl.BV256
-      (.prod ReductionDsl.BV128 ReductionDsl.U32)),
-      .prod ReductionDsl.BV256 (.prod (.prod (.prod .nat ReductionDsl.fig8HdrT) ReductionDsl.lpubT)
-        ReductionDsl.PlainT), .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-    CryptoGames.Ratchet.LibsignalInst.dummyKey
-  dsimp only [aeadEncExpr, opSym, opPure, opPtEncPk, exprOpW, fig8SharpOpWCap, sharpPureOpWCap,
-    pureOpWTight, AtomicPureOp.cost, PNat.val_ofNat] at hpk ⊢
-  omega
+  dsimp only [aeadEncExpr, opSym, opPure, opPtEncPk, exprOpW]
+  rw [exprOpW_sharp_pkLitExpr]
+  dsimp only [fig8SharpOpWCap, sharpPureOpWCap, pureOpWTight, AtomicPureOp.cost, PNat.val_ofNat]; omega
 
 private theorem exprVarCount_aeadEncExpr :
     exprVarCount (aeadEncExpr ℓ Pt C Dh encPt encT lam) ≤ 30 := by
   dsimp only [aeadEncExpr, opSym, opPure, opPtEncPk, exprVarCount, pkLitExpr]; omega
 
 private theorem macroExprLen_aeadDecExpr :
-    macroExprLen (fig8SharpOpMacroLDyn (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam))
+    macroExprLen (fig8SharpOpMacroLDyn (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
       (aeadDecExpr ℓ Pt C Dh encPt encT lam) ≤ 10500 := by
-  have hpk := macroExprLen_pkLitExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (lam := lam) (Γ := [.prod ReductionDsl.BV256 (.prod ReductionDsl.BV256
-      (.prod ReductionDsl.BV128 ReductionDsl.U32)), ReductionDsl.signalParsedT,
-      .prod ReductionDsl.BV256 (.prod (.prod (.prod .nat ReductionDsl.fig8HdrT) ReductionDsl.lpubT)
-        ReductionDsl.wireSaltCtT), .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-    CryptoGames.Ratchet.LibsignalInst.dummyKey
-  have hob := macroExprLen_optBytesEqExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (lam := lam) (Γ := [.prod ReductionDsl.BV256 (.prod ReductionDsl.BV256
-      (.prod ReductionDsl.BV128 ReductionDsl.U32)), ReductionDsl.signalParsedT,
-      .prod ReductionDsl.BV256 (.prod (.prod (.prod .nat ReductionDsl.fig8HdrT) ReductionDsl.lpubT)
-        ReductionDsl.wireSaltCtT), .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-    (.snd (.snd (.snd (.var (.succ .zero)))))
-    (.snd (.snd (.snd (.snd (.fst (.snd (.var (.succ (.succ .zero)))))))))
-  dsimp only [aeadDecExpr, opSym, opPure, opPtEncPk, macroExprLen, fig8SharpOpMacroLDyn,
-    sharpPureOpMacroLDyn, pureOpLenTight, isCompMFTbl0Op, sessSymTagLenSharp, PNat.val_ofNat] at hpk hob ⊢
+  dsimp only [aeadDecExpr, optBytesEqExpr, opSym, opPure, opPtEncPk, macroExprLen]
+  rw [macroExprLen_pkLitExpr, macroExprLen_renameM]
+  dsimp only [macroExprLen, fig8SharpOpMacroLDyn, sharpPureOpMacroLDyn, pureOpLenTight, isCompMFTbl0Op, sessSymTagLenSharp, PNat.val_ofNat]
   simp only [Bool.false_eq_true, ↓reduceIte]; omega
 
 private theorem exprOpW_sharp_aeadDecExpr :
-    exprOpW (fig8SharpOpWCap (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam))
+    exprOpW (fig8SharpOpWCap (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
       (aeadDecExpr ℓ Pt C Dh encPt encT lam) ≤ 22000 := by
   have hb8 : sharpPureOpWCap (.bytesLit 8 (List.replicate 8 0#8)) = 6922 := rfl
-  have hpk := exprOpW_sharp_pkLitExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (lam := lam) (Γ := [.prod ReductionDsl.BV256 (.prod ReductionDsl.BV256
-      (.prod ReductionDsl.BV128 ReductionDsl.U32)), ReductionDsl.signalParsedT,
-      .prod ReductionDsl.BV256 (.prod (.prod (.prod .nat ReductionDsl.fig8HdrT) ReductionDsl.lpubT)
-        ReductionDsl.wireSaltCtT), .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-    CryptoGames.Ratchet.LibsignalInst.dummyKey
-  have hob := exprOpW_sharp_optBytesEqExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (lam := lam) (Γ := [.prod ReductionDsl.BV256 (.prod ReductionDsl.BV256
-      (.prod ReductionDsl.BV128 ReductionDsl.U32)), ReductionDsl.signalParsedT,
-      .prod ReductionDsl.BV256 (.prod (.prod (.prod .nat ReductionDsl.fig8HdrT) ReductionDsl.lpubT)
-        ReductionDsl.wireSaltCtT), .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-    (.snd (.snd (.snd (.var (.succ .zero)))))
-    (.snd (.snd (.snd (.snd (.fst (.snd (.var (.succ (.succ .zero)))))))))
-  dsimp only [aeadDecExpr, opSym, opPure, opPtEncPk, exprOpW, fig8SharpOpWCap] at hpk hob ⊢
-  rw [hb8]
-  dsimp only [sharpPureOpWCap, pureOpWTight, AtomicPureOp.cost, PNat.val_ofNat] at hpk hob ⊢
-  omega
+  dsimp only [aeadDecExpr, optBytesEqExpr, opSym, opPure, opPtEncPk, exprOpW]
+  rw [exprOpW_sharp_pkLitExpr, exprOpW_renameM]
+  dsimp only [exprOpW, fig8SharpOpWCap]; rw [hb8]
+  dsimp only [sharpPureOpWCap, pureOpWTight, AtomicPureOp.cost, PNat.val_ofNat]; omega
 
 private theorem exprVarCount_aeadDecExpr :
     exprVarCount (aeadDecExpr ℓ Pt C Dh encPt encT lam) ≤ 40 := by
-  have hob := exprVarCount_optBytesEqExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-    (encT := encT) (lam := lam) (Γ := [.prod ReductionDsl.BV256 (.prod ReductionDsl.BV256
-      (.prod ReductionDsl.BV128 ReductionDsl.U32)), ReductionDsl.signalParsedT,
-      .prod ReductionDsl.BV256 (.prod (.prod (.prod .nat ReductionDsl.fig8HdrT) ReductionDsl.lpubT)
-        ReductionDsl.wireSaltCtT), .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-    (.snd (.snd (.snd (.var (.succ .zero)))))
-    (.snd (.snd (.snd (.snd (.fst (.snd (.var (.succ (.succ .zero)))))))))
-  dsimp only [aeadDecExpr, opSym, opPure, opPtEncPk, exprVarCount, pkLitExpr] at hob ⊢; omega
+  dsimp only [aeadDecExpr, optBytesEqExpr, opSym, opPure, opPtEncPk, exprVarCount, pkLitExpr]
+  rw [exprVarCount_renameM]; dsimp only [exprVarCount]; omega
 
 /-- Helper: any `atomicFig8Ops` expression's `liftExprLen` under `f8Tbl` is bounded by
 `macroExprLen fig8SharpOpMacroLDyn`. -/
@@ -1281,86 +898,56 @@ private theorem smOpMacro_qFree {ιW : Type} {W : OracleSpec ιW} (o : SMOp) (hq
       rw [qFree_optBytesEqExpr _ _ rfl rfl]; rfl
 
 private theorem smOpMacro_tightLen (o : SMOp) (hq : smQOp o = true) :
-    tightExprLen (f8OpL (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam))
+    tightExprLen (f8OpL (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
       (smOpMacro ℓ Pt C Dh encPt encT lam o) + 6 ≤ smTOpL o := by
   cases o with
   | eqCt => exact nomatch hq
   | init | send | receive _ | injOK | stOK | relabelSt =>
-      dsimp only [smOpMacro, tightExprLen, smTOpL]; omega
+    dsimp only [smOpMacro, tightExprLen, smTOpL]; omega
   | blank =>
-      dsimp only [smOpMacro, smBlankExpr, opPure, tightExprLen, f8OpL, pureOpLenTight,
-        isCompMFTbl0Op, smTOpL]
-      simp only [Bool.false_eq_true, ↓reduceIte]; omega
+    dsimp only [smOpMacro, smBlankExpr, opPure, tightExprLen, f8OpL, pureOpLenTight, isCompMFTbl0Op, smTOpL]
+    simp only [Bool.false_eq_true, ↓reduceIte]; omega
   | eqMsg =>
-      have hob := tightExprLen_optBytesEqExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [.prod (.prod ReductionDsl.lpubT ReductionDsl.PlainT)
-          (.prod ReductionDsl.lpubT ReductionDsl.PlainT),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.snd (.snd (.snd (.fst (.fst (.var .zero))))))
-        (.snd (.snd (.snd (.fst (.snd (.var .zero))))))
-      dsimp only [smOpMacro, eqMExpr, opPure, tightExprLen, f8OpL, pureOpLenTight,
-        isCompMFTbl0Op, smTOpL] at hob ⊢
-      simp only [↓reduceIte]; omega
+    dsimp only [smOpMacro, eqMExpr, optBytesEqExpr, opPure, tightExprLen]
+    rw [tightExprLen_renameM]
+    dsimp only [tightExprLen, f8OpL, pureOpLenTight, isCompMFTbl0Op, smTOpL]
+    simp only [↓reduceIte]; omega
 
 private theorem smOpMacro_liftLen {ιW : Type} {W : OracleSpec ιW} (o : SMOp) :
     liftExprLen (f8Tbl (W := W)) f8OpL (f8OpQL (W := W))
       (smOpMacro ℓ Pt C Dh encPt encT lam o) ≤ smMOpL o := by
   cases o with
   | init | send | receive _ | injOK | stOK | relabelSt =>
-      rw [liftExprLen_of_qFree _ _ _ _ rfl]
-      dsimp only [smOpMacro, tightExprLen, smMOpL]; omega
+    rw [liftExprLen_of_qFree _ _ _ _ rfl]; dsimp only [smOpMacro, tightExprLen, smMOpL]; omega
   | blank =>
-      rw [liftExprLen_of_qFree _ _ _ _ rfl]
-      have h := smOpMacro_tightLen (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam) .blank rfl
-      dsimp only [smTOpL, smMOpL] at h ⊢; omega
+    rw [liftExprLen_of_qFree _ _ _ _ rfl]
+    have := smOpMacro_tightLen (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) .blank rfl
+    dsimp only [smTOpL, smMOpL] at *; omega
   | eqMsg =>
-      rw [liftExprLen_of_qFree _ _ _ _ (smOpMacro_qFree (W := W) .eqMsg rfl)]
-      have h := smOpMacro_tightLen (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam) .eqMsg rfl
-      dsimp only [smTOpL, smMOpL] at h ⊢; omega
+    rw [liftExprLen_of_qFree _ _ _ _ (smOpMacro_qFree (W := W) .eqMsg rfl)]
+    have := smOpMacro_tightLen (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) .eqMsg rfl
+    dsimp only [smTOpL, smMOpL] at *; omega
   | eqCt =>
-      refine (liftExprLen_fig8_le_macro (W := W) _).trans ?_
-      have hlct := macroExprLen_lctEqBody (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (lam := lam)
-        (Γ := [.prod ReductionDsl.fig8CtT ReductionDsl.fig8CtT,
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.snd (.fst (.var .zero))) (.snd (.snd (.var .zero)))
-      dsimp only [smOpMacro, smEqCtExpr, optPtEqExpr, opGrp, macroExprLen, fig8SharpOpMacroLDyn,
-        sessGrpTagLenSharp, smMOpL] at hlct ⊢
-      rw [macroExprLen_renameM]
-      dsimp only [macroExprLen]; omega
+    refine (liftExprLen_fig8_le_macro (W := W) _).trans ?_
+    dsimp only [smOpMacro, smEqCtExpr, optPtEqExpr, lctEqBody, opGrp, opPure, macroExprLen]
+    rw [macroExprLen_renameM]
+    dsimp only [macroExprLen, fig8SharpOpMacroLDyn, sharpPureOpMacroLDyn, pureOpLenTight, isCompMFTbl0Op,
+      sessGrpTagLenSharp, smMOpL]
+    simp only [↓reduceIte]; omega
 
 private theorem smOpMacro_opW (hℓ : ℓ < 10 ^ 6) (o : SMOp) :
-    exprOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam))
+    exprOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam))
       (smOpMacro ℓ Pt C Dh encPt encT lam o) ≤ smOpW o := by
   cases o with
   | init | send | receive _ | injOK | stOK | relabelSt => exact le_rfl
   | blank =>
-      dsimp only [smOpMacro, smBlankExpr, opPure, exprOpW, f8OpW, pureOpWTight,
-        AtomicPureOp.cost, smOpW]; omega
+    dsimp only [smOpMacro, smBlankExpr, opPure, exprOpW, f8OpW, pureOpWTight, AtomicPureOp.cost, smOpW]; omega
   | eqMsg =>
-      have hob := exprOpW_optBytesEqExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [.prod (.prod ReductionDsl.lpubT ReductionDsl.PlainT)
-          (.prod ReductionDsl.lpubT ReductionDsl.PlainT),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.snd (.snd (.snd (.fst (.fst (.var .zero))))))
-        (.snd (.snd (.snd (.fst (.snd (.var .zero))))))
-      dsimp only [smOpMacro, eqMExpr, opPure, exprOpW, f8OpW, pureOpWTight, smOpW] at hob ⊢
-      omega
+    dsimp only [smOpMacro, eqMExpr, optBytesEqExpr, opPure, exprOpW]
+    rw [exprOpW_renameM]; dsimp only [exprOpW, f8OpW, pureOpWTight, smOpW]; omega
   | eqCt =>
-      have hlct := exprOpW_lctEqBody (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [.prod ReductionDsl.fig8CtT ReductionDsl.fig8CtT,
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.snd (.fst (.var .zero))) (.snd (.snd (.var .zero)))
-      dsimp only [smOpMacro, smEqCtExpr, optPtEqExpr, opGrp, exprOpW, f8OpW, smOpW] at hlct ⊢
-      rw [exprOpW_renameM]
-      dsimp only [exprOpW]; omega
+    dsimp only [smOpMacro, smEqCtExpr, optPtEqExpr, lctEqBody, opGrp, opPure, exprOpW]
+    rw [exprOpW_renameM]; dsimp only [exprOpW, f8OpW, pureOpWTight, smOpW]; omega
 
 private theorem smOpMacro_litW (o : SMOp) :
     exprLitW (smOpMacro ℓ Pt C Dh encPt encT lam o) = 0 := by
@@ -1451,6 +1038,106 @@ theorem liftCompLen_fig8ToSessOps [SampleableType Pt] {ιW : Type} {W : OracleSp
     funext o; rcases o with (p | (_ | _)) | _ <;> rfl
   rw [h1, h2, hOp]
 
+private theorem dynFig8SingleRed_compileSmCore_tight [SampleableType Pt]
+    {ιW κ : Type} {W : OracleSpec ιW} {G : OracleSpec κ}
+    {I₁ : Iface _ (unifSpec + W)} {I₂ : Iface (atomicSig ℓ Pt) (unifSpec + W)}
+    {C₁ : GameCodec _ G} {C₂ : GameCodec (atomicSig ℓ Pt) G}
+    (R₀ : CostedReduction (fig8SmOpsShallow ℓ Pt) I₁ G C₁ .unit .unit .bool .bool)
+    (R_stat : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I₂) G C₂ .unit .unit .bool .bool)
+    (M : PureAuxBundle _ (atomicSig ℓ Pt) (fig8SmOpsShallow ℓ Pt)
+      (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ (withAtomicSmp I₂)
+      (.prod ReductionDsl.IdKey ReductionDsl.IdKey))
+    (A : PureAuxAdapters M.fSort (atomicFig8Ops ℓ Pt C Dh encPt encT lam) C₁ C₂
+      (.prod ReductionDsl.IdKey ReductionDsl.IdKey) .unit .unit .bool .bool .unit .unit .bool .bool)
+    (hRstat : R_stat = compilePureAuxRed M A R₀)
+    (chalLen : I₂.Tag → ℕ) (sL₁ : I₁.smp.Samp → ℕ) (qL : I₁.Tag → ℕ) (cAdd : ℕ)
+    (hOpQ : ∀ o, smQOp o = true → qFree (f8Tbl (W := W)) (M.opMacro o) = true)
+    (hOpT : ∀ o, smQOp o = true → tightExprLen f8OpL (M.opMacro o) + 6 ≤ smTOpL o)
+    (hOpL : ∀ o, liftExprLen (f8Tbl (W := W)) f8OpL (f8OpQL (W := W)) (M.opMacro o) ≤ smMOpL o)
+    (hOpW : ∀ o, exprOpW f8OpW (M.opMacro o) ≤ smOpW o)
+    (hOpLit : ∀ o, exprLitW (M.opMacro o) = 0)
+    (hSL : ∀ s, liftCompLen (withAtomicSmp I₂) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
+      (f8Tbl (W := W)) (ptStbl ℓ Pt W I₂) f8OpL 75 (f8WithChalLen (W := W) I₂ chalLen) (M.sampMacro s) ≤ sL₁ s)
+    (hSW : ∀ s, compOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)) (M.sampMacro s) = 0)
+    (hSLit : ∀ s, compLitW (M.sampMacro s) = 0)
+    (hQL : ∀ g, liftCompLen (withAtomicSmp I₂) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
+      (f8Tbl (W := W)) (ptStbl ℓ Pt W I₂) f8OpL 75 (f8WithChalLen (W := W) I₂ chalLen) (M.queryMacro g) ≤ qL g)
+    (hQW : ∀ g, compOpW (f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)) (M.queryMacro g) = 0)
+    (hQLit : ∀ g, compLitW (M.queryMacro g) = 0)
+    (hQFSp : qFree (f8Tbl (W := W)) A.splitIn = true) (hQFAIn : qFree (f8Tbl (W := W)) A.adaptAIn = true)
+    (hQFAQ : qFree (f8Tbl (W := W)) A.adaptQ = true) (hQFAR : qFree (f8Tbl (W := W)) A.adaptR = true)
+    (hQFAO : qFree (f8Tbl (W := W)) A.adaptAOut = true) (hQFO : qFree (f8Tbl (W := W)) A.adaptOut = true)
+    (hAdapL : tightExprLen f8OpL A.splitIn + tightExprLen f8OpL A.adaptAIn + tightExprLen f8OpL A.adaptQ +
+      tightExprLen f8OpL A.adaptR + tightExprLen f8OpL A.adaptAOut + tightExprLen f8OpL A.adaptOut + 460 ≤ cAdd)
+    (hAdapW : exprOpW f8OpW A.splitIn + exprOpW f8OpW A.adaptAIn + exprOpW f8OpW A.adaptQ +
+      exprOpW f8OpW A.adaptR + exprOpW f8OpW A.adaptAOut + exprOpW f8OpW A.adaptOut ≤ 15000)
+    (hAdapLit : exprLitW A.splitIn = 0 ∧ exprLitW A.adaptAIn = 0 ∧ exprLitW A.adaptQ = 0 ∧
+      exprLitW A.adaptR = 0 ∧ exprLitW A.adaptAOut = 0 ∧ exprLitW A.adaptOut = 0) :
+    let RS := fig8ToSessOps K decT (dynFig8SingleRed R_stat)
+    let RL := Computational.Proofs.WordRAM.Session.Fig8Compile.liftSessBaseRed
+      ℓ Pt W C K Dh encPt encT decT lam I₂ RS
+    (liftCompLen (withAtomicSmp I₂) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
+        (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (ptStbl ℓ Pt W I₂)
+        sessOpLenTight 75 (sessBaseTagLenSharp chalLen) RS.init +
+      liftCompLen (withAtomicSmp I₂) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
+        (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (ptStbl ℓ Pt W I₂)
+        sessOpLenTight 75 (sessBaseTagLenSharp chalLen) RS.handle +
+      liftCompLen (withAtomicSmp I₂) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
+        (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (ptStbl ℓ Pt W I₂)
+        sessOpLenTight 75 (sessBaseTagLenSharp chalLen) RS.finish ≤
+      qfCompLen smQOp smTOpL smMOpL sL₁ qL R₀.init +
+        qfCompLen smQOp smTOpL smMOpL sL₁ qL R₀.handle +
+        qfCompLen smQOp smTOpL smMOpL sL₁ qL R₀.finish + cAdd) ∧
+    (compOpW (sessOpWTight ℓ) RS.init + compOpW (sessOpWTight ℓ) RS.handle +
+      compOpW (sessOpWTight ℓ) RS.finish ≤
+      compOpW smOpW R₀.init + compOpW smOpW R₀.handle + compOpW smOpW R₀.finish + 15000) ∧
+    (compLitW RL.init + compLitW RL.handle + compLitW RL.finish ≤
+      3 * (compLitW R₀.init + compLitW R₀.handle + compLitW R₀.finish)) := by
+  intro RS RL
+  have hQFL : ∀ {Γ t} (c : Comp (fig8SmOpsShallow ℓ Pt) I₁ Γ t),
+      liftCompLen (withAtomicSmp I₂) (TEmbed.mid (sessPrimSpec ℓ Pt) W) (f8Tbl (W := W)) (ptStbl ℓ Pt W I₂)
+        f8OpL 75 (f8WithChalLen (W := W) I₂ chalLen) (compilePureAuxComp M c) ≤
+      qfCompLen smQOp smTOpL smMOpL sL₁ qL c :=
+    liftCompLen_compilePureAuxComp_le_qf M _ _ _ _ _ _ smQOp smTOpL smMOpL sL₁ qL hOpQ hOpT hOpL hSL hQL
+  have hQFW : ∀ {Γ t} (c : Comp (fig8SmOpsShallow ℓ Pt) I₁ Γ t),
+      compOpW f8OpW (compilePureAuxComp M c) ≤ compOpW smOpW c :=
+    compOpW_compilePureAuxComp_le M f8OpW smOpW hOpW hSW hQW
+  have hQFLit : ∀ {Γ t} (c : Comp (fig8SmOpsShallow ℓ Pt) I₁ Γ t),
+      compLitW (compilePureAuxComp M c) = compLitW c :=
+    compLitW_compilePureAuxComp_eq M hOpLit hSLit hQLit
+  have := hQFL R₀.init; have := hQFL R₀.handle; have := hQFL R₀.finish
+  have := hQFW R₀.init; have := hQFW R₀.handle; have := hQFW R₀.finish
+  have := hQFLit R₀.init; have := hQFLit R₀.handle; have := hQFLit R₀.finish
+  refine ⟨?_, ?_, ?_⟩
+  · dsimp only [RS, fig8ToSessOps, dynFig8SingleRed, mkInitOnlyDynRed,
+      Computational.Proofs.WordRAM.Session.Fig8Compile.inlOpsRed]
+    rw [liftCompLen_fig8ToSessOps (W := W) (K := K) (decT := decT) I₂ chalLen,
+      liftCompLen_fig8ToSessOps (W := W) (K := K) (decT := decT) I₂ chalLen,
+      liftCompLen_fig8ToSessOps (W := W) (K := K) (decT := decT) I₂ chalLen]
+    have hD := liftCompLen_dynPureAuxInit_le (withAtomicSmp I₂) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
+      (f8Tbl (W := W)) (ptStbl ℓ Pt W I₂) f8OpL 75 (f8WithChalLen (W := W) I₂ chalLen) R_stat.init
+    rw [hRstat] at hD ⊢
+    dsimp only [compilePureAuxRed, Comp.wkTop2, Comp.wkTop3, Expr.wkTop1, callAdaptR, liftCompLen] at hD ⊢
+    rw [liftCompLen_renameM] at hD; rw [liftCompLen_renameM, liftCompLen_renameM]
+    rw [liftExprLen_of_qFree _ _ _ A.splitIn hQFSp] at hD
+    simp only [liftExprLen, qFree, qFree_renameM, hQFAIn, hQFAQ, hQFAR, hQFAO, hQFO,
+      Bool.and_self, tightExprLen, ↓reduceIte, tightExprLen_renameM] at hD ⊢; omega
+  · dsimp only [RS, fig8ToSessOps, dynFig8SingleRed, mkInitOnlyDynRed,
+      Computational.Proofs.WordRAM.Session.Fig8Compile.inlOpsRed]
+    simp only [compOpW_inlOpsC]
+    have hopW : (fun o => sessOpWTight (K := K) (decT := decT) ℓ (.inl (.inl o))) =
+        f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) := by
+      funext o; rcases o with (p | (_ | _)) | _ <;> rfl
+    rw [hopW]
+    have hD := compOpW_dynPureAuxInit_le' f8OpW R_stat.init
+    rw [hRstat] at hD ⊢
+    dsimp only [compilePureAuxRed, Comp.wkTop2, Comp.wkTop3, Expr.wkTop1, callAdaptR, compOpW, exprOpW] at hD ⊢
+    simp only [compOpW_renameM, exprOpW_renameM] at hD ⊢; omega
+  · refine (dynFig8SingleRed_litW_le (K := K) (decT := decT) (W := W) (I := I₂) R_stat).trans ?_
+    rw [hRstat]
+    dsimp only [compilePureAuxRed, Comp.wkTop2, Comp.wkTop3, Expr.wkTop1, callAdaptR, compLitW, exprLitW]
+    simp only [compLitW_renameM', exprLitW_renameM]; omega
+
 /-- **Sharp `XS` transfer for `dynFig8SingleRed (compileSmAtomic ... R₀)`** (`challSim`, `privRedB`).
 Outputs exact `(liftCompLen, compOpW, compLitW)` bounds directly from shallow `R₀`. -/
 theorem dynFig8SingleRed_compileSmAtomic_tight [SampleableType Pt] (hℓ : ℓ < 10 ^ 6)
@@ -1485,106 +1172,26 @@ theorem dynFig8SingleRed_compileSmAtomic_tight [SampleableType Pt] (hℓ : ℓ <
     (compLitW RL.init + compLitW RL.handle + compLitW RL.finish ≤
       3 * (compLitW R₀.init + compLitW R₀.handle + compLitW R₀.finish)) := by
   intro R_stat RS RL
-  have hQFL : ∀ {Γ t} (c : Comp (fig8SmOpsShallow ℓ Pt) _ Γ t),
-      liftCompLen (withAtomicSmp (fig8SmIface ℓ Pt)) (TEmbed.mid (sessPrimSpec ℓ Pt) (Fig8G Pt ℓ))
-        (f8Tbl (W := Fig8G Pt ℓ))
-        (ptStbl ℓ Pt (Fig8G Pt ℓ) (fig8SmIface ℓ Pt))
-        f8OpL 75
-        (f8WithChalLen (W := Fig8G Pt ℓ) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) (fig8SmIface ℓ Pt) f8ChalTagLen)
-        (compilePureAuxComp (smPureAuxBundle ℓ Pt C Dh encPt encT lam) c) ≤
-      qfCompLen smQOp smTOpL smMOpL smSampL smQueryL c := by
-    intro Γ t c
-    exact liftCompLen_compilePureAuxComp_le_qf (smPureAuxBundle ℓ Pt C Dh encPt encT lam)
-      _ _ _ _ _ _ smQOp smTOpL smMOpL smSampL smQueryL
-      (fun o hq => smOpMacro_qFree (W := Fig8G Pt ℓ) o hq)
-      (fun o hq => smOpMacro_tightLen o hq)
-      (fun o => smOpMacro_liftLen (W := Fig8G Pt ℓ) o)
-      (fun s => by
-        cases s with
-        | bit =>
-            dsimp only [smPureAuxBundle, smSampMacro, liftCompLen, liftExprLen, ptStbl, Option.isSome, qFree,
-              tightExprLen, smSampL]
-            simp only [Bool.false_eq_true, ↓reduceDIte, ↓reduceIte]; omega
-        | key | coins | rcoins =>
-            dsimp only [smPureAuxBundle, smSampMacro, liftCompLen, liftExprLen, qFree,
-              tightExprLen, smSampL]
-            simp only [↓reduceIte]; omega)
-      (fun g => by
-        cases g <;>
-          (dsimp only [smPureAuxBundle, liftCompLen, liftExprLen, qFree, tightExprLen,
-            f8WithChalLen, f8ChalTagLen, smQueryL]
-           simp only [↓reduceIte]; omega))
-      c
-  have hQFW : ∀ {Γ t} (c : Comp (fig8SmOpsShallow ℓ Pt) _ Γ t),
-      compOpW f8OpW (compilePureAuxComp (smPureAuxBundle ℓ Pt C Dh encPt encT lam) c) ≤
-      compOpW smOpW c :=
-    compOpW_compilePureAuxComp_le (smPureAuxBundle ℓ Pt C Dh encPt encT lam) f8OpW smOpW
-      (smOpMacro_opW hℓ)
-      (fun s => by cases s <;> rfl) (fun g => by cases g <;> rfl)
-  have hQFLit : ∀ {Γ t} (c : Comp (fig8SmOpsShallow ℓ Pt) _ Γ t),
-      compLitW (compilePureAuxComp (smPureAuxBundle ℓ Pt C Dh encPt encT lam) c) = compLitW c :=
-    compLitW_compilePureAuxComp_eq (smPureAuxBundle ℓ Pt C Dh encPt encT lam) smOpMacro_litW
-      (fun s => by cases s <;> rfl) (fun g => by cases g <;> rfl)
-  obtain ⟨hTSp, hTAQ, hTAR, _, _⟩ := fig8Adapters_tight_bounds (ℓ := ℓ) (Pt := Pt) (C := C)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
-  obtain ⟨hWSp, _, hWAQ, hWAR, _, _, hLitSp, hLitAQ, hLitAR, _, _⟩ :=
-    fig8Adapters_opW_litW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam) idOf
-  have hRstat : R_stat = compilePureAuxRed (smPureAuxBundle ℓ Pt C Dh encPt encT lam)
-      (smToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R₀ := by
-    dsimp only [R_stat, compileSmAtomic, guardRed]; simp only [hℓ, ↓reduceIte]
-  have hQFI := hQFL R₀.init
-  have hQFH := hQFL R₀.handle
-  have hQFF := hQFL R₀.finish
-  have hWI := hQFW R₀.init
-  have hWH := hQFW R₀.handle
-  have hWF := hQFW R₀.finish
-  have hLitI := hQFLit R₀.init
-  have hLitH := hQFLit R₀.handle
-  have hLitF := hQFLit R₀.finish
-  refine ⟨?_, ?_, ?_⟩
-  · dsimp only [RS, fig8ToSessOps, dynFig8SingleRed, mkInitOnlyDynRed,
-      Computational.Proofs.WordRAM.Session.Fig8Compile.inlOpsRed]
-    rw [liftCompLen_fig8ToSessOps (W := Fig8G Pt ℓ) (K := K) (decT := decT) (fig8SmIface ℓ Pt) f8ChalTagLen,
-      liftCompLen_fig8ToSessOps (W := Fig8G Pt ℓ) (K := K) (decT := decT) (fig8SmIface ℓ Pt) f8ChalTagLen,
-      liftCompLen_fig8ToSessOps (W := Fig8G Pt ℓ) (K := K) (decT := decT) (fig8SmIface ℓ Pt) f8ChalTagLen]
-    have hD := liftCompLen_dynPureAuxInit_le (withAtomicSmp (fig8SmIface ℓ Pt))
-      (TEmbed.mid (sessPrimSpec ℓ Pt) (Fig8G Pt ℓ))
-      (f8Tbl (W := Fig8G Pt ℓ))
-      (ptStbl ℓ Pt (Fig8G Pt ℓ) (fig8SmIface ℓ Pt))
-      f8OpL 75
-      (f8WithChalLen (W := Fig8G Pt ℓ) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) (fig8SmIface ℓ Pt) f8ChalTagLen)
-      R_stat.init
-    rw [hRstat] at hD ⊢
-    dsimp only [compilePureAuxRed, smToFig8Adapters, Comp.wkTop2, Comp.wkTop3, Expr.wkTop1,
-      callAdaptR, liftCompLen] at hD ⊢
-    rw [liftCompLen_renameM] at hD
-    rw [liftCompLen_renameM, liftCompLen_renameM]
-    rw [liftExprLen_of_qFree _ _ _ _ (qFree_fig8SplitIn (W := Fig8G Pt ℓ) idOf)] at hD
-    simp only [liftExprLen, qFree, qFree_renameM, qFree_fig8AdaptQ, qFree_fig8AdaptR,
-      Bool.and_self, tightExprLen, ↓reduceIte, tightExprLen_renameM] at hD ⊢
-    omega
-  · dsimp only [RS, fig8ToSessOps, dynFig8SingleRed, mkInitOnlyDynRed,
-      Computational.Proofs.WordRAM.Session.Fig8Compile.inlOpsRed]
-    rw [compOpW_inlOpsC, compOpW_inlOpsC, compOpW_inlOpsC, compOpW_inlOpsC,
-      compOpW_inlOpsC, compOpW_inlOpsC]
-    have hopW : (fun o => sessOpWTight (K := K) (decT := decT) ℓ (.inl (.inl o))) =
-        f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) := by
-      funext o; rcases o with (p | (_ | _)) | _ <;> rfl
-    rw [hopW]
-    have hD := compOpW_dynPureAuxInit_le' f8OpW R_stat.init
-    rw [hRstat] at hD ⊢
-    dsimp only [compilePureAuxRed, smToFig8Adapters, Comp.wkTop2, Comp.wkTop3, Expr.wkTop1,
-      callAdaptR, compOpW, exprOpW] at hD ⊢
-    simp only [compOpW_renameM, exprOpW_renameM, exprOpW] at hD ⊢
-    omega
-  · refine (dynFig8SingleRed_litW_le (K := K) (decT := decT) (W := Fig8G Pt ℓ)
-      (I := fig8SmIface ℓ Pt) R_stat).trans ?_
-    rw [hRstat]
-    dsimp only [compilePureAuxRed, smToFig8Adapters, Comp.wkTop2, Comp.wkTop3, Expr.wkTop1,
-      callAdaptR, compLitW, exprLitW]
-    simp only [compLitW_renameM', exprLitW_renameM, exprLitW]
-    omega
+  obtain ⟨hTSp, hTAQ, hTAR, _, _⟩ := fig8Adapters_tight_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
+  obtain ⟨hWSp, _, hWAQ, hWAR, _, _, hLitSp, hLitAQ, hLitAR, _, _⟩ := fig8Adapters_opW_litW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
+  exact dynFig8SingleRed_compileSmCore_tight (W := Fig8G Pt ℓ) (I₂ := fig8SmIface ℓ Pt)
+    (K := K) (decT := decT) R₀ R_stat
+    (smPureAuxBundle ℓ Pt C Dh encPt encT lam) (smToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
+    (by dsimp only [R_stat, compileSmAtomic, guardRed]; simp only [hℓ, ↓reduceIte])
+    f8ChalTagLen smSampL smQueryL 3600
+    (smOpMacro_qFree (W := Fig8G Pt ℓ)) smOpMacro_tightLen (smOpMacro_liftLen (W := Fig8G Pt ℓ))
+    (smOpMacro_opW hℓ) smOpMacro_litW
+    (fun s => by
+      cases s with
+      | bit => dsimp only [smPureAuxBundle, smSampMacro, liftCompLen, liftExprLen, ptStbl, Option.isSome, qFree, tightExprLen, smSampL]; simp only [Bool.false_eq_true, ↓reduceDIte, ↓reduceIte]; omega
+      | key | coins | rcoins => dsimp only [smPureAuxBundle, smSampMacro, liftCompLen, liftExprLen, qFree, tightExprLen, smSampL]; simp only [↓reduceIte]; omega)
+    (fun s => by cases s <;> rfl) (fun s => by cases s <;> rfl)
+    (fun g => by cases g <;> (dsimp only [smPureAuxBundle, liftCompLen, liftExprLen, qFree, tightExprLen, f8WithChalLen, f8ChalTagLen, smQueryL]; simp only [↓reduceIte]; omega))
+    (fun g => by cases g <;> rfl) (fun g => by cases g <;> rfl)
+    (qFree_fig8SplitIn idOf) rfl qFree_fig8AdaptQ qFree_fig8AdaptR rfl rfl
+    (by dsimp only [smToFig8Adapters, tightExprLen]; omega)
+    (by dsimp only [smToFig8Adapters, exprOpW]; omega)
+    ⟨hLitSp, rfl, hLitAQ, hLitAR, rfl, rfl⟩
 
 /-- **Sharp `XS` transfer for `dynFig8SingleRed (compileSmDFAtomic ... R₀)`** (`challSimDF`). -/
 theorem dynFig8SingleRed_compileSmDFAtomic_tight [SampleableType Pt] (hℓ : ℓ < 10 ^ 6)
@@ -1619,106 +1226,26 @@ theorem dynFig8SingleRed_compileSmDFAtomic_tight [SampleableType Pt] (hℓ : ℓ
     (compLitW RL.init + compLitW RL.handle + compLitW RL.finish ≤
       3 * (compLitW R₀.init + compLitW R₀.handle + compLitW R₀.finish)) := by
   intro R_stat RS RL
-  have hQFL : ∀ {Γ t} (c : Comp (fig8SmOpsShallow ℓ Pt) _ Γ t),
-      liftCompLen (withAtomicSmp (fig8SmIfaceDF ℓ Pt)) (TEmbed.mid (sessPrimSpec ℓ Pt) (Fig8DFG Pt ℓ))
-        (f8Tbl (W := Fig8DFG Pt ℓ))
-        (ptStbl ℓ Pt (Fig8DFG Pt ℓ) (fig8SmIfaceDF ℓ Pt))
-        f8OpL 75
-        (f8WithChalLen (W := Fig8DFG Pt ℓ) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) (fig8SmIfaceDF ℓ Pt) dfChalTagLen)
-        (compilePureAuxComp (smDFPureAuxBundle ℓ Pt C Dh encPt encT lam) c) ≤
-      qfCompLen smQOp smTOpL smMOpL smSampL smDFQueryL c := by
-    intro Γ t c
-    exact liftCompLen_compilePureAuxComp_le_qf (smDFPureAuxBundle ℓ Pt C Dh encPt encT lam)
-      _ _ _ _ _ _ smQOp smTOpL smMOpL smSampL smDFQueryL
-      (fun o hq => smOpMacro_qFree (W := Fig8DFG Pt ℓ) o hq)
-      (fun o hq => smOpMacro_tightLen o hq)
-      (fun o => smOpMacro_liftLen (W := Fig8DFG Pt ℓ) o)
-      (fun s => by
-        cases s with
-        | bit =>
-            dsimp only [smDFPureAuxBundle, smDFSampMacro, liftCompLen, liftExprLen, ptStbl, Option.isSome, qFree,
-              tightExprLen, smSampL]
-            simp only [Bool.false_eq_true, ↓reduceDIte, ↓reduceIte]; omega
-        | key | coins | rcoins =>
-            dsimp only [smDFPureAuxBundle, smDFSampMacro, liftCompLen, liftExprLen, qFree,
-              tightExprLen, smSampL]
-            simp only [↓reduceIte]; omega)
-      (fun g => by
-        cases g <;>
-          (dsimp only [smDFPureAuxBundle, liftCompLen, liftExprLen, qFree, tightExprLen,
-            f8WithChalLen, dfChalTagLen, smDFQueryL]
-           simp only [↓reduceIte]; omega))
-      c
-  have hQFW : ∀ {Γ t} (c : Comp (fig8SmOpsShallow ℓ Pt) _ Γ t),
-      compOpW f8OpW (compilePureAuxComp (smDFPureAuxBundle ℓ Pt C Dh encPt encT lam) c) ≤
-      compOpW smOpW c :=
-    compOpW_compilePureAuxComp_le (smDFPureAuxBundle ℓ Pt C Dh encPt encT lam) f8OpW smOpW
-      (smOpMacro_opW hℓ)
-      (fun s => by cases s <;> rfl) (fun g => by cases g <;> rfl)
-  have hQFLit : ∀ {Γ t} (c : Comp (fig8SmOpsShallow ℓ Pt) _ Γ t),
-      compLitW (compilePureAuxComp (smDFPureAuxBundle ℓ Pt C Dh encPt encT lam) c) = compLitW c :=
-    compLitW_compilePureAuxComp_eq (smDFPureAuxBundle ℓ Pt C Dh encPt encT lam) smOpMacro_litW
-      (fun s => by cases s <;> rfl) (fun g => by cases g <;> rfl)
-  obtain ⟨hTSp, _, _, hTAQ, hTAR⟩ := fig8Adapters_tight_bounds (ℓ := ℓ) (Pt := Pt) (C := C)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
-  obtain ⟨hWSp, _, _, _, hWAQ, hWAR, hLitSp, _, _, hLitAQ, hLitAR⟩ :=
-    fig8Adapters_opW_litW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-      (encT := encT) (lam := lam) idOf
-  have hRstat : R_stat = compilePureAuxRed (smDFPureAuxBundle ℓ Pt C Dh encPt encT lam)
-      (smDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R₀ := by
-    dsimp only [R_stat, compileSmDFAtomic, guardRed]; simp only [hℓ, ↓reduceIte]
-  have hQFI := hQFL R₀.init
-  have hQFH := hQFL R₀.handle
-  have hQFF := hQFL R₀.finish
-  have hWI := hQFW R₀.init
-  have hWH := hQFW R₀.handle
-  have hWF := hQFW R₀.finish
-  have hLitI := hQFLit R₀.init
-  have hLitH := hQFLit R₀.handle
-  have hLitF := hQFLit R₀.finish
-  refine ⟨?_, ?_, ?_⟩
-  · dsimp only [RS, fig8ToSessOps, dynFig8SingleRed, mkInitOnlyDynRed,
-      Computational.Proofs.WordRAM.Session.Fig8Compile.inlOpsRed]
-    rw [liftCompLen_fig8ToSessOps (W := Fig8DFG Pt ℓ) (K := K) (decT := decT) (fig8SmIfaceDF ℓ Pt) dfChalTagLen,
-      liftCompLen_fig8ToSessOps (W := Fig8DFG Pt ℓ) (K := K) (decT := decT) (fig8SmIfaceDF ℓ Pt) dfChalTagLen,
-      liftCompLen_fig8ToSessOps (W := Fig8DFG Pt ℓ) (K := K) (decT := decT) (fig8SmIfaceDF ℓ Pt) dfChalTagLen]
-    have hD := liftCompLen_dynPureAuxInit_le (withAtomicSmp (fig8SmIfaceDF ℓ Pt))
-      (TEmbed.mid (sessPrimSpec ℓ Pt) (Fig8DFG Pt ℓ))
-      (f8Tbl (W := Fig8DFG Pt ℓ))
-      (ptStbl ℓ Pt (Fig8DFG Pt ℓ) (fig8SmIfaceDF ℓ Pt))
-      f8OpL 75
-      (f8WithChalLen (W := Fig8DFG Pt ℓ) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) (fig8SmIfaceDF ℓ Pt) dfChalTagLen)
-      R_stat.init
-    rw [hRstat] at hD ⊢
-    dsimp only [compilePureAuxRed, smDFToFig8Adapters, Comp.wkTop2, Comp.wkTop3, Expr.wkTop1,
-      callAdaptR, liftCompLen] at hD ⊢
-    rw [liftCompLen_renameM] at hD
-    rw [liftCompLen_renameM, liftCompLen_renameM]
-    rw [liftExprLen_of_qFree _ _ _ _ (qFree_fig8SplitIn (W := Fig8DFG Pt ℓ) idOf)] at hD
-    simp only [liftExprLen, qFree, qFree_renameM, qFree_fig8AdaptQDF, qFree_fig8AdaptRDF,
-      Bool.and_self, tightExprLen, ↓reduceIte, tightExprLen_renameM] at hD ⊢
-    omega
-  · dsimp only [RS, fig8ToSessOps, dynFig8SingleRed, mkInitOnlyDynRed,
-      Computational.Proofs.WordRAM.Session.Fig8Compile.inlOpsRed]
-    rw [compOpW_inlOpsC, compOpW_inlOpsC, compOpW_inlOpsC, compOpW_inlOpsC,
-      compOpW_inlOpsC, compOpW_inlOpsC]
-    have hopW : (fun o => sessOpWTight (K := K) (decT := decT) ℓ (.inl (.inl o))) =
-        f8OpW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) := by
-      funext o; rcases o with (p | (_ | _)) | _ <;> rfl
-    rw [hopW]
-    have hD := compOpW_dynPureAuxInit_le' f8OpW R_stat.init
-    rw [hRstat] at hD ⊢
-    dsimp only [compilePureAuxRed, smDFToFig8Adapters, Comp.wkTop2, Comp.wkTop3, Expr.wkTop1,
-      callAdaptR, compOpW, exprOpW] at hD ⊢
-    simp only [compOpW_renameM, exprOpW_renameM, exprOpW] at hD ⊢
-    omega
-  · refine (dynFig8SingleRed_litW_le (K := K) (decT := decT) (W := Fig8DFG Pt ℓ)
-      (I := fig8SmIfaceDF ℓ Pt) R_stat).trans ?_
-    rw [hRstat]
-    dsimp only [compilePureAuxRed, smDFToFig8Adapters, Comp.wkTop2, Comp.wkTop3, Expr.wkTop1,
-      callAdaptR, compLitW, exprLitW]
-    simp only [compLitW_renameM', exprLitW_renameM, exprLitW]
-    omega
+  obtain ⟨hTSp, _, _, hTAQ, hTAR⟩ := fig8Adapters_tight_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
+  obtain ⟨hWSp, _, _, _, hWAQ, hWAR, hLitSp, _, _, hLitAQ, hLitAR⟩ := fig8Adapters_opW_litW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
+  exact dynFig8SingleRed_compileSmCore_tight (W := Fig8DFG Pt ℓ) (I₂ := fig8SmIfaceDF ℓ Pt)
+    (K := K) (decT := decT) R₀ R_stat
+    (smDFPureAuxBundle ℓ Pt C Dh encPt encT lam) (smDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
+    (by dsimp only [R_stat, compileSmDFAtomic, guardRed]; simp only [hℓ, ↓reduceIte])
+    dfChalTagLen smSampL smDFQueryL 4800
+    (smOpMacro_qFree (W := Fig8DFG Pt ℓ)) smOpMacro_tightLen (smOpMacro_liftLen (W := Fig8DFG Pt ℓ))
+    (smOpMacro_opW hℓ) smOpMacro_litW
+    (fun s => by
+      cases s with
+      | bit => dsimp only [smDFPureAuxBundle, smDFSampMacro, liftCompLen, liftExprLen, ptStbl, Option.isSome, qFree, tightExprLen, smSampL]; simp only [Bool.false_eq_true, ↓reduceDIte, ↓reduceIte]; omega
+      | key | coins | rcoins => dsimp only [smDFPureAuxBundle, smDFSampMacro, liftCompLen, liftExprLen, qFree, tightExprLen, smSampL]; simp only [↓reduceIte]; omega)
+    (fun s => by cases s <;> rfl) (fun s => by cases s <;> rfl)
+    (fun g => by cases g <;> (dsimp only [smDFPureAuxBundle, liftCompLen, liftExprLen, qFree, tightExprLen, f8WithChalLen, dfChalTagLen, smDFQueryL]; simp only [↓reduceIte]; omega))
+    (fun g => by cases g <;> rfl) (fun g => by cases g <;> rfl)
+    (qFree_fig8SplitIn idOf) rfl qFree_fig8AdaptQDF qFree_fig8AdaptRDF rfl rfl
+    (by dsimp only [smDFToFig8Adapters, tightExprLen]; omega)
+    (by dsimp only [smDFToFig8Adapters, exprOpW]; omega)
+    ⟨hLitSp, rfl, hLitAQ, hLitAR, rfl, rfl⟩
 
 end SmTransfers
 
@@ -1811,159 +1338,73 @@ variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt]
   {encT : Pt → PublicKey} {decT : PublicKey → Option Pt} {lam : Pt}
 
 theorem ckaOpMacro_macroLen (idOf : Party → IdentityKey) (B0 : ℕ) (o : CKAOp) :
-    macroExprLen fig8SharpOpMacroLDyn (ckaOpMacro ℓ Pt C Dh encPt encT idOf lam B0 o) + 6 ≤
-      ckaOpL o := by
+    macroExprLen fig8SharpOpMacroLDyn (ckaOpMacro ℓ Pt C Dh encPt encT idOf lam B0 o) + 6 ≤ ckaOpL o := by
   cases o with
-  | ckaInitA =>
-      dsimp only [ckaOpMacro, ckaInitAExpr, opGrp, macroExprLen, fig8SharpOpMacroLDyn,
-        sessGrpTagLenSharp, ckaOpL]; omega
-  | ckaInitB | prngInit | fsInitSender | fsInitReceiver =>
-      dsimp only [ckaOpMacro, ckaInitBExpr, prngInitExpr, fsInitSendExpr, fsInitRecvExpr,
-        macroExprLen, ckaOpL]; omega
-  | ckaSend =>
-      dsimp only [ckaOpMacro, ckaSendExpr, opGrp, macroExprLen, fig8SharpOpMacroLDyn,
-        sessGrpTagLenSharp, ckaOpL]; omega
-  | ckaReceive =>
-      dsimp only [ckaOpMacro, ckaRecvExpr, opGrp, macroExprLen, fig8SharpOpMacroLDyn,
-        sessGrpTagLenSharp, ckaOpL]; omega
-  | prngUp =>
-      dsimp only [ckaOpMacro, prngUpExpr, opGrp, macroExprLen, fig8SharpOpMacroLDyn,
-        sessGrpTagLenSharp, ckaOpL]; omega
-  | eqT | eqI =>
-      dsimp only [ckaOpMacro, eqPtExpr, opGrp, macroExprLen, fig8SharpOpMacroLDyn,
-        sessGrpTagLenSharp, ckaOpL]; omega
-  | lamI =>
-      dsimp only [ckaOpMacro, lamIExpr, opGrp, macroExprLen, fig8SharpOpMacroLDyn,
-        sessGrpTagLenSharp, ckaOpL]; omega
+  | ckaInitA | ckaInitB | prngInit | fsInitSender | fsInitReceiver | ckaSend | ckaReceive | prngUp
+  | eqT | eqI | lamI =>
+    dsimp only [ckaOpMacro, ckaInitAExpr, ckaInitBExpr, prngInitExpr, fsInitSendExpr, fsInitRecvExpr,
+      ckaSendExpr, ckaRecvExpr, prngUpExpr, eqPtExpr, lamIExpr, opGrp, macroExprLen, fig8SharpOpMacroLDyn,
+      sessGrpTagLenSharp, ckaOpL]; omega
   | defaultE =>
-      dsimp only [ckaOpMacro, defaultEExpr, opPure, macroExprLen, fig8SharpOpMacroLDyn,
-        sharpPureOpMacroLDyn, pureOpLenTight, isCompMFTbl0Op, ckaOpL]
-      simp only [Bool.false_eq_true, ↓reduceIte]; omega
+    dsimp only [ckaOpMacro, defaultEExpr, opPure, macroExprLen, fig8SharpOpMacroLDyn,
+      sharpPureOpMacroLDyn, pureOpLenTight, isCompMFTbl0Op, ckaOpL]
+    simp only [Bool.false_eq_true, ↓reduceIte]; omega
   | eqM =>
-      have hob := macroExprLen_optBytesEqExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [.prod (.prod ReductionDsl.lpubT ReductionDsl.PlainT)
-          (.prod ReductionDsl.lpubT ReductionDsl.PlainT),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.snd (.snd (.snd (.fst (.fst (.var .zero))))))
-        (.snd (.snd (.snd (.fst (.snd (.var .zero))))))
-      dsimp only [ckaOpMacro, eqMExpr, opPure, macroExprLen, fig8SharpOpMacroLDyn,
-        sharpPureOpMacroLDyn, pureOpLenTight, isCompMFTbl0Op, ckaOpL] at hob ⊢
-      simp only [↓reduceIte]; omega
+    dsimp only [ckaOpMacro, eqMExpr, optBytesEqExpr, opPure, macroExprLen]
+    rw [macroExprLen_renameM]
+    dsimp only [macroExprLen, fig8SharpOpMacroLDyn, sharpPureOpMacroLDyn, pureOpLenTight, isCompMFTbl0Op, ckaOpL]
+    simp only [↓reduceIte]; omega
   | eqE =>
-      have hlct := macroExprLen_lctEqBody (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt)
-        (encT := encT) (lam := lam)
-        (Γ := [.prod ReductionDsl.lctT ReductionDsl.lctT,
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.fst (.var .zero)) (.snd (.var .zero))
-      dsimp only [ckaOpMacro, eqEExpr, macroExprLen, ckaOpL] at hlct ⊢; omega
+    dsimp only [ckaOpMacro, eqEExpr, lctEqBody, opPure, macroExprLen, fig8SharpOpMacroLDyn,
+      sharpPureOpMacroLDyn, pureOpLenTight, isCompMFTbl0Op, ckaOpL]
+    simp only [↓reduceIte]; omega
   | fsSend =>
-      have hcg := macroExprLen_chainGenExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [.prod ReductionDsl.fsSendStT (.prod ReductionDsl.fig8HdrT
-            (.prod ReductionDsl.lpubT ReductionDsl.PlainT)),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.fst (.fst (.var .zero)))
-      have hae := macroExprLen_aeadEncExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-      dsimp only [ckaOpMacro, fsSendExpr, appAux, macroExprLen, ckaOpL] at hcg ⊢
-      rw [macroExprLen_renameM]; omega
-  | fsReceive B =>
-      have hlp := macroExprLen_lPubOfExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [.prod ReductionDsl.fsRecvStT (.prod ReductionDsl.fig8HdrT ReductionDsl.lctT),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.snd (.snd (.snd (.var .zero))))
-      have hcg1 := macroExprLen_chainGenExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [.unit, ReductionDsl.fsRecvStT, ReductionDsl.lpubT,
-          .prod ReductionDsl.fsRecvStT (.prod ReductionDsl.fig8HdrT ReductionDsl.lctT),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.fst (.var (.succ .zero)))
-      have hcg2 := macroExprLen_chainGenExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [ReductionDsl.fsRecvStT, ReductionDsl.lpubT,
-          .prod ReductionDsl.fsRecvStT (.prod ReductionDsl.fig8HdrT ReductionDsl.lctT),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.fst (.var .zero))
-      have hup := macroExprLen_unitsPowExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam) 15
-        (Γ := [ReductionDsl.lpubT,
-          .prod ReductionDsl.fsRecvStT (.prod ReductionDsl.fig8HdrT ReductionDsl.lctT),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-      have had := macroExprLen_aeadDecExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-      dsimp only [ckaOpMacro, fsRecvExpr, appAux, macroExprLen, ckaOpL] at hlp hcg1 hcg2 hup ⊢
-      rw [macroExprLen_renameM]; omega
+    have h1 : sessSymTagLenSharp (.hmacSha256Op 1) = 500 := rfl
+    have hae := macroExprLen_aeadEncExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
+    dsimp only [ckaOpMacro, fsSendExpr, chainGenExpr, appAux, opSym, opPure, macroExprLen]
+    rw [macroExprLen_renameM]
+    dsimp only [fig8SharpOpMacroLDyn, sharpPureOpMacroLDyn, pureOpLenTight, isCompMFTbl0Op, ckaOpL]
+    rw [h1]; simp only [Bool.false_eq_true, ↓reduceIte]; omega
+  | fsReceive _ =>
+    have h1 : sessSymTagLenSharp (.hmacSha256Op 1) = 500 := rfl
+    have had := macroExprLen_aeadDecExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
+    dsimp only [ckaOpMacro, fsRecvExpr, lPubOfExpr, chainGenExpr, appAux, opSym, opPure, macroExprLen]
+    rw [macroExprLen_unitsPowExpr, macroExprLen_renameM]
+    dsimp only [fig8SharpOpMacroLDyn, sharpPureOpMacroLDyn, pureOpLenTight, isCompMFTbl0Op, ckaOpL]
+    rw [h1]; simp only [Bool.false_eq_true, ↓reduceIte]; omega
 
 theorem ckaOpMacro_opW_sharp (idOf : Party → IdentityKey) (B0 : ℕ) (o : CKAOp) :
     exprOpW fig8SharpOpWCap (ckaOpMacro ℓ Pt C Dh encPt encT idOf lam B0 o) ≤ ckaOpW o := by
   cases o with
   | ckaInitA | ckaInitB | ckaSend | ckaReceive | prngInit | prngUp
   | fsInitSender | fsInitReceiver | eqT | eqI | lamI =>
-      dsimp only [ckaOpMacro, ckaInitAExpr, ckaInitBExpr, ckaSendExpr, ckaRecvExpr, prngInitExpr,
-        prngUpExpr, fsInitSendExpr, fsInitRecvExpr, eqPtExpr, lamIExpr, opGrp, exprOpW,
-        fig8SharpOpWCap, ckaOpW]; omega
+    dsimp only [ckaOpMacro, ckaInitAExpr, ckaInitBExpr, ckaSendExpr, ckaRecvExpr, prngInitExpr,
+      prngUpExpr, fsInitSendExpr, fsInitRecvExpr, eqPtExpr, lamIExpr, opGrp, exprOpW, fig8SharpOpWCap, ckaOpW]; omega
   | defaultE =>
-      have hb32 : sharpPureOpWCap (.bytesLit 32 []) = 6922 := rfl
-      dsimp only [ckaOpMacro, defaultEExpr, opPure, exprOpW, fig8SharpOpWCap]
-      rw [hb32]
-      dsimp only [sharpPureOpWCap, pureOpWTight, ckaOpW]; omega
+    have hb32 : sharpPureOpWCap (.bytesLit 32 []) = 6922 := rfl
+    dsimp only [ckaOpMacro, defaultEExpr, opPure, exprOpW, fig8SharpOpWCap]; rw [hb32]
+    dsimp only [sharpPureOpWCap, pureOpWTight, ckaOpW]; omega
   | eqM =>
-      have hob := exprOpW_sharp_optBytesEqExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [.prod (.prod ReductionDsl.lpubT ReductionDsl.PlainT)
-          (.prod ReductionDsl.lpubT ReductionDsl.PlainT),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.snd (.snd (.snd (.fst (.fst (.var .zero))))))
-        (.snd (.snd (.snd (.fst (.snd (.var .zero))))))
-      dsimp only [ckaOpMacro, eqMExpr, opPure, exprOpW, fig8SharpOpWCap, sharpPureOpWCap,
-        pureOpWTight, ckaOpW] at hob ⊢; omega
+    dsimp only [ckaOpMacro, eqMExpr, optBytesEqExpr, opPure, exprOpW]
+    rw [exprOpW_renameM]
+    dsimp only [exprOpW, fig8SharpOpWCap, sharpPureOpWCap, pureOpWTight, ckaOpW]; omega
   | eqE =>
-      have hlct := exprOpW_sharp_lctEqBody (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [.prod ReductionDsl.lctT ReductionDsl.lctT,
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.fst (.var .zero)) (.snd (.var .zero))
-      dsimp only [ckaOpMacro, eqEExpr, exprOpW, ckaOpW] at hlct ⊢; omega
+    dsimp only [ckaOpMacro, eqEExpr, lctEqBody, opPure, exprOpW, fig8SharpOpWCap, sharpPureOpWCap, pureOpWTight, ckaOpW]; omega
   | fsSend =>
-      have hcg := exprOpW_sharp_chainGenExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [.prod ReductionDsl.fsSendStT (.prod ReductionDsl.fig8HdrT
-            (.prod ReductionDsl.lpubT ReductionDsl.PlainT)),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.fst (.fst (.var .zero)))
-      have hae := exprOpW_sharp_aeadEncExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-      dsimp only [ckaOpMacro, fsSendExpr, appAux, exprOpW, ckaOpW] at hcg ⊢
-      rw [exprOpW_renameM]; omega
-  | fsReceive B =>
-      have hlp := exprOpW_sharp_lPubOfExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [.prod ReductionDsl.fsRecvStT (.prod ReductionDsl.fig8HdrT ReductionDsl.lctT),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.snd (.snd (.snd (.var .zero))))
-      have hcg1 := exprOpW_sharp_chainGenExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [.unit, ReductionDsl.fsRecvStT, ReductionDsl.lpubT,
-          .prod ReductionDsl.fsRecvStT (.prod ReductionDsl.fig8HdrT ReductionDsl.lctT),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.fst (.var (.succ .zero)))
-      have hcg2 := exprOpW_sharp_chainGenExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [ReductionDsl.fsRecvStT, ReductionDsl.lpubT,
-          .prod ReductionDsl.fsRecvStT (.prod ReductionDsl.fig8HdrT ReductionDsl.lctT),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.fst (.var .zero))
-      have hup := exprOpW_sharp_unitsPowExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam) 15
-        (Γ := [ReductionDsl.lpubT,
-          .prod ReductionDsl.fsRecvStT (.prod ReductionDsl.fig8HdrT ReductionDsl.lctT),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-      have had := exprOpW_sharp_aeadDecExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-      dsimp only [ckaOpMacro, fsRecvExpr, appAux, exprOpW, ckaOpW] at hlp hcg1 hcg2 hup ⊢
-      rw [exprOpW_renameM]; omega
+    have hb1 : sharpPureOpWCap (.bytesLit 1 [CryptoGames.Ratchet.chainKeySeed]) = 6922 := rfl
+    have hb2 : sharpPureOpWCap (.bytesLit 1 [CryptoGames.Ratchet.messageKeySeed]) = 6922 := rfl
+    have hae := exprOpW_sharp_aeadEncExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
+    dsimp only [ckaOpMacro, fsSendExpr, chainGenExpr, appAux, opSym, opPure, exprOpW]
+    rw [exprOpW_renameM]; dsimp only [fig8SharpOpWCap, ckaOpW]; rw [hb1, hb2]; omega
+  | fsReceive _ =>
+    have hb8 : sharpPureOpWCap (.bytesLit 8 (List.replicate 8 0#8)) = 6922 := rfl
+    have hb1 : sharpPureOpWCap (.bytesLit 1 [CryptoGames.Ratchet.chainKeySeed]) = 6922 := rfl
+    have hb2 : sharpPureOpWCap (.bytesLit 1 [CryptoGames.Ratchet.messageKeySeed]) = 6922 := rfl
+    have had := exprOpW_sharp_aeadDecExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
+    dsimp only [ckaOpMacro, fsRecvExpr, lPubOfExpr, chainGenExpr, appAux, opSym, opPure, exprOpW]
+    rw [exprOpW_sharp_unitsPowExpr, exprOpW_renameM]
+    dsimp only [fig8SharpOpWCap]; rw [hb8, hb1, hb2]
+    dsimp only [sharpPureOpWCap, pureOpWTight, ckaOpW]; omega
 
 theorem ckaOpMacro_qFree {ιW : Type} {W : OracleSpec ιW} (idOf : Party → IdentityKey) (B0 : ℕ)
     (o : CKAOp) (hq : ckaQOp o = true) :
@@ -1972,12 +1413,9 @@ theorem ckaOpMacro_qFree {ιW : Type} {W : OracleSpec ιW} (idOf : Party → Ide
       (ckaOpMacro ℓ Pt C Dh encPt encT idOf lam B0 o) = true := by
   cases o with
   | ckaInitB | prngInit | fsInitSender | fsInitReceiver | defaultE => rfl
-  | eqM =>
-      dsimp only [ckaOpMacro, eqMExpr, opPure, qFree]
-      rw [qFree_optBytesEqExpr _ _ rfl rfl]; rfl
+  | eqM => dsimp only [ckaOpMacro, eqMExpr, opPure, qFree]; rw [qFree_optBytesEqExpr _ _ rfl rfl]; rfl
   | eqE => exact qFree_lctEqBody _ _ rfl rfl
-  | ckaInitA | ckaSend | ckaReceive | prngUp | fsSend | fsReceive _ | eqT | eqI | lamI =>
-      exact nomatch hq
+  | ckaInitA | ckaSend | ckaReceive | prngUp | fsSend | fsReceive _ | eqT | eqI | lamI => exact nomatch hq
 
 theorem ckaOpMacro_tightLen (idOf : Party → IdentityKey) (B0 : ℕ) (o : CKAOp)
     (hq : ckaQOp o = true) :
@@ -1986,32 +1424,19 @@ theorem ckaOpMacro_tightLen (idOf : Party → IdentityKey) (B0 : ℕ) (o : CKAOp
       (ckaOpMacro ℓ Pt C Dh encPt encT idOf lam B0 o) + 6 ≤ ckaTOpL o := by
   cases o with
   | ckaInitB | prngInit | fsInitSender | fsInitReceiver =>
-      dsimp only [ckaOpMacro, ckaInitBExpr, prngInitExpr, fsInitSendExpr, fsInitRecvExpr,
-        tightExprLen, ckaTOpL]; omega
+    dsimp only [ckaOpMacro, ckaInitBExpr, prngInitExpr, fsInitSendExpr, fsInitRecvExpr, tightExprLen, ckaTOpL]; omega
   | defaultE =>
-      dsimp only [ckaOpMacro, defaultEExpr, opPure, tightExprLen, f8OpL,
-        pureOpLenTight, isCompMFTbl0Op, ckaTOpL]
-      simp only [Bool.false_eq_true, ↓reduceIte]; omega
+    dsimp only [ckaOpMacro, defaultEExpr, opPure, tightExprLen, f8OpL, pureOpLenTight, isCompMFTbl0Op, ckaTOpL]
+    simp only [Bool.false_eq_true, ↓reduceIte]; omega
   | eqM =>
-      have hob := tightExprLen_optBytesEqExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [.prod (.prod ReductionDsl.lpubT ReductionDsl.PlainT)
-          (.prod ReductionDsl.lpubT ReductionDsl.PlainT),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.snd (.snd (.snd (.fst (.fst (.var .zero))))))
-        (.snd (.snd (.snd (.fst (.snd (.var .zero))))))
-      dsimp only [ckaOpMacro, eqMExpr, opPure, tightExprLen, f8OpL, pureOpLenTight,
-        isCompMFTbl0Op, ckaTOpL] at hob ⊢
-      simp only [↓reduceIte]; omega
+    dsimp only [ckaOpMacro, eqMExpr, optBytesEqExpr, opPure, tightExprLen]
+    rw [tightExprLen_renameM]
+    dsimp only [tightExprLen, f8OpL, pureOpLenTight, isCompMFTbl0Op, ckaTOpL]
+    simp only [↓reduceIte]; omega
   | eqE =>
-      have hlct := tightExprLen_lctEqBody (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [.prod ReductionDsl.lctT ReductionDsl.lctT,
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.fst (.var .zero)) (.snd (.var .zero))
-      dsimp only [ckaOpMacro, eqEExpr, tightExprLen, ckaTOpL] at hlct ⊢; omega
-  | ckaInitA | ckaSend | ckaReceive | prngUp | fsSend | fsReceive _ | eqT | eqI | lamI =>
-      exact nomatch hq
+    dsimp only [ckaOpMacro, eqEExpr, lctEqBody, opPure, tightExprLen, f8OpL, pureOpLenTight, isCompMFTbl0Op, ckaTOpL]
+    simp only [↓reduceIte]; omega
+  | ckaInitA | ckaSend | ckaReceive | prngUp | fsSend | fsReceive _ | eqT | eqI | lamI => exact nomatch hq
 
 theorem ckaOpMacro_liftLen {ιW : Type} {W : OracleSpec ιW}
     (idOf : Party → IdentityKey) (B0 : ℕ) (o : CKAOp) :
@@ -2031,63 +1456,21 @@ theorem ckaOpMacro_varCount (idOf : Party → IdentityKey) (B0 : ℕ) (o : CKAOp
   cases o with
   | ckaInitA | ckaInitB | prngInit | prngUp | fsInitSender | fsInitReceiver | eqT | eqI | lamI
   | defaultE | ckaSend | ckaReceive =>
-      dsimp only [ckaOpMacro, ckaInitAExpr, ckaInitBExpr, ckaSendExpr, ckaRecvExpr, prngInitExpr,
-        prngUpExpr, fsInitSendExpr, fsInitRecvExpr, eqPtExpr, lamIExpr, defaultEExpr, opGrp,
-        opPure, exprVarCount, ckaVarC]; omega
+    dsimp only [ckaOpMacro, ckaInitAExpr, ckaInitBExpr, ckaSendExpr, ckaRecvExpr, prngInitExpr,
+      prngUpExpr, fsInitSendExpr, fsInitRecvExpr, eqPtExpr, lamIExpr, defaultEExpr, opGrp, opPure, exprVarCount, ckaVarC]; omega
   | eqM =>
-      have hob := exprVarCount_optBytesEqExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [.prod (.prod ReductionDsl.lpubT ReductionDsl.PlainT)
-          (.prod ReductionDsl.lpubT ReductionDsl.PlainT),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.snd (.snd (.snd (.fst (.fst (.var .zero))))))
-        (.snd (.snd (.snd (.fst (.snd (.var .zero))))))
-      dsimp only [ckaOpMacro, eqMExpr, opPure, exprVarCount, ckaVarC] at hob ⊢; omega
+    dsimp only [ckaOpMacro, eqMExpr, optBytesEqExpr, opPure, exprVarCount]
+    rw [exprVarCount_renameM]; dsimp only [exprVarCount, ckaVarC]; omega
   | eqE =>
-      have hlct := exprVarCount_lctEqBody (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [.prod ReductionDsl.lctT ReductionDsl.lctT,
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.fst (.var .zero)) (.snd (.var .zero))
-      dsimp only [ckaOpMacro, eqEExpr, exprVarCount, ckaVarC] at hlct ⊢; omega
+    dsimp only [ckaOpMacro, eqEExpr, lctEqBody, opPure, exprVarCount, ckaVarC]; omega
   | fsSend =>
-      have hcg := exprVarCount_chainGenExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [.prod ReductionDsl.fsSendStT (.prod ReductionDsl.fig8HdrT
-            (.prod ReductionDsl.lpubT ReductionDsl.PlainT)),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.fst (.fst (.var .zero)))
-      have hae := exprVarCount_aeadEncExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-      dsimp only [ckaOpMacro, fsSendExpr, appAux, exprVarCount, ckaVarC] at hcg ⊢
-      rw [exprVarCount_renameM]; omega
-  | fsReceive B =>
-      have hlp := exprVarCount_lPubOfExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [.prod ReductionDsl.fsRecvStT (.prod ReductionDsl.fig8HdrT ReductionDsl.lctT),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.snd (.snd (.snd (.var .zero))))
-      have hcg1 := exprVarCount_chainGenExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [.unit, ReductionDsl.fsRecvStT, ReductionDsl.lpubT,
-          .prod ReductionDsl.fsRecvStT (.prod ReductionDsl.fig8HdrT ReductionDsl.lctT),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.fst (.var (.succ .zero)))
-      have hcg2 := exprVarCount_chainGenExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-        (Γ := [ReductionDsl.fsRecvStT, ReductionDsl.lpubT,
-          .prod ReductionDsl.fsRecvStT (.prod ReductionDsl.fig8HdrT ReductionDsl.lctT),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-        (.fst (.var .zero))
-      have hup := exprVarCount_unitsPowExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam) 15
-        (Γ := [ReductionDsl.lpubT,
-          .prod ReductionDsl.fsRecvStT (.prod ReductionDsl.fig8HdrT ReductionDsl.lctT),
-          .prod ReductionDsl.IdKey ReductionDsl.IdKey])
-      have had := exprVarCount_aeadDecExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh)
-        (encPt := encPt) (encT := encT) (lam := lam)
-      dsimp only [ckaOpMacro, fsRecvExpr, appAux, exprVarCount, ckaVarC] at hlp hcg1 hcg2 hup ⊢
-      rw [exprVarCount_renameM]; omega
+    have hae := exprVarCount_aeadEncExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
+    dsimp only [ckaOpMacro, fsSendExpr, chainGenExpr, appAux, opSym, opPure, exprVarCount, ckaVarC]
+    rw [exprVarCount_renameM]; omega
+  | fsReceive _ =>
+    have had := exprVarCount_aeadDecExpr (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam)
+    dsimp only [ckaOpMacro, fsRecvExpr, lPubOfExpr, chainGenExpr, appAux, opSym, opPure, exprVarCount, ckaVarC]
+    rw [exprVarCount_unitsPowExpr, exprVarCount_renameM]; omega
 
 /-- Generic helper: `fig8CW` of a `compilePureAuxRed` with `fig8SplitIn` and `fig8AdaptQ/R` (or
 `QDF/RDF`) is bounded by `ckaCW` of the shallow reduction plus `3,000,000`. -/
@@ -2142,6 +1525,54 @@ private theorem fig8CW_compilePureAuxRed_cka_le [SampleableType Pt]
     exprOpW_renameM, exprOpW_renameM, exprOpW_renameM, exprOpW_renameM, exprOpW_renameM]
   omega
 
+private theorem dynFig8SingleRed_compileCkaCore_cw_le [SampleableType Pt]
+    {ιW κ : Type} {W : OracleSpec ιW} {G : OracleSpec κ}
+    {I₁ : Iface _ (unifSpec + W)} {I₂ : Iface (atomicSig ℓ Pt) (unifSpec + W)}
+    {C₁ : GameCodec _ G} {C₂ : GameCodec (atomicSig ℓ Pt) G}
+    (hℓ : ℓ < 10 ^ 6) (idOf : Party → IdentityKey) (B0 : ℕ)
+    (R₀ : CostedReduction (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0) I₁ G C₁ .unit .unit .bool .bool)
+    (R_stat : CostedReduction (atomicFig8Ops ℓ Pt C Dh encPt encT lam) (withAtomicSmp I₂) G C₂ .unit .unit .bool .bool)
+    (M : PureAuxBundle _ (atomicSig ℓ Pt) (fig8CkaOpsShallow ℓ Pt C Dh encPt encT idOf lam B0)
+      (atomicFig8Ops ℓ Pt C Dh encPt encT lam) I₁ (withAtomicSmp I₂)
+      (.prod ReductionDsl.IdKey ReductionDsl.IdKey))
+    (A : PureAuxAdapters M.fSort (atomicFig8Ops ℓ Pt C Dh encPt encT lam) C₁ C₂
+      (.prod ReductionDsl.IdKey ReductionDsl.IdKey) .unit .unit .bool .bool .unit .unit .bool .bool)
+    (hRstat : R_stat = compilePureAuxRed M A R₀)
+    (sL₁ : I₁.smp.Samp → ℕ)
+    (hOpML : ∀ o, macroExprLen fig8SharpOpMacroLDyn (M.opMacro o) + 6 ≤ ckaOpL o)
+    (hOpW : ∀ o, exprOpW fig8SharpOpWCap (M.opMacro o) ≤ ckaOpW o)
+    (hSL : ∀ s, macroCompLen fig8SharpOpMacroLDyn sharpSampM (fun _ => 1124) (M.sampMacro s) + 6 ≤ sL₁ s)
+    (hSW : ∀ s, compOpW fig8SharpOpWCap (M.sampMacro s) = 0)
+    (hQL : ∀ g, macroCompLen fig8SharpOpMacroLDyn sharpSampM (fun _ => 1124) (M.queryMacro g) + 6 ≤ 1150)
+    (hQW : ∀ g, compOpW fig8SharpOpWCap (M.queryMacro g) = 0)
+    (hAdapL : macroExprLen fig8SharpOpMacroLDyn A.splitIn + macroExprLen fig8SharpOpMacroLDyn A.adaptAIn +
+      macroExprLen fig8SharpOpMacroLDyn A.adaptQ + macroExprLen fig8SharpOpMacroLDyn A.adaptR +
+      macroExprLen fig8SharpOpMacroLDyn A.adaptAOut + macroExprLen fig8SharpOpMacroLDyn A.adaptOut ≤ 6200)
+    (hAdapW : exprOpW fig8SharpOpWCap A.splitIn + exprOpW fig8SharpOpWCap A.adaptAIn +
+      exprOpW fig8SharpOpWCap A.adaptQ + exprOpW fig8SharpOpWCap A.adaptR +
+      exprOpW fig8SharpOpWCap A.adaptAOut + exprOpW fig8SharpOpWCap A.adaptOut ≤ 15000) :
+    let RS := fig8ToSessOps K decT (dynFig8SingleRed R_stat)
+    434 * (liftCompLen (withAtomicSmp I₂) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
+          (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (ptStbl ℓ Pt W I₂)
+          sessOpLenTight 75 (sessBaseTagLenSharp (fun _ => 1100)) RS.init +
+        liftCompLen (withAtomicSmp I₂) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
+          (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (ptStbl ℓ Pt W I₂)
+          sessOpLenTight 75 (sessBaseTagLenSharp (fun _ => 1100)) RS.handle +
+        liftCompLen (withAtomicSmp I₂) (TEmbed.mid (sessPrimSpec ℓ Pt) W)
+          (sessTblL ℓ Pt W C K Dh encPt encT decT lam) (ptStbl ℓ Pt W I₂)
+          sessOpLenTight 75 (sessBaseTagLenSharp (fun _ => 1100)) RS.finish) +
+      (compOpW (sessOpWTight ℓ) RS.init + compOpW (sessOpWTight ℓ) RS.handle +
+        compOpW (sessOpWTight ℓ) RS.finish) ≤
+      ckaCW sL₁ (fun _ => 1150) R₀.init + ckaCW sL₁ (fun _ => 1150) R₀.handle +
+        ckaCW sL₁ (fun _ => 1150) R₀.finish + 3100000 := by
+  have h1 := dynFig8SingleRed_sessBase_fig8CW_le (K := K) (decT := decT) (W := W) hℓ
+    I₂ (fun _ => 1100) (fun _ => 1124) (fun _ => le_rfl) R_stat
+  dsimp only; rw [hRstat] at h1 ⊢
+  have h2 := fig8CW_compilePureAuxRed_cka_le idOf B0 M A sharpSampM (fun _ => 1124) sL₁ (fun _ => 1150)
+    hOpML hOpW hSL hSW hQL hQW hAdapL hAdapW R₀
+  refine h1.trans (Nat.le_trans (Nat.add_le_add_right h2 60000) ?_)
+  rw [Nat.add_assoc]; exact Nat.add_le_add_left (by decide) _
+
 /-- **Single-session `M1` transfer for `dynFig8SingleRed (compileCkaAtomic ...)`**. -/
 theorem dynFig8SingleRed_compileCkaAtomic_cw_le [SampleableType Pt] (hℓ : ℓ < 10 ^ 6) (idOf : Party → IdentityKey)
     (B0 : ℕ) (R₀) :
@@ -2159,32 +1590,18 @@ theorem dynFig8SingleRed_compileCkaAtomic_cw_le [SampleableType Pt] (hℓ : ℓ 
         compOpW (sessOpWTight ℓ) RS.finish) ≤
       ckaCW ckaSampL (fun _ => 1150) R₀.init + ckaCW ckaSampL (fun _ => 1150) R₀.handle +
         ckaCW ckaSampL (fun _ => 1150) R₀.finish + 3100000 := by
-  have h1 := dynFig8SingleRed_sessBase_fig8CW_le (K := K) (decT := decT) (W := CkaG Pt) hℓ
-    (ckaTargetIface ℓ Pt) (fun _ => 1100) (fun _ => 1124) (fun _ => le_rfl)
-    (compileCkaAtomic ℓ Pt C Dh encPt encT idOf lam B0 R₀)
-  have hEq : compileCkaAtomic ℓ Pt C Dh encPt encT idOf lam B0 R₀ =
-      compilePureAuxRed (ckaPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-        (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R₀ := by
-    dsimp only [compileCkaAtomic, guardRed]; simp only [hℓ, ↓reduceIte]
-  dsimp only; rw [hEq] at h1 ⊢
-  obtain ⟨hMSp, hMAQ, hMAR, _, _⟩ := fig8Adapters_macro_bounds (ℓ := ℓ) (Pt := Pt) (C := C)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
-  obtain ⟨_, hWSp, _, _, _, _, _, _, _, _, _⟩ := fig8Adapters_opW_litW (ℓ := ℓ) (Pt := Pt) (C := C)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
-  have h2 := fig8CW_compilePureAuxRed_cka_le idOf B0
-    (ckaPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-    (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
-    sharpSampM (fun _ => 1124) ckaSampL (fun _ => 1150)
-    (ckaOpMacro_macroLen idOf B0)
-    (ckaOpMacro_opW_sharp idOf B0)
+  obtain ⟨hMSp, hMAQ, hMAR, _, _⟩ := fig8Adapters_macro_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
+  obtain ⟨_, hWSp, _, _, _, _, _, _, _, _, _⟩ := fig8Adapters_opW_litW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
+  refine dynFig8SingleRed_compileCkaCore_cw_le (K := K) (decT := decT) hℓ idOf B0 R₀ _
+    (ckaPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
+    (by dsimp only [compileCkaAtomic, guardRed]; simp only [hℓ, ↓reduceIte])
+    ckaSampL (ckaOpMacro_macroLen idOf B0) (ckaOpMacro_opW_sharp idOf B0)
     (fun s => by cases s <;> (dsimp only [ckaPureAuxBundle, ckaSampMacro, macroCompLen, macroExprLen, sharpSampM, ckaSampL]; omega))
     (fun s => by cases s <;> rfl)
     (fun g => by cases g <;> (dsimp only [ckaPureAuxBundle, macroCompLen, macroExprLen]; omega))
     (fun g => by cases g <;> rfl)
     (by dsimp only [ckaToFig8Adapters, macroExprLen]; omega)
-    (by dsimp only [ckaToFig8Adapters, fig8AdaptQ, fig8AdaptR, exprOpW]; omega) R₀
-  refine h1.trans (Nat.le_trans (Nat.add_le_add_right h2 60000) ?_)
-  rw [Nat.add_assoc]; exact Nat.add_le_add_left (by decide) _
+    (by dsimp only [ckaToFig8Adapters, fig8AdaptQ, fig8AdaptR, exprOpW]; omega)
 
 /-- **Single-session `M1` transfer for `dynFig8SingleRed (compileCkaDFAtomic ...)`**. -/
 theorem dynFig8SingleRed_compileCkaDFAtomic_cw_le [SampleableType Pt] (hℓ : ℓ < 10 ^ 6) (idOf : Party → IdentityKey)
@@ -2203,32 +1620,18 @@ theorem dynFig8SingleRed_compileCkaDFAtomic_cw_le [SampleableType Pt] (hℓ : �
         compOpW (sessOpWTight ℓ) RS.finish) ≤
       ckaCW ckaSampL (fun _ => 1150) R₀.init + ckaCW ckaSampL (fun _ => 1150) R₀.handle +
         ckaCW ckaSampL (fun _ => 1150) R₀.finish + 3100000 := by
-  have h1 := dynFig8SingleRed_sessBase_fig8CW_le (K := K) (decT := decT) (W := CkaG Pt) hℓ
-    (ckaTargetIface ℓ Pt) (fun _ => 1100) (fun _ => 1124) (fun _ => le_rfl)
-    (compileCkaDFAtomic ℓ Pt C Dh encPt encT idOf lam B0 R₀)
-  have hEq : compileCkaDFAtomic ℓ Pt C Dh encPt encT idOf lam B0 R₀ =
-      compilePureAuxRed (ckaPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-        (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R₀ := by
-    dsimp only [compileCkaDFAtomic, guardRed]; simp only [hℓ, ↓reduceIte]
-  dsimp only; rw [hEq] at h1 ⊢
-  obtain ⟨hMSp, _, _, hMAQ, hMAR⟩ := fig8Adapters_macro_bounds (ℓ := ℓ) (Pt := Pt) (C := C)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
-  obtain ⟨_, hWSp, _, _, _, _, _, _, _, _, _⟩ := fig8Adapters_opW_litW (ℓ := ℓ) (Pt := Pt) (C := C)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
-  have h2 := fig8CW_compilePureAuxRed_cka_le idOf B0
-    (ckaPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-    (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
-    sharpSampM (fun _ => 1124) ckaSampL (fun _ => 1150)
-    (ckaOpMacro_macroLen idOf B0)
-    (ckaOpMacro_opW_sharp idOf B0)
+  obtain ⟨hMSp, _, _, hMAQ, hMAR⟩ := fig8Adapters_macro_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
+  obtain ⟨_, hWSp, _, _, _, _, _, _, _, _, _⟩ := fig8Adapters_opW_litW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
+  refine dynFig8SingleRed_compileCkaCore_cw_le (K := K) (decT := decT) hℓ idOf B0 R₀ _
+    (ckaPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
+    (by dsimp only [compileCkaDFAtomic, guardRed]; simp only [hℓ, ↓reduceIte])
+    ckaSampL (ckaOpMacro_macroLen idOf B0) (ckaOpMacro_opW_sharp idOf B0)
     (fun s => by cases s <;> (dsimp only [ckaPureAuxBundle, ckaSampMacro, macroCompLen, macroExprLen, sharpSampM, ckaSampL]; omega))
     (fun s => by cases s <;> rfl)
     (fun g => by cases g <;> (dsimp only [ckaPureAuxBundle, macroCompLen, macroExprLen]; omega))
     (fun g => by cases g <;> rfl)
     (by dsimp only [ckaDFToFig8Adapters, macroExprLen]; omega)
-    (by dsimp only [ckaDFToFig8Adapters, fig8AdaptQDF, fig8AdaptRDF, exprOpW]; omega) R₀
-  refine h1.trans (Nat.le_trans (Nat.add_le_add_right h2 60000) ?_)
-  rw [Nat.add_assoc]; exact Nat.add_le_add_left (by decide) _
+    (by dsimp only [ckaDFToFig8Adapters, fig8AdaptQDF, fig8AdaptRDF, exprOpW]; omega)
 
 /-- **Single-session `M1` transfer for `dynFig8SingleRed (compilePrngAtomic ...)`**. -/
 theorem dynFig8SingleRed_compilePrngAtomic_cw_le [SampleableType Pt] (hℓ : ℓ < 10 ^ 6) (idOf : Party → IdentityKey)
@@ -2247,32 +1650,18 @@ theorem dynFig8SingleRed_compilePrngAtomic_cw_le [SampleableType Pt] (hℓ : ℓ
         compOpW (sessOpWTight ℓ) RS.finish) ≤
       ckaCW ckaSampL (fun _ => 1150) R₀.init + ckaCW ckaSampL (fun _ => 1150) R₀.handle +
         ckaCW ckaSampL (fun _ => 1150) R₀.finish + 3100000 := by
-  have h1 := dynFig8SingleRed_sessBase_fig8CW_le (K := K) (decT := decT) (W := PrngG Pt) hℓ
-    (prngTargetIface ℓ Pt) (fun _ => 1100) (fun _ => 1124) (fun _ => le_rfl)
-    (compilePrngAtomic ℓ Pt C Dh encPt encT idOf lam B0 R₀)
-  have hEq : compilePrngAtomic ℓ Pt C Dh encPt encT idOf lam B0 R₀ =
-      compilePureAuxRed (prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-        (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R₀ := by
-    dsimp only [compilePrngAtomic, guardRed]; simp only [hℓ, ↓reduceIte]
-  dsimp only; rw [hEq] at h1 ⊢
-  obtain ⟨hMSp, hMAQ, hMAR, _, _⟩ := fig8Adapters_macro_bounds (ℓ := ℓ) (Pt := Pt) (C := C)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
-  obtain ⟨_, hWSp, _, _, _, _, _, _, _, _, _⟩ := fig8Adapters_opW_litW (ℓ := ℓ) (Pt := Pt) (C := C)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
-  have h2 := fig8CW_compilePureAuxRed_cka_le idOf B0
-    (prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-    (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
-    sharpSampM (fun _ => 1124) ckaSampL (fun _ => 1150)
-    (ckaOpMacro_macroLen idOf B0)
-    (ckaOpMacro_opW_sharp idOf B0)
+  obtain ⟨hMSp, hMAQ, hMAR, _, _⟩ := fig8Adapters_macro_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
+  obtain ⟨_, hWSp, _, _, _, _, _, _, _, _, _⟩ := fig8Adapters_opW_litW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
+  refine dynFig8SingleRed_compileCkaCore_cw_le (K := K) (decT := decT) hℓ idOf B0 R₀ _
+    (prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
+    (by dsimp only [compilePrngAtomic, guardRed]; simp only [hℓ, ↓reduceIte])
+    ckaSampL (ckaOpMacro_macroLen idOf B0) (ckaOpMacro_opW_sharp idOf B0)
     (fun s => by cases s <;> (dsimp only [prngPureAuxBundle, prngSampMacro, macroCompLen, macroExprLen, sharpSampM, ckaSampL]; omega))
     (fun s => by cases s <;> rfl)
     (fun g => by cases g <;> (dsimp only [prngPureAuxBundle, macroCompLen, macroExprLen]; omega))
     (fun g => by cases g <;> rfl)
     (by dsimp only [ckaToFig8Adapters, macroExprLen]; omega)
-    (by dsimp only [ckaToFig8Adapters, fig8AdaptQ, fig8AdaptR, exprOpW]; omega) R₀
-  refine h1.trans (Nat.le_trans (Nat.add_le_add_right h2 60000) ?_)
-  rw [Nat.add_assoc]; exact Nat.add_le_add_left (by decide) _
+    (by dsimp only [ckaToFig8Adapters, fig8AdaptQ, fig8AdaptR, exprOpW]; omega)
 
 /-- **Single-session `M1` transfer for `dynFig8SingleRed (compilePrngDFAtomic ...)`**. -/
 theorem dynFig8SingleRed_compilePrngDFAtomic_cw_le [SampleableType Pt] (hℓ : ℓ < 10 ^ 6) (idOf : Party → IdentityKey)
@@ -2291,32 +1680,18 @@ theorem dynFig8SingleRed_compilePrngDFAtomic_cw_le [SampleableType Pt] (hℓ : �
         compOpW (sessOpWTight ℓ) RS.finish) ≤
       ckaCW ckaSampL (fun _ => 1150) R₀.init + ckaCW ckaSampL (fun _ => 1150) R₀.handle +
         ckaCW ckaSampL (fun _ => 1150) R₀.finish + 3100000 := by
-  have h1 := dynFig8SingleRed_sessBase_fig8CW_le (K := K) (decT := decT) (W := PrngG Pt) hℓ
-    (prngTargetIface ℓ Pt) (fun _ => 1100) (fun _ => 1124) (fun _ => le_rfl)
-    (compilePrngDFAtomic ℓ Pt C Dh encPt encT idOf lam B0 R₀)
-  have hEq : compilePrngDFAtomic ℓ Pt C Dh encPt encT idOf lam B0 R₀ =
-      compilePureAuxRed (prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-        (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R₀ := by
-    dsimp only [compilePrngDFAtomic, guardRed]; simp only [hℓ, ↓reduceIte]
-  dsimp only; rw [hEq] at h1 ⊢
-  obtain ⟨hMSp, _, _, hMAQ, hMAR⟩ := fig8Adapters_macro_bounds (ℓ := ℓ) (Pt := Pt) (C := C)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
-  obtain ⟨_, hWSp, _, _, _, _, _, _, _, _, _⟩ := fig8Adapters_opW_litW (ℓ := ℓ) (Pt := Pt) (C := C)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
-  have h2 := fig8CW_compilePureAuxRed_cka_le idOf B0
-    (prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-    (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
-    sharpSampM (fun _ => 1124) ckaSampL (fun _ => 1150)
-    (ckaOpMacro_macroLen idOf B0)
-    (ckaOpMacro_opW_sharp idOf B0)
+  obtain ⟨hMSp, _, _, hMAQ, hMAR⟩ := fig8Adapters_macro_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
+  obtain ⟨_, hWSp, _, _, _, _, _, _, _, _, _⟩ := fig8Adapters_opW_litW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
+  refine dynFig8SingleRed_compileCkaCore_cw_le (K := K) (decT := decT) hℓ idOf B0 R₀ _
+    (prngPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
+    (by dsimp only [compilePrngDFAtomic, guardRed]; simp only [hℓ, ↓reduceIte])
+    ckaSampL (ckaOpMacro_macroLen idOf B0) (ckaOpMacro_opW_sharp idOf B0)
     (fun s => by cases s <;> (dsimp only [prngPureAuxBundle, prngSampMacro, macroCompLen, macroExprLen, sharpSampM, ckaSampL]; omega))
     (fun s => by cases s <;> rfl)
     (fun g => by cases g <;> (dsimp only [prngPureAuxBundle, macroCompLen, macroExprLen]; omega))
     (fun g => by cases g <;> rfl)
     (by dsimp only [ckaDFToFig8Adapters, macroExprLen]; omega)
-    (by dsimp only [ckaDFToFig8Adapters, fig8AdaptQDF, fig8AdaptRDF, exprOpW]; omega) R₀
-  refine h1.trans (Nat.le_trans (Nat.add_le_add_right h2 60000) ?_)
-  rw [Nat.add_assoc]; exact Nat.add_le_add_left (by decide) _
+    (by dsimp only [ckaDFToFig8Adapters, fig8AdaptQDF, fig8AdaptRDF, exprOpW]; omega)
 
 /-- **Single-session `M1` transfer for `dynFig8SingleRed (compileFsAtomic ...)`**. -/
 theorem dynFig8SingleRed_compileFsAtomic_cw_le [SampleableType Pt] (hℓ : ℓ < 10 ^ 6) (idOf : Party → IdentityKey)
@@ -2335,32 +1710,18 @@ theorem dynFig8SingleRed_compileFsAtomic_cw_le [SampleableType Pt] (hℓ : ℓ <
         compOpW (sessOpWTight ℓ) RS.finish) ≤
       ckaCW ckaSampL (fun _ => 1150) R₀.init + ckaCW ckaSampL (fun _ => 1150) R₀.handle +
         ckaCW ckaSampL (fun _ => 1150) R₀.finish + 3100000 := by
-  have h1 := dynFig8SingleRed_sessBase_fig8CW_le (K := K) (decT := decT) (W := FsG Pt ℓ) hℓ
-    (fsaeadHeaderIface ℓ Pt) (fun _ => 1100) (fun _ => 1124) (fun _ => le_rfl)
-    (compileFsAtomic ℓ Pt C Dh encPt encT idOf lam B0 R₀)
-  have hEq : compileFsAtomic ℓ Pt C Dh encPt encT idOf lam B0 R₀ =
-      compilePureAuxRed (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-        (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R₀ := by
-    dsimp only [compileFsAtomic, guardRed]; simp only [hℓ, ↓reduceIte]
-  dsimp only; rw [hEq] at h1 ⊢
-  obtain ⟨hMSp, hMAQ, hMAR, _, _⟩ := fig8Adapters_macro_bounds (ℓ := ℓ) (Pt := Pt) (C := C)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
-  obtain ⟨_, hWSp, _, _, _, _, _, _, _, _, _⟩ := fig8Adapters_opW_litW (ℓ := ℓ) (Pt := Pt) (C := C)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
-  have h2 := fig8CW_compilePureAuxRed_cka_le idOf B0
-    (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-    (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
-    sharpSampM (fun _ => 1124) ckaSampL (fun _ => 1150)
-    (ckaOpMacro_macroLen idOf B0)
-    (ckaOpMacro_opW_sharp idOf B0)
+  obtain ⟨hMSp, hMAQ, hMAR, _, _⟩ := fig8Adapters_macro_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
+  obtain ⟨_, hWSp, _, _, _, _, _, _, _, _, _⟩ := fig8Adapters_opW_litW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
+  refine dynFig8SingleRed_compileCkaCore_cw_le (K := K) (decT := decT) hℓ idOf B0 R₀ _
+    (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) (ckaToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
+    (by dsimp only [compileFsAtomic, guardRed]; simp only [hℓ, ↓reduceIte])
+    ckaSampL (ckaOpMacro_macroLen idOf B0) (ckaOpMacro_opW_sharp idOf B0)
     (fun s => by cases s <;> (dsimp only [fsPureAuxBundle, fsSampMacro, macroCompLen, macroExprLen, sharpSampM, ckaSampL]; omega))
     (fun s => by cases s <;> rfl)
     (fun g => by cases g <;> (dsimp only [fsPureAuxBundle, macroCompLen, macroExprLen]; omega))
     (fun g => by cases g <;> rfl)
     (by dsimp only [ckaToFig8Adapters, macroExprLen]; omega)
-    (by dsimp only [ckaToFig8Adapters, fig8AdaptQ, fig8AdaptR, exprOpW]; omega) R₀
-  refine h1.trans (Nat.le_trans (Nat.add_le_add_right h2 60000) ?_)
-  rw [Nat.add_assoc]; exact Nat.add_le_add_left (by decide) _
+    (by dsimp only [ckaToFig8Adapters, fig8AdaptQ, fig8AdaptR, exprOpW]; omega)
 
 /-- **Single-session `M1` transfer for `dynFig8SingleRed (compileFsDFAtomic ...)`**. -/
 theorem dynFig8SingleRed_compileFsDFAtomic_cw_le [SampleableType Pt] (hℓ : ℓ < 10 ^ 6) (idOf : Party → IdentityKey)
@@ -2379,32 +1740,18 @@ theorem dynFig8SingleRed_compileFsDFAtomic_cw_le [SampleableType Pt] (hℓ : ℓ
         compOpW (sessOpWTight ℓ) RS.finish) ≤
       ckaCW ckaSampL (fun _ => 1150) R₀.init + ckaCW ckaSampL (fun _ => 1150) R₀.handle +
         ckaCW ckaSampL (fun _ => 1150) R₀.finish + 3100000 := by
-  have h1 := dynFig8SingleRed_sessBase_fig8CW_le (K := K) (decT := decT) (W := FsG Pt ℓ) hℓ
-    (fsaeadHeaderIface ℓ Pt) (fun _ => 1100) (fun _ => 1124) (fun _ => le_rfl)
-    (compileFsDFAtomic ℓ Pt C Dh encPt encT idOf lam B0 R₀)
-  have hEq : compileFsDFAtomic ℓ Pt C Dh encPt encT idOf lam B0 R₀ =
-      compilePureAuxRed (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-        (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam) R₀ := by
-    dsimp only [compileFsDFAtomic, guardRed]; simp only [hℓ, ↓reduceIte]
-  dsimp only; rw [hEq] at h1 ⊢
-  obtain ⟨hMSp, _, _, hMAQ, hMAR⟩ := fig8Adapters_macro_bounds (ℓ := ℓ) (Pt := Pt) (C := C)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
-  obtain ⟨_, hWSp, _, _, _, _, _, _, _, _, _⟩ := fig8Adapters_opW_litW (ℓ := ℓ) (Pt := Pt) (C := C)
-    (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
-  have h2 := fig8CW_compilePureAuxRed_cka_le idOf B0
-    (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256)))
-    (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
-    sharpSampM (fun _ => 1124) ckaSampL (fun _ => 1150)
-    (ckaOpMacro_macroLen idOf B0)
-    (ckaOpMacro_opW_sharp idOf B0)
+  obtain ⟨hMSp, _, _, hMAQ, hMAR⟩ := fig8Adapters_macro_bounds (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
+  obtain ⟨_, hWSp, _, _, _, _, _, _, _, _, _⟩ := fig8Adapters_opW_litW (ℓ := ℓ) (Pt := Pt) (C := C) (Dh := Dh) (encPt := encPt) (encT := encT) (lam := lam) idOf
+  refine dynFig8SingleRed_compileCkaCore_cw_le (K := K) (decT := decT) hℓ idOf B0 R₀ _
+    (fsPureAuxBundle ℓ Pt C Dh encPt encT idOf lam B0 ($ᵗ (BitVec 256))) (ckaDFToFig8Adapters ℓ Pt C Dh encPt encT idOf lam)
+    (by dsimp only [compileFsDFAtomic, guardRed]; simp only [hℓ, ↓reduceIte])
+    ckaSampL (ckaOpMacro_macroLen idOf B0) (ckaOpMacro_opW_sharp idOf B0)
     (fun s => by cases s <;> (dsimp only [fsPureAuxBundle, fsSampMacro, macroCompLen, macroExprLen, sharpSampM, ckaSampL]; omega))
     (fun s => by cases s <;> rfl)
     (fun g => by cases g <;> (dsimp only [fsPureAuxBundle, macroCompLen, macroExprLen]; omega))
     (fun g => by cases g <;> rfl)
     (by dsimp only [ckaDFToFig8Adapters, macroExprLen]; omega)
-    (by dsimp only [ckaDFToFig8Adapters, fig8AdaptQDF, fig8AdaptRDF, exprOpW]; omega) R₀
-  refine h1.trans (Nat.le_trans (Nat.add_le_add_right h2 60000) ?_)
-  rw [Nat.add_assoc]; exact Nat.add_le_add_left (by decide) _
+    (by dsimp only [ckaDFToFig8Adapters, fig8AdaptQDF, fig8AdaptRDF, exprOpW]; omega)
 
 /-- Trivial `fig8CW` bound for `dummyFig8SmRed` and `dummyFig8SmDFRed`. -/
 theorem dynFig8SingleRed_dummyFig8SmRed_cw_le [SampleableType Pt] {ιW : Type} {W : OracleSpec ιW}

@@ -38,6 +38,7 @@ def Direction.ofSpqrDirection : SpqrDirection → Direction
 def libsignalChainParams (selfSession : Bool) : ChainParams :=
   { maxJump := if selfSession then BitVec.allOnes 32 else 25000#32, maxOooKeys := 2000#32 }
 
+/-- For a non-self session (`false`), `libsignalChainParams` equals `ChainParams.default`. -/
 theorem libsignalChainParams_false : libsignalChainParams false = ChainParams.default := rfl
 
 /-- `spqr::Params` passed by libsignal's session constructors (`ratchet.rs:83–89, 146–152`). -/
@@ -70,6 +71,7 @@ def _root_.CryptoVerification.LibsignalTripleRatchet.SpqrModel.spqrWith (S : Spq
 def spqrV1Session (F : ShaCompress) (K : MlKem) : Spqr (List (BitVec 8)) (List (BitVec 8)) :=
   (spqrV1 F K).spqrWith (spqrV1Init F K)
 
+/-- The `init` field of `spqrV1Session F K` is `spqrV1Init F K`. -/
 theorem spqrV1Session_init (F : ShaCompress) (K : MlKem) :
     (spqrV1Session F K).init = spqrV1Init F K := rfl
 
@@ -85,16 +87,20 @@ def spqrV1SessionUniformCoins (F : ShaCompress) (K : MlKem) : Spqr (List (BitVec
   ⟨spqrV1Init F K, fun st r => (spqrV1 F K).send st (coinBytes r), (spqrV1 F K).recv,
     fun st r => (spqrV1 F K).sendPanics st (coinBytes r), (spqrV1 F K).recvPanics⟩
 
+/-- The `init` field of `spqrV1SessionUniformCoins F K` is `spqrV1Init F K`. -/
 theorem spqrV1SessionB_init (F : ShaCompress) (K : MlKem) :
     (spqrV1SessionUniformCoins F K).init = spqrV1Init F K := rfl
 
+/-- `spqrV1SessionUniformCoins.send` delegates to `spqrV1Session.send` on `coinBytes r`. -/
 theorem spqrV1SessionB_send (F : ShaCompress) (K : MlKem) (st : List (BitVec 8))
     (r : BitVec 512) : (spqrV1SessionUniformCoins F K).send st r = (spqrV1Session F K).send st (coinBytes r) :=
   rfl
 
+/-- `spqrV1SessionUniformCoins.recv` agrees definitionally with `spqrV1Session.recv`. -/
 theorem spqrV1SessionB_recv (F : ShaCompress) (K : MlKem) :
     (spqrV1SessionUniformCoins F K).recv = (spqrV1Session F K).recv := rfl
 
+/-- `coinBytes r` always has length `64`. -/
 theorem coinBytes_length (r : BitVec 512) : (coinBytes r).length = 64 := by
   simp [coinBytes, CryptoVerification.LibsignalAesCbc.toLEBytes]
 

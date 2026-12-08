@@ -32,8 +32,8 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.EdwardsDecomp
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac AbiCallOk)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep (SepProp SepPersistent Dfrac AbiCallOk)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.Common (EdPoint)
 open LibsignalBinary.Generated.Crypto (
   rINvCs7kxhSvIOAtE_6subtle9black_boxhECsk1SDsd9Puwl_16curve25519_dalekAtom

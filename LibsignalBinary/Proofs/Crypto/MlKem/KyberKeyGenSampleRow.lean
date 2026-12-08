@@ -48,11 +48,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberKeyGenSampleRow
 
 open Arm64 (word32OfBytesLE leBytes64 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac MachineRegs CalleeSavedPreserved Reaches
   regsOwn ptsTo ptsToUninit
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement relocSiteAt CodeAtomLoaded word32OfBytesLE_drop_take)
+open AtomSep.ObjLink (CodeAtom LinkPlacement relocSiteAt CodeAtomLoaded word32OfBytesLE_drop_take)
 open CryptoGames.MLKEM (Poly Poly16 bytesToPoly16 sampleNtt sampleMatrixWith zeroPoly)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (PolyVec128)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.NttMul (PolyBounded16 PolyRepresents)
@@ -89,240 +89,68 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KyberKeyGenSampleBase (
 
 /-! ## 1. Tight Region Slice (`+0x31d0 .. +0x376c`, `1,436` B) & Sub-Atoms -/
 
-private theorem kgNeonAtom_len : kyberKeyGenNeonAtom.bytes.length = 0x72d4 := by
-  decide +kernel
-
+private theorem kgNeonAtom_len : kyberKeyGenNeonAtom.bytes.length = 0x72d4 := by decide +kernel
 private theorem kgNeonAtom_align : Nat.max kyberKeyGenNeonAtom.align 4 % 4 = 0 := rfl
 
 private def kgTailBytes : List (BitVec 8) :=
   kyber_slice_bytes% kyberKeyGenNeonAtom 0x31d0 0x59c
 
 private theorem kgTailBytes_eq :
-    kgTailBytes = (kyberKeyGenNeonAtom.bytes.drop 0x31d0).take 0x59c := by
-  decide +kernel
-
-private theorem list_drop_take_sub {α : Type} (l : List α) {base N off len : Nat}
-    (hle : off + len ≤ N) :
-    (((l.drop base).take N).drop off).take len = (l.drop (base + off)).take len := by
-  rw [List.drop_take, List.take_take, List.drop_drop, Nat.min_eq_left (by omega)]
+    kgTailBytes = (kyberKeyGenNeonAtom.bytes.drop 0x31d0).take 0x59c := by decide +kernel
 
 private theorem kgSub_bytes_eq {off len : Nat} {bs : List (BitVec 8)}
-    (hle : off + len ≤ 0x59c) (hslice : bs = (kgTailBytes.drop off).take len) :
+    (hle : off + len ≤ 0x59c := by decide)
+    (hslice : bs = (kgTailBytes.drop off).take len := by decide +kernel) :
     bs = (kyberKeyGenNeonAtom.bytes.drop (0x31d0 + off)).take len := by
-  rw [hslice, kgTailBytes_eq, list_drop_take_sub _ hle]
+  rw [hslice, kgTailBytes_eq, List.drop_take, List.take_take, List.drop_drop,
+      Nat.min_eq_left (by omega)]
 
-private theorem kgBlWord_of_tail {off : Nat} (hle : off + 4 ≤ 0x59c)
-    (hw : (word32OfBytesLE kgTailBytes off) &&& 0xfc000000#32 = 0x94000000#32) :
-    (word32OfBytesLE kyberKeyGenNeonAtom.bytes (0x31d0 + off)) &&& 0xfc000000#32 =
-      0x94000000#32 := by
-  rw [← word32OfBytesLE_drop_take kyberKeyGenNeonAtom.bytes hle, ← kgTailBytes_eq]
-  exact hw
+private theorem kgBlWord_of_off {off : Nat} (hge : 0x31d0 ≤ off := by decide)
+    (hle : off - 0x31d0 + 4 ≤ 0x59c := by decide)
+    (hw : (word32OfBytesLE kgTailBytes (off - 0x31d0)) &&& 0xfc000000#32 = 0x94000000#32 := by decide +kernel) :
+    (word32OfBytesLE kyberKeyGenNeonAtom.bytes off) &&& 0xfc000000#32 = 0x94000000#32 := by
+  rw [show off = 0x31d0 + (off - 0x31d0) by omega,
+      ← word32OfBytesLE_drop_take kyberKeyGenNeonAtom.bytes hle, ← kgTailBytes_eq]; exact hw
 
-private def kgShift1Atom : CodeAtom := subAtom 1450 (kyber_slice_bytes% kyberKeyGenNeonAtom 0x31d0 0x1ec)
-private theorem kgShift1Atom_len : kgShift1Atom.bytes.length = 0x1ec := by decide +kernel
-private theorem kgShift1Atom_norel : kgShift1Atom.relocs = [] := rfl
-private theorem kgShift1Atom_align : Nat.max kgShift1Atom.align 4 % 4 = 0 := rfl
-private theorem kgShift1Atom_sub (pl : LinkPlacement) :
+local macro "def_kg_row_sub" nm:ident lenNm:ident nrNm:ident alNm:ident subNm:ident
+    idx:num start:num len:num rel:num : command => `(
+  private def $nm : CodeAtom := subAtom $idx (kyber_slice_bytes% kyberKeyGenNeonAtom $start $len)
+  private theorem $lenNm : ($nm).bytes.length = $len := by decide +kernel
+  private theorem $nrNm : ($nm).relocs = [] := rfl
+  private theorem $alNm : Nat.max ($nm).align 4 % 4 = 0 := rfl
+  private theorem $subNm (pl : LinkPlacement) :
+      CodeAtomLoaded kyberKeyGenNeonAtom pl ⊢
+        CodeAtomLoaded $nm (shiftPl pl (pl.atomAddr kyberKeyGenNeonAtom.id + BitVec.ofNat 64 $start)) := by
+    rw [show $nm = subAtom $idx ($nm).bytes from rfl]
+    exact codeAtomLoaded_subslice_noRelocs (start := $start) (len := $len) kgNeonAtom_len
+      (kgSub_bytes_eq (off := $rel)) (by decide) (by decide) rfl (by decide) (by decide +kernel)
+)
+
+def_kg_row_sub kgShift1Atom kgShift1Atom_len kgShift1Atom_norel kgShift1Atom_align kgShift1Atom_sub 1450 0x31d0 0x1ec 0x000
+def_kg_row_sub kgShift2Atom kgShift2Atom_len kgShift2Atom_norel kgShift2Atom_align kgShift2Atom_sub 1451 0x33bc 0x228 0x1ec
+def_kg_row_sub kgShift3Atom kgShift3Atom_len kgShift3Atom_norel kgShift3Atom_align kgShift3Atom_sub 1452 0x35e4 0x08 0x414
+def_kg_row_sub kgRow0PreAtom kgRow0PreAtom_len kgRow0PreAtom_norel kgRow0PreAtom_align kgRow0PreAtom_sub 1453 0x35ec 0x2c 0x41c
+def_kg_row_sub kgMidAtom kgMidAtom_len kgMidAtom_norel kgMidAtom_align kgRow0MidAtom_sub 1454 0x361c 0x14 0x44c
+def_kg_row_sub kgRow0FinAtom kgRow0FinAtom_len kgRow0FinAtom_norel kgRow0FinAtom_align kgRow0FinAtom_sub 1455 0x3634 0x14 0x464
+def_kg_row_sub kgRow1BrAtom kgRow1BrAtom_len kgRow1BrAtom_norel kgRow1BrAtom_align kgRow1BrAtom_sub 1456 0x364c 0x28 0x47c
+def_kg_row_sub kgRow1FinAtom kgRow1FinAtom_len kgRow1FinAtom_norel kgRow1FinAtom_align kgRow1FinAtom_sub 1457 0x3690 0x14 0x4c0
+def_kg_row_sub kgRow2BrAtom kgRow2BrAtom_len kgRow2BrAtom_norel kgRow2BrAtom_align kgRow2BrAtom_sub 1458 0x36a8 0x30 0x4d8
+def_kg_row_sub kgRow2FinAtom kgRow2FinAtom_len kgRow2FinAtom_norel kgRow2FinAtom_align kgRow2FinAtom_sub 1459 0x36f4 0x14 0x524
+def_kg_row_sub kgRow3BrAtom kgRow3BrAtom_len kgRow3BrAtom_norel kgRow3BrAtom_align kgRow3BrAtom_sub 1460 0x370c 0x20 0x53c
+def_kg_row_sub kgRow3FinAtom kgRow3FinAtom_len kgRow3FinAtom_norel kgRow3FinAtom_align kgRow3FinAtom_sub 1461 0x3748 0x18 0x578
+def_kg_row_sub kgRow3JmpAtom kgRow3JmpAtom_len kgRow3JmpAtom_norel kgRow3JmpAtom_align kgRow3JmpAtom_sub 1462 0x3764 0x08 0x594
+
+private theorem kgMid_sub (pl : LinkPlacement) (start rel : Nat)
+    (hs : start = 0x31d0 + rel := by decide) (hle : rel + 0x14 ≤ 0x59c := by decide)
+    (hstart4 : start % 4 = 0 := by decide)
+    (heq : kgMidAtom.bytes = (kgTailBytes.drop rel).take 0x14 := by decide +kernel)
+    (hrel : kyberKeyGenNeonAtom.relocs.all
+      (fun r => decide (r.offset < start ∨ start + 0x14 ≤ r.offset)) = true := by decide +kernel) :
     CodeAtomLoaded kyberKeyGenNeonAtom pl ⊢
-      CodeAtomLoaded kgShift1Atom (shiftPl pl (pl.atomAddr kyberKeyGenNeonAtom.id + 0x31d0#64)) := by
-  rw [show kgShift1Atom = subAtom 1450 kgShift1Atom.bytes from rfl]
-  exact codeAtomLoaded_subslice_noRelocs (start := 0x31d0) (len := 0x1ec) kgNeonAtom_len
-    (kgSub_bytes_eq (off := 0x000) (by decide) (by decide +kernel))
-    (by decide) (by decide) rfl (by decide) (by decide +kernel)
-
-private def kgShift2Atom : CodeAtom := subAtom 1451 (kyber_slice_bytes% kyberKeyGenNeonAtom 0x33bc 0x228)
-private theorem kgShift2Atom_len : kgShift2Atom.bytes.length = 0x228 := by decide +kernel
-private theorem kgShift2Atom_norel : kgShift2Atom.relocs = [] := rfl
-private theorem kgShift2Atom_align : Nat.max kgShift2Atom.align 4 % 4 = 0 := rfl
-private theorem kgShift2Atom_sub (pl : LinkPlacement) :
-    CodeAtomLoaded kyberKeyGenNeonAtom pl ⊢
-      CodeAtomLoaded kgShift2Atom (shiftPl pl (pl.atomAddr kyberKeyGenNeonAtom.id + 0x33bc#64)) := by
-  rw [show kgShift2Atom = subAtom 1451 kgShift2Atom.bytes from rfl]
-  exact codeAtomLoaded_subslice_noRelocs (start := 0x33bc) (len := 0x228) kgNeonAtom_len
-    (kgSub_bytes_eq (off := 0x1ec) (by decide) (by decide +kernel))
-    (by decide) (by decide) rfl (by decide) (by decide +kernel)
-
-private def kgShift3Atom : CodeAtom := subAtom 1452 (kyber_slice_bytes% kyberKeyGenNeonAtom 0x35e4 0x08)
-private theorem kgShift3Atom_len : kgShift3Atom.bytes.length = 0x08 := by decide +kernel
-private theorem kgShift3Atom_norel : kgShift3Atom.relocs = [] := rfl
-private theorem kgShift3Atom_align : Nat.max kgShift3Atom.align 4 % 4 = 0 := rfl
-private theorem kgShift3Atom_sub (pl : LinkPlacement) :
-    CodeAtomLoaded kyberKeyGenNeonAtom pl ⊢
-      CodeAtomLoaded kgShift3Atom (shiftPl pl (pl.atomAddr kyberKeyGenNeonAtom.id + 0x35e4#64)) := by
-  rw [show kgShift3Atom = subAtom 1452 kgShift3Atom.bytes from rfl]
-  exact codeAtomLoaded_subslice_noRelocs (start := 0x35e4) (len := 0x08) kgNeonAtom_len
-    (kgSub_bytes_eq (off := 0x414) (by decide) (by decide +kernel))
-    (by decide) (by decide) rfl (by decide) (by decide +kernel)
-
-private def kgRow0PreAtom : CodeAtom := subAtom 1453 (kyber_slice_bytes% kyberKeyGenNeonAtom 0x35ec 0x2c)
-private theorem kgRow0PreAtom_len : kgRow0PreAtom.bytes.length = 0x2c := by decide +kernel
-private theorem kgRow0PreAtom_norel : kgRow0PreAtom.relocs = [] := rfl
-private theorem kgRow0PreAtom_align : Nat.max kgRow0PreAtom.align 4 % 4 = 0 := rfl
-private theorem kgRow0PreAtom_sub (pl : LinkPlacement) :
-    CodeAtomLoaded kyberKeyGenNeonAtom pl ⊢
-      CodeAtomLoaded kgRow0PreAtom (shiftPl pl (pl.atomAddr kyberKeyGenNeonAtom.id + 0x35ec#64)) := by
-  rw [show kgRow0PreAtom = subAtom 1453 kgRow0PreAtom.bytes from rfl]
-  exact codeAtomLoaded_subslice_noRelocs (start := 0x35ec) (len := 0x2c) kgNeonAtom_len
-    (kgSub_bytes_eq (off := 0x41c) (by decide) (by decide +kernel))
-    (by decide) (by decide) rfl (by decide) (by decide +kernel)
-
-private def kgMidAtom : CodeAtom := subAtom 1454 (kyber_slice_bytes% kyberKeyGenNeonAtom 0x361c 0x14)
-private theorem kgMidAtom_len : kgMidAtom.bytes.length = 0x14 := by decide +kernel
-private theorem kgMidAtom_norel : kgMidAtom.relocs = [] := rfl
-private theorem kgMidAtom_align : Nat.max kgMidAtom.align 4 % 4 = 0 := rfl
-
-private theorem kgRow0MidAtom_sub (pl : LinkPlacement) :
-    CodeAtomLoaded kyberKeyGenNeonAtom pl ⊢
-      CodeAtomLoaded kgMidAtom (shiftPl pl (pl.atomAddr kyberKeyGenNeonAtom.id + 0x361c#64)) := by
+      CodeAtomLoaded kgMidAtom (shiftPl pl (pl.atomAddr kyberKeyGenNeonAtom.id + BitVec.ofNat 64 start)) := by
   rw [show kgMidAtom = subAtom 1454 kgMidAtom.bytes from rfl]
-  exact codeAtomLoaded_subslice_noRelocs (start := 0x361c) (len := 0x14) kgNeonAtom_len
-    (kgSub_bytes_eq (off := 0x44c) (by decide) (by decide +kernel))
-    (by decide) (by decide) rfl (by decide) (by decide +kernel)
-
-private theorem kgRow1MidAtom_sub (pl : LinkPlacement) :
-    CodeAtomLoaded kyberKeyGenNeonAtom pl ⊢
-      CodeAtomLoaded kgMidAtom (shiftPl pl (pl.atomAddr kyberKeyGenNeonAtom.id + 0x3678#64)) := by
-  rw [show kgMidAtom = subAtom 1454 kgMidAtom.bytes from rfl]
-  exact codeAtomLoaded_subslice_noRelocs (start := 0x3678) (len := 0x14) kgNeonAtom_len
-    (kgSub_bytes_eq (off := 0x4a8) (by decide) (by decide +kernel))
-    (by decide) (by decide) rfl (by decide) (by decide +kernel)
-
-private theorem kgRow2MidAtom_sub (pl : LinkPlacement) :
-    CodeAtomLoaded kyberKeyGenNeonAtom pl ⊢
-      CodeAtomLoaded kgMidAtom (shiftPl pl (pl.atomAddr kyberKeyGenNeonAtom.id + 0x36dc#64)) := by
-  rw [show kgMidAtom = subAtom 1454 kgMidAtom.bytes from rfl]
-  exact codeAtomLoaded_subslice_noRelocs (start := 0x36dc) (len := 0x14) kgNeonAtom_len
-    (kgSub_bytes_eq (off := 0x50c) (by decide) (by decide +kernel))
-    (by decide) (by decide) rfl (by decide) (by decide +kernel)
-
-private theorem kgRow3MidAtom_sub (pl : LinkPlacement) :
-    CodeAtomLoaded kyberKeyGenNeonAtom pl ⊢
-      CodeAtomLoaded kgMidAtom (shiftPl pl (pl.atomAddr kyberKeyGenNeonAtom.id + 0x3730#64)) := by
-  rw [show kgMidAtom = subAtom 1454 kgMidAtom.bytes from rfl]
-  exact codeAtomLoaded_subslice_noRelocs (start := 0x3730) (len := 0x14) kgNeonAtom_len
-    (kgSub_bytes_eq (off := 0x560) (by decide) (by decide +kernel))
-    (by decide) (by decide) rfl (by decide) (by decide +kernel)
-
-private def kgRow0FinAtom : CodeAtom := subAtom 1455 (kyber_slice_bytes% kyberKeyGenNeonAtom 0x3634 0x14)
-private theorem kgRow0FinAtom_len : kgRow0FinAtom.bytes.length = 0x14 := by decide +kernel
-private theorem kgRow0FinAtom_norel : kgRow0FinAtom.relocs = [] := rfl
-private theorem kgRow0FinAtom_align : Nat.max kgRow0FinAtom.align 4 % 4 = 0 := rfl
-private theorem kgRow0FinAtom_sub (pl : LinkPlacement) :
-    CodeAtomLoaded kyberKeyGenNeonAtom pl ⊢
-      CodeAtomLoaded kgRow0FinAtom (shiftPl pl (pl.atomAddr kyberKeyGenNeonAtom.id + 0x3634#64)) := by
-  rw [show kgRow0FinAtom = subAtom 1455 kgRow0FinAtom.bytes from rfl]
-  exact codeAtomLoaded_subslice_noRelocs (start := 0x3634) (len := 0x14) kgNeonAtom_len
-    (kgSub_bytes_eq (off := 0x464) (by decide) (by decide +kernel))
-    (by decide) (by decide) rfl (by decide) (by decide +kernel)
-
-private def kgRow1BrAtom : CodeAtom := subAtom 1456 (kyber_slice_bytes% kyberKeyGenNeonAtom 0x364c 0x28)
-private theorem kgRow1BrAtom_len : kgRow1BrAtom.bytes.length = 0x28 := by decide +kernel
-private theorem kgRow1BrAtom_norel : kgRow1BrAtom.relocs = [] := rfl
-private theorem kgRow1BrAtom_align : Nat.max kgRow1BrAtom.align 4 % 4 = 0 := rfl
-private theorem kgRow1BrAtom_sub (pl : LinkPlacement) :
-    CodeAtomLoaded kyberKeyGenNeonAtom pl ⊢
-      CodeAtomLoaded kgRow1BrAtom (shiftPl pl (pl.atomAddr kyberKeyGenNeonAtom.id + 0x364c#64)) := by
-  rw [show kgRow1BrAtom = subAtom 1456 kgRow1BrAtom.bytes from rfl]
-  exact codeAtomLoaded_subslice_noRelocs (start := 0x364c) (len := 0x28) kgNeonAtom_len
-    (kgSub_bytes_eq (off := 0x47c) (by decide) (by decide +kernel))
-    (by decide) (by decide) rfl (by decide) (by decide +kernel)
-
-private def kgRow1FinAtom : CodeAtom := subAtom 1457 (kyber_slice_bytes% kyberKeyGenNeonAtom 0x3690 0x14)
-private theorem kgRow1FinAtom_len : kgRow1FinAtom.bytes.length = 0x14 := by decide +kernel
-private theorem kgRow1FinAtom_norel : kgRow1FinAtom.relocs = [] := rfl
-private theorem kgRow1FinAtom_align : Nat.max kgRow1FinAtom.align 4 % 4 = 0 := rfl
-private theorem kgRow1FinAtom_sub (pl : LinkPlacement) :
-    CodeAtomLoaded kyberKeyGenNeonAtom pl ⊢
-      CodeAtomLoaded kgRow1FinAtom (shiftPl pl (pl.atomAddr kyberKeyGenNeonAtom.id + 0x3690#64)) := by
-  rw [show kgRow1FinAtom = subAtom 1457 kgRow1FinAtom.bytes from rfl]
-  exact codeAtomLoaded_subslice_noRelocs (start := 0x3690) (len := 0x14) kgNeonAtom_len
-    (kgSub_bytes_eq (off := 0x4c0) (by decide) (by decide +kernel))
-    (by decide) (by decide) rfl (by decide) (by decide +kernel)
-
-private def kgRow2BrAtom : CodeAtom := subAtom 1458 (kyber_slice_bytes% kyberKeyGenNeonAtom 0x36a8 0x30)
-private theorem kgRow2BrAtom_len : kgRow2BrAtom.bytes.length = 0x30 := by decide +kernel
-private theorem kgRow2BrAtom_norel : kgRow2BrAtom.relocs = [] := rfl
-private theorem kgRow2BrAtom_align : Nat.max kgRow2BrAtom.align 4 % 4 = 0 := rfl
-private theorem kgRow2BrAtom_sub (pl : LinkPlacement) :
-    CodeAtomLoaded kyberKeyGenNeonAtom pl ⊢
-      CodeAtomLoaded kgRow2BrAtom (shiftPl pl (pl.atomAddr kyberKeyGenNeonAtom.id + 0x36a8#64)) := by
-  rw [show kgRow2BrAtom = subAtom 1458 kgRow2BrAtom.bytes from rfl]
-  exact codeAtomLoaded_subslice_noRelocs (start := 0x36a8) (len := 0x30) kgNeonAtom_len
-    (kgSub_bytes_eq (off := 0x4d8) (by decide) (by decide +kernel))
-    (by decide) (by decide) rfl (by decide) (by decide +kernel)
-
-private def kgRow2FinAtom : CodeAtom := subAtom 1459 (kyber_slice_bytes% kyberKeyGenNeonAtom 0x36f4 0x14)
-private theorem kgRow2FinAtom_len : kgRow2FinAtom.bytes.length = 0x14 := by decide +kernel
-private theorem kgRow2FinAtom_norel : kgRow2FinAtom.relocs = [] := rfl
-private theorem kgRow2FinAtom_align : Nat.max kgRow2FinAtom.align 4 % 4 = 0 := rfl
-private theorem kgRow2FinAtom_sub (pl : LinkPlacement) :
-    CodeAtomLoaded kyberKeyGenNeonAtom pl ⊢
-      CodeAtomLoaded kgRow2FinAtom (shiftPl pl (pl.atomAddr kyberKeyGenNeonAtom.id + 0x36f4#64)) := by
-  rw [show kgRow2FinAtom = subAtom 1459 kgRow2FinAtom.bytes from rfl]
-  exact codeAtomLoaded_subslice_noRelocs (start := 0x36f4) (len := 0x14) kgNeonAtom_len
-    (kgSub_bytes_eq (off := 0x524) (by decide) (by decide +kernel))
-    (by decide) (by decide) rfl (by decide) (by decide +kernel)
-
-private def kgRow3BrAtom : CodeAtom := subAtom 1460 (kyber_slice_bytes% kyberKeyGenNeonAtom 0x370c 0x20)
-private theorem kgRow3BrAtom_len : kgRow3BrAtom.bytes.length = 0x20 := by decide +kernel
-private theorem kgRow3BrAtom_norel : kgRow3BrAtom.relocs = [] := rfl
-private theorem kgRow3BrAtom_align : Nat.max kgRow3BrAtom.align 4 % 4 = 0 := rfl
-private theorem kgRow3BrAtom_sub (pl : LinkPlacement) :
-    CodeAtomLoaded kyberKeyGenNeonAtom pl ⊢
-      CodeAtomLoaded kgRow3BrAtom (shiftPl pl (pl.atomAddr kyberKeyGenNeonAtom.id + 0x370c#64)) := by
-  rw [show kgRow3BrAtom = subAtom 1460 kgRow3BrAtom.bytes from rfl]
-  exact codeAtomLoaded_subslice_noRelocs (start := 0x370c) (len := 0x20) kgNeonAtom_len
-    (kgSub_bytes_eq (off := 0x53c) (by decide) (by decide +kernel))
-    (by decide) (by decide) rfl (by decide) (by decide +kernel)
-
-private def kgRow3FinAtom : CodeAtom := subAtom 1461 (kyber_slice_bytes% kyberKeyGenNeonAtom 0x3748 0x18)
-private theorem kgRow3FinAtom_len : kgRow3FinAtom.bytes.length = 0x18 := by decide +kernel
-private theorem kgRow3FinAtom_norel : kgRow3FinAtom.relocs = [] := rfl
-private theorem kgRow3FinAtom_align : Nat.max kgRow3FinAtom.align 4 % 4 = 0 := rfl
-private theorem kgRow3FinAtom_sub (pl : LinkPlacement) :
-    CodeAtomLoaded kyberKeyGenNeonAtom pl ⊢
-      CodeAtomLoaded kgRow3FinAtom (shiftPl pl (pl.atomAddr kyberKeyGenNeonAtom.id + 0x3748#64)) := by
-  rw [show kgRow3FinAtom = subAtom 1461 kgRow3FinAtom.bytes from rfl]
-  exact codeAtomLoaded_subslice_noRelocs (start := 0x3748) (len := 0x18) kgNeonAtom_len
-    (kgSub_bytes_eq (off := 0x578) (by decide) (by decide +kernel))
-    (by decide) (by decide) rfl (by decide) (by decide +kernel)
-
-private def kgRow3JmpAtom : CodeAtom := subAtom 1462 (kyber_slice_bytes% kyberKeyGenNeonAtom 0x3764 0x08)
-private theorem kgRow3JmpAtom_len : kgRow3JmpAtom.bytes.length = 0x08 := by decide +kernel
-private theorem kgRow3JmpAtom_norel : kgRow3JmpAtom.relocs = [] := rfl
-private theorem kgRow3JmpAtom_align : Nat.max kgRow3JmpAtom.align 4 % 4 = 0 := rfl
-private theorem kgRow3JmpAtom_sub (pl : LinkPlacement) :
-    CodeAtomLoaded kyberKeyGenNeonAtom pl ⊢
-      CodeAtomLoaded kgRow3JmpAtom (shiftPl pl (pl.atomAddr kyberKeyGenNeonAtom.id + 0x3764#64)) := by
-  rw [show kgRow3JmpAtom = subAtom 1462 kgRow3JmpAtom.bytes from rfl]
-  exact codeAtomLoaded_subslice_noRelocs (start := 0x3764) (len := 0x08) kgNeonAtom_len
-    (kgSub_bytes_eq (off := 0x594) (by decide) (by decide +kernel))
-    (by decide) (by decide) rfl (by decide) (by decide +kernel)
-
-private theorem kg_rel_3618 : relocSiteAt kyberKeyGenNeonAtom.relocs 0x3618 = some ⟨0x3618, .call26, .sym "memcpy" false, 0⟩ := by decide +kernel
-private theorem kg_w0_3618 : (word32OfBytesLE kyberKeyGenNeonAtom.bytes 0x3618) &&& 0xfc000000#32 = 0x94000000#32 := kgBlWord_of_tail (off := 0x448) (by decide) (by decide +kernel)
-private theorem kg_rel_3630 : relocSiteAt kyberKeyGenNeonAtom.relocs 0x3630 = some ⟨0x3630, .call26, .sym "memcpy" false, 0⟩ := by decide +kernel
-private theorem kg_w0_3630 : (word32OfBytesLE kyberKeyGenNeonAtom.bytes 0x3630) &&& 0xfc000000#32 = 0x94000000#32 := kgBlWord_of_tail (off := 0x460) (by decide) (by decide +kernel)
-private theorem kg_rel_3648 : relocSiteAt kyberKeyGenNeonAtom.relocs 0x3648 = some ⟨0x3648, .call26, .sym "memcpy" false, 0⟩ := by decide +kernel
-private theorem kg_w0_3648 : (word32OfBytesLE kyberKeyGenNeonAtom.bytes 0x3648) &&& 0xfc000000#32 = 0x94000000#32 := kgBlWord_of_tail (off := 0x478) (by decide) (by decide +kernel)
-private theorem kg_rel_3674 : relocSiteAt kyberKeyGenNeonAtom.relocs 0x3674 = some ⟨0x3674, .call26, .sym "memcpy" false, 0⟩ := by decide +kernel
-private theorem kg_w0_3674 : (word32OfBytesLE kyberKeyGenNeonAtom.bytes 0x3674) &&& 0xfc000000#32 = 0x94000000#32 := kgBlWord_of_tail (off := 0x4a4) (by decide) (by decide +kernel)
-private theorem kg_rel_368c : relocSiteAt kyberKeyGenNeonAtom.relocs 0x368c = some ⟨0x368c, .call26, .sym "memcpy" false, 0⟩ := by decide +kernel
-private theorem kg_w0_368c : (word32OfBytesLE kyberKeyGenNeonAtom.bytes 0x368c) &&& 0xfc000000#32 = 0x94000000#32 := kgBlWord_of_tail (off := 0x4bc) (by decide) (by decide +kernel)
-private theorem kg_rel_36a4 : relocSiteAt kyberKeyGenNeonAtom.relocs 0x36a4 = some ⟨0x36a4, .call26, .sym "memcpy" false, 0⟩ := by decide +kernel
-private theorem kg_w0_36a4 : (word32OfBytesLE kyberKeyGenNeonAtom.bytes 0x36a4) &&& 0xfc000000#32 = 0x94000000#32 := kgBlWord_of_tail (off := 0x4d4) (by decide) (by decide +kernel)
-private theorem kg_rel_36d8 : relocSiteAt kyberKeyGenNeonAtom.relocs 0x36d8 = some ⟨0x36d8, .call26, .sym "memcpy" false, 0⟩ := by decide +kernel
-private theorem kg_w0_36d8 : (word32OfBytesLE kyberKeyGenNeonAtom.bytes 0x36d8) &&& 0xfc000000#32 = 0x94000000#32 := kgBlWord_of_tail (off := 0x508) (by decide) (by decide +kernel)
-private theorem kg_rel_36f0 : relocSiteAt kyberKeyGenNeonAtom.relocs 0x36f0 = some ⟨0x36f0, .call26, .sym "memcpy" false, 0⟩ := by decide +kernel
-private theorem kg_w0_36f0 : (word32OfBytesLE kyberKeyGenNeonAtom.bytes 0x36f0) &&& 0xfc000000#32 = 0x94000000#32 := kgBlWord_of_tail (off := 0x520) (by decide) (by decide +kernel)
-private theorem kg_rel_3708 : relocSiteAt kyberKeyGenNeonAtom.relocs 0x3708 = some ⟨0x3708, .call26, .sym "memcpy" false, 0⟩ := by decide +kernel
-private theorem kg_w0_3708 : (word32OfBytesLE kyberKeyGenNeonAtom.bytes 0x3708) &&& 0xfc000000#32 = 0x94000000#32 := kgBlWord_of_tail (off := 0x538) (by decide) (by decide +kernel)
-private theorem kg_rel_372c : relocSiteAt kyberKeyGenNeonAtom.relocs 0x372c = some ⟨0x372c, .call26, .sym "memcpy" false, 0⟩ := by decide +kernel
-private theorem kg_w0_372c : (word32OfBytesLE kyberKeyGenNeonAtom.bytes 0x372c) &&& 0xfc000000#32 = 0x94000000#32 := kgBlWord_of_tail (off := 0x55c) (by decide) (by decide +kernel)
-private theorem kg_rel_3744 : relocSiteAt kyberKeyGenNeonAtom.relocs 0x3744 = some ⟨0x3744, .call26, .sym "memcpy" false, 0⟩ := by decide +kernel
-private theorem kg_w0_3744 : (word32OfBytesLE kyberKeyGenNeonAtom.bytes 0x3744) &&& 0xfc000000#32 = 0x94000000#32 := kgBlWord_of_tail (off := 0x574) (by decide) (by decide +kernel)
-private theorem kg_rel_3760 : relocSiteAt kyberKeyGenNeonAtom.relocs 0x3760 = some ⟨0x3760, .call26, .sym "memcpy" false, 0⟩ := by decide +kernel
-private theorem kg_w0_3760 : (word32OfBytesLE kyberKeyGenNeonAtom.bytes 0x3760) &&& 0xfc000000#32 = 0x94000000#32 := kgBlWord_of_tail (off := 0x590) (by decide) (by decide +kernel)
+  exact codeAtomLoaded_subslice_noRelocs (start := start) (len := 0x14) kgNeonAtom_len
+    (by subst hs; exact kgSub_bytes_eq hle heq) (by decide) hstart4 rfl (by omega) hrel
 
 /-! ## 2. NEON Slot-Shift Phase (`+0x31d0 → +0x35ec`) -/
 
@@ -342,8 +170,13 @@ private theorem split_hdr128_0_4 (sp : BitVec 64) :
       (ptsTo (sp + 0x0950#64) .full (leBytes64 0#64) ∗
        ptsTo (sp + 0x0958#64) .full (leBytes64 4#64)) := by
   rw [show leBytes128 0x00000000000000040000000000000000#128 = leBytes64 0#64 ++ leBytes64 4#64 by decide,
-      Carbon.ptsTo_append (by rw [Carbon.length_leBytes64, Carbon.length_leBytes64]; decide),
-      Carbon.length_leBytes64, Carbon.atomAddr_add_off_add sp 0x0950 8]
+      AtomSep.ptsTo_append (by rw [AtomSep.length_leBytes64, AtomSep.length_leBytes64]; decide),
+      AtomSep.length_leBytes64, AtomSep.atomAddr_add_off_add sp 0x0950 8]
+
+private theorem uninit_split2 (sp : BitVec 64) (off a b : Nat) (h : a + b ≤ 2 ^ 64 := by decide) :
+    ptsToUninit (sp + BitVec.ofNat 64 off) (a + b) =
+      (ptsToUninit (sp + BitVec.ofNat 64 off) a ∗ ptsToUninit (sp + BitVec.ofNat 64 (off + a)) b) := by
+  rw [AtomSep.ptsToUninit_add h, AtomSep.atomAddr_add_off_add sp off a]
 
 set_option maxHeartbeats 400000 in
 set_option maxRecDepth 4000 in
@@ -374,10 +207,7 @@ private theorem kg_shift_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   have hb2 : (packHalfwordsLE h2).length = 544 := by rw [packHalfwordsLE_length, hh2]
   have hb3 : (packHalfwordsLE h3).length = 544 := by rw [packHalfwordsLE_length, hh3]
   rcases hps with ⟨⟨hsp, hx29, hx19, hx20, hx21, _, hx23, hx24, _, _, hx27, _⟩, hx1⟩
-  rcases rb with ⟨x0, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15,
-    x16, x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, rsp, pstate, fpsr, sv⟩
-  rcases sv with ⟨v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15,
-    v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31⟩
+  rcases rb with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, sv⟩; cases sv
   dsimp only at hsp hx1 hx19 hx20 hx21 hx23 hx24 hx27 hx29; cases hsp.symm
   dsimp only [kgPostRefillOff]
   rw [slots4_0950_eq sp h0 h1 h2 h3,
@@ -396,10 +226,7 @@ private theorem kg_shift_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   sym_sample_seg kgShift2Atom kgShift2Atom_len kgShift2Atom_norel kgShift2Atom_align hsp16 to 0x228
   refine bind_regs_code fun rbS2 hrbS2 => ?_
   exit_seg 0x33bc 0x228; flat_sp; prep_sp16 sp [] [0x1160]
-  rw [show ptsToUninit (sp + 0x1160#64) 16 =
-      (ptsToUninit (sp + 0x1160#64) 8 ∗ ptsToUninit (sp + 0x1168#64) 8) by
-    rw [show (16 : Nat) = 8 + 8 from rfl, Carbon.ptsToUninit_add (by decide),
-        Carbon.atomAddr_add_off_add sp 0x1160 8]]
+  rw [uninit_split2 sp 0x1160 8 8, show BitVec.ofNat 64 (0x1160 + 8) = 0x1168#64 from rfl]
   flat_sp; rw [hrbS2]
   refine enter_seg_block 0x35e4 (ctx_kyberKeyGenNeon pl) (kgShift3Atom_sub pl) ?_
   sym_sample_seg kgShift3Atom kgShift3Atom_len kgShift3Atom_norel kgShift3Atom_align hsp16 to 0x04
@@ -420,10 +247,7 @@ private theorem kg_shift_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
   rw [fold_words32_to_take512 (by omega)]
   uninit_sp8 sp [0x0950, 0x0958, 0x1160]
   pull_sp_group sp [0x0950, 0x0958]
-  rw [show (ptsToUninit (sp + 0x0950#64) 8 ∗ ptsToUninit (sp + 0x0958#64) 8) =
-      ptsToUninit (sp + 0x0950#64) 16 by
-    rw [show (16 : Nat) = 8 + 8 from rfl, Carbon.ptsToUninit_add (by decide),
-        Carbon.atomAddr_add_off_add sp 0x0950 8]]
+  rw [← uninit_split2 sp 0x0950 8 8]
   prep_sp16_flat sp [] [0x1170, 0x1180, 0x1190, 0x11a0, 0x11b0, 0x11c0]
   pull_sp_group sp [0x1168, 0x1170, 0x1180, 0x1190, 0x11a0, 0x11b0, 0x11c0]
   rw [show (ptsToUninit (sp + 0x1168#64) 8 ∗
@@ -432,21 +256,16 @@ private theorem kg_shift_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlaceme
           (ptsToUninit (sp + 0x11b0#64) 16 ∗ ptsToUninit (sp + 0x11c0#64) 16)))))) =
       ptsToUninit (sp + 0x1168#64) 104 by
     symm
-    rw [show (104 : Nat) = 8 + (16 + (16 + (16 + (16 + (16 + 16))))) from rfl,
-        Carbon.ptsToUninit_add (by decide), Carbon.atomAddr_add_off_add sp 0x1168 8,
-        Carbon.ptsToUninit_add (by decide), Carbon.atomAddr_add_off_add sp 0x1170 16,
-        Carbon.ptsToUninit_add (by decide), Carbon.atomAddr_add_off_add sp 0x1180 16,
-        Carbon.ptsToUninit_add (by decide), Carbon.atomAddr_add_off_add sp 0x1190 16,
-        Carbon.ptsToUninit_add (by decide), Carbon.atomAddr_add_off_add sp 0x11a0 16,
-        Carbon.ptsToUninit_add (by decide), Carbon.atomAddr_add_off_add sp 0x11b0 16]]
+    rw [show (104 : Nat) = 8 + (16 + (16 + (16 + (16 + (16 + 16))))) from rfl]
+    repeat rw [AtomSep.ptsToUninit_add (by decide)]
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]]
   pull_sp_group sp [0x040, 0x050, 0x060, 0x070, 0x080, 0x088, 0x090, 0x098, 0x0a0, 0x0c0, 0x0d0, 0x0e0, 0x0f0, 0x100]
   change Reaches onExit _ (KyberKeyGenLoadedCtx pl ∗ (regsOwn rb' ∗ (kgRowConsts sp rho ∗ _))) post
-  refine Carbon.Reaches.mono_pre ?_
+  refine AtomSep.Reaches.mono_pre (by sep_perm)
     (hcont rb' (by rw [hrb']) (by rw [hrb']; exact hx1) (by rw [hrb']; exact hx19)
       (by rw [hrb']; exact hx20) (by rw [hrb']; exact hx21) (by rw [hrb'])
       (by rw [hrb']; exact hx23) (by rw [hrb']; exact hx24) (by rw [hrb']; exact hx27)
       (by rw [hrb']) (by rw [hrb']; exact hx29))
-  sep_perm
 
 /-! ## 3. Shared `3 × memcpy` Row Bounce Combinator & 4-Row Column Dispatch (`+0x35ec → +0x023c`) -/
 
@@ -455,7 +274,7 @@ private theorem merge_8_512 {sp : BitVec 64} (off off8 : Nat) (hoff8 : off + 8 =
     (ptsTo (sp + BitVec.ofNat 64 off) .full hdr ∗ ptsTo (sp + BitVec.ofNat 64 off8) .full p) =
       ptsTo (sp + BitVec.ofNat 64 off) .full (hdr ++ p) := by
   subst hoff8
-  rw [Carbon.ptsTo_append (by rw [hhdr, hp]; decide), hhdr, Carbon.atomAddr_add_off_add sp off 8]
+  rw [AtomSep.ptsTo_append (by rw [hhdr, hp]; decide), hhdr, AtomSep.atomAddr_add_off_add sp off 8]
 
 private def KgColKeepRegs (pl : LinkPlacement) (sp colPtr : BitVec 64) (c rNext : Nat)
     (rb : MachineRegs) : Prop :=
@@ -484,16 +303,7 @@ private theorem step_kg_row_bounce {onExit : ProcessOutcome → Prop} {pl : Link
     {sp colPtr : BitVec 64} (hsp16 : sp.toNat % 16 = 0) (hspBnd : sp.toNat + 0x6400 ≤ 2 ^ 64)
     (hcolBnd : colPtr.toNat + 0x1a00 ≤ 2 ^ 64)
     {c rNext : Nat} {hdr8 pBs : List (BitVec 8)} (hhdr : hdr8.length = 8) (hp : pBs.length = 512)
-    (off1 off2 off3 srcOff dstOff : Nat) (hsrcOff : srcOff + 512 ≤ 0x6400) (hdstOff : dstOff + 512 ≤ 0x1a00)
-    (hven1 : pl.veneerAt kyberKeyGenNeonAtom.id off1 = none)
-    (hrel1 : relocSiteAt kyberKeyGenNeonAtom.relocs off1 = some ⟨off1, .call26, .sym "memcpy" false, 0⟩)
-    (hw1 : (word32OfBytesLE kyberKeyGenNeonAtom.bytes off1) &&& 0xfc000000#32 = 0x94000000#32)
-    (hven2 : pl.veneerAt kyberKeyGenNeonAtom.id off2 = none)
-    (hrel2 : relocSiteAt kyberKeyGenNeonAtom.relocs off2 = some ⟨off2, .call26, .sym "memcpy" false, 0⟩)
-    (hw2 : (word32OfBytesLE kyberKeyGenNeonAtom.bytes off2) &&& 0xfc000000#32 = 0x94000000#32)
-    (hven3 : pl.veneerAt kyberKeyGenNeonAtom.id off3 = none)
-    (hrel3 : relocSiteAt kyberKeyGenNeonAtom.relocs off3 = some ⟨off3, .call26, .sym "memcpy" false, 0⟩)
-    (hw3 : (word32OfBytesLE kyberKeyGenNeonAtom.bytes off3) &&& 0xfc000000#32 = 0x94000000#32)
+    (off1 off2 off3 srcOff dstOff : Nat)
     (hmid_step : ∀ (rb1 : MachineRegs) (rT : SepProp) (pst : BitVec 64 → SepProp),
       KgColKeepRegs pl sp colPtr c rNext rb1 →
       (∀ rb2 : MachineRegs, KgColKeepRegs pl sp colPtr c rNext rb2 →
@@ -519,7 +329,17 @@ private theorem step_kg_row_bounce {onExit : ProcessOutcome → Prop} {pl : Link
           (ptsTo (colPtr + BitVec.ofNat 64 dstOff) .full pBs ∗
            ptsTo (sp + BitVec.ofNat 64 srcOff) .full pBs ∗
            ptsTo (sp + 0x5250#64) .full hdr8 ∗ ptsToUninit (sp + 0x5258#64) 512 ∗
-           ptsToUninit (sp + 0x5bd0#64) 520 ∗ R))) post) :
+           ptsToUninit (sp + 0x5bd0#64) 520 ∗ R))) post)
+    (hsrcOff : srcOff + 512 ≤ 0x6400 := by decide) (hdstOff : dstOff + 512 ≤ 0x1a00 := by decide)
+    (hven1 : pl.veneerAt kyberKeyGenNeonAtom.id off1 = none := by exact KyberKeyGenPlacement.veneerAt_none ‹_›)
+    (hrel1 : relocSiteAt kyberKeyGenNeonAtom.relocs off1 = some ⟨off1, .call26, .sym "memcpy" false, 0⟩ := by decide +kernel)
+    (hw1 : (word32OfBytesLE kyberKeyGenNeonAtom.bytes off1) &&& 0xfc000000#32 = 0x94000000#32 := by exact kgBlWord_of_off)
+    (hven2 : pl.veneerAt kyberKeyGenNeonAtom.id off2 = none := by exact KyberKeyGenPlacement.veneerAt_none ‹_›)
+    (hrel2 : relocSiteAt kyberKeyGenNeonAtom.relocs off2 = some ⟨off2, .call26, .sym "memcpy" false, 0⟩ := by decide +kernel)
+    (hw2 : (word32OfBytesLE kyberKeyGenNeonAtom.bytes off2) &&& 0xfc000000#32 = 0x94000000#32 := by exact kgBlWord_of_off)
+    (hven3 : pl.veneerAt kyberKeyGenNeonAtom.id off3 = none := by exact KyberKeyGenPlacement.veneerAt_none ‹_›)
+    (hrel3 : relocSiteAt kyberKeyGenNeonAtom.relocs off3 = some ⟨off3, .call26, .sym "memcpy" false, 0⟩ := by decide +kernel)
+    (hw3 : (word32OfBytesLE kyberKeyGenNeonAtom.bytes off3) &&& 0xfc000000#32 = 0x94000000#32 := by exact kgBlWord_of_off) :
     Reaches onExit (pl.atomAddr kyberKeyGenNeonAtom.id + BitVec.ofNat 64 off1)
       (KyberKeyGenLoadedCtx pl ∗ (regsOwn rb ∗
         (ptsToUninit (sp + 0x5258#64) 512 ∗ ptsTo (sp + BitVec.ofNat 64 srcOff) .full pBs ∗
@@ -542,30 +362,18 @@ private theorem step_kg_row_bounce {onExit : ProcessOutcome → Prop} {pl : Link
   rw [← merge_8_512 0x5bd0 0x5bd8 rfl hhdr hp]; flat_sp
   pull_sp sp [0x5250]; rw [← merge_8_512 0x5250 0x5258 rfl hhdr hp]; flat_sp
   pull_sp sp [0x5258]; refine bupd_uninit_at_tail hp rfl ?_
-  have hperm3 :
-      (KyberKeyGenLoadedCtx pl ∗ (regsOwn rb4 ∗
-        (ptsToUninit (sp + 0x5258#64) 512 ∗
-         (ptsTo (sp + 0x5250#64) .full hdr8 ∗
-          (ptsTo (sp + 0x5bd0#64) .full hdr8 ∗
-           (ptsTo (sp + 0x5bd8#64) .full pBs ∗
-            (ptsTo (sp + BitVec.ofNat 64 srcOff) .full pBs ∗
-             (ptsToUninit (colPtr + BitVec.ofNat 64 dstOff) 512 ∗ R)))))))) ⊢
-      (KyberKeyGenLoadedCtx pl ∗ (regsOwn rb4 ∗
-        (ptsToUninit (colPtr + BitVec.ofNat 64 dstOff) 512 ∗
-         (ptsTo (sp + 0x5bd8#64) .full pBs ∗
-          (ptsTo (sp + 0x5bd0#64) .full hdr8 ∗
-           ptsTo (sp + BitVec.ofNat 64 srcOff) .full pBs ∗
-           ptsTo (sp + 0x5250#64) .full hdr8 ∗
-           ptsToUninit (sp + 0x5258#64) 512 ∗ R))))) := by sep_perm
-  refine Carbon.Reaches.mono_pre hperm3 ?_
+  refine AtomSep.Reaches.mono_pre (P' := KyberKeyGenLoadedCtx pl ∗ (regsOwn rb4 ∗
+      (ptsToUninit (colPtr + BitVec.ofNat 64 dstOff) 512 ∗
+       (ptsTo (sp + 0x5bd8#64) .full pBs ∗
+        (ptsTo (sp + 0x5bd0#64) .full hdr8 ∗ ptsTo (sp + BitVec.ofNat 64 srcOff) .full pBs ∗
+         ptsTo (sp + 0x5250#64) .full hdr8 ∗ ptsToUninit (sp + 0x5258#64) 512 ∗ R))))) (by sep_perm) ?_
   refine step_sample_memcpy_uninit (ctx_kyberKeyGenNeon pl) (ctx_memcpy pl) hpl.sym_memcpy hven3 hrel3 hw3
     kgNeonAtom_align (by rw [hk4.1]; exact hsp16) hx0_4 hx1_4 hx2_4
     hp hd_bnd (sp_off_no_wrap hspBnd (by decide)) fun rb5 hcs5 _ => ?_
   have hk5 := colKeep_of_cs hk4 hcs5
   flat_sp; pull_sp_group sp [0x5bd0, 0x5bd8]; rw [merge_8_512 0x5bd0 0x5bd8 rfl hhdr hp]
   refine bupd_uninit_at_tail h520 rfl ?_
-  refine Carbon.Reaches.mono_pre ?_ (hcont rb5 hk5)
-  sep_perm
+  exact AtomSep.Reaches.mono_pre (by sep_perm) (hcont rb5 hk5)
 
 private theorem step_kg_mid5 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {sp colPtr : BitVec 64} {c rNext startOff : Nat}
@@ -581,8 +389,7 @@ private theorem step_kg_mid5 {onExit : ProcessOutcome → Prop} {pl : LinkPlacem
     Reaches onExit (pl.atomAddr kyberKeyGenNeonAtom.id + BitVec.ofNat 64 startOff)
       (KyberKeyGenLoadedCtx pl ∗ (regsOwn rb1 ∗ rT)) pst := by
   rcases hk1 with ⟨hs1, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29⟩
-  rcases rb1 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, sv1⟩
-  rcases sv1 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
+  rcases rb1 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, sv1⟩; cases sv1
   dsimp only at *; cases hs1.symm
   refine enter_seg_block startOff (ctx_kyberKeyGenNeon pl) hsub ?_
   sym_sample_seg kgMidAtom kgMidAtom_len kgMidAtom_norel kgMidAtom_align _hsp16 to 0x14
@@ -595,8 +402,7 @@ local macro "prove_kg_fin" startStx:num lenStx:num atomId:ident lenId:ident nore
     subId:ident plId:ident hsp16Id:ident : term =>
   `(fun rb3 _ _ hk3 hc => by
     rcases hk3 with ⟨hs3, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29⟩
-    rcases rb3 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, sv3⟩
-    rcases sv3 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
+    rcases rb3 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, sv3⟩; cases sv3
     dsimp only at *; cases hs3.symm; cases h21.symm
     refine enter_seg_block $startStx (ctx_kyberKeyGenNeon $plId) ($subId $plId) ?_
     sym_sample_seg $atomId $lenId $norelId $alId $hsp16Id to $lenStx
@@ -629,8 +435,7 @@ private theorem kg_row0_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
         (ptsToUninit (sp + 0x5258#64) 512 ∗ ptsTo (sp + 0x0960#64) .full p0 ∗
          ptsTo (sp + 0x5250#64) .full hdr8 ∗ ptsToUninit (sp + 0x5bd0#64) 520 ∗
          ptsToUninit (colPtr + 0#64) 512 ∗ R))) post := by
-  rcases rb with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, sv⟩
-  rcases sv with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
+  rcases rb with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, sv⟩; cases sv
   dsimp only at hsp hx1 hx19 hx20 hx21 hx22 hx23 hx24 hx27 hx28 hx29
   cases hsp.symm; subst hx1 hx19 hx21 hx22 hx28
   refine enter_seg_block 0x35ec (ctx_kyberKeyGenNeon pl) (kgRow0PreAtom_sub pl) ?_
@@ -641,12 +446,9 @@ private theorem kg_row0_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     rw [hrb0]
     exact ⟨rfl, rfl, hx20, by dsimp only; rw [hcolPtr]; exact colPtr_eq hc, rfl, hx23, hx24, rfl, rfl, hx27, rfl, hx29⟩
   exact step_kg_row_bounce (onExit := onExit) (post := post) hpl hsp16 hspBnd hcolBnd hhdr hp0
-    0x3618 0x3630 0x3648 0x0960 0 (by decide) (by decide)
-    (hpl.veneerAt_none (off := 0x3618)) kg_rel_3618 kg_w0_3618
-    (hpl.veneerAt_none (off := 0x3630)) kg_rel_3630 kg_w0_3630
-    (hpl.veneerAt_none (off := 0x3648)) kg_rel_3648 kg_w0_3648
-    (step_kg_mid5 hsp16 (kgRow0MidAtom_sub pl))
-    (prove_kg_fin 0x3634 0x14 kgRow0FinAtom kgRow0FinAtom_len kgRow0FinAtom_norel kgRow0FinAtom_align kgRow0FinAtom_sub pl hsp16)
+    0x3618 0x3630 0x3648 0x0960 0
+    (hmid_step := step_kg_mid5 hsp16 (kgRow0MidAtom_sub pl))
+    (hfin_step := prove_kg_fin 0x3634 0x14 kgRow0FinAtom kgRow0FinAtom_len kgRow0FinAtom_norel kgRow0FinAtom_align kgRow0FinAtom_sub pl hsp16)
     hk0 (by rw [hrb0]) (by rw [hrb0]) (by rw [hrb0]; rfl) hcont
 
 set_option maxHeartbeats 400000 in
@@ -669,8 +471,7 @@ private theorem kg_row1_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
          ptsTo (sp + 0x5250#64) .full hdr8 ∗ ptsToUninit (sp + 0x5bd0#64) 520 ∗
          ptsToUninit (colPtr + 0x0800#64) 512 ∗ R))) post := by
   rcases hk with ⟨hsp, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29⟩
-  rcases rb with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, sv⟩
-  rcases sv with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
+  rcases rb with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, sv⟩; cases sv
   dsimp only at hsp h19 h20 h21 h22 h23 h24 h25 h26 h27 h28 h29
   cases hsp.symm; cases h21.symm; subst h19 h22 h25 h26 h28
   refine enter_seg_block 0x364c (ctx_kyberKeyGenNeon pl) (kgRow1BrAtom_sub pl) ?_
@@ -682,12 +483,9 @@ private theorem kg_row1_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   have hk0 : KgColKeepRegs pl sp colPtr c 2 rb0 := by
     rw [hrb0]; exact ⟨rfl, rfl, h20, rfl, rfl, h23, h24, rfl, rfl, h27, rfl, h29⟩
   exact step_kg_row_bounce (onExit := onExit) (post := post) hpl hsp16 hspBnd hcolBnd hhdr hp1
-    0x3674 0x368c 0x36a4 0x0b60 0x0800 (by decide) (by decide)
-    (hpl.veneerAt_none (off := 0x3674)) kg_rel_3674 kg_w0_3674
-    (hpl.veneerAt_none (off := 0x368c)) kg_rel_368c kg_w0_368c
-    (hpl.veneerAt_none (off := 0x36a4)) kg_rel_36a4 kg_w0_36a4
-    (step_kg_mid5 hsp16 (kgRow1MidAtom_sub pl))
-    (prove_kg_fin 0x3690 0x14 kgRow1FinAtom kgRow1FinAtom_len kgRow1FinAtom_norel kgRow1FinAtom_align kgRow1FinAtom_sub pl hsp16)
+    0x3674 0x368c 0x36a4 0x0b60 0x0800
+    (hmid_step := step_kg_mid5 hsp16 (kgMid_sub pl 0x3678 0x4a8))
+    (hfin_step := prove_kg_fin 0x3690 0x14 kgRow1FinAtom kgRow1FinAtom_len kgRow1FinAtom_norel kgRow1FinAtom_align kgRow1FinAtom_sub pl hsp16)
     hk0 (by rw [hrb0]) (by rw [hrb0]) (by rw [hrb0]; rfl) hcont
 
 set_option maxHeartbeats 400000 in
@@ -711,8 +509,7 @@ private theorem kg_row2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
          ptsToUninit (sp + 0x5bd0#64) 520 ∗
          ptsToUninit (colPtr + 0x1000#64) 512 ∗ R))) post := by
   rcases hk with ⟨hsp, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29⟩
-  rcases rb with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, sv⟩
-  rcases sv with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
+  rcases rb with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, sv⟩; cases sv
   dsimp only at hsp h19 h20 h21 h22 h23 h24 h25 h26 h27 h28 h29
   cases hsp.symm; cases h21.symm; subst h19 h22 h25 h26 h28
   refine enter_seg_block 0x36a8 (ctx_kyberKeyGenNeon pl) (kgRow2BrAtom_sub pl) ?_
@@ -723,16 +520,12 @@ private theorem kg_row2_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   exit_seg 0x36a8 0x30; flat_sp; uninit_sp8 sp [0x1160]
   have hk0 : KgColKeepRegs pl sp colPtr c 3 rb0 := by
     rw [hrb0]; exact ⟨rfl, rfl, h20, rfl, rfl, h23, h24, rfl, rfl, h27, rfl, h29⟩
-  refine Carbon.Reaches.mono_pre ?_
+  exact AtomSep.Reaches.mono_pre (by sep_perm)
     (step_kg_row_bounce (onExit := onExit) (post := post) hpl hsp16 hspBnd hcolBnd hhdr hp2
-      0x36d8 0x36f0 0x3708 0x0d60 0x1000 (by decide) (by decide)
-      (hpl.veneerAt_none (off := 0x36d8)) kg_rel_36d8 kg_w0_36d8
-      (hpl.veneerAt_none (off := 0x36f0)) kg_rel_36f0 kg_w0_36f0
-      (hpl.veneerAt_none (off := 0x3708)) kg_rel_3708 kg_w0_3708
-      (step_kg_mid5 hsp16 (kgRow2MidAtom_sub pl))
-      (prove_kg_fin 0x36f4 0x14 kgRow2FinAtom kgRow2FinAtom_len kgRow2FinAtom_norel kgRow2FinAtom_align kgRow2FinAtom_sub pl hsp16)
+      0x36d8 0x36f0 0x3708 0x0d60 0x1000
+      (hmid_step := step_kg_mid5 hsp16 (kgMid_sub pl 0x36dc 0x50c))
+      (hfin_step := prove_kg_fin 0x36f4 0x14 kgRow2FinAtom kgRow2FinAtom_len kgRow2FinAtom_norel kgRow2FinAtom_align kgRow2FinAtom_sub pl hsp16)
       hk0 (by rw [hrb0]) (by rw [hrb0]) (by rw [hrb0]; rfl) hcont)
-  sep_perm
 
 set_option maxHeartbeats 400000 in
 private theorem kg_row3_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -754,8 +547,7 @@ private theorem kg_row3_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
          ptsTo (sp + 0x5250#64) .full hdr8 ∗ ptsToUninit (sp + 0x5bd0#64) 520 ∗
          ptsToUninit (colPtr + 0x1800#64) 512 ∗ R))) post := by
   rcases hk with ⟨hsp, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29⟩
-  rcases rb with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, sv⟩
-  rcases sv with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
+  rcases rb with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, sv⟩; cases sv
   dsimp only at hsp h19 h20 h21 h22 h23 h24 h25 h26 h27 h28 h29
   cases hsp.symm; cases h21.symm; subst h19 h22 h25 h26 h28
   refine enter_seg_block 0x370c (ctx_kyberKeyGenNeon pl) (kgRow3BrAtom_sub pl) ?_
@@ -767,16 +559,12 @@ private theorem kg_row3_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
   have hk0 : KgColKeepRegs pl sp colPtr c 3 rb0 := by
     rw [hrb0]; exact ⟨rfl, rfl, h20, rfl, rfl, h23, h24, rfl, rfl, h27, rfl, h29⟩
   refine step_kg_row_bounce (onExit := onExit) (post := post) hpl hsp16 hspBnd hcolBnd hhdr hp3
-    0x372c 0x3744 0x3760 0x0f60 0x1800 (by decide) (by decide)
-    (hpl.veneerAt_none (off := 0x372c)) kg_rel_372c kg_w0_372c
-    (hpl.veneerAt_none (off := 0x3744)) kg_rel_3744 kg_w0_3744
-    (hpl.veneerAt_none (off := 0x3760)) kg_rel_3760 kg_w0_3760
-    (step_kg_mid5 hsp16 (kgRow3MidAtom_sub pl))
-    (prove_kg_fin 0x3748 0x18 kgRow3FinAtom kgRow3FinAtom_len kgRow3FinAtom_norel kgRow3FinAtom_align kgRow3FinAtom_sub pl hsp16)
+    0x372c 0x3744 0x3760 0x0f60 0x1800
+    (hmid_step := step_kg_mid5 hsp16 (kgMid_sub pl 0x3730 0x560))
+    (hfin_step := prove_kg_fin 0x3748 0x18 kgRow3FinAtom kgRow3FinAtom_len kgRow3FinAtom_norel kgRow3FinAtom_align kgRow3FinAtom_sub pl hsp16)
     hk0 (by rw [hrb0]) (by rw [hrb0]) (by rw [hrb0]; rfl) fun rb5 hk5 => ?_
   rcases hk5 with ⟨hs5, h19_5, h20_5, _, _, h23_5, h24_5, h25_5, _, h27_5, _, h29_5⟩
-  rcases rb5 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, sv5⟩
-  rcases sv5 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _⟩
+  rcases rb5 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, sv5⟩; cases sv5
   dsimp only at *; cases hs5.symm; subst h25_5
   refine enter_seg_block 0x3764 (ctx_kyberKeyGenNeon pl) (kgRow3JmpAtom_sub pl) ?_
   sym_sample_seg kgRow3JmpAtom kgRow3JmpAtom_len kgRow3JmpAtom_norel kgRow3JmpAtom_align hsp16 to 0x04
@@ -791,8 +579,7 @@ private theorem sampleMatrixWith_true_eq_false {rho : List (BitVec 8)} {r c : Na
     (hr : r < 4) (hc : c < 4) :
     ((sampleMatrixWith sampleNtt 4 rho true).getD r #[]).getD c zeroPoly =
       ((sampleMatrixWith sampleNtt 4 rho false).getD c #[]).getD r zeroPoly := by
-  unfold sampleMatrixWith
-  simp [Array.getD, hr, hc]
+  unfold sampleMatrixWith; simp [Array.getD, hr, hc]
 
 set_option maxHeartbeats 400000 in
 /-- Discharges `KgSampleRowSpec` (`+0x31d0 → +0x023c`). -/
@@ -804,29 +591,19 @@ theorem kg_sample_row_ok : KgSampleRowSpec := by
   have hok1 := sampleMatrixPoly_of_clamped256 hrho c.isLt (j := 1) (by decide) hinv.2.1
   have hok2 := sampleMatrixPoly_of_clamped256 hrho c.isLt (j := 2) (by decide) hinv.2.2.1
   have hok3 := sampleMatrixPoly_of_clamped256 hrho c.isLt (j := 3) (by decide) hinv.2.2.2
-  have hpre0 :
-      (KyberKeyGenLoadedCtx pl ∗ regsOwn rb ∗ kgRowConsts sp rho ∗
-       slots4 (sp + 0x0950#64) h0 h1 h2 h3 ∗ ptsTo (sp + 0x5250#64) .full hdr8 ∗
-       ptsToUninit (sp + 0x5258#64) 0x0200 ∗ ptsToUninit (sp + 0x5bd0#64) 0x0208 ∗
-       aColUninit sp c ∗ R) ⊢
-      (KyberKeyGenLoadedCtx pl ∗ (regsOwn rb ∗
-       (kgRowConsts sp rho ∗ slots4 (sp + 0x0950#64) h0 h1 h2 h3 ∗
-        (ptsTo (sp + 0x5250#64) .full hdr8 ∗ ptsToUninit (sp + 0x5258#64) 0x0200 ∗
-         ptsToUninit (sp + 0x5bd0#64) 0x0208 ∗ aColUninit sp c ∗ R)))) := by
-    sep_perm
-  refine Carbon.Reaches.mono_pre hpre0 ?_
+  refine AtomSep.Reaches.mono_pre
+    (P' := KyberKeyGenLoadedCtx pl ∗ (regsOwn rb ∗
+      (kgRowConsts sp rho ∗ slots4 (sp + 0x0950#64) h0 h1 h2 h3 ∗
+       (ptsTo (sp + 0x5250#64) .full hdr8 ∗ ptsToUninit (sp + 0x5258#64) 0x0200 ∗
+        ptsToUninit (sp + 0x5bd0#64) 0x0208 ∗ aColUninit sp c ∗ R)))) (by sep_perm) ?_
   refine kg_shift_ok hsp16 hinv.1.1.1 hinv.2.1.1.1 hinv.2.2.1.1.1 hinv.2.2.2.1.1 hps
     fun rbS hspS hx1S hx19S hx20S hx21S hx22S hx23S hx24S hx27S hx28S hx29S => ?_
   let colPtr := sp + BitVec.ofNat 64 (0x29d0 + 0x0200 * c.val)
   have hcolBnd : colPtr.toNat + 0x1a00 ≤ 2 ^ 64 := by
-    have hc4 := c.isLt
-    dsimp only [colPtr]
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-    omega
-  have hc0 : ptsToUninit colPtr 512 = ptsToUninit (colPtr + 0#64) 512 := by
-    rw [BitVec.add_zero]
-  unfold aColUninit
-  dsimp only
+    have hc4 := c.isLt; dsimp only [colPtr]
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
+  have hc0 : ptsToUninit colPtr 512 = ptsToUninit (colPtr + 0#64) 512 := by rw [BitVec.add_zero]
+  unfold aColUninit; dsimp only
   change Reaches onExit _
     (KyberKeyGenLoadedCtx pl ∗ (regsOwn rbS ∗
       (kgRowConsts sp rho ∗
@@ -840,8 +617,7 @@ theorem kg_sample_row_ok : KgSampleRowSpec := by
         ptsToUninit (sp + 0x5bd0#64) 520 ∗
         (ptsToUninit colPtr 512 ∗ ptsToUninit (colPtr + 0x0800#64) 512 ∗
          ptsToUninit (colPtr + 0x1000#64) 512 ∗ ptsToUninit (colPtr + 0x1800#64) 512) ∗ R)))) post
-  rw [hc0]
-  flat_sp
+  rw [hc0]; flat_sp
   pull_sp colPtr [0]; pull_sp sp [0x5258, 0x0960, 0x5250, 0x5bd0]
   refine kg_row0_ok hpl hsp16 hspBnd hcolBnd c.isLt rfl hhdr hok0.1
     hspS hx1S hx19S hx20S hx21S hx22S hx23S hx24S hx27S hx28S hx29S fun rbR0 hkR0 => ?_
@@ -864,19 +640,11 @@ theorem kg_sample_row_ok : KgSampleRowSpec := by
           (ptsToUninit (sp + 0x1160#64) 8 ∗ ptsToUninit (sp + 0x1168#64) 104)))))) =
       ptsToUninit (sp + 0x0950#64) 0x0880 by
     symm
-    rw [show (0x0880 : Nat) = 16 + (512 + (512 + (512 + (512 + (8 + 104))))) from rfl,
-        Carbon.ptsToUninit_add (by decide), Carbon.atomAddr_add_off_add sp 0x0950 16,
-        Carbon.ptsToUninit_add (by decide), Carbon.atomAddr_add_off_add sp 0x0960 512,
-        Carbon.ptsToUninit_add (by decide), Carbon.atomAddr_add_off_add sp 0x0b60 512,
-        Carbon.ptsToUninit_add (by decide), Carbon.atomAddr_add_off_add sp 0x0d60 512,
-        Carbon.ptsToUninit_add (by decide), Carbon.atomAddr_add_off_add sp 0x0f60 512,
-        Carbon.ptsToUninit_add (by decide), Carbon.atomAddr_add_off_add sp 0x1160 8]]
+    rw [show (0x0880 : Nat) = 16 + (512 + (512 + (512 + (512 + (8 + 104))))) from rfl]
+    repeat rw [AtomSep.ptsToUninit_add (by decide)]
+    simp only [BitVec.add_assoc, BitVec.reduceAdd]]
   pull_sp_group sp [0x5250, 0x5258]
-  rw [show (ptsToUninit (sp + 0x5250#64) 8 ∗ ptsToUninit (sp + 0x5258#64) 512) =
-      ptsToUninit (sp + 0x5250#64) 0x0208 by
-    symm
-    rw [show (0x0208 : Nat) = 8 + 512 from rfl,
-        Carbon.ptsToUninit_add (by decide), Carbon.atomAddr_add_off_add sp 0x5250 8]]
+  rw [← uninit_split2 sp 0x5250 8 512]
   let col16 : Fin 4 → Poly16 := fun r =>
     match r.val with
     | 0 => bytesToPoly16 ((packHalfwordsLE h0).take 512)
@@ -884,8 +652,7 @@ theorem kg_sample_row_ok : KgSampleRowSpec := by
     | 2 => bytesToPoly16 ((packHalfwordsLE h2).take 512)
     | _ => bytesToPoly16 ((packHalfwordsLE h3).take 512)
   have hrep : Col4Represents col16 (sampleMatrixWith sampleNtt 4 rho true) c := by
-    intro r
-    rcases r with ⟨rv, hrv⟩
+    intro ⟨rv, hrv⟩
     rw [sampleMatrixWith_true_eq_false hrv c.isLt]
     rcases (by omega : rv = 0 ∨ rv = 1 ∨ rv = 2 ∨ rv = 3) with rfl | rfl | rfl | rfl
     · exact ⟨hok0.2.2.1, hok0.2.2.2⟩
@@ -911,7 +678,6 @@ theorem kg_sample_row_ok : KgSampleRowSpec := by
           ptsTo colPtr .full ((packHalfwordsLE h0).take 512) by rw [BitVec.add_zero]]
   have hcont' := hcont rbOut col16 hendOut hrep
   rw [hcolSep] at hcont'
-  refine Carbon.Reaches.mono_pre ?_ hcont'
-  sep_perm
+  exact AtomSep.Reaches.mono_pre (by sep_perm) hcont'
 
 end LibsignalBinary.Proofs.Crypto.MlKem.KyberKeyGenSampleRow

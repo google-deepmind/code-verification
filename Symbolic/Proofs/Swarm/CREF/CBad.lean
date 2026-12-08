@@ -75,13 +75,11 @@ theorem cleanBy_prefix {interpretation : ExternInterpretation} {r : ProtocolSetu
 
 /-- Network message term read by a `decrypt` or `decryptSkipped` move on `tr`, or `none` for all
 other moves. -/
-@[expose] def rcvMoveTerm (tr : ExecTrace) (m : Move) : Option DY.Bytes :=
-  m.decryptMsgIdx?.bind tr.getMessageSentAt
+@[expose] def rcvMoveTerm (tr : ExecTrace) (m : Move) : Option DY.Bytes := m.decryptMsgIdx?.bind tr.getMessageSentAt
 
 @[scoped simp] theorem rcvMoveTerm_decrypt (tr : ExecTrace) (me : Participant)
     (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) (wrapped : Bool) :
-    rcvMoveTerm tr (.decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped) =
-      tr.getMessageSentAt msgIdx := rfl
+    rcvMoveTerm tr (.decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped) = tr.getMessageSentAt msgIdx := rfl
 
 @[scoped simp] theorem rcvMoveTerm_decryptSkipped (tr : ExecTrace) (me : Participant)
     (stateIdx msgIdx skIdx pqIdx : Nat) (spqrMsgIdx : UInt32) (wrapped : Bool) :
@@ -90,8 +88,7 @@ other moves. -/
 
 theorem rcvMoveTerm_imp_moveReadsCollidingMsg {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {g : Ghost} {pre : List Move} {e : MachineEvent} {m : Move}
-    {b : HwBytes} {t : DY.Bytes}
-    (hrb : RecvMsgBody e b) (ht : rcvMoveTerm (runTraceMoves r pre) m = some t)
+    {b : HwBytes} {t : DY.Bytes} (hrb : RecvMsgBody e b) (ht : rcvMoveTerm (runTraceMoves r pre) m = some t)
     (hcol : RecvCollision interpretation r S g pre t) :
     MoveReadsCollidingMsg interpretation r S g pre e m := by
   cases m <;> simp [rcvMoveTerm, Move.decryptMsgIdx?] at ht
@@ -99,8 +96,7 @@ theorem rcvMoveTerm_imp_moveReadsCollidingMsg {interpretation : ExternInterpreta
 
 theorem moveReadsCollidingMsg_of_rcvMoveTerm_some {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {pre : List Move}
-    {e : MachineEvent} {m : Move} {t : DY.Bytes}
-    (ht : rcvMoveTerm (runTraceMoves r pre) m = some t)
+    {e : MachineEvent} {m : Move} {t : DY.Bytes} (ht : rcvMoveTerm (runTraceMoves r pre) m = some t)
     (hRd : MoveReadsCollidingMsg interpretation r S g pre e m) :
     ∃ b, RecvMsgBody e b ∧ RecvCollision interpretation r S g pre t := by
   cases m <;> simp only [rcvMoveTerm, Move.decryptMsgIdx?, MoveReadsCollidingMsg] at ht hRd
@@ -128,17 +124,14 @@ abbrev AcceptCollisionBy := AcceptCollision
 /-- Neither `ReselectCollision` on `t` nor `AcceptCollision` on `b` occurs at `(g, ms)` on `τ₁`. -/
 abbrev RecvExcuseFree (interpretation : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
     (who : List Participant) (ok : Nat → Bool) (g : Ghost) (ms : List Move)
-    (τ₁ : List MachineEvent) (e : MachineEvent) (τ₂ : List MachineEvent) (b : HwBytes)
-    (t : DY.Bytes) : Prop :=
-  ¬ ReselectCollision interpretation r S g ms t ∧
-    ¬ AcceptCollision interpretation r S who ok g ms τ₁ e τ₂ b
+    (τ₁ : List MachineEvent) (e : MachineEvent) (τ₂ : List MachineEvent) (b : HwBytes) (t : DY.Bytes) : Prop :=
+  ¬ ReselectCollision interpretation r S g ms t ∧ ¬ AcceptCollision interpretation r S who ok g ms τ₁ e τ₂ b
 
 /-! ## Preservation of `¬ ReadCollision` -/
 
 theorem vis_length_pos_of_moveReadsCollidingMsg {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {pre : List Move}
-    {e : MachineEvent} {m : Move}
-    (hRd : MoveReadsCollidingMsg interpretation r S g pre e m) :
+    {e : MachineEvent} {m : Move} (hRd : MoveReadsCollidingMsg interpretation r S g pre e m) :
     1 ≤ (m.vis (runTraceMoves r pre)).length := by
   cases m <;> simp only [MoveReadsCollidingMsg] at hRd
   case decrypt =>
@@ -212,16 +205,13 @@ theorem not_readCollision_snoc_bobStart {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms₀ : List Move}
     {bP a : Participant} {kh : DY.Libsignal.PQXDH.BobKeyHandles} {regA : Nat}
     {mh : DY.Libsignal.PQXDH.PreKeyMsgHandles} {pqIdx : Nat} {spqrMsgIdx : UInt32} {shown : Nat}
-    {acc : List MachineEvent} {b d pt : HwBytes}
-    (hnd : ¬ ReadCollision interpretation r S g ms₀ acc)
-    (hlen : acc.length = (runVis r ms₀).length)
-    (hnkm : ∀ p ek ct msg, parsePreKeyWire b = some p →
+    {acc : List MachineEvent} {b d pt : HwBytes} (hnd : ¬ ReadCollision interpretation r S g ms₀ acc)
+    (hlen : acc.length = (runVis r ms₀).length) (hnkm : ∀ p ek ct msg, parsePreKeyWire b = some p →
       (runTraceMoves r ms₀).getMessageSentAt mh.ek = some ek →
       (runTraceMoves r ms₀).getMessageSentAt mh.ct = some ct →
       (runTraceMoves r ms₀).getMessageSentAt mh.msg = some msg →
       ¬ KyberMismatchOn interpretation r S g p ⟨ek, ct, msg⟩) :
-    ¬ ReadCollision interpretation r S g
-      (ms₀ ++ [Move.bobStart bP a kh regA mh pqIdx spqrMsgIdx shown])
+    ¬ ReadCollision interpretation r S g (ms₀ ++ [Move.bobStart bP a kh regA mh pqIdx spqrMsgIdx shown])
       (acc ++ [.recv b, .rng d, .accept pt]) := by
   let mBob := Move.bobStart bP a kh regA mh pqIdx spqrMsgIdx shown
   rintro ⟨i, τ₁, e, τ₂, m, heq, hm, hF, ⟨pt', hpt⟩, hRd⟩
@@ -268,19 +258,15 @@ and `post` contain no read moves and the term read by `m_dec` avoids `RecvCollis
 theorem not_readCollision_snoc_decrypt {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms₀ pre post : List Move} {m_dec : Move}
     {acc τ₂_dec : List MachineEvent} {wire : HwBytes} {t₀ : DY.Bytes}
-    (hnd : ¬ ReadCollision interpretation r S g ms₀ acc)
-    (hlen : acc.length = (runVis r ms₀).length)
-    (_hpre_vis : (runMoves pre (runTraceMoves r ms₀)).2 = [])
-    (hpre_no_read : ∀ m ∈ pre, isReadMove m = false)
+    (hnd : ¬ ReadCollision interpretation r S g ms₀ acc) (hlen : acc.length = (runVis r ms₀).length)
+    (_hpre_vis : (runMoves pre (runTraceMoves r ms₀)).2 = []) (hpre_no_read : ∀ m ∈ pre, isReadMove m = false)
     (hpost_no_read : ∀ m ∈ post, isReadMove m = false)
     (hm_dec : rcvMoveTerm (runTraceMoves r (ms₀ ++ pre)) m_dec = some t₀)
     (hnc : ¬ RecvCollision interpretation r S g (ms₀ ++ pre) t₀) :
-    ¬ ReadCollision interpretation r S g
-      (ms₀ ++ (pre ++ m_dec :: post)) (acc ++ (.recv wire :: τ₂_dec)) := by
+    ¬ ReadCollision interpretation r S g (ms₀ ++ (pre ++ m_dec :: post)) (acc ++ (.recv wire :: τ₂_dec)) := by
   rintro ⟨i, τ₁, e, τ₂, m, heq, hm, hF, ⟨pt, hpt⟩, hRd⟩
   by_cases hi₀ : i < ms₀.length
-  · have htk : (ms₀ ++ (pre ++ m_dec :: post)).take i = ms₀.take i :=
-      List.take_append_of_le_length (Nat.le_of_lt hi₀)
+  · have htk : (ms₀ ++ (pre ++ m_dec :: post)).take i = ms₀.take i := List.take_append_of_le_length (Nat.le_of_lt hi₀)
     have hm₀ : ms₀[i]? = some m := by rwa [List.getElem?_append_left hi₀] at hm
     rw [htk] at hF hRd
     have hlt : τ₁.length < acc.length := by
@@ -327,13 +313,11 @@ theorem not_readCollision_snoc_decrypt {interpretation : ExternInterpretation}
 on `(ms₀ ++ (pre ++ m :: post), acc ++ .recv wire :: τ₂_dec)`. -/
 theorem not_recvCollision_of_not_readCollision {interpretation : ExternInterpretation}
     {r : ProtocolSetup} {S : OpaqueSymbolSemantics} {g : Ghost} {ms₀ pre post : List Move} {m : Move}
-    {acc τ₂_dec : List MachineEvent} {wire b pt : HwBytes} {t : DY.Bytes}
-    (hnd : ¬ ReadCollision interpretation r S g
+    {acc τ₂_dec : List MachineEvent} {wire b pt : HwBytes} {t : DY.Bytes} (hnd : ¬ ReadCollision interpretation r S g
       (ms₀ ++ (pre ++ m :: post)) (acc ++ .recv wire :: τ₂_dec))
     (hF₀ : List.Forall₂ (EventMatchesEntry interpretation r S g) acc (runVis r ms₀))
     (hpre_vis : (runMoves pre (runTraceMoves r ms₀)).2 = [])
-    (hpt : (τ₂_dec.filter fun e => eventKind e != .rng).head? = some (.accept pt))
-    (hrb : RecvMsgBody (.recv wire) b)
+    (hpt : (τ₂_dec.filter fun e => eventKind e != .rng).head? = some (.accept pt)) (hrb : RecvMsgBody (.recv wire) b)
     (ht : rcvMoveTerm (runTraceMoves r (ms₀ ++ pre)) m = some t) :
     ¬ RecvCollision interpretation r S g (ms₀ ++ pre) t := by
   intro hcol
@@ -360,16 +344,13 @@ and a non-colliding, `RecvExcuseFree` representation `t'`. -/
 theorem cBad_whisper_reselect_ef {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool}
     {g₁ : Ghost} {ms₁ : List Move} {acc τ₂ : List MachineEvent}
-    {tag : BitVec 8} {body b pt : HwBytes} {t₁ : DY.Bytes}
-    (hex₁ : ExplainsMoves interpretation r S who ok g₁ ms₁ acc)
+    {tag : BitVec 8} {body b pt : HwBytes} {t₁ : DY.Bytes} (hex₁ : ExplainsMoves interpretation r S who ok g₁ ms₁ acc)
     (ht₁ : t₁ ∈ recvRepresentations interpretation r S g₁ ms₁ b)
     (hpt : (τ₂.filter fun e => eventKind e != .rng).head? = some (.accept pt))
-    (hrb : (tag = wireWhisperTag ∧ b = body) ∨
-      (∃ p, parsePreKeyWire (tag :: body) = some p ∧ b = p.message ∧
+    (hrb : (tag = wireWhisperTag ∧ b = body) ∨ (∃ p, parsePreKeyWire (tag :: body) = some p ∧ b = p.message ∧
         KnownBaseKey interpretation r S g₁ ms₁ p))
     (hncol : ¬ CollisionAt interpretation r S who ok (acc ++ .recv (tag :: body) :: τ₂)) :
-    ∃ (g' : Ghost) (ms' : List Move) (t' : DY.Bytes),
-      ExplainsMoves interpretation r S who ok g' ms' acc ∧
+    ∃ (g' : Ghost) (ms' : List Move) (t' : DY.Bytes), ExplainsMoves interpretation r S who ok g' ms' acc ∧
       ¬ ReadCollision interpretation r S g' ms' acc ∧
       CleanBy interpretation r S who ok g' ms' acc ∧
       t' ∈ recvRepresentations interpretation r S g' ms' b ∧
@@ -388,25 +369,20 @@ theorem cBad_whisper_reselect_ef {interpretation : ExternInterpretation} {r : Pr
   by_cases hac : AcceptCollision interpretation r S who ok g' ms' acc (.recv (tag :: body)) τ₂ b
   · exact Or.inr hac
   · refine Or.inl (fun t' ht' => Classical.byContradiction fun hnc => ?_)
-    exact hno ⟨g', ms', t', hex', hnrc, hclean, ht',
-      fun hc => hnc (Or.inl hc), ⟨fun hrs => hnc (Or.inr hrs), hac⟩⟩
+    exact hno ⟨g', ms', t', hex', hnrc, hclean, ht', fun hc => hnc (Or.inl hc), ⟨fun hrs => hnc (Or.inr hrs), hac⟩⟩
 
 theorem cleanBy_snoc_decrypt {interpretation : ExternInterpretation} {r : ProtocolSetup}
     {S : OpaqueSymbolSemantics} {who : List Participant} {ok : Nat → Bool}
     {g : Ghost} {ms₀ pre post : List Move} {m_dec : Move}
     {acc τ₂_dec : List MachineEvent} {wire b : HwBytes} {t : DY.Bytes}
     (hc₀ : CleanBy interpretation r S who ok g ms₀ acc)
-    (hex : ExplainsMoves interpretation r S who ok g (ms₀ ++ (pre ++ m_dec :: post))
-      (acc ++ .recv wire :: τ₂_dec))
-    (hpre_vis : (runMoves pre (runTraceMoves r ms₀)).2 = [])
-    (hpre_no_read : ∀ m ∈ pre, isReadMove m = false)
+    (hex : ExplainsMoves interpretation r S who ok g (ms₀ ++ (pre ++ m_dec :: post)) (acc ++ .recv wire :: τ₂_dec))
+    (hpre_vis : (runMoves pre (runTraceMoves r ms₀)).2 = []) (hpre_no_read : ∀ m ∈ pre, isReadMove m = false)
     (hpost_no_read : ∀ m ∈ post, isReadMove m = false)
-    (hm_dec : rcvMoveTerm (runTraceMoves r (ms₀ ++ pre)) m_dec = some t)
-    (_hb : RecvMsgBody (.recv wire) b)
+    (hm_dec : rcvMoveTerm (runTraceMoves r (ms₀ ++ pre)) m_dec = some t) (_hb : RecvMsgBody (.recv wire) b)
     (_hrep : t ∈ recvRepresentations interpretation r S g (ms₀ ++ pre) b)
     (hncol : ¬ RecvCollision interpretation r S g (ms₀ ++ pre) t) :
-    CleanBy interpretation r S who ok g (ms₀ ++ (pre ++ m_dec :: post))
-      (acc ++ .recv wire :: τ₂_dec) :=
+    CleanBy interpretation r S who ok g (ms₀ ++ (pre ++ m_dec :: post)) (acc ++ .recv wire :: τ₂_dec) :=
   ⟨hex, not_readCollision_snoc_decrypt hc₀.not_readCollision
     (matchedPrefix_length_eq hc₀.matched) hpre_vis hpre_no_read hpost_no_read hm_dec hncol⟩
 
@@ -427,34 +403,28 @@ theorem cleanBy_snoc_decrypt {interpretation : ExternInterpretation} {r : Protoc
 
 theorem cleanBy_stitch_bridge {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool} {g₀ : Ghost} {ms₀ : List Move}
-    {acc τ₂ : List MachineEvent} {wire b : HwBytes}
-    (hc : CleanBy interpretation r S who ok g₀ ms₀ acc)
+    {acc τ₂ : List MachineEvent} {wire b : HwBytes} (hc : CleanBy interpretation r S who ok g₀ ms₀ acc)
     (hb : CBadBridgeHyp interpretation r S who ok g₀ ms₀ acc wire b τ₂) :
     ∃ ms, CleanBy interpretation r S who ok g₀ ms (acc ++ .recv wire :: τ₂) := by
   obtain ⟨pre, post, m, t, hex, hpre_vis, hpre_nd, hpost_nd, hm, hbody, hrep, hncol⟩ := hb
-  exact ⟨ms₀ ++ (pre ++ m :: post),
-    cleanBy_snoc_decrypt hc hex hpre_vis hpre_nd hpost_nd hm hbody hrep hncol⟩
+  exact ⟨ms₀ ++ (pre ++ m :: post), cleanBy_snoc_decrypt hc hex hpre_vis hpre_nd hpost_nd hm hbody hrep hncol⟩
 
 theorem cBadStep_whisper_before_c13 {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool}
     {g₀ : Ghost} {ms₀ : List Move} {acc τ₂ : List MachineEvent}
-    {tag : BitVec 8} {body b pt : HwBytes} {t₀ : DY.Bytes}
-    (hc₀ : CleanBy interpretation r S who ok g₀ ms₀ acc)
+    {tag : BitVec 8} {body b pt : HwBytes} {t₀ : DY.Bytes} (hc₀ : CleanBy interpretation r S who ok g₀ ms₀ acc)
     (ht₀ : t₀ ∈ recvRepresentations interpretation r S g₀ ms₀ b)
     (hpt : (τ₂.filter fun e => eventKind e != .rng).head? = some (.accept pt))
-    (hrb : (tag = wireWhisperTag ∧ b = body) ∨
-      (∃ p, parsePreKeyWire (tag :: body) = some p ∧ b = p.message ∧
+    (hrb : (tag = wireWhisperTag ∧ b = body) ∨ (∃ p, parsePreKeyWire (tag :: body) = some p ∧ b = p.message ∧
         KnownBaseKey interpretation r S g₀ ms₀ p)) :
-    (∃ g_clean ms_clean t_clean,
-      CleanBy interpretation r S who ok g_clean ms_clean acc ∧
+    (∃ g_clean ms_clean t_clean, CleanBy interpretation r S who ok g_clean ms_clean acc ∧
       t_clean ∈ recvRepresentations interpretation r S g_clean ms_clean b ∧
       ¬ RecvCollision interpretation r S g_clean ms_clean t_clean ∧
       RecvExcuseFree interpretation r S who ok g_clean ms_clean acc (.recv (tag :: body)) τ₂ b t_clean) ∨
     CollisionAt interpretation r S who ok (acc ++ .recv (tag :: body) :: τ₂) := by
   by_cases hcol : CollisionAt interpretation r S who ok (acc ++ .recv (tag :: body) :: τ₂)
   · exact Or.inr hcol
-  · obtain ⟨g', ms', t', _, _, hc', ht', hnc', hns'⟩ :=
-      cBad_whisper_reselect_ef hc₀.explains ht₀ hpt hrb hcol
+  · obtain ⟨g', ms', t', _, _, hc', ht', hnc', hns'⟩ := cBad_whisper_reselect_ef hc₀.explains ht₀ hpt hrb hcol
     exact Or.inl ⟨g', ms', t', hc', ht', hnc', hns'⟩
 
 /-- Hypothesis that any `CleanBy` explanation `(g, ms)` with a non-colliding, `RecvExcuseFree`
@@ -464,36 +434,26 @@ that remains `CleanBy` on `acc` and satisfies `CBadBridgeHyp` on `mid ++ [.accep
     (who : List Participant) (ok : Nat → Bool)
     (acc mid : List MachineEvent) (pt : HwBytes) (tag : BitVec 8) (body b : HwBytes) : Prop :=
   (∀ e ∈ mid, ∀ x, e ≠ .recv x) →
-  ∀ g ms t',
-    CleanBy interpretation r S who ok g ms acc →
-    t' ∈ recvRepresentations interpretation r S g ms b →
+  ∀ g ms t', CleanBy interpretation r S who ok g ms acc → t' ∈ recvRepresentations interpretation r S g ms b →
     ¬ RecvCollision interpretation r S g ms t' →
     RecvExcuseFree interpretation r S who ok g ms acc (.recv (tag :: body)) (mid ++ [.accept pt]) b t' →
-    ∃ g₁,
-      (∀ ts < (runTraceMoves r ms).length, ∀ len, g₁.σ ts len = g.σ ts len) ∧
+    ∃ g₁, (∀ ts < (runTraceMoves r ms).length, ∀ len, g₁.σ ts len = g.σ ts len) ∧
       CleanBy interpretation r S who ok g₁ ms acc ∧
       CBadBridgeHyp interpretation r S who ok g₁ ms acc (tag :: body) b (mid ++ [.accept pt])
 
 theorem cBadCleanStep_of_parts_c13 {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool}
     {g₀ : Ghost} {ms₀ : List Move} {acc mid : List MachineEvent}
-    {tag : BitVec 8} {body b pt : HwBytes} {t₀ : DY.Bytes}
-    (hc₀ : CleanBy interpretation r S who ok g₀ ms₀ acc)
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r S g₀ ms₀ b)
-    (hmid_no_recv : ∀ e ∈ mid, ∀ x, e ≠ .recv x)
-    (hpt : ((mid ++ [MachineEvent.accept pt]).filter fun e => eventKind e != .rng).head? =
-      some (.accept pt))
-    (hrb : (tag = wireWhisperTag ∧ b = body) ∨
-      (∃ p, parsePreKeyWire (tag :: body) = some p ∧ b = p.message ∧
+    {tag : BitVec 8} {body b pt : HwBytes} {t₀ : DY.Bytes} (hc₀ : CleanBy interpretation r S who ok g₀ ms₀ acc)
+    (ht₀ : t₀ ∈ recvRepresentations interpretation r S g₀ ms₀ b) (hmid_no_recv : ∀ e ∈ mid, ∀ x, e ≠ .recv x)
+    (hpt : ((mid ++ [MachineEvent.accept pt]).filter fun e => eventKind e != .rng).head? = some (.accept pt))
+    (hrb : (tag = wireWhisperTag ∧ b = body) ∨ (∃ p, parsePreKeyWire (tag :: body) = some p ∧ b = p.message ∧
         KnownBaseKey interpretation r S g₀ ms₀ p))
-    (hG2 : CBadG2Hyp interpretation r S who ok acc mid pt tag body b)
-    (hncol : ¬ CollisionAt interpretation r S who ok
+    (hG2 : CBadG2Hyp interpretation r S who ok acc mid pt tag body b) (hncol : ¬ CollisionAt interpretation r S who ok
       (acc ++ .recv (tag :: body) :: (mid ++ [.accept pt]))) :
-    ∃ (g : Ghost) (ms : List Move),
-      CleanBy interpretation r S who ok g ms acc ∧
+    ∃ (g : Ghost) (ms : List Move), CleanBy interpretation r S who ok g ms acc ∧
       CBadBridgeHyp interpretation r S who ok g ms acc (tag :: body) b (mid ++ [.accept pt]) := by
-  obtain ⟨g_c, ms_c, t_c, _, _, hc_c, ht_c, hnc_c, hns_c⟩ :=
-    cBad_whisper_reselect_ef hc₀.explains ht₀ hpt hrb hncol
+  obtain ⟨g_c, ms_c, t_c, _, _, hc_c, ht_c, hnc_c, hns_c⟩ := cBad_whisper_reselect_ef hc₀.explains ht₀ hpt hrb hncol
   obtain ⟨g₁, _, hc₁, hbr₁⟩ := hG2 hmid_no_recv g_c ms_c t_c hc_c ht_c hnc_c hns_c
   exact ⟨g₁, ms_c, hc₁, hbr₁⟩
 
@@ -502,26 +462,18 @@ theorem cBadCleanStep_of_parts_c13 {interpretation : ExternInterpretation} {r : 
 theorem cBadStep_whisper_c13 {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {who : List Participant} {ok : Nat → Bool}
     {g₀ : Ghost} {ms₀ : List Move} {acc mid : List MachineEvent}
-    {tag : BitVec 8} {body b pt : HwBytes} {t₀ : DY.Bytes}
-    (hc₀ : CleanBy interpretation r S who ok g₀ ms₀ acc)
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r S g₀ ms₀ b)
-    (hmid_no_recv : ∀ e ∈ mid, ∀ x, e ≠ .recv x)
-    (hpt : ((mid ++ [MachineEvent.accept pt]).filter fun e => eventKind e != .rng).head? =
-      some (.accept pt))
-    (hrb : (tag = wireWhisperTag ∧ b = body) ∨
-      (∃ p, parsePreKeyWire (tag :: body) = some p ∧ b = p.message ∧
+    {tag : BitVec 8} {body b pt : HwBytes} {t₀ : DY.Bytes} (hc₀ : CleanBy interpretation r S who ok g₀ ms₀ acc)
+    (ht₀ : t₀ ∈ recvRepresentations interpretation r S g₀ ms₀ b) (hmid_no_recv : ∀ e ∈ mid, ∀ x, e ≠ .recv x)
+    (hpt : ((mid ++ [MachineEvent.accept pt]).filter fun e => eventKind e != .rng).head? = some (.accept pt))
+    (hrb : (tag = wireWhisperTag ∧ b = body) ∨ (∃ p, parsePreKeyWire (tag :: body) = some p ∧ b = p.message ∧
         KnownBaseKey interpretation r S g₀ ms₀ p))
     (hG2 : CBadG2Hyp interpretation r S who ok acc mid pt tag body b) :
-    (∃ g_clean ms_clean,
-      CleanBy interpretation r S who ok g_clean ms_clean
+    (∃ g_clean ms_clean, CleanBy interpretation r S who ok g_clean ms_clean
         (acc ++ .recv (tag :: body) :: (mid ++ [.accept pt]))) ∨
-    CollisionAt interpretation r S who ok
-      (acc ++ .recv (tag :: body) :: (mid ++ [.accept pt])) := by
-  by_cases hcol : CollisionAt interpretation r S who ok
-      (acc ++ .recv (tag :: body) :: (mid ++ [.accept pt]))
+    CollisionAt interpretation r S who ok (acc ++ .recv (tag :: body) :: (mid ++ [.accept pt])) := by
+  by_cases hcol : CollisionAt interpretation r S who ok (acc ++ .recv (tag :: body) :: (mid ++ [.accept pt]))
   · exact Or.inr hcol
-  · obtain ⟨g₁, ms_c, hc₁, hbr₁⟩ :=
-      cBadCleanStep_of_parts_c13 hc₀ ht₀ hmid_no_recv hpt hrb hG2 hcol
+  · obtain ⟨g₁, ms_c, hc₁, hbr₁⟩ := cBadCleanStep_of_parts_c13 hc₀ ht₀ hmid_no_recv hpt hrb hG2 hcol
     obtain ⟨ms_ext, hc_ext⟩ := cleanBy_stitch_bridge hc₁ hbr₁
     exact Or.inl ⟨g₁, ms_ext, hc_ext⟩
 

@@ -188,64 +188,49 @@ theorem primBounded_finishAuthRecvCkSlotsPrim (S : Setup)
     (hst : AuthHybridState S) :
     (cacheAuthAdvKeys P hst).base.rootRoCache = hst.base.rootRoCache := rfl
 
+private theorem pb_bind_u {α β : Type} {u : ProbComp α} {f : α → OracleComp PrimBaseSpec β} {n : Nat}
+    (hf : ∀ a, PrimBounded (f a) n) : PrimBounded (embedUnif u >>= f) n :=
+  primBounded_bind_le n (primBounded_embedUnif u 0) hf (by omega)
+
+private theorem pb_bind_q {β : Type} {q : PrimQuery}
+    {f : PrimBaseSpec.Range (Sum.inr q) → OracleComp PrimBaseSpec β} {n : Nat}
+    (hn : 1 ≤ n) (hf : ∀ a, PrimBounded (f a) (n - 1)) :
+    PrimBounded (primQ q >>= f) n :=
+  primBounded_bind_le (n - 1) (primBounded_primQ q) hf (by omega)
+
+private theorem pb_bind_k {α β : Type} {m : OracleComp PrimBaseSpec α} {f : α → OracleComp PrimBaseSpec β}
+    {k n : Nat} (hm : PrimBounded m k) (hn : k ≤ n) (hf : ∀ a, PrimBounded (f a) (n - k)) :
+    PrimBounded (m >>= f) n :=
+  primBounded_bind_le (n - k) hm hf (by omega)
+
+private theorem primBounded_ite {α : Type} (c : Bool) (t e : OracleComp PrimBaseSpec α) (n : Nat)
+    (ht : PrimBounded t n) (he : PrimBounded e n) : PrimBounded (if c then t else e) n := by
+  cases c <;> [exact he; exact ht]
+
+local macro "pb_peel_u" : tactic => `(tactic| repeat' (refine pb_bind_u (fun _ => ?_)))
+
+local macro "pb_peel" : tactic => `(tactic| repeat' (first
+  | exact primBounded_pure'
+  | (refine pb_bind_u (fun _ => ?_))
+  | (refine pb_bind_q (by omega) (fun _ => ?_))))
+
 theorem primBounded_stepAuthOtherPrim (S : Setup) (q : AuthQuery S)
     (hst : AuthHybridStateFixed S) :
     PrimBounded (stepAuthOtherPrim S q hst) 4 := by
   unfold stepAuthOtherPrim; dsimp only
-  by_cases hWon : hst.base.hasWonAuth = true
-  · simp only [hWon, ↓reduceIte]; exact primBounded_pure'
-  simp only [hWon, Bool.false_eq_true, ↓reduceIte]
+  split; · exact primBounded_pure'
   cases q with
-  | initPrin u =>
-    dsimp only
-    split
-    · exact primBounded_pure'
-    · refine primBounded_bind_le 4 (primBounded_embedUnif sampleScalar32 0) (fun _ => ?_) (by omega)
-      refine primBounded_bind_le 3 (primBounded_primQ _) (fun _ => ?_) (by omega)
-      refine primBounded_bind_le 3 (primBounded_embedUnif sampleScalar32 0) (fun _ => ?_) (by omega)
-      exact primBounded_bind_le 0 (primBounded_primQ _) (fun _ => primBounded_pure') (by omega)
-  | corruptIK u =>
-    dsimp only
-    split <;> exact primBounded_pure'
-  | genSPK u j =>
-    dsimp only
-    split
-    · exact primBounded_pure'
-    · split
-      · exact primBounded_pure'
-      · refine primBounded_bind_le 4 (primBounded_embedUnif sampleScalar32 0)
-          (fun _ => ?_) (by omega)
-        refine primBounded_bind_le 3 (primBounded_primQ _) (fun _ => ?_) (by omega)
-        refine primBounded_bind_le 3 (primBounded_embedUnif sampleRandom64 0)
-          (fun _ => ?_) (by omega)
-        refine primBounded_bind_le 2 (primBounded_primQ _) (fun _ => ?_) (by omega)
-        refine primBounded_bind_le 1 primBounded_sampleKemKeyGenPrim (fun _ => ?_) (by omega)
-        refine primBounded_bind_le 1 (primBounded_embedUnif sampleRandom64 0)
-          (fun _ => ?_) (by omega)
-        exact primBounded_bind_le 0 (primBounded_primQ _) (fun _ => primBounded_pure') (by omega)
-  | genOPK u j o =>
-    dsimp only
-    split
-    · exact primBounded_pure'
-    · refine primBounded_bind_le 4 (primBounded_embedUnif sampleScalar32 0) (fun _ => ?_) (by omega)
-      exact primBounded_bind_le 0 (primBounded_primQ _) (fun _ => primBounded_pure') (by omega)
-  | registerKey sk =>
-    dsimp only
-    split
-    · exact primBounded_pure'
-    · refine primBounded_bind_le 3 (primBounded_primQ _) (fun _ => ?_) (by omega)
-      exact primBounded_bind_le 0 (primBounded_primQ _) (fun _ => primBounded_pure') (by omega)
-  | roQuery secrets =>
-    dsimp only
-    exact primBounded_bind_le 0 (primBounded_embedUnif _ 0) (fun _ => primBounded_pure') (by omega)
-  | roRootQuery rk dh =>
-    dsimp only
-    exact primBounded_bind_le 0 (primBounded_embedUnif _ 0) (fun _ => primBounded_pure') (by omega)
-  | revealDhSecrets => exact primBounded_pure'
-  | sendOPK _ _ _ _ _ => exact primBounded_pure'
-  | sendNoOPK _ _ _ _ _ => exact primBounded_pure'
-  | recvOPK _ _ _ _ => exact primBounded_pure'
-  | recvNoOPK _ _ _ _ => exact primBounded_pure'
+  | initPrin _ | genOPK _ _ _ | registerKey _ =>
+    dsimp only; split; · exact primBounded_pure'
+    pb_peel
+  | roQuery _ | roRootQuery _ _ =>
+    dsimp only; pb_peel
+  | corruptIK _ => dsimp only; split <;> exact primBounded_pure'
+  | genSPK _ _ =>
+    dsimp only; iterate 2 (split; · exact primBounded_pure')
+    pb_peel; refine pb_bind_k primBounded_sampleKemKeyGenPrim (by omega) (fun _ => ?_); pb_peel
+  | revealDhSecrets | sendOPK _ _ _ _ _ | sendNoOPK _ _ _ _ _ | recvOPK _ _ _ _ | recvNoOPK _ _ _ _ =>
+    exact primBounded_pure'
 
 theorem simulateQ_stepAuthOtherPrim (S : Setup) (P : Primitives) (q : AuthQuery S)
     (hst : AuthHybridStateFixed S)
@@ -253,90 +238,51 @@ theorem simulateQ_stepAuthOtherPrim (S : Setup) (P : Primitives) (q : AuthQuery 
     (hNotRecv : ¬isAuthRecvQuery (Sum.inr q)) :
     simulateQ (primBaseImpl P) (stepAuthOtherPrim S q (cacheAuthAdvKeysFixed P hst)) =
       Prod.map id (cacheAuthAdvKeysFixed P) <$> authCkOtherStep S P q hst := by
-  have hIfPos {α : Type} {c : Prop} [Decidable c] (hc : c) (a b : α) :
-      (if c then a else b) = a := by split_ifs; rfl
-  have hIfNeg {α : Type} {c : Prop} [Decidable c] (hc : ¬c) (a b : α) :
-      (if c then a else b) = b := by split_ifs; rfl
-  unfold stepAuthOtherPrim authCkOtherStep
-  dsimp only
+  have hIfPos {α : Type} {c : Prop} [Decidable c] (hc : c) (a b : α) : (if c then a else b) = a := by split_ifs; rfl
+  have hIfNeg {α : Type} {c : Prop} [Decidable c] (hc : ¬c) (a b : α) : (if c then a else b) = b := by split_ifs; rfl
+  unfold stepAuthOtherPrim authCkOtherStep; dsimp only
   have hWonEq : (cacheAuthAdvKeysFixed P hst).base.hasWonAuth = hst.base.hasWonAuth := rfl
   by_cases hWon : hst.base.hasWonAuth = true
-  · rw [hIfPos (hWonEq.trans hWon), hIfPos hWon]
-    simp [Prod.map]
+  · rw [hIfPos (hWonEq.trans hWon), hIfPos hWon]; simp [Prod.map]
   rw [hIfNeg (hWonEq ▸ hWon), hIfNeg hWon]
   cases q with
-  | sendOPK _ _ _ _ _ => exact False.elim (hNotSend trivial)
-  | sendNoOPK _ _ _ _ _ => exact False.elim (hNotSend trivial)
-  | recvOPK _ _ _ _ => exact False.elim (hNotRecv trivial)
-  | recvNoOPK _ _ _ _ => exact False.elim (hNotRecv trivial)
-  | initPrin u =>
-    unfold pqxdhAuthImpl cacheAuthAdvKeysFixed cacheAuthAdvKeys
-    dsimp only
+  | sendOPK _ _ _ _ _ | sendNoOPK _ _ _ _ _ => exact False.elim (hNotSend trivial)
+  | recvOPK _ _ _ _ | recvNoOPK _ _ _ _ => exact False.elim (hNotRecv trivial)
+  | initPrin _ | genOPK _ _ _ =>
+    unfold pqxdhAuthImpl cacheAuthAdvKeysFixed cacheAuthAdvKeys; dsimp only
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    split
-    · simp [StateT.run_pure, Prod.map]
-    · simp only [simulateQ_bind, simulateQ_embedUnif, simulateQ_pure, pure_bind, bind_assoc,
-        StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set, StateT.run_pure,
-        map_bind, map_pure, Prod.map]
-      rfl
+    split; · simp [StateT.run_pure, Prod.map]
+    simp only [simulateQ_bind, simulateQ_embedUnif, simulateQ_pure, pure_bind, bind_assoc,
+      StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set, StateT.run_pure,
+      map_bind, map_pure, Prod.map]; rfl
   | corruptIK u =>
-    unfold pqxdhAuthImpl cacheAuthAdvKeysFixed cacheAuthAdvKeys
-    dsimp only
+    unfold pqxdhAuthImpl cacheAuthAdvKeysFixed cacheAuthAdvKeys; dsimp only
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
     cases hst.toAuthHybridState.base.principals.find? (fun (idx, _) => idx == u.val) <;>
       simp [StateT.run_set, StateT.run_pure, Prod.map]
-  | genSPK u j =>
-    unfold pqxdhAuthImpl cacheAuthAdvKeysFixed cacheAuthAdvKeys
-    dsimp only
+  | genSPK u _ =>
+    unfold pqxdhAuthImpl cacheAuthAdvKeysFixed cacheAuthAdvKeys; dsimp only
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    split
-    · simp [StateT.run_pure, Prod.map]
-    · cases hst.toAuthHybridState.base.principals.find? (fun (idx, _) => idx == u.val) with
-      | none => simp [StateT.run_pure, Prod.map]
-      | some p =>
-        rcases p with ⟨_, uEntry⟩
-        dsimp only
-        simp only [simulateQ_bind, simulateQ_embedUnif, simulateQ_sampleKemKeyGenPrim,
-          simulateQ_pure, pure_bind, bind_assoc, StateT.run_bind, StateT.run_monadLift,
-          monadLift_self, StateT.run_set, StateT.run_pure, map_bind, map_pure, Prod.map]
-        rfl
-  | genOPK u j o =>
-    unfold pqxdhAuthImpl cacheAuthAdvKeysFixed cacheAuthAdvKeys
-    dsimp only
+    split; · simp [StateT.run_pure, Prod.map]
+    cases hst.toAuthHybridState.base.principals.find? (fun (idx, _) => idx == u.val) with
+    | none => simp [StateT.run_pure, Prod.map]
+    | some p =>
+      rcases p with ⟨_, _⟩; dsimp only
+      simp only [simulateQ_bind, simulateQ_embedUnif, simulateQ_sampleKemKeyGenPrim,
+        simulateQ_pure, pure_bind, bind_assoc, StateT.run_bind, StateT.run_monadLift,
+        monadLift_self, StateT.run_set, StateT.run_pure, map_bind, map_pure, Prod.map]; rfl
+  | registerKey _ =>
+    unfold pqxdhAuthImpl registerAdvKey cacheAuthAdvKeysFixed cacheAuthAdvKeys; dsimp only
     simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    split
-    · simp [StateT.run_pure, Prod.map]
-    · simp only [simulateQ_bind, simulateQ_embedUnif, simulateQ_pure, pure_bind, bind_assoc,
-        StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set, StateT.run_pure,
-        map_bind, map_pure, Prod.map]
-      rfl
-  | registerKey sk =>
-    unfold pqxdhAuthImpl registerAdvKey cacheAuthAdvKeysFixed cacheAuthAdvKeys
-    dsimp only
-    simp only [StateT.run_bind, StateT.run_get, pure_bind]
-    split
-    · simp [StateT.run_pure, Prod.map]
-    · rfl
-  | roQuery secrets =>
-    unfold pqxdhAuthImpl cacheAuthAdvKeysFixed cacheAuthAdvKeys
-    dsimp only
+    split; · simp [StateT.run_pure, Prod.map]
+    rfl
+  | roQuery _ | roRootQuery _ _ =>
+    unfold pqxdhAuthImpl cacheAuthAdvKeysFixed cacheAuthAdvKeys; dsimp only
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-      simulateQ_bind, simulateQ_embedUnif, evalHkdfOrRo_true_eq_pure, simulateQ_pure,
-      StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self,
-      StateT.run_set, StateT.run_pure, pure_bind, bind_assoc, map_bind, map_pure, Prod.map]
-    rfl
-  | roRootQuery rk dh =>
-    unfold pqxdhAuthImpl cacheAuthAdvKeysFixed cacheAuthAdvKeys
-    dsimp only
-    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte,
-      simulateQ_bind, simulateQ_embedUnif, evalRootKdfOrRo_true_eq_pure, simulateQ_pure,
-      StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self,
-      StateT.run_set, StateT.run_pure, pure_bind, bind_assoc, map_bind, map_pure, Prod.map]
-    rfl
-  | revealDhSecrets =>
-    unfold pqxdhAuthImpl cacheAuthAdvKeysFixed cacheAuthAdvKeys
-    dsimp only
-    rfl
+      simulateQ_bind, simulateQ_embedUnif, evalHkdfOrRo_true_eq_pure, evalRootKdfOrRo_true_eq_pure,
+      simulateQ_pure, StateT.run_bind, StateT.run_get, StateT.run_monadLift, monadLift_self,
+      StateT.run_set, StateT.run_pure, pure_bind, bind_assoc, map_bind, map_pure, Prod.map]; rfl
+  | revealDhSecrets => unfold pqxdhAuthImpl cacheAuthAdvKeysFixed cacheAuthAdvKeys; rfl
 
 theorem primBounded_sampCkPairPrim (ideal : Bool) :
     PrimBounded (sampCkPairPrim ideal) 2 := by
@@ -386,125 +332,58 @@ theorem checkBundleProvenanceExact_spk_pqspk (P : Primitives)
   unfold checkBundleProvenanceExact
   rcases findHonestPrincipal P principals bundle.ikB with _ | ⟨k, _⟩ <;> exact ⟨rfl, rfl⟩
 
-private theorem primBounded_ite {α : Type} (c : Bool) (t e : OracleComp PrimBaseSpec α) (n : Nat)
-    (ht : PrimBounded t n) (he : PrimBounded e n) : PrimBounded (if c then t else e) n := by
-  cases c <;> [exact he; exact ht]
-
 theorem primBounded_authCkSendWithPrim (S : Setup)
     (sampAt : Nat → OracleComp PrimBaseSpec (Bytes × Bytes))
     (hSamp : ∀ s, PrimBounded (sampAt s) 2)
     (sid : SessionId S) (u : Fin S.N_id) (bundle : PreKeyBundleInput) (m0 m1 : Bytes)
     (hst : AuthHybridStateFixed S) :
     PrimBounded (authCkSendWithPrim S sampAt sid u bundle m0 m1 hst) (S.N_dh * 22 + 21) := by
-  unfold authCkSendWithPrim
-  dsimp only
-  split; · exact primBounded_pure'
-  split
-  · exact primBounded_pure'
-  · split
-    · exact primBounded_pure'
-    · split
-      · exact primBounded_pure'
-      · refine primBounded_bind_le (S.N_dh * 20 + 21)
-          (primBounded_findHonestPrincipalPrim S hst.toAuthHybridState.base.principals bundle.ikB)
-          (fun peerPrincipal? => ?_) (by omega)
-        refine primBounded_ite _ _ _ _ primBounded_pure' ?_
-        · refine primBounded_bind_le (S.N_dh * 14 + 18)
-            (primBounded_koskBundleOkPrim S _ _ _ _ bundle)
-            (fun koskOk => ?_) (by omega)
-          by_cases hKosk : (!koskOk) = true
-          · simp only [hKosk, ↓reduceIte]; exact primBounded_pure'
-          · simp only [hKosk, Bool.false_eq_true, ↓reduceIte]
-            refine primBounded_bind_le (S.N_dh * 14 + 18) (primBounded_embedUnif sampleScalar32 0)
-              (fun _ => ?_) (by omega)
-            refine primBounded_bind_le (S.N_dh * 14 + 18) (primBounded_embedUnif sampleCoins32 0)
-              (fun _ => ?_) (by omega)
-            refine primBounded_bind_le (S.N_dh * 14 + 18) (primBounded_embedUnif sampleScalar32 0)
-              (fun _ => ?_) (by omega)
-            refine primBounded_bind_le (S.N_dh * 14 + 18) (primBounded_embedUnif sampleCoins32 0)
-              (fun _ => ?_) (by omega)
-            refine primBounded_bind_le (S.N_dh * 12 + 18) (primBounded_resolveSigPkPrim S _ _)
-              (fun _ => ?_) (by omega)
-            refine primBounded_bind_le (S.N_dh * 12 + 17) (primBounded_primQ _)
-              (fun v1 => ?_) (by omega)
-            refine primBounded_bind_le (S.N_dh * 12 + 16) (primBounded_primQ _)
-              (fun v2 => ?_) (by omega)
-            by_cases hSig : (!(v1 && v2)) = true
-            · simp only [hSig, ↓reduceIte]; exact primBounded_pure'
-            · simp only [hSig, Bool.false_eq_true, ↓reduceIte]
-              refine primBounded_bind_le (S.N_dh * 12 + 15) (primBounded_primQ _)
-                (fun kem? => ?_) (by omega)
-              cases kem? with
-              | none => exact primBounded_pure'
-              | some pair =>
-                rcases pair with ⟨ss, kemCt⟩
-                dsimp only
-                refine primBounded_bind_le (S.N_dh * 12 + 14) (primBounded_primQ _)
-                  (fun _ => ?_) (by omega)
-                refine primBounded_bind_le (S.N_dh * 12 + 13) (primBounded_primQ _)
-                  (fun _ => ?_) (by omega)
-                refine primBounded_bind_le (S.N_dh * 8 + 13)
-                  (primBounded_checkBundleSpkHonIdealPrim S _ _ bundle) (fun _ => ?_) (by omega)
-                refine primBounded_ite _ _ _ _ ?_ ?_
-                · refine primBounded_bind_le (S.N_dh * 8 + 13)
-                    (primBounded_embedUnif sampleDRKey96 0)
-                    (fun _ => ?_) (by omega)
-                  refine primBounded_bind_le (S.N_dh * 8 + 13)
-                    (primBounded_embedUnif sampleBytes32 0)
-                    (fun _ => ?_) (by omega)
-                  refine primBounded_bind_le (S.N_dh * 8 + 12) (primBounded_primQ _)
-                    (fun spqr? => ?_) (by omega)
-                  cases spqr? with
-                  | none => exact primBounded_pure'
-                  | some spqrVal =>
-                    rcases spqrVal with ⟨_, spqrSalt?, pqRatchetMsg⟩
-                    dsimp only
-                    refine primBounded_bind_le (S.N_dh * 8 + 10) (hSamp _) (fun p => ?_) (by omega)
-                    exact (primBounded_finishAuthSendCkPrim S sid _ _ bundle m0 m1
-                      _ _ ss kemCt _ _ _ _ spqrSalt? pqRatchetMsg _ _ p).mono (by omega)
-                · refine primBounded_bind_le (S.N_dh * 8 + 12) (primBounded_primQ _)
-                    (fun _ => ?_) (by omega)
-                  refine primBounded_bind_le (S.N_dh * 8 + 11) (primBounded_primQ _)
-                    (fun _ => ?_) (by omega)
-                  refine primBounded_bind_le (S.N_dh * 8 + 10) (primBounded_primQ _)
-                    (fun _ => ?_) (by omega)
-                  have hDh4 : ∀ ekASk, PrimBounded
-                      (Option.casesOn bundle.opkB? (pure none) (fun (_, opkPk) => do
-                        let d4 ← primQ (.x25519 ekASk opkPk)
-                        pure (some d4))) 1 := by
-                    intro ekASk
-                    cases bundle.opkB? with
-                    | none => exact primBounded_pure'
-                    | some p =>
-                      exact primBounded_bind_le 0 (primBounded_primQ _)
-                        (fun _ => primBounded_pure') (by omega)
-                  refine primBounded_bind_le (S.N_dh * 8 + 9) (hDh4 _) (fun _ => ?_) (by omega)
-                  refine primBounded_bind_le (S.N_dh * 8 + 9) (primBounded_embedUnif _ 0)
-                    (fun _ => ?_) (by omega)
-                  refine primBounded_bind_le (S.N_dh * 8 + 8) (primBounded_primQ _)
-                    (fun _ => ?_) (by omega)
-                  refine primBounded_bind_le (S.N_dh * 8 + 8) (primBounded_embedUnif _ 0)
-                    (fun _ => ?_) (by omega)
-                  refine primBounded_bind_le (S.N_dh * 8 + 7) (primBounded_primQ _)
-                    (fun _ => ?_) (by omega)
-                  refine primBounded_bind_le (S.N_dh * 8 + 6) (primBounded_primQ _)
-                    (fun _ => ?_) (by omega)
-                  refine primBounded_bind_le (S.N_dh * 8 + 5) (primBounded_primQ _)
-                    (fun spqr? => ?_) (by omega)
-                  cases spqr? with
-                  | none => exact primBounded_pure'
-                  | some spqrVal =>
-                    rcases spqrVal with ⟨_, spqrSalt?, pqRatchetMsg⟩
-                    dsimp only
-                    refine primBounded_bind_le (S.N_dh * 8 + 4) (primBounded_primQ _)
-                      (fun _ => ?_) (by omega)
-                    refine primBounded_bind_le (S.N_dh * 8 + 3) (primBounded_primQ _)
-                      (fun _ => ?_) (by omega)
-                    exact primBounded_bind_le 0
-                      (primBounded_finishAuthHybridSendPrim S sid _ _ _ bundle m0 m1
-                        _ _ ss kemCt _ _ _ _ _ _ _ spqrSalt? pqRatchetMsg
-                        _ _ _ _ _ _ hst.toAuthHybridState)
-                      (fun _ => primBounded_pure') (by omega)
+  unfold authCkSendWithPrim; dsimp only
+  iterate 4 (split; · exact primBounded_pure')
+  refine pb_bind_k (primBounded_findHonestPrincipalPrim S _ bundle.ikB) (by omega) (fun _ => ?_)
+  refine primBounded_ite _ _ _ _ primBounded_pure' ?_
+  refine pb_bind_k (primBounded_koskBundleOkPrim S _ _ _ _ bundle) (by omega) (fun koskOk => ?_)
+  refine primBounded_ite _ _ _ _ primBounded_pure' ?_
+  pb_peel
+  refine pb_bind_k (primBounded_resolveSigPkPrim S _ _) (by omega) (fun _ => ?_)
+  refine pb_bind_k (primBounded_primQ _) (by omega) (fun v1 =>
+    pb_bind_k (primBounded_primQ _) (by omega) (fun v2 => ?_))
+  refine primBounded_ite _ _ _ _ primBounded_pure' ?_
+  refine pb_bind_k (primBounded_primQ _) (by omega) (fun kem? => ?_)
+  cases kem? with
+  | none => exact primBounded_pure'
+  | some pair =>
+    rcases pair with ⟨ss, kemCt⟩; dsimp only
+    pb_peel
+    refine pb_bind_k (primBounded_checkBundleSpkHonIdealPrim S _ _ bundle) (by omega) (fun _ => ?_)
+    refine primBounded_ite _ _ _ _ ?_ ?_
+    · pb_peel_u
+      refine pb_bind_k (primBounded_primQ _) (by omega) (fun spqr? => ?_)
+      cases spqr? with
+      | none => exact primBounded_pure'
+      | some spqrVal =>
+        rcases spqrVal with ⟨_, spqrSalt?, pqRatchetMsg⟩; dsimp only
+        refine pb_bind_k (hSamp _) (by omega) (fun p => ?_)
+        exact (primBounded_finishAuthSendCkPrim S sid _ _ bundle m0 m1 _ _ ss kemCt _ _ _ _ spqrSalt? pqRatchetMsg _ _ p).mono (by omega)
+    · have hDh4 : ∀ ekASk, PrimBounded
+          (Option.casesOn bundle.opkB? (pure none) (fun (_, opkPk) => do
+            let d4 ← primQ (.x25519 ekASk opkPk); pure (some d4))) 1 := fun _ => by
+        cases bundle.opkB? with | none => exact primBounded_pure' | some _ => pb_peel
+      pb_peel
+      refine pb_bind_k (hDh4 _) (by omega) (fun _ => ?_)
+      pb_peel_u
+      refine pb_bind_q (by omega) (fun _ => ?_)
+      pb_peel_u
+      iterate 2 (refine pb_bind_q (by omega) (fun _ => ?_))
+      refine pb_bind_k (primBounded_primQ _) (by omega) (fun spqr? => ?_)
+      cases spqr? with
+      | none => exact primBounded_pure'
+      | some spqrVal =>
+        rcases spqrVal with ⟨_, spqrSalt?, pqRatchetMsg⟩; dsimp only
+        pb_peel
+        exact (primBounded_bind_le 0 (primBounded_finishAuthHybridSendPrim S sid _ _ _ bundle m0 m1
+          _ _ ss kemCt _ _ _ _ _ _ _ spqrSalt? pqRatchetMsg _ _ _ _ _ _ hst.toAuthHybridState)
+          (fun _ => primBounded_pure') (by omega))
 
 @[expose] def authCkSendWithSlots (S : Setup) (P : Primitives) (sampAt : Nat → ProbComp (Bytes × Bytes))
     (sid : SessionId S) (u : Fin S.N_id) (bundle : PreKeyBundleInput) (m0 m1 : Bytes)
@@ -600,181 +479,121 @@ theorem simulateQ_authCkSendWithPrim (S : Setup) (P : Primitives)
     (hAdv : ValidAdvKeysPow8 P hst.toAuthHybridState.base.advKeys) :
     simulateQ (primBaseImpl P) (authCkSendWithPrim S sampAt sid u bundle m0 m1 hst) =
       authCkSendWithSlots S P sampAtPure sid u bundle m0 m1 hst := by
-  unfold authCkSendWithPrim authCkSendWithSlots
-  dsimp only
-  by_cases hWon : hst.base.hasWonAuth = true
-  · simp only [hWon, ↓reduceIte]; rfl
-  simp only [Bool.not_eq_true] at hWon
-  simp only [hWon, Bool.false_eq_true, ↓reduceIte]
-  by_cases hLen : (m0.length != m1.length) = true
-  · simp only [hLen, ↓reduceIte]; rfl
-  · simp only [hLen, Bool.false_eq_true, ↓reduceIte]
-    by_cases hUsed : (hst.toAuthHybridState.base.usedSendSessions.contains sid) = true
-    · simp only [hUsed, ↓reduceIte]; rfl
-    · simp only [hUsed, Bool.false_eq_true, ↓reduceIte]
-      cases hst.toAuthHybridState.base.principals.find? (fun (idx, _) => idx == u.val) with
+  have hIfPos {α : Type} {c : Prop} [Decidable c] (hc : c) (a b : α) : (if c then a else b) = a := by split_ifs; rfl
+  have hIfNeg {α : Type} {c : Prop} [Decidable c] (hc : ¬c) (a b : α) : (if c then a else b) = b := by split_ifs; rfl
+  unfold authCkSendWithPrim authCkSendWithSlots; dsimp only
+  by_cases hWon : hst.toAuthHybridState.base.hasWonAuth = true; · rw [hIfPos hWon, hIfPos hWon]; rfl
+  rw [hIfNeg hWon, hIfNeg hWon]
+  by_cases hLen : (m0.length != m1.length) = true; · rw [hIfPos hLen, hIfPos hLen]; rfl
+  rw [hIfNeg hLen, hIfNeg hLen]
+  by_cases hUsed : (hst.toAuthHybridState.base.usedSendSessions.contains sid) = true; · rw [hIfPos hUsed, hIfPos hUsed]; rfl
+  rw [hIfNeg hUsed, hIfNeg hUsed]
+  cases hst.toAuthHybridState.base.principals.find? (fun (idx, _) => idx == u.val) with
+  | none => rfl
+  | some uPair =>
+    rcases uPair with ⟨_, uEntry⟩; dsimp only
+    rw [simulateQ_bind, simulateQ_findHonestPrincipalPrim S P hst.toAuthHybridState.base.principals bundle.ikB hPrin,
+        pure_bind]
+    have hProv2 := (checkBundleProvenanceExact_spk_pqspk P hst.toAuthHybridState.base.principals
+      hst.toAuthHybridState.base.spkBundles hst.toAuthHybridState.base.opkEntries bundle).2
+    cases hpeer : findHonestPrincipal P hst.toAuthHybridState.base.principals bundle.ikB with
+    | none =>
+      by_cases hCh : (!false && (m0 != m1)) = true
+      · rw [hIfPos hCh, hIfPos hCh]; rfl
+      rw [hIfNeg hCh, hIfNeg hCh]
+      rw [simulateQ_bind, simulateQ_koskBundleOkPrim S P _ _ _ _ bundle hPrin hSpk hOpk hAdv, pure_bind]
+      by_cases hKosk : (!koskBundleOk P hst.toAuthHybridState.base.principals hst.toAuthHybridState.base.spkBundles
+          hst.toAuthHybridState.base.opkEntries hst.toAuthHybridState.base.advKeys bundle) = true
+      · rw [hIfPos hKosk, hIfPos hKosk]; rfl
+      rw [hIfNeg hKosk, hIfNeg hKosk]
+      simp only [simulateQ_bind, simulateQ_embedUnif]
+      congr 1; funext ekASk; congr 1; funext kemCoins; congr 1; funext ephASk; congr 1; funext spqrCoins
+      rw [simulateQ_resolveSigPkPrim S P _ bundle.ikB hPrin, pure_bind,
+        simulateQ_primQ_sigVerify, pure_bind, simulateQ_primQ_sigVerify, pure_bind]
+      split; · rfl
+      rw [simulateQ_bind, simulateQ_primQ_kemEncaps, pure_bind]
+      cases P.kemEncaps bundle.pqspkB kemCoins with
       | none => rfl
-      | some uPair =>
-        rcases uPair with ⟨_, uEntry⟩
-        dsimp only
-        rw [simulateQ_bind,
-            simulateQ_findHonestPrincipalPrim S P
-              hst.toAuthHybridState.base.principals bundle.ikB hPrin,
-            pure_bind]
-        have hProv2 := (checkBundleProvenanceExact_spk_pqspk P hst.toAuthHybridState.base.principals
-          hst.toAuthHybridState.base.spkBundles hst.toAuthHybridState.base.opkEntries bundle).2
-        cases hpeer : findHonestPrincipal P hst.toAuthHybridState.base.principals bundle.ikB with
-        | none =>
-          dsimp only
-          by_cases hCh : (m0 != m1) = true
-          · simp only [Bool.not_false, Bool.true_and, hCh, ↓reduceIte]; rfl
-          · simp only [Bool.not_false, Bool.true_and, hCh, Bool.false_eq_true, ↓reduceIte]
-            rw [simulateQ_bind,
-                simulateQ_koskBundleOkPrim S P _ _ _ _ bundle hPrin hSpk hOpk hAdv, pure_bind]
-            by_cases hKosk : (!koskBundleOk P hst.toAuthHybridState.base.principals
-                hst.toAuthHybridState.base.spkBundles hst.toAuthHybridState.base.opkEntries
-                hst.toAuthHybridState.base.advKeys bundle) = true
-            · simp only [hKosk, ↓reduceIte]; rfl
-            · simp only [hKosk, Bool.false_eq_true, ↓reduceIte, simulateQ_bind, simulateQ_embedUnif]
-              congr 1; funext ekASk; congr 1; funext kemCoins
-              congr 1; funext ephASk; congr 1; funext spqrCoins
-              rw [simulateQ_resolveSigPkPrim S P _ bundle.ikB hPrin, pure_bind,
-                  simulateQ_primQ_sigVerify, pure_bind, simulateQ_primQ_sigVerify, pure_bind]
-              by_cases hSig : (!(P.sigVerify
-                  (resolveSigPk P hst.toAuthHybridState.base.principals bundle.ikB)
-                    (encodeEC bundle.spkB) bundle.spkSig &&
-                  P.sigVerify (resolveSigPk P hst.toAuthHybridState.base.principals bundle.ikB)
-                    (encodeKEM bundle.pqspkB) bundle.pqspkSig)) = true
-              · simp only [hSig, ↓reduceIte]; rfl
-              · simp only [hSig, Bool.false_eq_true, ↓reduceIte]
-                rw [simulateQ_bind, simulateQ_primQ_kemEncaps, pure_bind]
-                cases P.kemEncaps bundle.pqspkB kemCoins with
-                | none => rfl
-                | some pair =>
-                  rcases pair with ⟨ss, kemCt⟩; dsimp only
-                  rw [simulateQ_bind, simulateQ_primQ_x25519Base, pure_bind,
-                      simulateQ_bind, simulateQ_primQ_x25519Base, pure_bind,
-                      simulateQ_bind,
-                      simulateQ_checkBundleSpkHonIdealPrim S P
-                        hst.toAuthHybridState.base.principals
-                        hst.toAuthHybridState.base.spkBundles bundle hPrin hSpk,
-                      pure_bind]
-                  simp only [Option.isSome, Bool.false_and, Bool.or_false,
-                    Bool.false_eq_true, ↓reduceIte]
-                  rw [simulateQ_bind, simulateQ_primQ_x25519, pure_bind,
-                      simulateQ_bind, simulateQ_primQ_x25519, pure_bind,
-                      simulateQ_bind, simulateQ_primQ_x25519, pure_bind]
-                  have hDh4 : simulateQ (primBaseImpl P)
-                      (Option.casesOn bundle.opkB? (pure none) (fun (_, opkPk) => do
-                        let d4 ← primQ (.x25519 ekASk opkPk); pure (some d4))) =
-                      pure (bundle.opkB?.map (fun (_, opkPk) => P.x25519 ekASk opkPk)) := by
-                    cases bundle.opkB? with
-                    | none => rfl
-                    | some opkPair =>
-                      rcases opkPair with ⟨_, opkPk⟩
-                      simp only [simulateQ_bind, simulateQ_pure]; rfl
-                  rw [simulateQ_bind, hDh4, pure_bind]
-                  simp only [simulateQ_bind, simulateQ_embedUnif, evalHkdfOrRo_true_eq_pure]
-                  congr 1; funext ⟨drKey, roCache'⟩
-                  rw [simulateQ_primQ_x25519, pure_bind]; simp only [evalRootKdfOrRo_true_eq_pure]
-                  congr 1; funext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
-                  rw [simulateQ_primQ_chainKdfSeed, pure_bind,
-                      simulateQ_primQ_chainKdfNext, pure_bind,
-                      simulateQ_primQ_spqrInitSend, pure_bind]
-                  cases P.spqrInitSend drKey.pqrKey spqrCoins with
-                  | none => rfl
-                  | some spqrVal =>
-                    rcases spqrVal with ⟨_, spqrSalt?, pqRatchetMsg⟩; dsimp only
-                    rw [simulateQ_bind, simulateQ_primQ_deriveMsgKeys, pure_bind,
-                        simulateQ_bind, simulateQ_primQ_aeadEnc, pure_bind, simulateQ_bind,
-                        simulateQ_finishAuthHybridSendPrim S P sid _ _ _ bundle m0 m1
-                          ekASk _ ss kemCt
-                          ephASk _ drKey rk1 ck1_0 _ _ spqrSalt? pqRatchetMsg
-                          _ _ _ _ roCache' rootRoCache'
-                          hst.toAuthHybridState hPrin hSpk hOpk, pure_bind]
-                    rfl
-        | some pPair =>
-          rcases pPair with ⟨pIdx, pEntry⟩; dsimp only
-          rw [hpeer] at hProv2
-          by_cases hCh : (!!pEntry.corrupted && (m0 != m1)) = true
-          · simp only [hCh, ↓reduceIte]; rfl
-          · simp only [hCh, Bool.false_eq_true, ↓reduceIte]
-            rw [simulateQ_bind,
-                simulateQ_koskBundleOkPrim S P _ _ _ _ bundle hPrin hSpk hOpk hAdv, pure_bind]
-            by_cases hKosk : (!koskBundleOk P hst.toAuthHybridState.base.principals
-                hst.toAuthHybridState.base.spkBundles hst.toAuthHybridState.base.opkEntries
-                hst.toAuthHybridState.base.advKeys bundle) = true
-            · simp only [hKosk, ↓reduceIte]; rfl
-            · simp only [hKosk, Bool.false_eq_true, ↓reduceIte, simulateQ_bind, simulateQ_embedUnif]
-              congr 1; funext ekASk; congr 1; funext kemCoins
-              congr 1; funext ephASk; congr 1; funext spqrCoins
-              rw [simulateQ_resolveSigPkPrim S P _ bundle.ikB hPrin, pure_bind,
-                  simulateQ_primQ_sigVerify, pure_bind, simulateQ_primQ_sigVerify, pure_bind]
-              by_cases hSig : (!(P.sigVerify
-                  (resolveSigPk P hst.toAuthHybridState.base.principals bundle.ikB)
-                    (encodeEC bundle.spkB) bundle.spkSig &&
-                  P.sigVerify (resolveSigPk P hst.toAuthHybridState.base.principals bundle.ikB)
-                    (encodeKEM bundle.pqspkB) bundle.pqspkSig)) = true
-              · simp only [hSig, ↓reduceIte]; rfl
-              · simp only [hSig, Bool.false_eq_true, ↓reduceIte]
-                rw [simulateQ_bind, simulateQ_primQ_kemEncaps, pure_bind]
-                cases P.kemEncaps bundle.pqspkB kemCoins with
-                | none => rfl
-                | some pair =>
-                  rcases pair with ⟨ss, kemCt⟩; dsimp only
-                  rw [simulateQ_bind, simulateQ_primQ_x25519Base, pure_bind,
-                      simulateQ_bind, simulateQ_primQ_x25519Base, pure_bind,
-                      simulateQ_bind,
-                      simulateQ_checkBundleSpkHonIdealPrim S P
-                        hst.toAuthHybridState.base.principals
-                        hst.toAuthHybridState.base.spkBundles bundle hPrin hSpk,
-                      pure_bind, ← hProv2]
-                  split
-                  · simp only [simulateQ_bind, simulateQ_embedUnif]
-                    congr 1; funext drKey; congr 1; funext rk1
-                    rw [simulateQ_primQ_spqrInitSend, pure_bind]
-                    cases P.spqrInitSend drKey.pqrKey spqrCoins with
-                    | none => rfl
-                    | some spqrVal =>
-                      rcases spqrVal with ⟨_, spqrSalt?, pqRatchetMsg⟩; dsimp only
-                      rw [simulateQ_bind, hSamp]
-                      congr 1; funext p
-                      exact simulateQ_finishAuthSendCkPrim S P sid uEntry
-                        (some (pIdx, pEntry)) bundle m0 m1 ekASk _ ss kemCt ephASk _
-                        drKey rk1 spqrSalt? pqRatchetMsg _ { hst with slots := _ } p
-                        hPrin hSpk hOpk
-                  · rw [simulateQ_bind, simulateQ_primQ_x25519, pure_bind,
-                        simulateQ_bind, simulateQ_primQ_x25519, pure_bind,
-                        simulateQ_bind, simulateQ_primQ_x25519, pure_bind]
-                    have hDh4 : simulateQ (primBaseImpl P)
-                        (Option.casesOn bundle.opkB? (pure none) (fun (_, opkPk) => do
-                          let d4 ← primQ (.x25519 ekASk opkPk); pure (some d4))) =
-                        pure (bundle.opkB?.map (fun (_, opkPk) => P.x25519 ekASk opkPk)) := by
-                      cases bundle.opkB? with
-                      | none => rfl
-                      | some opkPair =>
-                        rcases opkPair with ⟨_, opkPk⟩
-                        simp only [simulateQ_bind, simulateQ_pure]; rfl
-                    rw [simulateQ_bind, hDh4, pure_bind]
-                    simp only [simulateQ_bind, simulateQ_embedUnif, evalHkdfOrRo_true_eq_pure]
-                    congr 1; funext ⟨drKey, roCache'⟩
-                    rw [simulateQ_primQ_x25519, pure_bind]; simp only [evalRootKdfOrRo_true_eq_pure]
-                    congr 1; funext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
-                    rw [simulateQ_primQ_chainKdfSeed, pure_bind,
-                        simulateQ_primQ_chainKdfNext, pure_bind,
-                        simulateQ_primQ_spqrInitSend, pure_bind]
-                    cases P.spqrInitSend drKey.pqrKey spqrCoins with
-                    | none => rfl
-                    | some spqrVal =>
-                      rcases spqrVal with ⟨_, spqrSalt?, pqRatchetMsg⟩; dsimp only
-                      rw [simulateQ_bind, simulateQ_primQ_deriveMsgKeys, pure_bind,
-                          simulateQ_bind, simulateQ_primQ_aeadEnc, pure_bind, simulateQ_bind,
-                          simulateQ_finishAuthHybridSendPrim S P sid _ _ _ bundle m0 m1
-                            ekASk _ ss kemCt
-                            ephASk _ drKey rk1 ck1_0 _ _ spqrSalt? pqRatchetMsg
-                            _ _ _ _ roCache' rootRoCache'
-                            hst.toAuthHybridState hPrin hSpk hOpk, pure_bind]
-                      rfl
+      | some pair =>
+        rcases pair with ⟨ss, kemCt⟩; dsimp only
+        rw [simulateQ_bind, simulateQ_primQ_x25519Base, pure_bind,
+          simulateQ_bind, simulateQ_primQ_x25519Base, pure_bind,
+          simulateQ_bind, simulateQ_checkBundleSpkHonIdealPrim S P _ _ bundle hPrin hSpk, pure_bind]
+        simp only [Option.isSome, Bool.false_and, Bool.or_false, Bool.false_eq_true, ↓reduceIte]
+        rw [simulateQ_bind, simulateQ_primQ_x25519, pure_bind, simulateQ_bind, simulateQ_primQ_x25519, pure_bind,
+          simulateQ_bind, simulateQ_primQ_x25519, pure_bind]
+        have hDh4 : simulateQ (primBaseImpl P) (Option.casesOn bundle.opkB? (pure none) (fun (_, opkPk) => do
+            let d4 ← primQ (.x25519 ekASk opkPk); pure (some d4))) =
+            pure (bundle.opkB?.map (fun (_, opkPk) => P.x25519 ekASk opkPk)) := by
+          cases bundle.opkB? with | none => rfl | some opkPair => rcases opkPair with ⟨_, _⟩; simp only [simulateQ_bind, simulateQ_pure]; rfl
+        rw [simulateQ_bind, hDh4, pure_bind]
+        simp only [simulateQ_bind, simulateQ_embedUnif, evalHkdfOrRo_true_eq_pure]
+        congr 1; funext ⟨drKey, roCache'⟩
+        rw [simulateQ_primQ_x25519, pure_bind]; simp only [evalRootKdfOrRo_true_eq_pure]
+        congr 1; funext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
+        rw [simulateQ_primQ_chainKdfSeed, pure_bind, simulateQ_primQ_chainKdfNext, pure_bind,
+            simulateQ_primQ_spqrInitSend, pure_bind]
+        cases P.spqrInitSend drKey.pqrKey spqrCoins with
+        | none => rfl
+        | some spqrVal =>
+          rcases spqrVal with ⟨_, spqrSalt?, pqRatchetMsg⟩; dsimp only
+          rw [simulateQ_bind, simulateQ_primQ_deriveMsgKeys, pure_bind, simulateQ_bind, simulateQ_primQ_aeadEnc, pure_bind,
+            simulateQ_bind, simulateQ_finishAuthHybridSendPrim S P sid _ _ _ bundle m0 m1 ekASk _ ss kemCt ephASk _
+              drKey rk1 ck1_0 _ _ spqrSalt? pqRatchetMsg _ _ _ _ roCache' rootRoCache' hst.toAuthHybridState hPrin hSpk hOpk, pure_bind]; rfl
+    | some pPair =>
+      rcases pPair with ⟨pIdx, pEntry⟩; dsimp only
+      rw [hpeer] at hProv2
+      by_cases hCh : (!!pEntry.corrupted && (m0 != m1)) = true
+      · rw [hIfPos hCh, hIfPos hCh]; rfl
+      rw [hIfNeg hCh, hIfNeg hCh]
+      rw [simulateQ_bind, simulateQ_koskBundleOkPrim S P _ _ _ _ bundle hPrin hSpk hOpk hAdv, pure_bind]
+      by_cases hKosk : (!koskBundleOk P hst.toAuthHybridState.base.principals hst.toAuthHybridState.base.spkBundles
+          hst.toAuthHybridState.base.opkEntries hst.toAuthHybridState.base.advKeys bundle) = true
+      · rw [hIfPos hKosk, hIfPos hKosk]; rfl
+      rw [hIfNeg hKosk, hIfNeg hKosk]
+      simp only [simulateQ_bind, simulateQ_embedUnif]
+      congr 1; funext ekASk; congr 1; funext kemCoins; congr 1; funext ephASk; congr 1; funext spqrCoins
+      rw [simulateQ_resolveSigPkPrim S P _ bundle.ikB hPrin, pure_bind,
+        simulateQ_primQ_sigVerify, pure_bind, simulateQ_primQ_sigVerify, pure_bind]
+      split; · rfl
+      rw [simulateQ_bind, simulateQ_primQ_kemEncaps, pure_bind]
+      cases P.kemEncaps bundle.pqspkB kemCoins with
+      | none => rfl
+      | some pair =>
+        rcases pair with ⟨ss, kemCt⟩; dsimp only
+        rw [simulateQ_bind, simulateQ_primQ_x25519Base, pure_bind,
+          simulateQ_bind, simulateQ_primQ_x25519Base, pure_bind,
+          simulateQ_bind, simulateQ_checkBundleSpkHonIdealPrim S P _ _ bundle hPrin hSpk, pure_bind, ← hProv2]
+        split
+        · simp only [simulateQ_bind, simulateQ_embedUnif]
+          congr 1; funext drKey; congr 1; funext rk1; rw [simulateQ_primQ_spqrInitSend, pure_bind]
+          cases P.spqrInitSend drKey.pqrKey spqrCoins with
+          | none => rfl
+          | some spqrVal =>
+            rcases spqrVal with ⟨_, spqrSalt?, pqRatchetMsg⟩; dsimp only
+            rw [simulateQ_bind, hSamp]; congr 1; funext p
+            exact simulateQ_finishAuthSendCkPrim S P sid uEntry (some (pIdx, pEntry)) bundle m0 m1 ekASk _ ss kemCt ephASk _
+              drKey rk1 spqrSalt? pqRatchetMsg _ _ p hPrin hSpk hOpk
+        · rw [simulateQ_bind, simulateQ_primQ_x25519, pure_bind, simulateQ_bind, simulateQ_primQ_x25519, pure_bind,
+            simulateQ_bind, simulateQ_primQ_x25519, pure_bind]
+          have hDh4 : simulateQ (primBaseImpl P) (Option.casesOn bundle.opkB? (pure none) (fun (_, opkPk) => do
+              let d4 ← primQ (.x25519 ekASk opkPk); pure (some d4))) =
+              pure (bundle.opkB?.map (fun (_, opkPk) => P.x25519 ekASk opkPk)) := by
+            cases bundle.opkB? with | none => rfl | some opkPair => rcases opkPair with ⟨_, _⟩; simp only [simulateQ_bind, simulateQ_pure]; rfl
+          rw [simulateQ_bind, hDh4, pure_bind]
+          simp only [simulateQ_bind, simulateQ_embedUnif, evalHkdfOrRo_true_eq_pure]
+          congr 1; funext ⟨drKey, roCache'⟩
+          rw [simulateQ_primQ_x25519, pure_bind]; simp only [evalRootKdfOrRo_true_eq_pure]
+          congr 1; funext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
+          rw [simulateQ_primQ_chainKdfSeed, pure_bind, simulateQ_primQ_chainKdfNext, pure_bind,
+              simulateQ_primQ_spqrInitSend, pure_bind]
+          cases P.spqrInitSend drKey.pqrKey spqrCoins with
+          | none => rfl
+          | some spqrVal =>
+            rcases spqrVal with ⟨_, spqrSalt?, pqRatchetMsg⟩; dsimp only
+            rw [simulateQ_bind, simulateQ_primQ_deriveMsgKeys, pure_bind, simulateQ_bind, simulateQ_primQ_aeadEnc, pure_bind,
+              simulateQ_bind, simulateQ_finishAuthHybridSendPrim S P sid _ _ _ bundle m0 m1 ekASk _ ss kemCt ephASk _
+                drKey rk1 ck1_0 _ _ spqrSalt? pqRatchetMsg _ _ _ _ roCache' rootRoCache' hst.toAuthHybridState hPrin hSpk hOpk, pure_bind]; rfl
 
 theorem simulateQ_authCkSendWithSlotsPrim (S : Setup) (P : Primitives)
     (sampAt : Nat → OracleComp PrimBaseSpec (Bytes × Bytes))
@@ -798,75 +617,47 @@ theorem authCkSendWithSlots_cacheAuthAdvKeysFixed (S : Setup) (P : Primitives)
     authCkSendWithSlots S P sampAtPure sid u bundle m0 m1 (cacheAuthAdvKeysFixed P hst) =
       Prod.map id (cacheAuthAdvKeysFixed P) <$>
         authCkSendWithSlots S P sampAtPure sid u bundle m0 m1 hst := by
-  unfold authCkSendWithSlots
-  dsimp only
+  unfold authCkSendWithSlots; dsimp only
   have hWonEq : (cacheAuthAdvKeysFixed P hst).base.hasWonAuth = hst.base.hasWonAuth := rfl
   rw [hWonEq]
-  by_cases hWon : hst.base.hasWonAuth = true
-  · simp [hWon, Prod.map]
+  by_cases hWon : hst.base.hasWonAuth = true; · simp [hWon, Prod.map]
   simp only [hWon, Bool.false_eq_true, ↓reduceIte]
-  unfold cacheAuthAdvKeysFixed cacheAuthAdvKeys
-  dsimp only
+  unfold cacheAuthAdvKeysFixed cacheAuthAdvKeys; dsimp only
   rw [koskBundleOk_cacheAuthAdvKeys]
   split; · simp [Prod.map]
   split; · simp [Prod.map]
-  split
-  · simp [Prod.map]
-  · split
-    · simp [Prod.map]
-    · split
-      · simp [Prod.map]
-      · simp only [map_bind]
-        congr 1; funext ekASk; congr 1; funext kemCoins
-        congr 1; funext ephASk; congr 1; funext spqrCoins
-        split
-        · simp [Prod.map]
-        · cases P.kemEncaps bundle.pqspkB kemCoins with
-          | none => simp [Prod.map]
-          | some pair =>
-            rcases pair with ⟨ss, kemCt⟩
-            dsimp only
-            split
-            · simp only [map_bind]
-              congr 1; funext drKey
-              congr 1; funext rk1
-              cases P.spqrInitSend drKey.pqrKey spqrCoins with
-              | none => simp [Prod.map]
-              | some spqrVal =>
-                rcases spqrVal with ⟨_, spqrSalt?, pqRatchetMsg⟩
-                dsimp only
-                simp only [map_bind, map_pure]
-                congr 1
-            · simp only [map_bind]
-              congr 1; funext ⟨drKey, roCache'⟩
-              congr 1; funext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
-              cases P.spqrInitSend drKey.pqrKey spqrCoins with
-              | none => simp [Prod.map]
-              | some spqrVal =>
-                rcases spqrVal with ⟨_, spqrSalt?, pqRatchetMsg⟩
-                dsimp only
-                simp [Prod.map, finishAuthHybridSend]
+  split; · simp [Prod.map]
+  split; · simp [Prod.map]
+  split; · simp [Prod.map]
+  simp only [map_bind]
+  congr 1; funext ekASk; congr 1; funext kemCoins; congr 1; funext ephASk; congr 1; funext spqrCoins
+  split; · simp [Prod.map]
+  cases P.kemEncaps bundle.pqspkB kemCoins with
+  | none => simp [Prod.map]
+  | some pair =>
+    rcases pair with ⟨ss, kemCt⟩; dsimp only
+    split
+    · simp only [map_bind]; congr 1; funext drKey; congr 1; funext rk1
+      cases P.spqrInitSend drKey.pqrKey spqrCoins with
+      | none => simp [Prod.map]
+      | some spqrVal => rcases spqrVal with ⟨_, _, _⟩; dsimp only; simp only [map_bind, map_pure]; congr 1
+    · simp only [map_bind]; congr 1; funext ⟨drKey, _⟩; congr 1; funext ⟨⟨_, _⟩, _⟩
+      cases P.spqrInitSend drKey.pqrKey spqrCoins with
+      | none => simp [Prod.map]
+      | some spqrVal => rcases spqrVal with ⟨_, _, _⟩; simp [Prod.map, finishAuthHybridSend]
 
 theorem prepareAuthHybridRecvOPKPure_finishTag_base {S : Setup} (P : Primitives)
     (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) (msg : PreKeyMsg)
     (hst : AuthHybridState S) (prep : PreparedAuthRecvPrim S)
     (h : prepareAuthHybridRecvOPKPure P k j o msg hst = some prep) :
     prep.finishTag.hstDec = prep.hstDec ∧ prep.hstDec.base = hst.base := by
-  unfold prepareAuthHybridRecvOPKPure at h
-  dsimp only at h
-  split at h; · contradiction
-  split at h; · contradiction
-  split at h; · contradiction
-  split at h; · contradiction
+  unfold prepareAuthHybridRecvOPKPure at h; dsimp only at h
+  iterate 4 (split at h; · contradiction)
   rcases h1 : hst.base.principals.find? (fun (idx, _) => idx == k.val) with _ | ⟨_, kEntry⟩ <;>
-  rcases h2 : hst.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val))
-    with _ | ⟨_, bEntry⟩ <;>
-  rcases h3 : hst.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val))
-    with _ | ⟨_, oEntry⟩ <;>
-  simp only [h1, h2, h3] at h
-  all_goals try contradiction
-  split at h; · contradiction
-  split at h; · contradiction
+  rcases h2 : hst.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with _ | ⟨_, bEntry⟩ <;>
+  rcases h3 : hst.base.opkEntries.find? (fun (idx, _) => idx == (k.val, j.val, o.val)) with _ | ⟨_, oEntry⟩ <;>
+  simp only [h1, h2, h3] at h <;> try contradiction
+  iterate 2 (split at h; · contradiction)
   cases hDec : P.kemDecaps bEntry.pqspkSk msg.hdr.kemCt <;> rw [hDec] at h
   · contradiction
   · injection h with hEq; subst hEq; exact ⟨rfl, rfl⟩
@@ -876,17 +667,11 @@ theorem prepareAuthHybridRecvNoOPKPure_finishTag_base {S : Setup} (P : Primitive
     (hst : AuthHybridState S) (prep : PreparedAuthRecvPrim S)
     (h : prepareAuthHybridRecvNoOPKPure P k j l msg hst = some prep) :
     prep.finishTag.hstDec = prep.hstDec ∧ prep.hstDec.base = hst.base := by
-  unfold prepareAuthHybridRecvNoOPKPure at h
-  dsimp only at h
-  split at h; · contradiction
-  split at h; · contradiction
-  split at h; · contradiction
-  split at h; · contradiction
+  unfold prepareAuthHybridRecvNoOPKPure at h; dsimp only at h
+  iterate 4 (split at h; · contradiction)
   rcases h1 : hst.base.principals.find? (fun (idx, _) => idx == k.val) with _ | ⟨_, kEntry⟩ <;>
-  rcases h2 : hst.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val))
-    with _ | ⟨_, bEntry⟩ <;>
-  simp only [h1, h2] at h
-  all_goals try contradiction
+  rcases h2 : hst.base.spkBundles.find? (fun (idx, _) => idx == (k.val, j.val)) with _ | ⟨_, bEntry⟩ <;>
+  simp only [h1, h2] at h <;> try contradiction
   split at h; · contradiction
   cases hDec : P.kemDecaps bEntry.pqspkSk msg.hdr.kemCt <;> rw [hDec] at h
   · contradiction
@@ -903,69 +688,38 @@ theorem primBounded_authCkRecvWithPrim (S : Setup)
   | none => exact primBounded_pure'
   | some prep =>
     dsimp only
+    have hNone : ∀ k, S.N_dh * 12 ≤ k → PrimBounded
+        (do let (resp, hst') ← prep.finishTag.runPrim S true none
+            pure (resp, ({ toAuthHybridState := hst', recvCount := hst.recvCount + 1, slots := hst.slots } : AuthHybridStateFixed S))) k :=
+      fun _ hk => primBounded_bind_le 0 (primBounded_recvFinishTag_runPrim S true prep.finishTag none)
+        (fun _ => primBounded_pure') (by omega)
     split
     · cases prep.matchedSess? with
       | some s =>
-        dsimp only
-        split
-        · refine primBounded_bind_le (S.N_dh * 12 + 4) (primBounded_primQ _)
-            (fun pqr? => ?_) (by omega)
+        dsimp only; split
+        · refine pb_bind_k (primBounded_primQ _) (by omega) (fun pqr? => ?_)
           cases pqr? with
-          | none =>
-            exact primBounded_bind_le 0
-              (primBounded_recvFinishTag_runPrim S true prep.finishTag none)
-              (fun _ => primBounded_pure') (by omega)
-          | some pqr =>
-            rcases pqr with ⟨_, spqrSalt?⟩
-            exact (primBounded_finishAuthRecvCkSlotsPrim S msg prep s.drKey s.rk1
-              spqrSalt? _ _ _).mono (by omega)
-        · refine primBounded_bind_le (S.N_dh * 12 + 5) (primBounded_embedUnif sampleBytes32 0)
-            (fun _ => ?_) (by omega)
-          refine primBounded_bind_le (S.N_dh * 12 + 4) (primBounded_primQ _)
-            (fun pqr? => ?_) (by omega)
+          | none => exact hNone _ (by omega)
+          | some pqr => exact (primBounded_finishAuthRecvCkSlotsPrim S msg prep s.drKey s.rk1 pqr.2 _ _ _).mono (by omega)
+        · pb_peel_u; refine pb_bind_k (primBounded_primQ _) (by omega) (fun pqr? => ?_)
           cases pqr? with
-          | none =>
-            exact primBounded_bind_le 0
-              (primBounded_recvFinishTag_runPrim S true prep.finishTag none)
-              (fun _ => primBounded_pure') (by omega)
+          | none => exact hNone _ (by omega)
           | some pqr =>
-            rcases pqr with ⟨_, spqrSalt?⟩
-            dsimp only
-            refine primBounded_bind_le (S.N_dh * 12 + 2) (hSamp _) (fun p => ?_) (by omega)
-            exact primBounded_finishAuthRecvCkSlotsPrim S msg prep s.drKey _ spqrSalt? _ p _
+            refine pb_bind_k (hSamp _) (by omega) (fun p => ?_)
+            exact (primBounded_finishAuthRecvCkSlotsPrim S msg prep s.drKey _ pqr.2 _ p _).mono (by omega)
       | none =>
-        dsimp only
-        refine primBounded_bind_le (S.N_dh * 12 + 5) (primBounded_embedUnif sampleDRKey96 0)
-          (fun _ => ?_) (by omega)
-        refine primBounded_bind_le (S.N_dh * 12 + 5) (primBounded_embedUnif sampleBytes32 0)
-          (fun _ => ?_) (by omega)
-        refine primBounded_bind_le (S.N_dh * 12 + 4) (primBounded_primQ _)
-          (fun pqr? => ?_) (by omega)
+        dsimp only; pb_peel_u; refine pb_bind_k (primBounded_primQ _) (by omega) (fun pqr? => ?_)
         cases pqr? with
-        | none =>
-          exact primBounded_bind_le 0 (primBounded_recvFinishTag_runPrim S true prep.finishTag none)
-            (fun _ => primBounded_pure') (by omega)
+        | none => exact hNone _ (by omega)
         | some pqr =>
-          rcases pqr with ⟨_, spqrSalt?⟩
-          dsimp only
-          refine primBounded_bind_le (S.N_dh * 12 + 2) (hSamp _) (fun p => ?_) (by omega)
-          exact primBounded_finishAuthRecvCkSlotsPrim S msg prep _ _ spqrSalt? _ p _
-    · refine primBounded_bind_le (S.N_dh * 12 + 5) (primBounded_embedUnif _ 0)
-        (fun _ => ?_) (by omega)
-      refine primBounded_bind_le (S.N_dh * 12 + 5) (primBounded_embedUnif _ 0)
-        (fun _ => ?_) (by omega)
-      refine primBounded_bind_le (S.N_dh * 12 + 4) (primBounded_primQ _) (fun _ => ?_) (by omega)
-      refine primBounded_bind_le (S.N_dh * 12 + 3) (primBounded_primQ _) (fun _ => ?_) (by omega)
-      refine primBounded_bind_le (S.N_dh * 12 + 2) (primBounded_primQ _) (fun pqr? => ?_) (by omega)
+          refine pb_bind_k (hSamp _) (by omega) (fun p => ?_)
+          exact (primBounded_finishAuthRecvCkSlotsPrim S msg prep _ _ pqr.2 _ p _).mono (by omega)
+    · pb_peel_u; iterate 2 (refine pb_bind_q (by omega) (fun _ => ?_))
+      refine pb_bind_k (primBounded_primQ _) (by omega) (fun pqr? => ?_)
       cases pqr? with
-      | none =>
-        exact primBounded_bind_le 0 (primBounded_recvFinishTag_runPrim S true prep.finishTag none)
-          (fun _ => primBounded_pure') (by omega)
+      | none => exact hNone _ (by omega)
       | some pqr =>
-        rcases pqr with ⟨_, spqrSalt?⟩
-        dsimp only
-        refine primBounded_bind_le (S.N_dh * 12 + 1) (primBounded_primQ _) (fun _ => ?_) (by omega)
-        refine primBounded_bind_le (S.N_dh * 12) (primBounded_primQ _) (fun _ => ?_) (by omega)
+        pb_peel
         exact primBounded_bind_le 0 (primBounded_recvFinishTag_runPrim S true prep.finishTag _)
           (fun _ => primBounded_pure') (by omega)
 
@@ -1073,82 +827,48 @@ theorem simulateQ_authCkRecvWithPrim (S : Setup) (P : Primitives)
   | some prep =>
     obtain ⟨hSentOPK, hSentNoOPK, hPrin⟩ := hPrep prep rfl
     dsimp only [Option.map, PreparedAuthRecvPrim.toPure]
+    have hNone : simulateQ (primBaseImpl P) (do
+        let (resp, hst') ← prep.finishTag.runPrim S true none
+        pure (resp, ({ toAuthHybridState := hst', recvCount := hst.recvCount + 1, slots := hst.slots } : AuthHybridStateFixed S))) =
+        pure ((prep.finishTag.toPure true P none).1,
+          ({ toAuthHybridState := (prep.finishTag.toPure true P none).2, recvCount := hst.recvCount + 1, slots := hst.slots } : AuthHybridStateFixed S)) := by
+      rw [simulateQ_bind, simulateQ_recvFinishTag_runPrim S true P prep.finishTag none hPrin hSentOPK hSentNoOPK, pure_bind]; rfl
+    have hSlot : ∀ drKey rk1 spqrSalt?, simulateQ (primBaseImpl P) (do
+        let p ← sampAt (hst.slots.allocRecv hst.recvCount).1
+        finishAuthRecvCkSlotsPrim S msg prep drKey rk1 spqrSalt? (hst.recvCount + 1) p (hst.slots.allocRecv hst.recvCount).2) =
+        (do let p ← sampAtPure (hst.slots.allocRecv hst.recvCount).1
+            pure (finishAuthRecvCkSlots P msg (prep.toPure true P) drKey rk1 spqrSalt? (hst.recvCount + 1) p (hst.slots.allocRecv hst.recvCount).2)) := by
+      intro drKey rk1 spqrSalt?; rw [simulateQ_bind, hSamp]; congr 1; funext p
+      exact simulateQ_finishAuthRecvCkSlotsPrim S P msg prep drKey rk1 spqrSalt? _ p _ hPrin hSentOPK hSentNoOPK
     split
     · cases prep.matchedSess? with
       | some s =>
-        dsimp only
-        split
+        dsimp only; split
         · rw [simulateQ_bind, simulateQ_primQ_spqrInitRecv, pure_bind]
           cases P.spqrInitRecv s.drKey.pqrKey msg.pqRatchetMsg with
-          | none =>
-            dsimp only
-            rw [simulateQ_bind,
-                simulateQ_recvFinishTag_runPrim S true P prep.finishTag none
-                  hPrin hSentOPK hSentNoOPK, pure_bind]
-            rfl
-          | some pqr =>
-            rcases pqr with ⟨_, spqrSalt?⟩
-            exact simulateQ_finishAuthRecvCkSlotsPrim S P msg prep s.drKey s.rk1
-              spqrSalt? _ _ _ hPrin hSentOPK hSentNoOPK
-        · simp only [simulateQ_bind, simulateQ_embedUnif]
-          congr 1; funext rk1
+          | none => exact hNone
+          | some pqr => exact simulateQ_finishAuthRecvCkSlotsPrim S P msg prep s.drKey s.rk1 pqr.2 _ _ _ hPrin hSentOPK hSentNoOPK
+        · simp only [simulateQ_bind, simulateQ_embedUnif]; congr 1; funext rk1
           rw [simulateQ_primQ_spqrInitRecv, pure_bind]
           cases P.spqrInitRecv s.drKey.pqrKey msg.pqRatchetMsg with
-          | none =>
-            dsimp only
-            rw [simulateQ_bind,
-                simulateQ_recvFinishTag_runPrim S true P prep.finishTag none
-                  hPrin hSentOPK hSentNoOPK, pure_bind]
-            rfl
-          | some pqr =>
-            rcases pqr with ⟨_, spqrSalt?⟩
-            dsimp only
-            rw [simulateQ_bind, hSamp]
-            congr 1; funext p
-            exact simulateQ_finishAuthRecvCkSlotsPrim S P msg prep s.drKey rk1
-              spqrSalt? _ p _ hPrin hSentOPK hSentNoOPK
+          | none => exact hNone
+          | some pqr => exact hSlot s.drKey rk1 pqr.2
       | none =>
-        dsimp only
-        simp only [simulateQ_bind, simulateQ_embedUnif]
-        congr 1; funext drKey; congr 1; funext rk1
-        rw [simulateQ_primQ_spqrInitRecv, pure_bind]
+        dsimp only; simp only [simulateQ_bind, simulateQ_embedUnif]
+        congr 1; funext drKey; congr 1; funext rk1; rw [simulateQ_primQ_spqrInitRecv, pure_bind]
         cases P.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg with
-        | none =>
-          dsimp only
-          rw [simulateQ_bind,
-              simulateQ_recvFinishTag_runPrim S true P prep.finishTag none
-                hPrin hSentOPK hSentNoOPK, pure_bind]
-          rfl
-        | some pqr =>
-          rcases pqr with ⟨_, spqrSalt?⟩
-          dsimp only
-          rw [simulateQ_bind, hSamp]
-          congr 1; funext p
-          exact simulateQ_finishAuthRecvCkSlotsPrim S P msg prep drKey rk1
-            spqrSalt? _ p _ hPrin hSentOPK hSentNoOPK
-    · simp only [simulateQ_bind, simulateQ_embedUnif, evalHkdfOrRo_true_eq_pure,
-        evalRootKdfOrRo_true_eq_pure]
-      congr 1; funext ⟨drKey, roCache'⟩
-      congr 1; funext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
-      rw [simulateQ_primQ_chainKdfSeed, pure_bind,
-          simulateQ_primQ_chainKdfNext, pure_bind,
+        | none => exact hNone
+        | some pqr => exact hSlot drKey rk1 pqr.2
+    · simp only [simulateQ_bind, simulateQ_embedUnif, evalHkdfOrRo_true_eq_pure, evalRootKdfOrRo_true_eq_pure]
+      congr 1; funext ⟨drKey, roCache'⟩; congr 1; funext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
+      rw [simulateQ_primQ_chainKdfSeed, pure_bind, simulateQ_primQ_chainKdfNext, pure_bind,
           simulateQ_primQ_spqrInitRecv, pure_bind]
       cases P.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg with
-      | none =>
-        dsimp only
-        rw [simulateQ_bind,
-            simulateQ_recvFinishTag_runPrim S true P prep.finishTag none hPrin hSentOPK hSentNoOPK,
-            pure_bind]
-        rfl
+      | none => exact hNone
       | some pqr =>
-        rcases pqr with ⟨_, spqrSalt?⟩
-        dsimp only
-        rw [simulateQ_bind, simulateQ_primQ_deriveMsgKeys, pure_bind,
-            simulateQ_bind, simulateQ_primQ_aeadDec, pure_bind,
-            simulateQ_bind,
-            simulateQ_recvFinishTag_runPrim S true P prep.finishTag _ hPrin hSentOPK hSentNoOPK,
-            pure_bind]
-        rfl
+        rcases pqr with ⟨_, spqrSalt?⟩; dsimp only
+        rw [simulateQ_bind, simulateQ_primQ_deriveMsgKeys, pure_bind, simulateQ_bind, simulateQ_primQ_aeadDec, pure_bind,
+          simulateQ_bind, simulateQ_recvFinishTag_runPrim S true P prep.finishTag _ hPrin hSentOPK hSentNoOPK, pure_bind]; rfl
 
 theorem primBounded_authCkStepWithPrim (S : Setup)
     (sampAt : Nat → OracleComp PrimBaseSpec (Bytes × Bytes))
@@ -1331,52 +1051,17 @@ theorem allocSend_of_none {S : Setup} (ss : AuthSlotState) (sid : SessionId S)
       (ss.allocSend sid).2.lookupSend sid' =
         if sid' = sid then some ss.nextSlot else ss.lookupSend sid' := by
   cases sid with
-  | sendOPK u i =>
+  | recvOPK _ _ _ | recvNoOPK _ _ _ => exact False.elim hSend
+  | sendOPK u i | sendNoOPK u i =>
     simp only [AuthSlotState.lookupSend] at hNone
     simp only [AuthSlotState.allocSend, hNone]
     refine ⟨trivial, trivial, trivial, fun sid' => ?_⟩
     cases sid' with
-    | sendOPK u' i' =>
+    | sendOPK u' i' | sendNoOPK u' i' =>
       simp only [AuthSlotState.lookupSend]
-      by_cases hu : u'.1 = u.1
-      · have huEq : u' = u := Fin.ext hu
-        subst huEq
-        by_cases hi : i'.1 = i.1
-        · have hiEq : i' = i := Fin.ext hi
-          subst hiEq; simp
-        · have hne : (SessionId.sendOPK u' i' : SessionId S) ≠ SessionId.sendOPK u' i := by
-            intro h; injection h with _ h2; exact hi (congrArg Fin.val h2)
-          simp [hi, hne]
-      · have hne : (SessionId.sendOPK u' i' : SessionId S) ≠ SessionId.sendOPK u i := by
-          intro h; injection h with h1 _; exact hu (congrArg Fin.val h1)
-        simp [hu, hne]
-    | sendNoOPK _ _ => simp [AuthSlotState.lookupSend]
-    | recvOPK _ _ _ => simp [AuthSlotState.lookupSend]
-    | recvNoOPK _ _ _ => simp [AuthSlotState.lookupSend]
-  | sendNoOPK u i =>
-    simp only [AuthSlotState.lookupSend] at hNone
-    simp only [AuthSlotState.allocSend, hNone]
-    refine ⟨trivial, trivial, trivial, fun sid' => ?_⟩
-    cases sid' with
-    | sendOPK _ _ => simp [AuthSlotState.lookupSend]
-    | sendNoOPK u' i' =>
-      simp only [AuthSlotState.lookupSend]
-      by_cases hu : u'.1 = u.1
-      · have huEq : u' = u := Fin.ext hu
-        subst huEq
-        by_cases hi : i'.1 = i.1
-        · have hiEq : i' = i := Fin.ext hi
-          subst hiEq; simp
-        · have hne : (SessionId.sendNoOPK u' i' : SessionId S) ≠ SessionId.sendNoOPK u' i := by
-            intro h; injection h with _ h2; exact hi (congrArg Fin.val h2)
-          simp [hi, hne]
-      · have hne : (SessionId.sendNoOPK u' i' : SessionId S) ≠ SessionId.sendNoOPK u i := by
-          intro h; injection h with h1 _; exact hu (congrArg Fin.val h1)
-        simp [hu, hne]
-    | recvOPK _ _ _ => simp [AuthSlotState.lookupSend]
-    | recvNoOPK _ _ _ => simp [AuthSlotState.lookupSend]
-  | recvOPK _ _ _ => exact False.elim hSend
-  | recvNoOPK _ _ _ => exact False.elim hSend
+      try (by_cases hu : u'.1 = u.1 <;> by_cases hi : i'.1 = i.1 <;> simp [hu, hi, Fin.ext_iff])
+      try rfl
+    | recvOPK _ _ _ | recvNoOPK _ _ _ => simp [AuthSlotState.lookupSend]
 
 theorem allocRecv_of_none {S : Setup} (ss : AuthSlotState) (rc : Nat)
     (hNone : ss.recvTbl rc = none) :
@@ -1566,36 +1251,19 @@ theorem authCkRecvWithSlots_cacheAuthAdvKeysFixed (S : Setup) (P : Primitives)
     split
     · cases prep.matchedSess? with
       | some s =>
-        dsimp only
-        split
-        · cases P.spqrInitRecv s.drKey.pqrKey msg.pqRatchetMsg with
-          | none => simp [Prod.map]
-          | some pqr =>
-            rcases pqr with ⟨_, spqrSalt?⟩
-            dsimp only; simp [Prod.map, finishAuthRecvCkSlots, finishAuthRecvCk]
+        dsimp only; split
+        · cases P.spqrInitRecv s.drKey.pqrKey msg.pqRatchetMsg <;> simp [Prod.map, finishAuthRecvCkSlots, finishAuthRecvCk]
         · simp only [map_bind]; congr 1; funext rk1
           cases P.spqrInitRecv s.drKey.pqrKey msg.pqRatchetMsg with
           | none => simp [Prod.map]
-          | some pqr =>
-            rcases pqr with ⟨_, spqrSalt?⟩
-            dsimp only; simp only [map_bind, map_pure]; congr 1; funext p
-            simp [Prod.map, finishAuthRecvCkSlots, finishAuthRecvCk]
+          | some pqr => simp [Prod.map, finishAuthRecvCkSlots, finishAuthRecvCk]
       | none =>
         dsimp only; simp only [map_bind]; congr 1; funext drKey; congr 1; funext rk1
         cases P.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg with
         | none => simp [Prod.map]
-        | some pqr =>
-          rcases pqr with ⟨_, spqrSalt?⟩
-          dsimp only; simp only [map_bind, map_pure]; congr 1; funext p
-          simp [Prod.map, finishAuthRecvCkSlots, finishAuthRecvCk]
-    · simp only [map_bind]
-      congr 1; funext ⟨drKey, roCache'⟩
-      congr 1; funext ⟨⟨rk1, ck1_0⟩, rootRoCache'⟩
-      cases P.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg with
-      | none => simp [Prod.map]
-      | some pqr =>
-        rcases pqr with ⟨_, spqrSalt?⟩
-        dsimp only; simp [Prod.map]
+        | some pqr => simp [Prod.map, finishAuthRecvCkSlots, finishAuthRecvCk]
+    · simp only [map_bind]; congr 1; funext ⟨drKey, _⟩; congr 1; funext ⟨⟨_, _⟩, _⟩
+      cases P.spqrInitRecv drKey.pqrKey msg.pqRatchetMsg <;> simp [Prod.map]
 
 
 end AuthSubHops1to3

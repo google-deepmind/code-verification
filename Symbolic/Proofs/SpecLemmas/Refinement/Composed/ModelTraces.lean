@@ -55,8 +55,7 @@ private theorem runMoves_append_fst : ∀ (ms₁ ms₂ : List Move) (tr : ExecTr
 theorem runTrace_take_le (r : ProtocolSetup) (ms : List Move) (i : Nat) :
     runTraceMoves r (ms.take i) ≤ runTraceMoves r ms := by
   conv_rhs => rw [← List.take_append_drop i ms]
-  show (runMoves (ms.take i) (setupTrace r)).1 ≤
-    (runMoves (ms.take i ++ ms.drop i) (setupTrace r)).1
+  show (runMoves (ms.take i) (setupTrace r)).1 ≤ (runMoves (ms.take i ++ ms.drop i) (setupTrace r)).1
   rw [runMoves_append_fst]
   exact runMoves_le (ms.drop i) _
 
@@ -66,8 +65,7 @@ theorem runTrace_take_le (r : ProtocolSetup) (ms : List Move) (i : Nat) :
 @[expose] def VisKnown (tr : ExecTrace) (v : VisEntry) : Prop :=
   (v.kind = .send ∨ v.kind = .recv ∨ v.kind = .leak) → ∀ t ∈ v.terms, t.AttackerKnows tr
 
-theorem VisKnown.mono {tr₁ tr₂ : ExecTrace} {v : VisEntry} (hle : tr₁ ≤ tr₂)
-    (h : VisKnown tr₁ v) : VisKnown tr₂ v :=
+theorem VisKnown.mono {tr₁ tr₂ : ExecTrace} {v : VisEntry} (hle : tr₁ ≤ tr₂) (h : VisKnown tr₁ v) : VisKnown tr₂ v :=
   fun hk t ht => Bytes.AttackerKnows_le _ _ _ hle (h hk t ht)
 
 theorem visKnown_of_kind {tr : ExecTrace} {v : VisEntry}
@@ -77,16 +75,14 @@ theorem visKnown_of_kind {tr : ExecTrace} {v : VisEntry}
 
 theorem getMessageSentAt_attackerKnows {tr : ExecTrace} {i : Nat} {b : DY.Bytes}
     (h : tr.getMessageSentAt i = some b) : b.AttackerKnows tr :=
-  Trace.MessageSentAt_implies_AttackerKnows tr b i
-    ((Trace.MessageSentAt_eq_getMessageSentAt b i tr).mpr h)
+  Trace.MessageSentAt_implies_AttackerKnows tr b i ((Trace.MessageSentAt_eq_getMessageSentAt b i tr).mpr h)
 
 theorem received_known {tr tr' : ExecTrace} (hle : tr ≤ tr') {hs : List Nat} {t : DY.Bytes}
     (ht : t ∈ received tr hs) : t.AttackerKnows tr' := by
   obtain ⟨_, _, hi⟩ := List.mem_filterMap.mp ht
   exact Bytes.AttackerKnows_le _ _ _ hle (getMessageSentAt_attackerKnows hi)
 
-theorem exposures_known {tr tr' : ExecTrace} {v : VisEntry} (hv : v ∈ exposures tr tr') :
-    VisKnown tr' v := by
+theorem exposures_known {tr tr' : ExecTrace} {v : VisEntry} (hv : v ∈ exposures tr tr') : VisKnown tr' v := by
   rcases List.mem_append.mp hv with hv | hv
   · obtain ⟨_, _, hj⟩ := List.mem_filterMap.mp hv
     unfold pqExposureAt at hj
@@ -112,8 +108,7 @@ theorem aliceDraws_kind (done : Option Nat) :
     · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hv
       rfl
 
-theorem encDraws_kind : ∀ (L : List (DY.Bytes × Nat)) {v : VisEntry}, v ∈ encDraws L →
-    v.kind = .rng ∨ v.kind = .pt
+theorem encDraws_kind : ∀ (L : List (DY.Bytes × Nat)) {v : VisEntry}, v ∈ encDraws L → v.kind = .rng ∨ v.kind = .pt
   | [], _, hv => by simp [encDraws] at hv
   | _ :: _, _, hv => by
     simp only [encDraws, List.mem_cons] at hv
@@ -122,8 +117,7 @@ theorem encDraws_kind : ∀ (L : List (DY.Bytes × Nat)) {v : VisEntry}, v ∈ e
     · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hv
       exact Or.inl rfl
 
-theorem lastSent_known {tr tr' : ExecTrace} {w : DY.Bytes} (h : lastSent tr tr' = some w) :
-    w.AttackerKnows tr' := by
+theorem lastSent_known {tr tr' : ExecTrace} {w : DY.Bytes} (h : lastSent tr tr' = some w) : w.AttackerKnows tr' := by
   unfold lastSent at h
   split at h
   · exact getMessageSentAt_attackerKnows h
@@ -300,8 +294,7 @@ theorem runTrace_take_reach_prefix {r : ProtocolSetup} {ms₀ δ : List Move}
     rw [List.take_append_of_le_length (Nat.le_refl _), List.take_length] at h
     rw [he]; exact h
 
-theorem movesAnchored_append : ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace),
-    MovesAnchored (ms₁ ++ ms₂) tr ↔
+theorem movesAnchored_append : ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace), MovesAnchored (ms₁ ++ ms₂) tr ↔
       MovesAnchored ms₁ tr ∧ MovesAnchored ms₂ (runMoves ms₁ tr).1
   | [], _, _ => by simp [MovesAnchored]
   | m :: ms₁, ms₂, tr => by
@@ -316,8 +309,7 @@ theorem compromisesCurrentFrom_append : ∀ (ms₁ ms₂ : List Move) (tr : Exec
     simp only [List.cons_append, compromisesCurrentFrom, runMoves_cons_fst,
       compromisesCurrentFrom_append ms₁ ms₂ (m.next tr), Bool.and_assoc]
 
-theorem ownSaltsFrom_append : ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace),
-    ownSaltsFrom tr (ms₁ ++ ms₂) =
+theorem ownSaltsFrom_append : ∀ (ms₁ ms₂ : List Move) (tr : ExecTrace), ownSaltsFrom tr (ms₁ ++ ms₂) =
       (ownSaltsFrom tr ms₁ && ownSaltsFrom (runMoves ms₁ tr).1 ms₂)
   | [], _, _ => by simp [ownSaltsFrom]
   | m :: ms₁, ms₂, tr => by
@@ -337,8 +329,7 @@ theorem peerFaithful_snoc {r : ProtocolSetup} {ms : List Move} {m : Move}
   peerFaithful_append.mpr ⟨h, fun _ hx => by rcases List.mem_singleton.mp hx with rfl; exact hm⟩
 
 /-- `ModelRun` is closed under taking prefixes of the move list. -/
-theorem modelRun_prefix {r : ProtocolSetup} {ms₀ δ : List Move}
-    (h : ModelRun r (ms₀ ++ δ)) : ModelRun r ms₀ := by
+theorem modelRun_prefix {r : ProtocolSetup} {ms₀ δ : List Move} (h : ModelRun r (ms₀ ++ δ)) : ModelRun r ms₀ := by
   obtain ⟨hsetup, hns, ⟨_, hanc, hall⟩, hcomp, hown, hpeer, hstate⟩ := h
   have hr₀ : (runTraceMoves r ms₀).Reachable reachability := by
     have hk := hall ms₀.length
@@ -363,10 +354,8 @@ theorem modelRun_prefix {r : ProtocolSetup} {ms₀ δ : List Move}
 
 /-- Extends `ModelRun r ms` by a single move `m`. -/
 theorem modelRun_snoc_of_old {r : ProtocolSetup} {ms : List Move} {m : Move} (hrun : ModelRun r ms)
-    (h : (setupRandoms r).length = (if r.withOpk then 7 else 6) ∧
-      (∀ m' ∈ ms ++ [m], m'.isSetup = false) ∧
-      ((runTraceMoves r (ms ++ [m])).Reachable reachability ∧
-        MovesAnchored (ms ++ [m]) (setupTrace r)) ∧
+    (h : (setupRandoms r).length = (if r.withOpk then 7 else 6) ∧ (∀ m' ∈ ms ++ [m], m'.isSetup = false) ∧
+      ((runTraceMoves r (ms ++ [m])).Reachable reachability ∧ MovesAnchored (ms ++ [m]) (setupTrace r)) ∧
       compromisesCurrentFrom (setupTrace r) (ms ++ [m]) = true ∧
       ownSaltsFrom (setupTrace r) (ms ++ [m]) = true)
     (hpeer : m.MatchesSetupPeer r) (hstate : StateFaithful r (ms ++ [m])) :

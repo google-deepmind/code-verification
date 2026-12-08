@@ -32,6 +32,7 @@ import Computational.Proofs.LibsignalCli.CliPqHandshakeStepCore
 import Computational.Proofs.LibsignalCli.Entry.CliPqReachSize
 import Computational.Proofs.E2E.ComposedKeyIndHop
 import Computational.Proofs.LibsignalCli.Entry.CliPqEntryBridges
+import Computational.Proofs.SpecLemmas.Game.StatementPq
 import Computational.Proofs.GameHop.Rnd
 
 /-!
@@ -3695,7 +3696,10 @@ private theorem keygenRun_via_hDir {run₀ : CryptoVerification.SignalSession.Cl
         (∃ (c : List (BitVec 8)) (rc : BitVec 256),
           c.length < 2 ^ 32 ∧ c.head? ≠ some CryptoVerification.E2E.wireWhisper ∧
           c.head? ≠ some CryptoVerification.E2E.wirePrekey ∧
-          i₁ = pqRecvInputs W st₀ c rc)))
+          i₁ = pqRecvInputs W st₀ c rc) ∨
+        (∃ (body : List (BitVec 8)) (rc : BitVec 256),
+          body.length < 2 ^ 32 ∧ CryptoVerification.SignalSession.PksmRejectedAt st₀ body ∧
+          i₁ = pqRecvInputs W st₀ (CryptoVerification.E2E.wirePrekey :: body) rc)))
     (hargv : i₁.argv = cmd.argv) (hstdin : i₁.stdin = stdin)
     (hdirs : i₁.dirs = (cliKeygenDirInputs dir cmd extra coins stdin).dirs)
     (hcmd : ∀ a d, cmd = .init a d → d = bundleDir)
@@ -3811,7 +3815,8 @@ private def cliKeygenReceivePure (run : CliRun) (l : Nat) (regIdA : BitVec 32)
         else if bhHdrOfPreKeyMsg m == hdr then call ()
         else none
       | none =>
-        if s.bin.bytes.isEmpty || s.bin.epochs.epoch == 0 then none
+        if CryptoVerification.E2E.bhMalformedPreKeyForBob (!s.bin.bytes.isEmpty) hdr c then call ()
+        else if s.bin.bytes.isEmpty || s.bin.epochs.epoch == 0 then none
         else if c.head? == some msgTypeWhisper then call ()
         else none
 
@@ -3862,13 +3867,16 @@ private def keygenStepLocalSMCoinLogged (S : SignalPqxdh.Setup) (l : Nat) {Pt : 
       if (bhDecodePreKeyMsgE c).isSome then return none
       else keygenRunStdSMCoinLogged S l run qep decT encT ds i bi im gs (.inl (.inl (.inr (.A, c))))
   | .inl (.inr (.A, c)) => do
-      if (bhDecodePreKeyMsgE c).isSome then return none
+      if c.head? == some msgTypePreKey then return none
       else keygenRunStdSMCoinLogged S l run qep decT encT ds i bi im gs (.inl (.inr (.A, c)))
   | .inl (.inl (.inr (.B, c))) => do
       if (bhPartneredInnerBytes im.bobAccepted bi.regIdA bi.hdr c).isNone then return none
       else keygenRunStdSMCoinLogged S l run qep decT encT ds i bi im gs (.inl (.inl (.inr (.B, c))))
   | .inl (.inr (.B, c)) => do
-      if !im.bobAccepted then return none
+      if CryptoVerification.E2E.bhMalformedPreKeyForBob im.bobAccepted bi.hdr c then
+        let r ← keygenRunStdSMCoinLogged S l run qep decT encT ds i bi im gs (.inl (.inr (.B, c)))
+        return match r with | some .rejected => none | _ => r
+      else if !im.bobAccepted then return none
       else if (bhPartneredInnerBytes true bi.regIdA bi.hdr c).isNone ||
           bhPartneredInTransitA true bi.regIdA bi.hdr c gs then return none
       else keygenRunStdSMCoinLogged S l run qep decT encT ds i bi im gs (.inl (.inr (.B, c)))
@@ -4276,6 +4284,9 @@ private theorem kgMapLogScheme_cliKeygenSchemeM_eq (run : CliRun) (l : Nat)
         | none =>
           dsimp only
           split_ifs
+          · simp [kgMapLogW, cliKeygenRecvM, cliKeygenRecvPure, cliKeygenRunLogged,
+              sendTapesOfInputs_cliKeygenRecvInp]
+            rfl
           · simp [kgMapLogW]
           · simp [kgMapLogW, cliKeygenRecvM, cliKeygenRecvPure, cliKeygenRunLogged,
               sendTapesOfInputs_cliKeygenRecvInp]
@@ -4403,8 +4414,14 @@ private theorem kgMapLogS2_cliStepLocalSMKeygenM_eq (S : SignalPqxdh.Setup) (l :
       first | exact kgMapLogS2_pure_eq _ | exact kgMapLogS2_cliRunStdSMKeygenM_eq S l run qep decT encT ds i bi im gs _
   · cases p <;>
       dsimp only [CryptoVerification.E2E.cliStepLocalSMKeygenM, keygenStepLocalSMCoinLogged] <;>
-      split_ifs <;>
-      first | exact kgMapLogS2_pure_eq _ | exact kgMapLogS2_cliRunStdSMKeygenM_eq S l run qep decT encT ds i bi im gs _
+      split_ifs
+    · exact kgMapLogS2_pure_eq _
+    · exact kgMapLogS2_cliRunStdSMKeygenM_eq S l run qep decT encT ds i bi im gs _
+    · exact kgMapLogS2_bind_eq (kgMapLogS2_cliRunStdSMKeygenM_eq S l run qep decT encT ds i bi im gs _)
+        fun _ => kgMapLogS2_pure_eq _
+    · exact kgMapLogS2_pure_eq _
+    · exact kgMapLogS2_pure_eq _
+    · exact kgMapLogS2_cliRunStdSMKeygenM_eq S l run qep decT encT ds i bi im gs _
   · exact kgMapLogS2_cliRunStdSMKeygenM_eq S l run qep decT encT ds i bi im gs _
 
 private theorem kgMapLogS2_cliDrvSMKeygenM_eq (S : SignalPqxdh.Setup) (l : Nat) {Pt : Type}
@@ -5131,7 +5148,8 @@ abbrev KgModDrvM (S : SignalPqxdh.Setup) (l : Nat) : Type → Type :=
             else if bhHdrOfPreKeyMsg m == hdr then call ()
             else none
         | none =>
-            if s.bin.bytes.isEmpty || s.bin.epochs.epoch == 0 then none
+            if CryptoVerification.E2E.bhMalformedPreKeyForBob (!s.bin.bytes.isEmpty) hdr c then call ()
+            else if s.bin.bytes.isEmpty || s.bin.epochs.epoch == 0 then none
             else if c.head? == some msgTypeWhisper then call ()
             else none
 
@@ -5580,13 +5598,16 @@ private noncomputable def kgModDrvKeygenKiM (S : SignalPqxdh.Setup) (l : Nat)
       if (bhDecodePreKeyMsgE c).isSome then return none
       else kgModRunStdSM S l X W qep decT encT ds i bi im gs (.inl (.inl (.inr (.A, c))))
   | .inl (.inr (.A, c)) => do
-      if (bhDecodePreKeyMsgE c).isSome then return none
+      if c.head? == some msgTypePreKey then return none
       else kgModRunStdSM S l X W qep decT encT ds i bi im gs (.inl (.inr (.A, c)))
   | .inl (.inl (.inr (.B, c))) => do
       if (bhPartneredInnerBytes im.bobAccepted bi.regIdA bi.hdr c).isNone then return none
       else kgModRunStdSM S l X W qep decT encT ds i bi im gs (.inl (.inl (.inr (.B, c))))
   | .inl (.inr (.B, c)) => do
-      if !im.bobAccepted then return none
+      if CryptoVerification.E2E.bhMalformedPreKeyForBob im.bobAccepted bi.hdr c then
+        let r ← kgModRunStdSM S l X W qep decT encT ds i bi im gs (.inl (.inr (.B, c)))
+        return match r with | some .rejected => none | _ => r
+      else if !im.bobAccepted then return none
       else if (bhPartneredInnerBytes true bi.regIdA bi.hdr c).isNone ||
           bhPartneredInTransitA true bi.regIdA bi.hdr c gs then return none
       else kgModRunStdSM S l X W qep decT encT ds i bi im gs (.inl (.inr (.B, c)))
@@ -6245,7 +6266,10 @@ private theorem cliKeygenInitM_eq_kgModInit {run₀ : CliRun}
         (∃ (c : List (BitVec 8)) (rc : BitVec 256),
           c.length < 2 ^ 32 ∧ c.head? ≠ some CryptoVerification.E2E.wireWhisper ∧
           c.head? ≠ some CryptoVerification.E2E.wirePrekey ∧
-          pqInitInputs realPEParams stA_pre b t = pqRecvInputs realPEParams st₀ c rc)) :=
+          pqInitInputs realPEParams stA_pre b t = pqRecvInputs realPEParams st₀ c rc) ∨
+        (∃ (body : List (BitVec 8)) (rc : BitVec 256),
+          body.length < 2 ^ 32 ∧ CryptoVerification.SignalSession.PksmRejectedAt st₀ body ∧
+          pqInitInputs realPEParams stA_pre b t = pqRecvInputs realPEParams st₀ (CryptoVerification.E2E.wirePrekey :: body) rc)) :=
     ⟨stA_pre, hInv.2.1, Or.inl ⟨hsess, b, t, rfl⟩⟩
   have hrun_via := keygenRun_via_hDir hDir hInv hdom
     (cmd := .init (keygenPartyAddress .B) bundleDir)
@@ -6373,7 +6397,10 @@ private theorem cliKeygenSendPure_eq_kgModSend {run₀ : CliRun}
         (∃ (c : List (BitVec 8)) (rc : BitVec 256),
           c.length < 2 ^ 32 ∧ c.head? ≠ some CryptoVerification.E2E.wireWhisper ∧
           c.head? ≠ some CryptoVerification.E2E.wirePrekey ∧
-          pqSendInputs realPEParams pq₁ m r64 = pqRecvInputs realPEParams st₀ c rc)) :=
+          pqSendInputs realPEParams pq₁ m r64 = pqRecvInputs realPEParams st₀ c rc) ∨
+        (∃ (body : List (BitVec 8)) (rc : BitVec 256),
+          body.length < 2 ^ 32 ∧ CryptoVerification.SignalSession.PksmRejectedAt st₀ body ∧
+          pqSendInputs realPEParams pq₁ m r64 = pqRecvInputs realPEParams st₀ (CryptoVerification.E2E.wirePrekey :: body) rc)) :=
     ⟨pq₁, hInv.2.1, Or.inr (Or.inl ⟨m, r64, by omega, rfl⟩)⟩
   have hrun_via := keygenRun_via_hDir hDir hInv hdom
     (cmd := .send (keygenPartyAddress P.other)) (extra := []) (coins := coinBytes rs) (stdin := m)
@@ -6501,7 +6528,10 @@ private theorem cliKeygenReceivePure_eq_kgModReceive {run₀ : CliRun}
           (∃ (c' : List (BitVec 8)) (rc' : BitVec 256),
             c'.length < 2 ^ 32 ∧ c'.head? ≠ some CryptoVerification.E2E.wireWhisper ∧
             c'.head? ≠ some CryptoVerification.E2E.wirePrekey ∧
-            pqRecvInputs realPEParams pq₁ c rc = pqRecvInputs realPEParams st₀ c' rc'))) →
+            pqRecvInputs realPEParams pq₁ c rc = pqRecvInputs realPEParams st₀ c' rc') ∨
+          (∃ (body' : List (BitVec 8)) (rc' : BitVec 256),
+            body'.length < 2 ^ 32 ∧ CryptoVerification.SignalSession.PksmRejectedAt st₀ body' ∧
+            pqRecvInputs realPEParams pq₁ c rc = pqRecvInputs realPEParams st₀ (CryptoVerification.E2E.wirePrekey :: body') rc'))) →
       ∃ o₁ o₂, run₀ (pqRecvInputs realPEParams pq₁ c rc) = some o₁ ∧
         run₀ (cliKeygenRecvInp s₁ c rc) = some o₂ ∧
         OutcomeDirReadEquiv (filesOf (pqRecvInputs realPEParams pq₁ c rc).files)
@@ -6655,8 +6685,8 @@ private theorem cliKeygenReceivePure_eq_kgModReceive {run₀ : CliRun}
           | nil =>
               have hdec_none : bhDecodePreKeyMsgE [] = none := rfl
               obtain ⟨o₁, o₂, ho₁, ho₂, hODRE⟩ := hrun_step ⟨pq₁, hInv.2.1,
-                Or.inr (Or.inr (Or.inr (Or.inr ⟨[], rc, by decide, by decide, by decide, by rw [hc]⟩)))⟩
-              have hspec₁ := (hSpec pq₁ hInv.2.1).2.2.2.2 [] rc (by decide) (by decide) (by decide)
+                Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨[], rc, by decide, by decide, by decide, by rw [hc]⟩))))⟩
+              have hspec₁ := (hSpec pq₁ hInv.2.1).2.2.2.2.1 [] rc (by decide) (by decide) (by decide)
               rw [← hc, ho₁] at hspec₁
               have hnz : ∀ out fs, o₁ ≠ .exited 0 out fs := by
                 split_ifs at hspec₁ <;> (injection hspec₁ with h; subst h; intro _ _ hc0; cases hc0)
@@ -6676,8 +6706,8 @@ private theorem cliKeygenReceivePure_eq_kgModReceive {run₀ : CliRun}
                   rw [hc]; intro h; injection h with h0; rw [h0] at hw; cases hw
                 have hdec_none : bhDecodePreKeyMsgE c = none := bhDecodePreKeyMsgE_head_ne_kg hne_pk
                 obtain ⟨o₁, o₂, ho₁, ho₂, hODRE⟩ := hrun_step ⟨pq₁, hInv.2.1,
-                  Or.inr (Or.inr (Or.inr (Or.inr ⟨c, rc, hclen_lt, hne_w, hne_pk, rfl⟩)))⟩
-                have hspec₁ := (hSpec pq₁ hInv.2.1).2.2.2.2 c rc hclen_lt hne_w hne_pk
+                  Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨c, rc, hclen_lt, hne_w, hne_pk, rfl⟩))))⟩
+                have hspec₁ := (hSpec pq₁ hInv.2.1).2.2.2.2.1 c rc hclen_lt hne_w hne_pk
                 rw [ho₁] at hspec₁
                 have hnz : ∀ out fs, o₁ ≠ .exited 0 out fs := by
                   split_ifs at hspec₁ <;> (injection hspec₁ with h; subst h; intro _ _ hc0; cases hc0)
@@ -6692,9 +6722,45 @@ private theorem cliKeygenReceivePure_eq_kgModReceive {run₀ : CliRun}
     | B =>
         cases hdec : bhDecodePreKeyMsgE c with
         | none =>
-            have hbi_eq : (s₁.bin.bytes.isEmpty || s₁.bin.epochs.epoch == 0) =
-                (s₂.bin.bytes.isEmpty || s₂.bin.epochs.epoch == 0) := by rw [hbin]
-            rw [hbi_eq]
+            have hbe_eq : s₁.bin.bytes.isEmpty = s₂.bin.bytes.isEmpty := by rw [hbin]
+            have hep_eq : s₁.bin.epochs.epoch = s₂.bin.epochs.epoch := by rw [hbin]
+            rw [hbe_eq, hep_eq]
+            by_cases hmal : CryptoVerification.E2E.bhMalformedPreKeyForBob (!s₂.bin.bytes.isEmpty) hdr c = true
+            · simp only [hmal, ↓reduceIte]
+              have hpre : (!s₂.bin.bytes.isEmpty) = false → pq₁.session = none := by
+                intro he
+                cases hs0 : pq₁.session with
+                | none => rfl
+                | some xg0 =>
+                    rcases xg0 with ⟨x0, g0⟩
+                    rw [hs0] at hsess_inv
+                    rw [← hbin, hsess_inv.1, CryptoVerification.SignalSession.encodeRecordX_isEmpty_eq_false] at he
+                    cases he
+              have hpost : (!s₂.bin.bytes.isEmpty) = true → ∀ x g, pq₁.session = some (x, g) →
+                  x.aliceBaseKey = djbKey (u8Vec 32 hdr.ekAPk) ∧ g.session.sessionVersion = 4#32 := by
+                intro _ x g hs0
+                rw [hs0] at hsess_inv
+                obtain ⟨⟨g₀, hR, _, hgs⟩, _, _⟩ := hInv.2.1.1 x g hs0
+                exact ⟨(hsess_inv.2 rfl).2,
+                  by rw [← hgs, (CryptoVerification.LibsignalCli.Entry.reachPq_invCli hR).sessionVersion_eq]; rfl⟩
+              obtain ⟨body, hc_eq, hrej⟩ :=
+                CryptoVerification.E2E.pksmRejectedAt_of_bhMalformedPreKeyForBob (st := pq₁) hmal hpre hpost
+              have hblen : body.length < 2 ^ 32 := by rw [hc_eq] at hclen_lt; simp at hclen_lt; omega
+              obtain ⟨o₁, o₂, ho₁, ho₂, hODRE⟩ := hrun_step ⟨pq₁, hInv.2.1,
+                Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨body, rc, hblen, hrej, by rw [hc_eq]⟩))))⟩
+              have hspec₁ := (hSpec pq₁ hInv.2.1).2.2.2.2.2 body rc hblen hrej
+              rw [← hc_eq, ho₁] at hspec₁
+              have hnz : ∀ out fs, o₁ ≠ .exited 0 out fs := by
+                split_ifs at hspec₁ <;> (injection hspec₁ with h; subst h; intro _ _ hc0; cases hc0)
+              have haft := cliKeygenAfter_of_nonZero_outcome (P := .B) (n := n) hODRE hnz
+              have hkg_none : kgModRecv X realPEParams s₂ c rc = none := by
+                unfold kgModRecv kgModRecvModel
+                split_ifs
+                · rfl
+                · rw [hdec, hc_eq]; simp [CryptoVerification.E2E.wirePrekey, CryptoVerification.E2E.wireWhisper]
+              exact Or.inl (hcall_from_none (by rw [ho₂]; exact haft) hkg_none)
+            simp only [Bool.not_eq_true] at hmal
+            rw [hmal]; simp only [Bool.false_eq_true, ↓reduceIte]
             by_cases hempty : (s₂.bin.bytes.isEmpty || s₂.bin.epochs.epoch == 0) = true
             · simp only [hempty, ↓reduceIte]; exact Or.inl ⟨trivial, trivial⟩
             · simp only [Bool.not_eq_true] at hempty
@@ -9475,6 +9541,14 @@ private theorem hopA1_sm_step {S : SignalPqxdh.Setup} {ℓ qep : Nat} {Pt : Type
                             rw [hbi.2.2.2.2.2.1, hbi.2.1, htr_eq]
                           rw [hpit, hbi.2.2.2.2.2.1, hbi.2.1]
                           split_ifs
+                          · simp only [StateT.run_bind, StateT.run_pure, kgWriterT_run_bind,
+                              kgWriterT_run_pure, map_pure, bind_assoc, pure_bind, List.append_nil]
+                            exact hrun_std (.inl (.inr (.B, c)))
+                              (fun x => cont₁ (((match x.1.1.1 with | some .rejected => none | _ => x.1.1.1,
+                                x.1.1.2), x.1.2), x.2))
+                              (fun x => cont₂ (((match x.1.1.1 with | some .rejected => none | _ => x.1.1.1,
+                                x.1.1.2), x.1.2), x.2))
+                              (fun r _ _ w h' => hcont _ _ kst₁ _ kst₁ w h')
                           · simp only [StateT.run_pure, kgWriterT_run_pure, pure_bind]
                             exact hcont none ds₁ kst₁ ds₂ kst₁ [] hRel
                           · simp only [StateT.run_pure, kgWriterT_run_pure, pure_bind]
@@ -11124,12 +11198,24 @@ private theorem hopA2_sm_step {S : SignalPqxdh.Setup} {ℓ qep : ℕ} {Pt β : T
                 · cases p_inj with
                   | A =>
                       unfold kgModStepLocalSM
-                      by_cases hd : (bhDecodePreKeyMsgE c_inj).isSome = true
+                      by_cases hd : (c_inj.head? == some msgTypePreKey) = true
                       · simp only [hd, ↓reduceIte, StateT.run_pure, kgWriterT_run_pure, pure_bind]
                         exact hcont none ds kst [] hInv
                       · simp only [hd, Bool.false_eq_true, ↓reduceIte]; exact hrunStd _ cont₁ cont₂ hcont
                   | B =>
                       unfold kgModStepLocalSM
+                      dsimp only
+                      by_cases hmal : CryptoVerification.E2E.bhMalformedPreKeyForBob im.bobAccepted bi.hdr c_inj = true
+                      · simp only [hmal, ↓reduceIte, StateT.run_bind, StateT.run_pure, kgWriterT_run_bind,
+                          kgWriterT_run_pure, map_pure, bind_assoc, pure_bind, List.append_nil]
+                        exact hrunStd (.inl (.inr (.B, c_inj)))
+                          (fun x => cont₁ (((match x.1.1.1 with | some .rejected => none | _ => x.1.1.1,
+                            x.1.1.2), x.1.2), x.2))
+                          (fun x => cont₂ (((match x.1.1.1 with | some .rejected => none | _ => x.1.1.1,
+                            x.1.1.2), x.1.2), x.2))
+                          (fun r ds' kst' w hInv' =>
+                            hcont (match r with | some .rejected => none | _ => r) ds' kst' w hInv')
+                      simp only [Bool.not_eq_true] at hmal; rw [hmal]; simp only [Bool.false_eq_true, ↓reduceIte]
                       by_cases hb : (!im.bobAccepted) = true
                       · simp only [hb, ↓reduceIte, StateT.run_pure, kgWriterT_run_pure, pure_bind]
                         exact hcont none ds kst [] hInv

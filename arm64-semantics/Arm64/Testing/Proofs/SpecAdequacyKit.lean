@@ -36,7 +36,7 @@ namespace Arm64.Testing.SpecAdequacyTour
 open Arm64 Arm64.Process Specs.Dsl
 open scoped Specs.Dsl
 
-/-! ## 1. Small-Step Determinism & Pre-Outcome Safety -/
+/-! ## 1. Small-Step Properties, Demonic `StepReaches`, & Pre-Outcome Safety -/
 
 /-- Every constructor of `Arm64.Step` requires `s.status = .Running`, so non-`Running` states
     (`.Exception`, `.Halted`, `.Panicked`, `.Exited`, `.OutOfMemory`) are terminal. -/
@@ -44,66 +44,80 @@ theorem step_status_running_proof {prog : Program} {s s' : State} (h : Step prog
     s.status = .Running := by
   cases h <;> assumption
 
-/-- The trusted small-step operational relation `Arm64.Step` is a partial function: from any
-    state `s`, at most one next state `s'` is reachable in one step. -/
-theorem step_deterministic_proof {prog : Program} {s s₁ s₂ : State}
+/-- Whenever `prog.fetchMem s.mem s.pc = none`, any `Step` from `s` uniquely halts
+    (`{ s with status := .Halted }`). -/
+theorem step_eq_halted_of_fetch_none {prog : Program} {s s' : State}
+    (h : Step prog s s') (hfetch : prog.fetchMem s.mem s.pc = none) :
+    s' = { s with status := .Halted } := by
+  cases h with
+  | exec _ hf _ => rw [hfetch] at hf; cases hf
+  | exec_svc _ hf _ => rw [hfetch] at hf; cases hf
+  | halt_unmapped _ _ => rfl
+
+/-- Whenever `prog.fetchMem s.mem s.pc = some inst` with `inst ≠ .system false 0#16` (any non-`SVC #0`
+    instruction), `Step prog s s'` uniquely yields `s' = execInstPure inst s`. -/
+theorem step_eq_execInstPure_of_fetch {prog : Program} {s s' : State} {inst : Instr}
+    (h : Step prog s s') (hfetch : prog.fetchMem s.mem s.pc = some inst)
+    (hnot_svc : inst ≠ .system false 0#16) :
+    s' = execInstPure inst s := by
+  cases h with
+  | exec _ hf _ => rw [hfetch] at hf; injection hf with heq; subst heq; rfl
+  | exec_svc _ hf _ => rw [hfetch] at hf; injection hf with heq; exact absurd heq hnot_svc
+  | halt_unmapped _ hf => rw [hfetch] at hf; cases hf
+
+/-- Non-`SVC #0` small-step determinism: from any state `s` whose fetched instruction is not
+    `SVC #0` (or at any unmapped PC), `Arm64.Step` has at most one successor. -/
+theorem step_deterministic_non_svc_proof {prog : Program} {s s₁ s₂ : State}
+    (hnot_svc : prog.fetchMem s.mem s.pc ≠ some (.system false 0#16))
     (h1 : Step prog s s₁) (h2 : Step prog s s₂) : s₁ = s₂ := by
   cases h1 with
-  | exec _ hf1 =>
-    cases h2 with
-    | exec _ hf2 => rw [hf1] at hf2; injection hf2 with heq; subst heq; rfl
-    | halt_unmapped _ hf2 _ => rw [hf1] at hf2; cases hf2
-    | extern _ he2 _ _ => unfold CpuProgram.fetchMem at hf1; rw [he2] at hf1; simp at hf1
-    | extern_fault _ he2 _ => unfold CpuProgram.fetchMem at hf1; rw [he2] at hf1; simp at hf1
-  | halt_unmapped _ hf1 he1 =>
-    cases h2 with
-    | exec _ hf2 => rw [hf1] at hf2; cases hf2
-    | halt_unmapped _ _ _ => rfl
-    | extern _ he2 _ _ => rw [he1] at he2; cases he2
-    | extern_fault _ he2 _ => rw [he1] at he2; cases he2
-  | extern _ he1 hk1 hs1 =>
-    cases h2 with
-    | exec _ hf2 => unfold CpuProgram.fetchMem at hf2; rw [he1] at hf2; simp at hf2
-    | halt_unmapped _ _ he2 => rw [he1] at he2; cases he2
-    | extern _ he2 _ _ => rw [he1] at he2; injection he2 with heq; subst heq; rfl
-    | extern_fault _ he2 hn2 =>
-      rw [he1] at he2; injection he2 with heq; subst heq; exact absurd ⟨hk1, hs1⟩ hn2
-  | extern_fault _ he1 hn1 =>
-    cases h2 with
-    | exec _ hf2 => unfold CpuProgram.fetchMem at hf2; rw [he1] at hf2; simp at hf2
-    | halt_unmapped _ _ he2 => rw [he1] at he2; cases he2
-    | extern _ he2 hk2 hs2 =>
-      rw [he1] at he2; injection he2 with heq; subst heq; exact absurd ⟨hk2, hs2⟩ hn1
-    | extern_fault _ _ _ => rfl
+  | exec _ hf1 hns1 =>
+    exact (step_eq_execInstPure_of_fetch h2 hf1 hns1).symm
+  | exec_svc _ hf1 _ =>
+    exact absurd hf1 hnot_svc
+  | halt_unmapped _ hf1 =>
+    exact (step_eq_halted_of_fetch_none h2 hf1).symm
 
-/-- Any two finite runs from the same starting state `s₀` are prefix-comparable. -/
-theorem steps_compare {prog : Program} {s₀ s₁ s₂ : State}
-    (h1 : Steps prog s₀ s₁) (h2 : Steps prog s₀ s₂) :
-    Steps prog s₁ s₂ ∨ Steps prog s₂ s₁ := by
-  induction h1 with
-  | refl _ => exact Or.inl h2
-  | step hs1 _ ih =>
-    cases h2 with
-    | refl _ => exact Or.inr (.step hs1 ‹_›)
-    | step hs2 h2' =>
-      have heq := step_deterministic_proof hs1 hs2
-      subst heq
-      exact ih h2'
+/-- Monotonicity of demonic reachability `StepReaches`. -/
+theorem stepReaches_mono {prog : Program} {p q : State → Prop} {s : State}
+    (hpq : ∀ s', p s' → q s') (h : StepReaches prog p s) :
+    StepReaches prog q s := by
+  induction h with
+  | here hdone => exact .here (hpq _ hdone)
+  | step hrun hprog _ ih => exact .step hrun hprog (fun s' hs' => ih s' hs')
 
-/-- Because `Step` is deterministic and only `.Running` states can step, reaching any outcome
-    state `sf` implies every reachable state `t` is either still `.Running` (before `sf`) or at/after
-    `sf`. No fault, halt, panic, exit, or OOM can occur before `sf`. -/
-theorem steps_no_fault_before_outcome {prog : Program} {s₀ sf t : State}
-    (hf : Steps prog s₀ sf) (ht : Steps prog s₀ t) :
-    t.status = .Running ∨ Steps prog sf t := by
-  rcases steps_compare hf ht with h | h
-  · exact Or.inr h
-  · cases h with
-    | refl _ => exact Or.inr (.refl _)
-    | step hs _ => exact Or.inl (step_status_running_proof hs)
+/-- Any demonic `StepReaches prog done s₀` proof witnesses at least one finite `Steps` trace
+    reaching a state `sf` satisfying `done sf`. -/
+theorem stepReaches_exists_proof {prog : Program} {done : State → Prop} {s₀ : State}
+    (h : StepReaches prog done s₀) :
+    ∃ sf : State, Steps prog s₀ sf ∧ done sf := by
+  induction h with
+  | here hdone => exact ⟨_, Steps.refl _, hdone⟩
+  | step _ hprog _ ih =>
+    obtain ⟨s', hs'⟩ := hprog
+    obtain ⟨sf, hsteps, hdone⟩ := ih s' hs'
+    exact ⟨sf, Steps.step hs' hsteps, hdone⟩
 
-/-- `Program.pureMem` has no extern hooks at any address. -/
-theorem pureMem_externAt_none (pc : BitVec 64) : Program.pureMem.externAt? pc = none := rfl
+/-- Because `StepReaches prog done s₀` requires every execution branch to remain `.Running` with at
+    least one enabled `Step` until hitting `done`, every reachable state `t` either is still
+    `.Running` (with a next step) or has already passed through a `done` state `sf` on its branch. -/
+theorem stepReaches_no_fault_before_done_proof {prog : Program} {done : State → Prop} {s₀ : State}
+    (h : StepReaches prog done s₀) :
+    ∀ t : State, Steps prog s₀ t →
+      (t.status = .Running ∧ ∃ t', Step prog t t') ∨
+      ∃ sf : State, Steps prog s₀ sf ∧ done sf ∧ Steps prog sf t := by
+  induction h with
+  | @here s hdone =>
+    intro t ht
+    exact Or.inr ⟨s, Steps.refl s, hdone, ht⟩
+  | @step s hrun hprog _ ih =>
+    intro t ht
+    cases ht with
+    | refl _ => exact Or.inl ⟨hrun, hprog⟩
+    | @step _ mid _ h1 hrest =>
+      rcases ih mid h1 t hrest with hrun' | ⟨sf, hmsf, hdone, hsft⟩
+      · exact Or.inl hrun'
+      · exact Or.inr ⟨sf, Steps.step h1 hmsf, hdone, hsft⟩
 
 /-- A non-`.Running` state cannot take any step, so `Steps prog s t` forces `t = s`. -/
 theorem steps_eq_of_not_running {prog : Program} {s t : State}
@@ -126,37 +140,42 @@ theorem stepsUntil_subroutineStop_eq_self_of_lr_eq_pc_proof {s₀ : State}
     StepsUntil Program.pureMem (SubroutineStop s₀) s₀ s₀ :=
   StepsUntil.refl s₀
 
-/-- Any `Steps Program.pureMem s₀ sf` reaching a `SubroutineStop s₀ sf` state can be upgraded to
-    first-stop `StepsUntil Program.pureMem (SubroutineStop s₀) s₀ sf` whenever `X30` is a
+/-- Any `StepReaches Program.pureMem done s₀` reaching non-`.Halted` `SubroutineStop` outcomes yields
+    a first-stop `StepsUntil Program.pureMem (SubroutineStop s₀) s₀ sf` trace whenever `X30` is a
     non-executable sentinel address along the run (`fetchMem u.mem lr = none` at every reached state
     with `u.pc = lr`). -/
-theorem steps_to_stepsUntil_sentinel {s₀ sf : State}
+theorem stepReaches_to_stepsUntil_sentinel {s₀ : State} {done : State → Prop}
+    (h_done_not_halted : ∀ sf, done sf → sf.status ≠ .Halted)
     (h_sent : ∀ u : State, Steps Program.pureMem s₀ u →
       u.pc = s₀.readReg64 .x30 → Program.pureMem.fetchMem u.mem u.pc = none)
-    (h_stop : SubroutineStop s₀ sf) (h_steps : Steps Program.pureMem s₀ sf) :
-    StepsUntil Program.pureMem (SubroutineStop s₀) s₀ sf := by
-  suffices ∀ {u v : State}, Steps Program.pureMem s₀ u → SubroutineStop s₀ v →
-      Steps Program.pureMem u v → StepsUntil Program.pureMem (SubroutineStop s₀) u v from
-    this (Steps.refl s₀) h_stop h_steps
-  intro u v hsu hv husf
-  induction husf with
-  | refl _ => exact StepsUntil.refl _
-  | @step a b c hab hbc ih =>
-    refine StepsUntil.step ?_ hab (ih (steps_trans hsu (.step hab (.refl _))) hv)
-    intro hstop_a
-    have hrun_a : a.status = .Running := step_status_running_proof hab
-    rcases hstop_a with ⟨hpc_a, _, _⟩ | hpan | ⟨_, hex⟩ | hoom
-    · have hfetch : Program.pureMem.fetchMem a.mem a.pc = none := h_sent a hsu hpc_a
-      have hhalt : Step Program.pureMem a { a with status := .Halted } :=
-        Step.halt_unmapped hrun_a hfetch (pureMem_externAt_none a.pc)
-      have hb_eq : b = { a with status := .Halted } := step_deterministic_proof hab hhalt
-      have hb_not : b.status ≠ .Running := by rw [hb_eq]; intro h; cases h
-      have hc_eq : c = b := steps_eq_of_not_running hb_not hbc
-      rw [hc_eq, hb_eq] at hv
-      rcases hv with ⟨_, _, hst⟩ | hst | ⟨_, hst⟩ | hst <;> cases hst
-    · rw [hrun_a] at hpan; cases hpan
-    · rw [hrun_a] at hex; cases hex
-    · rw [hrun_a] at hoom; cases hoom
+    (h_reach : StepReaches Program.pureMem done s₀) :
+    ∃ sf : State,
+      StepsUntil Program.pureMem (SubroutineStop s₀) s₀ sf ∧ done sf := by
+  suffices ∀ {u : State}, Steps Program.pureMem s₀ u → StepReaches Program.pureMem done u →
+      ∃ sf : State, StepsUntil Program.pureMem (SubroutineStop s₀) u sf ∧ done sf from
+    this (Steps.refl s₀) h_reach
+  intro u hsu hru
+  induction hru with
+  | @here a hdone =>
+    exact ⟨a, StepsUntil.refl a, hdone⟩
+  | @step a hrun hprog hnext ih =>
+    obtain ⟨b, hab⟩ := hprog
+    have hnot_stop : ¬ SubroutineStop s₀ a := by
+      intro hstop_a
+      rcases hstop_a with ⟨hpc_a, _, _⟩ | hpan | ⟨_, hex⟩ | hoom
+      · have hfetch : Program.pureMem.fetchMem a.mem a.pc = none := h_sent a hsu hpc_a
+        have hb_eq : b = { a with status := .Halted } :=
+          step_eq_halted_of_fetch_none hab hfetch
+        have hrb := hnext b hab
+        rw [hb_eq] at hrb
+        cases hrb with
+        | here hdone_b => exact h_done_not_halted _ hdone_b rfl
+        | step hrun_b _ _ => cases hrun_b
+      · rw [hrun] at hpan; cases hpan
+      · rw [hrun] at hex; cases hex
+      · rw [hrun] at hoom; cases hoom
+    obtain ⟨sf, huntil, hdone⟩ := ih b hab (steps_trans hsu (.step hab (.refl _)))
+    exact ⟨sf, StepsUntil.step hnot_stop hab huntil, hdone⟩
 
 /-- Any unaligned return address (`(s₀.readReg64 .x30).toNat % 4 ≠ 0`) is automatically a
     non-executable sentinel under `Program.pureMem.fetchMem`. -/
@@ -166,7 +185,7 @@ theorem unaligned_lr_is_sentinel {s₀ : State}
       u.pc = s₀.readReg64 .x30 → Program.pureMem.fetchMem u.mem u.pc = none := by
   intro u _ hpc
   unfold CpuProgram.fetchMem
-  rw [pureMem_externAt_none, hpc]
+  rw [hpc]
   simp [h_unalign]
 
 /-! ## 2. Basic `Specs.Dsl.Heap` Algebra Helpers -/
@@ -772,8 +791,8 @@ private theorem read64_of_sat_left {a v : BitVec 64} {Q R : SepProp} {m : Memory
 /-! ## 5. Generic Operational Adequacy Drivers -/
 
 /-- Instantiates `subroutine_ok` with the rest-of-the-world frame `R := frameOf fp s₀.mem` when
-    panic, exit, and OOM are ruled out (`⌜False⌝`), yielding plain `Steps Program.pureMem`,
-    pre-return safety, calling-convention preservation, and framed postcondition. -/
+    panic, exit, and OOM are ruled out (`⌜False⌝`), yielding demonic `StepReaches Program.pureMem`,
+    calling-convention preservation, and framed postcondition along every branch. -/
 theorem subroutine_ok_adequacy {α : Type} {codeLoaded : Memory → Prop} {entry : BitVec 64}
     {spec : Spec α} (h_ok : subroutine_ok codeLoaded entry spec)
     (h_noPanic : ∀ x s0 sf, spec.onPanic x s0 sf = ⌜False⌝)
@@ -783,19 +802,16 @@ theorem subroutine_ok_adequacy {α : Type} {codeLoaded : Memory → Prop} {entry
     (h_aapcs : AapcsEntry s₀ entry) (h_wf : WellFormedEntry s₀) (h_code : codeLoaded s₀.mem)
     (h_pre : ∃ h, (spec.pre x s₀).holds h ∧ h.Matches s₀.mem)
     (h_supp : SupportedIn (spec.pre x s₀) fp) :
-    ∃ s' : State,
-      Steps Program.pureMem s₀ s' ∧
+    StepReaches Program.pureMem (fun s' =>
       s'.status = .Running ∧
       s'.pc = s₀.readReg64 .x30 ∧
       s'.sp = s₀.sp ∧
       CalleeSavedPreserved s₀ s' ∧
-      (∀ t : State, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem s' t) ∧
-      (s'.mem ⊨ spec.post x s₀ s' ∗ frameOf fp s₀.mem) := by
-  obtain ⟨s', hsteps, hout⟩ :=
-    h_ok x (frameOf fp s₀.mem) s₀ h_aapcs h_wf h_code (sat_with_frame h_pre h_supp)
+      (s'.mem ⊨ spec.post x s₀ s' ∗ frameOf fp s₀.mem)) s₀ := by
+  have hreach := h_ok x (frameOf fp s₀.mem) s₀ h_aapcs h_wf h_code (sat_with_frame h_pre h_supp)
+  refine stepReaches_mono (fun s' hout => ?_) hreach
   rcases hout with ⟨⟨hpc, hsp, hrun⟩, ⟨⟨_, hcs⟩, _⟩, hpost⟩ | ⟨_, hpan⟩ | ⟨c, _, hex⟩ | ⟨_, hoom⟩
-  · exact ⟨s', hsteps, hrun, hpc, hsp, hcs,
-      fun t ht => steps_no_fault_before_outcome hsteps ht, hpost⟩
+  · exact ⟨hrun, hpc, hsp, hcs, hpost⟩
   · rw [h_noPanic] at hpan
     obtain ⟨_, ⟨_, _, _, _, ⟨_, hf⟩, _⟩, _⟩ := hpan; exact hf.elim
   · rw [h_noExit] at hex
@@ -804,7 +820,7 @@ theorem subroutine_ok_adequacy {α : Type} {codeLoaded : Memory → Prop} {entry
     obtain ⟨_, ⟨_, _, _, _, ⟨_, hf⟩, _⟩, _⟩ := hoom; exact hf.elim
 
 /-- Unpacks `ElfLib.subroutineOk lib fnName spec` into `ElfImage.parse`, `findSymbolAddr?`,
-    `Steps Program.pureMem`, pre-outcome safety, and the 4-way outcome disjunction. -/
+    demonic `StepReaches Program.pureMem`, and the 4-way outcome disjunction. -/
 theorem elfLib_subroutineOk_unfold_proof {α : Type} (lib : ElfLib) (fnName : String)
     (spec : Spec α) (h_ok : ElfLib.subroutineOk lib fnName spec) :
     ∃ img entry,
@@ -817,22 +833,18 @@ theorem elfLib_subroutineOk_unfold_proof {α : Type} (lib : ElfLib) (fnName : St
         WellFormedEntry s₀ →
         ElfCodeLoaded img s₀.mem →
         (s₀.mem ⊨ spec.pre x s₀ ∗ R) →
-        ∃ sf : State,
-          Steps Program.pureMem s₀ sf ∧
-          (∀ t : State, Steps Program.pureMem s₀ t →
-            t.status = .Running ∨ Steps Program.pureMem sf t) ∧
-          ((sf.status = .Running ∧
+        StepReaches Program.pureMem (fun sf =>
+          (sf.status = .Running ∧
             sf.pc = s₀.readReg64 .x30 ∧
             sf.sp = s₀.sp ∧
             CalleeSavedPreserved s₀ sf ∧
             (sf.mem ⊨ spec.post x s₀ sf ∗ R)) ∨
-           (sf.status = .Panicked ∧ (sf.mem ⊨ spec.onPanic x s₀ sf ∗ R)) ∨
-           (∃ code, sf.status = .Exited code ∧ (sf.mem ⊨ spec.onExit x code s₀ sf ∗ R)) ∨
-           (sf.status = .OutOfMemory ∧ (sf.mem ⊨ spec.onOom x s₀ sf ∗ R))) := by
+          (sf.status = .Panicked ∧ (sf.mem ⊨ spec.onPanic x s₀ sf ∗ R)) ∨
+          (∃ code, sf.status = .Exited code ∧ (sf.mem ⊨ spec.onExit x code s₀ sf ∗ R)) ∨
+          (sf.status = .OutOfMemory ∧ (sf.mem ⊨ spec.onOom x s₀ sf ∗ R))) s₀ := by
   obtain ⟨img, entry, hparse, hsym, hsub⟩ := h_ok
   refine ⟨img, entry, hparse, hsym, fun x R s₀ hpc hrun hsp hwf hcode hpre => ?_⟩
-  obtain ⟨sf, hsteps, hout⟩ := hsub x R s₀ ⟨hpc, hrun, hsp⟩ hwf hcode hpre
-  refine ⟨sf, hsteps, fun t ht => steps_no_fault_before_outcome hsteps ht, ?_⟩
+  refine stepReaches_mono (fun sf hout => ?_) (hsub x R s₀ ⟨hpc, hrun, hsp⟩ hwf hcode hpre)
   rcases hout with ⟨⟨hfpc, hfsp, hfrun⟩, ⟨⟨_, hfcs⟩, _⟩, hpost⟩ | hpan | hex | hoom
   · exact Or.inl ⟨hfrun, hfpc, hfsp, hfcs, hpost⟩
   · exact Or.inr (Or.inl hpan)
@@ -850,14 +862,11 @@ theorem subroutine_ok_stepsUntil_of_sentinel_lr_proof {α : Type} {codeLoaded : 
     ∃ sf : State,
       StepsUntil Program.pureMem (SubroutineStop s₀) s₀ sf ∧
       SubroutineOutcome spec x R s₀ sf := by
-  obtain ⟨sf, hsteps, hout⟩ := h_ok x R s₀ h_aapcs h_wf h_code h_pre
-  have hstop : SubroutineStop s₀ sf := by
-    rcases hout with ⟨hret, _, _⟩ | ⟨hp, _⟩ | ⟨c, he, _⟩ | ⟨ho, _⟩
-    · exact Or.inl hret
-    · exact Or.inr (Or.inl hp)
-    · exact Or.inr (Or.inr (Or.inl ⟨c, he⟩))
-    · exact Or.inr (Or.inr (Or.inr ho))
-  exact ⟨sf, steps_to_stepsUntil_sentinel h_sent hstop hsteps, hout⟩
+  refine stepReaches_to_stepsUntil_sentinel ?_ h_sent
+    (h_ok x R s₀ h_aapcs h_wf h_code h_pre)
+  intro sf hout hhalt
+  rcases hout with ⟨⟨_, _, hst⟩, _, _⟩ | ⟨hst, _⟩ | ⟨_, hst, _⟩ | ⟨hst, _⟩ <;>
+    rw [hhalt] at hst <;> cases hst
 
 /-! ## 6. Per-Shape Operational Adequacy Corollaries -/
 
@@ -883,17 +892,15 @@ theorem memSwap_spec_adequacy {codeLoaded : Memory → Prop} {entry : BitVec 64}
       (∀ a : BitVec 64, (a - ptrA).toNat < 8 → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
       (∀ a : BitVec 64, (a - ptrB).toNat < 8 → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
       (∀ a : BitVec 64, (a - ptrA).toNat < 8 → 8 ≤ (a - ptrB).toNat) →
-      ∃ s' : State,
-        Steps Program.pureMem s₀ s' ∧
+      StepReaches Program.pureMem (fun s' =>
         s'.status = .Running ∧
         s'.pc = s₀.readReg64 .x30 ∧
         s'.sp = s₀.sp ∧
         CalleeSavedPreserved s₀ s' ∧
-        (∀ t : State, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem s' t) ∧
         s'.mem.read64 ptrA = s₀.mem.read64 ptrB ∧
         s'.mem.read64 ptrB = s₀.mem.read64 ptrA ∧
         (∀ a : BitVec 64, 8 ≤ (a - ptrA).toNat → 8 ≤ (a - ptrB).toNat →
-          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a) := by
+          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a)) s₀ := by
   intro s₀ ptrA ptrB hrun hpc hsp hwf hcode hx0 hx1 hrwA hrwB hdisj
   let vA := s₀.mem.read64 ptrA
   let vB := s₀.mem.read64 ptrB
@@ -913,9 +920,9 @@ theorem memSwap_spec_adequacy {codeLoaded : Memory → Prop} {entry : BitVec 64}
   have hsupp : SupportedIn (spec.pre (ptrA, ptrB, vA, vB) s₀)
       (fun x => InRegion ptrA 8 x ∨ InRegion ptrB 8 x) := by
     rw [h_pre]; exact supp_pure_sepConj (supp_sepConj (supp_pointsTo64 _ _) (supp_pointsTo64 _ _))
-  obtain ⟨s', hsteps, hst, hpc', hsp', hcs, hsafe, hpost⟩ :=
-    subroutine_ok_adequacy h_ok h_noPanic h_noExit h_noOom (ptrA, ptrB, vA, vB)
-      (fun x => InRegion ptrA 8 x ∨ InRegion ptrB 8 x) s₀ ⟨hpc, hrun, hsp⟩ hwf hcode hpre hsupp
+  refine stepReaches_mono (fun s' ⟨hst, hpc', hsp', hcs, hpost⟩ => ?_)
+    (subroutine_ok_adequacy h_ok h_noPanic h_noExit h_noOom (ptrA, ptrB, vA, vB)
+      (fun x => InRegion ptrA 8 x ∨ InRegion ptrB 8 x) s₀ ⟨hpc, hrun, hsp⟩ hwf hcode hpre hsupp)
   rw [h_post] at hpost
   have hrA : s'.mem.read64 ptrA = vB :=
     read64_of_sat_left (fun h hh => (supp_pointsTo64 ptrB vA h hh).2) hpost
@@ -931,11 +938,11 @@ theorem memSwap_spec_adequacy {codeLoaded : Memory → Prop} {entry : BitVec 64}
     exact ⟨(h2.union h1).union hR, ⟨h2.union h1, hR, hdR, rfl, ⟨h2, h1, hd21, rfl, h2h, h1h⟩, hRh⟩, hm⟩
   have hrB : s'.mem.read64 ptrB = vA :=
     read64_of_sat_left (fun h hh => (supp_pointsTo64 ptrA vB h hh).2) hpost_comm
-  refine ⟨s', hsteps, hst, hpc', hsp', hcs, hsafe, hrA, hrB, ?_⟩
+  refine ⟨hst, hpc', hsp', hcs, hrA, hrB, ?_⟩
   intro a haA haB hr hlf
   exact frame_preserved hpost a (by simp only [InRegion, not_or]; omega) hr hlf
 
-/-- Generic operational adequacy for an in-place byte-slice transform (`c_spec` or `c_type_spec`
+/-- Generic operational adequacy for an in-place byte-slice transform (`c_spec`
     transforming `buf ↦ₛ bs` into `buf ↦ₛ f bs`). -/
 theorem mapSlice_spec_adequacy {codeLoaded : Memory → Prop} {entry : BitVec 64}
     (f : List (BitVec 8) → List (BitVec 8)) (hf_len : ∀ bs, (f bs).length = bs.length)
@@ -959,16 +966,14 @@ theorem mapSlice_spec_adequacy {codeLoaded : Memory → Prop} {entry : BitVec 64
       s₀.readReg64 .x1 = len →
       buf.toNat + len.toNat ≤ 2 ^ 64 →
       (∀ a : BitVec 64, (a - buf).toNat < len.toNat → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
-      ∃ s' : State,
-        Steps Program.pureMem s₀ s' ∧
+      StepReaches Program.pureMem (fun s' =>
         s'.status = .Running ∧
         s'.pc = s₀.readReg64 .x30 ∧
         s'.sp = s₀.sp ∧
         CalleeSavedPreserved s₀ s' ∧
-        (∀ t : State, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem s' t) ∧
         s'.mem.readBytes buf len.toNat = f (s₀.mem.readBytes buf len.toNat) ∧
         (∀ a : BitVec 64, len.toNat ≤ (a - buf).toNat →
-          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a) := by
+          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a)) s₀ := by
   intro s₀ buf len hrun hpc hsp hwf hcode hx0 hx1 hnowrap hrw
   let bs := s₀.mem.readBytes buf len.toNat
   have hlen : bs.length = len.toNat := Memory.readBytes_length _ _ _
@@ -980,28 +985,28 @@ theorem mapSlice_spec_adequacy {codeLoaded : Memory → Prop} {entry : BitVec 64
     rw [h_pre]; exact heap_pure_sepConj ⟨hx0, hx1, hlen.symm, by omega⟩ hpre_raw
   have hsupp : SupportedIn (spec.pre (buf, len, bs) s₀) (InRegion buf len.toNat) := by
     rw [h_pre]; exact supp_pure_sepConj hsupp_raw
-  obtain ⟨s', hsteps, hst, hpc', hsp', hcs, hsafe, hpost⟩ :=
-    subroutine_ok_adequacy h_ok h_noPanic h_noExit h_noOom (buf, len, bs)
-      (InRegion buf len.toNat) s₀ ⟨hpc, hrun, hsp⟩ hwf hcode hpre hsupp
+  refine stepReaches_mono (fun s' ⟨hst, hpc', hsp', hcs, hpost⟩ => ?_)
+    (subroutine_ok_adequacy h_ok h_noPanic h_noExit h_noOom (buf, len, bs)
+      (InRegion buf len.toNat) s₀ ⟨hpc, hrun, hsp⟩ hwf hcode hpre hsupp)
   rw [h_post] at hpost
   have hbytes := readBytes_of_sat (a := buf) (bs := f bs) hpost
   rw [hf_len, hlen] at hbytes
-  refine ⟨s', hsteps, hst, hpc', hsp', hcs, hsafe, hbytes, ?_⟩
+  refine ⟨hst, hpc', hsp', hcs, hbytes, ?_⟩
   intro a ha hr hlf
   exact frame_preserved hpost a (by simp only [InRegion]; omega) hr hlf
 
-/-- Generic operational adequacy for a `c_type_spec` `memset(dst, c, n)` contract
-    (`UninitSlot n ⇝ MutSlice8 (List.replicate n (c.setWidth 8))` + `returns dst`). -/
+/-- Generic operational adequacy for a `c_spec` `memset(dst, c, n)` contract
+    (`arg dst : Uninit n ⇝ Bytes (List.replicate n (c.setWidth 8))` + `returns dst`). -/
 theorem memset_spec_adequacy {codeLoaded : Memory → Prop} {entry : BitVec 64}
     {spec : Spec (BitVec 64 × BitVec 32 × BitVec 64)}
     (h_ok : subroutine_ok codeLoaded entry spec)
     (h_pre : ∀ dst c n s0, spec.pre (dst, c, n) s0 =
-      (⌜s0.readReg64 .x0 = dst ∧ (s0.readReg64 .x1).truncate 32 = c ∧ s0.readReg64 .x2 = n ∧
-          CType.U32.valWf c ∧ CType.SizeT.valWf n⌝ ∗ memRegion dst n.toNat) := by intros; rfl)
+      (⌜s0.readReg64 .x0 = dst ∧ (s0.readReg64 .x1).truncate 32 = c ∧ s0.readReg64 .x2 = n⌝ ∗
+        memRegion dst n.toNat) := by intros; rfl)
     (h_post : ∀ dst c n s0 sf, spec.post (dst, c, n) s0 sf =
-      (⌜CType.MutSlice8.pureWf dst (List.replicate n.toNat (c.setWidth 8)) ∧
+      (⌜Bytes.pureWf dst (List.replicate n.toNat (c.setWidth 8)) ∧
           sf.readReg64 .x0 = dst⌝ ∗
-        CType.MutSlice8.interp dst (List.replicate n.toNat (c.setWidth 8))) := by intros; rfl)
+        Bytes.interp dst (List.replicate n.toNat (c.setWidth 8))) := by intros; rfl)
     (h_noPanic : ∀ x s0 sf, spec.onPanic x s0 sf = ⌜False⌝ := by intros; rfl)
     (h_noExit : ∀ x c s0 sf, spec.onExit x c s0 sf = ⌜False⌝ := by intros; rfl)
     (h_noOom : ∀ x s0 sf, spec.onOom x s0 sf = ⌜False⌝ := by intros; rfl) :
@@ -1015,32 +1020,30 @@ theorem memset_spec_adequacy {codeLoaded : Memory → Prop} {entry : BitVec 64}
       (s₀.readReg64 .x1).truncate 32 = c →
       s₀.readReg64 .x2 = n →
       (∀ a : BitVec 64, (a - dst).toNat < n.toNat → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
-      ∃ s' : State,
-        Steps Program.pureMem s₀ s' ∧
+      StepReaches Program.pureMem (fun s' =>
         s'.status = .Running ∧
         s'.pc = s₀.readReg64 .x30 ∧
         s'.sp = s₀.sp ∧
         CalleeSavedPreserved s₀ s' ∧
-        (∀ t : State, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem s' t) ∧
         s'.readReg64 .x0 = dst ∧
         s'.mem.readBytes dst n.toNat = List.replicate n.toNat (c.setWidth 8) ∧
         (∀ a : BitVec 64, n.toNat ≤ (a - dst).toNat →
-          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a) := by
+          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a)) s₀ := by
   intro s₀ dst c n hrun hpc hsp hwf hcode hx0 hx1 hx2 hrw
   have hpre_raw : ∃ h, (memRegion dst n.toNat).holds h ∧ h.Matches s₀.mem :=
     memRegion_heap s₀.mem dst n.toNat hrw
   have hpre : ∃ h, (spec.pre (dst, c, n) s₀).holds h ∧ h.Matches s₀.mem := by
-    rw [h_pre]; exact heap_pure_sepConj ⟨hx0, hx1, hx2, trivial, trivial⟩ hpre_raw
+    rw [h_pre]; exact heap_pure_sepConj ⟨hx0, hx1, hx2⟩ hpre_raw
   have hsupp : SupportedIn (spec.pre (dst, c, n) s₀) (InRegion dst n.toNat) := by
     rw [h_pre]; exact supp_pure_sepConj (supp_memRegion dst n.toNat)
-  obtain ⟨s', hsteps, hst, hpc', hsp', hcs, hsafe, hpost⟩ :=
-    subroutine_ok_adequacy h_ok h_noPanic h_noExit h_noOom (dst, c, n)
-      (InRegion dst n.toNat) s₀ ⟨hpc, hrun, hsp⟩ hwf hcode hpre hsupp
+  refine stepReaches_mono (fun s' ⟨hst, hpc', hsp', hcs, hpost⟩ => ?_)
+    (subroutine_ok_adequacy h_ok h_noPanic h_noExit h_noOom (dst, c, n)
+      (InRegion dst n.toNat) s₀ ⟨hpc, hrun, hsp⟩ hwf hcode hpre hsupp)
   rw [h_post] at hpost
   obtain ⟨⟨_, hret⟩, hpost'⟩ := sat_pure_sepConj hpost
   have hbytes := readBytes_of_sat (a := dst) (bs := List.replicate n.toNat (c.setWidth 8)) hpost'
   rw [List.length_replicate] at hbytes
-  refine ⟨s', hsteps, hst, hpc', hsp', hcs, hsafe, hret, hbytes, ?_⟩
+  refine ⟨hst, hpc', hsp', hcs, hret, hbytes, ?_⟩
   intro a ha hr hlf
   exact frame_preserved hpost' a (by simp only [InRegion]; omega) hr hlf
 
@@ -1064,19 +1067,17 @@ theorem optionLookup_spec_adequacy {codeLoaded : Memory → Prop} {entry : BitVe
       codeLoaded s₀.mem →
       s₀.readReg64 .x0 = ptr →
       (∀ a : BitVec 64, (a - ptr).toNat < 8 → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
-      ∃ s' : State,
-        Steps Program.pureMem s₀ s' ∧
+      StepReaches Program.pureMem (fun s' =>
         s'.status = .Running ∧
         s'.pc = s₀.readReg64 .x30 ∧
         s'.sp = s₀.sp ∧
         CalleeSavedPreserved s₀ s' ∧
-        (∀ t : State, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem s' t) ∧
         (if s₀.mem.read64 ptr = 0#64
           then s'.readReg64 .x0 = 0#64
           else s'.readReg64 .x0 = 1#64 ∧ s'.readReg64 .x1 = s₀.mem.read64 ptr) ∧
         s'.mem.read64 ptr = s₀.mem.read64 ptr ∧
         (∀ a : BitVec 64, 8 ≤ (a - ptr).toNat →
-          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a) := by
+          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a)) s₀ := by
   intro s₀ ptr hrun hpc hsp hwf hcode hx0 hrw
   let v := s₀.mem.read64 ptr
   have hv : ∃ h, (ptr ↦₆₄ v).holds h ∧ h.Matches s₀.mem := by
@@ -1087,16 +1088,16 @@ theorem optionLookup_spec_adequacy {codeLoaded : Memory → Prop} {entry : BitVe
     rw [h_pre]; exact heap_pure_sepConj hx0 hv
   have hsupp : SupportedIn (spec.pre (ptr, v) s₀) (InRegion ptr 8) := by
     rw [h_pre]; exact supp_pure_sepConj (supp_pointsTo64 ptr v)
-  obtain ⟨s', hsteps, hst, hpc', hsp', hcs, hsafe, hpost⟩ :=
-    subroutine_ok_adequacy h_ok h_noPanic h_noExit h_noOom (ptr, v)
-      (InRegion ptr 8) s₀ ⟨hpc, hrun, hsp⟩ hwf hcode hpre hsupp
+  refine stepReaches_mono (fun s' ⟨hst, hpc', hsp', hcs, hpost⟩ => ?_)
+    (subroutine_ok_adequacy h_ok h_noPanic h_noExit h_noOom (ptr, v)
+      (InRegion ptr 8) s₀ ⟨hpc, hrun, hsp⟩ hwf hcode hpre hsupp)
   rw [h_post] at hpost
   obtain ⟨hret, hpost'⟩ := sat_pure_sepConj hpost
   have hret' : if v = 0#64 then s'.readReg64 .x0 = 0#64 else s'.readReg64 .x0 = 1#64 ∧ s'.readReg64 .x1 = v := by
     by_cases hz : v = 0#64
     · simp only [hz, ↓reduceIte] at hret ⊢; exact hret
     · simp only [hz, ↓reduceIte] at hret ⊢; exact hret
-  refine ⟨s', hsteps, hst, hpc', hsp', hcs, hsafe, hret', read64_of_sat hpost', ?_⟩
+  refine ⟨hst, hpc', hsp', hcs, hret', read64_of_sat hpost', ?_⟩
   intro a ha hr hlf
   exact frame_preserved hpost' a (by simp only [InRegion]; omega) hr hlf
 
@@ -1125,16 +1126,14 @@ theorem stackStore_spec_adequacy {codeLoaded : Memory → Prop} {entry : BitVec 
       (∀ a : BitVec 64, (a - dst).toNat < 8 → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
       (∀ a : BitVec 64, (a - (s₀.sp - 64#64)).toNat < 64 → s₀.mem.perm a = some Perm.rw ∧ s₀.mem.isLazyFree a = false) →
       (∀ a : BitVec 64, (a - dst).toNat < 8 → 64 ≤ (a - (s₀.sp - 64#64)).toNat) →
-      ∃ s' : State,
-        Steps Program.pureMem s₀ s' ∧
+      StepReaches Program.pureMem (fun s' =>
         s'.status = .Running ∧
         s'.pc = s₀.readReg64 .x30 ∧
         s'.sp = s₀.sp ∧
         CalleeSavedPreserved s₀ s' ∧
-        (∀ t : State, Steps Program.pureMem s₀ t → t.status = .Running ∨ Steps Program.pureMem s' t) ∧
         s'.mem.read64 dst = val ∧
         (∀ a : BitVec 64, 8 ≤ (a - dst).toNat → 64 ≤ (a - (s₀.sp - 64#64)).toNat →
-          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a) := by
+          (s₀.mem.perm a).r = true → s₀.mem.isLazyFree a = false → s'.mem.read8 a = s₀.mem.read8 a)) s₀ := by
   intro s₀ dst val hrun hpc hsp hwf hcode hx0 hx1 hrwD hrwS hdisj
   let fp : BitVec 64 → Prop := fun x => InRegion dst 8 x ∨ InRegion (s₀.sp - 64#64) 64 x
   have hD := memRegion_heap s₀.mem dst 8 hrwD
@@ -1146,13 +1145,13 @@ theorem stackStore_spec_adequacy {codeLoaded : Memory → Prop} {entry : BitVec 
     rw [h_pre]; exact heap_pure_sepConj ⟨hx0, hx1⟩ hDS
   have hsupp : SupportedIn (spec.pre (dst, val) s₀) fp := by
     rw [h_pre]; exact supp_pure_sepConj (supp_sepConj (supp_memRegion _ _) (supp_stackFrame _ _))
-  obtain ⟨s', hsteps, hst, hpc', hsp', hcs, hsafe, hpost⟩ :=
-    subroutine_ok_adequacy h_ok h_noPanic h_noExit h_noOom (dst, val)
-      fp s₀ ⟨hpc, hrun, hsp⟩ hwf hcode hpre hsupp
+  refine stepReaches_mono (fun s' ⟨hst, hpc', hsp', hcs, hpost⟩ => ?_)
+    (subroutine_ok_adequacy h_ok h_noPanic h_noExit h_noOom (dst, val)
+      fp s₀ ⟨hpc, hrun, hsp⟩ hwf hcode hpre hsupp)
   rw [h_post] at hpost
   have hrD : s'.mem.read64 dst = val :=
     read64_of_sat_left (fun h hh => (supp_stackFrame s' 64 h hh).2) hpost
-  refine ⟨s', hsteps, hst, hpc', hsp', hcs, hsafe, hrD, ?_⟩
+  refine ⟨hst, hpc', hsp', hcs, hrD, ?_⟩
   intro a haD haS hr hlf
   exact frame_preserved hpost a (by simp only [fp, InRegion, not_or]; omega) hr hlf
 
@@ -1219,32 +1218,30 @@ theorem badRet_not_subroutine_ok_proof
     rw [h_pre]
     exact ⟨Heap.empty, ⟨Heap.empty, Heap.empty, heap_disjoint_empty_left _, rfl, rfl, rfl⟩,
       heap_matches_empty _⟩
-  obtain ⟨sf, hsteps, hout⟩ := h_ok () emp s₀ haapcs hwf hcode hpre
+  have hreach := h_ok () emp s₀ haapcs hwf hcode hpre
   have hfetch0 : Program.pureMem.fetchMem s₀.mem s₀.pc = some (Instr.ret Reg.lr) := by
     decide
-  have hstep1 : Step Program.pureMem s₀ (Program.pureMem.evalInst (Instr.ret Reg.lr) s₀) :=
-    Step.exec rfl hfetch0
-  let s₁ := Program.pureMem.evalInst (Instr.ret Reg.lr) s₀
+  have hstep1 : Step Program.pureMem s₀ (execInstPure (Instr.ret Reg.lr) s₀) :=
+    Step.exec rfl hfetch0 (by intro h; cases h)
+  let s₁ := execInstPure (Instr.ret Reg.lr) s₀
   have hs1_pc : s₁.pc = 0x2001#64 := by decide
   have hs1_run : s₁.status = .Running := by decide
   have hs1_x0 : s₁.readReg64 .x0 = 1#64 := by decide
   have hfetch1 : Program.pureMem.fetchMem s₁.mem s₁.pc = none := by
-    unfold CpuProgram.fetchMem; rw [pureMem_externAt_none, hs1_pc]; decide
+    unfold CpuProgram.fetchMem; rw [hs1_pc]; decide
   have hstep2 : Step Program.pureMem s₁ { s₁ with status := .Halted } :=
-    Step.halt_unmapped hs1_run hfetch1 (pureMem_externAt_none s₁.pc)
-  cases hsteps with
-  | refl _ =>
+    Step.halt_unmapped hs1_run hfetch1
+  cases hreach with
+  | here hout =>
     rcases hout with ⟨⟨hpc, _, _⟩, _, _⟩ | ⟨hp, _⟩ | ⟨_, he, _⟩ | ⟨ho, _⟩
     · simp [s₀, CpuState.readReg64, RegFile.read, RegFile.write] at hpc
     · cases hp
     · cases he
     · cases ho
-  | @step _ mid _ ha hrest =>
-    have hmid : mid = s₁ := step_deterministic_proof ha hstep1
-    have hrest1 : Steps Program.pureMem s₁ sf := hmid ▸ hrest
-    generalize hs1_def : s₁ = s1v at hrest1 hstep2 hs1_run hs1_x0
-    cases hrest1 with
-    | refl _ =>
+  | step _ _ hnext1 =>
+    have hreach1 := hnext1 s₁ hstep1
+    cases hreach1 with
+    | here hout =>
       rcases hout with ⟨_, _, hpost⟩ | ⟨hp, _⟩ | ⟨_, he, _⟩ | ⟨ho, _⟩
       · rw [h_post] at hpost
         obtain ⟨_, ⟨_, _, _, _, ⟨_, hx0⟩, _⟩, _⟩ := hpost
@@ -1252,12 +1249,11 @@ theorem badRet_not_subroutine_ok_proof
       · rw [hs1_run] at hp; cases hp
       · rw [hs1_run] at he; cases he
       · rw [hs1_run] at ho; cases ho
-    | @step _ mid2 _ hb hrest2 =>
-      have hmid2 : mid2 = { s1v with status := .Halted } := step_deterministic_proof hb hstep2
-      subst hmid2
-      have hsf_eq : sf = { s1v with status := .Halted } :=
-        steps_eq_of_not_running (by intro h; cases h) hrest2
-      rw [hsf_eq] at hout
-      rcases hout with ⟨⟨_, _, hst⟩, _, _⟩ | ⟨hst, _⟩ | ⟨_, hst, _⟩ | ⟨hst, _⟩ <;> cases hst
+    | step _ _ hnext2 =>
+      have hreach2 := hnext2 { s₁ with status := .Halted } hstep2
+      cases hreach2 with
+      | here hout =>
+        rcases hout with ⟨⟨_, _, hst⟩, _, _⟩ | ⟨hst, _⟩ | ⟨_, hst, _⟩ | ⟨hst, _⟩ <;> cases hst
+      | step hrun2 _ _ => cases hrun2
 
 end Arm64.Testing.SpecAdequacyTour

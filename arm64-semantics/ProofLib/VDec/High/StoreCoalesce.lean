@@ -29,7 +29,7 @@ set_option autoImplicit false
 
 namespace VDec.High
 
-open Arm64 Carbon VDec.Extract
+open Arm64 AtomSep VDec.Extract
 
 /-! ## Word-Window Tabulators & Byte Conversions -/
 
@@ -63,6 +63,11 @@ open Arm64 Carbon VDec.Extract
 /-- Replace little-endian byte `lane` (`0 ≤ lane < 8`) of a 64-bit word with `b`. -/
 @[expose] def setWordByte (w : BitVec 64) (lane : Nat) (b : BitVec 8) : BitVec 64 :=
   Arm64.word64OfBytesLE ((Arm64.leBytes64 w).set lane b) 0
+
+/-- Replace two little-endian bytes starting at `subOff` (`subOff + 2 ≤ 8`) of a 64-bit word with
+    the 16-bit little-endian encoding of `v`. -/
+@[expose] def setWordU16 (w : BitVec 64) (subOff : Nat) (v : BitVec 16) : BitVec 64 :=
+  Arm64.word64OfBytesLE (AtomSep.Pure.writeSlice (Arm64.leBytes64 w) subOff (Arm64.leBytes16 v)) 0
 
 /-- Expand an optional 64-bit word list into little-endian optional bytes (`some w` becomes 8
     initialized bytes; `none` becomes 8 uninitialized `none` bytes). -/
@@ -156,7 +161,7 @@ theorem ByteLayout.ofEncode_nonVacuous {α : Type} (numBytes : Nat)
   of_bytes := fun base v _ ⟨ws, hlen, hrel, hbs⟩ _ => by
     subst hbs
     exact Entails.trans
-      (ptsTo_flatMap_entails_PtsToArray (fun w _ => Carbon.Pure.leBytes64_length w))
+      (ptsTo_flatMap_entails_PtsToArray (fun w _ => AtomSep.Pure.leBytes64_length w))
       (L.of_words base v ws hrel hlen)
 
 /-- View a `StructCodec S` as a `ByteLayout S` for fully-initialized encodings. -/
@@ -291,7 +296,7 @@ theorem wordsToOptBytes_append (ws1 ws2 : List (Option (BitVec 64))) :
       omega
     | some w =>
       simp only [wordsToOptBytes_cons_some, List.length_append, List.length_map,
-        Carbon.Pure.leBytes64_length, List.length_cons, ih]
+        AtomSep.Pure.leBytes64_length, List.length_cons, ih]
       omega
 
 @[simp] theorem allWordsToBytes_length (ws : List (BitVec 64)) :
@@ -300,7 +305,7 @@ theorem wordsToOptBytes_append (ws1 ws2 : List (Option (BitVec 64))) :
   | nil => rfl
   | cons w rest ih =>
     simp only [allWordsToBytes, List.flatMap_cons, List.length_append,
-      Carbon.Pure.leBytes64_length, List.length_cons] at ih ⊢
+      AtomSep.Pure.leBytes64_length, List.length_cons] at ih ⊢
     omega
 
 theorem wordsToOptBytes_some_eq (ws : List (BitVec 64)) :
@@ -410,9 +415,84 @@ theorem leBytes64_setWordByte (w : BitVec 64) (lane : Nat) (b : BitVec 8) :
     Arm64.leBytes64 (setWordByte w lane b) = (Arm64.leBytes64 w).set lane b := by
   unfold setWordByte
   have hlen : ((Arm64.leBytes64 w).set lane b).length = 8 := by
-    simp [Carbon.Pure.leBytes64_length]
-  rw [Carbon.Pure.leBytes64_word64OfBytesLE (by omega)]
+    simp [AtomSep.Pure.leBytes64_length]
+  rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)]
   simp [List.take_of_length_le (by omega : ((Arm64.leBytes64 w).set lane b).length ≤ 8)]
+
+/-- Encode a concatenated 16-bit halfword `hi ++ lo` as `[lo, hi]`. -/
+theorem leBytes16_append8 (hi lo : BitVec 8) :
+    Arm64.leBytes16 (hi ++ lo) = [lo, hi] := by
+  have h0 : (hi ++ lo).extractLsb' 0 8 = lo := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i
+    by_cases hi8 : i < 8
+    · simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hi8, decide_true, Bool.true_and,
+        Nat.zero_add]
+      simp [hi8]
+    · simp [BitVec.getLsbD_extractLsb', hi8]
+  have h1 : (hi ++ lo).extractLsb' 8 8 = hi := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro i
+    by_cases hi8 : i < 8
+    · simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hi8, decide_true, Bool.true_and]
+      have hge : ¬ (8 + i < 8) := by omega
+      simp [hge]
+    · simp [BitVec.getLsbD_extractLsb', hi8]
+  simp only [Arm64.leBytes16, h0, h1]
+
+/-- Encode a concatenated 32-bit word `hi ++ lo` as `leBytes16 lo ++ leBytes16 hi`. -/
+theorem leBytes32_append16 (hi lo : BitVec 16) :
+    Arm64.leBytes32 (hi ++ lo) = Arm64.leBytes16 lo ++ Arm64.leBytes16 hi := by
+  have hlo : ∀ (s : Nat), s + 8 ≤ 16 → (hi ++ lo).extractLsb' s 8 = lo.extractLsb' s 8 := by
+    intro s hs
+    apply BitVec.eq_of_getLsbD_eq
+    intro i
+    by_cases hi8 : i < 8
+    · simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hi8, decide_true, Bool.true_and]
+      have hlt : s + i < 16 := by omega
+      simp [hlt]
+    · simp [BitVec.getLsbD_extractLsb', hi8]
+  have hhi : ∀ (s : Nat), 16 ≤ s → (hi ++ lo).extractLsb' s 8 = hi.extractLsb' (s - 16) 8 := by
+    intro s hs
+    apply BitVec.eq_of_getLsbD_eq
+    intro i
+    by_cases hi8 : i < 8
+    · simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hi8, decide_true, Bool.true_and]
+      have hge : ¬ (s + i < 16) := by omega
+      simp [hge, show s + i - 16 = s - 16 + i by omega]
+    · simp [BitVec.getLsbD_extractLsb', hi8]
+  simp only [Arm64.leBytes32, Arm64.leBytes16, List.cons_append, List.nil_append,
+    hlo 0 (by omega), hlo 8 (by omega), hhi 16 (by omega), hhi 24 (by omega)]
+
+/-- Split `leBytes32 w` into low and high 16-bit `leBytes16` halves. -/
+theorem leBytes32_split16 (w : BitVec 32) :
+    Arm64.leBytes32 w =
+      Arm64.leBytes16 (w.extractLsb' 0 16) ++ Arm64.leBytes16 (w.extractLsb' 16 16) := by
+  have hex : ∀ (s1 s2 : Nat), s2 + 8 ≤ 16 →
+      (w.extractLsb' s1 16).extractLsb' s2 8 = w.extractLsb' (s1 + s2) 8 := by
+    intro s1 s2 hs2
+    apply BitVec.eq_of_getLsbD_eq
+    intro i
+    by_cases hi8 : i < 8
+    · have hlt : s2 + i < 16 := by omega
+      simp [hi8, hlt, Nat.add_assoc]
+    · simp [BitVec.getLsbD_extractLsb', hi8]
+  simp only [Arm64.leBytes32, Arm64.leBytes16, List.cons_append, List.nil_append,
+    hex 0 0 (by omega), hex 0 8 (by omega), hex 16 0 (by omega), hex 16 8 (by omega)]
+
+/-- Byte-level encoding of `setWordU16 w subOff v` equals
+    `AtomSep.Pure.writeSlice (Arm64.leBytes64 w) subOff (Arm64.leBytes16 v)`. -/
+theorem leBytes64_setWordU16 (w : BitVec 64) (subOff : Nat) (v : BitVec 16)
+    (hsub : subOff + 2 ≤ 8) :
+    Arm64.leBytes64 (setWordU16 w subOff v) =
+      AtomSep.Pure.writeSlice (Arm64.leBytes64 w) subOff (Arm64.leBytes16 v) := by
+  unfold setWordU16
+  have hlen : (AtomSep.Pure.writeSlice (Arm64.leBytes64 w) subOff (Arm64.leBytes16 v)).length = 8 := by
+    rw [AtomSep.Pure.writeSlice_length (by simp [AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes16_length]; omega)]
+    exact AtomSep.Pure.leBytes64_length w
+  rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega)]
+  simp [List.take_of_length_le (by omega :
+    (AtomSep.Pure.writeSlice (Arm64.leBytes64 w) subOff (Arm64.leBytes16 v)).length ≤ 8)]
 
 @[simp] theorem leBytes16_zero : Arm64.leBytes16 0#16 = List.replicate 2 (0#8) := rfl
 
@@ -461,6 +541,253 @@ theorem writeOptSlice_coalesce_adjacent
     have hlen2 : (obs ++ bs1).length ≤ off + bs1.length + bs2.length := by omega
     rw [List.take_of_length_le hlen1, List.drop_eq_nil_of_le hlen2, List.append_nil,
       List.append_assoc]
+
+/-- Two overlapping (or adjacent) `writeOptSlice` updates starting at `off1 ≤ off2 ≤ off1 + bs1.length`
+    with `off1 ≤ obs.length` coalesce into a single `writeOptSlice` at `off1`. -/
+theorem writeOptSlice_coalesce_overlap
+    (obs bs1 bs2 : List (Option (BitVec 8))) (off1 off2 : Nat)
+    (hle : off1 ≤ obs.length)
+    (hlo : off1 ≤ off2)
+    (hhi : off2 ≤ off1 + bs1.length) :
+    writeOptSlice (writeOptSlice obs off1 bs1) off2 bs2 =
+      writeOptSlice obs off1
+        (bs1.take (off2 - off1) ++ bs2 ++ bs1.drop (off2 - off1 + bs2.length)) := by
+  unfold writeOptSlice
+  have htkLen : (obs.take off1).length = off1 := List.length_take_of_le hle
+  have hpreLen : (obs.take off1 ++ bs1).length = off1 + bs1.length := by
+    simp [htkLen]
+  have htake :
+      (obs.take off1 ++ bs1 ++ obs.drop (off1 + bs1.length)).take off2 =
+        obs.take off1 ++ bs1.take (off2 - off1) := by
+    rw [List.take_append_of_le_length (by omega), List.take_append,
+      List.take_of_length_le (by omega), htkLen]
+  by_cases hcov : off2 + bs2.length ≤ off1 + bs1.length
+  · have hdrop :
+        (obs.take off1 ++ bs1 ++ obs.drop (off1 + bs1.length)).drop (off2 + bs2.length) =
+          bs1.drop (off2 - off1 + bs2.length) ++ obs.drop (off1 + bs1.length) := by
+      rw [List.drop_append, List.drop_append,
+        List.drop_eq_nil_of_le (by omega : (obs.take off1).length ≤ off2 + bs2.length),
+        List.nil_append, htkLen, hpreLen,
+        show off2 + bs2.length - off1 = off2 - off1 + bs2.length by omega,
+        show off2 + bs2.length - (off1 + bs1.length) = 0 by omega, List.drop_zero]
+    have hpatchLen :
+        (bs1.take (off2 - off1) ++ bs2 ++ bs1.drop (off2 - off1 + bs2.length)).length =
+          bs1.length := by
+      simp only [List.length_append, List.length_take, List.length_drop]
+      omega
+    rw [htake, hdrop, hpatchLen]
+    simp only [List.append_assoc]
+  · have hdrop :
+        (obs.take off1 ++ bs1 ++ obs.drop (off1 + bs1.length)).drop (off2 + bs2.length) =
+          obs.drop (off2 + bs2.length) := by
+      rw [List.drop_append,
+        List.drop_eq_nil_of_le (by omega : (obs.take off1 ++ bs1).length ≤ off2 + bs2.length),
+        List.nil_append, hpreLen, List.drop_drop,
+        show off1 + bs1.length + (off2 + bs2.length - (off1 + bs1.length)) =
+          off2 + bs2.length by omega]
+    have hdropNil : bs1.drop (off2 - off1 + bs2.length) = [] :=
+      List.drop_eq_nil_of_le (by omega)
+    have hpatchLen :
+        off1 + (bs1.take (off2 - off1) ++ bs2 ++ bs1.drop (off2 - off1 + bs2.length)).length =
+          off2 + bs2.length := by
+      rw [hdropNil]
+      simp only [List.append_nil, List.length_append, List.length_take]
+      omega
+    rw [htake, hdrop, hpatchLen, hdropNil, List.append_nil]
+    simp only [List.append_assoc]
+
+/-- Overlapping tail-cover specialization of `writeOptSlice_coalesce_overlap`: when the second write
+    reaches or extends past the end of the first (`off1 + bs1.length ≤ off2 + bs2.length`), the
+    trailing drop vanishes (`bs1.take (off2 - off1) ++ bs2`). -/
+theorem writeOptSlice_coalesce_overlap_cover
+    (obs bs1 bs2 : List (Option (BitVec 8))) (off1 off2 : Nat)
+    (hle : off1 ≤ obs.length)
+    (hlo : off1 ≤ off2)
+    (hhi : off2 ≤ off1 + bs1.length)
+    (hcov : off1 + bs1.length ≤ off2 + bs2.length) :
+    writeOptSlice (writeOptSlice obs off1 bs1) off2 bs2 =
+      writeOptSlice obs off1 (bs1.take (off2 - off1) ++ bs2) := by
+  rw [writeOptSlice_coalesce_overlap obs bs1 bs2 off1 off2 hle hlo hhi,
+    List.drop_eq_nil_of_le (by omega), List.append_nil]
+
+/-- Overlapping two-store copy of an `n`-byte buffer `src` via two `k`-byte stores (at `off` from
+    `src.take k` and at `off + (n - k)` from `src.drop (n - k)` with `k ≤ n ≤ 2 * k`) coalesces
+    into a single full-slice write `writeOptSlice obs off (src.map some)`. -/
+theorem writeOptSlice_copy_overlap_slice
+    (obs : List (Option (BitVec 8))) (src : List (BitVec 8))
+    (off n k : Nat)
+    (hle : off ≤ obs.length)
+    (hkn : k ≤ n) (hnk : n ≤ 2 * k) (hlen : src.length = n) :
+    writeOptSlice
+        (writeOptSlice obs off ((src.take k).map some))
+        (off + (n - k)) ((src.drop (n - k)).map some) =
+      writeOptSlice obs off (src.map some) := by
+  have hlen1 : ((src.take k).map some).length = k := by
+    simp [List.length_take, hlen]; omega
+  have hlen2 : ((src.drop (n - k)).map some).length = k := by
+    simp [List.length_drop, hlen]; omega
+  rw [writeOptSlice_coalesce_overlap_cover obs _ _ off (off + (n - k)) hle
+    (by omega) (by omega) (by omega)]
+  congr 1
+  rw [show off + (n - k) - off = n - k by omega,
+    ← List.map_take, List.take_take, show min (n - k) k = n - k by omega,
+    ← List.map_append, List.take_append_drop]
+
+/-- Subslice variant of `writeOptSlice_copy_overlap_slice` for two overlapping `k`-byte
+    `AtomSep.Pure.readSlice` copies from `src` at `srcOff` and `srcOff + (n - k)`. -/
+theorem writeOptSlice_copy_overlap_readSlice
+    (obs : List (Option (BitVec 8))) (src : List (BitVec 8))
+    (off srcOff n k : Nat)
+    (hle : off ≤ obs.length)
+    (hkn : k ≤ n) (hnk : n ≤ 2 * k) (hsrc : srcOff + n ≤ src.length) :
+    writeOptSlice
+        (writeOptSlice obs off ((AtomSep.Pure.readSlice src srcOff k).map some))
+        (off + (n - k)) ((AtomSep.Pure.readSlice src (srcOff + (n - k)) k).map some) =
+      writeOptSlice obs off ((AtomSep.Pure.readSlice src srcOff n).map some) := by
+  have htake : (AtomSep.Pure.readSlice src srcOff n).take k = AtomSep.Pure.readSlice src srcOff k := by
+    simp only [AtomSep.Pure.readSlice, List.take_take, show min k n = k by omega]
+  have hdrop :
+      (AtomSep.Pure.readSlice src srcOff n).drop (n - k) =
+        AtomSep.Pure.readSlice src (srcOff + (n - k)) k := by
+    simp only [AtomSep.Pure.readSlice, List.drop_take, List.drop_drop,
+      show n - (n - k) = k by omega]
+  rw [← htake, ← hdrop]
+  exact writeOptSlice_copy_overlap_slice obs (AtomSep.Pure.readSlice src srcOff n) off n k
+    hle hkn hnk (AtomSep.Pure.readSlice_length hsrc)
+
+/-- Two adjacent 16-bit halfword stores (`lo` at `off`, `hi` at `off + 2`) coalesce into a single
+    32-bit little-endian store `hi ++ lo` at `off`. -/
+theorem writeOptSlice_coalesce_u16_pair
+    (obs : List (Option (BitVec 8))) (off : Nat) (lo hi : BitVec 16) :
+    writeOptSlice
+        (writeOptSlice obs off ((Arm64.leBytes16 lo).map some))
+        (off + 2) ((Arm64.leBytes16 hi).map some) =
+      writeOptSlice obs off ((Arm64.leBytes32 (hi ++ lo)).map some) := by
+  have hloLen : ((Arm64.leBytes16 lo).map some).length = 2 := by
+    simp [AtomSep.Pure.leBytes16_length]
+  rw [← hloLen, writeOptSlice_coalesce_adjacent, ← List.map_append, ← leBytes32_append16 hi lo]
+
+/-- Overwriting the low byte (`off`) of a 16-bit store `v` with `b` yields a single 16-bit store
+    with high byte preserved. -/
+theorem writeOptSlice_u16_overwrite_u8_lo
+    (obs : List (Option (BitVec 8))) (off : Nat) (v : BitVec 16) (b : BitVec 8)
+    (hle : off ≤ obs.length) :
+    writeOptSlice (writeOptSlice obs off ((Arm64.leBytes16 v).map some)) off [some b] =
+      writeOptSlice obs off ((Arm64.leBytes16 (v.extractLsb' 8 8 ++ b)).map some) := by
+  rw [writeOptSlice_coalesce_overlap obs _ _ off off hle (by omega)
+    (by simp [AtomSep.Pure.leBytes16_length]), leBytes16_append8]
+  simp [Arm64.leBytes16]
+
+/-- Overwriting the high byte (`off + 1`) of a 16-bit store `v` with `b` yields a single 16-bit
+    store with low byte preserved. -/
+theorem writeOptSlice_u16_overwrite_u8_hi
+    (obs : List (Option (BitVec 8))) (off : Nat) (v : BitVec 16) (b : BitVec 8)
+    (hle : off ≤ obs.length) :
+    writeOptSlice (writeOptSlice obs off ((Arm64.leBytes16 v).map some)) (off + 1) [some b] =
+      writeOptSlice obs off ((Arm64.leBytes16 (b ++ v.extractLsb' 0 8)).map some) := by
+  rw [writeOptSlice_coalesce_overlap_cover obs _ _ off (off + 1) hle (by omega)
+    (by simp [AtomSep.Pure.leBytes16_length]) (by simp [AtomSep.Pure.leBytes16_length]),
+    leBytes16_append8]
+  simp [Arm64.leBytes16]
+
+/-- Unaligned overlapping or adjacent `u16` + `u8` copy (`delta = 1` for 2B overlap, `delta = 2`
+    for 3B copy) from `src` coalesces into `writeOptSlice obs off (src.map some)`. -/
+theorem writeOptSlice_copy_u16_u8
+    (obs : List (Option (BitVec 8))) (src : List (BitVec 8)) (off delta : Nat)
+    (hle : off ≤ obs.length) (hlo : 1 ≤ delta) (hhi : delta ≤ 2)
+    (hlen : src.length = delta + 1) :
+    writeOptSlice
+        (writeOptSlice obs off ((Arm64.leBytes16 (Arm64.word16OfBytesLE src 0)).map some))
+        (off + delta) [some (src.getD delta 0#8)] =
+      writeOptSlice obs off (src.map some) := by
+  have h16 : Arm64.leBytes16 (Arm64.word16OfBytesLE src 0) = src.take 2 := by
+    rw [AtomSep.Pure.leBytes16_word16OfBytesLE (by omega), List.drop_zero]
+  have h8 : [src.getD delta 0#8] = src.drop delta := by
+    have hlt : delta < src.length := by omega
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hlt, Option.getD_some]
+    rw [List.drop_eq_getElem_cons hlt, List.drop_eq_nil_of_le (by omega)]
+  have h8map : [some (src.getD delta 0#8)] = (src.drop delta).map some := by
+    rw [← h8]; rfl
+  rw [h16, h8map, writeOptSlice_coalesce_overlap_cover obs _ _ off (off + delta) hle (by omega)
+    (by simp [List.length_take, hlen]; omega)
+    (by simp [List.length_take, List.length_drop, hlen]; omega)]
+  congr 1
+  rw [show off + delta - off = delta by omega, ← List.map_take, List.take_take,
+    show min delta 2 = delta by omega, ← List.map_append, List.take_append_drop]
+
+/-- Overlapping or adjacent `u16` + `u16` copy for `2 ≤ n ≤ 4` bytes (including 3-byte
+    overlapping `u16@0 + u16@1` and 4-byte `u16@0 + u16@2`) coalesces into `src.map some`. -/
+theorem writeOptSlice_copy_u16_u16
+    (obs : List (Option (BitVec 8))) (src : List (BitVec 8)) (off n : Nat)
+    (hle : off ≤ obs.length) (hlo : 2 ≤ n) (hhi : n ≤ 4) (hlen : src.length = n) :
+    writeOptSlice
+        (writeOptSlice obs off ((Arm64.leBytes16 (Arm64.word16OfBytesLE src 0)).map some))
+        (off + (n - 2)) ((Arm64.leBytes16 (Arm64.word16OfBytesLE src (n - 2))).map some) =
+      writeOptSlice obs off (src.map some) := by
+  have h1 : Arm64.leBytes16 (Arm64.word16OfBytesLE src 0) = src.take 2 := by
+    rw [AtomSep.Pure.leBytes16_word16OfBytesLE (by omega), List.drop_zero]
+  have h2 : Arm64.leBytes16 (Arm64.word16OfBytesLE src (n - 2)) = src.drop (n - 2) := by
+    rw [AtomSep.Pure.leBytes16_word16OfBytesLE (by omega),
+      List.take_of_length_le (by simp [List.length_drop, hlen]; omega)]
+  rw [h1, h2]
+  exact writeOptSlice_copy_overlap_slice obs src off n 2 hle hlo (by omega) hlen
+
+/-- Unaligned overlapping or adjacent `u32` + `u16` copy (`delta = 2` for 4B, `delta = 3` for 5B
+    overlapping `u32@0 + u16@3`, `delta = 4` for 6B adjacent `u32@0 + u16@4`) coalesces into
+    `writeOptSlice obs off (src.map some)`. -/
+theorem writeOptSlice_copy_u32_u16
+    (obs : List (Option (BitVec 8))) (src : List (BitVec 8)) (off delta : Nat)
+    (hle : off ≤ obs.length) (hlo : 2 ≤ delta) (hhi : delta ≤ 4)
+    (hlen : src.length = delta + 2) :
+    writeOptSlice
+        (writeOptSlice obs off ((Arm64.leBytes32 (Arm64.word32OfBytesLE src 0)).map some))
+        (off + delta) ((Arm64.leBytes16 (Arm64.word16OfBytesLE src delta)).map some) =
+      writeOptSlice obs off (src.map some) := by
+  have h32 : Arm64.leBytes32 (Arm64.word32OfBytesLE src 0) = src.take 4 := by
+    rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by omega), List.drop_zero]
+  have h16 : Arm64.leBytes16 (Arm64.word16OfBytesLE src delta) = src.drop delta := by
+    rw [AtomSep.Pure.leBytes16_word16OfBytesLE (by omega),
+      List.take_of_length_le (by simp [List.length_drop, hlen])]
+  rw [h32, h16, writeOptSlice_coalesce_overlap_cover obs _ _ off (off + delta) hle (by omega)
+    (by simp [List.length_take, hlen]; omega)
+    (by simp [List.length_take, List.length_drop, hlen]; omega)]
+  congr 1
+  rw [show off + delta - off = delta by omega, ← List.map_take, List.take_take,
+    show min delta 4 = delta by omega, ← List.map_append, List.take_append_drop]
+
+/-- Overlapping or adjacent `u32` + `u32` copy for `4 ≤ n ≤ 8` bytes (e.g., 6-byte `u32@0 + u32@2`
+    or 7-byte `u32@0 + u32@3`) coalesces into `writeOptSlice obs off (src.map some)`. -/
+theorem writeOptSlice_copy_u32_u32
+    (obs : List (Option (BitVec 8))) (src : List (BitVec 8)) (off n : Nat)
+    (hle : off ≤ obs.length) (hlo : 4 ≤ n) (hhi : n ≤ 8) (hlen : src.length = n) :
+    writeOptSlice
+        (writeOptSlice obs off ((Arm64.leBytes32 (Arm64.word32OfBytesLE src 0)).map some))
+        (off + (n - 4)) ((Arm64.leBytes32 (Arm64.word32OfBytesLE src (n - 4))).map some) =
+      writeOptSlice obs off (src.map some) := by
+  have h1 : Arm64.leBytes32 (Arm64.word32OfBytesLE src 0) = src.take 4 := by
+    rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by omega), List.drop_zero]
+  have h2 : Arm64.leBytes32 (Arm64.word32OfBytesLE src (n - 4)) = src.drop (n - 4) := by
+    rw [AtomSep.Pure.leBytes32_word32OfBytesLE (by omega),
+      List.take_of_length_le (by simp [List.length_drop, hlen]; omega)]
+  rw [h1, h2]
+  exact writeOptSlice_copy_overlap_slice obs src off n 4 hle hlo (by omega) hlen
+
+/-- Overlapping or adjacent `u64` + `u64` copy for `8 ≤ n ≤ 16` bytes (e.g., 12-byte
+    `u64@0 + u64@4`) coalesces into `writeOptSlice obs off (src.map some)`. -/
+theorem writeOptSlice_copy_u64_u64
+    (obs : List (Option (BitVec 8))) (src : List (BitVec 8)) (off n : Nat)
+    (hle : off ≤ obs.length) (hlo : 8 ≤ n) (hhi : n ≤ 16) (hlen : src.length = n) :
+    writeOptSlice
+        (writeOptSlice obs off ((Arm64.leBytes64 (Arm64.word64OfBytesLE src 0)).map some))
+        (off + (n - 8)) ((Arm64.leBytes64 (Arm64.word64OfBytesLE src (n - 8))).map some) =
+      writeOptSlice obs off (src.map some) := by
+  have h1 : Arm64.leBytes64 (Arm64.word64OfBytesLE src 0) = src.take 8 := by
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega), List.drop_zero]
+  have h2 : Arm64.leBytes64 (Arm64.word64OfBytesLE src (n - 8)) = src.drop (n - 8) := by
+    rw [AtomSep.Pure.leBytes64_word64OfBytesLE (by omega),
+      List.take_of_length_le (by simp [List.length_drop, hlen]; omega)]
+  rw [h1, h2]
+  exact writeOptSlice_copy_overlap_slice obs src off n 8 hle hlo (by omega) hlen
 
 /-- Writing an empty patch at an in-bounds offset leaves `obs` unchanged. -/
 theorem writeOptSlice_nil (obs : List (Option (BitVec 8))) (off : Nat) :
@@ -893,6 +1220,261 @@ theorem writeRWRegions_coalesce_adjacent
         exact writeRWRegions_nil_of_exists ⟨r', hr'Mem, by omega⟩
     · exact writeRWRegions_coalesce_adjacent_pos (by omega) (by omega) hdisj hfit
 
+/-- Coalesce two overlapping `writeRWRegions` writes targeting the head region
+    `(base, obs) :: rest`, with second write at `a + delta` (`delta ≤ bs1.length`). -/
+theorem writeRWRegions_head_coalesce_overlap
+    (base a : BitVec 64) (obs : List (Option (BitVec 8))) (rest : List RWRegion)
+    (bs1 bs2 : List (BitVec 8)) (delta : Nat)
+    (hdelta : delta ≤ bs1.length)
+    (hb1 : (a - base).toNat + bs1.length ≤ obs.length)
+    (hb2 : (a - base).toNat + delta + bs2.length ≤ obs.length)
+    (hnoWrap : (a - base).toNat + delta < 2 ^ 64) :
+    (writeRWRegions ((base, obs) :: rest) a bs1).bind
+        (fun rw' => writeRWRegions rw' (a + BitVec.ofNat 64 delta) bs2) =
+      writeRWRegions ((base, obs) :: rest) a
+        (bs1.take delta ++ bs2 ++ bs1.drop (delta + bs2.length)) := by
+  have hmerged :
+      (a - base).toNat + (bs1.take delta ++ bs2 ++ bs1.drop (delta + bs2.length)).length ≤
+        obs.length := by
+    simp only [List.length_append, List.length_take, List.length_drop]
+    omega
+  have hoff2 : (a + BitVec.ofNat 64 delta - base).toNat = (a - base).toNat + delta :=
+    sub_add_ofNat_toNat a base hnoWrap
+  have hlen1 : (writeOptSlice obs (a - base).toNat (bs1.map some)).length = obs.length :=
+    writeOptSlice_length (by simp only [List.length_map]; exact hb1)
+  simp only [writeRWRegions, hb1, hmerged, decide_true, ↓reduceIte, Option.bind_some, hoff2,
+    hlen1, hb2]
+  congr 1; congr 1; congr 1
+  have hov := writeOptSlice_coalesce_overlap obs (bs1.map some) (bs2.map some)
+    (a - base).toNat ((a - base).toNat + delta) (by omega) (by omega)
+    (by simp only [List.length_map]; omega)
+  simpa only [show (a - base).toNat + delta - (a - base).toNat = delta by omega,
+    List.length_map, List.map_append, List.map_take, List.map_drop] using hov
+
+/-- Coalesce two overlapping `writeRWRegions` writes on a single region `[(base, obs)]`, handling
+    both in-bounds (`some`) and out-of-bounds (`none`) outcomes identically. -/
+theorem writeRWRegions_singleton_coalesce_overlap
+    (base a : BitVec 64) (obs : List (Option (BitVec 8)))
+    (bs1 bs2 : List (BitVec 8)) (delta : Nat)
+    (hdelta : delta ≤ bs1.length)
+    (hlen : obs.length < 2 ^ 64) :
+    (writeRWRegions [(base, obs)] a bs1).bind
+        (fun rw' => writeRWRegions rw' (a + BitVec.ofNat 64 delta) bs2) =
+      writeRWRegions [(base, obs)] a
+        (bs1.take delta ++ bs2 ++ bs1.drop (delta + bs2.length)) := by
+  have hmlen :
+      (bs1.take delta ++ bs2 ++ bs1.drop (delta + bs2.length)).length =
+        max bs1.length (delta + bs2.length) := by
+    simp only [List.length_append, List.length_take, List.length_drop]
+    omega
+  by_cases hb1 : (a - base).toNat + bs1.length ≤ obs.length
+  · have hnoWrap : (a - base).toNat + delta < 2 ^ 64 := by omega
+    by_cases hb2 : (a - base).toNat + delta + bs2.length ≤ obs.length
+    · exact writeRWRegions_head_coalesce_overlap base a obs [] bs1 bs2 delta hdelta hb1 hb2 hnoWrap
+    · have hoff2 : (a + BitVec.ofNat 64 delta - base).toNat = (a - base).toNat + delta :=
+        sub_add_ofNat_toNat a base hnoWrap
+      have hlen1 : (writeOptSlice obs (a - base).toNat (bs1.map some)).length = obs.length :=
+        writeOptSlice_length (by simp only [List.length_map]; exact hb1)
+      have hnotm :
+          ¬ ((a - base).toNat + (bs1.take delta ++ bs2 ++ bs1.drop (delta + bs2.length)).length ≤
+              obs.length) := by
+        rw [hmlen]; omega
+      simp only [writeRWRegions, hb1, decide_true, ↓reduceIte, Option.bind_some, hoff2, hlen1,
+        hb2, hnotm, decide_false, Bool.false_eq_true, Option.map_none]
+  · have hnotm :
+        ¬ ((a - base).toNat + (bs1.take delta ++ bs2 ++ bs1.drop (delta + bs2.length)).length ≤
+            obs.length) := by
+      rw [hmlen]; omega
+    simp only [writeRWRegions, hb1, hnotm, decide_false, Bool.false_eq_true, ↓reduceIte,
+      Option.map_none, Option.bind_none]
+
+private theorem writeRWRegions_coalesce_overlap_pos
+    {rw : List RWRegion} {a : BitVec 64} {bs1 bs2 : List (BitVec 8)} {delta : Nat}
+    (hdelta : delta ≤ bs1.length)
+    (hbs1 : 0 < bs1.length) (hbs2 : 0 < bs2.length)
+    (hdisj : RegionsDisjoint rw)
+    (hfit : (writeRWRegions rw a
+      (bs1.take delta ++ bs2 ++ bs1.drop (delta + bs2.length))).isSome = true) :
+    (writeRWRegions rw a bs1).bind
+        (fun rw' => writeRWRegions rw' (a + BitVec.ofNat 64 delta) bs2) =
+      writeRWRegions rw a (bs1.take delta ++ bs2 ++ bs1.drop (delta + bs2.length)) := by
+  have hmlen :
+      (bs1.take delta ++ bs2 ++ bs1.drop (delta + bs2.length)).length =
+        max bs1.length (delta + bs2.length) := by
+    simp only [List.length_append, List.length_take, List.length_drop]
+    omega
+  induction rw with
+  | nil => simp [writeRWRegions] at hfit
+  | cons hd rest ih =>
+    rcases hd with ⟨base, obs⟩
+    rcases hdisj with ⟨⟨hnwSum, hnwLen⟩, hhdDisj, hrestDisj⟩
+    dsimp only at hnwSum hnwLen
+    by_cases hhead :
+        (a - base).toNat + (bs1.take delta ++ bs2 ++ bs1.drop (delta + bs2.length)).length ≤
+          obs.length
+    · rw [hmlen] at hhead
+      have hb1 : (a - base).toNat + bs1.length ≤ obs.length := by omega
+      have hb2 : (a - base).toNat + delta + bs2.length ≤ obs.length := by omega
+      have hnoWrap : (a - base).toNat + delta < 2 ^ 64 := by omega
+      exact writeRWRegions_head_coalesce_overlap base a obs rest bs1 bs2 delta hdelta hb1 hb2 hnoWrap
+    · simp only [writeRWRegions, hhead, decide_false, Bool.false_eq_true, ↓reduceIte,
+        Option.isSome_map] at hfit
+      obtain ⟨r', hr'Mem, hr'Fit⟩ := writeRWRegions_isSome_exists hfit
+      have hr'NW : RegionNonWrapping r' := by
+        clear hfit hhead ih hhdDisj
+        induction rest with
+        | nil => simp at hr'Mem
+        | cons x xs ihx =>
+          rcases hrestDisj with ⟨hxNW, _, hxsDisj⟩
+          rcases List.mem_cons.mp hr'Mem with rfl | hmem
+          · exact hxNW
+          · exact ihx hxsDisj hmem
+      have hmiss1 : ¬ ((a - base).toNat + bs1.length ≤ obs.length) := by
+        by_cases hobs0 : obs.length = 0
+        · omega
+        · have hdisj' := hhdDisj r' hr'Mem
+          have hr'Pos : r'.2.length ≠ 0 := by rw [hmlen] at hr'Fit; omega
+          have hsep : base.toNat + obs.length ≤ r'.1.toNat ∨
+              r'.1.toNat + r'.2.length ≤ base.toNat := by
+            rcases hdisj' with h | h | h | h
+            · exact absurd h hobs0
+            · exact absurd h hr'Pos
+            · exact Or.inl h
+            · exact Or.inr h
+          exact not_in_region_of_disjoint
+            (addr_eq_base_add_sub_toNat r'.1 a)
+            hbs1
+            (by rw [hmlen] at hr'Fit; omega)
+            hnwSum
+            hr'NW.1
+            hsep
+      have hmiss2 : ¬ ((a + BitVec.ofNat 64 delta - base).toNat + bs2.length ≤ obs.length) := by
+        by_cases hobs0 : obs.length = 0
+        · omega
+        · have hdisj' := hhdDisj r' hr'Mem
+          have hr'Pos : r'.2.length ≠ 0 := by rw [hmlen] at hr'Fit; omega
+          have hsep : base.toNat + obs.length ≤ r'.1.toNat ∨
+              r'.1.toNat + r'.2.length ≤ base.toNat := by
+            rcases hdisj' with h | h | h | h
+            · exact absurd h hobs0
+            · exact absurd h hr'Pos
+            · exact Or.inl h
+            · exact Or.inr h
+          have haddr2 : a + BitVec.ofNat 64 delta =
+              r'.1 + BitVec.ofNat 64 ((a - r'.1).toNat + delta) := by
+            rw [BitVec.ofNat_add, ← BitVec.add_assoc, ← addr_eq_base_add_sub_toNat r'.1 a]
+          exact not_in_region_of_disjoint
+            haddr2
+            hbs2
+            (by rw [hmlen] at hr'Fit; omega)
+            hnwSum
+            hr'NW.1
+            hsep
+      have hih := ih hrestDisj hfit
+      simp only [writeRWRegions, hmiss1, hhead, decide_false, Bool.false_eq_true, ↓reduceIte]
+      cases h1 : writeRWRegions rest a bs1 with
+      | none =>
+        rw [h1] at hih
+        simp only [Option.map_none, Option.bind_none] at hih ⊢
+        rw [← hih]
+        rfl
+      | some rest1 =>
+        rw [h1] at hih
+        simp only [Option.map_some, Option.bind_some, writeRWRegions, hmiss2, decide_false,
+          Bool.false_eq_true, ↓reduceIte] at hih ⊢
+        rw [hih]
+
+/-- Coalesce two overlapping `writeRWRegions` writes over arbitrary pairwise-disjoint non-wrapping
+    regions `rw` (first at `a` with `bs1`, second at `a + delta` with `bs2`, `delta ≤ bs1.length`),
+    provided the combined write fits inside some region of `rw`. -/
+theorem writeRWRegions_coalesce_overlap
+    {rw : List RWRegion} {a : BitVec 64} {bs1 bs2 : List (BitVec 8)} {delta : Nat}
+    (hdelta : delta ≤ bs1.length)
+    (hdisj : RegionsDisjoint rw)
+    (hfit : (writeRWRegions rw a
+      (bs1.take delta ++ bs2 ++ bs1.drop (delta + bs2.length))).isSome = true) :
+    (writeRWRegions rw a bs1).bind
+        (fun rw' => writeRWRegions rw' (a + BitVec.ofNat 64 delta) bs2) =
+      writeRWRegions rw a (bs1.take delta ++ bs2 ++ bs1.drop (delta + bs2.length)) := by
+  by_cases h1 : bs1.length = 0
+  · have hbs1 : bs1 = [] := List.eq_nil_of_length_eq_zero h1
+    have hd0 : delta = 0 := by omega
+    subst hbs1 hd0
+    simp only [List.take_nil, List.nil_append, List.drop_nil, List.append_nil] at hfit ⊢
+    obtain ⟨r, hrMem, hrFit⟩ := writeRWRegions_isSome_exists hfit
+    have hnil : writeRWRegions rw a [] = some rw :=
+      writeRWRegions_nil_of_exists ⟨r, hrMem, by omega⟩
+    simp [hnil]
+  · by_cases h2 : bs2.length = 0
+    · have hbs2 : bs2 = [] := List.eq_nil_of_length_eq_zero h2
+      subst hbs2
+      have hsimp : bs1.take delta ++ [] ++ bs1.drop (delta + ([] : List (BitVec 8)).length) = bs1 := by
+        simp [List.take_append_drop]
+      rw [hsimp] at hfit ⊢
+      obtain ⟨r, hrMem, hrFit⟩ := writeRWRegions_isSome_exists hfit
+      have hrNW : RegionNonWrapping r := by
+        clear hfit
+        induction rw with
+        | nil => simp at hrMem
+        | cons x xs ih =>
+          rcases hdisj with ⟨hxNW, _, hxs⟩
+          rcases List.mem_cons.mp hrMem with rfl | hmem
+          · exact hxNW
+          · exact ih hxs hmem
+      cases hw1 : writeRWRegions rw a bs1 with
+      | none => simp [hw1] at hfit
+      | some rw1 =>
+        simp only [Option.bind_some]
+        obtain ⟨r', hr'Mem, hr'Base, hr'Len⟩ := writeRWRegions_preserves_mem_bounds hw1 r hrMem
+        have hnoWrap : (a - r.1).toNat + delta < 2 ^ 64 := by
+          have := hrNW.2; omega
+        have hoff2 : (a + BitVec.ofNat 64 delta - r'.1).toNat =
+            (a - r.1).toNat + delta := by
+          rw [hr'Base]
+          exact sub_add_ofNat_toNat a r.1 hnoWrap
+        exact writeRWRegions_nil_of_exists ⟨r', hr'Mem, by omega⟩
+    · exact writeRWRegions_coalesce_overlap_pos hdelta (by omega) (by omega) hdisj hfit
+
+/-- Overlapping tail-cover specialization of `writeRWRegions_coalesce_overlap` when
+    `bs1.length ≤ delta + bs2.length`. -/
+theorem writeRWRegions_coalesce_overlap_cover
+    {rw : List RWRegion} {a : BitVec 64} {bs1 bs2 : List (BitVec 8)} {delta : Nat}
+    (hdelta : delta ≤ bs1.length)
+    (hcov : bs1.length ≤ delta + bs2.length)
+    (hdisj : RegionsDisjoint rw)
+    (hfit : (writeRWRegions rw a (bs1.take delta ++ bs2)).isSome = true) :
+    (writeRWRegions rw a bs1).bind
+        (fun rw' => writeRWRegions rw' (a + BitVec.ofNat 64 delta) bs2) =
+      writeRWRegions rw a (bs1.take delta ++ bs2) := by
+  have hdrop : bs1.drop (delta + bs2.length) = [] := List.drop_eq_nil_of_le hcov
+  have hfit' :
+      (writeRWRegions rw a (bs1.take delta ++ bs2 ++ bs1.drop (delta + bs2.length))).isSome = true := by
+    simpa only [hdrop, List.append_nil] using hfit
+  simpa only [hdrop, List.append_nil] using
+    writeRWRegions_coalesce_overlap hdelta hdisj hfit'
+
+/-- Overlapping two-store `writeRWRegions` copy of an `n`-byte buffer `src` via `src.take k` at
+    `a` and `src.drop (n - k)` at `a + (n - k)` (with `k ≤ n ≤ 2 * k`). -/
+theorem writeRWRegions_copy_overlap_slice
+    {rw : List RWRegion} {a : BitVec 64} {src : List (BitVec 8)} {n k : Nat}
+    (hkn : k ≤ n) (hnk : n ≤ 2 * k) (hlen : src.length = n)
+    (hdisj : RegionsDisjoint rw)
+    (hfit : (writeRWRegions rw a src).isSome = true) :
+    (writeRWRegions rw a (src.take k)).bind
+        (fun rw' => writeRWRegions rw' (a + BitVec.ofNat 64 (n - k)) (src.drop (n - k))) =
+      writeRWRegions rw a src := by
+  have hmerge : (src.take k).take (n - k) ++ src.drop (n - k) = src := by
+    rw [List.take_take, show min (n - k) k = n - k by omega, List.take_append_drop]
+  have hfit' :
+      (writeRWRegions rw a ((src.take k).take (n - k) ++ src.drop (n - k))).isSome = true := by
+    rwa [hmerge]
+  have h := writeRWRegions_coalesce_overlap_cover
+    (bs1 := src.take k) (bs2 := src.drop (n - k)) (delta := n - k)
+    (by simp [List.length_take, hlen]; omega)
+    (by simp [List.length_take, List.length_drop, hlen]; omega)
+    hdisj hfit'
+  rwa [hmerge] at h
+
 /-- Coalesce two adjacent zero-run `writeRWRegions` writes over pairwise-disjoint regions `rw`. -/
 theorem writeRWRegions_coalesce_zero
     {rw : List RWRegion} {a : BitVec 64} {m n : Nat}
@@ -1020,7 +1602,7 @@ theorem writeOptSlice_words_u64 (ws : List (Option (BitVec 64))) (idx : Nat) (w 
   have hmidLen : (wordsToOptBytes [ws[idx]'hidx]).length = 8 := by
     rw [wordsToOptBytes_length]; rfl
   have hpatchLen : ((Arm64.leBytes64 w).map some).length = 8 := by
-    simp [Carbon.Pure.leBytes64_length]
+    simp [AtomSep.Pure.leBytes64_length]
   conv => lhs; rw [hws]
   rw [wordsToOptBytes_append, wordsToOptBytes_append, hset,
     wordsToOptBytes_append, wordsToOptBytes_append]
@@ -1050,7 +1632,7 @@ theorem writeOptSlice_words_pair64 (ws : List (Option (BitVec 64))) (idx : Nat)
   rw [List.map_append, ← writeOptSlice_coalesce_adjacent]
   rw [writeOptSlice_words_u64 ws idx w0 (by omega)]
   have hlen0 : ((Arm64.leBytes64 w0).map some).length = 8 := by
-    simp [Carbon.Pure.leBytes64_length]
+    simp [AtomSep.Pure.leBytes64_length]
   rw [hlen0, show 8 * idx + 8 = 8 * (idx + 1) by omega]
   exact writeOptSlice_words_u64 (ws.set idx (some w0)) (idx + 1) w1 (by simp; omega)
 
@@ -1061,7 +1643,7 @@ theorem writeOptSlice_words_u128 (ws : List (Option (BitVec 64))) (idx : Nat) (v
     writeOptSlice (wordsToOptBytes ws) (8 * idx) ((Arm64.leBytes128 v).map some) =
       wordsToOptBytes
         ((ws.set idx (some (v.extractLsb' 0 64))).set (idx + 1) (some (v.extractLsb' 64 64))) := by
-  rw [Carbon.Pure.leBytes128_eq_append_leBytes64]
+  rw [AtomSep.Pure.leBytes128_eq_append_leBytes64]
   exact writeOptSlice_words_pair64 ws idx (v.extractLsb' 0 64) (v.extractLsb' 64 64) hidx
 
 /-- 256-bit SIMD pair store (`stp q, q`) at byte offset `8 * idx` inside `wordsToOptBytes ws`
@@ -1078,7 +1660,7 @@ theorem writeOptSlice_words_u256 (ws : List (Option (BitVec 64))) (idx : Nat)
   rw [List.map_append, ← writeOptSlice_coalesce_adjacent]
   rw [writeOptSlice_words_u128 ws idx v1 (by omega)]
   have hlen1 : ((Arm64.leBytes128 v1).map some).length = 16 := by
-    simp [Carbon.Pure.leBytes128_length]
+    simp [AtomSep.Pure.leBytes128_length]
   rw [hlen1, show 8 * idx + 16 = 8 * (idx + 2) by omega]
   exact writeOptSlice_words_u128 _ (idx + 2) v2 (by simp; omega)
 
@@ -1098,7 +1680,7 @@ private theorem writeOptSlice_words_subword (ws : List (Option (BitVec 64)))
   have hpreLen : (wordsToOptBytes (ws.take idx)).length = 8 * idx := by
     rw [wordsToOptBytes_length, List.length_take_of_le (by omega)]
   have hmidLen : ((Arm64.leBytes64 old).map some).length = 8 := by
-    simp [Carbon.Pure.leBytes64_length]
+    simp [AtomSep.Pure.leBytes64_length]
   conv => lhs; rw [hws]
   rw [wordsToOptBytes_append, wordsToOptBytes_append, hset,
     wordsToOptBytes_append, wordsToOptBytes_append]
@@ -1144,14 +1726,14 @@ theorem writeOptSlice_words_u32_lo (ws : List (Option (BitVec 64))) (idx : Nat)
     writeOptSlice (wordsToOptBytes ws) (8 * idx) ((Arm64.leBytes32 lo).map some) =
       wordsToOptBytes (ws.set idx (some (setWordLo32 old lo))) := by
   have h := writeOptSlice_words_subword ws idx 0 old (setWordLo32 old lo)
-    ((Arm64.leBytes32 lo).map some) hidx hold (by simp [Carbon.Pure.leBytes32_length]) ?_
+    ((Arm64.leBytes32 lo).map some) hidx hold (by simp [AtomSep.Pure.leBytes32_length]) ?_
   · simpa only [Nat.add_zero] using h
   · rw [leBytes64_split32 old, leBytes64_setWordLo32 old lo, List.map_append, List.map_append]
     unfold writeOptSlice
     have hlen : ((Arm64.leBytes32 (old.extractLsb' 0 32)).map some).length = 4 := by
-      simp [Carbon.Pure.leBytes32_length]
+      simp [AtomSep.Pure.leBytes32_length]
     have hlo : ((Arm64.leBytes32 lo).map some).length = 4 := by
-      simp [Carbon.Pure.leBytes32_length]
+      simp [AtomSep.Pure.leBytes32_length]
     simp [hlen, hlo]
 
 /-- High 32-bit halfword store (`str w, [base, #(8*idx + 4)]`) on an initialized word `ws[idx] = some old`. -/
@@ -1161,15 +1743,15 @@ theorem writeOptSlice_words_u32_hi (ws : List (Option (BitVec 64))) (idx : Nat)
     writeOptSlice (wordsToOptBytes ws) (8 * idx + 4) ((Arm64.leBytes32 hi).map some) =
       wordsToOptBytes (ws.set idx (some (setWordHi32 old hi))) := by
   refine writeOptSlice_words_subword ws idx 4 old (setWordHi32 old hi)
-    ((Arm64.leBytes32 hi).map some) hidx hold (by simp [Carbon.Pure.leBytes32_length]) ?_
+    ((Arm64.leBytes32 hi).map some) hidx hold (by simp [AtomSep.Pure.leBytes32_length]) ?_
   rw [leBytes64_split32 old, leBytes64_setWordHi32 old hi, List.map_append, List.map_append]
   unfold writeOptSlice
   have hlen0 : ((Arm64.leBytes32 (old.extractLsb' 0 32)).map some).length = 4 := by
-    simp [Carbon.Pure.leBytes32_length]
+    simp [AtomSep.Pure.leBytes32_length]
   have hlen1 : ((Arm64.leBytes32 (old.extractLsb' 32 32)).map some).length = 4 := by
-    simp [Carbon.Pure.leBytes32_length]
+    simp [AtomSep.Pure.leBytes32_length]
   have hhi : ((Arm64.leBytes32 hi).map some).length = 4 := by
-    simp [Carbon.Pure.leBytes32_length]
+    simp [AtomSep.Pure.leBytes32_length]
   rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega),
     hhi, List.drop_eq_nil_of_le (by simp [hlen0, hlen1]), List.append_nil]
 
@@ -1182,7 +1764,7 @@ theorem writeOptSlice_words_u32_pair (ws : List (Option (BitVec 64))) (idx : Nat
         (8 * idx + 4) ((Arm64.leBytes32 hi).map some) =
       wordsToOptBytes (ws.set idx (some (hi ++ lo))) := by
   have hloLen : ((Arm64.leBytes32 lo).map some).length = 4 := by
-    simp [Carbon.Pure.leBytes32_length]
+    simp [AtomSep.Pure.leBytes32_length]
   rw [← hloLen, writeOptSlice_coalesce_adjacent, ← List.map_append, ← leBytes64_append32 hi lo]
   exact writeOptSlice_words_u64 ws idx (hi ++ lo) hidx
 
@@ -1197,7 +1779,57 @@ theorem writeOptSlice_words_u8 (ws : List (Option (BitVec 64))) (idx lane : Nat)
   rw [leBytes64_setWordByte old lane b]
   have hsingle : [some b] = ([b] : List (BitVec 8)).map some := rfl
   rw [hsingle, writeSlice_map_some,
-    Carbon.Pure.writeSlice_singleton_eq_set (by simp [Carbon.Pure.leBytes64_length]; exact hlane)]
+    AtomSep.Pure.writeSlice_singleton_eq_set (by simp [AtomSep.Pure.leBytes64_length]; exact hlane)]
+
+/-- 16-bit halfword store (`strh w, [base, #(8*idx + subOff)]`) at any in-word byte offset
+    `subOff + 2 ≤ 8` on an initialized word `ws[idx] = some old`. -/
+theorem writeOptSlice_words_u16 (ws : List (Option (BitVec 64))) (idx subOff : Nat)
+    (old : BitVec 64) (v : BitVec 16)
+    (hidx : idx < ws.length) (hsub : subOff + 2 ≤ 8) (hold : ws[idx]'hidx = some old) :
+    writeOptSlice (wordsToOptBytes ws) (8 * idx + subOff) ((Arm64.leBytes16 v).map some) =
+      wordsToOptBytes (ws.set idx (some (setWordU16 old subOff v))) := by
+  refine writeOptSlice_words_subword ws idx subOff old (setWordU16 old subOff v)
+    ((Arm64.leBytes16 v).map some) hidx hold (by simp [AtomSep.Pure.leBytes16_length]; omega) ?_
+  rw [leBytes64_setWordU16 old subOff v hsub, writeSlice_map_some]
+
+/-- Two adjacent 16-bit stores (`lo` at `8 * idx`, `hi` at `8 * idx + 2`) on an initialized word
+    `ws[idx] = some old` coalesce into `setWordLo32 old (hi ++ lo)`. -/
+theorem writeOptSlice_words_u16_pair_lo (ws : List (Option (BitVec 64))) (idx : Nat)
+    (old : BitVec 64) (lo hi : BitVec 16)
+    (hidx : idx < ws.length) (hold : ws[idx]'hidx = some old) :
+    writeOptSlice
+        (writeOptSlice (wordsToOptBytes ws) (8 * idx) ((Arm64.leBytes16 lo).map some))
+        (8 * idx + 2) ((Arm64.leBytes16 hi).map some) =
+      wordsToOptBytes (ws.set idx (some (setWordLo32 old (hi ++ lo)))) := by
+  rw [writeOptSlice_coalesce_u16_pair]
+  exact writeOptSlice_words_u32_lo ws idx old (hi ++ lo) hidx hold
+
+/-- Two adjacent 16-bit stores (`lo` at `8 * idx + 4`, `hi` at `8 * idx + 6`) on an initialized
+    word `ws[idx] = some old` coalesce into `setWordHi32 old (hi ++ lo)`. -/
+theorem writeOptSlice_words_u16_pair_hi (ws : List (Option (BitVec 64))) (idx : Nat)
+    (old : BitVec 64) (lo hi : BitVec 16)
+    (hidx : idx < ws.length) (hold : ws[idx]'hidx = some old) :
+    writeOptSlice
+        (writeOptSlice (wordsToOptBytes ws) (8 * idx + 4) ((Arm64.leBytes16 lo).map some))
+        (8 * idx + 6) ((Arm64.leBytes16 hi).map some) =
+      wordsToOptBytes (ws.set idx (some (setWordHi32 old (hi ++ lo)))) := by
+  rw [show 8 * idx + 6 = (8 * idx + 4) + 2 by omega, writeOptSlice_coalesce_u16_pair]
+  exact writeOptSlice_words_u32_hi ws idx old (hi ++ lo) hidx hold
+
+/-- Four adjacent 16-bit stores (`h0 .. h3` at `8 * idx .. 8 * idx + 6`) initialize word `idx`
+    to `some ((h3 ++ h2) ++ (h1 ++ h0))` even when `ws[idx]` was previously `none`. -/
+theorem writeOptSlice_words_u16_quad (ws : List (Option (BitVec 64))) (idx : Nat)
+    (h0 h1 h2 h3 : BitVec 16) (hidx : idx < ws.length) :
+    writeOptSlice
+        (writeOptSlice
+          (writeOptSlice
+            (writeOptSlice (wordsToOptBytes ws) (8 * idx) ((Arm64.leBytes16 h0).map some))
+            (8 * idx + 2) ((Arm64.leBytes16 h1).map some))
+          (8 * idx + 4) ((Arm64.leBytes16 h2).map some))
+        (8 * idx + 6) ((Arm64.leBytes16 h3).map some) =
+      wordsToOptBytes (ws.set idx (some ((h3 ++ h2) ++ (h1 ++ h0)))) := by
+  rw [writeOptSlice_coalesce_u16_pair, writeOptSlice_coalesce_u16_pair]
+  exact writeOptSlice_words_u32_pair ws idx (h1 ++ h0) (h3 ++ h2) hidx
 
 /-- `tabulateOptWords` specialization of `writeOptSlice_words_u64`. -/
 theorem writeOptSlice_tabulateOptWords_u64 (n : Nat) (f : Nat → Option (BitVec 64))
@@ -1257,7 +1889,7 @@ theorem rwBytesOwn_wordsToOptBytes_entails_ptsToU64Array (base : BitVec 64) (ws 
     rwBytesOwn base (wordsToOptBytes (ws.map some)) ⊢ PtsToU64Array base .full ws := by
   rw [wordsToOptBytes_some_eq]
   exact Entails.trans (rwBytesOwn_to_ptsTo base (allWordsToBytes ws))
-    (ptsTo_flatMap_entails_PtsToArray (fun w _ => Carbon.Pure.leBytes64_length w))
+    (ptsTo_flatMap_entails_PtsToArray (fun w _ => AtomSep.Pure.leBytes64_length w))
 
 /-- Convert a `PtsToU64Array` into a fully initialized `wordsToOptBytes` region (given the 64-bit
     byte-length bound `8 * ws.length ≤ 2 ^ 64`). -/
@@ -1266,7 +1898,7 @@ theorem ptsToU64Array_entails_rwBytesOwn_wordsToOptBytes (base : BitVec 64) (ws 
     PtsToU64Array base .full ws ⊢ rwBytesOwn base (wordsToOptBytes (ws.map some)) := by
   rw [wordsToOptBytes_some_eq]
   have heq : ptsTo base .full (allWordsToBytes ws) = PtsToU64Array base .full ws :=
-    ptsTo_flatMap_eq_PtsToArray (fun w _ => Carbon.Pure.leBytes64_length w) h264
+    ptsTo_flatMap_eq_PtsToArray (fun w _ => AtomSep.Pure.leBytes64_length w) h264
   rw [← heq]
   exact ptsTo_to_rwBytesOwn base (allWordsToBytes ws)
 
@@ -1359,6 +1991,32 @@ theorem writeRWRegions_bind_coalesce_adjacent_eq {α : Type}
       (writeRWRegions rw a (bs1 ++ bs2)).bind k := by
   rw [← Option.bind_assoc, writeRWRegions_single_coalesce_adjacent_eq hsingle haddr]
 
+/-- Coalesce two overlapping `writeRWRegions` calls under `SingleRegionRw` with explicit address
+    equality `a2 = a + BitVec.ofNat 64 delta` (`delta ≤ bs1.length`). -/
+theorem writeRWRegions_single_coalesce_overlap_eq
+    {rw : List RWRegion} {a a2 : BitVec 64} {bs1 bs2 : List (BitVec 8)} {delta : Nat}
+    (hsingle : SingleRegionRw rw)
+    (hdelta : delta ≤ bs1.length)
+    (haddr : a2 = a + BitVec.ofNat 64 delta) :
+    (writeRWRegions rw a bs1).bind (fun rw' => writeRWRegions rw' a2 bs2) =
+      writeRWRegions rw a (bs1.take delta ++ bs2 ++ bs1.drop (delta + bs2.length)) := by
+  subst haddr
+  rcases hsingle with ⟨⟨base, obs⟩, rfl, hlen⟩
+  exact writeRWRegions_singleton_coalesce_overlap base a obs bs1 bs2 delta hdelta hlen
+
+/-- Continuation-passing form of `writeRWRegions_single_coalesce_overlap_eq` matching right-nested
+    `do`-block binds directly. -/
+theorem writeRWRegions_bind_coalesce_overlap_eq {α : Type}
+    {rw : List RWRegion} {a a2 : BitVec 64} {bs1 bs2 : List (BitVec 8)} {delta : Nat}
+    {k : List RWRegion → Option α}
+    (hsingle : SingleRegionRw rw)
+    (hdelta : delta ≤ bs1.length)
+    (haddr : a2 = a + BitVec.ofNat 64 delta) :
+    (writeRWRegions rw a bs1).bind
+        (fun rw' => (writeRWRegions rw' a2 bs2).bind k) =
+      (writeRWRegions rw a (bs1.take delta ++ bs2 ++ bs1.drop (delta + bs2.length))).bind k := by
+  rw [← Option.bind_assoc, writeRWRegions_single_coalesce_overlap_eq hsingle hdelta haddr]
+
 /-- Normalize a single zero byte `[0#8]` to `List.replicate 1 0#8` for zero-run coalescing. -/
 theorem singleton_zero_eq_replicate : ([0#8] : List (BitVec 8)) = List.replicate 1 0#8 := rfl
 
@@ -1381,8 +2039,8 @@ macro "vdec_coalesce" : tactic => `(tactic| (
        focus assumption
        focus (
          (try simp only [List.length_append, List.length_replicate, List.length_cons, List.length_nil,
-           Carbon.Pure.leBytes16_length, Carbon.Pure.leBytes32_length,
-           Carbon.Pure.leBytes64_length, Carbon.Pure.leBytes128_length,
+           AtomSep.Pure.leBytes16_length, AtomSep.Pure.leBytes32_length,
+           AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes128_length,
            BitVec.add_assoc])
          (try rfl)
          done)
@@ -1391,8 +2049,8 @@ macro "vdec_coalesce" : tactic => `(tactic| (
        focus assumption
        focus (
          (try simp only [List.length_append, List.length_replicate, List.length_cons, List.length_nil,
-           Carbon.Pure.leBytes16_length, Carbon.Pure.leBytes32_length,
-           Carbon.Pure.leBytes64_length, Carbon.Pure.leBytes128_length,
+           AtomSep.Pure.leBytes16_length, AtomSep.Pure.leBytes32_length,
+           AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes128_length,
            BitVec.add_assoc])
          (try rfl)
          done)
@@ -1402,8 +2060,8 @@ macro "vdec_coalesce" : tactic => `(tactic| (
        focus assumption
        focus (
          (try simp only [List.length_append, List.length_replicate, List.length_cons, List.length_nil,
-           Carbon.Pure.leBytes16_length, Carbon.Pure.leBytes32_length,
-           Carbon.Pure.leBytes64_length, Carbon.Pure.leBytes128_length,
+           AtomSep.Pure.leBytes16_length, AtomSep.Pure.leBytes32_length,
+           AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes128_length,
            BitVec.add_assoc])
          (try rfl)
          done)
@@ -1412,8 +2070,8 @@ macro "vdec_coalesce" : tactic => `(tactic| (
        focus assumption
        focus (
          (try simp only [List.length_append, List.length_replicate, List.length_cons, List.length_nil,
-           Carbon.Pure.leBytes16_length, Carbon.Pure.leBytes32_length,
-           Carbon.Pure.leBytes64_length, Carbon.Pure.leBytes128_length,
+           AtomSep.Pure.leBytes16_length, AtomSep.Pure.leBytes32_length,
+           AtomSep.Pure.leBytes64_length, AtomSep.Pure.leBytes128_length,
            BitVec.add_assoc])
          (try rfl)
          done)

@@ -33,7 +33,7 @@ public section
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-! ## 1. AAPCS64 Individual-`mmap` `calloc` Specifications -/
 
@@ -55,15 +55,7 @@ open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
     ptsTo ptr .full (List.replicate total 0#8) ∗ block ptr total ∗
     heap (physAvail - Pure.mallocPhysCost total) (slotsAvail - Pure.mallocSlotsCost total)
 
-theorem callocMmap63Spec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (maxReq physAvail slotsAvail stackNeed : Nat) :
-    (callocMmap63Spec heap block maxReq physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem callocMmap63Spec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (maxReq physAvail slotsAvail stackNeed : Nat) :
-    (callocMmap63Spec heap block maxReq physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames callocMmap63Spec
 
 /-- State-predicate-stepping `calloc(nmemb, sz)` contract (`heapIn → heapOut`) on `sc = 63`. -/
 @[expose] def callocMmap63StepSpec (heapIn heapOut : Nat → Nat → SepProp)
@@ -78,15 +70,7 @@ theorem callocMmap63Spec_frameX30 (heap : Nat → Nat → SepProp)
     callocMmap63StepSpec heap heap block maxReq physAvail slotsAvail stackNeed =
       callocMmap63Spec heap block maxReq physAvail slotsAvail stackNeed := rfl
 
-theorem callocMmap63StepSpec_frameX16 (heapIn heapOut : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (maxReq physAvail slotsAvail stackNeed : Nat) :
-    (callocMmap63StepSpec heapIn heapOut block maxReq physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem callocMmap63StepSpec_frameX30 (heapIn heapOut : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (maxReq physAvail slotsAvail stackNeed : Nat) :
-    (callocMmap63StepSpec heapIn heapOut block maxReq physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames callocMmap63StepSpec
 
 /-- ID-exposing open-state `AbiSpec` for `calloc(nmemb, sz)` on `sc = 63`
     (`Pure.MMAP_THRESHOLD ≤ total ≤ maxMmapSlotReqAt vg`). -/
@@ -96,7 +80,7 @@ theorem callocMmap63StepSpec_frameX30 (heapIn heapOut : Nat → Nat → SepProp)
   stackNeed := stackNeed
   pre := fun rb =>
     let total := rb.x0.toNat * rb.x1.toNat
-    ⌜Pure.MMAP_THRESHOLD ≤ total ∧ total ≤ maxMmapSlotReqAt vg ∧ Pure.MallocngStateInv st ∧
+    ⌜Pure.MMAP_THRESHOLD ≤ total ∧ total ≤ maxMmapSlotReqAtBudget vg slotsBudget ∧ Pure.MallocngStateInv st ∧
       Pure.mallocPhysCost total ≤ physBudget ∧ Pure.mallocSlotsCost total ≤ slotsBudget ∧
       4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
         physBudget ≤ maxHeapPhysInit vg ∧ metaShiftGuardAt vg st 0⌝ ∗
@@ -112,15 +96,7 @@ theorem callocMmap63StepSpec_frameX30 (heapIn heapOut : Nat → Nat → SepProp)
       MallocngBlockWithId γ st.nextAllocId ptr total ∗
       mmapOpenHeapSepAt vg γ pl st' retiredIds physRem slotsRem
 
-theorem callocMmap63OpenIdSpecAt_frameX16 (vg : VaGranularity) (γ : GName) (pl : LinkPlacement)
-    (st : Pure.MallocngState) (retiredIds : List Nat) (pb sb sn : Nat) :
-    (callocMmap63OpenIdSpecAt vg γ pl st retiredIds pb sb sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem callocMmap63OpenIdSpecAt_frameX30 (vg : VaGranularity) (γ : GName) (pl : LinkPlacement)
-    (st : Pure.MallocngState) (retiredIds : List Nat) (pb sb sn : Nat) :
-    (callocMmap63OpenIdSpecAt vg γ pl st retiredIds pb sb sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames callocMmap63OpenIdSpecAt
 
 /-! ## 2. Pure `__malloc_allzerop == 1#64` Lemma & Fast-Return Tail (`0x24 .. 0xc0`) -/
 
@@ -164,135 +140,6 @@ theorem mmap63OpenStepAt_allzerop_one {vg : VaGranularity} {fastOnly : Bool}
   unfold allzeropGroupResult
   simp [hsc63]
 
-/-- Steps `callocAtom + 0x24 .. + 0xc0` when `malloc` returned a non-null zero-filled buffer `ptr`
-    and `__malloc_allzerop(ptr)` returns `1#64`, taking the fast return at `0xb0 .. 0xc0`. -/
-private theorem step_calloc_after_malloc_24_to_ret_allzerop1 {onExit : ProcessOutcome → Prop}
-    {ctx R_mid F_az R_out : SepProp} [SepPersistent ctx] {pl : LinkPlacement}
-    {rb0 rb_m : MachineRegs} {ptr : BitVec 64} {total : Nat}
-    {azSpec : AbiSpec}
-    (hpl : MallocngPlacement pl) (hcode : ctx ⊢ CodeAtomLoaded callocAtom pl)
-    (hndef_allzerop : pl.undefWeak "__malloc_allzerop" = false)
-    (hven_allzerop : pl.veneerAt callocAtom.id 0xac = none)
-    (haz_frame : azSpec.FrameX30) (haz_sn : azSpec.stackNeed = 0)
-    (haz_ok : AbiCallOk onExit (pl.symAddr "__malloc_allzerop") ctx azSpec)
-    (hsp0 : rb0.sp.toNat % 16 = 0) (hsp48 : 48 ≤ rb0.sp.toNat) (hptr_nz : ptr ≠ 0#64)
-    (hf : CallocFrame rb0 rb_m) (hx21 : rb_m.x21 = rb0.x21)
-    (hx0 : rb_m.x0 = ptr) (hx19 : rb_m.x19 = BitVec.ofNat 64 total)
-    (haz_pre : ∀ rb_ac : MachineRegs, rb_ac.x0 = ptr →
-      (ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗ R_mid) ⊢
-        (azSpec.pre rb_ac ∗ F_az))
-    (haz_post : ∀ rb_ac rb_az : MachineRegs,
-      (azSpec.post rb_ac rb_az ∗ F_az) ⊢ (⌜rb_az.x0 = 1#64⌝ ∗ R_out)) :
-    Reaches onExit (pl.atomAddr callocAtom.id + 0x24#64)
-      (ctx ∗ regsOwn rb_m ∗ callocStackFastSep rb0 (rb0.sp - 0x30#64) 4880 ∗
-        ptsTo ptr .full (List.replicate total 0#8) ∗
-        ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗ R_mid)
-      (callocClearPost rb0 4928 ptr total R_out) := by
-  let sp' := rb0.sp - 0x30#64
-  have hsp'_al : sp'.toNat % 16 = 0 := sp_sub48_aligned16 hsp0 hsp48
-  have hsp_back : sp' + 48#64 = rb0.sp := by dsimp only [sp']; bv_omega
-  have hrep_al : (pl.symAddr "__malloc_replaced").toNat % 4 = 0 := by
-    rw [hpl.sym_malloc_replaced]; exact hpl.replaced_align
-  have hrep_bnd : (pl.symAddr "__malloc_replaced").toNat + 4 ≤ 2 ^ 64 := by
-    have := hpl.replaced_bound; unfold USER_VA_LIMIT at this
-    rw [hpl.sym_malloc_replaced]; omega
-  have hrb_m : rb_m = { rb_m with
-      sp := sp', x0 := ptr, x19 := BitVec.ofNat 64 total, x21 := rb0.x21 } := by
-    rw [Carbon.MachineRegs.eta_eq rb_m, hf.sp_eq, hx0, hx19, hx21]
-  have hpre_rep :
-      (ctx ∗ regsOwn rb_m ∗ callocStackFastSep rb0 sp' 4880 ∗
-        ptsTo ptr .full (List.replicate total 0#8) ∗
-        ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗ R_mid) =
-      (ctx ∗ regsOwn rb_m ∗
-        ptsToU32 (pl.symAddr "__malloc_replaced") .full 0#32 ∗
-        (callocStackFastSep rb0 sp' 4880 ∗ ptsTo ptr .full (List.replicate total 0#8) ∗ R_mid)) := by
-    rw [← hpl.sym_malloc_replaced]; ac_rfl
-  rw [hpre_rep, hrb_m]
-  sym_steps 1
-  sym_branch hcbz_ptr
-  · exfalso; exact hptr_nz (by simpa using hcbz_ptr)
-  sym_steps 2
-  sym_branch _hcbz_rep
-  · -- `0x34: cbz w1, 0xac` TAKEN (`__malloc_replaced == 0#32`)
-    refine reaches_bind_regs_calloc fun rb_ac hrb_ac => ?_
-    have hf_ac : CallocFrame rb0 rb_ac :=
-      CallocFrame.of_simd_eq hf (by rw [hrb_ac]) (by rw [hrb_ac]; exact hf.x22_eq)
-        (by rw [hrb_ac]; exact hf.x23_eq) (by rw [hrb_ac]; exact hf.x24_eq)
-        (by rw [hrb_ac]; exact hf.x25_eq) (by rw [hrb_ac]; exact hf.x26_eq)
-        (by rw [hrb_ac]; exact hf.x27_eq) (by rw [hrb_ac]; exact hf.x28_eq) (by rw [hrb_ac])
-    have hx21_ac : rb_ac.x21 = rb0.x21 := by rw [hrb_ac]
-    have hx20_ac : rb_ac.x20 = ptr := by rw [hrb_ac]
-    have hx0_ac : rb_ac.x0 = ptr := by rw [hrb_ac]
-    have hsp_ac : rb_ac.sp = sp' := by rw [hrb_ac]
-    have hsp_al_ac : rb_ac.sp.toNat % 16 = 0 := by rw [hsp_ac]; exact hsp'_al
-    have hrel_ac : relocSiteAt callocAtom.relocs 0xac =
-        some { offset := 0xac, kind := .call26, target := .sym "__malloc_allzerop" true, addend := 0 } := by
-      decide +kernel
-    have htgt_ac : pl.callTarget callocAtom.id 0xac (.sym "__malloc_allzerop" true) =
-        pl.symAddr "__malloc_allzerop" := by
-      rw [LinkPlacement.callTarget_of_veneerAt_none _ _ _ _ hven_allzerop]; rfl
-    let stkAc :=
-      ctx ∗ regsOwn rb_ac ∗ StackBelow sp' 4880 ∗
-      ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-      ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
-      ptsToUninit (sp' + 0x20#64) 16 ∗ ptsTo ptr .full (List.replicate total 0#8)
-    refine Reaches.mono_pre
-      (P' := ctx ∗ regsOwn rb_ac ∗ StackBelow rb_ac.sp 4880 ∗ azSpec.pre rb_ac ∗
-        (ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-          ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
-          ptsToUninit (sp' + 0x20#64) 16 ∗ ptsTo ptr .full (List.replicate total 0#8) ∗ F_az))
-      (by
-        rw [hpl.sym_malloc_replaced, hsp_ac]; unfold callocStackFastSep
-        refine Entails.trans (Q := (ptsToU32 (pl.atomAddr malloc_replacedAtom.id) .full 0#32 ∗ R_mid) ∗ stkAc)
-          (by dsimp only [stkAc]; sep_perm) ?_
-        refine Entails.trans (sepConj_mono_left stkAc (haz_pre rb_ac hx0_ac)) ?_
-        dsimp only [stkAc]; sep_perm) ?_
-    refine step_atom_call26_frameX30 haz_frame hcode hrel_ac
-      (by decide) (by decide) hndef_allzerop (by decide +kernel) (by decide)
-      hsp_al_ac (by rw [haz_sn]; exact Nat.zero_le 4880)
-      (by rw [htgt_ac]; exact haz_ok) fun rb_az hcs_az => ?_
-    rw [BitVec.add_assoc, show BitVec.ofNat 64 0xac + 4#64 = 0xb0#64 from rfl]
-    have hf_az : CallocFrame rb0 rb_az := CallocFrame.of_call hf_ac hcs_az
-    have hx21_az : rb_az.x21 = rb0.x21 := hcs_az.x21_eq.trans hx21_ac
-    have hx20_az : rb_az.x20 = ptr := hcs_az.x20_eq.trans hx20_ac
-    let stkRest :=
-      ctx ∗ regsOwn rb_az ∗
-      ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-      ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
-      ptsToUninit (sp' + 0x20#64) 16 ∗ StackBelow sp' 4880 ∗
-      ptsTo ptr .full (List.replicate total 0#8)
-    refine Reaches.mono_pre
-      (P' := ⌜rb_az.x0 = 1#64⌝ ∗
-        (ctx ∗ regsOwn rb_az ∗ ptsTo sp' .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-          ptsTo (sp' + 0x10#64) .full (leBytes64 rb0.x19 ++ leBytes64 rb0.x20) ∗
-          ptsToUninit (sp' + 0x20#64) 16 ∗ StackBelow sp' 4880 ∗
-          (ptsTo ptr .full (List.replicate total 0#8) ∗ R_out)))
-      (by
-        rw [hsp_ac]
-        refine Entails.trans (Q := (azSpec.post rb_ac rb_az ∗ F_az) ∗ stkRest)
-          (by dsimp only [stkRest]; sep_perm) ?_
-        refine Entails.trans (sepConj_mono_left stkRest (haz_post rb_ac rb_az)) ?_
-        dsimp only [stkRest]; sep_perm)
-      (Reaches.pure_left fun hx0_az => ?_)
-    have hrb_az : rb_az = { rb_az with
-        sp := sp', x0 := 1#64, x20 := ptr, x21 := rb0.x21,
-        x22 := rb0.x22, x23 := rb0.x23, x24 := rb0.x24, x25 := rb0.x25,
-        x26 := rb0.x26, x27 := rb0.x27, x28 := rb0.x28 } := by
-      rw [Carbon.MachineRegs.eta_eq rb_az, hf_az.sp_eq, hx0_az, hx20_az, hx21_az,
-        hf_az.x22_eq, hf_az.x23_eq, hf_az.x24_eq, hf_az.x25_eq,
-        hf_az.x26_eq, hf_az.x27_eq, hf_az.x28_eq]
-    rw [hrb_az]
-    sym_branch _hcbz_az
-    sym_steps 3
-    rw [hsp_back]
-    dsimp only [sp']
-    sym_stack_free
-    unfold callocClearPost
-    have hd8 := hf_az.d8_eq; have hd9 := hf_az.d9_eq; have hd10 := hf_az.d10_eq
-    have hd11 := hf_az.d11_eq; have hd12 := hf_az.d12_eq; have hd13 := hf_az.d13_eq
-    have hd14 := hf_az.d14_eq; have hd15 := hf_az.d15_eq
-    sym_ret
-
 /-! ## 3. Open-State & Closed `MallocngHeapPAt` / `MallocngHeapAt` / `MallocngHeap` Contracts -/
 
 /-- Symbol-level ID-exposing open-state `AbiCallOk` for `calloc` on the individual-`mmap`
@@ -315,7 +162,7 @@ theorem calloc_mmap63_open_id_sym_ok_at {vg : VaGranularity} {onExit : ProcessOu
   dsimp only [callocMmap63OpenIdSpecAt]
   let total := rb0.x0.toNat * rb0.x1.toNat
   refine Reaches.assert_pure
-    (φ := Pure.MMAP_THRESHOLD ≤ total ∧ total ≤ maxMmapSlotReqAt vg ∧ Pure.MallocngStateInv st ∧
+    (φ := Pure.MMAP_THRESHOLD ≤ total ∧ total ≤ maxMmapSlotReqAtBudget vg slotsBudget ∧ Pure.MallocngStateInv st ∧
       Pure.mallocPhysCost total ≤ physBudget ∧ Pure.mallocSlotsCost total ≤ slotsBudget ∧
       4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
         physBudget ≤ maxHeapPhysInit vg ∧
@@ -323,7 +170,7 @@ theorem calloc_mmap63_open_id_sym_ok_at {vg : VaGranularity} {onExit : ProcessOu
     (by sep_frame) fun ⟨hge_mmap, hmax, hinv, hpcost, hscost, hcap, hmeta_guard⟩ => ?_
   have h1 : 1 ≤ total := by unfold Pure.MMAP_THRESHOLD at hge_mmap; omega
   have hmax_top : total ≤ Pure.MAX_MALLOC_REQ :=
-    Nat.le_trans hmax (maxMmapSlotReqAt_le_max vg)
+    Nat.le_trans hmax (maxMmapSlotReqAtBudget_le_max vg slotsBudget)
   have hlt64 : total < 2 ^ 64 := by
     have : Pure.MAX_MALLOC_REQ < 2 ^ 64 := by decide
     omega
@@ -362,7 +209,7 @@ theorem calloc_mmap63_open_id_sym_ok_at {vg : VaGranularity} {onExit : ProcessOu
     (by
       dsimp only [mSpec, mallocImplMmapZeroOpenIdSpecAt, mallocImplMmapOpenIdSpecAt, callocStackFastSep]
       rw [hf_20.sp_eq, hx0_20_nat]
-      have hp_m : Pure.MMAP_THRESHOLD ≤ total ∧ total ≤ maxMmapSlotReqAt vg ∧
+      have hp_m : Pure.MMAP_THRESHOLD ≤ total ∧ total ≤ maxMmapSlotReqAtBudget vg slotsBudget ∧
           Pure.MallocngStateInv st ∧
           Pure.mallocPhysCost total ≤ physBudget ∧ Pure.mallocSlotsCost total ≤ slotsBudget ∧
           4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
@@ -474,6 +321,19 @@ theorem calloc_mmap63_pq_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome
         intros
         simp only [metaShiftGuardAt_gib64, metaShiftGuardAt_gib2, metaShiftGuardAt_gib1,
           metaShiftGuardAt_mib512, metaShiftGuardAt_mib256, metaShiftGuardAt_mib64] <;>
+        first | trivial | assumption | omega)
+    (hva_guard : ∀ (total : Nat) (st : Pure.MallocngState) (pe se : Nat),
+      Pure.MMAP_THRESHOLD ≤ total → total ≤ maxMmapSlotReqAt vg →
+      Pure.mallocPhysCost total ≤ physAvail → Pure.mallocSlotsCost total ≤ slotsAvail →
+      Pure.MallocngStateInv st →
+      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
+        physAvail + pe ≤ maxHeapPhysInit vg →
+      P st physAvail pe slotsAvail se →
+      largeVaReserveGuardAt vg (Arm64.pageAlignUp (total + 20)) (slotsAvail + se) := by
+        intros
+        simp only [largeVaReserveGuardAt_gib64, largeVaReserveGuardAt_gib2,
+          largeVaReserveGuardAt_gib1, largeVaReserveGuardAt_mib512,
+          largeVaReserveGuardAt_mib256, largeVaReserveGuardAt_mib64] <;>
         first | trivial | assumption | omega) :
     AbiCallOk onExit (pl.symAddr "calloc") ctx
       (callocMmap63StepSpec (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg Q γ pl)
@@ -500,13 +360,16 @@ theorem calloc_mmap63_pq_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome
   refine Reaches.mono_pre ?_ (Reaches.mono_post ?_ hopen)
   · dsimp only [callocMmap63OpenIdSpecAt]
     unfold mmapOpenHeapSepAt allocMetaStateSepAt
-    have hp_in : Pure.MMAP_THRESHOLD ≤ total ∧ total ≤ maxMmapSlotReqAt vg ∧
+    have hmax_b : total ≤ maxMmapSlotReqAtBudget vg (slotsAvail + se) :=
+      le_maxMmapSlotReqAtBudget_of_guard hmax
+        (hva_guard total st pe se hge_mmap hmax hpcost hscost hinv hcap hP)
+    have hp_in : Pure.MMAP_THRESHOLD ≤ total ∧ total ≤ maxMmapSlotReqAtBudget vg (slotsAvail + se) ∧
         Pure.MallocngStateInv st ∧
         Pure.mallocPhysCost total ≤ physAvail + pe ∧ Pure.mallocSlotsCost total ≤ slotsAvail + se ∧
         4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
           (physAvail + pe) ≤ maxHeapPhysInit vg ∧
         metaShiftGuardAt vg st 0 :=
-      ⟨hge_mmap, hmax, hinv, by omega, by omega, by omega, hmeta_guard st pe se hinv hcap hP⟩
+      ⟨hge_mmap, hmax_b, hinv, by omega, by omega, by omega, hmeta_guard st pe se hinv hcap hP⟩
     sep_frame
   · intro retPc
     refine sepConj_mono_right _ (sepExists_mono fun rb' => sepConj_mono_right _
@@ -518,16 +381,18 @@ theorem calloc_mmap63_pq_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome
     have hinv' : Pure.MallocngStateInv st' := hstep.1
     have hcap' : 4096 * st'.metaAreas.length + (st'.groups.map Pure.GroupDesc.physBytes).sum +
         physRem ≤ maxHeapPhysInit vg := hstep.2.1
-    have hout := hstep.2.2.2.2.2.2.2.2.2.2.2.2.2.2
+    have hout := Mmap63OpenStepAt.slot_outcome hstep
     have hcost_p : Pure.mallocPhysCost total = Arm64.pageAlignUp (total + 20) + 16384 := by
       unfold Pure.mallocPhysCost; simp only [Nat.not_lt.mpr hge_mmap, ↓reduceIte]; rfl
     have hcost_s : Pure.mallocSlotsCost total = 12 := by
       unfold Pure.mallocSlotsCost; simp only [Nat.not_lt.mpr hge_mmap, ↓reduceIte]
+    have hsc_le6 : vmaTokenSlotCost vg (Arm64.pageAlignUp (total + 20)) ≤ 6 :=
+      vmaTokenSlotCost_le_six vg (Arm64.pageAlignUp (total + 20))
     have hrem_ge : physAvail - Pure.mallocPhysCost total ≤ physRem ∧
         slotsAvail - Pure.mallocSlotsCost total ≤ slotsRem := by
       rcases hout with ⟨_, _, _, hpr, hsr⟩ | ⟨_, _, _, _, _, _, hpr, _, hsr, _⟩
-      · exact ⟨by dsimp only [total] at hcost_p ⊢; omega, by dsimp only [total] at hcost_s ⊢; omega⟩
-      · exact ⟨by dsimp only [total] at hcost_p ⊢; omega, by dsimp only [total] at hcost_s ⊢; omega⟩
+      · exact ⟨by dsimp only [total] at hcost_p ⊢; omega, by dsimp only [total] at hcost_s hsc_le6 ⊢; omega⟩
+      · exact ⟨by dsimp only [total] at hcost_p ⊢; omega, by dsimp only [total] at hcost_s hsc_le6 ⊢; omega⟩
     let pa' := physAvail - Pure.mallocPhysCost (rb0.x0.toNat * rb0.x1.toNat)
     let sa' := slotsAvail - Pure.mallocSlotsCost (rb0.x0.toNat * rb0.x1.toNat)
     have hp_eq : pa' + (physRem - pa') = physRem := by dsimp only [pa', total] at hrem_ge ⊢; omega
@@ -563,6 +428,15 @@ theorem calloc_mmap63_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Pr
         intros
         simp only [metaShiftGuardAt_gib64, metaShiftGuardAt_gib2, metaShiftGuardAt_gib1,
           metaShiftGuardAt_mib512, metaShiftGuardAt_mib256, metaShiftGuardAt_mib64] <;>
+        first | trivial | assumption | omega)
+    (hva_guard : ∀ (total : Nat),
+      Pure.MMAP_THRESHOLD ≤ total → total ≤ maxMmapSlotReqAt vg →
+      Pure.mallocPhysCost total ≤ physAvail → Pure.mallocSlotsCost total ≤ slotsAvail →
+      largeVaReserveGuardAt vg (Arm64.pageAlignUp (total + 20)) slotsAvail := by
+        intros
+        simp only [largeVaReserveGuardAt_gib64, largeVaReserveGuardAt_gib2,
+          largeVaReserveGuardAt_gib1, largeVaReserveGuardAt_mib512,
+          largeVaReserveGuardAt_mib256, largeVaReserveGuardAt_mib64] <;>
         first | trivial | assumption | omega) :
     AbiCallOk onExit (pl.symAddr "calloc") ctx
       (callocMmap63Spec (MallocngHeapAt vg γ pl) (MallocngBlock γ)
@@ -572,6 +446,8 @@ theorem calloc_mmap63_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Pr
     hpl hplExt deps hctx hcode_calloc hcode_allzerop physAvail slotsAvail
     (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial)
     (fun st pe _ hinv hcap _ => hmeta_guard st pe hinv hcap)
+    (fun total _ _ _ hge hhi hpc hsc _ _ _ =>
+      largeVaReserveGuardAt_mono (hva_guard total hge hhi hpc hsc) (Nat.le_refl _) (Nat.le_add_right _ _))
   rw [MallocngHeapPAt_true_fn_eq vg γ pl, callocMmap63StepSpec_self] at h0
   exact h0
 
@@ -593,6 +469,309 @@ theorem calloc_mmap63_sym_ok {onExit : ProcessOutcome → Prop}
   simpa only [MallocngHeapAt_gib64, maxMmapSlotReqAt] using
     calloc_mmap63_ok_at (vg := .gib64) hpl hplExt deps.toAtGib64 hctx
       hcode_calloc hcode_allzerop physAvail slotsAvail
+
+/-! ## 4. Full-Range Zeroed `calloc` Contracts (`1 ≤ nmemb * sz ≤ maxMmapSlotReqAt vg`) -/
+
+/-- Closed `MallocngHeapPAt vg P → MallocngHeapPAt vg Q` full-range zeroed `calloc` contract
+    (`1 ≤ nmemb * sz ≤ maxMmapSlotReqAt vg`) with strong `malloc_allzeropAtom`, unifying:
+    - slotted `mal0_clear` (`__malloc_allzerop = 0`) and trimmed single-slot root-`mmap`
+      (`__malloc_allzerop = 1`) for `1 ≤ req < Pure.MMAP_THRESHOLD` (`1 .. 131,051`), and
+    - individual-`mmap` (`sc = 63`, `__malloc_allzerop = 1`) for
+      `Pure.MMAP_THRESHOLD ≤ req ≤ maxMmapSlotReqAt vg`. -/
+theorem calloc_full_pq_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {P Q : HeapStatePred} {γ : GName} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (hplExt : MallocngExtPlacement pl)
+    (deps : MallocngDepsIfaceAt vg onExit pl)
+    {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
+    {randPtr : BitVec 64} {rand16 : List (BitVec 8)} {secureByte : BitVec 8}
+    (hctx : ctx ⊢ MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (hcode_calloc : ctx ⊢ CodeAtomLoaded callocAtom pl)
+    (hcode_allzerop : ctx ⊢ CodeAtomLoaded malloc_allzeropAtom pl)
+    (hmemset : AbiCallOk onExit (pl.symAddr "memset") ctx memsetUninitSpec)
+    (physAvail slotsAvail : Nat)
+    (hslot : ∀ (st st'' : Pure.MallocngState) (pe se req physRem slotsRem : Nat),
+      1 ≤ req → req < Pure.MMAP_THRESHOLD →
+      Pure.mallocPhysCost req ≤ physAvail → Pure.mallocSlotsCost req ≤ slotsAvail →
+      Pure.MallocngStateInv st →
+      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
+        physAvail + pe ≤ maxHeapPhysInit vg →
+      P st physAvail pe slotsAvail se →
+      SlottedOpenStepAt vg false req (physAvail + pe) (slotsAvail + se) st st'' physRem slotsRem →
+      Q st'' (physAvail - Pure.mallocPhysCost req) (physRem - (physAvail - Pure.mallocPhysCost req))
+        (slotsAvail - Pure.mallocSlotsCost req) (slotsRem - (slotsAvail - Pure.mallocSlotsCost req)))
+    (hmmap : ∀ (st st' : Pure.MallocngState) (newG : Pure.GroupDesc) (pe se req physRem slotsRem : Nat),
+      Pure.MMAP_THRESHOLD ≤ req → req ≤ maxMmapSlotReqAt vg →
+      Pure.mallocPhysCost req ≤ physAvail → Pure.mallocSlotsCost req ≤ slotsAvail →
+      Pure.MallocngStateInv st →
+      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
+        physAvail + pe ≤ maxHeapPhysInit vg →
+      P st physAvail pe slotsAvail se →
+      Mmap63OpenStepAt vg false req (physAvail + pe) (slotsAvail + se) st st' newG physRem slotsRem →
+      Q st' (physAvail - Pure.mallocPhysCost req) (physRem - (physAvail - Pure.mallocPhysCost req))
+        (slotsAvail - Pure.mallocSlotsCost req) (slotsRem - (slotsAvail - Pure.mallocSlotsCost req)))
+    (hmeta_guard : ∀ (st : Pure.MallocngState) (pe se : Nat),
+      Pure.MallocngStateInv st →
+      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
+        physAvail + pe ≤ maxHeapPhysInit vg →
+      P st physAvail pe slotsAvail se →
+      metaShiftGuardAt vg st 25 := by
+        intros
+        simp only [metaShiftGuardAt_gib64, metaShiftGuardAt_gib2, metaShiftGuardAt_gib1,
+          metaShiftGuardAt_mib512, metaShiftGuardAt_mib256, metaShiftGuardAt_mib64] <;>
+        first | trivial | assumption | omega)
+    (hva_guard : ∀ (total : Nat) (st : Pure.MallocngState) (pe se : Nat),
+      Pure.MMAP_THRESHOLD ≤ total → total ≤ maxMmapSlotReqAt vg →
+      Pure.mallocPhysCost total ≤ physAvail → Pure.mallocSlotsCost total ≤ slotsAvail →
+      Pure.MallocngStateInv st →
+      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
+        physAvail + pe ≤ maxHeapPhysInit vg →
+      P st physAvail pe slotsAvail se →
+      largeVaReserveGuardAt vg (Arm64.pageAlignUp (total + 20)) (slotsAvail + se) := by
+        intros
+        simp only [largeVaReserveGuardAt_gib64, largeVaReserveGuardAt_gib2,
+          largeVaReserveGuardAt_gib1, largeVaReserveGuardAt_mib512,
+          largeVaReserveGuardAt_mib256, largeVaReserveGuardAt_mib64] <;>
+        first | trivial | assumption | omega) :
+    AbiCallOk onExit (pl.symAddr "calloc") ctx
+      (callocStepSpec (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg Q γ pl)
+        (MallocngBlock γ) (maxMmapSlotReqAt vg) physAvail slotsAvail 4928) := by
+  apply AbiCallOk.of_exact_stack; intro rb0 hsp0
+  dsimp only [callocStepSpec, callocNonOomSpec]
+  let total := rb0.x0.toNat * rb0.x1.toNat
+  refine Reaches.assert_pure
+    (φ := 1 ≤ total ∧ total ≤ maxMmapSlotReqAt vg ∧
+      Pure.mallocPhysCost total ≤ physAvail ∧ Pure.mallocSlotsCost total ≤ slotsAvail)
+    (by sep_frame) fun ⟨h1, hmax, hpcost, hscost⟩ => ?_
+  by_cases hlt : total < Pure.MMAP_THRESHOLD
+  · have hok := calloc_slotted_pq_sym_ok_at (vg := vg) (P := P) (Q := Q) (γ := γ)
+      hpl hplExt deps hctx hcode_calloc hcode_allzerop hmemset physAvail slotsAvail
+      hslot hmeta_guard rb0 4928 hsp0 (Nat.le_refl _)
+    refine Reaches.mono_pre ?_ hok
+    dsimp only [callocStepSpec, callocNonOomSpec]
+    have hp : 1 ≤ total ∧ total ≤ Pure.MMAP_THRESHOLD - 1 ∧
+        Pure.mallocPhysCost total ≤ physAvail ∧ Pure.mallocSlotsCost total ≤ slotsAvail :=
+      ⟨h1, by omega, hpcost, hscost⟩
+    sep_frame
+  · have hge : Pure.MMAP_THRESHOLD ≤ total := Nat.le_of_not_lt hlt
+    have hok := calloc_mmap63_pq_sym_ok_at (vg := vg) (P := P) (Q := Q) (γ := γ)
+      hpl hplExt deps hctx hcode_calloc hcode_allzerop physAvail slotsAvail
+      hmmap
+      (fun st pe se hinv hcap hP => metaShiftGuardAt_mono (hmeta_guard st pe se hinv hcap hP) (by omega))
+      hva_guard rb0 4928 hsp0 (Nat.le_refl _)
+    refine Reaches.mono_pre ?_ hok
+    dsimp only [callocMmap63StepSpec, callocMmap63Spec]
+    have hp : Pure.MMAP_THRESHOLD ≤ total ∧ total ≤ maxMmapSlotReqAt vg ∧
+        Pure.mallocPhysCost total ≤ physAvail ∧ Pure.mallocSlotsCost total ≤ slotsAvail :=
+      ⟨hge, hmax, hpcost, hscost⟩
+    sep_frame
+
+/-- Closed full-range (`1 ≤ nmemb * sz ≤ Pure.MAX_MALLOC_REQ`, `callocStepSpec`) zeroed `calloc`
+    at any `vg : VaGranularity` under `hP_slot` (`physAvail ≤ vg.slotBytes` when `vg ≠ .gib64`,
+    mirroring `libc_malloc_impl_pq_fullrange_sym_ok_at`). -/
+theorem calloc_pq_fullrange_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {P Q : HeapStatePred} {γ : GName} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (hplExt : MallocngExtPlacement pl)
+    (deps : MallocngDepsIfaceAt vg onExit pl)
+    {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
+    {randPtr : BitVec 64} {rand16 : List (BitVec 8)} {secureByte : BitVec 8}
+    (hctx : ctx ⊢ MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (hcode_calloc : ctx ⊢ CodeAtomLoaded callocAtom pl)
+    (hcode_allzerop : ctx ⊢ CodeAtomLoaded malloc_allzeropAtom pl)
+    (hmemset : AbiCallOk onExit (pl.symAddr "memset") ctx memsetUninitSpec)
+    (physAvail slotsAvail : Nat)
+    (hslot : ∀ (st st'' : Pure.MallocngState) (pe se req physRem slotsRem : Nat),
+      1 ≤ req → req < Pure.MMAP_THRESHOLD →
+      Pure.mallocPhysCost req ≤ physAvail → Pure.mallocSlotsCost req ≤ slotsAvail →
+      Pure.MallocngStateInv st →
+      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
+        physAvail + pe ≤ maxHeapPhysInit vg →
+      P st physAvail pe slotsAvail se →
+      SlottedOpenStepAt vg false req (physAvail + pe) (slotsAvail + se) st st'' physRem slotsRem →
+      Q st'' (physAvail - Pure.mallocPhysCost req) (physRem - (physAvail - Pure.mallocPhysCost req))
+        (slotsAvail - Pure.mallocSlotsCost req) (slotsRem - (slotsAvail - Pure.mallocSlotsCost req)))
+    (hmmap : ∀ (st st' : Pure.MallocngState) (newG : Pure.GroupDesc) (pe se req physRem slotsRem : Nat),
+      Pure.MMAP_THRESHOLD ≤ req → req ≤ Pure.MAX_MALLOC_REQ →
+      Pure.mallocPhysCost req ≤ physAvail → Pure.mallocSlotsCost req ≤ slotsAvail →
+      Pure.MallocngStateInv st →
+      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
+        physAvail + pe ≤ maxHeapPhysInit vg →
+      P st physAvail pe slotsAvail se →
+      Mmap63OpenStepAt vg false req (physAvail + pe) (slotsAvail + se) st st' newG physRem slotsRem →
+      Q st' (physAvail - Pure.mallocPhysCost req) (physRem - (physAvail - Pure.mallocPhysCost req))
+        (slotsAvail - Pure.mallocSlotsCost req) (slotsRem - (slotsAvail - Pure.mallocSlotsCost req)))
+    (hP_slot : vg ≠ .gib64 → ∀ st pe se, Pure.MallocngStateInv st →
+      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
+        physAvail + pe ≤ maxHeapPhysInit vg →
+      P st physAvail pe slotsAvail se → physAvail ≤ vg.slotBytes := by
+      intro hne; exact absurd rfl hne)
+    (hmeta_guard : ∀ (st : Pure.MallocngState) (pe se : Nat),
+      Pure.MallocngStateInv st →
+      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
+        physAvail + pe ≤ maxHeapPhysInit vg →
+      P st physAvail pe slotsAvail se →
+      metaShiftGuardAt vg st 25 := by
+        intros
+        simp only [metaShiftGuardAt_gib64, metaShiftGuardAt_gib2, metaShiftGuardAt_gib1,
+          metaShiftGuardAt_mib512, metaShiftGuardAt_mib256, metaShiftGuardAt_mib64] <;>
+        first | trivial | assumption | omega) :
+    AbiCallOk onExit (pl.symAddr "calloc") ctx
+      (callocStepSpec (MallocngHeapPAt vg P γ pl) (MallocngHeapPAt vg Q γ pl)
+        (MallocngBlock γ) Pure.MAX_MALLOC_REQ physAvail slotsAvail 4928) := by
+  apply AbiCallOk.of_exact_stack; intro rb0 hsp0
+  dsimp only [callocStepSpec, callocNonOomSpec]
+  let total := rb0.x0.toNat * rb0.x1.toNat
+  refine Reaches.assert_pure
+    (φ := 1 ≤ total ∧ total ≤ Pure.MAX_MALLOC_REQ ∧
+      Pure.mallocPhysCost total ≤ physAvail ∧ Pure.mallocSlotsCost total ≤ slotsAvail)
+    (by sep_frame) fun ⟨h1, hmax, hpcost, hscost⟩ => ?_
+  have hle_slot : ∀ (hpa : vg ≠ .gib64 → physAvail ≤ vg.slotBytes), total ≤ maxMmapSlotReqAt vg := by
+    intro hpa
+    cases vg with
+    | gib64 => exact hmax
+    | gib2 | gib1 | mib512 | mib256 | mib64 =>
+      have hsb := hpa (by decide)
+      by_cases hlt : total < Pure.MMAP_THRESHOLD
+      · unfold Pure.MMAP_THRESHOLD at hlt
+        simp only [maxMmapSlotReqAt_gib2, maxMmapSlotReqAt_gib1, maxMmapSlotReqAt_mib512,
+          maxMmapSlotReqAt_mib256, maxMmapSlotReqAt_mib64] <;> omega
+      · have hpc_ge : total + 16384 ≤ Pure.mallocPhysCost total := by
+          unfold Pure.mallocPhysCost
+          simp only [hlt, ↓reduceIte]
+          have := AtomSep.Pure.le_pageAlignUp (total + 20)
+          omega
+        simp only [VaGranularity.slotBytes, maxMmapSlotReqAt_gib2, maxMmapSlotReqAt_gib1,
+          maxMmapSlotReqAt_mib512, maxMmapSlotReqAt_mib256, maxMmapSlotReqAt_mib64] at hsb ⊢ <;>
+          omega
+  by_cases hgib64 : vg = .gib64
+  · subst hgib64
+    have hok := calloc_full_pq_sym_ok_at (vg := .gib64) (P := P) (Q := Q) (γ := γ)
+      hpl hplExt deps hctx hcode_calloc hcode_allzerop hmemset physAvail slotsAvail
+      hslot (fun st st' newG pe se req pr sr hge hle => hmmap st st' newG pe se req pr sr hge hle)
+      hmeta_guard
+      (fun _ _ _ _ _ _ _ _ _ _ _ => trivial)
+      rb0 4928 hsp0 (Nat.le_refl _)
+    refine Reaches.mono_pre ?_ hok
+    dsimp only [callocStepSpec, callocNonOomSpec, maxMmapSlotReqAt]
+    have hp : 1 ≤ total ∧ total ≤ Pure.MAX_MALLOC_REQ ∧
+        Pure.mallocPhysCost total ≤ physAvail ∧ Pure.mallocSlotsCost total ≤ slotsAvail :=
+      ⟨h1, hmax, hpcost, hscost⟩
+    sep_frame
+  · have hex_pa : MallocngHeapPAt vg P γ pl physAvail slotsAvail ⊢
+        (⌜physAvail ≤ vg.slotBytes⌝ ∗ MallocngHeapPAt vg P γ pl physAvail slotsAvail) := by
+      unfold MallocngHeapPAt
+      refine sepExists_elim fun st => sepExists_elim fun pe =>
+        sepExists_elim fun se => sepExists_elim fun retiredIds => ?_
+      refine pure_sepConj_elim_left fun ⟨hinv, hcap, hP⟩ => ?_
+      refine pure_sepConj_intro_left (hP_slot hgib64 st pe se hinv hcap hP) ?_
+      refine Entails.trans ?_ (sepExists_intro _ st)
+      refine Entails.trans ?_ (sepExists_intro _ pe)
+      refine Entails.trans ?_ (sepExists_intro _ se)
+      refine Entails.trans ?_ (sepExists_intro _ retiredIds)
+      exact pure_sepConj_intro_left ⟨hinv, hcap, hP⟩ Entails.rfl
+    refine Reaches.assert_pure (φ := physAvail ≤ vg.slotBytes)
+      (Entails.trans (Q := MallocngHeapPAt vg P γ pl physAvail slotsAvail) (by sep_frame)
+        (Entails.trans hex_pa (by sep_frame))) fun hpa => ?_
+    have hmax_vg : total ≤ maxMmapSlotReqAt vg := hle_slot (fun _ => hpa)
+    have hok := calloc_full_pq_sym_ok_at (vg := vg) (P := P) (Q := Q) (γ := γ)
+      hpl hplExt deps hctx hcode_calloc hcode_allzerop hmemset physAvail slotsAvail
+      hslot
+      (fun st st' newG pe se req pr sr hge hle =>
+        hmmap st st' newG pe se req pr sr hge
+          (Nat.le_trans hle (by
+            cases vg <;> simp [maxMmapSlotReqAt, Pure.MAX_MALLOC_REQ] at hgib64 ⊢ <;> omega)))
+      hmeta_guard
+      (fun tot st pe se hge _ hpc hsc hinv hcap hP => by
+        have hpa' := hP_slot hgib64 st pe se hinv hcap hP
+        have hpg_le : Arm64.pageAlignUp (tot + 20) ≤ vg.slotBytes := by
+          have hcost : Pure.mallocPhysCost tot = Arm64.pageAlignUp (tot + 20) + 16384 := by
+            unfold Pure.mallocPhysCost; simp [Nat.not_lt.mpr hge]; rfl
+          omega
+        have hsl_ge : 12 ≤ slotsAvail + se := by
+          have hcs : Pure.mallocSlotsCost tot = 12 := by
+            unfold Pure.mallocSlotsCost; simp [Nat.not_lt.mpr hge]
+          omega
+        cases vg <;>
+          simp [largeVaReserveGuardAt, VaGranularity.slotBytes, VaGranularity.maxVmaBytes] at hgib64 hpg_le ⊢ <;>
+          omega)
+      rb0 4928 hsp0 (Nat.le_refl _)
+    refine Reaches.mono_pre ?_ hok
+    dsimp only [callocStepSpec, callocNonOomSpec]
+    have hp : 1 ≤ total ∧ total ≤ maxMmapSlotReqAt vg ∧
+        Pure.mallocPhysCost total ≤ physAvail ∧ Pure.mallocSlotsCost total ≤ slotsAvail :=
+      ⟨h1, hmax_vg, hpcost, hscost⟩
+    sep_frame
+
+/-- Granularity-generic (`vg : VaGranularity`, covering `.gib2` and `.gib64`) full-range zeroed
+    `calloc` contract over `MallocngHeapAt vg γ pl` (`1 ≤ nmemb * sz ≤ maxMmapSlotReqAt vg`,
+    strong `malloc_allzeropAtom`). -/
+theorem calloc_full_sym_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {γ : GName} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (hplExt : MallocngExtPlacement pl)
+    (deps : MallocngDepsIfaceAt vg onExit pl)
+    {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
+    {randPtr : BitVec 64} {rand16 : List (BitVec 8)} {secureByte : BitVec 8}
+    (hctx : ctx ⊢ MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (hcode_calloc : ctx ⊢ CodeAtomLoaded callocAtom pl)
+    (hcode_allzerop : ctx ⊢ CodeAtomLoaded malloc_allzeropAtom pl)
+    (hmemset : AbiCallOk onExit (pl.symAddr "memset") ctx memsetUninitSpec)
+    (physAvail slotsAvail : Nat)
+    (hmeta_guard : ∀ (st : Pure.MallocngState) (pe : Nat),
+      Pure.MallocngStateInv st →
+      4096 * st.metaAreas.length + (st.groups.map Pure.GroupDesc.physBytes).sum +
+        physAvail + pe ≤ maxHeapPhysInit vg →
+      metaShiftGuardAt vg st 25 := by
+        intros
+        simp only [metaShiftGuardAt_gib64, metaShiftGuardAt_gib2, metaShiftGuardAt_gib1,
+          metaShiftGuardAt_mib512, metaShiftGuardAt_mib256, metaShiftGuardAt_mib64] <;>
+        first | trivial | assumption | omega)
+    (hva_guard : ∀ (total : Nat),
+      Pure.MMAP_THRESHOLD ≤ total → total ≤ maxMmapSlotReqAt vg →
+      Pure.mallocPhysCost total ≤ physAvail → Pure.mallocSlotsCost total ≤ slotsAvail →
+      largeVaReserveGuardAt vg (Arm64.pageAlignUp (total + 20)) slotsAvail := by
+        intros
+        simp only [largeVaReserveGuardAt_gib64, largeVaReserveGuardAt_gib2,
+          largeVaReserveGuardAt_gib1, largeVaReserveGuardAt_mib512,
+          largeVaReserveGuardAt_mib256, largeVaReserveGuardAt_mib64] <;>
+        first | trivial | assumption | omega) :
+    AbiCallOk onExit (pl.symAddr "calloc") ctx
+      (callocNonOomSpec (MallocngHeapAt vg γ pl) (MallocngBlock γ)
+        (maxMmapSlotReqAt vg) physAvail slotsAvail 4928) := by
+  have h0 := calloc_full_pq_sym_ok_at
+    (vg := vg) (P := fun _ _ _ _ _ => True) (Q := fun _ _ _ _ _ => True) (γ := γ)
+    hpl hplExt deps hctx hcode_calloc hcode_allzerop hmemset physAvail slotsAvail
+    (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial)
+    (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial)
+    (fun st pe _ hinv hcap _ => hmeta_guard st pe hinv hcap)
+    (fun total _ _ _ hge hhi hpc hsc _ _ _ =>
+      largeVaReserveGuardAt_mono (hva_guard total hge hhi hpc hsc) (Nat.le_refl _) (Nat.le_add_right _ _))
+  rw [MallocngHeapPAt_true_fn_eq vg γ pl, callocStepSpec_self] at h0
+  exact h0
+
+/-- Alias for `calloc_full_sym_ok_at` (`vg : VaGranularity`, covering `.gib2` and `.gib64`). -/
+abbrev calloc_full_ok_at := @calloc_full_sym_ok_at
+
+/-- `.gib64` full-range zeroed `calloc` contract over `MallocngHeap γ pl`
+    (`1 ≤ nmemb * sz ≤ Pure.MAX_MALLOC_REQ`, `stackNeed := 4928`, strong `malloc_allzeropAtom`). -/
+theorem calloc_full_sym_ok {onExit : ProcessOutcome → Prop}
+    {ctx : SepProp} [SepPersistent ctx] {γ : GName} {pl : LinkPlacement}
+    (hpl : MallocngPlacement pl) (hplExt : MallocngExtPlacement pl)
+    (deps : MallocngDepsIface onExit pl)
+    {auxvPtr : BitVec 64} {pairs : List (BitVec 64 × BitVec 64)}
+    {randPtr : BitVec 64} {rand16 : List (BitVec 8)} {secureByte : BitVec 8}
+    (hctx : ctx ⊢ MallocngCodeRodataCtx pl deps.Ctx auxvPtr pairs randPtr rand16 secureByte)
+    (hcode_calloc : ctx ⊢ CodeAtomLoaded callocAtom pl)
+    (hcode_allzerop : ctx ⊢ CodeAtomLoaded malloc_allzeropAtom pl)
+    (hmemset : AbiCallOk onExit (pl.symAddr "memset") ctx memsetUninitSpec)
+    (physAvail slotsAvail : Nat) :
+    AbiCallOk onExit (pl.symAddr "calloc") ctx
+      (callocNonOomSpec (MallocngHeap γ pl) (MallocngBlock γ)
+        Pure.MAX_MALLOC_REQ physAvail slotsAvail 4928) := by
+  simpa only [MallocngHeapAt_gib64, maxMmapSlotReqAt] using
+    calloc_full_sym_ok_at (vg := .gib64) hpl hplExt deps.toAtGib64 hctx
+      hcode_calloc hcode_allzerop hmemset physAvail slotsAvail
+
+/-- Alias for `calloc_full_sym_ok` (`.gib64`). -/
+abbrev calloc_full_ok := @calloc_full_sym_ok
 
 end VerifiedLibraries.Mallocng
 

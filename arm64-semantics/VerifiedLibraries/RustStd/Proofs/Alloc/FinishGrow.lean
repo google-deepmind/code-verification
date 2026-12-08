@@ -32,7 +32,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries.Mallocng
 
 /-- Contract for `__rust_no_alloc_shim_is_unstable_v2()` (`ret`). -/
@@ -41,11 +41,7 @@ def rustNoAllocShimSpec : AbiSpec where
   pre := fun _ => emp
   post := fun _ _ => emp
 
-theorem rustNoAllocShimSpec_frameX16 : rustNoAllocShimSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rustNoAllocShimSpec_frameX30 : rustNoAllocShimSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rustNoAllocShimSpec
 
 /-- Non-OOM fresh-allocation contract for `RawVecInner::finish_grow` when `old_cap = 0`
     (`rb.x0 = outPtr`, `rb.x1 = 0#64`, `rb.x3 = new_cap`, `rb.x4 = align`, `rb.x5 = elem_size`). -/
@@ -81,17 +77,7 @@ def finishGrowFreshSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 → 
     heap (physAvail - Mallocng.Pure.mallocPhysCost newReq)
       (slotsAvail - Mallocng.Pure.mallocSlotsCost newReq)
 
-theorem finishGrowFreshSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (outPtr : BitVec 64)
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (finishGrowFreshSpec heap block outPtr physAvail slotsAvail allocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem finishGrowFreshSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (outPtr : BitVec 64)
-    (physAvail slotsAvail allocStackNeed : Nat) :
-    (finishGrowFreshSpec heap block outPtr physAvail slotsAvail allocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames finishGrowFreshSpec
 
 /-- Non-OOM growth contract for `RawVecInner::finish_grow` when `old_cap > 0` (`rb.x1 ≠ 0#64`,
     `rb.x0 = outPtr`, `rb.x2 = oldPtr`, `rb.x3 = new_cap`, `rb.x4 = align`, `rb.x5 = elem_size`). -/
@@ -138,17 +124,7 @@ def finishGrowReallocSpec (heap : Nat → Nat → SepProp) (block : BitVec 64 �
     heap (physAvail - Mallocng.Pure.reallocPhysCost newReq + Mallocng.Pure.freePhysRefund oldReq)
       (slotsAvail - Mallocng.Pure.reallocSlotsCost newReq)
 
-theorem finishGrowReallocSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (physAvail slotsAvail reallocStackNeed : Nat) :
-    (finishGrowReallocSpec heap block outPtr oldPtr bs physAvail slotsAvail reallocStackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem finishGrowReallocSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (outPtr oldPtr : BitVec 64) (bs : List (BitVec 8))
-    (physAvail slotsAvail reallocStackNeed : Nat) :
-    (finishGrowReallocSpec heap block outPtr oldPtr bs physAvail slotsAvail reallocStackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames finishGrowReallocSpec
 
 private theorem max_malloc_req_lt_pow64 : Mallocng.Pure.MAX_MALLOC_REQ < 2 ^ 64 := by
   dsimp [Mallocng.Pure.MAX_MALLOC_REQ]

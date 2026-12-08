@@ -18,15 +18,7 @@ import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepShpIj
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindStepShpCr
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrReceiveClosed
 
-/-!
-# Receive-tail shape (`RecvTailShp`, #66 Track B)
-
-Untrusted, proofs only. Assembles `HaltedKindStepShp.RecvTailShp` (the `hTail` input of
-`HaltedKindStepShpPre.stepShp_hTail`) from the three receive-arm shape statements via
-`recvTailShp_of_arms`: `dlArmShp` (`HaltedKindStepShpDl`), `ijArmShp` (`HaltedKindStepShpIj`,
-given `DrReceiveSemNF`), and `crArmShp` (`HaltedKindStepShpCr`). `recvTailShp_full` discharges
-`DrReceiveSemNF` with P3b-3's `drReceiveSemNF_full`, so it is unconditional.
--/
+/-! # Receive-tail shape (`HaltedKindStepShpRecvTail`) -/
 
 public section
 
@@ -46,16 +38,12 @@ open Computational.Proofs.WordRAM.Form1.Composition.HaltedKindDrRecvSem (DrRecei
 variable {S : Setup} {ℓ : ℕ} {Pt : Type} [BitCodec Pt] {MP : ModelPrimArgs ℓ Pt} {w : ℕ}
   {hWin : RAMWordWindow w} {cap : ℕ}
 
-/-- **Receive-tail shape** (`RecvTailShp`), given the DR receive semantics (needed by the inject
-arm only). -/
 theorem recvTailShp
     (hRecv : DrReceiveSemNF S ℓ Pt MP w (hwPos hWin) (compKindAnsPred S ℓ Pt MP w (hwPos hWin) cap)) :
     RecvTailShp S ℓ Pt MP w hWin cap :=
   recvTailShp_of_arms HaltedKindStepShpDl.dlArmShp (HaltedKindStepShpIj.ijArmShp hRecv)
     HaltedKindStepShpCr.crArmShp
 
-/-- **Receive-tail shape**, fully closed (`DrReceiveSemNF` from
-`HaltedKindDrReceiveClosed.drReceiveSemNF_full`). -/
 theorem recvTailShp_full : RecvTailShp S ℓ Pt MP w hWin cap :=
   recvTailShp HaltedKindDrReceiveClosed.drReceiveSemNF_full
 

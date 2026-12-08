@@ -62,10 +62,8 @@ private theorem encodeOptMessage_sub_len_le {S : Type} (encodeRaw : S → Bytes)
 
 /-- `Proto.mergeFieldsLoop` on `VersionNegotiationPB.encodeRaw vn` (with byte length `< 2^64` and
 `1 ≤ depth'`) from `default` returns `.ok vn`. -/
-theorem versionNegotiationPB_mergeFieldsLoop_encodeRaw
-    (vn : VersionNegotiationPB) {depth' : Nat}
-    (hlen : (VersionNegotiationPB.encodeRaw vn).length < 2 ^ 64)
-    (hdepth : 1 ≤ depth') :
+theorem versionNegotiationPB_mergeFieldsLoop_encodeRaw (vn : VersionNegotiationPB) {depth' : Nat}
+    (hlen : (VersionNegotiationPB.encodeRaw vn).length < 2 ^ 64) (hdepth : 1 ≤ depth') :
     Proto.mergeFieldsLoop VersionNegotiationPB.mergeField
       (VersionNegotiationPB.encodeRaw vn).length default (VersionNegotiationPB.encodeRaw vn) depth' = .ok vn := by
   obtain ⟨d, rfl⟩ : ∃ d, depth' = d + 1 := ⟨depth' - 1, by omega⟩
@@ -121,11 +119,9 @@ theorem versionNegotiationPB_mergeFieldsLoop_encodeRaw
     subst hcp
     rfl
 
-theorem pqRatchetState_step_tag1
-    (m0 : PqRatchetState) (opt : Option VersionNegotiationPB) (rest : Bytes) (d : Nat)
+theorem pqRatchetState_step_tag1 (m0 : PqRatchetState) (opt : Option VersionNegotiationPB) (rest : Bytes) (d : Nat)
     (hm0 : m0.versionNegotiation = none)
-    (hlen : (Proto.encodeOptMessage VersionNegotiationPB.encodeRaw 1#32 opt ++ rest).length < 2 ^ 64)
-    (hd : 1 ≤ d) :
+    (hlen : (Proto.encodeOptMessage VersionNegotiationPB.encodeRaw 1#32 opt ++ rest).length < 2 ^ 64) (hd : 1 ≤ d) :
     Proto.mergeFieldsLoop PqRatchetState.mergeField
       (Proto.encodeOptMessage VersionNegotiationPB.encodeRaw 1#32 opt ++ rest).length
       m0 (Proto.encodeOptMessage VersionNegotiationPB.encodeRaw 1#32 opt ++ rest) (d + 1) =
@@ -157,16 +153,12 @@ theorem pqRatchetState_step_tag1
     rw [versionNegotiationPB_mergeFieldsLoop_encodeRaw vn hsub hd]
     rfl
 
-theorem pqRatchetState_step_tag2
-    (m0 st : PqRatchetState) (opt : Option ChainPB) (rest : Bytes) (d : Nat)
-    (hm0 : m0.chain = none)
-    (hlen : (Proto.encodeOptMessage ChainPB.encodeRaw 2#32 opt ++ rest).length < 2 ^ 64)
-    (hd : 1 ≤ d)
-    (hloop : Proto.mergeFieldsLoop PqRatchetState.mergeField
+theorem pqRatchetState_step_tag2 (m0 st : PqRatchetState) (opt : Option ChainPB) (rest : Bytes) (d : Nat)
+    (hm0 : m0.chain = none) (hlen : (Proto.encodeOptMessage ChainPB.encodeRaw 2#32 opt ++ rest).length < 2 ^ 64)
+    (hd : 1 ≤ d) (hloop : Proto.mergeFieldsLoop PqRatchetState.mergeField
       (Proto.encodeOptMessage ChainPB.encodeRaw 2#32 opt ++ rest).length
       m0 (Proto.encodeOptMessage ChainPB.encodeRaw 2#32 opt ++ rest) (d + 1) = .ok st) :
-    ∃ m1 : PqRatchetState,
-      m1.versionNegotiation = m0.versionNegotiation ∧
+    ∃ m1 : PqRatchetState, m1.versionNegotiation = m0.versionNegotiation ∧
       (∀ c ∈ m1.chain, ∃ c₀ ∈ opt, c.params = c₀.params) ∧
       Proto.mergeFieldsLoop PqRatchetState.mergeField rest.length m1 rest (d + 1) = .ok st := by
   cases opt with
@@ -182,8 +174,7 @@ theorem pqRatchetState_step_tag2
       simp only [List.length_append] at hlen
       omega
     dsimp only [Proto.encodeOptMessage] at hloop
-    rw [mergeFieldsLoop_encodeMessage protoPrefixStep_pqRatchetState_mergeField
-          ChainPB.mergeField ChainPB.encodeRaw
+    rw [mergeFieldsLoop_encodeMessage protoPrefixStep_pqRatchetState_mergeField ChainPB.mergeField ChainPB.encodeRaw
           (fun m v => { m with chain := some v })
           m0 (m0.chain.getD default) ch 2#32 rest d
           (by decide) (by decide) hsub
@@ -210,10 +201,8 @@ def encodeOptInner : Option PqRatchetState.Inner → Bytes
   | none => []
   | some i => PqRatchetState.Inner.encode i
 
-theorem pqRatchetState_step_tag3
-    (m1 st : PqRatchetState) (optInner : Option PqRatchetState.Inner) (d : Nat)
-    (hlen : (encodeOptInner optInner).length < 2 ^ 64)
-    (hloop : Proto.mergeFieldsLoop PqRatchetState.mergeField
+theorem pqRatchetState_step_tag3 (m1 st : PqRatchetState) (optInner : Option PqRatchetState.Inner) (d : Nat)
+    (hlen : (encodeOptInner optInner).length < 2 ^ 64) (hloop : Proto.mergeFieldsLoop PqRatchetState.mergeField
       (encodeOptInner optInner).length m1 (encodeOptInner optInner) (d + 1) = .ok st) :
     st.versionNegotiation = m1.versionNegotiation ∧ st.chain = m1.chain := by
   cases optInner with
@@ -254,8 +243,7 @@ theorem pqRatchetState_step_tag3
         subst hst
         exact ⟨rfl, rfl⟩
 
-private theorem pqRatchetState_encodeRaw_eq (m : PqRatchetState) :
-    PqRatchetState.encodeRaw m =
+private theorem pqRatchetState_encodeRaw_eq (m : PqRatchetState) : PqRatchetState.encodeRaw m =
       Proto.encodeOptMessage VersionNegotiationPB.encodeRaw 1#32 m.versionNegotiation ++
       (Proto.encodeOptMessage ChainPB.encodeRaw 2#32 m.chain ++ encodeOptInner m.inner) := by
   unfold PqRatchetState.encodeRaw encodeOptInner
@@ -264,8 +252,7 @@ private theorem pqRatchetState_encodeRaw_eq (m : PqRatchetState) :
 /-- Decoding `PqRatchetState.encodeRaw m` (when `< 2^64` bytes) preserves `versionNegotiation` and
 all `chain` parameters. -/
 theorem pqRatchetState_decode_encodeRaw_params
-    {m st : PqRatchetState}
-    (hlen : (PqRatchetState.encodeRaw m).length < 2 ^ 64)
+    {m st : PqRatchetState} (hlen : (PqRatchetState.encodeRaw m).length < 2 ^ 64)
     (hdec : PqRatchetState.decode (PqRatchetState.encodeRaw m) = .ok st) :
     (∀ c ∈ st.chain, ∃ c₀ ∈ m.chain, c.params = c₀.params) ∧
     st.versionNegotiation = m.versionNegotiation := by
@@ -273,8 +260,7 @@ theorem pqRatchetState_decode_encodeRaw_params
     (PqRatchetState.encodeRaw m).length default (PqRatchetState.encodeRaw m) (99 + 1) = .ok st at hdec
   rw [pqRatchetState_encodeRaw_eq m] at hlen hdec
   rw [pqRatchetState_step_tag1 default m.versionNegotiation _ 99 rfl hlen (by decide)] at hdec
-  have hlen2 : (Proto.encodeOptMessage ChainPB.encodeRaw 2#32 m.chain ++
-      encodeOptInner m.inner).length < 2 ^ 64 := by
+  have hlen2 : (Proto.encodeOptMessage ChainPB.encodeRaw 2#32 m.chain ++ encodeOptInner m.inner).length < 2 ^ 64 := by
     simp only [List.length_append] at hlen ⊢
     omega
   obtain ⟨m1, hvn1, hch1, hdec2⟩ := pqRatchetState_step_tag2
@@ -291,8 +277,7 @@ theorem pqRatchetState_decode_encodeRaw_params
 
 /-- Unfolded `SpqrOooBounded` consequence for `PqRatchetState.encodeRaw m`. -/
 theorem ooo_of_decodeState
-    {m : PqRatchetState}
-    (hlen : (PqRatchetState.encodeRaw m).length < 2 ^ 64)
+    {m : PqRatchetState} (hlen : (PqRatchetState.encodeRaw m).length < 2 ^ 64)
     (hch : ∀ c ∈ m.chain, ∀ p ∈ c.params, p.maxOooKeysOrDefault.toNat ≤ 2000)
     (hvn : ∀ v ∈ m.versionNegotiation, ∀ p ∈ v.chainParams, p.maxOooKeysOrDefault.toNat ≤ 2000) :
     ∀ st, PqRatchetState.decode (PqRatchetState.encodeRaw m) = .ok st →

@@ -13,7 +13,7 @@ public import ProofLib
 public import VerifiedLibraries.MuslRust
 public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.CryptoGames.KEM.MlKem
-public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Defs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Prologue -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16
@@ -37,18 +37,18 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps2DeserMul
 
 open Arm64 (leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon.Pure (leBytes128_length)
-open Carbon (Dfrac SepProp SepPersistent Entails MachineRegs Reaches
+open AtomSep.Pure (leBytes128_length)
+open AtomSep (Dfrac SepProp SepPersistent Entails MachineRegs Reaches
   ptsTo ptsTo_append ptsTo_uninit_of_full ptsToUninit ptsToUninit_add
   regsOwn StackBelow sepConj_mono sepConj_mono_left sepConj_mono_right)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.MuslRust (memcpyAtom)
 open CryptoGames.MLKEM (Poly16 byteDecodeRaw bytesToPoly16 decodeAndDecompress neonPolyNttMul16)
 open LibsignalBinary.Generated.Crypto (
   cst16_off3b70Atom cst16_off3b80Atom lanon_20fd3809e27370e8d94213001821c248_0Atom
 )
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (PolyVec128)
-open LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase (shiftPl)
+open LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase (shiftPl)
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Defs (
   pairSlots pairSlots_congr pairSlots_eq_ptsTo pairSlots_to_ptsToUninit
   poly16ToBytes poly16ToBytes_length bytesToPoly16_poly16ToBytes
@@ -84,7 +84,7 @@ private theorem pairSlots_to_uninitSlots32_16 (sp : BitVec 64) (off : Nat)
     (f : Nat → BitVec 128 × BitVec 128)
     (hoff : off + 512 ≤ 2 ^ 64)
     (hva : (sp + BitVec.ofNat 64 off).toNat + 512 ≤ 2 ^ 64) :
-    pairSlots 16 (sp + BitVec.ofNat 64 off) f ⊢ Carbon.bupd (uninitSlots sp off 16 32) := by
+    pairSlots 16 (sp + BitVec.ofNat 64 off) f ⊢ AtomSep.bupd (uninitSlots sp off 16 32) := by
   refine Entails.trans (pairSlots_to_ptsToUninit 16 (sp + BitVec.ofNat 64 off) f hva) ?_
   rw [show (32 * 16 : Nat) = 16 * 32 from rfl,
       ptsToUninit_eq_uninitSlots sp off 16 32 (by omega)]
@@ -153,12 +153,12 @@ private theorem step_p5_j01 {onExit : ProcessOutcome → Prop}
   have hdem0 :
       (pairSlots 16 (sp + 0xb70#64) (fun c => (acc1 ⟨(2 * c) % 32, by omega⟩, acc1 ⟨(2 * c + 1) % 32, by omega⟩)) ∗
        pairSlots 16 (sp + 0x1570#64) (polyPairFn (neonPolyNttMul16 tHat0 r0))) ⊢
-      Carbon.bupd (uninitSlots sp 0xb70 16 32 ∗ uninitSlots sp 0x1570 16 32) :=
+      AtomSep.bupd (uninitSlots sp 0xb70 16 32 ∗ uninitSlots sp 0x1570 16 32) :=
     Entails.trans
       (sepConj_mono
         (pairSlots_to_uninitSlots32_16 sp 0xb70 _ (by decide) (by rw [hsp_off 0xb70 (by decide)]; omega))
         (pairSlots_to_uninitSlots32_16 sp 0x1570 _ (by decide) (by rw [hsp_off 0x1570 (by decide)]; omega)))
-      (Carbon.bupd_sepConj _ _)
+      (AtomSep.bupd_sepConj _ _)
   sep_rw [hdem0]
   have hx10_j1 : rb5_0.x10 = sp + 0x2d0#64 := by rw [hx10_5_0, BitVec.add_assoc]; rfl
   have hx20_j1 : rb5_0.x20 = sp + 0x1170#64 := by rw [hx20_5_0, BitVec.add_assoc]; rfl
@@ -171,12 +171,12 @@ private theorem step_p5_j01 {onExit : ProcessOutcome → Prop}
   have hdem1 :
       (pairSlots 16 (sp + 0xb70#64) (fun c => (acc2 ⟨(2 * c) % 32, by omega⟩, acc2 ⟨(2 * c + 1) % 32, by omega⟩)) ∗
        pairSlots 16 (sp + 0x1570#64) (polyPairFn (neonPolyNttMul16 tHat1 r1))) ⊢
-      Carbon.bupd (uninitSlots sp 0xb70 16 32 ∗ uninitSlots sp 0x1570 16 32) :=
+      AtomSep.bupd (uninitSlots sp 0xb70 16 32 ∗ uninitSlots sp 0x1570 16 32) :=
     Entails.trans
       (sepConj_mono
         (pairSlots_to_uninitSlots32_16 sp 0xb70 _ (by decide) (by rw [hsp_off 0xb70 (by decide)]; omega))
         (pairSlots_to_uninitSlots32_16 sp 0x1570 _ (by decide) (by rw [hsp_off 0x1570 (by decide)]; omega)))
-      (Carbon.bupd_sepConj _ _)
+      (AtomSep.bupd_sepConj _ _)
   sep_rw [hdem1]
   have hx10_j2 : rb5_1.x10 = sp + 0x4d0#64 := by rw [hx10_5_1, BitVec.add_assoc]; rfl
   have hx20_j2 : rb5_1.x20 = sp + 0x1370#64 := by rw [hx20_5_1, BitVec.add_assoc]; rfl
@@ -350,12 +350,12 @@ theorem step_encaps2_p0_p5 {onExit : ProcessOutcome → Prop}
       (byteDecode12_poly16_size _ (by simp [hekLen])) (by rw [hsp_off 0x1370 (by decide)]; omega)
   have hbupd_init :
       (ptsTo (sp + 0xb70#64) .full (List.replicate 512 0#8) ∗ ptsToUninit (sp + 0x1570#64) 512) ⊢
-      Carbon.bupd (uninitSlots sp 0xb70 16 32 ∗ uninitSlots sp 0x1570 16 32) := by
+      AtomSep.bupd (uninitSlots sp 0xb70 16 32 ∗ uninitSlots sp 0x1570 16 32) := by
     refine Entails.trans (sepConj_mono_left _ (ptsTo_uninit_of_full _ _)) ?_
     rw [List.length_replicate, show (512 : Nat) = 16 * 32 from rfl,
         ptsToUninit_eq_uninitSlots sp 0xb70 16 32 (by decide),
         ptsToUninit_eq_uninitSlots sp 0x1570 16 32 (by decide)]
-    exact Carbon.bupd_frame_r _ _
+    exact AtomSep.bupd_frame_r _ _
   refine with_roData_ptsTo lanon_20fd3809e27370e8d94213001821c248_0Atom hro_zetas (hlen := rfl)
     (hk := fun _hal_z _hbnd_z => ?_)
   let zBase := pl.atomAddr lanon_20fd3809e27370e8d94213001821c248_0Atom.id
@@ -427,20 +427,20 @@ theorem step_encaps2_p0_p5 {onExit : ProcessOutcome → Prop}
        ptsTo (sp + 0x1170#64) .full (poly16ToBytes tHat1) ∗
        pairSlots32 16 (sp + 0x1370#64) (polyPairFn tHat2) ∗
        pairSlots 16 (sp + 0x1570#64) (polyPairFn (neonPolyNttMul16 tHat2 (bytesToPoly16 es2)))) ⊢
-      Carbon.bupd (ptsToUninit sp 0xd0 ∗ ptsToUninit (sp + 0xf70#64) 2048) := by
+      AtomSep.bupd (ptsToUninit sp 0xd0 ∗ ptsToUninit (sp + 0xf70#64) 2048) := by
     rw [pairSlots32_eq_pairSlots, ← ht2_slots]
     have hd0 : (ptsTo sp .full (leBytes128 (acc3 ⟨12, by decide⟩)) ∗
-        pairSlots 6 (sp + 0x10#64) (accSpillFn acc3)) ⊢ Carbon.bupd (ptsToUninit sp 0xd0) := by
+        pairSlots 6 (sp + 0x10#64) (accSpillFn acc3)) ⊢ AtomSep.bupd (ptsToUninit sp 0xd0) := by
       refine Entails.trans (sepConj_mono (ptsTo_uninit_of_full _ _)
         (pairSlots_to_ptsToUninit 6 (sp + 0x10#64) _ (by rw [hsp_off 0x10 (by decide)]; omega))) ?_
       rw [leBytes128_length, show (0xd0 : Nat) = 16 + 32 * 6 from rfl, ptsToUninit_add (by decide),
           show BitVec.ofNat 64 16 = 0x10#64 from rfl]
-      exact Carbon.bupd_sepConj _ _
+      exact AtomSep.bupd_sepConj _ _
     have hf70 : (ptsTo (sp + 0xf70#64) .full (poly16ToBytes tHat0) ∗
         ptsTo (sp + 0x1170#64) .full (poly16ToBytes tHat1) ∗
         ptsTo (sp + 0x1370#64) .full (poly16ToBytes tHat2) ∗
         pairSlots 16 (sp + 0x1570#64) (polyPairFn (neonPolyNttMul16 tHat2 (bytesToPoly16 es2)))) ⊢
-        Carbon.bupd (ptsToUninit (sp + 0xf70#64) 2048) := by
+        AtomSep.bupd (ptsToUninit (sp + 0xf70#64) 2048) := by
       refine Entails.trans (sepConj_mono (ptsTo_uninit_of_full _ _)
         (sepConj_mono (ptsTo_uninit_of_full _ _)
           (sepConj_mono (ptsTo_uninit_of_full _ _)
@@ -453,9 +453,9 @@ theorem step_encaps2_p0_p5 {onExit : ProcessOutcome → Prop}
           show (sp + 0x1170#64) + BitVec.ofNat 64 512 = sp + 0x1370#64 by rw [BitVec.add_assoc]; rfl,
           show (sp + 0x1370#64) + BitVec.ofNat 64 512 = sp + 0x1570#64 by rw [BitVec.add_assoc]; rfl]
       exact Entails.trans (sepConj_mono_right _
-        (Entails.trans (sepConj_mono_right _ (Carbon.bupd_sepConj _ _)) (Carbon.bupd_sepConj _ _)))
-        (Carbon.bupd_sepConj _ _)
-    refine Entails.trans ?_ (Entails.trans (sepConj_mono hd0 hf70) (Carbon.bupd_sepConj _ _))
+        (Entails.trans (sepConj_mono_right _ (AtomSep.bupd_sepConj _ _)) (AtomSep.bupd_sepConj _ _)))
+        (AtomSep.bupd_sepConj _ _)
+    refine Entails.trans ?_ (Entails.trans (sepConj_mono hd0 hf70) (AtomSep.bupd_sepConj _ _))
     sep_cancel
   sep_rw [hdot_ptsTo, hbupd_end, ← hes_split]
   refine Reaches.mono_pre (by sep_cancel)

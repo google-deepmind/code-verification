@@ -36,13 +36,13 @@ public section
 namespace LibsignalBinary.Proofs.Cli.ExtDepsStoresLayout
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec ValidRelFilePath cStringOfBytes
   emp ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit ptsTo_append
   sepExists_intro sepExists_elim sepConj_assoc sepConj_mono sepConj_mono_right
   pure_intro pure_sepConj_elim_left pure_sepConj_intro_left pers_dup
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   LinkPlacement CodeAtom ObjDataAtom RODataAtomLoaded
   checkRODataRelocs relocSiteAt roDataAtomLoaded_bounds roDataAtomLoaded_extract_abs64
 )
@@ -62,7 +62,8 @@ open LibsignalBinary.Proofs.Protocol.DefsLayout (
 )
 open LibsignalBinary.Proofs.Cli.IoDefs (FILE_CAP)
 open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (
-  CliHrmLoadedCtx CliMainDataCtx CliMainDataCtxPart1
+  CliHrmLoadedCtx CliMainCoreLoadedCtx CliMainDataCtx CliMainDataCtxPart1
+  cliHrmLoadedCtx_to_mainCore
 )
 open LibsignalBinary.Proofs.Cli.ExtDepsTypes (
   decimalBytes pathBytes addressTextBytes
@@ -282,8 +283,7 @@ abbrev markKyberPreKeyUsedPollAtom := rNCNvXs8_NtCs1I412x8Eqqt_13libsignal_cli6s
   pre := fun _ => emp
   post := fun _ _ => emp
 
-@[simp] theorem noopRetSpec_frameX16 : noopRetSpec.FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem noopRetSpec_frameX30 : noopRetSpec.FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames noopRetSpec
 
 /-- Trait vtable `.rodata` alignment, 48-bit bounds, and method pointers (`34Atom..38Atom`). -/
 @[expose] def StoresTraitVtablesLoaded (pl : LinkPlacement) : SepProp :=
@@ -324,12 +324,12 @@ private theorem rodata_reloc_sym64 (pl : LinkPlacement) (vtAtom : ObjDataAtom)
   have h := roDataAtomLoaded_extract_abs64 vtAtom pl off (.sym sym false) 0 hok hrel
   simpa [LinkPlacement.resolveTarget, LinkPlacement.targetBase] using h
 
-/-- Extracts all 12 `Stores` trait method vtable slots and bounds from `CliHrmLoadedCtx pl`. -/
-theorem stores_trait_vtables_of_hrm_ctx {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
-    (hctx : ctx ⊢ CliHrmLoadedCtx pl) :
+/-- Extracts all 12 `Stores` trait method vtable slots and bounds from `CliMainCoreLoadedCtx pl`. -/
+theorem stores_trait_vtables_of_mainCore_ctx {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (hctx : ctx ⊢ CliMainCoreLoadedCtx pl) :
     ctx ⊢ StoresTraitVtablesLoaded pl := by
   have hmain : ctx ⊢ CliMainDataCtxPart1 pl :=
-    Entails.trans hctx (by unfold CliHrmLoadedCtx CliMainDataCtx; sep_cancel)
+    Entails.trans hctx (by unfold CliMainCoreLoadedCtx CliMainDataCtx; sep_cancel)
   have h34 : ctx ⊢ RODataAtomLoaded sessionStoreVtAtom pl :=
     Entails.trans hmain (by unfold CliMainDataCtxPart1; sep_cancel)
   have h35 : ctx ⊢ RODataAtomLoaded identityStoreVtAtom pl :=
@@ -371,7 +371,7 @@ theorem stores_trait_vtables_of_hrm_ctx {pl : LinkPlacement} {ctx : SepProp} [Se
     apply pure_sepConj_elim_left; intro p2
     apply pure_sepConj_elim_left; intro p3
     apply pure_sepConj_elim_left; intro p4
-    apply Carbon.pure_elim; intro p5
+    apply AtomSep.pure_elim; intro p5
     exact pure_intro ⟨p1.1, p1.2, p2.1, p2.2, p3.1, p3.2, p4.1, p4.2, p5.1, p5.2⟩
   unfold StoresTraitVtablesLoaded; dsimp only
   refine pers_pair hbPure ?_
@@ -387,6 +387,12 @@ theorem stores_trait_vtables_of_hrm_ctx {pl : LinkPlacement} {ctx : SepProp} [Se
   refine pers_pair (Entails.trans h37 (rodata_reloc_sym64 pl signedPreKeyStoreVtAtom 0x18 getSignedPreKeySym)) ?_
   refine pers_pair (Entails.trans h38 (rodata_reloc_sym64 pl kyberPreKeyStoreVtAtom 0x18 getKyberPreKeySym)) ?_
   exact Entails.trans h38 (rodata_reloc_sym64 pl kyberPreKeyStoreVtAtom 0x28 markKyberPreKeyUsedSym)
+
+/-- Extracts all 12 `Stores` trait method vtable slots and bounds from `CliHrmLoadedCtx pl`. -/
+theorem stores_trait_vtables_of_hrm_ctx {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (hctx : ctx ⊢ CliHrmLoadedCtx pl) :
+    ctx ⊢ StoresTraitVtablesLoaded pl :=
+  stores_trait_vtables_of_mainCore_ctx (cliHrmLoadedCtx_to_mainCore hctx)
 
 /-! ## 3. Pure `Stores` Directory & Record Evaluators (`rfl`-Aligned with `Cli.StoresDefs`) -/
 

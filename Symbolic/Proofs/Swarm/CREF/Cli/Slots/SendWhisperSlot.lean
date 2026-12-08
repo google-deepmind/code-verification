@@ -76,23 +76,19 @@ theorem snd_after_sent_of_ne_zero {r : ProtocolSetup} {t : CliTurn} {c : CliCall
   | zero => exact absurd rfl hne
   | succ _ => simp [CliTurn.after]
 
-theorem cliEntryEvents_of_send {c : CliCall} {peer : Address}
-    (hcmd : c.cmd = .send peer) :
+theorem cliEntryEvents_of_send {c : CliCall} {peer : Address} (hcmd : c.cmd = .send peer) :
     cliEntryEvents c = [.pt c.stdin, .rng c.coins] := by
   simp [cliEntryEvents, hcmd]
 
-theorem cliExitEvents_of_send_ok {c : CliCall} {peer : Address}
-    (hcmd : c.cmd = .send peer) (out : HwBytes) :
+theorem cliExitEvents_of_send_ok {c : CliCall} {peer : Address} (hcmd : c.cmd = .send peer) (out : HwBytes) :
     cliExitEvents c 0 out = [.send out] := by
   simp [cliExitEvents, hcmd]
 
 theorem after_leakRecords_of_send_ok {interp : ExternInterpretation} {r : ProtocolSetup}
     {t : CliTurn} {c : CliCall} {peer : Address} {out : HwBytes} {files : DirectorySnapshot} {retState : HwBytes}
-    (hnext : ValidCall interp r t c)
-    (hcmd : c.cmd = .send peer)
+    (hnext : ValidCall interp r t c) (hcmd : c.cmd = .send peer)
     (hrec' : (t.after r c 0 out files).records r c.party = some retState) :
-    (t.after r c 0 out files).leakRecords r =
-      fun q => if q = c.party then some retState else t.leakRecords r q := by
+    (t.after r c 0 out files).leakRecords r = fun q => if q = c.party then some retState else t.leakRecords r q := by
   funext q
   by_cases hqc : q = c.party
   · subst hqc
@@ -109,8 +105,7 @@ theorem after_leakRecords_of_send_ok {interp : ExternInterpretation} {r : Protoc
     simp [CliTurn.records, CliTurn.after, hqc]
 
 theorem after_leakRecords_of_send_fail {r : ProtocolSetup} {t : CliTurn} {c : CliCall} {peer : Address}
-    {code : Nat} {out : HwBytes} {files : DirectorySnapshot}
-    (hcmd : c.cmd = .send peer)
+    {code : Nat} {out : HwBytes} {files : DirectorySnapshot} (hcmd : c.cmd = .send peer)
     (hrec_eq : (t.after r c code out files).records r c.party = t.records r c.party) :
     (t.after r c code out files).leakRecords r = t.leakRecords r := by
   funext q

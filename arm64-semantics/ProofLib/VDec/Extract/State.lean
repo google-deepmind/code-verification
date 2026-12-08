@@ -29,7 +29,7 @@ set_option autoImplicit false
 
 namespace VDec.Extract
 
-open Arm64 Carbon VDec.IR
+open Arm64 AtomSep VDec.IR
 
 /-! ## Disjoint Read-Write Regions & Byte-Option Slices -/
 
@@ -272,36 +272,36 @@ theorem not_in_region_of_disjoint {a1 a2 addr : BitVec 64} {n1 n2 off w : Nat}
     omega
 
 @[simp] theorem readSlice_map_some (bs : List (BitVec 8)) (off len : Nat) :
-    readOptSlice (bs.map some) off len = (Carbon.Pure.readSlice bs off len).map some := by
-  simp [readOptSlice, Carbon.Pure.readSlice, List.map_take, List.map_drop]
+    readOptSlice (bs.map some) off len = (AtomSep.Pure.readSlice bs off len).map some := by
+  simp [readOptSlice, AtomSep.Pure.readSlice, List.map_take, List.map_drop]
 
 @[simp] theorem writeSlice_map_some (bs : List (BitVec 8)) (off : Nat) (patch : List (BitVec 8)) :
     writeOptSlice (bs.map some) off (patch.map some) =
-      (Carbon.Pure.writeSlice bs off patch).map some := by
-  simp [writeOptSlice, Carbon.Pure.writeSlice, List.map_append, List.map_take, List.map_drop]
+      (AtomSep.Pure.writeSlice bs off patch).map some := by
+  simp [writeOptSlice, AtomSep.Pure.writeSlice, List.map_append, List.map_take, List.map_drop]
 
 @[simp] theorem readSlice16_map_some (bs : List (BitVec 8)) (off : Nat) :
-    readOptSlice (bs.map some) off 16 = (Carbon.Pure.readSlice bs off 16).map some :=
+    readOptSlice (bs.map some) off 16 = (AtomSep.Pure.readSlice bs off 16).map some :=
   readSlice_map_some bs off 16
 
 @[simp] theorem readRWRegions16_init (base : BitVec 64) (bs : List (BitVec 8))
     (rest : List RWRegion) (addr : BitVec 64) :
     readRWRegions16 (RWRegion.init base bs :: rest) addr =
       if decide ((addr - base).toNat + 16 ≤ bs.length) then
-        .hit (Carbon.Pure.readSlice bs (addr - base).toNat 16)
+        .hit (AtomSep.Pure.readSlice bs (addr - base).toNat 16)
       else
         readRWRegions16 rest addr := by
   simp [readRWRegions16, RWRegion.init]
 
 @[simp] theorem readSlice32_map_some (bs : List (BitVec 8)) (off : Nat) :
-    readOptSlice (bs.map some) off 32 = (Carbon.Pure.readSlice bs off 32).map some :=
+    readOptSlice (bs.map some) off 32 = (AtomSep.Pure.readSlice bs off 32).map some :=
   readSlice_map_some bs off 32
 
 @[simp] theorem readRWRegions32_init (base : BitVec 64) (bs : List (BitVec 8))
     (rest : List RWRegion) (addr : BitVec 64) :
     readRWRegions32 (RWRegion.init base bs :: rest) addr =
       if decide ((addr - base).toNat + 32 ≤ bs.length) then
-        .hit (Carbon.Pure.readSlice bs (addr - base).toNat 32)
+        .hit (AtomSep.Pure.readSlice bs (addr - base).toNat 32)
       else
         readRWRegions32 rest addr := by
   simp [readRWRegions32, RWRegion.init]
@@ -314,7 +314,7 @@ private theorem memWidth_bytes_pos (w : MemWidth) : 0 < w.bytes := by
     (rest : List RWRegion) (addr : BitVec 64) (w : MemWidth) :
     readRWRegions (RWRegion.init base bs :: rest) addr w =
       if decide ((addr - base).toNat + w.bytes ≤ bs.length) then
-        .hit (Carbon.Pure.readSlice bs (addr - base).toNat w.bytes)
+        .hit (AtomSep.Pure.readSlice bs (addr - base).toNat w.bytes)
       else
         readRWRegions rest addr w := by
   simp only [readRWRegions, RWRegion.init, List.length_map, readSlice_map_some, readOptBytes_map_some]
@@ -324,7 +324,7 @@ theorem readRWRegions_init_hit {base : BitVec 64} {bs : List (BitVec 8)}
     {rest : List RWRegion} {addr : BitVec 64} {w : MemWidth}
     (h : (addr - base).toNat + w.bytes ≤ bs.length) :
     readRWRegions (RWRegion.init base bs :: rest) addr w =
-      .hit (Carbon.Pure.readSlice bs (addr - base).toNat w.bytes) := by
+      .hit (AtomSep.Pure.readSlice bs (addr - base).toNat w.bytes) := by
   simp only [readRWRegions_init, decide_eq_true h, ↓reduceIte]
 
 /-- Skip a head region in `readRWRegions` when `[addr, addr + w.bytes)` does not fit inside it. -/
@@ -386,7 +386,7 @@ theorem readRWRegions16_init_hit {base : BitVec 64} {bs : List (BitVec 8)}
     {rest : List RWRegion} {addr : BitVec 64}
     (h : (addr - base).toNat + 16 ≤ bs.length) :
     readRWRegions16 (RWRegion.init base bs :: rest) addr =
-      .hit (Carbon.Pure.readSlice bs (addr - base).toNat 16) := by
+      .hit (AtomSep.Pure.readSlice bs (addr - base).toNat 16) := by
   simp only [readRWRegions16_init, decide_eq_true h, ↓reduceIte]
 
 /-- Skip a head region in `readRWRegions16` when `[addr, addr + 16)` does not fit inside it. -/
@@ -445,7 +445,7 @@ theorem readRWRegions32_init_hit {base : BitVec 64} {bs : List (BitVec 8)}
     {rest : List RWRegion} {addr : BitVec 64}
     (h : (addr - base).toNat + 32 ≤ bs.length) :
     readRWRegions32 (RWRegion.init base bs :: rest) addr =
-      .hit (Carbon.Pure.readSlice bs (addr - base).toNat 32) := by
+      .hit (AtomSep.Pure.readSlice bs (addr - base).toNat 32) := by
   simp only [readRWRegions32_init, decide_eq_true h, ↓reduceIte]
 
 /-- Skip a head region in `readRWRegions32` when `[addr, addr + 32)` does not fit inside it. -/
@@ -504,7 +504,7 @@ theorem readRWRegions32_init_skip_disjoint {base : BitVec 64} {bs : List (BitVec
     (rest : List RWRegion) (addr : BitVec 64) (patch : List (BitVec 8)) :
     writeRWRegions (RWRegion.init base bs :: rest) addr patch =
       if decide ((addr - base).toNat + patch.length ≤ bs.length) then
-        some (RWRegion.init base (Carbon.Pure.writeSlice bs (addr - base).toNat patch) :: rest)
+        some (RWRegion.init base (AtomSep.Pure.writeSlice bs (addr - base).toNat patch) :: rest)
       else
         (writeRWRegions rest addr patch).map (RWRegion.init base bs :: ·) := by
   simp only [writeRWRegions, RWRegion.init, List.length_map, writeSlice_map_some]
@@ -514,7 +514,7 @@ theorem writeRWRegions_init_hit {base : BitVec 64} {bs : List (BitVec 8)}
     {rest : List RWRegion} {addr : BitVec 64} {patch : List (BitVec 8)}
     (h : (addr - base).toNat + patch.length ≤ bs.length) :
     writeRWRegions (RWRegion.init base bs :: rest) addr patch =
-      some (RWRegion.init base (Carbon.Pure.writeSlice bs (addr - base).toNat patch) :: rest) := by
+      some (RWRegion.init base (AtomSep.Pure.writeSlice bs (addr - base).toNat patch) :: rest) := by
   simp only [writeRWRegions_init, decide_eq_true h, ↓reduceIte]
 
 /-- Skip a head region in `writeRWRegions` when `[addr, addr + patch.length)` does not fit inside it. -/
@@ -585,7 +585,7 @@ theorem readStateMem_in {ro : List ReadRegion} {base : BitVec 64} {bs : List (Bi
     {rest : List RWRegion} {addr : BitVec 64} {w : MemWidth}
     (h : (addr - base).toNat + w.bytes ≤ bs.length) :
     readStateMem ro (RWRegion.init base bs :: rest) addr w =
-      some (Carbon.Pure.readSlice bs (addr - base).toNat w.bytes) :=
+      some (AtomSep.Pure.readSlice bs (addr - base).toNat w.bytes) :=
   readStateMem_rw_hit (readRWRegions_init_hit h)
 
 /-- Direct in-bounds reduction of `readStateMem` missing `rw` and hitting the head RO region. -/
@@ -594,7 +594,7 @@ theorem readStateMem_ro_in {base : BitVec 64} {bs : List (BitVec 8)}
     (hmiss : readRWRegions rw addr w = .miss)
     (h : (addr - base).toNat + w.bytes ≤ bs.length) :
     readStateMem ((base, bs) :: rest) rw addr w =
-      some (Carbon.Pure.readSlice bs (addr - base).toNat w.bytes) := by
+      some (AtomSep.Pure.readSlice bs (addr - base).toNat w.bytes) := by
   simp only [readStateMem, hmiss, readMemRegions, decide_eq_true h, ↓reduceIte]
 
 /-- Reading 16 bytes from empty `rw` regions falls back directly to `readMemRegions16`. -/
@@ -620,7 +620,7 @@ theorem readStateMem16_in {ro : List ReadRegion} {base : BitVec 64} {bs : List (
     {rest : List RWRegion} {addr : BitVec 64}
     (h : (addr - base).toNat + 16 ≤ bs.length) :
     readStateMem16 ro (RWRegion.init base bs :: rest) addr =
-      some (Carbon.Pure.readSlice bs (addr - base).toNat 16) :=
+      some (AtomSep.Pure.readSlice bs (addr - base).toNat 16) :=
   readStateMem16_rw_hit (readRWRegions16_init_hit h)
 
 /-- Direct in-bounds reduction of `readStateMem16` missing `rw` and hitting the head RO region. -/
@@ -629,7 +629,7 @@ theorem readStateMem16_ro_in {base : BitVec 64} {bs : List (BitVec 8)}
     (hmiss : readRWRegions16 rw addr = .miss)
     (h : (addr - base).toNat + 16 ≤ bs.length) :
     readStateMem16 ((base, bs) :: rest) rw addr =
-      some (Carbon.Pure.readSlice bs (addr - base).toNat 16) := by
+      some (AtomSep.Pure.readSlice bs (addr - base).toNat 16) := by
   simp only [readStateMem16, hmiss, readMemRegions16, decide_eq_true h, ↓reduceIte]
 
 /-- Reading 32 bytes from empty `rw` regions falls back directly to `readMemRegions32`. -/
@@ -655,7 +655,7 @@ theorem readStateMem32_in {ro : List ReadRegion} {base : BitVec 64} {bs : List (
     {rest : List RWRegion} {addr : BitVec 64}
     (h : (addr - base).toNat + 32 ≤ bs.length) :
     readStateMem32 ro (RWRegion.init base bs :: rest) addr =
-      some (Carbon.Pure.readSlice bs (addr - base).toNat 32) :=
+      some (AtomSep.Pure.readSlice bs (addr - base).toNat 32) :=
   readStateMem32_rw_hit (readRWRegions32_init_hit h)
 
 /-- Direct in-bounds reduction of `readStateMem32` missing `rw` and hitting the head RO region. -/
@@ -664,7 +664,7 @@ theorem readStateMem32_ro_in {base : BitVec 64} {bs : List (BitVec 8)}
     (hmiss : readRWRegions32 rw addr = .miss)
     (h : (addr - base).toNat + 32 ≤ bs.length) :
     readStateMem32 ((base, bs) :: rest) rw addr =
-      some (Carbon.Pure.readSlice bs (addr - base).toNat 32) := by
+      some (AtomSep.Pure.readSlice bs (addr - base).toNat 32) := by
   simp only [readStateMem32, hmiss, readMemRegions32, decide_eq_true h, ↓reduceIte]
 
 /-! ## State-Passing `LowIR` Evaluator & Acyclic Extractor -/
@@ -818,7 +818,7 @@ theorem evalStateFuel_mono {fn : IRFn} {symAddr : SymId → BitVec 64} {ro : Lis
                       | some arm =>
                           simp only [hsw] at heval ⊢
                           exact ih hf heval
-                  | tailCall _ _ | callNoRet _ _ | tailCallIndirect _ _ | unreachable =>
+                  | tailCall _ _ | callNoRet _ _ | tailCallIndirect _ _ _ _ | unreachable =>
                       simp [hterm] at heval
 
 /-! ## Computable Acyclic State-Passing Extractor -/

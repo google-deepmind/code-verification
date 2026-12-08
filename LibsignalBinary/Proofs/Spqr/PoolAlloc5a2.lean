@@ -50,7 +50,7 @@ namespace LibsignalBinary.Proofs.Spqr.PoolAlloc5a2
 
 open Arm64 (USER_VA_LIMIT)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk Dfrac Entails Reaches SepPersistent SepProp
   ptsTo ptsToUninit regsOwn
   Reaches_ptsTo_va_bound pers_and_eq_sepConj
@@ -58,7 +58,7 @@ open Carbon (
   sepAnd_intro
   sepExists_intro
 )
-open Carbon.ObjLink (CodeAtomLoaded LinkPlacement RODataAtomLoaded)
+open AtomSep.ObjLink (CodeAtomLoaded LinkPlacement RODataAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface freeBlockBudgetSpec)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost reallocPhysCost)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec)

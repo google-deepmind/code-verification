@@ -436,16 +436,6 @@ theorem noCollisionFromKg_init {Rel : Inputs → Option Outcome → Prop}
     NoCollisionFromKg interp kemKeyGen ks kb S evs₁ (.run ev :: rest) :=
   noCollisionFromKg_run (fun _ _ _ _ => not_nextEventCollidesKeygen_init hcmd) h_tail
 
-theorem noCollisionFromKg_keygen {Rel : Inputs → Option Outcome → Prop}
-    {interp : ExternInterpretation} {kemKeyGen : HwBytes → HwBytes × HwBytes}
-    {ks : KeygenSetup} {kb : KeygenBoot Rel ks} {S : OpaqueSymbolSemantics}
-    {evs₁ : List CliEventKg} {ev : RunEvent} {rest : List CliEventKg}
-    {me : Address} {n : Nat}
-    (hcmd : ev.cmd = .keygen me n)
-    (h_tail : NoCollisionFromKg interp kemKeyGen ks kb S (evs₁ ++ [.run ev]) rest) :
-    NoCollisionFromKg interp kemKeyGen ks kb S evs₁ (.run ev :: rest) :=
-  noCollisionFromKg_run (fun _ _ _ _ => not_nextEventCollidesKeygen_keygen hcmd) h_tail
-
 theorem noCollisionFromKg_recv_rejected {Rel : Inputs → Option Outcome → Prop}
     {interp : ExternInterpretation} {kemKeyGen : HwBytes → HwBytes × HwBytes}
     {ks : KeygenSetup} {kb : KeygenBoot Rel ks} {S : OpaqueSymbolSemantics}
@@ -456,19 +446,6 @@ theorem noCollisionFromKg_recv_rejected {Rel : Inputs → Option Outcome → Pro
     (h_tail : NoCollisionFromKg interp kemKeyGen ks kb S (evs₁ ++ [.run ev]) rest) :
     NoCollisionFromKg interp kemKeyGen ks kb S evs₁ (.run ev :: rest) :=
   noCollisionFromKg_run (fun _ _ _ _ => not_nextEventCollidesKeygen_recv_rejected hcmd hrej) h_tail
-
-theorem noCollisionFromKg_recv_nonV4 {Rel : Inputs → Option Outcome → Prop}
-    {interp : ExternInterpretation} {kemKeyGen : HwBytes → HwBytes × HwBytes}
-    {ks : KeygenSetup} {kb : KeygenBoot Rel ks} {S : OpaqueSymbolSemantics}
-    {evs₁ : List CliEventKg} {ev : RunEvent} {rest : List CliEventKg}
-    {peer : Address}
-    (hcmd : ev.cmd = .recv peer)
-    (hnow : ev.input.head? ≠ some wireWhisperTag)
-    (hnonV4 : ∀ p, parsePreKeyWire ev.input = some p → p.version ≠ 4)
-    (h_tail : NoCollisionFromKg interp kemKeyGen ks kb S (evs₁ ++ [.run ev]) rest) :
-    NoCollisionFromKg interp kemKeyGen ks kb S evs₁ (.run ev :: rest) :=
-  noCollisionFromKg_run (fun _ _ _ _ => not_nextEventCollidesKeygen_recv_nonV4 hcmd hnow hnonV4)
-    h_tail
 
 theorem noCollisionFromKg_send_of_legacy {Rel : Inputs → Option Outcome → Prop}
     {interp : ExternInterpretation} {ks : KeygenSetup} {w : PQXDHSpqrSetup}

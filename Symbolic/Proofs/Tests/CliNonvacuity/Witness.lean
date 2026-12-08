@@ -40,6 +40,12 @@ open DY.Libsignal (HwBytes)
 open DY.Libsignal.Refinement
   (ExternCryptoLawsHold sha256CompressFunction sha256CompressSymbol x25519AgreementSymbol
    x25519PublicKeySymbol x25519TorsionSymbol aesCbcEncryptSymbol aesCbcDecryptSymbol torsionShift)
+open CryptoGames.CBC (bytesToBlock)
+open CryptoGames.HKDF (bytesToKey32)
+open CryptoGames.LibsignalSession (aesCbcEncrypt)
+open DY.Bytes.PartialFunction (combine_eq)
+open DY.Libsignal.Composed.Refinement (allFuns)
+open DY.Libsignal.Composed.Refinement.ProtocolSetup (pqpkPubTerm)
 open DY.Libsignal.PQXDH.Refinement
   (kyberEncapsSymbol kyberDecapsSymbol sha512CompressSymbol mlkem768FromSeedSymbol
    mlkem768ValidatePkSymbol mlkem768Encaps1Symbol mlkem768Encaps2Symbol mlkem768DecapsSymbol
@@ -52,20 +58,17 @@ open DY.Libsignal.Composed.Refinement
    concretizeKemPk concretizeSign node ofByteArray
    setupRandomsAt setupPublic slice randTerm)
 open DY.Libsignal.Composed.Refinement.Cli
-  (ExternContractsHoldCli HooksMatchInterpretation ModelAgree CliTurn initDirs CliTraces
-   runFnToRelation)
+  (ExternContractsHoldCli HooksMatchInterpretation ModelAgree CliTurn initDirs CliTraces runFnToRelation)
 open CryptoVerification.E2E (PEParams)
 open CryptoVerification.SignalSession (CliRun CliHooks CliSpecPqxdh)
 open Symbolic.Tests.Nonvacuity (keySetupTrace)
 open Symbolic.Proofs.Tests.CliNonvacuity.Defs
   (CliTraceReachableProof modelRunWF_nil invertsGuarded_of_noInverts)
 open Symbolic.Proofs.Tests.Refinement.Cli
-  (cliWitnessInterp cliWitnessInterp_total cliWitnessInterp_contracts
-   cliWitnessHooks cliWitnessHooks_agree)
+  (cliWitnessInterp cliWitnessInterp_total cliWitnessInterp_contracts cliWitnessHooks cliWitnessHooks_agree)
 open Symbolic.Proofs.Tests.Refinement.Cli.NonVacuityHelpers (nvMlKem)
 open Symbolic.Proofs.Swarm.WIT.Pure
-  (exampleAgreement exampleBasepoint length_exampleAgreement
-   exampleInterpretation witnessInterpretation_of_none)
+  (exampleAgreement exampleBasepoint length_exampleAgreement exampleInterpretation witnessInterpretation_of_none)
 open Symbolic.Swarm.CREF
   (compSemOf b1_setupRandomsAt_eq b1_setupPublic_5 b1_setupPublic_6 b1_setupPublic_7)
 open Symbolic.Swarm.CREF.Cli
@@ -73,8 +76,7 @@ open Symbolic.Swarm.CREF.Cli
    externContractsHoldCli_interpOfParams modelAgree_interpOfParams hmacFnOf_interpOfParams)
 open Symbolic.Swarm.TRREF.SpqrSemOf (bytesToVec)
 
-private theorem torsionShift_myBaseInterp (pt : ByteString) (t : Fin 8) :
-    torsionShift myBaseInterp pt t = pt := by
+private theorem torsionShift_myBaseInterp (pt : ByteString) (t : Fin 8) : torsionShift myBaseInterp pt t = pt := by
   unfold torsionShift
   split
   · rfl
@@ -94,8 +96,7 @@ private theorem myBaseInterp_contracts : ExternContractsHoldCli myBaseInterp := 
     myBaseInterp_other (by decide)
   have hp : myBaseInterp x25519PublicKeySymbol = cliWitnessInterp x25519PublicKeySymbol :=
     myBaseInterp_other (by decide)
-  have hm : myBaseInterp libcruxHmacSymbol = cliWitnessInterp libcruxHmacSymbol :=
-    myBaseInterp_other (by decide)
+  have hm : myBaseInterp libcruxHmacSymbol = cliWitnessInterp libcruxHmacSymbol := myBaseInterp_other (by decide)
   have hts : ∀ pt t, torsionShift myBaseInterp pt t = torsionShift cliWitnessInterp pt t := by
     intro pt t
     unfold torsionShift
@@ -117,22 +118,17 @@ private theorem myBaseInterp_contracts : ExternContractsHoldCli myBaseInterp := 
         x25519_public_key_not_low_order := fun s hs => by
           simpa only [hp] using hce.x25519_public_key_not_low_order s hs
         aes_cbc_decrypt_inverts_encrypt := fun pt k iv => by
-          have he : myBaseInterp aesCbcEncryptSymbol [pt, k, iv] =
-              some (CryptoGames.LibsignalSession.aesCbcEncrypt xorBlock
-                (CryptoGames.HKDF.bytesToKey32 k) (CryptoGames.CBC.bytesToBlock iv) pt) := rfl
+          have he : myBaseInterp aesCbcEncryptSymbol [pt, k, iv] = some (aesCbcEncrypt xorBlock
+                (bytesToKey32 k) (bytesToBlock iv) pt) := rfl
           rw [he, Option.getD_some]
-          change CryptoGames.LibsignalSession.aesCbcDecrypt xorBlock
-              (CryptoGames.HKDF.bytesToKey32 k) (CryptoGames.CBC.bytesToBlock iv)
-              (CryptoGames.LibsignalSession.aesCbcEncrypt xorBlock
-                (CryptoGames.HKDF.bytesToKey32 k) (CryptoGames.CBC.bytesToBlock iv) pt) = some pt
+          change CryptoGames.LibsignalSession.aesCbcDecrypt xorBlock (bytesToKey32 k) (bytesToBlock iv)
+              (aesCbcEncrypt xorBlock (bytesToKey32 k) (bytesToBlock iv) pt) = some pt
           rw [aesCbcEncrypt_eq_byteSpecs, aesCbcDecrypt_eq_byteSpecs]
-          exact ByteSpecs.cbcDecRaw_correct xorBlock_involutive _ _
-            (⟨pt, rfl⟩ : ByteSpecs.Plain pt.length)
+          exact ByteSpecs.cbcDecRaw_correct xorBlock_involutive _ _ (⟨pt, rfl⟩ : ByteSpecs.Plain pt.length)
         aes_cbc_encrypt_of_decrypt := fun c k iv p _ _ hdec => by
           change CryptoGames.LibsignalSession.aesCbcDecrypt xorBlock
-              (CryptoGames.HKDF.bytesToKey32 k) (CryptoGames.CBC.bytesToBlock iv) c = some p at hdec
-          change some (CryptoGames.LibsignalSession.aesCbcEncrypt xorBlock
-              (CryptoGames.HKDF.bytesToKey32 k) (CryptoGames.CBC.bytesToBlock iv) p) = some c
+              (bytesToKey32 k) (bytesToBlock iv) c = some p at hdec
+          change some (aesCbcEncrypt xorBlock (bytesToKey32 k) (bytesToBlock iv) p) = some c
           exact congrArg some (aesCbcEncrypt_of_decrypt_xor c p _ _ hdec)
         hmac_tag_length := fun k d tag htag => by
           rw [hm] at htag
@@ -170,24 +166,20 @@ theorem myHooks_agree : HooksMatchInterpretation myInterp myHooks := by
 
 /-! ## Uniform Output Lengths of `myInterp` on `assumedInjective` Primitives -/
 
-theorem length_myInterp_dhPk (s : ByteString) :
-    ((myInterp x25519PublicKeySymbol [s]).getD []).length = 32 := by
+theorem length_myInterp_dhPk (s : ByteString) : ((myInterp x25519PublicKeySymbol [s]).getD []).length = 32 := by
   rw [myInterp, interpOfParams_other myBaseInterp myParams x25519PublicKeySymbol [s] (by decide),
     myBaseInterp_other (by decide)]
   exact myBaseInterp_contracts.1.x25519_public_key_length s
 
-theorem length_myInterp_dh (s p : ByteString) :
-    ((myInterp x25519AgreementSymbol [s, p]).getD []).length = 32 := by
+theorem length_myInterp_dh (s p : ByteString) : ((myInterp x25519AgreementSymbol [s, p]).getD []).length = 32 := by
   rw [myInterp, interpOfParams_other myBaseInterp myParams x25519AgreementSymbol [s, p] (by decide),
     myBaseInterp_other (by decide)]
   exact myBaseInterp_contracts.1.x25519_agreement_length s p
 
 theorem le_length_myInterp_aesEnc (m k iv : ByteString) :
     16 ≤ ((myInterp aesCbcEncryptSymbol [m, k, iv]).getD []).length := by
-  rw [myInterp,
-    interpOfParams_other myBaseInterp myParams aesCbcEncryptSymbol [m, k, iv] (by decide)]
-  change 16 ≤ (CryptoGames.LibsignalSession.aesCbcEncrypt xorBlock
-      (CryptoGames.HKDF.bytesToKey32 k) (CryptoGames.CBC.bytesToBlock iv) m).length
+  rw [myInterp, interpOfParams_other myBaseInterp myParams aesCbcEncryptSymbol [m, k, iv] (by decide)]
+  change 16 ≤ (aesCbcEncrypt xorBlock (bytesToKey32 k) (bytesToBlock iv) m).length
   exact le_length_aesCbcEncrypt xorBlock _ _ m
 
 theorem length_myInterp_kyberEncap_take (pk e : ByteString) :
@@ -214,11 +206,9 @@ theorem length_myInterp_kyberEncap_drop (pk e : ByteString) :
   else if ts = 26 then 94#8
   else BitVec.ofNat 8 (ts % 96 + 1)
 
-@[expose] def freshBytes (ts n : Nat) : HwBytes :=
-  List.replicate n (freshByte ts)
+@[expose] def freshBytes (ts n : Nat) : HwBytes := List.replicate n (freshByte ts)
 
-theorem freshBytes_byte_le (ts n : Nat) {b : BitVec 8} (hb : b ∈ freshBytes ts n) :
-    b.toNat ≤ 96 := by
+theorem freshBytes_byte_le (ts n : Nat) {b : BitVec 8} (hb : b ∈ freshBytes ts n) : b.toNat ≤ 96 := by
   rw [freshBytes, List.mem_replicate] at hb
   rcases hb with ⟨_, rfl⟩
   unfold freshByte
@@ -244,8 +234,7 @@ all coin draws (`<= 96`) and distinct in length from 8-byte tags, 16-byte blocks
 
 @[expose] def myKyberPubBytes : HwBytes := List.replicate 1568 0x77#8
 
-@[expose] def myKyberSecField : HwBytes :=
-  List.replicate 1537 0#8 ++ myKyberPubBytes ++ List.replicate 64 0#8
+@[expose] def myKyberSecField : HwBytes := List.replicate 1537 0#8 ++ myKyberPubBytes ++ List.replicate 64 0#8
 
 @[expose] def mkRecords (withOpk : Bool) : ProtocolSetup :=
   let dummy : ProtocolSetup :=
@@ -277,44 +266,35 @@ unseal DY.Bytes in
 private local instance (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
-      DY.Bytes.PartialFunction.combine_eq]
+    simp only [concretizeAll, allFuns, combine_eq]
     rfl⟩
 
 unseal DY.Bytes in
 private local instance (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction concretizeLit (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
-      DY.Libsignal.Composed.Refinement.litFuns,
-      DY.Bytes.PartialFunction.combine_eq]
+    simp only [concretizeAll, allFuns, DY.Libsignal.Composed.Refinement.litFuns, combine_eq]
     rfl⟩
 
 unseal DY.Bytes in
 private local instance (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction concretizeConcat (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
-      DY.Libsignal.Composed.Refinement.concatFuns,
-      DY.Bytes.PartialFunction.combine_eq]
+    simp only [concretizeAll, allFuns, DY.Libsignal.Composed.Refinement.concatFuns, combine_eq]
     rfl⟩
 
 unseal DY.Bytes in
 private local instance (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeKemPk S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
-      DY.Libsignal.Composed.Refinement.kemFuns,
-      DY.Bytes.PartialFunction.combine_eq]
+    simp only [concretizeAll, allFuns, DY.Libsignal.Composed.Refinement.kemFuns, combine_eq]
     rfl⟩
 
 unseal DY.Bytes in
 private local instance (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeSign S) (concretizeAll i S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, DY.Libsignal.Composed.Refinement.allFuns,
-      DY.Libsignal.Composed.Refinement.sigFuns,
-      DY.Bytes.PartialFunction.combine_eq]
+    simp only [concretizeAll, allFuns, DY.Libsignal.Composed.Refinement.sigFuns, combine_eq]
     rfl⟩
 
 private theorem sign_ne_kemPk (sk nonce msg seed : DY.Bytes) :
@@ -324,19 +304,16 @@ private theorem sign_ne_kemPk (sk nonce msg seed : DY.Bytes) :
     unfold gamma gamma'
     show ((({sk, nonce, msg} : DY.Signature.Sign.SubF DY.Bytes).pack).rec
       (concretizeAll cliWitnessInterp discrSem discrGhost)).bytes = _
-    rw [DY.Bytes.rec_eq (concretizeSign discrSem)
-      (concretizeAll cliWitnessInterp discrSem discrGhost)]; rfl
+    rw [DY.Bytes.rec_eq (concretizeSign discrSem) (concretizeAll cliWitnessInterp discrSem discrGhost)]; rfl
   have hk : gamma cliWitnessInterp discrSem discrGhost (DY.PQKem.kemPk seed) = [] := by
     unfold gamma gamma'
     show ((({sk := seed} : DY.PQKem.Pk.SubF DY.Bytes).pack).rec
       (concretizeAll cliWitnessInterp discrSem discrGhost)).bytes = _
-    rw [DY.Bytes.rec_eq (concretizeKemPk discrSem)
-      (concretizeAll cliWitnessInterp discrSem discrGhost)]; rfl
+    rw [DY.Bytes.rec_eq (concretizeKemPk discrSem) (concretizeAll cliWitnessInterp discrSem discrGhost)]; rfl
   rw [heq, hk] at hs
   cases hs
 
-private theorem mkRecords_opaqueBytes (withOpk : Bool) (t : DY.Bytes) :
-    (mkRecords withOpk).opaqueBytes t =
+private theorem mkRecords_opaqueBytes (withOpk : Bool) (t : DY.Bytes) : (mkRecords withOpk).opaqueBytes t =
       if t = DY.PQKem.kemPk (randTerm 16 64) then myKyberPubBytes
       else mySigBytes := by
   dsimp only [mkRecords]
@@ -370,12 +347,12 @@ theorem mkRecords_wf (withOpk : Bool) : ProtocolSetupWF (mkRecords withOpk) := b
   · rw [b1_setupRandomsAt_eq (mkRecords withOpk) hNe]
     cases withOpk <;> decide
   · dsimp only [DY.Libsignal.Composed.Refinement.ProtocolSetup.spkSigTerm]; rw [o5]; decide
-  · dsimp only [DY.Libsignal.Composed.Refinement.ProtocolSetup.pqpkPubTerm]; rw [o6]; exact List.length_replicate
+  · dsimp only [pqpkPubTerm]; rw [o6]; exact List.length_replicate
   · dsimp only [DY.Libsignal.Composed.Refinement.ProtocolSetup.pqpkSigTerm]; rw [o7]; decide
   · show myKyberSecField.length = 3169
     simp only [myKyberSecField, myKyberPubBytes, List.length_append, List.length_replicate]
   · unfold slice
-    dsimp only [DY.Libsignal.Composed.Refinement.ProtocolSetup.pqpkPubTerm]
+    dsimp only [pqpkPubTerm]
     rw [o6, show (mkRecords withOpk).kyberSecB = myKyberSecField from rfl]
     unfold myKyberSecField
     rw [List.append_assoc, List.drop_left' List.length_replicate,
@@ -386,7 +363,7 @@ theorem not_kyberMismatchOn_myInterp (withOpk : Bool) (S : OpaqueSymbolSemantics
     ¬ KyberMismatchOn myInterp (mkRecords withOpk) S g p x := by
   rintro ⟨eTerm, ct, ss, _, he32, _, henc, hndec⟩
   set e := gamma myInterp S g eTerm
-  unfold kyberEncapsBytes DY.Libsignal.Composed.Refinement.ProtocolSetup.pqpkPubTerm at henc
+  unfold kyberEncapsBytes pqpkPubTerm at henc
   rw [mkRecords_opaqueBytes_6, myInterp,
     interpOfParams_other myBaseInterp myParams kyberEncapsSymbol [myKyberPubBytes, e] (by decide)]
     at henc
@@ -399,8 +376,7 @@ theorem not_kyberMismatchOn_myInterp (withOpk : Bool) (S : OpaqueSymbolSemantics
   subst hct hss
   apply hndec
   unfold kyberDecapsBytes
-  rw [myInterp,
-    interpOfParams_other myBaseInterp myParams kyberDecapsSymbol _ (by decide)]
+  rw [myInterp, interpOfParams_other myBaseInterp myParams kyberDecapsSymbol _ (by decide)]
   change some (myKyberDecapRaw ((mkRecords withOpk).kyberSecB.drop 1)
       (myKyberCt myKyberPubBytes e)) = some (myKyberSsFromRand myKyberPubBytes e)
   apply congrArg some
@@ -436,13 +412,11 @@ slice consumed by SPQR V1 ML-KEM-768 keypair generation on initial sends. -/
     sendKey := fun st c => base.sendKey st (padSendCoins c)
     sendMsg := fun st c => base.sendMsg st (padSendCoins c) }
 
-@[expose] def mySem (withOpk : Bool) : OpaqueSymbolSemantics :=
-  padCompSemOf myInterp (mkRecords withOpk)
+@[expose] def mySem (withOpk : Bool) : OpaqueSymbolSemantics := padCompSemOf myInterp (mkRecords withOpk)
 
 private theorem gamma_sign_eq (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     (sk nonce msg : DY.Bytes) :
-    gamma i S g (DY.Signature.sign sk nonce msg) =
-      S.sign (gamma i S g sk) (gamma i S g nonce) (gamma i S g msg) := by
+    gamma i S g (DY.Signature.sign sk nonce msg) = S.sign (gamma i S g sk) (gamma i S g nonce) (gamma i S g msg) := by
   unfold gamma gamma' DY.Signature.sign
   show ((({ sk := sk, nonce := nonce, msg := msg } : DY.Signature.Sign.SubF DY.Bytes).pack).rec
     (concretizeAll i S g)).bytes = _
@@ -451,8 +425,7 @@ private theorem gamma_sign_eq (i : ExternInterpretation) (S : OpaqueSymbolSemant
 
 private theorem gamma_concat_lit_eq (i : ExternInterpretation) (S : OpaqueSymbolSemantics)
     (g : Ghost) (b : ByteArray) (r : DY.Bytes) :
-    gamma i S g (DY.Concat.concat (DY.Literal.literalToBytes b) r) =
-      ofByteArray b ++ gamma i S g r := by
+    gamma i S g (DY.Concat.concat (DY.Literal.literalToBytes b) r) = ofByteArray b ++ gamma i S g r := by
   unfold gamma gamma' DY.Literal.literalToBytes
   show ((({ lhs := ({ lit := b } : DY.Literal.Literal.SubF DY.Bytes).pack, rhs := r } :
     DY.Concat.Concat.SubF DY.Bytes).pack).rec (concretizeAll i S g)).bytes = _
@@ -462,8 +435,7 @@ private theorem gamma_concat_lit_eq (i : ExternInterpretation) (S : OpaqueSymbol
   rfl
 
 private theorem padCompSemOf_ready_of_ne (i : ExternInterpretation) (r : ProtocolSetup)
-    (hNe : r.alice ≠ r.bob) (g : Ghost)
-    (hσ : ∀ p ∈ setupRandomsAt r, g.σ p.1 p.2 = r.fresh p.1 p.2) :
+    (hNe : r.alice ≠ r.bob) (g : Ghost) (hσ : ∀ p ∈ setupRandomsAt r, g.σ p.1 p.2 = r.fresh p.1 p.2) :
     GhostAndSemMatchSetup i r (padCompSemOf i r) g := by
   refine ⟨hσ, ?_, fun _ => rfl⟩
   intro t ht
@@ -489,8 +461,7 @@ private theorem padCompSemOf_ready_of_ne (i : ExternInterpretation) (r : Protoco
       unfold gamma gamma' DY.PQKem.kemPk randTerm
       change ((({ sk := ({ timestamp := 16, size := 64 } : DY.Random.Random DY.Bytes).pack } :
         DY.PQKem.Pk.SubF DY.Bytes).pack).rec (concretizeAll i (padCompSemOf i r) g)).bytes
-      rw [DY.Bytes.rec_eq (concretizeKemPk (padCompSemOf i r))
-        (concretizeAll i (padCompSemOf i r) g)]
+      rw [DY.Bytes.rec_eq (concretizeKemPk (padCompSemOf i r)) (concretizeAll i (padCompSemOf i r) g)]
       dsimp only [concretizeKemPk, DY.Libsignal.Composed.Refinement.opaqueNode]
       rw [DY.Bytes.rec_eq (concretizeRandom g) (concretizeAll i (padCompSemOf i r) g)]
     change (if g.σ 16 64 = r.fresh 16 64 then r.opaqueBytes (setupPublic r 6)
@@ -514,20 +485,17 @@ theorem mySem_compat (withOpk : Bool) (g : Ghost)
 /-! ## CLI-Level Reachability of `keySetupTrace` -/
 
 theorem cliReachable_keySetupTrace : CliTraceReachableProof keySetupTrace := by
-  refine ⟨myInterp, myHooks, mkRecords false, mySem false,
-    [], ⟨freshBytes, fun _ => []⟩, [], [],
+  refine ⟨myInterp, myHooks, mkRecords false, mySem false, [], ⟨freshBytes, fun _ => []⟩, [], [],
     (fun _ _ _ => CliTraces.done _),
     (fun _ h => nomatch h),
-    ⟨mySem_compat false _ (fun _ _ => rfl),
-      ⟨(fun _ h => nomatch h), fun _ => Or.inl rfl, fun _ h => nomatch h⟩,
+    ⟨mySem_compat false _ (fun _ _ => rfl), ⟨(fun _ h => nomatch h), fun _ => Or.inl rfl, fun _ h => nomatch h⟩,
       modelRunWF_nil (mkRecords false) (mkRecords_wf false),
       MatchesEventsAt.nil (fun _ h => nomatch h)⟩,
     rfl,
     myInterp_total, myInterp_contracts, myHooks_agree, mkRecords_wf false,
     invertsGuarded_of_noInverts rfl,
     by
-      unfold DY.Libsignal.Composed.Refinement.Cli.CoinsFresh
-        DY.Libsignal.Composed.Refinement.Cli.setupDHSecrets
+      unfold DY.Libsignal.Composed.Refinement.Cli.CoinsFresh DY.Libsignal.Composed.Refinement.Cli.setupDHSecrets
         DY.Libsignal.Composed.Refinement.secretBytes
       rw [Symbolic.Swarm.CREF.b1_setupRandomsAt_eq _ (mkRecords_wf false).1]
       decide +kernel,

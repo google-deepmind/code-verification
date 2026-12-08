@@ -43,55 +43,40 @@ open Symbolic.BugInjection.Proofs.CliExec.FastState
 /-- Update `fs.brk` after forcing `newBrk` via `withForcedBV`. -/
 def fastSetBrk (fs : FastState) (newBrk : BitVec 64) : FastState :=
   withForcedBV newBrk fun bk' =>
-    fs.withFields fun rg sp pc ps m tp fp bs _ ph ffs orcl oi ex tr st sg =>
-      ⟨rg, sp, pc, ps, m, tp, fp, bs, bk', ph, ffs, orcl, oi, ex, tr, st, sg⟩
+    fs.withFields fun rg sp pc ps m tp fp bs _ ph ffs ex tr st sg =>
+      ⟨rg, sp, pc, ps, m, tp, fp, bs, bk', ph, ffs, ex, tr, st, sg⟩
 
 theorem fastSetBrk_agrees {fs : FastState} {s : State} (h : fs.Agrees s) (newBrk : BitVec 64) :
     (fastSetBrk fs newBrk).Agrees (s.setBrk newBrk) := by
   simp only [fastSetBrk, withForcedBV_eq, FastState.withFields_eq, CpuState.setBrk]
   exact ⟨h.regs, h.sp, h.pc, h.pstate, h.mem, h.tpidrEl0, h.fpsr,
-    h.brkStart, rfl, h.physMemAvail, h.fs, h.oracle, h.oracleIdx, h.exclFails,
+    h.brkStart, rfl, h.physMemAvail, h.fs, h.exclFails,
     h.trace, h.status, h.sigAltStack⟩
 
 /-- Update `fs.physMemAvail` after forcing `newPhys` via `withForcedNat`. -/
 def fastSetPhysMemAvail (fs : FastState) (newPhys : Nat) : FastState :=
   RadixMemAux.withForcedNat newPhys fun ph' =>
-    fs.withFields fun rg sp pc ps m tp fp bs bk _ ffs orcl oi ex tr st sg =>
-      ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph', ffs, orcl, oi, ex, tr, st, sg⟩
+    fs.withFields fun rg sp pc ps m tp fp bs bk _ ffs ex tr st sg =>
+      ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph', ffs, ex, tr, st, sg⟩
 
 theorem fastSetPhysMemAvail_agrees {fs : FastState} {s : State} (h : fs.Agrees s) (newPhys : Nat) :
     (fastSetPhysMemAvail fs newPhys).Agrees (s.setPhysMemAvail newPhys) := by
   simp only [fastSetPhysMemAvail, RadixMemAux.withForcedNat_eq, FastState.withFields_eq,
     CpuState.setPhysMemAvail]
   exact ⟨h.regs, h.sp, h.pc, h.pstate, h.mem, h.tpidrEl0, h.fpsr,
-    h.brkStart, h.brk, rfl, h.fs, h.oracle, h.oracleIdx, h.exclFails,
-    h.trace, h.status, h.sigAltStack⟩
-
-/-- Increment `fs.oracleIdx` with forced `Nat` evaluation, as in `CpuState.nextOracle`. -/
-def fastNextOracle (fs : FastState) : FastState :=
-  RadixMemAux.withForcedNat (fs.oracleIdx + 1) fun oi' =>
-    fs.withFields fun rg sp pc ps m tp fp bs bk ph ffs orcl _ ex tr st sg =>
-      ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, orcl, oi', ex, tr, st, sg⟩
-
-theorem fastNextOracle_agrees {fs : FastState} {s : State} (h : fs.Agrees s) :
-    (fastNextOracle fs).Agrees s.nextOracle := by
-  simp only [fastNextOracle, RadixMemAux.withForcedNat_eq, FastState.withFields_eq,
-    CpuState.nextOracle]
-  exact ⟨h.regs, h.sp, h.pc, h.pstate, h.mem, h.tpidrEl0, h.fpsr,
-    h.brkStart, h.brk, h.physMemAvail, h.fs, h.oracle,
-    by simpa only [CpuState.oracleIdx] using congrArg (· + 1) h.oracleIdx, h.exclFails,
+    h.brkStart, h.brk, rfl, h.fs, h.exclFails,
     h.trace, h.status, h.sigAltStack⟩
 
 /-- Drop the head of `fs.exclFails`, as in `CpuState.stepExclOracle`. -/
 def fastStepExclOracle (fs : FastState) : FastState :=
-  fs.withFields fun rg sp pc ps m tp fp bs bk ph ffs orcl oi ex tr st sg =>
-    ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, orcl, oi, ex.tail, tr, st, sg⟩
+  fs.withFields fun rg sp pc ps m tp fp bs bk ph ffs ex tr st sg =>
+    ⟨rg, sp, pc, ps, m, tp, fp, bs, bk, ph, ffs, ex.tail, tr, st, sg⟩
 
 theorem fastStepExclOracle_agrees {fs : FastState} {s : State} (h : fs.Agrees s) :
     (fastStepExclOracle fs).Agrees s.stepExclOracle := by
   simp only [fastStepExclOracle, FastState.withFields_eq, CpuState.stepExclOracle, h.exclFails]
   exact ⟨h.regs, h.sp, h.pc, h.pstate, h.mem, h.tpidrEl0, h.fpsr,
-    h.brkStart, h.brk, h.physMemAvail, h.fs, h.oracle, h.oracleIdx, rfl,
+    h.brkStart, h.brk, h.physMemAvail, h.fs, rfl,
     h.trace, h.status, h.sigAltStack⟩
 
 def fastFileBytes (ffs : FastFs) (path : String) : List (BitVec 8) :=
@@ -537,50 +522,20 @@ def fastExecMunmap (fs : FastState) : Option FastState :=
     some (((fastSetPhysMemAvail (fs.setMem (fs.mem.unmapNonFrozen addr size))
       (fs.physMemAvail + reclaimed)).writeReg64 Reg.x0 0#64).advancePC)
 
-/-- `SYS_MREMAP` (`216`) evaluator on `FastState`. -/
-def fastExecMremap (fs : FastState) : Option FastState :=
-  let oldAddr := untaggedAddr (fs.readReg64 Reg.x0)
-  let oldLen := (fs.readReg64 Reg.x1).toNat
-  let newLen := (fs.readReg64 Reg.x2).toNat
-  let flags := fs.readReg64 Reg.x3
-  if flags != MREMAP_MAYMOVE then
-    none
-  else if oldAddr.toNat % PAGE_SIZE != 0 || newLen == 0 ||
-      !decide (newLen ≤ USER_VA_LIMIT) then
-    some ((fs.writeReg64 Reg.x0 (-EINVAL)).advancePC)
-  else if oldLen == 0 || !decide (oldLen ≤ 2 ^ 64 - PAGE_SIZE) then
-    none
-  else if fs.oracle.mremapRefusal fs.oracleIdx == some .enomem then
-    some (((fastNextOracle fs).writeReg64 Reg.x0 (-ENOMEM)).advancePC)
-  else
-    let oldAligned := Arm64.pageAlignUp oldLen
-    let newAligned := Arm64.pageAlignUp newLen
-    if !decide (oldAddr.toNat + oldAligned ≤ USER_VA_LIMIT) then
-      none
-    else if !fs.mem.allPerm (fun p => !p.frozen) oldAddr oldAligned then
-      none
-    else if fs.mem.canMap oldAddr oldAligned then
-      some (((fastNextOracle fs).writeReg64 Reg.x0 EFAULT_RET).advancePC)
-    else if !fs.mem.allPerm (· == some Perm.rw) oldAddr oldAligned then
-      none
-    else if !fs.mem.allAnon oldAddr oldAligned then
-      none
-    else if fs.oracle.mremapRefusal fs.oracleIdx == some .efault then
-      some (((fastNextOracle fs).writeReg64 Reg.x0 EFAULT_RET).advancePC)
-    else
-      let fmUnmapped := fs.mem.unmapNonFrozen oldAddr oldAligned
-      match sanitizeMmapAddrFast fmUnmapped (fs.oracle.mmap fs.oracleIdx) newAligned with
-      | none =>
-        some (((fastNextOracle fs).writeReg64 Reg.x0 (-ENOMEM)).advancePC)
-      | some newBase =>
-        if !decide (newAligned ≤ fs.physMemAvail + oldAligned) then
-          some (fs.setStatus .OutOfMemory)
-        else
-          let fm' := fs.mem.remapRw oldAddr oldAligned newBase newAligned
-          let st1 := fastSetPhysMemAvail (fs.setMem fm') (fs.physMemAvail + oldAligned - newAligned)
-          some (((fastNextOracle st1).writeReg64 Reg.x0 newBase).advancePC)
+/-- `SYS_MREMAP` (`216`) evaluator on `FastState`.
+Under `arm64-semantics` v0.78.0 relational Linux syscall semantics, `execMremapRel` branches
+nondeterministically (refusal `-ENOMEM`/`-EFAULT` and arbitrary `ValidMmapAddr` placements).
+Returning `none` here (and on non-`MAP_FIXED` `SYS_mmap`, as well as `getrandom`, `clock_gettime`,
+and `sched_getaffinity`) ensures every accepted `fastStepPlacedCore` / `fastEvalInstAbort` step is
+provably deterministic (`StepDet Program.pureMem`), preserving soundness of demonic `CliRunsTo`
+(`PlacedExecSound`, `ElfRun*Sound`, `FastEvalAbort`) and universal `¬ CliReachesSampleNttStuckElf`
+(`AbortNonEmptyStdoutSound`). Live `CV_BUG_INJECTION` concrete replay (`CkptDump/RunPlaced`) over
+non-fixed `mmap` requires a dedicated follow-up. -/
+def fastExecMremap (_fs : FastState) : Option FastState := none
 
-/-- `SYS_MMAP` (`222`) evaluator on `FastState`. -/
+/-- `SYS_MMAP` (`222`) evaluator on `FastState`: executes deterministic `len = 0` (`-EINVAL`) and
+`MAP_FIXED` (`MMAP_FLAGS_PRIVATE_ANON_FIXED`) calls; returns `none` on non-fixed `mmap` because
+`execMmapRel` is nondeterministic over `ValidMmapAddr` (see `fastExecMremap`). -/
 def fastExecMmap (fs : FastState) : Option FastState :=
   let len := (fs.readReg64 Reg.x1).toNat
   let prot := fs.readReg64 Reg.x2
@@ -614,20 +569,7 @@ def fastExecMmap (fs : FastState) : Option FastState :=
         some (((fastSetPhysMemAvail (fs.setMem fm')
           (fs.physMemAvail + reclaimed - size)).writeReg64 Reg.x0 addr).advancePC)
   else
-    let size := Arm64.pageAlignUp len
-    match sanitizeMmapAddrFast fs.mem (fs.oracle.mmap fs.oracleIdx) size with
-    | some base =>
-      if prot == MMAP_PROT_NONE then
-        let fm' := (fs.mem.mapZero base size).setPermNonFrozen base size Perm.protNone
-        some (((fastNextOracle (fs.setMem fm')).writeReg64 Reg.x0 base).advancePC)
-      else if !decide (size ≤ fs.physMemAvail) then
-        some (fs.setStatus .OutOfMemory)
-      else
-        let fm' := fs.mem.mapZero base size
-        let st1 := fastSetPhysMemAvail (fs.setMem fm') (fs.physMemAvail - size)
-        some (((fastNextOracle st1).writeReg64 Reg.x0 base).advancePC)
-    | none =>
-      some (fs.setStatus .OutOfMemory)
+    none
 
 /-- `SYS_MPROTECT` (`226`) evaluator on `FastState`. -/
 def fastExecMprotect (fs : FastState) : Option FastState :=

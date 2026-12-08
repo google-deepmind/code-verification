@@ -9,31 +9,23 @@ limitations under the License.
 
 module
 
-public import Computational.Proofs.WordRAM.Form1.Composition.BankedPrefixLink -- proof-setup: allow-public-import PrefixSessMPrimRAMWithinSlack, SessionPrefixChainInLeafClassesSlack, snapInitP0, stage2PrimQueryGlue, stage2SessExtraGlue appear in public signatures
-public import Computational.Proofs.WordRAM.Form1.Composition.PrefixSessExecSlack -- proof-setup: allow-public-import CompiledHaltedPrefixWordsForNative, PrefixSessMPrimLinkerSlack appear in public assembly theorems
+public import Computational.Proofs.WordRAM.Form1.Composition.BankedPrefixLink -- proof-setup: allow-public-import PrefixSessMPrimRAMWithinSlack, snapInitP0, stage2PrimQueryGlue, stage2SessExtraGlue appear in public signatures
 public import Computational.Proofs.WordRAM.Link.BankedChainLinkers -- proof-setup: allow-public-import TopPrologue, SubSkel, SubMatchesSkel, ctxExtendedInitP0 appear in public signatures
-public import Computational.Proofs.WordRAM.Session.LinkSlices -- proof-setup: allow-public-import SessionRAMLinkWAbs, Classes, WFits appear in public assembly theorems
 import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
-import Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic
-import Computational.Proofs.WordRAM.Form1.Composition.HaltedModelBound
-import Computational.Proofs.WordRAM.Form1.Composition.PrefixSessExec
-import Computational.Proofs.WordRAM.Form1.Composition.TrackHaltedHonestAns
 import Computational.Proofs.WordRAM.Link.BankedChainStages
-import Computational.Proofs.WordRAM.Session.AbstractBoundCollapse
 import Computational.Proofs.WordRAM.Session.MapsCongr
 import Mathlib.Tactic.Linarith
 
 /-!
-# Dynamic-Context `TopPrologue`, Polymorphic Stage-2 `AdvSub`, & `#67` Slack Assembly (`HaltedPrefixPrologueSub`, SC5 M2a)
+# Dynamic-Context `TopPrologue` & Polymorphic Stage-2 `AdvSub` (`HaltedPrefixPrologueSub`, SC5 M2a)
 
 Untrusted, proofs only (`Computational/Proofs/`, zero `Form1/Cli/` imports, `std3` axioms only).
 Wraps `BankedPrefixLink`'s bank-`0..3` Stage-1/Stage-2 execution engines (`359d7fd9cd`) into
 `BankedChainLinkers`'s `TopPrologue` + `SubSkel` + `AdvSub` interface (polymorphic over
 `{slotWords : ℕ} (G_geom : BankGeom w slotWords)` so `BankedSessionChain`'s wider intermediate
-slot capacity plugs in directly), proves the deterministic joint `ProbComp` coupling from `oa_ram`
-to `Stage1Ctx` and post-closer `SessMPrimOracleAdvRAMWithin` / `SessMPrimPrgAdvRAMWithin` bridges,
-and proves `sessLeafMPrimBoundB_of_words_and_sessFamSlack` (instantiating SC6's unconditional
-`PrefixSessExec.prefixSessMPrimLinkerSlack_holds` and `TrackHaltedHonestAns.gameRTrackHaltedHonestAns_holds`).
+slot capacity plugs in directly), and proves the deterministic joint `ProbComp` coupling from
+`oa_ram` to `Stage1Ctx` and post-closer `SessMPrimOracleAdvRAMWithin` / `SessMPrimPrgAdvRAMWithin`
+bridges.
 -/
 
 public section
@@ -44,53 +36,29 @@ namespace Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixPrologueSub
 
 open scoped BigOperators ENNReal
 open OracleComp OracleSpec
-open _root_.MainSecurity (BitCodec Fits LawfulBitCodec RAMCfg RAMInstr RAMMacros
+open _root_.MainSecurity (BitCodec Fits RAMCfg RAMInstr RAMMacros
   RAMPhaseCanonQueriesWhere RAMPhaseHaltsStepAt RAMProgram RAMSnapshot RAMWidthOK RAMWordWindow
   ShortAnsAt ansBudgetSum decodeOrDefault eqOnAnsAt evalRAMPhase ramInstrBits ramLinkFactor
   ramProgramBits ramRunPhase ramRunWithin ramStepWithin restrictAnsAt specAnsAt supportAnsAt
   wordsFor)
-open _root_.SignalPqxdh (CryptoWellFormedPrimitivesδ QueryBudget Setup primImpl)
+open _root_.SignalPqxdh (CryptoWellFormedPrimitivesδ primImpl)
 open _root_.SignalPqxdh.Security.Abstract (SpqrOutBounded)
-open _root_.CryptoGames.LibsignalSession (Crypto IdentityKey)
-open _root_.CryptoGames.SM (MakesAtMostQueries)
-open _root_.ReductionDsl (Mid)
 open _root_.SessionPrim (sessPrimImpl)
-open CryptoVerification.LibsignalSpqrV1 (spqrV1SessionUniformCoins)
-open CryptoVerification.E2E (SessAdv configRefuseEarlyBobCorr paramsIdsWithSpqr prefixAdvAvg
-  sessionSchemeFixedSpk stageOneAsProbComp)
-open CryptoVerification.E2E.RAM (BhG PrefixCtx SessionRAMFamily modelWireMin sessionRAMTimeMax
-  sessionWireMin)
+open CryptoVerification.E2E (SessAdv prefixAdvAvg stageOneAsProbComp)
+open CryptoVerification.E2E.RAM (PrefixCtx sessionWireMin)
 open CryptoVerification.E2E.Abstract (MPrimGA ModelPrimBundle SessGA SessMPrimOracleAdvRAMWithin
-  SessMPrimPrgAdvRAMWithin modelAddrBudget modelAdvKMPrimCap modelSessMPrimCap modelTimeKi
-  modelTimeSess mprimAnsBudget sessionAnsSlack sessionDescH sessionGameAnsBound sessionIOBound
-  sessionPrimCap sessionStepTimeMax sessionTimeH simMPrimAdv simMPrimCoin)
-open Computational.Proofs.E2E.Dsl.CompositionHaltedReds (redsHalted)
-open Computational.Proofs.SpecLemmas.Session.KemFailTrackBridge (gameRTrackHalted
-  sampledSessionPqrOf)
+  SessMPrimPrgAdvRAMWithin mprimAnsBudget sessionAnsSlack sessionGameAnsBound sessionIOBound
+  sessionStepTimeMax sessionTimeH simMPrimAdv simMPrimCoin)
 open Computational.Proofs.WordRAM.Abstract.ShortAnsWitness (AnswersFitAt mprim_shortAnsAt)
-open Computational.Proofs.WordRAM.Compile.ReSamp (reSampR2)
 open Computational.Proofs.WordRAM.Compile.ReSampDist (sim_coin)
-open Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge (RAMPhaseMPrimWordsAt deqOnAnsAt
-  deqOnAnsPred modelTimeKi_le_comp_part sessionCostSum_mono)
+open Computational.Proofs.WordRAM.Form1.Composition.AbstractBridge (RAMPhaseMPrimWordsAt deqOnAnsAt)
 open Computational.Proofs.WordRAM.Form1.Composition.BankedPrefixLink (MPrimHubEnv
-  PrefixSessMPrimRAMWithinSlack RAMPhaseHaltsTimedWords SessionPrefixChainInLeafClassesSlack
+  PrefixSessMPrimRAMWithinSlack RAMPhaseHaltsTimedWords
   l3PrologueCode l3PrologueCode_instrBits_le l3PrologueCode_length l3PrologueCode_progAllowed
   l3Prologue_exec_coupQB liftStage1AnsComp mprimHubEnv_adv mprimHubEnv_coin ramRunHaltsTimedWords
   sessionStepTimeMax_ge_nIO snapInitP0 snapInitP0_pres stage2PrimQueryGlue stage2SessExtraGlue
   witZeroPrefixCtx)
-open Computational.Proofs.WordRAM.Form1.Composition.HaltedModelBound
-  (sessionTracked_bias_le_redsHalted targetAdvPerInstanceBounded_of_bh)
-open Computational.Proofs.WordRAM.Form1.Composition.Inst2 (e2eSessionReSampFn
-  isQueryBoundP_eval2_reSampR2_iff support_stageOne_reSampR2)
-open Computational.Proofs.WordRAM.Form1.Composition.ModelSessLeafLink (GameRTrackHaltedHonestAns
-  SessLeafMPrimBoundB deq_bind_of_joint reSampR2_joint_prefixRed sessMPrimLeafPredsEqOn_closedW
-  sessMixMapsInPreds_dsl_of_sessionRAMLinkWAbs)
-open Computational.Proofs.WordRAM.Form1.Composition.PrefixSessExec (prefixSessMPrimLinkerSlack_holds)
-open Computational.Proofs.WordRAM.Form1.Composition.PrefixSessExecSlack
-  (CompiledHaltedPrefixWordsForNative PrefixSessMPrimLinkerSlack)
 open Computational.Proofs.WordRAM.Form1.Composition.PrefixSessLinker (encode_prefixCtx_length)
-open Computational.Proofs.WordRAM.Form1.Composition.TrackHaltedHonestAns
-  (gameRTrackHaltedHonestAns_holds)
 open Computational.Proofs.WordRAM.Link.BankedChainExec (BankGeom InitBelow bankSz ctxSlotAddr
   immCapC primEnv_l2Adv primEnv_l2Coin rChain)
 open Computational.Proofs.WordRAM.Link.BankedChainLinkers (SubMatchesSkel SubSkel TopPrologue
@@ -105,10 +73,7 @@ open Computational.Proofs.WordRAM.Link.NativeRelocCap (isQueryBoundP_mono_nat)
 open Computational.Proofs.WordRAM.Link.TransducerCompose (shortAnsAt_sum_inl_iff simPrimAdv
   simPrimCoin)
 open Computational.Proofs.WordRAM.Link.TransducerLink2 (advQuerySitesAux compileAdvUnit)
-open Computational.Proofs.WordRAM.Session.AbstractBoundCollapse (ramTime_mono ramWidthOK_mono)
-open Computational.Proofs.WordRAM.Session.LinkInst (pos_of_ramWordWindow)
-open Computational.Proofs.WordRAM.Session.LinkSlices (SessionRAMLinkWAbs)
-open Computational.Proofs.WordRAM.Session.MapsCongr (Classes WFits advCoin)
+open Computational.Proofs.WordRAM.Session.MapsCongr (advCoin)
 
 /-! ## §1. `MPrimGA` Short-Answer Nonemptiness, Site-Count Bounds, & Polymorphic Slot Geometry -/
 
@@ -1459,248 +1424,5 @@ theorem deqOnAnsAt_prefixAdvAvg_of_joint {ι : Type} {W : OracleSpec ι}
       (hD p hp σ impl hc st).evalDist_eq)
 
 end ProloguesAndBridges
-
-/-! ## §5. Slack-Aware Master `SessLeafMPrimBoundB` Assembly (`#67 COMP-SESS-1`) -/
-
-section SlackMasterAssembly
-
-private theorem ramRunHaltsTimedWords_of_execSlack {ι : Type} (spec : OracleSpec ι)
-    [BitCodec spec.Domain] [BitCodec (Σ q : spec.Domain, spec.Range q)]
-    {r w maxTime Q S : ℕ} {p : RAMProgram r}
-    {ansBudget : spec.Domain → ℕ} {memOK : Finset ℕ → Prop}
-    {post : List Bool → RAMSnapshot r → ℕ → ℕ → ℕ → Prop} :
-    ∀ {fuel wAcc : ℕ} {c : RAMCfg r},
-      PrefixSessExecSlack.ramRunHaltsTimedWords spec w p maxTime Q S ansBudget memOK post fuel wAcc c →
-      ramRunHaltsTimedWords spec w p maxTime Q S ansBudget memOK post fuel wAcc c
-  | 0, _, _, hf => False.elim hf
-  | _ + 1, _, _, ⟨ht, hq, htc, hm, hpre, hst⟩ =>
-      ⟨ht, hq, htc, hm, hpre, fun st hmem => by
-        have h := hst st hmem
-        cases st with
-        | fault => exact h
-        | next _ => exact ramRunHaltsTimedWords_of_execSlack spec h
-        | halt _ _ => exact h⟩
-
-/-- Structural equivalence between `PrefixSessExecSlack.PrefixSessMPrimRAMWithinSlack` (SC6) and
-`BankedPrefixLink.PrefixSessMPrimRAMWithinSlack` (SC5). -/
-theorem prefixSessMPrimRAMWithinSlack_of_execSlack {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] [BitCodec Pt] [Inhabited Pt]
-    {ℓ w n_sess nAns T_ki D_B q_sm c_pref : ℕ}
-    {MP : ModelPrimBundle ℓ Pt} {St : Type}
-    {oa_ram : ProbComp (PrefixCtx × St)} {A_sm_ram : PrefixCtx × St → SessAdv ℓ}
-    (h : PrefixSessExecSlack.PrefixSessMPrimRAMWithinSlack ℓ MP w n_sess nAns T_ki D_B q_sm c_pref
-      oa_ram A_sm_ram) :
-    PrefixSessMPrimRAMWithinSlack ℓ MP w n_sess nAns T_ki D_B q_sm c_pref oa_ram A_sm_ram := by
-  obtain ⟨hMQ, hFit, r, T_exec, c_exec, W_mp, p₁, p₂, encSt, Sp,
-    hBits, hSlack, hcLe, hW₁, ⟨c₀, hLoad₀, hRun₁⟩, hC₁, hQBs, hWitness⟩ := h
-  exact ⟨hMQ, hFit, r, T_exec, c_exec, W_mp, p₁, p₂, encSt, Sp,
-    hBits, hSlack, hcLe, hW₁,
-    ⟨c₀, hLoad₀, ramRunHaltsTimedWords_of_execSlack (MPrimGA ℓ Pt + SessGA ℓ) hRun₁⟩,
-    hC₁, hQBs, hWitness⟩
-
-private theorem sessionWireMin_le_nIO_local {ℓ qep n : ℕ} (hn : modelWireMin ≤ n) :
-    sessionWireMin ≤ sessionIOBound ℓ qep n := by
-  have _ : sessionWireMin ≤ n := hn
-  unfold sessionIOBound sessionGameAnsBound sessionAnsSlack
-  omega
-
-private theorem ramWidthOK_sessChain_of_modelAddrBudget_local {S : Setup} {ℓ qep : ℕ}
-    {b : QueryBudget} {qStart : ℕ} {qs : ℕ → ℕ} {w T_B n : ℕ}
-    (hW : RAMWidthOK w (16 * modelAddrBudget S ℓ qep b qStart qs T_B n) (sessionIOBound ℓ qep n)) :
-    RAMWidthOK w
-      (16 * sessionTimeH ℓ qep (Finset.sup (Finset.range qStart) qs)
-        (modelTimeKi S ℓ qep b qStart qs T_B n) n)
-      (sessionIOBound ℓ qep n) := by
-  have hKi := modelTimeKi_le_comp_part S ℓ qep b qStart qs T_B n
-  dsimp only at hKi
-  refine ramWidthOK_mono ?_ le_rfl hW
-  unfold modelAddrBudget sessionTimeH
-  dsimp only
-  omega
-
-private theorem ramWidthOK_sess_nIO_of_modelAddrBudget_local {S : Setup} {ℓ qep : ℕ}
-    {b : QueryBudget} {qStart : ℕ} {qs : ℕ → ℕ} {w T_B n k : ℕ} (hk : k < qStart)
-    (hW : RAMWidthOK w (16 * modelAddrBudget S ℓ qep b qStart qs T_B n) (sessionIOBound ℓ qep n)) :
-    RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep (qs k) (sessionIOBound ℓ qep n))
-      (sessionIOBound ℓ qep n) := by
-  let qInst := Finset.sup (Finset.range qStart) qs
-  have hqk : qs k ≤ qInst := Finset.le_sup (f := qs) (Finset.mem_range.mpr hk)
-  have hStepLe : sessionRAMTimeMax ℓ qep (qs k) (sessionIOBound ℓ qep n) ≤
-      sessionStepTimeMax ℓ qep qInst n :=
-    ramTime_mono (sessionCostSum_mono hqk) (by omega) le_rfl
-  refine ramWidthOK_mono ?_ le_rfl hW
-  dsimp only [qInst] at hStepLe
-  unfold modelAddrBudget sessionTimeH
-  dsimp only
-  omega
-
-private theorem fwdU_inr_zero_local {ιW : Type} {W : OracleSpec ιW}
-    {pOut : (unifSpec + W).Domain → Prop} [DecidablePred pOut]
-    (hp0 : ∀ u, ¬ pOut (.inl u)) (u : unifSpec.Domain) :
-    (query (spec := unifSpec + W) (.inl u) :
-      OracleComp (unifSpec + W) (unifSpec.Range u)).IsQueryBoundP pOut 0 := by
-  change (liftM ((unifSpec + W).query (.inl u)) :
-    OracleComp (unifSpec + W) _).IsQueryBoundP pOut 0
-  rw [isQueryBoundP_query_iff]
-  exact fun h => absurd h (hp0 u)
-
-/-- **Slack-Aware Master `SessLeafMPrimBoundB` Assembly (`sessLeafMPrimBoundB_of_components_slack`):**
-counterpart of `ModelSessLeafLink.sessLeafMPrimBoundB_of_components` accepting
-`CompiledHaltedPrefixWordsForNative`, `PrefixSessMPrimLinkerSlack`, and
-`SessionPrefixChainInLeafClassesSlack` (`T_exec + 600 * c_exec + 12 * W_mp + 20000 ≤ T_ki`). -/
-theorem sessLeafMPrimBoundB_of_components_slack {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] (D_comp D_sess : ℕ) (S : Setup) (ℓ : ℕ)
-    (hComp : CompiledHaltedPrefixWordsForNative (Pt := Pt) D_comp S ℓ)
-    (hLink3 : PrefixSessMPrimLinkerSlack (Pt := Pt) D_comp S ℓ)
-    (hTrackHonest : GameRTrackHaltedHonestAns (Pt := Pt) ℓ)
-    (hSessFamSlack :
-      ℓ < 10 ^ 6 →
-      LawfulBitCodec Pt →
-      (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
-      ∃ (WF : ℕ → ℕ → Crypto → ℕ → ℕ → WFits Pt ℓ)
-        (D : (w n : ℕ) → RAMWordWindow w → SessionRAMFamily Pt)
-        (Kc : ℕ → ℕ → Crypto → ℕ → ℕ → Classes Pt ℓ),
-        (∀ (w n : ℕ) (hWin : RAMWordWindow w),
-          sessionWireMin ≤ n → SessionRAMLinkWAbs ℓ w n (WF w n) (D w n hWin) (Kc w n)) ∧
-        SessionPrefixChainInLeafClassesSlack D_sess ℓ D) :
-    SessLeafMPrimBoundB (Pt := Pt) D_comp D_sess S ℓ := by
-  intro hLaw hPtFixed hS P C K qep decT encT Dh encPt δ_dh hP hSpqr hSG
-    b qStart qs hq32 w n T_B D_B_in c_B hWin _nAns _nIO _D_B hnMin hW hFitsDB
-    _qDR _qInst _qTot _MP _T_sess _D_sessH _cSess _Re B_A hBh hfitIO hBhRAM k hk flip
-  let nAns := sessionGameAnsBound ℓ qep n
-  let nIO := sessionIOBound ℓ qep n
-  let D_B := ramLinkFactor * D_B_in + D_comp
-  let qDR := ∑ i ∈ Finset.range qStart, qs i
-  let qInst := Finset.sup (Finset.range qStart) qs
-  let qTot := b.q_total + qStart + qDR
-  let MP : ModelPrimBundle ℓ Pt := ⟨P, ⟨C, K, Dh, encPt, encT, decT, 0⟩⟩
-  let T_ki := modelTimeKi S ℓ qep b qStart qs T_B n
-  let T_sess := modelTimeSess S ℓ qep b qStart qs T_B n
-  let D_sessH := sessionDescH D_sess D_B
-  let c_pref := c_B + 2 * modelAdvKMPrimCap S ℓ qep b qStart qs
-  let cSess := c_B + modelSessMPrimCap S ℓ qep b qStart qs
-  let Re := redsHalted (Pt := Pt) S ℓ P C K qep decT encT b qStart qDR qInst
-  let hw0 := pos_of_ramWordWindow hWin
-  have hnSess : sessionWireMin ≤ n := hnMin
-  have hnSessIO : sessionWireMin ≤ nIO := sessionWireMin_le_nIO_local hnMin
-  have hqk_le : qs k ≤ qInst := Finset.le_sup (f := qs) (Finset.mem_range.mpr hk)
-  have hW_sessIO : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep (qs k) nIO) nIO :=
-    ramWidthOK_sess_nIO_of_modelAddrBudget_local hk hW
-  have hW_chain : RAMWidthOK w (16 * sessionTimeH ℓ qep qInst T_ki n) nIO :=
-    ramWidthOK_sessChain_of_modelAddrBudget_local hW
-  have hcSess_eq : c_pref + sessionPrimCap ℓ qep qInst = cSess := by
-    dsimp only [c_pref, cSess, qInst]
-    unfold modelSessMPrimCap
-    dsimp only
-    omega
-  obtain ⟨_WF, D_sess_fam, _Kc, _hSessLinkF, hChain⟩ := hSessFamSlack hSG.plain_bound hLaw hPtFixed
-  obtain ⟨St, oa_ram, A_sm_ram, hPrefExec, hDeq_rs_ram⟩ :=
-    hLink3 hComp hLaw hPtFixed hS P C K qep decT encT Dh encPt δ_dh hP hSpqr hSG
-      b qStart qs hq32 w n T_B D_B_in c_B hWin hnMin hW hFitsDB B_A hBh hfitIO hBhRAM k hk flip
-  have hPrefRAM := prefixSessMPrimRAMWithinSlack_of_execSlack hPrefExec
-  have hMQ_dsl :=
-    (sessionTracked_bias_le_redsHalted
-      (Pt := Pt) S ℓ P C K qep decT encT hP.toWellFormedPrimitivesδ b qStart qs B_A
-      (targetAdvPerInstanceBounded_of_bh hBh)).2.1
-  let runTrack (idA idB : IdentityKey) (s : BitVec 256) (X : SessAdv ℓ) : ProbComp Bool :=
-    Prod.fst <$> gameRTrackHalted sampledSessionPqrOf C.F K
-      (sessionSchemeFixedSpk
-        (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB) ℓ s)
-      3 qep (configRefuseEarlyBobCorr decT encT) X
-  let MidT := Mid (BhG S ℓ) Bool (Re.prefixRed k).π.denote (Re.prefixRed k).σ.denote PrefixCtx
-  let oa_dsl : ProbComp (PrefixCtx × MidT) :=
-    stageOneAsProbComp ((Re.prefixRed k).eval1 (fun _ => B_A) () qTot false)
-  let oa_rs : ProbComp (PrefixCtx × MidT) :=
-    stageOneAsProbComp
-      ((reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) (Re.prefixRed k)).eval1
-        (fun _ => B_A) () qTot false)
-  obtain ⟨J_rs, hJ_rs1, hJ_rs2, hJ_rs_supp⟩ :=
-    reSampR2_joint_prefixRed (Pt := Pt) (S := S) (ℓ := ℓ) (P := P) (C := C) (K := K)
-      (qep := qep) (decT := decT) (encT := encT) w hw0 b qStart qDR qInst k B_A qTot flip
-  have hMQ_rs : ∀ o₂ ∈ support oa_rs,
-      MakesAtMostQueries
-        ((reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) (Re.prefixRed k)).eval2 o₂.2 flip qTot false)
-        (qs k) := by
-    intro o₂ ho₂
-    have ho_dsl : o₂ ∈ support oa_dsl := by
-      change o₂ ∈ support (stageOneAsProbComp ((Re.prefixRed k).eval1 (fun _ => B_A) () qTot false))
-      rwa [← support_stageOne_reSampR2 w hw0 (Re.prefixRed k) (fun _ => B_A) () qTot false]
-    exact
-      (isQueryBoundP_eval2_reSampR2_iff
-        (e2eSessionReSampFn ℓ Pt w hw0)
-        (Computational.Proofs.WordRAM.Compile.UnifSampRandAtomic.atomicSampR_deq w hw0)
-        (fun n u => by
-          dsimp only [CryptoVerification.E2E.Costed.e2eSessionTargetIface]
-          simp)
-        (fwdU_inr_zero_local fun _ h => by simp at h)
-        (Re.prefixRed k) o₂.2 flip qTot false (qs k)).mpr
-        (hMQ_dsl k hk o₂ ho_dsl flip)
-  have hDeq_dsl_rs :
-      (oa_dsl >>= fun o =>
-          runTrack o.1.1 o.1.2.1 o.1.2.2 ((Re.prefixRed k).eval2 o.2 flip qTot false)) =ᵈ
-        (oa_rs >>= fun o =>
-            runTrack o.1.1 o.1.2.1 o.1.2.2
-              ((reSampR2 (e2eSessionReSampFn ℓ Pt w hw0) (Re.prefixRed k)).eval2
-                o.2 flip qTot false)) :=
-    deq_bind_of_joint J_rs hJ_rs1 hJ_rs2 _ _ fun p hp => by
-      obtain ⟨hCtx, hAdv2⟩ := hJ_rs_supp p hp
-      rcases p with ⟨⟨⟨idA₁, idB₁, s₁⟩, st₁⟩, ⟨⟨idA₂, idB₂, s₂⟩, st₂⟩⟩
-      rcases Prod.mk.inj hCtx with ⟨rfl, hCtx'⟩
-      rcases Prod.mk.inj hCtx' with ⟨rfl, rfl⟩
-      have hp1 : ((idA₁, idB₁, s₁), st₁) ∈ support oa_dsl := by
-        rw [← support_eq_of_evalDistEq hJ_rs1, support_map, Set.mem_image]
-        exact ⟨(((idA₁, idB₁, s₁), st₁), ((idA₁, idB₁, s₁), st₂)), hp, rfl⟩
-      have hp2 : ((idA₁, idB₁, s₁), st₂) ∈ support oa_rs := by
-        rw [← support_eq_of_evalDistEq hJ_rs2, support_map, Set.mem_image]
-        exact ⟨(((idA₁, idB₁, s₁), st₁), ((idA₁, idB₁, s₁), st₂)), hp, rfl⟩
-      exact (hTrackHonest C K idA₁ idB₁ qep (qs k) (hq32 k hk)
-        s₁ decT encT _ _ (hMQ_dsl k hk _ hp1 flip) (hMQ_rs _ hp2)
-        (deqOnAnsPred.of_advEq _ hAdv2)).map Prod.fst
-  have hBiasEq :
-      𝒟[stageOneAsProbComp ((Re.prefixRed k).eval1 (fun _ => B_A) () qTot false) >>= fun o =>
-          runTrack o.1.1 o.1.2.1 o.1.2.2 ((Re.prefixRed k).eval2 o.2 flip qTot false)].boolBias =
-        𝒟[oa_ram >>= fun o => runTrack o.1.1 o.1.2.1 o.1.2.2 (A_sm_ram o)].boolBias :=
-    congrArg (fun d => d.boolBias) (hDeq_dsl_rs.trans hDeq_rs_ram).evalDist_eq
-  obtain ⟨hPure_ram, WF', Kc', hSessLink', hSlotWF', hKcSlot'⟩ :=
-    hChain hLaw hPtFixed P C K Dh encPt encT decT δ_dh hP hSpqr hSG
-      qep (qs k) qInst hqk_le (hq32 k hk) w n T_ki D_B c_pref hWin hnSess hW_chain hFitsDB
-      oa_ram A_sm_ram hPrefRAM
-  rw [hcSess_eq] at hPure_ram
-  have hCl := sessMPrimLeafPredsEqOn_closedW ℓ Pt MP w T_sess D_sessH (qs k) cSess
-  have hInjEncT : Function.Injective encT := fun a b hab =>
-    Option.some.inj ((hSG.dec_enc a).symm.trans (hab ▸ hSG.dec_enc b))
-  have hIn_ram :=
-    sessMixMapsInPreds_dsl_of_sessionRAMLinkWAbs hSessLink' C K Dh encPt encT decT hInjEncT
-      hSG.plain_bound (hq32 k hk) hW_sessIO hSlotWF' hKcSlot' hCl oa_ram
-      (fun o => o.1.1) (fun o => o.1.2.1) (fun o => o.1.2.2) A_sm_ram
-      hPrefRAM.1 hPrefRAM.2.1 hPure_ram
-  exact ⟨St, oa_ram, A_sm_ram, hBiasEq.le, hPrefRAM.1, hIn_ram⟩
-
-/-- **Pre-Specialized `#67 COMP-SESS-1` Closer (`sessLeafMPrimBoundB_of_words_and_sessFamSlack`):**
-plugs in SC6's unconditional `PrefixSessExec.prefixSessMPrimLinkerSlack_holds` (`18c6b4d7f9`) and
-`TrackHaltedHonestAns.gameRTrackHaltedHonestAns_holds` (`0` hypotheses), leaving ONLY:
-1. L3's B2b (`CompiledHaltedPrefixWordsForNative D_comp S ℓ`); and
-2. `hSessFamSlack` (`SessionRAMLinkWAbs` + `SessionPrefixChainInLeafClassesSlack D_sess ℓ D`). -/
-theorem sessLeafMPrimBoundB_of_words_and_sessFamSlack {Pt : Type} [DecidableEq Pt] [Zero Pt]
-    [SampleableType Pt] [BitCodec Pt] [Inhabited Pt] (D_comp D_sess : ℕ) (S : Setup) (ℓ : ℕ)
-    (hComp : CompiledHaltedPrefixWordsForNative (Pt := Pt) D_comp S ℓ)
-    (hSessFamSlack :
-      ℓ < 10 ^ 6 →
-      LawfulBitCodec Pt →
-      (∃ k ≤ 512, ∀ p : Pt, (BitCodec.encode p).length = k) →
-      ∃ (WF : ℕ → ℕ → Crypto → ℕ → ℕ → WFits Pt ℓ)
-        (D : (w n : ℕ) → RAMWordWindow w → SessionRAMFamily Pt)
-        (Kc : ℕ → ℕ → Crypto → ℕ → ℕ → Classes Pt ℓ),
-        (∀ (w n : ℕ) (hWin : RAMWordWindow w),
-          sessionWireMin ≤ n → SessionRAMLinkWAbs ℓ w n (WF w n) (D w n hWin) (Kc w n)) ∧
-        SessionPrefixChainInLeafClassesSlack D_sess ℓ D) :
-    SessLeafMPrimBoundB (Pt := Pt) D_comp D_sess S ℓ :=
-  sessLeafMPrimBoundB_of_components_slack D_comp D_sess S ℓ
-    hComp
-    (prefixSessMPrimLinkerSlack_holds (Pt := Pt) D_comp S ℓ)
-    (gameRTrackHaltedHonestAns_holds (Pt := Pt) ℓ)
-    hSessFamSlack
-
-end SlackMasterAssembly
 
 end Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixPrologueSub

@@ -120,10 +120,12 @@ open Computational.Proofs.WordRAM.Session.TightAdviceRelocPolicy (red1HSites red
   red2QSites relocTightPolicy sessRelocBudget_tight33)
 open Computational.Proofs.WordRAM.Session.TightAdviceS2 (dynFsCompiledReds_tight36)
 open Computational.Proofs.WordRAM.Session.TightAdviceSitesCore (codecCodeNoQHM_dynFsPubCC
-  codecCodeNoQHM_dynFsSlotCC compOpW_compilePureComp_eq compOpW_elimDynComp_zero compOpW_reSampC_eq
-  compQueries_inlR compQueries_liftC_eq compQueries_reSampC compSQWeight_compilePureComp_eq
-  compSQWeight_elimDynComp_eq compSQWeight_zero_one_eq_compQueries compileRed2B_sites_gen
-  compileRedB_sites_gen extNoQHM_fsEMF extNoQHM_fsEMF0 fsCoinQC_qhLe fsaeadPubQC_qhLe
+  codecCodeNoQHM_dynFsSlotCC compOpW_compilePureComp_eq compOpW_elimDynComp_zero
+  compOpW_liftStaticC compOpW_reSampC_eq compQueries_inlR compQueries_liftC_eq compQueries_reSampC
+  compSQWeight_add compSQWeight_compilePureComp_eq compSQWeight_elimDynComp_eq
+  compSQWeight_liftStaticC compSQWeight_mono compSQWeight_renameM
+  compSQWeight_zero_one_eq_compQueries compileRed2B_sites_gen compileRedB_sites_gen
+  exprOpW_liftStaticE extNoQHM_fsEMF extNoQHM_fsEMF0 fsCoinQC_qhLe fsaeadPubQC_qhLe
   noQHM_atomicSignalMsgParseTbl noQHM_finishPCN noQHM_fsRatchet2StageRC noQHM_handlePCN
   noQHM_initPCN opQInd red1RelocCap_relocTight_of_static_and_lenRatio
   red2RelocCap_relocTight_of_static_and_sites saltPrfQC_qhLe sampNoQHM_fsAdvSampCode
@@ -158,100 +160,6 @@ private def dynZeroOpW {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)} (opW
     (dynExtOps O).Op → ℕ
   | Sum.inl o => opW o
   | Sum.inr _ => 0
-
-private theorem exprOpW_liftStaticE_zero {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
-    (opW : O.Op → ℕ) :
-    ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (e : Expr O Γ t),
-      exprOpW (dynZeroOpW opW) (liftStaticE e) = exprOpW opW e
-  | _, _, .var _ | _, _, .unit | _, _, .bool _ | _, _, .nat _ | _, _, .none | _, _, .nil => rfl
-  | _, _, .mulK _ a | _, _, .divK _ a | _, _, .modK _ a | _, _, .not a | _, _, .fst a
-  | _, _, .snd a | _, _, .inl a | _, _, .inr a | _, _, .some a | _, _, .len a | _, _, .tconst a =>
-      exprOpW_liftStaticE_zero opW a
-  | _, _, .add a b | _, _, .sub a b | _, _, .lt a b | _, _, .eqN a b | _, _, .and a b
-  | _, _, .pair a b | _, _, .letE a b | _, _, .cons a b | _, _, .take a b | _, _, .appendL _ a b
-  | _, _, .findB _ a b | _, _, .anyB _ a b | _, _, .mapB _ a b | _, _, .tget a b => by
-      dsimp only [liftStaticE, exprOpW]
-      rw [exprOpW_liftStaticE_zero opW a, exprOpW_liftStaticE_zero opW b]
-  | _, _, .ite a b c | _, _, .caseOpt a b c | _, _, .caseSum a b c
-  | _, _, .foldrB _ a b c | _, _, .tset a b c => by
-      dsimp only [liftStaticE, exprOpW]
-      rw [exprOpW_liftStaticE_zero opW a, exprOpW_liftStaticE_zero opW b,
-        exprOpW_liftStaticE_zero opW c]
-  | _, _, .op o a => by
-      dsimp only [liftStaticE, exprOpW, dynZeroOpW]
-      rw [exprOpW_liftStaticE_zero opW a]
-
-private theorem compOpW_liftStaticC_zero {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
-    {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T} (opW : O.Op → ℕ) :
-    ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (c : Comp O I Γ t),
-      compOpW (dynZeroOpW opW) (liftStaticC c) = compOpW opW c
-  | _, _, .ret e | _, _, .sample _ e | _, _, .query _ e => exprOpW_liftStaticE_zero opW e
-  | _, _, .bind c k => by
-      dsimp only [liftStaticC, compOpW]
-      rw [compOpW_liftStaticC_zero opW c, compOpW_liftStaticC_zero opW k]
-  | _, _, .ite e c k | _, _, .caseOpt e c k | _, _, .caseSum e c k => by
-      dsimp only [liftStaticC, compOpW]
-      rw [exprOpW_liftStaticE_zero opW e, compOpW_liftStaticC_zero opW c,
-        compOpW_liftStaticC_zero opW k]
-  | _, _, .iter _ e b | _, _, .findM _ e b | _, _, .anyM _ e b | _, _, .mapM _ e b => by
-      dsimp only [liftStaticC, compOpW]
-      rw [exprOpW_liftStaticE_zero opW e, compOpW_liftStaticC_zero opW b]
-  | _, _, .consumeFirstM _ l b mk | _, _, .foldM _ l mk b => by
-      dsimp only [liftStaticC, compOpW]
-      rw [exprOpW_liftStaticE_zero opW l, exprOpW_liftStaticE_zero opW mk,
-        compOpW_liftStaticC_zero opW b]
-
-private theorem compSQWeight_liftStaticC {ℓ : ℕ} {Pt : Type} {O : Ops (atomicSig ℓ Pt)}
-    {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
-    (sW : I.smp.Samp → ℕ) (qW : I.Tag → ℕ) :
-    ∀ {Γ : List (Ty (atomicSig ℓ Pt))} {t : Ty (atomicSig ℓ Pt)} (c : Comp O I Γ t),
-      compSQWeight sW qW (liftStaticC c) = compSQWeight sW qW c
-  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => rfl
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
-      dsimp only [liftStaticC, compSQWeight]
-      rw [compSQWeight_liftStaticC sW qW c, compSQWeight_liftStaticC sW qW k]
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b =>
-      compSQWeight_liftStaticC sW qW b
-
-private theorem compSQWeight_mono {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S T} {sW₁ sW₂ : I.smp.Samp → ℕ} {qW₁ qW₂ : I.Tag → ℕ}
-    (hs : ∀ s, sW₁ s ≤ sW₂ s) (hq : ∀ g, qW₁ g ≤ qW₂ g) :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      compSQWeight sW₁ qW₁ c ≤ compSQWeight sW₂ qW₂ c
-  | _, _, .ret _ => le_rfl
-  | _, _, .sample s _ => hs s
-  | _, _, .query g _ => hq g
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k =>
-      Nat.add_le_add (compSQWeight_mono hs hq c) (compSQWeight_mono hs hq k)
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => compSQWeight_mono hs hq b
-
-private theorem compSQWeight_add {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S T} (sW₁ sW₂ : I.smp.Samp → ℕ) (qW₁ qW₂ : I.Tag → ℕ) :
-    ∀ {Γ : List (Ty S)} {t : Ty S} (c : Comp O I Γ t),
-      compSQWeight sW₁ qW₁ c + compSQWeight sW₂ qW₂ c =
-        compSQWeight (fun s => sW₁ s + sW₂ s) (fun g => qW₁ g + qW₂ g) c
-  | _, _, .ret _ | _, _, .sample _ _ | _, _, .query _ _ => rfl
-  | _, _, .bind c k | _, _, .ite _ c k | _, _, .caseOpt _ c k | _, _, .caseSum _ c k => by
-      dsimp only [compSQWeight]
-      rw [← compSQWeight_add sW₁ sW₂ qW₁ qW₂ c, ← compSQWeight_add sW₁ sW₂ qW₁ qW₂ k]; omega
-  | _, _, .iter _ _ b | _, _, .findM _ _ b | _, _, .anyM _ _ b | _, _, .mapM _ _ b
-  | _, _, .consumeFirstM _ _ b _ | _, _, .foldM _ _ _ b => compSQWeight_add sW₁ sW₂ qW₁ qW₂ b
-
-private theorem compSQWeight_renameM {S : Sig} {O : Ops S} {ι : Type} {T : OracleSpec ι}
-    {I : Iface S T} (sW : I.smp.Samp → ℕ) (qW : I.Tag → ℕ) :
-    ∀ {Γ Δ : List (Ty S)} {t : Ty S} (r : ∀ ⦃u⦄, _root_.ReductionDsl.Var Γ u → _root_.ReductionDsl.Var Δ u)
-      (c : Comp O I Γ t),
-      compSQWeight sW qW (c.renameM r) = compSQWeight sW qW c
-  | _, _, _, _, .ret _ | _, _, _, _, .sample _ _ | _, _, _, _, .query _ _ => rfl
-  | _, _, _, r, .bind c k | _, _, _, r, .ite _ c k | _, _, _, r, .caseOpt _ c k
-  | _, _, _, r, .caseSum _ c k => by
-      dsimp only [Comp.renameM, compSQWeight]
-      rw [compSQWeight_renameM sW qW _ c, compSQWeight_renameM sW qW _ k]
-  | _, _, _, r, .iter _ _ b | _, _, _, r, .findM _ _ b | _, _, _, r, .anyM _ _ b
-  | _, _, _, r, .mapM _ _ b | _, _, _, r, .consumeFirstM _ _ b _ | _, _, _, r, .foldM _ _ _ b =>
-      compSQWeight_renameM sW qW _ b
 
 private theorem compOpW_fs_elimDyn {ℓ : ℕ} {Pt : Type} {C : Crypto} {encT : Pt → PublicKey}
     {ι : Type} {T : OracleSpec ι} {I : Iface (atomicSig ℓ Pt) T}
@@ -316,7 +224,7 @@ private theorem astExprM_liftStaticE_fsOpQ {ℓ : ℕ} {Pt : Type} (C : Crypto) 
           (coinOnlyBaseIface ℓ Pt)
           (fsOpQInd (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))) e := by
   rw [← TightAdviceAstBridge.exprOpW_eq_ast, ← TightAdviceAstBridge.exprOpW_eq_ast]
-  exact exprOpW_liftStaticE_zero (fsOpQInd (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)) e
+  exact exprOpW_liftStaticE (dynZeroOpW (fsOpQInd (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))) e
 
 private theorem exprOpW_hybOpMacroExt_le {ℓ : ℕ} {Pt : Type} [DecidableEq Pt]
     (C : Crypto) (encT : Pt → PublicKey)
@@ -356,6 +264,12 @@ private theorem compSQWeight_sampleIdealComp_eq {ℓ : ℕ} {Pt : Type} (C : Cry
 private abbrev HSampLoc (CK MK AD M Ct : Type) [SampleableType CK] [SampleableType MK] :=
   _root_.ReductionDsl.unifSamplers (S := CryptoGames.FSAEAD.Costed.fsSig CK MK AD Unit M Ct)
     CryptoGames.FSAEAD.Costed.fsStateSampleSort (fun _ => 1)
+
+private theorem sum6_le_68 {a1 b1 a2 b2 a3 b3 a4 b4 a5 b5 a6 b6 : ℕ}
+    (h1 : a1 + b1 ≤ 0) (h23 : (a2 + b2) + (a3 + b3) ≤ 68)
+    (h4 : a4 + b4 ≤ 0) (h5 : a5 + b5 ≤ 0) (h6 : a6 + b6 ≤ 0) :
+    a1 + b1 + (a2 + b2) + (a3 + b3) + (a4 + b4) + (a5 + b5) + (a6 + b6) ≤ 68 := by
+  omega
 
 set_option maxHeartbeats 800000 in
 private theorem fsMulti_sites_le {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
@@ -403,7 +317,7 @@ private theorem fsMulti_sites_le {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Decidabl
       · cases s with
         | inl u =>
             cases u
-            have h1 := compOpW_liftStaticC_zero (fsOpQInd (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
+            have h1 := compOpW_liftStaticC (dynZeroOpW (fsOpQInd (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)))
               (sampleIdealComp ℓ Pt C encT (I := _root_.ReductionDsl.slotOtccaTargetIface ℓ Pt)
                 (fun b => Comp.sample (I := _root_.ReductionDsl.slotOtccaTargetIface ℓ Pt)
                   (_root_.ReductionDsl.UniformSamplerTag.base b) .unit))
@@ -486,21 +400,25 @@ private theorem fsMulti_sites_le {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Decidabl
       (Computational.Proofs.WordRAM.Session.FsReSamp.slotOtccaTargetIfaceR ℓ Pt w hw0))
     (Computational.Proofs.WordRAM.Session.DynIdBase.dynInTy .unit) ⟨⟨trivial, trivial⟩, trivial⟩
     w hw0 n q
-  constructor
-  · dsimp only [dynFsCompiledReds, dynFsCompileCodeInst, FsAdv2Code.compile, dynFsMultiRed]
-    have hEq : dynFsMultiRedExt (Pt := Pt) ℓ C encT (fsQ q) la =
-        fsMultiRedAtomicExt (Pt := Pt) ℓ C encT (fsQ q) la := by
-      unfold dynFsMultiRedExt guardTwoStageRed; simp only [hℓ, ↓reduceIte]
-    rw [hEq]
-    let E0 := fsEMF ℓ Pt C encT w (Computational.Proofs.WordRAM.Compile.InlineSignalMsgParse.atomicSignalMsgParseTbl ℓ Pt w)
+  have hCase : ∀ isAuth : Bool,
+      let T := if isAuth then (dynFsCompiledReds ℓ Pt C encT w hw0 n q).multiRedAuth la
+               else (dynFsCompiledReds ℓ Pt C encT w hw0 n q).multiRed la
+      red2QSites T ≤ 68 ∧ red2HSites T ≤ 74 := by
+    intro isAuth
+    let E0 := fsEMF ℓ Pt C encT w
+      (Computational.Proofs.WordRAM.Compile.InlineSignalMsgParse.atomicSignalMsgParseTbl ℓ Pt w)
     let EC0 := asmExtCodeC (O := atomicFsOps ℓ Pt C encT)
       (fsAdvSampCode ℓ Pt C encT (SlotG Pt ℓ) w hw0 rfl)
       (slotOtccaQC ℓ Pt C encT w hw0 n) concreteCompMapCfmCode
+    let R0 := if isAuth then dynFsMultiRedAuthExt (Pt := Pt) ℓ C encT (fsQ q) la
+              else dynFsMultiRedExt (Pt := Pt) ℓ C encT (fsQ q) la
+    have hR0 : R0 = if isAuth then fsMultiRedAuthAtomicExt (Pt := Pt) ℓ C encT (fsQ q) la
+                    else fsMultiRedAtomicExt (Pt := Pt) ℓ C encT (fsQ q) la := by
+      cases isAuth <;> dsimp only [R0, dynFsMultiRedExt, dynFsMultiRedAuthExt, guardTwoStageRed] <;>
+        simp only [hℓ, ↓reduceIte]
     let RL := fsLiftRest2 ℓ Pt C encT (SlotG Pt ℓ)
       (Computational.Proofs.WordRAM.Session.FsReSamp.slotOtccaTargetIfaceR ℓ Pt w hw0)
-      (reSampR2 (fsSampFn ℓ Pt w hw0)
-        (elimDynRed2 (pureOpLiftFs ℓ Pt C encT)
-          (fsMultiRedAtomicExt (Pt := Pt) ℓ C encT (fsQ q) la)))
+      (reSampR2 (fsSampFn ℓ Pt w hw0) (elimDynRed2 (pureOpLiftFs ℓ Pt C encT) R0))
     have hrc := hRC E0 EC0 RL
     have hSites := compileRed2B_sites_gen 35 w (extNoQHM_fsEMF ℓ Pt C encT w
         (noQHM_atomicSignalMsgParseTbl ℓ Pt w))
@@ -514,113 +432,83 @@ private theorem fsMulti_sites_le {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [Decidabl
         Computational.Proofs.ReductionDsl.OpQuery.inlRed2, reSampR2]
       rw [compQueries_fsLift_raw, compQueries_fsLift_raw, compQueries_fsLift_raw,
         compQueries_fsLift_raw, compQueries_fsLift_raw, compQueries_fsLift_raw]
-      dsimp only [elimDynRed2, compOpW, exprOpW, compSQWeight, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-        Expr.v4]
-      simp only [compOpW_renameM, compSQWeight_renameM, compOpW_fs_elimDyn,
-        compSQWeight_elimDynComp_eq, Nat.add_zero, Nat.zero_add]
-      dsimp only [fsMultiRedAtomicExt, compilePureTwoStageRed,
-        Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandle,
-        Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandlePre,
-        Computational.Proofs.ReductionDsl.FsAtomicMacros.castResume]
-      have h1 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedProg _ _ 1 1 _ 1 (fsQ q)
-        maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).init
-      have h2 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedProg _ _ 1 1 _ 1 (fsQ q)
-        maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).handlePre
-      have h3 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedProg _ _ 1 1 _ 1 (fsQ q)
-        maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).resume
-      have h4 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedProg _ _ 1 1 _ 1 (fsQ q)
-        maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).handlePost
-      have h5 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedProg _ _ 1 1 _ 1 (fsQ q)
-        maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).chDone
-      have h6 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedProg _ _ 1 1 _ 1 (fsQ q)
-        maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).finish
-      dsimp only [CryptoGames.FSAEAD.Thm5.Costed.multiRedProg,
-        CryptoGames.FSAEAD.Thm5.Costed.hybChDoneC, CryptoGames.FSAEAD.Thm5.Costed.hybHandlePostC,
-        CryptoGames.FSAEAD.Thm5.Costed.hybFinishC, CryptoGames.FSAEAD.Thm5.Costed.initHSE,
-        CryptoGames.FSAEAD.Thm5.Costed.mkHS, CryptoGames.FSAEAD.Thm5.Costed.orE,
-        CryptoGames.FSAEAD.Thm5.Costed.beqBoolE, CryptoGames.FSAEAD.Thm5.Costed.hsB,
-        CryptoGames.FSAEAD.Thm5.Costed.hsWin, CryptoGames.FSAEAD.Thm5.Costed.hsLf,
-        Expr.v0, Expr.v1] at h1 h4 h5 h6
-      simp only [compOpW, exprOpW, compSQWeight, Nat.add_zero] at h1 h4 h5 h6
-      have h10 : compOpW opW0 (compilePureComp (multiMacroBundleExt ℓ C encT) _) +
-          compSQWeight (fun _ => 0) (fun _ => 1) (compilePureComp (multiMacroBundleExt ℓ C encT) _) ≤ 0 := h1
-      have h40 : compOpW opW0 (compilePureComp (multiMacroBundleExt ℓ C encT) _) +
-          compSQWeight (fun _ => 0) (fun _ => 1) (compilePureComp (multiMacroBundleExt ℓ C encT) _) ≤ 0 := h4
-      have h50 : compOpW opW0 (compilePureComp (multiMacroBundleExt ℓ C encT) _) +
-          compSQWeight (fun _ => 0) (fun _ => 1) (compilePureComp (multiMacroBundleExt ℓ C encT) _) ≤ 0 := h5
-      have h60 : compOpW opW0 (compilePureComp (multiMacroBundleExt ℓ C encT) _) +
-          compSQWeight (fun _ => 0) (fun _ => 1) (compilePureComp (multiMacroBundleExt ℓ C encT) _) ≤ 0 := h6
-      have h23 :
-          (compOpW opW0 (compilePureComp (multiMacroBundleExt ℓ C encT) _) +
-            compSQWeight (fun _ => 0) (fun _ => 1) (compilePureComp (multiMacroBundleExt ℓ C encT) _)) +
-          (compOpW opW0 (compilePureComp (multiMacroBundleExt ℓ C encT) _) +
-            compSQWeight (fun _ => 0) (fun _ => 1) (compilePureComp (multiMacroBundleExt ℓ C encT) _)) ≤ 68 :=
-        (Nat.add_le_add h2 h3).trans hPR
-      have hComb : ∀ {a1 b1 a2 b2 a3 b3 a4 b4 a5 b5 a6 b6 : ℕ},
-          a1 + b1 ≤ 0 → (a2 + b2) + (a3 + b3) ≤ 68 → a4 + b4 ≤ 0 → a5 + b5 ≤ 0 → a6 + b6 ≤ 0 →
-          a1 + b1 + (a2 + b2) + (a3 + b3) + (a4 + b4) + (a5 + b5) + (a6 + b6) ≤ 68 := by
-        intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _; omega
-      exact hComb h10 h23 h40 h50 h60
-    exact ⟨hSites.1.trans hQsum, hSites.2.1.trans (Nat.add_le_add_right (hSites.1.trans hQsum) 6)⟩
-  · dsimp only [dynFsCompiledReds, dynFsCompileCodeInst, FsAdv2Code.compile, dynFsMultiRedAuth]
-    have hEq : dynFsMultiRedAuthExt (Pt := Pt) ℓ C encT (fsQ q) la =
-        fsMultiRedAuthAtomicExt (Pt := Pt) ℓ C encT (fsQ q) la := by
-      unfold dynFsMultiRedAuthExt guardTwoStageRed; simp only [hℓ, ↓reduceIte]
-    rw [hEq]
-    let E0 := fsEMF ℓ Pt C encT w (Computational.Proofs.WordRAM.Compile.InlineSignalMsgParse.atomicSignalMsgParseTbl ℓ Pt w)
-    let EC0 := asmExtCodeC (O := atomicFsOps ℓ Pt C encT)
-      (fsAdvSampCode ℓ Pt C encT (SlotG Pt ℓ) w hw0 rfl)
-      (slotOtccaQC ℓ Pt C encT w hw0 n) concreteCompMapCfmCode
-    let RL := fsLiftRest2 ℓ Pt C encT (SlotG Pt ℓ)
-      (Computational.Proofs.WordRAM.Session.FsReSamp.slotOtccaTargetIfaceR ℓ Pt w hw0)
-      (reSampR2 (fsSampFn ℓ Pt w hw0)
-        (elimDynRed2 (pureOpLiftFs ℓ Pt C encT)
-          (fsMultiRedAuthAtomicExt (Pt := Pt) ℓ C encT (fsQ q) la)))
-    have hrc := hRC E0 EC0 RL
-    have hSites := compileRed2B_sites_gen 35 w (extNoQHM_fsEMF ℓ Pt C encT w
-        (noQHM_atomicSignalMsgParseTbl ℓ Pt w))
-      (sampNoQHM_fsAdvSampCode ℓ Pt C encT (SlotG Pt ℓ) w hw0 rfl)
-      (slotOtccaQC_qhLe ℓ Pt C encT w hw0 n) RL _
-      hrc.1 hrc.2.1 hrc.2.2.1 hrc.2.2.2.1 hrc.2.2.2.2.1 hrc.2.2.2.2.2
-    have hQsum :
-        compQueries RL.init + compQueries RL.handlePre + compQueries RL.resume +
-          compQueries RL.handlePost + compQueries RL.chDone + compQueries RL.finish ≤ 68 := by
-      dsimp only [RL, fsLiftRest2, liftRestRed2, liftRed2,
-        Computational.Proofs.ReductionDsl.OpQuery.inlRed2, reSampR2]
-      rw [compQueries_fsLift_raw, compQueries_fsLift_raw, compQueries_fsLift_raw,
-        compQueries_fsLift_raw, compQueries_fsLift_raw, compQueries_fsLift_raw]
-      dsimp only [elimDynRed2, compOpW, exprOpW, compSQWeight, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-        Expr.v4]
-      simp only [compOpW_renameM, compSQWeight_renameM, compOpW_fs_elimDyn,
-        compSQWeight_elimDynComp_eq, Nat.add_zero, Nat.zero_add]
-      dsimp only [fsMultiRedAuthAtomicExt, compilePureTwoStageRed,
-        Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandle,
-        Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandlePre,
-        Computational.Proofs.ReductionDsl.FsAtomicMacros.castResume]
-      have h1 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg _ _ 1 1 _ 1 (fsQ q)
-        maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).init
-      have h2 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg _ _ 1 1 _ 1 (fsQ q)
-        maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).handlePre
-      have h3 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg _ _ 1 1 _ 1 (fsQ q)
-        maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).resume
-      have h4 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg _ _ 1 1 _ 1 (fsQ q)
-        maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).handlePost
-      have h5 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg _ _ 1 1 _ 1 (fsQ q)
-        maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).chDone
-      have h6 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg _ _ 1 1 _ 1 (fsQ q)
-        maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).finish
-      dsimp only [CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg,
-        CryptoGames.FSAEAD.Thm5.Costed.hybChDoneC, CryptoGames.FSAEAD.Thm5.Costed.hybHandlePostC,
-        CryptoGames.FSAEAD.Thm5.Costed.hybFinishAuthC, CryptoGames.FSAEAD.Thm5.Costed.initHSE,
-        CryptoGames.FSAEAD.Thm5.Costed.mkHS, Expr.v0, Expr.v1] at h1 h4 h5 h6
-      simp only [compOpW, exprOpW, compSQWeight, Nat.add_zero] at h1 h4 h5 h6
-      have h23 := (Nat.add_le_add h2 h3).trans hPR
-      have hComb : ∀ {a1 b1 a2 b2 a3 b3 a4 b4 a5 b5 a6 b6 : ℕ},
-          a1 + b1 ≤ 0 → (a2 + b2) + (a3 + b3) ≤ 68 → a4 + b4 ≤ 0 → a5 + b5 ≤ 0 → a6 + b6 ≤ 0 →
-          a1 + b1 + (a2 + b2) + (a3 + b3) + (a4 + b4) + (a5 + b5) + (a6 + b6) ≤ 68 := by
-        intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _; omega
-      exact hComb h1 h23 h4 h5 h6
-    exact ⟨hSites.1.trans hQsum, hSites.2.1.trans (Nat.add_le_add_right (hSites.1.trans hQsum) 6)⟩
+      cases isAuth
+      · have hR0' : R0 = fsMultiRedAtomicExt (Pt := Pt) ℓ C encT (fsQ q) la := hR0
+        rw [hR0']
+        dsimp only [elimDynRed2, compOpW, exprOpW, compSQWeight, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
+          Expr.v4]
+        simp only [compOpW_renameM, compSQWeight_renameM, compOpW_fs_elimDyn,
+          compSQWeight_elimDynComp_eq, Nat.add_zero, Nat.zero_add]
+        dsimp only [fsMultiRedAtomicExt, compilePureTwoStageRed,
+          Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandle,
+          Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandlePre,
+          Computational.Proofs.ReductionDsl.FsAtomicMacros.castResume]
+        have h1 : _ ≤ 0 := (hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedProg _ _ 1 1 _ 1 (fsQ q)
+          maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).init).trans (by
+            dsimp only [CryptoGames.FSAEAD.Thm5.Costed.multiRedProg,
+              CryptoGames.FSAEAD.Thm5.Costed.initHSE, CryptoGames.FSAEAD.Thm5.Costed.mkHS]
+            simp only [compOpW, exprOpW, compSQWeight, Nat.add_zero]; exact le_rfl)
+        have h2 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedProg _ _ 1 1 _ 1 (fsQ q)
+          maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).handlePre
+        have h3 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedProg _ _ 1 1 _ 1 (fsQ q)
+          maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).resume
+        have h4 : _ ≤ 0 := (hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedProg _ _ 1 1 _ 1 (fsQ q)
+          maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).handlePost).trans (by
+            dsimp only [CryptoGames.FSAEAD.Thm5.Costed.multiRedProg,
+              CryptoGames.FSAEAD.Thm5.Costed.hybHandlePostC, Expr.v0, Expr.v1]
+            simp only [compOpW, exprOpW, compSQWeight, Nat.add_zero]; exact le_rfl)
+        have h5 : _ ≤ 0 := (hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedProg _ _ 1 1 _ 1 (fsQ q)
+          maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).chDone).trans (by
+            dsimp only [CryptoGames.FSAEAD.Thm5.Costed.multiRedProg,
+              CryptoGames.FSAEAD.Thm5.Costed.hybChDoneC, Expr.v0, Expr.v1]
+            simp only [compOpW, exprOpW, compSQWeight, Nat.add_zero]; exact le_rfl)
+        have h6 : _ ≤ 0 := (hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedProg _ _ 1 1 _ 1 (fsQ q)
+          maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).finish).trans (by
+            dsimp only [CryptoGames.FSAEAD.Thm5.Costed.multiRedProg,
+              CryptoGames.FSAEAD.Thm5.Costed.hybFinishC, CryptoGames.FSAEAD.Thm5.Costed.orE,
+              CryptoGames.FSAEAD.Thm5.Costed.beqBoolE, CryptoGames.FSAEAD.Thm5.Costed.hsB,
+              CryptoGames.FSAEAD.Thm5.Costed.hsWin, CryptoGames.FSAEAD.Thm5.Costed.hsLf,
+              Expr.v0, Expr.v1]
+            simp only [compOpW, exprOpW, compSQWeight, Nat.add_zero]; exact le_rfl)
+        exact sum6_le_68 h1 ((Nat.add_le_add h2 h3).trans hPR) h4 h5 h6
+      · have hR0' : R0 = fsMultiRedAuthAtomicExt (Pt := Pt) ℓ C encT (fsQ q) la := hR0
+        rw [hR0']
+        dsimp only [elimDynRed2, compOpW, exprOpW, compSQWeight, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
+          Expr.v4]
+        simp only [compOpW_renameM, compSQWeight_renameM, compOpW_fs_elimDyn,
+          compSQWeight_elimDynComp_eq, Nat.add_zero, Nat.zero_add]
+        dsimp only [fsMultiRedAuthAtomicExt, compilePureTwoStageRed,
+          Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandle,
+          Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandlePre,
+          Computational.Proofs.ReductionDsl.FsAtomicMacros.castResume]
+        have h1 : _ ≤ 0 := (hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg _ _ 1 1 _ 1 (fsQ q)
+          maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).init).trans (by
+            dsimp only [CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg,
+              CryptoGames.FSAEAD.Thm5.Costed.initHSE, CryptoGames.FSAEAD.Thm5.Costed.mkHS]
+            simp only [compOpW, exprOpW, compSQWeight, Nat.add_zero]; exact le_rfl)
+        have h2 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg _ _ 1 1 _ 1 (fsQ q)
+          maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).handlePre
+        have h3 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg _ _ 1 1 _ 1 (fsQ q)
+          maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).resume
+        have h4 : _ ≤ 0 := (hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg _ _ 1 1 _ 1 (fsQ q)
+          maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).handlePost).trans (by
+            dsimp only [CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg,
+              CryptoGames.FSAEAD.Thm5.Costed.hybHandlePostC, Expr.v0, Expr.v1]
+            simp only [compOpW, exprOpW, compSQWeight, Nat.add_zero]; exact le_rfl)
+        have h5 : _ ≤ 0 := (hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg _ _ 1 1 _ 1 (fsQ q)
+          maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).chDone).trans (by
+            dsimp only [CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg,
+              CryptoGames.FSAEAD.Thm5.Costed.hybChDoneC, Expr.v0, Expr.v1]
+            simp only [compOpW, exprOpW, compSQWeight, Nat.add_zero]; exact le_rfl)
+        have h6 : _ ≤ 0 := (hBundle (CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg _ _ 1 1 _ 1 (fsQ q)
+          maxForwardJumps (if la then fsQ q + (maxForwardJumps + 1) else fsQ q) la).finish).trans (by
+            dsimp only [CryptoGames.FSAEAD.Thm5.Costed.multiRedAuthProg,
+              CryptoGames.FSAEAD.Thm5.Costed.hybFinishAuthC, Expr.v0, Expr.v1]
+            simp only [compOpW, exprOpW, compSQWeight, Nat.add_zero]; exact le_rfl)
+        exact sum6_le_68 h1 ((Nat.add_le_add h2 h3).trans hPR) h4 h5 h6
+    cases isAuth <;>
+      exact ⟨hSites.1.trans hQsum, hSites.2.1.trans (Nat.add_le_add_right (hSites.1.trans hQsum) 6)⟩
+  exact ⟨hCase false, hCase true⟩
 
 set_option maxHeartbeats 800000 in
 private theorem fsPrg_sites_le {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
@@ -673,7 +561,7 @@ private theorem fsPrg_sites_le {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableE
           | inl e => exact Empty.elim e
           | inr u =>
               cases u
-              have h1 := compOpW_liftStaticC_zero (fsOpQInd (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT))
+              have h1 := compOpW_liftStaticC (dynZeroOpW (fsOpQInd (ℓ := ℓ) (Pt := Pt) (C := C) (encT := encT)))
                 (sampleIdealComp ℓ Pt C encT (I := coinOnlyBaseIface ℓ Pt)
                   (fun b => Comp.sample (I := coinOnlyBaseIface ℓ Pt)
                     (_root_.ReductionDsl.UniformSamplerTag.base b) .unit))
@@ -746,16 +634,20 @@ private theorem fsPrg_sites_le {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableE
       TightAdviceAstBridge.astCompM_addSpec, TightAdviceAstBridge.astCompM_addSpec]
     dsimp only [cP, cR, ae, G, idl, I₀]
     auto_ast
-  constructor
-  · dsimp only [dynFsCompiledReds, dynFsCompileCodeInst, FsCoin2CodeR.compile, dynFsPrgRedZero]
-    let E0 := fsEMF ℓ Pt C encT w (Computational.Proofs.WordRAM.Compile.InlineSignalMsgParse.atomicSignalMsgParseTbl ℓ Pt w)
+  have hCase : ∀ isAuth : Bool,
+      let T := if isAuth then (dynFsCompiledReds ℓ Pt C encT w hw0 n q).prgRedAuth m
+               else (dynFsCompiledReds ℓ Pt C encT w hw0 n q).prgRedZero m
+      red2QSites T ≤ 68 ∧ red2HSites T ≤ 74 := by
+    intro isAuth
+    let E0 := fsEMF ℓ Pt C encT w
+      (Computational.Proofs.WordRAM.Compile.InlineSignalMsgParse.atomicSignalMsgParseTbl ℓ Pt w)
     let EC0 := asmExtCodeC (O := atomicFsOps ℓ Pt C encT)
       (fsCoinSampCode ℓ Pt C encT w hw0)
       (fsCoinQC ℓ Pt C encT w hw0 n) concreteCompMapCfmCode
+    let R0 := if isAuth then dynFsPrgRedAuthExt (Pt := Pt) ℓ C encT (fsQ q) m
+              else dynFsPrgRedZeroExt (Pt := Pt) ℓ C encT (fsQ q) m
     let RL := fsLiftCoin2R ℓ Pt C encT w hw0
-      (reSampR2 (fsSampFn ℓ Pt w hw0)
-        (elimDynRed2 (pureOpLiftFs ℓ Pt C encT)
-          (dynFsPrgRedZeroExt (Pt := Pt) ℓ C encT (fsQ q) m)))
+      (reSampR2 (fsSampFn ℓ Pt w hw0) (elimDynRed2 (pureOpLiftFs ℓ Pt C encT) R0))
     have hrc := hRC E0 EC0 RL
     have hSites := compileRed2B_sites_gen 35 w (extNoQHM_fsEMF ℓ Pt C encT w
         (noQHM_atomicSignalMsgParseTbl ℓ Pt w))
@@ -769,121 +661,100 @@ private theorem fsPrg_sites_le {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableE
         Computational.Proofs.ReductionDsl.OpQuery.inlRed2, reSampR2]
       rw [compQueries_fsLift_raw, compQueries_fsLift_raw, compQueries_fsLift_raw,
         compQueries_fsLift_raw, compQueries_fsLift_raw, compQueries_fsLift_raw]
-      dsimp only [elimDynRed2, compOpW, exprOpW, compSQWeight, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-        Expr.v4]
-      simp only [compOpW_renameM, compSQWeight_renameM, compOpW_fs_elimDyn,
-        compSQWeight_elimDynComp_eq, Nat.add_zero, Nat.zero_add]
       by_cases hm' : m ≤ 2 * (fsQ q + maxForwardJumps + 1)
-      · have hEq : dynFsPrgRedZeroExt (Pt := Pt) ℓ C encT (fsQ q) m =
-            fsPrgRedZeroAtomicExt (Pt := Pt) ℓ C encT (fsQ q) m := by
-          unfold dynFsPrgRedZeroExt guardTwoStageRed; simp only [hℓ, hm', and_self, ↓reduceIte]
-        rw [hEq]
-        dsimp only [fsPrgRedZeroAtomicExt, compilePureTwoStageRed,
-          Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandle,
-          Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandlePre,
-          Computational.Proofs.ReductionDsl.FsAtomicMacros.castResume]
-        have h1 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg _ _ 1 1 _ 1 (fsQ q)
-          maxForwardJumps m).init
-        have h2 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg _ _ 1 1 _ 1 (fsQ q)
-          maxForwardJumps m).handlePre
-        have h3 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg _ _ 1 1 _ 1 (fsQ q)
-          maxForwardJumps m).resume
-        have h4 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg _ _ 1 1 _ 1 (fsQ q)
-          maxForwardJumps m).handlePost
-        have h5 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg _ _ 1 1 _ 1 (fsQ q)
-          maxForwardJumps m).chDone
-        have h6 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg _ _ 1 1 _ 1 (fsQ q)
-          maxForwardJumps m).finish
-        dsimp only [CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg,
-          CryptoGames.FSAEAD.Thm5.Costed.hybChDoneC, CryptoGames.FSAEAD.Thm5.Costed.hybHandlePostC,
-          CryptoGames.FSAEAD.Thm5.Costed.hybFinishC, CryptoGames.FSAEAD.Thm5.Costed.initHSE,
-          CryptoGames.FSAEAD.Thm5.Costed.mkHS, CryptoGames.FSAEAD.Thm5.Costed.orE,
-          CryptoGames.FSAEAD.Thm5.Costed.beqBoolE, CryptoGames.FSAEAD.Thm5.Costed.hsB,
-          CryptoGames.FSAEAD.Thm5.Costed.hsWin, CryptoGames.FSAEAD.Thm5.Costed.hsLf,
-          Expr.v0, Expr.v1, sWPrg] at h1 h4 h5 h6
-        simp only [compOpW, exprOpW, compSQWeight, Nat.add_zero] at h1 h4 h5 h6
-        have h23 := (Nat.add_le_add h2 h3).trans hPR
-        have hComb : ∀ {a1 b1 a2 b2 a3 b3 a4 b4 a5 b5 a6 b6 : ℕ},
-            a1 + b1 ≤ 0 → (a2 + b2) + (a3 + b3) ≤ 68 → a4 + b4 ≤ 0 → a5 + b5 ≤ 0 → a6 + b6 ≤ 0 →
-            a1 + b1 + (a2 + b2) + (a3 + b3) + (a4 + b4) + (a5 + b5) + (a6 + b6) ≤ 68 := by
-          intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _; omega
-        exact hComb h1 h23 h4 h5 h6
-      · have hEq : dynFsPrgRedZeroExt (Pt := Pt) ℓ C encT (fsQ q) m =
-            dummyTwoStageRed (O := dynExtOps (atomicFsOps ℓ Pt C encT)) (I := coinOnlyBaseIface ℓ Pt)
-              (C := fsaeadRatchetCodec ℓ Pt) .unit (.inl .none) .unit (.bool false) := by
-          unfold dynFsPrgRedZeroExt guardTwoStageRed; simp only [hm', and_false, ↓reduceIte]
-        rw [hEq]
-        dsimp only [dummyTwoStageRed, Expr.wkClosed]
-        simp only [compOpW, compSQWeight, exprOpW_renameM, exprOpW]
+      · cases isAuth
+        · have hR0 : R0 = fsPrgRedZeroAtomicExt (Pt := Pt) ℓ C encT (fsQ q) m := by
+            dsimp only [R0, dynFsPrgRedZeroExt, guardTwoStageRed]
+            simp only [hℓ, hm', and_self, Bool.false_eq_true, ↓reduceIte]
+          rw [hR0]
+          dsimp only [elimDynRed2, compOpW, exprOpW, compSQWeight, Expr.v0, Expr.v1, Expr.v2,
+            Expr.v3, Expr.v4]
+          simp only [compOpW_renameM, compSQWeight_renameM, compOpW_fs_elimDyn,
+            compSQWeight_elimDynComp_eq, Nat.add_zero, Nat.zero_add]
+          dsimp only [fsPrgRedZeroAtomicExt, compilePureTwoStageRed,
+            Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandle,
+            Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandlePre,
+            Computational.Proofs.ReductionDsl.FsAtomicMacros.castResume]
+          have h1 : _ ≤ 0 := (hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg _ _ 1 1 _ 1 (fsQ q)
+            maxForwardJumps m).init).trans (by
+              dsimp only [CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg,
+                CryptoGames.FSAEAD.Thm5.Costed.initHSE, CryptoGames.FSAEAD.Thm5.Costed.mkHS, sWPrg]
+              simp only [compOpW, exprOpW, compSQWeight, Nat.add_zero]; exact le_rfl)
+          have h2 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg _ _ 1 1 _ 1 (fsQ q)
+            maxForwardJumps m).handlePre
+          have h3 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg _ _ 1 1 _ 1 (fsQ q)
+            maxForwardJumps m).resume
+          have h4 : _ ≤ 0 := (hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg _ _ 1 1 _ 1 (fsQ q)
+            maxForwardJumps m).handlePost).trans (by
+              dsimp only [CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg,
+                CryptoGames.FSAEAD.Thm5.Costed.hybHandlePostC, Expr.v0, Expr.v1, sWPrg]
+              simp only [compOpW, exprOpW, compSQWeight, Nat.add_zero]; exact le_rfl)
+          have h5 : _ ≤ 0 := (hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg _ _ 1 1 _ 1 (fsQ q)
+            maxForwardJumps m).chDone).trans (by
+              dsimp only [CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg,
+                CryptoGames.FSAEAD.Thm5.Costed.hybChDoneC, Expr.v0, Expr.v1, sWPrg]
+              simp only [compOpW, exprOpW, compSQWeight, Nat.add_zero]; exact le_rfl)
+          have h6 : _ ≤ 0 := (hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg _ _ 1 1 _ 1 (fsQ q)
+            maxForwardJumps m).finish).trans (by
+              dsimp only [CryptoGames.FSAEAD.Thm5.Costed.prgRedZeroProg,
+                CryptoGames.FSAEAD.Thm5.Costed.hybFinishC, CryptoGames.FSAEAD.Thm5.Costed.orE,
+                CryptoGames.FSAEAD.Thm5.Costed.beqBoolE, CryptoGames.FSAEAD.Thm5.Costed.hsB,
+                CryptoGames.FSAEAD.Thm5.Costed.hsWin, CryptoGames.FSAEAD.Thm5.Costed.hsLf,
+                Expr.v0, Expr.v1, sWPrg]
+              simp only [compOpW, exprOpW, compSQWeight, Nat.add_zero]; exact le_rfl)
+          exact sum6_le_68 h1 ((Nat.add_le_add h2 h3).trans hPR) h4 h5 h6
+        · have hR0 : R0 = fsPrgRedAuthAtomicExt (Pt := Pt) ℓ C encT (fsQ q) m := by
+            dsimp only [R0, dynFsPrgRedAuthExt, guardTwoStageRed]
+            simp only [hℓ, hm', and_self, ↓reduceIte]
+          rw [hR0]
+          dsimp only [elimDynRed2, compOpW, exprOpW, compSQWeight, Expr.v0, Expr.v1, Expr.v2,
+            Expr.v3, Expr.v4]
+          simp only [compOpW_renameM, compSQWeight_renameM, compOpW_fs_elimDyn,
+            compSQWeight_elimDynComp_eq, Nat.add_zero, Nat.zero_add]
+          dsimp only [fsPrgRedAuthAtomicExt, compilePureTwoStageRed,
+            Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandle,
+            Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandlePre,
+            Computational.Proofs.ReductionDsl.FsAtomicMacros.castResume]
+          have h1 : _ ≤ 0 := (hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg _ _ 1 1 _ 1 (fsQ q)
+            maxForwardJumps m).init).trans (by
+              dsimp only [CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg,
+                CryptoGames.FSAEAD.Thm5.Costed.initHSE, CryptoGames.FSAEAD.Thm5.Costed.mkHS, sWPrg]
+              simp only [compOpW, exprOpW, compSQWeight, Nat.add_zero]; exact le_rfl)
+          have h2 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg _ _ 1 1 _ 1 (fsQ q)
+            maxForwardJumps m).handlePre
+          have h3 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg _ _ 1 1 _ 1 (fsQ q)
+            maxForwardJumps m).resume
+          have h4 : _ ≤ 0 := (hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg _ _ 1 1 _ 1 (fsQ q)
+            maxForwardJumps m).handlePost).trans (by
+              dsimp only [CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg,
+                CryptoGames.FSAEAD.Thm5.Costed.hybHandlePostC, Expr.v0, Expr.v1, sWPrg]
+              simp only [compOpW, exprOpW, compSQWeight, Nat.add_zero]; exact le_rfl)
+          have h5 : _ ≤ 0 := (hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg _ _ 1 1 _ 1 (fsQ q)
+            maxForwardJumps m).chDone).trans (by
+              dsimp only [CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg,
+                CryptoGames.FSAEAD.Thm5.Costed.hybChDoneC, Expr.v0, Expr.v1, sWPrg]
+              simp only [compOpW, exprOpW, compSQWeight, Nat.add_zero]; exact le_rfl)
+          have h6 : _ ≤ 0 := (hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg _ _ 1 1 _ 1 (fsQ q)
+            maxForwardJumps m).finish).trans (by
+              dsimp only [CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg,
+                CryptoGames.FSAEAD.Thm5.Costed.hybFinishAuthC, Expr.v0, Expr.v1, sWPrg]
+              simp only [compOpW, exprOpW, compSQWeight, Nat.add_zero]; exact le_rfl)
+          exact sum6_le_68 h1 ((Nat.add_le_add h2 h3).trans hPR) h4 h5 h6
+      · have hR0 : R0 = dummyTwoStageRed (O := dynExtOps (atomicFsOps ℓ Pt C encT))
+            (I := coinOnlyBaseIface ℓ Pt) (C := fsaeadRatchetCodec ℓ Pt)
+            .unit (.inl .none) .unit (.bool false) := by
+          cases isAuth <;> dsimp only [R0, dynFsPrgRedZeroExt, dynFsPrgRedAuthExt, guardTwoStageRed] <;>
+            simp only [hm', and_false, ↓reduceIte, Bool.false_eq_true]
+        rw [hR0]
+        dsimp only [elimDynRed2, dummyTwoStageRed, Expr.wkClosed, compOpW, exprOpW, compSQWeight,
+          Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4]
+        simp only [compOpW_renameM, compSQWeight_renameM, compOpW_fs_elimDyn,
+          compSQWeight_elimDynComp_eq, exprOpW_renameM, compOpW, compSQWeight, exprOpW,
+          Nat.add_zero]
         omega
-    exact ⟨hSites.1.trans hQsum, hSites.2.1.trans (Nat.add_le_add_right (hSites.1.trans hQsum) 6)⟩
-  · dsimp only [dynFsCompiledReds, dynFsCompileCodeInst, FsCoin2CodeR.compile, dynFsPrgRedAuth]
-    let E0 := fsEMF ℓ Pt C encT w (Computational.Proofs.WordRAM.Compile.InlineSignalMsgParse.atomicSignalMsgParseTbl ℓ Pt w)
-    let EC0 := asmExtCodeC (O := atomicFsOps ℓ Pt C encT)
-      (fsCoinSampCode ℓ Pt C encT w hw0)
-      (fsCoinQC ℓ Pt C encT w hw0 n) concreteCompMapCfmCode
-    let RL := fsLiftCoin2R ℓ Pt C encT w hw0
-      (reSampR2 (fsSampFn ℓ Pt w hw0)
-        (elimDynRed2 (pureOpLiftFs ℓ Pt C encT)
-          (dynFsPrgRedAuthExt (Pt := Pt) ℓ C encT (fsQ q) m)))
-    have hrc := hRC E0 EC0 RL
-    have hSites := compileRed2B_sites_gen 35 w (extNoQHM_fsEMF ℓ Pt C encT w
-        (noQHM_atomicSignalMsgParseTbl ℓ Pt w))
-      (sampNoQHM_fsCoinSampCode ℓ Pt C encT w hw0)
-      (fsCoinQC_qhLe ℓ Pt C encT w hw0 n) RL _
-      hrc.1 hrc.2.1 hrc.2.2.1 hrc.2.2.2.1 hrc.2.2.2.2.1 hrc.2.2.2.2.2
-    have hQsum :
-        compQueries RL.init + compQueries RL.handlePre + compQueries RL.resume +
-          compQueries RL.handlePost + compQueries RL.chDone + compQueries RL.finish ≤ 68 := by
-      dsimp only [RL, fsLiftCoin2R, liftRestRed2, liftRed2,
-        Computational.Proofs.ReductionDsl.OpQuery.inlRed2, reSampR2]
-      rw [compQueries_fsLift_raw, compQueries_fsLift_raw, compQueries_fsLift_raw,
-        compQueries_fsLift_raw, compQueries_fsLift_raw, compQueries_fsLift_raw]
-      dsimp only [elimDynRed2, compOpW, exprOpW, compSQWeight, Expr.v0, Expr.v1, Expr.v2, Expr.v3,
-        Expr.v4]
-      simp only [compOpW_renameM, compSQWeight_renameM, compOpW_fs_elimDyn,
-        compSQWeight_elimDynComp_eq, Nat.add_zero, Nat.zero_add]
-      by_cases hm' : m ≤ 2 * (fsQ q + maxForwardJumps + 1)
-      · have hEq : dynFsPrgRedAuthExt (Pt := Pt) ℓ C encT (fsQ q) m =
-            fsPrgRedAuthAtomicExt (Pt := Pt) ℓ C encT (fsQ q) m := by
-          unfold dynFsPrgRedAuthExt guardTwoStageRed; simp only [hℓ, hm', and_self, ↓reduceIte]
-        rw [hEq]
-        dsimp only [fsPrgRedAuthAtomicExt, compilePureTwoStageRed,
-          Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandle,
-          Computational.Proofs.ReductionDsl.FsAtomicMacros.castHandlePre,
-          Computational.Proofs.ReductionDsl.FsAtomicMacros.castResume]
-        have h1 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg _ _ 1 1 _ 1 (fsQ q)
-          maxForwardJumps m).init
-        have h2 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg _ _ 1 1 _ 1 (fsQ q)
-          maxForwardJumps m).handlePre
-        have h3 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg _ _ 1 1 _ 1 (fsQ q)
-          maxForwardJumps m).resume
-        have h4 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg _ _ 1 1 _ 1 (fsQ q)
-          maxForwardJumps m).handlePost
-        have h5 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg _ _ 1 1 _ 1 (fsQ q)
-          maxForwardJumps m).chDone
-        have h6 := hBundle (CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg _ _ 1 1 _ 1 (fsQ q)
-          maxForwardJumps m).finish
-        dsimp only [CryptoGames.FSAEAD.Thm5.Costed.prgRedAuthProg,
-          CryptoGames.FSAEAD.Thm5.Costed.hybChDoneC, CryptoGames.FSAEAD.Thm5.Costed.hybHandlePostC,
-          CryptoGames.FSAEAD.Thm5.Costed.hybFinishAuthC, CryptoGames.FSAEAD.Thm5.Costed.initHSE,
-          CryptoGames.FSAEAD.Thm5.Costed.mkHS, Expr.v0, Expr.v1, sWPrg] at h1 h4 h5 h6
-        simp only [compOpW, exprOpW, compSQWeight, Nat.add_zero] at h1 h4 h5 h6
-        have h23 := (Nat.add_le_add h2 h3).trans hPR
-        have hComb : ∀ {a1 b1 a2 b2 a3 b3 a4 b4 a5 b5 a6 b6 : ℕ},
-            a1 + b1 ≤ 0 → (a2 + b2) + (a3 + b3) ≤ 68 → a4 + b4 ≤ 0 → a5 + b5 ≤ 0 → a6 + b6 ≤ 0 →
-            a1 + b1 + (a2 + b2) + (a3 + b3) + (a4 + b4) + (a5 + b5) + (a6 + b6) ≤ 68 := by
-          intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _; omega
-        exact hComb h1 h23 h4 h5 h6
-      · have hEq : dynFsPrgRedAuthExt (Pt := Pt) ℓ C encT (fsQ q) m =
-            dummyTwoStageRed (O := dynExtOps (atomicFsOps ℓ Pt C encT)) (I := coinOnlyBaseIface ℓ Pt)
-              (C := fsaeadRatchetCodec ℓ Pt) .unit (.inl .none) .unit (.bool false) := by
-          unfold dynFsPrgRedAuthExt guardTwoStageRed; simp only [hm', and_false, ↓reduceIte]
-        rw [hEq]
-        dsimp only [dummyTwoStageRed, Expr.wkClosed]
-        simp only [compOpW, compSQWeight, exprOpW_renameM, exprOpW]
-        omega
-    exact ⟨hSites.1.trans hQsum, hSites.2.1.trans (Nat.add_le_add_right (hSites.1.trans hQsum) 6)⟩
+    cases isAuth <;>
+      exact ⟨hSites.1.trans hQsum, hSites.2.1.trans (Nat.add_le_add_right (hSites.1.trans hQsum) 6)⟩
+  exact ⟨hCase false, hCase true⟩
 
 end FsQuerySites
 
@@ -936,6 +807,14 @@ theorem fs_pubRed_reloc33 {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt]
     (fsaeadPubQC_qhLe ℓ Pt C encT w hw0 n q) _ (codecCodeNoQHM_dynFsPubCC ℓ Pt w hw0 n q)
     _ _ _ _ _ _ hSt (by decide) (by decide) (by decide)
 
+private theorem red2Coin33_of_tight36 {T : _root_.MainSecurity.TwoStageRAMTransducer}
+    (hSt : Red2StaticCap SessChainBudget.tight36.tierS_B SessChainBudget.tight36.tierS_L T) :
+    Red2CoinCap sessRelocBudget_tight33.tierS_B sessRelocBudget_tight33.coin2_S_I T := by
+  have h1 := hSt.1; have h2 := hSt.2
+  dsimp only [SessChainBudget.tight36] at h1 h2
+  dsimp only [Red2CoinCap, sessRelocBudget_tight33, SessRelocBudget.mkTight33]
+  exact ⟨by omega, by omega⟩
+
 /-- **FS 2/9 (`prgRedZero m`):** `Red2CoinCap tierS_B coin2_S_I` (`≤ 3,180M ≤ 3,200M`). -/
 theorem fs_prgRedZero_coin33 {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq Pt] [Zero Pt]
     (C : Crypto) (encT : Pt → PublicKey) (w : ℕ) (hw0 : 0 < w) (n qep q : ℕ)
@@ -943,13 +822,8 @@ theorem fs_prgRedZero_coin33 {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq 
     (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) (hPt : ptBitsOf Pt ≤ 512)
     (m : ℕ) (hm : m < 2 * (fsQ q + maxForwardJumps + 2)) :
     Red2CoinCap sessRelocBudget_tight33.tierS_B sessRelocBudget_tight33.coin2_S_I
-      ((dynFsCompiledReds ℓ Pt C encT w hw0 n q).prgRedZero m) := by
-  have hSt := (dynFsCompiledReds_tight36 C encT w hw0 n qep q hWin hℓ hW hPt).2.1 m hm
-  have h1 := hSt.1
-  have h2 := hSt.2
-  dsimp only [SessChainBudget.tight36] at h1 h2
-  dsimp only [Red2CoinCap, sessRelocBudget_tight33, SessRelocBudget.mkTight33]
-  exact ⟨by omega, by omega⟩
+      ((dynFsCompiledReds ℓ Pt C encT w hw0 n q).prgRedZero m) :=
+  red2Coin33_of_tight36 ((dynFsCompiledReds_tight36 C encT w hw0 n qep q hWin hℓ hW hPt).2.1 m hm)
 
 /-- **FS 2/9 bonus (`prgRedZero m`):** `Red2RelocCap relocTightPolicy tierS_B tierS_I`
 (`qSites ≤ 68`, `hSites ≤ 74`, `relocBits ≤ 313.59M ≤ 320M`). -/
@@ -1050,13 +924,9 @@ theorem fs_prgRedAuth_coin33 {ℓ : ℕ} {Pt : Type} [BitCodec Pt] [DecidableEq 
     (hW : RAMWidthOK w (2 * sessionRAMTimeMax ℓ qep q n) n) (hPt : ptBitsOf Pt ≤ 512)
     (m : ℕ) (hm : m < 2 * (fsQ q + maxForwardJumps + 2)) :
     Red2CoinCap sessRelocBudget_tight33.tierS_B sessRelocBudget_tight33.coin2_S_I
-      ((dynFsCompiledReds ℓ Pt C encT w hw0 n q).prgRedAuth m) := by
-  have hSt := (dynFsCompiledReds_tight36 C encT w hw0 n qep q hWin hℓ hW hPt).2.2.2.2.2.2.2.1 m hm
-  have h1 := hSt.1
-  have h2 := hSt.2
-  dsimp only [SessChainBudget.tight36] at h1 h2
-  dsimp only [Red2CoinCap, sessRelocBudget_tight33, SessRelocBudget.mkTight33]
-  exact ⟨by omega, by omega⟩
+      ((dynFsCompiledReds ℓ Pt C encT w hw0 n q).prgRedAuth m) :=
+  red2Coin33_of_tight36
+    ((dynFsCompiledReds_tight36 C encT w hw0 n qep q hWin hℓ hW hPt).2.2.2.2.2.2.2.1 m hm)
 
 /-- **FS 8/9 bonus (`prgRedAuth m`):** `Red2RelocCap relocTightPolicy tierS_B tierS_I`
 (`qSites ≤ 68`, `hSites ≤ 74`, `relocBits ≤ 313.59M ≤ 320M`). -/

@@ -38,13 +38,13 @@ namespace LibsignalBinary.Proofs.Cli.MainExecParse5
 
 open Arm64 ProofLib
 open Arm64.Process (ProcessOutcome bytesOfString)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiSpec AbiCallOk CodeAtomLoaded MachineRegs StackBelow
   Reaches emp ptsTo ptsToU8 ptsToU64 ptsToUninit ptsTo_append regsOwn
   sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_mono_left sepConj_mono_right bupd_intro bupd_mono
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoVerification.SignalSession (PrintableAsciiArg)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (RustVecU8Own)
 open LibsignalBinary.Proofs.Cli.ExtDepsTypes (CliAddressOwn CliCallVal)
@@ -77,13 +77,7 @@ attribute [local simp]
     ptsToU64 (sretPtr + 8#64) .full 0#64 ∗
     ptsToU64 (sretPtr + 16#64) .full 1#64
 
-@[simp] theorem cliTryAllocateInZeroSpec_frameX16 (sretPtr : BitVec 64) :
-    (cliTryAllocateInZeroSpec sretPtr).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem cliTryAllocateInZeroSpec_frameX30 (sretPtr : BitVec 64) :
-    (cliTryAllocateInZeroSpec sretPtr).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames cliTryAllocateInZeroSpec
 
 theorem cli_try_allocate_in_zero_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (sretPtr : BitVec 64)
@@ -126,7 +120,7 @@ theorem vecHeapOwn_dealloc (block : BitVec 64 → Nat → SepProp)
   have hjoin : ptsToUninit bufPtr cap =
       (ptsToUninit bufPtr bs.length ∗
         ptsToUninit (bufPtr + BitVec.ofNat 64 bs.length) (cap - bs.length)) := by
-    have h := Carbon.ptsToUninit_add (addr := bufPtr) (m := bs.length) (n := cap - bs.length)
+    have h := AtomSep.ptsToUninit_add (addr := bufPtr) (m := bs.length) (n := cap - bs.length)
       (by omega)
     rwa [show bs.length + (cap - bs.length) = cap by omega] at h
   rw [hjoin]
@@ -210,15 +204,15 @@ theorem cliAddressOwn_to_words (block : BitVec 64 → Nat → SepProp)
   apply sepExists_elim; intro pad7
   apply pure_sepConj_elim_left; intro ⟨hp32, hlen7⟩
   refine Entails.trans (sepConj_mono_left _ (rustVecU8Own_to_vecHeapOwn block ptr name)) ?_
-  rw [Carbon.sepExists_sepConj_left]
+  rw [AtomSep.sepExists_sepConj_left]
   apply sepExists_elim; intro cap
-  rw [Carbon.sepExists_sepConj_left]
+  rw [AtomSep.sepExists_sepConj_left]
   apply sepExists_elim; intro bufPtr
-  simp only [Carbon.sepConj_assoc]
+  simp only [AtomSep.sepConj_assoc]
   apply pure_sepConj_elim_left; intro ⟨_, hc63⟩
   let devWord : BitVec 64 := word64OfBytesLE (devId :: pad7) 0
   have hle : leBytes64 devWord = devId :: pad7 := by
-    have h := Carbon.Pure.leBytes64_word64OfBytesLE (xs := devId :: pad7) (off := 0)
+    have h := AtomSep.Pure.leBytes64_word64OfBytesLE (xs := devId :: pad7) (off := 0)
       (by simp [hlen7])
     simpa [List.take_of_length_le (by simp [hlen7] : (devId :: pad7).length ≤ 8)] using h
   have htr : devWord.truncate 8 = devId :=
@@ -344,7 +338,7 @@ theorem strVec_head_eq (block : BitVec 64 → Nat → SepProp)
       (by rw [hlen16, sliceDescsBytes_length]; omega)
     rwa [hlen16] at h
   rw [happ, hpair]
-  simp only [Carbon.sepConj_assoc]
+  simp only [AtomSep.sepConj_assoc]
 
 private theorem ascii_list_inj : ∀ (l1 l2 : List Char),
     (∀ c ∈ l1, c.toNat < 256) → (∀ c ∈ l2, c.toNat < 256) →
@@ -377,7 +371,7 @@ theorem printableAscii_eq_of_bytesOfString_eq {s lit : String}
 theorem four_bytes_eq_of_word32 {bs : List (BitVec 8)} {w : BitVec 32}
     (hlen : bs.length = 4) (hw : word32OfBytesLE bs 0 = w) :
     bs = leBytes32 w := by
-  have h := Carbon.Pure.leBytes32_word32OfBytesLE (xs := bs) (off := 0) (by omega)
+  have h := AtomSep.Pure.leBytes32_word32OfBytesLE (xs := bs) (off := 0) (by omega)
   rw [hw] at h
   simpa [List.take_of_length_le (by omega : bs.length ≤ 4)] using h.symm
 
@@ -386,8 +380,8 @@ theorem six_bytes_eq_of_words {b0 b1 b2 b3 b4 b5 : BitVec 8}
     (hw4 : word32OfBytesLE [b0, b1, b2, b3] 0 = w4)
     (hw2 : word16OfBytesLE [b4, b5] 0 = w2) :
     [b0, b1, b2, b3, b4, b5] = leBytes32 w4 ++ leBytes16 w2 := by
-  have h1 := Carbon.Pure.leBytes32_word32OfBytesLE (xs := [b0, b1, b2, b3]) (off := 0) (by simp)
-  have h2 := Carbon.Pure.leBytes16_word16OfBytesLE (xs := [b4, b5]) (off := 0) (by simp)
+  have h1 := AtomSep.Pure.leBytes32_word32OfBytesLE (xs := [b0, b1, b2, b3]) (off := 0) (by simp)
+  have h2 := AtomSep.Pure.leBytes16_word16OfBytesLE (xs := [b4, b5]) (off := 0) (by simp)
   rw [hw4] at h1; rw [hw2] at h2
   have e1 : [b0, b1, b2, b3] = leBytes32 w4 := by simpa using h1.symm
   have e2 : [b4, b5] = leBytes16 w2 := by simpa using h2.symm
@@ -400,36 +394,36 @@ theorem step_main_ccmp_1e8 {onExit : ProcessOutcome → Prop} {pl : LinkPlacemen
     (hcode : ctx ⊢ CodeAtomLoaded mainAtom pl)
     (hcont : Reaches onExit (pl.atomAddr mainAtom.id + 0x1ec#64)
       (ctx ∗ regsOwn { rb with pstate :=
-        (Carbon.evalCondComparePure (pl.atomAddr mainAtom.id + 0x1e8#64)
+        (AtomSep.evalCondComparePure (pl.atomAddr mainAtom.id + 0x1e8#64)
           .W32 true false (.gpr 8#5) 0#64 (.gpr 9#5) 0#4 .EQ rb).2.pstate } ∗ R) post) :
     Reaches onExit (pl.atomAddr mainAtom.id + 0x1e8#64) (ctx ∗ regsOwn rb ∗ R) post := by
   let pc := pl.atomAddr mainAtom.id + 0x1e8#64
   have hw := Entails.trans hcode
-    (Carbon.ObjLink.codeAtomLoaded_word_noReloc (off := 0x1e8)
+    (AtomSep.ObjLink.codeAtomLoaded_word_noReloc (off := 0x1e8)
       (by atom_decide) (by atom_decide) (by atom_decide) (by atom_decide))
   have hpure : (ctx ∗ regsOwn rb ∗ R) ⊢ ⌜pc.toNat % 4 = 0⌝ :=
-    Entails.trans (Carbon.sepConj_elim_left ctx _)
-      (Entails.trans hw (Carbon.sepConj_elim_left _ _))
-  have hcode_at : ctx ⊢ Carbon.codeAt pc (Arm64.leBytes32 0x7a490100#32) := by
-    have h := Entails.trans hw (Carbon.sepConj_elim_right _ _)
+    Entails.trans (AtomSep.sepConj_elim_left ctx _)
+      (Entails.trans hw (AtomSep.sepConj_elim_left _ _))
+  have hcode_at : ctx ⊢ AtomSep.codeAt pc (Arm64.leBytes32 0x7a490100#32) := by
+    have h := Entails.trans hw (AtomSep.sepConj_elim_right _ _)
     rwa [show Arm64.word32OfBytesLE mainAtom.bytes 0x1e8 = 0x7a490100#32 by atom_decide] at h
   refine Reaches.assert_pure hpure fun halign => ?_
   have hrb_eq :
-      (Carbon.evalCondComparePure pc .W32 true false (.gpr 8#5) 0#64 (.gpr 9#5) 0#4 .EQ rb).2 =
+      (AtomSep.evalCondComparePure pc .W32 true false (.gpr 8#5) 0#64 (.gpr 9#5) 0#4 .EQ rb).2 =
       { rb with pstate :=
-        (Carbon.evalCondComparePure pc .W32 true false (.gpr 8#5) 0#64 (.gpr 9#5) 0#4 .EQ rb).2.pstate } := by
-    dsimp only [Carbon.evalCondComparePure, Carbon.evalAddSubNoCarry,
-      Carbon.applyOptPState, MachineRegs.setPState]
+        (AtomSep.evalCondComparePure pc .W32 true false (.gpr 8#5) 0#64 (.gpr 9#5) 0#4 .EQ rb).2.pstate } := by
+    dsimp only [AtomSep.evalCondComparePure, AtomSep.evalAddSubNoCarry,
+      AtomSep.applyOptPState, MachineRegs.setPState]
     split <;> cases rb <;> rfl
   have hdec : Arm64.decode 0x7a490100#32 =
       some (.condCompareReg .W32 true (.gpr 8#5) (.gpr 9#5) 0#4 .EQ) := by decide
   have hpc_eq :
-      (Carbon.evalCondComparePure (pl.atomAddr mainAtom.id + 0x1e8#64)
+      (AtomSep.evalCondComparePure (pl.atomAddr mainAtom.id + 0x1e8#64)
         .W32 true false (.gpr 8#5) 0#64 (.gpr 9#5) 0#4 .EQ rb).1 =
       pl.atomAddr mainAtom.id + 0x1ec#64 := by
-    dsimp only [Carbon.evalCondComparePure]; split <;> (rw [BitVec.add_assoc]; rfl)
+    dsimp only [AtomSep.evalCondComparePure]; split <;> (rw [BitVec.add_assoc]; rfl)
   refine Reaches.step_pure_in_ctx hcode_at halign hdec
-    (by dsimp only [Carbon.evalPureInstr?]) ?_
+    (by dsimp only [AtomSep.evalPureInstr?]) ?_
   dsimp only [pc] at hrb_eq
   rw [hpc_eq, hrb_eq]
   exact hcont

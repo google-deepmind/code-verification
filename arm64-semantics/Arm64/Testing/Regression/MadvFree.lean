@@ -159,9 +159,10 @@ theorem execMadvise_wipeonfork_and_keeponfork (s : State)
     simp only [hv, hm, heinval_f, hlen_beq, hlim48_f, hfrz, hmap, hdn, hfr, hwf,
       Bool.not_true, Bool.or_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
-/-- Executable check of `execSyscall` (`SYS_MADVISE`) across file-backed `.data` (`nonAnonLen = 4096`),
-    `.bss` tail, stack, `brk`, and anonymous `mmap` pages, including upfront invalid-advice `-EINVAL`
-    ordering, `MADV_FREE`, `MADV_DONTNEED`, `MADV_WIPEONFORK`, and `MADV_KEEPONFORK`. -/
+/-- Executable check of `execMadvise`, `execBrk`, and `execMmapAt` across file-backed `.data`
+    (`nonAnonLen = 4096`), `.bss` tail, stack, `brk`, and anonymous `mmap` pages, including upfront
+    invalid-advice `-EINVAL` ordering, `MADV_FREE`, `MADV_DONTNEED`, `MADV_WIPEONFORK`, and
+    `MADV_KEEPONFORK`. -/
 def checkMadvAnonVsFileBacked : Bool :=
   let dataSeg : Snapshot.Region :=
     { start := 0x20000#64
@@ -183,37 +184,34 @@ def checkMadvAnonVsFileBacked : Bool :=
   match img.loadState inputs with
   | .error _ => false
   | .ok sInit =>
-    let call3 (s : State) (nr x0 x1 x2 : BitVec 64) : State :=
-      execSyscall ((((s.writeReg64 .x8 nr).writeReg64 .x0 x0).writeReg64 .x1 x1).writeReg64 .x2 x2)
-    let call6 (s : State) (nr x0 x1 x2 x3 x4 x5 : BitVec 64) : State :=
-      execSyscall (((((((s.writeReg64 .x8 nr).writeReg64 .x0 x0).writeReg64 .x1 x1).writeReg64
-        .x2 x2).writeReg64 .x3 x3).writeReg64 .x4 x4).writeReg64 .x5 x5)
+    let callMadv (s : State) (addr len adv : BitVec 64) : State :=
+      execMadvise (((s.writeReg64 .x0 addr).writeReg64 .x1 len).writeReg64 .x2 adv)
     let dataVa  := 0x20000#64
     let bssVa   := 0x21000#64
     let stackVa := 0x3ff000#64
     let brkVa   := 0x22000#64
-    let sDataFree  := call3 sInit SYS_MADVISE dataVa 4096#64 MADV_FREE
-    let sDataDont  := call3 sInit SYS_MADVISE dataVa 4096#64 MADV_DONTNEED
-    let sDataNorm  := call3 sInit SYS_MADVISE dataVa 4096#64 MADV_NORMAL
-    let sDataWipe  := call3 sInit SYS_MADVISE dataVa 4096#64 MADV_WIPEONFORK
-    let sMixedWipe := call3 sInit SYS_MADVISE dataVa 8192#64 MADV_WIPEONFORK
-    let sDataKeep  := call3 sInit SYS_MADVISE dataVa 4096#64 MADV_KEEPONFORK
-    let sBssFree   := call3 sInit SYS_MADVISE bssVa 4096#64 MADV_FREE
-    let sBssDont   := call3 sBssFree SYS_MADVISE bssVa 4096#64 MADV_DONTNEED
-    let sBssWipe   := call3 sInit SYS_MADVISE bssVa 4096#64 MADV_WIPEONFORK
-    let sStkWipe   := call3 sInit SYS_MADVISE stackVa 4096#64 MADV_WIPEONFORK
-    let sBrk       := call3 sInit SYS_BRK 0x23000#64 0#64 0#64
-    let sBrkWipe   := call3 sBrk SYS_MADVISE brkVa 4096#64 MADV_WIPEONFORK
-    let sMm        := call6 sInit SYS_MMAP 0#64 4096#64 3#64 0x22#64 (-1#64) 0#64
+    let sDataFree  := callMadv sInit dataVa 4096#64 MADV_FREE
+    let sDataDont  := callMadv sInit dataVa 4096#64 MADV_DONTNEED
+    let sDataNorm  := callMadv sInit dataVa 4096#64 MADV_NORMAL
+    let sDataWipe  := callMadv sInit dataVa 4096#64 MADV_WIPEONFORK
+    let sMixedWipe := callMadv sInit dataVa 8192#64 MADV_WIPEONFORK
+    let sDataKeep  := callMadv sInit dataVa 4096#64 MADV_KEEPONFORK
+    let sBssFree   := callMadv sInit bssVa 4096#64 MADV_FREE
+    let sBssDont   := callMadv sBssFree bssVa 4096#64 MADV_DONTNEED
+    let sBssWipe   := callMadv sInit bssVa 4096#64 MADV_WIPEONFORK
+    let sStkWipe   := callMadv sInit stackVa 4096#64 MADV_WIPEONFORK
+    let sBrk       := execBrk (sInit.writeReg64 .x0 0x23000#64)
+    let sBrkWipe   := callMadv sBrk brkVa 4096#64 MADV_WIPEONFORK
+    let sMm        := execMmapAt sInit 0x600000000000#64 4096 MMAP_PROT_RW
     let mmVa       := sMm.readReg64 .x0
     let sMmSeed    := { sMm with mem := sMm.mem.write8 mmVa 0x77#8 }
-    let sMmBad1         := call3 sMmSeed SYS_MADVISE mmVa 4096#64 (-1#64)
-    let sMmBadUnaligned := call3 sMmSeed SYS_MADVISE (mmVa + 1#64) 4096#64 (-1#64)
-    let sMmBadLen0      := call3 sMmSeed SYS_MADVISE mmVa 0#64 (-1#64)
-    let sMmBadUnmap     := call3 sMmSeed SYS_MADVISE 0x90000#64 4096#64 (-1#64)
-    let sMmBadFrozen    := call3 sMmSeed SYS_MADVISE 0x10000#64 4096#64 (-1#64)
-    let sMmWipe         := call3 sMmSeed SYS_MADVISE mmVa 4096#64 MADV_WIPEONFORK
-    let sMmKeep         := call3 sMmWipe SYS_MADVISE mmVa 4096#64 MADV_KEEPONFORK
+    let sMmBad1         := callMadv sMmSeed mmVa 4096#64 (-1#64)
+    let sMmBadUnaligned := callMadv sMmSeed (mmVa + 1#64) 4096#64 (-1#64)
+    let sMmBadLen0      := callMadv sMmSeed mmVa 0#64 (-1#64)
+    let sMmBadUnmap     := callMadv sMmSeed 0x90000#64 4096#64 (-1#64)
+    let sMmBadFrozen    := callMadv sMmSeed 0x10000#64 4096#64 (-1#64)
+    let sMmWipe         := callMadv sMmSeed mmVa 4096#64 MADV_WIPEONFORK
+    let sMmKeep         := callMadv sMmWipe mmVa 4096#64 MADV_KEEPONFORK
     sInit.mem.isAnon dataVa == false &&
     sDataFree.status == .Exception "madvise on non-anonymous memory" &&
     sDataDont.status == .Exception "madvise on non-anonymous memory" &&

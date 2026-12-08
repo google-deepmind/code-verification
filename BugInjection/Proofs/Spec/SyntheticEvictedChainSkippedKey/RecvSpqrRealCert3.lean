@@ -9,89 +9,25 @@ limitations under the License.
 
 module
 
-public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvSpqrRealLits -- proof-setup: allow-public-import
-public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvSpqrRealExtra -- proof-setup: allow-public-import
-meta import LibsignalBinary.Proofs.Common.RflKernel
+public import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvSpqrRealCertDefs -- proof-setup: allow-public-import
+meta import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.RecvDagCertMacro
 
-/-!
-# SPQR V1 `ownKeys` Kernel Certificates (`RecvSpqrRealCert3`)
--/
+/-! # SPQR V1 `ownKeys` Kernel Certificates Shard 3 (`k ∈ {13}`) -/
 
 namespace Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealCert3
 
-open scoped LibsignalBinary.Proofs.Common.RflKernel
-open DY.Libsignal.Composed.Refinement (spqrKeyBytes)
-open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKeccak (forceListBV8 forceListBV8_eq)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagData (honestSaltIds)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagFastSha (bytesEq)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagRealData (dagBytesReal)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvMemoDagWalkSend (getSendRow)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealExtra (extraOwnSaltFor)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealLits
-  (lits24 ownKeyItemHybrid spqrRecvKeyHybrid)
+open scoped Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvDagCertMacro
+open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.RecvSpqrRealCertDefs
+  (ownKeyOrExtra ownKeyRange ownKeyRange_trans ownKey_of_range)
 
 public section
 
 set_option autoImplicit false
 set_option maxRecDepth 200000
 
-@[expose] noncomputable def ownKeyOrExtra (k i : Nat) : Bool :=
-  ownKeyItemHybrid k i ||
-  let j := if k = 24 then 0 else (k - 5) / 2 + 2
-  let msgB := dagBytesReal (getSendRow j).pq_id
-  let keyOut := spqrRecvKeyHybrid (lits24.getD i []) msgB
-  match extraOwnSaltFor k with
-  | some eb => bytesEq (spqrKeyBytes keyOut) eb
-  | none => false
+cert_range_shard ok_13 : ownKeyRange 13 , ownKeyRange_trans , 0 , 13 , 1
 
-private noncomputable def ownKeyOrExtraFast1 (k i : Nat) : Bool :=
-  let j := if k = 24 then 0 else (k - 5) / 2 + 2
-  let nSalts := if k = 24 then 13 else (k - 5) / 2 + 4
-  forceListBV8 (lits24.getD i []) fun stB =>
-  forceListBV8 (dagBytesReal (getSendRow j).pq_id) fun msgB =>
-  forceListBV8 (spqrKeyBytes (spqrRecvKeyHybrid stB msgB)) fun kb =>
-  ((honestSaltIds.take nSalts).any fun s_id => bytesEq kb (dagBytesReal s_id)) ||
-  match extraOwnSaltFor k with
-  | some eb => bytesEq kb eb
-  | none => false
-
-private theorem ownKeyOrExtraFast1_eq (k i : Nat) :
-    ownKeyOrExtraFast1 k i = ownKeyOrExtra k i := by
-  unfold ownKeyOrExtraFast1 ownKeyOrExtra ownKeyItemHybrid
-  simp only [forceListBV8_eq]
-private theorem ok_15_0 : ownKeyOrExtraFast1 15 0 = true := by rfl_kernel
-private theorem ok_15_1 : ownKeyOrExtraFast1 15 1 = true := by rfl_kernel
-private theorem ok_15_2 : ownKeyOrExtraFast1 15 2 = true := by rfl_kernel
-private theorem ok_15_3 : ownKeyOrExtraFast1 15 3 = true := by rfl_kernel
-private theorem ok_15_4 : ownKeyOrExtraFast1 15 4 = true := by rfl_kernel
-private theorem ok_15_5 : ownKeyOrExtraFast1 15 5 = true := by rfl_kernel
-private theorem ok_15_6 : ownKeyOrExtraFast1 15 6 = true := by rfl_kernel
-private theorem ok_15_7 : ownKeyOrExtraFast1 15 7 = true := by rfl_kernel
-private theorem ok_15_8 : ownKeyOrExtraFast1 15 8 = true := by rfl_kernel
-private theorem ok_15_9 : ownKeyOrExtraFast1 15 9 = true := by rfl_kernel
-private theorem ok_15_10 : ownKeyOrExtraFast1 15 10 = true := by rfl_kernel
-private theorem ok_15_11 : ownKeyOrExtraFast1 15 11 = true := by rfl_kernel
-private theorem ok_15_12 : ownKeyOrExtraFast1 15 12 = true := by rfl_kernel
-private theorem ok_15_13 : ownKeyOrExtraFast1 15 13 = true := by rfl_kernel
-private theorem ok_15_14 : ownKeyOrExtraFast1 15 14 = true := by rfl_kernel
-theorem ownKey_fast_15 {i : Nat} (hi : i < 15) : ownKeyOrExtra 15 i = true := by
-  rw [← ownKeyOrExtraFast1_eq]
-  if h0 : i = 0 then subst h0; exact ok_15_0 else
-  if h1 : i = 1 then subst h1; exact ok_15_1 else
-  if h2 : i = 2 then subst h2; exact ok_15_2 else
-  if h3 : i = 3 then subst h3; exact ok_15_3 else
-  if h4 : i = 4 then subst h4; exact ok_15_4 else
-  if h5 : i = 5 then subst h5; exact ok_15_5 else
-  if h6 : i = 6 then subst h6; exact ok_15_6 else
-  if h7 : i = 7 then subst h7; exact ok_15_7 else
-  if h8 : i = 8 then subst h8; exact ok_15_8 else
-  if h9 : i = 9 then subst h9; exact ok_15_9 else
-  if h10 : i = 10 then subst h10; exact ok_15_10 else
-  if h11 : i = 11 then subst h11; exact ok_15_11 else
-  if h12 : i = 12 then subst h12; exact ok_15_12 else
-  if h13 : i = 13 then subst h13; exact ok_15_13 else
-  have hlast : i = 14 := by omega
-  subst hlast; exact ok_15_14
+theorem ownKey_fast_13 {i : Nat} (hi : i < 13) : ownKeyOrExtra 13 i = true := ownKey_of_range ok_13 hi
 
 end
 

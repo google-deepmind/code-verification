@@ -31,8 +31,7 @@ open _root_.SignalPqxdh (Setup)
 open _root_.SignalPqxdh.Security.Abstract (authAdviceBudget keyIndAdviceBudget)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.AbstractBridge (AuthTransducerLinks
   KeyIndTransducerLinks)
-open Computational.Proofs.WordRAM.Link.PqxdhLink2Witness (authTransducerLinks_of_oneStage
-  keyIndTransducerLinks_of_oneStage link2ExecSound)
+open Computational.Proofs.WordRAM.Link.PqxdhLink2Witness (link2ExecSound)
 open Computational.Proofs.WordRAM.Link.PqxdhLink1Witness (authTransducerLinks_of_exec
   auth_ck_link auth_gdh_link auth_int_link auth_mk_link auth_sig_link
   keyIndTransducerLinks_of_exec keyInd_gdh_link keyInd_sig_link)

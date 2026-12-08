@@ -30,13 +30,13 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoVarintEncBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Entails
   emp ptsTo ptsToU64 ptsToUninit Reaches StackBelow regsOwn CalleeSavedPreserved
   sepExists_intro sepExists_elim sepExists_mono sepConj_mono_right
   pure_sepConj_intro_left pure_sepConj_elim_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost freePhysRefund
@@ -101,17 +101,7 @@ private theorem rawVecGrowCapGen_le_of_bounds {elemSize oldCap reqCap maxReq : N
       block newPtr newCap ∗
       heap pa' sa'
 
-@[simp] theorem spqrVecU8ReserveSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
-    (oldCap used addLen maxReq : Nat) (bs : List (BitVec 8)) (pa sa sn : Nat) :
-    (spqrVecU8ReserveSpec heap block selfPtr oldPtr oldCap used addLen maxReq bs pa sa sn).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem spqrVecU8ReserveSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (selfPtr oldPtr : BitVec 64)
-    (oldCap used addLen maxReq : Nat) (bs : List (BitVec 8)) (pa sa sn : Nat) :
-    (spqrVecU8ReserveSpec heap block selfPtr oldPtr oldCap used addLen maxReq bs pa sa sn).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames spqrVecU8ReserveSpec
 
 theorem spqr_vec_u8_reserve_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -189,7 +179,7 @@ theorem spqr_vec_u8_reserve_atom_ok {onExit : ProcessOutcome → Prop} {pl : Lin
         have := mallocPhysCost_le_reserveStepPhys hnew_le; omega
       have hs' : slotsAvail - 36 ≤ slotsAvail - mallocSlotsCost newCap := by
         have := mallocSlotsCost_le_32 newCap; omega
-      have hnil_pts : (emp : SepProp) = ptsTo newPtr .full [] := (Carbon.ptsTo_nil newPtr .full).symm
+      have hnil_pts : (emp : SepProp) = ptsTo newPtr .full [] := (AtomSep.ptsTo_nil newPtr .full).symm
       refine pure_sepConj_intro_left ⟨hnew_ge, hnew_pos, hnew63, hpNe, hpBd, hp', hs'⟩ ?_
       simp only [List.length_nil, BitVec.add_zero, Nat.sub_zero]
       rw [← hnil_pts]; sep_perm

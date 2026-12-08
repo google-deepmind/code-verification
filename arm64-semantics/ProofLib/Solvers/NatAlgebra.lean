@@ -36,19 +36,19 @@ public section
 attribute [nat_divmod_norm]
   Nat.shiftLeft_eq
   Nat.shiftRight_eq_div_pow
-  Carbon.Solvers.nat_and_mask_eq_mod
-  Carbon.Solvers.nat_and_1 Carbon.Solvers.nat_and_3 Carbon.Solvers.nat_and_7
-  Carbon.Solvers.nat_and_15 Carbon.Solvers.nat_and_31 Carbon.Solvers.nat_and_63
-  Carbon.Solvers.nat_and_127 Carbon.Solvers.nat_and_255
-  Carbon.Solvers.nat_and_65535 Carbon.Solvers.nat_and_u32
+  AtomSep.Solvers.nat_and_mask_eq_mod
+  AtomSep.Solvers.nat_and_1 AtomSep.Solvers.nat_and_3 AtomSep.Solvers.nat_and_7
+  AtomSep.Solvers.nat_and_15 AtomSep.Solvers.nat_and_31 AtomSep.Solvers.nat_and_63
+  AtomSep.Solvers.nat_and_127 AtomSep.Solvers.nat_and_255
+  AtomSep.Solvers.nat_and_65535 AtomSep.Solvers.nat_and_u32
   Nat.div_div_eq_div_mul
   Nat.mod_mod
   Nat.mod_mul_right_mod
   Nat.mod_mul_right_div_self
   Nat.mul_add_mod
-  Carbon.Solvers.nat_mul_add_mod_right
-  Carbon.Solvers.nat_add_mul_mod_left
-  Carbon.Solvers.nat_add_mul_mod_right
+  AtomSep.Solvers.nat_mul_add_mod_right
+  AtomSep.Solvers.nat_add_mul_mod_left
+  AtomSep.Solvers.nat_add_mul_mod_right
   Nat.mul_mod_right
   Nat.mul_mod_left
   Nat.mod_self
@@ -61,7 +61,7 @@ end
 
 public meta section
 
-namespace Carbon.Solvers
+namespace AtomSep.Solvers
 
 open Lean Meta Elab Tactic Term
 
@@ -161,62 +161,62 @@ private def matchDiv? (e : Expr) : Option (Expr × Expr) :=
   else if e.isAppOfArity ``Nat.div 2 then some (e.getAppArgs[0]!, e.getAppArgs[1]!)
   else none
 
-/-- Reify a `Nat` expression into a reflected `Carbon.Solvers.NExpr`. -/
+/-- Reify a `Nat` expression into a reflected `AtomSep.Solvers.NExpr`. -/
 private partial def reifyNExpr (tbl : IO.Ref VarTable) (e : Expr) : MetaM Expr := do
   let e ← instantiateMVars e
   if let some n := getNatLit? e then
-    return mkApp (mkConst ``Carbon.Solvers.NExpr.const) (mkNatLit n)
+    return mkApp (mkConst ``AtomSep.Solvers.NExpr.const) (mkNatLit n)
   if let some (a, b) := matchAdd? e then
     let ea ← reifyNExpr tbl a
     let eb ← reifyNExpr tbl b
-    return mkApp2 (mkConst ``Carbon.Solvers.NExpr.add) ea eb
+    return mkApp2 (mkConst ``AtomSep.Solvers.NExpr.add) ea eb
   if e.isAppOfArity ``Nat.succ 1 then
     let ea ← reifyNExpr tbl e.getAppArgs[0]!
-    let one := mkApp (mkConst ``Carbon.Solvers.NExpr.const) (mkNatLit 1)
-    return mkApp2 (mkConst ``Carbon.Solvers.NExpr.add) ea one
+    let one := mkApp (mkConst ``AtomSep.Solvers.NExpr.const) (mkNatLit 1)
+    return mkApp2 (mkConst ``AtomSep.Solvers.NExpr.add) ea one
   if let some (a, b) := matchMul? e then
     let ea ← reifyNExpr tbl a
     let eb ← reifyNExpr tbl b
-    return mkApp2 (mkConst ``Carbon.Solvers.NExpr.mul) ea eb
+    return mkApp2 (mkConst ``AtomSep.Solvers.NExpr.mul) ea eb
   if let some (a, kExpr) := matchPow? e then
     if let some k := getNatLit? kExpr then
       if k ≤ 16 then
         let ea ← reifyNExpr tbl a
-        return mkApp2 (mkConst ``Carbon.Solvers.NExpr.pow) ea (mkNatLit k)
+        return mkApp2 (mkConst ``AtomSep.Solvers.NExpr.pow) ea (mkNatLit k)
   let idx ← VarTable.intern tbl e
-  return mkApp (mkConst ``Carbon.Solvers.NExpr.var) (mkNatLit idx)
+  return mkApp (mkConst ``AtomSep.Solvers.NExpr.var) (mkNatLit idx)
 
-/-- Reify a `Nat` expression modulo `modExpr` into `Carbon.Solvers.NModExpr`. -/
+/-- Reify a `Nat` expression modulo `modExpr` into `AtomSep.Solvers.NModExpr`. -/
 private partial def reifyNModExpr (tbl : IO.Ref VarTable) (modExpr : Expr) (e : Expr) :
     MetaM Expr := do
   let e ← instantiateMVars e
   if e == modExpr || (← withTransparency .reducible (isDefEq e modExpr)) then
-    return mkConst ``Carbon.Solvers.NModExpr.modZero
+    return mkConst ``AtomSep.Solvers.NModExpr.modZero
   if let some (a, m2) := matchMod? e then
     if m2 == modExpr || (← withTransparency .reducible (isDefEq m2 modExpr)) then
       let ea ← reifyNModExpr tbl modExpr a
-      return mkApp (mkConst ``Carbon.Solvers.NModExpr.innerMod) ea
+      return mkApp (mkConst ``AtomSep.Solvers.NModExpr.innerMod) ea
   if let some n := getNatLit? e then
-    return mkApp (mkConst ``Carbon.Solvers.NModExpr.const) (mkNatLit n)
+    return mkApp (mkConst ``AtomSep.Solvers.NModExpr.const) (mkNatLit n)
   if let some (a, b) := matchAdd? e then
     let ea ← reifyNModExpr tbl modExpr a
     let eb ← reifyNModExpr tbl modExpr b
-    return mkApp2 (mkConst ``Carbon.Solvers.NModExpr.add) ea eb
+    return mkApp2 (mkConst ``AtomSep.Solvers.NModExpr.add) ea eb
   if e.isAppOfArity ``Nat.succ 1 then
     let ea ← reifyNModExpr tbl modExpr e.getAppArgs[0]!
-    let one := mkApp (mkConst ``Carbon.Solvers.NModExpr.const) (mkNatLit 1)
-    return mkApp2 (mkConst ``Carbon.Solvers.NModExpr.add) ea one
+    let one := mkApp (mkConst ``AtomSep.Solvers.NModExpr.const) (mkNatLit 1)
+    return mkApp2 (mkConst ``AtomSep.Solvers.NModExpr.add) ea one
   if let some (a, b) := matchMul? e then
     let ea ← reifyNModExpr tbl modExpr a
     let eb ← reifyNModExpr tbl modExpr b
-    return mkApp2 (mkConst ``Carbon.Solvers.NModExpr.mul) ea eb
+    return mkApp2 (mkConst ``AtomSep.Solvers.NModExpr.mul) ea eb
   if let some (a, kExpr) := matchPow? e then
     if let some k := getNatLit? kExpr then
       if k ≤ 16 then
         let ea ← reifyNModExpr tbl modExpr a
-        return mkApp2 (mkConst ``Carbon.Solvers.NModExpr.pow) ea (mkNatLit k)
+        return mkApp2 (mkConst ``AtomSep.Solvers.NModExpr.pow) ea (mkNatLit k)
   let idx ← VarTable.intern tbl e
-  return mkApp (mkConst ``Carbon.Solvers.NModExpr.var) (mkNatLit idx)
+  return mkApp (mkConst ``AtomSep.Solvers.NModExpr.var) (mkNatLit idx)
 
 /-- Convert a Lean `Int` value to an `Expr` of type `Int`. -/
 private def mkIntLitExpr (z : Int) : Expr :=
@@ -225,34 +225,34 @@ private def mkIntLitExpr (z : Int) : Expr :=
   else
     mkApp (mkConst ``Int.negSucc) (mkNatLit ((-z).toNat - 1))
 
-/-- Reify an `Int` expression into a reflected `Carbon.Solvers.IExpr`. -/
+/-- Reify an `Int` expression into a reflected `AtomSep.Solvers.IExpr`. -/
 private partial def reifyIExpr (tbl : IO.Ref VarTable) (e : Expr) : MetaM Expr := do
   let e ← instantiateMVars e
   if let some z := getIntLit? e then
-    return mkApp (mkConst ``Carbon.Solvers.IExpr.const) (mkIntLitExpr z)
+    return mkApp (mkConst ``AtomSep.Solvers.IExpr.const) (mkIntLitExpr z)
   if e.isAppOfArity ``Neg.neg 3 || e.isAppOfArity ``Int.neg 1 then
     let a := if e.isAppOf ``Neg.neg then e.getAppArgs[2]! else e.getAppArgs[0]!
     let ea ← reifyIExpr tbl a
-    return mkApp (mkConst ``Carbon.Solvers.IExpr.neg) ea
+    return mkApp (mkConst ``AtomSep.Solvers.IExpr.neg) ea
   if let some (a, b) := matchAdd? e then
     let ea ← reifyIExpr tbl a
     let eb ← reifyIExpr tbl b
-    return mkApp2 (mkConst ``Carbon.Solvers.IExpr.add) ea eb
+    return mkApp2 (mkConst ``AtomSep.Solvers.IExpr.add) ea eb
   if let some (a, b) := matchSub? e then
     let ea ← reifyIExpr tbl a
     let eb ← reifyIExpr tbl b
-    return mkApp2 (mkConst ``Carbon.Solvers.IExpr.sub) ea eb
+    return mkApp2 (mkConst ``AtomSep.Solvers.IExpr.sub) ea eb
   if let some (a, b) := matchMul? e then
     let ea ← reifyIExpr tbl a
     let eb ← reifyIExpr tbl b
-    return mkApp2 (mkConst ``Carbon.Solvers.IExpr.mul) ea eb
+    return mkApp2 (mkConst ``AtomSep.Solvers.IExpr.mul) ea eb
   if let some (a, kExpr) := matchPow? e then
     if let some k := getNatLit? kExpr then
       if k ≤ 16 then
         let ea ← reifyIExpr tbl a
-        return mkApp2 (mkConst ``Carbon.Solvers.IExpr.pow) ea (mkNatLit k)
+        return mkApp2 (mkConst ``AtomSep.Solvers.IExpr.pow) ea (mkNatLit k)
   let idx ← VarTable.intern tbl e
-  return mkApp (mkConst ``Carbon.Solvers.IExpr.var) (mkNatLit idx)
+  return mkApp (mkConst ``AtomSep.Solvers.IExpr.var) (mkNatLit idx)
 
 /-! ## 2. `nat_ring` Tactic Core -/
 
@@ -281,21 +281,21 @@ def natRingCore : TacticM Unit := focus do
           -- If modulus is concrete > 0, use coefficient-reducing `nat_mod_ring_reflect_const`
           if let some mc := getNatLit? m1 then
             if mc > 0 then
-              let normA := mkApp2 (mkConst ``Carbon.Solvers.nPolyMod) m1
-                (mkApp (mkConst ``Carbon.Solvers.normNModExpr) ea)
-              let normB := mkApp2 (mkConst ``Carbon.Solvers.nPolyMod) m1
-                (mkApp (mkConst ``Carbon.Solvers.normNModExpr) eb)
+              let normA := mkApp2 (mkConst ``AtomSep.Solvers.nPolyMod) m1
+                (mkApp (mkConst ``AtomSep.Solvers.normNModExpr) ea)
+              let normB := mkApp2 (mkConst ``AtomSep.Solvers.nPolyMod) m1
+                (mkApp (mkConst ``AtomSep.Solvers.normNModExpr) eb)
               if ← isDefEq normA normB then
-                let prf := mkApp4 (mkConst ``Carbon.Solvers.nat_mod_ring_reflect_const)
+                let prf := mkApp4 (mkConst ``AtomSep.Solvers.nat_mod_ring_reflect_const)
                   m1 env ea eb
                 let prf := mkApp prf (← mkEqRefl normA)
                 g.assign prf
                 return
           -- Symbolic modulus (or concrete fallback): `nat_mod_ring_reflect_sym`
-          let normA := mkApp (mkConst ``Carbon.Solvers.normNModExpr) ea
-          let normB := mkApp (mkConst ``Carbon.Solvers.normNModExpr) eb
+          let normA := mkApp (mkConst ``AtomSep.Solvers.normNModExpr) ea
+          let normB := mkApp (mkConst ``AtomSep.Solvers.normNModExpr) eb
           if ← isDefEq normA normB then
-            let prf := mkApp4 (mkConst ``Carbon.Solvers.nat_mod_ring_reflect_sym)
+            let prf := mkApp4 (mkConst ``AtomSep.Solvers.nat_mod_ring_reflect_sym)
               m1 env ea eb
             let prf := mkApp prf (← mkEqRefl normA)
             g.assign prf
@@ -307,10 +307,10 @@ def natRingCore : TacticM Unit := focus do
       let e2 ← reifyNExpr tbl rhs
       let vars := (← tbl.get).vars
       let env ← mkEnvLambda (mkConst ``Nat) vars (mkNatLit 0)
-      let norm1 := mkApp (mkConst ``Carbon.Solvers.normNExpr) e1
-      let norm2 := mkApp (mkConst ``Carbon.Solvers.normNExpr) e2
+      let norm1 := mkApp (mkConst ``AtomSep.Solvers.normNExpr) e1
+      let norm2 := mkApp (mkConst ``AtomSep.Solvers.normNExpr) e2
       if ← isDefEq norm1 norm2 then
-        let prf := mkApp4 (mkConst ``Carbon.Solvers.nat_ring_reflect)
+        let prf := mkApp4 (mkConst ``AtomSep.Solvers.nat_ring_reflect)
           env e1 e2 (← mkEqRefl norm1)
         g.assign prf
         return
@@ -322,10 +322,10 @@ def natRingCore : TacticM Unit := focus do
       let e2 ← reifyIExpr tbl rhs
       let vars := (← tbl.get).vars
       let env ← mkEnvLambda (mkConst ``Int) vars (mkIntLitExpr 0)
-      let norm1 := mkApp (mkConst ``Carbon.Solvers.normIExpr) e1
-      let norm2 := mkApp (mkConst ``Carbon.Solvers.normIExpr) e2
+      let norm1 := mkApp (mkConst ``AtomSep.Solvers.normIExpr) e1
+      let norm2 := mkApp (mkConst ``AtomSep.Solvers.normIExpr) e2
       if ← isDefEq norm1 norm2 then
-        let prf := mkApp4 (mkConst ``Carbon.Solvers.int_ring_reflect)
+        let prf := mkApp4 (mkConst ``AtomSep.Solvers.int_ring_reflect)
           env e1 e2 (← mkEqRefl norm1)
         g.assign prf
         return
@@ -391,7 +391,7 @@ private partial def tryProveModZero (lhs d : Expr) (bvToNats : Array Expr) (dept
     if let some (b2, j) := matchPow? d then
       if b1 == b2 || (← withTransparency .reducible (isDefEq b1 b2)) then
         if let some hLe ← tryProveBound (← mkAppM ``LE.le #[j, k]) bvToNats then
-          return some (← mkAppM ``Carbon.Solvers.pow_mod_pow_eq_zero #[b1, k, j, hLe])
+          return some (← mkAppM ``AtomSep.Solvers.pow_mod_pow_eq_zero #[b1, k, j, hLe])
     -- Concrete power-of-two divisor `d = 2^j` (e.g. `2, 4, 8, 16, 32, 64, 128, 256, 4096`)
     if let some 2 := getNatLit? b1 then
       if let some dc := getNatLit? d then
@@ -399,29 +399,29 @@ private partial def tryProveModZero (lhs d : Expr) (bvToNats : Array Expr) (dept
           let j := Nat.log2 dc
           if 2 ^ j == dc then
             if let some hLe ← tryProveBound (← mkAppM ``LE.le #[mkNatLit j, k]) bvToNats then
-              let pPow ← mkAppM ``Carbon.Solvers.pow_mod_pow_eq_zero #[b1, k, mkNatLit j, hLe]
+              let pPow ← mkAppM ``AtomSep.Solvers.pow_mod_pow_eq_zero #[b1, k, mkNatLit j, hLe]
               let expected ← mkEq (← mkAppM ``HMod.hMod #[lhs, d]) (mkNatLit 0)
               return some (← mkExpectedTypeHint pPow expected)
   -- Sum: `(a + b) % d = 0`
   if let some (a, b) := matchAdd? lhs then
     if let some ha ← tryProveModZero a d bvToNats (depth - 1) then
       if let some hb ← tryProveModZero b d bvToNats (depth - 1) then
-        return some (← mkAppM ``Carbon.Solvers.add_mod_eq_zero #[a, b, d, ha, hb])
+        return some (← mkAppM ``AtomSep.Solvers.add_mod_eq_zero #[a, b, d, ha, hb])
   -- Difference: `(a - b) % d = 0`
   if let some (a, b) := matchSub? lhs then
     if let some ha ← tryProveModZero a d bvToNats (depth - 1) then
       if let some hb ← tryProveModZero b d bvToNats (depth - 1) then
-        return some (← mkAppM ``Carbon.Solvers.sub_mod_eq_zero #[a, b, d, ha, hb])
+        return some (← mkAppM ``AtomSep.Solvers.sub_mod_eq_zero #[a, b, d, ha, hb])
   -- Product: `(a * b) % d = 0`
   if let some (a, b) := matchMul? lhs then
     if a == d || (← withTransparency .reducible (isDefEq a d)) then
-      return some (← mkAppM ``Carbon.Solvers.mul_self_mod_eq_zero_left #[d, b])
+      return some (← mkAppM ``AtomSep.Solvers.mul_self_mod_eq_zero_left #[d, b])
     if b == d || (← withTransparency .reducible (isDefEq b d)) then
-      return some (← mkAppM ``Carbon.Solvers.mul_self_mod_eq_zero_right #[a, d])
+      return some (← mkAppM ``AtomSep.Solvers.mul_self_mod_eq_zero_right #[a, d])
     if let some ha ← tryProveModZero a d bvToNats (depth - 1) then
-      return some (← mkAppM ``Carbon.Solvers.mul_mod_eq_zero_left #[a, b, d, ha])
+      return some (← mkAppM ``AtomSep.Solvers.mul_mod_eq_zero_left #[a, b, d, ha])
     if let some hb ← tryProveModZero b d bvToNats (depth - 1) then
-      return some (← mkAppM ``Carbon.Solvers.mul_mod_eq_zero_right #[a, b, d, hb])
+      return some (← mkAppM ``AtomSep.Solvers.mul_mod_eq_zero_right #[a, b, d, hb])
   -- Fallback: direct `omega` / `assumption`
   tryProveBound (← mkEq (← mkAppM ``HMod.hMod #[lhs, d]) (mkNatLit 0)) bvToNats
 
@@ -433,12 +433,12 @@ private partial def rewriteEuclideanPass (e : Expr) (bvToNats : Array Expr) :
   -- 1. `a % d` with `a < d` → `a`
   if let some (a, d) := matchMod? e then
     if let some hLt ← tryProveBound (← mkAppM ``LT.lt #[a, d]) bvToNats then
-      let prf ← mkAppM ``Carbon.Solvers.nat_mod_eq_of_lt_explicit #[a, d, hLt]
+      let prf ← mkAppM ``AtomSep.Solvers.nat_mod_eq_of_lt_explicit #[a, d, hLt]
       return some (a, prf)
   -- 2. `a / d` with `a < d` → `0`, or `(d * q + r) / d` → `q + r / d`, or `(d * q) / d` → `q`
   if let some (num, d) := matchDiv? e then
     if let some hLt ← tryProveBound (← mkAppM ``LT.lt #[num, d]) bvToNats then
-      let prf ← mkAppM ``Carbon.Solvers.nat_div_eq_zero_of_lt_explicit #[num, d, hLt]
+      let prf ← mkAppM ``AtomSep.Solvers.nat_div_eq_zero_of_lt_explicit #[num, d, hLt]
       return some (mkNatLit 0, prf)
     if let some (x, y) := matchAdd? num then
       if let some (u, v) := matchMul? x then
@@ -448,16 +448,16 @@ private partial def rewriteEuclideanPass (e : Expr) (bvToNats : Array Expr) :
             return some ((← inferType prf).appArg!, prf)
         if v == d || (← withTransparency .reducible (isDefEq v d)) then
           if let some hPos ← tryProveBound (← mkAppM ``LT.lt #[mkNatLit 0, d]) bvToNats then
-            let prf ← mkAppM ``Carbon.Solvers.nat_mul_add_div_right #[d, u, y, hPos]
+            let prf ← mkAppM ``AtomSep.Solvers.nat_mul_add_div_right #[d, u, y, hPos]
             return some ((← inferType prf).appArg!, prf)
       if let some (u, v) := matchMul? y then
         if u == d || (← withTransparency .reducible (isDefEq u d)) then
           if let some hPos ← tryProveBound (← mkAppM ``LT.lt #[mkNatLit 0, d]) bvToNats then
-            let prf ← mkAppM ``Carbon.Solvers.nat_add_mul_div_left #[d, v, x, hPos]
+            let prf ← mkAppM ``AtomSep.Solvers.nat_add_mul_div_left #[d, v, x, hPos]
             return some ((← inferType prf).appArg!, prf)
         if v == d || (← withTransparency .reducible (isDefEq v d)) then
           if let some hPos ← tryProveBound (← mkAppM ``LT.lt #[mkNatLit 0, d]) bvToNats then
-            let prf ← mkAppM ``Carbon.Solvers.nat_add_mul_div_right #[d, u, x, hPos]
+            let prf ← mkAppM ``AtomSep.Solvers.nat_add_mul_div_right #[d, u, x, hPos]
             return some ((← inferType prf).appArg!, prf)
     if let some (u, v) := matchMul? num then
       if u == d || (← withTransparency .reducible (isDefEq u d)) then
@@ -556,4 +556,4 @@ elab "nat_ring" : tactic => natRingCore
 /-- Deterministic radix-`2^k` Euclidean `div`/`mod`/shift/mask/alignment solver. -/
 elab "nat_divmod" : tactic => natDivModCore
 
-end Carbon.Solvers
+end AtomSep.Solvers

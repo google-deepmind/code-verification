@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.PromotedPrekeyHeaders.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `PromotedPrekeyHeaders`. -/
@@ -19,10 +21,24 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.PromotedPrekeyHeaders.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.PromotedPrekeyHeaders.FastInputs (
-  pphFastKgInpA pphKgFilesA pphFastKgInpB pphKgFilesB pphFastInp0 pphFiles0
-  pphFastInp1 pphFiles1 pphFastOut1 pphFastInp2 pphFiles2 pphFastOut2
-  pphFastInp3 pphFiles3 pphFastOut3 pphFastInp4 pphFiles4 pphFastOut4
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.PromotedPrekeyHeaders.FastInputs (
+  pphFastKgInpARaw pphFastKgInpBRaw pphFastInp0Raw pphFastInp1Raw pphFastInp2Raw
+  pphFastInp3Raw pphFastInp4Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.PromotedPrekeyHeaders.FastInputs (
+  pphKgFilesA pphKgFilesB pphFiles0 pphFiles1 pphFastOut1 pphFiles2 pphFastOut2 pphFiles3
+  pphFastOut3 pphFiles4 pphFastOut4
+)
+
+def pphFastKgInpA : Inputs := toCliInputs pphFastKgInpARaw
+def pphFastKgInpB : Inputs := toCliInputs pphFastKgInpBRaw
+def pphFastInp0 : Inputs := toCliInputs pphFastInp0Raw
+def pphFastInp1 : Inputs := toCliInputs pphFastInp1Raw
+def pphFastInp2 : Inputs := toCliInputs pphFastInp2Raw
+def pphFastInp3 : Inputs := toCliInputs pphFastInp3Raw
+def pphFastInp4 : Inputs := toCliInputs pphFastInp4Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.PromotedPrekeyHeaders.Files

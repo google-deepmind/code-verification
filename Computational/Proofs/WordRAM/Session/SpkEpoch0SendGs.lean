@@ -15,7 +15,7 @@ import Computational.Proofs.WordRAM.Compile.CompMFTable
 import Computational.Proofs.WordRAM.Native.PqLay
 import Computational.Proofs.WordRAM.Session.SpkDrSimSpqr
 import Computational.Proofs.WordRAM.Session.SpkDrSimDrSend
-import Computational.Proofs.WordRAM.Session.SpkEpoch0InjArm
+import Computational.Proofs.WordRAM.Session.SpkEpoch0InjRefuse
 import Computational.Proofs.WordRAM.Session.OuterDFPrngOps
 import Computational.Proofs.Game.PromotedCostedReds.HaltedEpoch0Step
 import Computational.Proofs.SpecLemmas.Session.ACD19.SM.CostedTables
@@ -68,8 +68,7 @@ open Computational.Proofs.WordRAM.Session.SpkEpoch0SimReach (E0GsFit E0RecFit e0
 open Computational.Proofs.WordRAM.Native.PqLay (aEnc)
 open Computational.Proofs.WordRAM.Session.SpkDrSimSpqr (coinE2ECompLift)
 open Computational.Proofs.WordRAM.Session.SpkDrSimDrSend (ok_drSendC)
-open Computational.Proofs.WordRAM.Session.SpkEpoch0InjArm (ijShapeOK ijConstMax
-  ijFitsW_of_shapeOK)
+open Computational.Proofs.WordRAM.Session.SpkEpoch0InjRefuse (exprConstMax exprFitsW_of_shapeOK)
 open Computational.Proofs.E2E.Dsl.SpqrSim (spqrDslHooks)
 open CryptoGames.SM (orE pGet pSet posTy posEq posIdx posEpoch leN maxN maxOptE healedByE
   sendsInE)
@@ -94,7 +93,7 @@ local notation "LE" => liftExpr (Pt := Pt) (C := C) (K := K) (Dh := Dh) (encPt :
 
 /-- Closes `ijConstMax (liftExpr e) ≤ 2^41` for the op-free pieces of the send arm. -/
 local macro "sg_cmax" : tactic => `(tactic| (
-  simp only [ijConstMax, liftExpr, Expr.v0, Expr.v1, Expr.v2, Expr.v3, e2eGsWin, e2eGsSt,
+  simp only [exprConstMax, liftExpr, Expr.v0, Expr.v1, Expr.v2, Expr.v3, e2eGsWin, e2eGsSt,
     e2eGsMk, e2eGsB, e2eGsEpoch, e2eGsIdx, e2eSendOKE,
     e2eGsTL, e2eGsTrans, e2eGsChall, e2eGsComp, e2eGsMaxAcc, e2eGsLeaks, e2eGsCorrs,
     e2eCompContainsE, e2eRecPos, posEq, posEpoch, pGet, orE, CryptoGames.SM.boolEq,
@@ -279,8 +278,8 @@ theorem fw_e2eSafeChE {w : ℕ} (hw64 : 64 ≤ w) {Γ : List (Ty (CryptoVerifica
     (htL : ∀ t, ((LE s).eval ρ).2.2.2.2.2.1 = some t → t ≤ 2 ^ 40) :
     exprFitsW w (aEnc ℓ Pt) (LE (e2eSafeChE Δ s p)) ρ := by
   unfold e2eSafeChE healedByE leN
-  refine ⟨⟨hs, hp⟩, ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
-    ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _⟩, trivial, ?_⟩
+  refine ⟨⟨hs, hp⟩, ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
+    exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _⟩, trivial, ?_⟩
   split
   · trivial
   · rename_i x hx
@@ -320,7 +319,7 @@ theorem ok_preSendE2EA {qep e N : ℕ} (hqep : qep < 2 ^ 39) (hN : N < 2 ^ 40) (
   refine ok_ite ctx0 _ _ _ (Pt_true := fun _ => True) (Pf_false := fun _ => True)
     (Bb := 0) (Bbody := 6) ?_ ?_ ?_ (by omega)
   · refine ok_noOpE ctx0 _ rfl fun ρ _ _ =>
-      ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _, ?_⟩
+      ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _, ?_⟩
     split <;> trivial
   · refine ok_noOpE ctx0 _ rfl fun ρ _ _ => ⟨trivial, ?_⟩
     intro v hv
@@ -329,14 +328,14 @@ theorem ok_preSendE2EA {qep e N : ℕ} (hqep : qep < 2 ^ 39) (hN : N < 2 ^ 40) (
   · refine ok_caseOpt ctx0 _ _ _ (Pn := fun _ => True) (Qa := fun _ _ => True)
       (Be := 0) (Bbody := 6) ?_ ?_ ?_ (by omega)
     · refine ok_noOpE ctx0 _ rfl fun ρ _ _ =>
-        ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _, ?_⟩
+        ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _, ?_⟩
       split <;> trivial
     · refine ok_bind ctx0 (Qa := fun _ _ => True) (Bc := 6) (Bk := 0) ?_ ?_ (by omega)
       · exact Computational.Proofs.WordRAM.Session.SpkSessOKLib.SpkLiftCtx.ok_draw512 ctx0
       · exact ok_noOpE ctx0 _ rfl fun ρ _ _ =>
-          ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _, trivial⟩
+          ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _, trivial⟩
     · exact ok_noOpE ctx0 _ rfl fun ρ _ _ =>
-        ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _, trivial⟩
+        ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _, trivial⟩
   refine ok_caseOpt ctx0 _ _ _ (Pn := fun _ => True)
     (Qa := fun _ (g : (liftTy (Pt := Pt) (e2eGsTy ℓ)).denote) => E0GsFit ℓ Pt e (N + 1) g)
     (Be := 0) (Bbody := 0) ?_ ?_ ?_ (by omega)
@@ -347,9 +346,9 @@ theorem ok_preSendE2EA {qep e N : ℕ} (hqep : qep < 2 ^ 39) (hN : N < 2 ^ 40) (
       (Dh := Dh) (encPt := encPt) (lam := lam) hw64
       (Γ := [(.prod CryptoVerification.E2E.Costed.BV512 .bool), preSendInTy ℓ, preSendInTy ℓ]) (2 + 1) qep
       (by norm_num) hqep (.fst .v1) (.fst (.snd .v1)) (.snd .v0) (.cons r (.cons a ρ0))
-      (ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _)
-      (ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _)
-      (ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _) hN hG
+      (exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _)
+      (exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _)
+      (exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _) hN hG
     refine ⟨hF, ?_⟩
     split
     · trivial
@@ -363,19 +362,19 @@ theorem ok_preSendE2EA {qep e N : ℕ} (hqep : qep < 2 ^ 39) (hN : N < 2 ^ 40) (
   · refine ok_noOpE ctx0 _ rfl fun ρ hP _ => ⟨?_, by split <;> trivial⟩
     rcases ρ with _ | ⟨g, _ | ⟨r, _ | ⟨a, ρ0⟩⟩⟩
     have hG1 : E0GsFit ℓ Pt e (N + 1) g := hP.2
-    refine ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
+    refine ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
       fw_e2eSafeChE (C := C) (K := K) (encT := encT) (decT := decT)
         (Dh := Dh) (encPt := encPt) (lam := lam) hw64
         (Γ := [e2eGsTy ℓ, (.prod CryptoVerification.E2E.Costed.BV512 .bool), preSendInTy ℓ, preSendInTy ℓ]) (2 + 1) (by norm_num)
         .v0 (.fst (.snd .v2)) (.cons g (.cons r (.cons a ρ0)))
-        trivial (ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _) ?_⟩
+        trivial (exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _) ?_⟩
     intro t ht
     exact (hG1.2.2.2.2.2.2.1 t ht).trans (Nat.succ_le_of_lt hN)
   · refine ok_noOpE ctx0 _ rfl fun ρ _ _ => ⟨trivial, ?_⟩
     intro v hv
     cases hv
   · refine ok_noOpE ctx0 _ rfl fun ρ hP _ =>
-      ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _, ?_⟩
+      ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _, ?_⟩
     rcases ρ with _ | ⟨g, _ | ⟨r, _ | ⟨a, ρ0⟩⟩⟩
     intro v hv
     cases hv
@@ -408,36 +407,36 @@ theorem fits_e2eRecordE {w : ℕ} (hw64 : 64 ≤ w)
     ⟨fw_e2eSafeChE (C := C) (K := K) (encT := encT) (decT := decT) (Dh := Dh)
        (encPt := encPt) (lam := lam) hw64 (Γ := _ :: Γ) Δ hΔ (.fst .v0) (.fst (.snd .v0))
        (.cons ((LE (.pair s (.pair p (.pair st' (.pair pos (.pair msg (.pair ct ch))))))).eval ρ) ρ)
-      (ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _)
-      (ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _)
+      (exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _)
+      (exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _)
       (fun t ht => (htL t ht).trans hN),
-     ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _⟩,
-    ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
-    ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
-    ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
-    ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
-    ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
-    ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
-    ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
-     ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _, ?_⟩, ?_, ?_,
-    ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
-    ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
-    ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _⟩
+     exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _⟩,
+    exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
+    exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
+    exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
+    exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
+    exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
+    exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
+    ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
+     exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _, ?_⟩, ?_, ?_,
+    exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
+    exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
+    exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _⟩
   · apply hF
     simp only [liftExpr, Expr.eval, e2eGsTrans, Expr.v1, liftVar, Env.get, List.length_map,
       List.length_take]
     omega
-  · refine ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _, ?_⟩
+  · refine ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _, ?_⟩
     split
-    · exact ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
-        ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
+    · exact ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
+        exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
         hF _ (Nat.le_trans (Nat.add_le_add_right h8 1) (by omega))⟩
-    · exact ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _
-  · refine ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _, ?_⟩
+    · exact exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _
+  · refine ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _, ?_⟩
     split
-    · exact ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _
-    · exact ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
-        ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
+    · exact exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _
+    · exact ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
+        exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
         hF _ (Nat.le_trans (Nat.add_le_add_right h10 1) (by omega))⟩
 
 omit [SampleableType Pt] in
@@ -560,7 +559,7 @@ theorem ok_postSendE2EA {q e N : ℕ} (hq : q < 2 ^ 39) (hN : N < 2 ^ 40) (he : 
       ((pGet (e2eGsSt Expr.v0.fst) Expr.v0.snd.fst).pair
         (Expr.v0.snd.snd.fst.pair Expr.v0.snd.snd.snd.fst)) ?_
     refine ok_noOpE ctx0 _ rfl fun ρ hP _ =>
-      ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _, ?_⟩
+      ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _, ?_⟩
     rcases ρ with _ | ⟨⟨g, p, m, r, ic⟩, ρ0⟩
     have hG : E0GsFit ℓ Pt e (N + 1) g := hP.2
     cases p
@@ -580,7 +579,7 @@ theorem ok_postSendE2EA {q e N : ℕ} (hq : q < 2 ^ 39) (hN : N < 2 ^ 40) (he : 
   have h4 : @LE.le ℕ _ g.2.2.2.2.1.2 (N + 1) := hG.2.2.2.2.2.1
   have h1 : @LE.le ℕ _ g.2.2.2.1.1 (N + 1) := hG.2.2.1
   have h2 : @LE.le ℕ _ g.2.2.2.1.2 (N + 1) := hG.2.2.2.1
-  refine ⟨⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
+  refine ⟨⟨exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
     fits_e2eRecordE (C := C) (K := K) (encT := encT) (decT := decT) (Dh := Dh)
       (encPt := encPt) (lam := lam) hw64
       (Γ := [.prod CryptoVerification.E2E.Costed.GhostStT (CryptoVerification.E2E.Costed.B 32),
@@ -590,20 +589,20 @@ theorem ok_postSendE2EA {q e N : ℕ} (hq : q < 2 ^ 39) (hN : N < 2 ^ 40) (he : 
         (.add (pGet (e2eGsIdx (.fst .v1)) (.fst (.snd .v1))) (.nat 1))))
       (.fst (.snd (.snd .v1))) (.snd .v0) (.snd (.snd (.snd (.snd .v1))))
       (.cons (st', ct') (.cons (g, p, m, r, ic) ρ0))
-      (ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _)
-      (ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _)
-      (ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _)
-      ⟨ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
-       ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
-       ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
-       ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
+      (exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _)
+      (exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _)
+      (exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _)
+      ⟨exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
+       exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
+       exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
+       exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _,
        by
          cases p
          · exact fits_le41 hw64 (Nat.le_trans (Nat.add_le_add_right h3 1) (by omega))
          · exact fits_le41 hw64 (Nat.le_trans (Nat.add_le_add_right h4 1) (by omega))⟩
-      (ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _)
-      (ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _)
-      (ijFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _)
+      (exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _)
+      (exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _)
+      (exprFitsW_of_shapeOK _ _ rfl (fits_le41 hw64 (by sg_cmax)) _)
       (N := N + 1) (by omega) hG1⟩, hct, ?_⟩
   refine E0GsFit.mono (Pt := Pt) le_rfl (show N + 1 + 1 ≤ N + e0Grow by simp only [e0Grow]; omega)
     (e0Fit_e2eRecordE (C := C) (K := K) (encT := encT) (decT := decT) (Dh := Dh)

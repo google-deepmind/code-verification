@@ -60,7 +60,7 @@ open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonCompInst (gdhKH_toAuth_inRang
 open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiCompInst (CanonKeyIndKernelSimHT
   canonKiTGdhR canonKiTSigR)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiFuelsT (KeyIndCanonExecHypsT)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiResT (KeyIndCompileSimHolesPqMFT canonKiTGdhNatRCG canonKiTSigNatRCG form1KeyIndForAbstract_35_of_canonPhaseHypsT form1KeyIndForAbstract_of_canonPhaseHypsT keyIndPqMFRedsT keyIndPqMFRedsTOf keyIndPqMFRedsT_of_ge64 pqxdhAbstractδAt_35_38_of_canonPhaseHypsT pqxdhAbstractδ_of_canonPhaseHypsT pqxdhCorrectAndSecureAbstractδAt_35_38_of_canonPhaseHypsT pqxdhCorrectAndSecureAbstractδ_of_canonPhaseHypsT pqxdhKeyIndAbstractδAt_35_of_canonPhaseHypsT pqxdhKeyIndAbstractδ_of_canonPhaseHypsT)
+open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiResT (KeyIndCompileSimHolesPqMFT canonKiTGdhNatRCG canonKiTSigNatRCG form1KeyIndForAbstract_35_of_canonPhaseHypsT form1KeyIndForAbstract_of_canonPhaseHypsT keyIndPqMFRedsT keyIndPqMFRedsTOf keyIndPqMFRedsT_of_ge64 pqxdhKeyIndAbstractδAt_35_of_canonPhaseHypsT pqxdhKeyIndAbstractδ_of_canonPhaseHypsT)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.CanonKiTrunc (canonKiTruncC canonKiTruncC_costAtS_le
   canonKiTruncR)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.PqCanonArmHoles (Arm1HonestFacts Arm1PhaseFacts
@@ -299,58 +299,6 @@ theorem pqxdhKeyIndAbstractδ_of_leavesT {S : Setup}
   pqxdhKeyIndAbstractδ_of_canonPhaseHypsT
     (keyIndCanonExecHypsT_of_leaves hCH hQC hSim).toPhaseHyps
     (keyIndTransducerLinks_at S (by decide))
-
-/-- **Combined Lemma 1 Word-RAM Security (`PqxdhAbstractδAt (2 ^ 35) (2 ^ 38) S`)**. -/
-theorem pqxdhAbstractδAt_35_38_of_leavesT {S : Setup}
-    (hCHKi : KeyIndChainHonestHypsT S) (hQCKi : KeyIndQueryCapHypsT S) (hSimKi : KeyIndSimHoleHypsT S)
-    (hCHAu : AuthChainHonestHyps S) (hQCAu : AuthQueryCapHyps S) (hSimAu : AuthSimHoleHyps S) :
-    PqxdhAbstractδAt (2 ^ 35) (2 ^ 38) S :=
-  pqxdhAbstractδAt_35_38_of_canonPhaseHypsT
-    (keyIndCanonExecHypsT_of_leaves hCHKi hQCKi hSimKi).toPhaseHyps
-    (keyIndTransducerLinks_at S (by decide))
-    (authCanonExecHyps_of_leaves hCHAu hQCAu hSimAu).toPhaseHyps
-    (authTransducerLinks_at S (by decide))
-
-/-- Legacy combined Lemma 1 Word-RAM Security at `(2 ^ 35, 2 ^ 38)`. -/
-theorem pqxdhAbstractδ_of_leavesT {S : Setup}
-    (hCHKi : KeyIndChainHonestHypsT S) (hQCKi : KeyIndQueryCapHypsT S) (hSimKi : KeyIndSimHoleHypsT S)
-    (hCHAu : AuthChainHonestHyps S) (hQCAu : AuthQueryCapHyps S) (hSimAu : AuthSimHoleHyps S) :
-    PqxdhAbstractδAt (2 ^ 35) (2 ^ 38) S :=
-  pqxdhAbstractδ_of_canonPhaseHypsT
-    (keyIndCanonExecHypsT_of_leaves hCHKi hQCKi hSimKi).toPhaseHyps
-    (keyIndTransducerLinks_at S (by decide))
-    (authCanonExecHyps_of_leaves hCHAu hQCAu hSimAu).toPhaseHyps
-    (authTransducerLinks_at S (by decide))
-
-/-- **Top-level Lemma 1 Word-RAM Headline (`PqxdhCorrectAndSecureAbstractδAt (2 ^ 35) (2 ^ 38)`)**. -/
-theorem pqxdhCorrectAndSecureAbstractδAt_35_38_of_leavesT
-    (hCHKi : ∀ S : Setup, KeyIndChainHonestHypsT S)
-    (hQCKi : ∀ S : Setup, KeyIndQueryCapHypsT S)
-    (hSimKi : ∀ S : Setup, KeyIndSimHoleHypsT S)
-    (hCHAu : ∀ S : Setup, AuthChainHonestHyps S)
-    (hQCAu : ∀ S : Setup, AuthQueryCapHyps S)
-    (hSimAu : ∀ S : Setup, AuthSimHoleHyps S) :
-    PqxdhCorrectAndSecureAbstractδAt (2 ^ 35) (2 ^ 38) :=
-  pqxdhCorrectAndSecureAbstractδAt_35_38_of_canonPhaseHypsT
-    (fun S => (keyIndCanonExecHypsT_of_leaves (hCHKi S) (hQCKi S) (hSimKi S)).toPhaseHyps)
-    (fun S => keyIndTransducerLinks_at S (by decide))
-    (fun S => (authCanonExecHyps_of_leaves (hCHAu S) (hQCAu S) (hSimAu S)).toPhaseHyps)
-    (fun S => authTransducerLinks_at S (by decide))
-
-/-- Legacy top-level Lemma 1 Word-RAM Headline at `(2 ^ 35, 2 ^ 38)`. -/
-theorem pqxdhCorrectAndSecureAbstractδ_of_leavesT
-    (hCHKi : ∀ S : Setup, KeyIndChainHonestHypsT S)
-    (hQCKi : ∀ S : Setup, KeyIndQueryCapHypsT S)
-    (hSimKi : ∀ S : Setup, KeyIndSimHoleHypsT S)
-    (hCHAu : ∀ S : Setup, AuthChainHonestHyps S)
-    (hQCAu : ∀ S : Setup, AuthQueryCapHyps S)
-    (hSimAu : ∀ S : Setup, AuthSimHoleHyps S) :
-    PqxdhCorrectAndSecureAbstractδAt (2 ^ 35) (2 ^ 38) :=
-  pqxdhCorrectAndSecureAbstractδ_of_canonPhaseHypsT
-    (fun S => (keyIndCanonExecHypsT_of_leaves (hCHKi S) (hQCKi S) (hSimKi S)).toPhaseHyps)
-    (fun S => keyIndTransducerLinks_at S (by decide))
-    (fun S => (authCanonExecHyps_of_leaves (hCHAu S) (hQCAu S) (hSimAu S)).toPhaseHyps)
-    (fun S => authTransducerLinks_at S (by decide))
 
 /-! ## 4. Machine-Checked Regime A (`w = 64, n = 2 ^ 20, q_total = 2 ^ 24`) & Regime B (`w = 192, n = 2 ^ 130`) Witnesses -/
 

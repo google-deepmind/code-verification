@@ -57,8 +57,7 @@ open Symbolic.Swarm.TRREF.SpqrSemOf (bytesToVec)
 
 theorem cliTextBytes_eq_signalTextBytes (s : String) :
     DY.Libsignal.Composed.Refinement.Cli.textBytes s = CryptoVerification.SignalSession.textBytes s := by
-  unfold DY.Libsignal.Composed.Refinement.Cli.textBytes
-    CryptoVerification.SignalSession.textBytes
+  unfold DY.Libsignal.Composed.Refinement.Cli.textBytes CryptoVerification.SignalSession.textBytes
     CryptoVerification.LibsignalTripleRatchetRepr.utf8
   refine List.map_congr_left fun b _ => ?_
   apply BitVec.eq_of_toNat_eq; simp
@@ -78,8 +77,7 @@ theorem clamp_toList_eq_clampScalar (v : List.Vector (BitVec 8) 32) :
     · subst h31; simp
     · split_ifs <;> first | rfl | omega
 
-theorem bytesToVec_toList_of_len {n : Nat} {bs : HwBytes} (hlen : bs.length = n) :
-    (bytesToVec n bs).toList = bs := by
+theorem bytesToVec_toList_of_len {n : Nat} {bs : HwBytes} (hlen : bs.length = n) : (bytesToVec n bs).toList = bs := by
   change (bs ++ List.replicate n 0#8).take n = bs
   rw [List.take_append_of_le_length (Nat.le_of_eq hlen.symm), List.take_of_length_le (Nat.le_of_eq hlen)]
 
@@ -108,8 +106,7 @@ theorem ecKey_pubBytes_eq_djbKey_keyPairOf {interp : ExternInterpretation} {P : 
 theorem partyOf_bob {r : ProtocolSetup} (hne : r.alice ≠ r.bob) : partyOf r r.bob = .B := by
   simp [partyOf, hne.symm]
 
-@[simp] theorem addrOf_eq_addrE (r : ProtocolSetup) (p : Participant) :
-    addrOf r p = partyAddress (partyOf r p) := by
+@[simp] theorem addrOf_eq_addrE (r : ProtocolSetup) (p : Participant) : addrOf r p = partyAddress (partyOf r p) := by
   unfold addrOf nameOf partyOf partyAddress aliceUuid bobUuid partyAddressName; split_ifs <;> rfl
 
 @[simp] theorem peerNameOf_eq_nameE_other (r : ProtocolSetup) (p : Participant) :
@@ -224,8 +221,7 @@ theorem peerIdSecret_length {r : ProtocolSetup} (hr : ProtocolSetupWF r) (p : Pa
     (peerIdSecret r p).length = 32 := by
   unfold peerIdSecret; split_ifs <;> [exact secretBytes_1_length hr; exact secretBytes_0_length hr]
 
-private theorem extractLsb'_bytesToKey32 :
-    ∀ (bs : HwBytes) (j : Nat) (hj : j < bs.length), j < 32 →
+private theorem extractLsb'_bytesToKey32 : ∀ (bs : HwBytes) (j : Nat) (hj : j < bs.length), j < 32 →
       (CryptoGames.HKDF.bytesToKey32 bs).extractLsb' (8 * j) 8 = bs[j]
   | [], _, hj, _ => absurd hj (Nat.not_lt_zero _)
   | _ :: _, 0, _, _ => by
@@ -249,8 +245,7 @@ private theorem extractLsb'_bytesToKey32 :
 theorem keyToBytes32_bytesToKey32 {bs : HwBytes} (hlen : bs.length = 32) :
     CryptoGames.HMAC.keyToBytes32 (CryptoGames.HKDF.bytesToKey32 bs) = bs := by
   refine List.ext_getElem (by simp [CryptoGames.HMAC.keyToBytes32, hlen]) fun j _ hj2 => ?_
-  simpa only [CryptoGames.HMAC.keyToBytes32, List.getElem_ofFn] using
-    extractLsb'_bytesToKey32 bs j hj2 (hlen ▸ hj2)
+  simpa only [CryptoGames.HMAC.keyToBytes32, List.getElem_ofFn] using extractLsb'_bytesToKey32 bs j hj2 (hlen ▸ hj2)
 
 /-! ## Directory invariants and projections -/
 
@@ -261,24 +256,17 @@ structure PqPartyInv (interp : ExternInterpretation) (P : PEParams) (r : Protoco
   party_eq : st.party = partyOf r p
   me_eq : st.me = ⟨bytesToVec 32 (idSecret r p), regIdOf r p⟩
   peerId_eq : st.peerId = some ⟨⟨bytesToVec 32 (pubBytes interp (peerIdSecret r p))⟩⟩
-  alice_stores : p = r.alice →
-    st.signed = [] ∧ st.oneTime = [] ∧ st.kyberOneTime = [] ∧ st.kyberLastResort = []
-  bob_stores : p ≠ r.alice →
-    st.signed = [(r.spkId, ⟨bytesToVec 32 (secretBytes r 2),
+  alice_stores : p = r.alice → st.signed = [] ∧ st.oneTime = [] ∧ st.kyberOneTime = [] ∧ st.kyberLastResort = []
+  bob_stores : p ≠ r.alice → st.signed = [(r.spkId, ⟨bytesToVec 32 (secretBytes r 2),
       bytesToVec 64 (r.opaqueBytes (setupPublic r 5)), 0⟩)] ∧
     st.kyberOneTime = [] ∧
-    ((r.withOpk = false ∧ st.oneTime = []) ∨
-     (r.withOpk = true ∧
-       (st.oneTime = [(r.opkId, some (bytesToVec 32 (secretBytes r 6)))] ∨
-        st.oneTime = [(r.opkId, none)]))) ∧
-    ∃ seen,
-      st.kyberLastResort = [(r.kpkId,
-        ⟨bytesToVec 1568 (r.opaqueBytes (setupPublic r 6)),
+    ((r.withOpk = false ∧ st.oneTime = []) ∨ (r.withOpk = true ∧
+       (st.oneTime = [(r.opkId, some (bytesToVec 32 (secretBytes r 6)))] ∨ st.oneTime = [(r.opkId, none)]))) ∧
+    ∃ seen, st.kyberLastResort = [(r.kpkId, ⟨bytesToVec 1568 (r.opaqueBytes (setupPublic r 6)),
          bytesToVec 3168 (r.kyberSecB.drop 1),
          bytesToVec 64 (r.opaqueBytes (setupPublic r 7)), 0⟩, seen)] ∧
       (∀ q ∈ seen, q.1 = r.spkId) ∧
-      (∀ bk : HwBytes, bk ∈ accepted ↔
-        ∃ v : List.Vector (BitVec 8) 32, bk = djbKey v ∧ (r.spkId, v) ∈ seen)
+      (∀ bk : HwBytes, bk ∈ accepted ↔ ∃ v : List.Vector (BitVec 8) 32, bk = djbKey v ∧ (r.spkId, v) ∈ seen)
   session_reach : ∀ x g, st.session = some (x, g) →
     (∃ g₀, ReachablePqxdhSession P st.me x g₀ ∧ g₀.party = g.party ∧ g₀.session = g.session) ∧
     g.party = st.party
@@ -290,8 +278,7 @@ structure PqPartyInv (interp : ExternInterpretation) (P : PEParams) (r : Protoco
 @[expose] def PqBobInv (interp : ExternInterpretation) (P : PEParams) (r : ProtocolSetup)
     (accepted : List HwBytes) (bobOff : Bool) (stB : PqParty) (d : DirectorySnapshot) : Prop :=
   if bobOff then
-    ∃ d₀, PqPartyInv interp P r accepted r.bob stB d₀ ∧
-      ∀ q, SamePath q (sessionPathOf r r.bob) = false → d q = d₀ q
+    ∃ d₀, PqPartyInv interp P r accepted r.bob stB d₀ ∧ ∀ q, SamePath q (sessionPathOf r r.bob) = false → d q = d₀ q
   else
     PqPartyInv interp P r accepted r.bob stB d
 
@@ -310,24 +297,17 @@ structure PqPartyInvFor (interp : ExternInterpretation) (P : PEParams) (aA aB : 
   party_eq : st.party = partyOf r p
   me_eq : st.me = ⟨bytesToVec 32 (idSecret r p), regIdOf r p⟩
   peerId_eq : st.peerId = some ⟨⟨bytesToVec 32 (pubBytes interp (peerIdSecret r p))⟩⟩
-  alice_stores : p = r.alice →
-    st.signed = [] ∧ st.oneTime = [] ∧ st.kyberOneTime = [] ∧ st.kyberLastResort = []
-  bob_stores : p ≠ r.alice →
-    st.signed = [(r.spkId, ⟨bytesToVec 32 (secretBytes r 2),
+  alice_stores : p = r.alice → st.signed = [] ∧ st.oneTime = [] ∧ st.kyberOneTime = [] ∧ st.kyberLastResort = []
+  bob_stores : p ≠ r.alice → st.signed = [(r.spkId, ⟨bytesToVec 32 (secretBytes r 2),
       bytesToVec 64 (r.opaqueBytes (setupPublic r 5)), 0⟩)] ∧
     st.kyberOneTime = [] ∧
-    ((r.withOpk = false ∧ st.oneTime = []) ∨
-     (r.withOpk = true ∧
-       (st.oneTime = [(r.opkId, some (bytesToVec 32 (secretBytes r 6)))] ∨
-        st.oneTime = [(r.opkId, none)]))) ∧
-    ∃ seen,
-      st.kyberLastResort = [(r.kpkId,
-        ⟨bytesToVec 1568 (r.opaqueBytes (setupPublic r 6)),
+    ((r.withOpk = false ∧ st.oneTime = []) ∨ (r.withOpk = true ∧
+       (st.oneTime = [(r.opkId, some (bytesToVec 32 (secretBytes r 6)))] ∨ st.oneTime = [(r.opkId, none)]))) ∧
+    ∃ seen, st.kyberLastResort = [(r.kpkId, ⟨bytesToVec 1568 (r.opaqueBytes (setupPublic r 6)),
          bytesToVec 3168 (r.kyberSecB.drop 1),
          bytesToVec 64 (r.opaqueBytes (setupPublic r 7)), 0⟩, seen)] ∧
       (∀ q ∈ seen, q.1 = r.spkId) ∧
-      (∀ bk : HwBytes, bk ∈ accepted ↔
-        ∃ v : List.Vector (BitVec 8) 32, bk = djbKey v ∧ (r.spkId, v) ∈ seen)
+      (∀ bk : HwBytes, bk ∈ accepted ↔ ∃ v : List.Vector (BitVec 8) 32, bk = djbKey v ∧ (r.spkId, v) ∈ seen)
   session_reach : ∀ x g, st.session = some (x, g) →
     (∃ g₀, ReachablePqxdhSessionFor P aA aB st.me x g₀ ∧ g₀.party = g.party ∧ g₀.session = g.session) ∧
     g.party = st.party
@@ -335,8 +315,7 @@ structure PqPartyInvFor (interp : ExternInterpretation) (P : PEParams) (aA aB : 
 
 /-- Address-parametric responder directory invariant accounting for `bobOff` quarantine. -/
 @[expose] def PqBobInvFor (interp : ExternInterpretation) (P : PEParams) (aA aB : Address)
-    (r : ProtocolSetup) (accepted : List HwBytes) (bobOff : Bool) (stB : PqParty)
-    (d : DirectorySnapshot) : Prop :=
+    (r : ProtocolSetup) (accepted : List HwBytes) (bobOff : Bool) (stB : PqParty) (d : DirectorySnapshot) : Prop :=
   if bobOff then
     ∃ d₀, PqPartyInvFor interp P aA aB r accepted r.bob stB d₀ ∧
       ∀ q, SamePath q (sessionPathOfPair r.alice aA aB r.bob) = false → d q = d₀ q
@@ -377,26 +356,22 @@ theorem pqBobInvFor_partyAddress_iff {interp : ExternInterpretation} {P : PEPara
 
 theorem pqDirInvFor_partyAddress_iff {interp : ExternInterpretation} {P : PEParams}
     {r : ProtocolSetup} {t : CliTurn} {accepted : List HwBytes} :
-    PqDirInvFor interp P (partyAddress .A) (partyAddress .B) r t accepted ↔
-      PqDirInv interp P r t accepted := by
+    PqDirInvFor interp P (partyAddress .A) (partyAddress .B) r t accepted ↔ PqDirInv interp P r t accepted := by
   unfold PqDirInvFor PqDirInv
   simp only [pqPartyInvFor_partyAddress_iff, pqBobInvFor_partyAddress_iff]
 
 theorem pqPartyInvFor_alice_accepted_iff {interp : ExternInterpretation} {P : PEParams}
     {aA aB : Address} {r : ProtocolSetup} {acc₁ acc₂ : List HwBytes} {st : PqParty}
     {d : DirectorySnapshot} :
-    PqPartyInvFor interp P aA aB r acc₁ r.alice st d ↔
-      PqPartyInvFor interp P aA aB r acc₂ r.alice st d := by
+    PqPartyInvFor interp P aA aB r acc₁ r.alice st d ↔ PqPartyInvFor interp P aA aB r acc₂ r.alice st d := by
   constructor <;> (intro h; exact ⟨h.1, h.2, h.3, h.4, fun hne => absurd rfl hne, h.6, h.7⟩)
 
 theorem pqPartyInv_alice_accepted_iff {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}
     {acc₁ acc₂ : List HwBytes} {st : PqParty} {d : DirectorySnapshot} :
     PqPartyInv interp P r acc₁ r.alice st d ↔ PqPartyInv interp P r acc₂ r.alice st d :=
-  pqPartyInvFor_partyAddress_iff.symm.trans
-    (pqPartyInvFor_alice_accepted_iff.trans pqPartyInvFor_partyAddress_iff)
+  pqPartyInvFor_partyAddress_iff.symm.trans (pqPartyInvFor_alice_accepted_iff.trans pqPartyInvFor_partyAddress_iff)
 
-theorem optFold_eq_none_of_forall_ne :
-    ∀ (files : List (String × HwBytes)) (p : String) (init : Option HwBytes),
+theorem optFold_eq_none_of_forall_ne : ∀ (files : List (String × HwBytes)) (p : String) (init : Option HwBytes),
       (∀ f ∈ files, (Arm64.normalizePath p == Arm64.normalizePath f.1) = false) →
       files.foldl (fun acc kv =>
         if Arm64.normalizePath p == Arm64.normalizePath kv.1 then some kv.2 else acc) init = init
@@ -413,8 +388,7 @@ theorem filesOf_eq_none_of_forall_ne {files : List (String × HwBytes)} (hreg : 
 
 theorem filesOf_eq_some_of_mem_nodup {files : List (String × HwBytes)} (hreg : RegularFileList files)
     (hnd : (files.map fun f => Arm64.normalizePath f.1).Nodup)
-    {p q : String} {b : HwBytes} (hmem : (q, b) ∈ files)
-    (heq : Arm64.normalizePath p = Arm64.normalizePath q) :
+    {p q : String} {b : HwBytes} (hmem : (q, b) ∈ files) (heq : Arm64.normalizePath p = Arm64.normalizePath q) :
     filesOf files p = some b := by
   rw [filesOf_eq_optFold hreg]
   induction files with
@@ -458,8 +432,7 @@ theorem head_norm_dir_nat_suf (d suf : String) (n : Nat)
   rw [normalizePath_dir_nat_suf n hd1 hd2 hd3 hs1]; rfl
 
 private theorem nodup_append_of_head_in {l₁ l₂ : List Arm64.FsPath} {s₁ s₂ : List String}
-    (h₁ : l₁.Nodup ∧ ∀ p ∈ l₁, ∃ t ∈ s₁, p.head? = some t)
-    (h₂ : l₂.Nodup ∧ ∀ q ∈ l₂, ∃ t ∈ s₂, q.head? = some t)
+    (h₁ : l₁.Nodup ∧ ∀ p ∈ l₁, ∃ t ∈ s₁, p.head? = some t) (h₂ : l₂.Nodup ∧ ∀ q ∈ l₂, ∃ t ∈ s₂, q.head? = some t)
     (hdisj : ∀ t ∈ s₁, t ∉ s₂) :
     (l₁ ++ l₂).Nodup ∧ ∀ p ∈ l₁ ++ l₂, ∃ t ∈ s₁ ++ s₂, p.head? = some t := by
   refine ⟨List.nodup_append.mpr ⟨h₁.1, h₂.1, fun p hp q hq heq => ?_⟩, fun p hp => ?_⟩
@@ -592,10 +565,8 @@ theorem encodeDir_norm_nodup (W' : PEParams) (st : PqParty)
 
 theorem pqPartyInvFor_store_bounds {interp : ExternInterpretation} {P : PEParams}
     {aA aB : Address} {r : ProtocolSetup} {accepted : List HwBytes} {p : Participant}
-    {st : PqParty} {d : DirectorySnapshot}
-    (h : PqPartyInvFor interp P aA aB r accepted p st d) :
-    st.signed.length ≤ 1 ∧ st.oneTime.length ≤ 1 ∧
-      st.kyberOneTime = [] ∧ st.kyberLastResort.length ≤ 1 := by
+    {st : PqParty} {d : DirectorySnapshot} (h : PqPartyInvFor interp P aA aB r accepted p st d) :
+    st.signed.length ≤ 1 ∧ st.oneTime.length ≤ 1 ∧ st.kyberOneTime = [] ∧ st.kyberLastResort.length ≤ 1 := by
   by_cases hp : p = r.alice
   · obtain ⟨hs, ho, hko, hkl⟩ := h.alice_stores hp; simp [hs, ho, hko, hkl]
   · obtain ⟨hs, hko, ho, ⟨seen, hkl, _, _⟩⟩ := h.bob_stores hp
@@ -605,13 +576,11 @@ theorem pqPartyInvFor_store_bounds {interp : ExternInterpretation} {P : PEParams
 theorem pqPartyInv_store_bounds {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}
     {accepted : List HwBytes} {p : Participant} {st : PqParty} {d : DirectorySnapshot}
     (h : PqPartyInv interp P r accepted p st d) :
-    st.signed.length ≤ 1 ∧ st.oneTime.length ≤ 1 ∧
-      st.kyberOneTime = [] ∧ st.kyberLastResort.length ≤ 1 :=
+    st.signed.length ≤ 1 ∧ st.oneTime.length ≤ 1 ∧ st.kyberOneTime = [] ∧ st.kyberLastResort.length ≤ 1 :=
   pqPartyInvFor_store_bounds (pqPartyInvFor_partyAddress_iff.mpr h)
 
 private theorem reachablePqxdhSessionWithAddrs_of_for {W : PEParams} {aA aB : Address}
-    {me : LocalIdentity} {x : RecordExtras} {g : GhostState HwBytes}
-    (h : ReachablePqxdhSessionFor W aA aB me x g) :
+    {me : LocalIdentity} {x : RecordExtras} {g : GhostState HwBytes} (h : ReachablePqxdhSessionFor W aA aB me x g) :
     LibsignalBinary.Proofs.SignalSession.SessionCap.PqSessionCap.ReachablePqxdhSessionWithAddrs W
       (serializedAddressesFor uuidTryParse aA aB)
       (serializedAddressesFor uuidTryParse aB aA) me x g := by
@@ -632,8 +601,7 @@ private theorem textBytes_validCliAddress_length_le_fileCapBytes {a : Address}
 
 theorem wfPqFor_of_pqPartyInvFor {interp : ExternInterpretation} {P : PEParams}
     {aA aB : Address} {r : ProtocolSetup} {accepted : List HwBytes} {p : Participant}
-    {st : PqParty} {d : DirectorySnapshot}
-    (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
+    {st : PqParty} {d : DirectorySnapshot} (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
     (h : PqPartyInvFor interp P aA aB r accepted p st d) (hfb : FilesBounded d) :
     PqxdhPartyInSpecDomainFor P aA aB st := by
   obtain ⟨hsig, hot, hkot, hklr⟩ := pqPartyInvFor_store_bounds h
@@ -680,8 +648,7 @@ theorem encodeRecordX_ne_nil (x : RecordExtras) (g : GhostState HwBytes) :
   intro h
   exact encodeVarint_ne_nil _ (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp h).1).1
 
-theorem oneTimeRecordBytes_ne_nil (C : Crypto) (id : BitVec 32)
-    (sk : List.Vector (BitVec 8) 32) :
+theorem oneTimeRecordBytes_ne_nil (C : Crypto) (id : BitVec 32) (sk : List.Vector (BitVec 8) 32) :
     oneTimeRecordBytes C id sk ≠ [] := by
   unfold oneTimeRecordBytes CryptoVerification.RecordCodecs.PreKeyRecordStructure.encode
   have h2 : encodeBytesField 2 (some (djbKey (keyPairOf C sk).publicKey.bytes)) ≠ [] := by
@@ -694,8 +661,7 @@ theorem oneTimeRecordBytes_ne_nil (C : Crypto) (id : BitVec 32)
 
 theorem not_mem_encodeDirFor_head_ne {W' : PEParams} {aA aB : Address}
     (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
-    {st : PqParty} {p : String}
-    (hhead : ∀ f ∈ encodeDirFor W' aA aB st,
+    {st : PqParty} {p : String} (hhead : ∀ f ∈ encodeDirFor W' aA aB st,
       (Arm64.normalizePath p).head? ≠ (Arm64.normalizePath f.1).head?) :
     filesOf (encodeDirFor W' aA aB st) p = none :=
   filesOf_eq_none_of_forall_ne (regularFileList_encodeDirFor W' hv st) fun f hf heq =>
@@ -709,11 +675,9 @@ theorem not_mem_encodeDir_head_ne {W' : PEParams} {st : PqParty} {p : String}
 
 theorem dir_sessionPathOfPair_of_pqPartyInvFor {interp : ExternInterpretation} {P : PEParams}
     {aA aB : Address} {r : ProtocolSetup} {accepted : List HwBytes} {p : Participant}
-    {st : PqParty} {d : DirectorySnapshot}
-    (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
+    {st : PqParty} {d : DirectorySnapshot} (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
     (h : PqPartyInvFor interp P aA aB r accepted p st d) :
-    d (sessionPathOfPair r.alice aA aB p) =
-      st.session.map fun (x, g) => encodeRecordUnderExtras (fun _ => x) g := by
+    d (sessionPathOfPair r.alice aA aB p) = st.session.map fun (x, g) => encodeRecordUnderExtras (fun _ => x) g := by
   obtain ⟨hsig, hot, hkot, hklr⟩ := pqPartyInvFor_store_bounds h
   obtain ⟨hnd, hheads⟩ := encodeDirFor_norm_nodup_and_heads P hv st hsig hot hkot hklr
   have hreg := regularFileList_encodeDirFor P hv st
@@ -739,8 +703,7 @@ theorem dir_sessionPathOf_of_pqPartyInv {interp : ExternInterpretation} {P : PEP
     (h : PqPartyInv interp P r accepted p st d) :
     d (sessionPathOf r p) = st.session.map fun (x, g) => encodeRecordUnderExtras (fun _ => x) g := by
   rw [← sessionPathOfPair_partyAddress]
-  exact dir_sessionPathOfPair_of_pqPartyInvFor validAddressPair_partyAddress
-    (pqPartyInvFor_partyAddress_iff.mpr h)
+  exact dir_sessionPathOfPair_of_pqPartyInvFor validAddressPair_partyAddress (pqPartyInvFor_partyAddress_iff.mpr h)
 
 theorem records_of_pqPartyInv {interp : ExternInterpretation} {P : PEParams} {r : ProtocolSetup}
     {accepted : List HwBytes} {t : CliTurn} {p : Participant} {st : PqParty}
@@ -757,8 +720,7 @@ theorem opkUsed_of_pqPartyInvFor {interp : ExternInterpretation} {P : PEParams}
     (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
     (hne : r.alice ≠ r.bob) (hB : PqPartyInvFor interp P aA aB r accepted r.bob stB (t.dirs r.bob)) :
     (r.withOpk = false → t.opkUsed r = false) ∧
-    (r.withOpk = true →
-      (t.opkUsed r = false ↔ stB.oneTime = [(r.opkId, some (bytesToVec 32 (secretBytes r 6)))]) ∧
+    (r.withOpk = true → (t.opkUsed r = false ↔ stB.oneTime = [(r.opkId, some (bytesToVec 32 (secretBytes r 6)))]) ∧
       (t.opkUsed r = true ↔ stB.oneTime = [(r.opkId, none)])) := by
   refine ⟨fun hno => by simp [CliTurn.opkUsed, hno], fun hopk => ?_⟩
   obtain ⟨hsig, hot, hkot, hklr⟩ := pqPartyInvFor_store_bounds hB
@@ -785,19 +747,16 @@ theorem opkUsed_of_pqPartyInv {interp : ExternInterpretation} {P : PEParams} {r 
     {accepted : List HwBytes} {t : CliTurn} {stB : PqParty}
     (hne : r.alice ≠ r.bob) (hB : PqPartyInv interp P r accepted r.bob stB (t.dirs r.bob)) :
     (r.withOpk = false → t.opkUsed r = false) ∧
-    (r.withOpk = true →
-      (t.opkUsed r = false ↔ stB.oneTime = [(r.opkId, some (bytesToVec 32 (secretBytes r 6)))]) ∧
+    (r.withOpk = true → (t.opkUsed r = false ↔ stB.oneTime = [(r.opkId, some (bytesToVec 32 (secretBytes r 6)))]) ∧
       (t.opkUsed r = true ↔ stB.oneTime = [(r.opkId, none)])) :=
   opkUsed_of_pqPartyInvFor validAddressPair_partyAddress hne (pqPartyInvFor_partyAddress_iff.mpr hB)
 
 theorem opkUsed_of_pqBobInvFor {interp : ExternInterpretation} {P : PEParams}
     {aA aB : Address} {r : ProtocolSetup} {accepted : List HwBytes} {t : CliTurn} {stB : PqParty}
-    (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB)
-    (hne : r.alice ≠ r.bob)
+    (hv : LibsignalBinary.Proofs.Cli.AddressParamDefs.ValidAddressPair aA aB) (hne : r.alice ≠ r.bob)
     (hB : PqBobInvFor interp P aA aB r accepted t.bobOff stB (t.dirs r.bob)) :
     (r.withOpk = false → t.opkUsed r = false) ∧
-    (r.withOpk = true →
-      (t.opkUsed r = false ↔ stB.oneTime = [(r.opkId, some (bytesToVec 32 (secretBytes r 6)))]) ∧
+    (r.withOpk = true → (t.opkUsed r = false ↔ stB.oneTime = [(r.opkId, some (bytesToVec 32 (secretBytes r 6)))]) ∧
       (t.opkUsed r = true ↔ stB.oneTime = [(r.opkId, none)])) := by
   unfold PqBobInvFor at hB
   cases hbo : t.bobOff
@@ -825,8 +784,7 @@ theorem opkUsed_of_pqBobInv {interp : ExternInterpretation} {P : PEParams} {r : 
     {accepted : List HwBytes} {t : CliTurn} {stB : PqParty}
     (hne : r.alice ≠ r.bob) (hB : PqBobInv interp P r accepted t.bobOff stB (t.dirs r.bob)) :
     (r.withOpk = false → t.opkUsed r = false) ∧
-    (r.withOpk = true →
-      (t.opkUsed r = false ↔ stB.oneTime = [(r.opkId, some (bytesToVec 32 (secretBytes r 6)))]) ∧
+    (r.withOpk = true → (t.opkUsed r = false ↔ stB.oneTime = [(r.opkId, some (bytesToVec 32 (secretBytes r 6)))]) ∧
       (t.opkUsed r = true ↔ stB.oneTime = [(r.opkId, none)])) :=
   opkUsed_of_pqBobInvFor validAddressPair_partyAddress hne (pqBobInvFor_partyAddress_iff.mpr hB)
 

@@ -77,18 +77,15 @@ namespace RecvDecStep.SkippedVarLit
 
 /-! ## Concretization, Shape, and Memo Helpers -/
 
-private theorem gamma_dhPk_raw_svl (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-    (sk : DY.Bytes) :
-    gamma i S g (DY.DiffieHellman.dhPk sk) =
-      (i DY.Libsignal.Refinement.x25519PublicKeySymbol
+private theorem gamma_dhPk_raw_svl (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) (sk : DY.Bytes) :
+    gamma i S g (DY.DiffieHellman.dhPk sk) = (i DY.Libsignal.Refinement.x25519PublicKeySymbol
         [DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk)]).getD [] := by
   unfold gamma gamma'
   rw [show DY.DiffieHellman.dhPk sk = ({ sk := sk } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack from rfl,
       DY.Bytes.rec_eq (concretizeDhPk i) (concretizeAll i S g)]
   rfl
 
-private theorem gamma_dh_raw_svl (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-    (pk sk : DY.Bytes) :
+private theorem gamma_dh_raw_svl (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) (pk sk : DY.Bytes) :
     gamma i S g (({ pk := pk, sk := sk } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack) =
       (i DY.Libsignal.Refinement.x25519AgreementSymbol
         [DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk), gamma i S g pk]).getD [] := by
@@ -96,8 +93,7 @@ private theorem gamma_dh_raw_svl (i : ExternInterpretation) (S : SpqrSem) (g : G
 
 private theorem gamma_dh_eq_svl (i : ExternInterpretation) (hEq : ExternCryptoLawsHold i)
     (S : SpqrSem) (g : Ghost) (pk sk : DY.Bytes) :
-    gamma i S g (DY.DiffieHellman.dh pk sk) =
-      (i DY.Libsignal.Refinement.x25519AgreementSymbol
+    gamma i S g (DY.DiffieHellman.dh pk sk) = (i DY.Libsignal.Refinement.x25519AgreementSymbol
         [DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk), gamma i S g pk]).getD [] := by
   have hv := DY.Bytes.pack_view? DY.DiffieHellman.DhPk.SubF pk
   simp only [DY.DiffieHellman.dh, DY.DiffieHellman.CanDH.dh]
@@ -113,8 +109,7 @@ private theorem gamma_dh_eq_svl (i : ExternInterpretation) (hEq : ExternCryptoLa
         (i DY.Libsignal.Refinement.x25519AgreementSymbol
           [DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk),
            gamma i S g (DY.DiffieHellman.dhPk sk2)]).getD []
-      rw [gamma_dhPk_raw_svl, gamma_dhPk_raw_svl,
-        hEq.x25519_agreement_commutes
+      rw [gamma_dhPk_raw_svl, gamma_dhPk_raw_svl, hEq.x25519_agreement_commutes
           (DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk2))
           (DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk))]
   · rw [gamma_dh_raw_svl]
@@ -122,8 +117,7 @@ private theorem gamma_dh_eq_svl (i : ExternInterpretation) (hEq : ExternCryptoLa
 private theorem gamma_x25519Variant_raw_svl (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (k : DY.Bytes) (v : Fin 4) (t : Fin 8) :
     gamma i S g (({key := k, variation := v, torsion := t} : DY.X25519.Variant.SubF DY.Bytes).pack) =
-      DY.Libsignal.Refinement.variantBytes
-        (DY.Libsignal.Refinement.torsionShift i (gamma i S g k) t) v := by
+      DY.Libsignal.Refinement.variantBytes (DY.Libsignal.Refinement.torsionShift i (gamma i S g k) t) v := by
   unfold gamma gamma'; rw [DY.Bytes.rec_eq (concretizeVariant i) (concretizeAll i S g)]; rfl
 
 private theorem torsionShift_length_svl (i : ExternInterpretation) (p : HwBytes) (t : Fin 8) :
@@ -147,8 +141,7 @@ private theorem torsionShift_of_len_ne_svl (i : ExternInterpretation) (p : HwByt
 
 private theorem isLowOrderKey_torsionShift_svl (i : ExternInterpretation)
     (hEq : ExternCryptoLawsHold i) (p : HwBytes) (t : Fin 8) (hl : p.length = 32) :
-    DY.X25519.isLowOrderKey
-        ((DY.Libsignal.Refinement.torsionShift i p t).map BitVec.toNat) =
+    DY.X25519.isLowOrderKey ((DY.Libsignal.Refinement.torsionShift i p t).map BitVec.toNat) =
       DY.X25519.isLowOrderKey (p.map BitVec.toNat) := by
   have hs : (List.replicate 32 (0 : BitVec 8)).length = 32 := by simp
   have h1 := hEq.x25519_agreement_zero_iff_low_order (List.replicate 32 0)
@@ -160,8 +153,7 @@ private theorem isLowOrderKey_torsionShift_svl (i : ExternInterpretation)
 
 private theorem agreement_gamma_x25519Key_svl (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (hEq : ExternCryptoLawsHold i) (a : HwBytes) (pk : DY.Bytes) :
-    i DY.Libsignal.Refinement.x25519AgreementSymbol
-        [a, gamma i S g (DY.X25519.normalizeX25519Key pk)] =
+    i DY.Libsignal.Refinement.x25519AgreementSymbol [a, gamma i S g (DY.X25519.normalizeX25519Key pk)] =
       i DY.Libsignal.Refinement.x25519AgreementSymbol [a, gamma i S g pk] := by
   unfold DY.X25519.normalizeX25519Key
   split
@@ -183,8 +175,7 @@ private theorem gamma_dh_x25519Key_svl (i : ExternInterpretation) (S : SpqrSem) 
         [DY.Libsignal.TripleRatchet.Refinement.clamp (gamma i S g sk), gamma i S g pk]).getD [] := by
   rw [gamma_dh_eq_svl i hEq, agreement_gamma_x25519Key_svl i S g hEq]
 
-private theorem dh_pack_exists_svl (pk sk : DY.Bytes) :
-    ∃ p s, DY.DiffieHellman.dh pk sk =
+private theorem dh_pack_exists_svl (pk sk : DY.Bytes) : ∃ p s, DY.DiffieHellman.dh pk sk =
       ({ pk := p, sk := s } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack := by
   dsimp only [DY.DiffieHellman.dh, DY.DiffieHellman.CanDH.dh]
   rcases pk.view? DY.DiffieHellman.DhPk.SubF with _ | p
@@ -196,8 +187,7 @@ private theorem dh_pack_of_view_dhPk_none_svl {pk : DY.Bytes} (sk : DY.Bytes)
     DY.DiffieHellman.dh pk sk = ({ pk := pk, sk := sk } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack := by
   dsimp only [DY.DiffieHellman.dh, DY.DiffieHellman.CanDH.dh]; rw [hnone]
 
-private theorem shape_dh_pack_svl (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-    (pk sk : DY.Bytes) :
+private theorem shape_dh_pack_svl (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) (pk sk : DY.Bytes) :
     (gamma' i S g (({ pk := pk, sk := sk } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack)).shape =
       ({ pk := (gamma' i S g pk).shape, sk := (gamma' i S g sk).shape } :
         DY.DiffieHellman.Dh.SubF DY.Bytes).pack := by
@@ -213,8 +203,7 @@ private theorem mem_memo_dh_svl (i : ExternInterpretation) (S : SpqrSem) (g : Gh
     ((({ pk := p, sk := s } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack).rec (concretizeAll i S g)).memo
   rw [DY.Bytes.rec_eq (concretizeDh i) (concretizeAll i S g)]; exact List.Mem.head _
 
-private theorem assumedInjective_dh_svl (pk sk : DY.Bytes) :
-    assumedInjective (DY.DiffieHellman.dh pk sk) = true := by
+private theorem assumedInjective_dh_svl (pk sk : DY.Bytes) : assumedInjective (DY.DiffieHellman.dh pk sk) = true := by
   obtain ⟨p, s, heq⟩ := dh_pack_exists_svl pk sk; rw [heq]
   unfold assumedInjective; rw [DY.BytesView.view_pack (SubF := DY.DiffieHellman.Dh.SubF)]; simp
 
@@ -230,8 +219,7 @@ private theorem dh_not_mem_ptAtoms_svl (r₀ : ProtocolSetup) (ms : List Move) (
     (by rwa [List.append_nil])
 
 private theorem mem_memo_kdfExtract_left_svl (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-    (salt ikm : DY.Bytes) {e : DY.Bytes × DY.Bytes × HwBytes}
-    (hs : e ∈ (gamma' i S g salt).memo) :
+    (salt ikm : DY.Bytes) {e : DY.Bytes × DY.Bytes × HwBytes} (hs : e ∈ (gamma' i S g salt).memo) :
     e ∈ (gamma' i S g (DY.KdfExtract.kdfExtract salt ikm)).memo := by
   unfold gamma' at hs ⊢
   rw [show DY.KdfExtract.kdfExtract salt ikm =
@@ -242,8 +230,7 @@ private theorem mem_memo_kdfExtract_left_svl (i : ExternInterpretation) (S : Spq
   exact Or.inr (Or.inl hs)
 
 private theorem mem_memo_kdfExtract_right_svl (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-    (salt ikm : DY.Bytes) {e : DY.Bytes × DY.Bytes × HwBytes}
-    (hi : e ∈ (gamma' i S g ikm).memo) :
+    (salt ikm : DY.Bytes) {e : DY.Bytes × DY.Bytes × HwBytes} (hi : e ∈ (gamma' i S g ikm).memo) :
     e ∈ (gamma' i S g (DY.KdfExtract.kdfExtract salt ikm)).memo := by
   unfold gamma' at hi ⊢
   rw [show DY.KdfExtract.kdfExtract salt ikm =
@@ -261,14 +248,12 @@ private theorem mem_memo_kdfExtract_right_svl (i : ExternInterpretation) (S : Sp
 distinct shapes for every `sk` and `x25519LowOrder msg.ratchetKey = false`. -/
 theorem false_of_noncolliding_install_of_shape_ne
     (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
-    (r₀ : ProtocolSetup) (S : SpqrSem) (g : Ghost) (ms : List Move)
-    (hHist : RecvHistInvTR interpretation S g r₀ ms)
+    (r₀ : ProtocolSetup) (S : SpqrSem) (g : Ghost) (ms : List Move) (hHist : RecvHistInvTR interpretation S g r₀ ms)
     (hIW : Symbolic.Swarm.CREF.TR.G1.InstallWitnessTR r₀ (runTraceMoves r₀ ms))
     {st : TRState} {c : RecvChain} {t : DY.Bytes} {msg : TRSignalMsg}
     (hst : st ∈ availableStates r₀ (runTraceMoves r₀ ms)) (hc : c ∈ st.recv)
     (hparse : parseTrSignalMsg t = some msg) (hver : msg.version = messageVersion)
-    (hne : msg.ratchetKey ≠ c.ratchetKey)
-    (hsh_ne : ∀ sk : DY.Bytes,
+    (hne : msg.ratchetKey ≠ c.ratchetKey) (hsh_ne : ∀ sk : DY.Bytes,
       (gamma' interpretation S g (DY.DiffieHellman.dh (DY.X25519.normalizeX25519Key msg.ratchetKey) sk)).shape ≠
         (gamma' interpretation S g (DY.DiffieHellman.dh (DY.X25519.normalizeX25519Key c.ratchetKey) sk)).shape)
     (hlow : x25519LowOrder msg.ratchetKey = false)
@@ -280,10 +265,8 @@ theorem false_of_noncolliding_install_of_shape_ne
     Symbolic.Swarm.CREF.TR.G1.findRecvChain_none_of_hist_tr hHist hH h₁ hc₁ hne hγ
   let d1 := DY.DiffieHellman.dh (DY.X25519.normalizeX25519Key msg.ratchetKey) H.dhs
   let d2 := DY.DiffieHellman.dh (DY.X25519.normalizeX25519Key c.ratchetKey) H.dhs
-  let x₁ : DY.Bytes × DY.Bytes × HwBytes :=
-    (d1, (gamma' interpretation S g d1).shape, gamma interpretation S g d1)
-  let x₂ : DY.Bytes × DY.Bytes × HwBytes :=
-    (d2, (gamma' interpretation S g d2).shape, gamma interpretation S g d2)
+  let x₁ : DY.Bytes × DY.Bytes × HwBytes := (d1, (gamma' interpretation S g d1).shape, gamma interpretation S g d1)
+  let x₂ : DY.Bytes × DY.Bytes × HwBytes := (d2, (gamma' interpretation S g d2).shape, gamma interpretation S g d2)
   let ckr := (createChain H.rk msg.ratchetKey H.dhs).2
   have hckr_wt : ckr ∈ (whisperTrials interpretation r₀ S g (runTraceMoves r₀ ms) msg).flatMap
       (trialTerms (honestSalts r₀ ms) msg) :=
@@ -299,8 +282,7 @@ theorem false_of_noncolliding_install_of_shape_ne
     · exact List.mem_cons_of_mem t hckr_wt
   have hx1_memo : x₁ ∈ (gamma' interpretation S g ckr).memo := by
     dsimp only [ckr, createChain, DY.X25519.agree, kdfRk, hkdfBlock2, hmac]
-    exact mem_memo_kdfExtract_left_svl interpretation S g _ _
-      (mem_memo_kdfExtract_right_svl interpretation S g _ _
+    exact mem_memo_kdfExtract_left_svl interpretation S g _ _ (mem_memo_kdfExtract_right_svl interpretation S g _ _
         (mem_memo_dh_svl interpretation S g (DY.X25519.normalizeX25519Key msg.ratchetKey) H.dhs))
   have hx2_memo : x₂ ∈ (gamma' interpretation S g ckr).memo := by
     dsimp only [ckr, createChain, DY.X25519.agree, kdfRk, hkdfBlock2, hmac]
@@ -308,18 +290,14 @@ theorem false_of_noncolliding_install_of_shape_ne
       (mem_memo_kdfExtract_left_svl interpretation S g _ _ ?_)
     rw [hHrk]
     dsimp only [createChain, DY.X25519.agree, kdfRk, hkdfBlock1, hmac]
-    exact mem_memo_kdfExtract_left_svl interpretation S g _ _
-      (mem_memo_kdfExtract_right_svl interpretation S g _ _
+    exact mem_memo_kdfExtract_left_svl interpretation S g _ _ (mem_memo_kdfExtract_right_svl interpretation S g _ _
         (mem_memo_dh_svl interpretation S g (DY.X25519.normalizeX25519Key c.ratchetKey) H.dhs))
   have hckr_ns : ckr ∈ ([t, ckr] : List DY.Bytes) := by simp
-  have hx1_new : x₁ ∈ ([t, ckr] : List DY.Bytes).flatMap
-      (fun u => (gamma' interpretation S g u).memo) :=
+  have hx1_new : x₁ ∈ ([t, ckr] : List DY.Bytes).flatMap (fun u => (gamma' interpretation S g u).memo) :=
     List.mem_flatMap.mpr ⟨ckr, hckr_ns, hx1_memo⟩
-  have hx2_terms : x₂ ∈
-      ((prefixTerms r₀ (runTraceMoves r₀ ms) (runVis r₀ ms)).flatMap
+  have hx2_terms : x₂ ∈ ((prefixTerms r₀ (runTraceMoves r₀ ms) (runVis r₀ ms)).flatMap
         (fun u => (gamma' interpretation S g u).memo)) ++
-      ([t, ckr] : List DY.Bytes).flatMap
-        (fun u => (gamma' interpretation S g u).memo) :=
+      ([t, ckr] : List DY.Bytes).flatMap (fun u => (gamma' interpretation S g u).memo) :=
     List.mem_append_right _ (List.mem_flatMap.mpr ⟨ckr, hckr_ns, hx2_memo⟩)
   have hsh_ne' : x₁.2.1 ≠ x₂.2.1 := by
     dsimp only [x₁, x₂, d1, d2]
@@ -337,8 +315,7 @@ theorem false_of_noncolliding_install_of_shape_ne
 
 /-! ## Low-Order Key Exclusion -/
 
-private theorem gamma_literalToBytes_svl (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-    (b : ByteArray) :
+private theorem gamma_literalToBytes_svl (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) (b : ByteArray) :
     gamma i S g (DY.Literal.literalToBytes b) = ofByteArray b := by
   unfold gamma gamma'
   show ((({ lit := b } : DY.Literal.Literal.SubF DY.Bytes).pack).rec (concretizeAll i S g)).bytes = _
@@ -349,15 +326,12 @@ private theorem map_toNat_ofByteArray_svl (ba : ByteArray) :
   unfold ofByteArray; rw [List.map_map]; rfl
 
 private theorem isLowOrderKey_variantBytes_svl (p : HwBytes) (v : Fin 4) (hlp : p.length = 32) :
-    DY.X25519.isLowOrderKey
-        ((DY.Libsignal.Refinement.variantBytes p v).map BitVec.toNat) =
+    DY.X25519.isLowOrderKey ((DY.Libsignal.Refinement.variantBytes p v).map BitVec.toNat) =
       DY.X25519.isLowOrderKey (p.map BitVec.toNat) := by
   have hs := DY.Libsignal.Refinement.variantBytes_spec _ hlp v
-  have hu : DY.X25519.uCoord (p.map BitVec.toNat) =
-      DY.X25519.uCoord ((DY.Libsignal.Refinement.variantBytes
+  have hu : DY.X25519.uCoord (p.map BitVec.toNat) = DY.X25519.uCoord ((DY.Libsignal.Refinement.variantBytes
         p v).map BitVec.toNat) := hs.2.symm
-  have hl' : ((DY.Libsignal.Refinement.variantBytes
-      p v).map BitVec.toNat).length = 32 := by
+  have hl' : ((DY.Libsignal.Refinement.variantBytes p v).map BitVec.toNat).length = 32 := by
     rw [List.length_map]; exact hs.1
   have hl'' : (p.map BitVec.toNat).length = 32 := by
     rw [List.length_map]; exact hlp
@@ -384,8 +358,7 @@ private theorem isLowOrderKey_gamma_x25519Key_svl (i : ExternInterpretation) (S 
 `x25519LowOrder L = false`. -/
 theorem x25519LowOrder_false_of_gamma_eq_notLow
     (i : ExternInterpretation) (S : SpqrSem) (g : Ghost) (hEq : ExternCryptoLawsHold i)
-    {L pk : DY.Bytes}
-    (hγ : gamma i S g L = gamma i S g pk)
+    {L pk : DY.Bytes} (hγ : gamma i S g L = gamma i S g pk)
     (hNotLow : DY.X25519.isLowOrderKey ((gamma i S g pk).map BitVec.toNat) = false) :
     x25519LowOrder L = false := by
   have hpk : DY.X25519.isLowOrderKey ((gamma i S g L).map BitVec.toNat) = false := by
@@ -402,13 +375,11 @@ theorem x25519LowOrder_false_of_gamma_eq_notLow
 
 /-! ## Distinct-Base Disjointness -/
 
-private theorem dh_dhPk_pack_cases_svl (a sk : DY.Bytes) :
-    DY.DiffieHellman.dh (DY.DiffieHellman.dhPk a) sk =
+private theorem dh_dhPk_pack_cases_svl (a sk : DY.Bytes) : DY.DiffieHellman.dh (DY.DiffieHellman.dhPk a) sk =
         ({ pk := DY.DiffieHellman.dhPk a, sk := sk } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack ∨
       DY.DiffieHellman.dh (DY.DiffieHellman.dhPk a) sk =
         ({ pk := DY.DiffieHellman.dhPk sk, sk := a } : DY.DiffieHellman.Dh.SubF DY.Bytes).pack := by
-  dsimp only [DY.DiffieHellman.dh, DY.DiffieHellman.CanDH.dh, DY.DiffieHellman.dhPk,
-    DY.DiffieHellman.CanDH.dhPk]
+  dsimp only [DY.DiffieHellman.dh, DY.DiffieHellman.CanDH.dh, DY.DiffieHellman.dhPk, DY.DiffieHellman.CanDH.dhPk]
   rw [DY.BytesView.view_pack (SubF := DY.DiffieHellman.DhPk.SubF)]
   dsimp only; split
   · exact Or.inl rfl
@@ -424,14 +395,12 @@ private theorem dh_pack_inj_svl {p s p' s' : DY.Bytes}
   injection hv with hmk; injection hmk with h1 h2
   exact ⟨h1, h2⟩
 
-private theorem dhPk_inj_svl {x y : DY.Bytes}
-    (h : DY.DiffieHellman.dhPk x = DY.DiffieHellman.dhPk y) : x = y :=
+private theorem dhPk_inj_svl {x y : DY.Bytes} (h : DY.DiffieHellman.dhPk x = DY.DiffieHellman.dhPk y) : x = y :=
   _root_.Symbolic.Swarm.CREF.TR.G1.lkk_dhPk_inj h
 
 /-- Equal `dh` shapes against a `dhPk a` partner force equal shapes of the public keys. -/
 theorem shape_eq_of_shape_dh_eq (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-    {K a sk : DY.Bytes}
-    (hsh : (gamma' i S g (DY.DiffieHellman.dh K sk)).shape =
+    {K a sk : DY.Bytes} (hsh : (gamma' i S g (DY.DiffieHellman.dh K sk)).shape =
       (gamma' i S g (DY.DiffieHellman.dh (DY.DiffieHellman.dhPk a) sk)).shape) :
     (gamma' i S g K).shape = (gamma' i S g (DY.DiffieHellman.dhPk a)).shape := by
   rw [Symbolic.Swarm.CREF.TR.G1.shape_dhPk_tr]
@@ -461,8 +430,7 @@ theorem shape_eq_of_shape_dh_eq (i : ExternInterpretation) (S : SpqrSem) (g : Gh
 
 /-- Against a `ShapeRigid` partner `dhPk a`, equal `dh` shapes force `K = dhPk a`. -/
 theorem eq_dhPk_of_shape_dh_eq (i : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-    {K a sk : DY.Bytes}
-    (hrigid : Symbolic.Swarm.CREF.TR.G1.ShapeRigid (DY.DiffieHellman.dhPk a))
+    {K a sk : DY.Bytes} (hrigid : Symbolic.Swarm.CREF.TR.G1.ShapeRigid (DY.DiffieHellman.dhPk a))
     (hsh : (gamma' i S g (DY.DiffieHellman.dh K sk)).shape =
       (gamma' i S g (DY.DiffieHellman.dh (DY.DiffieHellman.dhPk a) sk)).shape) :
     K = DY.DiffieHellman.dhPk a :=
@@ -473,19 +441,14 @@ theorem eq_dhPk_of_shape_dh_eq (i : ExternInterpretation) (S : SpqrSem) (g : Gho
 installed `CaseA'` non-low-order ratchet key `pk` while differing in normalized X25519 base. -/
 theorem false_of_skippedVar_diffBase
     (interpretation : ExternInterpretation) (hEq : ExternCryptoLawsHold interpretation)
-    (r₀ : ProtocolSetup) (S : SpqrSem)
-    (g' : Ghost) (ms₁ : List Move) (body : HwBytes) (m : SignalMessage)
+    (r₀ : ProtocolSetup) (S : SpqrSem) (g' : Ghost) (ms₁ : List Move) (body : HwBytes) (m : SignalMessage)
     (st₁_post : TRState) (c₁ : RecvChain) (t₀ pk : DY.Bytes) (msg₀ : TRSignalMsg)
-    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g' ms₁ body)
-    (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
-    (hver₀ : msg₀.version = messageVersion)
-    (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
+    (ht₀ : t₀ ∈ recvRepresentations interpretation r₀ S g' ms₁ body) (hparse₀ : parseTrSignalMsg t₀ = some msg₀)
+    (hver₀ : msg₀.version = messageVersion) (htry : SignalMessage.tryFrom protoSignalCodec body = .ok m)
     (hNotCol : ¬RecvCollision interpretation r₀ S g' ms₁ t₀)
     (hst₁_post : st₁_post ∈ availableStates r₀ (runTraceMoves r₀ ms₁))
-    (hc₁ : c₁ ∈ st₁_post.recv) (hcpk : c₁.ratchetKey = pk)
-    (hCaseA' : Symbolic.Swarm.CREF.TR.G1.CaseA' pk)
-    (hrk_ne : msg₀.ratchetKey ≠ pk)
-    (hHist : RecvHistInvTR interpretation S g' r₀ ms₁)
+    (hc₁ : c₁ ∈ st₁_post.recv) (hcpk : c₁.ratchetKey = pk) (hCaseA' : Symbolic.Swarm.CREF.TR.G1.CaseA' pk)
+    (hrk_ne : msg₀.ratchetKey ≠ pk) (hHist : RecvHistInvTR interpretation S g' r₀ ms₁)
     (hIW : Symbolic.Swarm.CREF.TR.G1.InstallWitnessTR r₀ (runTraceMoves r₀ ms₁))
     (hγ_pk : gamma interpretation S g' pk = m.senderRatchetKey.bytes.toList)
     (hbase : ¬DY.X25519.normalizeX25519Key msg₀.ratchetKey = DY.X25519.normalizeX25519Key pk)
@@ -499,11 +462,9 @@ theorem false_of_skippedVar_diffBase
     rw [hγ0, hcpk, hγ_pk]
   have hlow : x25519LowOrder msg₀.ratchetKey = false :=
     x25519LowOrder_false_of_gamma_eq_notLow interpretation S g' hEq (by rw [hγ0, hγ_pk]) hNotLow
-  have hsh_ne : ∀ sk : DY.Bytes,
-      (gamma' interpretation S g'
+  have hsh_ne : ∀ sk : DY.Bytes, (gamma' interpretation S g'
         (DY.DiffieHellman.dh (DY.X25519.normalizeX25519Key msg₀.ratchetKey) sk)).shape ≠
-      (gamma' interpretation S g'
-        (DY.DiffieHellman.dh (DY.X25519.normalizeX25519Key c₁.ratchetKey) sk)).shape := by
+      (gamma' interpretation S g' (DY.DiffieHellman.dh (DY.X25519.normalizeX25519Key c₁.ratchetKey) sk)).shape := by
     intro sk hsh
     rw [hcpk, ha] at hsh
     exact hbase ((eq_dhPk_of_shape_dh_eq interpretation S g' hrig hsh).trans ha.symm)

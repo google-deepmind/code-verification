@@ -99,7 +99,7 @@ theorem pqModelPostB2_of_extendedCorrect {elf : ElfImage}
       exact hout
     recvOther := fun st c rc hwf hlen hw hp heq => by
       have hout := exited_of_outcomeOrExcusedAbort hr
-        (((hext.pqxdh_correct defaultExtras).1 st hwf).2.2.2.2 c rc hlen hw hp) heq hvis
+        (((hext.pqxdh_correct defaultExtras).1 st hwf).2.2.2.2.1 c rc hlen hw hp) heq hvis
         (filesVisibleRaw_pqRecvInputs realPEParams st c rc)
       exact hout
     recvPrekeyNoMatchSession := fun X st x g m rc hwf hsess hlen hcap hnomatch heq => by

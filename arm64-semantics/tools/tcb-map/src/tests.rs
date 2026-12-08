@@ -1341,6 +1341,10 @@ fn trust_category_classification() {
         ("tools/rust-obj2lean/src/trusted_common/testsuite.rs", Some(Tcb)),
         ("scripts/tcb-map", Some(Testing)),
         ("scripts/dev/check-trust-guards.sh", Some(Testing)),
+        ("evals/tools/lean_ide/EVAL.txtpb", Some(Testing)),
+        ("evals/tools/arm64_decompile/EVAL.txtpb", Some(Testing)),
+        ("evals/tools/tcb_map/EVAL.txtpb", Some(Testing)),
+        ("evals/fixtures/Sample.lean", Some(Testing)),
         ("ProofLib/TrustedClosure.lean", Some(Testing)),
         // Proof
         ("Arm64/Legacy.lean", Some(Proof)),
@@ -2193,10 +2197,9 @@ fn trusted_tcb_directory_classification_fails_closed_on_unclassified_modules() {
 
     for core in [
         "Arm64.Trusted.ISA.Syntax",
-        "Arm64.Trusted.Object.Reloc",
         "Arm64.Trusted.Process.Types",
         "Arm64.Trusted.Syscalls",
-        "Arm64.Trusted.Syscalls.Common",
+        "Arm64.Trusted.Syscalls.Include.Uapi",
         "Arm64.Trusted.Spec.AsciiNum",
         "Arm64.Trusted.Spec.RustHeap",
     ] {
@@ -2443,8 +2446,8 @@ fn specs_codec_modules_and_layering() {
         "Specs.Dsl.Core",
         "Specs.Dsl.Linux",
         "Specs.Dsl.RustAbi",
+        "Specs.Dsl.Types",
         "Specs.Dsl.Abi",
-        "Specs.Dsl.CType",
     ] {
         assert_eq!(
             classify(module),
@@ -2817,11 +2820,12 @@ fn whole_process_no_library_specs_blocks_dsl_and_list_sync() {
         &[
             "Specs.Dsl",
             "Specs.Dsl.Abi",
-            "Specs.Dsl.CType",
             "Specs.Dsl.Core",
             "Specs.Dsl.Linux",
             "Specs.Dsl.RustAbi",
+            "Specs.Dsl.RustDemangle",
             "Specs.Dsl.SepLogic",
+            "Specs.Dsl.Types",
         ]
     );
     assert_eq!(
@@ -2838,16 +2842,8 @@ fn whole_process_no_library_specs_blocks_dsl_and_list_sync() {
         ("Specs/Dsl/SepLogic.lean", "import Arm64\ndef d := 1\n"),
         ("Specs/Dsl.lean", "import Specs.Dsl.SepLogic\n"),
         (
-            "CaseStudies/UpperCli/Spec/Top.lean",
+            "CaseStudies/Hashbrown/Spec/Top.lean",
             "import Specs.Dsl\ndef bad := 1\n",
-        ),
-        (
-            "CaseStudies/UbpfJit/Spec/Top.lean",
-            "import Specs.Dsl\ndef bad := 1\n",
-        ),
-        (
-            "CaseStudies/FormalRfcsCbor/Spec/Top.lean",
-            "import Specs.Dsl.SepLogic\ndef bad := 1\n",
         ),
         (
             "CaseStudies/Alpha/Spec/Top.lean",
@@ -2861,20 +2857,8 @@ fn whole_process_no_library_specs_blocks_dsl_and_list_sync() {
     .unwrap();
     let v = ws.check_whole_process_no_library_specs();
     assert!(
-        has(&v, "CaseStudies/UpperCli/Spec/Top.lean", policy::WHOLE_PROCESS_NO_LIBRARY_SPECS_RULE),
-        "expected whole-process violation for UpperCli: {v:#?}"
-    );
-    assert!(
-        has(&v, "CaseStudies/UbpfJit/Spec/Top.lean", policy::WHOLE_PROCESS_NO_LIBRARY_SPECS_RULE),
-        "expected whole-process violation for UbpfJit: {v:#?}"
-    );
-    assert!(
-        has(
-            &v,
-            "CaseStudies/FormalRfcsCbor/Spec/Top.lean",
-            policy::WHOLE_PROCESS_NO_LIBRARY_SPECS_RULE
-        ),
-        "expected whole-process violation for FormalRfcsCbor: {v:#?}"
+        has(&v, "CaseStudies/Hashbrown/Spec/Top.lean", policy::WHOLE_PROCESS_NO_LIBRARY_SPECS_RULE),
+        "expected whole-process violation for Hashbrown: {v:#?}"
     );
     assert!(
         has(&v, "FormalRfcs/Widget/Spec/Top.lean", policy::WHOLE_PROCESS_NO_LIBRARY_SPECS_RULE),
@@ -3545,4 +3529,29 @@ fn vendored_third_party_classification_and_import_guards() {
         ),
         "expected Workspace::load to scan vendored Iris files for unsafe: {loaded_v:#?}"
     );
+}
+
+#[test]
+fn evals_dir_lean_files_are_skipped_by_discovery_and_classified_as_testing() {
+    use crate::discovery::walk_lean_files;
+    use crate::policy::{TrustCategory, classify_path};
+
+    assert_eq!(
+        classify_path("evals/fixtures/Sample.lean"),
+        Some(TrustCategory::Testing)
+    );
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let evals_dir = root.join("evals/fixtures");
+    fs::create_dir_all(&evals_dir).unwrap();
+    fs::write(evals_dir.join("Sample.lean"), "def x : Nat := 0\n").unwrap();
+
+    let walked = walk_lean_files(root).unwrap();
+    assert!(
+        walked.is_empty(),
+        "expected evals/ .lean files to be skipped by walk_lean_files, got: {walked:#?}"
+    );
+    let loaded = Workspace::load(root).unwrap();
+    assert!(loaded.check_all().is_empty());
 }

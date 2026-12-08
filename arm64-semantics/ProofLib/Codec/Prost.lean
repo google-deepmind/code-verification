@@ -21,7 +21,7 @@ public import ProofLib.SymExec.Stepper
 - **Layer / Role**: Untrusted proof infrastructure (`ProofLib:Proof`, zero `Iris` imports).
 - **Purpose**: Separation-logic representations, spatial splitting/rejoining combinators,
   AAPCS64 `AbiSpec` templates (`FrameX16` / `FrameX30`), and loop invariants matching
-  `ProofLib.Pure.Protobuf` (`Carbon.Pure.Protobuf`):
+  `ProofLib.Pure.Protobuf` (`AtomSep.Pure.Protobuf`):
   1. **Read-Slice Cursors & Raw-Wire Windows**:
      - `SliceCursorOwn` (`[curPtr, endPtr)` remaining byte slice),
      - `SliceWindowOwn` (`[basePtr, curPtr) ++ [curPtr, endPtr)` keeping `ptsTo basePtr dq rawWireBytes`
@@ -36,7 +36,7 @@ public import ProofLib.SymExec.Stepper
        append combinators.
   3. **`prost::encoding` `AbiSpec` Templates & Loop Invariants**:
      - `VarintLoopPure` & `VarintLoopInv` connecting partial 7-bit LEB128 accumulators
-       `(acc, shift, i)` (`i ≤ 10`, `shift = 7 * i`) to `Carbon.Pure.Protobuf.decodeVarint`,
+       `(acc, shift, i)` (`i ≤ 10`, `shift = 7 * i`) to `AtomSep.Pure.Protobuf.decodeVarint`,
      - `decodeVarintSliceSpec`, `decodeVarintWindowSpec`, `decodeKeySpec`, `skipFieldSpec`,
        `skipFieldWithTagSpec` (`depth ≤ 100`), `encodeVarintBufSpec`, and `encodeVarintVecSpec`
        with `.FrameX16` and `.FrameX30` proofs,
@@ -49,12 +49,12 @@ set_option autoImplicit false
 
 public section
 
-namespace Carbon.Codec.Prost
+namespace AtomSep.Codec.Prost
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.Pure.Protobuf
+open AtomSep
+open AtomSep.Pure.Protobuf
 
 /-! ## Pure Prefix / Suffix & Address-Arithmetic Bridge Helpers -/
 
@@ -1022,7 +1022,7 @@ inductive VecHeaderLayout where
 
 /-- Pure loop invariant relating a partial 7-bit LEB128 accumulator `(acc, shift, i)` across
     `i` consumed bytes (`i ≤ 10`, `shift = 7 * i`, `rem₀ = taken ++ rem`, `taken.length = i`) to
-    `Carbon.Pure.Protobuf.decodeVarint rem₀`. -/
+    `AtomSep.Pure.Protobuf.decodeVarint rem₀`. -/
 @[expose] def VarintLoopPure (rem₀ taken rem : List (BitVec 8))
     (i shift : Nat) (acc : BitVec 64) : Prop :=
   i ≤ 10 ∧
@@ -1441,7 +1441,7 @@ theorem decodeKeySpec_frameX30 (curPtr endPtr : BitVec 64) (dq : Dfrac)
     (decodeKeySpec curPtr endPtr dq rem stackNeed abi).FrameX30 :=
   ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
-/-- AAPCS64 `AbiSpec` for bounded-depth field skipping (`Carbon.Pure.Protobuf.skipField wt depth rem`)
+/-- AAPCS64 `AbiSpec` for bounded-depth field skipping (`AtomSep.Pure.Protobuf.skipField wt depth rem`)
     explicitly parameterized by recursion budget `depth : Nat` (`depth ≤ recursionLimit`, i.e.
     `depth ≤ 100`, matching `prost`'s `RECURSION_LIMIT = 100` countdown):
     - `x0` low byte = `wt.toCode`, `x1` = `&mut &[u8]` cursor cell, `x2` = `depth`.
@@ -1481,7 +1481,7 @@ theorem skipFieldSpec_frameX30 (wt : WireType) (depth : Nat)
   ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- AAPCS64 `AbiSpec` for `prost::encoding::skip_field(wt, tag, buf, ctx)` matching
-    `Carbon.Pure.Protobuf.skipFieldWithTag wt tag depth rem` (`depth ≤ 100`):
+    `AtomSep.Pure.Protobuf.skipFieldWithTag wt tag depth rem` (`depth ≤ 100`):
     - `x0` low byte = `wt.toCode`, `x1` low 32 bits = `tag`, `x2` = `&mut &[u8]` cell,
       `x3` low 32 bits = `depth`. -/
 @[expose] def skipFieldWithTagSpec (wt : WireType) (tag : UInt32) (depth : Nat)
@@ -1934,6 +1934,6 @@ theorem ProtoDecodeLoopInv.finish_err_key {S : Type}
   exact pure_sepConj_intro_left
     ⟨hloop.trans herr, by simp [hraw, List.length_append]; omega, hva⟩ Entails.rfl
 
-end Carbon.Codec.Prost
+end AtomSep.Codec.Prost
 
 end

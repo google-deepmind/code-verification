@@ -37,12 +37,12 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.FromSeedSampleNttRules
 
 open Arm64 (Reg VReg Instr AddrMode SimdMemSize MemWidth leBytes64 leBytes128 word32OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   MachineRegs SepProp SepPersistent Dfrac Entails Reaches AbiCallOk StackBelow CalleeSavedPreserved
   regsOwn ptsTo ptsToUninit ptsTo_append checkMemSPAligned evalMemReadFinish?
   step_atom_memRead_noReloc step_atom_memWrite_ptsTo_noReloc step_atom_memWrite_uninit_exact_noReloc
 )
-open Carbon.ObjLink (CodeAtom LinkPlacement RelocSite CodeAtomLoaded relocSiteAt)
+open AtomSep.ObjLink (CodeAtom LinkPlacement RelocSite CodeAtomLoaded relocSiteAt)
 open VerifiedLibraries.MuslRust (
   memset_uninit_sym_ok memsetUninitSpec memsetUninitSpec_frameX30
   memcpy_uninit_sym_ok memcpyUninitSpec memcpyUninitSpec_frameX30
@@ -92,13 +92,13 @@ theorem step_kp_memset {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (ctx_genKp pl) hrel hven (by rw [htgt]; rfl)
     (AbiCallOk.mono_ctx (ctx_memset pl) (memset_uninit_sym_ok (onExit := onExit) hpl.sym_memset))
     hkind hadd (by rw [htgt]; rfl) hw0 (by decide) hsp (Nat.zero_le _)
-    (hpre.trans (Carbon.sepConj_mono_right _ ?_)) (fun rb' hcs => ?_)
+    (hpre.trans (AtomSep.sepConj_mono_right _ ?_)) (fun rb' hcs => ?_)
   · dsimp only [memsetUninitSpec]; rw [hx0, hx2]
-    exact Carbon.sepConj_mono_left _ (Carbon.pure_sepConj_intro_left hbnd Carbon.Entails.rfl)
+    exact AtomSep.sepConj_mono_left _ (AtomSep.pure_sepConj_intro_left hbnd AtomSep.Entails.rfl)
   · dsimp only [memsetUninitSpec]; rw [hx0, hx1, hx2, csRegs_eq_of_preserved hcs]
     refine Reaches.mono_pre ?_ (hcont rb')
-    exact Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _
-      (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_left _ (Carbon.sepConj_elim_left _ _))))
+    exact AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _
+      (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_left _ (AtomSep.sepConj_elim_left _ _))))
 
 theorem step_kp_memcpy {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (hpl : FromSeedPlacement pl) {off : Nat} {r : RelocSite}
@@ -126,18 +126,18 @@ theorem step_kp_memcpy {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (ctx_genKp pl) hrel hven (by rw [htgt]; rfl)
     (AbiCallOk.mono_ctx (ctx_memcpy pl) (memcpy_uninit_sym_ok (onExit := onExit) dq srcBs hpl.sym_memcpy))
     hkind hadd (by rw [htgt]; rfl) hw0 (by decide) hsp (Nat.zero_le _)
-    (hpre.trans (Carbon.sepConj_mono_right _ ?_)) (fun rb' hcs => ?_)
+    (hpre.trans (AtomSep.sepConj_mono_right _ ?_)) (fun rb' hcs => ?_)
   · dsimp only [memcpyUninitSpec]; rw [hx0, hx1, hx2]
-    exact Carbon.sepConj_mono_left _
-      (Carbon.pure_sepConj_intro_left ⟨hlen, hdst_bnd, hsrc_bnd⟩ Carbon.Entails.rfl)
+    exact AtomSep.sepConj_mono_left _
+      (AtomSep.pure_sepConj_intro_left ⟨hlen, hdst_bnd, hsrc_bnd⟩ AtomSep.Entails.rfl)
   · dsimp only [memcpyUninitSpec]; rw [hx0, hx1, csRegs_eq_of_preserved hcs]
     refine Reaches.mono_pre ?_ (hcont rb')
     have hdrop : (ptsTo dst .full srcBs ∗ ptsTo src dq srcBs ∗ ⌜rb'.x0 = dst⌝) ⊢
         (ptsTo dst .full srcBs ∗ ptsTo src dq srcBs) :=
-      Carbon.sepConj_mono_right _ (Carbon.sepConj_elim_left _ _)
-    refine (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _
-      (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_left _ hdrop)))).trans ?_
-    simp only [Carbon.sepConj_assoc]; exact Carbon.Entails.rfl
+      AtomSep.sepConj_mono_right _ (AtomSep.sepConj_elim_left _ _)
+    refine (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _
+      (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_left _ hdrop)))).trans ?_
+    simp only [AtomSep.sepConj_assoc]; exact AtomSep.Entails.rfl
 
 /-! ## 2. `O(1)` Pair `LDP Q` / `STP Q` & Rate `ptsToUninit` Store Rules -/
 
@@ -168,20 +168,20 @@ theorem step_ldpQ128_twoSlots {onExit : ProcessOutcome → Prop}
   have hm : (ptsTo a1 dq (leBytes128 v1) ∗ ptsTo a2 dq (leBytes128 v2)) =
       ptsTo a1 dq (leBytes128 v1 ++ leBytes128 v2) := by
     subst ha2
-    simpa [Carbon.length_leBytes128] using
+    simpa [AtomSep.length_leBytes128] using
       (ptsTo_append (addr := a1) (dq := dq) (bs1 := leBytes128 v1) (bs2 := leBytes128 v2) (by simp)).symm
-  rw [← Carbon.sepConj_assoc (ptsTo a1 _ _), hm]
+  rw [← AtomSep.sepConj_assoc (ptsTo a1 _ _), hm]
   refine step_atom_memRead_noReloc
     (nextPc := (pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64)
     (rb' := (rb.writeVReg128 vt1 v1).writeVReg128 vt2 v2)
     hctx hoff_align hoff_bound hnone halign_atom hdec hsp
     (by subst ha1; rfl) (by simp) ?_ ?_
-  · dsimp only [evalMemReadFinish?, Carbon.decodeSimdSizedPure,
-      Carbon.evalAddrModePure, Carbon.applyAddrWritebackPure, SimdMemSize.bytes]
-    rw [Carbon.word128OfBytesLE_append_leBytes128_zero,
-        Carbon.word128OfBytesLE_append_leBytes128_sixteen,
-        Carbon.word128OfBytesLE_leBytes128]
-  · rw [← hm, Carbon.sepConj_assoc (ptsTo a1 _ _)]; exact hcont
+  · dsimp only [evalMemReadFinish?, AtomSep.decodeSimdSizedPure,
+      AtomSep.evalAddrModePure, AtomSep.applyAddrWritebackPure, SimdMemSize.bytes]
+    rw [AtomSep.word128OfBytesLE_append_leBytes128_zero,
+        AtomSep.word128OfBytesLE_append_leBytes128_sixteen,
+        AtomSep.word128OfBytesLE_leBytes128]
+  · rw [← hm, AtomSep.sepConj_assoc (ptsTo a1 _ _)]; exact hcont
 
 theorem step_stpQ128_twoSlots {onExit : ProcessOutcome → Prop}
     {ctx R : SepProp} [SepPersistent ctx]
@@ -205,18 +205,18 @@ theorem step_stpQ128_twoSlots {onExit : ProcessOutcome → Prop}
   have hm_old : (ptsTo a1 .full (leBytes128 o1) ∗ ptsTo a2 .full (leBytes128 o2)) =
       ptsTo a1 .full (leBytes128 o1 ++ leBytes128 o2) := by
     subst ha2
-    simpa [Carbon.length_leBytes128] using
+    simpa [AtomSep.length_leBytes128] using
       (ptsTo_append (addr := a1) (dq := .full) (bs1 := leBytes128 o1) (bs2 := leBytes128 o2) (by simp)).symm
   have hm_new : (ptsTo a1 .full (leBytes128 w1) ∗ ptsTo a2 .full (leBytes128 w2)) =
       ptsTo a1 .full (leBytes128 w1 ++ leBytes128 w2) := by
     subst ha2
-    simpa [Carbon.length_leBytes128] using
+    simpa [AtomSep.length_leBytes128] using
       (ptsTo_append (addr := a1) (dq := .full) (bs1 := leBytes128 w1) (bs2 := leBytes128 w2) (by simp)).symm
-  rw [← Carbon.sepConj_assoc (ptsTo a1 _ _), hm_old]
+  rw [← AtomSep.sepConj_assoc (ptsTo a1 _ _), hm_old]
   refine step_atom_memWrite_ptsTo_noReloc hctx hoff_align hoff_bound hnone halign_atom hdec hsp
     (by subst ha1 hw1 hw2; rfl) (by simp) ?_
-  dsimp only [Carbon.applyAddrWritebackPure, Carbon.encodeSimdSizedPure]
-  rw [hw1, hw2, ← hm_new, Carbon.sepConj_assoc (ptsTo a1 _ _)]; exact hcont
+  dsimp only [AtomSep.applyAddrWritebackPure, AtomSep.encodeSimdSizedPure]
+  rw [hw1, hw2, ← hm_new, AtomSep.sepConj_assoc (ptsTo a1 _ _)]; exact hcont
 
 theorem step_stpQ128_twoUninit {onExit : ProcessOutcome → Prop}
     {ctx R : SepProp} [SepPersistent ctx]
@@ -238,17 +238,17 @@ theorem step_stpQ128_twoUninit {onExit : ProcessOutcome → Prop}
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (ctx ∗ regsOwn rb ∗ ptsToUninit a1 16 ∗ ptsToUninit a2 16 ∗ R) post := by
   have hm_u : (ptsToUninit a1 16 ∗ ptsToUninit a2 16) = ptsToUninit a1 32 := by
-    subst ha2; exact (Carbon.ptsToUninit_add (m := 16) (n := 16) (by decide)).symm
+    subst ha2; exact (AtomSep.ptsToUninit_add (m := 16) (n := 16) (by decide)).symm
   have hm_new : (ptsTo a1 .full (leBytes128 w1) ∗ ptsTo a2 .full (leBytes128 w2)) =
       ptsTo a1 .full (leBytes128 w1 ++ leBytes128 w2) := by
     subst ha2
-    simpa [Carbon.length_leBytes128] using
+    simpa [AtomSep.length_leBytes128] using
       (ptsTo_append (addr := a1) (dq := .full) (bs1 := leBytes128 w1) (bs2 := leBytes128 w2) (by simp)).symm
-  rw [← Carbon.sepConj_assoc (ptsToUninit a1 16), hm_u]
+  rw [← AtomSep.sepConj_assoc (ptsToUninit a1 16), hm_u]
   refine step_atom_memWrite_uninit_exact_noReloc hctx hoff_align hoff_bound hnone halign_atom hdec hsp
     (by subst ha1 hw1 hw2; rfl) rfl (by simp) ?_
-  dsimp only [Carbon.applyAddrWritebackPure, Carbon.encodeSimdSizedPure]
-  rw [hw1, hw2, ← hm_new, Carbon.sepConj_assoc (ptsTo a1 _ _)]; exact hcont
+  dsimp only [AtomSep.applyAddrWritebackPure, AtomSep.encodeSimdSizedPure]
+  rw [hw1, hw2, ← hm_new, AtomSep.sepConj_assoc (ptsTo a1 _ _)]; exact hcont
 
 theorem step_strQ128_uninit {onExit : ProcessOutcome → Prop}
     {ctx R : SepProp} [SepPersistent ctx]

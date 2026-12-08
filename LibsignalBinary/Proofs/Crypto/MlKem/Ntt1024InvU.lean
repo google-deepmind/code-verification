@@ -49,10 +49,10 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvU
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac Reaches MachineRegs regsOwn ptsToU128 ptsToUninit sepConj sepConj_assoc
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open CryptoGames.MLKEM (
   Poly Poly16 polyAdd polyInvNtt vecDotNtt neonInvNttStage16 neonInvNttMontgomery16
 )
@@ -108,7 +108,7 @@ private theorem polyVecSlots_split_at (base : BitVec 64) (dq : Dfrac) (p : Poly1
 
 /-! ## 1. `enc u` Post-Loop (`subAtom 4120`, `kyberEncapsNeonAtom +0x8258..+0x82d8`) -/
 
-@[expose] def encUPostAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def encUPostAtom : AtomSep.ObjLink.CodeAtom :=
   subAtom 4120 (lit_slice_bytes% kyberEncapsNeonAtom 0x8258 0x80)
 theorem encUPostAtom_len : encUPostAtom.bytes.length = 0x80 := by decide +kernel
 theorem encUPostAtom_norel : encUPostAtom.relocs = [] := rfl
@@ -391,7 +391,7 @@ theorem encUInvNttPost_spec
   refine Reaches.mono_pre ?_ (encUUnrolled_spec onExit pl uBase dot hbnd.1 rb
     (polyVecSlots e1Base dqE e1 ∗ R) post hsp hx24 hv11 hv16 hv17
     (fun rb1 hpres1 hx3_1 hx9_1 hx15_1 hv0_1 hv11_1 hv16_1 hv17_1 hv23_1 => ?_))
-  · exact Carbon.Entails.of_eq (by sep_perm)
+  · exact AtomSep.Entails.of_eq (by sep_perm)
   · have hp1 := hpres1; simp only [EncUUnrolledRegsPreserved] at hp1
     refine Reaches.mono_pre ?_ (encUPost_spec onExit pl uBase e1Base dqE
       (neonInvNttMontgomery16 dot) e1 rb1
@@ -399,16 +399,16 @@ theorem encUInvNttPost_spec
       hx3_1 (hx9_1.trans hx11) (by simp [hp1, hx15_1, hx21_12])
       (by simp [hp1, hw22]) (by simp [hp1, hw23]) hv11_1 hv16_1 hv17_1 hv23_1
       (fun rb2 hpres2 hx3_2 hx9_2 hx15_2 => ?_))
-    · exact Carbon.Entails.of_eq (by sep_perm)
+    · exact AtomSep.Entails.of_eq (by sep_perm)
     · have hp2 := hpres2; simp only [EncUPostRegsPreserved] at hp2
       refine Reaches.mono_pre ?_ (hnext rb2
         (by simp [hp2, hp1, hv0_1, hv11_1, hv16_1, hv17_1, hv23_1])
         hx3_2 hx9_2 (by rw [hx15_2, hx15_1]) hpure.1 hpure.2)
-      exact Carbon.Entails.of_eq (by sep_perm)
+      exact AtomSep.Entails.of_eq (by sep_perm)
 
 /-! ## 2. `dec u'` Post-Loop (`subAtom 4121`, `kyberDecapsNeonAtom +0xbbbc..+0xbc3c`) -/
 
-@[expose] def decUPostAtom : Carbon.ObjLink.CodeAtom :=
+@[expose] def decUPostAtom : AtomSep.ObjLink.CodeAtom :=
   subAtom 4121 (lit_slice_bytes% kyberDecapsNeonAtom 0xbbbc 0x80)
 theorem decUPostAtom_len : decUPostAtom.bytes.length = 0x80 := by decide +kernel
 theorem decUPostAtom_norel : decUPostAtom.relocs = [] := rfl
@@ -691,7 +691,7 @@ theorem decUInvNttPost_spec
   refine Reaches.mono_pre ?_ (decUUnrolled_spec onExit pl uBase dot hbnd.1 rb
     (polyVecSlots e1Base dqE e1 ∗ R) post hsp hx30 hw25 hw26 hv11 hv16 hv17
     (fun rb1 hpres1 hx1_1 hx9_1 hx15_1 hv0_1 hv11_1 hv16_1 hv17_1 hv23_1 => ?_))
-  · exact Carbon.Entails.of_eq (by sep_perm)
+  · exact AtomSep.Entails.of_eq (by sep_perm)
   · have hp1 := hpres1; simp only [DecUUnrolledRegsPreserved] at hp1
     refine Reaches.mono_pre ?_ (decUPost_spec onExit pl uBase e1Base dqE
       (neonInvNttMontgomery16 dot) e1 rb1
@@ -699,11 +699,11 @@ theorem decUInvNttPost_spec
       hx1_1 (hx9_1.trans hx11) (by simp [hp1, hx15_1, hx20_13])
       (by simp [hp1, hw27]) (by simp [hp1, hw28]) hv11_1 hv16_1 hv17_1 hv23_1
       (fun rb2 hpres2 hx1_2 hx9_2 hx15_2 => ?_))
-    · exact Carbon.Entails.of_eq (by sep_perm)
+    · exact AtomSep.Entails.of_eq (by sep_perm)
     · have hp2 := hpres2; simp only [DecUPostRegsPreserved] at hp2
       refine Reaches.mono_pre ?_ (hnext rb2
         (by simp [hp2, hp1, hv0_1, hv11_1, hv16_1, hv17_1, hv23_1])
         hx1_2 hx9_2 (by rw [hx15_2, hx15_1]) hpure.1 hpure.2)
-      exact Carbon.Entails.of_eq (by sep_perm)
+      exact AtomSep.Entails.of_eq (by sep_perm)
 
 end LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvU

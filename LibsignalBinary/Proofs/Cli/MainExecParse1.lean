@@ -41,7 +41,7 @@ namespace LibsignalBinary.Proofs.Cli.MainExecParse1
 
 open Arm64 ProofLib
 open Arm64.Process (ProcessOutcome bytesOfString)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails AbiCallOk CodeAtomLoaded MachineRegs StackBelow Reaches
   emp ptsTo ptsToU64 ptsToUninit regsOwn
   ptsTo_append sepExists_elim
@@ -49,7 +49,7 @@ open Carbon (
   sepConj_mono_left sepConj_elim_left sepConj_elim_right
   pers_dup
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost reallocPhysCost reallocSlotsCost freePhysRefund
@@ -66,9 +66,8 @@ open LibsignalBinary.Proofs.Runtime.Defs (
   utf8StepChar utf8ValidateAux utf8Validate FromUtf8ResultOwn
   fromUtf8Spec_frameX16 fromUtf8Spec_frameX30
 )
-open LibsignalBinary.Proofs.Cli.Base (CliLoadedCtx)
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmLoadedCtx)
-open LibsignalBinary.Proofs.Cli.HrmSpecs (cliAllLoadedCtx_to_hrm cliAllLoadedCtx_to_parse)
+open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliMainCoreLoadedCtx)
+open LibsignalBinary.Proofs.Cli.HrmSpecs (cliAllLoadedCtx_to_mainCore cliAllLoadedCtx_to_parse)
 open LibsignalBinary.Proofs.Cli.IoDefs (
   IO_STEP_PHYS IO_STEP_SLOTS
   reaches_inspect_regs reaches_extract_pure
@@ -362,7 +361,7 @@ theorem mainCstrBufOwn_dealloc (block : BitVec 64 → Nat → SepProp)
   apply pure_sepConj_elim_left; intro ⟨hnz, _, _⟩
   have hlen : (sliceDescsBytes pairs).length = 16 * pairs.length := sliceDescsBytes_length pairs
   rw [← hlen]
-  refine Entails.trans ?_ (Carbon.bupd_mono (pure_sepConj_intro_left hnz Entails.rfl))
+  refine Entails.trans ?_ (AtomSep.bupd_mono (pure_sepConj_intro_left hnz Entails.rfl))
   sep_frame
 
 theorem mainStrVecOwn_dealloc (block : BitVec 64 → Nat → SepProp)
@@ -383,11 +382,11 @@ theorem mainStrVecOwn_dealloc (block : BitVec 64 → Nat → SepProp)
     rw [hlen]
     have heq : 16 * strCap = 16 * pairs.length + 16 * (strCap - pairs.length) := by omega
     rw [heq]
-    exact Carbon.ptsToUninit_add (addr := strBufPtr)
+    exact AtomSep.ptsToUninit_add (addr := strBufPtr)
       (m := 16 * pairs.length) (n := 16 * (strCap - pairs.length)) (by omega)
-  rw [hmerge, Carbon.sepConj_assoc]
+  rw [hmerge, AtomSep.sepConj_assoc]
   refine Entails.trans ?_
-    (Carbon.bupd_mono (pure_sepConj_intro_left ⟨hnz, h4, hmax⟩ Entails.rfl))
+    (AtomSep.bupd_mono (pure_sepConj_intro_left ⟨hnz, h4, hmax⟩ Entails.rfl))
   sep_frame
 
 /-! ## 3. `main` `strlen` Loop (`+0xa4..+0xc0`), Push Loop (`+0x120..+0x2dc`), & Entry (`+0x00`) -/
@@ -429,9 +428,7 @@ theorem main_strlen_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
           ptsTo cstrBufPtr .full (sliceDescsBytes (pairs.take k)) ∗
           ptsToUninit (cstrBufPtr + BitVec.ofNat 64 (16 * k)) (16 * (pairs.length - k)) ∗
           rest) post := by
-  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl :=
-    Entails.trans (cliAllLoadedCtx_to_hrm deps.loadedCtx)
-      (by unfold CliHrmLoadedCtx CliLoadedCtx; sep_cancel)
+  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl := deps.mainCode
   have hven_ac := deps.placement.hrm.no_veneers mainAtom.id 0xac
   intro k
   induction hrem : pairs.length - k generalizing k with
@@ -449,10 +446,10 @@ theorem main_strlen_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
           rest)
       (by
         rw [hrem]
-        conv_lhs => rw [pers_dup ctx, Carbon.sepConj_assoc]
+        conv_lhs => rw [pers_dup ctx, AtomSep.sepConj_assoc]
         refine Entails.trans (sepConj_mono_left _ hget_ctx) ?_
-        rw [Carbon.sepExists_sepConj_left]
-        exact Carbon.sepExists_mono fun pad => by sep_perm) ?_
+        rw [AtomSep.sepExists_sepConj_left]
+        exact AtomSep.sepExists_mono fun pad => by sep_perm) ?_
     refine Reaches.exists_left fun pad => ?_
     have hrb_eq : rb = { rb with
         sp := spF, x19 := cstrBufPtr, x21 := argvPtr,
@@ -478,7 +475,7 @@ theorem main_strlen_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         rw [BitVec.add_assoc]; congr 1
         rw [show (16#64 : BitVec 64) = BitVec.ofNat 64 16 from rfl, ← BitVec.ofNat_add]
         exact congrArg (BitVec.ofNat 64) (by omega)
-      rw [heq, Carbon.ptsToUninit_add (m := 16) (n := 16 * (pairs.length - (k + 1))) (by omega), haddr]
+      rw [heq, AtomSep.ptsToUninit_add (m := 16) (n := 16 * (pairs.length - (k + 1))) (by omega), haddr]
     rw [huninit_split, ← hshl3]
     let ctxPad : SepProp :=
       ctx ∗
@@ -567,7 +564,7 @@ theorem main_strlen_loop {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
           have htake_all : pairs.take (k + 1) = pairs := by
             rw [heq_nat, List.take_length]
           have hrem0 : 16 * (pairs.length - (k + 1)) = 0 := by omega
-          rw [hx0_r, hrem0, Carbon.ptsToUninit_zero]
+          rw [hx0_r, hrem0, AtomSep.ptsToUninit_zero]
           refine Entails.trans
             (Q := (ctx ∗ regsOwn rbOut ∗ StackBelow spF 64 ∗
               (ptsTo cstrBufPtr .full (sliceDescsBytes (pairs.take k)) ∗

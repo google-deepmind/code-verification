@@ -379,7 +379,7 @@ pub fn run_simd_crypto_fuzz_campaign(
     let mut unicorn_oracle = UnicornOracle::new().map_err(|e| anyhow!("{e}"))?;
     let policy = Policy::default();
 
-    let simd_families: [usize; 5] = [37, 39, 41, 42, 43];
+    let simd_families: [usize; 7] = [37, 39, 41, 42, 43, 49, 50];
     let chunk = 20_000usize.min(cases_per_family.max(1));
     let passes = (cases_per_family + chunk - 1) / chunk;
 

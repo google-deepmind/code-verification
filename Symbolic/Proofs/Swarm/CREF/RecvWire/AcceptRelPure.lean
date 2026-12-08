@@ -36,8 +36,7 @@ open DY.Libsignal.TripleRatchet.Refinement (wireWhisperTag)
 open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPureRcv
 
 /-- `SendsFit` holds on `acc ++ (.recv (wireWhisperTag :: body) :: mid)` when `mid` has no `.send`. -/
-theorem rcv_blk_sendsFit_pure {acc mid : List MachineEvent} {body : HwBytes}
-    (hsf : TR.SendsFit acc)
+theorem rcv_blk_sendsFit_pure {acc mid : List MachineEvent} {body : HwBytes} (hsf : TR.SendsFit acc)
     (hmid : ∀ e ∈ mid, eventKind e = .rng ∨ eventKind e = .accept) :
     TR.SendsFit (acc ++ (.recv (wireWhisperTag :: body) :: mid)) := by
   refine TR.sendsFit_append hsf fun b hb => ?_

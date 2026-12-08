@@ -48,20 +48,17 @@ open DY.Libsignal.Composed.Refinement
    concretizeKemPk concretizeSign node ofByteArray
    setupRandomsAt setupPublic slice randTerm)
 open DY.Libsignal.Composed.Refinement.Cli
-  (ExternContractsHoldCli HooksMatchInterpretation ModelAgree CliTurn initDirs CliTraces
-   runFnToRelation)
+  (ExternContractsHoldCli HooksMatchInterpretation ModelAgree CliTurn initDirs CliTraces runFnToRelation)
 open CryptoVerification.E2E (PEParams)
 open CryptoVerification.SignalSession (CliRun CliHooks CliSpecPqxdh)
 open Symbolic.Tests.Nonvacuity (keySetupTrace)
 open Symbolic.Proofs.Tests.CliNonvacuity.Defs
   (CliTraceReachableProof modelRunWF_nil invertsGuarded_of_noInverts)
 open Symbolic.Proofs.Tests.Refinement.Cli
-  (cliWitnessInterp cliWitnessInterp_total cliWitnessInterp_contracts
-   cliWitnessHooks cliWitnessHooks_agree)
+  (cliWitnessInterp cliWitnessInterp_total cliWitnessInterp_contracts cliWitnessHooks cliWitnessHooks_agree)
 open Symbolic.Proofs.Tests.Refinement.Cli.NonVacuityHelpers (nvMlKem)
 open Symbolic.Proofs.Swarm.WIT.Pure
-  (exampleAgreement exampleBasepoint length_exampleAgreement
-   exampleInterpretation witnessInterpretation_of_none)
+  (exampleAgreement exampleBasepoint length_exampleAgreement exampleInterpretation witnessInterpretation_of_none)
 open Symbolic.Swarm.CREF
   (compSemOf b1_setupRandomsAt_eq b1_setupPublic_5 b1_setupPublic_6 b1_setupPublic_7)
 open Symbolic.Swarm.CREF.Cli
@@ -90,35 +87,29 @@ private theorem cbcEncrypt_eq (f : ByteSpecs.Block → ByteSpecs.Block) :
     simp only [CryptoGames.CBC.cbcEncrypt, ByteSpecs.cbcEncrypt]
     rw [cbcEncrypt_eq f (f (P.head ^^^ iv)) P.tail]
 
-private theorem cbcDecryptBlocks_eq (g : ByteSpecs.Block → ByteSpecs.Block)
-    (iv : ByteSpecs.Block) :
-    ∀ (cs : List ByteSpecs.Block),
-      CryptoGames.CBC.cbcDecryptBlocks g iv cs = ByteSpecs.cbcDecryptBlocks g iv cs
+private theorem cbcDecryptBlocks_eq (g : ByteSpecs.Block → ByteSpecs.Block) (iv : ByteSpecs.Block) :
+    ∀ (cs : List ByteSpecs.Block), CryptoGames.CBC.cbcDecryptBlocks g iv cs = ByteSpecs.cbcDecryptBlocks g iv cs
   | [] => rfl
   | c :: cs => by
     simp only [CryptoGames.CBC.cbcDecryptBlocks, ByteSpecs.cbcDecryptBlocks]
     rw [cbcDecryptBlocks_eq g c cs]
 
-theorem aesCbcEncrypt_eq_byteSpecs
-    (E : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block)
+theorem aesCbcEncrypt_eq_byteSpecs (E : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block)
     (k : CryptoGames.CBC.AesKey) (iv : CryptoGames.CBC.Block) (p : List (BitVec 8)) :
-    CryptoGames.LibsignalSession.aesCbcEncrypt E k iv p =
-      (ByteSpecs.cbcEncrypt (E k) iv
+    CryptoGames.LibsignalSession.aesCbcEncrypt E k iv p = (ByteSpecs.cbcEncrypt (E k) iv
         (ByteSpecs.pkcs7Blocks (⟨p, rfl⟩ : ByteSpecs.Plain p.length))).toList.flatMap
         ByteSpecs.blockToBytesLE := by
   let vp : List.Vector (BitVec 8) p.length := ⟨p, rfl⟩
   change (CryptoGames.CBC.cbcEncrypt (E k) iv (CryptoGames.CBC.pkcs7Blocks vp)).toList.flatMap
       CryptoGames.CBC.blockToBytesLE =
-    (ByteSpecs.cbcEncrypt (E k) iv (ByteSpecs.pkcs7Blocks vp)).toList.flatMap
-      ByteSpecs.blockToBytesLE
+    (ByteSpecs.cbcEncrypt (E k) iv (ByteSpecs.pkcs7Blocks vp)).toList.flatMap ByteSpecs.blockToBytesLE
   have hpk : CryptoGames.CBC.pkcs7Blocks vp = ByteSpecs.pkcs7Blocks vp := rfl
   have hbl : CryptoGames.CBC.blockToBytesLE = ByteSpecs.blockToBytesLE := rfl
   rw [hbl]
   exact congrArg (fun v => v.toList.flatMap ByteSpecs.blockToBytesLE)
     (hpk ▸ cbcEncrypt_eq (E k) iv (ByteSpecs.pkcs7Blocks vp))
 
-theorem aesCbcDecrypt_eq_byteSpecs
-    (D : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block)
+theorem aesCbcDecrypt_eq_byteSpecs (D : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block)
     (k : CryptoGames.CBC.AesKey) (iv : CryptoGames.CBC.Block) (c : List (BitVec 8)) :
     CryptoGames.LibsignalSession.aesCbcDecrypt D k iv c = ByteSpecs.cbcDecRaw D k iv c := by
   unfold CryptoGames.LibsignalSession.aesCbcDecrypt CryptoGames.CBC.cbcDecRaw ByteSpecs.cbcDecRaw
@@ -127,8 +118,7 @@ theorem aesCbcDecrypt_eq_byteSpecs
   have hunp : CryptoGames.CBC.pkcs7Unpad = ByteSpecs.pkcs7Unpad := rfl
   rw [hch, cbcDecryptBlocks_eq, hbl, hunp]
 
-private theorem eq_replicate_of_all_beq :
-    ∀ (l : List (BitVec 8)) (x : BitVec 8),
+private theorem eq_replicate_of_all_beq : ∀ (l : List (BitVec 8)) (x : BitVec 8),
       l.all (· == x) = true → l = List.replicate l.length x
   | [], _, _ => rfl
   | y :: ys, x, h => by
@@ -138,19 +128,16 @@ private theorem eq_replicate_of_all_beq :
     exact ih
 
 private theorem length_cbcDecryptBlocks (g : ByteSpecs.Block → ByteSpecs.Block) :
-    ∀ (iv : ByteSpecs.Block) (cs : List ByteSpecs.Block),
-      (ByteSpecs.cbcDecryptBlocks g iv cs).length = cs.length
+    ∀ (iv : ByteSpecs.Block) (cs : List ByteSpecs.Block), (ByteSpecs.cbcDecryptBlocks g iv cs).length = cs.length
   | _, [] => rfl
   | iv, c :: cs => by simp [ByteSpecs.cbcDecryptBlocks, length_cbcDecryptBlocks g c cs]
 
-private theorem length_flatMap_blockToBytesLE :
-    ∀ (cs : List ByteSpecs.Block),
+private theorem length_flatMap_blockToBytesLE : ∀ (cs : List ByteSpecs.Block),
       (cs.flatMap ByteSpecs.blockToBytesLE).length = 16 * cs.length
   | [] => rfl
   | c :: cs => by
     have h16 : (ByteSpecs.blockToBytesLE c).length = 16 := by simp [ByteSpecs.blockToBytesLE]
-    simp only [List.flatMap_cons, List.length_append, h16, length_flatMap_blockToBytesLE cs,
-      List.length_cons]
+    simp only [List.flatMap_cons, List.length_append, h16, length_flatMap_blockToBytesLE cs, List.length_cons]
     omega
 
 private def cbcEncryptListF (f : ByteSpecs.Block → ByteSpecs.Block) (iv : ByteSpecs.Block) :
@@ -176,22 +163,18 @@ private theorem toList_cbcEncrypt_f (f : ByteSpecs.Block → ByteSpecs.Block) :
       | nil => cases hl
       | cons b bs => rfl
 
-private theorem cbcEncryptListF_cbcDecryptBlocks (f : ByteSpecs.Block → ByteSpecs.Block)
-    (hf : ∀ x, f (f x) = x) :
+private theorem cbcEncryptListF_cbcDecryptBlocks (f : ByteSpecs.Block → ByteSpecs.Block) (hf : ∀ x, f (f x) = x) :
     ∀ (iv : ByteSpecs.Block) (cs : List ByteSpecs.Block),
       cbcEncryptListF f iv (ByteSpecs.cbcDecryptBlocks f iv cs) = cs
   | _, [] => rfl
   | iv, c :: cs => by
     have hxor : f ((f c ^^^ iv) ^^^ iv) = c := by
       rw [BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero, hf]
-    simp only [ByteSpecs.cbcDecryptBlocks, cbcEncryptListF, hxor,
-      cbcEncryptListF_cbcDecryptBlocks f hf c cs]
+    simp only [ByteSpecs.cbcDecryptBlocks, cbcEncryptListF, hxor, cbcEncryptListF_cbcDecryptBlocks f hf c cs]
 
-private theorem flatMap_ofFn_chunks16 (m : Nat) :
-    ∀ (bs : List (BitVec 8)), bs.length = 16 * m →
+private theorem flatMap_ofFn_chunks16 (m : Nat) : ∀ (bs : List (BitVec 8)), bs.length = 16 * m →
       (List.ofFn fun i : Fin m =>
-        ByteSpecs.bytesToBlock ((bs.drop (16 * i.val)).take 16)).flatMap
-          ByteSpecs.blockToBytesLE = bs := by
+        ByteSpecs.bytesToBlock ((bs.drop (16 * i.val)).take 16)).flatMap ByteSpecs.blockToBytesLE = bs := by
   induction m with
   | zero =>
     intro bs h
@@ -221,8 +204,7 @@ private theorem chunks16_pkcs7Bytes (p : List (BitVec 8)) :
       (ByteSpecs.pkcs7Blocks (⟨p, rfl⟩ : ByteSpecs.Plain p.length)).toList := by
   unfold ByteSpecs.chunks16 ByteSpecs.pkcs7Blocks
   rw [List.Vector.toList_ofFn]
-  have hlen :
-      (ByteSpecs.pkcs7Bytes (⟨p, rfl⟩ : ByteSpecs.Plain p.length)).length / 16 =
+  have hlen : (ByteSpecs.pkcs7Bytes (⟨p, rfl⟩ : ByteSpecs.Plain p.length)).length / 16 =
         ByteSpecs.nBlocks p.length := by
     simp only [ByteSpecs.pkcs7Bytes, List.length_append, List.Vector.toList_mk,
       List.length_replicate, ByteSpecs.padLen, ByteSpecs.nBlocks]
@@ -231,8 +213,7 @@ private theorem chunks16_pkcs7Bytes (p : List (BitVec 8)) :
   · simp [hlen]
   · simp
 
-theorem aesCbcEncrypt_of_decrypt_xor (c p : List (BitVec 8))
-    (k : CryptoGames.CBC.AesKey) (iv : CryptoGames.CBC.Block)
+theorem aesCbcEncrypt_of_decrypt_xor (c p : List (BitVec 8)) (k : CryptoGames.CBC.AesKey) (iv : CryptoGames.CBC.Block)
     (hdec : CryptoGames.LibsignalSession.aesCbcDecrypt xorBlock k iv c = some p) :
     CryptoGames.LibsignalSession.aesCbcEncrypt xorBlock k iv p = c := by
   rw [aesCbcDecrypt_eq_byteSpecs] at hdec
@@ -249,8 +230,7 @@ theorem aesCbcEncrypt_of_decrypt_xor (c p : List (BitVec 8))
     have hPlen : P.length = m := by
       simp [P, length_cbcDecryptBlocks, ByteSpecs.chunks16, m]
     have hbslen : bs.length = 16 * m := by
-      rw [show bs = P.flatMap ByteSpecs.blockToBytesLE from rfl,
-        length_flatMap_blockToBytesLE, hPlen]
+      rw [show bs = P.flatMap ByteSpecs.blockToBytesLE from rfl, length_flatMap_blockToBytesLE, hPlen]
     unfold ByteSpecs.pkcs7Unpad at hdec
     cases hlast : bs.getLast? with
     | none => simp [hlast] at hdec
@@ -266,8 +246,7 @@ theorem aesCbcEncrypt_of_decrypt_xor (c p : List (BitVec 8))
           injection hdec with hp
           have hdrop_len : (bs.drop (bs.length - last.toNat)).length = last.toNat := by
             rw [List.length_drop]; omega
-          have hdrop : bs.drop (bs.length - last.toNat) =
-              List.replicate last.toNat last := by
+          have hdrop : bs.drop (bs.length - last.toNat) = List.replicate last.toNat last := by
             have := eq_replicate_of_all_beq _ _ hall
             rwa [hdrop_len] at this
           have hplen : p.length = 16 * m - last.toNat := by
@@ -290,13 +269,11 @@ theorem aesCbcEncrypt_of_decrypt_xor (c p : List (BitVec 8))
               (ByteSpecs.pkcs7Blocks (⟨p, rfl⟩ : ByteSpecs.Plain p.length))).toList =
               ByteSpecs.chunks16 c := by
             rw [toList_cbcEncrypt_f (xorBlock k), ← hP_eq]
-            exact cbcEncryptListF_cbcDecryptBlocks (xorBlock k) (xorBlock_involutive k) iv
-              (ByteSpecs.chunks16 c)
+            exact cbcEncryptListF_cbcDecryptBlocks (xorBlock k) (xorBlock_involutive k) iv (ByteSpecs.chunks16 c)
           rw [henc, flatMap_chunks16 c hmod]
         · cases hdec
 
-theorem le_length_aesCbcEncrypt
-    (E : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block)
+theorem le_length_aesCbcEncrypt (E : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block)
     (k : CryptoGames.CBC.AesKey) (iv : CryptoGames.CBC.Block) (p : List (BitVec 8)) :
     16 ≤ (CryptoGames.LibsignalSession.aesCbcEncrypt E k iv p).length := by
   rw [aesCbcEncrypt_eq_byteSpecs, length_flatMap_blockToBytesLE, List.Vector.toList_length]
@@ -339,39 +316,31 @@ structure ShaAcc where
   word32LE s.w0 ++ word32LE s.w1 ++ word32LE s.w2 ++ word32LE s.w3 ++
     word32LE s.w4 ++ word32LE s.w5 ++ word32LE s.w6 ++ word32LE s.w7
 
-@[simp] theorem length_mySha256Raw (st blk : ByteString) :
-    (mySha256Raw st blk).length = 32 := rfl
+@[simp] theorem length_mySha256Raw (st blk : ByteString) : (mySha256Raw st blk).length = 32 := rfl
 
 @[expose] def myKyberCt (pk rand : ByteString) : HwBytes :=
   [0xA1#8] ++ (rand ++ List.replicate 32 0#8).take 32 ++
     (pk ++ List.replicate 32 0#8).take 32 ++ List.replicate 1503 0#8
 
 @[expose] def myKyberSsFromRand (pk rand : ByteString) : HwBytes :=
-  List.zipWith (fun r p => r ^^^ p ^^^ 0xA2#8)
-    ((rand ++ List.replicate 32 0#8).take 32)
+  List.zipWith (fun r p => r ^^^ p ^^^ 0xA2#8) ((rand ++ List.replicate 32 0#8).take 32)
     ((pk ++ List.replicate 32 0#8).take 32)
 
 @[expose] def myKyberDecapRaw (sk ct : ByteString) : HwBytes :=
-  List.zipWith (fun r p => r ^^^ p ^^^ 0xA2#8)
-    ((ct.drop 1 ++ List.replicate 32 0#8).take 32)
+  List.zipWith (fun r p => r ^^^ p ^^^ 0xA2#8) ((ct.drop 1 ++ List.replicate 32 0#8).take 32)
     ((sk.drop 1536 ++ List.replicate 32 0#8).take 32)
 
-@[simp] theorem length_myKyberCt (pk rand : ByteString) :
-    (myKyberCt pk rand).length = 1568 := by
+@[simp] theorem length_myKyberCt (pk rand : ByteString) : (myKyberCt pk rand).length = 1568 := by
   simp only [myKyberCt, List.length_append, List.length_cons, List.length_nil,
     List.length_take, List.length_replicate]
   omega
 
-@[simp] theorem length_myKyberSsFromRand (pk rand : ByteString) :
-    (myKyberSsFromRand pk rand).length = 32 := by
-  simp only [myKyberSsFromRand, List.length_zipWith, List.length_take,
-    List.length_append, List.length_replicate]
+@[simp] theorem length_myKyberSsFromRand (pk rand : ByteString) : (myKyberSsFromRand pk rand).length = 32 := by
+  simp only [myKyberSsFromRand, List.length_zipWith, List.length_take, List.length_append, List.length_replicate]
   omega
 
-@[simp] theorem length_myKyberDecapRaw (sk ct : ByteString) :
-    (myKyberDecapRaw sk ct).length = 32 := by
-  simp only [myKyberDecapRaw, List.length_zipWith, List.length_take,
-    List.length_append, List.length_replicate]
+@[simp] theorem length_myKyberDecapRaw (sk ct : ByteString) : (myKyberDecapRaw sk ct).length = 32 := by
+  simp only [myKyberDecapRaw, List.length_zipWith, List.length_take, List.length_append, List.length_replicate]
   omega
 
 /-! ## Witness Interpretation, Hooks, Totality, Contracts, and Agreement -/
@@ -421,8 +390,7 @@ structure ShaAcc where
 
 @[expose] def myParams : PEParams := ⟨myHooks.C, myHooks.Q⟩
 
-@[expose] def myInterp : ExternInterpretation :=
-  interpOfParams myBaseInterp myParams
+@[expose] def myInterp : ExternInterpretation := interpOfParams myBaseInterp myParams
 
 @[expose] def isOverriddenBase (sym : String) : Bool :=
   sym == sha256CompressSymbol || sym == aesCbcEncryptSymbol || sym == aesCbcDecryptSymbol ||
@@ -442,8 +410,7 @@ private theorem returnsLength_other {sym : String} {args : List ByteString} {n :
     ReturnsLength myInterp sym args n := by
   rcases h with ⟨out, hout, hlen⟩
   refine ⟨out, ?_, hlen⟩
-  rw [myInterp, interpOfParams_other myBaseInterp myParams sym args hsym,
-    myBaseInterp_other hbase, hout]
+  rw [myInterp, interpOfParams_other myBaseInterp myParams sym args hsym, myBaseInterp_other hbase, hout]
 
 private theorem length_toBEBytes4_flatMap :
     ∀ l : List (BitVec 32), (l.flatMap (CryptoGames.HMAC.toBEBytes 4)).length = 4 * l.length
@@ -453,8 +420,7 @@ private theorem length_toBEBytes4_flatMap :
     have h4 : (CryptoGames.HMAC.toBEBytes 4 w).length = 4 := by simp [CryptoGames.HMAC.toBEBytes]
     omega
 
-theorem length_hmacWith_32
-    (F : CryptoGames.HMAC.ShaState → List (BitVec 8) → CryptoGames.HMAC.ShaState)
+theorem length_hmacWith_32 (F : CryptoGames.HMAC.ShaState → List (BitVec 8) → CryptoGames.HMAC.ShaState)
     (key data : ByteString) :
     (CryptoGames.HMAC.hmacWith F key data).length = 32 := by
   unfold CryptoGames.HMAC.hmacWith CryptoGames.HMAC.sha256With
@@ -481,10 +447,8 @@ theorem myInterp_total : ExternInterpretationTotalOnUsedSymbols myInterp := by
     simp only [beq_self_eq_true, hseed, ↓reduceIte]
   · intro pk1 rand hrand
     have hk : myParams.Q.K.encaps1 pk1 (bytesToVec 32 rand) =
-        some (List.Vector.replicate 960 0#8, List.Vector.replicate 2080 0#8,
-          List.Vector.replicate 32 1#8) := rfl
-    refine ⟨(List.Vector.replicate 960 0#8).toList ++
-        (List.Vector.replicate 2080 0#8).toList ++
+        some (List.Vector.replicate 960 0#8, List.Vector.replicate 2080 0#8, List.Vector.replicate 32 1#8) := rfl
+    refine ⟨(List.Vector.replicate 960 0#8).toList ++ (List.Vector.replicate 2080 0#8).toList ++
         (List.Vector.replicate 32 1#8).toList, ?_, ?_⟩
     · unfold myInterp interpOfParams
       simp only [show (mlkem768Encaps1Symbol == mlkem768FromSeedSymbol) = false by decide,
@@ -492,8 +456,7 @@ theorem myInterp_total : ExternInterpretationTotalOnUsedSymbols myInterp := by
         Bool.false_eq_true, beq_self_eq_true, hrand, ↓reduceIte, hk, Option.map_some]
     · simp only [List.length_append, List.Vector.toList_length]
   · intro st pk2 hst hpk2
-    refine ⟨(myParams.Q.K.encaps2 (bytesToVec 2080 st) (bytesToVec 1152 pk2)).toList, ?_,
-      List.Vector.toList_length _⟩
+    refine ⟨(myParams.Q.K.encaps2 (bytesToVec 2080 st) (bytesToVec 1152 pk2)).toList, ?_, List.Vector.toList_length _⟩
     unfold myInterp interpOfParams
     simp only [show (mlkem768Encaps2Symbol == mlkem768FromSeedSymbol) = false by decide,
       show (mlkem768Encaps2Symbol == mlkem768ValidatePkSymbol) = false by decide,
@@ -514,8 +477,7 @@ theorem myInterp_total : ExternInterpretationTotalOnUsedSymbols myInterp := by
     simp only [show (mlkem768ValidatePkSymbol == mlkem768FromSeedSymbol) = false by decide,
       Bool.false_eq_true, beq_self_eq_true, hv, ↓reduceIte, Option.isSome_some]
   · intro key data _ _
-    refine ⟨CryptoGames.HMAC.hmacWith myParams.C.F key data, ?_,
-      length_hmacWith_32 myParams.C.F key data⟩
+    refine ⟨CryptoGames.HMAC.hmacWith myParams.C.F key data, ?_, length_hmacWith_32 myParams.C.F key data⟩
     exact congrFun (congrFun (hmacFnOf_interpOfParams myBaseInterp myParams) key) data
 
 end Symbolic.Proofs.Tests.CliNonvacuity.WitnessBase

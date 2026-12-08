@@ -43,8 +43,7 @@ theorem pubBytes_length (interpretation : ExternInterpretation)
 theorem ikShape_of_cryptoEquations {interpretation : ExternInterpretation}
     (heq : ExternCryptoLawsHold interpretation) (r₀ : ProtocolSetup) :
     IkShape interpretation r₀ :=
-  ⟨pubBytes_length interpretation heq (secretBytes r₀ 0),
-   pubBytes_length interpretation heq (secretBytes r₀ 2)⟩
+  ⟨pubBytes_length interpretation heq (secretBytes r₀ 0), pubBytes_length interpretation heq (secretBytes r₀ 2)⟩
 
 /-- Derives `IkShape interpretation r₀` from `ExternContractsHoldCli`. -/
 theorem ikShape_of_extern {interpretation : ExternInterpretation} (hext : DY.Libsignal.Composed.Refinement.Cli.ExternContractsHoldCli interpretation) (r₀ : ProtocolSetup) :

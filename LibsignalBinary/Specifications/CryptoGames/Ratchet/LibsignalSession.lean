@@ -9,6 +9,7 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.CryptoGames.CryptoTypes
 public import LibsignalBinary.Specifications.CryptoGames.Ratchet.CreateChainDefs
 public import LibsignalBinary.Specifications.CryptoGames.AEAD.WireAeadDefs
 public import LibsignalBinary.Specifications.LibsignalSignalMessage
@@ -72,28 +73,6 @@ def maxMessageKeys : ℕ := 2000
 def maxReceiverChains : ℕ := 5
 
 /-! ### Keys (`core/curve.rs`, `core/curve/curve25519.rs`, `identity_key.rs`) -/
-
-/-- The SHA-256 compression function (abstract `F`). -/
-abbrev ShaCompress := ShaState → List (BitVec 8) → ShaState
-
-/-- Public-key derivation on 32 secret bytes (`PrivateKey::derive_public_key_bytes`,
-`core/curve/curve25519.rs:161–163`: `x25519_dalek::PublicKey::from(&StaticSecret)`, i.e.
-`EdwardsPoint::mul_base_clamped(x).to_montgomery()`). -/
-abbrev PubKeyFn := List.Vector (BitVec 8) 32 → List.Vector (BitVec 8) 32
-
-/-- **The primitives** the session model is parameterized by (all abstract). -/
-structure Crypto where
-  /-- `F`: the SHA-256 compression function (HMAC, HKDF). -/
-  F : ShaCompress
-  /-- `E`: the AES-256 block encryption (CBC encryption). -/
-  E : AesKey → Block → Block
-  /-- `D`: the AES-256 block decryption (CBC decryption). -/
-  D : AesKey → Block → Block
-  /-- `X`: X25519 on 32-byte strings (`StaticSecret::diffie_hellman`; instantiated to RFC 7748
-  `x25519Ref` in the closed CLI headlines `realCrypto`). -/
-  X : Ratchet.X25519Fn
-  /-- `pubKey`: X25519 public-key derivation (`PubKeyFn`). -/
-  pubKey : PubKeyFn
 
 /-- `PublicKey::serialize` (`core/curve.rs:122–132`): `0x05 ‖ key` (33 bytes). -/
 def PublicKey.serialize (k : PublicKey) : List (BitVec 8) := djbType :: k.bytes.toList

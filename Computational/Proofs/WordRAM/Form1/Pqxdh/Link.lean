@@ -30,6 +30,7 @@ import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindShcrBounds
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindSigPrimBoundsH
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindGapDhPrimBoundsH
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindBundle
+import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindSiggdhEq
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindShcrPrimBoundsH
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindPrfCpaPrimBoundsH
 import Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindSigGdhBoundsH
@@ -124,6 +125,7 @@ open Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindSigPrimBound
 open Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindGapDhPrimBoundsH
   (fgKeyInd1KeyGapDhKindAtomicProgH_primBounded_gdhPrimQueryBudget)
 open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindBundle (auth1KeyKindDslFamily)
+open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindSiggdhEq (a1g2KindProg_bounded)
 open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindShcrPrimBoundsH
   (shcrAuth1KeyKindProgH_q_prim)
 open Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindPrfCpaPrimBoundsH
@@ -1105,7 +1107,7 @@ theorem a1g2KindProgH_ddh_sig_caps (P : Primitives) (S : Setup) (b : QueryBudget
       IsQueryBoundP (simulateQ (primElimL sigAndDdhSpec P)
           ((a1g2KindProgH S b).eval (fun _ => A.1.run) (U, V)))
         (fun q => isSigChalQuery q = true) (2 * min S.N_spk_tot S.N_recv) := by
-  have hB := (auth1KeyKindDslFamily S).queryBounds.gdh_bounded b A
+  have hB := a1g2KindProg_bounded S b A
   have hRel := a1g2KindProgH_elim S b P hP (fun _ => A.1.run) (U, V) hUV
   exact ⟨isQueryBoundP_of_authCoinDropRel _ (fun _ => by simp [isDdhChalQuery]) hRel
       (isQueryBoundP_simulateQ_primElimL P _ (fun _ => by simp [isDdhChalQuery]) _ _ (hB.1 U V)),
@@ -1544,13 +1546,14 @@ private theorem aeadCpaRedProg1Key_run1_len_le {S : Setup} {K n : ℕ}
           subst hmres
           exact cpaPre1KeyC_paused_len_le s t hFit.1 c p s' hres
 
-/-- Every Stage-1 challenge `(ad, m₀, m₁)` in the support of `(auth1KeyKindDslFamily S).R.eval.cpa`'s
-`.choose` has `9 * m₀.length + 256 ≤ authNIO n` and `9 * m₁.length + 256 ≤ authNIO n` whenever
+/-- Every Stage-1 challenge `(ad, m₀, m₁)` in the support of `aeadCpa1KeyKindProg`'s Stage-1 output
+has `9 * m₀.length + 256 ≤ authNIO n` and `9 * m₁.length + 256 ≤ authNIO n` whenever
 `AllGameQueriesFit n A.1.run`. -/
 theorem aeadCpa1KeyKindProg_choose_len_le {S : Setup} {b : QueryBudget} {n : ℕ}
     {P : Primitives} {A : BoundedAdv (AuthAdversary S) b} (hFit : AllGameQueriesFit n A.1.run) :
-    ∀ r ∈ support (simulateQ (primBaseImpl P) (((auth1KeyKindDslFamily S).R.eval.cpa b A).choose)),
-      9 * r.2.1.length + 256 ≤ authNIO n ∧ 9 * r.2.2.1.length + 256 ≤ authNIO n := by
+    ∀ cm ∈ support (simulateQ (primBaseImpl P)
+        ((aeadCpa1KeyKindProg S b).eval1 (fun _ => A.1.run) () b.q_total false)),
+      9 * cm.1.2.1.length + 256 ≤ authNIO n ∧ 9 * cm.1.2.2.length + 256 ≤ authNIO n := by
   have hNIO : max n 9 + 256 ≤ authNIO n := by unfold authNIO; omega
   have hForget := twoStage_simulateQ_eval_bind_eq_of_forgetSim (primBaseImpl P)
     (aeadCpa1KeyKindProg_twoStageForgetSim S b ()) (fun _ => A.1.run)
@@ -1559,26 +1562,14 @@ theorem aeadCpa1KeyKindProg_choose_len_le {S : Setup} {b : QueryBudget} {n : ℕ
     (fun _ => A.1.run) () b.q_total false
   have hChoose :
       (do
-        let r ← simulateQ (primBaseImpl P) (((auth1KeyKindDslFamily S).R.eval.cpa b A).choose)
-        pure (r.1, r.2.1, r.2.2.1)) =
+        let cm ← simulateQ (primBaseImpl P)
+          ((aeadCpa1KeyKindProg S b).eval1 (fun _ => A.1.run) () b.q_total false)
+        pure cm.1) =
       (do
         let z ← simulateQ (primBaseImpl P)
           (Prod.map (embedVal cpaChOutTy) embedMid <$>
             (aeadCpaRedProg1Key S b.q_total).eval1 (fun _ => A.1.run) () b.q_total false)
         pure z.1) := by
-    have hLHS :
-        (do
-          let r ← simulateQ (primBaseImpl P) (((auth1KeyKindDslFamily S).R.eval.cpa b A).choose)
-          pure (r.1, r.2.1, r.2.2.1)) =
-        (do
-          let cm ← simulateQ (primBaseImpl P)
-            ((aeadCpa1KeyKindProg S b).eval1 (fun _ => A.1.run) () b.q_total false)
-          pure cm.1) := by
-      dsimp only [auth1KeyKindDslFamily,
-        Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindBundle.auth1KeyKindDslFamily,
-        Computational.Proofs.SignalPqxdh.Delta.KindSplit.Auth1KeyKindProgs.pqxdhAuth1KeyKindCostedSims,
-        _root_.SignalPqxdh.Security.Auth1KeyCostedReductionFamily.eval]
-      simp only [simulateQ_bind, simulateQ_pure, bind_assoc, pure_bind]
     have hRHS :
         (do
           let cm ← simulateQ (primBaseImpl P)
@@ -1590,12 +1581,13 @@ theorem aeadCpa1KeyKindProg_choose_len_le {S : Setup} {b : QueryBudget} {n : ℕ
               (aeadCpaRedProg1Key S b.q_total).eval1 (fun _ => A.1.run) () b.q_total false)
           pure z.1) :=
       congrArg (fun m => do let cm ← simulateQ (primBaseImpl P) m; pure cm.1) hLift
-    exact hLHS.trans (hForget.trans hRHS)
+    exact hForget.trans hRHS
   intro r hr
-  have hr1 : (r.1, r.2.1, r.2.2.1) ∈ support
+  have hr1 : r.1 ∈ support
       (do
-        let r' ← simulateQ (primBaseImpl P) (((auth1KeyKindDslFamily S).R.eval.cpa b A).choose)
-        pure (r'.1, r'.2.1, r'.2.2.1)) := by
+        let cm ← simulateQ (primBaseImpl P)
+          ((aeadCpa1KeyKindProg S b).eval1 (fun _ => A.1.run) () b.q_total false)
+        pure cm.1) := by
     rw [mem_support_bind_iff]
     exact ⟨r, hr, by simp⟩
   rw [hChoose, mem_support_bind_iff] at hr1
@@ -1607,8 +1599,8 @@ theorem aeadCpa1KeyKindProg_choose_len_le {S : Setup} {b : QueryBudget} {n : ℕ
   dsimp only [Function.comp_apply] at hzc
   rw [mem_support_pure_iff] at hzc
   subst hzc
-  have hc1 : r.2.1 = c.2.1 := congrArg (fun x => x.2.1) hrz
-  have hc2 : r.2.2.1 = c.2.2 := congrArg (fun x => x.2.2) hrz
+  have hc1 : r.1.2.1 = c.2.1 := congrArg (fun x => x.2.1) hrz
+  have hc2 : r.1.2.2 = c.2.2 := congrArg (fun x => x.2.2) hrz
   dsimp only [TwoStageCostedReduction.eval1] at hcm
   rw [mem_support_bind_iff] at hcm
   obtain ⟨⟨_, s₀⟩, _, hcm⟩ := hcm

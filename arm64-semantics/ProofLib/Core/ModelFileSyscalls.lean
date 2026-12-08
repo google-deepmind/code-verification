@@ -25,7 +25,7 @@ set_option autoImplicit false
 
 @[expose] public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64 Arm64.Process
 
@@ -190,10 +190,6 @@ private theorem dynFd_ne_stdio {fd : BitVec 64} (h3 : 3 ≤ fd.toNat) : fd ≠ 0
   refine ⟨?_, beq_false_of_ne ?_, beq_false_of_ne ?_⟩ <;> (intro h; subst h; simp at h3)
 private theorem fsState_setEntry_eq_self {fs : FsState} {p : FsPath} {v : Option FsEntry} (h : fs.entries p = v) : fs.setEntry p v = fs := by
   cases fs; simp only [FsState.setEntry, FsState.mk.injEq, and_true]; exact updateFsEntries_eq_self h
-private theorem svc_dispatch_eq {s : State} {nr : BitVec 64} {hnd : State → State}
-    (hx8 : s.readReg64 Reg.x8 = nr) (htab : Syscall.standardTable.find? (·.1 == nr) = some (nr, hnd)) : Syscall.standard s = hnd s := by
-  change (match Syscall.standardTable.find? (·.1 == s.readReg64 Reg.x8) with
-    | some (_, h) => h s | none => s.setStatus (.Exception "unmodeled syscall (svc)")) = hnd s; rw [hx8, htab]
 private theorem resolveCwdPath_of_validRelFilePath {p : String} (h : ValidRelFilePath p) : resolveCwdPath AT_FDCWD_W32 p = .ok (normalizePath p) := by
   obtain ⟨h1, h2, h3, _, _⟩ := h; simp [resolveCwdPath, h1, h2, h3]
 private theorem getEntry_of_validRelFilePath {fs : FsState} {p : String} (h : ValidRelFilePath p) : fs.getEntry (normalizePath p) = fs.entries (normalizePath p) := by
@@ -208,11 +204,12 @@ private theorem upd_regs_writeX0_adv {s : State} {rb : MachineRegs} {val : BitVe
 private theorem readReg32_x3 {s : State} {rb : MachineRegs} (h : MachineRegs.ofState s = rb) :
     s.readReg32 Reg.x3 = rb.x3.truncate 32 := by
   change (s.readReg64 Reg.x3).truncate 32 = _; rw [readReg64_x3 h]
-private theorem eval_openat_cwd {s : State} {rb : MachineRegs} {pathBytes : List (BitVec 8)}
+private theorem eval_openat_cwd {s sRaw : State} {rb : MachineRegs} {pathBytes : List (BitVec 8)}
     (hrb : MachineRegs.ofState s = rb) (hnr : rb.x8 = SYS_OPENAT) (hdfd : rb.x0.truncate 32 = AT_FDCWD_W32)
-    (hchk : checkOpenFlags (rb.x2.truncate 32) = none) (hrcs : readCString s.mem rb.x1 = .ok (cStringOfBytes pathBytes)) :
-    Syscall.standard s = applyOpenVerdict s (openatPure s.fs AT_FDCWD_W32 (cStringOfBytes pathBytes) (rb.x2.truncate 32) (rb.x3.truncate 32)) := by
-  rw [svc_dispatch_eq (readReg64_x8 hrb ▸ hnr) rfl]; unfold execOpenat
+    (hchk : checkOpenFlags (rb.x2.truncate 32) = none) (hrcs : readCString s.mem rb.x1 = .ok (cStringOfBytes pathBytes))
+    (hsRaw : Syscall.standard s sRaw) :
+    sRaw = applyOpenVerdict s (openatPure s.fs AT_FDCWD_W32 (cStringOfBytes pathBytes) (rb.x2.truncate 32) (rb.x3.truncate 32)) := by
+  rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execOpenat
   rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg32_x2 hrb, readReg32_x3 hrb, hdfd]
   simp only [hchk, hrcs]
 private theorem step_sys_openat_alloc_aux {pc : BitVec 64} {rb : MachineRegs} {dqFs dqPath : Iris.DFrac}
@@ -230,16 +227,18 @@ private theorem step_sys_openat_alloc_aux {pc : BitVec 64} {rb : MachineRegs} {d
       iprop(∃ fd : Nat, ⌜3 ≤ fd ∧ fd < FsState.maxOpenFds⌝ ∗ ownFrag (fragRegs { rb with x0 := BitVec.ofNat 64 fd }) ∗
         ownFrag (fragFdOwn (BitVec.ofNat 64 fd) (.own 1) desc) ∗ ownFrag (fragFsEntries dqFs entries') ∗ ownFrag (fragPtsTo rb.x1 dqPath (pathBytes ++ [0#8]))) := by
   let pathFrag := fragPtsTo rb.x1 dqPath (pathBytes ++ [0#8])
-  refine rawStepAt4_of_frag (b := fragRegs rb ⊙ fragFdCredit 1 ⊙ fragFsEntries dqFs entries ⊙ pathFrag)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
+  refine rawStepAt4_of_det_svc (b := fragRegs rb ⊙ fragFdCredit 1 ⊙ fragFsEntries dqFs entries ⊙ pathFrag)
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs (bf := fragFdCredit 1 ⊙ fragFsEntries dqFs entries ⊙ pathFrag) hrel_b
   have hentries := entries_of_fragFsEntries (bf := fragRegs rb ⊙ fragFdCredit 1 ⊙ pathFrag) (rel_perm (by ac_rfl) hrel_b)
   have hrcs := readCString_of_fragPtsTo (ptr := rb.x1) (dq := dqPath)
     (bf := fragRegs rb ⊙ fragFdCredit 1 ⊙ fragFsEntries dqFs entries) (rel_perm (by dsimp only [pathFrag]; ac_rfl) hrel_b) hnul hplen
   obtain ⟨fdNat, hrange, halloc, hfd_none⟩ := allocFd_of_fragFdCredit (bf := fragRegs rb ⊙ fragFsEntries dqFs entries ⊙ pathFrag) (rel_perm (by ac_rfl) hrel_b)
   let fdBv := BitVec.ofNat 64 fdNat
-  rw [evalInst_svc_nomem ((eval_openat_cwd hrb hnr hdfd hchk hrcs).trans (hOpen s fdBv hentries halloc)) rfl rfl rfl]
-  refine ⟨hrun, by simp [CpuState.advancePC, CpuState.writeReg64, CpuState.appendTrace, CpuState.setFs, hpc],
+  let sOut := (((s.setFs (({ s.fs with entries := entries' }).setFd fdBv (some desc))).appendTrace evs).writeReg64 Reg.x0 fdBv).advancePC
+  refine ⟨sOut, fun sRaw hsRaw => (eval_openat_cwd hrb hnr hdfd hchk hrcs hsRaw).trans (hOpen s fdBv hentries halloc),
+    wrapSvcState_nomem rfl rfl,
+    hrun, by simp [sOut, CpuState.advancePC, CpuState.writeReg64, CpuState.appendTrace, CpuState.setFs, hpc],
     fragRegs { rb with x0 := fdBv } ⊙ fragFdOwn fdBv (.own 1) desc ⊙ fragFsEntries dqFs entries' ⊙ pathFrag, fun bf hrel => ?_,
     by simp only [ownFrag_op]; exact Iris.BI.exists_intro_trans fdNat (pure_sep_intro_l hrange .rfl)⟩
   have hsetFs (a b : FsState) : (s.setFs a).setFs b = s.setFs b := by cases s; rfl
@@ -287,20 +286,20 @@ theorem step_sys_openat_enoent_raw {pc : BitVec 64} {rb : MachineRegs} {dqFs dqP
       iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragFdCredit 1) ∗ ownFrag (fragFsEntries dqFs entries) ∗ ownFrag (fragPtsTo rb.x1 dqPath (pathBytes ++ [0#8])))
       iprop(ownFrag (fragRegs { rb with x0 := -ENOENT }) ∗ ownFrag (fragFdCredit 1) ∗ ownFrag (fragFsEntries dqFs entries) ∗ ownFrag (fragPtsTo rb.x1 dqPath (pathBytes ++ [0#8]))) := by
   let pathFrag := fragPtsTo rb.x1 dqPath (pathBytes ++ [0#8])
-  refine rawStepAt4_of_frag (b := fragRegs rb ⊙ fragFdCredit 1 ⊙ fragFsEntries dqFs entries ⊙ pathFrag)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
+  refine rawStepAt4_of_det_svc (b := fragRegs rb ⊙ fragFdCredit 1 ⊙ fragFsEntries dqFs entries ⊙ pathFrag)
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
   have hrb := regs_of_fragRegs (bf := fragFdCredit 1 ⊙ fragFsEntries dqFs entries ⊙ pathFrag) hrel_b
   have hentries := entries_of_fragFsEntries (bf := fragRegs rb ⊙ fragFdCredit 1 ⊙ pathFrag) (rel_perm (by ac_rfl) hrel_b)
   have hrcs := readCString_of_fragPtsTo (ptr := rb.x1) (dq := dqPath)
     (bf := fragRegs rb ⊙ fragFdCredit 1 ⊙ fragFsEntries dqFs entries) (rel_perm (by dsimp only [pathFrag]; ac_rfl) hrel_b) hnul hplen
   obtain ⟨_, _, halloc, _⟩ := allocFd_of_fragFdCredit (bf := fragRegs rb ⊙ fragFsEntries dqFs entries ⊙ pathFrag) (rel_perm (by ac_rfl) hrel_b)
   obtain ⟨hstrict, hlast⟩ := of_ancestorWalkErrno_eq_none ((ancestorWalkErrno_congr (fs2 := { entries := entries }) hentries _).trans hanc)
-  have hstd : Syscall.standard s = (s.writeReg64 Reg.x0 (-ENOENT)).advancePC := by
-    rw [eval_openat_cwd hrb hnr hdfd hflags_ok hrcs]; unfold openatPure
+  have hstd : ∀ sRaw, Syscall.standard s sRaw → sRaw = (s.writeReg64 Reg.x0 (-ENOENT)).advancePC := fun sRaw hsRaw => by
+    rw [eval_openat_cwd hrb hnr hdfd hflags_ok hrcs hsRaw]; unfold openatPure
     rw [hflags_ok, resolveCwdPath_of_validRelFilePath hpath]; dsimp only; rw [halloc]; dsimp only; rw [hstrict]; dsimp only
     rw [hlast, getEntry_of_validRelFilePath hpath, hentries, hmiss]; simp [hnocreat, applyOpenVerdict]
-  rw [evalInst_svc_nomem hstd rfl rfl rfl]
-  exact ⟨hrun, by simp [CpuState.advancePC, CpuState.writeReg64, hpc], fragRegs { rb with x0 := -ENOENT } ⊙ fragFdCredit 1 ⊙ fragFsEntries dqFs entries ⊙ pathFrag,
+  exact ⟨(s.writeReg64 Reg.x0 (-ENOENT)).advancePC, hstd, wrapSvcState_nomem rfl rfl,
+    hrun, by simp [CpuState.advancePC, CpuState.writeReg64, hpc], fragRegs { rb with x0 := -ENOENT } ⊙ fragFdCredit 1 ⊙ fragFsEntries dqFs entries ⊙ pathFrag,
     fun bf hrel => rel_perm (by ac_rfl) (upd_regs_writeX0_adv (bf := fragFdCredit 1 ⊙ fragFsEntries dqFs entries ⊙ pathFrag ⊙ bf) hrb (rel_perm (by ac_rfl) hrel)),
     by simp only [ownFrag_op]; exact .rfl⟩
 
@@ -373,8 +372,8 @@ theorem step_sys_read_file_uninit_raw {pc : BitVec 64} {rb : MachineRegs} {fd : 
   have hch_le : chunk.length ≤ rb.x2.toNat := List.length_take_le _ _; have hx2_lt : rb.x2.toNat < 2 ^ 64 := rb.x2.isLt
   have hsplit : fragPtsToUninit rb.x1 rb.x2.toNat = fragPtsToUninit rb.x1 chunk.length ⊙ remUninit := by
     dsimp only [remUninit]; rw [← fragPtsToUninit_add (by omega), Nat.add_sub_of_le hch_le]
-  refine rawStepAt4_of_frag_va (b := fragRegs rb ⊙ fragFdOwn fd (.own 1) desc ⊙ fragFsEntries dqFs entries ⊙ fragPtsToUninit rb.x1 rb.x2.toNat)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hva hrun hpc hrel_b => ?_
+  refine rawStepAt4_of_det_svc_va (b := fragRegs rb ⊙ fragFdOwn fd (.own 1) desc ⊙ fragFsEntries dqFs entries ⊙ fragPtsToUninit rb.x1 rb.x2.toNat)
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hva hrun hpc hrel_b => ?_
   have hne0 := (dynFd_ne_stdio hfd_3).1
   have hslt := slt_zero32_false_of_zeroExtend64 hfd (by have : FsState.maxOpenFds = 1024 := rfl; omega)
   have hrb := regs_of_fragRegs (bf := fragFdOwn fd (.own 1) desc ⊙ fragFsEntries dqFs entries ⊙ fragPtsToUninit rb.x1 rb.x2.toNat) hrel_b
@@ -391,8 +390,8 @@ theorem step_sys_read_file_uninit_raw {pc : BitVec 64} {rb : MachineRegs} {fd : 
   let desc' := { desc with offset := desc.offset + chunk.length }
   let s1 := s.setMem (s.mem.writeBytes rb.x1 chunk); let s2 := s1.setFs (s1.fs.setFd fd (some desc'))
   let sOut := (s2.writeReg64 Reg.x0 (BitVec.ofNat 64 chunk.length)).advancePC
-  have hstd : Syscall.standard s = sOut := by
-    rw [svc_dispatch_eq (readReg64_x8 hrb ▸ hnr) rfl]; unfold execRead execReadCommon; rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb]
+  have hstd : ∀ sRaw, Syscall.standard s sRaw → sRaw = sOut := fun sRaw hsRaw => by
+    rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execRead execReadCommon; rw [readReg32_x0 hrb, readReg64_x1 hrb, readReg64_x2 hrb]
     have hva_f : decide (rb.x1.toNat + rb.x2.toNat > USER_VA_LIMIT) = false := decide_eq_false (Nat.not_lt.mpr hva_buf)
     have hlfs_f : decide (desc.offset + rb.x2.toNat > MAX_LFS_FILESIZE) = false := decide_eq_false (Nat.not_lt.mpr hlfs)
     have hfdBytes : s.fs.fdBytes desc = content := by simp [FsState.fdBytes, hkind, fsState_files_of_entries hentries hpath hfile]
@@ -401,8 +400,8 @@ theorem step_sys_read_file_uninit_raw {pc : BitVec 64} {rb : MachineRegs} {fd : 
       Bool.true_or, Bool.not_true, hreadable, hva_f, hlfs_f, Bool.and_false, Nat.min_eq_left hmax, hfdBytes]
     rw [show List.take rb.x2.toNat (List.drop desc.offset content) = chunk from rfl, hcw_ch]
     simp [sOut, s2, s1, desc', hkind]
-  rw [evalInst_svc_writeBytes hstd hcw_ch rfl rfl rfl]
-  refine ⟨hrun, by simp [sOut, s2, s1, CpuState.advancePC, CpuState.writeReg64, CpuState.setFs, CpuState.setMem, hpc],
+  refine ⟨sOut, hstd, wrapSvcState_writeBytes hcw_ch rfl rfl,
+    hrun, by simp [sOut, s2, s1, CpuState.advancePC, CpuState.writeReg64, CpuState.setFs, CpuState.setMem, hpc],
     fragRegs { rb with x0 := BitVec.ofNat 64 chunk.length } ⊙ fragFdOwn fd (.own 1) desc' ⊙ fragFsEntries dqFs entries ⊙ fragPtsTo rb.x1 (.own 1) chunk ⊙ remUninit,
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
   rw [hsplit] at hrel
@@ -478,9 +477,10 @@ private theorem eval_execWrite_file {s : State} {fd buf count : BitVec 64} {desc
     rw [← hlen]
 private theorem step_sys_file_splice_raw {pc : BitVec 64} {rb : MachineRegs} {fd retVal : BitVec 64} {desc : FdEntry}
     {entries : FsPath → Option FsEntry} {content written : List (BitVec 8)} {fMem : MachineFrag} (halign : pc.toNat % 4 = 0) (hfd_3 : 3 ≤ fd.toNat)
-    (hStd : ∀ s, UserVaMapped s.mem → s.status = .Running → MachineRegs.ofState s = rb → s.fs.fds fd = some desc → s.fs.entries = entries →
+    (hStd : ∀ s sRaw, UserVaMapped s.mem → s.status = .Running → MachineRegs.ofState s = rb → s.fs.fds fd = some desc → s.fs.entries = entries →
       MachineRelProp s (fMem ⊙ (fragRegs rb ⊙ fragFdOwn fd (.own 1) desc ⊙ fragFsEntries (.own 1) entries)) →
-      Syscall.standard s = ((fileLoopBase s entries fd desc (spliceFileWrite content desc.offset written)
+      Syscall.standard s sRaw →
+      sRaw = ((fileLoopBase s entries fd desc (spliceFileWrite content desc.offset written)
         (desc.offset + written.length) (TraceEvent.ofBytes (.fd fd) written)).writeReg64 Reg.x0 retVal).advancePC) :
     RawStepAt4 0xd4000001#32 pc
       iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragFdOwn fd (.own 1) desc) ∗ ownFrag (fragFsEntries (.own 1) entries) ∗ ownFrag fMem)
@@ -488,14 +488,17 @@ private theorem step_sys_file_splice_raw {pc : BitVec 64} {rb : MachineRegs} {fd
             ownFrag (fragFsEntries (.own 1) (updateFsEntries entries (normalizePath desc.path) (some (.file (spliceFileWrite content desc.offset written))))) ∗ ownFrag fMem) := by
   let entries' := updateFsEntries entries (normalizePath desc.path) (some (.file (spliceFileWrite content desc.offset written)))
   let desc' := { desc with offset := desc.offset + written.length }
-  refine rawStepAt4_of_frag_va (b := fragRegs rb ⊙ fragFdOwn fd (.own 1) desc ⊙ fragFsEntries (.own 1) entries ⊙ fMem)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hva hrun hpc hrel_b => ?_
+  refine rawStepAt4_of_det_svc_va (b := fragRegs rb ⊙ fragFdOwn fd (.own 1) desc ⊙ fragFsEntries (.own 1) entries ⊙ fMem)
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hva hrun hpc hrel_b => ?_
   have hne0 := (dynFd_ne_stdio hfd_3).1
   have hrb := regs_of_fragRegs (bf := fragFdOwn fd (.own 1) desc ⊙ fragFsEntries (.own 1) entries ⊙ fMem) hrel_b
   have hsfd := fdEntry_of_fragFdOwn hne0 (bf := fragRegs rb ⊙ fragFsEntries (.own 1) entries ⊙ fMem) (rel_perm (by ac_rfl) hrel_b)
   have hentries := entries_of_fragFsEntries (bf := fragRegs rb ⊙ fragFdOwn fd (.own 1) desc ⊙ fMem) (rel_perm (by ac_rfl) hrel_b)
-  rw [evalInst_svc_nomem (hStd s hva hrun hrb hsfd hentries (rel_perm (by ac_rfl) hrel_b)) rfl rfl rfl]
-  refine ⟨hrun, by simp [fileLoopBase, CpuState.advancePC, CpuState.writeReg64, CpuState.appendTrace, CpuState.setFs, hpc],
+  let sOut := ((fileLoopBase s entries fd desc (spliceFileWrite content desc.offset written)
+    (desc.offset + written.length) (TraceEvent.ofBytes (.fd fd) written)).writeReg64 Reg.x0 retVal).advancePC
+  refine ⟨sOut, fun sRaw hsRaw => hStd s sRaw hva hrun hrb hsfd hentries (rel_perm (by ac_rfl) hrel_b) hsRaw,
+    wrapSvcState_nomem rfl rfl,
+    hrun, by simp [sOut, fileLoopBase, CpuState.advancePC, CpuState.writeReg64, CpuState.appendTrace, CpuState.setFs, hpc],
     fragRegs { rb with x0 := retVal } ⊙ fragFdOwn fd (.own 1) desc' ⊙ fragFsEntries (.own 1) entries' ⊙ fMem,
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
   have h1 := machineRelProp_update_fsEntries (entries' := entries') (bf := fragRegs rb ⊙ fragFdOwn fd (.own 1) desc ⊙ fMem ⊙ bf) (rel_perm (by ac_rfl) hrel)
@@ -520,7 +523,7 @@ theorem step_sys_write_file_raw {pc : BitVec 64} {rb : MachineRegs} {fd : BitVec
       iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragFdOwn fd (.own 1) desc) ∗ ownFrag (fragFsEntries (.own 1) entries) ∗ ownFrag (fragPtsTo rb.x1 dqBuf writeBytes))
       iprop(ownFrag (fragRegs { rb with x0 := rb.x2 }) ∗ ownFrag (fragFdOwn fd (.own 1) { desc with offset := desc.offset + writeBytes.length }) ∗
             ownFrag (fragFsEntries (.own 1) (updateFsEntries entries normPath (some (.file newContent)))) ∗ ownFrag (fragPtsTo rb.x1 dqBuf writeBytes)) := by
-  refine step_sys_file_splice_raw halign hfd_3 fun s hva _ hrb hsfd hentries hrel_m => ?_
+  refine step_sys_file_splice_raw halign hfd_3 fun s sRaw hva _ hrb hsfd hentries hrel_m hsRaw => ?_
   obtain ⟨_, hcr, hrd, _⟩ := canRead_and_readBytes_of_fragPtsTo hrel_m
   have hslt := slt_zero32_false_of_zeroExtend64 hfd (by have : FsState.maxOpenFds = 1024 := rfl; omega)
   have hlfs : desc.offset + writeBytes.length ≤ MAX_LFS_FILESIZE := Nat.le_trans hsafe (by decide)
@@ -530,7 +533,7 @@ theorem step_sys_write_file_raw {pc : BitVec 64} {rb : MachineRegs} {fd : BitVec
     · have hpos : 0 < writeBytes.length := Nat.pos_of_ne_zero fun h => hw (List.eq_nil_of_length_eq_zero h)
       have hnw : writeBytes.length ≤ 2 ^ 64 := hlen ▸ Nat.le_of_lt rb.x2.isLt
       exact va_bound_of_canRead hva hpos hnw hcr
-  rw [svc_dispatch_eq (readReg64_x8 hrb ▸ hnr) rfl]
+  rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]
   exact eval_execWrite_file (readReg32_x0 hrb ▸ hslt) (readReg32_x0 hrb ▸ hfd) hfd_3 (readReg64_x1 hrb) (readReg64_x2 hrb)
     hsfd hentries hkind hwritable happend hpath hfile hlen hlfs (fun _ => hsafe) hmax hva_buf fun _ => ⟨hlen ▸ hcr, hlen ▸ hrd⟩
 
@@ -553,15 +556,15 @@ private theorem readIovecs_of_fragPtsTo {s : State} {vec : BitVec 64} {dq : Iris
     readIovecs s vec segs.length = .ok (segs.map fun p => (p.1, BitVec.ofNat 64 p.2.length)) := by
   induction segs generalizing vec bf with | nil => rfl | cons p rest ih =>
     rcases p with ⟨base, bs⟩; let lenBv := BitVec.ofNat 64 bs.length
-    have h16_len : (leBytes64 base ++ leBytes64 lenBv).length = 16 := by simp [Carbon.Pure.leBytes64_length]
-    have h8_len : (leBytes64 base).length = 8 := Carbon.Pure.leBytes64_length base
+    have h16_len : (leBytes64 base ++ leBytes64 lenBv).length = 16 := by simp [AtomSep.Pure.leBytes64_length]
+    have h8_len : (leBytes64 base).length = 8 := AtomSep.Pure.leBytes64_length base
     have hsp16 : fragPtsTo vec dq (encodeIovecs ((base, bs) :: rest)) =
         fragPtsTo vec dq (leBytes64 base ++ leBytes64 lenBv) ⊙ fragPtsTo (vec + 16#64) dq (encodeIovecs rest) := by
       rw [encodeIovecs_cons]; have : UIO_MAXIOV = 1024 := rfl
       have h := fragPtsTo_append (addr := vec) (dq := dq) (bs1 := leBytes64 base ++ leBytes64 lenBv) (bs2 := encodeIovecs rest)
         (by simp only [h16_len, length_encodeIovecs]; simp only [List.length_cons] at hmax; omega); rw [h16_len] at h; exact h
     have hsp8 : fragPtsTo vec dq (leBytes64 base ++ leBytes64 lenBv) = fragPtsTo vec dq (leBytes64 base) ⊙ fragPtsTo (vec + 8#64) dq (leBytes64 lenBv) := by
-      have h := fragPtsTo_append (addr := vec) (dq := dq) (bs1 := leBytes64 base) (bs2 := leBytes64 lenBv) (by simp [Carbon.Pure.leBytes64_length]); rw [h8_len] at h; exact h
+      have h := fragPtsTo_append (addr := vec) (dq := dq) (bs1 := leBytes64 base) (bs2 := leBytes64 lenBv) (by simp [AtomSep.Pure.leBytes64_length]); rw [h8_len] at h; exact h
     rw [hsp16] at hrel; have hrel16 : MachineRelProp s (fragPtsTo vec dq (leBytes64 base ++ leBytes64 lenBv) ⊙
       (fragPtsTo (vec + 16#64) dq (encodeIovecs rest) ⊙ bf)) := rel_perm (by ac_rfl) hrel
     obtain ⟨_, hcr16, _, _⟩ := canRead_and_readBytes_of_fragPtsTo hrel16; rw [h16_len] at hcr16
@@ -574,14 +577,14 @@ private theorem readIovecs_of_fragPtsTo {s : State} {vec : BitVec 64} {dq : Iris
     obtain ⟨_, _, _, hr8_l⟩ := canRead_and_readBytes_of_fragPtsTo (addr := vec + 8#64) (dq := dq) (bs := leBytes64 lenBv)
       (bf := fragPtsTo vec dq (leBytes64 base) ⊙ (fragPtsTo (vec + 16#64) dq (encodeIovecs rest) ⊙ bf)) (rel_perm (by ac_rfl) hrel16)
     have hrd_b := mem_read64_at_local s.mem vec (leBytes64 base) hr8_b (off := 0) (by rw [h8_len]; omega)
-    have hrd_l := mem_read64_at_local s.mem (vec + 8#64) (leBytes64 lenBv) hr8_l (off := 0) (by rw [Carbon.Pure.leBytes64_length]; omega)
-    rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero, Carbon.Pure.word64OfBytesLE_leBytes64] at hrd_b hrd_l
+    have hrd_l := mem_read64_at_local s.mem (vec + 8#64) (leBytes64 lenBv) hr8_l (off := 0) (by rw [AtomSep.Pure.leBytes64_length]; omega)
+    rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero, AtomSep.Pure.word64OfBytesLE_leBytes64] at hrd_b hrd_l
     have hslt : lenBv.slt 0#64 = false := slt_zero64_false_of_lt (by
       have hp : bs.length ≤ MAX_RW_COUNT := hlen_le (base, bs) List.mem_cons_self
       have : MAX_RW_COUNT = 0x7ffff000 := rfl; simp only [lenBv, BitVec.toNat_ofNat]; omega)
     simp [readIovecs, hallR16, hcr16, hrd_b, hrd_l, hslt, hih, Except.map, lenBv]
 
-private theorem execWritev_of_mkBase {s : State} {rb : MachineRegs} {dqIov : Iris.DFrac} {segs : List (BitVec 64 × List (BitVec 8))}
+private theorem execWritev_of_mkBase {s sRaw : State} {rb : MachineRegs} {dqIov : Iris.DFrac} {segs : List (BitVec 64 × List (BitVec 8))}
     {fBufs bfRest : MachineFrag} (hrb : MachineRegs.ofState s = rb) (hnr : rb.x8 = SYS_WRITEV)
     (hrel : MachineRelProp s (fragPtsTo rb.x1 dqIov (encodeIovecs segs) ⊙ fBufs ⊙ bfRest))
     (hiovcnt : (rb.x2.truncate 32).toNat = segs.length) (hmax_iov : segs.length ≤ UIO_MAXIOV)
@@ -595,9 +598,10 @@ private theorem execWritev_of_mkBase {s : State} {rb : MachineRegs} {dqIov : Iri
     (hstep : ∀ d base bs, (base, bs) ∈ segs → d.length + bs.length ≤ (concatIovecBytes segs).length →
       s.mem.canRead base bs.length = true → s.mem.readBytes base bs.length = bs → (BitVec.ofNat 64 bs.length).toNat = bs.length →
       let s' := execWrite (((mkBase d).writeReg64 Reg.x1 base).writeReg64 Reg.x2 (BitVec.ofNat 64 bs.length))
-      s'.status = .Running ∧ s'.readReg64 Reg.x0 = BitVec.ofNat 64 bs.length ∧ { s' with regs := s.regs, pc := s.pc } = mkBase (d ++ bs)) :
-    Syscall.standard s = ((mkBase (concatIovecBytes segs)).writeReg64 Reg.x0 (BitVec.ofNat 64 (concatIovecBytes segs).length)).advancePC := by
-  rw [svc_dispatch_eq (readReg64_x8 hrb ▸ hnr) rfl]; unfold execWritev execRwvCommon; dsimp only
+      s'.status = .Running ∧ s'.readReg64 Reg.x0 = BitVec.ofNat 64 bs.length ∧ { s' with regs := s.regs, pc := s.pc } = mkBase (d ++ bs))
+    (hsRaw : Syscall.standard s sRaw) :
+    sRaw = ((mkBase (concatIovecBytes segs)).writeReg64 Reg.x0 (BitVec.ofNat 64 (concatIovecBytes segs).length)).advancePC := by
+  rw [syscall_standard_of_det_fn (readReg64_x8 hrb ▸ hnr) rfl hsRaw]; unfold execWritev execRwvCommon; dsimp only
   rw [readReg64_x1 hrb, readReg32_x2 hrb, hiovcnt, hprobe.1]; dsimp only; rw [hprobe.2]
   simp only [show (0#64 : BitVec 64).slt 0#64 = false from rfl, Bool.false_and, Bool.false_eq_true, ↓reduceIte, Nat.not_lt.mpr hmax_iov]
   by_cases hsegs : segs = []
@@ -705,8 +709,8 @@ private theorem step_sys_writev_stdio_aux {pc : BitVec 64} {rb : MachineRegs} {f
       iprop(ownFrag (fragRegs rb) ∗ ownFrag (fragFdOwn fd64 dqFd desc) ∗ ownFrag (fStream streamBytes) ∗ ownFrag (fragPtsTo rb.x1 dqIov (encodeIovecs segs)) ∗ ownFrag fBufs)
       iprop(ownFrag (fragRegs { rb with x0 := BitVec.ofNat 64 written.length }) ∗ ownFrag (fragFdOwn fd64 dqFd desc) ∗ ownFrag (fStream (streamBytes ++ written)) ∗ ownFrag (fragPtsTo rb.x1 dqIov (encodeIovecs segs)) ∗ ownFrag fBufs) := by
   dsimp only; let written := concatIovecBytes segs; let iovFrag := fragPtsTo rb.x1 dqIov (encodeIovecs segs)
-  refine rawStepAt4_of_frag (b := fragRegs rb ⊙ fragFdOwn fd64 dqFd desc ⊙ fStream streamBytes ⊙ iovFrag ⊙ fBufs)
-    halign decode_svc0Word (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
+  refine rawStepAt4_of_det_svc (b := fragRegs rb ⊙ fragFdOwn fd64 dqFd desc ⊙ fStream streamBytes ⊙ iovFrag ⊙ fBufs)
+    halign (by simp only [ownFrag_op]; exact .rfl) fun s hrun hpc hrel_b => ?_
   have hne0 : fd64 ≠ 0#64 := by rcases hfd_st with ⟨_, rfl, _⟩ | ⟨_, rfl, _⟩ <;> decide
   have hrb := regs_of_fragRegs (bf := fragFdOwn fd64 dqFd desc ⊙ fStream streamBytes ⊙ iovFrag ⊙ fBufs) hrel_b
   have hsfd := fdEntry_of_fragFdOwn hne0 (bf := fragRegs rb ⊙ fStream streamBytes ⊙ iovFrag ⊙ fBufs) (rel_perm (by ac_rfl) hrel_b)
@@ -722,16 +726,16 @@ private theorem step_sys_writev_stdio_aux {pc : BitVec 64} {rb : MachineRegs} {f
     · cases hk : desc.kind <;> first | exact absurd hk hnk | rfl
     · rw [decide_eq_false (Nat.not_lt.mpr hlfs), Bool.and_false]
   let mkBase := fun d => s.appendTrace (TraceEvent.ofBytes st d)
-  have hstd : Syscall.standard s = ((mkBase written).writeReg64 Reg.x0 (BitVec.ofNat 64 written.length)).advancePC := by
+  have hstd : ∀ sRaw, Syscall.standard s sRaw → sRaw = ((mkBase written).writeReg64 Reg.x0 (BitVec.ofNat 64 written.length)).advancePC := fun sRaw hsRaw => by
     refine execWritev_of_mkBase (bfRest := fragRegs rb ⊙ fragFdOwn fd64 dqFd desc ⊙ fStream streamBytes) hrb hnr
       (rel_perm (by dsimp only [iovFrag]; ac_rfl) hrel_b) hiovcnt hmax_iov hvec_va htotal hbufs hpos_ok mkBase
-      (by cases s; simp [mkBase, CpuState.appendTrace, TraceEvent.ofBytes]) (fun _ => ⟨hrun, rfl, rfl⟩) hprobe fun d base bs hm _ hcr hrd hto => ?_
+      (by cases s; simp [mkBase, CpuState.appendTrace, TraceEvent.ofBytes]) (fun _ => ⟨hrun, rfl, rfl⟩) hprobe (fun d base bs hm _ hcr hrd hto => ?_) hsRaw
     rw [execWrite_stdio_step (s := ((mkBase d).writeReg64 Reg.x1 base).writeReg64 Reg.x2 (BitVec.ofNat 64 bs.length)) (bs := bs) hx0_st rfl rfl hto
       (Nat.le_trans (seg_length_le_concatIovecBytes hm) htotal) (hbufs (base, bs) hm).1 hcr hrd]
     exact ⟨by simp [mkBase, CpuState.advancePC, CpuState.writeReg64, CpuState.appendTrace, hrun], rfl,
       by cases s; simp [mkBase, CpuState.advancePC, CpuState.writeReg64, CpuState.appendTrace, TraceEvent.ofBytes, List.map_append, List.append_assoc]⟩
-  rw [evalInst_svc_nomem hstd rfl rfl rfl]
-  refine ⟨hrun, by simp [mkBase, CpuState.advancePC, CpuState.writeReg64, CpuState.appendTrace, hpc],
+  refine ⟨((mkBase written).writeReg64 Reg.x0 (BitVec.ofNat 64 written.length)).advancePC, hstd, wrapSvcState_nomem rfl rfl,
+    hrun, by simp [mkBase, CpuState.advancePC, CpuState.writeReg64, CpuState.appendTrace, hpc],
     fragRegs { rb with x0 := BitVec.ofNat 64 written.length } ⊙ fragFdOwn fd64 dqFd desc ⊙ fStream (streamBytes ++ written) ⊙ iovFrag ⊙ fBufs,
     fun bf hrel => ?_, by simp only [ownFrag_op]; exact .rfl⟩
   have h1 := hUpd (bs := written) (bf := fragRegs rb ⊙ fragFdOwn fd64 dqFd desc ⊙ iovFrag ⊙ fBufs ⊙ bf) (rel_perm (by ac_rfl) hrel)
@@ -780,7 +784,7 @@ theorem step_sys_writev_file_raw {pc : BitVec 64} {rb : MachineRegs} {fd : BitVe
       iprop(ownFrag (fragRegs { rb with x0 := BitVec.ofNat 64 written.length }) ∗ ownFrag (fragFdOwn fd (.own 1) { desc with offset := desc.offset + written.length }) ∗
             ownFrag (fragFsEntries (.own 1) (updateFsEntries entries normPath (some (.file newContent)))) ∗ ownFrag (fragPtsTo rb.x1 dqIov (encodeIovecs segs)) ∗ ownFrag fBufs) := by
   dsimp only; let written := concatIovecBytes segs; let iovFrag := fragPtsTo rb.x1 dqIov (encodeIovecs segs)
-  rw [← ownFrag_op iovFrag fBufs]; refine step_sys_file_splice_raw halign hfd_3 fun s _ hrun hrb hsfd hentries hrel_m => ?_
+  rw [← ownFrag_op iovFrag fBufs]; refine step_sys_file_splice_raw halign hfd_3 fun s sRaw _ hrun hrb hsfd hentries hrel_m hsRaw => ?_
   have hslt0 := slt_zero32_false_of_zeroExtend64 hfd (by have : FsState.maxOpenFds = 1024 := rfl; omega)
   have hx0_slt : (s.readReg32 Reg.x0).slt 0#32 = false := readReg32_x0 hrb ▸ hslt0
   have hx0_fd : (s.readReg32 Reg.x0).zeroExtend 64 = fd := readReg32_x0 hrb ▸ hfd
@@ -795,7 +799,7 @@ theorem step_sys_writev_file_raw {pc : BitVec 64} {rb : MachineRegs} {fd : BitVe
   refine execWritev_of_mkBase (bfRest := fragRegs rb ⊙ fragFdOwn fd (.own 1) desc ⊙ fragFsEntries (.own 1) entries) hrb hnr
     (rel_perm (by dsimp only [iovFrag]; ac_rfl) hrel_m) hiovcnt hmax_iov hvec_va htotal hbufs hpos_ok mkBase
     (by dsimp only [mkBase]; simp only [spliceFileWrite_nil, List.length_nil, Nat.add_zero, TraceEvent.ofBytes, List.map_nil]; exact fileLoopBase_init hsfd hentries hfile)
-    (fun _ => ⟨hrun, rfl, rfl⟩) ⟨by rw [hpr]; exact hrun, by rw [hpr]; rfl⟩ fun d base bs hm hbs_le hcr hrd hto => ?_
+    (fun _ => ⟨hrun, rfl, rfl⟩) ⟨by rw [hpr]; exact hrun, by rw [hpr]; rfl⟩ (fun d base bs hm hbs_le hcr hrd hto => ?_) hsRaw
   let lenBv := BitVec.ofNat 64 bs.length; let stIn := ((mkBase d).writeReg64 Reg.x1 base).writeReg64 Reg.x2 lenBv
   rw [eval_execWrite_file (s := stIn) (fd := fd) (buf := base) (count := lenBv) (desc := { desc with offset := desc.offset + d.length })
     (entries := updateFsEntries entries (normalizePath desc.path) (some (.file (spliceFileWrite content desc.offset d))))
@@ -809,4 +813,4 @@ theorem step_sys_writev_file_raw {pc : BitVec 64} {rb : MachineRegs} {fd : BitVe
   simp only [updateFsEntries_idem, spliceFileWrite_append, List.length_append, Nat.add_assoc, TraceEvent.ofBytes, List.map_append, List.append_assoc]
   congr 3; funext k; by_cases hk : k = fd <;> simp [hk]
 
-end Carbon
+end AtomSep

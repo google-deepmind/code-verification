@@ -49,8 +49,8 @@ namespace VerifiedLibraries.FrcCli
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.Mallocng
 
 /-- Spatial postcondition on `*out` (`outSlot`) and `*out_len` (`outLenSlot`) when `frc_codec`
@@ -115,26 +115,10 @@ def frcCodecSpec {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
           ptsToUninit rb.x4 8 ∗
           ptsToUninit rb.x5 8))
 
-theorem frcCodecSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (mode : BitVec 32)
-    (inPtr : BitVec 64) (inBytes : List (BitVec 8))
-    (inCap maxOut codecPhys codecSlots sCodec : Nat)
-    (acceptPred : List (BitVec 8) → Prop) (rejectAllowed : Prop) :
-    (frcCodecSpec m mode inPtr inBytes inCap maxOut codecPhys codecSlots sCodec
-      acceptPred rejectAllowed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem frcCodecSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (mode : BitVec 32)
-    (inPtr : BitVec 64) (inBytes : List (BitVec 8))
-    (inCap maxOut codecPhys codecSlots sCodec : Nat)
-    (acceptPred : List (BitVec 8) → Prop) (rejectAllowed : Prop) :
-    (frcCodecSpec m mode inPtr inBytes inCap maxOut codecPhys codecSlots sCodec
-      acceptPred rejectAllowed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames frcCodecSpec
 
 /-- Per-library verification obligation for a C `frc_codec` + `frc_max_out` adapter linked with
-    `VerifiedLibraries/FrcCli`. Once discharged for a library (`miniz`, `c_timestamp`, `tinycbor`),
+    `VerifiedLibraries/FrcCli`. Once discharged for a library (`miniz`, `c_timestamp`),
     `VerifiedLibraries.FrcCli` lifts it automatically to `Specs.Codec.CodecSpec.CodecStmt`. -/
 structure FrcCCodecIface (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (maxIn maxOut : Nat) where

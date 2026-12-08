@@ -24,11 +24,10 @@ public import LibsignalBinary.Proofs.Protocol.SessionEncode1 -- proof-setup: all
 public import LibsignalBinary.Proofs.Protocol.SessionClone0 -- proof-setup: allow-public-import
 
 /-!
-# Protobuf Length Bridges, Framing Helpers, & `MessageKey` Prefix (`Protocol.SessionEncode2`)
+# Protobuf Length Bridges & Framing Helpers (`Protocol.SessionEncode2`)
 
 Proves exact byte-length bridges between `SessionEncode1`'s pure encoders and
-`CodecsEncodedLen`, reusable `VecU8CapOwn` / `RustVecU8Own` framing helpers, and the first half
-(`+0x2a8..+0x3d8`, `mk_iter_part1`) of `P034`'s `message_keys` loop for
+`CodecsEncodedLen`, plus reusable `VecU8CapOwn` / `RustVecU8Own` framing helpers for
 [LibsignalBinary](../../../README.md).
 -/
 
@@ -40,7 +39,7 @@ namespace LibsignalBinary.Proofs.Protocol.SessionEncode2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Dfrac Entails MachineRegs AbiSpec AbiCallOk Reaches
   CalleeSavedPreserved StackBelow CodeAtomLoaded
   regsOwn emp ptsTo ptsToU32 ptsToU64 ptsToUninit
@@ -50,7 +49,7 @@ open Carbon (
   sepConj_mono_left sepConj_mono_right
   pure_sepConj_intro_left pure_sepConj_elim_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open CryptoVerification.LibsignalSpqrV1.Proto (encodeVarint)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
@@ -308,32 +307,6 @@ theorem rustVecU8Own_eq_dataRest (block : BitVec 64 → Nat → SepProp)
       ptsToU64 (hdrPtr + 16#64) dq (BitVec.ofNat 64 bs.length) ∗
       VecDataRest block bufPtr dq cap bs := rfl
 
-theorem pull_pure_left (P : Prop) (A B : SepProp) :
-    ((⌜P⌝ ∗ A) ∗ B) = (⌜P⌝ ∗ (A ∗ B)) := by sep_perm
-
-theorem pull_pure_right (P : Prop) (A B : SepProp) :
-    (A ∗ (⌜P⌝ ∗ B)) = (⌜P⌝ ∗ (A ∗ B)) := by sep_perm
-
-macro "open_vec_ro " blk:term ", " ptr:term ", " dq:term ", " bs:term
-    " as " "⟨" fCap:ident ", " fBuf:ident ", " h24:ident ", " hLe:ident ", "
-    h63:ident ", " hNe:ident ", " hBnd:ident ", " hRep:ident "⟩" : tactic => `(tactic|
-  (rw [rustVecU8Own_eq_dataRest $blk $ptr $dq $bs]
-   simp only [Carbon.sepExists_sepConj_left, Carbon.sepExists_sepConj_right]
-   refine Reaches.exists_left fun $fCap => Reaches.exists_left fun $fBuf => ?_
-   simp only [LibsignalBinary.Proofs.Protocol.SessionEncode2.pull_pure_left,
-     LibsignalBinary.Proofs.Protocol.SessionEncode2.pull_pure_right]
-   refine Reaches.pure_left fun ⟨$h24, $hLe, $h63, $hNe, $hBnd⟩ => ?_
-   have $hRep :
-       (ptsToU64 $ptr $dq (BitVec.ofNat 64 $fCap) ∗
-        ptsToU64 ($ptr + 8#64) $dq $fBuf ∗
-        ptsToU64 ($ptr + 16#64) $dq (BitVec.ofNat 64 ($bs).length) ∗
-        VecDataRest $blk $fBuf $dq $fCap $bs) ⊢
-       RustVecU8Own $blk $ptr $dq $bs := by
-     rw [rustVecU8Own_eq_dataRest]
-     refine Entails.trans ?_ (sepExists_intro (fun c => ∃ₛ b, _) $fCap)
-     refine Entails.trans ?_ (sepExists_intro _ $fBuf)
-     exact pure_sepConj_intro_left ⟨$h24, $hLe, $h63, $hNe, $hBnd⟩ Entails.rfl))
-
 theorem madd_104_eq (basePtr : BitVec 64) {n : Nat} (hn : 104 * n < 2 ^ 64) :
     BitVec.ofNat 64 n * (BitVec.zeroExtend 64 (BitVec.truncate 32 104#64)) + basePtr =
       basePtr + BitVec.ofNat 64 (104 * n) := by
@@ -378,181 +351,5 @@ theorem step_ptr_104_bnd {curPtr : BitVec 64} {restLen : Nat}
   rw [BitVec.toNat_add, show (104#64 : BitVec 64).toNat = 104 from rfl,
       Nat.mod_eq_of_lt (by omega)]
   omega
-
-theorem orr_tag_wire2 {x0 : BitVec 64} {tag : BitVec 32} (ht : x0.truncate 32 = tag) :
-    BitVec.zeroExtend 64
-      ((BitVec.zeroExtend 64 (BitVec.truncate 32 2#64)).truncate 32 ||| (x0.truncate 32 <<< 3)) =
-    (((tag <<< 3) ||| 2#32).zeroExtend 64) := by
-  rw [ht, show (BitVec.zeroExtend 64 (BitVec.truncate 32 2#64)).truncate 32 = 2#32 from rfl,
-      BitVec.or_comm]
-
-theorem u32_bne_zero_of_beq_false {v : BitVec 32}
-    (h : ((v.zeroExtend 64).truncate 32 == 0#32) = false) : v ≠ 0#32 := by
-  intro hz; subst hz; simp at h
-
-theorem u32_eq_zero_of_beq_true {v : BitVec 32}
-    (h : ((v.zeroExtend 64).truncate 32 == 0#32) = true) : v = 0#32 := by
-  simpa [beq_iff_eq] using h
-
-/-! ## 3. First Half of `P034` `MessageKey` Iteration (`mk_iter_part1`, `+0x2a8..+0x3d8`) -/
-
-/-- Emits `0x22#8` + `MessageKey::encoded_len` varint + `index` (`tag 1`) in `P034`
-(`+0x2a8 .. +0x308`). -/
-theorem mk_iter_hdr_idx {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
-    (block : BitVec 64 → Nat → SepProp) (dq : Dfrac) (hpl : ProtocolPlacementCore pl)
-    (hcode : ctx ⊢ CodeAtomLoaded prostEncodeChainAtom pl)
-    (hmkCode : ctx ⊢ CodeAtomLoaded encLenMessageKeyAtom pl)
-    (hext : ProtocolProstPrimitives onExit pl ctx m)
-    (spFrame vecPtr bufPtr curPtr endPtr : BitVec 64) (cap : Nat) (rb0 : MachineRegs)
-    (hv : VecCapFacts vecPtr bufPtr cap) (hsp_al : spFrame.toNat % 16 = 0)
-    (mk : ProtoMessageKeyData) (curBs : List (BitVec 8)) (remBytes : Nat)
-    (hfit : curBs.length + (nestedMsgFieldLen (protoMessageKeyEncodedLen mk) + remBytes) ≤ cap)
-    (rb : MachineRegs) (Frame : SepProp) (finalPost : BitVec 64 → SepProp)
-    (hsp : rb.sp = spFrame) (h29 : rb.x29 = spFrame)
-    (h19 : rb.x19 = vecPtr) (h20 : rb.x20 = curPtr) (h24 : rb.x24 = endPtr)
-    (h25 : rb.x25 = 0x22#64) (h26 : rb.x26 = 0x08#64)
-    (h27 : rb.x27 = 0x1a#64) (h28 : rb.x28 = 0x12#64) (hsimd : SimdCsEq rb0 rb)
-    (hk : ∀ rb1 : MachineRegs,
-      rb1.sp = spFrame → rb1.x29 = spFrame →
-      rb1.x19 = vecPtr → rb1.x20 = curPtr → rb1.x24 = endPtr →
-      rb1.x25 = 0x22#64 → rb1.x26 = 0x08#64 → rb1.x27 = 0x1a#64 → rb1.x28 = 0x12#64 →
-      SimdCsEq rb0 rb1 →
-      Reaches onExit (pl.atomAddr prostEncodeChainAtom.id + 0x308#64)
-        (ctx ∗ regsOwn rb1 ∗ StackBelow spFrame 80 ∗
-         ProtoMessageKeyOwn block curPtr dq mk ∗
-         VecU8CapOwn vecPtr bufPtr cap
-           (curBs ++ [0x22#8] ++ encodeVarint (BitVec.ofNat 64 (encodeMessageKey mk).length) ++
-            encodeProto3U32 0x08#8 mk.index) ∗
-         Frame) finalPost) :
-    Reaches onExit (pl.atomAddr prostEncodeChainAtom.id + 0x2a8#64)
-      (ctx ∗ regsOwn rb ∗ StackBelow spFrame 80 ∗
-       ProtoMessageKeyOwn block curPtr dq mk ∗
-       VecU8CapOwn vecPtr bufPtr cap curBs ∗
-       Frame) finalPost := by
-  have hv_mklen := hpl.no_veneers prostEncodeChainAtom.id 0x2cc
-  have hv_v0 := hpl.no_veneers prostEncodeChainAtom.id 0x2d4
-  have hv_v1 := hpl.no_veneers prostEncodeChainAtom.id 0x304
-  have hc63 := hv.2.2.1
-  have hc64 : cap < 2 ^ 64 := by omega
-  have hmk_len_eq : (encodeMessageKey mk).length = protoMessageKeyEncodedLen mk :=
-    encodeMessageKey_length mk
-  have hmk_lt64 : protoMessageKeyEncodedLen mk < 2 ^ 64 := by
-    dsimp only [nestedMsgFieldLen] at hfit; omega
-  have hsp_cur : rb.sp.toNat % 16 = 0 := hsp ▸ hsp_al
-  have hrb : rb =
-      { rb with
-        sp := spFrame, x29 := spFrame, x19 := vecPtr, x20 := curPtr,
-        x24 := endPtr, x25 := 0x22#64, x26 := 0x08#64, x27 := 0x1a#64, x28 := 0x12#64 } := by
-    cases rb; dsimp only at *; rw [hsp, h29, h19, h20, h24, h25, h26, h27, h28]
-  rw [hrb]
-  have hfit_p0 : curBs.length + 1 ≤ cap := by
-    dsimp only [nestedMsgFieldLen] at hfit; omega
-  sep_rw [vecU8CapOwn_drop_pure curBs hfit_p0]
-  sym_steps
-  sym_branch hcap0
-  · exact False.elim (cap_eq_absurd hfit_p0 hc64 hcap0)
-  · sym_steps
-    rw [show (0x22#64 : BitVec 64).truncate 8 = 0x22#8 from rfl]
-    sep_rw [vecU8CapOwn_close_byte curBs 0x22#8 hv hfit_p0]
-    sym_call (message_key_encoded_len_atom_ok block curPtr dq mk hmkCode)
-    have hsimd1 := simdCsEq_step hsimd ‹CalleeSavedPreserved _ _›
-    sym_open_inv as ⟨hx0_mk⟩
-    sym_steps
-    rw [hx0_mk, ← hmk_len_eq]
-    have hfit_v0 : curBs.length + 1 +
-        (encodeVarint (BitVec.ofNat 64 (encodeMessageKey mk).length)).length ≤ cap := by
-      rw [SessionEncode1.encodeVarint_length, hmk_len_eq]
-      dsimp only [nestedMsgFieldLen] at hfit; omega
-    sym_call (hext.encode_varint_cap_ok (BitVec.ofNat 64 (encodeMessageKey mk).length)
-      vecPtr bufPtr cap (curBs ++ [0x22#8]))
-    have hsimd2 := simdCsEq_step hsimd1 ‹CalleeSavedPreserved _ _›
-    let bs0 := curBs ++ [0x22#8] ++ encodeVarint (BitVec.ofNat 64 (encodeMessageKey mk).length)
-    have hbs0_eq :
-        ((curBs ++ [0x22#8]) ++ encodeVarint (BitVec.ofNat 64 (encodeMessageKey mk).length)) = bs0 := by
-      simp [bs0, List.append_assoc]
-    rw [hbs0_eq]
-    dsimp only [ProtoMessageKeyOwn]
-    sym_bind_regs rbAfterHdr
-    refine Reaches.mono_pre
-      (P' := (∃ₛ pad : List (BitVec 8),
-        ⌜curPtr.toNat + 104 ≤ 2 ^ 64 ∧ pad.length = 4⌝ ∗
-        RustVecU8Own block curPtr dq mk.cipherKey ∗
-        RustVecU8Own block (curPtr + 24#64) dq mk.macKey ∗
-        RustVecU8Own block (curPtr + 48#64) dq mk.iv ∗
-        RustVecU8Own block (curPtr + 72#64) dq mk.seed ∗
-        ptsToU32 (curPtr + 96#64) dq mk.index ∗
-        ptsTo (curPtr + 100#64) dq pad) ∗
-        (ctx ∗ regsOwn rbAfterHdr ∗ StackBelow spFrame 80 ∗
-         VecU8CapOwn vecPtr bufPtr cap bs0 ∗ Frame))
-      (by sep_perm) ?_
-    rw [sepExists_sepConj_left]
-    refine Reaches.exists_left fun mkPad => ?_
-    refine Reaches.mono_pre
-      (P' := ⌜curPtr.toNat + 104 ≤ 2 ^ 64 ∧ mkPad.length = 4⌝ ∗
-        (ctx ∗ regsOwn rbAfterHdr ∗ StackBelow spFrame 80 ∗
-         RustVecU8Own block curPtr dq mk.cipherKey ∗
-         RustVecU8Own block (curPtr + 24#64) dq mk.macKey ∗
-         RustVecU8Own block (curPtr + 48#64) dq mk.iv ∗
-         RustVecU8Own block (curPtr + 72#64) dq mk.seed ∗
-         ptsToU32 (curPtr + 96#64) dq mk.index ∗
-         ptsTo (curPtr + 100#64) dq mkPad ∗
-         VecU8CapOwn vecPtr bufPtr cap bs0 ∗ Frame))
-      (by sep_perm) (Reaches.pure_left fun ⟨hcur104, hmkPad4⟩ => ?_)
-    have hpackMk :
-        (RustVecU8Own block curPtr dq mk.cipherKey ∗
-         RustVecU8Own block (curPtr + 24#64) dq mk.macKey ∗
-         RustVecU8Own block (curPtr + 48#64) dq mk.iv ∗
-         RustVecU8Own block (curPtr + 72#64) dq mk.seed ∗
-         ptsToU32 (curPtr + 96#64) dq mk.index ∗
-         ptsTo (curPtr + 100#64) dq mkPad) ⊢
-        ProtoMessageKeyOwn block curPtr dq mk := by
-      dsimp only [ProtoMessageKeyOwn]
-      refine Entails.trans ?_ (sepExists_intro _ mkPad)
-      exact pure_sepConj_intro_left ⟨hcur104, hmkPad4⟩ (by sep_perm)
-    have hfit_body : bs0.length + (protoMessageKeyEncodedLen mk + remBytes) ≤ cap := by
-      simp only [bs0, List.length_append, List.length_singleton,
-        SessionEncode1.encodeVarint_length, hmk_len_eq]
-      dsimp only [nestedMsgFieldLen] at hfit; omega
-    let bs1 := bs0 ++ encodeProto3U32 0x08#8 mk.index
-    sym_steps
-    sym_branch hidx0
-    · have hz : mk.index = 0#32 := by simpa [beq_iff_eq] using hidx0
-      have hbs1 : bs1 = bs0 := by simp [bs1, encodeProto3U32, hz]
-      sym_bind_regs rbI
-      refine Reaches.mono_pre (by
-        rw [← hbs1]; sep_rw [hpackMk]; dsimp only [bs1, bs0]; sep_frame)
-        (hk rbI rfl rfl rfl rfl rfl rfl rfl rfl rfl (simdCsEq_upd hsimd2 rfl))
-    · have hnz : mk.index ≠ 0#32 := by simpa [beq_eq_false_iff_ne] using hidx0
-      have hfit_i1 : bs0.length + 1 ≤ cap := by
-        dsimp only [protoMessageKeyEncodedLen] at hfit_body
-        have hfl := SessionEncode1.encodeProto3U32_length 0x08#8 mk.index
-        have hvb := SessionEncode1.encodeVarint_length_bounds (mk.index.zeroExtend 64)
-        simp only [encodeProto3U32, hnz, ↓reduceIte, List.length_append,
-          List.length_singleton] at hfl
-        omega
-      sep_rw [vecU8CapOwn_drop_pure bs0 hfit_i1]
-      sym_steps
-      sym_branch hcap1
-      · exact False.elim (cap_eq_absurd hfit_i1 hc64 hcap1)
-      · sym_steps
-        rw [show (0x08#64 : BitVec 64).truncate 8 = 0x08#8 from rfl]
-        sep_rw [vecU8CapOwn_close_byte bs0 0x08#8 hv hfit_i1]
-        have hfit_iv : bs0.length + 1 +
-            (encodeVarint (mk.index.zeroExtend 64)).length ≤ cap := by
-          dsimp only [protoMessageKeyEncodedLen] at hfit_body
-          have hfl := SessionEncode1.encodeProto3U32_length 0x08#8 mk.index
-          simp only [encodeProto3U32, hnz, ↓reduceIte, List.length_append,
-            List.length_singleton] at hfl
-          omega
-        sym_call (hext.encode_varint_cap_ok (mk.index.zeroExtend 64) vecPtr bufPtr cap
-          (bs0 ++ [0x08#8]))
-        have hsimd3 := simdCsEq_step hsimd2 ‹CalleeSavedPreserved _ _›
-        have hbs1_eq : (bs0 ++ [0x08#8]) ++ encodeVarint (mk.index.zeroExtend 64) = bs1 := by
-          simp [bs1, encodeProto3U32, hnz, List.append_assoc]
-        sym_bind_regs rbI
-        refine Reaches.mono_pre (by
-          rw [hbs1_eq]; sep_rw [hpackMk]; dsimp only [bs1, bs0]; sep_frame)
-          (hk rbI rfl rfl rfl rfl rfl rfl rfl rfl rfl (simdCsEq_upd hsimd3 rfl))
 
 end LibsignalBinary.Proofs.Protocol.SessionEncode2

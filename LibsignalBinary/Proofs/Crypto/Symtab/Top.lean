@@ -29,12 +29,12 @@ namespace LibsignalBinary.Proofs.Crypto.Symtab.Top
 
 open Arm64.Process (ElfImage findSymtabShdr parseSymtab parseSymtabEntries readStrtabCString
   listGetByte listReadU16LE listReadU32LE listReadU64LE)
-open Carbon.ObjLink (LinkPlacement)
-open Carbon.Process (withNat withList withNat_eq withList_eq fastDropBytes fastDropBytes_eq_drop
+open AtomSep.ObjLink (LinkPlacement)
+open AtomSep.Process (withNat withList withNat_eq withList_eq fastDropBytes fastDropBytes_eq_drop
   fastLenAndDropBytes fastLenAndDropBytes_eq fastTake fastTake_eq_take headU32B headU16NonZeroB
   pairStep drop4Raw drop8StepRaw drop8Raw drop16Raw drop24Raw)
-open Carbon.Pure (listReadU16LE_take listReadU32LE_take listReadU64LE_take)
-open LibsignalBinary.Proofs.Crypto.Spec (SymBst headU64B collectFuncSyms fastStartsWith
+open AtomSep.Pure (listReadU16LE_take listReadU32LE_take listReadU64LE_take)
+open LibsignalBinary.Proofs.Crypto.Spec (SymTrie headU64B collectFuncSyms fastStartsWith
   updateCountsForBucket walkSortedStrtab asciiNulBytes fastCheckSampleNttSymtab
   CryptoSampleNttSymtab kyberEncapsSym kyberDecapsSym kyberKeyGenSym mlkemFromSeedSym
   mlkemEncaps1Sym mlkemDecapsSym)
@@ -327,7 +327,7 @@ private theorem matchesAtOff_ascii_eq_beq {strtab : List (BitVec 8)} {strSize of
     rw [← hstr]
     exact String.ofList_toList
 
-/-! ## 3. `SymBst` Permutation Invariance & `collectFuncSyms` Correspondence -/
+/-! ## 3. `SymTrie` Permutation Invariance & `collectFuncSyms` Correspondence -/
 
 private def collectMatchingVals (pred : Nat → Bool) :
     List (Nat × List (BitVec 64)) → List (BitVec 64)
@@ -350,83 +350,102 @@ private theorem collectMatchingVals_append (pred : Nat → Bool)
     · simp [hp, ih]
 
 private theorem toListAux_eq_append :
-    ∀ (t : SymBst) (acc : List (Nat × List (BitVec 64))),
+    ∀ (t : SymTrie) (acc : List (Nat × List (BitVec 64))),
       t.toListAux acc = t.toListAux [] ++ acc
   | .empty, acc => rfl
-  | .node k vs l r, acc => by
-    simp only [SymBst.toListAux]
+  | .leaf _ _, acc => rfl
+  | .branch l r, acc => by
+    simp only [SymTrie.toListAux]
     rw [toListAux_eq_append l, toListAux_eq_append r acc,
-        toListAux_eq_append l ((k, vs) :: r.toListAux [])]
+        toListAux_eq_append l (r.toListAux [])]
     simp [List.append_assoc]
 
-private theorem collectMatchingVals_insert_perm (pred : Nat → Bool) (off : Nat) (v : BitVec 64) :
-    ∀ (t : SymBst),
-      List.Perm (collectMatchingVals pred ((t.insert off v).toListAux []))
-        ((if pred off then [v] else []) ++ collectMatchingVals pred (t.toListAux []))
-  | .empty => by
-    simp only [SymBst.insert, SymBst.toListAux, collectMatchingVals]
-    by_cases hp : pred off = true <;> simp [hp]
-  | .node k vs l r => by
-    have decomp (t1 t2 : SymBst) (vs' : List (BitVec 64)) :
-        collectMatchingVals pred ((SymBst.node k vs' t1 t2).toListAux []) =
-          collectMatchingVals pred (t1.toListAux []) ++
-            ((if pred k then vs' else []) ++ collectMatchingVals pred (t2.toListAux [])) := by
-      simp only [SymBst.toListAux]
-      rw [toListAux_eq_append t1 ((k, vs') :: t2.toListAux []), collectMatchingVals_append]
-      congr 1
-      simp only [collectMatchingVals]
-      by_cases hpk : pred k = true <;> simp [hpk]
-    simp only [SymBst.insert]
-    cases hlt1 : Nat.blt off k
-    · rw [Bool.cond_false]
-      cases hlt2 : Nat.blt k off
-      · rw [Bool.cond_false]
-        have heq : off = k := by
-          have h1 : ¬ off < k := fun h => by
-            have hb : Nat.blt off k = true := Nat.ble_eq_true_of_le (by omega)
-            rw [hlt1] at hb; cases hb
-          have h2 : ¬ k < off := fun h => by
-            have hb : Nat.blt k off = true := Nat.ble_eq_true_of_le (by omega)
-            rw [hlt2] at hb; cases hb
-          omega
-        subst heq
-        rw [decomp l r (v :: vs), decomp l r vs]
-        by_cases hp : pred off = true
-        · simp only [hp, ↓reduceIte, List.cons_append]
-          exact List.perm_append_comm_assoc (collectMatchingVals pred (l.toListAux [])) [v]
-            (vs ++ collectMatchingVals pred (r.toListAux []))
-        · simp [hp]
-      · rw [Bool.cond_true]
-        rw [decomp l (r.insert off v) vs, decomp l r vs]
-        have ihr := collectMatchingVals_insert_perm pred off v r
-        have p1 := List.Perm.append_left (if pred k then vs else []) ihr
-        have p2 := List.perm_append_comm_assoc (if pred k then vs else [])
-          (if pred off then [v] else []) (collectMatchingVals pred (r.toListAux []))
-        have p3 := List.Perm.append_left (collectMatchingVals pred (l.toListAux []))
-          (p1.trans p2)
-        exact p3.trans (List.perm_append_comm_assoc
-          (collectMatchingVals pred (l.toListAux []))
-          (if pred off then [v] else [])
-          ((if pred k then vs else []) ++ collectMatchingVals pred (r.toListAux [])))
-    · rw [Bool.cond_true]
-      rw [decomp (l.insert off v) r vs, decomp l r vs]
-      have ihl := collectMatchingVals_insert_perm pred off v l
-      have p1 := List.Perm.append_right
-        ((if pred k then vs else []) ++ collectMatchingVals pred (r.toListAux [])) ihl
-      simpa [List.append_assoc] using p1
+private theorem collectMatchingVals_branch (pred : Nat → Bool) (l r : SymTrie) :
+    collectMatchingVals pred ((SymTrie.branch l r).toListAux []) =
+      collectMatchingVals pred (l.toListAux []) ++ collectMatchingVals pred (r.toListAux []) := by
+  simp only [SymTrie.toListAux]
+  rw [toListAux_eq_append l (r.toListAux []), collectMatchingVals_append]
 
-private theorem collectFuncSyms_cursor_and_perm {strtab : List (BitVec 8)} {strSize : Nat}
+private theorem collectMatchingVals_insertAt_perm (pred : Nat → Bool) (off : Nat) (v : BitVec 64) :
+    ∀ (bit : Nat) (t t' : SymTrie),
+      t.insertAt bit off v = some t' →
+      List.Perm (collectMatchingVals pred (t'.toListAux []))
+        ((if pred off then [v] else []) ++ collectMatchingVals pred (t.toListAux []))
+  | 0, .empty, t', h => by
+    simp only [SymTrie.insertAt, Option.some.injEq] at h
+    subst h
+    simp only [SymTrie.toListAux, collectMatchingVals]
+    by_cases hp : pred off = true <;> simp [hp]
+  | 0, .leaf k vs, t', h => by
+    simp only [SymTrie.insertAt] at h
+    cases heq : Nat.beq off k
+    · simp [heq] at h
+    · simp only [heq, Bool.cond_true, Option.some.injEq] at h
+      subst h
+      have hok : off = k := Nat.eq_of_beq_eq_true heq
+      subst hok
+      simp only [SymTrie.toListAux, collectMatchingVals]
+      by_cases hp : pred off = true <;> simp [hp]
+  | 0, .branch _ _, _, h => by simp [SymTrie.insertAt] at h
+  | bit + 1, .empty, t', h => by
+    simp only [SymTrie.insertAt, Option.some.injEq] at h
+    subst h
+    simp only [SymTrie.toListAux, collectMatchingVals]
+    by_cases hp : pred off = true <;> simp [hp]
+  | bit + 1, .branch l r, t', h => by
+    simp only [SymTrie.insertAt] at h
+    cases hb : Nat.beq ((off >>> bit) &&& 1) 0
+    · simp only [hb, Bool.cond_false, Option.map_eq_some_iff] at h
+      rcases h with ⟨r', hr', rfl⟩
+      rw [collectMatchingVals_branch, collectMatchingVals_branch]
+      have ihr := collectMatchingVals_insertAt_perm pred off v bit r r' hr'
+      exact (List.Perm.append_left _ ihr).trans (List.perm_append_comm_assoc _ _ _)
+    · simp only [hb, Bool.cond_true, Option.map_eq_some_iff] at h
+      rcases h with ⟨l', hl', rfl⟩
+      rw [collectMatchingVals_branch, collectMatchingVals_branch]
+      have ihl := collectMatchingVals_insertAt_perm pred off v bit l l' hl'
+      simpa [List.append_assoc] using List.Perm.append_right _ ihl
+  | bit + 1, .leaf k vs, t', h => by
+    simp only [SymTrie.insertAt] at h
+    cases heq : Nat.beq off k
+    · simp only [heq, Bool.cond_false] at h
+      set l0 : SymTrie := bif Nat.beq ((k >>> bit) &&& 1) 0 then .leaf k vs else .empty
+      set r0 : SymTrie := bif Nat.beq ((k >>> bit) &&& 1) 0 then .empty else .leaf k vs
+      have hlr : collectMatchingVals pred (l0.toListAux []) ++
+          collectMatchingVals pred (r0.toListAux []) =
+          collectMatchingVals pred ((SymTrie.leaf k vs).toListAux []) := by
+        dsimp only [l0, r0]
+        cases Nat.beq ((k >>> bit) &&& 1) 0 <;> simp [SymTrie.toListAux, collectMatchingVals]
+      cases hb : Nat.beq ((off >>> bit) &&& 1) 0
+      · simp only [hb, Bool.cond_false, Option.map_eq_some_iff] at h
+        rcases h with ⟨r', hr', rfl⟩
+        rw [collectMatchingVals_branch, ← hlr]
+        have ihr := collectMatchingVals_insertAt_perm pred off v bit r0 r' hr'
+        exact (List.Perm.append_left _ ihr).trans (List.perm_append_comm_assoc _ _ _)
+      · simp only [hb, Bool.cond_true, Option.map_eq_some_iff] at h
+        rcases h with ⟨l', hl', rfl⟩
+        rw [collectMatchingVals_branch, ← hlr]
+        have ihl := collectMatchingVals_insertAt_perm pred off v bit l0 l' hl'
+        simpa [List.append_assoc] using List.Perm.append_right _ ihl
+    · simp only [heq, Bool.cond_true, Option.some.injEq] at h
+      subst h
+      have hok : off = k := Nat.eq_of_beq_eq_true heq
+      subst hok
+      simp only [SymTrie.toListAux, collectMatchingVals]
+      by_cases hp : pred off = true <;> simp [hp]
+
+private theorem collectFuncSyms_cursor_and_perm {strtab : List (BitVec 8)} {strSize depth : Nat}
     {s : String} (hs : ValidAsciiSym s) :
-    ∀ (n : Nat) (cur : List (BitVec 8)) (bst bst' : SymBst) (afterSym : List (BitVec 8))
+    ∀ (n : Nat) (cur : List (BitVec 8)) (tr tr' : SymTrie) (afterSym : List (BitVec 8))
       (acc syms : List (String × BitVec 64)),
-      collectFuncSyms strSize n cur bst = some (bst', afterSym) →
+      collectFuncSyms strSize depth n cur tr = some (tr', afterSym) →
       parseSymtabEntries strtab strSize n cur acc = .ok syms →
       List.Perm (collectMatchingVals (matchesAtOff strtab strSize (asciiNulBytes s))
-        (bst.toListAux [])) ((acc.filter (·.1 == s)).map Prod.snd) →
+        (tr.toListAux [])) ((acc.filter (·.1 == s)).map Prod.snd) →
       afterSym = cur.drop (n * 24) ∧
       List.Perm (collectMatchingVals (matchesAtOff strtab strSize (asciiNulBytes s))
-        (bst'.toListAux [])) ((syms.filter (·.1 == s)).map Prod.snd)
-  | 0, cur, bst, bst', afterSym, acc, syms, hcol, hparse, hperm => by
+        (tr'.toListAux [])) ((syms.filter (·.1 == s)).map Prod.snd)
+  | 0, cur, tr, tr', afterSym, acc, syms, hcol, hparse, hperm => by
     simp only [collectFuncSyms, Option.some.injEq, Prod.mk.injEq] at hcol
     rcases hcol with ⟨rfl, rfl⟩
     simp only [parseSymtabEntries, Except.ok.injEq] at hparse
@@ -434,7 +453,7 @@ private theorem collectFuncSyms_cursor_and_perm {strtab : List (BitVec 8)} {strS
     refine ⟨by simp, ?_⟩
     rw [List.filter_reverse, List.map_reverse]
     exact hperm.trans (List.reverse_perm _).symm
-  | n + 1, cur, bst, bst', afterSym, acc, syms, hcol, hparse, hperm => by
+  | n + 1, cur, tr, tr', afterSym, acc, syms, hcol, hparse, hperm => by
     simp only [collectFuncSyms, withList_eq, withNat_eq, drop24Raw_eq_drop, drop4Raw_eq_drop] at hcol
     simp only [parseSymtabEntries] at hparse
     have hdrop_mul : (cur.drop 24).drop (n * 24) = cur.drop ((n + 1) * 24) := by
@@ -450,7 +469,7 @@ private theorem collectFuncSyms_cursor_and_perm {strtab : List (BitVec 8)} {strS
         have hcond : ((listGetByte cur 4 &&& 0xf) == 2 && listReadU16LE cur 6 != 0) = false := by
           rw [hgb4, ← nat_beq_eq_beq, hb4]; rfl
         simp only [hcond, Bool.false_eq_true, ↓reduceIte] at hparse
-        rcases collectFuncSyms_cursor_and_perm hs n (cur.drop 24) bst bst' afterSym acc syms
+        rcases collectFuncSyms_cursor_and_perm hs n (cur.drop 24) tr tr' afterSym acc syms
           hcol hparse hperm with ⟨hafter, hp'⟩
         exact ⟨hafter.trans hdrop_mul, hp'⟩
       · simp only [hb4, Bool.cond_true] at hcol
@@ -468,7 +487,7 @@ private theorem collectFuncSyms_cursor_and_perm {strtab : List (BitVec 8)} {strS
           cases hu16 : (listReadU16LE cur 6 != 0)
           · simp only [hu16, Bool.cond_false] at hcol
             simp only [hb4_true, hu16, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at hparse
-            rcases collectFuncSyms_cursor_and_perm hs n (cur.drop 24) bst bst' afterSym acc syms
+            rcases collectFuncSyms_cursor_and_perm hs n (cur.drop 24) tr tr' afterSym acc syms
               hcol hparse hperm with ⟨hafter, hp'⟩
             exact ⟨hafter.trans hdrop_mul, hp'⟩
           · simp only [hu16, Bool.cond_true, headU32B_eq, headU64B_drop8Raw] at hcol
@@ -491,28 +510,32 @@ private theorem collectFuncSyms_cursor_and_perm {strtab : List (BitVec 8)} {strS
                 | some name =>
                   simp only [hread] at hparse
                   let stVal := BitVec.ofNat 64 (listReadU64LE cur 8)
-                  let pred := matchesAtOff strtab strSize (asciiNulBytes s)
-                  have hpred_eq : pred stName = (name == s) :=
-                    matchesAtOff_ascii_eq_beq hs hread
-                  have hins := collectMatchingVals_insert_perm pred stName stVal bst
-                  have hperm_next :
-                      List.Perm (collectMatchingVals pred ((bst.insert stName stVal).toListAux []))
-                        ((((name, stVal) :: acc).filter (·.1 == s)).map Prod.snd) := by
-                    have hrhs : ((((name, stVal) :: acc).filter (·.1 == s)).map Prod.snd) =
-                        (if pred stName then [stVal] else []) ++
-                          ((acc.filter (·.1 == s)).map Prod.snd) := by
-                      rw [hpred_eq]
-                      by_cases hns : (name == s) = true <;> simp [hns]
-                    rw [hrhs]
-                    exact hins.trans (List.Perm.append_left _ hperm)
-                  rcases collectFuncSyms_cursor_and_perm hs n (cur.drop 24)
-                    (bst.insert stName stVal) bst' afterSym ((name, stVal) :: acc) syms
-                    hcol hparse hperm_next with ⟨hafter, hp'⟩
-                  exact ⟨hafter.trans hdrop_mul, hp'⟩
+                  cases hins : tr.insertAt depth stName stVal with
+                  | none => simp [stVal, hins] at hcol
+                  | some tr1 =>
+                    simp only [stVal, hins] at hcol
+                    let pred := matchesAtOff strtab strSize (asciiNulBytes s)
+                    have hpred_eq : pred stName = (name == s) :=
+                      matchesAtOff_ascii_eq_beq hs hread
+                    have hperm_ins := collectMatchingVals_insertAt_perm pred stName stVal depth tr tr1 hins
+                    have hperm_next :
+                        List.Perm (collectMatchingVals pred (tr1.toListAux []))
+                          ((((name, stVal) :: acc).filter (·.1 == s)).map Prod.snd) := by
+                      have hrhs : ((((name, stVal) :: acc).filter (·.1 == s)).map Prod.snd) =
+                          (if pred stName then [stVal] else []) ++
+                            ((acc.filter (·.1 == s)).map Prod.snd) := by
+                        rw [hpred_eq]
+                        by_cases hns : (name == s) = true <;> simp [hns]
+                      rw [hrhs]
+                      exact hperm_ins.trans (List.Perm.append_left _ hperm)
+                    rcases collectFuncSyms_cursor_and_perm hs n (cur.drop 24)
+                      tr1 tr' afterSym ((name, stVal) :: acc) syms
+                      hcol hparse hperm_next with ⟨hafter, hp'⟩
+                    exact ⟨hafter.trans hdrop_mul, hp'⟩
             · simp only [hn0, Bool.cond_true] at hcol
               have hn0' : (stName == 0) = true := by rw [← nat_beq_eq_beq, hn0]
               simp only [hn0', ↓reduceIte] at hparse
-              rcases collectFuncSyms_cursor_and_perm hs n (cur.drop 24) bst bst' afterSym acc syms
+              rcases collectFuncSyms_cursor_and_perm hs n (cur.drop 24) tr tr' afterSym acc syms
                 hcol hparse hperm with ⟨hafter, hp'⟩
               exact ⟨hafter.trans hdrop_mul, hp'⟩
 
@@ -724,22 +747,109 @@ private theorem validAscii_mlkemDecaps : ValidAsciiSym mlkemDecapsSym :=
 private theorem validAscii_kyberKeyGen : ValidAsciiSym kyberKeyGenSym :=
   validAsciiSym_of_bool (by decide)
 
-private theorem oneTarget_lookupUnique {strtab cur afterSym : List (BitVec 8)}
-    {strSize nGlob i : Nat} {bst : SymBst} {syms : List (String × BitVec 64)}
+private theorem parseSymtabEntries_append {strtab : List (BitVec 8)} {strSize : Nat} :
+    ∀ (n : Nat) (cur : List (BitVec 8)) (acc0 acc1 syms : List (String × BitVec 64)),
+      parseSymtabEntries strtab strSize n cur acc0 = .ok syms →
+      parseSymtabEntries strtab strSize n cur (acc0 ++ acc1) = .ok (acc1.reverse ++ syms)
+  | 0, _, acc0, acc1, syms, h => by
+    simp only [parseSymtabEntries, Except.ok.injEq] at h ⊢
+    subst h
+    exact List.reverse_append
+  | n + 1, cur, acc0, acc1, syms, h => by
+    simp only [parseSymtabEntries] at h ⊢
+    by_cases hc : ((listGetByte cur 4 &&& 0xf) == 2 && listReadU16LE cur 6 != 0) = true
+    · simp only [hc, ↓reduceIte] at h ⊢
+      by_cases h0 : (listReadU32LE cur 0 == 0) = true
+      · simp only [h0, ↓reduceIte] at h ⊢
+        exact parseSymtabEntries_append n _ acc0 acc1 syms h
+      · simp only [h0, Bool.false_eq_true, ↓reduceIte] at h ⊢
+        by_cases hge : listReadU32LE cur 0 ≥ strSize
+        · simp [hge] at h
+        · simp only [hge, ↓reduceIte] at h ⊢
+          cases hread : readStrtabCString (strSize - listReadU32LE cur 0)
+              (strtab.drop (listReadU32LE cur 0)) [] with
+          | none => simp [hread] at h
+          | some name =>
+            simp only [hread] at h ⊢
+            exact parseSymtabEntries_append n _
+              ((name, BitVec.ofNat 64 (listReadU64LE cur 8)) :: acc0) acc1 syms h
+    · simp only [hc, Bool.false_eq_true, ↓reduceIte] at h ⊢
+      exact parseSymtabEntries_append n _ acc0 acc1 syms h
+
+private theorem filter_filter_comm {α : Type} (p q : α → Bool) :
+    ∀ (xs : List α), (xs.filter p).filter q = (xs.filter q).filter p
+  | [] => rfl
+  | x :: xs => by
+    cases hp : p x <;> cases hq : q x <;> simp [hp, hq, filter_filter_comm p q xs]
+
+private theorem lookupUnique_append_filterUnambiguous {s : String} {expAddr : BitVec 64}
+    {globalSyms localSyms : List (String × BitVec 64)}
+    (h : ((localSyms ++ globalSyms).filter (·.1 == s)).map Prod.snd = [expAddr]) :
+    Arm64.Obj.lookupUnique s (globalSyms ++ Arm64.Process.filterUnambiguousSymbols localSyms) =
+      some expAddr := by
+  apply lookupUnique_of_filter_map_snd
+  rw [List.filter_append, List.map_append] at h ⊢
+  unfold Arm64.Process.filterUnambiguousSymbols
+  rw [filter_filter_comm]
+  cases hl : localSyms.filter (·.1 == s) with
+  | nil =>
+    rw [hl] at h
+    simpa using h
+  | cons p rest =>
+    rw [hl] at h
+    rcases rest with _ | ⟨_, _⟩
+    · simp only [List.map_cons, List.map_nil, List.cons_append, List.nil_append, List.cons.injEq,
+        List.map_eq_nil_iff] at h
+      rcases h with ⟨hp2, hg⟩
+      have hmem : p ∈ localSyms.filter (·.1 == s) := by rw [hl]; exact List.mem_cons_self
+      have hp1 : (p.1 == s) = true := (List.mem_filter.mp hmem).2
+      have hkeep : (localSyms.all fun q => q.1 != p.1 || q.2 == p.2) = true := by
+        rw [List.all_eq_true]
+        intro q hq
+        by_cases hqp : (q.1 == p.1) = true
+        · have hqs : (q.1 == s) = true := by
+            rw [beq_iff_eq] at hqp hp1 ⊢; exact hqp.trans hp1
+          have hqmem : q ∈ localSyms.filter (·.1 == s) := List.mem_filter.mpr ⟨hq, hqs⟩
+          rw [hl, List.mem_singleton] at hqmem
+          subst hqmem
+          simp
+        · simp [bne, hqp]
+      rw [hg, List.map_nil, List.nil_append, List.filter_cons, hkeep]
+      simp [hp2]
+    · simp at h
+
+private theorem oneTarget_lookupUnique {strtab cur atGlob afterSym : List (BitVec 8)}
+    {strSize depth shInfo nGlob i : Nat} {tr1 tr : SymTrie}
+    {globalSyms localSyms : List (String × BitVec 64)}
     {targets : List (List (BitVec 8) × BitVec 64)} {counts : List Nat}
     {s : String} {expAddr : BitVec 64}
     (hs : ValidAsciiSym s)
     (ht : targets[i]? = some (asciiNulBytes s, expAddr))
     (hc : counts[i]? = some 0)
-    (hcol : collectFuncSyms strSize nGlob cur .empty = some (bst, afterSym))
-    (hsym : parseSymtabEntries strtab strSize nGlob cur [] = .ok syms)
-    (hwalk : walkSortedStrtab strSize targets 0 (strtab.drop 0) (bst.toListAux []) counts = true) :
-    Arm64.Obj.lookupUnique s syms = some expAddr := by
-  have hperm := (collectFuncSyms_cursor_and_perm hs nGlob cur .empty bst afterSym [] syms
-    hcol hsym List.Perm.nil).2
-  have hvals := (walkSortedStrtab_one_sound ht (bst.toListAux []) 0 counts 0 hc hwalk).2 rfl
+    (hcol1 : collectFuncSyms strSize depth shInfo cur .empty = some (tr1, atGlob))
+    (hcol2 : collectFuncSyms strSize depth nGlob atGlob tr1 = some (tr, afterSym))
+    (hlocal : parseSymtabEntries strtab strSize shInfo cur [] = .ok localSyms)
+    (hglobal : parseSymtabEntries strtab strSize nGlob (cur.drop (shInfo * 24)) [] = .ok globalSyms)
+    (hwalk : walkSortedStrtab strSize targets 0 (strtab.drop 0) (tr.toListAux []) counts = true) :
+    Arm64.Obj.lookupUnique s (globalSyms ++ Arm64.Process.filterUnambiguousSymbols localSyms) =
+      some expAddr := by
+  have h1 := collectFuncSyms_cursor_and_perm hs shInfo cur .empty tr1 atGlob [] localSyms
+    hcol1 hlocal List.Perm.nil
+  have hglob' : parseSymtabEntries strtab strSize nGlob atGlob localSyms.reverse =
+      .ok (localSyms ++ globalSyms) := by
+    rw [h1.1]
+    have hp := parseSymtabEntries_append nGlob (cur.drop (shInfo * 24)) [] localSyms.reverse
+      globalSyms hglobal
+    simpa using hp
+  have hp1_rev : List.Perm (collectMatchingVals (matchesAtOff strtab strSize (asciiNulBytes s))
+      (tr1.toListAux [])) ((localSyms.reverse.filter (·.1 == s)).map Prod.snd) := by
+    rw [List.filter_reverse, List.map_reverse]
+    exact h1.2.trans (List.reverse_perm _).symm
+  have hperm := (collectFuncSyms_cursor_and_perm hs nGlob atGlob tr1 tr afterSym
+    localSyms.reverse (localSyms ++ globalSyms) hcol2 hglob' hp1_rev).2
+  have hvals := (walkSortedStrtab_one_sound ht (tr.toListAux []) 0 counts 0 hc hwalk).2 rfl
   rw [hvals] at hperm
-  exact lookupUnique_of_filter_map_snd (List.perm_singleton.mp hperm.symm)
+  exact lookupUnique_append_filterUnambiguous (List.perm_singleton.mp hperm.symm)
 
 theorem symtab_sound_proof {elfBytes : List (BitVec 8)} {elf : ElfImage}
     {fileSize symStart : Nat} {pl : LinkPlacement}
@@ -791,8 +901,8 @@ theorem symtab_sound_proof {elfBytes : List (BitVec 8)} {elf : ElfImage}
         rcases info with ⟨shOffset, shSize, shLink, shInfo, shEntsize⟩
         simp only [hfind] at hfast hsym
         by_cases hg3 : (shEntsize != 24 || shSize % 24 != 0 ||
-            decide (shInfo > shSize / 24) || shOffset + shInfo * 24 != symStart ||
-            decide (symStart + (shSize / 24 - shInfo) * 24 >
+            decide (shInfo > shSize / 24) || shOffset != symStart ||
+            decide (symStart + (shSize / 24) * 24 >
               listReadU64LE (((elfBytes.drop eShoff).take (eShnum * 64)).drop (shLink * 64)) 24) ||
             decide (shLink ≥ eShnum) ||
             listReadU32LE (((elfBytes.drop eShoff).take (eShnum * 64)).drop (shLink * 64)) 4 != 3 ||
@@ -825,10 +935,8 @@ theorem symtab_sound_proof {elfBytes : List (BitVec 8)} {elf : ElfImage}
             at hsymEnd_le hstrEnd_le hfast hsym
           generalize listReadU64LE ((elfBytes.drop eShoff).drop (shLink * 64)) 32 = strSize
             at hstrEnd_le hfast hsym
-          have hshSize_bound : ¬ (shOffset + shSize > fileSize) := by
+          have hshSize_bound : ¬ (symStart + shSize > fileSize) := by
             have hdiv : shSize = (shSize / 24) * 24 := by omega
-            have hsplit : (shSize / 24) * 24 = shInfo * 24 + (shSize / 24 - shInfo) * 24 := by
-              rw [← Nat.add_mul, Nat.add_sub_of_le (by omega)]
             omega
           have hent_b : (shEntsize != 24) = false := by simp [hent_eq]
           have hmod_b : (shSize % 24 != 0) = false := by simp [hmod_eq]
@@ -837,34 +945,83 @@ theorem symtab_sound_proof {elfBytes : List (BitVec 8)} {elf : ElfImage}
           have hstype_b : (listReadU32LE ((elfBytes.drop eShoff).drop (shLink * 64)) 4 != 3) = false := by
             rw [hstrType_eq]; rfl
           have hsend_b : ¬ (strOffset + strSize > fileSize) := by omega
+          rw [hsymStart_eq] at hsym
           simp only [hent_b, hshSize_bound, hmod_b, hinfo_b, hlink_b, hstype_b, hsend_b,
-            Bool.false_eq_true, ↓reduceIte, hsymStart_eq] at hsym
-          cases hcol : collectFuncSyms strSize (shSize / 24 - shInfo) (elfBytes.drop symStart) .empty with
-          | none => simp [hcol] at hfast
-          | some res =>
-            rcases res with ⟨bst, afterSym⟩
-            simp only [hcol, withList_eq] at hfast
-            have hafter := (collectFuncSyms_cursor_and_perm validAscii_kyberEncaps
-              (shSize / 24 - shInfo) (elfBytes.drop symStart) .empty bst afterSym [] elf.symbols
-              hcol hsym List.Perm.nil).1
-            have hatStr : fastDropBytes (strOffset - (symStart + (shSize / 24 - shInfo) * 24))
-                afterSym = (elfBytes.drop strOffset).drop 0 := by
-              rw [hafter, fastDropBytes_eq_drop, List.drop_drop, List.drop_drop, List.drop_zero,
-                  show symStart + ((shSize / 24 - shInfo) * 24 +
-                    (strOffset - (symStart + (shSize / 24 - shInfo) * 24))) = strOffset by omega]
-            rw [hatStr] at hfast
-            refine
-              { lookup_kyber_encaps :=
-                  oneTarget_lookupUnique (i := 0) validAscii_kyberEncaps rfl rfl hcol hsym hfast
-                lookup_kyber_decaps :=
-                  oneTarget_lookupUnique (i := 1) validAscii_kyberDecaps rfl rfl hcol hsym hfast
-                lookup_mlkem_from_seed :=
-                  oneTarget_lookupUnique (i := 2) validAscii_mlkemFromSeed rfl rfl hcol hsym hfast
-                lookup_mlkem_encaps1 :=
-                  oneTarget_lookupUnique (i := 3) validAscii_mlkemEncaps1 rfl rfl hcol hsym hfast
-                lookup_mlkem_decaps :=
-                  oneTarget_lookupUnique (i := 4) validAscii_mlkemDecaps rfl rfl hcol hsym hfast
-                lookup_kyber_keygen :=
-                  oneTarget_lookupUnique (i := 5) validAscii_kyberKeyGen rfl rfl hcol hsym hfast }
+            Bool.false_eq_true, ↓reduceIte] at hsym
+          cases hglob : parseSymtabEntries (elfBytes.drop strOffset) strSize
+              (shSize / 24 - shInfo) (elfBytes.drop (symStart + shInfo * 24)) [] with
+          | error _ => simp [hglob] at hsym
+          | ok globalSyms =>
+            simp only [hglob] at hsym
+            cases hloc : parseSymtabEntries (elfBytes.drop strOffset) strSize
+                shInfo (elfBytes.drop symStart) [] with
+            | error _ => simp [hloc] at hsym
+            | ok localSyms =>
+              simp only [hloc, Except.ok.injEq] at hsym
+              have hglob_drop : parseSymtabEntries (elfBytes.drop strOffset) strSize
+                  (shSize / 24 - shInfo) ((elfBytes.drop symStart).drop (shInfo * 24)) [] =
+                  .ok globalSyms := by
+                rw [List.drop_drop]; exact hglob
+              set depth := if strSize ≤ 1048576 then 20 else 32
+              cases hcol1 : collectFuncSyms strSize depth shInfo (elfBytes.drop symStart) .empty with
+              | none => simp [hcol1] at hfast
+              | some res1 =>
+                rcases res1 with ⟨tr1, atGlob⟩
+                simp only [hcol1] at hfast
+                cases hcol2 : collectFuncSyms strSize depth (shSize / 24 - shInfo) atGlob tr1 with
+                | none => simp [hcol2] at hfast
+                | some res =>
+                  rcases res with ⟨tr, afterSym⟩
+                  simp only [hcol2, withList_eq] at hfast
+                  have hatGlob := (collectFuncSyms_cursor_and_perm validAscii_kyberEncaps
+                    shInfo (elfBytes.drop symStart) .empty tr1 atGlob [] localSyms
+                    hcol1 hloc List.Perm.nil).1
+                  have hglob' : parseSymtabEntries (elfBytes.drop strOffset) strSize
+                      (shSize / 24 - shInfo) atGlob localSyms.reverse =
+                      .ok (localSyms ++ globalSyms) := by
+                    rw [hatGlob]
+                    simpa using parseSymtabEntries_append (shSize / 24 - shInfo)
+                      ((elfBytes.drop symStart).drop (shInfo * 24)) [] localSyms.reverse
+                      globalSyms hglob_drop
+                  have hp1_rev : List.Perm
+                      (collectMatchingVals (matchesAtOff (elfBytes.drop strOffset) strSize
+                        (asciiNulBytes kyberEncapsSym)) (tr1.toListAux []))
+                      ((localSyms.reverse.filter (·.1 == kyberEncapsSym)).map Prod.snd) := by
+                    rw [List.filter_reverse, List.map_reverse]
+                    exact (collectFuncSyms_cursor_and_perm validAscii_kyberEncaps
+                      shInfo (elfBytes.drop symStart) .empty tr1 atGlob [] localSyms
+                      hcol1 hloc List.Perm.nil).2.trans (List.reverse_perm _).symm
+                  have hafter := (collectFuncSyms_cursor_and_perm validAscii_kyberEncaps
+                    (shSize / 24 - shInfo) atGlob tr1 tr afterSym localSyms.reverse
+                    (localSyms ++ globalSyms) hcol2 hglob' hp1_rev).1
+                  have hatStr : fastDropBytes (strOffset - (symStart + (shSize / 24) * 24))
+                      afterSym = (elfBytes.drop strOffset).drop 0 := by
+                    rw [hafter, hatGlob, fastDropBytes_eq_drop, List.drop_drop, List.drop_drop,
+                        List.drop_drop, List.drop_zero]
+                    congr 1
+                    have hsplit : shInfo * 24 + (shSize / 24 - shInfo) * 24 =
+                        (shSize / 24) * 24 := by
+                      rw [← Nat.add_mul, Nat.add_sub_of_le (by omega)]
+                    omega
+                  rw [hatStr] at hfast
+                  refine
+                    { lookup_kyber_encaps := hsym ▸
+                        oneTarget_lookupUnique (i := 0) validAscii_kyberEncaps rfl rfl
+                          hcol1 hcol2 hloc hglob_drop hfast
+                      lookup_kyber_decaps := hsym ▸
+                        oneTarget_lookupUnique (i := 1) validAscii_kyberDecaps rfl rfl
+                          hcol1 hcol2 hloc hglob_drop hfast
+                      lookup_mlkem_from_seed := hsym ▸
+                        oneTarget_lookupUnique (i := 2) validAscii_mlkemFromSeed rfl rfl
+                          hcol1 hcol2 hloc hglob_drop hfast
+                      lookup_mlkem_encaps1 := hsym ▸
+                        oneTarget_lookupUnique (i := 3) validAscii_mlkemEncaps1 rfl rfl
+                          hcol1 hcol2 hloc hglob_drop hfast
+                      lookup_mlkem_decaps := hsym ▸
+                        oneTarget_lookupUnique (i := 4) validAscii_mlkemDecaps rfl rfl
+                          hcol1 hcol2 hloc hglob_drop hfast
+                      lookup_kyber_keygen := hsym ▸
+                        oneTarget_lookupUnique (i := 5) validAscii_kyberKeyGen rfl rfl
+                          hcol1 hcol2 hloc hglob_drop hfast }
 
 end LibsignalBinary.Proofs.Crypto.Symtab.Top

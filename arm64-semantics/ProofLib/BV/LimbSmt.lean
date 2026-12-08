@@ -320,30 +320,30 @@ theorem bv_neg_toNat_int {w : Nat} (x : BitVec w) :
     omega
 
 private theorem addWithCarry_c_iff {w : Nat} (x y : BitVec w) (cin : Bool) :
-    (Carbon.AddWithCarry x y cin).2.c = true ↔
+    (AtomSep.AddWithCarry x y cin).2.c = true ↔
       2 ^ w ≤ x.toNat + y.toNat + (if cin then 1 else 0) := by
   have hx : x.toNat < 2 ^ w := x.isLt
   have hy : y.toNat < 2 ^ w := y.isLt
   cases cin with
   | false =>
     have h := bv_addWithCarry_toNat_int x y false
-    have hres : (Carbon.AddWithCarry x y false).1.toNat < 2 ^ w := (Carbon.AddWithCarry x y false).1.isLt
-    cases hc : (Carbon.AddWithCarry x y false).2.c <;>
+    have hres : (AtomSep.AddWithCarry x y false).1.toNat < 2 ^ w := (AtomSep.AddWithCarry x y false).1.isLt
+    cases hc : (AtomSep.AddWithCarry x y false).2.c <;>
       simp only [hc, ↓reduceIte, Bool.false_eq_true, false_iff, true_iff,
                  Int.one_mul, Int.zero_mul, Int.add_zero] at h ⊢ <;>
       omega
   | true =>
     have h := bv_addWithCarry_toNat_int x y true
-    have hres : (Carbon.AddWithCarry x y true).1.toNat < 2 ^ w := (Carbon.AddWithCarry x y true).1.isLt
-    cases hc : (Carbon.AddWithCarry x y true).2.c <;>
+    have hres : (AtomSep.AddWithCarry x y true).1.toNat < 2 ^ w := (AtomSep.AddWithCarry x y true).1.isLt
+    cases hc : (AtomSep.AddWithCarry x y true).2.c <;>
       simp only [hc, ↓reduceIte, Bool.false_eq_true, false_iff, true_iff,
                  Int.one_mul, Int.zero_mul, Int.add_zero] at h ⊢ <;>
       omega
 
 theorem addWithCarry_c_ite_nat {w : Nat} (x y : BitVec w) (cin : Bool) :
-    (if (Carbon.AddWithCarry x y cin).2.c = true then (1 : Nat) else 0) =
+    (if (AtomSep.AddWithCarry x y cin).2.c = true then (1 : Nat) else 0) =
       if 2 ^ w ≤ x.toNat + y.toNat + (if cin = true then 1 else 0) then 1 else 0 := by
-  by_cases h : (Carbon.AddWithCarry x y cin).2.c = true
+  by_cases h : (AtomSep.AddWithCarry x y cin).2.c = true
   · have hge := (addWithCarry_c_iff x y cin).mp h
     simp [h, hge]
   · have hlt : ¬ (2 ^ w ≤ x.toNat + y.toNat + (if cin = true then 1 else 0)) :=
@@ -351,23 +351,23 @@ theorem addWithCarry_c_ite_nat {w : Nat} (x y : BitVec w) (cin : Bool) :
     simp [h, hlt]
 
 theorem addPState_c_ite_nat {w : Nat} (x y : BitVec w) :
-    (if (Carbon.addPState x y).c = true then (1 : Nat) else 0) =
+    (if (AtomSep.addPState x y).c = true then (1 : Nat) else 0) =
       if 2 ^ w ≤ x.toNat + y.toNat then 1 else 0 := by
   have h := addWithCarry_c_iff x y false
   simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero] at h
-  change (if (Carbon.AddWithCarry x y false).2.c = true then (1 : Nat) else 0) = _
-  by_cases hc : (Carbon.AddWithCarry x y false).2.c = true
+  change (if (AtomSep.AddWithCarry x y false).2.c = true then (1 : Nat) else 0) = _
+  by_cases hc : (AtomSep.AddWithCarry x y false).2.c = true
   · simp [hc, h.mp hc]
   · have hlt : ¬ (2 ^ w ≤ x.toNat + y.toNat) := fun hge => hc (h.mpr hge)
     simp [hc, hlt]
 
 theorem addPState_c_ite_eq {w : Nat} (x y : BitVec w) :
-    (if (Carbon.addPState x y).c = true then (1 : Int) else 0) =
+    (if (AtomSep.addPState x y).c = true then (1 : Int) else 0) =
       (if x.toNat + y.toNat < 2 ^ w then (0 : Int) else 1) := by
   have h := addWithCarry_c_iff x y false
   simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero] at h
-  change (if (Carbon.AddWithCarry x y false).2.c = true then (1 : Int) else 0) = _
-  by_cases hc : (Carbon.AddWithCarry x y false).2.c = true
+  change (if (AtomSep.AddWithCarry x y false).2.c = true then (1 : Int) else 0) = _
+  by_cases hc : (AtomSep.AddWithCarry x y false).2.c = true
   · have hge := h.mp hc
     have hnotlt : ¬ (x.toNat + y.toNat < 2 ^ w) := by omega
     simp [hc, hnotlt]
@@ -379,19 +379,19 @@ theorem addPState_c_ite_eq {w : Nat} (x y : BitVec w) :
 
 theorem bv_add_addPState_toNat_int {w : Nat} (x y : BitVec w) :
     ((x + y).toNat : Int) +
-      (if (Carbon.addPState x y).c = true then (1 : Int) else 0) * ((2 ^ w : Nat) : Int) =
+      (if (AtomSep.addPState x y).c = true then (1 : Int) else 0) * ((2 ^ w : Nat) : Int) =
       (x.toNat : Int) + (y.toNat : Int) := by
   rw [addPState_c_ite_eq]
   exact bv_add_toNat_carry_int x y
 
 theorem subPState_c_ite_eq {w : Nat} (x y : BitVec w) :
-    (if (Carbon.subPState x y).c = true then (1 : Int) else 0) =
+    (if (AtomSep.subPState x y).c = true then (1 : Int) else 0) =
       (if y.toNat ≤ x.toNat then (1 : Int) else 0) := by
   have h := addWithCarry_c_iff x (~~~y) true
   simp only [↓reduceIte, BitVec.toNat_not] at h
   have hy : y.toNat < 2 ^ w := y.isLt
-  change (if (Carbon.AddWithCarry x (~~~y) true).2.c = true then (1 : Int) else 0) = _
-  by_cases hc : (Carbon.AddWithCarry x (~~~y) true).2.c = true
+  change (if (AtomSep.AddWithCarry x (~~~y) true).2.c = true then (1 : Int) else 0) = _
+  by_cases hc : (AtomSep.AddWithCarry x (~~~y) true).2.c = true
   · have hge := h.mp hc
     have hle : y.toNat ≤ x.toNat := by omega
     simp [hc, hle]
@@ -402,16 +402,16 @@ theorem subPState_c_ite_eq {w : Nat} (x y : BitVec w) :
 
 theorem bv_addWithCarry_carry_eq_zero {w : Nat} (x y : BitVec w) (cin : Bool)
     (hlt : x.toNat + y.toNat + (if cin = true then 1 else 0) < 2 ^ w) :
-    (if (Carbon.AddWithCarry x y cin).2.c = true then (1 : Int) else 0) = 0 := by
+    (if (AtomSep.AddWithCarry x y cin).2.c = true then (1 : Int) else 0) = 0 := by
   have h := addWithCarry_c_iff x y cin
-  have hnc : ¬ ((Carbon.AddWithCarry x y cin).2.c = true) := fun hc => by
+  have hnc : ¬ ((AtomSep.AddWithCarry x y cin).2.c = true) := fun hc => by
     have := h.mp hc
     omega
   simp [hnc]
 
 theorem bv_addWithCarry_carry_eq_one {w : Nat} (x y : BitVec w) (cin : Bool)
     (hge : 2 ^ w ≤ x.toNat + y.toNat + (if cin = true then 1 else 0)) :
-    (if (Carbon.AddWithCarry x y cin).2.c = true then (1 : Int) else 0) = 1 := by
+    (if (AtomSep.AddWithCarry x y cin).2.c = true then (1 : Int) else 0) = 1 := by
   have hc := (addWithCarry_c_iff x y cin).mpr hge
   simp [hc]
 
@@ -1477,7 +1477,7 @@ private def matchBvAnd? (bv : Expr) : MetaM (Option (Expr × Expr)) := do
     Returns `(w, x, y, cin)`. -/
 private partial def matchAddWithCarryPair? (e : Expr) : MetaM (Option (Nat × Expr × Expr × Expr)) := do
   let e ← unfoldLetFVars e
-  if e.isAppOfArity ``Carbon.AddWithCarry 4 then
+  if e.isAppOfArity ``AtomSep.AddWithCarry 4 then
     if let some w ← evalConstNat? (e.getArg! 0) then
       return some (w, e.getArg! 1, e.getArg! 2, e.getArg! 3)
   if e.isAppOfArity ``Arm64.AddWithCarry64 3 then
@@ -1489,10 +1489,10 @@ private partial def matchAddWithCarryPair? (e : Expr) : MetaM (Option (Nat × Ex
 /-- Match the result `.1` of `AddWithCarry` / `Arm64.AddWithCarry64` / `32` / `adcVal` / `sbcVal`. -/
 private def matchAddWithCarryVal? (bv : Expr) : MetaM (Option (Nat × Expr × Expr × Expr)) := do
   let bv ← stripMDataLet bv
-  if bv.isAppOfArity ``Carbon.adcVal 4 then
+  if bv.isAppOfArity ``AtomSep.adcVal 4 then
     if let some w ← evalConstNat? (bv.getArg! 0) then
       return some (w, bv.getArg! 1, bv.getArg! 2, bv.getArg! 3)
-  if bv.isAppOfArity ``Carbon.sbcVal 4 then
+  if bv.isAppOfArity ``AtomSep.sbcVal 4 then
     if let some w ← evalConstNat? (bv.getArg! 0) then
       let notY ← mkAppM ``Complement.complement #[bv.getArg! 2]
       return some (w, bv.getArg! 1, notY, bv.getArg! 3)
@@ -1507,7 +1507,7 @@ private def matchAddWithCarryVal? (bv : Expr) : MetaM (Option (Nat × Expr × Ex
 
 /-- Match `PState` expression for `addPState`, `subPState`, or `(AddWithCarry ...).2`. -/
 private def matchCarryBool? (c : Expr) : MetaM (Option (Nat × Expr × Expr × Expr × Bool)) := do
-  -- Returns `(w, x, y, cin, isAddPState)` where `isAddPState` means `Carbon.addPState x y`.
+  -- Returns `(w, x, y, cin, isAddPState)` where `isAddPState` means `AtomSep.addPState x y`.
   let c ← unfoldLetFVars c
   let ps? : Option Expr :=
     if c.isAppOfArity ``Arm64.PState.c 1 then some (c.getArg! 0)
@@ -1516,17 +1516,17 @@ private def matchCarryBool? (c : Expr) : MetaM (Option (Nat × Expr × Expr × E
       | _ => none
   let some ps := ps? | return none
   let ps ← unfoldLetFVars ps
-  if ps.isAppOfArity ``Carbon.addPState 3 then
+  if ps.isAppOfArity ``AtomSep.addPState 3 then
     if let some w ← evalConstNat? (ps.getArg! 0) then
       return some (w, ps.getArg! 1, ps.getArg! 2, mkConst ``Bool.false, true)
-  if ps.isAppOfArity ``Carbon.adcPState 4 then
+  if ps.isAppOfArity ``AtomSep.adcPState 4 then
     if let some w ← evalConstNat? (ps.getArg! 0) then
       return some (w, ps.getArg! 1, ps.getArg! 2, ps.getArg! 3, false)
-  if ps.isAppOfArity ``Carbon.subPState 3 then
+  if ps.isAppOfArity ``AtomSep.subPState 3 then
     if let some w ← evalConstNat? (ps.getArg! 0) then
       let notY ← mkAppM ``Complement.complement #[ps.getArg! 2]
       return some (w, ps.getArg! 1, notY, mkConst ``Bool.true, false)
-  if ps.isAppOfArity ``Carbon.sbcPState 4 then
+  if ps.isAppOfArity ``AtomSep.sbcPState 4 then
     if let some w ← evalConstNat? (ps.getArg! 0) then
       let notY ← mkAppM ``Complement.complement #[ps.getArg! 2]
       return some (w, ps.getArg! 1, notY, ps.getArg! 3, false)
@@ -1701,11 +1701,11 @@ private partial def lowerBoolIndicator (c : Expr) : LowerM LowerRes := do
     return { pe := res.pe, pf := .trans res.pe mid rhs res.pf (← mkEqSymm hDec) }
   let indExpr := mkBoolIteInt cNorm
   -- Check if `cNorm` is a `PState.c` from `addPState`/`adcPState`/`subPState`/`sbcPState`/`AddWithCarry`,
-  -- and canonicalize all five forms to `(Carbon.AddWithCarry x y cin).2.c` so multi-limb chains share
+  -- and canonicalize all five forms to `(AtomSep.AddWithCarry x y cin).2.c` so multi-limb chains share
   -- a single carry variable.
   if let some (w, x, y, cin, isAddPS) ← matchCarryBool? cNorm then
     let wExpr := mkNatLit w
-    let awcPair := mkApp4 (mkConst ``Carbon.AddWithCarry) wExpr x y cin
+    let awcPair := mkApp4 (mkConst ``AtomSep.AddWithCarry) wExpr x y cin
     let canonCarry := mkApp (mkConst ``Arm64.PState.c)
       (mkApp3 (mkConst ``Prod.snd [0, 0]) (mkApp (mkConst ``BitVec) wExpr) (mkConst ``Arm64.PState) awcPair)
     let canonInd := mkBoolIteInt canonCarry
@@ -1767,7 +1767,7 @@ private partial def lowerBoolIndicator (c : Expr) : LowerM LowerRes := do
       let lRhs : LowerPf := .add lx.pe ly.pe (mkBvToNatInt wExpr x) (mkBvToNatInt wExpr y) lx.pf ly.pf
       addHyp lhsPe rhsPe lhsE rhsE lLhs lRhs hSum
     else
-      -- Also bridge `subPState` carry flag to `y.toNat ≤ x.toNat` if `cNorm` came from `Carbon.subPState`.
+      -- Also bridge `subPState` carry flag to `y.toNat ≤ x.toNat` if `cNorm` came from `AtomSep.subPState`.
       let psOpt? : Option Expr :=
         if cNorm.isAppOfArity ``Arm64.PState.c 1 then some (cNorm.getArg! 0)
         else match cNorm with
@@ -1775,7 +1775,7 @@ private partial def lowerBoolIndicator (c : Expr) : LowerM LowerRes := do
           | _ => none
       if let some psRaw := psOpt? then
         let psUnf ← unfoldLetFVars psRaw
-        if psUnf.isAppOfArity ``Carbon.subPState 3 then
+        if psUnf.isAppOfArity ``AtomSep.subPState 3 then
           let sx := psUnf.getArg! 1
           let sy := psUnf.getArg! 2
           let leProp ← mkAppM ``LE.le #[mkBvToNat wExpr sy, mkBvToNat wExpr sx]
@@ -2221,7 +2221,7 @@ private partial def lowerBvToNat (bv : Expr) : LowerM LowerRes := do
   -- 5. `AddWithCarry` / `Arm64.AddWithCarry64` / `32` / `adcVal` / `sbcVal`.
   if let some (wAc, x, y, cin) ← matchAddWithCarryVal? bv then
     if wAc == w then
-      let canonPair := mkApp4 (mkConst ``Carbon.AddWithCarry) wExpr x y cin
+      let canonPair := mkApp4 (mkConst ``AtomSep.AddWithCarry) wExpr x y cin
       let canonRes := mkApp3 (mkConst ``Prod.fst [0, 0]) (mkApp (mkConst ``BitVec) wExpr)
         (mkConst ``Arm64.PState) canonPair
       let canonResInt := mkBvToNatInt wExpr canonRes

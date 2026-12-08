@@ -35,8 +35,8 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleDecaps1
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Dfrac MachineRegs Reaches regsOwn ptsTo ptsToUninit)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (SepProp SepPersistent Dfrac MachineRegs Reaches regsOwn ptsTo ptsToUninit)
+open AtomSep.ObjLink (LinkPlacement)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Spec (
   KeccakState keccakF1600 keccakAbsorb keccakPermuteN)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SampleNttLoop.PureSpec (
@@ -55,7 +55,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleBridge0 (
   replicate_2176_eq_four_slots544 rej_init3_clamped RowClampedInv enter_seg_block)
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak (
   shake128Seed shake128FirstBlocks_three_of_absorb)
-open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccak7 (decK5VState)
+open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleKeccakDec (decK5VState)
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleEncaps0b (spDual spU16)
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberSampleDecaps0a (
   DecapsSampleCtx decRowConsts decRowScratchUninit)
@@ -134,8 +134,8 @@ private theorem dec_squeeze3_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
           (ptsToUninit (sp + 0x7770#64) 2016 ∗ R))))) post := by
   have hu_split : ptsToUninit (sp + 0x7770#64) 2016 =
       (ptsToUninit (sp + 0x7770#64) 1008 ∗ ptsToUninit (sp + 0x7b60#64) 1008) := by
-    rw [show (2016 : Nat) = 1008 + 1008 from rfl, Carbon.ptsToUninit_add (by decide),
-        Carbon.atomAddr_add_off_add sp 0x7770 1008]
+    rw [show (2016 : Nat) = 1008 + 1008 from rfl, AtomSep.ptsToUninit_add (by decide),
+        AtomSep.atomAddr_add_off_add sp 0x7770 1008]
   have hu126_lo := ptsToUninit_eq_uninit8Range (sp := sp) 0x7770 126 (by decide)
   simp only [KyberSampleStep0.uninit8Range, Nat.reduceAdd] at hu126_lo
   rw [hu_split, hu126_lo]; clear hu_split hu126_lo
@@ -205,19 +205,19 @@ private theorem perm_to_wrap {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx regsAtom rc sq cl ps cn sl r : SepProp} {post : BitVec 64 → SepProp}
     (h : Reaches onExit pc (ctx ∗ (regsAtom ∗ (cn ∗ (sq ∗ (sl ∗ (cl ∗ (ps ∗ (rc ∗ r)))))))) post) :
     Reaches onExit pc (ctx ∗ (regsAtom ∗ (rc ∗ (sq ∗ (cl ∗ (ps ∗ (cn ∗ (sl ∗ r)))))))) post :=
-  Carbon.Reaches.mono_pre (by sep_perm) h
+  AtomSep.Reaches.mono_pre (by sep_perm) h
 
 private theorem perm_to_clamp {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx regsAtom h7 u7 cn sl cl ps rc r : SepProp} {post : BitVec 64 → SepProp}
     (h : Reaches onExit pc (ctx ∗ (regsAtom ∗ (cn ∗ (cl ∗ (ps ∗ (rc ∗ (sl ∗ (h7 ∗ (u7 ∗ r))))))))) post) :
     Reaches onExit pc (ctx ∗ (regsAtom ∗ (h7 ∗ (u7 ∗ (cn ∗ (sl ∗ (cl ∗ (ps ∗ (rc ∗ r))))))))) post :=
-  Carbon.Reaches.mono_pre (by sep_perm) h
+  AtomSep.Reaches.mono_pre (by sep_perm) h
 
 private theorem swap_head_pair {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {ctx regsAtom a b c r : SepProp} {post : BitVec 64 → SepProp}
     (h : Reaches onExit pc (ctx ∗ (regsAtom ∗ (b ∗ (c ∗ (a ∗ r))))) post) :
     Reaches onExit pc (ctx ∗ (regsAtom ∗ (a ∗ (b ∗ (c ∗ r))))) post :=
-  Carbon.Reaches.mono_pre (by sep_perm) h
+  AtomSep.Reaches.mono_pre (by sep_perm) h
 
 set_option maxHeartbeats 400000 in
 theorem dec_init3_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -269,7 +269,7 @@ theorem dec_init3_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         show (sp + 0x10c0#64) + 1088#64 = sp + BitVec.ofNat 64 (0x10c0 + 0x440) by bv_omega,
         show (sp + 0x10c0#64) + 1632#64 = sp + BitVec.ofNat 64 (0x10c0 + 0x660) by bv_omega]
   rw [hslots_eq]
-  refine Carbon.Reaches.mono_pre (by sep_perm)
+  refine AtomSep.Reaches.mono_pre (by sep_perm)
     (dec_squeeze3_ok (R := cnts4 (sp + 0x6750#64) 0 0 0 0 ∗ (slots4 (sp + 0x10c0#64) z272 z272 z272 z272 ∗ R))
       (dq108 := dq108) hctx hsp16 hs0 hs1 hs2 hs3 hmid hv5 fun rbSqz hps_sqz hx8 hx9 hv_sqz => ?_)
   refine perm_to_wrap (enter_wrap_block 0x5f40 hctx.code (rejWrapDec1Atom_sub pl) ?_)
@@ -291,7 +291,7 @@ theorem dec_init3_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   · refine exit_clamp1_block 0x6274 0xe7c (swap_head_pair (bupd_clamp1_postSqz_to_extraHdr
       (bupd_extraHdr_to_scratch ?_)))
     rw [List.nil_append] at hc0 hc1 hc2 hc3
-    exact Carbon.Reaches.mono_pre (by sep_perm)
+    exact AtomSep.Reaches.mono_pre (by sep_perm)
       (hcontDone rbD _ _ _ _ _ hhdr8 (hpsW.of_clampKeep hkD) ⟨hc0, hc1, hc2, hc3⟩)
   · refine exit_clamp1_block 0x6274 0xb8 (swap_head_pair (bupd_clamp1_postSqz_to_extraHdr ?_))
     rcases hv_sqz with ⟨ev0, ev1, ev2, ev5, ev8, ev15, ev16, ev17, ev18, ev20, ev21, ev26, ev28, ev30⟩
@@ -302,7 +302,7 @@ theorem dec_init3_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       dsimp +zetaDelta only [KyberSampleClamp.clamp1Simd]
       exact ⟨ev0, ev1, ev2, rfl, rfl, ev5, rfl, rfl, ev8, rfl, rfl, rfl, rfl,
              ev15, ev16, ev17, ev18, ev20, ev21, rfl, rfl, rfl, ev26, ev28, rfl, ev30, rfl⟩
-    exact Carbon.Reaches.mono_pre (by sep_perm)
+    exact AtomSep.Reaches.mono_pre (by sep_perm)
       (hcontMore rbM _ _ _ _ _ _ _ _ _ hhdr8 (hpsW.of_clampKeep hkM) hvM hltM
         ⟨rej_init3_clamped i 0 rfl, rej_init3_clamped i 1 rfl,
          rej_init3_clamped i 2 rfl, rej_init3_clamped i 3 rfl⟩)

@@ -68,8 +68,7 @@ theorem rfsi_not_stampsLt_aliceSid (i : ExternInterpretation) (S : OpaqueSymbolS
 `SkippedKeyStored` event has a logged `ComposedEvent.HandshakeSession s d`. -/
 theorem trRecvEv_handshakeSession {tr : ExecTrace} (hreach : tr.Reachable reachability)
     {s : SessionInfo} :
-    (∀ seed pqSalt n r pIdx i, tr.EventLoggedAt
-        (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i →
+    (∀ seed pqSalt n r pIdx i, tr.EventLoggedAt (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i →
         ∃ d, tr.EventLogged (ComposedEvent.HandshakeSession s d)) ∧
     (∀ pk n seed r srcIdx i, tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed r srcIdx) i →
         ∃ d, tr.EventLogged (ComposedEvent.HandshakeSession s d)) := by
@@ -80,11 +79,9 @@ theorem trRecvEv_handshakeSession {tr : ExecTrace} (hreach : tr.Reachable reacha
   · obtain ⟨d, _, hd, _⟩ := (horig.skippedOK _ _ _ _ _ _ ⟨i, hev⟩).2
     exact ⟨d, hd⟩
 
-theorem trRecvSid_fresh_of_no_handshakeSession {tr : ExecTrace}
-    (hreach : tr.Reachable reachability) {s : SessionInfo}
+theorem trRecvSid_fresh_of_no_handshakeSession {tr : ExecTrace} (hreach : tr.Reachable reachability) {s : SessionInfo}
     (hno : ∀ d, ¬ tr.EventLogged (ComposedEvent.HandshakeSession s d)) :
-    (∀ seed pqSalt n r pIdx i, ¬ tr.EventLoggedAt
-        (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i) ∧
+    (∀ seed pqSalt n r pIdx i, ¬ tr.EventLoggedAt (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i) ∧
     (∀ pk n seed r srcIdx i, ¬ tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed r srcIdx) i) :=
   ⟨fun seed pqSalt n r pIdx i hev =>
       let ⟨d, hd⟩ := (trRecvEv_handshakeSession hreach).1 seed pqSalt n r pIdx i hev
@@ -97,17 +94,14 @@ theorem rfsi_no_handshakeSession_of_not_stampsLt (i : ExternInterpretation) (S :
     {tr : ExecTrace} (hreach : tr.Reachable reachability) {L : Nat} (hL : tr.length ≤ L)
     {s : SessionInfo} (hns : ¬ StampsLt i S g L s.sid) :
     ∀ d, ¬ tr.EventLogged (ComposedEvent.HandshakeSession s d) := fun d hev =>
-  hns (g2s_inv_of_reachable i S g hreach L hL
-    (FreshSigma.traceEntriesLt_of_reachable i S g L hreach hL) s d hev)
+  hns (g2s_inv_of_reachable i S g hreach L hL (FreshSigma.traceEntriesLt_of_reachable i S g L hreach hL) s d hev)
 
 theorem trRecvSid_fresh_of_not_stampsLt (i : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost)
     {tr : ExecTrace} (hreach : tr.Reachable reachability) {L : Nat} (hL : tr.length ≤ L)
     {s : SessionInfo} (hns : ¬ StampsLt i S g L s.sid) :
-    (∀ seed pqSalt n r pIdx i, ¬ tr.EventLoggedAt
-        (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i) ∧
+    (∀ seed pqSalt n r pIdx i, ¬ tr.EventLoggedAt (TREvent.MessageKey s .receiver seed pqSalt n r pIdx) i) ∧
     (∀ pk n seed r srcIdx i, ¬ tr.EventLoggedAt (TREvent.SkippedKeyStored s pk n seed r srcIdx) i) :=
-  trRecvSid_fresh_of_no_handshakeSession hreach
-    (rfsi_no_handshakeSession_of_not_stampsLt i S g hreach hL hns)
+  trRecvSid_fresh_of_no_handshakeSession hreach (rfsi_no_handshakeSession_of_not_stampsLt i S g hreach hL hns)
 
 /-- On a reachable trace `runTraceMoves r₀ ms` of length at most `L`, no receiver `MessageKey`
 or `SkippedKeyStored` event carries a session descriptor with `sid = concat (dhPk (mkRand L 32)) rk`. -/

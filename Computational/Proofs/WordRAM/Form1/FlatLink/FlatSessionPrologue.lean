@@ -17,7 +17,6 @@ public import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCor
 public import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModel -- proof-setup: allow-public-import FlatModelSpec, flatModelProlLen, flatModelTotalTime appear in public signatures
 public import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModel2A -- proof-setup: allow-public-import flatModelProlSubGlue, flatModelSubLen, flatModelStage2Comp appear in public signatures
 public import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModelSem -- proof-setup: allow-public-import FlatModelNoAbortPred, flatAbortLongQueries appear in public signatures
-public import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueChain1 -- proof-setup: allow-public-import relocTransducer2BitsTightRaw appear in public signatures
 public import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueChain3 -- proof-setup: allow-public-import FlatSessBaseEnv appear in public signatures
 public import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueAssembly -- proof-setup: allow-public-import FlatSessRelocCaps, flatSessChainGlue appear in public signatures
 public import Computational.Proofs.WordRAM.Link.BankedChainExec -- proof-setup: allow-public-import BankGeom, immCapC appear in public signatures
@@ -26,18 +25,17 @@ public import Computational.Proofs.WordRAM.Link.TransducerLink2 -- proof-setup: 
 public import Computational.Proofs.WordRAM.Session.BankedSessionChain -- proof-setup: allow-public-import sessionChainSlotWords appear in public signatures
 public import Computational.Proofs.WordRAM.Session.BankedSessionSpecs -- proof-setup: allow-public-import SessionRedsPhaseSpecs appear in public signatures
 public import Computational.Proofs.WordRAM.Session.DynSessionBounded -- proof-setup: allow-public-import dynSessionMapsAt appear in public signatures
-public import Computational.Proofs.WordRAM.Session.PrefixChainEnvGuardCore -- proof-setup: allow-public-import hybImpl appears in public signatures
+public import Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat -- proof-setup: allow-public-import hybImpl appears in public signatures
 public import Computational.Proofs.WordRAM.Session.SessPrimCapDeadBranch -- proof-setup: allow-public-import sessPrimAllCapBudget appear in public signatures
 import Computational.Proofs.WordRAM.Abstract.ShortAnsWitness
 import Computational.Proofs.WordRAM.Form1.Composition.HaltedPrefixPrologueSub
 import Computational.Proofs.WordRAM.Form1.FlatLink.AutoFlatlinkQuery
-import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueChain2
 import Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModel2B
 import Computational.Proofs.WordRAM.Link.BankedChainLinkers
 import Computational.Proofs.WordRAM.Link.BankedChainStep
 import Computational.Proofs.WordRAM.Link.NativePhaseReloc
 import Computational.Proofs.WordRAM.Link.NativeRelocCap
-import Computational.Proofs.WordRAM.Session.PrefixChainEnvGuardShim
+import Computational.Proofs.WordRAM.Form1.FlatLink.HybGuardBase
 
 /-!
 # Flat Bank-`0..3` Session Prologue & Tight `8`-Hop Session Chain Facade (`FlatSessionPrologue`)
@@ -100,9 +98,9 @@ open Computational.Proofs.WordRAM.Session.BankedSessionChain (sessionChainGeom_o
 open Computational.Proofs.WordRAM.Session.BankedSessionSpecs (SessionRedsPhaseSpecs
   encode_prefixCtx_length)
 open Computational.Proofs.WordRAM.Session.DynSessionBounded (dynSessionMapsAt)
-open Computational.Proofs.WordRAM.Session.PrefixChainEnvGuardCore (HybS0 hybImpl hybS0CapBudget
+open Computational.Proofs.WordRAM.Form1.FlatLink.LegacyCompat (HybS0 hybImpl hybS0CapBudget
   liftMPrimToHybS0 liftMPrimToHybS0_zero_inr shortAnsAt_hybCoin_inl_iff)
-open Computational.Proofs.WordRAM.Session.PrefixChainEnvGuardShim (hybChainOfId hybChainOfSum)
+open Computational.Proofs.WordRAM.Form1.FlatLink.HybGuardBase (hybChainOfId hybChainOfSum)
 open Computational.Proofs.WordRAM.Session.SessPrimCapDeadBranch (sessPrimAllCapBudget)
 open Computational.Proofs.WordRAM.Form1.FlatLink.RelocTight (relocTransducer2BitsTight)
 open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueCore (flatRShift)
@@ -125,11 +123,8 @@ open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueModelSem (
   flatPrefPredSum flatSessPred hybImpl_shortAnsAt isQueryBoundP_flatAbortLongQueries
   isQueryBoundP_simPrimAdv_capInrChal simPrimAdv_hybImpl_flatLiftStage1ToOut_adv_eq_liftM
   simPrimCoin_hybImpl_flatLiftStage1ToOut_coin_eq)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueChain1 (
-  relocTransducer2BitsTightRaw relocTransducer2BitsTight_le_raw)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueChain2 (flatHybPrefPredCoin
-  flatHybPrefPredSum isQueryBoundP_qbind_c)
-open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueChain3 (FlatSessBaseEnv)
+open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueChain3 (FlatSessBaseEnv
+  flatHybPrefPredCoin flatHybPrefPredSum)
 open Computational.Proofs.WordRAM.Form1.FlatLink.FlatSessionPrologueAssembly (FlatSessRelocCaps
   flatSessChainGlue flatSessMixMapsPurePreds)
 
@@ -140,6 +135,30 @@ section Helpers
 /-- Total fixed advice-bit glue for the flat Bank-`0..3` composed-model Session chain
 (`flatModelProlSubGlue + flatSessChainGlue = 335,026 + 4,010,000 = 4,345,026` bits). -/
 @[expose] def flatModelSessGlue : ℕ := flatModelProlSubGlue + flatSessChainGlue
+
+@[expose] def relocTransducer2BitsTightRaw (bits len qSites hSites : ℕ) : ℕ :=
+  bits + 443 * len + 4929 * qSites + 1409 * hSites + 3036
+
+private theorem relocTransducer2BitsTight_le_raw (R : TwoStageRAMTransducer) {bits len qSites hSites : ℕ}
+    (hB : ramProgramBits R.initP + ramProgramBits R.handlePreP + ramProgramBits R.resumeP +
+        ramProgramBits R.handlePostP + ramProgramBits R.chDoneP + ramProgramBits R.finishP ≤ bits)
+    (hL : R.initP.length + R.handlePreP.length + R.resumeP.length +
+        R.handlePostP.length + R.chDoneP.length + R.finishP.length ≤ len)
+    (hQ : (advQuerySitesAux 0 R.initP).length + (advQuerySitesAux 0 R.handlePreP).length +
+        (advQuerySitesAux 0 R.resumeP).length + (advQuerySitesAux 0 R.handlePostP).length +
+        (advQuerySitesAux 0 R.chDoneP).length + (advQuerySitesAux 0 R.finishP).length ≤ qSites)
+    (hH : (advHaltSitesAux 0 R.initP).length + (advHaltSitesAux 0 R.handlePreP).length +
+        (advHaltSitesAux 0 R.resumeP).length + (advHaltSitesAux 0 R.handlePostP).length +
+        (advHaltSitesAux 0 R.chDoneP).length + (advHaltSitesAux 0 R.finishP).length ≤ hSites) :
+    relocTransducer2BitsTight R ≤ relocTransducer2BitsTightRaw bits len qSites hSites := by
+  unfold relocTransducer2BitsTight RelocTight.relocPhaseBitsTight relocTransducer2BitsTightRaw; omega
+
+private theorem isQueryBoundP_qbind_c {ι : Type} {spec : OracleSpec.{0, 0} ι} {α : Type}
+    (q : spec.Domain) (mx : spec.Range q → OracleComp spec α)
+    (P : spec.Domain → Prop) [DecidablePred P] (n : ℕ) :
+    IsQueryBoundP ((query (spec := spec) q : OracleComp spec (spec.Range q)) >>= mx) P n ↔
+      (¬ P q ∨ 0 < n) ∧ ∀ r : spec.Range q, IsQueryBoundP (mx r) P (if P q then n - 1 else n) :=
+  OracleComp.isQueryBoundP_query_bind_iff P q mx n
 
 private theorem flatModelPrimStepCost_mono {c₁ c₂ : ℕ} (R : TwoStageRAMTransducer) (h : c₁ ≤ c₂) :
     flatModelPrimStepCost c₁ R ≤ flatModelPrimStepCost c₂ R := by

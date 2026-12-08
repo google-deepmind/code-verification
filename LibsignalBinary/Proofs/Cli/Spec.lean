@@ -40,8 +40,8 @@ namespace LibsignalBinary.Proofs.Cli.Spec
 
 open Arm64
 open Arm64.Process (ElfImage ProcessInputs STACK_BASE_MIN initFsState)
-open Carbon (SepProp memPool)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (SepProp memPool)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (MuslRustTlsPhdrLayout)
 open CryptoGames.LibsignalSession (GhostState SessionState)
 open CryptoGames.LibsignalSessionApi (PreKeySignalMessage Session)
@@ -76,28 +76,7 @@ open LibsignalBinary.Proofs.LinkBase (
 
 /-! ## Pure Pre-Key `recv` and Flat-Bundle `init` Models -/
 
-/-- Strips leading tag byte `tag` and packages the remaining `n` bytes as a vector, or `none` on
-mismatch. -/
-@[expose] def pkVecTag? (tag : BitVec 8) (n : Nat) (l : List (BitVec 8)) :
-    Option (List.Vector (BitVec 8) n) :=
-  match l with
-  | t :: rest => if h : t = tag ∧ rest.length = n then some ⟨rest, h.2⟩ else none
-  | [] => none
-
-/-- Extracts `PreKeyMessageFields` from a version-4 `PreKeySignalMessage` carrying a 1568-byte
-`0x08`-prefixed Kyber ciphertext. -/
-@[expose] def pkToE? (pm : PreKeySignalMessage) : Option PreKeyMessageFields :=
-  if pm.messageVersion ≠ 4#8 then none
-  else
-    match pm.kyberPayload with
-    | none => none
-    | some kp =>
-      match pkVecTag? 8#8 1568 kp.ciphertext with
-      | none => none
-      | some ct =>
-        some { regId := pm.registrationId, opkId := pm.preKeyId, spkId := pm.signedPreKeyId,
-               kpkId := kp.preKeyId, kyberCt := ct, baseKey := pm.baseKey.bytes,
-               idPub := pm.identityKey.publicKey.bytes, inner := pm.message.serialized }
+export CryptoVerification.SignalSession (pkVecTag? pkToE?)
 
 /-- Reconstructs the `Session` stored on disk for a PQXDH domain session `(x, g)`. -/
 @[expose] def pqSessionOf (x : RecordExtras) (g : GhostState (List (BitVec 8))) :

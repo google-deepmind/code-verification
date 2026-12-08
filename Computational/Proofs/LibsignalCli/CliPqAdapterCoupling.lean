@@ -702,4 +702,91 @@ theorem cliPqAdapterBoundProp_of_step_bridges
     (hSm run X W hCli hK_tot hP Dh encPt encT decT qep hℓ hDh hX hdec hinj hdum hz hD)
     b qStart qs A hA
 
+/-- Active-bounded `CliPqAdapterBoundPropActive` replacing static `kemDecapsFailureTerm` by
+`2 * kemDecapsFailureTermActive S b.q_on δ_kem`. -/
+@[expose] def CliPqAdapterBoundActiveProp' {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (S : SignalPqxdh.Setup) (ℓ : ℕ) : Prop :=
+  ∀ (run : CliRun) (X : UnreachedPqxdhPrimitives) (W : PEParams)
+    (_hCli : CliSpecPqxdh run X W) (_hK_tot : MlKemEncaps1SucceedsOn64ByteHeaderAndSeeds W.Q.K)
+    (_hP : SignalPqxdh.CryptoWellFormedPrimitivesδ (modelPrims X W))
+    (δ_kem : ℝ≥0∞) (_hKemBin : SignalPqxdh.KemDeltaCorrect (modelPrims X W) δ_kem)
+    (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
+    (decT : PublicKey → Option Pt) (qep : ℕ) (_hℓ : ℓ < 10 ^ 6)
+    (_hDh : Dh.Commutes) (_hX : X25519RealizesDh W.C Dh encPt encT)
+    (_hdec : ∀ T, decT (encT T) = some T) (_hinj : Function.Injective encT)
+    (_hdum : ∀ T, encT T ≠ dummyKey) (_hz : ∀ x, Dh.dh x 0 = 0)
+    (_hD : ∀ k x, W.C.D k (W.C.E k x) = x)
+    (b : SignalPqxdh.QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ)
+    (_hq32 : ∀ k < qStart, 2 * (qs k + 1) + 25002 < 2 ^ 32)
+    (A : CliGameAdversary S ℓ (BitVec 512))
+    (_hA : CliGameAdversaryPerInstanceBounded A b qStart qs),
+    let P := modelPrims X W
+    let B_A := (L_bh (S := S) (ℓ := ℓ) (PQC := BitVec 512) decT encT).eval (fun _ => cliGameAdversaryReassoc A) ()
+    CliPqxdhAdvantage S run X W ℓ qep decT encT A ≤
+      𝒟[bhE2EExpWithKi true S P (SignalPqxdh.pqxdhKeyIndImpl1KeyReal S P) W.C W.Q.K ℓ qep
+          decT encT B_A].boolBias +
+        2 * SignalPqxdh.Security.kemDecapsFailureTermActive S b.q_on δ_kem
+
+/-- Derives `CliPqAdapterBoundActiveProp' S ℓ` from the per-oracle step-bridge propositions. -/
+theorem cliPqAdapterBoundActiveProp_of_step_bridges
+    {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
+    (S : SignalPqxdh.Setup) (ℓ : ℕ)
+    (hKeyInd : ∀ (X : UnreachedPqxdhPrimitives) (W : PEParams)
+      (_hK_tot : MlKemEncaps1SucceedsOn64ByteHeaderAndSeeds W.Q.K)
+      (_hP : SignalPqxdh.CryptoWellFormedPrimitivesδ (modelPrims X W))
+      (qep : ℕ) (decT : PublicKey → Option Pt) (encT : Pt → PublicKey),
+      CliKeyIndStepBridgeProp S ℓ X W qep decT encT)
+    (hStart : ∀ (run : CliRun) (X : UnreachedPqxdhPrimitives) (W : PEParams)
+      (_hCli : CliSpecPqxdh run X W) (_hK_tot : MlKemEncaps1SucceedsOn64ByteHeaderAndSeeds W.Q.K)
+      (_hP : SignalPqxdh.CryptoWellFormedPrimitivesδ (modelPrims X W))
+      (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
+      (decT : PublicKey → Option Pt) (qep : ℕ) (_hℓ : ℓ < 10 ^ 6)
+      (_hDh : Dh.Commutes) (_hX : X25519RealizesDh W.C Dh encPt encT)
+      (_hdec : ∀ T, decT (encT T) = some T) (_hinj : Function.Injective encT)
+      (_hdum : ∀ T, encT T ≠ dummyKey) (_hz : ∀ x, Dh.dh x 0 = 0)
+      (_hD : ∀ k x, W.C.D k (W.C.E k x) = x),
+      CliStartStepBridgeProp S ℓ run X W qep decT encT)
+    (hSm : ∀ (run : CliRun) (X : UnreachedPqxdhPrimitives) (W : PEParams)
+      (_hCli : CliSpecPqxdh run X W) (_hK_tot : MlKemEncaps1SucceedsOn64ByteHeaderAndSeeds W.Q.K)
+      (_hP : SignalPqxdh.CryptoWellFormedPrimitivesδ (modelPrims X W))
+      (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes) (encT : Pt → PublicKey)
+      (decT : PublicKey → Option Pt) (qep : ℕ) (_hℓ : ℓ < 10 ^ 6)
+      (_hDh : Dh.Commutes) (_hX : X25519RealizesDh W.C Dh encPt encT)
+      (_hdec : ∀ T, decT (encT T) = some T) (_hinj : Function.Injective encT)
+      (_hdum : ∀ T, encT T ≠ dummyKey) (_hz : ∀ x, Dh.dh x 0 = 0)
+      (_hD : ∀ k x, W.C.D k (W.C.E k x) = x),
+      CliSmStepBridgeProp S ℓ run X W qep decT encT) :
+    CliPqAdapterBoundActiveProp' (Pt := Pt) S ℓ := by
+  intro run X W hCli hK_tot hP δ_kem hKemBin Dh encPt encT decT qep hℓ
+    hDh hX hdec hinj hdum hz hD b qStart qs _hq32 A hA
+  dsimp only
+  rw [cliPqxdhAdvantage_eq_proj S run X W ℓ qep decT encT A hCli hℓ]
+  unfold CliPqxdhAdvantageProj
+  have hDist := cliPqExp_boolDist_le_badKem run X W qep decT encT
+    (hKeyInd X W hK_tot hP qep decT encT)
+    (hStart run X W hCli hK_tot hP Dh encPt encT decT qep hℓ hDh hX hdec hinj hdum hz hD)
+    (hSm run X W hCli hK_tot hP Dh encPt encT decT qep hℓ hDh hX hdec hinj hdum hz hD)
+    b qStart qs A hA
+  have hKem := two_mul_cliBadKemProb_modelPrims_le_kemCorrTermActive S ℓ qep X run W decT encT
+    δ_kem hKemBin b.q_on A (by
+      convert hA.1.2.2.2.2.1 using 2
+      rename_i q
+      rcases q with ((_ | kq) | _) | _ <;> try rfl
+      cases kq <;> rfl)
+  calc 𝒟[cliPqExpProj S run X W ℓ qep decT encT A].boolBias
+      ≤ 𝒟[cliE2EExpWithKi true S (modelPrims X W) (SignalPqxdh.pqxdhKeyIndImpl1KeyReal S (modelPrims X W))
+            W.C W.Q.K ℓ qep decT encT _].boolBias +
+          2 * 𝒟[cliPqExpProj S run X W ℓ qep decT encT A].boolDist
+            𝒟[cliE2EExpWithKi true S (modelPrims X W) (SignalPqxdh.pqxdhKeyIndImpl1KeyReal S (modelPrims X W))
+                W.C W.Q.K ℓ qep decT encT _] :=
+        SignalPqxdh.Security.boolBias_le_add_two_mul_boolDist _ _
+    _ ≤ 𝒟[cliE2EExpWithKi true S (modelPrims X W) (SignalPqxdh.pqxdhKeyIndImpl1KeyReal S (modelPrims X W))
+            W.C W.Q.K ℓ qep decT encT _].boolBias +
+          2 * 𝒟[cliRunBadKemExp S (modelPrims X W) run W ℓ qep decT encT A] {true} :=
+        add_le_add le_rfl (mul_le_mul_of_nonneg_left hDist zero_le)
+    _ ≤ 𝒟[cliE2EExpWithKi true S (modelPrims X W) (SignalPqxdh.pqxdhKeyIndImpl1KeyReal S (modelPrims X W))
+            W.C W.Q.K ℓ qep decT encT _].boolBias +
+          2 * SignalPqxdh.Security.kemDecapsFailureTermActive S b.q_on δ_kem :=
+        add_le_add le_rfl hKem
+
 end CryptoVerification.E2E

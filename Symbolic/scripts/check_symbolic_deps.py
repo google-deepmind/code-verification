@@ -87,6 +87,7 @@ CRYPTO_GAMES = ("Computational", "LibsignalBinary.Specifications.CryptoGames",
 # `realXeddsaSign`).
 HEADLINE_ROOTS = (
     "Symbolic.Specifications.Security.Binary",
+    "Symbolic.Specifications.Security.Readable",
     "Symbolic.Specifications.Refinement.ElfBinding",
     "Symbolic.Specifications.Refinement.RefinementPreservation",
     "LibsignalBinary.Specifications.SignalSession.CliElf",
@@ -121,6 +122,7 @@ THEOREM_PUBLIC_FORBIDDEN = (
 GENERATED_CKPT_BUG_DIRS = {
     "small-subgroup": "SmallSubgroup",
     "weak-state": "WeakState",
+    "wrong-receiver-uks": "WrongReceiverUks",
     "addr-key-leak": "AddrKeyLeak",
     "unack-prekey-omitted": "UnackPrekeyOmitted",
     "recv-chain-priv-retained": "RecvChainPrivRetained",
@@ -204,8 +206,16 @@ GENERATED_CKPT_CALL_PARENTS = tuple(
 GENERATED_CKPT_PLAN_REL = "BugInjection/Proofs/Binary/ckpt_chunk_plan.json"
 GENERATED_CKPT_CALL_DIR_RE = re.compile(r"\ACall(?:K[01]|\d+)\Z")
 GENERATED_CKPT_CALL_FILE_RE = re.compile(r"\ACall(?:K[01]|\d+)\.lean\Z")
+GENERATED_CKPT_BASE_LINES_FILE_RE = re.compile(r"\ABaseLines(?:1[0-5]|[0-9])\.lean\Z")
+GENERATED_CKPT_BASE_CHECK_FILE_RE = re.compile(r"\ABaseCheck(?:1[0-5]|[0-9])\.lean\Z")
 GENERATED_CKPT_SHARD_MOD_RE = re.compile(
     r"\ABugInjection\.Proofs\.Binary\.([A-Za-z0-9_]+)\.(Call(?:K[01]|\d+))\.(?:C|Ckpt)[0-9]+(?:s[0-9A-Za-z]+)?\Z"
+)
+GENERATED_CKPT_BASE_LINES_MOD_RE = re.compile(
+    r"\ABugInjection\.Proofs\.Binary\.([A-Za-z0-9_]+)\.BaseLines(1[0-5]|[0-9])\Z"
+)
+GENERATED_CKPT_BASE_CHECK_MOD_RE = re.compile(
+    r"\ABugInjection\.Proofs\.Binary\.([A-Za-z0-9_]+)\.BaseCheck(1[0-5]|[0-9])\Z"
 )
 
 _COMMENT_TOKEN = re.compile(r"/-|-/|--")
@@ -272,8 +282,8 @@ def _is_git_worktree(root):
 
 
 def _generated_ckpt_lean_files(root):
-    """Returns materialized gitignored `Call<k>.lean` and `Call<k>/*.lean` files under
-    `BugInjection/Proofs/Binary/*/`."""
+    """Returns materialized gitignored `BaseLines{0..15}.lean`, `BaseCheck{0..15}.lean`,
+    `Call<k>.lean`, and `Call<k>/*.lean` files under `BugInjection/Proofs/Binary/*/`."""
     found = []
     bin_root = os.path.join(root, "BugInjection", "Proofs", "Binary")
     parent_rels = set(GENERATED_CKPT_CALL_PARENTS)
@@ -287,7 +297,11 @@ def _generated_ckpt_lean_files(root):
             continue
         for entry in sorted(os.listdir(parent_dir)):
             full = os.path.join(parent_dir, entry)
-            if GENERATED_CKPT_CALL_FILE_RE.match(entry) and os.path.isfile(full):
+            if (
+                GENERATED_CKPT_CALL_FILE_RE.match(entry)
+                or GENERATED_CKPT_BASE_LINES_FILE_RE.match(entry)
+                or GENERATED_CKPT_BASE_CHECK_FILE_RE.match(entry)
+            ) and os.path.isfile(full):
                 found.append(f"{rel_parent}/{entry}")
                 continue
             if not GENERATED_CKPT_CALL_DIR_RE.match(entry) or not os.path.isdir(full):
@@ -513,6 +527,25 @@ def _load_declared_ckpt_calls(root):
     return declared_calls, []
 
 
+def _load_declared_ckpt_base_dirs(root):
+    """Returns `<BugDir>` names under `BugInjection/Proofs/Binary/` that declare on-demand
+    `gen-ckpt` artifacts via `calls_spec.json` or `bug_config.json`."""
+    bug_dirs = set()
+    bin_root = os.path.join(root, "BugInjection", "Proofs", "Binary")
+    if not os.path.isdir(bin_root):
+        return bug_dirs
+    for bug_dir in sorted(os.listdir(bin_root)):
+        dir_path = os.path.join(bin_root, bug_dir)
+        if not os.path.isdir(dir_path):
+            continue
+        if (
+            os.path.isfile(os.path.join(dir_path, "calls_spec.json"))
+            or os.path.isfile(os.path.join(dir_path, "bug_config.json"))
+        ):
+            bug_dirs.add(bug_dir)
+    return bug_dirs
+
+
 def main(argv=None):
     default_root = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                                  "..", ".."))
@@ -542,26 +575,102 @@ def main(argv=None):
 
     planned_by_call, owner_of_planned_mod, plan_errors = _load_planned_ckpt_modules(args.root)
     declared_calls, spec_errors = _load_declared_ckpt_calls(args.root)
+    declared_base_dirs = _load_declared_ckpt_base_dirs(args.root)
+    base_lines_present_cache = {}
+    base_checks_present_cache = {}
+
+    def _any_base_shards_present(bug_dir, prefix, cache):
+        if bug_dir not in cache:
+            bug_abs = os.path.join(args.root, "BugInjection", "Proofs", "Binary", bug_dir)
+            cache[bug_dir] = any(
+                os.path.lexists(os.path.join(bug_abs, f"{prefix}{i}.lean"))
+                for i in range(16)
+            )
+        return cache[bug_dir]
+
     violations = collections.defaultdict(list)
     for err in plan_errors + spec_errors:
         violations[1].append(err)
-    def is_comp_bug_injection(rel):
+    def is_comp_bug_injection_framework(rel):
+        return rel.startswith("BugInjection/Framework/Computational")
+
+    def is_comp_bug_injection_proof(rel):
         return (
-            rel.startswith("BugInjection/Framework/Computational")
-            or rel.startswith("BugInjection/Proofs/Computational/")
+            rel.startswith("BugInjection/Proofs/Computational/")
             or (rel.startswith("BugInjection/") and rel.endswith("/DisproofComputational.lean"))
         )
+
+    def is_comp_bug_injection(rel):
+        return is_comp_bug_injection_framework(rel) or is_comp_bug_injection_proof(rel)
+
+    def is_shared_binary_carrier(rel):
+        return (
+            rel.startswith("BugInjection/Proofs/Binary/")
+            or rel == "BugInjection/Framework/DirectElfCompat.lean"
+            or rel.startswith("BugInjection/Proofs/Spec/CliExec/")
+        )
+
+    symbolic_reach_cache = {}
+
+    def reaches_symbolic_chain(start_mod):
+        """Returns a shortest import chain `[start_mod, ..., sym_mod]` reaching any
+        `SYMBOLIC` module, or `None` if `start_mod`'s transitive import closure is
+        free of `SYMBOLIC`."""
+        if start_mod in symbolic_reach_cache:
+            return symbolic_reach_cache[start_mod]
+        q = collections.deque([(start_mod, [start_mod])])
+        seen = {start_mod}
+        found = None
+        while q:
+            cur, chain = q.popleft()
+            if kind(cur) == SYMBOLIC:
+                found = chain
+                break
+            for nxt in imports_of.get(cur, ()):
+                if nxt not in seen:
+                    seen.add(nxt)
+                    q.append((nxt, chain + [nxt]))
+        symbolic_reach_cache[start_mod] = found
+        return found
 
     for mod in sorted(imports_of):
         f, t = path_of[mod], top(mod)
         for imp in imports_of[mod]:
             k = kind(imp)
-            if t == BUG_INJECTION and is_comp_bug_injection(f):
+            if t == BUG_INJECTION and is_comp_bug_injection_framework(f):
                 if k == SYMBOLIC or (
                     k == BUG_INJECTION and imp in path_of and not is_comp_bug_injection(path_of[imp])
                 ):
                     violations[1].append(f"{f}: imports {k} module {imp}")
                 elif k != "external" and imp not in path_of:
+                    violations[1].append(f"{f}: imports {imp}, which has no source file")
+            elif t == BUG_INJECTION and is_comp_bug_injection_proof(f):
+                if k == SYMBOLIC or (
+                    k == BUG_INJECTION
+                    and imp in path_of
+                    and not (
+                        is_comp_bug_injection(path_of[imp])
+                        or is_shared_binary_carrier(path_of[imp])
+                    )
+                ):
+                    violations[1].append(f"{f}: imports {k} module {imp}")
+                elif imp in path_of and reaches_symbolic_chain(imp) is not None:
+                    chain = reaches_symbolic_chain(imp)
+                    violations[1].append(
+                        f"{f}: transitively imports {SYMBOLIC} module {chain[-1]} "
+                        f"via {' -> '.join(chain)}"
+                    )
+                elif k != "external" and imp not in path_of:
+                    decl_info = declared_calls.get(imp)
+                    if decl_info is not None:
+                        _, call_file_rel, call_dir_rel = decl_info
+                        call_file_abs = os.path.join(args.root, call_file_rel)
+                        call_dir_abs = os.path.join(args.root, call_dir_rel)
+                        if (
+                            not os.path.lexists(call_file_abs)
+                            and not os.path.lexists(call_dir_abs)
+                        ):
+                            continue
                     violations[1].append(f"{f}: imports {imp}, which has no source file")
             elif t in (SYMBOLIC, BUG_INJECTION):
                 if k == "computational" or (
@@ -606,6 +715,35 @@ def main(argv=None):
                                 and not os.path.lexists(imp_abs)
                             ):
                                 continue
+                    m_base_lines = GENERATED_CKPT_BASE_LINES_MOD_RE.match(imp)
+                    if m_base_lines is not None:
+                        base_bug_dir, base_idx = m_base_lines.group(1), m_base_lines.group(2)
+                        imp_abs = os.path.join(args.root, imp.replace(".", "/") + ".lean")
+                        if (
+                            base_bug_dir in declared_base_dirs
+                            and mod in (
+                                f"BugInjection.Proofs.Binary.{base_bug_dir}.BaseFull",
+                                f"BugInjection.Proofs.Binary.{base_bug_dir}.BaseCheck{base_idx}",
+                            )
+                            and not _any_base_shards_present(
+                                base_bug_dir, "BaseLines", base_lines_present_cache
+                            )
+                            and not os.path.lexists(imp_abs)
+                        ):
+                            continue
+                    m_base_check = GENERATED_CKPT_BASE_CHECK_MOD_RE.match(imp)
+                    if m_base_check is not None:
+                        base_bug_dir = m_base_check.group(1)
+                        imp_abs = os.path.join(args.root, imp.replace(".", "/") + ".lean")
+                        if (
+                            base_bug_dir in declared_base_dirs
+                            and mod == f"BugInjection.Proofs.Binary.{base_bug_dir}.Base"
+                            and not _any_base_shards_present(
+                                base_bug_dir, "BaseCheck", base_checks_present_cache
+                            )
+                            and not os.path.lexists(imp_abs)
+                        ):
+                            continue
                     violations[1].append(f"{f}: imports {imp}, which has no source file")
             elif t == BINARY:
                 if k in ("computational", SYMBOLIC, BUG_INJECTION):

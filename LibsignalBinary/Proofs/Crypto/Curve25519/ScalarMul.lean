@@ -37,12 +37,12 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.Curve25519.ScalarMul
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk CalleeSavedPreserved Dfrac Entails MachineRegs Reaches ReachesAt
   SepProp SepPersistent StackBelow emp ptsTo ptsToU64 ptsToU128 ptsToUninit
   ptsTo_uninit_of_full regsOwn sepExists step_atom_tail_jump26_conseq
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   AtomId CodeAtom LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
   relocSiteAt step_atom_call26_frameX30
 )
@@ -160,15 +160,7 @@ instance instSepPersistentScalarMulLoadedCtx (pl : LinkPlacement) :
     ptsTo aPtr dqA a ∗ ptsTo bPtr dqB b ∗
     ptsTo sretPtr .full (natToLeBytes 32 ((leBytesToNat a * leBytesToNat b) % edOrderL))
 
-@[simp] theorem scalarMulSpec_frameX16 (aPtr bPtr sretPtr : BitVec 64) (dqA dqB : Dfrac)
-    (a b : List (BitVec 8)) :
-    (scalarMulSpec aPtr bPtr sretPtr dqA dqB a b).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem scalarMulSpec_frameX30 (aPtr bPtr sretPtr : BitVec 64) (dqA dqB : Dfrac)
-    (a b : List (BitVec 8)) :
-    (scalarMulSpec aPtr bPtr sretPtr dqA dqB a b).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames scalarMulSpec
 
 /-- Pure bridge relating `scalarMulSpec`'s output bytes to `CryptoGames.XEdDSA.realScalarMul`. -/
 theorem realScalarMul_eq_natToLeBytes {a b : List (BitVec 8)}
@@ -243,13 +235,13 @@ private theorem UpperCS.to_calleeSaved {a b : MachineRegs} (h : UpperCS a b)
 private theorem apply_chunk {onExit : ProcessOutcome → Prop} {pc midPc : BitVec 64}
     {P Q F Cur : SepProp} {post : BitVec 64 → SepProp} (hchunk : ReachesAt onExit pc midPc P Q)
     (hsplit : Cur ⊢ P ∗ F) (hcont : Reaches onExit midPc (Q ∗ F) post) : Reaches onExit pc Cur post :=
-  ReachesAt.to_reaches (ReachesAt.conseq hsplit Carbon.Entails.rfl (ReachesAt.frame F hchunk)) hcont
+  ReachesAt.to_reaches (ReachesAt.conseq hsplit AtomSep.Entails.rfl (ReachesAt.frame F hchunk)) hcont
 
 private theorem close_chunk_rb {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
     {Pre : SepProp} {R : MachineRegs → SepProp} (rb : MachineRegs) (hR : Pre ⊢ R rb) :
     ReachesAt onExit pc pc Pre (sepExists R) :=
   Reaches.mono_post
-    (fun _ => Carbon.sepConj_mono_right _ (Carbon.Entails.trans hR (Carbon.sepExists_intro R rb)))
+    (fun _ => AtomSep.sepConj_mono_right _ (AtomSep.Entails.trans hR (AtomSep.sepExists_intro R rb)))
     (Reaches.refl onExit pc Pre)
 
 private theorem close_chunk {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -264,12 +256,12 @@ private theorem len_leBytes64 (v : BitVec 64) : (Arm64.leBytes64 v).length = 8 :
 private theorem ptsTo_pair64_split (p : BitVec 64) (dq : Dfrac) (x y : BitVec 64) :
     ptsTo p dq (Arm64.leBytes64 x ++ Arm64.leBytes64 y) =
       (ptsToU64 p dq x ∗ ptsToU64 (p + 8#64) dq y) := by
-  rw [Carbon.ptsTo_append (by simp), len_leBytes64]; rfl
+  rw [AtomSep.ptsTo_append (by simp), len_leBytes64]; rfl
 
 private theorem ptsToUninit_24_u64 (p : BitVec 64) :
     ptsToUninit p 24 = (ptsToUninit p 8 ∗ ptsToUninit (p + 8#64) 8 ∗ ptsToUninit (p + 16#64) 8) := by
   change ptsToUninit p (8 + (8 + 8)) = _
-  rw [Carbon.ptsToUninit_add (by decide), Carbon.ptsToUninit_add (by decide)]
+  rw [AtomSep.ptsToUninit_add (by decide), AtomSep.ptsToUninit_add (by decide)]
   simp [BitVec.add_assoc]
 
 private theorem word16_2 (a b : BitVec 8) :
@@ -312,43 +304,43 @@ private theorem limb52_top16_eq_and15 {v : BitVec 64} (hv : v.toNat < 2 ^ 52) :
     exact BitVec.getLsbD_of_ge (BitVec.extractLsb' 56 8 v ++ BitVec.extractLsb' 48 8 v : BitVec 16) k (by omega)
 
 private theorem readSlice_scalar52_word64_8 (out : Scalar52) :
-    Arm64.word64OfBytesLE (Carbon.Pure.readSlice (scalar52Bytes out) 8 8) 0 = out.l1 := by
-  have hslice : Carbon.Pure.readSlice (scalar52Bytes out) 8 8 = Arm64.leBytes64 out.l1 := rfl
-  rw [hslice, Carbon.word64OfBytesLE_leBytes64]
+    Arm64.word64OfBytesLE (AtomSep.Pure.readSlice (scalar52Bytes out) 8 8) 0 = out.l1 := by
+  have hslice : AtomSep.Pure.readSlice (scalar52Bytes out) 8 8 = Arm64.leBytes64 out.l1 := rfl
+  rw [hslice, AtomSep.word64OfBytesLE_leBytes64]
 
 private theorem readSlice_scalar52_word64_24 (out : Scalar52) :
-    Arm64.word64OfBytesLE (Carbon.Pure.readSlice (scalar52Bytes out) 24 8) 0 = out.l3 := by
-  have hslice : Carbon.Pure.readSlice (scalar52Bytes out) 24 8 = Arm64.leBytes64 out.l3 := rfl
-  rw [hslice, Carbon.word64OfBytesLE_leBytes64]
+    Arm64.word64OfBytesLE (AtomSep.Pure.readSlice (scalar52Bytes out) 24 8) 0 = out.l3 := by
+  have hslice : AtomSep.Pure.readSlice (scalar52Bytes out) 24 8 = Arm64.leBytes64 out.l3 := rfl
+  rw [hslice, AtomSep.word64OfBytesLE_leBytes64]
 
 private theorem readSlice_scalar52_half_6 (out : Scalar52) (h0 : out.l0.toNat < 2 ^ 52) :
-    (Arm64.word16OfBytesLE (Carbon.Pure.readSlice (scalar52Bytes out) 6 2) 0).zeroExtend 64 =
+    (Arm64.word16OfBytesLE (AtomSep.Pure.readSlice (scalar52Bytes out) 6 2) 0).zeroExtend 64 =
       (out.l0 >>> 48 &&& 15#64) := by
-  have hslice : Carbon.Pure.readSlice (scalar52Bytes out) 6 2 =
+  have hslice : AtomSep.Pure.readSlice (scalar52Bytes out) 6 2 =
       [BitVec.extractLsb' 48 8 out.l0, BitVec.extractLsb' 56 8 out.l0] := rfl
   rw [hslice, word16_2]
   exact limb52_top16_eq_and15 h0
 
 private theorem readSlice_scalar52_half_22 (out : Scalar52) (h2 : out.l2.toNat < 2 ^ 52) :
-    (Arm64.word16OfBytesLE (Carbon.Pure.readSlice (scalar52Bytes out) 22 2) 0).zeroExtend 64 =
+    (Arm64.word16OfBytesLE (AtomSep.Pure.readSlice (scalar52Bytes out) 22 2) 0).zeroExtend 64 =
       (out.l2 >>> 48 &&& 15#64) := by
-  have hslice : Carbon.Pure.readSlice (scalar52Bytes out) 22 2 =
+  have hslice : AtomSep.Pure.readSlice (scalar52Bytes out) 22 2 =
       [BitVec.extractLsb' 48 8 out.l2, BitVec.extractLsb' 56 8 out.l2] := rfl
   rw [hslice, word16_2]
   exact limb52_top16_eq_and15 h2
 
 private theorem readSlice_scalar52_word128_0 (out : Scalar52) :
-    Arm64.word128OfBytesLE (Carbon.Pure.readSlice (scalar52Bytes out) 0 32) 0 =
+    Arm64.word128OfBytesLE (AtomSep.Pure.readSlice (scalar52Bytes out) 0 32) 0 =
       (out.l1 ++ out.l0) := by
-  have hslice : Carbon.Pure.readSlice (scalar52Bytes out) 0 32 =
+  have hslice : AtomSep.Pure.readSlice (scalar52Bytes out) 0 32 =
       Arm64.leBytes64 out.l0 ++ (Arm64.leBytes64 out.l1 ++
         (Arm64.leBytes64 out.l2 ++ Arm64.leBytes64 out.l3)) := rfl
-  rw [hslice, Carbon.word128OfBytesLE_leBytes64_append_leBytes64_append]
+  rw [hslice, AtomSep.word128OfBytesLE_leBytes64_append_leBytes64_append]
 
 private theorem readSlice_scalar52_word128_16 (out : Scalar52) :
-    Arm64.word128OfBytesLE (Carbon.Pure.readSlice (scalar52Bytes out) 0 32) 16 =
+    Arm64.word128OfBytesLE (AtomSep.Pure.readSlice (scalar52Bytes out) 0 32) 16 =
       (out.l3 ++ out.l2) := by
-  have hslice : Carbon.Pure.readSlice (scalar52Bytes out) 0 32 =
+  have hslice : AtomSep.Pure.readSlice (scalar52Bytes out) 0 32 =
       Arm64.leBytes64 out.l0 ++ Arm64.leBytes64 out.l1 ++
         Arm64.leBytes64 out.l2 ++ Arm64.leBytes64 out.l3 := rfl
   rw [hslice]
@@ -363,15 +355,15 @@ private theorem readSlice_scalar52_word128_16 (out : Scalar52) :
       rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, decide_eq_true hk]
       simp [show ¬(64 + k < 64) by omega, show 64 + k - 64 = k by omega]
     dsimp only [Arm64.leBytes128]; rw [hlo, hhi]; simp [List.append_assoc]
-  rw [h1, Carbon.word128OfBytesLE_append_leBytes128_sixteen,
-      Carbon.word128OfBytesLE_leBytes64_append_leBytes64]
+  rw [h1, AtomSep.word128OfBytesLE_append_leBytes128_sixteen,
+      AtomSep.word128OfBytesLE_leBytes64_append_leBytes64]
 
 private theorem readSlice_scalar52_word128_24 (out : Scalar52) :
-    Arm64.word128OfBytesLE (Carbon.Pure.readSlice (scalar52Bytes out) 24 16) 0 =
+    Arm64.word128OfBytesLE (AtomSep.Pure.readSlice (scalar52Bytes out) 24 16) 0 =
       (out.l4 ++ out.l3) := by
-  have hslice : Carbon.Pure.readSlice (scalar52Bytes out) 24 16 =
+  have hslice : AtomSep.Pure.readSlice (scalar52Bytes out) 24 16 =
       Arm64.leBytes64 out.l3 ++ Arm64.leBytes64 out.l4 := rfl
-  rw [hslice, Carbon.word128OfBytesLE_leBytes64_append_leBytes64]
+  rw [hslice, AtomSep.word128OfBytesLE_leBytes64_append_leBytes64]
 
 private theorem append_zero64_mask64_trunc64 (x : BitVec 64) :
     (((0#64 ++ x : BitVec 128) <<< 0) &&& 18446744073709551615#128).truncate 64 = x := by
@@ -438,9 +430,9 @@ private theorem ptsTo_leBytes64_x4 (ptr : BitVec 64) (dq : Dfrac) (w0 w1 w2 w3 :
       (ptsToU64 ptr dq w0 ∗ ptsToU64 (ptr + 8#64) dq w1 ∗
        ptsToU64 (ptr + 16#64) dq w2 ∗ ptsToU64 (ptr + 24#64) dq w3) := by
   dsimp only [ptsToU64]
-  rw [Carbon.ptsTo_append (by simp), len_leBytes64,
-      Carbon.ptsTo_append (by simp), len_leBytes64,
-      Carbon.ptsTo_append (by simp), len_leBytes64]
+  rw [AtomSep.ptsTo_append (by simp), len_leBytes64,
+      AtomSep.ptsTo_append (by simp), len_leBytes64,
+      AtomSep.ptsTo_append (by simp), len_leBytes64]
   simp only [BitVec.add_assoc]; rfl
 
 private theorem leBytesToNat_leBytes64_x4_eq (w0 w1 w2 w3 : BitVec 64) :
@@ -460,15 +452,15 @@ private theorem leBytesToNat_leBytes64_x4_eq (w0 w1 w2 w3 : BitVec 64) :
   omega
 
 private theorem leBytes64_getD_bit (w : BitVec 64) (i k : Nat) (hi : i < 8) (hk : k < 8) :
-    ((Carbon.Pure.readSlice (Arm64.leBytes64 w) i 1).getD 0 0#8).getLsbD k = w.getLsbD (8 * i + k) := by
+    ((AtomSep.Pure.readSlice (Arm64.leBytes64 w) i 1).getD 0 0#8).getLsbD k = w.getLsbD (8 * i + k) := by
   rcases (by omega : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7) with
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-  · simp only [Carbon.Pure.readSlice, Arm64.leBytes64, List.drop, List.take, List.getD,
+  · simp only [AtomSep.Pure.readSlice, Arm64.leBytes64, List.drop, List.take, List.getD,
       List.getElem?_cons_zero, Option.getD_some, BitVec.getLsbD_extractLsb', hk, decide_true, Bool.true_and]
 
 private theorem word32_readSlice0_bit (w : BitVec 64) (k : Nat) (hk : k < 32) :
-    (Arm64.word32OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 w) 0 4) 0).getLsbD k = w.getLsbD k := by
-  simp only [Carbon.Pure.readSlice, Arm64.leBytes64, List.drop, List.take, Arm64.word32OfBytesLE, List.getD,
+    (Arm64.word32OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 w) 0 4) 0).getLsbD k = w.getLsbD k := by
+  simp only [AtomSep.Pure.readSlice, Arm64.leBytes64, List.drop, List.take, Arm64.word32OfBytesLE, List.getD,
     List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
   rw [BitVec.getLsbD_append, BitVec.getLsbD_append, BitVec.getLsbD_append]
   by_cases h8 : k < 8
@@ -486,7 +478,7 @@ private theorem word32_readSlice0_bit (w : BitVec 64) (k : Nat) (hk : k < 32) :
 
 private theorem word32_raw0_bit (w : BitVec 64) (k : Nat) (hk : k < 32) :
     (Arm64.word32OfBytesLE (Arm64.leBytes64 w) 0).getLsbD k = w.getLsbD k := by
-  simpa [Carbon.Pure.readSlice, Arm64.leBytes64, Arm64.word32OfBytesLE] using word32_readSlice0_bit w k hk
+  simpa [AtomSep.Pure.readSlice, Arm64.leBytes64, Arm64.word32OfBytesLE] using word32_readSlice0_bit w k hk
 
 private theorem word32_raw4_bit (w : BitVec 64) (k : Nat) (hk : k < 32) :
     (Arm64.word32OfBytesLE (Arm64.leBytes64 w) 4).getLsbD k = w.getLsbD (32 + k) := by
@@ -507,8 +499,8 @@ private theorem word32_raw4_bit (w : BitVec 64) (k : Nat) (hk : k < 32) :
         congr 1; omega
 
 private theorem word32_readSlice2_bit (w : BitVec 64) (k : Nat) (hk : k < 32) :
-    (Arm64.word32OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 w) 2 4) 0).getLsbD k = w.getLsbD (16 + k) := by
-  simp only [Carbon.Pure.readSlice, Arm64.leBytes64, List.drop, List.take, Arm64.word32OfBytesLE, List.getD,
+    (Arm64.word32OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 w) 2 4) 0).getLsbD k = w.getLsbD (16 + k) := by
+  simp only [AtomSep.Pure.readSlice, Arm64.leBytes64, List.drop, List.take, Arm64.word32OfBytesLE, List.getD,
     List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
   rw [BitVec.getLsbD_append, BitVec.getLsbD_append, BitVec.getLsbD_append]
   by_cases h8 : k < 8
@@ -525,8 +517,8 @@ private theorem word32_readSlice2_bit (w : BitVec 64) (k : Nat) (hk : k < 32) :
         congr 1; omega
 
 private theorem word16_readSlice0_bit (w : BitVec 64) (k : Nat) (hk : k < 16) :
-    (Arm64.word16OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 w) 0 2) 0).getLsbD k = w.getLsbD k := by
-  simp only [Carbon.Pure.readSlice, Arm64.leBytes64, List.drop, List.take, Arm64.word16OfBytesLE, List.getD,
+    (Arm64.word16OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 w) 0 2) 0).getLsbD k = w.getLsbD k := by
+  simp only [AtomSep.Pure.readSlice, Arm64.leBytes64, List.drop, List.take, Arm64.word16OfBytesLE, List.getD,
     List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
   rw [BitVec.getLsbD_append]
   by_cases h8 : k < 8
@@ -541,7 +533,7 @@ private theorem mask52_bit (k : Nat) (hk : k < 64) :
 
 private theorem zext8_sh_bit_hi (w : BitVec 64) (i sh k : Nat) (hi : i < 8) (hk : k < 64)
     (hlo : sh ≤ k) (hhi : k < sh + 8) :
-    (BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w) i 1).getD 0 0#8) <<< sh).getLsbD k =
+    (BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w) i 1).getD 0 0#8) <<< sh).getLsbD k =
       w.getLsbD (8 * i + (k - sh)) := by
   rw [BitVec.getLsbD_shiftLeft]
   simp only [hk, decide_true, show ¬(k < sh) by omega, decide_false, Bool.not_false, Bool.and_true,
@@ -550,24 +542,24 @@ private theorem zext8_sh_bit_hi (w : BitVec 64) (i sh k : Nat) (hi : i < 8) (hk 
 
 private theorem zext8_sh_bit_lo (w : BitVec 64) (i sh k : Nat) (hk : k < 64)
     (hout : k < sh ∨ sh + 8 ≤ k) :
-    (BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w) i 1).getD 0 0#8) <<< sh).getLsbD k =
+    (BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w) i 1).getD 0 0#8) <<< sh).getLsbD k =
       false := by
   rw [BitVec.getLsbD_shiftLeft]
   rcases hout with hlt | hge
   · simp [hlt]
   · simp only [hk, decide_true, show ¬(k < sh) by omega, decide_false, Bool.not_false, Bool.and_true,
       Bool.true_and, BitVec.zeroExtend_eq_setWidth, BitVec.getLsbD_setWidth, show k - sh < 64 by omega]
-    exact BitVec.getLsbD_of_ge ((Carbon.Pure.readSlice (Arm64.leBytes64 w) i 1).getD 0 0#8) (k - sh) (by omega)
+    exact BitVec.getLsbD_of_ge ((AtomSep.Pure.readSlice (Arm64.leBytes64 w) i 1).getD 0 0#8) (k - sh) (by omega)
 
 private theorem hwMul_l1 (w0 w1 w2 w3 : BitVec 64) :
     BitVec.truncate 64
-      (((BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 w1) 0 4) 0) |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w1) 4 1).getD 0 0#8) <<< 32) ++
-        (BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 w0) 0 4) 0) |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w0) 4 1).getD 0 0#8) <<< 32 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w0) 5 1).getD 0 0#8) <<< 40 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w0) 6 1).getD 0 0#8) <<< 48 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w0) 7 1).getD 0 0#8) <<< 56)) >>> 52) =
+      (((BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 w1) 0 4) 0) |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w1) 4 1).getD 0 0#8) <<< 32) ++
+        (BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 w0) 0 4) 0) |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w0) 4 1).getD 0 0#8) <<< 32 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w0) 5 1).getD 0 0#8) <<< 40 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w0) 6 1).getD 0 0#8) <<< 48 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w0) 7 1).getD 0 0#8) <<< 56)) >>> 52) =
       (wideLoW64 w0 w1 w2 w3 0#64).l1 := by
   dsimp only [wideLoW64]
   apply BitVec.eq_of_getLsbD_eq; intro k hk
@@ -615,9 +607,9 @@ private theorem hwMul_l1 (w0 w1 w2 w3 : BitVec 64) :
 private theorem hwMul_l2 (w0 w1 w2 w3 : BitVec 64) :
     (BitVec.truncate 64
       ((BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (Arm64.leBytes64 w2) 0) ++
-        (BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w1) 5 1).getD 0 0#8) <<< 40 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w1) 6 1).getD 0 0#8) <<< 48 |||
-         BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w1) 7 1).getD 0 0#8) <<< 56)) >>> 40) &&&
+        (BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w1) 5 1).getD 0 0#8) <<< 40 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w1) 6 1).getD 0 0#8) <<< 48 |||
+         BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w1) 7 1).getD 0 0#8) <<< 56)) >>> 40) &&&
       4503599627370495#64) = (wideLoW64 w0 w1 w2 w3 0#64).l2 := by
   dsimp only [wideLoW64]
   apply BitVec.eq_of_getLsbD_eq; intro k hk
@@ -648,7 +640,7 @@ private theorem hwMul_l2 (w0 w1 w2 w3 : BitVec 64) :
 
 private theorem hwMul_l3 (w0 w1 w2 w3 : BitVec 64) :
     BitVec.truncate 64
-      ((BitVec.zeroExtend 64 (Arm64.word16OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 w3) 0 2) 0) ++
+      ((BitVec.zeroExtend 64 (Arm64.word16OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 w3) 0 2) 0) ++
         (BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (Arm64.leBytes64 w2) 0) |||
          BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (Arm64.leBytes64 w2) 4) <<< 32)) >>> 28) =
       (wideLoW64 w0 w1 w2 w3 0#64).l3 := by
@@ -676,9 +668,9 @@ private theorem hwMul_l3 (w0 w1 w2 w3 : BitVec 64) :
         BitVec.getLsbD_of_ge (Arm64.word16OfBytesLE _ 0) (28 + k - 64) (by omega)]
 
 private theorem hwMul_l4 (w0 w1 w2 w3 : BitVec 64) :
-    (BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (Carbon.Pure.readSlice (Arm64.leBytes64 w3) 2 4) 0) |||
-     BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w3) 6 1).getD 0 0#8) <<< 32 |||
-     BitVec.zeroExtend 64 ((Carbon.Pure.readSlice (Arm64.leBytes64 w3) 7 1).getD 0 0#8) <<< 40) =
+    (BitVec.zeroExtend 64 (Arm64.word32OfBytesLE (AtomSep.Pure.readSlice (Arm64.leBytes64 w3) 2 4) 0) |||
+     BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w3) 6 1).getD 0 0#8) <<< 32 |||
+     BitVec.zeroExtend 64 ((AtomSep.Pure.readSlice (Arm64.leBytes64 w3) 7 1).getD 0 0#8) <<< 40) =
       (wideLoW64 w0 w1 w2 w3 0#64).l4 := by
   dsimp only [wideLoW64]
   apply BitVec.eq_of_getLsbD_eq; intro k hk
@@ -753,7 +745,7 @@ private theorem mul_unpack_reaches (onExit : ProcessOutcome → Prop) (pl : Link
       hwMul_l3 b0 b1 b2 b3, hwMul_l4 b0 b1 b2 b3]
   simp only [ptsTo_pair64_split, sp160_x29_sub40, BitVec.add_assoc]
   refine close_chunk ?_
-  refine Carbon.pure_sepConj_intro_left ⟨rfl, rfl, rfl, rfl, rfl, rfl, {}⟩ ?_
+  refine AtomSep.pure_sepConj_intro_left ⟨rfl, rfl, rfl, rfl, rfl, rfl, {}⟩ ?_
   rw [ptsTo_leBytes64_x4, ptsTo_leBytes64_x4, ptsTo_scalar52Bytes_eq, ptsTo_scalar52Bytes_eq]
   dsimp only [scalar52PtsTo, ptsToU64]; simp only [BitVec.add_assoc]
   sep_cancel
@@ -833,7 +825,7 @@ private theorem mul_pack_reaches (onExit : ProcessOutcome → Prop) (pl : LinkPl
       readSlice_scalar52_word64_24 out, readSlice_scalar52_half_22 out hout.1.2.2.1,
       readSlice_scalar52_word128_24 out]
   sym_chunk_steps (chunk := 16, latch := false) to 0x224
-  simp only [Carbon.evalSimdPermuteVal_zip1_2d, dup2d_lane0_append, dup2d_lane1_append,
+  simp only [AtomSep.evalSimdPermuteVal_zip1_2d, dup2d_lane0_append, dup2d_lane1_append,
     ins2d_1_append, zext128_eq_append, zip1_2d_append]
   rw [ext128_8_append s1 s1 seam01 s0]
   rw [ushl2d_eq s2 s2 0xfffffffffffffff0#64 0xfffffffffffffff8#64 0xfffffffffffffff0fffffffffffffff8#128 _ _ (ushlLane64_neg _ _ 16) (ushlLane64_neg _ _ 8),
@@ -853,7 +845,7 @@ private theorem mul_pack_reaches (onExit : ProcessOutcome → Prop) (pl : LinkPl
       ushl2d_eq s3 s3 0xfffffffffffffff4#64 0xfffffffffffffffc#64 0xfffffffffffffff4fffffffffffffffc#128 _ _ (ushlLane64_neg _ _ 12) (ushlLane64_neg _ _ 4),
       ushl2d_eq s3 s3 0xffffffffffffffd4#64 0xffffffffffffffdc#64 0xffffffffffffffd4ffffffffffffffdc#128 _ _ (ushlLane64_neg _ _ 44) (ushlLane64_neg _ _ 36)]
   refine close_chunk ?_
-  exact Carbon.pure_sepConj_intro_left
+  exact AtomSep.pure_sepConj_intro_left
     ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, {}⟩
     (by sep_cancel)
 
@@ -916,11 +908,11 @@ private theorem mul_epilogue_reaches (onExit : ProcessOutcome → Prop) (pl : Li
   sep_rw [ptsTo_uninit_of_full (sp - 160#64 + 128#64) (Arm64.leBytes64 x29),
           ptsTo_uninit_of_full (sp - 160#64 + 136#64) (Arm64.leBytes64 x30),
           ptsTo_uninit_of_full (sp - 160#64 + 144#64) (Arm64.leBytes64 x19)]
-  simp only [len_leBytes64, Carbon.evalSimdPermuteVal_uzp1_16b,
-    Carbon.evalSimdPermuteVal_uzp1_8h, Carbon.evalSimdPermuteVal_uzp1_4s]
+  simp only [len_leBytes64, AtomSep.evalSimdPermuteVal_uzp1_16b,
+    AtomSep.evalSimdPermuteVal_uzp1_8h, AtomSep.evalSimdPermuteVal_uzp1_4s]
   generalize hrb_out : (MachineRegs.mk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) = rb_out
   refine close_chunk_rb rb_out ?_; subst hrb_out
-  refine Carbon.pure_sepConj_intro_left ⟨rfl, rfl, rfl, rfl, {}⟩ ?_
+  refine AtomSep.pure_sepConj_intro_left ⟨rfl, rfl, rfl, rfl, {}⟩ ?_
   rw [← wide_uzp1_trees_eq_packedList s0 s1 s2 s3 s4, ptsToUninit_24_u64 (sp - 160#64 + 128#64)]
   simp only [BitVec.add_assoc]; sep_cancel
 
@@ -971,8 +963,8 @@ private theorem call_scalar52_mul {onExit : ProcessOutcome → Prop} {Pre R : Se
   have hpre' : Pre ⊢ ScalarMulLoadedCtx pl ∗ regsOwn rb ∗ StackBelow rb.sp 352 ∗
       (scalar52MulSpec outP aP bP .full .full a b).pre rb ∗ R := by
     rw [hsp_eq]; refine Entails.trans hpre ?_; dsimp only [scalar52MulSpec]
-    exact Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _
-      (Carbon.sepConj_mono_left _ (Carbon.pure_sepConj_intro_left ⟨hx0, hx1, hx2, ha, hb, hmul⟩ Entails.rfl))))
+    exact AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _
+      (AtomSep.sepConj_mono_left _ (AtomSep.pure_sepConj_intro_left ⟨hx0, hx1, hx2, ha, hb, hmul⟩ Entails.rfl))))
   refine Reaches.mono_pre hpre' (step_atom_call26_frameX30
     (scalar52MulSpec_frameX30 outP aP bP .full .full a b) hc_ref hrel rfl rfl rfl hw0 rfl
     (hsp_eq ▸ hsp_al) (by decide : 288 ≤ 352) hok fun rb' hcs => ?_)
@@ -1004,8 +996,8 @@ theorem scalar_ref_mul_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       x25 := x25, x26 := x26, x27 := x27, x28 := x28, x29 := x29, x30 := x30, sp := sp,
       pstate := pstate, fpsr := fpsr, simd := simd }
   have hdup_code : ScalarMulLoadedCtx pl ⊢ ScalarMulLoadedCtx pl ∗ CodeAtomLoaded scalarRefMulAtom pl :=
-    Entails.trans (Entails.of_eq (Carbon.pers_dup (ScalarMulLoadedCtx pl))) (Carbon.sepConj_mono_right _ hc_ref)
-  refine Reaches.mono_pre (Carbon.sepConj_mono_left _ hdup_code) ?_
+    Entails.trans (Entails.of_eq (AtomSep.pers_dup (ScalarMulLoadedCtx pl))) (AtomSep.sepConj_mono_right _ hc_ref)
+  refine Reaches.mono_pre (AtomSep.sepConj_mono_left _ hdup_code) ?_
   rw [ptsTo_leBytes64_x4 aPtr dqA a0 a1 a2 a3, ptsTo_leBytes64_x4 bPtr dqB b0 b1 b2 b3]
   sym_stack_alloc 160; dsimp only at hsp_bound
   have hsp160 := sp_sub160_mod16 hsp hsp_bound
@@ -1029,7 +1021,7 @@ theorem scalar_ref_mul_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   refine apply_chunk (mul_unpack_reaches onExit pl rb0 sp aPtr bPtr sretPtr dqA dqB
     a0 a1 a2 a3 b0 b1 b2 b3 hsp hsp_bound ha_bnd hb_bnd
     (by rw [← hrb0]) (by rw [← hrb0]) (by rw [← hrb0]) (by rw [← hrb0]) (by rw [← hrb0]))
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   clear hrb0
   sym_open_inv as ⟨rb1, h1_sp, h1_29, h1_19, h1_0, h1_1, h1_2, hup1⟩
   have hup01 := UpperCS.trans hup0 hup1; clear hup0 hup1
@@ -1050,7 +1042,7 @@ theorem scalar_ref_mul_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     ⟨ha5f, hb5f⟩ ⟨ha60, hb60⟩ ⟨ha61, hb61⟩ ⟨ha62, hb62⟩ ⟨ha63, hb63⟩ ⟨ha64, hb64⟩
     ⟨ha65, hb65⟩ ⟨ha66, hb66⟩ ⟨ha67, hb67⟩ ⟨ha68, hb68⟩ ⟨ha69, hb69⟩ ⟨ha6a, hb6a⟩ ⟨ha6b, hb6b⟩
     (hcs.sp_eq.trans h1_sp) (hcs.x19_eq.trans h1_19))
-    (by dsimp only [cst16PtsTo]; sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by dsimp only [cst16PtsTo]; sep_cancel; exact AtomSep.Entails.rfl) ?_
   clear hcs h1_sp h1_29 h1_19 h1_0 h1_1 h1_2
   sym_open_inv as ⟨rb2, h2_sp, h2_19, gv0, gv1, gv2, gv3, gv4, gv5, gv6, gv7,
     gv16, gv17, gv18, gv19, gv20, gv21, gv23, gv24, hup2⟩
@@ -1058,7 +1050,7 @@ theorem scalar_ref_mul_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   refine apply_chunk (mul_epilogue_reaches onExit pl rb2 sp sretPtr
     out.l0 out.l1 out.l2 out.l3 out.l4 hsp hsp_bound hsret_bnd
     h2_sp h2_19 gv0 gv1 gv2 gv3 gv4 gv5 gv6 gv7 gv16 gv17 gv18 gv19 gv20 gv21 gv23 gv24)
-    (by sep_cancel; exact Carbon.Entails.rfl) ?_
+    (by sep_cancel; exact AtomSep.Entails.rfl) ?_
   clear h2_sp h2_19 gv0 gv1 gv2 gv3 gv4 gv5 gv6 gv7 gv16 gv17 gv18 gv19 gv20 gv21 gv23 gv24
   sym_open_inv as ⟨rb_end, he_sp, he_29, he_30, he_19, hup_end⟩
   have hup_all := UpperCS.trans hup03 hup_end; clear hup03 hup_end
@@ -1115,7 +1107,7 @@ theorem scalar_val_mul_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
   intro rb hsp
   rw [← BitVec.add_zero (pl.atomAddr scalarValMulAtom.id)]
   refine Reaches.mono_pre
-    (P' := ScalarMulLoadedCtx pl ∗ Carbon.regsOwn rb ∗ Carbon.StackBelow rb.sp 512 ∗
+    (P' := ScalarMulLoadedCtx pl ∗ AtomSep.regsOwn rb ∗ AtomSep.StackBelow rb.sp 512 ∗
       (scalarMulSpec aPtr bPtr sretPtr dqA dqB a b).pre rb ∗ emp)
     (by dsimp only [scalarMulSpec]; sep_perm) ?_
   refine step_atom_tail_jump26_conseq (atom := scalarValMulAtom) (off := 0)

@@ -313,6 +313,7 @@ theorem pqxdhAuthHybridKoskImpl_g3_eq_freeze1Key (S : Setup) (P : Primitives)
   | q_other => liftShCrBase (pqxdhAuthHybridKoskUnfrozenImpl1Key S P q_other)
 
 theorem map_base_pqxdhAuthHybridShCrImpl1Key (S : Setup) (P : Primitives)
+    (hP : CryptoWellFormedPrimitivesδ P)
     (q : AuthQuery S) (hst : AuthHybridShCrState S) : Prod.map id ShCrState.base <$>
       (pqxdhAuthHybridShCrImpl1Key S P q).run hst =
     (pqxdhAuthHybridKoskUnfrozenImpl1Key S P q).run hst.base := by
@@ -321,13 +322,13 @@ theorem map_base_pqxdhAuthHybridShCrImpl1Key (S : Setup) (P : Primitives)
     unfold pqxdhAuthHybridShCrImpl1Key pqxdhAuthHybridKoskUnfrozenImpl1Key; dsimp only
     cases bundle.opkB?.isNone
     · simp only [Bool.false_eq_true, ↓reduceIte]
-      exact map_base_runAuthHybridShCrSend S P (.sendOPK u i) u bundle m0 m1 hst
+      exact map_base_runAuthHybridShCrSend S P hP (.sendOPK u i) u bundle m0 m1 hst
     · simp [StateT.run_pure, Prod.map]
   | sendNoOPK u i bundle m0 m1 =>
     unfold pqxdhAuthHybridShCrImpl1Key pqxdhAuthHybridKoskUnfrozenImpl1Key; dsimp only
     cases bundle.opkB?.isSome
     · simp only [Bool.false_eq_true, ↓reduceIte]
-      exact map_base_runAuthHybridShCrSend S P (.sendNoOPK u i) u bundle m0 m1 hst
+      exact map_base_runAuthHybridShCrSend S P hP (.sendNoOPK u i) u bundle m0 m1 hst
     · simp [StateT.run_pure, Prod.map]
   | recvOPK k j o msg =>
     exact map_base_runShCrAcceptGeneric P (fun h : AuthHybridState S => h.base.spkBundles)
@@ -340,6 +341,7 @@ theorem map_base_pqxdhAuthHybridShCrImpl1Key (S : Setup) (P : Primitives)
   | revealDhSecrets | registerKey _ =>
     exact map_base_liftShCrBase (pqxdhAuthHybridKoskUnfrozenImpl1Key S P _) hst
 theorem map_base_fullAuthHybridShCrImpl1Key (S : Setup) (P : Primitives)
+    (hP : CryptoWellFormedPrimitivesδ P)
     (q : (unifSpec + authSpec S).Domain) (hst : AuthHybridShCrState S) :
     Prod.map id ShCrState.base <$>
       (((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthHybridShCrState S) ProbComp) +
@@ -348,7 +350,7 @@ theorem map_base_fullAuthHybridShCrImpl1Key (S : Setup) (P : Primitives)
       pqxdhAuthHybridKoskUnfrozenImpl1Key S P) q).run hst.base := by
   cases q with
   | inl uq => simp [QueryImpl.liftTarget, StateT.run_monadLift, Prod.map]
-  | inr kq => exact map_base_pqxdhAuthHybridShCrImpl1Key S P kq hst
+  | inr kq => exact map_base_pqxdhAuthHybridShCrImpl1Key S P hP kq hst
 
 theorem map_projHybridToSim_pqxdhAuthHybridKoskImpl_g3_clear1Key (S : Setup) (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P)
@@ -458,7 +460,8 @@ theorem mapShCrBase_fullAuthHybridShCrImpl1Key (S : Setup) (P : Primitives)
     (QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthHybridShCrState S) ProbComp) +
     pqxdhAuthHybridShCrImpl1Key S P
   let (b', finalHst) ← (simulateQ impl A.run).run initSt; return (secb, b', finalHst)
-theorem runAuthHybridShCr_map_base1Key (S : Setup) (P : Primitives) (A : AuthAdversary S) :
+theorem runAuthHybridShCr_map_base1Key (S : Setup) (P : Primitives)
+    (hP : CryptoWellFormedPrimitivesδ P) (A : AuthAdversary S) :
     (fun (secb, b', finalHst) => (secb, b', finalHst.base)) <$> runAuthHybridShCr1Key S P A =
       runAuthKoskG3Unfrozen1Key S P A := by
   unfold runAuthHybridShCr1Key runAuthKoskG3Unfrozen1Key; simp only [map_bind, map_pure]
@@ -468,7 +471,7 @@ theorem runAuthHybridShCr_map_base1Key (S : Setup) (P : Primitives) (A : AuthAdv
       pqxdhAuthHybridShCrImpl1Key S P)
     ((QueryImpl.ofLift unifSpec ProbComp).liftTarget (StateT (AuthHybridState S) ProbComp) +
       pqxdhAuthHybridKoskUnfrozenImpl1Key S P)
-    (map_base_fullAuthHybridShCrImpl1Key S P) A.run ({ base := AuthHybridState.empty S secb })
+    (map_base_fullAuthHybridShCrImpl1Key S P hP) A.run ({ base := AuthHybridState.empty S secb })
   rw [← hsim, bind_map_left]; rfl
 theorem runAuthHybridShCr_map_shcr1Key (S : Setup) (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (A : AuthAdversary S) :
@@ -514,12 +517,13 @@ theorem pqxdhAuthHybridKoskImpl_recvOPK_step1Key (S : Setup) (P : Primitives)
         cases hdec : P.kemDecaps bEntry.pqspkSk msg.hdr.kemCt with
         | none => exact SatisfiesAt.pure _ _ _ h0
         | some ss =>
-          dsimp only; apply SatisfiesAt.set_bind; apply SatisfiesAt.liftM_bind; intro schedOut
-          cases schedOut with
+          dsimp only; apply SatisfiesAt.set_bind; apply SatisfiesAt.liftM_bind
+          rintro ⟨res?, roCache', rootRoCache'⟩; dsimp only; apply SatisfiesAt.set_bind
+          cases res? with
           | none =>
             exact SatisfiesAt.pure _ _ _ ⟨rfl, rfl, Or.inr ⟨idxPair, bEntry, ss, hfind, hdec, rfl⟩⟩
           | some tup =>
-            rcases tup with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩; dsimp only
+            rcases tup with ⟨drKey, rk1, ck1_1, pt⟩; dsimp only
             cases findHonestPrincipal P h.base.principals msg.hdr.ikAPk with
             | none =>
               apply SatisfiesAt.set_bind
@@ -553,12 +557,13 @@ theorem pqxdhAuthHybridKoskImpl_recvNoOPK_step1Key (S : Setup) (P : Primitives)
       cases hdec : P.kemDecaps bEntry.pqspkSk msg.hdr.kemCt with
       | none => exact SatisfiesAt.pure _ _ _ h0
       | some ss =>
-        dsimp only; apply SatisfiesAt.set_bind; apply SatisfiesAt.liftM_bind; intro schedOut
-        cases schedOut with
+        dsimp only; apply SatisfiesAt.set_bind; apply SatisfiesAt.liftM_bind
+        rintro ⟨res?, roCache', rootRoCache'⟩; dsimp only; apply SatisfiesAt.set_bind
+        cases res? with
         | none =>
           exact SatisfiesAt.pure _ _ _ ⟨rfl, rfl, Or.inr ⟨idxPair, bEntry, ss, hfind, hdec, rfl⟩⟩
         | some tup =>
-          rcases tup with ⟨drKey, rk1, ck1_1, pt, roCache', rootRoCache'⟩; dsimp only
+          rcases tup with ⟨drKey, rk1, ck1_1, pt⟩; dsimp only
           cases findHonestPrincipal P h.base.principals msg.hdr.ikAPk with
           | none =>
             apply SatisfiesAt.set_bind
@@ -655,7 +660,7 @@ theorem badKemShCrProbAuth_g3_unfrozen_le1Key (S : Setup) (P : Primitives)
         pure (_root_.SignalPqxdh.Security.hasBadKemShCrAuth P finalSt)) =
       (runAuthHybridShCr1Key S P A.val >>= fun (_, _, finalHst) =>
         pure (_root_.SignalPqxdh.Security.hasBadKemShCrAuth P finalHst.base)) := by
-    rw [← runAuthHybridShCr_map_base1Key S P A.val, bind_map_left]
+    rw [← runAuthHybridShCr_map_base1Key S P hP A.val, bind_map_left]
   have hRHS : badKemShCrProbAuth1Key S P A.val =
       (𝒟[runAuthHybridShCr1Key S P A.val >>= fun (_, _, finalHst) =>
         pure (_root_.Proofs.SignalPqxdh.Security.hasBadKemShCrRecords S P

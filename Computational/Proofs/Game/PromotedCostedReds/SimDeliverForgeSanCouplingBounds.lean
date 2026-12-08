@@ -57,7 +57,7 @@ open Computational.Proofs.Game.PromotedCostedReds.SimDeliverForgeSanOracle
 
 section QueryBoundHelpers
 
-private theorem isQueryBoundP_liftProb_zero {Pt : Type} {ℓ : ℕ}
+theorem isQueryBoundP_liftProb_zero {Pt : Type} {ℓ : ℕ}
     {Q : (DFSpec Pt ℓ).Domain → Prop} [DecidablePred Q] (hQu : ∀ n, ¬ Q (.inl n))
     {α : Type} (mx : ProbComp α) :
     IsQueryBoundP
@@ -83,19 +83,19 @@ private theorem isQueryBoundP_runDFM {PQ Pt : Type} {ℓ : ℕ}
   rw [← Nat.add_zero n]
   exact isQueryBoundP_bind (hx sC ex) fun p _ => isQueryBoundP_pure Q (p.1.1, p.1.2, p.2) 0
 
-private abbrev DlBound (Pt : Type) (ℓ : ℕ) (Q : (DFSpec Pt ℓ).Domain → Prop)
+abbrev DlBound (Pt : Type) (ℓ : ℕ) (Q : (DFSpec Pt ℓ).Domain → Prop)
     [DecidablePred Q] (d : ℕ) : Prop :=
   ∀ R c, IsQueryBoundP (CryptoGames.SM.Construction.DeliverForge.deliverQueryDF
     (St := Fig8St Pt) (Msg := LibsignalMsgPublicPart × Plain ℓ)
     (Coins := BitVec 256) (C := Fig8C Pt) R c) Q d
 
-private abbrev IjBound (Pt : Type) (ℓ : ℕ) (Q : (DFSpec Pt ℓ).Domain → Prop)
+abbrev IjBound (Pt : Type) (ℓ : ℕ) (Q : (DFSpec Pt ℓ).Domain → Prop)
     [DecidablePred Q] (d : ℕ) : Prop :=
   ∀ R c, IsQueryBoundP (CryptoGames.SM.Construction.DeliverForge.injectQueryDF
     (St := Fig8St Pt) (Msg := LibsignalMsgPublicPart × Plain ℓ)
     (Coins := BitVec 256) (C := Fig8C Pt) R c) Q d
 
-private abbrev DfBound (Pt : Type) (ℓ : ℕ) (Q : (DFSpec Pt ℓ).Domain → Prop)
+abbrev DfBound (Pt : Type) (ℓ : ℕ) (Q : (DFSpec Pt ℓ).Domain → Prop)
     [DecidablePred Q] (d : ℕ) : Prop :=
   ∀ R c c', IsQueryBoundP (CryptoGames.SM.Construction.DeliverForge.deliverForgeQuery
     (St := Fig8St Pt) (Msg := LibsignalMsgPublicPart × Plain ℓ)
@@ -201,7 +201,7 @@ private theorem isQueryBoundP_semFwdHookS {PQ PQC Pt : Type}
       · exact isQueryBoundP_semResyncHookS P Dh encPt encT lam T qep hDl sC ex R w ci? Tpk pq' c r
     · exact isQueryBoundP_semFwdAnswerHookS P Dh encPt encT lam T qep hDl hIj sC ex R w isDel ci? Tpk pq' c'
 
-private theorem isQueryBoundP_semRecvHookS {PQ PQC Pt : Type}
+theorem isQueryBoundP_semRecvHookS {PQ PQC Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType PQC] {ℓ : ℕ}
     (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt) (encPt : Pt → Bytes)
     (encT : Pt → PublicKey) (decT : PublicKey → Option Pt) (lam : Pt) (T Kc qep B : ℕ)
@@ -242,7 +242,7 @@ private theorem isQueryBoundP_semRecvHookS {PQ PQC Pt : Type}
         · exact isQueryBoundP_semFwdHookS P Dh encPt encT lam T Kc qep B hDl hIj hDf
             sC ex R w isDel (some ci) pk pq' _ _
 
-private theorem isQueryBoundP_semCorrHookTGB {PQ PQC Pt : Type}
+theorem isQueryBoundP_semCorrHookTGB {PQ PQC Pt : Type}
     [DecidableEq Pt] [Zero Pt] [SampleableType PQC] {ℓ : ℕ}
     (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt) (encT : Pt → PublicKey) (Bsk : ℕ)
     {Q : (DFSpec Pt ℓ).Domain → Prop} [DecidablePred Q] {d : ℕ}
@@ -458,11 +458,11 @@ open _root_.CryptoGames.LibsignalSM.Proofs.QueryBounds (FSpec)
 open _root_.CryptoGames.LibsignalSM.Proofs.Refinement
   (fig8ToDFImpl DeliverForgeM deliverForgeHook sameWireFig8)
 
-private abbrev dfResp (Pt : Type) (ℓ : ℕ) :=
+abbrev dfResp (Pt : Type) (ℓ : ℕ) :=
   smDFRespShort (St := Fig8St Pt) (Msg := LibsignalMsgPublicPart × Plain ℓ)
     (Coins := BitVec 256) (T := Pt)
 
-private abbrev dfLong (Pt : Type) (ℓ : ℕ) :=
+abbrev dfLong (Pt : Type) (ℓ : ℕ) :=
   smDFRecvLong (St := Fig8St Pt) (Msg := LibsignalMsgPublicPart × Plain ℓ)
     (Coins := BitVec 256) (T := Pt)
 
@@ -554,7 +554,7 @@ private theorem guardedSafePost_deliverForgeHook_lift {Pt : Type} [DecidableEq P
         guardedSafePost_fig8ToDFImpl_step t hQt sent
     exact hlift.bind fun pu hpu => ih pu.1 hpu pu.2
 
-private abbrev DFSafePost (PQ Pt : Type) (ℓ : ℕ) {α : Type}
+abbrev DFSafePost (PQ Pt : Type) (ℓ : ℕ) {α : Type}
     (oa : AdversaryCompDF (Fig8St Pt)
       (LibsignalMsgPublicPart × Plain ℓ) (BitVec 256) (Fig8C Pt)
       (α × (LibsignalToModularSchemeSimState PQ Pt ℓ × List (Fig8C Pt)))) : Prop :=
@@ -826,7 +826,7 @@ private theorem simParseRecvC_ser_eq {PQ PQC Pt : Type} (P : Params PQ PQC)
       simp only [Option.some.injEq, Prod.mk.injEq] at hp
       exact congrArg (fun x : ℕ × LibsignalCiphertextWithSalt32 => x.2.1.1) hp.2.2.2.2.symm
 
-private theorem dfSafePost_semRecvHookS {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
+theorem dfSafePost_semRecvHookS {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType PQC] {ℓ : ℕ} (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
     (encPt : Pt → Bytes) (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
     (lam : Pt) (T Kc qep B : ℕ)
@@ -930,7 +930,7 @@ private theorem dfSafePost_semRecvHookS {PQ PQC Pt : Type} [DecidableEq Pt] [Zer
   · simp only [↓reduceIte]
     exact GuardedSafePost.pure ⟨trivial, hs⟩
 
-private theorem dfSafePost_semCorrHookTGB {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
+theorem dfSafePost_semCorrHookTGB {PQ PQC Pt : Type} [DecidableEq Pt] [Zero Pt]
     [SampleableType PQC] {ℓ : ℕ} (P : Params PQ PQC) (Dh : DHFun (BitVec 256) Pt)
     (encT : Pt → PublicKey) (Bsk : ℕ)
     (sC : LibsignalToModularSchemeSimState PQ Pt ℓ)

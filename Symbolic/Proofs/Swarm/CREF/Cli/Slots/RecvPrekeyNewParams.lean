@@ -37,8 +37,7 @@ open Proofs.libsignal.SR (interpW)
 open DY.Libsignal.Composed.Refinement.Cli (ModelAgree)
 open Symbolic.Swarm.CREF.Cli
 
-abbrev RpkModelHookBridge : ExternInterpretation → PEParams → Prop :=
-  Symbolic.Swarm.CREF.Cli.ModelHookBridge
+abbrev RpkModelHookBridge : ExternInterpretation → PEParams → Prop := Symbolic.Swarm.CREF.Cli.ModelHookBridge
 
 theorem rpkModelHookBridge_interpOfParams {interp : ExternInterpretation} {P : PEParams}
     (hagree : ModelAgree interp P) :
@@ -47,8 +46,7 @@ theorem rpkModelHookBridge_interpOfParams {interp : ExternInterpretation} {P : P
 
 theorem tryDecryptFromRecord_eq_tryDecryptFromRecordW_of_rpkBridge
     {interp : ExternInterpretation} {P : PEParams} (hb : RpkModelHookBridge interp P)
-    (expected : Option HwBytes) (msg : SignalMessage)
-    (ty : MessageType) (coins : BitVec 256)
+    (expected : Option HwBytes) (msg : SignalMessage) (ty : MessageType) (coins : BitVec 256)
     (st : SessionState HwBytes) :
     SessionState.tryDecryptFromRecord P.C (pqxdhSpqrSession P) expected msg ty coins st =
       Proofs.libsignal.SR.SessionState.tryDecryptFromRecordW (cryptoOf' interp)

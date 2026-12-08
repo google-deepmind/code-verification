@@ -35,7 +35,7 @@ namespace LibsignalBinary.Proofs.Protocol.CodecsWireMsg6c
 open Arm64
 open Arm64.Process (ProcessOutcome)
 open Classical
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   StackBelow regsOwn emp ptsTo ptsToU32 ptsToU64 ptsToUninit
   ptsTo_append ptsTo_uninit_of_full bupd_frame_r
@@ -45,7 +45,7 @@ open Carbon (
   sepExists_sepConj_left sepExists_sepConj_right
   pure_sepConj_intro_left pure_sepConj_elim_left
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
   MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost
@@ -203,17 +203,7 @@ private theorem abi_conseq_framed {onExit : ProcessOutcome → Prop} {entry : Bi
         ptsTo dataPtr dq bs ∗
         m.Heap (physAvail - mallocPhysCost 72) (slotsAvail - mallocSlotsCost 72)
 
-@[simp] theorem smSubDecodeVarintSliceSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr dataPtr : BitVec 64) (dq : Dfrac)
-    (bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (smSubDecodeVarintSliceSpec m sretPtr dataPtr dq bs cur pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases decodeVarint cur <;> rfl⟩
-
-@[simp] theorem smSubDecodeVarintSliceSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (sretPtr dataPtr : BitVec 64) (dq : Dfrac)
-    (bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (smSubDecodeVarintSliceSpec m sretPtr dataPtr dq bs cur pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases decodeVarint cur <;> rfl⟩
+#derive_abi_frames smSubDecodeVarintSliceSpec
 
 theorem sm_sub_decode_varint_slice_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
@@ -288,17 +278,7 @@ theorem sm_sub_decode_varint_slice_ok {onExit : ProcessOutcome → Prop} {pl : L
       ProstDecodeErr0Own m.Block rb'.x1 ∗
       m.Heap (physAvail - mallocPhysCost 72) (slotsAvail - mallocSlotsCost 72)
 
-@[simp] theorem smSubDecodeVarintSlowSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (smSubDecodeVarintSlowSpec m bufPtrPtr slicePtr dataPtr dq bs cur pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases decodeVarint cur <;> rfl⟩
-
-@[simp] theorem smSubDecodeVarintSlowSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (smSubDecodeVarintSlowSpec m bufPtrPtr slicePtr dataPtr dq bs cur pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases decodeVarint cur <;> rfl⟩
+#derive_abi_frames smSubDecodeVarintSlowSpec
 
 theorem sm_sub_decode_varint_slow_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
@@ -424,19 +404,7 @@ theorem mergeVarintField_eq_mergeUint32 (wt : WireType) (cur : List (BitVec 8)) 
       ptsToUninit slicePtr 16 ∗ ptsTo dataPtr dq bs ∗ ProstDecodeErr0Own m.Block rb'.x0 ∗
       m.Heap (physAvail - mallocPhysCost 72) (slotsAvail - mallocSlotsCost 72)
 
-@[simp] theorem smSubInt32MergeSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (wt : WireType)
-    (valPtr bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (oldVal : BitVec 32) (bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (smSubInt32MergeSpec m wt valPtr bufPtrPtr slicePtr dataPtr dq oldVal bs cur pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeUint32 wt cur <;> rfl⟩
-
-@[simp] theorem smSubInt32MergeSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (wt : WireType)
-    (valPtr bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (oldVal : BitVec 32) (bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (smSubInt32MergeSpec m wt valPtr bufPtrPtr slicePtr dataPtr dq oldVal bs cur pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeUint32 wt cur <;> rfl⟩
+#derive_abi_frames smSubInt32MergeSpec
 
 theorem sm_sub_int32_merge_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
@@ -525,19 +493,7 @@ private theorem stepPhys_mono {a b : Nat} (hle : a ≤ b) :
         ptsToUninit slicePtr 16 ∗ ptsTo dataPtr dq bs ∗
         ProstDecodeErr0Own m.Block rb'.x0 ∗ m.Heap pa sa
 
-@[simp] theorem smSubBytesMergeVecSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (wt : WireType)
-    (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (oldBs bs cur : List (BitVec 8)) (bsMax pa sa : Nat) :
-    (smSubBytesMergeVecSpec m wt vecPtr bufPtrPtr slicePtr dataPtr dq oldBs bs cur bsMax pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeBytes wt cur <;> rfl⟩
-
-@[simp] theorem smSubBytesMergeVecSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (wt : WireType)
-    (vecPtr bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (oldBs bs cur : List (BitVec 8)) (bsMax pa sa : Nat) :
-    (smSubBytesMergeVecSpec m wt vecPtr bufPtrPtr slicePtr dataPtr dq oldBs bs cur bsMax pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases mergeBytes wt cur <;> rfl⟩
+#derive_abi_frames smSubBytesMergeVecSpec
 
 theorem sm_sub_bytes_merge_vec_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}
@@ -627,19 +583,7 @@ theorem sm_sub_bytes_merge_vec_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
       ProstDecodeErr0Own m.Block rb'.x0 ∗
       m.Heap (physAvail - mallocPhysCost 72) (slotsAvail - mallocSlotsCost 72)
 
-@[simp] theorem smSubSkipFieldSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (wt : WireType) (tag : Nat)
-    (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (smSubSkipFieldSpec m wt tag bufPtrPtr slicePtr dataPtr dq bs cur pa sa).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases skipField (2 * cur.length + 2) recursionLimit tag wt cur <;> rfl⟩
-
-@[simp] theorem smSubSkipFieldSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl) (wt : WireType) (tag : Nat)
-    (bufPtrPtr slicePtr dataPtr : BitVec 64) (dq : Dfrac)
-    (bs cur : List (BitVec 8)) (pa sa : Nat) :
-    (smSubSkipFieldSpec m wt tag bufPtrPtr slicePtr dataPtr dq bs cur pa sa).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => by cases skipField (2 * cur.length + 2) recursionLimit tag wt cur <;> rfl⟩
+#derive_abi_frames smSubSkipFieldSpec
 
 theorem sm_sub_skip_field_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] {m : MallocngIface onExit pl}

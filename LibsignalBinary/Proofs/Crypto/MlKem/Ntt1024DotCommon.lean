@@ -37,12 +37,12 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024DotCommon
 
 open Arm64 (leBytes16 leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac SepProp Entails Reaches regsOwn MachineRegs ptsTo ptsToUninit ptsTo_append
   sepConj_assoc sepConj_comm sepConj_left_comm sepConj_elim_right
   sepConj_mono sepConj_mono_left sepConj_mono_right bupd_frame_r ptsTo_uninit_of_full
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open CryptoGames.MLKEM (Poly16 neonPolyNttMul16 bytesToPoly16)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (
   PolyVec128 vec128ToPoly16 polyVec128_vec128ToPoly16 vec128ToPoly16_polyVec128
@@ -73,18 +73,18 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot0 (
 /-! ## 1. Opaque `SubLink` & Named `subAtom` Entry/Exit Combinators -/
 
 /-- Non-`@[expose]` link relation keeping `pl'` abstract during `sym_ntt_seg` and `mlkem_step`. -/
-def SubLink (atom : Carbon.ObjLink.CodeAtom) (pl : LinkPlacement) (start : Nat)
+def SubLink (atom : AtomSep.ObjLink.CodeAtom) (pl : LinkPlacement) (start : Nat)
     (pl' : LinkPlacement) : Prop :=
   pl' = shiftPl pl (pl.atomAddr atom.id + BitVec.ofNat 64 start)
 
-theorem SubLink.pc_zero {atom : Carbon.ObjLink.CodeAtom} {pl pl' : LinkPlacement}
-    {brOff : Nat} (sub : Carbon.ObjLink.CodeAtom) (h : SubLink atom pl brOff pl') :
+theorem SubLink.pc_zero {atom : AtomSep.ObjLink.CodeAtom} {pl pl' : LinkPlacement}
+    {brOff : Nat} (sub : AtomSep.ObjLink.CodeAtom) (h : SubLink atom pl brOff pl') :
     pl.atomAddr atom.id + BitVec.ofNat 64 brOff = pl'.atomAddr sub.id + 0#64 := by
   rcases h with rfl
   change _ = (pl.atomAddr atom.id + BitVec.ofNat 64 brOff) + 0#64; simp
 
-theorem SubLink.pc_step {atom : Carbon.ObjLink.CodeAtom} {pl pl' : LinkPlacement}
-    {brOff : Nat} {delta target : BitVec 64} (sub : Carbon.ObjLink.CodeAtom)
+theorem SubLink.pc_step {atom : AtomSep.ObjLink.CodeAtom} {pl pl' : LinkPlacement}
+    {brOff : Nat} {delta target : BitVec 64} (sub : AtomSep.ObjLink.CodeAtom)
     (h : SubLink atom pl brOff pl')
     (heq : BitVec.ofNat 64 brOff + delta = target := by decide +kernel) :
     pl'.atomAddr sub.id + delta = pl.atomAddr atom.id + target := by
@@ -92,8 +92,8 @@ theorem SubLink.pc_step {atom : Carbon.ObjLink.CodeAtom} {pl pl' : LinkPlacement
   change (pl.atomAddr atom.id + BitVec.ofNat 64 brOff) + delta = _
   rw [BitVec.add_assoc, heq]
 
-theorem SubLink.pc_sub {atom : Carbon.ObjLink.CodeAtom} {pl pl' : LinkPlacement}
-    {brOff : Nat} {back target : BitVec 64} (sub : Carbon.ObjLink.CodeAtom)
+theorem SubLink.pc_sub {atom : AtomSep.ObjLink.CodeAtom} {pl pl' : LinkPlacement}
+    {brOff : Nat} {back target : BitVec 64} (sub : AtomSep.ObjLink.CodeAtom)
     (h : SubLink atom pl brOff pl')
     (heq : BitVec.ofNat 64 brOff - back = target := by decide +kernel) :
     pl'.atomAddr sub.id - back = pl.atomAddr atom.id + target := by
@@ -103,10 +103,10 @@ theorem SubLink.pc_sub {atom : Carbon.ObjLink.CodeAtom} {pl pl' : LinkPlacement}
   rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc]
 
 theorem reaches_dupl_br_subAtom {onExit : ProcessOutcome → Prop}
-    {atom : Carbon.ObjLink.CodeAtom} {pl : LinkPlacement}
+    {atom : AtomSep.ObjLink.CodeAtom} {pl : LinkPlacement}
     {idx totalLen brOff : Nat} {bs : List (BitVec 8)}
     {pc : BitVec 64} {P : SepProp} {post : BitVec 64 → SepProp}
-    (sub : Carbon.ObjLink.CodeAtom) (hsub : sub = subAtom idx bs)
+    (sub : AtomSep.ObjLink.CodeAtom) (hsub : sub = subAtom idx bs)
     (halen : atom.bytes.length = totalLen)
     (hbs : bs = (atom.bytes.drop brOff).take 4)
     (hbody : ∀ pl' : LinkPlacement, SubLink atom pl brOff pl' →
@@ -124,10 +124,10 @@ theorem reaches_dupl_br_subAtom {onExit : ProcessOutcome → Prop}
   exact Reaches.mono_pre (sepConj_mono_left _ hslice) (hbody _ rfl)
 
 theorem reaches_enter_named_subAtom {onExit : ProcessOutcome → Prop}
-    {atom : Carbon.ObjLink.CodeAtom} {pl : LinkPlacement}
+    {atom : AtomSep.ObjLink.CodeAtom} {pl : LinkPlacement}
     {idx totalLen start len : Nat} {bs : List (BitVec 8)}
     {rb : MachineRegs} {P : SepProp} {post : BitVec 64 → SepProp}
-    (sub : Carbon.ObjLink.CodeAtom) (hsub : sub = subAtom idx bs)
+    (sub : AtomSep.ObjLink.CodeAtom) (hsub : sub = subAtom idx bs)
     (halen : atom.bytes.length = totalLen)
     (hbs : bs = (atom.bytes.drop start).take len)
     (hbody : ∀ pl' : LinkPlacement, SubLink atom pl start pl' →
@@ -145,10 +145,10 @@ theorem reaches_enter_named_subAtom {onExit : ProcessOutcome → Prop}
   exact reaches_enter_subAtom halen hbs hlen4 hstart4 halign hbnd hrel (hbody _ rfl)
 
 theorem reaches_exit_named_subAtom {onExit : ProcessOutcome → Prop}
-    {atom : Carbon.ObjLink.CodeAtom} {pl pl' : LinkPlacement}
+    {atom : AtomSep.ObjLink.CodeAtom} {pl pl' : LinkPlacement}
     {idx start stopOff endOff : Nat} {bs : List (BitVec 8)}
     {Q P' : SepProp} {rb' : MachineRegs} {post : BitVec 64 → SepProp}
-    (sub : Carbon.ObjLink.CodeAtom) (hsub : sub = subAtom idx bs)
+    (sub : AtomSep.ObjLink.CodeAtom) (hsub : sub = subAtom idx bs)
     (hlink : SubLink atom pl start pl')
     (hend : start + stopOff = endOff)
     (hcont : Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 endOff)
@@ -160,10 +160,10 @@ theorem reaches_exit_named_subAtom {onExit : ProcessOutcome → Prop}
   exact reaches_exit_subAtom hend hcont
 
 theorem reaches_enter_named_subAtom_zetaNtt {onExit : ProcessOutcome → Prop}
-    {atom : Carbon.ObjLink.CodeAtom} {pl : LinkPlacement}
+    {atom : AtomSep.ObjLink.CodeAtom} {pl : LinkPlacement}
     {idx totalLen start len : Nat} {bs : List (BitVec 8)}
     {rb : MachineRegs} {P : SepProp} {post : BitVec 64 → SepProp}
-    (sub : Carbon.ObjLink.CodeAtom) (hsub : sub = subAtom idx bs)
+    (sub : AtomSep.ObjLink.CodeAtom) (hsub : sub = subAtom idx bs)
     (halen : atom.bytes.length = totalLen)
     (hbs : bs = (atom.bytes.drop start).take len)
     (hbody : ∀ pl' : LinkPlacement, SubLink atom pl start pl' →
@@ -183,10 +183,10 @@ theorem reaches_enter_named_subAtom_zetaNtt {onExit : ProcessOutcome → Prop}
   exact reaches_enter_subAtom_zetaNtt halen hbs hlen4 hstart4 halign hbnd hrel (hbody _ rfl)
 
 theorem reaches_exit_named_subAtom_zeta {onExit : ProcessOutcome → Prop}
-    {atom : Carbon.ObjLink.CodeAtom} {pl pl' : LinkPlacement}
+    {atom : AtomSep.ObjLink.CodeAtom} {pl pl' : LinkPlacement}
     {idx start stopOff endOff : Nat} {bs : List (BitVec 8)}
     {Q P' : SepProp} {rb' : MachineRegs} {post : BitVec 64 → SepProp}
-    (sub : Carbon.ObjLink.CodeAtom) (hsub : sub = subAtom idx bs)
+    (sub : AtomSep.ObjLink.CodeAtom) (hsub : sub = subAtom idx bs)
     (hlink : SubLink atom pl start pl') (zt : List (BitVec 8))
     (hend : start + stopOff = endOff)
     (hcont : Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 endOff)
@@ -325,10 +325,10 @@ theorem roDataAtomLoaded_zetaQuarters (pl : LinkPlacement) :
   exact Entails.refl _
 
 theorem reaches_enter_named_subAtom_zetaQ {onExit : ProcessOutcome → Prop}
-    {atom : Carbon.ObjLink.CodeAtom} {pl : LinkPlacement}
+    {atom : AtomSep.ObjLink.CodeAtom} {pl : LinkPlacement}
     {idx totalLen start len : Nat} {bs : List (BitVec 8)}
     {rb : MachineRegs} {P : SepProp} {post : BitVec 64 → SepProp}
-    (sub : Carbon.ObjLink.CodeAtom) (hsub : sub = subAtom idx bs)
+    (sub : AtomSep.ObjLink.CodeAtom) (hsub : sub = subAtom idx bs)
     (halen : atom.bytes.length = totalLen)
     (hbs : bs = (atom.bytes.drop start).take len)
     (hbody : ∀ pl' : LinkPlacement, SubLink atom pl start pl' →
@@ -366,10 +366,10 @@ theorem reaches_enter_named_subAtom_zetaQ {onExit : ProcessOutcome → Prop}
     (sepConj_mono_right _ (sepConj_mono_left _ (roDataAtomLoaded_zetaQuarters pl)))
 
 theorem reaches_exit_named_subAtom_zetaQ {onExit : ProcessOutcome → Prop}
-    {atom : Carbon.ObjLink.CodeAtom} {pl pl' : LinkPlacement}
+    {atom : AtomSep.ObjLink.CodeAtom} {pl pl' : LinkPlacement}
     {idx start stopOff endOff : Nat} {bs : List (BitVec 8)}
     {Q P' : SepProp} {rb' : MachineRegs} {post : BitVec 64 → SepProp}
-    (sub : Carbon.ObjLink.CodeAtom) (hsub : sub = subAtom idx bs)
+    (sub : AtomSep.ObjLink.CodeAtom) (hsub : sub = subAtom idx bs)
     (hlink : SubLink atom pl start pl')
     (hend : start + stopOff = endOff)
     (hcont : Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 endOff)

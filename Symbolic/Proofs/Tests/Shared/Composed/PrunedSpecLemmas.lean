@@ -48,8 +48,7 @@ theorem spqrSend_key_init (k p coins: Bytes) :
     (spqrSend (spqrInit k p) coins).2.1 = spqrChainKey k p (encodeSpqrIndexTerm 1) := by
   simp [spqrSend, spqrInit, BytesView.view_pack]
 
-theorem spqrRecv_init_zero (k msg: Bytes) (d: Direction)
-    (hmsg: Literal.bytesToLiteral msg = none) :
+theorem spqrRecv_init_zero (k msg: Bytes) (d: Direction) (hmsg: Literal.bytesToLiteral msg = none) :
     spqrRecv (spqrInit k (encodeSpqrDirectionParams d)) msg 0 =
       some (({st := spqrInit k (encodeSpqrDirectionParams d), msg}: RecvState.SubF Bytes).pack, zeroKey) := by
   simp [spqrRecv, spqrEmptyMsg_of_not_literal msg hmsg, spqrInit, BytesView.view_pack]
@@ -63,8 +62,7 @@ theorem spqrRecv_init_pos (k msg: Bytes) (d: Direction) (idx: UInt32) (hidx: idx
 
 /-- On fresh states with opposite directions, `spqrRecv` at index `1` on any non-literal message
 yields the sender's `spqrSend` key. -/
-theorem spqrRecv_init_agree (k coins msg: Bytes) (d: Direction)
-    (hmsg: Literal.bytesToLiteral msg = none) :
+theorem spqrRecv_init_agree (k coins msg: Bytes) (d: Direction) (hmsg: Literal.bytesToLiteral msg = none) :
     spqrRecv (spqrInit k (encodeSpqrDirectionParams d)) msg 1 =
       some (({st := spqrInit k (encodeSpqrDirectionParams d), msg}: RecvState.SubF Bytes).pack,
         (spqrSend (spqrInit k (encodeSpqrDirectionParams d.flip)) coins).2.1) := by
@@ -73,8 +71,7 @@ theorem spqrRecv_init_agree (k coins msg: Bytes) (d: Direction)
 
 theorem spqrRecv_not_init (st msg: Bytes) (idx: UInt32) (hst: st.view? InitState.SubF = none)
     (hmsg: Literal.bytesToLiteral msg = none) :
-    spqrRecv st msg idx =
-      some (({st, msg}: RecvState.SubF Bytes).pack, ({st, msg}: RecvKey.SubF Bytes).pack) := by
+    spqrRecv st msg idx = some (({st, msg}: RecvState.SubF Bytes).pack, ({st, msg}: RecvKey.SubF Bytes).pack) := by
   simp [spqrRecv, spqrEmptyMsg_of_not_literal msg hmsg, hst]
 
 end Functions
@@ -134,8 +131,7 @@ variable [Composed.HasExecTrace]
 initiator-side PQXDH tightness checks. -/
 @[expose] def Thm7Case (b: Participant) (ikB spk pqpk: Bytes) (i: Nat) (tr: ExecTrace): Fin 4 → Prop
   | 0 => LoggedBefore (PQXDHEvent.CompromisedIK b ikB) i tr
-  | 1 => tr.EventLogged (PQXDHEvent.CompromisedIK b ikB) ∧
-      tr.EventLogged (PQXDHEvent.CompromisedSPK b spk) ∧
+  | 1 => tr.EventLogged (PQXDHEvent.CompromisedIK b ikB) ∧ tr.EventLogged (PQXDHEvent.CompromisedSPK b spk) ∧
       (tr.EventLogged (PQXDHEvent.CompromisedPQSPK b pqpk) ∨ tr.EventLogged PQXDHEvent.BrokenKEM)
   | 2 => LoggedBefore PQXDHEvent.BrokenDH i tr
   | 3 => tr.EventLogged PQXDHEvent.BrokenDH ∧

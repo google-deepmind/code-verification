@@ -27,12 +27,12 @@ public section
 namespace LibsignalBinary.Proofs.Cli.MainRunReloc
 
 open Arm64
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails
   emp ptsTo ptsToU64 ptsToUninit ptsTo_nil ptsTo_append
   sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left sepConj_assoc
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (
   vecNoneNicheWord resultOkNeg2Word speTagBaseWord
   isSpeCopyTag isSpeStringTag SpeRuntimeVal
@@ -149,7 +149,7 @@ theorem speAnyOwn_detach (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 6
       simp only [Bool.or_eq_true, beq_iff_eq] at hstr; omega
     have hne := speTag_ne_neg2_neg3 htag34
     sep_rw [rustVecU8Own_open_slice block (ptr + 8#64) .full strBytes]
-    simp only [Carbon.sepExists_sepConj_left, sepConj_assoc]
+    simp only [AtomSep.sepExists_sepConj_left, sepConj_assoc]
     apply sepExists_elim; intro cap; apply sepExists_elim; intro bufPtr
     apply pure_sepConj_elim_left; intro ⟨_, hle, hc63, hne_b, hbnd, _⟩
     let bs40 := leBytes64 (BitVec.ofNat 64 cap) ++ leBytes64 bufPtr ++
@@ -194,7 +194,7 @@ theorem speAnyOwn_detach (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 6
       dsimp only [SignalProtocolErrorValOwn]
       apply pure_sepConj_elim_left; intro ⟨hp48, hlen⟩
       sep_rw [rustVecU8Own_open_slice block ptr .full nameBytes]
-      simp only [Carbon.sepExists_sepConj_left, sepConj_assoc]
+      simp only [AtomSep.sepExists_sepConj_left, sepConj_assoc]
       apply sepExists_elim; intro cap; apply sepExists_elim; intro bufPtr
       apply pure_sepConj_elim_left; intro ⟨_, hle, hc63, hne_b, hbnd, _⟩
       let bs40 := leBytes64 bufPtr ++ leBytes64 (BitVec.ofNat 64 nameBytes.length) ++ tail
@@ -235,7 +235,7 @@ theorem speAnyOwn_reattach (block : BitVec 64 → Nat → SepProp)
     (ptsToU64 dst .full w0 ∗ ptsTo (dst + 8#64) .full bs40 ∗ SpeDetached block w0 bs40) ⊢
       SignalProtocolErrorAnyOwn block dst .full := by
   unfold SpeDetached SignalProtocolErrorAnyOwn
-  rw [Carbon.sepExists_sepConj_right, Carbon.sepExists_sepConj_right]
+  rw [AtomSep.sepExists_sepConj_right, AtomSep.sepExists_sepConj_right]
   apply sepExists_elim; intro rv
   cases rv with
   | copy tag payload40 =>
@@ -247,9 +247,9 @@ theorem speAnyOwn_reattach (block : BitVec 64 → Nat → SepProp)
     refine pure_sepConj_intro_left ⟨hdst, hcopy, hlen⟩ ?_; sep_cancel
   | withString tag strBytes tail16 =>
     dsimp only [SignalProtocolErrorValOwn]
-    rw [Carbon.sepExists_sepConj_right, Carbon.sepExists_sepConj_right]
+    rw [AtomSep.sepExists_sepConj_right, AtomSep.sepExists_sepConj_right]
     apply sepExists_elim; intro cap
-    rw [Carbon.sepExists_sepConj_right, Carbon.sepExists_sepConj_right]
+    rw [AtomSep.sepExists_sepConj_right, AtomSep.sepExists_sepConj_right]
     apply sepExists_elim; intro bufPtr
     apply pull_pure_3r; intro ⟨hstr, hlen, hle, hc63, hne_b, hbnd, hw0, hbs⟩
     rw [hw0, hbs]
@@ -287,9 +287,9 @@ theorem speAnyOwn_reattach (block : BitVec 64 → Nat → SepProp)
       refine pure_sepConj_intro_left ⟨hdst, hlen⟩ ?_; sep_cancel
     | some nameBytes =>
       dsimp only [SignalProtocolErrorValOwn]
-      rw [Carbon.sepExists_sepConj_right, Carbon.sepExists_sepConj_right]
+      rw [AtomSep.sepExists_sepConj_right, AtomSep.sepExists_sepConj_right]
       apply sepExists_elim; intro cap
-      rw [Carbon.sepExists_sepConj_right, Carbon.sepExists_sepConj_right]
+      rw [AtomSep.sepExists_sepConj_right, AtomSep.sepExists_sepConj_right]
       apply sepExists_elim; intro bufPtr
       apply pull_pure_3r; intro ⟨hlen, hle, hc63, hne_b, hbnd, hw0, hbs⟩
       rw [hw0, hbs]
@@ -319,7 +319,7 @@ theorem speAnyOwn_reattach (block : BitVec 64 → Nat → SepProp)
 
 private theorem bs8_eq_leBytes64 {bs : List (BitVec 8)} (h : bs.length = 8) :
     bs = leBytes64 (word64OfBytesLE bs 0) := by
-  rw [Carbon.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 0) (by omega)]
+  rw [AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := 0) (by omega)]
   simp [h]
 
 private theorem bs40_to_5words {bs40 : List (BitVec 8)} (h : bs40.length = 40) :
@@ -431,8 +431,8 @@ theorem dirOwn_reattach (block : BitVec 64 → Nat → SepProp)
     (ptsTo dst .full bs40 ∗ DirDetached block pathPtr pathLen changed bs40) ⊢
       DirOwn block dst pathPtr pathLen .full changed := by
   unfold DirDetached DirOwn
-  rw [Carbon.sepExists_sepConj_right]; apply sepExists_elim; intro cap
-  rw [Carbon.sepExists_sepConj_right]; apply sepExists_elim; intro bufPtr
+  rw [AtomSep.sepExists_sepConj_right]; apply sepExists_elim; intro cap
+  rw [AtomSep.sepExists_sepConj_right]; apply sepExists_elim; intro bufPtr
   apply pull_pure_2r; intro ⟨hle, hc63, h48c, hne, hal, hbnd, hbs40⟩
   rw [hbs40, ← ptsToU64_5_eq dst]
   refine Entails.trans ?_ (sepExists_intro _ cap)
@@ -497,7 +497,7 @@ theorem storesOwn_detach (pl : LinkPlacement) (block : BitVec 64 → Nat → Sep
   sep_rw [dirOwn_detach block (ptr + 240#64) (pl.atomAddr cst8Atom.id) 8 st.sessions]
   sep_rw [dirOwn_detach block (ptr + 280#64)
     (pl.atomAddr lanon_003f00a79e91920624d59726495b7b90_53Atom.id) 6 st.pubDir]
-  simp only [Carbon.sepExists_sepConj_left, Carbon.sepExists_sepConj_right, sepConj_assoc]
+  simp only [AtomSep.sepExists_sepConj_left, AtomSep.sepExists_sepConj_right, sepConj_assoc]
   apply sepExists_elim; intro b0; apply sepExists_elim; intro b1
   apply sepExists_elim; intro b2; apply sepExists_elim; intro b3
   apply sepExists_elim; intro b4; apply sepExists_elim; intro b5
@@ -543,7 +543,7 @@ theorem storesOwn_reattach (pl : LinkPlacement) (block : BitVec 64 → Nat → S
     (ptsTo dst .full bs320 ∗ StoresDetached pl block st bs320) ⊢
       StoresOwn pl block dst .full st := by
   unfold StoresDetached StoresOwn
-  simp only [Carbon.sepExists_sepConj_right]
+  simp only [AtomSep.sepExists_sepConj_right]
   apply sepExists_elim; intro b0; apply sepExists_elim; intro b1
   apply sepExists_elim; intro b2; apply sepExists_elim; intro b3
   apply sepExists_elim; intro b4; apply sepExists_elim; intro b5

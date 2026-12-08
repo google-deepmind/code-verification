@@ -20,7 +20,7 @@ public meta import GeneratedLean.BugInjectionMutant
 Machine-free directory-opaque `keygen` specification premise (`spec_half_keygen`, `(S)`) of the
 direct-ELF security disproof (`SignalSessionSecure`) for the `Cv2fstar26WrongReceiverUksCli`
 witness under `cv2fstar26-wrong-receiver-uks`. The companion direct-ELF implementation half (`(I)`)
-is `NodesPlaced.impl_half_elf` (open `#1613`).
+is `NodesPlaced.impl_half_elf`.
 -/
 
 public section

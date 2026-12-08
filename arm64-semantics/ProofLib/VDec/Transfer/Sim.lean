@@ -24,7 +24,7 @@ import ProofLib.Sep.Tactics
   `sim_loop_lockstep`, arbitrary-trip-count `k`-way unrolling `forRangeM_unroll_k` /
   `sim_loop_unroll_k` / `forRange_unroll_k` / `forRangePure_unroll_k`, loop-invariant load hoisting
   `sim_licm_hoist`, and callee inlining/monomorphization `MProgOk.inline_callee` /
-  `sim_inline_callee`), and end-to-end `Carbon.AbiCallOk` transfer theorems
+  `sim_inline_callee`), and end-to-end `AtomSep.AbiCallOk` transfer theorems
   (`liftFnAtom_transfer_monadic_sound`, `liftFnAtom_transfer_monadic_sim_sound`,
   `liftFnAtom_transfer_mprogPure_sound`, `liftFnAtom_transfer_mprogPure_void_sound`).
 -/
@@ -35,7 +35,7 @@ set_option autoImplicit false
 
 namespace VDec.Transfer
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VDec.IR VDec.Lift VDec.Extract VDec.High
 
 /-! ## Structural Inversion & Repacking Rules for `MProgOk` -/
 
@@ -131,6 +131,14 @@ private theorem mprogOk_bind_inv_aux {callees : CalleeEnv} {ro : List SepRegion}
           simp only [MProg.readMem32_bind] at heq; cases heq
           exact MProgOk.readMem32 hread (ih (k' _) f rfl)
       | _ => cases heq
+  | readMem32PtsTo hlen hpre hk ih =>
+      intro α p f heq
+      cases p with
+      | ret a0 => rw [MProg.ret_bind] at heq; exact wpFrame_ret (heq ▸ MProgOk.readMem32PtsTo hlen hpre hk)
+      | readMem32 addr' k' =>
+          simp only [MProg.readMem32_bind] at heq; cases heq
+          exact MProgOk.readMem32PtsTo hlen hpre (ih (k' _) f rfl)
+      | _ => cases heq
   | readMemN hread hk ih =>
       intro α p f heq
       cases p with
@@ -138,6 +146,14 @@ private theorem mprogOk_bind_inv_aux {callees : CalleeEnv} {ro : List SepRegion}
       | readMemN addr' len' k' =>
           simp only [MProg.readMemN_bind] at heq; cases heq
           exact MProgOk.readMemN hread (ih (k' _) f rfl)
+      | _ => cases heq
+  | readMemNPtsTo hlen hpre hk ih =>
+      intro α p f heq
+      cases p with
+      | ret a0 => rw [MProg.ret_bind] at heq; exact wpFrame_ret (heq ▸ MProgOk.readMemNPtsTo hlen hpre hk)
+      | readMemN addr' len' k' =>
+          simp only [MProg.readMemN_bind] at heq; cases heq
+          exact MProgOk.readMemNPtsTo hlen hpre (ih (k' _) f rfl)
       | _ => cases heq
   | writeMem hwrite hk ih =>
       intro α p f heq
@@ -206,16 +222,27 @@ private theorem mprogOk_bind_inv_aux {callees : CalleeEnv} {ro : List SepRegion}
           simp only [MProg.call_bind] at heq; cases heq
           exact MProgOk.call hcall hpre hpost (fun rv hlen hi64 => ih rv hlen hi64 (k' rv) f rfl)
       | _ => cases heq
-  | callIndirect hcall hpre hpost hk ih =>
+  | callIndirect hcall hsret hpre hpost hk ih =>
       intro α p f heq
       cases p with
       | ret a0 =>
           rw [MProg.ret_bind] at heq
-          exact wpFrame_ret (heq ▸ MProgOk.callIndirect hcall hpre hpost hk)
+          exact wpFrame_ret (heq ▸ MProgOk.callIndirect hcall hpre hpost hk hsret)
       | callIndirect target' args' rc' k' =>
           simp only [MProg.callIndirect_bind] at heq; cases heq
           exact MProgOk.callIndirect hcall hpre hpost
-            (fun rv hlen hi64 => ih rv hlen hi64 (k' rv) f rfl)
+            (fun rv hlen hi64 => ih rv hlen hi64 (k' rv) f rfl) hsret
+      | _ => cases heq
+  | callIndirectSret hcall hsret hpre hpost hk ih =>
+      intro α p f heq
+      cases p with
+      | ret a0 =>
+          rw [MProg.ret_bind] at heq
+          exact wpFrame_ret (heq ▸ MProgOk.callIndirectSret hcall hpre hpost hk hsret)
+      | callIndirectSret target' args' rc' k' =>
+          simp only [MProg.callIndirectSret_bind] at heq; cases heq
+          exact MProgOk.callIndirectSret hcall hpre hpost
+            (fun rv hlen hi64 => ih rv hlen hi64 (k' rv) f rfl) hsret
       | _ => cases heq
   | tailCall hcall hpre hret =>
       intro α p f heq
@@ -223,15 +250,15 @@ private theorem mprogOk_bind_inv_aux {callees : CalleeEnv} {ro : List SepRegion}
       | ret a0 => rw [MProg.ret_bind] at heq; exact wpFrame_ret (heq ▸ MProgOk.tailCall hcall hpre hret)
       | tailCall sym' args' => simp only [MProg.tailCall_bind] at heq; cases heq; exact MProgOk.tailCall hcall hpre hret
       | _ => cases heq
-  | tailCallIndirect hcall hpre hret =>
+  | tailCallIndirect hcall hsret hpre hret =>
       intro α p f heq
       cases p with
       | ret a0 =>
           rw [MProg.ret_bind] at heq
-          exact wpFrame_ret (heq ▸ MProgOk.tailCallIndirect hcall hpre hret)
+          exact wpFrame_ret (heq ▸ MProgOk.tailCallIndirect hcall hpre hret hsret)
       | tailCallIndirect target' args' =>
           simp only [MProg.tailCallIndirect_bind] at heq; cases heq
-          exact MProgOk.tailCallIndirect hcall hpre hret
+          exact MProgOk.tailCallIndirect hcall hpre hret hsret
       | _ => cases heq
   | callNoRet hcall hpre hfalse =>
       intro α p f heq
@@ -278,7 +305,9 @@ theorem MProgOk.bind_repack {callees : CalleeEnv} {ro : List SepRegion}
   | readMem16 hread _ ih => exact MProgOk.readMem16 hread (ih hrepack)
   | readMem16PtsTo hlen hpre _ ih => exact MProgOk.readMem16PtsTo hlen hpre (ih hrepack)
   | readMem32 hread _ ih => exact MProgOk.readMem32 hread (ih hrepack)
+  | readMem32PtsTo hlen hpre _ ih => exact MProgOk.readMem32PtsTo hlen hpre (ih hrepack)
   | readMemN hread _ ih => exact MProgOk.readMemN hread (ih hrepack)
+  | readMemNPtsTo hlen hpre _ ih => exact MProgOk.readMemNPtsTo hlen hpre (ih hrepack)
   | writeMem hwrite _ ih => exact MProgOk.writeMem hwrite (ih hrepack)
   | readAtomic hal hread _ ih => exact MProgOk.readAtomic hal hread (ih hrepack)
   | writeAtomic hal hlen hwrite _ ih => exact MProgOk.writeAtomic hal hlen hwrite (ih hrepack)
@@ -288,10 +317,12 @@ theorem MProgOk.bind_repack {callees : CalleeEnv} {ro : List SepRegion}
       exact MProgOk.stxrOp hal hlen hread hwrite hfuel (ihS hrepack) (fun hpos => ihF hpos hrepack)
   | call hcall hpre hpost _ ih =>
       exact MProgOk.call hcall hpre hpost (fun rv hlen hi64 => ih rv hlen hi64 hrepack)
-  | callIndirect hcall hpre hpost _ ih =>
-      exact MProgOk.callIndirect hcall hpre hpost (fun rv hlen hi64 => ih rv hlen hi64 hrepack)
+  | callIndirect hcall hsret hpre hpost _ ih =>
+      exact MProgOk.callIndirect hcall hpre hpost (fun rv hlen hi64 => ih rv hlen hi64 hrepack) hsret
+  | callIndirectSret hcall hsret hpre hpost _ ih =>
+      exact MProgOk.callIndirectSret hcall hpre hpost (fun rv hlen hi64 => ih rv hlen hi64 hrepack) hsret
   | tailCall hcall hpre hret => exact MProgOk.tailCall hcall hpre hret
-  | tailCallIndirect hcall hpre hret => exact MProgOk.tailCallIndirect hcall hpre hret
+  | tailCallIndirect hcall hsret hpre hret => exact MProgOk.tailCallIndirect hcall hpre hret hsret
   | callNoRet hcall hpre hfalse => exact MProgOk.callNoRet hcall hpre hfalse
   | bupd hupd _ ih => exact MProgOk.bupd hupd (ih hrepack)
   | pure_left _ ih => exact MProgOk.pure_left (fun hφ => ih hφ hrepack)
@@ -430,7 +461,9 @@ private theorem mprogOk_readMem_ro_step_aux {callees : CalleeEnv} {ro : List Sep
   | readMem16 _ _ _ => intro _ _ _ _ _ heq _ _; cases heq
   | readMem16PtsTo _ _ _ _ => intro _ _ _ _ _ heq _ _; cases heq
   | readMem32 _ _ _ => intro _ _ _ _ _ heq _ _; cases heq
+  | readMem32PtsTo _ _ _ _ => intro _ _ _ _ _ heq _ _; cases heq
   | readMemN _ _ _ => intro _ _ _ _ _ heq _ _; cases heq
+  | readMemNPtsTo _ _ _ _ => intro _ _ _ _ _ heq _ _; cases heq
   | writeMem _ _ _ => intro _ _ _ _ _ heq _ _; cases heq
   | readAtomic _ _ _ _ => intro _ _ _ _ _ heq _ _; cases heq
   | writeAtomic _ _ _ _ _ => intro _ _ _ _ _ heq _ _; cases heq
@@ -438,9 +471,10 @@ private theorem mprogOk_readMem_ro_step_aux {callees : CalleeEnv} {ro : List Sep
   | casOp _ _ _ _ _ => intro _ _ _ _ _ heq _ _; cases heq
   | stxrOp _ _ _ _ _ _ _ _ _ => intro _ _ _ _ _ heq _ _; cases heq
   | call _ _ _ _ _ => intro _ _ _ _ _ heq _ _; cases heq
-  | callIndirect _ _ _ _ _ => intro _ _ _ _ _ heq _ _; cases heq
+  | callIndirect _ _ _ _ _ _ => intro _ _ _ _ _ heq _ _; cases heq
+  | callIndirectSret _ _ _ _ _ _ => intro _ _ _ _ _ heq _ _; cases heq
   | tailCall _ _ _ => intro _ _ _ _ _ heq _ _; cases heq
-  | tailCallIndirect _ _ _ => intro _ _ _ _ _ heq _ _; cases heq
+  | tailCallIndirect _ _ _ _ => intro _ _ _ _ _ heq _ _; cases heq
   | callNoRet _ _ _ => intro _ _ _ _ _ heq _ _; cases heq
 
 /-- Any `MProgOk` derivation on a read from a read-only region `ro` (`readMemRegions ... = some bs`)
@@ -621,6 +655,14 @@ theorem sim_callIndirect_congr {α : Type} {callees : CalleeEnv} {ro : List SepR
       (.callIndirect target args rc kBin) :=
   MProgRefines.bind (MProgRefines.refl callees ro (MProg.doCallIndirect target args rc)) hk
 
+/-- Indirect `x8`-`sret` call continuation congruence for `MProgRefines`. -/
+theorem sim_callIndirectSret_congr {α : Type} {callees : CalleeEnv} {ro : List SepRegion}
+    {target : BitVec 64} {args : List Val} {rc : Nat} {kSrc kBin : List Val → MProg α}
+    (hk : ∀ rv, MProgRefines callees ro (kSrc rv) (kBin rv)) :
+    MProgRefines callees ro (.callIndirectSret target args rc kSrc)
+      (.callIndirectSret target args rc kBin) :=
+  MProgRefines.bind (MProgRefines.refl callees ro (MProg.doCallIndirectSret target args rc)) hk
+
 /-- Lift any `MProgRefines` into `MProgSim` over `Eq`. -/
 theorem MProgRefines.to_sim {α : Type} {callees : CalleeEnv} {ro : List SepRegion}
     {pSrc pBin : MProg α} (href : MProgRefines callees ro pSrc pBin) :
@@ -709,7 +751,9 @@ private theorem mprogSim_ret_refl_aux {α : Type} {callees : CalleeEnv} {ro : Li
   | readMem16 _ _ _ => intro _ _ _ heq _ _; cases heq
   | readMem16PtsTo _ _ _ _ => intro _ _ _ heq _ _; cases heq
   | readMem32 _ _ _ => intro _ _ _ heq _ _; cases heq
+  | readMem32PtsTo _ _ _ _ => intro _ _ _ heq _ _; cases heq
   | readMemN _ _ _ => intro _ _ _ heq _ _; cases heq
+  | readMemNPtsTo _ _ _ _ => intro _ _ _ heq _ _; cases heq
   | writeMem _ _ _ => intro _ _ _ heq _ _; cases heq
   | readAtomic _ _ _ _ => intro _ _ _ heq _ _; cases heq
   | writeAtomic _ _ _ _ _ => intro _ _ _ heq _ _; cases heq
@@ -717,9 +761,10 @@ private theorem mprogSim_ret_refl_aux {α : Type} {callees : CalleeEnv} {ro : Li
   | casOp _ _ _ _ _ => intro _ _ _ heq _ _; cases heq
   | stxrOp _ _ _ _ _ _ _ _ _ => intro _ _ _ heq _ _; cases heq
   | call _ _ _ _ _ => intro _ _ _ heq _ _; cases heq
-  | callIndirect _ _ _ _ _ => intro _ _ _ heq _ _; cases heq
+  | callIndirect _ _ _ _ _ _ => intro _ _ _ heq _ _; cases heq
+  | callIndirectSret _ _ _ _ _ _ => intro _ _ _ heq _ _; cases heq
   | tailCall _ _ _ => intro _ _ _ heq _ _; cases heq
-  | tailCallIndirect _ _ _ => intro _ _ _ heq _ _; cases heq
+  | tailCallIndirect _ _ _ _ => intro _ _ _ heq _ _; cases heq
   | callNoRet _ _ _ => intro _ _ _ heq _ _; cases heq
 
 /-- Return reflexivity of `MProgSim` for any frame-preserving region relation `R`. -/
@@ -1212,7 +1257,9 @@ private theorem mprogOk_noTail_weaken {α : Type} {callees : CalleeEnv} {ro : Li
   | readMem16 hread _ ih => exact MProgOk.readMem16 hread ih
   | readMem16PtsTo hlen hpre _ ih => exact MProgOk.readMem16PtsTo hlen hpre ih
   | readMem32 hread _ ih => exact MProgOk.readMem32 hread ih
+  | readMem32PtsTo hlen hpre _ ih => exact MProgOk.readMem32PtsTo hlen hpre ih
   | readMemN hread _ ih => exact MProgOk.readMemN hread ih
+  | readMemNPtsTo hlen hpre _ ih => exact MProgOk.readMemNPtsTo hlen hpre ih
   | writeMem hwrite _ ih => exact MProgOk.writeMem hwrite ih
   | readAtomic hal hread _ ih => exact MProgOk.readAtomic hal hread ih
   | writeAtomic hal hlen hwrite _ ih => exact MProgOk.writeAtomic hal hlen hwrite ih
@@ -1221,13 +1268,14 @@ private theorem mprogOk_noTail_weaken {α : Type} {callees : CalleeEnv} {ro : Li
   | stxrOp hal hlen hread hwrite hfuel _ _ ihS ihF =>
       exact MProgOk.stxrOp hal hlen hread hwrite hfuel ihS ihF
   | call hcall hpre hpost _ ih => exact MProgOk.call hcall hpre hpost ih
-  | callIndirect hcall hpre hpost _ ih => exact MProgOk.callIndirect hcall hpre hpost ih
+  | callIndirect hcall hsret hpre hpost _ ih => exact MProgOk.callIndirect hcall hpre hpost ih hsret
+  | callIndirectSret hcall hsret hpre hpost _ ih => exact MProgOk.callIndirectSret hcall hpre hpost ih hsret
   | tailCall hcall hpre hret =>
       exact MProgOk.tailCall hcall (Entails.trans hpre (bupd_mono (htr _ _)))
         (fun rv => Entails.trans (hret rv) (bupd_mono (pure_elim False.elim)))
-  | tailCallIndirect hcall hpre hret =>
+  | tailCallIndirect hcall hsret hpre hret =>
       exact MProgOk.tailCallIndirect hcall (Entails.trans hpre (bupd_mono (htr _ _)))
-        (fun rv => Entails.trans (hret rv) (bupd_mono (pure_elim False.elim)))
+        (fun rv => Entails.trans (hret rv) (bupd_mono (pure_elim False.elim))) hsret
   | callNoRet hcall hpre hfalse => exact MProgOk.callNoRet hcall hpre hfalse
   | bupd hupd _ ih => exact MProgOk.bupd hupd ih
   | pure_left _ ih => exact MProgOk.pure_left ih
@@ -1307,16 +1355,19 @@ private theorem sim_inline_callee_aux {α : Type} {callees : CalleeEnv} {ro : Li
   | readMem16 _ _ _ => intro _ _ _ _ _ heq _; cases heq
   | readMem16PtsTo _ _ _ _ => intro _ _ _ _ _ heq _; cases heq
   | readMem32 _ _ _ => intro _ _ _ _ _ heq _; cases heq
+  | readMem32PtsTo _ _ _ _ => intro _ _ _ _ _ heq _; cases heq
   | readMemN _ _ _ => intro _ _ _ _ _ heq _; cases heq
+  | readMemNPtsTo _ _ _ _ => intro _ _ _ _ _ heq _; cases heq
   | writeMem _ _ _ => intro _ _ _ _ _ heq _; cases heq
   | readAtomic _ _ _ _ => intro _ _ _ _ _ heq _; cases heq
   | writeAtomic _ _ _ _ _ => intro _ _ _ _ _ heq _; cases heq
   | atomicRmwOp _ _ _ _ _ => intro _ _ _ _ _ heq _; cases heq
   | casOp _ _ _ _ _ => intro _ _ _ _ _ heq _; cases heq
   | stxrOp _ _ _ _ _ _ _ _ _ => intro _ _ _ _ _ heq _; cases heq
-  | callIndirect _ _ _ _ _ => intro _ _ _ _ _ heq _; cases heq
+  | callIndirect _ _ _ _ _ _ => intro _ _ _ _ _ heq _; cases heq
+  | callIndirectSret _ _ _ _ _ _ => intro _ _ _ _ _ heq _; cases heq
   | tailCall _ _ _ => intro _ _ _ _ _ heq _; cases heq
-  | tailCallIndirect _ _ _ => intro _ _ _ _ _ heq _; cases heq
+  | tailCallIndirect _ _ _ _ => intro _ _ _ _ _ heq _; cases heq
   | callNoRet _ _ _ => intro _ _ _ _ _ heq _; cases heq
 
 /-- Callee inlining / monomorphization refinement rule: if `bodyInlined` implements every `spec`
@@ -1333,11 +1384,11 @@ theorem sim_inline_callee {α : Type} (callees : CalleeEnv) (ro : List SepRegion
     MProgRefines callees ro (.call sym args rc k) (bodyInlined.bind k) :=
   fun _ _ _ _ _ hsrc => sim_inline_callee_aux hsrc sym args rc bodyInlined k rfl hbody
 
-/-! ## End-to-End `Carbon.AbiCallOk` Transfer Theorems -/
+/-! ## End-to-End `AtomSep.AbiCallOk` Transfer Theorems -/
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` transfer via `MProgRefines`: verify a clean
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` transfer via `MProgRefines`: verify a clean
     high-level `srcProg` ONCE via `MProgOk`, prove `MProgRefines` from `srcProg` to
-    `evalMonadicFuel fn ...`, and immediately obtain `Carbon.AbiCallOk` for the compiled binary. -/
+    `evalMonadicFuel fn ...`, and immediately obtain `AtomSep.AbiCallOk` for the compiled binary. -/
 theorem liftFnAtom_transfer_monadic_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (atom : CodeAtom) (m : FnMachCFG) (hints : FnHints) (fn : IRFn)
@@ -1356,7 +1407,7 @@ theorem liftFnAtom_transfer_monadic_sound
     (hrets : hints.retRegs = abiRetRegs retCount)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hsrc : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -1385,7 +1436,7 @@ theorem liftFnAtom_transfer_monadic_sound
     (fun rb ab => href rb ab _ _ _ _ (hsrc rb ab))
     harg hret hcallAddr
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` transfer via relational `MProgSim`: allows the
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` transfer via relational `MProgSim`: allows the
     clean high-level `srcProg` to run on `rwIn rb` with ZERO stack-alloca regions while the
     compiled binary `fn` runs on `allocasToRWRegions ab fn.allocas 0 ++ rwIn rb`, automatically
     reclaiming `fn.allocas` on exit via `AllocaRegionsMatch_reclaim`. -/
@@ -1408,7 +1459,7 @@ theorem liftFnAtom_transfer_monadic_sim_sound
     (hrets : hints.retRegs = abiRetRegs retCount)
     (hstack : abiSpec.stackNeed = hints.layout.frameSize + hints.layout.maxCalleeStack := by first | (dsimp only; omega) | decide | rfl)
     (honly : OnlyArgsRets argCount retCount abiSpec)
-    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms)
+    (hcallees : CalleeAbiEnv onExit atom pl ctx hints.layout.maxCalleeStack m.symSigs callees m.sretSyms .sysv m.symSimdSigs)
     (hpre : ∀ rb : MachineRegs,
       abiSpec.pre rb ⊢ |==> (rwRegionsOwn (rwIn rb) ∗ regionsOwn (roOf rb) ∗ frameIn rb))
     (hsrc : ∀ (rb : MachineRegs) (ab : AllocaId → BitVec 64),
@@ -1492,7 +1543,7 @@ theorem liftFnAtom_transfer_monadic_sim_sound
       evalMProgPure ro pBin (rwPrefix ++ rwIn) = some (a, rwAllOut) ∧
       rwAllOut.drop rwPrefix.length = rwOut
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` transfer for call-free (`retCount = 1`,
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` transfer for call-free (`retCount = 1`,
     `stateAbiSpec`) functions with arbitrary escaped stack `fn.allocas` via `MProgPureRefines`. -/
 theorem liftFnAtom_transfer_mprogPure_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
@@ -1534,7 +1585,7 @@ theorem liftFnAtom_transfer_mprogPure_sound
   rw [allocasToRWRegions_length] at hdrop
   exact ⟨rwAllOut, heval, hdrop⟩
 
-/-- End-to-end `CodeAtom` → `Carbon.AbiCallOk` transfer for call-free void (`retCount = 0`,
+/-- End-to-end `CodeAtom` → `AtomSep.AbiCallOk` transfer for call-free void (`retCount = 0`,
     `stateVoidAbiSpec`) functions with arbitrary escaped stack `fn.allocas` via `MProgPureRefines`. -/
 theorem liftFnAtom_transfer_mprogPure_void_sound
     {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]

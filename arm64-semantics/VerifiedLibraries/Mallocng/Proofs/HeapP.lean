@@ -29,7 +29,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.Mallocng
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink VerifiedLibraries.MuslRust
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink VerifiedLibraries.MuslRust
 
 /-- Pure invariant predicate over `(st, physAvail, physExtra, slotsAvail, slotsExtra)` carried
     alongside `Pure.MallocngStateInv st` inside `MallocngHeapCoreP` and `MallocngHeapP`. -/

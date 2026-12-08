@@ -33,8 +33,8 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-! ## Bitwise Helper Lemmas for `Formatter.flags` -/
 
@@ -103,19 +103,7 @@ def padIntegralSpec {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Typ
         rb'.x0.truncate 32 = (if failed then 1#32 else 0#32)⌝ ∗
       vt.recv dataPtr s' failed
 
-theorem padIntegralSpec_frameX16 {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ)
-    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16)
-    (digitsPtr : BitVec 64) (ddq : Dfrac) (digits : List (BitVec 8)) (s : σ) :
-    (padIntegralSpec vt fmtPtr dataPtr fdq flags prec digitsPtr ddq digits s).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem padIntegralSpec_frameX30 {onExit : ProcessOutcome → Prop} {ctx : SepProp} {σ : Type}
-    (vt : FmtWriteVtable onExit ctx σ)
-    (fmtPtr dataPtr : BitVec 64) (fdq : Dfrac) (flags : BitVec 32) (prec : BitVec 16)
-    (digitsPtr : BitVec 64) (ddq : Dfrac) (digits : List (BitVec 8)) (s : σ) :
-    (padIntegralSpec vt fmtPtr dataPtr fdq flags prec digitsPtr ddq digits s).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames padIntegralSpec
 
 private theorem step_atom_tail_call_br_framed {onExit : ProcessOutcome → Prop}
     {atom : CodeAtom} {pl : LinkPlacement} {off : Nat} {rn : Reg} {entry : BitVec 64}
@@ -328,7 +316,7 @@ theorem pad_integral_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
       sym_steps 6
       have hldp_vt :
           word64OfBytesLE
-            (Carbon.Pure.readSlice
+            (AtomSep.Pure.readSlice
               (leBytes64 dataPtr ++ (leBytes64 vt.vtablePtr ++
                 (leBytes32 flags ++ (leBytes16 0#16 ++ leBytes16 prec)))) 0 16) 8 =
             vt.vtablePtr := by
@@ -336,7 +324,7 @@ theorem pad_integral_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacem
         simp
       have hldp_dp :
           word64OfBytesLE
-            (Carbon.Pure.readSlice
+            (AtomSep.Pure.readSlice
               (leBytes64 dataPtr ++ (leBytes64 vt.vtablePtr ++
                 (leBytes32 flags ++ (leBytes16 0#16 ++ leBytes16 prec)))) 0 16) 0 =
             dataPtr := by

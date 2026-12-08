@@ -122,7 +122,7 @@ private theorem decodeBlockInfo_sc_len (b : BlockInfo) :
     (encodeBlockInfo b).length = 56 ∧ (decodeBlockInfo (encodeBlockInfo b)).sc = b.sc % (2 ^ 64) := by
   have hsc : Arm64.word64OfBytesLE (encodeBlockInfo b) 40 = BitVec.ofNat 64 b.sc := by
     unfold encodeBlockInfo; simp only [List.append_assoc]
-    exact Carbon.Pure.word64OfBytesLE_leBytes64 (BitVec.ofNat 64 b.sc)
+    exact AtomSep.Pure.word64OfBytesLE_leBytes64 (BitVec.ofNat 64 b.sc)
   exact ⟨by unfold encodeBlockInfo Arm64.leBytes64; rfl,
     by unfold decodeBlockInfo; dsimp only []; rw [hsc, BitVec.toNat_ofNat]⟩
 

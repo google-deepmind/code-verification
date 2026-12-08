@@ -309,28 +309,8 @@ variable {ℓ : ℕ} {Pt : Type} [DecidableEq Pt] [Zero Pt] [SampleableType Pt]
   (encT : Pt → PublicKey) (decT : PublicKey → Option Pt)
   (idA idB : IdentityKey) (lam : Pt := 0)
 
-private def uncurryStateT {S₁ S₂ : Type} {M : Type → Type} [Monad M] {α : Type}
-    (m : StateT S₁ (StateT S₂ M) α) : StateT (S₁ × S₂) M α :=
-  StateT.mk fun st => (fun z => (z.1.1, (z.1.2, z.2))) <$> ((m.run st.1).run st.2)
-
-private theorem simulateQ_uncurryStateT_run {ι₁ ι₂ : Type}
-    {spec₁ : OracleSpec.{0, 0} ι₁} {spec₂ : OracleSpec.{0, 0} ι₂}
-    {S₁ S₂ α : Type}
-    (impl : QueryImpl spec₁ (StateT S₁ (StateT S₂ (OracleComp spec₂))))
-    (oa : OracleComp spec₁ α) (s₁ : S₁) (s₂ : S₂) :
-    (simulateQ (fun qy => uncurryStateT (impl qy)) oa).run (s₁, s₂) =
-      (fun z => (z.1.1, (z.1.2, z.2))) <$> (((simulateQ impl oa).run s₁).run s₂) := by
-  induction oa using OracleComp.inductionOn generalizing s₁ s₂ with
-  | pure a => simp
-  | query_bind qy k ih =>
-    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-      StateT.run_bind, uncurryStateT, StateT.run_mk, map_eq_bind_pure_comp,
-      Function.comp_def, bind_assoc, pure_bind]
-    congr 1; funext z
-    simpa only [uncurryStateT, id_eq, map_eq_bind_pure_comp, Function.comp_def] using
-      ih z.1.1 z.1.2 z.2
-
-
+open Computational.Proofs.Game.PromotedCostedReds.HaltedSpkLeakTier2 (
+  uncurryStateT simulateQ_uncurryStateT_run simulateQ_spkOracleImplTrackHalted_preserves_b)
 
 private theorem spkOracleImplTrackHalted_run_inr (qep : ℕ) (s : BitVec 256)
     (sq : (CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Domain)
@@ -364,99 +344,6 @@ private theorem spkOracleImplTrackHalted_run_inr (qep : ℕ) (s : BitVec 256)
   · simp only [spkOracleImplTrackHalted, liftSpkNoTrackM, spkStepTrackRef,
       StateT.run_mk, StateT.run_lift, map_eq_bind_pure_comp, Function.comp_def]; rfl
 
-private theorem spkOracleImplTrackHalted_preserves_b (qep : ℕ) (s : BitVec 256)
-    (qy : (unifSpec + CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Domain)
-    (st : GameState (GhostState Bytes) (Plain ℓ) Bytes)
-    (trk : KemFailSessionTrack C.F Bytes)
-    {z : ((unifSpec + CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes).Range qy ×
-      GameState (GhostState Bytes) (Plain ℓ) Bytes) × KemFailSessionTrack C.F Bytes}
-    (hz : z ∈ support (((spkOracleImplTrackHalted
-      (paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB)
-      K ℓ Dh encT decT qep s qy).run st).run trk)) :
-    z.1.2.b = st.b := by
-  set P := paramsIdsWithSpqr C (spqrV1SessionUniformCoins C.F K) idA idB
-  rcases qy with n | sq
-  · change z ∈ support (((liftM
-        (OracleSpec.query (spec := unifSpec + prfSpec Pt (BitVec 256)) (.inl n)) :
-        OracleComp (unifSpec + prfSpec Pt (BitVec 256)) (Fin (n + 1))) >>=
-        fun a => pure (a, trk)) >>= fun p => pure ((p.1, st), p.2)) at hz
-    simp only [bind_assoc, pure_bind, mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hz
-    rcases hz with ⟨_, -, rfl⟩
-    rfl
-  · rw [spkOracleImplTrackHalted_run_inr C K Dh encT decT idA idB qep s sq st trk] at hz
-    rcases sq with (((⟨party, m, optR⟩ | ⟨party, m0, m1, optR⟩) | ⟨party, c⟩) | ⟨party, c⟩) | party
-    · change z ∈ support (liftM (((transmitRTrackHalted C.F K (sessionSchemeU P ℓ) 3 qep
-        (configRefuseEarlyBobCorr decT encT) (party, m, optR)).run st).run trk)) at hz
-      rw [← liftComp_eq_liftM, support_liftComp] at hz
-      rcases transmitRTrackHalted_support C.F K (sessionSchemeU P ℓ) 3 qep
-          (configRefuseEarlyBobCorr decT encT) (party, m, optR) st trk hz with hz0 | hz1
-      · exact congrArg (fun x => x.2.b) hz0
-      · exact oracleImplR_preserves_b (sessionSchemeU P ℓ) 3 qep
-          (configRefuseEarlyBobCorr decT encT) (.inl (.inl (.inl (.inl (party, m, optR))))) st hz1
-    · change z ∈ support (liftM (((challRTrackHalted C.F K (sessionSchemeU P ℓ) 3 qep
-        (configRefuseEarlyBobCorr decT encT) (party, m0, m1, optR)).run st).run trk)) at hz
-      rw [← liftComp_eq_liftM, support_liftComp] at hz
-      rcases challRTrackHalted_support C.F K (sessionSchemeU P ℓ) 3 qep
-          (configRefuseEarlyBobCorr decT encT) (party, m0, m1, optR) st trk hz with hz0 | hz1
-      · exact congrArg (fun x => x.2.b) hz0
-      · exact oracleImplR_preserves_b (sessionSchemeU P ℓ) 3 qep
-          (configRefuseEarlyBobCorr decT encT)
-          (.inl (.inl (.inl (.inr (party, m0, m1, optR))))) st hz1
-    · dsimp only [spkStepTrackRef] at hz
-      rcases OracleComp.mem_support_map_peel _ _ hz with ⟨out, hout, rfl⟩
-      simp only [deliverSpk, StateT.run_bind, StateT.run_get, pure_bind] at hout
-      by_cases hwin : st.win
-      · simp only [hwin, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout
-        subst hout; rfl
-      · simp only [hwin, Bool.false_eq_true, ↓reduceIte] at hout
-        cases htr : st.inTransit party.other c with
-        | none =>
-          simp only [htr, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout
-          subst hout; rfl
-        | some rec_ =>
-          simp only [htr, StateT.run_bind, StateT.run_lift, mem_support_bind_iff,
-            support_pure, Set.mem_singleton_iff] at hout
-          rcases hout with ⟨⟨rc, st0⟩, ⟨_, -, h0⟩, ⟨res, st1⟩, ⟨_, -, h1⟩, hout⟩
-          have hst0 : st0 = st := (Prod.mk.inj h0).2; subst st0
-          have hst1 : st1 = st := (Prod.mk.inj h1).2; subst st1
-          rcases res with _ | ⟨st', t', i', m'⟩
-          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout
-            subst hout; rfl
-          · simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-              support_pure, Set.mem_singleton_iff] at hout
-            subst hout; rfl
-    · dsimp only [spkStepTrackRef] at hz
-      rcases OracleComp.mem_support_map_peel _ _ hz with ⟨out, hout, rfl⟩
-      simp only [injectSpk, StateT.run_bind, StateT.run_get, pure_bind] at hout
-      by_cases href :
-          st.win || (st.inTransit party.other c).isSome || !(st.safeInj 3) ||
-            !(ratchetKeyAdmissible protoSignalCodec decT encT c)
-      · simp only [href, ↓reduceIte, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout
-        subst hout; rfl
-      · simp only [href, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_lift,
-          mem_support_bind_iff, support_pure, Set.mem_singleton_iff] at hout
-        rcases hout with ⟨⟨rc, st0⟩, ⟨_, -, h0⟩, ⟨res, st1⟩, ⟨_, -, h1⟩, hout⟩
-        have hst0 : st0 = st := (Prod.mk.inj h0).2; subst st0
-        have hst1 : st1 = st := (Prod.mk.inj h1).2; subst st1
-        rcases res with _ | ⟨st', t', i', m'⟩
-        · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout
-          subst hout; rfl
-        · dsimp only at hout
-          split_ifs at hout
-          · simp only [StateT.run_pure, support_pure, Set.mem_singleton_iff] at hout
-            subst hout; rfl
-          · simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-              support_pure, Set.mem_singleton_iff] at hout
-            subst hout; rfl
-          · simp only [StateT.run_bind, StateT.run_set, StateT.run_pure, pure_bind,
-              support_pure, Set.mem_singleton_iff] at hout
-            subst hout; rfl
-    · dsimp only [spkStepTrackRef] at hz
-      rcases OracleComp.mem_support_map_peel _ _ hz with ⟨out, hout, rfl⟩
-      change out ∈ support (liftM (corrR (configRefuseEarlyBobCorr decT encT) party st)) at hout
-      rw [← liftComp_eq_liftM, support_liftComp] at hout
-      exact oracleImplR_preserves_b (sessionSchemeU P ℓ) 3 qep
-        (configRefuseEarlyBobCorr decT encT) (.inr party) st hout
 private theorem spkLeakRedHaltedTier1_eval (ℓ q qep : ℕ) (s : BitVec 256)
     (A : CryptoGames.SM.Adversary (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes)
     (hA : MakesAtMostQueries A q) (hℓ : ℓ < 10 ^ 6) :
@@ -554,29 +441,9 @@ private theorem spkLeakRedHaltedTier1_eval (ℓ q qep : ℕ) (s : BitVec 256)
   simp only [map_eq_bind_pure_comp, Function.comp_def, bind_assoc, pure_bind]
   refine bind_congr_of_mem_support' (((simulateQ spkImpl A).run initSt).run tr₀) ?_
   intro ⟨⟨b', finalSt⟩, finalTr⟩ hr
-  have hb_pres : ∀ {α : Type}
-      {oa : OracleComp (unifSpec +
-        CryptoGames.SM.spec (GhostState Bytes) (Plain ℓ) (BitVec 512) Bytes) α}
-      (gs : GameState (GhostState Bytes) (Plain ℓ) Bytes)
-      (trk : KemFailSessionTrack C.F Bytes)
-      (z : (α × GameState (GhostState Bytes) (Plain ℓ) Bytes) × KemFailSessionTrack C.F Bytes),
-      z ∈ support (((simulateQ spkImpl oa).run gs).run trk) →
-      z.1.2.b = gs.b := by
-    intro α oa
-    induction oa using OracleComp.inductionOn with
-    | pure a =>
-      intro gs trk z hz0
-      simp only [simulateQ_pure, StateT.run_pure, support_pure, Set.mem_singleton_iff] at hz0
-      subst hz0; rfl
-    | query_bind qy mx ih =>
-      intro gs trk z hz0
-      simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-        id_map, StateT.run_bind, mem_support_bind_iff] at hz0
-      obtain ⟨⟨⟨u, s'⟩, trk'⟩, hst, hz0⟩ := hz0
-      have hs' : s'.b = gs.b :=
-        spkOracleImplTrackHalted_preserves_b C K Dh encT decT idA idB qep s qy gs trk hst
-      exact (ih u s' trk' z hz0).trans hs'
-  have hbEq : finalSt.b = b := hb_pres initSt tr₀ ((b', finalSt), finalTr) hr
+  have hbEq : finalSt.b = b :=
+    simulateQ_spkOracleImplTrackHalted_preserves_b C K Dh encT decT idA idB qep s A initSt tr₀
+      ((b', finalSt), finalTr) hr
   dsimp only [initSt] at hbEq ⊢
   rw [hbEq]
 

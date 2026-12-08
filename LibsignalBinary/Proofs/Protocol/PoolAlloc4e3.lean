@@ -34,12 +34,12 @@ public section
 namespace LibsignalBinary.Proofs.Protocol.PoolAlloc4e3
 
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk AbiSpec GName MachineRegs SepProp Entails emp Reaches
   sepExists_elim pure_intro pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_mono_right sepConj_elim_left false_elim
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded RODataAtomLoaded)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt LibcPostInitCtx)
 open VerifiedLibraries.Mallocng (
   HeapStatePred Gib2IfacePred MallocngPlacement MallocngIface MallocngDepsIfaceAt
@@ -147,9 +147,9 @@ private theorem plainGuard_conseq_aux {onExit : ProcessOutcome → Prop} {entry 
       refine sepExists_elim fun _ => sepExists_elim fun _ => sepExists_elim fun _ => sepExists_elim fun _ => ?_
       exact pure_sepConj_elim_left fun ⟨_, _, h, _⟩ => False.elim (hsa64 h)
     exact Reaches.mono_pre
-      (Entails.trans (Carbon.sepConj_elim_right _ _)
-        (Entails.trans (Carbon.sepConj_elim_right _ _)
-          (Entails.trans (Carbon.sepConj_elim_right _ _)
+      (Entails.trans (AtomSep.sepConj_elim_right _ _)
+        (Entails.trans (AtomSep.sepConj_elim_right _ _)
+          (Entails.trans (AtomSep.sepConj_elim_right _ _)
             (Entails.trans (hheap rb) (Entails.trans hf (false_elim (⌜False⌝ ∗ emp)))))))
       (Reaches.pure_left False.elim)
 
@@ -176,7 +176,7 @@ private theorem plainGuard_conseq_malloc (hsn : sn ≤ 4880)
   plainGuard_conseq_aux (sa := sa)
     (φ := fun rb => mallocPhysCost rb.x0.toNat ≤ pa ∧ mallocSlotsCost rb.x0.toNat ≤ sa)
     hok hsn
-    (fun _ rb => Entails.trans (sepConj_elim_left _ _) (Carbon.pure_elim fun _ => pure_intro ⟨by omega, by omega⟩))
+    (fun _ rb => Entails.trans (sepConj_elim_left _ _) (AtomSep.pure_elim fun _ => pure_intro ⟨by omega, by omega⟩))
     (fun _ _ _ => pure_sepConj_elim_left fun ⟨h1, _, _⟩ =>
       pure_sepConj_intro_left ⟨h1, by omega, by omega⟩ (plainGuard_exit γ pl _ _ _ _ _ _ _ _ _ _ _ _ _ pa sa))
     (fun hsa64 rb _ ⟨hpc, hsc⟩ => by
@@ -200,7 +200,7 @@ private theorem plainGuard_conseq_rnull (hsn : sn ≤ 4960)
   plainGuard_conseq_aux (sa := sa)
     (φ := fun rb => mallocPhysCost rb.x1.toNat ≤ pa ∧ mallocSlotsCost rb.x1.toNat ≤ sa)
     hok hsn
-    (fun _ rb => Entails.trans (sepConj_elim_left _ _) (Carbon.pure_elim fun _ => pure_intro ⟨by omega, by omega⟩))
+    (fun _ rb => Entails.trans (sepConj_elim_left _ _) (AtomSep.pure_elim fun _ => pure_intro ⟨by omega, by omega⟩))
     (fun _ _ _ => pure_sepConj_elim_left fun ⟨h0, h1, _, _⟩ =>
       pure_sepConj_intro_left ⟨h0, h1, by omega, by omega⟩ (plainGuard_exit γ pl _ _ _ _ _ _ _ _ _ _ _ _ _ pa sa))
     (fun hsa64 rb _ ⟨hpc, hsc⟩ => by
@@ -225,7 +225,7 @@ private theorem plainGuard_conseq_realloc {ptr : BitVec 64} {bs : List (BitVec 8
   plainGuard_conseq_aux (sa := sa)
     (φ := fun rb => reallocPhysCost rb.x1.toNat ≤ pa ∧ reallocSlotsCost rb.x1.toNat ≤ sa)
     hok hsn
-    (fun _ rb => Entails.trans (sepConj_elim_left _ _) (Carbon.pure_elim fun _ => pure_intro ⟨by omega, by omega⟩))
+    (fun _ rb => Entails.trans (sepConj_elim_left _ _) (AtomSep.pure_elim fun _ => pure_intro ⟨by omega, by omega⟩))
     (fun _ _ _ => pure_sepConj_elim_left fun ⟨h0, h1, h2, h3, h4, _, _⟩ =>
       pure_sepConj_intro_left ⟨h0, h1, h2, h3, h4, by omega, by omega⟩
         (sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _
@@ -261,7 +261,7 @@ def mkPlainGuardIface : MallocngIface onExit pl :=
   have hnf : cCtx ⊢ CodeAtomLoaded nontrivial_freeAtom pl := by unfold cCtx MallocngCodeRodataCtx; sep_frame
   have hsc : cCtx ⊢ RODataAtomLoaded malloc_size_classesAtom pl := by unfold cCtx MallocngCodeRodataCtx; sep_frame
   have hdc : cCtx ⊢ deps.Ctx := by unfold cCtx MallocngCodeRodataCtx; sep_frame
-  have hnl : cCtx ⊢ Carbon.ptsTo (pl.symAddr "__libc" + 3#64) .discarded [0#8] :=
+  have hnl : cCtx ⊢ AtomSep.ptsTo (pl.symAddr "__libc" + 3#64) .discarded [0#8] :=
     Entails.trans (show cCtx ⊢ LibcPostInitCtx (pl.symAddr "__libc") auxvPtr secureByte by
       unfold cCtx MallocngCodeRodataCtx MallocngLibcAuxvCtx; sep_frame)
       need_locks_zero_of_libcCtx

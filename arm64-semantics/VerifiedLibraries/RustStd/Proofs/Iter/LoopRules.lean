@@ -39,7 +39,7 @@ public section
 
 namespace VerifiedLibraries.RustStd
 
-open Arm64 Arm64.Process Carbon VerifiedLibraries.RustStd.Pure
+open Arm64 Arm64.Process AtomSep VerifiedLibraries.RustStd.Pure
 
 /-! ## Private Helper Lemmas -/
 

@@ -33,8 +33,8 @@ namespace VerifiedLibraries.Mallocng
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 theorem pullR_ent {A B P R1 R2 : SepProp}
@@ -243,7 +243,7 @@ theorem step_realloc_ibHdr_3c_to_a8 {onExit : ProcessOutcome → Prop}
     ibHeaderBytes_split_b3 ptr idx remSlack offset16
   rw [hsplit_ib]
   have hregs0 : regsOwn rb = regsOwn { rb with x19 := ptr, x21 := BitVec.ofNat 64 newReq } := by
-    apply congrArg regsOwn; rw [Carbon.MachineRegs.eta_eq rb, hx19, hx21]
+    apply congrArg regsOwn; rw [AtomSep.MachineRegs.eta_eq rb, hx19, hx21]
   rw [hregs0]
   sym_steps 5
   sym_branch _hcbz0
@@ -308,7 +308,7 @@ theorem step_realloc_ibHdr_3c_to_a8 {onExit : ProcessOutcome → Prop}
     rw [truncate32_zeroExtend64, hlsl_off]
   have hx19_8c : rb_8c.x19 = ptr := by rw [hrb_8c]
   have hregs_8c : regsOwn rb_8c = regsOwn { rb_8c with x0 := dx, x1 := g.groupAddr, x19 := ptr } := by
-    apply congrArg regsOwn; rw [Carbon.MachineRegs.eta_eq rb_8c, hx0_8c, hx1_8c, hx19_8c]
+    apply congrArg regsOwn; rw [AtomSep.MachineRegs.eta_eq rb_8c, hx0_8c, hx1_8c, hx19_8c]
   rw [hregs_8c, hpts_grp]
   rw [← hptr_grp] at hg_al8 hg_bnd8
   sym_step -- `0x8c: ldr x22, [x19, x0]`
@@ -421,7 +421,7 @@ theorem step_realloc_metaCheck_a8_to_11c {onExit : ProcessOutcome → Prop}
       x0 := g.groupAddr, x2 := (Pure.ibHdrByte idx remSlack).zeroExtend 64,
       x3 := BitVec.ofNat 64 offset16, x4 := BitVec.ofNat 64 idx,
       x19 := ptr, x21 := BitVec.ofNat 64 newReq, x22 := g.metaAddr } := by
-    apply congrArg regsOwn; rw [Carbon.MachineRegs.eta_eq rb, hx0, hx2, hx3, hx4, hx19, hx21, hx22]
+    apply congrArg regsOwn; rw [AtomSep.MachineRegs.eta_eq rb, hx0, hx2, hx3, hx4, hx19, hx21, hx22]
   rw [hperm0, hregs0, realloc_ptsToU64_eq_u8_rest (g.metaAddr + 32#64) .full flags,
     sepConj_assoc (ptsToU8 _ _ _) (ptsTo _ _ _)]
   sym_step -- `+0xa8: ldrb w5, [x22, #0x20]`
@@ -556,7 +556,7 @@ theorem step_realloc_metaCheck_a8_to_11c {onExit : ProcessOutcome → Prop}
     have hx4_f8 : rb_f8.x4 = BitVec.ofNat 64 idx := by rw [hrb_f8]
     have hregs_f8 : regsOwn rb_f8 = regsOwn {
         rb_f8 with x3 := BitVec.ofNat 64 offset16, x4 := BitVec.ofNat 64 idx, x6 := BitVec.ofNat 64 g.sc } := by
-      apply congrArg regsOwn; rw [Carbon.MachineRegs.eta_eq rb_f8, hx3_f8, hx4_f8, hx6_f8]
+      apply congrArg regsOwn; rw [AtomSep.MachineRegs.eta_eq rb_f8, hx3_f8, hx4_f8, hx6_f8]
     rw [hregs_f8, ← realloc_sxtw32_lsl1_ofNat hsc48]
     have hiu1_lt : (idx + 1) * u < 2 ^ 21 := by
       calc (idx + 1) * u ≤ 32 * 65535 := Nat.mul_le_mul (by omega) (by omega)

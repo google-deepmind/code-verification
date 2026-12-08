@@ -32,8 +32,8 @@ namespace VerifiedLibraries.RustStd
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-! ## 1. `is_interrupted` -/
 
@@ -45,11 +45,7 @@ def isInterruptedSpec : AbiSpec where
   post := fun rb rb' =>
     ⌜rb'.x0 = (if rb.x0.truncate 32 == Pure.EINTR then 1#64 else 0#64)⌝
 
-theorem isInterruptedSpec_frameX16 : isInterruptedSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem isInterruptedSpec_frameX30 : isInterruptedSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames isInterruptedSpec
 
 /-- `rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix14is_interruptedAtom` satisfies `isInterruptedSpec`. -/
 theorem is_interrupted_atom_ok (onExit : ProcessOutcome → Prop) (pl : LinkPlacement) :
@@ -95,11 +91,7 @@ def decodeErrorKindSpec : AbiSpec where
   post := fun rb rb' =>
     ⌜rb'.x0 = (Pure.decodeErrorKind (rb.x0.truncate 32)).zeroExtend 64⌝
 
-theorem decodeErrorKindSpec_frameX16 : decodeErrorKindSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem decodeErrorKindSpec_frameX30 : decodeErrorKindSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames decodeErrorKindSpec
 
 private theorem decodeErrorKind_rodata_bytes :
     std_rNvNtNtNtNtCsiKaSbYLw9fL_3std3sys2io5error4unix17decode_error_kindAtom.bytes =

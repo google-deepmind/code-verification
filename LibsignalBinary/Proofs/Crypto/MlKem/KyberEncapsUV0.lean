@@ -20,11 +20,10 @@ import GeneratedLean.CryptoAtoms
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Rodata
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024DotCommon
-import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot1
+import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvLoops
 import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvU
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps1NoiseBase
-import LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsUV0a
 meta import ProofLib
 meta import GeneratedLean.CryptoAtoms
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Base
@@ -34,7 +33,7 @@ meta import LibsignalBinary.Proofs.Crypto.MlKem.SimdStep
 /-!
 # 4-Row `u = NTT⁻¹(Âᵀ ∘ r̂) + e₁` Loop (`+0x686c .. +0x82f4`) (`KyberEncapsUV0`)
 
-Chains `KyberEncapsUV0a.dot_enc_u_v16_v18_ok` (`+0x686c..+0x6bb8`),
+Chains `Ntt1024Dot.dot_enc_u_v16_v18_ok` (`+0x686c..+0x6bb8`),
 `Ntt1024InvLoops.encUL2_spec` (`+0x6bc0..+0x6c2c`), `Ntt1024InvLoops.encUL4_spec`
 (`+0x6c38..+0x6c94`), and `Ntt1024InvU.encUInvNttPost_spec` (`+0x6c94..+0x82d8`) across rows
 `0..3`, establishing `u0..u3` at `spF + 0x70e0 .. 0x78e0` and spilling the layer-2/layer-4
@@ -50,11 +49,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsUV0
 
 open Arm64 (leBytes64 leBytes128 word32OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   Dfrac Entails MachineRegs Reaches SepProp regsOwn ptsTo ptsToU128 ptsToUninit subPState
   bv64_aligned16_iff_mod16 sepConj_mono_left sepConj_elim_left sepConj_elim_right
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   CodeAtom CodeAtomLoaded LinkPlacement RODataAtomLoaded relocSiteAt step_atom_pure_noReloc
 )
 open CryptoGames.MLKEM (
@@ -82,7 +81,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvBase (
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024DotCommon (
   reaches_enter_named_subAtom reaches_exit_named_subAtom
 )
-open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot1 (DotEncUPost)
+open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot (DotEncUPost)
 open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvLoops (
   InvEncUL2RegsPreserved InvEncUL4RegsPreserved encUL2_spec encUL4_spec
 )
@@ -90,7 +89,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024InvU (encUInvNttPost_spec)
 open LibsignalBinary.Proofs.Crypto.MlKem.Encaps1NoiseBase (sp_uninit_split forget_ptsTo_at)
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsCtx (Kyber1024LoadedCtx)
 open LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsCbdE (EncULoopInitRegs)
-open LibsignalBinary.Proofs.Crypto.MlKem.KyberEncapsUV0a (dot_enc_u_v16_v18_ok)
+open LibsignalBinary.Proofs.Crypto.MlKem.Ntt1024Dot (dot_enc_u_v16_v18_ok)
 
 /-! ## 1. Persistent Context, Algebraic Bounds, & Stack Scratch Splitting -/
 
@@ -130,12 +129,12 @@ attribute [local irreducible]
 
 private theorem extract_u_ctx (pl : LinkPlacement) :
     Kyber1024LoadedCtx pl ⊢ uCodeCtx pl ∗ Kyber1024LoadedCtx pl := by
-  refine Entails.trans (Carbon.extract_pers (ctx_encNeon pl)) ?_
-  refine Entails.trans (Carbon.sepConj_mono_right _ (Carbon.extract_pers (ctx_zeta pl))) ?_
-  refine Entails.trans (Carbon.sepConj_mono_right _
-    (Carbon.sepConj_mono_right _ (Carbon.extract_pers (ctx_cst2720 pl)))) ?_
-  refine Entails.trans (Carbon.sepConj_mono_right _
-    (Carbon.sepConj_mono_right _ (Carbon.sepConj_mono_right _ (Carbon.extract_pers (ctx_cst2730 pl))))) ?_
+  refine Entails.trans (AtomSep.extract_pers (ctx_encNeon pl)) ?_
+  refine Entails.trans (AtomSep.sepConj_mono_right _ (AtomSep.extract_pers (ctx_zeta pl))) ?_
+  refine Entails.trans (AtomSep.sepConj_mono_right _
+    (AtomSep.sepConj_mono_right _ (AtomSep.extract_pers (ctx_cst2720 pl)))) ?_
+  refine Entails.trans (AtomSep.sepConj_mono_right _
+    (AtomSep.sepConj_mono_right _ (AtomSep.sepConj_mono_right _ (AtomSep.extract_pers (ctx_cst2730 pl))))) ?_
   dsimp only [uCodeCtx]; exact Entails.of_eq (by sep_perm)
 end ExtractCtx
 
@@ -164,7 +163,7 @@ private theorem forget_ptsToU128 {onExit : ProcessOutcome → Prop} {pc : BitVec
     Reaches onExit pc (ptsToU128 addr .full v ∗ R) post := by
   change Reaches onExit pc (ptsTo addr .full (leBytes128 v) ∗ R) post
   refine forget_ptsTo_at (addr := addr) (bs := leBytes128 v) ?_
-  simpa [Carbon.length_leBytes128] using h
+  simpa [AtomSep.length_leBytes128] using h
 
 /-! ## 2. Per-Row Register Invariant & Small Glue Sub-Atoms -/
 

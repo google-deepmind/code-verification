@@ -74,11 +74,11 @@ namespace LibsignalBinary.Proofs.Protocol.BundleSpec1
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiCallOk Dfrac SepProp SepPersistent Entails ptsToU8
   pure_sepConj_elim_left pure_sepConj_intro_left sepConj_mono_left
 )
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.MuslRust (
   memmoveAtom MuslRustLeavesPlacement MuslRustLeavesCtx MuslAllocDepsCtx
@@ -90,6 +90,9 @@ open CryptoGames.LibsignalSessionApi (KyberPayload)
 open CryptoVerification.LibsignalTripleRatchetRepr (uuidTryParse)
 open CryptoVerification.LibsignalProtoCodec (protoSignalCodec)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
+open LibsignalBinary.Proofs.Crypto.Curve25519.Edwards (
+  EdwardsTorsionFreePlacement EdwardsTorsionFreeCtx
+)
 open LibsignalBinary.Proofs.Protocol.Placement2 (
   ProtocolExtRoCtx
   sessionInvalidSessionErrorFmtSym senderKeysInvalidSessionErrorFmtSym
@@ -98,10 +101,13 @@ open LibsignalBinary.Proofs.Protocol.Placement2 (
 open LibsignalBinary.Proofs.Protocol.PlacementExtra (derivePublicKeyBytesSym)
 open LibsignalBinary.Proofs.Protocol.BundleLoadedCtx (
   ProtocolFullPlacement ProtocolFullLoadedCtx
+  ProtocolPqxdhCanonPlacement ProtocolPqxdhCanonCtx
   protocolFullLoadedCtx_to_carved protocolFullLoadedCtx_to_allocDrop
-  protocolFullLoadedCtx_to_core protocolFullLoadedCtx_to_crypto
-  protocolFullLoadedCtx_to_codecs protocolFullLoadedCtx_to_session
-  protocolFullLoadedCtx_to_ratchetPqxdh protocolFullLoadedCtx_to_extra
+  protocolFullLoadedCtx_to_core protocolFullLoadedCtx_to_pqxdhCanon protocolFullLoadedCtx_to_crypto
+  protocolFullLoadedCtx_to_codecs protocolFullLoadedCtx_to_codecsCore
+  protocolFullLoadedCtx_to_codecsCoreNoTryFrom
+  protocolFullLoadedCtx_to_session protocolFullLoadedCtx_to_sessionCore
+  protocolFullLoadedCtx_to_ratchetCore protocolFullLoadedCtx_to_extra
   protocolFullLoadedCtx_to_fmtAndErr protocolExtRoCtx_to_mergedRo
 )
 open LibsignalBinary.Proofs.Protocol.DefsLayout (ProtocolAddressOwn)
@@ -287,7 +293,7 @@ theorem sessionRecordCodecs_of_deps {onExit : ProcessOutcome → Prop} {pl : Lin
       (spec := sessionStructureEncodeRawSpec m.Block selfPtr vecPtr bufPtr dq sd cap bs)
       (by decide : 256 ≤ 320) ?_ (fun _ _ => Entails.rfl)
       (session_structure_encode_raw_ctx_ok m m.Block selfPtr vecPtr bufPtr dq sd cap bs
-        hpl.core (protocolFullLoadedCtx_to_codecs hctx) (protocolFullLoadedCtx_to_session hctx)
+        hpl.core (protocolFullLoadedCtx_to_codecsCoreNoTryFrom hctx) (protocolFullLoadedCtx_to_sessionCore hctx)
         deps.ext.runtimeCtx hprost)
     intro rb
     exact pure_sepConj_elim_left fun ⟨hx0, hx1, hcap, _⟩ =>
@@ -298,14 +304,17 @@ theorem public_key_is_canonical_atom_of_deps {onExit : ProcessOutcome → Prop} 
     {F : ShaCompress} {Rep : EdPointRep}
     {kyberDecaps : List (BitVec 8) → List (BitVec 8) → List (BitVec 8)}
     {spqrInitB2A : Bool → List (BitVec 8) → List (BitVec 8)}
-    (hpl : ProtocolFullPlacement pl) (hctx : ctx ⊢ ProtocolFullLoadedCtx pl)
+    (hpl : ProtocolFullPlacement pl) (hplCanon : ProtocolPqxdhCanonPlacement pl)
+    (hplTf : EdwardsTorsionFreePlacement pl)
+    (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) (hctxTf : ctx ⊢ EdwardsTorsionFreeCtx pl)
     (deps : ProtocolFullExtDeps onExit pl ctx m F Rep kyberDecaps spqrInitB2A) :
     ∀ pkPtr dq pk,
       AbiCallOk onExit (pl.atomAddr publicKeyIsCanonicalAtom.id) ctx
         (publicKeyIsCanonicalSpec pkPtr dq pk) := fun pkPtr dq pk =>
-  hpl.core.sym_22 ▸ public_key_is_canonical_sym_ok pkPtr dq pk hpl.core
-    (protocolFullLoadedCtx_to_core hctx)
-    deps.ext.crypto.mont_to_ed_ok deps.ext.crypto.ed_torsion_free_ok
+  hplCanon.sym_22 ▸ public_key_is_canonical_sym_ok pkPtr dq pk hpl.core hplCanon
+    (protocolFullLoadedCtx_to_pqxdhCanon hctx)
+    deps.ext.crypto.mont_to_ed_ok
+    (fun ptPtr dqPt pt P => deps.ext.crypto.ed_torsion_free_ok ptPtr dqPt pt P hplTf hctxTf)
 
 /-! ## 2. `libsignal-core` & Key/Address/Display Contracts (`ProtocolCoreContracts`) -/
 
@@ -361,6 +370,8 @@ structure ProtocolCoreContracts (onExit : ProcessOutcome → Prop) (pl : LinkPla
     AbiCallOk onExit (pl.symAddr kemCiphertextSerializeSym) ctx
       (kemCiphertextSerializeSpec m selfPtr dq ct pa sa)
   public_key_is_canonical_ok : ∀ pkPtr dq pk,
+    ProtocolPqxdhCanonPlacement pl → EdwardsTorsionFreePlacement pl →
+    (ctx ⊢ EdwardsTorsionFreeCtx pl) →
     AbiCallOk onExit (pl.symAddr publicKeyIsCanonicalSym) ctx
       (publicKeyIsCanonicalSpec8k pkPtr dq pk)
   public_key_verify_sig_ok : ∀ pkPtr msgPtr sigPtr dqPk dqMsg dqSig pk msgBs sigBs pa sa stackNeed,
@@ -411,8 +422,9 @@ theorem protocolCoreContracts_holds {onExit : ProcessOutcome → Prop} {pl : Lin
     (deps : ProtocolFullExtDeps onExit pl ctx m F Rep kyberDecaps spqrInitB2A) :
     ProtocolCoreContracts onExit pl ctx m :=
   have hcore := protocolFullLoadedCtx_to_core hctx
+  have hcanon := protocolFullLoadedCtx_to_pqxdhCanon hctx
   have halloc := protocolFullLoadedCtx_to_allocDrop hctx
-  have hcodecs := protocolFullLoadedCtx_to_codecs hctx
+  have hcodecs := protocolFullLoadedCtx_to_codecsCoreNoTryFrom hctx
   have hextra := protocolFullLoadedCtx_to_extra hctx
   have hmro := protocolExtRoCtx_to_mergedRo hextRo
   have hfmt := protocolFullLoadedCtx_to_fmtAndErr hctx hextRo
@@ -465,9 +477,10 @@ theorem protocolCoreContracts_holds {onExit : ProcessOutcome → Prop} {pl : Lin
     kem_ciphertext_serialize_ok := fun selfPtr dq ct pa sa =>
       kem_ciphertext_serialize_sym_ok m selfPtr dq ct pa sa hpl.core deps.ext.runtime hcore
         deps.ext.runtimeCtx deps.ext.mallocCtx
-    public_key_is_canonical_ok := fun pkPtr dq pk =>
-      public_key_is_canonical_sym_ok pkPtr dq pk hpl.core hcore
-        deps.ext.crypto.mont_to_ed_ok deps.ext.crypto.ed_torsion_free_ok
+    public_key_is_canonical_ok := fun pkPtr dq pk hplCanon hplTf hctxTf =>
+      public_key_is_canonical_sym_ok pkPtr dq pk hpl.core hplCanon hcanon
+        deps.ext.crypto.mont_to_ed_ok
+        (fun ptPtr dqPt pt P => deps.ext.crypto.ed_torsion_free_ok ptPtr dqPt pt P hplTf hctxTf)
     public_key_verify_sig_ok := fun pkPtr msgPtr sigPtr dqPk dqMsg dqSig pk msgBs sigBs pa sa stackNeed hst =>
       public_key_verify_sig_sym_ok m.Heap pkPtr msgPtr sigPtr dqPk dqMsg dqSig pk msgBs sigBs
         pa sa stackNeed hst
@@ -581,21 +594,23 @@ theorem protocolCodecContracts_holds {onExit : ProcessOutcome → Prop} {pl : Li
   have hcore := protocolFullLoadedCtx_to_core hctx
   have hcrypto := protocolFullLoadedCtx_to_crypto hctx
   have hcodecs := protocolFullLoadedCtx_to_codecs hctx
+  have hcodecsCore := protocolFullLoadedCtx_to_codecsCore hctx
+  have hcodecsNoTf := protocolFullLoadedCtx_to_codecsCoreNoTryFrom hctx
   have halloc := protocolFullLoadedCtx_to_allocDrop hctx
-  have hrat := protocolFullLoadedCtx_to_ratchetPqxdh hctx
+  have hrat := protocolFullLoadedCtx_to_ratchetCore hctx
   have hmro := protocolExtRoCtx_to_mergedRo hextRo
   have hmc := memcpy_uninit_of_deps hpl deps.ext.runtimeCtx
   have hprost := prostPrimitives_of_deps hpl hctx deps
   have hslow := decodeVarintSlowOk_of_spqr deps.ext.spqr
   { pre_key_record_key_pair_ok := fun block sretPtr recPtr dqRec pubBs privBs preKeyId =>
       pre_key_record_key_pair_sym_ok block sretPtr recPtr dqRec pubBs privBs preKeyId
-        hpl.core hcore hcodecs deps.ext.maxLogOff hpl.log_align hpl.log_bnd
+        hpl.core hcore hcodecsNoTf deps.ext.maxLogOff hpl.log_align hpl.log_bnd
     pre_key_record_deserialize_ok := fun sretPtr slicePtr dqSlice bs pa sa pn sn st hpn hsn hst =>
       pre_key_record_deserialize_sym_ok m sretPtr slicePtr dqSlice bs pa sa pn sn st hpn hsn hst
-        hpl.core halloc hcodecs deps.ext.runtimeCtx deps.ext.mallocCtx deps.ext.wire deps.ext.spqr hprost
+        hpl.core halloc hcodecsNoTf deps.ext.runtimeCtx deps.ext.mallocCtx deps.ext.wire deps.ext.spqr hprost
     pre_key_record_deserialize_32k_ok := fun sretPtr slicePtr dqSlice bs pa sa =>
       pre_key_record_deserialize_sym_32k_ok m sretPtr slicePtr dqSlice bs pa sa
-        hpl.core halloc hcodecs deps.ext.runtimeCtx deps.ext.mallocCtx deps.ext.wire deps.ext.spqr hprost
+        hpl.core halloc hcodecsNoTf deps.ext.runtimeCtx deps.ext.mallocCtx deps.ext.wire deps.ext.spqr hprost
     signal_message_verify_mac_ok := fun sretPtr smPtr senderAddrPtr recipientAddrPtr senderIkPtr receiverIkPtr macKeyPtr dqSm dqSik dqRik dqMac sm addrOwn serializedAddrs senderIk receiverIk macKey pa sa haddr =>
       signal_message_verify_mac_sym_ok F m sretPtr smPtr senderAddrPtr recipientAddrPtr
         senderIkPtr receiverIkPtr macKeyPtr dqSm dqSik dqRik dqMac
@@ -612,23 +627,23 @@ theorem protocolCodecContracts_holds {onExit : ProcessOutcome → Prop} {pl : Li
         deps.ext.crypto.sha256_compress_ok hmc deps.memset_ok
     signal_message_try_from_full_ok := fun sretPtr slicePtr dqSlice bs pa sa =>
       signal_message_try_from_full_sym_ok m deps.ext.wire hprost sretPtr slicePtr dqSlice bs pa sa
-        hpl.core hcore hcodecs halloc hrat hmro deps.ext.maxLogOff deps.ext.runtimeCtx
+        hpl.core hcore hcodecsCore halloc hrat hmro deps.ext.maxLogOff deps.ext.runtimeCtx
         deps.ext.mallocCtx hslow deps.realloc_shrink_ok hpl.log_align hpl.log_bnd
     signal_message_try_from_ok := fun sretPtr slicePtr dqSlice bs pa sa hno =>
       signal_message_try_from_sym_ok m deps.ext.wire hprost sretPtr slicePtr dqSlice bs pa sa hno
-        hpl.core hcore hcodecs halloc hrat hmro deps.ext.maxLogOff deps.ext.runtimeCtx
+        hpl.core hcore hcodecsCore halloc hrat hmro deps.ext.maxLogOff deps.ext.runtimeCtx
         deps.ext.mallocCtx hslow deps.realloc_shrink_ok hpl.log_align hpl.log_bnd
     pksm_try_from_wired_ok := fun sretPtr slicePtr dqSlice bs pa sa pn sn st hpn hsn hst =>
       pksm_try_from_wired_sym_ok m deps.ext.wire hprost sretPtr slicePtr dqSlice bs pa sa pn sn st
-        hpl.core hcore hcodecs halloc hrat hmro deps.ext.maxLogOff deps.ext.runtimeCtx
+        hpl.core hcore hcodecsCore halloc hrat hmro deps.ext.maxLogOff deps.ext.runtimeCtx
         deps.ext.mallocCtx hslow deps.realloc_shrink_ok hpn hsn hst hpl.log_align hpl.log_bnd
     pksm_new_ok := fun sretPtr kyberOptPtr baseKeyPtr ikPtr smPtr dqBk dqIk ver regId opkId spkId kyberOpt baseKey ik sm innerAddrs pa sa pn sn st hbnd hpc hsc hst =>
       pksm_new_sym_ok m hprost sretPtr kyberOptPtr baseKeyPtr ikPtr smPtr dqBk dqIk ver regId opkId spkId
-        kyberOpt baseKey ik sm innerAddrs pa sa pn sn st hpl.core deps.ext.runtime hcore hcodecs
+        kyberOpt baseKey ik sm innerAddrs pa sa pn sn st hpl.core deps.ext.runtime hcore hcodecsNoTf
         deps.ext.runtimeCtx deps.ext.mallocCtx hbnd hpc hsc hst
     pksm_new_need_ok := fun sretPtr kyberOptPtr baseKeyPtr ikPtr smPtr dqBk dqIk ver regId opkId spkId kyberOpt baseKey ik sm innerAddrs pa sa pn sn st hbnd hpn hsn hst =>
       pksm_new_sym_need_ok m hprost sretPtr kyberOptPtr baseKeyPtr ikPtr smPtr dqBk dqIk ver regId opkId spkId
-        kyberOpt baseKey ik sm innerAddrs pa sa pn sn st hpl.core deps.ext.runtime hcore hcodecs
+        kyberOpt baseKey ik sm innerAddrs pa sa pn sn st hpl.core deps.ext.runtime hcore hcodecsNoTf
         deps.ext.runtimeCtx deps.ext.mallocCtx hbnd hpn hsn hst }
 
 end LibsignalBinary.Proofs.Protocol.BundleSpec1

@@ -186,6 +186,54 @@ theorem bne_x25519_zero_eq (P : Primitives) (hWF : WellFormedPrimitivesδ P)
   simp only [bne_iff_ne, ne_eq, not_iff_not]
   exact WellFormedPrimitivesδ.x25519_zero_iff_any P hWF sk (List.replicate 32 0) pk hpk
 
+private theorem acceptKeys_isSome_aux (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P)
+    (ikBSk ikBPk spkBSk spkBPk pqspkBSk pqspkBPk : Bytes) (opkBSk? : Option Bytes)
+    (replayOk : Bool) (hdr : HandshakeHdr)
+    (hMatch : match hdr.opkId?, opkBSk? with | some _, some _ => True | none, none => True | _, _ => False)
+    (hIkLen : hdr.ikAPk.length = 32) (hEkLen : hdr.ekAPk.length = 32) :
+    (Model.acceptKeys P {
+      ikBSk := ikBSk, ikBPk := ikBPk, spkBSk := spkBSk, spkBPk := spkBPk,
+      opkBSk? := opkBSk?, pqspkBSk := pqspkBSk, pqspkBPk := pqspkBPk,
+      trustedPeer := true, replayOk := replayOk, hdr := hdr }).isSome =
+    ((replayOk && P.isCanonical hdr.ekAPk &&
+      P.x25519 (List.replicate 32 0) hdr.ikAPk != List.replicate 32 0 &&
+      P.x25519 (List.replicate 32 0) hdr.ekAPk != List.replicate 32 0 &&
+      dhOptNonZero (opkBSk?.map (fun opkSk => P.x25519 opkSk hdr.ekAPk))) &&
+     (P.kemDecaps pqspkBSk hdr.kemCt).isSome) := by
+  have hWF := hP.toWellFormedPrimitivesδ
+  unfold Model.acceptKeys
+  have hIkLenB : (hdr.ikAPk.length == 32) = true := beq_iff_eq.mpr hIkLen
+  have hEkLenB : (hdr.ekAPk.length == 32) = true := beq_iff_eq.mpr hEkLen
+  have hZ1 := bne_x25519_zero_eq P hWF spkBSk hdr.ikAPk hIkLen
+  have hZ2 := bne_x25519_zero_eq P hWF ikBSk hdr.ekAPk hEkLen
+  have hZ3 := bne_x25519_zero_eq P hWF spkBSk hdr.ekAPk hEkLen
+  rcases hO1 : hdr.opkId? with _ | opkId <;> rcases hO2 : opkBSk? with _ | opkSk <;>
+    simp only [hO1, hO2] at hMatch
+  · by_cases hCt : hdr.kemCt.length = kyberCtLen
+    · simp only [hIkLenB, hEkLenB, beq_iff_eq.mpr hCt, hZ1, hZ2, hZ3, Option.map_none,
+        dhOptNonZero, Bool.and_true]
+      cases replayOk <;> cases P.isCanonical hdr.ekAPk <;>
+        cases (P.x25519 (List.replicate 32 0) hdr.ikAPk != List.replicate 32 0) <;>
+        cases (P.x25519 (List.replicate 32 0) hdr.ekAPk != List.replicate 32 0) <;>
+        cases P.kemDecaps pqspkBSk hdr.kemCt <;> simp
+    · simp [hIkLenB, hEkLenB, beq_eq_false_iff_ne.mpr hCt,
+        hP.kemDecaps_len_reject pqspkBSk hdr.kemCt hCt, guard]
+  · have hDh4 : dhOptNonZero (some (P.x25519 opkSk hdr.ekAPk)) =
+        (P.x25519 opkSk hdr.ekAPk != List.replicate 32 0) := rfl
+    by_cases hCt : hdr.kemCt.length = kyberCtLen
+    · dsimp only
+      rw [hIkLenB, hEkLenB, beq_iff_eq.mpr hCt, hZ1, hZ2, hZ3]
+      dsimp only [bind, Option.bind, Option.map]
+      rw [hDh4]
+      generalize P.isCanonical hdr.ekAPk = b1
+      generalize (P.x25519 (List.replicate 32 0) hdr.ikAPk != List.replicate 32 0) = b2
+      generalize (P.x25519 (List.replicate 32 0) hdr.ekAPk != List.replicate 32 0) = b3
+      generalize (P.x25519 opkSk hdr.ekAPk != List.replicate 32 0) = b4
+      generalize P.kemDecaps pqspkBSk hdr.kemCt = dec
+      cases replayOk <;> cases b1 <;> cases b2 <;> cases b3 <;> cases b4 <;> cases dec <;> rfl
+    · simp [hIkLenB, hEkLenB, beq_eq_false_iff_ne.mpr hCt,
+        hP.kemDecaps_len_reject pqspkBSk hdr.kemCt hCt, guard]
+
 theorem acceptKeys_opk_eq_none_or_some (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P)
     (ikBSk ikBPk spkBSk spkBPk opkSk pqspkBSk pqspkBPk : Bytes)
     (replayOk : Bool) (hdr : HandshakeHdr) (opkId : UInt32)
@@ -199,40 +247,9 @@ theorem acceptKeys_opk_eq_none_or_some (P : Primitives) (hP : CryptoWellFormedPr
       P.x25519 (List.replicate 32 0) hdr.ikAPk != List.replicate 32 0 &&
       P.x25519 (List.replicate 32 0) hdr.ekAPk != List.replicate 32 0 &&
       P.x25519 opkSk hdr.ekAPk != List.replicate 32 0) &&
-     (P.kemDecaps pqspkBSk hdr.kemCt).isSome) := by
-  have hWF := hP.toWellFormedPrimitivesδ
-  unfold Model.acceptKeys
-  have hIkLenB : (hdr.ikAPk.length == 32) = true := beq_iff_eq.mpr hIkLen
-  have hEkLenB : (hdr.ekAPk.length == 32) = true := beq_iff_eq.mpr hEkLen
-  have hZ1 := bne_x25519_zero_eq P hWF spkBSk hdr.ikAPk hIkLen
-  have hZ2 := bne_x25519_zero_eq P hWF ikBSk hdr.ekAPk hEkLen
-  have hZ3 := bne_x25519_zero_eq P hWF spkBSk hdr.ekAPk hEkLen
-  have hDh4 : dhOptNonZero (some (P.x25519 opkSk hdr.ekAPk)) =
-      (P.x25519 opkSk hdr.ekAPk != List.replicate 32 0) := rfl
-  by_cases hCt : hdr.kemCt.length = kyberCtLen
-  · have hCtB : (hdr.kemCt.length == kyberCtLen) = true := beq_iff_eq.mpr hCt
-    dsimp only
-    rw [hOpk, hIkLenB, hEkLenB, hCtB, hZ1, hZ2, hZ3]
-    dsimp only [bind, Option.bind]
-    rw [hDh4]
-    generalize P.isCanonical hdr.ekAPk = b1
-    generalize (P.x25519 (List.replicate 32 0) hdr.ikAPk != List.replicate 32 0) = b2
-    generalize (P.x25519 (List.replicate 32 0) hdr.ekAPk != List.replicate 32 0) = b3
-    generalize (P.x25519 opkSk hdr.ekAPk != List.replicate 32 0) = b4
-    generalize P.kemDecaps pqspkBSk hdr.kemCt = dec
-    cases replayOk <;> cases b1 <;> cases b2 <;> cases b3 <;> cases b4 <;> cases dec <;> rfl
-  · have hCtB : (hdr.kemCt.length == kyberCtLen) = false := beq_eq_false_iff_ne.mpr hCt
-    have hDecNone := hP.kemDecaps_len_reject pqspkBSk hdr.kemCt hCt
-    dsimp only
-    rw [hOpk, hIkLenB, hEkLenB, hCtB, hDecNone]
-    dsimp only [bind, Option.bind]
-    rw [hDh4]
-    generalize P.isCanonical hdr.ekAPk = b1
-    generalize (P.x25519 spkBSk hdr.ikAPk != List.replicate 32 0) = b2'
-    generalize (P.x25519 ikBSk hdr.ekAPk != List.replicate 32 0) = b3'
-    generalize (P.x25519 spkBSk hdr.ekAPk != List.replicate 32 0) = b4'
-    generalize (P.x25519 opkSk hdr.ekAPk != List.replicate 32 0) = b5'
-    cases replayOk <;> cases b1 <;> cases b2' <;> cases b3' <;> cases b4' <;> cases b5' <;> simp
+     (P.kemDecaps pqspkBSk hdr.kemCt).isSome) :=
+  acceptKeys_isSome_aux P hP ikBSk ikBPk spkBSk spkBPk pqspkBSk pqspkBPk (some opkSk)
+    replayOk hdr (by rw [hOpk]; trivial) hIkLen hEkLen
 
 theorem acceptKeys_noOpk_eq_none_or_some (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P)
     (ikBSk ikBPk spkBSk spkBPk pqspkBSk pqspkBPk : Bytes)
@@ -247,27 +264,8 @@ theorem acceptKeys_noOpk_eq_none_or_some (P : Primitives) (hP : CryptoWellFormed
       P.x25519 (List.replicate 32 0) hdr.ikAPk != List.replicate 32 0 &&
       P.x25519 (List.replicate 32 0) hdr.ekAPk != List.replicate 32 0) &&
      (P.kemDecaps pqspkBSk hdr.kemCt).isSome) := by
-  have hWF := hP.toWellFormedPrimitivesδ
-  unfold Model.acceptKeys
-  have hIkLenB : (hdr.ikAPk.length == 32) = true := beq_iff_eq.mpr hIkLen
-  have hEkLenB : (hdr.ekAPk.length == 32) = true := beq_iff_eq.mpr hEkLen
-  have hZ1 := bne_x25519_zero_eq P hWF spkBSk hdr.ikAPk hIkLen
-  have hZ2 := bne_x25519_zero_eq P hWF ikBSk hdr.ekAPk hEkLen
-  have hZ3 := bne_x25519_zero_eq P hWF spkBSk hdr.ekAPk hEkLen
-  by_cases hCt : hdr.kemCt.length = kyberCtLen
-  · have hCtB : (hdr.kemCt.length == kyberCtLen) = true := beq_iff_eq.mpr hCt
-    simp only [hOpk, hIkLenB, hEkLenB, hCtB, hZ1, hZ2, hZ3, dhOptNonZero]
-    cases replayOk <;> cases P.isCanonical hdr.ekAPk <;>
-      cases (P.x25519 (List.replicate 32 0) hdr.ikAPk != List.replicate 32 0) <;>
-      cases (P.x25519 (List.replicate 32 0) hdr.ekAPk != List.replicate 32 0) <;>
-      cases P.kemDecaps pqspkBSk hdr.kemCt <;> simp
-  · have hCtB : (hdr.kemCt.length == kyberCtLen) = false := beq_eq_false_iff_ne.mpr hCt
-    have hDecNone := hP.kemDecaps_len_reject pqspkBSk hdr.kemCt hCt
-    simp only [hOpk, hIkLenB, hEkLenB, hCtB, hDecNone, dhOptNonZero]
-    cases replayOk <;> cases P.isCanonical hdr.ekAPk <;>
-      cases (P.x25519 spkBSk hdr.ikAPk != List.replicate 32 0) <;>
-      cases (P.x25519 ikBSk hdr.ekAPk != List.replicate 32 0) <;>
-      cases (P.x25519 spkBSk hdr.ekAPk != List.replicate 32 0) <;> simp
+  simpa [dhOptNonZero] using acceptKeys_isSome_aux P hP ikBSk ikBPk spkBSk spkBPk pqspkBSk pqspkBPk
+    none replayOk hdr (by rw [hOpk]; trivial) hIkLen hEkLen
 
 @[expose] def FgAdvEq (P : Primitives) (stLog hstLog : List Bytes)
     (advKeyPows advKeys : List (Bytes × Bytes)) : Prop :=
@@ -824,6 +822,53 @@ theorem fgStepCoupling_dh3_genSPK (S : Setup) (b : QueryBudget) (P : Primitives)
       rcases p with ⟨_, uEntry⟩
       dsimp only
       have hFlatEq : spkBundleFlatIdx S u j = spkBundleFlatIdxVal S (u.val, j.val) := rfl
+      have hFinish (spkSk spkSimSk spkSig pqspkSk pqspkPk pqspkSig : Bytes)
+          (hSpkLen : spkSk.length = 32)
+          (hTgtSk : (spkBundleFlatIdxVal S (u.val, j.val) == bIdx) = true → spkSk = vSk)
+          (hSimSk : spkSimSk = if (spkBundleFlatIdxVal S (u.val, j.val) == bIdx) then [] else spkSk) :
+          𝒟[k1 (.bundleResp {
+              ikB := uEntry.ikAPk, spkId := UInt32.ofNat j.val, spkB := P.x25519Base spkSk,
+              spkSig := spkSig, opkB? := none, pqspkId := UInt32.ofNat j.val,
+              pqspkB := pqspkPk, pqspkSig := pqspkSig },
+            { hst with base := { hst.base with
+              spkBundles := ((u.val, j.val), {
+                spkSk := spkSk, spkPk := P.x25519Base spkSk, spkSig := spkSig,
+                pqspkSk := pqspkSk, pqspkPk := pqspkPk, pqspkSig := pqspkSig }) ::
+                hst.base.spkBundles } })] {true} ≤
+          𝒟[k2 (.bundleResp {
+              ikB := uEntry.ikAPk, spkId := UInt32.ofNat j.val, spkB := P.x25519Base spkSk,
+              spkSig := spkSig, opkB? := none, pqspkId := UInt32.ofNat j.val,
+              pqspkB := pqspkPk, pqspkSig := pqspkSig },
+            { st with base := { st.base with
+              principals := hst.base.principals,
+              spkBundles := ((u.val, j.val), {
+                spkSk := spkSimSk, spkPk := P.x25519Base spkSk, spkSig := spkSig,
+                pqspkSk := pqspkSk, pqspkPk := pqspkPk, pqspkSig := pqspkSig }) ::
+                st.base.spkBundles } })] {true} := by
+        let bEntry1 : SpkBundleEntry := {
+          spkSk := spkSk, spkPk := P.x25519Base spkSk, spkSig := spkSig,
+          pqspkSk := pqspkSk, pqspkPk := pqspkPk, pqspkSig := pqspkSig }
+        have hSpkV' : spkTargetIsV bIdx (P.x25519Base vSk)
+            { hst with base := { hst.base with
+              spkBundles := ((u.val, j.val), bEntry1) :: hst.base.spkBundles } } = true := by
+          unfold spkTargetIsV at hSpkV ⊢
+          by_cases hI : (spkBundleFlatIdxVal S (u.val, j.val) == bIdx) = true
+          · simp [List.all_cons, bEntry1, hTgtSk hI, hSpkV]
+          · simp [List.all_cons, Bool.eq_false_iff.mpr hI, hSpkV]
+        apply hCont
+        · unfold deadDh3 at hDead ⊢; rw [hSpkV']; rw [hSpkV] at hDead; exact hDead
+        · refine ⟨?_, hAdvEq, hCache, by dsimp; omega, by dsimp; omega,
+            ⟨hValidEc.1, (validSpkBundles_cons S u j bEntry1 hst.base.spkBundles hValidEc.2.1 hAny).1,
+              hValidEc.2.2.1, hValidEc.2.2.2⟩, hSpkV', hPrins, ?_, hOpks, hSess⟩
+          · rw [← hPrinEq, hBaseEq, hSimSk]
+            by_cases hI : (spkBundleFlatIdxVal S (u.val, j.val) == bIdx) = true
+            · simp [eraseStateFg, eraseSpkBundlesFg, eraseSpkBundleEntryFg, beq_iff_eq.mp hI]
+            · simp [eraseStateFg, eraseSpkBundlesFg, eraseSpkBundleEntryFg,
+                beq_eq_false_iff_ne.mp (Bool.eq_false_iff.mpr hI)]
+          · intro kv hkv
+            rcases List.mem_cons.mp hkv with rfl | hMem
+            · exact ⟨hSpkLen, rfl, hTgtSk⟩
+            · exact hSpks kv hMem
       by_cases hTgt : (spkBundleFlatIdx S u j == bIdx) = true
       · simp only [hTgt, ↓reduceIte, StateT.run_bind, StateT.run_monadLift, monadLift_self,
           StateT.run_set, StateT.run_pure, sampleKemKeyGen, bind_assoc, pure_bind,
@@ -831,85 +876,16 @@ theorem fgStepCoupling_dh3_genSPK (S : Setup) (b : QueryBudget) (P : Primitives)
         refine evalDist_bind_true_mono_of_support sampleRandom64 _ _ (fun rSpk _ => ?_)
         refine evalDist_bind_true_mono_of_support sampleRandom64 _ _ (fun seedKem _ => ?_)
         refine evalDist_bind_true_mono_of_support sampleRandom64 _ _ (fun rPq _ => ?_)
-        let spkPk := P.x25519Base vSk
-        let pqspkPk := (P.kemKeyGen seedKem).1
-        let pqspkSk := (P.kemKeyGen seedKem).2
-        let bEntry1 : SpkBundleEntry := {
-          spkSk := vSk, spkPk := spkPk,
-          spkSig := P.sigSign uEntry.secIKAsign (encodeEC spkPk) rSpk,
-          pqspkSk := pqspkSk, pqspkPk := pqspkPk,
-          pqspkSig := P.sigSign uEntry.secIKAsign (encodeKEM pqspkPk) rPq }
-        let bundleOut : PreKeyBundleInput := {
-          ikB := uEntry.ikAPk, spkId := UInt32.ofNat j.val, spkB := spkPk,
-          spkSig := bEntry1.spkSig, opkB? := none, pqspkId := UInt32.ofNat j.val,
-          pqspkB := pqspkPk, pqspkSig := bEntry1.pqspkSig }
-        have hTgtVal : (spkBundleFlatIdxVal S (u.val, j.val) == bIdx) = true := hTgt
-        have hSpkV' : spkTargetIsV bIdx (P.x25519Base vSk)
-            { hst with base :=
-              { hst.base with spkBundles :=
-              ((u.val, j.val), bEntry1) :: hst.base.spkBundles } } = true := by
-          unfold spkTargetIsV at hSpkV ⊢
-          simp [List.all_cons, bEntry1, spkPk, hSpkV]
-        apply hCont (.bundleResp bundleOut)
-        · unfold deadDh3 at hDead ⊢
-          rw [hSpkV'] at *
-          rw [hSpkV] at hDead
-          exact hDead
-        · refine ⟨?_, hAdvEq, hCache,
-          by dsimp; omega, by dsimp; omega, ?_, hSpkV', hPrins, ?_, hOpks, hSess⟩
-          · rw [hBaseEq]
-            simp [eraseStateFg, eraseSpkBundlesFg, eraseSpkBundleEntryFg, beq_iff_eq.mp hTgtVal]
-          · exact ⟨hValidEc.1,
-              (validSpkBundles_cons S u j bEntry1 hst.base.spkBundles hValidEc.2.1 hAny).1,
-              hValidEc.2.2.1, hValidEc.2.2.2⟩
-          · intro kv hkv
-            rcases List.mem_cons.mp hkv with rfl | hMem
-            · exact ⟨hvSk, rfl, fun _ => rfl⟩
-            · exact hSpks kv hMem
+        exact hFinish vSk [] _ _ _ _ hvSk (fun _ => rfl) (by simp [hFlatEq ▸ hTgt])
       · have hTgtF : (spkBundleFlatIdx S u j == bIdx) = false := Bool.eq_false_iff.mpr hTgt
-        have hTgtValF : (spkBundleFlatIdxVal S (u.val, j.val) == bIdx) = false := hTgtF
         simp only [hTgtF, Bool.false_eq_true, ↓reduceIte, StateT.run_bind, StateT.run_monadLift,
           monadLift_self, StateT.run_set, StateT.run_pure, sampleKemKeyGen, bind_assoc, pure_bind]
         refine evalDist_bind_true_mono_of_support sampleScalar32 _ _ (fun spkSk hSpkSk => ?_)
-        have hSpkLen : spkSk.length = 32 := length_of_mem_support_sampleScalar32 hSpkSk
         refine evalDist_bind_true_mono_of_support sampleRandom64 _ _ (fun rSpk _ => ?_)
         refine evalDist_bind_true_mono_of_support sampleRandom64 _ _ (fun seedKem _ => ?_)
         refine evalDist_bind_true_mono_of_support sampleRandom64 _ _ (fun rPq _ => ?_)
-        let spkPk := P.x25519Base spkSk
-        let pqspkPk := (P.kemKeyGen seedKem).1
-        let pqspkSk := (P.kemKeyGen seedKem).2
-        let bEntry1 : SpkBundleEntry := {
-          spkSk := spkSk, spkPk := spkPk,
-          spkSig := P.sigSign uEntry.secIKAsign (encodeEC spkPk) rSpk,
-          pqspkSk := pqspkSk, pqspkPk := pqspkPk,
-          pqspkSig := P.sigSign uEntry.secIKAsign (encodeKEM pqspkPk) rPq }
-        let bundleOut : PreKeyBundleInput := {
-          ikB := uEntry.ikAPk, spkId := UInt32.ofNat j.val, spkB := spkPk,
-          spkSig := bEntry1.spkSig, opkB? := none, pqspkId := UInt32.ofNat j.val,
-          pqspkB := pqspkPk, pqspkSig := bEntry1.pqspkSig }
-        have hSpkV' : spkTargetIsV bIdx (P.x25519Base vSk)
-            { hst with base :=
-              { hst.base with spkBundles :=
-              ((u.val, j.val), bEntry1) :: hst.base.spkBundles } } = true := by
-          unfold spkTargetIsV at hSpkV ⊢
-          simp [List.all_cons, hTgtValF, hSpkV]
-        apply hCont (.bundleResp bundleOut)
-        · unfold deadDh3 at hDead ⊢
-          rw [hSpkV'] at *
-          rw [hSpkV] at hDead
-          exact hDead
-        · refine ⟨?_, hAdvEq, hCache,
-          by dsimp; omega, by dsimp; omega, ?_, hSpkV', hPrins, ?_, hOpks, hSess⟩
-          · rw [hBaseEq]
-            simp [eraseStateFg, eraseSpkBundlesFg, eraseSpkBundleEntryFg,
-              beq_eq_false_iff_ne.mp hTgtValF]
-          · exact ⟨hValidEc.1,
-              (validSpkBundles_cons S u j bEntry1 hst.base.spkBundles hValidEc.2.1 hAny).1,
-              hValidEc.2.2.1, hValidEc.2.2.2⟩
-          · intro kv hkv
-            rcases List.mem_cons.mp hkv with rfl | hMem
-            · exact ⟨hSpkLen, rfl, fun h => by rw [hTgtValF] at h; cases h⟩
-            · exact hSpks kv hMem
+        exact hFinish spkSk spkSk _ _ _ _ (length_of_mem_support_sampleScalar32 hSpkSk)
+          (fun h => absurd h (by rw [← hFlatEq]; exact hTgt)) (by simp [hFlatEq ▸ hTgtF])
   · simp only [↓reduceIte, StateT.run_pure, pure_bind]
     exact fgStepCoupling_dh3_unchanged S b P hP sIdx bIdx uSk vSk huSk hvSk rem hst st hDead hInv0
       .noneResp k1 k2 hCont
@@ -1018,21 +994,26 @@ theorem fgRegisterKey_coupling {S : Setup} {P : Primitives}
       StateT.run_pure, pure_bind]
     exact hStep hSkLen32
 
+private theorem validKeyIndEc_map_sessions {S : Setup} {st : KeyIndState S}
+    (sid : SessionId S) (f : KeyIndInitiatorEntry S → KeyIndInitiatorEntry S)
+    (hSid : ∀ s, (f s).sid = s.sid) (h : ValidKeyIndEcFg S st) :
+    ValidKeyIndEcFg S { st with sessions := st.sessions.map (fun s =>
+      if s.sid == sid then f s else s) } := by
+  refine validKeyIndEc_of_fields_eq h rfl rfl rfl ?_
+  rw [List.map_map]; refine List.map_congr_left (fun s _ => ?_)
+  dsimp; cases s.sid == sid <;> simp [hSid]
+
 theorem validKeyIndEc_map_tested {S : Setup} {st : KeyIndState S}
     (sid : SessionId S) (h : ValidKeyIndEcFg S st) :
     ValidKeyIndEcFg S { st with sessions := st.sessions.map (fun s =>
-      if s.sid == sid then { s with tested := true } else s) } := by
-  refine validKeyIndEc_of_fields_eq h rfl rfl rfl ?_
-  rw [List.map_map]; refine List.map_congr_left (fun s _ => ?_)
-  dsimp; cases s.sid == sid <;> rfl
+      if s.sid == sid then { s with tested := true } else s) } :=
+  validKeyIndEc_map_sessions sid (fun s => { s with tested := true }) (fun _ => rfl) h
 
 theorem validKeyIndEc_map_revealed {S : Setup} {st : KeyIndState S}
     (sid : SessionId S) (h : ValidKeyIndEcFg S st) :
     ValidKeyIndEcFg S { st with sessions := st.sessions.map (fun s =>
-      if s.sid == sid then { s with revealed := true } else s) } := by
-  refine validKeyIndEc_of_fields_eq h rfl rfl rfl ?_
-  rw [List.map_map]; refine List.map_congr_left (fun s _ => ?_)
-  dsimp; cases s.sid == sid <;> rfl
+      if s.sid == sid then { s with revealed := true } else s) } :=
+  validKeyIndEc_map_sessions sid (fun s => { s with revealed := true }) (fun _ => rfl) h
 
 theorem fgTestSession_coupling {S : Setup} {P : Primitives}
     (eraseSess : KeyIndInitiatorEntry S → KeyIndInitiatorEntry S)
@@ -1184,43 +1165,43 @@ theorem fgStepCoupling_dh3_revealDhSecrets (S : Setup) (b : QueryBudget) (P : Pr
   exact fgStepCoupling_dh3_unchanged S b P hP sIdx bIdx uSk vSk huSk hvSk rem hst st hDead hInv
     .noneResp k1 k2 hCont
 
+private theorem deadDh3_map_sessions {S : Setup} (P : Primitives) (sIdx bIdx : ℕ) (V : Bytes)
+    (sid : SessionId S) (f : KeyIndInitiatorEntry S → KeyIndInitiatorEntry S)
+    (hSid : ∀ s, (f s).sid = s.sid) (hSpk : ∀ s, (f s).peerSpkPk = s.peerSpkPk)
+    (hst : KeyIndFgCutoffState S) :
+    deadDh3 P sIdx bIdx V
+      { hst with base := { hst.base with sessions := hst.base.sessions.map (fun s =>
+          if s.sid == sid then f s else s) } } =
+      deadDh3 P sIdx bIdx V hst := by
+  unfold deadDh3 spkTargetIsV
+  have hF : (hst.base.sessions.map (fun s => if s.sid == sid then f s else s)).find?
+        (fun s => initSessionSlotIdx s.sid == sIdx) =
+      (hst.base.sessions.find? (fun s => initSessionSlotIdx s.sid == sIdx)).map
+        (fun s => if s.sid == sid then f s else s) := by
+    rw [List.find?_map]; congr 1; congr 1; funext s
+    dsimp only [Function.comp_def]; cases s.sid == sid <;> simp [hSid]
+  rw [hF]
+  cases hst.base.sessions.find? (fun s => initSessionSlotIdx s.sid == sIdx) with
+  | none => rfl
+  | some s => dsimp only [Option.map]; cases s.sid == sid <;> simp [hSpk]
+
 theorem deadDh3_map_tested {S : Setup} (P : Primitives) (sIdx bIdx : ℕ) (V : Bytes)
     (sid : SessionId S) (hst : KeyIndFgCutoffState S) :
     deadDh3 P sIdx bIdx V
       { hst with base := { hst.base with sessions := hst.base.sessions.map (fun s =>
           if s.sid == sid then { s with tested := true } else s) } } =
-      deadDh3 P sIdx bIdx V hst := by
-  unfold deadDh3 spkTargetIsV
-  have hF : (hst.base.sessions.map (fun s =>
-      if s.sid == sid then { s with tested := true } else s)).find?
-        (fun s => initSessionSlotIdx s.sid == sIdx) =
-      (hst.base.sessions.find? (fun s => initSessionSlotIdx s.sid == sIdx)).map
-        (fun s => if s.sid == sid then { s with tested := true } else s) := by
-    rw [List.find?_map]
-    congr 1; congr 1; funext s; dsimp only [Function.comp_def]; cases s.sid == sid <;> rfl
-  rw [hF]
-  cases hst.base.sessions.find? (fun s => initSessionSlotIdx s.sid == sIdx) with
-  | none => rfl
-  | some s => dsimp only [Option.map]; cases s.sid == sid <;> rfl
+      deadDh3 P sIdx bIdx V hst :=
+  deadDh3_map_sessions P sIdx bIdx V sid (fun s => { s with tested := true })
+    (fun _ => rfl) (fun _ => rfl) hst
 
 theorem deadDh3_map_revealed {S : Setup} (P : Primitives) (sIdx bIdx : ℕ) (V : Bytes)
     (sid : SessionId S) (hst : KeyIndFgCutoffState S) :
     deadDh3 P sIdx bIdx V
       { hst with base := { hst.base with sessions := hst.base.sessions.map (fun s =>
           if s.sid == sid then { s with revealed := true } else s) } } =
-      deadDh3 P sIdx bIdx V hst := by
-  unfold deadDh3 spkTargetIsV
-  have hF : (hst.base.sessions.map (fun s =>
-      if s.sid == sid then { s with revealed := true } else s)).find?
-        (fun s => initSessionSlotIdx s.sid == sIdx) =
-      (hst.base.sessions.find? (fun s => initSessionSlotIdx s.sid == sIdx)).map
-        (fun s => if s.sid == sid then { s with revealed := true } else s) := by
-    rw [List.find?_map]
-    congr 1; congr 1; funext s; dsimp only [Function.comp_def]; cases s.sid == sid <;> rfl
-  rw [hF]
-  cases hst.base.sessions.find? (fun s => initSessionSlotIdx s.sid == sIdx) with
-  | none => rfl
-  | some s => dsimp only [Option.map]; cases s.sid == sid <;> rfl
+      deadDh3 P sIdx bIdx V hst :=
+  deadDh3_map_sessions P sIdx bIdx V sid (fun s => { s with revealed := true })
+    (fun _ => rfl) (fun _ => rfl) hst
 
 theorem fgStepCoupling_dh3_testSession (S : Setup) (b : QueryBudget) (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P) (sIdx bIdx : ℕ)
@@ -1558,60 +1539,41 @@ theorem fgAcceptNoOPK_coupling {S : Setup} {P : Primitives} (R : FgSlotReps P)
             dsimp only [Option.map]
             have hbMem := List.mem_of_find?_eq_some hFB
             simp only [hErasePrinIk, hEraseSpkPqSk, hEraseSpkPk, hEraseSpkPqPk]
-            have hAccSome := acceptKeys_noOpk_eq_none_or_some P hP
-              kEntry.secIKA0 kEntry.ikAPk bEntry.spkSk bEntry.spkPk bEntry.pqspkSk bEntry.pqspkPk
-              (checkAndMarkKyberBaseKeySeen hst.base.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId
-                hdr.ekAPk).1
-              hdr hOpkNone hIkLen hEkLen
-            by_cases hChk : (!((checkAndMarkKyberBaseKeySeen hst.base.seenKyberBaseKeys k.val hdr.pqspkId
-                 hdr.spkId hdr.ekAPk).1 &&
-                 P.isCanonical hdr.ekAPk &&
+            let accIn : AcceptKeysInput := {
+              ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk, spkBSk := bEntry.spkSk,
+              spkBPk := bEntry.spkPk, opkBSk? := none, pqspkBSk := bEntry.pqspkSk,
+              pqspkBPk := bEntry.pqspkPk, trustedPeer := true,
+              replayOk := (checkAndMarkKyberBaseKeySeen hst.base.seenKyberBaseKeys k.val hdr.pqspkId
+                hdr.spkId hdr.ekAPk).1, hdr := hdr }
+            have hAccSome : (Model.acceptKeys P accIn).isSome = _ :=
+              acceptKeys_noOpk_eq_none_or_some P hP kEntry.secIKA0 kEntry.ikAPk bEntry.spkSk
+                bEntry.spkPk bEntry.pqspkSk bEntry.pqspkPk accIn.replayOk hdr hOpkNone hIkLen hEkLen
+            by_cases hChk : (!(accIn.replayOk && P.isCanonical hdr.ekAPk &&
                  P.x25519 (List.replicate 32 0) hdr.ikAPk != List.replicate 32 0 &&
                  P.x25519 (List.replicate 32 0) hdr.ekAPk != List.replicate 32 0)) = true
-            · have hChkF := not_beq_true_eq_false hChk
-              have hAccNone : Model.acceptKeys P {
-                  ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk, spkBSk := bEntry.spkSk,
-                  spkBPk := bEntry.spkPk, opkBSk? := none, pqspkBSk := bEntry.pqspkSk,
-                  pqspkBPk := bEntry.pqspkPk, trustedPeer := true,
-                  replayOk :=
-                    (checkAndMarkKyberBaseKeySeen hst.base.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId
-                    hdr.ekAPk).1,
-                  hdr := hdr } = none := by
-                rw [← Option.not_isSome_iff_eq_none, Bool.not_eq_true, hAccSome, hChkF,
-                  Bool.false_and]
+            · have hAccNone : Model.acceptKeys P accIn = none := by
+                rw [← Option.not_isSome_iff_eq_none, Bool.not_eq_true, hAccSome,
+                  not_beq_true_eq_false hChk, Bool.false_and]
+              simp only [accIn] at hAccNone hChk
               simp only [hAccNone, hChk, ↓reduceIte, StateT.run_pure, pure_bind]; exact hUnchanged
             · have hChkT := of_not_not_eq_true hChk
+              simp only [accIn] at hChk
               simp only [hChk, Bool.false_eq_true, ↓reduceIte]
               cases hDec : P.kemDecaps bEntry.pqspkSk hdr.kemCt with
               | none =>
-                have hAccNone : Model.acceptKeys P {
-                    ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk, spkBSk := bEntry.spkSk,
-                    spkBPk := bEntry.spkPk, opkBSk? := none, pqspkBSk := bEntry.pqspkSk,
-                    pqspkBPk := bEntry.pqspkPk, trustedPeer := true,
-                    replayOk :=
-                      (checkAndMarkKyberBaseKeySeen hst.base.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId
-                      hdr.ekAPk).1,
-                    hdr := hdr } = none := by
+                have hAccNone : Model.acceptKeys P accIn = none := by
                   rw [← Option.not_isSome_iff_eq_none, Bool.not_eq_true, hAccSome, hChkT, hDec]; rfl
+                simp only [accIn] at hAccNone
                 simp only [hAccNone, StateT.run_pure, pure_bind]; exact hUnchanged
               | some ss =>
-                have hAccIsSome : (Model.acceptKeys P {
-                    ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk, spkBSk := bEntry.spkSk,
-                    spkBPk := bEntry.spkPk, opkBSk? := none, pqspkBSk := bEntry.pqspkSk,
-                    pqspkBPk := bEntry.pqspkPk, trustedPeer := true,
-                    replayOk :=
-                      (checkAndMarkKyberBaseKeySeen hst.base.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId
-                      hdr.ekAPk).1,
-                    hdr := hdr }).isSome = true := by
-                  rw [hAccSome, hChkT, hDec]; rfl
-                obtain ⟨accOut, hAccOut⟩ := Option.isSome_iff_exists.mp hAccIsSome
-                simp only [hAccOut]
-                have hIkOnCurve : onCurveKeyLocal P hdr.ikAPk :=
-                  onCurveKeyLocal_of_koskSenderOk P hst.base.principals hst.base.advKeys hdr.ikAPk
-                    hPrins hAdvEq.2.2 hKosk
+                obtain ⟨accOut, hAccOut⟩ := Option.isSome_iff_exists.mp
+                  (by rw [hAccSome, hChkT, hDec]; rfl : (Model.acceptKeys P accIn).isSome = true)
+                simp only [accIn] at hAccOut; simp only [hAccOut]
+                have hIkOnCurve := onCurveKeyLocal_of_koskSenderOk P hst.base.principals
+                  hst.base.advKeys hdr.ikAPk hPrins hAdvEq.2.2 hKosk
                 have hEkOnCurve : onCurveKeyLocal P hdr.ekAPk :=
-                  Or.inl (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _
-                    |>.mp hChkT).1).1).2
+                  Or.inl (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _ |>.mp
+                    (Bool.and_eq_true _ _ |>.mp hChkT).1).1).2
                 rcases hSlots k0 kEntry kb0 bEntry hkMem hbMem hIkOnCurve hEkOnCurve with
                   ⟨hPos1, hPos2, hPos3⟩
                 have hTup : FgTupleRel R _ _ _ none _ _ _ none ss :=
@@ -1626,8 +1588,7 @@ theorem fgAcceptNoOPK_coupling {S : Setup} {P : Primitives} (R : FgSlotReps P)
                   (by dsimp; exact hLengths.2.2.2)]
                 simp only [bind_assoc, pure_bind]
                 refine evalDist_bind_true_mono_of_support
-                  (choosePartnerDrKeyRandPure P hst.base.sessions _) _ _
-                  (fun drKeyRand _ => ?_)
+                  (choosePartnerDrKeyRandPure P hst.base.sessions _) _ _ (fun _ _ => ?_)
                 cases h1 : findHonestPrincipal P hst.base.principals hdr.ikAPk <;>
                   cases h2 : findHonestPrincipal P (st.base.principals.take S.N_dh) hdr.ikAPk <;>
                   simp only [h1, h2, Option.isSome_none, Option.isSome_some, Bool.false_eq_true,
@@ -1761,59 +1722,40 @@ theorem fgAcceptOPK_coupling {S : Setup} {P : Primitives} (R : FgSlotReps P)
               · simp only [hCons, ↓reduceIte, StateT.run_pure, pure_bind]; exact hUnchanged
               · simp only [hCons, Bool.false_eq_true, ↓reduceIte,
                   hErasePrinIk, hEraseSpkPqSk, hEraseSpkPk, hEraseSpkPqPk]
-                have hAccSome := acceptKeys_opk_eq_none_or_some P hP
-                  kEntry.secIKA0 kEntry.ikAPk bEntry.spkSk bEntry.spkPk oEntry.opkSk bEntry.pqspkSk
-                    bEntry.pqspkPk
-                  (checkAndMarkKyberBaseKeySeen hst.base.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId
-                    hdr.ekAPk).1
-                  hdr (UInt32.ofNat o.val) hOpkSome hIkLen hEkLen
-                by_cases hChk : (!((checkAndMarkKyberBaseKeySeen hst.base.seenKyberBaseKeys k.val hdr.pqspkId
-                     hdr.spkId hdr.ekAPk).1 &&
-                     P.isCanonical hdr.ekAPk &&
+                let accIn : AcceptKeysInput := {
+                  ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk, spkBSk := bEntry.spkSk,
+                  spkBPk := bEntry.spkPk, opkBSk? := some oEntry.opkSk, pqspkBSk := bEntry.pqspkSk,
+                  pqspkBPk := bEntry.pqspkPk, trustedPeer := true,
+                  replayOk := (checkAndMarkKyberBaseKeySeen hst.base.seenKyberBaseKeys k.val
+                    hdr.pqspkId hdr.spkId hdr.ekAPk).1, hdr := hdr }
+                have hAccSome : (Model.acceptKeys P accIn).isSome = _ :=
+                  acceptKeys_opk_eq_none_or_some P hP kEntry.secIKA0 kEntry.ikAPk bEntry.spkSk
+                    bEntry.spkPk oEntry.opkSk bEntry.pqspkSk bEntry.pqspkPk accIn.replayOk hdr
+                    (UInt32.ofNat o.val) hOpkSome hIkLen hEkLen
+                by_cases hChk : (!(accIn.replayOk && P.isCanonical hdr.ekAPk &&
                      P.x25519 (List.replicate 32 0) hdr.ikAPk != List.replicate 32 0 &&
                      P.x25519 (List.replicate 32 0) hdr.ekAPk != List.replicate 32 0 &&
                      P.x25519 oEntry.opkSk hdr.ekAPk != List.replicate 32 0)) = true
-                · have hChkF := not_beq_true_eq_false hChk
-                  have hAccNone : Model.acceptKeys P {
-                      ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk, spkBSk := bEntry.spkSk,
-                      spkBPk := bEntry.spkPk, opkBSk? := some oEntry.opkSk, pqspkBSk := bEntry.pqspkSk,
-                      pqspkBPk := bEntry.pqspkPk, trustedPeer := true,
-                      replayOk :=
-                        (checkAndMarkKyberBaseKeySeen hst.base.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId
-                        hdr.ekAPk).1,
-                      hdr := hdr } = none := by
-                    rw [← Option.not_isSome_iff_eq_none, Bool.not_eq_true, hAccSome, hChkF,
-                      Bool.false_and]
+                · have hAccNone : Model.acceptKeys P accIn = none := by
+                    rw [← Option.not_isSome_iff_eq_none, Bool.not_eq_true, hAccSome,
+                      not_beq_true_eq_false hChk, Bool.false_and]
+                  simp only [accIn] at hAccNone hChk
                   simp only [hAccNone, hChk, ↓reduceIte, StateT.run_pure, pure_bind]; exact hUnchanged
                 · have hChkT := of_not_not_eq_true hChk
+                  simp only [accIn] at hChk
                   simp only [hChk, Bool.false_eq_true, ↓reduceIte]
                   cases hDec : P.kemDecaps bEntry.pqspkSk hdr.kemCt with
                   | none =>
-                    have hAccNone : Model.acceptKeys P {
-                        ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk, spkBSk := bEntry.spkSk,
-                        spkBPk := bEntry.spkPk, opkBSk? := some oEntry.opkSk, pqspkBSk := bEntry.pqspkSk,
-                        pqspkBPk := bEntry.pqspkPk, trustedPeer := true,
-                        replayOk :=
-                          (checkAndMarkKyberBaseKeySeen hst.base.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId
-                          hdr.ekAPk).1,
-                        hdr := hdr } = none := by
+                    have hAccNone : Model.acceptKeys P accIn = none := by
                       rw [← Option.not_isSome_iff_eq_none, Bool.not_eq_true, hAccSome, hChkT, hDec]; rfl
+                    simp only [accIn] at hAccNone
                     simp only [hAccNone, StateT.run_pure, pure_bind]; exact hUnchanged
                   | some ss =>
-                    have hAccIsSome : (Model.acceptKeys P {
-                        ikBSk := kEntry.secIKA0, ikBPk := kEntry.ikAPk, spkBSk := bEntry.spkSk,
-                        spkBPk := bEntry.spkPk, opkBSk? := some oEntry.opkSk, pqspkBSk := bEntry.pqspkSk,
-                        pqspkBPk := bEntry.pqspkPk, trustedPeer := true,
-                        replayOk :=
-                          (checkAndMarkKyberBaseKeySeen hst.base.seenKyberBaseKeys k.val hdr.pqspkId hdr.spkId
-                          hdr.ekAPk).1,
-                        hdr := hdr }).isSome = true := by
-                      rw [hAccSome, hChkT, hDec]; rfl
-                    obtain ⟨accOut, hAccOut⟩ := Option.isSome_iff_exists.mp hAccIsSome
-                    simp only [hAccOut]
-                    have hIkOnCurve : onCurveKeyLocal P hdr.ikAPk :=
-                      onCurveKeyLocal_of_koskSenderOk P hst.base.principals hst.base.advKeys hdr.ikAPk
-                        hPrins hAdvEq.2.2 hKosk
+                    obtain ⟨accOut, hAccOut⟩ := Option.isSome_iff_exists.mp
+                      (by rw [hAccSome, hChkT, hDec]; rfl : (Model.acceptKeys P accIn).isSome = true)
+                    simp only [accIn] at hAccOut; simp only [hAccOut]
+                    have hIkOnCurve := onCurveKeyLocal_of_koskSenderOk P hst.base.principals
+                      hst.base.advKeys hdr.ikAPk hPrins hAdvEq.2.2 hKosk
                     have hEkOnCurve : onCurveKeyLocal P hdr.ekAPk :=
                       Or.inl (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true _ _ |>.mp (Bool.and_eq_true
                         _ _ |>.mp (Bool.and_eq_true _ _ |>.mp hChkT).1).1).1).2
@@ -1822,25 +1764,20 @@ theorem fgAcceptOPK_coupling {S : Setup} {P : Primitives} (R : FgSlotReps P)
                     have hPos4 : R.Rep4 (some (mkSecretPosPure P (P.x25519 oEntry.opkSk hdr.ekAPk)))
                         (some (P.x25519 oEntry.opkSk hdr.ekAPk)) :=
                       R.sec4 (some _) (fun d hd => by
-                        simp only [Option.some.injEq] at hd
-                        subst hd; exact hP.toWellFormedPrimitivesδ.x25519_len _ _)
+                        simp only [Option.some.injEq] at hd; subst hd
+                        exact hP.toWellFormedPrimitivesδ.x25519_len _ _)
                     have hTup : FgTupleRel R _ _ _ (some _) _ _ _ (some _) ss :=
                       ⟨hPos1, hPos2, hPos3, hPos4, hP.toWellFormedPrimitivesδ.kemDecaps_len _ _ _ hDec⟩
-                    have hValidOpk' : ValidOpkEntries S (hst.base.opkEntries.map (fun (idx, e) =>
-                        if idx == (k.val, j.val, o.val) then (idx, { e with consumed :=
-                          true }) else (idx, e))) :=
-                      (validOpkEntries_map_consumed S P (k.val, j.val,
-                        o.val) hst.base.opkEntries hValidEc.2.2.1).1
+                    have hValidOpk' := (validOpkEntries_map_consumed S P (k.val, j.val, o.val)
+                      hst.base.opkEntries hValidEc.2.2.1).1
                     have hOpks' : ∀ kv ∈ hst.base.opkEntries.map (fun (idx, e) =>
-                        if idx == (k.val, j.val, o.val) then (idx, { e with consumed :=
-                          true }) else (idx, e)),
+                        if idx == (k.val, j.val, o.val) then (idx, { e with consumed := true })
+                        else (idx, e)),
                         kv.2.opkSk.length = 32 ∧ kv.2.opkPk = P.x25519Base kv.2.opkSk := by
-                      intro kv hkv
-                      rcases List.mem_map.mp hkv with ⟨⟨idx, e⟩, heMem, hEq⟩
+                      intro kv hkv; rcases List.mem_map.mp hkv with ⟨⟨idx, e⟩, heMem, hEq⟩
                       have hO := hOpks (idx, e) heMem
                       by_cases hIdx : idx == (k.val, j.val, o.val) <;>
-                        simp only [hIdx, ↓reduceIte, Bool.false_eq_true] at hEq <;>
-                        (subst hEq; exact hO)
+                        simp only [hIdx, ↓reduceIte, Bool.false_eq_true] at hEq <;> (subst hEq; exact hO)
                     simp only [StateT.run_bind, StateT.run_monadLift, monadLift_self, StateT.run_set,
                       bind_assoc, pure_bind]
                     refine fgPatchPure_bind_le R hCache hFgLen hTup
@@ -1850,8 +1787,7 @@ theorem fgAcceptOPK_coupling {S : Setup} {P : Primitives} (R : FgSlotReps P)
                       (by dsimp; exact hLengths.2.2.2)]
                     simp only [bind_assoc, pure_bind]
                     refine evalDist_bind_true_mono_of_support
-                      (choosePartnerDrKeyRandPure P hst.base.sessions _) _ _
-                      (fun drKeyRand _ => ?_)
+                      (choosePartnerDrKeyRandPure P hst.base.sessions _) _ _ (fun _ _ => ?_)
                     cases h1 : findHonestPrincipal P hst.base.principals hdr.ikAPk <;>
                       cases h2 : findHonestPrincipal P (st.base.principals.take S.N_dh) hdr.ikAPk <;>
                       simp only [h1, h2, Option.isSome_none, Option.isSome_some, Bool.false_eq_true,

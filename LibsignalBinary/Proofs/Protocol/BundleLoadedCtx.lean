@@ -15,6 +15,8 @@ public import VerifiedLibraries.Mallocng
 public import GeneratedLean.ProtocolAtoms -- proof-setup: allow-public-import
 public import GeneratedLean.SpqrAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.Placement -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.CodecsCoreCtx -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Protocol.RatchetCoreCtx -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.PlacementExtra -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Protocol.Placement2 -- proof-setup: allow-public-import
 
@@ -33,8 +35,8 @@ public section
 
 namespace LibsignalBinary.Proofs.Protocol.BundleLoadedCtx
 
-open Carbon (SepProp SepPersistent Entails)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (SepProp SepPersistent Entails)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (memmoveAtom)
 open VerifiedLibraries.Mallocng (MallocngPlacement)
 open LibsignalBinary.Generated.Protocol (
@@ -46,9 +48,26 @@ open LibsignalBinary.Generated.Spqr (
   rINvNtNtCslxaXlBbp2xk_5prost8encoding6varint18decode_varint_slowQRShECs9vWyNfiRYgx_4spqrAtom
 )
 open LibsignalBinary.Proofs.Protocol.Placement (
-  maxLogLevelFilterSym decodeVarintSlowSym ProtocolPlacementCore
-  ProtocolAllocDropCtx ProtocolCoreCtx ProtocolCryptoCtx ProtocolCodecsCtx
-  ProtocolSessionCtx ProtocolRatchetPqxdhCtx ProtocolCarvedCtx ProtocolMergedRoCtx
+  maxLogLevelFilterSym decodeVarintSlowSym ProtocolPlacementCore ProtocolPqxdhCanonPlacement
+  ProtocolAllocDropCtx ProtocolCoreCtx ProtocolPqxdhCanonCtx ProtocolCryptoCtx ProtocolCodecsCtx
+  ProtocolSessionCoreCtx ProtocolSessionCtx protocolSessionCtx_to_core
+  ProtocolRatchetPqxdhCtx ProtocolCarvedCtx ProtocolMergedRoCtx
+)
+open LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (
+  ProtocolCodecsCoreNoTryFromCtx ProtocolCodecsCoreCtx
+  protocolCodecsCoreCtx_to_noTryFrom protocolCodecsCtx_to_core protocolCodecsCtx_to_coreNoTryFrom
+)
+open LibsignalBinary.Proofs.Protocol.RatchetCoreCtx (
+  ProtocolRatchetCoreCtx ProtocolMkgGenCtx ProtocolHandshakeKeysDeriveCtx
+  ProtocolRootKeyCreateChainCtx ProtocolPqxdhAcceptCtx ProtocolInitBobSessionCtx
+  ProtocolFindRecvChainCtx ProtocolConsumeMkCtx ProtocolChainKeyMsgKeysCtx
+  ProtocolChainKeyNextCtx ProtocolSetSessionStateCtx ProtocolSessionSerializeCtx
+  protocolRatchetPqxdhCtx_to_core protocolRatchetPqxdhCtx_to_mkgGen
+  protocolRatchetPqxdhCtx_to_handshakeKeysDerive protocolRatchetPqxdhCtx_to_rootKeyCreateChain
+  protocolRatchetPqxdhCtx_to_pqxdhAccept protocolRatchetPqxdhCtx_to_initBobSession
+  protocolRatchetPqxdhCtx_to_consumeMk protocolRatchetPqxdhCtx_to_ckMsgKeys
+  protocolRatchetPqxdhCtx_to_ckNext protocolCarvedCtx_to_findRecvChain
+  protocolCarvedCtx_to_setSessionState protocolCarvedCtx_to_sessionSerialize
 )
 open LibsignalBinary.Proofs.Protocol.PlacementExtra (ProtocolExtraCtx)
 open LibsignalBinary.Proofs.Protocol.Placement2 (
@@ -56,6 +75,35 @@ open LibsignalBinary.Proofs.Protocol.Placement2 (
   protocolFmtAndErrRoCtx_of_primary_ext
 )
 
+export LibsignalBinary.Proofs.Protocol.Placement (
+  ProtocolPqxdhCanonPlacement ProtocolPqxdhCanonCtx
+  ProtocolSessionCoreCtx protocolSessionCtx_to_core
+)
+export LibsignalBinary.Proofs.Protocol.CodecsCoreCtx (
+  ProtocolCodecsCoreNoTryFromCtx ProtocolCodecsCoreCtx
+  protocolCodecsCoreCtx_to_noTryFrom protocolCodecsCtx_to_core protocolCodecsCtx_to_coreNoTryFrom
+)
+export LibsignalBinary.Proofs.Protocol.RatchetCoreCtx (
+  ProtocolRatchetCoreCtx ProtocolMkgGenCtx ProtocolSetSessionStateCtx
+  ProtocolSessionSerializeCtx protocolRatchetPqxdhCtx_to_core
+)
+export LibsignalBinary.Proofs.Protocol.RatchetCoreCtx (
+  ProtocolHandshakeKeysDeriveCtx ProtocolRootKeyCreateChainCtx
+  ProtocolPqxdhAcceptCtx ProtocolInitBobSessionCtx ProtocolFindRecvChainCtx
+)
+export LibsignalBinary.Proofs.Protocol.RatchetCoreCtx (
+  ProtocolConsumeMkCtx ProtocolChainKeyMsgKeysCtx ProtocolChainKeyNextCtx
+  protocolRatchetPqxdhCtx_to_mkgGen protocolRatchetPqxdhCtx_to_handshakeKeysDerive
+)
+export LibsignalBinary.Proofs.Protocol.RatchetCoreCtx (
+  protocolRatchetPqxdhCtx_to_rootKeyCreateChain protocolRatchetPqxdhCtx_to_pqxdhAccept
+  protocolRatchetPqxdhCtx_to_initBobSession protocolRatchetPqxdhCtx_to_consumeMk
+  protocolRatchetPqxdhCtx_to_ckMsgKeys
+)
+export LibsignalBinary.Proofs.Protocol.RatchetCoreCtx (
+  protocolRatchetPqxdhCtx_to_ckNext protocolCarvedCtx_to_findRecvChain
+  protocolCarvedCtx_to_setSessionState protocolCarvedCtx_to_sessionSerialize
+)
 export LibsignalBinary.Proofs.Protocol.Placement2 (
   ProtocolExtRoCtx protocolExtRoCtx_of_siblings protocolFmtAndErrRoCtx_of_primary_ext
 )
@@ -109,6 +157,10 @@ theorem protocolFullLoadedCtx_to_core {pl : LinkPlacement} {ctx : SepProp}
     (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolCoreCtx pl :=
   Entails.trans (protocolFullLoadedCtx_to_carved hctx) ProtocolCarvedCtx.toCore
 
+theorem protocolFullLoadedCtx_to_pqxdhCanon {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolPqxdhCanonCtx pl :=
+  Entails.trans (protocolFullLoadedCtx_to_carved hctx) ProtocolCarvedCtx.toPqxdhCanon
+
 theorem protocolFullLoadedCtx_to_crypto {pl : LinkPlacement} {ctx : SepProp}
     (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolCryptoCtx pl :=
   Entails.trans (protocolFullLoadedCtx_to_carved hctx) ProtocolCarvedCtx.toCrypto
@@ -117,13 +169,80 @@ theorem protocolFullLoadedCtx_to_codecs {pl : LinkPlacement} {ctx : SepProp}
     (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolCodecsCtx pl :=
   Entails.trans (protocolFullLoadedCtx_to_carved hctx) ProtocolCarvedCtx.toCodecs
 
+theorem protocolFullLoadedCtx_to_codecsCore {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolCodecsCoreCtx pl :=
+  Entails.trans (protocolFullLoadedCtx_to_codecs hctx) protocolCodecsCtx_to_core
+
+theorem protocolFullLoadedCtx_to_codecsCoreNoTryFrom {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolCodecsCoreNoTryFromCtx pl :=
+  Entails.trans (protocolFullLoadedCtx_to_codecsCore hctx) protocolCodecsCoreCtx_to_noTryFrom
+
 theorem protocolFullLoadedCtx_to_session {pl : LinkPlacement} {ctx : SepProp}
     (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolSessionCtx pl :=
   Entails.trans (protocolFullLoadedCtx_to_carved hctx) ProtocolCarvedCtx.toSession
 
+theorem protocolFullLoadedCtx_to_sessionCore {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolSessionCoreCtx pl :=
+  Entails.trans (protocolFullLoadedCtx_to_session hctx) protocolSessionCtx_to_core
+
+theorem protocolFullLoadedCtx_to_setSessionState {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolSetSessionStateCtx pl :=
+  Entails.trans (protocolFullLoadedCtx_to_carved hctx) protocolCarvedCtx_to_setSessionState
+
+theorem protocolFullLoadedCtx_to_sessionSerialize {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolSessionSerializeCtx pl :=
+  Entails.trans (protocolFullLoadedCtx_to_carved hctx) protocolCarvedCtx_to_sessionSerialize
+
+theorem protocolFullLoadedCtx_to_findRecvChain {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolFindRecvChainCtx pl :=
+  Entails.trans (protocolFullLoadedCtx_to_carved hctx) protocolCarvedCtx_to_findRecvChain
+
 theorem protocolFullLoadedCtx_to_ratchetPqxdh {pl : LinkPlacement} {ctx : SepProp}
     (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolRatchetPqxdhCtx pl :=
   Entails.trans (protocolFullLoadedCtx_to_carved hctx) ProtocolCarvedCtx.toRatchetPqxdh
+
+theorem protocolFullLoadedCtx_to_ratchetCore {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolRatchetCoreCtx pl :=
+  Entails.trans (protocolFullLoadedCtx_to_ratchetPqxdh hctx) protocolRatchetPqxdhCtx_to_core
+
+theorem protocolFullLoadedCtx_to_mkgGen {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolMkgGenCtx pl :=
+  Entails.trans (protocolFullLoadedCtx_to_ratchetPqxdh hctx) protocolRatchetPqxdhCtx_to_mkgGen
+
+theorem protocolFullLoadedCtx_to_handshakeKeysDerive {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolHandshakeKeysDeriveCtx pl :=
+  Entails.trans (protocolFullLoadedCtx_to_ratchetPqxdh hctx)
+    protocolRatchetPqxdhCtx_to_handshakeKeysDerive
+
+theorem protocolFullLoadedCtx_to_rootKeyCreateChain {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolRootKeyCreateChainCtx pl :=
+  Entails.trans (protocolFullLoadedCtx_to_ratchetPqxdh hctx)
+    protocolRatchetPqxdhCtx_to_rootKeyCreateChain
+
+theorem protocolFullLoadedCtx_to_pqxdhAccept {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolPqxdhAcceptCtx pl :=
+  Entails.trans (protocolFullLoadedCtx_to_ratchetPqxdh hctx)
+    protocolRatchetPqxdhCtx_to_pqxdhAccept
+
+theorem protocolFullLoadedCtx_to_initBobSession {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolInitBobSessionCtx pl :=
+  Entails.trans (protocolFullLoadedCtx_to_ratchetPqxdh hctx)
+    protocolRatchetPqxdhCtx_to_initBobSession
+
+theorem protocolFullLoadedCtx_to_consumeMk {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolConsumeMkCtx pl :=
+  Entails.trans (protocolFullLoadedCtx_to_ratchetPqxdh hctx)
+    protocolRatchetPqxdhCtx_to_consumeMk
+
+theorem protocolFullLoadedCtx_to_ckMsgKeys {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolChainKeyMsgKeysCtx pl :=
+  Entails.trans (protocolFullLoadedCtx_to_ratchetPqxdh hctx)
+    protocolRatchetPqxdhCtx_to_ckMsgKeys
+
+theorem protocolFullLoadedCtx_to_ckNext {pl : LinkPlacement} {ctx : SepProp}
+    (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolChainKeyNextCtx pl :=
+  Entails.trans (protocolFullLoadedCtx_to_ratchetPqxdh hctx)
+    protocolRatchetPqxdhCtx_to_ckNext
 
 theorem protocolFullLoadedCtx_to_extra {pl : LinkPlacement} {ctx : SepProp}
     (hctx : ctx ⊢ ProtocolFullLoadedCtx pl) : ctx ⊢ ProtocolExtraCtx pl :=

@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.N03PqxdhCanonicalityWrongKey.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `N03PqxdhCanonicalityWrongKey`. -/
@@ -19,9 +21,20 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.N03PqxdhCanonicalityWrongKey.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.N03PqxdhCanonicalityWrongKey.FastInputs (
-  n03FastKgInpA n03KgFilesA n03FastKgInpB n03KgFilesB n03FastInp0 n03Files0
-  n03FastInp1 n03Files1 n03FastOut1 n03FastInp2 n03Files2 n03FastOut2
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.N03PqxdhCanonicalityWrongKey.FastInputs (
+  n03FastKgInpARaw n03FastKgInpBRaw n03FastInp0Raw n03FastInp1Raw n03FastInp2Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.N03PqxdhCanonicalityWrongKey.FastInputs (
+  n03KgFilesA n03KgFilesB n03Files0 n03Files1 n03FastOut1 n03Files2 n03FastOut2
+)
+
+def n03FastKgInpA : Inputs := toCliInputs n03FastKgInpARaw
+def n03FastKgInpB : Inputs := toCliInputs n03FastKgInpBRaw
+def n03FastInp0 : Inputs := toCliInputs n03FastInp0Raw
+def n03FastInp1 : Inputs := toCliInputs n03FastInp1Raw
+def n03FastInp2 : Inputs := toCliInputs n03FastInp2Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.N03PqxdhCanonicalityWrongKey.Files

@@ -35,10 +35,10 @@ namespace LibsignalBinary.Proofs.Protocol.PoolAlloc4d3
 
 open Arm64 (USER_VA_LIMIT leBytes64)
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk AbiSpec MachineRegs Reaches Dfrac GName SepProp SepPersistent Entails emp
+open AtomSep (AbiCallOk AbiSpec MachineRegs Reaches Dfrac GName SepProp SepPersistent Entails emp
   ptsTo ptsToU64 ptsToUninit ptsTo_append ptsTo_nil bupd_mono sepExists_intro
   StackBelow regsOwn false_elim sepConj_assoc)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (MallocngPlacement mkMallocngIfaceGib2 MallocngBlock)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ)
@@ -217,15 +217,7 @@ private theorem bupd_post_ptr {ctx : SepProp} {block : BitVec 64 → Nat → Sep
     ptsToU64 (outPtr + 16#64) .full (BitVec.ofNat 64 newCap) ∗
     ptsToUninit newPtr newCap ∗ block newPtr newCap ∗ heapOut
 
-@[simp] theorem finishGrowStepSpec_frameX16 (oldCap newCap : Nat) (outPtr oldPtr : BitVec 64)
-    (block : BitVec 64 → Nat → SepProp) (heapIn heapOut : SepProp) (stackSub : Nat) :
-    (finishGrowStepSpec oldCap newCap outPtr oldPtr block heapIn heapOut stackSub).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem finishGrowStepSpec_frameX30 (oldCap newCap : Nat) (outPtr oldPtr : BitVec 64)
-    (block : BitVec 64 → Nat → SepProp) (heapIn heapOut : SepProp) (stackSub : Nat) :
-    (finishGrowStepSpec oldCap newCap outPtr oldPtr block heapIn heapOut stackSub).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames finishGrowStepSpec
 
 private theorem proto_finish_grow_fresh_deser_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -260,7 +252,7 @@ private theorem proto_finish_grow_fresh_deser_ok {onExit : ProcessOutcome → Pr
   have hite0 :
       (if (0 : Nat) = 0 then emp else ptsToUninit oldPtr 0 ∗ MallocngBlock γ oldPtr 0) = emp :=
     rfl
-  rw [hite0, Carbon.emp_sepConj]
+  rw [hite0, AtomSep.emp_sepConj]
   refine Reaches.mono_pre (P' :=
       ⌜rb.x0 = outPtr ∧ outPtr.toNat + 24 ≤ 2 ^ 64 ∧ rb.x1 = 0#64 ∧ rb.x2 = oldPtr ∧
         rb.x3 = BitVec.ofNat 64 newCap ∧ rb.x4 = 1#64 ∧ rb.x5 = 1#64 ∧
@@ -346,7 +338,7 @@ private theorem proto_finish_grow_realloc_deser_ok {onExit : ProcessOutcome → 
         MallocngBlock γ oldPtr oldCap ∗
         DeserPoolHeap γ pl gid0 uCap wCap maxExtra paFloor saFloor
           remW remCnt remSlack liveMp remMp liveMc remMc 0 0))
-    (by rw [ptsTo_nil oldPtr .full, Carbon.emp_sepConj]; sep_perm)
+    (by rw [ptsTo_nil oldPtr .full, AtomSep.emp_sepConj]; sep_perm)
     (Reaches.pure_left fun ⟨hx0, hout24, hx1, hx2, hx3, hx4, hx5, h1, h4m, hle, hor⟩ => ?_)
   have hold_ne : oldPtr ≠ 0#64 := hor.resolve_left hc0
   subst hx0 hx2
@@ -382,7 +374,7 @@ private theorem proto_finish_grow_realloc_deser_ok {onExit : ProcessOutcome → 
           exact ⟨hold_ne, by decide, by change 1 ≤ newCap; omega, rfl, Nat.zero_le _, hb⟩
         sym_call hrealloc
         sym_branch hbr_nn
-        · simp only [ptsTo_nil, Carbon.emp_sepConj, Nat.sub_zero]
+        · simp only [ptsTo_nil, AtomSep.emp_sepConj, Nat.sub_zero]
           sym_steps; sym_stack_free; rw [hmul_eq]; sym_ret
         · simp only [bne_eq_false_iff_eq] at hbr_nn
           simp only [hbr_nn, ne_eq, not_true_eq_false, false_and]
@@ -420,21 +412,7 @@ private theorem proto_finish_grow_realloc_deser_ok {onExit : ProcessOutcome → 
         (vecStepLiveMp liveMp oldCap newCap) (vecStepRemMp remMp oldCap newCap)
         (vecStepLiveMc liveMc oldCap newCap) (vecStepRemMc remMc oldCap newCap) 0 0
 
-@[simp] theorem doReserveU8DeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (oldCap reqCap : Nat)
-    (gid0 uCap wCap maxExtra paFloor saFloor
-      remW remCnt remSlack liveMp remMp liveMc remMc : Nat) :
-    (doReserveU8DeserSpec γ pl selfPtr oldPtr oldCap reqCap gid0 uCap wCap maxExtra
-      paFloor saFloor remW remCnt remSlack liveMp remMp liveMc remMc).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem doReserveU8DeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (selfPtr oldPtr : BitVec 64) (oldCap reqCap : Nat)
-    (gid0 uCap wCap maxExtra paFloor saFloor
-      remW remCnt remSlack liveMp remMp liveMc remMc : Nat) :
-    (doReserveU8DeserSpec γ pl selfPtr oldPtr oldCap reqCap gid0 uCap wCap maxExtra
-      paFloor saFloor remW remCnt remSlack liveMp remMp liveMc remMc).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames doReserveU8DeserSpec
 
 theorem proto_do_reserve_u8_deser_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]

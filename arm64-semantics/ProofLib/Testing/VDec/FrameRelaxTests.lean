@@ -34,7 +34,7 @@ set_option autoImplicit false
 
 namespace VDec.Testing.FrameRelax
 
-open Arm64 Arm64.Process Arm64.Obj Carbon Carbon.ObjLink
+open Arm64 Arm64.Process Arm64.Obj AtomSep AtomSep.ObjLink
 open VDec.IR VDec.Lift
 
 private abbrev leBytes32 (w : BitVec 32) : List (BitVec 8) :=

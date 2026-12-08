@@ -69,8 +69,7 @@ call log. -/
 inductive CliTracesMoves (Rel : Inputs → Option Outcome → Prop) (interp : ExternInterpretation)
     (r : ProtocolSetup) : CliTurn → List MachineEvent → List (Participant × Bool) → Prop
   | done (t : CliTurn) : CliTracesMoves Rel interp r t [] []
-  | clear {t : CliTurn} {τ : List MachineEvent} {calls : List (Participant × Bool)}
-      (p : Participant) :
+  | clear {t : CliTurn} {τ : List MachineEvent} {calls : List (Participant × Bool)} (p : Participant) :
       CliTracesMoves Rel interp r (t.clearSession r p) τ calls → CliTracesMoves Rel interp r t τ calls
   | step {t : CliTurn} {leaks : List MachineEvent} {c : CliCall} {i : Inputs} {code : Nat}
       {out : HwBytes} {files : DirectorySnapshot} {τ : List MachineEvent} {calls : List (Participant × Bool)} :
@@ -97,14 +96,12 @@ inductive CliTracesMoves (Rel : Inputs → Option Outcome → Prop) (interp : Ex
 /-- `OutcomeFaithful` strengthened at CLI granularity: every call in `ms` with `ok k = true`
 completes in the model via `send`, `accept`, or `AliceDone`. -/
 @[expose] def OutcomeFaithfulCli (r : ProtocolSetup) (ok : Nat → Bool) (ms : List Move) : Prop :=
-  OutcomeFaithful r ok ms ∧
-    ∀ (i : Nat) (m : Move), ms[i]? = some m →
+  OutcomeFaithful r ok ms ∧ ∀ (i : Nat) (m : Move), ms[i]? = some m →
       let tr := runTraceMoves r (ms.take i)
       let vs := m.vis tr
       vs.any (fun v => v.kind == .recv || v.kind == .pt) →
       ok (callCount (runVis r (ms.take i))) = true →
-      vs.any (fun v => v.kind == .send || v.kind == .accept) ∨
-        (eventIdx isAliceDone tr (m.next tr)).isSome
+      vs.any (fun v => v.kind == .send || v.kind == .accept) ∨ (eventIdx isAliceDone tr (m.next tr)).isSome
 
 /-- Every `.single`-layout `.rng` entry of a `.recv`-headed move in `ms` concretizes to 32 bytes. -/
 @[expose] def RngLengthsFaithfulCli (interp : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics) (g : Ghost)
@@ -113,8 +110,7 @@ completes in the model via `send`, `accept`, or `AliceDone`. -/
     let tr := runTraceMoves r (ms.take i)
     let vs := m.vis tr
     vs.any (fun v => v.kind == .recv) →
-    ∀ (v : VisEntry) (t : DY.Bytes),
-      v ∈ vs → v.kind = .rng → v.layout = .single → v.terms = [t] →
+    ∀ (v : VisEntry) (t : DY.Bytes), v ∈ vs → v.kind = .rng → v.layout = .single → v.terms = [t] →
       (gamma interp S g t).length = 32
 
 /-- CLI-granularity prefix explanation of `σ₁` via coin split `τ₁` and model run `(g, ms)`. -/
@@ -146,8 +142,7 @@ reselection collision, or some representation is accepted and every accepted rep
     (S : OpaqueSymbolSemantics) (who : List Participant) (ok : Nat → Bool)
     (g : Ghost) (ms : List Move) (σ₁ : List MachineEvent)
     (e : MachineEvent) (σ₂ : List MachineEvent) (b : HwBytes) : Prop :=
-  (∃ t, t ∈ recvRepresentations interp r S g ms b) ∧
-    ∀ τ₁' g' ms', ExplainsCli interp r S who ok σ₁ τ₁' g' ms' →
+  (∃ t, t ∈ recvRepresentations interp r S g ms b) ∧ ∀ τ₁' g' ms', ExplainsCli interp r S who ok σ₁ τ₁' g' ms' →
       ¬ ReadCollision interp r S g' ms' τ₁' →
       RepresentationsCollideOrAcceptedCollideMoves interp r S who ok τ₁' g' ms' e σ₂ b
 
@@ -155,8 +150,7 @@ reselection collision, or some representation is accepted and every accepted rep
 @[expose] def PreKeyStartCollidesOrRejectsMoves (interp : ExternInterpretation) (r : ProtocolSetup) (S : OpaqueSymbolSemantics)
     (who : List Participant) (ok : Nat → Bool) (g : Ghost) (ms : List Move)
     (σ₁ : List MachineEvent) (b : HwBytes) (p : PreKeyFields) : Prop :=
-  (∃ x, x ∈ preKeyRepresentations interp r S g ms b) ∧
-    ∀ τ₁' g' ms', ExplainsCli interp r S who ok σ₁ τ₁' g' ms' →
+  (∃ x, x ∈ preKeyRepresentations interp r S g ms b) ∧ ∀ τ₁' g' ms', ExplainsCli interp r S who ok σ₁ τ₁' g' ms' →
       ¬ ReadCollision interp r S g' ms' τ₁' →
       ∀ x ∈ preKeyRepresentations interp r S g' ms' b, BobSessionStartCollidesOrImplicitRejects interp r S g' ms' p x
 
@@ -168,35 +162,28 @@ reselection collision, or some representation is accepted and every accepted rep
 /-- Next hardware event `e` after prefix `σ₁` triggers a cryptographic collision relative to `(g, ms)`. -/
 @[expose] def NextEventCollidesMoves (interp : ExternInterpretation) (r : ProtocolSetup)
     (S : OpaqueSymbolSemantics) (who : List Participant) (ok : Nat → Bool)
-    (g : Ghost) (ms : List Move) (σ₁ : List MachineEvent) (e : MachineEvent)
-    (σ₂ : List MachineEvent) : Prop :=
+    (g : Ghost) (ms : List Move) (σ₁ : List MachineEvent) (e : MachineEvent) (σ₂ : List MachineEvent) : Prop :=
   let accepted := ∃ pt, (σ₂.filter fun e => eventKind e != .rng).head? = some (.accept pt)
   match e with
   | .recv (tag :: body) =>
     accepted ∧
     ((tag = wireWhisperTag ∧
         SignalMsgAcceptedOnlyViaCollisionMoves interp r S who ok g ms σ₁ (.recv (tag :: body)) σ₂ body) ∨
-     (∃ p, parsePreKeyWire (tag :: body) = some p ∧
-        ((KnownBaseKey interp r S g ms p ∧
-            SignalMsgAcceptedOnlyViaCollisionMoves interp r S who ok g ms σ₁ (.recv (tag :: body)) σ₂
-              p.message) ∨
+     (∃ p, parsePreKeyWire (tag :: body) = some p ∧ ((KnownBaseKey interp r S g ms p ∧
+            SignalMsgAcceptedOnlyViaCollisionMoves interp r S who ok g ms σ₁ (.recv (tag :: body)) σ₂ p.message) ∨
          (¬ KnownBaseKey interp r S g ms p ∧
             PreKeyStartCollidesOrRejectsMoves interp r S who ok g ms σ₁ (tag :: body) p))))
   | .pt b =>
     let v := ptEntryOfNextEncrypt r ms
     let tr := runTraceMoves r ms
-    EventMatchesEntry interp r S g (.pt b) v ∧
-      ∀ g' ∈ PrefixExplainingGhostsMoves interp r S who g ms σ₁,
-        MemoCollisionOn interp r S g' (fun u => u.AttackerKnows tr) tr (runVis r ms)
-          v.terms v.terms
+    EventMatchesEntry interp r S g (.pt b) v ∧ ∀ g' ∈ PrefixExplainingGhostsMoves interp r S who g ms σ₁,
+        MemoCollisionOn interp r S g' (fun u => u.AttackerKnows tr) tr (runVis r ms) v.terms v.terms
   | _ => False
 
 /-- Existence of an explained CLI prefix `σ₁` of `σ` whose next event triggers `NextEventCollidesMoves`. -/
 @[expose] def CollisionAfterExplainedPrefixMoves (interp : ExternInterpretation) (r : ProtocolSetup)
-    (S : OpaqueSymbolSemantics) (who : List Participant) (ok : Nat → Bool)
-    (σ : List MachineEvent) : Prop :=
-  ∃ (σ₁ : List MachineEvent) (e : MachineEvent) (σ₂ τ₁ : List MachineEvent) (g : Ghost)
-    (ms : List Move),
+    (S : OpaqueSymbolSemantics) (who : List Participant) (ok : Nat → Bool) (σ : List MachineEvent) : Prop :=
+  ∃ (σ₁ : List MachineEvent) (e : MachineEvent) (σ₂ τ₁ : List MachineEvent) (g : Ghost) (ms : List Move),
     σ = σ₁ ++ (e :: σ₂) ∧
     ExplainsCli interp r S who ok σ₁ τ₁ g ms ∧
     NextEventCollidesMoves interp r S who ok g ms σ₁ e σ₂

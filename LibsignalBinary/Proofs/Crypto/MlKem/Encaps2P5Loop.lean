@@ -14,7 +14,7 @@ public import GeneratedLean.CryptoAtoms -- proof-setup: allow-public-import
 public import LibsignalBinary.Specifications.CryptoGames.KEM.MlKem
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps -- proof-setup: allow-public-import
-public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase -- proof-setup: allow-public-import
+public import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Defs -- proof-setup: allow-public-import
 public import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Prologue -- proof-setup: allow-public-import
 import LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith
@@ -22,7 +22,7 @@ import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2NttMulPure
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Simd
 import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Step
 meta import GeneratedLean.CryptoAtoms
-meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase
+meta import LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 meta import LibsignalBinary.Proofs.Crypto.MlKem.Encaps2Step
 
 /-!
@@ -42,11 +42,11 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps2P5Loop
 
 open Arm64 (word16OfBytesLE leBytes128)
 open Arm64.Process (ProcessOutcome)
-open Carbon.Pure (leBytes128_length)
-open Carbon (SepProp Entails MachineRegs Reaches emp
+open AtomSep.Pure (leBytes128_length)
+open AtomSep (SepProp Entails MachineRegs Reaches emp
   ptsTo ptsTo_append ptsTo_uninit_of_full ptsToUninit
   regsOwn sepConj_mono_left)
-open Carbon.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtom CodeAtomLoaded)
 open CryptoGames.MLKEM (Poly16 neonPolyNttMul16)
 open LibsignalBinary.Generated.Crypto (lanon_20fd3809e27370e8d94213001821c248_0Atom)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (dup8x16 PolyVec128)
@@ -55,7 +55,7 @@ open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.SimdOps (
   simdTrn1_8h simdTrn2_8h simdTrn1_4s simdTrn2_4s simdSmull4s simdSmlal4s
 )
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Arith (zetaTableAt)
-open LibsignalBinary.Proofs.Crypto.MlKem.Encaps2SimdBase (
+open LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase (
   subAtom shiftPl codeAtomLoaded_subslice_noRelocs
   simdRev64_4s simdUzp1_4s simdIns16
 )
@@ -91,31 +91,31 @@ theorem subslice_p5 (pl : LinkPlacement) :
   | 0, _, _ => emp
   | n + 1, base, c =>
     ptsTo base .discarded
-      (Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8) ∗
+      (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8) ∗
     zetaSlots8 n (base + 8#64) (c + 1)
 
 private theorem zetaSlots8_eq_slice :
     ∀ (n : Nat) (base : BitVec 64) (c : Nat),
       128 + 8 * (c + n) ≤ 256 →
       ptsTo base .discarded
-        (Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) (8 * n)) =
+        (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) (8 * n)) =
       zetaSlots8 n base c
-  | 0, base, c, _ => by simp [zetaSlots8, Carbon.Pure.readSlice]
+  | 0, base, c, _ => by simp [zetaSlots8, AtomSep.Pure.readSlice]
   | n + 1, base, c, hbnd => by
     have hzlen := zetas_atom_length
     have hmul : 8 * (n + 1) = 8 + 8 * n := by omega
     have hsl :
-        Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) (8 * (n + 1)) =
-        Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8 ++
-        Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * (c + 1)) (8 * n) := by
-      unfold Carbon.Pure.readSlice
+        AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) (8 * (n + 1)) =
+        AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8 ++
+        AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * (c + 1)) (8 * n) := by
+      unfold AtomSep.Pure.readSlice
       rw [hmul, ← List.take_append_drop 8 ((lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes.drop (128 + 8 * c)).take (8 + 8 * n)),
           List.take_take, Nat.min_eq_left (by omega), List.drop_take, List.drop_drop,
           Nat.add_sub_cancel_left, show 128 + 8 * c + 8 = 128 + 8 * (c + 1) by omega]
-    have hl1 : (Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8).length = 8 :=
-      Carbon.Pure.readSlice_length (by omega)
-    have hl2 : (Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * (c + 1)) (8 * n)).length = 8 * n :=
-      Carbon.Pure.readSlice_length (by omega)
+    have hl1 : (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8).length = 8 :=
+      AtomSep.Pure.readSlice_length (by omega)
+    have hl2 : (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * (c + 1)) (8 * n)).length = 8 * n :=
+      AtomSep.Pure.readSlice_length (by omega)
     rw [hsl, ptsTo_append (by omega), hl1, show BitVec.ofNat 64 8 = 8#64 from rfl,
         zetaSlots8_eq_slice n (base + 8#64) (c + 1) (by omega)]
     rfl
@@ -127,34 +127,34 @@ theorem zetas_split_slots (zBase : BitVec 64) :
   have hzlen := zetas_atom_length
   have heq : lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes =
       lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes.take 128 ++
-      Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * 0) (8 * 16) := by
-    unfold Carbon.Pure.readSlice
+      AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * 0) (8 * 16) := by
+    unfold AtomSep.Pure.readSlice
     rw [Nat.mul_zero, Nat.add_zero,
         show (lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes.drop 128).take 128 =
           lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes.drop 128 by
           apply List.take_of_length_le; simp [hzlen],
         List.take_append_drop]
   have hl1 : (lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes.take 128).length = 128 := by simp [hzlen]
-  have hl2 : (Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * 0) (8 * 16)).length = 128 :=
-    Carbon.Pure.readSlice_length (by omega)
+  have hl2 : (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * 0) (8 * 16)).length = 128 :=
+    AtomSep.Pure.readSlice_length (by omega)
   conv_lhs => rw [heq]
   rw [ptsTo_append (by rw [hl1, hl2]; decide), hl1, show BitVec.ofNat 64 128 = 128#64 from rfl,
       zetaSlots8_eq_slice 16 (zBase + 128#64) 0 (by decide)]
 
 private theorem readSlice_zeta8 {c i : Nat} (hc : c < 16) (hi : i < 4) :
     word16OfBytesLE
-      (Carbon.Pure.readSlice
-        (Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8)
+      (AtomSep.Pure.readSlice
+        (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8)
         (2 * i) 2) 0 =
     zetaTableAt (64 + 4 * c + i) := by
   have hzlen := zetas_atom_length
   have hnest :
-      Carbon.Pure.readSlice
-        (Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8)
+      AtomSep.Pure.readSlice
+        (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8)
         (2 * i) 2 =
-      Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes
+      AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes
         (2 * (64 + 4 * c + i)) 2 := by
-    unfold Carbon.Pure.readSlice
+    unfold AtomSep.Pure.readSlice
     rw [List.drop_take, List.drop_drop, List.take_take, Nat.min_eq_left (by omega),
         show 128 + 8 * c + 2 * i = 2 * (64 + 4 * c + i) by omega]
   rw [hnest]
@@ -239,7 +239,7 @@ private theorem step_p5_inner_iter {onExit : ProcessOutcome → Prop}
       Reaches onExit (pl.atomAddr segP5.id + 0x008c#64)
         (CodeAtomLoaded segP5 pl ∗ regsOwn rb1 ∗
           ptsTo zPtr .discarded
-            (Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8) ∗
+            (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8) ∗
           ptsTo (lhsBase + BitVec.ofNat 64 (32 * c)) .full
             (leBytes128 (polyPairFn lhs c).1 ++ leBytes128 (polyPairFn lhs c).2) ∗
           ptsTo (rhsBase + BitVec.ofNat 64 (32 * c)) .full
@@ -257,7 +257,7 @@ private theorem step_p5_inner_iter {onExit : ProcessOutcome → Prop}
       Reaches onExit (pl.atomAddr segP5.id + 0x01b8#64)
         (CodeAtomLoaded segP5 pl ∗ regsOwn rb1 ∗
           ptsTo zPtr .discarded
-            (Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8) ∗
+            (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8) ∗
           ptsTo (lhsBase + BitVec.ofNat 64 (32 * c)) .full
             (leBytes128 (polyPairFn lhs c).1 ++ leBytes128 (polyPairFn lhs c).2) ∗
           ptsTo (rhsBase + BitVec.ofNat 64 (32 * c)) .full
@@ -269,7 +269,7 @@ private theorem step_p5_inner_iter {onExit : ProcessOutcome → Prop}
     Reaches onExit (pl.atomAddr segP5.id + 0x008c#64)
       (CodeAtomLoaded segP5 pl ∗ regsOwn rb ∗
         ptsTo zPtr .discarded
-          (Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8) ∗
+          (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8) ∗
         ptsTo (lhsBase + BitVec.ofNat 64 (32 * c)) .full
           (leBytes128 (polyPairFn lhs c).1 ++ leBytes128 (polyPairFn lhs c).2) ∗
         ptsTo (rhsBase + BitVec.ofNat 64 (32 * c)) .full
@@ -277,21 +277,21 @@ private theorem step_p5_inner_iter {onExit : ProcessOutcome → Prop}
         ptsToUninit (prodBase + BitVec.ofNat 64 (32 * c)) 32 ∗ R) post := by
   subst hx20 hx10 hx21
   have hzlen := zetas_atom_length
-  have hz8_len : (Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8).length = 8 :=
-    Carbon.Pure.readSlice_length (by omega)
+  have hz8_len : (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8).length = 8 :=
+    AtomSep.Pure.readSlice_length (by omega)
   have hlhs_len : (leBytes128 (polyPairFn lhs c).1 ++ leBytes128 (polyPairFn lhs c).2).length = 32 := by simp
   have hrhs_len : (leBytes128 (polyPairFn rhs c).1 ++ leBytes128 (polyPairFn rhs c).2).length = 32 := by simp
   have hz0_eq : word16OfBytesLE
-      (Carbon.Pure.readSlice (Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8) 0 2) 0 =
+      (AtomSep.Pure.readSlice (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8) 0 2) 0 =
       zetaTableAt (64 + 4 * c) := readSlice_zeta8 (i := 0) hc (by decide)
   have hz1_eq : word16OfBytesLE
-      (Carbon.Pure.readSlice (Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8) 2 2) 0 =
+      (AtomSep.Pure.readSlice (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8) 2 2) 0 =
       zetaTableAt (64 + 4 * c + 1) := readSlice_zeta8 (i := 1) hc (by decide)
   have hz2_eq : word16OfBytesLE
-      (Carbon.Pure.readSlice (Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8) 4 2) 0 =
+      (AtomSep.Pure.readSlice (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8) 4 2) 0 =
       zetaTableAt (64 + 4 * c + 2) := readSlice_zeta8 (i := 2) hc (by decide)
   have hz3_eq : word16OfBytesLE
-      (Carbon.Pure.readSlice (Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8) 6 2) 0 =
+      (AtomSep.Pure.readSlice (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8) 6 2) 0 =
       zetaTableAt (64 + 4 * c + 3) := readSlice_zeta8 (i := 3) hc (by decide)
   have hrb_x14 : rb = { rb with x14 := zPtr + 6#64 } := by cases rb; dsimp only at hx14; subst hx14; rfl
   rw [← hx13, hrb_x14]
@@ -433,7 +433,7 @@ private theorem step_p5_inner_loop {onExit : ProcessOutcome → Prop}
       refine Reaches.mono_pre (by sep_perm)
         (ih (c + 1)
           (R := ptsTo zPtr .discarded
-                  (Carbon.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8) ∗
+                  (AtomSep.Pure.readSlice lanon_20fd3809e27370e8d94213001821c248_0Atom.bytes (128 + 8 * c) 8) ∗
                 ptsTo (lhsBase + BitVec.ofNat 64 (32 * c)) .full
                   (leBytes128 (polyPairFn lhs c).1 ++ leBytes128 (polyPairFn lhs c).2) ∗
                 ptsTo (rhsBase + BitVec.ofNat 64 (32 * c)) .full
@@ -504,7 +504,7 @@ private theorem step_p5_accum {onExit : ProcessOutcome → Prop}
   rw [eq_set_sp rbM hspM]
   dsimp only [pairSlots, pairSlots32, uninitSlots, polyPairFn, accSpillFn]
   simp only [Nat.reduceAdd, BitVec.add_assoc, ← BitVec.ofNat_add,
-    Carbon.sepConj_emp, Carbon.sepConj_assoc]
+    AtomSep.sepConj_emp, AtomSep.sepConj_assoc]
   have hl16 (v : BitVec 128) : (leBytes128 v).length = 16 := leBytes128_length v
   have hl32 (a b : BitVec 128) : (leBytes128 a ++ leBytes128 b).length = 32 := by simp
   sym_encaps2_seg segP5 segP5_len segP5_norel segP5_al to 0x02c8
@@ -529,7 +529,7 @@ private theorem step_p5_accum {onExit : ProcessOutcome → Prop}
     (by
       dsimp +zetaDelta only [pairSlots, pairSlots32, polyPairFn, accSpillFn, acc', nextAcc]
       simp only [Nat.reduceAdd, BitVec.add_assoc, ← BitVec.ofNat_add,
-        Carbon.sepConj_emp,
+        AtomSep.sepConj_emp,
         hv22M, hv23M, hv24M, hv25M, hv26M, hv27M, hv28M, hv29M, hv30M, hv31M,
         hv8M, hv9M, hv10M, hv11M, hv12M, hv13M, hv14M, hv15M, hv1M]
       sep_frame) ?_
@@ -544,7 +544,7 @@ private theorem step_p5_accum {onExit : ProcessOutcome → Prop}
   have hx21_1 : rb1.x21 = sp + 0x1570#64 := by subst hrb1; exact hx21M
   have hx24_1 : rb1.x24 = rbM.x24 ∧ rb1.x25 = rbM.x25 ∧ rb1.x26 = rbM.x26 ∧ rb1.x27 = rbM.x27 := by
     subst hrb1; exact ⟨rfl, rfl, rfl, rfl⟩
-  have hpstate1 : rb1.pstate = Carbon.subPState rbM.x8 3#64 := by
+  have hpstate1 : rb1.pstate = AtomSep.subPState rbM.x8 3#64 := by
     subst hrb1; rfl
   sym_branch hbOut
   · have hj_lt : j + 1 < 3 := by
@@ -621,12 +621,12 @@ theorem step_p5_outer_iter {onExit : ProcessOutcome → Prop}
       pairSlots32 6 (rb.sp + 0x10#64) (accSpillFn acc) ∗
       uninitSlots rb.sp 0xb70 16 32 ∗
       uninitSlots rb.sp 0x1570 16 32 ∗ R) post
-  simp only [uninitSlots, Nat.reduceAdd, Carbon.sepConj_emp, Carbon.sepConj_assoc]
+  simp only [uninitSlots, Nat.reduceAdd, AtomSep.sepConj_emp, AtomSep.sepConj_assoc]
   sym_encaps2_seg segP5 segP5_len segP5_norel segP5_al to 0x008c
   apply bind_regs2; intro rbz hrbz
   have hz_demote :
       zeroSlots16 rb.sp 0x1570 32 ⊢
-        Carbon.bupd (uninitSlots32 16 ((rb.sp + 0x1570#64) + BitVec.ofNat 64 (32 * 0))) := by
+        AtomSep.bupd (uninitSlots32 16 ((rb.sp + 0x1570#64) + BitVec.ofNat 64 (32 * 0))) := by
     rw [zeroSlots16_eq_ptsTo rb.sp 0x1570 32]
     refine Entails.trans (ptsTo_uninit_of_full _ _) ?_
     rw [List.length_replicate, ptsToUninit_eq_uninitSlots32 16 (rb.sp + 0x1570#64) (by decide),
@@ -643,10 +643,10 @@ theorem step_p5_outer_iter {onExit : ProcessOutcome → Prop}
        uninitSlots rb.sp 0xb70 16 32 ∗ R))
     (by
       simp only [hacc.1, zeroSlots16, uninitSlots, Nat.mul_zero, Nat.zero_add,
-        BitVec.add_zero, Nat.reduceAdd, Carbon.sepConj_emp]
+        BitVec.add_zero, Nat.reduceAdd, AtomSep.sepConj_emp]
       sep_frame) ?_
-  refine Carbon.Reaches.bupd_left
-    (Entails.trans (sepConj_mono_left _ hz_demote) (Carbon.bupd_frame_r _ _)) ?_
+  refine AtomSep.Reaches.bupd_left
+    (Entails.trans (sepConj_mono_left _ hz_demote) (AtomSep.bupd_frame_r _ _)) ?_
   have hx14_z : rbz.x14 = (zBase + 128#64) + 6#64 := by
     subst hrbz; change rb.x9 = (zBase + 128#64) + 6#64
     rw [hx9, BitVec.add_assoc]; rfl

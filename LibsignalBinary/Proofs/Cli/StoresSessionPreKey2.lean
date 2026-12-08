@@ -33,12 +33,12 @@ namespace LibsignalBinary.Proofs.Cli.StoresSessionPreKey2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved SepProp SepPersistent
+open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved SepProp SepPersistent
   Entails Reaches ReachesAt regsOwn StackBelow emp
   ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToU128 ptsToUninit ptsTo_append ptsToUninit_add
   sepExists_intro sepExists_elim pure_sepConj_elim_left pure_sepConj_intro_left
   sepConj_assoc sepConj_mono_left sepConj_mono_right bupd_intro)
-open Carbon.ObjLink (LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
+open AtomSep.ObjLink (LinkPlacement ObjDataAtom CodeAtomLoaded RODataAtomLoaded
   roDataAtomLoaded_bounds roDataAtomLoaded_noRelocs)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (
@@ -267,8 +267,8 @@ theorem headRelocatable_sessionRecordRawOwn (block : BitVec 64 → Nat → SepPr
       (fun p => SessionRecordRawOwn block p .full prev curr) := by
   intro ptr hptr; unfold SessionRecordRawOwn; apply pure_sepConj_elim_left; intro _
   unfold RustVecVecU8Own
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro cap
-  rw [Carbon.sepExists_sepConj_left]; apply sepExists_elim; intro bufPtr
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro cap
+  rw [AtomSep.sepExists_sepConj_left]; apply sepExists_elim; intro bufPtr
   rw [sepConj_assoc]; apply pure_sepConj_elim_left; rintro ⟨_, hle, h63, h24c, hne0, hal, hbuf⟩
   let R : SepProp :=
     if cap = 0 then emp
@@ -466,7 +466,7 @@ set_option hygiene false in
 scoped macro "free_empty_vec_cbz" atom:ident offJoin:num spE:term stCap:term
     capV:ident bufV:ident paV:term saV:term : tactic => `(tactic|
   refine reaches_bind_framed
-    (nextPc := pl.atomAddr (Carbon.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $offJoin)
+    (nextPc := pl.atomAddr (AtomSep.ObjLink.CodeAtom.id $atom) + BitVec.ofNat 64 $offJoin)
     (A := ctx ∗ regsOwn _ ∗ StackBelow $spE $stCap ∗
       (if $capV = 0 then emp else ptsTo $bufV .full ([] : List (BitVec 8)) ∗
         (if (Dfrac.full : Dfrac) = Dfrac.full then
@@ -533,27 +533,7 @@ scoped macro "free_empty_vec_cbz" atom:ident offJoin:num spE:term stCap:term
     m.Heap (physAvail - (ADDR_TEXT_PHYS + codecPhys + putPhys))
       (slotsAvail - (ADDR_TEXT_SLOTS + codecSlots + putSlots))
 
-theorem storeSessionPollSpec_frameX16 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl)
-    (sessEnc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8)))
-    (ssb : List (List (BitVec 8)) → Option ProtoSessionData → Prop)
-    (sretPtr pinBoxPtr selfPtr pathPtr addrPtr recPtr : BitVec 64) (pathLen : Nat)
-    (dqAddr dqRec : Dfrac) (ch : List (List (BitVec 8) × List (BitVec 8)))
-    (nm : List (BitVec 8)) (dev : BitVec 8) (prev : List (List (BitVec 8)))
-    (curr : Option ProtoSessionData) (pa sa cp cs : Nat) :
-    (storeSessionPollSpec m sessEnc ssb sretPtr pinBoxPtr selfPtr pathPtr addrPtr recPtr pathLen
-      dqAddr dqRec ch nm dev prev curr pa sa cp cs).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem storeSessionPollSpec_frameX30 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
-    (m : MallocngIface onExit pl)
-    (sessEnc : List (List (BitVec 8)) → Option ProtoSessionData → Option (List (BitVec 8)))
-    (ssb : List (List (BitVec 8)) → Option ProtoSessionData → Prop)
-    (sretPtr pinBoxPtr selfPtr pathPtr addrPtr recPtr : BitVec 64) (pathLen : Nat)
-    (dqAddr dqRec : Dfrac) (ch : List (List (BitVec 8) × List (BitVec 8)))
-    (nm : List (BitVec 8)) (dev : BitVec 8) (prev : List (List (BitVec 8)))
-    (curr : Option ProtoSessionData) (pa sa cp cs : Nat) :
-    (storeSessionPollSpec m sessEnc ssb sretPtr pinBoxPtr selfPtr pathPtr addrPtr recPtr pathLen
-      dqAddr dqRec ch nm dev prev curr pa sa cp cs).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames storeSessionPollSpec
 
 set_option maxHeartbeats 400000 in
 theorem session_files_store_session_poll_atom_ok {onExit : ProcessOutcome → Prop}
@@ -646,7 +626,7 @@ theorem session_files_store_session_poll_atom_ok {onExit : ProcessOutcome → Pr
       sep_rw [hv2]; exact Entails.rfl) ?_
     have hput_pre : growReq ≤ MAX_MALLOC_REQ ∧ putPhys ≤ p2 ∧ putSlots ≤ s2 := by
       dsimp only [p2, p1, putPhys, putSlots, growReq]; exact ⟨hgrow, by omega, by omega⟩
-    sym_call (hintra.dir_put_string_ok selfPtr pathPtr (rb.sp - 208#64 + 8#64) (rb.sp - 208#64 + 32#64) pathLen
+    sym_call (hintra.dir_put_string_ok trivial selfPtr pathPtr (rb.sp - 208#64 + 8#64) (rb.sp - 208#64 + 32#64) pathLen
       changed (addressTextBytes nameBytes devId) serBytes p2 s2)
     sym_steps
     refine reaches_materialize_uninit (rb.sp - 208#64 + 112#64) 40 (by sep_frame; exact Entails.rfl) fun t40 ht40 => ?_

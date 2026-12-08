@@ -50,6 +50,12 @@ cref_hide_foreign_instances
 namespace Symbolic.Swarm.CREF.CliPure.IniPure
 
 open Symbolic.Swarm.CREF Symbolic.Swarm.CREF.CliPure
+open DY.Libsignal.Composed (ComposedEvent)
+open DY.Libsignal.PQXDH (BobKeyHandles PQXDHEvent PQXDHState)
+open DY.ProtocolEvent (logEvent_eq_1)
+open DY.TraceEntryHas (proj)
+open Symbolic.Swarm.COMPOSED.CompTrace (run_bind_snd)
+
 cref_open
 open Symbolic.Swarm.COMPOSED
 open DY.Libsignal.TripleRatchet (TRState TREvent SessionInfo)
@@ -59,28 +65,23 @@ open Symbolic.Swarm.CREF.TR.RecvDec
   (at?_append_of_lt at?_eq_none_of_le at?_append_non_entry logSkippedKeysTr getLocalState_snd)
 
 private abbrev PQStEntry :=
-  PersistentGlobalState.State.ExecEntryT
-    (PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState)
+  PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState PQXDHState)
 private abbrev TREntryP := DY.ProtocolEvent.ExecEntryT TREvent
-private abbrev StEntryP :=
-  PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState TRState)
-private abbrev PQEvEntryP :=
-  DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent
-private abbrev CEvEntryP :=
-  DY.ProtocolEvent.ExecEntryT DY.Libsignal.Composed.ComposedEvent
+private abbrev StEntryP := PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState TRState)
+private abbrev PQEvEntryP := DY.ProtocolEvent.ExecEntryT PQXDHEvent
+private abbrev CEvEntryP := DY.ProtocolEvent.ExecEntryT ComposedEvent
 
 private def NoRand (t t' : ExecTrace) : Prop :=
   ∀ i : Nat, (t'.at? i : Option Random.ExecEntryT) = (t.at? i : Option Random.ExecEntryT)
 
-private def NoRandOp {α : Type} (x : Traceful α) : Prop :=
-  ∀ tr : ExecTrace, NoRand tr (x.run tr).2.val
+private def NoRandOp {α : Type} (x : Traceful α) : Prop := ∀ tr : ExecTrace, NoRand tr (x.run tr).2.val
 
 private theorem NoRandOp.of_id {α : Type} {x : Traceful α} (h : ∀ tr, (x.run tr).2.val = tr) :
     NoRandOp x := fun tr _ => by rw [h tr]
 
 private theorem NoRandOp.bind {α β : Type} {x : Traceful α} {f : α → Traceful β}
     (hx : NoRandOp x) (hf : ∀ a, NoRandOp (f a)) : NoRandOp (x >>= f) := by
-  intro tr i; rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd]
+  intro tr i; rw [run_bind_snd]
   rcases (x.run tr).1 with _ | a
   · exact hx tr i
   · exact (hf a (x.run tr).2.val i).trans (hx tr i)
@@ -94,16 +95,14 @@ private theorem ini_xfix_failure {α : Type} : XplSteps.XFix (failure : Traceful
 private theorem ini_xfix_traceLength : XplSteps.XFix TripleRatchet.traceLength :=
   fun _ => by unfold TripleRatchet.traceLength; rw [Traceful.run_mk]
 
-private theorem ini_xfix_guardTrace (p : ExecTrace → Bool) :
-    XplSteps.XFix (TripleRatchet.guardTrace p) :=
+private theorem ini_xfix_guardTrace (p : ExecTrace → Bool) : XplSteps.XFix (TripleRatchet.guardTrace p) :=
   fun _ => by unfold TripleRatchet.guardTrace; rw [Traceful.run_mk]
 
 private theorem ini_xfix_requireTracePredicate (p : ExecTrace → Bool) :
     XplSteps.XFix (DY.Libsignal.PQXDH.guardTrace p) :=
   fun _ => by unfold DY.Libsignal.PQXDH.guardTrace; rw [Traceful.run_mk]
 
-private theorem ini_xfix_monadLift {α : Type} (x : DY.Err α) :
-    XplSteps.XFix (monadLift x : Traceful α) :=
+private theorem ini_xfix_monadLift {α : Type} (x : DY.Err α) : XplSteps.XFix (monadLift x : Traceful α) :=
   fun _ => by
     rw [show (monadLift x : Traceful α) = Traceful.mk (fun tr => (x, ⟨tr, Trace.le_refl tr⟩)) from rfl,
       Traceful.run_mk]
@@ -120,29 +119,22 @@ private theorem NoRandOp.sendMessage (m : DY.Bytes) : NoRandOp (Network.sendMess
 private theorem NoRandOp.storeLocalState (p : Participant) (st : TRState) :
     NoRandOp (PersistentLocalState.storeLocalState p st) :=
   fun tr i => by
-    rw [DY.PersistentLocalState.storeLocalState_eq_1,
-      DY.PersistentGlobalState.storeGlobalState_eq_1,
+    rw [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
       DY.appendEntry_eq_1, Traceful.run_mk]
     exact at?_append_non_entry tr (⟨⟨p, st⟩⟩ : StEntryP) rfl i
 
-private theorem NoRandOp.logEventPQ (ev : DY.Libsignal.PQXDH.PQXDHEvent) :
-    NoRandOp (DY.ProtocolEvent.logEvent ev) := fun tr i => by
-  rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    Traceful.run_bind, Traceful.run_mk]
+private theorem NoRandOp.logEventPQ (ev : PQXDHEvent) : NoRandOp (DY.ProtocolEvent.logEvent ev) := fun tr i => by
+  rw [logEvent_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk]
   dsimp only; rw [Traceful.run_pure]
   exact at?_append_non_entry tr (⟨ev⟩ : PQEvEntryP) rfl i
 
-private theorem NoRandOp.logEventC (ev : DY.Libsignal.Composed.ComposedEvent) :
-    NoRandOp (DY.ProtocolEvent.logEvent ev) := fun tr i => by
-  rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    Traceful.run_bind, Traceful.run_mk]
+private theorem NoRandOp.logEventC (ev : ComposedEvent) : NoRandOp (DY.ProtocolEvent.logEvent ev) := fun tr i => by
+  rw [logEvent_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk]
   dsimp only; rw [Traceful.run_pure]
   exact at?_append_non_entry tr (⟨ev⟩ : CEvEntryP) rfl i
 
-private theorem NoRandOp.logEventTR (ev : TREvent) :
-    NoRandOp (DY.ProtocolEvent.logEvent ev) := fun tr i => by
-  rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    Traceful.run_bind, Traceful.run_mk]
+private theorem NoRandOp.logEventTR (ev : TREvent) : NoRandOp (DY.ProtocolEvent.logEvent ev) := fun tr i => by
+  rw [logEvent_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk]
   dsimp only; rw [Traceful.run_pure]
   exact at?_append_non_entry tr (⟨ev⟩ : TREntryP) rfl i
 
@@ -155,8 +147,7 @@ private theorem NoRandOp.logSkippedKeys (s : SessionInfo) (pk : DY.Bytes)
   | succ k ih => unfold logSkippedKeysTr; exact (ih _ _ _).trans (at?_append_non_entry tr _ rfl i)
 
 private theorem NoRandOp.logMessageKeyAndStore (me : Participant) (s : SessionInfo)
-    (dir : DY.Libsignal.TripleRatchet.KeyDir) (seed pqSalt : DY.Bytes)
-    (n : UInt32) (r par : Nat) (st : TRState) :
+    (dir : DY.Libsignal.TripleRatchet.KeyDir) (seed pqSalt : DY.Bytes) (n : UInt32) (r par : Nat) (st : TRState) :
     NoRandOp (TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n r par st) := by
   unfold TripleRatchet.logMessageKeyAndStore
   exact NoRandOp.bind (NoRandOp.logEventTR _) fun _ => NoRandOp.storeLocalState _ _
@@ -164,17 +155,15 @@ private theorem NoRandOp.logMessageKeyAndStore (me : Participant) (s : SessionIn
 private def AtMost1Rand (tr t : ExecTrace) : Prop :=
   ∀ i : Nat, tr.length + 1 ≤ i → (t.at? i : Option Random.ExecEntryT) = none
 
-private theorem atMost1Rand_refl (tr : ExecTrace) : AtMost1Rand tr tr :=
-  fun _ hi => at?_eq_none_of_le tr (by omega)
+private theorem atMost1Rand_refl (tr : ExecTrace) : AtMost1Rand tr tr := fun _ hi => at?_eq_none_of_le tr (by omega)
 
 private theorem atMost1Rand_of_noRand {tr t t' : ExecTrace} (h1 : AtMost1Rand tr t)
     (h2 : NoRand t t') : AtMost1Rand tr t' := fun i hi => (h2 i).trans (h1 i hi)
 
 private theorem atMost1Rand_bind_noRandOp {α β : Type} {tr : ExecTrace}
-    {x : Traceful α} {f : α → Traceful β}
-    (hx : AtMost1Rand tr (x.run tr).2.val) (hf : ∀ a, NoRandOp (f a)) :
+    {x : Traceful α} {f : α → Traceful β} (hx : AtMost1Rand tr (x.run tr).2.val) (hf : ∀ a, NoRandOp (f a)) :
     AtMost1Rand tr ((x >>= f).run tr).2.val := by
-  rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd]
+  rw [run_bind_snd]
   rcases (x.run tr).1 with _ | a
   · exact hx
   · exact atMost1Rand_of_noRand hx (hf a _)
@@ -188,8 +177,7 @@ private theorem atMost1Rand_ensureReceiverChain (st : TRState) (pk : DY.Bytes) (
     sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
     refine XplSteps.xbind_fix (AtMost1Rand tr) (XplSteps.xfix_guard _ tr) (atMost1Rand_refl tr) fun _ => ?_
     refine atMost1Rand_bind_noRandOp ?_ (fun _ => NoRandOp.of_id (ini_xfix_pure _))
-    rw [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
-      Traceful.run_bind, Traceful.run_mk]
+    rw [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk]
     dsimp only; rw [Traceful.run_pure]
     exact fun _ hi => at?_eq_none_of_le (tr.append (⟨32⟩ : Random.ExecEntryT))
       (by rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; exact hi)
@@ -203,8 +191,7 @@ private theorem xfix_lookupIdentity (p : Participant) (h : Nat) :
     | exact ini_xfix_failure
     | exact XplSteps.xfix_bind (XplSteps.xfix_guard _) fun _ => ini_xfix_pure _
 
-private theorem xfix_bobOpk (b : Participant) (opk : Option Nat) :
-    XplSteps.XFix (match opk with
+private theorem xfix_bobOpk (b : Participant) (opk : Option Nat) : XplSteps.XFix (match opk with
       | some i => do
           let opkSk ← DY.Libsignal.PQXDH.getKey b i .oneTimePrekey
           pure (some opkSk)
@@ -213,7 +200,7 @@ private theorem xfix_bobOpk (b : Participant) (opk : Option Nat) :
   | none => exact ini_xfix_pure none
   | some i => exact XplSteps.xfix_bind (XplSteps.xfix_getKey _ _ _) fun x => ini_xfix_pure (some x)
 
-private theorem xfix_bobHandshake (b a : Participant) (h : DY.Libsignal.PQXDH.BobKeyHandles)
+private theorem xfix_bobHandshake (b a : Participant) (h : BobKeyHandles)
     (r e c : Nat) : XplSteps.XFix (DY.Libsignal.PQXDH.bobHandshake b a h r e c) := by
   unfold DY.Libsignal.PQXDH.bobHandshake
   refine XplSteps.xfix_bind (XplSteps.xfix_getKey b h.ik .identity) fun ikB => ?_
@@ -241,8 +228,7 @@ private theorem xfix_bobHandshake (b a : Participant) (h : DY.Libsignal.PQXDH.Bo
     | none => exact ini_xfix_failure
     | some _ => exact ini_xfix_pure _
 
-private theorem xfix_receiveSignalMsg (i : Nat) :
-    XplSteps.XFix (TripleRatchet.receiveSignalMsg i) := by
+private theorem xfix_receiveSignalMsg (i : Nat) : XplSteps.XFix (TripleRatchet.receiveSignalMsg i) := by
   unfold TripleRatchet.receiveSignalMsg
   refine XplSteps.xfix_bind (XplSteps.xfix_receiveMessage i) fun raw => ?_
   cases TripleRatchet.parseTrSignalMsg raw with
@@ -277,9 +263,8 @@ local macro "noRand_tac" : tactic => `(tactic| repeat (first
   | exact NoRandOp.of_id (ini_xfix_monadLift _)
   | split | with_reducible intro))
 
-private theorem atMost1Rand_bobStart (b a : Participant) (kh : DY.Libsignal.PQXDH.BobKeyHandles)
-    (regA : Nat) (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pq : Nat) (sp : UInt32)
-    (shown : Nat) (tr : ExecTrace) :
+private theorem atMost1Rand_bobStart (b a : Participant) (kh : BobKeyHandles)
+    (regA : Nat) (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pq : Nat) (sp : UInt32) (shown : Nat) (tr : ExecTrace) :
     AtMost1Rand tr ((Move.bobStart b a kh regA mh pq sp shown).next tr) := by
   unfold Move.next Move.act
   refine atMost1Rand_bind_noRandOp ?_ (fun _ => NoRandOp.of_id (ini_xfix_pure ()))
@@ -357,7 +342,7 @@ theorem vis_length_le_three_of_bob_or_dec (tr : ExecTrace) (m : Move)
 
 /-! ## `IniFrame` and `SetupIni` handle pinning -/
 
-private def isIdEv : DY.Libsignal.PQXDH.PQXDHEvent → Bool
+private def isIdEv : PQXDHEvent → Bool
   | .IdentityRegistered .. => true
   | _ => false
 
@@ -367,21 +352,18 @@ private def IniFrame (t t' : ExecTrace) : Prop :=
     (t'.at? i : Option PQEvEntryP) = some (EvE (.IdentityRegistered p pk vk hh)) →
     (t.at? i : Option PQEvEntryP) = some (EvE (.IdentityRegistered p pk vk hh)))
 
-private theorem IniFrame.refl (t : ExecTrace) : IniFrame t t :=
-  ⟨fun _ => rfl, fun _ _ _ _ _ h => h⟩
+private theorem IniFrame.refl (t : ExecTrace) : IniFrame t t := ⟨fun _ => rfl, fun _ _ _ _ _ h => h⟩
 
-private theorem IniFrame.trans {t₁ t₂ t₃ : ExecTrace} (h₁ : IniFrame t₁ t₂) (h₂ : IniFrame t₂ t₃) :
-    IniFrame t₁ t₃ :=
+private theorem IniFrame.trans {t₁ t₂ t₃ : ExecTrace} (h₁ : IniFrame t₁ t₂) (h₂ : IniFrame t₂ t₃) : IniFrame t₁ t₃ :=
   ⟨fun i => (h₂.1 i).trans (h₁.1 i), fun i p pk vk hh h => h₁.2 i p pk vk hh (h₂.2 i p pk vk hh h)⟩
 
 private theorem IniFrame.append_non_pq {E : Type} [ExecTraceTypes.Has E] (tr : ExecTrace) (e : E)
-    (h1 : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option PQStEntry) = none)
-    (h2 : (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option PQEvEntryP) = none) :
+    (h1 : (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option PQStEntry) = none)
+    (h2 : (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) : Option PQEvEntryP) = none) :
     IniFrame tr (tr.append e) :=
-  ⟨fun i => at?_append_non_entry tr e h1 i,
-   fun i _ _ _ _ h => by rwa [at?_append_non_entry tr e h2 i] at h⟩
+  ⟨fun i => at?_append_non_entry tr e h1 i, fun i _ _ _ _ h => by rwa [at?_append_non_entry tr e h2 i] at h⟩
 
-private theorem IniFrame.append_pq (tr : ExecTrace) (ev : DY.Libsignal.PQXDH.PQXDHEvent)
+private theorem IniFrame.append_pq (tr : ExecTrace) (ev : PQXDHEvent)
     (hne : isIdEv ev = false) : IniFrame tr (tr.append (⟨ev⟩ : PQEvEntryP)) := by
   refine ⟨fun i => at?_append_non_entry tr (⟨ev⟩ : PQEvEntryP) rfl i, fun i p pk vk hh h => ?_⟩
   by_cases hlt : i < tr.length
@@ -393,23 +375,21 @@ private theorem IniFrame.append_pq (tr : ExecTrace) (ev : DY.Libsignal.PQXDH.PQX
         (by rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2]; omega)] at h
       cases h
 
-private def NoIni {α : Type} (x : Traceful α) : Prop :=
-  ∀ tr : ExecTrace, IniFrame tr (x.run tr).2.val
+private def NoIni {α : Type} (x : Traceful α) : Prop := ∀ tr : ExecTrace, IniFrame tr (x.run tr).2.val
 
 private theorem NoIni.of_id {α : Type} {x : Traceful α} (h : ∀ tr, (x.run tr).2.val = tr) :
     NoIni x := fun tr => by rw [h tr]; exact IniFrame.refl tr
 
 private theorem NoIni.bind {α β : Type} {x : Traceful α} {f : α → Traceful β}
     (hx : NoIni x) (hf : ∀ a, NoIni (f a)) : NoIni (x >>= f) := by
-  intro tr; rw [Symbolic.Swarm.COMPOSED.CompTrace.run_bind_snd]
+  intro tr; rw [run_bind_snd]
   rcases (x.run tr).1 with _ | a
   · exact hx tr
   · exact IniFrame.trans (hx tr) (hf a (x.run tr).2.val)
 
 private theorem NoIni.genRand (n : Nat) : NoIni (Random.genRand n : Traceful DY.Bytes) :=
   fun tr => by
-    rw [DY.Random.genRand_eq_1, DY.appendEntry_eq_1,
-      Traceful.run_bind, Traceful.run_mk]
+    rw [DY.Random.genRand_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk]
     dsimp only; rw [Traceful.run_pure]
     exact IniFrame.append_non_pq tr (⟨n⟩ : Random.ExecEntryT) rfl rfl
 private theorem NoIni.sendMessage (m : DY.Bytes) : NoIni (Network.sendMessage m) :=
@@ -419,25 +399,20 @@ private theorem NoIni.sendMessage (m : DY.Bytes) : NoIni (Network.sendMessage m)
 private theorem NoIni.storeLocalState (p : Participant) (st : TRState) :
     NoIni (PersistentLocalState.storeLocalState p st) :=
   fun tr => by
-    rw [DY.PersistentLocalState.storeLocalState_eq_1,
-      DY.PersistentGlobalState.storeGlobalState_eq_1,
+    rw [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
       DY.appendEntry_eq_1, Traceful.run_mk]
     exact IniFrame.append_non_pq tr (⟨⟨p, st⟩⟩ : StEntryP) rfl rfl
-private theorem NoIni.logEventPQ (ev : DY.Libsignal.PQXDH.PQXDHEvent) (hne : isIdEv ev = false) :
+private theorem NoIni.logEventPQ (ev : PQXDHEvent) (hne : isIdEv ev = false) :
     NoIni (DY.ProtocolEvent.logEvent ev) := fun tr => by
-  rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    Traceful.run_bind, Traceful.run_mk]
+  rw [logEvent_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk]
   dsimp only; rw [Traceful.run_pure]
   exact IniFrame.append_pq tr ev hne
-private theorem NoIni.logEventC (ev : DY.Libsignal.Composed.ComposedEvent) :
-    NoIni (DY.ProtocolEvent.logEvent ev) := fun tr => by
-  rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    Traceful.run_bind, Traceful.run_mk]
+private theorem NoIni.logEventC (ev : ComposedEvent) : NoIni (DY.ProtocolEvent.logEvent ev) := fun tr => by
+  rw [logEvent_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk]
   dsimp only; rw [Traceful.run_pure]
   exact IniFrame.append_non_pq tr (⟨ev⟩ : CEvEntryP) rfl rfl
 private theorem NoIni.logEventTR (ev : TREvent) : NoIni (DY.ProtocolEvent.logEvent ev) := fun tr => by
-  rw [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    Traceful.run_bind, Traceful.run_mk]
+  rw [logEvent_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk]
   dsimp only; rw [Traceful.run_pure]
   exact IniFrame.append_non_pq tr (⟨ev⟩ : TREntryP) rfl rfl
 
@@ -452,8 +427,7 @@ private theorem NoIni.logSkippedKeys (s : SessionInfo) (pk : DY.Bytes)
     exact IniFrame.trans (IniFrame.append_non_pq tr _ rfl rfl) (ih _ _ _)
 
 private theorem NoIni.logMessageKeyAndStore (me : Participant) (s : SessionInfo)
-    (dir : DY.Libsignal.TripleRatchet.KeyDir) (seed pqSalt : DY.Bytes)
-    (n : UInt32) (r par : Nat) (st : TRState) :
+    (dir : DY.Libsignal.TripleRatchet.KeyDir) (seed pqSalt : DY.Bytes) (n : UInt32) (r par : Nat) (st : TRState) :
     NoIni (TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n r par st) := by
   unfold TripleRatchet.logMessageKeyAndStore
   exact NoIni.bind (NoIni.logEventTR _) fun _ => NoIni.storeLocalState _ _
@@ -490,8 +464,7 @@ local macro "noIni_tac" : tactic => `(tactic| repeat (first
   | exact NoIni.of_id (ini_xfix_monadLift _)
   | split | with_reducible intro))
 
-private theorem iniFrame_aliceStartTrOfOut (tr : ExecTrace) (a b : Participant)
-    (o : PQXDH.AliceHandshakeOut) :
+private theorem iniFrame_aliceStartTrOfOut (tr : ExecTrace) (a b : Participant) (o : PQXDH.AliceHandshakeOut) :
     IniFrame tr (aliceStartTrOfOut tr a b o) := by
   unfold aliceStartTrOfOut
   refine IniFrame.trans ?_ (IniFrame.append_non_pq _ _ rfl rfl)
@@ -504,9 +477,8 @@ private theorem iniFrame_aliceStartTrOfOut (tr : ExecTrace) (a b : Participant)
   refine IniFrame.trans ?_ (IniFrame.append_non_pq _ _ rfl rfl)
   exact IniFrame.append_non_pq tr _ rfl rfl
 
-private theorem iniFrame_bobStart (b a : Participant) (kh : DY.Libsignal.PQXDH.BobKeyHandles)
-    (regA : Nat) (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pq : Nat) (sp : UInt32)
-    (shown : Nat) (tr : ExecTrace) :
+private theorem iniFrame_bobStart (b a : Participant) (kh : BobKeyHandles)
+    (regA : Nat) (mh : DY.Libsignal.PQXDH.PreKeyMsgHandles) (pq : Nat) (sp : UInt32) (shown : Nat) (tr : ExecTrace) :
     IniFrame tr ((Move.bobStart b a kh regA mh pq sp shown).next tr) := by
   unfold Move.next Move.act
   refine NoIni.bind ?_ (fun _ => NoIni.of_id (ini_xfix_pure ())) tr
@@ -526,8 +498,7 @@ private theorem iniFrame_decrypt (me : Participant) (si mi pq : Nat) (sp : UInt3
   refine NoIni.bind (NoIni.ensureReceiverChain _ _) fun x => ?_
   rcases x with ⟨st, c, ratcheted⟩; dsimp only; noIni_tac
 
-private theorem iniP_move_frame (tr : ExecTrace) (m : Move) (hm : m.isSetup = false) :
-    IniFrame tr (m.next tr) := by
+private theorem iniP_move_frame (tr : ExecTrace) (m : Move) (hm : m.isSetup = false) : IniFrame tr (m.next tr) := by
   cases m with
   | setup _ => cases hm
   | reject _ => unfold Move.next Move.act; rw [Traceful.run_pure]; exact IniFrame.refl tr
@@ -614,10 +585,9 @@ private theorem SetupIni.nil (a b : Participant) : SetupIni a b DY.Trace.nil :=
    fun i _ _ _ _ h => by simp [Trace.at?, DY.Trace.length_eq_1] at h⟩
 
 private theorem SetupIni.append {E : Type} [ExecTraceTypes.Has E] {a b : Participant}
-    {tr : ExecTrace} {e : E} (h : SetupIni a b tr)
-    (hst : ∀ p st, (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
+    {tr : ExecTrace} {e : E} (h : SetupIni a b tr) (hst : ∀ p st, (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
       Option PQStEntry) = some (StE p st) → (p = a ∧ tr.length = 4) ∨ p = b)
-    (hev : ∀ p pk vk hh, (DY.TraceEntryHas.proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
+    (hev : ∀ p pk vk hh, (proj (DY.TraceEntryHas.inj e : ExecTrace.Entry) :
       Option PQEvEntryP) = some (EvE (.IdentityRegistered p pk vk hh)) →
       p = a ∨ (p = b ∧ tr.length = 6)) :
     SetupIni a b (tr.append e) := by
@@ -642,19 +612,16 @@ private theorem SetupIni.append {E : Type} [ExecTraceTypes.Has E] {a b : Partici
 local macro "iniP_setup_step" : tactic => `(tactic|
   (repeat (first
      | (with_reducible assumption)
-     | refine SetupIni.append ?_
-         (fun p st h => by first
+     | refine SetupIni.append ?_ (fun p st h => by first
            | (cases h; done) | (cases h; exact Or.inr rfl)
            | (cases h; exact Or.inl ⟨rfl, by
                (try unfold TR.setupTr1)
-               simp only [DY.Trace.append_eq_1,
-                 DY.Trace.length_eq_2, DY.Trace.length_eq_1]⟩))
+               simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1]⟩))
          (fun p pk vk hh h => by first
            | (cases h; done) | (cases h; exact Or.inl rfl)
            | (cases h; exact Or.inr ⟨rfl, by
                (try unfold TR.setupTr1)
-               simp only [DY.Trace.append_eq_1,
-                 DY.Trace.length_eq_2, DY.Trace.length_eq_1]⟩))
+               simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, DY.Trace.length_eq_1]⟩))
      | exact SetupIni.nil _ _)))
 
 private theorem iniP_setupIni_tr1 (a b : Participant) : SetupIni a b (TR.setupTr1 a) := by
@@ -675,13 +642,12 @@ private theorem iniP_setupIni (r : ProtocolSetup) (hne : r.alice ≠ r.bob) :
 
 section
 local notation (priority := high) "PQStEntry" =>
-  PersistentGlobalState.State.ExecEntryT
-    (PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState)
+  PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState PQXDHState)
 local notation (priority := high) "PQEvEntryP" =>
-  DY.ProtocolEvent.ExecEntryT DY.Libsignal.PQXDH.PQXDHEvent
+  DY.ProtocolEvent.ExecEntryT PQXDHEvent
 
 theorem iniP_alice_st_idx_eq_4 {r : ProtocolSetup} (hne : r.alice ≠ r.bob) {ms : List Move}
-    (hms : ∀ m ∈ ms, m.isSetup = false) {i : Nat} {st : DY.Libsignal.PQXDH.PQXDHState}
+    (hms : ∀ m ∈ ms, m.isSetup = false) {i : Nat} {st : PQXDHState}
     (h : ((runTraceMoves r ms).at? i : Option PQStEntry) = some (StE r.alice st)) : i = 4 := by
   change ((runMoves ms (setupTrace r)).1.at? i : Option IniPure.PQStEntry) = some (StE r.alice st) at h
   rw [(iniP_runMoves_frame (setupTrace r) ms hms).1 i] at h

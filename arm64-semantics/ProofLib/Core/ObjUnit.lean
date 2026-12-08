@@ -37,7 +37,7 @@ import ProofLib.Pure.Bytes
 
 public section
 
-namespace Carbon.ObjLink
+namespace AtomSep.ObjLink
 
 open Arm64
 open Arm64.Process
@@ -185,8 +185,8 @@ private theorem addr_add_nat_assoc (base : BitVec 64) (a b : Nat) :
 theorem codeAt_subslice {base : BitVec 64} {bs : List (BitVec 8)} {off len : Nat}
     (hsub : off + len ≤ bs.length) (hbound : bs.length ≤ 2 ^ 64) :
     codeAt base bs ⊢ codeAt (base + BitVec.ofNat 64 off) ((bs.drop off).take len) := by
-  have hsplit := Carbon.Pure.split_slice_three (bs := bs) (off := off) (len := len) hsub
-  unfold Carbon.Pure.readSlice at hsplit
+  have hsplit := AtomSep.Pure.split_slice_three (bs := bs) (off := off) (len := len) hsub
+  unfold AtomSep.Pure.readSlice at hsplit
   have hlen_take : (bs.take off).length = off := List.length_take_of_le (by omega)
   have hlen_mid : ((bs.drop off).take len).length = len := by
     rw [List.length_take, List.length_drop]; omega
@@ -212,8 +212,8 @@ theorem ptsTo_discarded_subslice {base : BitVec 64} {bs : List (BitVec 8)} {off 
     (hsub : off + len ≤ bs.length) (hbound : bs.length ≤ 2 ^ 64) :
     ptsTo base .discarded bs ⊢
       ptsTo (base + BitVec.ofNat 64 off) .discarded ((bs.drop off).take len) := by
-  have hsplit := Carbon.Pure.split_slice_three (bs := bs) (off := off) (len := len) hsub
-  unfold Carbon.Pure.readSlice at hsplit
+  have hsplit := AtomSep.Pure.split_slice_three (bs := bs) (off := off) (len := len) hsub
+  unfold AtomSep.Pure.readSlice at hsplit
   have hlen_take : (bs.take off).length = off := List.length_take_of_le (by omega)
   have hlen_mid : ((bs.drop off).take len).length = len := by
     rw [List.length_take, List.length_drop]; omega
@@ -734,7 +734,7 @@ private theorem codeAt_word_of_slice {base : BitVec 64} {slice : List (BitVec 8)
     (hsub : off + 4 ≤ slice.length) (hbound : slice.length ≤ 2 ^ 64) :
     codeAt base slice ⊢
       codeAt (base + BitVec.ofNat 64 off) (leBytes32 (word32OfBytesLE slice off)) := by
-  rw [Carbon.Pure.leBytes32_word32OfBytesLE hsub]
+  rw [AtomSep.Pure.leBytes32_word32OfBytesLE hsub]
   exact codeAt_subslice hsub hbound
 
 /-- Extract `⌜pc.toNat % 4 = 0⌝ ∗ codeAt pc (leBytes32 (word32OfBytesLE atom.bytes off))` at a
@@ -1373,8 +1373,8 @@ private theorem step_ldr64_offset_pers_in_ctx {onExit : ProcessOutcome → Prop}
     have hval64 : s.mem.read64 addr = val := by
       simpa [BitVec.add_zero] using
         (read64_eq_word64OfBytesLE s.mem addr (leBytes64 val) 0 hread8 (by simp)).trans
-          (Carbon.word64OfBytesLE_leBytes64 val)
-    have hs' : Program.pureMem.evalInst (.ldr .W64 .X64 false rt (.Offset rn offImm)) s =
+          (AtomSep.word64OfBytesLE_leBytes64 val)
+    have hs' : execInstPure (.ldr .W64 .X64 false rt (.Offset rn offImm)) s =
         (s.writeReg .W64 rt val).advancePC := by
       change execLdr .W64 .X64 false rt (.Offset rn offImm) s = _
       dsimp only [execLdr, evalAddrMode]
@@ -1480,7 +1480,7 @@ theorem step_atom_adrpAdd {onExit : ProcessOutcome → Prop}
     have hread1 : rb1.readReg64 (.gpr idx) = Arm64.Obj.pageOf t :=
       readReg64_writeReg64_gpr_self rb hrd_ne31 (Arm64.Obj.pageOf t)
     have hsum : Arm64.Obj.pageOf t + (t &&& 0xfff#64) = t :=
-      Carbon.Pure.pageOf_add_lo12Of t
+      AtomSep.Pure.pageOf_add_lo12Of t
     have hidem : rb1.writeReg64 (.gpr idx) t = rb.writeReg64 (Reg.fromZRBits idx) t := by
       rw [hzr_gpr]; exact writeReg64_gpr_idem rb (Arm64.Obj.pageOf t) t
     dsimp only [pc, base] at hev1
@@ -1555,11 +1555,11 @@ theorem step_atom_gotPair {onExit : ProcessOutcome → Prop}
       refine Entails.trans (sepConj_elim_right _ ctx) ?_
       have h := hgot
       unfold GotSlotFrozen at h
-      rw [← Carbon.Pure.leBytes64_eq_bytesLE] at h
+      rw [← AtomSep.Pure.leBytes64_eq_bytesLE] at h
       exact h
     have hea : rb1.readReg64 (.gpr idx) + (g &&& 0xfff#64) = g := by
       rw [readReg64_writeReg64_gpr_self rb hrd_ne31 (Arm64.Obj.pageOf g)]
-      exact Carbon.Pure.pageOf_add_lo12Of g
+      exact AtomSep.Pure.pageOf_add_lo12Of g
     refine step_ldr64_offset_pers_in_ctx hcode1 hpts_got halign4 hdec1 (fun h => nomatch h) hea ?_
     have hidem : rb1.writeReg64 (.gpr idx) s = rb.writeReg64 (Reg.fromZRBits idx) s := by
       rw [hzr_gpr]; exact writeReg64_gpr_idem rb (Arm64.Obj.pageOf g) s
@@ -1578,7 +1578,7 @@ theorem step_atom_gotPair {onExit : ProcessOutcome → Prop}
     have hread1 : rb1.readReg64 (.gpr idx) = Arm64.Obj.pageOf s :=
       readReg64_writeReg64_gpr_self rb hrd_ne31 (Arm64.Obj.pageOf s)
     have hsum : Arm64.Obj.pageOf s + (s &&& 0xfff#64) = s :=
-      Carbon.Pure.pageOf_add_lo12Of s
+      AtomSep.Pure.pageOf_add_lo12Of s
     have hidem : rb1.writeReg64 (.gpr idx) s = rb.writeReg64 (Reg.fromZRBits idx) s := by
       rw [hzr_gpr]; exact writeReg64_gpr_idem rb (Arm64.Obj.pageOf s) s
     dsimp only [pc, base] at hev1
@@ -1652,11 +1652,11 @@ theorem step_atom_tlsIePair {onExit : ProcessOutcome → Prop}
         refine Entails.trans (sepConj_elim_right _ ctx) ?_
         have h := hgot_ctx
         unfold GotSlotFrozen at h
-        rw [← Carbon.Pure.leBytes64_eq_bytesLE] at h
+        rw [← AtomSep.Pure.leBytes64_eq_bytesLE] at h
         exact h
       have hea : rb1.readReg64 (.gpr idx) + (g &&& 0xfff#64) = g := by
         rw [readReg64_writeReg64_gpr_self rb hrd_ne31 (Arm64.Obj.pageOf g)]
-        exact Carbon.Pure.pageOf_add_lo12Of g
+        exact AtomSep.Pure.pageOf_add_lo12Of g
       refine step_ldr64_offset_pers_in_ctx hcode1 hpts_got halign4 hdec1 (fun h => nomatch h) hea ?_
       have hidem : rb1.writeReg64 (.gpr idx) s = rb.writeReg64 (Reg.fromZRBits idx) s := by
         rw [hzr_gpr]; exact writeReg64_gpr_idem rb (Arm64.Obj.pageOf g) s
@@ -1879,13 +1879,13 @@ theorem step_atom_single_gotLdr {onExit : ProcessOutcome → Prop}
     refine Entails.trans (sepConj_elim_right _ ctx) ?_
     have h := hgot
     unfold GotSlotFrozen at h
-    rw [← Carbon.Pure.leBytes64_eq_bytesLE] at h
+    rw [← AtomSep.Pure.leBytes64_eq_bytesLE] at h
     exact h
   have hea :
       rb.readReg64 (Reg.fromSPBits ((word32OfBytesLE atom.bytes off).extractLsb' 5 5)) +
         (pl.gotSlot r.target &&& 0xfff#64) = pl.gotSlot r.target := by
     rw [hbase_reg]
-    exact Carbon.Pure.pageOf_add_lo12Of (pl.gotSlot r.target)
+    exact AtomSep.Pure.pageOf_add_lo12Of (pl.gotSlot r.target)
   exact step_ldr64_offset_pers_in_ctx hcode hpts_got halign_pc hdec hrn_ne_sp hea
     (Reaches.mono_pre drop_slice_ctx hcont)
 
@@ -1961,8 +1961,8 @@ private theorem absLongThunk_abiCallOk {onExit : ProcessOutcome → Prop}
     have hval64 : s.mem.read64 (veneerAddr + 8#64) = targetAddr := by
       simpa [BitVec.add_zero] using
         (read64_eq_word64OfBytesLE s.mem (veneerAddr + 8#64) (leBytes64 targetAddr) 0
-          hread8 (by simp)).trans (Carbon.word64OfBytesLE_leBytes64 targetAddr)
-    have hs' : Program.pureMem.evalInst (.ldrLit .W64 false (.gpr 16#5) 8#64) s =
+          hread8 (by simp)).trans (AtomSep.word64OfBytesLE_leBytes64 targetAddr)
+    have hs' : execInstPure (.ldrLit .W64 false (.gpr 16#5) 8#64) s =
         (s.writeReg .W64 (.gpr 16#5) targetAddr).advancePC := by
       change execLdrLit .W64 .X64 false (.gpr 16#5) 8#64 s = _
       unfold execLdrLit
@@ -3674,7 +3674,7 @@ theorem step_range_adrpAdd {onExit : ProcessOutcome → Prop}
       ⟨inst1, hdec1, hev1⟩
     rw [hw1_rd, hw1_rn, hsp_gpr] at hev1
     have hread1 := readReg64_writeReg64_gpr_self rb hrd_ne31 (Arm64.Obj.pageOf t)
-    have hsum : Arm64.Obj.pageOf t + (t &&& 0xfff#64) = t := Carbon.Pure.pageOf_add_lo12Of t
+    have hsum : Arm64.Obj.pageOf t + (t &&& 0xfff#64) = t := AtomSep.Pure.pageOf_add_lo12Of t
     have hidem : rb1.writeReg64 (.gpr idx) t = rb.writeReg64 (Reg.fromZRBits idx) t := by
       rw [hzr_gpr]; exact writeReg64_gpr_idem rb (Arm64.Obj.pageOf t) t
     dsimp only [pc, base] at hev1
@@ -3752,10 +3752,10 @@ theorem step_range_gotPair {onExit : ProcessOutcome → Prop}
         ptsTo g .discarded (leBytes64 s) := by
       refine Entails.trans (sepConj_elim_right _ ctx) ?_
       have h := hgot; unfold GotSlotFrozen at h
-      rw [← Carbon.Pure.leBytes64_eq_bytesLE] at h; exact h
+      rw [← AtomSep.Pure.leBytes64_eq_bytesLE] at h; exact h
     have hea : rb1.readReg64 (.gpr idx) + (g &&& 0xfff#64) = g := by
       rw [readReg64_writeReg64_gpr_self rb hrd_ne31 (Arm64.Obj.pageOf g)]
-      exact Carbon.Pure.pageOf_add_lo12Of g
+      exact AtomSep.Pure.pageOf_add_lo12Of g
     refine step_ldr64_offset_pers_in_ctx hcode1 hpts_got halign4 hdec1 (fun h => nomatch h) hea ?_
     have hidem : rb1.writeReg64 (.gpr idx) s = rb.writeReg64 (Reg.fromZRBits idx) s := by
       rw [hzr_gpr]; exact writeReg64_gpr_idem rb (Arm64.Obj.pageOf g) s
@@ -3770,7 +3770,7 @@ theorem step_range_gotPair {onExit : ProcessOutcome → Prop}
     rw [hw1_rd, hw1_rn, hsp_gpr] at hdec1
     have hev1 := evalPureInstr?_addLo12 (pc + 4#64) s (.gpr idx) (.gpr idx) rb1
     have hread1 := readReg64_writeReg64_gpr_self rb hrd_ne31 (Arm64.Obj.pageOf s)
-    have hsum : Arm64.Obj.pageOf s + (s &&& 0xfff#64) = s := Carbon.Pure.pageOf_add_lo12Of s
+    have hsum : Arm64.Obj.pageOf s + (s &&& 0xfff#64) = s := AtomSep.Pure.pageOf_add_lo12Of s
     have hidem : rb1.writeReg64 (.gpr idx) s = rb.writeReg64 (Reg.fromZRBits idx) s := by
       rw [hzr_gpr]; exact writeReg64_gpr_idem rb (Arm64.Obj.pageOf s) s
     dsimp only [pc, base] at hev1
@@ -3850,10 +3850,10 @@ theorem step_range_tlsIePair {onExit : ProcessOutcome → Prop}
           ptsTo g .discarded (leBytes64 s) := by
         refine Entails.trans (sepConj_elim_right _ ctx) ?_
         have h := hgot_ctx; unfold GotSlotFrozen at h
-        rw [← Carbon.Pure.leBytes64_eq_bytesLE] at h; exact h
+        rw [← AtomSep.Pure.leBytes64_eq_bytesLE] at h; exact h
       have hea : rb1.readReg64 (.gpr idx) + (g &&& 0xfff#64) = g := by
         rw [readReg64_writeReg64_gpr_self rb hrd_ne31 (Arm64.Obj.pageOf g)]
-        exact Carbon.Pure.pageOf_add_lo12Of g
+        exact AtomSep.Pure.pageOf_add_lo12Of g
       refine step_ldr64_offset_pers_in_ctx hcode1 hpts_got halign4 hdec1 (fun h => nomatch h) hea ?_
       have hidem : rb1.writeReg64 (.gpr idx) s = rb.writeReg64 (Reg.fromZRBits idx) s := by
         rw [hzr_gpr]; exact writeReg64_gpr_idem rb (Arm64.Obj.pageOf g) s
@@ -3994,10 +3994,10 @@ theorem step_singleReloc_gotLdr {onExit : ProcessOutcome → Prop}
       ptsTo (pl.gotSlot r.target) .discarded (leBytes64 (pl.targetBase r.target)) := by
     refine Entails.trans (sepConj_elim_right _ ctx) ?_
     have h := hgot; unfold GotSlotFrozen at h
-    rw [← Carbon.Pure.leBytes64_eq_bytesLE] at h; exact h
+    rw [← AtomSep.Pure.leBytes64_eq_bytesLE] at h; exact h
   have hea : rb.readReg64 (Reg.fromSPBits (w0.extractLsb' 5 5)) +
       (pl.gotSlot r.target &&& 0xfff#64) = pl.gotSlot r.target := by
-    rw [hbase_reg]; exact Carbon.Pure.pageOf_add_lo12Of (pl.gotSlot r.target)
+    rw [hbase_reg]; exact AtomSep.Pure.pageOf_add_lo12Of (pl.gotSlot r.target)
   exact step_ldr64_offset_pers_in_ctx (sepConj_elim_left _ ctx) hpts_got halign hdec hrn_ne_sp hea
     (Reaches.mono_pre drop_slice_ctx hcont)
 
@@ -4776,9 +4776,9 @@ theorem step_range_tail_br {onExit : ProcessOutcome → Prop}
     (Entails.trans hctx (codeAtomRangeLoaded_word_noReloc hstart hoff_align hoff_bound hnone halign_atom))
     hdec htarget hsp hcap hok
 
-end Carbon.ObjLink
+end AtomSep.ObjLink
 
-namespace Carbon
+namespace AtomSep
 
 export ObjLink (
   CodeAtomLoaded
@@ -4887,6 +4887,6 @@ export ObjLink (
   step_range_bl_noReloc_frameX30
 )
 
-end Carbon
+end AtomSep
 
 end

@@ -48,14 +48,14 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768Select
 
 open Arm64 (leBytes32 leBytes64 word32OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk CalleeSavedPreserved Dfrac Entails
   MachineRegs Reaches SepPersistent SepProp StackBelow emp
   pers_dup ptsTo ptsTo_append ptsToUninit ptsToUninit_add ptsTo_uninit_of_full regsOwn
   sepConj_assoc sepConj_mono sepConj_mono_left sepConj_mono_right stackBelow_free_uninit
   step_atom_tail_jump26_conseq
 )
-open Carbon.ObjLink (
+open AtomSep.ObjLink (
   CodeAtom CodeAtomLoaded LinkPlacement RelocSite
   step_atom_call26_frameX30
 )
@@ -404,7 +404,7 @@ private theorem saveSlot160_to_uninit (sp1 : BitVec 64) (rb0 : MachineRegs) :
         merge_ptsTo_16_tail (hp16 _ _) (by simp), merge_ptsTo_16_tail (hp16 _ _) (by simp),
         merge_ptsTo_head16 (hp16 _ _) (by simp)]
   refine Entails.trans (ptsTo_uninit_of_full sp1 _) ?_
-  simp only [List.length_append, Carbon.Pure.leBytes64_length]
+  simp only [List.length_append, AtomSep.Pure.leBytes64_length]
   exact Entails.rfl
 
 private theorem bind_regs_any {onExit : ProcessOutcome → Prop} {pc : BitVec 64}
@@ -535,7 +535,7 @@ theorem step_select_and_epilogue {onExit : ProcessOutcome → Prop} {pl : LinkPl
   refine Reaches.mono_pre
     (by
       dsimp -zeta only [compareCiphertextsSelectSharedSecretSpec]
-      rw [hsp1, hx0_1, hx1_1, hx3_1, hx5_1, hx6_1, eq_true hpure, Carbon.pure_true, Carbon.emp_sepConj]
+      rw [hsp1, hx0_1, hx1_1, hx3_1, hx5_1, hx6_1, eq_true hpure, AtomSep.pure_true, AtomSep.emp_sepConj]
       sep_cancel; exact Entails.rfl)
     (step_atom_call26_frameX30 (r := rCall)
       (compareCiphertextsSelectSharedSecretSpec_frameX30 34 .full .full .full .full ctBs ctPrime kGood kRej)
@@ -548,7 +548,7 @@ theorem step_select_and_epilogue {onExit : ProcessOutcome → Prop} {pl : LinkPl
   rw [hsp1, hx0_1, hx1_1, hx3_1, hx5_1, hx6_1]
   have hsp2 : rb2.sp = sp := hcs2.sp_eq.trans hsp1
   -- 3. Reclaim the 5 stack slots and reunite `ptsToUninit sp 0x64c0`:
-  refine forget_at (addr := sp + 0x088#64) (Carbon.Pure.leBytes64_length _) (by sep_cancel; exact Entails.rfl) ?_
+  refine forget_at (addr := sp + 0x088#64) (AtomSep.Pure.leBytes64_length _) (by sep_cancel; exact Entails.rfl) ?_
   refine forget_at (addr := sp + 0xd90#64) hct (by sep_cancel; exact Entails.rfl) ?_
   refine forget_at (addr := sp + 0x1210#64) hkGood (by sep_cancel; exact Entails.rfl) ?_
   refine forget_at (addr := sp + 0x5800#64) hctP (by sep_cancel; exact Entails.rfl) ?_
@@ -626,7 +626,7 @@ theorem step_select_and_epilogue {onExit : ProcessOutcome → Prop} {pl : LinkPl
             (ptsTo sretPtr .full (if ctBs == ctPrime then kGood else kRej) ∗ Q))) ?_
     exact Entails.trans
       (sepConj_mono_left _ (saveSlot160_to_uninit sp1 rb0))
-      (Carbon.bupd_frame_r _ _)
+      (AtomSep.bupd_frame_r _ _)
   have hfree_cs : (StackBelow sp1 (stackNeed - 160) ∗ ptsToUninit sp1 160) = StackBelow rb0.sp stackNeed := by
     have hst := stackBelow_free_uninit (sp := rb0.sp) (rem := stackNeed - 160) (frame := 160) (by omega)
     rwa [show stackNeed - 160 + 160 = stackNeed by omega] at hst
@@ -694,19 +694,7 @@ end SelectIrred
     ptsTo ct2Ptr dqCt2 ct2Vec.toList ∗
     ptsTo sretPtr .full (K.decaps dkVec ct1Vec ct2Vec).toList
 
-@[simp] theorem mlKemDecapsCallSpec_frameX16 (K : CryptoVerification.LibsignalSpqrV1.MlKem) (sn : Nat)
-    (dkPtr ct1Ptr ct2Ptr sretPtr : BitVec 64) (dqDk dqCt1 dqCt2 : Dfrac)
-    (dkVec : List.Vector (BitVec 8) 2400) (ct1Vec : List.Vector (BitVec 8) 960)
-    (ct2Vec : List.Vector (BitVec 8) 128) :
-    (mlKemDecapsCallSpec K sn dkPtr ct1Ptr ct2Ptr sretPtr dqDk dqCt1 dqCt2 dkVec ct1Vec ct2Vec).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem mlKemDecapsCallSpec_frameX30 (K : CryptoVerification.LibsignalSpqrV1.MlKem) (sn : Nat)
-    (dkPtr ct1Ptr ct2Ptr sretPtr : BitVec 64) (dqDk dqCt1 dqCt2 : Dfrac)
-    (dkVec : List.Vector (BitVec 8) 2400) (ct1Vec : List.Vector (BitVec 8) 960)
-    (ct2Vec : List.Vector (BitVec 8) 128) :
-    (mlKemDecapsCallSpec K sn dkPtr ct1Ptr ct2Ptr sretPtr dqDk dqCt1 dqCt2 dkVec ct1Vec ct2Vec).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mlKemDecapsCallSpec
 
 /-- Reduces `decapsulateWrapperAtom` (`mov x3, x2; mov x2, x1; mov x1, x0; mov x0, x8; b decapsulateNeonAtom`)
     under `hterm : Mlkem768DecapsTerminates dkVec` to `decapsulateNeonAtom`. -/
@@ -766,7 +754,7 @@ theorem decapsulate_wrapper_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         { rb with x0 := rb.x8, x1 := rb.x0, x2 := rb.x1, x3 := rb.x2 } ∗ emp)
     (by
       dsimp only [mlKemDecapsNeonSpec]
-      rw [eq_true hpure_neon, Carbon.pure_true, Carbon.emp_sepConj]
+      rw [eq_true hpure_neon, AtomSep.pure_true, AtomSep.emp_sepConj]
       sep_frame) ?_
   refine step_atom_tail_jump26_conseq
     (atom := decapsulateWrapperAtom) (off := 0x10)

@@ -57,8 +57,7 @@ theorem evAt_unique {tr : ExecTrace} {ev ev' : PQXDHEvent} {i : Nat}
   cases h'
   rfl
 
-theorem randAt_unique {tr : ExecTrace} {t n n' : Nat} (h : RandAt tr t n) (h' : RandAt tr t n') :
-    n = n' := by
+theorem randAt_unique {tr : ExecTrace} {t n n' : Nat} (h : RandAt tr t n) (h' : RandAt tr t n') : n = n' := by
   unfold RandAt at h h'
   rw [h] at h'
   cases h'
@@ -112,8 +111,7 @@ theorem netAt_not_trEvAt {tr : ExecTrace} {t : Nat} {msg : Bytes} {ev : TREvent}
   rw [proj_inj] at hc
   cases hc
 
-theorem pqAt_ne_rnd32 {tr : ExecTrace} {b : Participant} {t : Nat}
-    (hq : PQAt tr b (rnd t 32)) : False := by
+theorem pqAt_ne_rnd32 {tr : ExecTrace} {b : Participant} {t : Nat} (hq : PQAt tr b (rnd t 32)) : False := by
   obtain ⟨t', hr, _⟩ := hq
   have := (rnd_inj hr).2
   omega
@@ -303,8 +301,7 @@ theorem pub_EK_of_spqrInv {tr : ExecTrace} (hinv : SpqrInv tr) {t : Nat}
       rw [hidx] at hn2
       exact (randAt_not_netAt hr1 hn2).elim
 
-theorem pub_EK {tr : ExecTrace} (hinv : SpqrInv tr) {t : Nat}
-    (h : AliceSlot tr t) (hpub : Pub tr (rnd t 32)) :
+theorem pub_EK {tr : ExecTrace} (hinv : SpqrInv tr) {t : Nat} (h : AliceSlot tr t) (hpub : Pub tr (rnd t 32)) :
     ∃ j, tr.EventLoggedAt PQXDHEvent.BrokenDH j :=
   pub_EK_of_spqrInv hinv h hpub
 
@@ -313,8 +310,7 @@ theorem pub_agree_dhPk_of_spqrInv {tr : ExecTrace} (hinv : SpqrInv tr) {s1 s2 : 
     Pub tr s1 ∨ Pub tr s2 := by
   unfold agree at h
   rw [x25519Key_dhPk] at h
-  dsimp only [DiffieHellman.dh, DiffieHellman.CanDH.dh, DiffieHellman.dhPk,
-    DiffieHellman.CanDH.dhPk] at h
+  dsimp only [DiffieHellman.dh, DiffieHellman.CanDH.dh, DiffieHellman.dhPk, DiffieHellman.CanDH.dhPk] at h
   simp only [BytesView.view_pack] at h
   split at h
   · rcases Pub.inv_dhPack hinv h with hs2 | ⟨s, heq, hs⟩
@@ -360,8 +356,7 @@ theorem not_opkAt_coins {tr : ExecTrace} {t : Nat} (hs : AliceSlot tr t)
   subst this
   exact randAt_not_evAt hr2 hev
 
-theorem not_ekAt_coins {tr : ExecTrace} {t : Nat} (hs : AliceSlot tr t)
-    (h : EKAt tr (rnd (t + 1) 32)) : False := by
+theorem not_ekAt_coins {tr : ExecTrace} {t : Nat} (hs : AliceSlot tr t) (h : EKAt tr (rnd (t + 1) 32)) : False := by
   obtain ⟨_, _, _, a, b, ikA, ikB, spk, pqpk, opk, ek, ct, keys, hn3, _, _⟩ := hs
   obtain ⟨t', ht', _, _, hr2', _⟩ := h
   have ht : t' = t + 1 := (rnd_inj ht').1.symm
@@ -401,8 +396,7 @@ theorem not_msgEncRandAt_coins {tr : ExecTrace} {t : Nat} (hs : AliceSlot tr t)
 
 end HsClassHelpers
 
-theorem not_pub_coins_of_spqrInv {tr : ExecTrace} (hinv : SpqrInv tr) {t : Nat}
-    (hs : AliceSlot tr t) :
+theorem not_pub_coins_of_spqrInv {tr : ExecTrace} (hinv : SpqrInv tr) {t : Nat} (hs : AliceSlot tr t) :
     ¬ Pub tr (rnd (t + 1) 32) := by
   intro h
   rcases Pub.inv_rand hinv h with
@@ -427,8 +421,7 @@ theorem not_pub_coins_of_spqrInv {tr : ExecTrace} (hinv : SpqrInv tr) {t : Nat}
 
 /-- Under `SpqrInv tr`, the KEM encapsulation coins `rnd (t + 1) 32` of an `AliceSlot` are never in
 `Pub tr`. -/
-theorem not_pub_coins {tr : ExecTrace} (hinv : SpqrInv tr) {t : Nat}
-    (h : AliceSlot tr t) :
+theorem not_pub_coins {tr : ExecTrace} (hinv : SpqrInv tr) {t : Nat} (h : AliceSlot tr t) :
     ¬ Pub tr (rnd (t + 1) 32) :=
   not_pub_coins_of_spqrInv hinv h
 

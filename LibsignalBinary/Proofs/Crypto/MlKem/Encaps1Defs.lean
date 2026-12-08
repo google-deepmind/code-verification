@@ -37,8 +37,8 @@ public section
 namespace LibsignalBinary.Proofs.Crypto.MlKem.Encaps1Defs
 
 open Arm64 (leBytes128 word32OfBytesLE word64OfBytesLE word128OfBytesLE)
-open Carbon (SepProp SepPersistent Dfrac Entails emp ptsTo ptsToUninit ptsTo_append)
-open Carbon.ObjLink (
+open AtomSep (SepProp SepPersistent Dfrac Entails emp ptsTo ptsToUninit ptsTo_append)
+open AtomSep.ObjLink (
   CodeAtom ObjDataAtom LinkPlacement CodeAtomLoaded RODataAtomLoaded
   roDataAtomLoaded_noRelocs roDataAtomLoaded_bounds
 )
@@ -263,72 +263,72 @@ instance instSepPersistentEncaps1LoadedCtx (pl : LinkPlacement) :
 
 theorem ctx_encaps1 (pl : LinkPlacement) :
     Encaps1LoadedCtx pl ⊢ CodeAtomLoaded encapsulate1Atom pl := by
-  unfold Encaps1LoadedCtx; exact Carbon.sepConj_elim_left _ _
+  unfold Encaps1LoadedCtx; exact AtomSep.sepConj_elim_left _ _
 
 theorem ctx_ser (pl : LinkPlacement) :
     Encaps1LoadedCtx pl ⊢ CodeAtomLoaded encapsulate1SerializedAtom pl := by
   unfold Encaps1LoadedCtx
-  exact (Carbon.sepConj_elim_right _ _).trans (Carbon.sepConj_elim_left _ _)
+  exact (AtomSep.sepConj_elim_right _ _).trans (AtomSep.sepConj_elim_left _ _)
 
 theorem ctx_toBytes (pl : LinkPlacement) :
     Encaps1LoadedCtx pl ⊢ EncapsStateToBytesCtx pl := by
   unfold Encaps1LoadedCtx
-  exact (Carbon.sepConj_elim_right _ _).trans
-    ((Carbon.sepConj_elim_right _ _).trans (Carbon.sepConj_elim_left _ _))
+  exact (AtomSep.sepConj_elim_right _ _).trans
+    ((AtomSep.sepConj_elim_right _ _).trans (AtomSep.sepConj_elim_left _ _))
 
 theorem ctx_memset (pl : LinkPlacement) :
     Encaps1LoadedCtx pl ⊢ CodeAtomLoaded memsetAtom pl := by
   unfold Encaps1LoadedCtx
-  exact (Carbon.sepConj_elim_right _ _).trans ((Carbon.sepConj_elim_right _ _).trans
-    ((Carbon.sepConj_elim_right _ _).trans (Carbon.sepConj_elim_left _ _)))
+  exact (AtomSep.sepConj_elim_right _ _).trans ((AtomSep.sepConj_elim_right _ _).trans
+    ((AtomSep.sepConj_elim_right _ _).trans (AtomSep.sepConj_elim_left _ _)))
 
 theorem ctx_keccak (pl : LinkPlacement) :
     Encaps1LoadedCtx pl ⊢ KeccakNeonLoadedCtx pl := by
   unfold Encaps1LoadedCtx
-  exact (Carbon.sepConj_elim_right _ _).trans ((Carbon.sepConj_elim_right _ _).trans
-    ((Carbon.sepConj_elim_right _ _).trans ((Carbon.sepConj_elim_right _ _).trans
-      (Carbon.sepConj_elim_left _ _))))
+  exact (AtomSep.sepConj_elim_right _ _).trans ((AtomSep.sepConj_elim_right _ _).trans
+    ((AtomSep.sepConj_elim_right _ _).trans ((AtomSep.sepConj_elim_right _ _).trans
+      (AtomSep.sepConj_elim_left _ _))))
 
 theorem ctx_memcpy (pl : LinkPlacement) :
     Encaps1LoadedCtx pl ⊢ CodeAtomLoaded memcpyAtom pl := by
   refine (ctx_keccak pl).trans ?_
   unfold KeccakNeonLoadedCtx
-  exact (Carbon.sepConj_elim_right _ _).trans ((Carbon.sepConj_elim_right _ _).trans
-    ((Carbon.sepConj_elim_right _ _).trans ((Carbon.sepConj_elim_right _ _).trans
-      ((Carbon.sepConj_elim_right _ _).trans (Carbon.sepConj_elim_left _ _)))))
+  exact (AtomSep.sepConj_elim_right _ _).trans ((AtomSep.sepConj_elim_right _ _).trans
+    ((AtomSep.sepConj_elim_right _ _).trans ((AtomSep.sepConj_elim_right _ _).trans
+      ((AtomSep.sepConj_elim_right _ _).trans (AtomSep.sepConj_elim_left _ _)))))
 
 theorem ctx_keccakRc (pl : LinkPlacement) :
     Encaps1LoadedCtx pl ⊢ RODataAtomLoaded keccakRcAtom pl := by
   refine (ctx_keccak pl).trans ?_
   unfold KeccakNeonLoadedCtx
-  exact (Carbon.sepConj_elim_right _ _).trans ((Carbon.sepConj_elim_right _ _).trans
-    ((Carbon.sepConj_elim_right _ _).trans ((Carbon.sepConj_elim_right _ _).trans
-      ((Carbon.sepConj_elim_right _ _).trans (Carbon.sepConj_elim_right _ _)))))
+  exact (AtomSep.sepConj_elim_right _ _).trans ((AtomSep.sepConj_elim_right _ _).trans
+    ((AtomSep.sepConj_elim_right _ _).trans ((AtomSep.sepConj_elim_right _ _).trans
+      ((AtomSep.sepConj_elim_right _ _).trans (AtomSep.sepConj_elim_right _ _)))))
 
 theorem ctx_roData (pl : LinkPlacement) :
     Encaps1LoadedCtx pl ⊢ Encaps1RoDataCtx pl := by
   unfold Encaps1LoadedCtx
-  exact (Carbon.sepConj_elim_right _ _).trans ((Carbon.sepConj_elim_right _ _).trans
-    ((Carbon.sepConj_elim_right _ _).trans ((Carbon.sepConj_elim_right _ _).trans
-      (Carbon.sepConj_elim_right _ _))))
+  exact (AtomSep.sepConj_elim_right _ _).trans ((AtomSep.sepConj_elim_right _ _).trans
+    ((AtomSep.sepConj_elim_right _ _).trans ((AtomSep.sepConj_elim_right _ _).trans
+      (AtomSep.sepConj_elim_right _ _))))
 
 theorem ctx_sampleRo (pl : LinkPlacement) :
     Encaps1LoadedCtx pl ⊢ Encaps1SampleRoCtx pl :=
-  (ctx_roData pl).trans (Carbon.sepConj_elim_left _ _)
+  (ctx_roData pl).trans (AtomSep.sepConj_elim_left _ _)
 
 theorem ctx_cbdRoA (pl : LinkPlacement) :
     Encaps1LoadedCtx pl ⊢ Encaps1CbdRoCtxA pl :=
-  (ctx_roData pl).trans ((Carbon.sepConj_elim_right _ _).trans (Carbon.sepConj_elim_left _ _))
+  (ctx_roData pl).trans ((AtomSep.sepConj_elim_right _ _).trans (AtomSep.sepConj_elim_left _ _))
 
 theorem ctx_cbdRoB (pl : LinkPlacement) :
     Encaps1LoadedCtx pl ⊢ Encaps1CbdRoCtxB pl :=
-  (ctx_roData pl).trans ((Carbon.sepConj_elim_right _ _).trans
-    ((Carbon.sepConj_elim_right _ _).trans (Carbon.sepConj_elim_left _ _)))
+  (ctx_roData pl).trans ((AtomSep.sepConj_elim_right _ _).trans
+    ((AtomSep.sepConj_elim_right _ _).trans (AtomSep.sepConj_elim_left _ _)))
 
 theorem ctx_invRo (pl : LinkPlacement) :
     Encaps1LoadedCtx pl ⊢ Encaps1InvRoCtx pl :=
-  (ctx_roData pl).trans ((Carbon.sepConj_elim_right _ _).trans
-    ((Carbon.sepConj_elim_right _ _).trans (Carbon.sepConj_elim_right _ _)))
+  (ctx_roData pl).trans ((AtomSep.sepConj_elim_right _ _).trans
+    ((AtomSep.sepConj_elim_right _ _).trans (AtomSep.sepConj_elim_right _ _)))
 
 /-- Extract a 16-byte `.rodata` constant as `ptsTo addr .discarded (leBytes128 val)`. -/
 theorem roData_cst16_ptsTo {atom : ObjDataAtom} {pl : LinkPlacement} {val : BitVec 128}
@@ -343,8 +343,8 @@ theorem roData_cst16_ptsTo {atom : ObjDataAtom} {pl : LinkPlacement} {val : BitV
 theorem dup_ctx_roData {ctx ro : SepProp} [SepPersistent ctx]
     (h : ctx ⊢ ro) :
     ctx ⊢ ctx ∗ ro := by
-  conv => lhs; rw [Carbon.pers_dup ctx]
-  exact Carbon.sepConj_mono_right ctx h
+  conv => lhs; rw [AtomSep.pers_dup ctx]
+  exact AtomSep.sepConj_mono_right ctx h
 
 /-! ## 3. `32 × 16`-Byte Polynomial Representation & Slot Decomposition (`poly16VecBytes`, `polySlots128`) -/
 
@@ -366,7 +366,7 @@ theorem dup_ctx_roData {ctx ro : SepProp} [SepPersistent ctx]
   induction n generalizing k with
   | zero => rfl
   | succ m ih =>
-    simp only [vecs128BytesFrom, List.length_append, Carbon.length_leBytes128, ih (k + 1)]
+    simp only [vecs128BytesFrom, List.length_append, AtomSep.length_leBytes128, ih (k + 1)]
     omega
 
 @[simp] theorem vecs128Bytes_length (vecs : Fin 32 → BitVec 128) :
@@ -402,8 +402,8 @@ theorem vecSlotsFrom_eq_ptsTo (base : BitVec 64) (dq : Dfrac) (vecs : Fin 32 →
     have hadd : base + BitVec.ofNat 64 (startOff + 16) =
         (base + BitVec.ofNat 64 startOff) +
           BitVec.ofNat 64 (leBytes128 (vecs ⟨k % 32, Nat.mod_lt _ (by decide)⟩)).length := by
-      rw [Carbon.length_leBytes128, BitVec.add_assoc, ← BitVec.ofNat_add]
-    rw [hadd, ← ptsTo_append (by simp only [Carbon.length_leBytes128, vecs128BytesFrom_length]; omega)]
+      rw [AtomSep.length_leBytes128, BitVec.add_assoc, ← BitVec.ofNat_add]
+    rw [hadd, ← ptsTo_append (by simp only [AtomSep.length_leBytes128, vecs128BytesFrom_length]; omega)]
 
 theorem polySlots128_eq_ptsTo (base : BitVec 64) (dq : Dfrac) (vecs : Fin 32 → BitVec 128) :
     polySlots128 base dq vecs = ptsTo base dq (vecs128Bytes vecs) := by
@@ -426,7 +426,7 @@ theorem ptsToUninit_eq_uninitSlots16 (base : BitVec 64) (startOff n : Nat)
   | zero => simp [uninitSlots16]
   | succ m ih =>
     have hmul : 16 * (m + 1) = 16 + 16 * m := by omega
-    rw [hmul, Carbon.ptsToUninit_add (by omega)]
+    rw [hmul, AtomSep.ptsToUninit_add (by omega)]
     have hadd : (base + BitVec.ofNat 64 startOff) + BitVec.ofNat 64 16 =
         base + BitVec.ofNat 64 (startOff + 16) := by
       rw [BitVec.add_assoc, ← BitVec.ofNat_add]
@@ -449,7 +449,7 @@ theorem leBytes128_polyVec128_bytesToPoly16 {bs : List (BitVec 8)} (vIdx : Fin 3
       word128OfBytesLE (bs.drop (16 * vIdx.val)) 0 := by
     dsimp only [word128OfBytesLE, word64OfBytesLE, word32OfBytesLE]
     simp only [List.getD_eq_getElem?_getD, List.getElem?_drop, Nat.add_zero]
-  rw [hw128, Carbon.Pure.leBytes128_word128OfBytesLE (by simp only [List.length_drop]; omega),
+  rw [hw128, AtomSep.Pure.leBytes128_word128OfBytesLE (by simp only [List.length_drop]; omega),
     List.drop_zero]
 
 private theorem vecs128BytesFrom_bytesToPoly16 {bs : List (BitVec 8)} (k n : Nat)
@@ -560,7 +560,7 @@ in Phase 2 (`rHat`) and reused in Phase 3 (`e1`, `e2`). -/
   induction n with
   | zero => rfl
   | succ m ih =>
-    simp only [e2RevBytesFrom, List.length_append, Carbon.length_leBytes128, ih]
+    simp only [e2RevBytesFrom, List.length_append, AtomSep.length_leBytes128, ih]
     omega
 
 /-- Recursive helper for `e2` vectors `3 + n` down to `3` stored in ascending address order at
@@ -585,8 +585,8 @@ theorem e2RevSlotsFrom_eq_ptsTo (sp : BitVec 64) (vecs : Fin 32 → BitVec 128)
     have hadd : sp + BitVec.ofNat 64 (startOff + 16) =
         (sp + BitVec.ofNat 64 startOff) +
           BitVec.ofNat 64 (leBytes128 (vecs ⟨(3 + m) % 32, Nat.mod_lt _ (by decide)⟩)).length := by
-      rw [Carbon.length_leBytes128, BitVec.add_assoc, ← BitVec.ofNat_add]
-    rw [hadd, ← ptsTo_append (by simp only [Carbon.length_leBytes128, e2RevBytesFrom_length]; omega)]
+      rw [AtomSep.length_leBytes128, BitVec.add_assoc, ← BitVec.ofNat_add]
+    rw [hadd, ← ptsTo_append (by simp only [AtomSep.length_leBytes128, e2RevBytesFrom_length]; omega)]
 
 /-- The `32` `16`-byte vectors of `e2` spilled across `[sp + 0x500 .. sp + 0x720]` (`544` B,
 including the two untouched `16`-byte gaps at `sp + 0x6e0` and `sp + 0x700`). -/

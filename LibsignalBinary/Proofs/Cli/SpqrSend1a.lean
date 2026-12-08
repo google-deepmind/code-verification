@@ -46,12 +46,12 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSend1a
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs StackBelow
+open AtomSep (AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs StackBelow
   emp regsOwn ptsTo ptsToU64 ptsToUninit Reaches pers_dup sepConj_emp sepConj_assoc
   sepConj_mono sepConj_mono_right sepExists_intro sepExists_sepConj_left sepExists_sepConj_right
   pure_sepConj_elim_left pure_sepConj_intro_left ptsTo_append ptsToUninit_add stackBelow_alloc)
-open Carbon.ABI.Rust (symBrTableUnitTac)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ABI.Rust (symBrTableUnitTac)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (CALLOC_ALLZEROP_ZERO_MAX MallocngIface)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec_frameX16 memcpyUninitSpec_frameX30)
 open VerifiedLibraries.RustStd (callocNonOomSpec)
@@ -73,7 +73,7 @@ open LibsignalBinary.Proofs.Cli.SpqrSendReloc (relocatable_optChainPBOwn relocat
 open LibsignalBinary.Proofs.Cli.SpqrSendRelocStates (statesTagWord StatesBodyOwn relocatable_statesBodyOwn
   statesOwn_iff_tag_and_body relocatable_optPqRatchetInnerPBOwn)
 open LibsignalBinary.Proofs.Cli.SpqrSendExtSpqrSpecs (coinsTapePad step_atom_call26_enter)
-open LibsignalBinary.Proofs.Cli.SpqrSendExtDeps (CliSpqrSendBudgets CliSpqrSendExtDeps)
+open LibsignalBinary.Proofs.Cli.SpqrSendExtDeps (CliSpqrSendBudgets CliSpqrSendExtDeps SignalMessageBuilder MkgGenerator)
 open LibsignalBinary.Proofs.SignalSession.SessionCap.TopStateTight (TopStateTight)
 open CryptoVerification.SpqrV1Sync.SendTotal (BOkTight)
 open LibsignalBinary.Proofs.Cli.SpqrSendPureBridge (topStateTight_v1Pb_exists_tight)
@@ -107,12 +107,7 @@ set_option maxRecDepth 100000
     ptsToUninit sretPtr 0x28 ∗ ChainOwn block selfPtr .full ch ∗ heap pa sa ∗ abortPre
   post := fun _ _ => ⌜False⌝
 
-@[simp] theorem chainSendKeyPanicSpec_frameX16 (F : ShaCompress) (h : Nat → Nat → SepProp) (b : BitVec 64 → Nat → SepProp)
-    (sp sr : BitVec 64) (ch : Chain) (ep : Epoch) (cp : ChainPanic) (ap : SepProp) (pa sa pn sln sn : Nat) :
-    (chainSendKeyPanicSpec F h b sp sr ch ep cp ap pa sa pn sln sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem chainSendKeyPanicSpec_frameX30 (F : ShaCompress) (h : Nat → Nat → SepProp) (b : BitVec 64 → Nat → SepProp)
-    (sp sr : BitVec 64) (ch : Chain) (ep : Epoch) (cp : ChainPanic) (ap : SepProp) (pa sa pn sln sn : Nat) :
-    (chainSendKeyPanicSpec F h b sp sr ch ep cp ap pa sa pn sln sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainSendKeyPanicSpec
 
 @[expose] def chainKeyNextChainKeyPanicSpec (heap : Nat → Nat → SepProp)
     (ckPtr sretPtr : BitVec 64) (dqCk : Dfrac) (ck : ChainKey)
@@ -123,25 +118,22 @@ set_option maxRecDepth 100000
     ptsToUninit sretPtr 36 ∗ ChainKeyAt ckPtr dqCk ck ∗ heap pa sa ∗ abortPre
   post := fun _ _ => ⌜False⌝
 
-@[simp] theorem chainKeyNextChainKeyPanicSpec_frameX16 (h : Nat → Nat → SepProp)
-    (ck sr : BitVec 64) (dq : Dfrac) (k : ChainKey) (ap : SepProp) (pa sa sn : Nat) :
-    (chainKeyNextChainKeyPanicSpec h ck sr dq k ap pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-@[simp] theorem chainKeyNextChainKeyPanicSpec_frameX30 (h : Nat → Nat → SepProp)
-    (ck sr : BitVec 64) (dq : Dfrac) (k : ChainKey) (ap : SepProp) (pa sa sn : Nat) :
-    (chainKeyNextChainKeyPanicSpec h ck sr dq k ap pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames chainKeyNextChainKeyPanicSpec
 
 /-- Reachable external `Spqr`, `Protocol`, and `Mallocng` contracts complementing `CliSpqrSendExtDeps`
 for `spqr::send::<Coins>` and `<OutgoingTripleRatchet>::encrypt::<Coins>`. -/
 structure CliSpqrSendPanicExtDeps (onExit : ProcessOutcome → Prop) (pl : LinkPlacement)
     (ctx : SepProp) [SepPersistent ctx] (m : MallocngIface onExit pl)
-    (F : ShaCompress) (B : CliSpqrSendBudgets) (callocStack _hookStack : Nat) (abortPre : SepProp) : Prop where
-  arms_extra : CliSpqrSendArmsExtraDeps onExit pl ctx m B
+    (F : ShaCompress) (B : CliSpqrSendBudgets) (callocStack _hookStack : Nat) (abortPre : SepProp)
+    (allowOtr : Prop := True) (allowMlKem : Prop := True) : Prop where
+  arms_extra : CliSpqrSendArmsExtraDeps onExit pl ctx m B allowMlKem
   calloc_ok : ∀ pa sa, AbiCallOk onExit (pl.symAddr "calloc") ctx (callocNonOomSpec m.Heap m.Block CALLOC_ALLZEROP_ZERO_MAX pa sa callocStack)
   chain_send_key_panic : ∀ (selfPtr sretPtr : BitVec 64) (ch : Chain) (ep : Epoch) (pa sa : Nat),
     AbiCallOk onExit (pl.symAddr spqrChainSendKeySym) ctx
       (chainSendKeyPanicSpec F m.Heap m.Block selfPtr sretPtr ch ep .ctrOverflow abortPre pa sa B.chainSendKeyPhys B.chainSendKeySlots B.chainSendKeyStack)
-  ck_next_chain_key_panic : ∀ (ckPtr sretPtr : BitVec 64) (dqCk : Dfrac) (ck : ChainKey) (pa sa : Nat),
-    AbiCallOk onExit (pl.symAddr chainKeyNextChainKeySym) ctx (chainKeyNextChainKeyPanicSpec m.Heap ckPtr sretPtr dqCk ck abortPre pa sa B.ckNextChainKeyStack)
+  ck_next_chain_key_panic : allowOtr →
+    ∀ (ckPtr sretPtr : BitVec 64) (dqCk : Dfrac) (ck : ChainKey) (pa sa : Nat),
+      AbiCallOk onExit (pl.symAddr chainKeyNextChainKeySym) ctx (chainKeyNextChainKeyPanicSpec m.Heap ckPtr sretPtr dqCk ck abortPre pa sa B.ckNextChainKeyStack)
 
 /-! ## 2. Framing Combinators, `WeakChainAt0c00`, & Valid-State Prologue (`0x0000..0x0174`) -/
 
@@ -187,6 +179,7 @@ theorem reaches_false_elim {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {
 section PrologueValid
 variable {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
   (m : MallocngIface onExit pl) (F : ShaCompress) (K : MlKem) (B : CliSpqrSendBudgets)
+  {smBuild : SignalMessageBuilder} {allowOtr : Prop} {mkgGen : MkgGenerator} {allowMlKem : Prop}
   (sretPtr stateHdrPtr nextPtr : BitVec 64) (dqState dqTape : Dfrac) (stateBs tape : List (BitVec 8))
 
 section PrologueValid00f8
@@ -220,7 +213,7 @@ private theorem step_send_jt_0138 (rb0 rb138 : MachineRegs) (st0 : States spqrPo
     cases rb138; dsimp only [sp] at *; subst_vars; rfl
   rw [hrb]; sym_steps to 0x16c
   have hb0_eq : leBytes128 (word128OfBytesLE b0 0) = b0 := by
-    rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)]
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)]
   rw [hb0_eq, show leBytes64 (word64OfBytesLE b1 0) = b1 from (bytes_eq_leBytes64 hb1).symm,
     show ptsTo (sp + 0x950#64) .full (leBytes64 (statesTagWord st0)) = ptsToU64 (sp + 0x950#64) .full (statesTagWord st0) from rfl]
   refine reaches_with_roData spqrSendCoinsJtAtom (by (conv_lhs => rw [← sepConj_assoc, pers_dup ctx]); sep_perm) hjt (fun _ _ => ?_)
@@ -229,12 +222,12 @@ private theorem step_send_jt_0138 (rb0 rb138 : MachineRegs) (st0 : States spqrPo
   | ct1Sampled s =>
     rcases s with ⟨uc, ⟨idx, pts | polys⟩, dec⟩ <;> {
       dsimp only [statesTagWord, armEntryOffset]; sym_br_table; sym_bind_regs rbEnd
-      exact Carbon.Reaches.drop_discarded_after_regs (Reaches.mono_pre (by sep_cancel)
+      exact AtomSep.Reaches.drop_discarded_after_regs (Reaches.mono_pre (by sep_cancel)
         (hk rbEnd rfl (by dsimp [rbEnd]; exact arm_simd_eq hsimd_16c) rfl rfl rfl rfl rfl rfl rfl))
     }
   | _ =>
     dsimp only [statesTagWord, armEntryOffset]; sym_br_table; sym_bind_regs rbEnd
-    exact Carbon.Reaches.drop_discarded_after_regs (Reaches.mono_pre (by sep_cancel)
+    exact AtomSep.Reaches.drop_discarded_after_regs (Reaches.mono_pre (by sep_cancel)
       (hk rbEnd rfl (by dsimp [rbEnd]; exact arm_simd_eq hsimd_16c) rfl rfl rfl rfl rfl rfl rfl))
 
 set_option maxHeartbeats 300000 in
@@ -242,7 +235,7 @@ private theorem send_prologue_valid_from_00f8 (pa1 sa1 remPhys remSlots calleeSt
     (rb0 rb_fpb : MachineRegs) (stPb : PqRatchetState) (v1Pb : V1State)
     (w0 : BitVec 64) (v0 v1 v2 : List (BitVec 8)) (R_extra : SepProp) {post : BitVec 64 → SepProp}
     (hpl : CliSpqrSendPlacement pl) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl)
-    (deps : CliSpqrSendExtDeps onExit pl ctx m F K B)
+    (deps : CliSpqrSendExtDeps onExit pl ctx m F K B smBuild allowOtr mkgGen allowMlKem)
     (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_bnd : 0x1f80 + calleeStack ≤ rb0.sp.toNat)
     (hsimd2 : SimdCalleeSaved rb0 rb_fpb) (hsp_fpb : rb_fpb.sp = rb0.sp - 0x1f80#64) (hx19_f : rb_fpb.x19 = sretPtr)
     (hx21_f : rb_fpb.x21 = (rb0.sp - 0x1f80#64) + 0x1260#64) (hx26_f : rb_fpb.x26 = (rb0.sp - 0x1f80#64) + 0x1260#64)
@@ -342,12 +335,12 @@ private theorem send_prologue_valid_from_00f8 (pa1 sa1 remPhys remSlots calleeSt
     sym_bind_regs rb138
     have hb0_s : (leBytes128 (word128OfBytesLE b0 0)).length = 16 := by simp
     have hb1_s : (leBytes64 (word64OfBytesLE b1 0)).length = 8 := by simp
-    refine Reaches.mono_pre (Carbon.sepConj_mono_right ctx (by sep_cancel; exact Entails.rfl))
+    refine Reaches.mono_pre (AtomSep.sepConj_mono_right ctx (by sep_cancel; exact Entails.rfl))
       (step_send_jt_0138 F rb0 rb138 st0 _ _ d0 d1 d2 _ hctx hsp0 (by omega)
         (by dsimp [rb138]; exact arm_simd_eq hsimd_mc) hb0_s hb1_s hd0 hd1 hd2 rfl rfl
         fun rbEnd hsp' hsimd' hx19' hx20' hx24' hx25' hx26' hx28' hx29' => ?_)
     have hb0_eq : leBytes128 (word128OfBytesLE b0 0) = b0 := by
-      rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)]
+      rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)]
     rw [hb0_eq, show leBytes64 (word64OfBytesLE b1 0) = b1 from (bytes_eq_leBytes64 hb1).symm]
     have hpack_st : (ptsToU64 (sp + 0x950#64) .full (statesTagWord st0) ∗ ptsTo (sp + 0x958#64) .full b0 ∗
         ptsTo (sp + 0x968#64) .full b1 ∗ ptsTo (sp + 0x970#64) .full b2 ∗ H920) ⊢ StatesOwn m.Block (sp + 0x950#64) .full st0 := by
@@ -377,7 +370,7 @@ set_option maxHeartbeats 300000 in
 private theorem send_prologue_valid_from_0050 (pa1 sa1 remPhys remSlots calleeStack : Nat)
     (rb0 rb_dec : MachineRegs) (stPb : PqRatchetState) (v1Pb : V1State) (R_extra : SepProp) {post : BitVec 64 → SepProp}
     (hpl : CliSpqrSendPlacement pl) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl)
-    (deps : CliSpqrSendExtDeps onExit pl ctx m F K B)
+    (deps : CliSpqrSendExtDeps onExit pl ctx m F K B smBuild allowOtr mkgGen allowMlKem)
     (hsp0 : rb0.sp.toNat % 16 = 0) (hsp_bnd : 0x1f80 + calleeStack ≤ rb0.sp.toNat)
     (hsimd1 : SimdCalleeSaved rb0 rb_dec) (hsp_dec : rb_dec.sp = rb0.sp - 0x1f80#64) (hx19_d : rb_dec.x19 = sretPtr)
     (hx21_d : rb_dec.x21 = (rb0.sp - 0x1f80#64) + 0x1260#64) (hx26_d : rb_dec.x26 = (rb0.sp - 0x1f80#64) + 0x1260#64)
@@ -438,7 +431,7 @@ private theorem send_prologue_valid_from_0050 (pa1 sa1 remPhys remSlots calleeSt
   have h50_b : (sp + 0x50#64).toNat + 320 ≤ 2 ^ 64 := by dsimp [sp]; bv_omega
   have h1280_b2 : (sp + 0x1280#64).toNat + 320 ≤ 2 ^ 64 := by dsimp [sp]; bv_omega
   have hv0_eq : leBytes128 (word128OfBytesLE v0 0) = v0 := by
-    rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)]
+    rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega), List.drop_zero, List.take_of_length_le (by omega)]
   have hv1_eq : leBytes64 (word64OfBytesLE v1 0) = v1 := (bytes_eq_leBytes64 hv1).symm
   sym_steps to 0x98; sym_call (arm_ctx_memcpy_ok .full bs320 hpl hctx)
   have hsimd2 : SimdCalleeSaved rb0 rb_ret := simdCalleeSaved_of_call (arm_simd_eq hsimd1) hcs
@@ -477,7 +470,7 @@ set_option maxHeartbeats 300000 in
 theorem send_prologue_valid_0000_to_0174 (pa0 sa0 remPhys remSlots calleeStack cap : Nat)
     (rb0 : MachineRegs) (stPb : PqRatchetState) (v1Pb : V1State) (R_extra : SepProp) {post : BitVec 64 → SepProp}
     (hpl : CliSpqrSendPlacement pl) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl)
-    (deps : CliSpqrSendExtDeps onExit pl ctx m F K B)
+    (deps : CliSpqrSendExtDeps onExit pl ctx m F K B smBuild allowOtr mkgGen allowMlKem)
     (hsp0 : rb0.sp.toNat % 16 = 0) (hcap : 0x1f80 + calleeStack ≤ cap) (hx0 : rb0.x0 = sretPtr) (hx1 : rb0.x1 = stateHdrPtr)
     (hsret_al : sretPtr.toNat % 8 = 0) (hsret_bnd : sretPtr.toNat + 0x48 ≤ 2 ^ 64)
     (hhdr_al : stateHdrPtr.toNat % 8 = 0) (hhdr_bnd : stateHdrPtr.toNat + 24 ≤ 2 ^ 64)
@@ -494,7 +487,7 @@ theorem send_prologue_valid_0000_to_0174 (pa0 sa0 remPhys remSlots calleeStack c
         CoinsState pl dqTape nextPtr tape ∗ m.Heap pa0 sa0 ∗ R_extra) post := by
   have hcode := arm_ctx_send_code hctx; have hven4c := hpl.no_veneers spqrSendCoinsAtom.id 0x4c
   refine Reaches.mono_pre (by
-    sep_rw [Carbon.stackBelow_shrink (sp := rb0.sp) (need := 0x1f80 + calleeStack) (cap := cap) hcap,
+    sep_rw [AtomSep.stackBelow_shrink (sp := rb0.sp) (need := 0x1f80 + calleeStack) (cap := cap) hcap,
       stackBelow_sp_bound rb0.sp (0x1f80 + calleeStack)]
     sep_frame; exact Entails.rfl : _ ⊢ ⌜0x1f80 + calleeStack ≤ rb0.sp.toNat⌝ ∗ _) ?_
   apply Reaches.pure_left; intro hsp_bnd
@@ -571,11 +564,12 @@ private theorem ptsTo64_split_4x16 (p : BitVec 64) {xs x0 x1 x2 x3 : List (BitVe
 set_option maxHeartbeats 300000 in
 theorem send_arm_keys_unsampled_reaches_extStuck {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (F : ShaCompress) (K : MlKem) (m : MallocngIface onExit pl)
-    (B : CliSpqrSendBudgets) (sretPtr nextPtr : BitVec 64) (dqTape : Dfrac) (tape : List (BitVec 8))
+    (B : CliSpqrSendBudgets) {smBuild : SignalMessageBuilder} {allowOtr : Prop} {mkgGen : MkgGenerator} {allowMlKem : Prop} (sretPtr nextPtr : BitVec 64) (dqTape : Dfrac) (tape : List (BitVec 8))
     (calleeStack : Nat) (rb0 rb : MachineRegs)
     (s : CryptoVerification.LibsignalSpqrV1.Chunked.SendEk.KeysUnsampled (spqrAuthApi F))
     (R_frame : SepProp) (hpl : CliSpqrSendPlacement pl) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl)
-    (deps : CliSpqrSendExtDeps onExit pl ctx m F K B)
+    (deps : CliSpqrSendExtDeps onExit pl ctx m F K B smBuild allowOtr mkgGen allowMlKem)
+    (hmlkem : allowMlKem)
     (hsp_al : rb0.sp.toNat % 16 = 0) (hsp_cap : 0x1f80 + calleeStack ≤ rb0.sp.toNat)
     (hsn_80 : 80 ≤ calleeStack) (hsn_fs : B.mlkemFromSeedStack ≤ calleeStack)
     (hdiv : ¬ Mlkem768FromSeedTerminates ⟨(coinsDraw tape 64).1, coinsDraw_fst_length tape 64⟩)
@@ -632,7 +626,7 @@ theorem send_arm_keys_unsampled_reaches_extStuck {onExit : ProcessOutcome → Pr
   rw [hrb_in]; clear hrb_in; sym_steps; let z16 := leBytes128 0#128
   have hz64_join : (ptsTo (sp + 0x1d70#64) .full z16 ∗ ptsTo (sp + 0x1d80#64) .full z16 ∗
        ptsTo (sp + 0x1d90#64) .full z16 ∗ ptsTo (sp + 0x1da0#64) .full z16) = ptsTo (sp + 0x1d70#64) .full (List.replicate 64 0#8) := by
-    have hz_len : z16.length = 16 := Carbon.Pure.leBytes128_length 0#128
+    have hz_len : z16.length = 16 := AtomSep.Pure.leBytes128_length 0#128
     have hz2_len : (z16 ++ z16).length = 32 := by simp [hz_len]
     have hz3_len : (z16 ++ z16 ++ z16).length = 48 := by simp [hz_len]
     rw [show List.replicate 64 (0#8 : BitVec 8) = z16 ++ z16 ++ z16 ++ z16 by decide,
@@ -659,7 +653,7 @@ theorem send_arm_keys_unsampled_reaches_extStuck {onExit : ProcessOutcome → Pr
     (r := { offset := 0x01f0, kind := .call26, target := .sym mlkemFromSeedSym false, addend := 0 })
     hcode (by decide) (by decide) (by decide) rfl hven_fs (by decide) (by decide) ?_)
   sym_bind_regs rb'
-  have hcall := deps.mlkem_from_seed_stuck rb' (sp + 0x1060#64) (sp + 0x1260#64) .full
+  have hcall := deps.mlkem_from_seed_stuck hmlkem rb' (sp + 0x1060#64) (sp + 0x1260#64) .full
     ⟨seedBs, hseed_len⟩ calleeStack hsp_al16 hsn_fs rfl rfl hdiv
     (by dsimp [sp]; bv_omega) (by dsimp [sp]; bv_omega)
   have hsp_rb' : rb'.sp = sp := rfl
@@ -668,12 +662,13 @@ theorem send_arm_keys_unsampled_reaches_extStuck {onExit : ProcessOutcome → Pr
 
 theorem send_arm_header_received_reaches_extStuck {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (F : ShaCompress) (K : MlKem) (m : MallocngIface onExit pl)
-    (B : CliSpqrSendBudgets) (callocStack hookStack : Nat) (abortPre : SepProp)
+    (B : CliSpqrSendBudgets) {smBuild : SignalMessageBuilder} {allowOtr : Prop} {mkgGen : MkgGenerator} {allowMlKem : Prop} (callocStack hookStack : Nat) (abortPre : SepProp)
     (nextPtr : BitVec 64) (dqTape : Dfrac) (tape : List (BitVec 8)) (pa2 sa2 calleeStack : Nat) (rb0 rb : MachineRegs)
     (s : CryptoVerification.LibsignalSpqrV1.Chunked.SendCt.HeaderReceived spqrPolyApi (spqrAuthApi F))
     (R_frame : SepProp) (hpl : CliSpqrSendPlacement pl) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl)
-    (hrt_ctx : ctx ⊢ RuntimeLoadedCtx pl) (deps : CliSpqrSendExtDeps onExit pl ctx m F K B)
-    (pdeps : CliSpqrSendPanicExtDeps onExit pl ctx m F B callocStack hookStack abortPre)
+    (hrt_ctx : ctx ⊢ RuntimeLoadedCtx pl) (deps : CliSpqrSendExtDeps onExit pl ctx m F K B smBuild allowOtr mkgGen allowMlKem)
+    (pdeps : CliSpqrSendPanicExtDeps onExit pl ctx m F B callocStack hookStack abortPre allowOtr allowMlKem)
+    (hmlkem : allowMlKem)
     (hsp_eq : rb.sp = rb0.sp - 0x1f80#64) (hsp_al : rb0.sp.toNat % 16 = 0)
     (hsp_cap : 0x1f80 + calleeStack ≤ rb0.sp.toNat) (hsimd0 : SimdCalleeSaved rb0 rb)
     (hx24 : rb.x24 = (rb0.sp - 0x1f80#64) + 0x950#64) (hx26 : rb.x26 = (rb0.sp - 0x1f80#64) + 0x1260#64)
@@ -701,7 +696,7 @@ theorem send_arm_header_received_reaches_extStuck {onExit : ProcessOutcome → P
   sym_bind_regs rb'
   let rand : List.Vector (BitVec 8) 32 := ⟨(coinsDraw tape 32).1, coinsDraw_fst_length tape 32⟩
   have hsp_rb' : rb'.sp = sp := hsp5
-  have hcall := deps.mlkem_encaps1_stuck rb' hdrPtr (sp + 0x1d70#64) esPtr ssPtr (sp + 0x1260#64)
+  have hcall := deps.mlkem_encaps1_stuck hmlkem rb' hdrPtr (sp + 0x1d70#64) esPtr ssPtr (sp + 0x1260#64)
     .full .full s.uc.hdr rand calleeStack
     (by rw [hsp_rb']; exact hsp_al16) hsn_ec hx0
     (by change rb5d4.x1 = _; rw [hx1, hhdr_len]) hx2 hx3 hx4 hx5 hx6 hx8
@@ -713,10 +708,11 @@ theorem send_arm_header_received_reaches_extStuck {onExit : ProcessOutcome → P
 `¬ SpqrSendSampleNttTerminates F stateBs (coinsTapePad tape)`. -/
 theorem spqr_send_coins_stuck {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx] (m : MallocngIface onExit pl)
-    (F : ShaCompress) (K : MlKem) (B : CliSpqrSendBudgets) (callocStack hookStack : Nat)
+    (F : ShaCompress) (K : MlKem) (B : CliSpqrSendBudgets) {smBuild : SignalMessageBuilder} {allowOtr : Prop} {mkgGen : MkgGenerator} {allowMlKem : Prop} (callocStack hookStack : Nat)
     (abortPre : SepProp) (hpl : CliSpqrSendPlacement pl) (hctx : ctx ⊢ CliSpqrSendLoadedCtx pl)
-    (hrt_ctx : ctx ⊢ RuntimeLoadedCtx pl) (deps : CliSpqrSendExtDeps onExit pl ctx m F K B)
-    (pdeps : CliSpqrSendPanicExtDeps onExit pl ctx m F B callocStack hookStack abortPre)
+    (hrt_ctx : ctx ⊢ RuntimeLoadedCtx pl) (deps : CliSpqrSendExtDeps onExit pl ctx m F K B smBuild allowOtr mkgGen allowMlKem)
+    (pdeps : CliSpqrSendPanicExtDeps onExit pl ctx m F B callocStack hookStack abortPre allowOtr allowMlKem)
+    (hmlkem : allowMlKem)
     (rb : MachineRegs) (sretPtr stateHdrPtr nextPtr : BitVec 64)
     (dqState dqTape : Dfrac) (stateBs tape : List (BitVec 8)) (pa0 sa0 cap : Nat)
     (hsp : rb.sp.toNat % 16 = 0)
@@ -753,13 +749,13 @@ theorem spqr_send_coins_stuck {onExit : ProcessOutcome → Prop} {pl : LinkPlace
       fun rbArm st0 pa2 sa2 hfpb hsp_bnd hsp_eq hsimd hx19 _ hx24 hx25 hx26 hx28 hx29 hpa2 hsa2 => ?_)
   rcases hcases with ⟨s, hku, hnt⟩ | ⟨s, hhr, hhdr_len, hnt⟩
   · rw [hku] at hfpb; injection hfpb with hst0; subst hst0; dsimp only [armEntryOffset]
-    exact Reaches.mono_pre (Carbon.sepConj_mono_right ctx (by sep_cancel; exact Entails.rfl))
+    exact Reaches.mono_pre (AtomSep.sepConj_mono_right ctx (by sep_cancel; exact Entails.rfl))
       (send_arm_keys_unsampled_reaches_extStuck F K m B sretPtr nextPtr dqTape tape calleeStack rb rbArm s _
-        hpl hctx deps hsp hsp_bnd hsn3 hsn_fs hnt hsp_eq hx19 hx24 hx25 hx26 hx28 hx29)
+        hpl hctx deps hmlkem hsp hsp_bnd hsn3 hsn_fs hnt hsp_eq hx19 hx24 hx25 hx26 hx28 hx29)
   · rw [hhr] at hfpb; injection hfpb with hst0; subst hst0; dsimp only [armEntryOffset]
-    exact Reaches.mono_pre (Carbon.sepConj_mono_right ctx (by sep_cancel; exact Entails.rfl))
+    exact Reaches.mono_pre (AtomSep.sepConj_mono_right ctx (by sep_cancel; exact Entails.rfl))
       (send_arm_header_received_reaches_extStuck F K m B callocStack hookStack abortPre
         nextPtr dqTape tape pa2 sa2 calleeStack rb rbArm s _
-        hpl hctx hrt_ctx deps pdeps hsp_eq hsp hsp_bnd hsimd hx24 hx26 hx29 hhdr_len hnt hpa2 hsa2 hsn3 hsn4 hsn_ec)
+        hpl hctx hrt_ctx deps pdeps hmlkem hsp_eq hsp hsp_bnd hsimd hx24 hx26 hx29 hhdr_len hnt hpa2 hsa2 hsn3 hsn4 hsn_ec)
 
 end LibsignalBinary.Proofs.Cli.SpqrSend1a

@@ -27,8 +27,7 @@ public import LibsignalBinary.Specifications.CryptoGames.CKA.DDHDefs
 
 Contains the DSL-free single-session game codecs, per-query answer budgets (`sessionGameAnsBudget`),
 8 primitive `InSec*` suprema, closed-form `sessionAbstractBound`, `sessionKemFailProbSingle`, and
-Word-RAM time/advice budgets. The retired monolithic `SessionSecureAbstract*` statements have been
-relocated out of `Computational/Specifications/`.
+Word-RAM time/advice budgets for `Session/HeadlineClean.lean`.
 -/
 
 @[expose] public section

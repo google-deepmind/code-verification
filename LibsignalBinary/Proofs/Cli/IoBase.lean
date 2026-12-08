@@ -38,7 +38,7 @@ namespace LibsignalBinary.Proofs.Cli.IoBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   AbiSpec AbiCallOk SepProp SepPersistent Dfrac Entails MachineRegs CalleeSavedPreserved
   CodeAtomLoaded StackBelow Reaches
   regsOwn ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit tpidrOwn emp false_elim
@@ -48,7 +48,7 @@ open Carbon (
   sepConj_elim_left sepConj_elim_right sepConj_mono_right sepExists_intro sepExists_mono
   codeAtomLoaded_word_noReloc atomAddr_add_off_add4 zeroExtend_truncate32_of_lt sbfm64_sxtw
 )
-open Carbon.ObjLink (LinkPlacement CodeAtom relocSiteAt)
+open AtomSep.ObjLink (LinkPlacement CodeAtom relocSiteAt)
 open VerifiedLibraries.MuslRust (
   readAtom writeAtom syscall_cpAtom syscall_cp_cAtom syscall_retAtom errno_locationAtom
   ErrnoOwn syscallErrThreshold syscallRetOkSpec syscall_ret_sym_fast_ok
@@ -194,14 +194,6 @@ theorem errnoValOwn_entails_errnoOwn (val : BitVec 32) :
   pre := fun _ => emp
   post := fun _ rb' => ⌜rb'.x0 = tp - 0xa4#64⌝
 
-theorem errnoLocationPtrSpec_frameX16 (tp : BitVec 64) :
-    (errnoLocationPtrSpec tp).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem errnoLocationPtrSpec_frameX30 (tp : BitVec 64) :
-    (errnoLocationPtrSpec tp).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
 /-- `__errno_location` (`2` underscores) returns `tp - 0xa4#64`. -/
 theorem errno_location_two_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     (tp : BitVec 64)
@@ -239,16 +231,6 @@ theorem errno_location_two_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkP
     fsEntries dqFs entries ∗
     ptsTo pathPtr dqPath (pathBytes ++ [0#8]) ∗
     ErrnoValOwn 2#32
-
-theorem muslOpenEnoentValSpec_frameX16 (pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes : List (BitVec 8)) :
-    (muslOpenEnoentValSpec pathPtr dqFs dqPath entries pathBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem muslOpenEnoentValSpec_frameX30 (pathPtr : BitVec 64) (dqFs dqPath : Dfrac)
-    (entries : FsPath → Option FsEntry) (pathBytes : List (BitVec 8)) :
-    (muslOpenEnoentValSpec pathPtr dqFs dqPath entries pathBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Musl `open(pathPtr, O_RDONLY | O_CLOEXEC)` on a missing path sets `errno := ENOENT` (`2#32`)
 and returns `-1#64` (`0-sorry`). -/
@@ -290,16 +272,6 @@ theorem musl_open_enoent_val_ok {onExit : ProcessOutcome → Prop} {pl : LinkPla
     fsEntries dqFs entries ∗
     ptsTo rb.x1 .full chunk ∗
     ptsToUninit (rb.x1 + BitVec.ofNat 64 chunk.length) (rb.x2.toNat - chunk.length)
-
-theorem muslReadFileSpec_frameX16 (fd : BitVec 64) (dqFs : Dfrac) (desc : FdEntry)
-    (entries : FsPath → Option FsEntry) (content : List (BitVec 8)) :
-    (muslReadFileSpec fd dqFs desc entries content).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem muslReadFileSpec_frameX30 (fd : BitVec 64) (dqFs : Dfrac) (desc : FdEntry)
-    (entries : FsPath → Option FsEntry) (content : List (BitVec 8)) :
-    (muslReadFileSpec fd dqFs desc entries content).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Musl `read` (`readAtom`) satisfies `muslReadFileSpec` (`0-sorry`). -/
 theorem musl_read_file_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -343,16 +315,6 @@ theorem musl_read_file_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
     fdOwn fd .full { desc with offset := desc.offset + writeBytes.length } ∗
     fsEntries .full (updateFsEntries entries normPath (some (.file newContent))) ∗
     ptsTo rb.x1 dqBuf writeBytes
-
-theorem muslWriteFileSpec_frameX16 (fd : BitVec 64) (dqBuf : Dfrac) (desc : FdEntry)
-    (entries : FsPath → Option FsEntry) (content writeBytes : List (BitVec 8)) :
-    (muslWriteFileSpec fd dqBuf desc entries content writeBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem muslWriteFileSpec_frameX30 (fd : BitVec 64) (dqBuf : Dfrac) (desc : FdEntry)
-    (entries : FsPath → Option FsEntry) (content writeBytes : List (BitVec 8)) :
-    (muslWriteFileSpec fd dqBuf desc entries content writeBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /-- Musl `write` (`writeAtom`) satisfies `muslWriteFileSpec` (`0-sorry`). -/
 theorem musl_write_file_sym_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -423,15 +385,7 @@ writes all of `bytes` to `stdoutStream` in `≤ 0x7ffff000`-byte chunks and retu
     ptsTo basePtr dq bytes ∗
     stdoutStream (outBytes ++ bytes)
 
-theorem writeStdoutSpec_frameX16 (basePtr : BitVec 64) (dq : Dfrac)
-    (bytes outBytes : List (BitVec 8)) :
-    (writeStdoutSpec basePtr dq bytes outBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem writeStdoutSpec_frameX30 (basePtr : BitVec 64) (dq : Dfrac)
-    (bytes outBytes : List (BitVec 8)) :
-    (writeStdoutSpec basePtr dq bytes outBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames writeStdoutSpec
 
 /-- Callee-saved registers not saved in `write_stdout`'s 64-byte frame (`x25..x28`, `d8..d15`). -/
 private def WriteStdoutUntouchedCs (rb rbL : MachineRegs) : Prop :=
@@ -505,7 +459,7 @@ private theorem write_stdout_loop {onExit : ProcessOutcome → Prop} {pl : LinkP
           stdoutStream (outBytes ++ bytes.take written))
         (fun pc' =>
           ⌜pc' = rb.x30⌝ ∗
-            Carbon.sepExists fun rb' =>
+            AtomSep.sepExists fun rb' =>
               ⌜CalleeSavedPreserved rb rb'⌝ ∗
                 regsOwn rb' ∗
                   StackBelow rb.sp 96 ∗

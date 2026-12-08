@@ -51,7 +51,7 @@ open LibsignalBinary.Proofs.ExecveLink (
 )
 
 private theorem fastCheckSampleNttSymtab_congr (elfBytes : List (BitVec 8))
-    (fileSize symStart : Nat) (pl1 pl2 : Carbon.ObjLink.LinkPlacement)
+    (fileSize symStart : Nat) (pl1 pl2 : AtomSep.ObjLink.LinkPlacement)
     (hsym : pl1.symAddr = pl2.symAddr) :
     fastCheckSampleNttSymtab elfBytes fileSize symStart pl1 =
       fastCheckSampleNttSymtab elfBytes fileSize symStart pl2 := by
@@ -59,8 +59,8 @@ private theorem fastCheckSampleNttSymtab_congr (elfBytes : List (BitVec 8))
   simp only [hsym]
 
 private theorem cliBin_symtab_ok :
-    fastCheckSampleNttSymtab cliElfBytes 1523448 0x144990 cliBinPl = true :=
-  (fastCheckSampleNttSymtab_congr cliElfBytes 1523448 0x144990 cliBinPl libsignalCliBinPl rfl).trans
+    fastCheckSampleNttSymtab cliElfBytes 1523448 0x124590 cliBinPl = true :=
+  (fastCheckSampleNttSymtab_congr cliElfBytes 1523448 0x124590 cliBinPl libsignalCliBinPl rfl).trans
     libsignalCliBin_symtab_ok
 
 /-- Concrete extended functional correctness and progress of `cliElfBytes` (`0-sorry` wrapper over
@@ -76,7 +76,7 @@ theorem cliElf_extended_correct_proof :
     9
     5
     1523448
-    0x144990
+    0x124590
     libsignalCliBinPhdrBytes
     libsignalCliBinPtTlsInitBytes
     libsignalCliBinLoadedCtx
@@ -102,7 +102,7 @@ theorem libsignal_cli_pq_binary_correct_proof :
     9
     5
     1523448
-    0x144990
+    0x124590
     libsignalCliBinPhdrBytes
     libsignalCliBinPtTlsInitBytes
     libsignalCliBinLoadedCtx

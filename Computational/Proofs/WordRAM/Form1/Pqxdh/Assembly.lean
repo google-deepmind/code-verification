@@ -339,35 +339,98 @@ variable (S : Setup) (b : QueryBudget) (w : ℕ) (R : AuthReds)
 
 end AuthReds
 
-/-- **Advantage link** for `Auth`. -/
+/-- The ten Audit-M5 `Auth` transducers (split send/recv arms for `gdh`, `ck`, and `mk`). -/
+structure AuthM5Reds where
+  sig     : OracleRAMTransducer
+  gdhSend : OracleRAMTransducer
+  gdhRecv : OracleRAMTransducer
+  ckSend  : OracleRAMTransducer
+  ckRecv  : OracleRAMTransducer
+  mkSend  : OracleRAMTransducer
+  mkRecv  : OracleRAMTransducer
+  int     : OracleRAMTransducer
+  shcr    : TwoStageRAMTransducer
+  cpa     : TwoStageRAMTransducer
+
+namespace AuthM5Reds
+
+variable (S : Setup) (b : QueryBudget) (w : ℕ) (R : AuthM5Reds)
+  (A : BoundedAdv (AuthAdversary S) b)
+
+@[expose] def sigAdv : GapSigEufCmaAdv :=
+  sigAdvOf w R.sig (authGame S) A.1.run b.q_total
+    (2 * min S.N_spk_tot S.N_recv) (authGdhQueryBudget S b) (gdhPrimQueryBudget S b)
+
+@[expose] def shcrAdv : KemShCrAdv :=
+  shcrAdvOf w R.shcr (authGame S) A.1.run b.q_total (primQueryBudget S b)
+
+@[expose] def gdhSendAdv : GapDhWithSignAdv :=
+  gdhAdvOf w R.gdhSend (authGame S) A.1.run b.q_total
+    (authGdhQueryBudget S b) (2 * min S.N_spk_tot S.N_recv) (gdhPrimQueryBudget S b)
+
+@[expose] def gdhRecvAdv : GapDhWithSignAdv :=
+  gdhAdvOf w R.gdhRecv (authGame S) A.1.run b.q_total
+    (authGdhQueryBudget S b) (2 * min S.N_spk_tot S.N_recv) (gdhPrimQueryBudget S b)
+
+@[expose] def ckSendAdv : PrfCkAdv :=
+  ckAdvOf w R.ckSend (authGame S) A.1.run b.q_total (primQueryBudget S b)
+
+@[expose] def ckRecvAdv : PrfCkAdv :=
+  ckAdvOf w R.ckRecv (authGame S) A.1.run b.q_total (primQueryBudget S b)
+
+@[expose] def mkSendAdv : PrfMsgKeysAdv :=
+  mkAdvOf w R.mkSend (authGame S) A.1.run b.q_total (S.N_recv_tot + 1) (primQueryBudget S b)
+
+@[expose] def mkRecvAdv : PrfMsgKeysAdv :=
+  mkAdvOf w R.mkRecv (authGame S) A.1.run b.q_total (S.N_recv_tot + 1) (primQueryBudget S b)
+
+@[expose] def cpaAdv : AeadIndCpaAdv :=
+  cpaAdvOf w R.cpa (authGame S) A.1.run b.q_total (primQueryBudget S b)
+
+@[expose] def intAdv : PrfHmacAdv :=
+  intAdvOf w R.int (authGame S) A.1.run b.q_total (S.N_recv_tot + 1) (primQueryBudget S b)
+
+end AuthM5Reds
+
+/-- **Advantage link** for `Auth` (10 Audit-M5 arms). -/
 @[expose] def AuthAdvLink (S : Setup) (RD : Auth1KeyReductionFamily S) (b : QueryBudget) (w : ℕ)
-    (R : AuthReds) (A : BoundedAdv (AuthAdversary S) b) : Prop :=
+    (R : AuthM5Reds) (A : BoundedAdv (AuthAdversary S) b) : Prop :=
   ∀ P : Primitives, CryptoWellFormedPrimitivesδ P →
     GapSigEufCma P P.isValidDhTriple (R.sigAdv S b w A) =
         GapSigEufCma P P.isValidDhTriple (RD.sig b A) ∧
       KemShCr P (R.shcrAdv S b w A) = KemShCr P (RD.shcr b A) ∧
-      GapDhWithSign P P.isValidDhTriple P.pow8 (R.gdhAdv S b w A) =
-        GapDhWithSign P P.isValidDhTriple P.pow8 (RD.gdh b A) ∧
-      PrfChainKey P (R.ckAdv S b w A) = PrfChainKey P (RD.ck b A) ∧
-      PrfMsgKeys P (R.mkAdv S b w A) = PrfMsgKeys P (RD.mk b A) ∧
+      GapDhWithSign P P.isValidDhTriple P.pow8 (R.gdhSendAdv S b w A) =
+        GapDhWithSign P P.isValidDhTriple P.pow8 (RD.gdhSend b A) ∧
+      GapDhWithSign P P.isValidDhTriple P.pow8 (R.gdhRecvAdv S b w A) =
+        GapDhWithSign P P.isValidDhTriple P.pow8 (RD.gdhRecv b A) ∧
+      PrfChainKey P (R.ckSendAdv S b w A) = PrfChainKey P (RD.ckSend b A) ∧
+      PrfChainKey P (R.ckRecvAdv S b w A) = PrfChainKey P (RD.ckRecv b A) ∧
+      PrfMsgKeys P (R.mkSendAdv S b w A) = PrfMsgKeys P (RD.mkSend b A) ∧
+      PrfMsgKeys P (R.mkRecvAdv S b w A) = PrfMsgKeys P (RD.mkRecv b A) ∧
       AeadIndCpa P (R.cpaAdv S b w A) = AeadIndCpa P (RD.cpa b A) ∧
       PrfHmac P (R.intAdv S b w A) = PrfHmac P (RD.int b A)
 
 /-- **Named hypotheses of the `Auth` word-RAM headline**, relative to a DSL family `RD`. -/
 structure Auth1KeyRAMHyps (S : Setup) (RD : Auth1KeyReductionFamily S) where
   /-- The transducers, uniform in `P` and `A`. -/
-  reds : QueryBudget → ℕ → ℕ → AuthReds
+  reds : QueryBudget → ℕ → ℕ → AuthM5Reds
   sigRes : ∀ b w n, AuthSide S b w n →
     Res1 S b w n (b.q_ro + b.q_roRoot) (authKindCounts b) (sigWire (authGame S)) (reds b w n).sig
-  gdhRes : ∀ b w n, AuthSide S b w n →
-    Res1 S b w n (b.q_ro + b.q_roRoot) (authKindCounts b) (gdhWire (authGame S)) (reds b w n).gdh
+  gdhSendRes : ∀ b w n, AuthSide S b w n →
+    Res1 S b w n (b.q_ro + b.q_roRoot) (authKindCounts b) (gdhWire (authGame S)) (reds b w n).gdhSend
+  gdhRecvRes : ∀ b w n, AuthSide S b w n →
+    Res1 S b w n (b.q_ro + b.q_roRoot) (authKindCounts b) (gdhWire (authGame S)) (reds b w n).gdhRecv
   shcrRes : ∀ b w n, AuthSide S b w n →
     Res2 S b w n (b.q_ro + b.q_roRoot) (authKindCounts b) (shcrWire (authGame S))
       (reds b w n).shcr
-  ckRes : ∀ b w n, AuthSide S b w n →
-    Res1 S b w n (b.q_ro + b.q_roRoot) (authKindCounts b) (ckWire (authGame S)) (reds b w n).ck
-  mkRes : ∀ b w n, AuthSide S b w n →
-    Res1 S b w n (b.q_ro + b.q_roRoot) (authKindCounts b) (mkWire (authGame S)) (reds b w n).msgk
+  ckSendRes : ∀ b w n, AuthSide S b w n →
+    Res1 S b w n (b.q_ro + b.q_roRoot) (authKindCounts b) (ckWire (authGame S)) (reds b w n).ckSend
+  ckRecvRes : ∀ b w n, AuthSide S b w n →
+    Res1 S b w n (b.q_ro + b.q_roRoot) (authKindCounts b) (ckWire (authGame S)) (reds b w n).ckRecv
+  mkSendRes : ∀ b w n, AuthSide S b w n →
+    Res1 S b w n (b.q_ro + b.q_roRoot) (authKindCounts b) (mkWire (authGame S)) (reds b w n).mkSend
+  mkRecvRes : ∀ b w n, AuthSide S b w n →
+    Res1 S b w n (b.q_ro + b.q_roRoot) (authKindCounts b) (mkWire (authGame S)) (reds b w n).mkRecv
   cpaRes : ∀ b w n, AuthSide S b w n →
     Res2 S b w n (b.q_ro + b.q_roRoot) (authKindCounts b) (cpaWire (authGame S)) (reds b w n).cpa
   intRes : ∀ b w n, AuthSide S b w n →

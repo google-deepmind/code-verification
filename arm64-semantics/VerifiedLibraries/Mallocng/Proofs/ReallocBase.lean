@@ -39,8 +39,8 @@ namespace VerifiedLibraries.Mallocng
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 open VerifiedLibraries.MuslRust
 
 /-! ## 1. Consolidation Extra Invariants & `memcpyVecPrefixSpec` -/
@@ -106,13 +106,7 @@ def memcpyVecPrefixSpec (bs : List (BitVec 8)) (copyLen : Nat) : AbiSpec where
     ptsTo rb.x1 .full bs ∗
     ptsToUninit (rb.x1 + BitVec.ofNat 64 bs.length) (copyLen - bs.length)
 
-theorem memcpyVecPrefixSpec_frameX16 (bs : List (BitVec 8)) (copyLen : Nat) :
-    (memcpyVecPrefixSpec bs copyLen).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem memcpyVecPrefixSpec_frameX30 (bs : List (BitVec 8)) (copyLen : Nat) :
-    (memcpyVecPrefixSpec bs copyLen).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames memcpyVecPrefixSpec
 
 private theorem bupd_left_sep_r {P Q R : SepProp} (h : P ⊢ |==> Q) : (P ∗ R) ⊢ |==> (Q ∗ R) :=
   Entails.trans (sepConj_mono h Entails.rfl) (bupd_frame_r Q R)
@@ -148,7 +142,7 @@ theorem memcpyVecPrefix_ok_at {vg : VaGranularity} {onExit : ProcessOutcome → 
         (deps.Ctx ∗ regsOwn rb0 ∗ StackBelow rb0.sp 0 ∗
           ptsToUninit rb0.x0 copyLen ∗ ptsTo rb0.x1 .full bs)) := by sep_frame
   refine Reaches.mono_pre hpre_mat ?_
-  refine Carbon.Reaches.materialize_uninit
+  refine AtomSep.Reaches.materialize_uninit
     (rb0.x1 + BitVec.ofNat 64 bs.length) (copyLen - bs.length) fun tailBs htail => ?_
   have hap_len : bs.length + tailBs.length ≤ 2 ^ 64 := by omega
   have hcall := deps.memcpy_uninit_ok .full (bs ++ tailBs) rb0 0 hsp0 (Nat.le_refl 0)
@@ -274,15 +268,7 @@ def mallocNonOomSpecAt (vg : VaGranularity) (heap : Nat → Nat → SepProp)
     mallocNonOomSpecAt .gib64 heap block physAvail slotsAvail stackNeed =
       mallocNonOomSpec heap block physAvail slotsAvail stackNeed := rfl
 
-theorem mallocNonOomSpecAt_frameX16 (vg : VaGranularity) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (physAvail slotsAvail stackNeed : Nat) :
-    (mallocNonOomSpecAt vg heap block physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem mallocNonOomSpecAt_frameX30 (vg : VaGranularity) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (physAvail slotsAvail stackNeed : Nat) :
-    (mallocNonOomSpecAt vg heap block physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames mallocNonOomSpecAt
 
 /-- Granularity-parameterized non-OOM AAPCS64 `realloc(NULL, req)` contract
     (`req ≤ maxMallocReqAt vg`; reduces definitionally to `reallocNullNonOomSpec` at `.gib64`). -/
@@ -304,15 +290,7 @@ def reallocNullNonOomSpecAt (vg : VaGranularity) (heap : Nat → Nat → SepProp
     reallocNullNonOomSpecAt .gib64 heap block physAvail slotsAvail stackNeed =
       reallocNullNonOomSpec heap block physAvail slotsAvail stackNeed := rfl
 
-theorem reallocNullNonOomSpecAt_frameX16 (vg : VaGranularity) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (physAvail slotsAvail stackNeed : Nat) :
-    (reallocNullNonOomSpecAt vg heap block physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem reallocNullNonOomSpecAt_frameX30 (vg : VaGranularity) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (physAvail slotsAvail stackNeed : Nat) :
-    (reallocNullNonOomSpecAt vg heap block physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames reallocNullNonOomSpecAt
 
 /-- Granularity-parameterized non-OOM AAPCS64 `realloc(ptr, newReq)` growth contract
     (`newReq ≤ maxMallocReqAt vg`; reduces definitionally to `reallocGrowSpec` at `.gib64`). -/
@@ -342,17 +320,7 @@ def reallocGrowSpecAt (vg : VaGranularity) (heap : Nat → Nat → SepProp)
     reallocGrowSpecAt .gib64 heap block ptr bs oldReq physAvail slotsAvail stackNeed =
       reallocGrowSpec heap block ptr bs oldReq physAvail slotsAvail stackNeed := rfl
 
-theorem reallocGrowSpecAt_frameX16 (vg : VaGranularity) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (bs : List (BitVec 8))
-    (oldReq physAvail slotsAvail stackNeed : Nat) :
-    (reallocGrowSpecAt vg heap block ptr bs oldReq physAvail slotsAvail stackNeed).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem reallocGrowSpecAt_frameX30 (vg : VaGranularity) (heap : Nat → Nat → SepProp)
-    (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64) (bs : List (BitVec 8))
-    (oldReq physAvail slotsAvail stackNeed : Nat) :
-    (reallocGrowSpecAt vg heap block ptr bs oldReq physAvail slotsAvail stackNeed).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames reallocGrowSpecAt
 
 /-- Return postcondition of `reallocGrowSpec` / `reallocGrowSpecAt vg` (`stackNeed := 4960`)
     over `MallocngHeapAt vg γ pl`. -/
@@ -428,7 +396,7 @@ theorem step_realloc_epilogue_294_gen {onExit : ProcessOutcome → Prop}
   have hsp'_al : sp'.toNat % 16 = 0 := sp_sub80_aligned16 hsp0 hsp80
   have hsp_back : sp' + 80#64 = rb0.sp := by dsimp only [sp']; bv_omega
   have hrb : rb = { rb with sp := sp', x20 := newPtr } := by
-    rw [Carbon.MachineRegs.eta_eq rb, hf.sp_eq, hx20]
+    rw [AtomSep.MachineRegs.eta_eq rb, hf.sp_eq, hx20]
   rcases hf with ⟨_, hx27, hx28, hd8, hd9, hd10, hd11, hd12, hd13, hd14, hd15⟩
   let tailRes : SepProp :=
     ptsTo newPtr .full bs ∗ ptsToUninit (newPtr + BitVec.ofNat 64 bs.length) (newReq - bs.length) ∗
@@ -545,7 +513,7 @@ theorem step_realloc_epilogue_28c_gen {onExit : ProcessOutcome → Prop}
       dsimp only [sp']; rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 80 ≤ rb0.sp.toNat; omega))]; rfl
     omega
   have hregs : regsOwn rb = regsOwn { rb with sp := sp', x20 := newPtr } := by
-    congr 1; rw [Carbon.MachineRegs.eta_eq rb, hf.sp_eq, hx20]
+    congr 1; rw [AtomSep.MachineRegs.eta_eq rb, hf.sp_eq, hx20]
   unfold reallocStackFullSep
   rw [hregs]; sym_steps 2
   refine reaches_bind_regs_realloc fun rb1 hrb1 => ?_

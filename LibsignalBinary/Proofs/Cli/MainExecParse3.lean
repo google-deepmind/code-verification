@@ -40,18 +40,17 @@ namespace LibsignalBinary.Proofs.Cli.MainExecParse3
 
 open Arm64 ProofLib
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp SepPersistent Entails CodeAtomLoaded MachineRegs StackBelow
   CalleeSavedPreserved Reaches ptsTo ptsToUninit regsOwn
 )
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.Mallocng (
   MallocngIface freeBlockBudgetSpec_frameX16 freeBlockBudgetSpec_frameX30
 )
 open VerifiedLibraries.Mallocng.Pure (freePhysRefund)
-open LibsignalBinary.Proofs.Cli.Base (CliLoadedCtx)
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmLoadedCtx)
-open LibsignalBinary.Proofs.Cli.HrmSpecs (cliAllLoadedCtx_to_hrm)
+open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliMainCoreLoadedCtx)
+open LibsignalBinary.Proofs.Cli.HrmSpecs (cliAllLoadedCtx_to_mainCore)
 open LibsignalBinary.Proofs.Cli.IoDefs (
   readSavedFrame reaches_inspect_regs reaches_bupd_focus
   readSlice_zero_leBytes64_pair readSlice_zero_leBytes64_pair_append
@@ -108,14 +107,14 @@ theorem split_frame_1152 (spF : BitVec 64) (_h : spF.toNat + 1152 ≤ 2 ^ 64) :
         ptsToUninit (spF + 0x1d0#64) 320 ∗
         ptsToUninit (spF + 0x310#64) 24 ∗
         ptsToUninit (spF + 0x328#64) 344) := by
-  have s1 := Carbon.ptsToUninit_add (addr := spF) (m := 8) (n := 1144) (by decide)
-  have s2 := Carbon.ptsToUninit_add (addr := spF + 8#64) (m := 432) (n := 712) (by decide)
+  have s1 := AtomSep.ptsToUninit_add (addr := spF) (m := 8) (n := 1144) (by decide)
+  have s2 := AtomSep.ptsToUninit_add (addr := spF + 8#64) (m := 432) (n := 712) (by decide)
   have a2 : (spF + 8#64) + BitVec.ofNat 64 432 = spF + 0x1b8#64 := by rw [BitVec.add_assoc]; rfl
-  have s3 := Carbon.ptsToUninit_add (addr := spF + 0x1b8#64) (m := 24) (n := 688) (by decide)
+  have s3 := AtomSep.ptsToUninit_add (addr := spF + 0x1b8#64) (m := 24) (n := 688) (by decide)
   have a3 : (spF + 0x1b8#64) + BitVec.ofNat 64 24 = spF + 0x1d0#64 := by rw [BitVec.add_assoc]; rfl
-  have s4 := Carbon.ptsToUninit_add (addr := spF + 0x1d0#64) (m := 320) (n := 368) (by decide)
+  have s4 := AtomSep.ptsToUninit_add (addr := spF + 0x1d0#64) (m := 320) (n := 368) (by decide)
   have a4 : (spF + 0x1d0#64) + BitVec.ofNat 64 320 = spF + 0x310#64 := by rw [BitVec.add_assoc]; rfl
-  have s5 := Carbon.ptsToUninit_add (addr := spF + 0x310#64) (m := 24) (n := 344) (by decide)
+  have s5 := AtomSep.ptsToUninit_add (addr := spF + 0x310#64) (m := 24) (n := 344) (by decide)
   have a5 : (spF + 0x310#64) + BitVec.ofNat 64 24 = spF + 0x328#64 := by rw [BitVec.add_assoc]; rfl
   rw [s1, s2, a2, s3, a3, s4, a4, s5, a5]
 
@@ -139,12 +138,10 @@ theorem main_ret_exit_epilogue {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       (ctx ∗ regsOwn rb ∗ StackBelow (rb0.sp - 1248#64) (mainStackRem m rstk) ∗
         ptsToUninit (rb0.sp - 1248#64) 1152 ∗ readSavedFrame rb0 ∗
         MainCstrBufOwn m.Block cstrBufPtr pairs ∗ m.Heap pa sa ∗ rest)
-      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ Carbon.sepExists fun rb' =>
+      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ AtomSep.sepExists fun rb' =>
         ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗
           StackBelow rb0.sp (mainStackNeed m rstk) ∗ postRes rb') := by
-  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl :=
-    Entails.trans (cliAllLoadedCtx_to_hrm deps.loadedCtx)
-      (by unfold CliHrmLoadedCtx CliLoadedCtx; sep_cancel)
+  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl := deps.mainCode
   have hven_b80 := deps.placement.hrm.no_veneers mainAtom.id 0xb80
   obtain ⟨_, hspF_al, _, _, _⟩ := spF_props m rstk hsp0_al hsp0_bnd
   have h96_le : 96#64 ≤ rb0.sp := by
@@ -162,7 +159,7 @@ theorem main_ret_exit_epilogue {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       Reaches onExit (pl.atomAddr mainAtom.id + 0xb84#64)
         (ctx ∗ regsOwn rbE ∗ StackBelow (rb0.sp - 1248#64) (mainStackRem m rstk) ∗
           ptsToUninit (rb0.sp - 1248#64) 1152 ∗ readSavedFrame rb0 ∗ m.Heap pa' sa ∗ rest)
-        (fun pc' => ⌜pc' = rb0.x30⌝ ∗ Carbon.sepExists fun rb' =>
+        (fun pc' => ⌜pc' = rb0.x30⌝ ∗ AtomSep.sepExists fun rb' =>
           ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗
             StackBelow rb0.sp (mainStackNeed m rstk) ∗ postRes rb') := by
     intro pa' rbE hpa_le hspE h26E hsimdE
@@ -176,7 +173,7 @@ theorem main_ret_exit_epilogue {onExit : ProcessOutcome → Prop} {pl : LinkPlac
     have hfree1 : (StackBelow ((rb0.sp - 96#64) - 1152#64) (mainStackRem m rstk) ∗
         ptsToUninit ((rb0.sp - 96#64) - 1152#64) 1152) =
         StackBelow (rb0.sp - 96#64) (mainStackRem m rstk + 1152) :=
-      Carbon.stackBelow_free_uninit (sp := rb0.sp - 96#64) (rem := mainStackRem m rstk)
+      AtomSep.stackBelow_free_uninit (sp := rb0.sp - 96#64) (rem := mainStackRem m rstk)
         (frame := 1152) h96_bnd
     have h1152_comm : mainStackRem m rstk + 1152 = 1152 + mainStackRem m rstk := Nat.add_comm _ _
     refine Reaches.mono_pre
@@ -198,11 +195,11 @@ theorem main_ret_exit_epilogue {onExit : ProcessOutcome → Prop} {pl : LinkPlac
           ptsTo ((rb0.sp - 96#64) + 64#64) .full (leBytes64 rb0.x22 ++ leBytes64 rb0.x21) ∗
           ptsTo ((rb0.sp - 96#64) + 80#64) .full (leBytes64 rb0.x20 ++ leBytes64 rb0.x19)) ⊢
         |==> ptsToUninit (rb0.sp - 96#64) 96 := by
-      have u1 := Carbon.ptsToUninit_add (addr := rb0.sp - 96#64) (m := 16) (n := 80) (by decide)
-      have u2 := Carbon.ptsToUninit_add (addr := (rb0.sp - 96#64) + 16#64) (m := 16) (n := 64) (by decide)
-      have u3 := Carbon.ptsToUninit_add (addr := (rb0.sp - 96#64) + 32#64) (m := 16) (n := 48) (by decide)
-      have u4 := Carbon.ptsToUninit_add (addr := (rb0.sp - 96#64) + 48#64) (m := 16) (n := 32) (by decide)
-      have u5 := Carbon.ptsToUninit_add (addr := (rb0.sp - 96#64) + 64#64) (m := 16) (n := 16) (by decide)
+      have u1 := AtomSep.ptsToUninit_add (addr := rb0.sp - 96#64) (m := 16) (n := 80) (by decide)
+      have u2 := AtomSep.ptsToUninit_add (addr := (rb0.sp - 96#64) + 16#64) (m := 16) (n := 64) (by decide)
+      have u3 := AtomSep.ptsToUninit_add (addr := (rb0.sp - 96#64) + 32#64) (m := 16) (n := 48) (by decide)
+      have u4 := AtomSep.ptsToUninit_add (addr := (rb0.sp - 96#64) + 48#64) (m := 16) (n := 32) (by decide)
+      have u5 := AtomSep.ptsToUninit_add (addr := (rb0.sp - 96#64) + 64#64) (m := 16) (n := 16) (by decide)
       have a2 : ((rb0.sp - 96#64) + 16#64) + BitVec.ofNat 64 16 = (rb0.sp - 96#64) + 32#64 := by rw [BitVec.add_assoc]; rfl
       have a3 : ((rb0.sp - 96#64) + 32#64) + BitVec.ofNat 64 16 = (rb0.sp - 96#64) + 48#64 := by rw [BitVec.add_assoc]; rfl
       have a4 : ((rb0.sp - 96#64) + 48#64) + BitVec.ofNat 64 16 = (rb0.sp - 96#64) + 64#64 := by rw [BitVec.add_assoc]; rfl
@@ -217,7 +214,7 @@ theorem main_ret_exit_epilogue {onExit : ProcessOutcome → Prop} {pl : LinkPlac
       sep_frame
     have hfree2 : (StackBelow (rb0.sp - 96#64) (1152 + mainStackRem m rstk) ∗
         ptsToUninit (rb0.sp - 96#64) 96) = StackBelow rb0.sp (mainStackNeed m rstk) := by
-      have h := Carbon.stackBelow_free_uninit (sp := rb0.sp) (rem := 1152 + mainStackRem m rstk)
+      have h := AtomSep.stackBelow_free_uninit (sp := rb0.sp) (rem := 1152 + mainStackRem m rstk)
         (frame := 96) (by dsimp [mainStackNeed] at hsp0_bnd; omega)
       have hc : (1152 + mainStackRem m rstk) + 96 = mainStackNeed m rstk := by
         dsimp [mainStackRem, mainStackNeed]; omega
@@ -229,9 +226,9 @@ theorem main_ret_exit_epilogue {onExit : ProcessOutcome → Prop} {pl : LinkPlac
           (Q := ctx ∗ regsOwn rbFin ∗ StackBelow rb0.sp (mainStackNeed m rstk) ∗
             (m.Heap pa' sa ∗ rest))
           (by rw [← hfree2]; sep_perm) ?_
-        exact Carbon.sepConj_mono Entails.rfl
-          (Carbon.sepConj_mono Entails.rfl
-            (Carbon.sepConj_mono Entails.rfl (hpost pa' rbFin hpa_le hx0_fin)))) ?_
+        exact AtomSep.sepConj_mono Entails.rfl
+          (AtomSep.sepConj_mono Entails.rfl
+            (AtomSep.sepConj_mono Entails.rfl (hpost pa' rbFin hpa_le hx0_fin)))) ?_
     have ⟨d8, d9, d10, d11, d12, d13, d14, d15⟩ := hsimdE
     rw [hrbFin]
     sym_ret
@@ -307,12 +304,10 @@ theorem main_free_strvec_exit2 {onExit : ProcessOutcome → Prop} {pl : LinkPlac
         ptsToUninit (rb0.sp - 1248#64) 1152 ∗ readSavedFrame rb0 ∗
         MainCstrBufOwn m.Block cstrBufPtr pairs ∗
         MainStrVecOwn m.Block strCap strBufPtr pairs ∗ m.Heap pa sa ∗ rest)
-      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ Carbon.sepExists fun rb' =>
+      (fun pc' => ⌜pc' = rb0.x30⌝ ∗ AtomSep.sepExists fun rb' =>
         ⌜CalleeSavedPreserved rb0 rb'⌝ ∗ regsOwn rb' ∗
           StackBelow rb0.sp (mainStackNeed m rstk) ∗ postRes rb') := by
-  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl :=
-    Entails.trans (cliAllLoadedCtx_to_hrm deps.loadedCtx)
-      (by unfold CliHrmLoadedCtx CliLoadedCtx; sep_cancel)
+  have hcode : ctx ⊢ CodeAtomLoaded mainAtom pl := deps.mainCode
   have hven_b68 := deps.placement.hrm.no_veneers mainAtom.id 0xb68
   obtain ⟨_, hspF_al, _, _, _⟩ := spF_props m rstk hsp0_al hsp0_bnd
   let rb1 : MachineRegs := { rb with

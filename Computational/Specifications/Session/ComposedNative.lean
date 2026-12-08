@@ -24,13 +24,12 @@ public import VCVio.EvalDist.ProbabilityNotation
 # DSL-free session-statement components
 
 **Trusted in part.** See `Computational/docs/TRUSTED_BASE.md`. The promoted abstract word-RAM
-headline statements (`HeadlineAbstract.lean`) unfold 7 of 25 definitions from this file:
-`Encaps1Total`, `refineConst`, `eps0IdealUnit`, `DhKerUniform`, `smSchemeCoinLogged`,
-`gameRCoinLogged`, and `sessionKemFailProb`. The 12 `RefuseB0.*` definitions and 4 `prefix*Avg`
-helpers are used only by the intermediate Form-1 `HeadlineRAM.lean` / `BoundsNative.lean`
-statements, and `GameRCoinLoggedFaithful` and `paramsV1` are not unfolded by any headline
-statement (all 18 checked by Lean). Its import closure contains nothing from
-`Reductions/ReductionDsl/`.
+headline statements (`Session/HeadlineClean.lean`, `Composition/HeadlineClean.lean`,
+`LibsignalCli/HeadlineKeygenClean.lean`) unfold `Encaps1Total`, `refineConst`, `eps0IdealUnit`, and
+`DhKerUniform`; the remaining `RefuseB0.*`, `prefix*Avg`, `paramsV1`, and legacy coin-logged
+definitions (`smSchemeCoinLogged`, `gameRCoinLogged`, `GameRCoinLoggedFaithful`,
+`sessionKemFailProb`) are retained for proof-internal compatibility and checked by Lean. Its import
+closure contains nothing from `Proofs/ReductionDsl/`.
 
 The definitions below were moved verbatim (same names, same namespace) out of
 `Computational/Proofs/LegacySpec/Session/StatementComposed.lean` and
@@ -48,6 +47,8 @@ that the word-RAM session statements can use them without importing `ReductionDs
 -/
 
 @[expose] public section
+
+set_option autoImplicit false
 
 open scoped BigOperators
 open OracleComp OracleSpec MeasureTheory ENNReal
@@ -108,8 +109,10 @@ def onDeliver [DecidableEq C] (rs : RefuseState C) (P : Party) (c : C) : RefuseS
 
 end RefuseState
 
+/-- Stateful monad tracking `RefuseState C` while translating `SM.spec` queries. -/
 abbrev RefuseM (St Msg Coins C : Type) := StateT (RefuseState C) (SM.AdversaryComp St Msg Coins C)
 
+/-- Forwards `transmit` queries and records accepted ciphertexts in `RefuseState`. -/
 def refuseTransmit {St Msg Coins C : Type} :
     QueryImpl ((Party × Msg × Option Coins) →ₒ Option C) (RefuseM St Msg Coins C) :=
   fun ⟨P, m, r⟩ => do
@@ -121,6 +124,7 @@ def refuseTransmit {St Msg Coins C : Type} :
     | none => pure ()
     return res
 
+/-- Forwards `chall` queries and records accepted challenge ciphertexts in `RefuseState`. -/
 def refuseChall {St Msg Coins C : Type} :
     QueryImpl ((Party × Msg × Msg × Option Coins) →ₒ Option C) (RefuseM St Msg Coins C) :=
   fun ⟨P, m₀, m₁, r⟩ => do
@@ -132,6 +136,7 @@ def refuseChall {St Msg Coins C : Type} :
     | none => pure ()
     return res
 
+/-- Forwards `deliver` queries and updates `RefuseState` when a ciphertext is accepted. -/
 def refuseDeliver {St Msg Coins C : Type} [DecidableEq C] :
     QueryImpl ((Party × C) →ₒ Option (SM.RecvResult Msg)) (RefuseM St Msg Coins C) :=
   fun ⟨P, c⟩ => do
@@ -143,6 +148,7 @@ def refuseDeliver {St Msg Coins C : Type} [DecidableEq C] :
     | _ => pure ()
     return res
 
+/-- Forwards `inject` queries and updates `RefuseState` when a forged ciphertext is accepted. -/
 def refuseInject {St Msg Coins C : Type} :
     QueryImpl ((Party × C) →ₒ Option (SM.RecvResult Msg)) (RefuseM St Msg Coins C) :=
   fun ⟨P, c⟩ => do
@@ -165,6 +171,8 @@ def refuseCorr {St Msg Coins C : Type} :
     else
       StateT.lift (SM.corrQuery (Msg := Msg) (Coins := Coins) (C := C) P)
 
+/-- Combined `QueryImpl` assembling `refuseTransmit`, `refuseChall`, `refuseDeliver`,
+`refuseInject`, and `refuseCorr` over `unifSpec + SM.spec`. -/
 def refuseCorrB0Impl {St Msg Coins C : Type} [DecidableEq C] :
     QueryImpl (unifSpec + SM.spec St Msg Coins C) (RefuseM St Msg Coins C) :=
   let c : QueryImpl unifSpec (RefuseM St Msg Coins C) := fun n =>
@@ -247,6 +255,27 @@ violates `dh x Q ≠ 0`), mixed-order or twist cosets separate uniform `Pt` chal
 basepoint multiples in `CKA.corrGame`, and unclamped scalars fail at `x ≡ 0 (mod ℓ)`. -/
 def DhKerUniform {Pt : Type} (Dh : DHFun (BitVec 256) Pt) : Prop :=
   ∀ (s x : BitVec 256) (Q Q' : Pt), Dh.dh x Q = Dh.dh x Q' ↔ Dh.dh s Q = Dh.dh s Q'
+
+/-- Whether an `SM.spec` oracle query supplies adversary-chosen send coins (`r = some _`) to
+`transmit` or `chall`. -/
+def smSpecChoosesCoins {St Msg Coins C : Type} :
+    (SM.spec St Msg Coins C).Domain → Bool
+  | .inl (.inl (.inl (.inl (_, _, r)))) => r.isSome
+  | .inl (.inl (.inl (.inr (_, _, _, r)))) => r.isSome
+  | _ => false
+
+/-- Whether a `(unifSpec + SM.spec)` adversary query supplies adversary-chosen send coins
+(`r = some _`) to `transmit` or `chall`. -/
+def smChoosesCoins {St Msg Coins C : Type} :
+    (unifSpec + SM.spec St Msg Coins C).Domain → Bool
+  | .inr q => smSpecChoosesCoins (St := St) q
+  | .inl _ => false
+
+/-- Honest-send-coin predicate on an `SM.Adversary`: every `transmit` and `chall` query passes
+`r = none`, so the game draws fresh uniform SPQR V1 send coins (`$ᵗ BitVec 512`). Matches
+`CryptoGames.SM.HonestCoins` (`DEV-LS1`, `DEV-LS35`). -/
+def SMHonestSendCoins {St Msg Coins C : Type} (A : SM.Adversary St Msg Coins C) : Prop :=
+  A.IsQueryBoundP (fun t => smChoosesCoins (St := St) t = true) 0
 
 /-! ## Send-coin-logged R-game and ML-KEM failure term -/
 

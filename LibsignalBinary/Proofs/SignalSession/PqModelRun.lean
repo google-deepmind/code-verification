@@ -11,6 +11,7 @@ module
 
 public import LibsignalBinary.Specifications.SignalSession.PqDir
 import all Init.Data.Repr
+import LibsignalBinary.Proofs.ProtoCodecRoundTrip
 import LibsignalBinary.Proofs.RecordCodecs.RoundTrip
 import LibsignalBinary.Proofs.SignalSession.SM.RecordInj.Fields
 
@@ -1402,6 +1403,14 @@ private theorem pqRecvPrekey_observe_congr {X : UnreachedPqxdhPrimitives} {W : P
     p.2.1.head? ≠ some wireWhisper ∧ p.2.1.head? ≠ some wirePrekey ∧
     pqRecvInputs W p.1 p.2.1 p.2.2 = i
 
+/-- `(st, body, rc)` witnesses a rejected tag-3 pre-key (`3 ‖ body`, `PksmRejectedAt st body`)
+input `i` in `CliSpecPqxdh`'s domain. -/
+@[expose] def RecvPrekeyRejectWitness (W : PEParams) (i : Inputs)
+    (p : PqParty × List (BitVec 8) × BitVec 256) : Prop :=
+  PqxdhPartyInSpecDomain W p.1 ∧ p.2.1.length < 2 ^ 32 ∧
+    PksmRejectedAt p.1 p.2.1 ∧
+    pqRecvInputs W p.1 (wirePrekey :: p.2.1) p.2.2 = i
+
 open Classical in
 /-- Pure PQXDH directory model run: answers every input in `CliSpecPqxdh`'s domain with the
 model's outcome, and `none` elsewhere. -/
@@ -1437,6 +1446,11 @@ model's outcome, and `none` elsewhere. -/
       some (.exited 2 [] (filesOf i.files))
     else
       some (.exited 1 [] (filesOf i.files))
+  else if _h6 : ∃ p, RecvPrekeyRejectWitness W i p then
+    if i.stdin.length > stdinCapBytes then
+      some (.exited 2 [] (filesOf i.files))
+    else
+      some (.exited 1 [] (filesOf i.files))
   else none
 
 private theorem initWitness_argv {W : PEParams} {i : Inputs} {p} (h : InitWitness W i p) :
@@ -1467,11 +1481,232 @@ private theorem party_eq_of_pqInputs {W : PEParams} {st₁ st₂ : PqParty} {cmd
   rw [hp₁, hp₂, Option.some.injEq] at ha
   exact addrE_other_text_inj ha
 
+private theorem prostVarint_eq_aux :
+    ∀ (k n : ℕ), n < 128 ^ (k + 1) → n < 2 ^ 64 →
+      Prost.varint n = encodeVarintAux (k + 1) (BitVec.ofNat 64 n)
+  | k, n, hpow, h64 => by
+    rw [Prost.varint]
+    unfold encodeVarintAux
+    have htn : (BitVec.ofNat 64 n).toNat = n := by
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h64]
+    by_cases hn : n < 128
+    · simp only [hn, ↓reduceDIte, htn, ↓reduceIte, List.cons.injEq, and_true]
+      apply BitVec.eq_of_toNat_eq
+      simp
+    · cases k with
+      | zero => simp at hpow; omega
+      | succ k' =>
+        simp only [hn, ↓reduceDIte, htn, ↓reduceIte, List.cons.injEq]
+        refine ⟨?_, ?_⟩
+        · have h16 : ∀ a b : Fin 16,
+              (((BitVec.ofNat 8 (16 * a.1 + b.1)) &&& 0x7F#8) ||| 0x80#8) =
+                BitVec.ofNat 8 ((16 * a.1 + b.1) % 128 + 128) := by
+            decide
+          have hb : (((BitVec.ofNat 64 n &&& 0x7F) ||| 0x80).setWidth 8) =
+              (((BitVec.ofNat 8 (n % 256)) &&& 0x7F#8) ||| 0x80#8) := by
+            apply BitVec.eq_of_toNat_eq
+            simp
+          have hm := h16 ⟨(n % 256) / 16, by omega⟩ ⟨(n % 256) % 16, by omega⟩
+          rw [Nat.div_add_mod] at hm
+          rw [hb, hm]
+          congr 1
+          omega
+        · have hsh : BitVec.ofNat 64 n >>> 7 = BitVec.ofNat 64 (n / 128) := by
+            apply BitVec.eq_of_toNat_eq
+            rw [BitVec.toNat_ushiftRight, htn, Nat.shiftRight_eq_div_pow,
+              BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+          rw [hsh]
+          exact prostVarint_eq_aux k' (n / 128) (by rw [Nat.pow_succ] at hpow; omega) (by omega)
+
+private theorem prostVarint_eq_encodeVarint {n : ℕ} (h64 : n < 2 ^ 64) :
+    Prost.varint n = encodeVarint (BitVec.ofNat 64 n) :=
+  prostVarint_eq_aux 9 n (Nat.lt_trans h64 (by decide)) h64
+
+private def PksmLoopsTo (m0 : ProtoPreKeySignalMessage) (bs : List (BitVec 8))
+    (r : ProtoPreKeySignalMessage) : Prop :=
+  ∀ n, bs.length ≤ n → decodeProtoLoop n m0 bs = some r
+
+private theorem pksmLoopsTo_field {m0 m1 r : ProtoPreKeySignalMessage} (t : ℕ) (wt : WireType)
+    (h1 : 1 ≤ t) (h2 : t < 2 ^ 28) (body rest : List (BitVec 8))
+    (hmerge : mergeProtoField m0 t wt (body ++ rest) = some (m1, rest))
+    (h : PksmLoopsTo m1 rest r) :
+    PksmLoopsTo m0 (encodeKey t wt ++ (body ++ rest)) r := by
+  intro n hn
+  cases hk_eq : encodeKey t wt with
+  | nil => exact absurd hk_eq (encodeVarint_ne_nil _)
+  | cons kb krest =>
+    cases n with
+    | zero => simp [hk_eq] at hn
+    | succ fuel =>
+      have hlen : rest.length ≤ fuel := by
+        rw [hk_eq] at hn
+        simp only [List.cons_append, List.length_cons, List.length_append] at hn
+        omega
+      rw [List.cons_append]
+      simp only [decodeProtoLoop]
+      rw [← List.cons_append, ← hk_eq, decodeKey_encodeKey t wt (body ++ rest) h1 h2]
+      dsimp only
+      rw [hmerge]
+      exact h fuel hlen
+
+private theorem prostKey_u32_eq (t : ℕ) (h : 8 * t < 2 ^ 64) (v : BitVec 32) :
+    Prost.uint32Field t (some v) = encodeKey t .varint ++ encodeVarint (v.zeroExtend 64) := by
+  dsimp only [Prost.uint32Field, Prost.key, encodeKey]
+  rw [Nat.add_zero, prostVarint_eq_encodeVarint h,
+    prostVarint_eq_encodeVarint (by have := v.isLt; omega),
+    show WireType.varint.toNat = 0 from rfl, Nat.add_zero, Nat.mul_comm 8 t]
+  congr 2
+  apply BitVec.eq_of_toNat_eq
+  simp
+
+private theorem prostKey_bytes_eq (t : ℕ) (h : 8 * t + 2 < 2 ^ 64) {b : List (BitVec 8)}
+    (hb : b.length < 2 ^ 64) :
+    Prost.bytesField t (some b) =
+      encodeKey t .lengthDelimited ++ (encodeVarint (BitVec.ofNat 64 b.length) ++ b) := by
+  dsimp only [Prost.bytesField, Prost.key, encodeKey]
+  rw [prostVarint_eq_encodeVarint h, prostVarint_eq_encodeVarint hb,
+    show WireType.lengthDelimited.toNat = 2 from rfl, Nat.mul_comm 8 t, List.append_assoc]
+
+private theorem deserialize_djbKey_eq (v : List.Vector (BitVec 8) 32) :
+    PublicKey.deserialize (djbKey v) = .ok ⟨v⟩ := by
+  unfold PublicKey.deserialize djbKey
+  have hne : ¬ ((5#8 : BitVec 8) ≠ djbType) := by decide
+  have h32 : 32 ≤ v.toList.length := by simp [List.Vector.toList_length]
+  simp only [hne, ↓reduceIte, h32, ↓reduceDIte, Except.ok.injEq]
+  congr 1
+  apply Subtype.ext
+  exact List.take_of_length_le (Nat.le_of_eq v.2)
+
+private theorem signalMessage_tryFrom_serialized {codec : SignalMessageProtoCodec}
+    {bs : List (BitVec 8)} {i : SignalMessage}
+    (hi : SignalMessage.tryFrom codec bs = .ok i) : i.serialized = bs := by
+  unfold SignalMessage.tryFrom at hi
+  dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure,
+    throw, throwThe, MonadExceptOf.throw] at hi
+  split at hi; · cases hi
+  split at hi; · cases hi
+  split at hi; · cases hi
+  split at hi
+  · split at hi
+    · split at hi
+      · cases hi
+      · split at hi
+        · split at hi
+          · injection hi with h
+            subst h
+            rfl
+          · cases hi
+        · cases hi
+    · cases hi
+  · cases hi
+
+private theorem pksmParse_canonical_ok (m : PreKeyMessageFields) (hin : m.inner.length < 2 ^ 64)
+    {inner : SignalMessage} (hok : SignalMessage.tryFrom protoSignalCodec m.inner = .ok inner) :
+    ∃ pm, pksmParse m.bytes = some pm ∧ pkToE? pm = some m := by
+  let pm0 : ProtoPreKeySignalMessage :=
+    { registrationId := some m.regId, preKeyId := m.opkId, signedPreKeyId := some m.spkId,
+      kyberPreKeyId := some m.kpkId, kyberCiphertext := some (kyberKey m.kyberCt),
+      baseKey := some (djbKey m.baseKey), identityKey := some (djbKey m.idPub),
+      message := some m.inner }
+  have hd : decodeProto pm0.encode = some pm0 := by
+    suffices hloop : PksmLoopsTo emptyProto pm0.encode pm0 from hloop _ (Nat.le_refl _)
+    dsimp only [pm0, ProtoPreKeySignalMessage.encode]
+    have hdjb32 (v : List.Vector (BitVec 8) 32) : (djbKey v).length < 2 ^ 64 := by simp [djbKey]
+    have hkyb (v : List.Vector (BitVec 8) 1568) : (kyberKey v).length < 2 ^ 64 := by simp [kyberKey]
+    rw [prostKey_bytes_eq 2 (by omega) (hdjb32 m.baseKey),
+      prostKey_bytes_eq 3 (by omega) (hdjb32 m.idPub),
+      prostKey_bytes_eq 4 (by omega) hin,
+      prostKey_u32_eq 5 (by omega) m.regId,
+      prostKey_u32_eq 6 (by omega) m.spkId,
+      prostKey_u32_eq 7 (by omega) m.kpkId,
+      prostKey_bytes_eq 8 (by omega) (hkyb m.kyberCt)]
+    let m1 : ProtoPreKeySignalMessage := { emptyProto with preKeyId := m.opkId }
+    let m2 : ProtoPreKeySignalMessage := { m1 with baseKey := some (djbKey m.baseKey) }
+    let m3 : ProtoPreKeySignalMessage := { m2 with identityKey := some (djbKey m.idPub) }
+    let m4 : ProtoPreKeySignalMessage := { m3 with message := some m.inner }
+    let m5 : ProtoPreKeySignalMessage := { m4 with registrationId := some m.regId }
+    let m6 : ProtoPreKeySignalMessage := { m5 with signedPreKeyId := some m.spkId }
+    let m7 : ProtoPreKeySignalMessage := { m6 with kyberPreKeyId := some m.kpkId }
+    let b2 := encodeVarint (BitVec.ofNat 64 (djbKey m.baseKey).length) ++ djbKey m.baseKey
+    let b3 := encodeVarint (BitVec.ofNat 64 (djbKey m.idPub).length) ++ djbKey m.idPub
+    let b4 := encodeVarint (BitVec.ofNat 64 m.inner.length) ++ m.inner
+    let b5 := encodeVarint (m.regId.zeroExtend 64)
+    let b6 := encodeVarint (m.spkId.zeroExtend 64)
+    let b7 := encodeVarint (m.kpkId.zeroExtend 64)
+    let b8 := encodeVarint (BitVec.ofNat 64 (kyberKey m.kyberCt).length) ++ kyberKey m.kyberCt
+    have h8 : PksmLoopsTo m7 (encodeKey 8 .lengthDelimited ++ (b8 ++ [])) pm0 :=
+      pksmLoopsTo_field (m0 := m7) (m1 := pm0) 8 .lengthDelimited (by decide) (by decide) b8 []
+        (by
+          dsimp only [b8, m7, m6, m5, m4, m3, m2, m1, emptyProto, pm0, mergeProtoField]
+          rw [List.append_assoc, mergeBytes_encode _ [] (hkyb m.kyberCt)]
+          rfl)
+        (fun n _ => by cases n <;> rfl)
+    rw [List.append_nil] at h8
+    have h7 := pksmLoopsTo_field (m0 := m6) (m1 := m7) 7 .varint (by decide) (by decide) b7 _
+      (by simp [b7, m7, mergeProtoField, mergeUint32_encode]) h8
+    have h6 := pksmLoopsTo_field (m0 := m5) (m1 := m6) 6 .varint (by decide) (by decide) b6 _
+      (by simp [b6, m6, mergeProtoField, mergeUint32_encode]) h7
+    have h5 := pksmLoopsTo_field (m0 := m4) (m1 := m5) 5 .varint (by decide) (by decide) b5 _
+      (by simp [b5, m5, mergeProtoField, mergeUint32_encode]) h6
+    have h4 := pksmLoopsTo_field (m0 := m3) (m1 := m4) 4 .lengthDelimited (by decide) (by decide)
+      b4 _ (by simp [b4, m4, mergeProtoField, List.append_assoc, mergeBytes_encode _ _ hin]) h5
+    have h3 := pksmLoopsTo_field (m0 := m2) (m1 := m3) 3 .lengthDelimited (by decide) (by decide)
+      b3 _
+      (by simp [b3, m3, mergeProtoField, List.append_assoc, mergeBytes_encode _ _ (hdjb32 m.idPub)])
+      h4
+    have h2 := pksmLoopsTo_field (m0 := m1) (m1 := m2) 2 .lengthDelimited (by decide) (by decide)
+      b2 _
+      (by simp [b2, m2, mergeProtoField, List.append_assoc, mergeBytes_encode _ _ (hdjb32 m.baseKey)])
+      h3
+    dsimp only [b2, b3, b4, b5, b6, b7, b8] at h2
+    simp only [List.append_assoc] at h2
+    cases hopk : m.opkId with
+    | none =>
+      have hm1 : m1 = emptyProto := by dsimp [m1, emptyProto]; rw [hopk]
+      rw [hm1] at h2
+      dsimp only [pm0] at h2 ⊢
+      rw [hopk] at h2
+      simpa only [Prost.uint32Field, List.nil_append, List.append_assoc] using h2
+    | some opk =>
+      have hm1 : m1 = { emptyProto with preKeyId := some opk } := by dsimp [m1]; rw [hopk]
+      rw [hm1] at h2
+      dsimp only [pm0] at h2 ⊢
+      rw [hopk] at h2
+      rw [prostKey_u32_eq 1 (by omega) opk]
+      simp only [List.append_assoc]
+      exact pksmLoopsTo_field (m0 := emptyProto) (m1 := { emptyProto with preKeyId := some opk })
+        1 .varint (by decide) (by decide) (encodeVarint (opk.zeroExtend 64)) _
+        (by simp [mergeProtoField, mergeUint32_encode]) h2
+  have hv_ok : ¬ ((versionByte currentVersion >>> 4) < preKyberVersion ∨
+      currentVersion < (versionByte currentVersion >>> 4)) := by decide
+  have hv4 : versionByte currentVersion >>> 4 = 4#8 := by decide
+  have hkyb_ok : kyberOk (versionByte currentVersion >>> 4) pm0 = true := rfl
+  refine ⟨{ messageVersion := versionByte currentVersion >>> 4, registrationId := m.regId,
+            preKeyId := m.opkId, signedPreKeyId := m.spkId,
+            kyberPayload := some ⟨m.kpkId, kyberKey m.kyberCt⟩,
+            baseKey := ⟨m.baseKey⟩, identityKey := ⟨⟨m.idPub⟩⟩,
+            message := inner, serialized := m.bytes }, ?_, ?_⟩
+  · dsimp only [PreKeyMessageFields.bytes, pksmParse]
+    rw [ite_eq_right_iff.mpr fun h => absurd h hv_ok]
+    change (match decodeProto pm0.encode with | none => none | some m => _) = _
+    rw [hd]
+    dsimp only [pm0]
+    rw [ite_eq_left_iff.mpr fun h => absurd hkyb_ok h,
+      deserialize_djbKey_eq m.baseKey, deserialize_djbKey_eq m.idPub, hok]
+    rfl
+  · unfold pkToE? kyberKey pkVecTag?
+    rw [hv4]
+    simp only [ne_eq, not_true_eq_false, ↓reduceIte, List.Vector.toList_length, and_self,
+      ↓reduceDIte, Option.some.injEq]
+    rw [signalMessage_tryFrom_serialized hok]
+    cases m
+    rfl
+
 /-- Satisfiability of `CliSpecPqxdh` for every `(X : UnreachedPqxdhPrimitives) (W : PEParams)`. -/
 theorem cliSpecPq_pqModelRun (X : UnreachedPqxdhPrimitives) (W : PEParams) :
     CliSpecPqxdh (pqModelRun X W) X W := by
   intro st hwf
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   · -- init
     intro b t hsess
     set i := pqInitInputs W st b t
@@ -1588,6 +1823,54 @@ theorem cliSpecPq_pqModelRun (X : UnreachedPqxdhPrimitives) (W : PEParams) :
       rintro ⟨p, hp⟩; exact hnp (recvPrekeyWitness_key hp).2
     simp only [pqModelRun, hno1, hno2, hno3, hno4, hex, ↓reduceDIte]
     rfl
+  · -- recv rejected prekey
+    intro body rc hlen hrej
+    set i := pqRecvInputs W st (wirePrekey :: body) rc
+    have hex : ∃ p, RecvPrekeyRejectWitness W i p := ⟨(st, body, rc), hwf, hlen, hrej, rfl⟩
+    have hno1 : ¬ ∃ p, InitWitness W i p := by
+      rintro ⟨p, hp⟩; have := initWitness_argv hp; simp [i, pqRecvInputs, pqInputs, Cmd.argv] at this
+    have hno2 : ¬ ∃ p, SendWitness W i p := by
+      rintro ⟨p, hp⟩; have := sendWitness_argv hp; simp [i, pqRecvInputs, pqInputs, Cmd.argv] at this
+    have hno3 : ¬ ∃ p, RecvWhisperWitness W i p := by
+      rintro ⟨p, hp⟩
+      have hk := (recvWhisperWitness_key hp).2
+      simp [i, pqRecvInputs, pqInputs, wirePrekey, wireWhisper] at hk
+    have hno5 : ¬ ∃ p, RecvOtherWitness W i p := by
+      rintro ⟨p, hp⟩
+      have hnp := hp.2.2.2.1
+      have hst : p.2.1 = wirePrekey :: body := congrArg Inputs.stdin hp.2.2.2.2
+      rw [hst] at hnp
+      exact hnp rfl
+    by_cases h4 : ∃ p, RecvPrekeyWitness W i p
+    · simp only [pqModelRun, hno1, hno2, hno3, h4, ↓reduceDIte]
+      have hlenEq : i.stdin = wirePrekey :: body := rfl
+      rw [hlenEq]
+      by_cases hc : (wirePrekey :: body).length > stdinCapBytes
+      · simp only [hc, ↓reduceIte]
+      · simp only [hc, ↓reduceIte]
+        set p := Classical.choose h4
+        obtain ⟨_, hm_len, _, heq⟩ : RecvPrekeyWitness W i p := Classical.choose_spec h4
+        have hstdin : p.2.1.bytes = body := by
+          have h := congrArg Inputs.stdin heq
+          simp only [i, pqRecvInputs, pqInputs, List.cons.injEq, true_and] at h
+          exact h
+        cases htf : SignalMessage.tryFrom protoSignalCodec p.2.1.inner with
+        | error e =>
+          unfold pqRecvPrekeyModel
+          rw [htf]
+          rfl
+        | ok inner =>
+          obtain ⟨pm, hparse, hpk⟩ := pksmParse_canonical_ok p.2.1 (by omega) htf
+          rw [hstdin] at hparse
+          rcases hrej with hnone | ⟨pm', hparse', huntyped, _⟩
+          · rw [hnone] at hparse; cases hparse
+          · rw [hparse'] at hparse
+            injection hparse with hpm
+            subst hpm
+            rw [huntyped] at hpk
+            cases hpk
+    · simp only [pqModelRun, hno1, hno2, hno3, h4, hno5, hex, ↓reduceDIte]
+      rfl
 
 #print axioms cliSpecPq_pqModelRun
 

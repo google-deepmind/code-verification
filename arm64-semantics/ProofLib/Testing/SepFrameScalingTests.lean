@@ -23,9 +23,9 @@ public section
 
 set_option autoImplicit false
 
-namespace Carbon.Testing.SepFrameScaling
+namespace AtomSep.Testing.SepFrameScaling
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 
 def opaquePayloadA (seed : BitVec 64) : List (BitVec 8) :=
   List.replicate 4096 (BitVec.truncate 8 seed)
@@ -986,6 +986,87 @@ theorem test_proj_fn_vs_raw_proj_closed_ite_sep_cancel
   simp only [Nat.lt_irrefl, ↓reduceIte, pure_true]
   sep_cancel
 
-end Carbon.Testing.SepFrameScaling
+/-! ## Side-Obligation Pruning, Non-Arithmetic Bundles, & Byte-List Guard Tests -/
+
+def WidgetBundleInv (rb : MachineRegs) (k : Nat) (tag : BitVec 64) : Prop :=
+  rb.x0 = tag ∧ k < 1024
+
+set_option maxHeartbeats 60000 in
+/-- Regression/stress test: `sep_frame` with a 13-conjunct non-arithmetic pure obligation
+    (register equalities + opaque user predicate) inside a crowded 40-hypothesis local context
+    must skip `omega`, avoid partially mutating the goal, and stay well under 60k heartbeats. -/
+theorem test_sep_frame_large_non_arith_conj_crowded_ctx
+    (rb : MachineRegs) (sp0 tag : BitVec 64) (p0 p1 p2 : BitVec 64) (k : Nat)
+    (bs0 bs1 bs2 bs3 bs4 bs5 : List (BitVec 8))
+    (n0 n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 n13 n14 n15 : Nat)
+    (v0 v1 v2 v3 v4 v5 v6 v7 : BitVec 64)
+    (_h0 : n0 < 100) (_h1 : n1 ≤ n0 + 8) (_h2 : n2 < n1 + 16) (_h3 : n3 ≤ n2 + 32)
+    (_h4 : n4 < n3 + 64) (_h5 : n5 ≤ n4 + 128) (_h6 : n6 < n5 + 256) (_h7 : n7 ≤ n6 + 512)
+    (_h8 : n8 < n7 + 1) (_h9 : n9 ≤ n8 + 2) (_h10 : n10 < n9 + 3) (_h11 : n11 ≤ n10 + 4)
+    (_h12 : n12 < n11 + 5) (_h13 : n13 ≤ n12 + 6) (_h14 : n14 < n13 + 7) (_h15 : n15 ≤ n14 + 8)
+    (_hb0 : bs0.length = 64) (_hb1 : bs1.length = 64) (_hb2 : bs2.length = 64)
+    (_hb3 : bs3.length = 64) (_hb4 : bs4.length = 64) (_hb5 : bs5.length = 64)
+    (_hv0 : v0 + 8#64 = v1) (_hv1 : v1 + 8#64 = v2) (_hv2 : v2 + 8#64 = v3)
+    (_hv3 : v3 + 8#64 = v4) (_hv4 : v4 + 8#64 = v5) (_hv5 : v5 + 8#64 = v6)
+    (_hv6 : v6 + 8#64 = v7)
+    (hsp : rb.sp = sp0) (hx19 : rb.x19 = v0) (hx20 : rb.x20 = v1) (hx21 : rb.x21 = v2)
+    (hx22 : rb.x22 = v3) (hx23 : rb.x23 = v4) (hx24 : rb.x24 = v5) (hx25 : rb.x25 = v6)
+    (hx26 : rb.x26 = v7) (hx27 : rb.x27 = p0) (hx28 : rb.x28 = p1) (hx29 : rb.x29 = p2)
+    (hinv : WidgetBundleInv rb k tag) :
+    (ptsTo p0 .full bs0 ∗ ptsTo p1 .full bs1 ∗ ptsTo p2 .full bs2) ⊢
+      (ptsTo p2 .full bs2 ∗ ptsTo p0 .full bs0 ∗ ptsTo p1 .full bs1 ∗
+       ⌜rb.sp = sp0 ∧ rb.x19 = v0 ∧ rb.x20 = v1 ∧ rb.x21 = v2 ∧
+        rb.x22 = v3 ∧ rb.x23 = v4 ∧ rb.x24 = v5 ∧ rb.x25 = v6 ∧
+        rb.x26 = v7 ∧ rb.x27 = p0 ∧ rb.x28 = p1 ∧ rb.x29 = p2 ∧
+        WidgetBundleInv rb k tag⌝) := by
+  sep_frame
+  exact ⟨hsp, hx19, hx20, hx21, hx22, hx23, hx24, hx25, hx26, hx27, hx28, hx29, hinv⟩
+
+set_option maxHeartbeats 50000 in
+/-- Regression/stress test: context-pruned `tryOmegaMeta` closes an arithmetic side goal
+    inside a crowded 40-hypothesis context with a 1-hop chain well under 50k heartbeats. -/
+theorem test_sep_frame_pruned_omega_crowded_ctx
+    (p0 p1 : BitVec 64) (bs0 bs1 bs2 bs3 : List (BitVec 8))
+    (n0 n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 n13 n14 n15 : Nat)
+    (cap need mid : Nat)
+    (_h0 : n0 < 100) (_h1 : n1 ≤ n0 + 8) (_h2 : n2 < n1 + 16) (_h3 : n3 ≤ n2 + 32)
+    (_h4 : n4 < n3 + 64) (_h5 : n5 ≤ n4 + 128) (_h6 : n6 < n5 + 256) (_h7 : n7 ≤ n6 + 512)
+    (_h8 : n8 < n7 + 1) (_h9 : n9 ≤ n8 + 2) (_h10 : n10 < n9 + 3) (_h11 : n11 ≤ n10 + 4)
+    (_h12 : n12 < n11 + 5) (_h13 : n13 ≤ n12 + 6) (_h14 : n14 < n13 + 7) (_h15 : n15 ≤ n14 + 8)
+    (_hb0 : bs0.length = 64) (_hb1 : bs1.length = 64) (_hb2 : bs2 = bs3)
+    (h1 : need + 16 ≤ mid) (h2 : mid ≤ cap) :
+    (ptsTo p0 .full bs0 ∗ ptsTo p1 .full bs1) ⊢
+      (ptsTo p1 .full bs1 ∗ ptsTo p0 .full bs0 ∗ ⌜need + 8 ≤ cap⌝) := by
+  sep_frame
+
+-- Negative regression test: `tryCarvePtsToAtom?` on mismatched rigid byte lists in a crowded
+-- context rejects quickly without running `omega` on `List (BitVec 8)` equalities.
+set_option maxHeartbeats 60000 in
+/-- error: unsolved goals -/
+#guard_msgs (substring := true) in
+theorem neg_sep_frame_bytelist_mismatch_crowded_ctx
+    (p0 p1 p2 p3 : BitVec 64)
+    (bs0 bs1 bs2 bs3 bsWant : List (BitVec 8))
+    (n0 n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 : Nat)
+    (_h0 : n0 < 100) (_h1 : n1 ≤ n0 + 8) (_h2 : n2 < n1 + 16) (_h3 : n3 ≤ n2 + 32)
+    (_h4 : n4 < n3 + 64) (_h5 : n5 ≤ n4 + 128) (_h6 : n6 < n5 + 256) (_h7 : n7 ≤ n6 + 512)
+    (_h8 : n8 < n7 + 1) (_h9 : n9 ≤ n8 + 2) (_h10 : n10 < n9 + 3) (_h11 : n11 ≤ n10 + 4)
+    (_hb0 : bs0.length = 64) (_hb1 : bs1.length = 64) (_hb2 : bs2.length = 64)
+    (_hb3 : bs3.length = 64) (_hbw : bsWant.length = 64) :
+    (ptsTo p0 .full bs0 ∗ ptsTo p1 .full bs1 ∗ ptsTo p2 .full bs2 ∗ ptsTo p3 .full bs3) ⊢
+      (ptsTo p0 .full bsWant ∗ ptsTo p1 .full bs1 ∗ ptsTo p2 .full bs2 ∗ ptsTo p3 .full bs3) := by
+  sep_frame
+
+/-- Regression test: `sep_frame!` closes an `And` pure obligation combining a byte-slice equality
+    handled by `tryCloseSideObligationFallback` with a conjunct discharged by `simp`. -/
+theorem test_sep_frame_bang_and_byte_slice_fallback_budget
+    (p0 : BitVec 64) (w0 w1 w1' : BitVec 64) (bs : List (BitVec 8)) (n : Nat) :
+    ptsTo p0 .full bs ⊢
+      (ptsTo p0 .full bs ∗
+       ⌜AtomSep.Pure.writeSlice (Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1) 8 (Arm64.leBytes64 w1') =
+          Arm64.leBytes64 w0 ++ Arm64.leBytes64 w1' ∧ 0 ≤ n⌝) := by
+  sep_frame!
+
+end AtomSep.Testing.SepFrameScaling
 
 end

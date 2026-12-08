@@ -28,9 +28,9 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.Reaches
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.Reaches
+open AtomSep.ObjLink
 
 private theorem split_stack72 (sp' : BitVec 64) :
     ptsToUninit (sp' + 40#64) 72 =

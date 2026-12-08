@@ -14,9 +14,15 @@ public import Symbolic.Specifications.Concrete.ImageSymbols
 public import Symbolic.Specifications.Model.EquationalTheory.TrWireMsg
 public import LibsignalBinary.Specifications.LibsignalSignalMessage
 public import LibsignalBinary.Specifications.SignalSession.Run
+public import LibsignalBinary.Specifications.Wire.SpqrPreamble
 
 /-!
 # Wire and Pre-Key Bundle Codecs
+
+**Trusted in part.** See `Computational/docs/TRUSTED_BASE.md`. The active `SignalMessage`,
+`PreKeySignalMessage`, SPQR preamble, and `PublicBundle` codecs are used by the symbolic refinement
+and binary-security statements; auxiliary encoding/decoding helpers (`encodeWith`,
+`EncodingVariation.{to,of}Bytes`, `decodeLittleEndianNat`, etc.) are checked by Lean.
 
 Concrete protobuf and binary wire encoders, decoders, and field accessors for `SignalMessage` /
 `trWireMsg` (`DY.Libsignal.Refinement`), `PreKeySignalMessage`, the SPQR message preamble, and the
@@ -198,41 +204,12 @@ def PreKeyProto.encode (m : PreKeyProto) : List (BitVec 8) :=
 def versionByte (v : BitVec 8) : BitVec 8 :=
   ((v &&& 0x0F) <<< 4) ||| CryptoGames.LibsignalSession.currentVersion
 
-def spqrMaxVarintBytes : Nat := 10
+/-- `MAX_VARINT_BYTES_LEN` (`spqr/src/lib.rs:507`), alias of
+`CryptoVerification.LibsignalSpqr.maxVarintBytes`. -/
+abbrev spqrMaxVarintBytes : Nat := CryptoVerification.LibsignalSpqr.maxVarintBytes
 
-def spqrVarintAux : Nat → BitVec 64 → List (BitVec 8) → Option (BitVec 64 × List (BitVec 8))
-  | _, _, [] => none
-  | i, out, b :: rest =>
-    let out := out ||| ((b &&& 0x7F#8).zeroExtend 64 <<< (7 * i))
-    if b &&& 0x80#8 = 0#8 then some (out, rest)
-    else if i + 1 = spqrMaxVarintBytes then none
-    else spqrVarintAux (i + 1) out rest
-
-/-- SPQR `decode_varint` (at most 10 bytes). -/
-def spqrDecodeVarint (bs : List (BitVec 8)) : Option (BitVec 64 × List (BitVec 8)) :=
-  spqrVarintAux 0 0#64 bs
-
-/-- Decoded SPQR message preamble (`version`, `epoch`, 32-bit `index`, and `remaining` payload). -/
-structure MsgPreamble where
-  version : BitVec 8
-  epoch : BitVec 64
-  index : BitVec 32
-  remaining : List (BitVec 8)
-
-/-- SPQR `msg_preamble`: returns `⟨0, 0, 0, []⟩` on `[]`, and otherwise decodes `version`, nonzero
-`epoch`, and 32-bit `index`. -/
-def msgPreamble? : List (BitVec 8) → Option MsgPreamble
-  | [] => some ⟨0#8, 0#64, 0#32, []⟩
-  | version :: rest =>
-    match spqrDecodeVarint rest with
-    | none => none
-    | some (epoch, rest) =>
-      if epoch = 0#64 then none
-      else match spqrDecodeVarint rest with
-        | none => none
-        | some (index, rest) =>
-          if index.toNat < 2 ^ 32 then some ⟨version, epoch, index.setWidth 32, rest⟩
-          else none
+export CryptoVerification.LibsignalSpqr
+  (spqrVarintAux spqrDecodeVarint MsgPreamble msgPreamble?)
 
 def emptyPreKeyMsg : PreKeyProto :=
   { registrationId := none, preKeyId := none, signedPreKeyId := none, kyberPreKeyId := none,

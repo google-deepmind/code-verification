@@ -193,7 +193,7 @@ theorem extractLsb'_repeatByte64 (b : BitVec 8) (k : Nat) (hk : k < 8) :
 theorem word64OfBytesLE_extract_byte {bs : List (BitVec 8)} {off k : Nat}
     (hb : off + 8 ≤ bs.length) (hk : k < 8) :
     (Arm64.word64OfBytesLE bs off).extractLsb' (8 * k) 8 = bs[off + k]'(by omega) := by
-  have hle := Carbon.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := off) hb
+  have hle := AtomSep.Pure.leBytes64_word64OfBytesLE (xs := bs) (off := off) hb
   have hget : (Arm64.leBytes64 (Arm64.word64OfBytesLE bs off))[k]'(by simp [hk]) =
       bs[off + k]'(by omega) := by
     have h1 : (Arm64.leBytes64 (Arm64.word64OfBytesLE bs off))[k]'(by simp [hk]) =

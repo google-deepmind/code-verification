@@ -23,7 +23,7 @@ public import ProofLib.Logic.SepProp
 
 public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 
@@ -242,6 +242,79 @@ theorem ptsToU128_split64 (addr : BitVec 64) (dq : Dfrac) (v : BitVec 128) :
   rw [ptsTo_append (by simp)]
   rfl
 
+/-- Split or combine a contiguous `ptsTo` byte slice across a three-part append `b1 ++ b2 ++ b3`. -/
+theorem ptsTo_split3 {addr : BitVec 64} {dq : Dfrac} {b1 b2 b3 : List (BitVec 8)}
+    (h : b1.length + b2.length + b3.length ≤ 2 ^ 64) :
+    ptsTo addr dq (b1 ++ b2 ++ b3) =
+      (ptsTo addr dq b1 ∗
+        ptsTo (addr + BitVec.ofNat 64 b1.length) dq b2 ∗
+        ptsTo (addr + BitVec.ofNat 64 (b1.length + b2.length)) dq b3) := by
+  rw [List.append_assoc,
+      ptsTo_append (by rw [List.length_append]; omega),
+      ptsTo_append (by omega),
+      BitVec.add_assoc, BitVec.ofNat_add]
+
+/-- Split `ptsTo addr dq bs` into its length-`n` prefix `bs.take n` and remaining suffix `bs.drop n`. -/
+theorem ptsTo_split_prefix {addr : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {n : Nat}
+    (hn : n ≤ bs.length) (hbs : bs.length ≤ 2 ^ 64) :
+    ptsTo addr dq bs =
+      (ptsTo addr dq (bs.take n) ∗ ptsTo (addr + BitVec.ofNat 64 n) dq (bs.drop n)) := by
+  have h1 : (bs.take n).length = n := List.length_take_of_le hn
+  have h2 : (bs.take n).length + (bs.drop n).length ≤ 2 ^ 64 := by
+    rw [h1, List.length_drop]; omega
+  conv => lhs; rw [← List.take_append_drop n bs]
+  rw [ptsTo_append h2, h1]
+
+/-- Split or combine a 16-byte `ptsTo` of two little-endian 64-bit words into two adjacent `ptsToU64` cells. -/
+theorem ptsToU64_pair_eq (addr : BitVec 64) (dq : Dfrac) (v1 v2 : BitVec 64) :
+    ptsTo addr dq (leBytes64 v1 ++ leBytes64 v2) =
+      (ptsToU64 addr dq v1 ∗ ptsToU64 (addr + 8#64) dq v2) := by
+  unfold ptsToU64
+  rw [ptsTo_append (by simp)]
+  rfl
+
+/-- Combine two adjacent `ptsToU64` cells into a 16-byte `ptsTo` (`ptsToU64_pair_eq.symm`). -/
+theorem ptsTo_u64_pair_eq (a : BitVec 64) (dq : Dfrac) (x y : BitVec 64) :
+    (ptsToU64 a dq x ∗ ptsToU64 (a + 8#64) dq y) =
+      ptsTo a dq (leBytes64 x ++ leBytes64 y) :=
+  (ptsToU64_pair_eq a dq x y).symm
+
+/-- Split `ptsTo base dq bs` around byte `idx` (`idx < bs.length`) into its prefix, single byte,
+    and suffix. -/
+theorem ptsTo_split_byte {base : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)} {idx : Nat}
+    (hidx : idx < bs.length) (hbs : bs.length ≤ 2 ^ 64) :
+    ptsTo base dq bs =
+      (ptsTo base dq (bs.take idx) ∗
+        ptsTo (base + BitVec.ofNat 64 idx) dq [bs[idx]] ∗
+        ptsTo (base + BitVec.ofNat 64 (idx + 1)) dq (bs.drop (idx + 1))) := by
+  have hdecomp : bs = bs.take idx ++ [bs[idx]] ++ bs.drop (idx + 1) := by
+    rw [List.append_assoc]
+    have hdrop : [bs[idx]] ++ bs.drop (idx + 1) = bs.drop idx :=
+      (List.drop_eq_getElem_cons hidx).symm
+    rw [hdrop, List.take_append_drop]
+  have htake : (bs.take idx).length = idx := List.length_take_of_le (Nat.le_of_lt hidx)
+  have hdrop : (bs.drop (idx + 1)).length = bs.length - (idx + 1) := List.length_drop
+  have hlen : (bs.take idx).length + ([bs[idx]] : List (BitVec 8)).length +
+      (bs.drop (idx + 1)).length ≤ 2 ^ 64 := by
+    simp only [htake, List.length_singleton, hdrop]; omega
+  conv => lhs; rw [hdecomp]
+  rw [ptsTo_split3 hlen, htake, List.length_singleton]
+
+/-- Split or combine uninitialized writable memory (`ptsToUninit base (m + n)`) at prefix length
+    `m` (`ptsToUninit_add` with explicit `(base m n)` arguments). -/
+theorem ptsToUninit_split (base : BitVec 64) (m n : Nat) (h : m + n ≤ 2 ^ 64) :
+    ptsToUninit base (m + n) =
+      (ptsToUninit base m ∗ ptsToUninit (base + BitVec.ofNat 64 m) n) :=
+  ptsToUninit_add h
+
+/-- Split or combine uninitialized writable memory at a `BitVec.ofNat 64` offset `off`, folding
+    `(base + ofNat off) + ofNat m` into `base + ofNat (off + m)`. -/
+theorem ptsToUninit_split_at (base : BitVec 64) (off m n : Nat) (h : m + n ≤ 2 ^ 64) :
+    ptsToUninit (base + BitVec.ofNat 64 off) (m + n) =
+      (ptsToUninit (base + BitVec.ofNat 64 off) m ∗
+       ptsToUninit (base + BitVec.ofNat 64 (off + m)) n) := by
+  rw [ptsToUninit_add h, BitVec.add_assoc, BitVec.ofNat_add]
+
 /-- Peel a leading 32-bit instruction word (`codeWordAt`) from a byte-level `codeAt` assertion. -/
 theorem codeAt_cons_word {pc : BitVec 64} {w : BitVec 32} {rest : List (BitVec 8)}
     (hlen : 4 + rest.length ≤ 2 ^ 64) :
@@ -432,4 +505,4 @@ theorem stackBelow_free {sp : BitVec 64} {rem frame : Nat} {bs : List (BitVec 8)
   rw [hlen, stackBelow_free_uninit hf]
   exact Entails.rfl
 
-end Carbon
+end AtomSep

@@ -415,14 +415,14 @@ fn extract_bind_cone_and_emit_fine_grained_atoms() {
     assert!(emitted.bin_bytes.is_some());
     assert!(emitted.lean_src.contains("public import ProofLib.Core.ObjUnit"));
     assert!(emitted.lean_src.contains("public import Arm64.Trusted.Surface.IncludeBytes"));
-    assert!(emitted.lean_src.contains("@[expose] def entryAtom : Carbon.ObjLink.CodeAtom :="));
-    assert!(emitted.lean_src.contains("@[expose] def bss_cntAtom : Carbon.ObjLink.ObjDataAtom :="));
-    assert!(emitted.lean_src.contains("@[expose] def ops_vtableAtom : Carbon.ObjLink.ObjDataAtom :="));
+    assert!(emitted.lean_src.contains("@[expose] def entryAtom : AtomSep.ObjLink.CodeAtom :="));
+    assert!(emitted.lean_src.contains("@[expose] def bss_cntAtom : AtomSep.ObjLink.ObjDataAtom :="));
+    assert!(emitted.lean_src.contains("@[expose] def ops_vtableAtom : AtomSep.ObjLink.ObjDataAtom :="));
     assert!(emitted.lean_src.contains("kind := .dataRelRo"));
     assert!(emitted.lean_src.contains("kind := .bss"));
     assert!(emitted.lean_src.contains("include_bytes% \"AlphaAtoms.bin\""));
     // Never emits a monolithic whole-`.o` `ObjUnit` definition:
-    assert!(!emitted.lean_src.contains(": Carbon.ObjLink.ObjUnit"));
+    assert!(!emitted.lean_src.contains(": AtomSep.ObjLink.ObjUnit"));
 }
 
 /// Build a minimal valid static AArch64 `ET_EXEC` ELF64 image with two `PT_LOAD` segments
@@ -1012,10 +1012,10 @@ fn synthetic_elf_veneers_got_relaxations_undef_weak_and_duplicate_locals() {
     assert!(lean_wit.contains("theorem syn_u1_dup_helper_slice_ok :"));
     assert!(lean_wit.contains("theorem syn_ro_const_slice_ok :"));
     assert!(lean_wit.contains("theorem syn_bss_slot_bss_ok :"));
-    assert!(lean_wit.contains("@[expose] def synStaticEntries : Array Carbon.ObjLink.StaticAtomEntry := #["));
+    assert!(lean_wit.contains("@[expose] def synStaticEntries : Array AtomSep.ObjLink.StaticAtomEntry := #["));
     assert!(lean_wit.contains(".codePhdrAndRealizes 0x"));
     assert!(lean_wit.contains(".gotSlot 0x"));
-    assert!(lean_wit.contains("@[expose] def synStaticConfig : Carbon.ObjLink.StaticElfConfig where"));
+    assert!(lean_wit.contains("@[expose] def synStaticConfig : AtomSep.ObjLink.StaticElfConfig where"));
 }
 
 #[test]
@@ -1792,6 +1792,7 @@ fn split_base_placement_fastelf_proofs_and_camel_case_slice_dedup() {
         phdr_vaddr: 0x200040,
         phdr_mapped_ro: true,
         pt_tls_init: None,
+        unwind_slices: Vec::new(),
         elf_file_size: 0x4000,
         e_phnum: 3,
         hdr_len: 64 + 56 * 3,
@@ -1866,7 +1867,7 @@ fn split_base_placement_fastelf_proofs_and_camel_case_slice_dedup() {
     assert!(split.base_module.contains("@[expose] def wdgPhdrVaddr : BitVec 64 := 0x200040#64"));
     assert!(split.base_module.contains("@[expose] def wdgEPhnum : Nat := 3"));
     assert!(split.base_module.contains("@[expose] def wdgElfFileSize : Nat := 16384"));
-    assert!(split.base_module.contains("@[expose] def wdgPl : Carbon.ObjLink.LinkPlacement where"));
+    assert!(split.base_module.contains("@[expose] def wdgPl : AtomSep.ObjLink.LinkPlacement where"));
     assert!(!split.base_module.contains("== \""));
     assert!(!split.base_module.contains("include_bytes%"));
     assert!(!split.base_module.contains("IncludeBytes"));
@@ -1880,15 +1881,15 @@ fn split_base_placement_fastelf_proofs_and_camel_case_slice_dedup() {
 
     assert!(split.placement_module.contains("public import ProofLib.Process.FastElf"));
     assert!(split.placement_module.contains("public import Widget.Generated.BasePlacement"));
-    assert!(!split.placement_module.contains("def wdgPl : Carbon.ObjLink.LinkPlacement"));
+    assert!(!split.placement_module.contains("def wdgPl : AtomSep.ObjLink.LinkPlacement"));
     assert!(split.placement_module.contains("@[expose] noncomputable def wdgFooBarSlice : List (BitVec 8) :="));
     assert!(split.placement_module.contains("@[expose] noncomputable def wdgU2FooBarSlice : List (BitVec 8) :="));
     assert!(split.placement_module.contains("set_option Elab.async true"));
-    assert!(split.placement_module.contains("= true := by\n  exact Carbon.ObjLink.fastPhdrMapsFileSlice_sound (by exact_refl_true)"));
-    assert!(split.placement_module.contains("= true := by\n  exact Carbon.ObjLink.fastCheckPhdrSliceCodeAtom_sound (by exact_refl_true)"));
-    assert!(split.placement_module.contains("= true := by\n  exact Carbon.ObjLink.fastCheckPhdrSliceRODataAtom_sound (by exact_refl_true)"));
-    assert!(split.placement_module.contains("theorem wdg_bssSlot_bss_ok :\n    Carbon.ObjLink.checkPhdrBssDataAtom wdgHdrBytes bssSlotAtom wdgPl = true := by\n  exact Carbon.ObjLink.fastCheckPhdrBssDataAtom_sound (by exact_refl_true)"));
-    assert!(split.placement_module.contains("@[expose] def wdgStaticConfig : Carbon.ObjLink.StaticElfConfig where"));
+    assert!(split.placement_module.contains("= true := by\n  exact AtomSep.ObjLink.fastPhdrMapsFileSlice_sound (by exact_refl_true)"));
+    assert!(split.placement_module.contains("= true := by\n  exact AtomSep.ObjLink.fastCheckPhdrSliceCodeAtom_sound (by exact_refl_true)"));
+    assert!(split.placement_module.contains("= true := by\n  exact AtomSep.ObjLink.fastCheckPhdrSliceRODataAtom_sound (by exact_refl_true)"));
+    assert!(split.placement_module.contains("theorem wdg_bssSlot_bss_ok :\n    AtomSep.ObjLink.checkPhdrBssDataAtom wdgHdrBytes bssSlotAtom wdgPl = true := by\n  exact AtomSep.ObjLink.fastCheckPhdrBssDataAtom_sound (by exact_refl_true)"));
+    assert!(split.placement_module.contains("@[expose] def wdgStaticConfig : AtomSep.ObjLink.StaticElfConfig where"));
     assert_eq!(
         split.placement_module,
         emit_elf_placement_module_with_base(&opts, "Widget.Generated.BasePlacement", &bundle, &witness)
@@ -1923,12 +1924,12 @@ fn split_base_placement_fastelf_proofs_and_camel_case_slice_dedup() {
     full_witness.hdr_bytes = full_hdr;
     let full_split =
         emit_split_elf_placement_modules(&opts, "Widget.Generated.BasePlacement", &bundle, &full_witness);
-    assert!(full_split.placement_module.contains("@[expose] def wdgPtLoads : List Carbon.ObjLink.ParsedPtLoad := ["));
-    assert!(full_split.placement_module.contains("theorem wdg_phdr_valid :\n    Carbon.ObjLink.ParsedPhdrValid wdgHdrBytes 3 wdgPtLoads := by\n  exact Carbon.ObjLink.fastParsedPhdrValid_sound (by exact_refl_true)"));
-    assert!(full_split.placement_module.contains("Carbon.ObjLink.fastPhdrMapsWithLoads_sound wdg_phdr_valid (by exact_refl_true)"));
-    assert!(full_split.placement_module.contains("Carbon.ObjLink.fastCheckCodeAtomWithLoads_sound wdg_phdr_valid (by exact_refl_true)"));
-    assert!(full_split.placement_module.contains("Carbon.ObjLink.fastCheckRODataAtomWithLoads_sound wdg_phdr_valid (by exact_refl_true)"));
-    assert!(full_split.placement_module.contains("Carbon.ObjLink.fastCheckBssAtomWithLoads_sound wdg_phdr_valid (by exact_refl_true)"));
+    assert!(full_split.placement_module.contains("@[expose] def wdgPtLoads : List AtomSep.ObjLink.ParsedPtLoad := ["));
+    assert!(full_split.placement_module.contains("theorem wdg_phdr_valid :\n    AtomSep.ObjLink.ParsedPhdrValid wdgHdrBytes 3 wdgPtLoads := by\n  exact AtomSep.ObjLink.fastParsedPhdrValid_sound (by exact_refl_true)"));
+    assert!(full_split.placement_module.contains("AtomSep.ObjLink.fastPhdrMapsWithLoads_sound wdg_phdr_valid (by exact_refl_true)"));
+    assert!(full_split.placement_module.contains("AtomSep.ObjLink.fastCheckCodeAtomWithLoads_sound wdg_phdr_valid (by exact_refl_true)"));
+    assert!(full_split.placement_module.contains("AtomSep.ObjLink.fastCheckRODataAtomWithLoads_sound wdg_phdr_valid (by exact_refl_true)"));
+    assert!(full_split.placement_module.contains("AtomSep.ObjLink.fastCheckBssAtomWithLoads_sound wdg_phdr_valid (by exact_refl_true)"));
 }
 
 #[test]
@@ -2836,13 +2837,13 @@ fn large_rodata_placement_scales_heartbeats_and_rec_depth_cleanly() {
     assert!(
         atoms_emitted
             .lean_src
-            .contains("set_option maxHeartbeats 606208 in\n@[expose] def precomputedTblAtom : Carbon.ObjLink.ObjDataAtom :="),
+            .contains("set_option maxHeartbeats 606208 in\n@[expose] def precomputedTblAtom : AtomSep.ObjLink.ObjDataAtom :="),
         "151,552-byte atom must scale maxHeartbeats for include_bytes%"
     );
     assert!(
         atoms_emitted
             .lean_src
-            .contains("set_option maxHeartbeats 1212416 in\n@[expose] def hugeTblAtom : Carbon.ObjLink.ObjDataAtom :="),
+            .contains("set_option maxHeartbeats 1212416 in\n@[expose] def hugeTblAtom : AtomSep.ObjLink.ObjDataAtom :="),
         "300,000-byte atom must scale maxHeartbeats for include_bytes%"
     );
 
@@ -2867,6 +2868,7 @@ fn large_rodata_placement_scales_heartbeats_and_rec_depth_cleanly() {
         phdr_vaddr: 0x400040,
         phdr_mapped_ro: false,
         pt_tls_init: None,
+        unwind_slices: Vec::new(),
         elf_file_size: 0x100000,
         e_phnum: 1,
         hdr_len: full_hdr.len(),
@@ -2958,7 +2960,7 @@ fn large_rodata_placement_scales_heartbeats_and_rec_depth_cleanly() {
     ));
     // Relocation-free 151,552-byte ROData relies on O(log N) `fastMatchBytes` (no extra `maxRecDepth`).
     assert!(placement_lean.contains(
-        "\ntheorem wdg_precomputedTbl_slice_ok :\n    Carbon.ObjLink.checkPhdrSliceRODataAtom wdgHdrBytes 0x2000 precomputedTblAtom wdgPl wdgPrecomputedTblSlice = true := by\n  exact Carbon.ObjLink.fastCheckRODataAtomWithLoads_sound wdg_phdr_valid (by exact_refl_true)"
+        "\ntheorem wdg_precomputedTbl_slice_ok :\n    AtomSep.ObjLink.checkPhdrSliceRODataAtom wdgHdrBytes 0x2000 precomputedTblAtom wdgPl wdgPrecomputedTblSlice = true := by\n  exact AtomSep.ObjLink.fastCheckRODataAtomWithLoads_sound wdg_phdr_valid (by exact_refl_true)"
     ));
     // Relocation-free >256 KiB ROData adds `maxHeartbeats` guard on the theorem.
     assert!(placement_lean.contains(
@@ -3329,25 +3331,25 @@ fn extract_and_emit_gnu_unique_cpp_symbols_and_demangled_matching() {
     assert!(
         emitted
             .lean_src
-            .contains("/-- C++: `demo::get()` -/\n@[expose] def demo_getAtom : Carbon.ObjLink.CodeAtom :="),
+            .contains("/-- C++: `demo::get()` -/\n@[expose] def demo_getAtom : AtomSep.ObjLink.CodeAtom :="),
         "expected C++ doc comment above demo_getAtom:\n{}",
         emitted.lean_src
     );
     assert!(
         emitted.lean_src.contains(
-            "/-- C++: `guard variable for demo::get()::x` -/\n@[expose] def guard_demo_get_xAtom : Carbon.ObjLink.ObjDataAtom :="
+            "/-- C++: `guard variable for demo::get()::x` -/\n@[expose] def guard_demo_get_xAtom : AtomSep.ObjLink.ObjDataAtom :="
         ),
         "expected C++ doc comment above guard_demo_get_xAtom"
     );
     assert!(
         emitted.lean_src.contains(
-            "/-- C++: `guard variable for demo::get()::x` -/\n@[expose] def guard_demo_get_xExport : Carbon.ObjLink.ExportDef :="
+            "/-- C++: `guard variable for demo::get()::x` -/\n@[expose] def guard_demo_get_xExport : AtomSep.ObjLink.ExportDef :="
         ),
         "expected C++ doc comment above guard_demo_get_xExport"
     );
     assert!(
         emitted.lean_src.contains(
-            "\n@[expose] def zN4core3ptr13drop_in_place17h0123456789abcdefEAtom : Carbon.ObjLink.CodeAtom :="
+            "\n@[expose] def zN4core3ptr13drop_in_place17h0123456789abcdefEAtom : AtomSep.ObjLink.CodeAtom :="
         ),
         "Rust legacy atom must not receive a C++ doc comment"
     );
@@ -3950,4 +3952,94 @@ fn end_to_end_llvm_cpp_cxxabi_libcxx_place_elf() {
             "symbol `{sym}` must be placed in wit.sym_addr"
         );
     }
+}
+
+#[test]
+fn extract_atoms_models_alloc_note_as_rodata() {
+    let code: Vec<u8> = [0xd503_233fu32, 0xd503_23bfu32, 0xd65f_03c0u32] // paciasp; autiasp; ret
+        .iter()
+        .flat_map(|w| w.to_le_bytes())
+        .collect();
+    let note: Vec<u8> = [
+        4u32,
+        16,
+        5,
+        0x0055_4e47, // namesz, descsz, type, "GNU\0"
+        0xc000_0000,
+        4,
+        3,
+        0, // pr_type, pr_datasz, BTI | PAC, padding
+    ]
+    .iter()
+    .flat_map(|w| w.to_le_bytes())
+    .collect();
+    let obj = ObjObject {
+        name: "bti".into(),
+        sections: vec![
+            ObjSection {
+                name: ".text.entry".into(),
+                sh_type: elf::SHT_PROGBITS,
+                sh_flags: (elf::SHF_ALLOC | elf::SHF_EXECINSTR) as u64,
+                addr: 0,
+                align: 4,
+                entsize: 0,
+                size: code.len() as u64,
+                file_offset: 0,
+                bytes: code.clone(),
+                relocs: vec![],
+                is_rel: false,
+                elf_index: 1,
+            },
+            ObjSection {
+                name: ".note.gnu.property".into(),
+                sh_type: elf::SHT_NOTE,
+                sh_flags: elf::SHF_ALLOC as u64,
+                addr: 0,
+                align: 8,
+                entsize: 0,
+                size: note.len() as u64,
+                file_offset: 0,
+                bytes: note.clone(),
+                relocs: vec![],
+                is_rel: false,
+                elf_index: 2,
+            },
+            ObjSection {
+                name: ".note.nonalloc".into(),
+                sh_type: elf::SHT_NOTE,
+                sh_flags: 0,
+                addr: 0,
+                align: 4,
+                entsize: 0,
+                size: 4,
+                file_offset: 0,
+                bytes: vec![1, 2, 3, 4],
+                relocs: vec![],
+                is_rel: false,
+                elf_index: 3,
+            },
+        ],
+        symbols: vec![ObjSymbol {
+            name: "entry".into(),
+            raw_name: "entry".into(),
+            kind: SymKind::Func,
+            bind: SymBind::Global,
+            vis: 0,
+            sec: SymSection::Sec(0),
+            value: 0,
+            size: code.len() as u64,
+        }],
+        groups: vec![],
+        elf_bytes: vec![],
+    };
+
+    let bundle = extract_atoms_from_objects(&[obj], &ExtractOptions::default()).unwrap();
+    assert_eq!(bundle.code.len(), 1);
+    assert_eq!(bundle.code[0].bytes, code);
+    assert_eq!(bundle.data.len(), 1);
+    assert_eq!(bundle.data[0].debug_name, ".note.gnu.property");
+    assert_eq!(bundle.data[0].kind, DataKindIr::Rodata);
+    assert_eq!(bundle.data[0].align, 8);
+    assert_eq!(bundle.data[0].size, note.len() as u64);
+    assert_eq!(bundle.data[0].bytes, note);
 }

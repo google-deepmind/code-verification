@@ -33,7 +33,7 @@ set_option autoImplicit false
 
 namespace VerifiedLibraries.MuslRust
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink Carbon.Process
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink AtomSep.Process
 
 /-- Pure symbol-resolution and veneer-absence side conditions for `_start`, `_start_c`,
     `__libc_start_main`, `libc_start_init`, and `exit`. Every field defaults to `by decide`. -/

@@ -22,12 +22,10 @@ import LibsignalBinary.Proofs.Cli.LinkBudgets
 import LibsignalBinary.Proofs.Cli.LinkPureLaws
 import LibsignalBinary.Proofs.Cli.LinkExtExtraProjections
 import LibsignalBinary.Proofs.Cli.LinkExtProtocol1
-import LibsignalBinary.Proofs.Cli.LinkExtProtocol3e
 import LibsignalBinary.Proofs.Cli.LinkExtProtocol
 import LibsignalBinary.Proofs.Cli.LinkExtSpqrEnv
 import LibsignalBinary.Proofs.Cli.LinkExtSpqrPool
 import LibsignalBinary.Proofs.Cli.LinkExtSpqrSend
-import LibsignalBinary.Proofs.Cli.LinkExtSpqr
 
 /-!
 # `libsignal-cli` CLI Harness, I/O, Handshake & Ratchet Proof Entrypoint
@@ -45,8 +43,8 @@ namespace LibsignalBinary.Proofs.Cli.Top
 
 open Arm64
 open Arm64.Process (ProcessInputs STACK_BASE_MIN)
-open Carbon (Entails bupd_mono memPool sepConj_mono)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep (Entails bupd_mono memPool sepConj_mono)
+open AtomSep.ObjLink (LinkPlacement)
 open VerifiedLibraries.MuslRust (builtin_tlsAtom)
 open VerifiedLibraries.MuslRust.Pure (copyTlsTp8)
 open CryptoVerification.SignalSession (OutcomeMatchesProcess)
@@ -141,7 +139,7 @@ theorem cli_satisfies {pl : LinkPlacement}
           runtimeCtx := staticLoaded_to_runtime hstat
           wire := hwire
           wireCtx := libsignalCliStaticLoaded_to_wire hstat
-          protocolWire := LinkExtProtocol3e.cli_protocolExtWire_holds hplStart hrt hwire Entails.rfl
+          protocolWire := LinkExtProtocol.cli_protocolExtWire_holds hplStart hrt hwire Entails.rfl
           protocol := LinkExtProtocol.cliExtProtocol_holds hplStart hplFmt hrt hwire htls rfl
             Entails.rfl hfmt_load
             (fun paramsPtr authKeyPtr sretPtr dqParams dqKey unauth authKey pa sa =>
@@ -165,27 +163,27 @@ theorem cli_satisfies {pl : LinkPlacement}
             hstat hexc (mainCtx_to_lse hfull) hm_ctx
             (cliPanicLocContracts_holds hfull htls i Q s0.sp γ lseFlag featWord)
           decode_varint_slow_ok :=
-            LinkExtProtocol3e.cli_decode_varint_slow_ok hplStart hrt hwire Entails.rfl
+            LinkExtProtocol.cli_decode_varint_slow_ok hplStart hrt hwire Entails.rfl
           kem_pub_key_len_ok :=
-            LinkExtProtocol3e.cli_kem_pub_key_len_ok hplStart hrt hwire Entails.rfl
+            LinkExtProtocol.cli_kem_pub_key_len_ok hplStart hrt hwire Entails.rfl
           service_id_parse_ok :=
-            LinkExtProtocol3e.cli_service_id_parse_ok hplStart hrt hwire Entails.rfl
+            LinkExtProtocol.cli_service_id_parse_ok hplStart hrt hwire Entails.rfl
           protocol_addr_fmt_ok :=
             LinkExtProtocol.cli_protocol_addr_fmt_ok hplStart hplFmt hrt Entails.rfl hfmt_load
           identity_key_decode_ok :=
-            LinkExtProtocol3e.cli_identity_key_decode_ok hplStart Entails.rfl
+            LinkExtProtocol.cli_identity_key_decode_ok hplStart Entails.rfl
           public_key_eq_ok :=
-            LinkExtProtocol3e.cli_public_key_eq_ok hplStart hwire Entails.rfl
+            LinkExtProtocol.cli_public_key_eq_ok hplStart hwire Entails.rfl
           public_key_serialize_ok :=
-            LinkExtProtocol3e.cli_public_key_serialize_ok hplStart hrt Entails.rfl
+            LinkExtProtocol.cli_public_key_serialize_ok hplStart hrt Entails.rfl
           identity_key_pair_try_from_ok :=
-            LinkExtProtocol3e.cli_identity_key_pair_try_from_ok hplStart hrt hwire Entails.rfl
+            LinkExtProtocol.cli_identity_key_pair_try_from_ok hplStart hrt hwire Entails.rfl
           session_record_deserialize_ok :=
-            LinkExtProtocol3e.cli_session_record_deserialize_ok hplStart hrt hwire Entails.rfl
+            LinkExtProtocol.cli_session_record_deserialize_ok hplStart hrt hwire Entails.rfl
           session_record_serialize_ok :=
-            LinkExtProtocol3e.cli_session_record_serialize_ok hplStart hrt hwire Entails.rfl
+            LinkExtProtocol.cli_session_record_serialize_ok hplStart hrt hwire Entails.rfl
           pre_key_record_deserialize_ok :=
-            LinkExtProtocol3e.cli_pre_key_record_deserialize_ok hplStart hrt hwire Entails.rfl
+            LinkExtProtocol.cli_pre_key_record_deserialize_ok hplStart hrt hwire Entails.rfl
           spqr_recv_panic :=
             LinkExtSpqrPool.cli_spqr_recv_panic_mainCtx_ok hfull htls hrt hplFmt i Q s0.sp γ
               lseFlag featWord hrtFmt_ctx })

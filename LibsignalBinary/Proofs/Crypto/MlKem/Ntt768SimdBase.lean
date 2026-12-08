@@ -22,7 +22,7 @@ public meta import ProofLib
 
 Relocation-free sub-atom slicing (`subAtom`, `shiftPl`, `slice_atom_bytes%`,
 `codeAtomLoaded_subslice_noRelocs`), `step_seg_pure`, and arithmetic, bitwise, and immediate-shift
-`Carbon.evalPureInstr?` bridges for ML-KEM-768 Incremental verification (`LibsignalBinary`).
+`AtomSep.evalPureInstr?` bridges for ML-KEM-768 Incremental verification (`LibsignalBinary`).
 -/
 
 set_option autoImplicit false
@@ -34,8 +34,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Ntt768SimdBase
 open Arm64 (Instr VReg word32OfBytesLE zipSimdLanes mapSimdLanes simdLaneSInt simdLaneUInt
   evalSimdThreeSameExtSatFlags)
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp Entails Reaches regsOwn MachineRegs)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep (SepProp Entails Reaches regsOwn MachineRegs)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Proofs.HookDischarge.CryptoMlKem.Poly.Lane16 (
   lane8 lane16 lane32 lane64 pack8x16 pack4x32 pack2x64 pack16x8 dup8x16
   lane16_pack8x16 lane32_pack4x32 lane64_pack2x64 ext_lane16 ext_lane32
@@ -53,7 +53,7 @@ open LibsignalBinary.Proofs.Crypto.MlKem.SimdEval (
 
 /-! ## 1. Relocation-Free Sub-Atom Slicing & Single-Step Pure Combinator -/
 
-@[expose] def subAtom (idx : Nat) (bs : List (BitVec 8)) : Carbon.ObjLink.CodeAtom :=
+@[expose] def subAtom (idx : Nat) (bs : List (BitVec 8)) : AtomSep.ObjLink.CodeAtom :=
   { id := { unit := "mlkem_inc768_seg", idx := idx }, align := 4, bytes := bs, relocs := [] }
 
 @[expose] def shiftPl (pl : LinkPlacement) (base : BitVec 64) : LinkPlacement :=
@@ -77,34 +77,34 @@ private theorem realizesWords_empty_relocs (idx : Nat) (bs : List (BitVec 8))
     (pl : LinkPlacement) (base : BitVec 64) (k : Nat) :
     ∀ (off : Nat) (restA restS : List (BitVec 8)),
       (∀ j < k, word32OfBytesLE restS (4 * j) = word32OfBytesLE restA (4 * j)) →
-      Carbon.ObjLink.codeAtomRealizesWords (subAtom idx bs) pl base k off restA restS = true := by
+      AtomSep.ObjLink.codeAtomRealizesWords (subAtom idx bs) pl base k off restA restS = true := by
   match k with
   | 0 => intros; rfl
   | 1 =>
     intro off restA restS h
     have h0 : word32OfBytesLE restS 0 = word32OfBytesLE restA 0 := h 0 (by omega)
-    unfold Carbon.ObjLink.codeAtomRealizesWords
-    simp [subAtom, Carbon.ObjLink.relocSiteAt, h0]
+    unfold AtomSep.ObjLink.codeAtomRealizesWords
+    simp [subAtom, AtomSep.ObjLink.relocSiteAt, h0]
   | k' + 2 =>
     intro off restA restS h
     have h0 : word32OfBytesLE restS 0 = word32OfBytesLE restA 0 := h 0 (by omega)
     have hrec := realizesWords_empty_relocs idx bs pl base (k' + 1) (off + 4)
       (restA.drop 4) (restS.drop 4) fun j hj => by
-        rw [Carbon.ObjLink.word32OfBytesLE_drop, Carbon.ObjLink.word32OfBytesLE_drop]
+        rw [AtomSep.ObjLink.word32OfBytesLE_drop, AtomSep.ObjLink.word32OfBytesLE_drop]
         have hj1 := h (j + 1) (by omega)
         simpa [Nat.mul_add, Nat.add_comm 4] using hj1
-    unfold Carbon.ObjLink.codeAtomRealizesWords
+    unfold AtomSep.ObjLink.codeAtomRealizesWords
     have hrel_empty : (subAtom idx bs).relocs = [] := rfl
-    simp [Carbon.ObjLink.relaxableAdrpAddAt, Carbon.ObjLink.relaxableGotPairAt,
-      Carbon.ObjLink.relaxableTlsIePairAt, Carbon.ObjLink.relocSiteAt, hrel_empty, h0, hrec]
+    simp [AtomSep.ObjLink.relaxableAdrpAddAt, AtomSep.ObjLink.relaxableGotPairAt,
+      AtomSep.ObjLink.relaxableTlsIePairAt, AtomSep.ObjLink.relocSiteAt, hrel_empty, h0, hrec]
 termination_by k
 
-private theorem relocSiteAt_none_outside {relocs : List Carbon.ObjLink.RelocSite}
+private theorem relocSiteAt_none_outside {relocs : List AtomSep.ObjLink.RelocSite}
     {start len off : Nat}
     (hall : relocs.all (fun r => decide (r.offset < start ∨ start + len ≤ r.offset)) = true)
     (hlo : start ≤ off) (hhi : off < start + len) :
-    Carbon.ObjLink.relocSiteAt relocs off = none := by
-  unfold Carbon.ObjLink.relocSiteAt
+    AtomSep.ObjLink.relocSiteAt relocs off = none := by
+  unfold AtomSep.ObjLink.relocSiteAt
   rw [List.find?_eq_none]
   intro r hr
   rw [List.all_eq_true] at hall
@@ -112,7 +112,7 @@ private theorem relocSiteAt_none_outside {relocs : List Carbon.ObjLink.RelocSite
   simp only [beq_iff_eq]
   omega
 
-theorem codeAtomLoaded_subslice_noRelocs {atom : Carbon.ObjLink.CodeAtom}
+theorem codeAtomLoaded_subslice_noRelocs {atom : AtomSep.ObjLink.CodeAtom}
     {pl : LinkPlacement} {idx : Nat} {bs : List (BitVec 8)} {start len : Nat}
     (hbs : bs = (atom.bytes.drop start).take len)
     (hlen4 : len % 4 = 0 := by decide)
@@ -124,30 +124,30 @@ theorem codeAtomLoaded_subslice_noRelocs {atom : Carbon.ObjLink.CodeAtom}
       CodeAtomLoaded (subAtom idx bs)
         (shiftPl pl (pl.atomAddr atom.id + BitVec.ofNat 64 start)) := by
   unfold CodeAtomLoaded
-  apply Carbon.sepExists_elim
+  apply AtomSep.sepExists_elim
   intro slice
-  apply Carbon.pure_sepConj_elim_left
+  apply AtomSep.pure_sepConj_elim_left
   intro hreal
-  have hb := Carbon.ObjLink.codeAtomRealizesSlice_bounds hreal
+  have hb := AtomSep.ObjLink.codeAtomRealizesSlice_bounds hreal
   have hbs_len : bs.length = len := by
     rw [hbs, List.length_take, List.length_drop]; omega
   let subSlice := (slice.drop start).take len
   have hsub_len : subSlice.length = len := by
     dsimp [subSlice]; rw [List.length_take, List.length_drop]; omega
-  apply Carbon.Entails.trans
-    (Carbon.ObjLink.codeAt_subslice (off := start) (len := len) (by omega) (by omega))
-  refine Carbon.Entails.trans ?_
-    (Carbon.sepExists_intro
-      (Φ := fun s => Carbon.pure (Carbon.ObjLink.codeAtomRealizesSlice (subAtom idx bs)
+  apply AtomSep.Entails.trans
+    (AtomSep.ObjLink.codeAt_subslice (off := start) (len := len) (by omega) (by omega))
+  refine AtomSep.Entails.trans ?_
+    (AtomSep.sepExists_intro
+      (Φ := fun s => AtomSep.pure (AtomSep.ObjLink.codeAtomRealizesSlice (subAtom idx bs)
         (shiftPl pl (pl.atomAddr atom.id + BitVec.ofNat 64 start)) s = true) ∗
-        Carbon.codeAt ((shiftPl pl (pl.atomAddr atom.id + BitVec.ofNat 64 start)).atomAddr
+        AtomSep.codeAt ((shiftPl pl (pl.atomAddr atom.id + BitVec.ofNat 64 start)).atomAddr
           (subAtom idx bs).id) s) subSlice)
-  refine Carbon.pure_sepConj_intro_left ?_ (Entails.refl _)
-  unfold Carbon.ObjLink.codeAtomRealizesSlice
+  refine AtomSep.pure_sepConj_intro_left ?_ (Entails.refl _)
+  unfold AtomSep.ObjLink.codeAtomRealizesSlice
   have hbase_al : (pl.atomAddr atom.id + BitVec.ofNat 64 start).toNat % 4 = 0 :=
-    Carbon.ObjLink.atomOffset_align4 hb.2.2.1 hstart4 halign
+    AtomSep.ObjLink.atomOffset_align4 hb.2.2.1 hstart4 halign
   have hwords :
-      Carbon.ObjLink.codeAtomRealizesWords (subAtom idx bs)
+      AtomSep.ObjLink.codeAtomRealizesWords (subAtom idx bs)
         (shiftPl pl (pl.atomAddr atom.id + BitVec.ofNat 64 start))
         (pl.atomAddr atom.id + BitVec.ofNat 64 start) (len / 4) 0 bs subSlice = true := by
     apply realizesWords_empty_relocs
@@ -158,7 +158,7 @@ theorem codeAtomLoaded_subslice_noRelocs {atom : Carbon.ObjLink.CodeAtom}
     have h2 : word32OfBytesLE bs (4 * j) = word32OfBytesLE atom.bytes (start + 4 * j) := by
       rw [hbs]; exact word32_slice_eq atom.bytes start len (4 * j) hj4
     have hnone := relocSiteAt_none_outside hrel (off := start + 4 * j) (by omega) (by omega)
-    have h3 := Carbon.ObjLink.codeAtomRealizesSlice_noReloc hreal (by omega) (by omega) hnone
+    have h3 := AtomSep.ObjLink.codeAtomRealizesSlice_noReloc hreal (by omega) (by omega) hnone
     rw [h1, h2, h3]
   have hb48 : (pl.atomAddr atom.id + BitVec.ofNat 64 start).toNat + len ≤ 2 ^ 48 := by
     rw [BitVec.toNat_add_of_lt]
@@ -175,7 +175,7 @@ theorem codeAtomLoaded_subslice_noRelocs {atom : Carbon.ObjLink.CodeAtom}
   simp only [hlen4, hbase_al, hb48, hwords, List.all_nil, beq_self_eq_true, decide_true, Bool.true_and]
 
 theorem step_seg_pure {onExit : ProcessOutcome → Prop} {R : SepProp}
-    {atom : Carbon.ObjLink.CodeAtom} {pl : LinkPlacement} {len off off4 : Nat} {w : BitVec 32}
+    {atom : AtomSep.ObjLink.CodeAtom} {pl : LinkPlacement} {len off off4 : Nat} {w : BitVec 32}
     {inst : Instr} {rb rb' : MachineRegs} {post : BitVec 64 → SepProp}
     (hlen : atom.bytes.length = len)
     (hnorel : atom.relocs = [])
@@ -185,19 +185,19 @@ theorem step_seg_pure {onExit : ProcessOutcome → Prop} {R : SepProp}
     (hoff4 : off + 4 = off4)
     (hw : word32OfBytesLE atom.bytes off = w)
     (hdec : Arm64.decode w = some inst)
-    (heval : Carbon.evalPureInstr? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
+    (heval : AtomSep.evalPureInstr? (pl.atomAddr atom.id + BitVec.ofNat 64 off) inst rb =
       some ((pl.atomAddr atom.id + BitVec.ofNat 64 off) + 4#64, rb'))
     (hcont : Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off4)
       (CodeAtomLoaded atom pl ∗ regsOwn rb' ∗ R) post) :
     Reaches onExit (pl.atomAddr atom.id + BitVec.ofNat 64 off)
       (CodeAtomLoaded atom pl ∗ regsOwn rb ∗ R) post := by
-  have hrel_none : Carbon.ObjLink.relocSiteAt atom.relocs off = none := by
+  have hrel_none : AtomSep.ObjLink.relocSiteAt atom.relocs off = none := by
     rw [hnorel]; rfl
   have hdec' : Arm64.decode (word32OfBytesLE atom.bytes off) = some inst := by
     rw [hw]; exact hdec
-  refine Carbon.ObjLink.step_atom_pure_noReloc (Entails.refl _) hoff_al
+  refine AtomSep.ObjLink.step_atom_pure_noReloc (Entails.refl _) hoff_al
     (by omega) hrel_none hal_atom hdec' heval ?_
-  rw [Carbon.atomAddr_add_off_add4, hoff4]
+  rw [AtomSep.atomAddr_add_off_add4, hoff4]
   exact hcont
 
 /-! ## 2. Extended Vector Primitives & Universal Lane-Fold Bridges -/
@@ -354,20 +354,20 @@ def sqdmulhSatFlags (size : BitVec 2) (vn vm : BitVec 128) : BitVec 32 :=
   (evalSimdThreeSameExtSatFlags true false size 22#5 vn vm).getD 0#32
 
 theorem pure_lane8_eq (v : BitVec 128) (i : Fin 16) :
-    Carbon.Pure.lane8 v i.val = lane8 v i := by
-  rw [Carbon.Pure.lane8_eq_extractLsb', lane8, Nat.mul_comm]
+    AtomSep.Pure.lane8 v i.val = lane8 v i := by
+  rw [AtomSep.Pure.lane8_eq_extractLsb', lane8, Nat.mul_comm]
 
 theorem pure_lane16_eq (v : BitVec 128) (i : Fin 8) :
-    Carbon.Pure.lane16 v i.val = lane16 v i := by
-  rw [Carbon.Pure.lane16_eq_extractLsb', lane16, Nat.mul_comm]
+    AtomSep.Pure.lane16 v i.val = lane16 v i := by
+  rw [AtomSep.Pure.lane16_eq_extractLsb', lane16, Nat.mul_comm]
 
 theorem pure_lane32_eq (v : BitVec 128) (i : Fin 4) :
-    Carbon.Pure.lane32 v i.val = lane32 v i := by
-  rw [Carbon.Pure.lane32_eq_extractLsb', lane32, Nat.mul_comm]
+    AtomSep.Pure.lane32 v i.val = lane32 v i := by
+  rw [AtomSep.Pure.lane32_eq_extractLsb', lane32, Nat.mul_comm]
 
 theorem pure_lane64_eq (v : BitVec 128) (i : Fin 2) :
-    Carbon.Pure.lane64 v i.val = lane64 v i := by
-  rw [Carbon.Pure.lane64_eq_extractLsb', lane64, Nat.mul_comm]
+    AtomSep.Pure.lane64 v i.val = lane64 v i := by
+  rw [AtomSep.Pure.lane64_eq_extractLsb', lane64, Nat.mul_comm]
 
 theorem mask16_getLsbD (k : Nat) : (0xffff#128).getLsbD k = decide (k < 16) :=
   getLsbD_0xffff_128 k
@@ -566,7 +566,7 @@ theorem simdLaneSInt16_zext (x : BitVec 16) :
   simp only [BitVec.toInt_eq_msb_cond]
   cases x.msb <;> simp
 
-/-! ## 3. Core Arithmetic, Bitwise, and Shift `Carbon.evalPureInstr?` Bridges -/
+/-! ## 3. Core Arithmetic, Bitwise, and Shift `AtomSep.evalPureInstr?` Bridges -/
 
 private theorem setWidth16_add_zext (a b : BitVec 16) :
     (a.zeroExtend 128 + b.zeroExtend 128).setWidth 16 = a + b := by
@@ -587,47 +587,47 @@ private theorem setWidth32_add_zext (a b : BitVec 32) :
   simp only [BitVec.toNat_setWidth, BitVec.toNat_add, BitVec.zeroExtend]; omega
 
 theorem evalPure_simdAdd8h (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdThreeSame true false 1#2 rm 16#5 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdThreeSame true false 1#2 rm 16#5 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdAdd8h (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdThreeSamePure?]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdThreeSamePure?]
   simp (config := { decide := true }) only [↓reduceIte]
   congr 2; congr 1; apply ext_lane16; intro i
   rw [show (8 <<< (1#2 : BitVec 2).toNat) = 16 from rfl, lane16_zipSimdLanes, setWidth16_add_zext]
   simp only [lane16_simdAdd8h]
 
 theorem evalPure_simdSub8h (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdThreeSame true true 1#2 rm 16#5 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdThreeSame true true 1#2 rm 16#5 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdSub8h (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdThreeSamePure?]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdThreeSamePure?]
   simp (config := { decide := true }) only [↓reduceIte]
   congr 2; congr 1; apply ext_lane16; intro i
   rw [show (8 <<< (1#2 : BitVec 2).toNat) = 16 from rfl, lane16_zipSimdLanes, setWidth16_sub_zext]
   simp only [lane16_simdSub8h]
 
 theorem evalPure_simdAdd4s (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdThreeSame true false 2#2 rm 16#5 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdThreeSame true false 2#2 rm 16#5 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdAdd4s (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdThreeSamePure?]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdThreeSamePure?]
   simp (config := { decide := true }) only [↓reduceIte]
   congr 2; congr 1; apply ext_lane32; intro i
   rw [show (8 <<< (2#2 : BitVec 2).toNat) = 32 from rfl, lane32_zipSimdLanes, setWidth32_add_zext]
   simp only [lane32_simdAdd4s]
 
 theorem evalPure_simdAdd2d (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdThreeSame true false 3#2 rm 16#5 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdThreeSame true false 3#2 rm 16#5 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdAdd2d (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdThreeSamePure?]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdThreeSamePure?]
   simp (config := { decide := true }) only [↓reduceIte]
   congr 2; congr 1
   exact zipSimdLanes_add_2d (rb.readVReg128 rn) (rb.readVReg128 rm)
 
 theorem evalPure_simdMul8h (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdThreeSame true false 1#2 rm 19#5 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdThreeSame true false 1#2 rm 19#5 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (simdMul8h (rb.readVReg128 rn) (rb.readVReg128 rm))) :=
   evalSimdThreeSamePure?_mul_8h pc rm rn rd rb
 
 theorem evalPure_simdMla8h (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdThreeSame true false 1#2 rm 18#5 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdThreeSame true false 1#2 rm 18#5 rn rd) rb =
       some (pc + 4#64,
         rb.writeVReg128 rd (simdMla8h (rb.readVReg128 rd) (rb.readVReg128 rn) (rb.readVReg128 rm))) :=
   evalSimdThreeSamePure?_mla_8h pc rm rn rd rb
@@ -643,7 +643,7 @@ private theorem setWidth_ofInt {w v : Nat}
   rw [← hmod, hn]; rfl
 
 private theorem pure_sqdmulh16_eq (a b : BitVec 16) :
-    Carbon.Pure.sqdmulh16 a b = CryptoGames.MLKEM.sqdmulh16 a b := by
+    AtomSep.Pure.sqdmulh16 a b = CryptoGames.MLKEM.sqdmulh16 a b := by
   by_cases hmin : a = 0x8000#16 ∧ b = 0x8000#16
   · rcases hmin with ⟨rfl, rfl⟩; decide
   · have hcond : (a == 0x8000#16 && b == 0x8000#16) = false := by
@@ -661,8 +661,8 @@ private theorem pure_sqdmulh16_eq (a b : BitVec 16) :
         · have := Int.mul_le_mul_of_nonpos_right (by omega : a.toInt ≤ 32767) (by omega : b.toInt ≤ 0); omega
         · have := Int.mul_le_mul_of_nonneg_right (by omega : a.toInt ≤ 32767) hb0; omega
         · have := Int.mul_le_mul_of_nonpos_right hag (by omega : b.toInt ≤ 0); omega
-    have hlhs := Carbon.Pure.sqdmulh16_toInt_of_not_min hnot
-    rw [← BitVec.ofInt_toInt (x := Carbon.Pure.sqdmulh16 a b), hlhs]
+    have hlhs := AtomSep.Pure.sqdmulh16_toInt_of_not_min hnot
+    rw [← BitVec.ofInt_toInt (x := AtomSep.Pure.sqdmulh16 a b), hlhs]
     unfold CryptoGames.MLKEM.sqdmulh16; rw [hcond]; simp only [Bool.false_eq_true, ↓reduceIte]
     have hmul : (a.signExtend 32 * b.signExtend 32).toInt = a.toInt * b.toInt := by
       rw [BitVec.toInt_mul, BitVec.toInt_signExtend_of_le (by decide),
@@ -680,7 +680,7 @@ private theorem pure_sqdmulh16_eq (a b : BitVec 16) :
     congr 1; rw [hshl, Int.shiftRight_eq_div_pow, ← Int.mul_assoc]; rfl
 
 private theorem pure_sqdmulh32_eq (a b : BitVec 32) :
-    Carbon.Pure.sqdmulh32 a b = CryptoGames.MLKEM.sqdmulh32 a b := by
+    AtomSep.Pure.sqdmulh32 a b = CryptoGames.MLKEM.sqdmulh32 a b := by
   by_cases hmin : a = 0x80000000#32 ∧ b = 0x80000000#32
   · rcases hmin with ⟨rfl, rfl⟩; decide
   · have hcond : (a == 0x80000000#32 && b == 0x80000000#32) = false := by
@@ -699,8 +699,8 @@ private theorem pure_sqdmulh32_eq (a b : BitVec 32) :
         · have := Int.mul_le_mul_of_nonpos_right (by omega : a.toInt ≤ 2147483647) (by omega : b.toInt ≤ 0); omega
         · have := Int.mul_le_mul_of_nonneg_right (by omega : a.toInt ≤ 2147483647) hb0; omega
         · have := Int.mul_le_mul_of_nonpos_right hag (by omega : b.toInt ≤ 0); omega
-    have hlhs := Carbon.Pure.sqdmulh32_toInt_of_not_min hnot
-    rw [← BitVec.ofInt_toInt (x := Carbon.Pure.sqdmulh32 a b), hlhs]
+    have hlhs := AtomSep.Pure.sqdmulh32_toInt_of_not_min hnot
+    rw [← BitVec.ofInt_toInt (x := AtomSep.Pure.sqdmulh32 a b), hlhs]
     unfold CryptoGames.MLKEM.sqdmulh32; rw [hcond]; simp only [Bool.false_eq_true, ↓reduceIte]
     have hmul : (a.signExtend 64 * b.signExtend 64).toInt = a.toInt * b.toInt := by
       rw [BitVec.toInt_mul, BitVec.toInt_signExtend_of_le (by decide),
@@ -718,72 +718,72 @@ private theorem pure_sqdmulh32_eq (a b : BitVec 32) :
     congr 1; rw [hshl, Int.shiftRight_eq_div_pow, ← Int.mul_assoc]; rfl
 
 theorem evalPure_simdSqdmulh8h (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdThreeSame true false 1#2 rm 22#5 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdThreeSame true false 1#2 rm 22#5 rn rd) rb =
       some (pc + 4#64,
         (rb.writeVReg128 rd (simdSqdmulh8h (rb.readVReg128 rn) (rb.readVReg128 rm))).orFpsr
           (sqdmulhSatFlags 1#2 (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  have heq : Carbon.Pure.simdSqdmulh16 (rb.readVReg128 rn) (rb.readVReg128 rm) =
+  have heq : AtomSep.Pure.simdSqdmulh16 (rb.readVReg128 rn) (rb.readVReg128 rm) =
       simdSqdmulh8h (rb.readVReg128 rn) (rb.readVReg128 rm) := by
     apply ext_lane16; intro i
-    rw [← pure_lane16_eq, Carbon.Pure.lane16_simdSqdmulh16 _ _ i.isLt,
+    rw [← pure_lane16_eq, AtomSep.Pure.lane16_simdSqdmulh16 _ _ i.isLt,
         pure_lane16_eq, pure_lane16_eq, lane16_simdSqdmulh8h]
     exact pure_sqdmulh16_eq _ _
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdThreeSamePure?]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdThreeSamePure?]
   simp (config := { decide := true }) only [↓reduceIte]
-  rw [Carbon.evalSimdThreeSameExt_sqdmulh_8h, heq]
+  rw [AtomSep.evalSimdThreeSameExt_sqdmulh_8h, heq]
   have hsat : evalSimdThreeSameExtSatFlags true false 1#2 22#5
       (rb.readVReg128 rn) (rb.readVReg128 rm) =
       some (sqdmulhSatFlags 1#2 (rb.readVReg128 rn) (rb.readVReg128 rm)) := rfl
   rw [hsat]; rfl
 
 theorem evalPure_simdSqdmulh4s (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdThreeSame true false 2#2 rm 22#5 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdThreeSame true false 2#2 rm 22#5 rn rd) rb =
       some (pc + 4#64,
         (rb.writeVReg128 rd (simdSqdmulh4s (rb.readVReg128 rn) (rb.readVReg128 rm))).orFpsr
           (sqdmulhSatFlags 2#2 (rb.readVReg128 rn) (rb.readVReg128 rm))) := by
-  have heq : Carbon.Pure.simdSqdmulh32 (rb.readVReg128 rn) (rb.readVReg128 rm) =
+  have heq : AtomSep.Pure.simdSqdmulh32 (rb.readVReg128 rn) (rb.readVReg128 rm) =
       simdSqdmulh4s (rb.readVReg128 rn) (rb.readVReg128 rm) := by
     apply ext_lane32; intro i
-    rw [← pure_lane32_eq, Carbon.Pure.lane32_simdSqdmulh32 _ _ i.isLt,
+    rw [← pure_lane32_eq, AtomSep.Pure.lane32_simdSqdmulh32 _ _ i.isLt,
         pure_lane32_eq, pure_lane32_eq, lane32_simdSqdmulh4s]
     exact pure_sqdmulh32_eq _ _
-  dsimp only [Carbon.evalPureInstr?, Carbon.evalSimdThreeSamePure?]
+  dsimp only [AtomSep.evalPureInstr?, AtomSep.evalSimdThreeSamePure?]
   simp (config := { decide := true }) only [↓reduceIte]
-  rw [Carbon.evalSimdThreeSameExt_sqdmulh_4s, heq]
+  rw [AtomSep.evalSimdThreeSameExt_sqdmulh_4s, heq]
   have hsat : evalSimdThreeSameExtSatFlags true false 2#2 22#5
       (rb.readVReg128 rn) (rb.readVReg128 rm) =
       some (sqdmulhSatFlags 2#2 (rb.readVReg128 rn) (rb.readVReg128 rm)) := rfl
   rw [hsat]; rfl
 
 theorem evalPure_simdAnd16b (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdThreeSame true false 0#2 rm 3#5 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdThreeSame true false 0#2 rm 3#5 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (rb.readVReg128 rn &&& rb.readVReg128 rm)) := rfl
 
 theorem evalPure_simdAnd8b (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdThreeSame false false 0#2 rm 3#5 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdThreeSame false false 0#2 rm 3#5 rn rd) rb =
       some (pc + 4#64,
         rb.writeVReg128 rd (((rb.readVReg128 rn &&& rb.readVReg128 rm).truncate 64).zeroExtend 128)) := rfl
 
 theorem evalPure_simdBic16b (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdThreeSame true false 1#2 rm 3#5 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdThreeSame true false 1#2 rm 3#5 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (rb.readVReg128 rn &&& ~~~(rb.readVReg128 rm))) := rfl
 
 theorem evalPure_simdMov16b (pc : BitVec 64) (rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdThreeSame true false 2#2 rn 3#5 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdThreeSame true false 2#2 rn 3#5 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (rb.readVReg128 rn)) := by
   change some (pc + 4#64, rb.writeVReg128 rd (rb.readVReg128 rn ||| rb.readVReg128 rn)) = _
   rw [BitVec.or_self]
 
 theorem evalPure_simdOrr16b (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdThreeSame true false 2#2 rm 3#5 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdThreeSame true false 2#2 rm 3#5 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (rb.readVReg128 rn ||| rb.readVReg128 rm)) := rfl
 
 theorem evalPure_simdEor16b (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdThreeSame true true 0#2 rm 3#5 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdThreeSame true true 0#2 rm 3#5 rn rd) rb =
       some (pc + 4#64, rb.writeVReg128 rd (rb.readVReg128 rn ^^^ rb.readVReg128 rm)) := rfl
 
 theorem evalPure_simdBsl16b (pc : BitVec 64) (rm rn rd : VReg) (rb : MachineRegs) :
-    Carbon.evalPureInstr? pc (.simdThreeSame true true 1#2 rm 3#5 rn rd) rb =
+    AtomSep.evalPureInstr? pc (.simdThreeSame true true 1#2 rm 3#5 rn rd) rb =
       some (pc + 4#64,
         rb.writeVReg128 rd
           (((rb.readVReg128 rn ^^^ rb.readVReg128 rm) &&& rb.readVReg128 rd) ^^^ rb.readVReg128 rm)) := rfl

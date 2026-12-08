@@ -36,7 +36,7 @@ set_option autoImplicit false
 
 namespace CaseStudies.Hashbrown
 
-open Arm64 Arm64.Process Carbon Carbon.ObjLink
+open Arm64 Arm64.Process AtomSep AtomSep.ObjLink
 open VerifiedLibraries VerifiedLibraries.Mallocng VerifiedLibraries.RustStd
 
 /-! ## 1. Static Placement, Persistent Code Context, & Stack/Heap Budgets -/
@@ -733,23 +733,7 @@ def rustMainSpec {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
     stderrStream (errInit ++ cliFinalErr origStdin) ∗
     m.Heap (Pure.hashbrownNetBudget origStdin.length) 64
 
-theorem rustMainSpec_frameX16 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (ta : HashbrownTableAlloc onExit pl m)
-    (rs : RustStdIface onExit pl m)
-    (tp tid : BitVec 64) (dqCap dqTp dqTid dqLse dqPanic : Dfrac) (lseFlag : BitVec 8)
-    (origStdin outInit errInit : List (BitVec 8)) (physInit slotsInit : Nat) :
-    (rustMainSpec pl m ta rs tp tid dqCap dqTp dqTid dqLse dqPanic lseFlag
-      origStdin outInit errInit physInit slotsInit).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem rustMainSpec_frameX30 {onExit : ProcessOutcome → Prop} (pl : LinkPlacement)
-    (m : MallocngIface onExit pl) (ta : HashbrownTableAlloc onExit pl m)
-    (rs : RustStdIface onExit pl m)
-    (tp tid : BitVec 64) (dqCap dqTp dqTid dqLse dqPanic : Dfrac) (lseFlag : BitVec 8)
-    (origStdin outInit errInit : List (BitVec 8)) (physInit slotsInit : Nat) :
-    (rustMainSpec pl m ta rs tp tid dqCap dqTp dqTid dqLse dqPanic lseFlag
-      origStdin outInit errInit physInit slotsInit).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rustMainSpec
 
 /-- Saved callee-saved GPR slots in `[sp' + 128, sp' + 152)` and `[sp' + 160, sp' + 224)`. -/
 def RustMainSavedCallee (sp' : BitVec 64) (rb : MachineRegs) : SepProp :=
@@ -1502,17 +1486,7 @@ def stderrWriteAllRoSpec (pl : LinkPlacement) (atom : ObjDataAtom)
     BssDataAtomInit stderrInstanceDataAtom pl ∗
     stderrStream (errBytes ++ atom.bytes)
 
-theorem stderrWriteAllRoSpec_frameX16 (pl : LinkPlacement) (atom : ObjDataAtom)
-    (stderrPtr tp tid : BitVec 64) (dqStd dqTp dqTid dqLse : Dfrac)
-    (lseFlag : BitVec 8) (errBytes : List (BitVec 8)) :
-    (stderrWriteAllRoSpec pl atom stderrPtr tp tid dqStd dqTp dqTid dqLse lseFlag errBytes).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem stderrWriteAllRoSpec_frameX30 (pl : LinkPlacement) (atom : ObjDataAtom)
-    (stderrPtr tp tid : BitVec 64) (dqStd dqTp dqTid dqLse : Dfrac)
-    (lseFlag : BitVec 8) (errBytes : List (BitVec 8)) :
-    (stderrWriteAllRoSpec pl atom stderrPtr tp tid dqStd dqTp dqTid dqLse lseFlag errBytes).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames stderrWriteAllRoSpec
 
 attribute [local simp] stderrWriteAllRoSpec_frameX16 stderrWriteAllRoSpec_frameX30
 

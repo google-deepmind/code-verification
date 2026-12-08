@@ -32,8 +32,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 /-! ## 1. `poll` Contracts (`nfds = 0` & Standard Descriptors `{0, 1, 2}`) -/
 
@@ -45,11 +45,7 @@ def pollZeroSpec : AbiSpec where
   post := fun _ rb' =>
     ⌜rb'.x0 = 0#64⌝
 
-theorem pollZeroSpec_frameX16 : pollZeroSpec.FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem pollZeroSpec_frameX30 : pollZeroSpec.FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames pollZeroSpec
 
 /-- Contract for `poll(fds, nfds, 0)` (`0 < nfds ≤ FsState.maxOpenFds`, `timeout = 0`,
     `ValidPpollStdioBuf nfds ufdsBs`, `stackNeed := 64`, e.g. `poll(fds, 3, 0)` on `{0, 1, 2}`). -/
@@ -75,15 +71,7 @@ def pollStdioSpec (ufdsBs rem : List (BitVec 8))
     fdOwn 1#64 dq1 e1 ∗
     fdOwn 2#64 dq2 e2
 
-theorem pollStdioSpec_frameX16 (ufdsBs rem : List (BitVec 8))
-    (dq1 dq2 : Dfrac) (e1 e2 : FdEntry) :
-    (pollStdioSpec ufdsBs rem dq1 dq2 e1 e2).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-theorem pollStdioSpec_frameX30 (ufdsBs rem : List (BitVec 8))
-    (dq1 dq2 : Dfrac) (e1 e2 : FdEntry) :
-    (pollStdioSpec ufdsBs rem dq1 dq2 e1 e2).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames pollStdioSpec
 
 /-! ## 2. Stack `timespec` Bounds & Callee Context Projection -/
 

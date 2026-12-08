@@ -18,6 +18,7 @@ public import Computational.Proofs.ReductionDsl.SM.RedPRNG -- proof-setup: allow
 public import Computational.Proofs.ReductionDsl.SM.Theorem1 -- proof-setup: allow-public-import
 public import Computational.Proofs.SessionCostedBase
 import Computational.Proofs.GameHop.ReductionDsl.CostUB
+import Computational.Proofs.Tactics.RdslBoundTactic
 public import Computational.Proofs.SpecLemmas.Reductions.ReductionDsl.Core -- proof-setup: allow-public-import
 public import Computational.Proofs.LegacySpec.Session.ACD19.Ratchet.LibsignalBound
 
@@ -126,22 +127,11 @@ lemma recPos_cost {O' : ReductionDsl.Ops S_sm} {Γ}
 
 lemma mSafeChE_cost_le {O' : ReductionDsl.Ops S_sm} {Γ}
     (s : ReductionDsl.Expr O' Γ SM.mirrorTy) (p : ReductionDsl.Expr O' Γ .bool) :
-    (SM.mSafeChE 3 s p).cost ≤ s.cost + p.cost + 80 := by
-  have hb3 : ReductionDsl.bits 3 = 2 := rfl
-  simp only [SM.mSafeChE, SM.healedByE, SM.leN, SM.pGet,
-    SM.mTL, SM.mEpoch, ReductionDsl.Expr.cost, ReductionDsl.Expr.v0,
-    ReductionDsl.Expr.v1, hb3, Nat.reduceAdd]
-  omega
+    (SM.mSafeChE 3 s p).cost ≤ s.cost + p.cost + 80 := by rdsl_ub!
 
 lemma mLeakE_cost_le {O' : ReductionDsl.Ops S_sm} {Γ}
     (s : ReductionDsl.Expr O' Γ SM.mirrorTy) (l : ReductionDsl.Expr O' Γ .nat) :
-    (SM.mLeakE s l).cost ≤ s.cost + l.cost + 250 := by
-  simp only [SM.mLeakE, SM.mMk, SM.maxOptE, SM.maxN, SM.leN,
-    SM.mSt, SM.mB, SM.mWin, SM.mEpoch, SM.mIdx,
-    SM.mTL, SM.mTrans, SM.mChall, SM.mComp,
-    SM.mMaxAcc, SM.mLeaks, SM.mCorrs,
-    ReductionDsl.Expr.cost, ReductionDsl.Expr.v0, ReductionDsl.Expr.v1, Nat.reduceAdd]
-  omega
+    (SM.mLeakE s l).cost ≤ s.cost + l.cost + 250 := by rdsl_ub!
 
 lemma bits_succ_le (n : ℕ) : ReductionDsl.bits (n + 1) ≤ ReductionDsl.bits n + 1 := by
   have hadd := ReductionDsl.bits_add n 1
@@ -153,11 +143,7 @@ lemma bits_le_bits_qep_add {x qep : ℕ} (h : x ≤ qep + 7) :
     ReductionDsl.bits x ≤ ReductionDsl.bits qep + 4 := by
   have hm := ReductionDsl.bits_mono h
   have hadd := ReductionDsl.bits_add qep 7
-  have h7 : ReductionDsl.bits 7 = 3 := by
-    dsimp only [ReductionDsl.bits]
-    have hge : 2 ≤ Nat.log 2 7 := (Nat.le_log_iff_pow_le (by omega) (by omega)).2 (by norm_num)
-    have hlt : Nat.log 2 7 < 3 := Nat.log_lt_of_lt_pow (by omega) (by norm_num)
-    omega
+  have h7 : ReductionDsl.bits 7 = 3 := by decide
   have hb := ReductionDsl.one_le_bits qep
   omega
 
@@ -165,40 +151,14 @@ lemma mEpMgmtE_cost_le {O' : ReductionDsl.Ops S_sm} (qep : ℕ) {Γ}
     (s : ReductionDsl.Expr O' Γ SM.mirrorTy)
     (p bad : ReductionDsl.Expr O' Γ .bool) :
     (SM.mEpMgmtE 3 qep s p bad).cost ≤
-      s.cost + p.cost + bad.cost + 5 * ReductionDsl.bits qep + 705 := by
-  have hb0 : ReductionDsl.bits 0 = 1 := rfl
-  have hb1 : ReductionDsl.bits 1 = 1 := rfl
-  have hb2 : ReductionDsl.bits 2 = 2 := rfl
-  let Γ0 : List (ReductionDsl.Ty S_sm) := .prod SM.mirrorTy (.prod .bool .bool) :: Γ
-  have hsc := mSafeChE_cost_le (O' := O') (Γ := Γ0) (.fst .v0) (.fst (.snd .v0))
-  have hlk := mLeakE_cost_le (O' := O') (Γ := Γ0) (.fst .v0)
-    (.add (SM.pGet (SM.mEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1))
-  simp only [pGet_cost, mEpoch_cost, v0_cost, ReductionDsl.Expr.cost, hb1, Nat.reduceAdd] at hsc hlk
-  simp only [SM.mEpMgmtE, SM.mMk, SM.sendsInE, SM.pSet,
-    SM.mSt, SM.mB, SM.mWin, SM.mIdx,
-    SM.mTL, SM.mTrans, SM.mChall, SM.mComp,
-    SM.mMaxAcc, SM.mLeaks, SM.mCorrs,
-    pGet_cost, mEpoch_cost, v0_cost, v1_cost,
-    ReductionDsl.Expr.cost, hb0, hb1, hb2, Nat.reduceAdd]
-  omega
+      s.cost + p.cost + bad.cost + 5 * ReductionDsl.bits qep + 705 := by rdsl_ub!
 
 lemma mRecordE_cost_le {O' : ReductionDsl.Ops S_sm} {Γ}
     (s : ReductionDsl.Expr O' Γ SM.mirrorTy)
     (p : ReductionDsl.Expr O' Γ .bool) (r : ReductionDsl.Expr O' Γ SM.recTy)
     (isChall : ReductionDsl.Expr O' Γ .bool) :
     (SM.mRecordE 3 s p r isChall).cost ≤
-      s.cost + p.cost + r.cost + isChall.cost + 350 := by
-  let Γ0 : List (ReductionDsl.Ty S_sm) :=
-    .prod SM.mirrorTy (.prod .bool (.prod SM.recTy .bool)) :: Γ
-  have hsc := mSafeChE_cost_le (O' := O') (Γ := Γ0) (.fst .v0) (.fst (.snd .v0))
-  simp only [v0_cost, ReductionDsl.Expr.cost, Nat.reduceAdd] at hsc
-  simp only [SM.mRecordE, SM.mMk, SM.pSet,
-    SM.recPos, SM.posIdx,
-    SM.mSt, SM.mB, SM.mWin, SM.mEpoch, SM.mIdx,
-    SM.mTL, SM.mTrans, SM.mChall, SM.mComp,
-    SM.mMaxAcc, SM.mLeaks, SM.mCorrs,
-    ReductionDsl.Expr.cost, v0_cost, Nat.reduceAdd]
-  omega
+      s.cost + p.cost + r.cost + isChall.cost + 350 := by rdsl_ub!
 
 lemma mB_cost {O' : ReductionDsl.Ops S_sm} {Γ}
     (s : ReductionDsl.Expr O' Γ SM.mirrorTy) :
@@ -207,67 +167,28 @@ lemma mB_cost {O' : ReductionDsl.Ops S_sm} {Γ}
 lemma mInTransitE_cost_le (K : ℕ) {Γ}
     (s : ReductionDsl.Expr OO_sm Γ SM.mirrorTy)
     (qParty : ReductionDsl.Expr OO_sm Γ .bool) (c : ReductionDsl.Expr OO_sm Γ (.base .ct)) :
-    (SM.mInTransitE K s qParty c).cost ≤ s.cost + qParty.cost + c.cost + 40 * K + 60 := by
-  have hmax34 : max 3 4 = 4 := rfl
-  simp only [SM.mInTransitE, SM.mTrans, SM.recPos, SM.recCt, SM.posSender, SM.boolEq,
-    ReductionDsl.Expr.cost, ReductionDsl.Expr.v0, ReductionDsl.Expr.v1,
-    SM.smOps, hmax34, Nat.reduceAdd]
-  omega
+    (SM.mInTransitE K s qParty c).cost ≤ s.cost + qParty.cost + c.cost + 40 * K + 60 := by rdsl_ub!
 
 lemma mDeleteE_cost_le {O' : ReductionDsl.Ops S_sm} (K : ℕ) {Γ}
     (s : ReductionDsl.Expr O' Γ SM.mirrorTy)
     (pos : ReductionDsl.Expr O' Γ SM.posTy) :
-    (SM.mDeleteE K s pos).cost ≤ s.cost + pos.cost + 240 * K + 250 := by
-  have hmax34 : max 3 4 = 4 := rfl
-  have hmax31 : max 3 1 = 3 := rfl
-  simp only [SM.mDeleteE, SM.mMk, SM.recPos,
-    SM.posEq, SM.boolEq, SM.posSender, SM.posEpoch, SM.posIdx,
-    SM.mSt, SM.mB, SM.mWin, SM.mEpoch, SM.mIdx,
-    SM.mTL, SM.mTrans, SM.mChall, SM.mComp,
-    SM.mMaxAcc, SM.mLeaks, SM.mCorrs,
-    ReductionDsl.Expr.cost, ReductionDsl.Expr.v0, ReductionDsl.Expr.v1, ReductionDsl.Expr.v2,
-    hmax34, hmax31, Nat.reduceAdd]
-  omega
+    (SM.mDeleteE K s pos).cost ≤ s.cost + pos.cost + 240 * K + 250 := by rdsl_ub!
 
 lemma mAcceptE_cost_le {O' : ReductionDsl.Ops S_sm} (K : ℕ) {Γ}
     (s : ReductionDsl.Expr O' Γ SM.mirrorTy)
     (p : ReductionDsl.Expr O' Γ .bool) (pos : ReductionDsl.Expr O' Γ SM.posTy) :
     (SM.mAcceptE K s p pos).cost ≤
-      s.cost + p.cost + 2 * pos.cost + 240 * K + 800 := by
-  have hdel := mDeleteE_cost_le (O' := O') K s pos
-  simp only [SM.mAcceptE, SM.mMk, SM.pSet, SM.pGet,
-    SM.maxAccSet, SM.maxAccGet, SM.maxN, SM.leN, SM.posEpoch, SM.posIdx,
-    SM.mSt, SM.mB, SM.mWin, SM.mEpoch, SM.mIdx,
-    SM.mTL, SM.mTrans, SM.mChall, SM.mComp,
-    SM.mMaxAcc, SM.mLeaks, SM.mCorrs,
-    ReductionDsl.Expr.cost, ReductionDsl.Expr.v0, Nat.reduceAdd]
-  omega
+      s.cost + p.cost + 2 * pos.cost + 240 * K + 800 := by rdsl_ub!
 
 lemma mChallContainsE_cost_le {O' : ReductionDsl.Ops S_sm} (K : ℕ) {Γ}
     (s : ReductionDsl.Expr O' Γ SM.mirrorTy)
     (pos : ReductionDsl.Expr O' Γ SM.posTy) :
-    (SM.mChallContainsE K s pos).cost ≤ s.cost + pos.cost + 70 * K + 50 := by
-  have hmax34 : max 3 4 = 4 := rfl
-  simp only [SM.mChallContainsE, SM.mChall, SM.posEq, SM.boolEq,
-    SM.posSender, SM.posEpoch, SM.posIdx,
-    ReductionDsl.Expr.cost, ReductionDsl.Expr.v0, ReductionDsl.Expr.v1, hmax34, Nat.reduceAdd]
-  omega
+    (SM.mChallContainsE K s pos).cost ≤ s.cost + pos.cost + 70 * K + 50 := by rdsl_ub!
 
 lemma mAfterCorrE_cost_le {O' : ReductionDsl.Ops S_sm} (K : ℕ) {Γ}
     (s : ReductionDsl.Expr O' Γ SM.mirrorTy)
     (p : ReductionDsl.Expr O' Γ .bool) :
-    (SM.mAfterCorrE K s p).cost ≤ s.cost + p.cost + 400 * K + 4000 := by
-  have hmax34 : max 3 4 = 4 := rfl
-  have hmax41 : max 4 1 = 4 := rfl
-  simp only [SM.mAfterCorrE, SM.mMk, SM.mLeakE,
-    SM.maxOptE, SM.maxN, SM.leN, SM.boolEq, SM.otherE, SM.pGet,
-    SM.recPos, SM.posSender,
-    SM.mSt, SM.mB, SM.mWin, SM.mEpoch, SM.mIdx,
-    SM.mTL, SM.mTrans, SM.mChall, SM.mComp,
-    SM.mMaxAcc, SM.mLeaks, SM.mCorrs,
-    ReductionDsl.Expr.cost, ReductionDsl.Expr.v0, ReductionDsl.Expr.v1, ReductionDsl.Expr.v2,
-    hmax34, hmax41, Nat.reduceAdd]
-  omega
+    (SM.mAfterCorrE K s p).cost ≤ s.cost + p.cost + 400 * K + 4000 := by rdsl_ub!
 
 lemma thm1_simHandleC_cost_le (K qep : ℕ) (realEpoch : Option ℕ) :
     (SM.simHandleC (init := init) (send := send) (receive := receive)
@@ -275,39 +196,20 @@ lemma thm1_simHandleC_cost_le (K qep : ℕ) (realEpoch : Option ℕ) :
       (stSort := stSort) (sampKey := sampKey) (sampCoins := sampCoins) (sampRCoins := sampRCoins)
       K 3 qep realEpoch).cost ≤
       20 * ReductionDsl.bits qep + 5 * ReductionDsl.bits (realEpoch.getD 0) + 1800 * K + 17025 := by
-  refine (compCost_le_costUB _).trans ?_
-  cases realEpoch with
-  | none =>
-    have hb0 : ReductionDsl.bits 0 = 1 := rfl
-    simp only [SM.simHandleC, SM.simTransmitC, SM.simChallC, SM.simSendC,
-      SM.simDeliverC, SM.simInjectC, SM.simCorrC,
-      SM.mEpMgmtE, SM.mSafeChE, SM.mLeakE, SM.mRecordE, SM.mInTransitE,
-      SM.mDeleteE, SM.mAcceptE, SM.mChallContainsE, SM.mAfterCorrE,
-      SM.mMk, SM.mSt, SM.mB, SM.mWin, SM.mEpoch, SM.mIdx, SM.mTL, SM.mTrans, SM.mChall,
-      SM.mComp, SM.mMaxAcc, SM.mLeaks, SM.mCorrs, SM.recPos, SM.recCt,
-      SM.isSomeE, SM.otherE, SM.pGet, SM.pSet, SM.sendsInE, SM.healedByE,
-      SM.leN, SM.maxN, SM.maxOptE, SM.maxAccSet, SM.maxAccGet,
-      SM.posEq, SM.posSender, SM.posEpoch, SM.posIdx, SM.boolEq,
-      SM.smOps, SM.smIface, Option.getD_none, hb0,
-      ReductionDsl.Expr.v0, ReductionDsl.Expr.v1, ReductionDsl.Expr.v2,
-      ReductionDsl.Expr.v3, ReductionDsl.Expr.v4,
-      dsl_cost, Nat.reduceAdd]
-    omega
-  | some i =>
-    simp only [SM.simHandleC, SM.simTransmitC, SM.simChallC, SM.simSendC,
-      SM.simDeliverC, SM.simInjectC, SM.simCorrC,
-      SM.mEpMgmtE, SM.mSafeChE, SM.mLeakE, SM.mRecordE, SM.mInTransitE,
-      SM.mDeleteE, SM.mAcceptE, SM.mChallContainsE, SM.mAfterCorrE,
-      SM.mMk, SM.mSt, SM.mB, SM.mWin, SM.mEpoch, SM.mIdx, SM.mTL, SM.mTrans, SM.mChall,
-      SM.mComp, SM.mMaxAcc, SM.mLeaks, SM.mCorrs, SM.recPos, SM.recCt,
-      SM.isSomeE, SM.otherE, SM.pGet, SM.pSet, SM.sendsInE, SM.healedByE,
-      SM.leN, SM.maxN, SM.maxOptE, SM.maxAccSet, SM.maxAccGet,
-      SM.posEq, SM.posSender, SM.posEpoch, SM.posIdx, SM.boolEq,
-      SM.smOps, SM.smIface, Option.getD_some,
-      ReductionDsl.Expr.v0, ReductionDsl.Expr.v1, ReductionDsl.Expr.v2,
-      ReductionDsl.Expr.v3, ReductionDsl.Expr.v4,
-      dsl_cost, Nat.reduceAdd]
-    omega
+  cases realEpoch <;> (
+    dsimp only [SM.simHandleC, SM.simChallC, Option.getD]
+    rdsl_ub_step! keeping [SM.mEpMgmtE, SM.mRecordE, SM.mInTransitE, SM.mDeleteE, SM.mAcceptE,
+        SM.mChallContainsE, SM.mAfterCorrE]
+      using [mEpMgmtE_cost_le (O' := OO_sm) qep,
+        mRecordE_cost_le (O' := OO_sm),
+        mInTransitE_cost_le (init := init) (send := send) (receive := receive) (eqMsg := eqMsg)
+          (eqCt := eqCt) (blank := blank) (injOK := injOK) (stOK := stOK) (φ := φ) K,
+        mDeleteE_cost_le (O' := OO_sm) K,
+        mAcceptE_cost_le (O' := OO_sm) K,
+        mChallContainsE_cost_le (O' := OO_sm) K,
+        mAfterCorrE_cost_le (O' := OO_sm) K]
+    simp only [Comp.cost, Expr.cost, SM.pGet, SM.mEpoch, SM.mB, SM.smOps, Expr.v0, Expr.v1]
+    omega)
 
 end Thm1CostHelpers
 
@@ -377,245 +279,26 @@ lemma esAbort_cost {O' : ReductionDsl.Ops S_cka} {vpT hsT : ReductionDsl.Ty S_ck
     (es : ReductionDsl.Expr O' Γ' (SM.Engine.esTy vpT hsT)) :
     (SM.Engine.esAbort es).cost = es.cost + 2 := rfl
 
-private lemma cSafeChE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka} {Γ'}
-    (s : ReductionDsl.Expr O' Γ' (SM.Engine.cGsTy vpT)) (p : ReductionDsl.Expr O' Γ' .bool) :
-    (SM.Engine.cSafeChE 3 s p).cost ≤ s.cost + p.cost + 80 := by
-  have hb3 : ReductionDsl.bits 3 = 2 := rfl
-  simp only [SM.Engine.cSafeChE, SM.healedByE, SM.leN, SM.pGet,
-    SM.Engine.cGsTL, SM.Engine.cGsEpoch, ReductionDsl.Expr.cost, ReductionDsl.Expr.v0,
-    ReductionDsl.Expr.v1, hb3, Nat.reduceAdd]
-  omega
-
-private lemma cSafeInjE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka} {Γ'}
-    (s : ReductionDsl.Expr O' Γ' (SM.Engine.cGsTy vpT)) :
-    (SM.Engine.cSafeInjE 3 s).cost ≤ s.cost + 80 := by
-  have hb3 : ReductionDsl.bits 3 = 2 := rfl
-  simp only [SM.Engine.cSafeInjE, SM.healedByE, SM.leN, SM.minN,
-    SM.Engine.cGsTL, SM.Engine.cGsEpoch, ReductionDsl.Expr.cost, ReductionDsl.Expr.v0,
-    ReductionDsl.Expr.v1, hb3, Nat.reduceAdd]
-  omega
-
-private lemma cLeakE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka} {Γ'}
-    (s : ReductionDsl.Expr O' Γ' (SM.Engine.cGsTy vpT)) (l : ReductionDsl.Expr O' Γ' .nat) :
-    (SM.Engine.cLeakE s l).cost ≤ s.cost + l.cost + 250 := by
-  simp only [SM.Engine.cLeakE, SM.Engine.cGsMk, SM.maxOptE, SM.maxN, SM.leN,
-    SM.Engine.cGsSt, SM.Engine.cGsB, SM.Engine.cGsWin, SM.Engine.cGsEpoch, SM.Engine.cGsIdx,
-    SM.Engine.cGsTL, SM.Engine.cGsTrans, SM.Engine.cGsChall, SM.Engine.cGsComp,
-    SM.Engine.cGsMaxAcc, SM.Engine.cGsLeaks, SM.Engine.cGsCorrs,
-    ReductionDsl.Expr.cost, ReductionDsl.Expr.v0, ReductionDsl.Expr.v1, Nat.reduceAdd]
-  omega
-
-private lemma cEpMgmtE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka}
-    (qep : ℕ) {Γ'} (s : ReductionDsl.Expr O' Γ' (SM.Engine.cGsTy vpT))
-    (p bad : ReductionDsl.Expr O' Γ' .bool) :
-    (SM.Engine.cEpMgmtE 3 qep s p bad).cost ≤
-      s.cost + p.cost + bad.cost + 5 * ReductionDsl.bits qep + 705 := by
-  have hb0 : ReductionDsl.bits 0 = 1 := rfl
-  have hb1 : ReductionDsl.bits 1 = 1 := rfl
-  have hb2 : ReductionDsl.bits 2 = 2 := rfl
-  let Γ0 : List (ReductionDsl.Ty S_cka) := .prod (SM.Engine.cGsTy vpT) (.prod .bool .bool) :: Γ'
-  have hsc := cSafeChE_cost_le (O' := O') (vpT := vpT) (Γ' := Γ0) (.fst .v0) (.fst (.snd .v0))
-  have hlk := cLeakE_cost_le (O' := O') (vpT := vpT) (Γ' := Γ0) (.fst .v0)
-    (.add (SM.pGet (SM.Engine.cGsEpoch (.fst .v0)) (.fst (.snd .v0))) (.nat 1))
-  simp only [pGet_cost, cGsEpoch_cost, v0_cost, ReductionDsl.Expr.cost, hb1, Nat.reduceAdd] at hsc hlk
-  simp only [SM.Engine.cEpMgmtE, SM.Engine.cGsMk, SM.sendsInE, SM.pSet,
-    SM.Engine.cGsSt, SM.Engine.cGsB, SM.Engine.cGsWin, SM.Engine.cGsIdx,
-    SM.Engine.cGsTL, SM.Engine.cGsTrans, SM.Engine.cGsChall, SM.Engine.cGsComp,
-    SM.Engine.cGsMaxAcc, SM.Engine.cGsLeaks, SM.Engine.cGsCorrs,
-    pGet_cost, cGsEpoch_cost, v0_cost, v1_cost,
-    ReductionDsl.Expr.cost, hb0, hb1, hb2, Nat.reduceAdd]
-  omega
-
 lemma cCompContainsE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka}
     (L : ℕ) {Γ'} (s : ReductionDsl.Expr O' Γ' (SM.Engine.cGsTy vpT))
     (pos : ReductionDsl.Expr O' Γ' SM.posTy) :
-    (SM.Engine.cCompContainsE L s pos).cost ≤ s.cost + pos.cost + 200 := by
-  simp only [SM.Engine.cCompContainsE, SM.Engine.cGsComp, SM.pGet,
-    SM.posSender, SM.posEpoch, SM.posIdx,
-    ReductionDsl.Expr.cost, v0_cost, Nat.reduceAdd]
-  omega
-
-private lemma cRecordE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka}
-    (L : ℕ) {Γ'}
-    (s : ReductionDsl.Expr O' Γ' (SM.Engine.cGsTy vpT))
-    (p : ReductionDsl.Expr O' Γ' .bool) (st' : ReductionDsl.Expr O' Γ' vpT)
-    (r : ReductionDsl.Expr O' Γ' SM.Engine.cRecTy) (isChall : ReductionDsl.Expr O' Γ' .bool) :
-    (SM.Engine.cRecordE L 3 s p st' r isChall).cost ≤
-      s.cost + p.cost + st'.cost + r.cost + isChall.cost + 700 := by
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    .prod (SM.Engine.cGsTy vpT) (.prod .bool (.prod vpT (.prod SM.Engine.cRecTy .bool))) :: Γ'
-  have hsc := cSafeChE_cost_le (O' := O') (vpT := vpT) (Γ' := Γ0) (.fst .v0) (.fst (.snd .v0))
-  simp only [v0_cost, ReductionDsl.Expr.cost, Nat.reduceAdd] at hsc
-  simp only [SM.Engine.cRecordE, SM.Engine.cGsMk, SM.pSet, SM.pGet,
-    SM.Engine.cCompInsertE, SM.Engine.cCompSetE,
-    SM.Engine.cRecPos, SM.posSender, SM.posEpoch, SM.posIdx,
-    SM.Engine.cGsSt, SM.Engine.cGsB, SM.Engine.cGsWin, SM.Engine.cGsEpoch, SM.Engine.cGsIdx,
-    SM.Engine.cGsTL, SM.Engine.cGsTrans, SM.Engine.cGsChall, SM.Engine.cGsComp,
-    SM.Engine.cGsMaxAcc, SM.Engine.cGsLeaks, SM.Engine.cGsCorrs,
-    ReductionDsl.Expr.cost, v0_cost, Nat.reduceAdd]
-  omega
+    (SM.Engine.cCompContainsE L s pos).cost ≤ s.cost + pos.cost + 200 := by rdsl_ub!
 
 lemma cInTransitE_cost_le {vpT : ReductionDsl.Ty S_cka} (L : ℕ) {Γ'}
     (s : ReductionDsl.Expr OO_cka Γ' (SM.Engine.cGsTy vpT))
     (qParty : ReductionDsl.Expr OO_cka Γ' .bool)
     (c : ReductionDsl.Expr OO_cka Γ' (CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E)) :
-    (SM.Engine.cInTransitE L s qParty c).cost ≤ s.cost + qParty.cost + c.cost + 65 * L + 60 := by
-  have hmax34 : max 3 4 = 4 := rfl
-  have hmax11 : max 1 1 = 1 := rfl
-  have hmax14 : max 1 4 = 4 := rfl
-  have hmax47 : max 4 7 = 7 := rfl
-  simp only [SM.Engine.cInTransitE, SM.Engine.cGsTrans, SM.Engine.cRecPos, SM.Engine.cRecCt,
-    SM.Engine.hdrCtEqE, SM.Engine.optTEqE, SM.posSender, SM.boolEq,
-    ReductionDsl.Expr.cost, v0_cost, v1_cost, CKA.ckaOps,
-    hmax34, hmax11, hmax14, hmax47, Nat.reduceAdd]
-  omega
-
-private lemma cDeleteE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka}
-    (L : ℕ) {Γ'} (s : ReductionDsl.Expr O' Γ' (SM.Engine.cGsTy vpT))
-    (pos : ReductionDsl.Expr O' Γ' SM.posTy) :
-    (SM.Engine.cDeleteE L s pos).cost ≤ s.cost + pos.cost + 240 * L + 650 := by
-  have hmax34 : max 3 4 = 4 := rfl
-  have hmax31 : max 3 1 = 3 := rfl
-  simp only [SM.Engine.cDeleteE, SM.Engine.cGsMk, SM.Engine.cRecPos,
-    SM.Engine.cCompDeleteE, SM.Engine.cCompSetE, SM.pSet, SM.pGet,
-    SM.posEq, SM.boolEq, SM.posSender, SM.posEpoch, SM.posIdx,
-    SM.Engine.cGsSt, SM.Engine.cGsB, SM.Engine.cGsWin, SM.Engine.cGsEpoch, SM.Engine.cGsIdx,
-    SM.Engine.cGsTL, SM.Engine.cGsTrans, SM.Engine.cGsChall, SM.Engine.cGsComp,
-    SM.Engine.cGsMaxAcc, SM.Engine.cGsLeaks, SM.Engine.cGsCorrs,
-    ReductionDsl.Expr.cost, v0_cost, v1_cost, v2_cost,
-    hmax34, hmax31, Nat.reduceAdd]
-  omega
-
-private lemma cAcceptE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka}
-    (L : ℕ) {Γ'} (s : ReductionDsl.Expr O' Γ' (SM.Engine.cGsTy vpT))
-    (p : ReductionDsl.Expr O' Γ' .bool) (st' : ReductionDsl.Expr O' Γ' vpT)
-    (pos : ReductionDsl.Expr O' Γ' SM.posTy) :
-    (SM.Engine.cAcceptE L s p st' pos).cost ≤
-      s.cost + p.cost + st'.cost + 2 * pos.cost + 240 * L + 1200 := by
-  have hdel := cDeleteE_cost_le (O' := O') (vpT := vpT) L s pos
-  simp only [SM.Engine.cAcceptE, SM.Engine.cGsMk, SM.pSet, SM.pGet,
-    SM.maxAccSet, SM.maxAccGet, SM.maxN, SM.leN, SM.posEpoch, SM.posIdx,
-    SM.Engine.cGsSt, SM.Engine.cGsB, SM.Engine.cGsWin, SM.Engine.cGsEpoch, SM.Engine.cGsIdx,
-    SM.Engine.cGsTL, SM.Engine.cGsTrans, SM.Engine.cGsChall, SM.Engine.cGsComp,
-    SM.Engine.cGsMaxAcc, SM.Engine.cGsLeaks, SM.Engine.cGsCorrs,
-    ReductionDsl.Expr.cost, v0_cost, Nat.reduceAdd]
-  omega
-
-private lemma cChallContainsE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka}
-    (L : ℕ) {Γ'} (s : ReductionDsl.Expr O' Γ' (SM.Engine.cGsTy vpT))
-    (pos : ReductionDsl.Expr O' Γ' SM.posTy) :
-    (SM.Engine.cChallContainsE L s pos).cost ≤ s.cost + pos.cost + 70 * L + 50 := by
-  have hmax34 : max 3 4 = 4 := rfl
-  simp only [SM.Engine.cChallContainsE, SM.Engine.cGsChall, SM.posEq, SM.boolEq,
-    SM.posSender, SM.posEpoch, SM.posIdx,
-    ReductionDsl.Expr.cost, v0_cost, v1_cost, hmax34, Nat.reduceAdd]
-  omega
-
-private lemma cMustBeCorrectE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka}
-    (L maxSkip : ℕ) {Γ'} (s : ReductionDsl.Expr O' Γ' (SM.Engine.cGsTy vpT))
-    (p : ReductionDsl.Expr O' Γ' .bool) (r : ReductionDsl.Expr O' Γ' SM.Engine.cRecTy) :
-    (SM.Engine.cMustBeCorrectE L maxSkip s p r).cost ≤
-      s.cost + p.cost + r.cost + (maxSkip + 1) + 400 := by
-  have hb1 : ReductionDsl.bits 1 = 1 := rfl
-  have hms := ReductionDsl.bits_le_succ maxSkip
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    .prod (SM.Engine.cGsTy vpT) (.prod .bool SM.Engine.cRecTy) :: Γ'
-  have hcc := cCompContainsE_cost_le (O' := O') (vpT := vpT) L (Γ' := Γ0)
-    (.fst .v0) (SM.Engine.cRecPos (.snd (.snd .v0)))
-  simp only [cRecPos_cost, v0_cost, ReductionDsl.Expr.cost, Nat.reduceAdd] at hcc
-  simp only [SM.Engine.cMustBeCorrectE, SM.leN, SM.maxAccGet, SM.pGet,
-    SM.Engine.cGsMaxAcc, cRecPos_cost, SM.posIdx, SM.posEpoch,
-    ReductionDsl.Expr.cost, v0_cost, hb1, Nat.reduceAdd]
-  omega
+    (SM.Engine.cInTransitE L s qParty c).cost ≤ s.cost + qParty.cost + c.cost + 65 * L + 60 := by rdsl_ub!
 
 lemma cTrivialE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka}
     (L : ℕ) {Γ'} (s : ReductionDsl.Expr O' Γ' (SM.Engine.cGsTy vpT))
     (pos : ReductionDsl.Expr O' Γ' SM.posTy) :
-    (SM.Engine.cTrivialE L 3 s pos).cost ≤ s.cost + pos.cost + 150 * L + 350 := by
-  have hb3 : ReductionDsl.bits 3 = 2 := rfl
-  have hmax34 : max 3 4 = 4 := rfl
-  let Γ0 : List (ReductionDsl.Ty S_cka) := .prod (SM.Engine.cGsTy vpT) SM.posTy :: Γ'
-  have hcc := cCompContainsE_cost_le (O' := O') (vpT := vpT) L (Γ' := Γ0) (.fst .v0) (.snd .v0)
-  simp only [v0_cost, ReductionDsl.Expr.cost, Nat.reduceAdd] at hcc
-  simp only [SM.Engine.cTrivialE, SM.orE, SM.healedByE, SM.leN,
-    SM.Engine.cGsTrans, SM.Engine.cGsTL, SM.Engine.cRecPos, SM.posEq, SM.boolEq,
-    SM.posSender, SM.posEpoch, SM.posIdx,
-    ReductionDsl.Expr.cost, v0_cost, v1_cost, hb3, hmax34, Nat.reduceAdd]
-  omega
-
-private lemma cCorrAllowedE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka}
-    (L : ℕ) {Γ'} (s : ReductionDsl.Expr O' Γ' (SM.Engine.cGsTy vpT))
-    (p : ReductionDsl.Expr O' Γ' .bool) :
-    (SM.Engine.cCorrAllowedE L s p).cost ≤
-      s.cost + p.cost + 300 * L + 150 := by
-  have hmax34 : max 3 4 = 4 := rfl
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    SM.Engine.cRecTy :: .prod (SM.Engine.cGsTy vpT) .bool :: Γ'
-  have hcc := cCompContainsE_cost_le (O' := O') (vpT := vpT) L (Γ' := Γ0)
-    (.fst .v1) (SM.Engine.cRecPos .v0)
-  simp only [cRecPos_cost, v0_cost, v1_cost, ReductionDsl.Expr.cost, Nat.reduceAdd] at hcc
-  have hbody : 8 + ((SM.Engine.cCompContainsE L (O' := O') (vpT := vpT) (Γ' := Γ0)
-      (.fst .v1) (SM.Engine.cRecPos .v0)).cost + 1) + 1 + 1 ≤ 215 := by omega
-  have hmul := Nat.mul_le_mul_left L hbody
-  simp only [SM.Engine.cCorrAllowedE, SM.Engine.cGsChall, SM.Engine.cGsTrans,
-    SM.posSender, SM.boolEq, SM.otherE,
-    cRecPos_cost, v0_cost, v1_cost, ReductionDsl.Expr.cost, hmax34, Nat.reduceAdd]
-  omega
+    (SM.Engine.cTrivialE L 3 s pos).cost ≤ s.cost + pos.cost + 150 * L + 350 := by rdsl_ub!
 
 private lemma cAfterCorrE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka}
     (L : ℕ) {Γ'} (s : ReductionDsl.Expr O' Γ' (SM.Engine.cGsTy vpT))
     (p : ReductionDsl.Expr O' Γ' .bool) :
-    (SM.Engine.cAfterCorrE L s p).cost ≤ s.cost + p.cost + 5500 * L + 4000 := by
-  have hmax22 : max 2 2 = 2 := rfl
-  have hmax214 : max 2 14 = 14 := rfl
-  have hmax33 : max 3 3 = 3 := rfl
-  have hmax34 : max 3 4 = 4 := rfl
-  have hmax77 : max 7 7 = 7 := rfl
-  have hmax393 : max 393 1 = 393 := rfl
-  simp only [SM.Engine.cAfterCorrE, SM.Engine.cGsMk, SM.Engine.cLeakE,
-    SM.Engine.cCompInsertE, SM.Engine.cCompSetE, SM.pSet, SM.pGet,
-    SM.maxOptE, SM.maxN, SM.leN, SM.boolEq, SM.otherE,
-    SM.Engine.cRecPos, SM.posSender, SM.posEpoch, SM.posIdx,
-    SM.Engine.cGsSt, SM.Engine.cGsB, SM.Engine.cGsWin, SM.Engine.cGsEpoch, SM.Engine.cGsIdx,
-    SM.Engine.cGsTL, SM.Engine.cGsTrans, SM.Engine.cGsChall, SM.Engine.cGsComp,
-    SM.Engine.cGsMaxAcc, SM.Engine.cGsLeaks, SM.Engine.cGsCorrs,
-    ReductionDsl.Expr.cost, v0_cost, v1_cost, v2_cost,
-    hmax22, hmax214, hmax33, hmax34, hmax77, hmax393, Nat.reduceAdd]
-  omega
-
-private lemma cCanonE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka}
-    (L : ℕ) {Γ'} (tStar : ReductionDsl.Expr O' Γ' .nat)
-    (s : ReductionDsl.Expr O' Γ' (SM.Engine.cGsTy vpT)) :
-    (SM.Engine.cCanonE L tStar s).cost ≤ tStar.cost + s.cost + 50 * L + 50 := by
-  have hmax22 : max 2 2 = 2 := rfl
-  have hmax214 : max 2 14 = 14 := rfl
-  have hmax161 : max 16 1 = 16 := rfl
-  simp only [SM.Engine.cCanonE, SM.Engine.cGsLeaks, SM.maxN, SM.leN,
-    ReductionDsl.Expr.cost, v0_cost, v1_cost, v2_cost,
-    hmax22, hmax214, hmax161, Nat.reduceAdd]
-  omega
-
-private lemma cAuthOKE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka}
-    (L : ℕ) {Γ'} (tLStar : ReductionDsl.Expr O' Γ' (.opt .nat))
-    (tStar : ReductionDsl.Expr O' Γ' .nat)
-    (s : ReductionDsl.Expr O' Γ' (SM.Engine.cGsTy vpT)) :
-    (SM.Engine.cAuthOKE L 3 tLStar tStar s).cost ≤
-      tLStar.cost + tStar.cost + s.cost + 100 * L + 200 := by
-  have hb1 : ReductionDsl.bits 1 = 1 := rfl
-  have hb2 : ReductionDsl.bits 2 = 2 := rfl
-  have hb3 : ReductionDsl.bits 3 = 2 := rfl
-  have hmax14 : max 1 4 = 4 := rfl
-  have hmax78 : max 7 8 = 8 := rfl
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    .prod (.opt .nat) (.prod .nat (SM.Engine.cGsTy vpT)) :: Γ'
-  have hcan := cCanonE_cost_le (O' := O') (vpT := vpT) L (Γ' := Γ0)
-    (.fst (.snd .v0)) (.snd (.snd .v0))
-  simp only [v0_cost, ReductionDsl.Expr.cost, Nat.reduceAdd] at hcan
-  simp only [SM.Engine.cAuthOKE, SM.validGuessE, SM.healedByE, SM.optNatEqE,
-    SM.ltOptE, SM.leN, SM.boolEq, SM.receiverOfE,
-    SM.Engine.cGsLeaks, SM.Engine.cGsCorrs,
-    ReductionDsl.Expr.cost, v0_cost, v1_cost, hb1, hb2, hb3, hmax14, hmax78, Nat.reduceAdd]
-  omega
+    (SM.Engine.cAfterCorrE L s p).cost ≤ s.cost + p.cost + 5500 * L + 4000 := by rdsl_ub!
 
 private lemma leakDoomE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka}
     (L : ℕ) (π : SM.Engine.Policy) {Γ'}
@@ -624,32 +307,24 @@ private lemma leakDoomE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDs
       g.cost + g'.cost +
         L * (ReductionDsl.bits (π.tL.getD 0) + 2 * ReductionDsl.bits π.tStar + 40) +
         2 * ReductionDsl.bits π.tStar + 105 := by
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    .prod (SM.Engine.cGsTy vpT) (SM.Engine.cGsTy vpT) :: Γ'
+  let Γ0 : List (ReductionDsl.Ty S_cka) := .prod (SM.Engine.cGsTy vpT) (SM.Engine.cGsTy vpT) :: Γ'
   have hopt := optNatLit_cost_le (O' := O') (Γ' := .nat :: Γ0) π.tL
   have hmax14 : max 1 4 = 4 := rfl
   have hmax33 : max 3 3 = 3 := rfl
   simp only [SM.Engine.leakDoomE, SM.orE, SM.ltOptE, SM.leN, SM.pGet,
     SM.Engine.cGsLeaks, SM.Engine.cGsEpoch,
     ReductionDsl.Expr.cost, v0_cost, v1_cost, hmax14, hmax33, Nat.reduceAdd]
-  have hbody1 :
-      (SM.Engine.optNatLit (O' := O') (Γ' := .nat :: Γ0) π.tL).cost + 1 + 1 + 7 + 1 +
-        (1 + ReductionDsl.bits π.tStar + 1) + 1 + 1 ≤
-        ReductionDsl.bits (π.tL.getD 0) + ReductionDsl.bits π.tStar + 20 := by omega
-  have hbody2 : 1 + ReductionDsl.bits π.tStar + 1 + 1 + 1 ≤
-      ReductionDsl.bits π.tStar + 10 := by omega
-  have hmul1 := Nat.mul_le_mul_left L hbody1
-  have hmul2 := Nat.mul_le_mul_left L hbody2
-  have hmul3 :
-      L * (ReductionDsl.bits (π.tL.getD 0) + ReductionDsl.bits π.tStar + 20) +
-        L * (ReductionDsl.bits π.tStar + 10) ≤
+  have hmul1 := Nat.mul_le_mul_left L (by omega :
+    (SM.Engine.optNatLit (O' := O') (Γ' := .nat :: Γ0) π.tL).cost + 1 + 1 + 7 + 1 +
+      (1 + ReductionDsl.bits π.tStar + 1) + 1 + 1 ≤
+      ReductionDsl.bits (π.tL.getD 0) + ReductionDsl.bits π.tStar + 20)
+  have hmul2 := Nat.mul_le_mul_left L (by omega :
+    1 + ReductionDsl.bits π.tStar + 1 + 1 + 1 ≤ ReductionDsl.bits π.tStar + 10)
+  have hmul3 : L * (ReductionDsl.bits (π.tL.getD 0) + ReductionDsl.bits π.tStar + 20) +
+      L * (ReductionDsl.bits π.tStar + 10) ≤
       L * (ReductionDsl.bits (π.tL.getD 0) + 2 * ReductionDsl.bits π.tStar + 40) := by
-    have hring :
-        L * (ReductionDsl.bits (π.tL.getD 0) + ReductionDsl.bits π.tStar + 20) +
-          L * (ReductionDsl.bits π.tStar + 10) =
-        L * (ReductionDsl.bits (π.tL.getD 0) + 2 * ReductionDsl.bits π.tStar + 30) := by ring
-    rw [hring]
-    exact Nat.mul_le_mul_left L (by omega)
+    calc _ = L * (ReductionDsl.bits (π.tL.getD 0) + 2 * ReductionDsl.bits π.tStar + 30) := by ring
+      _ ≤ _ := Nat.mul_le_mul_left L (by omega)
   omega
 
 private lemma corrDoomE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka}
@@ -659,12 +334,9 @@ private lemma corrDoomE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDs
     (SM.Engine.corrDoomE π g p).cost ≤
       g.cost + p.cost + (ReductionDsl.bits (π.tL.getD 0) + 3) +
         2 * ReductionDsl.bits π.tStar + 105 := by
-  have hopt := optNatLit_cost_le (O' := O') (Γ' := .prod (SM.Engine.cGsTy vpT) .bool :: Γ') π.tL
   cases hAuth : π.auth <;>
-  · simp only [SM.Engine.corrDoomE, hAuth, ↓reduceIte, Bool.false_eq_true,
-      SM.boolEq, SM.ltOptE, SM.leN, SM.maxN, pGet_cost, cGsEpoch_cost,
-      ReductionDsl.Expr.cost, v0_cost, v1_cost, Nat.reduceAdd]
-    omega
+  · dsimp only [SM.Engine.corrDoomE]; rw [hAuth]
+    rdsl_ub! keeping [SM.Engine.optNatLit] using [optNatLit_cost_le (O' := O')]
 
 lemma authOutE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT hsT : ReductionDsl.Ty S_cka}
     (L : ℕ) (π : SM.Engine.Policy) {Γ'}
@@ -672,14 +344,7 @@ lemma authOutE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT hsT : ReductionDsl.Ty 
     (SM.Engine.authOutE L 3 π es).cost ≤
       es.cost + (ReductionDsl.bits (π.tL.getD 0) + 3) +
         ReductionDsl.bits π.tStar + 100 * L + 255 := by
-  let Γ0 : List (ReductionDsl.Ty S_cka) := SM.Engine.esTy vpT hsT :: Γ'
-  have hopt := optNatLit_cost_le (O' := O') (Γ' := Γ0) π.tL
-  have hauth := cAuthOKE_cost_le (O' := O') (vpT := vpT) L (Γ' := Γ0)
-    (SM.Engine.optNatLit π.tL) (.nat π.tStar) (SM.Engine.esG .v0)
-  simp only [esG_cost, v0_cost, ReductionDsl.Expr.cost, Nat.reduceAdd] at hauth
-  simp only [SM.Engine.authOutE, SM.Engine.esAbort, SM.Engine.cGsWin, esG_cost,
-    ReductionDsl.Expr.cost, v0_cost, Nat.reduceAdd]
-  omega
+  rdsl_ub! keeping [SM.Engine.optNatLit] using [optNatLit_cost_le (O' := O')]
 
 lemma privValidE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT hsT : ReductionDsl.Ty S_cka}
     (L : ℕ) (π : SM.Engine.Policy) {Γ'}
@@ -687,16 +352,7 @@ lemma privValidE_cost_le {O' : ReductionDsl.Ops S_cka} {vpT hsT : ReductionDsl.T
     (SM.Engine.privValidE L 3 π es).cost ≤
       es.cost + 2 * (ReductionDsl.bits (π.tL.getD 0) + 3) +
         2 * ReductionDsl.bits π.tStar + 50 * L + 205 := by
-  have hb3 : ReductionDsl.bits 3 = 2 := rfl
-  let Γ0 : List (ReductionDsl.Ty S_cka) := SM.Engine.esTy vpT hsT :: Γ'
-  have hopt := optNatLit_cost_le (O' := O') (Γ' := Γ0) π.tL
-  have hcan := cCanonE_cost_le (O' := O') (vpT := vpT) L (Γ' := Γ0)
-    (.nat π.tStar) (SM.Engine.esG .v0)
-  simp only [esG_cost, v0_cost, ReductionDsl.Expr.cost, Nat.reduceAdd] at hcan
-  simp only [SM.Engine.privValidE, SM.validGuessE, SM.healedByE, SM.optNatEqE,
-    SM.leN, SM.Engine.esAbort,
-    ReductionDsl.Expr.cost, v0_cost, v1_cost, hb3, Nat.reduceAdd]
-  omega
+  rdsl_ub! keeping [SM.Engine.optNatLit] using [optNatLit_cost_le (O' := O')]
 
 lemma privOutC_cost_le {O' : ReductionDsl.Ops S_cka} {ι : Type} {TSpec : OracleSpec ι}
     {I' : ReductionDsl.Iface S_cka TSpec} {vpT hsT : ReductionDsl.Ty S_cka}
@@ -710,54 +366,6 @@ lemma privOutC_cost_le {O' : ReductionDsl.Ops S_cka} {ι : Type} {TSpec : Oracle
   have hpv := privValidE_cost_le (O' := O') (vpT := vpT) (hsT := hsT) L π es
   simp only [SM.Engine.privOutC, SM.boolEq, ReductionDsl.Comp.cost, ReductionDsl.Expr.cost]
   omega
-
-private lemma vpId_cost {O' : ReductionDsl.Ops S_cka} {γvT svT ssvT vrT : ReductionDsl.Ty S_cka} {Γ'}
-    (s : ReductionDsl.Expr O' Γ' (SM.Engine.vpTy γvT svT ssvT vrT)) :
-    (SM.Engine.vpId s).cost = s.cost + 1 := rfl
-
-private lemma vpRoot_cost {O' : ReductionDsl.Ops S_cka} {γvT svT ssvT vrT : ReductionDsl.Ty S_cka} {Γ'}
-    (s : ReductionDsl.Expr O' Γ' (SM.Engine.vpTy γvT svT ssvT vrT)) :
-    (SM.Engine.vpRoot s).cost = s.cost + 2 := rfl
-
-private lemma vpVS_cost {O' : ReductionDsl.Ops S_cka} {γvT svT ssvT vrT : ReductionDsl.Ty S_cka} {Γ'}
-    (s : ReductionDsl.Expr O' Γ' (SM.Engine.vpTy γvT svT ssvT vrT)) :
-    (SM.Engine.vpVS s).cost = s.cost + 3 := rfl
-
-private lemma vpVR_cost {O' : ReductionDsl.Ops S_cka} {γvT svT ssvT vrT : ReductionDsl.Ty S_cka} {Γ'}
-    (s : ReductionDsl.Expr O' Γ' (SM.Engine.vpTy γvT svT ssvT vrT)) :
-    (SM.Engine.vpVR s).cost = s.cost + 4 := rfl
-
-private lemma vpΓ_cost {O' : ReductionDsl.Ops S_cka} {γvT svT ssvT vrT : ReductionDsl.Ty S_cka} {Γ'}
-    (s : ReductionDsl.Expr O' Γ' (SM.Engine.vpTy γvT svT ssvT vrT)) :
-    (SM.Engine.vpΓ s).cost = s.cost + 5 := rfl
-
-private lemma vpTcur_cost {O' : ReductionDsl.Ops S_cka} {γvT svT ssvT vrT : ReductionDsl.Ty S_cka} {Γ'}
-    (s : ReductionDsl.Expr O' Γ' (SM.Engine.vpTy γvT svT ssvT vrT)) :
-    (SM.Engine.vpTcur s).cost = s.cost + 6 := rfl
-
-private lemma vpTcurNat_cost {O' : ReductionDsl.Ops S_cka}
-    {γvT svT ssvT vrT : ReductionDsl.Ty S_cka} {Γ'}
-    (s : ReductionDsl.Expr O' Γ' (SM.Engine.vpTy γvT svT ssvT vrT)) :
-    (SM.Engine.vpTcurNat s).cost = s.cost + 6 := rfl
-
-private lemma vpMk_cost {O' : ReductionDsl.Ops S_cka} {γvT svT ssvT vrT : ReductionDsl.Ty S_cka} {Γ'}
-    (id : ReductionDsl.Expr O' Γ' .bool) (root : ReductionDsl.Expr O' Γ' svT)
-    (vS : ReductionDsl.Expr O' Γ' (.opt ssvT)) (vR : ReductionDsl.Expr O' Γ' vrT)
-    (γ : ReductionDsl.Expr O' Γ' γvT) (curCkaMsg : ReductionDsl.Expr O' Γ' (.opt (.base .t)))
-    (tcur : ReductionDsl.Expr O' Γ' .nat) :
-    (SM.Engine.vpMk id root vS vR γ curCkaMsg tcur).cost =
-      id.cost + (root.cost + (vS.cost + (vR.cost +
-        (γ.cost + (curCkaMsg.cost + tcur.cost + 1) + 1) + 1) + 1) + 1) + 1 := rfl
-
-private lemma vpSetVS_cost {O' : ReductionDsl.Ops S_cka} {γvT svT ssvT vrT : ReductionDsl.Ty S_cka} {Γ'}
-    (s : ReductionDsl.Expr O' Γ' (SM.Engine.vpTy γvT svT ssvT vrT))
-    (vS : ReductionDsl.Expr O' Γ' (.opt ssvT)) :
-    (SM.Engine.vpSetVS s vS).cost = (s.cost + vS.cost + 1) + 44 + 1 := rfl
-
-private lemma vpSetVR_cost {O' : ReductionDsl.Ops S_cka} {γvT svT ssvT vrT : ReductionDsl.Ty S_cka} {Γ'}
-    (s : ReductionDsl.Expr O' Γ' (SM.Engine.vpTy γvT svT ssvT vrT))
-    (vR : ReductionDsl.Expr O' Γ' vrT) :
-    (SM.Engine.vpSetVR s vR).cost = (s.cost + vR.cost + 1) + 43 + 1 := rfl
 
 lemma esSetG_cost {O' : ReductionDsl.Ops S_cka} {vpT hsT : ReductionDsl.Ty S_cka} {Γ'}
     (es : ReductionDsl.Expr O' Γ' (SM.Engine.esTy vpT hsT))
@@ -793,18 +401,6 @@ lemma cGsSetStP_cost {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka}
     SM.Engine.cGsTL, SM.Engine.cGsTrans, SM.Engine.cGsChall, SM.Engine.cGsComp,
     SM.Engine.cGsMaxAcc, SM.Engine.cGsLeaks, SM.Engine.cGsCorrs,
     ReductionDsl.Expr.cost, v0_cost, hmax77, Nat.reduceAdd]
-  omega
-
-private lemma realPartyE_cost_le {O' : ReductionDsl.Ops S_cka}
-    {γvT svT ssvT vrT : ReductionDsl.Ty S_cka} {Γ'}
-    (vp : ReductionDsl.Expr O' Γ' (SM.Engine.vpTy γvT svT ssvT vrT))
-    (γ : ReductionDsl.Expr O' Γ' (.base .γ)) (σ : ReductionDsl.Expr O' Γ' (.base .sig))
-    (vS : ReductionDsl.Expr O' Γ' (.opt (.base .ss)))
-    (vR : ReductionDsl.Expr O' Γ' (.tbl (.opt (.base .rs)))) :
-    (SM.Engine.realPartyE vp γ σ vS vR).cost ≤
-      vp.cost + γ.cost + σ.cost + vS.cost + vR.cost + 60 := by
-  simp only [SM.Engine.realPartyE, vpMk_cost, vpId_cost, vpTcur_cost, vpTcurNat_cost,
-    ReductionDsl.Expr.cost, v0_cost, Nat.reduceAdd]
   omega
 
 private lemma modeCfgEC_challOKE_cost_le {O' : ReductionDsl.Ops S_cka} (mo : SM.Construction.Mode)
@@ -884,39 +480,6 @@ structure HooksCostBounded {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
       (hk.reveal h ctx p vp).cost ≤
         2 * (h.cost + ctx.cost + p.cost + vp.cost) + H
 
-private lemma vSendStep1C_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : ReductionDsl.Ty S_cka}
-    (hk : SM.Engine.HooksC OO_cka I' γvT svT ssvT rsvT hsT) (H : ℕ)
-    (hhk : HooksCostBounded hk H)
-    {Γ'} (h : ReductionDsl.Expr OO_cka Γ' hsT)
-    (ctx : ReductionDsl.Expr OO_cka Γ'
-      (SM.Engine.cGsTy (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT)))
-    (p : ReductionDsl.Expr OO_cka Γ' .bool)
-    (s : ReductionDsl.Expr OO_cka Γ'
-      (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT))
-    (r : ReductionDsl.Expr OO_cka Γ' (.opt (.base .ccoins))) :
-    (SM.Engine.vSendStep1C hk h ctx p s r).cost ≤
-      h.cost + ctx.cost + p.cost + s.cost + r.cost + H + 250 := by
-  have hb0 : ReductionDsl.bits 0 = 1 := rfl
-  have hb1 : ReductionDsl.bits 1 = 1 := rfl
-  have hb2 : ReductionDsl.bits 2 = 2 := rfl
-  let vpT := @SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    .prod hsT (.prod (SM.Engine.cGsTy vpT) (.prod .bool (.prod vpT (.opt (.base .ccoins))))) :: Γ'
-  have hss := hhk.startSend_le (Γ' := Γ0)
-    (.fst .v0) (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))
-    (.add (SM.Engine.vpTcurNat (.fst (.snd (.snd (.snd .v0))))) (.nat 1))
-    (SM.Engine.vpΓ (.fst (.snd (.snd (.snd .v0)))))
-    (SM.Engine.vpRoot (.fst (.snd (.snd (.snd .v0)))))
-    (.snd (.snd (.snd (.snd .v0))))
-  simp only [vpTcurNat_cost, vpΓ_cost, vpRoot_cost, v0_cost, ReductionDsl.Expr.cost,
-    hb1, Nat.reduceAdd] at hss
-  simp only [SM.Engine.vSendStep1C, SM.sendsInE, vpMk_cost, vpId_cost, vpVR_cost, vpTcurNat_cost,
-    ReductionDsl.Comp.cost, ReductionDsl.Expr.cost, v0_cost, v1_cost, v2_cost,
-    hb0, hb1, hb2, Nat.reduceAdd]
-  omega
-
 private lemma vSendC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)}
     {γvT svT ssvT rsvT hsT : ReductionDsl.Ty S_cka}
@@ -933,59 +496,9 @@ private lemma vSendC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     (r : ReductionDsl.Expr OO_cka Γ' (.opt (.base .ccoins))) :
     (SM.Engine.vSendC hk h ctx p s m pair r).cost ≤
       h.cost + ctx.cost + p.cost + s.cost + m.cost + pair.cost + r.cost + 2 * H + 600 := by
-  let vpT := @SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    .prod hsT (.prod (SM.Engine.cGsTy vpT) (.prod .bool (.prod vpT (.prod (.base .msg)
-      (.prod (.opt (.prod (.base .msg) (.base .msg))) (.opt (.base .ccoins))))))) :: Γ'
-  let Γ1 : List (ReductionDsl.Ty S_cka) :=
-    ssvT :: vpT :: .prod (.opt vpT) hsT :: Γ0
-  have hs1 := vSendStep1C_cost_le hk H hhk (Γ' := Γ0)
-    (.fst .v0) (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))
-    (.fst (.snd (.snd (.snd .v0)))) (.snd (.snd (.snd (.snd (.snd (.snd .v0))))))
-  have hfs := hhk.fsSend_le (Γ' := Γ1)
-    (.snd .v2) (.fst (.snd .v3)) (.fst (.snd (.snd .v3)))
-    (SM.Engine.vpTcurNat .v1) .v0
-    (.pair (SM.Engine.vpTcurNat .v1) (SM.Engine.vpTcur .v1))
-    (.fst (.snd (.snd (.snd (.snd .v3)))))
-    (.fst (.snd (.snd (.snd (.snd (.snd .v3))))))
-  simp only [vpTcurNat_cost, vpTcur_cost, v0_cost, v1_cost, v2_cost, v3_cost,
-    ReductionDsl.Expr.cost, Nat.reduceAdd] at hs1 hfs
-  simp only [SM.Engine.vSendC, vpVS_cost, vpTcurNat_cost, vpTcur_cost, vpSetVS_cost,
-    CKA.ckaOps, ReductionDsl.Comp.cost, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, v3_cost, Nat.reduceAdd]
-  omega
-
-private lemma vRecvStep1C_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
-    {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)}
-    {γvT svT ssvT rsvT hsT : ReductionDsl.Ty S_cka}
-    (hk : SM.Engine.HooksC OO_cka I' γvT svT ssvT rsvT hsT) (H : ℕ)
-    (hhk : HooksCostBounded hk H)
-    {Γ'} (h : ReductionDsl.Expr OO_cka Γ' hsT)
-    (ctx : ReductionDsl.Expr OO_cka Γ'
-      (SM.Engine.cGsTy (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT)))
-    (p : ReductionDsl.Expr OO_cka Γ' .bool)
-    (s : ReductionDsl.Expr OO_cka Γ'
-      (@SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT))
-    (c : ReductionDsl.Expr OO_cka Γ' (CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E)) :
-    (SM.Engine.vRecvStep1C hk h ctx p s c).cost ≤
-      h.cost + ctx.cost + p.cost + s.cost + c.cost + H + 450 := by
-  have hb1 : ReductionDsl.bits 1 = 1 := rfl
-  let vpT := @SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
-  let hdrCtT := CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    .prod hsT (.prod (SM.Engine.cGsTy vpT) (.prod .bool (.prod vpT hdrCtT))) :: Γ'
-  let Γ1 : List (ReductionDsl.Ty S_cka) := .base .t :: Γ0
-  have hsr := hhk.startRecv_le (Γ' := Γ1)
-    (.fst .v1) (.fst (.snd .v1)) (.fst (.snd (.snd .v1)))
-    (.fst (.fst (.snd (.snd (.snd (.snd .v1))))))
-    (SM.Engine.vpΓ (.fst (.snd (.snd (.snd .v1)))))
-    (SM.Engine.vpRoot (.fst (.snd (.snd (.snd .v1)))))
-    .v0
-  simp only [vpΓ_cost, vpRoot_cost, v0_cost, v1_cost, ReductionDsl.Expr.cost, Nat.reduceAdd] at hsr
-  simp only [SM.Engine.vRecvStep1C, vpMk_cost, vpId_cost, vpVS_cost, vpVR_cost, vpTcur_cost,
-    vpTcurNat_cost, ReductionDsl.Comp.cost, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, v2_cost, v4_cost, hb1, Nat.reduceAdd]
-  omega
+  have hss := @hhk.startSend_le
+  have hfs := @hhk.fsSend_le
+  rdsl_ub! using [hss, hfs]
 
 lemma cGsB_cost {O' : ReductionDsl.Ops S_cka} {vpT : ReductionDsl.Ty S_cka} {Γ'}
     (s : ReductionDsl.Expr O' Γ' (SM.Engine.cGsTy vpT)) :
@@ -1012,32 +525,9 @@ lemma vRecvC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     (rec_ : ReductionDsl.Expr OO_cka Γ' (.opt SM.Engine.cRecTy)) :
     (SM.Engine.vRecvC hk h ctx p s c rec_).cost ≤
       h.cost + ctx.cost + p.cost + s.cost + c.cost + rec_.cost + 2 * H + 1000 := by
-  have hb0 : ReductionDsl.bits 0 = 1 := rfl
-  have hb1 : ReductionDsl.bits 1 = 1 := rfl
-  have hb2 : ReductionDsl.bits 2 = 2 := rfl
-  let vpT := @SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
-  let hdrCtT := CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    .prod hsT (.prod (SM.Engine.cGsTy vpT) (.prod .bool (.prod vpT
-      (.prod hdrCtT (.opt SM.Engine.cRecTy))))) :: Γ'
-  let Γ1 : List (ReductionDsl.Ty S_cka) :=
-    rsvT :: vpT :: .opt vpT :: .prod (.opt (.opt vpT)) hsT :: Γ0
-  have hstep := vRecvStep1C_cost_le hk H hhk (Γ' := Γ0)
-    (.fst .v0) (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))
-    (.fst (.snd (.snd (.snd .v0)))) (.fst (.snd (.snd (.snd (.snd .v0)))))
-  have hfr := hhk.fsRecv_le (Γ' := Γ1)
-    (.snd .v3) (.fst (.snd .v4)) (.fst (.snd (.snd .v4)))
-    (.fst (.fst (.fst (.snd (.snd (.snd (.snd .v4)))))))
-    .v0
-    (.fst (.fst (.snd (.snd (.snd (.snd .v4))))))
-    (.snd (.fst (.snd (.snd (.snd (.snd .v4))))))
-    (.snd (.snd (.snd (.snd (.snd .v4)))))
-  simp only [v0_cost, v3_cost, v4_cost, ReductionDsl.Expr.cost, Nat.reduceAdd] at hstep hfr
-  simp only [SM.Engine.vRecvC, SM.orE, SM.sendsInE, vpId_cost, vpTcurNat_cost, vpVR_cost,
-    vpSetVR_cost, ReductionDsl.Comp.cost, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, v2_cost, v3_cost, v4_cost, v7_cost,
-    hb0, hb1, hb2, Nat.reduceAdd]
-  omega
+  have hsr := @hhk.startRecv_le
+  have hfr := @hhk.fsRecv_le
+  rdsl_ub! using [hsr, hfr]
 
 lemma commitEC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)}
@@ -1056,19 +546,8 @@ lemma commitEC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     (SM.Engine.commitEC hk L es s p old new pos).cost ≤
       es.cost + s.cost + 2 * p.cost + old.cost + 2 * new.cost + 2 * pos.cost +
         H + 240 * L + 1500 := by
-  let vpT := @SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    .prod (SM.Engine.esTy vpT hsT) (.prod (SM.Engine.cGsTy vpT)
-      (.prod .bool (.prod vpT vpT))) :: Γ'
-  have hacc := cAcceptE_cost_le (O' := OO_cka) (vpT := vpT) L s p new pos
-  have hcm := hhk.commit_le (Γ' := Γ0)
-    (SM.Engine.esH (.fst .v0)) (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))
-    (.fst (.snd (.snd (.snd .v0)))) (.snd (.snd (.snd (.snd .v0))))
-  simp only [esH_cost, v0_cost, ReductionDsl.Expr.cost, Nat.reduceAdd] at hcm
-  simp only [SM.Engine.commitEC, SM.Engine.esMk, esG_cost, esAbort_cost, cGsSetStP_cost,
-    ReductionDsl.Comp.cost, ReductionDsl.Expr.cost, v0_cost, v1_cost, v2_cost,
-    Nat.reduceAdd]
-  omega
+  have hcm := @hhk.commit_le
+  rdsl_ub! using [hcm]
 
 private lemma transmitEC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)}
@@ -1083,35 +562,8 @@ private lemma transmitEC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
       es.cost + arg.cost + 2 * H + 70 * L +
         L * (ReductionDsl.bits (π.tL.getD 0) + 2 * ReductionDsl.bits π.tStar + 40) +
         2 * ReductionDsl.bits π.tStar + 5 * ReductionDsl.bits qep + 2520 := by
-  have hb1 : ReductionDsl.bits 1 = 1 := rfl
-  let vpT := @SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
-  let hdrCtT := CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    .prod (SM.Engine.esTy vpT hsT) (.prod .bool (.prod (.base .msg) (.opt (.base .ccoins)))) :: Γ'
-  let Γ1 : List (ReductionDsl.Ty S_cka) := SM.Engine.cGsTy vpT :: Γ0
-  let Γ2 : List (ReductionDsl.Ty S_cka) :=
-    .prod vpT hdrCtT :: .prod (.opt (.prod vpT hdrCtT)) hsT :: Γ1
-  have hep := cEpMgmtE_cost_le (O' := OO_cka) (vpT := vpT) qep (Γ' := Γ0)
-    (SM.Engine.esG (.fst .v0)) (.fst (.snd .v0)) (SM.isSomeE (.snd (.snd (.snd .v0))))
-  have hld := leakDoomE_cost_le (O' := OO_cka) (vpT := vpT) L π (Γ' := Γ1)
-    (SM.Engine.esG (.fst .v1)) .v0
-  have hvs := vSendC_cost_le hk H hhk (Γ' := Γ1)
-    (SM.Engine.esH (.fst .v1)) .v0 (.fst (.snd .v1))
-    (SM.pGet (SM.Engine.cGsSt .v0) (.fst (.snd .v1)))
-    (.fst (.snd (.snd .v1))) .none (.snd (.snd (.snd .v1)))
-  have hrec := cRecordE_cost_le (O' := OO_cka) (vpT := vpT) L (Γ' := Γ2)
-    .v2 (.fst (.snd .v3)) (.fst .v0)
-    (.pair (.pair (.fst (.snd .v3)) (.pair (SM.pGet (SM.Engine.cGsEpoch .v2) (.fst (.snd .v3)))
-        (.add (SM.pGet (SM.Engine.cGsIdx .v2) (.fst (.snd .v3))) (.nat 1))))
-      (.pair (.fst (.snd (.snd .v3))) (.snd .v0)))
-    (.bool false)
-  simp only [esG_cost, esH_cost, pGet_cost, cGsSt_cost, cGsEpoch_cost, cGsIdx_cost, isSomeE_cost,
-    v0_cost, v1_cost, v2_cost, v3_cost, ReductionDsl.Expr.cost, hb1, Nat.reduceAdd] at hep hld hvs hrec
-  simp only [SM.Engine.transmitEC, SM.orE, SM.Engine.cGsWin, SM.Engine.esMk,
-    esG_cost, esAbort_cost, esSetAbort_cost,
-    ReductionDsl.Comp.cost, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, v2_cost, v3_cost, Nat.reduceAdd]
-  omega
+  rdsl_ub! keeping [SM.Engine.vSendC, SM.Engine.leakDoomE]
+    using [vSendC_cost_le hk H hhk, leakDoomE_cost_le (O' := OO_cka) L π]
 
 private lemma challEC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)}
@@ -1128,48 +580,9 @@ private lemma challEC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
         L * (ReductionDsl.bits (π.tL.getD 0) + 2 * ReductionDsl.bits π.tStar + 40) +
         2 * ReductionDsl.bits π.tStar + ReductionDsl.bits mo.tStar +
         5 * ReductionDsl.bits qep + 2720 := by
-  have hb1 : ReductionDsl.bits 1 = 1 := rfl
-  let vpT := @SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
-  let hdrCtT := CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    .prod (SM.Engine.esTy vpT hsT)
-      (.prod .bool (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins))))) :: Γ'
-  let Γ1 : List (ReductionDsl.Ty S_cka) := SM.Engine.cGsTy vpT :: Γ0
-  let Γ2 : List (ReductionDsl.Ty S_cka) :=
-    .prod vpT hdrCtT :: .prod (.opt (.prod vpT hdrCtT)) hsT :: Γ1
-  have hep := cEpMgmtE_cost_le (O' := OO_cka) (vpT := vpT) qep (Γ' := Γ0)
-    (SM.Engine.esG (.fst .v0)) (.fst (.snd .v0)) (SM.isSomeE (.snd (.snd (.snd (.snd .v0)))))
-  have hsc := cSafeChE_cost_le (O' := OO_cka) (vpT := vpT) (Γ' := Γ1) .v0 (.fst (.snd .v1))
-  have hok := modeCfgEC_challOKE_cost_le (O' := OO_cka) mo (Γ' := Γ1)
-    (SM.pGet (SM.Engine.cGsEpoch .v0) (.fst (.snd .v1)))
-  have hld := leakDoomE_cost_le (O' := OO_cka) (vpT := vpT) L π (Γ' := Γ1)
-    (SM.Engine.esG (.fst .v1)) .v0
-  have hvs := vSendC_cost_le hk H hhk (Γ' := Γ1)
-    (SM.Engine.esH (.fst .v1)) .v0 (.fst (.snd .v1))
-    (SM.pGet (SM.Engine.cGsSt .v0) (.fst (.snd .v1)))
-    ((SM.Engine.modeCfgEC OO_cka mo).challMsgE
-      (SM.pGet (SM.Engine.cGsEpoch .v0) (.fst (.snd .v1)))
-      (SM.Engine.cGsB (SM.Engine.esG (.fst .v1)))
-      (.fst (.snd (.snd .v1))) (.fst (.snd (.snd (.snd .v1)))))
-    (.some (.pair (.fst (.snd (.snd .v1))) (.fst (.snd (.snd (.snd .v1))))))
-    (.snd (.snd (.snd (.snd .v1))))
-  have hrec := cRecordE_cost_le (O' := OO_cka) (vpT := vpT) L (Γ' := Γ2)
-    .v2 (.fst (.snd .v3)) (.fst .v0)
-    (.pair (.pair (.fst (.snd .v3)) (.pair (SM.pGet (SM.Engine.cGsEpoch .v2) (.fst (.snd .v3)))
-        (.add (SM.pGet (SM.Engine.cGsIdx .v2) (.fst (.snd .v3))) (.nat 1))))
-      (.pair ((SM.Engine.modeCfgEC OO_cka mo).challMsgE
-        (SM.pGet (SM.Engine.cGsEpoch .v2) (.fst (.snd .v3)))
-        (SM.Engine.cGsB (SM.Engine.esG (.fst .v3)))
-        (.fst (.snd (.snd .v3))) (.fst (.snd (.snd (.snd .v3))))) (.snd .v0)))
-    (.bool true)
-  simp only [modeCfgEC_challMsgE_cost, cGsB_cost, esG_cost, esH_cost, pGet_cost, cGsSt_cost,
-    cGsEpoch_cost, cGsIdx_cost, isSomeE_cost, v0_cost, v1_cost, v2_cost, v3_cost,
-    ReductionDsl.Expr.cost, hb1, Nat.reduceAdd] at hep hsc hok hld hvs hrec
-  simp only [SM.Engine.challEC, SM.orE, SM.Engine.cGsWin, SM.Engine.esMk,
-    esG_cost, esAbort_cost, esSetAbort_cost,
-    ReductionDsl.Comp.cost, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, v2_cost, v3_cost, Nat.reduceAdd]
-  omega
+  rdsl_ub! keeping [SM.Engine.vSendC, SM.Engine.leakDoomE, SM.Engine.modeCfgEC]
+    using [vSendC_cost_le hk H hhk, leakDoomE_cost_le (O' := OO_cka) L π,
+      modeCfgEC_challOKE_cost_le (O' := OO_cka) mo, modeCfgEC_challMsgE_cost (O' := OO_cka) mo]
 
 private lemma deliverEC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)}
@@ -1183,45 +596,9 @@ private lemma deliverEC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
       (.prod .bool (CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E))) :
     (SM.Engine.deliverEC hk L maxSkip cfg es arg).cost ≤
       es.cost + arg.cost + 3 * H + 600 * L + (maxSkip + 1) + 4600 := by
-  let vpT := @SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
-  let hdrCtT := CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E
-  let decT : ReductionDsl.Ty S_cka := .prod vpT (.prod .nat (.prod .nat (.base .msg)))
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    .prod (SM.Engine.esTy vpT hsT) (.prod .bool hdrCtT) :: Γ'
-  let Γ1 : List (ReductionDsl.Ty S_cka) := SM.Engine.cRecTy :: Γ0
-  let Γ2 : List (ReductionDsl.Ty S_cka) :=
-    .opt decT :: .prod (.opt (.opt decT)) hsT :: Γ1
-  let Γ3 : List (ReductionDsl.Ty S_cka) := decT :: Γ2
-  let Γ4 : List (ReductionDsl.Ty S_cka) :=
-    SM.Engine.cGsTy vpT ::
-      .prod (.opt (SM.Engine.cGsTy vpT)) (SM.Engine.esTy vpT hsT) :: Γ3
-  have hit := cInTransitE_cost_le (vpT := vpT) L (Γ' := Γ0)
-    (SM.Engine.esG (O' := OO_cka) (.fst .v0)) (SM.otherE (.fst (.snd .v0))) (.snd (.snd .v0))
-  have hvr := vRecvC_cost_le hk H hhk (Γ' := Γ1)
-    (SM.Engine.esH (.fst .v1)) (SM.Engine.esG (.fst .v1)) (.fst (.snd .v1))
-    (SM.pGet (SM.Engine.cGsSt (SM.Engine.esG (.fst .v1))) (.fst (.snd .v1)))
-    (.snd (.snd .v1)) (.some .v0)
-  have hmb3 := cMustBeCorrectE_cost_le (O' := OO_cka) (vpT := vpT) L maxSkip (Γ' := Γ2)
-    (SM.Engine.esG (.fst .v3)) (.fst (.snd .v3)) .v2
-  have hcm := commitEC_cost_le hk H L hhk (Γ' := Γ3)
-    (SM.Engine.esSetH (.fst .v4) (.snd .v2)) (SM.Engine.esG (.fst .v4)) (.fst (.snd .v4))
-    (SM.pGet (SM.Engine.cGsSt (SM.Engine.esG (.fst .v4))) (.fst (.snd .v4)))
-    (.fst .v0) (SM.Engine.cRecPos .v3)
-  have hmb6 := cMustBeCorrectE_cost_le (O' := OO_cka) (vpT := vpT) L maxSkip (Γ' := Γ4)
-    (SM.Engine.esG (.fst .v6)) (.fst (.snd .v6)) .v5
-  have hcc6 := cChallContainsE_cost_le (O' := OO_cka) (vpT := vpT) L (Γ' := Γ4)
-    (SM.Engine.esG (.fst .v6)) (SM.Engine.cRecPos .v5)
-  simp only [esG_cost, esH_cost, esSetH_cost, pGet_cost, cGsSt_cost, cRecPos_cost, otherE_cost,
-    ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, v2_cost, v3_cost, v4_cost, v5_cost, v6_cost,
-    Nat.reduceAdd] at hit hvr hmb3 hcm hmb6 hcc6
-  simp only [SM.Engine.deliverEC, SM.orE, SM.Engine.cGsWin, SM.Engine.esMk,
-    SM.Engine.cRecMsg, SM.posEpoch, SM.posIdx, cRecPos_cost,
-    esG_cost, esAbort_cost, esSetG_cost, cGsSetWin_cost, CKA.ckaOps,
-    ReductionDsl.Comp.cost, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, v2_cost, v3_cost, v5_cost,
-    Nat.reduceAdd]
-  omega
+  have hms := ReductionDsl.bits_le_succ maxSkip
+  rdsl_ub! keeping [SM.Engine.vRecvC, SM.Engine.commitEC]
+    using [hms, vRecvC_cost_le hk H hhk, commitEC_cost_le hk H L hhk]
 
 private lemma injectEC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)}
@@ -1237,38 +614,9 @@ private lemma injectEC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
       es.cost + arg.cost + 3 * H + 600 * L +
         ReductionDsl.bits qep + ReductionDsl.bits mo.tStar + 4210 := by
   have hqep1 := bits_succ_le qep
-  let vpT := @SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
-  let hdrCtT := CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E
-  let decT : ReductionDsl.Ty S_cka := .prod vpT (.prod .nat (.prod .nat (.base .msg)))
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    .prod (SM.Engine.esTy vpT hsT) (.prod .bool hdrCtT) :: Γ'
-  let Γ1 : List (ReductionDsl.Ty S_cka) :=
-    decT :: .opt decT :: .prod (.opt (.opt decT)) hsT :: Γ0
-  have hit := cInTransitE_cost_le (vpT := vpT) L (Γ' := Γ0)
-    (SM.Engine.esG (O' := OO_cka) (.fst .v0)) (SM.otherE (.fst (.snd .v0))) (.snd (.snd .v0))
-  have hsi := cSafeInjE_cost_le (O' := OO_cka) (vpT := vpT) (Γ' := Γ0)
-    (SM.Engine.esG (.fst .v0))
-  have hvr := vRecvC_cost_le hk H hhk (Γ' := Γ0)
-    (SM.Engine.esH (.fst .v0)) (SM.Engine.esG (.fst .v0)) (.fst (.snd .v0))
-    (SM.pGet (SM.Engine.cGsSt (SM.Engine.esG (.fst .v0))) (.fst (.snd .v0)))
-    (.snd (.snd .v0)) .none
-  have htr := cTrivialE_cost_le (O' := OO_cka) (vpT := vpT) L (Γ' := Γ1)
-    (SM.Engine.esG (.fst .v3))
-    (.pair (SM.otherE (.fst (.snd .v3))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-  have hcm := commitEC_cost_le hk H L hhk (Γ' := Γ1)
-    (SM.Engine.esSetH (.fst .v3) (.snd .v2)) (SM.Engine.esG (.fst .v3)) (.fst (.snd .v3))
-    (SM.pGet (SM.Engine.cGsSt (SM.Engine.esG (.fst .v3))) (.fst (.snd .v3)))
-    (.fst .v0)
-    (.pair (SM.otherE (.fst (.snd .v3))) (.pair (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))))
-  have hij := modeCfgEC_injectFullE_cost_le (O' := OO_cka) mo (Γ' := Γ1) (.fst (.snd .v0))
-  simp only [esG_cost, esH_cost, esSetH_cost, pGet_cost, cGsSt_cost, otherE_cost,
-    ReductionDsl.Expr.cost,
-    v0_cost, v2_cost, v3_cost, Nat.reduceAdd] at hit hsi hvr htr hcm hij
-  simp only [SM.Engine.injectEC, SM.orE, SM.isSomeE, SM.Engine.cGsWin, SM.Engine.esMk,
-    esG_cost, esAbort_cost, esSetH_cost, esSetG_cost, cGsSetWin_cost,
-    ReductionDsl.Comp.cost, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, v2_cost, v3_cost, Nat.reduceAdd]
-  omega
+  rdsl_ub! keeping [SM.Engine.vRecvC, SM.Engine.commitEC, SM.Engine.modeCfgEC]
+    using [hqep1, vRecvC_cost_le hk H hhk, commitEC_cost_le hk H L hhk,
+      modeCfgEC_injectFullE_cost_le (O' := OO_cka) mo]
 
 private lemma corrEC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)}
@@ -1284,30 +632,10 @@ private lemma corrEC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
         L * (ReductionDsl.bits (π.tL.getD 0) + 2 * ReductionDsl.bits π.tStar + 40) +
         (ReductionDsl.bits (π.tL.getD 0) + 3) +
         4 * ReductionDsl.bits π.tStar + 15020 := by
-  let vpT := @SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
-  let psT := CKA.ckaPsTy KC Γ CCoins T I KR RSt K SS RS M E
-  let Γ0 : List (ReductionDsl.Ty S_cka) := .prod (SM.Engine.esTy vpT hsT) .bool :: Γ'
-  let Γ1 : List (ReductionDsl.Ty S_cka) := psT :: .prod (.opt psT) hsT :: Γ0
-  have hca := cCorrAllowedE_cost_le (O' := OO_cka) (vpT := vpT) L (Γ' := Γ0)
-    (SM.Engine.esG (.fst .v0)) (.snd .v0)
-  have hac0 := cAfterCorrE_cost_le (O' := OO_cka) (vpT := vpT) L (Γ' := Γ0)
-    (SM.Engine.esG (.fst .v0)) (.snd .v0)
-  have hld := leakDoomE_cost_le (O' := OO_cka) (vpT := vpT) L π (Γ' := Γ0)
-    (SM.Engine.esG (.fst .v0)) (SM.Engine.cAfterCorrE L (SM.Engine.esG (.fst .v0)) (.snd .v0))
-  have hcd := corrDoomE_cost_le (O' := OO_cka) (vpT := vpT) π (Γ' := Γ0)
-    (SM.Engine.esG (.fst .v0)) (.snd .v0)
-  have hrv := hhk.reveal_le (Γ' := Γ0)
-    (SM.Engine.esH (.fst .v0)) (SM.Engine.esG (.fst .v0)) (.snd .v0)
-    (SM.pGet (SM.Engine.cGsSt (SM.Engine.esG (.fst .v0))) (.snd .v0))
-  have hac1 := cAfterCorrE_cost_le (O' := OO_cka) (vpT := vpT) L (Γ' := Γ1)
-    (SM.Engine.esG (.fst .v2)) (.snd .v2)
-  simp only [esG_cost, esH_cost, pGet_cost, cGsSt_cost, v0_cost, v2_cost,
-    ReductionDsl.Expr.cost, Nat.reduceAdd] at hca hac0 hld hcd hrv hac1
-  simp only [SM.Engine.corrEC, SM.orE, SM.Engine.cGsWin, SM.Engine.esMk,
-    esG_cost, esAbort_cost, esSetAbort_cost,
-    ReductionDsl.Comp.cost, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, v2_cost, Nat.reduceAdd]
-  omega
+  have hrv := @hhk.reveal_le
+  rdsl_ub! keeping [SM.Engine.leakDoomE, SM.Engine.corrDoomE, SM.Engine.cAfterCorrE]
+    using [hrv, leakDoomE_cost_le (O' := OO_cka) L π, corrDoomE_cost_le (O' := OO_cka) π,
+      cAfterCorrE_cost_le (O' := OO_cka) L]
 
 lemma implEC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
     {I' : ReductionDsl.Iface S_cka (unifSpec + TSpec)}
@@ -1323,55 +651,40 @@ lemma implEC_cost_le {ι : Type} {TSpec : OracleSpec.{0, 0} ι}
         L * (ReductionDsl.bits (mo.tL.getD 0) + 2 * ReductionDsl.bits mo.tStar + 40) +
         (ReductionDsl.bits (mo.tL.getD 0) + 3) +
         5 * ReductionDsl.bits mo.tStar + 5 * ReductionDsl.bits qep + (maxSkip + 1) + 18050 := by
-  let vpT := @SM.Engine.vpTblTy KC Γ CCoins T I KR RSt K SS RS M E γvT svT ssvT rsvT
-  let esT := SM.Engine.esTy vpT hsT
-  let smqT := CKA.ckaSMQ KC Γ CCoins T I KR RSt K SS RS M E
-  let hdrCtT := CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E
-  let trQ : ReductionDsl.Ty S_cka := .prod .bool (.prod (.base .msg) (.opt (.base .ccoins)))
-  let chQ : ReductionDsl.Ty S_cka := .prod .bool
-    (.prod (.base .msg) (.prod (.base .msg) (.opt (.base .ccoins))))
-  let dlQ : ReductionDsl.Ty S_cka := .prod .bool hdrCtT
-  let Γ0 : List (ReductionDsl.Ty S_cka) := .prod esT smqT :: Γ'
-  let Γ_cr : List (ReductionDsl.Ty S_cka) := .bool :: Γ0
-  let Γ_s1 : List (ReductionDsl.Ty S_cka) :=
-    .sum (.sum (.sum trQ chQ) dlQ) dlQ :: Γ0
-  let Γ_ij : List (ReductionDsl.Ty S_cka) := dlQ :: Γ_s1
-  let Γ_s2 : List (ReductionDsl.Ty S_cka) := .sum (.sum trQ chQ) dlQ :: Γ_s1
-  let Γ_dl : List (ReductionDsl.Ty S_cka) := dlQ :: Γ_s2
-  let Γ_s3 : List (ReductionDsl.Ty S_cka) := .sum trQ chQ :: Γ_s2
-  let Γ_tr : List (ReductionDsl.Ty S_cka) := trQ :: Γ_s3
-  let Γ_ch : List (ReductionDsl.Ty S_cka) := chQ :: Γ_s3
-  have htr := transmitEC_cost_le hk H L qep mo.policy hhk (Γ' := Γ_tr) (.fst .v4) .v0
-  have hch := challEC_cost_le hk H L qep mo mo.policy hhk (Γ' := Γ_ch) (.fst .v4) .v0
-  have hdl := deliverEC_cost_le hk H L maxSkip (SM.Engine.modeCfgEC OO_cka mo) hhk
-    (Γ' := Γ_dl) (.fst .v3) .v0
-  have hij := injectEC_cost_le hk H L qep mo hhk (Γ' := Γ_ij) (.fst .v2) .v0
-  have hcr := corrEC_cost_le hk H L mo.policy hhk (Γ' := Γ_cr) (.fst .v1) .v0
   have hpol_tL : mo.policy.tL = mo.tL := rfl
   have hpol_tStar : mo.policy.tStar = mo.tStar := rfl
-  simp only [hpol_tL, hpol_tStar, v0_cost, v1_cost, v2_cost, v3_cost, v4_cost,
-    ReductionDsl.Expr.cost, Nat.reduceAdd] at htr hch hdl hij hcr
-  simp only [SM.Engine.implEC, ReductionDsl.Comp.cost, ReductionDsl.Expr.cost,
-    v0_cost, Nat.reduceAdd]
-  omega
-
-private lemma cost_bind_ret_le_costUB {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
-    {ι : Type} {T : OracleSpec ι} {I : ReductionDsl.Iface S T}
-    {Γ : List (ReductionDsl.Ty S)} {t u : ReductionDsl.Ty S}
-    (e : ReductionDsl.Expr O Γ t) (k : ReductionDsl.Comp O I (t :: Γ) u) :
-    (ReductionDsl.Comp.bind (.ret e) k).cost ≤ e.cost + compCostUB k + 2 := by
-  have hk := compCost_le_costUB k
-  simp only [ReductionDsl.Comp.cost]; omega
-
-private lemma ret_pair_letE_cost_le_costUB {S : ReductionDsl.Sig} {O : ReductionDsl.Ops S}
-    {ι : Type} {T : OracleSpec ι} {I : ReductionDsl.Iface S T}
-    {Γ : List (ReductionDsl.Ty S)} {t u v : ReductionDsl.Ty S}
-    (e : ReductionDsl.Expr O Γ t) (k : ReductionDsl.Expr O (t :: Γ) u)
-    (r : ReductionDsl.Expr O Γ v) :
-    (ReductionDsl.Comp.ret (I := I) (.pair (.letE e k) r)).cost ≤
-      e.cost + r.cost + exprCostUB k + 3 := by
-  have hk := exprCost_le_costUB k
-  simp only [ReductionDsl.Comp.cost, ReductionDsl.Expr.cost]; omega
+  dsimp only [SM.Engine.implEC]
+  simp only [Comp.cost, Expr.cost]
+  have hstep : ∀ (a b c d e : ℕ),
+      a ≤ 3 + 2 * H + 70 * L +
+        L * (ReductionDsl.bits (mo.tL.getD 0) + 2 * ReductionDsl.bits mo.tStar + 40) +
+        2 * ReductionDsl.bits mo.tStar + 5 * ReductionDsl.bits qep + 2520 →
+      b ≤ 3 + 2 * H + 70 * L +
+        L * (ReductionDsl.bits (mo.tL.getD 0) + 2 * ReductionDsl.bits mo.tStar + 40) +
+        3 * ReductionDsl.bits mo.tStar + 5 * ReductionDsl.bits qep + 2720 →
+      c ≤ 3 + 3 * H + 600 * L + (maxSkip + 1) + 4600 →
+      d ≤ 3 + 3 * H + 600 * L + ReductionDsl.bits qep + ReductionDsl.bits mo.tStar + 4210 →
+      e ≤ 3 + H + 18000 * L +
+        L * (ReductionDsl.bits (mo.tL.getD 0) + 2 * ReductionDsl.bits mo.tStar + 40) +
+        (ReductionDsl.bits (mo.tL.getD 0) + 3) + 4 * ReductionDsl.bits mo.tStar + 15020 →
+      es.cost + q.cost + 1 + 1 +
+        (1 + 1 +
+          max (1 + max (1 + max (1 + max (a + (1 + 1 + 1 + 1 + 1 + 1 + (1 + 1) + 1 + 1) + 1)
+            (b + (1 + 1 + 1 + 1 + 1 + 1 + (1 + 1) + 1 + 1) + 1) + 1)
+            (c + (1 + 1 + 1 + 1 + 1 + (1 + 1) + 1 + 1) + 1) + 1)
+            (d + (1 + 1 + 1 + 1 + (1 + 1) + 1 + 1) + 1) + 1)
+          (e + (1 + 1 + 1 + (1 + 1) + 1 + 1) + 1) + 1) + 1 ≤
+        es.cost + q.cost + 3 * H + 18000 * L +
+          L * (ReductionDsl.bits (mo.tL.getD 0) + 2 * ReductionDsl.bits mo.tStar + 40) +
+          (ReductionDsl.bits (mo.tL.getD 0) + 3) +
+          5 * ReductionDsl.bits mo.tStar + 5 * ReductionDsl.bits qep + (maxSkip + 1) + 18050 := by
+    intros; omega
+  refine hstep _ _ _ _ _
+    ((transmitEC_cost_le hk H L qep mo.policy hhk _ _).trans (by simp [Expr.cost, hpol_tL, hpol_tStar]))
+    ((challEC_cost_le hk H L qep mo mo.policy hhk _ _).trans (by simp [Expr.cost, hpol_tL, hpol_tStar]; omega))
+    ((deliverEC_cost_le hk H L maxSkip (SM.Engine.modeCfgEC OO_cka mo) hhk _ _).trans (by simp [Expr.cost]))
+    ((injectEC_cost_le hk H L qep mo hhk _ _).trans (by simp [Expr.cost]))
+    ((corrEC_cost_le hk H L mo.policy hhk _ _).trans (by simp [Expr.cost, hpol_tL, hpol_tStar]))
 
 section HooksCKACCost
 
@@ -1393,51 +706,14 @@ lemma hooksCKAC_costBounded (B : ℕ) (mo : SM.Construction.Mode) :
         (sampI := sampI) (sampK := sampK) B 1 mo)
       (3 * ReductionDsl.bits mo.tH + ReductionDsl.bits mo.tStar + (B + 1) + 1010) where
   startSend_le h ctx p t γv σ r := by
-    have htH1 := bits_succ_le mo.tH
-    dsimp only [SM.Construction.hooksCKAC, SM.Construction.ckaStartSendC]
-    refine (cost_bind_ret_le_costUB _ _).trans ?_
-    simp only [SM.leN, CKA.ckaIface, CKA.ckaSamplers, CKA.ckaOps,
-      ReductionDsl.Expr.cost, ReductionDsl.Expr.v0, ReductionDsl.Expr.v1,
-      ReductionDsl.Expr.v2, ReductionDsl.Expr.v3, ReductionDsl.Expr.v4,
-      dsl_cost, compCostUB, exprCostUB, Nat.reduceAdd]
-    omega
-  startRecv_le h ctx p t γv σ tn := by
-    dsimp only [SM.Construction.hooksCKAC, SM.Construction.ckaStartRecvC,
-      SM.Construction.ckaStartRecvAnsE]
-    refine (ret_pair_letE_cost_le_costUB _ _ _).trans ?_
-    simp only [CKA.ckaOps, ReductionDsl.Expr.cost,
-      ReductionDsl.Expr.v0, ReductionDsl.Expr.v1, ReductionDsl.Expr.v2,
-      dsl_cost, exprCostUB, Nat.reduceAdd]
-    omega
-  fsSend_le h ctx p t ss hdr m pair := by
-    simp only [SM.Construction.hooksCKAC, SM.Construction.ckaFsSendC, CKA.ckaOps,
-      ReductionDsl.Comp.cost, ReductionDsl.Expr.cost]
-    omega
+    dsimp only [SM.Construction.hooksCKAC]; have htH1 := bits_succ_le mo.tH; rdsl_ub!
+  startRecv_le h ctx p t γv σ tn := by dsimp only [SM.Construction.hooksCKAC]; rdsl_ub!
+  fsSend_le h ctx p t ss hdr m pair := by dsimp only [SM.Construction.hooksCKAC]; rdsl_ub!
   fsRecv_le h ctx p t rs hdr e rec_ := by
-    have hB := ReductionDsl.bits_le_succ B
-    simp only [SM.Construction.hooksCKAC, SM.Construction.ckaFsRecvC, CKA.ckaOps,
-      ReductionDsl.Comp.cost, ReductionDsl.Expr.cost]
-    omega
+    dsimp only [SM.Construction.hooksCKAC]; have hB := ReductionDsl.bits_le_succ B; rdsl_ub!
   commit_le h ctx p old new := by
-    have htH1 := bits_succ_le mo.tH
-    dsimp only [SM.Construction.hooksCKAC, SM.Construction.ckaCommitC]
-    refine (cost_bind_ret_le_costUB _ _).trans ?_
-    simp only [SM.isSomeE, SM.leN, SM.Engine.vpSetΓ, SM.Engine.vpMk,
-      SM.Engine.vpId, SM.Engine.vpRoot, SM.Engine.vpVS, SM.Engine.vpVR,
-      SM.Engine.vpΓ, SM.Engine.vpTcur, SM.Engine.vpTcurNat, CKA.ckaIface,
-      ReductionDsl.Expr.cost, ReductionDsl.Expr.v0, ReductionDsl.Expr.v1,
-      ReductionDsl.Expr.v2, ReductionDsl.Expr.v3, ReductionDsl.Expr.v4,
-      dsl_cost, compCostUB, exprCostUB, Nat.reduceAdd]
-    omega
-  reveal_le h ctx p vp := by
-    dsimp only [SM.Construction.hooksCKAC, SM.Construction.ckaRevealC]
-    refine (cost_bind_ret_le_costUB _ _).trans ?_
-    simp only [SM.Engine.realPartyE, SM.Engine.vpMk,
-      SM.Engine.vpId, SM.Engine.vpRoot, SM.Engine.vpVS, SM.Engine.vpVR,
-      SM.Engine.vpΓ, SM.Engine.vpTcur, SM.Engine.vpTcurNat, CKA.ckaIface,
-      ReductionDsl.Expr.cost, ReductionDsl.Expr.v0, ReductionDsl.Expr.v1,
-      ReductionDsl.Expr.v2, dsl_cost, compCostUB, exprCostUB, Nat.reduceAdd]
-    omega
+    dsimp only [SM.Construction.hooksCKAC]; have htH1 := bits_succ_le mo.tH; rdsl_ub!
+  reveal_le h ctx p vp := by dsimp only [SM.Construction.hooksCKAC]; rdsl_ub!
 
 end HooksCKACCost
 
@@ -1460,44 +736,13 @@ lemma hooksPRNGC_costBounded (B : ℕ) (mo : SM.Construction.Mode) :
         (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
         (sampI := sampI) (sampK := sampK) B mo)
       (2 * ReductionDsl.bits mo.tStar + 3 * ReductionDsl.bits mo.tH + (B + 1) + 910) where
-  startSend_le h ctx p t γv σ r := by
-    dsimp only [SM.Construction.hooksPRNGC, SM.Construction.prngStartSendC]
-    refine (cost_bind_ret_le_costUB _ _).trans ?_
-    simp only [SM.Construction.rootPRNGC, SM.Construction.prngProcessCorrC,
-      PRFPRNG.prngIface, PRFPRNG.prngSamplers, PRFPRNG.prngOps, CKA.ckaSamplers, CKA.ckaOps,
-      ReductionDsl.Expr.cost, ReductionDsl.Expr.v0, ReductionDsl.Expr.v1,
-      ReductionDsl.Expr.v2, ReductionDsl.Expr.v3,
-      dsl_cost, compCostUB, exprCostUB, Nat.reduceAdd]
-    omega
-  startRecv_le h ctx p t γv σ tn := by
-    dsimp only [SM.Construction.hooksPRNGC, SM.Construction.prngStartRecvC]
-    refine (cost_bind_ret_le_costUB _ _).trans ?_
-    simp only [PRFPRNG.prngOps, CKA.ckaOps,
-      ReductionDsl.Expr.cost, ReductionDsl.Expr.v0, ReductionDsl.Expr.v1,
-      ReductionDsl.Expr.v2, dsl_cost, compCostUB, exprCostUB, Nat.reduceAdd]
-    omega
-  fsSend_le h ctx p t ss hdr m pair := by
-    simp only [SM.Construction.hooksPRNGC, SM.Construction.prngFsSendC, PRFPRNG.prngOps,
-      CKA.ckaOps, ReductionDsl.Comp.cost, ReductionDsl.Expr.cost]
-    omega
+  startSend_le h ctx p t γv σ r := by dsimp only [SM.Construction.hooksPRNGC]; rdsl_ub!
+  startRecv_le h ctx p t γv σ tn := by dsimp only [SM.Construction.hooksPRNGC]; rdsl_ub!
+  fsSend_le h ctx p t ss hdr m pair := by dsimp only [SM.Construction.hooksPRNGC]; rdsl_ub!
   fsRecv_le h ctx p t rs hdr e rec_ := by
-    have hB := ReductionDsl.bits_le_succ B
-    simp only [SM.Construction.hooksPRNGC, SM.Construction.prngFsRecvC, PRFPRNG.prngOps,
-      CKA.ckaOps, ReductionDsl.Comp.cost, ReductionDsl.Expr.cost]
-    omega
-  commit_le h ctx p old new := by
-    simp only [SM.Construction.hooksPRNGC, SM.Construction.prngCommitC,
-      ReductionDsl.Comp.cost, ReductionDsl.Expr.cost]
-    omega
-  reveal_le h ctx p vp := by
-    dsimp only [SM.Construction.hooksPRNGC, SM.Construction.prngRevealC]
-    refine (cost_bind_ret_le_costUB _ _).trans ?_
-    simp only [SM.Engine.realPartyE, SM.Engine.vpMk,
-      SM.Engine.vpId, SM.Engine.vpRoot, SM.Engine.vpVS, SM.Engine.vpVR,
-      SM.Engine.vpΓ, SM.Engine.vpTcur, SM.Engine.vpTcurNat,
-      ReductionDsl.Expr.cost, ReductionDsl.Expr.v0, ReductionDsl.Expr.v1,
-      dsl_cost, compCostUB, exprCostUB, Nat.reduceAdd]
-    omega
+    dsimp only [SM.Construction.hooksPRNGC]; have hB := ReductionDsl.bits_le_succ B; rdsl_ub!
+  commit_le h ctx p old new := by dsimp only [SM.Construction.hooksPRNGC]; rdsl_ub!
+  reveal_le h ctx p vp := by dsimp only [SM.Construction.hooksPRNGC]; rdsl_ub!
 
 lemma initPRNGEStateC_cost_le (mo : SM.Construction.Mode) {Γ'}
     (bE : ReductionDsl.Expr OO_cka Γ' .bool) :
@@ -1509,17 +754,7 @@ lemma initPRNGEStateC_cost_le (mo : SM.Construction.Mode) {Γ'}
       (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
       (sampI := sampI) (sampK := sampK) mo bE).cost ≤
       bE.cost + 2 * ReductionDsl.bits mo.tStar + 3 * ReductionDsl.bits mo.tH + 910 := by
-  have hb0 : ReductionDsl.bits 0 = 1 := rfl
-  dsimp only [SM.Construction.initPRNGEStateC]
-  refine (cost_bind_ret_le_costUB _ _).trans ?_
-  simp only [SM.Construction.rootPRNGC, SM.Construction.prngProcessCorrC,
-    SM.Construction.abortedPartiesE, SM.Engine.mkPartiesE, SM.Engine.cGsInitE,
-    SM.Engine.cGsMk, SM.Engine.esMk, SM.Engine.vpMk,
-    PRFPRNG.prngIface, PRFPRNG.prngSamplers, PRFPRNG.prngOps,
-    CKA.ckaSamplers, CKA.ckaOps,
-    ReductionDsl.Expr.v0, ReductionDsl.Expr.v1, ReductionDsl.Expr.v2, ReductionDsl.Expr.v3,
-    hb0, dsl_cost, compCostUB, exprCostUB, Nat.reduceAdd]
-  omega
+  rdsl_ub!
 
 end HooksPRNGCCost
 
@@ -1535,172 +770,12 @@ variable
 local notation "hsTy_fs" => SM.Construction.fsHsTy KC Γ CCoins T I KR RSt K SS RS M E
 local notation "vpTy_fs" => SM.Construction.fsVpTy KC Γ CCoins T I KR RSt K SS RS M E
 
-private lemma fsHsCache_cost {O' : ReductionDsl.Ops S_cka} {Γ'}
-    (h : ReductionDsl.Expr O' Γ' hsTy_fs) :
-    (SM.Construction.fsHsCache h).cost = h.cost + 1 := rfl
-
-private lemma fsHsTable_cost {O' : ReductionDsl.Ops S_cka} {Γ'}
-    (h : ReductionDsl.Expr O' Γ' hsTy_fs) :
-    (SM.Construction.fsHsTable h).cost = h.cost + 2 := rfl
-
-private lemma fsHsSessions_cost {O' : ReductionDsl.Ops S_cka} {Γ'}
-    (h : ReductionDsl.Expr O' Γ' hsTy_fs) :
-    (SM.Construction.fsHsSessions h).cost = h.cost + 3 := rfl
-
-private lemma fsHsTrans_cost {O' : ReductionDsl.Ops S_cka} {Γ'}
-    (h : ReductionDsl.Expr O' Γ' hsTy_fs) :
-    (SM.Construction.fsHsTrans h).cost = h.cost + 4 := rfl
-
-private lemma fsHsCount_cost {O' : ReductionDsl.Ops S_cka} {Γ'}
-    (h : ReductionDsl.Expr O' Γ' hsTy_fs) :
-    (SM.Construction.fsHsCount h).cost = h.cost + 5 := rfl
-
-private lemma fsHsSCorr_cost {O' : ReductionDsl.Ops S_cka} {Γ'}
-    (h : ReductionDsl.Expr O' Γ' hsTy_fs) :
-    (SM.Construction.fsHsSCorr h).cost = h.cost + 6 := rfl
-
-private lemma fsHsExt_cost {O' : ReductionDsl.Ops S_cka} {Γ'}
-    (h : ReductionDsl.Expr O' Γ' hsTy_fs) :
-    (SM.Construction.fsHsExt h).cost = h.cost + 6 := rfl
-
-private lemma fsHsSetCache_cost_le {O' : ReductionDsl.Ops S_cka} {Γ'}
-    (h : ReductionDsl.Expr O' Γ' hsTy_fs)
-    (c : ReductionDsl.Expr O' Γ'
-      (.tbl (.opt (SM.Construction.fsCacheEntryTy KC Γ CCoins T I KR RSt K SS RS M E)))) :
-    (SM.Construction.fsHsSetCache h c).cost ≤ 6 * h.cost + c.cost + 40 := by
-  simp only [SM.Construction.fsHsSetCache, SM.Construction.fsHsMk,
-    fsHsTable_cost, fsHsSessions_cost, fsHsTrans_cost, fsHsCount_cost,
-    fsHsSCorr_cost, fsHsExt_cost, ReductionDsl.Expr.cost]
-  omega
-
-private lemma fsHsSetTable_cost_le {O' : ReductionDsl.Ops S_cka} {Γ'}
-    (h : ReductionDsl.Expr O' Γ' hsTy_fs)
-    (tbl : ReductionDsl.Expr O' Γ'
-      (.list (SM.Construction.fsTableEntryTy KC Γ CCoins T I KR RSt K SS RS M E))) :
-    (SM.Construction.fsHsSetTable h tbl).cost ≤ 6 * h.cost + tbl.cost + 40 := by
-  simp only [SM.Construction.fsHsSetTable, SM.Construction.fsHsMk,
-    fsHsCache_cost, fsHsSessions_cost, fsHsTrans_cost, fsHsCount_cost,
-    fsHsSCorr_cost, fsHsExt_cost, ReductionDsl.Expr.cost]
-  omega
-
-private lemma fsHsSetSessions_cost_le {O' : ReductionDsl.Ops S_cka} {Γ'}
-    (h : ReductionDsl.Expr O' Γ' hsTy_fs)
-    (ses : ReductionDsl.Expr O' Γ' (.list (.base .i))) :
-    (SM.Construction.fsHsSetSessions h ses).cost ≤ 6 * h.cost + ses.cost + 40 := by
-  simp only [SM.Construction.fsHsSetSessions, SM.Construction.fsHsMk,
-    fsHsCache_cost, fsHsTable_cost, fsHsTrans_cost, fsHsCount_cost,
-    fsHsSCorr_cost, fsHsExt_cost, ReductionDsl.Expr.cost]
-  omega
-
-private lemma fsHsSetTrans_cost_le {O' : ReductionDsl.Ops S_cka} {Γ'}
-    (h : ReductionDsl.Expr O' Γ' hsTy_fs)
-    (tr : ReductionDsl.Expr O' Γ'
-      (.list (SM.Construction.fsTransEntryTy KC Γ CCoins T I KR RSt K SS RS M E))) :
-    (SM.Construction.fsHsSetTrans h tr).cost ≤ 6 * h.cost + tr.cost + 40 := by
-  simp only [SM.Construction.fsHsSetTrans, SM.Construction.fsHsMk,
-    fsHsCache_cost, fsHsTable_cost, fsHsSessions_cost, fsHsCount_cost,
-    fsHsSCorr_cost, fsHsExt_cost, ReductionDsl.Expr.cost]
-  omega
-
-private lemma fsHsSetCountTrans_cost_le {O' : ReductionDsl.Ops S_cka} {Γ'}
-    (h : ReductionDsl.Expr O' Γ' hsTy_fs)
-    (cnt : ReductionDsl.Expr O' Γ' .nat)
-    (tr : ReductionDsl.Expr O' Γ'
-      (.list (SM.Construction.fsTransEntryTy KC Γ CCoins T I KR RSt K SS RS M E))) :
-    (SM.Construction.fsHsSetCountTrans h cnt tr).cost ≤ 5 * h.cost + cnt.cost + tr.cost + 40 := by
-  simp only [SM.Construction.fsHsSetCountTrans, SM.Construction.fsHsMk,
-    fsHsCache_cost, fsHsTable_cost, fsHsSessions_cost,
-    fsHsSCorr_cost, fsHsExt_cost, ReductionDsl.Expr.cost]
-  omega
-
-private lemma fsHsSetSCorr_cost_le {O' : ReductionDsl.Ops S_cka} {Γ'}
-    (h : ReductionDsl.Expr O' Γ' hsTy_fs)
-    (sc : ReductionDsl.Expr O' Γ' .bool) :
-    (SM.Construction.fsHsSetSCorr h sc).cost ≤ 6 * h.cost + sc.cost + 40 := by
-  simp only [SM.Construction.fsHsSetSCorr, SM.Construction.fsHsMk,
-    fsHsCache_cost, fsHsTable_cost, fsHsSessions_cost, fsHsTrans_cost,
-    fsHsCount_cost, fsHsExt_cost, ReductionDsl.Expr.cost]
-  omega
-
-private lemma fsHsSetExt_cost_le {O' : ReductionDsl.Ops S_cka} {Γ'}
-    (h : ReductionDsl.Expr O' Γ' hsTy_fs)
-    (ex : ReductionDsl.Expr O' Γ' (SM.Construction.fsExtTy KC Γ CCoins T I KR RSt K SS RS M E)) :
-    (SM.Construction.fsHsSetExt h ex).cost ≤ 6 * h.cost + ex.cost + 40 := by
-  simp only [SM.Construction.fsHsSetExt, SM.Construction.fsHsMk,
-    fsHsCache_cost, fsHsTable_cost, fsHsSessions_cost, fsHsTrans_cost,
-    fsHsCount_cost, fsHsSCorr_cost, ReductionDsl.Expr.cost]
-  omega
-
-private lemma tableLookupE_cost_le (L : ℕ) {Γ'}
-    (tblE : ReductionDsl.Expr OO_cka Γ'
-      (.list (SM.Construction.fsTableEntryTy KC Γ CCoins T I KR RSt K SS RS M E)))
-    (ikE : ReductionDsl.Expr OO_cka Γ' (.base .i)) :
-    (SM.Construction.tableLookupE L tblE ikE).cost ≤ tblE.cost + ikE.cost + 12 * L + 10 := by
-  have hmax31 : max 3 1 = 3 := rfl
-  simp only [SM.Construction.tableLookupE, PRFPRNG.prngOps, CKA.ckaOps,
-    ReductionDsl.Expr.cost, v0_cost, v1_cost, v2_cost, hmax31, Nat.reduceAdd]
-  omega
-
-private lemma lookupFC_cost_le (L : ℕ) {Γ'}
-    (hE : ReductionDsl.Expr OO_cka Γ' hsTy_fs)
-    (ikE : ReductionDsl.Expr OO_cka Γ' (.base .i)) :
-    (SM.Construction.lookupFC (sampKR := sampKR) (sampKC := sampKC)
-      (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) L hE ikE).cost ≤
-      hE.cost + ikE.cost + 12 * L + 100 := by
-  let Γ0 : List (ReductionDsl.Ty S_cka) := .prod hsTy_fs (.base .i) :: Γ'
-  let Γ1 : List (ReductionDsl.Ty S_cka) := .base .k :: Γ0
-  have htl := tableLookupE_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) L (Γ' := Γ0)
-    (SM.Construction.fsHsTable (.fst .v0)) (.snd .v0)
-  have hst := fsHsSetTable_cost_le (O' := OO_cka) (Γ' := Γ1) (.fst .v1)
-    (.cons (.pair (.snd .v1) .v0) (SM.Construction.fsHsTable (.fst .v1)))
-  simp only [fsHsTable_cost, v0_cost, v1_cost, ReductionDsl.Expr.cost, Nat.reduceAdd] at htl hst
-  simp only [SM.Construction.lookupFC, PRFPRNG.fsaeadHeaderAdIface,
-    PRFPRNG.prngSamplers, CKA.ckaSamplers,
-    ReductionDsl.Comp.cost, ReductionDsl.Expr.cost, v0_cost, v1_cost, Nat.reduceAdd]
-  omega
-
-private lemma isExtE_cost_le (L j : ℕ) {Γ'}
-    (hE : ReductionDsl.Expr OO_cka Γ' hsTy_fs)
-    (ikE : ReductionDsl.Expr OO_cka Γ' (.base .i)) :
-    (SM.Construction.isExtE L j hE ikE).cost ≤
-      hE.cost + ikE.cost + 30 * L + 2 * (j + 1) + 120 := by
-  have hb0 : ReductionDsl.bits 0 = 1 := rfl
-  have hb1 : ReductionDsl.bits 1 = 1 := rfl
-  have hmax11 : max 1 1 = 1 := rfl
-  have hmax13 : max 1 3 = 3 := rfl
-  have hj := ReductionDsl.bits_le_succ j
-  let Γ0 : List (ReductionDsl.Ty S_cka) := .prod hsTy_fs (.base .i) :: Γ'
-  have hss := fsHsSetSessions_cost_le (O' := OO_cka) (Γ' := Γ0) (.fst .v0)
-    (SM.Construction.sessionsAppendOneE L (SM.Construction.fsHsSessions (.fst .v0)) (.snd .v0))
-  simp only [SM.Construction.sessionsAppendOneE, fsHsSessions_cost, v0_cost, v1_cost,
-    ReductionDsl.Expr.cost, Nat.reduceAdd] at hss
-  simp only [SM.Construction.isExtE, SM.Construction.sessionsMemE,
-    SM.Construction.sessionsIdxOfE, SM.Construction.sessionsLenE,
-    SM.Construction.sessionsAppendOneE,
-    SM.orE, PRFPRNG.prngOps, CKA.ckaOps, fsHsSessions_cost,
-    ReductionDsl.Expr.cost, v0_cost, v1_cost, v2_cost,
-    hb0, hb1, hmax11, hmax13, Nat.reduceAdd]
-  omega
-
 private lemma extOfE_cost_le (L j : ℕ) {Γ'}
     (hE : ReductionDsl.Expr OO_cka Γ' hsTy_fs)
     (sidE : ReductionDsl.Expr OO_cka Γ' (.opt (.base .i))) :
     (SM.Construction.extOfE L j hE sidE).cost ≤
       hE.cost + sidE.cost + 30 * L + 2 * (j + 1) + 130 := by
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    .base .i :: .prod hsTy_fs (.opt (.base .i)) :: Γ'
-  have hie := isExtE_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) L j (Γ' := Γ0) (.fst .v1) .v0
-  simp only [v0_cost, v1_cost, ReductionDsl.Expr.cost, Nat.reduceAdd] at hie
-  simp only [SM.Construction.extOfE, ReductionDsl.Expr.cost, v0_cost, Nat.reduceAdd]
-  omega
+  have hj := ReductionDsl.bits_le_succ j; rdsl_ub!
 
 private lemma rootFSC_cost_le (L : ℕ) (mo : SM.Construction.Mode) {Γ'}
     (hE : ReductionDsl.Expr OO_cka Γ' hsTy_fs)
@@ -1712,306 +787,7 @@ private lemma rootFSC_cost_le (L : ℕ) (mo : SM.Construction.Mode) {Γ'}
       L mo hE tE ikE σE).cost ≤
       hE.cost + tE.cost + ikE.cost + σE.cost +
         12 * L + 2 * ReductionDsl.bits mo.tStar + 2 * ReductionDsl.bits mo.tH + 260 := by
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    .prod hsTy_fs (.prod .nat (.prod (.base .i) (.base .sig))) :: Γ'
-  have hlk := lookupFC_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC)
-    (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) L (Γ' := Γ0)
-    (.fst .v0) (.fst (.snd (.snd .v0)))
-  simp only [v0_cost, ReductionDsl.Expr.cost, Nat.reduceAdd] at hlk
-  simp only [SM.Construction.rootFSC, PRFPRNG.fsaeadHeaderAdIface,
-    PRFPRNG.prngSamplers, PRFPRNG.prngOps, CKA.ckaSamplers, CKA.ckaOps,
-    ReductionDsl.Comp.cost, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, v2_cost, Nat.reduceAdd]
-  omega
-
-private lemma fsStartSendC_cost_le (L : ℕ) (mo : SM.Construction.Mode) (j : ℕ) {Γ'}
-    (hE : ReductionDsl.Expr OO_cka Γ' hsTy_fs)
-    (ctxE : ReductionDsl.Expr OO_cka Γ' (SM.Engine.cGsTy vpTy_fs))
-    (pE : ReductionDsl.Expr OO_cka Γ' .bool)
-    (tE : ReductionDsl.Expr OO_cka Γ' .nat)
-    (γE : ReductionDsl.Expr OO_cka Γ' (.base .γ))
-    (σE : ReductionDsl.Expr OO_cka Γ' (.base .sig))
-    (rE : ReductionDsl.Expr OO_cka Γ' (.opt (.base .ccoins))) :
-    (SM.Construction.fsStartSendC (sampKR := sampKR) (sampKC := sampKC)
-      (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
-      L mo j hE ctxE pE tE γE σE rE).cost ≤
-      2 * (hE.cost + ctxE.cost + pE.cost + tE.cost + γE.cost + σE.cost + rE.cost) +
-        300 * L + 20 * (j + 1) + 2 * ReductionDsl.bits mo.tStar +
-        2 * ReductionDsl.bits mo.tH + 2110 := by
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    .base .ccoins :: .prod hsTy_fs (.prod .nat (.prod (.base .γ)
-      (.prod (.base .sig) (.opt (.base .ccoins))))) :: Γ'
-  let Γ1 : List (ReductionDsl.Ty S_cka) :=
-    .prod (.prod (.base .sig) (.prod (.base .k) (.opt (.base .i)))) hsTy_fs :: Γ0
-  have hrt := rootFSC_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC)
-    (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) L mo (Γ' := Γ0)
-    (.fst .v1) (.fst (.snd .v1))
-    (.snd (.snd (ReductionDsl.Expr.op (O := OO_cka) CKA.CKAOp.ckaSend
-      (.pair (.fst (.snd (.snd .v1))) .v0))))
-    (.fst (.snd (.snd (.snd .v1))))
-  have hext := extOfE_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    L j (Γ' := Γ1) (.snd .v0) (.snd (.snd (.fst .v0)))
-  have hsc := fsHsSetCache_cost_le (O' := OO_cka) (Γ' := Γ1)
-    (.snd (SM.Construction.extOfE L j (.snd .v0) (.snd (.snd (.fst .v0)))))
-    (.tset (SM.Construction.fsHsCache
-        (.snd (SM.Construction.extOfE L j (.snd .v0) (.snd (.snd (.fst .v0))))))
-      (.fst (.snd .v2))
-      (.some (.pair
-        (.fst (.snd (ReductionDsl.Expr.op (O := OO_cka) CKA.CKAOp.ckaSend
-          (.pair (.fst (.snd (.snd .v2))) .v1))))
-        (.pair (.fst (.fst .v0))
-          (.pair (.fst (.snd (.fst .v0)))
-            (.fst (SM.Construction.extOfE L j (.snd .v0) (.snd (.snd (.fst .v0))))))))))
-  simp only [PRFPRNG.prngOps, CKA.ckaOps, fsHsCache_cost, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, v2_cost, Nat.reduceAdd] at hrt hext hsc
-  simp only [SM.Construction.fsStartSendC, PRFPRNG.fsaeadHeaderAdIface,
-    PRFPRNG.prngSamplers, PRFPRNG.prngOps, CKA.ckaSamplers, CKA.ckaOps,
-    ReductionDsl.Comp.cost, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, v2_cost, Nat.reduceAdd]
-  omega
-
-private lemma fsStartRecvC_cost_le (L : ℕ) (mo : SM.Construction.Mode) (j : ℕ) {Γ'}
-    (hE : ReductionDsl.Expr OO_cka Γ' hsTy_fs)
-    (ctxE : ReductionDsl.Expr OO_cka Γ' (SM.Engine.cGsTy vpTy_fs))
-    (pE : ReductionDsl.Expr OO_cka Γ' .bool)
-    (tE : ReductionDsl.Expr OO_cka Γ' .nat)
-    (γE : ReductionDsl.Expr OO_cka Γ' (.base .γ))
-    (σE : ReductionDsl.Expr OO_cka Γ' (.base .sig))
-    (tnE : ReductionDsl.Expr OO_cka Γ' (.base .t)) :
-    (SM.Construction.fsStartRecvC (sampKR := sampKR) (sampKC := sampKC)
-      (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
-      L mo j hE ctxE pE tE γE σE tnE).cost ≤
-      2 * (hE.cost + ctxE.cost + pE.cost + tE.cost + γE.cost + σE.cost + tnE.cost) +
-        100 * L + 6 * (j + 1) + ReductionDsl.bits mo.tStar + 910 := by
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    .prod hsTy_fs (.prod .nat (.prod (.base .γ) (.prod (.base .sig) (.base .t)))) :: Γ'
-  let Γ1 : List (ReductionDsl.Ty S_cka) := .prod (.base .k) hsTy_fs :: Γ0
-  have hlk := lookupFC_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC)
-    (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) L (Γ' := Γ0)
-    (.fst .v0)
-    (.snd (ReductionDsl.Expr.op (O := OO_cka) CKA.CKAOp.ckaReceive
-      (.pair (.fst (.snd (.snd .v0))) (.snd (.snd (.snd (.snd .v0)))))))
-  have hie := isExtE_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) L j (Γ' := Γ1) (.snd .v0)
-    (.snd (ReductionDsl.Expr.op (O := OO_cka) CKA.CKAOp.ckaReceive
-      (.pair (.fst (.snd (.snd .v1))) (.snd (.snd (.snd (.snd .v1)))))))
-  simp only [PRFPRNG.prngOps, CKA.ckaOps, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, Nat.reduceAdd] at hlk hie
-  simp only [SM.Construction.fsStartRecvC, PRFPRNG.prngOps, CKA.ckaOps, fsHsCache_cost,
-    ReductionDsl.Comp.cost, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, Nat.reduceAdd]
-  omega
-
-private lemma fsFsSendC_cost_le {Γ'}
-    (hE : ReductionDsl.Expr OO_cka Γ' hsTy_fs)
-    (ctxE : ReductionDsl.Expr OO_cka Γ' (SM.Engine.cGsTy vpTy_fs))
-    (pE : ReductionDsl.Expr OO_cka Γ' .bool)
-    (tE : ReductionDsl.Expr OO_cka Γ' .nat)
-    (ssvE : ReductionDsl.Expr OO_cka Γ' (.opt (.base .ss)))
-    (hdrE : ReductionDsl.Expr OO_cka Γ' (CKA.ckaHdrTy KC Γ CCoins T I KR RSt K SS RS M E))
-    (mE : ReductionDsl.Expr OO_cka Γ' (.base .msg))
-    (pairE : ReductionDsl.Expr OO_cka Γ' (.opt (.prod (.base .msg) (.base .msg)))) :
-    (SM.Construction.fsFsSendC (sampKR := sampKR) (sampKC := sampKC)
-      (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
-      1 hE ctxE pE tE ssvE hdrE mE pairE).cost ≤
-      2 * (hE.cost + ctxE.cost + pE.cost + tE.cost + ssvE.cost +
-        hdrE.cost + mE.cost + pairE.cost) + 500 := by
-  have hb1 : ReductionDsl.bits 1 = 1 := rfl
-  let hdrT := CKA.ckaHdrTy KC Γ CCoins T I KR RSt K SS RS M E
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    .prod hsTy_fs (.prod (SM.Engine.cGsTy vpTy_fs) (.prod .bool (.prod (.opt (.base .ss))
-      (.prod hdrT (.prod (.base .msg) (.opt (.prod (.base .msg) (.base .msg)))))))) :: Γ'
-  let Γ1 : List (ReductionDsl.Ty S_cka) := .base .ss :: .opt (.base .ss) :: Γ0
-  let Γ2 : List (ReductionDsl.Ty S_cka) :=
-    .base .ct :: .opt (.base .ct) :: .prod .bool hsTy_fs :: Γ0
-  let Γ3 : List (ReductionDsl.Ty S_cka) := .prod (.base .ss) (.base .rs) :: Γ0
-  have hsc := cSafeChE_cost_le (O' := OO_cka) (vpT := vpTy_fs) (Γ' := Γ0)
-    (.fst (.snd .v0)) (.fst (.snd (.snd .v0)))
-  have hssc := fsHsSetSCorr_cost_le (O' := OO_cka) (Γ' := Γ1) (.fst .v2) (.bool true)
-  have hsct := fsHsSetCountTrans_cost_le (O' := OO_cka) (Γ' := Γ2) (.snd .v2)
-    (.add (SM.Construction.fsHsCount (.snd .v2)) (.nat 1))
-    (.cons (.pair (.add (SM.Construction.fsHsCount (.snd .v2)) (.nat 1))
-      (.pair (.fst (.snd (.snd (.snd (.snd .v3))))) .v0))
-      (SM.Construction.fsHsTrans (.snd .v2)))
-  have hse := fsHsSetExt_cost_le (O' := OO_cka) (Γ' := Γ3) (.fst .v1)
-    (.some (.pair (.fst (ReductionDsl.Expr.op (O := OO_cka) CKA.CKAOp.fsSend
-      (.pair (.fst .v0) (.pair (.fst (.snd (.snd (.snd (.snd .v1)))))
-        (.fst (.snd (.snd (.snd (.snd (.snd .v1)))))))))) (.snd .v0)))
-  simp only [fsHsCount_cost, fsHsTrans_cost, CKA.ckaOps,
-    ReductionDsl.Expr.cost, v0_cost, v1_cost, v2_cost, v3_cost, hb1,
-    Nat.reduceAdd] at hsc hssc hsct hse
-  simp only [SM.Construction.fsFsSendC, PRFPRNG.fsaeadHeaderAdIface,
-    PRFPRNG.prngOps, CKA.ckaOps, fsHsExt_cost, fsHsSCorr_cost,
-    ReductionDsl.Comp.cost, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, v2_cost, Nat.reduceAdd]
-  omega
-
-private lemma fsTransFindE_cost_le (L : ℕ) {Γ'}
-    (trE : ReductionDsl.Expr OO_cka Γ'
-      (.list (SM.Construction.fsTransEntryTy KC Γ CCoins T I KR RSt K SS RS M E)))
-    (hcE : ReductionDsl.Expr OO_cka Γ' (CKA.ckaHdrCtTy KC Γ CCoins T I KR RSt K SS RS M E)) :
-    (SM.Construction.fsTransFindE L trE hcE).cost ≤ trE.cost + hcE.cost + 55 * L + 20 := by
-  have hmax11 : max 1 1 = 1 := rfl
-  have hmax14 : max 1 4 = 4 := rfl
-  have hmax47 : max 4 7 = 7 := rfl
-  simp only [SM.Construction.fsTransFindE, SM.Engine.hdrCtEqE, SM.Engine.optTEqE,
-    PRFPRNG.prngOps, CKA.ckaOps, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, hmax11, hmax14, hmax47, Nat.reduceAdd]
-  omega
-
-private lemma fsTransFilterE_cost_le (L : ℕ) {Γ'}
-    (trE : ReductionDsl.Expr OO_cka Γ'
-      (.list (SM.Construction.fsTransEntryTy KC Γ CCoins T I KR RSt K SS RS M E)))
-    (dropE : ReductionDsl.Expr OO_cka Γ' .nat) :
-    (SM.Construction.fsTransFilterE L trE dropE).cost ≤ trE.cost + dropE.cost + 15 * L + 15 := by
-  have hmax31 : max 3 1 = 3 := rfl
-  simp only [SM.Construction.fsTransFilterE, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, v2_cost, hmax31, Nat.reduceAdd]
-  omega
-
-private lemma fsFsRecvC_cost_le (L B : ℕ) {Γ'}
-    (hE : ReductionDsl.Expr OO_cka Γ' hsTy_fs)
-    (ctxE : ReductionDsl.Expr OO_cka Γ' (SM.Engine.cGsTy vpTy_fs))
-    (pE : ReductionDsl.Expr OO_cka Γ' .bool)
-    (tE : ReductionDsl.Expr OO_cka Γ' .nat)
-    (rsvE : ReductionDsl.Expr OO_cka Γ' (.opt (.base .rs)))
-    (hdrE : ReductionDsl.Expr OO_cka Γ' (CKA.ckaHdrTy KC Γ CCoins T I KR RSt K SS RS M E))
-    (eE : ReductionDsl.Expr OO_cka Γ' (.base .ct))
-    (recE : ReductionDsl.Expr OO_cka Γ' (.opt SM.Engine.cRecTy)) :
-    (SM.Construction.fsFsRecvC (sampKR := sampKR) (sampKC := sampKC)
-      (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
-      L B hE ctxE pE tE rsvE hdrE eE recE).cost ≤
-      2 * (hE.cost + ctxE.cost + pE.cost + tE.cost + rsvE.cost +
-        hdrE.cost + eE.cost + recE.cost) + 150 * L + (B + 1) + 500 := by
-  have hB := ReductionDsl.bits_le_succ B
-  let hdrT := CKA.ckaHdrTy KC Γ CCoins T I KR RSt K SS RS M E
-  let Γ0 : List (ReductionDsl.Ty S_cka) :=
-    .prod hsTy_fs (.prod (.opt (.base .rs)) (.prod hdrT
-      (.prod (.base .ct) (.opt SM.Engine.cRecTy)))) :: Γ'
-  let rrT : ReductionDsl.Ty S_cka := .sum .unit (.prod .nat (.opt (.base .msg)))
-  let Γ1 : List (ReductionDsl.Ty S_cka) :=
-    .prod .nat (.opt (.base .msg)) :: rrT :: .opt rrT :: Γ0
-  let Γ2 : List (ReductionDsl.Ty S_cka) :=
-    .prod (.base .rs) (.prod .nat (.base .msg)) :: .prod (.base .ss) (.base .rs) :: Γ0
-  have htf0 := fsTransFindE_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) L (Γ' := Γ0)
-    (SM.Construction.fsHsTrans (.fst .v0))
-    (.pair (.fst (.snd (.snd .v0))) (.fst (.snd (.snd (.snd .v0)))))
-  have htf3 := fsTransFindE_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) L (Γ' := Γ1)
-    (SM.Construction.fsHsTrans (.fst .v3))
-    (.pair (.fst (.snd (.snd .v3))) (.fst (.snd (.snd (.snd .v3)))))
-  have hflt := fsTransFilterE_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) L (Γ' := Γ1)
-    (SM.Construction.fsHsTrans (.fst .v3))
-    (.caseOpt (SM.Construction.fsTransFindE L (SM.Construction.fsHsTrans (.fst .v3))
-      (.pair (.fst (.snd (.snd .v3))) (.fst (.snd (.snd (.snd .v3)))))) (.fst .v0) (.fst .v0))
-  have hst := fsHsSetTrans_cost_le (O' := OO_cka) (Γ' := Γ1) (.fst .v3)
-    (SM.Construction.fsTransFilterE L (SM.Construction.fsHsTrans (.fst .v3))
-      (.caseOpt (SM.Construction.fsTransFindE L (SM.Construction.fsHsTrans (.fst .v3))
-        (.pair (.fst (.snd (.snd .v3))) (.fst (.snd (.snd (.snd .v3)))))) (.fst .v0) (.fst .v0)))
-  have hse := fsHsSetExt_cost_le (O' := OO_cka) (Γ' := Γ2) (.fst .v2)
-    (.some (.pair (.fst .v1) (.fst .v0)))
-  simp only [fsHsTrans_cost, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, v2_cost, v3_cost, Nat.reduceAdd] at htf0 htf3 hflt hst hse
-  simp only [SM.Construction.fsFsRecvC, PRFPRNG.fsaeadHeaderAdIface, SM.Engine.cRecMsg,
-    PRFPRNG.prngOps, CKA.ckaOps, fsHsExt_cost,
-    ReductionDsl.Comp.cost, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, v2_cost, v3_cost, Nat.reduceAdd]
-  omega
-
-@[simp] private lemma rangeListC_cost {S' : ReductionDsl.Sig} {O' : ReductionDsl.Ops S'}
-    {ι : Type} {spec : OracleSpec ι} {I' : ReductionDsl.Iface S' spec}
-    (L : ℕ) {Γ' : List (ReductionDsl.Ty S')} :
-    (SM.Construction.rangeListC (O' := O') (I' := I') L (Γ' := Γ')).cost = 12 * L + 8 := by
-  have hb0 : ReductionDsl.bits 0 = 1 := rfl
-  have hb1 : ReductionDsl.bits 1 = 1 := rfl
-  simp only [SM.Construction.rangeListC, ReductionDsl.Comp.cost, ReductionDsl.Expr.cost,
-    v0_cost, hb0, hb1, Nat.reduceAdd]
-  ring
-
-private lemma unliftVRE_cost_le (L : ℕ) {Γ'}
-    (vRE : ReductionDsl.Expr OO_cka Γ' (.tbl (.opt (.opt (.base .rs)))))
-    (rsExtE : ReductionDsl.Expr OO_cka Γ' (.opt (.base .rs)))
-    (rngE : ReductionDsl.Expr OO_cka Γ' (.list .nat)) :
-    (SM.Construction.unliftVRE L vRE rsExtE rngE).cost ≤
-      vRE.cost + rsExtE.cost + rngE.cost + 216 * L + 10 := by
-  have hmax22 : max 2 2 = 2 := rfl
-  have hmax14 : max 1 4 = 4 := rfl
-  simp only [SM.Construction.unliftVRE, SM.Construction.unliftEntryE,
-    ReductionDsl.Expr.cost, v0_cost, v1_cost, v2_cost, hmax22, hmax14, Nat.reduceAdd]
-  omega
-
-private lemma fsRevealC_cost_le (L : ℕ) (mo : SM.Construction.Mode) {Γ'}
-    (hE : ReductionDsl.Expr OO_cka Γ' hsTy_fs)
-    (ctxE : ReductionDsl.Expr OO_cka Γ' (SM.Engine.cGsTy vpTy_fs))
-    (pE : ReductionDsl.Expr OO_cka Γ' .bool)
-    (vpE : ReductionDsl.Expr OO_cka Γ' vpTy_fs) :
-    (SM.Construction.fsRevealC (sampKR := sampKR) (sampKC := sampKC)
-      (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
-      L mo hE ctxE pE vpE).cost ≤
-      2 * (hE.cost + ctxE.cost + pE.cost + vpE.cost) +
-        228 * L + ReductionDsl.bits mo.tStar + 830 := by
-  let Γ0 : List (ReductionDsl.Ty S_cka) := .prod hsTy_fs vpTy_fs :: Γ'
-  let Γ1 : List (ReductionDsl.Ty S_cka) :=
-    .base .ss :: .opt (.base .ss) :: .opt (.base .ss) :: Γ0
-  let Γ2 : List (ReductionDsl.Ty S_cka) :=
-    .opt (.base .ss) :: .prod (.opt (.opt (.base .ss))) hsTy_fs :: Γ0
-  let Γ3 : List (ReductionDsl.Ty S_cka) :=
-    .prod (.base .ss) (.base .rs) :: .opt (.prod (.base .ss) (.base .rs)) ::
-      .opt (.base .rs) :: Γ2
-  let Γ4 : List (ReductionDsl.Ty S_cka) :=
-    .opt (.base .rs) :: .prod (.opt (.opt (.base .rs))) hsTy_fs :: Γ2
-  let Γ5 : List (ReductionDsl.Ty S_cka) := .list .nat :: Γ4
-  have hssc := fsHsSetSCorr_cost_le (O' := OO_cka) (Γ' := Γ1) (.fst .v3) (.bool true)
-  have hse := fsHsSetExt_cost_le (O' := OO_cka) (Γ' := Γ3) (.snd .v4) (.some .v0)
-  have huv := unliftVRE_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE) L (Γ' := Γ5)
-    (SM.Engine.vpVR (.snd .v5)) .v1 .v0
-  have hrp := realPartyE_cost_le (O' := OO_cka) (Γ' := Γ5)
-    (.snd .v5) (SM.Engine.vpΓ (.snd .v5)) (SM.Engine.vpRoot (.snd .v5)) .v3
-    (SM.Construction.unliftVRE L (SM.Engine.vpVR (.snd .v5)) .v1 .v0)
-  simp only [vpVR_cost, vpΓ_cost, vpRoot_cost, v0_cost, v1_cost, v3_cost, v4_cost, v5_cost,
-    ReductionDsl.Expr.cost, Nat.reduceAdd] at hssc hse huv hrp
-  simp only [SM.Construction.fsRevealC, PRFPRNG.fsaeadHeaderAdIface,
-    vpVS_cost, vpVR_cost, fsHsExt_cost, rangeListC_cost,
-    ReductionDsl.Comp.cost, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, v2_cost, v3_cost, Nat.reduceAdd]
-  omega
+  rdsl_ub!
 
 lemma hooksFSC_costBounded_linear (L B : ℕ) (mo : SM.Construction.Mode) (j : ℕ) :
     HooksCostBounded
@@ -2024,30 +800,27 @@ lemma hooksFSC_costBounded_linear (L B : ℕ) (mo : SM.Construction.Mode) (j : �
         (sampI := sampI) (sampK := sampK) L B 1 mo j)
       (300 * L + 20 * (j + 1) + 2 * ReductionDsl.bits mo.tStar +
         2 * ReductionDsl.bits mo.tH + (B + 1) + 2110) where
-  startSend_le h ctx p t γv σ r :=
-    (fsStartSendC_cost_le (sampKR := sampKR) (sampKC := sampKC)
-      (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) L mo j h ctx p t γv σ r).trans
-      (by omega)
-  startRecv_le h ctx p t γv σ tn :=
-    (fsStartRecvC_cost_le (sampKR := sampKR) (sampKC := sampKC)
-      (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) L mo j h ctx p t γv σ tn).trans
-      (by omega)
-  fsSend_le h ctx p t ss hdr m pair :=
-    (fsFsSendC_cost_le (sampKR := sampKR) (sampKC := sampKC)
-      (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) h ctx p t ss hdr m pair).trans
-      (by omega)
-  fsRecv_le h ctx p t rs hdr e rec_ :=
-    (fsFsRecvC_cost_le (sampKR := sampKR) (sampKC := sampKC)
-      (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK)
-      L B h ctx p t rs hdr e rec_).trans (by omega)
-  commit_le h ctx p old new := by
-    simp only [SM.Construction.hooksFSC, SM.Construction.fsCommitC,
-      ReductionDsl.Comp.cost, ReductionDsl.Expr.cost]
-    omega
-  reveal_le h ctx p vp :=
-    (fsRevealC_cost_le (sampKR := sampKR) (sampKC := sampKC)
-      (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) L mo h ctx p vp).trans
-      (by omega)
+  startSend_le h ctx p t γv σ r := by
+    dsimp only [SM.Construction.hooksFSC]
+    rdsl_ub! keeping [SM.Construction.rootFSC, SM.Construction.extOfE]
+      using [rootFSC_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
+          (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+          (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
+          (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
+          (lam := lam) (defaultE := defaultE) (sampKR := sampKR) (sampKC := sampKC)
+          (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) L mo,
+        extOfE_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
+          (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+          (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
+          (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
+          (lam := lam) (defaultE := defaultE) L j]
+  startRecv_le h ctx p t γv σ tn := by
+    dsimp only [SM.Construction.hooksFSC]; have hj := ReductionDsl.bits_le_succ j; rdsl_ub!
+  fsSend_le h ctx p t ss hdr m pair := by dsimp only [SM.Construction.hooksFSC]; rdsl_ub!
+  fsRecv_le h ctx p t rs hdr e rec_ := by
+    dsimp only [SM.Construction.hooksFSC]; have hB := ReductionDsl.bits_le_succ B; rdsl_ub!
+  commit_le h ctx p old new := by dsimp only [SM.Construction.hooksFSC]; rdsl_ub!
+  reveal_le h ctx p vp := by dsimp only [SM.Construction.hooksFSC]; rdsl_ub!
 
 lemma hooksFSC_costBounded (L B : ℕ) (mo : SM.Construction.Mode) (j : ℕ) :
     HooksCostBounded
@@ -2084,36 +857,18 @@ lemma initFSEStateC_cost_le (L : ℕ) (mo : SM.Construction.Mode) (j : ℕ) {Γ'
       (sampI := sampI) (sampK := sampK) L mo j bE).cost ≤
       bE.cost + 200 * L + 12 * (j + 1) +
         2 * ReductionDsl.bits mo.tStar + 2 * ReductionDsl.bits mo.tH + 2010 := by
-  have hb0 : ReductionDsl.bits 0 = 1 := rfl
-  let Γ0 : List (ReductionDsl.Ty S_cka) := .base .kc :: .base .kr :: .bool :: Γ'
-  let Γ1 : List (ReductionDsl.Ty S_cka) :=
-    .prod (.prod (.base .sig) (.prod (.base .k) (.opt (.base .i)))) hsTy_fs :: Γ0
-  have hrt := rootFSC_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    (sampKR := sampKR) (sampKC := sampKC)
-    (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) L mo (Γ' := Γ0)
-    SM.Construction.fsHsEmptyE (.nat 0)
-    (ReductionDsl.Expr.op (O := OO_cka) CKA.CKAOp.lamI .unit)
-    (ReductionDsl.Expr.op (O := OO_cka) CKA.CKAOp.prngInit .v1)
-  have hext := extOfE_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
-    (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit)
-    (prngUp := prngUp) (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver)
-    (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
-    (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
-    L j (Γ' := Γ1) (.snd .v0) (.snd (.snd (.fst .v0)))
-  simp only [SM.Construction.fsHsEmptyE, SM.Construction.fsHsMk,
-    PRFPRNG.prngOps, CKA.ckaOps, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, hb0, Nat.reduceAdd] at hrt hext
-  simp only [SM.Construction.initFSEStateC, SM.Engine.mkPartiesE,
-    SM.Engine.cGsInitE, SM.Engine.cGsMk, SM.Engine.esMk, vpMk_cost,
-    SM.Construction.fsHsEmptyE, SM.Construction.fsHsMk,
-    PRFPRNG.fsaeadHeaderAdIface, PRFPRNG.prngSamplers, PRFPRNG.prngOps,
-    CKA.ckaSamplers, CKA.ckaOps, ReductionDsl.Comp.cost, ReductionDsl.Expr.cost,
-    v0_cost, v1_cost, v3_cost, hb0, Nat.reduceAdd]
-  omega
+  rdsl_ub! keeping [SM.Construction.rootFSC, SM.Construction.extOfE]
+    using [rootFSC_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
+        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
+        (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
+        (lam := lam) (defaultE := defaultE) (sampKR := sampKR) (sampKC := sampKC)
+        (sampCCoins := sampCCoins) (sampI := sampI) (sampK := sampK) L mo,
+      extOfE_cost_le (ckaInitA := ckaInitA) (ckaInitB := ckaInitB)
+        (ckaSend := ckaSend) (ckaReceive := ckaReceive) (prngInit := prngInit) (prngUp := prngUp)
+        (fsInitSender := fsInitSender) (fsInitReceiver := fsInitReceiver) (fsSend := fsSend)
+        (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI) (eqM := eqM) (eqE := eqE)
+        (lam := lam) (defaultE := defaultE) L j]
 
 end HooksFSCCost
 
@@ -2238,15 +993,7 @@ lemma initCKAEStateC_cost_le
       (fsSend := fsSend) (fsReceive := fsReceive) (eqT := eqT) (eqI := eqI)
       (eqM := eqM) (eqE := eqE) (lam := lam) (defaultE := defaultE)
       (sampKR := sampKR) (sampKC := sampKC) (sampCCoins := sampCCoins)
-      (sampI := sampI) (sampK := sampK) mo bE).cost ≤ bE.cost + 500 := by
-  have hb0 : ReductionDsl.bits 0 = 1 := rfl
-  dsimp only [SM.Construction.initCKAEStateC]
-  refine (cost_bind_ret_le_costUB _ _).trans ?_
-  simp only [SM.Engine.mkPartiesE, SM.Engine.cGsInitE, SM.Engine.cGsMk,
-    SM.Engine.esMk, SM.Engine.vpMk, CKA.ckaOps,
-    ReductionDsl.Expr.v0, ReductionDsl.Expr.v1, ReductionDsl.Expr.v2,
-    hb0, dsl_cost, compCostUB, exprCostUB, Nat.reduceAdd]
-  omega
+      (sampI := sampI) (sampK := sampK) mo bE).cost ≤ bE.cost + 500 := by rdsl_ub!
 
 end EngineCostHelpers
 

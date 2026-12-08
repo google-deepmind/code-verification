@@ -69,8 +69,7 @@ abbrev PureRecPending : HwBytes → Prop := TR.PureRecPending
 /-- A `SingleSession` record (`rr.previous = []`) cannot satisfy `PureCPrevRel`, reducing
 `PureCRecRelH` directly to `PureCRecRel`. -/
 theorem pureCRecRelH_single {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ms : List Move} {p : Participant} {rec : HwBytes}
-    (h : PureCRecRelH interp r S g ms p rec)
+    {g : Ghost} {ms : List Move} {p : Participant} {rec : HwBytes} (h : PureCRecRelH interp r S g ms p rec)
     (hss : SingleSession rec) :
     PureCRecRel interp r S g ms p rec := by
   rcases h with h | ⟨rr', hrr', hprev_ne, _⟩
@@ -115,8 +114,7 @@ theorem snd_fail_blockHead (pt : HwBytes) (mid : List MachineEvent) :
 
 theorem snd_ret_tail_kinds (msg : HwBytes) {mid : List MachineEvent}
     (hmid : ∃ coins : HwBytes, (coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins])) :
-    ∀ e ∈ mid ++ [MachineEvent.send msg],
-      eventKind e ≠ .recv ∧ eventKind e ≠ .pt ∧ eventKind e ≠ .leak := by
+    ∀ e ∈ mid ++ [MachineEvent.send msg], eventKind e ≠ .recv ∧ eventKind e ≠ .pt ∧ eventKind e ≠ .leak := by
   intro e he
   rcases hmid with ⟨coins, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩
   · simp only [List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at he
@@ -134,8 +132,7 @@ theorem snd_coins_eq_of_mid {mid : List MachineEvent} {c₁ c₂ : HwBytes}
   · injection h with h; injection h
 
 theorem snd_roleSnapshots_quiet {r : ProtocolSetup} {ms₀ δ : List Move}
-    (hq : MovesFrom NoSessionEffect (runTraceMoves r ms₀) δ)
-    (hrole : RoleSnapshots r (runTraceMoves r ms₀)) :
+    (hq : MovesFrom NoSessionEffect (runTraceMoves r ms₀) δ) (hrole : RoleSnapshots r (runTraceMoves r ms₀)) :
     RoleSnapshots r (runTraceMoves r (ms₀ ++ δ)) := by
   rw [runTrace_append]
   exact roleSnapshots_of_movesFrom_noSessionEffect hq hrole
@@ -153,32 +150,27 @@ theorem xquiet_messageEncryptAbort (me : Participant) (si : Nat) :
 @[expose] def XLastSent (n : Nat) (t : ExecTrace) : Prop :=
   n < t.length ∧ ∃ w, t.getMessageSentAt (t.length - 1) = some w
 
-theorem xlastSent_anti : QAnti XLastSent :=
-  fun _ _ _ hle ⟨hlt, h⟩ => ⟨Nat.lt_of_le_of_lt hle hlt, h⟩
+theorem xlastSent_anti : QAnti XLastSent := fun _ _ _ hle ⟨hlt, h⟩ => ⟨Nat.lt_of_le_of_lt hle hlt, h⟩
 
 theorem xest_sendMessage (b : DY.Bytes) : XEst XLastSent (DY.Network.sendMessage b) := by
   intro tr
   have hrun : ((DY.Network.sendMessage b).run tr).2.val = tr.append (⟨b⟩ : DY.Network.ExecEntryT) := by
-    simp only [DY.Network.sendMessage_eq_1,
-      DY.appendEntry_eq_1, DY.Traceful.run_mk]
+    simp only [DY.Network.sendMessage_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_mk]
   dsimp only [XEst, XLastSent]
   rw [hrun]
   have hlen : (tr.append (⟨b⟩ : DY.Network.ExecEntryT)).length = tr.length + 1 := by
     simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2]
   refine ⟨by omega, b, ?_⟩
-  rw [hlen, Nat.add_sub_cancel, DY.Trace.getMessageSentAt_eq_1,
-    DY.Trace.at?_append tr (⟨b⟩ : DY.Network.ExecEntryT)]
+  rw [hlen, Nat.add_sub_cancel, DY.Trace.getMessageSentAt_eq_1, DY.Trace.at?_append tr (⟨b⟩ : DY.Network.ExecEntryT)]
 
 theorem xtotal_storeLocalState (me : Participant) (st : TRState) :
     XTotal (PersistentLocalState.storeLocalState me st) := fun tr =>
   ⟨tr.length, by
-    simp only [DY.PersistentLocalState.storeLocalState_eq_1,
-      DY.PersistentGlobalState.storeGlobalState_eq_1,
+    simp only [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
       DY.appendEntry_eq_1, DY.Traceful.run_mk]⟩
 
 theorem xtotal_logMessageKeyAndStore (me : Participant) (s : TripleRatchet.SessionInfo)
-    (dir : TripleRatchet.KeyDir) (seed pqSalt : DY.Bytes) (n : UInt32) (r p : Nat)
-    (st : TRState) :
+    (dir : TripleRatchet.KeyDir) (seed pqSalt : DY.Bytes) (n : UInt32) (r p : Nat) (st : TRState) :
     XTotal (TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n r p st) := by
   unfold TripleRatchet.logMessageKeyAndStore
   exact xtotal_bind (xtotal_logEvent_tr _) fun _ => xtotal_storeLocalState _ _
@@ -204,8 +196,7 @@ theorem xmix_move_encrypt (tr : ExecTrace) {me : Participant} {si cl pq : Nat}
       XLastSent tr.length ((Move.encrypt me si cl pq w).next tr) :=
   xmix_bind_fix (xmix_messageEncrypt me si cl pq) (fun _ => xfix_pure _) tr
 
-theorem xquiet_move_encryptFail (me : Participant) (si cl : Nat) :
-    XQuiet (Move.encryptFail me si cl).act := by
+theorem xquiet_move_encryptFail (me : Participant) (si cl : Nat) : XQuiet (Move.encryptFail me si cl).act := by
   intro tr
   rcases encryptFail_next_cases me si cl tr with h | ⟨st, h⟩
   · change XQuietFrom tr.length ((Move.encryptFail me si cl).next tr)
@@ -213,19 +204,15 @@ theorem xquiet_move_encryptFail (me : Participant) (si cl : Nat) :
     exact xquietFrom_self tr
   · change XQuietFrom tr.length ((Move.encryptFail me si cl).next tr)
     rw [h]
-    have h1 : XQuietFrom tr.length (tr.append (⟨32⟩ : DY.Random.ExecEntryT)) :=
-      xquietFrom_append tr _ rfl rfl rfl rfl
+    have h1 : XQuietFrom tr.length (tr.append (⟨32⟩ : DY.Random.ExecEntryT)) := xquietFrom_append tr _ rfl rfl rfl rfl
     have h2 : XQuietFrom (tr.append (⟨32⟩ : DY.Random.ExecEntryT)).length
         ((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨cl⟩ : DY.Random.ExecEntryT)) :=
       xquietFrom_append _ _ rfl rfl rfl rfl
-    have h3 : XQuietFrom ((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append
-        (⟨cl⟩ : DY.Random.ExecEntryT)).length
-        (((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append
-          (⟨cl⟩ : DY.Random.ExecEntryT)).append
+    have h3 : XQuietFrom ((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨cl⟩ : DY.Random.ExecEntryT)).length
+        (((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨cl⟩ : DY.Random.ExecEntryT)).append
           (⟨(DY.Spqr.spqrSend st.spqr (randTerm (tr.length + 1) cl)).2.1⟩ : DY.Network.ExecEntryT)) :=
       xquietFrom_append _ _ rfl rfl rfl rfl
-    exact xquietFrom_trans (DY.Trace.append_le _ _)
-      (xquietFrom_trans (DY.Trace.append_le _ _) h1 h2) h3
+    exact xquietFrom_trans (DY.Trace.append_le _ _) (xquietFrom_trans (DY.Trace.append_le _ _) h1 h2) h3
 
 end SndQuiet
 
@@ -233,14 +220,12 @@ theorem noSessionEffect_of_no_send {m : Move} {tr : ExecTrace} (hk : SendKind m)
     (_ha : m.LogsSessionCompletion tr) (hnosend : ∀ v ∈ m.vis tr, v.kind ≠ .send) : NoSessionEffect tr m := by
   cases m
   case encryptAbort me si =>
-    exact XplSteps.xpl_noEff_of_quietFrom
-      (XplSteps.xquiet_bind (xquiet_messageEncryptAbort me si)
+    exact XplSteps.xpl_noEff_of_quietFrom (XplSteps.xquiet_bind (xquiet_messageEncryptAbort me si)
         (fun _ => XplSteps.xquiet_of_fix (XplSteps.xfix_pure _)) tr)
   case encryptFail me si cl =>
     exact XplSteps.xpl_noEff_of_quietFrom (xquiet_move_encryptFail me si cl tr)
   case encrypt me si cl pq w =>
-    rcases xmix_move_encrypt tr (me := me) (si := si) (cl := cl) (pq := pq) (w := w)
-      with hq | ⟨hlt, msg, hmsg⟩
+    rcases xmix_move_encrypt tr (me := me) (si := si) (cl := cl) (pq := pq) (w := w) with hq | ⟨hlt, msg, hmsg⟩
     · exact XplSteps.xpl_noEff_of_quietFrom hq
     · exfalso
       have hls : lastSent tr ((Move.encrypt me si cl pq w).next tr) = some msg := by
@@ -280,8 +265,7 @@ theorem snd_ret_blockShape (pt msg : HwBytes) (mid : List MachineEvent)
     obtain ⟨coins, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩ := hmid
     · simp only [List.cons_append, List.nil_append, List.tail_cons, List.mem_singleton] at he
       subst he; exact Or.inr rfl
-    · simp only [List.cons_append, List.nil_append, List.tail_cons, List.mem_cons,
-        List.not_mem_nil, or_false] at he
+    · simp only [List.cons_append, List.nil_append, List.tail_cons, List.mem_cons, List.not_mem_nil, or_false] at he
       rcases he with rfl | rfl
       · exact Or.inl rfl
       · exact Or.inr rfl
@@ -298,8 +282,7 @@ theorem snd_ret_noAccept (pt msg : HwBytes) (mid : List MachineEvent)
 
 theorem snd_cHist_encrypt (interpretation : ExternInterpretation) (r : ProtocolSetup)
     (S : OpaqueSymbolSemantics) (g : Ghost) (ms : List Move)
-    (p : Participant) (stateIdx cLen pqIdx : Nat) (wrap : Option (Nat × Nat))
-    (hH : CHist interpretation r S g ms) :
+    (p : Participant) (stateIdx cLen pqIdx : Nat) (wrap : Option (Nat × Nat)) (hH : CHist interpretation r S g ms) :
     CHist interpretation r S g (ms ++ [.encrypt p stateIdx cLen pqIdx wrap]) := by
   rcases hH with ⟨hrk, hlow, hskip, hinv⟩
   refine ⟨?_, ?_,
@@ -324,8 +307,7 @@ theorem snd_cHist_encrypt (interpretation : ExternInterpretation) (r : ProtocolS
 theorem snd_cHist_step (interpretation : ExternInterpretation) (r : ProtocolSetup)
     (S : OpaqueSymbolSemantics) (g : Ghost) (ms₀ pre post : List Move)
     (p : Participant) (stateIdx cLen pqIdx : Nat) (wrap : Option (Nat × Nat))
-    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre)
-    (hpost : MovesFrom InvisibleNoEffect
+    (hpre : MovesFrom InvisibleNoEffect (runTraceMoves r ms₀) pre) (hpost : MovesFrom InvisibleNoEffect
       ((Move.encrypt p stateIdx cLen pqIdx wrap).next (runTraceMoves r (ms₀ ++ pre))) post)
     (hH : CHist interpretation r S g ms₀) :
     CHist interpretation r S g (ms₀ ++ (pre ++ .encrypt p stateIdx cLen pqIdx wrap :: post)) := by
@@ -345,8 +327,7 @@ theorem snd_cHist_step (interpretation : ExternInterpretation) (r : ProtocolSetu
       ms₀ ++ pre ++ [.encrypt p stateIdx cLen pqIdx wrap] ++ post by simp]
   exact XplQuiet.quiet_cHist hq2 hH2
 
-theorem snd_ownSaltsFrom_append (tr : ExecTrace) (ms₁ ms₂ : List Move) :
-    ownSaltsFrom tr (ms₁ ++ ms₂) =
+theorem snd_ownSaltsFrom_append (tr : ExecTrace) (ms₁ ms₂ : List Move) : ownSaltsFrom tr (ms₁ ++ ms₂) =
       (ownSaltsFrom tr ms₁ && ownSaltsFrom (runMoves ms₁ tr).1 ms₂) := by
   induction ms₁ generalizing tr with
   | nil => simp [ownSaltsFrom, runMoves]
@@ -398,8 +379,7 @@ theorem visOf_encrypt_wrap_eq (me : Participant) (stateIdx coinsLen pqIdx : Nat)
   rw [henc, hsend, hexp _ (fun _ hv => xpl_exposures_kind hv)]
 
 theorem snd_encrypt_next_eq_self_of_not {p : Participant} {stateIdx cLen pqIdx : Nat}
-    {wrap : Option (Nat × Nat)} {tr : ExecTrace}
-    (h : ∀ st,
+    {wrap : Option (Nat × Nat)} {tr : ExecTrace} (h : ∀ st,
       ((PersistentLocalState.getLocalState p stateIdx : Traceful TripleRatchet.TRState).run tr).1 = some st →
         st.ns = TripleRatchet.u32Max) :
     (Move.encrypt p stateIdx cLen pqIdx wrap).next tr = tr := by
@@ -427,19 +407,16 @@ unseal DY.Bytes in
 instance subFunction_gRandom_whisper (interpretation : ExternInterpretation) (S : OpaqueSymbolSemantics) (g : Ghost) :
     DY.Bytes.SubFunction (concretizeRandom g) (concretizeAll interpretation S g) :=
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
-    simp only [concretizeAll, allFuns,
-      DY.Bytes.PartialFunction.combine_eq]
+    simp only [concretizeAll, allFuns, DY.Bytes.PartialFunction.combine_eq]
     rfl⟩
 
 theorem snd_encrypt_vis_match {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {tr : ExecTrace} {p : Participant} {stateIdx cLen : Nat}
     {wrap : Option (Nat × Nat)} {pt msg coins : HwBytes} {mid : List MachineEvent}
-    (hm : List.Forall₂ (EventMatchesEntry interpretation r S g)
-      ((.pt pt :: mid) ++ [.send msg])
+    (hm : List.Forall₂ (EventMatchesEntry interpretation r S g) ((.pt pt :: mid) ++ [.send msg])
       ((Move.encrypt p stateIdx cLen (tr.length + 2) wrap).vis tr))
     (hmid : (coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins])) :
-    (∃ st,
-      ((PersistentLocalState.getLocalState p stateIdx : Traceful TripleRatchet.TRState).run tr).1 = some st ∧
+    (∃ st, ((PersistentLocalState.getLocalState p stateIdx : Traceful TripleRatchet.TRState).run tr).1 = some st ∧
       st.ns ≠ TripleRatchet.u32Max) ∧
     gamma interpretation S g (randTerm tr.length 32) = pt ∧
     gamma interpretation S g (randTerm (tr.length + 1) cLen) = coins := by
@@ -467,8 +444,7 @@ theorem snd_encrypt_vis_match {interpretation : ExternInterpretation} {r : Proto
   · subst hc0
     rw [visOf_encrypt_zero hst hns] at hm
     rcases hmid with ⟨rfl, rfl⟩ | ⟨_, rfl⟩
-    · simp only [List.nil_append, List.cons_append, List.map_cons, List.map_nil,
-        List.forall₂_cons] at hm
+    · simp only [List.nil_append, List.cons_append, List.map_cons, List.map_nil, List.forall₂_cons] at hm
       have hpt_eq : [gamma interpretation S g (randTerm tr.length 32)] = [pt] := hm.1.2
       have h0 : gamma interpretation S g (randTerm (tr.length + 1) 0) = [] := by
         unfold gamma gamma' randTerm
@@ -481,8 +457,7 @@ theorem snd_encrypt_vis_match {interpretation : ExternInterpretation} {r : Proto
     rcases hmid with ⟨rfl, rfl⟩ | ⟨_, rfl⟩
     · have hlen := hm.length_eq
       simp at hlen
-    · simp only [List.cons_append, List.nil_append, List.map_cons, List.map_nil,
-        List.forall₂_cons] at hm
+    · simp only [List.cons_append, List.nil_append, List.map_cons, List.map_nil, List.forall₂_cons] at hm
       have hpt_eq : [gamma interpretation S g (randTerm tr.length 32)] = [pt] := hm.1.2
       have hcoins_eq : [gamma interpretation S g (randTerm (tr.length + 1) cLen)] = [coins] := hm.2.1.2
       exact ⟨List.head_eq_of_cons_eq hpt_eq, List.head_eq_of_cons_eq hcoins_eq⟩

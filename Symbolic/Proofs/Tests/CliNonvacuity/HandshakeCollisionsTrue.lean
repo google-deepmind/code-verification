@@ -61,6 +61,9 @@ set_option autoImplicit false
 
 namespace Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsTrue
 
+open DY.Libsignal.PQXDH (PQXDHState)
+open DY.PersistentLocalState (LocalState)
+
 set_option maxRecDepth 200000
 
 open scoped DY.Libsignal.Composed
@@ -68,8 +71,7 @@ open DY.DiffieHellman (dhPk)
 open DY.PQKem (kemPk)
 open DY.Libsignal.PQXDH (errToOption agree pqxdhIkm pqxdhKdf serializedIk)
 open DY.Libsignal.TripleRatchet
-  (TRState parseTrSignalMsg trMsgKeys computeMac createChain kdfCk consumeMessageKey skippedSeeds
-   spqrB2A)
+  (TRState parseTrSignalMsg trMsgKeys computeMac createChain kdfCk consumeMessageKey skippedSeeds spqrB2A)
 open DY.Libsignal.Composed.Refinement
   (setupPublic setupSecret setupSent setupRandoms
    TrialCtx storedStates storedSecrets plaintextTerms bobTrials trialTerms
@@ -83,18 +85,15 @@ open Symbolic.Proofs.Tests.CliNonvacuity.Witness (myInterp mkRecords mySem)
 open Symbolic.Proofs.Tests.CliNonvacuity.RecvNoCollision
   (noBobStartCollisionBool not_bobSessionStartCollidesOrImplicitRejectsOn_check)
 open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeSteps
-  (msPrefix2 mySem_eq_comp ghostOf visPrefix2Comp
-   setupTrace_true_eq runTrace_msPrefix2_true)
+  (msPrefix2 mySem_eq_comp ghostOf visPrefix2Comp setupTrace_true_eq runTrace_msPrefix2_true)
 open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeEval
-  (p0Fields honestPreKeyRep p0_pkId_true p0_spqrIdx_true
-   honestSalts_msPrefix2_true
+  (p0Fields honestPreKeyRep p0_pkId_true p0_spqrIdx_true honestSalts_msPrefix2_true
    zeroKey_ne_spqrSendKey symDec_ne_salt)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.HsTables (hsTrueTable)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.HsCertTrue
   (hsTrue_sound hsTrueGamma gamma_comp_eq_hsTrueGamma)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.Checkers
-  (noMemoCollisionHsTableBool noMemoCollisionBool_of_hsTableBool
-   noMacForgeryTableBool noMacForgeryBool_of_tableBool)
+  (noMemoCollisionHsTableBool noMemoCollisionBool_of_hsTableBool noMacForgeryTableBool noMacForgeryBool_of_tableBool)
 
 private def bobCtxTrue : TrialCtx :=
   { peerIk := serializedIk (dhPk ikA)
@@ -108,8 +107,7 @@ private theorem bobTrials_true_or_nil (tr : DY.ExecTrace) :
       (encSig stA0Opk coins0Opk key0Opk m0Opk) = [] ∨
     bobTrials (mkRecords true) tr (p0Fields true) (honestPreKeyRep true)
       (encSig stA0Opk coins0Opk key0Opk m0Opk) = [bobCtxTrue] := by
-  unfold bobTrials
-    DY.Libsignal.Composed.Refinement.ProtocolSetup.ikAPubTerm
+  unfold bobTrials DY.Libsignal.Composed.Refinement.ProtocolSetup.ikAPubTerm
     DY.Libsignal.Composed.Refinement.ProtocolSetup.ikBPubTerm
     DY.Libsignal.Composed.Refinement.ProtocolSetup.ikBSecTerm
     DY.Libsignal.Composed.Refinement.ProtocolSetup.spkSecTerm
@@ -150,14 +148,11 @@ private theorem bobTrials_true_or_nil (tr : DY.ExecTrace) :
       show pqxdhKdf (pqxdhIkm (agree (dhPk ikA) spkB) (agree (dhPk (rnd 26 32)) ikB)
         (agree (dhPk (rnd 26 32)) spkB) (some (agree (dhPk (rnd 26 32)) opkB))
         (DY.PQKem.kemEncap (kemPk pqskB) (rnd 27 32)).2) = keysOpk
-      rw [agree_comm ikA spkB, agree_comm (rnd 26 32) ikB, agree_comm (rnd 26 32) spkB,
-        agree_comm (rnd 26 32) opkB]
+      rw [agree_comm ikA spkB, agree_comm (rnd 26 32) ikB, agree_comm (rnd 26 32) spkB, agree_comm (rnd 26 32) opkB]
       rfl
     rw [hkeys]
-    have hc : (createChain keysOpk.rk (encSig stA0Opk coins0Opk key0Opk m0Opk).ratchetKey spkB).2 =
-        stA0Opk.cks := by
-      show (createChain keysOpk.rk (dhPk dhsAOpk) spkB).2 =
-        (createChain keysOpk.rk (dhPk spkB) dhsAOpk).2
+    have hc : (createChain keysOpk.rk (encSig stA0Opk coins0Opk key0Opk m0Opk).ratchetKey spkB).2 = stA0Opk.cks := by
+      show (createChain keysOpk.rk (dhPk dhsAOpk) spkB).2 = (createChain keysOpk.rk (dhPk spkB) dhsAOpk).2
       rw [createChain_comm keysOpk.rk dhsAOpk spkB]
     rw [hc]
     have hcnt : (encSig stA0Opk coins0Opk key0Opk m0Opk).counter = 0 := rfl
@@ -172,73 +167,63 @@ private def bobTrialTermsTrue : List DY.Bytes :=
   let wire := (encSig stA0Opk coins0Opk key0Opk m0Opk).wire
   let mk0 := trMsgKeys DY.Spqr.zeroKey seed
   let mk1 := trMsgKeys key0Opk seed
-  [keysOpk.rk, keysOpk.ck, keysOpk.pqr, stA0Opk.cks, (kdfCk stA0Opk.cks).1,
-   mk0.cipherKey, mk0.macKey, mk0.iv,
+  [keysOpk.rk, keysOpk.ck, keysOpk.pqr, stA0Opk.cks, (kdfCk stA0Opk.cks).1, mk0.cipherKey, mk0.macKey, mk0.iv,
    computeMac mk0.macKey (serializedIk (dhPk ikA)) (serializedIk (dhPk ikB)) wire,
    mk1.cipherKey, mk1.macKey, mk1.iv,
    computeMac mk1.macKey (serializedIk (dhPk ikA)) (serializedIk (dhPk ikB)) wire,
    m0Opk]
 
-private theorem bobTrialTerms_true_eq :
-    ([bobCtxTrue].flatMap (trialTerms [DY.Spqr.zeroKey, key0Opk]
+private theorem bobTrialTerms_true_eq : ([bobCtxTrue].flatMap (trialTerms [DY.Spqr.zeroKey, key0Opk]
       (encSig stA0Opk coins0Opk key0Opk m0Opk))) = bobTrialTermsTrue := by
   unfold bobCtxTrue trialTerms bobTrialTermsTrue
   simp only [List.flatMap_cons, List.flatMap_nil]
-  rw [symDec_ne_salt (show DY.Spqr.zeroKey ≠ key0Opk from
-      zeroKey_ne_spqrSendKey stA0Opk.spqr coins0Opk),
-    dec_ok rfl]
+  rw [symDec_ne_salt (show DY.Spqr.zeroKey ≠ key0Opk from zeroKey_ne_spqrSendKey stA0Opk.spqr coins0Opk), dec_ok rfl]
   rfl
 
-private def storedStatesTrue : List (DY.PersistentLocalState.LocalState TRState) :=
+private def storedStatesTrue : List (LocalState TRState) :=
   [{ participant := "alice", state := stA0Opk },
    { participant := "alice", state := stA1Opk }]
 
-private theorem storedStates_true_eq :
-    storedStates (mkRecords true) t6Opk = storedStatesTrue := by
+private theorem storedStates_true_eq : storedStates (mkRecords true) t6Opk = storedStatesTrue := by
   unfold storedStates storedStatesTrue; rw [setupTrace_true_eq]; rfl
 
 private def storedSecretsTrue : List DY.Bytes :=
   [DY.Comparse.serialize ({ participant := "alice", state := { kind := .identity, sk := ikA } } :
-     DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState),
+     LocalState PQXDHState),
    DY.Comparse.serialize ({ participant := "bob", state := { kind := .identity, sk := ikB } } :
-     DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState),
+     LocalState PQXDHState),
    DY.Comparse.serialize ({ participant := "bob", state := { kind := .signedPrekey, sk := spkB } } :
-     DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState),
+     LocalState PQXDHState),
    DY.Comparse.serialize ({ participant := "bob", state := { kind := .pqPrekey, sk := pqskB } } :
-     DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState),
+     LocalState PQXDHState),
    DY.Comparse.serialize ({ participant := "bob", state := { kind := .oneTimePrekey, sk := opkB } } :
-     DY.PersistentLocalState.LocalState DY.Libsignal.PQXDH.PQXDHState)]
+     LocalState PQXDHState)]
 
 private theorem storedSecrets_true_eq : storedSecrets t6Opk = storedSecretsTrue := rfl
 
-private def sendTermsTrue : List DY.Bytes :=
-  [oOpk.ek, oOpk.ct, encMsg stA0Opk coins0Opk key0Opk m0Opk]
+private def sendTermsTrue : List DY.Bytes := [oOpk.ek, oOpk.ct, encMsg stA0Opk coins0Opk key0Opk m0Opk]
 
 private theorem sendTerms_true_eq :
     (((visPrefix2Comp true).filter (·.kind == .send)).flatMap (·.terms)) = sendTermsTrue := rfl
 
 private theorem ptTerms_true_eq : plaintextTerms (visPrefix2Comp true) = [m0Opk] := rfl
 
-private theorem hmemo_true_nil :
-    noMemoCollisionHsTableBool hsTrueTable hsTrueGamma
+private theorem hmemo_true_nil : noMemoCollisionHsTableBool hsTrueTable hsTrueGamma
       storedStatesTrue sendTermsTrue storedSecretsTrue [m0Opk]
       [(honestPreKeyRep true).ek, (honestPreKeyRep true).ct, (honestPreKeyRep true).msg] = true := by
   decide +kernel
 
-private theorem hmac_true_nil :
-    noMacForgeryTableBool hsTrueGamma [DY.Spqr.zeroKey, key0Opk]
+private theorem hmac_true_nil : noMacForgeryTableBool hsTrueGamma [DY.Spqr.zeroKey, key0Opk]
       (encSig stA0Opk coins0Opk key0Opk m0Opk) [] = true := by
   decide +kernel
 
-private theorem hmemo_true :
-    noMemoCollisionHsTableBool hsTrueTable hsTrueGamma
+private theorem hmemo_true : noMemoCollisionHsTableBool hsTrueTable hsTrueGamma
       storedStatesTrue sendTermsTrue storedSecretsTrue [m0Opk]
       ([(honestPreKeyRep true).ek, (honestPreKeyRep true).ct, (honestPreKeyRep true).msg] ++
         bobTrialTermsTrue) = true := by
   decide +kernel
 
-private theorem hmac_true :
-    noMacForgeryTableBool hsTrueGamma [DY.Spqr.zeroKey, key0Opk]
+private theorem hmac_true : noMacForgeryTableBool hsTrueGamma [DY.Spqr.zeroKey, key0Opk]
       (encSig stA0Opk coins0Opk key0Opk m0Opk) [bobCtxTrue] = true := by
   decide +kernel
 
@@ -249,8 +234,7 @@ theorem not_bobStartCollides_true :
         (p0Fields true) (honestPreKeyRep true) :=
   not_bobSessionStartCollidesOrImplicitRejectsOn_check <| by
     unfold noBobStartCollisionBool
-    have hp : parseTrSignalMsg (honestPreKeyRep true).msg =
-        some (encSig stA0Opk coins0Opk key0Opk m0Opk) :=
+    have hp : parseTrSignalMsg (honestPreKeyRep true).msg = some (encSig stA0Opk coins0Opk key0Opk m0Opk) :=
       parse_encMsg stA0Opk coins0Opk key0Opk m0Opk
     rw [runTrace_msPrefix2_true, honestSalts_msPrefix2_true, hp, mySem_eq_comp true]
     dsimp only
@@ -275,8 +259,7 @@ theorem symDec_attackerKnowledge_pred (p : DY.Bytes → Prop) (out : DY.Bytes) :
     DY.SymEnc.symDec.attackerKnowledge.pred p out =
       (∃ key iv ct, some out = DY.SymEnc.symDec key iv ct ∧ p key ∧ p iv ∧ p ct) := by rfl
 theorem trunc8_attackerKnowledge_pred (p : DY.Bytes → Prop) (out : DY.Bytes) :
-    DY.Trunc.trunc8.attackerKnowledge.pred p out =
-      (∃ inp, out = DY.Trunc.trunc8 inp ∧ p inp) := by rfl
+    DY.Trunc.trunc8.attackerKnowledge.pred p out = (∃ inp, out = DY.Trunc.trunc8 inp ∧ p inp) := by rfl
 theorem x25519Variant_attackerKnowledge_pred (p : DY.Bytes → Prop) (out : DY.Bytes) :
     DY.X25519.x25519Variant.attackerKnowledge.pred p out =
       (∃ key v t, out = DY.X25519.x25519TorsionVariant key v t ∧ p key) := by rfl
@@ -284,8 +267,7 @@ theorem x25519VariantKey_attackerKnowledge_pred (p : DY.Bytes → Prop) (out : D
     DY.X25519.normalizeX25519Key.attackerKnowledge.pred p out =
       (∃ x : DY.X25519.Variant.SubF DY.Bytes, p x.pack ∧ out = x.key) := by rfl
 theorem kemPk_attackerKnowledge_pred (p : DY.Bytes → Prop) (out : DY.Bytes) :
-    DY.PQKem.kemPk.attackerKnowledge.pred p out =
-      (∃ sk, out = DY.PQKem.kemPk sk ∧ p sk) := by rfl
+    DY.PQKem.kemPk.attackerKnowledge.pred p out = (∃ sk, out = DY.PQKem.kemPk sk ∧ p sk) := by rfl
 theorem kemEncapCipher_attackerKnowledge_pred (p : DY.Bytes → Prop) (out : DY.Bytes) :
     DY.PQKem.kemEncapCipher.attackerKnowledge.pred p out =
       (∃ pk entropy rhs, (out, rhs) = DY.PQKem.kemEncap pk entropy ∧ p pk ∧ p entropy) := by rfl
@@ -322,24 +304,20 @@ theorem spqrStateArg_attackerKnowledge_pred (p : DY.Bytes → Prop) (out : DY.By
        (∃ x : DY.Spqr.SendState.SubF DY.Bytes, p x.pack ∧ (out = x.st ∨ out = x.coins)) ∨
        (∃ x : DY.Spqr.RecvState.SubF DY.Bytes, p x.pack ∧ (out = x.st ∨ out = x.msg))) := by rfl
 theorem trWireMsg_attackerKnowledge_pred (p : DY.Bytes → Prop) (out : DY.Bytes) :
-    DY.TrWire.trWireMsg.attackerKnowledge.pred p out =
-      (∃ x : DY.TrWire.TrWireMsg.SubF DY.Bytes,
+    DY.TrWire.trWireMsg.attackerKnowledge.pred p out = (∃ x : DY.TrWire.TrWireMsg.SubF DY.Bytes,
         out = x.pack ∧ p x.senderRatchetKey ∧ p x.ciphertext ∧ p x.pqRatchet) := by rfl
 theorem trWireMsgArg_attackerKnowledge_pred (p : DY.Bytes → Prop) (out : DY.Bytes) :
-    DY.TrWire.trWireMsgArg.attackerKnowledge.pred p out =
-      (∃ x : DY.TrWire.TrWireMsg.SubF DY.Bytes,
+    DY.TrWire.trWireMsgArg.attackerKnowledge.pred p out = (∃ x : DY.TrWire.TrWireMsg.SubF DY.Bytes,
         p x.pack ∧ (out = x.senderRatchetKey ∨ out = x.ciphertext ∨ out = x.pqRatchet)) := by rfl
 
-theorem bool_serialize_singleton_head (b : Bool) :
-    ∃ ba : ByteArray, ba.size = 1 ∧
+theorem bool_serialize_singleton_head (b : Bool) : ∃ ba : ByteArray, ba.size = 1 ∧
       ba = (if b then ⟨#[1]⟩ else ⟨#[0]⟩) ∧
       (_root_.Comparse.NonExtensibleMessageFormat.bool (Bytes := DY.Bytes)).serialize b =
         [DY.Literal.literalToBytes ba] := by
   unfold _root_.Comparse.NonExtensibleMessageFormat.bool
   exact ⟨_, @Subtype.prop ByteArray (fun a => a.size = 1) _, by cases b <;> decide +kernel, rfl⟩
 
-theorem uint32_serialize_singleton_head (x : UInt32) (hx : x = 0 ∨ x = 1 ∨ x = 2) :
-    ∃ ba : ByteArray, ba.size = 4 ∧
+theorem uint32_serialize_singleton_head (x : UInt32) (hx : x = 0 ∨ x = 1 ∨ x = 2) : ∃ ba : ByteArray, ba.size = 4 ∧
       (ba = ⟨#[0, 0, 0, 0]⟩ ∨ ba = ⟨#[0, 0, 0, 1]⟩ ∨ ba = ⟨#[1, 0, 0, 0]⟩ ∨
        ba = ⟨#[0, 0, 0, 2]⟩ ∨ ba = ⟨#[2, 0, 0, 0]⟩) ∧
       (_root_.Comparse.NonExtensibleMessageFormat.uint32 (Bytes := DY.Bytes)).serialize x =

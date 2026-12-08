@@ -59,8 +59,8 @@ noncomputable def pqxdhHndlKeyIndAdvantageBoundActiveδ
 
 /-- **Concrete additive word-RAM HNDL `KeyInd` bound (`pqxdhHndlKeyIndBoundδ`):** evaluates
 `pqxdhHndlKeyIndAdvantageBoundActiveδ` at `(InSecKemIndCca, InSecHkdfPrf, InSecKemShCr)` with
-`2 * T` on two-stage `InSecKemShCr` (matching `pqxdhKeyIndInSecBoundδ` in `HeadlineAbstract.lean`)
-and zero Gap-DH / X25519 / XEdDSA hardness terms. -/
+`2 * T` on two-stage `InSecKemShCr` (matching `pqxdhKeyIndInSecBoundδ` in
+`Pqxdh/Security/AbstractInSec.lean`) and zero Gap-DH / X25519 / XEdDSA hardness terms. -/
 noncomputable def pqxdhHndlKeyIndBoundδ (S : Setup) (P : Primitives)
     (b : QueryBudget) (δ : ℝ≥0∞) (w T D : ℕ) : ℝ≥0∞ :=
   pqxdhHndlKeyIndAdvantageBoundActiveδ S b.q_on δ

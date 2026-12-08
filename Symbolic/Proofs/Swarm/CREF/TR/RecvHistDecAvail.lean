@@ -43,6 +43,10 @@ set_option autoImplicit false
 set_option linter.unusedSimpArgs false
 cref_hide_foreign_instances
 namespace Symbolic.Swarm.CREF.TR
+open DY.PersistentGlobalState (storeGlobalState_eq_1)
+open DY.PersistentLocalState (storeLocalState_eq_1)
+open DY.ProtocolEvent (logEvent_eq_1)
+
 cref_open
 open DY.Libsignal.TripleRatchet (SessionInfo KeyDir findRecvChain setRecvChain recvChainFor
   consumeMessageKey computeMac messageVersion x25519LowOrder)
@@ -87,8 +91,7 @@ theorem at?_stEntry_append_stEntry_cases_rhda
 
 theorem at?_stEntry_logSkippedKeysTr (s : SessionInfo) (pk : DY.Bytes)
     (rIdx sourceStateIdx : Nat) (ck : DY.Bytes) (n : UInt32) (k : Nat) (tr : ExecTrace) (i : Nat) :
-    ((logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr).at? i : Option StEntry) =
-      (tr.at? i : Option StEntry) := by
+    ((logSkippedKeysTr s pk rIdx sourceStateIdx ck n k tr).at? i : Option StEntry) = (tr.at? i : Option StEntry) := by
   induction k generalizing ck n tr with
   | zero => rfl
   | succ k ih =>
@@ -126,22 +129,17 @@ theorem verifyMacAndDecrypt_snd_val_rhda (st : TRState) (msg : TRSignalMsg)
       (erw [DY.Traceful.run_mk]; rw [Traceful.run_pure])
   · simp only [hm, ↓reduceIte, Traceful.run_bind, Traceful.run_failure]
 
-theorem at?_stEntry_logMessageKeyAndStore_rhda
-    (me : Participant) (s : SessionInfo) (dir : KeyDir)
+theorem at?_stEntry_logMessageKeyAndStore_rhda (me : Participant) (s : SessionInfo) (dir : KeyDir)
     (seed pqSalt : DY.Bytes) (n : UInt32) (rIdx pIdx : Nat) (newSt : TRState)
     (tr : ExecTrace) {i : Nat} {q : Participant} {st : TRState}
     (hat : (((logMessageKeyAndStore me s dir seed pqSalt n rIdx pIdx newSt).run tr).2.val.at? i :
       Option StEntry) = some ⟨⟨q, st⟩⟩) :
-    (tr.at? i : Option StEntry) = some ⟨⟨q, st⟩⟩ ∨
-      (i = tr.length + 1 ∧ q = me ∧ st = newSt) := by
+    (tr.at? i : Option StEntry) = some ⟨⟨q, st⟩⟩ ∨ (i = tr.length + 1 ∧ q = me ∧ st = newSt) := by
   have hrun : ((logMessageKeyAndStore me s dir seed pqSalt n rIdx pIdx newSt).run tr).2.val =
       (tr.append (⟨TREvent.MessageKey s dir seed pqSalt n rIdx pIdx⟩ : TREntry)).append
         (⟨⟨me, newSt⟩⟩ : StEntry) := by
     unfold logMessageKeyAndStore
-    simp only [DY.ProtocolEvent.logEvent_eq_1,
-      DY.PersistentLocalState.storeLocalState_eq_1,
-      DY.PersistentGlobalState.storeGlobalState_eq_1,
-      DY.appendEntry_eq_1,
+    simp only [logEvent_eq_1, storeLocalState_eq_1, storeGlobalState_eq_1, DY.appendEntry_eq_1,
       Traceful.run_bind, Traceful.run_pure, Traceful.run_mk]
   rw [hrun] at hat
   rcases at?_stEntry_append_stEntry_cases_rhda hat with hat0 | ⟨hi, hq, hst⟩
@@ -150,21 +148,16 @@ theorem at?_stEntry_logMessageKeyAndStore_rhda
   · rw [DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hi
     exact Or.inr ⟨hi, hq, hst⟩
 
-theorem logEvent_run_rhda (ev : TREvent) (tr : ExecTrace) :
-    ((DY.ProtocolEvent.logEvent ev).run tr).1 = some () ∧
+theorem logEvent_run_rhda (ev : TREvent) (tr : ExecTrace) : ((DY.ProtocolEvent.logEvent ev).run tr).1 = some () ∧
       ((DY.ProtocolEvent.logEvent ev).run tr).2.val = tr.append (⟨ev⟩ : TREntry) := by
-  simp only [DY.ProtocolEvent.logEvent_eq_1,
-    DY.appendEntry_eq_1,
-    Traceful.run_bind, Traceful.run_mk, Traceful.run_pure, and_self]
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, Traceful.run_bind, Traceful.run_mk, Traceful.run_pure, and_self]
 
-theorem availableStates_move_decrypt_cases
-    (r₀ : ProtocolSetup) (ms : List Move) (me : Participant)
+theorem availableStates_move_decrypt_cases (r₀ : ProtocolSetup) (ms : List Move) (me : Participant)
     (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) (wrapped : Bool := false) :
     let m := Move.decrypt me stateIdx msgIdx pqIdx spqrMsgIdx wrapped
     let tr₀ := runTraceMoves r₀ ms
     let tr₁ := runTraceMoves r₀ (ms ++ [m])
-    ∀ st ∈ availableStates r₀ tr₁,
-      st ∈ availableStates r₀ tr₀ ∨
+    ∀ st ∈ availableStates r₀ tr₁, st ∈ availableStates r₀ tr₀ ∨
         (tr₁.at? (tr₁.length - 1) : Option StEntry) = some ⟨⟨me, st⟩⟩ := by
   intro m tr₀ tr₁ st hst
   have htr₁ : tr₁ = m.next tr₀ := runTrace_snoc r₀ ms m
@@ -189,8 +182,7 @@ theorem availableStates_move_decrypt_cases
         intro j q' s' h_at
         rcases hfind : findRecvChain st0.recv msg.ratchetKey with _ | c0
         · rcases hlow : x25519LowOrder msg.ratchetKey with _ | _
-          · rw [(RecvDec.ensureReceiverChain_run_ratchet tr₀ hfind hlow).2,
-                at?_append_non_entry _ _ rfl] at h_at
+          · rw [(RecvDec.ensureReceiverChain_run_ratchet tr₀ hfind hlow).2, at?_append_non_entry _ _ rfl] at h_at
             exact h_at
           · sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor] at h_at; unfold recvChainFor TRState.toDRState at h_at
             dsimp only at h_at; rw [hfind] at h_at
@@ -203,8 +195,7 @@ theorem availableStates_move_decrypt_cases
         have hat0 : (tr₀.at? i : Option StEntry) = some ⟨⟨q, st⟩⟩ := by
           apply hens_st; rw [hens]; exact hat
         exact Or.inl (mem_availableStates_iff_rhda.mpr ⟨i, q, hlo, hat0⟩)
-      · have hens_imp : ∀ j q' s',
-            (tr_ens.val.at? j : Option StEntry) = some ⟨⟨q', s'⟩⟩ →
+      · have hens_imp : ∀ j q' s', (tr_ens.val.at? j : Option StEntry) = some ⟨⟨q', s'⟩⟩ →
             (tr₀.at? j : Option StEntry) = some ⟨⟨q', s'⟩⟩ := by
           intro j q' s' h_at; apply hens_st; rw [hens]; exact h_at
         dsimp only
@@ -250,13 +241,9 @@ theorem availableStates_move_decrypt_cases
                   · right
                     have hsub : ∀ (t0 : ExecTrace) (e0 : StEntry), (t0.append e0).length - 1 = t0.length :=
                       fun t0 e0 => by
-                        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2,
-                          Nat.add_sub_cancel]
+                        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, Nat.add_sub_cancel]
                     unfold logMessageKeyAndStore
-                    simp only [DY.ProtocolEvent.logEvent_eq_1,
-                      DY.PersistentLocalState.storeLocalState_eq_1,
-                      DY.PersistentGlobalState.storeGlobalState_eq_1,
-                      DY.appendEntry_eq_1,
+                    simp only [logEvent_eq_1, storeLocalState_eq_1, storeGlobalState_eq_1, DY.appendEntry_eq_1,
                       Traceful.run_bind, Traceful.run_pure, Traceful.run_mk]
                     rw [hsub]
                     exact Trace.at?_append _ _
@@ -281,26 +268,20 @@ theorem availableStates_move_decrypt_cases
                   · right
                     have hsub : ∀ (t0 : ExecTrace) (e0 : StEntry), (t0.append e0).length - 1 = t0.length :=
                       fun t0 e0 => by
-                        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2,
-                          Nat.add_sub_cancel]
+                        simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, Nat.add_sub_cancel]
                     unfold logMessageKeyAndStore
-                    simp only [DY.ProtocolEvent.logEvent_eq_1,
-                      DY.PersistentLocalState.storeLocalState_eq_1,
-                      DY.PersistentGlobalState.storeGlobalState_eq_1,
-                      DY.appendEntry_eq_1,
+                    simp only [logEvent_eq_1, storeLocalState_eq_1, storeGlobalState_eq_1, DY.appendEntry_eq_1,
                       Traceful.run_bind, Traceful.run_pure, Traceful.run_mk]
                     rw [hsub]
                     exact Trace.at?_append _ _
 
 set_option maxHeartbeats 800000 in
-theorem availableStates_move_decryptSkipped_cases
-    (r₀ : ProtocolSetup) (ms : List Move) (me : Participant)
+theorem availableStates_move_decryptSkipped_cases (r₀ : ProtocolSetup) (ms : List Move) (me : Participant)
     (stateIdx msgIdx skIdx pqIdx : Nat) (spqrMsgIdx : UInt32) (wrapped : Bool := false) :
     let m := Move.decryptSkipped me stateIdx msgIdx skIdx pqIdx spqrMsgIdx wrapped
     let tr₀ := runTraceMoves r₀ ms
     let tr₁ := runTraceMoves r₀ (ms ++ [m])
-    ∀ st ∈ availableStates r₀ tr₁,
-      st ∈ availableStates r₀ tr₀ ∨
+    ∀ st ∈ availableStates r₀ tr₁, st ∈ availableStates r₀ tr₀ ∨
         (tr₁.at? (tr₁.length - 1) : Option StEntry) = some ⟨⟨me, st⟩⟩ := by
   intro m tr₀ tr₁ st hst
   have htr₁ : tr₁ = m.next tr₀ := runTrace_snoc r₀ ms m
@@ -363,13 +344,9 @@ theorem availableStates_move_decryptSkipped_cases
                     · right
                       have hsub : ∀ (t0 : ExecTrace) (e0 : StEntry), (t0.append e0).length - 1 = t0.length :=
                         fun t0 e0 => by
-                          simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2,
-                            Nat.add_sub_cancel]
+                          simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2, Nat.add_sub_cancel]
                       unfold logMessageKeyAndStore
-                      simp only [DY.ProtocolEvent.logEvent_eq_1,
-                        DY.PersistentLocalState.storeLocalState_eq_1,
-                        DY.PersistentGlobalState.storeGlobalState_eq_1,
-                        DY.appendEntry_eq_1,
+                      simp only [logEvent_eq_1, storeLocalState_eq_1, storeGlobalState_eq_1, DY.appendEntry_eq_1,
                         Traceful.run_bind, Traceful.run_pure, Traceful.run_mk]
                       rw [hsub]
                       exact Trace.at?_append _ _

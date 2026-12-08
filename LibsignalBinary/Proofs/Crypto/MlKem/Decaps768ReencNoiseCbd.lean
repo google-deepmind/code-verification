@@ -41,8 +41,8 @@ namespace LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseCbd
 
 open Arm64 (leBytes64 leBytes128 word128OfBytesLE)
 open Arm64.Process (ProcessOutcome)
-open Carbon (Dfrac SepProp Entails MachineRegs Reaches SimdRegs regsOwn ptsTo ptsToUninit subPState)
-open Carbon.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
+open AtomSep (Dfrac SepProp Entails MachineRegs Reaches SimdRegs regsOwn ptsTo ptsToUninit subPState)
+open AtomSep.ObjLink (CodeAtom LinkPlacement CodeAtomLoaded)
 open LibsignalBinary.Generated.Crypto (
   rINvNtNtNtCsfhQiQHXAZCx_14libcrux_ml_kem7ind_cca11incremental4neon26decapsulate_compressed_keyKj3_Kj480_Kj960_KB1z_Kj4a0_Kj440_KB1z_Kj3c0_Kj80_Kja_Kj4_Kj140_Kj2_KB2d_KB2w_KB2d_Kj460_EB8Atom
 )
@@ -68,21 +68,21 @@ open LibsignalBinary.Proofs.Crypto.MlKem.Decaps768ReencNoiseCbdPure (
 /-! ## 1. `O(N)` `bupd_match_state` Spatial & `ptsToUninit`-Reclamation Tactic -/
 
 theorem bupd_of_entails {P Q : SepProp} (h : P ⊢ Q) : P ⊢ |==> Q :=
-  Entails.trans h (Carbon.bupd_intro Q)
+  Entails.trans h (AtomSep.bupd_intro Q)
 
 theorem ptsTo_le128_to_uninit (addr : BitVec 64) (v : BitVec 128) :
     ptsTo addr .full (leBytes128 v) ⊢ |==> ptsToUninit addr 16 := by
-  rw [← Carbon.length_leBytes128 v]; exact Carbon.ptsTo_uninit_of_full addr (leBytes128 v)
+  rw [← AtomSep.length_leBytes128 v]; exact AtomSep.ptsTo_uninit_of_full addr (leBytes128 v)
 
 theorem ptsTo_pair128_to_uninit (addr : BitVec 64) (v1 v2 : BitVec 128) :
     ptsTo addr .full (leBytes128 v1 ++ leBytes128 v2) ⊢ |==> ptsToUninit addr 32 := by
   have h32 : (leBytes128 v1 ++ leBytes128 v2).length = 32 := by
-    rw [List.length_append, Carbon.length_leBytes128, Carbon.length_leBytes128]
-  rw [← h32]; exact Carbon.ptsTo_uninit_of_full addr (leBytes128 v1 ++ leBytes128 v2)
+    rw [List.length_append, AtomSep.length_leBytes128, AtomSep.length_leBytes128]
+  rw [← h32]; exact AtomSep.ptsTo_uninit_of_full addr (leBytes128 v1 ++ leBytes128 v2)
 
 theorem ptsTo_le64_to_uninit (addr : BitVec 64) (v : BitVec 64) :
     ptsTo addr .full (leBytes64 v) ⊢ |==> ptsToUninit addr 8 := by
-  rw [← Carbon.length_leBytes64 v]; exact Carbon.ptsTo_uninit_of_full addr (leBytes64 v)
+  rw [← AtomSep.length_leBytes64 v]; exact AtomSep.ptsTo_uninit_of_full addr (leBytes64 v)
 
 theorem ptsTo_pair128_eq (addr : BitVec 64) {v1 v2 tv1 tv2 : BitVec 128}
     (h1 : v1 = tv1) (h2 : v2 = tv2) :
@@ -122,9 +122,9 @@ theorem step_subAtom_lift_regs
       (CodeAtomLoaded (subAtom idx bs)
         (shiftPl pl0 (pl0.atomAddr parentAtom.id + BitVec.ofNat 64 start)) ∗
         Pre ∗ (R ∗ CodeAtomLoaded parentAtom pl0)) := by
-    conv => lhs; rw [Carbon.pers_dup (CodeAtomLoaded parentAtom pl0)]
-    rw [Carbon.sepConj_assoc]
-    refine Entails.trans (Carbon.sepConj_mono hSub (Entails.refl _)) ?_
+    conv => lhs; rw [AtomSep.pers_dup (CodeAtomLoaded parentAtom pl0)]
+    rw [AtomSep.sepConj_assoc]
+    refine Entails.trans (AtomSep.sepConj_mono hSub (Entails.refl _)) ?_
     sep_perm
   refine Reaches.mono_pre hdup (hSubProof (R ∗ CodeAtomLoaded parentAtom pl0) fun rbS' => ?_)
   change Reaches onExit
@@ -138,21 +138,21 @@ open Lean Meta Elab Tactic
 
 private meta partial def collectAtomsBupd (e : Expr) (acc : Array Expr := #[]) : Array Expr :=
   let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
+  if ec.isAppOfArity ``AtomSep.sepConj 2 then
     collectAtomsBupd (ec.getArg! 1) (collectAtomsBupd (ec.getArg! 0) acc)
   else acc.push ec
 
 private meta partial def findRegsRb? (e : Expr) : Option Expr :=
   let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
+  if ec.isAppOfArity ``AtomSep.sepConj 2 then
     (findRegsRb? (ec.getArg! 0)).orElse fun _ => findRegsRb? (ec.getArg! 1)
-  else if ec.isAppOfArity ``Carbon.regsOwn 1 then some (ec.getArg! 0)
+  else if ec.isAppOfArity ``AtomSep.regsOwn 1 then some (ec.getArg! 0)
   else none
 
 private meta partial def expandStackDefs (names : Array Name) (s : Expr) : MetaM Expr := do
   let sc := s.cleanupAnnotations
-  if sc.isAppOfArity ``Carbon.sepConj 2 then
-    return mkApp2 (mkConst ``Carbon.sepConj)
+  if sc.isAppOfArity ``AtomSep.sepConj 2 then
+    return mkApp2 (mkConst ``AtomSep.sepConj)
       (← expandStackDefs names (sc.getArg! 0))
       (← expandStackDefs names (sc.getArg! 1))
   else
@@ -163,6 +163,10 @@ private meta partial def expandStackDefs (names : Array Name) (s : Expr) : MetaM
       | none => return s
     else return s
 
+private meta def addrEqBupd (a b : Expr) : MetaM Bool := do
+  if a == b then return true
+  withTransparency .instances (isDefEq a b)
+
 private meta partial def rewriteTreeBupd
     (e : Expr) (rbTarget : Expr)
     (scratchAddrs : Array Expr)
@@ -171,25 +175,25 @@ private meta partial def rewriteTreeBupd
     (pairTargets : Array (Expr × Expr × Expr)) :
     MetaM (Expr × Expr × Array MVarId) := do
   let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
+  if ec.isAppOfArity ``AtomSep.sepConj 2 then
     let p := ec.getArg! 0
     let q := ec.getArg! 1
     let (p', hp, gs1) ← rewriteTreeBupd p rbTarget scratchAddrs uninitTargets laneTargets pairTargets
     let (q', hq, gs2) ← rewriteTreeBupd q rbTarget scratchAddrs uninitTargets laneTargets pairTargets
-    let outE := mkApp2 (mkConst ``Carbon.sepConj) p' q'
-    let hMono := mkAppN (mkConst ``Carbon.sepConj_mono)
-      #[p, mkApp (mkConst ``Carbon.bupd) p', q, mkApp (mkConst ``Carbon.bupd) q', hp, hq]
-    let hJoin := mkApp2 (mkConst ``Carbon.bupd_sepConj) p' q'
-    let outPrf := mkAppN (mkConst ``Carbon.Entails.trans)
-      #[mkApp2 (mkConst ``Carbon.sepConj) p q,
-        mkApp2 (mkConst ``Carbon.sepConj) (mkApp (mkConst ``Carbon.bupd) p') (mkApp (mkConst ``Carbon.bupd) q'),
-        mkApp (mkConst ``Carbon.bupd) outE, hMono, hJoin]
+    let outE := mkApp2 (mkConst ``AtomSep.sepConj) p' q'
+    let hMono := mkAppN (mkConst ``AtomSep.sepConj_mono)
+      #[p, mkApp (mkConst ``AtomSep.bupd) p', q, mkApp (mkConst ``AtomSep.bupd) q', hp, hq]
+    let hJoin := mkApp2 (mkConst ``AtomSep.bupd_sepConj) p' q'
+    let outPrf := mkAppN (mkConst ``AtomSep.Entails.trans)
+      #[mkApp2 (mkConst ``AtomSep.sepConj) p q,
+        mkApp2 (mkConst ``AtomSep.sepConj) (mkApp (mkConst ``AtomSep.bupd) p') (mkApp (mkConst ``AtomSep.bupd) q'),
+        mkApp (mkConst ``AtomSep.bupd) outE, hMono, hJoin]
     return (outE, outPrf, gs1 ++ gs2)
-  else if ec.isAppOfArity ``Carbon.regsOwn 1 then
+  else if ec.isAppOfArity ``AtomSep.regsOwn 1 then
     let rbAct := (ec.getArg! 0).cleanupAnnotations
     let rbTgt := rbTarget.cleanupAnnotations
-    let outE := mkApp (mkConst ``Carbon.regsOwn) rbTarget
-    if rbAct.isAppOfArity ``Carbon.MachineRegs.mk 35 && rbTgt.isAppOfArity ``Carbon.MachineRegs.mk 35 then
+    let outE := mkApp (mkConst ``AtomSep.regsOwn) rbTarget
+    if rbAct.isAppOfArity ``AtomSep.MachineRegs.mk 35 && rbTgt.isAppOfArity ``AtomSep.MachineRegs.mk 35 then
       let argsA := rbAct.getAppArgs
       let argsB := rbTgt.getAppArgs
       let fn := rbAct.getAppFn
@@ -201,9 +205,9 @@ private meta partial def rewriteTreeBupd
         let a := argsA[i]!.cleanupAnnotations
         let bRaw := argsB[i]!.cleanupAnnotations
         let isSelfProj :=
-          (bRaw.isAppOfArity ``Carbon.MachineRegs.simd 1 ||
-           bRaw.isAppOfArity ``Carbon.MachineRegs.fpsr 1 ||
-           bRaw.isAppOfArity ``Carbon.MachineRegs.pstate 1) &&
+          (bRaw.isAppOfArity ``AtomSep.MachineRegs.simd 1 ||
+           bRaw.isAppOfArity ``AtomSep.MachineRegs.fpsr 1 ||
+           bRaw.isAppOfArity ``AtomSep.MachineRegs.pstate 1) &&
           (bRaw.getArg! 0).cleanupAnnotations == rbAct
         let b := if isSelfProj then argsA[i]! else argsB[i]!
         lhsCur := mkApp lhsCur argsA[i]!
@@ -223,38 +227,38 @@ private meta partial def rewriteTreeBupd
       let mEq ← mkFreshExprSyntheticOpaqueMVar (← mkEq (ec.getArg! 0) rbTarget)
       let hEnt := mkAppN (mkConst ``regsOwn_entails_of_eq) #[ec.getArg! 0, rbTarget, mEq]
       return (outE, mkAppN (mkConst ``bupd_of_entails) #[e, outE, hEnt], #[mEq.mvarId!])
-  else if ec.isAppOfArity ``Carbon.ptsTo 3 then
+  else if ec.isAppOfArity ``AtomSep.ptsTo 3 then
     let addr := ec.getArg! 0
     let dq := (ec.getArg! 1).cleanupAnnotations
     let bs := (ec.getArg! 2).cleanupAnnotations
-    if dq.isConstOf ``Carbon.Dfrac.discarded then
-      let outE := mkConst ``Carbon.emp
+    if dq.isConstOf ``AtomSep.Dfrac.discarded then
+      let outE := mkConst ``AtomSep.emp
       let hEnt := mkApp2 (mkConst ``drop_discarded_ptsTo) addr (ec.getArg! 2)
       return (outE, mkAppN (mkConst ``bupd_of_entails) #[e, outE, hEnt], #[])
-    if dq.isConstOf ``Carbon.Dfrac.full then
+    if dq.isConstOf ``AtomSep.Dfrac.full then
       if bs.isAppOfArity ``Arm64.leBytes128 1 then
         let actVal := bs.getArg! 0
         for sAddr in scratchAddrs do
-          if addr == sAddr || (← withReducible (isDefEq addr sAddr)) then
+          if (← addrEqBupd addr sAddr) then
             let outE := mkApp (mkConst ``scratchSlot) sAddr
             let hEnt := mkApp2 (mkConst ``ptsTo_to_scratchSlot) sAddr actVal
             return (outE, mkAppN (mkConst ``bupd_of_entails) #[e, outE, hEnt], #[])
         for (uAddr, uLen) in uninitTargets do
-          if uLen == 16 && (addr == uAddr || (← withReducible (isDefEq addr uAddr))) then
-            let outE := mkApp2 (mkConst ``Carbon.ptsToUninit) uAddr (mkNatLit 16)
+          if uLen == 16 && (← addrEqBupd addr uAddr) then
+            let outE := mkApp2 (mkConst ``AtomSep.ptsToUninit) uAddr (mkNatLit 16)
             return (outE, mkApp2 (mkConst ``ptsTo_le128_to_uninit) uAddr actVal, #[])
         for (lAddr, tgtVal) in laneTargets do
-          if addr == lAddr || (← withReducible (isDefEq addr lAddr)) then
+          if (← addrEqBupd addr lAddr) then
             let mEq ← mkFreshExprSyntheticOpaqueMVar (← mkEq actVal tgtVal)
-            let outE := mkApp3 (mkConst ``Carbon.ptsTo) lAddr
-              (mkConst ``Carbon.Dfrac.full) (mkApp (mkConst ``Arm64.leBytes128) tgtVal)
+            let outE := mkApp3 (mkConst ``AtomSep.ptsTo) lAddr
+              (mkConst ``AtomSep.Dfrac.full) (mkApp (mkConst ``Arm64.leBytes128) tgtVal)
             let hEnt := mkAppN (mkConst ``ptsTo_leBytes128_eq) #[lAddr, actVal, tgtVal, mEq]
             return (outE, mkAppN (mkConst ``bupd_of_entails) #[e, outE, hEnt], #[mEq.mvarId!])
       if bs.isAppOfArity ``Arm64.leBytes64 1 then
         let actVal64 := bs.getArg! 0
         for (uAddr, uLen) in uninitTargets do
-          if uLen == 8 && (addr == uAddr || (← withReducible (isDefEq addr uAddr))) then
-            let outE := mkApp2 (mkConst ``Carbon.ptsToUninit) uAddr (mkNatLit 8)
+          if uLen == 8 && (← addrEqBupd addr uAddr) then
+            let outE := mkApp2 (mkConst ``AtomSep.ptsToUninit) uAddr (mkNatLit 8)
             return (outE, mkApp2 (mkConst ``ptsTo_le64_to_uninit) uAddr actVal64, #[])
       if bs.isAppOfArity ``HAppend.hAppend 6 then
         let b1 := (bs.getArg! 4).cleanupAnnotations
@@ -263,37 +267,46 @@ private meta partial def rewriteTreeBupd
           let v1 := b1.getArg! 0
           let v2 := b2.getArg! 0
           for (uAddr, uLen) in uninitTargets do
-            if uLen == 32 && (addr == uAddr || (← withReducible (isDefEq addr uAddr))) then
-              let outE := mkApp2 (mkConst ``Carbon.ptsToUninit) uAddr (mkNatLit 32)
+            if uLen == 32 && (← addrEqBupd addr uAddr) then
+              let outE := mkApp2 (mkConst ``AtomSep.ptsToUninit) uAddr (mkNatLit 32)
               return (outE, mkApp3 (mkConst ``ptsTo_pair128_to_uninit) uAddr v1 v2, #[])
           for (pAddr, tv1, tv2) in pairTargets do
-            if addr == pAddr || (← withReducible (isDefEq addr pAddr)) then
+            if (← addrEqBupd addr pAddr) then
               let tgtBs ← mkAppM ``HAppend.hAppend
                 #[mkApp (mkConst ``Arm64.leBytes128) tv1, mkApp (mkConst ``Arm64.leBytes128) tv2]
-              let outE := mkApp3 (mkConst ``Carbon.ptsTo) pAddr (mkConst ``Carbon.Dfrac.full) tgtBs
+              let outE := mkApp3 (mkConst ``AtomSep.ptsTo) pAddr (mkConst ``AtomSep.Dfrac.full) tgtBs
               let mEq1 ← mkFreshExprSyntheticOpaqueMVar (← mkEq v1 tv1)
               let mEq2 ← mkFreshExprSyntheticOpaqueMVar (← mkEq v2 tv2)
               let hEnt := mkAppN (mkConst ``ptsTo_pair128_eq) #[pAddr, v1, v2, tv1, tv2, mEq1, mEq2]
               return (outE, mkAppN (mkConst ``bupd_of_entails) #[e, outE, hEnt], #[mEq1.mvarId!, mEq2.mvarId!])
-    return (e, mkApp (mkConst ``Carbon.bupd_intro) e, #[])
+    return (e, mkApp (mkConst ``AtomSep.bupd_intro) e, #[])
+  else if ec.isAppOfArity ``AtomSep.ptsToUninit 2 then
+    let addr := ec.getArg! 0
+    let lenArg := (ec.getArg! 1).cleanupAnnotations
+    if let some n := lenArg.nat?.orElse (fun _ => lenArg.rawNatLit?) then
+      for (uAddr, uLen) in uninitTargets do
+        if uLen == n && (← addrEqBupd addr uAddr) then
+          let outE := mkApp2 (mkConst ``AtomSep.ptsToUninit) uAddr (mkNatLit n)
+          return (outE, mkApp (mkConst ``AtomSep.bupd_intro) outE, #[])
+    return (e, mkApp (mkConst ``AtomSep.bupd_intro) e, #[])
   else
-    return (e, mkApp (mkConst ``Carbon.bupd_intro) e, #[])
+    return (e, mkApp (mkConst ``AtomSep.bupd_intro) e, #[])
 
 private meta partial def collectDistinctLeaves (e : Expr) (acc : Array Expr) : Array Expr :=
   let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
+  if ec.isAppOfArity ``AtomSep.sepConj 2 then
     collectDistinctLeaves (ec.getArg! 1) (collectDistinctLeaves (ec.getArg! 0) acc)
-  else if ec.isConstOf ``Carbon.emp then acc
+  else if ec.isConstOf ``AtomSep.emp then acc
   else if acc.any (fun x => x == ec) then acc
   else acc.push ec
 
 private meta partial def substLeaves (e : Expr) (leaves fvars : Array Expr) : Expr :=
   let ec := e.cleanupAnnotations
-  if ec.isAppOfArity ``Carbon.sepConj 2 then
-    mkApp2 (mkConst ``Carbon.sepConj)
+  if ec.isAppOfArity ``AtomSep.sepConj 2 then
+    mkApp2 (mkConst ``AtomSep.sepConj)
       (substLeaves (ec.getArg! 0) leaves fvars)
       (substLeaves (ec.getArg! 1) leaves fvars)
-  else if ec.isConstOf ``Carbon.emp then ec
+  else if ec.isConstOf ``AtomSep.emp then ec
   else match leaves.idxOf? ec with
     | some idx => fvars[idx]!
     | none => e
@@ -304,7 +317,7 @@ elab "bupd_match_state" " [" ids:ident,* "]" ppSpace targetFnStx:term : tactic =
     let g ← getMainGoal
     g.withContext do
       let tgt := (← instantiateMVars (← g.getType)).cleanupAnnotations
-      unless tgt.isAppOfArity ``Carbon.Reaches 4 do
+      unless tgt.isAppOfArity ``AtomSep.Reaches 4 do
         throwError "bupd_match_state: expected `Reaches` goal"
       let onExit := tgt.getArg! 0
       let pc := tgt.getArg! 1
@@ -312,7 +325,7 @@ elab "bupd_match_state" " [" ids:ident,* "]" ppSpace targetFnStx:term : tactic =
       let post := tgt.getArg! 3
       let some rbActual := findRegsRb? preActual
         | throwError "bupd_match_state: no `regsOwn` found in precondition"
-      let fnTy ← mkArrow (mkConst ``Carbon.MachineRegs) (mkConst ``Carbon.SepProp)
+      let fnTy ← mkArrow (mkConst ``AtomSep.MachineRegs) (mkConst ``AtomSep.SepProp)
       let targetFn ← elabTermEnsuringType targetFnStx (some fnTy)
       let targetPre := (mkApp targetFn rbActual).headBeta
       let mut names : Array Name := #[]
@@ -330,14 +343,14 @@ elab "bupd_match_state" " [" ids:ident,* "]" ppSpace targetFnStx:term : tactic =
         let ac := a.cleanupAnnotations
         if ac.isAppOfArity ``scratchSlot 1 then
           scratchAddrs := scratchAddrs.push (ac.getArg! 0)
-        else if ac.isAppOfArity ``Carbon.ptsToUninit 2 then
+        else if ac.isAppOfArity ``AtomSep.ptsToUninit 2 then
           let lenArg := (ac.getArg! 1).cleanupAnnotations
           if let some n := lenArg.nat?.orElse (fun _ => lenArg.rawNatLit?) then
             uninitTargets := uninitTargets.push (ac.getArg! 0, n)
-        else if ac.isAppOfArity ``Carbon.ptsTo 3 then
+        else if ac.isAppOfArity ``AtomSep.ptsTo 3 then
           let dq := (ac.getArg! 1).cleanupAnnotations
           let bs := (ac.getArg! 2).cleanupAnnotations
-          if dq.isConstOf ``Carbon.Dfrac.full then
+          if dq.isConstOf ``AtomSep.Dfrac.full then
             if bs.isAppOfArity ``Arm64.leBytes128 1 then
               laneTargets := laneTargets.push (ac.getArg! 0, bs.getArg! 0)
             else if bs.isAppOfArity ``HAppend.hAppend 6 then
@@ -348,25 +361,25 @@ elab "bupd_match_state" " [" ids:ident,* "]" ppSpace targetFnStx:term : tactic =
       let (preNorm, hNorm, eqGoals) ←
         rewriteTreeBupd preActual rbTarget scratchAddrs uninitTargets laneTargets pairTargets
       let leaves := collectDistinctLeaves targetUnfolded (collectDistinctLeaves preNorm #[])
-      let sepPropTy := mkConst ``Carbon.SepProp
+      let sepPropTy := mkConst ``AtomSep.SepProp
       let declInfos := (List.range leaves.size).toArray.map fun k =>
         (Name.mkSimple s!"_bm{k}", fun (_ : Array Expr) => Pure.pure sepPropTy)
       let hPerm ← withLocalDeclsD declInfos fun fvars => do
         let preAbs := substLeaves preNorm leaves fvars
         let tgtAbs := substLeaves targetUnfolded leaves fvars
-        let permAbsTy := mkApp2 (mkConst ``Carbon.Entails) preAbs tgtAbs
+        let permAbsTy := mkApp2 (mkConst ``AtomSep.Entails) preAbs tgtAbs
         let mPerm ← mkFreshExprSyntheticOpaqueMVar permAbsTy
-        Carbon.sepPermCore mPerm.mvarId!
+        AtomSep.sepPermCore mPerm.mvarId!
         let prfAbs ← instantiateMVars mPerm
         let lam ← mkLambdaFVars fvars prfAbs
         return mkAppN lam leaves
-      let hBupdMono := mkAppN (mkConst ``Carbon.bupd_mono) #[preNorm, targetPre, hPerm]
-      let hFull := mkAppN (mkConst ``Carbon.Entails.trans)
-        #[preActual, mkApp (mkConst ``Carbon.bupd) preNorm,
-          mkApp (mkConst ``Carbon.bupd) targetPre, hNorm, hBupdMono]
-      let contTy := mkApp4 (mkConst ``Carbon.Reaches) onExit pc targetPre post
+      let hBupdMono := mkAppN (mkConst ``AtomSep.bupd_mono) #[preNorm, targetPre, hPerm]
+      let hFull := mkAppN (mkConst ``AtomSep.Entails.trans)
+        #[preActual, mkApp (mkConst ``AtomSep.bupd) preNorm,
+          mkApp (mkConst ``AtomSep.bupd) targetPre, hNorm, hBupdMono]
+      let contTy := mkApp4 (mkConst ``AtomSep.Reaches) onExit pc targetPre post
       let mCont ← mkFreshExprSyntheticOpaqueMVar contTy
-      let prf := mkAppN (mkConst ``Carbon.Reaches.bupd_left)
+      let prf := mkAppN (mkConst ``AtomSep.Reaches.bupd_left)
         #[onExit, pc, preActual, targetPre, post, hFull, mCont]
       g.assign prf
       replaceMainGoal (eqGoals.toList ++ [mCont.mvarId!])
@@ -374,7 +387,7 @@ elab "bupd_match_state" " [" ids:ident,* "]" ppSpace targetFnStx:term : tactic =
 private meta def normRegProj (e : Expr) : MetaM Expr := do
   let ec := e.cleanupAnnotations
   if let some nm := ec.getAppFn.constName? then
-    if nm.getPrefix == ``Carbon.MachineRegs then
+    if nm.getPrefix == ``AtomSep.MachineRegs then
       if let some u ← withTransparency .all (unfoldDefinition? ec) then
         return u.cleanupAnnotations
   return ec
@@ -406,7 +419,7 @@ elab "close_bupd_eqs" : tactic => do
         if !closed then
           evalTactic (← `(tactic|
             (try simp only [Decaps768ReencNoiseCbd.bv64_add_def,
-               Carbon.Pure.word64OfBytesLE_leBytes64, BitVec.add_zero, BitVec.add_assoc]
+               AtomSep.Pure.word64OfBytesLE_leBytes64, BitVec.add_zero, BitVec.add_assoc]
              try rfl)))
       else
         evalTactic (← `(tactic| rfl))
@@ -424,7 +437,7 @@ theorem ptsTo_split128_64 (base : BitVec 64) (dq : Dfrac) {bs : List (BitVec 8)}
   have h1 : (bs.take 64).length = 64 := by rw [List.length_take]; omega
   have h2 : (bs.drop 64).length = 64 := by rw [List.length_drop]; omega
   conv => lhs; rw [← List.take_append_drop 64 bs]
-  rw [Carbon.ptsTo_append (by rw [h1, h2]; decide), h1]
+  rw [AtomSep.ptsTo_append (by rw [h1, h2]; decide), h1]
 
 theorem ptsTo_four_q128_eq_bs64 (base : BitVec 64) (dq : Dfrac) {bs64 : List (BitVec 8)}
     (hbs : bs64.length = 64) :
@@ -433,22 +446,22 @@ theorem ptsTo_four_q128_eq_bs64 (base : BitVec 64) (dq : Dfrac) {bs64 : List (Bi
       ptsTo (base + 0x20#64) dq (leBytes128 (word128OfBytesLE bs64 32)) ∗
       ptsTo (base + 0x30#64) dq (leBytes128 (word128OfBytesLE bs64 48))) =
       ptsTo base dq bs64 := by
-  rw [Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-      Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-      Carbon.Pure.leBytes128_word128OfBytesLE (by omega),
-      Carbon.Pure.leBytes128_word128OfBytesLE (by omega)]
+  rw [AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (by omega),
+      AtomSep.Pure.leBytes128_word128OfBytesLE (by omega)]
   have hl0 : ((bs64.drop 0).take 16).length = 16 := by simp [hbs]
   have hl1 : ((bs64.drop 16).take 16).length = 16 := by rw [List.length_take, List.length_drop]; omega
   have hl2 : ((bs64.drop 32).take 16).length = 16 := by rw [List.length_take, List.length_drop]; omega
   have hl3 : ((bs64.drop 48).take 16).length = 16 := by rw [List.length_take, List.length_drop]; omega
   have ha23 : base + 0x30#64 = (base + 0x20#64) + BitVec.ofNat 64 (((bs64.drop 32).take 16).length) := by
     rw [hl2, BitVec.add_assoc]; rfl
-  rw [ha23, ← Carbon.ptsTo_append (by rw [hl2, hl3]; decide)]
+  rw [ha23, ← AtomSep.ptsTo_append (by rw [hl2, hl3]; decide)]
   have ha12 : base + 0x20#64 = (base + 0x10#64) + BitVec.ofNat 64 (((bs64.drop 16).take 16).length) := by
     rw [hl1, BitVec.add_assoc]; rfl
-  rw [ha12, ← Carbon.ptsTo_append (by rw [hl1, List.length_append, hl2, hl3]; decide)]
+  rw [ha12, ← AtomSep.ptsTo_append (by rw [hl1, List.length_append, hl2, hl3]; decide)]
   have ha01 : base + 0x10#64 = base + BitVec.ofNat 64 (((bs64.drop 0).take 16).length) := by rw [hl0]
-  rw [ha01, ← Carbon.ptsTo_append (by rw [hl0, List.length_append, hl1, List.length_append, hl2, hl3]; decide)]
+  rw [ha01, ← AtomSep.ptsTo_append (by rw [hl0, List.length_append, hl1, List.length_append, hl2, hl3]; decide)]
   congr 1; simp only [List.drop_zero]
   have hp3 : (bs64.drop 48).take 16 = bs64.drop 48 := List.take_of_length_le (by rw [List.length_drop]; omega)
   have hp2 : (bs64.drop 32).take 16 ++ bs64.drop 48 = bs64.drop 32 := by
@@ -491,10 +504,10 @@ theorem ptsToUninit_0x1a0_to_rhat (sp : BitVec 64) :
   rw [h]; dsimp only [uninitSlots, rhatScratchUninit]
   have h7a0 : (ptsToUninit (sp + 0x7a0#64) 16 ∗ ptsToUninit (sp + 0x7b0#64) 16) =
       ptsToUninit (sp + 0x7a0#64) 32 := by
-    have hm := (Carbon.ptsToUninit_add (addr := sp + 0x7a0#64) (m := 16) (n := 16) (by decide)).symm
+    have hm := (AtomSep.ptsToUninit_add (addr := sp + 0x7a0#64) (m := 16) (n := 16) (by decide)).symm
     have had : (sp + 0x7a0#64) + 16#64 = sp + 0x7b0#64 := by rw [BitVec.add_assoc]; rfl
     simpa [had] using hm
-  simp only [Carbon.sepConj_emp]; rw [← h7a0]; sep_perm
+  simp only [AtomSep.sepConj_emp]; rw [← h7a0]; sep_perm
 
 theorem rhat_to_ptsToUninit_0x1a0 (sp : BitVec 64) :
     (ptsToUninit (sp + 0x650#64) 16 ∗ ptsToUninit (sp + 0x770#64) 16 ∗
@@ -505,24 +518,24 @@ theorem rhat_to_ptsToUninit_0x1a0 (sp : BitVec 64) :
   rw [h]; dsimp only [uninitSlots, rhatScratchUninit]
   have h7a0 : (ptsToUninit (sp + 0x7a0#64) 16 ∗ ptsToUninit (sp + 0x7b0#64) 16) =
       ptsToUninit (sp + 0x7a0#64) 32 := by
-    have hm := (Carbon.ptsToUninit_add (addr := sp + 0x7a0#64) (m := 16) (n := 16) (by decide)).symm
+    have hm := (AtomSep.ptsToUninit_add (addr := sp + 0x7a0#64) (m := 16) (n := 16) (by decide)).symm
     have had : (sp + 0x7a0#64) + 16#64 = sp + 0x7b0#64 := by rw [BitVec.add_assoc]; rfl
     simpa [had] using hm
-  simp only [Carbon.sepConj_emp]; rw [← h7a0]; sep_perm
+  simp only [AtomSep.sepConj_emp]; rw [← h7a0]; sep_perm
 
 theorem ptsToUninit_2ed0_eq_cbdUninit32 (sp : BitVec 64) :
     ptsToUninit (sp + 0x2ed0#64) 0x200 = cbdUninit32 sp := by
   have h := ptsToUninit_eq_uninitSlots sp 0x2ed0 16 32 (by decide)
   change ptsToUninit (sp + 0x2ed0#64) 0x200 = uninitSlots sp 0x2ed0 16 32 at h
   rw [h]; dsimp only [uninitSlots, cbdUninit32]
-  simp only [Carbon.sepConj_emp]
+  simp only [AtomSep.sepConj_emp]
 
 theorem spPolySlots_eq_ptsTo (sp : BitVec 64) (baseOff : Nat) (vecs : Fin 32 → BitVec 128) :
     spPolySlots sp baseOff vecs =
       ptsTo (sp + BitVec.ofNat 64 baseOff) .full (vec32ToBytes vecs) := by
   rw [ptsTo_vec32ToBytes_eq_slots16]
   dsimp only [spPolySlots, vec32SlotsFrom]
-  simp only [Carbon.sepConj_emp, Nat.mul_zero, BitVec.add_zero, BitVec.add_assoc,
+  simp only [AtomSep.sepConj_emp, Nat.mul_zero, BitVec.add_zero, BitVec.add_assoc,
     ← BitVec.ofNat_add, Nat.add_zero]
 
 theorem cbdHalves_eq_spPolySlots (sp : BitVec 64) {bs : List (BitVec 8)} :
@@ -531,7 +544,7 @@ theorem cbdHalves_eq_spPolySlots (sp : BitVec 64) {bs : List (BitVec 8)} :
       spPolySlots sp 0x2ed0 (PolyVec128 (neonCbd2Poly16 bs)) := by
   have hfull := fun k => hwCbd2Full_eq_polyVec128 bs k
   dsimp only [cbdHalf0Slots, cbdHalf1Slots, spPolySlots]
-  simp only [← hfull, Nat.reduceLT, ↓reduceDIte, Nat.reduceSub, Carbon.sepConj_assoc]
+  simp only [← hfull, Nat.reduceLT, ↓reduceDIte, Nat.reduceSub, AtomSep.sepConj_assoc]
 
 /-! ## 3. `rHat` `cbd2` Block (`+0x746c .. +0x7a44`, Sub-Atom `0x0000 .. 0x05d8`) -/
 
@@ -690,7 +703,7 @@ private theorem step_rhat_cbd2_sub {onExit : ProcessOutcome → Prop} {plSub : L
   have ht64 : (bs.take 64).length = 64 := by rw [List.length_take]; omega
   have hd64 : (bs.drop 64).length = 64 := by rw [List.length_drop]; omega
   dsimp only [rhatCbdSubAtom]
-  rw [Carbon.sepConj_assoc (regsOwn rb0), ptsTo_split128_64 inPtr .full hbs, hrb]
+  rw [AtomSep.sepConj_assoc (regsOwn rb0), ptsTo_split128_64 inPtr .full hbs, hrb]
   dsimp only [cbdUninit32]
   ntt768_chunk_steps (chunk := 64, latch := auto) to 0x0090
   bupd_match_state [cbdHalf0Slots, cbdHalf1Slots] (fun rbH =>
@@ -766,10 +779,10 @@ theorem step_rhat_cbd2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   have ⟨hbnd2, hrep2⟩ := neonCbd2Poly16_spec hbs
   rw [ptsToUninit_2ed0_eq_cbdUninit32 sp]
   refine Reaches.mono_pre
-    (Carbon.sepConj_mono (Entails.refl _)
-      (Carbon.sepConj_mono (Entails.refl _)
-        (Carbon.sepConj_mono (Entails.refl _)
-          (Carbon.sepConj_mono (ptsToUninit_0x1a0_to_rhat sp) (Entails.refl _))))) ?_
+    (AtomSep.sepConj_mono (Entails.refl _)
+      (AtomSep.sepConj_mono (Entails.refl _)
+        (AtomSep.sepConj_mono (Entails.refl _)
+          (AtomSep.sepConj_mono (ptsToUninit_0x1a0_to_rhat sp) (Entails.refl _))))) ?_
   refine Reaches.mono_pre (by sep_perm : _ ⊢
     CodeAtomLoaded decapsulateNeonAtom pl ∗
       (regsOwn rb0 ∗ cbd2CstSlots sp ∗ rhatScratchUninit sp ∗
@@ -790,7 +803,7 @@ theorem step_rhat_cbd2 {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         pstate := rbS'.pstate, fpsr := rbS'.fpsr, simd := rbS'.simd } ∗
       cbd2CstSlots sp ∗ spPolySlots sp 0x2ed0 (PolyVec128 (neonCbd2Poly16 bs)) ∗
       ptsTo inPtr .full bs ∗ ptsToUninit (sp + 0x64b8#64) 8 ∗ R)) ?_
-  refine Entails.trans (Carbon.sepConj_mono (rhat_to_ptsToUninit_0x1a0 sp) (Entails.refl _)) ?_
+  refine Entails.trans (AtomSep.sepConj_mono (rhat_to_ptsToUninit_0x1a0 sp) (Entails.refl _)) ?_
   sep_perm
 
 end SubCombine

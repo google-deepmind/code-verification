@@ -9,7 +9,7 @@ limitations under the License.
 
 module
 
-public import Arm64.Trusted.Syscalls.Common
+public import Arm64.Trusted.Syscalls.Include.Uapi
 
 /-!
 # Signal and Abort Syscalls
@@ -343,67 +343,18 @@ def PID_MAX_LIMIT : Nat := 0x400000
       - when `SIGABRT`'s disposition is `SIG_IGN` (`1`), drops the ignored signal (`sig_ignored` in
         `kernel/signal.c`) and returns `0`;
       - otherwise fails closed with `.Exception "unmodeled tkill"`;
-    - any other `(tid, sig)` pair fails closed with `.Exception "unmodeled tkill"`. -/
-def execTkill (s : State) : State :=
-  let tid := s.readReg32 Reg.x0
-  let sig := s.readReg32 Reg.x1
-  if tid.sle 0#32 then
+    - any other `(tid, sig)` pair fails closed with `.Exception "unmodeled tkill"`.
+    Shared with `execTgkill` via `execSendSpecific` (`tgid? = none` vs `some tgid`). -/
+def execSendSpecific (s : State) (tgid? : Option (BitVec 32)) (tid sig : BitVec 32)
+    (name : String) : State :=
+  if tid.sle 0#32 || (match tgid? with | some tgid => tgid.sle 0#32 | none => false) then
     (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
   else if tid != 1#32 then
     if tid.toNat > PID_MAX_LIMIT then
       (s.writeReg64 Reg.x0 (-ESRCH)).advancePC
     else
-      s.setStatus (.Exception "unmodeled tkill")
-  else if sig.slt 0#32 || sig.toNat > 64 then
-    (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
-  else if sig == 0#32 then
-    (s.writeReg64 Reg.x0 0#64).advancePC
-  else if sig == LINUX_SIGABRT then
-    if (s.sigMask &&& SIGABRT_MASK) != 0#64 then
-      ((s.setSigPending (s.sigPending ||| SIGABRT_MASK)).writeReg64 Reg.x0 0#64).advancePC
-    else
-      let disp := (s.getSigAction LINUX_SIGABRT).handler
-      if disp == SIG_DFL then
-        s.setStatus (.Signaled 6#7)
-      else if disp == SIG_IGN then
-        (s.writeReg64 Reg.x0 0#64).advancePC
-      else
-        s.setStatus (.Exception "unmodeled tkill")
-  else
-    s.setStatus (.Exception "unmodeled tkill")
-
-/-- `tgkill(tgid, tid, sig)` (`__NR_tgkill = 131`, `SYSCALL_DEFINE3(tgkill)` -> `do_tkill` ->
-    `do_send_specific` in `kernel/signal.c:4194-4250`):
-    - if `tid ≤ 0` or `tgid ≤ 0`, returns `-EINVAL` (`kernel/signal.c:4246`);
-    - `do_send_specific` looks up `find_task_by_vpid(tid)` and checks `task_tgid_vnr(p) == tgid`
-      before validating `sig` (`kernel/signal.c:4200-4202`): returns `-ESRCH` when `tid == 1` and
-      `tgid != 1` or when `tid > PID_MAX_LIMIT`, and `[INTENTIONAL_SCOPE]` fails closed with
-      `.Exception "unmodeled tgkill"` for `2 ≤ tid ≤ PID_MAX_LIMIT`;
-    - on `tgid == 1` and `tid == 1` (`SIM_TID`), if `sig < 0` or `sig > 64` (`_NSIG`), returns
-      `-EINVAL`;
-    - if `tgid == 1`, `tid == 1`, and `sig == 0` (existence/permission probe), returns `0`;
-    - `[INTENTIONAL_SCOPE]`: if `tgid == 1`, `tid == 1` (`SIM_TID`), and `sig == SIGABRT` (`6`):
-      - when `SIGABRT` is blocked in `State.sigMask` (`(s.sigMask &&& SIGABRT_MASK) != 0`), queues
-        `SIGABRT_MASK` in `State.sigPending` and returns `0` (`sig_ignored` returns `false` while
-        blocked in `kernel/signal.c:103-116`);
-      - otherwise, when `SIGABRT`'s disposition is `SIG_DFL` (`0`), terminates the process with
-        fatal signal status `.Signaled 6#7` (shell / `qemu-aarch64` exit code `128 + 6 = 134`);
-      - when `SIGABRT`'s disposition is `SIG_IGN` (`1`), drops the ignored signal (`sig_ignored` in
-        `kernel/signal.c`) and returns `0`;
-      - otherwise fails closed with `.Exception "unmodeled tgkill"`;
-    - any other `(tgid, tid, sig)` triple fails closed with `.Exception "unmodeled tgkill"`. -/
-def execTgkill (s : State) : State :=
-  let tgid := s.readReg32 Reg.x0
-  let tid  := s.readReg32 Reg.x1
-  let sig  := s.readReg32 Reg.x2
-  if tid.sle 0#32 || tgid.sle 0#32 then
-    (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
-  else if tid != 1#32 then
-    if tid.toNat > PID_MAX_LIMIT then
-      (s.writeReg64 Reg.x0 (-ESRCH)).advancePC
-    else
-      s.setStatus (.Exception "unmodeled tgkill")
-  else if tgid != 1#32 then
+      s.setStatus (.Exception s!"unmodeled {name}")
+  else if (match tgid? with | some tgid => tgid != 1#32 | none => false) then
     (s.writeReg64 Reg.x0 (-ESRCH)).advancePC
   else if sig.slt 0#32 || sig.toNat > 64 then
     (s.writeReg64 Reg.x0 (-EINVAL)).advancePC
@@ -419,8 +370,34 @@ def execTgkill (s : State) : State :=
       else if disp == SIG_IGN then
         (s.writeReg64 Reg.x0 0#64).advancePC
       else
-        s.setStatus (.Exception "unmodeled tgkill")
+        s.setStatus (.Exception s!"unmodeled {name}")
   else
-    s.setStatus (.Exception "unmodeled tgkill")
+    s.setStatus (.Exception s!"unmodeled {name}")
+
+/-- `tkill(tid, sig)` (`__NR_tkill = 130`, `kernel/signal.c:4256`). -/
+def execTkill (s : State) : State :=
+  execSendSpecific s none (s.readReg32 Reg.x0) (s.readReg32 Reg.x1) "tkill"
+
+/-- `tgkill(tgid, tid, sig)` (`__NR_tgkill = 131`, `SYSCALL_DEFINE3(tgkill)` -> `do_tkill` ->
+    `do_send_specific` in `kernel/signal.c:4194-4250`): same single-thread rules as `execTkill`,
+    additionally requiring `tgid > 0` (`-EINVAL`) and `tgid == 1` (`-ESRCH`). -/
+def execTgkill (s : State) : State :=
+  execSendSpecific s (some (s.readReg32 Reg.x0)) (s.readReg32 Reg.x1) (s.readReg32 Reg.x2) "tgkill"
+
+namespace Syscall
+
+/-- Dispatch table for synchronous signal and abort syscalls (`tkill`, `tgkill`, `sigaltstack`,
+    `rt_sigaction`, `rt_sigprocmask`). -/
+def signalsTable : List (BitVec 64 × SyscallRel) :=
+  [(SYS_TKILL, SvcRel.ofFn execTkill),
+   (SYS_TGKILL, SvcRel.ofFn execTgkill),
+   (SYS_SIGALTSTACK, SvcRel.ofFn execSigaltstack),
+   (SYS_RT_SIGACTION, SvcRel.ofFn execRtSigaction),
+   (SYS_RT_SIGPROCMASK, SvcRel.ofFn execRtSigprocmask)]
+
+/-- Syscall dispatch handler for synchronous signal and abort syscalls. -/
+def signals : SyscallRel := dispatch signalsTable
+
+end Syscall
 
 end Arm64

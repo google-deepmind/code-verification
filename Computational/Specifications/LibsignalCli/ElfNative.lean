@@ -11,27 +11,23 @@ module
 
 public import Computational.Specifications.Game.StatementPq
 public import Computational.Specifications.Game.StatementPqOomGame
-public import LibsignalBinary.Specifications.CryptoGames.DH.X25519Group
-public import LibsignalBinary.Specifications.CryptoGames.XEdDSA
+public import Computational.Specifications.LibsignalCli.RealUnreachedPrims
 public import LibsignalBinary.Specifications.SignalSession.CliBinaryPq
+
+/-!
+# Excused-abort term of the pre-`keygen` ELF statements
+
+**Checked by Lean.** See `Computational/docs/TRUSTED_BASE.md` for the exact trusted-vs-checked
+partition. Re-exports the concrete Curve25519 / XEdDSA unreached PQXDH primitives from
+`RealUnreachedPrims.lean` and defines the excused-abort term (`CliPqxdhExcusedAbort`,
+`withExcusedAbortTerm`) used by `LibsignalCli/HeadlineClean.lean`.
+-/
 
 @[expose] public section
 
 set_option autoImplicit false
 
-/-!
-# Concrete unreached primitives and excused-abort term of the ELF statements
-
-**Trusted in part.** See `Computational/docs/TRUSTED_BASE.md` for the exact trusted-vs-checked
-partition. Defines the concrete Curve25519 / XEdDSA unreached PQXDH primitives (`realPow8`,
-`realScalarMul`, `realScalarAdd`, `realUnreachedPrimsBase`, `realXeddsaSign`,
-`realIsValidDhTriple`, `realUnreachedPrims`) and the excused-abort term (`CliPqxdhExcusedAbort`,
-`withExcusedAbortTerm`) used by `LibsignalCli/HeadlineClean.lean`.
--/
-
 open OracleComp OracleSpec MeasureTheory ENNReal
-
-/-! ## Concrete Curve25519 / XEdDSA unreached PQXDH primitives -/
 
 namespace CryptoVerification.E2E
 
@@ -40,70 +36,6 @@ open CryptoGames CryptoGames.RFC7748 CryptoGames.LibsignalSM Ratchet LibsignalIn
   MACScheme WireAEAD FSAEAD CryptoGames.Ratchet.LibsignalSim CryptoGames.FSAEAD.Thm5
   CryptoVerification.LibsignalProtoCodec CryptoVerification.LibsignalSession
   CryptoVerification.LibsignalSpqrV1 CryptoVerification.SignalSession
-
-/-- Cofactor-clearing idempotent subgroup projection on Curve25519 (`gexp_div_8`): raises points on
-`E(𝔽_p)` to `3 * edOrderL + 1` (`≡ 0 mod 8`, `≡ 1 mod edOrderL`) and points on the quadratic twist
-`E'(𝔽_p)` to `3 * twistOrderL + 1` (`≡ 0 mod 4`, `≡ 1 mod twistOrderL`), mapping non-32-byte inputs
-to `0^32`. -/
-def realPow8 (pk : List UInt8) : List UInt8 :=
-  if pk.length == 32 then
-    let bs := ofU8 pk
-    let exp :=
-      match SignalPqxdh.montLiftEd bs 0#8 with
-      | some _ => 3 * VerifiedLibraries.Common.edOrderL + 1
-      | none => 3 * twistOrderL + 1
-    toU8 (VerifiedLibraries.Common.natToLeBytes 32
-      (x25519Ladder exp (decodeU255 bs)))
-  else
-    List.replicate 32 0
-
-/-- 32-byte little-endian Curve25519 scalar multiplication modulo `edOrderL`. -/
-def realScalarMul (a b : List UInt8) : List UInt8 :=
-  toU8 (VerifiedLibraries.Common.natToLeBytes 32
-    ((VerifiedLibraries.Common.leBytesToNat (u8Vec 32 a).toList *
-      VerifiedLibraries.Common.leBytesToNat (u8Vec 32 b).toList) %
-      VerifiedLibraries.Common.edOrderL))
-
-/-- 32-byte little-endian Curve25519 scalar addition modulo `edOrderL`. -/
-def realScalarAdd (a b : List UInt8) : List UInt8 :=
-  toU8 (VerifiedLibraries.Common.natToLeBytes 32
-    ((VerifiedLibraries.Common.leBytesToNat (u8Vec 32 a).toList +
-      VerifiedLibraries.Common.leBytesToNat (u8Vec 32 b).toList) %
-      VerifiedLibraries.Common.edOrderL))
-
-/-- Base `UnreachedPqxdhPrimitives` bundle fixing `sigPkGen`, `scalarMul`, `scalarAdd`, and `pow8`
-to Curve25519, with placeholders for `sigSign` and `isValidDhTriple` populated in
-`realUnreachedPrims`. -/
-def realUnreachedPrimsBase (kemKeyGen : List UInt8 → List UInt8 × List UInt8) :
-    UnreachedPqxdhPrimitives where
-  sigPkGen := fun a => vecU8 (x25519PubFromSecretRef (Ratchet.clampScalar (u8Vec 32 a)))
-  sigSign := fun _ _ _ => []
-  scalarMul := realScalarMul
-  scalarAdd := realScalarAdd
-  kemKeyGen := kemKeyGen
-  pow8 := realPow8
-  isValidDhTriple := fun _ _ _ => false
-
-/-- Concrete XEdDSA signing over `realPEParams` (re-exported from `CryptoGames.XEdDSA`,
-definitionally equal to `xeddsaSignRef` over `realPEParams`). -/
-abbrev realXeddsaSign (sk m rand : List UInt8) : List UInt8 :=
-  CryptoGames.XEdDSA.realXeddsaSign sk m rand
-
-/-- Concrete Curve25519 DDH-oracle predicate matching `SignalPqxdh.isValidDhTripleRef` over
-`realPEParams` and `realPow8`. -/
-noncomputable def realIsValidDhTriple (A B Z : List UInt8) : Bool :=
-  let P := modelPrims (realUnreachedPrimsBase (fun _ => ([], []))) realPEParams
-  @decide (SignalPqxdh.isValidDhTripleRef P A B Z) (Classical.propDecidable _)
-
-/-- Concrete `UnreachedPqxdhPrimitives` at `realPEParams`: fixes all 6 Curve25519/XEdDSA fields
-(`sigPkGen`, `sigSign`, `scalarMul`, `scalarAdd`, `pow8`, `isValidDhTriple`), leaving only
-Kyber-1024 `kemKeyGen` parameterized. -/
-noncomputable def realUnreachedPrims (kemKeyGen : List UInt8 → List UInt8 × List UInt8) :
-    UnreachedPqxdhPrimitives :=
-  { realUnreachedPrimsBase kemKeyGen with
-    sigSign := realXeddsaSign
-    isValidDhTriple := realIsValidDhTriple }
-
 
 /-! ## Excused aborts -/
 

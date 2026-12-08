@@ -19,7 +19,7 @@ public import Computational.Specifications.MainSecurity.RAMAdversaryNative
 unfolded by the promoted `HeadlineClean.lean` statements (see `Computational/docs/TRUSTED_BASE.md`
 for the exact trusted-vs-checked partition). Its
 import closure contains only `MainSecurity/{BitCodec,OracleWordRAM,RAMCore,RAMAdversaryNative}`
-and Mathlib/VCVio — nothing from `Reductions/ReductionDsl/` or `Proofs/`.
+and Mathlib/VCVio — nothing from `Proofs/ReductionDsl/` or `Proofs/`.
 
 Isolates the raw transdichotomous Word-RAM scalars and side conditions currently repeated across
 the four promoted headline specifications:
@@ -51,11 +51,11 @@ open MainSecurity
 
 The `w`-bit address space `[0, 2 ^ w)` is partitioned into 16 disjoint banks of `2 ^ (w - 4)`
 words so multi-hop reductions can relocate the inner adversary without bank collisions:
-* `single` (`2 ^ (w - 4)`, 1/16th): Lemma 1 (`PqxdhKeyIndAbstractδAt`,
-  `PqxdhAuth1KeyAbstractδAt`) and the Main CLI theorem (`CliPqxdhSecurityForAbstractAt`).
-* `double` (`2 * 2 ^ (w - 4)`, 1/8th): Lemma 3 (`ModelSecureAbstractAt`).
-* `quad` (`4 * 2 ^ (w - 4)`, 1/4th): Lemma 2 (`SessionSecureAbstractAt`) and intermediate
-  `KeyIndMPrimRAMWithin` (`Composition/HeadlineAbstract.lean`). -/
+* `single` (`2 ^ (w - 4)`, 1/16th): Lemma 1 (`PqxdhKeyIndSecureAt`,
+  `PqxdhAuth1KeySecureAt`) and the Main CLI theorem (`CliKeygenRunnerSecure`, `CliRunnerSecure`).
+* `double` (`2 * 2 ^ (w - 4)`, 1/8th): Lemma 3 (`ModelSecureAt`).
+* `quad` (`4 * 2 ^ (w - 4)`, 1/4th): Lemma 2 (`SessionSecureAt`) and intermediate
+  `KeyIndMPrimRAMWithin` (`Composition/AbstractInSec.lean`). -/
 inductive AddressBankCap where
   | single
   | double
@@ -68,25 +68,6 @@ def AddressBankCap.toNat (cap : AddressBankCap) (w : ℕ) : ℕ :=
   | .single => 2 ^ (w - 4)
   | .double => 2 * 2 ^ (w - 4)
   | .quad   => 4 * 2 ^ (w - 4)
-
-@[simp] theorem AddressBankCap.toNat_single (w : ℕ) :
-    AddressBankCap.single.toNat w = 2 ^ (w - 4) := rfl
-
-@[simp] theorem AddressBankCap.toNat_double (w : ℕ) :
-    AddressBankCap.double.toNat w = 2 * 2 ^ (w - 4) := rfl
-
-@[simp] theorem AddressBankCap.toNat_quad (w : ℕ) :
-    AddressBankCap.quad.toNat w = 4 * 2 ^ (w - 4) := rfl
-
-/-- Every address-bank ceiling fits strictly inside a `w`-bit word whenever `4 ≤ w`. -/
-theorem AddressBankCap.fits_toNat (cap : AddressBankCap) {w : ℕ} (hw : 4 ≤ w) :
-    Fits w (cap.toNat w) := by
-  unfold Fits
-  have hpow : 2 ^ w = 16 * 2 ^ (w - 4) := by
-    have hsplit : w = (w - 4) + 4 := by omega
-    conv_lhs => rw [hsplit, Nat.pow_add, Nat.mul_comm]
-  have hpos : 0 < 2 ^ (w - 4) := Nat.two_pow_pos (w - 4)
-  cases cap <;> simp only [AddressBankCap.toNat, hpow] <;> omega
 
 /-! ## 2. Machine parameters, adversary resources, and admissible budgets -/
 
@@ -194,56 +175,9 @@ theorem ramWidthOK_iff_lt_pow {w T n : ℕ} :
   have hpos : (T + n + 1) * (w + 1) ≠ 0 := Nat.mul_ne_zero (Nat.succ_ne_zero _) (Nat.succ_ne_zero _)
   rw [Nat.add_one_le_iff, Nat.log_lt_iff_lt_pow (by decide) hpos]
 
-/-- Exact unbundling equivalence between universal quantification over `AdmissibleBudget req`
-and the raw four-variable quantifier list `(w n T D : ℕ)` with explicit side conditions. -/
-theorem forall_admissibleBudget_iff (req : MachineReq) (P : ℕ → ℕ → ℕ → ℕ → Prop) :
-    (∀ b : AdmissibleBudget req, P b.w b.n b.steps b.advice) ↔
-      ∀ (w n T D : ℕ),
-        RAMWordWindow w →
-        req.minWire ≤ n →
-        RAMWidthOK w (req.addrScale * req.addrBudget T n) (req.ioBound n) →
-        Fits w (req.linkFactor * D + req.reductionAdvice) →
-        P w n T D := by
-  constructor
-  · intro h w n T D hWin hMin hW hFit
-    exact h ⟨w, n, T, D, hWin, hMin, hW, hFit⟩
-  · intro h b
-    exact h b.w b.n b.steps b.advice b.hWindow b.hWireMin b.hWidthOK b.hAdviceFits
-
-/-- Unbundling equivalence for headlines imposing the wire ceiling `n ≤ ramWireMax` (Lemma 1). -/
-theorem forall_admissibleBudget_wireMax_iff (req : MachineReq) (P : ℕ → ℕ → ℕ → ℕ → Prop) :
-    (∀ b : AdmissibleBudget req, b.n ≤ ramWireMax → P b.w b.n b.steps b.advice) ↔
-      ∀ (w n T D : ℕ),
-        RAMWordWindow w →
-        req.minWire ≤ n →
-        n ≤ ramWireMax →
-        RAMWidthOK w (req.addrScale * req.addrBudget T n) (req.ioBound n) →
-        Fits w (req.linkFactor * D + req.reductionAdvice) →
-        P w n T D := by
-  constructor
-  · intro h w n T D hWin hMin hMax hW hFit
-    exact h ⟨w, n, T, D, hWin, hMin, hW, hFit⟩ hMax
-  · intro h b hMax
-    exact h b.w b.n b.steps b.advice b.hWindow b.hWireMin hMax b.hWidthOK b.hAdviceFits
-
-/-- Unbundling equivalence when `req.linkFactor = 1` and `req.reductionAdvice = 0`
-(simplifying `Fits w (1 * D + 0)` to `Fits w D`, as in Lemmas 1 and 2). -/
-theorem forall_admissibleBudget_directAdvice_iff (req : MachineReq)
-    (hLink : req.linkFactor = 1) (hRed : req.reductionAdvice = 0)
-    (P : ℕ → ℕ → ℕ → ℕ → Prop) :
-    (∀ b : AdmissibleBudget req, P b.w b.n b.steps b.advice) ↔
-      ∀ (w n T D : ℕ),
-        RAMWordWindow w →
-        req.minWire ≤ n →
-        RAMWidthOK w (req.addrScale * req.addrBudget T n) (req.ioBound n) →
-        Fits w D →
-        P w n T D := by
-  rw [forall_admissibleBudget_iff]
-  simp only [hLink, hRed, Nat.one_mul, Nat.add_zero]
-
 /-! ## 4. Named advice-budget profiles matching `HEAD` defaults -/
 
-/-- Advice-bit budgets for Lemma 1 (`Pqxdh/Security/HeadlineAbstract.lean`):
+/-- Advice-bit budgets for Lemma 1 (`Pqxdh/Security/HeadlineClean.lean`):
 * `keyInd = 2 ^ 27` (`16 MiB`): 3 macro-free PQXDH `KeyInd` reductions.
 * `auth   = 2 ^ 30` (`128 MiB`): 7 macro-free PQXDH `Auth` reductions. -/
 structure PqxdhAdvice where
@@ -254,7 +188,7 @@ structure PqxdhAdvice where
 /-- Default Lemma 1 advice profile (`keyInd = 2 ^ 27`, `auth = 2 ^ 30`). -/
 def PqxdhAdvice.default : PqxdhAdvice := {}
 
-/-- Advice-bit budget for Lemma 2 (`Session/HeadlineAbstract.lean`):
+/-- Advice-bit budget for Lemma 2 (`Session/HeadlineClean.lean`):
 * `session = 2 ^ 33` (`1 GiB`): site-aware tight bank relocation across all 34 Session
   reductions (`≤ 8` stages + driver/capper glue). -/
 structure SessionAdvice where
@@ -264,7 +198,7 @@ structure SessionAdvice where
 /-- Default Lemma 2 advice profile (`session = 2 ^ 33`). -/
 def SessionAdvice.default : SessionAdvice := {}
 
-/-- Advice-bit budgets for Lemma 3 (`Composition/HeadlineAbstract.lean`), all with flat exponent `1`
+/-- Advice-bit budgets for Lemma 3 (`Composition/HeadlineClean.lean`), all with flat exponent `1`
 on `ramLinkFactor`:
 * `comp       = 2 ^ 28` (`32 MiB`): multi-session `kindRed` composition reduction.
 * `keyIndPrim = 2 ^ 31` (`256 MiB`): flat-linked Clause-2 PQXDH primitive reductions.
@@ -278,8 +212,8 @@ structure CompositionAdvice where
 /-- Default Lemma 3 advice profile (`comp = 2 ^ 28`, `keyIndPrim = 2 ^ 31`, `session = 2 ^ 33`). -/
 def CompositionAdvice.default : CompositionAdvice := {}
 
-/-- Advice-bit budgets for the Main CLI theorem (`LibsignalCli/HeadlineAbstract.lean`), all with
-flat exponent `1` on `ramLinkFactor`:
+/-- Advice-bit budgets for the Main CLI theorem (`LibsignalCli/HeadlineKeygenClean.lean`,
+`LibsignalCli/HeadlineClean.lean`), all with flat exponent `1` on `ramLinkFactor`:
 * `cli        = 2 ^ 29` (`64 MiB`): flat-linked 2-stage (`adapter + kindRed`) Clause-1 reduction.
 * `keyIndPrim = 2 ^ 31` (`256 MiB`): flat-linked 3-stage (`adapter + kindRed + PQXDH`) Clause-2
   reductions.

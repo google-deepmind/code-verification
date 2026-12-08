@@ -29,14 +29,12 @@ section Constructors
 
 variable [BytesFunctor] [BytesFunctor.Has SubF]
 
-theorem trWireMsgFields?_trWireMsg (v: UInt8) (rk: Bytes) (c pc: UInt32) (ct pq: Bytes)
-    (ev: EncodingVariation) :
+theorem trWireMsgFields?_trWireMsg (v: UInt8) (rk: Bytes) (c pc: UInt32) (ct pq: Bytes) (ev: EncodingVariation) :
     trWireMsgFields? (trWireMsg v rk c pc ct pq ev) = some ⟨v, rk, c, pc, ct, pq, ev⟩ := by
   simp only [trWireMsgFields?, trWireMsg]
   grind
 
-theorem trWireMsg_of_fields? {b: Bytes} {x: TrWireMsg.SubF Bytes}
-    (h: trWireMsgFields? b = some x) :
+theorem trWireMsg_of_fields? {b: Bytes} {x: TrWireMsg.SubF Bytes} (h: trWireMsgFields? b = some x) :
     b = trWireMsg x.version x.senderRatchetKey x.counter x.previousCounter x.ciphertext
       x.pqRatchet x.encodingVariation := by
   have := Bytes.pack_view? TrWireMsg.SubF b
@@ -65,8 +63,7 @@ theorem attacker_knows_trWireMsg_args (v: UInt8) (rk: Bytes) (c pc: UInt32) (ct 
     (trWireMsg v rk c pc ct pq ev).AttackerKnows tr →
     rk.AttackerKnows tr ∧ ct.AttackerKnows tr ∧ pq.AttackerKnows tr := by
   intro h
-  have arg : ∀ out, (out = rk ∨ out = ct ∨ out = pq) →
-      out.AttackerKnows tr := fun out hout => by
+  have arg : ∀ out, (out = rk ∨ out = ct ∨ out = pq) → out.AttackerKnows tr := fun out hout => by
     apply Bytes.AttackerKnows.prove trWireMsgArg.attackerKnowledge
     exact ⟨⟨v, rk, c, pc, ct, pq, ev⟩, h, hout⟩
   exact ⟨arg _ (by simp), arg _ (by simp), arg _ (by simp)⟩
@@ -91,35 +88,27 @@ def TrWireMsg.invariants: Bytes.PartialInvariants TrWireMsg.SubF where
   invariant := fun {senderRatchetKey := rk, ciphertext := ct, pqRatchet := pq, ..} rec tr =>
     (rec rk) tr ∧ (rec ct) tr ∧ (rec pq) tr
 
-theorem TrWireMsg.invariantsProofs [BytesInvariants]:
-    Bytes.PartialInvariantsProofs TrWireMsg.invariants where
+theorem TrWireMsg.invariantsProofs [BytesInvariants]: Bytes.PartialInvariantsProofs TrWireMsg.invariants where
 
 end Definition
 
-#combine into
-  BytesInvariants,
-  BytesInvariantsProofs
-from
-  TrWireMsg,
+#combine into BytesInvariants, BytesInvariantsProofs
+from TrWireMsg,
 
 variable [ExecTraceTypes] [ProofTraceTypes]
 variable [BytesFunctor] [BytesFunctor.Has SubF]
 variable [BytesInvariants] [BytesInvariants.Has invariants]
 
 @[simp]
-theorem trWireMsg.label
-    (v: UInt8) (rk: Bytes) (c pc: UInt32) (ct pq: Bytes) (ev: EncodingVariation)
+theorem trWireMsg.label (v: UInt8) (rk: Bytes) (c pc: UInt32) (ct pq: Bytes) (ev: EncodingVariation)
     (tr: ProofTrace) :
-    (trWireMsg v rk c pc ct pq ev).label tr =
-      Label.meet (rk.label tr) (Label.meet (ct.label tr) (pq.label tr)) := by
+    (trWireMsg v rk c pc ct pq ev).label tr = Label.meet (rk.label tr) (Label.meet (ct.label tr) (pq.label tr)) := by
   simp [trWireMsg, Bytes.label.eq, TrWireMsg.invariants]
 
 @[simp]
-theorem trWireMsg.Invariant
-    (v: UInt8) (rk: Bytes) (c pc: UInt32) (ct pq: Bytes) (ev: EncodingVariation)
+theorem trWireMsg.Invariant (v: UInt8) (rk: Bytes) (c pc: UInt32) (ct pq: Bytes) (ev: EncodingVariation)
     (tr: ProofTrace) :
-    (trWireMsg v rk c pc ct pq ev).Invariant tr =
-      (rk.Invariant tr ∧ ct.Invariant tr ∧ pq.Invariant tr) := by
+    (trWireMsg v rk c pc ct pq ev).Invariant tr = (rk.Invariant tr ∧ ct.Invariant tr ∧ pq.Invariant tr) := by
   simp [trWireMsg, Bytes.Invariant.eq, TrWireMsg.invariants]
 
 end Invariants
@@ -152,9 +141,7 @@ end AttackerKnowledgeTheorem
 
 section AttackerKnowledgeTheorem
 
-#combine [BytesFunctor.Has SubF] [BytesInvariants.Has invariants] into
-  SubAttackerKnowledgeTheorem' from
-  trWireMsg,
+#combine [BytesFunctor.Has SubF] [BytesInvariants.Has invariants] into SubAttackerKnowledgeTheorem' from trWireMsg,
   trWireMsgArg,
 
 end AttackerKnowledgeTheorem

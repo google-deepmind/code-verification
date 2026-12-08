@@ -36,8 +36,8 @@ namespace VerifiedLibraries.MuslRust
 
 open Arm64
 open Arm64.Process
-open Carbon
-open Carbon.ObjLink
+open AtomSep
+open AtomSep.ObjLink
 
 private theorem with_atom_svc_word {onExit : ProcessOutcome → Prop}
     {Q : SepProp} (atom : CodeAtom) {pl : LinkPlacement} (off : Nat)
@@ -103,8 +103,8 @@ private theorem mono_ret_post {onExit : ProcessOutcome → Prop} {pc : BitVec 64
   exact sepConj_mono_right _ (sepConj_mono_right _ (sepConj_mono_right _ (hq rb')))
 
 private theorem readSlice_zero_leBytes64_pair (a b : BitVec 64) :
-    Carbon.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
-  unfold Carbon.Pure.readSlice
+    AtomSep.Pure.readSlice (leBytes64 a ++ leBytes64 b) 0 16 = leBytes64 a ++ leBytes64 b := by
+  unfold AtomSep.Pure.readSlice
   rw [List.drop_zero, List.take_of_length_le (by simp)]
 
 private theorem extract_pre_pure {ctx : SepProp} {rb : MachineRegs} {cap : Nat} {φ : Prop}
@@ -139,7 +139,7 @@ private theorem step_mmap_ccmn_eq {onExit : ProcessOutcome → Prop} {pl : LinkP
 private theorem not_gt_off_max_of_size36 {len : BitVec 64}
     (hsize36 : Arm64.pageAlignUp len.toNat ≤ 2 ^ 36) :
     ¬ (0x7ffffffffffffffe#64 < len) := by
-  have hle_pg : len.toNat ≤ Arm64.pageAlignUp len.toNat := Carbon.Pure.le_pageAlignUp len.toNat
+  have hle_pg : len.toNat ≤ Arm64.pageAlignUp len.toNat := AtomSep.Pure.le_pageAlignUp len.toNat
   have hpow : (2 : Nat) ^ 36 ≤ 2 ^ 48 := by decide
   have hle := Pure.le_off_max_of_le_user_va (len := len) (by omega)
   rw [BitVec.lt_def]

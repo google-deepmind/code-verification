@@ -23,7 +23,7 @@ public import ProofLib.Process.StaticCarve
      `Reaches.step_sys_brk_grow_zero_det_in_ctx`, and page-aligned
      `Reaches.step_sys_brk_grow_zero_aligned_det_in_ctx`) yielding exclusive RW zero-initialized
      bytes `ptsTo ... .full (List.replicate len 0#8) ∗ anonRange ...` at `0` `vaSlots` cost.
-  2. Post-`execve` unmapped heap-to-stack gap proof (`Carbon.Process.loadState_unmapped_brk_gap`),
+  2. Post-`execve` unmapped heap-to-stack gap proof (`AtomSep.Process.loadState_unmapped_brk_gap`),
      whole-binary `ElfRunsTo` / `ElfCorrect` / `ElfSafe` adequacy bridges seeded with
      `brkUnmapped img.brkStart.toNat STACK_BASE_MIN`, and `world_init_brk_of_carve_static`.
 -/
@@ -32,7 +32,7 @@ set_option autoImplicit false
 
 public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64
 open Arm64.Process hiding pageAlignUp
@@ -418,7 +418,6 @@ theorem loadState_world_init_with_sigs_brk {lo hi : Nat}
   obtain ⟨_, hsas⟩ := loadState_vaSlots_and_sigAltStack hvalid hbrk hload
   have hsa := loadState_sigActions hload
   obtain ⟨hsm, hsp⟩ := loadState_sigMask_and_sigPending hload
-  obtain ⟨horc, hoidx⟩ := loadState_oracle_and_idx hload
   have hstdin : s0.fs.stdin = inputs.stdin := by rw [hfs]; rfl
   have hfdc : countFreeDynamicFds s0.fs = FsState.maxOpenFds - 3 := by
     rw [hfs]; exact countFreeDynamicFds_initFsState inputs
@@ -444,15 +443,13 @@ theorem loadState_world_init_with_sigs_brk {lo hi : Nat}
     fsEntries .full (initFsState inputs).entries ∗
     memPool s0.mem (fun a => decide (a.toNat < STACK_BASE_MIN))
   have hworld : fullStateWorldBrk lo hi s0 =
-      ((oracleOwn .full inputs.init.oracle ∗ oracleIdxOwn 0) ∗
-       (Wpre ∗ memPool s0.mem (fun a => decide (STACK_BASE_MIN ≤ a.toNat)))) := by
+      (Wpre ∗ memPool s0.mem (fun a => decide (STACK_BASE_MIN ≤ a.toNat))) := by
     rw [fullStateWorldBrk_eq, stateBaseWorldBrk_eq, hstdin, hregs, htp, hbrks, hbrke, hpm, hfdc,
-      hsa, hsas, hsm, hsp, horc, hoidx, hout, herr, hent,
+      hsa, hsas, hsm, hsp, hout, herr, hent,
       memPool_split_at_bound s0.mem STACK_BASE_MIN]
     dsimp only [Wpre]
     ac_rfl
   rw [hworld]
-  refine Entails.trans (sepConj_elim_right _ _) ?_
   refine Entails.trans
     (Entails.trans
       (sepConj_mono_right Wpre (loadState_stack_extract hvalid hbrk hload))
@@ -556,4 +553,4 @@ theorem world_init_brk_of_carve_static {elfBytes : List (BitVec 8)} {img : ElfIm
 
 end Process
 
-end Carbon
+end AtomSep

@@ -82,7 +82,7 @@ open Computational.Proofs.WordRAM.Form1.HeadlineCapsBounded (ckAdvOf_bounded cpa
 open Computational.Proofs.WordRAM.Form1.NativeCodecsLawful (lawful_primPrfHmac_domain
   lawful_primPrfHmac_sigma lawful_primPrfMsgKeys_domain lawful_primPrfMsgKeys_sigma
   lawful_primSigDdh_domain lawful_primSigDdh_sigma lawful_prim_domain lawful_prim_sigma)
-open Computational.Proofs.WordRAM.Form1.Pqxdh.Assembly (AuthAdvLink AuthReds KeyIndAdvLink
+open Computational.Proofs.WordRAM.Form1.Pqxdh.Assembly (AuthAdvLink AuthM5Reds AuthReds KeyIndAdvLink
   KeyIndReds)
 open Computational.Proofs.WordRAM.Form1.Pqxdh.AssemblyKind (auth1KeyKind_boundδ)
 open Computational.Proofs.SignalPqxdh.Delta.KindSplit.KeyInd1KeyKindProgs
@@ -1074,17 +1074,21 @@ end ResWiresForAbstract
         GapDhWithSign P P.isValidDhTriple P.pow8 (RD.gdh b A)
 
 /-- `Auth` RAM-to-DSL advantage link under `CryptoWellFormedPrimitivesδ P` and
-`SpqrOutBoundedLinear P` (avoiding any unguarded SPQR quantifier over arbitrary `P`). -/
+`SpqrOutBoundedLinear P` (10 Audit-M5 arms, avoiding any unguarded SPQR quantifier over arbitrary `P`). -/
 @[expose] def AuthAdvLinkSpqr (S : Setup) (RD : Auth1KeyReductionFamily S) (b : QueryBudget)
-    (w : ℕ) (R : AuthReds) (A : BoundedAdv (AuthAdversary S) b) : Prop :=
+    (w : ℕ) (R : AuthM5Reds) (A : BoundedAdv (AuthAdversary S) b) : Prop :=
   ∀ P : Primitives, CryptoWellFormedPrimitivesδ P → SpqrOutBoundedLinear P →
     GapSigEufCma P P.isValidDhTriple (R.sigAdv S b w A) =
         GapSigEufCma P P.isValidDhTriple (RD.sig b A) ∧
       KemShCr P (R.shcrAdv S b w A) = KemShCr P (RD.shcr b A) ∧
-      GapDhWithSign P P.isValidDhTriple P.pow8 (R.gdhAdv S b w A) =
-        GapDhWithSign P P.isValidDhTriple P.pow8 (RD.gdh b A) ∧
-      PrfChainKey P (R.ckAdv S b w A) = PrfChainKey P (RD.ck b A) ∧
-      PrfMsgKeys P (R.mkAdv S b w A) = PrfMsgKeys P (RD.mk b A) ∧
+      GapDhWithSign P P.isValidDhTriple P.pow8 (R.gdhSendAdv S b w A) =
+        GapDhWithSign P P.isValidDhTriple P.pow8 (RD.gdhSend b A) ∧
+      GapDhWithSign P P.isValidDhTriple P.pow8 (R.gdhRecvAdv S b w A) =
+        GapDhWithSign P P.isValidDhTriple P.pow8 (RD.gdhRecv b A) ∧
+      PrfChainKey P (R.ckSendAdv S b w A) = PrfChainKey P (RD.ckSend b A) ∧
+      PrfChainKey P (R.ckRecvAdv S b w A) = PrfChainKey P (RD.ckRecv b A) ∧
+      PrfMsgKeys P (R.mkSendAdv S b w A) = PrfMsgKeys P (RD.mkSend b A) ∧
+      PrfMsgKeys P (R.mkRecvAdv S b w A) = PrfMsgKeys P (RD.mkRecv b A) ∧
       AeadIndCpa P (R.cpaAdv S b w A) = AeadIndCpa P (RD.cpa b A) ∧
       PrfHmac P (R.intAdv S b w A) = PrfHmac P (RD.int b A)
 
@@ -1120,11 +1124,12 @@ end ResWiresForAbstract
             (GapDhWithSign P P.isValidDhTriple P.pow8 gdh)
 
 /-- Form-1 `Auth` transducer existence at advice parameter `D_red` and I/O allowance
-`authNIO n = max (n + 2 ^ 18) (2 ^ 20)`. -/
+`authNIO n = max (n + 2 ^ 18) (2 ^ 20)` (10 Audit-M5 arms). -/
 @[expose] def Form1Auth1KeyForAbstract (D_red : ℕ) (S : Setup) : Prop :=
   ∀ (b : QueryBudget) (w n : ℕ), UnboundedAuthSide S b w n →
   let nIO := authNIO n
-  ∃ (Rsig Rgdh Rck Rmk Rint : OracleRAMTransducer) (Rshcr Rcpa : TwoStageRAMTransducer),
+  ∃ (Rsig RgdhSend RgdhRecv RckSend RckRecv RmkSend RmkRecv Rint : OracleRAMTransducer)
+    (Rshcr Rcpa : TwoStageRAMTransducer),
     RAMRedForAbstract D_red S b w n nIO (b.q_ro + b.q_roRoot) (authKindCounts b) pqChalAnsBudget
       SigInHonest SigDdhAnsHonest sigChalPreds
       ![2 * min S.N_spk_tot S.N_recv, authGdhQueryBudget S b, gdhPrimQueryBudget S b]
@@ -1132,16 +1137,26 @@ end ResWiresForAbstract
     RAMRedForAbstract D_red S b w n nIO (b.q_ro + b.q_roRoot) (authKindCounts b) pqChalAnsBudget
       GdhInHonest SigDdhAnsHonest gdhChalPreds
       ![authGdhQueryBudget S b, 2 * min S.N_spk_tot S.N_recv, gdhPrimQueryBudget S b]
-      (gdhWire (authGame S)) Rgdh (AuthAdvOK S b) ∧
+      (gdhWire (authGame S)) RgdhSend (AuthAdvOK S b) ∧
+    RAMRedForAbstract D_red S b w n nIO (b.q_ro + b.q_roRoot) (authKindCounts b) pqChalAnsBudget
+      GdhInHonest SigDdhAnsHonest gdhChalPreds
+      ![authGdhQueryBudget S b, 2 * min S.N_spk_tot S.N_recv, gdhPrimQueryBudget S b]
+      (gdhWire (authGame S)) RgdhRecv (AuthAdvOK S b) ∧
     RAMRed2ForAbstract D_red S b w n nIO (b.q_ro + b.q_roRoot) (authKindCounts b) ShcrIn₁Honest
       ShcrIn₂Honest (primQueryBudget S b) (shcrWire (authGame S)) Rshcr (fun _ => True)
       (AuthAdvOK S b) ∧
     RAMRedForAbstract D_red S b w n nIO (b.q_ro + b.q_roRoot) (authKindCounts b) pqPrimAnsBudget
-      CkInHonest PrimAnsHonest primChalPreds ![primQueryBudget S b] (ckWire (authGame S)) Rck
+      CkInHonest PrimAnsHonest primChalPreds ![primQueryBudget S b] (ckWire (authGame S)) RckSend
+      (AuthAdvOK S b) ∧
+    RAMRedForAbstract D_red S b w n nIO (b.q_ro + b.q_roRoot) (authKindCounts b) pqPrimAnsBudget
+      CkInHonest PrimAnsHonest primChalPreds ![primQueryBudget S b] (ckWire (authGame S)) RckRecv
       (AuthAdvOK S b) ∧
     RAMRedForAbstract D_red S b w n nIO (b.q_ro + b.q_roRoot) (authKindCounts b) pqChalAnsBudget
       UnitInHonest MkAnsHonest mkChalPreds ![S.N_recv_tot + 1, primQueryBudget S b]
-      (mkWire (authGame S)) Rmk (AuthAdvOK S b) ∧
+      (mkWire (authGame S)) RmkSend (AuthAdvOK S b) ∧
+    RAMRedForAbstract D_red S b w n nIO (b.q_ro + b.q_roRoot) (authKindCounts b) pqChalAnsBudget
+      UnitInHonest MkAnsHonest mkChalPreds ![S.N_recv_tot + 1, primQueryBudget S b]
+      (mkWire (authGame S)) RmkRecv (AuthAdvOK S b) ∧
     RAMRed2ForAbstract D_red S b w n nIO (b.q_ro + b.q_roRoot) (authKindCounts b) UnitInHonest
       CpaIn₂Honest (primQueryBudget S b) (cpaWire (authGame S)) Rcpa (cpaChOK n)
       (AuthAdvOK S b) ∧
@@ -1152,25 +1167,32 @@ end ResWiresForAbstract
       let sig := sigAdvOf w Rsig (authGame S) A.1.run b.q_total
         (2 * min S.N_spk_tot S.N_recv) (authGdhQueryBudget S b) (gdhPrimQueryBudget S b)
       let shcr := shcrAdvOf w Rshcr (authGame S) A.1.run b.q_total (primQueryBudget S b)
-      let gdh := gdhAdvOf w Rgdh (authGame S) A.1.run b.q_total
+      let gdhSend := gdhAdvOf w RgdhSend (authGame S) A.1.run b.q_total
         (authGdhQueryBudget S b) (2 * min S.N_spk_tot S.N_recv) (gdhPrimQueryBudget S b)
-      let ck := ckAdvOf w Rck (authGame S) A.1.run b.q_total (primQueryBudget S b)
-      let mk := mkAdvOf w Rmk (authGame S) A.1.run b.q_total (S.N_recv_tot + 1)
+      let gdhRecv := gdhAdvOf w RgdhRecv (authGame S) A.1.run b.q_total
+        (authGdhQueryBudget S b) (2 * min S.N_spk_tot S.N_recv) (gdhPrimQueryBudget S b)
+      let ckSend := ckAdvOf w RckSend (authGame S) A.1.run b.q_total (primQueryBudget S b)
+      let ckRecv := ckAdvOf w RckRecv (authGame S) A.1.run b.q_total (primQueryBudget S b)
+      let mkSend := mkAdvOf w RmkSend (authGame S) A.1.run b.q_total (S.N_recv_tot + 1)
+        (primQueryBudget S b)
+      let mkRecv := mkAdvOf w RmkRecv (authGame S) A.1.run b.q_total (S.N_recv_tot + 1)
         (primQueryBudget S b)
       let cpa := cpaAdvOf w Rcpa (authGame S) A.1.run b.q_total (primQueryBudget S b)
       let int := intAdvOf w Rint (authGame S) A.1.run b.q_total (S.N_recv_tot + 1)
         (primQueryBudget S b)
-      sig.Bounded ∧ shcr.Bounded ∧ gdh.Bounded ∧ ck.Bounded ∧ mk.Bounded ∧ cpa.Bounded ∧
-      int.Bounded ∧
+      sig.Bounded ∧ shcr.Bounded ∧ gdhSend.Bounded ∧ gdhRecv.Bounded ∧
+      ckSend.Bounded ∧ ckRecv.Bounded ∧ mkSend.Bounded ∧ mkRecv.Bounded ∧
+      cpa.Bounded ∧ int.Bounded ∧
       ∀ (P : Primitives), CryptoWellFormedPrimitivesδ P → SpqrOutBoundedLinear P →
       ∀ (δ : ℝ≥0∞), KemDeltaCorrect P δ →
         Auth1KeyAdvantage S P A.1 ≤
           pqxdhAuthAdvantageBoundδ S b.q_roRoot δ
             (GapSigEufCma P P.isValidDhTriple sig)
             (KemShCr P shcr)
-            (GapDhWithSign P P.isValidDhTriple P.pow8 gdh)
-            (PrfChainKey P ck)
-            (PrfMsgKeys P mk)
+            (max (GapDhWithSign P P.isValidDhTriple P.pow8 gdhSend)
+                 (GapDhWithSign P P.isValidDhTriple P.pow8 gdhRecv))
+            (max (PrfChainKey P ckSend) (PrfChainKey P ckRecv))
+            (max (PrfMsgKeys P mkSend) (PrfMsgKeys P mkRecv))
             (AeadIndCpa P cpa)
             (PrfHmac P int)
 
@@ -1196,33 +1218,46 @@ structure KeyIndUnboundedRAMHyps (D_red : ℕ) (S : Setup) (RD : KeyIndReduction
   link : ∀ b w n, UnboundedSide S b w n → ∀ A : BoundedAdv (KeyIndAdversary S) b,
     AllGameQueriesFit n A.1.run → KeyIndAdvLinkSpqr S RD b w (reds b w n) A
 
-/-- **Named Form-1 hypotheses for `Auth`** relative to a DSL family `RD`. -/
+/-- **Named Form-1 hypotheses for `Auth`** relative to a DSL family `RD` (10 Audit-M5 arms). -/
 structure Auth1KeyUnboundedRAMHyps (D_red : ℕ) (S : Setup) (RD : Auth1KeyReductionFamily S)
     (advOK : QueryBudget → OracleComp (unifSpec + authSpec S) Bool → Prop :=
       fun _ _ => True) where
-  reds : QueryBudget → ℕ → ℕ → AuthReds
+  reds : QueryBudget → ℕ → ℕ → AuthM5Reds
   sigRes : ∀ b w n, UnboundedAuthSide S b w n →
     Res1ForAbstract D_red S b w n (authNIO n) (b.q_ro + b.q_roRoot) (authKindCounts b)
       pqChalAnsBudget SigInHonest SigDdhAnsHonest sigChalPreds
       ![2 * min S.N_spk_tot S.N_recv, authGdhQueryBudget S b, gdhPrimQueryBudget S b]
       (sigWire (authGame S)) (reds b w n).sig (advOK b)
-  gdhRes : ∀ b w n, UnboundedAuthSide S b w n →
+  gdhSendRes : ∀ b w n, UnboundedAuthSide S b w n →
     Res1ForAbstract D_red S b w n (authNIO n) (b.q_ro + b.q_roRoot) (authKindCounts b)
       pqChalAnsBudget GdhInHonest SigDdhAnsHonest gdhChalPreds
       ![authGdhQueryBudget S b, 2 * min S.N_spk_tot S.N_recv, gdhPrimQueryBudget S b]
-      (gdhWire (authGame S)) (reds b w n).gdh (advOK b)
+      (gdhWire (authGame S)) (reds b w n).gdhSend (advOK b)
+  gdhRecvRes : ∀ b w n, UnboundedAuthSide S b w n →
+    Res1ForAbstract D_red S b w n (authNIO n) (b.q_ro + b.q_roRoot) (authKindCounts b)
+      pqChalAnsBudget GdhInHonest SigDdhAnsHonest gdhChalPreds
+      ![authGdhQueryBudget S b, 2 * min S.N_spk_tot S.N_recv, gdhPrimQueryBudget S b]
+      (gdhWire (authGame S)) (reds b w n).gdhRecv (advOK b)
   shcrRes : ∀ b w n, UnboundedAuthSide S b w n →
     Res2ForAbstract D_red S b w n (authNIO n) (b.q_ro + b.q_roRoot) (authKindCounts b)
       ShcrIn₁Honest ShcrIn₂Honest (primQueryBudget S b) (shcrWire (authGame S)) (reds b w n).shcr
       (fun _ => True) (advOK b)
-  ckRes : ∀ b w n, UnboundedAuthSide S b w n →
+  ckSendRes : ∀ b w n, UnboundedAuthSide S b w n →
     Res1ForAbstract D_red S b w n (authNIO n) (b.q_ro + b.q_roRoot) (authKindCounts b)
       pqPrimAnsBudget CkInHonest PrimAnsHonest primChalPreds ![primQueryBudget S b]
-      (ckWire (authGame S)) (reds b w n).ck (advOK b)
-  mkRes : ∀ b w n, UnboundedAuthSide S b w n →
+      (ckWire (authGame S)) (reds b w n).ckSend (advOK b)
+  ckRecvRes : ∀ b w n, UnboundedAuthSide S b w n →
+    Res1ForAbstract D_red S b w n (authNIO n) (b.q_ro + b.q_roRoot) (authKindCounts b)
+      pqPrimAnsBudget CkInHonest PrimAnsHonest primChalPreds ![primQueryBudget S b]
+      (ckWire (authGame S)) (reds b w n).ckRecv (advOK b)
+  mkSendRes : ∀ b w n, UnboundedAuthSide S b w n →
     Res1ForAbstract D_red S b w n (authNIO n) (b.q_ro + b.q_roRoot) (authKindCounts b)
       pqChalAnsBudget UnitInHonest MkAnsHonest mkChalPreds
-      ![S.N_recv_tot + 1, primQueryBudget S b] (mkWire (authGame S)) (reds b w n).msgk (advOK b)
+      ![S.N_recv_tot + 1, primQueryBudget S b] (mkWire (authGame S)) (reds b w n).mkSend (advOK b)
+  mkRecvRes : ∀ b w n, UnboundedAuthSide S b w n →
+    Res1ForAbstract D_red S b w n (authNIO n) (b.q_ro + b.q_roRoot) (authKindCounts b)
+      pqChalAnsBudget UnitInHonest MkAnsHonest mkChalPreds
+      ![S.N_recv_tot + 1, primQueryBudget S b] (mkWire (authGame S)) (reds b w n).mkRecv (advOK b)
   cpaRes : ∀ b w n, UnboundedAuthSide S b w n →
     Res2ForAbstract D_red S b w n (authNIO n) (b.q_ro + b.q_roRoot) (authKindCounts b)
       UnitInHonest CpaIn₂Honest (primQueryBudget S b) (cpaWire (authGame S)) (reds b w n).cpa
@@ -1262,22 +1297,28 @@ theorem pqxdhAuth1KeyForAbstract_of_hyps {D_red : ℕ} {S : Setup} {RD : Auth1Ke
       by intro _ _ h; first | exact h | trivial) :
     Form1Auth1KeyForAbstract D_red S := by
   intro b w n hs
-  refine ⟨(H.reds b w n).sig, (H.reds b w n).gdh, (H.reds b w n).ck, (H.reds b w n).msgk,
+  refine ⟨(H.reds b w n).sig, (H.reds b w n).gdhSend, (H.reds b w n).gdhRecv,
+    (H.reds b w n).ckSend, (H.reds b w n).ckRecv,
+    (H.reds b w n).mkSend, (H.reds b w n).mkRecv,
     (H.reds b w n).int, (H.reds b w n).shcr, (H.reds b w n).cpa,
     ((H.sigRes b w n hs).weaken_advOK (hAdv b)).ok_sig _,
-    ((H.gdhRes b w n hs).weaken_advOK (hAdv b)).ok_gdh _,
+    ((H.gdhSendRes b w n hs).weaken_advOK (hAdv b)).ok_gdh _,
+    ((H.gdhRecvRes b w n hs).weaken_advOK (hAdv b)).ok_gdh _,
     ((H.shcrRes b w n hs).weaken_advOK (hAdv b)).ok,
-    ((H.ckRes b w n hs).weaken_advOK (hAdv b)).ok_ck _,
-    ((H.mkRes b w n hs).weaken_advOK (hAdv b)).ok_mk _,
+    ((H.ckSendRes b w n hs).weaken_advOK (hAdv b)).ok_ck _,
+    ((H.ckRecvRes b w n hs).weaken_advOK (hAdv b)).ok_ck _,
+    ((H.mkSendRes b w n hs).weaken_advOK (hAdv b)).ok_mk _,
+    ((H.mkRecvRes b w n hs).weaken_advOK (hAdv b)).ok_mk _,
     ((H.cpaRes b w n hs).weaken_advOK (hAdv b)).ok,
     ((H.intRes b w n hs).weaken_advOK (hAdv b)).ok_int _, fun A hA => ?_⟩
   refine ⟨sigAdvOf_bounded _ _ _ _ _ _ _ _, shcrAdvOf_bounded _ _ _ _ _ _,
-    gdhAdvOf_bounded _ _ _ _ _ _ _ _, ckAdvOf_bounded _ _ _ _ _ _,
-    mkAdvOf_bounded _ _ _ _ _ _ _, cpaAdvOf_bounded _ _ _ _ _ _,
-    intAdvOf_bounded _ _ _ _ _ _ _, fun P hP hSpqr δ hδ => ?_⟩
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := H.link b w n hs A hA P hP hSpqr
+    gdhAdvOf_bounded _ _ _ _ _ _ _ _, gdhAdvOf_bounded _ _ _ _ _ _ _ _,
+    ckAdvOf_bounded _ _ _ _ _ _, ckAdvOf_bounded _ _ _ _ _ _,
+    mkAdvOf_bounded _ _ _ _ _ _ _, mkAdvOf_bounded _ _ _ _ _ _ _,
+    cpaAdvOf_bounded _ _ _ _ _ _, intAdvOf_bounded _ _ _ _ _ _ _, fun P hP hSpqr δ hδ => ?_⟩
+  obtain ⟨h1, h2, h3a, h3b, h4a, h4b, h5a, h5b, h6, h7⟩ := H.link b w n hs A hA P hP hSpqr
   refine (hB P hP δ hδ b A).trans_eq ?_
-  rw [← h1, ← h2, ← h3, ← h4, ← h5, ← h6, ← h7]
+  rw [← h1, ← h2, ← h3a, ← h3b, ← h4a, ← h4b, ← h5a, ← h5b, ← h6, ← h7]
   rfl
 
 /-- Kind-split instantiation of `Form1KeyIndForAbstract` via `pqxdhKeyInd1KeyKindCostedSims`. -/

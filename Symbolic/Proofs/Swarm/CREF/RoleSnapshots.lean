@@ -45,6 +45,8 @@ cref_hide_foreign_instances
 
 namespace Symbolic.Swarm.CREF
 
+open DY.ProtocolEvent (logEvent_eq_1)
+
 cref_open
 
 open TripleRatchet (TREvent TRState)
@@ -52,28 +54,24 @@ open PQXDH (PQXDHEvent)
 
 /-- Every `TRState` snapshot stored for `p` in `tr` has `st.initiator = decide (p = r.alice)`. -/
 @[expose] def RoleSnapshots (r : ProtocolSetup) (tr : ExecTrace) : Prop :=
-  ∀ (p : Participant) (st : TRState) (i : Nat),
-    (tr.at? i : Option (PersistentGlobalState.State.ExecEntryT
+  ∀ (p : Participant) (st : TRState) (i : Nat), (tr.at? i : Option (PersistentGlobalState.State.ExecEntryT
       (PersistentLocalState.LocalState TRState))) = some ⟨⟨p, st⟩⟩ →
     st.initiator = decide (p = r.alice)
 
-abbrev RoleStE :=
-  PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState TRState)
+abbrev RoleStE := PersistentGlobalState.State.ExecEntryT (PersistentLocalState.LocalState TRState)
 
 private theorem role_at?_none_of_ge {EntryT : Type} [TraceEntryHas EntryT ExecTrace.Entry]
     {tr : ExecTrace} {j : Nat} (hj : tr.length ≤ j) : (tr.at? j : Option EntryT) = none := by
   simp only [DY.Trace.at?, show ¬ j < tr.length by omega, dite_false]
 
-private theorem role_run_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β)
-    (tr : ExecTrace) :
+private theorem role_run_bind_fst {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
     ((x >>= f).run tr).1 =
       match (x.run tr).1 with
       | none => none
       | some a => ((f a).run (x.run tr).2.val).1 :=
   _root_.Symbolic.Proofs.Swarm.SharedLowHelpers.run_bind_fst x f tr
 
-private theorem role_run_bind_snd {α β : Type} (x : Traceful α) (f : α → Traceful β)
-    (tr : ExecTrace) :
+private theorem role_run_bind_snd {α β : Type} (x : Traceful α) (f : α → Traceful β) (tr : ExecTrace) :
     ((x >>= f).run tr).2.val =
       match (x.run tr).1 with
       | none => (x.run tr).2.val
@@ -82,10 +80,8 @@ private theorem role_run_bind_snd {α β : Type} (x : Traceful α) (f : α → T
 
 /-! ## No-new-state and no-session-effect frames -/
 
-theorem roleSnapshots_of_noNewSt {r : ProtocolSetup} {tr tr' : ExecTrace}
-    (hle : tr ≤ tr')
-    (hno : ∀ i, tr.length ≤ i → i < tr'.length → (tr'.at? i : Option RoleStE) = none)
-    (h : RoleSnapshots r tr) :
+theorem roleSnapshots_of_noNewSt {r : ProtocolSetup} {tr tr' : ExecTrace} (hle : tr ≤ tr')
+    (hno : ∀ i, tr.length ≤ i → i < tr'.length → (tr'.at? i : Option RoleStE) = none) (h : RoleSnapshots r tr) :
     RoleSnapshots r tr' := by
   intro p st i hat
   by_cases hi : i < tr.length
@@ -124,8 +120,7 @@ theorem roleSnapshots_of_movesFrom_invisibleNoEffect {r : ProtocolSetup} {tr : E
 /-- Running `x` from a `RoleSnapshots r` trace preserves `RoleSnapshots r` and establishes `Q`
 on any returned value. -/
 def RoleTraceful (r : ProtocolSetup) {α : Type} (Q : α → Prop) (x : Traceful α) : Prop :=
-  ∀ tr : ExecTrace, RoleSnapshots r tr →
-    RoleSnapshots r (x.run tr).2.val ∧ ∀ a, (x.run tr).1 = some a → Q a
+  ∀ tr : ExecTrace, RoleSnapshots r tr → RoleSnapshots r (x.run tr).2.val ∧ ∀ a, (x.run tr).1 = some a → Q a
 
 theorem roleSnapshots_of_xquietFrom {r : ProtocolSetup} {tr t : ExecTrace}
     (hle : tr ≤ t) (hq : XplSteps.XQuietFrom tr.length t) (h : RoleSnapshots r tr) :
@@ -137,8 +132,7 @@ theorem roleSnapshots_of_xquiet {r : ProtocolSetup} {α : Type} {x : Traceful α
     RoleSnapshots r (x.run tr).2.val :=
   roleSnapshots_of_xquietFrom (XplSteps.xrun_le x tr) (hq tr) h
 
-theorem RoleTraceful.of_xquiet {r : ProtocolSetup} {α : Type} {x : Traceful α}
-    (hq : XplSteps.XQuiet x) :
+theorem RoleTraceful.of_xquiet {r : ProtocolSetup} {α : Type} {x : Traceful α} (hq : XplSteps.XQuiet x) :
     RoleTraceful r (fun _ => True) x :=
   fun _ h => ⟨roleSnapshots_of_xquiet hq h, fun _ _ => trivial⟩
 
@@ -157,8 +151,7 @@ theorem RoleTraceful.failure {r : ProtocolSetup} {α : Type} {Q : α → Prop} :
   exact ⟨htr, fun _ hb => by cases hb⟩
 
 theorem RoleTraceful.bind {r : ProtocolSetup} {α β : Type} {Q₁ : α → Prop} {Q₂ : β → Prop}
-    {x : Traceful α} {f : α → Traceful β}
-    (hx : RoleTraceful r Q₁ x) (hf : ∀ a, Q₁ a → RoleTraceful r Q₂ (f a)) :
+    {x : Traceful α} {f : α → Traceful β} (hx : RoleTraceful r Q₁ x) (hf : ∀ a, Q₁ a → RoleTraceful r Q₂ (f a)) :
     RoleTraceful r Q₂ (x >>= f) := by
   intro tr htr
   rw [role_run_bind_snd, role_run_bind_fst]
@@ -201,8 +194,7 @@ theorem roleSnapshots_append_non_st {r : ProtocolSetup} {E : Type} [ExecTraceTyp
       cases hat
 
 theorem roleSnapshots_append_st {r : ProtocolSetup} {tr : ExecTrace} (me : Participant)
-    {st0 : TRState} (hst0 : st0.initiator = decide (me = r.alice))
-    (htr : RoleSnapshots r tr) :
+    {st0 : TRState} (hst0 : st0.initiator = decide (me = r.alice)) (htr : RoleSnapshots r tr) :
     RoleSnapshots r (tr.append (⟨⟨me, st0⟩⟩ : RoleStE)) := by
   intro p st i hat
   by_cases hi : i < tr.length
@@ -213,8 +205,7 @@ theorem roleSnapshots_append_st {r : ProtocolSetup} {tr : ExecTrace} (me : Parti
         simp only [DY.Trace.append_eq_1, DY.Trace.length_eq_2] at hi'
         omega
       subst heq
-      have hat' : ((tr.append (⟨⟨me, st0⟩⟩ : RoleStE)).at? tr.length : Option RoleStE) =
-          some ⟨⟨me, st0⟩⟩ :=
+      have hat' : ((tr.append (⟨⟨me, st0⟩⟩ : RoleStE)).at? tr.length : Option RoleStE) = some ⟨⟨me, st0⟩⟩ :=
         DY.Trace.at?_append tr (⟨⟨me, st0⟩⟩ : RoleStE)
       rw [hat'] at hat
       cases hat
@@ -222,8 +213,7 @@ theorem roleSnapshots_append_st {r : ProtocolSetup} {tr : ExecTrace} (me : Parti
     · rw [role_at?_none_of_ge (Nat.le_of_not_lt hi')] at hat
       cases hat
 
-theorem RoleTraceful.getEntry_st (r : ProtocolSetup) (j : Nat) :
-    RoleTraceful r
+theorem RoleTraceful.getEntry_st (r : ProtocolSetup) (j : Nat) : RoleTraceful r
       (fun e : RoleStE => e.st.state.initiator = decide (e.st.participant = r.alice))
       (DY.getEntry j : Traceful RoleStE) := by
   intro tr htr
@@ -243,10 +233,8 @@ theorem RoleTraceful.getLocalState (r : ProtocolSetup) (me : Participant) (j : N
     RoleTraceful r (fun st : TRState => st.initiator = decide (me = r.alice))
       (PersistentLocalState.getLocalState me j) := by
   simp only [DY.PersistentLocalState.getLocalState_eq_1, DY.PersistentGlobalState.getGlobalState_eq_1]
-  refine RoleTraceful.bind
-    (RoleTraceful.bind (RoleTraceful.getEntry_st r j) fun e he =>
-      RoleTraceful.pure
-        (Q := fun ls : PersistentLocalState.LocalState TRState =>
+  refine RoleTraceful.bind (RoleTraceful.bind (RoleTraceful.getEntry_st r j) fun e he =>
+      RoleTraceful.pure (Q := fun ls : PersistentLocalState.LocalState TRState =>
           ls.state.initiator = decide (ls.participant = r.alice)) he)
     fun ls hls => ?_
   refine RoleTraceful.bind (RoleTraceful.guardP r (ls.participant = me)) fun _ hme => ?_
@@ -257,34 +245,27 @@ theorem RoleTraceful.storeLocalState (r : ProtocolSetup) (me : Participant) {st 
     (hst : st.initiator = decide (me = r.alice)) :
     RoleTraceful r (fun _ => True) (PersistentLocalState.storeLocalState me st) := by
   intro tr htr
-  rw [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1,
+  rw [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1,
     DY.appendEntry_eq_1, DY.Traceful.run_mk]
   exact ⟨roleSnapshots_append_st me hst htr, fun _ _ => trivial⟩
 
 theorem RoleTraceful.logEvent_tr (r : ProtocolSetup) (ev : TREvent) :
     RoleTraceful r (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   intro tr htr
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
-  exact ⟨roleSnapshots_append_non_st (⟨ev⟩ : ProtocolEvent.ExecEntryT TREvent) rfl htr,
-    fun _ _ => trivial⟩
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  exact ⟨roleSnapshots_append_non_st (⟨ev⟩ : ProtocolEvent.ExecEntryT TREvent) rfl htr, fun _ _ => trivial⟩
 
 theorem RoleTraceful.logEvent_pq (r : ProtocolSetup) (ev : PQXDHEvent) :
     RoleTraceful r (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   intro tr htr
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
-  exact ⟨roleSnapshots_append_non_st (⟨ev⟩ : ProtocolEvent.ExecEntryT PQXDHEvent) rfl htr,
-    fun _ _ => trivial⟩
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  exact ⟨roleSnapshots_append_non_st (⟨ev⟩ : ProtocolEvent.ExecEntryT PQXDHEvent) rfl htr, fun _ _ => trivial⟩
 
 theorem RoleTraceful.logEvent_c (r : ProtocolSetup) (ev : ComposedEvent) :
     RoleTraceful r (fun _ => True) (DY.ProtocolEvent.logEvent ev) := by
   intro tr htr
-  simp only [DY.ProtocolEvent.logEvent_eq_1, DY.appendEntry_eq_1,
-    DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
-  exact ⟨roleSnapshots_append_non_st (⟨ev⟩ : ProtocolEvent.ExecEntryT ComposedEvent) rfl htr,
-    fun _ _ => trivial⟩
+  simp only [logEvent_eq_1, DY.appendEntry_eq_1, DY.Traceful.run_bind, DY.Traceful.run_mk, DY.Traceful.run_pure]
+  exact ⟨roleSnapshots_append_non_st (⟨ev⟩ : ProtocolEvent.ExecEntryT ComposedEvent) rfl htr, fun _ _ => trivial⟩
 
 theorem RoleTraceful.logSkippedKeys (r : ProtocolSetup) (s : TripleRatchet.SessionInfo)
     (pk : DY.Bytes) (rIdx src : Nat) :
@@ -298,26 +279,21 @@ theorem RoleTraceful.logSkippedKeys (r : ProtocolSetup) (s : TripleRatchet.Sessi
 
 theorem RoleTraceful.logMessageKeyAndStore (r : ProtocolSetup) (me : Participant)
     {s : TripleRatchet.SessionInfo} {dir : TripleRatchet.KeyDir} {seed pqSalt : DY.Bytes}
-    {n : UInt32} {rIdx par : Nat} {st : TRState}
-    (hst : st.initiator = decide (me = r.alice)) :
-    RoleTraceful r (fun _ => True)
-      (TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n rIdx par st) := by
+    {n : UInt32} {rIdx par : Nat} {st : TRState} (hst : st.initiator = decide (me = r.alice)) :
+    RoleTraceful r (fun _ => True) (TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n rIdx par st) := by
   unfold TripleRatchet.logMessageKeyAndStore
   exact RoleTraceful.bind (RoleTraceful.logEvent_tr r _) fun _ _ =>
       RoleTraceful.storeLocalState r me hst
 
-theorem RoleTraceful.dhRatchetStep (r : ProtocolSetup) (st : TRState) (pk : DY.Bytes) :
-    RoleTraceful r
+theorem RoleTraceful.dhRatchetStep (r : ProtocolSetup) (st : TRState) (pk : DY.Bytes) : RoleTraceful r
       (fun x : TRState × TripleRatchet.RecvChain => x.1.initiator = st.initiator)
       (TripleRatchet.dhRatchetStep st pk) := by
   sym_zeta_simp [DY.Libsignal.TripleRatchet.dhRatchetStep_eq_guard]
-  refine RoleTraceful.bind
-    (RoleTraceful.of_xquiet (XplSteps.xquiet_of_fix (XplSteps.xfix_guard _))) fun _ _ => ?_
+  refine RoleTraceful.bind (RoleTraceful.of_xquiet (XplSteps.xquiet_of_fix (XplSteps.xfix_guard _))) fun _ _ => ?_
   refine RoleTraceful.bind (RoleTraceful.of_xquiet (XplSteps.xquiet_genRand 32)) fun _ _ => ?_
   exact RoleTraceful.pure rfl
 
-theorem RoleTraceful.ensureReceiverChain (r : ProtocolSetup) (st : TRState) (pk : DY.Bytes) :
-    RoleTraceful r
+theorem RoleTraceful.ensureReceiverChain (r : ProtocolSetup) (st : TRState) (pk : DY.Bytes) : RoleTraceful r
       (fun x : TRState × TripleRatchet.RecvChain × Bool => x.1.initiator = st.initiator)
       (TripleRatchet.ensureReceiverChain st pk) := by
   sym_zeta_simp [DY.Libsignal.TripleRatchet.ensureReceiverChain_eq_recvChainFor]
@@ -330,10 +306,8 @@ theorem RoleTraceful.ensureReceiverChain (r : ProtocolSetup) (st : TRState) (pk 
 
 /-! ## Protocol operations -/
 
-theorem RoleTraceful.messageEncrypt (r : ProtocolSetup) (me : Participant)
-    (stateIdx coinsLen pqIdx : Nat) :
-    RoleTraceful r (fun _ => True)
-      (TripleRatchet.messageEncrypt me stateIdx coinsLen pqIdx) := by
+theorem RoleTraceful.messageEncrypt (r : ProtocolSetup) (me : Participant) (stateIdx coinsLen pqIdx : Nat) :
+    RoleTraceful r (fun _ => True) (TripleRatchet.messageEncrypt me stateIdx coinsLen pqIdx) := by
   unfold TripleRatchet.messageEncrypt
   refine RoleTraceful.bind (RoleTraceful.getLocalState r me stateIdx) fun st hst =>
     RoleTraceful.bind_true (RoleTraceful.of_xquiet (XplSteps.xquiet_of_fix (XplSteps.xfix_guard _))) fun _ =>
@@ -354,8 +328,7 @@ theorem RoleTraceful.messageEncryptAbort (r : ProtocolSetup) (me : Participant) 
 
 theorem RoleTraceful.messageDecrypt (r : ProtocolSetup) (me : Participant)
     (stateIdx msgIdx pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    RoleTraceful r (fun _ => True)
-      (TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx) := by
+    RoleTraceful r (fun _ => True) (TripleRatchet.messageDecrypt me stateIdx msgIdx pqIdx spqrMsgIdx) := by
   sym_zeta_simp [DY.Libsignal.TripleRatchet.messageDecrypt_eq_inline]
   refine RoleTraceful.bind (RoleTraceful.getLocalState r me stateIdx) fun st hst => ?_
   refine RoleTraceful.bind_true (RoleTraceful.of_xquiet (XplSteps.xquiet_receiveSignalMsg msgIdx)) fun msg => ?_
@@ -382,8 +355,7 @@ theorem RoleTraceful.messageDecrypt (r : ProtocolSetup) (me : Participant)
 
 theorem RoleTraceful.messageDecryptSkipped (r : ProtocolSetup) (me : Participant)
     (stateIdx msgIdx k pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    RoleTraceful r (fun _ => True)
-      (TripleRatchet.messageDecryptSkipped me stateIdx msgIdx k pqIdx spqrMsgIdx) := by
+    RoleTraceful r (fun _ => True) (TripleRatchet.messageDecryptSkipped me stateIdx msgIdx k pqIdx spqrMsgIdx) := by
   unfold TripleRatchet.messageDecryptSkipped
   refine RoleTraceful.bind (RoleTraceful.getLocalState r me stateIdx) fun st hst =>
     RoleTraceful.bind_true (RoleTraceful.of_xquiet (XplSteps.xquiet_receiveSignalMsg msgIdx)) fun msg =>
@@ -403,8 +375,7 @@ theorem RoleTraceful.messageDecryptSkipped (r : ProtocolSetup) (me : Participant
 
 theorem RoleTraceful.aliceStart (r : ProtocolSetup) {a : Participant} (ha : a = r.alice)
     (b : Participant) (ikIdxA regIdxB : Nat) (h : PQXDH.BundleHandles) :
-    RoleTraceful r (fun _ => True)
-      (Composed.aliceStart a b ikIdxA regIdxB h) := by
+    RoleTraceful r (fun _ => True) (Composed.aliceStart a b ikIdxA regIdxB h) := by
   sym_zeta_simp [DY.Libsignal.Composed.aliceStart_eq_inline]
   refine RoleTraceful.bind_true (RoleTraceful.of_xquiet (XplSteps.xquiet_aliceHandshake _ _ _ _ _)) fun _ =>
     RoleTraceful.bind_true (RoleTraceful.of_xquiet (XplSteps.xquiet_genRand 32)) fun _ =>
@@ -419,14 +390,11 @@ theorem RoleTraceful.aliceStart (r : ProtocolSetup) {a : Participant} (ha : a = 
 theorem RoleTraceful.bobStart (r : ProtocolSetup) {b : Participant} (hb : b ≠ r.alice)
     (a : Participant) (kh : PQXDH.BobKeyHandles) (regIdxA : Nat)
     (mh : PQXDH.PreKeyMsgHandles) (pqIdx : Nat) (spqrMsgIdx : UInt32) :
-    RoleTraceful r (fun _ => True)
-      (Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
+    RoleTraceful r (fun _ => True) (Composed.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx) := by
   sym_zeta_simp [DY.Libsignal.Composed.bobStart_eq_inline]
   refine RoleTraceful.bind_true (RoleTraceful.of_xquiet (XplSteps.xquiet_bobHandshake b a kh regIdxA mh.ek mh.ct)) fun o => ?_
   refine RoleTraceful.bind_true (RoleTraceful.of_xquiet (XplSteps.xquiet_receiveSignalMsg mh.msg)) fun msg => ?_
-  refine RoleTraceful.bind
-    (RoleTraceful.ensureReceiverChain r _ msg.ratchetKey)
-    fun x hx => ?_
+  refine RoleTraceful.bind (RoleTraceful.ensureReceiverChain r _ msg.ratchetKey) fun x hx => ?_
   rcases x with ⟨st, c, rat⟩
   dsimp only at hx ⊢
   have hst : st.initiator = decide (b = r.alice) := by
@@ -518,8 +486,7 @@ theorem roleSnapshots_decryptSkipped {r : ProtocolSetup} (me : Participant)
     RoleSnapshots r ((Move.decryptSkipped me stateIdx msgIdx k pqIdx spqrMsgIdx wrapped).next tr) :=
   RoleTraceful.run_snd (RoleTraceful.messageDecryptSkipped r me stateIdx msgIdx k pqIdx spqrMsgIdx) h
 
-theorem roleSnapshots_reject {r : ProtocolSetup} (draws : List Nat) {tr : ExecTrace}
-    (h : RoleSnapshots r tr) :
+theorem roleSnapshots_reject {r : ProtocolSetup} (draws : List Nat) {tr : ExecTrace} (h : RoleSnapshots r tr) :
     RoleSnapshots r ((Move.reject draws).next tr) := by
   unfold Move.next Move.act
   rw [DY.Traceful.run_pure]
@@ -537,8 +504,7 @@ theorem roleSnapshots_of_oneMove {r : ProtocolSetup} {Q : ExecTrace → Move →
     (hQ (runMoves pre tr).1 m hm (roleSnapshots_of_movesFrom_invisibleNoEffect hpre h))
 
 theorem roleSnapshots_of_rpkMove {r : ProtocolSetup} (hab : r.alice ≠ r.bob)
-    {tr : ExecTrace} {m : Move}
-    (hact : ActorIn r.bob m) (hkind : RpkKind m ∨ NoSessionEffect tr m)
+    {tr : ExecTrace} {m : Move} (hact : ActorIn r.bob m) (hkind : RpkKind m ∨ NoSessionEffect tr m)
     (h : RoleSnapshots r tr) :
     RoleSnapshots r (m.next tr) := by
   rcases hkind with hrpk | hno
@@ -556,8 +522,7 @@ theorem roleSnapshots_of_rpkMove {r : ProtocolSetup} (hab : r.alice ≠ r.bob)
   · exact roleSnapshots_of_noSessionEffect hno h
 
 theorem roleSnapshots_of_bobStartBy_or_decryptBy {r : ProtocolSetup} (hab : r.alice ≠ r.bob)
-    {p : Participant} {tr : ExecTrace} {m : Move}
-    (hm : BobStartBy r.bob m ∨ DecryptBy p m) (h : RoleSnapshots r tr) :
+    {p : Participant} {tr : ExecTrace} {m : Move} (hm : BobStartBy r.bob m ∨ DecryptBy p m) (h : RoleSnapshots r tr) :
     RoleSnapshots r (m.next tr) := by
   rcases hm with hbs | hdec
   · cases m <;> try exact False.elim hbs

@@ -32,7 +32,7 @@ namespace LibsignalBinary.Proofs.Cli.SpqrSendDefs
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (
+open AtomSep (
   SepProp Dfrac Entails MachineRegs
   emp ptsTo ptsToU8 ptsToU16 ptsToU32 ptsToU64 ptsToUninit regsOwn Reaches
   sepConj_mono_left sepConj_mono_right

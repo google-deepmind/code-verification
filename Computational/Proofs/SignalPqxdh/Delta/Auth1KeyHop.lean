@@ -16,15 +16,16 @@ import Computational.Proofs.SignalPqxdh.Delta.Auth1KeyRecvNoOPK
 import Computational.Proofs.SignalPqxdh.Delta.Auth1KeyMono
 import Computational.Proofs.SignalPqxdh.Delta.Auth1KeyTransfer
 import Computational.Proofs.SignalPqxdh.Delta.Auth1KeyCorrAt
+public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyGapDhIdComb -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyGapDhIdSim -- proof-setup: allow-public-import
 public import Computational.Proofs.SignalPqxdh.Security.Auth1KeyHybrid -- proof-setup: allow-public-import
 
 /-!
-# One-key `G3 → G3.5` authentication hop with imperfect KEM correctness
+# One-key `G3 → G3.5_send` authentication hop with imperfect KEM correctness
 
 Combines `authCutoffGlue1Key`, `authRecvOPKδ1Key`, `authRecvNoOPKδ1Key`, `authCorrMono1Key`,
-`authCorrTransfer1Key`, and `authCorrAt1Key` into the one-key `G3 → G3.5` hybrid bound
-`auth_hop_G3_G3_5_leδ1Key`.
+`authCorrTransfer1Key`, `authCorrAt1Key`, and `prob_badAuthFgDh3Any_runAuthFgLatchedSim1Key_le_gapDhWithSign`
+into the unconditional one-key `G3 → G3.5_send` hybrid bound `auth_hop_G3_G3_5_leδ1Key`.
 -/
 
 public section
@@ -34,7 +35,7 @@ set_option autoImplicit false
 open scoped ENNReal
 open MeasureTheory
 open OracleSpec OracleComp
-open SignalPqxdh SignalPqxdh.Security SignalPqxdh.Security.AuthSubHops1to3
+open SignalPqxdh SignalPqxdh.Security
 open Proofs.SignalPqxdh.Security
 open Proofs.SignalPqxdh.Security.FgGapDh
 
@@ -43,8 +44,8 @@ namespace Proofs.SignalPqxdh.Security.PqxdhDelta
 theorem auth_hop_G3_G3_5_leδ1Key_of_bound (S : Setup)
     (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P) (δ : ℝ) (hδ : KemDeltaCorrectReal P δ)
     (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b) (ε : ℝ)
-    (hAny : (𝒟[runAuthFgLatchedSim1Key S P A.1 >>= fun x =>
-      pure (badAuthFgAnyLatched P b.q_ro x.2.2)] {true}).toReal ≤ ε) :
+    (hDh3 : (𝒟[runAuthFgLatchedSim1Key S P A.1 >>= fun x =>
+      pure (badAuthFgDh3Any P b.q_ro x.2.2)] {true}).toReal ≤ ε) :
     |authFixedAdvG3_1Key S P A.1 - authFixedAdvG3_5_1Key S P A.1| ≤
       2 * ε + 2 * (S.N_send_tot : ℝ) * (S.N_recv_tot : ℝ) / (2 : ℝ) ^ 250 +
         kemDecapsFailureTermReal S δ := by
@@ -57,25 +58,18 @@ theorem auth_hop_G3_G3_5_leδ1Key_of_bound (S : Setup)
   rw [hTerm]
   linarith
 
-/-- One-key `G3 → G3.5` hybrid bound under `CryptoWellFormedPrimitivesδ`, parameterized by the
-`GapDhWithSign` bound `hAny`. -/
+/-- One-key `G3 → G3.5_send` hybrid bound under `CryptoWellFormedPrimitivesδ` against the
+Case-C (`DH3`-only) `GapDhWithSign` reduction `fgAuth1KeyGapDhSendAdv`. -/
 theorem auth_hop_G3_G3_5_leδ1Key (S : Setup)
     (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P) (δ : ℝ) (hδ : KemDeltaCorrectReal P δ)
-    (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b)
-    (hAny : (𝒟[runAuthFgLatchedSim1Key S P A.1 >>= fun x =>
-      pure (badAuthFgAnyLatched P b.q_ro x.2.2)] {true}).toReal ≤
-      ((S.N_spk_tot : ℝ) * ((S.N_id : ℝ) + (S.N_send_tot : ℝ)) +
-        (S.N_id : ℝ) * (S.N_send_tot : ℝ) +
-        (S.N_opk_tot : ℝ) * (S.N_send_opk_tot : ℝ)) *
-        GapDhWithSignReal P P.isValidDhTriple P.pow8 (fgAuth1KeyGapDhAdv4 S b A)) :
+    (b : QueryBudget) (A : BoundedAdv (AuthAdversary S) b) :
     |authFixedAdvG3_1Key S P A.1 - authFixedAdvG3_5_1Key S P A.1| ≤
-      2 * ((S.N_spk_tot : ℝ) * ((S.N_id : ℝ) + (S.N_send_tot : ℝ)) +
-        (S.N_id : ℝ) * (S.N_send_tot : ℝ) +
-        (S.N_opk_tot : ℝ) * (S.N_send_opk_tot : ℝ)) *
-        GapDhWithSignReal P P.isValidDhTriple P.pow8 (fgAuth1KeyGapDhAdv4 S b A) +
+      2 * ((S.N_spk_tot : ℝ) * (S.N_send_tot : ℝ)) *
+        GapDhWithSignReal P P.isValidDhTriple P.pow8 (fgAuth1KeyGapDhSendAdv S b A) +
       2 * (S.N_send_tot : ℝ) * (S.N_recv_tot : ℝ) / (2 : ℝ) ^ 250 +
       kemDecapsFailureTermReal S δ := by
-  have h := auth_hop_G3_G3_5_leδ1Key_of_bound S P hP δ hδ b A _ hAny
+  have h := auth_hop_G3_G3_5_leδ1Key_of_bound S P hP δ hδ b A _
+    (prob_badAuthFgDh3Any_runAuthFgLatchedSim1Key_le_gapDhWithSign S b P hP A)
   linarith
 
 end Proofs.SignalPqxdh.Security.PqxdhDelta

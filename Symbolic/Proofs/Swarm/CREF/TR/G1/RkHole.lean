@@ -37,8 +37,7 @@ open DY.Libsignal.PQXDH (pqxdhIkm pqxdhKdf)
 /-- The top DH hole of a root key `rk` has public key `pk'` and secret key `randTerm t 32`:
 either `rk = (kdfRk r₀ (dh pk' (randTerm t 32))).1` (from `createChain`) or
 `rk = (pqxdhKdf (pqxdhIkm (dh pk' (randTerm t 32)) dh2 dh3 dh4 ss)).rk` (from `pqxdhKdf`). -/
-@[expose] def TopDhSecret (rk pk' : DY.Bytes) (t : Nat) : Prop :=
-  (∃ r₀, rk = (kdfRk r₀ (dh pk' (randTerm t 32))).1) ∨
+@[expose] def TopDhSecret (rk pk' : DY.Bytes) (t : Nat) : Prop := (∃ r₀, rk = (kdfRk r₀ (dh pk' (randTerm t 32))).1) ∨
   (∃ dh2 dh3 dh4 ss, rk = (pqxdhKdf (pqxdhIkm (dh pk' (randTerm t 32)) dh2 dh3 dh4 ss)).rk)
 
 /-- Role/parity-indexed root-key DH hole invariant for `kdfRk rk d`:
@@ -73,10 +72,8 @@ either `rk = (kdfRk r₀ (dh pk' (randTerm t 32))).1` (from `createChain`) or
 inductive SpineRk (B : Bool → DY.Bytes → Prop) : Bool → DY.Bytes → Prop
   | hsRk {b : Bool} {ikm : DY.Bytes} : B b ikm → SpineRk B b (pqxdhKdf ikm).rk
   | hsCk {b : Bool} {ikm : DY.Bytes} : B b ikm → SpineRk B b (pqxdhKdf ikm).ck
-  | rkStep1 {b : Bool} {rk dhOut : DY.Bytes} :
-      SpineRk B b rk → RkHole b rk dhOut → SpineRk B (!b) (kdfRk rk dhOut).1
-  | rkStep2 {b : Bool} {rk dhOut : DY.Bytes} :
-      SpineRk B b rk → RkHole b rk dhOut → SpineRk B (!b) (kdfRk rk dhOut).2
+  | rkStep1 {b : Bool} {rk dhOut : DY.Bytes} : SpineRk B b rk → RkHole b rk dhOut → SpineRk B (!b) (kdfRk rk dhOut).1
+  | rkStep2 {b : Bool} {rk dhOut : DY.Bytes} : SpineRk B b rk → RkHole b rk dhOut → SpineRk B (!b) (kdfRk rk dhOut).2
   | ckStep1 {b : Bool} {ck : DY.Bytes} : SpineRk B b ck → SpineRk B b (kdfCk ck).1
   | ckStep2 {b : Bool} {ck : DY.Bytes} : SpineRk B b ck → SpineRk B b (kdfCk ck).2
 

@@ -49,8 +49,7 @@ theorem bytesToVec_32_eq_vec32 {bs : HwBytes} (hbs : bs.length = 32) :
     Symbolic.Swarm.TRREF.SpqrSemOf.bytesToVec 32 bs = vec32 bs := by
   apply List.Vector.eq
   change (bs ++ List.replicate 32 0#8).take 32 = (vec32 bs).toList
-  rw [List.take_append_of_le_length (Nat.le_of_eq hbs.symm),
-      List.take_of_length_le (Nat.le_of_eq hbs),
+  rw [List.take_append_of_le_length (Nat.le_of_eq hbs.symm), List.take_of_length_le (Nat.le_of_eq hbs),
       Proofs.libsignal.Hooks2.vec32_toList_of_length_32' bs hbs]
 
 /-- Alice party-directory invariant matching `PqPartyInv` on `r.alice` without
@@ -58,8 +57,7 @@ assuming `FilesBounded` upfront. -/
 structure AliceInitPartyInv (interp : ExternInterpretation) (P : PEParams)
     (r : ProtocolSetup) (d : DirectorySnapshot) (st : PqParty) : Prop where
   alice : AlicePqParty interp r st
-  session_reach : ∀ x g, st.session = some (x, g) →
-    (∃ g₀ : GhostState HwBytes, ReachablePqxdhSession P st.me x g₀ ∧
+  session_reach : ∀ x g, st.session = some (x, g) → (∃ g₀ : GhostState HwBytes, ReachablePqxdhSession P st.me x g₀ ∧
       g₀.party = g.party ∧ g₀.session = g.session) ∧
     g.party = st.party
   dir_eq : d = filesOf (encodeDir P st)
@@ -85,16 +83,13 @@ theorem AliceInitPartyInv.records_eq {interp : ExternInterpretation} {P : PEPara
     have hsess_al : AlicePathList [(sessionPathOf r r.alice, encodeRecordUnderExtras (fun _ => x) g)] := by
       intro f hf; rw [List.mem_singleton] at hf; subst hf
       simp [sessionPathOf_alice_eq, aliceAllPaths, aliceKeepPaths]
-    rw [filesOf_append_of_alicePaths (alicePathList_commonFiles interp r) hsess_al,
-        filesOf_eq_optFold hsess_al]
+    rw [filesOf_append_of_alicePaths (alicePathList_commonFiles interp r) hsess_al, filesOf_eq_optFold hsess_al]
     simp [encodeRecordX_ne_nil x g]
 
 theorem AliceInitPartyInv.toAliceDirState_of_records_none
-    {interp : ExternInterpretation} {P : PEParams}
-    (hagree : ModelAgree interp P) (hEq : ExternCryptoLawsHold interp)
+    {interp : ExternInterpretation} {P : PEParams} (hagree : ModelAgree interp P) (hEq : ExternCryptoLawsHold interp)
     {r : ProtocolSetup} (hwf : ProtocolSetupWF r) {t : CliTurn} {st : PqParty}
-    (hinv : AliceInitPartyInv interp P r (t.dirs r.alice) st)
-    (hrec : t.records r r.alice = none) :
+    (hinv : AliceInitPartyInv interp P r (t.dirs r.alice) st) (hrec : t.records r r.alice = none) :
     st.session = none ∧ AliceDirState interp P r (t.dirs r.alice) st := by
   have hsess : st.session = none := by
     rw [hinv.records_eq hagree hEq hwf, Option.map_eq_none_iff] at hrec

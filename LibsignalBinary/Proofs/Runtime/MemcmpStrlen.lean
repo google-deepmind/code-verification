@@ -36,11 +36,11 @@ namespace LibsignalBinary.Proofs.Runtime.MemcmpStrlen
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp SepPersistent Entails Dfrac MachineRegs AbiSpec AbiCallOk
+open AtomSep (SepProp SepPersistent Entails Dfrac MachineRegs AbiSpec AbiCallOk
   CodeAtomLoaded ptsTo ptsTo_append ptsTo_agree pure_elim pure_sepConj_elim_left
   pure_sepConj_intro_left sepConj_mono_left sepConj_mono_right step_atom_tail_jump26
   conditionHolds_EQ_subPState)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open GeneratedLean.VDec.RtMemcmpDecomp (rtMemcmpMachCFG rtMemcmpHints rtMemcmpIR
   rtMemcmp_decompiled rtMemcmp_all64 rtMemcmp_noAllocas rtMemcmpPureFuel
   rtMemcmpPureFuelBlk0_succ rtMemcmpPureFuelBlk1 rtMemcmpPureFuelBlk1_succ
@@ -73,20 +73,20 @@ private theorem readMemRegions_head_b8 (base : BitVec 64) (bs : List (BitVec 8))
   have hoff : (base + BitVec.ofNat 64 k - base).toNat = k := by
     rw [BitVec.add_comm, BitVec.add_sub_cancel, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk64]
   simp only [readMemRegions, MemWidth.bytes, hoff, show k + 1 ≤ bs.length from hk, decide_true, ↓reduceIte,
-    Carbon.Pure.readSlice]
+    AtomSep.Pure.readSlice]
   congr 1; rw [List.drop_eq_getElem_cons hk]; rfl
 
 private theorem readMemRegions_singleton_x64 (base : BitVec 64) (bs : List (BitVec 8))
     {k : Nat} (hk8 : k + 8 ≤ bs.length) (hk64 : k < 2 ^ 64) :
-    readMemRegions [(base, bs)] (base + BitVec.ofNat 64 k) .X64 = some (Carbon.Pure.readSlice bs k 8) := by
+    readMemRegions [(base, bs)] (base + BitVec.ofNat 64 k) .X64 = some (AtomSep.Pure.readSlice bs k 8) := by
   have hoff : (base + BitVec.ofNat 64 k - base).toNat = k := by
     rw [BitVec.add_comm, BitVec.add_sub_cancel, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk64]
   simp only [readMemRegions, MemWidth.bytes, hoff, hk8, decide_true, ↓reduceIte]
 
 private theorem word64OfBytesLE_readSlice (bs : List (BitVec 8)) {k : Nat} (hk8 : k + 8 ≤ bs.length) :
-    word64OfBytesLE (Carbon.Pure.readSlice bs k 8) 0 = word64OfBytesLE bs k := by
-  rw [show Carbon.Pure.readSlice bs k 8 = leBytes64 (word64OfBytesLE bs k) from
-    (Carbon.Pure.leBytes64_word64OfBytesLE hk8).symm, Carbon.Pure.word64OfBytesLE_leBytes64]
+    word64OfBytesLE (AtomSep.Pure.readSlice bs k 8) 0 = word64OfBytesLE bs k := by
+  rw [show AtomSep.Pure.readSlice bs k 8 = leBytes64 (word64OfBytesLE bs k) from
+    (AtomSep.Pure.leBytes64_word64OfBytesLE hk8).symm, AtomSep.Pure.word64OfBytesLE_leBytes64]
 
 private theorem ptsTo_extract_byte {p : BitVec 64} {dq : Dfrac} {bs : List (BitVec 8)}
     {k : Nat} (hk : k < bs.length) (hbs : bs.length ≤ 2 ^ 64) :
@@ -111,7 +111,7 @@ private theorem ptsTo_overlap_agree (p1 p2 : BitVec 64) (dq1 dq2 : Dfrac)
   · rcases Classical.not_forall.mp hφ with ⟨j, hφ⟩; rcases Classical.not_forall.mp hφ with ⟨hj, hφ⟩
     rcases Classical.not_forall.mp hφ with ⟨i, hφ⟩; rcases Classical.not_forall.mp hφ with ⟨hi, hφ⟩
     rcases Classical.not_imp.mp hφ with ⟨haddr, hne⟩
-    refine Entails.trans (Carbon.sepConj_mono (ptsTo_extract_byte hj h1) (ptsTo_extract_byte hi h2)) ?_
+    refine Entails.trans (AtomSep.sepConj_mono (ptsTo_extract_byte hj h1) (ptsTo_extract_byte hi h2)) ?_
     rw [haddr]
     refine Entails.trans (Q := (ptsTo (p2 + BitVec.ofNat 64 i) dq1 [bs1[j]'hj] ∗
         ptsTo (p2 + BitVec.ofNat 64 i) dq2 [bs2[i]'hi]) ∗
@@ -136,7 +136,7 @@ private theorem memcmpRet_trunc32_eq_zero_iff :
       · subst hb; simp only [↓reduceIte, List.cons.injEq, true_and]
         exact memcmpRet_trunc32_eq_zero_iff (Nat.succ.inj hlen)
       · simp only [hb, ↓reduceIte, List.cons.injEq, false_and, iff_false]
-        rw [Carbon.truncate32_zeroExtend64]; intro hz
+        rw [AtomSep.truncate32_zeroExtend64]; intro hz
         have heq := congrArg (· + b2.zeroExtend 32) hz
         simp only [BitVec.sub_add_cancel, BitVec.zero_add] at heq
         exact hb (u8_eq_of_zext32_eq heq)
@@ -150,7 +150,7 @@ private theorem readMemRegions_second_b8 (p1 p2 : BitVec 64) (bs1 bs2 : List (Bi
     readMemRegions [(p1, bs1), (p2, bs2)] (p2 + BitVec.ofNat 64 k) .B8 = some [bs2[k]'hk] := by
   by_cases hhit : (p2 + BitVec.ofNat 64 k - p1).toNat + 1 ≤ bs1.length
   · dsimp only [readMemRegions, MemWidth.bytes]
-    simp only [hhit, decide_true, ↓reduceIte, Carbon.Pure.readSlice]
+    simp only [hhit, decide_true, ↓reduceIte, AtomSep.Pure.readSlice]
     let j := (p2 + BitVec.ofNat 64 k - p1).toNat
     have hj : j < bs1.length := by omega
     have haddr : p1 + BitVec.ofNat 64 j = p2 + BitVec.ofNat 64 k := by
@@ -204,7 +204,7 @@ private theorem rtMemcmpPureFuelBlk1_eval (p1 p2 : BitVec 64) (bs1 bs2 : List (B
       · have hne32 : (bs1[k]'hk1).zeroExtend 32 ≠ (bs2[k]'hk2).zeroExtend 32 := fun h => hb (u8_eq_of_zext32_eq h)
         simp only [hb, ↓reduceIte, beq_eq_false_iff_ne.mpr hne32, Bool.false_eq_true]
         obtain ⟨f', rfl⟩ : ∃ f', f = f' + 2 := ⟨f - 2, by omega⟩
-        simp only [rtMemcmpPureFuelBlk3_succ, rtMemcmpPureFuelBlk5_succ, Carbon.truncate32_zeroExtend64]
+        simp only [rtMemcmpPureFuelBlk3_succ, rtMemcmpPureFuelBlk5_succ, AtomSep.truncate32_zeroExtend64]
 
 /-- `memcmpAtom` satisfies `bcmpSpec p1 p2 dq1 dq2 bs1 bs2`. -/
 theorem memcmp_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
@@ -241,7 +241,7 @@ theorem memcmp_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       exact pure_sepConj_elim_left fun hx0 =>
         pure_sepConj_intro_left (by rw [hx0]; exact memcmpRet_trunc32_eq_zero_iff hlen) (by sep_cancel)
   · apply AbiCallOk.of_exact_stack; intro rb _; dsimp only [bcmpSpec]
-    apply Carbon.Reaches.assert_pure
+    apply AtomSep.Reaches.assert_pure
       (φ := rb.x0 = p1 ∧ rb.x1 = p2 ∧ rb.x2.toNat = bs1.length ∧
         bs1.length = bs2.length ∧ p1.toNat + bs1.length ≤ 2 ^ 64 ∧ p2.toNat + bs2.length ≤ 2 ^ 64) (by sep_frame)
     rintro ⟨_, _, _, h, _, _⟩; exact absurd h hlen
@@ -432,7 +432,7 @@ private theorem rtStrlenBlk5Step_eval {mem : List ReadRegion}
     rtStrlenBlk5Step mem kt kf p0 0xfefefefefefefeff#64 p2 =
       if mycroftZeroMask w ≠ 0#64 then kt p0 p2 else kf p0 0xfefefefefefefeff#64 p2 := by
   unfold rtStrlenBlk5Step; rw [hread, opt_bind_some, hw]
-  have hc : ConditionHolds .NE (Carbon.logicalPState
+  have hc : ConditionHolds .NE (AtomSep.logicalPState
       (((w + 0xfefefefefefefeff#64) &&& ~~~w) &&& 0x8080808080808080#64)) = decide (mycroftZeroMask w ≠ 0#64) := by
     rw [alu_mycroft_eq, conditionHolds_NE_logicalPState_decide]
   by_cases hnz : mycroftZeroMask w ≠ 0#64
@@ -524,7 +524,7 @@ theorem strlen_atom_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
       exact pure_sepConj_elim_left fun hx0 =>
         pure_sepConj_intro_left hx0 (pure_sepConj_intro_left ⟨hnz, h0, hpad, hbnd⟩ (by sep_cancel))
   · apply AbiCallOk.of_exact_stack; intro rb _; dsimp only [strlenPaddedSpec, cstrPaddedPtsTo]
-    apply Carbon.Reaches.assert_pure
+    apply AtomSep.Reaches.assert_pure
       (φ := ptr ≠ 0#64 ∧ 0#8 ∉ s ∧ 7 ≤ pad.length ∧ ptr.toNat + s.length + 1 + pad.length ≤ 2 ^ 64) (by sep_frame)
     exact fun h => absurd h hwf
 

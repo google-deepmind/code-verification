@@ -17,8 +17,7 @@ public import Arm64.Trusted
 - **Layer / Role**: `Arm64` Trusted Computing Base (`Role::Spec`, definitions only, 0 theorems).
 - **Purpose & Key Exports**: Re-exports `Arm64.Trusted`:
   1. `Arm64/Trusted/ISA/` & `Arm64/Trusted/Syscalls/` — AArch64 ISA and Linux syscall semantics.
-  2. `Arm64/Trusted/Object/` — relocatable ELF relocations (`Reloc`).
-  3. `Arm64/Trusted/Pure/`, `Arm64/Trusted/Spec/AsciiNum` & `Arm64/Trusted/Surface/Ascii` — byte,
+  2. `Arm64/Trusted/Pure/`, `Arm64/Trusted/Spec/AsciiNum` & `Arm64/Trusted/Surface/Ascii` — byte,
      alignment, and ASCII helpers and string byte literals (`ascii!`, `asciic!`, `asciiCode!`).
   The ELF loader and whole-process semantics (`Arm64.Trusted.Process`) are imported only by
   binary specifications. The untrusted separation-logic program logic lives in `ProofLib/Logic/`,

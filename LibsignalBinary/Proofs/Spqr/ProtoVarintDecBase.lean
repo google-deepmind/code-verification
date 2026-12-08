@@ -28,10 +28,10 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoVarintDecBase
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk SepProp Entails MachineRegs CalleeSavedPreserved
+open AtomSep (AbiCallOk SepProp Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU64 ptsToUninit regsOwn Reaches sepConj_mono_left sepConj_mono_right
   sepConj_assoc bupd_frame_l bupd_frame_r ptsTo_uninit_of_full ptsTo_append)
-open Carbon.ObjLink (LinkPlacement)
+open AtomSep.ObjLink (LinkPlacement)
 open CryptoVerification.LibsignalSpqrV1.Proto (decodeVarintAux)
 open LibsignalBinary.Proofs.Spqr.Defs (extProstDecodeErrorFromSym)
 open LibsignalBinary.Proofs.Spqr.ProtoCodecDefs (ProstKindNonOwning ProstDecodeErrOwn)

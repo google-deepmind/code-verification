@@ -32,7 +32,7 @@ register_simp_attr nat_divmod_norm
 
 public section
 
-namespace Carbon.Solvers
+namespace AtomSep.Solvers
 
 /-! ## 1. Sorted Monomials (`List Nat`) -/
 
@@ -670,4 +670,4 @@ theorem mul_self_mod_eq_zero_right (a d : Nat) : (a * d) % d = 0 :=
 theorem nat_pow_mul_eq_pow_add (b x y : Nat) : b ^ x * b ^ y = b ^ (x + y) :=
   (Nat.pow_add b x y).symm
 
-end Carbon.Solvers
+end AtomSep.Solvers

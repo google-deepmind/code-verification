@@ -14,6 +14,7 @@ public import Arm64.Trusted.ISA.Decode
 public import Arm64.Trusted.ISA.Memory
 public import Arm64.Trusted.ISA.State
 public import Arm64.Trusted.ISA.Float
+public import Arm64.Trusted.ISA.SimdFp
 public import Arm64.Trusted.ISA.Eval
 public import Arm64.Trusted.ISA.Semantics
 
@@ -24,7 +25,7 @@ public import Arm64.Trusted.ISA.Semantics
   0 theorems, 0 Linux syscall or OS-state imports).
 - **Purpose & Key Exports**: Re-exports the OS-independent AArch64 A64 instruction syntax, decoder,
   3-bit `(r, w, x)` virtual memory (`Perm`, `VmMeta`, `Mem`), architectural CPU state (`CpuState`),
-  IEEE-754 scalar floating-point semantics, single-instruction evaluator (`execInstWithSvc`), and
+  IEEE-754 scalar floating-point semantics, single-instruction evaluator (`execInstPure`), and
   small-step operational semantics (`CpuProgram`, `Step`, `Steps`, `StepsUntil`).
 -/
 

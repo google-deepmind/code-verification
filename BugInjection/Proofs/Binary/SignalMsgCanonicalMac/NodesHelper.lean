@@ -11,25 +11,17 @@ module
 
 meta import LibsignalBinary.Proofs.Common.RflKernel
 public import BugInjection.Mutants.Synthetic.Bug13.Witness
-public import BugInjection.Proofs.Binary.SignalMsgCanonicalMac.NodesShiftReady
+public import BugInjection.Proofs.Binary.Nodes7003Common
+public import BugInjection.Proofs.Binary.NodesShiftReadyCommon
 public import BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLift
 public import BugInjection.Proofs.Spec.SyntheticSignalMsgCanonicalMac.RealClean4
 import DyLeanLemmas.DY.Bytes.Basic
 import BugInjection.Proofs.Spec.CliExec.CompHooks0RealKeccak
-import BugInjection.Proofs.Spec.Common.RealPrimsMemoInjGt
-import BugInjection.Proofs.Spec.Common443.CompRPreMemoSound
 import BugInjection.Proofs.Spec.RealPrims.CryptoEval
-import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.PtCoins
-import BugInjection.Proofs.Spec.SyntheticEvictedChainSkippedKey.PtRealRowOK
 import BugInjection.Proofs.Spec.SyntheticRecvCommon.Dag7003States
-import Symbolic.Proofs.Swarm.CREF.Sem
-import Symbolic.Proofs.Swarm.Leaves.IC13_Stage1Kyber
 import Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse
-import Symbolic.Proofs.Tests.CliNonvacuity.PtNoCollisionAux
-import Symbolic.Proofs.Tests.CliNonvacuity.PtNoCollisionBase
 import Symbolic.Proofs.Tests.CliNonvacuity.SessionDag
 import Symbolic.Proofs.Tests.CliNonvacuity.SessionEval
-import Symbolic.Proofs.Tests.CliNonvacuity.WitnessBase
 import Symbolic.Proofs.Tests.Shared.Composed.Runs
 
 /-!
@@ -78,13 +70,11 @@ open DY.Libsignal.Composed.Refinement.Cli
 open DY.Libsignal.Composed.Refinement.Keygen (keygenLrKyberSeed keygenSpkSec)
 open Symbolic.BugInjection (cliCompShape fillFresh)
 open Symbolic.BugInjection.Synthetic.Witnesses.SignalMsgCanonicalMacCli (keygenSetup setup)
-open Symbolic.BugInjection.Disproofs.Impl.SignalMsgCanonicalMac.NodesShiftReady
-  (ShiftTermReady shiftTermReady_agree_dhPk shiftTermReady_computeMac shiftTermReady_concat
-   shiftTermReady_createChain_dhPk shiftTermReady_dhPk shiftTermReady_kdfCk shiftTermReady_kemEncap
-   shiftTermReady_kemPk_16 shiftTermReady_lit shiftTermReady_pqxdhKdf shiftTermReady_rand
-   shiftTermReady_rand_32 shiftTermReady_serializedIk shiftTermReady_spqrChainKey
-   shiftTermReady_spqrInit shiftTermReady_spqrRecvSt shiftTermReady_spqrSend shiftTermReady_sym
-   shiftTermReady_trMsgKeys shiftTermReady_trWire)
+open BugInjection.Proofs.Binary.NodesShiftReadyCommon
+  (ShiftTermReady shiftTermReady_computeMac shiftTermReady_concat shiftTermReady_createChain_dhPk
+   shiftTermReady_kdfCk shiftTermReady_rand shiftTermReady_rand_32 shiftTermReady_spqrSend
+   shiftTermReady_sym shiftTermReady_trMsgKeys shiftTermReady_trWire)
+open BugInjection.Proofs.Binary.Nodes7003Common (IsDhSk7003 base7003TermsReady)
 open Symbolic.BugInjection.Proofs.Common.RealPrimsImplHalf (CliSetupMatchesRealPinned)
 open Symbolic.Proofs.Tests.CliNonvacuity.HandshakeCollisionsFalse
   (setupPublic_0_bridge setupPublic_2_bridge)
@@ -92,22 +82,9 @@ open Symbolic.Proofs.Tests.CliNonvacuity.SessionDag
   (recvTailTerm serialize_localTR_memo stateAnchorPair trStateProxyRoots)
 open Symbolic.Proofs.Tests.CliNonvacuity.SessionEval (withForcedList withForcedList_eq)
 open Symbolic.Proofs.Tests.CliNonvacuity.Table.MkTerm (tRnd)
-open Symbolic.Proofs.Tests.CliNonvacuity.WitnessBase (length_hmacWith_32)
-open Symbolic.Proofs.Tests.CliNonvacuity.PtNoCollisionBase
-  (prefixTerms_termRandAt randAt_of_le_of_lt randAt_setupTrace_mem_setupRandomsAt runSteps_le)
-open Symbolic.Proofs.Tests.CliNonvacuity.PtNoCollisionAux
-  (RandAt gamma'_randTerm_32 gamma_randTerm_of_ne_zero memo_entry_inv pack_of_view_eq_some)
-open Symbolic.Proofs.Swarm.Leaves.IC13_Stage1Kyber (assumedInjective_eq_true_iff)
 open Symbolic.BugInjection.Proofs.CliExec.CompHooks0RealKeccak (forceListBV8 forceListBV8_eq)
-open Symbolic.BugInjection.Proofs.Common.RealPrimsMemoInjGt (hooks_encaps_drop_length)
-open Symbolic.BugInjection.Proofs.Common443.CompRPreMemoSound
-  (ms_pack_dh ms_pack_dhPk ms_pack_kdf ms_pack_kemEncap ms_pack_kemSS ms_pack_sym)
 open Symbolic.BugInjection.Proofs.RealPrims.CryptoEval
-  (gamma'_randTerm_nz gamma'_trunc8 gamma_dhPk_real gamma_randTerm_nz)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.PtCoins
-  (matchesEvents_coinDrawn_infix)
-open Symbolic.BugInjection.Proofs.SyntheticEvictedChainSkippedKey.PtRealRowOK
-  (RealRowOK prefixTerms_realRowOK)
+  (gamma'_randTerm_nz gamma_dhPk_real gamma_randTerm_nz)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.CompI7003 (compPubOfIdx)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003Data (bytesOf dhsBId)
 open Symbolic.BugInjection.Proofs.SyntheticRecvCommon.Dag7003Nodes
@@ -145,231 +122,7 @@ open BugInjection.Proofs.Spec.Common.KeygenSpecBridge.ShiftLiftMemo
   (ExtraLeavesDisjoint extraLeavesDisjoint_of_bytesBool shiftExtraLeavesBytesDisjointBool
    shiftExtraLeavesKg shiftPqxdhSerNameBytes)
 
-/-! ## 1. Generic Real-Primitive Plaintext `.send` Non-Collision -/
-
-private theorem setupRandomsAt_size_ge_32 {r : ProtocolSetup} (hNe : r.alice ≠ r.bob) {p : Nat × Nat}
-    (hp : p ∈ setupRandomsAt r) : 32 ≤ p.2 := by
-  rw [Symbolic.Swarm.CREF.b1_setupRandomsAt_eq r hNe] at hp
-  rcases List.mem_append.mp hp with hfixed | hopk
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hfixed
-    rcases hfixed with rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-  · split at hopk
-    · simp only [List.mem_singleton] at hopk
-      rcases hopk with rfl
-      decide
-    · cases hopk
-
-private theorem flatMap_blockToBytesLE_length_mod_16 :
-    ∀ (bs : List CryptoGames.CBC.Block),
-      (bs.flatMap CryptoGames.CBC.blockToBytesLE).length % 16 = 0
-  | [] => rfl
-  | b :: rest => by
-    simp only [List.flatMap_cons, List.length_append]
-    have hb : (CryptoGames.CBC.blockToBytesLE b).length = 16 := rfl
-    have ih := flatMap_blockToBytesLE_length_mod_16 rest
-    omega
-
-private theorem aesCbcEncrypt_length_mod_16
-    (E : CryptoGames.CBC.AesKey → CryptoGames.CBC.Block → CryptoGames.CBC.Block)
-    (k : CryptoGames.CBC.AesKey) (iv : CryptoGames.CBC.Block) (pt : HwBytes) :
-    (CryptoGames.LibsignalSession.aesCbcEncrypt E k iv pt).length % 16 = 0 :=
-  flatMap_blockToBytesLE_length_mod_16 _
-
-private theorem hooks_encaps_take_length (W : CryptoVerification.SignalSession.CliHooks)
-    (pk : List.Vector (BitVec 8) 1568) (rand : List.Vector (BitVec 8) 32) :
-    (((W.Q.encaps pk rand).1.toList ++ (W.Q.encaps pk rand).2.toList).take 1568).length = 1568 := by
-  have h1 : (W.Q.encaps pk rand).1.toList.length = 1568 := List.Vector.toList_length _
-  simp [h1]
-
-private theorem nonRandom_assumedInjective_midLen
-    {interp : ExternInterpretation}
-    (hlaws : ExternCryptoLawsHold interp)
-    (hReal : RealPrimsMatch interp)
-    (S : OpaqueSymbolSemantics) (g : Ghost) (tr : ExecTrace) (u sh : DY.Bytes)
-    (hinj : assumedInjective u = true)
-    (hnot_known : ¬ u.AttackerKnows tr)
-    (hss32 : ∀ x : DY.PQKem.SharedSecret.SubF DY.Bytes,
-      u = x.pack → (gamma interp S g x.entropy).length = 32)
-    (hreal_row : RealRowOK interp S g tr (u, sh, gamma interp S g u))
-    (hlen_gt8 : 8 < (gamma interp S g u).length)
-    (hlen_lt32 : (gamma interp S g u).length < 32)
-    (hlen_mod16 : (gamma interp S g u).length % 16 ≠ 0) :
-    ∃ rnd : DY.Random.Random DY.Bytes, u.view? DY.Random.Random = some rnd ∧ rnd.size ≠ 0 := by
-  have hhooks : HooksMatchInterpretation interp realCliHooks := hReal
-  rcases (assumedInjective_eq_true_iff u).mp hinj with
-    hrnd | hdhPk | hdh | hkdf | hsym | htrunc | hencap | hss
-  · exact hrnd
-  · obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp hdhPk
-    rcases pack_of_view_eq_some hx with rfl
-    have hg : (gamma interp S g x.pack).length = 32 := by
-      unfold gamma; rw [ms_pack_dhPk interp S g x]; dsimp only [gDhPk, concretizeDhPk, node]
-      exact hlaws.x25519_public_key_length _
-    omega
-  · obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp hdh
-    rcases pack_of_view_eq_some hx with rfl
-    have hg : (gamma interp S g x.pack).length = 32 := by
-      unfold gamma; rw [ms_pack_dh interp S g x]; dsimp only [gDh, concretizeDh, node]
-      exact hlaws.x25519_agreement_length _ _
-    omega
-  · obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp hkdf
-    rcases pack_of_view_eq_some hx with rfl
-    have hg : (gamma interp S g x.pack).length = 32 := by
-      unfold gamma; rw [ms_pack_kdf interp S g x]
-      exact length_hmacWith_32 (sha256CompressFunction interp) _ _
-    omega
-  · obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp hsym
-    rcases pack_of_view_eq_some hx with rfl
-    rcases hreal_row.1 x rfl with hkn | ⟨hk_len, hiv_len⟩
-    · exact absurd hkn hnot_known
-    · have hiv_take : ((gamma interp S g x.iv).take 16).length = 16 :=
-        List.length_take_of_le hiv_len
-      have haes := hhooks.2.1 (gamma interp S g x.msg) (gamma interp S g x.key)
-        ((gamma interp S g x.iv).take 16) hk_len hiv_take
-      have hmod : (gamma interp S g x.pack).length % 16 = 0 := by
-        unfold gamma; rw [ms_pack_sym interp S g x]; dsimp only [gSym0, concretizeSym, node]
-        change ((interp aesCbcEncryptSymbol
-          [gamma interp S g x.msg, gamma interp S g x.key,
-            (gamma interp S g x.iv).take 16]).getD []).length % 16 = 0
-        rw [haes, Option.getD_some]
-        exact aesCbcEncrypt_length_mod_16 _ _ _ _
-      exact absurd hmod hlen_mod16
-  · obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp htrunc
-    rcases pack_of_view_eq_some hx with rfl
-    have hg : (gamma interp S g x.pack).length ≤ 8 := by
-      change (gamma' interp S g (DY.Trunc.trunc8 x.input)).bytes.length ≤ 8
-      rw [gamma'_trunc8]
-      exact List.length_take_le 8 _
-    omega
-  · obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp hencap
-    rcases pack_of_view_eq_some hx with rfl
-    rcases hreal_row.2.1 x rfl with hkn | hpk_len
-    · exact absurd hkn hnot_known
-    · unfold gamma at hlen_gt8 hlen_lt32
-      rw [ms_pack_kemEncap interp S g x] at hlen_gt8 hlen_lt32
-      dsimp only [gKemEncap, concretizeKemEncap] at hlen_gt8 hlen_lt32
-      split at hlen_gt8
-      · rename_i h32
-        let pkVec : List.Vector (BitVec 8) 1568 := ⟨gamma interp S g x.pk, hpk_len⟩
-        let eVec : List.Vector (BitVec 8) 32 := ⟨gamma interp S g x.entropy, h32⟩
-        have hkyb : interp kyberEncapsSymbol
-            [(gamma' interp S g x.pk).bytes, (gamma' interp S g x.entropy).bytes] =
-            some ((realCliHooks.Q.encaps pkVec eVec).1.toList ++
-              (realCliHooks.Q.encaps pkVec eVec).2.toList) :=
-          hhooks.2.2.2.2.2.1 pkVec eVec
-        simp only [h32, ↓reduceIte, node, hkyb, Option.getD_some,
-          hooks_encaps_take_length] at hlen_lt32
-        omega
-      · dsimp only [opaqueNode] at hlen_gt8
-        simp at hlen_gt8
-  · obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp hss
-    rcases pack_of_view_eq_some hx with rfl
-    rcases hreal_row.2.2 x rfl with hkn | hpk_len
-    · exact absurd hkn hnot_known
-    · have he32 : (gamma' interp S g x.entropy).bytes.length = 32 := hss32 x rfl
-      let pkVec : List.Vector (BitVec 8) 1568 := ⟨gamma interp S g x.pk, hpk_len⟩
-      let eVec : List.Vector (BitVec 8) 32 := ⟨gamma interp S g x.entropy, he32⟩
-      have hkyb : interp kyberEncapsSymbol
-          [(gamma' interp S g x.pk).bytes, (gamma' interp S g x.entropy).bytes] =
-          some ((realCliHooks.Q.encaps pkVec eVec).1.toList ++
-            (realCliHooks.Q.encaps pkVec eVec).2.toList) :=
-        hhooks.2.2.2.2.2.1 pkVec eVec
-      have hg : (gamma interp S g x.pack).length = 32 := by
-        unfold gamma; rw [ms_pack_kemSS interp S g x]; dsimp only [gKemSS, concretizeKemSS]
-        simp only [he32, ↓reduceIte, node, hkyb, Option.getD_some]
-        exact hooks_encaps_drop_length realCliHooks pkVec eVec
-      omega
-
-/-- Generic real-primitive `.send` plaintext non-collision (`¬ MemoCollisionOn`) for any plaintext
-`pt` satisfying `8 < pt.length < 32`, `pt.length % 16 ≠ 0`, and `pt` not an infix of any prefix
-run event's coin tape. -/
-theorem not_memoCollisionOn_send_pt
-    {interp : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
-    {g : Ghost} {ss : List Step} {vis : List VisEntry} {evs₁ : List CliEvent} {pt : HwBytes}
-    (hc : ExternContractsHoldCli interp)
-    (hReal : RealPrimsMatch interp)
-    (hwf : ProtocolSetupWF r)
-    (hex : Explains interp r S g ss vis evs₁)
-    (hgt8 : 8 < pt.length) (hlt32 : pt.length < 32) (hmod16 : pt.length % 16 ≠ 0)
-    (hno_infix : ∀ rEv, .run rEv ∈ evs₁ → ¬ (pt <:+: rEv.coins))
-    (hg_pt : g.σ (runTrace r ss).length 32 = pt) :
-    ¬ MemoCollisionOn interp r S g (fun u => u.AttackerKnows (runTrace r ss))
-        (runTrace r ss) vis [randTerm (runTrace r ss).length 32]
-        [randTerm (runTrace r ss).length 32] := by
-  let tr := runTrace r ss
-  intro hmcol
-  unfold MemoCollisionOn at hmcol
-  simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil] at hmcol
-  obtain ⟨x₁, hx₁_new, x₂, hx₂_terms, hsh_ne, _, hx₁_pts_imp, _, hbytes_eq⟩ := hmcol
-  have ⟨hmemo_pt, _⟩ := gamma'_randTerm_32 interp S g tr.length
-  rw [hmemo_pt] at hx₁_new
-  rcases List.mem_singleton.mp hx₁_new with rfl
-  have hx₁_in_pts :
-      randTerm tr.length 32 ∈ plaintextTerms vis ++ [randTerm tr.length 32] :=
-    List.mem_append_right _ (List.mem_singleton.mpr rfl)
-  obtain ⟨hx₂_not_pts, hx₂_inj, hx₂_not_known⟩ := hx₁_pts_imp hx₁_in_pts
-  have hx₂_bytes : x₂.2.2 = pt := hbytes_eq.symm.trans hg_pt
-  have hx₂_in_pre :
-      x₂ ∈ (prefixTerms r tr vis).flatMap (fun t => (gamma' interp S g t).memo) := by
-    rcases List.mem_append.mp hx₂_terms with hpre | hnew
-    · exact hpre
-    · rw [hmemo_pt] at hnew
-      rcases List.mem_singleton.mp hnew with rfl
-      exact absurd rfl hsh_ne
-  obtain ⟨t₀, ht₀, hx₂_memo⟩ := List.mem_flatMap.mp hx₂_in_pre
-  rcases x₂ with ⟨u, sh, v⟩
-  dsimp only at hx₂_not_pts hx₂_inj hx₂_not_known hx₂_bytes
-  subst hx₂_bytes
-  obtain ⟨hgam_u, hss32⟩ := memo_entry_inv interp S g t₀ u sh v hx₂_memo
-  have hreal_row : RealRowOK interp S g tr (u, sh, gamma interp S g u) := by
-    rw [← hgam_u]
-    exact prefixTerms_realRowOK hwf hex ht₀ (u, sh, v) hx₂_memo
-  obtain ⟨rnd, hview, hsz_ne⟩ :=
-    nonRandom_assumedInjective_midLen hc.1 hReal S g tr u sh
-      hx₂_inj hx₂_not_known hss32 hreal_row
-      (hgam_u ▸ hgt8) (hgam_u ▸ hlt32) (hgam_u ▸ hmod16)
-  have hpack_u : u = rnd.pack := pack_of_view_eq_some hview
-  obtain ⟨hgam_rnd, hrnd_eq⟩ := gamma_randTerm_of_ne_zero interp S g rnd hsz_ne
-  have hb_eq_σ : v = g.σ rnd.timestamp rnd.size := by
-    rw [hgam_u, hpack_u, hgam_rnd]
-  have hu_eq_rand : u = randTerm rnd.timestamp rnd.size := hpack_u.trans hrnd_eq
-  have hNe : r.alice ≠ r.bob := hwf.1
-  have hrnd : RandAt tr rnd.timestamp rnd.size :=
-    prefixTerms_termRandAt hex ht₀ u sh v rnd hx₂_memo hview
-  by_cases hsetup : rnd.timestamp < (setupTrace r).length
-  · have hrnd_s : RandAt (setupTrace r) rnd.timestamp rnd.size :=
-      randAt_of_le_of_lt (runSteps_le ss _) hsetup hrnd
-    have hsetup_mem := randAt_setupTrace_mem_setupRandomsAt hNe hrnd_s
-    have hfresh_eq : g.σ rnd.timestamp rnd.size = r.fresh rnd.timestamp rnd.size :=
-      hex.1.1 (rnd.timestamp, rnd.size) hsetup_mem
-    have hfresh_len : (r.fresh rnd.timestamp rnd.size).length = rnd.size :=
-      hwf.2.1 (rnd.timestamp, rnd.size) hsetup_mem
-    have hge32 : 32 ≤ rnd.size := setupRandomsAt_size_ge_32 hNe hsetup_mem
-    have hlen_eq : v.length = rnd.size := by
-      rw [hb_eq_σ, hfresh_eq, hfresh_len]
-    omega
-  · rcases matchesEvents_coinDrawn_infix hsz_ne hex.2.2.2 (Nat.not_lt.mp hsetup) hrnd with
-      hpt_mem | ⟨v_rng, hv_mem, hv_kind, hsz32, hv_term⟩ |
-        ⟨rEv, hrEv_mem, p, hp_infix, v_rng, _, _, hv_lay, hv_terms, hbme⟩
-    · exact hx₂_not_pts (List.mem_append_left _ (hu_eq_rand ▸ hpt_mem))
-    · have hlen32 : (g.σ rnd.timestamp rnd.size).length = rnd.size :=
-        hex.2.1.1 v_rng hv_mem hv_kind rnd.timestamp rnd.size hsz_ne hv_term
-      have hlen_eq : v.length = rnd.size := by
-        rw [hb_eq_σ, hlen32]
-      omega
-    · unfold DY.Libsignal.Composed.Refinement.BytesMatchEntry at hbme
-      rw [hv_lay, hv_terms] at hbme
-      dsimp only [List.map] at hbme
-      have hp_eq : gamma interp S g (randTerm rnd.timestamp rnd.size) = p :=
-        List.head_eq_of_cons_eq hbme.2
-      have hb_eq_p : v = p := by
-        rw [hgam_u, hu_eq_rand, hp_eq]
-      exact hno_infix rEv hrEv_mem (hb_eq_p ▸ hp_infix)
-
-/-! ## 2. `CandEntry` Extra-Leaves + M3 DH-Key Disjointness Bridge -/
-
-@[expose] def IsDhSk7003 (b : DY.Bytes) : Prop :=
-  b = tRnd 0 32 ∨ b = tRnd 5 32 ∨ b = tRnd 10 32 ∨
-  b = tRnd 22 32 ∨ b = tRnd 24 32 ∨ b = tRnd 38 32
+/-! ## 1. `CandEntry` Extra-Leaves + M3 DH-Key Disjointness Bridge -/
 
 @[expose] def smPkPairs : List (Fin 6 × Nat) :=
   [(0, 12), (1, 13), (2, 14), (3, 15), (4, 16), (5, 17)]
@@ -418,7 +171,8 @@ private theorem shape_dhPk_tRnd {interp : ExternInterpretation} {S : OpaqueSymbo
     (gamma' interp S g (dhPk (tRnd ts 32))).shape = dhPk (tRnd ts 32) := by
   change (gamma' interp S g ({ sk := tRnd ts 32 } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack).shape =
     dhPk (tRnd ts 32)
-  rw [ms_pack_dhPk interp S g { sk := tRnd ts 32 }]
+  unfold gamma'
+  rw [DY.Bytes.rec_eq (concretizeDhPk interp) (DY.Libsignal.Composed.Refinement.concretizeAll interp S g)]
   dsimp only [gDhPk, concretizeDhPk, node]
   change dhPk (gamma' interp S g (randTerm ts 32)).shape = dhPk (tRnd ts 32)
   rw [gamma'_randTerm_nz interp S g (by decide)]
@@ -972,26 +726,18 @@ theorem clean4_extraLeavesAndM3 {iw : cliCompShape.Interp} {r : ProtocolSetup}
         simp only [List.flatMap_cons, List.flatMap_nil, List.cons_append, List.nil_append,
           List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at h
         rcases h with rfl | rfl |
-          rfl | rfl | rfl | rfl | hdec0 |
-          rfl | rfl | rfl | rfl | hdec1 |
-          rfl | rfl | rfl | rfl | hdec2
-        · exact listCovers_subset (fun _ hc => by simp [newCs, hc]) b4.cCksB0.2 x hxt
-        · exact listCovers_subset (fun _ hc => by simp [newCs, hc]) b4.cCksB1.2 x hxt
-        · exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
-        · exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
-        · exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
-        · exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
-        · rw [symDec_symEnc_mem_eq hdec0] at hxt; exact hpt3_sub x hxt
-        · exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
-        · exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
-        · exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
-        · exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
-        · rw [symDec_symEnc_mem_eq hdec1] at hxt; exact hpt3_sub x hxt
-        · exact listCovers_subset (fun _ hc => by simp [newCs, hc]) b4.cCk3.2 x hxt
-        · exact listCovers_subset (fun _ hc => by simp [newCs, hc]) b4.cMk3.2 x hxt
-        · exact listCovers_subset (fun _ hc => by simp [newCs, hc]) b4.cIv3.2 x hxt
-        · exact listCovers_subset (fun _ hc => by simp [newCs, hc]) b4.cMac4K3A.2 x hxt
-        · rw [symDec_symEnc_mem_eq hdec2] at hxt; exact hpt3_sub x hxt
+          rfl | rfl | rfl | rfl | hdec |
+          rfl | rfl | rfl | rfl | hdec |
+          rfl | rfl | rfl | rfl | hdec
+        all_goals first
+          | exact listCovers_subset (fun _ hc => by simp [newCs, hc]) b4.cCksB0.2 x hxt
+          | exact listCovers_subset (fun _ hc => by simp [newCs, hc]) b4.cCksB1.2 x hxt
+          | exact listCovers_subset (fun _ hc => by simp [newCs, hc]) b4.cCk3.2 x hxt
+          | exact listCovers_subset (fun _ hc => by simp [newCs, hc]) b4.cMk3.2 x hxt
+          | exact listCovers_subset (fun _ hc => by simp [newCs, hc]) b4.cIv3.2 x hxt
+          | exact listCovers_subset (fun _ hc => by simp [newCs, hc]) b4.cMac4K3A.2 x hxt
+          | (rw [symDec_symEnc_mem_eq hdec] at hxt; exact hpt3_sub x hxt)
+          | exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
       have htrialBB : ∀ {own : List DY.Bytes}
           (_ : t ∈ trialTerms [DY.Spqr.zeroKey, key0Pure, key3Pure 64 0] msgMut4Pure
             { peerIk := stA0Pure.myIk, myIk := stA0Pure.peerIk,
@@ -1003,26 +749,14 @@ theorem clean4_extraLeavesAndM3 {iw : cliCompShape.Interp} {r : ProtocolSetup}
         simp only [List.flatMap_cons, List.flatMap_nil, List.cons_append, List.nil_append,
           List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at h
         rcases h with rfl | rfl |
-          rfl | rfl | rfl | rfl | hdec0 |
-          rfl | rfl | rfl | rfl | hdec1 |
-          rfl | rfl | rfl | rfl | hdec2
-        · exact listCovers_subset (fun _ hc => by simp [newCs, hc]) b4.cCkBB0.2 x hxt
-        · exact listCovers_subset (fun _ hc => by simp [newCs, hc]) b4.cCksBB1.2 x hxt
-        · exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
-        · exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
-        · exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
-        · exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
-        · rw [symDec_symEnc_mem_eq hdec0] at hxt; exact hpt3_sub x hxt
-        · exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
-        · exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
-        · exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
-        · exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
-        · rw [symDec_symEnc_mem_eq hdec1] at hxt; exact hpt3_sub x hxt
-        · exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
-        · exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
-        · exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
-        · exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
-        · rw [symDec_symEnc_mem_eq hdec2] at hxt; exact hpt3_sub x hxt
+          rfl | rfl | rfl | rfl | hdec |
+          rfl | rfl | rfl | rfl | hdec |
+          rfl | rfl | rfl | rfl | hdec
+        all_goals first
+          | exact listCovers_subset (fun _ hc => by simp [newCs, hc]) b4.cCkBB0.2 x hxt
+          | exact listCovers_subset (fun _ hc => by simp [newCs, hc]) b4.cCksBB1.2 x hxt
+          | (rw [symDec_symEnc_mem_eq hdec] at hxt; exact hpt3_sub x hxt)
+          | exact listCovers_subset hsub_other b4.cTrialsOther x (List.mem_flatMap.mpr ⟨_, by simp, hxt⟩)
       rcases List.mem_append.mp ht_trials with htA0 | ht_r1
       · exact htrialAB htA0
       · rcases List.mem_append.mp ht_r1 with htA1 | ht_r2
@@ -1259,37 +993,7 @@ theorem bobTrials_clean2_m2_own_sub {r : ProtocolSetup}
       rw [hk0_eq]
       exact List.mem_singleton.mp hu
 
-structure SmTermsReady : Prop where
-  ek : ShiftTermReady IsDhSk7003 o1Pure.ek
-  ct : ShiftTermReady IsDhSk7003 o1Pure.ct
-  rkInit : ShiftTermReady IsDhSk7003 o1Pure.keys.rk
-  ckInit : ShiftTermReady IsDhSk7003 o1Pure.keys.ck
-  pqrInit : ShiftTermReady IsDhSk7003 o1Pure.keys.pqr
-  stA0MyIk : ShiftTermReady IsDhSk7003 stA0Pure.myIk
-  stA0PeerIk : ShiftTermReady IsDhSk7003 stA0Pure.peerIk
-  stA0Rk : ShiftTermReady IsDhSk7003 stA0Pure.rk
-  stA0Dhs : ShiftTermReady IsDhSk7003 stA0Pure.dhs
-  stA0Cks : ShiftTermReady IsDhSk7003 stA0Pure.cks
-  stA0Sid : ShiftTermReady IsDhSk7003 stA0Pure.sid
-  stA0Spqr : ShiftTermReady IsDhSk7003 stA0Pure.spqr
-  spk : ShiftTermReady IsDhSk7003 (dhPk (tRnd 10 32))
-  pk4 : ShiftTermReady IsDhSk7003 (dhPk (tRnd 24 32))
-  pk5 : ShiftTermReady IsDhSk7003 (dhPk dhsBPure)
-  key0 : ShiftTermReady IsDhSk7003 key0Pure
-  pqMsg1 : ShiftTermReady IsDhSk7003 (pqMsg1Pure 64)
-  stA1Cks : ShiftTermReady IsDhSk7003 (stA1Pure 64).cks
-  stA1Spqr : ShiftTermReady IsDhSk7003 (stA1Pure 64).spqr
-  wire1 : ShiftTermReady IsDhSk7003 (encSig1Pure 64).2.wire
-  encMsg1 : ShiftTermReady IsDhSk7003 (encMsg1Pure 64)
-  seedA0 : ShiftTermReady IsDhSk7003 (kdfCk stA0Pure.cks).2
-  stB1MyIk : ShiftTermReady IsDhSk7003 (stB1Pure 64).myIk
-  stB1PeerIk : ShiftTermReady IsDhSk7003 (stB1Pure 64).peerIk
-  stB1Rk : ShiftTermReady IsDhSk7003 (stB1Pure 64).rk
-  stB1Dhs : ShiftTermReady IsDhSk7003 (stB1Pure 64).dhs
-  stB1Cks : ShiftTermReady IsDhSk7003 (stB1Pure 64).cks
-  stB1Sid : ShiftTermReady IsDhSk7003 (stB1Pure 64).sid
-  stB1Spqr : ShiftTermReady IsDhSk7003 (stB1Pure 64).spqr
-  cB'Ck : ShiftTermReady IsDhSk7003 (cB'Pure 64).chainKey
+structure SmExtraTermsReady : Prop where
   key3 : ShiftTermReady IsDhSk7003 (key3Pure 64 0)
   pqMsg3 : ShiftTermReady IsDhSk7003 (pqMsg3Pure 64 0)
   stB2Cks : ShiftTermReady IsDhSk7003 (stB2Pure 64 0).cks
@@ -1302,135 +1006,31 @@ structure SmTermsReady : Prop where
   ckBB1 : ShiftTermReady IsDhSk7003 (kdfCk ckBB0Pure).1
   seedBB0 : ShiftTermReady IsDhSk7003 (kdfCk ckBB0Pure).2
 
-theorem smTermsReady : SmTermsReady := by
-  have hr0 : ShiftTermReady IsDhSk7003 (tRnd 0 32) := shiftTermReady_rand_32 0
-  have hr5 : ShiftTermReady IsDhSk7003 (tRnd 5 32) := shiftTermReady_rand_32 5
-  have hr10 : ShiftTermReady IsDhSk7003 (tRnd 10 32) := shiftTermReady_rand_32 10
-  have hr22 : ShiftTermReady IsDhSk7003 (tRnd 22 32) := shiftTermReady_rand_32 22
-  have hr23 : ShiftTermReady IsDhSk7003 (tRnd 23 32) := shiftTermReady_rand_32 23
-  have hr24 : ShiftTermReady IsDhSk7003 (tRnd 24 32) := shiftTermReady_rand_32 24
-  have hr31 : ShiftTermReady IsDhSk7003 (tRnd 31 32) := shiftTermReady_rand_32 31
-  have hr32 : ShiftTermReady IsDhSk7003 (tRnd 32 64) := shiftTermReady_rand (Or.inr (by omega)) (by omega)
+theorem smExtraTermsReady : SmExtraTermsReady := by
+  have tr := base7003TermsReady
   have hr38 : ShiftTermReady IsDhSk7003 (tRnd 38 32) := shiftTermReady_rand_32 38
   have hr47 : ShiftTermReady IsDhSk7003 (tRnd 47 32) := shiftTermReady_rand_32 47
   have hr48 : ShiftTermReady IsDhSk7003 (tRnd 48 0) := shiftTermReady_rand (Or.inl rfl) (by omega)
-  have hP0 : IsDhSk7003 (tRnd 0 32) := Or.inl rfl
-  have hP5 : IsDhSk7003 (tRnd 5 32) := Or.inr (Or.inl rfl)
-  have hP10 : IsDhSk7003 (tRnd 10 32) := Or.inr (Or.inr (Or.inl rfl))
-  have hP22 : IsDhSk7003 (tRnd 22 32) := Or.inr (Or.inr (Or.inr (Or.inl rfl)))
-  have hP24 : IsDhSk7003 (tRnd 24 32) := Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
   have hP38 : IsDhSk7003 (tRnd 38 32) := Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl))))
-  have hT0 := (transparent_randTerm 0 32).mpr (by decide)
-  have hT5 := (transparent_randTerm 5 32).mpr (by decide)
-  have hT10 := (transparent_randTerm 10 32).mpr (by decide)
-  have hT22 := (transparent_randTerm 22 32).mpr (by decide)
-  have hT24 := (transparent_randTerm 24 32).mpr (by decide)
   have hT38 := (transparent_randTerm 38 32).mpr (by decide)
-  have hpk0 := shiftTermReady_dhPk hr0
-  have hpk1 := shiftTermReady_dhPk hr5
-  have hpk2 := shiftTermReady_dhPk hr10
-  have hek := shiftTermReady_dhPk hr22
-  have hpk4 := shiftTermReady_dhPk hr24
-  have hpk5 := shiftTermReady_dhPk hr38
-  have ⟨hct, hss⟩ := shiftTermReady_kemEncap (shiftTermReady_kemPk_16 (P := IsDhSk7003)) hr23
-  have hdh1 := shiftTermReady_agree_dhPk hr10 hr0 hT10 hT0 hP10 hP0
-  have hdh2 := shiftTermReady_agree_dhPk hr5 hr22 hT5 hT22 hP5 hP22
-  have hdh3 := shiftTermReady_agree_dhPk hr10 hr22 hT10 hT22 hP10 hP22
-  have hikm : ShiftTermReady IsDhSk7003
-      (pqxdhIkm (agree (dhPk (tRnd 10 32)) (tRnd 0 32))
-        (agree (dhPk (tRnd 5 32)) (tRnd 22 32))
-        (agree (dhPk (tRnd 10 32)) (tRnd 22 32)) none
-        (kemEncap (kemPk (tRnd 16 64)) (tRnd 23 32)).2) := by
-    unfold pqxdhIkm; dsimp only
-    exact shiftTermReady_concat (shiftTermReady_lit _)
-      (shiftTermReady_concat hdh1 (shiftTermReady_concat hdh2 (shiftTermReady_concat hdh3 hss)))
-  have ⟨hrkI, hckI, hpqrI⟩ := shiftTermReady_pqxdhKdf hikm
-  have hmyIkA := shiftTermReady_serializedIk hpk0
-  have hpeerIkA := shiftTermReady_serializedIk hpk1
-  have ⟨hstA0Rk, hstA0Cks⟩ := shiftTermReady_createChain_dhPk hrkI hr10 hr24 hT10 hT24 hP10 hP24
-  have hstA0Sid := shiftTermReady_concat hpk4 hrkI
-  have hstA0Spqr : ShiftTermReady IsDhSk7003 stA0Pure.spqr :=
-    shiftTermReady_spqrInit hpqrI (shiftTermReady_lit _)
-  have hkey0 : ShiftTermReady IsDhSk7003 key0Pure :=
-    shiftTermReady_spqrChainKey hpqrI (shiftTermReady_lit _) (shiftTermReady_lit _)
-  have ⟨hstA1Spqr, _, hpqMsg1⟩ := shiftTermReady_spqrSend hstA0Spqr hr32
-  have ⟨hstA1Cks, hseedA0⟩ := shiftTermReady_kdfCk hstA0Cks
-  have ⟨ha0Ck, ha0Mk, ha0Iv⟩ := shiftTermReady_trMsgKeys hkey0 hseedA0
-  have hwire1 : ShiftTermReady IsDhSk7003 (encSig1Pure 64).2.wire :=
-    shiftTermReady_trWire hpk4 (shiftTermReady_sym ha0Ck ha0Iv hr31) hpqMsg1
-  have hencMsg1 : ShiftTermReady IsDhSk7003 (encMsg1Pure 64) :=
-    shiftTermReady_concat hwire1 (shiftTermReady_computeMac ha0Mk hmyIkA hpeerIkA hwire1)
-  have ⟨hstB1Rk_raw, hstB1Cks_raw⟩ :=
-    shiftTermReady_createChain_dhPk hstA0Rk hr24 hr38 hT24 hT38 hP24 hP38
-  have hstB1Rk : ShiftTermReady IsDhSk7003 (stB1Pure 64).rk := by
-    rw [stB1Pure_rk_eq 64]; exact hstB1Rk_raw
-  have hstB1Cks : ShiftTermReady IsDhSk7003 (stB1Pure 64).cks := by
-    rw [stB1Pure_cks_eq 64]; exact hstB1Cks_raw
-  have hstB1Sid : ShiftTermReady IsDhSk7003 (stB1Pure 64).sid := by
-    rw [stB1Pure_sid_eq 64]; exact hstA0Sid
-  have hstB1Spqr : ShiftTermReady IsDhSk7003 (stB1Pure 64).spqr :=
-    shiftTermReady_spqrRecvSt (shiftTermReady_spqrInit hpqrI (shiftTermReady_lit _)) hpqMsg1
-  have hcB'Ck : ShiftTermReady IsDhSk7003 (cB'Pure 64).chainKey := by
-    rw [cB'Pure_chainKey_eq 64]; exact hstA1Cks
-  have ⟨hstB2Spqr, hkey3, hpqMsg3⟩ := shiftTermReady_spqrSend hstB1Spqr hr48
-  have ⟨hstB2Cks, hseedB0⟩ := shiftTermReady_kdfCk hstB1Cks
+  have ⟨hstB2Spqr, hkey3, hpqMsg3⟩ := shiftTermReady_spqrSend tr.stB1Spqr hr48
+  have ⟨hstB2Cks, hseedB0⟩ := shiftTermReady_kdfCk tr.stB1Cks
   have ⟨hb0Ck, hb0Mk, hb0Iv⟩ := shiftTermReady_trMsgKeys hkey3 hseedB0
   have hct3 : ShiftTermReady IsDhSk7003 (encSig3Pure 64 0).ciphertext :=
     shiftTermReady_sym hb0Ck hb0Iv hr47
   have hwire3 : ShiftTermReady IsDhSk7003 (encSig3Pure 64 0).wire :=
-    shiftTermReady_trWire hpk5 hct3 hpqMsg3
+    shiftTermReady_trWire tr.pk5 hct3 hpqMsg3
   have hmac3 : ShiftTermReady IsDhSk7003 (encSig3Pure 64 0).mac :=
-    shiftTermReady_computeMac hb0Mk hpeerIkA hmyIkA hwire3
-  have hencMsg3 : ShiftTermReady IsDhSk7003 (encMsg3Pure 64 0) :=
-    shiftTermReady_concat hwire3 hmac3
+    shiftTermReady_computeMac hb0Mk tr.stA0PeerIk tr.stA0MyIk hwire3
   have hwire4Mut : ShiftTermReady IsDhSk7003 (wire4MutPure 64 0) :=
-    shiftTermReady_trWire hpk5 hct3 hpqMsg3
-  have htMut4 : ShiftTermReady IsDhSk7003 (tMut4M2Pure 64 0) :=
-    shiftTermReady_concat hwire4Mut hmac3
-  have ⟨_, hckBB0⟩ := shiftTermReady_createChain_dhPk hstB1Rk hr38 hr38 hT38 hT38 hP38 hP38
+    shiftTermReady_trWire tr.pk5 hct3 hpqMsg3
+  have ⟨_, hckBB0⟩ := shiftTermReady_createChain_dhPk tr.stB1Rk hr38 hr38 hT38 hT38 hP38 hP38
   have ⟨hckBB1, hseedBB0⟩ := shiftTermReady_kdfCk hckBB0
   exact {
-    ek := hek
-    ct := hct
-    rkInit := hrkI
-    ckInit := hckI
-    pqrInit := hpqrI
-    stA0MyIk := hmyIkA
-    stA0PeerIk := hpeerIkA
-    stA0Rk := hstA0Rk
-    stA0Dhs := hr24
-    stA0Cks := hstA0Cks
-    stA0Sid := hstA0Sid
-    stA0Spqr := hstA0Spqr
-    spk := hpk2
-    pk4 := hpk4
-    pk5 := hpk5
-    key0 := hkey0
-    pqMsg1 := hpqMsg1
-    stA1Cks := hstA1Cks
-    stA1Spqr := hstA1Spqr
-    wire1 := hwire1
-    encMsg1 := hencMsg1
-    seedA0 := hseedA0
-    stB1MyIk := hpeerIkA
-    stB1PeerIk := hmyIkA
-    stB1Rk := hstB1Rk
-    stB1Dhs := hr38
-    stB1Cks := hstB1Cks
-    stB1Sid := hstB1Sid
-    stB1Spqr := hstB1Spqr
-    cB'Ck := hcB'Ck
-    key3 := hkey3
-    pqMsg3 := hpqMsg3
-    stB2Cks := hstB2Cks
-    stB2Spqr := hstB2Spqr
-    seedB0 := hseedB0
-    encMsg3 := hencMsg3
-    wire4Mut := hwire4Mut
-    tMut4 := htMut4
-    ckBB0 := hckBB0
-    ckBB1 := hckBB1
-    seedBB0 := hseedBB0
+    key3 := hkey3, pqMsg3 := hpqMsg3, stB2Cks := hstB2Cks, stB2Spqr := hstB2Spqr,
+    seedB0 := hseedB0, encMsg3 := shiftTermReady_concat hwire3 hmac3,
+    wire4Mut := hwire4Mut, tMut4 := shiftTermReady_concat hwire4Mut hmac3,
+    ckBB0 := hckBB0, ckBB1 := hckBB1, seedBB0 := hseedBB0
   }
 
 end Symbolic.BugInjection.Disproofs.Impl.SignalMsgCanonicalMac.NodesHelper

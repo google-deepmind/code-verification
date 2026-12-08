@@ -37,10 +37,10 @@ namespace LibsignalBinary.Proofs.Protocol.PoolAlloc4d2
 
 open Arm64 (USER_VA_LIMIT leBytes64 word64OfBytesLE)
 open Arm64.Process (ProcessOutcome pageAlignUp)
-open Carbon (AbiCallOk AbiSpec MachineRegs Reaches GName SepProp SepPersistent Entails
+open AtomSep (AbiCallOk AbiSpec MachineRegs Reaches GName SepProp SepPersistent Entails
   ptsTo ptsToUninit StackBelow regsOwn pure_intro sepExists_intro
   pure_sepConj_elim_left pure_sepConj_intro_left sepConj_mono sepConj_elim_left)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.MuslRust (MuslAllocVmaDepsIfaceAt)
 open VerifiedLibraries.Mallocng (Gib2IfacePred MallocngPlacement MallocngDepsIfaceAt mkMallocngIfaceGib2
   MallocngBlock MallocngHeapPAt MallocngHeapPAt_mono maxMallocReqAt
@@ -190,19 +190,7 @@ theorem vecFieldGrow_pot_ok {oldCap len newCap remW remCnt remSlack : Nat}
       (reallocLiveMp liveMp oldReq newReq) (reallocRemMp remMp oldReq newReq)
       (reallocLiveMc liveMc oldReq newReq) (reallocRemMc remMc oldReq newReq) 0 0
 
-@[simp] theorem reallocDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (ptr : BitVec 64) (bs : List (BitVec 8)) (oldReq newReq : Nat)
-    (gid0 uCap wCap maxExtra paFloor saFloor remW remCnt remSlack liveMp remMp liveMc remMc : Nat) :
-    (reallocDeserSpec γ pl ptr bs oldReq newReq gid0 uCap wCap maxExtra paFloor saFloor
-      remW remCnt remSlack liveMp remMp liveMc remMc).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem reallocDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (ptr : BitVec 64) (bs : List (BitVec 8)) (oldReq newReq : Nat)
-    (gid0 uCap wCap maxExtra paFloor saFloor remW remCnt remSlack liveMp remMp liveMc remMc : Nat) :
-    (reallocDeserSpec γ pl ptr bs oldReq newReq gid0 uCap wCap maxExtra paFloor saFloor
-      remW remCnt remSlack liveMp remMp liveMc remMc).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames reallocDeserSpec
 
 private theorem deserPoolPred_rebalance {gid0 uCap wCap maxExtra paFloor saFloor
     remW remCnt remSlack liveMp remMp liveMc remMc : Nat}
@@ -331,8 +319,9 @@ theorem realloc_deser_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
         · simp only [hge_o, ↓reduceIte, Nat.sub_self, Nat.add_zero, Nat.sub_zero]; exact hmrem
         · simp only [hge_o, ↓reduceIte, Nat.sub_zero]; exact deserPoolPred_inc_mmapCnt hmc_n hmrem)
       (hmeta_guard := by intros; simp [VerifiedLibraries.Mallocng.metaShiftGuardAt_gib2])
+      (hva_guard := by intros; trivial)
     exact abiCallOk_conseq_with_pre hcore (φ := fun r => r.x1.toNat = newReq) (Nat.le_refl _)
-      (fun _ => Entails.trans (sepConj_elim_left _ _) (Carbon.pure_elim fun h => pure_intro h.2.1))
+      (fun _ => Entails.trans (sepConj_elim_left _ _) (AtomSep.pure_elim fun h => pure_intro h.2.1))
       (fun _ _ => by
         dsimp only [preB, reallocGrowReqStepSpecAt]
         have hshift : MallocngHeapPAt .gib2 P γ pl 0 0 ⊢ MallocngHeapPAt .gib2 P γ pl pa0 sa0 := by
@@ -348,7 +337,9 @@ theorem realloc_deser_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
             exact ⟨by omega, by omega⟩
         refine pure_sepConj_elim_left fun ⟨h0, h1, hnz, hbs⟩ =>
           pure_sepConj_intro_left ⟨h0, h1, hnz, hbs, hle, hnew1, hmax_m,
-            mmapAllocPageBytes_le_maxVmaBytes_of_maxMallocReqAt hcap_gib2, Nat.le_refl _, Nat.le_refl _⟩
+            Nat.le_trans (mmapAllocPageBytes_le_maxVmaBytes_of_maxMallocReqAt (by decide) hcap_gib2)
+              (show AtomSep.VaGranularity.gib2.maxVmaBytes ≤ AtomSep.VaGranularity.gib2.maxLargeVmaBytes by decide),
+            Nat.le_refl _, Nat.le_refl _⟩
             (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl (sepConj_mono Entails.rfl hshift))))
       (fun _ _ hr1 => by
         dsimp only [reallocGrowReqStepSpecAt, reallocGrowSpec, reallocDeserSpec, DeserPoolHeap]; rw [hr1]
@@ -375,19 +366,7 @@ theorem realloc_deser_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
   post := (reallocDeserSpec γ pl ptr bs oldReq newReq gid0 uCap wCap maxExtra paFloor saFloor
     remW remCnt remSlack liveMp remMp liveMc remMc).post
 
-@[simp] theorem rdlReallocDeserSpec_frameX16 (γ : GName) (pl : LinkPlacement)
-    (ptr : BitVec 64) (bs : List (BitVec 8)) (oldReq newReq : Nat)
-    (gid0 uCap wCap maxExtra paFloor saFloor remW remCnt remSlack liveMp remMp liveMc remMc : Nat) :
-    (rdlReallocDeserSpec γ pl ptr bs oldReq newReq gid0 uCap wCap maxExtra paFloor saFloor
-      remW remCnt remSlack liveMp remMp liveMc remMc).FrameX16 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem rdlReallocDeserSpec_frameX30 (γ : GName) (pl : LinkPlacement)
-    (ptr : BitVec 64) (bs : List (BitVec 8)) (oldReq newReq : Nat)
-    (gid0 uCap wCap maxExtra paFloor saFloor remW remCnt remSlack liveMp remMp liveMc remMc : Nat) :
-    (rdlReallocDeserSpec γ pl ptr bs oldReq newReq gid0 uCap wCap maxExtra paFloor saFloor
-      remW remCnt remSlack liveMp remMp liveMc remMc).FrameX30 :=
-  ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames rdlReallocDeserSpec
 
 theorem rust_realloc_deser_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement}
     {ctx : SepProp} [SepPersistent ctx]
@@ -429,10 +408,10 @@ theorem rust_realloc_deser_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlace
   · sym_steps; sym_branch hbr2
     · exfalso; simp [BitVec.lt_def] at hbr2; omega
     · sym_steps; sym_stack_free
-      rw [show word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 rb.x20 ++ leBytes64 rb.x19) 0 16) 8 = rb.x19 by
-            simp [Carbon.Pure.readSlice, List.take_of_length_le],
-          show word64OfBytesLE (Carbon.Pure.readSlice (leBytes64 rb.x20 ++ leBytes64 rb.x19) 0 16) 0 = rb.x20 by
-            simp [Carbon.Pure.readSlice, List.take_of_length_le]]
+      rw [show word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 rb.x20 ++ leBytes64 rb.x19) 0 16) 8 = rb.x19 by
+            simp [AtomSep.Pure.readSlice, List.take_of_length_le],
+          show word64OfBytesLE (AtomSep.Pure.readSlice (leBytes64 rb.x20 ++ leBytes64 rb.x19) 0 16) 0 = rb.x20 by
+            simp [AtomSep.Pure.readSlice, List.take_of_length_le]]
       have hpure_r : rb.x3.toNat = newReq ∧ rb.x0 ≠ 0#64 ∧ bs.length ≤ oldReq ∧
           DeserReallocBudgetOk oldReq newReq paFloor saFloor
             remW remCnt remSlack liveMp remMp liveMc remMc := ⟨hx3, hne, hbsOld, hb⟩

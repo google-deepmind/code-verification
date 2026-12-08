@@ -460,68 +460,6 @@ theorem authRecvOriginInv_of_traceSub_cons_roCache {S : Setup} (P : Primitives)
     have hSecEq : secrets = sec' := beq_iff_eq.mp hBeq
     subst hSecEq
     exact ⟨rfl, hNew⟩
-/-- Under `AuthRecvOriginInv` with no abort and `badAuthFgAnyLatchedMono = false`, an unmatched
-    honest-sender receiver secret misses `s3.hyb.base.roCache`. -/
-theorem roCache_find_eq_none_of_recv_unmatched_honest {S : Setup} (P : Primitives)
-    (hP : CryptoWellFormedPrimitivesδ P) (maxRo : ℕ)
-    (s3 : AuthAdvLatchedState S) (hRunInv : ValidAuthHybridRunInv S P s3.hyb)
-    (hOrig : AuthRecvOriginInv S P s3)
-    {k : Fin S.N_id} {j : Fin S.N_recv} {u_r : Nat}
-    {kEntry senderEntry : PrincipalEntry} {bEntry : SpkBundleEntry}
-    {opkPk? dh4? : Option Bytes} {ss_r : Bytes}
-    {rRec : _root_.SignalPqxdh.Security.RecvKemRecord} {hdr : HandshakeHdr}
-    (hAbF : isAuthG3Abort P s3.hyb = false)
-    (hAbDecF : isAuthG3Abort P { s3.hyb with recvKemRecs := rRec :: s3.hyb.recvKemRecs } = false)
-    (hbF : badAuthFgAnyLatchedMono P maxRo s3.toFg = false)
-    (hRoLen : s3.adv.advRoLog.length ≤ maxRo)
-    (hRespLen : s3.adv.respRecs.length ≤ S.N_sess_tot)
-    (hRespV : ValidAuthRespHandshake S P
-      { s3.hyb with recvKemRecs := rRec :: s3.hyb.recvKemRecs }
-      k j kEntry bEntry opkPk? dh4? ss_r rRec hdr)
-    (hMatchNone : s3.hyb.idealSessions.find?
-      (matchIdealAuthHandshake P kEntry.ikAPk bEntry.spkPk opkPk? bEntry.pqspkPk hdr) = none)
-    (hFp : findHonestPrincipal P s3.hyb.base.principals hdr.ikAPk = some (u_r, senderEntry))
-    (hHon : (!senderEntry.corrupted) = true)
-    (hSpkId : hdr.spkId = UInt32.ofNat j.val)
-    (hPqspkId : hdr.pqspkId = UInt32.ofNat j.val)
-    (hReplayOk : (checkAndMarkKyberBaseKeySeen s3.hyb.base.seenKyberBaseKeys k.val
-      hdr.pqspkId hdr.spkId hdr.ekAPk).1 = true) :
-    let secrets := recvHandshakeSecrets P kEntry bEntry dh4? ss_r hdr
-    s3.hyb.base.roCache.find? (fun (inp, _) => inp == secrets) = none := by
-  have hw := hP.toWellFormedPrimitivesδ
-  intro secrets
-  cases hF : s3.hyb.base.roCache.find? (fun (inp, _) => inp == secrets) with
-  | none => rfl
-  | some p =>
-    exfalso
-    have hV : ValidAuthKeyStoresFull S P s3.hyb.base := hRunInv.1
-    have huMem : (u_r, senderEntry) ∈ s3.hyb.base.principals :=
-      List.mem_of_find?_eq_some hFp
-    have hPowIk : P.pow8 hdr.ikAPk = P.pow8 senderEntry.ikAPk :=
-      beq_iff_eq.mp (List.find?_some
-        (p := fun (x : Nat × PrincipalEntry) => P.pow8 hdr.ikAPk == P.pow8 x.2.ikAPk) hFp)
-    have hbMem : ((k.val, j.val), bEntry) ∈ s3.hyb.base.spkBundles := hRespV.2.1
-    have hEkLen : hdr.ekAPk.length = 32 := hRespV.2.2.2.1
-    have hEkCanon : P.isCanonical hdr.ekAPk = true := hRespV.2.2.2.2.1
-    have hDh1 : extractDh1 secrets = P.x25519 bEntry.spkSk hdr.ikAPk :=
-      extractDh1_buildSecrets (hw.x25519_len bEntry.spkSk hdr.ikAPk)
-    have hDh3 : extractDh3 secrets = P.x25519 bEntry.spkSk hdr.ekAPk :=
-      extractDh3_buildSecrets (hw.x25519_len bEntry.spkSk hdr.ikAPk)
-        (hw.x25519_len kEntry.secIKA0 hdr.ekAPk)
-        (hw.x25519_len bEntry.spkSk hdr.ekAPk)
-    rcases (hOrig secrets p hF).2 with hInLog | hSendOrig | hRespOrig
-    · have hBad := badAuthFgAnyLatched_of_recv_mem_advRoLog P hP maxRo s3.toFg hV
-        huMem hHon hPowIk hbMem hInLog hRoLen hDh1
-      rw [hbF] at hBad; nomatch hBad
-    · rcases recv_matched_none_imp_abort_or_badLatched_of_sendRoOrigin P hP maxRo s3 hRunInv
-        hRespV hMatchNone hFp hHon hSendOrig with hAbDec | hAb | hBad
-      · rw [hAbDecF] at hAbDec; nomatch hAbDec
-      · rw [hAbF] at hAb; nomatch hAb
-      · rw [hbF] at hBad; nomatch hBad
-    · have hBad := badAuthFgAnyLatched_of_recv_respRoOrigin P hP maxRo s3 hV
-        huMem hHon hPowIk hbMem hSpkId hPqspkId hEkLen hEkCanon hReplayOk hRespLen
-        hRespOrig hDh1 hDh3
-      rw [hbF] at hBad; nomatch hBad
 private theorem map_opk_keys_consume_c6c3 (key : Nat × Nat × Nat)
     (opkEntries : List ((Nat × Nat × Nat) × OpkEntry)) :
     (opkEntries.map (fun (idx, e) =>
@@ -532,6 +470,30 @@ private theorem map_opk_keys_consume_c6c3 (key : Nat × Nat × Nat)
   congr 1; funext ⟨idx, e⟩
   dsimp only [Function.comp_apply]
   split_ifs <;> rfl
+theorem finishLatchedRecvOPK_none_ext {S : Setup} (P : Primitives)
+    (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk)
+    (kEntry : PrincipalEntry) (bEntry : SpkBundleEntry) (oEntry : OpkEntry)
+    (usedTriples' : List (Nat × KeyId × KeyId × Bytes)) (msg : PreKeyMsg)
+    (s : AuthAdvLatchedState S) (rRec : _root_.SignalPqxdh.Security.RecvKemRecord)
+    (roCache' : List (Bytes × DRKey)) (rootRoCache' : List ((Bytes × Bytes) × (Bytes × Bytes))) :
+    let hstDec := { s.hyb with recvKemRecs := rRec :: s.hyb.recvKemRecs }
+    let y := finishLatchedRecvOPK P k j o kEntry bEntry oEntry usedTriples' msg s hstDec
+      (none, roCache', rootRoCache')
+    AuthHybridTraceSub s.hyb y.2.hyb ∧
+    y.2.adv.hyb.base.roCache = roCache' ∧
+    y.2.hyb.idealSessions = s.hyb.idealSessions ∧
+    y.2.adv.advRoLog = s.adv.advRoLog ∧
+    y.2.hyb.base.usedSendSessions = s.hyb.base.usedSendSessions ∧
+    s.adv.respRecs.Sublist y.2.adv.respRecs ∧
+    y.2.hyb.base.seenKyberBaseKeys = s.hyb.base.seenKyberBaseKeys := by
+  unfold finishLatchedRecvOPK finishAuthHybridRecvOPKM5 wrapAuthAdvLatchedRecv
+    AuthAdvLatchedState.hyb
+  dsimp only
+  exact ⟨⟨⟨List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
+    List.Sublist.refl _, List.Sublist.refl _⟩,
+    List.Sublist.refl _, List.sublist_cons_self _ _, List.Sublist.refl _⟩,
+    rfl, rfl, rfl, rfl,
+    by split_ifs; exact List.sublist_cons_self _ _; exact List.Sublist.refl _, rfl⟩
 theorem finishLatchedRecvOPK_some_ext {S : Setup} (P : Primitives)
     (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk)
     (kEntry : PrincipalEntry) (bEntry : SpkBundleEntry) (oEntry : OpkEntry)
@@ -541,7 +503,7 @@ theorem finishLatchedRecvOPK_some_ext {S : Setup} (P : Primitives)
     (roCache' : List (Bytes × DRKey)) (rootRoCache' : List ((Bytes × Bytes) × (Bytes × Bytes))) :
     let hstDec := { s.hyb with recvKemRecs := rRec :: s.hyb.recvKemRecs }
     let y := finishLatchedRecvOPK P k j o kEntry bEntry oEntry usedTriples' msg s hstDec
-      (some (dk, rk1, ck1_1, pt, roCache', rootRoCache'))
+      (some (dk, rk1, ck1_1, pt), roCache', rootRoCache')
     AuthHybridTraceSub s.hyb y.2.hyb ∧
     y.2.adv.hyb.base.roCache = roCache' ∧
     y.2.hyb.idealSessions = s.hyb.idealSessions ∧
@@ -549,7 +511,7 @@ theorem finishLatchedRecvOPK_some_ext {S : Setup} (P : Primitives)
     y.2.hyb.base.usedSendSessions = s.hyb.base.usedSendSessions ∧
     s.adv.respRecs.Sublist y.2.adv.respRecs ∧
     y.2.hyb.base.seenKyberBaseKeys = usedTriples' := by
-  unfold finishLatchedRecvOPK finishAuthHybridRecvOPK wrapAuthAdvLatchedRecv
+  unfold finishLatchedRecvOPK finishAuthHybridRecvOPKM5 wrapAuthAdvLatchedRecv
     AuthAdvLatchedState.hyb
   dsimp only
   have hOpkSub :
@@ -572,6 +534,30 @@ theorem finishLatchedRecvOPK_some_ext {S : Setup} (P : Primitives)
         List.Sublist.refl _, List.sublist_cons_self _ _, List.Sublist.refl _⟩,
         rfl, rfl, rfl, rfl,
         by simp, rfl⟩
+theorem finishLatchedRecvNoOPK_none_ext {S : Setup} (P : Primitives)
+    (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk)
+    (kEntry : PrincipalEntry) (bEntry : SpkBundleEntry)
+    (usedTriples' : List (Nat × KeyId × KeyId × Bytes)) (msg : PreKeyMsg)
+    (s : AuthAdvLatchedState S) (rRec : _root_.SignalPqxdh.Security.RecvKemRecord)
+    (roCache' : List (Bytes × DRKey)) (rootRoCache' : List ((Bytes × Bytes) × (Bytes × Bytes))) :
+    let hstDec := { s.hyb with recvKemRecs := rRec :: s.hyb.recvKemRecs }
+    let y := finishLatchedRecvNoOPK P k j l kEntry bEntry usedTriples' msg s hstDec
+      (none, roCache', rootRoCache')
+    AuthHybridTraceSub s.hyb y.2.hyb ∧
+    y.2.adv.hyb.base.roCache = roCache' ∧
+    y.2.hyb.idealSessions = s.hyb.idealSessions ∧
+    y.2.adv.advRoLog = s.adv.advRoLog ∧
+    y.2.hyb.base.usedSendSessions = s.hyb.base.usedSendSessions ∧
+    s.adv.respRecs.Sublist y.2.adv.respRecs ∧
+    y.2.hyb.base.seenKyberBaseKeys = s.hyb.base.seenKyberBaseKeys := by
+  unfold finishLatchedRecvNoOPK finishAuthHybridRecvNoOPKM5 wrapAuthAdvLatchedRecv
+    AuthAdvLatchedState.hyb
+  dsimp only
+  exact ⟨⟨⟨List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
+    List.Sublist.refl _, List.Sublist.refl _⟩,
+    List.Sublist.refl _, List.sublist_cons_self _ _, List.Sublist.refl _⟩,
+    rfl, rfl, rfl, rfl,
+    by split_ifs; exact List.sublist_cons_self _ _; exact List.Sublist.refl _, rfl⟩
 theorem finishLatchedRecvNoOPK_some_ext {S : Setup} (P : Primitives)
     (k : Fin S.N_id) (j : Fin S.N_recv) (l : Fin S.N_no_opk)
     (kEntry : PrincipalEntry) (bEntry : SpkBundleEntry)
@@ -581,7 +567,7 @@ theorem finishLatchedRecvNoOPK_some_ext {S : Setup} (P : Primitives)
     (roCache' : List (Bytes × DRKey)) (rootRoCache' : List ((Bytes × Bytes) × (Bytes × Bytes))) :
     let hstDec := { s.hyb with recvKemRecs := rRec :: s.hyb.recvKemRecs }
     let y := finishLatchedRecvNoOPK P k j l kEntry bEntry usedTriples' msg s hstDec
-      (some (dk, rk1, ck1_1, pt, roCache', rootRoCache'))
+      (some (dk, rk1, ck1_1, pt), roCache', rootRoCache')
     AuthHybridTraceSub s.hyb y.2.hyb ∧
     y.2.adv.hyb.base.roCache = roCache' ∧
     y.2.hyb.idealSessions = s.hyb.idealSessions ∧
@@ -589,7 +575,7 @@ theorem finishLatchedRecvNoOPK_some_ext {S : Setup} (P : Primitives)
     y.2.hyb.base.usedSendSessions = s.hyb.base.usedSendSessions ∧
     s.adv.respRecs.Sublist y.2.adv.respRecs ∧
     y.2.hyb.base.seenKyberBaseKeys = usedTriples' := by
-  unfold finishLatchedRecvNoOPK finishAuthHybridRecvNoOPK wrapAuthAdvLatchedRecv
+  unfold finishLatchedRecvNoOPK finishAuthHybridRecvNoOPKM5 wrapAuthAdvLatchedRecv
     AuthAdvLatchedState.hyb
   dsimp only
   rcases findHonestPrincipal P s.adv.hyb.base.principals msg.hdr.ikAPk with
@@ -830,6 +816,7 @@ theorem authRecvOriginInv_of_roQuery {S : Setup} (P : Primitives)
     exact authRecvOriginInv_of_traceSub_eq_roCache P hOrig (hSub _) rfl
       (fun _ hx => List.mem_cons_of_mem _ hx) (List.Sublist.refl _) (List.Sublist.refl _)
 private theorem authRecvOriginInv_of_runAuthHybridSendLatched {S : Setup} (P : Primitives)
+    (hP : CryptoWellFormedPrimitivesδ P)
     (sid : SessionId S) (u : Fin S.N_id) (hSender : sessionSenderIdx sid = u.val)
     (bundle : PreKeyBundleInput) (m0 m1 : Bytes) (s3 : AuthAdvLatchedState S)
     (hKS : ValidAuthKeyStores S P s3.hyb.base)
@@ -882,7 +869,8 @@ private theorem authRecvOriginInv_of_runAuthHybridSendLatched {S : Setup} (P : P
               rcases hyPost with ⟨⟨⟨rk1, ck1_0⟩, rootRoCache'⟩, _, rfl⟩
               cases hSpqr : P.spqrInitSend drKey.pqrKey spqrCoins with
               | none =>
-                dsimp only [finishAuthHybridSendPure]; rw [hSpqr]; exact hOrig
+                have hSome := hP.toWellFormedPrimitivesδ.spqrInitSend_some drKey.pqrKey spqrCoins
+                rw [hSpqr] at hSome; cases hSome
               | some pqr =>
                 rcases pqr with ⟨pqrStA, spqrSalt?, pqRatchetMsg⟩
                 have hSub : AuthHybridTraceSub s3.hyb
@@ -928,6 +916,7 @@ private theorem authRecvOriginInv_of_runAuthHybridSendLatched {S : Setup} (P : P
                   exact authRecvOriginInv_of_traceSub_cons_roCache P hOrig hSub hRoEq
                     (fun _ hx => hx) (List.Sublist.refl _) hKybSub (Or.inr (Or.inl hSendOrig))
 theorem authRecvOriginInv_of_sendOPK {S : Setup} (P : Primitives)
+    (hP : CryptoWellFormedPrimitivesδ P)
     (u : Fin S.N_id) (i : Fin S.N_send_opk) (bundle : PreKeyBundleInput) (m0 m1 : Bytes)
     (s3 : AuthAdvLatchedState S) (hKS : ValidAuthKeyStores S P s3.hyb.base)
     (hOrig : AuthRecvOriginInv S P s3)
@@ -940,9 +929,10 @@ theorem authRecvOriginInv_of_sendOPK {S : Setup} (P : Primitives)
   split_ifs at hy3
   · rw [StateT.run_pure, pure_bind, mem_support_pure_iff] at hy3; subst hy3; exact hOrig
   · rw [StateT.run_pure, pure_bind, mem_support_pure_iff] at hy3; subst hy3; exact hOrig
-  · exact authRecvOriginInv_of_runAuthHybridSendLatched P (.sendOPK u i) u rfl bundle m0 m1
+  · exact authRecvOriginInv_of_runAuthHybridSendLatched P hP (.sendOPK u i) u rfl bundle m0 m1
       s3 hKS hOrig hy3
 theorem authRecvOriginInv_of_sendNoOPK {S : Setup} (P : Primitives)
+    (hP : CryptoWellFormedPrimitivesδ P)
     (u : Fin S.N_id) (i : Fin S.N_send_no_opk) (bundle : PreKeyBundleInput) (m0 m1 : Bytes)
     (s3 : AuthAdvLatchedState S) (hKS : ValidAuthKeyStores S P s3.hyb.base)
     (hOrig : AuthRecvOriginInv S P s3)
@@ -955,16 +945,16 @@ theorem authRecvOriginInv_of_sendNoOPK {S : Setup} (P : Primitives)
   split_ifs at hy3
   · rw [StateT.run_pure, pure_bind, mem_support_pure_iff] at hy3; subst hy3; exact hOrig
   · rw [StateT.run_pure, pure_bind, mem_support_pure_iff] at hy3; subst hy3; exact hOrig
-  · exact authRecvOriginInv_of_runAuthHybridSendLatched P (.sendNoOPK u i) u rfl bundle m0 m1
+  · exact authRecvOriginInv_of_runAuthHybridSendLatched P hP (.sendNoOPK u i) u rfl bundle m0 m1
       s3 hKS hOrig hy3
 theorem roCache_of_mem_support_evalAuthHybridRecvSchedule_g3 {S : Setup} (P : Primitives)
     (hst : AuthHybridState S) (kEntry : PrincipalEntry) (bEntry : SpkBundleEntry)
     (opkPk? : Option Bytes) (secrets : Bytes) (msg : PreKeyMsg)
-    {dk : DRKey} {rk1 ck1_1 pt : Bytes}
+    {res? : Option (DRKey × Bytes × Bytes × Bytes)}
     {roCache' : List (Bytes × DRKey)} {rootRoCache' : List ((Bytes × Bytes) × (Bytes × Bytes))}
-    (hMem : some (dk, rk1, ck1_1, pt, roCache', rootRoCache') ∈
+    (hMem : (res?, roCache', rootRoCache') ∈
       support (evalAuthHybridRecvSchedule .g3 true P hst kEntry bEntry opkPk? secrets msg)) :
-    roCache' = hst.base.roCache ∨ roCache' = (secrets, dk) :: hst.base.roCache := by
+    roCache' = hst.base.roCache ∨ ∃ dk, roCache' = (secrets, dk) :: hst.base.roCache := by
   rw [evalAuthHybridRecvSchedule_g3_eq] at hMem
   dsimp (config := { zetaHave := true }) only at hMem
   rw [evalAuthHybridRecvDrKey_g3_eq] at hMem
@@ -972,38 +962,33 @@ theorem roCache_of_mem_support_evalAuthHybridRecvSchedule_g3 {S : Setup} (P : Pr
   rcases hMem with ⟨⟨drKey, roCache''⟩, hDr, hPost⟩
   unfold evalAuthHybridRecvPost at hPost
   simp only [support_bind, Set.mem_iUnion] at hPost
-  rcases hPost with ⟨core?, _, hCore⟩
-  cases core? with
-  | none =>
-    dsimp only at hCore
-    rw [mem_support_pure_iff] at hCore
-    nomatch hCore
-  | some c =>
-    rcases c with ⟨rk1', ck1_1', pt', rootRoCache''⟩
-    dsimp only at hCore
-    rw [mem_support_pure_iff] at hCore
-    injection hCore with hTuple
-    injection hTuple with hDk hRest
-    injection hRest with _ hRest2
-    injection hRest2 with _ hRest3
-    injection hRest3 with _ hRest4
-    injection hRest4 with hRc _
-    subst hDk hRc
-    unfold evalHkdfOrRo at hDr
-    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hDr
-    cases hF : hst.base.roCache.find? (fun (s, _) => s == secrets) with
-    | some p =>
-      rw [hF] at hDr; rcases p with ⟨_, dk'⟩; dsimp only at hDr
-      rw [mem_support_pure_iff] at hDr
-      injection hDr with _ hRcEq
-      exact Or.inl hRcEq
+  rcases hPost with ⟨⟨core?, rootRoCache''⟩, _, hCore⟩
+  have hRc : roCache'' = roCache' := by
+    cases core? with
     | none =>
-      rw [hF] at hDr; dsimp only at hDr
-      simp only [support_bind, Set.mem_iUnion, mem_support_pure_iff] at hDr
-      rcases hDr with ⟨dk', _, hEq⟩
-      injection hEq with hDkEq hRcEq
-      subst hDkEq
-      exact Or.inr hRcEq
+      dsimp only at hCore; rw [mem_support_pure_iff] at hCore
+      injection hCore with _ hRest; injection hRest with hRc _
+      exact hRc.symm
+    | some c =>
+      rcases c with ⟨rk1', ck1_1', pt'⟩
+      dsimp only at hCore; rw [mem_support_pure_iff] at hCore
+      injection hCore with _ hRest; injection hRest with hRc _
+      exact hRc.symm
+  subst hRc
+  unfold evalHkdfOrRo at hDr
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hDr
+  cases hF : hst.base.roCache.find? (fun (s, _) => s == secrets) with
+  | some p =>
+    rw [hF] at hDr; rcases p with ⟨_, dk'⟩; dsimp only at hDr
+    rw [mem_support_pure_iff] at hDr
+    injection hDr with _ hRcEq
+    exact Or.inl hRcEq
+  | none =>
+    rw [hF] at hDr; dsimp only at hDr
+    simp only [support_bind, Set.mem_iUnion, mem_support_pure_iff] at hDr
+    rcases hDr with ⟨dk', _, hEq⟩
+    injection hEq with _ hRcEq
+    exact Or.inr ⟨dk', hRcEq⟩
 theorem authRecvOriginInv_of_recvOPK {S : Setup} (P : Primitives)
     (hP : CryptoWellFormedPrimitivesδ P)
     (k : Fin S.N_id) (j : Fin S.N_recv) (o : Fin S.N_opk) (msg : PreKeyMsg)
@@ -1028,25 +1013,37 @@ theorem authRecvOriginInv_of_recvOPK {S : Setup} (P : Primitives)
     rcases pre with ⟨kEntry, bEntry, oEntry, usedTriples', ss⟩
     rw [hPre] at hy3; dsimp only at hy3
     simp only [support_bind, Set.mem_iUnion, mem_support_pure_iff] at hy3
-    rcases hy3 with ⟨res?, hRes, rfl⟩
+    rcases hy3 with ⟨⟨res?, roCache', rootRoCache'⟩, hRes, rfl⟩
     let rRec : _root_.SignalPqxdh.Security.RecvKemRecord := {
       k := k.val, j := j.val, pqspkPk := bEntry.pqspkPk,
       pqspkSk := bEntry.pqspkSk, kemCt := msg.hdr.kemCt, kemSs := ss }
     let hstDec : AuthHybridState S := { s3.hyb with recvKemRecs := rRec :: s3.hyb.recvKemRecs }
+    have hNewResp := (authRespRoOrigin_finishLatchedRecvOPK_any P hP k j o msg s3 hPre
+        (res?, roCache', rootRoCache')).1
+    have hRcCases := roCache_of_mem_support_evalAuthHybridRecvSchedule_g3 P hstDec kEntry bEntry
+        (some oEntry.opkPk)
+        (recvHandshakeSecrets P kEntry bEntry (some (P.x25519 oEntry.opkSk msg.hdr.ekAPk))
+          ss msg.hdr)
+        msg hRes
     cases res? with
     | none =>
-      have hSub : AuthHybridTraceSub s3.hyb
-          (finishLatchedRecvOPK P k j o kEntry bEntry oEntry usedTriples' msg
-            s3 hstDec none).2.hyb :=
-        ⟨⟨List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
-          List.Sublist.refl _, List.Sublist.refl _⟩,
-          List.Sublist.refl _, List.sublist_cons_self _ _, List.Sublist.refl _⟩
-      exact authRecvOriginInv_of_traceSub_eq_roCache P hOrig hSub rfl
-        (fun _ hx => hx)
-        (by dsimp only [finishLatchedRecvOPK, wrapAuthAdvLatchedRecv]; split_ifs <;> simp)
-        (List.Sublist.refl _)
+      rcases finishLatchedRecvOPK_none_ext P k j o kEntry bEntry oEntry usedTriples' msg
+          s3 rRec roCache' rootRoCache' with ⟨hSub, hRoEq, _, hAdvEq, _, hRespSub, hKybEq⟩
+      have hKybSub : s3.hyb.base.seenKyberBaseKeys.Sublist
+          (finishLatchedRecvOPK P k j o kEntry bEntry oEntry usedTriples' msg s3 hstDec
+            (none, roCache', rootRoCache')).2.hyb.base.seenKyberBaseKeys := by
+        rw [hKybEq]
+      have hLogSub : ∀ x ∈ s3.adv.advRoLog, x ∈
+          (finishLatchedRecvOPK P k j o kEntry bEntry oEntry usedTriples' msg s3 hstDec
+            (none, roCache', rootRoCache')).2.adv.advRoLog := by
+        intro x hx; rw [hAdvEq]; exact hx
+      rcases hRcCases with hEq | ⟨dk, hCons⟩
+      · exact authRecvOriginInv_of_traceSub_eq_roCache P hOrig hSub (hRoEq.trans hEq)
+          hLogSub hRespSub hKybSub
+      · exact authRecvOriginInv_of_traceSub_cons_roCache P hOrig hSub (hRoEq.trans hCons)
+          hLogSub hRespSub hKybSub (Or.inr (Or.inr hNewResp))
     | some r =>
-      rcases r with ⟨dk, rk1, ck1_1, pt, roCache', rootRoCache'⟩
+      rcases r with ⟨dk, rk1, ck1_1, pt⟩
       have hUtSub :=
         (parseAuthRecvOPKPre_some_props P k j o msg s3.hyb hPre).2.2.2.2.2.2.2.2.2.2.2.1
       rcases finishLatchedRecvOPK_some_ext P k j o kEntry bEntry oEntry usedTriples' msg
@@ -1054,19 +1051,13 @@ theorem authRecvOriginInv_of_recvOPK {S : Setup} (P : Primitives)
         ⟨hSub, hRoEq, _, hAdvEq, _, hRespSub, hKybEq⟩
       have hKybSub : s3.hyb.base.seenKyberBaseKeys.Sublist
           (finishLatchedRecvOPK P k j o kEntry bEntry oEntry usedTriples' msg s3 hstDec
-            (some (dk, rk1, ck1_1, pt, roCache', rootRoCache'))).2.hyb.base.seenKyberBaseKeys := by
+            (some (dk, rk1, ck1_1, pt), roCache', rootRoCache')).2.hyb.base.seenKyberBaseKeys := by
         rw [hKybEq]; exact hUtSub
       have hLogSub : ∀ x ∈ s3.adv.advRoLog, x ∈
           (finishLatchedRecvOPK P k j o kEntry bEntry oEntry usedTriples' msg s3 hstDec
-            (some (dk, rk1, ck1_1, pt, roCache', rootRoCache'))).2.adv.advRoLog := by
+            (some (dk, rk1, ck1_1, pt), roCache', rootRoCache')).2.adv.advRoLog := by
         intro x hx; rw [hAdvEq]; exact hx
-      have hNewResp := (authRespRoOrigin_finishLatchedRecvOPK P hP k j o msg s3 hPre dk
-          rk1 ck1_1 pt roCache' rootRoCache').1
-      rcases roCache_of_mem_support_evalAuthHybridRecvSchedule_g3 P hstDec kEntry bEntry
-          (some oEntry.opkPk)
-          (recvHandshakeSecrets P kEntry bEntry (some (P.x25519 oEntry.opkSk msg.hdr.ekAPk))
-            ss msg.hdr)
-          msg hRes with hEq | hCons
+      rcases hRcCases with hEq | ⟨dk', hCons⟩
       · exact authRecvOriginInv_of_traceSub_eq_roCache P hOrig hSub (hRoEq.trans hEq)
           hLogSub hRespSub hKybSub
       · exact authRecvOriginInv_of_traceSub_cons_roCache P hOrig hSub (hRoEq.trans hCons)
@@ -1095,25 +1086,34 @@ theorem authRecvOriginInv_of_recvNoOPK {S : Setup} (P : Primitives)
     rcases pre with ⟨kEntry, bEntry, usedTriples', ss⟩
     rw [hPre] at hy3; dsimp only at hy3
     simp only [support_bind, Set.mem_iUnion, mem_support_pure_iff] at hy3
-    rcases hy3 with ⟨res?, hRes, rfl⟩
+    rcases hy3 with ⟨⟨res?, roCache', rootRoCache'⟩, hRes, rfl⟩
     let rRec : _root_.SignalPqxdh.Security.RecvKemRecord := {
       k := k.val, j := j.val, pqspkPk := bEntry.pqspkPk,
       pqspkSk := bEntry.pqspkSk, kemCt := msg.hdr.kemCt, kemSs := ss }
     let hstDec : AuthHybridState S := { s3.hyb with recvKemRecs := rRec :: s3.hyb.recvKemRecs }
+    have hNewResp := (authRespRoOrigin_finishLatchedRecvNoOPK_any P hP k j l msg s3 hPre
+        (res?, roCache', rootRoCache')).1
+    have hRcCases := roCache_of_mem_support_evalAuthHybridRecvSchedule_g3 P hstDec kEntry bEntry
+        none (recvHandshakeSecrets P kEntry bEntry none ss msg.hdr) msg hRes
     cases res? with
     | none =>
-      have hSub : AuthHybridTraceSub s3.hyb
-          (finishLatchedRecvNoOPK P k j l kEntry bEntry usedTriples' msg
-            s3 hstDec none).2.hyb :=
-        ⟨⟨List.Sublist.refl _, List.Sublist.refl _, List.Sublist.refl _,
-          List.Sublist.refl _, List.Sublist.refl _⟩,
-          List.Sublist.refl _, List.sublist_cons_self _ _, List.Sublist.refl _⟩
-      exact authRecvOriginInv_of_traceSub_eq_roCache P hOrig hSub rfl
-        (fun _ hx => hx)
-        (by dsimp only [finishLatchedRecvNoOPK, wrapAuthAdvLatchedRecv]; split_ifs <;> simp)
-        (List.Sublist.refl _)
+      rcases finishLatchedRecvNoOPK_none_ext P k j l kEntry bEntry usedTriples' msg
+          s3 rRec roCache' rootRoCache' with ⟨hSub, hRoEq, _, hAdvEq, _, hRespSub, hKybEq⟩
+      have hKybSub : s3.hyb.base.seenKyberBaseKeys.Sublist
+          (finishLatchedRecvNoOPK P k j l kEntry bEntry usedTriples' msg s3 hstDec
+            (none, roCache', rootRoCache')).2.hyb.base.seenKyberBaseKeys := by
+        rw [hKybEq]
+      have hLogSub : ∀ x ∈ s3.adv.advRoLog, x ∈
+          (finishLatchedRecvNoOPK P k j l kEntry bEntry usedTriples' msg s3 hstDec
+            (none, roCache', rootRoCache')).2.adv.advRoLog := by
+        intro x hx; rw [hAdvEq]; exact hx
+      rcases hRcCases with hEq | ⟨dk, hCons⟩
+      · exact authRecvOriginInv_of_traceSub_eq_roCache P hOrig hSub (hRoEq.trans hEq)
+          hLogSub hRespSub hKybSub
+      · exact authRecvOriginInv_of_traceSub_cons_roCache P hOrig hSub (hRoEq.trans hCons)
+          hLogSub hRespSub hKybSub (Or.inr (Or.inr hNewResp))
     | some r =>
-      rcases r with ⟨dk, rk1, ck1_1, pt, roCache', rootRoCache'⟩
+      rcases r with ⟨dk, rk1, ck1_1, pt⟩
       have hUtSub :=
         (parseAuthRecvNoOPKPre_some_props P k j l msg s3.hyb hPre).2.2.2.2.2.2.2.2.2.2.1
       rcases finishLatchedRecvNoOPK_some_ext P k j l kEntry bEntry usedTriples' msg
@@ -1121,16 +1121,13 @@ theorem authRecvOriginInv_of_recvNoOPK {S : Setup} (P : Primitives)
         ⟨hSub, hRoEq, _, hAdvEq, _, hRespSub, hKybEq⟩
       have hKybSub : s3.hyb.base.seenKyberBaseKeys.Sublist
           (finishLatchedRecvNoOPK P k j l kEntry bEntry usedTriples' msg s3 hstDec
-            (some (dk, rk1, ck1_1, pt, roCache', rootRoCache'))).2.hyb.base.seenKyberBaseKeys := by
+            (some (dk, rk1, ck1_1, pt), roCache', rootRoCache')).2.hyb.base.seenKyberBaseKeys := by
         rw [hKybEq]; exact hUtSub
       have hLogSub : ∀ x ∈ s3.adv.advRoLog, x ∈
           (finishLatchedRecvNoOPK P k j l kEntry bEntry usedTriples' msg s3 hstDec
-            (some (dk, rk1, ck1_1, pt, roCache', rootRoCache'))).2.adv.advRoLog := by
+            (some (dk, rk1, ck1_1, pt), roCache', rootRoCache')).2.adv.advRoLog := by
         intro x hx; rw [hAdvEq]; exact hx
-      have hNewResp := (authRespRoOrigin_finishLatchedRecvNoOPK P hP k j l msg s3 hPre dk
-          rk1 ck1_1 pt roCache' rootRoCache').1
-      rcases roCache_of_mem_support_evalAuthHybridRecvSchedule_g3 P hstDec kEntry bEntry none
-          (recvHandshakeSecrets P kEntry bEntry none ss msg.hdr) msg hRes with hEq | hCons
+      rcases hRcCases with hEq | ⟨dk', hCons⟩
       · exact authRecvOriginInv_of_traceSub_eq_roCache P hOrig hSub (hRoEq.trans hEq)
           hLogSub hRespSub hKybSub
       · exact authRecvOriginInv_of_traceSub_cons_roCache P hOrig hSub (hRoEq.trans hCons)
@@ -1196,7 +1193,7 @@ theorem authRoCacheCoupled_of_traceSub_cons_both_resp {S : Setup} (P : Primitive
       injection hF3' with hpEq; subst hpEq
       have hSecEq : secrets = sec' := beq_iff_eq.mp hBeq
       subst hSecEq
-      rcases hNewResp with ⟨r, _, b_r, hrMem, _, hbrMem, _, _, _, _, _, hrEkLen, _, _, _, hDh3, _⟩
+      rcases hNewResp with ⟨r, _, b_r, hrMem, _, hbrMem, _, _, _, _, _, hrEkLen, _, _, hDh3, _⟩
       exact ⟨rfl, Or.inr (Or.inr ⟨r.bKey.1, r.bKey.2, b_r, r, hbrMem, hrMem,
         Prod.ext rfl rfl, hrEkLen, hDh3⟩)⟩
   · intro sec' p hF35' hF3'
@@ -1280,8 +1277,8 @@ theorem finishLatchedRecvOPK_hasWonAuth_true_of_consume_false {S : Setup} (P : P
         pk1 := bEntry.pqspkPk, ct := msg.hdr.kemCt, m := pt }
       hstDec.base.sentOPKEvents).1 = false) :
     (finishLatchedRecvOPK P k j o kEntry bEntry oEntry usedTriples' msg s hstDec
-      (some (dk, rk1, ck1_1, pt, roCache', rootRoCache'))).2.hyb.base.hasWonAuth = true := by
-  unfold finishLatchedRecvOPK finishAuthHybridRecvOPK wrapAuthAdvLatchedRecv
+      (some (dk, rk1, ck1_1, pt), roCache', rootRoCache')).2.hyb.base.hasWonAuth = true := by
+  unfold finishLatchedRecvOPK finishAuthHybridRecvOPKM5 wrapAuthAdvLatchedRecv
     AuthAdvLatchedState.hyb
   dsimp only
   rw [hFp]; dsimp only
@@ -1310,8 +1307,8 @@ theorem finishLatchedRecvNoOPK_hasWonAuth_true_of_consume_false {S : Setup} (P :
         pk1 := bEntry.pqspkPk, ct := msg.hdr.kemCt, m := pt }
       hstDec.base.sentNoOPKEvents).1 = false) :
     (finishLatchedRecvNoOPK P k j l kEntry bEntry usedTriples' msg s hstDec
-      (some (dk, rk1, ck1_1, pt, roCache', rootRoCache'))).2.hyb.base.hasWonAuth = true := by
-  unfold finishLatchedRecvNoOPK finishAuthHybridRecvNoOPK wrapAuthAdvLatchedRecv
+      (some (dk, rk1, ck1_1, pt), roCache', rootRoCache')).2.hyb.base.hasWonAuth = true := by
+  unfold finishLatchedRecvNoOPK finishAuthHybridRecvNoOPKM5 wrapAuthAdvLatchedRecv
     AuthAdvLatchedState.hyb
   dsimp only
   rw [hFp]; dsimp only
@@ -1368,7 +1365,7 @@ theorem fgAuthStepCoupling_cutoff_latched_roQuery_full
     RelProbUpToBad (fun y35 y3 =>
         (y35.1 = y3.1 ∧ AuthFullG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg)
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg)
       ((pqxdhAuthAdvLatchedStageImpl .g3_5 S P (.roQuery secrets)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl .g3 S P (.roQuery secrets)).run s3) := by
   refine relProbUpToBad_of_imp_support_right ?_
@@ -1388,7 +1385,7 @@ theorem fgAuthStepCoupling_cutoff_latched_sendOPK_or_respEkColl_full
     RelProbUpToBad (fun y35 y3 =>
         (y35.1 = y3.1 ∧ AuthFullG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg ||
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg ||
                  latchRespEkCollSendStep P s3 y3.2 false)
       ((pqxdhAuthAdvLatchedStageImpl .g3_5 S P (.sendOPK u i bundle m0 m1)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl .g3 S P (.sendOPK u i bundle m0 m1)).run s3) := by
@@ -1398,7 +1395,7 @@ theorem fgAuthStepCoupling_cutoff_latched_sendOPK_or_respEkColl_full
   refine RelProbUpToBad.mono hStep (fun y35 y3 hRel _ hy3 => ?_) (fun _ h => h)
   rcases hRel with ⟨hEq, hInv'⟩ | hAb
   · exact Or.inl ⟨hEq, hInv',
-      authRecvOriginInv_of_sendOPK P u i bundle m0 m1 s3 hFull.1.2.1.1.1 hFull.2 hy3⟩
+      authRecvOriginInv_of_sendOPK P hP u i bundle m0 m1 s3 hFull.1.2.1.1.1 hFull.2 hy3⟩
   · exact Or.inr hAb
 theorem fgAuthStepCoupling_cutoff_latched_sendNoOPK_or_respEkColl_full
     (S : Setup) (P : Primitives) (hP : CryptoWellFormedPrimitivesδ P)
@@ -1410,7 +1407,7 @@ theorem fgAuthStepCoupling_cutoff_latched_sendNoOPK_or_respEkColl_full
     RelProbUpToBad (fun y35 y3 =>
         (y35.1 = y3.1 ∧ AuthFullG3G3_5CoupledInv P y35.2 y3.2) ∨
         (isAuthG3Abort P y35.2.hyb = true ∧ isAuthG3Abort P y3.2.hyb = true))
-      (fun y3 => badAuthFgAnyLatchedMono P maxRo y3.2.toFg ||
+      (fun y3 => badAuthFgDh3AnyMono P maxRo y3.2.toFg ||
                  latchRespEkCollSendStep P s3 y3.2 false)
       ((pqxdhAuthAdvLatchedStageImpl .g3_5 S P (.sendNoOPK u i bundle m0 m1)).run s35)
       ((pqxdhAuthAdvLatchedStageImpl .g3 S P (.sendNoOPK u i bundle m0 m1)).run s3) := by
@@ -1420,7 +1417,7 @@ theorem fgAuthStepCoupling_cutoff_latched_sendNoOPK_or_respEkColl_full
   refine RelProbUpToBad.mono hStep (fun y35 y3 hRel _ hy3 => ?_) (fun _ h => h)
   rcases hRel with ⟨hEq, hInv'⟩ | hAb
   · exact Or.inl ⟨hEq, hInv',
-      authRecvOriginInv_of_sendNoOPK P u i bundle m0 m1 s3 hFull.1.2.1.1.1 hFull.2 hy3⟩
+      authRecvOriginInv_of_sendNoOPK P hP u i bundle m0 m1 s3 hFull.1.2.1.1.1 hFull.2 hy3⟩
   · exact Or.inr hAb
 /-- Win-guarded coupled invariant on `AuthSendLatchedState S`. -/
 @[expose] def AuthSendWinGuardedCoupledInv {S : Setup} (P : Primitives)

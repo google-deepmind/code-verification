@@ -46,11 +46,9 @@ structure RecvBlockShape (blk : List MachineEvent) : Prop where
 /-- Step conclusion for a whisper `recv_wire` block: a move acting for `p` (or nobody) that either
 satisfies `RecvKind` or has `NoSessionEffect`, and satisfies `DecryptBy p` when `blk` accepts. -/
 @[expose] def RecvStep (p : Participant) (blk : List MachineEvent) (tr : ExecTrace) (m : Move) : Prop :=
-  ActorIn p m ∧ (RecvKind m ∨ NoSessionEffect tr m) ∧
-    ((∃ e ∈ blk, eventKind e = .accept) → DecryptBy p m)
+  ActorIn p m ∧ (RecvKind m ∨ NoSessionEffect tr m) ∧ ((∃ e ∈ blk, eventKind e = .accept) → DecryptBy p m)
 
-theorem xpl_parsePreKeyWire_whisper (body : HwBytes) :
-    parsePreKeyWire (wireWhisperTag :: body) = none := by
+theorem xpl_parsePreKeyWire_whisper (body : HwBytes) : parsePreKeyWire (wireWhisperTag :: body) = none := by
   unfold parsePreKeyWire
   simp only []
   rfl
@@ -73,16 +71,14 @@ theorem xpl_bobStart_head {b a : Participant} {kh : PQXDH.BobKeyHandles} {regIdx
     ((Move.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx (n + 1)).vis tr).head?.map VisEntry.layout =
       some .preKeyRecv := by
   rw [xpl_vis_eq]
-  simp only [xpl_ownVis, bobVis, List.cons_append, List.take_succ_cons, List.head?_cons,
-    Option.map_some]
+  simp only [xpl_ownVis, bobVis, List.cons_append, List.take_succ_cons, List.head?_cons, Option.map_some]
 
 /-- `Move.bobStart` cannot match a whisper-tagged `recv` head event. -/
 theorem xpl_bobStart_not_whisper {interpretation : ExternInterpretation} {r : ProtocolSetup} {S : OpaqueSymbolSemantics}
     {g : Ghost} {b a : Participant} {kh : PQXDH.BobKeyHandles} {regIdxA : Nat}
     {mh : PQXDH.PreKeyMsgHandles} {pqIdx : Nat} {spqrMsgIdx : UInt32} {shown : Nat}
     {tr : ExecTrace} {body : HwBytes} {t : List MachineEvent}
-    (hm : List.Forall₂ (EventMatchesEntry interpretation r S g)
-      (.recv (wireWhisperTag :: body) :: t)
+    (hm : List.Forall₂ (EventMatchesEntry interpretation r S g) (.recv (wireWhisperTag :: body) :: t)
       ((Move.bobStart b a kh regIdxA mh pqIdx spqrMsgIdx shown).vis tr)) : False := by
   obtain ⟨v', l', hv', _, hvl⟩ := xpl_forall₂_cons_left hm
   cases shown with

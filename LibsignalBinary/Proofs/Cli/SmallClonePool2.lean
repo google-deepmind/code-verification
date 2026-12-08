@@ -30,20 +30,20 @@ namespace LibsignalBinary.Proofs.Cli.SmallClonePool2
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent
+open AtomSep (AbiSpec AbiCallOk Dfrac MachineRegs CalleeSavedPreserved StackBelow SepProp SepPersistent
   Entails Reaches regsOwn emp ptsTo ptsToU32 ptsToU64 ptsToUninit ptsToUninit_add ptsToUninit_zero
   sepExists_intro emp_sepConj sepConj_emp)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.MuslRust (memcpyUninitSpec)
 open VerifiedLibraries.RustStd (rustAllocSym rustNoAllocShimSym rustNoAllocShimSpec)
 open LibsignalBinary.Proofs.Runtime.Spec (RuntimeLoadedCtx)
 open LibsignalBinary.Proofs.Runtime.AllocShims (rust_no_alloc_shim_in_runtime_ctx)
-open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmPlacement CliHrmLoadedCtx)
+open LibsignalBinary.Proofs.Cli.ExtDepsPlacement (CliHrmPlacement CliHrmLoadedCtx CliRatchetDecryptLoadedCtx)
 open LibsignalBinary.Proofs.Protocol.DefsLayout (vecNoneNicheWord RustVecU8Own
   ProtoMessageKeyData ProtoMessageKeyOwn ProtoMessageKeySliceOwn VecProtoMessageKeyOwn
   OptProtoChainKeyOwn ProtoChainData ProtoChainOwn)
-open LibsignalBinary.Proofs.Cli.RatchetDefs (chainCloneAtom ctx_chain_clone_code
+open LibsignalBinary.Proofs.Cli.RatchetDefs (chainCloneAtom ctx_chain_clone_code rd_ctx_chain_clone_code
   vecU8ClonePhysCost vecU8CloneSlotsCost optChainKeyClonePhysCost optChainKeyCloneSlotsCost
   amortizedVecClonePhys amortizedVecCloneSlots amortizedMkClonePhys amortizedMkCloneSlots
   amortizedMkSliceClonePhys amortizedMkSliceCloneSlots amortizedVecMkClonePhys
@@ -54,7 +54,7 @@ open LibsignalBinary.Proofs.Cli.RatchetClone0 (pure_eq_emp reaches_contradict_fa
   ofNat64_eq_zero_iff ofNat64_add_one_ne_zero reaches_strip_alloc_pure SimdCsEq simdCsEq_refl
   simdCsEq_upd simdCsEq_step ClonedVecParts max_malloc_req_lt_pow63 clonedVecParts_empty
   clonedVecParts_nonempty pack_clonedVecParts pack_rustVecU8Src alloc_u8_pure memcpy_u8_pure
-  memcpy_in_hrm ClonedOptCkParts pack_clonedOptCkParts ClonedVecMkParts pack_clonedVecMkParts
+  memcpy_in_hrm memcpy_in_rd ClonedOptCkParts pack_clonedOptCkParts ClonedVecMkParts pack_clonedVecMkParts
   ze64_trunc32 ite_true_of ite_false_of mul_104_bv)
 open LibsignalBinary.Proofs.Cli.SmallClonePool1 (amortizedReqPhys amortizedReqSlots
   amortizedVecClonePhys_eq_req amortizedVecCloneSlots_eq_req amortized_alloc_u8_pure
@@ -73,15 +73,7 @@ open LibsignalBinary.Proofs.Cli.SmallClonePool1 (amortizedReqPhys amortizedReqSl
       ProtoChainOwn dstBlock sretPtr .full ch ∗ ProtoChainOwn srcBlock srcPtr dq ch ∗
       heap (physAvail - amortizedProtoChainClonePhys ch) (slotsAvail - amortizedProtoChainCloneSlots ch) }
 
-@[simp] theorem amortizedChainCloneSpec_frameX16 (heap : Nat → Nat → SepProp)
-    (dstBlock srcBlock : BitVec 64 → Nat → SepProp) (sretPtr srcPtr : BitVec 64) (dq : Dfrac)
-    (ch : ProtoChainData) (pa sa sn : Nat) :
-    (amortizedChainCloneSpec heap dstBlock srcBlock sretPtr srcPtr dq ch pa sa sn).FrameX16 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-
-@[simp] theorem amortizedChainCloneSpec_frameX30 (heap : Nat → Nat → SepProp)
-    (dstBlock srcBlock : BitVec 64 → Nat → SepProp) (sretPtr srcPtr : BitVec 64) (dq : Dfrac)
-    (ch : ProtoChainData) (pa sa sn : Nat) :
-    (amortizedChainCloneSpec heap dstBlock srcBlock sretPtr srcPtr dq ch pa sa sn).FrameX30 := ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+#derive_abi_frames amortizedChainCloneSpec
 
 private theorem reaches_strip_eq {onExit : ProcessOutcome → Prop} {pc : BitVec 64} {P R : SepProp}
     {a b : BitVec 64} {post : BitVec 64 → SepProp}
@@ -774,6 +766,15 @@ theorem amortized_chain_clone_raw_ok {onExit : ProcessOutcome → Prop} {pl : Li
           exact Reaches.mono_pre (by dsimp only [SavedRegs, SrcVecs, Src12, spF]; simp only [hc1_ne, ↓reduceIte, hp1, hs1, Nat.add_sub_cancel_left]; sep_rw [hc1_p]; sep_frame) hs2_step
 
 
+
+theorem amortized_chain_clone_rd_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
+    (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (allocStackNeed : Nat) (srcBlock : BitVec 64 → Nat → SepProp) (sretPtr srcPtr : BitVec 64) (dq : Dfrac) (ch : ProtoChainData) (physAvail slotsAvail : Nat)
+    (hpl : CliHrmPlacement pl) (hctx : ctx ⊢ CliRatchetDecryptLoadedCtx pl) (hrt : ctx ⊢ RuntimeLoadedCtx pl) (hmono : ∀ {pa' pa0 sa' sa0 : Nat}, pa' ≤ pa0 → sa' ≤ sa0 → heap pa0 sa0 ⊢ heap pa' sa') (halloc_am : ∀ pa sa, AbiCallOk onExit (pl.symAddr rustAllocSym) ctx (rdlAllocAmortizedSpec heap block pa sa allocStackNeed)) :
+    AbiCallOk onExit (pl.atomAddr chainCloneAtom.id) ctx (amortizedChainCloneSpec heap block srcBlock sretPtr srcPtr dq ch physAvail slotsAvail allocStackNeed) :=
+  amortized_chain_clone_raw_ok heap block allocStackNeed srcBlock sretPtr srcPtr dq ch physAvail slotsAvail
+    (rd_ctx_chain_clone_code hctx) (hpl.no_veneers chainCloneAtom.id)
+    (rust_no_alloc_shim_in_runtime_ctx (onExit := onExit) hpl.runtime hrt)
+    (fun bs => memcpy_in_rd dq bs hpl hctx) hmono halloc_am
 
 theorem amortized_chain_clone_gen_ok {onExit : ProcessOutcome → Prop} {pl : LinkPlacement} {ctx : SepProp} [SepPersistent ctx]
     (heap : Nat → Nat → SepProp) (block : BitVec 64 → Nat → SepProp) (allocStackNeed : Nat) (srcBlock : BitVec 64 → Nat → SepProp) (sretPtr srcPtr : BitVec 64) (dq : Dfrac) (ch : ProtoChainData) (physAvail slotsAvail : Nat)

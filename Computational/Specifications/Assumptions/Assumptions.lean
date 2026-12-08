@@ -18,8 +18,8 @@ public import Computational.Specifications.Pqxdh.Game
 their adversary types, the `.Bounded` predicates, the primitive oracle `primSpec`, the combined
 challenger oracle `sigAndDdhSpec`, and the budgets `primQueryBudget` / `gdhPrimQueryBudget` /
 `gdhQueryBudget` are used by the promoted abstract word-RAM statements
-(`Pqxdh/Security/HeadlineAbstract.lean`, `Composition/HeadlineAbstract.lean`,
-`LibsignalCli/HeadlineAbstract.lean`). The key-schedule and AEAD assumptions of Lemma 1's `Auth`
+(`Pqxdh/Security/HeadlineClean.lean`, `Composition/HeadlineClean.lean`,
+`LibsignalCli/HeadlineKeygenClean.lean`, `LibsignalCli/HeadlineClean.lean`). The key-schedule and AEAD assumptions of Lemma 1's `Auth`
 conjunct (`AeadIndCpa`, `PrfHmac`, `PrfChainKey`, `PrfMsgKeys`) are defined in
 `Computational/Specifications/Pqxdh/Security/Auth/Game.lean`. The standalone two-key assumptions
 (`GapDH`, `SigEufCma`) are in `Computational/Proofs/SignalPqxdh/TwoKeyAndAuthGames.lean` (used by
@@ -43,6 +43,14 @@ reduces `GapDhWithSign` to standalone `GapDH` within a factor of 2, and forking-
 reduce `GapSigEufCma` to discrete logarithm given the DDH oracle. `KemShCr` models semi-honest
 collision resistance of Kyber-1024 (Bhargavan, Jacomme, Kiefer, Schmidt, USENIX Security 2024,
 Def. 1 and Thm. 5).
+
+## Role Taxonomy of `Computational/Specifications/Assumptions/`
+| Role | Files | Contents |
+| :--- | :--- | :--- |
+| **Hardness games** | `Assumptions.lean`, `HndlAssumptions.lean` | `GapDhWithSign`, `GapSigEufCma`, `KemShCr`, and HNDL post-quantum games |
+| **Primitive well-formedness** | `KemCorrect.lean` | `KemDeltaCorrect`, `CryptoWellFormedDh`, `CryptoWellFormedKemδ`, `CryptoWellFormedPrimitivesδ` |
+| **One-key handshake & RO idealization** | `KeyInd1KeyReal.lean`, `KeyInd1KeyRo.lean` | `KeyInd1KeyRealAdvantage`, `KeyInd1KeyRoAdvantage`, `KeyIndRoGap` (legacy; promoted Clause 2 uses `KeyIndRoSoundMPrimAt`) |
+| **Noise idealization** | `Kyber1024Correct.lean` | `KyberNoiseGap` for Round-3 Kyber-1024 δ-correctness |
 -/
 
 @[expose] public section
@@ -78,6 +86,7 @@ inductive PrimQuery where
   | aeadEnc         (mk : MessageKeys) (ad pt : Bytes)
   | aeadDec         (mk : MessageKeys) (ad ct : Bytes)
 
+/-- Oracle signature for `PrimQuery`, assigning each PQXDH primitive query its return type. -/
 @[reducible] def primSpec : OracleSpec PrimQuery := fun
   | .x25519 _ _          => Bytes
   | .x25519Base _        => Bytes
@@ -125,14 +134,20 @@ def primImpl (P : Primitives) : QueryImpl primSpec ProbComp := fun
     game-specific challenger oracles added on the right. -/
 abbrev PrimBaseSpec : OracleSpec (ℕ ⊕ PrimQuery) := unifSpec + primSpec
 
+/-- Indicator returning `true` for primitive-oracle queries in `PrimBaseSpec + chalSpec`. -/
 def isPrimQuery {ι : Type} : ((ℕ ⊕ PrimQuery) ⊕ ι) → Bool
   | .inl (.inr _) => true
   | _             => false
 
+/-- Indicator returning `true` for primitive-oracle queries in `PrimBaseSpec`. -/
 def isPrimQuery₀ : (ℕ ⊕ PrimQuery) → Bool
   | .inr _ => true
   | .inl _ => false
 
+/-- ASCII alias for `isPrimQuery₀`: indicator for primitive-oracle queries in `PrimBaseSpec`. -/
+abbrev isPrimBaseQuery : (ℕ ⊕ PrimQuery) → Bool := isPrimQuery₀
+
+/-- Oracle implementation of `PrimBaseSpec = unifSpec + primSpec` using `P`. -/
 def primBaseImpl (P : Primitives) : QueryImpl PrimBaseSpec ProbComp :=
   QueryImpl.ofLift unifSpec ProbComp + primImpl P
 
@@ -141,12 +156,15 @@ def primBaseImpl (P : Primitives) : QueryImpl PrimBaseSpec ProbComp :=
 /-- Decisional Diffie-Hellman query `(X, Y, Z)` testing `pow8(Z) = CDH_subG(pow8(X), pow8(Y))`. -/
 abbrev DdhQuery := Bytes × Bytes × Bytes
 
+/-- Oracle signature for the X25519 decisional Diffie-Hellman challenger oracle. -/
 @[reducible] def gapDhOracleSpec : OracleSpec DdhQuery := fun _ => Bool
 
+/-- Query to the XEdDSA signing challenger oracle on message `msg`. -/
 inductive SigQuery where
   | sign (msg : Bytes)
   deriving DecidableEq, Repr
 
+/-- Oracle signature for the XEdDSA signing challenger oracle. -/
 @[reducible] def sigOracleSpec : OracleSpec SigQuery := fun _ => Bytes
 
 /-- Combined XEdDSA signing and X25519 DDH challenger interface shared by `GapDhWithSign` and
@@ -154,10 +172,12 @@ inductive SigQuery where
 @[reducible] def sigAndDdhSpec : OracleSpec (SigQuery ⊕ DdhQuery) :=
   sigOracleSpec + gapDhOracleSpec
 
+/-- Indicator returning `true` for signing-oracle queries in `PrimBaseSpec + sigAndDdhSpec`. -/
 def isSigChalQuery : ((ℕ ⊕ PrimQuery) ⊕ (SigQuery ⊕ DdhQuery)) → Bool
   | .inr (.inl _) => true
   | _             => false
 
+/-- Indicator returning `true` for DDH-oracle queries in `PrimBaseSpec + sigAndDdhSpec`. -/
 def isDdhChalQuery : ((ℕ ⊕ PrimQuery) ⊕ (SigQuery ⊕ DdhQuery)) → Bool
   | .inr (.inr _) => true
   | _             => false

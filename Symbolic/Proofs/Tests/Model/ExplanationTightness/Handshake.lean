@@ -86,6 +86,8 @@ open DY.Libsignal.PQXDH (PQXDHEvent HandshakeKeys IsHandshakeBlock HandshakeKeys
   SessionStateExposed AliceHandshakeWasCompromised BobHandshakeWasCompromised AliceInitiatorSecrecyQuery BobResponderSecrecyQuery)
 open DY.Libsignal.TripleRatchet (TREvent)
 
+open Symbolic.Proofs.Tests.Shared.Composed.Adversary (isAnyTRExposure)
+
 /-! ## Parameterized secrecy predicates -/
 
 /-- `AliceInitiatorSecrecyQuery` parameterized by the session-exposure predicate `SSE`. -/
@@ -113,18 +115,14 @@ theorem initiatorSecrecyQueryWith_real (tr : ExecTrace) (Knows : Bytes → Prop)
   Iff.rfl
 
 def ResponderSecrecyWith (SSE : ExecTrace → HandshakeKeys → Bytes → Prop) : Prop :=
-  ∀ tr : ExecTrace, tr.Reachable reachability →
-    ResponderSecrecyQueryWith SSE tr (fun t => t.AttackerKnows tr)
+  ∀ tr : ExecTrace, tr.Reachable reachability → ResponderSecrecyQueryWith SSE tr (fun t => t.AttackerKnows tr)
 
 def InitiatorSecrecyWith (SSE : ExecTrace → HandshakeKeys → Bytes → Prop) : Prop :=
-  ∀ tr : ExecTrace, tr.Reachable reachability →
-    InitiatorSecrecyQueryWith SSE tr (fun t => t.AttackerKnows tr)
+  ∀ tr : ExecTrace, tr.Reachable reachability → InitiatorSecrecyQueryWith SSE tr (fun t => t.AttackerKnows tr)
 
-theorem responderSecrecyWith_real : ResponderSecrecyWith SessionStateExposed ↔ AliceInitiatorSecrecy :=
-  Iff.rfl
+theorem responderSecrecyWith_real : ResponderSecrecyWith SessionStateExposed ↔ AliceInitiatorSecrecy := Iff.rfl
 
-theorem initiatorSecrecyWith_real : InitiatorSecrecyWith SessionStateExposed ↔ BobResponderSecrecy :=
-  Iff.rfl
+theorem initiatorSecrecyWith_real : InitiatorSecrecyWith SessionStateExposed ↔ BobResponderSecrecy := Iff.rfl
 
 theorem ResponderSecrecyWith.mono {SSE SSE' : ExecTrace → HandshakeKeys → Bytes → Prop}
     (h : ∀ tr : ExecTrace, tr.Reachable reachability → ∀ keys k, SSE tr keys k → SSE' tr keys k)
@@ -245,101 +243,111 @@ abbrev InitiatorSecrecy_withoutRk : Prop := InitiatorSecrecyWith SessionStateExp
 
 /-! ## Refutation of `ExposedSpqr` and `ExposedCKr` omissions -/
 
+private theorem eventLogged_snoc_tr {tr : ExecTrace} (entry : ExecTrace.Entry) {ev : TREvent}
+    (h : tr.EventLogged ev) : (DY.Trace.snoc tr entry).EventLogged ev := by
+  rcases h with ⟨i, hi⟩
+  have hlt : i < tr.length := DY.Trace.EventLoggedAt_implies_i_le_length ev i tr hi
+  have hlt' : i < (DY.Trace.snoc tr entry).length := by rw [DY.Trace.length_eq_2]; omega
+  rw [DY.Trace.EventLoggedAt_eq_1] at hi
+  refine ⟨i, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
+  simp only [DY.Trace.at?, hlt, ↓reduceDIte] at hi
+  simp only [DY.Trace.at?, hlt', ↓reduceDIte, DY.Trace.at_eq_2, Nat.ne_of_lt hlt]
+  exact hi
+
+private theorem eventLogged_of_mem_eventsOn_tr {tr : ExecTrace} {ev : TREvent}
+    (h : ev ∈ eventsOn TREvent tr) : tr.EventLogged ev := by
+  induction tr with
+  | nil => nomatch h
+  | snoc tr entry ih =>
+    dsimp only [eventsOn] at h
+    cases hproj : (TraceEntryHas.proj entry : Option (ProtocolEvent.ExecEntryT TREvent)) with
+    | none => rw [hproj] at h; exact eventLogged_snoc_tr entry (ih h)
+    | some e0 =>
+      rw [hproj] at h; cases e0 with | mk e0 =>
+      rcases List.mem_cons.mp h with rfl | h
+      · refine ⟨tr.length, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
+        have hlt' : tr.length < (DY.Trace.snoc tr entry).length := by rw [DY.Trace.length_eq_2]; omega
+        simp only [DY.Trace.at?, hlt', ↓reduceDIte, DY.Trace.at_eq_2]; exact hproj
+      · exact eventLogged_snoc_tr entry (ih h)
+
+private theorem eventLogged_append_tr {tr : ExecTrace} {E : Type} [ExecTraceTypes.Has E] (e : E)
+    {ev : TREvent} (h : tr.EventLogged ev) : (tr.append e).EventLogged ev := by
+  rcases h with ⟨i, hi⟩
+  have hlt : i < tr.length := DY.Trace.EventLoggedAt_implies_i_le_length ev i tr hi
+  rw [DY.Trace.EventLoggedAt_eq_1] at hi
+  refine ⟨i, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
+  rwa [Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.at?_append_of_lt tr e hlt]
+
+private theorem not_tr_logged_of_expose2 {ev₀ ev : TREvent} {k : Bytes}
+    {p : TREvent → Bool} (hp_imp : ∀ e, p e = true → isAnyTRExposure e = true)
+    (hp₀ : p ev₀ = false) (hp : p ev = true) (hlog : ((Symbolic.Proofs.Tests.Shared.Composed.HonestSession.t8.append
+      (Symbolic.Proofs.Tests.Shared.Composed.Runs.EvT ev₀)).append
+      (Symbolic.Proofs.Tests.Shared.Composed.Runs.NetE k)).EventLogged ev) : False := by
+  rcases Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.eventLogged_append_ev
+      (Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.eventLogged_append_other rfl hlog) with hlog | rfl
+  · exact Symbolic.Proofs.Tests.Shared.Composed.Adversary.not_tr_logged
+      Symbolic.Proofs.Tests.Shared.Composed.Adversary.trThm9Case2_trExposure_indices (hp_imp ev hp)
+      (eventLogged_append_tr _ (eventLogged_append_tr _ (eventLogged_append_tr _
+        (eventLogged_append_tr _ (eventLogged_append_tr _ (eventLogged_append_tr _ hlog))))))
+  · rw [hp₀] at hp; cases hp
+
 private def isNonSpqrExposure : TREvent → Bool
   | .ExposedCKr .. | .ExposedCKs .. | .ExposedRK .. => true
   | _ => false
-
-private theorem trExpSpqrA_not_sse_withoutPqr :
-    ¬ SessionStateExposed_withoutPqr trExpSpqrA keys1 keys1.pqr := by
-  have h_app : ∀ {tr : ExecTrace} {E : Type} [ExecTraceTypes.Has E] (e : E) {ev : TREvent},
-      tr.EventLogged ev → (tr.append e).EventLogged ev := by
-    rintro tr E _ e ev ⟨i, hi⟩
-    have hlt : i < tr.length := DY.Trace.EventLoggedAt_implies_i_le_length ev i tr hi
-    rw [DY.Trace.EventLoggedAt_eq_1] at hi
-    refine ⟨i, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
-    rwa [Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.at?_append_of_lt tr e hlt]
-  have hpeel : ∀ {ev : TREvent}, isNonSpqrExposure ev = true → ¬ trExpSpqrA.EventLogged ev := by
-    intro ev hp hlog
-    dsimp only [trExpSpqrA, Symbolic.Proofs.Tests.Shared.Composed.Runs.exposeSpqrTr] at hlog
-    rcases Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.eventLogged_append_ev
-        (Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.eventLogged_append_other rfl hlog) with hlog | rfl
-    · have hexp : Symbolic.Proofs.Tests.Shared.Composed.Adversary.isAnyTRExposure ev = true := by
-        cases ev <;> simp_all [isNonSpqrExposure,
-          Symbolic.Proofs.Tests.Shared.Composed.Adversary.isAnyTRExposure]
-      exact Symbolic.Proofs.Tests.Shared.Composed.Adversary.not_tr_logged
-        Symbolic.Proofs.Tests.Shared.Composed.Adversary.trThm9Case2_trExposure_indices hexp
-        (h_app _ (h_app _ (h_app _ (h_app _ (h_app _ (h_app _ hlog))))))
-    · nomatch hp
-  rintro ⟨_, _, _, _, ⟨_, _, _, hckr⟩ | ⟨_, _, _, hcks⟩ | ⟨_, _, hrk⟩⟩
-  · exact hpeel rfl hckr
-  · exact hpeel rfl hcks
-  · exact hpeel rfl hrk
 
 private def isNonCkrExposure : TREvent → Bool
   | .ExposedSpqr .. | .ExposedCKs .. | .ExposedRK .. => true
   | _ => false
 
-private theorem trExpCkrA_not_sse_withoutCkr :
-    ¬ SessionStateExposed_withoutCkr trExpCkrA keys1 keys1.ck := by
-  have h_app : ∀ {tr : ExecTrace} {E : Type} [ExecTraceTypes.Has E] (e : E) {ev : TREvent},
-      tr.EventLogged ev → (tr.append e).EventLogged ev := by
-    rintro tr E _ e ev ⟨i, hi⟩
-    have hlt : i < tr.length := DY.Trace.EventLoggedAt_implies_i_le_length ev i tr hi
-    rw [DY.Trace.EventLoggedAt_eq_1] at hi
-    refine ⟨i, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
-    rwa [Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.at?_append_of_lt tr e hlt]
-  have hpeel : ∀ {ev : TREvent}, isNonCkrExposure ev = true → ¬ trExpCkrA.EventLogged ev := by
-    intro ev hp hlog
-    dsimp only [trExpCkrA, Symbolic.Proofs.Tests.Shared.Composed.Runs.exposeCkrTr] at hlog
-    rcases Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.eventLogged_append_ev
-        (Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.eventLogged_append_other rfl hlog) with hlog | rfl
-    · have hexp : Symbolic.Proofs.Tests.Shared.Composed.Adversary.isAnyTRExposure ev = true := by
-        cases ev <;> simp_all [isNonCkrExposure,
-          Symbolic.Proofs.Tests.Shared.Composed.Adversary.isAnyTRExposure]
-      exact Symbolic.Proofs.Tests.Shared.Composed.Adversary.not_tr_logged
-        Symbolic.Proofs.Tests.Shared.Composed.Adversary.trThm9Case2_trExposure_indices hexp
-        (h_app _ (h_app _ (h_app _ (h_app _ (h_app _ (h_app _ hlog))))))
-    · nomatch hp
-  rintro ⟨_, _, _, _, ⟨_, _, _, hspqr⟩ | ⟨_, _, _, hcks⟩ | ⟨_, _, hrk⟩⟩
-  · exact hpeel rfl hspqr
-  · exact hpeel rfl hcks
-  · exact hpeel rfl hrk
+private theorem trExpSpqrA_not_sse_withoutPqr : ¬ SessionStateExposed_withoutPqr trExpSpqrA keys1 keys1.pqr := by
+  have hpeel : ∀ {ev : TREvent}, isNonSpqrExposure ev = true → ¬ trExpSpqrA.EventLogged ev :=
+    fun hp hlog => not_tr_logged_of_expose2 (fun e h => by cases e <;> simp_all [isNonSpqrExposure, isAnyTRExposure])
+      rfl hp hlog
+  rintro ⟨_, _, _, _, ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ | ⟨_, _, h⟩⟩ <;> exact hpeel rfl h
+
+private theorem trExpCkrA_not_sse_withoutCkr : ¬ SessionStateExposed_withoutCkr trExpCkrA keys1 keys1.ck := by
+  have hpeel : ∀ {ev : TREvent}, isNonCkrExposure ev = true → ¬ trExpCkrA.EventLogged ev :=
+    fun hp hlog => not_tr_logged_of_expose2 (fun e h => by cases e <;> simp_all [isNonCkrExposure, isAnyTRExposure])
+      rfl hp hlog
+  rintro ⟨_, _, _, _, ⟨_, _, _, h⟩ | ⟨_, _, _, h⟩ | ⟨_, _, h⟩⟩ <;> exact hpeel rfl h
+
+private theorem not_resp_of {SSE : ExecTrace → HandshakeKeys → Bytes → Prop} {tr : ExecTrace}
+    {k : Bytes} (hR : tr.Reachable reachability)
+    (hAD : tr.EventLoggedAt (PQXDHEvent.AliceDone "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB)
+      (kemPk pqskB) none o1.ek o1.ct keys1) 27)
+    (hB : IsHandshakeBlock keys1 k) (hK : k.AttackerKnows tr)
+    (hNC : DY.Libsignal.PQXDH.NoCompromise tr) (hNS : ¬ SSE tr keys1 k) :
+    ¬ ResponderSecrecyWith SSE := fun h =>
+  (h tr hR _ _ _ _ _ _ _ _ _ _ _ hAD k hB hK).elim (not_thm7Excuse_of_noCompromise hNC) hNS
+
+private theorem not_init_of {SSE : ExecTrace → HandshakeKeys → Bytes → Prop} {tr : ExecTrace}
+    {k : Bytes} (hR : tr.Reachable reachability)
+    (hBD : tr.EventLoggedAt (PQXDHEvent.BobDone "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB)
+      (kemPk pqskB) none o1.ek o1.ct keys1) 47)
+    (hB : IsHandshakeBlock keys1 k) (hK : k.AttackerKnows tr)
+    (hNC : DY.Libsignal.PQXDH.NoCompromise tr) (hNS : ¬ SSE tr keys1 k) :
+    ¬ InitiatorSecrecyWith SSE := fun h =>
+  (h tr hR _ _ _ _ _ _ _ _ _ _ _ hBD k hB hK).elim (not_thm9Excuse_of_noCompromise hNC) hNS
 
 /-- Omitting the `ExposedSpqr` disjunct of `SessionStateExposed` falsifies `AliceInitiatorSecrecy`. -/
-theorem not_ResponderSecrecy_withoutPqr : ¬ ResponderSecrecy_withoutPqr := by
-  intro h
-  rcases h trExpSpqrA trExpSpqrA_reach "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB)
-    (kemPk pqskB) none o1.ek o1.ct keys1 27 trExpSpqrA_aliceDone_at keys1.pqr
-    (Or.inr (Or.inr rfl)) trExpSpqrA_knows_pqr with h7 | hsse
-  · exact not_thm7Excuse_of_noCompromise trExpSpqrA_noCompromise h7
-  · exact trExpSpqrA_not_sse_withoutPqr hsse
+theorem not_ResponderSecrecy_withoutPqr : ¬ ResponderSecrecy_withoutPqr :=
+  not_resp_of trExpSpqrA_reach trExpSpqrA_aliceDone_at (.inr (.inr rfl)) trExpSpqrA_knows_pqr
+    trExpSpqrA_noCompromise trExpSpqrA_not_sse_withoutPqr
 
 /-- Omitting the `ExposedSpqr` disjunct of `SessionStateExposed` falsifies `BobResponderSecrecy`. -/
-theorem not_InitiatorSecrecy_withoutPqr : ¬ InitiatorSecrecy_withoutPqr := by
-  intro h
-  rcases h trExpSpqrA trExpSpqrA_reach "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB)
-    (kemPk pqskB) none o1.ek o1.ct keys1 47 trExpSpqrA_bobDone_at keys1.pqr
-    (Or.inr (Or.inr rfl)) trExpSpqrA_knows_pqr with h9 | hsse
-  · exact not_thm9Excuse_of_noCompromise trExpSpqrA_noCompromise h9
-  · exact trExpSpqrA_not_sse_withoutPqr hsse
+theorem not_InitiatorSecrecy_withoutPqr : ¬ InitiatorSecrecy_withoutPqr :=
+  not_init_of trExpSpqrA_reach trExpSpqrA_bobDone_at (.inr (.inr rfl)) trExpSpqrA_knows_pqr
+    trExpSpqrA_noCompromise trExpSpqrA_not_sse_withoutPqr
 
 /-- Omitting the `ExposedCKr` disjunct of `SessionStateExposed` falsifies `AliceInitiatorSecrecy`. -/
-theorem not_ResponderSecrecy_withoutCkr : ¬ ResponderSecrecy_withoutCkr := by
-  intro h
-  rcases h trExpCkrA trExpCkrA_reach "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB)
-    (kemPk pqskB) none o1.ek o1.ct keys1 27 trExpCkrA_aliceDone_at keys1.ck
-    (Or.inr (Or.inl rfl)) trExpCkrA_knows_ck with h7 | hsse
-  · exact not_thm7Excuse_of_noCompromise trExpCkrA_noCompromise h7
-  · exact trExpCkrA_not_sse_withoutCkr hsse
+theorem not_ResponderSecrecy_withoutCkr : ¬ ResponderSecrecy_withoutCkr :=
+  not_resp_of trExpCkrA_reach trExpCkrA_aliceDone_at (.inr (.inl rfl)) trExpCkrA_knows_ck
+    trExpCkrA_noCompromise trExpCkrA_not_sse_withoutCkr
 
 /-- Omitting the `ExposedCKr` disjunct of `SessionStateExposed` falsifies `BobResponderSecrecy`. -/
-theorem not_InitiatorSecrecy_withoutCkr : ¬ InitiatorSecrecy_withoutCkr := by
-  intro h
-  rcases h trExpCkrA trExpCkrA_reach "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB)
-    (kemPk pqskB) none o1.ek o1.ct keys1 47 trExpCkrA_bobDone_at keys1.ck
-    (Or.inr (Or.inl rfl)) trExpCkrA_knows_ck with h9 | hsse
-  · exact not_thm9Excuse_of_noCompromise trExpCkrA_noCompromise h9
-  · exact trExpCkrA_not_sse_withoutCkr hsse
+theorem not_InitiatorSecrecy_withoutCkr : ¬ InitiatorSecrecy_withoutCkr :=
+  not_init_of trExpCkrA_reach trExpCkrA_bobDone_at (.inr (.inl rfl)) trExpCkrA_knows_ck
+    trExpCkrA_noCompromise trExpCkrA_not_sse_withoutCkr
 
 /-! ## Refutation of omitting `SessionStateExposed` -/
 
@@ -360,13 +368,11 @@ abbrev ResponderSecrecy_withoutSSE : Prop := ResponderSecrecyWith fun _ _ _ => F
 abbrev InitiatorSecrecy_withoutSSE : Prop := InitiatorSecrecyWith fun _ _ _ => False
 
 theorem responderSecrecyQuery_withoutSSE_iff (tr : ExecTrace) (Knows : Bytes → Prop) :
-    ResponderSecrecyQueryWith (fun _ _ _ => False) tr Knows ↔
-      ResponderSecrecyQuery_withoutSSE tr Knows := by
+    ResponderSecrecyQueryWith (fun _ _ _ => False) tr Knows ↔ ResponderSecrecyQuery_withoutSSE tr Knows := by
   simp [ResponderSecrecyQueryWith, ResponderSecrecyQuery_withoutSSE]
 
 theorem initiatorSecrecyQuery_withoutSSE_iff (tr : ExecTrace) (Knows : Bytes → Prop) :
-    InitiatorSecrecyQueryWith (fun _ _ _ => False) tr Knows ↔
-      InitiatorSecrecyQuery_withoutSSE tr Knows := by
+    InitiatorSecrecyQueryWith (fun _ _ _ => False) tr Knows ↔ InitiatorSecrecyQuery_withoutSSE tr Knows := by
   simp [InitiatorSecrecyQueryWith, InitiatorSecrecyQuery_withoutSSE]
 
 /-- Omitting `SessionStateExposed` altogether falsifies `AliceInitiatorSecrecy`. -/
@@ -393,12 +399,10 @@ theorem sessionStateExposedWithKeysAt_real (tr : ExecTrace) (keys : HandshakeKey
 
 /-- `HandshakeKeysAt` restricted to `AliceDone` events. -/
 def HandshakeKeysAt_noBobDone (tr : ExecTrace) (j : Nat) (keys : HandshakeKeys) : Prop :=
-  ∃ a b ikA ikB spk pqpk opk ek ct,
-    tr.EventLoggedAt (PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) j
+  ∃ a b ikA ikB spk pqpk opk ek ct, tr.EventLoggedAt (PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) j
 
 theorem handshakeKeysAt_noBobDone_iff (tr : ExecTrace) (j : Nat) (keys : HandshakeKeys) :
-    HandshakeKeysAt tr j keys ↔ HandshakeKeysAt_noBobDone tr j keys ∨
-      ∃ b a ikB ikA spk pqpk opk ek ct,
+    HandshakeKeysAt tr j keys ↔ HandshakeKeysAt_noBobDone tr j keys ∨ ∃ b a ikB ikA spk pqpk opk ek ct,
         tr.EventLoggedAt (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) j := by
   constructor
   · rintro ⟨a, b, ikA, ikB, spk, pqpk, opk, ⟨ek, ct, h⟩ | ⟨ek, ct, h⟩⟩
@@ -411,12 +415,10 @@ theorem handshakeKeysAt_noBobDone_iff (tr : ExecTrace) (j : Nat) (keys : Handsha
 
 /-- `HandshakeKeysAt` restricted to `BobDone` events. -/
 def HandshakeKeysAt_noAliceDone (tr : ExecTrace) (j : Nat) (keys : HandshakeKeys) : Prop :=
-  ∃ b a ikB ikA spk pqpk opk ek ct,
-    tr.EventLoggedAt (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) j
+  ∃ b a ikB ikA spk pqpk opk ek ct, tr.EventLoggedAt (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) j
 
 theorem handshakeKeysAt_noAliceDone_iff (tr : ExecTrace) (j : Nat) (keys : HandshakeKeys) :
-    HandshakeKeysAt tr j keys ↔
-      (∃ a b ikA ikB spk pqpk opk ek ct,
+    HandshakeKeysAt tr j keys ↔ (∃ a b ikA ikB spk pqpk opk ek ct,
         tr.EventLoggedAt (PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) j) ∨
       HandshakeKeysAt_noAliceDone tr j keys := by
   constructor
@@ -436,189 +438,35 @@ def SessionStateExposed_noAliceDoneKeys (tr : ExecTrace) (keys : HandshakeKeys) 
     Prop :=
   SessionStateExposedWithKeysAt HandshakeKeysAt_noAliceDone tr keys k
 
-abbrev ResponderSecrecy_noBobDoneKeys : Prop :=
-  ResponderSecrecyWith SessionStateExposed_noBobDoneKeys
+abbrev ResponderSecrecy_noBobDoneKeys : Prop := ResponderSecrecyWith SessionStateExposed_noBobDoneKeys
 
-abbrev InitiatorSecrecy_noBobDoneKeys : Prop :=
-  InitiatorSecrecyWith SessionStateExposed_noBobDoneKeys
+abbrev InitiatorSecrecy_noBobDoneKeys : Prop := InitiatorSecrecyWith SessionStateExposed_noBobDoneKeys
 
-abbrev ResponderSecrecy_noAliceDoneKeys : Prop :=
-  ResponderSecrecyWith SessionStateExposed_noAliceDoneKeys
+abbrev ResponderSecrecy_noAliceDoneKeys : Prop := ResponderSecrecyWith SessionStateExposed_noAliceDoneKeys
 
-abbrev InitiatorSecrecy_noAliceDoneKeys : Prop :=
-  InitiatorSecrecyWith SessionStateExposed_noAliceDoneKeys
+abbrev InitiatorSecrecy_noAliceDoneKeys : Prop := InitiatorSecrecyWith SessionStateExposed_noAliceDoneKeys
 
 private def isExposureNotOf (p : Participant) : TREvent → Bool
   | .ExposedSpqr s .. | .ExposedCKr s .. | .ExposedCKs s .. | .ExposedRK s .. => s.me != p
   | _ => false
 
 private theorem trExpSpqrB_noExposureNotBob :
-    (eventsOn TREvent trExpSpqrB).filter (isExposureNotOf "bob") = [] := by
-  have h_snoc : ∀ {tr : ExecTrace} (entry : ExecTrace.Entry) {ev : TREvent},
-      tr.EventLogged ev → (DY.Trace.snoc tr entry).EventLogged ev := by
-    rintro tr entry ev ⟨i, hi⟩
-    have hlt : i < tr.length := DY.Trace.EventLoggedAt_implies_i_le_length ev i tr hi
-    have hlt' : i < (DY.Trace.snoc tr entry).length := by
-      rw [DY.Trace.length_eq_2]; omega
-    have hne : i ≠ tr.length := Nat.ne_of_lt hlt
-    rw [DY.Trace.EventLoggedAt_eq_1] at hi
-    refine ⟨i, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
-    simp only [DY.Trace.at?, hlt, ↓reduceDIte] at hi
-    simp only [DY.Trace.at?, hlt', ↓reduceDIte, DY.Trace.at_eq_2, hne]
-    exact hi
-  have hmem_ev : ∀ {tr : ExecTrace} {ev : TREvent},
-      ev ∈ eventsOn TREvent tr → tr.EventLogged ev := by
-    intro tr
-    induction tr with
-    | nil => intro ev h; nomatch h
-    | snoc tr entry ih =>
-      intro ev h
-      dsimp only [eventsOn] at h
-      cases hproj : (TraceEntryHas.proj entry : Option (ProtocolEvent.ExecEntryT TREvent)) with
-      | none =>
-        rw [hproj] at h
-        exact h_snoc entry (ih h)
-      | some e0 =>
-        rw [hproj] at h
-        cases e0 with | mk e0 =>
-        rcases List.mem_cons.mp h with rfl | h
-        · refine ⟨tr.length, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
-          have hlt' : tr.length < (DY.Trace.snoc tr entry).length := by
-            rw [DY.Trace.length_eq_2]; omega
-          simp only [DY.Trace.at?, hlt', ↓reduceDIte, DY.Trace.at_eq_2]
-          exact hproj
-        · exact h_snoc entry (ih h)
-  have h_app : ∀ {tr : ExecTrace} {E : Type} [ExecTraceTypes.Has E] (e : E) {ev : TREvent},
-      tr.EventLogged ev → (tr.append e).EventLogged ev := by
-    rintro tr E _ e ev ⟨i, hi⟩
-    have hlt : i < tr.length := DY.Trace.EventLoggedAt_implies_i_le_length ev i tr hi
-    rw [DY.Trace.EventLoggedAt_eq_1] at hi
-    refine ⟨i, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
-    rwa [Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.at?_append_of_lt tr e hlt]
-  refine List.filter_eq_nil_iff.mpr fun ev hmem hp => ?_
-  have hlog := hmem_ev hmem
-  dsimp only [trExpSpqrB, Symbolic.Proofs.Tests.Shared.Composed.Runs.exposeSpqrTr] at hlog
-  rcases Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.eventLogged_append_ev
-      (Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.eventLogged_append_other rfl hlog) with hlog | rfl
-  · have hexp : Symbolic.Proofs.Tests.Shared.Composed.Adversary.isAnyTRExposure ev = true := by
-      cases ev <;> simp_all [isExposureNotOf,
-        Symbolic.Proofs.Tests.Shared.Composed.Adversary.isAnyTRExposure]
-    exact Symbolic.Proofs.Tests.Shared.Composed.Adversary.not_tr_logged
-      Symbolic.Proofs.Tests.Shared.Composed.Adversary.trThm9Case2_trExposure_indices hexp
-      (h_app _ (h_app _ (h_app _ (h_app _ (h_app _ (h_app _ hlog))))))
-  · nomatch hp
+    (eventsOn TREvent trExpSpqrB).filter (isExposureNotOf "bob") = [] :=
+  List.filter_eq_nil_iff.mpr fun _ hmem hp => not_tr_logged_of_expose2
+    (fun e h => by cases e <;> simp_all [isExposureNotOf, isAnyTRExposure])
+    rfl hp (eventLogged_of_mem_eventsOn_tr hmem)
 
 private theorem trExpSpqrA_noExposureNotAlice :
-    (eventsOn TREvent trExpSpqrA).filter (isExposureNotOf "alice") = [] := by
-  have h_snoc : ∀ {tr : ExecTrace} (entry : ExecTrace.Entry) {ev : TREvent},
-      tr.EventLogged ev → (DY.Trace.snoc tr entry).EventLogged ev := by
-    rintro tr entry ev ⟨i, hi⟩
-    have hlt : i < tr.length := DY.Trace.EventLoggedAt_implies_i_le_length ev i tr hi
-    have hlt' : i < (DY.Trace.snoc tr entry).length := by
-      rw [DY.Trace.length_eq_2]; omega
-    have hne : i ≠ tr.length := Nat.ne_of_lt hlt
-    rw [DY.Trace.EventLoggedAt_eq_1] at hi
-    refine ⟨i, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
-    simp only [DY.Trace.at?, hlt, ↓reduceDIte] at hi
-    simp only [DY.Trace.at?, hlt', ↓reduceDIte, DY.Trace.at_eq_2, hne]
-    exact hi
-  have hmem_ev : ∀ {tr : ExecTrace} {ev : TREvent},
-      ev ∈ eventsOn TREvent tr → tr.EventLogged ev := by
-    intro tr
-    induction tr with
-    | nil => intro ev h; nomatch h
-    | snoc tr entry ih =>
-      intro ev h
-      dsimp only [eventsOn] at h
-      cases hproj : (TraceEntryHas.proj entry : Option (ProtocolEvent.ExecEntryT TREvent)) with
-      | none =>
-        rw [hproj] at h
-        exact h_snoc entry (ih h)
-      | some e0 =>
-        rw [hproj] at h
-        cases e0 with | mk e0 =>
-        rcases List.mem_cons.mp h with rfl | h
-        · refine ⟨tr.length, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
-          have hlt' : tr.length < (DY.Trace.snoc tr entry).length := by
-            rw [DY.Trace.length_eq_2]; omega
-          simp only [DY.Trace.at?, hlt', ↓reduceDIte, DY.Trace.at_eq_2]
-          exact hproj
-        · exact h_snoc entry (ih h)
-  have h_app : ∀ {tr : ExecTrace} {E : Type} [ExecTraceTypes.Has E] (e : E) {ev : TREvent},
-      tr.EventLogged ev → (tr.append e).EventLogged ev := by
-    rintro tr E _ e ev ⟨i, hi⟩
-    have hlt : i < tr.length := DY.Trace.EventLoggedAt_implies_i_le_length ev i tr hi
-    rw [DY.Trace.EventLoggedAt_eq_1] at hi
-    refine ⟨i, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
-    rwa [Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.at?_append_of_lt tr e hlt]
-  refine List.filter_eq_nil_iff.mpr fun ev hmem hp => ?_
-  have hlog := hmem_ev hmem
-  dsimp only [trExpSpqrA, Symbolic.Proofs.Tests.Shared.Composed.Runs.exposeSpqrTr] at hlog
-  rcases Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.eventLogged_append_ev
-      (Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.eventLogged_append_other rfl hlog) with hlog | rfl
-  · have hexp : Symbolic.Proofs.Tests.Shared.Composed.Adversary.isAnyTRExposure ev = true := by
-      cases ev <;> simp_all [isExposureNotOf,
-        Symbolic.Proofs.Tests.Shared.Composed.Adversary.isAnyTRExposure]
-    exact Symbolic.Proofs.Tests.Shared.Composed.Adversary.not_tr_logged
-      Symbolic.Proofs.Tests.Shared.Composed.Adversary.trThm9Case2_trExposure_indices hexp
-      (h_app _ (h_app _ (h_app _ (h_app _ (h_app _ (h_app _ hlog))))))
-  · nomatch hp
+    (eventsOn TREvent trExpSpqrA).filter (isExposureNotOf "alice") = [] :=
+  List.filter_eq_nil_iff.mpr fun _ hmem hp => not_tr_logged_of_expose2
+    (fun e h => by cases e <;> simp_all [isExposureNotOf, isAnyTRExposure])
+    rfl hp (eventLogged_of_mem_eventsOn_tr hmem)
 
 private theorem trExpCkrA_noExposureNotAlice :
-    (eventsOn TREvent trExpCkrA).filter (isExposureNotOf "alice") = [] := by
-  have h_snoc : ∀ {tr : ExecTrace} (entry : ExecTrace.Entry) {ev : TREvent},
-      tr.EventLogged ev → (DY.Trace.snoc tr entry).EventLogged ev := by
-    rintro tr entry ev ⟨i, hi⟩
-    have hlt : i < tr.length := DY.Trace.EventLoggedAt_implies_i_le_length ev i tr hi
-    have hlt' : i < (DY.Trace.snoc tr entry).length := by
-      rw [DY.Trace.length_eq_2]; omega
-    have hne : i ≠ tr.length := Nat.ne_of_lt hlt
-    rw [DY.Trace.EventLoggedAt_eq_1] at hi
-    refine ⟨i, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
-    simp only [DY.Trace.at?, hlt, ↓reduceDIte] at hi
-    simp only [DY.Trace.at?, hlt', ↓reduceDIte, DY.Trace.at_eq_2, hne]
-    exact hi
-  have hmem_ev : ∀ {tr : ExecTrace} {ev : TREvent},
-      ev ∈ eventsOn TREvent tr → tr.EventLogged ev := by
-    intro tr
-    induction tr with
-    | nil => intro ev h; nomatch h
-    | snoc tr entry ih =>
-      intro ev h
-      dsimp only [eventsOn] at h
-      cases hproj : (TraceEntryHas.proj entry : Option (ProtocolEvent.ExecEntryT TREvent)) with
-      | none =>
-        rw [hproj] at h
-        exact h_snoc entry (ih h)
-      | some e0 =>
-        rw [hproj] at h
-        cases e0 with | mk e0 =>
-        rcases List.mem_cons.mp h with rfl | h
-        · refine ⟨tr.length, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
-          have hlt' : tr.length < (DY.Trace.snoc tr entry).length := by
-            rw [DY.Trace.length_eq_2]; omega
-          simp only [DY.Trace.at?, hlt', ↓reduceDIte, DY.Trace.at_eq_2]
-          exact hproj
-        · exact h_snoc entry (ih h)
-  have h_app : ∀ {tr : ExecTrace} {E : Type} [ExecTraceTypes.Has E] (e : E) {ev : TREvent},
-      tr.EventLogged ev → (tr.append e).EventLogged ev := by
-    rintro tr E _ e ev ⟨i, hi⟩
-    have hlt : i < tr.length := DY.Trace.EventLoggedAt_implies_i_le_length ev i tr hi
-    rw [DY.Trace.EventLoggedAt_eq_1] at hi
-    refine ⟨i, (DY.Trace.EventLoggedAt_eq_1 _ _ _).mpr ?_⟩
-    rwa [Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.at?_append_of_lt tr e hlt]
-  refine List.filter_eq_nil_iff.mpr fun ev hmem hp => ?_
-  have hlog := hmem_ev hmem
-  dsimp only [trExpCkrA, Symbolic.Proofs.Tests.Shared.Composed.Runs.exposeCkrTr] at hlog
-  rcases Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.eventLogged_append_ev
-      (Symbolic.Proofs.Tests.Shared.ExplanationTightness.TRCommon.eventLogged_append_other rfl hlog) with hlog | rfl
-  · have hexp : Symbolic.Proofs.Tests.Shared.Composed.Adversary.isAnyTRExposure ev = true := by
-      cases ev <;> simp_all [isExposureNotOf,
-        Symbolic.Proofs.Tests.Shared.Composed.Adversary.isAnyTRExposure]
-    exact Symbolic.Proofs.Tests.Shared.Composed.Adversary.not_tr_logged
-      Symbolic.Proofs.Tests.Shared.Composed.Adversary.trThm9Case2_trExposure_indices hexp
-      (h_app _ (h_app _ (h_app _ (h_app _ (h_app _ (h_app _ hlog))))))
-  · nomatch hp
+    (eventsOn TREvent trExpCkrA).filter (isExposureNotOf "alice") = [] :=
+  List.filter_eq_nil_iff.mpr fun _ hmem hp => not_tr_logged_of_expose2
+    (fun e h => by cases e <;> simp_all [isExposureNotOf, isAnyTRExposure])
+    rfl hp (eventLogged_of_mem_eventsOn_tr hmem)
 
 private theorem trExpSpqrB_not_sse_noBobDoneKeys (k : Bytes) :
     ¬ SessionStateExposed_noBobDoneKeys trExpSpqrB keys1 k := by
@@ -627,8 +475,7 @@ private theorem trExpSpqrB_not_sse_noBobDoneKeys (k : Bytes) :
   simp only [List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at hmem
   rcases hmem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   · rw [DY.Trace.EventLoggedAt_eq_1] at hAD
-    have hbob := trExpSpqrB_bobDone_at
-    rw [DY.Trace.EventLoggedAt_eq_1] at hbob
+    have hbob := trExpSpqrB_bobDone_at; rw [DY.Trace.EventLoggedAt_eq_1] at hbob
     nomatch hAD.symm.trans hbob
   · rcases hexp with ⟨_, _, _, hx⟩ | ⟨_, _, _, hx⟩ | ⟨_, _, _, hx⟩ | ⟨_, _, hx⟩ <;>
       exact no_ev trExpSpqrB_noExposureNotBob hx rfl
@@ -642,62 +489,43 @@ private theorem trExpSpqrA_not_sse_noAliceDoneKeys (k : Bytes) :
   · rcases hexp with ⟨_, _, _, hx⟩ | ⟨_, _, _, hx⟩ | ⟨_, _, _, hx⟩ | ⟨_, _, hx⟩ <;>
       exact no_ev trExpSpqrA_noExposureNotAlice hx rfl
   · rw [DY.Trace.EventLoggedAt_eq_1] at hBD
-    have halice := trExpSpqrA_aliceDone_at
-    rw [DY.Trace.EventLoggedAt_eq_1] at halice
+    have halice := trExpSpqrA_aliceDone_at; rw [DY.Trace.EventLoggedAt_eq_1] at halice
     nomatch hBD.symm.trans halice
 
 /-- Omitting the `BobDone` branch of `HandshakeKeysAt` in `SessionStateExposed` falsifies
 `AliceInitiatorSecrecy`. -/
-theorem not_ResponderSecrecy_noBobDoneKeys : ¬ ResponderSecrecy_noBobDoneKeys := by
-  intro h
-  rcases h trExpSpqrB trExpSpqrB_reach "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB)
-    (kemPk pqskB) none o1.ek o1.ct keys1 27 trExpSpqrB_aliceDone_at keys1.pqr
-    (Or.inr (Or.inr rfl)) trExpSpqrB_knows_pqr with h7 | hsse
-  · exact not_thm7Excuse_of_noCompromise trExpSpqrB_noCompromise h7
-  · exact trExpSpqrB_not_sse_noBobDoneKeys _ hsse
+theorem not_ResponderSecrecy_noBobDoneKeys : ¬ ResponderSecrecy_noBobDoneKeys :=
+  not_resp_of trExpSpqrB_reach trExpSpqrB_aliceDone_at (.inr (.inr rfl)) trExpSpqrB_knows_pqr
+    trExpSpqrB_noCompromise (trExpSpqrB_not_sse_noBobDoneKeys _)
 
 /-- Omitting the `BobDone` branch of `HandshakeKeysAt` in `SessionStateExposed` falsifies
 `BobResponderSecrecy`. -/
-theorem not_InitiatorSecrecy_noBobDoneKeys : ¬ InitiatorSecrecy_noBobDoneKeys := by
-  intro h
-  rcases h trExpSpqrB trExpSpqrB_reach "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB)
-    (kemPk pqskB) none o1.ek o1.ct keys1 47 trExpSpqrB_bobDone_at keys1.pqr
-    (Or.inr (Or.inr rfl)) trExpSpqrB_knows_pqr with h9 | hsse
-  · exact not_thm9Excuse_of_noCompromise trExpSpqrB_noCompromise h9
-  · exact trExpSpqrB_not_sse_noBobDoneKeys _ hsse
+theorem not_InitiatorSecrecy_noBobDoneKeys : ¬ InitiatorSecrecy_noBobDoneKeys :=
+  not_init_of trExpSpqrB_reach trExpSpqrB_bobDone_at (.inr (.inr rfl)) trExpSpqrB_knows_pqr
+    trExpSpqrB_noCompromise (trExpSpqrB_not_sse_noBobDoneKeys _)
 
 /-- Omitting the `AliceDone` branch of `HandshakeKeysAt` in `SessionStateExposed` falsifies
 `AliceInitiatorSecrecy`. -/
-theorem not_ResponderSecrecy_noAliceDoneKeys : ¬ ResponderSecrecy_noAliceDoneKeys := by
-  intro h
-  rcases h trExpSpqrA trExpSpqrA_reach "alice" "bob" (dhPk ikA) (dhPk ikB) (dhPk spkB)
-    (kemPk pqskB) none o1.ek o1.ct keys1 27 trExpSpqrA_aliceDone_at keys1.pqr
-    (Or.inr (Or.inr rfl)) trExpSpqrA_knows_pqr with h7 | hsse
-  · exact not_thm7Excuse_of_noCompromise trExpSpqrA_noCompromise h7
-  · exact trExpSpqrA_not_sse_noAliceDoneKeys _ hsse
+theorem not_ResponderSecrecy_noAliceDoneKeys : ¬ ResponderSecrecy_noAliceDoneKeys :=
+  not_resp_of trExpSpqrA_reach trExpSpqrA_aliceDone_at (.inr (.inr rfl)) trExpSpqrA_knows_pqr
+    trExpSpqrA_noCompromise (trExpSpqrA_not_sse_noAliceDoneKeys _)
 
 /-- Omitting the `AliceDone` branch of `HandshakeKeysAt` in `SessionStateExposed` falsifies
 `BobResponderSecrecy`. -/
-theorem not_InitiatorSecrecy_noAliceDoneKeys : ¬ InitiatorSecrecy_noAliceDoneKeys := by
-  intro h
-  rcases h trExpSpqrA trExpSpqrA_reach "bob" "alice" (dhPk ikB) (dhPk ikA) (dhPk spkB)
-    (kemPk pqskB) none o1.ek o1.ct keys1 47 trExpSpqrA_bobDone_at keys1.pqr
-    (Or.inr (Or.inr rfl)) trExpSpqrA_knows_pqr with h9 | hsse
-  · exact not_thm9Excuse_of_noCompromise trExpSpqrA_noCompromise h9
-  · exact trExpSpqrA_not_sse_noAliceDoneKeys _ hsse
+theorem not_InitiatorSecrecy_noAliceDoneKeys : ¬ InitiatorSecrecy_noAliceDoneKeys :=
+  not_init_of trExpSpqrA_reach trExpSpqrA_bobDone_at (.inr (.inr rfl)) trExpSpqrA_knows_pqr
+    trExpSpqrA_noCompromise (trExpSpqrA_not_sse_noAliceDoneKeys _)
 
 /-! ## Same-handshake index restriction -/
 
 def ResponderSecrecyWithAt (SSE : ExecTrace → Nat → HandshakeKeys → Bytes → Prop) : Prop :=
-  ∀ tr : ExecTrace, tr.Reachable reachability →
-    ∀ a b ikA ikB spk pqpk opk ek ct keys i,
+  ∀ tr : ExecTrace, tr.Reachable reachability → ∀ a b ikA ikB spk pqpk opk ek ct keys i,
       tr.EventLoggedAt (PQXDHEvent.AliceDone a b ikA ikB spk pqpk opk ek ct keys) i →
       ∀ k, IsHandshakeBlock keys k → k.AttackerKnows tr →
       AliceHandshakeWasCompromised b ikB spk pqpk i tr ∨ SSE tr i keys k
 
 def InitiatorSecrecyWithAt (SSE : ExecTrace → Nat → HandshakeKeys → Bytes → Prop) : Prop :=
-  ∀ tr : ExecTrace, tr.Reachable reachability →
-    ∀ b a ikB ikA spk pqpk opk ek ct keys i,
+  ∀ tr : ExecTrace, tr.Reachable reachability → ∀ b a ikB ikA spk pqpk opk ek ct keys i,
       tr.EventLoggedAt (PQXDHEvent.BobDone b a ikB ikA spk pqpk opk ek ct keys) i →
       ∀ k, IsHandshakeBlock keys k → k.AttackerKnows tr →
       BobHandshakeWasCompromised b a ikB ikA spk pqpk opk i tr ∨ SSE tr i keys k
@@ -711,24 +539,20 @@ theorem initiatorSecrecyWithAt_real :
   Iff.rfl
 
 /-- `SessionStateExposed` restricted to sessions initialized by the handshake at index `i` itself. -/
-def SessionStateExposed_sameHandshake (tr : ExecTrace) (i : Nat) (keys : HandshakeKeys)
-    (k : Bytes) : Prop :=
+def SessionStateExposed_sameHandshake (tr : ExecTrace) (i : Nat) (keys : HandshakeKeys) (k : Bytes) : Prop :=
   ∃ s, tr.EventLogged (ComposedEvent.HandshakeSession s i) ∧ HandshakeKeysAt tr i keys ∧
     ((k = keys.pqr ∧ ∃ sp r, tr.EventLogged (TREvent.ExposedSpqr s sp r)) ∨
      (k = keys.ck ∧ ∃ n r, tr.EventLogged (TREvent.ExposedCKr s keys.ck n r)) ∨
      (k = keys.ck ∧ ∃ n r, tr.EventLogged (TREvent.ExposedCKs s keys.ck n r)) ∨
      (k = keys.rk ∧ ∃ r, tr.EventLogged (TREvent.ExposedRK s keys.rk r)))
 
-theorem sessionStateExposed_iff_exists_sameHandshake (tr : ExecTrace) (keys : HandshakeKeys)
-    (k : Bytes) :
+theorem sessionStateExposed_iff_exists_sameHandshake (tr : ExecTrace) (keys : HandshakeKeys) (k : Bytes) :
     SessionStateExposed tr keys k ↔ ∃ j, SessionStateExposed_sameHandshake tr j keys k :=
   ⟨fun ⟨s, j, h⟩ => ⟨j, s, h⟩, fun ⟨j, s, h⟩ => ⟨s, j, h⟩⟩
 
-abbrev ResponderSecrecy_sameHandshake : Prop :=
-  ResponderSecrecyWithAt SessionStateExposed_sameHandshake
+abbrev ResponderSecrecy_sameHandshake : Prop := ResponderSecrecyWithAt SessionStateExposed_sameHandshake
 
-abbrev InitiatorSecrecy_sameHandshake : Prop :=
-  InitiatorSecrecyWithAt SessionStateExposed_sameHandshake
+abbrev InitiatorSecrecy_sameHandshake : Prop := InitiatorSecrecyWithAt SessionStateExposed_sameHandshake
 
 /-- Restricting `SessionStateExposed` to the queried handshake index `j = i` falsifies
 `AliceInitiatorSecrecy`. -/

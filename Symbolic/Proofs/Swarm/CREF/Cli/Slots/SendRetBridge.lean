@@ -62,13 +62,11 @@ attribute [local simp] mut_exec_pure mut_exec_throw mut_exec_get mut_exec_set
 
 /-! ## `messageEncryptW` to `pureEvalSendWire` -/
 
-theorem sendAddrsFor_A_eq_serializeAddresses (W : PEParams) {aA aB : Address}
-    (hpair : ValidAddressPair aA aB) :
+theorem sendAddrsFor_A_eq_serializeAddresses (W : PEParams) {aA aB : Address} (hpair : ValidAddressPair aA aB) :
     (pqxdhSessionParamsFor W aA aB).sendAddrs .A = some (serializeAddresses aA aB) :=
   serializedAddressesFor_eq_serializeAddresses hpair.1 hpair.2.1
 
-theorem sendAddrsFor_A_getD_eq_serializeAddresses (W : PEParams) {aA aB : Address}
-    (hpair : ValidAddressPair aA aB) :
+theorem sendAddrsFor_A_getD_eq_serializeAddresses (W : PEParams) {aA aB : Address} (hpair : ValidAddressPair aA aB) :
     ((pqxdhSessionParamsFor W aA aB).sendAddrs .A).getD [] = serializeAddresses aA aB := by
   rw [sendAddrsFor_A_eq_serializeAddresses W hpair]; rfl
 
@@ -80,14 +78,11 @@ private theorem sendAddrs_A_eq_pqHarnessAddrBytes (W : PEParams) :
 
 private theorem serializeAddresses_partyAddress_eq_pqHarnessAddrBytes (W : PEParams) :
     serializeAddresses (partyAddress .A) (partyAddress .B) = pqHarnessAddrBytes :=
-  Option.some.inj
-    ((sendAddrsFor_A_eq_serializeAddresses W validAddressPair_partyAddress).symm.trans
+  Option.some.inj ((sendAddrsFor_A_eq_serializeAddresses W validAddressPair_partyAddress).symm.trans
       (sendAddrs_A_eq_pqHarnessAddrBytes W))
 
-theorem sendAddrs_A_getD_eq_serializeAddresses (W : PEParams) :
-    ((pqxdhSessionParams W).sendAddrs .A).getD [] =
-      DY.Libsignal.Composed.Refinement.Cli.serializeAddresses
-        ⟨DY.Libsignal.Composed.Refinement.Cli.aliceUuid, 1⟩
+theorem sendAddrs_A_getD_eq_serializeAddresses (W : PEParams) : ((pqxdhSessionParams W).sendAddrs .A).getD [] =
+      DY.Libsignal.Composed.Refinement.Cli.serializeAddresses ⟨DY.Libsignal.Composed.Refinement.Cli.aliceUuid, 1⟩
         ⟨DY.Libsignal.Composed.Refinement.Cli.bobUuid, 1⟩ :=
   sendAddrsFor_A_getD_eq_serializeAddresses W validAddressPair_partyAddress
 
@@ -109,8 +104,7 @@ private theorem fromSessionState_extra_props {PQ : Type} [Inhabited PQ] (s : Ses
 
 /-- Address-parametric `pureEvalSendWire_of_messageEncryptW` for arbitrary `ValidAddressPair aA aB`. -/
 theorem pureEvalSendWire_of_messageEncryptW_for
-    {interp : ExternInterpretation} {W : PEParams} {aA aB : Address}
-    (hpair : ValidAddressPair aA aB) {st : PqParty}
+    {interp : ExternInterpretation} {W : PEParams} {aA aB : Address} (hpair : ValidAddressPair aA aB) {st : PqParty}
     {x : RecordExtras} {g : GhostState HwBytes}
     (hwf : PqxdhPartyInSpecDomainFor W aA aB st) (hsess : st.session = some (x, g))
     (pt coins : HwBytes) (msg : SignalMessage) (s : SessionState HwBytes)
@@ -119,11 +113,9 @@ theorem pureEvalSendWire_of_messageEncryptW_for
       (cryptoOf' interp) (interpW interp) protoSignalCodec (pureSpqrOf interp)
       ((pqxdhSessionParamsFor W aA aB).sendAddrs g.party) pt coins g.session = (.ok msg, s)) :
     let pendingAddrs := if g.session.pendingPreKey then some (serializeAddresses aA aB) else none
-    let wire := if g.session.pendingPreKey
-      then wirePrekey :: firstMessageBody x g.session msg
+    let wire := if g.session.pendingPreKey then wirePrekey :: firstMessageBody x g.session msg
       else wireWhisper :: msg.serialized
-    TR.SendRetCoinsCliPure.pureEvalSendWire
-      (cryptoOf' interp) (interpW interp) (spqrModelOf interp)
+    TR.SendRetCoinsCliPure.pureEvalSendWire (cryptoOf' interp) (interpW interp) (spqrModelOf interp)
       (pqSession x g) pendingAddrs pt coins =
       some (encodeRecordUnderExtras (fun _ => x) { g with session := s }, wire) ∧
     s.pendingPreKey = g.session.pendingPreKey ∧
@@ -133,12 +125,10 @@ theorem pureEvalSendWire_of_messageEncryptW_for
   intro pendingAddrs wire
   obtain ⟨⟨hver, _, _, _, _, _, _, _, _, _, _⟩, _, _⟩ := reachPqInvPure_of_wfPqFor hwf hsess
   unfold Proofs.libsignal.SR.SessionState.messageEncryptW at hencW
-  have hspqr_eq : TR.SendRetCoinsCliPure.spqrOfModel (spqrModelOf interp) =
-      pureSpqrOf interp := rfl
+  have hspqr_eq : TR.SendRetCoinsCliPure.spqrOfModel (spqrModelOf interp) = pureSpqrOf interp := rfl
   rcases hfrom : Mut.exec OutgoingTripleRatchet.fromSessionState g.session with ⟨err | otr, taken⟩
   · rw [hfrom] at hencW; cases hencW
-  · obtain ⟨hpqr, hrc_taken⟩ :=
-      TR.SendRetCoinsCliPure.mut_exec_fromSessionState_props g.session otr taken hfrom
+  · obtain ⟨hpqr, hrc_taken⟩ := TR.SendRetCoinsCliPure.mut_exec_fromSessionState_props g.session otr taken hfrom
     obtain ⟨hloc, hpend_taken⟩ := fromSessionState_extra_props g.session otr taken hfrom
     rw [hfrom] at hencW; dsimp only at hencW
     cases hp : g.session.pendingPreKey with
@@ -158,8 +148,7 @@ theorem pureEvalSendWire_of_messageEncryptW_for
           ⟨by injection hencW with h1 _; injection h1, by injection hencW⟩
         rcases hpair' with ⟨rfl, rfl⟩
         obtain ⟨_, salt, msgPq, hsend⟩ := TR.SendRetCoinsCliPure.mut_exec_encryptW_ok_inv henc_otr
-        have hs_pend : (otr'.applyToSessionState taken).pendingPreKey = false :=
-          hpend_taken.trans hp
+        have hs_pend : (otr'.applyToSessionState taken).pendingPreKey = false := hpend_taken.trans hp
         have hwire_eq : wire = wireWhisper :: sm.serialized := by simp [wire, hp]
         have heval_eq : TR.SendRetCoinsCliPure.pureEvalSendWire
             (cryptoOf' interp) (interpW interp) (spqrModelOf interp)
@@ -178,8 +167,7 @@ theorem pureEvalSendWire_of_messageEncryptW_for
       have hpartyA := hpend_party hp
       have had : g.session.encryptAddresses ((pqxdhSessionParamsFor W aA aB).sendAddrs g.party) =
           some (serializeAddresses aA aB) := by
-        simp [SessionState.encryptAddresses, hp, hpartyA,
-          sendAddrsFor_A_eq_serializeAddresses W hpair]
+        simp [SessionState.encryptAddresses, hp, hpartyA, sendAddrsFor_A_eq_serializeAddresses W hpair]
       have hpad : pendingAddrs = some (serializeAddresses aA aB) := by
         dsimp [pendingAddrs]; rw [hp]; rfl
       have hppk : (pqSession x g).pendingPreKey = some x.pending := by simp [pqSession, hp]
@@ -195,8 +183,7 @@ theorem pureEvalSendWire_of_messageEncryptW_for
           ⟨by injection hencW with h1 _; injection h1, by injection hencW⟩
         rcases hpair' with ⟨rfl, rfl⟩
         obtain ⟨_, salt, msgPq, hsend⟩ := TR.SendRetCoinsCliPure.mut_exec_encryptW_ok_inv henc_otr
-        have hs_pend : (otr'.applyToSessionState taken).pendingPreKey = true :=
-          hpend_taken.trans hp
+        have hs_pend : (otr'.applyToSessionState taken).pendingPreKey = true := hpend_taken.trans hp
         have hver8 : BitVec.ofNat 8 g.session.version.toNat = 4#8 := by
           simp [SessionState.version, hver]
         have hbody : (PreKeySignalMessage.new 4#8 (pqSession x g).localRegistrationId
@@ -225,19 +212,16 @@ theorem pureEvalSendWire_of_messageEncryptW_for
 encoded `pqSession` and wire bytes for both acknowledged and Alice-pending sessions. -/
 theorem pureEvalSendWire_of_messageEncryptW
     {interp : ExternInterpretation} {W : PEParams} {st : PqParty}
-    {x : RecordExtras} {g : GhostState HwBytes}
-    (hwf : PqxdhPartyInSpecDomain W st) (hsess : st.session = some (x, g))
+    {x : RecordExtras} {g : GhostState HwBytes} (hwf : PqxdhPartyInSpecDomain W st) (hsess : st.session = some (x, g))
     (pt coins : HwBytes) (msg : SignalMessage) (s : SessionState HwBytes)
     (hpend_party : g.session.pendingPreKey = true → g.party = .A)
     (hencW : Proofs.libsignal.SR.SessionState.messageEncryptW
       (cryptoOf' interp) (interpW interp) protoSignalCodec (pureSpqrOf interp)
       ((pqxdhSessionParams W).sendAddrs g.party) pt coins g.session = (.ok msg, s)) :
     let pendingAddrs := if g.session.pendingPreKey then some pqHarnessAddrBytes else none
-    let wire := if g.session.pendingPreKey
-      then wirePrekey :: firstMessageBody x g.session msg
+    let wire := if g.session.pendingPreKey then wirePrekey :: firstMessageBody x g.session msg
       else wireWhisper :: msg.serialized
-    TR.SendRetCoinsCliPure.pureEvalSendWire
-      (cryptoOf' interp) (interpW interp) (spqrModelOf interp)
+    TR.SendRetCoinsCliPure.pureEvalSendWire (cryptoOf' interp) (interpW interp) (spqrModelOf interp)
       (pqSession x g) pendingAddrs pt coins =
       some (encodeRecordUnderExtras (fun _ => x) { g with session := s }, wire) ∧
     s.pendingPreKey = g.session.pendingPreKey ∧
@@ -281,8 +265,7 @@ theorem postSend_canon_of_reachPqFor {W : PEParams} {aA aB : Address} {me : Loca
     refine ⟨hrep₀.1, hrep₀.2, ?_, by simp only [sess', pqSession_aliceBaseKey]; omega⟩
     dsimp [Session.Wf, sess', pqSession]; cases g₀'.session.pendingPreKey <;> rfl
   have hsp : slots_SessionScopeP sess' := by
-    refine ⟨hrcLe₀, fun p hp => ?_, fun k hk => ?_,
-      Or.inr (by simpa only [sess', pqSession_aliceBaseKey] using habk)⟩
+    refine ⟨hrcLe₀, fun p hp => ?_, fun k hk => ?_, Or.inr (by simpa only [sess', pqSession_aliceBaseKey] using habk)⟩
     · simp only [sess', pqSession_pendingPreKey] at hp
       split at hp
       · injection hp with hp'; subst hp'; exact hts
@@ -318,8 +301,7 @@ private theorem recordCanonical_Q_of_wfPqFor_srb {W : PEParams} {aA aB : Address
     {x : RecordExtras} {g : GhostState HwBytes}
     (hwf : PqxdhPartyInSpecDomainFor W aA aB st) (hsess : st.session = some (x, g)) :
     slots_RecordCanonical_Q slots_NonEmptyV1Q (encodeRecordUnderExtras (fun _ => x) g) (pqSession x g) := by
-  obtain ⟨⟨_, hseeds, hrcLe, _, _, hrep, _, hts, _, habk, hkyb⟩, _, hlen31⟩ :=
-    reachPqInvPure_of_wfPqFor hwf hsess
+  obtain ⟨⟨_, hseeds, hrcLe, _, _, hrep, _, hts, _, habk, hkyb⟩, _, hlen31⟩ := reachPqInvPure_of_wfPqFor hwf hsess
   let sx := pqSession x g
   have hscope_in : slots_RecordInScopeP ⟨some sx⟩ := by
     intro s hs; injection hs with hs'; subst hs'
@@ -335,8 +317,7 @@ private theorem recordCanonical_Q_of_wfPqFor_srb {W : PEParams} {aA aB : Address
     refine ⟨hrep.1, hrep.2, ?_, by simp only [sx, pqSession_aliceBaseKey]; omega⟩
     dsimp [Session.Wf, sx, pqSession]; cases g.session.pendingPreKey <;> rfl
   have hsp : slots_SessionScopeP sx := by
-    refine ⟨hrcLe, fun p hp => ?_, fun k hk => ?_,
-      Or.inr (by simpa only [sx, pqSession_aliceBaseKey] using habk)⟩
+    refine ⟨hrcLe, fun p hp => ?_, fun k hk => ?_, Or.inr (by simpa only [sx, pqSession_aliceBaseKey] using habk)⟩
     · simp only [sx, pqSession_pendingPreKey] at hp
       split at hp
       · injection hp with hp'; subst hp'; exact hts
@@ -345,21 +326,16 @@ private theorem recordCanonical_Q_of_wfPqFor_srb {W : PEParams} {aA aB : Address
       split at hk
       · exact hkyb k hk
       · cases hk
-  have hdeser : slots_DeserializeScopeP_Q slots_NonEmptyV1Q ⟨some sx⟩ :=
-    ⟨⟨hscope_in, hscope_q, hrepr⟩, sx, rfl, hsp⟩
-  exact ⟨encodeRecordX_eq_encodeRecord_pqSession x g, hdeser,
-    pureBinCanonSession_of_deserializeScopeP_Q_any hdeser⟩
+  have hdeser : slots_DeserializeScopeP_Q slots_NonEmptyV1Q ⟨some sx⟩ := ⟨⟨hscope_in, hscope_q, hrepr⟩, sx, rfl, hsp⟩
+  exact ⟨encodeRecordX_eq_encodeRecord_pqSession x g, hdeser, pureBinCanonSession_of_deserializeScopeP_Q_any hdeser⟩
 
 /-- Address-parametric `sndWhisperRetOut_of_pqSendModel` for arbitrary `ValidAddressPair aA aB`. -/
 theorem sndWhisperRetOut_of_pqSendModelFor
     {interp : ExternInterpretation} {W : PEParams} {aA aB : Address}
-    (hpair : ValidAddressPair aA aB) (hb : ModelHookBridge interp W)
-    (r : ProtocolSetup) (p : Participant)
+    (hpair : ValidAddressPair aA aB) (hb : ModelHookBridge interp W) (r : ProtocolSetup) (p : Participant)
     {st st' : PqParty} {x : RecordExtras} {g : GhostState HwBytes}
-    {pt r_coins wire : HwBytes}
-    (hwf : PqxdhPartyInSpecDomainFor W aA aB st) (hsess : st.session = some (x, g))
-    (hpfalse : g.session.pendingPreKey = false)
-    (hooo : SpqrOooBounded g.session.pqRatchetState)
+    {pt r_coins wire : HwBytes} (hwf : PqxdhPartyInSpecDomainFor W aA aB st) (hsess : st.session = some (x, g))
+    (hpfalse : g.session.pendingPreKey = false) (hooo : SpqrOooBounded g.session.pqRatchetState)
     (hpt : pt.length < 2 ^ 32) (hrcoins : r_coins.length = 64)
     (hmodel : pqSendModelFor W aA aB st pt r_coins = some (some (st', wire))) :
     let coins := sendCoinsOf interp g.session.pqRatchetState r_coins
@@ -383,8 +359,7 @@ theorem sndWhisperRetOut_of_pqSendModelFor
   have hs_pend_false : s.pendingPreKey = false := hs_pend.trans hpfalse
   have hrc₀ := recordCanonical_Q_of_wfPqFor_srb hwf hsess
   have hlen31 := (reachPqInvPure_of_wfPqFor hwf hsess).2.2
-  have hrec_lt₀ : (CryptoVerification.E2E.Record.encodeRecord ⟨some (pqSession x g)⟩).length <
-      2 ^ 32 - 2 ^ 20 := by
+  have hrec_lt₀ : (CryptoVerification.E2E.Record.encodeRecord ⟨some (pqSession x g)⟩).length < 2 ^ 32 - 2 ^ 20 := by
     rw [← encodeRecordX_eq_encodeRecord_pqSession]; omega
   obtain ⟨hooo', hpost32_rec⟩ := TR.SendRetCoinsCliPure.encodeRecord_lt_32_of_send_growth
     interp (pqSession x g) s coins salt msgPq hrc₀.2.2 hooo hrec_lt₀ hs_rc hsend
@@ -412,16 +387,13 @@ theorem sndWhisperRetOut_of_pqSendModel
     {interp : ExternInterpretation} {W : PEParams} (hb : ModelHookBridge interp W)
     (r : ProtocolSetup) (p : Participant)
     {st st' : PqParty} {x : RecordExtras} {g : GhostState HwBytes}
-    {pt r_coins wire : HwBytes}
-    (hwf : PqxdhPartyInSpecDomain W st) (hsess : st.session = some (x, g))
-    (hpfalse : g.session.pendingPreKey = false)
-    (hooo : SpqrOooBounded g.session.pqRatchetState)
+    {pt r_coins wire : HwBytes} (hwf : PqxdhPartyInSpecDomain W st) (hsess : st.session = some (x, g))
+    (hpfalse : g.session.pendingPreKey = false) (hooo : SpqrOooBounded g.session.pqRatchetState)
     (hpt : pt.length < 2 ^ 32) (hrcoins : r_coins.length = 64)
     (hmodel : pqSendModel W st pt r_coins = some (some (st', wire))) :
     let coins := sendCoinsOf interp g.session.pqRatchetState r_coins
     let retState := encodeRecordUnderExtras (fun _ => x) ((pqxdhSessionParams W).send g pt r_coins).1
-    SndWhisperRetOut interp r p (encodeRecordUnderExtras (fun _ => x) g) pt r_coins
-      (sendMidOf coins) retState wire :=
+    SndWhisperRetOut interp r p (encodeRecordUnderExtras (fun _ => x) g) pt r_coins (sendMidOf coins) retState wire :=
   sndWhisperRetOut_of_pqSendModelFor validAddressPair_partyAddress hb r p
     (pqxdhPartyInSpecDomainFor_partyAddress_iff.mpr hwf) hsess hpfalse hooo hpt hrcoins hmodel
 
@@ -440,9 +412,7 @@ structure SndPendingRetOutFor (interpretation : ExternInterpretation) (_r : Prot
     recBytes.length < 2 ^ 32 - 2 ^ 20 →
     SpqrOooBounded sess.state.pqRatchetState →
     PendingWireRecCanon retState ∧
-    ∃ (coins : HwBytes),
-      ((coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins])) ∧
-      coins <+: coins_cli ∧
+    ∃ (coins : HwBytes), ((coins = [] ∧ mid = []) ∨ (coins ≠ [] ∧ mid = [.rng coins])) ∧ coins <+: coins_cli ∧
       TR.SendRetCoinsCliPure.pureEvalSendWire (cryptoOf' interpretation) (interpW interpretation)
         (spqrModelOf interpretation) sess (some (serializeAddresses aA aB)) pt coins =
         some (retState, retMessage)
@@ -450,8 +420,7 @@ structure SndPendingRetOutFor (interpretation : ExternInterpretation) (_r : Prot
 theorem sndPendingRetOutFor_partyAddress_iff {interp : ExternInterpretation} {W : PEParams}
     {r : ProtocolSetup} {recBytes pt coins_cli : HwBytes}
     {mid : List MachineEvent} {retState retMessage : HwBytes} :
-    SndPendingRetOutFor interp r (partyAddress .A) (partyAddress .B) recBytes pt coins_cli
-        mid retState retMessage ↔
+    SndPendingRetOutFor interp r (partyAddress .A) (partyAddress .B) recBytes pt coins_cli mid retState retMessage ↔
       SndPendingRetOut interp r recBytes pt coins_cli mid retState retMessage := by
   have heq := serializeAddresses_partyAddress_eq_pqHarnessAddrBytes W
   constructor
@@ -465,11 +434,9 @@ theorem sndPendingRetOutFor_partyAddress_iff {interp : ExternInterpretation} {W 
 /-- Address-parametric `sndPendingRetOut_of_pqSendModel` over arbitrary `ValidAddressPair aA aB`. -/
 theorem sndPendingRetOutFor_of_pqSendModelFor
     {interp : ExternInterpretation} {W : PEParams} {aA aB : Address}
-    (hpair : ValidAddressPair aA aB) (hb : ModelHookBridge interp W)
-    (r : ProtocolSetup)
+    (hpair : ValidAddressPair aA aB) (hb : ModelHookBridge interp W) (r : ProtocolSetup)
     {st st' : PqParty} {x : RecordExtras} {g : GhostState HwBytes}
-    {pt r_coins wire : HwBytes}
-    (hwf : PqxdhPartyInSpecDomainFor W aA aB st) (hsess : st.session = some (x, g))
+    {pt r_coins wire : HwBytes} (hwf : PqxdhPartyInSpecDomainFor W aA aB st) (hsess : st.session = some (x, g))
     (hpend : g.session.pendingPreKey = true) (hpartyA : g.party = .A)
     (hpt : pt.length < 2 ^ 32) (hrcoins : r_coins.length = 64)
     (hmodel : pqSendModelFor W aA aB st pt r_coins = some (some (st', wire))) :
@@ -489,16 +456,14 @@ theorem sndPendingRetOutFor_of_pqSendModelFor
       protoSignalCodec ((pqxdhSessionParamsFor W aA aB).sendAddrs g.party) pt hrcoins g.session]
     exact hencW₀
   obtain ⟨heval, hs_pend, hs_rc, salt, msgPq, hsend⟩ :=
-    pureEvalSendWire_of_messageEncryptW_for hpair hwf hsess pt coins msg s
-      (fun _ => hpartyA) hencW
+    pureEvalSendWire_of_messageEncryptW_for hpair hwf hsess pt coins msg s (fun _ => hpartyA) hencW
   have hs_pend_true : s.pendingPreKey = true := hs_pend.trans hpend
   have hrc₀ := recordCanonical_Q_of_wfPqFor_srb hwf hsess
   refine ⟨hmsg_lt, ?_⟩
   intro sess hrc_sess _ _ _ _ hrec_lt hooo_sess
   have hsess_eq : sess = pqSession x g := recordCanonical_Q_inj hrc_sess hrc₀
   subst hsess_eq
-  have hrec_lt₀ : (CryptoVerification.E2E.Record.encodeRecord ⟨some (pqSession x g)⟩).length <
-      2 ^ 32 - 2 ^ 20 := by
+  have hrec_lt₀ : (CryptoVerification.E2E.Record.encodeRecord ⟨some (pqSession x g)⟩).length < 2 ^ 32 - 2 ^ 20 := by
     rw [← encodeRecordX_eq_encodeRecord_pqSession]; exact hrec_lt
   obtain ⟨_, hpost32_rec⟩ := TR.SendRetCoinsCliPure.encodeRecord_lt_32_of_send_growth
     interp (pqSession x g) s coins salt msgPq hrc₀.2.2 hooo_sess hrec_lt₀ hs_rc hsend
@@ -512,26 +477,22 @@ theorem sndPendingRetOutFor_of_pqSendModelFor
   have hpwc' : PendingWireRecCanon retState := by
     rw [hret_eq]
     exact ⟨pqSession x { g with session := s }, hrc', hscope_in', hscope_q', hrem_some', by omega⟩
-  refine ⟨hpwc', coins, sendMidOf_cases coins,
-    sendCoinsOf_prefix interp g.session.pqRatchetState r_coins, ?_⟩
+  refine ⟨hpwc', coins, sendMidOf_cases coins, sendCoinsOf_prefix interp g.session.pqRatchetState r_coins, ?_⟩
   rw [hret_eq, hwire]
   simpa [hpend] using heval
 
 /-- Establishes `SndPendingRetOut` from a successful `pqSendModel` run on Alice's pending-prekey
 session. -/
 theorem sndPendingRetOut_of_pqSendModel
-    {interp : ExternInterpretation} {W : PEParams} (hb : ModelHookBridge interp W)
-    (r : ProtocolSetup)
+    {interp : ExternInterpretation} {W : PEParams} (hb : ModelHookBridge interp W) (r : ProtocolSetup)
     {st st' : PqParty} {x : RecordExtras} {g : GhostState HwBytes}
-    {pt r_coins wire : HwBytes}
-    (hwf : PqxdhPartyInSpecDomain W st) (hsess : st.session = some (x, g))
+    {pt r_coins wire : HwBytes} (hwf : PqxdhPartyInSpecDomain W st) (hsess : st.session = some (x, g))
     (hpend : g.session.pendingPreKey = true) (hpartyA : g.party = .A)
     (hpt : pt.length < 2 ^ 32) (hrcoins : r_coins.length = 64)
     (hmodel : pqSendModel W st pt r_coins = some (some (st', wire))) :
     let coins := sendCoinsOf interp g.session.pqRatchetState r_coins
     let retState := encodeRecordUnderExtras (fun _ => x) ((pqxdhSessionParams W).send g pt r_coins).1
-    SndPendingRetOut interp r (encodeRecordUnderExtras (fun _ => x) g) pt r_coins
-      (sendMidOf coins) retState wire :=
+    SndPendingRetOut interp r (encodeRecordUnderExtras (fun _ => x) g) pt r_coins (sendMidOf coins) retState wire :=
   (sndPendingRetOutFor_partyAddress_iff (W := W)).mp
     (sndPendingRetOutFor_of_pqSendModelFor validAddressPair_partyAddress hb r
       (pqxdhPartyInSpecDomainFor_partyAddress_iff.mpr hwf) hsess hpend hpartyA hpt hrcoins hmodel)

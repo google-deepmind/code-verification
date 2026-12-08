@@ -18,21 +18,21 @@ public import Computational.Proofs.LegacySpec.Pqxdh.Security.CostedBudgets -- pr
 # PQXDH Fixed-Width Table Facts (option D-P)
 
 **Checked by Lean.** Table-level facts for the headline fixity `pqFix S b` of the PQXDH
-reductions over `pqAtomicOps`:
-
-* `ReductionDsl.Ty.ioCapF_le_polyMax`: generic polynomial bound on `Ty.ioCapF` from a base-sort profile;
-* `atomicSig_ioPolyF`: the atomic profile under `AtomicSort.fixed` (fixed sorts are degree `0`);
-* `pqFixOk`: the operators whose fixed-width outputs are determined by fixed-width inputs
-  (`pqAtomicOps_fixHonest`) and whose I/O caps are degree `≤ 1` (`pqAtomicOps_ioCappedF`);
-* `PqIoF`: the per-interface/codec degree-`1` certificate, its `IoCapHypsF` instance at
-  `M = 682 * (W + 1)` (`PqIoF.capHyps`), and one certificate per PQXDH interface/codec pair;
-* `pqAtomicSamplers_fixHonest`: the coin-only samplers emit `FixFits` values.
+reductions over `pqAtomicOps`.
 -/
 open scoped ReductionDsl
-open Computational.Proofs.SignalPqxdh.PqxdhIoFacts (ChalIoPoly authCodec_ioPoly eufCmaSignOracle_ioPoly gapDhDdhOracle_ioPoly hmacPrfOracle_ioPoly msgKeyPrfOracle_ioPoly pqAuthChalIface_ioPoly pqAuthPrimIface_ioPoly pqChalIface_ioPoly sigAndDdhOracle_ioPoly)
-open ReductionDsl (AtomicPureOp AtomicSort Env Expr GameCodec Iface IfaceIoPoly PB PTag Sig Ty atomicIoCoef atomicIoDeg atomicPureOps_ioPoly atomicSig atomicSig_ioPoly pqAtomicOps pqAtomicSamplers pqAtomicSig pqKeyIndCodec pqKeyIndCodec_ioPoly pqPrimIface pqPrimIface_ioPoly toLEBytes)
+open Computational.Proofs.SignalPqxdh.PqxdhIoFacts (
+  ChalIoPoly authCodec_ioPoly eufCmaSignOracle_ioPoly gapDhDdhOracle_ioPoly hmacPrfOracle_ioPoly
+  msgKeyPrfOracle_ioPoly pqAuthChalIface_ioPoly pqAuthPrimIface_ioPoly pqChalIface_ioPoly
+  sigAndDdhOracle_ioPoly)
+open ReductionDsl (
+  AtomicPureOp AtomicSort Env Expr GameCodec Iface IfaceIoPoly PB PTag Sig Ty atomicIoCoef atomicIoDeg
+  atomicPureOps_ioPoly atomicSig atomicSig_ioPoly pqAtomicOps pqAtomicSamplers pqAtomicSig pqKeyIndCodec
+  pqKeyIndCodec_ioPoly pqPrimIface pqPrimIface_ioPoly toLEBytes)
 open SignalPqxdh (Setup)
-open SignalPqxdh.Costed (AuthPTag ChallengerOracle authCodec eufCmaSignOracle gapDhDdhOracle hmacPrfOracle msgKeyPrfOracle pqAuthChalIface pqAuthPrimIface pqChalIface sigAndDdhOracle)
+open SignalPqxdh.Costed (
+  AuthPTag ChallengerOracle authCodec eufCmaSignOracle gapDhDdhOracle hmacPrfOracle msgKeyPrfOracle
+  pqAuthChalIface pqAuthPrimIface pqChalIface sigAndDdhOracle)
 
 public section
 
@@ -53,64 +53,54 @@ variable {S : Sig}
 
 variable {cf dg : S.Base → ℕ}
 
-private theorem one_le_powF (W d : ℕ) : 1 ≤ (W + 1) ^ d := Nat.one_le_pow _ _ (by omega)
-
-private theorem pow_le_pow_max_leftF (W a b : ℕ) : (W + 1) ^ a ≤ (W + 1) ^ max a b :=
-  Nat.pow_le_pow_right (by omega) (le_max_left _ _)
-
-private theorem pow_le_pow_max_rightF (W a b : ℕ) : (W + 1) ^ b ≤ (W + 1) ^ max a b :=
-  Nat.pow_le_pow_right (by omega) (le_max_right _ _)
-
 /-- `Ty.ioCapF F W t ≤ t.ioCoefMax cf * (W + 1) ^ t.ioDeg dg` for every value type. -/
 theorem _root_.ReductionDsl.Ty.ioCapF_le_polyMax {F : ReductionDsl.Ty.Fix S} (h : SigIoPolyF S F cf dg) (W : ℕ) :
     ∀ t : Ty S, t.ioCapF F W ≤ t.ioCoefMax cf * (W + 1) ^ t.ioDeg dg
   | .base b => h b W
-  | .unit => by simp [ReductionDsl.Ty.ioCapF, ReductionDsl.Ty.ioCoefMax, ReductionDsl.Ty.ioDeg]
-  | .bool => by simp [ReductionDsl.Ty.ioCapF, ReductionDsl.Ty.ioCoefMax, ReductionDsl.Ty.ioDeg]
+  | .unit | .bool => by simp [ReductionDsl.Ty.ioCapF, ReductionDsl.Ty.ioCoefMax, ReductionDsl.Ty.ioDeg]
   | .nat => by
-    have := _root_.ReductionDsl.Ty.ioCapF_nat_le F W
-    simp only [ReductionDsl.Ty.ioCoefMax, ReductionDsl.Ty.ioDeg, Nat.pow_one, one_mul]
-    exact this
+    simpa only [ReductionDsl.Ty.ioCoefMax, ReductionDsl.Ty.ioDeg, Nat.pow_one, one_mul] using
+      _root_.ReductionDsl.Ty.ioCapF_nat_le F W
   | .opt t => by
-    have ih := ReductionDsl.Ty.ioCapF_le_polyMax h W t
-    have hp := one_le_powF W (t.ioDeg dg)
+    have := ReductionDsl.Ty.ioCapF_le_polyMax h W t
+    have := Nat.one_le_pow (t.ioDeg dg) (W + 1) (by omega)
     simp only [ReductionDsl.Ty.ioCapF, ReductionDsl.Ty.ioCoefMax, ReductionDsl.Ty.ioDeg]
-    rw [Nat.add_mul]; omega
+    rw [Nat.add_mul]
+    omega
   | .prod t u => by
     have iht := ReductionDsl.Ty.ioCapF_le_polyMax h W t
     have ihu := ReductionDsl.Ty.ioCapF_le_polyMax h W u
-    have h1 := Nat.mul_le_mul_left (t.ioCoefMax cf)
-      (pow_le_pow_max_leftF W (t.ioDeg dg) (u.ioDeg dg))
-    have h2 := Nat.mul_le_mul_left (u.ioCoefMax cf)
-      (pow_le_pow_max_rightF W (t.ioDeg dg) (u.ioDeg dg))
-    have hp := one_le_powF W (max (t.ioDeg dg) (u.ioDeg dg))
+    have := Nat.mul_le_mul_left (t.ioCoefMax cf) (Nat.pow_le_pow_right (n := W +
+        1) (by omega) (le_max_left (t.ioDeg dg) (u.ioDeg dg)))
+    have := Nat.mul_le_mul_left (u.ioCoefMax cf) (Nat.pow_le_pow_right (n := W +
+        1) (by omega) (le_max_right (t.ioDeg dg) (u.ioDeg dg)))
+    have := Nat.one_le_pow (max (t.ioDeg dg) (u.ioDeg dg)) (W + 1) (by omega)
     simp only [ReductionDsl.Ty.ioCapF, ReductionDsl.Ty.ioCoefMax, ReductionDsl.Ty.ioDeg]
-    rw [Nat.add_mul, Nat.add_mul]; omega
+    rw [Nat.add_mul, Nat.add_mul]
+    omega
   | .sum t u => by
     have iht := ReductionDsl.Ty.ioCapF_le_polyMax h W t
     have ihu := ReductionDsl.Ty.ioCapF_le_polyMax h W u
-    have h1 := Nat.mul_le_mul_left (t.ioCoefMax cf)
-      (pow_le_pow_max_leftF W (t.ioDeg dg) (u.ioDeg dg))
-    have h2 := Nat.mul_le_mul_left (u.ioCoefMax cf)
-      (pow_le_pow_max_rightF W (t.ioDeg dg) (u.ioDeg dg))
-    have hp := one_le_powF W (max (t.ioDeg dg) (u.ioDeg dg))
-    have hmt := Nat.mul_le_mul_right ((W + 1) ^ max (t.ioDeg dg) (u.ioDeg dg))
-      (le_max_left (t.ioCoefMax cf) (u.ioCoefMax cf))
-    have hmu := Nat.mul_le_mul_right ((W + 1) ^ max (t.ioDeg dg) (u.ioDeg dg))
-      (le_max_right (t.ioCoefMax cf) (u.ioCoefMax cf))
+    have h1 := (Nat.mul_le_mul_left (t.ioCoefMax cf) (Nat.pow_le_pow_right (n := W + 1)
+        (by omega) (le_max_left (t.ioDeg dg) (u.ioDeg dg)))).trans
+      (Nat.mul_le_mul_right _ (le_max_left (t.ioCoefMax cf) (u.ioCoefMax cf)))
+    have h2 := (Nat.mul_le_mul_left (u.ioCoefMax cf) (Nat.pow_le_pow_right (n := W + 1)
+        (by omega) (le_max_right (t.ioDeg dg) (u.ioDeg dg)))).trans
+      (Nat.mul_le_mul_right _ (le_max_right (t.ioCoefMax cf) (u.ioCoefMax cf)))
+    have := Nat.one_le_pow (max (t.ioDeg dg) (u.ioDeg dg)) (W + 1) (by omega)
+    have := max_le (iht.trans h1) (ihu.trans h2)
     simp only [ReductionDsl.Ty.ioCapF, ReductionDsl.Ty.ioCoefMax, ReductionDsl.Ty.ioDeg]
     rw [Nat.add_mul]
-    have := max_le (iht.trans (h1.trans hmt)) (ihu.trans (h2.trans hmu))
     omega
   | .list t => by
-    have ih := ReductionDsl.Ty.ioCapF_le_polyMax h W t
-    have hp := one_le_powF W (t.ioDeg dg)
-    have h1 := Nat.mul_le_mul_left W ih
+    have := Nat.mul_le_mul_left W (ReductionDsl.Ty.ioCapF_le_polyMax h W t)
+    have := Nat.one_le_pow (t.ioDeg dg) (W + 1) (by omega)
     have e : (t.ioCoefMax cf + 1) * (W + 1) ^ (t.ioDeg dg + 1) =
         W * (t.ioCoefMax cf * (W + 1) ^ t.ioDeg dg) + t.ioCoefMax cf * (W + 1) ^ t.ioDeg dg +
           W * (W + 1) ^ t.ioDeg dg + (W + 1) ^ t.ioDeg dg := by ring
     simp only [ReductionDsl.Ty.ioCapF, ReductionDsl.Ty.ioCoefMax, ReductionDsl.Ty.ioDeg]
-    rw [e]; omega
+    rw [e]
+    omega
   | .tbl _ => by simp [ReductionDsl.Ty.ioCapF]
 
 /-- Degree-`1` form of `ReductionDsl.Ty.ioCapF_le_polyMax`. -/
@@ -119,48 +109,17 @@ theorem _root_.ReductionDsl.Ty.ioCapF_le_deg1 {F : ReductionDsl.Ty.Fix S} (h : S
   (ReductionDsl.Ty.ioCapF_le_polyMax h W t).trans
     (Nat.mul_le_mul_left _ ((Nat.pow_le_pow_right (by omega) hd).trans (by simp)))
 
-theorem _root_.ReductionDsl.Ty.ioCoefMax_le_ioCoef (cf : S.Base → ℕ) : ∀ t : Ty S, t.ioCoefMax cf ≤ t.ioCoef cf
-  | .base _ => le_rfl
-  | .unit => le_rfl
-  | .bool => le_rfl
-  | .nat => le_rfl
-  | .opt t => by
-    have := ReductionDsl.Ty.ioCoefMax_le_ioCoef cf t
-    simp only [ReductionDsl.Ty.ioCoefMax, ReductionDsl.Ty.ioCoef]; omega
-  | .prod t u => by
-    have := ReductionDsl.Ty.ioCoefMax_le_ioCoef cf t
-    have := ReductionDsl.Ty.ioCoefMax_le_ioCoef cf u
-    simp only [ReductionDsl.Ty.ioCoefMax, ReductionDsl.Ty.ioCoef]; omega
-  | .sum t u => by
-    have := ReductionDsl.Ty.ioCoefMax_le_ioCoef cf t
-    have := ReductionDsl.Ty.ioCoefMax_le_ioCoef cf u
-    simp only [ReductionDsl.Ty.ioCoefMax, ReductionDsl.Ty.ioCoef]; omega
-  | .list t => by
-    have := ReductionDsl.Ty.ioCoefMax_le_ioCoef cf t
-    simp only [ReductionDsl.Ty.ioCoefMax, ReductionDsl.Ty.ioCoef]; omega
-  | .tbl _ => le_rfl
+theorem _root_.ReductionDsl.Ty.ioCoefMax_le_ioCoef (cf : S.Base → ℕ) (t : Ty S) :
+    t.ioCoefMax cf ≤ t.ioCoef cf := by
+  induction t <;> simp only [ReductionDsl.Ty.ioCoefMax, ReductionDsl.Ty.ioCoef] <;> omega
 
-theorem _root_.ReductionDsl.Ty.ioCoefMax_mono {cf cf' : S.Base → ℕ} (hc : ∀ b, cf b ≤ cf' b) :
-    ∀ t : Ty S, t.ioCoefMax cf ≤ t.ioCoefMax cf'
-  | .base b => hc b
-  | .unit => le_rfl
-  | .bool => le_rfl
-  | .nat => le_rfl
-  | .opt t => by
-    have := ReductionDsl.Ty.ioCoefMax_mono hc t
-    simp only [ReductionDsl.Ty.ioCoefMax]; omega
-  | .prod t u => by
-    have := ReductionDsl.Ty.ioCoefMax_mono hc t
-    have := ReductionDsl.Ty.ioCoefMax_mono hc u
-    simp only [ReductionDsl.Ty.ioCoefMax]; omega
-  | .sum t u => by
-    have := ReductionDsl.Ty.ioCoefMax_mono hc t
-    have := ReductionDsl.Ty.ioCoefMax_mono hc u
-    simp only [ReductionDsl.Ty.ioCoefMax]; omega
-  | .list t => by
-    have := ReductionDsl.Ty.ioCoefMax_mono hc t
-    simp only [ReductionDsl.Ty.ioCoefMax]; omega
-  | .tbl _ => le_rfl
+theorem _root_.ReductionDsl.Ty.ioCoefMax_mono {cf cf' : S.Base → ℕ} (hc : ∀ b, cf b ≤ cf' b) (t : Ty S) :
+    t.ioCoefMax cf ≤ t.ioCoefMax cf' := by
+  induction t with
+  | base b => exact hc b
+  | _ =>
+      simp only [ReductionDsl.Ty.ioCoefMax]
+      omega
 
 /-! ## Atomic fixed-width profile -/
 
@@ -184,11 +143,11 @@ theorem atomicSig_ioPolyF (ℓ : ℕ) (Pt : Type) (natBits : Option ℕ) :
     cases b <;> simp only [ReductionDsl.AtomicSort.fixed, Bool.false_eq_true] at hb <;>
       simp only [ReductionDsl.AtomicSort.ioCap, le_refl]
     rename_i w
-    have h1 : (w : ℕ) * min W 1 ≤ (w : ℕ) * 1 := Nat.mul_le_mul_left _ (min_le_right _ _)
-    have h2 := Nat.div_le_div_right (c := 32) (Nat.add_le_add_right h1 31)
+    have := Nat.div_le_div_right (c := 32) (Nat.add_le_add_right (Nat.mul_le_mul_left (w : ℕ) (min_le_right W 1))
+        31)
     omega
-  · have hb' : ReductionDsl.AtomicSort.fixed b = false := by simpa using hb
-    simp only [ReductionDsl.Ty.ioCapF, hb', Bool.false_eq_true, ite_false, atomicIoCoefFix, atomicIoDegFix]
+  · simp only [ReductionDsl.Ty.ioCapF, Bool.eq_false_iff.mpr hb, Bool.false_eq_true, ite_false, atomicIoCoefFix,
+      atomicIoDegFix]
     exact atomicSig_ioPoly ℓ Pt b W
 
 /-! ## Fixed-width leaves -/
@@ -208,18 +167,14 @@ theorem atomicSig_ioPolyF (ℓ : ℕ) (Pt : Type) (natBits : Option ℕ) :
 theorem _root_.ReductionDsl.Ty.fixFits_of_atomicFixTriv {ℓ : ℕ} {Pt : Type} :
     ∀ (t : Ty (atomicSig ℓ Pt)), t.atomicFixTriv = true → ∀ x,
       t.FixFits ⟨ReductionDsl.AtomicSort.fixed, Option.none⟩ x
-  | .base b, h, x => by
-    intro hf
-    cases b <;> simp_all [ReductionDsl.Ty.atomicFixTriv, Computational.Proofs.SignalPqxdh.PqFixFacts.atomicFixTriv, ReductionDsl.AtomicSort.fixed,
-      ReductionDsl.AtomicSort.blocks]
-  | .unit, _, _ => trivial
-  | .bool, _, _ => trivial
-  | .nat, _, _ => by intro k hk; cases hk
-  | .opt t, h, x => by
-    cases x with
-    | none => trivial
-    | some a => exact ReductionDsl.Ty.fixFits_of_atomicFixTriv t h a
-  | .list t, h, l => fun a _ => ReductionDsl.Ty.fixFits_of_atomicFixTriv t h a
+  | .base b, h, _ => fun hf => by
+    cases b <;> simp_all [ReductionDsl.Ty.atomicFixTriv, Computational.Proofs.SignalPqxdh.PqFixFacts.atomicFixTriv,
+      ReductionDsl.AtomicSort.fixed, ReductionDsl.AtomicSort.blocks]
+  | .unit, _, _ | .bool, _, _ => trivial
+  | .nat, _, _ => fun _ hk => by cases hk
+  | .opt t, h, x =>
+      by cases x with | none => trivial | some a => exact ReductionDsl.Ty.fixFits_of_atomicFixTriv t h a
+  | .list t, h, _ => fun a _ => ReductionDsl.Ty.fixFits_of_atomicFixTriv t h a
   | .tbl t, h, m => fun i => ReductionDsl.Ty.fixFits_of_atomicFixTriv t h (m i)
   | .prod t u, h, x => by
     simp only [ReductionDsl.Ty.atomicFixTriv, Bool.and_eq_true] at h
@@ -234,15 +189,8 @@ theorem fixFits_pb_iff {ℓ : ℕ} {Pt : Type} {natBits : Option ℕ} (w : ℕ+)
     (PB (ℓ := ℓ) (Pt := Pt) w).FixFits ⟨ReductionDsl.AtomicSort.fixed, natBits⟩ x ↔ x.length ≤ (w : ℕ) := by
   have hw : 0 < (w : ℕ) := w.pos
   simp only [ReductionDsl.Ty.FixFits, ReductionDsl.AtomicSort.fixed, ReductionDsl.AtomicSort.blocks, forall_const]
-  constructor
-  · intro h
-    have : (x.length + (w : ℕ) - 1) / (w : ℕ) < 2 := by omega
-    rw [Nat.div_lt_iff_lt_mul hw] at this
-    omega
-  · intro h
-    have : (x.length + (w : ℕ) - 1) / (w : ℕ) < 2 := by
-      rw [Nat.div_lt_iff_lt_mul hw]; omega
-    omega
+  exact ⟨fun h => by have : (x.length + w - 1) / w < 2 := (by omega); rw [Nat.div_lt_iff_lt_mul hw] at this; omega,
+    fun h => by have : (x.length + w - 1) / w < 2 := (Nat.div_lt_iff_lt_mul hw).2 (by omega); omega⟩
 
 private theorem pbVarint_go_length_le_128 :
     ∀ (f k n : ℕ), n < 128 ^ (k + 1) → (SignalPqxdh.pbVarint.go f n).length ≤ k + 1
@@ -251,15 +199,13 @@ private theorem pbVarint_go_length_le_128 :
     unfold SignalPqxdh.pbVarint.go
     split
     · simp
-    · rename_i hge
-      cases k with
-      | zero => simp at hn; omega
+    · cases k with
+      | zero =>
+          simp at hn
+          omega
       | succ k =>
-        have hdiv : n / 128 < 128 ^ (k + 1) := by
-          rw [Nat.div_lt_iff_lt_mul (by norm_num)]
-          rw [pow_succ] at hn
-          exact hn
-        have ih := pbVarint_go_length_le_128 f k (n / 128) hdiv
+        have ih := pbVarint_go_length_le_128 f k (n / 128) ((Nat.div_lt_iff_lt_mul
+            (by norm_num)).2 (by rwa [pow_succ] at hn))
         simp only [List.length_cons]
         omega
 
@@ -270,10 +216,7 @@ theorem pbVarint_length_le_10 {n : ℕ} (hn : n < 2 ^ 64) : (SignalPqxdh.pbVarin
 /-! ## Operators used by the PQXDH reductions -/
 
 /-- Operators of `pqAtomicOps` admitted under the headline fixity (as an argument-blind
-over-approximation, refined by `pqFixOkE`): every operator except an over-long `pbytesLit` and the
-E2E wire/session-state codecs (composite or higher-degree types, unused by the PQXDH reductions).
-`bv256ToPbytes32` / `bv512ToPbytes64` always emit exactly `32` / `64` bytes; `bytesToPbytes` and
-`pbVarint` are admitted here but fix-honest only on the operands accepted by `pqFixOkE`. -/
+over-approximation, refined by `pqFixOkE`). -/
 @[expose] def pqFixOk : AtomicPureOp → Bool
   | .pbytesLit w v => decide (v.length ≤ (w : ℕ))
   | .parsePreKeyWire
@@ -305,15 +248,10 @@ E2E wire/session-state codecs (composite or higher-degree types, unused by the P
   | _, _, .op o _ => pqBytes16Op o
   | _, _, _ => false
 
-/-- Argument-aware admission predicate: `pbVarint` is admitted only on an operand statically
-bounded below `2 ^ 64` (so its output has at most `10` bytes); `bytesToPbytes w` only on a
-`bv128ToBytes16` operand with `16 ≤ w`; other operators as `pqFixOk`. -/
+/-- Argument-aware admission predicate. -/
 @[expose] def pqFixOkE : OpArgPred pqAtomicOps := fun {_} (o : AtomicPureOp) a =>
   match o, a with
-  | .pbVarint, a =>
-    match pqNatArgBound a with
-    | some w => decide (w < 2 ^ 64)
-    | Option.none => false
+  | .pbVarint, a => match pqNatArgBound a with | some w => decide (w < 2 ^ 64) | Option.none => false
   | .bytesToPbytes w, a => pqIsBytes16 a && decide (16 ≤ (w : ℕ))
   | o, _ => pqFixOk o
 
@@ -331,17 +269,14 @@ theorem pqNatArgBound_le {natBits : Option ℕ} {Γ : List (Ty pqAtomicSig)} {t 
     (hc : a.ChildFits ⟨ReductionDsl.AtomicSort.fixed, natBits⟩ ρ) : t.natLe (a.eval ρ) w := by
   cases a with
   | nat k =>
-    simp only [pqNatArgBound, Option.some.injEq] at hw
-    subst hw
-    exact le_refl k
+      cases Option.some.inj hw
+      exact le_rfl
   | op o b =>
     simp only [pqNatArgBound] at hw
     revert hc hw
     cases o <;> intro hw hc <;> simp only [pqLenBound, reduceCtorEq] at hw
-    rename_i w'
     obtain rfl := Option.some.inj hw
-    have h := (fixFits_pb_iff (ℓ := 0) (Pt := Empty) w' (b.eval ρ)).1 hc
-    exact h
+    exact (fixFits_pb_iff (ℓ := 0) (Pt := Empty) _ (b.eval ρ)).1 hc
   | _ => simp only [pqNatArgBound, reduceCtorEq] at hw
 
 /-- Byte length `≤ n` on byte-slice values (vacuous at other types). -/
@@ -354,89 +289,68 @@ theorem pqIsBytes16_len {Γ : List (Ty pqAtomicSig)} {t : Ty pqAtomicSig}
     t.bytesLenLe (a.eval ρ) 16 := by
   cases a with
   | op o b =>
-    revert h
-    cases o <;> intro h <;> simp only [pqIsBytes16, pqBytes16Op, Bool.false_eq_true] at h
+    revert h; cases o <;> intro h <;> simp only [pqIsBytes16, pqBytes16Op, Bool.false_eq_true] at h
     change (toLEBytes 16 (b.eval ρ)).length ≤ 16
     simp [toLEBytes]
   | _ => simp only [pqIsBytes16, Bool.false_eq_true] at h
 
 private theorem pqAtomicOps_fixHonest_ne (S₀ : SignalPqxdh.Setup) (b₀ : SignalPqxdh.QueryBudget)
     (o : AtomicPureOp) (hne : o ≠ .pbVarint) (hnb : ∀ w, o ≠ .bytesToPbytes w)
-    (hp : pqFixOk o = true)
-    (x : (pqAtomicOps.dom o).denote)
+    (hp : pqFixOk o = true) (x : (pqAtomicOps.dom o).denote)
     (hx : (pqAtomicOps.dom o).FixFits (SignalPqxdh.Security.pqFix S₀ b₀) x) :
     (pqAtomicOps.cod o).FixFits (SignalPqxdh.Security.pqFix S₀ b₀) (pqAtomicOps.eval o x) := by
-  change ReductionDsl.Ty.FixFits (S := pqAtomicSig) ⟨ReductionDsl.AtomicSort.fixed, Option.none⟩ _ _ at hx
-  change ReductionDsl.Ty.FixFits (S := pqAtomicSig) ⟨ReductionDsl.AtomicSort.fixed, Option.none⟩ _ _
+  change ReductionDsl.Ty.FixFits (S := pqAtomicSig) ⟨ReductionDsl.AtomicSort.fixed, Option.none⟩ _ _ at hx ⊢
   cases o
-  case pbytesLit w v =>
-    simp only [pqFixOk, decide_eq_true_eq] at hp
-    exact (fixFits_pb_iff w v).2 hp
+  case pbytesLit w v => exact (fixFits_pb_iff w v).2 (by simpa [pqFixOk] using hp)
   case pbytesCat m n =>
     rcases x with ⟨a, c⟩
-    have ha := (fixFits_pb_iff m a).1 hx.1
-    have hc := (fixFits_pb_iff n c).1 hx.2
-    refine (fixFits_pb_iff (m + n) (a ++ c)).2 ?_
-    have hl : (a ++ c).length = a.length + c.length := List.length_append
-    simp only [PNat.add_coe]; omega
+    have := (fixFits_pb_iff m a).1 hx.1
+    have := (fixFits_pb_iff n c).1 hx.2
+    exact (fixFits_pb_iff (m + n) (a ++ c)).2 (by rw [List.length_append, PNat.add_coe]; omega)
   case pbytesCons b w =>
-    have ha := (fixFits_pb_iff w x).1 hx
-    refine (fixFits_pb_iff (w + 1) (b :: x)).2 ?_
-    simp only [List.length_cons, PNat.add_coe, PNat.val_ofNat]; omega
+    have := (fixFits_pb_iff w x).1 hx
+    exact (fixFits_pb_iff (w + 1) (b :: x)).2 (by simp; omega)
   case pbytesWiden w d =>
-    have ha := (fixFits_pb_iff w x).1 hx
-    refine (fixFits_pb_iff (w + d) x).2 ?_
-    simp only [PNat.add_coe]; omega
-  case pbytesTakeK w k =>
-    exact (fixFits_pb_iff k (x.take k)).2 (List.length_take_le _ _)
+    have := (fixFits_pb_iff w x).1 hx
+    exact (fixFits_pb_iff (w + d) x).2 (by simp; omega)
+  case pbytesTakeK w k => exact (fixFits_pb_iff k (x.take k)).2 (List.length_take_le _ _)
   case pbytesTake w =>
     rcases x with ⟨n, a⟩
-    have ha := (fixFits_pb_iff w a).1 hx.2
-    exact (fixFits_pb_iff w (a.take n)).2 ((List.length_take_le' _ _).trans ha)
+    exact (fixFits_pb_iff w (a.take n)).2 ((List.length_take_le' _ _).trans ((fixFits_pb_iff w a).1 hx.2))
   case pbytesDrop w =>
     rcases x with ⟨n, a⟩
-    have ha := (fixFits_pb_iff w a).1 hx.2
-    refine (fixFits_pb_iff w (a.drop n)).2 ?_
-    simp only [List.length_drop]; omega
+    have := (fixFits_pb_iff w a).1 hx.2
+    exact (fixFits_pb_iff w (a.drop n)).2 (by simp [List.length_drop]; omega)
   case pbVarint => exact absurd rfl hne
   case bytesToPbytes w => exact absurd rfl (hnb w)
   case bv256ToPbytes32 =>
-    refine (fixFits_pb_iff 32 _).2 ?_
-    dsimp only [ReductionDsl.AtomicPureOp.eval]
-    simp [SignalPqxdh.word256ToBytes]
+    exact (fixFits_pb_iff 32 _).2
+        (by dsimp only [ReductionDsl.AtomicPureOp.eval]; simp [SignalPqxdh.word256ToBytes])
   case bv512ToPbytes64 =>
-    refine (fixFits_pb_iff 64 _).2 ?_
-    dsimp only [ReductionDsl.AtomicPureOp.eval]
-    simp [CryptoVerification.E2E.toU8, CryptoVerification.LibsignalSpqrV1.coinBytes_length]
+    exact (fixFits_pb_iff 64 _).2 (by dsimp only [ReductionDsl.AtomicPureOp.eval]; simp [
+                                      CryptoVerification.E2E.toU8,
+                                      CryptoVerification.LibsignalSpqrV1.coinBytes_length])
   all_goals first
     | (simp only [pqFixOk, Bool.false_eq_true] at hp; done)
-    | (refine ReductionDsl.Ty.fixFits_of_atomicFixTriv (ℓ := 0) (Pt := Empty) _ ?_ _; rfl)
+    | exact ReductionDsl.Ty.fixFits_of_atomicFixTriv (ℓ := 0) (Pt := Empty) _ rfl _
 
 theorem pqAtomicOps_fixHonestE (S₀ : SignalPqxdh.Setup) (b₀ : SignalPqxdh.QueryBudget) :
     OpsFixHonestOnE pqAtomicOps (SignalPqxdh.Security.pqFix S₀ b₀) pqFixOkE := by
   intro Γ o a ρ hp hx hc
   by_cases hv : o = .pbVarint
   · subst hv
-    change (match pqNatArgBound a with
-      | some w => decide (w < 2 ^ 64)
-      | Option.none => false) = true at hp
     cases hb : pqNatArgBound a with
-    | none => rw [hb] at hp; cases hp
+    | none => simp [pqFixOkE, hb] at hp
     | some w =>
-      rw [hb] at hp
-      have hw : w < 2 ^ 64 := of_decide_eq_true hp
-      have hle : a.eval ρ ≤ w := pqNatArgBound_le (natBits := Option.none) a ρ hb hc
+      have hw : w < 2 ^ 64 := by simpa [pqFixOkE, hb] using hp
       exact (fixFits_pb_iff (ℓ := 0) (Pt := Empty) 10 _).2
-        (pbVarint_length_le_10 (lt_of_le_of_lt hle hw))
+        (pbVarint_length_le_10 (lt_of_le_of_lt (pqNatArgBound_le (natBits := Option.none) a ρ hb hc) hw))
   by_cases hb : ∃ w, o = .bytesToPbytes w
   · obtain ⟨w, rfl⟩ := hb
-    change (pqIsBytes16 a && decide (16 ≤ (w : ℕ))) = true at hp
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hp
+    simp only [pqFixOkE, Bool.and_eq_true, decide_eq_true_eq] at hp
     have hl : (a.eval ρ).length ≤ 16 := pqIsBytes16_len a ρ hp.1
-    refine (fixFits_pb_iff (ℓ := 0) (Pt := Empty) w _).2 ?_
-    change (CryptoVerification.E2E.toU8 (a.eval ρ)).length ≤ (w : ℕ)
-    simp only [CryptoVerification.E2E.toU8, List.length_map]
-    omega
+    exact (fixFits_pb_iff (ℓ := 0) (Pt := Empty) w _).2
+      (by change (CryptoVerification.E2E.toU8 (a.eval ρ)).length ≤ (w : ℕ); simp [CryptoVerification.E2E.toU8]; omega)
   · exact pqAtomicOps_fixHonest_ne S₀ b₀ o hv (fun w h => hb ⟨w, h⟩) (pqFixOkE_imp o a hp) _ hx
 
 /-- Every admitted operator has degree-`≤ 1` input and output types under the fixed profile. -/
@@ -447,41 +361,33 @@ theorem pqFixOk_deg (o : AtomicPureOp) (hp : pqFixOk o = true) :
 private theorem pair_leF {F : ReductionDsl.Ty.Fix S} (h : SigIoPolyF S F cf dg) {t u : Ty S} {c n : ℕ}
     (ht : t.ioDeg dg ≤ 1) (hu : u.ioDeg dg ≤ 1) (hc : t.ioCoefMax cf + u.ioCoefMax cf ≤ c * n)
     (W : ℕ) : t.ioCapF F W + u.ioCapF F W ≤ c * (W + 1) * n := by
-  have a := ReductionDsl.Ty.ioCapF_le_deg1 h ht W
-  have b := ReductionDsl.Ty.ioCapF_le_deg1 h hu W
-  have hm := Nat.mul_le_mul_right (W + 1) hc
-  have e1 : (t.ioCoefMax cf + u.ioCoefMax cf) * (W + 1) =
-      t.ioCoefMax cf * (W + 1) + u.ioCoefMax cf * (W + 1) := by ring
-  have e2 : c * n * (W + 1) = c * (W + 1) * n := by ring
-  omega
+  have := ReductionDsl.Ty.ioCapF_le_deg1 h ht W
+  have := ReductionDsl.Ty.ioCapF_le_deg1 h hu W
+  have := Nat.mul_le_mul_right (W + 1) hc
+  nlinarith
 
-private theorem coefFix_le (t : Ty pqAtomicSig) :
-    t.ioCoefMax atomicIoCoefFix ≤ t.ioCoef atomicIoCoef :=
+private theorem coefFix_le (t : Ty pqAtomicSig) : t.ioCoefMax atomicIoCoefFix ≤ t.ioCoef atomicIoCoef :=
   (ReductionDsl.Ty.ioCoefMax_mono atomicIoCoefFix_le t).trans (ReductionDsl.Ty.ioCoefMax_le_ioCoef _ t)
 
 theorem pqAtomicOps_ioCappedF (S₀ : SignalPqxdh.Setup) (b₀ : SignalPqxdh.QueryBudget) (W : ℕ) :
-    OpsIoCappedOnF pqAtomicOps (SignalPqxdh.Security.pqFix S₀ b₀) W (682 * (W + 1)) pqFixOk := by
-  intro o hp
-  obtain ⟨hd, hc⟩ := pqFixOk_deg o hp
-  have hcoef := (atomicPureOps_ioPoly 0 Empty o).2.2
-  exact pair_leF (atomicSig_ioPolyF 0 Empty Option.none) hd hc
-    ((Nat.add_le_add (coefFix_le _) (coefFix_le _)).trans hcoef) W
+    OpsIoCappedOnF pqAtomicOps (SignalPqxdh.Security.pqFix S₀ b₀) W (682 * (W + 1)) pqFixOk := fun o hp =>
+  let ⟨hd, hc⟩ := pqFixOk_deg o hp
+  pair_leF (atomicSig_ioPolyF 0 Empty Option.none) hd hc
+    ((Nat.add_le_add (coefFix_le _) (coefFix_le _)).trans (atomicPureOps_ioPoly 0 Empty o).2.2) W
 
 /-! ## Samplers -/
 
 theorem pqAtomicSamplers_fixHonest (S₀ : SignalPqxdh.Setup) (b₀ : SignalPqxdh.QueryBudget) :
-    SampFixHonest pqAtomicSamplers (SignalPqxdh.Security.pqFix S₀ b₀) := by
-  intro s _ _ y _
+    SampFixHonest pqAtomicSamplers (SignalPqxdh.Security.pqFix S₀ b₀) := fun s _ _ _ _ => by
   change ReductionDsl.Ty.FixFits (S := pqAtomicSig) ⟨ReductionDsl.AtomicSort.fixed, Option.none⟩ _ _
   rcases s with _ | _ | b
   · trivial
-  · intro k hk; cases hk
+  · exact fun _ hk => by cases hk
   · cases b <;> exact ReductionDsl.Ty.fixFits_of_atomicFixTriv _ rfl _
 
 /-! ## Interface and codec certificates -/
 
-/-- Degree-`1` fixed-width certificate for a PQXDH interface `I` and game codec `C`: degree `≤ 1`
-under `atomicIoDegFix`, with the (unfixed) `682` coefficient certificates. -/
+/-- Degree-`1` fixed-width certificate for a PQXDH interface `I` and game codec `C`. -/
 structure PqIoF {ι κ : Type} {T : OracleSpec ι} {G : OracleSpec κ}
     (I : Iface pqAtomicSig T) (C : GameCodec pqAtomicSig G) : Prop where
   iface : IfaceIoPoly I atomicIoCoef atomicIoDeg 682
@@ -512,10 +418,10 @@ theorem pqTimeDeg_cap (W : ℕ) :
   omega
 
 theorem pqAtomicSamplers_deg (s : pqAtomicSamplers.Samp) :
-    (pqAtomicSamplers.sDom s).ioDeg atomicIoDegFix ≤ 1 ∧
-      (pqAtomicSamplers.sTy s).ioDeg atomicIoDegFix ≤ 1 := by
+    (pqAtomicSamplers.sDom s).ioDeg atomicIoDegFix ≤ 1 ∧ (pqAtomicSamplers.sTy s).ioDeg atomicIoDegFix ≤ 1 := by
   rcases s with _ | _ | b <;> try cases b
-  all_goals simp [ReductionDsl.Ty.ioDeg, atomicIoDegFix, ReductionDsl.AtomicSort.fixed, atomicIoDeg, ReductionDsl.AtomicBaseUnif.sort]
+  all_goals simp [ReductionDsl.Ty.ioDeg, atomicIoDegFix, ReductionDsl.AtomicSort.fixed, atomicIoDeg,
+      ReductionDsl.AtomicBaseUnif.sort]
 
 /-! ## Per-interface certificates -/
 
@@ -523,8 +429,7 @@ section Certs
 
 open _root_.SignalPqxdh (Setup)
 open _root_.SignalPqxdh.Costed (pqChalIface pqAuthChalIface pqAuthPrimIface authCodec
-  eufCmaSignOracle gapDhDdhOracle sigAndDdhOracle msgKeyPrfOracle hmacPrfOracle ChallengerOracle
-  AuthPTag)
+  eufCmaSignOracle gapDhDdhOracle sigAndDdhOracle msgKeyPrfOracle hmacPrfOracle ChallengerOracle AuthPTag)
 
 /-- Fixed-profile degree certificate for a challenger oracle's tags. -/
 @[expose] def ChalDegF (C : ChallengerOracle) : Prop :=
@@ -535,29 +440,24 @@ theorem pTag_degF (g : PTag) :
   cases g <;> simp [ReductionDsl.Ty.ioDeg, atomicIoDegFix, ReductionDsl.AtomicSort.fixed]
 
 theorem authPTag_degF (g : AuthPTag) :
-    (SignalPqxdh.Costed.AuthPTag.dom g).ioDeg atomicIoDegFix ≤ 1 ∧ (SignalPqxdh.Costed.AuthPTag.cod g).ioDeg atomicIoDegFix ≤ 1 := by
-  rcases g with g | g <;> cases g <;>
-    simp [ReductionDsl.Ty.ioDeg, atomicIoDegFix, ReductionDsl.AtomicSort.fixed]
+    (SignalPqxdh.Costed.AuthPTag.dom g).ioDeg atomicIoDegFix ≤ 1 ∧
+        (SignalPqxdh.Costed.AuthPTag.cod g).ioDeg atomicIoDegFix ≤ 1 := by
+  rcases g with g | g <;> cases g <;> simp [ReductionDsl.Ty.ioDeg, atomicIoDegFix, ReductionDsl.AtomicSort.fixed]
 
 theorem sigAndDdhOracle_degF : ChalDegF sigAndDdhOracle := by
-  dsimp only [ChalDegF, sigAndDdhOracle]
-  rintro (m | ⟨⟩) <;> simp [ReductionDsl.Ty.ioDeg, atomicIoDegFix, ReductionDsl.AtomicSort.fixed]
+  rintro (m | ⟨⟩) <;> simp [sigAndDdhOracle, ReductionDsl.Ty.ioDeg, atomicIoDegFix, ReductionDsl.AtomicSort.fixed]
 
-theorem eufCmaSignOracle_degF : ChalDegF eufCmaSignOracle := by
-  dsimp only [ChalDegF, eufCmaSignOracle]
-  intro m; simp [ReductionDsl.Ty.ioDeg, atomicIoDegFix, ReductionDsl.AtomicSort.fixed]
+theorem eufCmaSignOracle_degF : ChalDegF eufCmaSignOracle := fun _ => by
+  simp [eufCmaSignOracle, ReductionDsl.Ty.ioDeg, atomicIoDegFix, ReductionDsl.AtomicSort.fixed]
 
-theorem gapDhDdhOracle_degF : ChalDegF gapDhDdhOracle := by
-  dsimp only [ChalDegF, gapDhDdhOracle]
-  intro t; simp [ReductionDsl.Ty.ioDeg, atomicIoDegFix, ReductionDsl.AtomicSort.fixed]
+theorem gapDhDdhOracle_degF : ChalDegF gapDhDdhOracle := fun _ => by
+  simp [gapDhDdhOracle, ReductionDsl.Ty.ioDeg, atomicIoDegFix, ReductionDsl.AtomicSort.fixed]
 
-theorem msgKeyPrfOracle_degF : ChalDegF msgKeyPrfOracle := by
-  dsimp only [ChalDegF, msgKeyPrfOracle]
-  intro t; simp [ReductionDsl.Ty.ioDeg, atomicIoDegFix, ReductionDsl.AtomicSort.fixed]
+theorem msgKeyPrfOracle_degF : ChalDegF msgKeyPrfOracle := fun _ => by
+  simp [msgKeyPrfOracle, ReductionDsl.Ty.ioDeg, atomicIoDegFix, ReductionDsl.AtomicSort.fixed]
 
-theorem hmacPrfOracle_degF : ChalDegF hmacPrfOracle := by
-  dsimp only [ChalDegF, hmacPrfOracle]
-  intro t; simp [ReductionDsl.Ty.ioDeg, atomicIoDegFix, ReductionDsl.AtomicSort.fixed]
+theorem hmacPrfOracle_degF : ChalDegF hmacPrfOracle := fun _ => by
+  simp [hmacPrfOracle, ReductionDsl.Ty.ioDeg, atomicIoDegFix, ReductionDsl.AtomicSort.fixed]
 
 theorem pqKeyIndCodec_degF (S : Setup) :
     (pqKeyIndCodec S).Q.ioDeg atomicIoDegFix ≤ 1 ∧ (pqKeyIndCodec S).R.ioDeg atomicIoDegFix ≤ 1 := by
@@ -568,62 +468,43 @@ theorem authCodec_degF (S : Setup) :
   constructor <;> simp [authCodec, ReductionDsl.Ty.ioDeg, atomicIoDegFix, ReductionDsl.AtomicSort.fixed]
 
 private theorem keyIndCodec_coef (S : Setup) :
-    (pqKeyIndCodec S).Q.ioCoefMax atomicIoCoef ≤ 682 ∧
-      (pqKeyIndCodec S).R.ioCoefMax atomicIoCoef ≤ 682 :=
+    (pqKeyIndCodec S).Q.ioCoefMax atomicIoCoef ≤ 682 ∧ (pqKeyIndCodec S).R.ioCoefMax atomicIoCoef ≤ 682 :=
   ⟨(ReductionDsl.Ty.ioCoefMax_le_ioCoef _ _).trans (pqKeyIndCodec_ioPoly S).2.1,
     (ReductionDsl.Ty.ioCoefMax_le_ioCoef _ _).trans (pqKeyIndCodec_ioPoly S).2.2.2⟩
 
-theorem pqIoF_keyInd_prim (S : Setup) : PqIoF pqPrimIface (pqKeyIndCodec S) where
-  iface := pqPrimIface_ioPoly
-  ifaceDeg := pTag_degF
-  smpDeg := pqAtomicSamplers_deg
-  codecQ := ⟨(pqKeyIndCodec_degF S).1, (keyIndCodec_coef S).1⟩
-  codecR := ⟨(pqKeyIndCodec_degF S).2, (keyIndCodec_coef S).2⟩
+theorem pqIoF_keyInd_prim (S : Setup) : PqIoF pqPrimIface (pqKeyIndCodec S) :=
+  ⟨pqPrimIface_ioPoly, pTag_degF, pqAtomicSamplers_deg,
+    ⟨(pqKeyIndCodec_degF S).1, (keyIndCodec_coef S).1⟩, ⟨(pqKeyIndCodec_degF S).2, (keyIndCodec_coef S).2⟩⟩
 
-private theorem keyIndChal {C : ChallengerOracle} (hC : ChalIoPoly C) (hD : ChalDegF C)
-    (S : Setup) : PqIoF (pqChalIface C) (pqKeyIndCodec S) where
-  iface := pqChalIface_ioPoly hC
-  ifaceDeg := fun | .inl g => pTag_degF g | .inr t => hD t
-  smpDeg := pqAtomicSamplers_deg
-  codecQ := ⟨(pqKeyIndCodec_degF S).1, (keyIndCodec_coef S).1⟩
-  codecR := ⟨(pqKeyIndCodec_degF S).2, (keyIndCodec_coef S).2⟩
+private theorem keyIndChal {C : ChallengerOracle} (hC : ChalIoPoly C) (hD : ChalDegF C) (S : Setup) :
+    PqIoF (pqChalIface C) (pqKeyIndCodec S) :=
+  ⟨pqChalIface_ioPoly hC, fun | .inl g => pTag_degF g | .inr t => hD t, pqAtomicSamplers_deg,
+    ⟨(pqKeyIndCodec_degF S).1, (keyIndCodec_coef S).1⟩, ⟨(pqKeyIndCodec_degF S).2, (keyIndCodec_coef S).2⟩⟩
 
 theorem pqIoF_keyInd_eufCma (S : Setup) : PqIoF (pqChalIface eufCmaSignOracle) (pqKeyIndCodec S) :=
   keyIndChal eufCmaSignOracle_ioPoly eufCmaSignOracle_degF S
-
 theorem pqIoF_keyInd_gapDh (S : Setup) : PqIoF (pqChalIface gapDhDdhOracle) (pqKeyIndCodec S) :=
   keyIndChal gapDhDdhOracle_ioPoly gapDhDdhOracle_degF S
-
 theorem pqIoF_keyInd_sigAndDdh (S : Setup) : PqIoF (pqChalIface sigAndDdhOracle) (pqKeyIndCodec S) :=
   keyIndChal sigAndDdhOracle_ioPoly sigAndDdhOracle_degF S
 
-theorem pqIoF_auth_prim (S : Setup) : PqIoF pqAuthPrimIface (authCodec S) where
-  iface := pqAuthPrimIface_ioPoly
-  ifaceDeg := authPTag_degF
-  smpDeg := pqAtomicSamplers_deg
-  codecQ := ⟨(authCodec_degF S).1, (authCodec_ioPoly S).2.1⟩
-  codecR := ⟨(authCodec_degF S).2, (authCodec_ioPoly S).2.2.2⟩
+theorem pqIoF_auth_prim (S : Setup) : PqIoF pqAuthPrimIface (authCodec S) :=
+  ⟨pqAuthPrimIface_ioPoly, authPTag_degF, pqAtomicSamplers_deg,
+    ⟨(authCodec_degF S).1, (authCodec_ioPoly S).2.1⟩, ⟨(authCodec_degF S).2, (authCodec_ioPoly S).2.2.2⟩⟩
 
-private theorem authChal {C : ChallengerOracle} (hC : ChalIoPoly C) (hD : ChalDegF C)
-    (S : Setup) : PqIoF (pqAuthChalIface C) (authCodec S) where
-  iface := pqAuthChalIface_ioPoly hC
-  ifaceDeg := fun | .inl g => authPTag_degF g | .inr t => hD t
-  smpDeg := pqAtomicSamplers_deg
-  codecQ := ⟨(authCodec_degF S).1, (authCodec_ioPoly S).2.1⟩
-  codecR := ⟨(authCodec_degF S).2, (authCodec_ioPoly S).2.2.2⟩
+private theorem authChal {C : ChallengerOracle} (hC : ChalIoPoly C) (hD : ChalDegF C) (S : Setup) :
+    PqIoF (pqAuthChalIface C) (authCodec S) :=
+  ⟨pqAuthChalIface_ioPoly hC, fun | .inl g => authPTag_degF g | .inr t => hD t, pqAtomicSamplers_deg,
+    ⟨(authCodec_degF S).1, (authCodec_ioPoly S).2.1⟩, ⟨(authCodec_degF S).2, (authCodec_ioPoly S).2.2.2⟩⟩
 
 theorem pqIoF_auth_sigAndDdh (S : Setup) : PqIoF (pqAuthChalIface sigAndDdhOracle) (authCodec S) :=
   authChal sigAndDdhOracle_ioPoly sigAndDdhOracle_degF S
-
 theorem pqIoF_auth_eufCma (S : Setup) : PqIoF (pqAuthChalIface eufCmaSignOracle) (authCodec S) :=
   authChal eufCmaSignOracle_ioPoly eufCmaSignOracle_degF S
-
 theorem pqIoF_auth_gapDh (S : Setup) : PqIoF (pqAuthChalIface gapDhDdhOracle) (authCodec S) :=
   authChal gapDhDdhOracle_ioPoly gapDhDdhOracle_degF S
-
 theorem pqIoF_auth_msgKeyPrf (S : Setup) : PqIoF (pqAuthChalIface msgKeyPrfOracle) (authCodec S) :=
   authChal msgKeyPrfOracle_ioPoly msgKeyPrfOracle_degF S
-
 theorem pqIoF_auth_hmacPrf (S : Setup) : PqIoF (pqAuthChalIface hmacPrfOracle) (authCodec S) :=
   authChal hmacPrfOracle_ioPoly hmacPrfOracle_degF S
 

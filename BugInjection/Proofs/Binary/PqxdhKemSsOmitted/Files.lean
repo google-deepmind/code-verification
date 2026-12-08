@@ -9,6 +9,8 @@ limitations under the License.
 
 module
 
+public import LibsignalBinary.Specifications.SignalSession.Run
+public import BugInjection.Proofs.Spec.CliExec.PlacedExecSpec
 public import BugInjection.Proofs.Binary.PqxdhKemSsOmitted.FastInputs
 
 /-! Re-exports the pre-elaborated `keygen`-bootstrapped `FastInputs` definitions for `PqxdhKemSsOmitted`. -/
@@ -19,9 +21,20 @@ set_option autoImplicit false
 
 namespace Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.Files
 
-export Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.FastInputs (
-  pqFastKgInpA pqKgFilesA pqFastKgInpB pqKgFilesB pqFastInp0 pqFiles0
-  pqFastInp1 pqFiles1 pqFastOut1 pqFastInp2 pqFiles2 pqFastOut2
+open CryptoVerification.SignalSession (Inputs)
+open Symbolic.BugInjection.Proofs.CliExec.PlacedExecSpec (toCliInputs)
+open Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.FastInputs (
+  pqFastKgInpARaw pqFastKgInpBRaw pqFastInp0Raw pqFastInp1Raw pqFastInp2Raw
 )
+
+export Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.FastInputs (
+  pqKgFilesA pqKgFilesB pqFiles0 pqFiles1 pqFastOut1 pqFiles2 pqFastOut2
+)
+
+def pqFastKgInpA : Inputs := toCliInputs pqFastKgInpARaw
+def pqFastKgInpB : Inputs := toCliInputs pqFastKgInpBRaw
+def pqFastInp0 : Inputs := toCliInputs pqFastInp0Raw
+def pqFastInp1 : Inputs := toCliInputs pqFastInp1Raw
+def pqFastInp2 : Inputs := toCliInputs pqFastInp2Raw
 
 end Symbolic.BugInjection.Disproofs.Impl.PqxdhKemSsOmitted.Files

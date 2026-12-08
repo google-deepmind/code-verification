@@ -2,17 +2,17 @@
 
 ## 1. Introduction
 
-`rust-obj2lean` is the host Rust CLI and library that bridges compiled AArch64 ELF64 relocatable object files (`.o`) and linked static ELF64 executables into fine-grained `Carbon.ObjLink` atoms and kernel-checked `PT_LOAD` slice witnesses. Given a [`translation.toml`](#translationtoml) configuration for a Rust crate workspace or C library, it:
+`rust-obj2lean` is the host Rust CLI and library that bridges compiled AArch64 ELF64 relocatable object files (`.o`) and linked static ELF64 executables into fine-grained `AtomSep.ObjLink` atoms and kernel-checked `PT_LOAD` slice witnesses. Given a [`translation.toml`](#translationtoml) configuration for a Rust crate workspace or C library, it:
 
 1. **Orchestrates deterministic AArch64 compilation (`[OUTSIDE TCB]`)**: compiles Rust crates (`cargo rustc --target aarch64-unknown-linux-gnu -- --emit=obj`) or C translation units and static archives (`zig cc -target aarch64-linux-musl` with [`NATIVE_CFLAGS`](#sysroot-objects-sysroot_objects-and-pure-c-libraries-native_objects) including `-ffunction-sections -fdata-sections`) and selects reachable sections from sysroot `.rlib`s (`untrusted_driver/`).
 2. **Parses ELF64 `.o` bytes (`[TCB]`)**: parses allocated ELF64 sections, symbol tables, and `RELA` relocations (`trusted_extractor/`, optionally emitting pre-link `<ObjName>ExtractedObj.lean` directly from `.o` bytes) and verifies symbol-collision invariants.
-3. **Extracts fine-grained `Carbon.ObjLink` atoms and ELF64 `PT_LOAD` slice witnesses (`[OUTSIDE TCB]`)**: emits standalone per-section `@[expose] def <ident>Atom : Carbon.ObjLink.CodeAtom` / `ObjDataAtom` declarations and `ExportDef` entries (`untrusted_atoms/`), and matches surviving atoms in a linked static AArch64 ELF64 binary to emit `LinkPlacement` + `O(|atom|)` `include_bytes%` `checkPhdrSliceCodeAtom` / `checkPhdrSliceRODataAtom` / `checkPhdrBssDataAtom` `by decide` theorems.
+3. **Extracts fine-grained `AtomSep.ObjLink` atoms and ELF64 `PT_LOAD` slice witnesses (`[OUTSIDE TCB]`)**: emits standalone per-section `@[expose] def <ident>Atom : AtomSep.ObjLink.CodeAtom` / `ObjDataAtom` declarations and `ExportDef` entries (`untrusted_atoms/`), and matches surviving atoms in a linked static AArch64 ELF64 binary to emit `LinkPlacement` + `O(|atom|)` `include_bytes%` `checkPhdrSliceCodeAtom` / `checkPhdrSliceRODataAtom` / `checkPhdrBssDataAtom` `by decide` theorems.
 
 Downstream specifications and proofs depend **only** on the individual function, `.rodata` constant, or `.bss` entry atoms they touch, never on monolithic whole-`.o` blobs.
 
 ### Module Architecture
 
-By keeping build-driver orchestration (`untrusted_driver/`), fine-grained `Carbon.ObjLink` atom extraction and ELF64 witness emission (`untrusted_atoms/`), DWARF layout inspection (`untrusted_dwarf/`), and `*Index.json` metadata (`untrusted_index/`) outside the TCB, the Trusted Computing Base (`trusted_common` + `trusted_extractor` + `lib.rs`) is restricted to pure in-memory ELF64 `.o` parsing, symbol disambiguation & collision checking, and pre-link `Obj.ExtractedObj` emission. Unit tests live in separate `tests.rs` files classified as `[testing]` by `tcb-map`:
+By keeping build-driver orchestration (`untrusted_driver/`), fine-grained `AtomSep.ObjLink` atom extraction and ELF64 witness emission (`untrusted_atoms/`), DWARF layout inspection (`untrusted_dwarf/`), and `*Index.json` metadata (`untrusted_index/`) outside the TCB, the Trusted Computing Base (`trusted_common` + `trusted_extractor` + `lib.rs`) is restricted to pure in-memory ELF64 `.o` parsing, symbol disambiguation & collision checking, and pre-link `Obj.ExtractedObj` emission. Unit tests live in separate `tests.rs` files classified as `[testing]` by `tcb-map`:
 
 | Module / File | Trust Role | Responsibility |
 | :--- | :--- | :--- |
@@ -23,7 +23,7 @@ By keeping build-driver orchestration (`untrusted_driver/`), fine-grained `Carbo
 | [`src/trusted_extractor/mod.rs`](./src/trusted_extractor/mod.rs) | **`[TCB]`** | Pure in-memory ELF64 AArch64 `.o` byte parser (`parse_elf_rel`, `parse_object_with`, `parse_c_object`, `Trim`) and symbol disambiguation & collision checks (`disambiguate_symbol_names`, `check_name_collisions`). |
 | [`src/trusted_extractor/extracted_obj.rs`](./src/trusted_extractor/extracted_obj.rs) | **`[TCB]`** | Pre-link `<ObjName>ExtractedObj.lean` (`List Obj.ExtractedObj`) and `.bin` sidecar emitter directly from `Extraction::objects` (`--extracted-obj` / `[atoms] emit_extracted_obj = true`). |
 | [`src/trusted_extractor/tests.rs`](./src/trusted_extractor/tests.rs) | `[TEST ONLY]` (`[testing]`) | Unit tests for `trusted_extractor` and Q1 extern synthesis. |
-| [`src/untrusted_atoms/mod.rs`](./src/untrusted_atoms/mod.rs) | `[OUTSIDE TCB]` (`[proof]`) | Fine-grained `Carbon.ObjLink` IR (`AtomIdIr`, `TargetRefIr`, `RelocSiteIr`, `CodeAtomIr`, `DataKindIr`, `DataAtomIr`, `ExportDefIr`, `AtomBundle`), `bind_strong_exports`, and `cone` reachability pruning. |
+| [`src/untrusted_atoms/mod.rs`](./src/untrusted_atoms/mod.rs) | `[OUTSIDE TCB]` (`[proof]`) | Fine-grained `AtomSep.ObjLink` IR (`AtomIdIr`, `TargetRefIr`, `RelocSiteIr`, `CodeAtomIr`, `DataKindIr`, `DataAtomIr`, `ExportDefIr`, `AtomBundle`), `bind_strong_exports`, and `cone` reachability pruning. |
 | [`src/untrusted_atoms/aarch64_reloc.rs`](./src/untrusted_atoms/aarch64_reloc.rs) | `[OUTSIDE TCB]` (`[proof]`) | Pure AArch64 instruction/relocation codecs (`NOP`, `patch_reloc_word`, `code_reloc_in_range`, branch/ADRP/ADR/LDR/ADD decoders, `__AArch64AbsLongThunk` 16-byte veneer builder). |
 | [`src/untrusted_atoms/extract.rs`](./src/untrusted_atoms/extract.rs) | `[OUTSIDE TCB]` (`[proof]`) | Per-section atom extraction (`extract_atoms`, `extract_atoms_from_objects`) mapping each allocatable section to a `CodeAtomIr` or `DataAtomIr` with `AtomId := ⟨unit, idx⟩`. |
 | [`src/untrusted_atoms/emit.rs`](./src/untrusted_atoms/emit.rs) | `[OUTSIDE TCB]` (`[proof]`) | Standalone per-atom Lean emitter (`emit_atoms_module`) with inline byte literals for small atoms and companion `.bin` + `include_bytes%` slices for large atoms. |
@@ -44,7 +44,7 @@ The `[TCB]` modules (`trusted_common`, `trusted_extractor`, and `lib.rs`) parse 
 
 ### 2.1 `trusted_common` — Core ELF & Relocation IR ([`src/trusted_common/mod.rs`](./src/trusted_common/mod.rs))
 
-- **Section Classification (`SecKind`, `ALLOWED_SHF`, `is_relro_data`)**: Classifies allocated ELF sections (`SHF_ALLOC`, excluding `.eh_frame`) into `Text` (`SHT_PROGBITS`, `SHF_EXECINSTR`, non-writable, non-TLS), `Rodata` (read-only `SHT_PROGBITS`, `.data.rel.ro*`, and `SHT_INIT_ARRAY`/`SHT_FINI_ARRAY`/`SHT_PREINIT_ARRAY`), `Data` (writable `SHT_PROGBITS`), `Bss` (writable `SHT_NOBITS`), `Tdata` (`SHF_TLS` `SHT_PROGBITS`), and `Tbss` (`SHF_TLS` `SHT_NOBITS`).
+- **Section Classification (`SecKind`, `ALLOWED_SHF`, `is_relro_data`)**: Classifies allocated ELF sections (`SHF_ALLOC`, excluding `.eh_frame`) into `Text` (`SHT_PROGBITS`, `SHF_EXECINSTR`, non-writable, non-TLS), `Rodata` (read-only `SHT_PROGBITS`, read-only `SHT_NOTE`, `.data.rel.ro*`, and `SHT_INIT_ARRAY`/`SHT_FINI_ARRAY`/`SHT_PREINIT_ARRAY`), `Data` (writable `SHT_PROGBITS`), `Bss` (writable `SHT_NOBITS`), `Tdata` (`SHF_TLS` `SHT_PROGBITS`), and `Tbss` (`SHF_TLS` `SHT_NOBITS`).
 - **AArch64 Relocation IR (`RelocType`, `ObjReloc`)**: Maps raw ELF `R_AARCH64_*` numbers to typed variants (`Call26`, `Jump26`, `Condbr19`, `Tstbr14`, `LdPrelLo19`, `AdrPrelLo21`, `AdrPrelPgHi21`, `AdrPrelPgHi21Nc`, `AddAbsLo12Nc`, `Ldst{8,16,32,64,128}AbsLo12Nc`, `Abs64`, `Abs32`, `Prel64`, `Prel32`, `Plt32`, `AdrGotPage`, `Ld64GotLo12Nc`, `Tlsie*`, `Tlsle*`, `Tlsdesc*`, etc.), preserving unknown codes as `RelocType::Other(u32)` so emitters fail closed.
 - **Relocatable Object IR (`ObjSection`, `ObjSymbol`, `ComdatGroup`, `ObjObject`)**: Holds 1-to-1 extracted sections with sorted `ObjReloc`s, symbol table entries (raw mangled `.strtab` names and demangled names), `SHT_GROUP` COMDAT group headers, and raw `.o` bytes for SHA-256 provenance.
 
@@ -61,16 +61,16 @@ The `[TCB]` modules (`trusted_common`, `trusted_extractor`, and `lib.rs`) parse 
 
 ## 3. Untrusted Components (`[OUTSIDE TCB]`)
 
-### 3.1 Fine-Grained `Carbon.ObjLink` Atom & ELF64 Placement Emitter ([`src/untrusted_atoms/`](./src/untrusted_atoms/mod.rs))
+### 3.1 Fine-Grained `AtomSep.ObjLink` Atom & ELF64 Placement Emitter ([`src/untrusted_atoms/`](./src/untrusted_atoms/mod.rs))
 
 1. **Per-Section Atom Extraction ([`extract.rs`](./src/untrusted_atoms/extract.rs))**:
-   - Compiled with `-ffunction-sections -fdata-sections`, each allocatable executable section becomes a standalone `CodeAtomIr` (`Carbon.ObjLink.CodeAtom`) and each allocatable `.rodata.*` / `.data.rel.ro.*` / `.data.*` / `.bss.*` section becomes a standalone `DataAtomIr` (`Carbon.ObjLink.ObjDataAtom` with `DataKind` `.rodata`, `.data`, or `.bss`), keyed by collision-free `AtomId := ⟨unit_name, section_idx⟩` (`.tdata`/`.tbss` TLS sections are recorded in `skipped_tls` and skipped cleanly).
+   - Compiled with `-ffunction-sections -fdata-sections`, each allocatable executable section becomes a standalone `CodeAtomIr` (`AtomSep.ObjLink.CodeAtom`) and each allocatable `.rodata.*` / `.data.rel.ro.*` / `.data.*` / `.bss.*` section becomes a standalone `DataAtomIr` (`AtomSep.ObjLink.ObjDataAtom` with `DataKind` `.rodata`, `.data`, or `.bss`), keyed by collision-free `AtomId := ⟨unit_name, section_idx⟩` (`.tdata`/`.tbss` TLS sections are recorded in `skipped_tls` and skipped cleanly).
    - Relocations targeting `STB_LOCAL` or `STT_SECTION` symbols resolve directly to `TargetRef.atom ⟨unit, sec_idx⟩ (sym_off + addend)`. Relocations targeting global/weak symbols emit `TargetRef.sym raw_name is_weak`, with optional intra-bundle strong binding (`bind_strong_exports`) for non-boundary strong `ExportDef`s and fine-grained export reachability pruning (`AtomBundle::cone`).
 2. **Standalone Per-Atom Lean Emission ([`emit.rs`](./src/untrusted_atoms/emit.rs))**:
-   - Emits each atom as its own `@[expose] def <ident>Atom` declaration (using inline `[0x...#8, ...]` byte literals up to `inline_bytes_threshold` and companion `<Stem>.bin` + `include_bytes%` slices for larger payloads) plus per-export `@[expose] def <ident>Export : Carbon.ObjLink.ExportDef` declarations so downstream proofs import and unfold only the exact atoms they touch.
+   - Emits each atom as its own `@[expose] def <ident>Atom` declaration (using inline `[0x...#8, ...]` byte literals up to `inline_bytes_threshold` and companion `<Stem>.bin` + `include_bytes%` slices for larger payloads) plus per-export `@[expose] def <ident>Export : AtomSep.ObjLink.ExportDef` declarations so downstream proofs import and unfold only the exact atoms they touch.
 3. **ELF64 Binary Placement & `PT_LOAD` Slice Witness ([`elf_placement.rs`](./src/untrusted_atoms/elf_placement.rs))**:
    - Matches surviving atoms in a linked static AArch64 ELF64 executable (`object::read::elf::ElfFile64`), handling `ld.lld --gc-sections` dead-atom stripping, `STB_LOCAL` / duplicate symbol names and anonymous `.rodata.cst*`/`.L*` pools via relocation-implied address propagation, `__AArch64AbsLongThunk_<sym>` 16-byte veneers and 4-byte `B` trampolines, GOT slots, `GOT -> ADRP+ADD / NOP+ADR` and `ADRP+ADD -> NOP+ADR` linker relaxations, undefined weak symbols (`symAddr = 0`), and scattered/reordered `.bss` globals.
-   - Pre-validates exact Rust mirrors of `Carbon.ObjLink.checkPhdrSliceCodeAtom`, `checkPhdrSliceRODataAtom`, and `checkPhdrBssDataAtom` before emitting `<ObjName>Placement.lean` with `O(header)` + `O(|atom|)` `include_bytes%` slices proved by `decide`.
+   - Pre-validates exact Rust mirrors of `AtomSep.ObjLink.checkPhdrSliceCodeAtom`, `checkPhdrSliceRODataAtom`, and `checkPhdrBssDataAtom` before emitting `<ObjName>Placement.lean` with `O(header)` + `O(|atom|)` `include_bytes%` slices proved by `decide`.
 
 ### 3.2 Build Driver, Config Loader & Extern Synthesis ([`src/untrusted_driver/`](./src/untrusted_driver/mod.rs))
 
@@ -107,7 +107,7 @@ Each `translation.toml` configures a **Rust** library (`crates` plus optional `[
 ## 4. Usage
 
 ```sh
-# Export fine-grained Carbon.ObjLink atoms (and optional ELF64 placement witness) or verify with --check:
+# Export fine-grained AtomSep.ObjLink atoms (and optional ELF64 placement witness) or verify with --check:
 cargo run --release --locked --manifest-path tools/Cargo.toml --bin rust-obj2lean -- \
   --config CaseStudies/<Campaign>/Implementation/translation.toml [--elf <bin>] [--check]
 

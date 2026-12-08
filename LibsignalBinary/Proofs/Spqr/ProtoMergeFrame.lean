@@ -38,7 +38,7 @@ namespace LibsignalBinary.Proofs.Spqr.ProtoMergeFrame
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (SepProp Dfrac Entails MachineRegs CalleeSavedPreserved
+open AtomSep (SepProp Dfrac Entails MachineRegs CalleeSavedPreserved
   ptsTo ptsToU8 ptsToU32 ptsToU64 ptsToUninit Reaches
   sepConj_mono_left sepConj_mono_right sepExists_intro sepExists_elim
   pure_sepConj_elim_left pure_sepConj_intro_left ptsTo_append ptsTo_uninit_of_full
@@ -63,157 +63,6 @@ open LibsignalBinary.Proofs.Spqr.ProtoMergeStep (LoopBudget loopBudget_exit_ok l
 
 abbrev v64 (v : BitVec 128) : BitVec 64 := v.truncate 64
 private abbrev trunc64 := @BitVec.truncate 128 64
-
-@[expose] def CsAboveX22 (rb0 rb : MachineRegs) : Prop :=
-  CalleeSavedPreserved
-    { rb0 with x19 := rb.x19, x20 := rb.x20, x21 := rb.x21, x22 := rb.x22, x29 := rb.x29, sp := rb.sp } rb
-
-theorem CsAboveX22.refl (rb0 : MachineRegs) : CsAboveX22 rb0 rb0 := CalleeSavedPreserved.refl _
-
-theorem CsAboveX22.of_step {rb0 rb : MachineRegs} (h : CsAboveX22 rb0 rb) (rb' : MachineRegs)
-    (h23 : rb'.x23 = rb.x23 := by rfl) (h24 : rb'.x24 = rb.x24 := by rfl)
-    (h25 : rb'.x25 = rb.x25 := by rfl) (h26 : rb'.x26 = rb.x26 := by rfl)
-    (h27 : rb'.x27 = rb.x27 := by rfl) (h28 : rb'.x28 = rb.x28 := by rfl)
-    (hd8 : v64 rb'.simd.v8 = v64 rb.simd.v8 := by rfl) (hd9 : v64 rb'.simd.v9 = v64 rb.simd.v9 := by rfl)
-    (hd10 : v64 rb'.simd.v10 = v64 rb.simd.v10 := by rfl) (hd11 : v64 rb'.simd.v11 = v64 rb.simd.v11 := by rfl)
-    (hd12 : v64 rb'.simd.v12 = v64 rb.simd.v12 := by rfl) (hd13 : v64 rb'.simd.v13 = v64 rb.simd.v13 := by rfl)
-    (hd14 : v64 rb'.simd.v14 = v64 rb.simd.v14 := by rfl) (hd15 : v64 rb'.simd.v15 = v64 rb.simd.v15 := by rfl) :
-    CsAboveX22 rb0 rb' :=
-  { x23_eq := h23.trans h.x23_eq, x24_eq := h24.trans h.x24_eq, x25_eq := h25.trans h.x25_eq
-    x26_eq := h26.trans h.x26_eq, x27_eq := h27.trans h.x27_eq, x28_eq := h28.trans h.x28_eq
-    d8_eq := hd8.trans h.d8_eq, d9_eq := hd9.trans h.d9_eq, d10_eq := hd10.trans h.d10_eq
-    d11_eq := hd11.trans h.d11_eq, d12_eq := hd12.trans h.d12_eq, d13_eq := hd13.trans h.d13_eq
-    d14_eq := hd14.trans h.d14_eq, d15_eq := hd15.trans h.d15_eq }
-
-theorem CsAboveX22.of_call {rb0 rb rb_call rb_ret : MachineRegs}
-    (h : CsAboveX22 rb0 rb) (hcs : CalleeSavedPreserved rb_call rb_ret)
-    (hpre : CsAboveX22 rb rb_call := by exact (CsAboveX22.refl _).of_step _) : CsAboveX22 rb0 rb_ret :=
-  (h.of_step rb_call hpre.x23_eq hpre.x24_eq hpre.x25_eq hpre.x26_eq hpre.x27_eq hpre.x28_eq
-    hpre.d8_eq hpre.d9_eq hpre.d10_eq hpre.d11_eq hpre.d12_eq hpre.d13_eq hpre.d14_eq hpre.d15_eq).of_step
-    rb_ret hcs.x23_eq hcs.x24_eq hcs.x25_eq hcs.x26_eq hcs.x27_eq hcs.x28_eq
-    hcs.d8_eq hcs.d9_eq hcs.d10_eq hcs.d11_eq hcs.d12_eq hcs.d13_eq hcs.d14_eq hcs.d15_eq
-
-theorem CsAboveX22.of_sym_call {rb0 rb rb_call rb_ret : MachineRegs}
-    (h : CsAboveX22 rb0 rb) (rbCur : MachineRegs) (hcs : CalleeSavedPreserved rb_call rb_ret)
-    (hpre : CsAboveX22 rb rb_call := by exact (CsAboveX22.refl _).of_step _)
-    (h23 : rbCur.x23 = rb.x23 := by rfl) (h24 : rbCur.x24 = rb.x24 := by rfl)
-    (h25 : rbCur.x25 = rb.x25 := by rfl) (h26 : rbCur.x26 = rb.x26 := by rfl)
-    (h27 : rbCur.x27 = rb.x27 := by rfl) (h28 : rbCur.x28 = rb.x28 := by rfl)
-    (hd8 : rbCur.simd.v8 = rb_ret.simd.v8 := by rfl) (hd9 : rbCur.simd.v9 = rb_ret.simd.v9 := by rfl)
-    (hd10 : rbCur.simd.v10 = rb_ret.simd.v10 := by rfl) (hd11 : rbCur.simd.v11 = rb_ret.simd.v11 := by rfl)
-    (hd12 : rbCur.simd.v12 = rb_ret.simd.v12 := by rfl) (hd13 : rbCur.simd.v13 = rb_ret.simd.v13 := by rfl)
-    (hd14 : rbCur.simd.v14 = rb_ret.simd.v14 := by rfl) (hd15 : rbCur.simd.v15 = rb_ret.simd.v15 := by rfl) :
-    CsAboveX22 rb0 rbCur :=
-  let hc := h.of_call hcs hpre
-  h.of_step rbCur h23 h24 h25 h26 h27 h28
-    ((congrArg trunc64 hd8).trans (hc.d8_eq.trans h.d8_eq.symm)) ((congrArg trunc64 hd9).trans (hc.d9_eq.trans h.d9_eq.symm))
-    ((congrArg trunc64 hd10).trans (hc.d10_eq.trans h.d10_eq.symm)) ((congrArg trunc64 hd11).trans (hc.d11_eq.trans h.d11_eq.symm))
-    ((congrArg trunc64 hd12).trans (hc.d12_eq.trans h.d12_eq.symm)) ((congrArg trunc64 hd13).trans (hc.d13_eq.trans h.d13_eq.symm))
-    ((congrArg trunc64 hd14).trans (hc.d14_eq.trans h.d14_eq.symm)) ((congrArg trunc64 hd15).trans (hc.d15_eq.trans h.d15_eq.symm))
-
-@[expose] def CsAboveX23 (rb0 rb : MachineRegs) : Prop :=
-  CalleeSavedPreserved
-    { rb0 with x19 := rb.x19, x20 := rb.x20, x21 := rb.x21, x22 := rb.x22, x23 := rb.x23, x29 := rb.x29, sp := rb.sp } rb
-
-theorem CsAboveX23.refl (rb0 : MachineRegs) : CsAboveX23 rb0 rb0 := CalleeSavedPreserved.refl _
-
-theorem CsAboveX23.of_step {rb0 rb : MachineRegs} (h : CsAboveX23 rb0 rb) (rb' : MachineRegs)
-    (h24 : rb'.x24 = rb.x24 := by rfl) (h25 : rb'.x25 = rb.x25 := by rfl)
-    (h26 : rb'.x26 = rb.x26 := by rfl) (h27 : rb'.x27 = rb.x27 := by rfl) (h28 : rb'.x28 = rb.x28 := by rfl)
-    (hd8 : v64 rb'.simd.v8 = v64 rb.simd.v8 := by rfl) (hd9 : v64 rb'.simd.v9 = v64 rb.simd.v9 := by rfl)
-    (hd10 : v64 rb'.simd.v10 = v64 rb.simd.v10 := by rfl) (hd11 : v64 rb'.simd.v11 = v64 rb.simd.v11 := by rfl)
-    (hd12 : v64 rb'.simd.v12 = v64 rb.simd.v12 := by rfl) (hd13 : v64 rb'.simd.v13 = v64 rb.simd.v13 := by rfl)
-    (hd14 : v64 rb'.simd.v14 = v64 rb.simd.v14 := by rfl) (hd15 : v64 rb'.simd.v15 = v64 rb.simd.v15 := by rfl) :
-    CsAboveX23 rb0 rb' :=
-  { x24_eq := h24.trans h.x24_eq, x25_eq := h25.trans h.x25_eq, x26_eq := h26.trans h.x26_eq
-    x27_eq := h27.trans h.x27_eq, x28_eq := h28.trans h.x28_eq, d8_eq := hd8.trans h.d8_eq
-    d9_eq := hd9.trans h.d9_eq, d10_eq := hd10.trans h.d10_eq, d11_eq := hd11.trans h.d11_eq
-    d12_eq := hd12.trans h.d12_eq, d13_eq := hd13.trans h.d13_eq
-    d14_eq := hd14.trans h.d14_eq, d15_eq := hd15.trans h.d15_eq }
-
-theorem CsAboveX23.of_call {rb0 rb rb_call rb_ret : MachineRegs}
-    (h : CsAboveX23 rb0 rb) (hcs : CalleeSavedPreserved rb_call rb_ret)
-    (hpre : CsAboveX23 rb rb_call := by exact (CsAboveX23.refl _).of_step _) : CsAboveX23 rb0 rb_ret :=
-  (h.of_step rb_call hpre.x24_eq hpre.x25_eq hpre.x26_eq hpre.x27_eq hpre.x28_eq
-    hpre.d8_eq hpre.d9_eq hpre.d10_eq hpre.d11_eq hpre.d12_eq hpre.d13_eq hpre.d14_eq hpre.d15_eq).of_step
-    rb_ret hcs.x24_eq hcs.x25_eq hcs.x26_eq hcs.x27_eq hcs.x28_eq
-    hcs.d8_eq hcs.d9_eq hcs.d10_eq hcs.d11_eq hcs.d12_eq hcs.d13_eq hcs.d14_eq hcs.d15_eq
-
-theorem CsAboveX23.of_sym_call {rb0 rb rb_call rb_ret : MachineRegs}
-    (h : CsAboveX23 rb0 rb) (rbCur : MachineRegs) (hcs : CalleeSavedPreserved rb_call rb_ret)
-    (hpre : CsAboveX23 rb rb_call := by exact (CsAboveX23.refl _).of_step _)
-    (h24 : rbCur.x24 = rb.x24 := by rfl) (h25 : rbCur.x25 = rb.x25 := by rfl)
-    (h26 : rbCur.x26 = rb.x26 := by rfl) (h27 : rbCur.x27 = rb.x27 := by rfl) (h28 : rbCur.x28 = rb.x28 := by rfl)
-    (hd8 : rbCur.simd.v8 = rb_ret.simd.v8 := by rfl) (hd9 : rbCur.simd.v9 = rb_ret.simd.v9 := by rfl)
-    (hd10 : rbCur.simd.v10 = rb_ret.simd.v10 := by rfl) (hd11 : rbCur.simd.v11 = rb_ret.simd.v11 := by rfl)
-    (hd12 : rbCur.simd.v12 = rb_ret.simd.v12 := by rfl) (hd13 : rbCur.simd.v13 = rb_ret.simd.v13 := by rfl)
-    (hd14 : rbCur.simd.v14 = rb_ret.simd.v14 := by rfl) (hd15 : rbCur.simd.v15 = rb_ret.simd.v15 := by rfl) :
-    CsAboveX23 rb0 rbCur :=
-  let hc := h.of_call hcs hpre
-  h.of_step rbCur h24 h25 h26 h27 h28
-    ((congrArg trunc64 hd8).trans (hc.d8_eq.trans h.d8_eq.symm)) ((congrArg trunc64 hd9).trans (hc.d9_eq.trans h.d9_eq.symm))
-    ((congrArg trunc64 hd10).trans (hc.d10_eq.trans h.d10_eq.symm)) ((congrArg trunc64 hd11).trans (hc.d11_eq.trans h.d11_eq.symm))
-    ((congrArg trunc64 hd12).trans (hc.d12_eq.trans h.d12_eq.symm)) ((congrArg trunc64 hd13).trans (hc.d13_eq.trans h.d13_eq.symm))
-    ((congrArg trunc64 hd14).trans (hc.d14_eq.trans h.d14_eq.symm)) ((congrArg trunc64 hd15).trans (hc.d15_eq.trans h.d15_eq.symm))
-
-abbrev SavedFrame96 (spFrame : BitVec 64) (rb0 : MachineRegs) : SepProp :=
-  ptsTo (spFrame + 48#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-  ptsTo (spFrame + 64#64) .full (leBytes64 rb0.x22 ++ leBytes64 rb0.x21) ∗
-  ptsTo (spFrame + 80#64) .full (leBytes64 rb0.x20 ++ leBytes64 rb0.x19)
-
-abbrev SavedFrame112 (spFrame : BitVec 64) (rb0 : MachineRegs) : SepProp :=
-  ptsTo (spFrame + 48#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-  ptsTo (spFrame + 64#64) .full (leBytes64 rb0.x23) ∗ ptsToUninit (spFrame + 72#64) 8 ∗
-  ptsTo (spFrame + 80#64) .full (leBytes64 rb0.x22 ++ leBytes64 rb0.x21) ∗
-  ptsTo (spFrame + 96#64) .full (leBytes64 rb0.x20 ++ leBytes64 rb0.x19)
-
-@[expose] def CsAboveX24 (rb0 rb : MachineRegs) : Prop :=
-  CalleeSavedPreserved
-    { rb0 with x19 := rb.x19, x20 := rb.x20, x21 := rb.x21, x22 := rb.x22,
-               x23 := rb.x23, x24 := rb.x24, x29 := rb.x29, sp := rb.sp } rb
-
-theorem CsAboveX24.refl (rb0 : MachineRegs) : CsAboveX24 rb0 rb0 := CalleeSavedPreserved.refl _
-
-theorem CsAboveX24.of_step {rb0 rb : MachineRegs} (h : CsAboveX24 rb0 rb) (rb' : MachineRegs)
-    (h25 : rb'.x25 = rb.x25 := by rfl) (h26 : rb'.x26 = rb.x26 := by rfl)
-    (h27 : rb'.x27 = rb.x27 := by rfl) (h28 : rb'.x28 = rb.x28 := by rfl)
-    (hd8 : v64 rb'.simd.v8 = v64 rb.simd.v8 := by rfl) (hd9 : v64 rb'.simd.v9 = v64 rb.simd.v9 := by rfl)
-    (hd10 : v64 rb'.simd.v10 = v64 rb.simd.v10 := by rfl) (hd11 : v64 rb'.simd.v11 = v64 rb.simd.v11 := by rfl)
-    (hd12 : v64 rb'.simd.v12 = v64 rb.simd.v12 := by rfl) (hd13 : v64 rb'.simd.v13 = v64 rb.simd.v13 := by rfl)
-    (hd14 : v64 rb'.simd.v14 = v64 rb.simd.v14 := by rfl) (hd15 : v64 rb'.simd.v15 = v64 rb.simd.v15 := by rfl) :
-    CsAboveX24 rb0 rb' :=
-  { x25_eq := h25.trans h.x25_eq, x26_eq := h26.trans h.x26_eq, x27_eq := h27.trans h.x27_eq
-    x28_eq := h28.trans h.x28_eq, d8_eq := hd8.trans h.d8_eq, d9_eq := hd9.trans h.d9_eq
-    d10_eq := hd10.trans h.d10_eq, d11_eq := hd11.trans h.d11_eq, d12_eq := hd12.trans h.d12_eq
-    d13_eq := hd13.trans h.d13_eq, d14_eq := hd14.trans h.d14_eq, d15_eq := hd15.trans h.d15_eq }
-
-theorem CsAboveX24.of_call {rb0 rb rb_call rb_ret : MachineRegs}
-    (h : CsAboveX24 rb0 rb) (hcs : CalleeSavedPreserved rb_call rb_ret)
-    (hpre : CsAboveX24 rb rb_call := by exact (CsAboveX24.refl _).of_step _) : CsAboveX24 rb0 rb_ret :=
-  (h.of_step rb_call hpre.x25_eq hpre.x26_eq hpre.x27_eq hpre.x28_eq
-    hpre.d8_eq hpre.d9_eq hpre.d10_eq hpre.d11_eq hpre.d12_eq hpre.d13_eq hpre.d14_eq hpre.d15_eq).of_step
-    rb_ret hcs.x25_eq hcs.x26_eq hcs.x27_eq hcs.x28_eq
-    hcs.d8_eq hcs.d9_eq hcs.d10_eq hcs.d11_eq hcs.d12_eq hcs.d13_eq hcs.d14_eq hcs.d15_eq
-
-theorem CsAboveX24.of_sym_call {rb0 rb rb_call rb_ret : MachineRegs}
-    (h : CsAboveX24 rb0 rb) (rbCur : MachineRegs) (hcs : CalleeSavedPreserved rb_call rb_ret)
-    (hpre : CsAboveX24 rb rb_call := by exact (CsAboveX24.refl _).of_step _)
-    (h25 : rbCur.x25 = rb.x25 := by rfl) (h26 : rbCur.x26 = rb.x26 := by rfl)
-    (h27 : rbCur.x27 = rb.x27 := by rfl) (h28 : rbCur.x28 = rb.x28 := by rfl)
-    (hd8 : rbCur.simd.v8 = rb_ret.simd.v8 := by rfl) (hd9 : rbCur.simd.v9 = rb_ret.simd.v9 := by rfl)
-    (hd10 : rbCur.simd.v10 = rb_ret.simd.v10 := by rfl) (hd11 : rbCur.simd.v11 = rb_ret.simd.v11 := by rfl)
-    (hd12 : rbCur.simd.v12 = rb_ret.simd.v12 := by rfl) (hd13 : rbCur.simd.v13 = rb_ret.simd.v13 := by rfl)
-    (hd14 : rbCur.simd.v14 = rb_ret.simd.v14 := by rfl) (hd15 : rbCur.simd.v15 = rb_ret.simd.v15 := by rfl) :
-    CsAboveX24 rb0 rbCur :=
-  let hc := (h.of_step rb_call hpre.x25_eq hpre.x26_eq hpre.x27_eq hpre.x28_eq
-    hpre.d8_eq hpre.d9_eq hpre.d10_eq hpre.d11_eq hpre.d12_eq hpre.d13_eq hpre.d14_eq hpre.d15_eq).of_step
-    rb_ret hcs.x25_eq hcs.x26_eq hcs.x27_eq hcs.x28_eq
-    hcs.d8_eq hcs.d9_eq hcs.d10_eq hcs.d11_eq hcs.d12_eq hcs.d13_eq hcs.d14_eq hcs.d15_eq
-  h.of_step rbCur h25 h26 h27 h28
-    ((congrArg trunc64 hd8).trans (hc.d8_eq.trans h.d8_eq.symm)) ((congrArg trunc64 hd9).trans (hc.d9_eq.trans h.d9_eq.symm))
-    ((congrArg trunc64 hd10).trans (hc.d10_eq.trans h.d10_eq.symm)) ((congrArg trunc64 hd11).trans (hc.d11_eq.trans h.d11_eq.symm))
-    ((congrArg trunc64 hd12).trans (hc.d12_eq.trans h.d12_eq.symm)) ((congrArg trunc64 hd13).trans (hc.d13_eq.trans h.d13_eq.symm))
-    ((congrArg trunc64 hd14).trans (hc.d14_eq.trans h.d14_eq.symm)) ((congrArg trunc64 hd15).trans (hc.d15_eq.trans h.d15_eq.symm))
 
 @[expose] def CsAboveX25 (rb0 rb : MachineRegs) : Prop :=
   CalleeSavedPreserved
@@ -261,125 +110,12 @@ theorem CsAboveX25.of_sym_call {rb0 rb rb_call rb_ret : MachineRegs}
     ((congrArg trunc64 hd12).trans (hc.d12_eq.trans h.d12_eq.symm)) ((congrArg trunc64 hd13).trans (hc.d13_eq.trans h.d13_eq.symm))
     ((congrArg trunc64 hd14).trans (hc.d14_eq.trans h.d14_eq.symm)) ((congrArg trunc64 hd15).trans (hc.d15_eq.trans h.d15_eq.symm))
 
-@[expose] def CsAboveX26 (rb0 rb : MachineRegs) : Prop :=
-  CalleeSavedPreserved
-    { rb0 with x19 := rb.x19, x20 := rb.x20, x21 := rb.x21, x22 := rb.x22,
-               x23 := rb.x23, x24 := rb.x24, x25 := rb.x25, x26 := rb.x26, x29 := rb.x29, sp := rb.sp } rb
-
-theorem CsAboveX26.refl (rb0 : MachineRegs) : CsAboveX26 rb0 rb0 := CalleeSavedPreserved.refl _
-
-theorem CsAboveX26.of_step {rb0 rb : MachineRegs} (h : CsAboveX26 rb0 rb) (rb' : MachineRegs)
-    (h27 : rb'.x27 = rb.x27 := by rfl) (h28 : rb'.x28 = rb.x28 := by rfl)
-    (hd8 : v64 rb'.simd.v8 = v64 rb.simd.v8 := by rfl) (hd9 : v64 rb'.simd.v9 = v64 rb.simd.v9 := by rfl)
-    (hd10 : v64 rb'.simd.v10 = v64 rb.simd.v10 := by rfl) (hd11 : v64 rb'.simd.v11 = v64 rb.simd.v11 := by rfl)
-    (hd12 : v64 rb'.simd.v12 = v64 rb.simd.v12 := by rfl) (hd13 : v64 rb'.simd.v13 = v64 rb.simd.v13 := by rfl)
-    (hd14 : v64 rb'.simd.v14 = v64 rb.simd.v14 := by rfl) (hd15 : v64 rb'.simd.v15 = v64 rb.simd.v15 := by rfl) :
-    CsAboveX26 rb0 rb' :=
-  { x27_eq := h27.trans h.x27_eq, x28_eq := h28.trans h.x28_eq, d8_eq := hd8.trans h.d8_eq
-    d9_eq := hd9.trans h.d9_eq, d10_eq := hd10.trans h.d10_eq, d11_eq := hd11.trans h.d11_eq
-    d12_eq := hd12.trans h.d12_eq, d13_eq := hd13.trans h.d13_eq
-    d14_eq := hd14.trans h.d14_eq, d15_eq := hd15.trans h.d15_eq }
-
-theorem CsAboveX26.of_call {rb0 rb rb_call rb_ret : MachineRegs}
-    (h : CsAboveX26 rb0 rb) (hcs : CalleeSavedPreserved rb_call rb_ret)
-    (hpre : CsAboveX26 rb rb_call := by exact (CsAboveX26.refl _).of_step _) : CsAboveX26 rb0 rb_ret :=
-  (h.of_step rb_call hpre.x27_eq hpre.x28_eq
-    hpre.d8_eq hpre.d9_eq hpre.d10_eq hpre.d11_eq hpre.d12_eq hpre.d13_eq hpre.d14_eq hpre.d15_eq).of_step
-    rb_ret hcs.x27_eq hcs.x28_eq hcs.d8_eq hcs.d9_eq hcs.d10_eq hcs.d11_eq hcs.d12_eq hcs.d13_eq hcs.d14_eq hcs.d15_eq
-
-theorem CsAboveX26.of_sym_call {rb0 rb rb_call rb_ret : MachineRegs}
-    (h : CsAboveX26 rb0 rb) (rbCur : MachineRegs) (hcs : CalleeSavedPreserved rb_call rb_ret)
-    (hpre : CsAboveX26 rb rb_call := by exact (CsAboveX26.refl _).of_step _)
-    (h27 : rbCur.x27 = rb.x27 := by rfl) (h28 : rbCur.x28 = rb.x28 := by rfl)
-    (hd8 : rbCur.simd.v8 = rb_ret.simd.v8 := by rfl) (hd9 : rbCur.simd.v9 = rb_ret.simd.v9 := by rfl)
-    (hd10 : rbCur.simd.v10 = rb_ret.simd.v10 := by rfl) (hd11 : rbCur.simd.v11 = rb_ret.simd.v11 := by rfl)
-    (hd12 : rbCur.simd.v12 = rb_ret.simd.v12 := by rfl) (hd13 : rbCur.simd.v13 = rb_ret.simd.v13 := by rfl)
-    (hd14 : rbCur.simd.v14 = rb_ret.simd.v14 := by rfl) (hd15 : rbCur.simd.v15 = rb_ret.simd.v15 := by rfl) :
-    CsAboveX26 rb0 rbCur :=
-  let hc := (h.of_step rb_call hpre.x27_eq hpre.x28_eq
-    hpre.d8_eq hpre.d9_eq hpre.d10_eq hpre.d11_eq hpre.d12_eq hpre.d13_eq hpre.d14_eq hpre.d15_eq).of_step
-    rb_ret hcs.x27_eq hcs.x28_eq
-    hcs.d8_eq hcs.d9_eq hcs.d10_eq hcs.d11_eq hcs.d12_eq hcs.d13_eq hcs.d14_eq hcs.d15_eq
-  h.of_step rbCur h27 h28
-    ((congrArg trunc64 hd8).trans (hc.d8_eq.trans h.d8_eq.symm)) ((congrArg trunc64 hd9).trans (hc.d9_eq.trans h.d9_eq.symm))
-    ((congrArg trunc64 hd10).trans (hc.d10_eq.trans h.d10_eq.symm)) ((congrArg trunc64 hd11).trans (hc.d11_eq.trans h.d11_eq.symm))
-    ((congrArg trunc64 hd12).trans (hc.d12_eq.trans h.d12_eq.symm)) ((congrArg trunc64 hd13).trans (hc.d13_eq.trans h.d13_eq.symm))
-    ((congrArg trunc64 hd14).trans (hc.d14_eq.trans h.d14_eq.symm)) ((congrArg trunc64 hd15).trans (hc.d15_eq.trans h.d15_eq.symm))
-
-@[expose] def CsAboveX28 (rb0 rb : MachineRegs) : Prop :=
-  CalleeSavedPreserved
-    { rb0 with x19 := rb.x19, x20 := rb.x20, x21 := rb.x21, x22 := rb.x22,
-               x23 := rb.x23, x24 := rb.x24, x25 := rb.x25, x26 := rb.x26,
-               x27 := rb.x27, x28 := rb.x28, x29 := rb.x29, sp := rb.sp } rb
-
-theorem CsAboveX28.refl (rb0 : MachineRegs) : CsAboveX28 rb0 rb0 := CalleeSavedPreserved.refl _
-
-theorem CsAboveX28.of_step {rb0 rb : MachineRegs} (h : CsAboveX28 rb0 rb) (rb' : MachineRegs)
-    (hd8 : v64 rb'.simd.v8 = v64 rb.simd.v8 := by rfl) (hd9 : v64 rb'.simd.v9 = v64 rb.simd.v9 := by rfl)
-    (hd10 : v64 rb'.simd.v10 = v64 rb.simd.v10 := by rfl) (hd11 : v64 rb'.simd.v11 = v64 rb.simd.v11 := by rfl)
-    (hd12 : v64 rb'.simd.v12 = v64 rb.simd.v12 := by rfl) (hd13 : v64 rb'.simd.v13 = v64 rb.simd.v13 := by rfl)
-    (hd14 : v64 rb'.simd.v14 = v64 rb.simd.v14 := by rfl) (hd15 : v64 rb'.simd.v15 = v64 rb.simd.v15 := by rfl) :
-    CsAboveX28 rb0 rb' :=
-  { d8_eq := hd8.trans h.d8_eq, d9_eq := hd9.trans h.d9_eq, d10_eq := hd10.trans h.d10_eq
-    d11_eq := hd11.trans h.d11_eq, d12_eq := hd12.trans h.d12_eq, d13_eq := hd13.trans h.d13_eq
-    d14_eq := hd14.trans h.d14_eq, d15_eq := hd15.trans h.d15_eq }
-
-theorem CsAboveX28.of_call {rb0 rb rb_call rb_ret : MachineRegs}
-    (h : CsAboveX28 rb0 rb) (hcs : CalleeSavedPreserved rb_call rb_ret)
-    (hpre : CsAboveX28 rb rb_call := by exact (CsAboveX28.refl _).of_step _) : CsAboveX28 rb0 rb_ret :=
-  (h.of_step rb_call hpre.d8_eq hpre.d9_eq hpre.d10_eq hpre.d11_eq hpre.d12_eq hpre.d13_eq hpre.d14_eq hpre.d15_eq).of_step
-    rb_ret hcs.d8_eq hcs.d9_eq hcs.d10_eq hcs.d11_eq hcs.d12_eq hcs.d13_eq hcs.d14_eq hcs.d15_eq
-
-theorem CsAboveX28.of_sym_call {rb0 rb rb_call rb_ret : MachineRegs}
-    (h : CsAboveX28 rb0 rb) (rbCur : MachineRegs) (hcs : CalleeSavedPreserved rb_call rb_ret)
-    (hpre : CsAboveX28 rb rb_call := by exact (CsAboveX28.refl _).of_step _)
-    (hd8 : rbCur.simd.v8 = rb_ret.simd.v8 := by rfl) (hd9 : rbCur.simd.v9 = rb_ret.simd.v9 := by rfl)
-    (hd10 : rbCur.simd.v10 = rb_ret.simd.v10 := by rfl) (hd11 : rbCur.simd.v11 = rb_ret.simd.v11 := by rfl)
-    (hd12 : rbCur.simd.v12 = rb_ret.simd.v12 := by rfl) (hd13 : rbCur.simd.v13 = rb_ret.simd.v13 := by rfl)
-    (hd14 : rbCur.simd.v14 = rb_ret.simd.v14 := by rfl) (hd15 : rbCur.simd.v15 = rb_ret.simd.v15 := by rfl) :
-    CsAboveX28 rb0 rbCur :=
-  let hc := (h.of_step rb_call hpre.d8_eq hpre.d9_eq hpre.d10_eq hpre.d11_eq
-    hpre.d12_eq hpre.d13_eq hpre.d14_eq hpre.d15_eq).of_step rb_ret
-    hcs.d8_eq hcs.d9_eq hcs.d10_eq hcs.d11_eq hcs.d12_eq hcs.d13_eq hcs.d14_eq hcs.d15_eq
-  h.of_step rbCur
-    ((congrArg trunc64 hd8).trans (hc.d8_eq.trans h.d8_eq.symm)) ((congrArg trunc64 hd9).trans (hc.d9_eq.trans h.d9_eq.symm))
-    ((congrArg trunc64 hd10).trans (hc.d10_eq.trans h.d10_eq.symm)) ((congrArg trunc64 hd11).trans (hc.d11_eq.trans h.d11_eq.symm))
-    ((congrArg trunc64 hd12).trans (hc.d12_eq.trans h.d12_eq.symm)) ((congrArg trunc64 hd13).trans (hc.d13_eq.trans h.d13_eq.symm))
-    ((congrArg trunc64 hd14).trans (hc.d14_eq.trans h.d14_eq.symm)) ((congrArg trunc64 hd15).trans (hc.d15_eq.trans h.d15_eq.symm))
-
-abbrev SavedFrame128X24 (spFrame : BitVec 64) (rb0 : MachineRegs) : SepProp :=
-  ptsTo (spFrame + 64#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-  ptsTo (spFrame + 80#64) .full (leBytes64 rb0.x24 ++ leBytes64 rb0.x23) ∗
-  ptsTo (spFrame + 96#64) .full (leBytes64 rb0.x22 ++ leBytes64 rb0.x21) ∗
-  ptsTo (spFrame + 112#64) .full (leBytes64 rb0.x20 ++ leBytes64 rb0.x19)
-
-abbrev SavedFrame128X25 (spFrame : BitVec 64) (rb0 : MachineRegs) : SepProp :=
-  ptsTo (spFrame + 48#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-  ptsTo (spFrame + 64#64) .full (leBytes64 rb0.x25) ∗ ptsToUninit (spFrame + 72#64) 8 ∗
-  ptsTo (spFrame + 80#64) .full (leBytes64 rb0.x24 ++ leBytes64 rb0.x23) ∗
-  ptsTo (spFrame + 96#64) .full (leBytes64 rb0.x22 ++ leBytes64 rb0.x21) ∗
-  ptsTo (spFrame + 112#64) .full (leBytes64 rb0.x20 ++ leBytes64 rb0.x19)
-
-abbrev SavedFrame128X26 (spFrame : BitVec 64) (rb0 : MachineRegs) : SepProp :=
-  ptsTo (spFrame + 48#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-  ptsTo (spFrame + 64#64) .full (leBytes64 rb0.x26 ++ leBytes64 rb0.x25) ∗
-  ptsTo (spFrame + 80#64) .full (leBytes64 rb0.x24 ++ leBytes64 rb0.x23) ∗
-  ptsTo (spFrame + 96#64) .full (leBytes64 rb0.x22 ++ leBytes64 rb0.x21) ∗
-  ptsTo (spFrame + 112#64) .full (leBytes64 rb0.x20 ++ leBytes64 rb0.x19)
-
 abbrev SavedFrame144X25 (spFrame : BitVec 64) (rb0 : MachineRegs) : SepProp :=
   ptsTo (spFrame + 64#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
   ptsTo (spFrame + 80#64) .full (leBytes64 rb0.x25) ∗ ptsToUninit (spFrame + 88#64) 8 ∗
   ptsTo (spFrame + 96#64) .full (leBytes64 rb0.x24 ++ leBytes64 rb0.x23) ∗
   ptsTo (spFrame + 112#64) .full (leBytes64 rb0.x22 ++ leBytes64 rb0.x21) ∗
   ptsTo (spFrame + 128#64) .full (leBytes64 rb0.x20 ++ leBytes64 rb0.x19)
-
-abbrev SavedFrame160X25 (spFrame : BitVec 64) (rb0 : MachineRegs) : SepProp :=
-  ptsTo (spFrame + 80#64) .full (leBytes64 rb0.x29 ++ leBytes64 rb0.x30) ∗
-  ptsTo (spFrame + 96#64) .full (leBytes64 rb0.x25) ∗ ptsToUninit (spFrame + 104#64) 8 ∗
-  ptsTo (spFrame + 112#64) .full (leBytes64 rb0.x24 ++ leBytes64 rb0.x23) ∗
-  ptsTo (spFrame + 128#64) .full (leBytes64 rb0.x22 ++ leBytes64 rb0.x21) ∗
-  ptsTo (spFrame + 144#64) .full (leBytes64 rb0.x20 ++ leBytes64 rb0.x19)
 
 theorem regs_x24_norm {rb : MachineRegs} {sp x19 x20 x21 x22 x23 x24 : BitVec 64}
     (hsp : rb.sp = sp) (h19 : rb.x19 = x19) (h20 : rb.x20 = x20) (h21 : rb.x21 = x21)
@@ -393,26 +129,6 @@ theorem regs_x25_norm {rb : MachineRegs} {sp x19 x20 x21 x22 x23 x24 x25 : BitVe
     rb = { rb with sp := sp, x19 := x19, x20 := x20, x21 := x21, x22 := x22,
                    x23 := x23, x24 := x24, x25 := x25 } := by
   cases rb; subst hsp h19 h20 h21 h22 h23 h24 h25; rfl
-
-theorem regs_x26_norm {rb : MachineRegs} {sp x19 x20 x21 x22 x23 x24 x25 x26 : BitVec 64}
-    (hsp : rb.sp = sp) (h19 : rb.x19 = x19) (h20 : rb.x20 = x20) (h21 : rb.x21 = x21)
-    (h22 : rb.x22 = x22) (h23 : rb.x23 = x23) (h24 : rb.x24 = x24)
-    (h25 : rb.x25 = x25) (h26 : rb.x26 = x26) :
-    rb = { rb with sp := sp, x19 := x19, x20 := x20, x21 := x21, x22 := x22,
-                   x23 := x23, x24 := x24, x25 := x25, x26 := x26 } := by
-  cases rb; subst hsp h19 h20 h21 h22 h23 h24 h25 h26; rfl
-
-theorem regs96_norm {rb : MachineRegs} {sp x19 x20 x21 x22 : BitVec 64}
-    (hsp : rb.sp = sp) (h19 : rb.x19 = x19) (h20 : rb.x20 = x20)
-    (h21 : rb.x21 = x21) (h22 : rb.x22 = x22) :
-    rb = { rb with sp := sp, x19 := x19, x20 := x20, x21 := x21, x22 := x22 } := by
-  cases rb; subst hsp h19 h20 h21 h22; rfl
-
-theorem regs112_norm {rb : MachineRegs} {sp x19 x20 x21 x22 x23 : BitVec 64}
-    (hsp : rb.sp = sp) (h19 : rb.x19 = x19) (h20 : rb.x20 = x20)
-    (h21 : rb.x21 = x21) (h22 : rb.x22 = x22) (h23 : rb.x23 = x23) :
-    rb = { rb with sp := sp, x19 := x19, x20 := x20, x21 := x21, x22 := x22, x23 := x23 } := by
-  cases rb; subst hsp h19 h20 h21 h22 h23; rfl
 
 theorem regs_with_x0 {rb : MachineRegs} {x0 : BitVec 64} (h0 : rb.x0 = x0) :
     rb = { rb with x0 := x0 } := by cases rb; subst h0; rfl
@@ -448,12 +164,6 @@ theorem wt_eq2_of_branch {x0 : BitVec 64} {wt : WireType}
     wt = .lengthDelimited := by
   rw [w_and_ff_eq, hx0] at hbr
   cases wt <;> first | rfl | (simp [WireType.toU32] at hbr)
-
-theorem wt_u64_eq_zero_iff (wt : WireType) :
-    wt.toU32.setWidth 64 = 0#64 ↔ wt = .varint := by cases wt <;> decide
-
-theorem wt_u64_eq_two_iff (wt : WireType) :
-    wt.toU32.setWidth 64 = 2#64 ↔ wt = .lengthDelimited := by cases wt <;> decide
 
 theorem subs_hs_iff_le {n : Nat} {len : BitVec 64} (hn : n < 2 ^ 64) :
     (len ≤ BitVec.ofNat 64 n) ↔ len.toNat ≤ n := by
@@ -595,16 +305,6 @@ theorem nonown_init_append (w : BitVec 64) (tail : List (BitVec 8)) (k : Nat) (h
       ∃ j : Nat, j < 11 ∧ (leBytes64 w ++ tail).take 8 = leBytes64 (0x8000000000000000#64 + BitVec.ofNat 64 j) := by
   rw [List.length_append, length_leBytes64]
   exact ⟨by omega, by omega, k, hk, by rw [List.take_append_of_le_length (by rw [length_leBytes64]), hw, List.take_of_length_le (by rw [length_leBytes64])]⟩
-
-theorem spFrame_align16 (frame : Nat) {sp : BitVec 64} (hsp0 : sp.toNat % 16 = 0) (hsp : frame ≤ sp.toNat)
-    (hf48 : 48 ≤ frame := by decide) (hf16 : frame % 16 = 0 := by decide) :
-    (sp - BitVec.ofNat 64 frame).toNat % 16 = 0 ∧ (sp - BitVec.ofNat 64 frame).toNat + 48 ≤ 2 ^ 64 ∧
-      (sp - BitVec.ofNat 64 frame).toNat + 16 ≤ 2 ^ 64 ∧ (sp - BitVec.ofNat 64 frame).toNat + 10 ≤ 2 ^ 64 := by
-  have hlt := sp.isLt
-  have hsub : (sp - BitVec.ofNat 64 frame).toNat = sp.toNat - frame := by
-    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hsp),
-        BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  exact ⟨by omega, by omega, by omega, by omega⟩
 
 /-! ## 3. Compact 1-Line `LoopBudget` & `mergeMessage` Step Lemmas -/
 
@@ -765,32 +465,6 @@ theorem spqrByteVecOwn_empty_of_hdr (block : BitVec 64 → Nat → SepProp) (ptr
   unfold SpqrByteVecOwn
   refine Entails.trans ?_ (sepExists_intro _ 0); refine Entails.trans ?_ (sepExists_intro _ 1#64)
   exact pure_sepConj_intro_left ⟨hb, by decide, by decide, by decide, by simp⟩ (by simp; exact Entails.rfl)
-
-theorem protoAuthenticatorOwn_default_of_stps (block : BitVec 64 → Nat → SepProp) (ptr : BitVec 64)
-    (hb : ptr.toNat + 48 ≤ 2 ^ 64) :
-    (ptsTo ptr .full (leBytes64 0#64 ++ leBytes64 1#64) ∗
-     ptsTo (ptr + 16#64) .full (leBytes64 0#64 ++ leBytes64 0#64) ∗
-     ptsTo (ptr + 32#64) .full (leBytes64 1#64 ++ leBytes64 0#64)) ⊢
-      ProtoAuthenticatorOwn block ptr .full default := by
-  have hp0 : ptsTo ptr .full (leBytes64 0#64 ++ leBytes64 1#64) = (ptsToU64 ptr .full 0#64 ∗ ptsToU64 (ptr + 8#64) .full 1#64) := by
-    simpa [ptsToU64, length_leBytes64] using ptsTo_append (addr := ptr) (dq := .full) (bs1 := leBytes64 0#64) (bs2 := leBytes64 1#64) (by decide)
-  have hp16 : ptsTo (ptr + 16#64) .full (leBytes64 0#64 ++ leBytes64 0#64) = (ptsToU64 (ptr + 16#64) .full 0#64 ∗ ptsToU64 (ptr + 24#64) .full 0#64) := by
-    have h := ptsTo_append (addr := ptr + 16#64) (dq := .full) (bs1 := leBytes64 0#64) (bs2 := leBytes64 0#64) (by decide)
-    have h24 : (ptr + 16#64) + BitVec.ofNat 64 (leBytes64 0#64).length = ptr + 24#64 := by rw [length_leBytes64, BitVec.add_assoc]; rfl
-    rw [h24] at h; exact h
-  have hp32 : ptsTo (ptr + 32#64) .full (leBytes64 1#64 ++ leBytes64 0#64) = (ptsToU64 ((ptr + 24#64) + 8#64) .full 1#64 ∗ ptsToU64 ((ptr + 24#64) + 16#64) .full 0#64) := by
-    have h32 : ptr + 32#64 = (ptr + 24#64) + 8#64 := by rw [BitVec.add_assoc]; rfl
-    have h := ptsTo_append (addr := (ptr + 24#64) + 8#64) (dq := .full) (bs1 := leBytes64 1#64) (bs2 := leBytes64 0#64) (by decide)
-    have h40 : ((ptr + 24#64) + 8#64) + BitVec.ofNat 64 (leBytes64 1#64).length = (ptr + 24#64) + 16#64 := by rw [length_leBytes64, BitVec.add_assoc]; rfl
-    rw [h40] at h; rw [h32]; exact h
-  rw [hp0, hp16, hp32]
-  have hb24 : (ptr + 24#64).toNat + 24 ≤ 2 ^ 64 := by
-    rw [BitVec.toNat_add_of_lt (by change ptr.toNat + 24 < 2 ^ 64; omega)]; change ptr.toNat + 24 + 24 ≤ 2 ^ 64; omega
-  unfold ProtoAuthenticatorOwn; refine pure_sepConj_intro_left hb ?_
-  refine Entails.trans (by sep_perm : _ ⊢
-    (ptsToU64 ptr .full 0#64 ∗ ptsToU64 (ptr + 8#64) .full 1#64 ∗ ptsToU64 (ptr + 16#64) .full 0#64) ∗
-    (ptsToU64 (ptr + 24#64) .full 0#64 ∗ ptsToU64 ((ptr + 24#64) + 8#64) .full 1#64 ∗ ptsToU64 ((ptr + 24#64) + 16#64) .full 0#64)) ?_
-  exact Carbon.sepConj_mono (spqrByteVecOwn_empty_of_hdr block ptr (by omega)) (spqrByteVecOwn_empty_of_hdr block (ptr + 24#64) hb24)
 
 theorem cap_add_one_ne_zero {cap : Nat} (hcap : cap < 2 ^ 63) : BitVec.ofNat 64 cap + 1#64 ≠ 0#64 := by
   intro heq; have h := congrArg BitVec.toNat heq

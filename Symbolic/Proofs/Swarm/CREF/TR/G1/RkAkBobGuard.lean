@@ -69,10 +69,8 @@ private theorem bobTwin_ikm_shape {ikm₁ ikm₂ : DY.Bytes}
   (ShapeModKem.shape_kdfExtract_inj i S g (ShapeModKem.shape_kdfExtract_inj i S g hsh).1).2
 
 private theorem bobTwin_ss_shape {a₁ b₁ c₁ a₂ b₂ c₂ ss₁ ss₂ : DY.Bytes}
-    {d₁ d₂ : Option DY.Bytes}
-    (hk₁ : ShapeModKem.KemLeaf ss₁) (hk₂ : ShapeModKem.KemLeaf ss₂)
-    (hsh : (gamma' i S g (pqxdhIkm a₁ b₁ c₁ d₁ ss₁)).shape =
-      (gamma' i S g (pqxdhIkm a₂ b₂ c₂ d₂ ss₂)).shape) :
+    {d₁ d₂ : Option DY.Bytes} (hk₁ : ShapeModKem.KemLeaf ss₁) (hk₂ : ShapeModKem.KemLeaf ss₂)
+    (hsh : (gamma' i S g (pqxdhIkm a₁ b₁ c₁ d₁ ss₁)).shape = (gamma' i S g (pqxdhIkm a₂ b₂ c₂ d₂ ss₂)).shape) :
     (gamma' i S g ss₁).shape = (gamma' i S g ss₂).shape := by
   unfold pqxdhIkm at hsh
   have h := (shape_concat_inj i S g (shape_concat_inj i S g (shape_concat_inj i S g
@@ -87,8 +85,7 @@ private theorem bobTwin_ss_shape {a₁ b₁ c₁ a₂ b₂ c₂ ss₁ ss₂ : DY
 
 private theorem bobTwin_view_dhPk (sk : DY.Bytes) :
     (dhPk sk).view? DY.DiffieHellman.DhPk.SubF = some { sk := sk } := by
-  change DY.Bytes.view? (({ sk := sk } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack)
-    DY.DiffieHellman.DhPk.SubF = _
+  change DY.Bytes.view? (({ sk := sk } : DY.DiffieHellman.DhPk.SubF DY.Bytes).pack) DY.DiffieHellman.DhPk.SubF = _
   exact DY.BytesView.view_pack _
 
 private theorem bobTwin_dh_slot {X Y : DY.Bytes} {a b : Nat}
@@ -149,8 +146,7 @@ private theorem bobTwin_agree_slot {X Y : DY.Bytes} {a b : Nat}
 
 /-- On a reachable trace satisfying `AliceKemLen32`, an `AliceDone` key bundle and a `BobDone` key
 bundle whose root keys have equal `gamma'` shapes have equal root keys unless `KemSlotAlias` holds. -/
-theorem aliceBobTwin_of_reachable {T : ExecTrace} (hT : ReachableTrace T)
-    (hKem32 : AliceKemLen32 i S g T) :
+theorem aliceBobTwin_of_reachable {T : ExecTrace} (hT : ReachableTrace T) (hKem32 : AliceKemLen32 i S g T) :
     ∀ {k₁ k₂ : HandshakeKeys} {t₁ t₂ : DY.Bytes}, AliceDoneKeys T k₁ → BobDoneKeys T k₂ →
       (∀ e ∈ (gamma' i S g k₁.rk).memo, e ∈ (gamma' i S g t₁).memo) →
       (∀ e ∈ (gamma' i S g k₂.rk).memo, e ∈ (gamma' i S g t₂).memo) →
@@ -160,13 +156,11 @@ theorem aliceBobTwin_of_reachable {T : ExecTrace} (hT : ReachableTrace T)
   obtain ⟨a₁, b₁, ikA₁, ikB₁, spk₁, pq₁, opk₁, ek₁, ct₁, j₁, hev₁⟩ := h₁
   obtain ⟨b₂, a₂, ikB₂, ikA₂, spk₂, pq₂, opk₂, ek₂, ct₂, j₂, hev₂⟩ := h₂
   have hinv : SpqrInv T := spqrInv_of_reachable _ hT
-  obtain ⟨u, sA, rfl, hslot, hikA, -, -, hag, -⟩ :=
-    hinv.aliceDone _ _ _ _ _ _ _ _ _ _ _ hev₁
+  obtain ⟨u, sA, rfl, hslot, hikA, -, -, hag, -⟩ := hinv.aliceDone _ _ _ _ _ _ _ _ _ _ _ hev₁
   obtain ⟨sB, sS, sQ, o, e, hikB, -, hspk, -, -, -, hopk, -, -, he_eq, hk₂, -⟩ :=
     hinv.bobDone _ _ _ _ _ _ _ _ _ _ _ hev₂
   have hk₁ := bobTwin_keys_of_aliceAgreement hag
-  have h32 : (gamma i S g (randTerm (u + 1) 32)).length = 32 :=
-    hKem32 u a₁ b₁ ikA₁ ikB₁ spk₁ pq₁ opk₁ ek₁ ct₁ k₁ hev₁
+  have h32 : (gamma i S g (randTerm (u + 1) 32)).length = 32 := hKem32 u a₁ b₁ ikA₁ ikB₁ spk₁ pq₁ opk₁ ek₁ ct₁ k₁ hev₁
   subst hk₁ hk₂
   have hikm := bobTwin_ikm_shape i S g hsh
   have he_leaf : ShapeModKem.KemLeaf e := by
@@ -188,16 +182,13 @@ theorem aliceBobTwin_of_reachable {T : ExecTrace} (hT : ReachableTrace T)
     · rw [hd] at he_eq
       exact he_eq ▸ rfl
   obtain ⟨e₀, hct₂, rfl⟩ := Stage1Kyber.errToOption_kemDecap_eq_some_iff.mp hdec
-  obtain ⟨pk', e₀', hu_eq, _, _, he_sh⟩ :=
-    Stage1Kyber.eq_kemSS_of_shape_eq_kemSS_len32 i S g h32 hss.symm
+  obtain ⟨pk', e₀', hu_eq, _, _, he_sh⟩ := Stage1Kyber.eq_kemSS_of_shape_eq_kemSS_len32 i S g h32 hss.symm
   obtain ⟨_, rfl⟩ := Stage1Kyber.kemEncap_snd_inj hu_eq
   have hsz : (32 : Nat) ≠ 0 := by decide
   rw [(Stage1Kyber.shape_eq_randTerm_iff i S g (randTerm (u + 1) 32) hsz).mpr rfl] at he_sh
-  have he₀_eq : e₀ = randTerm (u + 1) 32 :=
-    (Stage1Kyber.shape_eq_randTerm_iff i S g e₀ hsz).mp he_sh
+  have he₀_eq : e₀ = randTerm (u + 1) 32 := (Stage1Kyber.shape_eq_randTerm_iff i S g e₀ hsz).mp he_sh
   subst he₀_eq
-  have hct₂_ak : ct₂.AttackerKnows T :=
-    (bobDone_ct_pqpk_attackerKnows_of_reachable hT hev₂).1
+  have hct₂_ak : ct₂.AttackerKnows T := (bobDone_ct_pqpk_attackerKnows_of_reachable hT hev₂).1
   rw [hct₂] at hct₂_ak
   have heq : (DY.PQKem.kemEncap pq₁ (CompKeyInversion.rnd (u + 1) 32)).2 =
       (DY.PQKem.kemEncap (DY.PQKem.kemPk sQ) (randTerm (u + 1) 32)).2 := by

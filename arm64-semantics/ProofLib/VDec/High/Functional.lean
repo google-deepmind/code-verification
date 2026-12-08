@@ -26,7 +26,7 @@ import ProofLib.Sep.Tactics
      aliased `&T` inputs such as `x.eq(&x)` via persistent `.discarded` shares without manual
      `Dfrac` splitting) and `dq`-parametric `structOwnRO`.
   2. Pointer validity `ValidPtr` and address-carrying slice borrows `StrRef` aligned with
-     `Carbon.ABI.Rust.RustSliceOwn`.
+     `AtomSep.ABI.Rust.RustSliceOwn`.
   3. `AbiRepr` / `LawfulAbiRepr` typeclasses with scalar (`BitVec 8`..`BitVec 128`),
      `StructCodec`, and niche `Option StrRef` representations.
   4. `PartialInit α`, byte-level `outSliceOwn`, and typed `OutSliceRepr` for sound early-return
@@ -43,7 +43,7 @@ set_option autoImplicit false
 
 namespace VDec.High
 
-open Arm64 Arm64.Process Carbon Carbon.ABI.Rust VDec.Extract
+open Arm64 Arm64.Process AtomSep AtomSep.ABI.Rust VDec.Extract
 
 /-! ## 1. Read-Only Struct Ownership (`roBytesOwn` / `structOwnRO`) & Non-Separating `RO` Borrows -/
 
@@ -419,11 +419,11 @@ structure StrRef where
 
 namespace StrRef
 
-/-- Pure validity predicate for a `StrRef` backing `bs`, matching `Carbon.ABI.Rust.RustSliceOwn`. -/
+/-- Pure validity predicate for a `StrRef` backing `bs`, matching `AtomSep.ABI.Rust.RustSliceOwn`. -/
 @[expose] def valid (r : StrRef) (bs : List (BitVec 8)) : Prop :=
   r.addr ≠ 0#64 ∧ r.addr.toNat + bs.length ≤ USER_VA_LIMIT ∧ bs.length = r.len.toNat
 
-/-- Ownership of the bytes referenced by `r : StrRef`, aligned with `Carbon.ABI.Rust.RustSliceOwn`. -/
+/-- Ownership of the bytes referenced by `r : StrRef`, aligned with `AtomSep.ABI.Rust.RustSliceOwn`. -/
 @[expose] def own (dq : Dfrac) (r : StrRef) (bs : List (BitVec 8)) : SepProp :=
   RustSliceOwn dq r.addr r.len bs
 

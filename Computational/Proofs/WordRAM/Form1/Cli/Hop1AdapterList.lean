@@ -16,6 +16,7 @@ public import Computational.Proofs.WordRAM.Form1.Cli.AdapterKinds -- proof-setup
 public import Computational.Proofs.WordRAM.Session.LiftCompileJ -- proof-setup: allow-public-import
 import Computational.Proofs.WordRAM.Form1.AutoV3.AllQueries
 public import Computational.Proofs.WordRAM.Form1.Composition.PureifyOps -- proof-setup: allow-public-import
+public import Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound -- proof-setup: allow-public-import
 public import Computational.Proofs.LibsignalCli.MainHaltedDefs -- proof-setup: allow-public-import
 public import Computational.Proofs.E2E.Dsl.M4ReductionsIface -- proof-setup: allow-public-import
 import Computational.Proofs.ReductionDsl.KindedCost
@@ -104,17 +105,18 @@ open CryptoVerification.LibsignalSpqrV1 (MlKem spqrV1SessionUniformCoins)
 open CryptoVerification.SignalSession (CliReachesSampleNttStuck CliSpecPqxdh
   CliSpecPqxdhOrExcusedAbort cliRun realPEParams stdinCapBytes)
 open CryptoVerification.E2E (BHE2EDrvState BHDRCtlQuery Bytes CliAdapterCostBounded
-  CliAdapterForwardsKinds CliGameAdversary CliGameAdversaryPerInstanceBounded CliKemFailProb
-  CliPqxdhAdvantage CliPqxdhExcusedAbort CliToModelAdapterProg L_bh ModelDriverBase PEParams
-  SampledSessionKey UnreachedPqxdhPrimitives bhAdapterCostBudget bhAdapterCostBudgetByKind
+  CliAdapterForwardsKinds CliGameAdversary CliGameAdversaryPerInstanceBounded CliHonestSendCoins
+  CliKemFailProb CliPqxdhAdvantage CliPqxdhExcusedAbort CliToModelAdapterProg L_bh ModelDriverBase
+  PEParams SampledSessionKey UnreachedPqxdhPrimitives bhAdapterCostBudget bhAdapterCostBudgetByKind
   bhBaseMirror bhClassifyComposed bhClassifyGame bhClassifyGameOnly bhClassifyTarget
   bhClassifyTargetOnly bhCtlUnStart
   bhDecodePreKeyMsgE bhDrvKiQueryOk bhE2EDrvInstClean bhE2EDrvWon bhE2EInstIkACorr bhE2EMirror
   bhE2EStepLocalSm bhGameSpec bhIsBobRecvSMQuery bhKindCounts bhNoOpkRespPromoted bhKiRefusedByInstMeta bhPackSmResp
   bhQueryKind bhTargetGameSpec bhUnpackSmResp cliCoinsTape? cliGameAdversaryReassoc
-  cliPqxdhExpFlagged compositionLocalStart configRefuseEarlyBobCorr deliverRM injectRM
+  cliPqxdhExpFlagged composedChoosesCoins composedSpec compositionLocalStart
+  configRefuseEarlyBobCorr deliverRM injectRM
   isQueryBoundP_bhAdvRun keyIndReductionBudget liftStateT modelPrims paramsIdsWithSpqr
-  sessionSchemeFixedSpk stageOneAsProbComp withExcusedAbortTerm)
+  sessionSchemeFixedSpk smSpecChoosesCoins stageOneAsProbComp withExcusedAbortTerm)
 open CryptoVerification.E2E.Abstract (cliAddrBudget cliAdviceBudget modelAdviceBudget
   sessionAnsSlack sessionGameAnsBound sessionIOBound)
 open CryptoVerification.E2E.RAM (BhCliG BhG)
@@ -1017,6 +1019,242 @@ theorem cliDslBA_hop1_perInstanceQueryBounds (S : Setup) (ℓ : ℕ)
     x25519DecT x25519EncT A b qStart qs hA
   exact ⟨h, ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1,
     h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2⟩⟩
+
+/-! ### Preservation of `CliHonestSendCoins` through `cliDslBA_hop1` -/
+
+private def bhGameChoosesCoinsOnly {S : Setup} {ℓ : ℕ} :
+    (bhGameSpec S ℓ (BitVec 512)).Domain → Bool
+  | .inr ⟨_, sq⟩ => smSpecChoosesCoins sq
+  | _ => false
+
+private def bhGameChoosesCoins {S : Setup} {ℓ : ℕ} :
+    (unifSpec + bhGameSpec S ℓ (BitVec 512)).Domain → Bool
+  | .inr t => bhGameChoosesCoinsOnly t
+  | .inl _ => false
+
+private theorem bhGameChoosesCoins_cliGameAdversaryReassoc {S : Setup} {ℓ : ℕ}
+    (A : CliGameAdversary S ℓ (BitVec 512)) (hHC : CliHonestSendCoins A) :
+    (cliGameAdversaryReassoc A).IsQueryBoundP (fun q => bhGameChoosesCoins q = true) 0 := by
+  have haux : ∀ {α : Type} (oa : OracleComp (CryptoVerification.E2E.cliGameSpec S ℓ (BitVec 512)) α),
+      oa.IsQueryBoundP (fun q => composedChoosesCoins q = true) 0 →
+      (simulateQ (CryptoVerification.E2E.bhAdvToGameImpl S ℓ (BitVec 512)) oa).IsQueryBoundP
+        (fun q => bhGameChoosesCoins q = true) 0 := by
+    intro α oa h
+    induction oa using OracleComp.inductionOn with
+    | pure a => simp [simulateQ_pure]
+    | query_bind q mx ih =>
+      rw [isQueryBoundP_query_bind_iff] at h
+      have h0 : ¬ composedChoosesCoins q = true := by simpa using h.1
+      have hcont : ∀ u, (mx u).IsQueryBoundP (fun q => composedChoosesCoins q = true) 0 := fun u => by
+        simpa [h0] using h.2 u
+      rw [simulateQ_query_bind]
+      refine isQueryBoundP_bind (n := 0) (m := 0) ?_ (fun u _ => ih u (hcont u))
+      rcases q with ((n | kq) | cq) | ⟨i, sq⟩
+      · exact (isQueryBoundP_query_iff (spec := unifSpec + bhGameSpec S ℓ (BitVec 512))
+          (fun q => bhGameChoosesCoins q = true) (.inl n) 0).2 (by simp [bhGameChoosesCoins])
+      · exact (isQueryBoundP_query_iff (spec := unifSpec + bhGameSpec S ℓ (BitVec 512))
+          (fun q => bhGameChoosesCoins q = true) (.inr (.inl (.inl kq))) 0).2
+          (by simp [bhGameChoosesCoins, bhGameChoosesCoinsOnly])
+      · exact (isQueryBoundP_query_iff (spec := unifSpec + bhGameSpec S ℓ (BitVec 512))
+          (fun q => bhGameChoosesCoins q = true) (.inr (.inl (.inr cq))) 0).2
+          (by simp [bhGameChoosesCoins, bhGameChoosesCoinsOnly])
+      · exact (isQueryBoundP_query_iff (spec := unifSpec + bhGameSpec S ℓ (BitVec 512))
+          (fun q => bhGameChoosesCoins q = true) (.inr (.inr ⟨i, sq⟩)) 0).2
+          (by
+            rcases sq with (((⟨_, _, r⟩ | ⟨_, _, _, r⟩) | _) | _) | _
+            · simpa [composedChoosesCoins, bhGameChoosesCoins, bhGameChoosesCoinsOnly,
+                smSpecChoosesCoins] using h0
+            · simpa [composedChoosesCoins, bhGameChoosesCoins, bhGameChoosesCoinsOnly,
+                smSpecChoosesCoins] using h0
+            · simp [bhGameChoosesCoins, bhGameChoosesCoinsOnly, smSpecChoosesCoins]
+            · simp [bhGameChoosesCoins, bhGameChoosesCoinsOnly, smSpecChoosesCoins]
+            · simp [bhGameChoosesCoins, bhGameChoosesCoinsOnly, smSpecChoosesCoins])
+  exact haux A.run hHC
+
+set_option linter.unusedSimpArgs false in
+private theorem isQueryBoundP_cliAdapterHop1Handle_eval_honestCoins_ij_cr {S : Setup} {ℓ : ℕ}
+    (b : QueryBudget) (qStart : ℕ) {Pt : Type}
+    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+    (s : (cliAdapterStateTy S ℓ).denote) (i : ℕ) (rest : (Party × Bytes) ⊕ Party) :
+    ((cliAdapterHop1Handle S ℓ b qStart decT encT).eval
+      (.cons s (.cons ((e2eBhAdapterCodec S ℓ).qenc
+        (.inr ⟨i, match rest with | .inl pc => .inl (.inr pc) | .inr p => .inr p⟩)) .nil))).IsQueryBoundP
+      (fun q => Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins q = true)
+      0 := by
+  let P_tgt : (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)).Domain → Prop :=
+    fun q => Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins q = true
+  rcases rest with ⟨p, c⟩ | p
+  · unfold cliAdapterHop1Handle
+    refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
+    unfold cliAdapterSmDispatch
+    refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl
+      (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inl P_tgt rfl ?_)))
+    unfold cliAdapterIjArm cliQuery
+    cases p <;>
+    · repeat' first
+        | with_reducible exact qb0_ret P_tgt
+        | with_reducible apply qb0_ite P_tgt
+        | (with_reducible apply qb0_caseOpt P_tgt) <;> try intro _
+        | with_reducible apply qb0_bind_ret P_tgt
+        | refine qb0_bind P_tgt
+            (qb0_query P_tgt (by
+              simp only [P_tgt, e2eBhAdapterIface, e2eAdapterIface,
+                Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins,
+                smSpecChoosesCoins, Expr.eval, Expr.v0, Expr.v1, Expr.v2, Expr.v3, Expr.v4,
+                Expr.v5, Expr.v6, Env.get, Bool.false_eq_true, not_false_eq_true]))
+            (fun _ => ?_)
+  · unfold cliAdapterHop1Handle
+    refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
+    unfold cliAdapterSmDispatch
+    refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl
+      (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl ?_)))
+    unfold adapterCrArm
+    refine qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ =>
+      qb0_bind P_tgt (qb0_query P_tgt ?_) (fun _ =>
+        qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ => qb0_ret P_tgt)))
+    simp only [P_tgt, e2eBhAdapterIface, e2eAdapterIface, e2eBhAdapterCodec, e2eAdapterCodec,
+      smQenc, Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins,
+      smSpecChoosesCoins, Expr.eval, Expr.v0, Expr.v1, Expr.v5, Env.get, Bool.false_eq_true,
+      not_false_eq_true]
+
+set_option linter.unusedSimpArgs false in
+private theorem isQueryBoundP_cliAdapterHop1Handle_eval_honestCoins {S : Setup} {ℓ : ℕ}
+    (b : QueryBudget) (qStart : ℕ) {Pt : Type}
+    (decT : PublicKey → Option Pt) (encT : Pt → PublicKey)
+    (s : (cliAdapterStateTy S ℓ).denote) (t : (bhGameSpec S ℓ (BitVec 512)).Domain) :
+    ((cliAdapterHop1Handle S ℓ b qStart decT encT).eval
+      (.cons s (.cons ((e2eBhAdapterCodec S ℓ).qenc t) .nil))).IsQueryBoundP
+      (fun q => Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins q = true)
+      (if bhGameChoosesCoinsOnly t then 1 else 0) := by
+  let P_tgt : (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)).Domain → Prop :=
+    fun q => Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins q = true
+  have hU0 : ∀ m, ((e2eBhAdapterIface S ℓ).fwdU m).IsQueryBoundP P_tgt 0 := fun m =>
+    (isQueryBoundP_query_iff (spec := unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
+      P_tgt (Sum.inl m) 0).2 (by
+        simp [P_tgt, Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins])
+  by_cases hp : bhGameChoosesCoinsOnly t = true
+  · rw [ite_eq_left_iff.mpr (fun h => False.elim (h hp))]
+    rw [← cliAdapterHop1Handle_queries_eq_one b qStart decT encT]
+    exact Comp.queryBound_eval P_tgt (fun _ => 1) (fun _ => 0) (fun _ _ _ => le_rfl) hU0
+      (cliAdapterHop1Handle S ℓ b qStart decT encT)
+      (.cons s (.cons ((e2eBhAdapterCodec S ℓ).qenc t) .nil))
+  · rw [ite_eq_right_iff.mpr (fun h => False.elim (hp h))]
+    have hpFalse : bhGameChoosesCoinsOnly t = false := Bool.eq_false_iff.mpr hp
+    rcases t with (kq | cq) | ⟨i, (((⟨p, m, r⟩ | ⟨p, m0, m1, r⟩) | ⟨p, c⟩) | ⟨p, c⟩) | p⟩
+    · unfold cliAdapterHop1Handle
+      refine qb0_caseSum_inl P_tgt rfl ?_
+      unfold cliAdapterKiOrCtlArmHop1 cliQuery
+      refine qb0_caseSum_inl P_tgt rfl ?_
+      refine qb0_ite P_tgt
+        (qb0_bind P_tgt (qb0_query P_tgt ?_) (fun _ => qb0_ret P_tgt))
+        (qb0_bind P_tgt (qb0_query P_tgt ?_) (fun _ => qb0_ret P_tgt))
+      all_goals
+        simp [P_tgt, e2eBhAdapterIface, e2eAdapterIface,
+          Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins]
+    · cases cq with | startDR sid =>
+      unfold cliAdapterHop1Handle
+      refine qb0_caseSum_inl P_tgt rfl ?_
+      unfold cliAdapterKiOrCtlArmHop1 cliQuery
+      refine qb0_caseSum_inr P_tgt rfl ?_
+      refine qb0_bind P_tgt (qb0_query P_tgt ?_) (fun _ =>
+        qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ =>
+          qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ => qb0_ret P_tgt)))
+      simp [P_tgt, e2eBhAdapterIface, e2eAdapterIface,
+        Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins]
+    · have hr : r = none := by
+        cases r with
+        | none => rfl
+        | some _ => simp [bhGameChoosesCoinsOnly, smSpecChoosesCoins] at hpFalse
+      subst hr
+      unfold cliAdapterHop1Handle
+      refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
+      unfold cliAdapterSmDispatch
+      refine qb0_caseSum_inl P_tgt rfl ?_
+      unfold cliAdapterTrArm cliQuery
+      refine qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ =>
+        qb0_bind P_tgt (qb0_query P_tgt ?_) (fun _ =>
+          qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ => qb0_ret P_tgt)))
+      simp only [P_tgt, e2eBhAdapterIface, e2eAdapterIface, e2eBhAdapterCodec, e2eAdapterCodec,
+        smQenc, Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins,
+        smSpecChoosesCoins, Option.isSome_none, Expr.eval, Expr.v1, Expr.v2, Env.get,
+        Bool.false_eq_true, not_false_eq_true]
+    · have hr : r = none := by
+        cases r with
+        | none => rfl
+        | some _ => simp [bhGameChoosesCoinsOnly, smSpecChoosesCoins] at hpFalse
+      subst hr
+      unfold cliAdapterHop1Handle
+      refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
+      unfold cliAdapterSmDispatch
+      refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inl P_tgt rfl ?_)
+      unfold cliAdapterChArm cliQuery
+      refine qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ =>
+        qb0_bind P_tgt (qb0_query P_tgt ?_) (fun _ =>
+          qb0_caseOpt P_tgt (qb0_ret P_tgt) (fun _ => qb0_ret P_tgt)))
+      simp only [P_tgt, e2eBhAdapterIface, e2eAdapterIface, e2eBhAdapterCodec, e2eAdapterCodec,
+        smQenc, Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins,
+        smSpecChoosesCoins, Option.isSome_none, Expr.eval, Expr.v1, Expr.v3, Env.get,
+        Bool.false_eq_true, not_false_eq_true]
+    · unfold cliAdapterHop1Handle
+      refine qb0_caseSum_inr P_tgt rfl (qb0_ite P_tgt ?_ (qb0_ret P_tgt))
+      unfold cliAdapterSmDispatch
+      refine qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inr P_tgt rfl (qb0_caseSum_inl P_tgt rfl ?_))
+      unfold cliAdapterDlArm cliQuery
+      cases p <;>
+      · repeat' first
+          | with_reducible exact qb0_ret P_tgt
+          | with_reducible apply qb0_ite P_tgt
+          | (with_reducible apply qb0_caseOpt P_tgt) <;> try intro _
+          | with_reducible apply qb0_bind_ret P_tgt
+          | refine qb0_bind P_tgt
+              (qb0_query P_tgt (by
+                simp only [P_tgt, e2eBhAdapterIface, e2eAdapterIface,
+                  Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins,
+                  smSpecChoosesCoins, Expr.eval, Expr.v0, Expr.v1, Expr.v3, Expr.v4, Expr.v5,
+                  Expr.v6, Env.get, Bool.false_eq_true, not_false_eq_true]))
+              (fun _ => ?_)
+    · exact isQueryBoundP_cliAdapterHop1Handle_eval_honestCoins_ij_cr b qStart decT encT s i
+        (.inl (p, c))
+    · exact isQueryBoundP_cliAdapterHop1Handle_eval_honestCoins_ij_cr b qStart decT encT s i
+        (.inr p)
+
+/-- Honest-send-coin preservation through the Hop-1 CLI adapter (`cliDslBA_hop1`): if `A` never
+supplies SPQR V1 send coins (`CliHonestSendCoins A`), then `cliDslBA_hop1 S ℓ b qStart A` never
+supplies SPQR V1 send coins to the target multi-session game (`TargetHonestSendCoins`). -/
+theorem targetHonestSendCoins_cliDslBA_hop1 (S : Setup) (ℓ : ℕ) (b : QueryBudget) (qStart : ℕ)
+    (A : CliGameAdversary S ℓ (BitVec 512)) (hHC : CliHonestSendCoins A) :
+    Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.TargetHonestSendCoins
+      (cliDslBA_hop1 S ℓ b qStart A) := by
+  unfold cliDslBA_hop1
+  rw [cliAdapterHop1Atomic_eval_eq]
+  unfold Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.TargetHonestSendCoins
+  let P_src : (unifSpec + bhGameSpec S ℓ (BitVec 512)).Domain → Prop :=
+    fun q => bhGameChoosesCoins q = true
+  let P_tgt : (unifSpec + bhTargetGameSpec S ℓ (BitVec 512)).Domain → Prop :=
+    fun q => Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins q = true
+  have hReassoc : (cliGameAdversaryReassoc A).IsQueryBoundP P_src 0 :=
+    bhGameChoosesCoins_cliGameAdversaryReassoc A hHC
+  unfold CostedReduction.eval
+  dsimp only [cliAdapterHop1Prog, cliToModelAdapterProg, Comp.eval]
+  rw [pure_bind]
+  refine isQueryBoundP_bind (m := 0)
+    (simulateQ_run_stateT_of_step_le_hop1 ?_ hReassoc _)
+    (fun _ _ => isQueryBoundP_pure P_tgt _ 0)
+  intro q s
+  cases q with
+  | inl u =>
+    have hnc : ¬ P_src (.inl u) := by simp [P_src, bhGameChoosesCoins]
+    rw [ite_eq_right_iff.mpr (fun h => False.elim (hnc h))]
+    exact isQueryBoundP_bind (n := 0) (m := 0)
+      ((isQueryBoundP_query_iff (spec := unifSpec + bhTargetGameSpec S ℓ (BitVec 512))
+        P_tgt (Sum.inl u) 0).2 (by
+          simp [P_tgt, Computational.Proofs.LibsignalCli.HonestCoinsMultiSessionBound.bhTargetChoosesCoins]))
+      (fun a _ => isQueryBoundP_pure P_tgt (a, s) 0)
+  | inr t =>
+    rw [← Nat.add_zero (if P_src (.inr t) then 1 else 0)]
+    exact isQueryBoundP_bind
+      (isQueryBoundP_cliAdapterHop1Handle_eval_honestCoins b qStart x25519DecT x25519EncT s t)
+      (fun p _ => isQueryBoundP_pure P_tgt _ 0)
 
 /-! ### Universal query predicate `AllQueriesP`, `AllSmIdxLt`, & `AllQueriesFit` on `cliDslBA_hop1` -/
 
@@ -2855,6 +3093,24 @@ theorem cliE2EExpWithKiCoinLogged_cliDslBA_hop1_eq_L_bh (S : Setup) (P : Primiti
           (fun _ => cliGameAdversaryReassoc A) ()) :=
   cliE2EExpWithKiCoinLogged_cliAdapterHop1Atomic_eq_L_bh_of_ki true S P
     (kiFreshKeys_pqxdhKeyIndImpl1KeyReal S P) C K ℓ qep x25519DecT x25519EncT b qStart qs A hA
+
+/-- Exact equality of the unhalted `bhE2EExpWithKi` experiment between `cliDslBA_hop1` and `L_bh`
+(projected from `cliE2EExpWithKiCoinLogged_cliDslBA_hop1_eq_L_bh` via `cliE2EExpWithKiCoinLogged_fst`). -/
+theorem bhE2EExpWithKi_cliDslBA_hop1_eq_L_bh (S : Setup) (P : Primitives)
+    (C : Crypto) (K : MlKem) (ℓ qep : ℕ) (b : QueryBudget) (qStart : ℕ) (qs : ℕ → ℕ)
+    (A : CliGameAdversary S ℓ (BitVec 512))
+    (hA : CliGameAdversaryPerInstanceBounded A b qStart qs) :
+    CryptoVerification.E2E.bhE2EExpWithKi true S P (pqxdhKeyIndImpl1KeyReal S P) C K ℓ qep
+        x25519DecT x25519EncT (cliDslBA_hop1 S ℓ b qStart A) =
+      CryptoVerification.E2E.bhE2EExpWithKi true S P (pqxdhKeyIndImpl1KeyReal S P) C K ℓ qep
+        x25519DecT x25519EncT
+        ((L_bh (S := S) (ℓ := ℓ) (PQC := BitVec 512) x25519DecT x25519EncT).eval
+          (fun _ => cliGameAdversaryReassoc A) ()) := by
+  have h := congrArg (Prod.fst <$> ·)
+    (cliE2EExpWithKiCoinLogged_cliDslBA_hop1_eq_L_bh S P C K ℓ qep b qStart qs A hA)
+  rw [Computational.Proofs.E2E.Dsl.CliAdapterCosted.cliE2EExpWithKiCoinLogged_fst,
+    Computational.Proofs.E2E.Dsl.CliAdapterCosted.cliE2EExpWithKiCoinLogged_fst] at h
+  exact h
 
 end ExperimentCoupling
 

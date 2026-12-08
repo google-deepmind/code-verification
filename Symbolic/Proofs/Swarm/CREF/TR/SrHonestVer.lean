@@ -91,8 +91,7 @@ private instance subSpqrSendMsg_srhv (interpretation : ExternInterpretation) (S 
   @DY.Bytes.SubFunction.mk _ _ _ _ _ _ _ ⟨fun _ _ => by
     simp only [concretizeAll, allFuns, spqrFuns, DY.Bytes.PartialFunction.combine_eq]; rfl⟩
 
-private theorem gamma_trunc8_srhv (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
-    (x : DY.Bytes) :
+private theorem gamma_trunc8_srhv (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost) (x : DY.Bytes) :
     gamma interpretation S g (Trunc.trunc8 x) = (gamma interpretation S g x).take 8 := by
   unfold Trunc.trunc8 gamma gamma'
   show ((({input := x} : DY.Trunc.Trunc8.SubF DY.Bytes).pack).rec (concretizeAll interpretation S g)).bytes = _
@@ -100,8 +99,7 @@ private theorem gamma_trunc8_srhv (interpretation : ExternInterpretation) (S : S
 
 private theorem gamma_kdfExtract_srhv (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (salt ikm : DY.Bytes) :
-    gamma interpretation S g (KdfExtract.kdfExtract salt ikm) =
-      CryptoGames.HMAC.hmacWith
+    gamma interpretation S g (KdfExtract.kdfExtract salt ikm) = CryptoGames.HMAC.hmacWith
         (DY.Libsignal.Refinement.sha256CompressFunction interpretation)
         (gamma interpretation S g salt) (gamma interpretation S g ikm) := by
   unfold KdfExtract.kdfExtract gamma gamma'
@@ -114,8 +112,7 @@ private theorem length_gamma_computeMac_srhv (interpretation : ExternInterpretat
     (gamma interpretation S g (DY.Libsignal.TripleRatchet.computeMac macKey myIk peerIk wire)).length = 8 := by
   unfold DY.Libsignal.TripleRatchet.computeMac DY.Libsignal.TripleRatchet.hmac
   rw [gamma_trunc8_srhv, gamma_kdfExtract_srhv, List.length_take]
-  have hlen : (CryptoGames.HMAC.hmacWith
-      (DY.Libsignal.Refinement.sha256CompressFunction interpretation)
+  have hlen : (CryptoGames.HMAC.hmacWith (DY.Libsignal.Refinement.sha256CompressFunction interpretation)
       (gamma interpretation S g macKey)
       (gamma interpretation S g (Concat.concat myIk (Concat.concat peerIk wire)))).length = 32 := by
     simp [CryptoGames.HMAC.hmacWith]
@@ -123,8 +120,7 @@ private theorem length_gamma_computeMac_srhv (interpretation : ExternInterpretat
 
 private theorem tryFrom_ok_pqRatchet_srhv {b : HwBytes} {m : SignalMessage}
     (h : SignalMessage.tryFrom protoSignalCodec b = .ok m) :
-    macLength + 1 ≤ b.length ∧
-      ∃ p, protoSignalCodec.decode ((b.take (b.length - macLength)).drop 1) = some p ∧
+    macLength + 1 ≤ b.length ∧ ∃ p, protoSignalCodec.decode ((b.take (b.length - macLength)).drop 1) = some p ∧
         m.pqRatchet = p.pqRatchet.getD [] := by
   unfold SignalMessage.tryFrom at h; dsimp only at h; generalize b.headD 0 >>> 4 = ver at h
   by_cases h1 : b.length < macLength + 1
@@ -150,10 +146,8 @@ private theorem tryFrom_ok_pqRatchet_srhv {b : HwBytes} {m : SignalMessage}
           | none => simp [hrk, hk, hc, hct, bind, Except.bind] at h
           | some ct => simp [hrk, hk, hc, hct] at h; subst h; exact ⟨by omega, p, rfl, rfl⟩
 
-private theorem paddedVarint_zero_append_inj_aux_srhv :
-    ∀ (s n m pad : Nat) (r1 r2 : HwBytes), n + m + pad < s →
-      DY.Libsignal.Refinement.paddedVarint n 0 ++ r1 =
-        DY.Libsignal.Refinement.paddedVarint m pad ++ r2 →
+private theorem paddedVarint_zero_append_inj_aux_srhv : ∀ (s n m pad : Nat) (r1 r2 : HwBytes), n + m + pad < s →
+      DY.Libsignal.Refinement.paddedVarint n 0 ++ r1 = DY.Libsignal.Refinement.paddedVarint m pad ++ r2 →
       n = m ∧ pad = 0 ∧ r1 = r2
   | 0, _, _, _, _, _, hs, _ => absurd hs (Nat.not_lt_zero _)
   | s + 1, n, m, pad, r1, r2, hs, heq => by
@@ -167,8 +161,7 @@ private theorem paddedVarint_zero_append_inj_aux_srhv :
         have hnm : n = m := by
           have := congrArg BitVec.toNat heq.1; rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat] at this; omega
         exact ⟨hnm, hm.2, heq.2⟩
-      · have hr : DY.Libsignal.Refinement.paddedVarint m pad =
-            BitVec.ofNat 8 (m % 128 + 128) ::
+      · have hr : DY.Libsignal.Refinement.paddedVarint m pad = BitVec.ofNat 8 (m % 128 + 128) ::
               DY.Libsignal.Refinement.paddedVarint (m / 128) (if m < 128 then pad - 1 else pad) := by
           rw [DY.Libsignal.Refinement.paddedVarint]; simp [hm]
         rw [hl, hr, List.singleton_append, List.cons_append, List.cons.injEq] at heq
@@ -181,8 +174,7 @@ private theorem paddedVarint_zero_append_inj_aux_srhv :
           rw [DY.Libsignal.Refinement.paddedVarint]; simp [hm]
         rw [hl, hr, List.cons_append, List.singleton_append, List.cons.injEq] at heq
         have hbad := congrArg BitVec.toNat heq.1; rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat] at hbad; omega
-      · have hr : DY.Libsignal.Refinement.paddedVarint m pad =
-            BitVec.ofNat 8 (m % 128 + 128) ::
+      · have hr : DY.Libsignal.Refinement.paddedVarint m pad = BitVec.ofNat 8 (m % 128 + 128) ::
               DY.Libsignal.Refinement.paddedVarint (m / 128) (if m < 128 then pad - 1 else pad) := by
           rw [DY.Libsignal.Refinement.paddedVarint]; simp [hm]
         rw [hl, hr, List.cons_append, List.cons_append, List.cons.injEq] at heq
@@ -200,8 +192,7 @@ private theorem paddedVarint_zero_append_inj_srhv (n m pad : Nat) (r1 r2 : HwByt
   paddedVarint_zero_append_inj_aux_srhv (n + m + pad + 1) n m pad r1 r2 (by omega) heq
 
 private theorem decodeKey_encodeField_zero_inv_srhv {tag t' : Nat} {wt : LibsignalProtoCodec.WireType}
-    {x : DY.Libsignal.Refinement.PbValue} {rest rest0 : HwBytes}
-    (hwt : DY.Libsignal.Refinement.WireTypeOk tag x)
+    {x : DY.Libsignal.Refinement.PbValue} {rest rest0 : HwBytes} (hwt : DY.Libsignal.Refinement.WireTypeOk tag x)
     (hkey : decodeKey (DY.Libsignal.Refinement.encodeField tag 0 0 x ++ rest) =
       some ((t', wt), rest0)) : t' = tag ∧ wt = x.wireType ∧ rest0 = x.body 0 ++ rest := by
   obtain ⟨kp, hbs, _, _, _⟩ := DY.Libsignal.Refinement.decodeKey_inv hkey
@@ -219,8 +210,7 @@ private theorem decodeKey_encodeField_zero_inv_srhv {tag t' : Nat} {wt : Libsign
   exact ⟨htag, hwt_eq, hrest.symm⟩
 
 private theorem mergeBytes_body_zero_inv_srhv {wt : LibsignalProtoCodec.WireType} {b v rest rest' : HwBytes}
-    (hm : mergeBytes wt ((DY.TrWire.PbValue.bytes b).body 0 ++ rest) =
-      some (v, rest')) : v = b ∧ rest' = rest := by
+    (hm : mergeBytes wt ((DY.TrWire.PbValue.bytes b).body 0 ++ rest) = some (v, rest')) : v = b ∧ rest' = rest := by
   obtain ⟨_, vp, hbs, _, _⟩ := DY.Libsignal.Refinement.mergeBytes_inv hm
   simp only [DY.TrWire.PbValue.body, List.append_assoc] at hbs
   obtain ⟨hlen, _, hbr⟩ := paddedVarint_zero_append_inj_srhv _ _ _ _ _ hbs
@@ -277,8 +267,7 @@ private theorem decodeLoop_encodeField_zero_inv_srhv {fuel : Nat} {m r : ProtoSi
     {tag : Nat} {x : DY.Libsignal.Refinement.PbValue} {rest : HwBytes}
     (htag1 : 1 ≤ tag) (htag6 : tag ≤ 6) (hwt : DY.Libsignal.Refinement.WireTypeOk tag x)
     (hd : decodeLoop fuel m (DY.Libsignal.Refinement.encodeField tag 0 0 x ++ rest) = some r) :
-    ∃ fuel', fuel = fuel' + 1 ∧
-      decodeLoop fuel' (DY.Libsignal.Refinement.setField m tag x) rest = some r := by
+    ∃ fuel', fuel = fuel' + 1 ∧ decodeLoop fuel' (DY.Libsignal.Refinement.setField m tag x) rest = some r := by
   have hne : DY.Libsignal.Refinement.encodeField tag 0 0 x ++ rest ≠ [] := by
     rw [DY.Libsignal.Refinement.encodeField_eq, List.append_assoc]
     exact List.append_ne_nil_of_left_ne_nil (DY.Libsignal.Refinement.paddedVarint_ne_nil _ _) _
@@ -304,8 +293,7 @@ private theorem trWireBytes_canonical_drop_one_srhv (addr pq : HwBytes) (f : Wir
       ((if pq = [] then [] else DY.Libsignal.Refinement.encodeField 5 0 0 (.bytes pq)) ++
        (if addr = [] then [] else DY.Libsignal.Refinement.encodeField 6 0 0 (.bytes addr)))))) := by
   rw [DY.Libsignal.TripleRatchet.Refinement.trWireBytes_canonical]
-  simp [DY.Libsignal.Refinement.encodeWith, canonicalVariation,
-    DY.TrWire.FieldItem.encode,
+  simp [DY.Libsignal.Refinement.encodeWith, canonicalVariation, DY.TrWire.FieldItem.encode,
     DY.Libsignal.Refinement.knownValue?, List.append_assoc]
 
 private theorem decode_trWireBytes_canonical_inv_srhv {addr pq : HwBytes} {f : WireFields} {p : ProtoSignalMessage}
@@ -363,8 +351,7 @@ private theorem tryFrom_trWireBytes_canonical_pqRatchet_srhv {addr pq mac : HwBy
 private theorem gamma_trHonestWireMsg_srhv (interpretation : ExternInterpretation) (S : SpqrSem) (g : Ghost)
     (rk : DY.Bytes) (ns pn : UInt32) (ct pq : DY.Bytes) :
     let wire := trHonestWireMsg rk ns pn ct pq
-    gamma interpretation S g wire =
-      trWireBytes (g.addr wire) canonicalVariation
+    gamma interpretation S g wire = trWireBytes (g.addr wire) canonicalVariation
         { version := 4, ratchetKey := gamma interpretation S g rk,
           counter := ns.toNat, previousCounter := pn.toNat,
           ciphertext := gamma interpretation S g ct }
@@ -387,35 +374,30 @@ private theorem pLoopsTo_nil_srhv (m : PreKeyProto) : pLoopsTo_srhv m [] m := by
 
 private theorem pLoopsTo_field_srhv (t : Nat) (wt : CryptoVerification.LibsignalProtoCodec.WireType)
     (h1 : 1 ≤ t) (h2 : t < 2 ^ 28) (m m' r : PreKeyProto) (body rest : HwBytes)
-    (hmerge : mergePreKeyField m t wt (body ++ rest) = some (m', rest))
-    (h : pLoopsTo_srhv m' rest r) :
+    (hmerge : mergePreKeyField m t wt (body ++ rest) = some (m', rest)) (h : pLoopsTo_srhv m' rest r) :
     pLoopsTo_srhv m (encodeKey t wt ++ (body ++ rest)) r := by
   intro n hn
   have hkey := decodeKey_encodeKey t wt (body ++ rest) h1 h2
   have hpos : 0 < (encodeKey t wt).length := List.length_pos_iff.mpr (encodeVarint_ne_nil _)
   simp only [List.length_append] at hn
   obtain ⟨b, bs, hk⟩ := List.exists_cons_of_ne_nil
-    (List.length_pos_iff.mp (by simp only [List.length_append]; omega) :
-      encodeKey t wt ++ (body ++ rest) ≠ [])
+    (List.length_pos_iff.mp (by simp only [List.length_append]; omega) : encodeKey t wt ++ (body ++ rest) ≠ [])
   obtain ⟨n', rfl⟩ : ∃ n', n = n' + 1 := ⟨n - 1, by omega⟩
   rw [hk] at hkey ⊢; simp only [decodePreKeyLoop, hkey, hmerge]; exact h n' (by omega)
 
-private theorem fieldBytes_split_srhv (t : Nat) (v rest : HwBytes) :
-    encodeBytesField t (some v) ++ rest =
+private theorem fieldBytes_split_srhv (t : Nat) (v rest : HwBytes) : encodeBytesField t (some v) ++ rest =
       encodeKey t .lengthDelimited ++
         ((CryptoVerification.LibsignalProtoCodec.encodeVarint (BitVec.ofNat 64 v.length) ++ v) ++ rest) := by
   simp [encodeBytesField]
 
 private theorem fieldUint32_split_srhv (t : Nat) (x : BitVec 32) (rest : HwBytes) :
-    encodeUint32Field t (some x) ++ rest =
-      encodeKey t .varint ++
+    encodeUint32Field t (some x) ++ rest = encodeKey t .varint ++
         (CryptoVerification.LibsignalProtoCodec.encodeVarint (x.zeroExtend 64) ++ rest) := by
   simp [encodeUint32Field]
 
 private theorem pLoopsTo_bytes_srhv (t : Nat) (h1 : 1 ≤ t) (h2 : t < 2 ^ 28)
     (o : Option HwBytes) (upd : Option HwBytes → PreKeyProto) (rest : HwBytes) (r : PreKeyProto)
-    (hl : ∀ v, o = some v → v.length < 2 ^ 64)
-    (hm : ∀ bs, mergePreKeyField (upd none) t .lengthDelimited bs =
+    (hl : ∀ v, o = some v → v.length < 2 ^ 64) (hm : ∀ bs, mergePreKeyField (upd none) t .lengthDelimited bs =
       (mergeBytes .lengthDelimited bs).map fun (v, r) => (upd (some v), r))
     (h : pLoopsTo_srhv (upd o) rest r) :
     pLoopsTo_srhv (upd none) (encodeBytesField t o ++ rest) r := by
@@ -469,15 +451,13 @@ private theorem decodePreKey_encode_srhv (p : PreKeyProto) (h : preKeyLengthsFit
     simp only [PreKeyProto.encode, List.append_assoc, List.append_nil]
   rw [decodePreKey, henc]; exact hloop _ (Nat.le_refl _)
 
-private theorem versionByte_four_srhv :
-    (DY.Libsignal.PQXDH.Refinement.versionByte 4#8 >>> 4).toNat = 4 := by decide
+private theorem versionByte_four_srhv : (DY.Libsignal.PQXDH.Refinement.versionByte 4#8 >>> 4).toNat = 4 := by decide
 
 theorem ecKeyParses_ecKey_of_32 {k : HwBytes} (hk : k.length = 32) :
     ecKeyParses (ecKey k) = true := by simp [ecKeyParses, ecKey, hk]
 
 theorem parsePreKeyWire_preKeyWire (preKeyId : Option (BitVec 32))
-    (spkId kpkId regId : BitVec 32) (ik ek ct msg : HwBytes)
-    (inner : CryptoGames.LibsignalSession.SignalMessage)
+    (spkId kpkId regId : BitVec 32) (ik ek ct msg : HwBytes) (inner : CryptoGames.LibsignalSession.SignalMessage)
     (hek : 32 ≤ ek.length) (hek' : ek.length + 1 < 2 ^ 64) (hik : ecKeyParses ik = true)
     (hik' : ik.length < 2 ^ 64) (hct : ct.length + 1 < 2 ^ 64) (hmsg : msg.length < 2 ^ 64)
     (hin : CryptoGames.LibsignalSession.SignalMessage.tryFrom protoSignalCodec msg = .ok inner) :
@@ -524,8 +504,7 @@ theorem sentBody_preKeyWire {preKeyId : Option (BitVec 32)} {spkId kpkId regId :
   rfl
 
 theorem sentBody_preKeyWire_eq_some_inv {preKeyId : Option (BitVec 32)} {spkId kpkId regId : BitVec 32}
-    {ik ek ct msg b_sent : HwBytes}
-    (hek' : ek.length + 1 < 2 ^ 64) (hik' : ik.length < 2 ^ 64)
+    {ik ek ct msg b_sent : HwBytes} (hek' : ek.length + 1 < 2 ^ 64) (hik' : ik.length < 2 ^ 64)
     (hct : ct.length + 1 < 2 ^ 64) (hmsg : msg.length < 2 ^ 64)
     (hsb : sentBody (preKeyWire preKeyId spkId kpkId regId ik ek ct msg) = some b_sent) :
     b_sent = msg := by
@@ -557,8 +536,7 @@ private theorem le_length_encodeBytesField_some_srhv (t : Nat) (v : HwBytes) :
 yields `some b_sent`, `b_sent = msg`. -/
 theorem preKeySend_sentBody_strip_srhv
     {preKeyId : Option (BitVec 32)} {spkId kpkId regId : BitVec 32}
-    {ik ek ct msg b_sent : HwBytes}
-    (hlen : (preKeyWire preKeyId spkId kpkId regId ik ek ct msg).length < 2 ^ 64)
+    {ik ek ct msg b_sent : HwBytes} (hlen : (preKeyWire preKeyId spkId kpkId regId ik ek ct msg).length < 2 ^ 64)
     (hsb : sentBody (preKeyWire preKeyId spkId kpkId regId ik ek ct msg) = some b_sent) :
     b_sent = msg := by
   have h2 := le_length_encodeBytesField_some_srhv 2 (ecKey ek)
@@ -575,8 +553,7 @@ theorem preKeySend_sentBody_strip_srhv
 /-! ## Honest Send Provenance -/
 
 /-- Every `.send m` event in `acc` has wire length `< 2 ^ 64`. -/
-@[expose] def SendsFit (acc : List MachineEvent) : Prop :=
-  ∀ m : HwBytes, .send m ∈ acc → m.length < 2 ^ 64
+@[expose] def SendsFit (acc : List MachineEvent) : Prop := ∀ m : HwBytes, .send m ∈ acc → m.length < 2 ^ 64
 
 open Symbolic.Swarm.CREF.TR.FreshSigma (StEntry TREntry run_bind_fst run_bind_snd
   at?_eq_some_of_getLocalState_some)
@@ -632,8 +609,7 @@ private theorem RunsSrhv.logEvent (tr : ExecTrace) (ev : TREvent) :
   exact RunsSrhv.bind (RunsSrhv.appendEntry tr _) (RunsSrhv.pure _ _)
 private theorem RunsSrhv.storeLocalState (tr : ExecTrace) (me : Participant) (st : TRState) :
     RunsSrhv (PersistentLocalState.storeLocalState me st) tr tr.length (tr.append (⟨⟨me, st⟩⟩ : StEntry)) := by
-  rw [DY.PersistentLocalState.storeLocalState_eq_1,
-    DY.PersistentGlobalState.storeGlobalState_eq_1]
+  rw [DY.PersistentLocalState.storeLocalState_eq_1, DY.PersistentGlobalState.storeGlobalState_eq_1]
   exact RunsSrhv.appendEntry _ _
 private theorem getLocalState_run_eq_self_srhv (p : Participant) (idx : Nat) (tr : ExecTrace) :
     ((PersistentLocalState.getLocalState p idx : Traceful TRState).run tr).2.val = tr :=
@@ -656,8 +632,7 @@ private theorem RunsSrhv.receiveMessage {tr : ExecTrace} {h : Nat} {b : DY.Bytes
 private theorem RunsSrhv.logMessageKeyAndStore (tr : ExecTrace) (me : Participant)
     (s : TripleRatchet.SessionInfo) (dir : TripleRatchet.KeyDir) (seed pqSalt : DY.Bytes)
     (n : UInt32) (r parentStateIdx : Nat) (st : TRState) :
-    RunsSrhv (TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n r parentStateIdx st)
-      tr (tr.length + 1)
+    RunsSrhv (TripleRatchet.logMessageKeyAndStore me s dir seed pqSalt n r parentStateIdx st) tr (tr.length + 1)
       ((tr.append (⟨TREvent.MessageKey s dir seed pqSalt n r parentStateIdx⟩ : TREntry)).append (⟨⟨me, st⟩⟩ : StEntry)) := by
   unfold TripleRatchet.logMessageKeyAndStore
   refine RunsSrhv.bind (RunsSrhv.logEvent _ _) ?_
@@ -668,8 +643,7 @@ def encWire_srhv (st : TRState) (coinsLen ts : Nat) : DY.Bytes :=
   let m := randTerm ts 32; let coinsTerm := randTerm (ts + 1) coinsLen
   let (_, key, pqMsg) := Spqr.spqrSend st.spqr coinsTerm; let (_, seed) := TripleRatchet.kdfCk st.cks
   let keys := trMsgKeys key seed
-  trHonestWireMsg (DY.DiffieHellman.dhPk st.dhs) st.ns st.pn
-    (DY.SymEnc.symEnc keys.cipherKey keys.iv m) pqMsg
+  trHonestWireMsg (DY.DiffieHellman.dhPk st.dhs) st.ns st.pn (DY.SymEnc.symEnc keys.cipherKey keys.iv m) pqMsg
 
 def encMac_srhv (st : TRState) (coinsLen ts : Nat) : DY.Bytes :=
   let coinsTerm := randTerm (ts + 1) coinsLen
@@ -687,12 +661,10 @@ private def encSt_srhv (st : TRState) (coinsLen ts : Nat) : TRState :=
 private def encTr_srhv (tr : ExecTrace) (me : Participant) (stateIdx coinsLen : Nat) (st : TRState) : ExecTrace :=
   let m := randTerm tr.length 32; let coinsTerm := randTerm (tr.length + 1) coinsLen
   let (_, key, _) := Spqr.spqrSend st.spqr coinsTerm; let (_, seed) := TripleRatchet.kdfCk st.cks
-  ((((((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append
-    (⟨coinsLen⟩ : DY.Random.ExecEntryT)).append
+  ((((((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨coinsLen⟩ : DY.Random.ExecEntryT)).append
     (⟨key⟩ : Network.ExecEntryT)).append
     (⟨TREvent.Sent me st.peer (DY.DiffieHellman.dhPk st.dhs) st.ns m⟩ : TREntry)).append
-    (⟨TREvent.MessageKey (st.sessionInfo me) .sender seed key st.ns
-      st.rIdx stateIdx⟩ : TREntry)).append
+    (⟨TREvent.MessageKey (st.sessionInfo me) .sender seed key st.ns st.rIdx stateIdx⟩ : TREntry)).append
     (⟨⟨me, encSt_srhv st coinsLen tr.length⟩⟩ : StEntry)).append
     (⟨encMsg_srhv st coinsLen tr.length⟩ : Network.ExecEntryT)
 
@@ -703,8 +675,7 @@ private theorem trStateStoredAt_le_srhv {me : Participant} {st : TRState} {idx :
 private theorem encrypt_next_cases_stored_srhv (me : Participant) (stateIdx coinsLen : Nat)
     (wrap : Option (Nat × Nat)) (tr : ExecTrace) :
     (Move.encrypt me stateIdx coinsLen (tr.length + 2) wrap).next tr = tr ∨
-    ∃ st : TRState,
-      TRStateStoredAt me st stateIdx tr ∧
+    ∃ st : TRState, TRStateStoredAt me st stateIdx tr ∧
       (Move.encrypt me stateIdx coinsLen (tr.length + 2) wrap).next tr = encTr_srhv tr me stateIdx coinsLen st := by
   rcases hst : ((PersistentLocalState.getLocalState me stateIdx : Traceful TRState).run tr).1 with _ | st
   · left
@@ -714,8 +685,7 @@ private theorem encrypt_next_cases_stored_srhv (me : Participant) (stateIdx coin
     exact h.2
   · by_cases hns : st.ns ≠ TripleRatchet.u32Max
     · right; refine ⟨st, at?_eq_some_of_getLocalState_some hst, ?_⟩
-      have hkey : ((((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append
-          (⟨coinsLen⟩ : DY.Random.ExecEntryT)).append
+      have hkey : ((((tr.append (⟨32⟩ : DY.Random.ExecEntryT)).append (⟨coinsLen⟩ : DY.Random.ExecEntryT)).append
           (⟨(Spqr.spqrSend st.spqr (randTerm (tr.length + 1) coinsLen)).2.1⟩ :
             Network.ExecEntryT)).at? (tr.length + 2) : Option Network.ExecEntryT) =
           some ⟨(Spqr.spqrSend st.spqr (randTerm (tr.length + 1) coinsLen)).2.1⟩ := by
@@ -844,8 +814,7 @@ private theorem move_vis_send_inv_srhv {m : Move} {tr : ExecTrace} {v : VisEntry
         | some ec => rcases ec with ⟨e, c⟩; rcases List.mem_singleton.mp hencSend with rfl; exact Or.inr ⟨e, c, rfl, rfl⟩
   · exact False.elim (exposures_not_send_srhv hv hk)
 
-private theorem runMoves_send_eq_encMsg_stored_srhv :
-    ∀ (ms : List Move) (tr : ExecTrace) {v : VisEntry},
+private theorem runMoves_send_eq_encMsg_stored_srhv : ∀ (ms : List Move) (tr : ExecTrace) {v : VisEntry},
       ownSaltsFrom tr ms = true → v ∈ (runMoves ms tr).2 → v.kind = .send →
       ∃ (me : Participant) (stateIdx : Nat) (st : TRState) (coinsLen ts : Nat),
         TRStateStoredAt me st stateIdx (runMoves ms tr).1 ∧
@@ -868,8 +837,7 @@ private theorem forall₂_eventMatches_send_srhv
     {interpretation : ExternInterpretation} {r₀ : ProtocolSetup} {S : SpqrSem} {g : Ghost} :
     ∀ {acc : List MachineEvent} {vis : List VisEntry} {b_sent : HwBytes},
       List.Forall₂ (EventMatchesEntry interpretation r₀ S g) acc vis → b_sent ∈ sentBodies acc →
-      ∃ (m : HwBytes) (v : VisEntry),
-        .send m ∈ acc ∧ v ∈ vis ∧ v.kind = .send ∧ sentBody m = some b_sent ∧
+      ∃ (m : HwBytes) (v : VisEntry), .send m ∈ acc ∧ v ∈ vis ∧ v.kind = .send ∧ sentBody m = some b_sent ∧
         EventMatchesEntry interpretation r₀ S g (.send m) v
   | [], [], _, _, hb => by simp [sentBodies] at hb
   | ev :: acc, v :: vis, b_sent, List.Forall₂.cons h hd, hb => by
@@ -928,13 +896,11 @@ theorem sent_mem_honest
       subst hlast; rw [hm_eq] at hsb hm_len; exact (preKeySend_sentBody_strip_srhv hm_len hsb).symm
     · rw [hterms] at hsend; exact False.elim hsend
 
-theorem exists_honest_sendMsg_of_pqFromHonest_prov
-    (interpretation : ExternInterpretation)
+theorem exists_honest_sendMsg_of_pqFromHonest_prov (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : SpqrSem) (g : Ghost) (ms : List Move) (acc : List MachineEvent)
     (b : HwBytes) (parsed : SignalMessage) {who : List Participant}
     (hmp : MatchedPrefix interpretation r₀ S who g ms acc) (hfit : SendsFit acc)
-    (hHon : PqFromHonest (sentBodies acc) b)
-    (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed) :
+    (hHon : PqFromHonest (sentBodies acc) b) (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed) :
     ∃ (st_s coins_s : DY.Bytes) (st : TRState) (ts coinsLen : Nat),
       (({ st := st_s, coins := coins_s } : DY.Spqr.SendMsg.SubF DY.Bytes).pack).AttackerKnows (runTraceMoves r₀ ms) ∧
       gamma interpretation S g (({ st := st_s, coins := coins_s } : DY.Spqr.SendMsg.SubF DY.Bytes).pack) =
@@ -956,32 +922,27 @@ theorem exists_honest_sendMsg_of_pqFromHonest_prov
   have hpq_knows : pq_honest.AttackerKnows (runTraceMoves r₀ ms) := by
     have hsp := DY.Concat.attacker_knows_split (DY.Concat.concat wire_s mac_s) wire_s.length (runTraceMoves r₀ ms) hw_knows
     rw [DY.Concat.split_concat] at hsp
-    have hargs := DY.TrWire.attacker_knows_trWireMsg_args
-      messageVersion (DY.DiffieHellman.dhPk st.dhs)
+    have hargs := DY.TrWire.attacker_knows_trWireMsg_args messageVersion (DY.DiffieHellman.dhPk st.dhs)
       st.ns st.pn ct_s pq_honest canonicalVariation (runTraceMoves r₀ ms) hsp.1
     exact hargs.2.2
-  have hb_sent_eq : b_sent =
-      trWireBytes (g.addr wire_s) canonicalVariation
+  have hb_sent_eq : b_sent = trWireBytes (g.addr wire_s) canonicalVariation
         { version := 4, ratchetKey := gamma interpretation S g (DY.DiffieHellman.dhPk st.dhs),
           counter := st.ns.toNat, previousCounter := st.pn.toNat, ciphertext := gamma interpretation S g ct_s }
         (gamma interpretation S g pq_honest) ++ gamma interpretation S g mac_s := by
     rw [← hw_gamma, gamma_concat, gamma_trHonestWireMsg_srhv]
   have hmac_len : (gamma interpretation S g mac_s).length = 8 := length_gamma_computeMac_srhv interpretation S g _ _ _ _
-  have hm_sent' : SignalMessage.tryFrom protoSignalCodec
-      (trWireBytes (g.addr wire_s) canonicalVariation
+  have hm_sent' : SignalMessage.tryFrom protoSignalCodec (trWireBytes (g.addr wire_s) canonicalVariation
         { version := 4, ratchetKey := gamma interpretation S g (DY.DiffieHellman.dhPk st.dhs),
           counter := st.ns.toNat, previousCounter := st.pn.toNat, ciphertext := gamma interpretation S g ct_s }
         (gamma interpretation S g pq_honest) ++ gamma interpretation S g mac_s) = .ok m_sent := by rwa [← hb_sent_eq]
   have hpq_m := tryFrom_trWireBytes_canonical_pqRatchet_srhv hmac_len hm_sent'
   exact ⟨st_s, coins_s, st, ts, coinsLen, hpq_knows, hpq_m.symm.trans hpq_eq, hst_avail, rfl, rfl⟩
 
-theorem exists_honest_sendMsg_of_pqFromHonest
-    (interpretation : ExternInterpretation)
+theorem exists_honest_sendMsg_of_pqFromHonest (interpretation : ExternInterpretation)
     (r₀ : ProtocolSetup) (S : SpqrSem) (g : Ghost) (ms : List Move) (acc : List MachineEvent)
     (b : HwBytes) (parsed : SignalMessage) {who : List Participant}
     (hmp : MatchedPrefix interpretation r₀ S who g ms acc) (hfit : SendsFit acc)
-    (hHon : PqFromHonest (sentBodies acc) b)
-    (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed) :
+    (hHon : PqFromHonest (sentBodies acc) b) (hTryFrom : SignalMessage.tryFrom protoSignalCodec b = .ok parsed) :
     ∃ (st_s coins_s : DY.Bytes),
       (({ st := st_s, coins := coins_s } : DY.Spqr.SendMsg.SubF DY.Bytes).pack).AttackerKnows (runTraceMoves r₀ ms) ∧
       gamma interpretation S g (({ st := st_s, coins := coins_s } : DY.Spqr.SendMsg.SubF DY.Bytes).pack) =

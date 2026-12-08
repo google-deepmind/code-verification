@@ -14,21 +14,21 @@ public import ProofLib.Core.ModelSyscallsPpoll
 import ProofLib.Core.Model
 
 /-!
-# Shared `MachineRelProp`, Oracle, & VFS Frame-Update Helpers (`ProofLib.Core.ModelFsHelpers`)
+# Shared `MachineRelProp` & VFS Frame-Update Helpers (`ProofLib.Core.ModelFsHelpers`)
 
 - **Layer / Role**: Internal engine syscall model (`ProofLib:Proof`, imported **privately** by
   `ProofLib.Core.ModelOracleSyscalls`, `ProofLib.Core.ModelFileSyscalls`, and `ProofLib.Logic.Core`
   with zero `Iris` or `Model` leakage into public `ProofLib.Logic`).
 - **Purpose**: Provides reusable `MachineRelProp` extraction and frame-update lemmas for
-  `fragOracle`, `fragOracleIdx`, `fragFsEntries`, `fragFdOwn`, non-stdio `appendTrace`, and `svc #0`
-  `Program.pureMem.evalInst` frozen-state preservation.
+  `fragFsEntries`, `fragFdOwn`, non-stdio `appendTrace`, and `RawStepAt4` `bupd` precondition
+  weakening.
 -/
 
 set_option autoImplicit false
 
 @[expose] public section
 
-namespace Carbon
+namespace AtomSep
 
 open Arm64 Arm64.Process
 
@@ -53,70 +53,14 @@ theorem rawStepAt4_bupd_pre {word : BitVec 32} {pc : BitVec 64}
     (hstep : RawStepAt4 word pc P Q) :
     RawStepAt4 word pc P' Q := by
   obtain ⟨halign, inst, hdec, hs⟩ := hstep
-  refine ⟨halign, inst, hdec, fun s hrun hpc => ?_⟩
+  refine ⟨halign, inst, hdec, fun s hrun hpc hfetch s' hmstep => ?_⟩
   have h1 :
       iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P') ⊢
         |==> iprop(StateInterp s ∗ ownFrag (fragCodeAt pc (leBytes32 word)) ∗ P) := by
     refine (Iris.BI.sep_mono .rfl
       ((Iris.BI.sep_mono .rfl hpre).trans bupd_frame_left_raw_fs)).trans ?_
     exact bupd_frame_left_raw_fs
-  exact h1.trans ((Iris.BIUpdate.mono (hs s hrun hpc)).trans Iris.BIUpdate.trans)
-
-theorem evalInst_svc_nomem {s sOut : State}
-    (hstd : Syscall.standard s = sOut)
-    (hmem : sOut.mem = s.mem)
-    (htpidr : sOut.tpidrEl0 = s.tpidrEl0)
-    (hsym : sOut.symtab = s.symtab) :
-    Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-  change evalSvc Syscall.standard s = _
-  rw [evalSvc_eq_of_preserves_frozen]
-  · exact hstd
-  · intro a _; rw [hstd, hmem]
-  · rw [hstd, htpidr]
-  · rw [hstd, hsym]
-
-theorem evalInst_svc_writeBytes {s sOut : State} {ea : BitVec 64} {bs : List (BitVec 8)}
-    (hstd : Syscall.standard s = sOut)
-    (hcw : s.mem.canWrite ea bs.length = true)
-    (hmem : sOut.mem = s.mem.writeBytes ea bs)
-    (htpidr : sOut.tpidrEl0 = s.tpidrEl0)
-    (hsym : sOut.symtab = s.symtab) :
-    Program.pureMem.evalInst (.system false 0#16) s = sOut := by
-  change evalSvc Syscall.standard s = _
-  rw [evalSvc_eq_of_preserves_frozen]
-  · exact hstd
-  · intro a hfr; rw [hstd, hmem]; exact writeBytes_preserves_frozen hcw a hfr
-  · rw [hstd, htpidr]
-  · rw [hstd, hsym]
-
-theorem oracle_of_fragOracle {s : State} {dq : Iris.DFrac} {o : Oracle} {bf : MachineFrag}
-    (hrel : MachineRelProp s (fragOracle dq o ⊙ bf)) :
-    s.oracle = o := by
-  have hr : MachineRelProp s (fragOracle dq o) := machineRelProp_mono hrel ⟨bf, rfl⟩
-  have hv : Iris.toAgree (⟨o⟩ : DiscreteVal Oracle) = Iris.toAgree ⟨s.oracle⟩ :=
-    hr.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.2
-  exact congrArg DiscreteVal.val (Iris.toAgree.inj (Iris.OFE.Dist.of_eq (n := 0) hv.symm))
-
-theorem oracleIdx_of_fragOracleIdx {s : State} {lb : Nat} {bf : MachineFrag}
-    (hrel : MachineRelProp s (fragOracleIdx lb ⊙ bf)) :
-    lb ≤ s.oracleIdx := by
-  have hr : MachineRelProp s (fragOracleIdx lb) := machineRelProp_mono hrel ⟨bf, rfl⟩
-  exact hr.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-
-theorem machineRelProp_nextOracle_upd {s : State} {lb : Nat} {bf : MachineFrag}
-    (hrel : MachineRelProp s (fragOracleIdx lb ⊙ bf)) :
-    MachineRelProp s.nextOracle (fragOracleIdx (s.oracleIdx + 1) ⊙ bf) := by
-  rcases hrel with ⟨hr_r, hr_tp, hr_d, hr_c, hr_v, hr_b, hr_p, hr_f, hr_fc, hr_si,
-                    hr_so, hr_se, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_or, hr_oi, hr_sm, hr_sp⟩
-  obtain ⟨hbf_oi, _⟩ := exclOptRel_op_some_frame_none
-    (show ExclOptRel (fun k => k ≤ s.oracleIdx) ((fragOracleIdx lb).oracleIdx • bf.oracleIdx)
-      from hr_oi)
-  refine ⟨hr_r, hr_tp, hr_d, hr_c, hr_v, hr_b, hr_p, hr_f, hr_fc, hr_si,
-          hr_so, hr_se, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_or, ?_, hr_sm, hr_sp⟩
-  change ExclOptRel (fun k => k ≤ s.oracleIdx + 1)
-    ((fragOracleIdx (s.oracleIdx + 1)).oracleIdx • bf.oracleIdx)
-  rw [hbf_oi]
-  exact Nat.le_refl _
+  exact h1.trans ((Iris.BIUpdate.mono (hs s hrun hpc hfetch s' hmstep)).trans Iris.BIUpdate.trans)
 
 theorem entries_of_fragFsEntries {s : State} {dq : Iris.DFrac}
     {entries : FsPath → Option FsEntry} {bf : MachineFrag}
@@ -152,7 +96,7 @@ theorem machineRelProp_update_fdOwn {s : State} {fd : BitVec 64}
   have hfrag_fd : (fragFdOwn fd (.own 1) desc).fds fd = some (.own 1, Iris.toAgree ⟨desc⟩) := by
     simp [fragFdOwn, hbeq0]
   rcases hrel with ⟨hr_r, hr_tp, hr_d, hr_c, hr_v, hr_b, hr_p, hr_f, hr_fc, hr_si,
-                    hr_so, hr_se, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_or, hr_oi⟩
+                    hr_so, hr_se, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
   have hbf_fd_none : bf.fds fd = none := by
     cases hbff : bf.fds fd with
     | none => rfl
@@ -165,7 +109,7 @@ theorem machineRelProp_update_fdOwn {s : State} {fd : BitVec 64}
       obtain ⟨_, hdq_op, _⟩ := hr_f fd _ hl
       exact False.elim (Iris.DFrac.own_whole_exclusive.exclusive0_l dq2 hdq_op.validN)
   refine ⟨hr_r, hr_tp, hr_d, hr_c, hr_v, hr_b, hr_p, ?_, ?_, ?_,
-          hr_so, hr_se, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_or, hr_oi⟩
+          hr_so, hr_se, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
   · intro k x hk_x
     by_cases hk : k = fd
     · subst hk
@@ -212,7 +156,7 @@ theorem machineRelProp_update_fsEntries {s : State}
     MachineRelProp (s.setFs { s.fs with entries := entries' })
       (fragFsEntries (.own 1) entries' ⊙ bf) := by
   rcases hrel with ⟨hr_r, hr_tp, hr_d, hr_c, hr_v, hr_b, hr_p, hr_f, hr_fc, hr_si,
-                    hr_so, hr_se, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_or, hr_oi⟩
+                    hr_so, hr_se, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
   have hbf_fs_none : bf.fsEntries = none := by
     cases hbff : bf.fsEntries with
     | none => rfl
@@ -225,7 +169,7 @@ theorem machineRelProp_update_fsEntries {s : State}
       rw [hl] at hr_fs
       exact False.elim (Iris.DFrac.own_whole_exclusive.exclusive0_l dq2 hr_fs.1.validN)
   refine ⟨hr_r, hr_tp, hr_d, hr_c, hr_v, hr_b, hr_p, hr_f, hr_fc, hr_si,
-          hr_so, hr_se, ?_, hr_vas, hr_sa, hr_sas, hr_excl, hr_or, hr_oi⟩
+          hr_so, hr_se, ?_, hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
   change DfracAgreeOptRel entries' ((fragFsEntries (.own 1) entries').fsEntries • bf.fsEntries)
   rw [hbf_fs_none]
   exact ⟨Iris.DFrac.valid_own_one, rfl⟩
@@ -236,9 +180,9 @@ theorem machineRelProp_appendTrace_nonstdio {s : State} {evs : List TraceEvent} 
     (hrel : MachineRelProp s f) :
     MachineRelProp (s.appendTrace evs) f := by
   rcases hrel with ⟨hr_r, hr_tp, hr_d, hr_c, hr_v, hr_b, hr_p, hr_f, hr_fc, hr_si,
-                    hr_so, hr_se, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_or, hr_oi⟩
+                    hr_so, hr_se, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
   refine ⟨hr_r, hr_tp, hr_d, hr_c, hr_v, hr_b, hr_p, hr_f, hr_fc, hr_si,
-          ?_, ?_, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_or, hr_oi⟩
+          ?_, ?_, hr_fs, hr_vas, hr_sa, hr_sas, hr_excl, hr_sm, hr_sp⟩
   · show ExclOptRel (fun r => ProcessOutcome.traceStreamBytes .stdout (s.trace ++ evs) = r) f.stdout
     rw [traceStreamBytes_append, hout, List.append_nil]
     exact hr_so
@@ -246,4 +190,4 @@ theorem machineRelProp_appendTrace_nonstdio {s : State} {evs : List TraceEvent} 
     rw [traceStreamBytes_append, herr, List.append_nil]
     exact hr_se
 
-end Carbon
+end AtomSep

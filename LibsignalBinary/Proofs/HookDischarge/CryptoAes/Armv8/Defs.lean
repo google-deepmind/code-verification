@@ -28,7 +28,7 @@ set_option autoImplicit false
 namespace LibsignalBinary.Proofs.HookDischarge.CryptoAes.Armv8.Defs
 
 open Arm64
-open Carbon (SepProp Dfrac ptsToU128 sepConj)
+open AtomSep (SepProp Dfrac ptsToU128 sepConj)
 
 /-! ## 1. Elementary `evalAesOp` Symmetry & `vd`-Irrelevance Lemmas -/
 

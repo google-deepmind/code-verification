@@ -48,11 +48,11 @@ namespace LibsignalBinary.Proofs.Cli.HandshakeDecryptPrekeyPrev1e
 
 open Arm64
 open Arm64.Process (ProcessOutcome)
-open Carbon (AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
+open AtomSep (AbiCallOk MachineRegs CalleeSavedPreserved SepProp SepPersistent Dfrac Entails
   emp ptsTo ptsToU32 ptsToU64 ptsToUninit regsOwn Reaches emp_sepConj sepConj_emp sepConj_assoc
   sepConj_mono_left sepConj_mono_right sepExists_intro sepExists_sepConj_left sepImp_mp_symm
   pure_sepConj_intro_left pure_sepConj_elim_left ptsTo_nil ptsTo_append)
-open Carbon.ObjLink (LinkPlacement CodeAtomLoaded)
+open AtomSep.ObjLink (LinkPlacement CodeAtomLoaded)
 open VerifiedLibraries.Mallocng (MallocngIface)
 open VerifiedLibraries.Mallocng.Pure (MAX_MALLOC_REQ mallocPhysCost mallocSlotsCost)
 open VerifiedLibraries.RustStd (rustAllocSym)

@@ -47,13 +47,11 @@ open CryptoVerification.LibsignalSpqrV1
 
 @[simp]
 theorem states_init_a_eq_ok (F : ShaCompress) (authKey : List (BitVec 8)) :
-    States.init_a spqrPolyApi (spqrAuthApi F) authKey =
-      .ok (initV1State F .a2b authKey) := rfl
+    States.init_a spqrPolyApi (spqrAuthApi F) authKey = .ok (initV1State F .a2b authKey) := rfl
 
 @[simp]
 theorem states_init_b_eq_ok (F : ShaCompress) (authKey : List (BitVec 8)) :
-    States.init_b spqrPolyApi (spqrAuthApi F) authKey =
-      .ok (initV1State F .b2a authKey) := rfl
+    States.init_b spqrPolyApi (spqrAuthApi F) authKey = .ok (initV1State F .b2a authKey) := rfl
 
 /-- `PqRatchetState` built by `spqr::initial_state` on V1 direction `d` and `auth_key = k`. -/
 @[expose] def is1StateRaw (F : ShaCompress) (d : Direction) (k : List (BitVec 8)) : PqRatchetState :=
@@ -70,12 +68,10 @@ theorem is1StateRaw_rawPqState_le (F : ShaCompress) (d : Direction) (k : List (B
   have h : CryptoVerification.SpqrV1.Top.StateSize.SymP3.rawV1State (initV1State F d k).into_pb ≤ 424 := by
     cases d with
     | a2b =>
-      have := (CryptoVerification.SpqrV1.Top.StateSize.SymP3.States.init_a_raw_le
-        (states_init_a_eq_ok F k)).1
+      have := (CryptoVerification.SpqrV1.Top.StateSize.SymP3.States.init_a_raw_le (states_init_a_eq_ok F k)).1
       omega
     | b2a =>
-      exact (CryptoVerification.SpqrV1.Top.StateSize.SymP3.States.init_b_raw_le
-        (states_init_b_eq_ok F k)).1
+      exact (CryptoVerification.SpqrV1.Top.StateSize.SymP3.States.init_b_raw_le (states_init_b_eq_ok F k)).1
   simp only [CryptoVerification.SpqrV1.Top.StateSize.SymP3.rawPqState, is1StateRaw,
     CryptoVerification.SpqrV1.Top.StateSize.SymP3.optRaw_some,
     CryptoVerification.SpqrV1.Top.StateSize.SymP3.optRaw_none,
@@ -93,8 +89,7 @@ theorem is1StateRaw_encodeRaw_length_lt (F : ShaCompress) (d : Direction) (k : L
 theorem is1StateRaw_encodeRaw_length_lt_2_32 (F : ShaCompress) (d : Direction) (k : List (BitVec 8))
     (hk : 1176 + k.length < 2 ^ 32) :
     (PqRatchetState.encodeRaw (is1StateRaw F d k)).length < 2 ^ 32 := by
-  have h1 := CryptoVerification.SpqrV1.Top.StateSize.SymP3.encodeState_length_le_rawPqState
-    (is1StateRaw F d k)
+  have h1 := CryptoVerification.SpqrV1.Top.StateSize.SymP3.encodeState_length_le_rawPqState (is1StateRaw F d k)
   have h2 := is1StateRaw_rawPqState_le F d k
   change (PqRatchetState.encodeRaw _).length ≤ _ at h1
   omega

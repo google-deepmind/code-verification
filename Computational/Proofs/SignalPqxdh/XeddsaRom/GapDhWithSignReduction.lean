@@ -38,9 +38,7 @@ open _root_.SignalPqxdh (
   GapDhAdv gapDhExp GapDH WellFormedPrimitivesδ
   sampleScalar32
 )
-open Computational.Proofs.SignalPqxdh.XeddsaRom.PrimeL25519 (
-  clampedScalarZMod
-)
+open Computational.Proofs.SignalPqxdh.XeddsaRom.PrimeL25519 (clampedScalarZMod)
 open Computational.Proofs.SignalPqxdh.XeddsaRom.Statements (
   sha512RoSpec Sha512RoComp sha512RoImpl
   xeddsaSignRo xeddsaVerifyRo primRoStep primRoImpl primBaseRoImpl
@@ -66,51 +64,27 @@ private theorem simulateQ_liftProbToGapDh {α : Type} (P : Primitives)
     simulateQ (primBaseImpl P + ddhImpl) (liftProbToGapDh mx) = mx := by
   unfold liftProbToGapDh
   induction mx using OracleComp.inductionOn with
-  | pure a =>
-      simp [simulateQ_pure]
+  | pure a => simp [simulateQ_pure]
   | query_bind k cont ih =>
-      simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query,
-        OracleQuery.cont_query, id_map, QueryImpl.add_apply_inl, primBaseImpl,
-        QueryImpl.ofLift_apply]
-      congr 1
-      funext u
-      exact ih u
+    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
+      id_map, QueryImpl.add_apply_inl, primBaseImpl, QueryImpl.ofLift_apply]
+    exact congrArg _ (funext ih)
 
-private theorem isQueryBoundP_ddh_liftProbToGapDh {α : Type} (mx : ProbComp α) :
-    (liftProbToGapDh mx).IsQueryBoundP (fun q => q.isRight = true) 0 := by
+private theorem isQueryBoundP_liftProbToGapDh {α : Type} (mx : ProbComp α)
+    (pred : (PrimBaseSpec + gapDhOracleSpec).Domain → Prop) [DecidablePred pred]
+    (h0 : ∀ k, ¬ pred (.inl (.inl k))) :
+    (liftProbToGapDh mx).IsQueryBoundP pred 0 := by
   unfold liftProbToGapDh
   induction mx using OracleComp.inductionOn with
-  | pure a =>
-      simp [simulateQ_pure]
+  | pure a => simp [simulateQ_pure]
   | query_bind k cont ih =>
-      rw [simulateQ_bind]
-      have hq :
-          (liftM ((PrimBaseSpec + gapDhOracleSpec).query (.inl (.inl k))) :
-            OracleComp (PrimBaseSpec + gapDhOracleSpec) (Fin (k + 1))).IsQueryBoundP
-            (fun q => q.isRight = true) 0 := by
-        rw [isQueryBoundP_query_iff]
-        intro hp
-        simp at hp
-      simpa only [simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map,
-        Nat.zero_add] using isQueryBoundP_bind hq (fun u _ => ih u)
-
-private theorem isQueryBoundP_prim_liftProbToGapDh {α : Type} (mx : ProbComp α) :
-    (liftProbToGapDh mx).IsQueryBoundP (fun q => isPrimQuery q = true) 0 := by
-  unfold liftProbToGapDh
-  induction mx using OracleComp.inductionOn with
-  | pure a =>
-      simp [simulateQ_pure]
-  | query_bind k cont ih =>
-      rw [simulateQ_bind]
-      have hq :
-          (liftM ((PrimBaseSpec + gapDhOracleSpec).query (.inl (.inl k))) :
-            OracleComp (PrimBaseSpec + gapDhOracleSpec) (Fin (k + 1))).IsQueryBoundP
-            (fun q => isPrimQuery q = true) 0 := by
-        rw [isQueryBoundP_query_iff]
-        intro hp
-        simp [isPrimQuery] at hp
-      simpa only [simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map,
-        Nat.zero_add] using isQueryBoundP_bind hq (fun u _ => ih u)
+    rw [simulateQ_bind]
+    have hq : (liftM ((PrimBaseSpec + gapDhOracleSpec).query (.inl (.inl k))) :
+        OracleComp (PrimBaseSpec + gapDhOracleSpec) (Fin (k + 1))).IsQueryBoundP pred 0 := by
+      rw [isQueryBoundP_query_iff]
+      exact fun hp => absurd hp (h0 k)
+    simpa only [simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query, id_map,
+      Nat.zero_add] using isQueryBoundP_bind hq (fun u _ => ih u)
 
 def primStepInGapDh (P : Primitives) :
     QueryImpl primSpec
@@ -125,35 +99,22 @@ def primStepInGapDh (P : Primitives) :
           OracleComp (PrimBaseSpec + gapDhOracleSpec) (primSpec.Range pq))
 
 private theorem simulateQ_primStepInGapDh_run (P : Primitives)
-    (ddhImpl : QueryImpl gapDhOracleSpec ProbComp)
-    (pq : PrimQuery) (c : sha512RoSpec.QueryCache) :
-    simulateQ (primBaseImpl P + ddhImpl) ((primStepInGapDh P pq).run c) =
-      (primRoImpl P pq).run c := by
-  cases pq <;>
-    first
+    (ddhImpl : QueryImpl gapDhOracleSpec ProbComp) (pq : PrimQuery) (c : sha512RoSpec.QueryCache) :
+    simulateQ (primBaseImpl P + ddhImpl) ((primStepInGapDh P pq).run c) = (primRoImpl P pq).run c := by
+  cases pq <;> first
     | exact simulateQ_liftProbToGapDh P ddhImpl _
     | simp [primStepInGapDh, primRoImpl, primRoStep, simulateQ_map, simulateQ_query,
         OracleQuery.input_query, OracleQuery.cont_query, primBaseImpl, primImpl]
 
-private theorem isQueryBoundP_ddh_primStepInGapDh (P : Primitives)
-    (pq : PrimQuery) (c : sha512RoSpec.QueryCache) :
-    ((primStepInGapDh P pq).run c).IsQueryBoundP (fun q => q.isRight = true) 0 := by
-  cases pq <;>
-    first
-    | exact isQueryBoundP_ddh_liftProbToGapDh _
+private theorem isQueryBoundP_primStepInGapDh (P : Primitives) (pq : PrimQuery) (c : sha512RoSpec.QueryCache)
+    (pred : (PrimBaseSpec + gapDhOracleSpec).Domain → Prop) [DecidablePred pred] {b : ℕ}
+    (h0 : ∀ k, ¬ pred (.inl (.inl k))) (hp : pred (.inl (.inr pq)) → 0 < b) :
+    ((primStepInGapDh P pq).run c).IsQueryBoundP pred b := by
+  cases pq <;> first
+    | exact (isQueryBoundP_liftProbToGapDh _ pred h0).mono (Nat.zero_le b)
     | (dsimp only [primStepInGapDh, StateT.run, StateT.mk]
        rw [isQueryBoundP_map_iff, isQueryBoundP_query_iff]
-       intro hp; simp at hp)
-
-private theorem isQueryBoundP_prim_primStepInGapDh (P : Primitives)
-    (pq : PrimQuery) (c : sha512RoSpec.QueryCache) :
-    ((primStepInGapDh P pq).run c).IsQueryBoundP (fun q => isPrimQuery q = true) 1 := by
-  cases pq <;>
-    first
-    | exact (isQueryBoundP_prim_liftProbToGapDh _).mono (Nat.zero_le 1)
-    | (dsimp only [primStepInGapDh, StateT.run, StateT.mk]
-       rw [isQueryBoundP_map_iff, isQueryBoundP_query_iff]
-       intro _; exact Nat.zero_lt_one)
+       exact hp)
 
 /-- `XeddsaRomOracleSpec` handler inside `GapDhAdv` simulating XEdDSA signing at candidate sign bit
 `bSim` while forwarding DDH and non-XEdDSA primitive queries to the challenger. -/
@@ -177,124 +138,89 @@ def simStep (P : Primitives) (U : Bytes) (bSim : UInt8) :
 private theorem simulateQ_simStep_run (P : Primitives)
     (isValidDhTriple : Bytes → Bytes → Bytes → Bool) (U : Bytes) (bSim : UInt8)
     (q : XeddsaRomOracleSpec.Domain) (c : sha512RoSpec.QueryCache) :
-    let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) =>
-      pure (isValidDhTriple X Y Z)
-    let sigRo : QueryImpl sigOracleSpec Sha512RoComp := fun (.sign m) =>
-      xeddsaSimSign P U bSim m
-    let ddhRo : QueryImpl gapDhOracleSpec Sha512RoComp := fun (X, Y, Z) =>
-      pure (isValidDhTriple X Y Z)
+    let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
+    let sigRo : QueryImpl sigOracleSpec Sha512RoComp := fun (.sign m) => xeddsaSimSign P U bSim m
+    let ddhRo : QueryImpl gapDhOracleSpec Sha512RoComp := fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
     simulateQ (primBaseImpl P + ddhImpl) ((simStep P U bSim q).run c) =
       ((primBaseRoImpl P + (sigRo + ddhRo)) q).run c := by
   dsimp only
   rcases q with (((k | pq) | bs) | (⟨m⟩ | ⟨X, Y, Z⟩))
-  · simp [simStep, simulateQ_query, OracleQuery.input_query,
-      OracleQuery.cont_query, primBaseImpl, primBaseRoImpl,
-      QueryImpl.ofLift_apply, StateT.run_monadLift, map_eq_bind_pure_comp]
+  · simp [simStep, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
+      primBaseImpl, primBaseRoImpl, QueryImpl.ofLift_apply, StateT.run_monadLift, map_eq_bind_pure_comp]
   · simp only [simStep, QueryImpl.add_apply_inl, QueryImpl.add_apply_inr, primBaseRoImpl]
     exact simulateQ_primStepInGapDh_run P _ pq c
   · simp [simStep, simulateQ_liftProbToGapDh, primBaseRoImpl]
   · simp [simStep, simulateQ_liftProbToGapDh]
-  · simp [simStep, simulateQ_map, simulateQ_query, OracleQuery.input_query,
-      OracleQuery.cont_query]
+  · simp [simStep, simulateQ_map, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query]
 
 private theorem simulateQ_simStep_oa {α : Type} (P : Primitives)
     (isValidDhTriple : Bytes → Bytes → Bytes → Bool) (U : Bytes) (bSim : UInt8)
     (oa : OracleComp XeddsaRomOracleSpec α) (c : sha512RoSpec.QueryCache) :
-    let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) =>
-      pure (isValidDhTriple X Y Z)
-    let sigRo : QueryImpl sigOracleSpec Sha512RoComp := fun (.sign m) =>
-      xeddsaSimSign P U bSim m
-    let ddhRo : QueryImpl gapDhOracleSpec Sha512RoComp := fun (X, Y, Z) =>
-      pure (isValidDhTriple X Y Z)
+    let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
+    let sigRo : QueryImpl sigOracleSpec Sha512RoComp := fun (.sign m) => xeddsaSimSign P U bSim m
+    let ddhRo : QueryImpl gapDhOracleSpec Sha512RoComp := fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
     simulateQ (primBaseImpl P + ddhImpl) ((simulateQ (simStep P U bSim) oa).run c) =
       (simulateQ (primBaseRoImpl P + (sigRo + ddhRo)) oa).run c := by
-  let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) =>
-    pure (isValidDhTriple X Y Z)
-  let sigRo : QueryImpl sigOracleSpec Sha512RoComp := fun (.sign m) =>
-    xeddsaSimSign P U bSim m
-  let ddhRo : QueryImpl gapDhOracleSpec Sha512RoComp := fun (X, Y, Z) =>
-    pure (isValidDhTriple X Y Z)
-  change simulateQ (primBaseImpl P + ddhImpl) ((simulateQ (simStep P U bSim) oa).run c) =
-    (simulateQ (primBaseRoImpl P + (sigRo + ddhRo)) oa).run c
+  intro ddhImpl sigRo ddhRo
   induction oa using OracleComp.inductionOn generalizing c with
-  | pure a =>
-      simp [simulateQ_pure]
+  | pure a => simp [simulateQ_pure]
   | query_bind q cont ih =>
-      rw [simulateQ_query_bind, StateT.run_bind, simulateQ_bind,
-        simulateQ_query_bind, StateT.run_bind]
-      have hstep := simulateQ_simStep_run P isValidDhTriple U bSim q c
-      dsimp only at hstep
-      change (simulateQ (primBaseImpl P + ddhImpl) ((simStep P U bSim q).run c) >>= _) =
-        (((primBaseRoImpl P + (sigRo + ddhRo)) q).run c >>= _)
-      rw [hstep]
-      congr 1
-      funext p
-      exact ih p.1 p.2
+    rw [simulateQ_query_bind, StateT.run_bind, simulateQ_bind, simulateQ_query_bind, StateT.run_bind]
+    have hstep := simulateQ_simStep_run P isValidDhTriple U bSim q c
+    change (simulateQ (primBaseImpl P + ddhImpl) ((simStep P U bSim q).run c) >>= _) = _
+    rw [hstep]
+    exact congrArg _ (funext fun p => ih p.1 p.2)
 
-def simRunInGapDh (P : Primitives) (A : GapDhWithSignRoAdv)
-    (bSim : UInt8) (U V : Bytes) :
+def simRunInGapDh (P : Primitives) (A : GapDhWithSignRoAdv) (bSim : UInt8) (U V : Bytes) :
     OracleComp (PrimBaseSpec + gapDhOracleSpec) Bytes :=
   (simulateQ (simStep P U bSim) (A.run U V)).run' ∅
 
 private theorem simulateQ_simRunInGapDh (P : Primitives)
-    (isValidDhTriple : Bytes → Bytes → Bytes → Bool)
-    (A : GapDhWithSignRoAdv) (bSim : UInt8) (U V : Bytes) :
-    let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) =>
-      pure (isValidDhTriple X Y Z)
+    (isValidDhTriple : Bytes → Bytes → Bytes → Bool) (A : GapDhWithSignRoAdv) (bSim : UInt8) (U V : Bytes) :
+    let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
     simulateQ (primBaseImpl P + ddhImpl) (simRunInGapDh P A bSim U V) =
       gapDhWithSignSimRun P isValidDhTriple U V bSim A := by
   dsimp only
   unfold simRunInGapDh gapDhWithSignSimRun
-  rw [StateT.run'_eq, StateT.run'_eq, simulateQ_map,
-    simulateQ_simStep_oa P isValidDhTriple U bSim (A.run U V) ∅]
+  rw [StateT.run'_eq, StateT.run'_eq, simulateQ_map, simulateQ_simStep_oa]
+
+private theorem isQueryBoundP_simRunInGapDh (P : Primitives) (A : GapDhWithSignRoAdv) (bSim : UInt8) (U V : Bytes)
+    {pIn : XeddsaRomOracleSpec.Domain → Prop} [DecidablePred pIn]
+    {pOut : (PrimBaseSpec + gapDhOracleSpec).Domain → Prop} [DecidablePred pOut] {n : ℕ}
+    (hA : (A.run U V).IsQueryBoundP pIn n)
+    (h0 : ∀ k, ¬ pOut (.inl (.inl k)))
+    (hp : ∀ pq, pOut (.inl (.inr pq)) → pIn (.inl (.inl (.inr pq))))
+    (hd : ∀ dq, pOut (.inr dq) → pIn (.inr (.inr dq))) :
+    (simRunInGapDh P A bSim U V).IsQueryBoundP pOut n := by
+  unfold simRunInGapDh
+  rw [StateT.run'_eq, isQueryBoundP_map_iff]
+  refine hA.simulateQ_run_StateT_of_step (fun q c => ?_) ∅
+  rcases q with (((k | pq) | bs) | (⟨m⟩ | dq))
+  · simp only [simStep, StateT.run, StateT.mk, isQueryBoundP_map_iff, isQueryBoundP_query_iff]
+    exact fun h => absurd h (h0 k)
+  · exact isQueryBoundP_primStepInGapDh P pq c pOut h0 fun h => by simp [hp pq h]
+  · exact (isQueryBoundP_liftProbToGapDh _ pOut h0).mono (Nat.zero_le _)
+  · exact (isQueryBoundP_liftProbToGapDh _ pOut h0).mono (Nat.zero_le _)
+  · simp only [simStep, StateT.run, StateT.mk, isQueryBoundP_map_iff, isQueryBoundP_query_iff]
+    exact fun h => by simp [hd dq h]
 
 private theorem isQueryBoundP_ddh_simRunInGapDh (P : Primitives)
     {A : GapDhWithSignRoAdv} (hA : A.Bounded) (bSim : UInt8) (U V : Bytes) :
-    (simRunInGapDh P A bSim U V).IsQueryBoundP (fun q => q.isRight = true) A.q_ddh := by
-  unfold simRunInGapDh
-  rw [StateT.run'_eq, isQueryBoundP_map_iff]
-  refine (hA.1 U V).simulateQ_run_StateT_of_step (fun q c => ?_) ∅
-  rcases q with (((k | pq) | bs) | (⟨m⟩ | dq))
-  · simp only [simStep, StateT.run, StateT.mk, isRomDdhChalQuery, Bool.false_eq_true, ↓reduceIte,
-      isQueryBoundP_map_iff, isQueryBoundP_query_iff]
-    intro hp; simp at hp
-  · simp only [simStep, isRomDdhChalQuery, Bool.false_eq_true, ↓reduceIte]
-    exact isQueryBoundP_ddh_primStepInGapDh P pq c
-  · simp only [simStep, StateT.run, StateT.mk, isRomDdhChalQuery, Bool.false_eq_true, ↓reduceIte]
-    exact isQueryBoundP_ddh_liftProbToGapDh _
-  · simp only [simStep, StateT.run, StateT.mk, isRomDdhChalQuery, Bool.false_eq_true, ↓reduceIte]
-    exact isQueryBoundP_ddh_liftProbToGapDh _
-  · simp only [simStep, StateT.run, StateT.mk, isRomDdhChalQuery, ↓reduceIte,
-      isQueryBoundP_map_iff, isQueryBoundP_query_iff]
-    intro _; exact Nat.zero_lt_one
+    (simRunInGapDh P A bSim U V).IsQueryBoundP (fun q => q.isRight = true) A.q_ddh :=
+  isQueryBoundP_simRunInGapDh P A bSim U V (hA.1 U V) (by simp) (by simp) (by simp [isRomDdhChalQuery])
 
 private theorem isQueryBoundP_prim_simRunInGapDh (P : Primitives)
     {A : GapDhWithSignRoAdv} (hA : A.Bounded) (bSim : UInt8) (U V : Bytes) :
-    (simRunInGapDh P A bSim U V).IsQueryBoundP (fun q => isPrimQuery q = true) A.q_prim := by
-  unfold simRunInGapDh
-  rw [StateT.run'_eq, isQueryBoundP_map_iff]
-  refine (hA.2.2.1 U V).simulateQ_run_StateT_of_step (fun q c => ?_) ∅
-  rcases q with (((k | pq) | bs) | (⟨m⟩ | dq))
-  · simp only [simStep, StateT.run, StateT.mk, isRomPrimQuery, Bool.false_eq_true, ↓reduceIte,
-      isQueryBoundP_map_iff, isQueryBoundP_query_iff]
-    intro hp; simp [isPrimQuery] at hp
-  · simp only [simStep, isRomPrimQuery, ↓reduceIte]
-    exact isQueryBoundP_prim_primStepInGapDh P pq c
-  · simp only [simStep, StateT.run, StateT.mk, isRomPrimQuery, Bool.false_eq_true, ↓reduceIte]
-    exact isQueryBoundP_prim_liftProbToGapDh _
-  · simp only [simStep, StateT.run, StateT.mk, isRomPrimQuery, Bool.false_eq_true, ↓reduceIte]
-    exact isQueryBoundP_prim_liftProbToGapDh _
-  · simp only [simStep, StateT.run, StateT.mk, isRomPrimQuery, Bool.false_eq_true, ↓reduceIte,
-      isQueryBoundP_map_iff, isQueryBoundP_query_iff]
-    intro hp; simp [isPrimQuery] at hp
+    (simRunInGapDh P A bSim U V).IsQueryBoundP (fun q => isPrimQuery q = true) A.q_prim :=
+  isQueryBoundP_simRunInGapDh P A bSim U V (hA.2.2.1 U V) (by simp [isPrimQuery])
+    (by simp [isRomPrimQuery]) (by simp [isPrimQuery])
 
 private def gapDhExpAt (P : Primitives)
     (isValidDhTriple : Bytes → Bytes → Bytes → Bool) (pow8 : Bytes → Bytes)
     (u v : Bytes) (B : GapDhAdv) : ProbComp Bool := do
   let U := P.x25519Base u
   let V := P.x25519Base v
-  let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) =>
-    pure (isValidDhTriple X Y Z)
+  let ddhImpl : QueryImpl gapDhOracleSpec ProbComp := fun (X, Y, Z) => pure (isValidDhTriple X Y Z)
   let Z ← simulateQ (primBaseImpl P + ddhImpl) (B.run U V)
   return (pow8 Z == pow8 (P.x25519 u V))
 
@@ -304,10 +230,8 @@ private theorem evalDist_bind_true_le_const_mul {α : Type}
     𝒟[mx >>= f] {true} ≤ c * 𝒟[mx >>= g] {true} := by
   let : MeasurableSpace α := ⊤
   let : MeasurableSpace Bool := ⊤
-  rw [evalDist_bind_of_discrete,
-    Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable,
-    evalDist_bind_of_discrete,
-    Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable,
+  rw [evalDist_bind_of_discrete, Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable,
+    evalDist_bind_of_discrete, Measure.bind_apply MeasurableSet.of_discrete Measurable.of_discrete.aemeasurable,
     ← lintegral_const_mul c Measurable.of_discrete]
   exact lintegral_mono hfg
 
@@ -322,55 +246,32 @@ def gapDhAdv1A (P : Primitives) (A : GapDhWithSignRoAdv) : GapDhAdv where
   q_prim := A.q_prim
 
 private theorem gapDhAdv1A_bounded (P : Primitives) {A : GapDhWithSignRoAdv} (hA : A.Bounded) :
-    (gapDhAdv1A P A).Bounded := by
-  refine ⟨fun U V => ?_, fun U V => ?_⟩
-  · dsimp only [gapDhAdv1A]
-    simpa only [Nat.zero_add] using
-      isQueryBoundP_bind (isQueryBoundP_ddh_liftProbToGapDh ($ᵗ Bool))
-        (fun coin _ => isQueryBoundP_ddh_simRunInGapDh P hA (if coin then 1 else 0) U V)
-  · dsimp only [gapDhAdv1A]
-    simpa only [Nat.zero_add] using
-      isQueryBoundP_bind (isQueryBoundP_prim_liftProbToGapDh ($ᵗ Bool))
-        (fun coin _ => isQueryBoundP_prim_simRunInGapDh P hA (if coin then 1 else 0) U V)
-
-private theorem gapDhExpAt_adv1A (P : Primitives)
-    (isValidDhTriple : Bytes → Bytes → Bytes → Bool) (pow8 : Bytes → Bytes)
-    (u v : Bytes) (A : GapDhWithSignRoAdv) :
-    gapDhExpAt P isValidDhTriple pow8 u v (gapDhAdv1A P A) =
-      (($ᵗ Bool) >>= fun coin =>
-        gapDhWithSignSimExpAt P isValidDhTriple pow8 u v (if coin then 1 else 0) A) := by
-  unfold gapDhExpAt gapDhAdv1A gapDhWithSignSimExpAt
-  dsimp only
-  rw [simulateQ_bind, simulateQ_liftProbToGapDh, bind_assoc]
-  congr 1
-  funext coin
-  rw [simulateQ_simRunInGapDh]
+    (gapDhAdv1A P A).Bounded :=
+  ⟨fun U V => (isQueryBoundP_bind (isQueryBoundP_liftProbToGapDh ($ᵗ Bool) _ (by simp))
+      (fun coin _ => isQueryBoundP_ddh_simRunInGapDh P hA (if coin then 1 else 0) U V)).mono
+          (by simp [gapDhAdv1A]),
+   fun U V => (isQueryBoundP_bind (isQueryBoundP_liftProbToGapDh ($ᵗ Bool) _ (by simp [isPrimQuery]))
+      (fun coin _ => isQueryBoundP_prim_simRunInGapDh P hA (if coin then 1 else 0) U V)).mono
+          (by simp [gapDhAdv1A])⟩
 
 private theorem simExpAt_le_two_mul_gapDhExpAt_adv1A (P : Primitives) (C : XeddsaCurveWitness P)
     (isValidDhTriple : Bytes → Bytes → Bytes → Bool) (pow8 : Bytes → Bytes)
     (u v : Bytes) (A : GapDhWithSignRoAdv) :
-    𝒟[gapDhWithSignSimExpAt P isValidDhTriple pow8 u v
-        (C.edSign (clampedScalarZMod u)) A] {true} ≤
+    𝒟[gapDhWithSignSimExpAt P isValidDhTriple pow8 u v (C.edSign (clampedScalarZMod u)) A] {true} ≤
       2 * 𝒟[gapDhExpAt P isValidDhTriple pow8 u v (gapDhAdv1A P A)] {true} := by
   let : MeasurableSpace Bool := ⊤
   let f : Bool → ProbComp Bool := fun coin =>
     gapDhWithSignSimExpAt P isValidDhTriple pow8 u v (if coin then 1 else 0) A
-  rw [gapDhExpAt_adv1A, ← prEvent_eq_evalDist_singleton, ← prEvent_eq_evalDist_singleton]
-  have hsum :
-      Pr{let y ← ($ᵗ Bool) >>= f}[y = true] =
-        (2 : ℝ≥0∞)⁻¹ * Pr{let y ← f true}[y = true] +
-          (2 : ℝ≥0∞)⁻¹ * Pr{let y ← f false}[y = true] := by
-    rw [prEvent_bind_eq_sum_fintype ($ᵗ Bool) f (fun y => y = true), Fintype.sum_bool,
-      SampleableType.prEvent_uniformSample_eq_singleton,
-      SampleableType.prEvent_uniformSample_eq_singleton]
-    simp [Fintype.card_bool]
-  have htwo :
-      2 * Pr{let y ← ($ᵗ Bool) >>= f}[y = true] =
-        Pr{let y ← f true}[y = true] + Pr{let y ← f false}[y = true] := by
-    rw [hsum, mul_add, ← mul_assoc, ← mul_assoc,
-      ENNReal.mul_inv_cancel (by norm_num) (by norm_num), one_mul, one_mul]
-  change Pr{let y ← _}[y = true] ≤ 2 * Pr{let y ← ($ᵗ Bool) >>= f}[y = true]
-  rw [htwo]
+  have hadv : gapDhExpAt P isValidDhTriple pow8 u v (gapDhAdv1A P A) = (($ᵗ Bool) >>= f) := by
+    unfold gapDhExpAt gapDhAdv1A f gapDhWithSignSimExpAt
+    dsimp only
+    rw [simulateQ_bind, simulateQ_liftProbToGapDh, bind_assoc]
+    exact congrArg _ (funext fun _ => by rw [simulateQ_simRunInGapDh])
+  rw [hadv, ← prEvent_eq_evalDist_singleton, ← prEvent_eq_evalDist_singleton,
+    prEvent_bind_eq_sum_fintype ($ᵗ Bool) f (· = true), Fintype.sum_bool,
+    SampleableType.prEvent_uniformSample_eq_singleton, SampleableType.prEvent_uniformSample_eq_singleton,
+    Fintype.card_bool, Nat.cast_ofNat, mul_add, ← mul_assoc, ← mul_assoc,
+    ENNReal.mul_inv_cancel (by norm_num) (by norm_num), one_mul, one_mul]
   rcases C.edSign_bool (clampedScalarZMod u) with h0 | h1
   · rw [h0]
     exact le_add_self
@@ -379,29 +280,18 @@ private theorem simExpAt_le_two_mul_gapDhExpAt_adv1A (P : Primitives) (C : Xedds
 
 /-- Single-run `2×` reduction from `GapDhWithSignRo` to standalone `GapDH`. -/
 theorem gapDhWithSignRoBound1A_holds : GapDhWithSignRoBound1A := by
-  intro P hWF hCurve A hA
-  obtain ⟨C⟩ := hCurve
+  intro P hWF ⟨C⟩ A hA
   refine ⟨gapDhAdv1A P A, gapDhAdv1A_bounded P hA, le_rfl, le_rfl, ?_⟩
+  let : MeasurableSpace Bool := ⊤
   have hsim := gapDhWithSignRo_le_sim P hWF C A hA
-  have hdom_enn :
-      𝒟[gapDhWithSignSimExp P C P.isValidDhTriple P.pow8 A] {true} ≤
-        2 * 𝒟[gapDhExp P P.isValidDhTriple P.pow8 (gapDhAdv1A P A)] {true} :=
-    evalDist_bind_true_le_const_mul sampleScalar32 _ _ 2 fun u =>
+  have hdom := ENNReal.toReal_mono
+    (ENNReal.mul_ne_top (by norm_num) (ne_top_of_le_ne_top ENNReal.one_ne_top (evalDist_apply_le_one _ _)))
+    (evalDist_bind_true_le_const_mul sampleScalar32 _ _ 2 fun u =>
       evalDist_bind_true_le_const_mul sampleScalar32 _ _ 2 fun v =>
-        simExpAt_le_two_mul_gapDhExpAt_adv1A P C P.isValidDhTriple P.pow8 u v A
-  have hp_le_one :
-      𝒟[gapDhExp P P.isValidDhTriple P.pow8 (gapDhAdv1A P A)] {true} ≤ 1 := by
-    let : MeasurableSpace Bool := ⊤
-    exact evalDist_apply_le_one _ _
-  have hrhs_ne_top :
-      2 * 𝒟[gapDhExp P P.isValidDhTriple P.pow8 (gapDhAdv1A P A)] {true} ≠ ⊤ :=
-    ENNReal.mul_ne_top (by norm_num) (ne_top_of_le_ne_top ENNReal.one_ne_top hp_le_one)
-  have hdom_real :
-      (𝒟[gapDhWithSignSimExp P C P.isValidDhTriple P.pow8 A] {true}).toReal ≤
-        2 * GapDH P P.isValidDhTriple P.pow8 (gapDhAdv1A P A) := by
-    have hmono := ENNReal.toReal_mono hrhs_ne_top hdom_enn
-    rw [ENNReal.toReal_mul, ENNReal.toReal_ofNat] at hmono
-    exact hmono
+        simExpAt_le_two_mul_gapDhExpAt_adv1A P C P.isValidDhTriple P.pow8 u v A)
+  rw [ENNReal.toReal_mul, ENNReal.toReal_ofNat] at hdom
+  change (𝒟[gapDhWithSignSimExp P C P.isValidDhTriple P.pow8 A] {true}).toReal ≤
+    2 * GapDH P P.isValidDhTriple P.pow8 (gapDhAdv1A P A) at hdom
   linarith
 
 /-! ## Two-run DDH-checked reduction (`GapDhWithSignRoBound1B`) -/
@@ -418,83 +308,19 @@ def gapDhAdv1B (P : Primitives) (A : GapDhWithSignRoAdv) : GapDhAdv where
 
 private theorem gapDhAdv1B_bounded (P : Primitives) {A : GapDhWithSignRoAdv} (hA : A.Bounded) :
     (gapDhAdv1B P A).Bounded := by
-  refine ⟨fun U V => ?_, fun U V => ?_⟩
-  · dsimp only [gapDhAdv1B]
-    have h0 := isQueryBoundP_ddh_simRunInGapDh P hA 0 U V
-    have hrest : ∀ Z₀ : Bytes,
-        ((liftM ((PrimBaseSpec + gapDhOracleSpec).query (.inr (U, V, Z₀))) :
-            OracleComp (PrimBaseSpec + gapDhOracleSpec) Bool) >>= fun ok =>
-          if ok then pure Z₀ else simRunInGapDh P A 1 U V).IsQueryBoundP
-          (fun q => q.isRight = true) (1 + A.q_ddh) := fun Z₀ => by
-      have hq :
-          (liftM ((PrimBaseSpec + gapDhOracleSpec).query (.inr (U, V, Z₀))) :
-            OracleComp (PrimBaseSpec + gapDhOracleSpec) Bool).IsQueryBoundP
-            (fun q => q.isRight = true) 1 := by
-        rw [isQueryBoundP_query_iff]
-        intro _; exact Nat.zero_lt_one
-      refine isQueryBoundP_bind hq (fun ok _ => ?_)
-      cases ok
-      · exact isQueryBoundP_ddh_simRunInGapDh P hA 1 U V
-      · simp
-    exact (isQueryBoundP_bind h0 (fun Z₀ _ => hrest Z₀)).mono (by omega)
-  · dsimp only [gapDhAdv1B]
-    have h0 := isQueryBoundP_prim_simRunInGapDh P hA 0 U V
-    have hrest : ∀ Z₀ : Bytes,
-        ((liftM ((PrimBaseSpec + gapDhOracleSpec).query (.inr (U, V, Z₀))) :
-            OracleComp (PrimBaseSpec + gapDhOracleSpec) Bool) >>= fun ok =>
-          if ok then pure Z₀ else simRunInGapDh P A 1 U V).IsQueryBoundP
-          (fun q => isPrimQuery q = true) (0 + A.q_prim) := fun Z₀ => by
-      have hq :
-          (liftM ((PrimBaseSpec + gapDhOracleSpec).query (.inr (U, V, Z₀))) :
-            OracleComp (PrimBaseSpec + gapDhOracleSpec) Bool).IsQueryBoundP
-            (fun q => isPrimQuery q = true) 0 := by
-        rw [isQueryBoundP_query_iff]
-        intro hp; simp [isPrimQuery] at hp
-      refine isQueryBoundP_bind hq (fun ok _ => ?_)
-      cases ok
-      · exact isQueryBoundP_prim_simRunInGapDh P hA 1 U V
-      · simp
-    exact (isQueryBoundP_bind h0 (fun Z₀ _ => hrest Z₀)).mono (by omega)
-
-private theorem isValidDhTriple_eq_pow8_beq (P : Primitives) (hWF : WellFormedPrimitivesδ P)
-    (u v Z : Bytes) :
-    P.isValidDhTriple (P.x25519Base u) (P.x25519Base v) Z =
-      (P.pow8 Z == P.pow8 (P.x25519 u (P.x25519Base v))) := by
-  cases h : P.isValidDhTriple (P.x25519Base u) (P.x25519Base v) Z
-  · symm
-    rw [beq_eq_false_iff_ne]
-    intro heq
-    have htrue := (hWF.ddh_consistent u v Z).mpr heq
-    rw [h] at htrue
-    exact Bool.false_ne_true htrue
-  · symm
-    rw [beq_iff_eq]
-    exact (hWF.ddh_consistent u v Z).mp h
-
-private theorem gapDhExpAt_adv1B (P : Primitives) (hWF : WellFormedPrimitivesδ P)
-    (u v : Bytes) (A : GapDhWithSignRoAdv) :
-    gapDhExpAt P P.isValidDhTriple P.pow8 u v (gapDhAdv1B P A) =
-      (gapDhWithSignSimRun P P.isValidDhTriple (P.x25519Base u) (P.x25519Base v) 0 A >>= fun Z₀ =>
-        if P.pow8 Z₀ == P.pow8 (P.x25519 u (P.x25519Base v)) then
-          pure true
-        else
-          gapDhWithSignSimExpAt P P.isValidDhTriple P.pow8 u v 1 A) := by
-  unfold gapDhExpAt gapDhAdv1B gapDhWithSignSimExpAt
-  dsimp only
-  rw [simulateQ_bind, simulateQ_simRunInGapDh, bind_assoc]
-  congr 1
-  funext Z₀
-  simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
-    id_map, QueryImpl.add_apply_inr, pure_bind]
-  rw [isValidDhTriple_eq_pow8_beq P hWF u v Z₀]
-  cases hwin : (P.pow8 Z₀ == P.pow8 (P.x25519 u (P.x25519Base v)))
-  · simp [simulateQ_simRunInGapDh]
-  · simp [simulateQ_pure, hwin]
+  have hgo (pred : (PrimBaseSpec + gapDhOracleSpec).Domain → Prop) [DecidablePred pred]
+      (n k : ℕ) (hsim : ∀ b U V, (simRunInGapDh P A b U V).IsQueryBoundP pred n)
+      (hdq : ∀ dq, pred (.inr dq) → 0 < k) (U V : Bytes) :
+      ((gapDhAdv1B P A).run U V).IsQueryBoundP pred (2 * n + k) :=
+    (isQueryBoundP_bind (hsim 0 U V) fun Z₀ _ =>
+      isQueryBoundP_bind ((isQueryBoundP_query_iff ..).2 (hdq (U, V, Z₀))) fun ok _ =>
+        by cases ok <;> [exact hsim 1 U V; simp]).mono (by omega)
+  exact ⟨hgo _ A.q_ddh 1 (fun b => isQueryBoundP_ddh_simRunInGapDh P hA b) (fun _ _ => Nat.zero_lt_one),
+    hgo _ A.q_prim 0 (fun b => isQueryBoundP_prim_simRunInGapDh P hA b) (fun _ h => by simp [isPrimQuery] at h)⟩
 
 private theorem simExpAt_le_gapDhExpAt_adv1B (P : Primitives) (hWF : WellFormedPrimitivesδ P)
     (C : XeddsaCurveWitness P) (u v : Bytes) (A : GapDhWithSignRoAdv) :
-    𝒟[gapDhWithSignSimExpAt P P.isValidDhTriple P.pow8 u v
-        (C.edSign (clampedScalarZMod u)) A] {true} ≤
+    𝒟[gapDhWithSignSimExpAt P P.isValidDhTriple P.pow8 u v (C.edSign (clampedScalarZMod u)) A] {true} ≤
       𝒟[gapDhExpAt P P.isValidDhTriple P.pow8 u v (gapDhAdv1B P A)] {true} := by
   let : MeasurableSpace Bytes := ⊤
   let : MeasurableSpace Bool := ⊤
@@ -502,47 +328,46 @@ private theorem simExpAt_le_gapDhExpAt_adv1B (P : Primitives) (hWF : WellFormedP
   set m₁ := gapDhWithSignSimExpAt P P.isValidDhTriple P.pow8 u v 1 A
   let k : Bytes → ProbComp Bool := fun Z₀ =>
     if P.pow8 Z₀ == P.pow8 (P.x25519 u (P.x25519Base v)) then pure true else m₁
-  rw [gapDhExpAt_adv1B P hWF u v A]
-  change 𝒟[_] {true} ≤ 𝒟[m₀ >>= k] {true}
+  have hddh (Z : Bytes) : P.isValidDhTriple (P.x25519Base u) (P.x25519Base v) Z =
+      (P.pow8 Z == P.pow8 (P.x25519 u (P.x25519Base v))) := by
+    cases h : P.isValidDhTriple (P.x25519Base u) (P.x25519Base v) Z
+    · exact (beq_eq_false_iff_ne.2 fun heq => Bool.false_ne_true (h ▸ (hWF.ddh_consistent u v Z).2 heq)).symm
+    · exact (beq_iff_eq.2 ((hWF.ddh_consistent u v Z).1 h)).symm
+  have hadv : gapDhExpAt P P.isValidDhTriple P.pow8 u v (gapDhAdv1B P A) = (m₀ >>= k) := by
+    unfold gapDhExpAt gapDhAdv1B m₀ k m₁ gapDhWithSignSimExpAt
+    dsimp only
+    rw [simulateQ_bind, simulateQ_simRunInGapDh, bind_assoc]
+    refine congrArg _ (funext fun Z₀ => ?_)
+    simp only [simulateQ_bind, simulateQ_query, OracleQuery.input_query, OracleQuery.cont_query,
+      id_map, QueryImpl.add_apply_inr, pure_bind, hddh]
+    cases hwin : (P.pow8 Z₀ == P.pow8 (P.x25519 u (P.x25519Base v))) <;>
+      simp [simulateQ_simRunInGapDh, simulateQ_pure, hwin]
+  rw [hadv]
   rcases C.edSign_bool (clampedScalarZMod u) with h0 | h1
   · rw [h0]
     unfold gapDhWithSignSimExpAt
     exact evalDist_bind_apply_mono_of_discrete m₀ _ k MeasurableSet.of_discrete fun Z₀ => by
-      dsimp only [k]
-      cases hwin : (P.pow8 Z₀ == P.pow8 (P.x25519 u (P.x25519Base v)))
-      · simp
-      · simp
+      dsimp only [k]; cases (P.pow8 Z₀ == P.pow8 (P.x25519 u (P.x25519Base v))) <;> simp
   · rw [h1]
     have : IsProbabilityMeasure 𝒟[m₀] := ⟨evalDist_apply_univ_eq_one m₀⟩
     exact le_evalDist_bind_apply m₀ k Measurable.of_discrete MeasurableSet.of_discrete
       (Filter.Eventually.of_forall fun Z₀ => by
-        dsimp only [k]
-        cases hwin : (P.pow8 Z₀ == P.pow8 (P.x25519 u (P.x25519Base v)))
-        · exact le_rfl
-        · simp)
+        dsimp only [k]; cases (P.pow8 Z₀ == P.pow8 (P.x25519 u (P.x25519Base v))) <;> [exact le_rfl; simp])
 
 /-- Two-run DDH-checked `1×` reduction from `GapDhWithSignRo` to standalone `GapDH`. -/
 theorem gapDhWithSignRoBound1B_holds : GapDhWithSignRoBound1B := by
-  intro P hWF hCurve A hA
-  obtain ⟨C⟩ := hCurve
+  intro P hWF ⟨C⟩ A hA
   refine ⟨gapDhAdv1B P A, gapDhAdv1B_bounded P hA, le_rfl, le_rfl, ?_⟩
+  let : MeasurableSpace Bytes := ⊤
+  let : MeasurableSpace Bool := ⊤
   have hsim := gapDhWithSignRo_le_sim P hWF C A hA
-  have hdom_enn :
-      𝒟[gapDhWithSignSimExp P C P.isValidDhTriple P.pow8 A] {true} ≤
-        𝒟[gapDhExp P P.isValidDhTriple P.pow8 (gapDhAdv1B P A)] {true} := by
-    let : MeasurableSpace Bytes := ⊤
-    let : MeasurableSpace Bool := ⊤
-    exact evalDist_bind_apply_mono_of_discrete sampleScalar32 _ _ MeasurableSet.of_discrete
-      fun u => evalDist_bind_apply_mono_of_discrete sampleScalar32 _ _ MeasurableSet.of_discrete
-        fun v => simExpAt_le_gapDhExpAt_adv1B P hWF C u v A
-  have hp_le_one :
-      𝒟[gapDhExp P P.isValidDhTriple P.pow8 (gapDhAdv1B P A)] {true} ≤ 1 := by
-    let : MeasurableSpace Bool := ⊤
-    exact evalDist_apply_le_one _ _
-  have hdom_real :
-      (𝒟[gapDhWithSignSimExp P C P.isValidDhTriple P.pow8 A] {true}).toReal ≤
-        GapDH P P.isValidDhTriple P.pow8 (gapDhAdv1B P A) :=
-    ENNReal.toReal_mono (ne_top_of_le_ne_top ENNReal.one_ne_top hp_le_one) hdom_enn
+  have hdom := ENNReal.toReal_mono
+    (ne_top_of_le_ne_top ENNReal.one_ne_top (evalDist_apply_le_one _ _))
+    (evalDist_bind_apply_mono_of_discrete sampleScalar32 _ _ MeasurableSet.of_discrete fun u =>
+      evalDist_bind_apply_mono_of_discrete sampleScalar32 _ _ MeasurableSet.of_discrete fun v =>
+        simExpAt_le_gapDhExpAt_adv1B P hWF C u v A)
+  change (𝒟[gapDhWithSignSimExp P C P.isValidDhTriple P.pow8 A] {true}).toReal ≤
+    GapDH P P.isValidDhTriple P.pow8 (gapDhAdv1B P A) at hdom
   linarith
 
 end Computational.Proofs.SignalPqxdh.XeddsaRom.GapDhWithSignReduction

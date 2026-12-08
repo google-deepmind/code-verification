@@ -28,7 +28,7 @@ side conditions, together with `ptsTo_array_focus` and `ptsTo_array_unfocus` tac
 
 public section
 
-namespace Carbon
+namespace AtomSep
 
 /-! ## Core Indexed Array & Hole Combinators -/
 
@@ -799,7 +799,7 @@ theorem PtsToArrayBelow_to_ptsToUninit {α : Type} {topPtr : BitVec 64} {stride 
   rw [← ptsTo_flatMap_reverse_eq_PtsToArrayBelow henc h264, ← hlen]
   exact ptsTo_uninit_of_full _ _
 
-end Carbon
+end AtomSep
 
 end
 
@@ -807,7 +807,7 @@ end
 
 @[expose] public meta section
 
-namespace Carbon.ArrayTacImpl
+namespace AtomSep.ArrayTacImpl
 
 open Arm64 Lean Meta Elab Tactic
 
@@ -1203,9 +1203,9 @@ def ptsToArrayUnfocusCore (mvarId : MVarId) (baseFilter? : Option Expr) :
           #[elemTy, addrOf, dq, encode, startIdx, xs, idxExpr, vVal, slotAddr, patchBs, hAddr, hBsSet]
     sepRwStepCore mvarId prf
 
-end Carbon.ArrayTacImpl
+end AtomSep.ArrayTacImpl
 
-namespace Carbon
+namespace AtomSep
 
 open Lean Elab Tactic
 
@@ -1260,7 +1260,7 @@ def evalPtsToArrayUnfocus : Tactic := fun stx => do
       replaceMainGoal gs
   | _ => throwUnsupportedSyntax
 
-end Carbon
+end AtomSep
 
 end
 
@@ -1268,7 +1268,7 @@ end
 
 section SmokeTests
 
-open Carbon
+open AtomSep
 
 private theorem test_upward_array_focus_unfocus_ro (base : BitVec 64) (dq : Dfrac)
     (xs : List (BitVec 64)) (i : Nat) (hi : i < xs.length) (frame : SepProp) :

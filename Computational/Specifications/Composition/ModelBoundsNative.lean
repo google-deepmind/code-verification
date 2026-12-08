@@ -15,8 +15,8 @@ public import Computational.Specifications.Game.ModelIface
 # Model-adversary query bounds (DSL-free)
 
 **Trusted: definitions used by the statement.** Defines `composedIsInstQuery` and
-`ModelAdversaryPerInstanceBounded`, used by `Composition/HeadlineAbstract.lean` and
-`Composition/HeadlineRAM.lean` without importing `ReductionDsl`. See
+`ModelAdversaryPerInstanceBounded`, used by `Composition/HeadlineClean.lean`
+without importing `Proofs/ReductionDsl/`. See
 `Computational/docs/TRUSTED_BASE.md`.
 -/
 
@@ -88,12 +88,14 @@ def bhE2ECostBudgetMin (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget)
   min (bhE2ECostBudget S b qStart qDR qInst qep ℓ)
       (bhE2ECostBudgetSplit S b qStart qDR qInst qep ℓ)
 
+/-- The combined cost budget never exceeds the unsplit `bhE2ECostBudget`. -/
 theorem bhE2ECostBudgetMin_le_unsplit (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget)
     (qStart qDR qInst qep ℓ : ℕ) :
     bhE2ECostBudgetMin S b qStart qDR qInst qep ℓ ≤
       bhE2ECostBudget S b qStart qDR qInst qep ℓ :=
   Nat.min_le_left _ _
 
+/-- The combined cost budget never exceeds the split-aware `bhE2ECostBudgetSplit`. -/
 theorem bhE2ECostBudgetMin_le_split (S : SignalPqxdh.Setup) (b : SignalPqxdh.QueryBudget)
     (qStart qDR qInst qep ℓ : ℕ) :
     bhE2ECostBudgetMin S b qStart qDR qInst qep ℓ ≤
